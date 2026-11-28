@@ -190,7 +190,7 @@ Ticket statuses: `preparing`, `discussion`, `open`, `in_progress`,
 | Command | Meaning |
 | --- | --- |
 | `status` | Every agent: its ticket, state, and progress note, plus autonomy and its budget, and each harness's plan allowance. `--json` prints JSON. (Agent, see below.) |
-| `watch <agent\|ticket>` | Follow an agent live: its turns, tool calls, text and state changes. |
+| `watch <agent\|ticket>` | Follow an agent live: every event about the agent and its ticket (its turns, tool calls and text, state changes, nudges, parks, holds, refused merges), each with its detail. |
 | `attach <agent\|ticket>` | Take an agent over in its harness's TUI, in this terminal. Quitting the TUI hands the agent back. See below. |
 | `detach <agent\|ticket>` | Hand an attached agent back from another terminal, which ends its TUI. |
 | `transcript <agent\|ticket>` | Show an agent's conversation from its harness's own transcript, or slop-bot's retained copy once the harness has pruned it. A ticket id means the ticket's latest agent. |

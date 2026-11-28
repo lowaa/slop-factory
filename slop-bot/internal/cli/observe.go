@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -137,7 +138,7 @@ func (a *app) watchCmd() *cobra.Command {
 						}
 						started = true
 					}
-					_, err := io.WriteString(w, describe(ev))
+					_, err := io.WriteString(w, describe(ev, time.Local))
 					return err
 				},
 			})
@@ -161,13 +162,13 @@ func describeLimit(l *api.HarnessLimit) string {
 	return s + "\n"
 }
 
-// describe is one watched event as a line for a person.
-func describe(ev *api.Event) string {
+// describe is one watched event as a line for a person, its times in loc.
+func describe(ev *api.Event, loc *time.Location) string {
 	stamp := "--:--:--"
 	if !ev.At.IsZero() {
-		stamp = ev.At.Local().Format("15:04:05")
+		stamp = ev.At.In(loc).Format("15:04:05")
 	}
-	return fmt.Sprintf("[%s] %s\n", stamp, describeEvent(ev))
+	return fmt.Sprintf("[%s] %s\n", stamp, describeEvent(ev, loc))
 }
 
 // payload decodes ev's payload as T; a payload it can't read reads as
@@ -178,7 +179,7 @@ func payload[T any](ev *api.Event) *T {
 	return v
 }
 
-func describeEvent(ev *api.Event) string {
+func describeEvent(ev *api.Event, loc *time.Location) string {
 	switch ev.Type {
 	case api.EventWatchStarted:
 		p := payload[api.WatchTarget](ev)
@@ -206,7 +207,7 @@ func describeEvent(ev *api.Event) string {
 		p := payload[api.HarnessPayload](ev)
 		return fmt.Sprintf("usage: input %d, output %d", p.InputTokens, p.OutputTokens)
 	case api.EventLimit:
-		return describeLimitEvent(payload[api.HarnessPayload](ev))
+		return describeLimitEvent(payload[api.HarnessPayload](ev), loc)
 	case api.EventWarning:
 		return "warning: " + payload[api.HarnessPayload](ev).Text
 	case api.EventState:
@@ -217,8 +218,167 @@ func describeEvent(ev *api.Event) string {
 		}
 		return what
 	default:
-		return strings.TrimPrefix(string(ev.Type), "agent.")
+		return describeLogged(ev, loc)
 	}
+}
+
+// renderer describes one type of event the agent manager logs.
+type renderer func(ev *api.Event, loc *time.Location) string
+
+// typed is a renderer of T's payloads. A payload that isn't a T is left to
+// describeUnknown, which shows it as it is.
+func typed[T any](f func(p *T, ev *api.Event, loc *time.Location) string) renderer {
+	return func(ev *api.Event, loc *time.Location) string {
+		p := new(T)
+		if len(ev.Payload) > 0 && json.Unmarshal(ev.Payload, p) != nil {
+			return describeUnknown(ev)
+		}
+		return f(p, ev, loc)
+	}
+}
+
+// plain is a renderer of an event with nothing more to say.
+func plain(what string) renderer {
+	return func(*api.Event, *time.Location) string { return what }
+}
+
+// withDetail is what, then detail in parentheses if there is any.
+func withDetail(what, detail string) string {
+	if detail == "" {
+		return what
+	}
+	return what + " (" + detail + ")"
+}
+
+// indented is s with its continuation lines indented under a "label: ".
+func indented(s string) string { return strings.ReplaceAll(strings.TrimRight(s, "\n"), "\n", "\n    ") }
+
+// attached is both of EventAttached's payloads.
+type attached struct {
+	api.AttachPayload
+	Released bool `json:"released"`
+}
+
+var loggedRenderers = map[api.EventType]renderer{
+	api.EventSpawned: typed(func(p *api.SpawnedPayload, _ *api.Event, _ *time.Location) string {
+		return "spawned (" + p.Harness + ", " + p.Driver + ")"
+	}),
+	api.EventResumed: typed(func(p *api.ResumedPayload, _ *api.Event, _ *time.Location) string {
+		if p.Adopted {
+			return "resumed (adopted a running conversation)"
+		}
+		return "resumed"
+	}),
+	api.EventState: typed(func(p *api.StatePayload, _ *api.Event, _ *time.Location) string {
+		return withDetail(fmt.Sprintf("state %s → %s", p.From, p.To), p.Reason)
+	}),
+	api.EventDelivered: typed(func(p *api.DeliveredPayload, _ *api.Event, _ *time.Location) string {
+		return fmt.Sprintf("delivered %d message(s) via %s", p.Count, p.Path)
+	}),
+	api.EventQueued: typed(func(p *api.QueuedPayload, ev *api.Event, _ *time.Location) string {
+		from := p.From
+		if from == "" {
+			from = ev.Agent
+		}
+		return fmt.Sprintf("message queued: %s → %s", from, p.To)
+	}),
+	api.EventNudged: typed(func(p *api.NudgedPayload, _ *api.Event, _ *time.Location) string {
+		if p.Nudge == 0 {
+			return "nudged"
+		}
+		return fmt.Sprintf("nudged (%d)", p.Nudge)
+	}),
+	api.EventUserTold: typed(func(p *api.UserToldPayload, _ *api.Event, _ *time.Location) string {
+		return "told you: " + indented(p.Body)
+	}),
+	api.EventAsked: typed(func(p *api.AskedPayload, _ *api.Event, _ *time.Location) string {
+		return "asked: " + indented(p.Question)
+	}),
+	api.EventFinished: typed(func(p *api.EndedPayload, _ *api.Event, _ *time.Location) string {
+		return withDetail("finished", p.Reason)
+	}),
+	api.EventReleased: typed(func(p *api.EndedPayload, _ *api.Event, _ *time.Location) string {
+		return withDetail("released", p.Reason)
+	}),
+	api.EventSpawnFailed: typed(func(p *api.ErrorPayload, _ *api.Event, _ *time.Location) string {
+		return "spawn failed: " + p.Error
+	}),
+	api.EventMisconfigure: typed(func(p *api.ErrorPayload, _ *api.Event, _ *time.Location) string {
+		return "ticket misconfigured: " + p.Error
+	}),
+	api.EventHeld: typed(func(p *api.HeldPayload, _ *api.Event, loc *time.Location) string {
+		return fmt.Sprintf("ticket held: %s's plan window is used up until %s", p.Harness, p.Until.In(loc).Format("Jan 2 15:04"))
+	}),
+	api.EventSyncFailed: typed(func(p *api.SyncFailedPayload, _ *api.Event, _ *time.Location) string {
+		return fmt.Sprintf("ticket sync failed: %s (retry in %s)", p.Error, p.RetryIn)
+	}),
+	api.EventRetained: plain("transcript retained"),
+	api.EventParked: typed(func(p *api.ParkedPayload, _ *api.Event, _ *time.Location) string {
+		return withDetail("parked", "was "+p.State)
+	}),
+	api.EventParkRefused: plain("park refused: its session refused (a person may be in it)"),
+	api.EventAskReminded: typed(func(p *api.AskRemindedPayload, _ *api.Event, _ *time.Location) string {
+		return fmt.Sprintf("ask %d: you were reminded of it", p.Ask)
+	}),
+	api.EventMergeAuthorised: plain("merge authorised"),
+	api.EventMergeRefused: typed(func(p *api.MergeRefusedPayload, _ *api.Event, _ *time.Location) string {
+		return fmt.Sprintf("merge refused (%s): %s", p.Kind, p.Detail)
+	}),
+	api.EventAttaching: typed(func(p *api.AttachPayload, _ *api.Event, _ *time.Location) string {
+		return withDetail("attaching for "+p.Holder, nowOrWait(p.Now))
+	}),
+	api.EventAttached: typed(func(p *attached, _ *api.Event, _ *time.Location) string {
+		if p.Released {
+			return "released to " + p.Holder
+		}
+		return withDetail("attached by "+p.Holder, nowOrWait(p.Now))
+	}),
+	api.EventReattached: typed(func(p *api.ReattachedPayload, _ *api.Event, _ *time.Location) string {
+		return "reattached by " + p.Holder
+	}),
+	api.EventHandedBack: typed(func(p *api.HandedBackPayload, _ *api.Event, _ *time.Location) string {
+		what := fmt.Sprintf("handed back (%s): %s", p.Why, p.Outcome)
+		if p.ConversationWas != "" {
+			what += ", conversation id changed from " + p.ConversationWas
+		}
+		return what
+	}),
+	api.EventTUILaunched: typed(func(p *api.TUILaunchedPayload, _ *api.Event, _ *time.Location) string {
+		return fmt.Sprintf("tui launched (pid %d)", p.PID)
+	}),
+	api.EventJoinedExit: typed(func(p *api.JoinedExitPayload, _ *api.Event, _ *time.Location) string {
+		return fmt.Sprintf("joined session exited (%d)", p.Exit)
+	}),
+}
+
+func nowOrWait(now bool) string {
+	if now {
+		return "interrupting its turn"
+	}
+	return "after its turn"
+}
+
+// describeLogged is an event the agent manager logged, or one this CLI
+// predates: shown with its payload as it is, so a newer daemon's events are
+// never hidden.
+func describeLogged(ev *api.Event, loc *time.Location) string {
+	if r, ok := loggedRenderers[ev.Type]; ok {
+		return r(ev, loc)
+	}
+	return describeUnknown(ev)
+}
+
+// describeUnknown is ev's type and its payload on one line.
+func describeUnknown(ev *api.Event) string {
+	if len(ev.Payload) == 0 {
+		return string(ev.Type)
+	}
+	var b bytes.Buffer
+	if json.Compact(&b, ev.Payload) != nil {
+		b.Reset()
+		b.WriteString(strings.Join(strings.Fields(string(ev.Payload)), " "))
+	}
+	return string(ev.Type) + " " + b.String()
 }
 
 func describeText(p *api.HarnessPayload) string {
@@ -229,13 +389,13 @@ func describeText(p *api.HarnessPayload) string {
 	return what
 }
 
-func describeLimitEvent(p *api.HarnessPayload) string {
+func describeLimitEvent(p *api.HarnessPayload, loc *time.Location) string {
 	what := fmt.Sprintf("plan: %.0f%% used", p.UsedPercent)
 	if p.Window != "" {
 		what = fmt.Sprintf("plan %s: %.0f%% used", p.Window, p.UsedPercent)
 	}
 	if !p.ResetsAt.IsZero() {
-		what += ", resets " + p.ResetsAt.Local().Format("Jan 2 15:04")
+		what += ", resets " + p.ResetsAt.In(loc).Format("Jan 2 15:04")
 	}
 	return what
 }

@@ -47,7 +47,7 @@ func (m *Manager) remindAsks(ctx context.Context) {
 		if !reminded {
 			continue
 		}
-		m.event(ctx, EventAskReminded, agent, ticket, map[string]int64{"ask": ask.ID})
+		m.event(ctx, EventAskReminded, agent, ticket, &api.AskRemindedPayload{Ask: ask.ID})
 		// What `inbox --follow` wakes on.
 		m.event(ctx, EventUserTold, agent, ticket, &api.UserToldPayload{Body: body})
 	}
