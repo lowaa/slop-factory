@@ -22,6 +22,8 @@ var ticketErrors = []control.ErrorMapping{
 	{Err: tickets.ErrCycle, Status: http.StatusConflict},
 	{Err: tickets.ErrBlocked, Status: http.StatusConflict},
 	{Err: tickets.ErrInvalidTransition, Status: http.StatusConflict},
+	{Err: tickets.ErrSpecChanged, Status: http.StatusConflict},
+	{Err: tickets.ErrStatusChanged, Status: http.StatusConflict},
 	{Err: tickets.ErrInvalid, Status: http.StatusBadRequest},
 	{Err: agentspec.ErrInvalid, Status: http.StatusBadRequest},
 	{Err: errBadRequest, Status: http.StatusBadRequest},
@@ -47,7 +49,11 @@ type ticketRoutes struct {
 	// budget.
 	budgetMu   sync.Mutex
 	budgetFull bool
-	tellUser   func(context.Context, string)
+	// filing counts agent filings that have passed the budget check and
+	// not yet been created: the store's count can't see them, so two
+	// filings at once would otherwise both take the last place.
+	filing   int
+	tellUser func(context.Context, string)
 }
 
 // errAgentLive refuses a spec change the running agent would never see.
@@ -145,9 +151,13 @@ func (tr *ticketRoutes) create(w http.ResponseWriter, r *http.Request) {
 		if in.Assign {
 			nt.Assignee = tr.user
 		}
-	} else if err := tr.agentFiling(r.Context(), nt); err != nil {
-		fail(w, err)
-		return
+	} else {
+		filed, err := tr.agentFiling(r.Context(), nt)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		defer filed()
 	}
 	t, err := tr.sys.Create(r.Context(), by, nt)
 	if err != nil {
@@ -161,29 +171,44 @@ func (tr *ticketRoutes) create(w http.ResponseWriter, r *http.Request) {
 // files: it counts against a budget that scales with the agent slots, and
 // it is assigned (and so worked) only when autonomy is on; otherwise it
 // waits, unassigned, in the review stream for the user.
-func (tr *ticketRoutes) agentFiling(ctx context.Context, nt *tickets.NewTicket) error {
+//
+// An admitted filing holds its budget place until filed is called, once
+// its create has returned: count and reservation are one step under
+// budgetMu, so filings at once can't overfill the budget. A filing that
+// has just been created is counted twice until then, which can refuse
+// another for that moment, never admit one too many.
+func (tr *ticketRoutes) agentFiling(ctx context.Context, nt *tickets.NewTicket) (filed func(), err error) {
+	tr.budgetMu.Lock()
 	n, err := tr.sys.CountOutstandingAgentCreated(ctx)
 	if err != nil {
-		return err
+		tr.budgetMu.Unlock()
+		return nil, err
 	}
+	n += tr.filing
 	budget := tr.cfg.AutonomyBudget()
-	tr.budgetMu.Lock()
 	full := n >= budget
 	tellNow := full && !tr.budgetFull
 	tr.budgetFull = full
+	if !full {
+		tr.filing++
+	}
 	tr.budgetMu.Unlock()
 	if tellNow && tr.tellUser != nil {
 		tr.tellUser(ctx, fmt.Sprintf("agents have filed %d outstanding tickets, the budget (%d per agent slot): further filings are refused until some finish",
 			n, tr.cfg.Autonomy.TicketsPerAgent))
 	}
 	if full {
-		return errBudget
+		return nil, errBudget
 	}
 	nt.Assignee = ""
 	if tr.autonomy != nil && tr.autonomy(ctx) {
 		nt.Assignee = tr.user
 	}
-	return nil
+	return func() {
+		tr.budgetMu.Lock()
+		defer tr.budgetMu.Unlock()
+		tr.filing--
+	}, nil
 }
 
 func (tr *ticketRoutes) list(w http.ResponseWriter, r *http.Request) {
@@ -246,18 +271,10 @@ func (tr *ticketRoutes) update(w http.ResponseWriter, r *http.Request) {
 		ch.Status = &st
 	}
 	id := ident.TicketID(r.PathValue("id"))
-	if in.Agent != nil {
-		spec, err := tr.mergedSpec(r.Context(), id, in.Agent)
-		if err != nil {
-			fail(w, err)
-			return
-		}
-		ch.Agent = spec
-	}
 	if in.Urgent != nil {
 		ch.Urgent = &tickets.UrgentChange{Urgent: *in.Urgent, Reason: in.UrgentReason}
 	}
-	t, err := tr.sys.Update(r.Context(), control.PrincipalFrom(r.Context()), id, ch)
+	t, err := tr.updateMerging(r.Context(), id, ch, in.Agent)
 	if err != nil {
 		fail(w, err)
 		return
@@ -265,17 +282,46 @@ func (tr *ticketRoutes) update(w http.ResponseWriter, r *http.Request) {
 	control.WriteJSON(w, http.StatusOK, tr.view(t))
 }
 
-// mergedSpec applies the given fields onto the ticket's current spec: the
-// store replaces a spec outright, so a partial edit must be completed here.
-func (tr *ticketRoutes) mergedSpec(ctx context.Context, id ident.TicketID, in *api.AgentSpecChange) (*tickets.AgentSpec, error) {
+// specEditAttempts bounds updateMerging's retries: each lost one means
+// another edit got in, so a few cover any honest contention.
+const specEditAttempts = 5
+
+// updateMerging makes ch, with the partial spec edit agent (if any) merged
+// onto the ticket's spec. The merge is made on a read, so the write is
+// conditional on that read still holding (IfAgent) and is redone on a
+// fresh one when another edit got in between.
+func (tr *ticketRoutes) updateMerging(ctx context.Context, id ident.TicketID, ch *tickets.TicketChange, agent *api.AgentSpecChange) (*tickets.Ticket, error) {
+	by := control.PrincipalFrom(ctx)
+	if agent == nil {
+		return tr.sys.Update(ctx, by, id, ch)
+	}
+	var err error
+	for range specEditAttempts {
+		var was *tickets.AgentSpec
+		if ch.Agent, was, err = tr.mergedSpec(ctx, id, agent); err != nil {
+			return nil, err
+		}
+		ch.IfAgent = was
+		t, err := tr.sys.Update(ctx, by, id, ch)
+		if !errors.Is(err, tickets.ErrSpecChanged) {
+			return t, err
+		}
+	}
+	return nil, err
+}
+
+// mergedSpec applies the given fields onto the ticket's current spec, which
+// it also returns: the store replaces a spec outright, so a partial edit
+// must be completed here.
+func (tr *ticketRoutes) mergedSpec(ctx context.Context, id ident.TicketID, in *api.AgentSpecChange) (merged, was *tickets.AgentSpec, err error) {
 	cur, err := tr.sys.Get(ctx, id)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	// A live agent resumes from the spec saved with it, so an edit would be
 	// accepted and then ignored.
 	if tr.hasLiveAgent != nil && tr.hasLiveAgent(ctx, id) {
-		return nil, errAgentLive
+		return nil, nil, errAgentLive
 	}
 	spec := cur.Agent
 	if in.Harness != nil {
@@ -288,9 +334,9 @@ func (tr *ticketRoutes) mergedSpec(ctx context.Context, id ident.TicketID, in *a
 		spec.Effort = *in.Effort
 	}
 	if err := tr.checkSpec(spec); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return &spec, nil
+	return &spec, &cur.Agent, nil
 }
 
 func (tr *ticketRoutes) assign(w http.ResponseWriter, r *http.Request) {
