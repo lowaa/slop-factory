@@ -72,29 +72,32 @@ func (m *Manager) tell(ctx context.Context, req *tellReq) (*state.Message, error
 		return nil, err
 	}
 	m.event(ctx, EventQueued, a.ID, a.Ticket, &api.QueuedPayload{To: string(a.ID), From: string(sender)})
-	if r, ok := m.runner(a.ID); ok {
-		// An attached agent's conversation is the person's TUI: its messages
-		// wait for the hand-back.
-		if req.interrupt && r.state() != state.StateAttached && m.interrupt(ctx, r) {
-			// The message goes as the next turn, once this one has ended
-			// (turnEnded delivers it): a steer into a turn being interrupted
-			// can be lost with it.
-			return msg, nil
-		}
-		m.deliverNow(ctx, r)
-	} else {
-		// A parked agent is resumed to read it.
+	r, ok := m.runner(a.ID)
+	// One that has gone since (parked, say) took nothing: a parked agent is
+	// resumed to read it.
+	if !ok || !r.call(ctx, func() { m.tellArrived(ctx, r, req.interrupt) }) {
 		m.wakeParked(a.ID)
 	}
 	return msg, nil
 }
 
+// tellArrived acts on a tell queued for r, on its actor: an interrupting
+// one stops the running turn, and the message goes as the next (turnEnded
+// delivers it: a steer into a turn being interrupted can be lost with it);
+// any other goes now if it can.
+func (m *Manager) tellArrived(ctx context.Context, r *runner, interrupt bool) {
+	// An attached agent's conversation is the person's TUI: its messages
+	// wait for the hand-back.
+	if interrupt && r.state() != state.StateAttached && m.interrupt(ctx, r) {
+		return
+	}
+	m.deliverNow(ctx, r)
+}
+
 // interrupt interrupts r's running turn, and reports whether there was one
 // to interrupt.
 func (m *Manager) interrupt(ctx context.Context, r *runner) bool {
-	r.mu.Lock()
-	inTurn := r.inTurn
-	r.mu.Unlock()
+	inTurn := r.inTurn()
 	if err := r.conv.Interrupt(ctx); err != nil {
 		m.opts.Logger.Warn("agents: interrupting", "agent", r.id, "err", err)
 		return false
@@ -206,10 +209,7 @@ func (m *Manager) enqueueGuarded(ctx context.Context, n *state.NewMessage) (*sta
 // the harness steers, or straight away when the agent is idle and a slot is
 // free. Otherwise they wait for the turn to end, or for a slot.
 func (m *Manager) deliverNow(ctx context.Context, r *runner) {
-	r.mu.Lock()
-	inTurn := r.inTurn
-	r.mu.Unlock()
-	if inTurn && !r.caps.MidTurnSteer {
+	if r.inTurn() && !r.caps.MidTurnSteer {
 		return
 	}
 	m.deliverPending(ctx, r)
@@ -228,23 +228,33 @@ func (m *Manager) enqueueNotice(ctx context.Context, r *runner, text string) boo
 }
 
 // notify sends r a notice from slop-bot: rendered as slop-bot's, so it
-// carries no one's authority, and never an answer to the agent's asks.
+// carries no one's authority, and never an answer to the agent's asks. Its
+// delivery is the actor's, and isn't waited for: the scheduler notifies
+// every agent whose ticket changed, and one slow to type mustn't hold up
+// the rest.
 func (m *Manager) notify(ctx context.Context, r *runner, text string) {
 	if m.enqueueNotice(ctx, r, text) {
-		m.deliverNow(ctx, r)
+		r.post(func() { m.deliverNow(r.ctx, r) })
 	}
+}
+
+// deliverTo runs a delivery for r on its actor (see deliverPending), and
+// reports false when there was nothing to handle or the actor has gone.
+func (m *Manager) deliverTo(ctx context.Context, r *runner) (handled bool) {
+	r.call(ctx, func() { handled = m.deliverPending(ctx, r) })
+	return handled
 }
 
 // deliverPending sends r its pending messages, as one message, and reports
 // whether there were any to handle. An idle agent with messages but no
-// free slot waits for one, ahead of new work.
+// free slot waits for one, ahead of new work. It runs on r's actor, so
+// deliveries are one at a time: two at once would each send the same
+// queued messages.
 func (m *Manager) deliverPending(ctx context.Context, r *runner) bool {
-	r.deliverMu.Lock()
-	defer r.deliverMu.Unlock()
 	// Attached, or stopping for an attach: the messages are held for the
 	// person to see, and delivered at the hand-back.
 	r.mu.Lock()
-	held := r.attaching || r.st == state.StateAttached
+	held := r.life == attaching || r.st == state.StateAttached
 	r.mu.Unlock()
 	if held {
 		return false
@@ -264,13 +274,13 @@ func (m *Manager) deliverPending(ctx context.Context, r *runner) bool {
 		m.unqueue(r.id)
 		return false
 	}
-	r.mu.Lock()
-	inTurn := r.inTurn
-	r.mu.Unlock()
+	inTurn := r.inTurn()
 	path := state.DeliverySteer
+	var carried bool
 	if !inTurn {
 		path = state.DeliveryTurn
-		if !m.takeSlot(r) {
+		var took bool
+		if took, carried = m.takeSlot(r); !took {
 			if !r.isStopping() {
 				r.setState(ctx, state.StateIdle, "a message waits for a slot")
 			}
@@ -282,13 +292,15 @@ func (m *Manager) deliverPending(ctx context.Context, r *runner) bool {
 	case err == nil:
 	case m.heldInSession(ctx, r, err):
 		if !inTurn {
-			m.releaseSlot(r)
+			// Tried again (redeliverHeld) with the slot it was handed back
+			// with, if it carried one: new work mustn't take it meanwhile.
+			m.releaseSlot(r, carried && r.redelivering())
 		}
 		return true
 	default:
 		m.opts.Logger.Warn("agents: delivering", "agent", r.id, "err", err)
 		if !inTurn {
-			m.releaseSlot(r)
+			m.releaseSlot(r, false)
 		}
 		return false
 	}
@@ -321,7 +333,7 @@ func (m *Manager) heldInSession(ctx context.Context, r *runner, err error) bool 
 			r.setState(ctx, state.StateIdle, "a person is in its session")
 		}
 		if !unsubmitted {
-			m.redeliverLater(r)
+			r.redeliverLater()
 		}
 		return true
 	}
@@ -333,38 +345,33 @@ func (m *Manager) heldInSession(ctx context.Context, r *runner, err error) bool 
 // detach, and one attached without slop-bot has no hand-back.
 const heldRetry = 2 * time.Second
 
-// redeliverLater tries r's delivery again after heldRetry, once at a time,
-// until it goes or r stops. One that slop-bot's attach holds isn't tried:
-// its hand-back delivers.
-func (m *Manager) redeliverLater(r *runner) {
-	r.mu.Lock()
-	if r.redelivering {
-		r.mu.Unlock()
+// redeliverLater has the actor try its delivery again after heldRetry,
+// once at a time, until it goes or the runner stops. One that slop-bot's
+// attach holds isn't tried: its hand-back delivers. Call it on the actor.
+func (r *runner) redeliverLater() {
+	if r.redeliver != nil {
 		return
 	}
-	r.redelivering = true
+	r.redeliver = r.m.opts.Clock.After(heldRetry)
+	r.mu.Lock()
+	r.retrying = true
 	r.mu.Unlock()
-	go func() {
-		select {
-		case <-m.opts.Clock.After(heldRetry):
-		case <-r.exited:
-		case <-m.stop:
-		}
-		r.mu.Lock()
-		r.redelivering = false
-		gone := r.stopping || r.ending
-		r.mu.Unlock()
-		select {
-		case <-r.exited:
-			gone = true
-		case <-m.stop:
-			gone = true
-		default:
-		}
-		if !gone {
-			m.deliverPending(context.Background(), r)
-		}
-	}()
+}
+
+func (r *runner) redelivering() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.retrying
+}
+
+// redeliverHeld is the held delivery's retry coming due, on the actor.
+func (r *runner) redeliverHeld(ctx context.Context) {
+	r.mu.Lock()
+	r.retrying = false
+	r.mu.Unlock()
+	if !r.isStopping() {
+		r.m.deliverPending(ctx, r)
+	}
 }
 
 // send puts msgs in front of r's model as one message, and marks them

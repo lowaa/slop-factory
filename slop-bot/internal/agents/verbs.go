@@ -208,9 +208,11 @@ func (m *Manager) SetNote(ctx context.Context, p ident.Principal, note string) e
 // the runner's own loop is never held up.
 func (m *Manager) finish(ctx context.Context, r *runner, summary string) error {
 	by := ident.AgentPrincipal(r.id, r.ticket)
-	r.setFinishing(true)
+	// Marked so a sync leaves the ticket's move to done to it; a drain under
+	// way has overtaken that, and finishes it all the same.
+	r.enter(finishing)
 	if err := m.advanceTo(ctx, by, r.ticket, tickets.StatusDone); err != nil {
-		r.setFinishing(false)
+		r.leave(finishing)
 		return err
 	}
 	if summary != "" {
@@ -226,11 +228,11 @@ func (m *Manager) finish(ctx context.Context, r *runner, summary string) error {
 // cuts its turn off, for a ticket that is no longer wanted.
 func (m *Manager) end(ctx context.Context, r *runner, force bool, reason string) {
 	r.mu.Lock()
-	if r.ending {
+	if r.life == ending {
 		r.mu.Unlock()
 		return
 	}
-	r.ending, r.stopping = true, true
+	r.enterLocked(ending)
 	r.mu.Unlock()
 	m.revokeMerge(ctx, r.ticket)
 	m.ends.Go(func() {

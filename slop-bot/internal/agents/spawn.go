@@ -137,8 +137,14 @@ func (m *Manager) spawnAgent(ctx context.Context, t *tickets.Ticket, pool state.
 // at once, on the slot the start holds. A person already in the agent's
 // TUI session holds it, as any message, for the next delivery.
 func (m *Manager) kickOff(ctx context.Context, r *runner, t *tickets.Ticket) error {
-	r.deliverMu.Lock()
-	defer r.deliverMu.Unlock()
+	err := fmt.Errorf("agents: agent %s's harness exited before its kick-off", r.id)
+	if !r.call(ctx, func() { err = m.kickOffOnActor(ctx, r, t) }) && ctx.Err() != nil {
+		return ctx.Err()
+	}
+	return err
+}
+
+func (m *Manager) kickOffOnActor(ctx context.Context, r *runner, t *tickets.Ticket) error {
 	kick, err := m.opts.State.Messages.Enqueue(ctx, &state.NewMessage{
 		From: state.UserParty, To: state.AgentParty(r.id), Kind: state.KindSystem, Body: kickoff(t),
 	})
@@ -202,9 +208,7 @@ func (m *Manager) failStart(ctx context.Context, id ident.AgentID, t *tickets.Ti
 // abortStart is failStart for an agent whose harness started but couldn't
 // be given its first message: the harness is stopped first.
 func (m *Manager) abortStart(ctx context.Context, r *runner, t *tickets.Ticket, cause error) {
-	r.mu.Lock()
-	r.stopping, r.ending = true, true
-	r.mu.Unlock()
+	r.enter(ending)
 	stopCtx := context.WithoutCancel(ctx)
 	_ = r.conv.Stop(stopCtx, true)
 	<-r.exited
@@ -333,13 +337,9 @@ var errStillRunning = errors.New("agents: a fenced conversation didn't stop")
 func (m *Manager) adopt(ctx context.Context, a *adoption) (*runner, error) {
 	id := a.id
 	conv := a.conv
-	since := a.since
-	if since.IsZero() {
-		since = m.opts.Clock.Now()
-	}
-	r := &runner{m: m, id: id, ticket: a.ticket, harness: a.harness, pool: a.pool, conv: conv, caps: a.caps, st: a.st,
-		since: since, decl: a.decl, summary: a.summary, holdsSlot: a.holdsSlot, exited: make(chan struct{})}
+	r := newRunner(m, a)
 	if !m.slots.adopt(r) {
+		r.cancel()
 		if err := stopLate(conv); err != nil {
 			m.opts.Logger.Error("agents: a start outlived the drain, and its conversation wouldn't stop", "agent", id, "err", err)
 			// The record it keeps says which conversation runs, so the next
@@ -357,7 +357,7 @@ func (m *Manager) adopt(ctx context.Context, a *adoption) (*runner, error) {
 	if err := m.opts.State.Agents.SetConversation(ctx, id, conv.Ref().ID, a.dir); err != nil {
 		m.opts.Logger.Warn("agents: recording the conversation id", "agent", id, "err", err)
 	}
-	go r.run(context.WithoutCancel(ctx))
+	go r.run()
 	return r, nil
 }
 
@@ -580,11 +580,11 @@ func (m *Manager) adoptAttached(ctx context.Context, a *state.Agent) {
 		}
 		return
 	}
-	r := &runner{m: m, id: a.ID, ticket: a.Ticket, harness: a.Harness, pool: a.Pool, st: state.StateAttached,
-		decl: declared(a.Declared), summary: a.DeclaredSummary, exited: make(chan struct{})}
-	close(r.exited)
+	r := newRunner(m, &adoption{id: a.ID, ticket: a.Ticket, harness: a.Harness, pool: a.Pool, st: state.StateAttached,
+		decl: declared(a.Declared), summary: a.DeclaredSummary})
 	// Start runs before any Stop, so the fence is never up here.
 	m.slots.adopt(r)
+	go r.run()
 }
 
 // resume restarts a's conversation by id. A waiting agent stays waiting;
@@ -633,7 +633,7 @@ func (m *Manager) resume(ctx context.Context, a *state.Agent, note string) error
 	// Whatever was queued before the restart or while it was parked: an
 	// answer waiting for a slot, a nudge. It takes its place in the slot
 	// queue, kept in state.db.
-	m.deliverPending(ctx, r)
+	m.deliverTo(ctx, r)
 	return nil
 }
 

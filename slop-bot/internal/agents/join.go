@@ -44,7 +44,7 @@ func (m *Manager) adoptSession(ctx context.Context, a *state.Agent) (s *started,
 // (deliverPending) until the hand-back.
 func (m *Manager) joinForAttach(ctx context.Context, r *runner, a *state.Agent, plan *harness.AttachPlan, req *AttachRequest) (*harness.AttachPlan, error) {
 	if req.NoResume || plan.Command == nil {
-		r.setAttaching(false)
+		r.leave(attaching)
 		return nil, fmt.Errorf("%w: %s's session can't be released to you; attach to work in it, then detach to hand it back",
 			ErrNoHandOver, a.Harness)
 	}
@@ -86,9 +86,17 @@ func (r *runner) joined() bool {
 // carries on in it, told a person was there, with the messages held
 // meanwhile, and keeps its slot into that delivery.
 func (m *Manager) rejoin(ctx context.Context, r *runner, decl declared, summary, why string) HandBackOutcome {
+	act := func() { m.rejoinOnActor(ctx, r, decl, summary, why) }
+	if !r.call(ctx, act) && ctx.Err() == nil {
+		act() // its actor has gone: nothing else acts on it
+	}
+	return Resumed
+}
+
+func (m *Manager) rejoinOnActor(ctx context.Context, r *runner, decl declared, summary, why string) {
 	r.declare(decl, summary)
 	r.mu.Lock()
-	inTurn := r.inTurn
+	inTurn := r.turn == turning
 	// Into the delivery of what was held, if it isn't in a turn: a turn
 	// that runs on holds the slot by itself, and a slot carried past its
 	// end would never be given back (only an idle delivery takes it).
@@ -102,5 +110,4 @@ func (m *Manager) rejoin(ctx context.Context, r *runner, decl declared, summary,
 		r.setState(ctx, state.StateIdle, "handed back: "+why)
 	}
 	m.deliverPending(ctx, r)
-	return Resumed
 }

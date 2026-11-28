@@ -160,6 +160,8 @@ func TestAnAgentThatCantBeEndedInItsRecordIsWarnedOf(t *testing.T) {
 
 	// Its ticket ended while nothing ran it: the record is ended, here.
 	require.NoError(t, f.mgr.Sync(f.ctx(), tk.ID), "a write after the reads is warned of, not retried")
+	// Off the scheduler: its cleanup runs git.
+	f.await(agents.EventFinished, of(a.ID))
 
 	assert.Contains(t, f.logs.String(), "ending an agent")
 	got, err := f.state.Agents.Get(f.ctx(), a.ID)

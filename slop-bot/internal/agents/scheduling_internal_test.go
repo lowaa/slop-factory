@@ -163,7 +163,7 @@ func TestStoppingAnAlreadyExitedLastingSessionLetsGoOfNothing(t *testing.T) {
 	require.NoError(t, r.shutdown(context.Background()))
 
 	assert.Zero(t, conv.closed.Load())
-	assert.True(t, r.stopping)
+	assert.Equal(t, draining, r.phase())
 }
 
 // Two idle agents asking for the one slot at once: one takes it, the other
@@ -179,7 +179,7 @@ func TestTwoTakersOfTheLastSlotGetOneBetweenThem(t *testing.T) {
 
 	took := make(chan bool, 2)
 	for _, r := range []*runner{a, b} {
-		go func() { took <- m.takeSlot(r) }()
+		go func() { ok, _ := m.takeSlot(r); took <- ok }()
 	}
 	first, second := <-took, <-took
 
@@ -199,4 +199,23 @@ func TestARequestAfterTheSlotSchedulerEndsIsRefused(t *testing.T) {
 	assert.False(t, ok)
 	assert.True(t, m.slots.draining(), "nothing starts")
 	assert.False(t, m.slots.beginDrain(), "a second Stop waits for the first")
+}
+
+// A runner being parked that is sent a message (a tell that found it just
+// before the park took it out of the runners) queues for a slot: the queue
+// place has it resumed for the message, which would otherwise wait for good
+// (CONC-9).
+func TestAMessageForARunnerBeingParkedQueuesIt(t *testing.T) {
+	t.Parallel()
+	m := bareManager(t, 4)
+	m.opts.Config.Concurrency.MaxActive = 1
+	m.opts.State = openState(t, clock.Real{})
+	m.opts.Logger = slog.New(slog.DiscardHandler)
+	r := idleRunner("a", time.Time{})
+	r.life = parking
+
+	took, _ := m.takeSlot(r)
+
+	assert.False(t, took)
+	assert.Equal(t, []ident.AgentID{"a"}, m.slots.waiting())
 }

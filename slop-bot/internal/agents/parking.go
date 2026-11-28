@@ -67,10 +67,10 @@ const parkGrace = 10 * time.Second
 // not stalled, which can be set mid-turn and read before the turn's end is
 // settled. Call it holding r.mu.
 func (r *runner) parkableLocked() bool {
-	if r.conv == nil || r.inTurn || r.settling || r.attaching || r.holdsSlot || r.stopping || r.ending || r.finishing {
+	if r.conv == nil || r.turn != noTurn || r.life != live || r.holdsSlot {
 		return false
 	}
-	if r.joinable || r.adoptedSession || r.redelivering || r.personIn {
+	if r.joinable || r.adoptedSession || r.retrying || r.personIn {
 		return false
 	}
 	switch r.st {
@@ -169,8 +169,8 @@ func (p *pool) park(v *runner) *parkedAgent {
 		v.mu.Unlock()
 		return nil
 	}
-	// stopping makes its exit expected, and its turn's end start nothing.
-	v.parking, v.stopping = true, true
+	// Its exit is expected, and its turn's end starts nothing.
+	v.enterLocked(parking)
 	v.mu.Unlock()
 	delete(p.runners, v.id)
 	pa := &parkedAgent{id: v.id, ticket: v.ticket, pool: v.pool, stopped: make(chan struct{})}
@@ -216,7 +216,11 @@ func (m *Manager) keepLive(ctx context.Context, r *runner, pa *parkedAgent) {
 		delete(p.parked, r.id)
 		p.runners[r.id] = r
 		r.mu.Lock()
-		r.parking, r.stopping, r.personIn = false, p.drain != running, true
+		r.leaveLocked(parking)
+		if p.drain != poolRunning {
+			r.enterLocked(draining)
+		}
+		r.personIn = true
 		r.mu.Unlock()
 		pa.kept = true
 		close(pa.stopped)
@@ -269,7 +273,7 @@ func (m *Manager) unparkWhenServed(id ident.AgentID) {
 func (p *pool) unparkWhenServed(id ident.AgentID) {
 	m := p.m
 	pa, ok := p.parked[id]
-	if !ok || p.drain != running {
+	if !ok || p.drain != poolRunning {
 		return
 	}
 	if _, busy := p.starting[pa.ticket]; busy || p.ahead(pa.pool, id) || !p.slotFree(pa.pool, "", "") {
@@ -311,7 +315,7 @@ func (p *pool) unparkWhenServed(id ident.AgentID) {
 // than lost.
 func (m *Manager) repark(pa *parkedAgent) {
 	m.slots.do(func(p *pool) {
-		if p.drain == running {
+		if p.drain == poolRunning {
 			p.parked[pa.id] = pa
 		}
 	})

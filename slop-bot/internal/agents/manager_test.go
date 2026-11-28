@@ -237,7 +237,7 @@ type recordingWorktrees struct {
 	// manager does for branches it couldn't delete.
 	leftover error
 	// beforeCreate, when set, runs before each Create; an error fails it.
-	beforeCreate func(ctx context.Context) error
+	beforeCreate func(ctx context.Context, ticket ident.TicketID) error
 	// beforeCleanup, when set, runs once, before the next Cleanup.
 	beforeCleanup func()
 	// onDisk is what Scan finds.
@@ -255,7 +255,7 @@ func (w *recordingWorktrees) Create(ctx context.Context, ticket ident.TicketID, 
 	before := w.beforeCreate
 	w.mu.Unlock()
 	if before != nil {
-		if err := before(ctx); err != nil {
+		if err := before(ctx, ticket); err != nil {
 			return nil, err
 		}
 	}

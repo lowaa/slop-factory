@@ -29,10 +29,18 @@ const (
 	declContinue declared = "continue"
 )
 
-// runner owns one live agent's conversation. An attach stops the
-// conversation and leaves the runner in place, holding the agent's slot and
-// taking its verbs from inside the TUI; the hand-back replaces it with a
-// runner on the resumed conversation.
+// runner is one live agent's actor. Its goroutine (run) owns the
+// conversation: it takes the harness's events and every command for the
+// agent (a delivery, a tell's interrupt, a verb's declaration, an attach
+// beginning, a notice) from one mailbox, one at a time, so no two of them
+// interleave and none acts on a runner that has gone. Slow work (stopping
+// the conversation for an attach, a park, an end or a drain) runs off it,
+// and the actor goes on taking events meanwhile.
+//
+// An attach stops the conversation and leaves the runner in place, holding
+// the agent's slot and taking its verbs from inside the TUI, its actor then
+// taking commands alone; the hand-back replaces it with a runner on the
+// resumed conversation.
 type runner struct {
 	m       *Manager
 	id      ident.AgentID
@@ -44,43 +52,35 @@ type runner struct {
 	conv harness.Conversation
 	caps harness.Capabilities
 
+	// mail is the actor's mailbox; ctx is its own, the parent of everything
+	// it does, cancelled once it has stopped.
+	mail   *mailbox
+	ctx    context.Context
+	cancel context.CancelFunc
+	// retired is closed when the slotScheduler lets go of the runner: an
+	// actor with no conversation left runs until then.
+	retired   chan struct{}
+	retireOne sync.Once
+
 	// moveMu makes each state move, its record and its announcement, one
 	// step: see setStateIf. It is taken before mu, never under it.
 	moveMu sync.Mutex
-	mu     sync.Mutex
-	st     state.AgentState
+	// mu guards what the actor shares: the slotScheduler counts and parks
+	// runners by it, and an attach waits on it.
+	mu sync.Mutex
+	st state.AgentState
 	// since is when the agent entered st: who has waited longest, for
 	// parking.
 	since   time.Time
-	inTurn  bool
+	life    lifePhase
+	turn    turnPhase
 	decl    declared
 	summary string
-	// stopping is a stop under way: no new turn starts, and an exit is
-	// expected, not a crash.
-	stopping bool
-	// ending is the agent being finished for good, so it is ended once.
-	ending bool
-	// finishing is the agent's own done being carried out: the ticket's
-	// move to done is its, not a person's, so sync leaves it be.
-	finishing bool
-	// deliverMu makes a delivery (read the pending messages, send them,
-	// mark them delivered) one step per agent: concurrent tells, the
-	// scheduler and the runner's own loop would otherwise each send the
-	// same queued messages.
-	deliverMu sync.Mutex
-	// attaching is set while an attach stops the conversation: the turn's
-	// end mustn't start another, and the exit isn't a crash.
-	attaching bool
 	// attachHolder is who is attaching, for a second attach's refusal.
 	attachHolder string
 	// holdsSlot carries an attached agent's slot into its first turn after
 	// the hand-back, so it can't lose it to new work in between.
 	holdsSlot bool
-	// parking is the agent being stopped to free a process: it takes no
-	// slot, and a message for it queues it to be resumed.
-	parking bool
-	// settling is a turn's end being acted on.
-	settling bool
 	// adoptedSession is a TUI session that outlived a daemon restart and was
 	// taken back as it ran: a person may be in it, so it is never parked.
 	adoptedSession bool
@@ -90,32 +90,86 @@ type runner struct {
 	// joinable says a person attaches by joining conv's session (a TUI),
 	// which runs on through the attach instead of stopping.
 	joinable bool
-	// redelivering is a held delivery's retry, waiting (redeliverLater).
-	redelivering bool
+	// redeliver is when a delivery held for a person in the session is
+	// tried again (nil when none is); only the actor touches it. retrying
+	// says one is due, for those off the actor.
+	redeliver <-chan time.Time
+	retrying  bool
 	// joinedExit and rejoined settle which came first for a joined session:
 	// its exit (the hand-back resumes it) or its hand-back (an exit is then
 	// a crash). See runner.joined.
 	joinedExit, rejoined bool
-	// exited is closed when the conversation's events end.
-	exited chan struct{}
+	// exited is closed when the conversation's events end; stopped, when
+	// the actor has stopped taking commands.
+	exited  chan struct{}
+	stopped chan struct{}
+}
+
+// newRunner is a runner whose actor hasn't started (see start).
+func newRunner(m *Manager, a *adoption) *runner {
+	since := a.since
+	if since.IsZero() {
+		since = m.opts.Clock.Now()
+	}
+	r := &runner{m: m, id: a.id, ticket: a.ticket, harness: a.harness, pool: a.pool, st: a.st, since: since,
+		decl: a.decl, summary: a.summary, holdsSlot: a.holdsSlot,
+		mail: newMailbox(), retired: make(chan struct{}), exited: make(chan struct{}), stopped: make(chan struct{})}
+	if a.started != nil {
+		r.conv, r.caps = a.conv, a.caps
+	} else {
+		close(r.exited) // nothing of ours runs
+	}
+	r.ctx, r.cancel = context.WithCancel(context.WithoutCancel(m.base))
+	return r
+}
+
+// enter moves the runner's life to to, if the table allows it from where
+// it is, and reports whether it did. Call it holding mu.
+func (r *runner) enterLocked(to lifePhase) bool {
+	if !canEnter(r.life, to) {
+		return false
+	}
+	r.life = to
+	return true
+}
+
+func (r *runner) enter(to lifePhase) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.enterLocked(to)
+}
+
+// leave gives up from (an attach, a done, a park), back to live: unless
+// something has overtaken it (a drain, an end), which stands.
+func (r *runner) leave(from lifePhase) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.leaveLocked(from)
+}
+
+func (r *runner) leaveLocked(from lifePhase) {
+	if r.life == from {
+		r.life = live
+	}
+}
+
+func (r *runner) phase() lifePhase {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.life
 }
 
 func (r *runner) isEnding() bool {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.ending || r.finishing
+	p := r.phase()
+	return p == ending || p == finishing
 }
 
-func (r *runner) isStopping() bool {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.stopping
-}
+func (r *runner) isStopping() bool { return r.phase().stopping() }
 
-func (r *runner) setFinishing(on bool) {
+func (r *runner) inTurn() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.finishing = on
+	return r.turn == turning
 }
 
 // active reports whether the runner holds a slot: in a turn, starting, or
@@ -124,13 +178,48 @@ func (r *runner) setFinishing(on bool) {
 func (r *runner) active() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.inTurn || r.attaching || r.holdsSlot || r.st == state.StateStarting || r.st == state.StateAttached
+	return r.turn == turning || r.life == attaching || r.holdsSlot || r.st == state.StateStarting || r.st == state.StateAttached
 }
 
-func (r *runner) setAttaching(on bool) {
+// call runs f on the actor and waits for it, or for ctx. It reports false,
+// f not run, once the actor has stopped: the runner has gone, and what was
+// for it is the next one's. Only code off the actor calls it.
+func (r *runner) call(ctx context.Context, f func()) bool {
+	ran := make(chan struct{})
+	if !r.mail.post(func() { defer close(ran); f() }) {
+		return false
+	}
+	select {
+	case <-ran:
+		return true
+	case <-r.stopped:
+		// Stopped with f still queued: it never runs.
+		select {
+		case <-ran:
+			return true
+		default:
+			return false
+		}
+	case <-ctx.Done():
+		return false
+	}
+}
+
+// post queues f for the actor without waiting, reporting false once the
+// actor has stopped.
+func (r *runner) post(f func()) bool { return r.mail.post(f) }
+
+// retire tells the actor the slotScheduler has let go of the runner. One
+// with a conversation still running stops once it has exited.
+func (r *runner) retire() { r.retireOne.Do(func() { close(r.retired) }) }
+
+// keepsTaking reports whether the actor goes on taking commands once its
+// conversation has gone: an attached agent's does, until the hand-back
+// replaces it, since its verbs come from the person's TUI.
+func (r *runner) keepsTaking() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.attaching = on
+	return r.st == state.StateAttached || r.life == attaching
 }
 
 // stopConv stops the conversation for good, if this runner has one. A TUI
@@ -215,37 +304,68 @@ func (r *runner) consume(d declared) {
 	}
 }
 
-// run consumes the conversation's events until it exits. Stall detection
-// runs on the injected clock, re-armed by every event; a stall_after of 0
-// turns it off, and its channel is then nil, never ready.
-func (r *runner) run(ctx context.Context) {
-	defer close(r.exited)
+// run is the actor: it takes the conversation's events and its mailbox's
+// commands until the conversation has exited and nothing is left for it to
+// take (see keepsTaking), or, for one that keeps taking, until it is
+// retired. Stall detection runs on the injected clock, re-armed by every
+// event; a stall_after of 0 turns it off, and its channel is then nil,
+// never ready.
+func (r *runner) run() {
+	defer func() {
+		r.mail.close()
+		r.cancel()
+		close(r.stopped)
+	}()
+	ctx := r.ctx
+	var events <-chan harness.Event
+	if r.conv != nil {
+		events = r.conv.Events()
+	}
 	stallAfter := r.m.opts.Config.Agents.StallAfter.D()
 	arm := func() <-chan time.Time {
-		if stallAfter == 0 {
+		if stallAfter == 0 || events == nil {
 			return nil
 		}
 		return r.m.opts.Clock.After(stallAfter)
 	}
 	stall := arm()
+	retired := r.retired
 	for {
+		if events == nil && (retired == nil || !r.keepsTaking()) {
+			return
+		}
 		select {
-		case ev, ok := <-r.conv.Events():
+		case ev, ok := <-events:
 			if !ok {
-				return
+				events, stall, r.redeliver = nil, nil, nil
+				close(r.exited)
+				continue
 			}
 			stall = arm()
 			r.handle(ctx, &ev)
+		case <-r.mail.ready:
+			for _, f := range r.mail.take() {
+				f()
+			}
+		case <-retired:
+			retired = nil
 		case <-stall:
 			stall = arm()
-			// A person in a joined session is the one at work: quiet isn't
-			// stalled.
-			if st := r.state(); r.active() && st != state.StateStalled && st != state.StateAttached {
-				r.setState(ctx, state.StateStalled, fmt.Sprintf("no activity for %s", stallAfter))
-				r.m.tellUser(ctx, r.id, fmt.Sprintf("agent %s (ticket %s) has gone quiet for %s mid-turn: `slop-bot events` shows its last activity, "+
-					"and `slop-bot tell --interrupt %s ...` stops the turn and steers it.", r.id, r.ticket, stallAfter, r.id))
-			}
+			r.stalled(ctx, stallAfter)
+		case <-r.redeliver:
+			r.redeliver = nil
+			r.redeliverHeld(ctx)
 		}
+	}
+}
+
+// stalled is the clock saying a turn has gone quiet. A person in a joined
+// session is the one at work: quiet isn't stalled.
+func (r *runner) stalled(ctx context.Context, after time.Duration) {
+	if st := r.state(); r.active() && st != state.StateStalled && st != state.StateAttached {
+		r.setState(ctx, state.StateStalled, fmt.Sprintf("no activity for %s", after))
+		r.m.tellUser(ctx, r.id, fmt.Sprintf("agent %s (ticket %s) has gone quiet for %s mid-turn: `slop-bot events` shows its last activity, "+
+			"and `slop-bot tell --interrupt %s ...` stops the turn and steers it.", r.id, r.ticket, after, r.id))
 	}
 }
 
@@ -280,11 +400,13 @@ func (r *runner) handle(ctx context.Context, ev *harness.Event) {
 		r.mu.Lock()
 		// Settling until turnEnded returns: what it does next (a delivery,
 		// a nudge) isn't visible until then, so it mustn't be parked.
-		r.inTurn, r.settling = false, true
+		r.turn = settling
 		r.mu.Unlock()
 		r.turnEnded(ctx, ev)
 		r.mu.Lock()
-		r.settling = false
+		if r.turn == settling {
+			r.turn = noTurn
+		}
 		r.mu.Unlock()
 		r.m.Kick()
 	case harness.Exited:
@@ -296,7 +418,7 @@ func (r *runner) handle(ctx context.Context, ev *harness.Event) {
 // (or refining), unless a person holds it.
 func (r *runner) turnStarted(ctx context.Context) {
 	r.mu.Lock()
-	r.inTurn, r.personIn = true, false
+	r.turn, r.personIn = turning, false
 	r.mu.Unlock()
 	// A person's turn in a joined session leaves the agent attached.
 	if r.state() != state.StateAttached {
@@ -330,7 +452,7 @@ func (r *runner) turnEnded(ctx context.Context, ev *harness.Event) {
 	// turn start. It is cleared only once acted on, so messages that
 	// pre-empt it with another turn don't lose it.
 	r.mu.Lock()
-	decl, summary, stopping := r.decl, r.summary, r.stopping || r.attaching
+	decl, summary, stopping := r.decl, r.summary, r.life.quiet()
 	// Joined by a person (a TUI attach): the person is driving, and what
 	// the agent declared is acted on at the hand-back, as after a hand-over.
 	joined := r.st == state.StateAttached
@@ -407,7 +529,7 @@ func (r *runner) exitedWith(ctx context.Context, ev *harness.Event) {
 	// Whatever ends here, the messages the session held are the next one's.
 	r.requeue(ctx, r.conv.Undelivered())
 	r.mu.Lock()
-	stopping := r.stopping || r.attaching
+	stopping := r.life.quiet()
 	// Not if a hand-back has claimed the session (joined): it is no longer
 	// the person's, and this exit a crash like any other.
 	joined := r.st == state.StateAttached && !r.rejoined
@@ -448,9 +570,7 @@ func (r *runner) exitedWith(ctx context.Context, ev *harness.Event) {
 // it), and one that still hasn't exited ForceStopGrace later is reported,
 // so the daemon never waits on a harness for ever.
 func (r *runner) shutdown(ctx context.Context) error {
-	r.mu.Lock()
-	r.stopping = true
-	r.mu.Unlock()
+	r.enter(draining)
 	stopped := make(chan struct{})
 	go func() {
 		defer close(stopped)

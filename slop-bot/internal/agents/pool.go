@@ -68,14 +68,14 @@ type drainPhase int
 
 const (
 	// running: nothing is being stopped.
-	running drainPhase = iota
-	// draining: Stop has begun. No start or turn begins; a turn's end
+	poolRunning drainPhase = iota
+	// poolDraining: Stop has begun. No start or turn begins; a turn's end
 	// starts nothing new, and an agent wanting a slot keeps its queue place
 	// for the next start.
-	draining
-	// fenced: the drain has taken its final look at the runners, so a
+	poolDraining
+	// poolFenced: the drain has taken its final look at the runners, so a
 	// start still in flight may not adopt one (see adopt).
-	fenced
+	poolFenced
 )
 
 func newSlotScheduler(m *Manager) *slotScheduler {
@@ -138,12 +138,15 @@ func (s *slotScheduler) runner(id ident.AgentID) (r *runner, ok bool) {
 // others were told to.
 func (s *slotScheduler) adopt(r *runner) (adopted bool) {
 	s.do(func(p *pool) {
-		if p.drain == fenced {
+		if p.drain == poolFenced {
 			return
 		}
-		r.mu.Lock()
-		r.stopping = r.stopping || p.drain == draining
-		r.mu.Unlock()
+		if p.drain == poolDraining {
+			r.enter(draining)
+		}
+		if old, ok := p.runners[r.id]; ok && old != r {
+			old.retire() // a hand-back's runner replacing the attached one
+		}
 		p.runners[r.id] = r
 		adopted = true
 	})
@@ -154,6 +157,9 @@ func (s *slotScheduler) adopt(r *runner) (adopted bool) {
 // it can't hold up its pool.
 func (s *slotScheduler) forget(id ident.AgentID) {
 	s.do(func(p *pool) {
+		if r, ok := p.runners[id]; ok {
+			r.retire()
+		}
 		delete(p.runners, id)
 		delete(p.parked, id)
 		p.dequeue(id)
@@ -165,14 +171,12 @@ func (s *slotScheduler) forget(id ident.AgentID) {
 // false when a drain had already begun.
 func (s *slotScheduler) beginDrain() (began bool) {
 	s.do(func(p *pool) {
-		if p.drain != running {
+		if p.drain != poolRunning {
 			return
 		}
-		p.drain, began = draining, true
+		p.drain, began = poolDraining, true
 		for _, r := range p.runners {
-			r.mu.Lock()
-			r.stopping = true
-			r.mu.Unlock()
+			r.enter(draining)
 		}
 	})
 	return began
@@ -182,8 +186,10 @@ func (s *slotScheduler) beginDrain() (began bool) {
 // refuses.
 func (s *slotScheduler) fence() (runners []*runner) {
 	s.do(func(p *pool) {
-		p.drain = fenced
+		p.drain = poolFenced
 		for _, r := range p.runners {
+			// Its actor stops once its conversation has.
+			r.retire()
 			runners = append(runners, r)
 		}
 	})
@@ -193,7 +199,7 @@ func (s *slotScheduler) fence() (runners []*runner) {
 // draining reports whether Stop has begun. A loop that has ended is.
 func (s *slotScheduler) draining() bool {
 	d := true
-	s.do(func(p *pool) { d = p.drain != running })
+	s.do(func(p *pool) { d = p.drain != poolRunning })
 	return d
 }
 
@@ -210,7 +216,7 @@ func (s *slotScheduler) goStart(ticket ident.TicketID, pl state.Pool, admit bool
 func (s *slotScheduler) goRecover(r *runner) {
 	s.do(func(p *pool) {
 		m := p.m
-		if p.goStart(r.ticket, r.pool, false, func(ctx context.Context) { m.recover(ctx, r.id) }) || p.drain != running {
+		if p.goStart(r.ticket, r.pool, false, func(ctx context.Context) { m.recover(ctx, r.id) }) || p.drain != poolRunning {
 			return
 		}
 		p.recoverAfter[r.ticket] = r
@@ -240,7 +246,7 @@ func (s *slotScheduler) settled(ticket ident.TicketID) {
 func (s *slotScheduler) claim(ticket ident.TicketID, pl state.Pool) (inFlight <-chan struct{}, err error) {
 	err = errStoppingStart
 	s.do(func(p *pool) {
-		if p.drain != running {
+		if p.drain != poolRunning {
 			return
 		}
 		err = nil
@@ -268,7 +274,7 @@ func (s *slotScheduler) admits(pl state.Pool) (ok bool) {
 // waiting is the slot queue's agents, in order; none while draining.
 func (s *slotScheduler) waiting() (ids []ident.AgentID) {
 	s.do(func(p *pool) {
-		if p.drain != running {
+		if p.drain != poolRunning {
 			return
 		}
 		for _, w := range p.queue {
@@ -300,36 +306,43 @@ func (s *slotScheduler) liveIDs() (ids []ident.AgentID) {
 // A stop under way starts no turn: the drain would wait for it, and past
 // its deadline kill it with its messages marked delivered. During a daemon
 // stop the agent keeps a queue place (state.db's), for the next start.
-func (s *slotScheduler) takeSlot(r *runner) (took bool) {
+func (s *slotScheduler) takeSlot(r *runner) (took, carried bool) {
 	s.do(func(p *pool) {
 		w := slotWait{agent: r.id, ticket: r.ticket, pool: r.pool}
 		ahead := p.ahead(r.pool, r.id)
 		r.mu.Lock()
-		if p.drain != running || r.stopping {
+		life := r.life
+		switch {
+		case p.drain != poolRunning:
 			r.mu.Unlock()
-			if p.drain != running {
-				p.enqueue(w)
-			}
+			p.enqueue(w)
+			return
+		case life == parking:
+			// Being parked: what it was sent waits, and its queue place
+			// has it resumed for it.
+			r.mu.Unlock()
+			p.enqueue(w)
+			return
+		case life.stopping():
+			r.mu.Unlock()
 			return
 		}
 		// An agent handed back from an attach brings the slot it held.
 		held := r.holdsSlot
-		r.holdsSlot = false
-		parking := r.parking
-		r.mu.Unlock()
-		if parking || (!held && (ahead || !p.slotFree(r.pool, r.id, r.ticket))) {
+		if !held && (ahead || !p.slotFree(r.pool, r.id, r.ticket)) {
+			r.mu.Unlock()
 			p.enqueue(w)
 			return
 		}
-		p.dequeue(r.id)
-		r.mu.Lock()
+		r.holdsSlot = false
 		// Counted as active from now, so a second taker sees the slot gone
 		// before the harness reports the turn.
-		r.inTurn = true
+		r.turn = turning
 		r.mu.Unlock()
-		took = true
+		p.dequeue(r.id)
+		took, carried = true, held
 	})
-	return took
+	return took, carried
 }
 
 // dequeue takes an agent out of the slot queue: one with nothing left to
@@ -394,7 +407,7 @@ func (s *slotScheduler) usage(out []PoolUsage) {
 // when the manager is draining.
 func (p *pool) goStart(ticket ident.TicketID, pl state.Pool, admit bool, start func(context.Context)) bool {
 	m := p.m
-	if p.drain != running {
+	if p.drain != poolRunning {
 		return false
 	}
 	if _, busy := p.starting[ticket]; busy {

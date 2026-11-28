@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/lowaa/slop-factory/go-clock"
@@ -156,7 +157,7 @@ func (m *Manager) takeOver(ctx context.Context, r *runner, a *state.Agent, plan 
 		att.Title = t.Title
 	}
 	if req.NoResume {
-		r.setAttaching(false)
+		r.leave(attaching)
 		r.setState(ctx, state.StateReleased, "released to "+req.Holder)
 		m.dropLease(ctx, a.ID, req.Holder)
 		m.forget(a.ID)
@@ -178,7 +179,7 @@ func (m *Manager) takeOver(ctx context.Context, r *runner, a *state.Agent, plan 
 		att.Command = withEnv(plan.Command, control.TokenEnv, token)
 	}
 	r.setState(ctx, state.StateAttached, "attached by "+req.Holder)
-	r.setAttaching(false)
+	r.leave(attaching)
 	var err error
 	att.Held, err = m.opts.State.Messages.Pending(ctx, state.AgentParty(a.ID))
 	if err != nil {
@@ -197,7 +198,7 @@ func (m *Manager) takeOver(ctx context.Context, r *runner, a *state.Agent, plan 
 // (see abandonAttach), so a person's Ctrl-C or a shutdown never waits on a
 // long turn.
 func (m *Manager) stopForAttach(ctx context.Context, r *runner, a *state.Agent, req *AttachRequest) (*harness.AttachPlan, error) {
-	if err := m.beginAttach(r, a, req.Holder); err != nil {
+	if err := m.beginAttach(ctx, r, a, req.Holder); err != nil {
 		return nil, err
 	}
 	m.event(ctx, EventAttaching, a.ID, a.Ticket, &api.AttachPayload{Holder: req.Holder, Now: req.Now})
@@ -209,36 +210,50 @@ func (m *Manager) stopForAttach(ctx context.Context, r *runner, a *state.Agent, 
 		err = fmt.Errorf("%w: %s has no TUI to hand over to", ErrNoHandOver, a.Harness)
 	}
 	if err != nil {
-		r.setAttaching(false)
+		r.leave(attaching)
 		if !errors.Is(err, ErrNoHandOver) {
 			err = fmt.Errorf("%w: %w", ErrNoHandOver, err)
 		}
 		return nil, err
 	}
-	stopCtx := context.WithoutCancel(ctx)
+	// The actor's own context: the stop outlives the request, and ends with
+	// the runner.
+	stopCtx := r.ctx
 	if req.Now {
 		if err := r.conv.Interrupt(stopCtx); err != nil {
 			m.opts.Logger.Warn("agents: interrupting for an attach", "agent", a.ID, "err", err)
 		}
 	}
+	// Whichever of the stop and the request's end comes second acts: the
+	// request goes on to the lease, or the stop, finding the request gone,
+	// resumes the conversation. Stop waits for it, as for any end.
+	const (
+		undecided int32 = iota
+		stoppedFirst
+		gaveUpFirst
+	)
+	var decided atomic.Int32
 	stopped := make(chan struct{})
-	go func() {
+	m.ends.Go(func() {
 		_ = r.conv.Stop(stopCtx, false)
 		<-r.exited
 		close(stopped)
-	}()
+		if !decided.CompareAndSwap(undecided, stoppedFirst) {
+			// Its hand-back outlives this runner, which it replaces.
+			m.abandonAttach(context.WithoutCancel(stopCtx), r, "the attach was given up before its TUI started")
+		}
+	})
 	select {
 	case <-stopped:
 	case <-ctx.Done():
-		go func() {
-			<-stopped
-			m.abandonAttach(stopCtx, r, "the attach was given up before its TUI started")
-		}()
-		return nil, fmt.Errorf("agents: attaching %s: %w", a.ID, ctx.Err())
+		if decided.CompareAndSwap(undecided, gaveUpFirst) {
+			return nil, fmt.Errorf("agents: attaching %s: %w", a.ID, ctx.Err())
+		}
+		<-stopped
 	}
 	r.mu.Lock()
-	finishing := r.stopping
-	r.inTurn = false
+	finishing := r.life != attaching
+	r.turn = noTurn
 	r.mu.Unlock()
 	if finishing {
 		// It called done in the turn the attach waited for, or the daemon
@@ -251,28 +266,34 @@ func (m *Manager) stopForAttach(ctx context.Context, r *runner, a *state.Agent, 
 // beginAttach marks r attaching for holder, refusing a runner that is
 // finishing, attached, or already being attached by someone.
 //
-// It runs under deliverMu, so a delivery in flight either finishes first,
-// and the slot queue entry it made is dropped below, or sees the attach
-// and holds its messages. Between the two, it would queue the attached
-// agent after the drop: at the front of its pool, for a slot it never
-// takes, stalling every agent behind it.
-func (m *Manager) beginAttach(r *runner, a *state.Agent, holder string) error {
-	r.deliverMu.Lock()
-	defer r.deliverMu.Unlock()
+// It runs on r's actor, so a delivery in flight either finishes first, and
+// the slot queue entry it made is dropped below, or sees the attach and
+// holds its messages. Between the two, it would queue the attached agent
+// after the drop: at the front of its pool, for a slot it never takes,
+// stalling every agent behind it.
+func (m *Manager) beginAttach(ctx context.Context, r *runner, a *state.Agent, holder string) error {
+	err := fmt.Errorf("%w: agent %s isn't running", ErrNoLiveAgent, a.ID)
+	if !r.call(ctx, func() { err = m.beginAttachOnActor(r, a, holder) }) && ctx.Err() != nil {
+		return ctx.Err()
+	}
+	return err
+}
+
+func (m *Manager) beginAttachOnActor(r *runner, a *state.Agent, holder string) error {
 	r.mu.Lock()
 	switch {
-	case r.stopping:
-		r.mu.Unlock()
-		return fmt.Errorf("%w: agent %s is finishing", ErrNoLiveAgent, a.ID)
-	case r.attaching:
+	case r.life == attaching:
 		pending := r.attachHolder
 		r.mu.Unlock()
 		return &state.LeaseHeldError{Holder: pending, ExpiresAt: m.opts.Clock.Now().Add(m.opts.Config.Agents.AttachLease.D())}
 	case r.st == state.StateAttached || r.conv == nil:
 		r.mu.Unlock()
 		return fmt.Errorf("%w: agent %s is already attached", state.ErrConflict, a.ID)
+	case !r.enterLocked(attaching):
+		r.mu.Unlock()
+		return fmt.Errorf("%w: agent %s is finishing", ErrNoLiveAgent, a.ID)
 	}
-	r.attaching, r.attachHolder = true, holder
+	r.attachHolder = holder
 	r.mu.Unlock()
 	// An agent waiting for a slot gives up its place: attached, it holds a
 	// slot of its own, and left at the front it would stall its pool.
@@ -283,16 +304,12 @@ func (m *Manager) beginAttach(r *runner, a *state.Agent, holder string) error {
 // abandonAttach resumes a conversation an attach stopped but never handed
 // over. A daemon that is stopping leaves it for the next start to resume.
 func (m *Manager) abandonAttach(ctx context.Context, r *runner, why string) {
-	stopping := m.slots.draining()
-	r.mu.Lock()
-	finishing := r.stopping
-	r.mu.Unlock()
-	if stopping || finishing {
-		r.setAttaching(false)
+	if m.slots.draining() || r.phase() != attaching {
+		r.leave(attaching)
 		return
 	}
 	r.setState(ctx, state.StateAttached, why)
-	r.setAttaching(false)
+	r.leave(attaching)
 	if _, err := m.handBack(ctx, r.id, why, nil); err != nil {
 		m.opts.Logger.Warn("agents: resuming after an abandoned attach", "agent", r.id, "err", err)
 	}
@@ -362,7 +379,7 @@ func (m *Manager) HandBack(ctx context.Context, id ident.AgentID, holder, why st
 func (r *runner) handedBackable() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.st == state.StateAttached && !r.stopping && !r.ending
+	return r.st == state.StateAttached && !r.life.stopping()
 }
 
 // handBack runs an agent again once release (nil for none) has let go of
@@ -469,7 +486,7 @@ func (m *Manager) resumeHandedBack(ctx, startCtx context.Context, r *runner, hb 
 		m.opts.Logger.Warn("agents: queueing the hand-back note", "agent", id, "err", err)
 	}
 	nr.setState(ctx, state.StateStarting, "handed back: "+why)
-	m.deliverPending(ctx, nr)
+	m.deliverTo(ctx, nr)
 	return Resumed, nil
 }
 

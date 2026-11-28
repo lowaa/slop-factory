@@ -228,7 +228,7 @@ func TestStoppingMidWorktreeCreationDoesntParkTheTicket(t *testing.T) {
 	f := newFixture(t, "")
 	entered := make(chan struct{})
 	f.wts.mu.Lock()
-	f.wts.beforeCreate = func(ctx context.Context) error {
+	f.wts.beforeCreate = func(ctx context.Context, _ ident.TicketID) error {
 		close(entered)
 		<-ctx.Done() // a git call that hangs until the stop
 		return ctx.Err()

@@ -234,7 +234,8 @@ func (m *Manager) sync(ctx context.Context, ticket ident.TicketID) error {
 		return nil
 	}
 	m.syncBlocked(ctx, r, a, t)
-	m.syncWorktrees(ctx, r, a, t)
+	// git, then a notice: the actor's, not the scheduler's to wait for.
+	r.post(func() { m.syncWorktrees(r.ctx, r, t) })
 	if t.Status == tickets.StatusOpen && len(t.BlockedBy) == 0 {
 		if err := m.advanceTo(ctx, ident.AgentPrincipal(a.ID, a.Ticket), t.ID, tickets.StatusInProgress); err != nil {
 			m.opts.Logger.Debug("agents: starting a ticket's work", "ticket", t.ID, "err", err)
@@ -256,12 +257,14 @@ func (m *Manager) syncNow(ctx context.Context, ticket ident.TicketID) {
 // with no runner (dead, or never resumed) is ended from its record.
 func (m *Manager) endForTicket(ctx context.Context, a *state.Agent, r *runner, st tickets.Status) {
 	reason := endReason(st)
-	switch {
-	case r != nil:
+	if r != nil {
 		m.end(ctx, r, true, reason)
-	case !m.isStarting(a.Ticket):
-		m.endRecord(ctx, a, state.StateDone, reason)
+		return
 	}
+	// Its cleanup runs git: off the scheduler, holding the ticket's start
+	// place, so a second event for the ticket finds it ending, and Stop
+	// waits for it. A start in flight for the ticket ends the agent itself.
+	m.goStart(a.Ticket, a.Pool, false, func(ctx context.Context) { m.endRecord(ctx, a, state.StateDone, reason) })
 }
 
 func endReason(st tickets.Status) string {
@@ -304,7 +307,13 @@ func (m *Manager) syncBlocked(ctx context.Context, r *runner, a *state.Agent, t 
 // ticket since it started, and tells it where they are. Its cwd can't move,
 // so a new worktree is primary only for an agent that had none, and even
 // then a resume runs where the conversation started (see workspace).
-func (m *Manager) syncWorktrees(ctx context.Context, r *runner, a *state.Agent, t *tickets.Ticket) {
+func (m *Manager) syncWorktrees(ctx context.Context, r *runner, t *tickets.Ticket) {
+	// Read now, on the actor: an earlier sync's worktrees are recorded.
+	a, err := m.opts.State.Agents.Get(ctx, r.id)
+	if err != nil {
+		m.opts.Logger.Warn("agents: reading an agent to give it its ticket's new repos", "agent", r.id, "err", err)
+		return
+	}
 	have := map[string]bool{}
 	primary := false
 	for _, w := range a.Worktrees {
@@ -354,7 +363,9 @@ func (m *Manager) evaluate(ctx context.Context) {
 	// too.
 	for _, id := range waiting {
 		if r, ok := m.runner(id); ok {
-			m.deliverPending(ctx, r)
+			// The actor's to deliver: one slow to type mustn't hold up the
+			// scheduler, and each takes its slot in the queue's order.
+			r.post(func() { m.deliverPending(r.ctx, r) })
 			continue
 		}
 		m.unparkWhenServed(id)
@@ -460,13 +471,18 @@ func (m *Manager) slotPool(pool state.Pool) state.Pool {
 
 // takeSlot claims a slot for an idle agent about to take a turn (see
 // slotScheduler.takeSlot).
-func (m *Manager) takeSlot(r *runner) bool { return m.slots.takeSlot(r) }
+// It also reports whether the slot is one the agent carried from a hand-back.
+func (m *Manager) takeSlot(r *runner) (took, carried bool) { return m.slots.takeSlot(r) }
 
 // releaseSlot gives back a slot takeSlot claimed for a turn that never
-// started.
-func (m *Manager) releaseSlot(r *runner) {
+// started. keepCarry keeps a slot the agent carried from a hand-back, for a
+// delivery to be tried again.
+func (m *Manager) releaseSlot(r *runner, keepCarry bool) {
 	r.mu.Lock()
-	r.inTurn = false
+	if r.turn == turning {
+		r.turn = noTurn
+	}
+	r.holdsSlot = r.holdsSlot || keepCarry
 	r.mu.Unlock()
 	m.Kick()
 }
