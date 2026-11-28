@@ -22,43 +22,46 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/daemon"
 	sbharness "github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake/faketest"
 )
 
 // The test binary is also the fake harness and, run from it as an agent's
 // tool call would, the slop-bot CLI: the whole path from an agent's shell
 // to the daemon is real.
 const (
-	fakeReexec = "SLOP_BOT_FAKE_REEXEC"
+	fakeReexec = faketest.ReexecEnv
 	cliReexec  = "SLOP_BOT_CLI_REEXEC"
 )
 
 func TestMain(m *testing.M) {
-	switch {
-	case os.Getenv(cliReexec) == "1":
+	if os.Getenv(cliReexec) == "1" {
 		deps, err := FromOS()
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
 		os.Exit(Execute(context.Background(), deps, os.Args[1:]))
-	case os.Getenv(fakeReexec) == "1":
-		os.Exit(fake.Main(os.Args[1:], os.Stdin, os.Stdout, os.Getenv))
 	}
-	os.Exit(m.Run())
+	faketest.Main(m)
 }
 
-// e2eHarness runs the fake for claude-code, giving the agent's process the
-// test's home and runtime dir, so its slop-bot calls reach this daemon.
+// e2eEnv is what an agent's process gets: the fake, and the test's home and
+// runtime dir, so its slop-bot calls reach this daemon. The harness types
+// below embed the concrete fake rather than wrap it: the daemon looks for
+// optional interfaces (transcripts, adoption) on what it is given.
+func (h *harness) e2eEnv(env map[string]string) {
+	faketest.FakeEnv(env)
+	env["HOME"] = h.home
+	env["XDG_RUNTIME_DIR"] = h.runtime
+}
+
 type e2eHarness struct {
 	*fake.Harness
 	h *harness
 }
 
 func (e *e2eHarness) Start(ctx context.Context, ws *sbharness.Workspace, resume *sbharness.ConversationRef) (sbharness.Conversation, error) {
-	ws.Env[fakeReexec] = "1"
-	ws.Env["GORACE"] = "atexit_sleep_ms=0"
-	ws.Env["HOME"] = e.h.home
-	ws.Env["XDG_RUNTIME_DIR"] = e.h.runtime
+	e.h.e2eEnv(ws.Env)
 	return e.Harness.Start(ctx, ws, resume)
 }
 

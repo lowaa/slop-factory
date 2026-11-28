@@ -19,6 +19,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
+	"github.com/lowaa/slop-factory/slop-bot/internal/paths/pathstest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/tickets"
 )
@@ -30,17 +31,7 @@ func testPaths(t *testing.T) *paths.Paths {
 	rt, err := os.MkdirTemp("", "sbd")
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = os.RemoveAll(rt) })
-	p, err := paths.Resolve(&paths.Env{
-		Lookup: func(k string) (string, bool) {
-			if k == "XDG_RUNTIME_DIR" {
-				return rt, true
-			}
-			return "", false
-		},
-		Home: home, UID: os.Getuid(), GOOS: "linux",
-	})
-	require.NoError(t, err)
-	return p
+	return pathstest.Linux(t, home, rt)
 }
 
 func newDaemon(t *testing.T, p *paths.Paths) *Daemon {
