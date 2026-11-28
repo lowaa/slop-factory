@@ -72,7 +72,7 @@ type Options struct {
 }
 
 // Retainer copies an ended agent's transcript to where slop-bot keeps it
-// (transcript.Library).
+// (store.Library).
 type Retainer interface {
 	Retain(ctx context.Context, a *state.Agent) error
 }

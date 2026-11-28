@@ -10,7 +10,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/transcript"
 )
 
-// A follow reads the transcript as it grows (transcript.Follower).
+// A follow reads the transcript as it grows (store.Follower).
 var _ transcript.Streamer = (*TranscriptReader)(nil)
 
 // Transcripts implements transcript.Provider.

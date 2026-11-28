@@ -1,4 +1,4 @@
-package transcript
+package store
 
 import (
 	"bytes"
@@ -10,6 +10,7 @@ import (
 	"os"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/transcript"
 )
 
 // Follower follows one agent's transcript as it grows. Where the harness's
@@ -23,14 +24,14 @@ type Follower struct {
 	l *Library
 	a *state.Agent
 
-	streamer Streamer
+	streamer transcript.Streamer
 	// path is the live file, once found; off is how far it has been read,
 	// partial a last line not yet finished, and parsed how many entries
 	// its lines so far made.
 	path    string
 	off     int64
 	partial []byte
-	parser  LineParser
+	parser  transcript.LineParser
 	parsed  int
 	// sent counts the entries returned.
 	sent int
@@ -41,13 +42,13 @@ func (l *Library) Follow(a *state.Agent) *Follower { return &Follower{l: l, a: a
 
 // Next is what the transcript gained since the last call, or ErrNotFound
 // while there is none.
-func (t *Follower) Next(ctx context.Context) ([]Entry, error) {
+func (t *Follower) Next(ctx context.Context) ([]transcript.Entry, error) {
 	if t.path == "" {
 		streams, err := t.locate()
 		switch {
 		case !streams:
 			return t.whole(ctx)
-		case errors.Is(err, ErrNotFound):
+		case errors.Is(err, transcript.ErrNotFound):
 			return t.archived(ctx)
 		case err != nil:
 			return nil, err
@@ -76,7 +77,7 @@ func (t *Follower) Next(ctx context.Context) ([]Entry, error) {
 	data = append(t.partial, data...)
 	end := bytes.LastIndexByte(data, '\n') + 1
 	t.partial = append([]byte(nil), data[end:]...)
-	entries := ParseLines(t.parser, data[:end])
+	entries := transcript.ParseLines(t.parser, data[:end])
 	from := t.parsed
 	t.parsed += len(entries)
 	return t.unsent(entries, from), nil
@@ -89,7 +90,7 @@ func (t *Follower) locate() (streams bool, err error) {
 	if err != nil {
 		return false, err
 	}
-	s, ok := r.(Streamer)
+	s, ok := r.(transcript.Streamer)
 	if !ok {
 		return false, nil
 	}
@@ -104,7 +105,7 @@ func (t *Follower) locate() (streams bool, err error) {
 
 // archived is the Archive's copy, past what was returned, while the
 // harness has none.
-func (t *Follower) archived(ctx context.Context) ([]Entry, error) {
+func (t *Follower) archived(ctx context.Context) ([]transcript.Entry, error) {
 	entries, err := t.l.archive.Load(ctx, t.a.ID)
 	if err != nil {
 		return nil, err
@@ -118,7 +119,7 @@ func (t *Follower) begin() {
 }
 
 // whole reads the transcript as Read does, returning what is new.
-func (t *Follower) whole(ctx context.Context) ([]Entry, error) {
+func (t *Follower) whole(ctx context.Context) ([]transcript.Entry, error) {
 	entries, err := t.l.Read(ctx, t.a)
 	if err != nil {
 		return nil, err
@@ -128,7 +129,7 @@ func (t *Follower) whole(ctx context.Context) ([]Entry, error) {
 
 // unsent is entries, the transcript's from index from on, less those
 // already returned.
-func (t *Follower) unsent(entries []Entry, from int) []Entry {
+func (t *Follower) unsent(entries []transcript.Entry, from int) []transcript.Entry {
 	skip := max(t.sent-from, 0)
 	if skip >= len(entries) {
 		return nil
