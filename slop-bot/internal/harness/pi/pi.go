@@ -67,6 +67,12 @@ type Harness struct {
 	AgentDir string
 	Logger   *slog.Logger
 	Clock    clock.Clock
+	// answered, when set, hears each of pi's answers to a prompt: the text
+	// and its disposition ("started", "queued", ...). A test seam: a test
+	// that must know pi has taken a steer before it lets the run go on has
+	// nothing else to wait on, as pi shows a steer to nobody until its next
+	// model call.
+	answered func(text, disposition string)
 	// Environ is the base environment; nil means os.Environ.
 	Environ func() []string
 	// PreToolHook, when set, is the command (an argv) pi runs before each
@@ -116,7 +122,7 @@ func (h *Harness) Start(ctx context.Context, ws *harness.Workspace, resume *harn
 	h.Logger.Info("pi: starting", "agent", ws.Agent, "session", id, "model", h.model(ws), "resume", resume != nil)
 	return rpcdriver.Start(ctx, &rpcdriver.Options{
 		Harness: Name, Driver: Driver,
-		Codec: newCodec(id, resume != nil, h.Logger),
+		Codec: h.newCodec(id, resume != nil),
 		Spec:  spec, Logger: h.Logger, Clock: h.Clock,
 		Attach: func(id string) *harness.LaunchSpec {
 			return &harness.LaunchSpec{Path: bin, Args: append([]string{"--session", id}, flags...), Env: env, Dir: ws.Dir}
@@ -204,4 +210,10 @@ func (h *Harness) binary() (string, error) {
 		return h.Binary, nil
 	}
 	return exec.LookPath("pi")
+}
+
+func (h *Harness) newCodec(id string, resumed bool) *codec {
+	c := newCodec(id, resumed, h.Logger)
+	c.answered = h.answered
+	return c
 }
