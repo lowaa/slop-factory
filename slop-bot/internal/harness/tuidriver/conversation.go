@@ -169,8 +169,11 @@ type Conversation struct {
 	// injected.
 	stopping bool
 	killed   bool
-	closing  bool
-	exitErr  error
+	// gone is set before Exited is queued: a consumer that reads Exited
+	// and calls Send at once gets ErrExited (exited closes a moment later).
+	gone    bool
+	closing bool
+	exitErr error
 
 	// hooks are the hooks in flight, which Close waits for.
 	hooks sync.WaitGroup
@@ -721,6 +724,7 @@ func (c *Conversation) finish(code int, exitErr error) {
 		}
 		c.announced = false
 		c.exitErr = exitErr
+		c.gone = true
 		c.mu.Unlock()
 		if !c.eventsClosed {
 			c.events.Push(harness.Event{Kind: harness.Exited, At: c.opts.Clock.Now(), ExitCode: code, Err: exitErr})
@@ -785,13 +789,11 @@ func (c *Conversation) usable() error {
 
 // live says whether the conversation still drives its session.
 func (c *Conversation) live() error {
-	select {
-	case <-c.exited:
-		return errExited
-	default:
-	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.gone {
+		return errExited
+	}
 	if c.closing {
 		return ErrClosed
 	}

@@ -332,6 +332,10 @@ type Conversation struct {
 	// stopping is set once Stop has begun: Send and Interrupt are refused
 	// from then on, so nothing reaches a session about to lose it.
 	stopping bool
+	// gone is set with Exited's queueing, in the same step: a consumer
+	// that reads Exited and calls Send at once gets ErrExited, not a write
+	// to a closed pipe (exited closes a moment later).
+	gone bool
 	// lines carries every stdout line, in order. Open reads the handshake
 	// from it; dispatch reads the rest, so no line can fall between them.
 	lines  chan stdoutLine
@@ -493,6 +497,7 @@ func (c *Conversation) dispatch() {
 	// An exit ends any turn without a TurnEnded: Exited says it.
 	c.mu.Lock()
 	c.closeTurn()
+	c.gone = true
 	c.events.Push(harness.Event{Kind: harness.Exited, At: c.opts.Clock.Now(), ExitCode: code, Err: exitErr})
 	c.mu.Unlock()
 	c.events.Close()
@@ -654,10 +659,8 @@ func (c *Conversation) Send(ctx context.Context, msg *harness.Message) error {
 // refusal is why nothing more may be sent: the session has exited, or a
 // Stop has begun. mu is held.
 func (c *Conversation) refusal() error {
-	select {
-	case <-c.exited:
+	if c.gone {
 		return harness.ErrExited
-	default:
 	}
 	if c.stopping {
 		return harness.ErrStopping

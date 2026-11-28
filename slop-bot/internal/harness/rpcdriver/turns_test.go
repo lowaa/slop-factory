@@ -111,6 +111,26 @@ func TestSendDoesNotWaitForTheHarnessToRead(t *testing.T) {
 	require.NoError(t, c.Stop(ctx, true))
 }
 
+// A consumer that sees Exited and sends at once is told the session has
+// exited: the exit is marked in the step that queues Exited, not after.
+func TestASendRightAfterExitedIsErrExited(t *testing.T) {
+	t.Parallel()
+	sh, err := exec.LookPath("sh")
+	require.NoError(t, err)
+	c, err := Start(context.Background(), &Options{
+		Harness: "test", Driver: "test", Codec: rawCodec{},
+		Spec:   &harness.LaunchSpec{Path: sh, Args: []string{"-c", `echo ready`}, Env: []string{"PATH=" + os.Getenv("PATH")}, Dir: t.TempDir()},
+		Logger: slog.New(slog.DiscardHandler), Clock: clock.Real{},
+	})
+	require.NoError(t, err)
+	for ev := range c.Events() {
+		if ev.Kind == harness.Exited {
+			require.ErrorIs(t, c.Send(context.Background(), &harness.Message{Text: "late"}), harness.ErrExited)
+			require.ErrorIs(t, c.Interrupt(context.Background()), harness.ErrExited)
+		}
+	}
+}
+
 func TestAnUnannouncedTurnEndGetsItsStart(t *testing.T) {
 	t.Parallel()
 	c := startRaw(t)
