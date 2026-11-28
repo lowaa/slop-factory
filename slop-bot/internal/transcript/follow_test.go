@@ -90,6 +90,73 @@ func TestAFollowReadsOnlyWhatWasAppended(t *testing.T) {
 	assert.Equal(t, int64(2), h.located.Load(), "searched for until found, then not again")
 }
 
+// wholeReader parses its transcript only whole: no Streamer.
+type wholeReader struct{ h *countingHarness }
+
+func (r *wholeReader) Locate(id string) (string, error) { return (&countingReader{h: r.h}).Locate(id) }
+func (r *wholeReader) Parse(data []byte) ([]transcript.Entry, error) {
+	return transcript.ParseEach(data, func(raw []byte) []transcript.Entry {
+		return []transcript.Entry{{Kind: transcript.User, Text: string(raw)}}
+	})
+}
+
+type wholeHarness struct{ countingHarness }
+
+func (h *wholeHarness) Transcripts() transcript.Reader { return &wholeReader{h: &h.countingHarness} }
+
+// A reader that can't stream is read whole each time, as before: each Next
+// still returns only what is new.
+func TestAFollowOfAReaderThatCantStreamReadsItWhole(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	h := &wholeHarness{countingHarness{path: filepath.Join(t.TempDir(), "t.jsonl")}}
+	lib := transcript.NewLibrary(harnesses{"h": h}, newArchive(t).archive)
+	f := lib.Follow(&state.Agent{ID: "t1-aaaaaa", Ticket: "1", Harness: "h", ConversationID: "c1"})
+	require.NoError(t, os.WriteFile(h.path, []byte("one\n"), 0o600))
+	got, err := f.Next(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"one"}, texts(got))
+
+	require.NoError(t, os.WriteFile(h.path, []byte("one\ntwo\n"), 0o600))
+	got, err = f.Next(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"two"}, texts(got))
+}
+
+// A live file that goes away mid-follow (the harness pruned it) falls back
+// to the Archive's copy, past what was already returned, and is looked for
+// again after.
+func TestAFollowWhoseFileGoesFallsBackToTheArchive(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	h := &countingHarness{path: filepath.Join(t.TempDir(), "t.jsonl")}
+	a := newArchive(t)
+	agent := &state.Agent{ID: "t1-aaaaaa", Ticket: "1", Harness: "h", ConversationID: "c1"}
+	lib := transcript.NewLibrary(harnesses{"h": h}, a.archive)
+	f := lib.Follow(agent)
+	require.NoError(t, os.WriteFile(h.path, []byte("one\n"), 0o600))
+	_, err := f.Next(ctx)
+	require.NoError(t, err)
+
+	require.NoError(t, a.archive.Keep(ctx, agent.ID, agent.Ticket, []transcript.Entry{{Kind: transcript.User, Text: "one"}, {Kind: transcript.User, Text: "kept"}}))
+	require.NoError(t, os.Remove(h.path))
+	got, err := f.Next(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"kept"}, texts(got))
+	before := h.located.Load()
+	_, err = f.Next(ctx)
+	require.NoError(t, err)
+	assert.Greater(t, h.located.Load(), before, "looked for again")
+}
+
+// An agent whose harness isn't configured has no transcript to follow.
+func TestAFollowOfAnUnknownHarnessIsNotFound(t *testing.T) {
+	t.Parallel()
+	lib := transcript.NewLibrary(harnesses{}, newArchive(t).archive)
+	_, err := lib.Follow(&state.Agent{ID: "t1-aaaaaa", Ticket: "1", Harness: "gone", ConversationID: "c1"}).Next(context.Background())
+	require.ErrorIs(t, err, transcript.ErrNotFound)
+}
+
 // A transcript rewritten rather than appended to (smaller than what was
 // read) is read again from its start, past what was already returned.
 func TestAFollowOfARewrittenTranscriptStartsAgain(t *testing.T) {

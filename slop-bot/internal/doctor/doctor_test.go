@@ -149,6 +149,16 @@ func TestTmuxOnlyWhenATUIDriverIsConfigured(t *testing.T) {
 	res = f.result(f.run(), "prerequisites", "tmux")
 	assert.Equal(t, doctor.Warn, res.Level, "older than tested warns, never fails")
 	assert.Contains(t, res.Detail, "tmux 3.2 is outside the tested range (3.4 or later)")
+
+	f.cmds.Answer("tmux -V", &service.Result{ExitCode: 1, Stderr: "tmux: unknown option\n"})
+	res = f.result(f.run(), "prerequisites", "tmux")
+	assert.Equal(t, doctor.Warn, res.Level, "a version it can't read warns, never fails")
+	assert.Contains(t, res.Detail, "couldn't read tmux's version")
+
+	f.cmds.Answer("tmux -V", &service.Result{Stdout: "tmux 3.5\n"})
+	res = f.result(f.run(), "prerequisites", "tmux")
+	assert.Equal(t, doctor.Pass, res.Level)
+	assert.Contains(t, res.Detail, "tmux 3.5 (tested 3.4 or later)")
 }
 
 func TestRequiredBinaries(t *testing.T) {

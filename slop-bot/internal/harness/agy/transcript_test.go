@@ -120,6 +120,26 @@ func TestTheBootTurnIsNotTheUsers(t *testing.T) {
 	}, entries)
 }
 
+// Read a line at a time, as a follow does: an unreadable line is passed
+// over, and the boot prompt is the harness's only as the first thing, so
+// a person sending its words later is still heard.
+func TestTheStepLogStreams(t *testing.T) {
+	t.Parallel()
+	p := (&TranscriptReader{}).NewParser()
+	var got []transcript.Entry
+	for _, line := range []string{
+		`{"type":"PLANNER_RESPONSE","content":"first"}`,
+		`not json`,
+		`{"type":"USER_INPUT","content":"<USER_REQUEST>\n` + bootPrompt + `\n</USER_REQUEST>"}`,
+	} {
+		got = append(got, p.Line([]byte(line))...)
+	}
+	assert.Equal(t, []transcript.Entry{
+		{Kind: transcript.Assistant, Text: "first"},
+		{Kind: transcript.User, Text: bootPrompt},
+	}, got)
+}
+
 func TestParseKeepsAHalfWrittenLineForLater(t *testing.T) {
 	t.Parallel()
 	entries, err := (&TranscriptReader{}).Parse([]byte(`{"type":"PLANNER_RESPONSE","content":"done"}` + "\n" + `{"type":"PLANNER_RES`))

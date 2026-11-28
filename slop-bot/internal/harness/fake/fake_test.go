@@ -18,6 +18,54 @@ import (
 
 func TestMain(m *testing.M) { faketest.Main(m) }
 
+// The fake's transcript, read a line at a time as a follow does, is the
+// same as read whole.
+func TestTheFakesTranscriptStreams(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	r := (&fake.Harness{TranscriptDir: dir}).Transcripts()
+	s, ok := r.(transcript.Streamer)
+	require.True(t, ok)
+	data := []byte(`{"kind":"user","text":"hi"}` + "\n" + `not json` + "\n" + `{"kind":"assistant","text":"hello"}` + "\n")
+	var streamed []transcript.Entry
+	p := s.NewParser()
+	for _, line := range transcript.Lines(data) {
+		streamed = append(streamed, p.Line(line)...)
+	}
+	assert.Equal(t, []transcript.Entry{{Kind: transcript.User, Text: "hi"}, {Kind: transcript.Assistant, Text: "hello"}}, streamed,
+		"a line it can't read is passed over")
+}
+
+// Without steering, a message held for the turn's end goes when an
+// interrupt ends the turn too: as the next turn's.
+func TestTheNoSteerFakeTakesAHeldMessageAtAnInterrupt(t *testing.T) {
+	t.Parallel()
+	s := faketest.RPCNoSteerSubject(t)
+	ctx, cancel := context.WithTimeout(context.Background(), faketest.Timeout)
+	defer cancel()
+	conv, err := s.Harness.Start(ctx, s.Workspace(t), nil)
+	require.NoError(t, err)
+	defer func() { _ = conv.Stop(context.Background(), true) }()
+	p := s.Puppet.(*faketest.Puppet)
+	_, _, err = p.Started(ctx)
+	require.NoError(t, err)
+	sess := p.Session()
+	require.NoError(t, conv.Send(ctx, &harness.Message{Text: "go"}))
+	_, err = sess.Await(ctx, fake.RepUser)
+	require.NoError(t, err)
+	_, err = sess.Do(ctx, fake.Command{Cmd: fake.CmdTurnStart})
+	require.NoError(t, err)
+
+	require.NoError(t, conv.Send(ctx, &harness.Message{Text: "after"}))
+	require.NoError(t, conv.Interrupt(ctx))
+	_, err = sess.Await(ctx, fake.RepInterrupt)
+	require.NoError(t, err)
+	r, err := sess.Await(ctx, fake.RepUser)
+	require.NoError(t, err)
+	assert.Equal(t, "after", r.Text)
+	assert.False(t, r.MidTurn)
+}
+
 func TestConformance(t *testing.T) {
 	t.Parallel()
 	conformance.Run(t, faketest.RPCSubject)
