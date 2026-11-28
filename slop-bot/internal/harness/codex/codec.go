@@ -71,8 +71,9 @@ type codec struct {
 	// message can't be steered and an interrupt can't name it.
 	starting bool
 	// queued are messages sent while starting, steered once the turn id is
-	// known.
-	queued []string
+	// known, or while interrupting, started as the next turn. Codex hasn't
+	// seen them: they are Undelivered if it exits first.
+	queued []*harness.Message
 	// interruptAsked is an interrupt that waits for the turn id.
 	interruptAsked bool
 	// interrupted is a turn slop-bot interrupted, whose commands are
@@ -99,9 +100,21 @@ const (
 
 type request struct {
 	kind requestKind
-	// text and turn are a steer's message and the turn it named, for when
-	// the steer is refused.
-	text, turn string
+	// msg is the message a turn/start or a steer carries; with turn, the
+	// turn a steer named, for when the steer is refused.
+	msg  *harness.Message
+	turn string
+	// decline is the command approval a guard's refusal answers once this
+	// steer, its reason, has been taken (answer).
+	decline json.RawMessage
+}
+
+// Undelivered implements rpcdriver.Holder: the messages Send took that
+// still wait for a turn to steer into or start.
+func (c *codec) Undelivered() []*harness.Message {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]*harness.Message(nil), c.queued...)
 }
 
 func newCodec(opts *codecOptions) *codec {
@@ -213,7 +226,7 @@ func (c *codec) request(w *rpcdriver.Wire, r *request, method string, params any
 		return 0, fmt.Errorf("codex: encoding %s: %w", method, err)
 	}
 	c.pending[id] = r
-	if err := write(w, &message{ID: json.RawMessage(fmt.Sprint(id)), Method: method, Params: b}); err != nil {
+	if err := writeCarrying(w, &message{ID: json.RawMessage(fmt.Sprint(id)), Method: method, Params: b}, r.msg); err != nil {
 		delete(c.pending, id)
 		return 0, err
 	}
@@ -239,31 +252,31 @@ func textInput(text string) []protocol.UserInput {
 func (c *codec) Send(_ context.Context, w *rpcdriver.Wire, msg *harness.Message, _ bool) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.deliver(w, msg.Text)
+	return c.deliver(w, msg)
 }
 
 // deliver routes one message. mu is held.
-func (c *codec) deliver(w *rpcdriver.Wire, text string) error {
+func (c *codec) deliver(w *rpcdriver.Wire, msg *harness.Message) error {
 	switch {
 	case c.starting, c.interrupted && c.turnID != "":
 		// No turn to steer into yet, or one that is being interrupted: a
 		// steer there would be lost with it. turnCompleted starts the next
 		// turn with what waits.
-		c.queued = append(c.queued, text)
+		c.queued = append(c.queued, msg)
 		return nil
 	case c.turnID != "":
-		_, err := c.request(w, &request{kind: reqSteer, text: text, turn: c.turnID}, protocol.MethodTurnSteer, &protocol.TurnSteerParams{
-			ThreadID: c.threadID, ExpectedTurnID: c.turnID, Input: textInput(text),
+		_, err := c.request(w, &request{kind: reqSteer, msg: msg, turn: c.turnID}, protocol.MethodTurnSteer, &protocol.TurnSteerParams{
+			ThreadID: c.threadID, ExpectedTurnID: c.turnID, Input: textInput(msg.Text),
 		})
 		return err
 	}
-	return c.startTurn(w, text)
+	return c.startTurn(w, msg)
 }
 
-func (c *codec) startTurn(w *rpcdriver.Wire, text string) error {
+func (c *codec) startTurn(w *rpcdriver.Wire, msg *harness.Message) error {
 	c.starting = true
-	_, err := c.request(w, &request{kind: reqTurn}, protocol.MethodTurnStart, &protocol.TurnStartParams{
-		ThreadID: c.threadID, Input: textInput(text), Effort: protocol.ReasoningEffort(c.opts.effort),
+	_, err := c.request(w, &request{kind: reqTurn, msg: msg}, protocol.MethodTurnStart, &protocol.TurnStartParams{
+		ThreadID: c.threadID, Input: textInput(msg.Text), Effort: protocol.ReasoningEffort(c.opts.effort),
 	})
 	if err != nil {
 		c.starting = false
@@ -340,6 +353,15 @@ func (c *codec) response(w *rpcdriver.Wire, m *message) ([]harness.Event, error)
 	case reqTurn:
 		return c.turnStarted(w, m)
 	case reqSteer:
+		if r.decline != nil {
+			// The reason is in, or refused: either way the command is
+			// declined now, and a refused reason isn't sent again (the
+			// turn it was for has ended).
+			if m.Error != nil {
+				c.opts.logger.Info("codex refused a refusal's reason", "err", m.Error.Message)
+			}
+			return nil, c.decline(w, r.decline)
+		}
 		if m.Error != nil {
 			return nil, c.steerRefused(w, r, m.Error)
 		}
@@ -363,10 +385,21 @@ func (c *codec) response(w *rpcdriver.Wire, m *message) ([]harness.Event, error)
 func (c *codec) steerRefused(w *rpcdriver.Wire, r *request, e *rpcError) error {
 	c.opts.logger.Info("codex refused a steer; delivering it as a turn", "err", e.Message)
 	if c.turnID == r.turn {
-		c.queued = append(c.queued, r.text)
+		c.queued = append(c.queued, r.msg)
 		return nil
 	}
-	return c.deliver(w, r.text)
+	return c.sendOn(w, r.msg, c.deliver)
+}
+
+// sendOn sends msg on with send, a message a Send already took (the
+// caller has it marked delivered): if the write fails, it goes back to the
+// head of the queue, Undelivered, rather than being lost. mu is held.
+func (c *codec) sendOn(w *rpcdriver.Wire, msg *harness.Message, send func(*rpcdriver.Wire, *harness.Message) error) error {
+	err := send(w, msg)
+	if err != nil {
+		c.queued = append([]*harness.Message{msg}, c.queued...)
+	}
+	return err
 }
 
 // turnStarted handles turn/start's response: the turn's id, which the
@@ -402,8 +435,10 @@ func (c *codec) flush(w *rpcdriver.Wire) error {
 	}
 	queued := c.queued
 	c.queued = nil
-	for i, text := range queued {
-		if err := c.deliver(w, text); err != nil {
+	for i, msg := range queued {
+		if err := c.sendOn(w, msg, c.deliver); err != nil {
+			// The rest are still waiting, behind the one that failed.
+			c.queued = append(c.queued, queued[i+1:]...)
 			return err
 		}
 		if c.starting {
@@ -494,9 +529,9 @@ func (c *codec) turnCompleted(w *rpcdriver.Wire, params json.RawMessage) ([]harn
 		}
 	}
 	if next {
-		text := c.queued[0]
+		msg := c.queued[0]
 		c.queued = c.queued[1:]
-		return evs, c.startTurn(w, text)
+		return evs, c.sendOn(w, msg, c.startTurn)
 	}
 	return evs, nil
 }
@@ -628,10 +663,14 @@ func limitOf(window string, win *protocol.RateLimitWindow) *harness.Limit {
 	return l
 }
 
-func write(w *rpcdriver.Wire, m *message) error {
+func write(w *rpcdriver.Wire, m *message) error { return writeCarrying(w, m, nil) }
+
+// writeCarrying writes m, a line that carries msg (nil for none): until it
+// is written, msg is Undelivered (rpcdriver.Wire.WriteMessage).
+func writeCarrying(w *rpcdriver.Wire, m *message, msg *harness.Message) error {
 	b, err := json.Marshal(m)
 	if err != nil {
 		return fmt.Errorf("codex: encoding: %w", err)
 	}
-	return w.WriteLine(b)
+	return w.WriteMessage(b, msg)
 }

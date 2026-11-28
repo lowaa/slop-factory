@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -71,3 +72,22 @@ func TestCodecOpenReturnsTheReadError(t *testing.T) {
 type writerFunc func([]byte) (int, error)
 
 func (f writerFunc) Write(b []byte) (int, error) { return f(b) }
+
+// A fake whose connection was accepted just before Close, but registered
+// after Close disconnected the rest, is disconnected too: left open, its
+// reader would wait on a fake that waits on it, and Close on that reader.
+func TestAConnectionAcceptedDuringCloseIsDisconnected(t *testing.T) {
+	t.Parallel()
+	c, err := NewController()
+	require.NoError(t, err)
+	require.NoError(t, c.Close())
+
+	server, client := net.Pipe()
+	t.Cleanup(func() { _ = client.Close() })
+	// A safety net, never a synchronisation: an open pipe would block the
+	// read for ever.
+	require.NoError(t, client.SetReadDeadline(time.Now().Add(time.Minute)))
+	assert.False(t, c.track(server))
+	_, err = client.Read(make([]byte, 1))
+	assert.ErrorIs(t, err, io.EOF, "the late connection was closed")
+}

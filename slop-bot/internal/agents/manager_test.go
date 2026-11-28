@@ -80,6 +80,42 @@ type harnessHooks struct {
 	// attached makes a Stop without force refuse, as a TUI driver's does
 	// with a person in the session.
 	attached bool
+	// hold makes a Send take the message and keep it, as a codec waiting
+	// for a turn does: the conversation's Undelivered.
+	hold bool
+	// ignoresCancel makes a start carry on past its context's end, as a
+	// harness's handshake that doesn't watch it would.
+	ignoresCancel bool
+	// forceFails, when set, runs in place of a forced Stop and is what it
+	// returns: a driver whose kill timed out, the session still there.
+	forceFails func() error
+}
+
+func (h *harnessHooks) forceFailing() func() error {
+	if h == nil {
+		return nil
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.forceFails
+}
+
+func (h *harnessHooks) ignoringCancel() bool {
+	if h == nil {
+		return false
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.ignoresCancel
+}
+
+func (h *harnessHooks) holds() bool {
+	if h == nil {
+		return false
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.hold
 }
 
 func (h *harnessHooks) onStop(agent ident.AgentID) {
@@ -141,6 +177,9 @@ func (e *envHarness) Start(ctx context.Context, ws *harness.Workspace, resume *h
 	}
 	ws.Env[reexec] = "1"
 	ws.Env["GORACE"] = "atexit_sleep_ms=0"
+	if e.hooks.ignoringCancel() {
+		ctx = context.WithoutCancel(ctx)
+	}
 	conv, err := e.Harness.Start(ctx, ws, resume)
 	if err != nil {
 		return nil, err
@@ -152,6 +191,9 @@ type hookedConversation struct {
 	harness.Conversation
 	agent ident.AgentID
 	hooks *harnessHooks
+
+	mu   sync.Mutex
+	held []*harness.Message
 }
 
 func (c *hookedConversation) Send(ctx context.Context, msg *harness.Message) error {
@@ -160,11 +202,26 @@ func (c *hookedConversation) Send(ctx context.Context, msg *harness.Message) err
 			return err
 		}
 	}
+	if c.hooks.holds() {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		c.held = append(c.held, msg)
+		return nil
+	}
 	return c.Conversation.Send(ctx, msg)
+}
+
+func (c *hookedConversation) Undelivered() []*harness.Message {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append(c.held, c.Conversation.Undelivered()...)
 }
 
 func (c *hookedConversation) Stop(ctx context.Context, force bool) error {
 	c.hooks.onStop(c.agent)
+	if fails := c.hooks.forceFailing(); force && fails != nil {
+		return fails()
+	}
 	if c.hooks.isAttached() && !force {
 		return harness.ErrAttached
 	}
@@ -250,7 +307,8 @@ type racingTickets struct {
 	// onGet runs once, just after the next Get of its ticket has read it.
 	onGet       func()
 	onGetTicket ident.TicketID
-	// lost are tickets whose feed events are dropped.
+	// lost are tickets whose feed events are dropped, as a remote backend
+	// might lose them.
 	lost       map[ident.TicketID]bool
 	eventsOnce sync.Once
 	events     chan tickets.TicketEvent
@@ -272,6 +330,42 @@ func (r *racingTickets) afterGet(ticket ident.TicketID, do func()) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.onGet, r.onGetTicket = do, ticket
+}
+
+// lose drops ticket's feed events from now on.
+func (r *racingTickets) lose(ticket ident.TicketID) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.lost == nil {
+		r.lost = map[ident.TicketID]bool{}
+	}
+	r.lost[ticket] = true
+}
+
+// Events is the backend's feed less the lost tickets' events. One forwarder
+// serves every manager the test starts, as the backend's one feed does.
+func (r *racingTickets) Events() <-chan tickets.TicketEvent {
+	r.eventsOnce.Do(func() {
+		src := r.TicketingSystem.Events()
+		r.events = make(chan tickets.TicketEvent)
+		go func() {
+			defer close(r.events)
+			for ev := range src {
+				r.mu.Lock()
+				lost := r.lost[ev.Ticket]
+				r.mu.Unlock()
+				if lost {
+					continue
+				}
+				select {
+				case r.events <- ev:
+				case <-r.done:
+					return
+				}
+			}
+		}()
+	})
+	return r.events
 }
 
 // failGet makes reading ticket id fail with err, from now on.
@@ -330,42 +424,6 @@ func (r *racingTickets) Get(ctx context.Context, id ident.TicketID) (*tickets.Ti
 		do()
 	}
 	return t, err
-}
-
-// lose drops ticket's feed events from now on.
-func (r *racingTickets) lose(ticket ident.TicketID) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.lost == nil {
-		r.lost = map[ident.TicketID]bool{}
-	}
-	r.lost[ticket] = true
-}
-
-// Events is the backend's feed less the lost tickets' events. One forwarder
-// serves every manager the test starts, as the backend's one feed does.
-func (r *racingTickets) Events() <-chan tickets.TicketEvent {
-	r.eventsOnce.Do(func() {
-		src := r.TicketingSystem.Events()
-		r.events = make(chan tickets.TicketEvent)
-		go func() {
-			defer close(r.events)
-			for ev := range src {
-				r.mu.Lock()
-				lost := r.lost[ev.Ticket]
-				r.mu.Unlock()
-				if lost {
-					continue
-				}
-				select {
-				case r.events <- ev:
-				case <-r.done:
-					return
-				}
-			}
-		}()
-	})
-	return r.events
 }
 
 // arm makes the next status update run before first, and report on result.
@@ -479,10 +537,7 @@ func newFixtureFor(t *testing.T, cfgYAML string, names []string) *fixture {
 	f.mgr = f.newManager(&fakeHarness{h: &fake.Harness{Binary: self, Control: ctl.Socket(), TranscriptDir: f.transcripts, Logger: quiet, Clock: clock.Real{}}, names: names, hooks: f.hooks})
 	require.NoError(t, f.mgr.Start(ctx))
 	stopInCleanup(t, func() *agents.Manager { return f.mgr })
-	// Cleanups run last-first: closing the controller first makes every
-	// fake exit, so the managers' drains don't wait on turns the test left
-	// open.
-	t.Cleanup(func() { _ = ctl.Close() })
+	closeInCleanup(t, ctl)
 	return f
 }
 
@@ -506,7 +561,7 @@ func (f *fixture) startAgain() *agents.Manager {
 	m := f.newManager(&fakeHarness{h: &fake.Harness{Binary: self, Control: f.ctl.Socket(), TranscriptDir: f.transcripts, Logger: slog.New(slog.DiscardHandler), Clock: clock.Real{}}, hooks: f.hooks})
 	require.NoError(f.t, m.Start(context.Background()))
 	stopInCleanup(f.t, func() *agents.Manager { return m })
-	f.t.Cleanup(func() { _ = f.ctl.Close() })
+	closeInCleanup(f.t, f.ctl)
 	f.mgr = m
 	return m
 }
@@ -916,7 +971,7 @@ func TestARestartedDaemonResumesTheConversation(t *testing.T) {
 	m := f.newManager(&fakeHarness{h: &fake.Harness{Binary: self, Control: f.ctl.Socket(), TranscriptDir: f.transcripts, Logger: slog.New(slog.DiscardHandler), Clock: clock.Real{}}, hooks: f.hooks})
 	require.NoError(t, m.Start(context.Background()))
 	stopInCleanup(t, func() *agents.Manager { return m })
-	t.Cleanup(func() { _ = f.ctl.Close() })
+	closeInCleanup(t, f.ctl)
 	resumed := f.session()
 	assert.True(t, resumed.Resumed)
 	assert.Equal(t, s.ID, resumed.ID)
@@ -925,28 +980,43 @@ func TestARestartedDaemonResumesTheConversation(t *testing.T) {
 	_ = tk
 }
 
-// stopBound is how long a test's closing Stop may drain: far past any
-// drain the tests make, so reaching it is a hang.
-const stopBound = 2 * time.Minute
+// cleanupBound is how long a test's closing Stop may drain, or its
+// controller take to disconnect the fakes: far past any the tests make, so
+// reaching it is a hang.
+const cleanupBound = 2 * time.Minute
 
 // stopInCleanup stops the manager get returns (read when the test ends, so
-// a restart's is the one stopped) once the test is done. A drain that never
-// ends fails the test there, with every goroutine's stack, rather than the
-// package running into go test's timeout with no word of which test hung.
+// a restart's is the one stopped) once the test is done.
 func stopInCleanup(t *testing.T, get func() *agents.Manager) {
 	t.Helper()
+	boundedCleanup(t, "the manager's Stop", func() { _ = get().Stop(context.Background()) })
+}
+
+// closeInCleanup closes ctl once the test is done. Registered after the
+// manager's stopInCleanup, it runs first (cleanups run last-first): every
+// fake exits, so the managers' drains don't wait on turns the test left
+// open.
+func closeInCleanup(t *testing.T, ctl *fake.Controller) {
+	t.Helper()
+	boundedCleanup(t, "the fake controller's Close", func() { _ = ctl.Close() })
+}
+
+// boundedCleanup runs fn once the test is done. One that never returns
+// fails the test there, with every goroutine's stack, rather than the
+// package running into go test's timeout with no word of which test hung.
+func boundedCleanup(t *testing.T, what string, fn func()) {
+	t.Helper()
 	t.Cleanup(func() {
-		m := get()
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
-			_ = m.Stop(context.Background())
+			fn()
 		}()
 		select {
 		case <-done:
-		case <-time.After(stopBound): // a safety net, never a synchronisation
+		case <-time.After(cleanupBound): // a safety net, never a synchronisation
 			buf := make([]byte, 8<<20)
-			t.Errorf("the manager's Stop didn't return within %s; goroutines:\n%s", stopBound, buf[:runtime.Stack(buf, true)])
+			t.Errorf("%s didn't return within %s; goroutines:\n%s", what, cleanupBound, buf[:runtime.Stack(buf, true)])
 		}
 	})
 }
@@ -975,6 +1045,13 @@ func (l *logBuffer) String() string {
 func (f *fixture) failOn(trigger string) {
 	f.t.Helper()
 	_, err := f.stateDB.ExecContext(context.Background(), "CREATE TRIGGER inject_failure "+trigger+" BEGIN SELECT RAISE(ABORT, 'injected failure'); END")
+	require.NoError(f.t, err)
+}
+
+// dropFailure removes failOn's trigger: the store writes again.
+func (f *fixture) dropFailure() {
+	f.t.Helper()
+	_, err := f.stateDB.ExecContext(context.Background(), "DROP TRIGGER inject_failure")
 	require.NoError(f.t, err)
 }
 
