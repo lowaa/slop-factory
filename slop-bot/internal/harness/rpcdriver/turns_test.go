@@ -134,11 +134,12 @@ func TestTheKitBracketsTurnsWhateverTheCodecReports(t *testing.T) {
 	}, turnKinds(t, c))
 }
 
-// A Send never waits on the harness reading its stdin: one that did held a
-// codec's lock (Codex's) across the write, so Decode stopped, stdout
-// filled, and a harness blocked writing it never read stdin again. Here
-// the harness never reads, and the message is far past a pipe's buffer.
-func TestSendDoesNotWaitForTheHarnessToRead(t *testing.T) {
+// A harness that never reads holds a Send only until its ctx ends: the
+// wait for the write holds no lock (one that held Codex's codec lock
+// across the write stopped Decode, filled stdout, and deadlocked both
+// pipes), and the line stays queued. Here the message is far past a
+// pipe's buffer, and ctx has already ended.
+func TestASendWaitsForTheHarnessOnlyUntilItsCtxEnds(t *testing.T) {
 	t.Parallel()
 	sh, err := exec.LookPath("sh")
 	require.NoError(t, err)
@@ -152,13 +153,42 @@ func TestSendDoesNotWaitForTheHarnessToRead(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
+	ended, end := context.WithCancel(ctx)
+	end()
 	sent := make(chan error, 1)
-	go func() { sent <- c.Send(ctx, &harness.Message{Text: strings.Repeat("x", 1<<20)}) }()
+	go func() { sent <- c.Send(ended, &harness.Message{Text: strings.Repeat("x", 1<<20)}) }()
 	select {
 	case err := <-sent:
-		require.NoError(t, err)
+		require.NoError(t, err, "taken: if the harness exits first, Undelivered says so")
 	case <-ctx.Done():
-		require.FailNow(t, "Send waited for the harness to read")
+		require.FailNow(t, "Send waited past its ctx for the harness to read")
+	}
+	require.NoError(t, c.Stop(ctx, true))
+}
+
+// A Send returns once its message is in the harness's input, not merely
+// queued: what a caller that then lets the turn move on (a test releasing
+// a held tool, a person's tell mid-turn) relies on.
+func TestASendReturnsOnceItsLinesAreWritten(t *testing.T) {
+	t.Parallel()
+	sh, err := exec.LookPath("sh")
+	require.NoError(t, err)
+	c, err := Start(context.Background(), &Options{
+		Harness: "test", Driver: "test", Codec: rawCodec{},
+		Spec:   &harness.LaunchSpec{Path: sh, Args: []string{"-c", `echo ready; cat >/dev/null`}, Env: []string{"PATH=" + os.Getenv("PATH")}, Dir: t.TempDir()},
+		Logger: slog.New(slog.DiscardHandler), Clock: clock.Real{}, KillGrace: time.Millisecond,
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { c.proc.Kill() })
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+
+	for range 3 {
+		require.NoError(t, c.Send(ctx, &harness.Message{Text: strings.Repeat("x", 1<<20)}))
+		c.wire.mu.Lock()
+		written, queued := c.wire.written, c.wire.queued
+		c.wire.mu.Unlock()
+		assert.Equal(t, queued, written, "every line queued is written")
 	}
 	require.NoError(t, c.Stop(ctx, true))
 }
@@ -216,7 +246,10 @@ func TestAMessageStillQueuedAtTheExitIsUndelivered(t *testing.T) {
 	// Far past a pipe's buffer: it can't all be written to a harness that
 	// has stopped reading.
 	lost := &harness.Message{Text: strings.Repeat("x", 1<<20), IDs: []int64{2}}
-	require.NoError(t, c.Send(ctx, lost))
+	// Its ctx ends while it waits: the line stays queued.
+	waitShort, stop := context.WithCancel(ctx)
+	stop()
+	require.NoError(t, c.Send(waitShort, lost))
 	require.NoError(t, c.Stop(ctx, true))
 	for range c.Events() {
 	}

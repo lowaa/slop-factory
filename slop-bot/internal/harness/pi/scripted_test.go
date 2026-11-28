@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -77,6 +78,15 @@ func TestScriptedTurnSteerInterruptAndResume(t *testing.T) {
 	h, ws, server := scripted(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
+	// pi shows a steer to nobody before its next model call, but answers
+	// the prompt that carries it ("queued") as soon as it has taken it.
+	steered := make(chan struct{})
+	var once sync.Once
+	h.answered = func(text, _ string) {
+		if text == "STEERED-IN" {
+			once.Do(func() { close(steered) })
+		}
+	}
 
 	conv, err := h.Start(ctx, ws, nil)
 	require.NoError(t, err)
@@ -94,6 +104,13 @@ func TestScriptedTurnSteerInterruptAndResume(t *testing.T) {
 	until(ctx, t, conv, harness.ToolStarted, nil)
 	require.NoError(t, server.WaitHeld(ctx, "reply"))
 	require.NoError(t, conv.Send(ctx, &harness.Message{Text: "STEERED-IN"}))
+	// Released before pi has the steer, the run could end first and the
+	// steer start a turn of its own.
+	select {
+	case <-steered:
+	case <-ctx.Done():
+		require.FailNow(t, "pi never answered the steer")
+	}
 	server.Release("reply")
 	var text strings.Builder
 	var usage *harness.Usage
