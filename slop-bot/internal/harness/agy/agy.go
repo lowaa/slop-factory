@@ -18,7 +18,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/adapter"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/tuidriver"
-	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
+	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
 // Name is the harness, as the config and tickets spell it.

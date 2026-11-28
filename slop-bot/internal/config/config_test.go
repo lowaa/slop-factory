@@ -90,11 +90,25 @@ doctor: {require: [gh, shellcheck]}
 func TestInvalidConfigsNameTheField(t *testing.T) {
 	t.Parallel()
 	cases := map[string]struct{ yml, want string }{
-		"typo key":              {"workspace_dri: /x\n", "field workspace_dri not found"},
-		"unknown harness":       {"harnesses: {cursor: {}}\ndefault_harness: cursor\n", "harnesses.cursor: unknown harness"},
-		"bad driver":            {"harnesses: {claude-code: {driver: tui}}\n", `harnesses.claude-code.driver: "tui" isn't a driver`},
-		"default not present":   {"default_harness: pi\nharnesses: {codex: {}}\n", `default_harness: "pi" isn't configured`},
-		"unknown ticketing":     {"ticketing: {system: jira}\n", `ticketing.system: "jira"`},
+		"typo key":                {"workspace_dri: /x\n", "field workspace_dri not found"},
+		"unknown harness":         {"harnesses: {cursor: {}}\ndefault_harness: cursor\n", "harnesses.cursor: unknown harness"},
+		"bad driver":              {"harnesses: {claude-code: {driver: tui}}\n", `harnesses.claude-code.driver: "tui" isn't a driver`},
+		"default not present":     {"default_harness: pi\nharnesses: {codex: {}}\n", `default_harness: "pi" isn't configured`},
+		"unknown ticketing":       {"ticketing: {system: jira}\n", `ticketing.system: "jira"`},
+		"slop-tickets no section": {"ticketing: {system: slop-tickets}\n", "ticketing.slop-tickets: is needed"},
+		"slop-tickets plain http": {"ticketing: {slop-tickets: {url: 'http://tickets.example', tenant: a, credentials: c}}\n",
+			"ticketing.slop-tickets.url: \"http://tickets.example\": want https"},
+		"slop-tickets url creds": {"ticketing: {slop-tickets: {url: 'https://u:p@x', tenant: a, credentials: c}}\n",
+			"no credentials, query or fragment"},
+		"slop-tickets no url": {"ticketing: {slop-tickets: {tenant: a, credentials: c}}\n", "ticketing.slop-tickets.url"},
+		"slop-tickets bad url": {"ticketing: {slop-tickets: {url: '://x', tenant: a, credentials: c}}\n",
+			"ticketing.slop-tickets.url: parse"},
+		"slop-tickets tenant": {"ticketing: {slop-tickets: {url: 'https://x', tenant: Acme, credentials: c}}\n",
+			`ticketing.slop-tickets.tenant: "Acme"`},
+		"slop-tickets no tenant": {"ticketing: {slop-tickets: {url: 'https://x', credentials: c}}\n",
+			`ticketing.slop-tickets.tenant: ""`},
+		"slop-tickets no credentials": {"ticketing: {slop-tickets: {url: 'https://x', tenant: a}}\n",
+			"ticketing.slop-tickets.credentials: is empty"},
 		"duplicate repo":        {"repos: [{name: a, path: /a}, {name: a, path: /b}]\n", `repos[1].name: "a" is listed twice`},
 		"unnamed repo":          {"repos: [{path: /a}]\n", "repos[0].name: is empty"},
 		"repo name with slash":  {"repos: [{name: owner/repo, path: /a}]\n", `repos[0].name: "owner/repo": want a letter or digit first`},
@@ -121,6 +135,19 @@ func TestInvalidConfigsNameTheField(t *testing.T) {
 			_, err := parse(t, tc.yml)
 			assert.ErrorContains(t, err, tc.want)
 		})
+	}
+}
+
+func TestSlopTicketsSection(t *testing.T) {
+	t.Parallel()
+	c, err := parse(t, "ticketing:\n  system: slop-tickets\n  slop-tickets: {url: 'https://tickets.example/api', tenant: acme-co, credentials: ~/st.token}\n")
+	require.NoError(t, err)
+	assert.Equal(t, TicketingSlopTickets, c.Ticketing.System)
+	assert.Equal(t, &SlopTickets{URL: "https://tickets.example/api", Tenant: "acme-co", Credentials: "/home/u/st.token"},
+		c.Ticketing.SlopTickets, "the credentials file is resolved like any path")
+	for _, local := range []string{"http://localhost:8080", "http://127.0.0.1:9", "http://[::1]:9"} {
+		_, err := parse(t, "ticketing: {slop-tickets: {url: '"+local+"', tenant: a, credentials: c}}\n")
+		assert.NoError(t, err, "plain http to this machine: %s", local)
 	}
 }
 

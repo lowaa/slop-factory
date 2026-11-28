@@ -9,7 +9,7 @@ import (
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/tuidriver"
-	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
+	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
 // sessionPrefix names the fake's sessions.

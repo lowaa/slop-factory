@@ -11,15 +11,15 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/go-clock"
-	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
-	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
+	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
-	"github.com/lowaa/slop-factory/slop-bot/internal/tickets"
-	"github.com/lowaa/slop-factory/slop-bot/internal/tickets/local"
+	"github.com/lowaa/slop-factory/slop-bot/internal/tickets/backends"
 	"github.com/lowaa/slop-factory/slop-bot/internal/transcript"
 	"github.com/lowaa/slop-factory/slop-bot/internal/transcript/store"
+	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
 // The sweep deletes retained transcripts and events past their retention,
@@ -36,7 +36,8 @@ func TestTheRetentionSweepPrunesTranscriptsAndEvents(t *testing.T) {
 	t.Cleanup(func() { _ = st.Close() })
 	archive, err := store.NewArchive(&store.ArchiveOptions{Dir: filepath.Join(dir, "t"), Index: st.Transcripts, Retain: cfg.Retention.Transcripts.D(), Clock: clk})
 	require.NoError(t, err)
-	d := &Daemon{opts: &Options{Config: cfg, Clock: clk}, state: st, archive: archive, tickets: openTickets(t, dir, clk)}
+	b := openTickets(t, cfg, dir, clk)
+	d := &Daemon{opts: &Options{Config: cfg, Clock: clk}, state: st, archive: archive, backend: b, tickets: b.System}
 
 	_, err = st.Events.Append(ctx, &state.NewEvent{Type: "harness.text", Agent: "t1-aaaaaa"})
 	require.NoError(t, err)
@@ -53,7 +54,7 @@ func TestTheRetentionSweepPrunesTranscriptsAndEvents(t *testing.T) {
 	require.NoError(t, d.tickets.Start(ctx, ""))
 	handled, second := <-d.tickets.Events(), <-d.tickets.Events()
 	<-d.tickets.Events()
-	require.NoError(t, st.Cursors.Set(ctx, agents.CursorKey, string(handled.Cursor)))
+	require.NoError(t, st.Cursors.Set(ctx, b.CursorKey, string(handled.Cursor)))
 	_, err = st.Events.Append(ctx, &state.NewEvent{Type: "harness.text", Agent: "t1-aaaaaa"})
 	require.NoError(t, err)
 
@@ -63,10 +64,10 @@ func TestTheRetentionSweepPrunesTranscriptsAndEvents(t *testing.T) {
 	assert.Len(t, evs, 1, "the day-old event is gone")
 	// The handled day-old feed event went too, and the other, after the
 	// stored cursor, stayed: a restart resumes there.
-	n, err := d.tickets.PruneFeed(ctx, clk.Now().Add(-24*time.Hour), handled.Cursor)
+	n, err := b.Pruner.PruneFeed(ctx, clk.Now().Add(-24*time.Hour), handled.Cursor)
 	require.NoError(t, err)
 	assert.Zero(t, n, "the sweep left the handled day-old feed event")
-	n, err = d.tickets.PruneFeed(ctx, clk.Now().Add(-24*time.Hour), second.Cursor)
+	n, err = b.Pruner.PruneFeed(ctx, clk.Now().Add(-24*time.Hour), second.Cursor)
 	require.NoError(t, err)
 	assert.EqualValues(t, 1, n, "the sweep pruned past the stored cursor")
 	_, err = archive.Load(ctx, "t1-aaaaaa")
@@ -78,14 +79,16 @@ func TestTheRetentionSweepPrunesTranscriptsAndEvents(t *testing.T) {
 	require.ErrorIs(t, err, transcript.ErrNotFound)
 }
 
-func openTickets(t *testing.T, dir string, clk clock.Clock) *local.System {
+// openTickets is the ticketing system cfg names, local mode's in dir, as
+// the daemon opens it.
+func openTickets(t *testing.T, cfg *config.Config, dir string, clk clock.Clock) *backends.Backend {
 	t.Helper()
-	sys, err := local.Open(context.Background(), &local.Options{
-		Path: filepath.Join(dir, "tickets.db"), Logger: slog.New(slog.DiscardHandler), Clock: clk,
+	b, err := backends.Open(context.Background(), &backends.Options{
+		Config: cfg, Paths: &paths.Paths{Data: paths.Dir{Path: dir}}, Logger: slog.New(slog.DiscardHandler), Clock: clk,
 	})
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = sys.Close() })
-	return sys
+	t.Cleanup(func() { _ = b.Close() })
+	return b
 }
 
 // The sweep also prunes state history, delivered messages and ended agents,
@@ -102,7 +105,8 @@ func TestTheRetentionSweepPrunesStateChangesMessagesAndAgents(t *testing.T) {
 	t.Cleanup(func() { _ = st.Close() })
 	archive, err := store.NewArchive(&store.ArchiveOptions{Dir: filepath.Join(dir, "t"), Index: st.Transcripts, Retain: cfg.Retention.Transcripts.D(), Clock: clk})
 	require.NoError(t, err)
-	d := &Daemon{opts: &Options{Config: cfg, Clock: clk}, state: st, archive: archive, tickets: openTickets(t, dir, clk)}
+	b := openTickets(t, cfg, dir, clk)
+	d := &Daemon{opts: &Options{Config: cfg, Clock: clk}, state: st, archive: archive, backend: b, tickets: b.System}
 
 	newAgent := func(id ident.AgentID, ticket ident.TicketID) {
 		_, err := st.Agents.Create(ctx, &state.NewAgent{ID: id, Ticket: ticket, Harness: "claude-code", Driver: "stream-json",
@@ -168,7 +172,8 @@ func TestARetentionOfZeroKeepsForGood(t *testing.T) {
 	t.Cleanup(func() { _ = st.Close() })
 	archive, err := store.NewArchive(&store.ArchiveOptions{Dir: filepath.Join(dir, "t"), Index: st.Transcripts, Retain: cfg.Retention.Transcripts.D(), Clock: clk})
 	require.NoError(t, err)
-	d := &Daemon{opts: &Options{Config: cfg, Clock: clk}, state: st, archive: archive, tickets: openTickets(t, dir, clk)}
+	b := openTickets(t, cfg, dir, clk)
+	d := &Daemon{opts: &Options{Config: cfg, Clock: clk}, state: st, archive: archive, backend: b, tickets: b.System}
 
 	_, err = st.Agents.Create(ctx, &state.NewAgent{ID: "t1-done", Ticket: "1", Harness: "claude-code", Driver: "stream-json",
 		Pool: state.PoolNormal, State: state.StateStarting, TokenHash: control.HashToken("t1-done")})

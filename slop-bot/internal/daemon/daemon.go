@@ -23,12 +23,13 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
 	"github.com/lowaa/slop-factory/slop-bot/internal/shutdown"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
-	"github.com/lowaa/slop-factory/slop-bot/internal/tickets"
-	"github.com/lowaa/slop-factory/slop-bot/internal/tickets/local"
+	"github.com/lowaa/slop-factory/slop-bot/internal/tickets/backends"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ticketsvc"
 	"github.com/lowaa/slop-factory/slop-bot/internal/transcript/store"
 	"github.com/lowaa/slop-factory/slop-bot/internal/version"
 	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
+	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
 // StopTimeout bounds the components' Stop (shutdown.Drain). The whole stop
@@ -75,7 +76,9 @@ type Daemon struct {
 	// Set by open.
 	locks   *lockSet
 	state   *state.State
-	tickets *local.System
+	backend *backends.Backend
+	tickets tickets.TicketingSystem
+	machine ident.MachineID
 
 	// Set by build.
 	startedAt   time.Time
@@ -157,19 +160,21 @@ func (d *Daemon) open(ctx context.Context) error {
 	if d.state, err = state.Open(ctx, &state.Options{Path: o.Paths.StateDB(), Logger: o.Logger, Clock: o.Clock}); err != nil {
 		return err
 	}
-	d.tickets, err = local.Open(ctx, &local.Options{
-		Path:   o.Paths.TicketsDB(),
-		Config: tickets.Config{AgentsMaySetUrgent: *o.Config.AgentsMaySetUrgent},
-		Logger: o.Logger, Clock: o.Clock,
-	})
-	return err
+	if d.machine, err = d.state.Settings.MachineID(ctx); err != nil {
+		return err
+	}
+	if d.backend, err = backends.Open(ctx, &backends.Options{Config: o.Config, Paths: o.Paths, Logger: o.Logger, Clock: o.Clock}); err != nil {
+		return err
+	}
+	d.tickets = d.backend.System
+	return nil
 }
 
 // close closes what open opened, in reverse.
 func (d *Daemon) close() error {
 	var errs []error
-	if d.tickets != nil {
-		errs = append(errs, d.tickets.Close())
+	if d.backend != nil {
+		errs = append(errs, d.backend.Close())
 	}
 	if d.state != nil {
 		errs = append(errs, d.state.Close())
@@ -210,7 +215,7 @@ func (d *Daemon) build() (*lifecycle.Group, error) {
 	}
 	if d.agents, err = agents.New(&agents.Options{
 		Config: o.Config, Paths: o.Paths, State: d.state, Tickets: d.tickets,
-		Harnesses: harnesses, Worktrees: wts, User: d.user, Logger: o.Logger,
+		CursorKey: d.backend.CursorKey, Machine: d.machine, Harnesses: harnesses, Worktrees: wts, User: d.user, Logger: o.Logger,
 		Clock: o.Clock, CLI: o.CLIPath, CLIReference: o.CLIReference, Transcripts: d.transcripts,
 	}); err != nil {
 		return nil, err
@@ -287,7 +292,7 @@ func (d *Daemon) routes() {
 	(&observeRoutes{agents: d.state.Agents, events: d.state.Events, transcripts: d.transcripts, clock: o.Clock}).register(d.server)
 	(&hookRoutes{hub: d.hub}).register(d.server)
 	(&worktreeRoutes{worktrees: d.agents}).register(d.server)
-	(&healthRoutes{startedAt: func() time.Time { return d.startedAt }, socket: o.Paths.Socket()}).register(d.server)
+	(&healthRoutes{startedAt: func() time.Time { return d.startedAt }, socket: o.Paths.Socket(), feed: d.tickets}).register(d.server)
 }
 
 // SweepEvery is how often the retention sweep runs: retention is counted
@@ -330,13 +335,17 @@ func cutoff(now time.Time, keep config.Duration) time.Time {
 
 // pruneFeed prunes the ticket feed's log, an event log too, kept as long
 // as slop-bot's, and never past the cursor the scheduler stored: a restart
-// resumes from it, so what follows must still be there.
+// resumes from it, so what follows must still be there. A system whose log
+// isn't on this machine prunes its own.
 func (d *Daemon) pruneFeed(ctx context.Context, before time.Time) error {
-	handled, _, err := d.state.Cursors.Get(ctx, agents.CursorKey)
+	if d.backend.Pruner == nil {
+		return nil
+	}
+	handled, _, err := d.state.Cursors.Get(ctx, d.backend.CursorKey)
 	if err != nil {
 		return err
 	}
-	_, err = d.tickets.PruneFeed(ctx, before, tickets.Cursor(handled))
+	_, err = d.backend.Pruner.PruneFeed(ctx, before, tickets.Cursor(handled))
 	return err
 }
 
@@ -344,7 +353,7 @@ func (d *Daemon) pruneFeed(ctx context.Context, before time.Time) error {
 // cursor the system no longer knows (a restored backup) replays from the
 // start, which at-least-once consumers handle.
 func (d *Daemon) startFeed(ctx context.Context) error {
-	cursor, _, err := d.state.Cursors.Get(ctx, agents.CursorKey)
+	cursor, _, err := d.state.Cursors.Get(ctx, d.backend.CursorKey)
 	if err != nil {
 		return err
 	}

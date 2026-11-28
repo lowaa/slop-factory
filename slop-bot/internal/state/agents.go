@@ -10,8 +10,8 @@ import (
 	"github.com/uptrace/bun"
 
 	clock "github.com/lowaa/slop-factory/go-clock"
-	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
 	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex"
+	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
 // AgentState is where an agent is in its life. See the design doc, "States".
@@ -360,6 +360,29 @@ func (a *Agents) ReleasedForTicket(ctx context.Context, ticket ident.TicketID) (
 		return false, fmt.Errorf("state: checking ticket %s for a released agent: %w", ticket, err)
 	}
 	return n > 0, nil
+}
+
+// Taken is which of tickets have an agent already: a live one, or one
+// released to a person (ReleasedForTicket). It is the scheduler's question
+// of every eligible ticket at once, asked in one query rather than two per
+// ticket.
+func (a *Agents) Taken(ctx context.Context, tickets []ident.TicketID) (map[ident.TicketID]bool, error) {
+	out := map[ident.TicketID]bool{}
+	if len(tickets) == 0 {
+		return out, nil
+	}
+	var rows []string
+	err := a.db.Reader().NewSelect().Table("agents").Column("ticket_id").Distinct().
+		Where("ticket_id IN (?)", bun.List(tickets)).
+		Where("ended_at IS NULL OR (state = ? AND given_up = 0)", string(StateReleased)).
+		Scan(ctx, &rows)
+	if err != nil {
+		return nil, fmt.Errorf("state: checking %d tickets for agents: %w", len(tickets), err)
+	}
+	for _, t := range rows {
+		out[ident.TicketID(t)] = true
+	}
+	return out, nil
 }
 
 // LatestForTicket returns the ticket's newest agent, live or ended: whose

@@ -11,4 +11,13 @@ type Health struct {
 	PID       int       `json:"pid"`
 	StartedAt time.Time `json:"started_at"`
 	Socket    string    `json:"socket"`
+	// TicketFeed is set while the ticket feed can't read its system: the
+	// daemon hears of no ticket change until it recovers.
+	TicketFeed *FeedProblem `json:"ticket_feed,omitempty"`
+}
+
+// FeedProblem is why the ticket feed is failing, and since when.
+type FeedProblem struct {
+	Error string    `json:"error"`
+	Since time.Time `json:"since"`
 }

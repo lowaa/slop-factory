@@ -12,7 +12,7 @@ import (
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/registry"
-	"github.com/lowaa/slop-factory/slop-bot/internal/tickets"
+	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
 // ErrInvalid wraps every validation failure.

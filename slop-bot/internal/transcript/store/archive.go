@@ -11,9 +11,9 @@ import (
 	"time"
 
 	"github.com/lowaa/slop-factory/go-clock"
-	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/transcript"
+	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
 // Index is where retained transcripts are recorded: state.db's transcripts

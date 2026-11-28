@@ -7,9 +7,9 @@ import (
 	"strings"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
-	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
-	"github.com/lowaa/slop-factory/slop-bot/internal/tickets"
+	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
 // EventMergeAuthorised is recorded when the user authorises a merge.
@@ -84,21 +84,21 @@ func (m *Manager) revokeMerge(ctx context.Context, ticket ident.TicketID) {
 	}
 }
 
-// revokeMergeIfEnded clears the go-ahead of a ticket that has ended, by
-// whoever and whether or not an agent is running for it: a ticket marked
-// done by hand, or cancelled while its agent is dead, ends no runner. It
-// fails when it couldn't tell or couldn't clear it, for sync to try again.
-func (m *Manager) revokeMergeIfEnded(ctx context.Context, ticket ident.TicketID) error {
-	t, err := m.opts.Tickets.Get(ctx, ticket)
-	switch {
-	case errors.Is(err, tickets.ErrNotFound):
-		return nil
-	case err != nil:
+// endedTicket lets go of what this machine holds for t, a ticket that has
+// ended, by whoever and whether or not an agent is running for it (a
+// ticket marked done by hand, or cancelled while its agent is dead, ends no
+// runner): its merge go-ahead, so a reopen needs a new one, and its claim,
+// so the user's other machines may take it up if it is reopened. It fails
+// when it couldn't, for sync to try again.
+func (m *Manager) endedTicket(ctx context.Context, t *tickets.Ticket) error {
+	if err := m.opts.State.MergeGrants.Revoke(ctx, t.ID); err != nil {
 		return err
-	case t.Status.Terminal():
-		return m.opts.State.MergeGrants.Revoke(ctx, ticket)
 	}
-	return nil
+	if t.ClaimedBy != m.opts.Machine {
+		return nil
+	}
+	_, err := m.opts.Tickets.Release(ctx, ident.UserPrincipal(), t.ID, m.opts.Machine)
+	return err
 }
 
 // ErrTicketEnded refuses a merge go-ahead for a ticket that is done or

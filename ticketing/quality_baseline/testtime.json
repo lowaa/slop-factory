@@ -1,0 +1,55 @@
+{
+  "wall_seconds": 1.33,
+  "slowest": [
+    {
+      "package": "./tickets",
+      "test": "TestCheckChange",
+      "seconds": 0.02
+    },
+    {
+      "package": "./tickets",
+      "test": "TestCheckNew",
+      "seconds": 0.01
+    },
+    {
+      "package": "./ident",
+      "test": "TestCheckTicketID",
+      "seconds": 0
+    },
+    {
+      "package": "./ident",
+      "test": "TestNamespace",
+      "seconds": 0
+    },
+    {
+      "package": "./ident",
+      "test": "TestPathSafe",
+      "seconds": 0
+    },
+    {
+      "package": "./ident",
+      "test": "TestPrincipalString",
+      "seconds": 0
+    },
+    {
+      "package": "./ident",
+      "test": "TestPrincipalValidity",
+      "seconds": 0
+    },
+    {
+      "package": "./memory",
+      "test": "TestConformance",
+      "seconds": 0
+    },
+    {
+      "package": "./memory",
+      "test": "TestConformanceTotalOrder",
+      "seconds": 0
+    },
+    {
+      "package": "./memory",
+      "test": "TestListRefusesANegativeLimit",
+      "seconds": 0
+    }
+  ]
+}

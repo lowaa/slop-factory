@@ -23,6 +23,10 @@ type Ticket struct {
 	ID        string
 	Title     string
 	AutoMerge bool
+	// Branches is the prefix of every branch slop-bot cuts for the ticket
+	// (worktree.TicketBranches): the id spelt path-safe, which a ref can
+	// hold and slop-bot's cleanup finds.
+	Branches string
 }
 
 // Worktree is one of the ticket's worktrees.

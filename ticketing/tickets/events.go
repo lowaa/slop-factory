@@ -3,12 +3,15 @@ package tickets
 import (
 	"time"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
+	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
-// Cursor marks a place in a TicketingSystem's feed. It is opaque, but
-// ordered: within one system, a later event's cursor is greater by string
-// comparison. The zero Cursor is before the first event.
+// Cursor marks a place in a TicketingSystem's feed. It is an opaque token
+// the system issued: a consumer stores it and hands it back to Start, and
+// never compares, orders or parses it, so a system may encode whatever it
+// resumes from (a sequence, a shard's positions, a signed server token).
+// The zero Cursor is before the first event. A cursor the system can't
+// resume from is ErrInvalidCursor at Start.
 type Cursor string
 
 // EventKind says what changed. Events are thin (see TicketingSystem): the

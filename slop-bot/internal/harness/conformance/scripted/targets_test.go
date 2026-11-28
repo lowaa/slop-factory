@@ -16,7 +16,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/claudecode"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/codex"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/pi"
-	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
+	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
 // The targets' setup without the harnesses: what each one points its

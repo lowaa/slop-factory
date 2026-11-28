@@ -9,6 +9,8 @@ import (
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
+	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
+	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
 func (a *app) worktreesCmd() *cobra.Command {
@@ -159,7 +161,7 @@ func (a *app) confirmDiscard(cmd *cobra.Command, out *errWriter, ticket string) 
 			mine = append(mine, &wts[i])
 		}
 	}
-	out.printf("--force discards ticket %s's worktrees, and its slop-bot/t%s/ branches, whatever they hold:\n", ticket, ticket)
+	out.printf("--force discards ticket %s's worktrees, and its %s branches, whatever they hold:\n", ticket, worktree.TicketBranches(ident.TicketID(ticket)))
 	for _, w := range mine {
 		out.printf("  %s\n", w.Path)
 		for _, r := range w.Reasons {

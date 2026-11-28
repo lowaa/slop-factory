@@ -18,6 +18,7 @@ go slop-bot
 go slop-haus/server
 go slop-review
 go slop-review/report
+go ticketing
 oxlint js-components
 oxlint slop-haus/frontend
 ruff go-db/e2e_test

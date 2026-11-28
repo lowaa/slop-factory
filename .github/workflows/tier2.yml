@@ -15,7 +15,6 @@ on:
     paths:
       - slop-bot/internal/harness/**
       - slop-bot/internal/scriptedmodel/**
-      - slop-bot/internal/ident/**
       - slop-bot/internal/version/**
       # The transcript.Reader contract the adapters implement, and what it
       # is built on.
@@ -44,6 +43,7 @@ on:
       - slop-bot/internal/cli/ticket_test.go
       # Codex's guard is built in-process from the real classifier.
       - slop-bot/internal/tickets/**
+      - ticketing/**
       - slop-bot/internal/gitx/**
       - slop-bot/go.mod
       - slop-bot/go.sum

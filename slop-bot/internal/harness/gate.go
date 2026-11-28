@@ -4,7 +4,7 @@ import (
 	"context"
 	"strings"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
+	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
 // ToolGate decides whether one of an agent's tool calls may run: slop-bot's
