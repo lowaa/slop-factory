@@ -182,3 +182,26 @@ func TestPruneEndedAgentsKeepsOnesReleasedToAPerson(t *testing.T) {
 	_, err = f.Agents.Get(ctx, "given-up")
 	assert.ErrorIs(t, err, state.ErrNotFound)
 }
+
+// A delete the database refuses fails the sweep with the step it was in and
+// leaves the steps before it done: the next sweep carries on.
+func TestPruneReportsAFailedStepAndKeepsTheStepsBeforeIt(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := context.Background()
+	f.appendEvent(t, "old")
+	f.createAgent(t, "a1", "1")
+	f.setState(t, "a1", state.StateWorking)
+	f.clock.Advance(time.Hour)
+	require.NoError(t, f.exec(t, `CREATE TRIGGER no_state_change_deletes BEFORE DELETE ON agent_state_changes
+		BEGIN SELECT RAISE(ABORT, 'deletes refused'); END`))
+
+	cutoff := f.clock.Now()
+	r, err := f.Pruner.Prune(ctx, &state.PruneCutoffs{Events: cutoff, StateChanges: cutoff})
+	require.Error(t, err)
+	assert.Nil(t, r)
+	assert.ErrorContains(t, err, "state: pruning agent state changes")
+	assert.ErrorContains(t, err, "deletes refused")
+	assert.Zero(t, f.count(t, "events"))
+	assert.EqualValues(t, 2, f.count(t, "agent_state_changes"))
+}

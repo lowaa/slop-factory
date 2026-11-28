@@ -403,3 +403,19 @@ func TestEndingAnAgentClosesItsAsks(t *testing.T) {
 		})
 	}
 }
+
+func TestMarkReadReportsAFailedUpdate(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := context.Background()
+	f.createAgent(t, "a1", "1")
+	m := f.enqueue(t, tell(state.UserParty, "a1", "hi"))
+	require.NoError(t, f.exec(t, `CREATE TRIGGER no_message_updates BEFORE UPDATE ON messages
+		BEGIN SELECT RAISE(ABORT, 'message updates refused'); END`))
+
+	n, err := f.Messages.MarkRead(ctx, "a1", []int64{m.ID})
+	require.Error(t, err)
+	assert.Zero(t, n)
+	assert.ErrorContains(t, err, "state: marking messages of a1 read")
+	assert.ErrorContains(t, err, "message updates refused")
+}
