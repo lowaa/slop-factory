@@ -44,7 +44,10 @@ type generator struct {
 	queue   []string
 	queued  map[string]bool
 	methods []method
-	err     error
+	// serverMethods are every method of the server's groups, generated or
+	// not: what the harness tells apart from a method it has never heard of.
+	serverMethods []string
+	err           error
 }
 
 type method struct {
@@ -545,10 +548,12 @@ func (g *generator) inline(hint string, n *node) string {
 
 // methodGroup is one of the schema's method unions (ClientRequest,
 // ServerNotification, ...). all says to name every method in it, not just
-// those whose params were generated.
+// those whose params were generated; server, that the server sends them,
+// so they go in ServerMethods.
 type methodGroup struct {
-	def string
-	all bool
+	def    string
+	all    bool
+	server bool
 }
 
 func (g *generator) collectMethods(mg methodGroup) {
@@ -563,6 +568,9 @@ func (g *generator) collectMethods(mg methodGroup) {
 			continue
 		}
 		name, _ := m.Enum[0].(string)
+		if mg.server {
+			g.serverMethods = append(g.serverMethods, name)
+		}
 		params := ""
 		if p := v.Properties["params"]; p != nil && p.Ref != "" {
 			params = goName(refName(p.Ref))
@@ -587,6 +595,15 @@ func (g *generator) render() ([]byte, error) {
 		fmt.Fprintf(&b, "\t%s = %s\n", m.ident, strconv.Quote(m.name))
 	}
 	b.WriteString(")\n")
+	if len(g.serverMethods) > 0 {
+		sort.Strings(g.serverMethods)
+		b.WriteString("\n// ServerMethods are every method the server sends, as this schema names\n" +
+			"// them: its notifications and its requests.\nvar ServerMethods = map[string]bool{\n")
+		for _, m := range g.serverMethods {
+			fmt.Fprintf(&b, "\t%s: true,\n", strconv.Quote(m))
+		}
+		b.WriteString("}\n")
+	}
 	names := make([]string, 0, len(g.decls))
 	for n := range g.decls {
 		names = append(names, n)

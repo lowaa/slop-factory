@@ -9,6 +9,11 @@
 // when it must: a message goes in through a hook reply where the profile
 // can inject one, and otherwise as a short pointer, pasted while the
 // harness is idle and never while a person is attached.
+//
+// The kit owns the harness.Conversation contract, as rpcdriver does: it
+// brackets the turns its hooks and the screen report, queues the events
+// so no hook's answer waits on the consumer, and refuses Send and
+// Interrupt once a Stop has begun.
 package tuidriver
 
 import (

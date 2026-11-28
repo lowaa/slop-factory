@@ -115,7 +115,8 @@ func TestAFollowerSkipsAPageOfEventsThatChangeNothing(t *testing.T) {
 
 	clk := &settleCounter{Clock: clock.Real{}}
 	sink := &sentEntries{entries: make(chan string, 8)}
-	f := &follower{o: d.observe(clk), agent: &state.Agent{ID: "a1"}, seq: seq, q: &transcriptQuery{}, out: sink}
+	a := &state.Agent{ID: "a1"}
+	f := &follower{o: d.observe(clk), agent: a, seq: seq, tail: d.transcripts.Follow(a), q: &transcriptQuery{}, out: sink}
 	require.NoError(t, f.run(ctx))
 
 	assert.Zero(t, clk.settles.Load(), "a page that changed nothing is not waited on")
@@ -146,7 +147,8 @@ func TestAFollowerRereadsTheTranscriptOnceItSettles(t *testing.T) {
 
 	clk := clock.NewFake(time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC))
 	sink := &sentEntries{entries: make(chan string)}
-	f := &follower{o: d.observe(clk), agent: &state.Agent{ID: "a1"}, seq: seq, q: &transcriptQuery{}, out: sink}
+	a := &state.Agent{ID: "a1"}
+	f := &follower{o: d.observe(clk), agent: a, seq: seq, tail: d.transcripts.Follow(a), q: &transcriptQuery{}, out: sink}
 	done := make(chan error, 1)
 	go func() { done <- f.run(ctx) }()
 

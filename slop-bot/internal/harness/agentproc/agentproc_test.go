@@ -71,6 +71,48 @@ func TestKillReachesTheWholeGroup(t *testing.T) {
 	assert.Eventually(t, func() bool { return syscall.Kill(grandchild, 0) != nil }, testWait, testTick)
 }
 
+// Once the harness itself has exited, a Kill still reaches what it left in
+// its group: the forced stop is for those too. The drain bound is out of
+// the way, so only the Kill can end the child holding stdout.
+func TestKillAfterTheLeaderExitedReachesTheRestOfTheGroup(t *testing.T) {
+	t.Parallel()
+	p, err := start(context.Background(), sh(t, `sleep 1000 2>/dev/null & echo $!; exit 0`), time.Hour)
+	require.NoError(t, err)
+	r := bufio.NewReader(p.Stdout)
+	line, err := r.ReadString('\n')
+	require.NoError(t, err)
+	var orphan int
+	_, err = fmtSscan(strings.TrimSpace(line), &orphan)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = syscall.Kill(orphan, syscall.SIGKILL) })
+	<-p.Done()
+
+	p.Kill()
+
+	ended := make(chan error, 1)
+	go func() {
+		_, err := io.ReadAll(r)
+		ended <- err
+	}()
+	ctx, cancel := context.WithTimeout(context.Background(), testWait)
+	defer cancel()
+	select {
+	case err := <-ended:
+		require.NoError(t, err)
+	case <-ctx.Done():
+		t.Fatal("the child holding stdout outlived the Kill")
+	}
+}
+
+// A signal the kernel refuses is reported, unlike a group that has gone.
+func TestASignalThatFailsIsAnError(t *testing.T) {
+	t.Parallel()
+	p, err := Start(context.Background(), sh(t, `read x`))
+	require.NoError(t, err)
+	t.Cleanup(p.Kill)
+	assert.ErrorIs(t, p.Signal(syscall.Signal(9999)), syscall.EINVAL)
+}
+
 func TestSignalAfterExitIsANoOp(t *testing.T) {
 	t.Parallel()
 	p, err := Start(context.Background(), sh(t, `exit 0`))

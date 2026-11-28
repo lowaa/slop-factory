@@ -28,6 +28,8 @@ func TestDescribeEvent(t *testing.T) {
 		{"turn started", "harness.turn_started", ``, "turn started"},
 		{"turn ended", "harness.turn_ended", `{"outcome":"completed"}`, "turn ended: completed"},
 		{"turn ended with text", "harness.turn_ended", `{"outcome":"failed","text":"boom"}`, "turn ended: failed: boom"},
+		{"warning", "harness.warning", `{"text":"codex 0.180.0 is outside the tested range (0.172.0 up to 0.173): its protocol may have changed"}`,
+			"warning: codex 0.180.0 is outside the tested range (0.172.0 up to 0.173): its protocol may have changed"},
 		{"tool started", "harness.tool_started", `{"tool":"Bash"}`, "tool Bash"},
 		{"tool ended", "harness.tool_ended", `{"tool":"Bash"}`, "tool done Bash"},
 		{"text indents continuation lines", "harness.text", `{"text":"one\ntwo\n"}`, "text: one\n    two"},

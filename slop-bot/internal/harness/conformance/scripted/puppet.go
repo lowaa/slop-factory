@@ -49,6 +49,11 @@ type Options struct {
 	// anything (agy's boot prompt, which it needs to name a conversation).
 	// Without it that turn would take the test's first scripted turn.
 	BootReply string
+	// OneSteerPerCall is a harness that takes one queued steer per model
+	// call (pi's default steering mode, a setting of the user's that
+	// slop-bot leaves alone): the k'th steer into a turn reaches the model
+	// k-1 calls after the first, each a call the script must answer.
+	OneSteerPerCall bool
 }
 
 // Puppet implements conformance.Puppet for one Subject: one conversation at
@@ -59,6 +64,7 @@ type Puppet struct {
 	shell     *Shell
 	briefing  string
 	bootReply string
+	oneSteer  bool
 	// dir holds the launcher's socket and the long tools' FIFOs. It is not a
 	// t.TempDir: a socket path has a length limit those can exceed.
 	dir      string
@@ -70,6 +76,8 @@ type Puppet struct {
 	cur   *session
 	long  *LongCommand
 	longs []*LongCommand
+	// steers counts the steers Accepted into the current long tool's turn.
+	steers int
 	// procs are pidfds of the harnesses launched (proc_linux.go).
 	procs []int
 }
@@ -107,7 +115,7 @@ func New(t *testing.T, opts *Options) (*Puppet, error) {
 		return nil, err
 	}
 	p := &Puppet{
-		t: t, server: opts.Server, shell: opts.Shell, briefing: opts.Briefing, bootReply: opts.BootReply,
+		t: t, server: opts.Server, shell: opts.Shell, briefing: opts.Briefing, bootReply: opts.BootReply, oneSteer: opts.OneSteerPerCall,
 		dir: dir, listener: listener,
 		// Buffered: a launch is reported whether or not Started is waiting.
 		pids:   make(chan int, 16),
@@ -225,15 +233,26 @@ func (p *Puppet) newLong() (*LongCommand, error) {
 		return nil, err
 	}
 	p.longs = append(p.longs, l)
-	p.long = l
+	p.long, p.steers = l, 0
 	return l, nil
 }
 
 // Accepted implements conformance.Puppet. A real harness shows a steer to
 // nobody before its next model call, so there is nothing to wait on: the
 // steer is in its stdin before release, and each harness reads stdin while a
-// tool runs, so it has it before the tool's end moves the turn on.
-func (p *Puppet) Accepted(context.Context, string) error { return nil }
+// tool runs, so it has it before the tool's end moves the turn on. One that
+// takes a steer per model call makes a call for each after the first, and
+// each is scripted an answer here.
+func (p *Puppet) Accepted(ctx context.Context, _ string) error {
+	p.mu.Lock()
+	p.steers++
+	extra := p.oneSteer && p.steers > 1
+	p.mu.Unlock()
+	if extra {
+		return p.Reply(ctx, "noted")
+	}
+	return nil
+}
 
 // Received implements conformance.Puppet. The harness received text when the
 // model was sent it. It came mid-turn when the first request carrying it is
@@ -255,7 +274,14 @@ func (p *Puppet) Received(_ context.Context, text string, midTurn bool) error {
 			return strings.Contains(strings.Join(r.ToolResults, "\n"), long.marker)
 		})
 	}
-	if got := first == delivered; got != midTurn {
+	got := first == delivered
+	if p.oneSteer && delivered >= 0 {
+		p.mu.Lock()
+		steers := p.steers
+		p.mu.Unlock()
+		got = first >= delivered && first < delivered+max(steers, 1)
+	}
+	if got != midTurn {
 		return fmt.Errorf("scripted: %q reached the model mid-turn=%v, want %v (%s)", text, got, midTurn, summarise(reqs))
 	}
 	return nil

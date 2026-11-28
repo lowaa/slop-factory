@@ -12,6 +12,7 @@ import (
 
 	"github.com/lowaa/slop-factory/go-clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness/driverkit"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/sessionhost"
 )
 
@@ -38,7 +39,9 @@ var (
 	// ErrClosed means the conversation was closed: the session lives on,
 	// for Adopt, but this Conversation no longer drives it.
 	ErrClosed = errors.New("tuidriver: the conversation was closed")
-	errExited = errors.New("tuidriver: the session has exited")
+	errExited = harness.ErrExited
+	// errPreempted is a paste's confirmation cut short by an Interrupt.
+	errPreempted = errors.New("tuidriver: preempted by an interrupt")
 	// errUntagged is a session to adopt that records no conversation id,
 	// when the caller knows none either.
 	errUntagged = errors.New("tuidriver: the session records no conversation id")
@@ -108,7 +111,7 @@ type Conversation struct {
 	opts    *Options
 	p       *Profile
 	host    sessionhost.SessionHost
-	events  chan harness.Event
+	events  *driverkit.Events
 	exited  chan struct{}
 	unroute func()
 	// bg runs the watchers; cancel ends them.
@@ -156,10 +159,24 @@ type Conversation struct {
 	hookGen      uint64
 	lastHook     time.Time
 	interrupting bool
-	stopping     bool
-	killed       bool
-	closing      bool
-	exitErr      error
+	// preempt, while set, cancels a paste's wait for the harness to
+	// confirm its submit, and preempted says an Interrupt did: an
+	// interrupt doesn't wait out the confirmation (ConfirmTimeout, twice)
+	// for the keys.
+	preempt   context.CancelFunc
+	preempted bool
+	// stopRequested is set once Stop has begun, until a Stop gives up
+	// (ErrAttached): Send and Interrupt are refused meanwhile.
+	stopRequested bool
+	// stopping is set once Stop types the quit: nothing more is typed or
+	// injected.
+	stopping bool
+	killed   bool
+	// gone is set before Exited is queued: a consumer that reads Exited
+	// and calls Send at once gets ErrExited (exited closes a moment later).
+	gone    bool
+	closing bool
+	exitErr error
 
 	// hooks are the hooks in flight, which Close waits for.
 	hooks sync.WaitGroup
@@ -172,7 +189,7 @@ func newConversation(opts *Options) *Conversation {
 	bg, cancel := context.WithCancel(context.Background())
 	c := &Conversation{
 		opts: opts, p: opts.Profile, host: opts.Host,
-		events:    make(chan harness.Event, 64),
+		events:    driverkit.NewEvents(opts.Logger),
 		exited:    make(chan struct{}),
 		bg:        bg,
 		cancel:    cancel,
@@ -207,15 +224,14 @@ func Start(ctx context.Context, opts *Options, ws *harness.Workspace, resume *ha
 	}
 	// Routed before the session starts, so its first hook isn't missed.
 	if err := c.route(); err != nil {
-		c.cancel()
+		c.abandon()
 		return nil, err
 	}
 	err = o.Host.Start(ctx, &sessionhost.StartSpec{
 		Name: o.Session, Argv: append([]string{spec.Path}, spec.Args...), Env: spec.Env, Dir: spec.Dir,
 	})
 	if err != nil {
-		c.unroute()
-		c.cancel()
+		c.abandon()
 		return nil, err
 	}
 	// A resumed id is known now, and its hooks may never repeat it.
@@ -287,7 +303,7 @@ func Adopt(ctx context.Context, opts *Options, known string) (*Conversation, err
 	c := newConversation(o)
 	c.id, c.tagged = id, tagged
 	if err := c.route(); err != nil {
-		c.cancel()
+		c.abandon()
 		return nil, err
 	}
 	c.recordID(ctx) // a no-op unless the tag was missing
@@ -300,6 +316,13 @@ func Adopt(ctx context.Context, opts *Options, known string) (*Conversation, err
 	})
 	c.watch()
 	return c, nil
+}
+
+// abandon undoes a start that failed before its watchers ran.
+func (c *Conversation) abandon() {
+	c.unroute()
+	c.cancel()
+	c.events.Close()
 }
 
 func (c *Conversation) route() error {
@@ -352,14 +375,14 @@ func (c *Conversation) apply(change func() []harness.Event) {
 	if c.eventsClosed {
 		return
 	}
-	// Sending blocks when the consumer falls behind: back-pressure onto
-	// the hooks rather than dropped events.
-	for _, ev := range evs {
-		if ev.At.IsZero() {
-			ev.At = c.opts.Clock.Now()
+	// Never waiting for the consumer (driverkit.Events): a hook's answer,
+	// which the harness waits on, comes after this.
+	for i := range evs {
+		if evs[i].At.IsZero() {
+			evs[i].At = c.opts.Clock.Now()
 		}
-		c.events <- ev
 	}
+	c.events.Push(evs...)
 }
 
 // The state transitions; c.mu is held.
@@ -735,6 +758,7 @@ func (c *Conversation) finish(code int, exitErr error) {
 		}
 		c.announced = false
 		c.exitErr = exitErr
+		c.gone = true
 		// A hook still answering may carry messages to a harness that has
 		// gone: they are pending again, for Undelivered.
 		for inj := range c.injecting {
@@ -743,9 +767,9 @@ func (c *Conversation) finish(code int, exitErr error) {
 		}
 		c.mu.Unlock()
 		if !c.eventsClosed {
-			c.events <- harness.Event{Kind: harness.Exited, At: c.opts.Clock.Now(), ExitCode: code, Err: exitErr}
+			c.events.Push(harness.Event{Kind: harness.Exited, At: c.opts.Clock.Now(), ExitCode: code, Err: exitErr})
 			c.eventsClosed = true
-			close(c.events)
+			c.events.Close()
 		}
 		c.emitMu.Unlock()
 		close(c.exited)
@@ -761,7 +785,7 @@ func (c *Conversation) Ref() harness.ConversationRef {
 }
 
 // Events implements harness.Conversation.
-func (c *Conversation) Events() <-chan harness.Event { return c.events }
+func (c *Conversation) Events() <-chan harness.Event { return c.events.C() }
 
 // Exited is closed once the session has gone and Events has closed.
 func (c *Conversation) Exited() <-chan struct{} { return c.exited }
@@ -789,15 +813,27 @@ func (c *Conversation) Send(ctx context.Context, msg *harness.Message) error {
 	return err
 }
 
-// usable says whether the conversation still drives its session.
+// usable says whether the conversation takes a Send or Interrupt: it
+// still drives its session, and no Stop has begun.
 func (c *Conversation) usable() error {
-	select {
-	case <-c.exited:
-		return errExited
-	default:
+	if err := c.live(); err != nil {
+		return err
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.stopRequested {
+		return harness.ErrStopping
+	}
+	return nil
+}
+
+// live says whether the conversation still drives its session.
+func (c *Conversation) live() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.gone {
+		return errExited
+	}
 	if c.closing {
 		return ErrClosed
 	}
@@ -857,9 +893,12 @@ func (c *Conversation) typePointer(ctx context.Context, msgs []*harness.Message)
 	}
 	err = c.awaitRendered(ctx, before, text)
 	if err == nil {
-		err = c.confirmed(ctx, c.p.SubmitKey, submitted)
+		err = c.submit(ctx, submitted)
 	}
 	switch {
+	case errors.Is(err, errPreempted):
+		// The submit was pressed, so a turn may be starting: the
+		// Interrupt's cancel is for it, and the pointer counts as typed.
 	case errors.Is(err, ErrAttached):
 		// Not ErrAttached alone, which promises nothing was typed: wrapped,
 		// it says why the submit stopped (a person is at the prompt).
@@ -877,16 +916,41 @@ func (c *Conversation) typePointer(ctx context.Context, msgs []*harness.Message)
 	return true, nil
 }
 
+// submit presses the submit key until the harness takes the prompt, as
+// confirmed does. Once the key is pressed, an Interrupt can cut the wait
+// short (errPreempted): it would otherwise wait for the keys as long as
+// the confirmation takes, with a turn perhaps already running.
+func (c *Conversation) submit(ctx context.Context, submitted <-chan struct{}) error {
+	pctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	err := c.confirmed(pctx, c.p.SubmitKey, submitted, func() {
+		c.mu.Lock()
+		c.preempt = cancel
+		c.mu.Unlock()
+	})
+	c.mu.Lock()
+	preempted := c.preempted
+	c.preempt, c.preempted = nil, false
+	c.mu.Unlock()
+	if preempted && ctx.Err() == nil {
+		return errPreempted
+	}
+	return err
+}
+
 // confirmed presses key until done closes: twice at most, because the
 // first press can be swallowed (the Enter race: a TUI still handling the
-// paste drops it).
-func (c *Conversation) confirmed(ctx context.Context, key string, done <-chan struct{}) error {
+// paste drops it). pressed, if set, runs after each press.
+func (c *Conversation) confirmed(ctx context.Context, key string, done <-chan struct{}, pressed func()) error {
 	for attempt := 1; ; attempt++ {
 		if err := c.notAttached(ctx); err != nil {
 			return err
 		}
 		if err := c.host.SendKeys(ctx, c.opts.Session, key); err != nil {
 			return err
+		}
+		if pressed != nil {
+			pressed()
 		}
 		select {
 		case <-done:
@@ -944,11 +1008,14 @@ func (c *Conversation) awaitRendered(ctx context.Context, before, text string) e
 // interrupt.
 func (c *Conversation) Interrupt(ctx context.Context) error {
 	if err := c.usable(); err != nil {
-		if errors.Is(err, errExited) {
-			return nil
-		}
 		return err
 	}
+	c.mu.Lock()
+	if c.preempt != nil {
+		c.preempted = true
+		c.preempt()
+	}
+	c.mu.Unlock()
 	c.keys.Lock()
 	defer c.keys.Unlock()
 	c.mu.Lock()
@@ -964,7 +1031,7 @@ func (c *Conversation) Interrupt(ctx context.Context) error {
 		c.interrupting = false
 		c.mu.Unlock()
 	}()
-	err := c.confirmed(ctx, c.p.CancelKey, settled)
+	err := c.confirmed(ctx, c.p.CancelKey, settled, nil)
 	if errors.Is(err, errExited) {
 		return nil
 	}
@@ -976,12 +1043,15 @@ func (c *Conversation) Interrupt(ctx context.Context) error {
 // that fails, the session is killed. Without force it won't type while a
 // person is attached: it returns ErrAttached, and the session runs on.
 func (c *Conversation) Stop(ctx context.Context, force bool) error {
-	if err := c.usable(); err != nil {
+	if err := c.live(); err != nil {
 		if errors.Is(err, errExited) {
 			return nil
 		}
 		return err
 	}
+	c.mu.Lock()
+	c.stopRequested = true
+	c.mu.Unlock()
 	if force {
 		return c.kill(ctx)
 	}
@@ -1003,8 +1073,9 @@ func (c *Conversation) Stop(ctx context.Context, force bool) error {
 	err := c.quit(ctx)
 	c.keys.Unlock()
 	if errors.Is(err, ErrAttached) {
+		// The session runs on, and takes messages again.
 		c.mu.Lock()
-		c.stopping = false
+		c.stopping, c.stopRequested = false, false
 		c.mu.Unlock()
 		return err
 	}
@@ -1067,7 +1138,7 @@ func (c *Conversation) quit(ctx context.Context) error {
 		return err // not delayed: a person's typing can keep the screen busy
 	}
 	c.awaitIdleScreen(ctx)
-	if err := c.usable(); err != nil {
+	if err := c.live(); err != nil {
 		return err // closed or exited during the wait: type nothing
 	}
 	for _, in := range c.p.Quit {
@@ -1168,24 +1239,15 @@ func (c *Conversation) Close() error {
 		c.mu.Unlock()
 		c.unroute()
 		c.cancel()
-		// A hook in flight may be blocked handing an event to a consumer
-		// that has stopped reading; drain, so it, and so Close, can finish.
-		// Not once exited: then nothing is blocked, and the drain would take
-		// the consumer's Exited.
-		select {
-		case <-c.exited:
-		default:
-			go func() {
-				for range c.events {
-				}
-			}()
-		}
+		// Nothing waits on the consumer, so the watchers finish without
+		// anyone reading, and what they emitted, an Exited among it, is
+		// left to the consumer.
 		c.wg.Wait()
 		c.hooks.Wait()
 		c.emitMu.Lock()
 		if !c.eventsClosed {
 			c.eventsClosed = true
-			close(c.events)
+			c.events.Close()
 		}
 		c.emitMu.Unlock()
 	})

@@ -6,6 +6,8 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -199,6 +201,25 @@ func TestCommonFlags(t *testing.T) {
 		"--dangerously-skip-permissions", "--model", "opus", "--effort", "high",
 		"--append-system-prompt", "brief", "--add-dir", "/ws/t1-lib",
 	}, all)
+}
+
+// The briefing goes by file where there is one: on argv it is visible to
+// every user in /proc, and Linux refuses one argument over 128KiB.
+func TestTheBriefingGoesByFile(t *testing.T) {
+	t.Parallel()
+	h := &Harness{}
+	brief := filepath.Join(t.TempDir(), "briefing.md")
+	require.NoError(t, os.WriteFile(brief, []byte("brief"), 0o600))
+	args, err := h.common(&harness.Workspace{Briefing: "brief", BriefingFile: brief})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"--append-system-prompt-file", brief}, args)
+
+	args, err = h.common(&harness.Workspace{Briefing: "brief", BriefingFile: brief + ".gone"})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"--append-system-prompt", "brief"}, args, "no file: the text, as before")
+
+	_, err = h.common(&harness.Workspace{Briefing: strings.Repeat("x", 128<<10)})
+	assert.ErrorContains(t, err, "too long", "refused here, not as E2BIG from exec")
 }
 
 func TestThePreToolHookGoesInThroughSessionSettings(t *testing.T) {

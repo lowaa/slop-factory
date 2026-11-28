@@ -15,6 +15,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/codex/protocol"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/rpcdriver"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness/versions"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
 )
 
@@ -59,6 +60,9 @@ type codecOptions struct {
 // step.
 type codec struct {
 	opts *codecOptions
+	// checks are the guard's checks in flight, each answering its approval
+	// when it is done.
+	checks sync.WaitGroup
 
 	mu       sync.Mutex
 	nextID   int64
@@ -141,7 +145,7 @@ func (e *rpcError) Error() string { return fmt.Sprintf("%s (%d)", e.Message, e.C
 // Open runs initialize, initialized, then thread/start or thread/resume,
 // and returns the thread id Codex chose (or kept, on resume).
 func (c *codec) Open(ctx context.Context, w *rpcdriver.Wire, next func(context.Context) ([]byte, error)) (string, error) {
-	_, err := c.call(ctx, w, next, reqInitialize, protocol.MethodInitialize, &protocol.InitializeParams{
+	init, err := c.call(ctx, w, next, reqInitialize, protocol.MethodInitialize, &protocol.InitializeParams{
 		ClientInfo: protocol.ClientInfo{Name: "slop-bot", Title: "slop-bot", Version: c.opts.version},
 		// thread/backgroundTerminals/clean, which ends the commands an
 		// interrupt leaves running, is experimental.
@@ -150,6 +154,7 @@ func (c *codec) Open(ctx context.Context, w *rpcdriver.Wire, next func(context.C
 	if err != nil {
 		return "", fmt.Errorf("initialize: %w", err)
 	}
+	reportVersion(w, init)
 	if err := write(w, &message{Method: protocol.MethodInitialized}); err != nil {
 		return "", err
 	}
@@ -313,12 +318,26 @@ func (c *codec) Decode(line []byte, w *rpcdriver.Wire) ([]harness.Event, error) 
 	if err := json.Unmarshal(line, &m); err != nil {
 		return nil, err
 	}
-	// Before mu: the guard may run git and read state.db, and a Send
-	// needn't wait for that.
-	screened := c.screen(&m)
+	if c.guarded(&m) {
+		// Off this goroutine: the guard may run git and read state.db, and
+		// neither Codex's other output nor a Send need wait for that. Codex
+		// holds the command until it is answered, so nothing it depends on
+		// arrives first.
+		c.checks.Add(1)
+		go func() {
+			defer c.checks.Done()
+			s := c.screen(&m)
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			if err := c.answer(w, &m, s); err != nil {
+				c.opts.logger.Warn("codex: answering a command's approval", "err", err)
+			}
+		}()
+		return nil, nil
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	evs, err := c.handle(w, &m, screened)
+	evs, err := c.handle(w, &m, nil)
 	if err != nil && len(evs) > 0 {
 		// rpcdriver drops the events of a line that errs, and a lost
 		// TurnEnded would leave the conversation in a turn for ever. The
@@ -331,6 +350,9 @@ func (c *codec) Decode(line []byte, w *rpcdriver.Wire) ([]harness.Event, error) 
 }
 
 func (c *codec) handle(w *rpcdriver.Wire, m *message, s *screened) ([]harness.Event, error) {
+	if m.Method != "" && !protocol.ServerMethods[m.Method] {
+		w.Unknown(m.Method)
+	}
 	switch {
 	case m.Method != "" && m.ID != nil:
 		return nil, c.answer(w, m, s)
@@ -511,12 +533,20 @@ func (c *codec) turnCompleted(w *rpcdriver.Wire, params json.RawMessage) ([]harn
 		c.usage = nil
 	}
 	next := len(c.queued) > 0 && !c.starting
-	// A queued message starts the next turn at once. Ending this one first
-	// would tell the driver the session settled, and a graceful Stop would
-	// close stdin on a message Send already accepted; the next turn's end
-	// is the one reported.
-	if !next {
-		evs = append(evs, c.turnEnded(&n.Turn))
+	// A queued message starts the next turn at once. A completed turn's end
+	// is held back, and the next turn's end is the one reported: the core
+	// would otherwise settle the agent between the two (a nudge, say) for
+	// a turn that is about to run. An interrupted turn's end isn't: the
+	// interrupt's outcome is what the core acts on. Its next turn's start
+	// goes out with it, from this one line, so the driver never sees the
+	// session settled in between: a graceful Stop would close stdin on a
+	// message Send accepted. The driver drops the duplicate start that
+	// turn/started brings.
+	switch end := c.turnEnded(&n.Turn); {
+	case !next:
+		evs = append(evs, end)
+	case end.Outcome == harness.TurnInterrupted:
+		evs = append(evs, end, harness.Event{Kind: harness.TurnStarted})
 	}
 	if c.interrupted {
 		// An interrupted command keeps running until app-server exits
@@ -661,6 +691,19 @@ func limitOf(window string, win *protocol.RateLimitWindow) *harness.Limit {
 		l.ResetsAt = time.Unix(win.ResetsAt, 0).UTC()
 	}
 	return l
+}
+
+// reportVersion reports Codex's version from initialize's userAgent,
+// "<originator>/<codex version> (<os>) (<client>; <client version>)".
+func reportVersion(w *rpcdriver.Wire, result json.RawMessage) {
+	var init protocol.InitializeResponse
+	if json.Unmarshal(result, &init) != nil {
+		return
+	}
+	_, rest, _ := strings.Cut(init.UserAgent, "/")
+	if v, ok := versions.Parse(rest); ok {
+		w.HarnessVersion(v)
+	}
 }
 
 func write(w *rpcdriver.Wire, m *message) error { return writeCarrying(w, m, nil) }

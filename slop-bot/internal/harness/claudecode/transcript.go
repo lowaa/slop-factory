@@ -10,6 +10,9 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/transcript"
 )
 
+// A follow reads the transcript as it grows (transcript.Follower).
+var _ transcript.Streamer = (*TranscriptReader)(nil)
+
 // Transcripts implements transcript.Provider.
 func (h *Harness) Transcripts() transcript.Reader {
 	environ := h.Environ
@@ -72,34 +75,46 @@ type contentBlock struct {
 // assistant lines, one per content block, each repeating the message's
 // usage, so usage is counted once per message id.
 func (r *TranscriptReader) Parse(data []byte) ([]transcript.Entry, error) {
+	return transcript.ParseLines(r.NewParser(), data), nil
+}
+
+// NewParser implements transcript.Streamer.
+func (r *TranscriptReader) NewParser() transcript.LineParser {
+	return &lineParser{tools: map[string]string{}, counted: map[string]bool{}}
+}
+
+// lineParser keeps the tool calls' names, for their results, and the
+// messages whose usage it has counted.
+type lineParser struct {
+	tools   map[string]string
+	counted map[string]bool
+}
+
+func (p *lineParser) Line(raw []byte) []transcript.Entry {
+	var l transcriptLine
+	if json.Unmarshal(raw, &l) != nil {
+		return nil
+	}
+	// Sub-agents' lines and Claude Code's own injected notes aren't the
+	// agent's conversation.
+	if l.IsSidechain || l.IsMeta || (l.Type != "user" && l.Type != "assistant") {
+		return nil
+	}
 	var out []transcript.Entry
-	tools := map[string]string{}
-	counted := map[string]bool{}
-	for _, raw := range transcript.Lines(data) {
-		var l transcriptLine
-		if json.Unmarshal(raw, &l) != nil {
-			continue
-		}
-		// Sub-agents' lines and Claude Code's own injected notes aren't
-		// the agent's conversation.
-		if l.IsSidechain || l.IsMeta || (l.Type != "user" && l.Type != "assistant") {
-			continue
-		}
-		at := transcript.ParseTime(l.Timestamp)
-		blocks := contentBlocks(l.Message.Content)
-		for i := range blocks {
-			if e, ok := claudeEntry(l.Type, at, &blocks[i], tools); ok {
-				out = append(out, e)
-			}
-		}
-		if u := l.Message.Usage; l.Type == "assistant" && u != nil && l.Message.ID != "" && !counted[l.Message.ID] {
-			counted[l.Message.ID] = true
-			out = append(out, transcript.Entry{At: at, Kind: transcript.UsageKind, Usage: &transcript.Usage{
-				Input: u.InputTokens, Output: u.OutputTokens, CacheRead: u.CacheReadInputTokens, CacheWrite: u.CacheCreationInputTokens,
-			}})
+	at := transcript.ParseTime(l.Timestamp)
+	blocks := contentBlocks(l.Message.Content)
+	for i := range blocks {
+		if e, ok := claudeEntry(l.Type, at, &blocks[i], p.tools); ok {
+			out = append(out, e)
 		}
 	}
-	return out, nil
+	if u := l.Message.Usage; l.Type == "assistant" && u != nil && l.Message.ID != "" && !p.counted[l.Message.ID] {
+		p.counted[l.Message.ID] = true
+		out = append(out, transcript.Entry{At: at, Kind: transcript.UsageKind, Usage: &transcript.Usage{
+			Input: u.InputTokens, Output: u.OutputTokens, CacheRead: u.CacheReadInputTokens, CacheWrite: u.CacheCreationInputTokens,
+		}})
+	}
+	return out
 }
 
 // contentBlocks reads a message's content, which is a plain string for a

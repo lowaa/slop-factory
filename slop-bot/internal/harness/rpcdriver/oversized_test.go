@@ -15,26 +15,8 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 )
 
-// endCodec's turn start is a "start" line, and its turn end
-// {"type":"end",...}, which may be too long to read.
-type endCodec struct{ lineCodec }
-
-func (endCodec) Decode(line []byte, _ *Wire) ([]harness.Event, error) {
-	if string(line) == "start" {
-		return []harness.Event{{Kind: harness.TurnStarted}}, nil
-	}
-	return nil, nil
-}
-
-func turnKinds(c *Conversation) []harness.EventKind {
-	var out []harness.EventKind
-	for ev := range c.Events() {
-		if ev.Kind == harness.TurnStarted || ev.Kind == harness.TurnEnded {
-			out = append(out, ev.Kind)
-		}
-	}
-	return out
-}
+// endCodec's turn end is {"type":"end",...}, which may be too long to read.
+type endCodec struct{ rawCodec }
 
 func (endCodec) Oversized(prefix []byte, _ *Wire) ([]harness.Event, error) {
 	var rec struct {
@@ -65,7 +47,7 @@ func TestAnOversizedTurnEndStillEndsTheTurn(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { c.proc.Kill() })
 
-	assert.Equal(t, []harness.EventKind{harness.TurnStarted, harness.TurnEnded}, turnKinds(c))
+	assert.Equal(t, []harness.EventKind{harness.TurnStarted, harness.TurnEnded}, turnKinds(t, c))
 }
 
 func TestPrefixObjectIsTheWholeFieldsBeforeTheCut(t *testing.T) {

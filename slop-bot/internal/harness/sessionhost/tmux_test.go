@@ -5,7 +5,9 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -67,6 +69,26 @@ func TestEnvironmentIsExactlyTheSpecs(t *testing.T) {
 	assert.NotContains(t, env2, "HOME", "the test process's environment leaked into the session")
 	assert.NotContains(t, env2, "TMUX", "an agent's own tmux would reach slop-bot's server")
 	assert.NotContains(t, env2, "TMUX_PANE")
+}
+
+// update-environment is a server-wide option, which tmux applies at every
+// attach, a person's included: left naming a session's variables, it
+// would copy those of whoever attached next over any session's own. Start
+// sets it only for the session it creates.
+func TestStartLeavesUpdateEnvironmentAsItWas(t *testing.T) {
+	t.Parallel()
+	ctx := ctxFor(t)
+	host := tmuxtest.New(t)
+	shell(ctx, t, host, "one", `sleep 1000`, "SLOP_BOT_AGENT_TOKEN=first")
+
+	argv := host.AttachCommand("one")
+	at := slices.Index(argv, "attach-session")
+	require.Positive(t, at)
+	args := append(append([]string{}, argv[1:at]...), "show-options", "-gv", "update-environment")
+	out, err := exec.CommandContext(ctx, argv[0], args...).Output() // #nosec G204 -- the test's own tmux
+	require.NoError(t, err)
+	assert.NotContains(t, string(out), "SLOP_BOT_AGENT_TOKEN")
+	assert.NotContains(t, string(out), "PATH")
 }
 
 func readEnv(t *testing.T, dir string) map[string]string {

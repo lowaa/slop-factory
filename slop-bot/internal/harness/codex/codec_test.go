@@ -140,6 +140,9 @@ func (pl *player) decode(c *codec, w *rpcdriver.Wire, until func(line []byte) bo
 		line := pl.take()
 		got, err := c.Decode(line, w)
 		require.NoError(pl.t, err)
+		// Codex holds a command until its approval is answered, so nothing
+		// recorded after one comes before the guard's answer.
+		c.checks.Wait()
 		evs = append(evs, got...)
 		if until != nil && until(line) {
 			return evs
@@ -211,6 +214,13 @@ func (f *fixture) open() {
 	id, err := f.c.Open(context.Background(), f.w, newPlayer(f.t, f.p, "start").next)
 	require.NoError(f.t, err)
 	require.Equal(f.t, thread, id)
+}
+
+// decode feeds one line, and waits for any guard check it started.
+func (f *fixture) decode(line []byte) ([]harness.Event, error) {
+	evs, err := f.c.Decode(line, f.w)
+	f.c.checks.Wait()
+	return evs, err
 }
 
 func (f *fixture) send(text string) {
@@ -410,9 +420,13 @@ func TestAMessageAfterAnInterruptStartsTheNextTurn(t *testing.T) {
 	f.send("do this instead")
 	assert.NotContains(t, f.p.methods(), protocol.MethodTurnSteer)
 	evs := pl.decode(f.c, f.w, method(protocol.MethodTurnCompleted))
-	// The driver reads a TurnEnded as "settled" and a graceful Stop then
-	// closes stdin, though the accepted message is about to start a turn.
-	assert.Empty(t, of(evs, harness.TurnEnded), "the interrupted turn's end is held back for the turn that follows")
+	// The interrupt's outcome is reported, and the next turn's start comes
+	// with it, from the same line: the driver never sees the session
+	// settled in between, so a graceful Stop can't close stdin on the
+	// message Send accepted.
+	require.GreaterOrEqual(t, len(evs), 2)
+	assert.Equal(t, []harness.EventKind{harness.TurnEnded, harness.TurnStarted}, kinds(evs[len(evs)-2:]))
+	assert.Equal(t, harness.TurnInterrupted, evs[len(evs)-2].Outcome)
 	var turn protocol.TurnStartParams
 	f.p.last(protocol.MethodTurnStart, &turn)
 	assert.Equal(t, "do this instead", turn.Input[0].Text)

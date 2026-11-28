@@ -114,10 +114,20 @@ func TestHookRelayFailures(t *testing.T) {
 // controlled is a fake under a controller, driven command by command.
 func controlled(t *testing.T) (*inproc, *fake.Session) {
 	t.Helper()
+	return controlledWith(t, nil)
+}
+
+// controlledWith is controlled, with extra environment.
+func controlledWith(t *testing.T, extra map[string]string) (*inproc, *fake.Session) {
+	t.Helper()
 	ctl, err := fake.NewController()
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = ctl.Close() })
-	p := startMain(t, nil, map[string]string{fake.EnvControl: ctl.Socket(), fake.EnvID: "c1"})
+	env := map[string]string{fake.EnvControl: ctl.Socket(), fake.EnvID: "c1"}
+	for k, v := range extra {
+		env[k] = v
+	}
+	p := startMain(t, nil, env)
 	ctx, cancel := context.WithTimeout(context.Background(), faketest.Timeout)
 	t.Cleanup(cancel)
 	s, err := ctl.Next(ctx)
@@ -182,6 +192,41 @@ func TestControlledRunReportsTheCommandsResult(t *testing.T) {
 
 	_, err = s.Do(ctx, fake.Command{Cmd: fake.CmdRun})
 	require.ErrorContains(t, err, "no argv")
+}
+
+// Without steering (EnvNoSteer), a message that arrives mid-turn is taken
+// in when the turn ends, by its end or by an interrupt: reported then, not
+// mid-turn.
+func TestControlledNoSteerTakesAMidTurnMessageAtTheTurnsEnd(t *testing.T) {
+	t.Parallel()
+	p, s := controlledWith(t, map[string]string{fake.EnvNoSteer: "1"})
+	ctx, cancel := context.WithTimeout(context.Background(), faketest.Timeout)
+	defer cancel()
+	turn := func(c fake.Command) {
+		t.Helper()
+		done := make(chan map[string]any, 1)
+		go func() { done <- p.next(t) }()
+		_, err := s.Do(ctx, c)
+		require.NoError(t, err)
+		<-done
+	}
+
+	for _, end := range []string{"turn end", "interrupt"} {
+		turn(fake.Command{Cmd: fake.CmdTurnStart})
+		p.send(t, map[string]string{"op": "user", "text": "after the " + end})
+		if end == "interrupt" {
+			p.send(t, map[string]string{"op": "interrupt"})
+			assert.Equal(t, "interrupted", p.next(t)["outcome"])
+			_, err := s.Expect(ctx, fake.RepInterrupt)
+			require.NoError(t, err)
+		} else {
+			turn(fake.Command{Cmd: fake.CmdTurnEnd})
+		}
+		r, err := s.Expect(ctx, fake.RepUser)
+		require.NoError(t, err)
+		assert.Equal(t, "after the "+end, r.Text)
+		assert.False(t, r.MidTurn, "taken in as the next turn's, not this one's")
+	}
 }
 
 func TestControlledInterruptEndsTheTurnUnlessIgnored(t *testing.T) {

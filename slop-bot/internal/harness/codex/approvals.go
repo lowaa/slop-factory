@@ -30,10 +30,7 @@ type screened struct {
 // unreadable is the refusal of a command approval the guard can't read.
 const unreadable = "slop-bot's merge guard couldn't read this command, so it was refused"
 
-// screen is the merge guard's verdict on a command Codex asks to run, or
-// nil when there is no guard or the request isn't a command's approval. It
-// runs on rpcdriver's goroutine, which Codex's turn waits on anyway: every
-// command is held until it is answered.
+// guarded says m is a command's approval for the guard to decide.
 //
 // Both of the protocol's command approvals are screened: turn/start's
 // item/commandExecution/requestApproval, and the legacy turn APIs'
@@ -41,10 +38,19 @@ const unreadable = "slop-bot's merge guard couldn't read this command, so it was
 // agent would otherwise approve unscreened. Patch approvals aren't: a patch
 // only writes files, and running anything it writes takes a command, which
 // is screened (docs/merge_guard.md).
-func (c *codec) screen(m *message) *screened {
+func (c *codec) guarded(m *message) bool {
 	if c.opts.guard == nil || m.ID == nil {
-		return nil
+		return false
 	}
+	return m.Method == protocol.MethodItemCommandExecutionRequestApproval || m.Method == protocol.MethodExecCommandApproval
+}
+
+// screen is the merge guard's verdict on a command Codex asks to run
+// (guarded). It runs off rpcdriver's goroutine and outside mu (Decode),
+// bounded by guardTimeout, which also bounds its goroutine when the
+// conversation ends first: its answer then fails to write, and is only
+// logged.
+func (c *codec) screen(m *message) *screened {
 	call, err := commandOf(m)
 	if err != nil {
 		// Unlike the hook, which can only fail open on input it can't
@@ -52,9 +58,6 @@ func (c *codec) screen(m *message) *screened {
 		// unclassified would pass a merge on any format change.
 		c.opts.logger.Warn("codex: an unreadable command approval; refused", "method", m.Method, "err", err)
 		return &screened{verdict: &mergeguard.Verdict{Reason: unreadable}}
-	}
-	if call == nil {
-		return nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), guardTimeout)
 	defer cancel()
@@ -69,24 +72,9 @@ type commandCall struct {
 	thread, turnID string
 }
 
-// commandOf is the command a command approval asks to run, or nil for any
-// other message.
+// commandOf is the command a command approval (guarded) asks to run.
 func commandOf(m *message) (*commandCall, error) {
-	switch m.Method {
-	case protocol.MethodItemCommandExecutionRequestApproval:
-		var p protocol.CommandExecutionRequestApprovalParams
-		if err := decodeParams(m, &p); err != nil {
-			return nil, err
-		}
-		// Codex sends the command as one line (`/bin/bash -lc '<cmd>'`),
-		// which the classifier follows into. A writeStdin approval, should
-		// Codex send one, is classified the same way; the spike saw it send
-		// none for input typed into a running shell (docs/merge_guard.md).
-		return &commandCall{
-			call:   &mergeguard.Call{Tool: shellTool, Command: p.Command, Cwd: string(p.Cwd)},
-			thread: p.ThreadID, turnID: p.TurnID,
-		}, nil
-	case protocol.MethodExecCommandApproval:
+	if m.Method == protocol.MethodExecCommandApproval {
 		var p protocol.ExecCommandApprovalParams
 		if err := decodeParams(m, &p); err != nil {
 			return nil, err
@@ -101,7 +89,18 @@ func commandOf(m *message) (*commandCall, error) {
 			thread: string(p.ConversationID),
 		}, nil
 	}
-	return nil, nil
+	var p protocol.CommandExecutionRequestApprovalParams
+	if err := decodeParams(m, &p); err != nil {
+		return nil, err
+	}
+	// Codex sends the command as one line (`/bin/bash -lc '<cmd>'`), which
+	// the classifier follows into. A writeStdin approval, should Codex send
+	// one, is classified the same way; the spike saw it send none for input
+	// typed into a running shell (docs/merge_guard.md).
+	return &commandCall{
+		call:   &mergeguard.Call{Tool: shellTool, Command: p.Command, Cwd: string(p.Cwd)},
+		thread: p.ThreadID, turnID: p.TurnID,
+	}, nil
 }
 
 // decodeParams decodes m's params into p; absent params are an error.

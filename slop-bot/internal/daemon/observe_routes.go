@@ -30,6 +30,7 @@ type agentLookup interface {
 
 type transcriptReader interface {
 	Read(ctx context.Context, a *state.Agent) ([]transcript.Entry, error)
+	Follow(a *state.Agent) *transcript.Follower
 }
 
 // observeRoutes are the user's views of what an agent is doing: its
@@ -152,7 +153,15 @@ func (o *observeRoutes) transcript(r *control.Request, _ *api.None, out *control
 	if err != nil {
 		return err
 	}
-	entries, err := o.transcripts.Read(ctx, a)
+	follow := tq.follow && !ended(a)
+	read := func() ([]transcript.Entry, error) { return o.transcripts.Read(ctx, a) }
+	var tail *transcript.Follower
+	if follow {
+		// The first read is the follow's own, so the next starts where it ends.
+		tail = o.transcripts.Follow(a)
+		read = func() ([]transcript.Entry, error) { return tail.Next(ctx) }
+	}
+	entries, err := read()
 	// A live agent may not have written anything yet.
 	if errors.Is(err, transcript.ErrNotFound) && !ended(a) {
 		entries, err = nil, nil
@@ -160,10 +169,10 @@ func (o *observeRoutes) transcript(r *control.Request, _ *api.None, out *control
 	if err != nil {
 		return err
 	}
-	if err := emit(out, tq.view(entries, 1, true)); err != nil || !tq.follow || ended(a) {
+	if err := emit(out, tq.view(entries, 1, true)); err != nil || !follow {
 		return err
 	}
-	f := &follower{o: o, agent: a, seq: seq, sent: len(entries), q: tq, out: out}
+	f := &follower{o: o, agent: a, seq: seq, tail: tail, sent: len(entries), q: tq, out: out}
 	return f.run(ctx)
 }
 
@@ -188,6 +197,8 @@ type follower struct {
 	o     *observeRoutes
 	agent *state.Agent
 	seq   int64
+	// tail reads what the transcript gains, as it gains it.
+	tail *transcript.Follower
 	// sent counts the transcript's entries already read.
 	sent int
 	q    *transcriptQuery
@@ -254,19 +265,15 @@ func (f *follower) relevant(batch []state.Event) (changed, done bool) {
 
 // reread streams what the transcript has gained since the last read.
 func (f *follower) reread(ctx context.Context) error {
-	entries, err := f.o.transcripts.Read(ctx, f.agent)
+	fresh, err := f.tail.Next(ctx)
 	if errors.Is(err, transcript.ErrNotFound) {
 		return nil
 	}
-	if err != nil {
+	if err != nil || len(fresh) == 0 {
 		return err
 	}
-	if len(entries) <= f.sent {
-		return nil
-	}
 	first := f.sent + 1
-	fresh := entries[f.sent:]
-	f.sent = len(entries)
+	f.sent += len(fresh)
 	return emit(f.out, f.q.view(fresh, first, false))
 }
 

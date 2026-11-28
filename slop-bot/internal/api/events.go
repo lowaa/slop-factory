@@ -62,6 +62,8 @@ const (
 	EventText        EventType = harnessPrefix + "text"
 	EventUsage       EventType = harnessPrefix + "usage"
 	EventLimit       EventType = harnessPrefix + "limit"
+	// EventWarning is the driver's: Text says what looks wrong.
+	EventWarning EventType = harnessPrefix + "warning"
 )
 
 // HarnessEvent is the event type a harness event of kind is logged as.

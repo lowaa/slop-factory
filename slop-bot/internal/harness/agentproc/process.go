@@ -169,14 +169,24 @@ func (p *Process) Stderr() string { return p.stderr.String() }
 // PID is the process id, which is also its process group id.
 func (p *Process) PID() int { return p.cmd.Process.Pid }
 
-// Signal sends sig to the whole process group.
+// Signal sends sig to the whole process group. Once the harness itself has
+// exited, the rest of its group (a shell or server it left behind) is
+// still signalled while the group exists: a group id isn't reused while
+// any member has it, so it can't be another's.
 func (p *Process) Signal(sig syscall.Signal) error {
+	pgid := -p.cmd.Process.Pid
 	select {
 	case <-p.done:
-		return nil
+		if syscall.Kill(pgid, 0) != nil {
+			return nil
+		}
 	default:
 	}
-	return syscall.Kill(-p.cmd.Process.Pid, sig)
+	// ESRCH: the group ended meanwhile, which is what a signal is for.
+	if err := syscall.Kill(pgid, sig); err != nil && !errors.Is(err, syscall.ESRCH) {
+		return err
+	}
+	return nil
 }
 
 // Kill ends the whole process group and waits for the exit.

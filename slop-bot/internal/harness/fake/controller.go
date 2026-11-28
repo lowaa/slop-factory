@@ -12,6 +12,12 @@ import (
 	"sync"
 )
 
+// reportBuffer is how many reports a session keeps for the test: what the
+// fake received, and in TUI mode each hook it ran. One reader carries them
+// and the acks, so a test scripting many hooks without reading the reports
+// (a flood of texts) would otherwise stall its own commands.
+const reportBuffer = 1024
+
 // Controller is the test's side of every fake harness a test starts: each
 // fake connects to it and becomes a Session.
 type Controller struct {
@@ -63,7 +69,7 @@ func (c *Controller) accept() {
 		if !c.track(conn) {
 			return
 		}
-		s := &Session{conn: conn, enc: json.NewEncoder(conn), reports: make(chan Report, 64), acks: make(chan Report, 1)}
+		s := &Session{conn: conn, enc: json.NewEncoder(conn), reports: make(chan Report, reportBuffer), acks: make(chan Report, 1)}
 		c.wg.Add(1)
 		go func() {
 			defer c.wg.Done()

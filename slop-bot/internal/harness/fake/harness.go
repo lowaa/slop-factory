@@ -27,8 +27,10 @@ type Harness struct {
 	Control string
 	// TranscriptDir is where the fake keeps its transcripts; "" keeps none.
 	TranscriptDir string
-	Logger        *slog.Logger
-	Clock         clock.Clock
+	// NoSteer makes it a harness that can't steer (EnvNoSteer).
+	NoSteer bool
+	Logger  *slog.Logger
+	Clock   clock.Clock
 }
 
 // Name implements harness.AIHarness.
@@ -39,13 +41,17 @@ func (h *Harness) Driver() string { return Driver }
 
 // Capabilities implements harness.AIHarness.
 func (h *Harness) Capabilities() harness.Capabilities {
-	return harness.Capabilities{MidTurnSteer: true}
+	return harness.Capabilities{MidTurnSteer: !h.NoSteer}
 }
 
 // Start implements harness.AIHarness.
 func (h *Harness) Start(ctx context.Context, ws *harness.Workspace, resume *harness.ConversationRef) (harness.Conversation, error) {
+	spec := launch(h.Binary, h.Control, h.TranscriptDir, ws, resume)
+	if h.NoSteer {
+		spec.Env = append(spec.Env, EnvNoSteer+"=1")
+	}
 	return rpcdriver.Start(ctx, &rpcdriver.Options{
-		Harness: Name, Driver: Driver, Codec: codec{}, Spec: launch(h.Binary, h.Control, h.TranscriptDir, ws, resume),
+		Harness: Name, Driver: Driver, Codec: codec{}, Spec: spec,
 		Logger: h.Logger, Clock: h.Clock,
 		// The hand-over: the same fake in its TUI mode, on the same
 		// conversation, as `claude --resume <id>` is Claude Code's.
@@ -84,6 +90,9 @@ func launch(binary, control, transcripts string, ws *harness.Workspace, resume *
 // in the normalised format itself.
 func (h *Harness) Transcripts() transcript.Reader { return &transcriptReader{dir: h.TranscriptDir} }
 
+// A follow reads the transcript as it grows (transcript.Follower).
+var _ transcript.Streamer = (*transcriptReader)(nil)
+
 type transcriptReader struct{ dir string }
 
 func (r *transcriptReader) Locate(id string) (string, error) {
@@ -95,4 +104,18 @@ func (r *transcriptReader) Locate(id string) (string, error) {
 
 func (r *transcriptReader) Parse(data []byte) ([]transcript.Entry, error) {
 	return transcript.Decode(data)
+}
+
+// NewParser implements transcript.Streamer: the normalised format, a line
+// at a time.
+func (r *transcriptReader) NewParser() transcript.LineParser { return normalised{} }
+
+type normalised struct{}
+
+func (normalised) Line(raw []byte) []transcript.Entry {
+	entries, err := transcript.Decode(append(raw, '\n'))
+	if err != nil {
+		return nil
+	}
+	return entries
 }

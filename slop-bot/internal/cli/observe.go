@@ -207,6 +207,8 @@ func describeEvent(ev *api.Event) string {
 		return fmt.Sprintf("usage: input %d, output %d", p.InputTokens, p.OutputTokens)
 	case api.EventLimit:
 		return describeLimitEvent(payload[api.HarnessPayload](ev))
+	case api.EventWarning:
+		return "warning: " + payload[api.HarnessPayload](ev).Text
 	case api.EventState:
 		p := payload[api.StatePayload](ev)
 		what := fmt.Sprintf("state %s → %s", p.From, p.To)

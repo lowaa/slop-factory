@@ -94,6 +94,30 @@ func TestMarkDeliveredClaimsAQueuedMessageOnce(t *testing.T) {
 	assert.Equal(t, ptr(t0.Add(time.Second)), unread[0].DeliveredAt)
 }
 
+// Requeue puts delivered messages back in the queue, and only those: a
+// session that held them never got them to the model.
+func TestRequeuePutsDeliveredMessagesBack(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := context.Background()
+	delivered := f.enqueue(t, tell(state.UserParty, "a1", "held"))
+	queued := f.enqueue(t, tell(state.UserParty, "a1", "waiting"))
+	require.NoError(t, f.Messages.MarkDelivered(ctx, delivered.ID, state.DeliverySteer))
+
+	require.NoError(t, f.Messages.Requeue(ctx, nil), "nothing to put back")
+	require.NoError(t, f.Messages.MarkPointed(ctx, nil), "nothing pointed at")
+	require.NoError(t, f.Messages.Requeue(ctx, []int64{delivered.ID, queued.ID}))
+
+	pending, err := f.Messages.Pending(ctx, state.AgentParty("a1"))
+	require.NoError(t, err)
+	require.Len(t, pending, 2)
+	for _, m := range pending {
+		assert.Equal(t, state.StatusQueued, m.Status)
+		assert.Empty(t, m.DeliveryPath)
+		assert.Nil(t, m.DeliveredAt)
+	}
+}
+
 func TestMarkReadIsScopedToTheRecipient(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

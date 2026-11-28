@@ -114,11 +114,20 @@ func tryLock(path string) (*os.File, error) {
 }
 
 func (s *lockSet) release() error {
-	// Closing drops a flock. The files stay: removing one would race a
-	// second daemon that already opened it.
+	// Each is unlocked before it is closed, as closing drops a flock only
+	// once no other descriptor shares the file: a child forked a moment
+	// before holds one until its exec closes it (the file is
+	// close-on-exec), and a daemon started in the same process right after
+	// would wait out the child (lockWaiting) or, past its retries, be
+	// refused. The files stay: removing one would race a second daemon
+	// that already opened it.
 	var errs []error
 	for i := len(s.files) - 1; i >= 0; i-- {
-		errs = append(errs, s.files[i].Close())
+		f := s.files[i]
+		if err := unix.Flock(int(f.Fd()), unix.LOCK_UN); err != nil {
+			errs = append(errs, fmt.Errorf("daemon: unlocking %s: %w", f.Name(), err))
+		}
+		errs = append(errs, f.Close())
 	}
 	s.files = nil
 	return errors.Join(errs...)

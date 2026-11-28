@@ -3,6 +3,11 @@
 // process through agentproc, reads its stdout as newline-delimited messages,
 // and maps the harness's own protocol, through a per-harness Codec, onto
 // harness.Conversation.
+//
+// The kit owns the Conversation contract, so a codec needn't: it brackets
+// the turns a codec reports, queues the events and the writes so nothing
+// waits on the consumer or on the harness reading, refuses Send and
+// Interrupt once a Stop has begun, and checks the protocol for drift.
 package rpcdriver
 
 import (
@@ -22,6 +27,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/agentproc"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/driverkit"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness/versions"
 )
 
 // maxLine bounds one protocol message. Harnesses put whole tool outputs in a
@@ -39,10 +45,22 @@ const oversizedPrefix = 64 << 10
 const maxQueued = 1024
 
 var (
-	errExited     = errors.New("rpcdriver: the session has exited")
 	errWireClosed = errors.New("rpcdriver: the harness's input is closed")
 	errWireFull   = errors.New("rpcdriver: the harness isn't reading its input")
 )
+
+// driftWarnAt is how many unknown or undecodable lines a conversation sees
+// before it warns that the protocol may have changed, and again at ten
+// times as many: a renamed turn end would leave every turn running, and
+// nothing else would say why.
+const driftWarnAt = 20
+
+// notes are what a codec observes about the protocol, for the conversation
+// to judge.
+type notes interface {
+	version(v string)
+	unknown(kind string)
+}
 
 // Wire is the codec's handle on the process: writes are serialised, so a
 // steer and a protocol reply can't interleave mid-line. A conversation's
@@ -69,11 +87,43 @@ type Wire struct {
 	// progress is closed and replaced whenever a line is written or the
 	// Wire stops writing, for await.
 	progress chan struct{}
+	// notes is the conversation's; nil for NewWire's.
+	notes notes
+}
+
+// HarnessVersion reports the harness's version, as its handshake or first
+// record gives it, to be checked against the tested range. Nil-safe, as
+// codec tests may pass no Wire.
+func (w *Wire) HarnessVersion(v string) {
+	if w != nil && w.notes != nil {
+		w.notes.version(v)
+	}
+}
+
+// Unknown reports a line of a kind the codec has never heard of: as a sign
+// that the protocol changed, it is counted with the undecodable ones.
+func (w *Wire) Unknown(kind string) {
+	if w != nil && w.notes != nil {
+		w.notes.unknown(kind)
+	}
 }
 
 // NewWire wraps w, writing in WriteLine itself. Codec tests use it to
 // capture what a codec writes.
 func NewWire(w io.Writer) *Wire { return &Wire{w: w} }
+
+// observed is notes for a codec test: what a codec reported.
+type observed struct{ onVersion, onUnknown func(string) }
+
+func (o *observed) version(v string)    { o.onVersion(v) }
+func (o *observed) unknown(kind string) { o.onUnknown(kind) }
+
+// Observe has w hand what a codec reports to version and unknown, for a
+// codec test to check.
+func (w *Wire) Observe(version, unknown func(string)) *Wire {
+	w.notes = &observed{onVersion: version, onUnknown: unknown}
+	return w
+}
 
 // newQueuedWire writes to wc from a goroutine of its own, until close or
 // abort.
@@ -239,8 +289,20 @@ type Codec interface {
 	// Interrupt asks the harness to stop the running turn.
 	Interrupt(ctx context.Context, w *Wire) error
 	// Decode turns one stdout line into events. It may write replies (an
-	// approval, a ping) through w.
+	// approval, a ping) through w, and report the harness's version and
+	// lines it doesn't know (Wire.HarnessVersion, Wire.Unknown). It reports
+	// the harness's turn starts and ends as they come: the kit drops a
+	// start inside a turn and an end outside one. A line's events are
+	// applied as one step, so an end and the next turn's start from one
+	// line never show the session settled.
 	Decode(line []byte, w *Wire) ([]harness.Event, error)
+}
+
+// Holder is a codec that holds messages Send took until the harness can
+// take them (a turn to steer into, a busy harness), for the conversation's
+// Undelivered.
+type Holder interface {
+	Undelivered() []*harness.Message
 }
 
 // Oversizer is a codec that can make something of a line too long to read
@@ -248,6 +310,29 @@ type Codec interface {
 // that a turn end carrying a huge result still ends the turn.
 type Oversizer interface {
 	Oversized(prefix []byte, w *Wire) ([]harness.Event, error)
+}
+
+// DecodeKnown decodes a JSON line into rec, and reports a record kind its
+// codec has never heard of (Wire.Unknown): kind reads rec's once decoded.
+func DecodeKnown(line []byte, w *Wire, rec any, kind func() string, known map[string]bool) error {
+	if err := json.Unmarshal(line, rec); err != nil {
+		return err
+	}
+	if k := kind(); !known[k] {
+		w.Unknown(k)
+	}
+	return nil
+}
+
+// DecodePrefix is an Oversizer for a codec whose records are JSON objects:
+// decode, the codec's Decode, gets the fields whole in prefix as a record
+// of their own (PrefixObject), or nothing happens when there are none.
+func DecodePrefix(prefix []byte, w *Wire, decode func([]byte, *Wire) ([]harness.Event, error)) ([]harness.Event, error) {
+	b := PrefixObject(prefix)
+	if b == nil {
+		return nil, nil
+	}
+	return decode(b, w)
 }
 
 // PrefixObject is the JSON object of the top-level fields that are whole in
@@ -286,13 +371,6 @@ func prefixFields(prefix []byte) map[string]json.RawMessage {
 	return fields
 }
 
-// Holder is a codec that holds messages Send took until the harness can
-// take them (a turn to steer into, a busy harness), for the conversation's
-// Undelivered.
-type Holder interface {
-	Undelivered() []*harness.Message
-}
-
 // DefaultKillGrace is Options.KillGrace's default.
 const DefaultKillGrace = 5 * time.Second
 
@@ -308,6 +386,9 @@ type Options struct {
 	KillGrace time.Duration
 	// Attach is the hand-over plan's TUI command, given the conversation id.
 	Attach func(id string) *harness.LaunchSpec
+	// Tested is the harness's tested range, which the version its codec
+	// reports is checked against; the zero Range checks nothing.
+	Tested versions.Range
 	// MaxLine bounds one stdout line; zero is 32MiB.
 	MaxLine int
 }
@@ -321,23 +402,36 @@ type Conversation struct {
 	events *driverkit.Events
 
 	mu sync.Mutex
-	// inTurn is the turn state as the harness last reported it.
+	// inTurn is a turn running: one the harness announced, or one a Send
+	// opened before the harness reports it.
 	inTurn bool
+	// announced says TurnStarted went out for the running turn.
+	announced bool
 	// settled is closed and replaced whenever a turn ends, so Stop can wait
 	// for "not in a turn" without polling.
 	settled chan struct{}
+	// stopping is set once Stop has begun: Send and Interrupt are refused
+	// from then on, so nothing reaches a session about to lose it.
+	stopping bool
+	// gone is set with Exited's queueing, in the same step: a consumer
+	// that reads Exited and calls Send at once gets ErrExited, not a write
+	// to a closed pipe (exited closes a moment later).
+	gone bool
 	// lines carries every stdout line, in order. Open reads the handshake
 	// from it; dispatch reads the rest, so no line can fall between them.
 	lines  chan stdoutLine
 	exited chan struct{}
+
+	// drift counts unknown and undecodable lines, and warnAt is the next
+	// count to warn at; versioned says a version was checked.
+	drift     int
+	warnAt    int
+	versioned bool
 	// sendMu keeps a Send and the exit apart: a Send holds it shared from
 	// its check to its codec's return, and the exit takes it whole to mark
 	// the session gone. A message is then either recorded (the codec holds
 	// it, or the Wire carries it) before Exited, or refused.
 	sendMu sync.RWMutex
-	// gone is set as the exit is reported, under sendMu: a Send then is
-	// refused rather than taken by a codec nobody will ask again.
-	gone bool
 }
 
 // Start launches the process and runs the codec's handshake.
@@ -354,7 +448,9 @@ func Start(ctx context.Context, opts *Options) (*Conversation, error) {
 		settled: make(chan struct{}),
 		lines:   make(chan stdoutLine, 64),
 		exited:  make(chan struct{}),
+		warnAt:  driftWarnAt,
 	}
+	c.wire.notes = c
 	close(c.settled) // not in a turn yet
 	go c.read()
 	id, err := opts.Codec.Open(ctx, c.wire, c.nextLine)
@@ -369,7 +465,7 @@ func Start(ctx context.Context, opts *Options) (*Conversation, error) {
 	c.mu.Lock()
 	c.id = id
 	c.mu.Unlock()
-	c.emit(harness.Event{Kind: harness.Ready})
+	c.deliver([]harness.Event{{Kind: harness.Ready}})
 	go c.dispatch()
 	return c, nil
 }
@@ -467,19 +563,16 @@ func readLine(r *bufio.Reader, max, keep int) ([]byte, error) {
 func (c *Conversation) dispatch() {
 	for line := range c.lines {
 		if line.oversized {
-			for _, ev := range c.oversized(line.b) {
-				c.emit(ev)
-			}
+			c.deliver(c.oversized(line.b))
 			continue
 		}
 		evs, err := c.opts.Codec.Decode(line.b, c.wire)
 		if err != nil {
 			c.opts.Logger.Warn("rpcdriver: undecodable line", "harness", c.opts.Harness, "err", err)
+			c.drifted("an undecodable line: " + err.Error())
 			continue
 		}
-		for _, ev := range evs {
-			c.emit(ev)
-		}
+		c.deliver(evs)
 	}
 	c.wire.abort()
 	code := c.proc.ExitCode()
@@ -487,46 +580,62 @@ func (c *Conversation) dispatch() {
 	if code != 0 {
 		exitErr = fmt.Errorf("%s exited with status %d: %s", c.opts.Harness, code, lastLine(c.proc.Stderr()))
 	}
-	// No Send is between its check and its codec's return (sendMu), so
-	// whatever one took is recorded by now, for Undelivered; later ones are
-	// refused.
+	// An exit ends any turn without a TurnEnded: Exited says it. No Send is
+	// between its check and its codec's return (sendMu), so whatever one
+	// took is recorded by now, for Undelivered.
 	c.sendMu.Lock()
 	defer c.sendMu.Unlock()
 	c.mu.Lock()
+	c.closeTurn()
 	c.gone = true
-	c.mu.Unlock()
-	c.setTurn(false)
 	c.events.Push(harness.Event{Kind: harness.Exited, At: c.opts.Clock.Now(), ExitCode: code, Err: exitErr})
+	c.mu.Unlock()
 	c.events.Close()
 	close(c.exited)
 }
 
-// emit tracks turn state from the events it passes on. It never waits for
-// the consumer (driverkit.Events): Decode answers the harness's requests on
-// this goroutine, and the exit it reports is what a Stop waits for.
-func (c *Conversation) emit(ev harness.Event) {
-	if ev.At.IsZero() {
-		ev.At = c.opts.Clock.Now()
-	}
-	switch ev.Kind {
-	case harness.TurnStarted:
-		c.setTurn(true)
-	case harness.TurnEnded:
-		c.setTurn(false)
-	}
-	c.events.Push(ev)
-}
-
-func (c *Conversation) setTurn(on bool) {
+// deliver applies one line's events to the turn state and queues them for
+// the consumer, as one step under mu. The kit owns the bracketing, whatever
+// a codec reports: a TurnStarted inside a turn is dropped, a TurnEnded with
+// no turn is dropped, and one for a turn a Send opened but the harness
+// never announced gets its TurnStarted first. One step, so a line that
+// ends a turn and starts the next never shows a Stop the session settled.
+// It never waits for the consumer (driverkit.Events): Decode answers the
+// harness's requests on this goroutine, and the exit it reports is what a
+// Stop waits for.
+func (c *Conversation) deliver(evs []harness.Event) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if on && !c.inTurn {
+	was := c.inTurn
+	out := make([]harness.Event, 0, len(evs)+1)
+	for _, ev := range evs {
+		if ev.At.IsZero() {
+			ev.At = c.opts.Clock.Now()
+		}
+		switch ev.Kind {
+		case harness.TurnStarted:
+			if c.announced {
+				continue
+			}
+			c.inTurn, c.announced = true, true
+		case harness.TurnEnded:
+			if !c.inTurn {
+				continue
+			}
+			if !c.announced {
+				out = append(out, harness.Event{Kind: harness.TurnStarted, At: ev.At})
+			}
+			c.inTurn, c.announced = false, false
+		}
+		out = append(out, ev)
+	}
+	switch {
+	case was && !c.inTurn:
+		close(c.settled)
+	case !was && c.inTurn:
 		c.settled = make(chan struct{})
 	}
-	if !on && c.inTurn {
-		close(c.settled)
-	}
-	c.inTurn = on
+	c.events.Push(out...)
 }
 
 // oversized hands the start of a line too long to read whole to a codec
@@ -545,6 +654,60 @@ func (c *Conversation) oversized(prefix []byte) []harness.Event {
 	return evs
 }
 
+func (c *Conversation) version(v string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.versioned {
+		return
+	}
+	c.versioned = true
+	tested := c.opts.Tested
+	if tested == (versions.Range{}) || tested.Contains(v) {
+		c.opts.Logger.Info("rpcdriver: harness version", "harness", c.opts.Harness, "version", v)
+		return
+	}
+	text := fmt.Sprintf("%s %s is outside the tested range (%s): its protocol may have changed", c.opts.Harness, v, tested)
+	c.opts.Logger.Warn("rpcdriver: "+text, "harness", c.opts.Harness)
+	c.events.Push(harness.Event{Kind: harness.Warning, At: c.opts.Clock.Now(), Text: text})
+}
+
+func (c *Conversation) unknown(kind string) {
+	c.opts.Logger.Debug("rpcdriver: an unknown line", "harness", c.opts.Harness, "kind", kind)
+	c.drifted("a line of unknown kind " + kind)
+}
+
+// drifted counts one line the codec couldn't read, and warns at each
+// threshold.
+func (c *Conversation) drifted(last string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.drift++
+	if c.drift < c.warnAt {
+		return
+	}
+	c.warnAt *= 10
+	text := fmt.Sprintf("%d lines from %s this session were unknown or undecodable, the last %s: its protocol may have changed",
+		c.drift, c.opts.Harness, last)
+	c.opts.Logger.Warn("rpcdriver: "+text, "harness", c.opts.Harness)
+	c.events.Push(harness.Event{Kind: harness.Warning, At: c.opts.Clock.Now(), Text: text})
+}
+
+// openTurn marks a turn running before the harness reports it; mu is held.
+func (c *Conversation) openTurn() {
+	if !c.inTurn {
+		c.settled = make(chan struct{})
+	}
+	c.inTurn = true
+}
+
+// closeTurn ends the running turn without reporting it; mu is held.
+func (c *Conversation) closeTurn() {
+	if c.inTurn {
+		close(c.settled)
+	}
+	c.inTurn, c.announced = false, false
+}
+
 // Ref implements harness.Conversation.
 func (c *Conversation) Ref() harness.ConversationRef {
 	c.mu.Lock()
@@ -557,6 +720,10 @@ func (c *Conversation) Ref() harness.ConversationRef {
 // A message sent while idle opens the turn here, before the harness reports
 // it: otherwise a graceful Stop landing between the write and the harness's
 // turn-start would see no turn, close stdin, and cut the turn off.
+//
+// The check against a Stop and the opening of the turn are one step under
+// mu, which Stop takes to begin: either the turn is open when Stop looks,
+// and Stop waits for it, or Stop has begun and the message is refused.
 //
 // It returns once the message's lines are in the harness's input: what a
 // caller that goes on to let the turn move (a test releasing a held tool,
@@ -581,26 +748,48 @@ func (c *Conversation) take(ctx context.Context, msg *harness.Message) (uint64, 
 	c.sendMu.RLock()
 	defer c.sendMu.RUnlock()
 	c.mu.Lock()
-	if c.gone {
+	if err := c.refusal(); err != nil {
 		c.mu.Unlock()
-		return 0, errExited
+		return 0, err
 	}
 	mid := c.inTurn
-	c.mu.Unlock()
 	if !mid {
-		c.setTurn(true)
+		c.openTurn()
 	}
+	c.mu.Unlock()
 	if err := c.opts.Codec.Send(ctx, c.wire, msg, mid); err != nil {
-		if !mid {
-			c.setTurn(false)
+		c.mu.Lock()
+		if !mid && !c.announced {
+			c.closeTurn()
 		}
+		c.mu.Unlock()
 		return 0, err
 	}
 	return c.wire.mark(), nil
 }
 
-// Interrupt implements harness.Conversation.
+// refusal is why nothing more may be sent: the session has exited, or a
+// Stop has begun. mu is held.
+func (c *Conversation) refusal() error {
+	if c.gone {
+		return harness.ErrExited
+	}
+	if c.stopping {
+		return harness.ErrStopping
+	}
+	return nil
+}
+
+// Interrupt implements harness.Conversation. Idle, there is nothing to
+// interrupt, and the harness isn't asked.
 func (c *Conversation) Interrupt(ctx context.Context) error {
+	c.mu.Lock()
+	err := c.refusal()
+	idle := !c.inTurn
+	c.mu.Unlock()
+	if err != nil || idle {
+		return err
+	}
 	return c.opts.Codec.Interrupt(ctx, c.wire)
 }
 
@@ -610,17 +799,28 @@ func (c *Conversation) Events() <-chan harness.Event { return c.events.C() }
 // Stop implements harness.Conversation. Without force it waits for the turn
 // to settle, then closes stdin, which every supported harness takes as "end
 // the session"; with force, or when ctx ends first, it kills the group.
+// From its start, Send and Interrupt return harness.ErrStopping.
 func (c *Conversation) Stop(ctx context.Context, force bool) error {
+	c.mu.Lock()
+	c.stopping = true
+	c.mu.Unlock()
 	if !force {
-		c.mu.Lock()
-		settled := c.settled
-		c.mu.Unlock()
-		select {
-		case <-settled:
-		case <-c.exited:
-			return nil
-		case <-ctx.Done():
-			return c.kill(ctx)
+		// A turn can follow the one waited for without a Send (a codec
+		// starting what it queued), so the turn state is read again.
+		for {
+			c.mu.Lock()
+			running, settled := c.inTurn, c.settled
+			c.mu.Unlock()
+			if !running {
+				break
+			}
+			select {
+			case <-settled:
+			case <-c.exited:
+				return nil
+			case <-ctx.Done():
+				return c.kill(ctx)
+			}
 		}
 		c.wire.close()
 		select {

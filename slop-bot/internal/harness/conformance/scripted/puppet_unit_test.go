@@ -251,6 +251,36 @@ func TestAcceptedHasNothingToWaitOn(t *testing.T) {
 	assert.NoError(t, newBarePuppet(t).Accepted(t.Context(), "x"))
 }
 
+// A harness that takes one steer per model call (pi) makes a call for each
+// steer after the first: Accepted scripts it an answer, and Received counts
+// a steer in any of those calls as mid-turn, and nothing past them.
+func TestOneSteerPerCallScriptsACallForEachLaterSteer(t *testing.T) {
+	t.Parallel()
+	server, err := scriptedmodel.New(nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = server.Close() })
+	shell := &Shell{Tool: "Bash", Input: func(c string) map[string]any { return map[string]any{"command": c} }}
+	p, err := New(t, &Options{Server: server, Shell: shell, OneSteerPerCall: true})
+	require.NoError(t, err)
+	_, err = p.LongTool(t.Context())
+	require.NoError(t, err)
+	_, long := p.current()
+	p.startSession(0, false)
+
+	require.NoError(t, p.Accepted(t.Context(), "FIRST"))
+	require.NoError(t, p.Accepted(t.Context(), "SECOND"))
+	require.NoError(t, p.Reply(t.Context(), "after the steers"))
+	require.NoError(t, p.Reply(t.Context(), "the next turn"))
+	postMessages(t, p, userText("start"))
+	assert.Contains(t, postMessages(t, p, toolResultThen(long.marker, "FIRST")), "noted", "answered so the second steer gets its call")
+	assert.Contains(t, postMessages(t, p, userText("SECOND")), "after the steers")
+	postMessages(t, p, userText("NEXT"))
+
+	require.NoError(t, p.Received(t.Context(), "FIRST", true))
+	require.NoError(t, p.Received(t.Context(), "SECOND", true))
+	require.NoError(t, p.Received(t.Context(), "NEXT", false))
+}
+
 func TestBriefingIsCheckedOnEveryConversationRequest(t *testing.T) {
 	t.Parallel()
 	server, err := scriptedmodel.New(nil)

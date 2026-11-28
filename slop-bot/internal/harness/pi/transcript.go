@@ -10,6 +10,9 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/transcript"
 )
 
+// A follow reads the transcript as it grows (transcript.Follower).
+var _ transcript.Streamer = (*TranscriptReader)(nil)
+
 // Transcripts implements transcript.Provider.
 func (h *Harness) Transcripts() transcript.Reader {
 	environ := h.Environ
@@ -72,27 +75,33 @@ type piBlock struct {
 // system prompt, model and thinking-level changes are settings, not
 // conversation.
 func (r *TranscriptReader) Parse(data []byte) ([]transcript.Entry, error) {
-	var out []transcript.Entry
-	for _, raw := range transcript.Lines(data) {
-		var l sessionLine
-		if json.Unmarshal(raw, &l) != nil || l.Type != "message" {
-			continue
-		}
-		at := transcript.ParseTime(l.Timestamp)
-		m := &l.Message
-		blocks := piBlocks(m.Content)
-		switch m.Role {
-		case "user":
-			if text := joinText(blocks); text != "" {
-				out = append(out, transcript.Entry{At: at, Kind: transcript.User, Text: text})
-			}
-		case "assistant":
-			out = append(out, assistantEntries(at, m, blocks)...)
-		case "toolResult":
-			out = append(out, transcript.Entry{At: at, Kind: transcript.ToolResult, Tool: m.ToolName, CallID: m.ToolCallID, Text: joinText(blocks), IsError: m.IsError})
-		}
+	return transcript.ParseEach(data, sessionEntries)
+}
+
+// NewParser implements transcript.Streamer: each line stands alone.
+func (r *TranscriptReader) NewParser() transcript.LineParser {
+	return transcript.LineFunc(sessionEntries)
+}
+
+func sessionEntries(raw []byte) []transcript.Entry {
+	var l sessionLine
+	if json.Unmarshal(raw, &l) != nil || l.Type != "message" {
+		return nil
 	}
-	return out, nil
+	at := transcript.ParseTime(l.Timestamp)
+	m := &l.Message
+	blocks := piBlocks(m.Content)
+	switch m.Role {
+	case "user":
+		if text := joinText(blocks); text != "" {
+			return []transcript.Entry{{At: at, Kind: transcript.User, Text: text}}
+		}
+	case "assistant":
+		return assistantEntries(at, m, blocks)
+	case "toolResult":
+		return []transcript.Entry{{At: at, Kind: transcript.ToolResult, Tool: m.ToolName, CallID: m.ToolCallID, Text: joinText(blocks), IsError: m.IsError}}
+	}
+	return nil
 }
 
 func assistantEntries(at time.Time, m *sessionMessage, blocks []piBlock) []transcript.Entry {

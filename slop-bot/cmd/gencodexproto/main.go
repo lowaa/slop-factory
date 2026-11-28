@@ -53,10 +53,10 @@ var roots = []string{
 
 var methodGroups = []methodGroup{
 	{def: "ClientRequest"},
-	{def: "ServerNotification"},
+	{def: "ServerNotification", server: true},
 	// Every server request is named, so the harness can answer each one,
 	// even those whose params it never reads.
-	{def: "ServerRequest", all: true},
+	{def: "ServerRequest", all: true, server: true},
 	{def: "ClientNotification", all: true},
 }
 

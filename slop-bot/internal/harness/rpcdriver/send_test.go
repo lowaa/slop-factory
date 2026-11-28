@@ -36,7 +36,7 @@ func TestASendAfterTheHarnessHasGoneIsRefused(t *testing.T) {
 
 	err := c.Send(context.Background(), &harness.Message{Text: "too late"})
 
-	require.ErrorIs(t, err, errExited)
+	require.ErrorIs(t, err, harness.ErrExited)
 	assert.False(t, c.turnOn())
 }
 
@@ -49,7 +49,9 @@ func TestAFailedSendUndoesOnlyTheTurnItOpened(t *testing.T) {
 		c := startScript(t, `echo ready; read x`, clock.NewFake(time.Unix(0, 0)))
 		c.opts.Codec = failSendCodec{}
 		if mid {
-			c.setTurn(true)
+			c.mu.Lock()
+			c.openTurn()
+			c.mu.Unlock()
 		}
 
 		err := c.Send(context.Background(), &harness.Message{Text: "hi"})
