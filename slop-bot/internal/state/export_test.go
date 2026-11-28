@@ -2,11 +2,10 @@ package state
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 	"fmt"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
+	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex"
 )
 
 // SetBeforeWait and SetBeforeRead install Follow's test hooks. Call them
@@ -14,6 +13,10 @@ import (
 func SetBeforeWait(e *Events, f func()) { e.beforeWait = f }
 
 func SetBeforeRead(e *Events, f func()) { e.beforeRead = f }
+
+// SetPruneChunk makes Prune delete n rows per transaction, and call after
+// between two of them.
+func SetPruneChunk(p *Pruner, n int, after func()) { p.chunk, p.afterChunk = n, after }
 
 // PushBack queues ticket behind everything waiting in pool, in the back
 // lane. A ticket already waiting in pool keeps its place; one waiting in
@@ -26,14 +29,14 @@ func (q *Queue) PushBack(ctx context.Context, pool Pool, ticket ident.TicketID) 
 // empty.
 func (q *Queue) Pop(ctx context.Context, pool Pool) (ticket ident.TicketID, ok bool, err error) {
 	var id string
-	err = q.db.NewRaw(`DELETE FROM queue WHERE ticket_id = (
+	err = q.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
+		ok, err = sqlitex.ScanOne(ctx, tx.NewRaw(`DELETE FROM queue WHERE ticket_id = (
 			SELECT ticket_id FROM queue WHERE pool = ? ORDER BY lane, position LIMIT 1
-		) RETURNING ticket_id`, string(pool)).Scan(ctx, &id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", false, nil
-	}
+		) RETURNING ticket_id`, string(pool)), &id)
+		return err
+	})
 	if err != nil {
 		return "", false, fmt.Errorf("state: popping the %s queue: %w", pool, err)
 	}
-	return ident.TicketID(id), true, nil
+	return ident.TicketID(id), ok, nil
 }

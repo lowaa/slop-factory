@@ -75,7 +75,9 @@ func TestAtRiskFailsClosedWhenTheAdminDirIsNotFound(t *testing.T) {
 	f := newFixture(t, "a")
 	st := &state{path: filepath.Join(t.TempDir(), "elsewhere"), reg: &registration{path: "elsewhere"}}
 
-	_, err := f.m.atRisk(context.Background(), f.repos["a"], st)
+	op, err := f.m.op(context.Background(), f.repos["a"])
+	require.NoError(t, err)
+	_, err = f.m.atRisk(context.Background(), op, st)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "no admin dir")
 }

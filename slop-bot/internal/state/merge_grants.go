@@ -28,11 +28,8 @@ type MergeGrants struct {
 // Grant records the user's go-ahead to merge ticket; granting again
 // re-stamps it.
 func (g *MergeGrants) Grant(ctx context.Context, ticket ident.TicketID, by Party) error {
-	row := &mergeGrantRow{Ticket: string(ticket), GrantedBy: string(by), GrantedAt: toMillis(g.clock.Now())}
-	_, err := g.db.NewInsert().Model(row).
-		On("CONFLICT (ticket_id) DO UPDATE").Set("granted_by = EXCLUDED.granted_by").Set("granted_at = EXCLUDED.granted_at").
-		Exec(ctx)
-	if err != nil {
+	row := &mergeGrantRow{Ticket: string(ticket), GrantedBy: string(by), GrantedAt: ms.Encode(g.clock.Now())}
+	if err := upsert(ctx, g.db, row, "ticket_id", "granted_by", "granted_at"); err != nil {
 		return fmt.Errorf("state: granting a merge of ticket %s: %w", ticket, err)
 	}
 	return nil
@@ -40,7 +37,7 @@ func (g *MergeGrants) Grant(ctx context.Context, ticket ident.TicketID, by Party
 
 // Granted reports whether ticket has the user's go-ahead to merge.
 func (g *MergeGrants) Granted(ctx context.Context, ticket ident.TicketID) (bool, error) {
-	n, err := g.db.NewSelect().Model((*mergeGrantRow)(nil)).Where("ticket_id = ?", string(ticket)).Count(ctx)
+	n, err := g.db.Reader().NewSelect().Model((*mergeGrantRow)(nil)).Where("ticket_id = ?", string(ticket)).Count(ctx)
 	if err != nil {
 		return false, fmt.Errorf("state: reading ticket %s's merge grant: %w", ticket, err)
 	}
@@ -49,7 +46,11 @@ func (g *MergeGrants) Granted(ctx context.Context, ticket ident.TicketID) (bool,
 
 // Revoke clears ticket's go-ahead, if it has one.
 func (g *MergeGrants) Revoke(ctx context.Context, ticket ident.TicketID) error {
-	if _, err := g.db.NewDelete().Model((*mergeGrantRow)(nil)).Where("ticket_id = ?", string(ticket)).Exec(ctx); err != nil {
+	err := g.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
+		_, err := tx.NewDelete().Model((*mergeGrantRow)(nil)).Where("ticket_id = ?", string(ticket)).Exec(ctx)
+		return err
+	})
+	if err != nil {
 		return fmt.Errorf("state: revoking ticket %s's merge grant: %w", ticket, err)
 	}
 	return nil

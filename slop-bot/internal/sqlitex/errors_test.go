@@ -1,7 +1,6 @@
 package sqlitex_test
 
 import (
-	"context"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -14,15 +13,13 @@ import (
 func TestIsUniqueViolation(t *testing.T) {
 	t.Parallel()
 	db := sqlitextest.Open(t, migrations(t))
-	ctx := context.Background()
-	_, err := db.NewRaw("INSERT INTO widgets (id, name) VALUES (1, 'a')").Exec(ctx)
-	require.NoError(t, err)
+	require.NoError(t, sqlitextest.Exec(t, db, "INSERT INTO widgets (id, name) VALUES (1, 'a')"))
 
-	_, err = db.NewRaw("INSERT INTO widgets (id, name) VALUES (2, 'a')").Exec(ctx)
+	err := sqlitextest.Exec(t, db, "INSERT INTO widgets (id, name) VALUES (2, 'a')")
 	assert.True(t, sqlitex.IsUniqueViolation(err), "UNIQUE: %v", err)
-	_, err = db.NewRaw("INSERT INTO widgets (id, name) VALUES (1, 'b')").Exec(ctx)
+	err = sqlitextest.Exec(t, db, "INSERT INTO widgets (id, name) VALUES (1, 'b')")
 	assert.True(t, sqlitex.IsUniqueViolation(err), "PRIMARY KEY: %v", err)
-	_, err = db.NewRaw("INSERT INTO parts (widget_id) VALUES (999)").Exec(ctx)
+	err = sqlitextest.Exec(t, db, "INSERT INTO parts (widget_id) VALUES (999)")
 	assert.False(t, sqlitex.IsUniqueViolation(err), "FOREIGN KEY: %v", err)
 	assert.False(t, sqlitex.IsUniqueViolation(nil))
 }

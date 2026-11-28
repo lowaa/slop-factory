@@ -69,7 +69,7 @@ func (o *observeRoutes) from(r *control.Request) (int64, *state.Agent, error) {
 		return 0, nil, err
 	}
 	if v := r.URL.Query().Get("after"); v != "" {
-		if seq, err = parseAfter(r.Context(), o.events, v); err != nil {
+		if seq, err = fromCursor(r.Context(), o.events, v); err != nil {
 			return 0, nil, err
 		}
 	}

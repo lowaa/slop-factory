@@ -225,7 +225,7 @@ func (ar *agentRoutes) note(r *control.Request, in *api.Note) (*api.OK, error) {
 // ?follow it keeps the stream open for new events. An agent sees others'
 // events redacted (visibleTo).
 func (ar *agentRoutes) streamEvents(r *control.Request, _ *api.None, out *control.Stream[api.Event]) error {
-	after, err := parseAfter(r.Context(), ar.events, r.URL.Query().Get("after"))
+	after, err := fromCursor(r.Context(), ar.events, r.URL.Query().Get("after"))
 	if err != nil {
 		return err
 	}

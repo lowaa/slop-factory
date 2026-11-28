@@ -2,13 +2,12 @@ package local
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 	"fmt"
 
 	"github.com/uptrace/bun"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
+	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex"
 	"github.com/lowaa/slop-factory/slop-bot/internal/tickets"
 )
 
@@ -24,7 +23,7 @@ func (s *System) Get(ctx context.Context, id ident.TicketID) (*tickets.Ticket, e
 		return nil, err
 	}
 	var t *tickets.Ticket
-	err = s.read(ctx, func(ctx context.Context, tx bun.Tx) error {
+	err = s.read(ctx, func(ctx context.Context, tx sqlitex.Q) error {
 		t, err = loadTicket(ctx, tx, n, true)
 		return err
 	})
@@ -36,13 +35,14 @@ func (s *System) Get(ctx context.Context, id ident.TicketID) (*tickets.Ticket, e
 
 // loadTicket reads one ticket with its open blockers, and its comments if
 // asked.
-func loadTicket(ctx context.Context, db bun.IDB, id int64, withComments bool) (*tickets.Ticket, error) {
+func loadTicket(ctx context.Context, db sqlitex.Q, id int64, withComments bool) (*tickets.Ticket, error) {
 	row := &ticketRow{}
-	if err := db.NewSelect().Model(row).Where("id = ?", id).Scan(ctx); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, fmt.Errorf("%w: ticket %d", tickets.ErrNotFound, id)
-		}
+	found, err := sqlitex.ScanOne(ctx, db.NewSelect().Model(row).Where("id = ?", id))
+	if err != nil {
 		return nil, fmt.Errorf("local: reading ticket %d: %w", id, err)
+	}
+	if !found {
+		return nil, fmt.Errorf("%w: ticket %d", tickets.ErrNotFound, id)
 	}
 	t, err := row.toTicket()
 	if err != nil {
@@ -62,7 +62,7 @@ func loadTicket(ctx context.Context, db bun.IDB, id int64, withComments bool) (*
 }
 
 // openBlockers maps each of ids to its open blockers, oldest ticket first.
-func openBlockers(ctx context.Context, db bun.IDB, ids []int64) (map[int64][]tickets.TicketRef, error) {
+func openBlockers(ctx context.Context, db sqlitex.Q, ids []int64) (map[int64][]tickets.TicketRef, error) {
 	var rows []refRow
 	err := db.NewRaw(`
 		SELECT b.ticket_id AS owner, t.id, t.title, t.status
@@ -79,22 +79,18 @@ func openBlockers(ctx context.Context, db bun.IDB, ids []int64) (map[int64][]tic
 	return out, nil
 }
 
-func comments(ctx context.Context, db bun.IDB, ticket int64) ([]tickets.Comment, error) {
+func comments(ctx context.Context, db sqlitex.Q, ticket int64) ([]tickets.Comment, error) {
 	var rows []commentRow
 	if err := db.NewSelect().Model(&rows).Where("ticket_id = ?", ticket).Order("id").Scan(ctx); err != nil {
 		return nil, fmt.Errorf("local: reading comments of %d: %w", ticket, err)
 	}
-	out := make([]tickets.Comment, len(rows))
-	for i := range rows {
-		out[i] = *rows[i].toComment()
-	}
-	return out, nil
+	return sqlitex.MapRows(rows, func(r *commentRow) tickets.Comment { return *r.toComment() }), nil
 }
 
 // List implements tickets.TicketingSystem.
 func (s *System) List(ctx context.Context, q *tickets.Query) ([]*tickets.Ticket, error) {
 	var out []*tickets.Ticket
-	err := s.read(ctx, func(ctx context.Context, tx bun.Tx) error {
+	err := s.read(ctx, func(ctx context.Context, tx sqlitex.Q) error {
 		var err error
 		out, err = list(ctx, tx, q)
 		return err
@@ -105,7 +101,7 @@ func (s *System) List(ctx context.Context, q *tickets.Query) ([]*tickets.Ticket,
 	return out, nil
 }
 
-func list(ctx context.Context, db bun.IDB, q *tickets.Query) ([]*tickets.Ticket, error) {
+func list(ctx context.Context, db sqlitex.Q, q *tickets.Query) ([]*tickets.Ticket, error) {
 	var rows []ticketRow
 	sel := db.NewSelect().Model(&rows).Order("id")
 	if q != nil {
@@ -156,7 +152,7 @@ func applyQuery(sel *bun.SelectQuery, q *tickets.Query) {
 
 // CountOutstandingAgentCreated implements tickets.TicketingSystem.
 func (s *System) CountOutstandingAgentCreated(ctx context.Context) (int, error) {
-	n, err := s.db.NewSelect().Model((*ticketRow)(nil)).
+	n, err := s.db.Reader().NewSelect().Model((*ticketRow)(nil)).
 		Where("created_by_agent IS NOT NULL").
 		Where("status NOT IN (?)", bun.List([]tickets.Status{tickets.StatusDone, tickets.StatusCancelled})).
 		Count(ctx)
@@ -174,7 +170,7 @@ func (s *System) Blockers(ctx context.Context, id ident.TicketID) (*tickets.Bloc
 	}
 	var set *tickets.BlockerSet
 	// One read transaction, so both directions are of the same graph.
-	err = s.read(ctx, func(ctx context.Context, tx bun.Tx) error {
+	err = s.read(ctx, func(ctx context.Context, tx sqlitex.Q) error {
 		if _, err := loadTicket(ctx, tx, n, false); err != nil {
 			return err
 		}
@@ -204,15 +200,11 @@ const (
 		 WHERE b.blocker_id = ? ORDER BY t.id`
 )
 
-func edges(ctx context.Context, db bun.IDB, query string, id int64) ([]tickets.BlockerEdge, error) {
+func edges(ctx context.Context, db sqlitex.Q, query string, id int64) ([]tickets.BlockerEdge, error) {
 	var rows []refRow
 	err := db.NewRaw(query, id).Scan(ctx, &rows)
 	if err != nil {
 		return nil, fmt.Errorf("local: reading blocker edges of %d: %w", id, err)
 	}
-	out := make([]tickets.BlockerEdge, len(rows))
-	for i := range rows {
-		out[i] = rows[i].toEdge()
-	}
-	return out, nil
+	return sqlitex.MapRows(rows, (*refRow).toEdge), nil
 }

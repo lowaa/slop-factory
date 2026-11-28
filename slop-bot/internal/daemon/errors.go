@@ -69,6 +69,8 @@ var ErrorCodes = sync.OnceValue(func() *control.Errors {
 		// Observing and worktrees.
 		control.ErrorCode{Err: errNoAgent, Code: "no_agent", Status: http.StatusNotFound},
 		control.ErrorCode{Err: transcript.ErrNotFound, Code: "no_transcript", Status: http.StatusNotFound},
+		// The events after the cursor were pruned: start again from "now".
+		control.ErrorCode{Err: state.ErrCursorPruned, Code: "cursor_pruned", Status: http.StatusGone},
 		control.ErrorCode{Err: agents.ErrWorktreesInUse, Code: "worktrees_in_use", Status: http.StatusConflict},
 		control.ErrorCode{Err: agents.ErrNoWorktrees, Code: "no_worktrees", Status: http.StatusNotFound},
 

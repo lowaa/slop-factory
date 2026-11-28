@@ -63,6 +63,21 @@ func parseAfter(ctx context.Context, log eventLog, v string) (int64, error) {
 	return after, nil
 }
 
+// fromCursor is the seq a stream starts after, checked before the stream
+// begins: once it has, an error can only cut it, which the reader takes for
+// a lost stream and resumes, from the same pruned cursor, for ever. Refused
+// first, it is a 410 (state.ErrCursorPruned) the reader gives up on.
+func fromCursor(ctx context.Context, log eventLog, v string) (int64, error) {
+	after, err := parseAfter(ctx, log, v)
+	if err != nil {
+		return 0, err
+	}
+	if _, err := log.ReadAfter(ctx, after, 1); err != nil {
+		return 0, err
+	}
+	return after, nil
+}
+
 // agentVisible are the events an agent sees of other agents': that they
 // happened, without their payloads, which carry what the other agent
 // asked, was told or said. An agent follows the log for its own inbox
