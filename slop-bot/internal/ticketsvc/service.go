@@ -1,0 +1,314 @@
+// Package ticketsvc is slop-bot's ticket application layer: the rules a
+// ticket change follows on this machine, over any ticketing system. The
+// system owns the ticket rules themselves (who may move what where); this
+// adds the ones that need slop-bot's own state and config: the autonomy
+// budget and auto-assignment for agents' filings, the spec lock while an
+// agent runs, and that a spec and repos can run here. The daemon's routes,
+// and any other front end, go through it.
+package ticketsvc
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+
+	"github.com/lowaa/slop-factory/slop-bot/internal/agentspec"
+	"github.com/lowaa/slop-factory/slop-bot/internal/config"
+	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
+	"github.com/lowaa/slop-factory/slop-bot/internal/tickets"
+)
+
+var (
+	// ErrAgentLive refuses a spec change the running agent would never see.
+	ErrAgentLive = errors.New("the ticket's agent is running and keeps the spec it started with: " +
+		"change the harness, model and effort once it has ended")
+	// ErrBudget refuses an agent's ticket past the autonomy budget.
+	ErrBudget = errors.New("the budget of outstanding agent-filed tickets is used up: " +
+		"file again once some are done, or ask the user")
+)
+
+// Me names slop-bot's user where an assignee is given.
+const Me = "me"
+
+// LiveAgents says whether a ticket has an agent that hasn't ended.
+type LiveAgents interface {
+	HasLiveAgent(ctx context.Context, ticket ident.TicketID) bool
+}
+
+// Autonomy says whether agent-filed tickets are worked without a person.
+type Autonomy interface {
+	Autonomous(ctx context.Context) bool
+}
+
+// UserTeller puts a message in the user's inbox.
+type UserTeller interface {
+	TellUser(ctx context.Context, body string)
+}
+
+// Options are a Service's inputs.
+type Options struct {
+	Tickets  tickets.TicketingSystem
+	Config   *config.Config
+	User     tickets.UserID
+	Live     LiveAgents
+	Autonomy Autonomy
+	// Teller is told, once per filling-up, that agents hit the budget.
+	Teller UserTeller
+}
+
+// Service applies slop-bot's ticket rules over a ticketing system.
+type Service struct {
+	o *Options
+
+	budgetMu   sync.Mutex
+	budgetFull bool
+	// filing counts agent filings that have passed the budget check and
+	// not yet been created: the store's count can't see them.
+	filing int
+}
+
+// New makes a Service.
+func New(o *Options) *Service { return &Service{o: o} }
+
+// Create files nt as by. The user's ticket is assigned to them with assign;
+// an agent's follows the autonomous loop's rules (agentFiling).
+func (s *Service) Create(ctx context.Context, by ident.Principal, nt *tickets.NewTicket, assign bool) (*tickets.Ticket, error) {
+	if err := errors.Join(s.checkSpec(nt.Agent), s.checkRepos(nt.Repos)); err != nil {
+		return nil, err
+	}
+	if by.IsUser() {
+		if assign {
+			nt.Assignee = s.o.User
+		}
+		return s.o.Tickets.Create(ctx, by, nt)
+	}
+	filed, err := s.agentFiling(ctx, nt)
+	if err != nil {
+		return nil, err
+	}
+	defer filed()
+	return s.o.Tickets.Create(ctx, by, nt)
+}
+
+// agentFiling applies the autonomous loop's rules to a ticket an agent
+// files: it counts against a budget that scales with the agent slots, and
+// it is assigned (and so worked) only when autonomy is on; otherwise it
+// waits, unassigned, in the review stream for the user.
+//
+// An admitted filing holds its budget place until filed is called, once
+// its create has returned: count and reservation are one step under
+// budgetMu, so filings at once can't overfill the budget. A filing just
+// created is counted twice until then, which can refuse another for that
+// moment, never admit one too many.
+func (s *Service) agentFiling(ctx context.Context, nt *tickets.NewTicket) (filed func(), err error) {
+	s.budgetMu.Lock()
+	n, err := s.o.Tickets.CountOutstandingAgentCreated(ctx)
+	if err != nil {
+		s.budgetMu.Unlock()
+		return nil, err
+	}
+	n += s.filing
+	full := n >= s.o.Config.AutonomyBudget()
+	tellNow := full && !s.budgetFull
+	s.budgetFull = full
+	if !full {
+		s.filing++
+	}
+	s.budgetMu.Unlock()
+	if tellNow && s.o.Teller != nil {
+		s.o.Teller.TellUser(ctx, fmt.Sprintf("agents have filed %d outstanding tickets, the budget (%d per agent slot): further filings are refused until some finish",
+			n, s.o.Config.Autonomy.TicketsPerAgent))
+	}
+	if full {
+		return nil, ErrBudget
+	}
+	nt.Assignee = ""
+	if s.o.Autonomy != nil && s.o.Autonomy.Autonomous(ctx) {
+		nt.Assignee = s.o.User
+	}
+	return func() {
+		s.budgetMu.Lock()
+		defer s.budgetMu.Unlock()
+		s.filing--
+	}, nil
+}
+
+// User resolves an assignee as given: Me is slop-bot's user.
+func (s *Service) User(id string) tickets.UserID {
+	if id == Me {
+		return s.o.User
+	}
+	return tickets.UserID(id)
+}
+
+// List is the tickets q matches.
+func (s *Service) List(ctx context.Context, q *tickets.Query) ([]*tickets.Ticket, error) {
+	return s.o.Tickets.List(ctx, q)
+}
+
+// Ticket is one ticket, with its comments and open blockers.
+func (s *Service) Ticket(ctx context.Context, id ident.TicketID) (*tickets.Ticket, error) {
+	return s.o.Tickets.Get(ctx, id)
+}
+
+// Get is one ticket and its blocker edges both ways.
+func (s *Service) Get(ctx context.Context, id ident.TicketID) (*tickets.Ticket, *tickets.BlockerSet, error) {
+	t, err := s.o.Tickets.Get(ctx, id)
+	if err != nil {
+		return nil, nil, err
+	}
+	bs, err := s.o.Tickets.Blockers(ctx, id)
+	if err != nil {
+		return nil, nil, err
+	}
+	return t, bs, nil
+}
+
+// Discussions is the review stream: the tickets in discussion, with their
+// comments, which say what is to be decided.
+func (s *Service) Discussions(ctx context.Context) ([]*tickets.Ticket, error) {
+	ts, err := s.o.Tickets.List(ctx, &tickets.Query{Statuses: []tickets.Status{tickets.StatusDiscussion}})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*tickets.Ticket, 0, len(ts))
+	for _, t := range ts {
+		full, err := s.o.Tickets.Get(ctx, t.ID)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, full)
+	}
+	return out, nil
+}
+
+// Outstanding is how much of the autonomy budget agents' filings use.
+func (s *Service) Outstanding(ctx context.Context) (int, error) {
+	return s.o.Tickets.CountOutstandingAgentCreated(ctx)
+}
+
+// SpecChange is an edit to a ticket's agent spec: only the fields given
+// change, and "" clears one back to the configured default.
+type SpecChange struct {
+	Harness, Model, Effort *string
+}
+
+// specEditAttempts bounds Update's retries of a spec edit: each lost one
+// means another edit got in, so a few cover any honest contention.
+const specEditAttempts = 5
+
+// Update applies ch, and spec when given, to ticket id as by. The spec edit
+// is merged onto a read, so the write is conditional on that read still
+// holding (IfAgent), and redone on a fresh one when another edit got in
+// between: otherwise each of two partial edits at once would undo the
+// other's field.
+func (s *Service) Update(ctx context.Context, by ident.Principal, id ident.TicketID, ch *tickets.TicketChange, spec *SpecChange) (*tickets.Ticket, error) {
+	if ch.Repos != nil {
+		if err := s.checkRepos(*ch.Repos); err != nil {
+			return nil, err
+		}
+	}
+	if spec == nil {
+		return s.o.Tickets.Update(ctx, by, id, ch)
+	}
+	var err error
+	for range specEditAttempts {
+		if ch.Agent, ch.IfAgent, err = s.mergedSpec(ctx, id, spec); err != nil {
+			return nil, err
+		}
+		var t *tickets.Ticket
+		t, err = s.o.Tickets.Update(ctx, by, id, ch)
+		if !errors.Is(err, tickets.ErrSpecChanged) {
+			return t, err
+		}
+	}
+	return nil, err
+}
+
+// mergedSpec applies the given fields onto the ticket's current spec, which
+// it also returns: the store replaces a spec outright, so a partial edit
+// must be completed here.
+func (s *Service) mergedSpec(ctx context.Context, id ident.TicketID, in *SpecChange) (merged, was *tickets.AgentSpec, err error) {
+	cur, err := s.o.Tickets.Get(ctx, id)
+	if err != nil {
+		return nil, nil, err
+	}
+	// A live agent resumes from the spec saved with it, so an edit would be
+	// accepted and then ignored.
+	if s.o.Live != nil && s.o.Live.HasLiveAgent(ctx, id) {
+		return nil, nil, ErrAgentLive
+	}
+	spec := cur.Agent
+	for _, f := range []struct {
+		to   *string
+		from *string
+	}{{&spec.Harness, in.Harness}, {&spec.Model, in.Model}, {&spec.Effort, in.Effort}} {
+		if f.from != nil {
+			*f.to = *f.from
+		}
+	}
+	if err := s.checkSpec(spec); err != nil {
+		return nil, nil, err
+	}
+	return &spec, &cur.Agent, nil
+}
+
+// Assign sets ticket id's assignee as by; Me is slop-bot's user.
+func (s *Service) Assign(ctx context.Context, by ident.Principal, id ident.TicketID, assignee string) (*tickets.Ticket, error) {
+	return s.o.Tickets.Assign(ctx, by, id, s.User(assignee))
+}
+
+// Comment comments on ticket id as by.
+func (s *Service) Comment(ctx context.Context, by ident.Principal, id ident.TicketID, body string) (*tickets.Comment, error) {
+	return s.o.Tickets.Comment(ctx, by, id, body)
+}
+
+// AddBlocker makes ticket wait on blocker.
+func (s *Service) AddBlocker(ctx context.Context, by ident.Principal, ticket, blocker ident.TicketID) (*tickets.BlockerChange, error) {
+	return s.o.Tickets.AddBlocker(ctx, by, ticket, blocker)
+}
+
+// RemoveBlocker lifts the edge.
+func (s *Service) RemoveBlocker(ctx context.Context, by ident.Principal, ticket, blocker ident.TicketID) (*tickets.BlockerChange, error) {
+	return s.o.Tickets.RemoveBlocker(ctx, by, ticket, blocker)
+}
+
+// SpecError says why t's agent spec can't run on this machine, or nil: the
+// ticket won't be scheduled until it's fixed.
+func (s *Service) SpecError(t *tickets.Ticket) error { return s.checkSpec(t.Agent) }
+
+// checkSpec refuses a spec this machine can't run, at filing or edit time.
+func (s *Service) checkSpec(spec tickets.AgentSpec) error {
+	return agentspec.Validate(agentspec.Resolve(spec, s.o.Config), s.o.Config)
+}
+
+// checkRepos refuses repos this machine's repo lookup doesn't have, or a
+// repo named twice, at filing or edit time. Accepted, they would fail the
+// worktree creation for every repo of the ticket, the good ones too, and on
+// a live ticket be retried on each later ticket event.
+func (s *Service) checkRepos(repos []string) error {
+	seen := map[string]bool{}
+	for _, name := range repos {
+		if seen[name] {
+			return fmt.Errorf("%w: repo %q is named twice", tickets.ErrInvalid, name)
+		}
+		seen[name] = true
+		if _, ok := s.o.Config.Repo(name); !ok && strings.TrimSpace(name) != "" {
+			return fmt.Errorf("%w: repo %q isn't in this machine's config (repos: %s)", tickets.ErrInvalid, name, s.repoNames())
+		}
+	}
+	return nil
+}
+
+func (s *Service) repoNames() string {
+	names := make([]string, 0, len(s.o.Config.Repos))
+	for _, r := range s.o.Config.Repos {
+		names = append(names, r.Name)
+	}
+	if len(names) == 0 {
+		return "none configured"
+	}
+	return strings.Join(names, ", ")
+}

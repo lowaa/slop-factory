@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
 	"strings"
 	"sync"
 
@@ -16,22 +15,6 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
 	"github.com/lowaa/slop-factory/slop-bot/internal/lifecycle"
 )
-
-// Hook relay errors.
-var (
-	// errNoHookRoute is a hook for a session no conversation drives: one
-	// that outlived its daemon, before the next adopts it.
-	errNoHookRoute = errors.New("daemon: no conversation for the session")
-	// errNotYourSession is a hook relayed by an agent for another's session.
-	errNotYourSession = errors.New("daemon: the session isn't the calling agent's")
-	errHubClosed      = errors.New("daemon: the hook hub has stopped")
-)
-
-var hookErrors = append([]control.ErrorMapping{
-	{Err: errNoHookRoute, Status: http.StatusNotFound},
-	{Err: errNotYourSession, Status: http.StatusForbidden},
-	{Err: errHubClosed, Status: http.StatusServiceUnavailable},
-}, agentErrors...)
 
 // hookHub is the daemon's tuidriver.HookHub: a session's hooks run
 // `slop-bot hook tui <session> <event>`, which relays them over the control
@@ -98,38 +81,36 @@ func (h *hookHub) close() {
 	h.closed = true
 }
 
-// hookTUI is POST PathHookTUI: an agent's harness's hook.
-func (d *Daemon) hookTUI(w http.ResponseWriter, r *http.Request) {
-	by := control.PrincipalFrom(r.Context())
-	if by.IsUser() || !by.Valid() {
-		control.WriteError(w, http.StatusForbidden, errors.New("daemon: hooks are relayed with the agent's token"))
-		return
-	}
-	var in api.HookTUI
-	if !decode(w, r, &in) {
-		return
-	}
+// hookRoutes relays TUI harnesses' hooks to their conversations.
+type hookRoutes struct {
+	// hub is nil when no harness runs under the tui driver.
+	hub *hookHub
+}
+
+func (h *hookRoutes) register(s *control.Server) {
+	control.Handle(s, api.HookTUIRoute, h.hookTUI)
+}
+
+// hookTUI is an agent's harness's hook, relayed with the agent's token.
+func (h *hookRoutes) hookTUI(r *control.Request, in *api.HookTUI) (*api.HookTUIReply, error) {
 	// Not a security boundary (see control.Authenticate): it keeps a
 	// confused relay from driving another agent's conversation.
-	if !tuidriver.OwnsSession(in.Session, by.Agent) {
-		control.WriteError(w, control.StatusFor(errNotYourSession, hookErrors), fmt.Errorf("%w: %s", errNotYourSession, in.Session))
-		return
+	if !tuidriver.OwnsSession(in.Session, r.By.Agent) {
+		return nil, fmt.Errorf("%w: %s", errNotYourSession, in.Session)
 	}
-	if d.hub == nil {
-		control.WriteError(w, control.StatusFor(errNoHookRoute, hookErrors), errNoHookRoute)
-		return
+	if h.hub == nil {
+		return nil, errNoHookRoute
 	}
-	reply, err := d.hub.relay(r.Context(), &in)
+	reply, err := h.hub.relay(r.Context(), in)
 	if err != nil {
-		control.WriteError(w, control.StatusFor(err, hookErrors), err)
-		return
+		return nil, err
 	}
-	control.WriteJSON(w, http.StatusOK, api.HookTUIReply{Reply: reply})
+	return &api.HookTUIReply{Reply: reply}, nil
 }
 
 // tuiKit is what the TUI harnesses share: slop-bot's own tmux server and
 // the hook hub. Nil when no harness runs under the tui driver.
-func (d *Daemon) tuiKit(cliPath string) (*tuidriver.Sessions, error) {
+func (d *Daemon) tuiKit() (*tuidriver.Sessions, error) {
 	socket := d.opts.TmuxSocket
 	if socket == "" {
 		socket = sessionhost.DefaultSocket
@@ -140,13 +121,13 @@ func (d *Daemon) tuiKit(cliPath string) (*tuidriver.Sessions, error) {
 	if err != nil {
 		return nil, err
 	}
-	d.host, d.hub = host, newHookHub(cliPath)
+	d.host, d.hub = host, newHookHub(d.opts.CLIPath)
 	return &tuidriver.Sessions{
 		Host: host, Hub: d.hub, Logger: d.opts.Logger, Clock: d.opts.Clock,
-		// The manager exists by the time a conversation types a pointer,
-		// and the guard by the time its hooks run.
+		// The harnesses are built before the manager, which is built on
+		// them; it exists by the time a conversation types a pointer.
 		Pointer: func(msgs []*harness.Message) string { return d.agents.Pointer(msgs) },
-		Guard:   d.tuiGuard,
+		Guard:   d.guard.tui,
 	}, nil
 }
 

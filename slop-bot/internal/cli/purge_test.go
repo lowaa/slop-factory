@@ -38,7 +38,7 @@ func (h *installHarness) withDaemon(stopsWithService bool) {
 	if stopsWithService {
 		h.deps.ServiceRunner = &stoppingRunner{Runner: h.deps.ServiceRunner, daemon: &running}
 	}
-	h.deps.daemonAnswers = func(context.Context, string) bool { return running.Load() }
+	h.deps.DaemonAnswers = func(context.Context, string) bool { return running.Load() }
 }
 
 // The installed service's own daemon is running after install: purge stops

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
@@ -43,7 +44,7 @@ func (m *Manager) Ask(ctx context.Context, p ident.Principal, question string, o
 		return nil, err
 	}
 	m.declare(ctx, r, declAsk, "")
-	m.event(ctx, "agent.asked", r.id, r.ticket, map[string]any{"question": question})
+	m.event(ctx, EventAsked, r.id, r.ticket, &api.AskedPayload{Question: question})
 	return ask, nil
 }
 
@@ -84,7 +85,7 @@ func (m *Manager) ResolveDiscussion(ctx context.Context, p ident.Principal, tick
 		return err
 	}
 	if t.Status != tickets.StatusDiscussion {
-		return fmt.Errorf("%w: ticket %s is %s", ErrNotInDiscusson, ticket, t.Status)
+		return fmt.Errorf("%w: ticket %s is %s", ErrNotInDiscussion, ticket, t.Status)
 	}
 	// Conditional on the discussion read above, with its comment in the same
 	// write: a ticket that left the discussion meanwhile (cancelled, say)

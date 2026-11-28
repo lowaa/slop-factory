@@ -132,10 +132,15 @@ honoured when set to an absolute path; otherwise the default applies.
 | What | Default | Variable |
 | --- | --- | --- |
 | Config: `slop-bot-config.yaml`, `briefing.md` | `~/.config/slop-bot/` | `XDG_CONFIG_HOME` |
-| Data: `tickets.db` (the local tickets) | `~/.local/share/slop-bot/` | `XDG_DATA_HOME` |
-| State: `state.db`, `agents/<id>/` (rendered briefings), `transcripts/`, `logs/` (macOS; under systemd the logs go to the journal, `journalctl --user -u slop-bot.service`) | `~/.local/state/slop-bot/` | `XDG_STATE_HOME` |
+| Data: `tickets.db` (the local tickets), `daemon.lock` | `~/.local/share/slop-bot/` | `XDG_DATA_HOME` |
+| State: `state.db`, `daemon.lock`, `agents/<id>/` (rendered briefings), `transcripts/`, `logs/` (macOS; under systemd the logs go to the journal, `journalctl --user -u slop-bot.service`) | `~/.local/state/slop-bot/` | `XDG_STATE_HOME` |
 | Cache | `~/.cache/slop-bot/` | `XDG_CACHE_HOME` |
 | Runtime: `slop-bot.sock`, `daemon.lock` | `$XDG_RUNTIME_DIR/slop-bot/` | `XDG_RUNTIME_DIR` |
+
+The daemon holds a `daemon.lock` (an flock) in the runtime, state and data
+directories, so two daemons can't share a socket or databases, even with
+different runtime directories. The files stay when it stops; the kernel
+drops the locks.
 
 When `XDG_RUNTIME_DIR` is unset:
 

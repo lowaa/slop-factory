@@ -25,17 +25,17 @@ func TestEveryHarnessIsGuarded(t *testing.T) {
 		asked = append(asked, call)
 		return &mergeguard.Verdict{Allow: true}
 	})
-	o := &buildOptions{preToolHook: []string{"/bin/slop-bot", "hook", "pre-tool"}, guard: guard}
+	k := &BuildKit{PreToolHook: []string{"/bin/slop-bot", "hook", "pre-tool"}, Guard: guard}
 
-	cc, ok := builders[[2]string{config.ClaudeCode, claudecode.Driver}](o).(*claudecode.Harness)
+	cc, ok := builders[[2]string{config.ClaudeCode, claudecode.Driver}].Build(k).(*claudecode.Harness)
 	require.True(t, ok)
-	assert.Equal(t, o.preToolHook, cc.PreToolHook)
+	assert.Equal(t, k.PreToolHook, cc.PreToolHook)
 
-	p, ok := builders[[2]string{config.Pi, pi.Driver}](o).(*pi.Harness)
+	p, ok := builders[[2]string{config.Pi, pi.Driver}].Build(k).(*pi.Harness)
 	require.True(t, ok)
-	assert.Equal(t, o.preToolHook, p.PreToolHook)
+	assert.Equal(t, k.PreToolHook, p.PreToolHook)
 
-	cx, ok := builders[[2]string{config.Codex, codex.Driver}](o).(*codex.Harness)
+	cx, ok := builders[[2]string{config.Codex, codex.Driver}].Build(k).(*codex.Harness)
 	require.True(t, ok)
 	require.NotNil(t, cx.Guard)
 	call := &mergeguard.Call{Tool: "exec_command", Command: "ls"}
@@ -49,13 +49,20 @@ func TestTheDaemonGuardsCodex(t *testing.T) {
 	t.Parallel()
 	d := &Daemon{opts: &Options{
 		Config: &config.Config{Harnesses: map[string]*config.HarnessConfig{config.Codex: {Driver: codex.Driver}}},
-		Logger: slog.New(slog.DiscardHandler),
-	}}
-	hs, err := d.buildHarnesses("/bin/slop-bot")
+		Logger: slog.New(slog.DiscardHandler), CLIPath: "/bin/slop-bot",
+	}, guard: &toolGuard{}}
+	hs, err := d.buildHarnesses()
 	require.NoError(t, err)
 	h, ok := hs.Harness(config.Codex)
 	require.True(t, ok)
 	cx, ok := h.(*codex.Harness)
 	require.True(t, ok)
-	assert.NotNil(t, cx.Guard)
+	assert.Same(t, d.guard, cx.Guard)
+}
+
+// guardFunc is a func as a codex.Guard.
+type guardFunc func(ctx context.Context, by ident.Principal, call *mergeguard.Call) *mergeguard.Verdict
+
+func (f guardFunc) Check(ctx context.Context, by ident.Principal, call *mergeguard.Call) *mergeguard.Verdict {
+	return f(ctx, by, call)
 }

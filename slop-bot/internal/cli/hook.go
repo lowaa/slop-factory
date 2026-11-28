@@ -3,13 +3,13 @@ package cli
 import (
 	"context"
 	"log/slog"
-	"net/http"
 	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
+	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/gitx"
 	"github.com/lowaa/slop-factory/slop-bot/internal/mergeguard"
 )
@@ -41,11 +41,7 @@ func (a *app) hookCmd() *cobra.Command {
 					}
 					ctx, cancel := context.WithTimeout(ctx, hookAskTimeout)
 					defer cancel()
-					var v api.PreToolVerdict
-					if err := c.Do(ctx, http.MethodPost, api.PathPreTool, call, &v); err != nil {
-						return nil, err
-					}
-					return &v, nil
+					return control.Call(ctx, c, api.PreToolRoute, call)
 				},
 				Classifier: cl,
 				Stdin:      stdin, Stdout: cmd.OutOrStdout(), Stderr: cmd.ErrOrStderr(),

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/lowaa/slop-factory/go-clock"
+	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
@@ -83,14 +84,14 @@ const (
 // Event types for attach.
 const (
 	// EventAttaching: the attach is waiting for the agent's turn to settle.
-	EventAttaching  = "agent.attaching"
-	EventAttached   = "agent.attached"
-	EventReattached = "agent.reattached"
-	EventHandedBack = "agent.handed_back"
+	EventAttaching  = string(api.EventAttaching)
+	EventAttached   = string(api.EventAttached)
+	EventReattached = string(api.EventReattached)
+	EventHandedBack = string(api.EventHandedBack)
 	// EventTUILaunched: the attached CLI started the TUI.
-	EventTUILaunched = "agent.tui_launched"
+	EventTUILaunched = string(api.EventTUILaunched)
 	// EventJoinedExit: the harness exited in a session a person had joined.
-	EventJoinedExit = "agent.joined_exit"
+	EventJoinedExit = string(api.EventJoinedExit)
 )
 
 // Record logs an attach event the daemon's routes observe, on the agent's

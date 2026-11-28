@@ -74,7 +74,7 @@ func TestDiscussParksTheTicketAndResolveWakesTheAgent(t *testing.T) {
 	assert.Contains(t, f.user(s).Text, "Your discussion is resolved: keep it")
 
 	err = f.mgr.ResolveDiscussion(f.ctx(), ident.UserPrincipal(), tk.ID, "again")
-	assert.ErrorIs(t, err, agents.ErrNotInDiscusson, "it is open now")
+	assert.ErrorIs(t, err, agents.ErrNotInDiscussion, "it is open now")
 }
 
 // A discussion and its decision are one write: a decision that can't be

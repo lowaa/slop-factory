@@ -75,29 +75,29 @@ func newTUIE2EOn(t *testing.T, cfg string, clk clock.Clock) *tuiE2E {
 		t.Skip("tmux is not installed")
 	}
 	h := newHarness(t)
-	h.deps.clock = clk
+	h.clock = clk
 	require.NoError(t, os.WriteFile(h.config, []byte("user: ada\ndefault_harness: agy\nharnesses: {agy: {}}\n"+cfg), 0o600))
 	b := make([]byte, 6)
 	_, err := rand.Read(b)
 	require.NoError(t, err)
-	h.deps.tmuxSocket = "sbt-" + hex.EncodeToString(b)
+	h.tmuxSocket = "sbt-" + hex.EncodeToString(b)
 	// The test's view of the daemon's server, which it kills at the end.
-	host := tmuxtest.Host(t, &sessionhost.TmuxOptions{Socket: h.deps.tmuxSocket})
+	host := tmuxtest.Host(t, &sessionhost.TmuxOptions{Socket: h.tmuxSocket})
 	ctl, err := fake.NewController()
 	require.NoError(t, err)
 	self, err := os.Executable()
 	require.NoError(t, err)
-	h.deps.tuiHarnesses = func(kit *tuidriver.Sessions) daemon.Harnesses {
-		s := *kit
-		s.Hub = cliHub{kit.Hub}
+	h.builders["agy"] = &daemon.HarnessBuilder{TUI: true, Build: func(k *daemon.BuildKit) sbharness.AIHarness {
+		s := *k.TUI
+		s.Hub = cliHub{k.TUI.Hub}
 		s.Logger = slog.New(slog.DiscardHandler)
 		// No screen fallback: the fake's hooks say everything, and a
 		// screen read under load mustn't end a turn the test holds open.
 		s.PollInterval = time.Hour
-		return daemon.Harnesses{"agy": &e2eTUIHarness{
+		return &e2eTUIHarness{
 			TUIHarness: &fake.TUIHarness{Sessions: s, Binary: self, Control: ctl.Socket()}, h: h,
-		}}
-	}
+		}
+	}}
 	stop := startDaemon(t, h)
 	t.Cleanup(func() { _ = ctl.Close() })
 	return &tuiE2E{e2e: &e2e{t: t, h: h, ctl: ctl, self: self, stop: stop}, host: host}
@@ -309,7 +309,7 @@ func TestTheMergeGuardRefusesATUIAgentsMergeUntilAuthorised(t *testing.T) {
 	reason := e.toolReply(s, "gh pr merge 12 --squash")
 	assert.Contains(t, reason, "merge guard refused this")
 	assert.Contains(t, reason, "has no AutoMerge")
-	refused := e.await(daemon.EventMergeRefused, nil)
+	refused := e.await(api.EventMergeRefused, nil)
 	assert.Equal(t, agent, refused.Agent)
 
 	e.h.ok(t, "tell", agent, "--merge")
@@ -369,10 +369,9 @@ func TestAHookForAnotherAgentsSessionIsRefused(t *testing.T) {
 	assert.Empty(t, other.Stdout, "nothing printed, so the hook's fallback answers")
 
 	// The user's CLI (no token) isn't a session's hook either.
-	var out api.HookTUIReply
-	err := control.NewClient(e.h.runtime+"/slop-bot/slop-bot.sock", "").Do(e.ctx(), "POST", api.PathHookTUI,
-		&api.HookTUI{Session: e.session(agent), Event: fake.HookStep, Payload: []byte("{}")}, &out)
-	require.Error(t, err)
+	_, err := control.Call(e.ctx(), e.client(), api.HookTUIRoute,
+		&api.HookTUI{Session: e.session(agent), Event: fake.HookStep, Payload: []byte("{}")})
+	require.ErrorIs(t, err, control.ErrAgentOnlyRoute)
 }
 
 // A joined session going quiet mid-turn is a person at work in it, not a

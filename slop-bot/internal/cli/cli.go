@@ -21,7 +21,6 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/daemon"
 	"github.com/lowaa/slop-factory/slop-bot/internal/doctor"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/sessionhost"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/tuidriver"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
 	"github.com/lowaa/slop-factory/slop-bot/internal/service"
 	"github.com/lowaa/slop-factory/slop-bot/internal/version"
@@ -50,25 +49,14 @@ type Deps struct {
 	// for `uninstall`; nil leaves them. Only the real outside world sets
 	// it: a test must never end the machine's real server.
 	EndSessions func(ctx context.Context) error
+	// DaemonAnswers reports whether a daemon answers at socket, for
+	// `uninstall --purge`; nil dials it.
+	DaemonAnswers func(ctx context.Context, socket string) bool
 
-	// daemonBuilt lets in-package tests see the daemon `slop-bot daemon`
-	// builds, to wait on its Ready.
-	daemonBuilt func(*daemon.Daemon)
-	// harnesses lets in-package tests run the daemon on a fake harness.
-	harnesses daemon.Harnesses
-	// tuiHarnesses and tmuxSocket let them run a TUI fake on the daemon's
-	// own tmux server (one per test) and hook hub.
-	tuiHarnesses func(kit *tuidriver.Sessions) daemon.Harnesses
-	tmuxSocket   string
-	// clock lets in-package tests run the daemon on a fake clock.
-	clock clock.Clock
-	// tuiGrace shortens the daemon's wait for a hung-up TUI in tests.
-	tuiGrace time.Duration
-	// stopTimeout shortens the daemon's shutdown bound in tests.
-	stopTimeout time.Duration
-	// daemonAnswers lets in-package tests stand a daemon in for the one at
-	// a socket they can't listen on; nil dials it.
-	daemonAnswers func(ctx context.Context, socket string) bool
+	// newDaemon builds the daemon `slop-bot daemon` runs: daemon.New when
+	// nil. In-package tests set it to run the daemon on fakes (harnesses, a
+	// clock, a tmux server of their own) and to see the daemon it built.
+	newDaemon func(*daemon.Options) (*daemon.Daemon, error)
 }
 
 // FromOS is the real outside world.
@@ -81,7 +69,7 @@ func FromOS() (*Deps, error) {
 		Stdout: os.Stdout, Stderr: os.Stderr, Env: env, Token: os.Getenv(control.TokenEnv),
 		ServiceRunner: service.ExecRunner{}, FindBinary: service.NewBinaryFinder().Find,
 		Commands: doctor.ExecCommands{Timeout: probeTimeout}, Stdin: os.Stdin,
-		EndSessions: endSessions,
+		EndSessions: endSessions, DaemonAnswers: dialDaemon,
 	}, nil
 }
 
@@ -174,7 +162,7 @@ func (a *app) client() (*control.Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	return control.NewClient(p.Socket(), a.deps.Token), nil
+	return control.NewClient(p.Socket(), a.deps.Token, control.WithErrors(daemon.ErrorCodes()), control.WithVersion(version.String())), nil
 }
 
 func (a *app) versionCmd() *cobra.Command {
@@ -206,22 +194,16 @@ func (a *app) daemonCmd() *cobra.Command {
 				return err
 			}
 			logger := slog.New(slog.NewTextHandler(cmd.ErrOrStderr(), nil))
-			opts := &daemon.Options{
-				Config: cfg, Paths: p, Logger: logger, Clock: clock.Or(a.deps.clock), TUIGrace: a.deps.tuiGrace, StopTimeout: a.deps.stopTimeout,
-				TUIHarnesses: a.deps.tuiHarnesses, TmuxSocket: a.deps.tmuxSocket,
+			newDaemon := a.deps.newDaemon
+			if newDaemon == nil {
+				newDaemon = daemon.New
+			}
+			d, err := newDaemon(&daemon.Options{
+				Config: cfg, Paths: p, Logger: logger, Clock: clock.Real{},
 				CLIReference: AgentReference(cmd.Root()),
-			}
-			// Only when set: a nil map in the interface would read as
-			// "no harnesses", not "build them from the config".
-			if a.deps.harnesses != nil {
-				opts.Harnesses = a.deps.harnesses
-			}
-			d, err := daemon.New(opts)
+			})
 			if err != nil {
 				return err
-			}
-			if a.deps.daemonBuilt != nil {
-				a.deps.daemonBuilt(d)
 			}
 			return d.Run(cmd.Context())
 		},

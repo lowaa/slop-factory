@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
@@ -23,13 +24,13 @@ const (
 
 // Errors the tell path returns.
 var (
-	ErrUnknownTarget  = errors.New("agents: no such agent, ticket with a live agent, or user")
-	ErrLoopGuard      = errors.New("agents: too many messages")
-	ErrUserOnly       = errors.New("agents: only the user may do this")
-	ErrNotYourTicket  = errors.New("agents: an agent may do this only for its own ticket")
-	ErrHasAutoMerge   = errors.New("agents: this ticket has AutoMerge: merge it yourself, as your briefing says")
-	ErrNoLiveAgent    = errors.New("agents: the ticket has no live agent")
-	ErrNotInDiscusson = errors.New("agents: the ticket isn't in discussion")
+	ErrUnknownTarget   = errors.New("agents: no such agent, ticket with a live agent, or user")
+	ErrLoopGuard       = errors.New("agents: too many messages")
+	ErrUserOnly        = errors.New("agents: only the user may do this")
+	ErrNotYourTicket   = errors.New("agents: an agent may do this only for its own ticket")
+	ErrHasAutoMerge    = errors.New("agents: this ticket has AutoMerge: merge it yourself, as your briefing says")
+	ErrNoLiveAgent     = errors.New("agents: the ticket has no live agent")
+	ErrNotInDiscussion = errors.New("agents: the ticket isn't in discussion")
 )
 
 const nudgeText = "You ended your turn without saying why. If the ticket needs you, carry on. " +
@@ -69,7 +70,7 @@ func (m *Manager) tell(ctx context.Context, req *tellReq) (*state.Message, error
 	if err != nil {
 		return nil, err
 	}
-	m.event(ctx, EventQueued, a.ID, a.Ticket, map[string]string{"to": string(a.ID), "from": string(sender)})
+	m.event(ctx, EventQueued, a.ID, a.Ticket, &api.QueuedPayload{To: string(a.ID), From: string(sender)})
 	if r, ok := m.runner(a.ID); ok {
 		// An attached agent's conversation is the person's TUI: its messages
 		// wait for the hand-back.
@@ -136,7 +137,7 @@ func (m *Manager) tellTheUser(ctx context.Context, from ident.Principal, text st
 		msg, err = m.enqueueGuarded(ctx, n)
 	}
 	if err == nil {
-		m.event(ctx, EventQueued, from.Agent, "", map[string]string{"to": string(state.UserParty)})
+		m.event(ctx, EventQueued, from.Agent, "", &api.QueuedPayload{To: string(state.UserParty)})
 	}
 	return msg, err
 }

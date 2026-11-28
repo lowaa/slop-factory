@@ -2,53 +2,60 @@ package cli
 
 import (
 	"context"
-	"net"
-	"net/http"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
+	"github.com/lowaa/slop-factory/slop-bot/internal/control"
+	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
 )
+
+type noTokens struct{}
+
+func (noTokens) AgentForTokenHash(context.Context, string) (ident.Principal, error) {
+	return ident.Principal{}, control.ErrUnknownToken
+}
 
 // `inbox --follow` reads the inbox once on connecting and again for each
 // event that says a message arrived, and for no other event.
 func TestInboxFollowRereadsOnlyForEventsAboutMessages(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
-	require.NoError(t, os.MkdirAll(filepath.Join(h.runtime, "slop-bot"), 0o700))
-	l, err := net.Listen("unix", filepath.Join(h.runtime, "slop-bot", "slop-bot.sock"))
+	sock := filepath.Join(h.runtime, "slop-bot", "slop-bot.sock")
+	require.NoError(t, os.MkdirAll(filepath.Dir(sock), 0o700))
+	l, err := control.Listen(sock, slog.New(slog.DiscardHandler))
 	require.NoError(t, err)
-
 	var reads atomic.Int32
-	mux := http.NewServeMux()
-	mux.HandleFunc(api.PathInbox, func(w http.ResponseWriter, _ *http.Request) {
+	s := control.NewServer(&control.ServerOptions{Logger: slog.New(slog.DiscardHandler)})
+	control.Handle(s, api.InboxRoute, func(*control.Request, *api.None) (*[]api.Message, error) {
 		reads.Add(1)
-		_, _ = w.Write([]byte("[]"))
+		return &[]api.Message{}, nil
 	})
-	mux.HandleFunc(api.PathEvents, func(w http.ResponseWriter, _ *http.Request) {
+	control.HandleStream(s, api.EventsRoute, func(_ *control.Request, _ *api.None, out *control.Stream[api.Event]) error {
 		// One event of each kind that matters, among ones that don't; the
-		// stream then ends, which ends the follow.
-		for _, typ := range []string{"agent.spawned", "message.queued", "ticket.updated", "user.told", "agent.asked"} {
-			_, _ = w.Write([]byte(`{"type":"` + typ + `"}` + "\n"))
+		// daemon then ends the stream, which ends the follow.
+		for _, typ := range []api.EventType{api.EventSpawned, api.EventQueued, "ticket.updated", api.EventUserTold, api.EventAsked} {
+			if err := out.Send(&api.Event{Type: typ}); err != nil {
+				return err
+			}
 		}
+		return nil
 	})
-	srv := &http.Server{Handler: mux, ReadHeaderTimeout: time.Minute}
-	go func() { _ = srv.Serve(l) }()
-	t.Cleanup(func() { _ = srv.Close() })
+	s.Start(l, noTokens{})
+	t.Cleanup(func() { _ = s.Stop(context.Background()) })
 
 	cmd := &cobra.Command{}
 	cmd.SetContext(context.Background())
 	cmd.SetOut(h.out)
+	cmd.SetErr(h.err)
 	a := &app{deps: h.deps}
-
 	require.NoError(t, a.followInbox(cmd, false))
-
 	assert.EqualValues(t, 4, reads.Load(), "the first read, then one per message event, none for the others")
 }

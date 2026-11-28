@@ -67,9 +67,9 @@ func TestPeerUIDOfAnotherUser(t *testing.T) {
 	}
 	a, b := socketpairAs(t, otherUID)
 	for _, c := range []*net.UnixConn{a, b} {
-		uid, err := peerUID(c)
+		cred, err := peerOf(c)
 		require.NoError(t, err)
-		assert.Equal(t, otherUID, uid)
-		assert.NotEqual(t, os.Getuid(), uid)
+		assert.Equal(t, otherUID, cred.uid)
+		assert.NotEqual(t, os.Getuid(), cred.uid)
 	}
 }

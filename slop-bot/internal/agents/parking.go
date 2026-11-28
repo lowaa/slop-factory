@@ -8,6 +8,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
@@ -23,11 +24,11 @@ import (
 // conversation id when it gets one.
 
 // EventParked is an agent stopped to free a process.
-const EventParked = "agent.parked"
+const EventParked = string(api.EventParked)
 
 // EventParkRefused is a park given up: a person is in the agent's TUI
 // session.
-const EventParkRefused = "agent.park_refused"
+const EventParkRefused = string(api.EventParkRefused)
 
 // parkedAgent is a live agent with no process, waiting for work.
 type parkedAgent struct {

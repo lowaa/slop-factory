@@ -2,6 +2,7 @@ package agents
 
 import (
 	"context"
+	"encoding/json"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
@@ -32,7 +33,19 @@ func RemovalAdvice(ticket ident.TicketID, res *worktree.CleanupResult) string {
 }
 
 // EventPayload is what the event log records of a harness event.
-func EventPayload(ev *harness.Event) map[string]any { return eventPayload(ev) }
+// EventPayload is the payload an event is logged with, as a reader of the
+// log decodes it.
+func EventPayload(ev *harness.Event) map[string]any {
+	b, err := json.Marshal(eventPayload(ev))
+	if err != nil {
+		panic(err)
+	}
+	out := map[string]any{}
+	if err := json.Unmarshal(b, &out); err != nil {
+		panic(err)
+	}
+	return out
+}
 
 // OnStartBusy makes f run whenever a start on the caller's goroutine (a
 // hand-back's resume) finds its ticket's start place taken. Set it before

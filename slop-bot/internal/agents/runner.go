@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
@@ -177,7 +178,7 @@ func (r *runner) setStateIf(ctx context.Context, ok func(state.AgentState) bool,
 	if _, err := r.m.opts.State.Agents.SetState(ctx, &state.Transition{Agent: r.id, To: to, Reason: reason}); err != nil {
 		r.m.opts.Logger.Warn("agents: recording a state", "agent", r.id, "to", to, "err", err)
 	}
-	r.m.event(ctx, EventState, r.id, r.ticket, map[string]string{"from": string(from), "to": string(to), "reason": reason})
+	r.m.event(ctx, EventState, r.id, r.ticket, &api.StatePayload{From: string(from), To: string(to), Reason: reason})
 	if to.Ends() {
 		r.m.retain(ctx, r.id)
 	}
@@ -249,7 +250,7 @@ func (r *runner) handle(ctx context.Context, ev *harness.Event) {
 	// shows a turn ending before the state it leads to. Ready and Exited
 	// aren't the conversation: the states say them.
 	if ev.Kind != harness.Ready && ev.Kind != harness.Exited {
-		r.m.event(ctx, EventHarness+string(ev.Kind), r.id, r.ticket, eventPayload(ev))
+		r.m.event(ctx, string(api.HarnessEvent(string(ev.Kind))), r.id, r.ticket, eventPayload(ev))
 	}
 	switch ev.Kind {
 	case harness.TurnStarted:
@@ -481,34 +482,18 @@ func (r *runner) requeue(ctx context.Context, held []*harness.Message) {
 	}
 }
 
-func eventPayload(ev *harness.Event) map[string]any {
-	p := map[string]any{}
-	if ev.Tool != "" {
-		p["tool"] = ev.Tool
-	}
-	if ev.Outcome != "" {
-		p["outcome"] = string(ev.Outcome)
-	}
+func eventPayload(ev *harness.Event) *api.HarnessPayload {
+	p := &api.HarnessPayload{Tool: ev.Tool, Outcome: string(ev.Outcome)}
 	if ev.Usage != nil {
-		p["input_tokens"], p["output_tokens"] = ev.Usage.InputTokens, ev.Usage.OutputTokens
+		p.InputTokens, p.OutputTokens = ev.Usage.InputTokens, ev.Usage.OutputTokens
 	}
 	if ev.Text != "" {
 		// The log is for following what an agent does, not its full
 		// output: that is the transcript's.
-		text, cut := transcript.Cut(ev.Text, eventTextLimit)
-		p["text"] = text
-		if cut > 0 {
-			p["truncated"] = cut
-		}
+		p.Text, p.Truncated = transcript.Cut(ev.Text, eventTextLimit)
 	}
 	if ev.Limit != nil {
-		p["used_percent"] = ev.Limit.UsedPercent
-		if ev.Limit.Window != "" {
-			p["window"] = ev.Limit.Window
-		}
-		if !ev.Limit.ResetsAt.IsZero() {
-			p["resets_at"] = ev.Limit.ResetsAt
-		}
+		p.UsedPercent, p.Window, p.ResetsAt = ev.Limit.UsedPercent, ev.Limit.Window, ev.Limit.ResetsAt
 	}
 	return p
 }

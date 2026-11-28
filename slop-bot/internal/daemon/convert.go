@@ -1,10 +1,38 @@
 package daemon
 
 import (
+	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
+	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/tickets"
+	"github.com/lowaa/slop-factory/slop-bot/internal/ticketsvc"
+	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
 )
+
+// This file is the one conversion layer between the domain's types (state,
+// tickets, agents, worktree) and the API's: the routes speak api, the
+// services the domain, and only these functions know both.
+
+// views renders tickets, which needs the service: a ticket shows whether
+// its spec can run on this machine.
+type views struct{ svc *ticketsvc.Service }
+
+func (v *views) ticket(t *tickets.Ticket) *api.Ticket {
+	out := apiTicket(t)
+	if err := v.svc.SpecError(t); err != nil {
+		out.SpecError = err.Error()
+	}
+	return &out
+}
+
+func (v *views) tickets(ts []*tickets.Ticket) *[]api.Ticket {
+	out := make([]api.Ticket, 0, len(ts))
+	for _, t := range ts {
+		out = append(out, *v.ticket(t))
+	}
+	return &out
+}
 
 func apiPrincipal(p ident.Principal) api.Principal {
 	if p.IsUser() {
@@ -21,8 +49,8 @@ func apiSpec(s tickets.AgentSpec) api.AgentSpec {
 	return api.AgentSpec{Harness: s.Harness, Model: s.Model, Effort: s.Effort}
 }
 
-func specFrom(s api.AgentSpec) tickets.AgentSpec {
-	return tickets.AgentSpec{Harness: s.Harness, Model: s.Model, Effort: s.Effort}
+func apiComment(c *tickets.Comment) *api.Comment {
+	return &api.Comment{ID: c.ID, Author: apiPrincipal(c.Author), Body: c.Body, CreatedAt: c.CreatedAt}
 }
 
 func apiTicket(t *tickets.Ticket) api.Ticket {
@@ -35,8 +63,8 @@ func apiTicket(t *tickets.Ticket) api.Ticket {
 	for _, b := range t.BlockedBy {
 		out.BlockedBy = append(out.BlockedBy, apiRef(b))
 	}
-	for _, c := range t.Comments {
-		out.Comments = append(out.Comments, api.Comment{ID: c.ID, Author: apiPrincipal(c.Author), Body: c.Body, CreatedAt: c.CreatedAt})
+	for i := range t.Comments {
+		out.Comments = append(out.Comments, *apiComment(&t.Comments[i]))
 	}
 	return out
 }
@@ -47,4 +75,116 @@ func apiEdges(edges []tickets.BlockerEdge) []api.BlockerEdge {
 		out = append(out, api.BlockerEdge{Ticket: apiRef(e.Ticket), AddedBy: apiPrincipal(e.AddedBy)})
 	}
 	return out
+}
+
+func newTicketFrom(in *api.NewTicket) *tickets.NewTicket {
+	nt := &tickets.NewTicket{
+		Title: in.Title, Body: in.Body, Status: tickets.Status(in.Status),
+		Agent:     tickets.AgentSpec{Harness: in.Agent.Harness, Model: in.Agent.Model, Effort: in.Agent.Effort},
+		AutoMerge: in.AutoMerge, Urgent: in.Urgent, UrgentReason: in.UrgentReason, Repos: in.Repos,
+	}
+	for _, b := range in.BlockedOn {
+		nt.BlockedOn = append(nt.BlockedOn, ident.TicketID(b))
+	}
+	return nt
+}
+
+func ticketChangeFrom(in *api.TicketChange) (*tickets.TicketChange, *ticketsvc.SpecChange) {
+	ch := &tickets.TicketChange{Title: in.Title, Body: in.Body, AutoMerge: in.AutoMerge, Repos: in.Repos}
+	if in.Status != nil {
+		st := tickets.Status(*in.Status)
+		ch.Status = &st
+	}
+	if in.Urgent != nil {
+		ch.Urgent = &tickets.UrgentChange{Urgent: *in.Urgent, Reason: in.UrgentReason}
+	}
+	if in.Agent == nil {
+		return ch, nil
+	}
+	return ch, &ticketsvc.SpecChange{Harness: in.Agent.Harness, Model: in.Agent.Model, Effort: in.Agent.Effort}
+}
+
+func apiMessages(msgs []state.Message) []api.Message {
+	out := make([]api.Message, 0, len(msgs))
+	for _, m := range msgs {
+		out = append(out, api.Message{ID: m.ID, From: string(m.From), To: string(m.To), Kind: string(m.Kind),
+			Body: m.Body, Status: string(m.Status), CreatedAt: m.CreatedAt})
+	}
+	return out
+}
+
+func apiAsk(a *state.Ask) *api.Ask {
+	return &api.Ask{ID: a.ID, Agent: string(a.From), Question: a.Body, Options: a.Options, Recommend: a.Recommendation, CreatedAt: a.CreatedAt}
+}
+
+func apiEvent(e *state.Event) *api.Event {
+	return &api.Event{Seq: e.Seq, At: e.At, Type: api.EventType(e.Type), Agent: string(e.Agent), Ticket: string(e.Ticket), Payload: e.Payload}
+}
+
+func apiLimit(l *agents.HarnessLimit) api.HarnessLimit {
+	return api.HarnessLimit{Harness: l.Harness, Window: l.Window, UsedPercent: l.UsedPercent, ResetsAt: l.ResetsAt,
+		ReportedAt: l.ReportedAt, Threshold: l.Threshold, Held: l.Held}
+}
+
+func apiPool(u *agents.PoolUsage) api.PoolUsage {
+	return api.PoolUsage{Pool: string(u.Pool), Active: u.Active, Max: u.Max}
+}
+
+// apiAgentStatus is a live agent, with what its ticket (t, nil if it
+// couldn't be read) says about it.
+func apiAgentStatus(a *state.Agent, t *tickets.Ticket) api.AgentStatus {
+	out := api.AgentStatus{
+		ID: string(a.ID), Ticket: string(a.Ticket), State: string(a.State), Since: a.StateSince,
+		Harness: a.Harness, Model: a.Model, Effort: a.Effort, Pool: string(a.Pool), Note: a.ProgressNote, Nudges: a.Nudges,
+		ParkedAt: a.ParkedAt,
+	}
+	if t != nil {
+		out.Title, out.TicketStatus = t.Title, string(t.Status)
+		for _, b := range t.BlockedBy {
+			if b.Status != tickets.StatusDone {
+				out.Blockers = append(out.Blockers, string(b.ID))
+			}
+		}
+	}
+	return out
+}
+
+func apiAttachment(att *agents.Attachment) *api.Attachment {
+	out := &api.Attachment{
+		Agent: string(att.Agent.ID), Ticket: string(att.Agent.Ticket), Title: att.Title,
+		State: string(att.Agent.State), Note: att.Agent.ProgressNote, Held: apiMessages(att.Held), Released: att.Released,
+		Join: att.Join,
+	}
+	if c := att.Command; c != nil {
+		out.Command = &api.Command{Path: c.Path, Args: c.Args, Env: c.Env, Dir: c.Dir}
+	}
+	return out
+}
+
+func apiReasons(rs []worktree.Reason) []api.WorktreeReason {
+	out := make([]api.WorktreeReason, 0, len(rs))
+	for _, r := range rs {
+		out = append(out, api.WorktreeReason{Kind: string(r.Kind), Detail: r.Detail})
+	}
+	return out
+}
+
+func apiWorktree(e *agents.WorktreeEntry) api.Worktree {
+	wt := api.Worktree{
+		Ticket: string(e.Agent.Ticket), Agent: string(e.Agent.ID), AgentState: string(e.Agent.State),
+		Repo: e.Worktree.Repo, Path: e.Worktree.Path, Branch: e.Worktree.Branch,
+		Status: string(e.Status), Reasons: apiReasons(e.Reasons),
+	}
+	if e.Err != nil {
+		wt.Error = e.Err.Error()
+	}
+	return wt
+}
+
+func apiCleaned(res *worktree.CleanupResult) api.CleanedWorktree {
+	c := api.CleanedWorktree{Repo: res.Worktree.Repo, Path: res.Worktree.Path, Removed: res.Removed, Reasons: apiReasons(res.Reasons)}
+	if res.Err != nil {
+		c.Error = res.Err.Error()
+	}
+	return c
 }

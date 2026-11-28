@@ -1,7 +1,7 @@
 package cli
 
 import (
-	"bufio"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -13,6 +13,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
+	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/transcript"
 )
 
@@ -23,7 +24,7 @@ import (
 func (a *app) transcriptCmd() *cobra.Command {
 	var tail int
 	var since, format string
-	var follow, full bool
+	var followFlag, full bool
 	c := &cobra.Command{
 		Use:   "transcript <agent|ticket>",
 		Short: "Show an agent's conversation: turns, tool calls (long output cut unless --full), usage",
@@ -34,42 +35,63 @@ func (a *app) transcriptCmd() *cobra.Command {
 			if format != "text" && format != "jsonl" {
 				return fmt.Errorf("--format: %q isn't text or jsonl", format)
 			}
-			q := url.Values{}
-			if tail > 0 {
-				q.Set("tail", strconv.Itoa(tail))
+			q, err := transcriptQuery(tail, since, followFlag, full)
+			if err != nil {
+				return err
 			}
-			if since != "" {
-				t, err := parseSince(since, time.Now())
-				if err != nil {
-					return err
-				}
-				q.Set("since", t.Format(time.RFC3339Nano))
+			c, err := a.client()
+			if err != nil {
+				return err
 			}
-			if follow {
-				q.Set("follow", "")
-			}
-			if full {
-				q.Set("full", "")
-			}
-			return a.streamLines(cmd, targetPath(api.PathTranscript, args[0])+"?"+q.Encode(), func(line []byte) error {
-				if format == "jsonl" {
-					_, err := fmt.Fprintf(cmd.OutOrStdout(), "%s\n", line)
-					return err
-				}
-				var e transcript.Entry
-				if err := json.Unmarshal(line, &e); err != nil {
-					return err
-				}
-				return transcript.Render(cmd.OutOrStdout(), &e)
+			pos := 0
+			return follow(cmd, &control.FollowOptions[api.TranscriptEntry]{
+				// A follow lost to a restart resumes after the last entry
+				// shown.
+				Open: func(ctx context.Context) (*control.StreamReader[api.TranscriptEntry], error) {
+					if pos > 0 {
+						q.Set("after", strconv.Itoa(pos))
+					}
+					return control.OpenStream(ctx, c, api.TranscriptRoute, nil, control.Params(args[0]), control.Query(q))
+				},
+				Each: func(e *api.TranscriptEntry, line []byte) error {
+					pos = e.Pos
+					if format == "jsonl" {
+						_, err := fmt.Fprintf(cmd.OutOrStdout(), "%s\n", line)
+						return err
+					}
+					return transcript.Render(cmd.OutOrStdout(), &e.Entry)
+				},
 			})
 		},
 	}
 	c.Flags().IntVar(&tail, "tail", 0, "only the last N entries")
 	c.Flags().StringVar(&since, "since", "", "only entries since a time (RFC 3339) or a duration ago (e.g. 30m)")
-	c.Flags().BoolVar(&follow, "follow", false, "keep printing as the conversation goes on, until the agent ends")
+	c.Flags().BoolVar(&followFlag, "follow", false, "keep printing as the conversation goes on, until the agent ends")
 	c.Flags().StringVar(&format, "format", "text", "text or jsonl")
 	c.Flags().BoolVar(&full, "full", false, "don't cut long tool input and output")
 	return c
+}
+
+// transcriptQuery is the transcript route's query for the flags.
+func transcriptQuery(tail int, since string, follow, full bool) (url.Values, error) {
+	q := url.Values{}
+	if tail > 0 {
+		q.Set("tail", strconv.Itoa(tail))
+	}
+	if since != "" {
+		t, err := parseSince(since, time.Now())
+		if err != nil {
+			return nil, err
+		}
+		q.Set("since", t.Format(time.RFC3339Nano))
+	}
+	if follow {
+		q.Set("follow", "")
+	}
+	if full {
+		q.Set("full", "")
+	}
+	return q, nil
 }
 
 // parseSince reads --since: a time, or a duration before now.
@@ -90,46 +112,37 @@ func (a *app) watchCmd() *cobra.Command {
 		Short: "Follow an agent live: its turns, tool calls, text and state changes",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			w := cmd.OutOrStdout()
-			return a.streamLines(cmd, targetPath(api.PathWatch, args[0]), func(line []byte) error {
-				var ev api.Event
-				if err := json.Unmarshal(line, &ev); err != nil {
-					return err
-				}
-				_, err := io.WriteString(w, describe(&ev))
+			c, err := a.client()
+			if err != nil {
 				return err
+			}
+			w := cmd.OutOrStdout()
+			var seq int64
+			started := false
+			return follow(cmd, &control.FollowOptions[api.Event]{
+				// A watch lost to a restart resumes after the last event
+				// it saw, so nothing between is missed.
+				Open: func(ctx context.Context) (*control.StreamReader[api.Event], error) {
+					var q url.Values
+					if started {
+						q = url.Values{"after": {strconv.FormatInt(seq, 10)}}
+					}
+					return control.OpenStream(ctx, c, api.WatchRoute, nil, control.Params(args[0]), control.Query(q))
+				},
+				Each: func(ev *api.Event, _ []byte) error {
+					seq = ev.Seq
+					if ev.Type == api.EventWatchStarted {
+						if started {
+							return nil // a resumed watch says whom again
+						}
+						started = true
+					}
+					_, err := io.WriteString(w, describe(ev))
+					return err
+				},
 			})
 		},
 	}
-}
-
-func targetPath(pattern, target string) string {
-	return strings.Replace(pattern, "{target}", url.PathEscape(target), 1)
-}
-
-// streamLines feeds each line of a streamed response to each, until the
-// daemon ends it or the command is interrupted.
-func (a *app) streamLines(cmd *cobra.Command, path string, each func([]byte) error) error {
-	c, err := a.client()
-	if err != nil {
-		return err
-	}
-	body, err := c.Stream(cmd.Context(), path)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = body.Close() }()
-	sc := bufio.NewScanner(body)
-	sc.Buffer(make([]byte, 0, 64<<10), 64<<20)
-	for sc.Scan() {
-		if err := each(sc.Bytes()); err != nil {
-			return err
-		}
-	}
-	if cmd.Context().Err() != nil {
-		return nil
-	}
-	return sc.Err()
 }
 
 // describeLimit is a harness's plan allowance, for `status`.
@@ -148,74 +161,65 @@ func describeLimit(l *api.HarnessLimit) string {
 	return s + "\n"
 }
 
-// eventPayload is every field the watched events' payloads carry between
-// them; each event type reads its own.
-type eventPayload struct {
-	Tool        string    `json:"tool"`
-	Outcome     string    `json:"outcome"`
-	Text        string    `json:"text"`
-	Truncated   int       `json:"truncated"`
-	Input       int64     `json:"input_tokens"`
-	Output      int64     `json:"output_tokens"`
-	UsedPercent float64   `json:"used_percent"`
-	Window      string    `json:"window"`
-	ResetsAt    time.Time `json:"resets_at"`
-	From        string    `json:"from"`
-	To          string    `json:"to"`
-	Reason      string    `json:"reason"`
-	State       string    `json:"state"`
-	Ended       bool      `json:"ended"`
-}
-
 // describe is one watched event as a line for a person.
 func describe(ev *api.Event) string {
-	var p eventPayload
-	_ = json.Unmarshal(ev.Payload, &p)
 	stamp := "--:--:--"
 	if !ev.At.IsZero() {
 		stamp = ev.At.Local().Format("15:04:05")
 	}
-	return fmt.Sprintf("[%s] %s\n", stamp, describeEvent(ev, &p))
+	return fmt.Sprintf("[%s] %s\n", stamp, describeEvent(ev))
 }
 
-func describeEvent(ev *api.Event, p *eventPayload) string {
+// payload decodes ev's payload as T; a payload it can't read reads as
+// empty, which describes the event by its type alone.
+func payload[T any](ev *api.Event) *T {
+	v := new(T)
+	_ = json.Unmarshal(ev.Payload, v)
+	return v
+}
+
+func describeEvent(ev *api.Event) string {
 	switch ev.Type {
-	case api.WatchStarted:
+	case api.EventWatchStarted:
+		p := payload[api.WatchTarget](ev)
 		what := fmt.Sprintf("watching %s (ticket %s), %s", ev.Agent, ev.Ticket, p.State)
 		if p.Ended {
 			what += ": it has ended; `slop-bot transcript " + ev.Agent + "` shows what it did"
 		}
 		return what
-	case "harness.turn_started":
+	case api.EventTurnStarted:
 		return "turn started"
-	case "harness.turn_ended":
+	case api.EventTurnEnded:
+		p := payload[api.HarnessPayload](ev)
 		what := "turn ended: " + p.Outcome
 		if p.Text != "" {
 			what += ": " + p.Text
 		}
 		return what
-	case "harness.tool_started":
-		return "tool " + p.Tool
-	case "harness.tool_ended":
-		return "tool done " + p.Tool
-	case "harness.text":
-		return describeText(p)
-	case "harness.usage":
-		return fmt.Sprintf("usage: input %d, output %d", p.Input, p.Output)
-	case "harness.limit":
-		return describeLimitEvent(p)
-	case "agent.state":
+	case api.EventToolStarted:
+		return "tool " + payload[api.HarnessPayload](ev).Tool
+	case api.EventToolEnded:
+		return "tool done " + payload[api.HarnessPayload](ev).Tool
+	case api.EventText:
+		return describeText(payload[api.HarnessPayload](ev))
+	case api.EventUsage:
+		p := payload[api.HarnessPayload](ev)
+		return fmt.Sprintf("usage: input %d, output %d", p.InputTokens, p.OutputTokens)
+	case api.EventLimit:
+		return describeLimitEvent(payload[api.HarnessPayload](ev))
+	case api.EventState:
+		p := payload[api.StatePayload](ev)
 		what := fmt.Sprintf("state %s → %s", p.From, p.To)
 		if p.Reason != "" {
 			what += " (" + p.Reason + ")"
 		}
 		return what
 	default:
-		return strings.TrimPrefix(ev.Type, "agent.")
+		return strings.TrimPrefix(string(ev.Type), "agent.")
 	}
 }
 
-func describeText(p *eventPayload) string {
+func describeText(p *api.HarnessPayload) string {
 	what := "text: " + strings.ReplaceAll(strings.TrimRight(p.Text, "\n"), "\n", "\n    ")
 	if p.Truncated > 0 {
 		what += fmt.Sprintf(" … (%d more bytes)", p.Truncated)
@@ -223,7 +227,7 @@ func describeText(p *eventPayload) string {
 	return what
 }
 
-func describeLimitEvent(p *eventPayload) string {
+func describeLimitEvent(p *api.HarnessPayload) string {
 	what := fmt.Sprintf("plan: %.0f%% used", p.UsedPercent)
 	if p.Window != "" {
 		what = fmt.Sprintf("plan %s: %.0f%% used", p.Window, p.UsedPercent)

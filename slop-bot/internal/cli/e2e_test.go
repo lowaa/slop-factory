@@ -1,13 +1,14 @@
 package cli
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -95,7 +96,7 @@ func newE2EOn(t *testing.T, cfg string, clk clock.Clock) *e2e {
 // newE2EFrom is newE2EOn with h's other deps as the test set them.
 func newE2EFrom(t *testing.T, h *harness, cfg string, clk clock.Clock) *e2e {
 	t.Helper()
-	h.deps.clock = clk
+	h.clock = clk
 	if cfg != "" {
 		require.NoError(t, os.WriteFile(h.config, []byte(cfg), 0o600))
 	}
@@ -105,10 +106,10 @@ func newE2EFrom(t *testing.T, h *harness, cfg string, clk clock.Clock) *e2e {
 	require.NoError(t, err)
 	transcripts := filepath.Join(h.home, "fake-transcripts")
 	require.NoError(t, os.MkdirAll(transcripts, 0o700))
-	h.deps.harnesses = daemon.Harnesses{"claude-code": &e2eHarness{
+	h.builders["claude-code"] = fixed(&e2eHarness{
 		Harness: &fake.Harness{Binary: self, Control: ctl.Socket(), TranscriptDir: transcripts, Logger: slog.New(slog.DiscardHandler), Clock: clock.Real{}},
 		h:       h,
-	}}
+	})
 	stop := startDaemon(t, h)
 	// Closing the controller first makes the fakes exit, so the daemon's
 	// drain doesn't wait on turns the test left open.
@@ -143,34 +144,48 @@ func (e *e2e) do(s *fake.Session, cmd string) {
 	require.NoError(e.t, err)
 }
 
+// client talks to e's daemon as the user.
+func (e *e2e) client() *control.Client {
+	return control.NewClient(e.h.runtime+"/slop-bot/slop-bot.sock", "", control.WithErrors(daemon.ErrorCodes()))
+}
+
+// events streams the daemon's event log after seq, following it with follow.
+func (e *e2e) events(ctx context.Context, seq int64, follow bool) *control.StreamReader[api.Event] {
+	e.t.Helper()
+	q := url.Values{"after": {strconv.FormatInt(seq, 10)}}
+	if follow {
+		q.Set("follow", "")
+	}
+	s, err := control.OpenStream(ctx, e.client(), api.EventsRoute, nil, control.Query(q))
+	require.NoError(e.t, err)
+	return s
+}
+
 // await reads the daemon's event log until an event of typ arrives.
-func (e *e2e) await(typ string, match func(*api.Event) bool) *api.Event {
+func (e *e2e) await(typ api.EventType, match func(*api.Event) bool) *api.Event {
 	e.t.Helper()
 	return e.awaitExcept(typ, match, nil)
 }
 
 // awaitExcept is await that fails at once on an event matching unexpected,
 // rather than waiting out the step's deadline for one that can't come.
-func (e *e2e) awaitExcept(typ string, match, unexpected func(*api.Event) bool) *api.Event {
+func (e *e2e) awaitExcept(typ api.EventType, match, unexpected func(*api.Event) bool) *api.Event {
 	e.t.Helper()
-	ctx := e.ctx()
-	body, err := control.NewClient(e.h.runtime+"/slop-bot/slop-bot.sock", "").Stream(ctx, fmt.Sprintf("%s?follow&after=%d", api.PathEvents, e.seq))
-	require.NoError(e.t, err)
-	defer func() { _ = body.Close() }()
-	sc := bufio.NewScanner(body)
-	for sc.Scan() {
-		var ev api.Event
-		require.NoError(e.t, json.Unmarshal(sc.Bytes(), &ev))
-		e.seq = ev.Seq
-		if ev.Type == typ && (match == nil || match(&ev)) {
-			return &ev
+	s := e.events(e.ctx(), e.seq, true)
+	defer func() { _ = s.Close() }()
+	for {
+		ev, err := s.Next()
+		if err != nil {
+			require.FailNow(e.t, "event stream ended", "waiting for %s: %v", typ, err)
 		}
-		if unexpected != nil && unexpected(&ev) {
+		e.seq = ev.Seq
+		if ev.Type == typ && (match == nil || match(ev)) {
+			return ev
+		}
+		if unexpected != nil && unexpected(ev) {
 			require.FailNow(e.t, "unexpected event", "waiting for %s, got %s %s %s", typ, ev.Type, ev.Agent, ev.Payload)
 		}
 	}
-	require.FailNow(e.t, "event stream ended", "waiting for %s: %v", typ, sc.Err())
-	return nil
 }
 
 func toState(s string) func(*api.Event) bool {

@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
+	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 )
@@ -18,7 +19,7 @@ import (
 // harnessEvent matches the conversation's own event of kind for agent.
 func harnessEvent(agent string, kind string) func(*state.Event) bool {
 	return func(e *state.Event) bool {
-		return string(e.Agent) == agent && string(e.Type) == agents.EventHarness+kind
+		return string(e.Agent) == agent && e.Type == state.EventType(api.HarnessEvent(kind))
 	}
 }
 

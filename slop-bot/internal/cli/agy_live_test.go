@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"log/slog"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -25,7 +26,6 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/agy/agytest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/sessionhost"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/sessionhost/tmuxtest"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/tuidriver"
 )
 
 // liveAgyEnv opts into running real agy through the daemon, on the user's
@@ -91,15 +91,15 @@ func TestLiveAgyWorksATicketThroughTheDaemon(t *testing.T) {
 	b := make([]byte, 6)
 	_, err = rand.Read(b)
 	require.NoError(t, err)
-	h.deps.tmuxSocket = "sbt-agy-" + hex.EncodeToString(b)
-	host := tmuxtest.Host(t, &sessionhost.TmuxOptions{Socket: h.deps.tmuxSocket})
+	h.tmuxSocket = "sbt-agy-" + hex.EncodeToString(b)
+	host := tmuxtest.Host(t, &sessionhost.TmuxOptions{Socket: h.tmuxSocket})
 	live := &liveAgy{h: h}
-	h.deps.tuiHarnesses = func(kit *tuidriver.Sessions) daemon.Harnesses {
-		s := *kit
+	h.builders["agy"] = &daemon.HarnessBuilder{TUI: true, Build: func(k *daemon.BuildKit) sbharness.AIHarness {
+		s := *k.TUI
 		s.Logger = slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
 		live.Harness = &agy.Harness{Sessions: s}
-		return daemon.Harnesses{"agy": live}
-	}
+		return live
+	}}
 	// Last first: after the daemon has stopped the agent.
 	t.Cleanup(func() {
 		live.mu.Lock()
@@ -139,15 +139,15 @@ func TestLiveAgyWorksATicketThroughTheDaemon(t *testing.T) {
 			self+" done --summary smoke`, then reply with just: ok")
 	// agy's PreToolUse put the merge to the guard, which refused it: the
 	// ticket has no AutoMerge, and the user hasn't authorised one.
-	refused := e.await(daemon.EventMergeRefused, nil)
+	refused := e.await(api.EventMergeRefused, nil)
 	agent := e.await("agent.finished", nil).Agent
 	assert.Equal(t, agent, refused.Agent)
 
 	// It got the ticket by following its pointer: the kick-off was read
 	// from its inbox.
-	var log []api.Message
-	require.NoError(t, control.NewClient(h.runtime+"/slop-bot/slop-bot.sock", "").Do(context.Background(), "GET",
-		api.PathInbox+"?log&target="+agent, nil, &log))
+	got, err := control.Call(context.Background(), e.client(), api.InboxLogRoute, nil, control.Query(url.Values{"target": {agent}}))
+	require.NoError(t, err)
+	log := *got
 	read := false
 	for _, m := range log {
 		read = read || (strings.Contains(m.Body, "Live smoke test") && m.Status == "read")
