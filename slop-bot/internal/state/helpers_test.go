@@ -53,6 +53,15 @@ func (f *fixture) createAgent(t *testing.T, id ident.AgentID, ticket ident.Ticke
 	return a
 }
 
+// askers creates live agents, each on a ticket of its own: an ask must come
+// from one.
+func (f *fixture) askers(t *testing.T, ids ...ident.AgentID) {
+	t.Helper()
+	for _, id := range ids {
+		f.createAgent(t, id, ident.TicketID("t-"+string(id)))
+	}
+}
+
 func (f *fixture) setState(t *testing.T, id ident.AgentID, to state.AgentState) {
 	t.Helper()
 	changed, err := f.Agents.SetState(context.Background(), &state.Transition{Agent: id, To: to})

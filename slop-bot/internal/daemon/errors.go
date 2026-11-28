@@ -43,12 +43,16 @@ var ErrorCodes = sync.OnceValue(func() *control.Errors {
 		control.ErrorCode{Err: tickets.ErrBlocked, Code: "ticket_blocked", Status: http.StatusConflict},
 		control.ErrorCode{Err: tickets.ErrInvalidTransition, Code: "invalid_transition", Status: http.StatusConflict},
 		control.ErrorCode{Err: tickets.ErrStatusChanged, Code: "status_changed", Status: http.StatusConflict},
+		control.ErrorCode{Err: tickets.ErrSpecChanged, Code: "spec_changed", Status: http.StatusConflict},
 		control.ErrorCode{Err: tickets.ErrInvalid, Code: "ticket_invalid", Status: http.StatusBadRequest},
 		control.ErrorCode{Err: agentspec.ErrInvalid, Code: "spec_invalid", Status: http.StatusBadRequest},
 		control.ErrorCode{Err: ticketsvc.ErrAgentLive, Code: "agent_live", Status: http.StatusConflict},
 		control.ErrorCode{Err: ticketsvc.ErrBudget, Code: "budget_used_up", Status: http.StatusTooManyRequests},
 
-		// The agents' verbs and messaging.
+		// The agents' verbs and messaging. ErrStopping wraps ErrNoLiveAgent:
+		// a 5xx, so the attached CLI retries its hand-back against the next
+		// daemon.
+		control.ErrorCode{Err: agents.ErrStopping, Code: "stopping", Status: http.StatusServiceUnavailable},
 		control.ErrorCode{Err: agents.ErrUnknownTarget, Code: "unknown_target", Status: http.StatusNotFound},
 		control.ErrorCode{Err: agents.ErrNoLiveAgent, Code: "no_live_agent", Status: http.StatusNotFound},
 		control.ErrorCode{Err: agents.ErrLoopGuard, Code: "loop_guard", Status: http.StatusTooManyRequests},

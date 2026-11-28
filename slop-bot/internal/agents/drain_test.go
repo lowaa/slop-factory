@@ -340,3 +340,82 @@ func TestARestartResumesAFencedStartWhoseHarnessWouldntStop(t *testing.T) {
 	assert.Empty(t, cleaned, "its worktrees weren't cleaned up")
 	assert.Nil(t, f.agentFor(tk.ID).EndedAt)
 }
+
+// A message that arrives as the drain reaches an idle agent must not start
+// a turn the drain then waits for (and, past its deadline, kills): it waits
+// in the slot queue for the next start.
+func TestATellDuringTheDrainWaitsForTheNextStart(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "")
+	s, tk, agent := f.openAndStarted("t")
+	f.turn(s, func() { f.ask(agent) })
+	f.await(agents.EventState, toState(state.StateWaitingUser))
+
+	told := make(chan error, 1)
+	f.onStop(agent.Agent, func(n int32) {
+		if n > 0 {
+			return
+		}
+		_, err := f.mgr.Tell(context.Background(), ident.UserPrincipal(), string(agent.Agent), "late message", false)
+		told <- err
+	})
+	delivered := make(chan *fake.Report, 1)
+	go func() {
+		// Ends with the session, unless the drain delivers the tell.
+		if r, err := s.Await(context.Background(), fake.RepUser); err == nil {
+			delivered <- r
+		}
+	}()
+	stopped := make(chan error, 1)
+	go func() { stopped <- f.mgr.Stop(f.ctx()) }()
+	require.NoError(t, <-told)
+	select {
+	case err := <-stopped:
+		require.NoError(t, err)
+	case r := <-delivered:
+		require.FailNow(t, "the drain started a turn", "delivered %q", r.Text)
+	}
+	assert.Equal(t, 1, f.pending(agent.Agent), "the message waits")
+	assert.Equal(t, []ident.TicketID{tk.ID}, f.queuedTickets(state.PoolNormal), "in the slot queue, for the next start")
+
+	f.restartWith(nil)
+	resumed := f.session()
+	assert.Contains(t, f.user(resumed).Text, "late message", "the next start delivers it")
+}
+
+// A hand-back that lands once the drain has begun is refused, before it
+// lets go of the lease: finishing or resuming the agent then would write
+// to databases the daemon is about to close. The attach stands, so the
+// CLI's reconnect hands it back to the next daemon.
+func TestAHandBackDuringTheDrainIsLeftForTheNextStart(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "")
+	s, a := f.working("t")
+	f.attached(s, a, &agents.AttachRequest{})
+	require.NoError(t, f.mgr.Done(f.ctx(), ident.AgentPrincipal(a.ID, a.Ticket), "by hand"))
+	// Another agent, whose stop shows the drain under way.
+	other, b := f.working("other")
+	handedBack := make(chan error, 1)
+	f.onStop(b.ID, func(n int32) {
+		if n > 0 {
+			return
+		}
+		_, err := f.mgr.HandBack(context.Background(), a.ID, holder, "the person quit the TUI")
+		handedBack <- err
+	})
+	stopped := make(chan error, 1)
+	go func() { stopped <- f.mgr.Stop(f.ctx()) }()
+	require.ErrorIs(t, <-handedBack, agents.ErrStopping)
+	f.do(other, fake.Command{Cmd: fake.CmdTurnEnd})
+	require.NoError(t, <-stopped)
+	back, err := f.state.Agents.Get(f.ctx(), a.ID)
+	require.NoError(t, err)
+	require.NotNil(t, back.Lease, "the attach still holds its lease")
+	assert.Nil(t, back.EndedAt)
+
+	m := f.restarted()
+	out, err := m.HandBack(f.ctx(), a.ID, holder, "the person quit the TUI")
+	require.NoError(t, err)
+	assert.Equal(t, agents.Finished, out)
+	f.await(agents.EventFinished, of(a.ID))
+}

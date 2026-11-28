@@ -89,11 +89,9 @@ type AskStore interface {
 	Remind(ctx context.Context, askID int64, reminder *NewMessage) (bool, error)
 }
 
-// MessageHistory is `inbox --log` and the loop guard's counts.
+// MessageHistory is `inbox --log`.
 type MessageHistory interface {
 	Log(ctx context.Context, q *LogQuery) ([]Message, error)
-	CountBetween(ctx context.Context, a, b Party, since time.Time) (int64, error)
-	CountSentBy(ctx context.Context, from Party, since time.Time) (int64, error)
 }
 
 // MessageStore is all of the inbox.

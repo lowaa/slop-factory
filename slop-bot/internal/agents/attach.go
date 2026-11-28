@@ -23,7 +23,15 @@ var (
 	ErrNotAttached = errors.New("agents: the agent isn't attached by you")
 	// ErrNoHandOver is a conversation whose harness has no TUI to hand over to.
 	ErrNoHandOver = errors.New("agents: this agent can't be handed over to a TUI")
+	// ErrStopping is a start or hand-back refused because the daemon is
+	// stopping: worth retrying against the next one.
+	ErrStopping = errors.New("slop-bot is stopping")
 )
+
+// errStoppingStart refuses a start on the caller's goroutine once Stop has
+// begun. It is also ErrNoLiveAgent: the agent isn't run until the next
+// start.
+var errStoppingStart = fmt.Errorf("%w: %w; the agent resumes when it starts again", ErrNoLiveAgent, ErrStopping)
 
 // handBackNote is what the agent reads first after a person had its
 // conversation.
@@ -289,7 +297,7 @@ func (m *Manager) abandonAttach(ctx context.Context, r *runner, why string) {
 	}
 	r.setState(ctx, state.StateAttached, why)
 	r.setAttaching(false)
-	if _, err := m.handBack(ctx, r.id, why); err != nil {
+	if _, err := m.handBack(ctx, r.id, why, nil); err != nil {
 		m.opts.Logger.Warn("agents: resuming after an abandoned attach", "agent", r.id, "err", err)
 	}
 }
@@ -353,29 +361,58 @@ func (m *Manager) StreamOpen(id ident.AgentID) func() {
 // HandBack ends holder's attach: the person quit the TUI, was detached, or
 // hung up. why is recorded with it.
 func (m *Manager) HandBack(ctx context.Context, id ident.AgentID, holder, why string) (HandBackOutcome, error) {
-	if err := m.opts.State.Agents.ReleaseLease(ctx, id, holder); err != nil {
-		if errors.Is(err, state.ErrConflict) {
-			return "", fmt.Errorf("%w: %w", ErrNotAttached, err)
+	return m.handBack(ctx, id, why, func(ctx context.Context) error {
+		if err := m.opts.State.Agents.ReleaseLease(ctx, id, holder); err != nil {
+			if errors.Is(err, state.ErrConflict) {
+				return fmt.Errorf("%w: %w", ErrNotAttached, err)
+			}
+			return err
 		}
-		return "", err
-	}
-	return m.handBack(ctx, id, why)
+		return nil
+	})
 }
 
-// handBack runs an agent whose lease is gone again: it resumes the
-// conversation with a note and the held messages, or finishes the agent if
-// it called done from the TUI.
-func (m *Manager) handBack(ctx context.Context, id ident.AgentID, why string) (HandBackOutcome, error) {
+// handedBackable reports whether r is an attached agent a hand-back runs
+// again: not one that has ended, or is finishing or stopping.
+func (r *runner) handedBackable() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.st == state.StateAttached && !r.stopping && !r.ending
+}
+
+// handBack runs an agent again once release (nil for none) has let go of
+// its lease: it resumes the conversation with a note and the held
+// messages, or finishes the agent if it called done from the TUI.
+//
+// It holds the ticket's start place from before the release, as a start
+// does, so Stop waits for it rather than returning while it still writes;
+// once a stop is under way it is refused with the lease still held, and the
+// attach is handed back to the next daemon, by the CLI's reconnect or the
+// lease's expiry.
+func (m *Manager) handBack(ctx context.Context, id ident.AgentID, why string, release func(context.Context) error) (HandBackOutcome, error) {
+	if release == nil {
+		release = func(context.Context) error { return nil }
+	}
 	r, ok := m.runner(id)
 	if !ok {
+		return Ended, release(ctx)
+	}
+	startCtx, done, err := m.claimStart(ctx, r.ticket, r.pool)
+	if err != nil {
+		return "", err
+	}
+	defer done()
+	if err := release(ctx); err != nil {
+		return "", err
+	}
+	// The start waited for may have changed the agent (ended it, or resumed
+	// it): only the attached runner this hand-back is for is run again.
+	if cur, ok := m.runner(id); !ok || cur != r || !r.handedBackable() {
 		return Ended, nil
 	}
 	r.mu.Lock()
-	st, decl, summary, finishing := r.st, r.decl, r.summary, r.stopping
+	decl, summary := r.decl, r.summary
 	r.mu.Unlock()
-	if st != state.StateAttached || finishing {
-		return Ended, nil
-	}
 	if err := m.opts.State.Agents.SetDeclared(ctx, id, "", ""); err != nil {
 		m.opts.Logger.Warn("agents: clearing an attach's declaration", "agent", id, "err", err)
 	}
@@ -401,31 +438,28 @@ func (m *Manager) handBack(ctx context.Context, id ident.AgentID, why string) (H
 	if r.joined() {
 		return m.rejoin(ctx, r, decl, summary, why), nil
 	}
-	return m.resumeHandedBack(ctx, r, why, decl, summary)
+	return m.resumeHandedBack(ctx, startCtx, r, &handedBack{why: why, decl: decl, summary: summary})
+}
+
+// handedBack is what a hand-back carries into the resumed conversation.
+type handedBack struct {
+	why     string
+	decl    declared
+	summary string
 }
 
 // resumeHandedBack resumes a handed-back agent's conversation in place of
 // its attached runner r, carrying what it declared from the TUI.
-func (m *Manager) resumeHandedBack(ctx context.Context, r *runner, why string, decl declared, summary string) (HandBackOutcome, error) {
-	id := r.id
+//
+// The resume runs under startCtx, the hand-back's start place: it is
+// bounded and cancelled as goStart's are, so a hung handshake can't hold up
+// the caller (the lease sweeper, which Stop waits on) for ever, and a sync
+// leaves the ticket to it.
+func (m *Manager) resumeHandedBack(ctx, startCtx context.Context, r *runner, hb *handedBack) (HandBackOutcome, error) {
+	id, why, decl, summary := r.id, hb.why, hb.decl, hb.summary
 	a, err := m.opts.State.Agents.Get(ctx, id)
 	if err != nil {
 		return "", err
-	}
-	// The resume is a start like any other: it holds the ticket's start
-	// place, so Stop waits for it and a sync leaves the ticket to it, and it
-	// is bounded and cancelled as goStart's are, so a hung handshake can't
-	// hold up the caller (the lease sweeper, which Stop waits on) for ever.
-	startCtx, done, err := m.claimStart(ctx, a.Ticket, a.Pool)
-	if err != nil {
-		return "", err
-	}
-	defer done()
-	// The start waited for may have changed the agent (ended it, or resumed
-	// it): only the attached runner this hand-back is for is resumed, and
-	// adoptHandBack checks again once the conversation is up.
-	if cur, ok := m.runner(id); !ok || cur != r || cur.isEnding() || cur.state() != state.StateAttached {
-		return Ended, nil
 	}
 	s, err := m.startConversation(startCtx, a)
 	if err != nil {
@@ -479,7 +513,7 @@ func (m *Manager) claimStart(ctx context.Context, ticket ident.TicketID, pool st
 		m.mu.Lock()
 		if m.stopping {
 			m.mu.Unlock()
-			return nil, nil, fmt.Errorf("%w: slop-bot is stopping; the agent resumes when it starts again", ErrNoLiveAgent)
+			return nil, nil, errStoppingStart
 		}
 		inFlight, busy := m.settledCh[ticket]
 		if !busy {
@@ -500,7 +534,7 @@ func (m *Manager) claimStart(ctx context.Context, ticket ident.TicketID, pool st
 		select {
 		case <-inFlight:
 		case <-m.base.Done():
-			return nil, nil, fmt.Errorf("%w: slop-bot is stopping; the agent resumes when it starts again", ErrNoLiveAgent)
+			return nil, nil, errStoppingStart
 		case <-ctx.Done():
 			return nil, nil, ctx.Err()
 		}
@@ -542,11 +576,14 @@ func (m *Manager) sweepLeases(ctx context.Context) {
 		if open {
 			continue
 		}
-		// A heartbeat or reconnect that beat this sweep wins.
-		if err := m.opts.State.Agents.ReleaseExpiredLease(ctx, a.ID, a.Lease.Holder, now); err != nil {
-			continue
-		}
-		if _, err := m.handBack(ctx, a.ID, "its attach lease expired"); err != nil {
+		var lost bool
+		_, err := m.handBack(ctx, a.ID, "its attach lease expired", func(ctx context.Context) error {
+			err := m.opts.State.Agents.ReleaseExpiredLease(ctx, a.ID, a.Lease.Holder, now)
+			// A heartbeat or reconnect that beat this sweep wins.
+			lost = err != nil
+			return err
+		})
+		if err != nil && !lost && !errors.Is(err, ErrStopping) {
 			m.opts.Logger.Warn("agents: handing back an expired attach", "agent", a.ID, "err", err)
 		}
 	}

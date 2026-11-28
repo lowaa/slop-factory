@@ -214,6 +214,14 @@ type TicketChange struct {
 	// read earlier (the scheduler walking a ticket forward) uses it so it
 	// never overwrites a move someone made in between.
 	IfStatus *Status
+	// IfAgent likewise makes the change conditional on the agent spec,
+	// refused with ErrSpecChanged: a partial spec edit merged onto a spec
+	// read earlier can't undo an edit made since.
+	IfAgent *AgentSpec
+	// Comment, when set, is posted with the change, in the same write: a
+	// move can't land without the comment that explains it, nor the comment
+	// without the move. It is judged as Comment judges one.
+	Comment *string
 }
 
 // UrgentChange sets or clears the Urgent flag. Setting it records Reason;

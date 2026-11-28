@@ -434,11 +434,22 @@ func (m *Manager) slotFreeLocked(pool state.Pool, except ident.AgentID, exceptTi
 // queued for a slot are served in order, ahead of new work: one that isn't
 // at the front waits even when a slot is free, and joins the queue. So
 // does one being parked, which is resumed for its turn.
+//
+// A stop under way starts no turn: the drain would wait for it, and past
+// its deadline kill it with its messages marked delivered. During a daemon
+// stop the agent keeps a queue place (state.db's), for the next start.
 func (m *Manager) takeSlot(r *runner) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	ahead := m.aheadLocked(r.pool, r.id)
 	r.mu.Lock()
+	if m.stopping || r.stopping {
+		r.mu.Unlock()
+		if m.stopping {
+			m.queueLocked(slotWait{agent: r.id, ticket: r.ticket, pool: r.pool})
+		}
+		return false
+	}
 	// An agent handed back from an attach brings the slot it held.
 	held := r.holdsSlot
 	r.holdsSlot = false

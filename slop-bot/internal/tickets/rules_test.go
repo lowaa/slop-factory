@@ -228,6 +228,16 @@ func TestCheckChange(t *testing.T) {
 		"IfStatus differs":       {user, urgentOff, ownTicket(open), tickets.TicketChange{IfStatus: ptr(done), Title: ptr("t")}, tickets.ErrStatusChanged},
 		"IfStatus checked first": {agent2, urgentOff, ownTicket(open), tickets.TicketChange{IfStatus: ptr(done), Title: ptr("t")}, tickets.ErrStatusChanged},
 
+		// IfAgent
+		"IfAgent holds":   {user, urgentOff, ownTicket(open), tickets.TicketChange{IfAgent: &tickets.AgentSpec{}, Agent: &tickets.AgentSpec{Effort: "high"}}, nil},
+		"IfAgent differs": {user, urgentOff, ownTicket(open), tickets.TicketChange{IfAgent: &tickets.AgentSpec{Model: "m"}, Agent: &tickets.AgentSpec{Effort: "high"}}, tickets.ErrSpecChanged},
+
+		// a comment with the change
+		"comment with a move":         {agent1, urgentOff, ownTicket(inProgress), tickets.TicketChange{Status: ptr(discussion), Comment: ptr("why")}, nil},
+		"blank comment":               {agent1, urgentOff, ownTicket(inProgress), tickets.TicketChange{Status: ptr(discussion), Comment: ptr(" ")}, tickets.ErrInvalid},
+		"comment with a retried move": {agent1, urgentOff, ownTicket(discussion), tickets.TicketChange{Status: ptr(discussion), Comment: ptr("and another")}, nil},
+		"comment, refused move":       {agent1, urgentOff, ownTicket(done), tickets.TicketChange{Status: ptr(discussion), Comment: ptr("why")}, tickets.ErrNotPermitted},
+
 		// retried status calls
 		"retry on own terminal ticket":      {agent1, urgentOff, ownTicket(done), tickets.TicketChange{Status: ptr(done)}, nil},
 		"retry with IfStatus":               {agent1, urgentOff, ownTicket(done), tickets.TicketChange{Status: ptr(done), IfStatus: ptr(done)}, nil},

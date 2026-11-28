@@ -140,11 +140,18 @@ func (m *Manager) kickOff(ctx context.Context, r *runner, t *tickets.Ticket) err
 }
 
 // misconfigure parks a ticket whose spec can't run, and tells the user how
-// to fix it: never a crashed agent.
+// to fix it: never a crashed agent. The move is conditional on t's status as
+// read: a ticket moved since (the user opened it, or fixed and requeued it)
+// is theirs, and is left for its next agent.
 func (m *Manager) misconfigure(ctx context.Context, t *tickets.Ticket, cause error) error {
 	ctx = context.WithoutCancel(ctx)
 	st := tickets.StatusMisconfigured
-	if _, err := m.opts.Tickets.Update(ctx, ident.UserPrincipal(), t.ID, &tickets.TicketChange{Status: &st}); err != nil {
+	_, err := m.opts.Tickets.Update(ctx, ident.UserPrincipal(), t.ID, &tickets.TicketChange{Status: &st, IfStatus: &t.Status})
+	switch {
+	case errors.Is(err, tickets.ErrStatusChanged):
+		m.tellUser(ctx, "", fmt.Sprintf("ticket %s's agent couldn't run: %v. The ticket changed meanwhile, so it wasn't parked as misconfigured.", t.ID, cause))
+		return fmt.Errorf("%w: ticket %s: %w", errMisconfigured, t.ID, cause)
+	case err != nil:
 		m.opts.Logger.Warn("agents: marking a ticket misconfigured", "ticket", t.ID, "err", err)
 	}
 	m.event(ctx, EventMisconfigure, "", t.ID, map[string]string{"error": cause.Error()})

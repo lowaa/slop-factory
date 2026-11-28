@@ -63,11 +63,26 @@ func (f *fakeTeller) count() int {
 }
 
 // hookedTickets runs a test's hook inside the next Create, so a second
-// filing can land between another's budget check and its create.
+// filing can land between another's budget check and its create; or just
+// after the next Get, so a second edit can land between another's read and
+// its write.
 type hookedTickets struct {
 	tickets.TicketingSystem
 	mu       sync.Mutex
 	inCreate func()
+	afterGet func()
+}
+
+func (h *hookedTickets) Get(ctx context.Context, id ident.TicketID) (*tickets.Ticket, error) {
+	h.mu.Lock()
+	hook := h.afterGet
+	h.afterGet = nil
+	h.mu.Unlock()
+	t, err := h.TicketingSystem.Get(ctx, id)
+	if hook != nil {
+		hook()
+	}
+	return t, err
 }
 
 func (h *hookedTickets) Create(ctx context.Context, by ident.Principal, nt *tickets.NewTicket) (*tickets.Ticket, error) {
@@ -323,6 +338,26 @@ func TestASpecChangeWithNoLiveAgentChangesOnlyTheGivenFields(t *testing.T) {
 	got, err = r.svc.Update(ctx, ident.UserPrincipal(), tk.ID, &tickets.TicketChange{}, &ticketsvc.SpecChange{Effort: &blank})
 	require.NoError(t, err)
 	assert.Equal(t, tickets.AgentSpec{Harness: "claude-code", Model: "m2"}, got.Agent, "blank clears one field")
+}
+
+// Two partial spec edits at once: each merges its field onto the spec it
+// read, so without a condition the second write undoes the first's field.
+// The first edit's read is overtaken by the second edit, whole.
+func TestPartialSpecEditsDontUndoEachOther(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	ctx := context.Background()
+	tk := r.userTicket(t, &tickets.NewTicket{Title: "t", Agent: tickets.AgentSpec{Harness: "claude-code"}})
+	model, effort := "opus", "high"
+	r.store.mu.Lock()
+	r.store.afterGet = func() {
+		_, err := r.svc.Update(ctx, ident.UserPrincipal(), tk.ID, &tickets.TicketChange{}, &ticketsvc.SpecChange{Model: &model})
+		require.NoError(t, err)
+	}
+	r.store.mu.Unlock()
+	got, err := r.svc.Update(ctx, ident.UserPrincipal(), tk.ID, &tickets.TicketChange{}, &ticketsvc.SpecChange{Effort: &effort})
+	require.NoError(t, err)
+	assert.Equal(t, tickets.AgentSpec{Harness: "claude-code", Model: model, Effort: effort}, got.Agent, "the other edit's model stands")
 }
 
 func TestASpecChangeThisMachineCantRunIsRefused(t *testing.T) {

@@ -21,6 +21,7 @@ var feedTests = []test{
 	{"Feed/UnblockedWhenTheLastBlockerIsDone", testFeedUnblocked},
 	{"Feed/AFinishedTicketIsNeverUnblocked", testFeedNoUnblockForFinished},
 	{"Feed/NoOpsAndRefusalsRecordNothing", testFeedNoOps},
+	{"Feed/AChangesCommentComesWithItsEvent", testFeedChangeComment},
 	{"Feed/Lifecycle", testFeedLifecycle},
 	{"Feed/StopWhileTheConsumerIsAway", testFeedStopWhileBlocked},
 }
@@ -338,6 +339,25 @@ func testFeedNoOps(t *testing.T, nb NewBackend) {
 	require.ErrorIs(t, err, tickets.ErrCycle)
 
 	assert.Empty(t, m.upTo(ch), "nothing that changed nothing is on the feed")
+}
+
+// A change and the comment posted with it are one write, so one event: the
+// change's. A comment with a change that changes nothing else (a retried
+// move) is a comment.
+func testFeedChangeComment(t *testing.T, nb NewBackend) {
+	f := newFixture(t, nb)
+	a := f.agent("discussing")
+	f.reach(a.Ticket, tickets.StatusInProgress)
+	m := newMarker(f)
+	ch := start(t, f.sys, "")
+	m.upTo(ch)
+
+	discussion := tickets.StatusDiscussion
+	_, err := f.sys.Update(f.ctx, a, a.Ticket, &tickets.TicketChange{Status: &discussion, Comment: ptr("Which schema?")})
+	require.NoError(t, err)
+	_, err = f.sys.Update(f.ctx, a, a.Ticket, &tickets.TicketChange{Status: &discussion, Comment: ptr("And which index?")})
+	require.NoError(t, err)
+	assert.Equal(t, []seen{{tickets.EventUpdated, a.Ticket, a}, {tickets.EventCommented, a.Ticket, a}}, seenOf(m.upTo(ch)))
 }
 
 func testFeedLifecycle(t *testing.T, nb NewBackend) {

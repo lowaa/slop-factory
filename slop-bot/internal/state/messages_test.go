@@ -2,6 +2,7 @@ package state_test
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 
@@ -169,6 +170,7 @@ func TestAsksAndAnswers(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
+	f.askers(t, "a1", "a2")
 	first, err := f.Messages.Ask(ctx, &state.NewAsk{From: "a1", Question: "archived rows?", Options: []string{"A", "B"}, Recommendation: "A"})
 	require.NoError(t, err)
 	f.clock.Advance(time.Second)
@@ -268,10 +270,58 @@ func TestLoopGuardCounts(t *testing.T) {
 	assert.EqualValues(t, 2, n)
 }
 
+// The loop guard's limits hold under concurrent sends: each send counts and
+// queues in one write, so sends racing at the limit can't each see room.
+func TestAGuardedEnqueueHoldsItsLimitsUnderConcurrentSends(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := context.Background()
+	const limit, senders = 5, 40
+	guard := &state.Guard{PairSince: t0, PairLimit: limit, SentSince: t0, SentLimit: 100}
+	errs := make(chan error, senders)
+	var wg sync.WaitGroup
+	for range senders {
+		wg.Go(func() {
+			_, err := f.Messages.EnqueueGuarded(ctx, tell("a1", "a2", "ping"), guard)
+			errs <- err
+		})
+	}
+	wg.Wait()
+	close(errs)
+	queued := 0
+	for err := range errs {
+		if err == nil {
+			queued++
+			continue
+		}
+		var over *state.OverLimitError
+		require.ErrorAs(t, err, &over)
+		assert.EqualValues(t, limit, over.Pair)
+	}
+	assert.Equal(t, limit, queued)
+	n, err := f.Messages.CountBetween(ctx, "a1", "a2", t0)
+	require.NoError(t, err)
+	assert.EqualValues(t, limit, n)
+
+	// The send rate alone, and no pair limit (an agent messaging the user).
+	_, err = f.Messages.EnqueueGuarded(ctx, tell("a3", state.UserParty, "hi"), &state.Guard{SentSince: t0, SentLimit: 1})
+	require.NoError(t, err)
+	_, err = f.Messages.EnqueueGuarded(ctx, tell("a3", state.UserParty, "hi again"), &state.Guard{SentSince: t0, SentLimit: 1})
+	var over *state.OverLimitError
+	require.ErrorAs(t, err, &over)
+	assert.EqualValues(t, 1, over.Sent)
+	require.ErrorIs(t, err, state.ErrOverLimit)
+	assert.Contains(t, err.Error(), "1 sent")
+
+	_, err = f.Messages.EnqueueGuarded(ctx, &state.NewMessage{From: "a3", To: state.UserParty, Kind: state.KindAsk, Body: "?"}, guard)
+	require.Error(t, err, "an ask goes through Ask")
+}
+
 func TestOnlyTheUserAnswers(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
+	f.askers(t, "a1")
 	_, err := f.Messages.Ask(ctx, &state.NewAsk{From: "a1", Question: "q?"})
 	require.NoError(t, err)
 
@@ -282,6 +332,25 @@ func TestOnlyTheUserAnswers(t *testing.T) {
 	assert.Len(t, open, 1)
 }
 
+// An ask is checked against the agent in the same write: one from an agent
+// that has ended (the manager's in-memory check came before the end) would
+// stay open for ever, since ending is what closes an agent's asks.
+func TestAnEndedAgentsAskIsRefused(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := context.Background()
+	f.createAgent(t, "a1", "1")
+	f.setState(t, "a1", state.StateDone)
+	_, err := f.Messages.Ask(ctx, &state.NewAsk{From: "a1", Question: "too late"})
+	require.ErrorIs(t, err, state.ErrEnded)
+	_, err = f.Messages.Ask(ctx, &state.NewAsk{From: "nobody", Question: "who?"})
+	require.ErrorIs(t, err, state.ErrNotFound)
+	open, err := f.Messages.OpenAsks(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, open)
+	assert.Zero(t, f.count(t, "messages"), "nothing written")
+}
+
 func TestEndingAnAgentClosesItsAsks(t *testing.T) {
 	t.Parallel()
 	for _, end := range []state.AgentState{state.StateDone, state.StateReleased} {
@@ -290,6 +359,7 @@ func TestEndingAnAgentClosesItsAsks(t *testing.T) {
 			f := newFixture(t)
 			ctx := context.Background()
 			f.createAgent(t, "a1", "1")
+			f.createAgent(t, "a2", "2")
 			_, err := f.Messages.Ask(ctx, &state.NewAsk{From: "a1", Question: "mine"})
 			require.NoError(t, err)
 			_, err = f.Messages.Ask(ctx, &state.NewAsk{From: "a2", Question: "another agent's"})

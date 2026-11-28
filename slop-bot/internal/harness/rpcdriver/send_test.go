@@ -26,6 +26,20 @@ func (c *Conversation) turnOn() bool {
 	return c.inTurn
 }
 
+// A send to a harness that has gone is refused, and opens no turn: nothing
+// would end it, and the caller (the agents' delivery) keeps the message.
+func TestASendAfterTheHarnessHasGoneIsRefused(t *testing.T) {
+	t.Parallel()
+	c := startScript(t, `echo ready`, clock.NewFake(time.Unix(0, 0)))
+	for range c.Events() {
+	}
+
+	err := c.Send(context.Background(), &harness.Message{Text: "too late"})
+
+	require.ErrorIs(t, err, errExited)
+	assert.False(t, c.turnOn())
+}
+
 // A send that fails while idle takes back the turn it opened, so a Stop
 // doesn't wait for a turn the harness never heard of; one that fails mid-turn
 // leaves the running turn alone.

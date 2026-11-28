@@ -240,10 +240,14 @@ fresh agent token, so `ask` and `done` work from inside it.
   started for it. The merge guard still applies in the TUI, except Codex's,
   which runs with approvals bypassed ([merge_guard.md](merge_guard.md)).
 
-A hand-back's resume is a start: it takes the ticket's start place, waits
-for a start already in flight for the ticket, and is bounded by the start
-timeout (2 minutes). A ticket cancelled, or a daemon stopped, mid hand-back
-ends the agent instead.
+A hand-back is a start: it takes the ticket's start place before it lets
+go of the lease, waits for a start already in flight for the ticket, and
+its resume is bounded by the start timeout (2 minutes). A ticket cancelled
+mid hand-back ends the agent instead. A hand-back that reaches a daemon
+already stopping is refused (503) and the attach keeps its lease: the
+attached CLI retries it against the next daemon, or the lease's expiry
+hands it back there. A daemon that stops during a hand-back's resume
+leaves the agent for its next start to resume.
 
 ## Transcripts and retention
 
