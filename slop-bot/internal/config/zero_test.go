@@ -84,6 +84,33 @@ func TestEffectiveSaysWhereEachValueCameFrom(t *testing.T) {
 	assert.Equal(t, Setting{Key: "user", Value: "", Source: FromDefault, Note: "the OS user"}, got["user"])
 }
 
+// A derived value says what it followed from in the case that applied.
+func TestEffectiveSaysWhichRuleDerivedAValue(t *testing.T) {
+	t.Parallel()
+	c, err := parse(t, "concurrency: {max_active: 1, urgent: {max_active: 5}}\nretention: {transcripts: 0s}\n")
+	require.NoError(t, err)
+	got := map[string]Setting{}
+	for _, s := range c.Effective() {
+		got[s.Key] = s
+	}
+	assert.Equal(t, Setting{Key: "concurrency.max_live", Value: "6", Source: Derived, Note: "max_active + urgent.max_active"},
+		got["concurrency.max_live"])
+	assert.Equal(t, Setting{Key: "retention.agents", Value: "0s", Source: Derived, Note: "kept for good, as transcripts are"},
+		got["retention.agents"])
+
+	c, err = parse(t, "concurrency: {max_live: 20}\nretention: {agents: 9000h}\nuser: ada\nbriefing_path: /b.md\n")
+	require.NoError(t, err)
+	got = map[string]Setting{}
+	for _, s := range c.Effective() {
+		got[s.Key] = s
+	}
+	assert.Equal(t, Setting{Key: "concurrency.max_live", Value: "20", Source: FromFile}, got["concurrency.max_live"],
+		"a value the file wrote isn't derived")
+	assert.Equal(t, Setting{Key: "retention.agents", Value: "9000h", Source: FromFile}, got["retention.agents"])
+	assert.Equal(t, Setting{Key: "user", Value: "ada", Source: FromFile}, got["user"])
+	assert.Equal(t, Setting{Key: "briefing_path", Value: "/b.md", Source: FromFile}, got["briefing_path"])
+}
+
 func TestEffectiveNamesWhatIsOff(t *testing.T) {
 	t.Parallel()
 	c, err := parse(t, "concurrency: {urgent: {max_active: 0}}\nagents: {ask_reminder_after: 0s}\nretention: {events: 0s}\n")

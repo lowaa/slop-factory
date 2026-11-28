@@ -230,11 +230,7 @@ func Parse(raw []byte, dir, home string) (*Config, error) {
 	if err := dec.Decode(c); err != nil && !errors.Is(err, io.EOF) {
 		return nil, fmt.Errorf("config: %w", err)
 	}
-	set, err := writtenKeys(raw)
-	if err != nil {
-		return nil, fmt.Errorf("config: %w", err)
-	}
-	c.set = set
+	c.set = writtenKeys(raw)
 	c.applyDefaults()
 	c.derive()
 	if err := c.resolvePaths(dir, home); err != nil {
@@ -248,12 +244,11 @@ func Parse(raw []byte, dir, home string) (*Config, error) {
 
 // writtenKeys lists every mapping key in raw by its dotted path
 // ("agents.nudges"): what the user wrote, whatever its value.
-func writtenKeys(raw []byte) (map[string]bool, error) {
+func writtenKeys(raw []byte) map[string]bool {
 	set := map[string]bool{}
 	var root yaml.Node
-	if err := yaml.Unmarshal(raw, &root); err != nil {
-		return nil, err
-	}
+	// raw has decoded into a Config already, so it parses.
+	_ = yaml.Unmarshal(raw, &root)
 	var walk func(n *yaml.Node, prefix string)
 	walk = func(n *yaml.Node, prefix string) {
 		switch n.Kind {
@@ -270,7 +265,7 @@ func writtenKeys(raw []byte) (map[string]bool, error) {
 		}
 	}
 	walk(&root, "")
-	return set, nil
+	return set
 }
 
 // orDefault sets *v to def unless the file wrote key.

@@ -45,6 +45,37 @@ func TestTheReportNamesWhatTheConfigTurnsOffAndDerives(t *testing.T) {
 	assert.NotContains(t, f.text(r), "agents.nudges", "a plain default isn't listed")
 }
 
+// The JSON report is every check, its level in lower case as scripts match
+// it, and whether any failed.
+func TestTheReportAsJSON(t *testing.T) {
+	t.Parallel()
+	r := &doctor.Report{Results: []doctor.Result{
+		{Group: "config", Name: "config file", Level: doctor.Pass, Detail: "/c"},
+		{Group: "platform", Name: "socket", Level: doctor.Fail, Detail: "too long", Fix: "shorten it"},
+	}}
+	assert.Equal(t, &doctor.ReportJSON{Failed: true, Skew: "the daemon is older", Results: []doctor.ResultJSON{
+		{Group: "config", Name: "config file", Level: "ok", Detail: "/c"},
+		{Group: "platform", Name: "socket", Level: "fail", Detail: "too long", Fix: "shorten it"},
+	}}, r.JSON("the daemon is older"))
+	assert.Equal(t, &doctor.ReportJSON{Results: []doctor.ResultJSON{}}, (&doctor.Report{}).JSON(""))
+}
+
+// A workspace_dir that is a file, or under one, can never hold worktrees.
+func TestAWorkspaceThatIsAFileFails(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "linux")
+	file := filepath.Join(f.home, "afile")
+	require.NoError(t, os.WriteFile(file, nil, 0o600))
+	f.config("workspace_dir: " + file + "\n")
+	res := f.result(f.run(), "repos", "workspace_dir")
+	assert.Equal(t, doctor.Fail, res.Level)
+	assert.Contains(t, res.Detail, "isn't a directory")
+
+	f.config("workspace_dir: " + filepath.Join(file, "ws") + "\n")
+	res = f.result(f.run(), "repos", "workspace_dir")
+	assert.Equal(t, doctor.Fail, res.Level, "under a file")
+}
+
 // An XDG variable the spec says to ignore is ignored out loud.
 func TestARelativeXDGVariableIsAWarning(t *testing.T) {
 	t.Parallel()
