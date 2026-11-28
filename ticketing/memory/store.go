@@ -216,13 +216,15 @@ func (s *Store) List(_ context.Context, q *tickets.Query) (*tickets.TicketPage, 
 			page.Next = tickets.PageToken(page.Tickets[len(page.Tickets)-1].ID)
 			break
 		}
-		page.Tickets = append(page.Tickets, s.view(n, false))
+		page.Tickets = append(page.Tickets, s.view(n, q.WithComments))
 	}
 	return page, nil
 }
 
 func matches(t *tickets.Ticket, q *tickets.Query) bool {
 	switch {
+	case len(q.IDs) > 0 && !slices.Contains(q.IDs, t.ID):
+		return false
 	case len(q.Statuses) > 0 && !slices.Contains(q.Statuses, t.Status):
 		return false
 	case q.Assignee != nil && t.AssigneeID != *q.Assignee:

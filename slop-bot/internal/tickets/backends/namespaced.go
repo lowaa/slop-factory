@@ -105,6 +105,21 @@ func (n *namespaced) Get(ctx context.Context, id ident.TicketID) (*tickets.Ticke
 }
 
 func (n *namespaced) List(ctx context.Context, q *tickets.Query) (*tickets.TicketPage, error) {
+	if q != nil && len(q.IDs) > 0 {
+		native := *q
+		native.IDs = nil
+		for _, id := range q.IDs {
+			if nid, ok := n.ns.Native(id); ok {
+				native.IDs = append(native.IDs, nid)
+			}
+		}
+		// Ids all of other namespaces name nothing here; passed on empty,
+		// they would be no filter at all.
+		if len(native.IDs) == 0 {
+			return &tickets.TicketPage{Tickets: []*tickets.Ticket{}}, nil
+		}
+		q = &native
+	}
 	page, err := n.inner.List(ctx, q)
 	if err != nil {
 		return nil, err

@@ -34,14 +34,14 @@ func TestCursorsArePerSystem(t *testing.T) {
 	assert.Equal(t, "abc", pos)
 }
 
-// Migration 00007 keys the ticket feed's cursor by system: local mode's,
+// Migration 00008 keys the ticket feed's cursor by system: local mode's,
 // kept under "tickets" before, moves to "local", so a daemon upgraded
 // mid-feed resumes where it was. Another system's cursor is left alone.
 func TestTheCursorMigrationKeepsLocalModesPlace(t *testing.T) {
 	t.Parallel()
 	path := t.TempDir() + "/state.db"
 	ctx := context.Background()
-	before, err := sqlitex.Open(ctx, &sqlitex.Options{Path: path, Migrations: migrationsUpTo(t, 6), Logger: discardLogger()})
+	before, err := sqlitex.Open(ctx, &sqlitex.Options{Path: path, Migrations: migrationsUpTo(t, 7), Logger: discardLogger()})
 	require.NoError(t, err)
 	old := state.New(before, newFakeClock())
 	require.NoError(t, old.Cursors.Set(ctx, "tickets", "00000000000000000042"))

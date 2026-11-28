@@ -85,7 +85,7 @@ func TestKeptWorktreesAreListedAndCleanedThroughTheCLI(t *testing.T) {
 	assert.Contains(t, e.h.ok(t, "worktrees", "clean", tk.ID, "--force"), "removed "+wt)
 	assert.NoDirExists(t, wt)
 	assert.Contains(t, e.h.ok(t, "worktrees"), "no worktrees recorded")
-	require.Equal(t, 1, e.h.run(t, "worktrees", "clean", tk.ID))
+	require.Equal(t, exitNoInput, e.h.run(t, "worktrees", "clean", tk.ID))
 	assert.Contains(t, e.h.err.String(), "no worktrees recorded")
 }
 

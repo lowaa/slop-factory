@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+
+	"github.com/lowaa/slop-factory/slop-bot/internal/platform"
 )
 
 // App is the directory name slop-bot uses under each base directory.
@@ -27,8 +29,8 @@ type Env struct {
 	Home string
 	// UID is the user's numeric id, for the /run/user fallback.
 	UID int
-	// GOOS is "linux" or "darwin".
-	GOOS string
+	// OS picks where the runtime dir falls back to.
+	OS platform.OS
 	// Stat checks a fallback runtime directory; os.Stat in production.
 	Stat func(string) (os.FileInfo, error)
 	// OwnedByUser reports whether info belongs to UID; set by the
@@ -64,6 +66,9 @@ type Paths struct {
 	State   Dir
 	Cache   Dir
 	Runtime Dir
+	// Warnings are XDG variables set to something Resolve had to ignore:
+	// `paths`, `doctor` and the daemon's log say so.
+	Warnings []string
 }
 
 // Resolve works out every base directory from env.
@@ -82,6 +87,12 @@ func Resolve(env *Env) (*Paths, error) {
 		return nil, err
 	}
 	p.Runtime = rt
+	for _, d := range []Dir{p.Config, p.Data, p.State, p.Cache, p.Runtime} {
+		if v, ok := env.Lookup(d.Var); ok && v != "" && !filepath.IsAbs(v) {
+			p.Warnings = append(p.Warnings, fmt.Sprintf("%s is %q, a relative path, which the XDG spec says to ignore: "+
+				"using %s; set it to an absolute path", d.Var, v, d.Path))
+		}
+	}
 	if n := len(p.Socket()); n > MaxSocketPath {
 		return nil, fmt.Errorf("paths: socket path %s is %d bytes, over the %d-byte limit; "+
 			"set XDG_RUNTIME_DIR to a shorter directory", p.Socket(), n, MaxSocketPath)
@@ -102,8 +113,8 @@ func runtimeDir(env *Env) (Dir, error) {
 	if v, ok := env.Lookup(name); ok && filepath.IsAbs(v) {
 		return Dir{Path: filepath.Join(v, App), Source: FromEnv, Var: name}, nil
 	}
-	switch env.GOOS {
-	case "darwin":
+	switch env.OS {
+	case platform.Darwin:
 		// Nothing sets XDG_RUNTIME_DIR on macOS. $TMPDIR is already
 		// per-user and cleared across reboots, the lifetime the spec asks
 		// for.

@@ -20,6 +20,7 @@ import (
 	sbharness "github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/registry"
+	"github.com/lowaa/slop-factory/slop-bot/internal/logx"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
 )
 
@@ -65,7 +66,7 @@ func newHarness(t *testing.T) *harness {
 		Stdout: h.out, Stderr: h.err,
 		Env: &paths.Env{
 			Lookup: func(k string) (string, bool) { v, ok := vars[k]; return v, ok },
-			Home:   home, UID: os.Getuid(), GOOS: "linux",
+			Home:   home, UID: os.Getuid(), OS: "linux",
 		},
 	}
 	// Never a real harness in tests: tickets these tests assign get a fake
@@ -111,21 +112,41 @@ func TestABrokenConfigIsReportedNotDefaulted(t *testing.T) {
 	h := newHarness(t)
 	cfg := filepath.Join(h.home, "bad.yaml")
 	require.NoError(t, os.WriteFile(cfg, []byte("workspace_dri: x\n"), 0o600))
-	assert.Equal(t, 1, h.run(t, "--config", cfg, "daemon"))
+	assert.Equal(t, exitConfig, h.run(t, "--config", cfg, "daemon"))
 	assert.Contains(t, h.err.String(), "workspace_dri")
+}
+
+// SLOP_BOT_LOG overrides log_level, so a bad one stops the daemon as a bad
+// log_level would, rather than leaving it on a level nobody chose.
+func TestTheDaemonReadsItsLogLevelFromTheEnvironment(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	lookup := h.deps.Env.Lookup
+	h.deps.Env.Lookup = func(k string) (string, bool) {
+		if k == logx.LevelEnv {
+			return "loud", true
+		}
+		return lookup(k)
+	}
+	// Cancelled, so a daemon that wrongly starts ends at once rather than
+	// running for the rest of the test.
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	assert.NotEqual(t, 0, Execute(ctx, h.deps, []string{"--config", h.config, "daemon"}))
+	assert.Contains(t, h.err.String(), `SLOP_BOT_LOG: "loud" isn't debug, info, warn or error`)
 }
 
 func TestAnExplicitMissingConfigIsAnError(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
-	assert.Equal(t, 1, h.run(t, "--config", filepath.Join(h.home, "nope.yaml"), "daemon"))
+	assert.Equal(t, exitConfig, h.run(t, "--config", filepath.Join(h.home, "nope.yaml"), "daemon"))
 	assert.Contains(t, h.err.String(), "nope.yaml")
 }
 
 func TestHealthWithoutADaemonNamesTheSocket(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
-	assert.Equal(t, 1, h.run(t, "health"))
+	assert.Equal(t, exitUnavailable, h.run(t, "health"))
 	assert.Contains(t, h.err.String(), "can't reach the slop-bot daemon at "+filepath.Join(h.runtime, "slop-bot", "slop-bot.sock"))
 }
 
@@ -187,6 +208,6 @@ func TestHealthAgainstARunningDaemon(t *testing.T) {
 func TestUnknownCommandFails(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
-	assert.Equal(t, 1, h.run(t, "frobnicate"))
+	assert.Equal(t, exitUsage, h.run(t, "frobnicate"))
 	assert.Contains(t, h.err.String(), "unknown command")
 }

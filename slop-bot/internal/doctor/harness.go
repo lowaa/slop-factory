@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
+	"github.com/lowaa/slop-factory/slop-bot/internal/execx"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/agentproc"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/registry"
 )
@@ -42,7 +43,7 @@ func (h *harnessCheck) Env() []string {
 
 // Run implements registry.Prober.
 func (h *harnessCheck) Run(ctx context.Context, c *registry.ProbeCommand) (*registry.ProbeResult, error) {
-	res, err := h.d.opts.Commands.Run(ctx, &Command{Path: h.bin, Args: c.Args, Env: h.Env(), Input: c.Input, Done: c.Done, Then: c.Then})
+	res, err := h.d.opts.Commands.Run(ctx, &execx.Command{Path: h.bin, Args: c.Args, Env: h.Env(), Input: c.Input, Done: c.Done, Then: c.Then})
 	if err != nil {
 		return nil, err
 	}

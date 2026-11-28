@@ -14,7 +14,6 @@ import (
 )
 
 func (a *app) worktreesCmd() *cobra.Command {
-	var asJSON bool
 	c := &cobra.Command{
 		Use:   "worktrees",
 		Short: "List every ticket's worktrees: whether each is kept, and why",
@@ -29,7 +28,7 @@ func (a *app) worktreesCmd() *cobra.Command {
 				return err
 			}
 			wts := *got
-			if asJSON {
+			if a.out.JSON() {
 				return printJSON(cmd.OutOrStdout(), wts)
 			}
 			if len(wts) == 0 {
@@ -42,7 +41,6 @@ func (a *app) worktreesCmd() *cobra.Command {
 			return out.err
 		},
 	}
-	c.Flags().BoolVar(&asJSON, "json", false, "print JSON")
 	c.AddCommand(a.worktreesCleanCmd())
 	return c
 }

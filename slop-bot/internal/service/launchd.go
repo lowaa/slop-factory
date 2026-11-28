@@ -8,6 +8,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/lowaa/slop-factory/slop-bot/internal/execx"
 )
 
 // Label is the launchd job label, and the plist's file name. Reverse-DNS
@@ -26,6 +28,10 @@ type launchd struct {
 func (l *launchd) UnitPath() string {
 	return filepath.Join(l.set.Home, "Library", "LaunchAgents", Label+".plist")
 }
+
+// ExpectedRuntimeDir is the runtime dir Install resolved, which the plist
+// writes as XDG_RUNTIME_DIR.
+func (l *launchd) ExpectedRuntimeDir() string { return l.set.Runtime.Path }
 
 func (l *launchd) domain() string { return "gui/" + strconv.Itoa(l.set.UID) }
 func (l *launchd) target() string { return l.domain() + "/" + Label }
@@ -160,7 +166,7 @@ func (l *launchd) Status(ctx context.Context) (*Status, error) {
 const launchctlNoSuchService = 113
 
 // print returns `launchctl print` for the job, or nil when it isn't loaded.
-func (l *launchd) print(ctx context.Context) (*Result, error) {
+func (l *launchd) print(ctx context.Context) (*execx.Result, error) {
 	res, err := l.cmd.run(ctx, "launchctl", "print", l.target())
 	if err != nil {
 		return nil, err

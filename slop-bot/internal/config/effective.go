@@ -1,0 +1,122 @@
+package config
+
+import (
+	"fmt"
+	"strconv"
+)
+
+// Source says where an effective value came from.
+type Source string
+
+const (
+	// FromFile is a value the config file wrote.
+	FromFile Source = "file"
+	// FromDefault is a key the file left out, at its default.
+	FromDefault Source = "default"
+	// Derived is a key the file left out whose value follows from others.
+	Derived Source = "derived"
+)
+
+// Setting is one effective value, as `doctor` and `status --settings`
+// print it.
+type Setting struct {
+	Key    string
+	Value  string
+	Source Source
+	// Note says what the value means when that isn't plain: a feature it
+	// turns off, or what a derived value follows from.
+	Note string
+}
+
+// Effective lists the values slop-bot runs with, outside the harness
+// tables: every default and derived value, and what each 0 turns off. It
+// reads what Parse computed, so it can't disagree with what runs.
+func (c *Config) Effective() []Setting {
+	e := &effective{c: c}
+	e.add("workspace_dir", c.WorkspaceDir, "")
+	user := ""
+	if c.User == "" {
+		user = "the OS user"
+	}
+	e.add("user", c.User, user)
+	briefing := ""
+	if c.BriefingPath == "" {
+		briefing = "none"
+	}
+	e.add("briefing_path", c.BriefingPath, briefing)
+	e.add("default_harness", c.DefaultHarness, "")
+	e.add("agents_may_set_urgent", strconv.FormatBool(*c.AgentsMaySetUrgent), "")
+	e.add("ticketing.system", c.Ticketing.System, "")
+	e.add("log_level", c.LogLevel, "")
+	e.add("concurrency.max_active", strconv.Itoa(c.Concurrency.MaxActive), "")
+	urgent := ""
+	if !c.UrgentPool() {
+		urgent = "urgent pool off: urgent tickets share the normal pool"
+	}
+	e.add("concurrency.urgent.max_active", strconv.Itoa(c.Concurrency.Urgent.MaxActive), urgent)
+	live := fmt.Sprintf("%d × max_active", DefaultLivePerActive)
+	if c.derivedMaxLive() != DefaultLivePerActive*c.Concurrency.MaxActive {
+		live = "max_active + urgent.max_active"
+	}
+	e.derived("concurrency.max_live", strconv.Itoa(c.Concurrency.MaxLive), live)
+	e.add("autonomy.enabled", strconv.FormatBool(c.Autonomy.Enabled), "")
+	e.add("autonomy.tickets_per_agent", strconv.Itoa(c.Autonomy.TicketsPerAgent), "")
+	e.out = append(e.out, Setting{Key: "autonomy.budget", Value: strconv.Itoa(c.AutonomyBudget()), Source: Derived,
+		Note: fmt.Sprintf("tickets_per_agent × %d slots", c.Slots())})
+	nudges := ""
+	if c.Agents.Nudges == 0 {
+		nudges = "stalled at the first stop without a reason"
+	}
+	e.add("agents.nudges", strconv.Itoa(c.Agents.Nudges), nudges)
+	e.duration("agents.stall_after", c.Agents.StallAfter, "stall detection off")
+	e.duration("agents.ask_reminder_after", c.Agents.AskReminderAfter, "reminders off")
+	e.duration("agents.attach_lease", c.Agents.AttachLease, "")
+	for _, r := range c.retentions() {
+		key := "retention." + r.name
+		if r.name == "agents" {
+			note := "at least retention.transcripts"
+			if *r.d == 0 {
+				note = "kept for good, as transcripts are"
+			}
+			e.derived(key, ShortDuration(r.d.D()), note)
+			continue
+		}
+		e.duration(key, *r.d, "kept for good")
+	}
+	return e.out
+}
+
+type effective struct {
+	c   *Config
+	out []Setting
+}
+
+func (e *effective) source(key string) Source {
+	if e.c.set[key] {
+		return FromFile
+	}
+	return FromDefault
+}
+
+func (e *effective) add(key, value, note string) {
+	e.out = append(e.out, Setting{Key: key, Value: value, Source: e.source(key), Note: note})
+}
+
+// derived is a key whose default follows from others: the note says how,
+// unless the file wrote it.
+func (e *effective) derived(key, value, note string) {
+	if e.c.set[key] {
+		e.out = append(e.out, Setting{Key: key, Value: value, Source: FromFile})
+		return
+	}
+	e.out = append(e.out, Setting{Key: key, Value: value, Source: Derived, Note: note})
+}
+
+// duration is a key whose 0 turns something off: off says what.
+func (e *effective) duration(key string, d Duration, off string) {
+	note := ""
+	if d == 0 {
+		note = off
+	}
+	e.add(key, ShortDuration(d.D()), note)
+}

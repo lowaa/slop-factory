@@ -19,6 +19,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/lowaa/slop-factory/go-clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 )
@@ -50,7 +51,7 @@ func (a *app) attachCmd() *cobra.Command {
 			}
 			at := &attachRun{
 				client: c, stdin: a.deps.Stdin, stdout: cmd.OutOrStdout(), stderr: cmd.ErrOrStderr(),
-				holder: newHolder(),
+				holder: newHolder(), clock: a.clock(),
 			}
 			// Not cmd's context: Ctrl-C in the TUI reaches this process too,
 			// and must not end the attach. Signals are handled in run.
@@ -72,7 +73,7 @@ func (a *app) detachCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return a.printOK(cmd, "handed back: %s", out.Outcome)
+			return a.emit(cmd, out, func(w io.Writer) error { _, err := fmt.Fprintf(w, "handed back: %s\n", out.Outcome); return err })
 		},
 	}
 }
@@ -104,9 +105,9 @@ type attachRun struct {
 	// the stream then, and that is the attach ending, not a restart to
 	// reconnect through; a hand-back retries through a restart itself.
 	ending atomic.Bool
-	// retryBase overrides retryEvery as the first wait between reconnect
-	// attempts, so tests need not sit through the production back-off.
-	retryBase time.Duration
+	// clock times the reconnect and hand-back retries, so a test drives
+	// them rather than sitting through the back-off.
+	clock clock.Clock
 }
 
 // launched tells the daemon the TUI's pid, so that if this CLI dies the
@@ -335,14 +336,11 @@ func (at *attachRun) relay(ctx context.Context, body *attachStream, out chan<- a
 // An answer refusing it is returned as the *control.APIError it is.
 func (at *attachRun) reconnect(ctx context.Context) (*attachStream, error) {
 	wait := retryEvery
-	if at.retryBase > 0 {
-		wait = at.retryBase
-	}
 	for {
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
-		case <-time.After(wait):
+		case <-clock.Or(at.clock).After(wait):
 		}
 		body, _, err := at.open(ctx, at.agent, &api.AttachRequest{Holder: at.holder, Reattach: true})
 		if err == nil || control.Refused(err) {
@@ -355,7 +353,8 @@ func (at *attachRun) reconnect(ctx context.Context) (*attachStream, error) {
 // handBack tells the daemon the TUI has exited, retrying through a daemon
 // restart for a while; past that the lease expiring hands the agent back.
 func (at *attachRun) handBack(ctx context.Context) {
-	deadline := time.Now().Add(handBackFor)
+	clk := clock.Or(at.clock)
+	deadline := clk.Now().Add(handBackFor)
 	wait := retryEvery
 	for {
 		out, err := control.Call(ctx, at.client, api.HandBackRoute, &api.HandBack{Holder: at.holder}, control.Params(at.agent))
@@ -363,11 +362,16 @@ func (at *attachRun) handBack(ctx context.Context) {
 			at.say("Handed agent %s back to slop-bot: %s.", at.agent, out.Outcome)
 			return
 		}
-		if control.Refused(err) || time.Now().After(deadline) {
+		if control.Refused(err) || !clk.Now().Before(deadline) {
 			at.say("slop-bot: handing agent %s back: %v. Its lease expiring will hand it back.", at.agent, err)
 			return
 		}
-		time.Sleep(wait)
+		select {
+		case <-clk.After(wait):
+		case <-ctx.Done():
+			at.say("slop-bot: handing agent %s back: %v. Its lease expiring will hand it back.", at.agent, ctx.Err())
+			return
+		}
 		wait = min(2*wait, retryMax)
 	}
 }

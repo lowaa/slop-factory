@@ -7,8 +7,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/doctor"
 	"github.com/lowaa/slop-factory/slop-bot/internal/doctor/doctortest"
+	"github.com/lowaa/slop-factory/slop-bot/internal/execx"
 )
 
 const (
@@ -23,7 +23,7 @@ func TestCodexServerRefusesABatchedHandshake(t *testing.T) {
 	t.Parallel()
 	c := doctortest.NewCommands()
 	c.Serve("codex app-server", doctortest.CodexServer)
-	res, err := c.Run(context.Background(), &doctor.Command{
+	res, err := c.Run(context.Background(), &execx.Command{
 		Path: "/bin/codex", Args: []string{"app-server"},
 		Input: initialize + "\nnot json\n" + initialized + "\n" + modelList + "\n",
 	})
@@ -36,7 +36,7 @@ func TestAServerThatNeverGivesTheAnswerFails(t *testing.T) {
 	t.Parallel()
 	c := doctortest.NewCommands()
 	c.Serve("codex app-server", doctortest.CodexServer)
-	_, err := c.Run(context.Background(), &doctor.Command{
+	_, err := c.Run(context.Background(), &execx.Command{
 		Path: "/bin/codex", Args: []string{"app-server"}, Input: initialize + "\n",
 		Done: func(string) bool { return false },
 	})

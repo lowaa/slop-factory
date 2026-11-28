@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
+	"github.com/lowaa/slop-factory/slop-bot/internal/platform"
 )
 
 // ErrNoServiceManager means the per-user service manager didn't answer: no
@@ -60,10 +60,10 @@ func ServicePaths(m Manager) (*paths.Paths, error) {
 
 // installedEnv is the environment the daemon under the service resolves
 // its paths in: the variables its unit or plist sets.
-func installedEnv(set *settings, goos string, env map[string]string) *paths.Env {
+func installedEnv(set *settings, goos platform.OS, env map[string]string) *paths.Env {
 	return &paths.Env{
 		Lookup: func(k string) (string, bool) { v, ok := env[k]; return v, ok },
-		Home:   set.Home, UID: set.UID, GOOS: goos,
+		Home:   set.Home, UID: set.UID, OS: goos,
 		// Only reached when the file carries no runtime dir: a unit
 		// written by hand. Never "owned", so it reports rather than
 		// guesses.
@@ -86,8 +86,8 @@ func (s *systemd) ServiceEnv() (*paths.Env, error) {
 	}
 	// The unit leaves XDG_RUNTIME_DIR to systemd, which gives the service
 	// logind's directory whatever this shell says.
-	env["XDG_RUNTIME_DIR"] = filepath.Join("/run/user", strconv.Itoa(s.set.UID))
-	return installedEnv(s.set, "linux", env), nil
+	env["XDG_RUNTIME_DIR"] = filepath.Dir(s.ExpectedRuntimeDir())
+	return installedEnv(s.set, platform.Linux, env), nil
 }
 
 // parseSystemdEnv reads the Environment= lines back, undoing systemdEnv's
@@ -140,7 +140,7 @@ func (l *launchd) ServiceEnv() (*paths.Env, error) {
 	if err != nil {
 		return nil, fmt.Errorf("service: %s: %w", l.UnitPath(), err)
 	}
-	return installedEnv(l.set, "darwin", env), nil
+	return installedEnv(l.set, platform.Darwin, env), nil
 }
 
 // plistNode is any plist element, for walking the document generically.

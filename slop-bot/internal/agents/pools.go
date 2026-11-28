@@ -9,11 +9,12 @@ type PoolUsage struct {
 	Max    int
 }
 
-// PoolUsage reports every pool's use, normal first. It counts as slotFree does.
+// PoolUsage reports every pool's use, normal first; with the urgent pool
+// off, the normal one only. It counts as slotFree does.
 func (m *Manager) PoolUsage() []PoolUsage {
-	out := []PoolUsage{
-		{Pool: state.PoolNormal, Max: m.opts.Config.Concurrency.MaxActive},
-		{Pool: state.PoolUrgent, Max: m.opts.Config.Concurrency.Urgent.MaxActive},
+	out := []PoolUsage{{Pool: state.PoolNormal, Max: m.opts.Config.Concurrency.MaxActive}}
+	if m.opts.Config.UrgentPool() {
+		out = append(out, PoolUsage{Pool: state.PoolUrgent, Max: m.opts.Config.Concurrency.Urgent.MaxActive})
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -22,7 +23,7 @@ func (m *Manager) PoolUsage() []PoolUsage {
 			continue
 		}
 		for i := range out {
-			if out[i].Pool == r.pool {
+			if out[i].Pool == m.slotPool(r.pool) {
 				out[i].Active++
 			}
 		}

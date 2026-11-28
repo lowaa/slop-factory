@@ -23,8 +23,10 @@ import (
 	"strings"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
+	"github.com/lowaa/slop-factory/slop-bot/internal/execx"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/registry"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
+	"github.com/lowaa/slop-factory/slop-bot/internal/platform"
 	"github.com/lowaa/slop-factory/slop-bot/internal/service"
 )
 
@@ -69,6 +71,33 @@ type Result struct {
 // Report is every check, in the order run.
 type Report struct {
 	Results []Result
+}
+
+// ReportJSON is a report as `doctor -o json` prints it.
+type ReportJSON struct {
+	Results []ResultJSON `json:"results"`
+	Failed  bool         `json:"failed"`
+	// Skew warns that the daemon runs another build than this CLI.
+	Skew string `json:"skew,omitempty"`
+}
+
+// ResultJSON is one check in a ReportJSON.
+type ResultJSON struct {
+	Group  string `json:"group"`
+	Name   string `json:"name"`
+	Level  string `json:"level"`
+	Detail string `json:"detail"`
+	Fix    string `json:"fix,omitempty"`
+}
+
+// JSON is r for a script, with skew, the version warning, if any.
+func (r *Report) JSON(skew string) *ReportJSON {
+	out := &ReportJSON{Results: []ResultJSON{}, Failed: r.Failed(), Skew: skew}
+	for _, res := range r.Results {
+		out.Results = append(out.Results, ResultJSON{Group: res.Group, Name: res.Name,
+			Level: strings.ToLower(res.Level.String()), Detail: res.Detail, Fix: res.Fix})
+	}
+	return out
 }
 
 // Failed reports whether any check failed.
@@ -129,7 +158,7 @@ func plural(n int, word string) string {
 // Options are what the checks look at. Everything outside the process comes
 // through them, so tests run every check against fakes and a temp home.
 type Options struct {
-	GOOS string
+	OS platform.OS
 	// Lookup reads the environment the CLI runs in: API keys, for the
 	// harnesses that may use one.
 	Lookup func(string) (string, bool)
@@ -148,7 +177,7 @@ type Options struct {
 	ConfigErr     error
 	// Service is nil when the OS has no service manager.
 	Service  service.Manager
-	Commands Commands
+	Commands execx.Runner
 	// Installing is set by `slop-bot install`, which is about to write the
 	// default briefing and (re)install the service: neither is missing yet.
 	Installing bool
@@ -214,15 +243,15 @@ func (d *Doctor) env(name string) bool {
 }
 
 // run runs a probe found on PATH; the fake keys on the binary's name.
-func (d *Doctor) run(ctx context.Context, path string, args ...string) (*service.Result, error) {
-	return d.opts.Commands.Run(ctx, &Command{Path: path, Args: args})
+func (d *Doctor) run(ctx context.Context, path string, args ...string) (*execx.Result, error) {
+	return d.opts.Commands.Run(ctx, &execx.Command{Path: path, Args: args})
 }
 
 // hint is a fix that differs by OS.
 type hint struct{ linux, darwin string }
 
 func (d *Doctor) forOS(h hint) string {
-	if d.opts.GOOS == "darwin" {
+	if d.opts.OS.HasLaunchd() {
 		return h.darwin
 	}
 	return h.linux

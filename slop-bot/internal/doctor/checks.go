@@ -13,6 +13,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/versions"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
+	"github.com/lowaa/slop-factory/slop-bot/internal/platform"
 	"github.com/lowaa/slop-factory/slop-bot/internal/service"
 	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
 )
@@ -37,6 +38,30 @@ func (d *Doctor) checkConfig() {
 		d.add(g, "config file", Pass, o.ConfigFile, "")
 	}
 	d.checkBriefing(o.Config.BriefingPath)
+	d.checkSettings(o.Config)
+}
+
+// checkSettings lists what the config doesn't say outright: the values
+// derived from others, and what each 0 turns off. They aren't problems,
+// so they pass, but the report is where a user looks for "why is that".
+func (d *Doctor) checkSettings(cfg *config.Config) {
+	const g = "settings"
+	for _, s := range cfg.Effective() {
+		if s.Source != config.Derived && s.Note == "" {
+			continue
+		}
+		detail := s.Value
+		if detail == "" {
+			detail = "-"
+		}
+		switch {
+		case s.Source == config.Derived:
+			detail += " (derived: " + s.Note + ")"
+		case s.Note != "":
+			detail += " (" + s.Note + ")"
+		}
+		d.add(g, s.Key, Pass, detail, "")
+	}
 }
 
 // checkBriefing fails a briefing that is set but unreadable: the daemon
@@ -254,10 +279,13 @@ func (d *Doctor) checkPlatform(ctx context.Context) {
 		return
 	}
 	d.add(g, "runtime dir", Pass, fmt.Sprintf("%s (%s)", o.Paths.Runtime.Path, source(o.Paths.Runtime)), "")
+	for _, w := range o.Paths.Warnings {
+		d.add(g, "XDG variable", Warn, w, "export it as an absolute path in your shell profile, then re-run `slop-bot install`")
+	}
 	d.add(g, "socket", Pass, fmt.Sprintf("%s (%d of %d bytes)", o.Paths.Socket(), len(o.Paths.Socket()),
 		paths.MaxSocketPath), "")
 	if o.Service == nil {
-		d.add(g, "service manager", Fail, "slop-bot has no service manager for "+o.GOOS+" (Linux: systemd, macOS: launchd)",
+		d.add(g, "service manager", Fail, "slop-bot has no service manager for "+string(o.OS)+" (Linux: systemd, macOS: launchd)",
 			"run `slop-bot daemon` yourself, under whatever keeps it running")
 		return
 	}
@@ -335,7 +363,7 @@ func (d *Doctor) checkService(st *service.Status) {
 	}
 	for _, m := range mm {
 		d.add(g, "service paths", Warn, fmt.Sprintf("%s: this shell resolves %s, the service %s", m.What, m.CLI, m.Service),
-			MismatchFix(o.GOOS, m))
+			MismatchFix(o.OS, m))
 	}
 }
 
@@ -358,8 +386,8 @@ func (d *Doctor) checkServicePATH() {
 }
 
 // MismatchFix is what to do when this shell and the service disagree on m.
-func MismatchFix(goos string, m service.Mismatch) string {
-	if goos == "linux" && m.What == "control socket" {
+func MismatchFix(goos platform.OS, m service.Mismatch) string {
+	if goos.HasSystemd() && m.What == "control socket" {
 		// The unit doesn't carry XDG_RUNTIME_DIR, so re-installing can't
 		// move the service's socket: the shell has to move.
 		return "systemd always gives the service logind's runtime dir: export XDG_RUNTIME_DIR=" +

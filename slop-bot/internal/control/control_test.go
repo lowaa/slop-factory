@@ -252,6 +252,21 @@ func TestAnUnknownErrorIsAGeneric500(t *testing.T) {
 	assert.Contains(t, ts.logs.String(), "request_id="+apiErr.RequestID)
 }
 
+// Every refusal is in the daemon's log too, under the request id the
+// client was given, so "why did that fail" can be answered from the log.
+func TestARefusalIsLoggedUnderItsRequestID(t *testing.T) {
+	t.Parallel()
+	ts := serve(t, tokens{})
+	_, err := Call(context.Background(), ts.client(""), failRoute, nil, Params("locked"))
+	var apiErr *APIError
+	require.ErrorAs(t, err, &apiErr)
+	logs := ts.logs.String()
+	assert.Contains(t, logs, "level=INFO msg=\"control: request refused\"")
+	assert.Contains(t, logs, "request_id="+apiErr.RequestID)
+	assert.Contains(t, logs, "status=409 code=locked")
+	assert.Contains(t, logs, `route="GET /fail/{what}"`)
+}
+
 func TestABodyRoundTripsWithTheRoutesStatus(t *testing.T) {
 	t.Parallel()
 	ts := serve(t, tokens{})

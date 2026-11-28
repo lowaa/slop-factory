@@ -1,4 +1,4 @@
-// Package servicetest has a fake service.Runner, so tests drive a Manager
+// Package servicetest has a fake execx.Runner, so tests drive a Manager
 // without touching the real systemd or launchd.
 package servicetest
 
@@ -7,7 +7,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/service"
+	"github.com/lowaa/slop-factory/slop-bot/internal/execx"
 )
 
 // Runner records every command and answers with what the test set. A
@@ -20,7 +20,7 @@ type Runner struct {
 }
 
 type answer struct {
-	res *service.Result
+	res *execx.Result
 	err error
 }
 
@@ -28,7 +28,7 @@ type answer struct {
 func NewRunner() *Runner { return &Runner{answers: map[string]answer{}} }
 
 // Answer sets what the command line (name and args, space-joined) returns.
-func (r *Runner) Answer(cmdline string, res *service.Result) {
+func (r *Runner) Answer(cmdline string, res *execx.Result) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.answers[cmdline] = answer{res: res}
@@ -42,14 +42,14 @@ func (r *Runner) Fail(cmdline string, err error) {
 }
 
 // Run records the call and returns its answer.
-func (r *Runner) Run(_ context.Context, name string, args ...string) (*service.Result, error) {
-	cmdline := strings.Join(append([]string{name}, args...), " ")
+func (r *Runner) Run(_ context.Context, c *execx.Command) (*execx.Result, error) {
+	cmdline := strings.Join(append([]string{c.Path}, c.Args...), " ")
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.calls = append(r.calls, cmdline)
 	a, ok := r.answers[cmdline]
 	if !ok {
-		return &service.Result{}, nil
+		return &execx.Result{}, nil
 	}
 	if a.err != nil {
 		return nil, a.err
@@ -57,6 +57,9 @@ func (r *Runner) Run(_ context.Context, name string, args ...string) (*service.R
 	res := *a.res
 	return &res, nil
 }
+
+// LookPath finds every command: the fake has no PATH to search.
+func (r *Runner) LookPath(file string) (string, error) { return file, nil }
 
 // Calls returns the command lines run so far, in order.
 func (r *Runner) Calls() []string {

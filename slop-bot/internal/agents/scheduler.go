@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
 	"github.com/lowaa/slop-factory/ticketing/ident"
@@ -73,7 +74,7 @@ const (
 
 // EventSyncFailed is a ticket whose agent couldn't be brought in step with
 // it, to be tried again.
-const EventSyncFailed = "ticket.sync_failed"
+const EventSyncFailed = string(api.EventSyncFailed)
 
 // syncState is the scheduler goroutine's own record of the feed: tickets
 // still to sync, those whose sync failed and wait for their retry, and the
@@ -160,7 +161,7 @@ func (m *Manager) syncPending(ctx context.Context, s *syncState) {
 	}
 	for id, err := range failed {
 		m.opts.Logger.Warn("agents: keeping an agent in step with its ticket", "ticket", id, "err", err, "retry_in", s.backoff)
-		m.event(ctx, EventSyncFailed, "", id, map[string]string{"error": err.Error(), "retry_in": s.backoff.String()})
+		m.event(ctx, EventSyncFailed, "", id, &api.SyncFailedPayload{Error: err.Error(), RetryIn: s.backoff.String()})
 	}
 }
 
@@ -367,7 +368,7 @@ func (m *Manager) evaluate(ctx context.Context) {
 	}
 	for _, t := range m.eligible(ctx) {
 		pool := state.PoolNormal
-		if t.Urgent {
+		if t.Urgent && m.opts.Config.UrgentPool() {
 			pool = state.PoolUrgent
 		}
 		// New work never jumps an agent already queued for a slot, even
@@ -470,22 +471,34 @@ func (m *Manager) admitsLocked(pool state.Pool) bool {
 // until it settles). An agent being started holds a slot. Call it holding
 // mu.
 func (m *Manager) slotFreeLocked(pool state.Pool, except ident.AgentID, exceptTicket ident.TicketID) bool {
+	pool = m.slotPool(pool)
 	limit := m.opts.Config.Concurrency.MaxActive
 	if pool == state.PoolUrgent {
 		limit = m.opts.Config.Concurrency.Urgent.MaxActive
 	}
 	n := 0
 	for ticket, p := range m.starting {
-		if p == pool && (exceptTicket == "" || ticket != exceptTicket) {
+		if m.slotPool(p) == pool && (exceptTicket == "" || ticket != exceptTicket) {
 			n++
 		}
 	}
 	for id, r := range m.runners {
-		if id != except && r.pool == pool && r.active() {
+		if id != except && m.slotPool(r.pool) == pool && r.active() {
 			n++
 		}
 	}
 	return n < limit
+}
+
+// slotPool is the pool whose slots an agent of pool takes. With the urgent
+// pool off (urgent.max_active: 0) that is the normal one, for an agent
+// recorded as urgent before the config changed too, which would otherwise
+// wait for a slot that can never free.
+func (m *Manager) slotPool(pool state.Pool) state.Pool {
+	if pool == state.PoolUrgent && !m.opts.Config.UrgentPool() {
+		return state.PoolNormal
+	}
+	return pool
 }
 
 // takeSlot claims a slot for an idle agent about to take a turn, as one

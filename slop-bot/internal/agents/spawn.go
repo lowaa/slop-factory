@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agentspec"
+	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/briefing"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
@@ -120,7 +121,7 @@ func (m *Manager) spawnAgent(ctx context.Context, t *tickets.Ticket, pool state.
 		}
 		return err
 	}
-	m.event(ctx, EventSpawned, id, t.ID, map[string]string{"harness": spec.Harness, "driver": h.Driver()})
+	m.event(ctx, EventSpawned, id, t.ID, &api.SpawnedPayload{Harness: spec.Harness, Driver: h.Driver()})
 	if err := m.kickOff(ctx, r, t); err != nil {
 		m.abortStart(ctx, r, t, err)
 		return err
@@ -170,7 +171,7 @@ func (m *Manager) misconfigure(ctx context.Context, t *tickets.Ticket, cause err
 	if _, err := m.opts.Tickets.Release(ctx, ident.UserPrincipal(), t.ID, m.opts.Machine); err != nil {
 		m.opts.Logger.Warn("agents: releasing a misconfigured ticket's claim", "ticket", t.ID, "err", err)
 	}
-	m.event(ctx, EventMisconfigure, "", t.ID, map[string]string{"error": cause.Error()})
+	m.event(ctx, EventMisconfigure, "", t.ID, &api.ErrorPayload{Error: cause.Error()})
 	m.tellUser(ctx, "", fmt.Sprintf("ticket %s won't be scheduled: %v. Fix it with `slop-bot ticket set %s ...`, "+
 		"then `slop-bot ticket set %s --status preparing`.", t.ID, cause, t.ID, t.ID))
 	return fmt.Errorf("%w: ticket %s: %w", errMisconfigured, t.ID, cause)
@@ -184,7 +185,7 @@ func (m *Manager) misconfigure(ctx context.Context, t *tickets.Ticket, cause err
 func (m *Manager) failStart(ctx context.Context, id ident.AgentID, t *tickets.Ticket, cause error) {
 	stopped := m.base.Err() != nil
 	ctx = context.WithoutCancel(ctx)
-	m.event(ctx, EventSpawnFailed, id, t.ID, map[string]string{"error": cause.Error()})
+	m.event(ctx, EventSpawnFailed, id, t.ID, &api.ErrorPayload{Error: cause.Error()})
 	a, err := m.opts.State.Agents.Get(ctx, id)
 	if err != nil {
 		m.opts.Logger.Warn("agents: reading an agent that failed to start", "agent", id, "err", err)
@@ -295,7 +296,7 @@ func (m *Manager) endRecord(ctx context.Context, a *state.Agent, st state.AgentS
 	if st == state.StateReleased {
 		typ = EventReleased
 	}
-	m.event(ctx, typ, a.ID, a.Ticket, map[string]string{"reason": reason})
+	m.event(ctx, typ, a.ID, a.Ticket, &api.EndedPayload{Reason: reason})
 	m.forget(a.ID)
 }
 
@@ -626,7 +627,7 @@ func (m *Manager) resume(ctx context.Context, a *state.Agent, note string) error
 		r.adoptedSession = true
 		r.mu.Unlock()
 	}
-	m.event(ctx, EventResumed, a.ID, a.Ticket, map[string]bool{"adopted": adopted})
+	m.event(ctx, EventResumed, a.ID, a.Ticket, &api.ResumedPayload{Adopted: adopted})
 	switch {
 	case adopted && cutShort:
 		r.m.enqueueNotice(ctx, r, adoptedNote)

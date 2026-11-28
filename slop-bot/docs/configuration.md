@@ -4,8 +4,8 @@ slop-bot reads one YAML file, `slop-bot-config.yaml`. `slop-bot install`
 writes a commented default where there is none, and never overwrites it.
 `--config <path>` on any command points at another file. The file `install` writes sets only
 `workspace_dir`, `briefing_path`, `default_harness`, `harnesses`, `repos` and
-`doctor`, and lists `user`, `concurrency` and `autonomy` as comments to
-uncomment. Run `slop-bot doctor` after an edit, and restart the service (`slop-bot service install`,
+`doctor`, and lists `user`, `concurrency`, `autonomy`, `agents` and
+`log_level` as comments to uncomment, showing their defaults. Run `slop-bot doctor` after an edit, and restart the service (`slop-bot service install`,
 or `slop-bot install`) for the daemon to pick it up.
 
 The loader is strict:
@@ -16,10 +16,21 @@ The loader is strict:
   the config file's directory, not the daemon's working directory
 - every key is optional, and a missing file at the default location means
   all defaults (an explicit `--config` that doesn't exist is an error)
+- a key left out takes its default; a key written with `0` (or `0s`) means
+  0. Where 0 turns something off, the table says what (`agents.stall_after:
+  0s` turns stall detection off); where 0 can't work (`concurrency.max_active:
+  0`) it is an error, never silently the default
+- the daemon also checks, when it starts, that `briefing_path` is a file it
+  can read, and refuses to start otherwise: no agent could start without it
 
-Source checked against: `internal/config/config.go`: the `Config` struct's
-`yaml` tags (the key table lists every one), and the `applyDefaults` and
-`validate` functions. Re-check the table when that file changes.
+`slop-bot doctor` prints the values that follow from others (`max_live`,
+`retention.agents`, the autonomy budget) and what each `0` turns off, under
+"settings"; `slop-bot status --settings` prints every value the running
+daemon uses, and where it came from (the file, a default, or derived).
+
+Source checked against: `internal/config/config.go` and `effective.go`. The
+key table is checked by `internal/config/docs_test.go`: it must list every
+key the loader takes, and state the defaults the code applies.
 
 ## Keys
 
@@ -27,9 +38,10 @@ Durations are Go duration strings: `15m`, `24h`, `720h`.
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `workspace_dir` | path | `~/slop-bot/workspace` | Where ticket worktrees are created, as `t<ticket>-<repo>`. A ticket id is spelt as it is in lowercase letters and digits, any other character (uppercase too) as `_` and two hex digits: `PROJ-1` is `t_50_52_4f_4a_2d1-<repo>`. `uninstall` never deletes it. |
-| `user` | string | the OS user name (when blank) | Who slop-bot runs for. Tickets assigned to this id are its agents' to work. |
+| `workspace_dir` | path | `~/slop-bot/workspace` | Where ticket worktrees are created, as `t<ticket>-<repo>`. A ticket id is spelt as it is in lowercase letters and digits, any other character (uppercase too) as `_` and two hex digits: `PROJ-1` is `t_50_52_4f_4a_2d1-<repo>`. `uninstall` never deletes it. Must not be inside a repo's checkout. |
+| `user` | string | the OS user name (when blank) | Who slop-bot runs for. Tickets assigned to this id are its agents' to work. No spaces, and not `me`, which `ticket assign` uses to mean this user. |
 | `briefing_path` | path | none | Your own briefing, appended to slop-bot's built-in one for every agent. Empty means none. See [concepts](concepts.md#the-briefing). `install` writes a stub at `~/.config/slop-bot/briefing.md` (in the config directory) and names it here. |
+| `log_level` | string | `info` | The daemon's log level: `debug`, `info`, `warn` or `error`. The `SLOP_BOT_LOG` environment variable, set to one of those, overrides it for one run of the daemon. |
 | `default_harness` | string | `claude-code` | The harness a ticket with no `--harness` runs on. Must be listed under `harnesses`. |
 | `agents_may_set_urgent` | bool | `true` | Whether an agent may file a ticket as urgent (with a required reason). The user always may. |
 | `ticketing.system` | string | `local` | The ticket store: `local`, or `slop-tickets`, which this build has no client for yet (the daemon refuses to start, saying so). Local needs no settings of its own. |
@@ -37,11 +49,11 @@ Durations are Go duration strings: `15m`, `24h`, `720h`.
 | `ticketing.slop-tickets.tenant` | string | none | The tenant's slug: lowercase letters and digits, `-` between runs, at most 21. It namespaces the tenant's ticket ids here (`st-<tenant>:<id>`), in state, worktree and branch names, so it can't change once used. |
 | `ticketing.slop-tickets.credentials` | path | none | The file holding the credential bound to this user and machine. The credential itself never goes in this file. |
 | `repos[].name` | string | none | The repo's name in the lookup, and part of its worktree directory name. A letter or digit first, then letters, digits, `.`, `_` or `-`; no `..`; at most 100 characters; unique. |
-| `repos[].path` | path | none | The repo's checkout on this machine. Required. |
+| `repos[].path` | path | none | The repo's checkout on this machine. Required, and unique: two names for one checkout are refused. |
 | `repos[].git_remote` | string | none | Accepted and kept, but nothing reads it yet (reserved for multi-machine use). |
 | `concurrency.max_active` | int | `4` | Agents in a turn at once, in the normal pool. At least 1. |
-| `concurrency.max_live` | int | the larger of `3 * max_active` and `max_active + urgent.max_active` | Cap on live harness processes, working or waiting. At the cap, a start stops (parks) the longest-waiting idle agent, which is resumed when it next has work; see [slots](concepts.md#slots). Must be at least `max_active + urgent.max_active`. |
-| `concurrency.urgent.max_active` | int | `1` | Agents in a turn at once, in the urgent pool. At least 1. |
+| `concurrency.max_live` | int | derived: the larger of `3 * max_active` and `max_active + urgent.max_active` | Cap on live harness processes, working or waiting. At the cap, a start stops (parks) the longest-waiting idle agent, which is resumed when it next has work; see [slots](concepts.md#slots). Must be at least `max_active + urgent.max_active`. |
+| `concurrency.urgent.max_active` | int | `1` | Agents in a turn at once, in the urgent pool. `0` turns the urgent pool off: urgent tickets then run in the normal pool, and `status` shows no urgent pool. |
 | `autonomy.enabled` | bool | `false` | Whether tickets that agents file are worked without a person. `slop-bot autonomy on\|off` overrides it at runtime and persists. |
 | `autonomy.tickets_per_agent` | int | `10` | Budget of outstanding agent-filed tickets, per agent slot (`max_active + urgent.max_active`). At least 1. |
 | `harnesses.<name>.driver` | string | the harness's only driver | One of the drivers below. |
@@ -49,15 +61,15 @@ Durations are Go duration strings: `15m`, `24h`, `720h`.
 | `harnesses.<name>.permissive` | bool | `true` | Run the harness without permission prompts. Nobody watches a headless agent's dialogs. pi has no permission prompts, so `false` is refused for it. For Codex, `false` also turns off the merge guard, which works through the approvals a permissive agent answers ([merge_guard.md](merge_guard.md)). |
 | `harnesses.<name>.model` | string | blank | The model for agents whose ticket names none. Blank leaves it to the harness; pi's adapter then picks a known-good one and `doctor` warns. |
 | `harnesses.<name>.limit_threshold` | number | `95` | Percent of the plan's allowance at which no new agent starts on this harness until the window resets. Above 0, up to 100. See [plan-limit holds](concepts.md#plan-limit-holds). |
-| `agents.nudges` | int | `3` | How many times an agent that stops without a reason is nudged before it is stalled. At least 1. |
-| `agents.stall_after` | duration | `15m` | How long a working agent may go without an event before it is stalled. |
+| `agents.nudges` | int | `3` | How many times an agent that stops without a reason is nudged before it is stalled. `0` stalls it at its first such stop. |
+| `agents.stall_after` | duration | `15m` | How long a working agent may go without an event before it is stalled. `0s` turns stall detection off. Not negative. |
 | `agents.attach_lease` | duration | `30s` | How long an attach outlives its CLI's last heartbeat. Past it, the agent is handed back. Across a daemon restart, the attached CLI has this long to reconnect. At least 1s. See [attach](concepts.md#attach-and-hand-back). |
-| `agents.ask_reminder_after` | duration | `24h` | How long an `ask` may go unanswered before you are reminded of it, once per ask, in your inbox. Not negative. |
-| `retention.transcripts` | duration | `720h` (30 days) | How long a retained transcript is kept after its agent ends. |
+| `agents.ask_reminder_after` | duration | `24h` | How long an `ask` may go unanswered before you are reminded of it, once per ask, in your inbox. `0s` turns reminders off. Not negative. |
+| `retention.transcripts` | duration | `720h` (30 days) | How long a retained transcript is kept after its agent ends. For every `retention.*` key, `0s` keeps them for good; negative is an error. |
 | `retention.events` | duration | `720h` (30 days) | How long the event log keeps events. |
 | `retention.state_changes` | duration | `720h` (30 days) | How long agents' state history is kept. |
 | `retention.messages` | duration | `720h` (30 days) | How long a message is kept once delivered or read. Queued messages, and open asks, are kept however old. |
-| `retention.agents` | duration | the larger of `2160h` (90 days) and `retention.transcripts` | How long an ended agent's record is kept, with its worktree list and history. Keep it at least `retention.transcripts`, so a retained transcript can still be found by its ticket's id. An agent released to a person (`attach --no-resume`) is kept for good: its record keeps new agents off the ticket. So is one whose worktrees couldn't be cleaned up: slop-bot's own cleanup forgets each worktree it removes, but one you remove by hand stays recorded, and keeps its agent for good. |
+| `retention.agents` | duration | derived: the larger of `2160h` (90 days) and `retention.transcripts` (for good when transcripts are) | How long an ended agent's record is kept, with its worktree list and history. Must be at least `retention.transcripts` (an error otherwise), so a retained transcript can still be found by its ticket's id. An agent released to a person (`attach --no-resume`) is kept for good: its record keeps new agents off the ticket. So is one whose worktrees couldn't be cleaned up: slop-bot's own cleanup forgets each worktree it removes, but one you remove by hand stays recorded, and keeps its agent for good. |
 | `doctor.require` | list of strings | empty | Binaries your workflow needs on `PATH` (`gh`, linters). slop-bot doesn't use them, but its agents will; `doctor` fails when one is missing. Entries must not be blank. |
 
 If `harnesses` is empty, it holds just the default harness with all
@@ -130,7 +142,9 @@ doctor:
 ## Where slop-bot keeps its files
 
 `slop-bot paths` prints these, resolved for this shell. Each XDG variable is
-honoured when set to an absolute path; otherwise the default applies.
+honoured when set to an absolute path; otherwise the default applies. The
+XDG spec says a relative value is invalid and must be ignored: slop-bot
+ignores it, and `paths`, `doctor` and the daemon's log warn that it did.
 
 | What | Default | Variable |
 | --- | --- | --- |

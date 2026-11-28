@@ -98,7 +98,7 @@ func TestTheRetentionSweepPrunesStateChangesMessagesAndAgents(t *testing.T) {
 	dir := t.TempDir()
 	ctx := context.Background()
 	clk := clock.NewFake(time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC))
-	cfg, err := config.Parse([]byte("retention: {state_changes: 1h, messages: 2h, agents: 3h}\n"), dir, dir)
+	cfg, err := config.Parse([]byte("retention: {transcripts: 1h, state_changes: 1h, messages: 2h, agents: 3h}\n"), dir, dir)
 	require.NoError(t, err)
 	st, err := state.Open(ctx, &state.Options{Path: filepath.Join(dir, "state.db"), Logger: slog.New(slog.DiscardHandler), Clock: clk})
 	require.NoError(t, err)
@@ -156,4 +156,44 @@ func TestTheRetentionSweepPrunesStateChangesMessagesAndAgents(t *testing.T) {
 	assert.True(t, taken, "a person's take-over still keeps new agents off ticket 2")
 	_, err = st.Agents.Get(ctx, "t4-live")
 	require.NoError(t, err)
+}
+
+// A retention of 0 keeps that record for good: the sweep leaves it however
+// old it gets.
+func TestARetentionOfZeroKeepsForGood(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	ctx := context.Background()
+	clk := clock.NewFake(time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC))
+	cfg, err := config.Parse([]byte("retention: {transcripts: 0s, events: 0s, state_changes: 0s, messages: 0s}\n"), dir, dir)
+	require.NoError(t, err)
+	st, err := state.Open(ctx, &state.Options{Path: filepath.Join(dir, "state.db"), Logger: slog.New(slog.DiscardHandler), Clock: clk})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = st.Close() })
+	archive, err := store.NewArchive(&store.ArchiveOptions{Dir: filepath.Join(dir, "t"), Index: st.Transcripts, Retain: cfg.Retention.Transcripts.D(), Clock: clk})
+	require.NoError(t, err)
+	b := openTickets(t, cfg, dir, clk)
+	d := &Daemon{opts: &Options{Config: cfg, Clock: clk}, state: st, archive: archive, backend: b, tickets: b.System}
+
+	_, err = st.Agents.Create(ctx, &state.NewAgent{ID: "t1-done", Ticket: "1", Harness: "claude-code", Driver: "stream-json",
+		Pool: state.PoolNormal, State: state.StateStarting, TokenHash: control.HashToken("t1-done")})
+	require.NoError(t, err)
+	_, err = st.Agents.SetState(ctx, &state.Transition{Agent: "t1-done", To: state.StateDone})
+	require.NoError(t, err)
+	_, err = st.Events.Append(ctx, &state.NewEvent{Type: "harness.text", Agent: "t1-done"})
+	require.NoError(t, err)
+	require.NoError(t, archive.Keep(ctx, "t1-done", "1", []transcript.Entry{{Kind: transcript.User, Text: "hi"}}))
+
+	clk.Advance(100 * 365 * 24 * time.Hour)
+	require.NoError(t, d.sweep(ctx))
+	evs, err := st.Events.ReadAfter(ctx, 0, 0)
+	require.NoError(t, err)
+	assert.Len(t, evs, 1, "events kept for good")
+	hist, err := st.Agents.History(ctx, "t1-done")
+	require.NoError(t, err)
+	assert.NotEmpty(t, hist, "state history kept for good")
+	_, err = st.Agents.Get(ctx, "t1-done")
+	require.NoError(t, err, "the agent's record outlasts its transcript, which is kept for good")
+	_, err = archive.Load(ctx, "t1-done")
+	require.NoError(t, err, "the transcript is kept for good")
 }

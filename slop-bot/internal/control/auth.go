@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/lowaa/slop-factory/slop-bot/internal/logx"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
@@ -79,6 +80,8 @@ func Authenticate(resolver TokenResolver, logger *slog.Logger, next http.Handler
 		case errors.Is(err, ErrUnknownToken) || (err == nil && (!p.Valid() || p.IsUser())):
 			id := newRequestID()
 			w.Header().Set(RequestIDHeader, id)
+			logger.Info("control: request refused", logx.Route, r.Method+" "+r.URL.Path, logx.RequestID, id,
+				logx.Status, unknownTokenCode.Status, logx.Code, unknownTokenCode.Code)
 			writeError(w, &unknownTokenCode, ErrUnknownToken.Error(), id)
 			return
 		case err != nil:
@@ -86,7 +89,7 @@ func Authenticate(resolver TokenResolver, logger *slog.Logger, next http.Handler
 			// take their offline path over a passing database error.
 			id := newRequestID()
 			w.Header().Set(RequestIDHeader, id)
-			logger.Warn("control: looking up an agent token", "request_id", id, "err", err)
+			logger.Warn("control: looking up an agent token", logx.RequestID, id, logx.Err, err)
 			writeError(w, &lookupFailedCode, errLookupFailed.Error(), id)
 			return
 		}

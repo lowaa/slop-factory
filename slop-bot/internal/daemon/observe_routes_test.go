@@ -1,12 +1,17 @@
 package daemon
 
 import (
+	"context"
+	"io"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
+	"github.com/lowaa/slop-factory/slop-bot/internal/api"
+	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/transcript"
 	"github.com/lowaa/slop-factory/ticketing/ident"
@@ -63,5 +68,48 @@ func TestAReleaseEndsAWatch(t *testing.T) {
 	t.Parallel()
 	released := &state.Event{Type: state.EventType(agents.EventReleased), Agent: "t1-aaaaaa", Payload: []byte(`{"reason":"its harness died 4 times in a row"}`)}
 	assert.True(t, endsAgent(released))
-	assert.True(t, watched(released), "watch shows why it ended")
+}
+
+// A watch is everything the log says about the agent and its ticket, so
+// the event that explains a stuck agent (a held or refused ticket, a park,
+// a refused merge) is in it; other agents' and other tickets' aren't.
+func TestAWatchStreamsEverythingAboutItsAgentAndTicket(t *testing.T) {
+	t.Parallel()
+	p := testPaths(t)
+	d := newDaemon(t, p)
+	run(t, d, p)
+	ctx := context.Background()
+	_, err := d.state.Agents.Create(ctx, &state.NewAgent{
+		ID: "t1-aaaaaa", Ticket: "1", Harness: "claude-code", Driver: "stream-json",
+		Pool: state.PoolNormal, State: state.StateWorking, TokenHash: control.HashToken("unused"),
+	})
+	require.NoError(t, err)
+	s, err := control.OpenStream(ctx, userClient(p), api.WatchRoute, nil, control.Params("t1-aaaaaa"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = s.Close() })
+	first, err := s.Next()
+	require.NoError(t, err)
+	require.Equal(t, api.EventWatchStarted, first.Type)
+
+	for _, e := range []*state.NewEvent{
+		{Type: state.EventType(api.EventHeld), Ticket: "1"},
+		{Type: state.EventType(api.EventHeld), Ticket: "2"},
+		{Type: state.EventType(api.EventParked), Agent: "t2-bbbbbb", Ticket: "2"},
+		{Type: state.EventType(api.EventParked), Agent: "t1-aaaaaa", Ticket: "1"},
+		{Type: state.EventType(api.EventMergeRefused), Agent: "t1-aaaaaa", Ticket: "1"},
+		{Type: state.EventType(api.EventFinished), Agent: "t1-aaaaaa", Ticket: "1"},
+	} {
+		_, err := d.state.Events.Append(ctx, e)
+		require.NoError(t, err)
+	}
+	var got []api.EventType
+	for {
+		ev, err := s.Next()
+		if err != nil {
+			require.ErrorIs(t, err, io.EOF)
+			break
+		}
+		got = append(got, ev.Type)
+	}
+	assert.Equal(t, []api.EventType{api.EventHeld, api.EventParked, api.EventMergeRefused, api.EventFinished}, got)
 }

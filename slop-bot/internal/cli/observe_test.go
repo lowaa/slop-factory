@@ -119,7 +119,7 @@ func TestTranscriptAndWatchFollowAnAgentToItsEnd(t *testing.T) {
 		argv := []string{"/usr/bin/env", fakeReexec + "=", cliReexec + "=1", e.self, verb, tk.ID}
 		r, err := s.Do(e.ctx(), fake.Command{Cmd: fake.CmdRun, Argv: argv})
 		require.NoError(t, err)
-		assert.Equal(t, 1, r.Code, verb)
+		assert.Equal(t, exitNoPerm, r.Code, verb)
 		assert.Contains(t, r.Stderr, "only the user", verb)
 	}
 
@@ -150,7 +150,7 @@ func TestTranscriptAndWatchFollowAnAgentToItsEnd(t *testing.T) {
 	assert.Contains(t, e.h.ok(t, "transcript", tk.ID, "--tail", "1"), "assistant: all green")
 	assert.Contains(t, e.h.ok(t, "watch", agent), "it has ended")
 
-	assert.Equal(t, 1, e.h.run(t, "transcript", "nobody"))
+	assert.Equal(t, exitNoInput, e.h.run(t, "transcript", "nobody"))
 	assert.Contains(t, e.h.err.String(), "no agent")
 }
 

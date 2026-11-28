@@ -99,7 +99,7 @@ type TicketingSystem interface {
 	Get(ctx context.Context, id ident.TicketID) (*Ticket, error)
 	// List returns a page of the tickets matching q (all of them when q is
 	// nil), in creation order; ListAll reads every page. Their Comments
-	// are left nil: Get a ticket to read them.
+	// are left nil unless q.WithComments asks for them.
 	List(ctx context.Context, q *Query) (*TicketPage, error)
 	// CountOutstandingAgentCreated counts the tickets agents created that
 	// are not yet done or cancelled: the autonomy budget's measure.
@@ -314,6 +314,13 @@ type Query struct {
 	Urgent *bool
 	// AgentCreated matches who filed it: true for agents, false for the user.
 	AgentCreated *bool
+
+	// IDs matches any of them, so one List reads a known set of tickets. An
+	// id that names no ticket matches nothing, not an error. Empty is no
+	// filter.
+	IDs []ident.TicketID
+	// WithComments fills each ticket's Comments, oldest first, as Get does.
+	WithComments bool
 
 	// Limit caps the page; 0 leaves it to the system, which may return
 	// every match at once. A system may also return fewer than Limit

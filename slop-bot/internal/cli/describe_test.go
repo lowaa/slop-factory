@@ -13,7 +13,8 @@ import (
 func TestDescribeEvent(t *testing.T) {
 	t.Parallel()
 	resets := time.Date(2026, 3, 4, 5, 6, 0, 0, time.UTC)
-	resetsText := resets.Local().Format("Jan 2 15:04")
+	zone := time.FixedZone("test", 3600)
+	resetsText := resets.In(zone).Format("Jan 2 15:04")
 	at := time.Date(2026, 3, 4, 7, 8, 9, 0, time.UTC)
 
 	cases := []struct {
@@ -41,17 +42,16 @@ func TestDescribeEvent(t *testing.T) {
 			"plan: 42% used, resets " + resetsText},
 		{"state change", "agent.state", `{"from":"idle","to":"working"}`, "state idle → working"},
 		{"state change with a reason", "agent.state", `{"from":"idle","to":"parked","reason":"limit"}`, "state idle → parked (limit)"},
-		{"unknown type drops the agent prefix", "agent.spawned", ``, "spawned"},
-		{"unparseable payload still names the event", "agent.spawned", `not json`, "spawned"},
+		{"a payload it can't read is shown as it is", "agent.nudged", `not json`, "agent.nudged not json"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			ev := &api.Event{Type: tc.typ, Agent: "a1", Ticket: "T-1", Payload: json.RawMessage(tc.payload)}
-			assert.Equal(t, "[--:--:--] "+tc.want+"\n", describe(ev))
+			assert.Equal(t, "[--:--:--] "+tc.want+"\n", describe(ev, zone))
 
 			ev.At = at
-			assert.Equal(t, "["+at.Local().Format("15:04:05")+"] "+tc.want+"\n", describe(ev))
+			assert.Equal(t, "["+at.In(zone).Format("15:04:05")+"] "+tc.want+"\n", describe(ev, zone))
 		})
 	}
 }

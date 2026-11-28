@@ -272,8 +272,12 @@ type statusReader struct {
 		PoolUsage() []agents.PoolUsage
 	}
 	tickets interface {
-		Ticket(ctx context.Context, id ident.TicketID) (*tickets.Ticket, error)
+		List(ctx context.Context, q *tickets.Query) ([]*tickets.Ticket, error)
 		Outstanding(ctx context.Context) (int, error)
+	}
+	// activity is what each agent last did; nil leaves it out.
+	activity interface {
+		Activity(ctx context.Context, agents []ident.AgentID) (map[ident.AgentID]state.Activity, error)
 	}
 	autonomy autonomySetting
 	cfg      *config.Config
@@ -284,7 +288,8 @@ func (s *statusReader) read(ctx context.Context) (*api.Status, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := &api.Status{Agents: []api.AgentStatus{}, Autonomy: s.autonomy.Autonomous(ctx), Budget: s.cfg.AutonomyBudget(), Limits: []api.HarnessLimit{}}
+	out := &api.Status{Agents: []api.AgentStatus{}, Autonomy: s.autonomy.Autonomous(ctx), Budget: s.cfg.AutonomyBudget(),
+		Limits: []api.HarnessLimit{}, Settings: apiSettings(s.cfg.Effective())}
 	for _, l := range s.live.Limits() {
 		out.Limits = append(out.Limits, apiLimit(&l))
 	}
@@ -294,16 +299,55 @@ func (s *statusReader) read(ctx context.Context) (*api.Status, error) {
 	for _, u := range s.live.PoolUsage() {
 		out.Pools = append(out.Pools, apiPool(&u))
 	}
+	// What the agents last did is extra, as their tickets are: a status
+	// without it still shows every agent.
+	acts := s.activities(ctx, live)
+	byID := s.ticketsOf(ctx, live)
 	for _, a := range live {
-		t, err := s.tickets.Ticket(ctx, a.Ticket)
-		if err != nil {
-			// The agent is still worth showing: its ticket's title is
-			// what's missing.
-			t = nil
+		var act *state.Activity
+		if v, ok := acts[a.ID]; ok {
+			act = &v
 		}
-		out.Agents = append(out.Agents, apiAgentStatus(a, t))
+		out.Agents = append(out.Agents, apiAgentStatus(a, byID[a.Ticket], act))
 	}
 	return out, nil
+}
+
+func (s *statusReader) activities(ctx context.Context, live []*state.Agent) map[ident.AgentID]state.Activity {
+	if s.activity == nil {
+		return nil
+	}
+	ids := make([]ident.AgentID, len(live))
+	for i, a := range live {
+		ids[i] = a.ID
+	}
+	acts, err := s.activity.Activity(ctx, ids)
+	if err != nil {
+		return nil
+	}
+	return acts
+}
+
+// ticketsOf reads the live agents' tickets in one List. An agent is still
+// worth showing without its ticket, only its title and status missing, so a
+// failed read or a ticket that isn't there leaves it out of the result.
+func (s *statusReader) ticketsOf(ctx context.Context, live []*state.Agent) map[ident.TicketID]*tickets.Ticket {
+	byID := make(map[ident.TicketID]*tickets.Ticket, len(live))
+	if len(live) == 0 {
+		return byID
+	}
+	ids := make([]ident.TicketID, len(live))
+	for i, a := range live {
+		ids[i] = a.Ticket
+	}
+	ts, err := s.tickets.List(ctx, &tickets.Query{IDs: ids})
+	if err != nil {
+		return byID
+	}
+	for _, t := range ts {
+		byID[t.ID] = t
+	}
+	return byID
 }
 
 // errBadAfter is an ?after= that isn't a seq or "now": read as 0, it would

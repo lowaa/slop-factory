@@ -8,6 +8,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/lowaa/slop-factory/slop-bot/internal/execx"
+	"github.com/lowaa/slop-factory/slop-bot/internal/platform"
 	"github.com/lowaa/slop-factory/slop-bot/internal/service"
 )
 
@@ -18,9 +20,9 @@ const (
 )
 
 // notLoaded is `launchctl print` for a job that isn't bootstrapped.
-var notLoaded = &service.Result{ExitCode: 113, Stderr: `Could not find service "dev.slop-bot.daemon" in domain for user gui: 1000`}
+var notLoaded = &execx.Result{ExitCode: 113, Stderr: `Could not find service "dev.slop-bot.daemon" in domain for user gui: 1000`}
 
-var loadedRunning = &service.Result{Stdout: "gui/1000/dev.slop-bot.daemon = {\n\tactive count = 1\n\tstate = running\n\tprogram = /x\n}\n"}
+var loadedRunning = &execx.Result{Stdout: "gui/1000/dev.slop-bot.daemon = {\n\tactive count = 1\n\tstate = running\n\tprogram = /x\n}\n"}
 
 func TestLaunchdInstallWritesThePlistAndBootstrapsIt(t *testing.T) {
 	t.Parallel()
@@ -64,7 +66,7 @@ func TestLaunchdStartAndStop(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
 		name      string
-		printed   *service.Result
+		printed   *execx.Result
 		wantStart []string
 		wantStop  []string
 	}{
@@ -104,7 +106,7 @@ func TestLaunchdAFailedPrintIsNotNotLoaded(t *testing.T) {
 	ctx := context.Background()
 	_, err := f.mgr.Install(ctx)
 	require.NoError(t, err)
-	f.runner.Answer(printCmd, &service.Result{ExitCode: -1, Stderr: "signal: killed"})
+	f.runner.Answer(printCmd, &execx.Result{ExitCode: -1, Stderr: "signal: killed"})
 	f.runner.Reset()
 	require.ErrorContains(t, f.mgr.Stop(ctx), "signal: killed")
 	require.ErrorContains(t, f.mgr.Uninstall(ctx), "signal: killed")
@@ -131,7 +133,7 @@ func TestLaunchdStatus(t *testing.T) {
 	cases := []struct {
 		name     string
 		install  bool
-		printed  *service.Result
+		printed  *execx.Result
 		disabled string
 		want     service.Status
 	}{
@@ -152,7 +154,7 @@ func TestLaunchdStatus(t *testing.T) {
 		},
 		{
 			name: "loaded but exited", install: true,
-			printed: &service.Result{Stdout: "gui/1000/dev.slop-bot.daemon = {\n\tstate = not running\n}\n"},
+			printed: &execx.Result{Stdout: "gui/1000/dev.slop-bot.daemon = {\n\tstate = not running\n}\n"},
 			want:    service.Status{Installed: true, Enabled: true, State: "not running"},
 		},
 		{
@@ -169,7 +171,7 @@ func TestLaunchdStatus(t *testing.T) {
 				require.NoError(t, err)
 			}
 			f.runner.Answer(printCmd, tc.printed)
-			f.runner.Answer(disabledCmd, &service.Result{Stdout: tc.disabled})
+			f.runner.Answer(disabledCmd, &execx.Result{Stdout: tc.disabled})
 			got, err := f.mgr.Status(context.Background())
 			require.NoError(t, err)
 			tc.want.UnitPath = f.mgr.UnitPath()
@@ -188,4 +190,11 @@ func withPlist(calls []string, plist string) []string {
 		out[i] = c
 	}
 	return out
+}
+
+func TestLaunchdExpectsTheRuntimeDirTheInstallResolved(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, &fixtureOpts{goos: platform.Darwin})
+	assert.Equal(t, "/tmp/sbt/slop-bot", f.mgr.ExpectedRuntimeDir())
+	assert.Equal(t, f.opts.Paths.Runtime.Path, f.mgr.ExpectedRuntimeDir())
 }

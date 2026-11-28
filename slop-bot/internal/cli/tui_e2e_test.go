@@ -364,7 +364,7 @@ func TestAHookForAnotherAgentsSessionIsRefused(t *testing.T) {
 	e := newTUIE2E(t)
 	s, agent := e.spawned("t")
 	other := e.agentRun(s, "hook", "tui", "fake-t9-abcdef", fake.HookStep)
-	assert.Equal(t, 1, other.Code)
+	assert.Equal(t, exitNoPerm, other.Code)
 	assert.Contains(t, other.Stderr, "isn't the calling agent's")
 	assert.Empty(t, other.Stdout, "nothing printed, so the hook's fallback answers")
 

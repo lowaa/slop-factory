@@ -43,7 +43,7 @@ slop-bot install --harness claude-code --repo myrepo="$HOME/src/myrepo"
 slop-bot ticket create --title "Fix the flaky login test" \
   --repo myrepo --assign --body "login_test.go fails about 1 run in 20"
 
-slop-bot status                  # every agent: ticket, state, progress note
+slop-bot status                  # every agent: ticket, state, last activity, note
 slop-bot watch <agent|ticket>    # follow one live
 slop-bot tell <agent|ticket> "use the existing retry helper"
 slop-bot asks                    # questions agents are waiting on

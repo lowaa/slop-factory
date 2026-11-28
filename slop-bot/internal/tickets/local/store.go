@@ -78,11 +78,24 @@ func openBlockers(ctx context.Context, db sqlitex.Q, ids []int64) (map[int64][]t
 }
 
 func comments(ctx context.Context, db sqlitex.Q, ticket int64) ([]tickets.Comment, error) {
-	var rows []commentRow
-	if err := db.NewSelect().Model(&rows).Where("ticket_id = ?", ticket).Order("id").Scan(ctx); err != nil {
-		return nil, fmt.Errorf("local: reading comments of %d: %w", ticket, err)
+	all, err := commentsOf(ctx, db, []int64{ticket})
+	if err != nil {
+		return nil, err
 	}
-	return sqlitex.MapRows(rows, func(r *commentRow) tickets.Comment { return *r.toComment() }), nil
+	return all[ticket], nil
+}
+
+// commentsOf maps each of ids to its comments, oldest first, in one query.
+func commentsOf(ctx context.Context, db sqlitex.Q, ids []int64) (map[int64][]tickets.Comment, error) {
+	var rows []commentRow
+	if err := db.NewSelect().Model(&rows).Where("ticket_id IN (?)", bun.List(ids)).Order("id").Scan(ctx); err != nil {
+		return nil, fmt.Errorf("local: reading comments of tickets %v: %w", ids, err)
+	}
+	out := make(map[int64][]tickets.Comment, len(ids))
+	for i := range rows {
+		out[rows[i].TicketID] = append(out[rows[i].TicketID], *rows[i].toComment())
+	}
+	return out, nil
 }
 
 // List implements tickets.TicketingSystem. Without a Limit it returns
@@ -138,17 +151,35 @@ func list(ctx context.Context, db sqlitex.Q, q *tickets.Query, after int64) (*ti
 	if err != nil {
 		return nil, err
 	}
+	var withComments map[int64][]tickets.Comment
+	if q.WithComments {
+		if withComments, err = commentsOf(ctx, db, ids); err != nil {
+			return nil, err
+		}
+	}
 	page.Tickets = make([]*tickets.Ticket, len(rows))
 	for i := range rows {
 		if page.Tickets[i], err = rows[i].toTicket(); err != nil {
 			return nil, err
 		}
 		page.Tickets[i].BlockedBy = open[rows[i].ID]
+		page.Tickets[i].Comments = withComments[rows[i].ID]
 	}
 	return page, nil
 }
 
 func applyQuery(sel *bun.SelectQuery, q *tickets.Query) {
+	if len(q.IDs) > 0 {
+		// An id that isn't a ticket's is dropped, so a list of nothing but
+		// those is an empty IN, which matches nothing, not everything.
+		ids := []int64{}
+		for _, id := range q.IDs {
+			if n, err := parseID(id); err == nil {
+				ids = append(ids, n)
+			}
+		}
+		sel.Where("id IN (?)", bun.List(ids))
+	}
 	if len(q.Statuses) > 0 {
 		sel.Where("status IN (?)", bun.List(q.Statuses))
 	}

@@ -2,6 +2,7 @@ package state
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -132,6 +133,52 @@ func (e *Events) Latest(ctx context.Context) (int64, error) {
 		return 0, fmt.Errorf("state: reading the latest event: %w", err)
 	}
 	return seq, nil
+}
+
+// Activity is what an agent last did in its conversation.
+type Activity struct {
+	// LastEventAt is when its newest conversation (harness.*) event was
+	// logged.
+	LastEventAt time.Time
+	// LastTool is the tool it last started, "" for none.
+	LastTool string
+}
+
+// Activity is each agent's newest conversation event and tool, in one
+// read; an agent with no conversation event has no entry. What slop-bot
+// logs about an agent (its states, nudges) isn't the agent doing anything,
+// so it doesn't count.
+func (e *Events) Activity(ctx context.Context, agents []ident.AgentID) (map[ident.AgentID]Activity, error) {
+	out := map[ident.AgentID]Activity{}
+	if len(agents) == 0 {
+		return out, nil
+	}
+	ids, err := json.Marshal(agents)
+	if err != nil {
+		return nil, err
+	}
+	var rows []struct {
+		ID   string         `bun:"id"`
+		At   sql.NullInt64  `bun:"at"`
+		Tool sql.NullString `bun:"tool"`
+	}
+	// The subqueries' WHERE terms match the partial indexes' (migration
+	// 00007), so each is one index seek, however long the history.
+	err = e.db.Reader().NewRaw(`SELECT j.value AS id,
+		(SELECT ev.at FROM events ev WHERE ev.agent_id = j.value AND ev.type LIKE 'harness.%'
+		  ORDER BY ev.seq DESC LIMIT 1) AS at,
+		(SELECT json_extract(ev.payload, '$.tool') FROM events ev WHERE ev.agent_id = j.value
+		    AND ev.type = 'harness.tool_started' ORDER BY ev.seq DESC LIMIT 1) AS tool
+		FROM json_each(?) j`, string(ids)).Scan(ctx, &rows)
+	if err != nil {
+		return nil, fmt.Errorf("state: reading agents' activity: %w", err)
+	}
+	for _, r := range rows {
+		if r.At.Valid {
+			out[ident.AgentID(r.ID)] = Activity{LastEventAt: ms.Decode(r.At.Int64), LastTool: r.Tool.String}
+		}
+	}
+	return out, nil
 }
 
 // ReadAfter returns up to limit events with seq above after, in order. A

@@ -1,4 +1,4 @@
-package doctor
+package execx
 
 import (
 	"bufio"
@@ -11,19 +11,25 @@ import (
 	"os/exec"
 	"strings"
 	"time"
-
-	"github.com/lowaa/slop-factory/slop-bot/internal/service"
 )
 
-// Command is one probe: a harness's --version, its sign-in status, its
-// model list.
+// Result is what a command printed and how it exited.
+type Result struct {
+	Stdout   string
+	Stderr   string
+	ExitCode int
+}
+
+// Command is one command to run: a harness's --version, its sign-in
+// status, a systemctl call.
 type Command struct {
-	// Path is the executable, as LookPath found it.
+	// Path is the executable, as LookPath found it (or a bare name, which
+	// the OS then looks up).
 	Path string
 	Args []string
-	// Env, when set, is the probe's whole environment: the one the
-	// harness's agents would get, so an API key they don't get can't make a
-	// sign-in check pass. Nil inherits doctor's own.
+	// Env, when set, is the command's whole environment: for a command, the
+	// one the harness's agents would get, so an API key they don't get
+	// can't make a sign-in check pass. Nil inherits the caller's own.
 	Env []string
 	// Input is written to stdin.
 	Input string
@@ -39,98 +45,138 @@ type Command struct {
 	Then func(stdout string) string
 }
 
-// Commands finds and runs the probes. Tests substitute a fake, so no check
-// runs a real harness.
-type Commands interface {
+// Runner finds and runs commands. Tests substitute a fake, so nothing
+// touches a real harness or service manager.
+type Runner interface {
 	LookPath(file string) (string, error)
-	// Run runs c. A non-zero exit is a Result: `codex login status`
-	// answers through it. The error is for a command that couldn't run,
-	// or ran past its time.
-	Run(ctx context.Context, c *Command) (*service.Result, error)
+	// Run runs c. A non-zero exit is a Result: `codex login status` and
+	// `systemctl is-active` answer through it. The error is for a command
+	// that couldn't run, or ran past its time or its context.
+	Run(ctx context.Context, c *Command) (*Result, error)
 }
 
-// ExecCommands runs probes for real.
-type ExecCommands struct {
-	// Timeout bounds each probe, so a harness that hangs (waiting on a
-	// network, or a prompt) can't hang doctor.
+// Exec runs commands for real, each in its own process group.
+type Exec struct {
+	// Timeout bounds each command, so one that hangs (waiting on a
+	// network, or a prompt) can't hang its caller. Zero means no bound
+	// beyond the context's.
 	Timeout time.Duration
-	// WaitDelay is how long a child a probe left behind may hold its
-	// output open after the probe exits, before it is ended with the
-	// probe's group. Zero means defaultWaitDelay.
+	// WaitDelay is how long a child a command left behind may hold its
+	// output open after the command exits, before it is ended with the
+	// command's group. Zero means defaultWaitDelay.
 	WaitDelay time.Duration
 	// GroupDelay is how long, once the group has been ended, its output may
-	// stay open before doctor stops reading it: only a child that left the
+	// stay open before it stops being read: only a child that left the
 	// group can hold it that long. Zero means defaultGroupDelay.
 	GroupDelay time.Duration
 }
 
 // LookPath is exec.LookPath.
-func (ExecCommands) LookPath(file string) (string, error) { return exec.LookPath(file) }
+func (Exec) LookPath(file string) (string, error) { return exec.LookPath(file) }
 
 const (
 	defaultWaitDelay  = 2 * time.Second
 	defaultGroupDelay = 10 * time.Second
 )
 
+// proc is a started command and the pipes it is read through.
+type proc struct {
+	e              Exec
+	cmd            *exec.Cmd
+	c              *Command
+	stdout, stderr *capture
+	stdin          io.WriteCloser
+}
+
 // Run runs c, killing it at the timeout.
 //
-// Its output is read from pipes doctor owns, not through exec.Cmd's
-// copying: that is cut off at WaitDelay, and what the probe wrote but the
+// Its output is read from pipes execx owns, not through exec.Cmd's
+// copying: that is cut off at WaitDelay, and what the command wrote but the
 // copy hadn't yet read (under load, all of it) would be lost. Read here, it
 // is kept until the pipes close, as ending the group makes them (settle).
-func (e ExecCommands) Run(ctx context.Context, c *Command) (*service.Result, error) {
-	ctx, cancel := context.WithTimeout(ctx, e.Timeout)
+func (e Exec) Run(ctx context.Context, c *Command) (*Result, error) {
+	if e.Timeout > 0 {
+		var stop context.CancelFunc
+		ctx, stop = context.WithTimeout(ctx, e.Timeout)
+		defer stop()
+	}
+	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	// #nosec G204 -- the path is a harness binary found on the user's PATH, the args are doctor's own
+	p, err := e.start(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	defer p.close()
+	if c.Done == nil {
+		return p.runToExit(ctx)
+	}
+	return p.converse(ctx, cancel)
+}
+
+func (e Exec) start(ctx context.Context, c *Command) (*proc, error) {
+	// #nosec G204 -- callers pass a binary they looked up or named themselves, with args they built
 	cmd := exec.CommandContext(ctx, c.Path, c.Args...)
 	inOwnGroup(cmd)
 	cmd.Env = c.Env
 	// Still exec's own bound on its stdin copy, which a child can block.
 	cmd.WaitDelay = or(e.WaitDelay, defaultWaitDelay)
-	stdout, err := newCapture()
-	if err != nil {
+	p := &proc{e: e, cmd: cmd, c: c}
+	var err error
+	if p.stdout, err = newCapture(); err != nil {
 		return nil, err
 	}
-	defer stdout.close()
-	stderr, err := newCapture()
-	if err != nil {
+	if p.stderr, err = newCapture(); err != nil {
+		p.stdout.close()
 		return nil, err
 	}
-	defer stderr.close()
-	cmd.Stdout, cmd.Stderr = stdout.w, stderr.w
-	var stdin io.WriteCloser
+	cmd.Stdout, cmd.Stderr = p.stdout.w, p.stderr.w
 	if c.Done == nil {
 		cmd.Stdin = strings.NewReader(c.Input)
-	} else if stdin, err = cmd.StdinPipe(); err != nil {
+	} else if p.stdin, err = cmd.StdinPipe(); err != nil {
+		p.close()
 		return nil, err
 	}
 	if err := cmd.Start(); err != nil {
-		return nil, fmt.Errorf("doctor: running %s: %w", c.Path, err)
+		p.close()
+		return nil, fmt.Errorf("execx: running %s: %w", c.Path, err)
 	}
-	stdout.started()
-	stderr.started()
-	stderr.drain()
-	if c.Done == nil {
-		stdout.drain()
-		werr := cmd.Wait()
-		e.settle(cmd, stdout, stderr)
-		return result(ctx, cmd, c, &outcome{err: werr, stdout: stdout.buf.String(), stderr: stderr.buf.String()})
-	}
+	p.stdout.started()
+	p.stderr.started()
+	p.stderr.drain()
+	return p, nil
+}
+
+func (p *proc) close() {
+	p.stdout.close()
+	p.stderr.close()
+}
+
+// runToExit reads the command's output until it exits.
+func (p *proc) runToExit(ctx context.Context) (*Result, error) {
+	p.stdout.drain()
+	werr := p.cmd.Wait()
+	p.settle()
+	return p.result(ctx, &outcome{err: werr, stdout: p.stdout.buf.String(), stderr: p.stderr.buf.String()})
+}
+
+// converse feeds a command that keeps its stdin open until Done sees the
+// answer, and ends it then by cancelling its context.
+func (p *proc) converse(ctx context.Context, cancel context.CancelFunc) (*Result, error) {
 	answered := make(chan struct{})
-	stdout.drainLines(c.Done, &reply{then: c.Then, stdin: stdin}, answered)
+	p.stdout.drainLines(p.c.Done, &reply{then: p.c.Then, stdin: p.stdin}, answered)
 	// A write error means it already exited; the drain then ends at EOF.
-	_, _ = io.WriteString(stdin, c.Input)
+	_, _ = io.WriteString(p.stdin, p.c.Input)
 	var werr error
 	exited := make(chan struct{})
 	go func() {
 		defer close(exited)
-		werr = cmd.Wait()
+		werr = p.cmd.Wait()
 	}()
 	// Not only the end of stdout: a child can hold that open long after
-	// the probe has exited without answering.
+	// the command has exited without answering.
 	select {
 	case <-answered:
-	case <-stdout.done:
+	case <-p.stdout.done:
 	case <-exited:
 	case <-ctx.Done():
 	}
@@ -144,33 +190,34 @@ func (e ExecCommands) Run(ctx context.Context, c *Command) (*service.Result, err
 	// Closing stdin ends a well-behaved server; cancelling kills one that
 	// isn't. Wait reaps it on every path, and settle bounds what its
 	// children hold, stdout too.
-	_ = stdin.Close()
+	_ = p.stdin.Close()
 	if done {
 		cancel()
 	}
 	<-exited
-	e.settle(cmd, stdout, stderr)
-	// An answer read after the probe exited still counts; drainLines has
+	p.settle()
+	// An answer read after the command exited still counts; drainLines has
 	// ended, so this is safe to read.
-	done = done || stdout.answered
-	return result(ctx, cmd, c, &outcome{err: werr, stdout: stdout.answer(), stderr: stderr.buf.String(), answered: done})
+	done = done || p.stdout.answered
+	return p.result(ctx, &outcome{err: werr, stdout: p.stdout.answer(), stderr: p.stderr.buf.String(), answered: done})
 }
 
-// settle waits, once the probe has exited, for its outputs to close. A
+// settle waits, once the command has exited, for its outputs to close. A
 // child still holding them gets WaitDelay, and is then ended with the
-// probe's group; what it wrote is kept, because the pipes close once the
+// command's group; what it wrote is kept, because the pipes close once the
 // group has gone. One that ignores the end, or left the group, can hold
 // them past that, so after GroupDelay the group is killed and they are
 // closed, and only that child's unread output is lost.
-func (e ExecCommands) settle(cmd *exec.Cmd, caps ...*capture) {
-	if drained(or(e.WaitDelay, defaultWaitDelay), caps) {
+func (p *proc) settle() {
+	caps := []*capture{p.stdout, p.stderr}
+	if drained(or(p.e.WaitDelay, defaultWaitDelay), caps) {
 		return
 	}
-	endGroup(cmd)
-	if drained(or(e.GroupDelay, defaultGroupDelay), caps) {
+	endGroup(p.cmd)
+	if drained(or(p.e.GroupDelay, defaultGroupDelay), caps) {
 		return
 	}
-	killGroup(cmd)
+	killGroup(p.cmd)
 	for _, c := range caps {
 		_ = c.r.Close()
 		<-c.done
@@ -198,7 +245,7 @@ func or(d, def time.Duration) time.Duration {
 	return d
 }
 
-// capture is one of a probe's output streams, on a pipe of doctor's own.
+// capture is one of a command's output streams, on a pipe of its own.
 type capture struct {
 	r, w *os.File
 	buf  bytes.Buffer
@@ -212,13 +259,13 @@ type capture struct {
 func newCapture() (*capture, error) {
 	r, w, err := os.Pipe()
 	if err != nil {
-		return nil, fmt.Errorf("doctor: making a pipe: %w", err)
+		return nil, fmt.Errorf("execx: making a pipe: %w", err)
 	}
 	return &capture{r: r, w: w, done: make(chan struct{})}, nil
 }
 
-// started drops doctor's copy of the write end, which the probe now has:
-// the pipe then ends when the probe and its children have closed it.
+// started drops execx's copy of the write end, which the command now has:
+// the pipe then ends when the command and its children have closed it.
 func (c *capture) started() { _ = c.w.Close() }
 
 func (c *capture) drain() {
@@ -228,7 +275,7 @@ func (c *capture) drain() {
 	}()
 }
 
-// reply writes Then's answer to each line into the probe's stdin.
+// reply writes Then's answer to each line into the command's stdin.
 type reply struct {
 	then  func(stdout string) string
 	stdin io.Writer
@@ -282,7 +329,7 @@ func (c *capture) close() {
 	_ = c.w.Close()
 }
 
-// outcome is how a probe ended: Run's or Wait's error, what it printed,
+// outcome is how a command ended: Run's or Wait's error, what it printed,
 // and whether Done saw the answer before it was ended.
 type outcome struct {
 	err            error
@@ -290,21 +337,23 @@ type outcome struct {
 	answered       bool
 }
 
-func result(ctx context.Context, cmd *exec.Cmd, c *Command, o *outcome) (*service.Result, error) {
-	res := &service.Result{Stdout: o.stdout, Stderr: o.stderr}
+func (p *proc) result(ctx context.Context, o *outcome) (*Result, error) {
+	res := &Result{Stdout: o.stdout, Stderr: o.stderr}
 	err := o.err
 	if errors.Is(err, exec.ErrWaitDelay) {
 		// It exited 0, but left a child holding its stdin: that child is
 		// ended with its group, and the exit counts.
-		endGroup(cmd)
+		endGroup(p.cmd)
 		err = nil
 	}
 	if o.answered {
 		// Killed after it answered: the answer is what counts.
 		return res, nil
 	}
+	// A command killed by its context exits -1; that is no answer, so it
+	// mustn't read as a state.
 	if ctxErr := ctx.Err(); ctxErr != nil {
-		return nil, fmt.Errorf("doctor: %s %s: %w", c.Path, strings.Join(c.Args, " "), ctxErr)
+		return nil, fmt.Errorf("execx: %s %s: %w", p.c.Path, strings.Join(p.c.Args, " "), ctxErr)
 	}
 	var exitErr *exec.ExitError
 	if errors.As(err, &exitErr) {
@@ -312,7 +361,7 @@ func result(ctx context.Context, cmd *exec.Cmd, c *Command, o *outcome) (*servic
 		return res, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("doctor: running %s: %w", c.Path, err)
+		return nil, fmt.Errorf("execx: running %s: %w", p.c.Path, err)
 	}
 	return res, nil
 }
