@@ -37,12 +37,12 @@ func snapshot() *api.Status {
 		Agents: []api.AgentStatus{
 			{ID: "a2", Ticket: "2", Title: "Add the CSV export for reports", TicketStatus: "in_progress",
 				State: "working", Since: now.Add(-95 * time.Second), Harness: "claude-code", Model: "opus", Effort: "high",
-				Pool: "normal", Note: "writing the exporter"},
+				Pool: "normal", Note: "writing the exporter", LastEventAt: ptr(now.Add(-5 * time.Second))},
 			{ID: "a1", Ticket: "1", Title: "Fix login", TicketStatus: "preparing",
 				State: "waiting_user", Since: now.Add(-2 * time.Hour), Harness: "claude-code", Pool: "urgent"},
 			{ID: "a3", Ticket: "3", Title: "Blocked thing", TicketStatus: "open",
 				State: "idle", Since: now.Add(-10 * time.Second), Harness: "codex", Model: "gpt", Pool: "normal",
-				Blockers: []string{"1", "2"}},
+				Blockers: []string{"1", "2"}, Nudges: 2, LastEventAt: ptr(now.Add(-40 * time.Minute)), LastTool: "Bash"},
 		},
 	}
 }
@@ -59,11 +59,23 @@ func TestRowsAreBuiltFromTheSnapshotSortedByTicket(t *testing.T) {
 	t.Parallel()
 	m := newModel(t, 200, 20, snapshot())
 	assert.Equal(t, [][]string{
-		{"1", "Fix login", "preparing", "waiting_user 2h0m", "claude-code", "-", "urgent", "-", "-"},
-		{"2", "Add the CSV export for reports", "in_progress", "working 1m", "claude-code", "opus/high", "normal", "-", "writing the exporter"},
-		{"3", "Blocked thing", "open", "idle 10s", "codex", "gpt", "normal", "1,2", "-"},
+		{"1", "a1", "Fix login", "preparing", "waiting_user 2h0m", "-", "claude-code", "-", "urgent", "-", "-"},
+		{"2", "a2", "Add the CSV export for reports", "in_progress", "working 1m", "5s", "claude-code", "opus/high", "normal", "-", "writing the exporter"},
+		{"3", "a3", "Blocked thing", "open", "idle 10s, nudged 2", "40m Bash", "codex", "gpt", "normal", "1,2", "-"},
 	}, m.Rows())
 }
+
+// `status` prints the TUI's rows: one model, so the two can't disagree.
+func TestStatusAndTheTUIShareTheirRows(t *testing.T) {
+	t.Parallel()
+	st := snapshot()
+	m := newModel(t, 200, 20, st)
+	assert.Equal(t, m.Rows(), statusview.Rows(st, now))
+	assert.Len(t, statusview.Columns, len(m.Rows()[0]))
+	assert.Equal(t, "pool 3/4, urgent 0/1 | autonomy on, agent-filed 2/10", statusview.Summary(st))
+}
+
+func ptr[T any](v T) *T { return &v }
 
 func TestPaginationStaysInBounds(t *testing.T) {
 	t.Parallel()

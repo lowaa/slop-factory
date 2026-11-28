@@ -19,6 +19,9 @@ const EventAskReminded = string(api.EventAskReminded)
 // agents.ask_reminder_after after it was asked. waiting_user isn't stalled,
 // so nothing else would bring an unanswered question back to them.
 func (m *Manager) remindAsks(ctx context.Context) {
+	if m.opts.Config.Agents.AskReminderAfter == 0 {
+		return // reminders are off
+	}
 	now := m.opts.Clock.Now()
 	asks, err := m.opts.State.Messages.AsksToRemind(ctx, now.Add(-m.opts.Config.Agents.AskReminderAfter.D()))
 	if err != nil {
@@ -45,7 +48,7 @@ func (m *Manager) remindAsks(ctx context.Context) {
 		if !reminded {
 			continue
 		}
-		m.event(ctx, EventAskReminded, agent, ticket, map[string]int64{"ask": ask.ID})
+		m.event(ctx, EventAskReminded, agent, ticket, &api.AskRemindedPayload{Ask: ask.ID})
 		// What `inbox --follow` wakes on.
 		m.event(ctx, EventUserTold, agent, ticket, &api.UserToldPayload{Body: body})
 	}

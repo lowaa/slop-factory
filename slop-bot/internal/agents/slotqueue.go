@@ -59,7 +59,7 @@ func (m *Manager) aheadLocked(pool state.Pool, id ident.AgentID) bool {
 		if w.agent == id {
 			return false
 		}
-		if w.pool == pool {
+		if m.slotPool(w.pool) == m.slotPool(pool) {
 			return true
 		}
 	}

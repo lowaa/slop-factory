@@ -11,38 +11,41 @@ type EventType string
 
 // The agent manager's events.
 const (
-	EventSpawned      EventType = "agent.spawned"
-	EventResumed      EventType = "agent.resumed"
-	EventState        EventType = "agent.state" // StatePayload
-	EventDelivered    EventType = "message.delivered"
-	EventQueued       EventType = "message.queued" // QueuedPayload
-	EventNudged       EventType = "agent.nudged"
-	EventUserTold     EventType = "user.told"   // UserToldPayload
-	EventAsked        EventType = "agent.asked" // AskedPayload
-	EventFinished     EventType = "agent.finished"
-	EventReleased     EventType = "agent.released"
-	EventSpawnFailed  EventType = "agent.spawn_failed"
-	EventMisconfigure EventType = "ticket.misconfigured"
+	EventSpawned      EventType = "agent.spawned"        // SpawnedPayload
+	EventResumed      EventType = "agent.resumed"        // ResumedPayload
+	EventState        EventType = "agent.state"          // StatePayload
+	EventDelivered    EventType = "message.delivered"    // DeliveredPayload
+	EventQueued       EventType = "message.queued"       // QueuedPayload
+	EventNudged       EventType = "agent.nudged"         // NudgedPayload
+	EventUserTold     EventType = "user.told"            // UserToldPayload
+	EventAsked        EventType = "agent.asked"          // AskedPayload
+	EventFinished     EventType = "agent.finished"       // EndedPayload
+	EventReleased     EventType = "agent.released"       // EndedPayload
+	EventSpawnFailed  EventType = "agent.spawn_failed"   // ErrorPayload
+	EventMisconfigure EventType = "ticket.misconfigured" // ErrorPayload
 	// EventHeld is a ticket waiting for its harness's plan window to reset.
-	EventHeld EventType = "ticket.held"
+	EventHeld EventType = "ticket.held" // HeldPayload
+	// EventSyncFailed is a ticket whose agent couldn't be brought in step with
+	// it, to be tried again. Its payload is a SyncFailedPayload.
+	EventSyncFailed EventType = "ticket.sync_failed"
 	// EventRetained is an ended agent's transcript, kept.
 	EventRetained EventType = "transcript.retained"
 	// EventParked is an idle agent stopped to free a process past max_live.
-	EventParked EventType = "agent.parked"
+	EventParked EventType = "agent.parked" // ParkedPayload
 	// EventParkRefused is a park its session refused (a person may be in it).
 	EventParkRefused EventType = "agent.park_refused"
 	// EventAskReminded is the one reminder of an unanswered ask.
-	EventAskReminded     EventType = "ask.reminded"
+	EventAskReminded     EventType = "ask.reminded" // AskRemindedPayload
 	EventMergeAuthorised EventType = "merge.authorised"
 	// EventMergeRefused is the merge guard refusing an agent's merge.
 	EventMergeRefused EventType = "merge.refused" // MergeRefusedPayload
 
-	EventAttaching   EventType = "agent.attaching"
-	EventAttached    EventType = "agent.attached"
-	EventReattached  EventType = "agent.reattached"
-	EventHandedBack  EventType = "agent.handed_back"
+	EventAttaching   EventType = "agent.attaching"    // AttachPayload
+	EventAttached    EventType = "agent.attached"     // AttachPayload, or AttachReleasedPayload
+	EventReattached  EventType = "agent.reattached"   // ReattachedPayload
+	EventHandedBack  EventType = "agent.handed_back"  // HandedBackPayload
 	EventTUILaunched EventType = "agent.tui_launched" // TUILaunchedPayload
-	EventJoinedExit  EventType = "agent.joined_exit"
+	EventJoinedExit  EventType = "agent.joined_exit"  // JoinedExitPayload
 
 	// EventWatchStarted is the first event of a watch, never logged: whom it
 	// watches. Its payload is a WatchTarget.
@@ -105,6 +108,97 @@ type TUILaunchedPayload struct {
 type MergeRefusedPayload struct {
 	Kind   string `json:"kind"`
 	Detail string `json:"detail"`
+}
+
+// The payloads below keep their fields in the alphabetical order of their
+// JSON keys: the events were once built as maps, and logged events stay
+// byte-identical to those.
+
+// SpawnedPayload is EventSpawned's.
+type SpawnedPayload struct {
+	Driver  string `json:"driver"`
+	Harness string `json:"harness"`
+}
+
+// ResumedPayload is EventResumed's: Adopted is a conversation taken over
+// rather than started again.
+type ResumedPayload struct {
+	Adopted bool `json:"adopted"`
+}
+
+// DeliveredPayload is EventDelivered's: Count messages, written to Path.
+type DeliveredPayload struct {
+	Count int    `json:"count"`
+	Path  string `json:"path"`
+}
+
+// NudgedPayload is EventNudged's: Nudge counts the nudges so far.
+type NudgedPayload struct {
+	Nudge int `json:"nudge"`
+}
+
+// EndedPayload is EventFinished's and EventReleased's.
+type EndedPayload struct {
+	Reason string `json:"reason"`
+}
+
+// ErrorPayload is EventSpawnFailed's and EventMisconfigure's.
+type ErrorPayload struct {
+	Error string `json:"error"`
+}
+
+// HeldPayload is EventHeld's: the ticket waits for Harness's plan window
+// to reset at Until.
+type HeldPayload struct {
+	Harness string    `json:"harness"`
+	Until   time.Time `json:"until"`
+}
+
+// ParkedPayload is EventParked's: State is what the agent was parked from.
+type ParkedPayload struct {
+	State string `json:"state"`
+}
+
+// AskRemindedPayload is EventAskReminded's: the ask's id.
+type AskRemindedPayload struct {
+	Ask int64 `json:"ask"`
+}
+
+// AttachPayload is EventAttaching's and EventAttached's.
+type AttachPayload struct {
+	Holder string `json:"holder"`
+	Now    bool   `json:"now"`
+}
+
+// AttachReleasedPayload is EventAttached's when the attach ends with the
+// holder letting go.
+type AttachReleasedPayload struct {
+	Holder   string `json:"holder"`
+	Released bool   `json:"released"`
+}
+
+// ReattachedPayload is EventReattached's.
+type ReattachedPayload struct {
+	Holder string `json:"holder"`
+}
+
+// HandedBackPayload is EventHandedBack's. ConversationWas is set when the
+// harness gave the conversation a new id across the attach.
+type HandedBackPayload struct {
+	ConversationWas string `json:"conversation_was,omitempty"`
+	Outcome         string `json:"outcome"`
+	Why             string `json:"why"`
+}
+
+// JoinedExitPayload is EventJoinedExit's: the harness's exit code.
+type JoinedExitPayload struct {
+	Exit int `json:"exit"`
+}
+
+// SyncFailedPayload is EventSyncFailed's: RetryIn is a duration.
+type SyncFailedPayload struct {
+	Error   string `json:"error"`
+	RetryIn string `json:"retry_in"`
 }
 
 // HarnessPayload is every harness event's: each kind fills its own fields.

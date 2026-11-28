@@ -13,7 +13,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/doctor"
-	"github.com/lowaa/slop-factory/slop-bot/internal/service"
+	"github.com/lowaa/slop-factory/slop-bot/internal/execx"
+	"github.com/lowaa/slop-factory/slop-bot/internal/platform"
 )
 
 var updateGolden = flag.Bool("update", false, "rewrite testdata/*.golden from the current report")
@@ -32,6 +33,60 @@ func golden(t *testing.T, name, got string) {
 // The full report on Linux: every harness, a briefing, repos good and bad,
 // an extra binary missing, and a service installed from a shell whose data
 // home differs from this one.
+// The settings section says what each 0 turns off and what was derived,
+// so a user reading the report finds why stalls never come.
+func TestTheReportNamesWhatTheConfigTurnsOffAndDerives(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "linux")
+	f.config("agents: {stall_after: 0s}\nconcurrency: {max_active: 2}\n")
+	r := f.run()
+	assert.Equal(t, "0s (stall detection off)", f.result(r, "settings", "agents.stall_after").Detail)
+	assert.Equal(t, "6 (derived: 3 × max_active)", f.result(r, "settings", "concurrency.max_live").Detail)
+	assert.NotContains(t, f.text(r), "agents.nudges", "a plain default isn't listed")
+}
+
+// The JSON report is every check, its level in lower case as scripts match
+// it, and whether any failed.
+func TestTheReportAsJSON(t *testing.T) {
+	t.Parallel()
+	r := &doctor.Report{Results: []doctor.Result{
+		{Group: "config", Name: "config file", Level: doctor.Pass, Detail: "/c"},
+		{Group: "platform", Name: "socket", Level: doctor.Fail, Detail: "too long", Fix: "shorten it"},
+	}}
+	assert.Equal(t, &doctor.ReportJSON{Failed: true, Skew: "the daemon is older", Results: []doctor.ResultJSON{
+		{Group: "config", Name: "config file", Level: "ok", Detail: "/c"},
+		{Group: "platform", Name: "socket", Level: "fail", Detail: "too long", Fix: "shorten it"},
+	}}, r.JSON("the daemon is older"))
+	assert.Equal(t, &doctor.ReportJSON{Results: []doctor.ResultJSON{}}, (&doctor.Report{}).JSON(""))
+}
+
+// A workspace_dir that is a file, or under one, can never hold worktrees.
+func TestAWorkspaceThatIsAFileFails(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "linux")
+	file := filepath.Join(f.home, "afile")
+	require.NoError(t, os.WriteFile(file, nil, 0o600))
+	f.config("workspace_dir: " + file + "\n")
+	res := f.result(f.run(), "repos", "workspace_dir")
+	assert.Equal(t, doctor.Fail, res.Level)
+	assert.Contains(t, res.Detail, "isn't a directory")
+
+	f.config("workspace_dir: " + filepath.Join(file, "ws") + "\n")
+	res = f.result(f.run(), "repos", "workspace_dir")
+	assert.Equal(t, doctor.Fail, res.Level, "under a file")
+}
+
+// An XDG variable the spec says to ignore is ignored out loud.
+func TestARelativeXDGVariableIsAWarning(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "linux")
+	f.vars["XDG_STATE_HOME"] = "state"
+	f.resolve()
+	res := f.result(f.run(), "platform", "XDG variable")
+	assert.Equal(t, doctor.Warn, res.Level)
+	assert.Contains(t, res.Detail, `XDG_STATE_HOME is "state", a relative path`)
+}
+
 func TestReportGoldenLinux(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "linux")
@@ -54,8 +109,8 @@ doctor: {require: [gh]}
 	// Installed by a shell with the defaults; this one exports a data home.
 	_, err := f.opts.Service.Install(context.Background())
 	require.NoError(t, err)
-	f.runner.Answer("systemctl --user is-active slop-bot.service", &service.Result{Stdout: "active\n"})
-	f.runner.Answer("systemctl --user is-enabled slop-bot.service", &service.Result{Stdout: "enabled\n"})
+	f.runner.Answer("systemctl --user is-active slop-bot.service", &execx.Result{Stdout: "active\n"})
+	f.runner.Answer("systemctl --user is-enabled slop-bot.service", &execx.Result{Stdout: "enabled\n"})
 	f.vars["XDG_DATA_HOME"] = filepath.Join(f.home, "data")
 	cfg := f.opts.Config
 	f.resolve()
@@ -70,7 +125,7 @@ doctor: {require: [gh]}
 func TestReportGoldenDarwin(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "darwin")
-	f.runner.Answer("launchctl print gui/1000/dev.slop-bot.daemon", &service.Result{ExitCode: 113})
+	f.runner.Answer("launchctl print gui/1000/dev.slop-bot.daemon", &execx.Result{ExitCode: 113})
 	r := f.run()
 	assert.False(t, r.Failed())
 	golden(t, "report_darwin", f.stable(f.text(r)))
@@ -82,7 +137,7 @@ func TestAllPassingReportSaysSo(t *testing.T) {
 	f.config("repos: [{name: a, path: " + f.repo("a") + "}]\n")
 	_, err := f.opts.Service.Install(context.Background())
 	require.NoError(t, err)
-	f.runner.Answer("systemctl --user is-active slop-bot.service", &service.Result{Stdout: "active\n"})
+	f.runner.Answer("systemctl --user is-active slop-bot.service", &execx.Result{Stdout: "active\n"})
 	r := f.run()
 	assert.False(t, r.Failed())
 	assert.Contains(t, f.text(r), "all checks passed\n", f.text(r))
@@ -98,13 +153,13 @@ func TestGit(t *testing.T) {
 		"current": {func(*fixture) {}, doctor.Pass, "2.55.0, with worktree support"},
 		"missing": {func(f *fixture) { f.cmds.Remove("git") }, doctor.Fail, "not on PATH"},
 		"too old": {func(f *fixture) {
-			f.cmds.Answer("git --version", &service.Result{Stdout: "git version 2.34.1\n"})
+			f.cmds.Answer("git --version", &execx.Result{Stdout: "git version 2.34.1\n"})
 		}, doctor.Fail, "2.34.1 is too old"},
 		"exactly the minimum": {func(f *fixture) {
-			f.cmds.Answer("git --version", &service.Result{Stdout: "git version 2.36.0\n"})
+			f.cmds.Answer("git --version", &execx.Result{Stdout: "git version 2.36.0\n"})
 		}, doctor.Pass, "2.36.0"},
 		"unreadable": {func(f *fixture) {
-			f.cmds.Answer("git --version", &service.Result{ExitCode: 1})
+			f.cmds.Answer("git --version", &execx.Result{ExitCode: 1})
 		}, doctor.Fail, "couldn't read its version"},
 	}
 	for name, tc := range cases {
@@ -121,7 +176,7 @@ func TestGit(t *testing.T) {
 
 func TestGitFixIsPerOS(t *testing.T) {
 	t.Parallel()
-	for goos, want := range map[string]string{"linux": "sudo apt install git", "darwin": "brew install git"} {
+	for goos, want := range map[platform.OS]string{platform.Linux: "sudo apt install git", platform.Darwin: "brew install git"} {
 		f := newFixture(t, goos)
 		f.cmds.Remove("git")
 		assert.Contains(t, f.result(f.run(), "prerequisites", "git").Fix, want)
@@ -146,17 +201,17 @@ func TestTmuxOnlyWhenATUIDriverIsConfigured(t *testing.T) {
 	assert.Contains(t, res.Fix, "apt install tmux")
 
 	f.cmds.OnPath("tmux", "/usr/bin/tmux")
-	f.cmds.Answer("tmux -V", &service.Result{Stdout: "tmux 3.2a\n"})
+	f.cmds.Answer("tmux -V", &execx.Result{Stdout: "tmux 3.2a\n"})
 	res = f.result(f.run(), "prerequisites", "tmux")
 	assert.Equal(t, doctor.Warn, res.Level, "older than tested warns, never fails")
 	assert.Contains(t, res.Detail, "tmux 3.2 is outside the tested range (3.4 or later)")
 
-	f.cmds.Answer("tmux -V", &service.Result{ExitCode: 1, Stderr: "tmux: unknown option\n"})
+	f.cmds.Answer("tmux -V", &execx.Result{ExitCode: 1, Stderr: "tmux: unknown option\n"})
 	res = f.result(f.run(), "prerequisites", "tmux")
 	assert.Equal(t, doctor.Warn, res.Level, "a version it can't read warns, never fails")
 	assert.Contains(t, res.Detail, "couldn't read tmux's version")
 
-	f.cmds.Answer("tmux -V", &service.Result{Stdout: "tmux 3.5\n"})
+	f.cmds.Answer("tmux -V", &execx.Result{Stdout: "tmux 3.5\n"})
 	res = f.result(f.run(), "prerequisites", "tmux")
 	assert.Equal(t, doctor.Pass, res.Level)
 	assert.Contains(t, res.Detail, "tmux 3.5 (tested 3.4 or later)")
@@ -191,7 +246,7 @@ func TestHarnessMissingSkipsItsOtherChecks(t *testing.T) {
 func TestHarnessVersionOutsideTheTestedRangeWarns(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "linux")
-	f.cmds.Answer("claude --version", &service.Result{Stdout: "2.2.0 (Claude Code)\n"})
+	f.cmds.Answer("claude --version", &execx.Result{Stdout: "2.2.0 (Claude Code)\n"})
 	res := f.result(f.run(), "harness claude-code", "version")
 	assert.Equal(t, doctor.Warn, res.Level)
 	assert.Contains(t, res.Detail, "claude 2.2.0 is outside the tested range (2.1.332 up to 2.2)")
@@ -199,9 +254,9 @@ func TestHarnessVersionOutsideTheTestedRangeWarns(t *testing.T) {
 
 func TestClaudeSignIn(t *testing.T) {
 	t.Parallel()
-	loggedOut := &service.Result{Stdout: `{"loggedIn": false}`, ExitCode: 1}
+	loggedOut := &execx.Result{Stdout: `{"loggedIn": false}`, ExitCode: 1}
 	cases := map[string]struct {
-		status *service.Result
+		status *execx.Result
 		cfg    string
 		key    bool
 		level  doctor.Level
@@ -212,7 +267,7 @@ func TestClaudeSignIn(t *testing.T) {
 		"a key in the env is ignored without the opt-in":      {loggedOut, "", true, doctor.Fail, "not signed in"},
 		"an opted-in key warns that the service needs it too": {loggedOut, "harnesses: {claude-code: {api_key_opt_in: true}}\n", true, doctor.Warn, "only ANTHROPIC_API_KEY"},
 		"a login and a key bills":                             {nil, "harnesses: {claude-code: {api_key_opt_in: true}}\n", true, doctor.Pass, "bills it at API rates"},
-		"unreadable":                                          {&service.Result{Stdout: "error: unknown command"}, "", false, doctor.Fail, "couldn't read"},
+		"unreadable":                                          {&execx.Result{Stdout: "error: unknown command"}, "", false, doctor.Fail, "couldn't read"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -258,7 +313,7 @@ func TestCodexSignIn(t *testing.T) {
 	t.Parallel()
 	f := codexFixture(t, "")
 	assert.Equal(t, doctor.Pass, f.result(f.run(), "harness codex", "signed in").Level)
-	f.cmds.Answer("codex login status", &service.Result{ExitCode: 1, Stderr: "Not logged in\n"})
+	f.cmds.Answer("codex login status", &execx.Result{ExitCode: 1, Stderr: "Not logged in\n"})
 	res := f.result(f.run(), "harness codex", "signed in")
 	assert.Equal(t, doctor.Fail, res.Level)
 	assert.Contains(t, res.Detail, "Not logged in")
@@ -306,12 +361,12 @@ func TestCodexAppServerThatNeverAnswersWarns(t *testing.T) {
 	t.Parallel()
 	f := codexFixture(t, "gpt-6.2-sol")
 	// Initialized, then nothing: Done never sees the model list.
-	f.cmds.Answer("codex app-server", &service.Result{Stdout: `{"id":1,"result":{}}` + "\n"})
+	f.cmds.Answer("codex app-server", &execx.Result{Stdout: `{"id":1,"result":{}}` + "\n"})
 	res := f.result(f.run(), "harness codex", "model")
 	assert.Equal(t, doctor.Warn, res.Level)
 	assert.Contains(t, res.Detail, "couldn't list codex's models")
 
-	f.cmds.Answer("codex app-server", &service.Result{Stdout: `{"id":1,"error":{"code":-1,"message":"bad client"}}` + "\n"})
+	f.cmds.Answer("codex app-server", &execx.Result{Stdout: `{"id":1,"error":{"code":-1,"message":"bad client"}}` + "\n"})
 	res = f.result(f.run(), "harness codex", "model")
 	assert.Equal(t, doctor.Warn, res.Level)
 	assert.Contains(t, res.Detail, "bad client")
@@ -336,25 +391,25 @@ func TestPiBlankModelWarnsAndNamesTheFallback(t *testing.T) {
 func TestPiModel(t *testing.T) {
 	t.Parallel()
 	f := piFixture(t, "openai/gpt-5.5")
-	f.cmds.Answer("pi auth check --model openai/gpt-5.5 --json --no-refresh", &service.Result{Stdout: `{"status":"ready"}`})
+	f.cmds.Answer("pi auth check --model openai/gpt-5.5 --json --no-refresh", &execx.Result{Stdout: `{"status":"ready"}`})
 	assert.Equal(t, doctor.Pass, f.result(f.run(), "harness pi", "model").Level)
 
 	f = piFixture(t, "openai/gpt-9")
-	f.cmds.Answer("pi auth check --model openai/gpt-9 --json --no-refresh", &service.Result{Stdout: `{"status":"ready"}`})
+	f.cmds.Answer("pi auth check --model openai/gpt-9 --json --no-refresh", &execx.Result{Stdout: `{"status":"ready"}`})
 	assert.Equal(t, doctor.Fail, f.result(f.run(), "harness pi", "model").Level)
 }
 
 func TestPiSignInIsCheckedForTheModelAgentsUse(t *testing.T) {
 	t.Parallel()
 	f := piFixture(t, "anthropic/claude-x")
-	f.cmds.Answer("pi auth check --model anthropic/claude-x --json --no-refresh", &service.Result{
+	f.cmds.Answer("pi auth check --model anthropic/claude-x --json --no-refresh", &execx.Result{
 		ExitCode: 1, Stdout: `{"status":"not_ready","provider":"anthropic","reason":"credentials_not_configured"}`,
 	})
 	res := f.result(f.run(), "harness pi", "signed in")
 	assert.Equal(t, doctor.Fail, res.Level)
 	assert.Contains(t, res.Detail, "not ready for anthropic/claude-x: credentials_not_configured (anthropic)")
 
-	f.cmds.Answer("pi auth check --model anthropic/claude-x --json --no-refresh", &service.Result{
+	f.cmds.Answer("pi auth check --model anthropic/claude-x --json --no-refresh", &execx.Result{
 		ExitCode: 1, Stdout: `{"status":"not_ready","provider":"anthropic","reason":"oauth_expired"}`,
 	})
 	assert.Equal(t, doctor.Warn, f.result(f.run(), "harness pi", "signed in").Level)
@@ -393,8 +448,8 @@ func TestAgyListsModelsInAPIKeyModeWithAnOptedInKey(t *testing.T) {
 	const keyed = `agy --settings {"modelProvider":"gemini"} models`
 	f := agyFixture(t, "{api_key_opt_in: true, model: gemini-3.8-flash-low}")
 	f.vars["GEMINI_API_KEY"] = "k"
-	f.cmds.Answer("agy models", &service.Result{ExitCode: 1, Stderr: "Please sign in to view available models\n"})
-	f.cmds.Answer(keyed, &service.Result{Stdout: "gemini-3.8-flash-low\tGemini 3.8 Flash (Low)\n"})
+	f.cmds.Answer("agy models", &execx.Result{ExitCode: 1, Stderr: "Please sign in to view available models\n"})
+	f.cmds.Answer(keyed, &execx.Result{Stdout: "gemini-3.8-flash-low\tGemini 3.8 Flash (Low)\n"})
 	r := f.run()
 	assert.Equal(t, doctor.Pass, f.result(r, "harness agy", "signed in").Level)
 	assert.Equal(t, doctor.Pass, f.result(r, "harness agy", "model").Level)
@@ -424,7 +479,7 @@ func TestAgySignInAndModelShareOneListing(t *testing.T) {
 	assert.Equal(t, doctor.Fail, f.result(f.run(), "harness agy", "model").Level)
 
 	f = agyFixture(t, "{model: gemini-9}")
-	f.cmds.Answer("agy models", &service.Result{ExitCode: 1, Stderr: "please sign in\n"})
+	f.cmds.Answer("agy models", &execx.Result{ExitCode: 1, Stderr: "please sign in\n"})
 	r = f.run()
 	res := f.result(r, "harness agy", "signed in")
 	assert.Equal(t, doctor.Fail, res.Level)
@@ -437,12 +492,12 @@ func TestRepos(t *testing.T) {
 	f := newFixture(t, "linux")
 	notGit := filepath.Join(f.home, "plain")
 	require.NoError(t, os.MkdirAll(notGit, 0o700))
-	f.cmds.Answer("git -C "+notGit+" rev-parse --is-bare-repository", &service.Result{ExitCode: 128, Stderr: "fatal: not a git repository"})
+	f.cmds.Answer("git -C "+notGit+" rev-parse --is-bare-repository", &execx.Result{ExitCode: 128, Stderr: "fatal: not a git repository"})
 	// A directory inside a repo: git answers from the enclosing one.
 	sub := filepath.Join(f.home, "src", "mono", "app")
 	require.NoError(t, os.MkdirAll(sub, 0o700))
-	f.cmds.Answer("git -C "+sub+" rev-parse --is-bare-repository", &service.Result{Stdout: "false\n"})
-	f.cmds.Answer("git -C "+sub+" rev-parse --show-toplevel", &service.Result{Stdout: filepath.Dir(sub) + "\n"})
+	f.cmds.Answer("git -C "+sub+" rev-parse --is-bare-repository", &execx.Result{Stdout: "false\n"})
+	f.cmds.Answer("git -C "+sub+" rev-parse --show-toplevel", &execx.Result{Stdout: filepath.Dir(sub) + "\n"})
 	file := filepath.Join(f.home, "file")
 	require.NoError(t, os.WriteFile(file, nil, 0o600))
 	f.config("repos:\n  - {name: good, path: " + f.repo("good") + "}\n  - {name: plain, path: ~/plain}\n" +
@@ -556,7 +611,7 @@ func TestSocketLengthIsReported(t *testing.T) {
 func TestNoUserManagerFailsWithALoginHint(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "linux")
-	f.runner.Answer("systemctl --user show-environment", &service.Result{ExitCode: 1, Stderr: "Failed to connect to bus"})
+	f.runner.Answer("systemctl --user show-environment", &execx.Result{ExitCode: 1, Stderr: "Failed to connect to bus"})
 	res := f.result(f.run(), "platform", "service manager")
 	assert.Equal(t, doctor.Fail, res.Level)
 	assert.Contains(t, res.Detail, "Failed to connect to bus")
@@ -566,7 +621,7 @@ func TestNoUserManagerFailsWithALoginHint(t *testing.T) {
 func TestLingerOffWarns(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "linux")
-	f.runner.Answer("loginctl show-user 1000 -p Linger", &service.Result{Stdout: "Linger=no\n"})
+	f.runner.Answer("loginctl show-user 1000 -p Linger", &execx.Result{Stdout: "Linger=no\n"})
 	res := f.result(f.run(), "platform", "linger")
 	assert.Equal(t, doctor.Warn, res.Level)
 	assert.Contains(t, res.Fix, "loginctl enable-linger $USER")
@@ -596,7 +651,7 @@ func TestNoServiceManagerForTheOS(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "linux")
 	f.opts.Service = nil
-	f.opts.GOOS = "freebsd"
+	f.opts.OS = "freebsd"
 	res := f.result(f.run(), "platform", "service manager")
 	assert.Equal(t, doctor.Fail, res.Level)
 	assert.Contains(t, res.Detail, "freebsd")
@@ -666,7 +721,7 @@ func TestUnimplementedHarness(t *testing.T) {
 func TestCodexModelOnALaterPageWarns(t *testing.T) {
 	t.Parallel()
 	f := codexFixture(t, "gpt-9")
-	f.cmds.Answer("codex app-server", &service.Result{Stdout: `{"id":1,"result":{}}` + "\n" +
+	f.cmds.Answer("codex app-server", &execx.Result{Stdout: `{"id":1,"result":{}}` + "\n" +
 		`{"id":2,"result":{"data":[{"id":"gpt-6.2-sol","isDefault":true}],"nextCursor":"p2"}}` + "\n"})
 	res := f.result(f.run(), "harness codex", "model")
 	assert.Equal(t, doctor.Warn, res.Level)

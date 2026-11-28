@@ -11,6 +11,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/lowaa/slop-factory/slop-bot/internal/platform"
 )
 
 var updateGolden = flag.Bool("update", false, "rewrite testdata/*.golden from the current rendering")
@@ -25,12 +27,14 @@ const awkwardHome = `a b%h$x&<>`
 const awkwardPATH = `:/opt/q"x\y/bin:relative:/usr/bin`
 
 var goldenCases = []struct {
-	name, goos, homeName, extraPATH string
+	name                string
+	goos                platform.OS
+	homeName, extraPATH string
 }{
-	{"systemd", "linux", "", ""},
-	{"systemd_awkward", "linux", awkwardHome, awkwardPATH},
-	{"launchd", "darwin", "", ""},
-	{"launchd_awkward", "darwin", awkwardHome, awkwardPATH},
+	{"systemd", platform.Linux, "", ""},
+	{"systemd_awkward", platform.Linux, awkwardHome, awkwardPATH},
+	{"launchd", platform.Darwin, "", ""},
+	{"launchd_awkward", platform.Darwin, awkwardHome, awkwardPATH},
 }
 
 func TestRenderedFilesMatchGolden(t *testing.T) {

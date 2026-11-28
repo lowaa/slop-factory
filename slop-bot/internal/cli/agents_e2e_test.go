@@ -125,10 +125,10 @@ func TestDiscussionsThroughTheCLI(t *testing.T) {
 
 	assert.Equal(t, 1, e.h.run(t, "discussions", "resolve", tk.ID, "again"), "it isn't in discussion any more")
 	assert.Contains(t, e.h.err.String(), "isn't in discussion")
-	assert.Equal(t, 1, e.h.run(t, "discussions", "resolve", "9999", "x"))
+	assert.Equal(t, exitNoInput, e.h.run(t, "discussions", "resolve", "9999", "x"))
 
 	r := e.agentRun(s, "discussions", "resolve", tk.ID, "x")
-	assert.Equal(t, 1, r.Code, "an agent can't resolve")
+	assert.Equal(t, exitNoPerm, r.Code, "an agent can't resolve")
 }
 
 func TestReadyToMergeReachesTheUsersInbox(t *testing.T) {
@@ -153,7 +153,7 @@ func TestReadyToMergeReachesTheUsersInbox(t *testing.T) {
 	assert.NotContains(t, e.h.ok(t, "inbox", "--log", "--target", "t0-nobody"), "ready to merge")
 
 	r := e.agentRun(s, "inbox", "--log")
-	assert.Equal(t, 1, r.Code)
+	assert.Equal(t, exitNoPerm, r.Code)
 	assert.Contains(t, r.Stderr, "only the user")
 	assert.Contains(t, e.agent(s, "inbox").Stdout, "no new messages")
 }
@@ -180,10 +180,10 @@ func TestTellAllAndTellingTheUser(t *testing.T) {
 	e.agent(s, "tell", "user", "FYI: halfway")
 	assert.Contains(t, e.h.ok(t, "inbox"), "FYI: halfway")
 
-	assert.Equal(t, 1, e.h.run(t, "tell", "nobody", "hi"))
+	assert.Equal(t, exitNoInput, e.h.run(t, "tell", "nobody", "hi"))
 	assert.Contains(t, e.h.err.String(), "no such agent")
 	r := e.agentRun(s, "tell", "user", "stop", "--interrupt")
-	assert.Equal(t, 1, r.Code, "only the user interrupts")
+	assert.Equal(t, exitNoPerm, r.Code, "only the user interrupts")
 }
 
 func TestAsksShowOptionsAndTheRecommendation(t *testing.T) {
@@ -209,7 +209,7 @@ func TestAutonomyStatusAndBadArguments(t *testing.T) {
 	assert.Contains(t, e.h.ok(t, "autonomy", "on"), "autonomy on")
 	assert.Contains(t, e.h.ok(t, "autonomy", "status"), "autonomy on")
 	assert.Contains(t, e.h.ok(t, "autonomy", "off"), "autonomy off")
-	assert.Equal(t, 1, e.h.run(t, "autonomy", "maybe"))
+	assert.Equal(t, exitUsage, e.h.run(t, "autonomy", "maybe"))
 	assert.Contains(t, e.h.err.String(), `"maybe" isn't on, off or status`)
 }
 
@@ -224,7 +224,69 @@ func TestStatusListsAgentsAndTheirNotes(t *testing.T) {
 	require.Len(t, st.Agents, 1)
 	assert.Equal(t, tk.ID, st.Agents[0].Ticket)
 	assert.Equal(t, "reading", st.Agents[0].Note)
-	assert.Contains(t, e.h.ok(t, "status"), "autonomy off, agent-filed tickets 0 of")
+	assert.Contains(t, e.h.ok(t, "status"), "autonomy off, agent-filed 0/")
+}
+
+// status shows what the API has about each agent, and when it last did
+// anything and with which tool, so a silent agent reads as silent.
+func TestStatusShowsEachAgentsTicketAndLastActivity(t *testing.T) {
+	t.Parallel()
+	e := newE2E(t)
+	s, tk := e.started()
+	e.do(s, fake.CmdTurnStart)
+	_, err := s.Do(e.ctx(), fake.Command{Cmd: fake.CmdToolStart, Tool: "Bash"})
+	require.NoError(t, err)
+	e.await("harness.tool_started", nil)
+
+	var st api.Status
+	require.NoError(t, jsonDecode(e.h.ok(t, "status", "-o", "json"), &st))
+	require.Len(t, st.Agents, 1)
+	a := st.Agents[0]
+	assert.Equal(t, "Bash", a.LastTool)
+	require.NotNil(t, a.LastEventAt)
+	assert.NotEmpty(t, st.Settings, "the daemon's settings")
+
+	out := e.h.ok(t, "status")
+	for _, want := range []string{"TICKET", "AGENT", "TITLE", "STATUS", "LAST", "MODEL", "POOL", "BLOCKERS",
+		a.ID, tk.Title, a.TicketStatus, "Bash", "pool 1/"} {
+		assert.Contains(t, out, want)
+	}
+	assert.NotContains(t, out, "settings:")
+	withSettings := e.h.ok(t, "status", "--settings")
+	assert.Contains(t, withSettings, "settings:")
+	assert.Regexp(t, `concurrency\.max_live +\d+ +derived +3 × max_active`, withSettings)
+}
+
+// Every command that prints data prints JSON under -o json (or --json),
+// for a script to read.
+func TestEveryDataCommandPrintsJSONOnRequest(t *testing.T) {
+	t.Parallel()
+	e := newE2E(t)
+	tk := e.h.ticket(t, "ticket", "create", "--title", "t")
+	for _, args := range [][]string{
+		{"status"}, {"asks"}, {"discussions"}, {"autonomy"}, {"ticket", "list"}, {"ticket", "show", tk.ID},
+		{"worktrees"}, {"health"}, {"version"}, {"paths"}, {"inbox"}, {"events"}, {"inbox", "--log"},
+	} {
+		for _, flag := range [][]string{{"-o", "json"}, {"--json"}} {
+			out := strings.TrimSpace(e.h.ok(t, append(append([]string{}, args...), flag...)...))
+			if args[0] == "events" && out == "" {
+				continue // a stream with nothing in it yet
+			}
+			assert.True(t, json.Valid([]byte(out)) || jsonLines(out), "%v %v: %q", args, flag, out)
+		}
+	}
+	assert.Equal(t, exitUsage, e.h.run(t, "status", "-o", "yaml"))
+}
+
+// jsonLines reports whether every line of s is a JSON value: a stream's
+// output.
+func jsonLines(s string) bool {
+	for _, l := range strings.Split(s, "\n") {
+		if !json.Valid([]byte(l)) {
+			return false
+		}
+	}
+	return true
 }
 
 // An agent parked to free a process past max_live shows as parked, beside
@@ -286,7 +348,7 @@ func TestInboxFollowPrintsWhatIsWaitingThenStopsWhenCancelled(t *testing.T) {
 func TestADaemonStopPastItsDeadlineKillsTheAgentItWaitsOn(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
-	h.stopTimeout, h.wantExit = time.Nanosecond, 1
+	h.stopTimeout, h.wantExit = time.Nanosecond, exitTempFail
 	e := newE2EFrom(t, h, "", nil)
 	s, _ := e.started()
 	e.stop()

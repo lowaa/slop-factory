@@ -10,6 +10,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/lowaa/slop-factory/slop-bot/internal/platform"
 )
 
 type fakeInfo struct {
@@ -24,12 +26,12 @@ func (f fakeInfo) ModTime() time.Time { return time.Time{} }
 func (f fakeInfo) IsDir() bool        { return f.dir }
 func (f fakeInfo) Sys() any           { return nil }
 
-func env(vars map[string]string, goos string) *Env {
+func env(vars map[string]string, goos platform.OS) *Env {
 	return &Env{
 		Lookup:      func(k string) (string, bool) { v, ok := vars[k]; return v, ok },
 		Home:        "/home/u",
 		UID:         1000,
-		GOOS:        goos,
+		OS:          goos,
 		Stat:        func(string) (os.FileInfo, error) { return nil, errors.New("absent") },
 		OwnedByUser: func(os.FileInfo) bool { return true },
 	}
@@ -67,6 +69,14 @@ func TestRelativeXDGValuesAreIgnored(t *testing.T) {
 	p, err := Resolve(env(map[string]string{"XDG_CONFIG_HOME": "rel", "XDG_RUNTIME_DIR": "/r"}, "linux"))
 	require.NoError(t, err)
 	assert.Equal(t, FromDefault, p.Config.Source)
+	// Ignored, as the spec says, but not silently: a user who set it meant
+	// something by it.
+	assert.Equal(t, []string{`XDG_CONFIG_HOME is "rel", a relative path, which the XDG spec says to ignore: ` +
+		"using /home/u/.config/slop-bot; set it to an absolute path"}, p.Warnings)
+
+	p, err = Resolve(env(map[string]string{"XDG_RUNTIME_DIR": "/r"}, "linux"))
+	require.NoError(t, err)
+	assert.Empty(t, p.Warnings)
 }
 
 func TestLinuxFallsBackToRunUser(t *testing.T) {

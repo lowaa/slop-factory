@@ -214,7 +214,7 @@ func (m *Manager) park(ctx context.Context, r *runner, p *parkedAgent) bool {
 		<-r.exited
 	}
 	close(p.stopped)
-	m.event(keep, EventParked, r.id, r.ticket, map[string]string{"state": string(r.state())})
+	m.event(keep, EventParked, r.id, r.ticket, &api.ParkedPayload{State: string(r.state())})
 	return true
 }
 

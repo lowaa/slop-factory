@@ -2,7 +2,6 @@ package statusview
 
 import (
 	"fmt"
-	"sort"
 	"strings"
 
 	"charm.land/bubbles/v2/table"
@@ -86,30 +85,13 @@ func (m *Model) pages() int {
 	return max((n+m.pageSize()-1)/m.pageSize(), 1)
 }
 
-var headers = []string{"TICKET", "TITLE", "STATUS", "AGENT", "HARNESS", "MODEL", "POOL", "BLOCKERS", "NOTE"}
-
-// flexible columns absorb a narrow terminal first.
-var flexible = map[int]bool{1: true, 8: true}
-
 func (m *Model) allRows() [][]string {
 	if m.status == nil {
 		return nil
 	}
-	agents := append([]api.AgentStatus(nil), m.status.Agents...)
-	sort.SliceStable(agents, func(i, j int) bool { return agents[i].Ticket < agents[j].Ticket })
-	now := m.clock.Now()
-	rows := make([][]string, 0, len(agents))
-	for i := range agents {
-		a := &agents[i]
-		rows = append(rows, []string{
-			a.Ticket, a.Title, dash(a.TicketStatus),
-			// The time in state is as of the last event: the TUI never polls,
-			// so it can read stale until something happens.
-			a.StateLabel() + " " + humanDuration(now.Sub(a.Since)),
-			a.Harness, modelEffort(a), a.Pool, dash(strings.Join(a.Blockers, ",")), dash(a.Note),
-		})
-	}
-	return rows
+	// The times are as of the last snapshot: the TUI never polls, so they
+	// can read stale until something happens.
+	return Rows(m.status, m.clock.Now())
 }
 
 func (m *Model) View() tea.View {
@@ -117,14 +99,14 @@ func (m *Model) View() tea.View {
 		return tea.NewView("waiting for the daemon's status...")
 	}
 	rows := m.Rows()
-	avail := m.width - 2*len(headers)
+	avail := m.width - 2*len(Columns)
 	if m.width == 0 {
 		avail = 1 << 20 // no size yet: don't squeeze
 	}
-	cols := fitColumns(headers, m.allRows(), avail)
+	cols := fitColumns(Columns, m.allRows(), avail)
 	tcols := make([]table.Column, len(cols))
 	for i, w := range cols {
-		tcols[i] = table.Column{Title: headers[i], Width: w}
+		tcols[i] = table.Column{Title: Columns[i], Width: w}
 	}
 	styles := table.DefaultStyles()
 	// Read-only: nothing is selected, so nothing is highlighted.
@@ -143,57 +125,5 @@ func (m *Model) View() tea.View {
 }
 
 func (m *Model) headerLine() string {
-	st := m.status
-	var pools []string
-	for _, p := range st.Pools {
-		name := p.Pool
-		if name == "normal" {
-			name = "pool"
-		}
-		pools = append(pools, fmt.Sprintf("%s %d/%d", name, p.Active, p.Max))
-	}
-	if len(pools) == 0 {
-		pools = []string{"pool n/a"}
-	}
-	autonomy := "autonomy off"
-	if st.Autonomy {
-		autonomy = "autonomy on"
-	}
-	plan := "plan: n/a"
-	if len(st.Limits) > 0 {
-		var ls []string
-		for _, l := range st.Limits {
-			name := l.Harness
-			if l.Window != "" {
-				name += " " + l.Window
-			}
-			s := fmt.Sprintf("%s %.0f%%", name, l.UsedPercent)
-			if !l.ResetsAt.IsZero() {
-				s += " resets in " + humanDuration(l.ResetsAt.Sub(m.clock.Now()))
-			}
-			if l.Held {
-				s += " HELD"
-			}
-			ls = append(ls, s)
-		}
-		plan = "plan: " + strings.Join(ls, ", ")
-	}
-	return fmt.Sprintf("%s | %s, agent-filed %d/%d | %s", strings.Join(pools, ", "), autonomy, st.Outstanding, st.Budget, plan)
-}
-
-func modelEffort(a *api.AgentStatus) string {
-	switch {
-	case a.Model != "" && a.Effort != "":
-		return a.Model + "/" + a.Effort
-	case a.Model != "":
-		return a.Model
-	}
-	return dash(a.Effort)
-}
-
-func dash(s string) string {
-	if s == "" {
-		return "-"
-	}
-	return s
+	return Summary(m.status) + " | " + Plan(m.status, m.clock.Now())
 }

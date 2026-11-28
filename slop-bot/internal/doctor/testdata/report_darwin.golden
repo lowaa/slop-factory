@@ -3,6 +3,13 @@ config
                          fix: slop-bot install writes a commented default there
   ok    briefing         none (briefing_path is empty): agents get only slop-bot's own
 
+settings
+  ok    user             - (the OS user)
+  ok    briefing_path    - (none)
+  ok    concurrency.max_live 12 (derived: 3 × max_active)
+  ok    autonomy.budget  50 (derived: tickets_per_agent × 5 slots)
+  ok    retention.agents 2160h (derived: at least retention.transcripts)
+
 prerequisites
   ok    git              2.55.0, with worktree support (2.36 or later)
   skip  tmux             not needed: no harness this build runs uses the tui driver

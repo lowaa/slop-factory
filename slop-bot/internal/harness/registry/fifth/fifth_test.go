@@ -11,7 +11,6 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"runtime"
 	"slices"
 	"testing"
 
@@ -23,6 +22,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/doctor"
 	"github.com/lowaa/slop-factory/slop-bot/internal/doctor/doctortest"
+	"github.com/lowaa/slop-factory/slop-bot/internal/execx"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/adapter"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/claudecode"
@@ -31,7 +31,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/versions"
 	"github.com/lowaa/slop-factory/slop-bot/internal/mergeguard"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
-	"github.com/lowaa/slop-factory/slop-bot/internal/service"
+	"github.com/lowaa/slop-factory/slop-bot/internal/platform"
 	"github.com/lowaa/slop-factory/slop-bot/internal/setup"
 	"github.com/lowaa/slop-factory/slop-bot/internal/tickets"
 
@@ -112,9 +112,9 @@ func TestDoctor(t *testing.T) {
 	require.NoError(t, err)
 	cmds := doctortest.NewCommands()
 	cmds.OnPath("fifth-cli", "/opt/fifth-cli")
-	cmds.Answer("fifth-cli --version", &service.Result{Stdout: "fifth 5.2.0\n"})
+	cmds.Answer("fifth-cli --version", &execx.Result{Stdout: "fifth 5.2.0\n"})
 	opts := &doctor.Options{
-		GOOS: "linux", Config: c, Commands: cmds, PathsErr: errors.New("no paths: only the harness rows matter here"),
+		OS: platform.Linux, Config: c, Commands: cmds, PathsErr: errors.New("no paths: only the harness rows matter here"),
 		Lookup: func(string) (string, bool) { return "", false }, Environ: func() []string { return nil },
 	}
 	rep := doctor.New(opts).Run(t.Context())
@@ -158,7 +158,7 @@ func TestTheHookReadsItsToolNames(t *testing.T) {
 		deps := &cli.Deps{
 			Stdout: &out, Stderr: &errOut, Stdin: bytes.NewReader(payload), Token: "a-token-no-daemon-knows",
 			Env: &paths.Env{Lookup: func(k string) (string, bool) { v, ok := vars[k]; return v, ok }, Home: home,
-				UID: os.Getuid(), GOOS: runtime.GOOS, Stat: os.Stat, OwnedByUser: func(os.FileInfo) bool { return true }},
+				UID: os.Getuid(), OS: platform.Current(), Stat: os.Stat, OwnedByUser: func(os.FileInfo) bool { return true }},
 		}
 		require.Equal(t, 0, cli.Execute(t.Context(), deps, append([]string{"hook", "pre-tool"}, args...)), errOut.String())
 		return out.String()

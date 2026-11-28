@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"log/slog"
 	"os"
 	"time"
 
@@ -19,8 +18,9 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/daemon"
-	"github.com/lowaa/slop-factory/slop-bot/internal/doctor"
+	"github.com/lowaa/slop-factory/slop-bot/internal/execx"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/sessionhost"
+	"github.com/lowaa/slop-factory/slop-bot/internal/logx"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
 	"github.com/lowaa/slop-factory/slop-bot/internal/service"
 	"github.com/lowaa/slop-factory/slop-bot/internal/version"
@@ -36,12 +36,12 @@ type Deps struct {
 	Token string
 	// ServiceRunner runs systemctl, loginctl and launchctl for `slop-bot
 	// service`.
-	ServiceRunner service.Runner
+	ServiceRunner execx.Runner
 	// FindBinary is the slop-bot binary the service should run.
 	FindBinary func() (string, error)
 	// Commands runs doctor's probes: each harness's version, sign-in and
 	// model list.
-	Commands doctor.Commands
+	Commands execx.Runner
 	// Stdin answers `uninstall --purge`'s confirmation, and is the terminal
 	// an attached TUI reads.
 	Stdin io.Reader
@@ -52,6 +52,10 @@ type Deps struct {
 	// DaemonAnswers reports whether a daemon answers at socket, for
 	// `uninstall --purge`; nil dials it.
 	DaemonAnswers func(ctx context.Context, socket string) bool
+	// Clock is what the CLI's own waits and ages run on: attach's
+	// reconnect and hand-back retries, a follow's reconnects, `status`'s
+	// times. Nil is the real clock.
+	Clock clock.Clock
 
 	// newDaemon builds the daemon `slop-bot daemon` runs: daemon.New when
 	// nil. In-package tests set it to run the daemon on fakes (harnesses, a
@@ -67,8 +71,8 @@ func FromOS() (*Deps, error) {
 	}
 	return &Deps{
 		Stdout: os.Stdout, Stderr: os.Stderr, Env: env, Token: os.Getenv(control.TokenEnv),
-		ServiceRunner: service.ExecRunner{}, FindBinary: service.NewBinaryFinder().Find,
-		Commands: doctor.ExecCommands{Timeout: probeTimeout}, Stdin: os.Stdin,
+		ServiceRunner: execx.Exec{Timeout: service.CommandTimeout}, FindBinary: service.NewBinaryFinder().Find,
+		Commands: execx.Exec{Timeout: probeTimeout}, Stdin: os.Stdin,
 		EndSessions: endSessions, DaemonAnswers: dialDaemon,
 	}, nil
 }
@@ -90,6 +94,7 @@ const probeTimeout = 30 * time.Second
 type app struct {
 	deps       *Deps
 	configPath string
+	out        outputFlags
 }
 
 // root builds the command tree.
@@ -105,6 +110,8 @@ func (a *app) root() *cobra.Command {
 	root.SetErr(deps.Stderr)
 	root.PersistentFlags().StringVar(&a.configPath, "config", "",
 		"path to slop-bot-config.yaml (default: under $XDG_CONFIG_HOME/slop-bot)")
+	a.out.register(root)
+	root.PersistentPreRunE = func(*cobra.Command, []string) error { return a.out.check() }
 	root.AddCommand(
 		a.versionCmd(),
 		a.pathsCmd(),
@@ -120,6 +127,7 @@ func (a *app) root() *cobra.Command {
 		a.hookCmd(),
 	)
 	root.AddCommand(a.agentCmds()...)
+	classUsage(root)
 	return root
 }
 
@@ -136,12 +144,19 @@ func Execute(ctx context.Context, deps *Deps, args []string) int {
 				_, _ = fmt.Fprintln(deps.Stderr, "slop-bot: note:", note)
 			}
 		}
-		return 1
+		return exitCode(err)
 	}
-	return 0
+	return exitOK
 }
 
-func (a *app) paths() (*paths.Paths, error) { return paths.Resolve(a.deps.Env) }
+// paths resolves where slop-bot's files are; one that can't resolve (no
+// runtime dir) is a configuration error.
+func (a *app) clock() clock.Clock { return clock.Or(a.deps.Clock) }
+
+func (a *app) paths() (*paths.Paths, error) {
+	p, err := paths.Resolve(a.deps.Env)
+	return p, withExit(exitConfig, err)
+}
 
 // loadConfig reads the config, falling back to the defaults when there is no
 // file yet: a first run before `slop-bot install` still works.
@@ -152,9 +167,9 @@ func (a *app) loadConfig(p *paths.Paths) (*config.Config, error) {
 	}
 	c, err := config.Load(path, a.deps.Env.Home)
 	if errors.Is(err, fs.ErrNotExist) && a.configPath == "" {
-		return config.Parse(nil, p.Config.Path, a.deps.Env.Home)
+		c, err = config.Parse(nil, p.Config.Path, a.deps.Env.Home)
 	}
-	return c, err
+	return c, withExit(exitConfig, err)
 }
 
 func (a *app) client() (*control.Client, error) {
@@ -171,8 +186,10 @@ func (a *app) versionCmd() *cobra.Command {
 		Short: "Print slop-bot's version",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			_, err := fmt.Fprintln(cmd.OutOrStdout(), version.String())
-			return err
+			v := struct {
+				Version string `json:"version"`
+			}{version.String()}
+			return a.emit(cmd, v, func(w io.Writer) error { _, err := fmt.Fprintln(w, v.Version); return err })
 		},
 	}
 }
@@ -193,7 +210,11 @@ func (a *app) daemonCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			logger := slog.New(slog.NewTextHandler(cmd.ErrOrStderr(), nil))
+			level, err := logx.Level(cfg.LogLevel, a.deps.Env.Lookup)
+			if err != nil {
+				return err
+			}
+			logger := logx.New(cmd.ErrOrStderr(), level)
 			newDaemon := a.deps.newDaemon
 			if newDaemon == nil {
 				newDaemon = daemon.New

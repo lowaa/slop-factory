@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agentspec"
+	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
@@ -218,7 +219,7 @@ func (m *Manager) noteHeld(ctx context.Context, t *tickets.Ticket, hold *errHeld
 	m.limits.toldHeld[hold.harness] = hold.until
 	m.limits.mu.Unlock()
 	if !ticketNoted {
-		m.event(ctx, EventHeld, "", t.ID, map[string]any{"harness": hold.harness, "until": hold.until})
+		m.event(ctx, EventHeld, "", t.ID, &api.HeldPayload{Harness: hold.harness, Until: hold.until})
 	}
 	if !userTold {
 		m.tellUser(ctx, "", fmt.Sprintf("%s: new agents on it wait (`slop-bot status` shows the allowance)", hold.Error()))

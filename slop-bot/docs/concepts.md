@@ -83,7 +83,7 @@ CLI commands:
 
 | Declaration | Effect |
 | --- | --- |
-| `ask` | files a question for the user and returns at once; the agent carries on with what doesn't depend on the answer. When the turn ends, the agent is `waiting_user`. A user `tell` to an agent with open asks is the answer, mid-turn included. Broadcasts and slop-bot's own notices never answer. An ask still open `agents.ask_reminder_after` (default 24h) after it was asked brings you one reminder in your inbox. |
+| `ask` | files a question for the user and returns at once; the agent carries on with what doesn't depend on the answer. When the turn ends, the agent is `waiting_user`. A user `tell` to an agent with open asks is the answer, mid-turn included. Broadcasts and slop-bot's own notices never answer. An ask still open `agents.ask_reminder_after` (default 24h) after it was asked brings you one reminder in your inbox; `0s` turns reminders off. |
 | `discuss` | for a risky, costly-to-undo decision: moves the ticket to `discussion`, writes the options and recommendation as a ticket comment, tells the user. The agent is `discussion` at turn end. `discussions resolve <ticket> <text>` moves the ticket back to `open` and tells the agent. Leaving `discussion` is the user's alone: the agent can't move the ticket out (to any status, cancel included), and `done` is refused while it is there. |
 | `ready-to-merge` | on a ticket without `AutoMerge`: comments (with the PR URL, if given), tells the user, and the agent is `waiting_merge`. Merge when the user tells the agent to. Refused if the ticket has `AutoMerge`. |
 | `done --summary` | the ticket's goal is met, not merely merged: there may be checks or a deploy to verify first. The agent finishes when the turn ends; the summary goes on the ticket as a comment, the ticket becomes `done`, the transcript is kept, and worktrees are cleaned up. |
@@ -93,8 +93,8 @@ can land before the daemon sees the turn finish.
 
 A turn that ends with none of these is **nudged**:
 a message from slop-bot asks it to say why it stopped. After
-`agents.nudges` nudges (default 3), the next such stop makes it `stalled`
-and tells the user. A turn that ended because a person interrupted it is
+`agents.nudges` nudges (default 3; 0 stalls it at the first), the next
+such stop makes it `stalled` and tells the user. A turn that ended because a person interrupted it is
 `idle`, not nudged, and a turn that failed is `stalled` at once. A turn
 that ends with none of the declarations on a ticket with open blockers
 leaves the agent `idle`, not nudged: it was told to wait, and slop-bot wakes
@@ -103,7 +103,7 @@ it when they are done.
 Separately, an agent that is in a turn but emits no event for
 `agents.stall_after` (default 15 minutes) is `stalled`, and the user is told
 how to `watch` it or `tell --interrupt` it. It returns to working when
-events resume.
+events resume. `stall_after: 0s` turns this off.
 
 ## Blockers
 
@@ -147,7 +147,8 @@ Two limits bound how many agents run. Both are counted per daemon.
 - `concurrency.max_active` (default 4) counts agents **in a turn**. An
   agent waiting on an answer, a discussion or a merge holds no slot.
 - `concurrency.urgent.max_active` (default 1) is a second, separate pool for
-  urgent tickets, so a red main branch never queues behind normal work.
+  urgent tickets, so a red main branch never queues behind normal work. `0`
+  turns it off: urgent tickets then take normal slots.
 - `concurrency.max_live` (default the larger of 3 times `max_active` and
   `max_active` plus `urgent.max_active`) caps live harness
   processes, working or waiting. At the cap, a start that needs a process
@@ -269,7 +270,10 @@ Retention sweeps run on a timer:
 - messages delivered or read more than `retention.messages` ago (default
   30 days); queued messages are kept
 - ended agents, with their history, `retention.agents` after they ended
-  (default 90 days)
+  (default the larger of 90 days and `retention.transcripts`, and never
+  shorter than it)
+
+A retention of `0s` keeps those records for good.
 
 An open `ask` is never pruned, and neither is an agent that still has
 worktrees recorded, nor one released to a person with `attach --no-resume`:

@@ -23,8 +23,8 @@ func call[In, Out any](a *app, cmd *cobra.Command, route api.Route[In, Out], in 
 
 // follow reads a stream through daemon restarts, saying on stderr when it
 // loses the daemon and when it is back. Interrupted, it ends cleanly.
-func follow[T any](cmd *cobra.Command, o *control.FollowOptions[T]) error {
-	o.RetryEvery, o.RetryMax = retryEvery, retryMax
+func follow[T any](a *app, cmd *cobra.Command, o *control.FollowOptions[T]) error {
+	o.RetryEvery, o.RetryMax, o.Clock = retryEvery, retryMax, a.clock()
 	o.Lost = func(error) {
 		_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "slop-bot: lost the daemon; reconnecting...")
 	}

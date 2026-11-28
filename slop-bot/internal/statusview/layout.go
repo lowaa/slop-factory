@@ -1,9 +1,6 @@
 package statusview
 
 import (
-	"fmt"
-	"time"
-
 	"github.com/mattn/go-runewidth"
 )
 
@@ -60,17 +57,4 @@ func sum(ws []int) int {
 		n += w
 	}
 	return n
-}
-
-func humanDuration(d time.Duration) string {
-	d = max(d, 0).Round(time.Second)
-	switch {
-	case d < time.Minute:
-		return fmt.Sprintf("%ds", int(d.Seconds()))
-	case d < time.Hour:
-		return fmt.Sprintf("%dm", int(d.Minutes()))
-	case d < 24*time.Hour:
-		return fmt.Sprintf("%dh%dm", int(d.Hours()), int(d.Minutes())%60)
-	}
-	return fmt.Sprintf("%dd", int(d.Hours()/24))
 }

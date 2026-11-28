@@ -161,7 +161,7 @@ func (m *Manager) takeOver(ctx context.Context, r *runner, a *state.Agent, plan 
 		m.dropLease(ctx, a.ID, req.Holder)
 		m.forget(a.ID)
 		att.Released, att.Command = true, plan.Command
-		m.event(ctx, EventAttached, a.ID, a.Ticket, map[string]any{"holder": req.Holder, "released": true})
+		m.event(ctx, EventAttached, a.ID, a.Ticket, &api.AttachReleasedPayload{Holder: req.Holder, Released: true})
 		return att, nil
 	}
 	if plan.Kind == harness.Join {
@@ -184,7 +184,7 @@ func (m *Manager) takeOver(ctx context.Context, r *runner, a *state.Agent, plan 
 	if err != nil {
 		m.opts.Logger.Warn("agents: reading held messages", "agent", a.ID, "err", err)
 	}
-	m.event(ctx, EventAttached, a.ID, a.Ticket, map[string]any{"holder": req.Holder, "now": req.Now})
+	m.event(ctx, EventAttached, a.ID, a.Ticket, &api.AttachPayload{Holder: req.Holder, Now: req.Now})
 	return att, nil
 }
 
@@ -200,7 +200,7 @@ func (m *Manager) stopForAttach(ctx context.Context, r *runner, a *state.Agent, 
 	if err := m.beginAttach(r, a, req.Holder); err != nil {
 		return nil, err
 	}
-	m.event(ctx, EventAttaching, a.ID, a.Ticket, map[string]any{"holder": req.Holder, "now": req.Now})
+	m.event(ctx, EventAttaching, a.ID, a.Ticket, &api.AttachPayload{Holder: req.Holder, Now: req.Now})
 	plan, err := r.conv.AttachPlan(ctx)
 	if err == nil && plan.Kind == harness.Join {
 		return m.joinForAttach(ctx, r, a, plan, req)
@@ -327,7 +327,7 @@ func (m *Manager) Reattach(ctx context.Context, target, holder string) (*Attachm
 	if err := m.Heartbeat(ctx, a.ID, holder); err != nil {
 		return nil, err
 	}
-	m.event(ctx, EventReattached, a.ID, a.Ticket, map[string]string{"holder": holder})
+	m.event(ctx, EventReattached, a.ID, a.Ticket, &api.ReattachedPayload{Holder: holder})
 	return &Attachment{Agent: a}, nil
 }
 
@@ -419,7 +419,7 @@ func (m *Manager) handBack(ctx context.Context, id ident.AgentID, why string, re
 	if decl == declDone {
 		err := m.finish(ctx, r, summary)
 		if err == nil {
-			m.event(ctx, EventHandedBack, id, r.ticket, map[string]string{"why": why, "outcome": string(Finished)})
+			m.event(ctx, EventHandedBack, id, r.ticket, &api.HandedBackPayload{Why: why, Outcome: string(Finished)})
 			return Finished, nil
 		}
 		// The ticket couldn't be finished: the agent is resumed, and told.
@@ -465,12 +465,12 @@ func (m *Manager) resumeHandedBack(ctx, startCtx context.Context, r *runner, hb 
 	if err != nil {
 		return "", m.handBackFailed(ctx, r, err)
 	}
-	payload := map[string]string{"why": why, "outcome": string(Resumed)}
+	payload := &api.HandedBackPayload{Why: why, Outcome: string(Resumed)}
 	// A harness whose protocol reports the id (Codex, pi) could hand back a
 	// different one; the next restart must resume the one now running.
 	if got := s.conv.Ref().ID; got != a.ConversationID {
 		m.opts.Logger.Warn("agents: the conversation id changed across an attach", "agent", id, "was", a.ConversationID, "now", got)
-		payload["conversation_was"] = a.ConversationID
+		payload.ConversationWas = a.ConversationID
 	}
 	nr, ok := m.adoptHandBack(ctx, r, &adoption{id: id, ticket: a.Ticket, harness: a.Harness, pool: a.Pool, started: s,
 		st: state.StateAttached, decl: decl, summary: summary, holdsSlot: true})
