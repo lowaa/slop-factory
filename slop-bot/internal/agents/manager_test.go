@@ -223,12 +223,109 @@ func (w *recordingWorktrees) Cleanup(_ context.Context, ticket ident.TicketID, w
 }
 
 // racingTickets runs a test's hook just before the next status update the
-// manager makes, then reports how that update went.
+// manager makes, then reports how that update went. It can also fail a
+// ticket's reads, run a hook on the next read, or lose its feed events, as
+// a remote backend might.
 type racingTickets struct {
 	tickets.TicketingSystem
 	mu     sync.Mutex
 	before func()
 	result chan error
+	// failing are tickets whose Get fails, each signalling its channel.
+	failing map[ident.TicketID]chan struct{}
+	// onGet runs once, just after the next Get of its ticket has read it.
+	onGet       func()
+	onGetTicket ident.TicketID
+	// lost are tickets whose feed events are dropped.
+	lost       map[ident.TicketID]bool
+	eventsOnce sync.Once
+	events     chan tickets.TicketEvent
+	done       <-chan struct{}
+}
+
+var errBackendAway = errors.New("racing: the ticketing backend is away")
+
+// failGets fails every Get of ticket until the returned func is called;
+// failed gets a value at each failure, dropped when nobody waits.
+func (r *racingTickets) failGets(ticket ident.TicketID) (failed <-chan struct{}, heal func()) {
+	ch := make(chan struct{}, 1)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.failing == nil {
+		r.failing = map[ident.TicketID]chan struct{}{}
+	}
+	r.failing[ticket] = ch
+	return ch, func() {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		delete(r.failing, ticket)
+	}
+}
+
+// afterGet runs do once, just after the next Get of ticket has read it:
+// the caller then acts on a read that do has made stale.
+func (r *racingTickets) afterGet(ticket ident.TicketID, do func()) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.onGet, r.onGetTicket = do, ticket
+}
+
+func (r *racingTickets) Get(ctx context.Context, id ident.TicketID) (*tickets.Ticket, error) {
+	r.mu.Lock()
+	failed, fails := r.failing[id]
+	var do func()
+	if r.onGet != nil && r.onGetTicket == id {
+		do, r.onGet = r.onGet, nil
+	}
+	r.mu.Unlock()
+	if fails {
+		select {
+		case failed <- struct{}{}:
+		default:
+		}
+		return nil, errBackendAway
+	}
+	t, err := r.TicketingSystem.Get(ctx, id)
+	if do != nil {
+		do()
+	}
+	return t, err
+}
+
+// lose drops ticket's feed events from now on.
+func (r *racingTickets) lose(ticket ident.TicketID) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.lost == nil {
+		r.lost = map[ident.TicketID]bool{}
+	}
+	r.lost[ticket] = true
+}
+
+// Events is the backend's feed less the lost tickets' events. One forwarder
+// serves every manager the test starts, as the backend's one feed does.
+func (r *racingTickets) Events() <-chan tickets.TicketEvent {
+	r.eventsOnce.Do(func() {
+		src := r.TicketingSystem.Events()
+		r.events = make(chan tickets.TicketEvent)
+		go func() {
+			defer close(r.events)
+			for ev := range src {
+				r.mu.Lock()
+				lost := r.lost[ev.Ticket]
+				r.mu.Unlock()
+				if lost {
+					continue
+				}
+				select {
+				case r.events <- ev:
+				case <-r.done:
+					return
+				}
+			}
+		}()
+	})
+	return r.events
 }
 
 // arm makes the next status update run before first, and report on result.
@@ -318,7 +415,7 @@ func newFixtureFor(t *testing.T, cfgYAML string, names []string) *fixture {
 		Dir: p.TranscriptsDir(), Index: st.Transcripts, Retain: cfg.Retention.Transcripts.D(), Clock: clk,
 	})
 	require.NoError(t, err)
-	f := &fixture{t: t, ctl: ctl, state: st, tickets: ts, racing: &racingTickets{TicketingSystem: ts}, clock: clk, cfg: cfg, paths: p,
+	f := &fixture{t: t, ctl: ctl, state: st, tickets: ts, racing: &racingTickets{TicketingSystem: ts, done: t.Context().Done()}, clock: clk, cfg: cfg, paths: p,
 		wts: &recordingWorktrees{dir: filepath.Join(dir, "ws")}, hooks: &harnessHooks{}, archive: archive, transcripts: filepath.Join(dir, "fake-transcripts")}
 	require.NoError(t, os.MkdirAll(f.transcripts, 0o700))
 	t.Cleanup(func() {
