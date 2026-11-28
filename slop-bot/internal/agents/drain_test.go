@@ -2,6 +2,7 @@ package agents_test
 
 import (
 	"context"
+	"runtime"
 	"sync/atomic"
 	"testing"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/tickets"
 )
 
 // Tests of the daemon's drain (Manager.Stop): what it waits for, what it
@@ -97,6 +99,59 @@ func TestADrainPastItsDeadlineKillsTheAgentAndReportsIt(t *testing.T) {
 	resumed := f.session()
 	assert.Equal(t, s.ID, resumed.ID)
 	assert.Contains(t, f.user(resumed).Text, "slop-bot restarted")
+}
+
+// A conversation whose graceful stop doesn't return (a harness that
+// ignores it, a driver blocked) is forced once the deadline has passed:
+// the drain is bounded by its ctx, not by the harness.
+func TestAGracefulStopThatHangsIsForcedPastTheDeadline(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "")
+	s, a := f.working("t")
+	ctx, cancel := context.WithCancel(f.ctx())
+	hung := make(chan struct{})
+	t.Cleanup(func() { close(hung) })
+	// Only the first stop, the graceful one, hangs.
+	f.onStop(a.ID, func() {
+		cancel()
+		<-hung
+	})
+	require.ErrorIs(t, f.mgr.Stop(ctx), context.Canceled)
+	_, err := s.Await(f.ctx(), "never sent")
+	require.ErrorContains(t, err, "session ended", "forced")
+}
+
+// An ended agent's cleanup still running when the deadline passes is
+// waited for, ForceStopGrace more, and reported if it outlasts that: the
+// daemon closes the stores it writes to next.
+func TestADrainPastItsDeadlineWaitsOutAnEndingAgentsCleanup(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "")
+	_, a := f.working("t")
+	inCleanup, release := make(chan struct{}), make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	f.wts.mu.Lock()
+	f.wts.beforeCleanup = func() { close(inCleanup); <-release }
+	f.wts.mu.Unlock()
+	f.setStatus(a.Ticket, tickets.StatusCancelled)
+	<-inCleanup
+
+	gaveUp, cancel := context.WithCancel(f.ctx())
+	cancel()
+	stopped := make(chan error, 1)
+	go func() { stopped <- f.mgr.Stop(gaveUp) }()
+	// The grace runs on the fake clock: moved on until Stop gives up.
+	for {
+		select {
+		case err := <-stopped:
+			require.ErrorIs(t, err, context.Canceled)
+			require.ErrorContains(t, err, "still being cleaned up", "waited for, then reported")
+			return
+		default:
+			f.clock.Advance(agents.ForceStopGrace)
+			runtime.Gosched()
+		}
+	}
 }
 
 // A Stop that lands while another is draining waits for it, bounded by its
