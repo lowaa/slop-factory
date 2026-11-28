@@ -38,6 +38,11 @@ var (
 	ErrStatusChanged = errors.New("tickets: the ticket's status changed")
 	// ErrSpecChanged refuses a change whose IfAgent no longer holds.
 	ErrSpecChanged = errors.New("tickets: the ticket's agent spec changed")
+	// ErrVersionChanged refuses a change whose IfVersion no longer holds.
+	ErrVersionChanged = errors.New("tickets: the ticket changed since it was read")
+	// ErrClaimed refuses a claim or release of a ticket another machine
+	// holds.
+	ErrClaimed = errors.New("tickets: another machine holds the ticket's claim")
 
 	ErrInvalidCursor  = errors.New("tickets: invalid cursor")
 	ErrAlreadyStarted = errors.New("tickets: already started")
@@ -155,7 +160,10 @@ func CheckChange(by ident.Principal, cfg *Config, cur *Ticket, change *TicketCha
 	// A retried status call (an agent sending done twice, or raising
 	// another discussion while in one) changes nothing but its comment, so
 	// it isn't refused for the ticket having become uneditable.
-	retried := TicketChange{Status: change.Status, IfStatus: change.IfStatus, IfAgent: change.IfAgent, Comment: change.Comment}
+	retried := TicketChange{
+		Status: change.Status, IfStatus: change.IfStatus, IfAgent: change.IfAgent, IfVersion: change.IfVersion,
+		Comment: change.Comment,
+	}
 	if change.Status != nil && *change.Status == cur.Status && *change == retried {
 		return nil
 	}
@@ -187,6 +195,9 @@ func checkPreconditions(by ident.Principal, cur *Ticket, change *TicketChange) e
 	}
 	if change.IfAgent != nil && *change.IfAgent != cur.Agent {
 		return fmt.Errorf("%w: it is %+v, not %+v", ErrSpecChanged, cur.Agent, *change.IfAgent)
+	}
+	if change.IfVersion != nil && *change.IfVersion != cur.Version {
+		return fmt.Errorf("%w: it is at version %q, not %q", ErrVersionChanged, cur.Version, *change.IfVersion)
 	}
 	if change.Comment != nil {
 		return CheckComment(by, *change.Comment)
@@ -390,6 +401,51 @@ func CheckBlockerRemoval(by ident.Principal, addedBy ident.Principal) error {
 	}
 	if addedBy.Kind != ident.Agent || addedBy.Agent != by.Agent {
 		return fmt.Errorf("%w (added by %s)", ErrBlockerNotRemovable, addedBy)
+	}
+	return nil
+}
+
+// CheckClaim judges `by` claiming cur for machine, and reports whether the
+// claim is new: one the machine holds already is a no-op.
+func CheckClaim(by ident.Principal, cur *Ticket, machine ident.MachineID) (bool, error) {
+	if err := checkClaimant(by, machine); err != nil {
+		return false, err
+	}
+	switch cur.ClaimedBy {
+	case machine:
+		return false, nil
+	case "":
+		return true, nil
+	}
+	return false, fmt.Errorf("%w: %s holds %s", ErrClaimed, cur.ClaimedBy, cur.ID)
+}
+
+// CheckRelease judges `by` releasing machine's claim of cur, and reports
+// whether there is one to release: an unclaimed ticket is a no-op.
+func CheckRelease(by ident.Principal, cur *Ticket, machine ident.MachineID) (bool, error) {
+	if err := checkClaimant(by, machine); err != nil {
+		return false, err
+	}
+	switch cur.ClaimedBy {
+	case machine:
+		return true, nil
+	case "":
+		return false, nil
+	}
+	return false, fmt.Errorf("%w: %s holds %s, not %s", ErrClaimed, cur.ClaimedBy, cur.ID, machine)
+}
+
+// checkClaimant: claims are the user's, made by slop-bot's daemon on the
+// user's behalf. Where work runs is the scheduler's call, not an agent's.
+func checkClaimant(by ident.Principal, machine ident.MachineID) error {
+	if err := CheckPrincipal(by); err != nil {
+		return err
+	}
+	if !by.IsUser() {
+		return fmt.Errorf("%w: claiming a ticket", ErrUserOnly)
+	}
+	if strings.TrimSpace(string(machine)) == "" {
+		return fmt.Errorf("%w: a claim needs a machine", ErrInvalid)
 	}
 	return nil
 }

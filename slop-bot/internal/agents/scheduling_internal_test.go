@@ -45,6 +45,49 @@ func TestOnlyPreparingAndOpenTicketsWantAnAgent(t *testing.T) {
 	}
 }
 
+// Another of the user's machines' claim keeps a ticket from this one; this
+// machine's own, or none, doesn't.
+func TestATicketClaimedElsewhereIsntWorkableHere(t *testing.T) {
+	t.Parallel()
+	m := bareManager(1)
+	m.opts.Machine = "here"
+	open := func(by ident.MachineID) *tickets.Ticket {
+		return &tickets.Ticket{ID: "1", Status: tickets.StatusOpen, ClaimedBy: by}
+	}
+	assert.True(t, m.workable(open("")))
+	assert.True(t, m.workable(open("here")))
+	assert.False(t, m.workable(open("there")))
+	assert.False(t, m.wantsAgent(context.Background(), open("there")), "decided before any store is asked")
+}
+
+// What the feed has ready joins the event that woke the scheduler, each
+// ticket once however many events it had, and the cursor to save is the
+// last one's.
+func TestTheSchedulerDrainsAndDedupesTheFeed(t *testing.T) {
+	t.Parallel()
+	feed := make(chan tickets.TicketEvent, 8)
+	for i, id := range []ident.TicketID{"1", "2", "1", "1", "3"} {
+		feed <- tickets.TicketEvent{Ticket: id, Cursor: tickets.Cursor(fmt.Sprint(i))}
+	}
+	s := &syncState{pending: map[ident.TicketID]bool{}}
+	s.add(<-feed)
+	assert.True(t, s.drain(feed), "the feed is still open")
+	assert.Equal(t, map[ident.TicketID]bool{"1": true, "2": true, "3": true}, s.pending)
+	assert.Equal(t, tickets.Cursor("4"), s.cursor)
+	assert.True(t, s.unsaved)
+
+	closed := make(chan tickets.TicketEvent)
+	close(closed)
+	assert.False(t, s.drain(closed), "a closed feed says so")
+
+	busy := make(chan tickets.TicketEvent, feedDrainMax+1)
+	for i := range feedDrainMax + 1 {
+		busy <- tickets.TicketEvent{Ticket: "9", Cursor: tickets.Cursor(fmt.Sprint(i))}
+	}
+	assert.True(t, s.drain(busy))
+	assert.Len(t, busy, 1, "one pass drains at most feedDrainMax")
+}
+
 func TestAStartForATicketThatAlreadyHasItsRunnerTakesNoSecondPlace(t *testing.T) {
 	t.Parallel()
 	m := bareManager(2)

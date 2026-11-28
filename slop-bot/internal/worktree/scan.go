@@ -53,16 +53,20 @@ func (m *Manager) Scan(ctx context.Context) ([]*Worktree, error) {
 	return out, nil
 }
 
-// parseDirName is DirName backwards. A ticket id has no '-', so the first
-// one ends it.
+// parseDirName is DirName backwards. A path-safe ticket id has no '-', so
+// the first one ends it.
 func parseDirName(name string) (ident.TicketID, string, bool) {
 	rest, ok := strings.CutPrefix(name, "t")
 	if !ok {
 		return "", "", false
 	}
-	ticket, repo, ok := strings.Cut(rest, "-")
-	if !ok || validTicket(ident.TicketID(ticket)) != nil || validRepo(repo) != nil {
+	safe, repo, ok := strings.Cut(rest, "-")
+	if !ok || validRepo(repo) != nil {
 		return "", "", false
 	}
-	return ident.TicketID(ticket), repo, true
+	ticket, err := ident.ParsePathSafe(safe)
+	if err != nil {
+		return "", "", false
+	}
+	return ticket, repo, true
 }

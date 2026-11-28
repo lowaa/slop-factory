@@ -1,6 +1,7 @@
 package conformance
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -17,6 +18,7 @@ var crudTests = []test{
 	{"CRUD/UnknownTicketsAreNotFound", testNotFound},
 	{"CRUD/Comments", testComments},
 	{"CRUD/ListAndQuery", testList},
+	{"CRUD/ListPages", testListPages},
 	{"CRUD/AgentCreatedTicketsRecordTheirParent", testAgentCreated},
 	{"CRUD/AgentCreatedAssignmentIsTheCallersCall", testAgentCreatedAssignment},
 	{"CRUD/CountOutstandingAgentCreated", testCountOutstanding},
@@ -77,7 +79,7 @@ func testCreateRefusals(t *testing.T, nb NewBackend) {
 	_, err := f.sys.Create(f.ctx, ident.Principal{}, &tickets.NewTicket{Title: "x"})
 	require.ErrorIs(t, err, tickets.ErrInvalidPrincipal)
 
-	all, err := f.sys.List(f.ctx, nil)
+	all, err := f.list(nil)
 	require.NoError(t, err)
 	assert.Len(t, all, 1, "nothing refused was filed")
 }
@@ -188,7 +190,7 @@ func testList(t *testing.T, nb NewBackend) {
 	f.blockedBy(open.ID, urgent.ID)
 	home := a.Ticket
 
-	all, err := f.sys.List(f.ctx, nil)
+	all, err := f.list(nil)
 	require.NoError(t, err)
 	assert.Equal(t, []ident.TicketID{home, open.ID, urgent.ID, filed.ID}, refIDs(all), "in creation order")
 	for _, tk := range all {
@@ -210,10 +212,42 @@ func testList(t *testing.T, nb NewBackend) {
 			[]ident.TicketID{urgent.ID}},
 		"nothing": {&tickets.Query{Statuses: []tickets.Status{tickets.StatusDone}}, []ident.TicketID{}},
 	} {
-		got, err := f.sys.List(f.ctx, tc.q)
+		got, err := f.list(tc.q)
 		require.NoError(t, err)
 		assert.Equal(t, tc.want, refIDs(got), name)
 	}
+}
+
+// Pages are in creation order, each no longer than its limit, and together
+// list every match once, a ticket filed between two pages included.
+func testListPages(t *testing.T, nb NewBackend) {
+	f := newFixture(t, nb)
+	var want []ident.TicketID
+	for i := range 5 {
+		want = append(want, f.ticket(fmt.Sprintf("t%d", i)).ID)
+	}
+	f.create(user, &tickets.NewTicket{Title: "filtered out"})
+	q := &tickets.Query{Statuses: []tickets.Status{tickets.StatusOpen}, Limit: 2}
+	var got []ident.TicketID
+	pages := 0
+	for {
+		page, err := f.sys.List(f.ctx, q)
+		require.NoError(t, err)
+		assert.LessOrEqual(t, len(page.Tickets), 2)
+		got = append(got, refIDs(page.Tickets)...)
+		if pages++; pages == 1 {
+			want = append(want, f.ticket("filed while paging").ID)
+		}
+		if page.Next == "" {
+			break
+		}
+		require.Less(t, pages, 10, "the pages end")
+		q.After = page.Next
+	}
+	assert.Equal(t, want, got)
+
+	_, err := f.sys.List(f.ctx, &tickets.Query{After: "not a page"})
+	require.ErrorIs(t, err, tickets.ErrInvalid)
 }
 
 func nonNil(s []string) []string {
@@ -266,7 +300,7 @@ func testAgentCreatedAssignment(t *testing.T, nb NewBackend) {
 	assert.Equal(t, tickets.UserID("aaron"), on.AssigneeID)
 	assert.Empty(t, off.AssigneeID)
 
-	unassigned, err := f.sys.List(f.ctx, &tickets.Query{Assignee: ptr(tickets.UserID("")), AgentCreated: ptr(true)})
+	unassigned, err := f.list(&tickets.Query{Assignee: ptr(tickets.UserID("")), AgentCreated: ptr(true)})
 	require.NoError(t, err)
 	assert.Equal(t, []ident.TicketID{off.ID}, refIDs(unassigned), "the review stream's query")
 }

@@ -1,0 +1,89 @@
+{
+  "functions": 191,
+  "cyclomatic": {
+    "threshold": 15,
+    "mean": 2.73,
+    "p90": 6,
+    "max": 12,
+    "over_threshold": 0
+  },
+  "cognitive": {
+    "threshold": 20,
+    "mean": 1.84,
+    "p90": 6,
+    "max": 14,
+    "over_threshold": 0
+  },
+  "longest": [
+    {
+      "file": "conformance/feed.go",
+      "function": "testFeedOpenWrite",
+      "lines": 49,
+      "cyclomatic": 5,
+      "cognitive": 4
+    },
+    {
+      "file": "memory/write.go",
+      "function": "(*Store).Create",
+      "lines": 48,
+      "cyclomatic": 9,
+      "cognitive": 9
+    },
+    {
+      "file": "conformance/crud.go",
+      "function": "testUpdate",
+      "lines": 46,
+      "cyclomatic": 2,
+      "cognitive": 1
+    },
+    {
+      "file": "conformance/feed.go",
+      "function": "testFeedUnblocked",
+      "lines": 46,
+      "cyclomatic": 1,
+      "cognitive": 0
+    },
+    {
+      "file": "conformance/feed.go",
+      "function": "testFeedConcurrentWriters",
+      "lines": 45,
+      "cyclomatic": 10,
+      "cognitive": 14
+    },
+    {
+      "file": "conformance/feed.go",
+      "function": "testFeedPerTicketOrder",
+      "lines": 41,
+      "cyclomatic": 3,
+      "cognitive": 3
+    },
+    {
+      "file": "conformance/blockers.go",
+      "function": "testBlockersRefusedOutsideOwnWork",
+      "lines": 39,
+      "cyclomatic": 4,
+      "cognitive": 5
+    },
+    {
+      "file": "conformance/status.go",
+      "function": "testStartingWaitsOnBlockers",
+      "lines": 39,
+      "cyclomatic": 1,
+      "cognitive": 0
+    },
+    {
+      "file": "conformance/claims.go",
+      "function": "testClaimOneMachine",
+      "lines": 38,
+      "cyclomatic": 1,
+      "cognitive": 0
+    },
+    {
+      "file": "conformance/blockers.go",
+      "function": "testBlockersConcurrentOpposite",
+      "lines": 36,
+      "cyclomatic": 6,
+      "cognitive": 9
+    }
+  ]
+}

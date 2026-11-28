@@ -12,6 +12,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/version"
 	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
 // tokenResolver is state.db's agents as control's TokenResolver: a token no
@@ -67,10 +68,22 @@ func (a *autonomy) set(ctx context.Context, on bool) error { return a.settings.S
 type healthRoutes struct {
 	startedAt func() time.Time
 	socket    string
+	feed      interface{ Health() tickets.FeedHealth }
 }
 
 func (h *healthRoutes) register(s *control.Server) {
 	control.Handle(s, api.HealthRoute, func(*control.Request, *api.None) (*api.Health, error) {
-		return &api.Health{Version: version.String(), PID: os.Getpid(), StartedAt: h.startedAt(), Socket: h.socket}, nil
+		return &api.Health{
+			Version: version.String(), PID: os.Getpid(), StartedAt: h.startedAt(), Socket: h.socket,
+			TicketFeed: feedProblem(h.feed.Health()),
+		}, nil
 	})
+}
+
+// feedProblem is the feed's failure as the API says it; nil when healthy.
+func feedProblem(h tickets.FeedHealth) *api.FeedProblem {
+	if h.Healthy() {
+		return nil
+	}
+	return &api.FeedProblem{Error: h.Err.Error(), Since: h.Since}
 }

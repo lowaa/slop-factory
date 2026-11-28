@@ -19,7 +19,7 @@ import (
 
 func (f *fixture) feedCursor() string {
 	f.t.Helper()
-	c, _, err := f.state.Cursors.Get(context.Background(), agents.CursorKey)
+	c, _, err := f.state.Cursors.Get(context.Background(), cursorKey)
 	require.NoError(f.t, err)
 	return c
 }
@@ -43,6 +43,55 @@ func TestAFailedSyncHoldsTheCursorAndIsTriedAgain(t *testing.T) {
 	// The scheduler has finished its pass once Stop returns.
 	require.NoError(t, f.mgr.Stop(f.ctx()))
 	assert.NotEqual(t, held, f.feedCursor(), "saved past the cancel only once its sync got through")
+}
+
+// Keeping an agent in step reads its ticket once, however many steps that
+// takes: over a remote system each read is a round trip.
+func TestASyncReadsItsTicketOnce(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "")
+	_, a := f.waitingAgent("t", nil)
+	_, b := f.waitingAgent("other", nil)
+	f.mgr.WaitStarts() // the spawns' own reads of the tickets are done
+	f.racing.countGets()
+	_, err := f.tickets.Comment(context.Background(), ident.UserPrincipal(), a.Ticket, "an event for a")
+	require.NoError(t, err)
+	// The feed is per ticket, but local mode's is in order: b's cancel is
+	// synced after a's event.
+	f.setStatus(b.Ticket, tickets.StatusCancelled)
+	f.await(agents.EventFinished, of(b.Agent))
+	assert.Equal(t, 1, f.racing.getsOf(a.Ticket))
+}
+
+// A machine claims a ticket before starting its agent, leaves one another
+// machine holds, and lets go of its claim once the ticket ends.
+func TestTicketsAreClaimedByTheMachineThatWorksThem(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "")
+	ctx := context.Background()
+	user := ident.UserPrincipal()
+	elsewhere := f.file("claimed elsewhere", func(nt *tickets.NewTicket) { nt.Assignee = "" })
+	_, err := f.tickets.Claim(ctx, user, elsewhere.ID, "another-machine")
+	require.NoError(t, err)
+	_, err = f.tickets.Assign(ctx, user, elsewhere.ID, "ada")
+	require.NoError(t, err)
+
+	_, a := f.working("here")
+	got, err := f.tickets.Get(ctx, a.Ticket)
+	require.NoError(t, err)
+	assert.Equal(t, machine, got.ClaimedBy, "claimed before its agent was made")
+	// The scheduler evaluated both tickets in the pass that started a's.
+	_, err = f.state.Agents.LiveForTicket(ctx, elsewhere.ID)
+	require.ErrorIs(t, err, state.ErrNotFound, "another machine's ticket isn't started here")
+
+	f.setStatus(a.Ticket, tickets.StatusCancelled)
+	f.await(agents.EventFinished, of(a.ID))
+	got, err = f.tickets.Get(ctx, a.Ticket)
+	require.NoError(t, err)
+	assert.Empty(t, got.ClaimedBy, "released once the ticket ended")
+	got, err = f.tickets.Get(ctx, elsewhere.ID)
+	require.NoError(t, err)
+	assert.Equal(t, ident.MachineID("another-machine"), got.ClaimedBy, "another machine's claim is left alone")
 }
 
 // A ticket the backend no longer has can't be synced, and never will be:

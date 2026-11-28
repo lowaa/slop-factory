@@ -170,6 +170,33 @@ func TestReleasedForTicketSeesOnlyARelease(t *testing.T) {
 	}
 }
 
+// Taken is LiveForTicket and ReleasedForTicket asked of many tickets at
+// once: a live agent, or one a person took over, takes its ticket.
+func TestTakenIsEveryTicketWithALiveOrTakenOverAgent(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := context.Background()
+	f.createAgent(t, "a1", "1")
+	f.setState(t, "a1", state.StateDone)
+	f.createAgent(t, "a2", "2")
+	f.setState(t, "a2", state.StateReleased)
+	f.createAgent(t, "a3", "3")
+	f.createAgent(t, "a5", "5")
+	_, err := f.Agents.SetState(ctx, &state.Transition{Agent: "a5", To: state.StateReleased, Reason: "kept dying", GivenUp: true})
+	require.NoError(t, err)
+	// A done agent then a live one, for one ticket: taken.
+	f.createAgent(t, "a6", "6")
+	f.setState(t, "a6", state.StateDone)
+	f.createAgent(t, "a7", "6")
+
+	got, err := f.Agents.Taken(ctx, []ident.TicketID{"1", "2", "3", "4", "5", "6"})
+	require.NoError(t, err)
+	assert.Equal(t, map[ident.TicketID]bool{"2": true, "3": true, "6": true}, got)
+	none, err := f.Agents.Taken(ctx, nil)
+	require.NoError(t, err)
+	assert.Empty(t, none)
+}
+
 func TestLatestForTicketIsTheNewestLiveOrEnded(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

@@ -1,16 +1,27 @@
-// Package ident holds the identifiers every slop-bot package shares: tickets,
-// agents, and who is making a call (the user, or one of the agents).
+// Package ident holds the identifiers a ticketing system and its clients
+// share: tickets, agents, machines, and who is making a call (the user, or
+// one of the agents).
 package ident
 
 import "fmt"
 
-// TicketID identifies a ticket within one TicketingSystem. It is a string
-// because ticketing systems differ: local mode numbers its tickets, and
-// others may not.
+// TicketID identifies a ticket. It is a string because ticketing systems
+// differ: local mode numbers its tickets, and others may not (PROJ-123, a
+// UUID). A system issues native ids; a client that may meet more than one
+// system or tenant qualifies them with a Namespace before it stores or keys
+// on them (see Namespace.Qualify). CheckTicketID is the charset both obey.
 type TicketID string
 
-// AgentID identifies one agent: the one slop-bot runs for one ticket.
+// AgentID identifies one agent: the one slop-bot runs for one ticket. It
+// is unique across machines, not just on the one that made it: a remote
+// system records which agent filed a ticket or added a blocker, and an
+// agent may later change only what it did itself.
 type AgentID string
+
+// MachineID identifies one slop-bot installation: what holds a ticket's
+// claim (see tickets.TicketingSystem.Claim), so two machines of one user
+// never both work a ticket.
+type MachineID string
 
 // PrincipalKind says who a Principal is.
 type PrincipalKind int

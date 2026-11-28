@@ -3,7 +3,6 @@ package local
 import (
 	"context"
 	"fmt"
-	"slices"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex"
 	"github.com/lowaa/slop-factory/ticketing/ident"
@@ -46,7 +45,7 @@ func (s *System) Create(ctx context.Context, by ident.Principal, nt *tickets.New
 
 func (s *System) insertTicket(ctx context.Context, tx *sqlitex.Tx, a *actor, nt *tickets.NewTicket, parent *tickets.Ticket) (int64, error) {
 	now := s.now()
-	row := &ticketRow{CreatedByAgent: a.agent, ParentID: a.ticket, CreatedAt: now, UpdatedAt: now}
+	row := &ticketRow{CreatedByAgent: a.agent, ParentID: a.ticket, Version: 1, CreatedAt: now, UpdatedAt: now}
 	err := row.fromTicket(&tickets.Ticket{
 		Title: nt.Title, Body: nt.Body, Status: tickets.InitialStatus(nt),
 		AssigneeID: nt.Assignee, Agent: nt.Agent, Repos: tickets.InheritedRepos(a.by, nt, parent),
@@ -64,7 +63,7 @@ func (s *System) insertTicket(ctx context.Context, tx *sqlitex.Tx, a *actor, nt 
 		return 0, err
 	}
 	if row.UrgentReason != "" {
-		if _, err := s.insertComment(ctx, tx, a, row.ID, urgentComment(row.UrgentReason)); err != nil {
+		if _, err := s.insertComment(ctx, tx, a, row.ID, tickets.UrgentComment(row.UrgentReason)); err != nil {
 			return 0, err
 		}
 	}
@@ -85,8 +84,6 @@ func (s *System) insertTicket(ctx context.Context, tx *sqlitex.Tx, a *actor, nt 
 	return row.ID, nil
 }
 
-func urgentComment(reason string) string { return "Marked urgent: " + reason }
-
 // Update implements tickets.TicketingSystem.
 func (s *System) Update(ctx context.Context, by ident.Principal, id ident.TicketID, change *tickets.TicketChange) (*tickets.Ticket, error) {
 	n, err := parseID(id)
@@ -95,26 +92,8 @@ func (s *System) Update(ctx context.Context, by ident.Principal, id ident.Ticket
 	}
 	var updated *tickets.Ticket
 	err = s.write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
-		a, err := actorFor(ctx, tx, by)
-		if err != nil {
+		if err := s.update(ctx, tx, by, n, change); err != nil {
 			return err
-		}
-		cur, err := loadTicket(ctx, tx, n, false)
-		if err != nil {
-			return err
-		}
-		if err := tickets.CheckChange(by, &s.cfg, cur, change); err != nil {
-			return err
-		}
-		next := applyChange(cur, change)
-		changed, err := s.writeChange(ctx, tx, a, n, cur, next)
-		if err != nil {
-			return err
-		}
-		if change.Comment != nil {
-			if err := s.commentWithChange(ctx, tx, a, n, *change.Comment, changed); err != nil {
-				return err
-			}
 		}
 		updated, err = loadTicket(ctx, tx, n, true)
 		return err
@@ -125,83 +104,75 @@ func (s *System) Update(ctx context.Context, by ident.Principal, id ident.Ticket
 	return updated, nil
 }
 
-// applyChange is cur with change applied, cur left as it is.
-func applyChange(cur *tickets.Ticket, change *tickets.TicketChange) *tickets.Ticket {
-	next := *cur
-	if change.Title != nil {
-		next.Title = *change.Title
+// update judges change to ticket n and writes it, with its comment and
+// what tickets' policy says they record.
+func (s *System) update(ctx context.Context, tx *sqlitex.Tx, by ident.Principal, n int64, change *tickets.TicketChange) error {
+	a, err := actorFor(ctx, tx, by)
+	if err != nil {
+		return err
 	}
-	if change.Body != nil {
-		next.Body = *change.Body
+	cur, err := loadTicket(ctx, tx, n, false)
+	if err != nil {
+		return err
 	}
-	if change.Status != nil {
-		next.Status = *change.Status
+	if err := tickets.CheckChange(by, &s.cfg, cur, change); err != nil {
+		return err
 	}
-	if change.Agent != nil {
-		next.Agent = *change.Agent
+	next := tickets.ApplyChange(cur, change)
+	changed := !tickets.SameEditable(cur, next)
+	if changed {
+		if err := s.writeChange(ctx, tx, a, n, cur, next); err != nil {
+			return err
+		}
 	}
-	if change.AutoMerge != nil {
-		next.AutoMerge = *change.AutoMerge
-	}
-	if change.Urgent != nil {
-		next.Urgent = change.Urgent.Urgent
-		next.UrgentReason = tickets.UrgentReason(change.Urgent.Urgent, change.Urgent.Reason)
-	}
-	if change.Repos != nil {
-		next.Repos = slices.Clone(*change.Repos)
-	}
-	return &next
+	return s.changeComment(ctx, tx, a, n, change, changed)
 }
 
-// commentWithChange posts a change's comment in its write. One write is one
-// event: the change's when it changed anything, else the comment's.
-func (s *System) commentWithChange(ctx context.Context, tx *sqlitex.Tx, a *actor, id int64, body string, changed bool) error {
-	if _, err := s.insertComment(ctx, tx, a, id, body); err != nil {
+// changeComment posts a change's comment in its write. One write is one
+// event: writeChange recorded the change's, ahead of the blockers'; a
+// change that changed nothing (a retried move) records its comment's.
+func (s *System) changeComment(ctx context.Context, tx *sqlitex.Tx, a *actor, n int64, change *tickets.TicketChange, changed bool) error {
+	if change.Comment == nil {
+		return nil
+	}
+	if _, err := s.insertComment(ctx, tx, a, n, *change.Comment); err != nil {
 		return err
 	}
 	if changed {
 		return nil
 	}
-	return s.event(ctx, tx, a, tickets.EventCommented, id)
+	kind, _ := tickets.UpdateEvent(false, true)
+	return s.event(ctx, tx, a, kind, n)
 }
 
-// writeChange stores next over cur and records what goes with it, and
-// reports whether it wrote. A change that changes nothing records nothing.
-func (s *System) writeChange(ctx context.Context, tx *sqlitex.Tx, a *actor, id int64, cur, next *tickets.Ticket) (bool, error) {
-	if sameEditable(cur, next) {
-		return false, nil
-	}
+// writeChange stores next over cur, a change that changed something, and
+// records what tickets' policy says goes with it: its event, then the
+// waiting tickets'.
+func (s *System) writeChange(ctx context.Context, tx *sqlitex.Tx, a *actor, id int64, cur, next *tickets.Ticket) error {
 	row := &ticketRow{ID: id, UpdatedAt: s.now()}
 	if err := row.fromTicket(next); err != nil {
-		return true, err
+		return err
 	}
 	_, err := tx.NewUpdate().Model(row).
 		Column("title", "body", "status", "harness", "model", "effort",
 			"auto_merge", "urgent", "urgent_reason", "repos", "updated_at").
+		Set("version = version + 1").
 		WherePK().Exec(ctx)
 	if err != nil {
-		return false, fmt.Errorf("local: updating ticket %d: %w", id, err)
+		return fmt.Errorf("local: updating ticket %d: %w", id, err)
 	}
-	urgentNews := next.Urgent && next.UrgentReason != "" &&
-		(!cur.Urgent || cur.UrgentReason != next.UrgentReason)
-	if urgentNews {
-		if _, err := s.insertComment(ctx, tx, a, id, urgentComment(next.UrgentReason)); err != nil {
-			return true, err
+	if tickets.UrgentNews(cur, next) {
+		if _, err := s.insertComment(ctx, tx, a, id, tickets.UrgentComment(next.UrgentReason)); err != nil {
+			return err
 		}
 	}
 	if err := s.event(ctx, tx, a, tickets.EventUpdated, id); err != nil {
-		return true, err
+		return err
 	}
-	if (cur.Status == tickets.StatusDone) != (next.Status == tickets.StatusDone) {
-		return true, s.blockerFinishedOrReopened(ctx, tx, a, id)
+	if tickets.BlockerOpenChanged(cur, next) {
+		return s.blockerFinishedOrReopened(ctx, tx, a, id)
 	}
-	return true, nil
-}
-
-func sameEditable(a, b *tickets.Ticket) bool {
-	return a.Title == b.Title && a.Body == b.Body && a.Status == b.Status && a.Agent == b.Agent &&
-		a.AutoMerge == b.AutoMerge && a.Urgent == b.Urgent && a.UrgentReason == b.UrgentReason &&
-		slices.Equal(a.Repos, b.Repos)
+	return nil
 }
 
 // Assign implements tickets.TicketingSystem.
@@ -223,7 +194,7 @@ func (s *System) Assign(ctx context.Context, by ident.Principal, id ident.Ticket
 			return err
 		}
 		_, err = tx.NewUpdate().Model((*ticketRow)(nil)).
-			Set("assignee = ?", string(assignee)).Set("updated_at = ?", s.now()).
+			Set("assignee = ?", string(assignee)).Set("updated_at = ?", s.now()).Set("version = version + 1").
 			Where("id = ?", n).Exec(ctx)
 		if err != nil {
 			return fmt.Errorf("local: assigning ticket %d: %w", n, err)
@@ -251,20 +222,26 @@ func (s *System) Comment(ctx context.Context, by ident.Principal, id ident.Ticke
 	}
 	var row *commentRow
 	err = s.write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
-		a, err := actorFor(ctx, tx, by)
-		if err != nil {
-			return err
-		}
-		if _, err := loadTicket(ctx, tx, n, false); err != nil {
-			return err
-		}
-		if row, err = s.insertComment(ctx, tx, a, n, body); err != nil {
-			return err
-		}
-		return s.event(ctx, tx, a, tickets.EventCommented, n)
+		row, err = s.comment(ctx, tx, by, n, body)
+		return err
 	})
 	if err != nil {
 		return nil, err
 	}
 	return row.toComment(), nil
+}
+
+func (s *System) comment(ctx context.Context, tx *sqlitex.Tx, by ident.Principal, n int64, body string) (*commentRow, error) {
+	a, err := actorFor(ctx, tx, by)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := loadTicket(ctx, tx, n, false); err != nil {
+		return nil, err
+	}
+	row, err := s.insertComment(ctx, tx, a, n, body)
+	if err != nil {
+		return nil, err
+	}
+	return row, s.event(ctx, tx, a, tickets.EventCommented, n)
 }

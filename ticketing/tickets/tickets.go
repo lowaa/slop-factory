@@ -1,9 +1,25 @@
 // Package tickets is the seam between slop-bot and whatever tracks its
-// tickets: the TicketingSystem interface, the types it speaks in, and the
-// rules every implementation enforces (rules.go). Local mode (package local)
-// is the first implementation; slop-tickets will be the next, and both run
-// the conformance suite (package conformance), so neither can drift from
-// the rules.
+// tickets: the TicketingSystem interface, the types it speaks in, the rules
+// every implementation enforces (rules.go) and the event policy that says
+// what each write puts on the feed (policy.go). slop-bot's local mode is the
+// first implementation and slop-tickets will be the next; both import this
+// module and run its conformance suite (package conformance), so neither
+// can drift from the rules.
+//
+// # Who is acting
+//
+// Every mutating call names its principal: the user, or an agent working
+// a ticket. An implementation judges the call by it, and trusts the caller
+// to have named it truly. Local mode can: its one caller is the daemon,
+// which knows each agent by its token. A remote system can't take that on
+// faith from just anyone, so slop-bot reaches it with a credential bound to
+// one user and one machine (ident.MachineID), and the system trusts that
+// credential to speak for the user, and for an agent only on a ticket that
+// machine holds the claim of (Claim). A leaked credential is then the
+// user's on that machine, not every agent everywhere, and a confused
+// machine can't act for another's agents. The rules themselves run in the
+// system, the server for a remote one, never as a client-side check: a
+// client is the party they guard against.
 package tickets
 
 import (
@@ -21,9 +37,21 @@ import (
 //
 // # The event feed
 //
-// Events() delivers every change, in order, each event carrying a Cursor.
-// The consumer (the bot) stores the cursor of the last event it has
-// handled, and passes it to Start after a restart to resume just after it.
+// Events() delivers every change, each event carrying a Cursor. The
+// consumer (the bot) stores the cursor of the last event it has handled,
+// and passes it to Start after a restart to resume just after it.
+//
+// Order is per ticket: one ticket's events come in the order its changes
+// committed. Across tickets the feed promises nothing, so a system may
+// shard its log. And the feed has no gaps: resuming from an event's cursor
+// delivers every event the feed would have delivered after it, including
+// those of writes that were still open when it was sent. A system whose
+// positions are handed out before commit (a Postgres sequence) has to
+// order its log by commit instead, with a single sequencer behind an
+// outbox, say, or a later-committing write would land behind a cursor
+// already handed out and never be delivered. An open write holds back
+// nothing committed: an event is delivered once its write commits,
+// whatever else is in flight.
 //
 // Delivery is at least once. An event can come again: after a crash
 // between handling it and storing its cursor, or when Start is given an
@@ -57,15 +85,22 @@ type TicketingSystem interface {
 	// and without Start.
 	Stop(ctx context.Context) error
 	// Events is the feed. It is the same channel before and after Start.
+	// It closes only at Stop: a feed that can't reach its log keeps
+	// retrying, and says so in Health.
 	Events() <-chan TicketEvent
+	// Health is how the feed is doing: whether its last attempt to read
+	// the system's log failed, and since when. A remote system's feed can
+	// lose its connection for a while, and without this a quiet feed would
+	// look the same as one that has stopped hearing anything.
+	Health() FeedHealth
 
 	// Get returns the ticket with its comments and open blockers, or
 	// ErrNotFound.
 	Get(ctx context.Context, id ident.TicketID) (*Ticket, error)
-	// List returns the tickets matching q (all of them when q is nil), in
-	// creation order. Their Comments are left nil: Get a ticket to read
-	// them.
-	List(ctx context.Context, q *Query) ([]*Ticket, error)
+	// List returns a page of the tickets matching q (all of them when q is
+	// nil), in creation order; ListAll reads every page. Their Comments
+	// are left nil: Get a ticket to read them.
+	List(ctx context.Context, q *Query) (*TicketPage, error)
 	// CountOutstandingAgentCreated counts the tickets agents created that
 	// are not yet done or cancelled: the autonomy budget's measure.
 	CountOutstandingAgentCreated(ctx context.Context) (int, error)
@@ -88,7 +123,32 @@ type TicketingSystem interface {
 	// RemoveBlocker lifts the edge. Removing one that isn't there changes
 	// nothing and is not an error.
 	RemoveBlocker(ctx context.Context, by ident.Principal, ticket, blocker ident.TicketID) (*BlockerChange, error)
+
+	// Claim records that machine works the ticket, so another of the
+	// user's machines doesn't start an agent on it too. Claiming one the
+	// machine holds already changes nothing; one another machine holds is
+	// refused with ErrClaimed. Only the user (slop-bot's daemon, for the
+	// user) claims. A claim says where the work runs, not what the ticket
+	// is, so it isn't on the feed and doesn't change Version.
+	Claim(ctx context.Context, by ident.Principal, id ident.TicketID, machine ident.MachineID) (*Ticket, error)
+	// Release lets go of machine's claim. Releasing an unclaimed ticket
+	// changes nothing; one another machine holds is refused with
+	// ErrClaimed, so a person clearing a dead machine's claim names it.
+	Release(ctx context.Context, by ident.Principal, id ident.TicketID, machine ident.MachineID) (*Ticket, error)
 }
+
+// FeedHealth is the feed's state as Health reports it.
+type FeedHealth struct {
+	// Err is why the feed's last read of the log failed, or nil when it
+	// succeeded. The feed retries on its own, and the next good read
+	// clears it.
+	Err error
+	// Since is when the failures began; zero when healthy.
+	Since time.Time
+}
+
+// Healthy reports whether the feed's last read succeeded.
+func (h FeedHealth) Healthy() bool { return h.Err == nil }
 
 // Config is the policy an implementation enforces that the user configures.
 type Config struct {
@@ -133,7 +193,15 @@ type Ticket struct {
 	// Repos are the repositories the work touches, the primary one first.
 	Repos []string
 	// Comments, oldest first. Only Get fills them.
-	Comments  []Comment
+	Comments []Comment
+	// Version is an opaque tag of the ticket's own fields (what Update and
+	// Assign write), which changes whenever they do; compare it for
+	// equality only. TicketChange.IfVersion takes it, so two people editing
+	// one ticket can't silently overwrite each other.
+	Version string
+	// ClaimedBy is the machine working the ticket (Claim); blank when none
+	// is.
+	ClaimedBy ident.MachineID
 	CreatedAt time.Time
 	UpdatedAt time.Time
 }
@@ -218,6 +286,11 @@ type TicketChange struct {
 	// refused with ErrSpecChanged: a partial spec edit merged onto a spec
 	// read earlier can't undo an edit made since.
 	IfAgent *AgentSpec
+	// IfVersion makes the change conditional on the whole ticket being as
+	// it was read (Ticket.Version), refused with ErrVersionChanged: an edit
+	// made from a form a person filled in can't overwrite another made
+	// since.
+	IfVersion *string
 	// Comment, when set, is posted with the change, in the same write: a
 	// move can't land without the comment that explains it, nor the comment
 	// without the move. It is judged as Comment judges one.
@@ -241,6 +314,53 @@ type Query struct {
 	Urgent *bool
 	// AgentCreated matches who filed it: true for agents, false for the user.
 	AgentCreated *bool
+
+	// Limit caps the page; 0 leaves it to the system, which may return
+	// every match at once. A system may also return fewer than Limit
+	// before the last page.
+	Limit int
+	// After continues from a page's Next, for the same filters.
+	After PageToken
+}
+
+// PageToken is where List's next page starts. It is opaque: only the
+// system that issued it reads it, and it is meaningful only with the query
+// it came from.
+type PageToken string
+
+// TicketPage is one page of List.
+type TicketPage struct {
+	Tickets []*Ticket
+	// Next continues the listing; blank on the last page. Paging is by
+	// creation order, so a ticket filed meanwhile comes on a later page and
+	// none comes twice.
+	Next PageToken
+}
+
+// Lister is what ListAll reads from.
+type Lister interface {
+	List(ctx context.Context, q *Query) (*TicketPage, error)
+}
+
+// ListAll is every ticket matching q, reading page after page. q is left
+// as it was.
+func ListAll(ctx context.Context, l Lister, q *Query) ([]*Ticket, error) {
+	var page Query
+	if q != nil {
+		page = *q
+	}
+	out := []*Ticket{}
+	for {
+		got, err := l.List(ctx, &page)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, got.Tickets...)
+		if got.Next == "" {
+			return out, nil
+		}
+		page.After = got.Next
+	}
 }
 
 // BlockerSet is a ticket's blocker edges both ways.

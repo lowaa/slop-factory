@@ -41,16 +41,23 @@ func (m *Manager) schedule() {
 				feed = nil
 				continue
 			}
-			syncs.pending[ev.Ticket] = true
-			syncs.cursor, syncs.unsaved = ev.Cursor, true
+			syncs.add(ev)
+			// Whatever else the feed has ready joins this pass: a burst of
+			// events about a few tickets is one sync each and one
+			// evaluation, not one per event, which over a remote system
+			// would be a round trip each.
+			if !syncs.drain(feed) {
+				feed = nil
+			}
 			m.syncPending(ctx, syncs)
 		}
 		m.evaluate(ctx)
 	}
 }
 
-// CursorKey is the ticket feed's entry in state.db's cursors.
-const CursorKey = "tickets"
+// feedDrainMax bounds one pass's drain, so a feed that never runs dry
+// still lets the scheduler save its cursor and serve its other cases.
+const feedDrainMax = 256
 
 // How a failed sync is tried again, and how often every live agent is
 // synced whatever the feed brought.
@@ -85,6 +92,29 @@ type syncState struct {
 	retry   <-chan time.Time
 }
 
+// add notes ev's ticket as pending, and its cursor as the newest unsaved.
+func (s *syncState) add(ev tickets.TicketEvent) {
+	s.pending[ev.Ticket] = true
+	s.cursor, s.unsaved = ev.Cursor, true
+}
+
+// drain adds what the feed has ready, up to feedDrainMax, without waiting,
+// and reports whether the feed is still open.
+func (s *syncState) drain(feed <-chan tickets.TicketEvent) bool {
+	for range feedDrainMax {
+		select {
+		case ev, ok := <-feed:
+			if !ok {
+				return false
+			}
+			s.add(ev)
+		default:
+			return true
+		}
+	}
+	return true
+}
+
 // due makes the failed syncs pending again, for their retry.
 func (s *syncState) due() {
 	for id := range s.failed {
@@ -111,7 +141,7 @@ func (m *Manager) syncPending(ctx context.Context, s *syncState) {
 	if len(s.failed) == 0 {
 		s.backoff, s.retry = 0, nil
 		if s.unsaved {
-			if err := m.opts.State.Cursors.Set(ctx, CursorKey, string(s.cursor)); err != nil {
+			if err := m.opts.State.Cursors.Set(ctx, m.opts.CursorKey, string(s.cursor)); err != nil {
 				m.opts.Logger.Warn("agents: saving the ticket feed cursor", "err", err)
 			} else {
 				s.unsaved = false
@@ -163,8 +193,18 @@ func (m *Manager) reconcile(ctx context.Context, s *syncState) {
 func (m *Manager) sync(ctx context.Context, ticket ident.TicketID) error {
 	m.syncMu.Lock()
 	defer m.syncMu.Unlock()
-	if err := m.revokeMergeIfEnded(ctx, ticket); err != nil {
+	// One read of the ticket serves every step below: over a remote system
+	// each is a round trip.
+	t, err := m.opts.Tickets.Get(ctx, ticket)
+	switch {
+	case errors.Is(err, tickets.ErrNotFound):
+		t = nil
+	case err != nil:
 		return err
+	case t.Status.Terminal():
+		if err := m.endedTicket(ctx, t); err != nil {
+			return err
+		}
 	}
 	a, err := m.opts.State.Agents.LiveForTicket(ctx, ticket)
 	switch {
@@ -172,16 +212,11 @@ func (m *Manager) sync(ctx context.Context, ticket ident.TicketID) error {
 		return nil
 	case err != nil:
 		return err
-	}
-	t, err := m.opts.Tickets.Get(ctx, ticket)
-	switch {
-	case errors.Is(err, tickets.ErrNotFound):
+	case t == nil:
 		// Never there to compare with: a retry would only hold the feed
 		// cursor back for good.
 		m.opts.Logger.Warn("agents: a live agent's ticket isn't in the ticketing system", "agent", a.ID, "ticket", ticket)
 		return nil
-	case err != nil:
-		return err
 	}
 	r, running := m.runner(a.ID)
 	// One already finishing (its own done included) is left to it.
@@ -360,7 +395,7 @@ func (m *Manager) evaluate(ctx context.Context) {
 // Blockers gate the work, not the refinement: a blocked open ticket waits.
 func (m *Manager) eligible(ctx context.Context) []*tickets.Ticket {
 	user := m.opts.User
-	ts, err := m.opts.Tickets.List(ctx, &tickets.Query{
+	ts, err := tickets.ListAll(ctx, m.opts.Tickets, &tickets.Query{
 		Statuses: []tickets.Status{tickets.StatusPreparing, tickets.StatusOpen},
 		Assignee: &user,
 	})
@@ -370,25 +405,49 @@ func (m *Manager) eligible(ctx context.Context) []*tickets.Ticket {
 		}
 		return nil
 	}
-	return slices.DeleteFunc(ts, func(t *tickets.Ticket) bool { return !m.wantsAgent(ctx, t) })
+	ts = slices.DeleteFunc(ts, func(t *tickets.Ticket) bool { return !m.workable(t) })
+	taken, err := m.taken(ctx, ts...)
+	if err != nil {
+		return nil
+	}
+	return slices.DeleteFunc(ts, func(t *tickets.Ticket) bool { return taken[t.ID] })
 }
 
 // wantsAgent reports whether t, as read, should have an agent started:
-// being prepared, or open and unblocked, with no live agent, and not taken
-// over by a person.
+// workable here, with no live agent, and not taken over by a person.
 func (m *Manager) wantsAgent(ctx context.Context, t *tickets.Ticket) bool {
+	if !m.workable(t) {
+		return false
+	}
+	taken, err := m.taken(ctx, t)
+	return err == nil && !taken[t.ID]
+}
+
+// workable reports whether t, as read, is work for an agent on this
+// machine: being prepared, or open and unblocked, and not claimed by
+// another of the user's machines.
+func (m *Manager) workable(t *tickets.Ticket) bool {
 	switch {
 	case t.Status != tickets.StatusPreparing && t.Status != tickets.StatusOpen:
 		return false
 	case t.Status == tickets.StatusOpen && len(t.BlockedBy) > 0:
 		return false
 	}
-	if _, err := m.opts.State.Agents.LiveForTicket(ctx, t.ID); err == nil {
-		return false
+	return t.ClaimedBy == "" || t.ClaimedBy == m.opts.Machine
+}
+
+// taken is which of ts have an agent already, live or taken over by a
+// person with `attach --no-resume`, in one query for all of them.
+func (m *Manager) taken(ctx context.Context, ts ...*tickets.Ticket) (map[ident.TicketID]bool, error) {
+	ids := make([]ident.TicketID, len(ts))
+	for i, t := range ts {
+		ids[i] = t.ID
 	}
-	// A person took the ticket over with `attach --no-resume`.
-	released, err := m.opts.State.Agents.ReleasedForTicket(ctx, t.ID)
-	return err == nil && !released
+	taken, err := m.opts.State.Agents.Taken(ctx, ids)
+	if err != nil && ctx.Err() == nil {
+		m.opts.Logger.Warn("agents: checking tickets for agents", "err", err)
+	}
+	return taken, err
 }
 
 func (m *Manager) admits(pool state.Pool) bool {

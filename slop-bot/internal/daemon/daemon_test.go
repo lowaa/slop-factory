@@ -91,6 +91,17 @@ func TestHealthAnswersOverTheSocket(t *testing.T) {
 	assert.Equal(t, os.Getpid(), h.PID)
 	assert.Equal(t, p.Socket(), h.Socket)
 	assert.Equal(t, time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC), h.StartedAt)
+	assert.Nil(t, h.TicketFeed, "the feed reads its log")
+}
+
+// A feed that can't read its system is in health's answer, with why and
+// since when, so the CLI can say no ticket change is getting through.
+func TestHealthSaysWhenTheFeedIsFailing(t *testing.T) {
+	t.Parallel()
+	assert.Nil(t, feedProblem(tickets.FeedHealth{}))
+	since := time.Date(2026, 11, 29, 9, 0, 0, 0, time.UTC)
+	assert.Equal(t, &api.FeedProblem{Error: "connection refused", Since: since},
+		feedProblem(tickets.FeedHealth{Err: errors.New("connection refused"), Since: since}))
 }
 
 func TestASecondDaemonIsRefused(t *testing.T) {

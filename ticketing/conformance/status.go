@@ -17,6 +17,42 @@ var statusTests = []test{
 	{"Status/IfStatusMakesAChangeConditional", testIfStatus},
 	{"Status/IfAgentMakesASpecEditConditional", testIfAgent},
 	{"Status/ACommentGoesWithItsChange", testCommentWithChange},
+	{"Status/IfVersionMakesAnEditConditional", testIfVersion},
+}
+
+// A ticket's version moves with every change to its own fields, and an
+// edit made from a version its caller read applies only while the ticket
+// is still at it: two people editing one ticket can't overwrite each other.
+func testIfVersion(t *testing.T, nb NewBackend) {
+	f := newFixture(t, nb)
+	work, blocker := f.ticket("versioned"), f.ticket("blocker")
+	read := work.Version
+	require.NotEmpty(t, read)
+
+	same, err := f.sys.Update(f.ctx, user, work.ID, &tickets.TicketChange{Title: ptr("versioned")})
+	require.NoError(t, err)
+	assert.Equal(t, read, same.Version, "a change that changes nothing leaves it")
+	_, err = f.sys.Comment(f.ctx, user, work.ID, "a comment isn't an edit")
+	require.NoError(t, err)
+	f.blockedBy(work.ID, blocker.ID)
+	assert.Equal(t, read, f.get(work.ID).Version, "nor are comments or blockers")
+
+	edited, err := f.sys.Update(f.ctx, user, work.ID, &tickets.TicketChange{Body: ptr("mine"), IfVersion: &read})
+	require.NoError(t, err)
+	assert.NotEqual(t, read, edited.Version)
+	_, err = f.sys.Update(f.ctx, user, work.ID, &tickets.TicketChange{Body: ptr("theirs"), IfVersion: &read})
+	require.ErrorIs(t, err, tickets.ErrVersionChanged)
+	got := f.get(work.ID)
+	assert.Equal(t, "mine", got.Body, "a refused edit changes nothing")
+	assert.Equal(t, edited.Version, got.Version)
+
+	assigned, err := f.sys.Assign(f.ctx, user, work.ID, "aaron")
+	require.NoError(t, err)
+	assert.NotEqual(t, edited.Version, assigned.Version, "an assignment is an edit")
+	_, err = f.sys.Update(f.ctx, user, work.ID, &tickets.TicketChange{Body: ptr("late"), IfVersion: &edited.Version})
+	require.ErrorIs(t, err, tickets.ErrVersionChanged)
+	_, err = f.sys.Update(f.ctx, user, work.ID, &tickets.TicketChange{Body: ptr("current"), IfVersion: &assigned.Version})
+	require.NoError(t, err)
 }
 
 // A spec edit made from a spec its caller read applies only while the

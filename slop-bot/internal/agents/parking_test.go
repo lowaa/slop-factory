@@ -256,7 +256,7 @@ func TestAParkedAgentsMessageWithoutAQueuePlaceWakesItAfterARestart(t *testing.T
 
 func (f *fixture) ticketTitled(title string) ident.TicketID {
 	f.t.Helper()
-	ts, err := f.tickets.List(context.Background(), &tickets.Query{})
+	ts, err := tickets.ListAll(context.Background(), f.tickets, nil)
 	require.NoError(f.t, err)
 	for _, tk := range ts {
 		if tk.Title == title {

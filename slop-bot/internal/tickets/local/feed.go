@@ -39,6 +39,34 @@ type feed struct {
 	// onOffer, set only by tests before Start, runs once offering is set,
 	// before the send.
 	onOffer func(seq int64)
+
+	healthMu sync.Mutex
+	health   tickets.FeedHealth
+	// onRead, set only by tests before Start, runs after each read of the
+	// log has been recorded in health.
+	onRead func(err error)
+}
+
+// Health implements tickets.TicketingSystem.
+func (s *System) Health() tickets.FeedHealth {
+	f := s.feed
+	f.healthMu.Lock()
+	defer f.healthMu.Unlock()
+	return f.health
+}
+
+// read records how the follower's last read of the log went.
+func (f *feed) read(err error) {
+	f.healthMu.Lock()
+	defer f.healthMu.Unlock()
+	switch {
+	case err == nil:
+		f.health = tickets.FeedHealth{}
+	case f.health.Err == nil:
+		f.health = tickets.FeedHealth{Err: err, Since: f.s.clock.Now()}
+	default:
+		f.health.Err = err
+	}
 }
 
 func newFeed(s *System) *feed {
@@ -114,6 +142,10 @@ func (f *feed) follow(ctx context.Context, after int64) {
 		batch, err := f.s.eventsAfter(ctx, after)
 		if ctx.Err() != nil {
 			return
+		}
+		f.read(err)
+		if f.onRead != nil {
+			f.onRead(err)
 		}
 		var retry <-chan time.Time
 		if err != nil {

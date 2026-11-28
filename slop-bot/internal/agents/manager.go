@@ -49,10 +49,15 @@ type Worktrees interface {
 
 // Options are the Manager's dependencies.
 type Options struct {
-	Config    *config.Config
-	Paths     *paths.Paths
-	State     *state.State
-	Tickets   tickets.TicketingSystem
+	Config  *config.Config
+	Paths   *paths.Paths
+	State   *state.State
+	Tickets tickets.TicketingSystem
+	// CursorKey is the ticket feed's entry in state.db's cursors, the
+	// system's own (backends.Backend.CursorKey).
+	CursorKey string
+	// Machine is this installation, which claims the tickets it works.
+	Machine   ident.MachineID
 	Harnesses Harnesses
 	Worktrees Worktrees
 	// User is who slop-bot runs for: eligible tickets are assigned to them.
@@ -160,6 +165,7 @@ type Manager struct {
 // New makes a Manager; nothing runs until Start.
 func New(opts *Options) (*Manager, error) {
 	if opts == nil || opts.Config == nil || opts.Paths == nil || opts.State == nil || opts.Tickets == nil ||
+		opts.CursorKey == "" || opts.Machine == "" ||
 		opts.Harnesses == nil || opts.Worktrees == nil || opts.Logger == nil || opts.Clock == nil || opts.Transcripts == nil {
 		return nil, errors.New("agents: New is missing a dependency")
 	}
@@ -530,12 +536,17 @@ func (m *Manager) tellUser(ctx context.Context, from ident.AgentID, body string)
 	m.event(ctx, EventUserTold, from, "", &api.UserToldPayload{Body: body})
 }
 
+// newAgentID is t<ticket>-<64 random bits>: unique across every machine
+// that works the ticket, not just this one, since a remote system records
+// which agent filed a ticket or added a blocker, and lets an agent change
+// only what it did itself. The ticket is spelt path-safe, as in worktree
+// names, because agent ids name files too.
 func newAgentID(ticket ident.TicketID) (ident.AgentID, error) {
-	b := make([]byte, 3)
+	b := make([]byte, 8)
 	if _, err := rand.Read(b); err != nil {
 		return "", err
 	}
-	return ident.AgentID(fmt.Sprintf("t%s-%s", ticket, hex.EncodeToString(b))), nil
+	return ident.AgentID(fmt.Sprintf("t%s-%s", ident.PathSafe(ticket), hex.EncodeToString(b))), nil
 }
 
 // Event types the Manager records: api's vocabulary, which the CLI reads.

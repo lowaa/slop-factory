@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"strings"
 	"time"
@@ -35,6 +36,17 @@ func (m *Manager) spawn(ctx context.Context, t *tickets.Ticket, pool state.Pool,
 	// that parked the ticket as misconfigured.
 	t, err := m.opts.Tickets.Get(ctx, t.ID)
 	if err != nil || !m.wantsAgent(ctx, t) {
+		return
+	}
+	// Claimed before anything is made for it, so two of the user's
+	// machines that both found it eligible don't both work it: the one the
+	// system refuses leaves it.
+	if _, err := m.opts.Tickets.Claim(ctx, ident.UserPrincipal(), t.ID, m.opts.Machine); err != nil {
+		level := slog.LevelWarn
+		if errors.Is(err, tickets.ErrClaimed) {
+			level = slog.LevelInfo
+		}
+		m.opts.Logger.Log(ctx, level, "agents: claiming a ticket", "ticket", t.ID, "err", err)
 		return
 	}
 	if err := m.spawnAgent(ctx, t, pool, spec); err != nil && !errors.Is(err, errMisconfigured) {
@@ -153,6 +165,10 @@ func (m *Manager) misconfigure(ctx context.Context, t *tickets.Ticket, cause err
 		return fmt.Errorf("%w: ticket %s: %w", errMisconfigured, t.ID, cause)
 	case err != nil:
 		m.opts.Logger.Warn("agents: marking a ticket misconfigured", "ticket", t.ID, "err", err)
+	}
+	// What this machine can't run, another of the user's may.
+	if _, err := m.opts.Tickets.Release(ctx, ident.UserPrincipal(), t.ID, m.opts.Machine); err != nil {
+		m.opts.Logger.Warn("agents: releasing a misconfigured ticket's claim", "ticket", t.ID, "err", err)
 	}
 	m.event(ctx, EventMisconfigure, "", t.ID, map[string]string{"error": cause.Error()})
 	m.tellUser(ctx, "", fmt.Sprintf("ticket %s won't be scheduled: %v. Fix it with `slop-bot ticket set %s ...`, "+

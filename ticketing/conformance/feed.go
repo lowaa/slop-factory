@@ -2,6 +2,7 @@ package conformance
 
 import (
 	"fmt"
+	"slices"
 	"sync"
 	"testing"
 
@@ -12,17 +13,21 @@ import (
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
+// The feed's contract is per ticket: these cases compare each ticket's
+// events on their own, never their order across tickets.
 var feedTests = []test{
-	{"Feed/OrderedWithCursors", testFeedOrdered},
+	{"Feed/PerTicketOrderWithCursors", testFeedPerTicketOrder},
 	{"Feed/HistoryFromTheZeroCursor", testFeedHistory},
 	{"Feed/ResumeAfterARestart", testFeedResume},
 	{"Feed/ASlowConsumerMissesNothing", testFeedSlowConsumer},
 	{"Feed/ConcurrentWritersMissNothing", testFeedConcurrentWriters},
+	{"Feed/AnOpenWriteHidesNothingCommittedAfterIt", testFeedOpenWrite},
 	{"Feed/UnblockedWhenTheLastBlockerIsDone", testFeedUnblocked},
 	{"Feed/AFinishedTicketIsNeverUnblocked", testFeedNoUnblockForFinished},
 	{"Feed/NoOpsAndRefusalsRecordNothing", testFeedNoOps},
 	{"Feed/AChangesCommentComesWithItsEvent", testFeedChangeComment},
 	{"Feed/Lifecycle", testFeedLifecycle},
+	{"Feed/HealthyWhileItReads", testFeedHealthy},
 	{"Feed/StopWhileTheConsumerIsAway", testFeedStopWhileBlocked},
 }
 
@@ -66,40 +71,79 @@ func take(t *testing.T, ch <-chan tickets.TicketEvent, n int) []tickets.TicketEv
 	return out
 }
 
-// marker proves absence without waiting: a comment on a ticket of its own,
-// written after the writes under test, so every event they made comes
-// before its event.
+// marker proves what a ticket's events are, absence included, without
+// waiting: an agent of its own comments on each ticket after the writes
+// under test, and since one ticket's events come in order, everything the
+// writes put on that ticket comes before its mark. The marking agent does
+// nothing else, so its comment can't be mistaken for one under test.
 type marker struct {
 	f  *fixture
-	id ident.TicketID
+	by ident.Principal
 }
 
-func newMarker(f *fixture) *marker { return &marker{f: f, id: f.ticket("marker").ID} }
+func newMarker(f *fixture) *marker { return &marker{f: f, by: f.agent("marker")} }
 
-// upTo writes the mark and returns every event before it.
-func (m *marker) upTo(ch <-chan tickets.TicketEvent) []tickets.TicketEvent {
+// byTicket is the events read before each ticket's mark, in the order the
+// feed sent them.
+type byTicket map[ident.TicketID][]tickets.TicketEvent
+
+// upTo marks each of ids and reads the feed until every mark has come. Any
+// other ticket's events read meanwhile are dropped, so a case names every
+// ticket it looks at.
+func (m *marker) upTo(ch <-chan tickets.TicketEvent, ids ...ident.TicketID) byTicket {
 	m.f.t.Helper()
-	_, err := m.f.sys.Comment(m.f.ctx, user, m.id, "mark")
-	require.NoError(m.f.t, err)
-	var out []tickets.TicketEvent
-	for {
+	got, _ := m.upToInOrder(ch, ids...)
+	return got
+}
+
+// upToInOrder is upTo, and also every event of ids in the order it came.
+func (m *marker) upToInOrder(ch <-chan tickets.TicketEvent, ids ...ident.TicketID) (byTicket, []tickets.TicketEvent) {
+	m.f.t.Helper()
+	for _, id := range ids {
+		_, err := m.f.sys.Comment(m.f.ctx, m.by, id, "mark")
+		require.NoError(m.f.t, err)
+	}
+	return m.readTo(ch, ids...)
+}
+
+// readTo reads the feed until each of ids' next mark, marked already.
+func (m *marker) readTo(ch <-chan tickets.TicketEvent, ids ...ident.TicketID) (byTicket, []tickets.TicketEvent) {
+	m.f.t.Helper()
+	out, marked := byTicket{}, map[ident.TicketID]bool{}
+	for _, id := range ids {
+		out[id] = []tickets.TicketEvent{}
+	}
+	var order []tickets.TicketEvent
+	for len(marked) < len(ids) {
 		ev := next(m.f.t, ch)
-		if ev.Ticket == m.id && ev.Kind == tickets.EventCommented {
-			return out
+		_, mine := out[ev.Ticket]
+		switch {
+		case !mine:
+		case ev.Kind == tickets.EventCommented && ev.By == m.by:
+			marked[ev.Ticket] = true
+		case marked[ev.Ticket]:
+			// Nothing written before the mark comes after it.
+			m.f.t.Fatalf("%s had an event after its mark: %+v", ev.Ticket, ev)
+		default:
+			out[ev.Ticket] = append(out[ev.Ticket], ev)
+			order = append(order, ev)
 		}
-		out = append(out, ev)
 	}
+	return out, order
 }
 
-func assertOrdered(t *testing.T, evs []tickets.TicketEvent) {
-	t.Helper()
-	for i := 1; i < len(evs); i++ {
-		assert.Less(t, evs[i-1].Cursor, evs[i].Cursor, "cursors increase, as strings")
+// seen is each ticket's events, for comparing.
+func (b byTicket) seen() map[ident.TicketID][]seen {
+	out := map[ident.TicketID][]seen{}
+	for id, evs := range b {
+		out[id] = seenOf(evs)
 	}
+	return out
 }
 
-func testFeedOrdered(t *testing.T, nb NewBackend) {
+func testFeedPerTicketOrder(t *testing.T, nb NewBackend) {
 	f := newFixture(t, nb)
+	m := newMarker(f)
 	ch := start(t, f.sys, "")
 	a := f.agent("builder-1") // created, then one update to in_progress
 	work := f.ticket("Work")
@@ -113,37 +157,46 @@ func testFeedOrdered(t *testing.T, nb NewBackend) {
 	require.NoError(t, err)
 	filed := f.filedBy(a, "follow-up", work.ID)
 
-	evs := take(t, ch, 9)
-	assert.Equal(t, []seen{
-		{tickets.EventCreated, a.Ticket, user},
-		{tickets.EventUpdated, a.Ticket, user},
-		{tickets.EventCreated, work.ID, user},
-		{tickets.EventCommented, work.ID, a},
-		{tickets.EventUpdated, work.ID, user},
-		{tickets.EventAssigned, work.ID, user},
-		{tickets.EventBlockersChanged, a.Ticket, a},
-		{tickets.EventCreated, filed.ID, a},
-		{tickets.EventBlockersChanged, filed.ID, a},
-	}, seenOf(evs), "a ticket filed with blockers is created first")
-	assertOrdered(t, evs)
-	for _, ev := range evs {
-		assert.NotEmpty(t, ev.Cursor)
-		assert.False(t, ev.At.IsZero())
+	got := m.upTo(ch, a.Ticket, work.ID, filed.ID)
+	assert.Equal(t, map[ident.TicketID][]seen{
+		a.Ticket: {
+			{tickets.EventCreated, a.Ticket, user},
+			{tickets.EventUpdated, a.Ticket, user},
+			{tickets.EventBlockersChanged, a.Ticket, a},
+		},
+		work.ID: {
+			{tickets.EventCreated, work.ID, user},
+			{tickets.EventCommented, work.ID, a},
+			{tickets.EventUpdated, work.ID, user},
+			{tickets.EventAssigned, work.ID, user},
+		},
+		filed.ID: {
+			{tickets.EventCreated, filed.ID, a},
+			{tickets.EventBlockersChanged, filed.ID, a},
+		},
+	}, got.seen(), "a ticket filed with blockers is created first")
+	for _, evs := range got {
+		for _, ev := range evs {
+			assert.NotEmpty(t, ev.Cursor)
+			assert.False(t, ev.At.IsZero())
+		}
 	}
 }
 
 func testFeedHistory(t *testing.T, nb NewBackend) {
 	f := newFixture(t, nb)
 	first, second := f.ticket("first"), f.ticket("second")
+	m := newMarker(f)
 	ch := start(t, f.sys, "")
-	assert.Equal(t, []seen{
-		{tickets.EventCreated, first.ID, user},
-		{tickets.EventCreated, second.ID, user},
-	}, seenOf(take(t, ch, 2)), "a zero cursor starts at the first event")
+	assert.Equal(t, map[ident.TicketID][]seen{
+		first.ID:  {{tickets.EventCreated, first.ID, user}},
+		second.ID: {{tickets.EventCreated, second.ID, user}},
+	}, m.upTo(ch, first.ID, second.ID).seen(), "a zero cursor starts at the first event")
 }
 
 // A restart resumes just after the stored cursor, and an older cursor
-// replays: delivery is at least once.
+// replays: delivery is at least once. One ticket, so its order is the
+// feed's.
 func testFeedResume(t *testing.T, nb NewBackend) {
 	f := newFixture(t, nb)
 	work := f.ticket("Work")
@@ -158,17 +211,15 @@ func testFeedResume(t *testing.T, nb NewBackend) {
 	ch := start(t, restarted, first[2].Cursor)
 	rest := take(t, ch, 2)
 	assert.Equal(t, []seen{{tickets.EventCommented, work.ID, user}, {tickets.EventCommented, work.ID, user}}, seenOf(rest))
-	assertOrdered(t, append(first, rest...))
 	_, err := restarted.Comment(f.ctx, user, work.ID, "after the restart")
 	require.NoError(t, err)
 	live := next(t, ch)
 	assert.Equal(t, tickets.EventCommented, live.Kind)
-	assert.Greater(t, live.Cursor, rest[1].Cursor)
 	require.NoError(t, restarted.Stop(f.ctx))
 
 	replayed := take(t, start(t, f.backend.Open(t), first[0].Cursor), 5)
-	assert.Equal(t, append(first[1:], append(rest, live)...), replayed,
-		"the same events with the same cursors")
+	assert.Equal(t, seenOf(append(first[1:], append(rest, live)...)), seenOf(replayed),
+		"the same events, from just after the older cursor")
 }
 
 // Writers are never held up by a consumer that isn't reading, and nothing
@@ -190,7 +241,6 @@ func testFeedSlowConsumer(t *testing.T, nb NewBackend) {
 	for _, ev := range evs[1:] {
 		assert.Equal(t, seen{tickets.EventCommented, work.ID, user}, seenOf([]tickets.TicketEvent{ev})[0])
 	}
-	assertOrdered(t, evs)
 	assert.Len(t, f.comments(work.ID), n)
 }
 
@@ -203,7 +253,7 @@ func testFeedConcurrentWriters(t *testing.T, nb NewBackend) {
 		work[i] = f.ticket(fmt.Sprintf("writer %d", i))
 	}
 	created := take(t, ch, writers)
-	assertOrdered(t, created)
+	assert.ElementsMatch(t, refIDs(work), eventTickets(created))
 
 	// A writer that fails stops, so the events the reader waits for never
 	// all come: the reader selects on the errors too, rather than hang.
@@ -231,7 +281,6 @@ func testFeedConcurrentWriters(t *testing.T, nb NewBackend) {
 		}
 	}
 	wg.Wait()
-	assertOrdered(t, evs)
 	per := map[ident.TicketID]int{}
 	for _, ev := range evs {
 		per[ev.Ticket]++
@@ -239,6 +288,62 @@ func testFeedConcurrentWriters(t *testing.T, nb NewBackend) {
 	for _, w := range work {
 		assert.Equal(t, each, per[w.ID], "every write by %s, once", w.Title)
 	}
+}
+
+// A write held open while a later one commits: the later one's event is
+// delivered without waiting for it (where the system lets it commit at all),
+// the held one's is delivered once it commits, and a consumer resuming from
+// any cursor delivered gets every event delivered after it. A feed that
+// orders by a position handed out before commit fails here: the held write
+// took the earlier position, so it lands behind a cursor already sent.
+func testFeedOpenWrite(t *testing.T, nb NewBackend) {
+	f := newFixture(t, nb)
+	h, ok := f.backend.(WriteHolder)
+	if !ok {
+		t.Skip("the backend can't hold a write open (conformance.WriteHolder)")
+	}
+	slow, fast := f.ticket("slow"), f.ticket("fast")
+	m := newMarker(f)
+	ch := start(t, f.sys, "")
+	m.upTo(ch, slow.ID, fast.ID)
+
+	commit := h.HoldComment(t, f.sys, slow.ID, "slow")
+	fastDone := make(chan error, 1)
+	go func() {
+		_, err := f.sys.Comment(f.ctx, user, fast.ID, "fast")
+		fastDone <- err
+	}()
+	var early []tickets.TicketEvent
+	if !h.SerialisesWrites() {
+		require.NoError(t, <-fastDone)
+		ev := next(t, ch)
+		require.Equal(t, seen{tickets.EventCommented, fast.ID, user}, seenOf([]tickets.TicketEvent{ev})[0],
+			"a committed write is delivered while another is open")
+		early = append(early, ev)
+	}
+	require.NoError(t, commit())
+	if h.SerialisesWrites() {
+		require.NoError(t, <-fastDone)
+	}
+	got, order := m.upToInOrder(ch, slow.ID, fast.ID)
+	got[fast.ID] = append(early, got[fast.ID]...)
+	order = append(early, order...)
+	assert.Equal(t, map[ident.TicketID][]seen{
+		slow.ID: {{tickets.EventCommented, slow.ID, user}},
+		fast.ID: {{tickets.EventCommented, fast.ID, user}},
+	}, got.seen(), "both writes, once each")
+
+	// Resuming from the fast write's cursor delivers whatever came after it,
+	// up to the marks already written.
+	require.NoError(t, f.sys.Stop(f.ctx))
+	i := slices.IndexFunc(order, func(ev tickets.TicketEvent) bool { return ev.Ticket == fast.ID })
+	require.GreaterOrEqual(t, i, 0)
+	want := map[ident.TicketID][]seen{slow.ID: {}, fast.ID: {}}
+	for _, ev := range order[i+1:] {
+		want[ev.Ticket] = append(want[ev.Ticket], seenOf([]tickets.TicketEvent{ev})...)
+	}
+	resumed, _ := m.readTo(start(t, f.backend.Open(t), order[i].Cursor), slow.ID, fast.ID)
+	assert.Equal(t, want, resumed.seen(), "nothing delivered after the cursor is skipped by resuming from it")
 }
 
 func testFeedUnblocked(t *testing.T, nb NewBackend) {
@@ -250,43 +355,42 @@ func testFeedUnblocked(t *testing.T, nb NewBackend) {
 	f.blockedBy(held.ID, b3.ID)
 	m := newMarker(f)
 	ch := start(t, f.sys, "")
-	m.upTo(ch)
+	m.upTo(ch, work.ID, b1.ID, b2.ID, held.ID, b3.ID)
 
 	f.reach(b1.ID, tickets.StatusDone)
-	assert.Equal(t, []seen{
-		{tickets.EventUpdated, b1.ID, user},
-		{tickets.EventUpdated, b1.ID, user},
-		{tickets.EventBlockersChanged, work.ID, user},
-	}, seenOf(m.upTo(ch)), "one blocker of two done: changed, still blocked")
+	assert.Equal(t, map[ident.TicketID][]seen{
+		b1.ID:   {{tickets.EventUpdated, b1.ID, user}, {tickets.EventUpdated, b1.ID, user}},
+		work.ID: {{tickets.EventBlockersChanged, work.ID, user}},
+	}, m.upTo(ch, b1.ID, work.ID).seen(), "one blocker of two done: changed, still blocked")
 
 	f.reach(b2.ID, tickets.StatusDone)
-	assert.Equal(t, []seen{
-		{tickets.EventUpdated, b2.ID, user},
-		{tickets.EventUpdated, b2.ID, user},
-		{tickets.EventBlockersChanged, work.ID, user},
-		{tickets.EventUnblocked, work.ID, user},
-	}, seenOf(m.upTo(ch)), "the last one done: unblocked")
+	assert.Equal(t, map[ident.TicketID][]seen{
+		b2.ID:   {{tickets.EventUpdated, b2.ID, user}, {tickets.EventUpdated, b2.ID, user}},
+		work.ID: {{tickets.EventBlockersChanged, work.ID, user}, {tickets.EventUnblocked, work.ID, user}},
+	}, m.upTo(ch, b2.ID, work.ID).seen(), "the last one done: unblocked")
 
 	f.reach(b3.ID, tickets.StatusCancelled)
-	assert.Equal(t, []seen{{tickets.EventUpdated, b3.ID, user}}, seenOf(m.upTo(ch)),
-		"a cancelled blocker unblocks nothing")
+	assert.Equal(t, map[ident.TicketID][]seen{
+		b3.ID:   {{tickets.EventUpdated, b3.ID, user}},
+		held.ID: {},
+	}, m.upTo(ch, b3.ID, held.ID).seen(), "a cancelled blocker unblocks nothing")
 	_, err := f.sys.RemoveBlocker(f.ctx, user, held.ID, b3.ID)
 	require.NoError(t, err)
-	assert.Equal(t, []seen{
-		{tickets.EventBlockersChanged, held.ID, user},
-		{tickets.EventUnblocked, held.ID, user},
-	}, seenOf(m.upTo(ch)), "a person lifting the last one unblocks it")
+	assert.Equal(t, map[ident.TicketID][]seen{
+		held.ID: {{tickets.EventBlockersChanged, held.ID, user}, {tickets.EventUnblocked, held.ID, user}},
+	}, m.upTo(ch, held.ID).seen(), "a person lifting the last one unblocks it")
 
 	_, err = f.sys.RemoveBlocker(f.ctx, user, work.ID, b2.ID)
 	require.NoError(t, err)
-	assert.Equal(t, []seen{{tickets.EventBlockersChanged, work.ID, user}}, seenOf(m.upTo(ch)),
-		"lifting a done blocker unblocks nothing: it held nothing up")
+	assert.Equal(t, map[ident.TicketID][]seen{
+		work.ID: {{tickets.EventBlockersChanged, work.ID, user}},
+	}, m.upTo(ch, work.ID).seen(), "lifting a done blocker unblocks nothing: it held nothing up")
 
 	f.reach(b1.ID, tickets.StatusOpen)
-	assert.Equal(t, []seen{
-		{tickets.EventUpdated, b1.ID, user},
-		{tickets.EventBlockersChanged, work.ID, user},
-	}, seenOf(m.upTo(ch)), "a reopened blocker blocks again")
+	assert.Equal(t, map[ident.TicketID][]seen{
+		b1.ID:   {{tickets.EventUpdated, b1.ID, user}},
+		work.ID: {{tickets.EventBlockersChanged, work.ID, user}},
+	}, m.upTo(ch, b1.ID, work.ID).seen(), "a reopened blocker blocks again")
 }
 
 // A finished ticket is never unblocked: there is nothing left to schedule.
@@ -301,15 +405,14 @@ func testFeedNoUnblockForFinished(t *testing.T, nb NewBackend) {
 	f.reach(cancelled.ID, tickets.StatusCancelled)
 	m := newMarker(f)
 	ch := start(t, f.sys, "")
-	m.upTo(ch)
+	m.upTo(ch, done.ID, cancelled.ID, blocker.ID)
 
 	f.reach(blocker.ID, tickets.StatusDone)
-	assert.Equal(t, []seen{
-		{tickets.EventUpdated, blocker.ID, user},
-		{tickets.EventUpdated, blocker.ID, user},
-		{tickets.EventBlockersChanged, done.ID, user},
-		{tickets.EventBlockersChanged, cancelled.ID, user},
-	}, seenOf(m.upTo(ch)))
+	assert.Equal(t, map[ident.TicketID][]seen{
+		blocker.ID:   {{tickets.EventUpdated, blocker.ID, user}, {tickets.EventUpdated, blocker.ID, user}},
+		done.ID:      {{tickets.EventBlockersChanged, done.ID, user}},
+		cancelled.ID: {{tickets.EventBlockersChanged, cancelled.ID, user}},
+	}, m.upTo(ch, blocker.ID, done.ID, cancelled.ID).seen())
 }
 
 func testFeedNoOps(t *testing.T, nb NewBackend) {
@@ -321,7 +424,7 @@ func testFeedNoOps(t *testing.T, nb NewBackend) {
 	require.NoError(t, err)
 	m := newMarker(f)
 	ch := start(t, f.sys, "")
-	m.upTo(ch)
+	m.upTo(ch, a.Ticket, work.ID, blocker.ID)
 
 	_, err = f.sys.Update(f.ctx, user, work.ID, &tickets.TicketChange{Title: ptr("Work"), Status: ptr(tickets.StatusOpen)})
 	require.NoError(t, err)
@@ -337,8 +440,14 @@ func testFeedNoOps(t *testing.T, nb NewBackend) {
 	require.Error(t, err)
 	_, err = f.sys.AddBlocker(f.ctx, user, blocker.ID, work.ID)
 	require.ErrorIs(t, err, tickets.ErrCycle)
+	_, err = f.sys.Claim(f.ctx, user, work.ID, "m1")
+	require.NoError(t, err)
+	_, err = f.sys.Release(f.ctx, user, work.ID, "m1")
+	require.NoError(t, err)
 
-	assert.Empty(t, m.upTo(ch), "nothing that changed nothing is on the feed")
+	assert.Equal(t, map[ident.TicketID][]seen{a.Ticket: {}, work.ID: {}, blocker.ID: {}},
+		m.upTo(ch, a.Ticket, work.ID, blocker.ID).seen(),
+		"nothing that changed nothing is on the feed, and nor are claims")
 }
 
 // A change and the comment posted with it are one write, so one event: the
@@ -350,14 +459,16 @@ func testFeedChangeComment(t *testing.T, nb NewBackend) {
 	f.reach(a.Ticket, tickets.StatusInProgress)
 	m := newMarker(f)
 	ch := start(t, f.sys, "")
-	m.upTo(ch)
+	m.upTo(ch, a.Ticket)
 
 	discussion := tickets.StatusDiscussion
 	_, err := f.sys.Update(f.ctx, a, a.Ticket, &tickets.TicketChange{Status: &discussion, Comment: ptr("Which schema?")})
 	require.NoError(t, err)
 	_, err = f.sys.Update(f.ctx, a, a.Ticket, &tickets.TicketChange{Status: &discussion, Comment: ptr("And which index?")})
 	require.NoError(t, err)
-	assert.Equal(t, []seen{{tickets.EventUpdated, a.Ticket, a}, {tickets.EventCommented, a.Ticket, a}}, seenOf(m.upTo(ch)))
+	assert.Equal(t, map[ident.TicketID][]seen{
+		a.Ticket: {{tickets.EventUpdated, a.Ticket, a}, {tickets.EventCommented, a.Ticket, a}},
+	}, m.upTo(ch, a.Ticket).seen())
 }
 
 func testFeedLifecycle(t *testing.T, nb NewBackend) {
@@ -379,6 +490,19 @@ func testFeedLifecycle(t *testing.T, nb NewBackend) {
 	require.NoError(t, f.sys.Stop(f.ctx))
 }
 
+// A feed that has just delivered what was written reports itself healthy.
+// Failing a backend's log is the backend's own test to stage.
+func testFeedHealthy(t *testing.T, nb NewBackend) {
+	f := newFixture(t, nb)
+	work := f.ticket("work")
+	m := newMarker(f)
+	ch := start(t, f.sys, "")
+	m.upTo(ch, work.ID)
+	h := f.sys.Health()
+	assert.True(t, h.Healthy(), "%v", h.Err)
+	assert.True(t, h.Since.IsZero())
+}
+
 // Stop must not wait on a consumer that has gone: the feed is mid-send,
 // with history it hasn't delivered.
 func testFeedStopWhileBlocked(t *testing.T, nb NewBackend) {
@@ -393,4 +517,57 @@ func testFeedStopWhileBlocked(t *testing.T, nb NewBackend) {
 		// An implementation may have buffered some before Stop. The loop
 		// ends only once Events is closed.
 	}
+}
+
+func eventTickets(evs []tickets.TicketEvent) []ident.TicketID {
+	out := []ident.TicketID{}
+	for _, ev := range evs {
+		out = append(out, ev.Ticket)
+	}
+	return out
+}
+
+// What only a feed with one order across tickets keeps.
+var totalOrderTests = []test{
+	{"TotalOrder/OneOrderAcrossTickets", testTotalOrder},
+	{"TotalOrder/AReplayRepeatsItsCursors", testTotalOrderReplay},
+}
+
+func testTotalOrder(t *testing.T, nb NewBackend) {
+	f := newFixture(t, nb)
+	ch := start(t, f.sys, "")
+	a := f.agent("builder-1")
+	work := f.ticket("Work")
+	_, err := f.sys.Comment(f.ctx, a, work.ID, "hello")
+	require.NoError(t, err)
+	_, err = f.sys.Update(f.ctx, user, work.ID, &tickets.TicketChange{Title: ptr("Renamed")})
+	require.NoError(t, err)
+	_, err = f.sys.Assign(f.ctx, user, work.ID, "aaron")
+	require.NoError(t, err)
+	_, err = f.sys.AddBlocker(f.ctx, a, a.Ticket, work.ID)
+	require.NoError(t, err)
+	filed := f.filedBy(a, "follow-up", work.ID)
+
+	assert.Equal(t, []seen{
+		{tickets.EventCreated, a.Ticket, user},
+		{tickets.EventUpdated, a.Ticket, user},
+		{tickets.EventCreated, work.ID, user},
+		{tickets.EventCommented, work.ID, a},
+		{tickets.EventUpdated, work.ID, user},
+		{tickets.EventAssigned, work.ID, user},
+		{tickets.EventBlockersChanged, a.Ticket, a},
+		{tickets.EventCreated, filed.ID, a},
+		{tickets.EventBlockersChanged, filed.ID, a},
+	}, seenOf(take(t, ch, 9)), "the order the writes committed in")
+}
+
+func testTotalOrderReplay(t *testing.T, nb NewBackend) {
+	f := newFixture(t, nb)
+	for i := range 3 {
+		f.ticket(fmt.Sprintf("t%d", i))
+	}
+	first := take(t, start(t, f.sys, ""), 3)
+	require.NoError(t, f.sys.Stop(f.ctx))
+	replayed := take(t, start(t, f.backend.Open(t), first[0].Cursor), 2)
+	assert.Equal(t, first[1:], replayed, "the same events with the same cursors")
 }

@@ -132,7 +132,7 @@ func TestCreateRejectsUnsafeNames(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "a")
 	ctx := context.Background()
-	for _, ticket := range []string{"", "1-2", "../1", "a/b", "1.2", " 1", "_1", strings.Repeat("1", 65)} {
+	for _, ticket := range []string{"", "../1", "a/b", " 1", "1\n", strings.Repeat("1", 65)} {
 		_, err := f.m.Create(ctx, ticketID(ticket), []string{"a"}, "a")
 		require.ErrorIs(t, err, ErrInvalidName, "ticket %q", ticket)
 	}
@@ -142,6 +142,32 @@ func TestCreateRejectsUnsafeNames(t *testing.T) {
 		require.ErrorIs(t, err, ErrInvalidName, "repo %q", repo)
 	}
 	assert.False(t, onDisk(t, filepath.Join(f.ws, "t1-a")))
+}
+
+// Other systems' ids (PROJ-123, a UUID, a namespaced id) get worktrees and
+// branches too, spelt path-safe: no '-' to split the directory name on,
+// nothing a ref can't hold, and no two ids that differ only in case
+// sharing a name on a case-folding filesystem. Scan reads them back.
+func TestCreateSpellsOtherSystemsIDsPathSafe(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "a")
+	for id, dir := range map[string]string{
+		"PROJ-123":                             "t_50_52_4f_4a_2d123-a",
+		"proj-123":                             "tproj_2d123-a",
+		"st-acme:0193a2b4-7c1d-7e2f-9a3b-4c5d": "tst_2dacme_3a0193a2b4_2d7c1d_2d7e2f_2d9a3b_2d4c5d-a",
+	} {
+		wt := f.create(id, []string{"a"}, "a")[0]
+		assert.Equal(t, filepath.Join(f.ws, dir), wt.Path, "%s", id)
+		assert.Equal(t, "slop-bot/"+strings.TrimSuffix(dir, "-a")+"/work", wt.Branch)
+		assert.Equal(t, wt.Branch, f.run(wt.Path, "branch", "--show-current"))
+	}
+	got, err := f.m.Scan(context.Background())
+	require.NoError(t, err)
+	var ids []ident.TicketID
+	for _, w := range got {
+		ids = append(ids, w.Ticket)
+	}
+	assert.ElementsMatch(t, []ident.TicketID{"PROJ-123", "proj-123", "st-acme:0193a2b4-7c1d-7e2f-9a3b-4c5d"}, ids)
 }
 
 func TestCreateRejectsBadRepoLists(t *testing.T) {

@@ -217,7 +217,7 @@ func TestScanFindsTheTicketWorktreesInTheWorkspace(t *testing.T) {
 	f := newFixture(t, "a", "b", "my-repo")
 	a := f.create("80", []string{"a"}, "a")[0]
 	b := f.create("81", []string{"a", "b"}, "b")[1]
-	// A ticket id has no '-', so a repo's own '-' doesn't confuse the name.
+	// A path-safe ticket id has no '-', so a repo's own '-' doesn't confuse the name.
 	hyphened := f.create("88", []string{"my-repo"}, "my-repo")[0]
 	for _, dir := range []string{
 		"t82-a",       // a directory of the user's, not a worktree

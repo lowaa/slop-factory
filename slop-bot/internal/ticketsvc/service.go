@@ -145,7 +145,7 @@ func (s *Service) User(id string) tickets.UserID {
 
 // List is the tickets q matches.
 func (s *Service) List(ctx context.Context, q *tickets.Query) ([]*tickets.Ticket, error) {
-	return s.o.Tickets.List(ctx, q)
+	return tickets.ListAll(ctx, s.o.Tickets, q)
 }
 
 // Ticket is one ticket, with its comments and open blockers.
@@ -169,7 +169,7 @@ func (s *Service) Get(ctx context.Context, id ident.TicketID) (*tickets.Ticket, 
 // Discussions is the review stream: the tickets in discussion, with their
 // comments, which say what is to be decided.
 func (s *Service) Discussions(ctx context.Context) ([]*tickets.Ticket, error) {
-	ts, err := s.o.Tickets.List(ctx, &tickets.Query{Statuses: []tickets.Status{tickets.StatusDiscussion}})
+	ts, err := tickets.ListAll(ctx, s.o.Tickets, &tickets.Query{Statuses: []tickets.Status{tickets.StatusDiscussion}})
 	if err != nil {
 		return nil, err
 	}

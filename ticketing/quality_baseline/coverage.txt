@@ -1,0 +1,7 @@
+# Statement coverage: <package> <percent>, then the total. Written by
+# quality.sh; see dev-tools/quality/README.md.
+./conformance 99.3
+./ident 100.0
+./memory 97.9
+./tickets 100.0
+total 99.1
