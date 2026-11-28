@@ -339,9 +339,11 @@ func (m *Manager) adopt(ctx context.Context, a *adoption) (*runner, error) {
 
 // stopLate forces a conversation no runner will own, within
 // ForceStopGrace, and reports whether it is gone: its Stop succeeded and
-// its events have ended. Its events are drained meanwhile: a driver's exit
-// waits for them to be read. A forced Stop can fail with the session still
-// there (a kill that timed out), so only gone is safe to clean up after.
+// its events have ended. They are read to their end because their close,
+// after Exited, is what says the session is gone; no driver waits for
+// them to be read (harness.Conversation). A forced Stop can fail with the
+// session still there (a kill that timed out), so only gone is safe to
+// clean up after.
 func stopLate(conv harness.Conversation) error {
 	drained := make(chan struct{})
 	go func() {
