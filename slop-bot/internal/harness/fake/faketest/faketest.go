@@ -96,9 +96,15 @@ func controller(t *testing.T) *fake.Controller {
 }
 
 // RPCSubject is fake/rpc under the conformance suite.
-func RPCSubject(t *testing.T) *conformance.Subject {
+func RPCSubject(t *testing.T) *conformance.Subject { return rpcSubject(t, false) }
+
+// RPCNoSteerSubject is fake/rpc as a harness that can't steer: what the
+// suite checks of a driver without MidTurnSteer.
+func RPCNoSteerSubject(t *testing.T) *conformance.Subject { return rpcSubject(t, true) }
+
+func rpcSubject(t *testing.T, noSteer bool) *conformance.Subject {
 	ctl := controller(t)
-	h := &fake.Harness{Binary: self(t), Control: ctl.Socket(), Logger: slog.New(slog.DiscardHandler), Clock: clock.Real{}}
+	h := &fake.Harness{Binary: self(t), Control: ctl.Socket(), NoSteer: noSteer, Logger: slog.New(slog.DiscardHandler), Clock: clock.Real{}}
 	return &conformance.Subject{
 		Harness:   h,
 		Workspace: func(t *testing.T) *harness.Workspace { return Workspace(t, "a1") },
@@ -171,8 +177,10 @@ type Puppet struct {
 
 	mu  sync.Mutex
 	cur *fake.Session
-	// held is a user report a script goroutine consumed, kept for Received.
-	held *fake.Report
+	// held are user reports consumed before a check asked for them: by a
+	// script goroutine, or by a check looking for another message among
+	// several sent at once. Received and Accepted take theirs from here.
+	held []*fake.Report
 }
 
 // Session is the current fake, for a test to script directly.
@@ -192,7 +200,44 @@ func (p *Puppet) await(ctx context.Context, s *fake.Session, rep string) (*fake.
 func (p *Puppet) hold(r *fake.Report) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.held = r
+	p.held = append(p.held, r)
+}
+
+// take removes and returns the held report of text, if there is one.
+func (p *Puppet) take(text string) *fake.Report {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for i, r := range p.held {
+		if r.Text == text {
+			p.held = append(p.held[:i], p.held[i+1:]...)
+			return r
+		}
+	}
+	return nil
+}
+
+// user waits for the user report of text, holding the others it passes
+// over. step, if set, runs first: what makes a TUI fake take a mid-turn
+// message in.
+func (p *Puppet) user(ctx context.Context, s *fake.Session, text string, step func() error) (*fake.Report, error) {
+	if r := p.take(text); r != nil {
+		return r, nil
+	}
+	if step != nil {
+		if err := step(); err != nil {
+			return nil, err
+		}
+	}
+	for {
+		r, err := p.await(ctx, s, fake.RepUser)
+		if err != nil {
+			return nil, err
+		}
+		if r.Text == text {
+			return r, nil
+		}
+		p.hold(r)
+	}
 }
 
 // Started implements conformance.Puppet.
@@ -207,10 +252,20 @@ func (p *Puppet) Started(ctx context.Context) (string, bool, error) {
 	return s.ID, s.Resumed, nil
 }
 
-// Reply implements conformance.Puppet: the fake doesn't act on messages by
-// itself under a controller, so the reply is scripted once the message has
-// arrived (Received checks it).
-func (p *Puppet) Reply(ctx context.Context, text string) error {
+// Flood implements conformance.Flooder: the next turn answers with n
+// texts, more than a consumer's buffer would hold.
+func (p *Puppet) Flood(ctx context.Context, n int) error {
+	cmds := []fake.Command{{Cmd: fake.CmdTurnStart}}
+	for i := range n {
+		cmds = append(cmds, fake.Command{Cmd: fake.CmdText, Text: fmt.Sprintf("flood %d", i)})
+	}
+	p.script(ctx, append(cmds, fake.Command{Cmd: fake.CmdTurnEnd}))
+	return nil
+}
+
+// script runs cmds once the next user message has arrived, holding its
+// report for Received.
+func (p *Puppet) script(ctx context.Context, cmds []fake.Command) {
 	s := p.Session()
 	go func() {
 		r, err := p.await(ctx, s, fake.RepUser)
@@ -218,12 +273,19 @@ func (p *Puppet) Reply(ctx context.Context, text string) error {
 			return
 		}
 		p.hold(r)
-		for _, c := range []fake.Command{{Cmd: fake.CmdTurnStart}, {Cmd: fake.CmdText, Text: text}, {Cmd: fake.CmdTurnEnd}} {
+		for _, c := range cmds {
 			if _, err := s.Do(ctx, c); err != nil {
 				return
 			}
 		}
 	}()
+}
+
+// Reply implements conformance.Puppet: the fake doesn't act on messages by
+// itself under a controller, so the reply is scripted once the message has
+// arrived (Received checks it).
+func (p *Puppet) Reply(ctx context.Context, text string) error {
+	p.script(ctx, []fake.Command{{Cmd: fake.CmdTurnStart}, {Cmd: fake.CmdText, Text: text}, {Cmd: fake.CmdTurnEnd}})
 	return nil
 }
 
@@ -254,20 +316,24 @@ func (p *Puppet) LongTool(ctx context.Context) (func(context.Context) error, err
 // Received. On fake/tui that report comes from a hook, so it runs one.
 func (p *Puppet) Accepted(ctx context.Context, text string) error {
 	s := p.Session()
-	if p.tui {
-		if _, err := s.Do(ctx, fake.Command{Cmd: fake.CmdStep}); err != nil {
-			return err
-		}
-	}
-	r, err := p.await(ctx, s, fake.RepUser)
+	r, err := p.user(ctx, s, text, p.step(ctx, s))
 	if err != nil {
 		return err
 	}
-	if r.Text != text {
-		return fmt.Errorf("accepted %q, want %q", r.Text, text)
-	}
 	p.hold(r)
 	return nil
+}
+
+// step is what makes a TUI fake take a mid-turn message in: a step hook,
+// as a real harness runs before its next model call. Nil for fake/rpc.
+func (p *Puppet) step(ctx context.Context, s *fake.Session) func() error {
+	if !p.tui {
+		return nil
+	}
+	return func() error {
+		_, err := s.Do(ctx, fake.Command{Cmd: fake.CmdStep})
+		return err
+	}
 }
 
 // Remembers implements conformance.Puppet: the fake keeps no history, so
@@ -291,20 +357,13 @@ func (p *Puppet) Received(ctx context.Context, text string, midTurn bool) error 
 			want.Via, want.Text = fake.ViaKeys, Pointer([]*harness.Message{{Text: text}})
 		}
 	}
-	p.mu.Lock()
-	r := p.held
-	p.held = nil
-	p.mu.Unlock()
-	if r == nil || r.Text != want.Text {
-		if p.tui && midTurn {
-			if _, err := s.Do(ctx, fake.Command{Cmd: fake.CmdStep}); err != nil {
-				return err
-			}
-		}
-		var err error
-		if r, err = p.await(ctx, s, fake.RepUser); err != nil {
-			return err
-		}
+	var step func() error
+	if midTurn {
+		step = p.step(ctx, s)
+	}
+	r, err := p.user(ctx, s, want.Text, step)
+	if err != nil {
+		return err
 	}
 	if r.Text != want.Text || r.MidTurn != want.MidTurn || r.Via != want.Via {
 		return fmt.Errorf("received %q (mid-turn %v, via %q), want %q (mid-turn %v, via %q)", r.Text, r.MidTurn, r.Via, want.Text, want.MidTurn, want.Via)

@@ -23,6 +23,13 @@ func TestConformance(t *testing.T) {
 	conformance.Run(t, faketest.RPCSubject)
 }
 
+// fake/rpc as a harness that can't steer: the suite's cases for a driver
+// without MidTurnSteer run against it.
+func TestConformanceNoSteer(t *testing.T) {
+	t.Parallel()
+	conformance.Run(t, faketest.RPCNoSteerSubject)
+}
+
 // The same suite as fake/rpc: the proof that the core can't tell the two
 // kits apart.
 func TestConformanceTUI(t *testing.T) {
@@ -51,18 +58,11 @@ func TestStopRightAfterSendWaitsForThatTurn(t *testing.T) {
 			require.NoError(t, err)
 
 			require.NoError(t, conv.Send(ctx, &harness.Message{Text: "work"}))
-			stopped := make(chan error, 1)
-			go func() { stopped <- conv.Stop(ctx, false) }()
-
-			// The fake hasn't started the turn yet; Stop must still be waiting.
+			// The fake hasn't started the turn yet; Stop must wait for it.
+			stopped := conformance.StopWaiting(ctx, t, conv)
 			sess := p.Session()
 			_, err = sess.Await(ctx, fake.RepUser)
 			require.NoError(t, err)
-			select {
-			case err := <-stopped:
-				require.Failf(t, "stop didn't wait", "returned %v before the turn ran", err)
-			default:
-			}
 			for _, c := range []fake.Command{{Cmd: fake.CmdTurnStart}, {Cmd: fake.CmdTurnEnd}} {
 				_, err := sess.Do(ctx, c)
 				require.NoError(t, err)

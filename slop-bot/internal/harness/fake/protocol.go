@@ -196,4 +196,8 @@ const (
 	// EnvTranscripts is a directory the fake keeps its transcript in, as
 	// <id>.jsonl in the normalised format; unset, it keeps none.
 	EnvTranscripts = "SLOP_BOT_FAKE_TRANSCRIPTS"
+	// EnvNoSteer, "1", makes the rpc mode a harness that can't steer: a
+	// message that arrives mid-turn is taken in when the turn ends, as the
+	// next turn's, and reported then (not mid-turn).
+	EnvNoSteer = "SLOP_BOT_FAKE_NO_STEER"
 )

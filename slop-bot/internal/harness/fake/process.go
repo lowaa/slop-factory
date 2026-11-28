@@ -72,7 +72,7 @@ func Main(args []string, stdin io.Reader, stdout io.Writer, getenv func(string) 
 	if tui {
 		return runTUI(&tuiOptions{id: id, resumed: resumed, stdin: stdin, stdout: stdout, getenv: getenv, rep: rep, cmds: cmds})
 	}
-	f := &proc{out: json.NewEncoder(stdout), rep: rep, id: id, transcript: tr}
+	f := &proc{out: json.NewEncoder(stdout), rep: rep, id: id, transcript: tr, noSteer: getenv(EnvNoSteer) == "1"}
 	msgs := readStdin(stdin)
 	rep.report(Report{Rep: RepStarted, ID: id, Resumed: resumed})
 	return f.loop(msgs, cmds)
@@ -134,6 +134,9 @@ type proc struct {
 	inTurn           bool
 	ignoreInterrupts bool
 	ignoreEOF        bool
+	// noSteer holds a mid-turn message for the turn's end (EnvNoSteer).
+	noSteer bool
+	later   []*inMsg
 }
 
 func (f *proc) loop(msgs <-chan *inMsg, cmds <-chan Command) int {
@@ -166,6 +169,10 @@ func (f *proc) handle(m *inMsg, autonomous bool) {
 	case "hello":
 		f.write(outMsg{Ev: "hello", ID: f.id})
 	case "user":
+		if f.noSteer && f.inTurn {
+			f.later = append(f.later, m)
+			return
+		}
 		f.record(transcript.Entry{Kind: transcript.User, Text: m.Text})
 		f.rep.report(Report{Rep: RepUser, Text: m.Text, From: m.From, MidTurn: f.inTurn})
 		if autonomous {
@@ -179,7 +186,18 @@ func (f *proc) handle(m *inMsg, autonomous bool) {
 		if f.inTurn && !f.ignoreInterrupts {
 			f.inTurn = false
 			f.write(outMsg{Ev: "turn_end", Outcome: "interrupted"})
+			f.takeLater(autonomous)
 		}
+	}
+}
+
+// takeLater takes in the messages held for the turn's end, as a harness
+// that can't steer starts the next turn with them.
+func (f *proc) takeLater(autonomous bool) {
+	later := f.later
+	f.later = nil
+	for _, m := range later {
+		f.handle(m, autonomous)
 	}
 }
 
@@ -193,6 +211,7 @@ func (f *proc) command(c *Command) (int, bool) {
 	case CmdTurnEnd:
 		f.inTurn = false
 		f.write(outMsg{Ev: "turn_end", Outcome: outcomeOr(c.Outcome)})
+		f.takeLater(false)
 	case CmdToolStart:
 		f.calls++
 		f.record(transcript.Entry{Kind: transcript.ToolCall, Tool: c.Tool, CallID: f.callID(), Text: c.Text})
