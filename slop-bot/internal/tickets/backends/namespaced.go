@@ -111,6 +111,9 @@ func (n *namespaced) List(ctx context.Context, q *tickets.Query) (*tickets.Ticke
 	}
 	for _, t := range page.Tickets {
 		n.qualify(t)
+		if err := ident.CheckTicketID(t.ID); err != nil {
+			return nil, n.unusable(err)
+		}
 	}
 	return page, nil
 }
@@ -272,7 +275,17 @@ func (n *namespaced) ticket(t *tickets.Ticket, err error) (*tickets.Ticket, erro
 		return nil, err
 	}
 	n.qualify(t)
+	if err := ident.CheckTicketID(t.ID); err != nil {
+		return nil, n.unusable(err)
+	}
 	return t, nil
+}
+
+// unusable is a ticket whose id, qualified, is past what slop-bot can name
+// a worktree or branch after: refused when read, loudly, rather than
+// failing later at a worktree with an agent half started.
+func (n *namespaced) unusable(err error) error {
+	return fmt.Errorf("backends: %s issued a ticket id slop-bot can't use: %w", n.ns, err)
 }
 
 // qualify rewrites, in place, every ticket id t carries.

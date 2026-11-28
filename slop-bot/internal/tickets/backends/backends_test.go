@@ -5,6 +5,7 @@ import (
 	"io"
 	"log/slog"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -91,6 +92,14 @@ func TestNamespacedQualifiesEveryID(t *testing.T) {
 	require.ErrorIs(t, err, tickets.ErrInvalidPrincipal, "an agent of another namespace's ticket")
 	_, err = sys.Create(ctx, user, &tickets.NewTicket{Title: "x", BlockedOn: []ident.TicketID{"2"}})
 	require.ErrorIs(t, err, tickets.ErrNotFound)
+
+	// A namespace long enough that a qualified id passes the limit: what a
+	// system issues must still fit once qualified.
+	long := newNamespaced(inner, ident.Namespace(strings.Repeat("n", 63)))
+	_, err = long.Get(ctx, ident.Namespace(strings.Repeat("n", 63)).Qualify("1"))
+	require.ErrorIs(t, err, ident.ErrInvalidID)
+	_, err = long.List(ctx, nil)
+	require.ErrorIs(t, err, ident.ErrInvalidID)
 
 	require.NoError(t, sys.Start(ctx, ""))
 	ev := <-sys.Events()

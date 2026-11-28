@@ -11,7 +11,8 @@ import (
 // ErrInvalidID is an id outside its charset, or too long.
 var ErrInvalidID = errors.New("ident: invalid id")
 
-// MaxTicketIDLen bounds a ticket id, its namespace included.
+// MaxTicketIDLen bounds a ticket id, its namespace included: a system's own
+// ids must fit once qualified, or a client can't use them.
 const MaxTicketIDLen = 64
 
 // MaxPathSafeLen bounds an id's PathSafe spelling, which can be up to three

@@ -317,7 +317,7 @@ type Query struct {
 
 	// Limit caps the page; 0 leaves it to the system, which may return
 	// every match at once. A system may also return fewer than Limit
-	// before the last page.
+	// before the last page. A negative one is ErrInvalid.
 	Limit int
 	// After continues from a page's Next, for the same filters.
 	After PageToken

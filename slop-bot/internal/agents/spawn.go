@@ -410,7 +410,9 @@ func (m *Manager) workspace(args *workspaceArgs) (*harness.Workspace, error) {
 		return nil, err
 	}
 	data := &briefing.Data{
-		Ticket:             briefing.Ticket{ID: string(t.ID), Title: t.Title, AutoMerge: t.AutoMerge},
+		Ticket: briefing.Ticket{
+			ID: string(t.ID), Title: t.Title, AutoMerge: t.AutoMerge, Branches: worktree.TicketBranches(t.ID),
+		},
 		CLI:                m.opts.CLI,
 		Nudges:             m.opts.Config.Agents.Nudges,
 		Autonomy:           m.autonomy(context.Background()),

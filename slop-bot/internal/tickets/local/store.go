@@ -92,6 +92,9 @@ func (s *System) List(ctx context.Context, q *tickets.Query) (*tickets.TicketPag
 	if q == nil {
 		q = &tickets.Query{}
 	}
+	if q.Limit < 0 {
+		return nil, fmt.Errorf("%w: a negative limit", tickets.ErrInvalid)
+	}
 	after, err := decodePage(q.After)
 	if err != nil {
 		return nil, err

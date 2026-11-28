@@ -248,6 +248,8 @@ func testListPages(t *testing.T, nb NewBackend) {
 
 	_, err := f.sys.List(f.ctx, &tickets.Query{After: "not a page"})
 	require.ErrorIs(t, err, tickets.ErrInvalid)
+	_, err = f.sys.List(f.ctx, &tickets.Query{Limit: -1})
+	require.ErrorIs(t, err, tickets.ErrInvalid, "a negative limit isn't every ticket")
 }
 
 func nonNil(s []string) []string {
