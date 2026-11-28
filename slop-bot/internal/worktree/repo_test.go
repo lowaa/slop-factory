@@ -23,7 +23,10 @@ func (a answers) Run(_ context.Context, _ string, args ...string) (string, error
 // directory (on macOS, the temp dir's /var or /private/var).
 func TestCheckRepoComparesResolvedPaths(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
+	// Resolved, so the expected path is what CheckRepo reports on a host
+	// whose temp dir is itself behind a symlink (macOS: /var is /private/var).
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
 	repo, link := filepath.Join(root, "repo"), filepath.Join(root, "link")
 	require.NoError(t, os.Mkdir(repo, 0o750))
 	require.NoError(t, os.Symlink(repo, link))
@@ -36,7 +39,7 @@ func TestCheckRepoComparesResolvedPaths(t *testing.T) {
 	}
 	sub := filepath.Join(repo, "sub")
 	require.NoError(t, os.Mkdir(sub, 0o750))
-	err := CheckRepo(context.Background(), answers{"--is-bare-repository": "false\n", "--show-toplevel": link + "\n"}, sub)
+	err = CheckRepo(context.Background(), answers{"--is-bare-repository": "false\n", "--show-toplevel": link + "\n"}, sub)
 	require.ErrorIs(t, err, ErrNotTopLevel)
 	assert.Contains(t, err.Error(), "is inside the repo at "+repo)
 }
