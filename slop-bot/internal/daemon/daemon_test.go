@@ -19,6 +19,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/tickets/backends"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
@@ -135,6 +136,29 @@ func TestStoppingRemovesTheSocketAndReleasesTheLock(t *testing.T) {
 	assert.ErrorIs(t, err, os.ErrNotExist)
 	// A new daemon can start: the lock was released.
 	run(t, newDaemon(t, p), p)
+}
+
+// A ticketing system the config names and this build has no client for
+// stops the daemon at start, saying so, with what it had opened closed.
+func TestADaemonForSlopTicketsSaysItIsntInThisBuild(t *testing.T) {
+	t.Parallel()
+	p := testPaths(t)
+	cfg, err := config.Parse([]byte("ticketing:\n  system: slop-tickets\n"+
+		"  slop-tickets: {url: 'https://tickets.example', tenant: acme, credentials: /c}\n"), p.Config.Path, t.TempDir())
+	require.NoError(t, err)
+	d, err := New(&Options{Config: cfg, Paths: p, Logger: slog.New(slog.DiscardHandler), Clock: clock.Real{}})
+	require.NoError(t, err)
+	require.ErrorIs(t, d.Run(context.Background()), backends.ErrUnavailable)
+	// Its locks went with it: a local daemon starts on the same paths.
+	run(t, newDaemon(t, p), p)
+}
+
+// A system that prunes its own feed (a server's) leaves the sweep nothing
+// to prune, and no cursor to read.
+func TestTheSweepLeavesARemoteFeedToItsServer(t *testing.T) {
+	t.Parallel()
+	d := &Daemon{backend: &backends.Backend{CursorKey: "slop-tickets x acme"}}
+	require.NoError(t, d.pruneFeed(context.Background(), time.Now()))
 }
 
 func TestAgentTokensAreRefusedUntilAgentsExist(t *testing.T) {
