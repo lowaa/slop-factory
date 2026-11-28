@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
+	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/tickets"
@@ -97,7 +98,7 @@ func TestAnInProgressAgentGivenUpOnLeavesItsTicket(t *testing.T) {
 	f.do(s, fake.Command{Cmd: fake.CmdExit, Code: 3})
 	f.awaitExcept(agents.EventReleased, nil, ofType("", agents.EventMisconfigure))
 	told := f.await(agents.EventUserTold, func(e *state.Event) bool { return e.Ticket == "" && len(e.Payload) > 0 })
-	assert.Contains(t, string(told.Payload), "--status open")
+	assert.Contains(t, payloadOf[api.UserToldPayload](t, told).Body, "--status open")
 	assert.Equal(t, tickets.StatusInProgress, f.ticket(tk.ID).Status)
 	f.noLiveAgent(tk.ID)
 }

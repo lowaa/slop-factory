@@ -319,7 +319,8 @@ func (b *t2) settled(want string) *api.Event {
 		}
 		return false
 	})
-	require.Contains(b.t, string(ev.Payload), `"to":"`+want+`"`, "%s\n%s", ev.Payload, b.requests())
+	to, _ := decodePayload[api.StatePayload](ev)
+	require.Equal(b.t, want, to.To, "%s\n%s", ev.Payload, b.requests())
 	return ev
 }
 

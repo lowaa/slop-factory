@@ -189,7 +189,25 @@ func (e *e2e) awaitExcept(typ api.EventType, match, unexpected func(*api.Event) 
 }
 
 func toState(s string) func(*api.Event) bool {
-	return func(e *api.Event) bool { return strings.Contains(string(e.Payload), `"to":"`+s+`"`) }
+	return func(e *api.Event) bool {
+		p, ok := decodePayload[api.StatePayload](e)
+		return ok && p.To == s
+	}
+}
+
+// decodePayload reads an event's payload as the type api/events.go documents
+// for its event type, so a test matches on a field, not on the encoding.
+func decodePayload[T any](e *api.Event) (T, bool) {
+	var p T
+	return p, json.Unmarshal(e.Payload, &p) == nil
+}
+
+// toldContaining matches a user.told event whose body contains text.
+func toldContaining(text string) func(*api.Event) bool {
+	return func(e *api.Event) bool {
+		p, ok := decodePayload[api.UserToldPayload](e)
+		return ok && strings.Contains(p.Body, text)
+	}
 }
 
 func TestAnAgentWorksATicketThroughTheCLI(t *testing.T) {
@@ -326,7 +344,7 @@ func TestTheAutonomyBudgetScalesWithTheSlots(t *testing.T) {
 	r := e.fileAsAgent(s, "three")
 	assert.Equal(t, 1, r.Code)
 	assert.Contains(t, r.Stderr, "budget")
-	e.await("user.told", func(ev *api.Event) bool { return strings.Contains(string(ev.Payload), "budget") })
+	e.await("user.told", toldContaining("budget"))
 	// The user's own tickets never count.
 	e.h.ticket(t, "ticket", "create", "--title", "mine")
 }

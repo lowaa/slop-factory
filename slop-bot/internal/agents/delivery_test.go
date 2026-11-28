@@ -358,7 +358,7 @@ func TestTheLoopGuardTellsTheUserOnceAndLimitsMessagesToThem(t *testing.T) {
 	require.NoError(t, err)
 	told := 0
 	for _, e := range evs {
-		if string(e.Type) == agents.EventUserTold && strings.Contains(string(e.Payload), "loop guard") {
+		if string(e.Type) == agents.EventUserTold && toldContaining("loop guard")(&e) {
 			told++
 		}
 	}

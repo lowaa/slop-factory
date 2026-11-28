@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -20,6 +21,7 @@ import (
 
 	"github.com/lowaa/slop-factory/go-clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
+	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
@@ -1119,4 +1121,21 @@ func TestWalkingATicketForwardNeverUndoesAMoveMadeSince(t *testing.T) {
 	got, err := f.tickets.Get(context.Background(), tk.ID)
 	require.NoError(t, err)
 	assert.Equal(t, tickets.StatusDiscussion, got.Status)
+}
+
+// payloadOf decodes an event's payload as the type its event type documents
+// (api/events.go), so a test asserts on a field, not on the encoding.
+func payloadOf[T any](t testing.TB, e *state.Event) T {
+	t.Helper()
+	var p T
+	require.NoError(t, json.Unmarshal(e.Payload, &p), "%s payload %s", e.Type, e.Payload)
+	return p
+}
+
+// toldContaining matches a user.told event whose body contains text.
+func toldContaining(text string) func(*state.Event) bool {
+	return func(e *state.Event) bool {
+		var p api.UserToldPayload
+		return json.Unmarshal(e.Payload, &p) == nil && strings.Contains(p.Body, text)
+	}
 }

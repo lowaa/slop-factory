@@ -295,7 +295,7 @@ func TestAMissingTranscriptIsToldNotRetained(t *testing.T) {
 		require.NoError(t, f.mgr.Done(f.ctx(), ident.AgentPrincipal(a.ID, tk.ID), "built"))
 	})
 	ev := f.await(agents.EventUserTold, func(e *state.Event) bool { return e.Agent == a.ID })
-	assert.Contains(t, string(ev.Payload), "transcript couldn't be kept")
+	assert.Contains(t, payloadOf[api.UserToldPayload](t, ev).Body, "transcript couldn't be kept")
 	f.await(agents.EventFinished, nil)
 	idx, err := f.state.Transcripts.ForAgent(context.Background(), a.ID)
 	require.NoError(t, err)

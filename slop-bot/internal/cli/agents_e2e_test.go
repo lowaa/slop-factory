@@ -129,7 +129,7 @@ func TestReadyToMergeReachesTheUsersInbox(t *testing.T) {
 	s, _ := e.started()
 
 	e.agent(s, "ready-to-merge", "--pr", "https://example.test/pr/7")
-	e.await("user.told", func(ev *api.Event) bool { return strings.Contains(string(ev.Payload), "ready to merge") })
+	e.await("user.told", toldContaining("ready to merge"))
 
 	inbox := e.h.ok(t, "inbox")
 	assert.Contains(t, inbox, "is ready to merge (https://example.test/pr/7)")
