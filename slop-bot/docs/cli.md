@@ -9,7 +9,12 @@ command's `--help` output, hidden commands included (`go build
 | Flag | Meaning |
 | --- | --- |
 | `--config <path>` | the config file; default `slop-bot-config.yaml` under `$XDG_CONFIG_HOME/slop-bot` |
+| `-o`, `--output text\|json` | how a command that prints data prints it: `text` (the default) for a person, `json` for a script. A command that follows a stream (`events`, `watch`, `transcript`, `inbox --follow`) prints one JSON value per line. |
+| `--json` | the same as `-o json` |
 | `-h`, `--help` | help for any command |
+
+Commands that only acknowledge (`ask`, `done`, `status set`, ...) print the
+same line either way.
 
 ## Users and agents
 
@@ -47,11 +52,30 @@ payloads, and nothing of their conversations.
 
 ## Errors and versions
 
-A refusal from the daemon names what was refused: the CLI prints it and
-exits 1. Each refusal has a stable code (`not_your_ticket`,
-`user_only_route`, `budget_used_up`, ...) in the JSON error body, for
-scripts. An internal error's detail stays in the daemon's log: the CLI
-prints the request id it is logged under.
+A refusal from the daemon names what was refused, and the CLI prints it.
+Each refusal has a stable code (`not_your_ticket`, `user_only_route`,
+`budget_used_up`, ...) in the JSON error body, for scripts. An internal
+error's detail stays in the daemon's log: the CLI prints the request id it
+is logged under. The daemon logs every refusal too, at `info`, under that
+request id, with its route, status and code.
+
+The exit code says what kind of failure it was, in the style of
+sysexits(3), so a script or an agent can tell "the daemon is down, try
+later" from "the daemon said no":
+
+| Code | Meaning |
+| --- | --- |
+| `0` | success |
+| `1` | the daemon refused (a conflict, a used-up budget, a state that doesn't allow it), a check failed (`doctor`, `install`), or any other failure |
+| `64` | a command line slop-bot can't run: an unknown command or flag, the wrong arguments, a missing required flag |
+| `65` | a request the daemon couldn't accept as given (`bad_request`, `ticket_invalid`, `spec_invalid`) |
+| `66` | what the command names doesn't exist: no such agent, ticket or transcript |
+| `69` | no daemon answers at the socket |
+| `70` | the daemon failed internally; its log has the detail under the request id printed |
+| `75` | the call timed out, or the daemon is stopping: try again |
+| `76` | the CLI and the daemon are different versions (restart the daemon) |
+| `77` | not allowed: an agent on a user's command, another agent's ticket, an unknown agent token |
+| `78` | the config file or the runtime directory doesn't load |
 
 A call that gets no answer is given up after 30 seconds, or 5 minutes for
 those that wait on an agent resuming (`detach`, the hand-back after

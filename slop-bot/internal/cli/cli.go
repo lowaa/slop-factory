@@ -120,6 +120,7 @@ func (a *app) root() *cobra.Command {
 		a.hookCmd(),
 	)
 	root.AddCommand(a.agentCmds()...)
+	classUsage(root)
 	return root
 }
 
@@ -136,12 +137,17 @@ func Execute(ctx context.Context, deps *Deps, args []string) int {
 				_, _ = fmt.Fprintln(deps.Stderr, "slop-bot: note:", note)
 			}
 		}
-		return 1
+		return exitCode(err)
 	}
-	return 0
+	return exitOK
 }
 
-func (a *app) paths() (*paths.Paths, error) { return paths.Resolve(a.deps.Env) }
+// paths resolves where slop-bot's files are; one that can't resolve (no
+// runtime dir) is a configuration error.
+func (a *app) paths() (*paths.Paths, error) {
+	p, err := paths.Resolve(a.deps.Env)
+	return p, withExit(exitConfig, err)
+}
 
 // loadConfig reads the config, falling back to the defaults when there is no
 // file yet: a first run before `slop-bot install` still works.
@@ -152,9 +158,9 @@ func (a *app) loadConfig(p *paths.Paths) (*config.Config, error) {
 	}
 	c, err := config.Load(path, a.deps.Env.Home)
 	if errors.Is(err, fs.ErrNotExist) && a.configPath == "" {
-		return config.Parse(nil, p.Config.Path, a.deps.Env.Home)
+		c, err = config.Parse(nil, p.Config.Path, a.deps.Env.Home)
 	}
-	return c, err
+	return c, withExit(exitConfig, err)
 }
 
 func (a *app) client() (*control.Client, error) {

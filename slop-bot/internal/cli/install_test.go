@@ -282,7 +282,7 @@ func TestClientCommandsNameTheServicesSocketWhenTheyDiffer(t *testing.T) {
 	h.vars["XDG_RUNTIME_DIR"] = h.runtime
 	cliSock := filepath.Join(h.runtime, "slop-bot", "slop-bot.sock")
 
-	assert.Equal(t, 1, h.run(t, "health"))
+	assert.Equal(t, exitUnavailable, h.run(t, "health"))
 	assert.Contains(t, h.err.String(), "can't reach the slop-bot daemon at "+cliSock)
 	assert.Contains(t, h.err.String(), "note: the installed service ("+h.unit()+") listens at "+
 		"/run/user/65533/slop-bot/slop-bot.sock, not "+cliSock)
@@ -300,7 +300,7 @@ func TestClientCommandsSayWhenTheServiceIsNotInstalled(t *testing.T) {
 	t.Parallel()
 	h := newInstallHarness(t)
 	h.vars["XDG_RUNTIME_DIR"] = h.runtime
-	assert.Equal(t, 1, h.run(t, "health"))
+	assert.Equal(t, exitUnavailable, h.run(t, "health"))
 	assert.Contains(t, h.err.String(), "note: the slop-bot service isn't installed")
 
 	require.Equal(t, 0, h.run(t, "paths"), h.err.String())
@@ -346,7 +346,7 @@ func TestPurgeRefusesWhenTheConfigDoesNotLoad(t *testing.T) {
 	h := newInstallHarness(t)
 	require.NoError(t, os.MkdirAll(filepath.Dir(h.configFile()), 0o700))
 	require.NoError(t, os.WriteFile(h.configFile(), []byte("workspace_dri: x\n"), 0o600))
-	assert.Equal(t, 1, h.run(t, "uninstall", "--purge", "--yes"))
+	assert.Equal(t, exitConfig, h.run(t, "uninstall", "--purge", "--yes"))
 	assert.Contains(t, h.err.String(), "can't tell where workspace_dir is")
 	assert.FileExists(t, h.configFile())
 }

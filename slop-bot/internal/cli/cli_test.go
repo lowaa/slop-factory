@@ -111,7 +111,7 @@ func TestABrokenConfigIsReportedNotDefaulted(t *testing.T) {
 	h := newHarness(t)
 	cfg := filepath.Join(h.home, "bad.yaml")
 	require.NoError(t, os.WriteFile(cfg, []byte("workspace_dri: x\n"), 0o600))
-	assert.Equal(t, 1, h.run(t, "--config", cfg, "daemon"))
+	assert.Equal(t, exitConfig, h.run(t, "--config", cfg, "daemon"))
 	assert.Contains(t, h.err.String(), "workspace_dri")
 }
 
@@ -138,14 +138,14 @@ func TestTheDaemonReadsItsLogLevelFromTheEnvironment(t *testing.T) {
 func TestAnExplicitMissingConfigIsAnError(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
-	assert.Equal(t, 1, h.run(t, "--config", filepath.Join(h.home, "nope.yaml"), "daemon"))
+	assert.Equal(t, exitConfig, h.run(t, "--config", filepath.Join(h.home, "nope.yaml"), "daemon"))
 	assert.Contains(t, h.err.String(), "nope.yaml")
 }
 
 func TestHealthWithoutADaemonNamesTheSocket(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
-	assert.Equal(t, 1, h.run(t, "health"))
+	assert.Equal(t, exitUnavailable, h.run(t, "health"))
 	assert.Contains(t, h.err.String(), "can't reach the slop-bot daemon at "+filepath.Join(h.runtime, "slop-bot", "slop-bot.sock"))
 }
 
@@ -207,6 +207,6 @@ func TestHealthAgainstARunningDaemon(t *testing.T) {
 func TestUnknownCommandFails(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
-	assert.Equal(t, 1, h.run(t, "frobnicate"))
+	assert.Equal(t, exitUsage, h.run(t, "frobnicate"))
 	assert.Contains(t, h.err.String(), "unknown command")
 }

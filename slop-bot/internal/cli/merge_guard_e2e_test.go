@@ -57,7 +57,7 @@ func TestTheMergeGuardRefusesUntilTheUserAuthorises(t *testing.T) {
 	agent := refused.Agent
 
 	r := e.agentRun(s, "tell", agent, "--merge")
-	assert.Equal(t, 1, r.Code, "an agent can't authorise its own merge")
+	assert.Equal(t, exitNoPerm, r.Code, "an agent can't authorise its own merge")
 	assert.Contains(t, r.Stderr, "only the user")
 	assert.NotEmpty(t, e.preTool(s, "gh pr merge 12"))
 
@@ -143,7 +143,7 @@ func TestTellMergeNeedsOneAgent(t *testing.T) {
 	t.Parallel()
 	e := newE2E(t)
 	e.started()
-	assert.Equal(t, 1, e.h.run(t, "tell", "--all", "--merge", "go"))
+	assert.Equal(t, exitDataErr, e.h.run(t, "tell", "--all", "--merge", "go"))
 	assert.Contains(t, e.h.err.String(), "not --all")
-	assert.Equal(t, 1, e.h.run(t, "tell", "nobody", "--merge"))
+	assert.Equal(t, exitNoInput, e.h.run(t, "tell", "nobody", "--merge"))
 }
