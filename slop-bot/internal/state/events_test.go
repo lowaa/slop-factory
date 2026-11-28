@@ -299,3 +299,18 @@ func TestLatestIsTheHighestSeq(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, seq, got)
 }
+
+// A cursor past 0 is checked against what pruning has passed first; a
+// failure of that check is reported as a failed read, not mistaken for a
+// pruned cursor.
+func TestReadAfterReportsAFailedPruneCheck(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	require.NoError(t, f.exec(t, `DROP TABLE events_pruned`))
+
+	evs, err := f.Events.ReadAfter(context.Background(), 5, 0)
+	require.Error(t, err)
+	assert.Nil(t, evs)
+	assert.ErrorContains(t, err, "state: reading events after 5")
+	assert.NotErrorIs(t, err, state.ErrCursorPruned)
+}
