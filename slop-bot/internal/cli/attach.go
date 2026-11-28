@@ -225,6 +225,9 @@ func (at *attachRun) startTUI(ctx context.Context, c *api.Command) (*tuiProcess,
 	if c == nil {
 		return nil, errors.New("attach: the daemon gave no TUI to run")
 	}
+	// What this CLI said (the banner) must be on the person's screen
+	// before the TUI takes the terminal: it may flush what is unread.
+	drainTerminals(at.stdout, at.stderr)
 	cmd := exec.CommandContext(ctx, c.Path, c.Args...) // #nosec G204 -- the daemon's own harness command, for the user's own terminal
 	cmd.Env, cmd.Dir = c.Env, c.Dir
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = at.stdin, at.stdout, at.stderr
