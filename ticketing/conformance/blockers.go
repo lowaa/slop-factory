@@ -7,8 +7,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
-	"github.com/lowaa/slop-factory/slop-bot/internal/tickets"
+	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
 // Who may change which ticket's blockers, and what each change leaves
@@ -343,11 +343,11 @@ func testBlockersCreateBlockedOn(t *testing.T, nb NewBackend) {
 	byUser := f.create(user, &tickets.NewTicket{Title: "open", Status: tickets.StatusOpen, BlockedOn: []ident.TicketID{blocker.ID}})
 	assert.Equal(t, []ident.TicketID{blocker.ID}, ids(byUser.BlockedBy))
 
-	before, err := f.sys.List(f.ctx, nil)
+	before, err := f.list(nil)
 	require.NoError(t, err)
 	_, err = f.sys.Create(f.ctx, a, &tickets.NewTicket{Title: "Doomed", BlockedOn: []ident.TicketID{blocker.ID, missing}})
 	require.ErrorIs(t, err, tickets.ErrNotFound)
-	after, err := f.sys.List(f.ctx, nil)
+	after, err := f.list(nil)
 	require.NoError(t, err)
 	assert.Len(t, after, len(before), "a missing blocker files nothing")
 }

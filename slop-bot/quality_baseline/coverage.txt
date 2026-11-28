@@ -37,7 +37,6 @@
 ./internal/harness/sessionhost/tmuxtest 97.6
 ./internal/harness/tuidriver 88.2
 ./internal/harness/versions 100.0
-./internal/ident 100.0
 ./internal/lifecycle 100.0
 ./internal/logx 93.3
 ./internal/mergeguard 90.7
@@ -55,12 +54,11 @@
 ./internal/statusview 96.7
 ./internal/testexec 100.0
 ./internal/textfmt 100.0
-./internal/tickets 100.0
-./internal/tickets/conformance 99.5
+./internal/tickets/backends 97.1
 ./internal/tickets/local 92.0
 ./internal/ticketsvc 95.8
 ./internal/transcript 92.5
 ./internal/transcript/store 85.3
 ./internal/version 100.0
 ./internal/worktree 87.6
-total 91.4
+total 90.8

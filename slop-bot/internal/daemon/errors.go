@@ -9,9 +9,9 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/agentspec"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
-	"github.com/lowaa/slop-factory/slop-bot/internal/tickets"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ticketsvc"
 	"github.com/lowaa/slop-factory/slop-bot/internal/transcript"
+	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
 // The daemon's own refusals.

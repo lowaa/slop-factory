@@ -11,10 +11,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
-	"github.com/lowaa/slop-factory/slop-bot/internal/tickets"
-	"github.com/lowaa/slop-factory/slop-bot/internal/tickets/conformance"
 	"github.com/lowaa/slop-factory/slop-bot/internal/tickets/local"
+	"github.com/lowaa/slop-factory/ticketing/conformance"
+	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
 var t0 = time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC)
@@ -43,9 +43,35 @@ func (b *backend) open(t *testing.T) *local.System {
 	return s
 }
 
+// HoldComment implements conformance.WriteHolder.
+func (b *backend) HoldComment(t *testing.T, sys tickets.TicketingSystem, ticket ident.TicketID, body string) func() error {
+	t.Helper()
+	s, ok := sys.(*local.System)
+	require.True(t, ok)
+	commit, err := local.HoldComment(t.Context(), s, ticket, body)
+	require.NoError(t, err)
+	return commit
+}
+
+// SerialisesWrites implements conformance.WriteHolder: SQLite has one
+// writer.
+func (b *backend) SerialisesWrites() bool { return true }
+
+var _ conformance.WriteHolder = (*backend)(nil)
+
+func newConformanceBackend(t *testing.T, cfg *tickets.Config) conformance.Backend {
+	return newBackend(t, cfg)
+}
+
 func TestConformance(t *testing.T) {
 	t.Parallel()
-	conformance.Run(t, func(t *testing.T, cfg *tickets.Config) conformance.Backend { return newBackend(t, cfg) })
+	conformance.Run(t, newConformanceBackend)
+}
+
+// One SQLite writer makes one order across tickets, which local mode keeps.
+func TestConformanceTotalOrder(t *testing.T) {
+	t.Parallel()
+	conformance.RunTotalOrder(t, newConformanceBackend)
 }
 
 func TestOpenNeedsALoggerAndAClock(t *testing.T) {

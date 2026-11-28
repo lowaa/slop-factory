@@ -10,9 +10,9 @@ import (
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
-	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
-	"github.com/lowaa/slop-factory/slop-bot/internal/tickets"
+	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
 // Tests of max_live: past it, a start stops the longest-waiting idle agent
@@ -256,7 +256,7 @@ func TestAParkedAgentsMessageWithoutAQueuePlaceWakesItAfterARestart(t *testing.T
 
 func (f *fixture) ticketTitled(title string) ident.TicketID {
 	f.t.Helper()
-	ts, err := f.tickets.List(context.Background(), &tickets.Query{})
+	ts, err := tickets.ListAll(context.Background(), f.tickets, nil)
 	require.NoError(f.t, err)
 	for _, tk := range ts {
 		if tk.Title == title {

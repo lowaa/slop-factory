@@ -24,7 +24,7 @@ import (
 	"unicode"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
-	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
+	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
 // Driver is the driver name every TUI implementation registers under.

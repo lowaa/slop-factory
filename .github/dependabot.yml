@@ -35,6 +35,7 @@ updates:
       - /slop-haus/server
       - /slop-review
       - /slop-review/report
+      - /ticketing
     schedule:
       interval: weekly
     cooldown:

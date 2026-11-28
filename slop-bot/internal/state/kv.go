@@ -2,6 +2,8 @@ package state
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"strconv"
@@ -12,6 +14,7 @@ import (
 
 	clock "github.com/lowaa/slop-factory/go-clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex"
+	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
 type cursorRow struct {
@@ -58,7 +61,10 @@ type settingRow struct {
 }
 
 // The settings keys. Each has a typed accessor below.
-const keyAutonomy = "autonomy.enabled"
+const (
+	keyAutonomy = "autonomy.enabled"
+	keyMachine  = "machine.id"
+)
 
 // Settings holds what the daemon must persist that the user changes at run
 // time, such as the autonomy toggle. An unset setting falls back to the
@@ -85,6 +91,32 @@ func (s *Settings) Autonomy(ctx context.Context) (enabled, ok bool, err error) {
 // SetAutonomy persists the autonomy toggle.
 func (s *Settings) SetAutonomy(ctx context.Context, enabled bool) error {
 	return s.set(ctx, keyAutonomy, strconv.FormatBool(enabled))
+}
+
+// MachineID is this installation's id, what holds its tickets' claims. The
+// first call makes it, and every later one, in this process or the next,
+// returns the same: a new id would orphan every claim the old one holds.
+func (s *Settings) MachineID(ctx context.Context) (ident.MachineID, error) {
+	v, ok, err := s.get(ctx, keyMachine)
+	if err != nil || ok {
+		return ident.MachineID(v), err
+	}
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	row := &settingRow{Key: keyMachine, Value: hex.EncodeToString(b), UpdatedAt: ms.Encode(s.clock.Now())}
+	// DO NOTHING, then read: two first calls at once agree on whichever
+	// landed.
+	err = s.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
+		_, err := tx.NewInsert().Model(row).On("CONFLICT (key) DO NOTHING").Exec(ctx)
+		return err
+	})
+	if err != nil {
+		return "", fmt.Errorf("state: making the machine id: %w", err)
+	}
+	v, _, err = s.get(ctx, keyMachine)
+	return ident.MachineID(v), err
 }
 
 // HarnessLimit is the last report of one of a harness's plan windows. It is

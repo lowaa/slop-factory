@@ -23,4 +23,5 @@ use (
 	./slop-haus/server
 	./slop-review
 	./slop-review/report
+	./ticketing
 )

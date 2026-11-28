@@ -16,7 +16,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/codex/protocol"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/rpcdriver"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/versions"
-	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
+	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
 // ErrNoRollout is a resume of a thread Codex has no rollout file for: the

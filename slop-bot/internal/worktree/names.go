@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
-	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
+	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
 // BranchPrefix namespaces every branch slop-bot cuts. A ticket's branches are
@@ -18,24 +18,18 @@ const BranchPrefix = "slop-bot/"
 // PR is from slop-bot/t<ticket>/work.
 const FirstBranch = "work"
 
-const (
-	maxTicketLen = 64
-	maxLeafLen   = 100
-)
+const maxLeafLen = 100
 
-var (
-	// No '-': the directory name is t<ticket>-<repo>, and a '-' in the
-	// ticket would make t1-a-b both ticket "1" repo "a-b" and ticket "1-a"
-	// repo "b". No '.' either, so the id is always a safe ref component.
-	ticketRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_]*$`)
-	leafRe   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]*$`)
-)
+var leafRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]*$`)
 
+// validTicket: every name below spells the ticket ident.PathSafe, which
+// has no '-' (the directory name is t<ticket>-<repo>, and a '-' in the
+// ticket would make t1-a-b both ticket "1" repo "a-b" and ticket "1-a"
+// repo "b") and is always a safe ref component. Local ids (42) are spelt
+// as they are.
 func validTicket(t ident.TicketID) error {
-	s := string(t)
-	if len(s) > maxTicketLen || !ticketRe.MatchString(s) {
-		return fmt.Errorf("%w: ticket id %q: want letters, digits and '_', at most %d characters",
-			ErrInvalidName, s, maxTicketLen)
+	if err := ident.CheckTicketID(t); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalidName, err)
 	}
 	return nil
 }
@@ -60,16 +54,17 @@ func validLeaf(name string) error {
 
 // DirName is the worktree's directory under the workspace: t<ticket>-<repo>.
 func DirName(ticket ident.TicketID, repo string) string {
-	return "t" + string(ticket) + "-" + repo
+	return "t" + ident.PathSafe(ticket) + "-" + repo
 }
 
-// ticketBranchPrefix is the ref prefix holding all of ticket's branches. The
-// trailing slash matters: it keeps t4's branches from matching t42's.
-func ticketBranchPrefix(ticket ident.TicketID) string {
-	return "refs/heads/" + BranchPrefix + "t" + string(ticket) + "/"
+// TicketBranches is the branch prefix holding all of ticket's branches:
+// slop-bot/t<ticket>/. The trailing slash matters: it keeps t4's branches
+// from matching t42's.
+func TicketBranches(ticket ident.TicketID) string {
+	return BranchPrefix + "t" + ident.PathSafe(ticket) + "/"
 }
+
+func ticketBranchPrefix(ticket ident.TicketID) string { return "refs/heads/" + TicketBranches(ticket) }
 
 // BranchName is the branch slop-bot cuts for ticket with leaf name leaf.
-func BranchName(ticket ident.TicketID, leaf string) string {
-	return BranchPrefix + "t" + string(ticket) + "/" + leaf
-}
+func BranchName(ticket ident.TicketID, leaf string) string { return TicketBranches(ticket) + leaf }

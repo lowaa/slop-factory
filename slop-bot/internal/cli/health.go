@@ -29,6 +29,13 @@ func (a *app) healthCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if h.TicketFeed != nil {
+				if _, err := fmt.Fprintf(cmd.ErrOrStderr(), "slop-bot: warning: the ticket feed can't read its system since %s, "+
+					"so no ticket change reaches the agents until it can (it keeps retrying): %s\n",
+					h.TicketFeed.Since.Format("2006-01-02 15:04:05"), h.TicketFeed.Error); err != nil {
+					return err
+				}
+			}
 			if h.Version != version.String() {
 				_, err = fmt.Fprintf(cmd.ErrOrStderr(), "slop-bot: warning: the daemon runs slop-bot %s and this CLI is %s: %s\n",
 					h.Version, version.String(), control.RestartHint)

@@ -12,8 +12,8 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/sessionhost"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/tuidriver"
-	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
 	"github.com/lowaa/slop-factory/slop-bot/internal/lifecycle"
+	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
 // hookHub is the daemon's tuidriver.HookHub: a session's hooks run

@@ -4,14 +4,16 @@ import (
 	"context"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/lowaa/slop-factory/go-clock"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
 	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex/sqlitextest"
-	"github.com/lowaa/slop-factory/slop-bot/internal/tickets"
+	"github.com/lowaa/slop-factory/slop-bot/internal/tickets/local"
+	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
 // A database call that fails is reported with the step it was part of. Each
@@ -79,6 +81,40 @@ func TestDatabaseFailuresAreWrappedWithTheirStep(t *testing.T) {
 			assert.NotErrorIs(t, err, tickets.ErrNotFound)
 		})
 	}
+}
+
+// A feed that can't read its log says so in Health, from the first failure
+// on, and is healthy again at its next good read: its retry, on the clock.
+func TestHealthReportsAFeedThatCantRead(t *testing.T) {
+	t.Parallel()
+	fake := clock.NewFake(t0)
+	b := &backend{path: filepath.Join(t.TempDir(), "x.db"), clock: fake}
+	s := b.open(t)
+	ctx := context.Background()
+	work, err := s.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: "x"})
+	require.NoError(t, err)
+	reads := make(chan error)
+	local.SetOnRead(s, func(err error) { reads <- err })
+	require.NoError(t, s.Start(ctx, ""))
+	require.NoError(t, <-reads)
+	<-s.Events()
+	assert.True(t, s.Health().Healthy())
+
+	require.NoError(t, sqlitextest.Exec(t, s.DB(), `ALTER TABLE events RENAME TO events_gone`))
+	// A claim writes no event, so it commits with the log gone, and its
+	// commit wakes the feed to read again.
+	_, err = s.Claim(ctx, ident.UserPrincipal(), work.ID, "m1")
+	require.NoError(t, err)
+	require.Error(t, <-reads)
+	h := s.Health()
+	require.ErrorContains(t, h.Err, "local: reading events after 1")
+	assert.True(t, h.Since.Equal(t0))
+
+	require.NoError(t, sqlitextest.Exec(t, s.DB(), `ALTER TABLE events_gone RENAME TO events`))
+	fake.BlockUntil(1)
+	fake.Advance(time.Second)
+	require.NoError(t, <-reads)
+	assert.Equal(t, tickets.FeedHealth{}, s.Health())
 }
 
 func TestUpdateReportsAFailedTicketWrite(t *testing.T) {

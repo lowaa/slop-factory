@@ -7,9 +7,9 @@ import (
 
 	"github.com/uptrace/bun"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
 	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex"
-	"github.com/lowaa/slop-factory/slop-bot/internal/tickets"
+	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
 type ticketRow struct {
@@ -29,6 +29,8 @@ type ticketRow struct {
 	CreatedByAgent *string `bun:"created_by_agent"`
 	ParentID       *int64  `bun:"parent_id"`
 	Repos          string  `bun:"repos"`
+	Version        int64   `bun:"version"`
+	ClaimedBy      string  `bun:"claimed_by"`
 	CreatedAt      int64   `bun:"created_at"`
 	UpdatedAt      int64   `bun:"updated_at"`
 }
@@ -126,6 +128,8 @@ func (r *ticketRow) toTicket() (*tickets.Ticket, error) {
 		UrgentReason: r.UrgentReason,
 		CreatedBy:    principalOf(r.CreatedByAgent, r.ParentID),
 		Repos:        repos,
+		Version:      strconv.FormatInt(r.Version, 10),
+		ClaimedBy:    ident.MachineID(r.ClaimedBy),
 		CreatedAt:    sqlitex.Nanos.Decode(r.CreatedAt),
 		UpdatedAt:    sqlitex.Nanos.Decode(r.UpdatedAt),
 	}
@@ -181,9 +185,24 @@ func (r *eventRow) toEvent() tickets.TicketEvent {
 	}
 }
 
-// Cursors are the event seq, zero-padded so that string order is seq order,
-// as tickets.Cursor promises.
+// Cursors are the event seq, zero-padded: tickets.Cursor is opaque, but
+// this is the spelling every stored cursor already has.
 func encodeCursor(seq int64) tickets.Cursor { return tickets.Cursor(fmt.Sprintf("%020d", seq)) }
+
+// Page tokens are the id of the last ticket on the page: List pages by id,
+// which is creation order.
+func encodePage(id int64) tickets.PageToken { return tickets.PageToken(strconv.FormatInt(id, 10)) }
+
+func decodePage(p tickets.PageToken) (int64, error) {
+	if p == "" {
+		return 0, nil
+	}
+	n, err := strconv.ParseInt(string(p), 10, 64)
+	if err != nil || n <= 0 {
+		return 0, fmt.Errorf("%w: page token %q", tickets.ErrInvalid, p)
+	}
+	return n, nil
+}
 
 func decodeCursor(c tickets.Cursor) (int64, error) {
 	if c == "" {

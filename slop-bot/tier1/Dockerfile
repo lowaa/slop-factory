@@ -3,7 +3,7 @@
 # runs as an unprivileged user, as the daemon does; the one test that needs
 # a second uid (control's peer-uid check) runs as root.
 #
-# Build context is the repo root: slop-bot depends on go-clock through
+# Build context is the repo root: slop-bot depends on go-clock and ticketing through
 # go.work, not a tagged release, so its source has to be in the context.
 FROM golang:1.27.4-bookworm AS test
 
@@ -30,12 +30,14 @@ USER bot
 WORKDIR /srv
 
 COPY --chown=bot:bot go-clock/go.mod go-clock/go.sum ./go-clock/
+COPY --chown=bot:bot ticketing/go.mod ticketing/go.sum ./ticketing/
 COPY --chown=bot:bot slop-bot/go.mod slop-bot/go.sum ./slop-bot/
 # A workspace of just the modules slop-bot uses, rather than the repo-level
 # go.work, whose other entries aren't in this context.
-RUN go work init ./go-clock ./slop-bot && test -f go.work && cd slop-bot && go mod download
+RUN go work init ./go-clock ./slop-bot ./ticketing && test -f go.work && cd slop-bot && go mod download
 
 COPY --chown=bot:bot go-clock ./go-clock
+COPY --chown=bot:bot ticketing ./ticketing
 COPY --chown=bot:bot slop-bot ./slop-bot
 WORKDIR /srv/slop-bot
 

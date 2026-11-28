@@ -8,8 +8,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
+	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
 func TestCursorsArePerSystem(t *testing.T) {
@@ -31,6 +32,70 @@ func TestCursorsArePerSystem(t *testing.T) {
 	pos, _, err = f.Cursors.Get(ctx, "slop-tickets")
 	require.NoError(t, err)
 	assert.Equal(t, "abc", pos)
+}
+
+// Migration 00008 keys the ticket feed's cursor by system: local mode's,
+// kept under "tickets" before, moves to "local", so a daemon upgraded
+// mid-feed resumes where it was. Another system's cursor is left alone.
+func TestTheCursorMigrationKeepsLocalModesPlace(t *testing.T) {
+	t.Parallel()
+	path := t.TempDir() + "/state.db"
+	ctx := context.Background()
+	before, err := sqlitex.Open(ctx, &sqlitex.Options{Path: path, Migrations: migrationsUpTo(t, 7), Logger: discardLogger()})
+	require.NoError(t, err)
+	old := state.New(before, newFakeClock())
+	require.NoError(t, old.Cursors.Set(ctx, "tickets", "00000000000000000042"))
+	require.NoError(t, old.Cursors.Set(ctx, "slop-tickets https://x acme", "tok"))
+	require.NoError(t, old.Queue.PushFront(ctx, state.PoolNormal, "42"))
+	require.NoError(t, before.Close())
+
+	db, err := sqlitex.Open(ctx, &sqlitex.Options{Path: path, Migrations: state.Migrations(), Logger: discardLogger()})
+	require.NoError(t, err)
+	defer func() { _ = db.Close() }()
+	s := state.New(db, newFakeClock())
+	pos, ok, err := s.Cursors.Get(ctx, "local")
+	require.NoError(t, err)
+	assert.True(t, ok)
+	assert.Equal(t, "00000000000000000042", pos)
+	_, ok, err = s.Cursors.Get(ctx, "tickets")
+	require.NoError(t, err)
+	assert.False(t, ok)
+	pos, _, err = s.Cursors.Get(ctx, "slop-tickets https://x acme")
+	require.NoError(t, err)
+	assert.Equal(t, "tok", pos)
+	queued, err := s.Queue.List(ctx, state.PoolNormal)
+	require.NoError(t, err)
+	assert.Equal(t, ident.TicketID("42"), queued[0].Ticket, "local ticket ids are as they were")
+}
+
+// The machine id is made once and kept: a new one would orphan the claims
+// the old one holds.
+func TestMachineIDIsMadeOnceAndKept(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	path := t.TempDir() + "/state.db"
+	opts := &state.Options{Path: path, Logger: discardLogger(), Clock: newFakeClock()}
+	s, err := state.Open(ctx, opts)
+	require.NoError(t, err)
+	first, err := s.Settings.MachineID(ctx)
+	require.NoError(t, err)
+	assert.Len(t, first, 32)
+	again, err := s.Settings.MachineID(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, first, again)
+	require.NoError(t, s.Close())
+
+	s, err = state.Open(ctx, opts)
+	require.NoError(t, err)
+	defer func() { _ = s.Close() }()
+	reopened, err := s.Settings.MachineID(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, first, reopened)
+
+	other := newFixture(t)
+	elsewhere, err := other.Settings.MachineID(ctx)
+	require.NoError(t, err)
+	assert.NotEqual(t, first, elsewhere, "each installation has its own")
 }
 
 func TestAutonomySetting(t *testing.T) {

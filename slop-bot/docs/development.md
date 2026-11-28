@@ -25,7 +25,7 @@ repo's `go.work`. Tests use the `go-clock` module's fake clock, never
 | `internal/agents` | the manager: scheduler, runners, verbs, messages, plan limits |
 | `internal/agentspec` | validates a ticket's harness, model and effort |
 | `internal/briefing` | the built-in briefing template and its renderer |
-| `internal/tickets` | the `TicketingSystem` interface, status rules, the `local` SQLite implementation, and the `conformance` suite every implementation runs |
+| `internal/tickets` | the ticketing backends: `local` (SQLite) and the factory (`backends`) that picks one from the config and namespaces its ids. The `TicketingSystem` interface, the rules, the event policy and the `conformance` suite are the repo-level `ticketing` module, which slop-tickets imports too |
 | `internal/state` | `state.db`: agents, messages, events, cursors, transcripts index, pruning (goose migrations in `migrations/`) |
 | `internal/sqlitex` | the SQLite helper (WAL, busy timeout, migrations), with `sqlitextest` giving each test its own file |
 | `internal/harness` | the `AIHarness` and `Conversation` interfaces, and the kits and implementations below |
@@ -125,7 +125,7 @@ pass on the new version.
 Coverage says the tests ran a line; mutation testing says whether they would
 notice it being wrong. `dev-tools/mutation/mutation.sh slop-bot` mutates
 `mutation_baseline/packages.txt`'s packages (`internal/agents`,
-`internal/state`, `internal/tickets` and `tickets/local`) and ratchets each
+`internal/state` and `tickets/local`) and ratchets each
 package's score against `mutation_baseline/score.txt`: a drop of more than 2
 points fails, and a new package must reach 80%. It is slow, so it runs weekly
 and on demand (`.github/workflows/mutation.yml`), never on a pull request.

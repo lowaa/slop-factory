@@ -6,14 +6,12 @@ import (
 
 	"github.com/uptrace/bun"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
 	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex"
-	"github.com/lowaa/slop-factory/slop-bot/internal/tickets"
+	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
-// openBlockerWhere is what makes a blocker open: anything but done. A
-// cancelled blocker is open, so the ticket stays blocked until a person
-// decides what it should wait on instead.
+// openBlockerWhere is tickets.OpenBlocker in SQL: anything but done.
 const openBlockerWhere = "t.status <> 'done'"
 
 // Get implements tickets.TicketingSystem.
@@ -100,31 +98,50 @@ func commentsOf(ctx context.Context, db sqlitex.Q, ids []int64) (map[int64][]tic
 	return out, nil
 }
 
-// List implements tickets.TicketingSystem.
-func (s *System) List(ctx context.Context, q *tickets.Query) ([]*tickets.Ticket, error) {
-	var out []*tickets.Ticket
-	err := s.read(ctx, func(ctx context.Context, tx sqlitex.Q) error {
+// List implements tickets.TicketingSystem. Without a Limit it returns
+// every match at once: the store is on this machine, so a page costs no
+// round trip.
+func (s *System) List(ctx context.Context, q *tickets.Query) (*tickets.TicketPage, error) {
+	if q == nil {
+		q = &tickets.Query{}
+	}
+	if q.Limit < 0 {
+		return nil, fmt.Errorf("%w: a negative limit", tickets.ErrInvalid)
+	}
+	after, err := decodePage(q.After)
+	if err != nil {
+		return nil, err
+	}
+	var page *tickets.TicketPage
+	err = s.read(ctx, func(ctx context.Context, tx sqlitex.Q) error {
 		var err error
-		out, err = list(ctx, tx, q)
+		page, err = list(ctx, tx, q, after)
 		return err
 	})
 	if err != nil {
 		return nil, err
 	}
-	return out, nil
+	return page, nil
 }
 
-func list(ctx context.Context, db sqlitex.Q, q *tickets.Query) ([]*tickets.Ticket, error) {
+func list(ctx context.Context, db sqlitex.Q, q *tickets.Query, after int64) (*tickets.TicketPage, error) {
 	var rows []ticketRow
-	sel := db.NewSelect().Model(&rows).Order("id")
-	if q != nil {
-		applyQuery(sel, q)
+	sel := db.NewSelect().Model(&rows).Where("id > ?", after).Order("id")
+	applyQuery(sel, q)
+	if q.Limit > 0 {
+		// One more than the page, to tell whether there is a next one.
+		sel.Limit(int64(q.Limit) + 1)
 	}
 	if err := sel.Scan(ctx); err != nil {
 		return nil, fmt.Errorf("local: listing tickets: %w", err)
 	}
+	page := &tickets.TicketPage{Tickets: []*tickets.Ticket{}}
+	if q.Limit > 0 && len(rows) > q.Limit {
+		rows = rows[:q.Limit]
+		page.Next = encodePage(rows[len(rows)-1].ID)
+	}
 	if len(rows) == 0 {
-		return []*tickets.Ticket{}, nil
+		return page, nil
 	}
 	ids := make([]int64, len(rows))
 	for i := range rows {
@@ -135,20 +152,20 @@ func list(ctx context.Context, db sqlitex.Q, q *tickets.Query) ([]*tickets.Ticke
 		return nil, err
 	}
 	var withComments map[int64][]tickets.Comment
-	if q != nil && q.WithComments {
+	if q.WithComments {
 		if withComments, err = commentsOf(ctx, db, ids); err != nil {
 			return nil, err
 		}
 	}
-	out := make([]*tickets.Ticket, len(rows))
+	page.Tickets = make([]*tickets.Ticket, len(rows))
 	for i := range rows {
-		if out[i], err = rows[i].toTicket(); err != nil {
+		if page.Tickets[i], err = rows[i].toTicket(); err != nil {
 			return nil, err
 		}
-		out[i].BlockedBy = open[rows[i].ID]
-		out[i].Comments = withComments[rows[i].ID]
+		page.Tickets[i].BlockedBy = open[rows[i].ID]
+		page.Tickets[i].Comments = withComments[rows[i].ID]
 	}
-	return out, nil
+	return page, nil
 }
 
 func applyQuery(sel *bun.SelectQuery, q *tickets.Query) {

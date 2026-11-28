@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"strings"
 	"time"
@@ -13,10 +14,10 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/briefing"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
-	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
-	"github.com/lowaa/slop-factory/slop-bot/internal/tickets"
 	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
+	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
 // errMisconfigured is a ticket whose agent spec can't run here.
@@ -36,6 +37,17 @@ func (m *Manager) spawn(ctx context.Context, t *tickets.Ticket, pool state.Pool,
 	// that parked the ticket as misconfigured.
 	t, err := m.opts.Tickets.Get(ctx, t.ID)
 	if err != nil || !m.wantsAgent(ctx, t) {
+		return
+	}
+	// Claimed before anything is made for it, so two of the user's
+	// machines that both found it eligible don't both work it: the one the
+	// system refuses leaves it.
+	if _, err := m.opts.Tickets.Claim(ctx, ident.UserPrincipal(), t.ID, m.opts.Machine); err != nil {
+		level := slog.LevelWarn
+		if errors.Is(err, tickets.ErrClaimed) {
+			level = slog.LevelInfo
+		}
+		m.opts.Logger.Log(ctx, level, "agents: claiming a ticket", "ticket", t.ID, "err", err)
 		return
 	}
 	if err := m.spawnAgent(ctx, t, pool, spec); err != nil && !errors.Is(err, errMisconfigured) {
@@ -154,6 +166,10 @@ func (m *Manager) misconfigure(ctx context.Context, t *tickets.Ticket, cause err
 		return fmt.Errorf("%w: ticket %s: %w", errMisconfigured, t.ID, cause)
 	case err != nil:
 		m.opts.Logger.Warn("agents: marking a ticket misconfigured", "ticket", t.ID, "err", err)
+	}
+	// What this machine can't run, another of the user's may.
+	if _, err := m.opts.Tickets.Release(ctx, ident.UserPrincipal(), t.ID, m.opts.Machine); err != nil {
+		m.opts.Logger.Warn("agents: releasing a misconfigured ticket's claim", "ticket", t.ID, "err", err)
 	}
 	m.event(ctx, EventMisconfigure, "", t.ID, &api.ErrorPayload{Error: cause.Error()})
 	m.tellUser(ctx, "", fmt.Sprintf("ticket %s won't be scheduled: %v. Fix it with `slop-bot ticket set %s ...`, "+
@@ -407,7 +423,9 @@ func (m *Manager) workspace(args *workspaceArgs) (*harness.Workspace, error) {
 		return nil, err
 	}
 	data := &briefing.Data{
-		Ticket:             briefing.Ticket{ID: string(t.ID), Title: t.Title, AutoMerge: t.AutoMerge},
+		Ticket: briefing.Ticket{
+			ID: string(t.ID), Title: t.Title, AutoMerge: t.AutoMerge, Branches: worktree.TicketBranches(t.ID),
+		},
 		CLI:                m.opts.CLI,
 		Nudges:             m.opts.Config.Agents.Nudges,
 		Autonomy:           m.autonomy(context.Background()),

@@ -1,0 +1,61 @@
+package local
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex"
+	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/tickets"
+)
+
+// Claim implements tickets.TicketingSystem. Local mode's store is on one
+// machine, so its claims only ever name that one; they are kept all the
+// same, so the scheduler works the same over any system.
+func (s *System) Claim(ctx context.Context, by ident.Principal, id ident.TicketID, machine ident.MachineID) (*tickets.Ticket, error) {
+	return s.setClaim(ctx, by, id, machine, tickets.CheckClaim, string(machine))
+}
+
+// Release implements tickets.TicketingSystem.
+func (s *System) Release(ctx context.Context, by ident.Principal, id ident.TicketID, machine ident.MachineID) (*tickets.Ticket, error) {
+	return s.setClaim(ctx, by, id, machine, tickets.CheckRelease, "")
+}
+
+type claimCheck func(by ident.Principal, cur *tickets.Ticket, machine ident.MachineID) (bool, error)
+
+// setClaim judges and writes a claim change in one transaction. It records
+// no event, since a claim isn't on the feed (tickets.TicketingSystem.Claim),
+// but wakes the feed like any write, which delivers another process's
+// writes to the same file (see the package doc).
+func (s *System) setClaim(ctx context.Context, by ident.Principal, id ident.TicketID, machine ident.MachineID, check claimCheck, to string) (*tickets.Ticket, error) {
+	n, err := parseID(id)
+	if err != nil {
+		return nil, err
+	}
+	var out *tickets.Ticket
+	err = s.write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
+		if _, err := actorFor(ctx, tx, by); err != nil {
+			return err
+		}
+		cur, err := loadTicket(ctx, tx, n, false)
+		if err != nil {
+			return err
+		}
+		changed, err := check(by, cur, machine)
+		if err != nil {
+			return err
+		}
+		if changed {
+			_, err = tx.NewUpdate().Model((*ticketRow)(nil)).Set("claimed_by = ?", to).Where("id = ?", n).Exec(ctx)
+			if err != nil {
+				return fmt.Errorf("local: setting ticket %d's claim: %w", n, err)
+			}
+		}
+		out, err = loadTicket(ctx, tx, n, true)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
