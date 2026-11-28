@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -21,6 +20,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/tickets"
 )
 
 func testPaths(t *testing.T) *paths.Paths {
@@ -53,6 +53,13 @@ func newDaemon(t *testing.T, p *paths.Paths) *Daemon {
 	return d
 }
 
+// userClient and agentClient talk to the daemon at p as the CLI does.
+func userClient(p *paths.Paths) *control.Client { return agentClient(p, "") }
+
+func agentClient(p *paths.Paths, token string) *control.Client {
+	return control.NewClient(p.Socket(), token, control.WithErrors(ErrorCodes()))
+}
+
 // run starts d and returns a stop function that waits for Run to return.
 func run(t *testing.T, d *Daemon, p *paths.Paths) func() error {
 	t.Helper()
@@ -79,8 +86,8 @@ func TestHealthAnswersOverTheSocket(t *testing.T) {
 	p := testPaths(t)
 	run(t, newDaemon(t, p), p)
 
-	var h api.Health
-	require.NoError(t, control.NewClient(p.Socket(), "").Do(context.Background(), http.MethodGet, api.PathHealth, nil, &h))
+	h, err := control.Call(context.Background(), userClient(p), api.HealthRoute, nil)
+	require.NoError(t, err)
 	assert.Equal(t, os.Getpid(), h.PID)
 	assert.Equal(t, p.Socket(), h.Socket)
 	assert.Equal(t, time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC), h.StartedAt)
@@ -91,8 +98,9 @@ func TestASecondDaemonIsRefused(t *testing.T) {
 	p := testPaths(t)
 	run(t, newDaemon(t, p), p)
 
-	err := newDaemon(t, p).Run(context.Background())
-	assert.ErrorIs(t, err, ErrAlreadyRunning)
+	second := newDaemon(t, p)
+	second.opts.LockWait = -1
+	assert.ErrorIs(t, second.Run(context.Background()), ErrAlreadyRunning)
 }
 
 func TestStoppingRemovesTheSocketAndReleasesTheLock(t *testing.T) {
@@ -111,10 +119,11 @@ func TestAgentTokensAreRefusedUntilAgentsExist(t *testing.T) {
 	t.Parallel()
 	p := testPaths(t)
 	run(t, newDaemon(t, p), p)
-	err := control.NewClient(p.Socket(), "some-token").Do(context.Background(), http.MethodGet, api.PathHealth, nil, nil)
+	_, err := control.Call(context.Background(), agentClient(p, "some-token"), api.HealthRoute, nil)
 	var apiErr *control.APIError
 	require.True(t, errors.As(err, &apiErr))
 	assert.Equal(t, http.StatusUnauthorized, apiErr.Status)
+	assert.ErrorIs(t, err, control.ErrUnknownToken)
 }
 
 func TestNewValidatesOptions(t *testing.T) {
@@ -132,10 +141,10 @@ func TestAnAgentTokenActsAsThatAgentOnTickets(t *testing.T) {
 	d := newDaemon(t, p)
 	run(t, d, p)
 	ctx := context.Background()
-	user := control.NewClient(p.Socket(), "")
+	user := userClient(p)
 
-	var tk api.Ticket
-	require.NoError(t, user.Do(ctx, http.MethodPost, api.PathTickets, &api.NewTicket{Title: "t"}, &tk))
+	tk, err := control.Call(ctx, user, api.CreateTicketRoute, &api.NewTicket{Title: "t"})
+	require.NoError(t, err)
 	token, err := control.NewToken()
 	require.NoError(t, err)
 	_, err = d.state.Agents.Create(ctx, &state.NewAgent{
@@ -143,16 +152,17 @@ func TestAnAgentTokenActsAsThatAgentOnTickets(t *testing.T) {
 		Pool: state.PoolNormal, State: state.StateStarting, TokenHash: control.HashToken(token),
 	})
 	require.NoError(t, err)
-	agent := control.NewClient(p.Socket(), token)
+	agent := agentClient(p, token)
 
 	on := true
-	err = agent.Do(ctx, http.MethodPatch, strings.Replace(api.PathTicket, "{id}", tk.ID, 1), &api.TicketChange{AutoMerge: &on}, nil)
+	_, err = control.Call(ctx, agent, api.UpdateTicketRoute, &api.TicketChange{AutoMerge: &on}, control.Params(tk.ID))
 	var apiErr *control.APIError
 	require.ErrorAs(t, err, &apiErr)
 	assert.Equal(t, http.StatusForbidden, apiErr.Status)
 	assert.Contains(t, apiErr.Message, "only the user may set AutoMerge")
+	assert.ErrorIs(t, err, tickets.ErrNotPermitted, "the ticket rules' sentinel, across the socket")
 
-	var c api.Comment
-	require.NoError(t, agent.Do(ctx, http.MethodPost, strings.Replace(api.PathTicketComments, "{id}", tk.ID, 1), &api.NewComment{Body: "decided"}, &c))
+	c, err := control.Call(ctx, agent, api.CommentRoute, &api.NewComment{Body: "decided"}, control.Params(tk.ID))
+	require.NoError(t, err)
 	assert.Equal(t, api.Principal{Kind: "agent", Agent: "a1", Ticket: tk.ID}, c.Author)
 }

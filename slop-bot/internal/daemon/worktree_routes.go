@@ -1,7 +1,7 @@
 package daemon
 
 import (
-	"net/http"
+	"context"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
@@ -10,76 +10,40 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
 )
 
-var worktreeErrors = append([]control.ErrorMapping{
-	{Err: agents.ErrWorktreesInUse, Status: http.StatusConflict},
-	{Err: agents.ErrNoWorktrees, Status: http.StatusNotFound},
-}, agentErrors...)
+type worktreeKeeper interface {
+	ListWorktrees(ctx context.Context) ([]*agents.WorktreeEntry, error)
+	CleanWorktrees(ctx context.Context, ticket ident.TicketID, force bool) ([]*worktree.CleanupResult, error)
+}
 
 // worktreeRoutes lists the worktrees slop-bot recorded, and cleans up a
 // ticket's on the user's say-so: the way out of one Cleanup kept.
-type worktreeRoutes struct{ d *Daemon }
+type worktreeRoutes struct{ worktrees worktreeKeeper }
 
 func (wr *worktreeRoutes) register(s *control.Server) {
-	s.HandleFunc("GET "+api.PathWorktrees, wr.list)
-	s.HandleFunc("POST "+api.PathWorktreesClean, wr.clean)
+	control.Handle(s, api.WorktreesRoute, wr.list)
+	control.Handle(s, api.CleanWorktreesRoute, wr.clean)
 }
 
-func worktreeFail(w http.ResponseWriter, err error) {
-	control.WriteError(w, control.StatusFor(err, worktreeErrors), err)
-}
-
-func (wr *worktreeRoutes) list(w http.ResponseWriter, r *http.Request) {
-	if !requireUser(w, r, "worktrees") {
-		return
-	}
-	entries, err := wr.d.agents.ListWorktrees(r.Context())
+func (wr *worktreeRoutes) list(r *control.Request, _ *api.None) (*[]api.Worktree, error) {
+	entries, err := wr.worktrees.ListWorktrees(r.Context())
 	if err != nil {
-		worktreeFail(w, err)
-		return
+		return nil, err
 	}
 	out := make([]api.Worktree, 0, len(entries))
 	for _, e := range entries {
-		wt := api.Worktree{
-			Ticket: string(e.Agent.Ticket), Agent: string(e.Agent.ID), AgentState: string(e.Agent.State),
-			Repo: e.Worktree.Repo, Path: e.Worktree.Path, Branch: e.Worktree.Branch,
-			Status: string(e.Status), Reasons: apiReasons(e.Reasons),
-		}
-		if e.Err != nil {
-			wt.Error = e.Err.Error()
-		}
-		out = append(out, wt)
+		out = append(out, apiWorktree(e))
 	}
-	control.WriteJSON(w, http.StatusOK, out)
+	return &out, nil
 }
 
-func (wr *worktreeRoutes) clean(w http.ResponseWriter, r *http.Request) {
-	if !requireUser(w, r, "worktrees") {
-		return
-	}
-	var in api.CleanWorktrees
-	if !decode(w, r, &in) {
-		return
-	}
-	results, err := wr.d.agents.CleanWorktrees(r.Context(), ident.TicketID(r.PathValue("ticket")), in.Force)
+func (wr *worktreeRoutes) clean(r *control.Request, in *api.CleanWorktrees) (*[]api.CleanedWorktree, error) {
+	results, err := wr.worktrees.CleanWorktrees(r.Context(), ident.TicketID(r.PathValue("ticket")), in.Force)
 	if err != nil {
-		worktreeFail(w, err)
-		return
+		return nil, err
 	}
 	out := make([]api.CleanedWorktree, 0, len(results))
 	for _, res := range results {
-		c := api.CleanedWorktree{Repo: res.Worktree.Repo, Path: res.Worktree.Path, Removed: res.Removed, Reasons: apiReasons(res.Reasons)}
-		if res.Err != nil {
-			c.Error = res.Err.Error()
-		}
-		out = append(out, c)
+		out = append(out, apiCleaned(res))
 	}
-	control.WriteJSON(w, http.StatusOK, out)
-}
-
-func apiReasons(rs []worktree.Reason) []api.WorktreeReason {
-	out := make([]api.WorktreeReason, 0, len(rs))
-	for _, r := range rs {
-		out = append(out, api.WorktreeReason{Kind: string(r.Kind), Detail: r.Detail})
-	}
-	return out
+	return &out, nil
 }

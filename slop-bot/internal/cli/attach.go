@@ -1,17 +1,13 @@
 package cli
 
 import (
-	"bufio"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"maps"
-	"net/http"
-	"net/url"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -72,17 +68,13 @@ func (a *app) detachCmd() *cobra.Command {
 		Short: "Hand an attached agent back from another terminal, ending its TUI",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			var out api.HandedBack
-			if err := a.do(cmd, http.MethodPost, agentPath(api.PathDetach, args[0]), nil, &out); err != nil {
+			out, err := call(a, cmd, api.DetachRoute, nil, control.Params(args[0]))
+			if err != nil {
 				return err
 			}
 			return a.printOK(cmd, "handed back: %s", out.Outcome)
 		},
 	}
-}
-
-func agentPath(pattern, agent string) string {
-	return strings.Replace(pattern, "{agent}", url.PathEscape(agent), 1)
 }
 
 // newHolder names this CLI for the lease: a second attach is told who has
@@ -118,7 +110,7 @@ type attachRun struct {
 // daemon can make sure the TUI is gone before resuming the conversation.
 // A reconnected daemon is told again: it starts knowing nothing.
 func (at *attachRun) launched(ctx context.Context) {
-	if err := at.client.Do(ctx, http.MethodPost, agentPath(api.PathLaunched, at.agent), &api.Launched{Holder: at.holder, PID: at.pid}, nil); err != nil {
+	if _, err := control.Call(ctx, at.client, api.LaunchedRoute, &api.Launched{Holder: at.holder, PID: at.pid}, control.Params(at.agent)); err != nil {
 		at.say("slop-bot: couldn't tell the daemon the TUI's pid: %v", err)
 	}
 }
@@ -267,33 +259,27 @@ func (t *tuiProcess) stopKill() {
 	}
 }
 
+// attachStream is the attach's open stream of frames: the lease.
+type attachStream = control.StreamReader[api.AttachFrame]
+
 // open starts the attach stream and reads its first frame.
-func (at *attachRun) open(ctx context.Context, target string, req *api.AttachRequest) (*scannedBody, *api.Attachment, error) {
-	body, err := at.client.StreamRequest(ctx, http.MethodPost, agentPath(api.PathAttach, target), req)
+func (at *attachRun) open(ctx context.Context, target string, req *api.AttachRequest) (*attachStream, *api.Attachment, error) {
+	body, err := control.OpenStream(ctx, at.client, api.AttachRoute, req, control.Params(target))
 	if err != nil {
 		return nil, nil, err
 	}
-	sc := bufio.NewScanner(body)
-	sc.Buffer(make([]byte, 0, 64<<10), 8<<20)
-	var f api.AttachFrame
-	if !sc.Scan() || json.Unmarshal(sc.Bytes(), &f) != nil || f.Type != api.FrameAttached || f.Attach == nil {
+	f, err := body.Next()
+	if err != nil || f.Type != api.FrameAttached || f.Attach == nil {
 		_ = body.Close()
-		return nil, nil, fmt.Errorf("attach: the daemon's answer wasn't an attach: %v", sc.Err())
+		return nil, nil, fmt.Errorf("attach: the daemon's answer wasn't an attach: %v", err)
 	}
-	return &scannedBody{sc: sc, Closer: body}, f.Attach, nil
-}
-
-// scannedBody is a stream whose first line has been read: the rest is read
-// through the same scanner, so nothing it buffered is lost.
-type scannedBody struct {
-	sc *bufio.Scanner
-	io.Closer
+	return body, f.Attach, nil
 }
 
 // follow passes the stream's frames on. When the daemon goes away (a
 // restart), it reconnects as the same holder until it is back, or until
 // the reconnect is refused because the agent was handed back meanwhile.
-func (at *attachRun) follow(ctx context.Context, body *scannedBody, out chan<- api.AttachFrame) {
+func (at *attachRun) follow(ctx context.Context, body *attachStream, out chan<- api.AttachFrame) {
 	defer close(out)
 	for {
 		if !at.relay(ctx, body, out) || ctx.Err() != nil || at.ending.Load() {
@@ -318,29 +304,30 @@ func (at *attachRun) follow(ctx context.Context, body *scannedBody, out chan<- a
 }
 
 // relay passes one stream's frames on until it ends, then closes it. It
-// reports false when ctx ended first.
-func (at *attachRun) relay(ctx context.Context, body *scannedBody, out chan<- api.AttachFrame) bool {
+// reports false when ctx ended first. However the stream ended, the follow
+// reconnects unless the attach is over as far as this CLI knows: a daemon
+// that ended it on purpose refuses the reconnect if the attach is over.
+func (at *attachRun) relay(ctx context.Context, body *attachStream, out chan<- api.AttachFrame) bool {
 	defer func() { _ = body.Close() }()
-	for body.sc.Scan() {
-		var f api.AttachFrame
-		if json.Unmarshal(body.sc.Bytes(), &f) != nil {
-			continue
+	for {
+		f, err := body.Next()
+		if err != nil {
+			return true
 		}
 		if f.Type == api.FrameEnded {
 			at.ending.Store(true)
 		}
 		select {
-		case out <- f:
+		case out <- *f:
 		case <-ctx.Done():
 			return false
 		}
 	}
-	return true
 }
 
 // reconnect retries the attach as this holder until the daemon answers.
 // An answer refusing it is returned as the *control.APIError it is.
-func (at *attachRun) reconnect(ctx context.Context) (*scannedBody, error) {
+func (at *attachRun) reconnect(ctx context.Context) (*attachStream, error) {
 	wait := retryEvery
 	for {
 		select {
@@ -349,19 +336,11 @@ func (at *attachRun) reconnect(ctx context.Context) (*scannedBody, error) {
 		case <-time.After(wait):
 		}
 		body, _, err := at.open(ctx, at.agent, &api.AttachRequest{Holder: at.holder, Reattach: true})
-		if err == nil || refusal(err) {
+		if err == nil || control.Refused(err) {
 			return body, err
 		}
 		wait = min(2*wait, retryMax)
 	}
-}
-
-// refusal reports whether err is the daemon refusing a request, as against
-// failing it: a 5xx (a busy database, say) is worth retrying, and taking it
-// for a refusal would end the person's TUI.
-func refusal(err error) bool {
-	var apiErr *control.APIError
-	return errors.As(err, &apiErr) && apiErr.Status < http.StatusInternalServerError
 }
 
 // handBack tells the daemon the TUI has exited, retrying through a daemon
@@ -370,13 +349,12 @@ func (at *attachRun) handBack(ctx context.Context) {
 	deadline := time.Now().Add(handBackFor)
 	wait := retryEvery
 	for {
-		var out api.HandedBack
-		err := at.client.Do(ctx, http.MethodPost, agentPath(api.PathHandBack, at.agent), &api.HandBack{Holder: at.holder}, &out)
+		out, err := control.Call(ctx, at.client, api.HandBackRoute, &api.HandBack{Holder: at.holder}, control.Params(at.agent))
 		if err == nil {
 			at.say("Handed agent %s back to slop-bot: %s.", at.agent, out.Outcome)
 			return
 		}
-		if refusal(err) || time.Now().After(deadline) {
+		if control.Refused(err) || time.Now().After(deadline) {
 			at.say("slop-bot: handing agent %s back: %v. Its lease expiring will hand it back.", at.agent, err)
 			return
 		}

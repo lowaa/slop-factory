@@ -398,9 +398,14 @@ func (a *app) purgeTargets(out *errWriter, m service.Manager, p *paths.Paths) ([
 
 // daemonAnswers reports whether a daemon answers at socket.
 func (a *app) daemonAnswers(ctx context.Context, socket string) bool {
-	if a.deps.daemonAnswers != nil {
-		return a.deps.daemonAnswers(ctx, socket)
+	if a.deps.DaemonAnswers != nil {
+		return a.deps.DaemonAnswers(ctx, socket)
 	}
+	return dialDaemon(ctx, socket)
+}
+
+// dialDaemon reports whether something listens at socket.
+func dialDaemon(ctx context.Context, socket string) bool {
 	conn, err := control.Dialer(socket)(ctx, "", "")
 	if err != nil {
 		return false

@@ -210,7 +210,7 @@ func TestNoResumeReleasesTheAgentAndItsTicketIsNotRespawned(t *testing.T) {
 	f.await(agents.EventSpawned, func(e *state.Event) bool { return e.Ticket == later.ID })
 	evs, err := f.state.Events.ReadAfter(f.ctx(), 0, 500)
 	require.NoError(t, err)
-	spawns := slices.DeleteFunc(evs, func(e state.Event) bool { return e.Type != agents.EventSpawned || e.Ticket != a.Ticket })
+	spawns := slices.DeleteFunc(evs, func(e state.Event) bool { return string(e.Type) != agents.EventSpawned || e.Ticket != a.Ticket })
 	assert.Len(t, spawns, 1, "only the agent that was released")
 }
 

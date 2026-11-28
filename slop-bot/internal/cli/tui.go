@@ -1,12 +1,9 @@
 package cli
 
 import (
-	"bufio"
 	"context"
-	"encoding/json"
 	"errors"
-	"io"
-	"net/http"
+	"net/url"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/spf13/cobra"
@@ -59,16 +56,26 @@ type statusFeed struct {
 
 // Run sends a snapshot now and another per event until ctx ends. It opens
 // the stream before the first snapshot, so no change falls between them.
+// Through a daemon restart it carries on, with a snapshot once it is back.
 func (f *statusFeed) Run(ctx context.Context, send func(tea.Msg)) error {
-	body, err := f.client.Stream(ctx, api.PathEvents+"?follow&after=now")
-	if err != nil {
-		return err
-	}
-	defer func() { _ = body.Close() }()
-	if err := f.snapshot(ctx, send); err != nil {
-		return err
-	}
-	err = eachEvent(body, func(*api.Event) error { return f.snapshot(ctx, send) })
+	first := true
+	err := control.Follow(ctx, &control.FollowOptions[api.Event]{
+		Open: func(ctx context.Context) (*control.StreamReader[api.Event], error) {
+			s, err := control.OpenStream(ctx, f.client, api.EventsRoute, nil, control.Query(url.Values{"follow": {""}, "after": {"now"}}))
+			if err != nil || !first {
+				return s, err
+			}
+			first = false
+			if err := f.snapshot(ctx, send); err != nil {
+				_ = s.Close()
+				return nil, err
+			}
+			return s, nil
+		},
+		Each:        func(*api.Event, []byte) error { return f.snapshot(ctx, send) },
+		Reconnected: func(ctx context.Context) error { return f.snapshot(ctx, send) },
+		RetryEvery:  retryEvery, RetryMax: retryMax,
+	})
 	if ctx.Err() != nil {
 		return nil
 	}
@@ -78,31 +85,14 @@ func (f *statusFeed) Run(ctx context.Context, send func(tea.Msg)) error {
 	return errors.New("the daemon closed the event stream")
 }
 
-// eachEvent calls fn for every event on an event stream until the stream
-// ends; a nil error means it ended cleanly.
-func eachEvent(body io.Reader, fn func(*api.Event) error) error {
-	sc := bufio.NewScanner(body)
-	sc.Buffer(make([]byte, 0, 64<<10), 8<<20)
-	for sc.Scan() {
-		var ev api.Event
-		if json.Unmarshal(sc.Bytes(), &ev) != nil {
-			continue
-		}
-		if err := fn(&ev); err != nil {
-			return err
-		}
-	}
-	return sc.Err()
-}
-
 func (f *statusFeed) snapshot(ctx context.Context, send func(tea.Msg)) error {
-	var st api.Status
-	if err := f.client.Do(ctx, http.MethodGet, api.PathStatus, nil, &st); err != nil {
+	st, err := control.Call(ctx, f.client, api.StatusRoute, nil)
+	if err != nil {
 		if ctx.Err() != nil {
 			return nil
 		}
 		return err
 	}
-	send(statusview.SnapshotMsg{Status: &st})
+	send(statusview.SnapshotMsg{Status: st})
 	return nil
 }

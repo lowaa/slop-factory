@@ -5,12 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"strconv"
-	"strings"
 	"time"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
+	"github.com/lowaa/slop-factory/go-clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
@@ -18,166 +16,167 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/transcript"
 )
 
-// errNoAgent is a transcript or watch target that names no agent, and no
-// ticket that has had one.
-var errNoAgent = errors.New("no agent with that id, and no ticket that has had one")
-
-var observeErrors = append([]control.ErrorMapping{
-	{Err: errNoAgent, Status: http.StatusNotFound},
-	{Err: transcript.ErrNotFound, Status: http.StatusNotFound},
-}, agentErrors...)
-
-func observeFail(w http.ResponseWriter, err error) {
-	control.WriteError(w, control.StatusFor(err, observeErrors), err)
-}
-
 // settleAfter is when a followed transcript is read once more after the
 // last event: a harness may append its file a moment after it reports the
 // event, and without a later event nothing would read the tail.
 const settleAfter = time.Second
 
+// agentLookup finds the agent a target names.
+type agentLookup interface {
+	Get(ctx context.Context, id ident.AgentID) (*state.Agent, error)
+	LatestForTicket(ctx context.Context, ticket ident.TicketID) (*state.Agent, error)
+}
+
+type transcriptReader interface {
+	Read(ctx context.Context, a *state.Agent) ([]transcript.Entry, error)
+}
+
 // observeRoutes are the user's views of what an agent is doing: its
 // transcript, and its live conversation events. Agents may not use them:
 // transcripts hold whatever the agent saw, secrets included.
-type observeRoutes struct{ d *Daemon }
+type observeRoutes struct {
+	agents      agentLookup
+	events      eventLog
+	transcripts transcriptReader
+	clock       clock.Clock
+}
 
 func (o *observeRoutes) register(s *control.Server) {
-	s.HandleFunc("GET "+api.PathTranscript, o.transcript)
-	s.HandleFunc("GET "+api.PathWatch, o.watch)
+	control.HandleStream(s, api.TranscriptRoute, o.transcript)
+	control.HandleStream(s, api.WatchRoute, o.watch)
 }
 
 // target is the agent an id names: an agent's own id, else the newest agent
 // of the ticket with that id, ended or not.
-func (o *observeRoutes) target(ctx context.Context, r *http.Request) (*state.Agent, error) {
-	if !control.PrincipalFrom(ctx).IsUser() {
-		return nil, fmt.Errorf("%w: transcripts and watch are the user's", agents.ErrUserOnly)
-	}
-	id := r.PathValue("target")
-	if a, err := o.d.state.Agents.Get(ctx, ident.AgentID(id)); err == nil {
+func (o *observeRoutes) target(ctx context.Context, id string) (*state.Agent, error) {
+	if a, err := o.agents.Get(ctx, ident.AgentID(id)); err == nil {
 		return a, nil
 	}
-	if a, err := o.d.state.Agents.LatestForTicket(ctx, ident.TicketID(id)); err == nil {
+	if a, err := o.agents.LatestForTicket(ctx, ident.TicketID(id)); err == nil {
 		return a, nil
 	}
 	return nil, fmt.Errorf("%w: %q", errNoAgent, id)
 }
 
-// from is the event seq to follow from, and the target as it was then. The
-// seq is taken first: an agent that ends after it is read has its ending
-// events after the seq, so a follower sees them, where the other order
-// could read a live agent and miss its end.
-func (o *observeRoutes) from(ctx context.Context, r *http.Request) (int64, *state.Agent, error) {
-	seq, err := o.d.state.Events.Latest(ctx)
+// from is the event seq to follow from, and the target as it was then: the
+// given ?after=, or the log's latest. The seq is taken first: an agent that
+// ends after it is read has its ending events after the seq, so a follower
+// sees them, where the other order could read a live agent and miss its end.
+func (o *observeRoutes) from(r *control.Request) (int64, *state.Agent, error) {
+	seq, err := o.events.Latest(r.Context())
 	if err != nil {
 		return 0, nil, err
 	}
-	a, err := o.target(ctx, r)
+	if v := r.URL.Query().Get("after"); v != "" {
+		if seq, err = parseAfter(r.Context(), o.events, v); err != nil {
+			return 0, nil, err
+		}
+	}
+	a, err := o.target(r.Context(), r.PathValue("target"))
 	return seq, a, err
 }
 
 // ended reports whether a's conversation can still grow.
 func ended(a *state.Agent) bool { return a.EndedAt != nil || a.State.Ends() }
 
-// stream writes NDJSON, flushing each batch so a follower sees it at once.
-type stream struct {
-	enc     *json.Encoder
-	flusher http.Flusher
-}
-
-func newStream(w http.ResponseWriter) *stream {
-	w.Header().Set("Content-Type", "application/x-ndjson")
-	f, _ := w.(http.Flusher)
-	return &stream{enc: json.NewEncoder(w), flusher: f}
-}
-
-func (s *stream) flush() {
-	if s.flusher != nil {
-		s.flusher.Flush()
-	}
-}
-
-func (s *stream) event(e *state.Event) error {
-	return s.enc.Encode(api.Event{Seq: e.Seq, At: e.At, Type: string(e.Type), Agent: string(e.Agent), Ticket: string(e.Ticket), Payload: e.Payload})
-}
-
 type transcriptQuery struct {
 	tail   int
 	since  time.Time
 	full   bool
 	follow bool
+	// after resumes a follow: only entries past this position are sent.
+	after int
 }
 
-func parseTranscriptQuery(r *http.Request) (*transcriptQuery, error) {
+func parseTranscriptQuery(r *control.Request) (*transcriptQuery, error) {
 	q := r.URL.Query()
 	tq := &transcriptQuery{}
 	_, tq.full = q["full"]
 	_, tq.follow = q["follow"]
 	var err error
-	if v := q.Get("tail"); v != "" {
-		if tq.tail, err = strconv.Atoi(v); err != nil || tq.tail < 0 {
-			return nil, fmt.Errorf("tail: %q isn't a count", v)
+	for _, n := range []struct {
+		name string
+		to   *int
+	}{{"tail", &tq.tail}, {"after", &tq.after}} {
+		if v := q.Get(n.name); v != "" {
+			if *n.to, err = strconv.Atoi(v); err != nil || *n.to < 0 {
+				return nil, fmt.Errorf("%w: %s: %q isn't a count", control.ErrBadRequest, n.name, v)
+			}
 		}
 	}
 	if v := q.Get("since"); v != "" {
 		if tq.since, err = time.Parse(time.RFC3339Nano, v); err != nil {
-			return nil, fmt.Errorf("since: %q isn't an RFC 3339 time", v)
+			return nil, fmt.Errorf("%w: since: %q isn't an RFC 3339 time", control.ErrBadRequest, v)
 		}
 	}
 	return tq, nil
 }
 
-// view applies the query's filters to entries; tail only to the first
-// batch, as `tail -f` does.
-func (tq *transcriptQuery) view(entries []transcript.Entry, first bool) []transcript.Entry {
-	entries = transcript.Since(entries, tq.since)
-	if first {
-		entries = transcript.Tail(entries, tq.tail)
+// view numbers entries from the transcript's position first (from 1), and
+// applies the query's filters; tail only to a first read, as `tail -f`
+// does, and never to a resumed one.
+func (tq *transcriptQuery) view(entries []transcript.Entry, first int, initial bool) []api.TranscriptEntry {
+	out := make([]api.TranscriptEntry, 0, len(entries))
+	for i, e := range entries {
+		if pos := first + i; pos > tq.after {
+			out = append(out, api.TranscriptEntry{Pos: pos, Entry: e})
+		}
+	}
+	if !tq.since.IsZero() {
+		kept := out[:0]
+		for _, e := range out {
+			if e.At.IsZero() || !e.At.Before(tq.since) {
+				kept = append(kept, e)
+			}
+		}
+		out = kept
+	}
+	if initial && tq.after == 0 && tq.tail > 0 && tq.tail < len(out) {
+		out = out[len(out)-tq.tail:]
 	}
 	if !tq.full {
-		entries = transcript.Truncate(entries, transcript.DefaultTruncate)
+		for i := range out {
+			out[i].Entry = transcript.Truncate([]transcript.Entry{out[i].Entry}, transcript.DefaultTruncate)[0]
+		}
 	}
-	return entries
+	return out
 }
 
 // transcript streams an agent's normalised transcript. With ?follow it keeps
 // streaming as it grows, re-reading on the agent's conversation events
 // rather than polling, until the agent ends.
-func (o *observeRoutes) transcript(w http.ResponseWriter, r *http.Request) {
+func (o *observeRoutes) transcript(r *control.Request, _ *api.None, out *control.Stream[api.TranscriptEntry]) error {
 	ctx := r.Context()
 	tq, err := parseTranscriptQuery(r)
 	if err != nil {
-		control.WriteError(w, http.StatusBadRequest, err)
-		return
+		return err
 	}
-	seq, a, err := o.from(ctx, r)
+	seq, a, err := o.from(r)
 	if err != nil {
-		observeFail(w, err)
-		return
+		return err
 	}
-	entries, err := o.d.transcripts.Read(ctx, a)
+	entries, err := o.transcripts.Read(ctx, a)
 	// A live agent may not have written anything yet.
 	if errors.Is(err, transcript.ErrNotFound) && !ended(a) {
 		entries, err = nil, nil
 	}
 	if err != nil {
-		observeFail(w, err)
-		return
+		return err
 	}
-	out := newStream(w)
-	if err := o.emit(out, tq.view(entries, true)); err != nil || !tq.follow || ended(a) {
-		return
+	if err := emit(out, tq.view(entries, 1, true)); err != nil || !tq.follow || ended(a) {
+		return err
 	}
 	f := &follower{o: o, agent: a, seq: seq, sent: len(entries), q: tq, out: out}
-	f.run(ctx)
+	return f.run(ctx)
 }
 
-func (o *observeRoutes) emit(s *stream, entries []transcript.Entry) error {
+func emit(s *control.Stream[api.TranscriptEntry], entries []api.TranscriptEntry) error {
 	for i := range entries {
-		if err := s.enc.Encode(&entries[i]); err != nil {
+		if err := s.Send(&entries[i]); err != nil {
 			return err
 		}
 	}
-	s.flush()
+	s.Flush()
 	return nil
 }
 
@@ -186,56 +185,50 @@ type follower struct {
 	o     *observeRoutes
 	agent *state.Agent
 	seq   int64
-	// sent counts the transcript's entries already streamed.
+	// sent counts the transcript's entries already read.
 	sent int
 	q    *transcriptQuery
-	out  *stream
+	out  *control.Stream[api.TranscriptEntry]
 }
 
-func (f *follower) run(ctx context.Context) {
+// run re-reads the transcript as the agent's events come, until it ends:
+// the end is the stream's.
+func (f *follower) run(ctx context.Context) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	evs := make(chan []state.Event)
-	go f.feed(ctx, evs)
+	tail := make(chan error, 1)
+	go func() {
+		defer close(evs)
+		tail <- eventTail(ctx, f.o.events, f.seq, true, func(batch []state.Event) error {
+			select {
+			case evs <- batch:
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		})
+	}()
 	var settle <-chan time.Time
 	for {
 		select {
 		case batch, ok := <-evs:
 			if !ok {
-				return
+				return <-tail
 			}
 			changed, done := f.relevant(batch)
 			if done {
-				_ = f.reread(ctx)
-				return
+				return f.reread(ctx)
 			}
 			if !changed {
 				continue
 			}
-			settle = f.o.d.opts.Clock.After(settleAfter)
+			settle = f.o.clock.After(settleAfter)
 		case <-settle:
 			settle = nil
 		}
-		if f.reread(ctx) != nil {
-			return
-		}
-	}
-}
-
-// feed passes the event log on from seq, and closes evs once it can't.
-func (f *follower) feed(ctx context.Context, evs chan<- []state.Event) {
-	defer close(evs)
-	seq := f.seq
-	for {
-		batch, err := f.o.d.state.Events.Follow(ctx, seq, 0)
-		if err != nil {
-			return
-		}
-		seq = batch[len(batch)-1].Seq
-		select {
-		case evs <- batch:
-		case <-ctx.Done():
-			return
+		if err := f.reread(ctx); err != nil {
+			return err
 		}
 	}
 }
@@ -251,21 +244,14 @@ func (f *follower) relevant(batch []state.Event) (changed, done bool) {
 		if endsAgent(e) {
 			return true, true
 		}
-		changed = changed || strings.HasPrefix(string(e.Type), agents.EventHarness)
+		changed = changed || api.EventType(e.Type).IsHarness()
 	}
 	return changed, false
 }
 
-func endsIn(payload json.RawMessage) bool {
-	var p struct {
-		To string `json:"to"`
-	}
-	return json.Unmarshal(payload, &p) == nil && state.AgentState(p.To).Ends()
-}
-
 // reread streams what the transcript has gained since the last read.
 func (f *follower) reread(ctx context.Context) error {
-	entries, err := f.o.d.transcripts.Read(ctx, f.agent)
+	entries, err := f.o.transcripts.Read(ctx, f.agent)
 	if errors.Is(err, transcript.ErrNotFound) {
 		return nil
 	}
@@ -275,67 +261,75 @@ func (f *follower) reread(ctx context.Context) error {
 	if len(entries) <= f.sent {
 		return nil
 	}
+	first := f.sent + 1
 	fresh := entries[f.sent:]
 	f.sent = len(entries)
-	return f.o.emit(f.out, f.q.view(fresh, false))
+	return emit(f.out, f.q.view(fresh, first, false))
 }
 
 // watchable are the events `watch` shows besides the conversation's own
 // (harness.*): what the agent's states and messages do to it.
-var watchable = map[string]bool{
-	agents.EventState: true, agents.EventFinished: true, agents.EventDelivered: true,
-	agents.EventNudged: true, agents.EventResumed: true, agents.EventParked: true, "agent.asked": true, agents.EventReleased: true,
+var watchable = map[api.EventType]bool{
+	api.EventState: true, api.EventFinished: true, api.EventDelivered: true,
+	api.EventNudged: true, api.EventResumed: true, api.EventParked: true, api.EventAsked: true, api.EventReleased: true,
 }
 
-// watch streams an agent's conversation events, live, from now, until it
-// ends. The first line says whom it watches.
-func (o *observeRoutes) watch(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	seq, a, err := o.from(ctx, r)
+// watch streams an agent's conversation events, live, from now (or from
+// ?after=, to resume), until it ends. The first line says whom it watches.
+func (o *observeRoutes) watch(r *control.Request, _ *api.None, out *control.Stream[api.Event]) error {
+	seq, a, err := o.from(r)
 	if err != nil {
-		observeFail(w, err)
-		return
+		return err
 	}
-	out := newStream(w)
 	payload, _ := json.Marshal(api.WatchTarget{State: string(a.State), Ended: ended(a)})
-	if out.enc.Encode(api.Event{At: o.d.opts.Clock.Now(), Type: api.WatchStarted, Agent: string(a.ID), Ticket: string(a.Ticket), Payload: payload}) != nil {
-		return
+	if err := out.Send(&api.Event{Seq: seq, At: o.clock.Now(), Type: api.EventWatchStarted, Agent: string(a.ID), Ticket: string(a.Ticket), Payload: payload}); err != nil {
+		return err
 	}
-	out.flush()
-	if ended(a) {
-		return
+	out.Flush()
+	// A watch resumed after the agent ended still gets the end it missed:
+	// what the log has past its seq.
+	resumed := r.URL.Query().Get("after") != ""
+	if ended(a) && !resumed {
+		return nil
 	}
-	for {
-		evs, err := o.d.state.Events.Follow(ctx, seq, 0)
-		if err != nil {
-			return
-		}
+	errEnded := errors.New("ended")
+	err = eventTail(r.Context(), o.events, seq, !ended(a), func(evs []state.Event) error {
+		defer out.Flush()
 		for i := range evs {
 			e := &evs[i]
-			seq = e.Seq
 			if e.Agent != a.ID || !watched(e) {
 				continue
 			}
-			if out.event(e) != nil {
-				return
+			if err := out.Send(apiEvent(e)); err != nil {
+				return err
 			}
 			if endsAgent(e) {
-				out.flush()
-				return
+				return errEnded
 			}
 		}
-		out.flush()
+		return nil
+	})
+	if errors.Is(err, errEnded) {
+		return nil
 	}
+	return err
 }
 
 func watched(e *state.Event) bool {
-	return strings.HasPrefix(string(e.Type), agents.EventHarness) || watchable[string(e.Type)]
+	t := api.EventType(e.Type)
+	return t.IsHarness() || watchable[t]
 }
 
 // endsAgent reports whether e is its agent ending. A release slop-bot
 // makes from the record (endRecord) logs agent.released, with no
 // agent.state.
 func endsAgent(e *state.Event) bool {
-	return string(e.Type) == agents.EventFinished || string(e.Type) == agents.EventReleased ||
-		(string(e.Type) == agents.EventState && endsIn(e.Payload))
+	switch api.EventType(e.Type) {
+	case api.EventFinished, api.EventReleased:
+		return true
+	case api.EventState:
+		var p api.StatePayload
+		return json.Unmarshal(e.Payload, &p) == nil && state.AgentState(p.To).Ends()
+	}
+	return false
 }

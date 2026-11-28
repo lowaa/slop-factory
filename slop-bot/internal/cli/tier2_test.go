@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/daemon"
 	"github.com/lowaa/slop-factory/slop-bot/internal/gitx/gitxtest"
 	sbharness "github.com/lowaa/slop-factory/slop-bot/internal/harness"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness/codex"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/conformance/scripted"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
 	"github.com/lowaa/slop-factory/slop-bot/internal/mergeguard"
@@ -64,11 +66,12 @@ type tier2Harness struct {
 }
 
 // daemonGuard is the running daemon's merge guard, for Codex, which is
-// made before the daemon is (and outlives its restarts).
-type daemonGuard struct{ h *harness }
+// made before the daemon is (and outlives its restarts): each daemon's
+// build hands it its own.
+type daemonGuard struct{ g atomic.Value }
 
 func (g *daemonGuard) Check(ctx context.Context, by ident.Principal, call *mergeguard.Call) *mergeguard.Verdict {
-	return g.h.built.Load().MergeGuard().Check(ctx, by, call)
+	return g.g.Load().(codex.Guard).Check(ctx, by, call)
 }
 
 // tier2Start is a conversation the daemon started.
@@ -136,11 +139,12 @@ func newT2(t *testing.T, tt *tier2Target, bin string) *t2 {
 	require.NoError(t, err)
 	stubs := t.TempDir()
 	testexec.WriteScript(t, filepath.Join(stubs, "gh"), ghStub)
+	guard := &daemonGuard{}
 	target := tt.target(t, &scripted.TargetOptions{
 		Binary: bin, ServerURL: server.URL(),
 		// What the daemon gives each harness itself: the hook for those that
 		// run one, its own guard, in-process, for Codex.
-		PreToolHook: []string{self, "hook", "pre-tool"}, Guard: &daemonGuard{h: h},
+		PreToolHook: []string{self, "hook", "pre-tool"}, Guard: guard,
 	})
 	env := map[string]string{
 		// The agent's slop-bot (its tool calls, and the merge guard's hook)
@@ -153,7 +157,10 @@ func newT2(t *testing.T, tt *tier2Target, bin string) *t2 {
 		env[k] = v
 	}
 	wrapped := &tier2Harness{AIHarness: target.Harness, env: env, starts: make(chan *tier2Start, 16)}
-	h.deps.harnesses = daemon.Harnesses{tt.name: wrapped}
+	h.builders = map[string]*daemon.HarnessBuilder{tt.name: {Build: func(k *daemon.BuildKit) sbharness.AIHarness {
+		guard.g.Store(k.Guard)
+		return wrapped
+	}}}
 
 	b := &t2{gh: filepath.Join(stubs, "gh"), target: target, harness: wrapped, server: server, fifos: t.TempDir(), briefing: "TIER2-BRIEFING-" + tt.name + "-9d4e", tui: tt.tui,
 		workspace: filepath.Join(t.TempDir(), "workspace")}

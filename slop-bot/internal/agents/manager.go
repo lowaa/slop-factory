@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/lowaa/slop-factory/go-clock"
+	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
@@ -424,7 +425,7 @@ func (m *Manager) tellUser(ctx context.Context, from ident.AgentID, body string)
 	if _, err := m.opts.State.Messages.Enqueue(ctx, &state.NewMessage{From: sender, To: state.UserParty, Kind: state.KindSystem, Body: body}); err != nil {
 		m.opts.Logger.Warn("agents: telling the user", "err", err)
 	}
-	m.event(ctx, EventUserTold, from, "", map[string]string{"body": body})
+	m.event(ctx, EventUserTold, from, "", &api.UserToldPayload{Body: body})
 }
 
 func newAgentID(ticket ident.TicketID) (ident.AgentID, error) {
@@ -435,24 +436,20 @@ func newAgentID(ticket ident.TicketID) (ident.AgentID, error) {
 	return ident.AgentID(fmt.Sprintf("t%s-%s", ticket, hex.EncodeToString(b))), nil
 }
 
-// Event types the Manager records.
+// Event types the Manager records: api's vocabulary, which the CLI reads.
 const (
-	EventSpawned      = "agent.spawned"
-	EventResumed      = "agent.resumed"
-	EventState        = "agent.state"
-	EventDelivered    = "message.delivered"
-	EventQueued       = "message.queued"
-	EventNudged       = "agent.nudged"
-	EventUserTold     = "user.told"
-	EventFinished     = "agent.finished"
-	EventReleased     = "agent.released"
-	EventSpawnFailed  = "agent.spawn_failed"
-	EventMisconfigure = "ticket.misconfigured"
-	// EventHeld is a ticket waiting for its harness's plan window to reset.
-	EventHeld = "ticket.held"
-	// EventRetained is an ended agent's transcript, kept.
-	EventRetained = "transcript.retained"
-	// EventHarness prefixes the conversation's own events: harness.text,
-	// harness.tool_started, and so on, which `slop-bot watch` shows.
-	EventHarness = "harness."
+	EventSpawned      = string(api.EventSpawned)
+	EventResumed      = string(api.EventResumed)
+	EventState        = string(api.EventState)
+	EventDelivered    = string(api.EventDelivered)
+	EventQueued       = string(api.EventQueued)
+	EventNudged       = string(api.EventNudged)
+	EventUserTold     = string(api.EventUserTold)
+	EventAsked        = string(api.EventAsked)
+	EventFinished     = string(api.EventFinished)
+	EventReleased     = string(api.EventReleased)
+	EventSpawnFailed  = string(api.EventSpawnFailed)
+	EventMisconfigure = string(api.EventMisconfigure)
+	EventHeld         = string(api.EventHeld)
+	EventRetained     = string(api.EventRetained)
 )

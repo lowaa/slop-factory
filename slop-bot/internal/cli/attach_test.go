@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -232,7 +231,7 @@ func TestASecondAttachIsRefusedAndDetachEndsTheFirst(t *testing.T) {
 func TestAHungUpAttachIsHandedBackOnceItsTUIIsGone(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
-	h.deps.tuiGrace = time.Millisecond
+	h.tuiGrace = time.Millisecond
 	e := newE2EFrom(t, h, "", nil)
 	s, agent := e.working("t")
 	term := e.attachTerminal("--now", agent)
@@ -296,16 +295,17 @@ func (e *e2e) restart() {
 }
 
 // count is how many events of typ the log holds for ticket.
-func (e *e2e) count(typ, ticket string) int {
+func (e *e2e) count(typ api.EventType, ticket string) int {
 	e.t.Helper()
-	body, err := control.NewClient(e.h.runtime+"/slop-bot/slop-bot.sock", "").Stream(e.ctx(), api.PathEvents+"?after=0")
-	require.NoError(e.t, err)
-	defer func() { _ = body.Close() }()
+	s := e.events(e.ctx(), 0, false)
+	defer func() { _ = s.Close() }()
 	n := 0
-	sc := bufio.NewScanner(body)
-	for sc.Scan() {
-		var ev api.Event
-		require.NoError(e.t, json.Unmarshal(sc.Bytes(), &ev))
+	for {
+		ev, err := s.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		require.NoError(e.t, err)
 		if ev.Type == typ && ev.Ticket == ticket {
 			n++
 		}

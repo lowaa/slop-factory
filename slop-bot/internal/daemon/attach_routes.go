@@ -2,32 +2,20 @@ package daemon
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
-	"os"
+	"log/slog"
 	"sync"
 	"syscall"
 	"time"
 
+	"github.com/lowaa/slop-factory/go-clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 )
-
-var attachErrors = append([]control.ErrorMapping{
-	{Err: agents.ErrNotAttached, Status: http.StatusConflict},
-	{Err: agents.ErrNoHandOver, Status: http.StatusConflict},
-	{Err: state.ErrConflict, Status: http.StatusConflict},
-	{Err: state.ErrEnded, Status: http.StatusConflict},
-}, agentErrors...)
-
-func attachFail(w http.ResponseWriter, err error) {
-	control.WriteError(w, control.StatusFor(err, attachErrors), err)
-}
 
 // DefaultTUIGrace is how long a hung-up TUI gets to exit on SIGHUP before
 // it is killed: the conversation mustn't resume while it may still write
@@ -38,10 +26,28 @@ const DefaultTUIGrace = 5 * time.Second
 // stream is the lease: while it is open the daemon renews the lease, and
 // when it drops without a hand-back, the person's terminal went away.
 type attachRoutes struct {
-	d *Daemon
+	agents   attacher
+	clock    clock.Clock
+	lease    time.Duration
+	tuiGrace time.Duration
+	// stopping is closed once the daemon is stopping: a stream ending then
+	// is the daemon going, not the person's terminal.
+	stopping <-chan struct{}
+	logger   *slog.Logger
 
 	mu       sync.Mutex
 	sessions map[ident.AgentID]*attachSession
+}
+
+// attacher is what attach uses of the agent manager.
+type attacher interface {
+	Attach(ctx context.Context, req *agents.AttachRequest) (*agents.Attachment, error)
+	Reattach(ctx context.Context, target, holder string) (*agents.Attachment, error)
+	Heartbeat(ctx context.Context, id ident.AgentID, holder string) error
+	HandBack(ctx context.Context, id ident.AgentID, holder, why string) (agents.HandBackOutcome, error)
+	LiveAgent(ctx context.Context, target string) (*state.Agent, error)
+	StreamOpen(id ident.AgentID) func()
+	Record(ctx context.Context, typ string, id ident.AgentID, payload any)
 }
 
 // attachSession is one attached CLI's open stream.
@@ -51,8 +57,9 @@ type attachSession struct {
 	// done is closed once the attach has ended, with outcome and err set.
 	done chan struct{}
 
-	mu          sync.Mutex
-	pid         int
+	mu sync.Mutex
+	// tui is the TUI the CLI launched, once it says so.
+	tui         tuiProcess
 	detachOnce  sync.Once
 	ended       bool
 	outcome     agents.HandBackOutcome
@@ -83,10 +90,10 @@ func (s *attachSession) finish(out agents.HandBackOutcome, err error) {
 }
 
 func (ar *attachRoutes) register(s *control.Server) {
-	s.HandleFunc("POST "+api.PathAttach, ar.attach)
-	s.HandleFunc("POST "+api.PathLaunched, ar.launched)
-	s.HandleFunc("POST "+api.PathHandBack, ar.handBack)
-	s.HandleFunc("POST "+api.PathDetach, ar.detach)
+	control.HandleStream(s, api.AttachRoute, ar.attach)
+	control.Handle(s, api.LaunchedRoute, ar.launched)
+	control.Handle(s, api.HandBackRoute, ar.handBack)
+	control.Handle(s, api.DetachRoute, ar.detach)
 }
 
 func (ar *attachRoutes) open(id ident.AgentID, holder string) *attachSession {
@@ -119,37 +126,19 @@ func (ar *attachRoutes) session(id ident.AgentID, holder string) *attachSession 
 	return s
 }
 
-func requireUser(w http.ResponseWriter, r *http.Request, what string) bool {
-	if !control.PrincipalFrom(r.Context()).IsUser() {
-		attachFail(w, fmt.Errorf("%w: %s is the user's", agents.ErrUserOnly, what))
-		return false
-	}
-	return true
-}
-
-func (ar *attachRoutes) attach(w http.ResponseWriter, r *http.Request) {
-	if !requireUser(w, r, "attach") {
-		return
-	}
-	var in api.AttachRequest
-	if !decode(w, r, &in) {
-		return
-	}
+func (ar *attachRoutes) attach(r *control.Request, in *api.AttachRequest, out *control.Stream[api.AttachFrame]) error {
 	if in.Holder == "" {
-		control.WriteError(w, http.StatusBadRequest, errors.New("attach needs a holder"))
-		return
+		return fmt.Errorf("%w: attach needs a holder", control.ErrBadRequest)
 	}
-	m := ar.d.agents
 	var att *agents.Attachment
 	var err error
 	if in.Reattach {
-		att, err = m.Reattach(r.Context(), r.PathValue("agent"), in.Holder)
+		att, err = ar.agents.Reattach(r.Context(), r.PathValue("agent"), in.Holder)
 	} else {
-		att, err = m.Attach(r.Context(), &agents.AttachRequest{Target: r.PathValue("agent"), Holder: in.Holder, Now: in.Now, NoResume: in.NoResume})
+		att, err = ar.agents.Attach(r.Context(), &agents.AttachRequest{Target: r.PathValue("agent"), Holder: in.Holder, Now: in.Now, NoResume: in.NoResume})
 	}
 	if err != nil {
-		attachFail(w, err)
-		return
+		return err
 	}
 	id := att.Agent.ID
 	var sess *attachSession
@@ -159,27 +148,24 @@ func (ar *attachRoutes) attach(w http.ResponseWriter, r *http.Request) {
 		sess = ar.open(id, in.Holder)
 		defer ar.close(id, sess)
 	}
-	w.Header().Set("Content-Type", "application/x-ndjson")
-	enc := json.NewEncoder(w)
-	flusher, _ := w.(http.Flusher)
 	send := func(f *api.AttachFrame) {
-		if enc.Encode(f) == nil && flusher != nil {
-			flusher.Flush()
+		if out.Send(f) == nil {
+			out.Flush()
 		}
 	}
 	send(&api.AttachFrame{Type: api.FrameAttached, Attach: apiAttachment(att)})
 	if sess == nil {
-		return
+		return nil
 	}
-	ar.hold(r, sess, id, send)
+	ar.hold(r.Context(), sess, id, send)
+	return nil
 }
 
 // hold keeps the attach for as long as the CLI's stream is open, renewing
 // its lease, until it hands back, is detached, or hangs up.
-func (ar *attachRoutes) hold(r *http.Request, sess *attachSession, id ident.AgentID, send func(*api.AttachFrame)) {
-	ctx := r.Context()
-	defer ar.d.agents.StreamOpen(id)()
-	tick := ar.d.opts.Clock.NewTicker(max(ar.d.opts.Config.Agents.AttachLease.D()/3, time.Millisecond))
+func (ar *attachRoutes) hold(ctx context.Context, sess *attachSession, id ident.AgentID, send func(*api.AttachFrame)) {
+	defer ar.agents.StreamOpen(id)()
+	tick := ar.clock.NewTicker(max(ar.lease/3, time.Millisecond))
 	defer tick.Stop()
 	detach := sess.detach
 	for {
@@ -195,7 +181,7 @@ func (ar *attachRoutes) hold(r *http.Request, sess *attachSession, id ident.Agen
 			return
 		case <-ctx.Done():
 			select {
-			case <-ar.d.server.Stopping():
+			case <-ar.stopping:
 				// The daemon is stopping, not the CLI: the lease stays for
 				// the CLI to reconnect to, or to expire.
 			default:
@@ -208,7 +194,7 @@ func (ar *attachRoutes) hold(r *http.Request, sess *attachSession, id ident.Agen
 
 // heartbeat renews the lease, and reports whether the attach goes on.
 func (ar *attachRoutes) heartbeat(ctx context.Context, sess *attachSession, id ident.AgentID, send func(*api.AttachFrame)) bool {
-	err := ar.d.agents.Heartbeat(ctx, id, sess.holder)
+	err := ar.agents.Heartbeat(ctx, id, sess.holder)
 	switch {
 	case err == nil:
 		send(&api.AttachFrame{Type: api.FrameHeartbeat})
@@ -219,7 +205,7 @@ func (ar *attachRoutes) heartbeat(ctx context.Context, sess *attachSession, id i
 		// A busy database, say: the next tick retries, and the lease
 		// outlasts a few missed renewals. Ending here would kill the
 		// person's TUI and leave the agent attached until the lease ran out.
-		ar.d.opts.Logger.Warn("daemon: renewing an attach lease", "agent", id, "err", err)
+		ar.logger.Warn("daemon: renewing an attach lease", "agent", id, "err", err)
 		return true
 	case !sess.claim():
 		// A hand-back released the lease and is resuming the agent: its
@@ -245,12 +231,14 @@ func (ar *attachRoutes) hungUp(ctx context.Context, sess *attachSession, id iden
 		return
 	}
 	sess.mu.Lock()
-	pid := sess.pid
+	tui := sess.tui
 	sess.mu.Unlock()
-	ar.endTUI(pid)
-	out, err := ar.d.agents.HandBack(context.WithoutCancel(ctx), id, sess.holder, "the attached terminal hung up")
+	if tui != nil {
+		ar.endTUI(tui)
+	}
+	out, err := ar.agents.HandBack(context.WithoutCancel(ctx), id, sess.holder, "the attached terminal hung up")
 	if err != nil {
-		ar.d.opts.Logger.Warn("daemon: handing back after a hang-up", "agent", id, "err", err)
+		ar.logger.Warn("daemon: handing back after a hang-up", "agent", id, "err", err)
 	}
 	sess.finish(out, err)
 }
@@ -259,118 +247,92 @@ func (ar *attachRoutes) hungUp(ctx context.Context, sess *attachSession, id iden
 // conversation isn't resumed while it is still open in a terminal. A
 // terminal closing sends the TUI SIGHUP itself; this covers a CLI that was
 // killed outright, leaving its TUI behind.
-func (ar *attachRoutes) endTUI(pid int) {
-	if pid <= 1 || pid == os.Getpid() || !alive(pid) {
+func (ar *attachRoutes) endTUI(tui tuiProcess) {
+	if !tui.alive() {
 		return
 	}
-	_ = syscall.Kill(pid, syscall.SIGHUP)
+	_ = tui.signal(syscall.SIGHUP)
 	// It isn't our child, so there's no wait: poll for it to go.
-	grace := ar.d.opts.TUIGrace
+	grace := ar.tuiGrace
 	if grace == 0 {
 		grace = DefaultTUIGrace
 	}
-	deadline := ar.d.opts.Clock.After(grace)
-	for alive(pid) {
+	deadline := ar.clock.After(grace)
+	for tui.alive() {
 		select {
 		case <-deadline:
-			_ = syscall.Kill(pid, syscall.SIGKILL)
+			_ = tui.signal(syscall.SIGKILL)
 			return
-		case <-ar.d.opts.Clock.After(20 * time.Millisecond):
+		case <-ar.clock.After(20 * time.Millisecond):
 		}
 	}
 }
 
-func alive(pid int) bool { return syscall.Kill(pid, 0) == nil }
-
-func (ar *attachRoutes) launched(w http.ResponseWriter, r *http.Request) {
-	if !requireUser(w, r, "attach") {
-		return
-	}
-	var in api.Launched
-	if !decode(w, r, &in) {
-		return
-	}
+// launched is the CLI saying which process its TUI is. It must be the
+// CLI's own child, by the kernel's word of who the CLI is: a hang-up
+// signals it.
+func (ar *attachRoutes) launched(r *control.Request, in *api.Launched) (*api.OK, error) {
 	id := ident.AgentID(r.PathValue("agent"))
 	sess := ar.session(id, in.Holder)
 	if sess == nil {
-		attachFail(w, fmt.Errorf("%w: no attach of %s by %s", agents.ErrNotAttached, id, in.Holder))
-		return
+		return nil, fmt.Errorf("%w: no attach of %s by %s", agents.ErrNotAttached, id, in.Holder)
+	}
+	tui, err := pinTUI(in.PID, control.PeerPID(r.Context()))
+	if err != nil {
+		return nil, err
 	}
 	sess.mu.Lock()
-	sess.pid = in.PID
+	old := sess.tui
+	sess.tui = tui
 	sess.mu.Unlock()
-	ar.d.agents.Record(r.Context(), agents.EventTUILaunched, id, map[string]int{"pid": in.PID})
-	ok(w)
+	if old != nil {
+		_ = old.close()
+	}
+	ar.agents.Record(r.Context(), agents.EventTUILaunched, id, &api.TUILaunchedPayload{PID: in.PID})
+	return ok, nil
 }
 
-func (ar *attachRoutes) handBack(w http.ResponseWriter, r *http.Request) {
-	if !requireUser(w, r, "attach") {
-		return
-	}
-	var in api.HandBack
-	if !decode(w, r, &in) {
-		return
-	}
+func (ar *attachRoutes) handBack(r *control.Request, in *api.HandBack) (*api.HandedBack, error) {
 	id := ident.AgentID(r.PathValue("agent"))
 	sess := ar.session(id, in.Holder)
 	if sess != nil && !sess.claim() {
 		// Already being handed back (a hang-up raced it): report that.
 		<-sess.done
-		ar.writeOutcome(w, sess.outcome, sess.err)
-		return
+		return outcome(sess.outcome, sess.err)
 	}
-	out, err := ar.d.agents.HandBack(context.WithoutCancel(r.Context()), id, in.Holder, "the person quit the TUI")
+	out, err := ar.agents.HandBack(context.WithoutCancel(r.Context()), id, in.Holder, "the person quit the TUI")
 	if sess != nil {
 		sess.finish(out, err)
 	}
-	ar.writeOutcome(w, out, err)
+	return outcome(out, err)
 }
 
-func (ar *attachRoutes) writeOutcome(w http.ResponseWriter, out agents.HandBackOutcome, err error) {
+func outcome(out agents.HandBackOutcome, err error) (*api.HandedBack, error) {
 	if err != nil {
-		attachFail(w, err)
-		return
+		return nil, err
 	}
-	control.WriteJSON(w, http.StatusOK, api.HandedBack{Outcome: string(out)})
+	return &api.HandedBack{Outcome: string(out)}, nil
 }
 
 // detach forces a hand-back from another terminal: the attached CLI is told
 // to end its TUI, and this waits for its hand-back. With no CLI connected
 // (after a daemon restart, before it reconnects) it hands back directly.
-func (ar *attachRoutes) detach(w http.ResponseWriter, r *http.Request) {
-	if !requireUser(w, r, "attach") {
-		return
-	}
-	a, err := ar.d.agents.LiveAgent(r.Context(), r.PathValue("agent"))
+func (ar *attachRoutes) detach(r *control.Request, _ *api.None) (*api.HandedBack, error) {
+	a, err := ar.agents.LiveAgent(r.Context(), r.PathValue("agent"))
 	if err != nil {
-		attachFail(w, err)
-		return
+		return nil, err
 	}
 	if a.Lease == nil {
-		attachFail(w, fmt.Errorf("%w: agent %s isn't attached", agents.ErrNotAttached, a.ID))
-		return
+		return nil, fmt.Errorf("%w: agent %s isn't attached", agents.ErrNotAttached, a.ID)
 	}
 	if sess := ar.session(a.ID, ""); sess != nil {
 		sess.detachOnce.Do(func() { close(sess.detach) })
 		select {
 		case <-sess.done:
-			ar.writeOutcome(w, sess.outcome, sess.err)
+			return outcome(sess.outcome, sess.err)
 		case <-r.Context().Done():
+			return nil, r.Context().Err()
 		}
-		return
 	}
-	out, err := ar.d.agents.HandBack(context.WithoutCancel(r.Context()), a.ID, a.Lease.Holder, "detached")
-	ar.writeOutcome(w, out, err)
-}
-
-func apiAttachment(att *agents.Attachment) *api.Attachment {
-	out := &api.Attachment{
-		Agent: string(att.Agent.ID), Ticket: string(att.Agent.Ticket), Title: att.Title,
-		State: string(att.Agent.State), Note: att.Agent.ProgressNote, Held: apiMessages(att.Held), Released: att.Released,
-		Join: att.Join,
-	}
-	if c := att.Command; c != nil {
-		out.Command = &api.Command{Path: c.Path, Args: c.Args, Env: c.Env, Dir: c.Dir}
-	}
-	return out
+	return outcome(ar.agents.HandBack(context.WithoutCancel(r.Context()), a.ID, a.Lease.Holder, "detached"))
 }

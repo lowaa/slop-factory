@@ -1,0 +1,80 @@
+package daemon
+
+import (
+	"errors"
+	"net/http"
+	"sync"
+
+	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
+	"github.com/lowaa/slop-factory/slop-bot/internal/agentspec"
+	"github.com/lowaa/slop-factory/slop-bot/internal/control"
+	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/tickets"
+	"github.com/lowaa/slop-factory/slop-bot/internal/ticketsvc"
+	"github.com/lowaa/slop-factory/slop-bot/internal/transcript"
+)
+
+// The daemon's own refusals.
+var (
+	// errNoAgent is a transcript or watch target that names no agent, and
+	// no ticket that has had one.
+	errNoAgent = errors.New("no agent with that id, and no ticket that has had one")
+	// errNoHookRoute is a hook for a session no conversation drives: one
+	// that outlived its daemon, before the next adopts it.
+	errNoHookRoute = errors.New("daemon: no conversation for the session")
+	// errNotYourSession is a hook relayed by an agent for another's session.
+	errNotYourSession = errors.New("daemon: the session isn't the calling agent's")
+	errHubClosed      = errors.New("daemon: the hook hub has stopped")
+	// errNotTheTUI is a pid reported as an attach's TUI that isn't the
+	// reporting CLI's child: the daemon would signal it at a hang-up.
+	errNotTheTUI = errors.New("daemon: that pid isn't the attaching CLI's child")
+)
+
+// ErrorCodes is every refusal the API answers with, for the daemon to code
+// its errors by and the CLI to turn codes back into sentinels. An error
+// wrapping another comes before it: the first match is the code.
+var ErrorCodes = sync.OnceValue(func() *control.Errors {
+	return control.NewErrors(
+		// The ticket rules. ErrUserOnly wraps ErrNotPermitted.
+		control.ErrorCode{Err: tickets.ErrUserOnly, Code: "ticket_user_only", Status: http.StatusForbidden},
+		control.ErrorCode{Err: tickets.ErrNotPermitted, Code: "ticket_not_permitted", Status: http.StatusForbidden},
+		control.ErrorCode{Err: tickets.ErrNotFound, Code: "ticket_not_found", Status: http.StatusNotFound},
+		control.ErrorCode{Err: tickets.ErrCycle, Code: "blocker_cycle", Status: http.StatusConflict},
+		control.ErrorCode{Err: tickets.ErrBlocked, Code: "ticket_blocked", Status: http.StatusConflict},
+		control.ErrorCode{Err: tickets.ErrInvalidTransition, Code: "invalid_transition", Status: http.StatusConflict},
+		control.ErrorCode{Err: tickets.ErrStatusChanged, Code: "status_changed", Status: http.StatusConflict},
+		control.ErrorCode{Err: tickets.ErrInvalid, Code: "ticket_invalid", Status: http.StatusBadRequest},
+		control.ErrorCode{Err: agentspec.ErrInvalid, Code: "spec_invalid", Status: http.StatusBadRequest},
+		control.ErrorCode{Err: ticketsvc.ErrAgentLive, Code: "agent_live", Status: http.StatusConflict},
+		control.ErrorCode{Err: ticketsvc.ErrBudget, Code: "budget_used_up", Status: http.StatusTooManyRequests},
+
+		// The agents' verbs and messaging.
+		control.ErrorCode{Err: agents.ErrUnknownTarget, Code: "unknown_target", Status: http.StatusNotFound},
+		control.ErrorCode{Err: agents.ErrNoLiveAgent, Code: "no_live_agent", Status: http.StatusNotFound},
+		control.ErrorCode{Err: agents.ErrLoopGuard, Code: "loop_guard", Status: http.StatusTooManyRequests},
+		control.ErrorCode{Err: agents.ErrUserOnly, Code: "user_only", Status: http.StatusForbidden},
+		control.ErrorCode{Err: agents.ErrNotYourTicket, Code: "not_your_ticket", Status: http.StatusForbidden},
+		control.ErrorCode{Err: agents.ErrHasAutoMerge, Code: "has_auto_merge", Status: http.StatusConflict},
+		control.ErrorCode{Err: agents.ErrTicketEnded, Code: "ticket_ended", Status: http.StatusConflict},
+		control.ErrorCode{Err: agents.ErrNotInDiscussion, Code: "not_in_discussion", Status: http.StatusConflict},
+		control.ErrorCode{Err: agents.ErrCantFinish, Code: "cant_finish", Status: http.StatusConflict},
+
+		// Attach.
+		control.ErrorCode{Err: agents.ErrNotAttached, Code: "not_attached", Status: http.StatusConflict},
+		control.ErrorCode{Err: agents.ErrNoHandOver, Code: "no_hand_over", Status: http.StatusConflict},
+		control.ErrorCode{Err: errNotTheTUI, Code: "not_the_tui", Status: http.StatusBadRequest},
+		control.ErrorCode{Err: state.ErrEnded, Code: "agent_ended", Status: http.StatusConflict},
+		control.ErrorCode{Err: state.ErrConflict, Code: "conflict", Status: http.StatusConflict},
+
+		// Observing and worktrees.
+		control.ErrorCode{Err: errNoAgent, Code: "no_agent", Status: http.StatusNotFound},
+		control.ErrorCode{Err: transcript.ErrNotFound, Code: "no_transcript", Status: http.StatusNotFound},
+		control.ErrorCode{Err: agents.ErrWorktreesInUse, Code: "worktrees_in_use", Status: http.StatusConflict},
+		control.ErrorCode{Err: agents.ErrNoWorktrees, Code: "no_worktrees", Status: http.StatusNotFound},
+
+		// The TUI hook relay.
+		control.ErrorCode{Err: errNoHookRoute, Code: "no_hook_route", Status: http.StatusNotFound},
+		control.ErrorCode{Err: errNotYourSession, Code: "not_your_session", Status: http.StatusForbidden},
+		control.ErrorCode{Err: errHubClosed, Code: "hook_hub_closed", Status: http.StatusServiceUnavailable},
+	)
+})

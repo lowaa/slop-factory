@@ -5,13 +5,14 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 )
 
 // EventAskReminded is the user reminded of an ask still open
 // agents.ask_reminder_after after it was asked.
-const EventAskReminded = "ask.reminded"
+const EventAskReminded = string(api.EventAskReminded)
 
 // remindAsks reminds the user, once per ask, of each ask still open
 // agents.ask_reminder_after after it was asked. waiting_user isn't stalled,
@@ -45,6 +46,6 @@ func (m *Manager) remindAsks(ctx context.Context) {
 		}
 		m.event(ctx, EventAskReminded, agent, ticket, map[string]int64{"ask": ask.ID})
 		// What `inbox --follow` wakes on.
-		m.event(ctx, EventUserTold, agent, ticket, map[string]string{"body": body})
+		m.event(ctx, EventUserTold, agent, ticket, &api.UserToldPayload{Body: body})
 	}
 }

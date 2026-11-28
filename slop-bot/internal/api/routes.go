@@ -1,0 +1,86 @@
+package api
+
+import (
+	"net/http"
+	"time"
+)
+
+// waitsOnAnAgent bounds the calls that wait for an agent to resume: a
+// resume is a start, which the daemon itself allows two minutes.
+const waitsOnAnAgent = 5 * time.Minute
+
+// The daemon's routes. Each is declared once here: the daemon serves it with
+// control.Handle and the CLI calls it with control.Call, so a route's path,
+// method, body types and policy can't drift apart.
+var (
+	HealthRoute = Route[None, Health]{Method: http.MethodGet, Pattern: "/v1/health"}
+
+	// Messaging. The inbox is read, then acknowledged: a reader that loses
+	// the answer reads the same messages again rather than losing them.
+	TellRoute     = Route[Tell, Told]{Method: http.MethodPost, Pattern: "/v1/tell"}
+	InboxRoute    = Route[None, []Message]{Method: http.MethodGet, Pattern: "/v1/inbox"}
+	InboxAckRoute = Route[InboxAck, InboxAcked]{Method: http.MethodPost, Pattern: "/v1/inbox/ack"}
+	// InboxLogRoute is the message history: ?target=<agent> narrows it.
+	InboxLogRoute = Route[None, []Message]{Method: http.MethodGet, Pattern: "/v1/inbox/log", Who: UserOnly}
+
+	// The agents' verbs: each acts on the calling agent's own ticket.
+	AskRoute          = Route[Ask, Ask]{Method: http.MethodPost, Pattern: "/v1/ask", Who: AgentOnly}
+	DiscussRoute      = Route[Discuss, OK]{Method: http.MethodPost, Pattern: "/v1/discuss", Who: AgentOnly}
+	ReadyToMergeRoute = Route[ReadyToMerge, OK]{Method: http.MethodPost, Pattern: "/v1/ready-to-merge", Who: AgentOnly}
+	DoneRoute         = Route[Done, OK]{Method: http.MethodPost, Pattern: "/v1/done", Who: AgentOnly}
+	NoteRoute         = Route[Note, OK]{Method: http.MethodPost, Pattern: "/v1/status/note", Who: AgentOnly}
+
+	// The user's review streams: what agents ask, and the tickets waiting on
+	// a decision. Agents' questions are theirs and the user's.
+	AsksRoute        = Route[None, []Ask]{Method: http.MethodGet, Pattern: "/v1/asks", Who: UserOnly}
+	DiscussionsRoute = Route[None, []Ticket]{Method: http.MethodGet, Pattern: "/v1/discussions", Who: UserOnly}
+	ResolveRoute     = Route[Resolve, OK]{Method: http.MethodPost, Pattern: "/v1/discussions/{ticket}/resolve", Who: UserOnly}
+
+	StatusRoute      = Route[None, Status]{Method: http.MethodGet, Pattern: "/v1/status"}
+	AutonomyRoute    = Route[None, Autonomy]{Method: http.MethodGet, Pattern: "/v1/autonomy"}
+	SetAutonomyRoute = Route[Autonomy, Autonomy]{Method: http.MethodPost, Pattern: "/v1/autonomy", Who: UserOnly}
+
+	// EventsRoute streams the event log from ?after=<seq> (or "now"), and
+	// with ?follow keeps it open. An agent sees other agents' events
+	// redacted.
+	EventsRoute = Route[None, Event]{Method: http.MethodGet, Pattern: "/v1/events", Stream: true}
+
+	// TranscriptRoute streams an agent's transcript: ?tail=N, ?since=<RFC
+	// 3339>, ?full (untruncated), ?follow, and ?after=<pos> to resume a
+	// follow. The target is an agent id, or a ticket id for its latest agent.
+	TranscriptRoute = Route[None, TranscriptEntry]{Method: http.MethodGet, Pattern: "/v1/transcript/{target}", Who: UserOnly, Stream: true}
+	// WatchRoute streams an agent's conversation events, from now, or from
+	// ?after=<seq> to resume; the first is always WatchStarted.
+	WatchRoute = Route[None, Event]{Method: http.MethodGet, Pattern: "/v1/watch/{target}", Who: UserOnly, Stream: true}
+
+	// PreToolRoute is the merge guard's verdict on one of the calling
+	// agent's tool calls, asked by `slop-bot hook pre-tool`.
+	PreToolRoute = Route[PreTool, PreToolVerdict]{Method: http.MethodPost, Pattern: "/v1/guard/pre-tool"}
+	// HookTUIRoute is one hook a TUI harness ran in an agent's session,
+	// relayed by `slop-bot hook tui` with the agent's token.
+	HookTUIRoute = Route[HookTUI, HookTUIReply]{Method: http.MethodPost, Pattern: "/v1/hooks/tui", Who: AgentOnly}
+
+	// Attach. {agent} is an agent id, or a ticket id for its live agent.
+	// AttachRoute streams frames for as long as the attach lasts: the open
+	// connection is the lease.
+	AttachRoute   = Route[AttachRequest, AttachFrame]{Method: http.MethodPost, Pattern: "/v1/agents/{agent}/attach", Who: UserOnly, Stream: true}
+	LaunchedRoute = Route[Launched, OK]{Method: http.MethodPost, Pattern: "/v1/agents/{agent}/attach/launched", Who: UserOnly}
+	HandBackRoute = Route[HandBack, HandedBack]{Method: http.MethodPost, Pattern: "/v1/agents/{agent}/handback", Who: UserOnly, Timeout: waitsOnAnAgent}
+	DetachRoute   = Route[None, HandedBack]{Method: http.MethodPost, Pattern: "/v1/agents/{agent}/detach", Who: UserOnly, Timeout: waitsOnAnAgent}
+
+	// Worktrees: listing them, and cleaning up one ticket's (which runs git
+	// in each).
+	WorktreesRoute      = Route[None, []Worktree]{Method: http.MethodGet, Pattern: "/v1/worktrees", Who: UserOnly}
+	CleanWorktreesRoute = Route[CleanWorktrees, []CleanedWorktree]{Method: http.MethodPost, Pattern: "/v1/worktrees/{ticket}/clean", Who: UserOnly, Timeout: waitsOnAnAgent}
+
+	// Tickets: the ticket rules tell the user and agents apart themselves.
+	// ListTicketsRoute takes ?status=a,b and ?assignee=<id|me>.
+	CreateTicketRoute  = Route[NewTicket, Ticket]{Method: http.MethodPost, Pattern: "/v1/tickets", Status: http.StatusCreated}
+	ListTicketsRoute   = Route[None, []Ticket]{Method: http.MethodGet, Pattern: "/v1/tickets"}
+	GetTicketRoute     = Route[None, Ticket]{Method: http.MethodGet, Pattern: "/v1/tickets/{id}"}
+	UpdateTicketRoute  = Route[TicketChange, Ticket]{Method: http.MethodPatch, Pattern: "/v1/tickets/{id}"}
+	AssignRoute        = Route[Assign, Ticket]{Method: http.MethodPost, Pattern: "/v1/tickets/{id}/assign"}
+	CommentRoute       = Route[NewComment, Comment]{Method: http.MethodPost, Pattern: "/v1/tickets/{id}/comments", Status: http.StatusCreated}
+	AddBlockerRoute    = Route[NewBlocker, BlockerChange]{Method: http.MethodPost, Pattern: "/v1/tickets/{id}/blockers"}
+	RemoveBlockerRoute = Route[None, BlockerChange]{Method: http.MethodDelete, Pattern: "/v1/tickets/{id}/blockers/{blocker}"}
+)

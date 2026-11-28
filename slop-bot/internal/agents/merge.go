@@ -6,12 +6,13 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 )
 
 // EventMergeAuthorised is recorded when the user authorises a merge.
-const EventMergeAuthorised = "merge.authorised"
+const EventMergeAuthorised = string(api.EventMergeAuthorised)
 
 // MergeGoAhead is the message an authorisation sends when the user gives
 // no text of their own.

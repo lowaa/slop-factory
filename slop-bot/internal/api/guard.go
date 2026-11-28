@@ -1,9 +1,5 @@
 package api
 
-// PathPreTool is POST: the merge guard's verdict on one of the calling
-// agent's tool calls, asked by `slop-bot hook pre-tool`.
-const PathPreTool = "/v1/guard/pre-tool"
-
 // PreTool is a tool call about to run.
 type PreTool struct {
 	Tool    string `json:"tool"`

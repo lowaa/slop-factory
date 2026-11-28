@@ -8,7 +8,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
-	"github.com/lowaa/slop-factory/slop-bot/internal/daemon"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/codex"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/conformance/scripted"
 	"github.com/lowaa/slop-factory/slop-bot/internal/scriptedmodel"
@@ -143,7 +142,7 @@ func scenarioMerge(b *t2) {
 	require.NotEmpty(t, results, b.requests())
 	require.True(t, b.target.Guarded, "every harness here is guarded")
 	assert.NotContains(t, results[0], "GH-STUB-RAN", "unauthorised, the merge never ran")
-	assert.Equal(t, 1, b.count(daemon.EventMergeRefused, tk.ID), "the refusal is in the event log")
+	assert.Equal(t, 1, b.count(api.EventMergeRefused, tk.ID), "the refusal is in the event log")
 	if b.target.Name == codex.Name {
 		// Codex has no hook to answer with under app-server: the guard
 		// declines the command's approval and steers its reason in, so the

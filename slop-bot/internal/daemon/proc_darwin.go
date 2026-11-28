@@ -1,0 +1,45 @@
+//go:build darwin
+
+package daemon
+
+import (
+	"fmt"
+	"syscall"
+
+	"golang.org/x/sys/unix"
+)
+
+// startedProcess is a pid and the time its process started: macOS has no
+// pidfd, but a process that reuses the pid started later.
+type startedProcess struct {
+	pid     int
+	started unix.Timeval
+}
+
+func pinChild(pid, parent int) (tuiProcess, error) {
+	k, err := unix.SysctlKinfoProc("kern.proc.pid", pid)
+	if err != nil || k.Proc.P_pid != int32(pid) {
+		return nil, fmt.Errorf("%w: pid %d: no such process", errNotTheTUI, pid)
+	}
+	if int(k.Eproc.Ppid) != parent {
+		return nil, fmt.Errorf("%w: pid %d: its parent is %d", errNotTheTUI, pid, k.Eproc.Ppid)
+	}
+	return &startedProcess{pid: pid, started: k.Proc.P_starttime}, nil
+}
+
+// same reports whether pid is still the process pinned.
+func (p *startedProcess) same() bool {
+	k, err := unix.SysctlKinfoProc("kern.proc.pid", p.pid)
+	return err == nil && k.Proc.P_pid == int32(p.pid) && k.Proc.P_starttime == p.started
+}
+
+func (p *startedProcess) signal(sig syscall.Signal) error {
+	if !p.same() {
+		return syscall.ESRCH
+	}
+	return syscall.Kill(p.pid, sig)
+}
+
+func (p *startedProcess) alive() bool { return p.signal(0) == nil }
+
+func (p *startedProcess) close() error { return nil }
