@@ -200,7 +200,7 @@ func TestARefusalIsDeclinedOnceItsReasonIsIn(t *testing.T) {
 			_, err := f.c.Decode([]byte(`{"method":"turn/started","params":{"threadId":"`+thread+`","turn":{"id":"t","items":[],"status":"inProgress"}}}`), f.w)
 			require.NoError(t, err)
 			sent := len(f.p.sent)
-			_, err = f.c.Decode(approvalLine(t, 4, thread, "t"), f.w)
+			_, err = f.decode(approvalLine(t, 4, thread, "t"))
 			require.NoError(t, err)
 			require.Len(t, f.p.sent[sent:], 1, "the reason, and no decline yet")
 			steer := f.p.sent[sent]
