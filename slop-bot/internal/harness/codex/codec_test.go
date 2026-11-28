@@ -29,8 +29,10 @@ type peer struct {
 	sent []message
 	// ids are the id of the last request of each method.
 	ids map[string]json.RawMessage
-	// broken fails every write, as a pipe to an exited process does.
+	// broken fails every write, as a pipe to an exited process does;
+	// refuse fails only the writes of that method.
 	broken bool
+	refuse string
 }
 
 func (p *peer) Write(b []byte) (int, error) {
@@ -40,6 +42,9 @@ func (p *peer) Write(b []byte) (int, error) {
 	for _, line := range bytes.Split(bytes.TrimRight(b, "\n"), []byte("\n")) {
 		var m message
 		require.NoError(p.t, json.Unmarshal(line, &m))
+		if p.refuse != "" && m.Method == p.refuse {
+			return 0, errors.New("broken pipe")
+		}
 		p.sent = append(p.sent, m)
 		if m.Method != "" && m.ID != nil {
 			p.ids[m.Method] = m.ID
@@ -412,6 +417,24 @@ func TestAMessageAfterAnInterruptStartsTheNextTurn(t *testing.T) {
 	f.p.last(protocol.MethodTurnStart, &turn)
 	assert.Equal(t, "do this instead", turn.Input[0].Text)
 	assert.Equal(t, protocol.MethodTurnStart, f.p.methods()[len(f.p.sent)-1])
+}
+
+// A message queued behind an interrupt is the core's to keep if Codex exits
+// before the turn it waits for: state.db has it delivered.
+func TestAMessageQueuedBehindAnInterruptIsUndelivered(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	f.open()
+	f.send("sleep")
+	pl := newPlayer(t, f.p, "turn_interrupted")
+	pl.decode(f.c, f.w, itemStarted(protocol.ThreadItemTypeCommandExecution))
+	require.NoError(t, f.c.Interrupt(context.Background(), f.w))
+	queued := &harness.Message{Text: "do this instead", IDs: []int64{3}}
+	require.NoError(t, f.c.Send(context.Background(), f.w, queued, false))
+	assert.Equal(t, []*harness.Message{queued}, f.c.Undelivered())
+
+	pl.decode(f.c, f.w, method(protocol.MethodTurnCompleted))
+	assert.Empty(t, f.c.Undelivered(), "its turn/start went out")
 }
 
 func TestAnInterruptForARefusedTurnStartIsDropped(t *testing.T) {

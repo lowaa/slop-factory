@@ -14,6 +14,16 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
 )
 
+// realTempDir is t.TempDir with symlinks resolved, as the worktree manager
+// and git name its paths: on macOS the temp dir is under /var, a link to
+// /private/var.
+func realTempDir(t *testing.T) string {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	return dir
+}
+
 // gitRepo makes a repo with one commit, for the daemon's real worktree
 // manager to make worktrees of.
 func gitRepo(t *testing.T, dir string) {
@@ -32,7 +42,7 @@ func gitRepo(t *testing.T, dir string) {
 // real daemon and git: the listing is Cleanup's own verdict.
 func TestKeptWorktreesAreListedAndCleanedThroughTheCLI(t *testing.T) {
 	t.Parallel()
-	home := t.TempDir()
+	home := realTempDir(t)
 	repo, ws := filepath.Join(home, "src", "app"), filepath.Join(home, "ws")
 	gitRepo(t, repo)
 	e := newE2EWithConfig(t, "user: ada\nharnesses: {claude-code: {}}\nworkspace_dir: "+ws+"\nrepos: [{name: app, path: "+repo+"}]\n")
@@ -83,7 +93,7 @@ func TestKeptWorktreesAreListedAndCleanedThroughTheCLI(t *testing.T) {
 // worktree, which Cleanup keeps.
 func endedWithWork(t *testing.T) (e *e2e, ticket, wt string) {
 	t.Helper()
-	home := t.TempDir()
+	home := realTempDir(t)
 	repo, ws := filepath.Join(home, "src", "app"), filepath.Join(home, "ws")
 	gitRepo(t, repo)
 	e = newE2EWithConfig(t, "user: ada\nharnesses: {claude-code: {}}\nworkspace_dir: "+ws+"\nrepos: [{name: app, path: "+repo+"}]\n")

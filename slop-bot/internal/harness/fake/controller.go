@@ -22,6 +22,10 @@ type Controller struct {
 
 	mu    sync.Mutex
 	conns []net.Conn
+	// shut is set, under mu, once Close has closed conns: a fake accepted
+	// just before the listener closed is registered after that sweep, and
+	// must be closed at once or its reader (and Close) waits on it for ever.
+	shut bool
 	// closed ends readers stuck handing on reports nobody reads.
 	closed    chan struct{}
 	closeOnce sync.Once
@@ -56,9 +60,9 @@ func (c *Controller) accept() {
 		if err != nil {
 			return
 		}
-		c.mu.Lock()
-		c.conns = append(c.conns, conn)
-		c.mu.Unlock()
+		if !c.track(conn) {
+			return
+		}
 		s := &Session{conn: conn, enc: json.NewEncoder(conn), reports: make(chan Report, 64), acks: make(chan Report, 1)}
 		c.wg.Add(1)
 		go func() {
@@ -66,6 +70,19 @@ func (c *Controller) accept() {
 			s.readReports(c.sessions, c.closed)
 		}()
 	}
+}
+
+// track registers conn for Close to disconnect, or closes it and reports
+// false when Close already has.
+func (c *Controller) track(conn net.Conn) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.shut {
+		_ = conn.Close()
+		return false
+	}
+	c.conns = append(c.conns, conn)
+	return true
 }
 
 // Next waits for the next fake to start.
@@ -85,6 +102,7 @@ func (c *Controller) Close() error {
 		err := c.l.Close()
 		close(c.closed)
 		c.mu.Lock()
+		c.shut = true
 		for _, conn := range c.conns {
 			_ = conn.Close()
 		}

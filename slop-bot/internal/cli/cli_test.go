@@ -38,6 +38,11 @@ type harness struct {
 	clock      clock.Clock
 	tuiGrace   time.Duration
 	tmuxSocket string
+	// stopTimeout shortens the daemon's shutdown bound; wantExit is the
+	// exit code startDaemon's stop expects: 0, a clean shutdown, unless a
+	// test makes it otherwise.
+	stopTimeout time.Duration
+	wantExit    int
 }
 
 // fixed is a builder of one harness made beforehand.
@@ -130,7 +135,7 @@ func startDaemon(t *testing.T, h *harness) (stop func()) {
 	ready := make(chan *daemon.Daemon, 1)
 	daemonDeps := *h.deps
 	daemonDeps.newDaemon = func(o *daemon.Options) (*daemon.Daemon, error) {
-		o.Harnesses, o.TUIGrace, o.TmuxSocket = h.builders, h.tuiGrace, h.tmuxSocket
+		o.Harnesses, o.TUIGrace, o.TmuxSocket, o.StopTimeout = h.builders, h.tuiGrace, h.tmuxSocket, h.stopTimeout
 		if h.clock != nil {
 			o.Clock = h.clock
 		}
@@ -159,10 +164,11 @@ func startDaemon(t *testing.T, h *harness) (stop func()) {
 		require.FailNowf(t, "daemon exited", "code %d: %s", code, daemonDeps.Stderr)
 	}
 	var once sync.Once
+	want := h.wantExit
 	stop = func() {
 		once.Do(func() {
 			cancel()
-			assert.Equal(t, 0, <-done, "daemon: %s", daemonDeps.Stderr)
+			assert.Equal(t, want, <-done, "daemon: %s", daemonDeps.Stderr)
 		})
 	}
 	t.Cleanup(stop)

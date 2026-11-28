@@ -22,6 +22,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
+	"github.com/lowaa/slop-factory/slop-bot/internal/shutdown"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/tickets"
 	"github.com/lowaa/slop-factory/slop-bot/internal/transcript"
@@ -142,6 +143,16 @@ type Manager struct {
 	done chan struct{}
 	// swept is closed when the lease sweeper has stopped.
 	swept chan struct{}
+	// stopped is closed when the first Stop returns, with its result in
+	// stopErr.
+	stopped chan struct{}
+	stopErr error
+	// fenced is set, under mu, as the drain takes its final look at the
+	// runners: from then on adopt refuses (see adopt).
+	fenced bool
+	// exited is closed once everything Stop stopped has really gone (see
+	// Exited).
+	exited chan struct{}
 }
 
 // New makes a Manager; nothing runs until Start.
@@ -167,6 +178,8 @@ func New(opts *Options) (*Manager, error) {
 		stop:         make(chan struct{}),
 		done:         make(chan struct{}),
 		swept:        make(chan struct{}),
+		stopped:      make(chan struct{}),
+		exited:       make(chan struct{}),
 	}, nil
 }
 
@@ -191,13 +204,20 @@ func (m *Manager) Start(ctx context.Context) error {
 
 // Stop drains: each agent finishes its current turn and stops, so it can be
 // resumed by id when the daemon starts again. Starts in flight are
-// abandoned. ctx bounds the wait: past it, agents are killed and Stop
-// returns ctx's error without waiting for the rest.
+// abandoned. ctx bounds the wait: past it, the agents are forced to stop
+// rather than waited for, and what is still settling gets ForceStopGrace
+// more; Stop returns ctx's error, and names what didn't finish. A second
+// Stop waits for the first, within its own ctx, and returns its result.
 func (m *Manager) Stop(ctx context.Context) error {
 	m.mu.Lock()
 	if m.stopping {
 		m.mu.Unlock()
-		return nil
+		// Not nil while the first still drains: the daemon would close the
+		// databases under it.
+		if err := waitCtx(ctx, m.stopped); err != nil {
+			return err
+		}
+		return m.stopErr
 	}
 	m.stopping = true
 	// Marked now, so a turn that ends from here on starts nothing new;
@@ -208,34 +228,106 @@ func (m *Manager) Stop(ctx context.Context) error {
 		r.mu.Unlock()
 	}
 	m.mu.Unlock()
+	m.stopErr = m.drain(ctx)
+	close(m.stopped)
+	return m.stopErr
+}
+
+func (m *Manager) drain(ctx context.Context) error {
 	close(m.stop)
 	m.cancelBase()
-	if err := waitCtx(ctx, m.done); err != nil {
-		return err
+	// Past ctx, what is still settling gets ForceStopGrace more: starts
+	// were cancelled with the base context and give up fast, and an ended
+	// agent's cleanup writes to the stores the daemon closes next.
+	grace, cancelGrace := m.graceAfter(ctx)
+	defer cancelGrace()
+	// A wait cut short by ctx doesn't skip the agents: they are still
+	// stopped below, and with ctx done that forces them, rather than
+	// leaving harnesses running once the daemon has gone.
+	err := waitCtx(ctx, m.done)
+	var late []error
+	// The sweeper is waited for whatever the scheduler did: it writes to
+	// state.db, and its sweep in flight ends with the base context.
+	if werr := waitCtx(grace, m.swept); werr != nil {
+		late = append(late, fmt.Errorf("agents: the lease sweeper still running: %w", werr))
 	}
-	if err := waitCtx(ctx, m.swept); err != nil {
-		return err
-	}
-	if err := waitGroup(ctx, &m.starts); err != nil {
-		return err
+	if werr := waitGroup(grace, &m.starts); werr != nil {
+		late = append(late, fmt.Errorf("agents: starts still in flight: %w", werr))
 	}
 	// Only now is the set of runners final: a start that was in flight has
-	// adopted its runner, or given up.
+	// adopted its runner, or given up, and the fence keeps one still going
+	// past the grace from adopting one after this look.
 	m.mu.Lock()
+	m.fenced = true
 	runners := make([]*runner, 0, len(m.runners))
 	for _, r := range m.runners {
 		runners = append(runners, r)
 	}
 	m.mu.Unlock()
+	go m.watchExit(runners)
+	// Each shutdown is bounded (by ctx, then ForceStopGrace), so this is.
+	errs := make([]error, len(runners))
 	var wg sync.WaitGroup
-	for _, r := range runners {
-		wg.Go(func() { r.shutdown(ctx) })
+	for i, r := range runners {
+		wg.Go(func() { errs[i] = r.shutdown(ctx) })
 	}
 	wg.Wait()
 	// An agent that finished during the drain is cleaned up before the
 	// daemon closes the databases under it.
-	return waitGroup(ctx, &m.ends)
+	if werr := waitGroup(grace, &m.ends); werr != nil {
+		late = append(late, fmt.Errorf("agents: ended agents still being cleaned up: %w", werr))
+	}
+	if err == nil {
+		// The deadline passed as the agents stopped: some were forced.
+		err = ctx.Err()
+	}
+	return errors.Join(append(append([]error{err}, errs...), late...)...)
 }
+
+// Exited is closed once everything Stop stopped has really gone: the
+// scheduler, the sweeper, every start, runner and cleanup. Stop gives up on
+// them at its deadline and grace, and says so; the daemon waits on this
+// (lifecycle.Exiter) before closing the stores they write to.
+func (m *Manager) Exited() <-chan struct{} { return m.exited }
+
+// watchExit closes exited once the drain's runners and everything else it
+// waited on have gone, however long after Stop that is. Starts are waited
+// for before runners: the fence keeps a late one from adding one.
+func (m *Manager) watchExit(runners []*runner) {
+	<-m.done
+	<-m.swept
+	m.starts.Wait()
+	for _, r := range runners {
+		<-r.exited
+	}
+	m.ends.Wait()
+	close(m.exited)
+}
+
+// graceAfter is a context that ends ForceStopGrace after ctx does, on the
+// injected clock: the last bound on what the drain still waits for.
+func (m *Manager) graceAfter(ctx context.Context) (context.Context, context.CancelFunc) {
+	grace, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	go func() {
+		select {
+		case <-ctx.Done():
+		case <-grace.Done():
+			return
+		}
+		select {
+		case <-m.opts.Clock.After(ForceStopGrace):
+			cancel()
+		case <-grace.Done():
+		}
+	}()
+	return grace, cancel
+}
+
+// ForceStopGrace bounds the wait for a conversation forced to stop once the
+// drain's deadline has passed, and for starts and cleanups still settling:
+// what still hasn't finished is reported, not waited on for ever. It is
+// part of the daemon's stop budget (shutdown).
+const ForceStopGrace = shutdown.Grace
 
 // startTimeout is Options.StartTimeout, defaulted.
 func (m *Manager) startTimeout() time.Duration {
@@ -336,6 +428,12 @@ func (m *Manager) isStarting(ticket ident.TicketID) bool {
 }
 
 func waitCtx(ctx context.Context, done <-chan struct{}) error {
+	// Done first: with both ready, select picks at random.
+	select {
+	case <-done:
+		return nil
+	default:
+	}
 	select {
 	case <-done:
 		return nil

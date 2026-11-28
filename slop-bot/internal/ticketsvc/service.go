@@ -64,6 +64,9 @@ type Service struct {
 
 	budgetMu   sync.Mutex
 	budgetFull bool
+	// filing counts agent filings that have passed the budget check and
+	// not yet been created: the store's count can't see them.
+	filing int
 }
 
 // New makes a Service.
@@ -79,9 +82,13 @@ func (s *Service) Create(ctx context.Context, by ident.Principal, nt *tickets.Ne
 		if assign {
 			nt.Assignee = s.o.User
 		}
-	} else if err := s.agentFiling(ctx, nt); err != nil {
+		return s.o.Tickets.Create(ctx, by, nt)
+	}
+	filed, err := s.agentFiling(ctx, nt)
+	if err != nil {
 		return nil, err
 	}
+	defer filed()
 	return s.o.Tickets.Create(ctx, by, nt)
 }
 
@@ -89,29 +96,43 @@ func (s *Service) Create(ctx context.Context, by ident.Principal, nt *tickets.Ne
 // files: it counts against a budget that scales with the agent slots, and
 // it is assigned (and so worked) only when autonomy is on; otherwise it
 // waits, unassigned, in the review stream for the user.
-func (s *Service) agentFiling(ctx context.Context, nt *tickets.NewTicket) error {
+//
+// An admitted filing holds its budget place until filed is called, once
+// its create has returned: count and reservation are one step under
+// budgetMu, so filings at once can't overfill the budget. A filing just
+// created is counted twice until then, which can refuse another for that
+// moment, never admit one too many.
+func (s *Service) agentFiling(ctx context.Context, nt *tickets.NewTicket) (filed func(), err error) {
+	s.budgetMu.Lock()
 	n, err := s.o.Tickets.CountOutstandingAgentCreated(ctx)
 	if err != nil {
-		return err
+		s.budgetMu.Unlock()
+		return nil, err
 	}
-	budget := s.o.Config.AutonomyBudget()
-	s.budgetMu.Lock()
-	full := n >= budget
+	n += s.filing
+	full := n >= s.o.Config.AutonomyBudget()
 	tellNow := full && !s.budgetFull
 	s.budgetFull = full
+	if !full {
+		s.filing++
+	}
 	s.budgetMu.Unlock()
 	if tellNow && s.o.Teller != nil {
 		s.o.Teller.TellUser(ctx, fmt.Sprintf("agents have filed %d outstanding tickets, the budget (%d per agent slot): further filings are refused until some finish",
 			n, s.o.Config.Autonomy.TicketsPerAgent))
 	}
 	if full {
-		return ErrBudget
+		return nil, ErrBudget
 	}
 	nt.Assignee = ""
 	if s.o.Autonomy != nil && s.o.Autonomy.Autonomous(ctx) {
 		nt.Assignee = s.o.User
 	}
-	return nil
+	return func() {
+		s.budgetMu.Lock()
+		defer s.budgetMu.Unlock()
+		s.filing--
+	}, nil
 }
 
 // User resolves an assignee as given: Me is slop-bot's user.

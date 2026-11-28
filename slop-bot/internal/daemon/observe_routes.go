@@ -167,7 +167,13 @@ func (o *observeRoutes) transcript(r *control.Request, _ *api.None, out *control
 	return f.run(ctx)
 }
 
-func emit(s *control.Stream[api.TranscriptEntry], entries []api.TranscriptEntry) error {
+// entrySink is where a transcript's entries go: the route's stream.
+type entrySink interface {
+	Send(e *api.TranscriptEntry) error
+	Flush()
+}
+
+func emit(s entrySink, entries []api.TranscriptEntry) error {
 	for i := range entries {
 		if err := s.Send(&entries[i]); err != nil {
 			return err
@@ -185,7 +191,7 @@ type follower struct {
 	// sent counts the transcript's entries already read.
 	sent int
 	q    *transcriptQuery
-	out  *control.Stream[api.TranscriptEntry]
+	out  entrySink
 }
 
 // run re-reads the transcript as the agent's events come, until it ends:

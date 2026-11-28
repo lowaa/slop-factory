@@ -201,8 +201,7 @@ func (b *t2) config(t *testing.T, name, briefing string) string {
 func newRepo(t *testing.T) string {
 	t.Helper()
 	git := gitxtest.New(t)
-	root, err := filepath.EvalSymlinks(t.TempDir())
-	require.NoError(t, err)
+	root := realTempDir(t)
 	bare, repo := filepath.Join(root, "remote.git"), filepath.Join(root, "app")
 	run := func(dir string, args ...string) {
 		_, err := git.Run(context.Background(), dir, args...)

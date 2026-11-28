@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 	"sync"
 	"syscall"
@@ -216,7 +217,12 @@ func TestASecondAttachIsRefusedAndDetachEndsTheFirst(t *testing.T) {
 	tui, _ := e.tui(s.ID)
 
 	assert.Equal(t, 1, e.h.run(t, "attach", agent))
-	assert.Contains(t, e.h.err.String(), fmt.Sprintf("held by slop-bot attach (pid %d on /dev/pts/", term.cmd.Process.Pid))
+	// The holder names its terminal where /proc says which it is.
+	tty := "/dev/pts/"
+	if runtime.GOOS != "linux" {
+		tty = "a terminal"
+	}
+	assert.Contains(t, e.h.err.String(), fmt.Sprintf("held by slop-bot attach (pid %d on %s", term.cmd.Process.Pid, tty))
 
 	assert.Contains(t, e.h.ok(t, "detach", agent), "handed back: resumed")
 	_, err = tui.Await(e.ctx(), fake.RepUser)

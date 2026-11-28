@@ -2,6 +2,7 @@ package tuidriver_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"sync/atomic"
@@ -28,10 +29,38 @@ func TestAResumedConversationIsAdoptedWithItsID(t *testing.T) {
 	// The harness repeats the id it resumed, so no hook brings a new one.
 	resumed := r.launch(t, &ref)
 	require.NoError(t, resumed.Close())
-	adopted, err := r.Harness.AdoptAgent(r.ctx, "a1")
+	adopted, err := r.Harness.AdoptAgent(r.ctx, "a1", "")
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = adopted.Stop(context.Background(), true) })
 	assert.Equal(t, ref, adopted.Ref())
+}
+
+// A session whose id tag is missing (the tag write failed, and it is only
+// retried on a hook) is adopted with the id the caller has on record, and
+// its tag repaired; with no id from either, adoption fails rather than
+// hand back a conversation with none, which the caller would store over
+// the real one.
+func TestAnUntaggedSessionIsAdoptedWithTheKnownID(t *testing.T) {
+	t.Parallel()
+	r := start(t)
+	ref := r.conv.Ref()
+	require.NotEmpty(t, ref.ID)
+	require.NoError(t, r.conv.Close())
+	session := fake.SessionName("a1")
+	// The tuidriver's tag for the conversation id.
+	const tag = "slop-bot-conversation"
+	require.NoError(t, r.Host.SetTag(r.ctx, session, tag, ""))
+
+	_, err := r.Harness.AdoptAgent(r.ctx, "a1", "")
+	require.Error(t, err, "no id from the session or the caller")
+
+	adopted, err := r.Harness.AdoptAgent(r.ctx, "a1", ref.ID)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = adopted.Stop(context.Background(), true) })
+	assert.Equal(t, ref, adopted.Ref())
+	got, err := r.Host.Tag(r.ctx, session, tag)
+	require.NoError(t, err)
+	assert.Equal(t, ref.ID, got, "the tag is written again")
 }
 
 func TestStopDoesNotTypeWhileAPersonIsAttached(t *testing.T) {
@@ -62,7 +91,13 @@ type flakyHost struct {
 	fail      atomic.Int32
 	failed    chan struct{}
 	failPaste atomic.Int32
+	failTag   atomic.Bool
+	// holdTag, when set, holds the next tag write: it closes entered, then
+	// waits for release.
+	holdTag atomic.Pointer[heldTag]
 }
+
+type heldTag struct{ entered, release chan struct{} }
 
 func (h *flakyHost) Paste(ctx context.Context, session, text string) error {
 	if h.failPaste.Add(-1) >= 0 {
@@ -120,6 +155,94 @@ func (h *flakyHost) Status(ctx context.Context, session string) (*sessionhost.St
 		return nil, errors.New("fork/exec tmux: resource temporarily unavailable")
 	}
 	return h.Tmux.Status(ctx, session)
+}
+
+func (h *flakyHost) SetTag(ctx context.Context, session, name, value string) error {
+	if held := h.holdTag.Swap(nil); held != nil {
+		close(held.entered)
+		<-held.release
+	}
+	if h.failTag.Load() {
+		return errors.New("fork/exec tmux: resource temporarily unavailable")
+	}
+	return h.Tmux.SetTag(ctx, session, name, value)
+}
+
+// capturingHub is the rig's hub, keeping the handler a session is routed
+// to, so a test can deliver a hook as one in flight would: after Close.
+type capturingHub struct {
+	tuidriver.HookHub
+	handler atomic.Pointer[tuidriver.HookHandler]
+}
+
+func (h *capturingHub) Route(session string, handler tuidriver.HookHandler) (func(), error) {
+	h.handler.Store(&handler)
+	return h.HookHub.Route(session, handler)
+}
+
+// Close lets go of the session: a hook still in flight as it runs (one
+// retrying a tag write that failed, say) writes nothing to the session
+// afterwards. Here the late hook would retag a session a test, or the
+// next daemon, had already read the tag of.
+func TestNoHookWritesToTheSessionAfterClose(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	host := &flakyHost{Tmux: r.Host, failed: make(chan struct{}, 1)}
+	host.failTag.Store(true)
+	hub := &capturingHub{HookHub: r.Harness.Hub}
+	r.Harness.Host, r.Harness.Hub = host, hub
+	r.conv = r.launch(t, nil)
+	id := r.conv.Ref().ID
+	require.NotEmpty(t, id)
+	require.NoError(t, r.conv.Close())
+	host.failTag.Store(false)
+
+	payload, err := json.Marshal(&fake.HookPayload{ConversationID: id, Text: "late"})
+	require.NoError(t, err)
+	_, _ = (*hub.handler.Load())(r.ctx, fake.HookText, payload)
+
+	got, err := r.Host.Tag(r.ctx, fake.SessionName("a1"), "slop-bot-conversation")
+	require.NoError(t, err)
+	assert.Empty(t, got, "nothing is written to a session Close let go of")
+}
+
+// A hook that has taken held messages for its reply and is still
+// answering when the session dies may never get them to the harness: the
+// exit puts them back, Undelivered, for the next session.
+func TestMessagesAHookWasCarryingAtTheExitAreUndelivered(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	host := &flakyHost{Tmux: r.Host, failed: make(chan struct{}, 1)}
+	// Every tag write fails, so every hook retries it: where this one is
+	// held, after it has taken the message.
+	host.failTag.Store(true)
+	hub := &capturingHub{HookHub: r.Harness.Hub}
+	r.Harness.Host, r.Harness.Hub = host, hub
+	r.conv = r.launch(t, nil)
+	r.inTurn(t)
+	require.NoError(t, r.conv.Send(r.ctx, msg("carried")))
+
+	held := &heldTag{entered: make(chan struct{}), release: make(chan struct{})}
+	host.holdTag.Store(held)
+	payload, err := json.Marshal(&fake.HookPayload{ConversationID: r.conv.Ref().ID})
+	require.NoError(t, err)
+	answered := make(chan struct{})
+	go func() {
+		defer close(answered)
+		_, _ = (*hub.handler.Load())(r.ctx, fake.HookStep, payload)
+	}()
+	<-held.entered
+	require.NoError(t, r.Host.Kill(r.ctx, fake.SessionName("a1")))
+	next(r.ctx, t, r.conv, harness.Exited)
+
+	var texts []string
+	for _, m := range r.conv.Undelivered() {
+		texts = append(texts, m.Text)
+	}
+	assert.Equal(t, []string{"carried"}, texts)
+	close(held.release)
+	<-answered
+	assert.Len(t, r.conv.Undelivered(), 1, "the late answer doesn't take it back")
 }
 
 func TestATmuxFailureIsNotAnExit(t *testing.T) {

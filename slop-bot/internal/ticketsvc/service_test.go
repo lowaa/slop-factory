@@ -62,7 +62,27 @@ func (f *fakeTeller) count() int {
 	return len(f.told)
 }
 
+// hookedTickets runs a test's hook inside the next Create, so a second
+// filing can land between another's budget check and its create.
+type hookedTickets struct {
+	tickets.TicketingSystem
+	mu       sync.Mutex
+	inCreate func()
+}
+
+func (h *hookedTickets) Create(ctx context.Context, by ident.Principal, nt *tickets.NewTicket) (*tickets.Ticket, error) {
+	h.mu.Lock()
+	hook := h.inCreate
+	h.inCreate = nil
+	h.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
+	return h.TicketingSystem.Create(ctx, by, nt)
+}
+
 type rig struct {
+	store    *hookedTickets
 	svc      *ticketsvc.Service
 	live     *fakeLive
 	autonomy *fakeAutonomy
@@ -82,9 +102,9 @@ func newRig(t *testing.T) *rig {
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
-	r := &rig{live: &fakeLive{}, autonomy: &fakeAutonomy{}, teller: &fakeTeller{}}
+	r := &rig{store: &hookedTickets{TicketingSystem: store}, live: &fakeLive{}, autonomy: &fakeAutonomy{}, teller: &fakeTeller{}}
 	r.svc = ticketsvc.New(&ticketsvc.Options{
-		Tickets: store, Config: cfg, User: user, Live: r.live, Autonomy: r.autonomy, Teller: r.teller,
+		Tickets: r.store, Config: cfg, User: user, Live: r.live, Autonomy: r.autonomy, Teller: r.teller,
 	})
 	return r
 }
@@ -128,6 +148,48 @@ func TestAnAgentsFilingPastTheAutonomyBudgetIsRefused(t *testing.T) {
 	n, err := r.svc.Outstanding(context.Background())
 	require.NoError(t, err)
 	assert.Equal(t, 2, n, "the refused ticket was not filed")
+}
+
+// Two agents filing at once with one place left: both count before either
+// has created, so the count alone would let both through. The first is
+// held inside its create while the second files.
+func TestTwoFilingsRacingForTheLastBudgetPlaceGetOne(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	parent := r.userTicket(t, &tickets.NewTicket{Title: "parent"})
+	_, err := r.agentFiles(t, parent)
+	require.NoError(t, err)
+
+	entered, release := make(chan struct{}), make(chan struct{})
+	r.store.mu.Lock()
+	r.store.inCreate = func() { close(entered); <-release }
+	r.store.mu.Unlock()
+	first := make(chan error, 1)
+	go func() {
+		_, err := r.svc.Create(context.Background(), agentOf(parent), &tickets.NewTicket{Title: "two"}, false)
+		first <- err
+	}()
+	<-entered
+	_, err = r.agentFiles(t, parent)
+	assert.ErrorIs(t, err, ticketsvc.ErrBudget, "the place the first is filing into is taken")
+	close(release)
+	require.NoError(t, <-first)
+	n, err := r.svc.Outstanding(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, 2, n)
+}
+
+// A filing the store refuses gives its place back.
+func TestAFailedFilingGivesItsBudgetPlaceBack(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	parent := r.userTicket(t, &tickets.NewTicket{Title: "parent"})
+	_, err := r.svc.Create(context.Background(), agentOf(parent), &tickets.NewTicket{Title: ""}, false)
+	require.Error(t, err, "a ticket needs a title")
+	for range 2 {
+		_, err := r.agentFiles(t, parent)
+		require.NoError(t, err)
+	}
 }
 
 func TestAUsersFilingIsNotCountedAgainstTheBudget(t *testing.T) {
