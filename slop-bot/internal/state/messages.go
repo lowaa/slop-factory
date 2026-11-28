@@ -391,11 +391,11 @@ func (m *Messages) Log(ctx context.Context, q *LogQuery) ([]Message, error) {
 	return msgs, err
 }
 
-// CountBetween counts the messages either of a and b sent the other since
+// countBetween counts the messages either of a and b sent the other since
 // since: the loop guard's back-and-forth cap. System messages, slop-bot's
 // own notices about a party, aren't the party talking, so they don't count.
-func (m *Messages) CountBetween(ctx context.Context, a, b Party, since time.Time) (int64, error) {
-	n, err := m.db.NewSelect().Table("messages").
+func countBetween(ctx context.Context, db bun.IDB, a, b Party, since time.Time) (int64, error) {
+	n, err := db.NewSelect().Table("messages").
 		Where("((sender = ? AND recipient = ?) OR (sender = ? AND recipient = ?))", string(a), string(b), string(b), string(a)).
 		Where("kind <> ?", string(KindSystem)).Where("created_at >= ?", toMillis(since)).Count(ctx)
 	if err != nil {
@@ -404,16 +404,69 @@ func (m *Messages) CountBetween(ctx context.Context, a, b Party, since time.Time
 	return n, nil
 }
 
-// CountSentBy counts the messages from sent since since: the loop guard's
-// per-agent send rate. System messages don't count, as in CountBetween.
-func (m *Messages) CountSentBy(ctx context.Context, from Party, since time.Time) (int64, error) {
-	n, err := m.db.NewSelect().Table("messages").
+// countSentBy counts the messages from sent since since: the loop guard's
+// per-agent send rate. System messages don't count, as in countBetween.
+func countSentBy(ctx context.Context, db bun.IDB, from Party, since time.Time) (int64, error) {
+	n, err := db.NewSelect().Table("messages").
 		Where("sender = ?", string(from)).Where("kind <> ?", string(KindSystem)).
 		Where("created_at >= ?", toMillis(since)).Count(ctx)
 	if err != nil {
 		return 0, fmt.Errorf("state: counting messages from %s: %w", from, err)
 	}
 	return n, nil
+}
+
+// Guard is the loop guard's limits on one message: at most PairLimit
+// between its sender and recipient since PairSince (no pair limit when 0),
+// and at most SentLimit from its sender since SentSince.
+type Guard struct {
+	PairSince time.Time
+	PairLimit int64
+	SentSince time.Time
+	SentLimit int64
+}
+
+// ErrOverLimit is a message the loop guard refused.
+var ErrOverLimit = errors.New("state: over the loop guard's limits")
+
+// OverLimitError is a refused message's counts, as the guard saw them.
+type OverLimitError struct {
+	Pair, Sent int64
+}
+
+func (e *OverLimitError) Error() string {
+	return fmt.Sprintf("%v: %d between the pair, %d sent", ErrOverLimit, e.Pair, e.Sent)
+}
+
+func (e *OverLimitError) Unwrap() error { return ErrOverLimit }
+
+// EnqueueGuarded is Enqueue under g: it counts and queues in one write
+// transaction, so concurrent sends at the limit can't each see room. Past
+// a limit it queues nothing and returns an *OverLimitError.
+func (m *Messages) EnqueueGuarded(ctx context.Context, n *NewMessage, g *Guard) (*Message, error) {
+	if n.Kind == KindAsk || n.Kind == KindAnswer {
+		return nil, fmt.Errorf("state: an %s goes through Messages.Ask or Messages.Answer", n.Kind)
+	}
+	var msg *Message
+	err := m.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		var pair int64
+		if g.PairLimit > 0 {
+			var err error
+			if pair, err = countBetween(ctx, tx, n.From, n.To, g.PairSince); err != nil {
+				return err
+			}
+		}
+		sent, err := countSentBy(ctx, tx, n.From, g.SentSince)
+		if err != nil {
+			return err
+		}
+		if (g.PairLimit > 0 && pair >= g.PairLimit) || sent >= g.SentLimit {
+			return &OverLimitError{Pair: pair, Sent: sent}
+		}
+		msg, err = m.insert(ctx, tx, n)
+		return err
+	})
+	return msg, err
 }
 
 // OpenAsks returns the unanswered asks, oldest first: `slop-bot asks`.

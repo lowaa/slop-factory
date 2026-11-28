@@ -65,11 +65,6 @@ func (m *Manager) tell(ctx context.Context, req *tellReq) (*state.Message, error
 	if err != nil {
 		return nil, err
 	}
-	if !from.IsUser() {
-		if err := m.loopGuard(ctx, sender, state.AgentParty(a.ID)); err != nil {
-			return nil, err
-		}
-	}
 	msg, err := m.enqueueTell(ctx, req, a.ID)
 	if err != nil {
 		return nil, err
@@ -107,10 +102,14 @@ func (m *Manager) interrupt(ctx context.Context, r *runner) bool {
 
 // enqueueTell queues the tell for agent: as the answer to its open asks
 // when the user sends it to an agent that has some, mid-turn or waiting
-// (ask returns at once, so an answer can arrive before the turn ends).
+// (ask returns at once, so an answer can arrive before the turn ends). An
+// agent's tell goes under the loop guard.
 func (m *Manager) enqueueTell(ctx context.Context, req *tellReq, agent ident.AgentID) (*state.Message, error) {
 	n := &state.NewMessage{From: state.PartyOf(req.from), To: state.AgentParty(agent), Kind: state.KindTell, Body: req.text}
-	if req.from.IsUser() && req.answers {
+	if !req.from.IsUser() {
+		return m.enqueueGuarded(ctx, n)
+	}
+	if req.answers {
 		asks, err := m.opts.State.Messages.OpenAsksFrom(ctx, agent)
 		if err != nil {
 			return nil, err
@@ -128,13 +127,14 @@ func (m *Manager) enqueueTell(ctx context.Context, req *tellReq, agent ident.Age
 // limited like any of its messages: the user is the easiest party to
 // flood.
 func (m *Manager) tellTheUser(ctx context.Context, from ident.Principal, text string) (*state.Message, error) {
-	sender := state.PartyOf(from)
-	if !from.IsUser() {
-		if err := m.loopGuard(ctx, sender, state.UserParty); err != nil {
-			return nil, err
-		}
+	n := &state.NewMessage{From: state.PartyOf(from), To: state.UserParty, Kind: state.KindTell, Body: text}
+	var msg *state.Message
+	var err error
+	if from.IsUser() {
+		msg, err = m.opts.State.Messages.Enqueue(ctx, n)
+	} else {
+		msg, err = m.enqueueGuarded(ctx, n)
 	}
-	msg, err := m.opts.State.Messages.Enqueue(ctx, &state.NewMessage{From: sender, To: state.UserParty, Kind: state.KindTell, Body: text})
 	if err == nil {
 		m.event(ctx, EventQueued, from.Agent, "", map[string]string{"to": string(state.UserParty)})
 	}
@@ -184,24 +184,24 @@ func (m *Manager) resolveAgent(ctx context.Context, to string) (*state.Agent, er
 	return nil, fmt.Errorf("%w: %q", ErrUnknownTarget, to)
 }
 
-// loopGuard refuses an agent's message past the limits. The user hears of
-// it once per window per pair, not on every refused retry.
-func (m *Manager) loopGuard(ctx context.Context, from, to state.Party) error {
+// enqueueGuarded queues an agent's message n under the loop guard, which
+// counts and queues in one write so concurrent sends can't each see room.
+// Past the limits it is refused; the user hears of it once per window per
+// pair, not on every refused retry.
+func (m *Manager) enqueueGuarded(ctx context.Context, n *state.NewMessage) (*state.Message, error) {
 	now := m.opts.Clock.Now()
-	pair, err := m.opts.State.Messages.CountBetween(ctx, from, to, now.Add(-pairWindow))
-	if err != nil {
-		return err
-	}
-	sent, err := m.opts.State.Messages.CountSentBy(ctx, from, now.Add(-sendWindow))
-	if err != nil {
-		return err
-	}
+	g := &state.Guard{SentSince: now.Add(-sendWindow), SentLimit: sendLimit}
 	// The user answering isn't a ping-pong: only the send rate limits an
 	// agent's messages to them.
-	overPair := pair >= pairLimit && to != state.UserParty
-	if !overPair && sent < sendLimit {
-		return nil
+	if n.To != state.UserParty {
+		g.PairSince, g.PairLimit = now.Add(-pairWindow), pairLimit
 	}
+	msg, err := m.opts.State.Messages.EnqueueGuarded(ctx, n, g)
+	var over *state.OverLimitError
+	if !errors.As(err, &over) {
+		return msg, err
+	}
+	from, to := n.From, n.To
 	key := string(from) + ">" + string(to)
 	m.mu.Lock()
 	last, told := m.guardTold[key]
@@ -212,9 +212,9 @@ func (m *Manager) loopGuard(ctx context.Context, from, to state.Party) error {
 	m.mu.Unlock()
 	if notify {
 		m.tellUser(ctx, ident.AgentID(from), fmt.Sprintf("the loop guard stopped %s messaging %s: %d messages between them in %s, %d sent in %s",
-			from, to, pair, pairWindow, sent, sendWindow))
+			from, to, over.Pair, pairWindow, over.Sent, sendWindow))
 	}
-	return fmt.Errorf("%w: wait before messaging %s again", ErrLoopGuard, to)
+	return nil, fmt.Errorf("%w: wait before messaging %s again", ErrLoopGuard, to)
 }
 
 // deliverNow delivers r's pending messages if it can now: mid-turn where

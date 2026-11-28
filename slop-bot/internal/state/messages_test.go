@@ -2,6 +2,7 @@ package state_test
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 
@@ -267,6 +268,48 @@ func TestLoopGuardCounts(t *testing.T) {
 	n, err = f.Messages.CountSentBy(ctx, "a1", since)
 	require.NoError(t, err)
 	assert.EqualValues(t, 2, n)
+}
+
+// The loop guard's limits hold under concurrent sends: each send counts and
+// queues in one write, so sends racing at the limit can't each see room.
+func TestAGuardedEnqueueHoldsItsLimitsUnderConcurrentSends(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := context.Background()
+	const limit, senders = 5, 40
+	guard := &state.Guard{PairSince: t0, PairLimit: limit, SentSince: t0, SentLimit: 100}
+	errs := make(chan error, senders)
+	var wg sync.WaitGroup
+	for range senders {
+		wg.Go(func() {
+			_, err := f.Messages.EnqueueGuarded(ctx, tell("a1", "a2", "ping"), guard)
+			errs <- err
+		})
+	}
+	wg.Wait()
+	close(errs)
+	queued := 0
+	for err := range errs {
+		if err == nil {
+			queued++
+			continue
+		}
+		var over *state.OverLimitError
+		require.ErrorAs(t, err, &over)
+		assert.EqualValues(t, limit, over.Pair)
+	}
+	assert.Equal(t, limit, queued)
+	n, err := f.Messages.CountBetween(ctx, "a1", "a2", t0)
+	require.NoError(t, err)
+	assert.EqualValues(t, limit, n)
+
+	// The send rate alone, and no pair limit (an agent messaging the user).
+	_, err = f.Messages.EnqueueGuarded(ctx, tell("a3", state.UserParty, "hi"), &state.Guard{SentSince: t0, SentLimit: 1})
+	require.NoError(t, err)
+	_, err = f.Messages.EnqueueGuarded(ctx, tell("a3", state.UserParty, "hi again"), &state.Guard{SentSince: t0, SentLimit: 1})
+	var over *state.OverLimitError
+	require.ErrorAs(t, err, &over)
+	assert.EqualValues(t, 1, over.Sent)
 }
 
 func TestOnlyTheUserAnswers(t *testing.T) {
