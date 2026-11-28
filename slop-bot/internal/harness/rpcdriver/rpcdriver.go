@@ -3,6 +3,11 @@
 // process through agentproc, reads its stdout as newline-delimited messages,
 // and maps the harness's own protocol, through a per-harness Codec, onto
 // harness.Conversation.
+//
+// The kit owns the Conversation contract, so a codec needn't: it brackets
+// the turns a codec reports, queues the events and the writes so nothing
+// waits on the consumer or on the harness reading, refuses Send and
+// Interrupt once a Stop has begun, and checks the protocol for drift.
 package rpcdriver
 
 import (
@@ -203,7 +208,12 @@ type Codec interface {
 	// Interrupt asks the harness to stop the running turn.
 	Interrupt(ctx context.Context, w *Wire) error
 	// Decode turns one stdout line into events. It may write replies (an
-	// approval, a ping) through w.
+	// approval, a ping) through w, and report the harness's version and
+	// lines it doesn't know (Wire.HarnessVersion, Wire.Unknown). It reports
+	// the harness's turn starts and ends as they come: the kit drops a
+	// start inside a turn and an end outside one. A line's events are
+	// applied as one step, so an end and the next turn's start from one
+	// line never show the session settled.
 	Decode(line []byte, w *Wire) ([]harness.Event, error)
 }
 

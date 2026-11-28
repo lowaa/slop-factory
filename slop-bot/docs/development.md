@@ -194,10 +194,16 @@ only `harness.AIHarness` and `harness.Conversation`
      protocol: `Open` (the handshake, returning the conversation id), `Send`
      (a new turn, or a steer when `midTurn`), `Interrupt`, and `Decode`
      (one stdout line to `harness.Event`s: `Ready`, `TurnStarted`, tool and
-     text events, `TurnEnded` with an outcome, `LimitReport`). Give it the
-     `LaunchSpec` and, for hand-over, an `Attach` function returning the TUI
-     command that resumes the same conversation. `rpcdriver` runs the process
-     through `agentproc` and handles serialised writes, turn settling and exit.
+     text events, `TurnEnded` with an outcome, `LimitReport`; and, through
+     the `Wire`, the harness's version and any record kind it doesn't know).
+     Report the harness's turn starts and ends as they come: the kit
+     brackets them. Implement `Holder` if the codec keeps messages back
+     (they are requeued on exit), and `Oversizer` if a record it needs can
+     be over 32MiB. Give it the `LaunchSpec`, the tested version range, and,
+     for hand-over, an `Attach` function returning the TUI command that
+     resumes the same conversation. `rpcdriver` runs the process through
+     `agentproc` and owns the `Conversation` contract (`harness.go`): turn
+     bracketing, queued events and writes, the stopping state, and exit.
    - TUI: `tuidriver`. Write a `Profile`: the launch `Command`,
      `InstallHooks` (session-only, never the user's config), the submit and
      cancel keys, screen `Markers` as the fallback, `Quit`, and `ParseHook`
@@ -220,7 +226,11 @@ only `harness.AIHarness` and `harness.Conversation`
 4. **Run the conformance suite.** `conformance.Run(t, func(t) *Subject)`
    needs a `Subject` (the harness, a fresh `Workspace` per test, a
    `Puppet`, and a timeout). It covers start, an idle and a mid-turn
-   message, interrupt, stop idle and forced, resume, and a crash. Run it
+   message, interrupt (and one while idle), stop idle, waiting, forced and
+   with an ended context, resume, a crash (idle and mid-turn), Send and
+   Interrupt during a Stop and after the exit, concurrent mid-turn
+   messages, turn pairing, a consumer that isn't reading, and, for a
+   harness without `MidTurnSteer`, a mid-turn message as the next turn. Run it
    against the fake for the kit (`fake_test.go`), and for the real CLI
    through `conformance/scripted` (the puppet drives the scripted model).
    Give it a `scripted.Target` constructor in `conformance/scripted/targets.go`,

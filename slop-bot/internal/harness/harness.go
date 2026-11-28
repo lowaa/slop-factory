@@ -27,27 +27,45 @@ type AIHarness interface {
 }
 
 // Conversation is one live session, driven whichever way.
+//
+// Its contract holds whatever harness and driver are behind it; the driver
+// kits (rpcdriver, tuidriver) own it, so an implementation inherits it, and
+// the conformance suite checks it:
+//
+//   - Turns are bracketed: Events carries TurnStarted and TurnEnded in
+//     strict pairs, never two starts without an end between, never an end
+//     without its start, whatever the harness reports. An exit ends a turn
+//     without a TurnEnded: Exited says it.
+//   - Events never needs draining: no call (Stop, Close, Send) and no
+//     answer the driver owes the harness (an approval, a hook's reply)
+//     waits for the consumer. Events queue, in order, until read.
+//   - Stopping is a state: once Stop has begun, Send and Interrupt return
+//     ErrStopping with nothing sent, until a Stop gives up (ErrAttached);
+//     once the session has exited they return ErrExited. Stop after the
+//     exit returns nil.
 type Conversation interface {
 	// Ref is the harness's own id for the conversation, for resume.
 	Ref() ConversationRef
 	// Send delivers a user message: steered into the running turn where the
 	// driver can, otherwise at the next turn boundary. A message sent while
-	// idle starts a turn. A TUI driver may return ErrAttached (nothing was
-	// sent: send it later) or ErrUnsubmitted (part of it was typed: don't
-	// send it again).
+	// idle starts a turn. It doesn't wait for the harness to read it. A TUI
+	// driver may return ErrAttached (nothing was sent: send it later) or
+	// ErrUnsubmitted (part of it was typed: don't send it again).
 	Send(ctx context.Context, msg *Message) error
-	// Interrupt stops the running turn; the session stays usable.
+	// Interrupt stops the running turn; the session stays usable. Idle,
+	// there is nothing to stop, and it returns nil.
 	Interrupt(ctx context.Context) error
-	// Events is the structured stream: turns, tools, text, usage, exit.
-	// It closes after the session has exited, with Exited last; or, with no
-	// Exited, when its owner lets go of a session that lives on (a TUI
-	// driver's Close, at daemon shutdown, for a later Adopt).
+	// Events is the structured stream: turns, tools, text, usage, warnings,
+	// exit. It closes after the session has exited, with Exited last; or,
+	// with no Exited, when its owner lets go of a session that lives on (a
+	// TUI driver's Close, at daemon shutdown, for a later Adopt).
 	Events() <-chan Event
 	// Stop ends the session. Without force it waits for the running turn to
-	// settle first. It returns once the session is gone and resumable, or,
-	// without force, ErrAttached from a TUI driver that won't type its quit
-	// into a session a person is attached to: the session runs on, and the
-	// caller forces or waits.
+	// settle first, and for any that follows it without a Send. It returns
+	// once the session is gone and resumable, or, without force, ErrAttached
+	// from a TUI driver that won't type its quit into a session a person is
+	// attached to: the session runs on, and the caller forces or waits. With
+	// force, or once ctx has ended, the session is killed.
 	Stop(ctx context.Context, force bool) error
 	// AttachPlan says how a person takes this conversation over.
 	AttachPlan(ctx context.Context) (*AttachPlan, error)
