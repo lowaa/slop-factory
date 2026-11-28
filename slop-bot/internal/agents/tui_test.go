@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
+	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
@@ -87,7 +88,7 @@ func TestAPointerTheHarnessNeverTookStallsTheAgent(t *testing.T) {
 	// the agent would wait for ever.
 	f.await(agents.EventState, toState(state.StateStalled))
 	told := f.await(agents.EventUserTold, nil)
-	assert.Contains(t, string(told.Payload), "didn't take the pointer to its inbox")
+	assert.Contains(t, payloadOf[api.UserToldPayload](t, told).Body, "didn't take the pointer to its inbox")
 	assert.Equal(t, state.StatusDelivered, f.messageStatus(agent.Agent, "merge it"), "not typed twice")
 }
 

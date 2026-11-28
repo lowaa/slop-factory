@@ -222,6 +222,35 @@ func TestARestartedDaemonStillHoldsAHarnessAtItsLimit(t *testing.T) {
 	f.await(agents.EventHeld, heldFor(held.ID))
 }
 
+// Limits is listed by harness, then window, whatever order they were
+// reported in, so what a reader sees doesn't shuffle between calls.
+func TestLimitsAreListedByHarnessThenWindow(t *testing.T) {
+	t.Parallel()
+	f := newFixtureFor(t, "harnesses: {claude-code: {}, codex: {}}\n", []string{"claude-code", "codex"})
+	require.NoError(t, f.mgr.Stop(context.Background()))
+	for _, l := range []state.HarnessLimit{
+		{Harness: "codex", Window: "weekly"},
+		{Harness: "codex", Window: "five_hour"},
+		{Harness: "claude-code", Window: "seven_day"},
+		{Harness: "claude-code", Window: "five_hour"},
+		{Harness: "codex", Window: "daily"},
+	} {
+		require.NoError(t, f.state.Settings.SetHarnessLimit(context.Background(), &l))
+	}
+	f.mgr = f.newManager(&fakeHarness{h: &fake.Harness{}})
+	require.NoError(t, f.mgr.Start(context.Background()))
+	stopInCleanup(t, func() *agents.Manager { return f.mgr })
+
+	var got []string
+	for _, l := range f.mgr.Limits() {
+		got = append(got, l.Harness+"/"+l.Window)
+	}
+	assert.Equal(t, []string{
+		"claude-code" + "/five_hour", "claude-code" + "/seven_day",
+		"codex" + "/daily", "codex" + "/five_hour", "codex" + "/weekly",
+	}, got)
+}
+
 func TestAnEndedAgentsTranscriptIsRetained(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "")
@@ -266,7 +295,7 @@ func TestAMissingTranscriptIsToldNotRetained(t *testing.T) {
 		require.NoError(t, f.mgr.Done(f.ctx(), ident.AgentPrincipal(a.ID, tk.ID), "built"))
 	})
 	ev := f.await(agents.EventUserTold, func(e *state.Event) bool { return e.Agent == a.ID })
-	assert.Contains(t, string(ev.Payload), "transcript couldn't be kept")
+	assert.Contains(t, payloadOf[api.UserToldPayload](t, ev).Body, "transcript couldn't be kept")
 	f.await(agents.EventFinished, nil)
 	idx, err := f.state.Transcripts.ForAgent(context.Background(), a.ID)
 	require.NoError(t, err)

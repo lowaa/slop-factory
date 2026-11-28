@@ -2,13 +2,13 @@ package agents_test
 
 import (
 	"context"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
+	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/ident"
@@ -150,7 +150,7 @@ func TestReadyToMergeCommentsAndTellsTheUser(t *testing.T) {
 	told := f.await(agents.EventUserTold, nil)
 	f.await(agents.EventState, toState(state.StateWaitingMerge))
 	assert.Equal(t, "Ready to merge. https://example.test/pr/1", lastComment(f.ticket(tk.ID)))
-	assert.Contains(t, string(told.Payload), "is ready to merge (https://example.test/pr/1)")
+	assert.Contains(t, payloadOf[api.UserToldPayload](t, told).Body, "is ready to merge (https://example.test/pr/1)")
 }
 
 func TestReadyToMergeWithoutAPR(t *testing.T) {
@@ -249,7 +249,7 @@ func TestTheLoopGuardStopsAnAgentFloodingAnother(t *testing.T) {
 	}
 	_, err := f.mgr.Tell(ctx, a1, string(two.ID), "ping", false)
 	require.ErrorIs(t, err, agents.ErrLoopGuard)
-	told := f.await(agents.EventUserTold, func(e *state.Event) bool { return strings.Contains(string(e.Payload), "loop guard") })
+	told := f.await(agents.EventUserTold, toldContaining("loop guard"))
 	assert.Equal(t, a1.Agent, told.Agent, "the user is told which agent was stopped")
 
 	_, err = f.mgr.Tell(ctx, ident.UserPrincipal(), string(two.ID), "carry on", false)
@@ -261,5 +261,5 @@ func TestTellUserFromTheSystem(t *testing.T) {
 	f := newFixture(t, "")
 	f.mgr.TellUser(f.ctx(), "disk is full")
 	told := f.await(agents.EventUserTold, nil)
-	assert.Contains(t, string(told.Payload), "disk is full")
+	assert.Equal(t, "disk is full", payloadOf[api.UserToldPayload](t, told).Body)
 }

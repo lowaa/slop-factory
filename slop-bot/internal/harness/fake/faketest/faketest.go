@@ -25,9 +25,13 @@ import (
 	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
-// reexec makes the test binary the fake harness: re-run with it set, it is
-// fakeharness. No separate build step, and nothing to go stale.
-const reexec = "SLOP_BOT_FAKE_REEXEC"
+// ReexecEnv makes the test binary the fake harness: re-run with it set to
+// "1", it is fakeharness. No separate build step, and nothing to go stale.
+const ReexecEnv = "SLOP_BOT_FAKE_REEXEC"
+
+// goRace keeps the race detector's per-exit sleep out of every fake and
+// hook the suite starts.
+const goRace = "atexit_sleep_ms=0"
 
 // Timeout bounds each step: a safety net, never a synchronisation. It is
 // generous because the whole suite runs under -race (and quality.sh's
@@ -58,10 +62,24 @@ const (
 
 // Main is a test package's TestMain body.
 func Main(m *testing.M) {
-	if os.Getenv(reexec) == "1" {
+	ExecIfFake()
+	os.Exit(m.Run())
+}
+
+// ExecIfFake runs this test binary as the fake harness, and exits, when it
+// was re-run as one (ReexecEnv). A TestMain that serves other roles too
+// calls it among them.
+func ExecIfFake() {
+	if os.Getenv(ReexecEnv) == "1" {
 		os.Exit(fake.Main(os.Args[1:], os.Stdin, os.Stdout, os.Getenv))
 	}
-	os.Exit(m.Run())
+}
+
+// FakeEnv adds to env what makes a process started with it the fake: the
+// re-exec variable, and the race detector's exit sleep off.
+func FakeEnv(env map[string]string) {
+	env[ReexecEnv] = "1"
+	env["GORACE"] = goRace
 }
 
 // Pointer is the tests' pointer: unlike the daemon's, it carries the texts,
@@ -77,7 +95,7 @@ func Pointer(msgs []*harness.Message) string {
 // Workspace is a fresh workspace whose harness is this test binary.
 func Workspace(t *testing.T, agent string) *harness.Workspace {
 	t.Helper()
-	return &harness.Workspace{Agent: ident.AgentID(agent), Ticket: "7", Dir: t.TempDir(), Env: map[string]string{reexec: "1", "GORACE": "atexit_sleep_ms=0"}}
+	return &harness.Workspace{Agent: ident.AgentID(agent), Ticket: "7", Dir: t.TempDir(), Env: map[string]string{ReexecEnv: "1", "GORACE": goRace}}
 }
 
 func self(t *testing.T) string {

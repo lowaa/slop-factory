@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/execx"
+	"github.com/lowaa/slop-factory/slop-bot/internal/platform"
 	"github.com/lowaa/slop-factory/slop-bot/internal/service/servicetest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/testexec"
 )
@@ -19,7 +20,7 @@ import (
 func newServiceHarness(t *testing.T) (*harness, *servicetest.Runner) {
 	t.Helper()
 	h := newHarness(t)
-	runner := servicetest.NewRunner()
+	runner := servicetest.NewHealthyRunner(platform.Linux, h.deps.Env.UID)
 	h.deps.ServiceRunner = runner
 	binary := standInBinary(t, filepath.Join(h.home, "bin", "slop-bot"))
 	h.deps.FindBinary = func() (string, error) { return binary, nil }

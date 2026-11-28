@@ -366,16 +366,36 @@ func TestAnEndedAgentIsFrozenAndNoLongerLive(t *testing.T) {
 	}
 }
 
+// A harness that exited or crashed is still the ticket's agent: the daemon
+// resumes it, so it stays live, and keeps its token, until something ends it.
 func TestExitedAndCrashedAgentsStayLive(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t)
-	ctx := context.Background()
-	f.createAgent(t, "a1", "1")
-	f.setState(t, "a1", state.StateCrashed)
-	// The daemon resumes a crashed harness.
-	f.setState(t, "a1", state.StateWorking)
-	_, err := f.Agents.LiveForTicket(ctx, "1")
-	assert.NoError(t, err)
+	for _, st := range []state.AgentState{state.StateExited, state.StateCrashed} {
+		t.Run(string(st), func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			ctx := context.Background()
+			f.createAgent(t, "a1", "1")
+			f.setState(t, "a1", st)
+
+			live, err := f.Agents.LiveForTicket(ctx, "1")
+			require.NoError(t, err)
+			assert.Equal(t, ident.AgentID("a1"), live.ID)
+			assert.Equal(t, st, live.State)
+			assert.Nil(t, live.EndedAt, "not ended")
+			all, err := f.Agents.ListLive(ctx)
+			require.NoError(t, err)
+			require.Len(t, all, 1)
+			assert.Equal(t, st, all[0].State)
+			_, err = f.Agents.AgentForTokenHash(ctx, control.HashToken("token-a1"))
+			assert.NoError(t, err, "its token still authenticates it")
+
+			f.setState(t, "a1", state.StateWorking)
+			live, err = f.Agents.LiveForTicket(ctx, "1")
+			require.NoError(t, err)
+			assert.Equal(t, state.StateWorking, live.State)
+		})
+	}
 }
 
 func TestListLiveIsOldestFirstWithWorktrees(t *testing.T) {

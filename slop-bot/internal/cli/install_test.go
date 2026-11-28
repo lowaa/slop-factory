@@ -16,6 +16,7 @@ import (
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/doctor/doctortest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/execx"
+	"github.com/lowaa/slop-factory/slop-bot/internal/platform"
 	"github.com/lowaa/slop-factory/slop-bot/internal/service/servicetest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/setup"
 )
@@ -49,6 +50,7 @@ func newInstallHarness(t *testing.T) *installHarness {
 		vars: map[string]string{"XDG_RUNTIME_DIR": "/run/user/65533", "PATH": "/usr/local/bin:/usr/bin"}}
 	h.deps.Commands = ih.cmds
 	h.deps.Env.UID = installUID
+	runner.AnswerHealthy(platform.Linux, installUID)
 	h.deps.Env.Lookup = func(k string) (string, bool) { v, ok := ih.vars[k]; return v, ok }
 	ih.stdin = strings.NewReader("")
 	h.deps.Stdin = ih.stdin

@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -20,10 +21,13 @@ import (
 
 	"github.com/lowaa/slop-factory/go-clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
+	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake/faketest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
+	"github.com/lowaa/slop-factory/slop-bot/internal/paths/pathstest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex"
 	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex/sqlitextest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
@@ -34,15 +38,8 @@ import (
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
-const reexec = "SLOP_BOT_FAKE_REEXEC"
-
 // The test binary doubles as the fake harness.
-func TestMain(m *testing.M) {
-	if os.Getenv(reexec) == "1" {
-		os.Exit(fake.Main(os.Args[1:], os.Stdin, os.Stdout, os.Getenv))
-	}
-	os.Exit(m.Run())
-}
+func TestMain(m *testing.M) { faketest.Main(m) }
 
 var t0 = time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC)
 
@@ -176,8 +173,7 @@ func (e *envHarness) Start(ctx context.Context, ws *harness.Workspace, resume *h
 			return nil, err
 		}
 	}
-	ws.Env[reexec] = "1"
-	ws.Env["GORACE"] = "atexit_sleep_ms=0"
+	faketest.FakeEnv(ws.Env)
 	if e.hooks.ignoringCancel() {
 		ctx = context.WithoutCancel(ctx)
 	}
@@ -556,16 +552,7 @@ func newFixtureFor(t *testing.T, cfgYAML string, names []string) *fixture {
 	require.NoError(t, err)
 	cfg, err := config.Parse([]byte(cfgYAML+"\nrepos: [{name: app, path: "+filepath.Join(dir, "repo")+"}]\n"), dir, dir)
 	require.NoError(t, err)
-	p, err := paths.Resolve(&paths.Env{
-		Lookup: func(k string) (string, bool) {
-			if k == "XDG_RUNTIME_DIR" {
-				return "/tmp", true
-			}
-			return "", false
-		},
-		Home: dir, OS: "linux",
-	})
-	require.NoError(t, err)
+	p := pathstest.Linux(t, dir, "/tmp")
 	clk := clock.NewFake(t0)
 	stateDB, err := sqlitex.Open(ctx, &sqlitex.Options{Path: filepath.Join(dir, "state.db"), Migrations: state.Migrations(), Logger: quiet})
 	require.NoError(t, err)
@@ -1169,4 +1156,21 @@ func TestWalkingATicketForwardNeverUndoesAMoveMadeSince(t *testing.T) {
 	got, err := f.tickets.Get(context.Background(), tk.ID)
 	require.NoError(t, err)
 	assert.Equal(t, tickets.StatusDiscussion, got.Status)
+}
+
+// payloadOf decodes an event's payload as the type its event type documents
+// (api/events.go), so a test asserts on a field, not on the encoding.
+func payloadOf[T any](t testing.TB, e *state.Event) T {
+	t.Helper()
+	var p T
+	require.NoError(t, json.Unmarshal(e.Payload, &p), "%s payload %s", e.Type, e.Payload)
+	return p
+}
+
+// toldContaining matches a user.told event whose body contains text.
+func toldContaining(text string) func(*state.Event) bool {
+	return func(e *state.Event) bool {
+		var p api.UserToldPayload
+		return json.Unmarshal(e.Payload, &p) == nil && strings.Contains(p.Body, text)
+	}
 }
