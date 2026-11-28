@@ -4,8 +4,10 @@ import (
 	"context"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex"
 	"github.com/lowaa/slop-factory/slop-bot/internal/tickets"
 )
 
@@ -29,6 +31,14 @@ type feed struct {
 	cancel  context.CancelFunc
 	// done is closed once the follower has exited and closed events.
 	done chan struct{}
+	// offering is the seq of the event being offered to the consumer, or
+	// one past the cursor the feed started from: every event before it has
+	// been taken (the channel is unbuffered), so PruneFeed keeps it and
+	// everything after.
+	offering atomic.Int64
+	// onOffer, set only by tests before Start, runs once offering is set,
+	// before the send.
+	onOffer func(seq int64)
 }
 
 func newFeed(s *System) *feed {
@@ -49,7 +59,7 @@ func (s *System) Start(ctx context.Context, after tickets.Cursor) error {
 	// A cursor past the end came from another database. Following it would
 	// silently skip that many events here.
 	var last int64
-	if err := s.db.NewRaw("SELECT coalesce(max(seq), 0) FROM events").Scan(ctx, &last); err != nil {
+	if err := s.db.Reader().NewRaw("SELECT coalesce(max(seq), 0) FROM events").Scan(ctx, &last); err != nil {
 		return fmt.Errorf("local: reading the feed's end: %w", err)
 	}
 	if seq > last {
@@ -67,6 +77,7 @@ func (s *System) Start(ctx context.Context, after tickets.Cursor) error {
 	// Not Start's ctx: that bounds the setup, and the feed runs until Stop.
 	runCtx, cancel := context.WithCancel(context.Background())
 	f.started, f.cancel = true, cancel
+	f.offering.Store(seq + 1)
 	go f.follow(runCtx, seq)
 	return nil
 }
@@ -99,7 +110,7 @@ func (f *feed) follow(ctx context.Context, after int64) {
 	for {
 		// Taken before the read, so a write committing after the read
 		// still wakes this loop.
-		wake := f.s.wake.wait()
+		wake := f.s.wake.Wait()
 		batch, err := f.s.eventsAfter(ctx, after)
 		if ctx.Err() != nil {
 			return
@@ -110,6 +121,10 @@ func (f *feed) follow(ctx context.Context, after int64) {
 			retry = f.s.clock.After(feedRetry)
 		}
 		for i := range batch {
+			f.offering.Store(batch[i].Seq)
+			if f.onOffer != nil {
+				f.onOffer(batch[i].Seq)
+			}
 			select {
 			case f.events <- batch[i].toEvent():
 				after = batch[i].Seq
@@ -131,9 +146,43 @@ func (f *feed) follow(ctx context.Context, after int64) {
 
 func (s *System) eventsAfter(ctx context.Context, after int64) ([]eventRow, error) {
 	var rows []eventRow
-	err := s.db.NewSelect().Model(&rows).Where("seq > ?", after).Order("seq").Limit(feedBatch).Scan(ctx)
+	err := s.db.Reader().NewSelect().Model(&rows).Where("seq > ?", after).Order("seq").Limit(feedBatch).Scan(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("local: reading events after %d: %w", after, err)
 	}
 	return rows, nil
+}
+
+// pruneChunk is how many feed events one of PruneFeed's transactions
+// deletes, so the writes queued behind it wait milliseconds.
+const pruneChunk = 500
+
+// PruneFeed deletes the feed's events from before before, and returns how
+// many it deleted. It keeps every event the feed hasn't yet handed its
+// consumer, so a consumer that has fallen behind loses nothing; and the
+// newest, which is the feed's end that Start checks a cursor against.
+// Before Start, nothing has been handed over, so nothing is deleted.
+func (s *System) PruneFeed(ctx context.Context, before time.Time) (int64, error) {
+	taken := s.feed.offering.Load() - 1
+	var total int64
+	for {
+		var n int64
+		err := s.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
+			res, err := tx.NewRaw(`DELETE FROM events WHERE seq IN (
+					SELECT seq FROM events WHERE at < ? AND seq <= ? AND seq < (SELECT max(seq) FROM events)
+					ORDER BY seq LIMIT ?)`, sqlitex.Nanos.Encode(before), taken, pruneChunk).Exec(ctx)
+			if err != nil {
+				return err
+			}
+			n, err = res.RowsAffected()
+			return err
+		})
+		if err != nil {
+			return total, fmt.Errorf("local: pruning the feed: %w", err)
+		}
+		total += n
+		if n < pruneChunk {
+			return total, nil
+		}
+	}
 }

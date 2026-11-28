@@ -17,16 +17,13 @@ package local
 
 import (
 	"context"
-	"database/sql"
 	"embed"
 	"errors"
 	"fmt"
 	"io/fs"
 	"log/slog"
-	"sync"
 
 	"github.com/lowaa/slop-factory/go-clock"
-	"github.com/uptrace/bun"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
 	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex"
@@ -61,7 +58,7 @@ type System struct {
 	log   *slog.Logger
 	clock clock.Clock
 	cfg   tickets.Config
-	wake  *waker
+	wake  *sqlitex.Notifier
 	feed  *feed
 }
 
@@ -76,7 +73,7 @@ func Open(ctx context.Context, opts *Options) (*System, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &System{db: db, log: opts.Logger, clock: opts.Clock, cfg: opts.Config, wake: newWaker()}
+	s := &System{db: db, log: opts.Logger, clock: opts.Clock, cfg: opts.Config, wake: sqlitex.NewNotifier()}
 	s.feed = newFeed(s)
 	return s, nil
 }
@@ -87,23 +84,23 @@ func (s *System) Close() error {
 	return errors.Join(stopErr, s.db.Close())
 }
 
-// write runs fn in one transaction and, once it commits, wakes the feed.
-func (s *System) write(ctx context.Context, fn func(ctx context.Context, tx bun.Tx) error) error {
-	if err := s.db.RunInTx(ctx, nil, fn); err != nil {
-		return err
-	}
-	s.wake.signal()
-	return nil
+// write runs fn in one transaction and wakes the feed once it commits, never
+// on rollback.
+func (s *System) write(ctx context.Context, fn func(ctx context.Context, tx *sqlitex.Tx) error) error {
+	return s.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
+		tx.AfterCommit(s.wake.Notify)
+		return fn(ctx, tx)
+	})
 }
 
 // read runs fn in one read transaction, so a ticket, its blockers and its
 // comments come from one state of the database, not from either side of a
 // write that landed between two queries.
-func (s *System) read(ctx context.Context, fn func(ctx context.Context, tx bun.Tx) error) error {
-	return s.db.RunInTx(ctx, &sql.TxOptions{ReadOnly: true}, fn)
+func (s *System) read(ctx context.Context, fn func(ctx context.Context, q sqlitex.Q) error) error {
+	return s.db.Read(ctx, fn)
 }
 
-func (s *System) now() int64 { return nanos(s.clock.Now()) }
+func (s *System) now() int64 { return sqlitex.Nanos.Encode(s.clock.Now()) }
 
 // actor is a validated principal, in the columns it is stored as.
 type actor struct {
@@ -114,7 +111,7 @@ type actor struct {
 
 // actorFor validates by, and that an agent's ticket exists: an agent is
 // only ever an agent of a real ticket.
-func actorFor(ctx context.Context, tx bun.IDB, by ident.Principal) (*actor, error) {
+func actorFor(ctx context.Context, tx sqlitex.Q, by ident.Principal) (*actor, error) {
 	if err := tickets.CheckPrincipal(by); err != nil {
 		return nil, err
 	}
@@ -135,7 +132,7 @@ func actorFor(ctx context.Context, tx bun.IDB, by ident.Principal) (*actor, erro
 }
 
 // event appends to the feed, in the transaction of the change it records.
-func (s *System) event(ctx context.Context, tx bun.IDB, a *actor, kind tickets.EventKind, ticket int64) error {
+func (s *System) event(ctx context.Context, tx sqlitex.Q, a *actor, kind tickets.EventKind, ticket int64) error {
 	row := &eventRow{Kind: string(kind), TicketID: ticket, ByAgent: a.agent, ByTicket: a.ticket, At: s.now()}
 	if _, err := tx.NewInsert().Model(row).Exec(ctx); err != nil {
 		return fmt.Errorf("local: recording %s event: %w", kind, err)
@@ -143,34 +140,10 @@ func (s *System) event(ctx context.Context, tx bun.IDB, a *actor, kind tickets.E
 	return nil
 }
 
-func (s *System) insertComment(ctx context.Context, tx bun.IDB, a *actor, ticket int64, body string) (*commentRow, error) {
+func (s *System) insertComment(ctx context.Context, tx sqlitex.Q, a *actor, ticket int64, body string) (*commentRow, error) {
 	row := &commentRow{TicketID: ticket, AuthorAgent: a.agent, AuthorTicket: a.ticket, Body: body, CreatedAt: s.now()}
 	if _, err := tx.NewInsert().Model(row).Exec(ctx); err != nil {
 		return nil, fmt.Errorf("local: adding comment: %w", err)
 	}
 	return row, nil
-}
-
-// waker wakes the feed's follower when a write commits. Each signal closes
-// the current channel and replaces it, so any number of waits see it, and a
-// follower that takes the channel before reading the log can't miss a
-// write that commits after its read.
-type waker struct {
-	mu sync.Mutex
-	ch chan struct{}
-}
-
-func newWaker() *waker { return &waker{ch: make(chan struct{})} }
-
-func (w *waker) wait() <-chan struct{} {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return w.ch
-}
-
-func (w *waker) signal() {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	close(w.ch)
-	w.ch = make(chan struct{})
 }

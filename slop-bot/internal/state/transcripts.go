@@ -42,7 +42,7 @@ type transcriptRow struct {
 func (r *transcriptRow) transcript() Transcript {
 	return Transcript{
 		Path: r.Path, Agent: ident.AgentID(r.AgentID), Ticket: ident.TicketID(r.TicketID),
-		RetainUntil: fromMillis(r.RetainUntil), CreatedAt: fromMillis(r.CreatedAt),
+		RetainUntil: ms.Decode(r.RetainUntil), CreatedAt: ms.Decode(r.CreatedAt),
 	}
 }
 
@@ -59,14 +59,9 @@ type Transcripts struct {
 func (t *Transcripts) Add(ctx context.Context, n *NewTranscript) error {
 	row := &transcriptRow{
 		Path: n.Path, AgentID: string(n.Agent), TicketID: string(n.Ticket),
-		RetainUntil: toMillis(n.RetainUntil), CreatedAt: toMillis(t.clock.Now()),
+		RetainUntil: ms.Encode(n.RetainUntil), CreatedAt: ms.Encode(t.clock.Now()),
 	}
-	_, err := t.db.NewInsert().Model(row).
-		On("CONFLICT (path) DO UPDATE").
-		Set("agent_id = EXCLUDED.agent_id").Set("ticket_id = EXCLUDED.ticket_id").
-		Set("retain_until = EXCLUDED.retain_until").
-		Exec(ctx)
-	if err != nil {
+	if err := upsert(ctx, t.db, row, "path", "agent_id", "ticket_id", "retain_until"); err != nil {
 		return fmt.Errorf("state: indexing transcript %s: %w", n.Path, err)
 	}
 	return nil
@@ -83,27 +78,25 @@ func (t *Transcripts) ForAgent(ctx context.Context, agent ident.AgentID) ([]Tran
 // what the sweep deletes, file first, then Remove.
 func (t *Transcripts) Expired(ctx context.Context, at time.Time) ([]Transcript, error) {
 	return t.list(ctx, func(q *bun.SelectQuery) *bun.SelectQuery {
-		return q.Where("retain_until <= ?", toMillis(at)).Order("retain_until", "path")
+		return q.Where("retain_until <= ?", ms.Encode(at)).Order("retain_until", "path")
 	})
 }
 
 // Remove drops path from the index once its file is gone.
 func (t *Transcripts) Remove(ctx context.Context, path string) error {
-	res, err := t.db.NewDelete().Model((*transcriptRow)(nil)).Where("path = ?", path).Exec(ctx)
-	if err != nil {
-		return fmt.Errorf("state: removing transcript %s: %w", path, err)
-	}
-	return requireRow(res, "transcript %s", path)
+	return t.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
+		res, err := tx.NewDelete().Model((*transcriptRow)(nil)).Where("path = ?", path).Exec(ctx)
+		if err != nil {
+			return fmt.Errorf("state: removing transcript %s: %w", path, err)
+		}
+		return requireRow(res, "transcript %s", path)
+	})
 }
 
 func (t *Transcripts) list(ctx context.Context, where func(*bun.SelectQuery) *bun.SelectQuery) ([]Transcript, error) {
 	var rows []transcriptRow
-	if err := t.db.NewSelect().Model(&rows).Apply(where).Scan(ctx); err != nil {
+	if err := t.db.Reader().NewSelect().Model(&rows).Apply(where).Scan(ctx); err != nil {
 		return nil, fmt.Errorf("state: listing transcripts: %w", err)
 	}
-	out := make([]Transcript, len(rows))
-	for i := range rows {
-		out[i] = rows[i].transcript()
-	}
-	return out, nil
+	return sqlitex.MapRows(rows, (*transcriptRow).transcript), nil
 }

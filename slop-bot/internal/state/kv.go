@@ -2,9 +2,7 @@ package state
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -35,23 +33,17 @@ type Cursors struct {
 // Get returns system's position; ok is false if none is recorded yet.
 func (c *Cursors) Get(ctx context.Context, system string) (position string, ok bool, err error) {
 	var row cursorRow
-	err = c.db.NewSelect().Model(&row).Where("system = ?", system).Scan(ctx)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", false, nil
-	}
+	ok, err = sqlitex.ScanOne(ctx, c.db.Reader().NewSelect().Model(&row).Where("system = ?", system))
 	if err != nil {
 		return "", false, fmt.Errorf("state: reading cursor of %s: %w", system, err)
 	}
-	return row.Position, true, nil
+	return row.Position, ok, nil
 }
 
 // Set records system's position.
 func (c *Cursors) Set(ctx context.Context, system, position string) error {
-	row := &cursorRow{System: system, Position: position, UpdatedAt: toMillis(c.clock.Now())}
-	_, err := c.db.NewInsert().Model(row).
-		On("CONFLICT (system) DO UPDATE").Set("position = EXCLUDED.position").Set("updated_at = EXCLUDED.updated_at").
-		Exec(ctx)
-	if err != nil {
+	row := &cursorRow{System: system, Position: position, UpdatedAt: ms.Encode(c.clock.Now())}
+	if err := upsert(ctx, c.db, row, "system", "position", "updated_at"); err != nil {
 		return fmt.Errorf("state: setting cursor of %s: %w", system, err)
 	}
 	return nil
@@ -125,7 +117,7 @@ func (s *Settings) SetHarnessLimit(ctx context.Context, l *HarnessLimit) error {
 // harness and window.
 func (s *Settings) HarnessLimits(ctx context.Context) ([]HarnessLimit, error) {
 	var rows []settingRow
-	if err := s.db.NewSelect().Model(&rows).Where("key LIKE ?", keyLimitPrefix+"%").Order("key").Scan(ctx); err != nil {
+	if err := s.db.Reader().NewSelect().Model(&rows).Where("key LIKE ?", keyLimitPrefix+"%").Order("key").Scan(ctx); err != nil {
 		return nil, fmt.Errorf("state: reading harness limits: %w", err)
 	}
 	out := make([]HarnessLimit, 0, len(rows))
@@ -142,23 +134,25 @@ func (s *Settings) HarnessLimits(ctx context.Context) ([]HarnessLimit, error) {
 
 func (s *Settings) get(ctx context.Context, key string) (string, bool, error) {
 	var row settingRow
-	err := s.db.NewSelect().Model(&row).Where("key = ?", key).Scan(ctx)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", false, nil
-	}
+	ok, err := sqlitex.ScanOne(ctx, s.db.Reader().NewSelect().Model(&row).Where("key = ?", key))
 	if err != nil {
 		return "", false, fmt.Errorf("state: reading setting %s: %w", key, err)
 	}
-	return row.Value, true, nil
+	return row.Value, ok, nil
 }
 
 func (s *Settings) set(ctx context.Context, key, value string) error {
-	row := &settingRow{Key: key, Value: value, UpdatedAt: toMillis(s.clock.Now())}
-	_, err := s.db.NewInsert().Model(row).
-		On("CONFLICT (key) DO UPDATE").Set("value = EXCLUDED.value").Set("updated_at = EXCLUDED.updated_at").
-		Exec(ctx)
-	if err != nil {
+	row := &settingRow{Key: key, Value: value, UpdatedAt: ms.Encode(s.clock.Now())}
+	if err := upsert(ctx, s.db, row, "key", "value", "updated_at"); err != nil {
 		return fmt.Errorf("state: setting %s: %w", key, err)
 	}
 	return nil
+}
+
+// upsert is sqlitex.Upsert in a write transaction of its own.
+func upsert(ctx context.Context, db *sqlitex.DB, model any, conflict string, update ...string) error {
+	return db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
+		_, err := sqlitex.Upsert(tx, model, conflict, update...).Exec(ctx)
+		return err
+	})
 }

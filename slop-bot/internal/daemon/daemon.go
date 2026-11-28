@@ -296,7 +296,9 @@ func (d *Daemon) sweep(ctx context.Context) error {
 		DeliveredMessages: now.Add(-r.Messages.D()),
 		EndedAgents:       now.Add(-r.Agents.D()),
 	})
-	return errors.Join(d.archive.Sweep(ctx), err)
+	// The ticket feed's log is an event log too, kept as long as slop-bot's.
+	_, feedErr := d.tickets.PruneFeed(ctx, now.Add(-r.Events.D()))
+	return errors.Join(d.archive.Sweep(ctx), err, feedErr)
 }
 
 // agentsBuild creates the agent manager, on the ticket feed and state.db

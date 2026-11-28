@@ -2,8 +2,6 @@ package state
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 	"fmt"
 	"time"
 
@@ -60,51 +58,53 @@ func (q *Queue) PushFront(ctx context.Context, pool Pool, ticket ident.TicketID)
 // front lane first, then first come first served.
 func (q *Queue) List(ctx context.Context, pool Pool) ([]QueuedTicket, error) {
 	var rows []queueRow
-	if err := q.db.NewSelect().Model(&rows).Where("pool = ?", string(pool)).Order("lane", "position").Scan(ctx); err != nil {
+	if err := q.db.Reader().NewSelect().Model(&rows).Where("pool = ?", string(pool)).Order("lane", "position").Scan(ctx); err != nil {
 		return nil, fmt.Errorf("state: listing the %s queue: %w", pool, err)
 	}
-	out := make([]QueuedTicket, len(rows))
-	for i, r := range rows {
-		out[i] = QueuedTicket{
+	return sqlitex.MapRows(rows, func(r *queueRow) QueuedTicket {
+		return QueuedTicket{
 			Ticket: ident.TicketID(r.TicketID), Pool: Pool(r.Pool), Front: r.Lane == laneFront,
-			EnqueuedAt: fromMillis(r.EnqueuedAt),
+			EnqueuedAt: ms.Decode(r.EnqueuedAt),
 		}
-	}
-	return out, nil
+	}), nil
 }
 
 // Remove takes ticket out of the queue, e.g. once it stops being eligible.
 // It reports whether the ticket was queued.
 func (q *Queue) Remove(ctx context.Context, ticket ident.TicketID) (bool, error) {
-	res, err := q.db.NewDelete().Model((*queueRow)(nil)).Where("ticket_id = ?", string(ticket)).Exec(ctx)
-	if err != nil {
-		return false, fmt.Errorf("state: removing %s from the queue: %w", ticket, err)
-	}
-	n, err := res.RowsAffected()
+	var n int64
+	err := q.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
+		res, err := tx.NewDelete().Model((*queueRow)(nil)).Where("ticket_id = ?", string(ticket)).Exec(ctx)
+		if err != nil {
+			return fmt.Errorf("state: removing %s from the queue: %w", ticket, err)
+		}
+		n, err = res.RowsAffected()
+		return err
+	})
 	return n > 0, err
 }
 
 func (q *Queue) push(ctx context.Context, pool Pool, ticket ident.TicketID, lane int) error {
-	return q.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	return q.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
 		var cur queueRow
-		err := tx.NewSelect().Model(&cur).Where("ticket_id = ?", string(ticket)).Scan(ctx)
+		found, err := sqlitex.ScanOne(ctx, tx.NewSelect().Model(&cur).Where("ticket_id = ?", string(ticket)))
 		switch {
-		case err == nil && cur.Pool == string(pool) && cur.Lane <= lane:
+		case err != nil:
+			return fmt.Errorf("state: reading queue entry of %s: %w", ticket, err)
+		case found && cur.Pool == string(pool) && cur.Lane <= lane:
 			// Already waiting here, as far forward or further.
 			return nil
-		case err == nil:
+		case found:
 			// Moving pools keeps a front-lane place: an answered agent
 			// whose ticket turns urgent still goes ahead of new work.
 			lane = min(lane, cur.Lane)
-		case !errors.Is(err, sql.ErrNoRows):
-			return fmt.Errorf("state: reading queue entry of %s: %w", ticket, err)
 		}
 		if _, err := tx.NewDelete().Model((*queueRow)(nil)).Where("ticket_id = ?", string(ticket)).Exec(ctx); err != nil {
 			return fmt.Errorf("state: requeueing %s: %w", ticket, err)
 		}
 		_, err = tx.NewRaw(`INSERT INTO queue (ticket_id, pool, lane, position, enqueued_at)
 			SELECT ?, ?, ?, coalesce(max(position), 0) + 1, ? FROM queue`,
-			string(ticket), string(pool), lane, toMillis(q.clock.Now())).Exec(ctx)
+			string(ticket), string(pool), lane, ms.Encode(q.clock.Now())).Exec(ctx)
 		if err != nil {
 			return fmt.Errorf("state: queueing %s in %s: %w", ticket, pool, err)
 		}

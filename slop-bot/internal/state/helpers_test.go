@@ -2,8 +2,12 @@ package state_test
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"io/fs"
 	"log/slog"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -25,9 +29,9 @@ type fixture struct {
 }
 
 // newFixture is a fresh state.db of the test's own, on a fake clock at t0.
-func newFixture(t *testing.T) *fixture {
+func newFixture(t *testing.T, with ...func(*sqlitex.Options)) *fixture {
 	t.Helper()
-	db := sqlitextest.Open(t, state.Migrations())
+	db := sqlitextest.Open(t, state.Migrations(), with...)
 	clk := clock.NewFake(t0)
 	s := state.New(db, clk)
 	t.Cleanup(func() { _ = s.Close() })
@@ -58,10 +62,40 @@ func (f *fixture) setState(t *testing.T, id ident.AgentID, to state.AgentState) 
 
 func (f *fixture) count(t *testing.T, table string) int64 {
 	t.Helper()
-	n, err := f.db.NewSelect().Table(table).Count(context.Background())
+	n, err := f.db.Reader().NewSelect().Table(table).Count(context.Background())
 	require.NoError(t, err)
 	return n
 }
+
+// exec runs one statement behind the stores' backs.
+func (f *fixture) exec(t *testing.T, query string, args ...any) error {
+	t.Helper()
+	return sqlitextest.Exec(t, f.db, query, args...)
+}
+
+// migrationsUpTo is state.db's migrations through version n: a database as
+// an older slop-bot left it.
+func migrationsUpTo(t *testing.T, n int) fs.FS {
+	t.Helper()
+	all := state.Migrations()
+	entries, err := fs.ReadDir(all, ".")
+	require.NoError(t, err)
+	out := fstest.MapFS{}
+	for _, e := range entries {
+		var v int
+		_, err := fmt.Sscanf(e.Name(), "%05d_", &v)
+		require.NoError(t, err)
+		if v > n {
+			continue
+		}
+		b, err := fs.ReadFile(all, e.Name())
+		require.NoError(t, err)
+		out[e.Name()] = &fstest.MapFile{Data: b}
+	}
+	return out
+}
+
+func isConflict(err error) bool { return errors.Is(err, state.ErrConflict) }
 
 func ptr[T any](v T) *T { return &v }
 
