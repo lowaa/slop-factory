@@ -157,6 +157,21 @@ func TestPruneFeedCarriesOnPastAFullChunk(t *testing.T) {
 	assert.EqualValues(t, 4, n, "all but the newest, two at a time")
 }
 
+// A stored cursor that isn't one is refused, not read as "nothing
+// handled"; a prune that can't write says so.
+func TestPruneFeedErrors(t *testing.T) {
+	t.Parallel()
+	b := newBackend(t, &tickets.Config{})
+	s := b.open(t)
+	_, err := s.PruneFeed(context.Background(), t0, "not a cursor")
+	require.ErrorIs(t, err, tickets.ErrInvalidCursor)
+
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err = s.PruneFeed(cancelled, t0, "")
+	require.ErrorIs(t, err, context.Canceled)
+}
+
 func TestPruneFeedKeepsEventsFromTheCutoffOn(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
