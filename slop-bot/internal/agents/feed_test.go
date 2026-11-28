@@ -30,13 +30,13 @@ func TestAFailedSyncHoldsTheCursorAndIsTriedAgain(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "")
 	_, a := f.working("t")
-	_, heal := f.racing.failGets(a.Ticket)
+	f.racing.failGet(a.Ticket, errBackendAway)
 	f.setStatus(a.Ticket, tickets.StatusCancelled)
 	// Recorded once the failed pass has decided the cursor and the retry.
 	f.awaitExcept(agents.EventSyncFailed, func(e *state.Event) bool { return e.Ticket == a.Ticket }, gone(a.ID))
 	held := f.feedCursor()
 
-	heal()
+	f.racing.healGet(a.Ticket)
 	f.clock.Advance(agents.SyncRetryMax)
 	f.await(agents.EventFinished, of(a.ID))
 	// The scheduler has finished its pass once Stop returns.
