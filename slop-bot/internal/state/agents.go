@@ -154,8 +154,8 @@ type Transition struct {
 	To     AgentState
 	Reason string
 	// GivenUp marks a move to released as slop-bot giving up on the agent,
-	// not a person taking its ticket over (see ReleasedForTicket). It goes
-	// with To released only.
+	// not a person taking its ticket over (see ReleasedForTicket). A move to
+	// any other state ignores it.
 	GivenUp bool
 	// Event, when set, is appended to the event log in the transaction that
 	// makes the change, and only if it does: a follower never sees a state
@@ -403,15 +403,11 @@ func (a *Agents) ExpiredLeases(ctx context.Context, at time.Time) ([]*Agent, err
 // (and t.Event to the event log), in one transaction. It reports false,
 // writing nothing, when the agent is already in t.To, so StateSince keeps
 // meaning "in this state since". An ended agent is ErrEnded; a t.From that
-// doesn't match is ErrConflict; an unknown t.To, or GivenUp without
-// released, is ErrInvalidTransition. Ending an agent unparks it: an ended
+// doesn't match is ErrConflict; an unknown t.To is ErrInvalidTransition. Ending an agent unparks it: an ended
 // agent has no process to free.
 func (a *Agents) SetState(ctx context.Context, t *Transition) (bool, error) {
-	if !t.To.Valid() {
-		return false, fmt.Errorf("%w: %q isn't a state", ErrInvalidTransition, t.To)
-	}
-	if t.GivenUp && t.To != StateReleased {
-		return false, fmt.Errorf("%w: only a release is given up on, not a move to %s", ErrInvalidTransition, t.To)
+	if err := t.check(); err != nil {
+		return false, err
 	}
 	changed := false
 	err := a.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
@@ -427,36 +423,51 @@ func (a *Agents) SetState(ctx context.Context, t *Transition) (bool, error) {
 		case AgentState(cur.State) == t.To:
 			return nil
 		}
-		at := ms.Encode(now(a.clock))
-		q := tx.NewUpdate().Table("agents").Set("state = ?", string(t.To)).Set("state_since = ?", at).Where("id = ?", string(t.Agent))
-		if t.To.Ends() {
-			q = q.Set("ended_at = ?", at).Set("parked_at = NULL")
-		}
-		if t.GivenUp {
-			q = q.Set("given_up = 1")
-		}
-		if _, err := q.Exec(ctx); err != nil {
-			return fmt.Errorf("state: setting agent %s to %s: %w", t.Agent, t.To, err)
-		}
-		if t.To.Ends() {
-			if _, err := closeAsksOf(ctx, tx, AgentParty(t.Agent), at, nil); err != nil {
-				return err
-			}
-		}
-		if err := insertStateChange(ctx, tx, &stateChangeRow{
-			AgentID: string(t.Agent), FromState: &cur.State, ToState: string(t.To), Reason: t.Reason, At: at,
-		}); err != nil {
-			return err
-		}
-		if t.Event != nil {
-			if _, err := a.events.appendTx(ctx, tx, t.Event); err != nil {
-				return err
-			}
-		}
 		changed = true
-		return nil
+		return a.move(ctx, tx, t, AgentState(cur.State))
 	})
 	return changed, err
+}
+
+// check refuses a transition no agent can make, whatever its state.
+func (t *Transition) check() error {
+	if !t.To.Valid() {
+		return fmt.Errorf("%w: %q isn't a state", ErrInvalidTransition, t.To)
+	}
+	return nil
+}
+
+// move writes t, from from, and what goes with it: an ending closes the
+// agent's asks and unparks it, and the history and t.Event are appended.
+func (a *Agents) move(ctx context.Context, tx *sqlitex.Tx, t *Transition, from AgentState) error {
+	at := ms.Encode(now(a.clock))
+	q := tx.NewUpdate().Table("agents").Set("state = ?", string(t.To)).Set("state_since = ?", at).Where("id = ?", string(t.Agent))
+	if t.To.Ends() {
+		q = q.Set("ended_at = ?", at).Set("parked_at = NULL")
+	}
+	if t.GivenUp && t.To == StateReleased {
+		q = q.Set("given_up = 1")
+	}
+	if _, err := q.Exec(ctx); err != nil {
+		return fmt.Errorf("state: setting agent %s to %s: %w", t.Agent, t.To, err)
+	}
+	if t.To.Ends() {
+		if _, err := closeAsksOf(ctx, tx, AgentParty(t.Agent), at, nil); err != nil {
+			return err
+		}
+	}
+	prev := string(from)
+	if err := insertStateChange(ctx, tx, &stateChangeRow{
+		AgentID: string(t.Agent), FromState: &prev, ToState: string(t.To), Reason: t.Reason, At: at,
+	}); err != nil {
+		return err
+	}
+	if t.Event != nil {
+		if _, err := a.events.appendTx(ctx, tx, t.Event); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // History returns an agent's state changes, oldest first.

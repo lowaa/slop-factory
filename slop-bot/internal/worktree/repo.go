@@ -21,6 +21,10 @@ const remote = "origin"
 // `worktree add` never finished.
 const lockInitializing = "initializing"
 
+// lockPopulating is the lock reason slop-bot's add leaves on a worktree
+// until its checkout is done (see add).
+const lockPopulating = "slop-bot: checking out"
+
 // ErrNotTopLevel is a repo path inside a repo rather than its top level.
 var ErrNotTopLevel = errors.New("not a repo of its own")
 
@@ -71,12 +75,102 @@ func CheckRepo(ctx context.Context, git Runner, p string) error {
 	return nil
 }
 
+// repoOp is one operation's view of one repo: its common git dir, found
+// once, and its worktree list, read once and again only after this
+// operation changes it. It belongs to one goroutine.
+type repoOp struct {
+	m    *Manager
+	repo string
+	// common is the git dir all the repo's checkouts share, symlinks
+	// resolved: the key of the repo's lock.
+	common string
+	regs   []*registration
+	listed bool
+	// held is set while withLock holds the repo's lock, so admin doesn't
+	// wait for itself.
+	held bool
+}
+
+func (m *Manager) op(ctx context.Context, repoPath string) (*repoOp, error) {
+	out, err := m.git.Run(ctx, repoPath, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	if err != nil {
+		return nil, err
+	}
+	return &repoOp{m: m, repo: repoPath, common: resolve(strings.TrimSpace(out))}, nil
+}
+
+// admin runs a git command that reads or changes the repo's worktree admin
+// dirs (list, add, remove, unlock) or its shared config, under the repo's
+// lock. git reads and writes every worktree's admin dir as it lists, adds
+// or removes one, so two tickets on one repo race inside git otherwise.
+// Only these hold the lock: a checkout, its hooks, status and rev-list run
+// outside it, so one ticket's hung hook can't stall another ticket on the
+// repo. git run by anyone else (the user, an agent) can still race; a
+// failure from that is returned.
+func (o *repoOp) admin(ctx context.Context, args ...string) (string, error) {
+	if !o.held {
+		unlock, err := o.m.acquire(ctx, o.common)
+		if err != nil {
+			return "", err
+		}
+		defer unlock()
+	}
+	o.listed = false
+	return o.m.git.Run(ctx, o.repo, args...)
+}
+
+// withLock holds the repo's lock across fn, for a re-check and the change
+// it clears to be one step. fn must run only quick git commands that run
+// no hooks.
+func (o *repoOp) withLock(ctx context.Context, fn func() error) error {
+	unlock, err := o.m.acquire(ctx, o.common)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	o.held = true
+	defer func() { o.held = false }()
+	return fn()
+}
+
+// registrations is the repo's worktree list.
+func (o *repoOp) registrations(ctx context.Context) ([]*registration, error) {
+	if o.listed {
+		return o.regs, nil
+	}
+	out, err := o.admin(ctx, "worktree", "list", "--porcelain", "-z")
+	if err != nil {
+		return nil, err
+	}
+	o.regs, o.listed = parseRegistrations(out), true
+	return o.regs, nil
+}
+
+// registration is how the worktree list has path, or nil if it isn't
+// there.
+func (o *repoOp) registration(ctx context.Context, path string) (*registration, error) {
+	regs, err := o.registrations(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range regs {
+		if r.path == path {
+			return r, nil
+		}
+	}
+	return nil, nil
+}
+
+// fresh forgets the worktree list, for a re-check that must see what git
+// has now.
+func (o *repoOp) fresh() { o.listed = false }
+
 // checkWorktree checks path is a real directory (not a symlink) that git sees
-// as a worktree's top level, and a worktree of repoPath's repo. Otherwise a
+// as a worktree's top level, and a worktree of the op's repo. Otherwise a
 // command run there could act on the repo enclosing the workspace, on
 // wherever a symlink points, or on a different repo cloned over a deleted
 // worktree.
-func (m *Manager) checkWorktree(ctx context.Context, repoPath, path string) error {
+func (o *repoOp) checkWorktree(ctx context.Context, path string) error {
 	info, err := os.Lstat(path)
 	if err != nil {
 		return err
@@ -84,7 +178,7 @@ func (m *Manager) checkWorktree(ctx context.Context, repoPath, path string) erro
 	if !info.IsDir() {
 		return fmt.Errorf("%w: %s isn't a directory", ErrCollision, path)
 	}
-	out, err := m.git.Run(ctx, path, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir")
+	out, err := o.m.git.Run(ctx, path, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir")
 	if errors.Is(err, gitx.ErrNotARepo) {
 		return fmt.Errorf("%w: %s: %w", ErrBroken, path, err)
 	}
@@ -97,32 +191,18 @@ func (m *Manager) checkWorktree(ctx context.Context, repoPath, path string) erro
 	if got := canon(top); got != canon(path) {
 		return fmt.Errorf("%w: %s (git found the repo at %s)", ErrBroken, path, got)
 	}
-	want, err := m.commonDir(ctx, repoPath)
-	if err != nil {
-		return err
-	}
-	if got := resolve(common); got != want {
-		return fmt.Errorf("%w: %s is a checkout of the repo at %s, not of %s", ErrCollision, path, got, repoPath)
+	if got := resolve(common); got != o.common {
+		return fmt.Errorf("%w: %s is a checkout of the repo at %s, not of %s", ErrCollision, path, got, o.repo)
 	}
 	return nil
 }
 
-// commonDir is repoPath's git dir as all its worktrees share it, with
-// symlinks resolved.
-func (m *Manager) commonDir(ctx context.Context, repoPath string) (string, error) {
-	out, err := m.git.Run(ctx, repoPath, "rev-parse", "--path-format=absolute", "--git-common-dir")
-	if err != nil {
-		return "", err
-	}
-	return resolve(strings.TrimSpace(out)), nil
-}
-
 // inWorktree runs git in the worktree at path, once checkWorktree passes.
-func (m *Manager) inWorktree(ctx context.Context, repoPath, path string, args ...string) (string, error) {
-	if err := m.checkWorktree(ctx, repoPath, path); err != nil {
+func (o *repoOp) inWorktree(ctx context.Context, path string, args ...string) (string, error) {
+	if err := o.checkWorktree(ctx, path); err != nil {
 		return "", err
 	}
-	return m.git.Run(ctx, path, args...)
+	return o.m.git.Run(ctx, path, args...)
 }
 
 // base is the commit-ish a new branch starts from: origin's default branch,
@@ -267,11 +347,7 @@ type registration struct {
 	lockReason string
 }
 
-func (m *Manager) registrations(ctx context.Context, repoPath string) ([]*registration, error) {
-	out, err := m.git.Run(ctx, repoPath, "worktree", "list", "--porcelain", "-z")
-	if err != nil {
-		return nil, err
-	}
+func parseRegistrations(out string) []*registration {
 	var regs []*registration
 	for _, rec := range strings.Split(out, "\x00\x00") {
 		reg := &registration{}
@@ -294,22 +370,49 @@ func (m *Manager) registrations(ctx context.Context, repoPath string) ([]*regist
 			regs = append(regs, reg)
 		}
 	}
-	return regs, nil
+	return regs
 }
 
-// registration is how repo's worktree list has path, or nil if it isn't
-// there.
-func (m *Manager) registration(ctx context.Context, repoPath, path string) (*registration, error) {
-	regs, err := m.registrations(ctx, repoPath)
-	if err != nil {
-		return nil, err
+// kind is what is at a ticket's worktree path, as git and the disk see it.
+type kind int
+
+const (
+	// absent: neither registered nor on disk.
+	absent kind = iota
+	// working: registered and on disk.
+	working
+	// missing: registered, its directory deleted.
+	missing
+	// lockedMissing: registered and locked, its directory missing: git's
+	// way of saying "on storage that isn't mounted".
+	lockedMissing
+	// initializing: a `git worktree add` that never finished.
+	initializing
+	// populating: slop-bot's add whose checkout never finished (add).
+	populating
+	// foreign: on disk but no worktree of the repo.
+	foreign
+)
+
+// classify is the one place reg and present are read for what they mean.
+func classify(reg *registration, present bool) kind {
+	switch {
+	case reg == nil && present:
+		return foreign
+	case reg == nil:
+		return absent
+	case reg.locked && reg.lockReason == lockInitializing:
+		return initializing
+	case reg.locked && reg.lockReason == lockPopulating && present:
+		return populating
+	case present:
+		return working
+	case reg.locked && reg.lockReason != lockPopulating:
+		return lockedMissing
+	default:
+		// Our own half-made worktree whose directory went is stale too.
+		return missing
 	}
-	for _, r := range regs {
-		if r.path == path {
-			return r, nil
-		}
-	}
-	return nil, nil
 }
 
 // unregister drops the registration of a worktree whose directory is gone.
@@ -317,9 +420,9 @@ func (m *Manager) registration(ctx context.Context, repoPath, path string) (*reg
 // stale registration in the repo, the user's own included, and with them the
 // HEAD and index that are all that's left of a worktree on unmounted storage.
 // Forced, because git won't otherwise drop a locked one.
-func (m *Manager) unregister(ctx context.Context, repoPath, path string) error {
-	m.logger.Info("dropping stale worktree registration", "repo", repoPath, "path", path)
-	_, err := m.git.Run(ctx, repoPath, "worktree", "remove", "--force", "--force", path)
+func (o *repoOp) unregister(ctx context.Context, path string) error {
+	o.m.logger.Info("dropping stale worktree registration", "repo", o.repo, "path", path)
+	_, err := o.admin(ctx, "worktree", "remove", "--force", "--force", path)
 	return err
 }
 
@@ -329,23 +432,6 @@ func resolve(p string) string {
 		return r
 	}
 	return filepath.Clean(p)
-}
-
-// lockRepo serialises Manager's worktree operations on one repo. git reads
-// and writes every worktree's admin dir when it lists, adds or removes one,
-// so two tickets on the same repo race inside git otherwise. Keyed on the
-// common git dir, which all of a repo's checkouts share. git run by anyone
-// else (the user, an agent) can still race; a failure from that is returned.
-//
-// Waiting honours ctx: the lock is held across git calls that run hooks, and
-// one hung hook mustn't stall every other ticket on the repo past its
-// deadline.
-func (m *Manager) lockRepo(ctx context.Context, repoPath string) (func(), error) {
-	dir, err := m.commonDir(ctx, repoPath)
-	if err != nil {
-		return nil, err
-	}
-	return m.acquire(ctx, dir)
 }
 
 // acquire takes the lock keyed key, giving up when ctx is done.

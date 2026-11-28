@@ -183,17 +183,17 @@ func TestSetStateRefusesWhatNoAgentCanDo(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	f.createAgent(t, "a1", "1")
-	for name, tr := range map[string]*state.Transition{
-		"an unknown state":          {Agent: "a1", To: "napping"},
-		"given up on, not released": {Agent: "a1", To: state.StateDone, GivenUp: true},
-	} {
-		_, err := f.Agents.SetState(ctx, tr)
-		require.ErrorIs(t, err, state.ErrInvalidTransition, name)
-	}
+	_, err := f.Agents.SetState(ctx, &state.Transition{Agent: "a1", To: "napping"})
+	require.ErrorIs(t, err, state.ErrInvalidTransition)
 	a, err := f.Agents.Get(ctx, "a1")
 	require.NoError(t, err)
 	assert.Equal(t, state.StateStarting, a.State)
 	assert.Nil(t, a.EndedAt)
+
+	// GivenUp goes with a release only; any other ending ignores it, so the
+	// schema's CHECK on given_up holds.
+	_, err = f.Agents.SetState(ctx, &state.Transition{Agent: "a1", To: state.StateDone, GivenUp: true})
+	require.NoError(t, err)
 
 	n := newAgent("a2", "2")
 	n.State = "napping"

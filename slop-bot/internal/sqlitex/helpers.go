@@ -102,15 +102,6 @@ func (c TimeCodec) Decode(n int64) time.Time {
 	return time.UnixMilli(n).UTC()
 }
 
-// EncodePtr is Encode for a nullable column: nil stays NULL.
-func (c TimeCodec) EncodePtr(t *time.Time) *int64 {
-	if t == nil {
-		return nil
-	}
-	n := c.Encode(*t)
-	return &n
-}
-
 // DecodePtr is Decode for a nullable column: NULL is nil.
 func (c TimeCodec) DecodePtr(n *int64) *time.Time {
 	if n == nil {

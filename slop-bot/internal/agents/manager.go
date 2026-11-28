@@ -41,6 +41,8 @@ type Worktrees interface {
 	// ForceCleanup discards a worktree whatever it holds, on the user's
 	// say-so.
 	ForceCleanup(ctx context.Context, ticket ident.TicketID, wt *worktree.Worktree) error
+	// Scan lists the ticket worktrees on disk, recorded or not.
+	Scan(ctx context.Context) ([]*worktree.Worktree, error)
 }
 
 // Options are the Manager's dependencies.
@@ -179,6 +181,8 @@ func (m *Manager) Start(ctx context.Context) error {
 	if err := m.loadQueue(ctx); err != nil {
 		return err
 	}
+	// Before any start or resume can make a worktree of its own.
+	m.sweepUnrecorded(ctx)
 	if err := m.resumeAll(ctx); err != nil {
 		return err
 	}

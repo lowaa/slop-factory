@@ -1,0 +1,68 @@
+package worktree
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"strings"
+
+	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
+)
+
+// Scan lists the ticket worktrees in the workspace: each t<ticket>-<repo>
+// directory that is a registered worktree of a repo in the lookup. It is
+// how a caller finds the ones it has no record of. Anything else there (a
+// directory of the user's, a resume file) is left out, and so is a repo
+// git can't be asked about, which is logged.
+func (m *Manager) Scan(ctx context.Context) ([]*Worktree, error) {
+	entries, err := os.ReadDir(m.workspace)
+	if err != nil {
+		return nil, fmt.Errorf("worktree: reading the workspace: %w", err)
+	}
+	ops := map[string]*repoOp{}
+	var out []*Worktree
+	for _, e := range entries {
+		ticket, repo, ok := parseDirName(e.Name())
+		if !ok || !e.IsDir() {
+			continue
+		}
+		r, ok := m.repos.Repo(repo)
+		if !ok {
+			continue
+		}
+		op, seen := ops[r.Path]
+		if !seen {
+			if op, err = m.op(ctx, r.Path); err != nil {
+				m.logger.Warn("worktree: can't scan a repo's worktrees", "repo", repo, "err", err)
+			}
+			ops[r.Path] = op
+		}
+		if op == nil {
+			continue
+		}
+		path := m.path(ticket, repo)
+		reg, err := op.registration(ctx, path)
+		if err != nil {
+			return nil, err
+		}
+		if reg == nil {
+			continue
+		}
+		out = append(out, &Worktree{Ticket: ticket, Repo: repo, RepoPath: r.Path, Path: path, Branch: reg.branch})
+	}
+	return out, nil
+}
+
+// parseDirName is DirName backwards. A ticket id has no '-', so the first
+// one ends it.
+func parseDirName(name string) (ident.TicketID, string, bool) {
+	rest, ok := strings.CutPrefix(name, "t")
+	if !ok {
+		return "", "", false
+	}
+	ticket, repo, ok := strings.Cut(rest, "-")
+	if !ok || validTicket(ident.TicketID(ticket)) != nil || validRepo(repo) != nil {
+		return "", "", false
+	}
+	return ident.TicketID(ticket), repo, true
+}

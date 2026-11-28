@@ -23,15 +23,11 @@ var inProgressMarkers = []string{
 // operation finishes.
 var autostashFiles = []string{"rebase-merge/autostash", "rebase-apply/autostash", "MERGE_AUTOSTASH"}
 
-// adminDir is the worktree at path's admin dir in repoPath's common git dir,
-// found through each admin dir's gitdir file, so it works whether or not the
-// checkout is present. Empty when there is none.
-func (m *Manager) adminDir(ctx context.Context, repoPath, path string) (string, error) {
-	common, err := m.commonDir(ctx, repoPath)
-	if err != nil {
-		return "", err
-	}
-	root := filepath.Join(common, "worktrees")
+// adminDir is the worktree at path's admin dir in the repo's common git
+// dir, found through each admin dir's gitdir file, so it works whether or
+// not the checkout is present. Empty when there is none.
+func (o *repoOp) adminDir(path string) (string, error) {
+	root := filepath.Join(o.common, "worktrees")
 	entries, err := os.ReadDir(root)
 	if errors.Is(err, fs.ErrNotExist) {
 		return "", nil
@@ -82,8 +78,8 @@ func inProgress(adminDir string) ([]string, error) {
 // store` does, because that command needs a work tree, which a bare repo in
 // the lookup hasn't; any of its worktrees lists the entry, since they share
 // its refs.
-func (m *Manager) saveAutostashes(ctx context.Context, repoPath, path string) error {
-	dir, err := m.adminDir(ctx, repoPath, path)
+func (m *Manager) saveAutostashes(ctx context.Context, op *repoOp, path string) error {
+	dir, err := op.adminDir(path)
 	if err != nil || dir == "" {
 		return err
 	}
@@ -97,7 +93,7 @@ func (m *Manager) saveAutostashes(ctx context.Context, repoPath, path string) er
 		}
 		oid := strings.TrimSpace(string(raw))
 		msg := fmt.Sprintf("slop-bot: autostash from %s, deleted mid-operation", path)
-		if _, err := m.git.Run(ctx, repoPath, "update-ref", "--create-reflog", "-m", msg, "refs/stash", oid); err != nil {
+		if _, err := m.git.Run(ctx, op.repo, "update-ref", "--create-reflog", "-m", msg, "refs/stash", oid); err != nil {
 			return fmt.Errorf("worktree: saving the autostash in %s: %w", path, err)
 		}
 		m.logger.Warn("saved a deleted worktree's autostash to the stash list", "path", path, "stash", oid)

@@ -180,6 +180,14 @@ type recordingWorktrees struct {
 	leftover error
 	// beforeCreate, when set, runs before each Create; an error fails it.
 	beforeCreate func(ctx context.Context) error
+	// onDisk is what Scan finds.
+	onDisk []*worktree.Worktree
+}
+
+func (w *recordingWorktrees) Scan(context.Context) ([]*worktree.Worktree, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.onDisk, nil
 }
 
 func (w *recordingWorktrees) Create(ctx context.Context, ticket ident.TicketID, repos []string, primary string) ([]*worktree.Worktree, error) {
