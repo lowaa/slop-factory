@@ -275,22 +275,16 @@ func (m *Manager) cleanup(ctx context.Context, id ident.AgentID, ticket ident.Ti
 	m.reportCleanup(ctx, id, ticket, m.opts.Worktrees.Cleanup(ctx, ticket, m.worktreesOf(a)))
 }
 
-// workspaceForgetter is a harness that keeps something of its own per
-// workspace outside it (agy's sidecar folder, Codex's trust entries), to
-// remove once the agent is done with it.
-type workspaceForgetter interface {
-	ForgetWorkspace(ws *harness.Workspace) error
-}
-
-// forgetWorkspace has a's harness remove what it kept for a's workspace.
-// Its folders are slop-bot's own (worktrees, or the agent's directory), so
-// nothing the user made is touched.
+// forgetWorkspace has a's harness remove what it kept for a's workspace
+// outside it (agy's sidecar folder, Codex's trust entries: its Features'
+// Forget). Its folders are slop-bot's own (worktrees, or the agent's
+// directory), so nothing the user made is touched.
 func (m *Manager) forgetWorkspace(a *state.Agent) {
 	h, ok := m.opts.Harnesses.Harness(a.Harness)
-	f, forgets := h.(workspaceForgetter)
-	if !ok || !forgets {
+	if !ok || h.Features().Forget == nil {
 		return
 	}
+	forget := h.Features().Forget
 	ws := &harness.Workspace{Agent: a.ID, Ticket: a.Ticket, Dir: m.opts.Paths.AgentDir(string(a.ID))}
 	for _, w := range a.Worktrees {
 		if w.Primary {
@@ -304,7 +298,7 @@ func (m *Manager) forgetWorkspace(a *state.Agent) {
 	if a.ConversationDir != "" {
 		ws.Dir = a.ConversationDir
 	}
-	if err := f.ForgetWorkspace(ws); err != nil {
+	if err := forget(ws); err != nil {
 		m.opts.Logger.Warn("agents: removing what the harness kept for a workspace", "agent", a.ID, "err", err)
 	}
 }

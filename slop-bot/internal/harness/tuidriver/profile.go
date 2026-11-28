@@ -24,6 +24,7 @@ import (
 	"unicode"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
+	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
 )
 
 // Driver is the driver name every TUI implementation registers under.
@@ -57,7 +58,7 @@ type Profile struct {
 	Injects bool
 	// Deny, optional, is the reply that refuses the tool call a hook asks
 	// about (HookCall.Tool), with the reason the model is given. With it,
-	// the kit puts such calls to its Guard.
+	// the kit puts such calls to its Gate.
 	Deny func(reason string) []byte
 	// Default is the reply when slop-bot's daemon can't answer: what the
 	// harness does on its own (agy's PreToolUse must allow explicitly).
@@ -116,36 +117,25 @@ type HookCall struct {
 	// pointer waits for.
 	Submitted bool
 	Inject    InjectPoint
-	// Tool is the tool call a pre-tool hook asks about, which the reply
-	// can refuse (Profile.Deny).
-	Tool *ToolCall
+	// Tool is the tool call a pre-tool hook asks about, in the gate's
+	// canonical form (the profile reads its harness's names into it),
+	// which the reply can refuse (Profile.Deny).
+	Tool *harness.Call
 }
-
-// ToolCall is a tool call a harness asks its pre-tool hook about.
-type ToolCall struct {
-	// Name is the harness's tool name, e.g. agy's "run_command".
-	Name string
-	// Command is a shell tool's command line.
-	Command string
-	// Cwd is where it runs.
-	Cwd string
-}
-
-// Guard decides whether a tool call may run: "" lets it, anything else is
-// why not. ctx is the hook's, as relayed: the daemon's carries the agent.
-type Guard func(ctx context.Context, call *ToolCall) (refusal string)
 
 // Offline is the reply to a hook slop-bot's daemon couldn't take: the
-// profile's Default, but a tool call guard refuses is refused, so that the
-// daemon being away never waves through what it would have stopped.
-func (p *Profile) Offline(ctx context.Context, event string, payload []byte, guard Guard) ([]byte, error) {
+// profile's Default, but a tool call gate refuses is refused, so that the
+// daemon being away never waves through what it would have stopped. The
+// gate is asked as the zero Principal: there is no daemon to say who the
+// caller is.
+func (p *Profile) Offline(ctx context.Context, event string, payload []byte, gate harness.ToolGate) ([]byte, error) {
 	if p.ParseHook == nil || p.Default == nil {
 		return nil, fmt.Errorf("tuidriver: %s's profile has no offline reply", p.Harness)
 	}
 	call, err := p.ParseHook(event, payload)
-	if err == nil && call.Tool != nil && p.Deny != nil && guard != nil {
-		if why := guard(ctx, call.Tool); why != "" {
-			return p.Deny(why), nil
+	if err == nil && call.Tool != nil && p.Deny != nil && gate != nil {
+		if v := gate.Check(ctx, ident.Principal{}, call.Tool); !v.Allow {
+			return p.Deny(v.Reason), nil
 		}
 	}
 	return p.Default(event), nil

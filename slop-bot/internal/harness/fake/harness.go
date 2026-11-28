@@ -44,6 +44,11 @@ func (h *Harness) Capabilities() harness.Capabilities {
 	return harness.Capabilities{MidTurnSteer: !h.NoSteer}
 }
 
+// Features implements harness.AIHarness.
+func (h *Harness) Features() *harness.Features {
+	return &harness.Features{Transcripts: h.Transcripts}
+}
+
 // Start implements harness.AIHarness.
 func (h *Harness) Start(ctx context.Context, ws *harness.Workspace, resume *harness.ConversationRef) (harness.Conversation, error) {
 	spec := launch(h.Binary, h.Control, h.TranscriptDir, ws, resume)
@@ -81,13 +86,13 @@ func launch(binary, control, transcripts string, ws *harness.Workspace, resume *
 	return &harness.LaunchSpec{
 		Path: binary,
 		Args: args,
-		Env:  agentproc.AgentEnv(&agentproc.EnvOptions{Base: os.Environ(), APIKeyOptIn: ws.APIKeyOptIn, Set: set}),
+		Env:  agentproc.AgentEnv(&agentproc.EnvOptions{Base: os.Environ(), Set: set}),
 		Dir:  ws.Dir,
 	}
 }
 
-// Transcripts implements transcript.Provider: the fake keeps its transcript
-// in the normalised format itself.
+// Transcripts is Features' Transcripts: the fake keeps its transcript in
+// the normalised format itself.
 func (h *Harness) Transcripts() transcript.Reader { return &transcriptReader{dir: h.TranscriptDir} }
 
 // A follow reads the transcript as it grows (store.Follower).

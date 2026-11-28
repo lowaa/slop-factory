@@ -16,6 +16,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/gitx"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness/registry"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/sessionhost"
 	"github.com/lowaa/slop-factory/slop-bot/internal/lifecycle"
 	"github.com/lowaa/slop-factory/slop-bot/internal/mergeguard"
@@ -48,7 +49,7 @@ type Options struct {
 	CLIPath string
 	// Harnesses replaces the implementations built from the config, by
 	// harness name: tests run fakes this way.
-	Harnesses map[string]*HarnessBuilder
+	Harnesses map[string]*registry.Driver
 	// TUIGrace is how long a hung-up attach's TUI gets to exit on SIGHUP
 	// before it is killed; 0 is DefaultTUIGrace.
 	TUIGrace time.Duration

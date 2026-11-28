@@ -16,6 +16,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness/registry"
 )
 
 // ConfigOptions are what the default config is written with.
@@ -81,17 +82,14 @@ doctor:
   require: []
 `))
 
-// allHarnesses is the order the template lists harnesses in.
-var allHarnesses = []string{config.ClaudeCode, config.Codex, config.Pi, config.Agy}
-
 // DefaultConfig renders the commented default config, and checks it parses.
 func DefaultConfig(opts *ConfigOptions) ([]byte, error) {
 	harnesses := opts.Harnesses
 	if len(harnesses) == 0 {
-		harnesses = []string{config.ClaudeCode}
+		harnesses = []string{registry.Builtin.Default().Name}
 	}
 	var others []string
-	for _, h := range allHarnesses {
+	for _, h := range registry.Builtin.Names() {
 		if !slices.Contains(harnesses, h) {
 			others = append(others, h)
 		}

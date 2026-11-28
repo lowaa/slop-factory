@@ -1,0 +1,59 @@
+// Package adapter is what every harness adapter shares, embedded as Base:
+// how it finds its binary, the environment its agents get, and its logger
+// and clock.
+package adapter
+
+import (
+	"log/slog"
+	"maps"
+	"os"
+	"os/exec"
+
+	"github.com/lowaa/slop-factory/go-clock"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness/agentproc"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness/registry"
+)
+
+// Base is embedded by each adapter.
+type Base struct {
+	// Binary is the harness's executable; "" finds the descriptor's on PATH.
+	Binary string
+	// Environ is the base environment; nil means os.Environ.
+	Environ func() []string
+	Logger  *slog.Logger
+	Clock   clock.Clock
+}
+
+// LookPath is the executable to run for d.
+func (b *Base) LookPath(d *registry.Descriptor) (string, error) {
+	if b.Binary != "" {
+		return b.Binary, nil
+	}
+	return exec.LookPath(d.Binary)
+}
+
+// Env is the environment d gives ws's agent: the base, cleaned by
+// agentproc.AgentEnv (d's own API keys only, and only opted in), with the
+// harness's own settings in set and then the workspace's Env on top, so the
+// agent token and the like always win.
+func (b *Base) Env(d *registry.Descriptor, ws *harness.Workspace, set map[string]string) []string {
+	environ := b.Environ
+	if environ == nil {
+		environ = os.Environ
+	}
+	all := make(map[string]string, len(set)+len(ws.Env))
+	maps.Copy(all, set)
+	maps.Copy(all, ws.Env)
+	return agentproc.AgentEnv(&agentproc.EnvOptions{
+		Base: environ(), Keys: registry.Builtin.APIKeys(d, ws.APIKeyOptIn), Set: all,
+	})
+}
+
+// Log is the logger, discarding when none was given.
+func (b *Base) Log() *slog.Logger {
+	if b.Logger == nil {
+		return slog.New(slog.DiscardHandler)
+	}
+	return b.Logger
+}

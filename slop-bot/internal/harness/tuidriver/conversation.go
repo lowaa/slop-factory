@@ -73,9 +73,10 @@ type Options struct {
 	// RenderTimeout bounds the wait for a paste to show on screen, and a
 	// graceful Stop's wait for the idle prompt before it types the quit.
 	RenderTimeout time.Duration
-	// Guard, optional, is put every tool call a pre-tool hook asks about,
-	// where the profile can refuse one (the daemon's merge guard).
-	Guard Guard
+	// Gate, optional, is put every tool call a pre-tool hook asks about,
+	// where the profile can refuse one (the daemon's merge guard), as the
+	// hook's caller (harness.CallerFrom).
+	Gate harness.ToolGate
 }
 
 func (o *Options) normalised() (*Options, error) {
@@ -563,17 +564,17 @@ func (c *Conversation) answer(ctx context.Context, call *HookCall, inject []*har
 	return c.p.Reply(call, inject)
 }
 
-// guard puts a pre-tool hook's tool call to the Guard, and returns the
+// guard puts a pre-tool hook's tool call to the Gate, and returns the
 // profile's refusal if it says no.
 func (c *Conversation) guard(ctx context.Context, call *HookCall) ([]byte, bool) {
-	if call.Tool == nil || c.p.Deny == nil || c.opts.Guard == nil {
+	if call.Tool == nil || c.p.Deny == nil || c.opts.Gate == nil {
 		return nil, false
 	}
-	why := c.opts.Guard(ctx, call.Tool)
-	if why == "" {
+	v := c.opts.Gate.Check(ctx, harness.CallerFrom(ctx), call.Tool)
+	if v.Allow {
 		return nil, false
 	}
-	return c.p.Deny(why), true
+	return c.p.Deny(v.Reason), true
 }
 
 // hookEvents applies a hook's events to the turn state; c.mu is held.

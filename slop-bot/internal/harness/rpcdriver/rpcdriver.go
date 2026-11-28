@@ -177,6 +177,17 @@ func (w *Wire) WriteMessage(b []byte, msg *harness.Message) error {
 	return nil
 }
 
+// WriteJSON writes v as one JSON line carrying msg (nil for none): until it
+// is written, msg is Undelivered (WriteMessage). Every codec speaks JSON
+// lines, so this is their one way to write.
+func WriteJSON(w *Wire, v any, msg *harness.Message) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return fmt.Errorf("rpcdriver: encoding a line: %w", err)
+	}
+	return w.WriteMessage(b, msg)
+}
+
 // progressed wakes await; w.mu is held.
 func (w *Wire) progressed() {
 	close(w.progress)

@@ -99,12 +99,6 @@ func ParseLines(p LineParser, data []byte) []Entry {
 	return out
 }
 
-// Provider is a harness that can read its own transcripts. It is apart from
-// harness.AIHarness, which stays about driving a conversation.
-type Provider interface {
-	Transcripts() Reader
-}
-
 // ErrNotFound is a conversation with no transcript to read.
 var ErrNotFound = errors.New("transcript: not found")
 

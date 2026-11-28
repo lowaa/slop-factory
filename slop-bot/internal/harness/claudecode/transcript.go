@@ -13,7 +13,7 @@ import (
 // A follow reads the transcript as it grows (store.Follower).
 var _ transcript.Streamer = (*TranscriptReader)(nil)
 
-// Transcripts implements transcript.Provider.
+// Transcripts is Features' Transcripts.
 func (h *Harness) Transcripts() transcript.Reader {
 	environ := h.Environ
 	if environ == nil {

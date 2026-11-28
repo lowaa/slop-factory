@@ -59,11 +59,11 @@ func (l *Library) reader(a *state.Agent) (transcript.Reader, error) {
 	if !ok {
 		return nil, fmt.Errorf("%w: harness %q isn't configured", transcript.ErrNotFound, a.Harness)
 	}
-	p, ok := h.(transcript.Provider)
-	if !ok {
+	read := h.Features().Transcripts
+	if read == nil {
 		return nil, fmt.Errorf("%w: harness %q has no transcript reader", transcript.ErrNotFound, a.Harness)
 	}
-	return p.Transcripts(), nil
+	return read(), nil
 }
 
 func (l *Library) readLive(a *state.Agent) ([]transcript.Entry, error) {
