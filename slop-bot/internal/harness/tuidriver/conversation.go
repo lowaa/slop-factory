@@ -38,7 +38,7 @@ var (
 	// ErrClosed means the conversation was closed: the session lives on,
 	// for Adopt, but this Conversation no longer drives it.
 	ErrClosed = errors.New("tuidriver: the conversation was closed")
-	errExited = errors.New("tuidriver: the session has exited")
+	errExited = harness.ErrExited
 )
 
 // Options configure one conversation.
@@ -150,10 +150,15 @@ type Conversation struct {
 	hookGen      uint64
 	lastHook     time.Time
 	interrupting bool
-	stopping     bool
-	killed       bool
-	closing      bool
-	exitErr      error
+	// stopRequested is set once Stop has begun, until a Stop gives up
+	// (ErrAttached): Send and Interrupt are refused meanwhile.
+	stopRequested bool
+	// stopping is set once Stop types the quit: nothing more is typed or
+	// injected.
+	stopping bool
+	killed   bool
+	closing  bool
+	exitErr  error
 
 	finishOnce sync.Once
 	closeOnce  sync.Once
@@ -699,8 +704,22 @@ func (c *Conversation) Send(ctx context.Context, msg *harness.Message) error {
 	return err
 }
 
-// usable says whether the conversation still drives its session.
+// usable says whether the conversation takes a Send or Interrupt: it
+// still drives its session, and no Stop has begun.
 func (c *Conversation) usable() error {
+	if err := c.live(); err != nil {
+		return err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.stopRequested {
+		return harness.ErrStopping
+	}
+	return nil
+}
+
+// live says whether the conversation still drives its session.
+func (c *Conversation) live() error {
 	select {
 	case <-c.exited:
 		return errExited
@@ -854,9 +873,6 @@ func (c *Conversation) awaitRendered(ctx context.Context, before, text string) e
 // interrupt.
 func (c *Conversation) Interrupt(ctx context.Context) error {
 	if err := c.usable(); err != nil {
-		if errors.Is(err, errExited) {
-			return nil
-		}
 		return err
 	}
 	c.keys.Lock()
@@ -886,12 +902,15 @@ func (c *Conversation) Interrupt(ctx context.Context) error {
 // that fails, the session is killed. Without force it won't type while a
 // person is attached: it returns ErrAttached, and the session runs on.
 func (c *Conversation) Stop(ctx context.Context, force bool) error {
-	if err := c.usable(); err != nil {
+	if err := c.live(); err != nil {
 		if errors.Is(err, errExited) {
 			return nil
 		}
 		return err
 	}
+	c.mu.Lock()
+	c.stopRequested = true
+	c.mu.Unlock()
 	if force {
 		return c.kill(ctx)
 	}
@@ -913,8 +932,9 @@ func (c *Conversation) Stop(ctx context.Context, force bool) error {
 	err := c.quit(ctx)
 	c.keys.Unlock()
 	if errors.Is(err, ErrAttached) {
+		// The session runs on, and takes messages again.
 		c.mu.Lock()
-		c.stopping = false
+		c.stopping, c.stopRequested = false, false
 		c.mu.Unlock()
 		return err
 	}
@@ -977,7 +997,7 @@ func (c *Conversation) quit(ctx context.Context) error {
 		return err // not delayed: a person's typing can keep the screen busy
 	}
 	c.awaitIdleScreen(ctx)
-	if err := c.usable(); err != nil {
+	if err := c.live(); err != nil {
 		return err // closed or exited during the wait: type nothing
 	}
 	for _, in := range c.p.Quit {

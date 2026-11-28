@@ -87,6 +87,11 @@ var (
 	// It wraps ErrAttached when a person attached meanwhile; otherwise the
 	// harness never confirmed, and nobody may be there to submit it.
 	ErrUnsubmitted = errors.New("harness: typed into the prompt but not submitted")
+	// ErrStopping means a Stop has begun: nothing was sent, and the caller
+	// keeps the message for the next session.
+	ErrStopping = errors.New("harness: the session is stopping")
+	// ErrExited means the session has exited: nothing was sent.
+	ErrExited = errors.New("harness: the session has exited")
 )
 
 // Capabilities are what a harness's driver can do, so the core picks the best

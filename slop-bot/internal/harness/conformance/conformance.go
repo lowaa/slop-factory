@@ -6,6 +6,7 @@ package conformance
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 
@@ -67,6 +68,8 @@ func Run(t *testing.T, new func(t *testing.T) *Subject) {
 		"forced stop ends a running turn":               testStopForce,
 		"resume continues the same conversation":        testResume,
 		"a crash is reported with its status":           testCrash,
+		"send during stop is refused":                   testSendDuringStop,
+		"send and interrupt after exit are refused":     testAfterExit,
 	}
 	for name, fn := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -249,4 +252,68 @@ func testCrash(t *testing.T, s *Subject) {
 	exited := next(ctx, t, conv, harness.Exited)
 	assert.NotEqual(t, 0, exited.ExitCode)
 	assert.Error(t, exited.Err)
+}
+
+// waiting is a context that says when it is first waited on: a Stop that
+// waits for a turn to settle selects on Done, so once asked, it is waiting
+// (or has already returned, which the caller checks first).
+type waiting struct {
+	context.Context
+	once  sync.Once
+	asked chan struct{}
+}
+
+func waitingOn(ctx context.Context) *waiting {
+	return &waiting{Context: ctx, asked: make(chan struct{})}
+}
+
+func (w *waiting) Done() <-chan struct{} {
+	w.once.Do(func() { close(w.asked) })
+	return w.Context.Done()
+}
+
+// stopWaiting starts a graceful Stop of a conversation in a turn, and
+// returns once the Stop is waiting for the turn: failing if it returned
+// instead.
+func stopWaiting(ctx context.Context, t *testing.T, conv harness.Conversation) <-chan error {
+	t.Helper()
+	w := waitingOn(ctx)
+	stopped := make(chan error, 1)
+	go func() { stopped <- conv.Stop(w, false) }()
+	select {
+	case err := <-stopped:
+		require.FailNowf(t, "stop didn't wait", "returned %v while the turn ran", err)
+	case <-w.asked:
+	case <-ctx.Done():
+		require.FailNow(t, "timed out", "waiting for Stop to wait")
+	}
+	return stopped
+}
+
+// Once a Stop has begun, nothing more is sent: a message Send took then
+// would be cut off with the session, so it is refused, for the caller to
+// keep for the next session.
+func testSendDuringStop(t *testing.T, s *Subject) {
+	ctx := ctxFor(t, s)
+	conv, release := inLongTool(ctx, t, s)
+	stopped := stopWaiting(ctx, t, conv)
+
+	require.ErrorIs(t, conv.Send(ctx, &harness.Message{Text: "too late"}), harness.ErrStopping)
+	require.ErrorIs(t, conv.Interrupt(ctx), harness.ErrStopping)
+
+	require.NoError(t, release(ctx))
+	assert.Equal(t, harness.TurnCompleted, next(ctx, t, conv, harness.TurnEnded).Outcome)
+	require.NoError(t, <-stopped)
+	next(ctx, t, conv, harness.Exited)
+}
+
+func testAfterExit(t *testing.T, s *Subject) {
+	ctx := ctxFor(t, s)
+	conv := start(ctx, t, s, nil)
+	require.NoError(t, conv.Stop(ctx, false))
+	next(ctx, t, conv, harness.Exited)
+
+	require.ErrorIs(t, conv.Send(ctx, &harness.Message{Text: "anyone there?"}), harness.ErrExited)
+	require.ErrorIs(t, conv.Interrupt(ctx), harness.ErrExited)
+	assert.NoError(t, conv.Stop(ctx, false), "stopping an exited session has nothing to do")
 }

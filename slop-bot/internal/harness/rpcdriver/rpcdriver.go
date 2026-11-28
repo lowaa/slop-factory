@@ -93,6 +93,9 @@ type Conversation struct {
 	// settled is closed and replaced whenever a turn ends, so Stop can wait
 	// for "not in a turn" without polling.
 	settled chan struct{}
+	// stopping is set once Stop has begun: Send and Interrupt are refused
+	// from then on, so nothing reaches a session about to lose it.
+	stopping bool
 	// lines carries every stdout line, in order. Open reads the handshake
 	// from it; dispatch reads the rest, so no line can fall between them.
 	lines  chan []byte
@@ -249,13 +252,22 @@ func (c *Conversation) emit(ev harness.Event) {
 func (c *Conversation) setTurn(on bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if on && !c.inTurn {
-		c.settled = make(chan struct{})
+	if on {
+		c.openTurn()
+		return
 	}
-	if !on && c.inTurn {
+	if c.inTurn {
 		close(c.settled)
 	}
-	c.inTurn = on
+	c.inTurn = false
+}
+
+// openTurn marks a turn running; mu is held.
+func (c *Conversation) openTurn() {
+	if !c.inTurn {
+		c.settled = make(chan struct{})
+	}
+	c.inTurn = true
 }
 
 // Ref implements harness.Conversation.
@@ -270,13 +282,21 @@ func (c *Conversation) Ref() harness.ConversationRef {
 // A message sent while idle opens the turn here, before the harness reports
 // it: otherwise a graceful Stop landing between the write and the harness's
 // turn-start would see no turn, close stdin, and cut the turn off.
+//
+// The check against a Stop and the opening of the turn are one step under
+// mu, which Stop takes to begin: either the turn is open when Stop looks,
+// and Stop waits for it, or Stop has begun and the message is refused.
 func (c *Conversation) Send(ctx context.Context, msg *harness.Message) error {
 	c.mu.Lock()
-	mid := c.inTurn
-	c.mu.Unlock()
-	if !mid {
-		c.setTurn(true)
+	if err := c.refusal(); err != nil {
+		c.mu.Unlock()
+		return err
 	}
+	mid := c.inTurn
+	if !mid {
+		c.openTurn()
+	}
+	c.mu.Unlock()
 	if err := c.opts.Codec.Send(ctx, c.wire, msg, mid); err != nil {
 		if !mid {
 			c.setTurn(false)
@@ -286,8 +306,28 @@ func (c *Conversation) Send(ctx context.Context, msg *harness.Message) error {
 	return nil
 }
 
+// refusal is why nothing more may be sent: the session has exited, or a
+// Stop has begun. mu is held.
+func (c *Conversation) refusal() error {
+	select {
+	case <-c.exited:
+		return harness.ErrExited
+	default:
+	}
+	if c.stopping {
+		return harness.ErrStopping
+	}
+	return nil
+}
+
 // Interrupt implements harness.Conversation.
 func (c *Conversation) Interrupt(ctx context.Context) error {
+	c.mu.Lock()
+	err := c.refusal()
+	c.mu.Unlock()
+	if err != nil {
+		return err
+	}
 	return c.opts.Codec.Interrupt(ctx, c.wire)
 }
 
@@ -297,11 +337,13 @@ func (c *Conversation) Events() <-chan harness.Event { return c.events.C() }
 // Stop implements harness.Conversation. Without force it waits for the turn
 // to settle, then closes stdin, which every supported harness takes as "end
 // the session"; with force, or when ctx ends first, it kills the group.
+// From its start, Send and Interrupt return harness.ErrStopping.
 func (c *Conversation) Stop(ctx context.Context, force bool) error {
+	c.mu.Lock()
+	c.stopping = true
+	settled := c.settled
+	c.mu.Unlock()
 	if !force {
-		c.mu.Lock()
-		settled := c.settled
-		c.mu.Unlock()
 		select {
 		case <-settled:
 		case <-c.exited:
