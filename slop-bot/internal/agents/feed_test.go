@@ -94,6 +94,19 @@ func TestTicketsAreClaimedByTheMachineThatWorksThem(t *testing.T) {
 	assert.Equal(t, ident.MachineID("another-machine"), got.ClaimedBy, "another machine's claim is left alone")
 }
 
+// Another machine can claim a ticket after this one read it as free: the
+// system refuses this one's claim, and nothing is made for the ticket here.
+func TestAClaimLostToAnotherMachineStartsNothing(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "")
+	refused := f.racing.refuseClaims(tickets.ErrClaimed)
+	tk := f.file("raced", nil)
+	assert.Equal(t, tk.ID, <-refused)
+	f.mgr.WaitStarts()
+	_, err := f.state.Agents.LiveForTicket(context.Background(), tk.ID)
+	require.ErrorIs(t, err, state.ErrNotFound)
+}
+
 // A ticket the backend no longer has can't be synced, and never will be:
 // it isn't retried, so it can't hold the feed cursor for good.
 func TestAMissingTicketDoesntHoldTheCursor(t *testing.T) {

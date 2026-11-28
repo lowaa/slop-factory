@@ -320,7 +320,10 @@ type racingTickets struct {
 	// might lose them.
 	lost map[ident.TicketID]bool
 	// gets counts each ticket's reads, once countGets starts it.
-	gets       map[ident.TicketID]int
+	gets map[ident.TicketID]int
+	// claimErr, when set, refuses every claim, reporting it on claimed.
+	claimErr   error
+	claimed    chan ident.TicketID
 	eventsOnce sync.Once
 	events     chan tickets.TicketEvent
 	done       <-chan struct{}
@@ -384,6 +387,27 @@ func (r *racingTickets) Events() <-chan tickets.TicketEvent {
 		}()
 	})
 	return r.events
+}
+
+// refuseClaims makes every claim from now on fail with err, as when another
+// machine claims a ticket between this one's read and its claim, and
+// reports each claim refused on the channel it returns.
+func (r *racingTickets) refuseClaims(err error) <-chan ident.TicketID {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.claimErr, r.claimed = err, make(chan ident.TicketID, 8)
+	return r.claimed
+}
+
+func (r *racingTickets) Claim(ctx context.Context, by ident.Principal, id ident.TicketID, machine ident.MachineID) (*tickets.Ticket, error) {
+	r.mu.Lock()
+	err, claimed := r.claimErr, r.claimed
+	r.mu.Unlock()
+	if err != nil {
+		claimed <- id
+		return nil, err
+	}
+	return r.TicketingSystem.Claim(ctx, by, id, machine)
 }
 
 // countGets counts every ticket's reads from now on, from zero.
