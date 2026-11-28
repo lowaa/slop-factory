@@ -113,14 +113,8 @@ func (s *System) Update(ctx context.Context, by ident.Principal, id ident.Ticket
 			return err
 		}
 		if change.Comment != nil {
-			if _, err := s.insertComment(ctx, tx, a, n, *change.Comment); err != nil {
+			if err := s.commentWithChange(ctx, tx, a, n, *change.Comment, changed); err != nil {
 				return err
-			}
-			// One write, one event: the change's, when it changed anything.
-			if !changed {
-				if err := s.event(ctx, tx, a, tickets.EventCommented, n); err != nil {
-					return err
-				}
 			}
 		}
 		updated, err = loadTicket(ctx, tx, n, true)
@@ -158,6 +152,18 @@ func applyChange(cur *tickets.Ticket, change *tickets.TicketChange) *tickets.Tic
 		next.Repos = slices.Clone(*change.Repos)
 	}
 	return &next
+}
+
+// commentWithChange posts a change's comment in its write. One write is one
+// event: the change's when it changed anything, else the comment's.
+func (s *System) commentWithChange(ctx context.Context, tx bun.Tx, a *actor, id int64, body string, changed bool) error {
+	if _, err := s.insertComment(ctx, tx, a, id, body); err != nil {
+		return err
+	}
+	if changed {
+		return nil
+	}
+	return s.event(ctx, tx, a, tickets.EventCommented, id)
 }
 
 // writeChange stores next over cur and records what goes with it, and
