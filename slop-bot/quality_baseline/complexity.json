@@ -1,5 +1,5 @@
 {
-  "functions": 1742,
+  "functions": 1799,
   "cyclomatic": {
     "threshold": 15,
     "mean": 3.7,
@@ -18,7 +18,7 @@
     {
       "file": "internal/daemon/daemon.go",
       "function": "New",
-      "lines": 102,
+      "lines": 98,
       "cyclomatic": 11,
       "cognitive": 9
     },
@@ -30,6 +30,13 @@
       "cognitive": 10
     },
     {
+      "file": "internal/agents/spawn.go",
+      "function": "(*Manager).spawnAgent",
+      "lines": 76,
+      "cyclomatic": 15,
+      "cognitive": 19
+    },
+    {
       "file": "internal/cli/attach.go",
       "function": "(*attachRun).run",
       "lines": 65,
@@ -37,11 +44,11 @@
       "cognitive": 18
     },
     {
-      "file": "internal/agents/spawn.go",
-      "function": "(*Manager).spawnAgent",
-      "lines": 63,
-      "cyclomatic": 13,
-      "cognitive": 16
+      "file": "internal/agents/messages.go",
+      "function": "(*Manager).deliverPending",
+      "lines": 60,
+      "cyclomatic": 14,
+      "cognitive": 18
     },
     {
       "file": "internal/harness/agy/profile.go",
@@ -59,6 +66,13 @@
     },
     {
       "file": "internal/agents/attach.go",
+      "function": "(*Manager).handBack",
+      "lines": 51,
+      "cyclomatic": 15,
+      "cognitive": 15
+    },
+    {
+      "file": "internal/agents/attach.go",
       "function": "(*Manager).stopForAttach",
       "lines": 51,
       "cyclomatic": 14,
@@ -70,20 +84,6 @@
       "lines": 51,
       "cyclomatic": 10,
       "cognitive": 20
-    },
-    {
-      "file": "internal/harness/fake/process.go",
-      "function": "Main",
-      "lines": 51,
-      "cyclomatic": 13,
-      "cognitive": 14
-    },
-    {
-      "file": "internal/scriptedmodel/openai_chat.go",
-      "function": "(openAIChat).encode",
-      "lines": 51,
-      "cyclomatic": 8,
-      "cognitive": 8
     }
   ]
 }
