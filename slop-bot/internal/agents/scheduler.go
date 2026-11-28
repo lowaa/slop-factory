@@ -156,7 +156,13 @@ func (m *Manager) sync(ctx context.Context, ticket ident.TicketID) error {
 		return err
 	}
 	t, err := m.opts.Tickets.Get(ctx, ticket)
-	if err != nil {
+	switch {
+	case errors.Is(err, tickets.ErrNotFound):
+		// Never there to compare with: a retry would only hold the feed
+		// cursor back for good.
+		m.opts.Logger.Warn("agents: a live agent's ticket isn't in the ticketing system", "agent", a.ID, "ticket", ticket)
+		return nil
+	case err != nil:
 		return err
 	}
 	r, running := m.runner(a.ID)

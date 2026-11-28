@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
+	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/tickets"
 )
@@ -42,6 +43,26 @@ func TestAFailedSyncHoldsTheCursorAndIsTriedAgain(t *testing.T) {
 	// The scheduler has finished its pass once Stop returns.
 	require.NoError(t, f.mgr.Stop(f.ctx()))
 	assert.NotEqual(t, held, f.feedCursor(), "saved past the cancel only once its sync got through")
+}
+
+// A ticket the backend no longer has can't be synced, and never will be:
+// it isn't retried, so it can't hold the feed cursor for good.
+func TestAMissingTicketDoesntHoldTheCursor(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "")
+	// Waiting between turns, so the drain at the end has none to wait for.
+	_, a := f.waitingAgent("t", nil)
+	_, b := f.waitingAgent("other", nil)
+	f.mgr.WaitStarts() // the spawns' own reads of the tickets are done
+	f.racing.failGet(a.Ticket, tickets.ErrNotFound)
+	_, err := f.tickets.Comment(context.Background(), ident.UserPrincipal(), a.Ticket, "an event for the missing ticket")
+	require.NoError(t, err)
+	held := f.feedCursor()
+	// The feed is in order: b's cancel is synced after a's event.
+	f.setStatus(b.Ticket, tickets.StatusCancelled)
+	f.awaitExcept(agents.EventFinished, of(b.Agent), ofType("", agents.EventSyncFailed))
+	require.NoError(t, f.mgr.Stop(f.ctx()))
+	assert.NotEqual(t, held, f.feedCursor(), "saved past both events")
 }
 
 // A feed event lost to the backend can't leave an agent behind its ticket
