@@ -115,8 +115,9 @@ To bump a harness, edit its line in `tier2/harness_versions.env`, run
 `tier2.sh`, and commit the pin with whatever the new release changed. agy's
 pin is four lines, bumped together: its version, the release in its download
 URL, and the two SHA-512s, all from its release manifests (see the file).
-The tested version ranges, which `doctor` and the drivers check, are in
-`internal/harness/versions`; widen one only after the live and scripted tests
+The tested version ranges, which `doctor` and the drivers check, are each
+harness's descriptor's `Tested` (`internal/harness/<name>/descriptor.go`;
+tmux's is `versions.Tmux`); widen one only after the live and scripted tests
 pass on the new version.
 
 ### Mutation testing
