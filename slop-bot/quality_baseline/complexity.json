@@ -1,33 +1,33 @@
 {
-  "functions": 1710,
+  "functions": 1797,
   "cyclomatic": {
     "threshold": 15,
-    "mean": 3.72,
+    "mean": 3.65,
     "p90": 8,
     "max": 15,
     "over_threshold": 0
   },
   "cognitive": {
     "threshold": 20,
-    "mean": 3.14,
+    "mean": 3.06,
     "p90": 9,
     "max": 20,
     "over_threshold": 0
   },
   "longest": [
     {
-      "file": "internal/daemon/daemon.go",
-      "function": "New",
-      "lines": 102,
-      "cyclomatic": 11,
-      "cognitive": 9
-    },
-    {
       "file": "internal/doctor/commands.go",
       "function": "(ExecCommands).Run",
       "lines": 77,
       "cyclomatic": 14,
       "cognitive": 10
+    },
+    {
+      "file": "internal/daemon/daemon.go",
+      "function": "(*Daemon).build",
+      "lines": 69,
+      "cyclomatic": 7,
+      "cognitive": 7
     },
     {
       "file": "internal/cli/attach.go",
@@ -65,13 +65,6 @@
       "cognitive": 14
     },
     {
-      "file": "internal/cli/observe.go",
-      "function": "(*app).transcriptCmd",
-      "lines": 51,
-      "cyclomatic": 10,
-      "cognitive": 20
-    },
-    {
       "file": "internal/harness/fake/process.go",
       "function": "Main",
       "lines": 51,
@@ -84,6 +77,13 @@
       "lines": 51,
       "cyclomatic": 8,
       "cognitive": 8
+    },
+    {
+      "file": "internal/worktree/cleanup.go",
+      "function": "(*Manager).atRisk",
+      "lines": 51,
+      "cyclomatic": 15,
+      "cognitive": 20
     }
   ]
 }
