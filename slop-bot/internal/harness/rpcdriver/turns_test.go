@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -79,6 +80,35 @@ func TestTheKitBracketsTurnsWhateverTheCodecReports(t *testing.T) {
 	assert.Equal(t, []harness.EventKind{
 		harness.TurnStarted, harness.TurnEnded, harness.TurnStarted, harness.TurnEnded,
 	}, turnKinds(t, c))
+}
+
+// A Send never waits on the harness reading its stdin: one that did held a
+// codec's lock (Codex's) across the write, so Decode stopped, stdout
+// filled, and a harness blocked writing it never read stdin again. Here
+// the harness never reads, and the message is far past a pipe's buffer.
+func TestSendDoesNotWaitForTheHarnessToRead(t *testing.T) {
+	t.Parallel()
+	sh, err := exec.LookPath("sh")
+	require.NoError(t, err)
+	c, err := Start(context.Background(), &Options{
+		Harness: "test", Driver: "test", Codec: rawCodec{},
+		Spec:   &harness.LaunchSpec{Path: sh, Args: []string{"-c", `echo ready; exec sleep 1000`}, Env: []string{"PATH=" + os.Getenv("PATH")}, Dir: t.TempDir()},
+		Logger: slog.New(slog.DiscardHandler), Clock: clock.Real{}, KillGrace: time.Millisecond,
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { c.proc.Kill() })
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	sent := make(chan error, 1)
+	go func() { sent <- c.Send(ctx, &harness.Message{Text: strings.Repeat("x", 1<<20)}) }()
+	select {
+	case err := <-sent:
+		require.NoError(t, err)
+	case <-ctx.Done():
+		require.FailNow(t, "Send waited for the harness to read")
+	}
+	require.NoError(t, c.Stop(ctx, true))
 }
 
 func TestAnUnannouncedTurnEndGetsItsStart(t *testing.T) {
