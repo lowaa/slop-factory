@@ -59,9 +59,6 @@ func (c *codec) screen(m *message) *screened {
 		c.opts.logger.Warn("codex: an unreadable command approval; refused", "method", m.Method, "err", err)
 		return &screened{verdict: &mergeguard.Verdict{Reason: unreadable}}
 	}
-	if call == nil {
-		return nil
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), guardTimeout)
 	defer cancel()
 	v := c.opts.guard.Check(ctx, c.opts.by, call.call)
@@ -75,24 +72,9 @@ type commandCall struct {
 	thread, turnID string
 }
 
-// commandOf is the command a command approval asks to run, or nil for any
-// other message.
+// commandOf is the command a command approval (guarded) asks to run.
 func commandOf(m *message) (*commandCall, error) {
-	switch m.Method {
-	case protocol.MethodItemCommandExecutionRequestApproval:
-		var p protocol.CommandExecutionRequestApprovalParams
-		if err := decodeParams(m, &p); err != nil {
-			return nil, err
-		}
-		// Codex sends the command as one line (`/bin/bash -lc '<cmd>'`),
-		// which the classifier follows into. A writeStdin approval, should
-		// Codex send one, is classified the same way; the spike saw it send
-		// none for input typed into a running shell (docs/merge_guard.md).
-		return &commandCall{
-			call:   &mergeguard.Call{Tool: shellTool, Command: p.Command, Cwd: string(p.Cwd)},
-			thread: p.ThreadID, turnID: p.TurnID,
-		}, nil
-	case protocol.MethodExecCommandApproval:
+	if m.Method == protocol.MethodExecCommandApproval {
 		var p protocol.ExecCommandApprovalParams
 		if err := decodeParams(m, &p); err != nil {
 			return nil, err
@@ -107,7 +89,18 @@ func commandOf(m *message) (*commandCall, error) {
 			thread: string(p.ConversationID),
 		}, nil
 	}
-	return nil, nil
+	var p protocol.CommandExecutionRequestApprovalParams
+	if err := decodeParams(m, &p); err != nil {
+		return nil, err
+	}
+	// Codex sends the command as one line (`/bin/bash -lc '<cmd>'`), which
+	// the classifier follows into. A writeStdin approval, should Codex send
+	// one, is classified the same way; the spike saw it send none for input
+	// typed into a running shell (docs/merge_guard.md).
+	return &commandCall{
+		call:   &mergeguard.Call{Tool: shellTool, Command: p.Command, Cwd: string(p.Cwd)},
+		thread: p.ThreadID, turnID: p.TurnID,
+	}, nil
 }
 
 // decodeParams decodes m's params into p; absent params are an error.

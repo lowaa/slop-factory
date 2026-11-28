@@ -246,6 +246,22 @@ func TestARefusalIsDeclinedOnceItsReasonIsIn(t *testing.T) {
 	}
 }
 
+// A steer that can't be written would leave the command waiting for a
+// decline that only its answer sends: it is declined at once instead.
+func TestARefusalWhoseSteerFailsIsDeclinedAtOnce(t *testing.T) {
+	t.Parallel()
+	f := guardedFixture(t, &fakeGuard{verdicts: []*mergeguard.Verdict{{Reason: refusal}}})
+	_, err := f.c.Decode([]byte(`{"method":"turn/started","params":{"threadId":"`+thread+`","turn":{"id":"t","items":[],"status":"inProgress"}}}`), f.w)
+	require.NoError(t, err)
+	f.p.refuse = protocol.MethodTurnSteer
+
+	_, err = f.decode(approvalLine(t, 4, thread, "t"))
+
+	require.NoError(t, err, "the failure is only logged")
+	assert.Equal(t, `{"decision":"decline"}`, f.answers()["4"])
+	assert.NotContains(t, f.p.methods(), protocol.MethodTurnSteer)
+}
+
 // TestARefusalOutsideTheRunningTurnIsOnlyDeclined: steered anywhere but the
 // turn that asked, the reason would start a turn of its own, or reach the
 // wrong agent.
