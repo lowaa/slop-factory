@@ -4,8 +4,9 @@ package paths
 
 import (
 	"os"
-	"runtime"
 	"syscall"
+
+	"github.com/lowaa/slop-factory/slop-bot/internal/platform"
 )
 
 // FromOS is the real environment.
@@ -19,7 +20,7 @@ func FromOS() (*Env, error) {
 		Lookup: os.LookupEnv,
 		Home:   home,
 		UID:    uid,
-		GOOS:   runtime.GOOS,
+		OS:     platform.Current(),
 		Stat:   os.Stat,
 		OwnedByUser: func(info os.FileInfo) bool {
 			st, ok := info.Sys().(*syscall.Stat_t)

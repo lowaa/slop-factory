@@ -117,7 +117,7 @@ func (f *feed) follow(ctx context.Context, after int64) {
 		}
 		var retry <-chan time.Time
 		if err != nil {
-			f.s.log.ErrorContext(ctx, "reading the ticket feed", "after", after, "error", err)
+			f.s.log.ErrorContext(ctx, "reading the ticket feed", "after", after, "err", err)
 			retry = f.s.clock.After(feedRetry)
 		}
 		for i := range batch {

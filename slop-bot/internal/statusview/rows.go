@@ -1,0 +1,111 @@
+package statusview
+
+import (
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/lowaa/slop-factory/slop-bot/internal/api"
+	"github.com/lowaa/slop-factory/slop-bot/internal/textfmt"
+)
+
+// Columns are the agent table's headers. `status` and `tui` both show
+// Rows under them, so the two can't disagree about an agent.
+var Columns = []string{"TICKET", "AGENT", "TITLE", "STATUS", "STATE", "LAST", "HARNESS", "MODEL", "POOL", "BLOCKERS", "NOTE"}
+
+// flexible columns (TITLE and NOTE) absorb a narrow terminal first.
+var flexible = map[int]bool{2: true, 10: true}
+
+// Rows are st's agents as table cells, sorted by ticket, with times as of
+// now.
+func Rows(st *api.Status, now time.Time) [][]string {
+	agents := append([]api.AgentStatus(nil), st.Agents...)
+	sort.SliceStable(agents, func(i, j int) bool { return agents[i].Ticket < agents[j].Ticket })
+	rows := make([][]string, 0, len(agents))
+	for i := range agents {
+		a := &agents[i]
+		rows = append(rows, []string{
+			a.Ticket, a.ID, a.Title, textfmt.Dash(a.TicketStatus), stateCell(a, now), lastCell(a, now),
+			a.Harness, modelEffort(a), a.Pool, textfmt.Dash(strings.Join(a.Blockers, ",")), textfmt.Dash(a.Note),
+		})
+	}
+	return rows
+}
+
+// stateCell is the state, how long it has held, and the nudges it took to
+// get there: an idle agent nudged twice is close to stalled.
+func stateCell(a *api.AgentStatus, now time.Time) string {
+	s := a.StateLabel() + " " + textfmt.Duration(now.Sub(a.Since))
+	if a.Nudges > 0 {
+		s += fmt.Sprintf(", nudged %d", a.Nudges)
+	}
+	return s
+}
+
+// lastCell is how long ago the agent last did anything in its
+// conversation, and its last tool: a busy-looking agent silent for 40
+// minutes reads "40m Bash".
+func lastCell(a *api.AgentStatus, now time.Time) string {
+	if a.LastEventAt == nil {
+		return "-"
+	}
+	s := textfmt.Duration(now.Sub(*a.LastEventAt))
+	if a.LastTool != "" {
+		s += " " + a.LastTool
+	}
+	return s
+}
+
+func modelEffort(a *api.AgentStatus) string {
+	switch {
+	case a.Model != "" && a.Effort != "":
+		return a.Model + "/" + a.Effort
+	case a.Model != "":
+		return a.Model
+	}
+	return textfmt.Dash(a.Effort)
+}
+
+// Summary is the pools' use, autonomy and its budget, on one line.
+func Summary(st *api.Status) string {
+	var pools []string
+	for _, p := range st.Pools {
+		name := p.Pool
+		if name == "normal" {
+			name = "pool"
+		}
+		pools = append(pools, fmt.Sprintf("%s %d/%d", name, p.Active, p.Max))
+	}
+	if len(pools) == 0 {
+		pools = []string{"pool n/a"}
+	}
+	autonomy := "autonomy off"
+	if st.Autonomy {
+		autonomy = "autonomy on"
+	}
+	return fmt.Sprintf("%s | %s, agent-filed %d/%d", strings.Join(pools, ", "), autonomy, st.Outstanding, st.Budget)
+}
+
+// Plan is the harnesses' plan windows on one line, for the TUI's header.
+func Plan(st *api.Status, now time.Time) string {
+	if len(st.Limits) == 0 {
+		return "plan: n/a"
+	}
+	var ls []string
+	for _, l := range st.Limits {
+		name := l.Harness
+		if l.Window != "" {
+			name += " " + l.Window
+		}
+		s := fmt.Sprintf("%s %.0f%%", name, l.UsedPercent)
+		if !l.ResetsAt.IsZero() {
+			s += " resets in " + textfmt.Duration(l.ResetsAt.Sub(now))
+		}
+		if l.Held {
+			s += " HELD"
+		}
+		ls = append(ls, s)
+	}
+	return "plan: " + strings.Join(ls, ", ")
+}

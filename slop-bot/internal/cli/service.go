@@ -9,12 +9,12 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"text/tabwriter"
 
 	"github.com/spf13/cobra"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
 	"github.com/lowaa/slop-factory/slop-bot/internal/service"
+	"github.com/lowaa/slop-factory/slop-bot/internal/textfmt"
 )
 
 func (a *app) serviceCmd() *cobra.Command {
@@ -53,7 +53,7 @@ func (a *app) serviceManager(cmd *cobra.Command, binary string) (service.Manager
 func (a *app) newManager(p *paths.Paths, binary, configFile string, logs io.Writer) (service.Manager, error) {
 	path, _ := a.deps.Env.Lookup("PATH")
 	return service.New(&service.Options{
-		Paths: p, Home: a.deps.Env.Home, UID: a.deps.Env.UID, GOOS: a.deps.Env.GOOS,
+		Paths: p, Home: a.deps.Env.Home, UID: a.deps.Env.UID, OS: a.deps.Env.OS,
 		Binary: binary, PATH: path, ConfigFile: configFile,
 		Runner: a.deps.ServiceRunner,
 		Logger: slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelWarn})),
@@ -219,22 +219,22 @@ func (a *app) serviceStatusCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			w := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 0, 2, ' ', 0)
-			rows := [][2]string{
+			if a.out.JSON() {
+				return printJSON(cmd.OutOrStdout(), serviceStatusJSON{
+					Unit: st.UnitPath, Installed: st.Installed, Enabled: st.Enabled, Running: st.Running,
+					State: st.State, Linger: string(st.Linger),
+				})
+			}
+			rows := [][]string{
 				{"unit", st.UnitPath},
 				{"installed", yesNo(st.Installed)},
 				{"enabled", yesNo(st.Enabled)},
 				{"running", fmt.Sprintf("%s (%s)", yesNo(st.Running), st.State)},
 			}
 			if st.Linger != service.LingerNotApplicable {
-				rows = append(rows, [2]string{"linger", string(st.Linger)})
+				rows = append(rows, []string{"linger", string(st.Linger)})
 			}
-			for _, r := range rows {
-				if _, err := fmt.Fprintf(w, "%s\t%s\n", r[0], r[1]); err != nil {
-					return err
-				}
-			}
-			return w.Flush()
+			return textfmt.Table(cmd.OutOrStdout(), "", rows)
 		},
 	}
 }
@@ -262,3 +262,13 @@ func (e *errWriter) Write(b []byte) (int, error) {
 }
 
 func (e *errWriter) printf(format string, args ...any) { _, _ = fmt.Fprintf(e, format, args...) }
+
+// serviceStatusJSON is `service status -o json`.
+type serviceStatusJSON struct {
+	Unit      string `json:"unit"`
+	Installed bool   `json:"installed"`
+	Enabled   bool   `json:"enabled"`
+	Running   bool   `json:"running"`
+	State     string `json:"state"`
+	Linger    string `json:"linger,omitempty"`
+}

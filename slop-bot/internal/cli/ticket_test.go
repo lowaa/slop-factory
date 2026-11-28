@@ -33,12 +33,12 @@ func TestARepoNotInTheConfigIsRefused(t *testing.T) {
 		"repos: [{name: app, path: "+filepath.Join(h.home, "app")+"}]\n"), 0o600))
 	startDaemon(t, h)
 
-	assert.Equal(t, 1, h.run(t, "ticket", "create", "--title", "t", "--repo", "app", "--repo", "typo"))
+	assert.Equal(t, exitDataErr, h.run(t, "ticket", "create", "--title", "t", "--repo", "app", "--repo", "typo"))
 	assert.Contains(t, h.err.String(), `repo "typo" isn't in this machine's config (repos: app)`)
 	tk := h.ticket(t, "ticket", "create", "--title", "t", "--repo", "app")
-	assert.Equal(t, 1, h.run(t, "ticket", "set", tk.ID, "--repo", "app", "--repo", "app"))
+	assert.Equal(t, exitDataErr, h.run(t, "ticket", "set", tk.ID, "--repo", "app", "--repo", "app"))
 	assert.Contains(t, h.err.String(), `repo "app" is named twice`)
-	assert.Equal(t, 1, h.run(t, "ticket", "set", tk.ID, "--repo", "typo"))
+	assert.Equal(t, exitDataErr, h.run(t, "ticket", "set", tk.ID, "--repo", "typo"))
 	assert.Contains(t, h.ok(t, "ticket", "show", tk.ID), "app")
 }
 
@@ -93,14 +93,14 @@ func TestABadAgentSpecIsRefusedAtFilingAndEdit(t *testing.T) {
 	h := newHarness(t)
 	startDaemon(t, h)
 
-	assert.Equal(t, 1, h.run(t, "ticket", "create", "--title", "x", "--harness", "agy"))
+	assert.Equal(t, exitDataErr, h.run(t, "ticket", "create", "--title", "x", "--harness", "agy"))
 	assert.Contains(t, h.err.String(), `harness "agy" isn't configured on this machine`)
 
-	assert.Equal(t, 1, h.run(t, "ticket", "create", "--title", "x", "--effort", "minimal"))
+	assert.Equal(t, exitDataErr, h.run(t, "ticket", "create", "--title", "x", "--effort", "minimal"))
 	assert.Contains(t, h.err.String(), `effort "minimal" isn't one claude-code accepts`, "blank harness resolves to default_harness")
 
 	tk := h.ticket(t, "ticket", "create", "--title", "x")
-	assert.Equal(t, 1, h.run(t, "ticket", "set", tk.ID, "--harness", "cursor"))
+	assert.Equal(t, exitDataErr, h.run(t, "ticket", "set", tk.ID, "--harness", "cursor"))
 	assert.Contains(t, h.err.String(), `harness "cursor"`)
 }
 
@@ -122,7 +122,7 @@ func TestTicketErrorsCarryTheReason(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	startDaemon(t, h)
-	assert.Equal(t, 1, h.run(t, "ticket", "show", "999"))
+	assert.Equal(t, exitNoInput, h.run(t, "ticket", "show", "999"))
 	assert.Contains(t, h.err.String(), "not found")
 	a := h.ticket(t, "ticket", "create", "--title", "a")
 	b := h.ticket(t, "ticket", "create", "--title", "b", "--blocked-on", a.ID)

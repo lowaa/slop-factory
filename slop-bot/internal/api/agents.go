@@ -124,6 +124,12 @@ type AgentStatus struct {
 	// ParkedAt is when the agent was stopped to free a process past
 	// max_live: it has no process, and is resumed when it next has work.
 	ParkedAt *time.Time `json:"parked_at,omitempty"`
+	// LastEventAt is when the agent last did anything in its conversation
+	// (its newest harness event), nil before it has: a turn that has been
+	// silent for 40 minutes shows as that, not as busy.
+	LastEventAt *time.Time `json:"last_event_at,omitempty"`
+	// LastTool is the tool it last started.
+	LastTool string `json:"last_tool,omitempty"`
 }
 
 // StateLabel is the agent's state as `status` shows it: what it waits on,
@@ -145,6 +151,20 @@ type Status struct {
 	Pools       []PoolUsage `json:"pools,omitempty"`
 	// Limits are the harnesses' plan allowances, as last reported.
 	Limits []HarnessLimit `json:"limits"`
+	// Settings are the values the daemon runs with, outside the harness
+	// tables: what its config file said, and what it defaulted or derived.
+	Settings []Setting `json:"settings,omitempty"`
+}
+
+// Setting is one of the daemon's effective config values.
+type Setting struct {
+	Key   string `json:"key"`
+	Value string `json:"value"`
+	// Source is "file", "default" or "derived".
+	Source string `json:"source"`
+	// Note says what the value means when that isn't plain: what a 0
+	// turns off, or what a derived value follows from.
+	Note string `json:"note,omitempty"`
 }
 
 // PoolUsage is how many of a pool's slots are in a turn.

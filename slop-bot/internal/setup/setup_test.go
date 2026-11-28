@@ -3,6 +3,7 @@ package setup
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -46,6 +47,37 @@ func TestDefaultConfigWithoutReposLeavesAnExample(t *testing.T) {
 	assert.Equal(t, "pi", c.DefaultHarness)
 	assert.ElementsMatch(t, []string{"pi", "agy"}, keys(c.Harnesses))
 	assert.Contains(t, string(raw), "  # claude-code: {}\n  # codex: {}\n")
+}
+
+// The commented-out settings show the defaults: uncommented, they change
+// nothing.
+func TestTheCommentedSettingsAreTheDefaults(t *testing.T) {
+	t.Parallel()
+	raw, err := DefaultConfig(&ConfigOptions{BriefingPath: "/b/briefing.md"})
+	require.NoError(t, err)
+	var lines []string
+	for _, l := range strings.Split(string(raw), "\n") {
+		for _, key := range []string{"concurrency", "autonomy", "agents", "log_level"} {
+			if strings.HasPrefix(l, "# "+key+":") {
+				l = strings.TrimPrefix(l, "# ")
+			}
+		}
+		lines = append(lines, l)
+	}
+	uncommented := strings.Join(lines, "\n")
+	for _, key := range []string{"concurrency", "autonomy", "agents", "log_level"} {
+		require.Contains(t, uncommented, "\n"+key+":", "the template shows %s", key)
+	}
+	c, err := config.Parse([]byte(uncommented), "/b", "/h")
+	require.NoError(t, err)
+	assert.Equal(t, config.DefaultMaxActive, c.Concurrency.MaxActive)
+	assert.Equal(t, config.DefaultUrgentMaxActive, c.Concurrency.Urgent.MaxActive)
+	assert.Equal(t, config.DefaultTicketsPerAgent, c.Autonomy.TicketsPerAgent)
+	assert.Equal(t, config.DefaultNudges, c.Agents.Nudges)
+	assert.Equal(t, config.DefaultStallAfter, c.Agents.StallAfter.D())
+	assert.Equal(t, config.DefaultAskReminderAfter, c.Agents.AskReminderAfter.D())
+	assert.Equal(t, config.DefaultLogLevel, c.LogLevel)
+	assert.Equal(t, "/h/slop-bot/workspace", c.WorkspaceDir)
 }
 
 func TestDefaultConfigRefusesWhatWouldNotLoad(t *testing.T) {

@@ -15,7 +15,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/doctor/doctortest"
-	"github.com/lowaa/slop-factory/slop-bot/internal/service"
+	"github.com/lowaa/slop-factory/slop-bot/internal/execx"
+	"github.com/lowaa/slop-factory/slop-bot/internal/platform"
 	"github.com/lowaa/slop-factory/slop-bot/internal/service/servicetest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/setup"
 )
@@ -49,14 +50,14 @@ func newInstallHarness(t *testing.T) *installHarness {
 		vars: map[string]string{"XDG_RUNTIME_DIR": "/run/user/65533", "PATH": "/usr/local/bin:/usr/bin"}}
 	h.deps.Commands = ih.cmds
 	h.deps.Env.UID = installUID
-	runner.AnswerHealthy("linux", installUID)
+	runner.AnswerHealthy(platform.Linux, installUID)
 	h.deps.Env.Lookup = func(k string) (string, bool) { v, ok := ih.vars[k]; return v, ok }
 	ih.stdin = strings.NewReader("")
 	h.deps.Stdin = ih.stdin
 	// /run/user/1000 is a real runtime dir: a slop-bot installed on the
 	// machine running the tests answers there. withDaemon stands one in.
 	h.deps.DaemonAnswers = func(context.Context, string) bool { return false }
-	runner.Answer(lingerQuery, &service.Result{Stdout: "Linger=no\n"})
+	runner.Answer(lingerQuery, &execx.Result{Stdout: "Linger=no\n"})
 	return ih
 }
 
@@ -110,8 +111,8 @@ func TestInstallSummaryGolden(t *testing.T) {
 	h := newInstallHarness(t)
 	repo := filepath.Join(h.home, "src", "app")
 	require.NoError(t, os.MkdirAll(repo, 0o700))
-	h.cmds.Answer("git -C "+repo+" rev-parse --is-bare-repository", &service.Result{Stdout: "false\n"})
-	h.cmds.Answer("git -C "+repo+" rev-parse --show-toplevel", &service.Result{Stdout: repo + "\n"})
+	h.cmds.Answer("git -C "+repo+" rev-parse --is-bare-repository", &execx.Result{Stdout: "false\n"})
+	h.cmds.Answer("git -C "+repo+" rev-parse --show-toplevel", &execx.Result{Stdout: repo + "\n"})
 
 	require.Equal(t, 0, h.run(t, "install", "--repo", "app=~/src/app"), h.err.String()+h.out.String())
 	golden(t, "install", h.stable(h.out.String()))
@@ -162,7 +163,7 @@ func TestInstallTakesHarnessesForANewConfig(t *testing.T) {
 func TestInstallRefusesABadRepoFlag(t *testing.T) {
 	t.Parallel()
 	h := newInstallHarness(t)
-	assert.Equal(t, 1, h.run(t, "install", "--repo", "nameonly"))
+	assert.Equal(t, exitUsage, h.run(t, "install", "--repo", "nameonly"))
 	assert.Contains(t, h.err.String(), `--repo "nameonly": want name=path`)
 }
 
@@ -283,7 +284,7 @@ func TestClientCommandsNameTheServicesSocketWhenTheyDiffer(t *testing.T) {
 	h.vars["XDG_RUNTIME_DIR"] = h.runtime
 	cliSock := filepath.Join(h.runtime, "slop-bot", "slop-bot.sock")
 
-	assert.Equal(t, 1, h.run(t, "health"))
+	assert.Equal(t, exitUnavailable, h.run(t, "health"))
 	assert.Contains(t, h.err.String(), "can't reach the slop-bot daemon at "+cliSock)
 	assert.Contains(t, h.err.String(), "note: the installed service ("+h.unit()+") listens at "+
 		"/run/user/65533/slop-bot/slop-bot.sock, not "+cliSock)
@@ -301,7 +302,7 @@ func TestClientCommandsSayWhenTheServiceIsNotInstalled(t *testing.T) {
 	t.Parallel()
 	h := newInstallHarness(t)
 	h.vars["XDG_RUNTIME_DIR"] = h.runtime
-	assert.Equal(t, 1, h.run(t, "health"))
+	assert.Equal(t, exitUnavailable, h.run(t, "health"))
 	assert.Contains(t, h.err.String(), "note: the slop-bot service isn't installed")
 
 	require.Equal(t, 0, h.run(t, "paths"), h.err.String())
@@ -347,7 +348,7 @@ func TestPurgeRefusesWhenTheConfigDoesNotLoad(t *testing.T) {
 	h := newInstallHarness(t)
 	require.NoError(t, os.MkdirAll(filepath.Dir(h.configFile()), 0o700))
 	require.NoError(t, os.WriteFile(h.configFile(), []byte("workspace_dri: x\n"), 0o600))
-	assert.Equal(t, 1, h.run(t, "uninstall", "--purge", "--yes"))
+	assert.Equal(t, exitConfig, h.run(t, "uninstall", "--purge", "--yes"))
 	assert.Contains(t, h.err.String(), "can't tell where workspace_dir is")
 	assert.FileExists(t, h.configFile())
 }

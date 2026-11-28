@@ -1,4 +1,4 @@
-// Package doctortest has a fake doctor.Commands, so the checks run without
+// Package doctortest has a fake execx.Runner, so the checks run without
 // a real harness, git or tmux.
 package doctortest
 
@@ -11,8 +11,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/doctor"
-	"github.com/lowaa/slop-factory/slop-bot/internal/service"
+	"github.com/lowaa/slop-factory/slop-bot/internal/execx"
 )
 
 // Commands has the binaries a test put on its PATH and the answers it set.
@@ -28,7 +27,7 @@ type Commands struct {
 }
 
 type answer struct {
-	res *service.Result
+	res *execx.Result
 	err error
 	// serve, when set, is a scripted server, started afresh for each run.
 	serve func() Server
@@ -61,7 +60,7 @@ func (c *Commands) Remove(name string) {
 
 // Answer sets what a command line returns: the binary's base name and its
 // args, space-joined ("codex login status").
-func (c *Commands) Answer(cmdline string, res *service.Result) {
+func (c *Commands) Answer(cmdline string, res *execx.Result) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.answers[cmdline] = answer{res: res}
@@ -95,7 +94,7 @@ func (c *Commands) LookPath(name string) (string, error) {
 
 // Run records the call and returns its answer. A command with a Done that
 // never reports the answer fails as the real one would at its timeout.
-func (c *Commands) Run(_ context.Context, cmd *doctor.Command) (*service.Result, error) {
+func (c *Commands) Run(_ context.Context, cmd *execx.Command) (*execx.Result, error) {
 	cmdline := strings.Join(append([]string{filepath.Base(cmd.Path)}, cmd.Args...), " ")
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -116,10 +115,10 @@ func (c *Commands) Run(_ context.Context, cmd *doctor.Command) (*service.Result,
 	return &res, nil
 }
 
-// converse runs cmd against server as ExecCommands would: Input, then
+// converse runs cmd against server as execx.Exec would: Input, then
 // after each line of output Done, and Then's reply, if any, as the next
 // write. c.mu is held.
-func (c *Commands) converse(cmdline string, server Server, cmd *doctor.Command) (*service.Result, error) {
+func (c *Commands) converse(cmdline string, server Server, cmd *execx.Command) (*execx.Result, error) {
 	var out strings.Builder
 	pending := []string{cmd.Input}
 	for len(pending) > 0 {
@@ -130,7 +129,7 @@ func (c *Commands) converse(cmdline string, server Server, cmd *doctor.Command) 
 		for _, line := range server(lines) {
 			out.WriteString(line + "\n")
 			if cmd.Done != nil && cmd.Done(out.String()) {
-				return &service.Result{Stdout: out.String()}, nil
+				return &execx.Result{Stdout: out.String()}, nil
 			}
 			if cmd.Then != nil {
 				if more := cmd.Then(out.String()); more != "" {
@@ -142,7 +141,7 @@ func (c *Commands) converse(cmdline string, server Server, cmd *doctor.Command) 
 	if cmd.Done != nil {
 		return nil, fmt.Errorf("doctortest: %q never gave the answer Done waits for", cmdline)
 	}
-	return &service.Result{Stdout: out.String()}, nil
+	return &execx.Result{Stdout: out.String()}, nil
 }
 
 // Writes are what the last runs of cmdline wrote to a scripted server, a
@@ -214,7 +213,7 @@ func Healthy(bin string) *Commands {
 	for _, name := range []string{"git", "tmux", "claude", "codex", "pi", "agy"} {
 		c.OnPath(name, filepath.Join(bin, name))
 	}
-	ok := func(stdout string) *service.Result { return &service.Result{Stdout: stdout} }
+	ok := func(stdout string) *execx.Result { return &execx.Result{Stdout: stdout} }
 	c.Answer("git --version", ok("git version 2.55.0\n"))
 	c.Answer("tmux -V", ok("tmux 3.4\n"))
 	c.Answer("claude --version", ok("2.1.332 (Claude Code)\n"))

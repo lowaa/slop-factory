@@ -13,7 +13,9 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/doctor"
 	"github.com/lowaa/slop-factory/slop-bot/internal/doctor/doctortest"
+	"github.com/lowaa/slop-factory/slop-bot/internal/execx"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
+	"github.com/lowaa/slop-factory/slop-bot/internal/platform"
 	"github.com/lowaa/slop-factory/slop-bot/internal/service"
 	"github.com/lowaa/slop-factory/slop-bot/internal/service/servicetest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/testexec"
@@ -26,14 +28,14 @@ const testUID = 1000
 type fixture struct {
 	t          *testing.T
 	root, home string
-	goos       string
+	goos       platform.OS
 	vars       map[string]string
 	cmds       *doctortest.Commands
 	runner     *servicetest.Runner
 	opts       *doctor.Options
 }
 
-func newFixture(t *testing.T, goos string) *fixture {
+func newFixture(t *testing.T, goos platform.OS) *fixture {
 	t.Helper()
 	root := t.TempDir()
 	home := filepath.Join(root, "ada")
@@ -46,9 +48,9 @@ func newFixture(t *testing.T, goos string) *fixture {
 		f.vars["TMPDIR"] = "/tmp/sbt"
 	} else {
 		f.vars["XDG_RUNTIME_DIR"] = "/run/user/1000"
-		f.runner.Answer("loginctl show-user 1000 -p Linger", &service.Result{Stdout: "Linger=yes\n"})
+		f.runner.Answer("loginctl show-user 1000 -p Linger", &execx.Result{Stdout: "Linger=yes\n"})
 	}
-	f.opts = &doctor.Options{GOOS: goos, Lookup: f.lookup, Environ: f.environ, Commands: f.cmds}
+	f.opts = &doctor.Options{OS: goos, Lookup: f.lookup, Environ: f.environ, Commands: f.cmds}
 	f.resolve()
 	f.config("")
 	return f
@@ -67,7 +69,7 @@ func (f *fixture) environ() []string {
 // resolve re-resolves the CLI's paths and its service manager from vars.
 func (f *fixture) resolve() {
 	f.t.Helper()
-	p, err := paths.Resolve(&paths.Env{Lookup: f.lookup, Home: f.home, UID: testUID, GOOS: f.goos})
+	p, err := paths.Resolve(&paths.Env{Lookup: f.lookup, Home: f.home, UID: testUID, OS: f.goos})
 	f.opts.Paths, f.opts.PathsErr, f.opts.Service = p, err, nil
 	if err != nil {
 		return
@@ -81,7 +83,7 @@ func (f *fixture) manager(p *paths.Paths) service.Manager {
 	require.NoError(f.t, os.MkdirAll(filepath.Dir(bin), 0o700))
 	testexec.WriteScript(f.t, bin, "#!/bin/sh\n")
 	m, err := service.New(&service.Options{
-		Paths: p, Home: f.home, UID: testUID, GOOS: f.goos, Binary: bin, PATH: "/usr/bin",
+		Paths: p, Home: f.home, UID: testUID, OS: f.goos, Binary: bin, PATH: "/usr/bin",
 		Runner: f.runner, Logger: slog.New(slog.DiscardHandler),
 	})
 	require.NoError(f.t, err)
@@ -111,8 +113,8 @@ func (f *fixture) repo(name string) string {
 	f.t.Helper()
 	dir := filepath.Join(f.home, "src", name)
 	require.NoError(f.t, os.MkdirAll(dir, 0o700))
-	f.cmds.Answer("git -C "+dir+" rev-parse --is-bare-repository", &service.Result{Stdout: "false\n"})
-	f.cmds.Answer("git -C "+dir+" rev-parse --show-toplevel", &service.Result{Stdout: dir + "\n"})
+	f.cmds.Answer("git -C "+dir+" rev-parse --is-bare-repository", &execx.Result{Stdout: "false\n"})
+	f.cmds.Answer("git -C "+dir+" rev-parse --show-toplevel", &execx.Result{Stdout: dir + "\n"})
 	return dir
 }
 

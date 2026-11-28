@@ -312,7 +312,7 @@ func (m *Manager) deliverPending(ctx context.Context, r *runner) bool {
 	if !onlyNudges(pending) {
 		_ = m.opts.State.Agents.ResetNudges(ctx, r.id)
 	}
-	m.event(ctx, EventDelivered, r.id, r.ticket, map[string]any{"count": len(pending), "path": string(path)})
+	m.event(ctx, EventDelivered, r.id, r.ticket, &api.DeliveredPayload{Count: len(pending), Path: string(path)})
 	return true
 }
 
@@ -497,7 +497,7 @@ func (m *Manager) nudge(ctx context.Context, r *runner) {
 	if !r.setStateIf(ctx, notAttached, state.StateIdle, "nudged") {
 		return
 	}
-	m.event(ctx, EventNudged, r.id, r.ticket, map[string]int{"nudge": n})
+	m.event(ctx, EventNudged, r.id, r.ticket, &api.NudgedPayload{Nudge: n})
 	// Through the inbox like any message, so a nudge waits its turn for a
 	// slot rather than jumping an agent with an answer to act on.
 	if _, err := m.opts.State.Messages.Enqueue(ctx, &state.NewMessage{

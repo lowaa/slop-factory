@@ -272,13 +272,13 @@ func TestAnAgentCantActAsTheUser(t *testing.T) {
 	argv := []string{"/usr/bin/env", fakeReexec + "=", cliReexec + "=1", e.self, "ticket", "set", tk.ID, "--auto-merge"}
 	r, err := s.Do(e.ctx(), fake.Command{Cmd: fake.CmdRun, Argv: argv})
 	require.NoError(t, err)
-	assert.Equal(t, 1, r.Code)
+	assert.Equal(t, exitNoPerm, r.Code)
 	assert.Contains(t, r.Stderr, "only the user may set AutoMerge")
 
 	argv = []string{"/usr/bin/env", fakeReexec + "=", cliReexec + "=1", e.self, "autonomy", "on"}
 	r, err = s.Do(e.ctx(), fake.Command{Cmd: fake.CmdRun, Argv: argv})
 	require.NoError(t, err)
-	assert.Equal(t, 1, r.Code)
+	assert.Equal(t, exitNoPerm, r.Code)
 }
 
 func TestTheBriefingListsTheAgentCommands(t *testing.T) {

@@ -1,4 +1,4 @@
-// Package servicetest has a fake service.Runner, so tests drive a Manager
+// Package servicetest has a fake execx.Runner, so tests drive a Manager
 // without touching the real systemd or launchd.
 package servicetest
 
@@ -9,7 +9,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/service"
+	"github.com/lowaa/slop-factory/slop-bot/internal/execx"
+	"github.com/lowaa/slop-factory/slop-bot/internal/platform"
 )
 
 // Runner records every command and answers with what the test set. A
@@ -26,7 +27,7 @@ type Runner struct {
 }
 
 type answer struct {
-	res *service.Result
+	res *execx.Result
 	err error
 }
 
@@ -34,7 +35,7 @@ type answer struct {
 func NewRunner() *Runner { return &Runner{answers: map[string]answer{}} }
 
 // Answer sets what the command line (name and args, space-joined) returns.
-func (r *Runner) Answer(cmdline string, res *service.Result) {
+func (r *Runner) Answer(cmdline string, res *execx.Result) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.answers[cmdline] = answer{res: res}
@@ -44,7 +45,7 @@ func (r *Runner) Answer(cmdline string, res *service.Result) {
 // is asked: the commands an install, start, stop and uninstall issue for
 // goos and uid succeed with no output. A test about one failing answers it
 // itself, and any other command is an error.
-func NewHealthyRunner(goos string, uid int) *Runner {
+func NewHealthyRunner(goos platform.OS, uid int) *Runner {
 	r := NewRunner()
 	r.AnswerHealthy(goos, uid)
 	return r
@@ -52,8 +53,8 @@ func NewHealthyRunner(goos string, uid int) *Runner {
 
 // AnswerHealthy adds NewHealthyRunner's answers for goos and uid, for a
 // test that changes the uid after it made its runner.
-func (r *Runner) AnswerHealthy(goos string, uid int) {
-	if goos == "darwin" {
+func (r *Runner) AnswerHealthy(goos platform.OS, uid int) {
+	if goos == platform.Darwin {
 		domain := fmt.Sprintf("gui/%d", uid)
 		r.AnswerOK("launchctl print "+domain, "launchctl print-disabled "+domain)
 		for _, c := range []string{"enable", "bootout", "kickstart", "print"} {
@@ -71,7 +72,7 @@ func (r *Runner) AnswerHealthy(goos string, uid int) {
 // AnswerOK makes each command line succeed with no output.
 func (r *Runner) AnswerOK(cmdlines ...string) {
 	for _, c := range cmdlines {
-		r.Answer(c, &service.Result{})
+		r.Answer(c, &execx.Result{})
 	}
 }
 
@@ -91,14 +92,14 @@ func (r *Runner) Fail(cmdline string, err error) {
 }
 
 // Run records the call and returns its answer.
-func (r *Runner) Run(_ context.Context, name string, args ...string) (*service.Result, error) {
-	cmdline := strings.Join(append([]string{name}, args...), " ")
+func (r *Runner) Run(_ context.Context, c *execx.Command) (*execx.Result, error) {
+	cmdline := strings.Join(append([]string{c.Path}, c.Args...), " ")
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.calls = append(r.calls, cmdline)
 	a, ok := r.answers[cmdline]
 	if !ok && slices.ContainsFunc(r.okPrefixes, func(p string) bool { return strings.HasPrefix(cmdline, p) }) {
-		return &service.Result{}, nil
+		return &execx.Result{}, nil
 	}
 	if !ok {
 		return nil, fmt.Errorf("servicetest: no answer for %q", cmdline)
@@ -109,6 +110,9 @@ func (r *Runner) Run(_ context.Context, name string, args ...string) (*service.R
 	res := *a.res
 	return &res, nil
 }
+
+// LookPath finds every command: the fake has no PATH to search.
+func (r *Runner) LookPath(file string) (string, error) { return file, nil }
 
 // Calls returns the command lines run so far, in order.
 func (r *Runner) Calls() []string {

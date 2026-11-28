@@ -3,6 +3,7 @@ package daemon
 import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
+	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/tickets"
@@ -131,12 +132,17 @@ func apiPool(u *agents.PoolUsage) api.PoolUsage {
 }
 
 // apiAgentStatus is a live agent, with what its ticket (t, nil if it
-// couldn't be read) says about it.
-func apiAgentStatus(a *state.Agent, t *tickets.Ticket) api.AgentStatus {
+// couldn't be read) says about it, and its activity (nil before it has
+// done anything).
+func apiAgentStatus(a *state.Agent, t *tickets.Ticket, act *state.Activity) api.AgentStatus {
 	out := api.AgentStatus{
 		ID: string(a.ID), Ticket: string(a.Ticket), State: string(a.State), Since: a.StateSince,
 		Harness: a.Harness, Model: a.Model, Effort: a.Effort, Pool: string(a.Pool), Note: a.ProgressNote, Nudges: a.Nudges,
 		ParkedAt: a.ParkedAt,
+	}
+	if act != nil {
+		at := act.LastEventAt
+		out.LastEventAt, out.LastTool = &at, act.LastTool
 	}
 	if t != nil {
 		out.Title, out.TicketStatus = t.Title, string(t.Status)
@@ -187,4 +193,12 @@ func apiCleaned(res *worktree.CleanupResult) api.CleanedWorktree {
 		c.Error = res.Err.Error()
 	}
 	return c
+}
+
+func apiSettings(ss []config.Setting) []api.Setting {
+	out := make([]api.Setting, 0, len(ss))
+	for _, s := range ss {
+		out = append(out, api.Setting{Key: s.Key, Value: s.Value, Source: string(s.Source), Note: s.Note})
+	}
+	return out
 }

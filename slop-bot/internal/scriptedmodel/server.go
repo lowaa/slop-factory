@@ -211,7 +211,7 @@ func (s *Server) serveUnknown(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err := s.script.fail(fmt.Sprintf("POST %s is not an API this server speaks", r.URL.Path), nil)
-	s.log.Error("unexpected request", "error", err)
+	s.log.Error("unexpected request", "err", err)
 	writeJSON(w, http.StatusNotFound, errorBody(err.Error()))
 }
 
@@ -293,7 +293,7 @@ func (s *Server) writeTurn(w http.ResponseWriter, chunks [][]byte, stream bool) 
 	for _, chunk := range chunks {
 		// #nosec G705 -- JSON or SSE, served as such with nosniff, never HTML.
 		if _, err := w.Write(chunk); err != nil {
-			s.log.Warn("writing a turn", "error", err)
+			s.log.Warn("writing a turn", "err", err)
 			return
 		}
 		if flusher != nil {
@@ -303,7 +303,7 @@ func (s *Server) writeTurn(w http.ResponseWriter, chunks [][]byte, stream bool) 
 }
 
 func (s *Server) writeModelError(w http.ResponseWriter, a adapter, status int, err error) {
-	s.log.Error("unexpected request", "error", err)
+	s.log.Error("unexpected request", "err", err)
 	writeJSONBytes(w, status, a.encodeError(status, err.Error()))
 }
 

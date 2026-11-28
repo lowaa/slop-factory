@@ -23,7 +23,7 @@ func Linux(t testing.TB, home, runtime string) *paths.Paths {
 			}
 			return "", false
 		},
-		Home: home, UID: os.Getuid(), GOOS: "linux",
+		Home: home, UID: os.Getuid(), OS: "linux",
 	})
 	require.NoError(t, err)
 	return p

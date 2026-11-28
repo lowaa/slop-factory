@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
+	"github.com/lowaa/slop-factory/slop-bot/internal/platform"
 	"github.com/lowaa/slop-factory/slop-bot/internal/service"
 	"github.com/lowaa/slop-factory/slop-bot/internal/service/servicetest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/testexec"
@@ -27,7 +28,7 @@ type fixture struct {
 }
 
 type fixtureOpts struct {
-	goos     string
+	goos     platform.OS
 	homeName string
 	// vars are extra environment variables; XDG ones are relative to home
 	// when they start with "~/".
@@ -67,7 +68,7 @@ func newFixture(t *testing.T, fo *fixtureOpts) *fixture {
 	}
 	p, err := paths.Resolve(&paths.Env{
 		Lookup: func(k string) (string, bool) { v, ok := vars[k]; return v, ok },
-		Home:   home, UID: testUID, GOOS: fo.goos,
+		Home:   home, UID: testUID, OS: fo.goos,
 	})
 	require.NoError(t, err)
 	binary := filepath.Join(home, "go", "bin", "slop-bot")
@@ -86,7 +87,7 @@ func newFixture(t *testing.T, fo *fixtureOpts) *fixture {
 	}, ":") + fo.extraPATH
 	f := &fixture{root: root, home: home, runner: servicetest.NewHealthyRunner(fo.goos, testUID)}
 	f.opts = &service.Options{
-		Paths: p, Home: home, UID: testUID, GOOS: fo.goos,
+		Paths: p, Home: home, UID: testUID, OS: fo.goos,
 		Binary: binary, PATH: pathVar, ConfigFile: fo.configFile,
 		Runner: f.runner, Logger: slog.New(slog.DiscardHandler),
 	}
@@ -99,7 +100,7 @@ func newFixture(t *testing.T, fo *fixtureOpts) *fixture {
 // against golden copies.
 func (f *fixture) stable(s string) string {
 	fixed := "/home"
-	if f.opts.GOOS == "darwin" {
+	if f.opts.OS == "darwin" {
 		fixed = "/Users"
 	}
 	return strings.ReplaceAll(s, f.root, fixed)

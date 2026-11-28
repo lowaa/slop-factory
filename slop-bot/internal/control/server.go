@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
+	"github.com/lowaa/slop-factory/slop-bot/internal/logx"
 )
 
 // ServerOptions are a Server's inputs.
@@ -103,12 +104,18 @@ func (s *Server) register(info RouteInfo, h func(http.ResponseWriter, *Request))
 // logged here, with the request id the client is given in its place: its
 // text may be a database's or a file system's, which isn't the client's to
 // read.
+//
+// A refusal is logged too, at info: the client printed it, but the log is
+// where "why was that refused" is answered afterwards, by its request id.
 func (s *Server) fail(w http.ResponseWriter, req *Request, err error) {
 	ec := s.errors.For(err)
 	msg := err.Error()
+	attrs := []any{logx.Route, req.route, logx.RequestID, req.ID, logx.Status, ec.Status, logx.Code, ec.Code, logx.Err, err}
 	if ec.Err == ErrInternal {
-		s.logger.Error("control: request failed", "route", req.route, "request_id", req.ID, "err", err)
+		s.logger.Error("control: request failed", attrs...)
 		msg = "internal error: the daemon's log has the detail under request " + req.ID
+	} else {
+		s.logger.Info("control: request refused", attrs...)
 	}
 	writeError(w, ec, msg, req.ID)
 }
