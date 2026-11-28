@@ -53,6 +53,17 @@ func newDaemon(t *testing.T, p *paths.Paths) *Daemon {
 	return d
 }
 
+// A briefing that isn't there is found when the daemon starts, not when
+// its first agent does.
+func TestNewRefusesAMissingBriefing(t *testing.T) {
+	t.Parallel()
+	p := testPaths(t)
+	cfg, err := config.Parse([]byte("briefing_path: nowhere.md\n"), p.Config.Path, t.TempDir())
+	require.NoError(t, err)
+	_, err = New(&Options{Config: cfg, Paths: p, Logger: slog.New(slog.DiscardHandler), Clock: clock.Real{}})
+	assert.ErrorContains(t, err, "briefing_path")
+}
+
 // userClient and agentClient talk to the daemon at p as the CLI does.
 func userClient(p *paths.Paths) *control.Client { return agentClient(p, "") }
 

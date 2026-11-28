@@ -106,12 +106,15 @@ func (a *app) defaultConfig(p *paths.Paths, f *installFlags) ([]byte, error) {
 		if !ok || name == "" || path == "" {
 			return nil, fmt.Errorf("--repo %q: want name=path", r)
 		}
-		if rest, ok := strings.CutPrefix(path, "~/"); ok {
-			path = filepath.Join(a.deps.Env.Home, rest)
-		}
-		abs, err := filepath.Abs(path)
+		// A flag's relative path is the shell's: against the cwd, not the
+		// config's directory.
+		cwd, err := os.Getwd()
 		if err != nil {
 			return nil, err
+		}
+		abs, err := config.ExpandPath(path, cwd, a.deps.Env.Home)
+		if err != nil {
+			return nil, fmt.Errorf("--repo %q: %w", r, err)
 		}
 		repos = append(repos, config.Repo{Name: name, Path: abs})
 	}

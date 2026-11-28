@@ -18,6 +18,9 @@ const EventAskReminded = string(api.EventAskReminded)
 // agents.ask_reminder_after after it was asked. waiting_user isn't stalled,
 // so nothing else would bring an unanswered question back to them.
 func (m *Manager) remindAsks(ctx context.Context) {
+	if m.opts.Config.Agents.AskReminderAfter == 0 {
+		return // reminders are off
+	}
 	now := m.opts.Clock.Now()
 	asks, err := m.opts.State.Messages.AsksToRemind(ctx, now.Add(-m.opts.Config.Agents.AskReminderAfter.D()))
 	if err != nil {

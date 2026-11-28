@@ -36,7 +36,7 @@ var configTemplate = template.Must(template.New("config").Funcs(template.FuncMap
 # install never overwrites it. Run ` + "`slop-bot doctor`" + ` after a change.
 
 # Where ticket worktrees are created.
-workspace_dir: ~/slop-bot/workspace
+workspace_dir: {{.D.WorkspaceDir}}
 
 # Your own briefing for every agent: how your setup works. Empty means none.
 briefing_path: {{yaml .BriefingPath}}
@@ -73,13 +73,28 @@ repos: []
 #    path: ~/src/my-project
 {{- end}}
 
-# concurrency: {max_active: 4, urgent: {max_active: 1}}
-# autonomy: {enabled: false, tickets_per_agent: 10}
+# The defaults, to change: agents in a turn at once (and in the urgent pool;
+# 0 turns it off), the budget of agent-filed tickets per slot, how often an
+# agent that stops without a reason is nudged, when a quiet turn is stalled
+# and an unanswered ask reminded of (0s turns either off), the daemon's log.
+# concurrency: {max_active: {{.D.MaxActive}}, urgent: {max_active: {{.D.UrgentMaxActive}}}}
+# autonomy: {enabled: false, tickets_per_agent: {{.D.TicketsPerAgent}}}
+# agents: {nudges: {{.D.Nudges}}, stall_after: {{.D.StallAfter}}, ask_reminder_after: {{.D.AskReminderAfter}}}
+# log_level: {{.D.LogLevel}}
 
 # Binaries your workflow needs, for ` + "`slop-bot doctor`" + ` to check, e.g. [gh].
 doctor:
   require: []
 `))
+
+// templateDefaults are config's own defaults, so the commented settings
+// the template shows are the ones that apply.
+var templateDefaults = map[string]any{
+	"WorkspaceDir": config.DefaultWorkspaceDir, "MaxActive": config.DefaultMaxActive,
+	"UrgentMaxActive": config.DefaultUrgentMaxActive, "TicketsPerAgent": config.DefaultTicketsPerAgent,
+	"Nudges": config.DefaultNudges, "StallAfter": config.ShortDuration(config.DefaultStallAfter),
+	"AskReminderAfter": config.ShortDuration(config.DefaultAskReminderAfter), "LogLevel": config.DefaultLogLevel,
+}
 
 // allHarnesses is the order the template lists harnesses in.
 var allHarnesses = []string{config.ClaudeCode, config.Codex, config.Pi, config.Agy}
@@ -103,7 +118,7 @@ func DefaultConfig(opts *ConfigOptions) ([]byte, error) {
 	var b bytes.Buffer
 	err := configTemplate.Execute(&b, map[string]any{
 		"BriefingPath": tilde(opts.BriefingPath, opts.Home), "Default": harnesses[0],
-		"Harnesses": harnesses, "Others": others, "Repos": repos,
+		"Harnesses": harnesses, "Others": others, "Repos": repos, "D": templateDefaults,
 	})
 	if err != nil {
 		return nil, err

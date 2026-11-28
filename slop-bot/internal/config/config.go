@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -54,6 +55,13 @@ type Config struct {
 	Agents             Agents                    `yaml:"agents"`
 	Retention          Retention                 `yaml:"retention"`
 	Doctor             Doctor                    `yaml:"doctor"`
+	// LogLevel is the daemon's: debug, info, warn or error. SLOP_BOT_LOG
+	// overrides it for one run.
+	LogLevel string `yaml:"log_level"`
+
+	// set is every key the file wrote, so a 0 the user wrote is kept and
+	// only an absent key takes its default.
+	set map[string]bool
 }
 
 // Doctor is what `slop-bot doctor` checks beyond slop-bot's own needs.
@@ -121,6 +129,37 @@ type HarnessConfig struct {
 // DefaultLimitThreshold leaves a little of the allowance for the agents
 // already running, and for the user's own interactive use.
 const DefaultLimitThreshold = 95
+
+// The defaults of the keys the file may leave out. The setup template and
+// docs/configuration.md are checked against these by tests, so the three
+// can't drift apart.
+const (
+	DefaultWorkspaceDir    = "~/slop-bot/workspace"
+	DefaultHarness         = ClaudeCode
+	DefaultTicketing       = "local"
+	DefaultLogLevel        = "info"
+	DefaultMaxActive       = 4
+	DefaultUrgentMaxActive = 1
+	// DefaultLivePerActive is max_live's default as a multiple of
+	// max_active: room for idle agents to wait without being parked.
+	DefaultLivePerActive    = 3
+	DefaultTicketsPerAgent  = 10
+	DefaultNudges           = 3
+	DefaultStallAfter       = 15 * time.Minute
+	DefaultAskReminderAfter = 24 * time.Hour
+	DefaultAttachLease      = 30 * time.Second
+	// DefaultRetention is every retention.* but agents.
+	DefaultRetention = 30 * 24 * time.Hour
+	// DefaultAgentRetention is retention.agents' floor when it is derived.
+	DefaultAgentRetention = 90 * 24 * time.Hour
+)
+
+// ReservedUser is how `ticket assign` names slop-bot's own user, so it
+// can't be a user's id.
+const ReservedUser = "me"
+
+// LogLevels are the values log_level takes.
+var LogLevels = []string{"debug", "info", "warn", "error"}
 
 // Agents holds the lifecycle timings.
 type Agents struct {
@@ -192,7 +231,13 @@ func Parse(raw []byte, dir, home string) (*Config, error) {
 	if err := dec.Decode(c); err != nil && !errors.Is(err, io.EOF) {
 		return nil, fmt.Errorf("config: %w", err)
 	}
-	c.applyDefaults(home)
+	set, err := writtenKeys(raw)
+	if err != nil {
+		return nil, fmt.Errorf("config: %w", err)
+	}
+	c.set = set
+	c.applyDefaults()
+	c.derive()
 	if err := c.resolvePaths(dir, home); err != nil {
 		return nil, err
 	}
@@ -202,38 +247,112 @@ func Parse(raw []byte, dir, home string) (*Config, error) {
 	return c, nil
 }
 
-func (c *Config) applyDefaults(home string) {
+// writtenKeys lists every mapping key in raw by its dotted path
+// ("agents.nudges"): what the user wrote, whatever its value.
+func writtenKeys(raw []byte) (map[string]bool, error) {
+	set := map[string]bool{}
+	var root yaml.Node
+	if err := yaml.Unmarshal(raw, &root); err != nil {
+		return nil, err
+	}
+	var walk func(n *yaml.Node, prefix string)
+	walk = func(n *yaml.Node, prefix string) {
+		switch n.Kind {
+		case yaml.DocumentNode:
+			for _, c := range n.Content {
+				walk(c, prefix)
+			}
+		case yaml.MappingNode:
+			for i := 0; i+1 < len(n.Content); i += 2 {
+				key := prefix + n.Content[i].Value
+				set[key] = true
+				walk(n.Content[i+1], key+".")
+			}
+		}
+	}
+	walk(&root, "")
+	return set, nil
+}
+
+// orDefault sets *v to def unless the file wrote key.
+func orDefault[T any](c *Config, key string, v *T, def T) {
+	if !c.set[key] {
+		*v = def
+	}
+}
+
+// applyDefaults fills what the file left out. A blank string is unset
+// too: none of them means anything when empty.
+func (c *Config) applyDefaults() {
 	if c.WorkspaceDir == "" {
-		c.WorkspaceDir = filepath.Join(home, "slop-bot", "workspace")
+		c.WorkspaceDir = DefaultWorkspaceDir
 	}
 	if c.DefaultHarness == "" {
-		c.DefaultHarness = ClaudeCode
+		c.DefaultHarness = DefaultHarness
 	}
 	if c.AgentsMaySetUrgent == nil {
 		c.AgentsMaySetUrgent = ptr(true)
 	}
 	if c.Ticketing.System == "" {
-		c.Ticketing.System = "local"
+		c.Ticketing.System = DefaultTicketing
 	}
-	c.defaultConcurrency()
-	if c.Autonomy.TicketsPerAgent == 0 {
-		c.Autonomy.TicketsPerAgent = 10
+	if c.LogLevel == "" {
+		c.LogLevel = DefaultLogLevel
 	}
+	orDefault(c, "concurrency.max_active", &c.Concurrency.MaxActive, DefaultMaxActive)
+	orDefault(c, "concurrency.urgent.max_active", &c.Concurrency.Urgent.MaxActive, DefaultUrgentMaxActive)
+	orDefault(c, "autonomy.tickets_per_agent", &c.Autonomy.TicketsPerAgent, DefaultTicketsPerAgent)
 	c.defaultHarnesses()
-	c.defaultDurations()
+	orDefault(c, "agents.nudges", &c.Agents.Nudges, DefaultNudges)
+	orDefault(c, "agents.stall_after", &c.Agents.StallAfter, Duration(DefaultStallAfter))
+	orDefault(c, "agents.ask_reminder_after", &c.Agents.AskReminderAfter, Duration(DefaultAskReminderAfter))
+	orDefault(c, "agents.attach_lease", &c.Agents.AttachLease, Duration(DefaultAttachLease))
+	for _, r := range c.retentions() {
+		if r.name != "agents" {
+			orDefault(c, "retention."+r.name, r.d, Duration(DefaultRetention))
+		}
+	}
 }
 
-func (c *Config) defaultConcurrency() {
-	if c.Concurrency.MaxActive == 0 {
-		c.Concurrency.MaxActive = 4
+// derive computes the defaults that follow from other values, once those
+// are all known. Effective names each of them.
+func (c *Config) derive() {
+	if !c.set["concurrency.max_live"] {
+		c.Concurrency.MaxLive = c.derivedMaxLive()
 	}
-	if c.Concurrency.Urgent.MaxActive == 0 {
-		c.Concurrency.Urgent.MaxActive = 1
+	if !c.set["retention.agents"] {
+		c.Retention.Agents = c.derivedAgentRetention()
 	}
-	if c.Concurrency.MaxLive == 0 {
-		// Never below the slots validate requires, so a user who only raised
-		// urgent.max_active isn't told off about a max_live they didn't set.
-		c.Concurrency.MaxLive = max(3*c.Concurrency.MaxActive, c.Slots())
+}
+
+// derivedMaxLive is never below the slots validate requires, so a user
+// who only raised urgent.max_active isn't told off about a max_live they
+// didn't set.
+func (c *Config) derivedMaxLive() int {
+	return max(DefaultLivePerActive*c.Concurrency.MaxActive, c.Slots())
+}
+
+// derivedAgentRetention outlasts a transcript, so a retained transcript
+// can still be found by its ticket's id (LatestForTicket); transcripts
+// kept for good keep their agents for good.
+func (c *Config) derivedAgentRetention() Duration {
+	if c.Retention.Transcripts == 0 {
+		return 0
+	}
+	return max(Duration(DefaultAgentRetention), c.Retention.Transcripts)
+}
+
+// retention is one retention.* key and its value.
+type retention struct {
+	name string
+	d    *Duration
+}
+
+func (c *Config) retentions() []retention {
+	r := &c.Retention
+	return []retention{
+		{"transcripts", &r.Transcripts}, {"events", &r.Events}, {"state_changes", &r.StateChanges},
+		{"messages", &r.Messages}, {"agents", &r.Agents},
 	}
 }
 
@@ -258,57 +377,28 @@ func (c *Config) defaultHarnesses() {
 	}
 }
 
-func (c *Config) defaultDurations() {
-	if c.Agents.Nudges == 0 {
-		c.Agents.Nudges = 3
-	}
-	if c.Agents.StallAfter == 0 {
-		c.Agents.StallAfter = Duration(15 * time.Minute)
-	}
-	if c.Agents.AskReminderAfter == 0 {
-		c.Agents.AskReminderAfter = Duration(24 * time.Hour)
-	}
-	if c.Agents.AttachLease == 0 {
-		c.Agents.AttachLease = Duration(30 * time.Second)
-	}
-	if c.Retention.Transcripts == 0 {
-		c.Retention.Transcripts = Duration(30 * 24 * time.Hour)
-	}
-	if c.Retention.Events == 0 {
-		c.Retention.Events = Duration(30 * 24 * time.Hour)
-	}
-	if c.Retention.StateChanges == 0 {
-		c.Retention.StateChanges = Duration(30 * 24 * time.Hour)
-	}
-	if c.Retention.Messages == 0 {
-		c.Retention.Messages = Duration(30 * 24 * time.Hour)
-	}
-	if c.Retention.Agents == 0 {
-		// Longer than a transcript is kept, so a retained transcript can
-		// still be found by its ticket's id (LatestForTicket).
-		c.Retention.Agents = max(Duration(90*24*time.Hour), c.Retention.Transcripts)
-	}
-}
-
 func (c *Config) resolvePaths(dir, home string) error {
 	var err error
-	if c.WorkspaceDir, err = absPath(c.WorkspaceDir, dir, home); err != nil {
+	if c.WorkspaceDir, err = ExpandPath(c.WorkspaceDir, dir, home); err != nil {
 		return fmt.Errorf("config: workspace_dir: %w", err)
 	}
 	if c.BriefingPath != "" {
-		if c.BriefingPath, err = absPath(c.BriefingPath, dir, home); err != nil {
+		if c.BriefingPath, err = ExpandPath(c.BriefingPath, dir, home); err != nil {
 			return fmt.Errorf("config: briefing_path: %w", err)
 		}
 	}
 	for i := range c.Repos {
-		if c.Repos[i].Path, err = absPath(c.Repos[i].Path, dir, home); err != nil {
+		if c.Repos[i].Path, err = ExpandPath(c.Repos[i].Path, dir, home); err != nil {
 			return fmt.Errorf("config: repos[%d].path: %w", i, err)
 		}
 	}
 	return nil
 }
 
-func absPath(p, dir, home string) (string, error) {
+// ExpandPath is how the config reads a path: "~" and "~/" are home, and a
+// relative path is under dir (the config file's directory, not the cwd).
+// The result is absolute and clean.
+func ExpandPath(p, dir, home string) (string, error) {
 	switch {
 	case p == "":
 		return "", errors.New("is empty")
@@ -325,9 +415,13 @@ func absPath(p, dir, home string) (string, error) {
 
 func (c *Config) validate() error {
 	v := &validation{}
+	c.validateUser(v)
 	c.validateHarnesses(v)
 	c.validateRepos(v)
 	c.validateLimits(v)
+	if !slices.Contains(LogLevels, c.LogLevel) {
+		v.add("log_level: %q isn't debug, info, warn or error", c.LogLevel)
+	}
 	for i, bin := range c.Doctor.Require {
 		if strings.TrimSpace(bin) == "" {
 			v.add("doctor.require[%d]: is empty", i)
@@ -369,8 +463,19 @@ func (c *Config) validateHarnesses(v *validation) {
 	}
 }
 
+func (c *Config) validateUser(v *validation) {
+	switch {
+	case c.User == ReservedUser:
+		v.add("user: %q is reserved: `ticket assign` uses it to mean slop-bot's user", c.User)
+	case strings.ContainsFunc(c.User, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }):
+		// An assignee is one word on the command line and in a ticket.
+		v.add("user: %q: want no spaces or control characters", c.User)
+	}
+}
+
 func (c *Config) validateRepos(v *validation) {
 	seen := map[string]bool{}
+	paths := map[string]int{}
 	for i, r := range c.Repos {
 		if r.Name == "" {
 			v.add("repos[%d].name: is empty", i)
@@ -381,44 +486,109 @@ func (c *Config) validateRepos(v *validation) {
 			v.add("repos[%d].name: %q is listed twice", i, r.Name)
 		}
 		seen[r.Name] = true
+		// Two names for one checkout would give a ticket two worktrees of
+		// it, on two branches.
+		if j, dup := paths[r.Path]; dup {
+			v.add("repos[%d].path: %s is also repos[%d] (%s)", i, r.Path, j, c.Repos[j].Name)
+		} else {
+			paths[r.Path] = i
+		}
+		// git would see the worktrees as the repo's untracked files, and a
+		// `git clean` of the repo would delete agents' work.
+		if within(c.WorkspaceDir, r.Path) {
+			v.add("workspace_dir: %s is inside repos[%d] (%s): worktrees mustn't land in a checkout", c.WorkspaceDir, i, r.Name)
+		}
 	}
 }
 
+// within reports whether path is dir or under it.
+func within(path, dir string) bool {
+	rel, err := filepath.Rel(dir, path)
+	return err == nil && (rel == "." || filepath.IsLocal(rel))
+}
+
 // validateLimits checks the numbers: concurrency, budgets and retention.
+// A 0 is kept where it turns something off; where it can't work it is
+// refused, never silently replaced by the default.
 func (c *Config) validateLimits(v *validation) {
-	if c.Concurrency.MaxActive < 1 || c.Concurrency.Urgent.MaxActive < 1 {
-		v.add("concurrency: max_active and urgent.max_active must be at least 1")
+	if c.Concurrency.MaxActive < 1 {
+		v.add("concurrency.max_active: must be at least 1")
 	}
-	if c.Concurrency.MaxLive < c.Concurrency.MaxActive+c.Concurrency.Urgent.MaxActive {
-		v.add("concurrency.max_live: %d is below max_active + urgent.max_active (%d)",
-			c.Concurrency.MaxLive, c.Concurrency.MaxActive+c.Concurrency.Urgent.MaxActive)
+	if c.Concurrency.Urgent.MaxActive < 0 {
+		v.add("concurrency.urgent.max_active: must not be negative (0 turns the urgent pool off)")
+	}
+	if c.Concurrency.MaxLive < c.Slots() {
+		v.add("concurrency.max_live: %d is below max_active + urgent.max_active (%d)", c.Concurrency.MaxLive, c.Slots())
 	}
 	if c.Autonomy.TicketsPerAgent < 1 {
 		v.add("autonomy.tickets_per_agent: must be at least 1")
 	}
-	for _, r := range []struct {
-		name string
-		d    Duration
-	}{
-		{"transcripts", c.Retention.Transcripts}, {"events", c.Retention.Events},
-		{"state_changes", c.Retention.StateChanges}, {"messages", c.Retention.Messages}, {"agents", c.Retention.Agents},
-	} {
-		if r.d < 0 {
-			v.add("retention.%s: %s isn't a positive duration", r.name, r.d.D())
+	for _, r := range c.retentions() {
+		if *r.d < 0 {
+			v.add("retention.%s: %s is negative (0 keeps them for good)", r.name, ShortDuration(r.d.D()))
 		}
+	}
+	if !outlasts(c.Retention.Agents, c.Retention.Transcripts) {
+		v.add("retention.agents: %s is shorter than retention.transcripts (%s): a retained transcript is found through its agent's record",
+			retained(c.Retention.Agents), retained(c.Retention.Transcripts))
 	}
 	// Heartbeats come every third of the lease; much shorter and a busy
 	// daemon would hand back attaches whose CLI is fine.
 	if c.Agents.AttachLease.D() < time.Second {
-		v.add("agents.attach_lease: %s is below 1s", c.Agents.AttachLease.D())
+		v.add("agents.attach_lease: %s is below 1s", ShortDuration(c.Agents.AttachLease.D()))
 	}
-	if c.Agents.Nudges < 1 {
-		v.add("agents.nudges: must be at least 1")
+	if c.Agents.Nudges < 0 {
+		v.add("agents.nudges: must not be negative (0 stalls an agent at its first stop without a reason)")
 	}
 	// A negative one would fire the runner's timer at once, forever.
 	if c.Agents.StallAfter < 0 || c.Agents.AskReminderAfter < 0 {
-		v.add("agents: stall_after and ask_reminder_after must not be negative")
+		v.add("agents: stall_after and ask_reminder_after must not be negative (0 turns them off)")
 	}
+}
+
+// outlasts reports whether retention a keeps things at least as long as
+// b; 0 is for good.
+func outlasts(a, b Duration) bool { return a == 0 || (b != 0 && a >= b) }
+
+func retained(d Duration) string {
+	if d == 0 {
+		return "kept for good"
+	}
+	return ShortDuration(d.D())
+}
+
+// UrgentPool reports whether urgent tickets have a pool of their own; with
+// it off they share the normal one.
+func (c *Config) UrgentPool() bool { return c.Concurrency.Urgent.MaxActive > 0 }
+
+// CheckFiles checks that the files the config names are there. The daemon
+// runs it at start, so a missing briefing is found then, not at the first
+// agent's spawn. Parse doesn't: install writes the config before the
+// briefing.
+func (c *Config) CheckFiles() error {
+	if c.BriefingPath == "" {
+		return nil
+	}
+	info, err := os.Stat(c.BriefingPath)
+	if err == nil && info.IsDir() {
+		err = errors.New("is a directory")
+	}
+	if err != nil {
+		return fmt.Errorf("config: briefing_path: %s: %w", c.BriefingPath, err)
+	}
+	return nil
+}
+
+// ShortDuration writes d as a config would: 720h, not 720h0m0s.
+func ShortDuration(d time.Duration) string {
+	s := d.String()
+	if strings.HasSuffix(s, "m0s") {
+		s = s[:len(s)-2]
+	}
+	if strings.HasSuffix(s, "h0m") {
+		s = s[:len(s)-2]
+	}
+	return s
 }
 
 // Slots is every agent slot, normal and urgent: what the autonomy budget

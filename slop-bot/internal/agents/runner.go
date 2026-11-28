@@ -204,21 +204,28 @@ func (r *runner) consume(d declared) {
 }
 
 // run consumes the conversation's events until it exits. Stall detection
-// runs on the injected clock, re-armed by every event.
+// runs on the injected clock, re-armed by every event; a stall_after of 0
+// turns it off, and its channel is then nil, never ready.
 func (r *runner) run(ctx context.Context) {
 	defer close(r.exited)
 	stallAfter := r.m.opts.Config.Agents.StallAfter.D()
-	stall := r.m.opts.Clock.After(stallAfter)
+	arm := func() <-chan time.Time {
+		if stallAfter == 0 {
+			return nil
+		}
+		return r.m.opts.Clock.After(stallAfter)
+	}
+	stall := arm()
 	for {
 		select {
 		case ev, ok := <-r.conv.Events():
 			if !ok {
 				return
 			}
-			stall = r.m.opts.Clock.After(stallAfter)
+			stall = arm()
 			r.handle(ctx, &ev)
 		case <-stall:
-			stall = r.m.opts.Clock.After(stallAfter)
+			stall = arm()
 			// A person in a joined session is the one at work: quiet isn't
 			// stalled.
 			if st := r.state(); r.active() && st != state.StateStalled && st != state.StateAttached {

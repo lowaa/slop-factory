@@ -29,7 +29,8 @@ type ArchiveOptions struct {
 	// Dir holds the retained files: $XDG_STATE_HOME/slop-bot/transcripts.
 	Dir   string
 	Index Index
-	// Retain is how long a transcript is kept after its agent ends.
+	// Retain is how long a transcript is kept after its agent ends; 0 is
+	// for good.
 	Retain time.Duration
 	Clock  clock.Clock
 }
@@ -43,8 +44,8 @@ type Archive struct {
 
 // NewArchive makes an Archive.
 func NewArchive(opts *ArchiveOptions) (*Archive, error) {
-	if opts == nil || opts.Dir == "" || opts.Index == nil || opts.Clock == nil || opts.Retain <= 0 {
-		return nil, errors.New("transcript: NewArchive needs Dir, Index, a positive Retain, and Clock")
+	if opts == nil || opts.Dir == "" || opts.Index == nil || opts.Clock == nil || opts.Retain < 0 {
+		return nil, errors.New("transcript: NewArchive needs Dir, Index, a Retain that isn't negative, and Clock")
 	}
 	return &Archive{opts: opts}, nil
 }
@@ -79,10 +80,16 @@ func (a *Archive) Keep(ctx context.Context, agent ident.AgentID, ticket ident.Ti
 		_ = os.Remove(tmp.Name())
 		return fmt.Errorf("transcript: %w", err)
 	}
-	return a.opts.Index.Add(ctx, &state.NewTranscript{
-		Path: path, Agent: agent, Ticket: ticket, RetainUntil: a.opts.Clock.Now().Add(a.opts.Retain),
-	})
+	until := keptForGood
+	if a.opts.Retain > 0 {
+		until = a.opts.Clock.Now().Add(a.opts.Retain)
+	}
+	return a.opts.Index.Add(ctx, &state.NewTranscript{Path: path, Agent: agent, Ticket: ticket, RetainUntil: until})
 }
+
+// keptForGood is the retain-until of a transcript kept for good: no sweep
+// reaches it, and it still sorts and compares as a time.
+var keptForGood = time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)
 
 // Load is agent's retained transcript, or ErrNotFound.
 func (a *Archive) Load(ctx context.Context, agent ident.AgentID) ([]Entry, error) {

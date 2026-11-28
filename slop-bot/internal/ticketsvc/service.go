@@ -30,7 +30,7 @@ var (
 )
 
 // Me names slop-bot's user where an assignee is given.
-const Me = "me"
+const Me = config.ReservedUser
 
 // LiveAgents says whether a ticket has an agent that hasn't ended.
 type LiveAgents interface {

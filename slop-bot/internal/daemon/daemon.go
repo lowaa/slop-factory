@@ -98,6 +98,11 @@ func New(opts *Options) (*Daemon, error) {
 	if err != nil {
 		return nil, err
 	}
+	// No agent can start without the briefing, so a daemon that can't read
+	// it says so now rather than at the first ticket.
+	if err := opts.Config.CheckFiles(); err != nil {
+		return nil, err
+	}
 	o := *opts
 	if o.CLIPath == "" {
 		if o.CLIPath, err = os.Executable(); err != nil {
@@ -298,12 +303,25 @@ func (d *Daemon) retentionSweep() lifecycle.Component {
 func (d *Daemon) sweep(ctx context.Context) error {
 	now, r := d.opts.Clock.Now(), &d.opts.Config.Retention
 	_, err := d.state.Pruner.Prune(ctx, &state.PruneCutoffs{
-		Events:            now.Add(-r.Events.D()),
-		StateChanges:      now.Add(-r.StateChanges.D()),
-		DeliveredMessages: now.Add(-r.Messages.D()),
-		EndedAgents:       now.Add(-r.Agents.D()),
+		Events:            cutoff(now, r.Events),
+		StateChanges:      cutoff(now, r.StateChanges),
+		DeliveredMessages: cutoff(now, r.Messages),
+		EndedAgents:       cutoff(now, r.Agents),
 	})
-	return errors.Join(d.archive.Sweep(ctx), err, d.pruneFeed(ctx, now.Add(-r.Events.D())))
+	errs := []error{d.archive.Sweep(ctx), err}
+	if r.Events != 0 {
+		errs = append(errs, d.pruneFeed(ctx, cutoff(now, r.Events)))
+	}
+	return errors.Join(errs...)
+}
+
+// cutoff is what a retention prunes before: the zero time, which prunes
+// nothing, for a retention of 0 (kept for good).
+func cutoff(now time.Time, keep config.Duration) time.Time {
+	if keep == 0 {
+		return time.Time{}
+	}
+	return now.Add(-keep.D())
 }
 
 // pruneFeed prunes the ticket feed's log, an event log too, kept as long
