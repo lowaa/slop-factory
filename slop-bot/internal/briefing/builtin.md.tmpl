@@ -86,7 +86,7 @@ only one of those names, or only the primary repo's.
 
 - Reuse these worktrees for everything this ticket needs, including more
   than one PR: cut a new branch in the same worktree for each, named
-  `slop-bot/t{{.Ticket.ID}}/<name>`. slop-bot deletes those branches with the
+  `{{.Ticket.Branches}}<name>`. slop-bot deletes those branches with the
   worktrees once their work is pushed, and tells the user about any other.
 - Don't create worktrees elsewhere. slop-bot cleans these up when the ticket
   ends, and keeps any with uncommitted or unpushed work.

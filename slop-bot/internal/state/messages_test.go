@@ -9,8 +9,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
 func tell(from, to state.Party, body string) *state.NewMessage {
@@ -402,4 +402,20 @@ func TestEndingAnAgentClosesItsAsks(t *testing.T) {
 			assert.Equal(t, []int64{t0.Add(time.Minute).UnixMilli()}, closed, "closed unanswered, when it ended")
 		})
 	}
+}
+
+func TestMarkReadReportsAFailedUpdate(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := context.Background()
+	f.createAgent(t, "a1", "1")
+	m := f.enqueue(t, tell(state.UserParty, "a1", "hi"))
+	require.NoError(t, f.exec(t, `CREATE TRIGGER no_message_updates BEFORE UPDATE ON messages
+		BEGIN SELECT RAISE(ABORT, 'message updates refused'); END`))
+
+	n, err := f.Messages.MarkRead(ctx, "a1", []int64{m.ID})
+	require.Error(t, err)
+	assert.Zero(t, n)
+	assert.ErrorContains(t, err, "state: marking messages of a1 read")
+	assert.ErrorContains(t, err, "message updates refused")
 }

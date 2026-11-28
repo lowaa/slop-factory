@@ -14,10 +14,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
-	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
-	"github.com/lowaa/slop-factory/slop-bot/internal/tickets"
 	"github.com/lowaa/slop-factory/slop-bot/internal/tickets/local"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ticketsvc"
+	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
 const user = tickets.UserID("alice")
@@ -76,7 +76,7 @@ type hookedTickets struct {
 	lists    atomic.Int32
 }
 
-func (h *hookedTickets) List(ctx context.Context, q *tickets.Query) ([]*tickets.Ticket, error) {
+func (h *hookedTickets) List(ctx context.Context, q *tickets.Query) (*tickets.TicketPage, error) {
 	h.lists.Add(1)
 	return h.TicketingSystem.List(ctx, q)
 }

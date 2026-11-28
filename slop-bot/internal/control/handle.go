@@ -8,7 +8,7 @@ import (
 	"net/http"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
-	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
+	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
 // Request is what a handler is given: the HTTP request, who is calling, and

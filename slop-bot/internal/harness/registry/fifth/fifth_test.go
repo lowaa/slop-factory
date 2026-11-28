@@ -33,7 +33,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
 	"github.com/lowaa/slop-factory/slop-bot/internal/platform"
 	"github.com/lowaa/slop-factory/slop-bot/internal/setup"
-	"github.com/lowaa/slop-factory/slop-bot/internal/tickets"
+	"github.com/lowaa/slop-factory/ticketing/tickets"
 
 	_ "github.com/lowaa/slop-factory/slop-bot/internal/harness/builtin"
 )

@@ -12,8 +12,8 @@ import (
 	sbharness "github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/registry"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/tuidriver"
-	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
 	"github.com/lowaa/slop-factory/slop-bot/internal/mergeguard"
+	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
 // hookTUICmd is `slop-bot hook tui <session> <event>`, the hook a TUI

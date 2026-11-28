@@ -4,9 +4,9 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
 	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex"
-	"github.com/lowaa/slop-factory/slop-bot/internal/tickets"
+	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
 // Lifted from slop-haus (internal/ticket/blockers*.go): the permission
@@ -96,7 +96,7 @@ func (s *System) addBlocker(ctx context.Context, tx *sqlitex.Tx, a *actor, ticke
 	if n, err := res.RowsAffected(); err != nil || n == 0 {
 		return false, err
 	}
-	if _, err := s.insertComment(ctx, tx, a, ticket, fmt.Sprintf("Blocked on #%d: %s", blocker, b.Title)); err != nil {
+	if _, err := s.insertComment(ctx, tx, a, ticket, tickets.BlockedOnComment(b)); err != nil {
 		return false, err
 	}
 	return true, s.event(ctx, tx, a, tickets.EventBlockersChanged, ticket)
@@ -122,13 +122,13 @@ func (s *System) removeBlocker(ctx context.Context, tx *sqlitex.Tx, a *actor, ti
 	if err != nil {
 		return false, err
 	}
-	if _, err := s.insertComment(ctx, tx, a, ticket, fmt.Sprintf("No longer blocked on #%d: %s", blocker, b.Title)); err != nil {
+	if _, err := s.insertComment(ctx, tx, a, ticket, tickets.UnblockedOnComment(b)); err != nil {
 		return false, err
 	}
 	if err := s.event(ctx, tx, a, tickets.EventBlockersChanged, ticket); err != nil {
 		return false, err
 	}
-	if b.Status == tickets.StatusDone {
+	if !tickets.RemovalMayUnblock(b) {
 		return true, nil // a done blocker held nothing up
 	}
 	return true, s.unblockedIfClear(ctx, tx, a, ticket)
@@ -162,7 +162,7 @@ func (s *System) unblockedIfClear(ctx context.Context, tx *sqlitex.Tx, a *actor,
 	if err != nil {
 		return err
 	}
-	if len(t.BlockedBy) > 0 || t.Status.Terminal() {
+	if !tickets.Unblocked(t) {
 		return nil
 	}
 	return s.event(ctx, tx, a, tickets.EventUnblocked, ticket)

@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -19,6 +21,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/logx"
+	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
 // Config is slop-bot-config.yaml after defaults and validation.
@@ -56,10 +59,34 @@ type Doctor struct {
 	Require []string `yaml:"require"`
 }
 
-// Ticketing picks the TicketingSystem. It's edited by hand for now.
+// The ticketing systems ticketing.system names.
+const (
+	TicketingLocal       = "local"
+	TicketingSlopTickets = "slop-tickets"
+)
+
+// Ticketing picks the TicketingSystem, and holds each system's own
+// section. It's edited by hand for now. Local mode needs no settings.
 type Ticketing struct {
-	System string `yaml:"system"`
+	System      string       `yaml:"system"`
+	SlopTickets *SlopTickets `yaml:"slop-tickets"`
 }
+
+// SlopTickets is how to reach one slop-tickets tenant.
+type SlopTickets struct {
+	// URL is the server: https, or http to a loopback address.
+	URL string `yaml:"url"`
+	// Tenant is the tenant's slug. It namespaces the tenant's ticket ids
+	// in state.db, worktrees and branches, so it can't change once used.
+	Tenant string `yaml:"tenant"`
+	// Credentials is the file holding the credential bound to this user
+	// and machine, never the credential itself: the config file isn't a
+	// secret, and is shown in bug reports.
+	Credentials string `yaml:"credentials"`
+}
+
+// maxTenant leaves room in a ticket namespace for the system's prefix.
+const maxTenant = ident.MaxNamespaceLen - len("st-")
 
 // Repo is one entry of this machine's repo lookup.
 type Repo struct {
@@ -120,7 +147,7 @@ const DefaultLimitThreshold = 95
 // can't drift apart.
 const (
 	DefaultWorkspaceDir    = "~/slop-bot/workspace"
-	DefaultTicketing       = "local"
+	DefaultTicketing       = TicketingLocal
 	DefaultLogLevel        = "info"
 	DefaultMaxActive       = 4
 	DefaultUrgentMaxActive = 1
@@ -371,6 +398,11 @@ func (c *Config) resolvePaths(dir, home string) error {
 			return fmt.Errorf("config: repos[%d].path: %w", i, err)
 		}
 	}
+	if s := c.Ticketing.SlopTickets; s != nil {
+		if s.Credentials, err = ExpandPath(s.Credentials, dir, home); err != nil {
+			return fmt.Errorf("config: ticketing.slop-tickets.credentials: %w", err)
+		}
+	}
 	return nil
 }
 
@@ -396,6 +428,7 @@ func (c *Config) validate() error {
 	v := &validation{}
 	c.validateUser(v)
 	c.validateHarnesses(v)
+	c.validateTicketing(v)
 	c.validateRepos(v)
 	c.validateLimits(v)
 	if _, err := logx.ParseLevel(c.LogLevel); err != nil {
@@ -437,9 +470,57 @@ func (c *Config) validateHarnesses(v *validation) {
 	if _, ok := c.Harnesses[c.DefaultHarness]; !ok {
 		v.add("default_harness: %q isn't configured under harnesses", c.DefaultHarness)
 	}
-	if c.Ticketing.System != "local" {
-		v.add("ticketing.system: %q isn't available (have: local)", c.Ticketing.System)
+}
+
+// validateTicketing checks the system named, and the section of the one
+// that needs one. A section for a system not in use is checked too, so a
+// switch back to it isn't the first time a mistake in it shows.
+func (c *Config) validateTicketing(v *validation) {
+	t := &c.Ticketing
+	switch t.System {
+	case TicketingLocal:
+	case TicketingSlopTickets:
+		if t.SlopTickets == nil {
+			v.add("ticketing.slop-tickets: is needed for ticketing.system slop-tickets ({url, tenant, credentials})")
+		}
+	default:
+		v.add("ticketing.system: %q isn't a ticketing system (have: local, slop-tickets)", t.System)
 	}
+	if s := t.SlopTickets; s != nil {
+		if err := checkServerURL(s.URL); err != nil {
+			v.add("ticketing.slop-tickets.url: %v", err)
+		}
+		if err := ident.CheckNamespace(ident.Namespace(s.Tenant)); err != nil || s.Tenant == "" || len(s.Tenant) > maxTenant {
+			v.add("ticketing.slop-tickets.tenant: %q: want lowercase letters and digits, '-' between runs, 1 to %d",
+				s.Tenant, maxTenant)
+		}
+	}
+}
+
+// checkServerURL wants an absolute https URL with nothing but a host and a
+// path; plain http only to this machine, where nothing in between can read
+// the credential.
+func checkServerURL(raw string) error {
+	u, err := url.Parse(raw)
+	switch {
+	case err != nil:
+		return err
+	case u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "":
+		return fmt.Errorf("%q: want scheme://host[:port][/path], no credentials, query or fragment", raw)
+	case u.Scheme == "https":
+		return nil
+	case u.Scheme == "http" && isLoopback(u.Hostname()):
+		return nil
+	}
+	return fmt.Errorf("%q: want https (http only to localhost)", raw)
+}
+
+func isLoopback(host string) bool {
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 func (c *Config) validateUser(v *validation) {

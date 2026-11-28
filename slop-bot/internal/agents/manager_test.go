@@ -26,16 +26,16 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake/faketest"
-	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths/pathstest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex"
 	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex/sqlitextest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
-	"github.com/lowaa/slop-factory/slop-bot/internal/tickets"
 	"github.com/lowaa/slop-factory/slop-bot/internal/tickets/local"
 	"github.com/lowaa/slop-factory/slop-bot/internal/transcript/store"
 	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
+	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
 // The test binary doubles as the fake harness.
@@ -314,13 +314,25 @@ type racingTickets struct {
 	onGetTicket ident.TicketID
 	// lost are tickets whose feed events are dropped, as a remote backend
 	// might lose them.
-	lost       map[ident.TicketID]bool
+	lost map[ident.TicketID]bool
+	// gets counts each ticket's reads, once countGets starts it.
+	gets map[ident.TicketID]int
+	// claimErr, when set, refuses every claim, reporting it on claimed.
+	claimErr   error
+	claimed    chan ident.TicketID
 	eventsOnce sync.Once
 	events     chan tickets.TicketEvent
 	done       <-chan struct{}
 }
 
 var errBackendAway = errors.New("racing: the ticketing backend is away")
+
+// The fixture's feed cursor key and machine, as the daemon's backend and
+// state.db would give them.
+const (
+	cursorKey                 = "local"
+	machine   ident.MachineID = "test-machine"
+)
 
 // healGet ends failGet's failures of ticket id.
 func (r *racingTickets) healGet(id ident.TicketID) {
@@ -373,6 +385,41 @@ func (r *racingTickets) Events() <-chan tickets.TicketEvent {
 	return r.events
 }
 
+// refuseClaims makes every claim from now on fail with err, as when another
+// machine claims a ticket between this one's read and its claim, and
+// reports each claim refused on the channel it returns.
+func (r *racingTickets) refuseClaims(err error) <-chan ident.TicketID {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.claimErr, r.claimed = err, make(chan ident.TicketID, 8)
+	return r.claimed
+}
+
+func (r *racingTickets) Claim(ctx context.Context, by ident.Principal, id ident.TicketID, machine ident.MachineID) (*tickets.Ticket, error) {
+	r.mu.Lock()
+	err, claimed := r.claimErr, r.claimed
+	r.mu.Unlock()
+	if err != nil {
+		claimed <- id
+		return nil, err
+	}
+	return r.TicketingSystem.Claim(ctx, by, id, machine)
+}
+
+// countGets counts every ticket's reads from now on, from zero.
+func (r *racingTickets) countGets() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.gets = map[ident.TicketID]int{}
+}
+
+// getsOf is how often ticket id was read since countGets.
+func (r *racingTickets) getsOf(id ident.TicketID) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.gets[id]
+}
+
 // failGet makes reading ticket id fail with err, from now on.
 func (r *racingTickets) failGet(id ident.TicketID, err error) {
 	r.mu.Lock()
@@ -416,6 +463,9 @@ func (r *racingTickets) failUpdate(id ident.TicketID, err error) {
 func (r *racingTickets) Get(ctx context.Context, id ident.TicketID) (*tickets.Ticket, error) {
 	r.mu.Lock()
 	injected := r.getErr[id]
+	if r.gets != nil {
+		r.gets[id]++
+	}
 	var do func()
 	if r.onGet != nil && r.onGetTicket == id {
 		do, r.onGet = r.onGet, nil
@@ -564,7 +614,7 @@ func (f *fixture) startAgain() *agents.Manager {
 
 func (f *fixture) newManager(h agents.Harnesses) *agents.Manager {
 	m, err := agents.New(&agents.Options{
-		Config: f.cfg, Paths: f.paths, State: f.state, Tickets: f.racing, Harnesses: h,
+		Config: f.cfg, Paths: f.paths, State: f.state, Tickets: f.racing, CursorKey: cursorKey, Machine: machine, Harnesses: h,
 		Worktrees: f.wts, User: "ada", Logger: slog.New(slog.NewTextHandler(io.MultiWriter(testWriter{f.t}, f.logs), nil)), Clock: f.clock, CLI: "/usr/bin/slop-bot",
 		Transcripts: store.NewLibrary(h, f.archive),
 	})

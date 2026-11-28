@@ -128,11 +128,13 @@ must build from its own directory with `GOWORK=off` (a dependency resolved
 only by the root `go.work` fails the run); and it walks the directory it is given, subdirectories too, so
 `mutation.sh` keeps only the files directly in each package, which each
 subdirectory's own run covers. Tests that live in another package (a shared
-conformance suite, as `slop-bot`'s `internal/tickets/conformance`) don't
+conformance suite, as `ticketing/conformance`, which `slop-bot`'s
+`internal/tickets/local` runs) don't
 kill the mutants of the package they exercise: the coverage run sees those
 lines as covered, then each mutant is tested against the package's own
-tests, and survives. Such a package scores low (`internal/tickets`, 5.5%
-on its first run), and its survivors say what its own tests don't check.
+tests, and survives. Such a package scores low (the rules in
+`ticketing/tickets` scored 5.5% on their first run), and its survivors say
+what its own tests don't check.
 
 ## Tests
 

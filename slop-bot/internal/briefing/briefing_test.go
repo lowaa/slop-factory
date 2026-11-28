@@ -12,7 +12,7 @@ import (
 
 func data() *Data {
 	return &Data{
-		Ticket: Ticket{ID: "42", Title: "Add export"},
+		Ticket: Ticket{ID: "42", Title: "Add export", Branches: "slop-bot/t42/"},
 		Worktrees: []Worktree{
 			{Repo: "app", Path: "/ws/t42-app", Branch: "slop-bot/t42", Primary: true},
 		},

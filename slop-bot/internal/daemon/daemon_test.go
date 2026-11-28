@@ -17,11 +17,12 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
-	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths/pathstest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
-	"github.com/lowaa/slop-factory/slop-bot/internal/tickets"
+	"github.com/lowaa/slop-factory/slop-bot/internal/tickets/backends"
+	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
 func testPaths(t *testing.T) *paths.Paths {
@@ -93,6 +94,17 @@ func TestHealthAnswersOverTheSocket(t *testing.T) {
 	assert.Equal(t, os.Getpid(), h.PID)
 	assert.Equal(t, p.Socket(), h.Socket)
 	assert.Equal(t, time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC), h.StartedAt)
+	assert.Nil(t, h.TicketFeed, "the feed reads its log")
+}
+
+// A feed that can't read its system is in health's answer, with why and
+// since when, so the CLI can say no ticket change is getting through.
+func TestHealthSaysWhenTheFeedIsFailing(t *testing.T) {
+	t.Parallel()
+	assert.Nil(t, feedProblem(tickets.FeedHealth{}))
+	since := time.Date(2026, 11, 29, 9, 0, 0, 0, time.UTC)
+	assert.Equal(t, &api.FeedProblem{Error: "connection refused", Since: since},
+		feedProblem(tickets.FeedHealth{Err: errors.New("connection refused"), Since: since}))
 }
 
 func TestASecondDaemonIsRefused(t *testing.T) {
@@ -115,6 +127,29 @@ func TestStoppingRemovesTheSocketAndReleasesTheLock(t *testing.T) {
 	assert.ErrorIs(t, err, os.ErrNotExist)
 	// A new daemon can start: the lock was released.
 	run(t, newDaemon(t, p), p)
+}
+
+// A ticketing system the config names and this build has no client for
+// stops the daemon at start, saying so, with what it had opened closed.
+func TestADaemonForSlopTicketsSaysItIsntInThisBuild(t *testing.T) {
+	t.Parallel()
+	p := testPaths(t)
+	cfg, err := config.Parse([]byte("ticketing:\n  system: slop-tickets\n"+
+		"  slop-tickets: {url: 'https://tickets.example', tenant: acme, credentials: /c}\n"), p.Config.Path, t.TempDir())
+	require.NoError(t, err)
+	d, err := New(&Options{Config: cfg, Paths: p, Logger: slog.New(slog.DiscardHandler), Clock: clock.Real{}})
+	require.NoError(t, err)
+	require.ErrorIs(t, d.Run(context.Background()), backends.ErrUnavailable)
+	// Its locks went with it: a local daemon starts on the same paths.
+	run(t, newDaemon(t, p), p)
+}
+
+// A system that prunes its own feed (a server's) leaves the sweep nothing
+// to prune, and no cursor to read.
+func TestTheSweepLeavesARemoteFeedToItsServer(t *testing.T) {
+	t.Parallel()
+	d := &Daemon{backend: &backends.Backend{CursorKey: "slop-tickets x acme"}}
+	require.NoError(t, d.pruneFeed(context.Background(), time.Now()))
 }
 
 func TestAgentTokensAreRefusedUntilAgentsExist(t *testing.T) {

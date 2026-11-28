@@ -1,12 +1,15 @@
 // Package conformance is the suite every TicketingSystem runs, so that
 // local mode and slop-tickets are held to the same rules: the permission
 // rules, the blocker graph (lifted from slop-haus's blocker tests), the
-// status transitions, and the event feed's ordering, resume and
-// backpressure.
+// status transitions, claims, paging and conditional writes, and the event
+// feed's per-ticket order, resume, gap-freedom and backpressure.
 //
-// An implementation's test calls Run with a NewBackend. The suite tests
-// behaviour only through the TicketingSystem interface, so a failure here is
-// a rule the implementation doesn't keep, not a detail of how it keeps it.
+// An implementation's test calls Run with a NewBackend: that is the
+// contract. RunTotalOrder adds what only a system with one total order
+// across tickets keeps (local mode's single SQLite writer); a sharded one
+// needn't. The suite tests behaviour only through the TicketingSystem
+// interface, and through the optional hooks below, so a failure here is a
+// rule the implementation doesn't keep, not a detail of how it keeps it.
 package conformance
 
 import (
@@ -15,8 +18,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
-	"github.com/lowaa/slop-factory/slop-bot/internal/tickets"
+	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
 // Backend is one store of tickets, empty when made.
@@ -30,30 +33,60 @@ type Backend interface {
 }
 
 // NewBackend makes an empty Backend enforcing cfg. It is called once per
-// test, from a parallel test, so backends must not share a store.
+// test, from a parallel test, so backends must not share a store: a remote
+// system gives each a tenant of its own. Empty matters because List and
+// CountOutstandingAgentCreated count everything in the store.
 //
 // The suite takes a backend rather than a system because a system can't be
 // restarted (Start runs once), and resuming from a cursor is only proven
 // across a real restart.
 type NewBackend func(t *testing.T, cfg *tickets.Config) Backend
 
+// WriteHolder is a Backend that can hold one write open part way, for the
+// case of a slow write still open while a later one commits: the one that
+// catches a feed ordered by when positions were handed out rather than by
+// commit. A backend without it skips that case, so implement it.
+type WriteHolder interface {
+	// HoldComment starts sys.Comment by the user on ticket and returns once
+	// its write has done everything but commit, having taken whatever place
+	// in the log the system hands out before commit. commit lets it
+	// finish, and returns Comment's error.
+	HoldComment(t *testing.T, sys tickets.TicketingSystem, ticket ident.TicketID, body string) (commit func() error)
+	// SerialisesWrites reports whether other writes wait for a held one
+	// (one writer, as SQLite has) rather than commit around it.
+	SerialisesWrites() bool
+}
+
 type test struct {
 	name string
 	run  func(t *testing.T, nb NewBackend)
 }
 
-// Run runs the whole suite, each test in parallel on a backend of its own.
+// Run runs the contract, each test in parallel on a backend of its own.
 func Run(t *testing.T, nb NewBackend) {
 	t.Helper()
-	var all []test
-	for _, group := range [][]test{crudTests, statusTests, permissionTests, blockerTests, feedTests} {
-		all = append(all, group...)
-	}
-	for _, tc := range all {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			tc.run(t, nb)
-		})
+	run(t, nb, crudTests, statusTests, permissionTests, blockerTests, claimTests, feedTests)
+}
+
+// RunTotalOrder runs the cases that hold only for a system whose feed has
+// one order across tickets, matching commit order: exact sequences across
+// tickets, and a replay that repeats the cursors it first handed out. Run
+// it as well as Run for such a system, so a change that loses the stronger
+// order shows.
+func RunTotalOrder(t *testing.T, nb NewBackend) {
+	t.Helper()
+	run(t, nb, totalOrderTests)
+}
+
+func run(t *testing.T, nb NewBackend, groups ...[]test) {
+	t.Helper()
+	for _, group := range groups {
+		for _, tc := range group {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				tc.run(t, nb)
+			})
+		}
 	}
 }
 
@@ -110,6 +143,11 @@ func (f *fixture) get(id ident.TicketID) *tickets.Ticket {
 	got, err := f.sys.Get(f.ctx, id)
 	require.NoError(f.t, err)
 	return got
+}
+
+// list is every ticket matching q, paged through.
+func (f *fixture) list(q *tickets.Query) ([]*tickets.Ticket, error) {
+	return tickets.ListAll(f.ctx, f.sys, q)
 }
 
 func (f *fixture) setStatus(by ident.Principal, id ident.TicketID, to tickets.Status) (*tickets.Ticket, error) {
