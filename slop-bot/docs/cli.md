@@ -225,7 +225,8 @@ reconnect when it is back, and resume where they were (after the last event
 or transcript entry they printed), so nothing in between is missed or
 shown twice. A follow ends, exit 0, when the daemon ends it (the agent
 ended) or it is interrupted; a reconnect the daemon refuses (the agent is
-gone) ends it with the refusal, exit 1.
+gone) ends it with the refusal and its exit code (66 for an agent that is
+gone; see [errors and versions](#errors-and-versions)).
 
 ### Worktrees
 
