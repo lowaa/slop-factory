@@ -14,6 +14,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/transcript"
+	"github.com/lowaa/slop-factory/slop-bot/internal/transcript/store"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
@@ -30,7 +31,7 @@ type agentLookup interface {
 
 type transcriptReader interface {
 	Read(ctx context.Context, a *state.Agent) ([]transcript.Entry, error)
-	Follow(a *state.Agent) *transcript.Follower
+	Follow(a *state.Agent) *store.Follower
 }
 
 // observeRoutes are the user's views of what an agent is doing: its
@@ -155,7 +156,7 @@ func (o *observeRoutes) transcript(r *control.Request, _ *api.None, out *control
 	}
 	follow := tq.follow && !ended(a)
 	read := func() ([]transcript.Entry, error) { return o.transcripts.Read(ctx, a) }
-	var tail *transcript.Follower
+	var tail *store.Follower
 	if follow {
 		// The first read is the follow's own, so the next starts where it ends.
 		tail = o.transcripts.Follow(a)
@@ -198,7 +199,7 @@ type follower struct {
 	agent *state.Agent
 	seq   int64
 	// tail reads what the transcript gains, as it gains it.
-	tail *transcript.Follower
+	tail *store.Follower
 	// sent counts the transcript's entries already read.
 	sent int
 	q    *transcriptQuery

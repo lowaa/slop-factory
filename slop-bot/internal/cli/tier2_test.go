@@ -15,15 +15,12 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
-	"github.com/lowaa/slop-factory/slop-bot/internal/daemon"
 	"github.com/lowaa/slop-factory/slop-bot/internal/gitx/gitxtest"
 	sbharness "github.com/lowaa/slop-factory/slop-bot/internal/harness"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/codex"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/conformance/scripted"
-	"github.com/lowaa/slop-factory/slop-bot/internal/mergeguard"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness/registry"
 	"github.com/lowaa/slop-factory/slop-bot/internal/scriptedmodel"
 	"github.com/lowaa/slop-factory/slop-bot/internal/testexec"
-	"github.com/lowaa/slop-factory/slop-bot/internal/transcript"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
@@ -70,8 +67,8 @@ type tier2Harness struct {
 // build hands it its own.
 type daemonGuard struct{ g atomic.Value }
 
-func (g *daemonGuard) Check(ctx context.Context, by ident.Principal, call *mergeguard.Call) *mergeguard.Verdict {
-	return g.g.Load().(codex.Guard).Check(ctx, by, call)
+func (g *daemonGuard) Check(ctx context.Context, by ident.Principal, call *sbharness.Call) *sbharness.ToolVerdict {
+	return g.g.Load().(sbharness.ToolGate).Check(ctx, by, call)
 }
 
 // tier2Start is a conversation the daemon started.
@@ -80,12 +77,6 @@ type tier2Start struct {
 	resumed bool
 	// dir is its cwd: the primary worktree.
 	dir string
-}
-
-// Transcripts passes on the adapter's reader, which embedding the
-// interface would hide: the daemon finds one by asserting for it.
-func (h *tier2Harness) Transcripts() transcript.Reader {
-	return h.AIHarness.(transcript.Provider).Transcripts()
 }
 
 func (h *tier2Harness) Start(ctx context.Context, ws *sbharness.Workspace, resume *sbharness.ConversationRef) (sbharness.Conversation, error) {
@@ -144,7 +135,7 @@ func newT2(t *testing.T, tt *tier2Target, bin string) *t2 {
 		Binary: bin, ServerURL: server.URL(),
 		// What the daemon gives each harness itself: the hook for those that
 		// run one, its own guard, in-process, for Codex.
-		PreToolHook: []string{self, "hook", "pre-tool"}, Guard: guard,
+		PreToolHook: []string{self, "hook", "pre-tool", "--harness", tt.name}, Guard: guard,
 	})
 	env := map[string]string{
 		// The agent's slop-bot (its tool calls, and the merge guard's hook)
@@ -157,8 +148,8 @@ func newT2(t *testing.T, tt *tier2Target, bin string) *t2 {
 		env[k] = v
 	}
 	wrapped := &tier2Harness{AIHarness: target.Harness, env: env, starts: make(chan *tier2Start, 16)}
-	h.builders = map[string]*daemon.HarnessBuilder{tt.name: {Build: func(k *daemon.BuildKit) sbharness.AIHarness {
-		guard.g.Store(k.Guard)
+	h.builders = map[string]*registry.Driver{tt.name: {Build: func(k *registry.Deps) sbharness.AIHarness {
+		guard.g.Store(k.Gate)
 		return wrapped
 	}}}
 

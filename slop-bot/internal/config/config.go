@@ -16,28 +16,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness/registry"
 	"go.yaml.in/yaml/v3"
 
 	"github.com/lowaa/slop-factory/ticketing/ident"
 )
-
-// Harness names, as tickets and the config spell them.
-const (
-	ClaudeCode = "claude-code"
-	Codex      = "codex"
-	Pi         = "pi"
-	Agy        = "agy"
-)
-
-// drivers lists the drivers each harness can run under, the first being its
-// default. Only drivers that exist are listed, so a config can't name one
-// slop-bot can't run.
-var drivers = map[string][]string{
-	ClaudeCode: {"stream-json"},
-	Codex:      {"app-server"},
-	Pi:         {"rpc"},
-	Agy:        {"tui"},
-}
 
 // Config is slop-bot-config.yaml after defaults and validation.
 type Config struct {
@@ -234,8 +217,8 @@ func (c *Config) applyDefaults(home string) {
 	if c.WorkspaceDir == "" {
 		c.WorkspaceDir = filepath.Join(home, "slop-bot", "workspace")
 	}
-	if c.DefaultHarness == "" {
-		c.DefaultHarness = ClaudeCode
+	if d := registry.Builtin.Default(); c.DefaultHarness == "" && d != nil {
+		c.DefaultHarness = d.Name
 	}
 	if c.AgentsMaySetUrgent == nil {
 		c.AgentsMaySetUrgent = ptr(true)
@@ -274,8 +257,8 @@ func (c *Config) defaultHarnesses() {
 			h = &HarnessConfig{}
 			c.Harnesses[name] = h
 		}
-		if h.Driver == "" && len(drivers[name]) > 0 {
-			h.Driver = drivers[name][0]
+		if d, ok := registry.Builtin.Lookup(name); ok && h.Driver == "" {
+			h.Driver = d.DefaultDriver()
 		}
 		if h.Permissive == nil {
 			h.Permissive = ptr(true)
@@ -379,17 +362,17 @@ func (v *validation) add(format string, a ...any) {
 
 func (c *Config) validateHarnesses(v *validation) {
 	for name, h := range c.Harnesses {
-		known, ok := drivers[name]
+		d, ok := registry.Builtin.Lookup(name)
 		switch {
 		case !ok:
-			v.add("harnesses.%s: unknown harness (known: claude-code, codex, pi, agy)", name)
-		case !slices.Contains(known, h.Driver):
-			v.add("harnesses.%s.driver: %q isn't a driver for %s (have: %s)", name, h.Driver, name, strings.Join(known, ", "))
+			v.add("harnesses.%s: unknown harness (known: %s)", name, strings.Join(registry.Builtin.Names(), ", "))
+		case !slices.Contains(d.DriverNames(), h.Driver):
+			v.add("harnesses.%s.driver: %q isn't a driver for %s (have: %s)", name, h.Driver, name, strings.Join(d.DriverNames(), ", "))
 		}
-		if name == Pi && h.Permissive != nil && !*h.Permissive {
+		if ok && d.NoPermissionPrompts && h.Permissive != nil && !*h.Permissive {
 			// Accepting it would promise a restricted agent and run an
 			// unrestricted one.
-			v.add("harnesses.pi.permissive: pi has no permission prompts, so it can't run restricted; remove the setting")
+			v.add("harnesses.%s.permissive: %s has no permission prompts, so it can't run restricted; remove the setting", name, name)
 		}
 		if h.LimitThreshold <= 0 || h.LimitThreshold > 100 {
 			v.add("harnesses.%s.limit_threshold: %v isn't a percentage above 0, up to 100", name, h.LimitThreshold)

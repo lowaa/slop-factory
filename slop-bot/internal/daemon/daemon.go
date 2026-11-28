@@ -16,6 +16,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/gitx"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness/registry"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/sessionhost"
 	"github.com/lowaa/slop-factory/slop-bot/internal/lifecycle"
 	"github.com/lowaa/slop-factory/slop-bot/internal/mergeguard"
@@ -24,7 +25,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/tickets/backends"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ticketsvc"
-	"github.com/lowaa/slop-factory/slop-bot/internal/transcript"
+	"github.com/lowaa/slop-factory/slop-bot/internal/transcript/store"
 	"github.com/lowaa/slop-factory/slop-bot/internal/version"
 	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
 	"github.com/lowaa/slop-factory/ticketing/ident"
@@ -49,7 +50,7 @@ type Options struct {
 	CLIPath string
 	// Harnesses replaces the implementations built from the config, by
 	// harness name: tests run fakes this way.
-	Harnesses map[string]*HarnessBuilder
+	Harnesses map[string]*registry.Driver
 	// TUIGrace is how long a hung-up attach's TUI gets to exit on SIGHUP
 	// before it is killed; 0 is DefaultTUIGrace.
 	TUIGrace time.Duration
@@ -84,8 +85,8 @@ type Daemon struct {
 	server      *control.Server
 	agents      *agents.Manager
 	guard       *toolGuard
-	transcripts *transcript.Library
-	archive     *transcript.Archive
+	transcripts *store.Library
+	archive     *store.Archive
 	// host and hub are the TUI harnesses' tmux server and hook hub; nil
 	// when no harness runs under the tui driver.
 	host sessionhost.SessionHost
@@ -194,12 +195,12 @@ func (d *Daemon) build() (*lifecycle.Group, error) {
 	if err != nil {
 		return nil, err
 	}
-	if d.archive, err = transcript.NewArchive(&transcript.ArchiveOptions{
+	if d.archive, err = store.NewArchive(&store.ArchiveOptions{
 		Dir: o.Paths.TranscriptsDir(), Index: d.state.Transcripts, Retain: o.Config.Retention.Transcripts.D(), Clock: o.Clock,
 	}); err != nil {
 		return nil, err
 	}
-	d.transcripts = transcript.NewLibrary(harnesses, d.archive)
+	d.transcripts = store.NewLibrary(harnesses, d.archive)
 	wts, err := worktree.NewManager(&worktree.Options{WorkspaceDir: o.Config.WorkspaceDir, Repos: o.Config, Git: git, Logger: o.Logger})
 	if err != nil {
 		return nil, err

@@ -101,7 +101,9 @@ func (h *hookRoutes) hookTUI(r *control.Request, in *api.HookTUI) (*api.HookTUIR
 	if h.hub == nil {
 		return nil, errNoHookRoute
 	}
-	reply, err := h.hub.relay(r.Context(), in)
+	// The relayed hook ran as the request's caller: the kit asks the gate
+	// as it.
+	reply, err := h.hub.relay(harness.WithCaller(r.Context(), r.By), in)
 	if err != nil {
 		return nil, err
 	}
@@ -127,7 +129,7 @@ func (d *Daemon) tuiKit() (*tuidriver.Sessions, error) {
 		// The harnesses are built before the manager, which is built on
 		// them; it exists by the time a conversation types a pointer.
 		Pointer: func(msgs []*harness.Message) string { return d.agents.Pointer(msgs) },
-		Guard:   d.guard.tui,
+		Gate:    d.guard,
 	}, nil
 }
 

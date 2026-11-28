@@ -48,6 +48,21 @@ func (m *Manager) Ask(ctx context.Context, p ident.Principal, question string, o
 	return ask, nil
 }
 
+// discussionHeader opens the comment Discuss leaves; DiscussionDecision
+// finds it again by this text.
+const discussionHeader = "**Discussion: a risky decision needs review.**"
+
+// DiscussionDecision is the newest request for review among a ticket's
+// comments (oldest first), or "" when there is none.
+func DiscussionDecision(comments []tickets.Comment) string {
+	for i := len(comments) - 1; i >= 0; i-- {
+		if strings.HasPrefix(comments[i].Body, discussionHeader) {
+			return comments[i].Body
+		}
+	}
+	return ""
+}
+
 // Discuss is `slop-bot discuss`: a risky decision for human review. The
 // ticket goes into discussion, the decision goes on it, and the agent waits.
 func (m *Manager) Discuss(ctx context.Context, p ident.Principal, decision string, options []string, recommend string) error {
@@ -56,7 +71,7 @@ func (m *Manager) Discuss(ctx context.Context, p ident.Principal, decision strin
 		return err
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "**Discussion: a risky decision needs review.**\n\n%s\n", decision)
+	fmt.Fprintf(&b, "%s\n\n%s\n", discussionHeader, decision)
 	for i, o := range options {
 		fmt.Fprintf(&b, "\n%d. %s", i+1, o)
 	}
@@ -260,22 +275,16 @@ func (m *Manager) cleanup(ctx context.Context, id ident.AgentID, ticket ident.Ti
 	m.reportCleanup(ctx, id, ticket, m.opts.Worktrees.Cleanup(ctx, ticket, m.worktreesOf(a)))
 }
 
-// workspaceForgetter is a harness that keeps something of its own per
-// workspace outside it (agy's sidecar folder, Codex's trust entries), to
-// remove once the agent is done with it.
-type workspaceForgetter interface {
-	ForgetWorkspace(ws *harness.Workspace) error
-}
-
-// forgetWorkspace has a's harness remove what it kept for a's workspace.
-// Its folders are slop-bot's own (worktrees, or the agent's directory), so
-// nothing the user made is touched.
+// forgetWorkspace has a's harness remove what it kept for a's workspace
+// outside it (agy's sidecar folder, Codex's trust entries: its Features'
+// Forget). Its folders are slop-bot's own (worktrees, or the agent's
+// directory), so nothing the user made is touched.
 func (m *Manager) forgetWorkspace(a *state.Agent) {
 	h, ok := m.opts.Harnesses.Harness(a.Harness)
-	f, forgets := h.(workspaceForgetter)
-	if !ok || !forgets {
+	if !ok || h.Features().Forget == nil {
 		return
 	}
+	forget := h.Features().Forget
 	ws := &harness.Workspace{Agent: a.ID, Ticket: a.Ticket, Dir: m.opts.Paths.AgentDir(string(a.ID))}
 	for _, w := range a.Worktrees {
 		if w.Primary {
@@ -289,7 +298,7 @@ func (m *Manager) forgetWorkspace(a *state.Agent) {
 	if a.ConversationDir != "" {
 		ws.Dir = a.ConversationDir
 	}
-	if err := f.ForgetWorkspace(ws); err != nil {
+	if err := forget(ws); err != nil {
 		m.opts.Logger.Warn("agents: removing what the harness kept for a workspace", "agent", a.ID, "err", err)
 	}
 }

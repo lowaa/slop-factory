@@ -56,7 +56,7 @@ func TestThreadParams(t *testing.T) {
 func TestOnlyAPermissiveAgentIsGuarded(t *testing.T) {
 	t.Parallel()
 	g := &fakeGuard{}
-	h := &Harness{Guard: g}
+	h := &Harness{Gate: g}
 	opts := h.codecOptions(&harness.Workspace{Agent: "a1", Ticket: "7", Permissive: true}, nil)
 	assert.Same(t, g, opts.guard)
 	assert.Equal(t, ident.AgentPrincipal("a1", "7"), opts.by)
@@ -115,14 +115,17 @@ func TestAttachResumesTheThreadInTheTUI(t *testing.T) {
 func TestEnvKeepsTheCodexHomeAndAPIKeysOut(t *testing.T) {
 	t.Parallel()
 	h := &Harness{Environ: func() []string {
-		return []string{"PATH=/bin", "CODEX_HOME=/srv/codex", "OPENAI_API_KEY=sk", "CODEX_API_KEY=ck"}
+		return []string{"PATH=/bin", "CODEX_HOME=/srv/codex", "OPENAI_API_KEY=sk", "CODEX_API_KEY=ck", "ANTHROPIC_API_KEY=ak"}
 	}}
 	env := h.env(&harness.Workspace{Env: map[string]string{"SLOP_BOT_AGENT_TOKEN": "tok"}})
 	assert.Contains(t, env, "CODEX_HOME=/srv/codex", "the user's own Codex home (trust.go)")
 	assert.Contains(t, env, "SLOP_BOT_AGENT_TOKEN=tok")
 	assert.NotContains(t, env, "OPENAI_API_KEY=sk", "an API key would bill per token instead of the ChatGPT plan")
 	assert.NotContains(t, env, "CODEX_API_KEY=ck")
-	assert.Contains(t, h.env(&harness.Workspace{APIKeyOptIn: true}), "OPENAI_API_KEY=sk")
+	opted := h.env(&harness.Workspace{APIKeyOptIn: true})
+	assert.Contains(t, opted, "OPENAI_API_KEY=sk")
+	assert.Contains(t, opted, "CODEX_API_KEY=ck")
+	assert.NotContains(t, opted, "ANTHROPIC_API_KEY=ak", "opting in lets only Codex's own keys through")
 }
 
 func TestTOMLStringRoundTrips(t *testing.T) {
@@ -140,5 +143,5 @@ func TestCapabilities(t *testing.T) {
 	h := &Harness{}
 	assert.Equal(t, "codex", h.Name())
 	assert.Equal(t, "app-server", h.Driver())
-	assert.Equal(t, harness.Capabilities{MidTurnSteer: true, ChosenIDs: false}, h.Capabilities())
+	assert.Equal(t, harness.Capabilities{MidTurnSteer: true}, h.Capabilities())
 }

@@ -197,12 +197,16 @@ func (ar *agentRoutes) discuss(r *control.Request, in *api.Discuss) (*api.OK, er
 	return ok, ar.agents.Discuss(r.Context(), r.By, in.Decision, in.Options, in.Recommend)
 }
 
-func (ar *agentRoutes) discussions(r *control.Request, _ *api.None) (*[]api.Ticket, error) {
+func (ar *agentRoutes) discussions(r *control.Request, _ *api.None) (*[]api.Discussion, error) {
 	ts, err := ar.tickets.Discussions(r.Context())
 	if err != nil {
 		return nil, err
 	}
-	return ar.views.tickets(ts), nil
+	out := make([]api.Discussion, 0, len(ts))
+	for _, t := range ts {
+		out = append(out, api.Discussion{Ticket: *ar.views.ticket(t), Decision: agents.DiscussionDecision(t.Comments)})
+	}
+	return &out, nil
 }
 
 func (ar *agentRoutes) resolve(r *control.Request, in *api.Resolve) (*api.OK, error) {

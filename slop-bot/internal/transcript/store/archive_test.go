@@ -1,4 +1,4 @@
-package transcript_test
+package store_test
 
 import (
 	"bytes"
@@ -17,12 +17,13 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/transcript"
+	"github.com/lowaa/slop-factory/slop-bot/internal/transcript/store"
 )
 
 type archiveFixture struct {
 	clock   *clock.Fake
 	state   *state.State
-	archive *transcript.Archive
+	archive *store.Archive
 	dir     string
 }
 
@@ -33,13 +34,15 @@ func newArchive(t *testing.T) *archiveFixture {
 	st, err := state.Open(context.Background(), &state.Options{Path: filepath.Join(dir, "state.db"), Logger: slog.New(slog.DiscardHandler), Clock: clk})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = st.Close() })
-	a, err := transcript.NewArchive(&transcript.ArchiveOptions{
+	a, err := store.NewArchive(&store.ArchiveOptions{
 		Dir: filepath.Join(dir, "transcripts"), Index: st.Transcripts, Retain: 24 * time.Hour,
 		Clock: clk,
 	})
 	require.NoError(t, err)
 	return &archiveFixture{clock: clk, state: st, archive: a, dir: filepath.Join(dir, "transcripts")}
 }
+
+var t0 = time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC)
 
 var entries = []transcript.Entry{{At: t0, Kind: transcript.User, Text: "hi"}, {At: t0, Kind: transcript.Assistant, Text: "hello"}}
 
@@ -103,7 +106,7 @@ func TestTheLibraryFallsBackToTheRetainedCopy(t *testing.T) {
 	f := newArchive(t)
 	ctx := context.Background()
 	fakeDir := t.TempDir()
-	lib := transcript.NewLibrary(harnesses{"claude-code": &fake.Harness{TranscriptDir: fakeDir}}, f.archive)
+	lib := store.NewLibrary(harnesses{"claude-code": &fake.Harness{TranscriptDir: fakeDir}}, f.archive)
 	agent := &state.Agent{ID: "t1-aaaaaa", Ticket: "1", Harness: "claude-code", ConversationID: "fake-1"}
 
 	_, err := lib.Read(ctx, agent)

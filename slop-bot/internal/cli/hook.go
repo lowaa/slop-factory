@@ -11,7 +11,12 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/gitx"
+	sbharness "github.com/lowaa/slop-factory/slop-bot/internal/harness"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness/registry"
 	"github.com/lowaa/slop-factory/slop-bot/internal/mergeguard"
+
+	// The harnesses whose tool names a hook reads, in registry.Builtin.
+	_ "github.com/lowaa/slop-factory/slop-bot/internal/harness/builtin"
 )
 
 // hookAskTimeout bounds the hook's question to the daemon, which answers
@@ -23,7 +28,8 @@ const hookAskTimeout = 10 * time.Second
 // the harness runs it, so it stays out of the briefing's CLI reference.
 func (a *app) hookCmd() *cobra.Command {
 	c := &cobra.Command{Use: "hook", Short: "Run from a harness's hooks (not for direct use)", Hidden: true}
-	c.AddCommand(&cobra.Command{
+	var harnessName string
+	preTool := &cobra.Command{
 		Use:   "pre-tool",
 		Short: "The merge guard: a PreToolUse hook that refuses unauthorised merges",
 		Args:  cobra.NoArgs,
@@ -44,12 +50,24 @@ func (a *app) hookCmd() *cobra.Command {
 					return control.Call(ctx, c, api.PreToolRoute, call)
 				},
 				Classifier: cl,
+				Call:       hookCall(harnessName),
 				Stdin:      stdin, Stdout: cmd.OutOrStdout(), Stderr: cmd.ErrOrStderr(),
 			})
 		},
-	})
-	c.AddCommand(a.hookTUICmd())
+	}
+	preTool.Flags().StringVar(&harnessName, "harness", "", "the harness whose hook this is, whose tool names it reads")
+	c.AddCommand(preTool, a.hookTUICmd())
 	return c
+}
+
+// hookCall reads a hook's tool call by the named harness's tool names. A
+// hook that names none, or one this build doesn't know (installed by
+// another slop-bot), is read by every harness's.
+func hookCall(name string) func(tool, command, cwd string) *sbharness.Call {
+	if d, ok := registry.Builtin.Lookup(name); ok {
+		return d.Call
+	}
+	return registry.Builtin.AnyCall
 }
 
 // offlineClassifier is the merge guard's classifier for a hook to decide

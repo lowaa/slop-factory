@@ -16,7 +16,6 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/claudecode"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/codex"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/pi"
-	"github.com/lowaa/slop-factory/slop-bot/internal/mergeguard"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
@@ -90,7 +89,7 @@ func TestCodexTargetPointsItsProviderAtTheServer(t *testing.T) {
 	guard := fakeGuard{}
 	guarded := Codex(t, &TargetOptions{ServerURL: testURL, Guard: guard})
 	assert.True(t, guarded.Guarded)
-	assert.Equal(t, codex.Guard(guard), guarded.Harness.(*codex.Harness).Guard)
+	assert.Equal(t, harness.ToolGate(guard), guarded.Harness.(*codex.Harness).Gate)
 	h, ok := tg.Harness.(*codex.Harness)
 	require.True(t, ok)
 	assert.Equal(t, testURL+"/v1", h.ModelProvider.BaseURL)
@@ -167,6 +166,6 @@ func TestBinarySkipsWhatIsntInstalled(t *testing.T) {
 // fakeGuard allows everything; only its identity is checked.
 type fakeGuard struct{}
 
-func (fakeGuard) Check(context.Context, ident.Principal, *mergeguard.Call) *mergeguard.Verdict {
-	return &mergeguard.Verdict{Allow: true}
+func (fakeGuard) Check(context.Context, ident.Principal, *harness.Call) *harness.ToolVerdict {
+	return &harness.ToolVerdict{Allow: true}
 }

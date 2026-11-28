@@ -11,7 +11,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
-	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
@@ -37,7 +36,7 @@ func (f *fixture) noAgentTicket() *tickets.Ticket {
 func (f *fixture) deadAgent(tk *tickets.Ticket) *state.Agent {
 	f.t.Helper()
 	a, err := f.state.Agents.Create(context.Background(), &state.NewAgent{
-		ID: ident.AgentID("dead-" + string(tk.ID)), Ticket: tk.ID, Harness: config.ClaudeCode, Driver: fake.Driver,
+		ID: ident.AgentID("dead-" + string(tk.ID)), Ticket: tk.ID, Harness: "claude-code", Driver: fake.Driver,
 		Pool: state.PoolNormal, State: state.StateIdle, Reason: "test", TokenHash: control.HashToken("token"),
 	})
 	require.NoError(f.t, err)
@@ -144,7 +143,7 @@ func TestAnAgentThatCantBeRecordedIsNotStarted(t *testing.T) {
 	tk := f.noAgentTicket()
 	f.failOn("BEFORE INSERT ON agents")
 
-	err := f.mgr.SpawnAgent(f.ctx(), tk, state.PoolNormal, tickets.AgentSpec{Harness: config.ClaudeCode})
+	err := f.mgr.SpawnAgent(f.ctx(), tk, state.PoolNormal, tickets.AgentSpec{Harness: "claude-code"})
 
 	require.ErrorContains(t, err, "injected failure")
 	_, err = f.state.Agents.LiveForTicket(f.ctx(), tk.ID)

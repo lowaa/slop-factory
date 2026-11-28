@@ -20,10 +20,10 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/daemon"
 	sbharness "github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/agy"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/agy/agytest"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness/registry"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/sessionhost"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/sessionhost/tmuxtest"
 )
@@ -94,7 +94,7 @@ func TestLiveAgyWorksATicketThroughTheDaemon(t *testing.T) {
 	h.tmuxSocket = "sbt-agy-" + hex.EncodeToString(b)
 	host := tmuxtest.Host(t, &sessionhost.TmuxOptions{Socket: h.tmuxSocket})
 	live := &liveAgy{h: h}
-	h.builders["agy"] = &daemon.HarnessBuilder{TUI: true, Build: func(k *daemon.BuildKit) sbharness.AIHarness {
+	h.builders["agy"] = &registry.Driver{TUI: true, Build: func(k *registry.Deps) sbharness.AIHarness {
 		s := *k.TUI
 		s.Logger = slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
 		live.Harness = &agy.Harness{Sessions: s}

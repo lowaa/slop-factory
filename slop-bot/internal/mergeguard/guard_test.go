@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/mergeguard"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
@@ -54,8 +55,8 @@ func newGuard(t *tickets.Ticket, g *fakeGrants, terr error) *mergeguard.Guard {
 }
 
 var (
-	merge = &mergeguard.Call{Tool: "Bash", Command: "gh pr merge 3", Cwd: "/wt"}
-	build = &mergeguard.Call{Tool: "Bash", Command: "go build ./...", Cwd: "/wt"}
+	merge = &harness.Call{Kind: harness.CallShell, Tool: "Bash", Command: "gh pr merge 3", Cwd: "/wt"}
+	build = &harness.Call{Kind: harness.CallShell, Tool: "Bash", Command: "go build ./...", Cwd: "/wt"}
 )
 
 func TestGuardChecks(t *testing.T) {
@@ -69,7 +70,7 @@ func TestGuardChecks(t *testing.T) {
 		grants *fakeGrants
 		terr   error
 		by     ident.Principal
-		call   *mergeguard.Call
+		call   *harness.Call
 		allow  bool
 		reason string
 	}{
@@ -109,10 +110,22 @@ func runHook(t *testing.T, ask func(context.Context, *api.PreTool) (*api.PreTool
 	t.Helper()
 	var out, errOut bytes.Buffer
 	require.NoError(t, mergeguard.RunHook(context.Background(), &mergeguard.HookOptions{
-		Ask: ask, Classifier: mergeguard.NewClassifier(&fakeGit{}),
+		Ask: ask, Classifier: mergeguard.NewClassifier(&fakeGit{}), Call: hookCall,
 		Stdin: strings.NewReader(in), Stdout: &out, Stderr: &errOut,
 	}))
 	return out.String()
+}
+
+// hookCall reads a tool call by Claude Code's and Codex's shell names, as
+// their descriptors would: the hook takes the harness's reading as given.
+func hookCall(tool, command, cwd string) *harness.Call {
+	if tool == "Bash" || tool == "shell" {
+		return &harness.Call{Kind: harness.CallShell, Tool: tool, Command: command, Cwd: cwd}
+	}
+	if server, name, ok := harness.MCPUnderscored(tool); ok {
+		return &harness.Call{Kind: harness.CallMCP, Server: server, Tool: name, Cwd: cwd}
+	}
+	return &harness.Call{Kind: harness.CallOther, Tool: tool, Cwd: cwd}
 }
 
 func bashPayload(cmd string) string {
@@ -148,7 +161,7 @@ func TestHookAsksTheDaemon(t *testing.T) {
 	d, reason := decision(t, runHook(t, ask, bashPayload("gh pr merge")))
 	assert.Equal(t, "deny", d)
 	assert.Equal(t, "no merges here", reason)
-	assert.Equal(t, &api.PreTool{Tool: "Bash", Command: "gh pr merge", Cwd: "/wt"}, asked)
+	assert.Equal(t, &api.PreTool{Kind: "shell", Tool: "Bash", Command: "gh pr merge", Cwd: "/wt"}, asked, "the call goes to the daemon read")
 
 	verdict = &api.PreToolVerdict{Allow: true}
 	assert.Empty(t, runHook(t, ask, bashPayload("gh pr merge")),

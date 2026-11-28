@@ -10,20 +10,14 @@ package codex
 import (
 	"context"
 	"fmt"
-	"log/slog"
-	"os"
-	"os/exec"
 	"regexp"
 	"strconv"
 	"strings"
 
-	"github.com/lowaa/slop-factory/go-clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/agentproc"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness/adapter"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/codex/protocol"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/rpcdriver"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/versions"
-	"github.com/lowaa/slop-factory/slop-bot/internal/mergeguard"
 	"github.com/lowaa/slop-factory/slop-bot/internal/version"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 )
@@ -36,12 +30,7 @@ const (
 
 // Harness runs Codex.
 type Harness struct {
-	// Binary is the codex executable; "" finds it on PATH.
-	Binary string
-	Logger *slog.Logger
-	Clock  clock.Clock
-	// Environ is the base environment; nil means os.Environ.
-	Environ func() []string
+	adapter.Base
 	// Version is the client version reported to Codex; "" is slop-bot's.
 	Version string
 	// ModelProvider points Codex at another Responses API endpoint instead
@@ -51,17 +40,11 @@ type Harness struct {
 	// Config are further `key=value` overrides of the user's config.toml,
 	// for this session only (Codex's `-c`).
 	Config []string
-	// Guard, when set, is the merge guard, asked before each command a
-	// permissive agent runs (approvals.go). Nil runs Codex unguarded.
-	Guard Guard
-}
-
-// Guard decides whether one of an agent's tool calls may run;
-// *mergeguard.Guard is one. It is asked in-process, through Codex's
-// approvals, because Codex's own hooks don't run under app-server
-// (docs/merge_guard.md).
-type Guard interface {
-	Check(ctx context.Context, by ident.Principal, call *mergeguard.Call) *mergeguard.Verdict
+	// Gate, when set, is the merge guard, asked before each command a
+	// permissive agent runs (approvals.go). It is asked in-process, through
+	// Codex's approvals, because Codex's own hooks don't run under
+	// app-server (docs/merge_guard.md). Nil runs Codex unguarded.
+	Gate harness.ToolGate
 }
 
 // ModelProvider is a model provider defined for one session, through
@@ -103,15 +86,20 @@ func (h *Harness) Name() string { return Name }
 func (h *Harness) Driver() string { return Driver }
 
 // Capabilities implements harness.AIHarness: turn/steer reaches the running
-// turn, and Codex, not slop-bot, chooses the thread id.
+// turn.
 func (h *Harness) Capabilities() harness.Capabilities {
-	return harness.Capabilities{MidTurnSteer: true, ChosenIDs: false}
+	return harness.Capabilities{MidTurnSteer: true}
+}
+
+// Features implements harness.AIHarness.
+func (h *Harness) Features() *harness.Features {
+	return &harness.Features{Transcripts: h.Transcripts, Forget: h.ForgetWorkspace}
 }
 
 // Start implements harness.AIHarness. A resume of a thread Codex has no
-// rollout for fails with ErrNoRollout.
+// rollout for fails with ErrNoRollout, which is harness.ErrConversationGone.
 func (h *Harness) Start(ctx context.Context, ws *harness.Workspace, resume *harness.ConversationRef) (harness.Conversation, error) {
-	bin, err := h.binary()
+	bin, err := h.LookPath(Descriptor)
 	if err != nil {
 		return nil, err
 	}
@@ -123,7 +111,7 @@ func (h *Harness) Start(ctx context.Context, ws *harness.Workspace, resume *harn
 	spec := &harness.LaunchSpec{Path: bin, Args: append([]string{"app-server"}, common...), Env: env, Dir: ws.Dir}
 	return rpcdriver.Start(ctx, &rpcdriver.Options{
 		Harness: Name, Driver: Driver, Codec: newCodec(h.codecOptions(ws, resume)), Spec: spec,
-		Logger: h.Logger, Clock: h.Clock, Tested: versions.Tested[Name],
+		Logger: h.Logger, Clock: h.Clock, Tested: Descriptor.Tested,
 		Attach: func(id string) *harness.LaunchSpec {
 			return &harness.LaunchSpec{Path: bin, Args: attachArgs(id, ws, common), Env: env, Dir: ws.Dir}
 		},
@@ -134,8 +122,8 @@ func (h *Harness) Start(ctx context.Context, ws *harness.Workspace, resume *harn
 // (threadParams says why).
 func (h *Harness) codecOptions(ws *harness.Workspace, resume *harness.ConversationRef) *codecOptions {
 	opts := &codecOptions{logger: h.Logger, version: h.version(), effort: ws.Effort, permissive: ws.Permissive}
-	if h.Guard != nil && ws.Permissive {
-		opts.guard, opts.by = h.Guard, ident.AgentPrincipal(ws.Agent, ws.Ticket)
+	if h.Gate != nil && ws.Permissive {
+		opts.guard, opts.by = h.Gate, ident.AgentPrincipal(ws.Agent, ws.Ticket)
 	}
 	opts.start, opts.resumeParams = threadParams(ws, opts.guard != nil)
 	if resume != nil {
@@ -229,20 +217,7 @@ func attachArgs(id string, ws *harness.Workspace, common []string) []string {
 	return append(args, common...)
 }
 
-func (h *Harness) env(ws *harness.Workspace) []string {
-	base := os.Environ
-	if h.Environ != nil {
-		base = h.Environ
-	}
-	return agentproc.AgentEnv(&agentproc.EnvOptions{Base: base(), APIKeyOptIn: ws.APIKeyOptIn, Set: ws.Env})
-}
-
-func (h *Harness) binary() (string, error) {
-	if h.Binary != "" {
-		return h.Binary, nil
-	}
-	return exec.LookPath("codex")
-}
+func (h *Harness) env(ws *harness.Workspace) []string { return h.Env(Descriptor, ws, nil) }
 
 func (h *Harness) version() string {
 	if h.Version != "" {

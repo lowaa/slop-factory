@@ -11,6 +11,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/lowaa/slop-factory/slop-bot/internal/transcript"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
@@ -21,6 +22,8 @@ type AIHarness interface {
 	// Driver is how it is driven, e.g. "stream-json" or "tui".
 	Driver() string
 	Capabilities() Capabilities
+	// Features are the optional things it can do beyond a conversation.
+	Features() *Features
 	// Start launches a session in ws, resuming resume's conversation when it
 	// is non-nil.
 	Start(ctx context.Context, ws *Workspace, resume *ConversationRef) (Conversation, error)
@@ -80,23 +83,31 @@ type Conversation interface {
 	Undelivered() []*Message
 }
 
-// Adopter is a harness whose sessions outlive the daemon (a TUI driver's,
-// in slop-bot's tmux server). Its conversations are Lasting: at shutdown the
-// daemon lets go of them instead of stopping them, and after a restart
-// takes each back with AdoptAgent instead of resuming it, so a turn in
-// flight carries on rather than being cut short.
-type Adopter interface {
-	// AdoptAgent takes over agent's session, which outlived the daemon that
-	// started it: ErrNoSession if it didn't. known is the conversation id
-	// the caller has on record for agent ("" for none): what the session
-	// is taken to be when it has lost its own record of it.
-	AdoptAgent(ctx context.Context, agent ident.AgentID, known string) (Conversation, error)
+// Features are a harness's optional abilities, each nil where it has none,
+// so the core asks the harness rather than probing it for interfaces.
+type Features struct {
+	// Adopt takes over agent's session, which outlived the daemon that
+	// started it (a TUI driver's, in slop-bot's tmux server): ErrNoSession
+	// if it didn't. known is the conversation id the caller has on record
+	// for agent ("" for none): what the session is taken to be when it has
+	// lost its own record of it. A harness with Adopt has Lasting
+	// conversations: at shutdown the daemon lets go of them instead of
+	// stopping them, and after a restart takes each back instead of
+	// resuming it, so a turn in flight carries on rather than being cut
+	// short.
+	Adopt func(ctx context.Context, agent ident.AgentID, known string) (Conversation, error)
+	// Forget removes what the harness keeps of its own for ws outside it
+	// (agy's sidecar folder), once the agent is done with the workspace.
+	Forget func(ws *Workspace) error
+	// Transcripts reads the harness's own transcript files.
+	Transcripts func() transcript.Reader
 }
 
-// Lasting is a conversation whose session can outlive it (see Adopter).
+// Lasting is a conversation whose session can outlive it (see
+// Features.Adopt).
 type Lasting interface {
 	// Close lets go of the session without ending it: Events closes with no
-	// Exited, and the session runs on for a later AdoptAgent. Undelivered
+	// Exited, and the session runs on for a later Adopt. Undelivered
 	// then says what it held.
 	Close() error
 }
@@ -118,6 +129,10 @@ var (
 	ErrStopping = errors.New("harness: the session is stopping")
 	// ErrExited means the session has exited: nothing was sent.
 	ErrExited = errors.New("harness: the session has exited")
+	// ErrConversationGone means a resume found no conversation to resume:
+	// the harness has no record of it any more. Resuming again can't help,
+	// unlike a harness that crashed on the way up.
+	ErrConversationGone = errors.New("harness: the conversation to resume is gone")
 )
 
 // Capabilities are what a harness's driver can do, so the core picks the best
@@ -125,8 +140,6 @@ var (
 type Capabilities struct {
 	// MidTurnSteer means Send during a turn reaches the model in that turn.
 	MidTurnSteer bool
-	// ChosenIDs means the conversation id is chosen by slop-bot up front.
-	ChosenIDs bool
 }
 
 // ConversationRef is enough to resume a conversation later.

@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/mergeguard"
 )
 
@@ -240,23 +241,31 @@ func TestClassifyWithoutARepoStillKnowsMainAndMaster(t *testing.T) {
 func TestClassifyTools(t *testing.T) {
 	t.Parallel()
 	c := mergeguard.NewClassifier(onBranch("feature-1", "feature-1"))
+	shell := func(cmd string) harness.Call {
+		return harness.Call{Kind: harness.CallShell, Tool: "Bash", Command: cmd, Cwd: "/wt"}
+	}
+	mcp := func(server, tool string) harness.Call {
+		return harness.Call{Kind: harness.CallMCP, Server: server, Tool: tool}
+	}
 	cases := []struct {
-		call mergeguard.Call
+		call harness.Call
 		want mergeguard.Kind
 	}{
-		{mergeguard.Call{Tool: "Bash", Command: "gh pr merge", Cwd: "/wt"}, mergeguard.KindPRMerge},
-		{mergeguard.Call{Tool: "bash", Command: "gh pr merge", Cwd: "/wt"}, mergeguard.KindPRMerge},
-		{mergeguard.Call{Tool: "Read", Command: "gh pr merge"}, ""},
-		{mergeguard.Call{Tool: "mcp__github__merge_pull_request"}, mergeguard.KindTool},
-		{mergeguard.Call{Tool: "mcp__github__get_pull_request"}, ""},
-		{mergeguard.Call{Tool: "mcp__gitlab__merge_merge_request"}, mergeguard.KindTool},
-		{mergeguard.Call{Tool: "mcp__gitlab__accept_merge_request"}, mergeguard.KindTool},
-		{mergeguard.Call{Tool: "mcp__github__enable_pull_request_auto_merge"}, mergeguard.KindTool},
-		{mergeguard.Call{Tool: "mcp__gitlab__get_merge_request"}, ""},
-		{mergeguard.Call{Tool: "mcp__gitlab__create_merge_request"}, ""},
-		{mergeguard.Call{Tool: "mcp__github__list_merge_requests"}, ""},
-		{mergeguard.Call{Tool: "mcp__github__get_pull_request_merge_status"}, ""},
-		{mergeguard.Call{Tool: "mcp__emergency__page"}, ""},
+		{shell("gh pr merge"), mergeguard.KindPRMerge},
+		{harness.Call{Kind: harness.CallOther, Tool: "Read", Command: "gh pr merge"}, ""},
+		{harness.Call{Kind: harness.CallOther, Tool: "merge_pull_request"}, ""},
+		{mcp("github", "merge_pull_request"), mergeguard.KindTool},
+		{mcp("github", "MERGE_PULL_REQUEST"), mergeguard.KindTool},
+		{mcp("github", "get_pull_request"), ""},
+		{mcp("gitlab", "merge_merge_request"), mergeguard.KindTool},
+		{mcp("gitlab", "accept_merge_request"), mergeguard.KindTool},
+		{mcp("github", "enable_pull_request_auto_merge"), mergeguard.KindTool},
+		{mcp("gitlab", "get_merge_request"), ""},
+		{mcp("gitlab", "create_merge_request"), ""},
+		{mcp("github", "list_merge_requests"), ""},
+		{mcp("github", "get_pull_request_merge_status"), ""},
+		{mcp("emergency", "page"), ""},
+		{mcp("merge_pull_request", "page"), ""},
 	}
 	for _, tc := range cases {
 		got := c.Classify(context.Background(), &tc.call)

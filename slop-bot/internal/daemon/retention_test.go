@@ -17,6 +17,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/tickets/backends"
 	"github.com/lowaa/slop-factory/slop-bot/internal/transcript"
+	"github.com/lowaa/slop-factory/slop-bot/internal/transcript/store"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
@@ -33,7 +34,7 @@ func TestTheRetentionSweepPrunesTranscriptsAndEvents(t *testing.T) {
 	st, err := state.Open(ctx, &state.Options{Path: filepath.Join(dir, "state.db"), Logger: slog.New(slog.DiscardHandler), Clock: clk})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = st.Close() })
-	archive, err := transcript.NewArchive(&transcript.ArchiveOptions{Dir: filepath.Join(dir, "t"), Index: st.Transcripts, Retain: cfg.Retention.Transcripts.D(), Clock: clk})
+	archive, err := store.NewArchive(&store.ArchiveOptions{Dir: filepath.Join(dir, "t"), Index: st.Transcripts, Retain: cfg.Retention.Transcripts.D(), Clock: clk})
 	require.NoError(t, err)
 	b := openTickets(t, cfg, dir, clk)
 	d := &Daemon{opts: &Options{Config: cfg, Clock: clk}, state: st, archive: archive, backend: b, tickets: b.System}
@@ -102,7 +103,7 @@ func TestTheRetentionSweepPrunesStateChangesMessagesAndAgents(t *testing.T) {
 	st, err := state.Open(ctx, &state.Options{Path: filepath.Join(dir, "state.db"), Logger: slog.New(slog.DiscardHandler), Clock: clk})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = st.Close() })
-	archive, err := transcript.NewArchive(&transcript.ArchiveOptions{Dir: filepath.Join(dir, "t"), Index: st.Transcripts, Retain: cfg.Retention.Transcripts.D(), Clock: clk})
+	archive, err := store.NewArchive(&store.ArchiveOptions{Dir: filepath.Join(dir, "t"), Index: st.Transcripts, Retain: cfg.Retention.Transcripts.D(), Clock: clk})
 	require.NoError(t, err)
 	b := openTickets(t, cfg, dir, clk)
 	d := &Daemon{opts: &Options{Config: cfg, Clock: clk}, state: st, archive: archive, backend: b, tickets: b.System}

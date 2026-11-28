@@ -1,6 +1,7 @@
-// Package versions is the harnesses' tested version ranges, in one place:
-// doctor checks the installed binaries against them, and the drivers check
-// the version a harness reports at its handshake.
+// Package versions reads and compares the versions of the tools slop-bot
+// runs. Each harness's tested range is in its registry descriptor
+// (Descriptor.Tested): doctor checks the installed binaries against them,
+// and the drivers check the version a harness reports at its handshake.
 package versions
 
 import (
@@ -19,17 +20,11 @@ type Range struct {
 	Below string
 }
 
-// Tested is every external tool's tested range, by its config name. The
-// harness ranges start at the versions the spikes and the tier-2 tests ran
-// against (2026-11-28); widen one only after running its live and scripted
-// tests on the new version.
-var Tested = map[string]Range{
-	"claude-code": {Min: "2.1.332", Below: "2.2"},
-	"codex":       {Min: "0.172.0", Below: "0.173"},
-	"pi":          {Min: "1.4.0", Below: "1.5"},
-	"agy":         {Min: "1.5.18", Below: "1.6"},
-	"tmux":        {Min: "3.4"},
-}
+// Tmux is tmux's tested range, for the tui driver. A harness's ranges
+// start at the versions its spikes and tier-2 tests ran against
+// (2026-11-28); widen one only after running its live and scripted tests on
+// the new version.
+var Tmux = Range{Min: "3.4"}
 
 var versionRE = regexp.MustCompile(`\d+(\.\d+)+`)
 

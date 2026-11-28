@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"fmt"
 	"slices"
 	"time"
 
@@ -374,7 +373,7 @@ func (m *Manager) unpark(ctx context.Context, p *parkedAgent) {
 			m.repark(p)
 			return
 		}
-		m.giveUp(ctx, a, fmt.Sprintf("it couldn't be resumed after it was parked: %v", err))
+		m.giveUp(ctx, a, notResumed(" after it was parked", err))
 	}
 }
 

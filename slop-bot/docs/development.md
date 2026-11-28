@@ -42,6 +42,8 @@ Under `internal/harness`:
 
 | Path | What |
 | --- | --- |
+| `registry` | the harness registry: one `Descriptor` per harness, which config, agentspec, doctor, setup, the daemon and the merge guard's hooks read; `builtin` registers this build's |
+| `adapter` | `Base`, what every adapter embeds: its binary, the environment its agents get, logger and clock |
 | `agentproc` | an `os/exec` child in its own process group, with the harness environment (denylist) and exit capture |
 | `rpcdriver` | the kit behind every programmatic driver |
 | `tuidriver` | the kit behind every TUI driver, over `sessionhost` (tmux) |
@@ -50,7 +52,8 @@ Under `internal/harness`:
 | `fake` | the fake harness, as `fake/rpc` and `fake/tui`, and its controller |
 | `conformance` | the `Conversation` suite every harness runs; `conformance/scripted` runs it against the real CLIs |
 
-The harness-to-driver registry is `builders` in `internal/daemon/harnesses.go`.
+The harnesses this build runs are the descriptors `internal/harness/builtin`
+registers, in order: the first is the default harness.
 
 ## The scripts
 
@@ -112,8 +115,9 @@ To bump a harness, edit its line in `tier2/harness_versions.env`, run
 `tier2.sh`, and commit the pin with whatever the new release changed. agy's
 pin is four lines, bumped together: its version, the release in its download
 URL, and the two SHA-512s, all from its release manifests (see the file).
-The tested version ranges, which `doctor` and the drivers check, are in
-`internal/harness/versions`; widen one only after the live and scripted tests
+The tested version ranges, which `doctor` and the drivers check, are each
+harness's descriptor's `Tested` (`internal/harness/<name>/descriptor.go`;
+tmux's is `versions.Tmux`); widen one only after the live and scripted tests
 pass on the new version.
 
 ### Mutation testing
@@ -185,9 +189,13 @@ it isn't installed.
 
 ## Adding a harness
 
-A harness is one `AIHarness` implementation under one driver. The core sees
-only `harness.AIHarness` and `harness.Conversation`
-(`internal/harness/harness.go`).
+A harness is one `AIHarness` implementation under one driver, described by
+one `registry.Descriptor`. The core sees only `harness.AIHarness` and
+`harness.Conversation` (`internal/harness/harness.go`); everything else
+that knows harnesses by name (config, agentspec, doctor, setup, the
+daemon, the merge guard's hooks) reads the registry. Nothing else lists
+them: a fifth harness registered in a test is taken up everywhere
+(`internal/harness/registry/fifth`).
 
 1. **Pick the driver kit.**
    - Programmatic (stdio, JSON lines): `rpcdriver`. Write a `Codec` for the
@@ -196,33 +204,46 @@ only `harness.AIHarness` and `harness.Conversation`
      (one stdout line to `harness.Event`s: `Ready`, `TurnStarted`, tool and
      text events, `TurnEnded` with an outcome, `LimitReport`; and, through
      the `Wire`, the harness's version and any record kind it doesn't know).
-     Report the harness's turn starts and ends as they come: the kit
-     brackets them. Implement `Holder` if the codec keeps messages back
+     Write lines with `rpcdriver.WriteJSON`, passing the message a line
+     carries. Report the harness's turn starts and ends as they come: the
+     kit brackets them. Implement `Holder` if the codec keeps messages back
      (they are requeued on exit), and `Oversizer` if a record it needs can
-     be over 32MiB. Give it the `LaunchSpec`, the tested version range, and,
-     for hand-over, an `Attach` function returning the TUI command that
-     resumes the same conversation. `rpcdriver` runs the process through
-     `agentproc` and owns the `Conversation` contract (`harness.go`): turn
-     bracketing, queued events and writes, the stopping state, and exit.
+     be over 32MiB. Give it the `LaunchSpec`, the descriptor's `Tested`
+     range, and, for hand-over, an `Attach` function returning the TUI
+     command that resumes the same conversation. `rpcdriver` runs the
+     process through `agentproc` and owns the `Conversation` contract
+     (`harness.go`): turn bracketing, queued events and writes, the
+     stopping state, and exit.
    - TUI: `tuidriver`. Write a `Profile`: the launch `Command`,
      `InstallHooks` (session-only, never the user's config), the submit and
      cancel keys, screen `Markers` as the fallback, `Quit`, and `ParseHook`
-     and `Reply` for the hook payloads. The kit pastes pointers while idle,
-     never while a person is attached.
-2. **Write the adapter** (`internal/harness/<name>/`): `Name`, `Driver`,
-   `Capabilities` (mid-turn steer, chosen ids), `Start` (build the launch
-   spec from the `Workspace`: cwd, model and effort, briefing injected
-   through the harness's system-prompt channel, `permissive`, the agent
-   token in `Env`), and `Transcripts()`, a `transcript.Reader` for the
-   harness's session files. `agentproc` strips the denylisted environment.
-3. **Register it:**
-   - the driver in `drivers` in `internal/config/config.go`
-   - the builder in `builders` in `internal/daemon/harnesses.go`
-   - the effort levels in `efforts` in `internal/agentspec/agentspec.go`
-     (or check them at spawn, as Codex does)
-   - the `doctor` probe in `internal/doctor/harness.go`, and the tested
-     version range in `internal/harness/versions`
-   - install hints per OS in the probe
+     and `Reply` for the hook payloads. `ParseHook` reads a pre-tool hook's
+     call into the canonical `harness.Call` with the descriptor's `Call`,
+     and `Deny` refuses one. The kit pastes pointers while idle, never
+     while a person is attached.
+2. **Write the adapter** (`internal/harness/<name>/`), embedding
+   `adapter.Base` (`Binary`, `Environ`, `Logger`, `Clock`): `Name`,
+   `Driver`, `Capabilities` (mid-turn steer), `Features` (the optional
+   ones, each nil where it has none: `Adopt` for sessions that outlive the
+   daemon, `Forget` for what it keeps outside the workspace, `Transcripts`
+   for a `transcript.Reader` of its session files), and `Start` (build the
+   launch spec from the `Workspace`: cwd, model and effort, briefing
+   injected through the harness's system-prompt channel, `permissive`, and
+   the environment from `Base.Env`, which passes the harness's own API keys
+   alone, and only opted in). A resume that finds no conversation returns
+   an error wrapping `harness.ErrConversationGone`, so the core gives the
+   agent up as gone rather than as a crash.
+3. **Describe it** in `descriptor.go`: an exported `Descriptor` with its
+   `Name`; its `Drivers`, the first the default, each with `Build(*Deps)`
+   (and a `Profile` for a TUI driver); the `Efforts` its CLI accepts (nil
+   leaves them to the harness); `DefaultModel`; its `Binary` and `Install`
+   hints per OS; the `Tested` version range; its `APIKeyVars`; its
+   `ShellTools` and `MCP` naming (`harness.MCPUnderscored`,
+   `harness.MCPSlashed`, or its own); a `SessionPrefix` for a TUI harness;
+   its `Briefing` channel; `NoPermissionPrompts` if it can't run
+   restricted; and doctor's `Probe` (in `doctor.go`: sign-in and model,
+   spending no tokens, reported through the `registry.Prober`). Add it to
+   the list in `internal/harness/builtin`.
 4. **Run the conformance suite.** `conformance.Run(t, func(t) *Subject)`
    needs a `Subject` (the harness, a fresh `Workspace` per test, a
    `Puppet`, and a timeout). It covers start, an idle and a mid-turn
@@ -244,9 +265,13 @@ only `harness.AIHarness` and `harness.Conversation`
 6. **Test the adapter's own parts**: codec tests from recorded protocol
    lines in `testdata/`, the transcript reader, and a fake CLI via the
    re-exec pattern. Add a `SLOP_BOT_LIVE_<NAME>` gated test.
-7. **Merge guard**: wire the harness's pre-tool hook (or its approvals) to
-   `mergeguard.Guard` ([merge_guard.md](merge_guard.md)), and add a tier 2
-   test that a merge is refused.
+7. **Merge guard**: one contract, `harness.ToolGate`, asked with a
+   canonical `harness.Call{Kind: Shell|MCP|Other, Server, Tool, Command,
+   Cwd}`. Wire the harness's pre-tool hook to `Deps.PreToolHook` (it runs
+   `slop-bot hook pre-tool --harness <name>`, which reads the call by the
+   descriptor's names), or put its approvals to `Deps.Gate` in-process as
+   Codex does ([merge_guard.md](merge_guard.md)), and add a tier 2 test that
+   a merge is refused.
 8. **Briefing quirks**: the briefing data has a `HarnessNotes` field, rendered
    under "Notes for this harness". No adapter fills it yet; use it for
    behaviour agents should know of.

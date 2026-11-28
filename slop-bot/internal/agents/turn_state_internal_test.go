@@ -11,7 +11,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/go-clock"
-	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
@@ -72,7 +71,7 @@ func storedRunner(t *testing.T) *runner {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = st.Close() })
 	_, err = st.Agents.Create(ctx, &state.NewAgent{
-		ID: "a1", Ticket: "1", Harness: config.ClaudeCode, Driver: "test", Pool: state.PoolNormal,
+		ID: "a1", Ticket: "1", Harness: "claude-code", Driver: "test", Pool: state.PoolNormal,
 		State: state.StateWorking, Reason: "test", TokenHash: control.HashToken("token"),
 	})
 	require.NoError(t, err)

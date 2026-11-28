@@ -28,7 +28,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex/sqlitextest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/tickets/local"
-	"github.com/lowaa/slop-factory/slop-bot/internal/transcript"
+	"github.com/lowaa/slop-factory/slop-bot/internal/transcript/store"
 	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
@@ -57,7 +57,7 @@ type fakeHarness struct {
 func (f *fakeHarness) Harness(name string) (harness.AIHarness, bool) {
 	names := f.names
 	if names == nil {
-		names = []string{config.ClaudeCode}
+		names = []string{"claude-code"}
 	}
 	if !slices.Contains(names, name) {
 		return nil, false
@@ -511,7 +511,7 @@ type fixture struct {
 	paths   *paths.Paths
 	mgr     *agents.Manager
 	cursor  int64
-	archive *transcript.Archive
+	archive *store.Archive
 	// transcripts is where the fakes keep theirs.
 	transcripts string
 }
@@ -554,7 +554,7 @@ func newFixtureFor(t *testing.T, cfgYAML string, names []string) *fixture {
 	require.NoError(t, ts.Start(ctx, ""))
 	self, err := os.Executable()
 	require.NoError(t, err)
-	archive, err := transcript.NewArchive(&transcript.ArchiveOptions{
+	archive, err := store.NewArchive(&store.ArchiveOptions{
 		Dir: p.TranscriptsDir(), Index: st.Transcripts, Retain: cfg.Retention.Transcripts.D(), Clock: clk,
 	})
 	require.NoError(t, err)
@@ -605,7 +605,7 @@ func (f *fixture) newManager(h agents.Harnesses) *agents.Manager {
 	m, err := agents.New(&agents.Options{
 		Config: f.cfg, Paths: f.paths, State: f.state, Tickets: f.racing, CursorKey: cursorKey, Machine: machine, Harnesses: h,
 		Worktrees: f.wts, User: "ada", Logger: slog.New(slog.NewTextHandler(io.MultiWriter(testWriter{f.t}, f.logs), nil)), Clock: f.clock, CLI: "/usr/bin/slop-bot",
-		Transcripts: transcript.NewLibrary(h, f.archive),
+		Transcripts: store.NewLibrary(h, f.archive),
 	})
 	require.NoError(f.t, err)
 	return m

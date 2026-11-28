@@ -9,9 +9,11 @@ import (
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
-	"github.com/lowaa/slop-factory/slop-bot/internal/daemon"
+	sbharness "github.com/lowaa/slop-factory/slop-bot/internal/harness"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness/registry"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/tuidriver"
 	"github.com/lowaa/slop-factory/slop-bot/internal/mergeguard"
+	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
 // hookTUICmd is `slop-bot hook tui <session> <event>`, the hook a TUI
@@ -40,7 +42,7 @@ func (a *app) hookTUICmd() *cobra.Command {
 			}
 			reply, err := a.relayHook(cmd.Context(), session, event, payload)
 			if err != nil {
-				p, ok := daemon.TUIProfile(session)
+				p, ok := tuiProfile(session)
 				if !ok {
 					return err
 				}
@@ -72,15 +74,34 @@ func (a *app) relayHook(ctx context.Context, session, event string, payload []by
 	return out.Reply, nil
 }
 
+// tuiProfile is the profile of the TUI harness a session is named for, so
+// the hook can answer for the daemon (tuidriver.Profile.Offline).
+func tuiProfile(session string) (*tuidriver.Profile, bool) {
+	d, ok := registry.Builtin.ForSession(session)
+	if !ok {
+		return nil, false
+	}
+	for _, dr := range d.Drivers {
+		if dr.Profile != nil {
+			return dr.Profile(), true
+		}
+	}
+	return nil, false
+}
+
 // offlineGuard is the merge guard without the daemon: a merge is refused,
 // since nothing can say it's authorised, and everything else may run.
-func offlineGuard(why error) tuidriver.Guard {
-	cl := offlineClassifier()
-	return func(ctx context.Context, call *tuidriver.ToolCall) string {
-		v := mergeguard.Unreachable(ctx, cl, &mergeguard.Call{Tool: call.Name, Command: call.Command, Cwd: call.Cwd}, why)
-		if v.Allow {
-			return ""
-		}
-		return v.Reason
-	}
+func offlineGuard(why error) sbharness.ToolGate {
+	return &unreachableGate{cl: offlineClassifier(), why: why}
+}
+
+type unreachableGate struct {
+	cl  *mergeguard.Classifier
+	why error
+}
+
+// Check implements sbharness.ToolGate; there is no daemon to say who asks.
+func (g *unreachableGate) Check(ctx context.Context, _ ident.Principal, call *sbharness.Call) *sbharness.ToolVerdict {
+	v := mergeguard.Unreachable(ctx, g.cl, call, g.why)
+	return &sbharness.ToolVerdict{Allow: v.Allow, Reason: v.Reason}
 }

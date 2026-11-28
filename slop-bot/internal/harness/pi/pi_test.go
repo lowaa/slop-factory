@@ -175,6 +175,7 @@ func TestAResumeThatFindsNoSessionFails(t *testing.T) {
 	defer cancel()
 	_, err := fakeHarness(t).Start(ctx, &harness.Workspace{Dir: t.TempDir()}, &harness.ConversationRef{Harness: Name, Driver: Driver, ID: "kept-id"})
 	assert.ErrorIs(t, err, ErrEmptySession)
+	assert.ErrorIs(t, err, harness.ErrConversationGone)
 }
 
 func TestCommonFlags(t *testing.T) {
@@ -222,7 +223,9 @@ func TestAnUnknownEffortIsRefused(t *testing.T) {
 
 func TestEnv(t *testing.T) {
 	t.Parallel()
-	base := func() []string { return []string{"PATH=/bin", "OPENAI_API_KEY=sk", "PI_CODING_AGENT_DIR=/users/own"} }
+	base := func() []string {
+		return []string{"PATH=/bin", "OPENAI_API_KEY=sk", "CODEX_API_KEY=ck", "PI_CODING_AGENT_DIR=/users/own"}
+	}
 	t.Run("the user's own pi config by default", func(t *testing.T) {
 		t.Parallel()
 		env := (&Harness{Environ: base}).env(&harness.Workspace{Env: map[string]string{"SLOP_BOT_AGENT_TOKEN": "tok"}})
@@ -236,5 +239,6 @@ func TestEnv(t *testing.T) {
 		assert.Contains(t, env, "PI_CODING_AGENT_DIR=/scripted")
 		assert.NotContains(t, env, "PI_CODING_AGENT_DIR=/users/own")
 		assert.Contains(t, env, "OPENAI_API_KEY=sk", "opted in")
+		assert.NotContains(t, env, "CODEX_API_KEY=ck", "opting in lets only pi's own keys through")
 	})
 }

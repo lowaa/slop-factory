@@ -233,4 +233,5 @@ func TestLiveResumeOfAMissingThread(t *testing.T) {
 	defer cancel()
 	_, err := h.Start(ctx, ws, &harness.ConversationRef{Harness: Name, Driver: Driver, ID: "00000000-0000-7000-8000-000000000000"})
 	assert.ErrorIs(t, err, ErrNoRollout)
+	assert.ErrorIs(t, err, harness.ErrConversationGone)
 }

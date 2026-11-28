@@ -110,7 +110,7 @@ func assertGuarded(t *testing.T, server *scriptedmodel.Server) {
 // Codex (the others run the real hook). Permissive is
 // --dangerously-skip-permissions for Claude Code: the hook's deny must hold
 // even there.
-func guardTest(t *testing.T, name string, target newTarget, guard codex.Guard) {
+func guardTest(t *testing.T, name string, target newTarget, guard harness.ToolGate) {
 	t.Helper()
 	bin := binary(t, name)
 	server, err := scriptedmodel.New(nil)
@@ -132,15 +132,24 @@ func TestClaudeCodeMergeGuard(t *testing.T) {
 
 // codexGuard is the real guard, classifier and all, for an agent on ticket
 // 7, which has no AutoMerge and no grant: what the daemon gives Codex.
-func codexGuard(t *testing.T) *mergeguard.Guard {
+func codexGuard(t *testing.T) harness.ToolGate {
 	t.Helper()
 	git, err := gitx.New(&gitx.Options{Bin: "git", Logger: logger()})
 	require.NoError(t, err)
-	return mergeguard.New(&mergeguard.Options{
+	return gate{mergeguard.New(&mergeguard.Options{
 		Classifier: mergeguard.NewClassifier(git),
 		Tickets:    oneTicket{&tickets.Ticket{ID: "7", Status: tickets.StatusInProgress}},
 		Grants:     noGrants{}, Logger: logger(),
-	})
+	})}
+}
+
+// gate is the guard as the harness layer's ToolGate; the daemon's own
+// adapter also records refusals, which this test has no store for.
+type gate struct{ g *mergeguard.Guard }
+
+func (g gate) Check(ctx context.Context, by ident.Principal, call *harness.Call) *harness.ToolVerdict {
+	v := g.g.Check(ctx, by, call)
+	return &harness.ToolVerdict{Allow: v.Allow, Reason: v.Reason}
 }
 
 // oneTicket returns its ticket.

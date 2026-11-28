@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/tuidriver"
@@ -39,9 +40,29 @@ func (h *TUIHarness) Start(ctx context.Context, ws *harness.Workspace, resume *h
 	return h.Sessions.Start(ctx, h.Profile(), sessionPrefix, ws, resume)
 }
 
-// AdoptAgent implements harness.Adopter.
-func (h *TUIHarness) AdoptAgent(ctx context.Context, agent ident.AgentID, known string) (harness.Conversation, error) {
+// Features implements harness.AIHarness: its sessions outlive the daemon.
+func (h *TUIHarness) Features() *harness.Features {
+	return &harness.Features{Adopt: h.adoptAgent}
+}
+
+// adoptAgent is Features' Adopt.
+func (h *TUIHarness) adoptAgent(ctx context.Context, agent ident.AgentID, known string) (harness.Conversation, error) {
 	return h.Adopt(ctx, h.Profile(), sessionPrefix, agent, known)
+}
+
+// shellTools are the names the fake's tests give a shell.
+var shellTools = []string{"bash", "shell"}
+
+// toolCall is a tool_start's call as the gate takes it: the fake's own
+// normalising, as each harness's adapter does its.
+func toolCall(tool, command string) *harness.Call {
+	if slices.Contains(shellTools, tool) {
+		return &harness.Call{Kind: harness.CallShell, Tool: tool, Command: command}
+	}
+	if server, name, ok := harness.MCPUnderscored(tool); ok {
+		return &harness.Call{Kind: harness.CallMCP, Server: server, Tool: name}
+	}
+	return &harness.Call{Kind: harness.CallOther, Tool: tool}
 }
 
 // SessionName is the fake's session for an agent.
@@ -108,7 +129,7 @@ func parseHook(event string, payload []byte) (*tuidriver.HookCall, error) {
 	case HookToolStart:
 		call.Events = []harness.Event{{Kind: harness.ToolStarted, Tool: p.Tool}}
 		// The call's input is its command line, as for a shell tool.
-		call.Tool = &tuidriver.ToolCall{Name: p.Tool, Command: p.Text}
+		call.Tool = toolCall(p.Tool, p.Text)
 	case HookToolEnd:
 		call.Events = []harness.Event{{Kind: harness.ToolEnded, Tool: p.Tool}}
 	case HookText:

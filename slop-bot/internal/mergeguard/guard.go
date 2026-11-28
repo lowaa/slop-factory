@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
@@ -50,7 +51,7 @@ type Verdict struct {
 // merge is allowed; an agent's merge is allowed only on a ticket with
 // AutoMerge, or one the user has authorised. When the ticket or the grant
 // can't be read the merge is refused: the guard fails safe.
-func (g *Guard) Check(ctx context.Context, p ident.Principal, call *Call) *Verdict {
+func (g *Guard) Check(ctx context.Context, p ident.Principal, call *harness.Call) *Verdict {
 	if p.IsUser() {
 		// No token: a person's own session, with no ticket to hold it to.
 		return &Verdict{Allow: true}
@@ -94,7 +95,7 @@ func refusal(p ident.Principal, f *Finding, why string) string {
 
 // Unreachable is the hook's own answer when the daemon can't be asked:
 // refuse the merge, allow everything else.
-func Unreachable(ctx context.Context, c *Classifier, call *Call, err error) *Verdict {
+func Unreachable(ctx context.Context, c *Classifier, call *harness.Call, err error) *Verdict {
 	f := c.Classify(ctx, call)
 	if f == nil {
 		return &Verdict{Allow: true}

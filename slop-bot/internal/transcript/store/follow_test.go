@@ -1,4 +1,4 @@
-package transcript_test
+package store_test
 
 import (
 	"context"
@@ -13,6 +13,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/transcript"
+	"github.com/lowaa/slop-factory/slop-bot/internal/transcript/store"
 )
 
 // countingHarness keeps its transcript as plain text lines, one entry
@@ -25,6 +26,10 @@ type countingHarness struct {
 }
 
 func (h *countingHarness) Transcripts() transcript.Reader { return &countingReader{h: h} }
+
+func (h *countingHarness) Features() *harness.Features {
+	return &harness.Features{Transcripts: h.Transcripts}
+}
 
 type countingReader struct{ h *countingHarness }
 
@@ -63,7 +68,7 @@ func TestAFollowReadsOnlyWhatWasAppended(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	h := &countingHarness{path: filepath.Join(t.TempDir(), "t.jsonl")}
-	lib := transcript.NewLibrary(harnesses{"h": h}, newArchive(t).archive)
+	lib := store.NewLibrary(harnesses{"h": h}, newArchive(t).archive)
 	f := lib.Follow(&state.Agent{ID: "t1-aaaaaa", Ticket: "1", Harness: "h", ConversationID: "c1"})
 
 	_, err := f.Next(ctx)
@@ -104,13 +109,17 @@ type wholeHarness struct{ countingHarness }
 
 func (h *wholeHarness) Transcripts() transcript.Reader { return &wholeReader{h: &h.countingHarness} }
 
+func (h *wholeHarness) Features() *harness.Features {
+	return &harness.Features{Transcripts: h.Transcripts}
+}
+
 // A reader that can't stream is read whole each time, as before: each Next
 // still returns only what is new.
 func TestAFollowOfAReaderThatCantStreamReadsItWhole(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	h := &wholeHarness{countingHarness{path: filepath.Join(t.TempDir(), "t.jsonl")}}
-	lib := transcript.NewLibrary(harnesses{"h": h}, newArchive(t).archive)
+	lib := store.NewLibrary(harnesses{"h": h}, newArchive(t).archive)
 	f := lib.Follow(&state.Agent{ID: "t1-aaaaaa", Ticket: "1", Harness: "h", ConversationID: "c1"})
 	require.NoError(t, os.WriteFile(h.path, []byte("one\n"), 0o600))
 	got, err := f.Next(ctx)
@@ -132,7 +141,7 @@ func TestAFollowWhoseFileGoesFallsBackToTheArchive(t *testing.T) {
 	h := &countingHarness{path: filepath.Join(t.TempDir(), "t.jsonl")}
 	a := newArchive(t)
 	agent := &state.Agent{ID: "t1-aaaaaa", Ticket: "1", Harness: "h", ConversationID: "c1"}
-	lib := transcript.NewLibrary(harnesses{"h": h}, a.archive)
+	lib := store.NewLibrary(harnesses{"h": h}, a.archive)
 	f := lib.Follow(agent)
 	require.NoError(t, os.WriteFile(h.path, []byte("one\n"), 0o600))
 	_, err := f.Next(ctx)
@@ -152,7 +161,7 @@ func TestAFollowWhoseFileGoesFallsBackToTheArchive(t *testing.T) {
 // An agent whose harness isn't configured has no transcript to follow.
 func TestAFollowOfAnUnknownHarnessIsNotFound(t *testing.T) {
 	t.Parallel()
-	lib := transcript.NewLibrary(harnesses{}, newArchive(t).archive)
+	lib := store.NewLibrary(harnesses{}, newArchive(t).archive)
 	_, err := lib.Follow(&state.Agent{ID: "t1-aaaaaa", Ticket: "1", Harness: "gone", ConversationID: "c1"}).Next(context.Background())
 	require.ErrorIs(t, err, transcript.ErrNotFound)
 }
@@ -163,7 +172,7 @@ func TestAFollowOfARewrittenTranscriptStartsAgain(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	h := &countingHarness{path: filepath.Join(t.TempDir(), "t.jsonl")}
-	lib := transcript.NewLibrary(harnesses{"h": h}, newArchive(t).archive)
+	lib := store.NewLibrary(harnesses{"h": h}, newArchive(t).archive)
 	f := lib.Follow(&state.Agent{ID: "t1-aaaaaa", Ticket: "1", Harness: "h", ConversationID: "c1"})
 	require.NoError(t, os.WriteFile(h.path, []byte("a long first line\nb\n"), 0o600))
 	_, err := f.Next(ctx)
