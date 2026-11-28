@@ -12,8 +12,3 @@ type Health struct {
 	StartedAt time.Time `json:"started_at"`
 	Socket    string    `json:"socket"`
 }
-
-// Route paths.
-const (
-	PathHealth = "/v1/health"
-)

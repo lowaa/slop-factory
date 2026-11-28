@@ -1,9 +1,5 @@
 package api
 
-// PathHookTUI is POST: one hook a TUI harness ran in an agent's session,
-// relayed by `slop-bot hook tui <session> <event>` with the agent's token.
-const PathHookTUI = "/v1/hooks/tui"
-
 // HookTUI is the hook: its session, event name and the payload the harness
 // passed on stdin, as it came.
 type HookTUI struct {

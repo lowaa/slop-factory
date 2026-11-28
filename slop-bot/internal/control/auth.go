@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
 
@@ -21,7 +22,11 @@ const TokenEnv = "SLOP_BOT_AGENT_TOKEN" // #nosec G101 -- the variable's name, n
 // ended agent, or a made-up one. It is refused, never treated as the user.
 var ErrUnknownToken = errors.New("control: unknown agent token")
 
-// TokenResolver finds the agent a token belongs to, by the token's hash.
+var errLookupFailed = errors.New("control: the daemon couldn't check the agent token; try again")
+
+// TokenResolver finds the agent a token belongs to, by the token's hash. A
+// token no live agent holds is ErrUnknownToken; any other error is the
+// lookup failing.
 type TokenResolver interface {
 	AgentForTokenHash(ctx context.Context, hash string) (ident.Principal, error)
 }
@@ -62,7 +67,7 @@ func PrincipalFrom(ctx context.Context) ident.Principal {
 // This tells a confused agent apart from the user; it is not a security
 // boundary. An agent runs as the user's uid and can drop its token. The
 // user accepted that risk (design doc, "Control socket").
-func Authenticate(resolver TokenResolver, next http.Handler) http.Handler {
+func Authenticate(resolver TokenResolver, logger *slog.Logger, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token, ok := bearer(r)
 		if !ok {
@@ -70,8 +75,19 @@ func Authenticate(resolver TokenResolver, next http.Handler) http.Handler {
 			return
 		}
 		p, err := resolver.AgentForTokenHash(r.Context(), HashToken(token))
-		if err != nil || !p.Valid() || p.IsUser() {
-			WriteError(w, http.StatusUnauthorized, ErrUnknownToken)
+		switch {
+		case errors.Is(err, ErrUnknownToken) || (err == nil && (!p.Valid() || p.IsUser())):
+			id := newRequestID()
+			w.Header().Set(RequestIDHeader, id)
+			writeError(w, &unknownTokenCode, ErrUnknownToken.Error(), id)
+			return
+		case err != nil:
+			// Not the token's fault: a 401 would have the merge guard's hooks
+			// take their offline path over a passing database error.
+			id := newRequestID()
+			w.Header().Set(RequestIDHeader, id)
+			logger.Warn("control: looking up an agent token", "request_id", id, "err", err)
+			writeError(w, &lookupFailedCode, errLookupFailed.Error(), id)
 			return
 		}
 		next.ServeHTTP(w, r.WithContext(WithPrincipal(r.Context(), p)))

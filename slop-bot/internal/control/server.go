@@ -3,19 +3,34 @@ package control
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
 	"sync"
 	"time"
+
+	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 )
+
+// ServerOptions are a Server's inputs.
+type ServerOptions struct {
+	Logger *slog.Logger
+	// Errors maps the handlers' errors to codes; nil is the control layer's
+	// own only.
+	Errors *Errors
+	// Version is the daemon's build, told to every client.
+	Version string
+}
 
 // Server serves the daemon's API on the control socket.
 type Server struct {
-	mux    *http.ServeMux
-	srv    *http.Server
-	logger *slog.Logger
-	done   chan error
+	mux     *http.ServeMux
+	srv     *http.Server
+	logger  *slog.Logger
+	errors  *Errors
+	version string
+	done    chan error
 	// cancel ends every request's context when Stop begins. Shutdown alone
 	// leaves request contexts live, so long-lived streams (events --follow)
 	// would hold Stop until its deadline.
@@ -24,30 +39,90 @@ type Server struct {
 	// a handler can tell the daemon stopping from its client going away.
 	stopping chan struct{}
 
+	routesMu sync.Mutex
+	routes   []RouteInfo
+
 	stopOnce sync.Once
 	stopErr  error
 }
 
-// NewServer makes a server whose routes are added with Handle before Start.
-func NewServer(logger *slog.Logger) *Server {
-	return &Server{mux: http.NewServeMux(), logger: logger, stopping: make(chan struct{})}
+// RouteInfo is a registered route, as Routes lists it.
+type RouteInfo struct {
+	Method, Pattern string
+	Who             api.Who
+	Stream          bool
 }
 
-// Handle registers a route, e.g. "GET /v1/health".
-func (s *Server) Handle(pattern string, h http.Handler) { s.mux.Handle(pattern, h) }
+// NewServer makes a server whose routes are added with Handle and
+// HandleStream before Start.
+func NewServer(o *ServerOptions) *Server {
+	errs := o.Errors
+	if errs == nil {
+		errs = NewErrors()
+	}
+	s := &Server{mux: http.NewServeMux(), logger: o.Logger, errors: errs, version: o.Version, stopping: make(chan struct{})}
+	// A route this daemon doesn't have is coded too, so a newer CLI can
+	// tell an older daemon from a bad request.
+	s.mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		s.fail(w, &Request{Request: r, ID: newRequestID(), route: "unrouted"}, fmt.Errorf("%w: %s %s", ErrNoRoute, r.Method, r.URL.Path))
+	})
+	return s
+}
 
-// HandleFunc registers a route handler function.
-func (s *Server) HandleFunc(pattern string, h http.HandlerFunc) { s.mux.HandleFunc(pattern, h) }
+// Routes lists every route registered, so a test can hold each to its
+// declared policy.
+func (s *Server) Routes() []RouteInfo {
+	s.routesMu.Lock()
+	defer s.routesMu.Unlock()
+	return append([]RouteInfo(nil), s.routes...)
+}
+
+// register adds a route behind its policy: a caller Who refuses never
+// reaches h.
+func (s *Server) register(info RouteInfo, h func(http.ResponseWriter, *Request)) {
+	s.routesMu.Lock()
+	s.routes = append(s.routes, info)
+	s.routesMu.Unlock()
+	s.mux.HandleFunc(info.Method+" "+info.Pattern, func(w http.ResponseWriter, r *http.Request) {
+		req := &Request{Request: r, By: PrincipalFrom(r.Context()), ID: newRequestID(),
+			route: info.Method + " " + info.Pattern, daemonVersion: s.version}
+		w.Header().Set(RequestIDHeader, req.ID)
+		switch {
+		case info.Who == api.UserOnly && !req.By.IsUser():
+			s.fail(w, req, fmt.Errorf("%w: %s", ErrUserOnlyRoute, req.route))
+			return
+		case info.Who == api.AgentOnly && (req.By.IsUser() || !req.By.Valid()):
+			s.fail(w, req, fmt.Errorf("%w: %s", ErrAgentOnlyRoute, req.route))
+			return
+		}
+		h(w, req)
+	})
+}
+
+// fail answers err with its code. An error the registry doesn't know is
+// logged here, with the request id the client is given in its place: its
+// text may be a database's or a file system's, which isn't the client's to
+// read.
+func (s *Server) fail(w http.ResponseWriter, req *Request, err error) {
+	ec := s.errors.For(err)
+	msg := err.Error()
+	if ec.Err == ErrInternal {
+		s.logger.Error("control: request failed", "route", req.route, "request_id", req.ID, "err", err)
+		msg = "internal error: the daemon's log has the detail under request " + req.ID
+	}
+	writeError(w, ec, msg, req.ID)
+}
 
 // Start serves on l, authenticating every request with resolver.
 func (s *Server) Start(l *Listener, resolver TokenResolver) {
 	base, cancel := context.WithCancel(context.Background())
 	s.cancel = cancel
 	s.srv = &http.Server{
-		Handler:           Authenticate(resolver, s.mux),
+		Handler:           s.versioned(Authenticate(resolver, s.logger, s.mux)),
 		ReadHeaderTimeout: 10 * time.Second,
 		ErrorLog:          slog.NewLogLogger(s.logger.Handler(), slog.LevelWarn),
 		BaseContext:       func(net.Listener) context.Context { return base },
+		ConnContext:       withPeer,
 	}
 	s.done = make(chan error, 1)
 	go func() {
@@ -57,6 +132,18 @@ func (s *Server) Start(l *Listener, resolver TokenResolver) {
 		}
 		s.done <- err
 	}()
+}
+
+type clientVersionKey struct{}
+
+// versioned tells every client the daemon's version, and notes the
+// client's, so a body the daemon can't read can be blamed on skew.
+func (s *Server) versioned(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(VersionHeader, s.version)
+		ctx := context.WithValue(r.Context(), clientVersionKey{}, r.Header.Get(VersionHeader))
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
 }
 
 // Stopping is closed once Stop has begun.

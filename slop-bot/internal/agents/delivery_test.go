@@ -212,7 +212,7 @@ func TestConcurrentTellsDeliverEachMessageOnce(t *testing.T) {
 	require.NoError(t, err)
 	delivered := 0
 	for _, e := range evs {
-		if e.Type == agents.EventDelivered && e.Agent == agent.Agent {
+		if string(e.Type) == agents.EventDelivered && e.Agent == agent.Agent {
 			var p map[string]any
 			require.NoError(t, json.Unmarshal(e.Payload, &p))
 			delivered += int(p["count"].(float64))
@@ -347,7 +347,7 @@ func TestTheLoopGuardTellsTheUserOnceAndLimitsMessagesToThem(t *testing.T) {
 	require.NoError(t, err)
 	told := 0
 	for _, e := range evs {
-		if e.Type == agents.EventUserTold && strings.Contains(string(e.Payload), "loop guard") {
+		if string(e.Type) == agents.EventUserTold && strings.Contains(string(e.Payload), "loop guard") {
 			told++
 		}
 	}

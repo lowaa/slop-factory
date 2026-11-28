@@ -24,39 +24,43 @@ func (h Harnesses) Harness(name string) (harness.AIHarness, bool) {
 	return a, ok
 }
 
-// buildOptions is what every harness implementation is built with.
-type buildOptions struct {
-	logger *slog.Logger
-	clock  clock.Clock
-	// preToolHook is `slop-bot hook pre-tool`, the merge guard, for the
+// BuildKit is what every harness implementation is built with.
+type BuildKit struct {
+	Logger *slog.Logger
+	Clock  clock.Clock
+	// PreToolHook is `slop-bot hook pre-tool`, the merge guard, for the
 	// harnesses whose drivers have a pre-tool hook to run it from.
-	preToolHook []string
-	// tui is the TUI drivers' kit: nil without tmux, and a TUI harness is
-	// then left out.
-	tui *tuidriver.Sessions
-	// guard is the merge guard itself, for Codex, which asks it in-process
+	PreToolHook []string
+	// TUI is the TUI drivers' kit: the daemon's tmux server and hook hub.
+	// It is nil without tmux, for a builder that doesn't need it.
+	TUI *tuidriver.Sessions
+	// Guard is the merge guard itself, for Codex, which asks it in-process
 	// through its approvals: its hooks don't run under app-server.
-	guard codex.Guard
+	Guard codex.Guard
+}
+
+// HarnessBuilder makes one harness implementation.
+type HarnessBuilder struct {
+	// TUI says it runs under the tui driver, and so needs BuildKit.TUI.
+	TUI   bool
+	Build func(*BuildKit) harness.AIHarness
 }
 
 // builders are the harness implementations this build has, by harness and
 // driver.
-var builders = map[[2]string]func(o *buildOptions) harness.AIHarness{
-	{config.ClaudeCode, claudecode.Driver}: func(o *buildOptions) harness.AIHarness {
-		return &claudecode.Harness{Logger: o.logger, Clock: o.clock, PreToolHook: o.preToolHook}
-	},
-	{config.Codex, codex.Driver}: func(o *buildOptions) harness.AIHarness {
-		return &codex.Harness{Logger: o.logger, Clock: o.clock, Version: version.String(), Guard: o.guard}
-	},
-	{config.Pi, pi.Driver}: func(o *buildOptions) harness.AIHarness {
-		return &pi.Harness{Logger: o.logger, Clock: o.clock, PreToolHook: o.preToolHook}
-	},
-	{config.Agy, tuidriver.Driver}: func(o *buildOptions) harness.AIHarness {
-		if o.tui == nil {
-			return nil
-		}
-		return &agy.Harness{Sessions: *o.tui}
-	},
+var builders = map[[2]string]*HarnessBuilder{
+	{config.ClaudeCode, claudecode.Driver}: {Build: func(k *BuildKit) harness.AIHarness {
+		return &claudecode.Harness{Logger: k.Logger, Clock: k.Clock, PreToolHook: k.PreToolHook}
+	}},
+	{config.Codex, codex.Driver}: {Build: func(k *BuildKit) harness.AIHarness {
+		return &codex.Harness{Logger: k.Logger, Clock: k.Clock, Version: version.String(), Guard: k.Guard}
+	}},
+	{config.Pi, pi.Driver}: {Build: func(k *BuildKit) harness.AIHarness {
+		return &pi.Harness{Logger: k.Logger, Clock: k.Clock, PreToolHook: k.PreToolHook}
+	}},
+	{config.Agy, tuidriver.Driver}: {TUI: true, Build: func(k *BuildKit) harness.AIHarness {
+		return &agy.Harness{Sessions: *k.TUI}
+	}},
 }
 
 // TUIProfile is the profile of the TUI harness a session is named for, so
@@ -69,16 +73,6 @@ func TUIProfile(session string) (*tuidriver.Profile, bool) {
 	return nil, false
 }
 
-// needsTUI says whether any configured harness runs under the tui driver.
-func needsTUI(cfg *config.Config) bool {
-	for name, hc := range cfg.Harnesses {
-		if hc.Driver == tuidriver.Driver && Implemented(name, hc.Driver) {
-			return true
-		}
-	}
-	return false
-}
-
 // Implemented reports whether this build can run the harness under the
 // driver: the config accepts drivers still to come, and doctor says so.
 func Implemented(name, driver string) bool {
@@ -86,17 +80,49 @@ func Implemented(name, driver string) bool {
 	return ok
 }
 
-// configuredHarnesses builds the implementation for each harness in the
-// config, under its configured driver. A harness whose driver this build
+// chosenBuilders are the builders for the configured harnesses, under their
+// configured drivers, or opts' instead. A harness whose driver this build
 // doesn't have yet is left out: tickets that ask for it are misconfigured.
-func configuredHarnesses(cfg *config.Config, o *buildOptions) Harnesses {
-	out := Harnesses{}
-	for name, hc := range cfg.Harnesses {
-		if build, ok := builders[[2]string{name, hc.Driver}]; ok {
-			if h := build(o); h != nil {
-				out[name] = h
-			}
+func chosenBuilders(o *Options) map[string]*HarnessBuilder {
+	if o.Harnesses != nil {
+		return o.Harnesses
+	}
+	out := map[string]*HarnessBuilder{}
+	for name, hc := range o.Config.Harnesses {
+		if b, ok := builders[[2]string{name, hc.Driver}]; ok {
+			out[name] = b
 		}
 	}
 	return out
+}
+
+// buildHarnesses builds the chosen harnesses. The TUI kit, and so tmux, is
+// needed only when one runs under the tui driver: without tmux a
+// configured one is left out (doctor says why), and an injected one fails
+// the start.
+func (d *Daemon) buildHarnesses() (Harnesses, error) {
+	o := d.opts
+	chosen := chosenBuilders(o)
+	kit := &BuildKit{Logger: o.Logger, Clock: o.Clock, PreToolHook: []string{o.CLIPath, "hook", "pre-tool"}, Guard: d.guard}
+	for _, b := range chosen {
+		if !b.TUI {
+			continue
+		}
+		var err error
+		if kit.TUI, err = d.tuiKit(); err != nil {
+			if o.Harnesses != nil {
+				return nil, err
+			}
+			o.Logger.Warn("daemon: no tmux, so the tui harnesses can't run", "err", err)
+		}
+		break
+	}
+	out := Harnesses{}
+	for name, b := range chosen {
+		if b.TUI && kit.TUI == nil {
+			continue
+		}
+		out[name] = b.Build(kit)
+	}
+	return out, nil
 }

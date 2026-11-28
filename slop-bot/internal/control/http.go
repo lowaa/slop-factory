@@ -3,12 +3,29 @@ package control
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
+)
+
+// Headers the CLI and the daemon exchange.
+const (
+	// VersionHeader carries each side's build, so a skewed pair can say so
+	// instead of failing on a field one of them doesn't know.
+	VersionHeader = "X-Slop-Bot-Version"
+	// RequestIDHeader names a request in the daemon's log.
+	RequestIDHeader = "X-Request-Id"
+	// StreamEndTrailer is set on a stream the daemon ended on purpose: one
+	// that ends without it was lost (a restart), and is worth resuming.
+	StreamEndTrailer = "X-Slop-Bot-Stream-End"
 )
 
 // ErrorBody is every error response's shape.
 type ErrorBody struct {
 	Error string `json:"error"`
+	// Code is the refusal's stable name (Errors); "" from a daemon that
+	// predates codes.
+	Code      string `json:"code,omitempty"`
+	RequestID string `json:"request_id,omitempty"`
 }
 
 // WriteJSON writes v with status.
@@ -18,33 +35,26 @@ func WriteJSON(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-// WriteError writes err's message with status.
-func WriteError(w http.ResponseWriter, status int, err error) {
-	WriteJSON(w, status, ErrorBody{Error: err.Error()})
+func writeError(w http.ResponseWriter, ec *ErrorCode, message, requestID string) {
+	WriteJSON(w, ec.Status, ErrorBody{Error: message, Code: ec.Code, RequestID: requestID})
 }
 
-// ErrorMapping maps a sentinel error to an HTTP status, so each package
-// declares its refusals once.
-type ErrorMapping struct {
-	Err    error
-	Status int
-}
-
-// StatusFor returns the status of the first mapping err matches, or 500.
-func StatusFor(err error, mappings []ErrorMapping) int {
-	for _, m := range mappings {
-		if errors.Is(err, m.Err) {
-			return m.Status
-		}
-	}
-	return http.StatusInternalServerError
-}
+// maxBody bounds a request body: the largest, a TUI hook's payload, is far
+// below it.
+const maxBody = 1 << 20
 
 // DecodeJSON reads r's body into v, refusing unknown fields: a client
 // sending a field the daemon doesn't know is a version mismatch worth
 // hearing about.
 func DecodeJSON(r *http.Request, v any) error {
-	dec := json.NewDecoder(http.MaxBytesReader(nil, r.Body, 1<<20))
+	dec := json.NewDecoder(http.MaxBytesReader(nil, r.Body, maxBody))
 	dec.DisallowUnknownFields()
-	return dec.Decode(v)
+	if err := dec.Decode(v); err != nil {
+		return err
+	}
+	// A second value is a malformed request, not one to half-read.
+	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+		return errors.New("the request body holds more than one JSON value")
+	}
+	return nil
 }

@@ -184,23 +184,6 @@ func Cut(s string, limit int) (string, int) {
 	return s[:cut], len(s) - cut
 }
 
-// Since keeps the entries at or after t; a zero t keeps all. Entries with
-// no time are kept, so a harness that doesn't stamp some never loses them.
-func Since(entries []Entry, t time.Time) []Entry {
-	if t.IsZero() {
-		return entries
-	}
-	return slices.DeleteFunc(slices.Clone(entries), func(e Entry) bool { return !e.At.IsZero() && e.At.Before(t) })
-}
-
-// Tail keeps the last n entries; n <= 0 keeps all.
-func Tail(entries []Entry, n int) []Entry {
-	if n <= 0 || n >= len(entries) {
-		return entries
-	}
-	return entries[len(entries)-n:]
-}
-
 // Render writes e as text for a person.
 func Render(w io.Writer, e *Entry) error {
 	var head, body string

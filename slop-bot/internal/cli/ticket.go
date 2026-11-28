@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net/http"
 	"net/url"
 	"os"
 	"strings"
@@ -14,6 +13,7 @@ import (
 	"github.com/spf13/pflag"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
+	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 )
 
 // agentAnnotation marks a command agents may run. The briefing's generated
@@ -80,11 +80,11 @@ func (a *app) ticketCreateCmd() *cobra.Command {
 				return err
 			}
 			in.Agent = spec.spec()
-			var t api.Ticket
-			if err := a.do(cmd, http.MethodPost, api.PathTickets, &in, &t); err != nil {
+			t, err := call(a, cmd, api.CreateTicketRoute, &in)
+			if err != nil {
 				return err
 			}
-			return a.printTicket(cmd, &t, asJSON)
+			return a.printTicket(cmd, t, asJSON)
 		},
 	}
 	f := c.Flags()
@@ -123,18 +123,14 @@ func (a *app) ticketListCmd() *cobra.Command {
 			case cmd.Flags().Changed("assignee"):
 				q.Set("assignee", assignee)
 			}
-			path := api.PathTickets
-			if len(q) > 0 {
-				path += "?" + q.Encode()
-			}
-			var ts []api.Ticket
-			if err := a.do(cmd, http.MethodGet, path, nil, &ts); err != nil {
+			ts, err := call(a, cmd, api.ListTicketsRoute, nil, control.Query(q))
+			if err != nil {
 				return err
 			}
 			if asJSON {
-				return printJSON(cmd.OutOrStdout(), ts)
+				return printJSON(cmd.OutOrStdout(), *ts)
 			}
-			return printTicketTable(cmd.OutOrStdout(), ts)
+			return printTicketTable(cmd.OutOrStdout(), *ts)
 		},
 	}
 	c.Flags().StringSliceVar(&statuses, "status", nil, "only these statuses")
@@ -151,11 +147,11 @@ func (a *app) ticketShowCmd() *cobra.Command {
 		Short: "Show a ticket, its blockers and comments",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			var t api.Ticket
-			if err := a.do(cmd, http.MethodGet, ticketPath(api.PathTicket, args[0]), nil, &t); err != nil {
+			t, err := call(a, cmd, api.GetTicketRoute, nil, control.Params(args[0]))
+			if err != nil {
 				return err
 			}
-			return a.printTicket(cmd, &t, asJSON)
+			return a.printTicket(cmd, t, asJSON)
 		},
 	}
 	c.Flags().BoolVar(&asJSON, "json", false, "print JSON")
@@ -222,11 +218,11 @@ func (a *app) ticketSetCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			var t api.Ticket
-			if err := a.do(cmd, http.MethodPatch, ticketPath(api.PathTicket, args[0]), ch, &t); err != nil {
+			t, err := call(a, cmd, api.UpdateTicketRoute, ch, control.Params(args[0]))
+			if err != nil {
 				return err
 			}
-			return a.printTicket(cmd, &t, asJSON)
+			return a.printTicket(cmd, t, asJSON)
 		},
 	}
 	f := c.Flags()
@@ -253,11 +249,11 @@ func (a *app) ticketAssignCmd() *cobra.Command {
 			if len(args) == 2 {
 				who = args[1]
 			}
-			var t api.Ticket
-			if err := a.do(cmd, http.MethodPost, ticketPath(api.PathTicketAssign, args[0]), &api.Assign{Assignee: who}, &t); err != nil {
+			t, err := call(a, cmd, api.AssignRoute, &api.Assign{Assignee: who}, control.Params(args[0]))
+			if err != nil {
 				return err
 			}
-			return a.printTicket(cmd, &t, false)
+			return a.printTicket(cmd, t, false)
 		},
 	}
 }
@@ -268,8 +264,7 @@ func (a *app) ticketCommentCmd() *cobra.Command {
 		Short: "Comment on a ticket: for product decisions, blockers and scope changes",
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			var c api.Comment
-			if err := a.do(cmd, http.MethodPost, ticketPath(api.PathTicketComments, args[0]), &api.NewComment{Body: args[1]}, &c); err != nil {
+			if _, err := call(a, cmd, api.CommentRoute, &api.NewComment{Body: args[1]}, control.Params(args[0])); err != nil {
 				return err
 			}
 			_, err := fmt.Fprintf(cmd.OutOrStdout(), "commented on %s\n", args[0])
@@ -289,13 +284,12 @@ func (a *app) ticketBlockCmd(add bool) *cobra.Command {
 		Short: short,
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			var ch api.BlockerChange
+			var ch *api.BlockerChange
 			var err error
 			if add {
-				err = a.do(cmd, http.MethodPost, ticketPath(api.PathTicketBlockers, args[0]), &api.NewBlocker{On: on}, &ch)
+				ch, err = call(a, cmd, api.AddBlockerRoute, &api.NewBlocker{On: on}, control.Params(args[0]))
 			} else {
-				path := strings.Replace(ticketPath(api.PathTicketBlocker, args[0]), "{blocker}", url.PathEscape(on), 1)
-				err = a.do(cmd, http.MethodDelete, path, nil, &ch)
+				ch, err = call(a, cmd, api.RemoveBlockerRoute, nil, control.Params(args[0], on))
 			}
 			if err != nil {
 				return err
@@ -320,26 +314,14 @@ func (a *app) ticketCancelCmd() *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cancelled := "cancelled"
-			var t api.Ticket
-			if err := a.do(cmd, http.MethodPatch, ticketPath(api.PathTicket, args[0]), &api.TicketChange{Status: &cancelled}, &t); err != nil {
+			t, err := call(a, cmd, api.UpdateTicketRoute, &api.TicketChange{Status: &cancelled}, control.Params(args[0]))
+			if err != nil {
 				return err
 			}
-			_, err := fmt.Fprintf(cmd.OutOrStdout(), "%s cancelled\n", t.ID)
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s cancelled\n", t.ID)
 			return err
 		},
 	})
-}
-
-func ticketPath(pattern, id string) string {
-	return strings.Replace(pattern, "{id}", url.PathEscape(id), 1)
-}
-
-func (a *app) do(cmd *cobra.Command, method, path string, in, out any) error {
-	c, err := a.client()
-	if err != nil {
-		return err
-	}
-	return c.Do(cmd.Context(), method, path, in, out)
 }
 
 func printJSON(w io.Writer, v any) error {

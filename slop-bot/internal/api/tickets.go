@@ -2,17 +2,6 @@ package api
 
 import "time"
 
-// Ticket routes.
-const (
-	PathTickets = "/v1/tickets"
-	// PathTicket and the routes under it take the ticket id.
-	PathTicket         = "/v1/tickets/{id}"
-	PathTicketAssign   = "/v1/tickets/{id}/assign"
-	PathTicketComments = "/v1/tickets/{id}/comments"
-	PathTicketBlockers = "/v1/tickets/{id}/blockers"
-	PathTicketBlocker  = "/v1/tickets/{id}/blockers/{blocker}"
-)
-
 // Principal is who did something, as the CLI shows it.
 type Principal struct {
 	// Kind is "user" or "agent".

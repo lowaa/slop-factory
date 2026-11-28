@@ -3,39 +3,9 @@ package api
 import (
 	"encoding/json"
 	"time"
+
+	"github.com/lowaa/slop-factory/slop-bot/internal/transcript"
 )
-
-// Agent and messaging routes.
-const (
-	PathTell         = "/v1/tell"
-	PathInbox        = "/v1/inbox"
-	PathAsk          = "/v1/ask"
-	PathAsks         = "/v1/asks"
-	PathDiscuss      = "/v1/discuss"
-	PathDiscussions  = "/v1/discussions"
-	PathResolve      = "/v1/discussions/{ticket}/resolve"
-	PathReadyToMerge = "/v1/ready-to-merge"
-	PathDone         = "/v1/done"
-	PathNote         = "/v1/status/note"
-	PathStatus       = "/v1/status"
-	PathEvents       = "/v1/events"
-	PathAutonomy     = "/v1/autonomy"
-	// PathTranscript streams an agent's transcript as transcript.Entry JSON
-	// lines: ?tail=N, ?since=<RFC 3339>, ?full (untruncated), ?follow.
-	PathTranscript = "/v1/transcript/{target}"
-	// PathWatch streams an agent's conversation events as Event JSON lines.
-	PathWatch = "/v1/watch/{target}"
-)
-
-// WatchStarted is the first event of a watch: whom it is watching. Its
-// payload is a WatchTarget.
-const WatchStarted = "watch.started"
-
-// WatchTarget is WatchStarted's payload.
-type WatchTarget struct {
-	State string `json:"state"`
-	Ended bool   `json:"ended,omitempty"`
-}
 
 // HarnessLimit is one of a harness's plan windows in GET /v1/status.
 type HarnessLimit struct {
@@ -66,6 +36,24 @@ type Tell struct {
 // Told answers POST /v1/tell.
 type Told struct {
 	Recipients int `json:"recipients"`
+}
+
+// InboxAck is POST /v1/inbox/ack: the messages the reader has shown, by
+// id. Ids that aren't the caller's are skipped.
+type InboxAck struct {
+	IDs []int64 `json:"ids"`
+}
+
+// InboxAcked answers an InboxAck.
+type InboxAcked struct {
+	Read int64 `json:"read"`
+}
+
+// TranscriptEntry is one line of a transcript stream: an entry, and its
+// position in the whole transcript (from 1), which a follower resumes after.
+type TranscriptEntry struct {
+	Pos int `json:"pos"`
+	transcript.Entry
 }
 
 // Message is one inbox message.
@@ -170,7 +158,7 @@ type PoolUsage struct {
 type Event struct {
 	Seq     int64           `json:"seq"`
 	At      time.Time       `json:"at"`
-	Type    string          `json:"type"`
+	Type    EventType       `json:"type"`
 	Agent   string          `json:"agent,omitempty"`
 	Ticket  string          `json:"ticket,omitempty"`
 	Payload json.RawMessage `json:"payload,omitempty"`

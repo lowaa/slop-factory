@@ -3,402 +3,305 @@ package daemon
 import (
 	"context"
 	"errors"
-	"net/http"
-	"strconv"
+	"fmt"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
+	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/tickets"
 )
 
-var agentErrors = append([]control.ErrorMapping{
-	{Err: agents.ErrUnknownTarget, Status: http.StatusNotFound},
-	{Err: agents.ErrNoLiveAgent, Status: http.StatusNotFound},
-	{Err: agents.ErrLoopGuard, Status: http.StatusTooManyRequests},
-	{Err: agents.ErrUserOnly, Status: http.StatusForbidden},
-	{Err: agents.ErrNotYourTicket, Status: http.StatusForbidden},
-	{Err: agents.ErrHasAutoMerge, Status: http.StatusConflict},
-	{Err: agents.ErrTicketEnded, Status: http.StatusConflict},
-	{Err: agents.ErrNotInDiscusson, Status: http.StatusConflict},
-	{Err: agents.ErrCantFinish, Status: http.StatusConflict},
-	// The events after the cursor were pruned: start again from "now".
-	{Err: state.ErrCursorPruned, Status: http.StatusGone},
-}, ticketErrors...)
+// agentVerbs is what the agent routes use of the agent manager.
+type agentVerbs interface {
+	Tell(ctx context.Context, from ident.Principal, to, text string, interrupt bool) (*state.Message, error)
+	TellAll(ctx context.Context, from ident.Principal, text string) (int, error)
+	IsMergeGoAhead(ctx context.Context, to, text string) bool
+	AuthoriseMerge(ctx context.Context, p ident.Principal, to string) error
+	Ask(ctx context.Context, p ident.Principal, question string, options []string, recommend string) (*state.Ask, error)
+	Discuss(ctx context.Context, p ident.Principal, decision string, options []string, recommend string) error
+	ResolveDiscussion(ctx context.Context, p ident.Principal, ticket ident.TicketID, resolution string) error
+	ReadyToMerge(ctx context.Context, p ident.Principal, pr string) error
+	Done(ctx context.Context, p ident.Principal, summary string) error
+	SetNote(ctx context.Context, p ident.Principal, note string) error
+}
+
+// inboxStore is the messages the inbox routes read and mark.
+type inboxStore interface {
+	Unread(ctx context.Context, to state.Party) ([]state.Message, error)
+	AgentInbox(ctx context.Context, agent ident.AgentID) ([]state.Message, error)
+	MarkRead(ctx context.Context, to state.Party, ids []int64) (int64, error)
+	Log(ctx context.Context, q *state.LogQuery) ([]state.Message, error)
+}
+
+type askStore interface {
+	OpenAsks(ctx context.Context) ([]*state.Ask, error)
+}
+
+type discussionReader interface {
+	Discussions(ctx context.Context) ([]*tickets.Ticket, error)
+}
+
+type autonomySetting interface {
+	Autonomous(ctx context.Context) bool
+	set(ctx context.Context, on bool) error
+}
+
+type preTooler interface {
+	preTool(r *control.Request, in *api.PreTool) (*api.PreToolVerdict, error)
+}
 
 // agentRoutes is the agents' verbs, messaging, status and the event log.
-type agentRoutes struct{ d *Daemon }
+type agentRoutes struct {
+	agents   agentVerbs
+	inbox    inboxStore
+	asks     askStore
+	tickets  discussionReader
+	views    *views
+	events   eventLog
+	autonomy autonomySetting
+	guard    preTooler
+	status   *statusReader
+}
 
 func (ar *agentRoutes) register(s *control.Server) {
-	s.HandleFunc("POST "+api.PathTell, ar.tell)
-	s.HandleFunc("GET "+api.PathInbox, ar.inbox)
-	s.HandleFunc("POST "+api.PathAsk, ar.ask)
-	s.HandleFunc("GET "+api.PathAsks, ar.asks)
-	s.HandleFunc("POST "+api.PathDiscuss, ar.discuss)
-	s.HandleFunc("GET "+api.PathDiscussions, ar.discussions)
-	s.HandleFunc("POST "+api.PathResolve, ar.resolve)
-	s.HandleFunc("POST "+api.PathReadyToMerge, ar.readyToMerge)
-	s.HandleFunc("POST "+api.PathPreTool, ar.preTool)
-	s.HandleFunc("POST "+api.PathDone, ar.done)
-	s.HandleFunc("POST "+api.PathNote, ar.note)
-	s.HandleFunc("GET "+api.PathStatus, ar.status)
-	s.HandleFunc("GET "+api.PathEvents, ar.events)
-	s.HandleFunc("GET "+api.PathAutonomy, ar.getAutonomy)
-	s.HandleFunc("POST "+api.PathAutonomy, ar.setAutonomy)
+	control.Handle(s, api.TellRoute, ar.tell)
+	control.Handle(s, api.InboxRoute, ar.readInbox)
+	control.Handle(s, api.InboxAckRoute, ar.ackInbox)
+	control.Handle(s, api.InboxLogRoute, ar.inboxLog)
+	control.Handle(s, api.AskRoute, ar.ask)
+	control.Handle(s, api.AsksRoute, ar.openAsks)
+	control.Handle(s, api.DiscussRoute, ar.discuss)
+	control.Handle(s, api.DiscussionsRoute, ar.discussions)
+	control.Handle(s, api.ResolveRoute, ar.resolve)
+	control.Handle(s, api.ReadyToMergeRoute, ar.readyToMerge)
+	control.Handle(s, api.PreToolRoute, ar.guard.preTool)
+	control.Handle(s, api.DoneRoute, ar.done)
+	control.Handle(s, api.NoteRoute, ar.note)
+	control.Handle(s, api.StatusRoute, func(r *control.Request, _ *api.None) (*api.Status, error) { return ar.status.read(r.Context()) })
+	control.HandleStream(s, api.EventsRoute, ar.streamEvents)
+	control.Handle(s, api.AutonomyRoute, ar.getAutonomy)
+	control.Handle(s, api.SetAutonomyRoute, ar.setAutonomy)
 }
 
-func agentFail(w http.ResponseWriter, err error) {
-	control.WriteError(w, control.StatusFor(err, agentErrors), err)
-}
+var ok = &api.OK{OK: true}
 
-func ok(w http.ResponseWriter) { control.WriteJSON(w, http.StatusOK, map[string]bool{"ok": true}) }
-
-func (ar *agentRoutes) tell(w http.ResponseWriter, r *http.Request) {
-	var in api.Tell
-	if !decode(w, r, &in) {
-		return
-	}
-	by := control.PrincipalFrom(r.Context())
+func (ar *agentRoutes) tell(r *control.Request, in *api.Tell) (*api.Told, error) {
 	if in.All && in.Interrupt {
-		fail(w, errors.Join(errBadRequest, errors.New("--interrupt can't be combined with --all: a broadcast never interrupts")))
-		return
+		return nil, fmt.Errorf("%w: --interrupt can't be combined with --all: a broadcast never interrupts", control.ErrBadRequest)
 	}
-	if in.Merge || (by.IsUser() && !in.All && ar.d.agents.IsMergeGoAhead(r.Context(), in.To, in.Text)) {
-		text, err := ar.authoriseMerge(r, &in)
+	if in.Merge || (r.By.IsUser() && !in.All && ar.agents.IsMergeGoAhead(r.Context(), in.To, in.Text)) {
+		text, err := ar.authoriseMerge(r, in)
 		if err != nil {
-			agentFail(w, err)
-			return
+			return nil, err
 		}
 		in.Text = text
 	}
 	if in.All {
-		n, err := ar.d.agents.TellAll(r.Context(), by, in.Text)
+		n, err := ar.agents.TellAll(r.Context(), r.By, in.Text)
 		if err != nil {
-			agentFail(w, err)
-			return
+			return nil, err
 		}
-		control.WriteJSON(w, http.StatusOK, api.Told{Recipients: n})
-		return
+		return &api.Told{Recipients: n}, nil
 	}
-	if _, err := ar.d.agents.Tell(r.Context(), by, in.To, in.Text, in.Interrupt); err != nil {
-		agentFail(w, err)
-		return
+	if _, err := ar.agents.Tell(r.Context(), r.By, in.To, in.Text, in.Interrupt); err != nil {
+		return nil, err
 	}
-	control.WriteJSON(w, http.StatusOK, api.Told{Recipients: 1})
+	return &api.Told{Recipients: 1}, nil
 }
 
-func apiMessages(msgs []state.Message) []api.Message {
-	out := make([]api.Message, 0, len(msgs))
-	for _, m := range msgs {
-		out = append(out, api.Message{ID: m.ID, From: string(m.From), To: string(m.To), Kind: string(m.Kind),
-			Body: m.Body, Status: string(m.Status), CreatedAt: m.CreatedAt})
+// authoriseMerge is tell's --merge: the user's go-ahead, recorded before
+// the message is delivered, so the agent that reads it can merge at once.
+// It returns the text to deliver: the go-ahead, then the user's own words,
+// so the agent can't miss that it is authorised.
+func (ar *agentRoutes) authoriseMerge(r *control.Request, in *api.Tell) (string, error) {
+	if in.All {
+		return "", fmt.Errorf("%w: a merge is authorised for one agent's ticket, not --all", control.ErrBadRequest)
 	}
-	return out
+	if err := ar.agents.AuthoriseMerge(r.Context(), r.By, in.To); err != nil {
+		return "", err
+	}
+	if in.Text == "" || agents.SaysMerge(in.Text) {
+		return agents.MergeGoAhead, nil
+	}
+	return agents.MergeGoAhead + "\n\n" + in.Text, nil
 }
 
-// inbox is the caller's unread messages (an agent's: those not yet pushed
-// to it), marked read as they're returned;
-// with ?log, the history instead (user only).
-func (ar *agentRoutes) inbox(w http.ResponseWriter, r *http.Request) {
-	by := control.PrincipalFrom(r.Context())
-	me := state.PartyOf(by)
-	msgs := ar.d.state.Messages
-	if _, isLog := r.URL.Query()["log"]; isLog {
-		if !by.IsUser() {
-			agentFail(w, agents.ErrUserOnly)
-			return
-		}
-		q := &state.LogQuery{}
-		if t := r.URL.Query().Get("target"); t != "" {
-			p := state.Party(t)
-			q.Party = p
-		}
-		log, err := msgs.Log(r.Context(), q)
-		if err != nil {
-			agentFail(w, err)
-			return
-		}
-		control.WriteJSON(w, http.StatusOK, apiMessages(log))
-		return
+// readInbox is the caller's unread messages, left unread until the reader
+// acknowledges them (ackInbox): an answer lost on the way is read again,
+// not lost. An agent's are those not yet pushed to it, and those a pointer
+// sent it here for: replaying what was pushed into its conversation would
+// repeat old instructions.
+func (ar *agentRoutes) readInbox(r *control.Request, _ *api.None) (*[]api.Message, error) {
+	var msgs []state.Message
+	var err error
+	if r.By.IsUser() {
+		msgs, err = ar.inbox.Unread(r.Context(), state.UserParty)
+	} else {
+		msgs, err = ar.inbox.AgentInbox(r.Context(), r.By.Agent)
 	}
-	// An agent has had its delivered messages pushed into its conversation,
-	// all but those a pointer sent it here for; replaying the rest would
-	// repeat old instructions.
-	list := msgs.Unread
-	if !by.IsUser() {
-		list = func(ctx context.Context, _ state.Party) ([]state.Message, error) {
-			return msgs.AgentInbox(ctx, by.Agent)
-		}
-	}
-	unread, err := list(r.Context(), me)
 	if err != nil {
-		agentFail(w, err)
-		return
+		return nil, err
 	}
-	ids := make([]int64, 0, len(unread))
-	for _, m := range unread {
-		ids = append(ids, m.ID)
-	}
-	if len(ids) > 0 {
-		if _, err := msgs.MarkRead(r.Context(), me, ids); err != nil {
-			agentFail(w, err)
-			return
-		}
-	}
-	control.WriteJSON(w, http.StatusOK, apiMessages(unread))
+	out := apiMessages(msgs)
+	return &out, nil
 }
 
-func (ar *agentRoutes) ask(w http.ResponseWriter, r *http.Request) {
-	var in api.Ask
-	if !decode(w, r, &in) {
-		return
-	}
-	a, err := ar.d.agents.Ask(r.Context(), control.PrincipalFrom(r.Context()), in.Question, in.Options, in.Recommend)
+// ackInbox marks messages the reader has shown read. Ids that aren't the
+// caller's are skipped.
+func (ar *agentRoutes) ackInbox(r *control.Request, in *api.InboxAck) (*api.InboxAcked, error) {
+	n, err := ar.inbox.MarkRead(r.Context(), state.PartyOf(r.By), in.IDs)
 	if err != nil {
-		agentFail(w, err)
-		return
+		return nil, err
 	}
-	control.WriteJSON(w, http.StatusOK, api.Ask{ID: a.ID, Agent: string(a.From), Question: a.Body, Options: a.Options, Recommend: a.Recommendation, CreatedAt: a.CreatedAt})
+	return &api.InboxAcked{Read: n}, nil
 }
 
-// asks are every agent's open questions: the user's to answer, and not
-// one agent's to read another's.
-func (ar *agentRoutes) asks(w http.ResponseWriter, r *http.Request) {
-	if !requireUser(w, r, "asks") {
-		return
+// inboxLog is the message history, of one agent with ?target.
+func (ar *agentRoutes) inboxLog(r *control.Request, _ *api.None) (*[]api.Message, error) {
+	q := &state.LogQuery{}
+	if t := r.URL.Query().Get("target"); t != "" {
+		q.Party = state.Party(t)
 	}
-	open, err := ar.d.state.Messages.OpenAsks(r.Context())
+	log, err := ar.inbox.Log(r.Context(), q)
 	if err != nil {
-		agentFail(w, err)
-		return
+		return nil, err
+	}
+	out := apiMessages(log)
+	return &out, nil
+}
+
+func (ar *agentRoutes) ask(r *control.Request, in *api.Ask) (*api.Ask, error) {
+	a, err := ar.agents.Ask(r.Context(), r.By, in.Question, in.Options, in.Recommend)
+	if err != nil {
+		return nil, err
+	}
+	return apiAsk(a), nil
+}
+
+func (ar *agentRoutes) openAsks(r *control.Request, _ *api.None) (*[]api.Ask, error) {
+	open, err := ar.asks.OpenAsks(r.Context())
+	if err != nil {
+		return nil, err
 	}
 	out := make([]api.Ask, 0, len(open))
 	for _, a := range open {
-		out = append(out, api.Ask{ID: a.ID, Agent: string(a.From), Question: a.Body, Options: a.Options, Recommend: a.Recommendation, CreatedAt: a.CreatedAt})
+		out = append(out, *apiAsk(a))
 	}
-	control.WriteJSON(w, http.StatusOK, out)
+	return &out, nil
 }
 
-func (ar *agentRoutes) discuss(w http.ResponseWriter, r *http.Request) {
-	var in api.Discuss
-	if !decode(w, r, &in) {
-		return
-	}
-	if err := ar.d.agents.Discuss(r.Context(), control.PrincipalFrom(r.Context()), in.Decision, in.Options, in.Recommend); err != nil {
-		agentFail(w, err)
-		return
-	}
-	ok(w)
+func (ar *agentRoutes) discuss(r *control.Request, in *api.Discuss) (*api.OK, error) {
+	return ok, ar.agents.Discuss(r.Context(), r.By, in.Decision, in.Options, in.Recommend)
 }
 
-// discussions is the review stream: tickets in discussion.
-func (ar *agentRoutes) discussions(w http.ResponseWriter, r *http.Request) {
-	if !requireUser(w, r, "discussions") {
-		return
-	}
-	ts, err := ar.d.tickets.List(r.Context(), &tickets.Query{Statuses: []tickets.Status{tickets.StatusDiscussion}})
+func (ar *agentRoutes) discussions(r *control.Request, _ *api.None) (*[]api.Ticket, error) {
+	ts, err := ar.tickets.Discussions(r.Context())
 	if err != nil {
-		agentFail(w, err)
-		return
+		return nil, err
 	}
-	out := make([]api.Ticket, 0, len(ts))
-	for _, t := range ts {
-		full, err := ar.d.tickets.Get(r.Context(), t.ID)
-		if err != nil {
-			agentFail(w, err)
-			return
-		}
-		out = append(out, ar.d.ticketRoutes.view(full))
-	}
-	control.WriteJSON(w, http.StatusOK, out)
+	return ar.views.tickets(ts), nil
 }
 
-func (ar *agentRoutes) resolve(w http.ResponseWriter, r *http.Request) {
-	var in api.Resolve
-	if !decode(w, r, &in) {
-		return
-	}
-	if err := ar.d.agents.ResolveDiscussion(r.Context(), control.PrincipalFrom(r.Context()), ident.TicketID(r.PathValue("ticket")), in.Resolution); err != nil {
-		agentFail(w, err)
-		return
-	}
-	ok(w)
+func (ar *agentRoutes) resolve(r *control.Request, in *api.Resolve) (*api.OK, error) {
+	return ok, ar.agents.ResolveDiscussion(r.Context(), r.By, ident.TicketID(r.PathValue("ticket")), in.Resolution)
 }
 
-func (ar *agentRoutes) readyToMerge(w http.ResponseWriter, r *http.Request) {
-	var in api.ReadyToMerge
-	if !decode(w, r, &in) {
-		return
-	}
-	if err := ar.d.agents.ReadyToMerge(r.Context(), control.PrincipalFrom(r.Context()), in.PR); err != nil {
-		agentFail(w, err)
-		return
-	}
-	ok(w)
+func (ar *agentRoutes) readyToMerge(r *control.Request, in *api.ReadyToMerge) (*api.OK, error) {
+	return ok, ar.agents.ReadyToMerge(r.Context(), r.By, in.PR)
 }
 
-func (ar *agentRoutes) done(w http.ResponseWriter, r *http.Request) {
-	var in api.Done
-	if !decode(w, r, &in) {
-		return
-	}
-	if err := ar.d.agents.Done(r.Context(), control.PrincipalFrom(r.Context()), in.Summary); err != nil {
-		agentFail(w, err)
-		return
-	}
-	ok(w)
+func (ar *agentRoutes) done(r *control.Request, in *api.Done) (*api.OK, error) {
+	return ok, ar.agents.Done(r.Context(), r.By, in.Summary)
 }
 
-func (ar *agentRoutes) note(w http.ResponseWriter, r *http.Request) {
-	var in api.Note
-	if !decode(w, r, &in) {
-		return
-	}
-	if err := ar.d.agents.SetNote(r.Context(), control.PrincipalFrom(r.Context()), in.Note); err != nil {
-		agentFail(w, err)
-		return
-	}
-	ok(w)
+func (ar *agentRoutes) note(r *control.Request, in *api.Note) (*api.OK, error) {
+	return ok, ar.agents.SetNote(r.Context(), r.By, in.Note)
 }
 
-func (ar *agentRoutes) status(w http.ResponseWriter, r *http.Request) {
-	live, err := ar.d.state.Agents.ListLive(r.Context())
+// streamEvents streams the event log from ?after=<seq> (or "now"); with
+// ?follow it keeps the stream open for new events. An agent sees others'
+// events redacted (visibleTo).
+func (ar *agentRoutes) streamEvents(r *control.Request, _ *api.None, out *control.Stream[api.Event]) error {
+	after, err := fromCursor(r.Context(), ar.events, r.URL.Query().Get("after"))
 	if err != nil {
-		agentFail(w, err)
-		return
+		return err
 	}
-	out := api.Status{Agents: []api.AgentStatus{}, Autonomy: ar.d.autonomy(r.Context()), Budget: ar.d.opts.Config.AutonomyBudget(), Limits: []api.HarnessLimit{}}
-	for _, l := range ar.d.agents.Limits() {
-		out.Limits = append(out.Limits, api.HarnessLimit{Harness: l.Harness, Window: l.Window, UsedPercent: l.UsedPercent, ResetsAt: l.ResetsAt,
-			ReportedAt: l.ReportedAt, Threshold: l.Threshold, Held: l.Held})
-	}
-	if out.Outstanding, err = ar.d.tickets.CountOutstandingAgentCreated(r.Context()); err != nil {
-		agentFail(w, err)
-		return
-	}
-	for _, u := range ar.d.agents.PoolUsage() {
-		out.Pools = append(out.Pools, api.PoolUsage{Pool: string(u.Pool), Active: u.Active, Max: u.Max})
-	}
-	for _, a := range live {
-		var title, ticketStatus string
-		var blockers []string
-		if t, err := ar.d.tickets.Get(r.Context(), a.Ticket); err == nil {
-			title, ticketStatus = t.Title, string(t.Status)
-			for _, b := range t.BlockedBy {
-				if b.Status != tickets.StatusDone {
-					blockers = append(blockers, string(b.ID))
+	_, follow := r.URL.Query()["follow"]
+	// Send the headers now: a follower that has this response knows its
+	// starting point is fixed, even if no event comes for a while.
+	out.Flush()
+	return eventTail(r.Context(), ar.events, after, follow, func(evs []state.Event) error {
+		for i := range evs {
+			if e := visibleTo(r.By, &evs[i]); e != nil {
+				if err := out.Send(e); err != nil {
+					return err
 				}
 			}
 		}
-		out.Agents = append(out.Agents, api.AgentStatus{
-			ID: string(a.ID), Ticket: string(a.Ticket), Title: title, TicketStatus: ticketStatus, Blockers: blockers, State: string(a.State), Since: a.StateSince,
-			Harness: a.Harness, Model: a.Model, Effort: a.Effort, Pool: string(a.Pool), Note: a.ProgressNote, Nudges: a.Nudges,
-			ParkedAt: a.ParkedAt,
-		})
-	}
-	control.WriteJSON(w, http.StatusOK, out)
+		out.Flush()
+		return nil
+	})
 }
 
-// events streams the event log as newline-delimited JSON from ?after=<seq>;
-// with ?follow it keeps the stream open for new events.
-func (ar *agentRoutes) events(w http.ResponseWriter, r *http.Request) {
-	after, _ := strconv.ParseInt(r.URL.Query().Get("after"), 10, 64)
-	if r.URL.Query().Get("after") == "now" {
-		var err error
-		if after, err = ar.d.state.Events.Latest(r.Context()); err != nil {
-			agentFail(w, err)
-			return
-		}
+func (ar *agentRoutes) getAutonomy(r *control.Request, _ *api.None) (*api.Autonomy, error) {
+	return &api.Autonomy{Enabled: ar.autonomy.Autonomous(r.Context())}, nil
+}
+
+func (ar *agentRoutes) setAutonomy(r *control.Request, in *api.Autonomy) (*api.Autonomy, error) {
+	if err := ar.autonomy.set(r.Context(), in.Enabled); err != nil {
+		return nil, err
 	}
-	_, follow := r.URL.Query()["follow"]
-	read := ar.d.state.Events.ReadAfter
-	if follow {
-		read = ar.d.state.Events.Follow
+	return in, nil
+}
+
+// statusReader composes GET /v1/status: every live agent with its ticket,
+// the slots, the plan limits and the autonomy budget.
+type statusReader struct {
+	agents interface {
+		ListLive(ctx context.Context) ([]*state.Agent, error)
 	}
-	by := control.PrincipalFrom(r.Context())
-	// A cursor pruning has passed is refused before the stream starts: once
-	// it has, an error can only end the stream, which reads as a clean end.
-	if _, err := ar.d.state.Events.ReadAfter(r.Context(), after, 1); err != nil {
-		agentFail(w, err)
-		return
+	live interface {
+		Limits() []agents.HarnessLimit
+		PoolUsage() []agents.PoolUsage
 	}
-	out := newStream(w)
-	// Send the headers now: a follower that has this response knows its
-	// starting point is fixed, even if no event comes for a while.
-	out.flush()
-	for {
-		evs, err := read(r.Context(), after, 500)
+	tickets interface {
+		Ticket(ctx context.Context, id ident.TicketID) (*tickets.Ticket, error)
+		Outstanding(ctx context.Context) (int, error)
+	}
+	autonomy autonomySetting
+	cfg      *config.Config
+}
+
+func (s *statusReader) read(ctx context.Context) (*api.Status, error) {
+	live, err := s.agents.ListLive(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := &api.Status{Agents: []api.AgentStatus{}, Autonomy: s.autonomy.Autonomous(ctx), Budget: s.cfg.AutonomyBudget(), Limits: []api.HarnessLimit{}}
+	for _, l := range s.live.Limits() {
+		out.Limits = append(out.Limits, apiLimit(&l))
+	}
+	if out.Outstanding, err = s.tickets.Outstanding(ctx); err != nil {
+		return nil, err
+	}
+	for _, u := range s.live.PoolUsage() {
+		out.Pools = append(out.Pools, apiPool(&u))
+	}
+	for _, a := range live {
+		t, err := s.tickets.Ticket(ctx, a.Ticket)
 		if err != nil {
-			return
+			// The agent is still worth showing: its ticket's title is
+			// what's missing.
+			t = nil
 		}
-		for i := range evs {
-			after = evs[i].Seq
-			if e, ok := visibleTo(by, &evs[i]); ok && out.event(e) != nil {
-				return
-			}
-		}
-		out.flush()
-		if !follow && len(evs) < 500 {
-			return
-		}
+		out.Agents = append(out.Agents, apiAgentStatus(a, t))
 	}
+	return out, nil
 }
 
-// agentVisible are the events an agent sees of other agents': that they
-// happened, without their payloads, which carry what the other agent asked,
-// was told or said. An agent follows the log for its own inbox (`inbox
-// --follow`), and has no need to read another's conversation (`watch` and
-// `transcript` are the user's). Anything not listed, an event type added
-// later included, it doesn't see at all.
-var agentVisible = map[string]bool{
-	agents.EventSpawned: true, agents.EventResumed: true, agents.EventState: true, agents.EventFinished: true,
-	agents.EventReleased: true, agents.EventParked: true, agents.EventNudged: true,
-	agents.EventQueued: true, agents.EventDelivered: true, agents.EventUserTold: true, "agent.asked": true,
-	agents.EventAttached: true, agents.EventHandedBack: true,
-}
-
-// visibleTo is e as by may see it, and whether it may see it at all: the
-// user sees everything, and an agent its own events whole.
-func visibleTo(by ident.Principal, e *state.Event) (*state.Event, bool) {
-	if by.IsUser() || (e.Agent != "" && e.Agent == by.Agent) {
-		return e, true
-	}
-	if !agentVisible[string(e.Type)] {
-		return nil, false
-	}
-	redacted := *e
-	redacted.Payload = nil
-	return &redacted, true
-}
-
-// autonomy is whether agent-filed tickets are worked without a person: the
-// runtime switch, or the config's default until it's been flipped.
-func (d *Daemon) autonomy(ctx context.Context) bool {
-	on, set, err := d.state.Settings.Autonomy(ctx)
-	if err != nil || !set {
-		return d.opts.Config.Autonomy.Enabled
-	}
-	return on
-}
-
-func (ar *agentRoutes) getAutonomy(w http.ResponseWriter, r *http.Request) {
-	control.WriteJSON(w, http.StatusOK, api.Autonomy{Enabled: ar.d.autonomy(r.Context())})
-}
-
-func (ar *agentRoutes) setAutonomy(w http.ResponseWriter, r *http.Request) {
-	if !control.PrincipalFrom(r.Context()).IsUser() {
-		agentFail(w, agents.ErrUserOnly)
-		return
-	}
-	var in api.Autonomy
-	if !decode(w, r, &in) {
-		return
-	}
-	if err := ar.d.state.Settings.SetAutonomy(r.Context(), in.Enabled); err != nil {
-		agentFail(w, err)
-		return
-	}
-	control.WriteJSON(w, http.StatusOK, in)
-}
+// errBadAfter is an ?after= that isn't a seq or "now": read as 0, it would
+// replay the whole log.
+var errBadAfter = errors.New("after: want an event seq or \"now\"")

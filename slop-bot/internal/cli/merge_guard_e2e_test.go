@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/daemon"
+	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
 )
 
@@ -52,7 +52,7 @@ func TestTheMergeGuardRefusesUntilTheUserAuthorises(t *testing.T) {
 	reason := e.preTool(s, "gh pr merge 12 --squash")
 	assert.Contains(t, reason, "gh pr merge")
 	assert.Contains(t, reason, "ticket "+tk.ID+" has no AutoMerge")
-	refused := e.await(daemon.EventMergeRefused, nil)
+	refused := e.await(api.EventMergeRefused, nil)
 	assert.Equal(t, tk.ID, refused.Ticket)
 	agent := refused.Agent
 

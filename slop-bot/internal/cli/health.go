@@ -2,11 +2,12 @@ package cli
 
 import (
 	"fmt"
-	"net/http"
 
 	"github.com/spf13/cobra"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
+	"github.com/lowaa/slop-factory/slop-bot/internal/control"
+	"github.com/lowaa/slop-factory/slop-bot/internal/version"
 )
 
 func (a *app) healthCmd() *cobra.Command {
@@ -15,16 +16,18 @@ func (a *app) healthCmd() *cobra.Command {
 		Short: "Check that the daemon is running and answering",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			c, err := a.client()
+			h, err := call(a, cmd, api.HealthRoute, nil)
 			if err != nil {
 				return err
 			}
-			var h api.Health
-			if err := c.Do(cmd.Context(), http.MethodGet, api.PathHealth, nil, &h); err != nil {
+			if _, err := fmt.Fprintf(cmd.OutOrStdout(), "daemon %s running (pid %d) since %s on %s\n",
+				h.Version, h.PID, h.StartedAt.Format("2006-01-02 15:04:05"), h.Socket); err != nil {
 				return err
 			}
-			_, err = fmt.Fprintf(cmd.OutOrStdout(), "daemon %s running (pid %d) since %s on %s\n",
-				h.Version, h.PID, h.StartedAt.Format("2006-01-02 15:04:05"), h.Socket)
+			if h.Version != version.String() {
+				_, err = fmt.Fprintf(cmd.ErrOrStderr(), "slop-bot: warning: the daemon runs slop-bot %s and this CLI is %s: %s\n",
+					h.Version, version.String(), control.RestartHint)
+			}
 			return err
 		},
 	}
