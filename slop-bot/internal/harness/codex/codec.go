@@ -59,6 +59,9 @@ type codecOptions struct {
 // step.
 type codec struct {
 	opts *codecOptions
+	// checks are the guard's checks in flight, each answering its approval
+	// when it is done.
+	checks sync.WaitGroup
 
 	mu       sync.Mutex
 	nextID   int64
@@ -300,12 +303,26 @@ func (c *codec) Decode(line []byte, w *rpcdriver.Wire) ([]harness.Event, error) 
 	if err := json.Unmarshal(line, &m); err != nil {
 		return nil, err
 	}
-	// Before mu: the guard may run git and read state.db, and a Send
-	// needn't wait for that.
-	screened := c.screen(&m)
+	if c.guarded(&m) {
+		// Off this goroutine: the guard may run git and read state.db, and
+		// neither Codex's other output nor a Send need wait for that. Codex
+		// holds the command until it is answered, so nothing it depends on
+		// arrives first.
+		c.checks.Add(1)
+		go func() {
+			defer c.checks.Done()
+			s := c.screen(&m)
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			if err := c.answer(w, &m, s); err != nil {
+				c.opts.logger.Warn("codex: answering a command's approval", "err", err)
+			}
+		}()
+		return nil, nil
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	evs, err := c.handle(w, &m, screened)
+	evs, err := c.handle(w, &m, nil)
 	if err != nil && len(evs) > 0 {
 		// rpcdriver drops the events of a line that errs, and a lost
 		// TurnEnded would leave the conversation in a turn for ever. The

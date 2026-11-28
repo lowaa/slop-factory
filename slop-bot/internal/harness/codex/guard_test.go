@@ -112,9 +112,51 @@ func TestTheGuardIsAskedAboutCommandsOnly(t *testing.T) {
 		_, err := f.c.Decode([]byte(`{"id":5,"method":"`+m+`","params":{"permissions":{}}}`), f.w)
 		require.NoError(t, err)
 	}
-	_, err := f.c.Decode([]byte(`{"method":"`+protocol.MethodItemCommandExecutionRequestApproval+`","params":{"command":"gh pr merge"}}`), f.w)
+	_, err := f.decode([]byte(`{"method":"` + protocol.MethodItemCommandExecutionRequestApproval + `","params":{"command":"gh pr merge"}}`))
 	require.NoError(t, err)
 	assert.Empty(t, g.calls, "a patch, a permission or a notification isn't a command to run")
+}
+
+// blockingGuard holds each Check until released, as a hung git would.
+type blockingGuard struct {
+	asked   chan struct{}
+	release chan struct{}
+}
+
+func (g *blockingGuard) Check(context.Context, ident.Principal, *mergeguard.Call) *mergeguard.Verdict {
+	g.asked <- struct{}{}
+	<-g.release
+	return &mergeguard.Verdict{Allow: true}
+}
+
+// TestTheGuardDoesNotHoldUpDecoding: a guard deciding is no reason to stop
+// reading Codex: its other output, and a Send, carry on meanwhile, and the
+// answer goes once the guard has decided.
+func TestTheGuardDoesNotHoldUpDecoding(t *testing.T) {
+	t.Parallel()
+	g := &blockingGuard{asked: make(chan struct{}), release: make(chan struct{})}
+	ws := &harness.Workspace{Agent: "a1", Ticket: "7", Dir: "/ws", Permissive: true}
+	f := newFixture(t, (&Harness{Guard: g}).codecOptions(ws, nil))
+	f.open()
+	_, err := f.c.Decode([]byte(`{"method":"turn/started","params":{"threadId":"`+thread+`","turn":{"id":"t","items":[],"status":"inProgress"}}}`), f.w)
+	require.NoError(t, err)
+
+	decoded := make(chan error, 1)
+	go func() {
+		_, err := f.c.Decode(approvalLine(t, 4, thread, "t"), f.w)
+		decoded <- err
+	}()
+	<-g.asked
+	require.NoError(t, <-decoded, "the approval's Decode returned while the guard decides")
+	evs, err := f.c.Decode([]byte(`{"method":"item/completed","params":{"threadId":"`+thread+`","item":{"type":"agentMessage","id":"m","text":"meanwhile"}}}`), f.w)
+	require.NoError(t, err)
+	assert.Equal(t, "meanwhile", evs[0].Text)
+	f.send("steer meanwhile")
+	assert.NotContains(t, f.answers(), "4")
+
+	close(g.release)
+	f.c.checks.Wait()
+	assert.Equal(t, `{"decision":"accept"}`, f.answers()["4"])
 }
 
 // TestAnUnreadableApprovalIsAnsweredUnguarded follows the hook: with no
@@ -123,7 +165,7 @@ func TestAnUnreadableApprovalIsAnsweredUnguarded(t *testing.T) {
 	t.Parallel()
 	g := &fakeGuard{verdicts: []*mergeguard.Verdict{{Reason: refusal}}}
 	f := guardedFixture(t, g)
-	_, err := f.c.Decode([]byte(`{"id":9,"method":"`+protocol.MethodItemCommandExecutionRequestApproval+`","params":{"command":7}}`), f.w)
+	_, err := f.decode([]byte(`{"id":9,"method":"` + protocol.MethodItemCommandExecutionRequestApproval + `","params":{"command":7}}`))
 	require.NoError(t, err)
 	assert.Empty(t, g.calls)
 	assert.Equal(t, `{"decision":"accept"}`, f.answers()["9"])
@@ -159,7 +201,7 @@ func TestARefusalOutsideTheRunningTurnIsOnlyDeclined(t *testing.T) {
 				require.NoError(t, err)
 			}
 			sent := len(f.p.sent)
-			_, err := f.c.Decode(approvalLine(t, 4, tc.thread, tc.turnID), f.w)
+			_, err := f.decode(approvalLine(t, 4, tc.thread, tc.turnID))
 			require.NoError(t, err)
 			assert.Equal(t, `{"decision":"decline"}`, f.answers()["4"])
 			assert.Len(t, f.p.sent, sent+1, "the decline, and no turn/steer or turn/start: %v", f.p.methods())

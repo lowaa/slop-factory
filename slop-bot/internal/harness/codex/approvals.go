@@ -25,14 +25,17 @@ type screened struct {
 	thread, turnID string
 }
 
-// screen is the merge guard's verdict on a command Codex asks to run, or
-// nil when there is no guard or the request isn't a command's approval. It
-// runs on rpcdriver's goroutine, which Codex's turn waits on anyway: every
-// command is held until it is answered.
+// guarded says m is a command's approval for the guard to decide.
+func (c *codec) guarded(m *message) bool {
+	return c.opts.guard != nil && m.ID != nil && m.Method == protocol.MethodItemCommandExecutionRequestApproval
+}
+
+// screen is the merge guard's verdict on a command Codex asks to run
+// (guarded), or nil when it can't be read. It runs off rpcdriver's
+// goroutine and outside mu (Decode), bounded by guardTimeout, which also
+// bounds its goroutine when the conversation ends first: its answer then
+// fails to write, and is only logged.
 func (c *codec) screen(m *message) *screened {
-	if c.opts.guard == nil || m.ID == nil || m.Method != protocol.MethodItemCommandExecutionRequestApproval {
-		return nil
-	}
 	var p protocol.CommandExecutionRequestApprovalParams
 	if err := json.Unmarshal(m.Params, &p); err != nil {
 		// As the hook does with input it can't read: nothing to classify,

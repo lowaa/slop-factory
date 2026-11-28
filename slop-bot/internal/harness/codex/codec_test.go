@@ -135,6 +135,9 @@ func (pl *player) decode(c *codec, w *rpcdriver.Wire, until func(line []byte) bo
 		line := pl.take()
 		got, err := c.Decode(line, w)
 		require.NoError(pl.t, err)
+		// Codex holds a command until its approval is answered, so nothing
+		// recorded after one comes before the guard's answer.
+		c.checks.Wait()
 		evs = append(evs, got...)
 		if until != nil && until(line) {
 			return evs
@@ -206,6 +209,13 @@ func (f *fixture) open() {
 	id, err := f.c.Open(context.Background(), f.w, newPlayer(f.t, f.p, "start").next)
 	require.NoError(f.t, err)
 	require.Equal(f.t, thread, id)
+}
+
+// decode feeds one line, and waits for any guard check it started.
+func (f *fixture) decode(line []byte) ([]harness.Event, error) {
+	evs, err := f.c.Decode(line, f.w)
+	f.c.checks.Wait()
+	return evs, err
 }
 
 func (f *fixture) send(text string) {
