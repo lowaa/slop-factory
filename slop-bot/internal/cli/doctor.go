@@ -37,6 +37,9 @@ func (a *app) doctorCmd() *cobra.Command {
 				lc.err = fmt.Errorf("--config %s doesn't exist", lc.path)
 			}
 			report := a.newDoctor(cmd, p, perr, lc, false).Run(cmd.Context())
+			if a.out.JSON() {
+				return errors.Join(printJSON(cmd.OutOrStdout(), report.JSON(a.skewNote(cmd.Context()))), failed(report))
+			}
 			if err := report.Write(cmd.OutOrStdout()); err != nil {
 				return err
 			}
@@ -51,6 +54,13 @@ func (a *app) doctorCmd() *cobra.Command {
 			return nil
 		},
 	}
+}
+
+func failed(r *doctor.Report) error {
+	if r.Failed() {
+		return errChecksFailed
+	}
+	return nil
 }
 
 // loadedConfig is the config file and what reading it gave.

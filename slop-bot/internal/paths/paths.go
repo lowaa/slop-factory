@@ -66,6 +66,9 @@ type Paths struct {
 	State   Dir
 	Cache   Dir
 	Runtime Dir
+	// Warnings are XDG variables set to something Resolve had to ignore:
+	// `paths`, `doctor` and the daemon's log say so.
+	Warnings []string
 }
 
 // Resolve works out every base directory from env.
@@ -84,6 +87,12 @@ func Resolve(env *Env) (*Paths, error) {
 		return nil, err
 	}
 	p.Runtime = rt
+	for _, d := range []Dir{p.Config, p.Data, p.State, p.Cache, p.Runtime} {
+		if v, ok := env.Lookup(d.Var); ok && v != "" && !filepath.IsAbs(v) {
+			p.Warnings = append(p.Warnings, fmt.Sprintf("%s is %q, a relative path, which the XDG spec says to ignore: "+
+				"using %s; set it to an absolute path", d.Var, v, d.Path))
+		}
+	}
 	if n := len(p.Socket()); n > MaxSocketPath {
 		return nil, fmt.Errorf("paths: socket path %s is %d bytes, over the %d-byte limit; "+
 			"set XDG_RUNTIME_DIR to a shorter directory", p.Socket(), n, MaxSocketPath)

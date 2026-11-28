@@ -249,6 +249,38 @@ func TestStatusShowsEachAgentsTicketAndLastActivity(t *testing.T) {
 	assert.Regexp(t, `concurrency\.max_live +\d+ +derived +3 × max_active`, withSettings)
 }
 
+// Every command that prints data prints JSON under -o json (or --json),
+// for a script to read.
+func TestEveryDataCommandPrintsJSONOnRequest(t *testing.T) {
+	t.Parallel()
+	e := newE2E(t)
+	tk := e.h.ticket(t, "ticket", "create", "--title", "t")
+	for _, args := range [][]string{
+		{"status"}, {"asks"}, {"discussions"}, {"autonomy"}, {"ticket", "list"}, {"ticket", "show", tk.ID},
+		{"worktrees"}, {"health"}, {"version"}, {"paths"}, {"inbox"}, {"events"}, {"inbox", "--log"},
+	} {
+		for _, flag := range [][]string{{"-o", "json"}, {"--json"}} {
+			out := strings.TrimSpace(e.h.ok(t, append(append([]string{}, args...), flag...)...))
+			if args[0] == "events" && out == "" {
+				continue // a stream with nothing in it yet
+			}
+			assert.True(t, json.Valid([]byte(out)) || jsonLines(out), "%v %v: %q", args, flag, out)
+		}
+	}
+	assert.Equal(t, exitUsage, e.h.run(t, "status", "-o", "yaml"))
+}
+
+// jsonLines reports whether every line of s is a JSON value: a stream's
+// output.
+func jsonLines(s string) bool {
+	for _, l := range strings.Split(s, "\n") {
+		if !json.Valid([]byte(l)) {
+			return false
+		}
+	}
+	return true
+}
+
 // An agent parked to free a process past max_live shows as parked, beside
 // what it waits on.
 func TestStatusShowsAParkedAgent(t *testing.T) {

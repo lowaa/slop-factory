@@ -2,6 +2,12 @@ config
   ok    config file      /home/ada/.config/slop-bot/slop-bot-config.yaml
   ok    briefing         /home/ada/.config/slop-bot/briefing.md
 
+settings
+  ok    user             - (the OS user)
+  ok    concurrency.max_live 12 (derived: 3 × max_active)
+  ok    autonomy.budget  50 (derived: tickets_per_agent × 5 slots)
+  ok    retention.agents 2160h (derived: at least retention.transcripts)
+
 prerequisites
   ok    git              2.55.0, with worktree support (2.36 or later)
   ok    tmux             tmux 3.4 (tested 3.4 or later)

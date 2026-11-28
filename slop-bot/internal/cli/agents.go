@@ -11,6 +11,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/lowaa/slop-factory/go-clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
@@ -61,7 +62,7 @@ func (a *app) tellCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return a.printOK(cmd, "told %d", out.Recipients)
+			return a.emit(cmd, out, func(w io.Writer) error { _, err := fmt.Fprintf(w, "told %d\n", out.Recipients); return err })
 		},
 	}
 	c.Flags().BoolVar(&all, "all", false, "every working agent")
@@ -122,10 +123,17 @@ func (a *app) readInbox(cmd *cobra.Command, sayEmpty bool) error {
 func (a *app) printMessages(cmd *cobra.Command, msgs []api.Message, sayEmpty bool) error {
 	w := cmd.OutOrStdout()
 	if a.out.JSON() {
-		if len(msgs) == 0 && !sayEmpty {
-			return nil
+		if sayEmpty {
+			return printJSON(w, msgs)
 		}
-		return printJSON(w, msgs)
+		// A follow's reads are a stream: one message a line, so a reader
+		// can take each as it comes.
+		for i := range msgs {
+			if err := a.emitLine(cmd, &msgs[i], nil, nil); err != nil {
+				return err
+			}
+		}
+		return nil
 	}
 	if len(msgs) == 0 && sayEmpty {
 		_, err := fmt.Fprintln(w, "no new messages")
@@ -167,7 +175,7 @@ func (a *app) followInbox(cmd *cobra.Command) error {
 		return err
 	}
 	var seq int64
-	return follow(cmd, &control.FollowOptions[api.Event]{
+	return follow(a, cmd, &control.FollowOptions[api.Event]{
 		Open: func(ctx context.Context) (*control.StreamReader[api.Event], error) {
 			after := "now"
 			if seq > 0 {
@@ -222,12 +230,15 @@ func (a *app) asksCmd() *cobra.Command {
 				return err
 			}
 			asks := *got
+			if a.out.JSON() {
+				return printJSON(cmd.OutOrStdout(), asks)
+			}
 			if len(asks) == 0 {
 				return a.printOK(cmd, "no open questions")
 			}
 			var b strings.Builder
 			for _, q := range asks {
-				fmt.Fprintf(&b, "%s asks (%s ago): %s\n", q.Agent, time.Since(q.CreatedAt).Round(time.Minute), q.Question)
+				fmt.Fprintf(&b, "%s asks (%s ago): %s\n", q.Agent, textfmt.Duration(clock.Since(a.clock(), q.CreatedAt)), q.Question)
 				for i, o := range q.Options {
 					fmt.Fprintf(&b, "  %d. %s\n", i+1, o)
 				}
@@ -272,6 +283,9 @@ func (a *app) discussionsCmd() *cobra.Command {
 				return err
 			}
 			ts := *got
+			if a.out.JSON() {
+				return printJSON(cmd.OutOrStdout(), ts)
+			}
 			if len(ts) == 0 {
 				return a.printOK(cmd, "nothing waiting for review")
 			}
@@ -410,7 +424,7 @@ func (a *app) eventsCmd() *cobra.Command {
 				return err
 			}
 			seq := after
-			return follow(cmd, &control.FollowOptions[api.Event]{
+			return follow(a, cmd, &control.FollowOptions[api.Event]{
 				Open: func(ctx context.Context) (*control.StreamReader[api.Event], error) {
 					q := url.Values{"after": {strconv.FormatInt(seq, 10)}}
 					if followFlag {
@@ -451,7 +465,10 @@ func (a *app) autonomyCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return a.printOK(cmd, "autonomy %s", map[bool]string{true: "on", false: "off"}[out.Enabled])
+			return a.emit(cmd, out, func(w io.Writer) error {
+				_, err := fmt.Fprintf(w, "autonomy %s\n", map[bool]string{true: "on", false: "off"}[out.Enabled])
+				return err
+			})
 		},
 	}
 }

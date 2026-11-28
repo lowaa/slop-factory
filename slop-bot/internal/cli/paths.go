@@ -44,6 +44,13 @@ func (a *app) pathsCmd() *cobra.Command {
 				}
 				rows = append(rows, []string{"user briefing", briefing, "config"})
 			}
+			if a.out.JSON() {
+				out := pathsJSON{Paths: []pathJSON{}, Warnings: append(p.Warnings, a.mismatchWarnings(p)...)}
+				for _, r := range rows {
+					out.Paths = append(out.Paths, pathJSON{What: r[0], Path: r[1], Source: r[2]})
+				}
+				return printJSON(cmd.OutOrStdout(), out)
+			}
 			if err := textfmt.Table(cmd.OutOrStdout(), "", rows); err != nil {
 				return err
 			}
@@ -56,7 +63,7 @@ func (a *app) pathsCmd() *cobra.Command {
 // differently from this shell: the 1.4 mismatch warning.
 func (a *app) printMismatches(out io.Writer, p *paths.Paths) error {
 	w := &errWriter{w: out}
-	for _, warn := range a.mismatchWarnings(p) {
+	for _, warn := range append(p.Warnings, a.mismatchWarnings(p)...) {
 		w.printf("warning: %s\n", warn)
 	}
 	return w.err
@@ -71,4 +78,16 @@ func origin(d paths.Dir) string {
 	default:
 		return "default ($" + d.Var + " unset)"
 	}
+}
+
+// pathsJSON is `paths -o json`.
+type pathsJSON struct {
+	Paths    []pathJSON `json:"paths"`
+	Warnings []string   `json:"warnings,omitempty"`
+}
+
+type pathJSON struct {
+	What   string `json:"what"`
+	Path   string `json:"path"`
+	Source string `json:"source,omitempty"`
 }

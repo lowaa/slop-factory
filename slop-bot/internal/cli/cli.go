@@ -186,8 +186,10 @@ func (a *app) versionCmd() *cobra.Command {
 		Short: "Print slop-bot's version",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			_, err := fmt.Fprintln(cmd.OutOrStdout(), version.String())
-			return err
+			v := struct {
+				Version string `json:"version"`
+			}{version.String()}
+			return a.emit(cmd, v, func(w io.Writer) error { _, err := fmt.Fprintln(w, v.Version); return err })
 		},
 	}
 }

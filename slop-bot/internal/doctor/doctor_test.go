@@ -33,6 +33,29 @@ func golden(t *testing.T, name, got string) {
 // The full report on Linux: every harness, a briefing, repos good and bad,
 // an extra binary missing, and a service installed from a shell whose data
 // home differs from this one.
+// The settings section says what each 0 turns off and what was derived,
+// so a user reading the report finds why stalls never come.
+func TestTheReportNamesWhatTheConfigTurnsOffAndDerives(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "linux")
+	f.config("agents: {stall_after: 0s}\nconcurrency: {max_active: 2}\n")
+	r := f.run()
+	assert.Equal(t, "0s (stall detection off)", f.result(r, "settings", "agents.stall_after").Detail)
+	assert.Equal(t, "6 (derived: 3 × max_active)", f.result(r, "settings", "concurrency.max_live").Detail)
+	assert.NotContains(t, f.text(r), "agents.nudges", "a plain default isn't listed")
+}
+
+// An XDG variable the spec says to ignore is ignored out loud.
+func TestARelativeXDGVariableIsAWarning(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "linux")
+	f.vars["XDG_STATE_HOME"] = "state"
+	f.resolve()
+	res := f.result(f.run(), "platform", "XDG variable")
+	assert.Equal(t, doctor.Warn, res.Level)
+	assert.Contains(t, res.Detail, `XDG_STATE_HOME is "state", a relative path`)
+}
+
 func TestReportGoldenLinux(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "linux")

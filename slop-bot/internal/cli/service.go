@@ -219,6 +219,12 @@ func (a *app) serviceStatusCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if a.out.JSON() {
+				return printJSON(cmd.OutOrStdout(), serviceStatusJSON{
+					Unit: st.UnitPath, Installed: st.Installed, Enabled: st.Enabled, Running: st.Running,
+					State: st.State, Linger: string(st.Linger),
+				})
+			}
 			rows := [][]string{
 				{"unit", st.UnitPath},
 				{"installed", yesNo(st.Installed)},
@@ -256,3 +262,13 @@ func (e *errWriter) Write(b []byte) (int, error) {
 }
 
 func (e *errWriter) printf(format string, args ...any) { _, _ = fmt.Fprintf(e, format, args...) }
+
+// serviceStatusJSON is `service status -o json`.
+type serviceStatusJSON struct {
+	Unit      string `json:"unit"`
+	Installed bool   `json:"installed"`
+	Enabled   bool   `json:"enabled"`
+	Running   bool   `json:"running"`
+	State     string `json:"state"`
+	Linger    string `json:"linger,omitempty"`
+}

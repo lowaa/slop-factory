@@ -36,7 +36,7 @@ func (a *app) transcriptCmd() *cobra.Command {
 			if format != "text" && format != "jsonl" {
 				return fmt.Errorf("--format: %q isn't text or jsonl", format)
 			}
-			q, err := transcriptQuery(tail, since, followFlag, full)
+			q, err := transcriptQuery(tail, since, followFlag, full, a.clock().Now())
 			if err != nil {
 				return err
 			}
@@ -45,7 +45,7 @@ func (a *app) transcriptCmd() *cobra.Command {
 				return err
 			}
 			pos := 0
-			return follow(cmd, &control.FollowOptions[api.TranscriptEntry]{
+			return follow(a, cmd, &control.FollowOptions[api.TranscriptEntry]{
 				// A follow lost to a restart resumes after the last entry
 				// shown.
 				Open: func(ctx context.Context) (*control.StreamReader[api.TranscriptEntry], error) {
@@ -56,7 +56,7 @@ func (a *app) transcriptCmd() *cobra.Command {
 				},
 				Each: func(e *api.TranscriptEntry, line []byte) error {
 					pos = e.Pos
-					if format == "jsonl" {
+					if format == "jsonl" || a.out.JSON() {
 						_, err := fmt.Fprintf(cmd.OutOrStdout(), "%s\n", line)
 						return err
 					}
@@ -74,13 +74,13 @@ func (a *app) transcriptCmd() *cobra.Command {
 }
 
 // transcriptQuery is the transcript route's query for the flags.
-func transcriptQuery(tail int, since string, follow, full bool) (url.Values, error) {
+func transcriptQuery(tail int, since string, follow, full bool, now time.Time) (url.Values, error) {
 	q := url.Values{}
 	if tail > 0 {
 		q.Set("tail", strconv.Itoa(tail))
 	}
 	if since != "" {
-		t, err := parseSince(since, time.Now())
+		t, err := parseSince(since, now)
 		if err != nil {
 			return nil, err
 		}
@@ -117,10 +117,9 @@ func (a *app) watchCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			w := cmd.OutOrStdout()
 			var seq int64
 			started := false
-			return follow(cmd, &control.FollowOptions[api.Event]{
+			return follow(a, cmd, &control.FollowOptions[api.Event]{
 				// A watch lost to a restart resumes after the last event
 				// it saw, so nothing between is missed.
 				Open: func(ctx context.Context) (*control.StreamReader[api.Event], error) {
@@ -130,7 +129,7 @@ func (a *app) watchCmd() *cobra.Command {
 					}
 					return control.OpenStream(ctx, c, api.WatchRoute, nil, control.Params(args[0]), control.Query(q))
 				},
-				Each: func(ev *api.Event, _ []byte) error {
+				Each: func(ev *api.Event, line []byte) error {
 					seq = ev.Seq
 					if ev.Type == api.EventWatchStarted {
 						if started {
@@ -138,8 +137,10 @@ func (a *app) watchCmd() *cobra.Command {
 						}
 						started = true
 					}
-					_, err := io.WriteString(w, describe(ev, time.Local))
-					return err
+					return a.emitLine(cmd, ev, line, func(w io.Writer) error {
+						_, err := io.WriteString(w, describe(ev, time.Local))
+						return err
+					})
 				},
 			})
 		},

@@ -115,6 +115,9 @@ func New(opts *Options) (*Daemon, error) {
 // Run opens and builds the daemon, starts every component, serves until
 // ctx ends, then stops them and closes what it opened.
 func (d *Daemon) Run(ctx context.Context) (err error) {
+	for _, w := range d.opts.Paths.Warnings {
+		d.opts.Logger.Warn("daemon: " + w)
+	}
 	if err := d.open(ctx); err != nil {
 		return errors.Join(err, d.close())
 	}

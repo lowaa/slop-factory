@@ -73,6 +73,33 @@ type Report struct {
 	Results []Result
 }
 
+// ReportJSON is a report as `doctor -o json` prints it.
+type ReportJSON struct {
+	Results []ResultJSON `json:"results"`
+	Failed  bool         `json:"failed"`
+	// Skew warns that the daemon runs another build than this CLI.
+	Skew string `json:"skew,omitempty"`
+}
+
+// ResultJSON is one check in a ReportJSON.
+type ResultJSON struct {
+	Group  string `json:"group"`
+	Name   string `json:"name"`
+	Level  string `json:"level"`
+	Detail string `json:"detail"`
+	Fix    string `json:"fix,omitempty"`
+}
+
+// JSON is r for a script, with skew, the version warning, if any.
+func (r *Report) JSON(skew string) *ReportJSON {
+	out := &ReportJSON{Results: []ResultJSON{}, Failed: r.Failed(), Skew: skew}
+	for _, res := range r.Results {
+		out.Results = append(out.Results, ResultJSON{Group: res.Group, Name: res.Name,
+			Level: strings.ToLower(res.Level.String()), Detail: res.Detail, Fix: res.Fix})
+	}
+	return out
+}
+
 // Failed reports whether any check failed.
 func (r *Report) Failed() bool {
 	return slices.ContainsFunc(r.Results, func(res Result) bool { return res.Level == Fail })
