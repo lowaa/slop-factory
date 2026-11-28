@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/tickets"
@@ -66,7 +67,7 @@ const (
 
 // EventSyncFailed is a ticket whose agent couldn't be brought in step with
 // it, to be tried again.
-const EventSyncFailed = "ticket.sync_failed"
+const EventSyncFailed = string(api.EventSyncFailed)
 
 // syncState is the scheduler goroutine's own record of the feed: tickets
 // still to sync, those whose sync failed and wait for their retry, and the
@@ -130,7 +131,7 @@ func (m *Manager) syncPending(ctx context.Context, s *syncState) {
 	}
 	for id, err := range failed {
 		m.opts.Logger.Warn("agents: keeping an agent in step with its ticket", "ticket", id, "err", err, "retry_in", s.backoff)
-		m.event(ctx, EventSyncFailed, "", id, map[string]string{"error": err.Error(), "retry_in": s.backoff.String()})
+		m.event(ctx, EventSyncFailed, "", id, &api.SyncFailedPayload{Error: err.Error(), RetryIn: s.backoff.String()})
 	}
 }
 

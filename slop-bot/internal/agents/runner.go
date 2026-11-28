@@ -409,7 +409,7 @@ func (r *runner) exitedWith(ctx context.Context, ev *harness.Event) {
 		// its runner with nothing running, like one handed over: the
 		// hand-back, when the person's tmux client ends with the session,
 		// resumes the conversation.
-		r.m.event(ctx, EventJoinedExit, r.id, r.ticket, map[string]int{"exit": ev.ExitCode})
+		r.m.event(ctx, EventJoinedExit, r.id, r.ticket, &api.JoinedExitPayload{Exit: ev.ExitCode})
 		return
 	}
 	to := state.StateExited

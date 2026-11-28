@@ -1,0 +1,40 @@
+[09:30:05] watching t1-aaaaaa (ticket T-1), working
+[09:30:05] spawned (claude-code, stream-json)
+[09:30:05] resumed (adopted a running conversation)
+[09:30:05] state idle → working (a message)
+[09:30:05] delivered 2 message(s) via /run/slop-bot/inbox/t1-aaaaaa.md
+[09:30:05] message queued: user → t1-aaaaaa
+[09:30:05] nudged (2)
+[09:30:05] told you: the tests pass
+    and the lint is clean
+[09:30:05] asked: Which branch?
+[09:30:05] finished (done)
+[09:30:05] released (its harness died 4 times in a row)
+[09:30:05] spawn failed: claude: not found
+[09:30:05] ticket misconfigured: no repo for label x
+[09:30:05] ticket held: claude-code's plan window is used up until Nov 28 14:30
+[09:30:05] ticket sync failed: ticket backend: 503 (retry in 30s)
+[09:30:05] transcript retained
+[09:30:05] parked (was idle)
+[09:30:05] park refused: its session refused (a person may be in it)
+[09:30:05] ask 7: you were reminded of it
+[09:30:05] merge authorised
+[09:30:05] merge refused (unreviewed): no approving review on the head
+[09:30:05] attaching for ada (interrupting its turn)
+[09:30:05] attached by ada (after its turn)
+[09:30:05] released to ada
+[09:30:05] reattached by ada
+[09:30:05] handed back (the session ended): resumed
+[09:30:05] handed back (done): finished, conversation id changed from c1
+[09:30:05] tui launched (pid 4242)
+[09:30:05] joined session exited (3)
+[09:30:05] turn started
+[09:30:05] turn ended: completed
+[09:30:05] tool Bash
+[09:30:05] tool done Bash
+[09:30:05] text: one
+    two … (7 more bytes)
+[09:30:05] usage: input 3, output 4
+[09:30:05] plan 5h: 42% used, resets Nov 28 14:30
+[09:30:05] warning: the driver looks wrong
+[09:30:05] agent.from_the_future {"a":1,"b":["x"]}

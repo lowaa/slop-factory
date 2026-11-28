@@ -277,14 +277,7 @@ func (f *follower) reread(ctx context.Context) error {
 	return emit(f.out, f.q.view(fresh, first, false))
 }
 
-// watchable are the events `watch` shows besides the conversation's own
-// (harness.*): what the agent's states and messages do to it.
-var watchable = map[api.EventType]bool{
-	api.EventState: true, api.EventFinished: true, api.EventDelivered: true,
-	api.EventNudged: true, api.EventResumed: true, api.EventParked: true, api.EventAsked: true, api.EventReleased: true,
-}
-
-// watch streams an agent's conversation events, live, from now (or from
+// watch streams every event about an agent and its ticket, live, from now (or from
 // ?after=, to resume), until it ends. The first line says whom it watches.
 func (o *observeRoutes) watch(r *control.Request, _ *api.None, out *control.Stream[api.Event]) error {
 	seq, a, err := o.from(r)
@@ -307,7 +300,7 @@ func (o *observeRoutes) watch(r *control.Request, _ *api.None, out *control.Stre
 		defer out.Flush()
 		for i := range evs {
 			e := &evs[i]
-			if e.Agent != a.ID || !watched(e) {
+			if !aboutAgent(a, e) {
 				continue
 			}
 			if err := out.Send(apiEvent(e)); err != nil {
@@ -325,9 +318,12 @@ func (o *observeRoutes) watch(r *control.Request, _ *api.None, out *control.Stre
 	return err
 }
 
-func watched(e *state.Event) bool {
-	t := api.EventType(e.Type)
-	return t.IsHarness() || watchable[t]
+// aboutAgent reports whether e is the watched agent's, or its ticket's with
+// no agent: a held or misconfigured ticket, a failed sync. Those are what
+// explain an agent that isn't there or isn't moving, so a watch shows them
+// all, whatever their type: one added later is shown without being listed.
+func aboutAgent(a *state.Agent, e *state.Event) bool {
+	return e.Agent == a.ID || (e.Agent == "" && e.Ticket == a.Ticket)
 }
 
 // endsAgent reports whether e is its agent ending. A release slop-bot

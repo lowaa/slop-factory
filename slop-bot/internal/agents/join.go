@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 )
@@ -94,7 +95,7 @@ func (m *Manager) rejoin(ctx context.Context, r *runner, decl declared, summary,
 	// end would never be given back (only an idle delivery takes it).
 	r.holdsSlot = !inTurn
 	r.mu.Unlock()
-	m.event(ctx, EventHandedBack, r.id, r.ticket, map[string]string{"why": why, "outcome": string(Resumed)})
+	m.event(ctx, EventHandedBack, r.id, r.ticket, &api.HandedBackPayload{Why: why, Outcome: string(Resumed)})
 	m.enqueueNotice(ctx, r, handBackNote)
 	if inTurn {
 		r.setState(ctx, r.workingState(ctx), "handed back: "+why)
