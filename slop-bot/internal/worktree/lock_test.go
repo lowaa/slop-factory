@@ -237,6 +237,36 @@ func TestScanFindsTheTicketWorktreesInTheWorkspace(t *testing.T) {
 	assert.ElementsMatch(t, []string{a.Path, filepath.Join(f.ws, "t81-a"), b.Path}, paths)
 }
 
+// A worktree the user removed and git forgot (`git worktree prune`) is no
+// worktree at all: Cleanup has nothing to remove but its safe branches.
+func TestCleanupOfAWorktreeGitNoLongerKnows(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "a")
+	wt := f.create("85", []string{"a"}, "a")[0]
+	require.NoError(t, os.RemoveAll(wt.Path))
+	f.run(wt.RepoPath, "worktree", "prune")
+
+	r := f.m.Cleanup(context.Background(), "85", []*Worktree{wt})[0]
+	require.NoError(t, r.Err)
+	assert.True(t, r.Removed)
+	assert.False(t, f.branchExists("a", "slop-bot/t85/work"))
+}
+
+// A repo whose path has gone is left out of a scan, not fatal to it: the
+// other repos' worktrees still need sweeping.
+func TestScanSkipsARepoGitCannotRead(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "a", "b")
+	a := f.create("86", []string{"a"}, "a")[0]
+	f.create("87", []string{"b"}, "b")
+	require.NoError(t, os.Rename(f.repos["b"], f.repos["b"]+".moved"))
+
+	got, err := f.m.Scan(context.Background())
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	assert.Equal(t, a.Path, got[0].Path)
+}
+
 // gitRecorder is a slog handler keeping each git command gitx logs.
 type gitRecorder struct {
 	mu   sync.Mutex

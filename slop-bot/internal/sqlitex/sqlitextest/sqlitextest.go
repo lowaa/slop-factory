@@ -89,23 +89,20 @@ func migrated(t testing.TB, migrations fs.FS) []byte {
 	return b
 }
 
+// hashFiles hashes the migration files at fsys's root, where goose reads
+// them.
 func hashFiles(t testing.TB, fsys fs.FS) [sha256.Size]byte {
 	t.Helper()
+	entries, err := fs.ReadDir(fsys, ".")
+	require.NoError(t, err)
 	h := sha256.New()
-	err := fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			return err
-		}
-		b, err := fs.ReadFile(fsys, p)
-		if err != nil {
-			return err
-		}
-		_, _ = h.Write([]byte(p + "\x00"))
+	for _, e := range entries {
+		b, err := fs.ReadFile(fsys, e.Name())
+		require.NoError(t, err)
+		_, _ = h.Write([]byte(e.Name() + "\x00"))
 		_, _ = h.Write(b)
 		_, _ = h.Write([]byte{0})
-		return nil
-	})
-	require.NoError(t, err)
+	}
 	var sum [sha256.Size]byte
 	copy(sum[:], h.Sum(nil))
 	return sum
