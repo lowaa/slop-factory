@@ -104,6 +104,7 @@ func TestRequeuePutsDeliveredMessagesBack(t *testing.T) {
 	require.NoError(t, f.Messages.MarkDelivered(ctx, delivered.ID, state.DeliverySteer))
 
 	require.NoError(t, f.Messages.Requeue(ctx, nil), "nothing to put back")
+	require.NoError(t, f.Messages.MarkPointed(ctx, nil), "nothing pointed at")
 	require.NoError(t, f.Messages.Requeue(ctx, []int64{delivered.ID, queued.ID}))
 
 	pending, err := f.Messages.Pending(ctx, state.AgentParty("a1"))
