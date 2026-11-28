@@ -17,7 +17,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lowaa/slop-factory/slop-bot/internal/execx"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
+	"github.com/lowaa/slop-factory/slop-bot/internal/platform"
 	"github.com/lowaa/slop-factory/slop-bot/internal/shutdown"
 )
 
@@ -49,6 +51,11 @@ type Manager interface {
 	Status(ctx context.Context) (*Status, error)
 	// UnitPath is where the unit or plist lives.
 	UnitPath() string
+	// ExpectedRuntimeDir is the runtime directory the service's daemon
+	// gets, so where its control socket lives: logind's for systemd, which
+	// ignores the shell's, and the one Install resolved for launchd, whose
+	// plist writes it.
+	ExpectedRuntimeDir() string
 	// Preflight checks the service manager would take an install, without
 	// changing anything: it answers, and it reads units from where Install
 	// writes them. ErrNoServiceManager when it doesn't answer.
@@ -110,8 +117,8 @@ type Options struct {
 	Paths *paths.Paths
 	Home  string
 	UID   int
-	// GOOS picks the implementation: "linux" or "darwin".
-	GOOS string
+	// OS picks the implementation: systemd on Linux, launchd on macOS.
+	OS platform.OS
 	// Binary is the absolute path of the slop-bot binary to run.
 	Binary string
 	// PATH is the PATH at install time. The daemon and its agents need the
@@ -121,11 +128,11 @@ type Options struct {
 	// ConfigFile, when set, is an absolute config path the daemon is run
 	// with (`daemon --config`); otherwise it reads the default one.
 	ConfigFile string
-	Runner     Runner
+	Runner     execx.Runner
 	Logger     *slog.Logger
 }
 
-// New returns the Manager for opts.GOOS.
+// New returns the Manager for opts.OS.
 func New(opts *Options) (Manager, error) {
 	if opts == nil || opts.Paths == nil || opts.Runner == nil || opts.Logger == nil || opts.Home == "" {
 		return nil, errors.New("service: New needs Paths, Home, Runner and Logger")
@@ -138,13 +145,13 @@ func New(opts *Options) (Manager, error) {
 		LogDir: p.LogDir(),
 	}
 	cmd := &commander{runner: opts.Runner, logger: opts.Logger}
-	switch opts.GOOS {
-	case "linux":
+	switch opts.OS {
+	case platform.Linux:
 		return &systemd{set: set, cmd: cmd}, nil
-	case "darwin":
+	case platform.Darwin:
 		return &launchd{set: set, cmd: cmd}, nil
 	default:
-		return nil, fmt.Errorf("%w: %s", ErrUnsupported, opts.GOOS)
+		return nil, fmt.Errorf("%w: %s", ErrUnsupported, opts.OS)
 	}
 }
 

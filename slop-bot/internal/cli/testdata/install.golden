@@ -42,7 +42,7 @@ XDG variables (from this shell; written into the service):
   XDG_STATE_HOME   defaulted  /home/ada/.local/state
   XDG_CACHE_HOME   defaulted  /home/ada/.cache
   XDG_RUNTIME_DIR  set        /run/user/65533
-  (systemd gives the service its own XDG_RUNTIME_DIR, /run/user/<uid>)
+  (systemd gives the service its own XDG_RUNTIME_DIR, /run/user/65533)
 
 linger: off. systemd stops slop-bot when your last session ends; to keep it running with nobody logged in (a headless box), run: loginctl enable-linger
 

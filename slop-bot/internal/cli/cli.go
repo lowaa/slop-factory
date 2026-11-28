@@ -19,7 +19,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/daemon"
-	"github.com/lowaa/slop-factory/slop-bot/internal/doctor"
+	"github.com/lowaa/slop-factory/slop-bot/internal/execx"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/sessionhost"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
 	"github.com/lowaa/slop-factory/slop-bot/internal/service"
@@ -36,12 +36,12 @@ type Deps struct {
 	Token string
 	// ServiceRunner runs systemctl, loginctl and launchctl for `slop-bot
 	// service`.
-	ServiceRunner service.Runner
+	ServiceRunner execx.Runner
 	// FindBinary is the slop-bot binary the service should run.
 	FindBinary func() (string, error)
 	// Commands runs doctor's probes: each harness's version, sign-in and
 	// model list.
-	Commands doctor.Commands
+	Commands execx.Runner
 	// Stdin answers `uninstall --purge`'s confirmation, and is the terminal
 	// an attached TUI reads.
 	Stdin io.Reader
@@ -67,8 +67,8 @@ func FromOS() (*Deps, error) {
 	}
 	return &Deps{
 		Stdout: os.Stdout, Stderr: os.Stderr, Env: env, Token: os.Getenv(control.TokenEnv),
-		ServiceRunner: service.ExecRunner{}, FindBinary: service.NewBinaryFinder().Find,
-		Commands: doctor.ExecCommands{Timeout: probeTimeout}, Stdin: os.Stdin,
+		ServiceRunner: execx.Exec{Timeout: service.CommandTimeout}, FindBinary: service.NewBinaryFinder().Find,
+		Commands: execx.Exec{Timeout: probeTimeout}, Stdin: os.Stdin,
 		EndSessions: endSessions, DaemonAnswers: dialDaemon,
 	}, nil
 }

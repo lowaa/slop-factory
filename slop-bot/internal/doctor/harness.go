@@ -9,10 +9,10 @@ import (
 	"strings"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
+	"github.com/lowaa/slop-factory/slop-bot/internal/execx"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/agentproc"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/agy"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/pi"
-	"github.com/lowaa/slop-factory/slop-bot/internal/service"
 )
 
 // harnessCheck is one configured harness being checked.
@@ -35,8 +35,8 @@ func (h *harnessCheck) env() []string {
 	return agentproc.AgentEnv(&agentproc.EnvOptions{Base: h.d.opts.Environ(), APIKeyOptIn: h.cfg.APIKeyOptIn})
 }
 
-func (h *harnessCheck) run(ctx context.Context, args ...string) (*service.Result, error) {
-	return h.d.opts.Commands.Run(ctx, &Command{Path: h.bin, Args: args, Env: h.env()})
+func (h *harnessCheck) run(ctx context.Context, args ...string) (*execx.Result, error) {
+	return h.d.opts.Commands.Run(ctx, &execx.Command{Path: h.bin, Args: args, Env: h.env()})
 }
 
 func (h *harnessCheck) add(name string, level Level, detail, fix string) {
@@ -202,7 +202,7 @@ func codexSignIn(ctx context.Context, h *harnessCheck) {
 // and it costs no tokens.
 func codexModels(ctx context.Context, h *harnessCheck) (*modelList, error) {
 	initialized := false
-	res, err := h.d.opts.Commands.Run(ctx, &Command{
+	res, err := h.d.opts.Commands.Run(ctx, &execx.Command{
 		Path: h.bin, Args: []string{"app-server"}, Env: h.env(),
 		Input: `{"id":1,"method":"initialize","params":{"clientInfo":{"name":"slop-bot-doctor","version":"0"}}}` + "\n",
 		Done:  func(out string) bool { _, done := rpcReply(out, 2); return done },
@@ -453,7 +453,7 @@ func agyTerms(h *harnessCheck) {
 }
 
 // errText describes a probe that failed to run or exited non-zero.
-func errText(err error, res *service.Result) string {
+func errText(err error, res *execx.Result) string {
 	if err != nil {
 		return err.Error()
 	}

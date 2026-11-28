@@ -9,6 +9,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/lowaa/slop-factory/slop-bot/internal/execx"
+	"github.com/lowaa/slop-factory/slop-bot/internal/platform"
 	"github.com/lowaa/slop-factory/slop-bot/internal/service"
 )
 
@@ -16,7 +18,11 @@ import (
 // a home with a space, %, $ and XML specials resolves to the same paths.
 func TestServicePathsReadBackWhatInstallWrote(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []struct{ name, goos, home string }{
+	for _, tc := range []struct {
+		name string
+		goos platform.OS
+		home string
+	}{
 		{"systemd", "linux", ""},
 		{"systemd_awkward", "linux", awkwardHome},
 		{"launchd", "darwin", ""},
@@ -41,7 +47,7 @@ func TestServicePathsReadBackWhatInstallWrote(t *testing.T) {
 
 func TestServicePathsBeforeInstallIsNotInstalled(t *testing.T) {
 	t.Parallel()
-	for _, goos := range []string{"linux", "darwin"} {
+	for _, goos := range []platform.OS{platform.Linux, platform.Darwin} {
 		f := newFixture(t, &fixtureOpts{goos: goos})
 		_, err := service.ServicePaths(f.mgr)
 		assert.ErrorIs(t, err, service.ErrNotInstalled, goos)
@@ -85,12 +91,12 @@ func TestSystemdPreflight(t *testing.T) {
 	require.NoError(t, f.mgr.Preflight(context.Background()))
 	assert.Equal(t, []string{"systemctl --user show-environment"}, f.runner.Calls(), "it changes nothing")
 
-	f.runner.Answer("systemctl --user show-environment", &service.Result{ExitCode: 1, Stderr: "Failed to connect to bus"})
+	f.runner.Answer("systemctl --user show-environment", &execx.Result{ExitCode: 1, Stderr: "Failed to connect to bus"})
 	err := f.mgr.Preflight(context.Background())
 	require.ErrorIs(t, err, service.ErrNoServiceManager)
 	assert.Contains(t, err.Error(), "Failed to connect to bus")
 
-	f.runner.Answer("systemctl --user show-environment", &service.Result{Stdout: "XDG_CONFIG_HOME=/elsewhere\n"})
+	f.runner.Answer("systemctl --user show-environment", &execx.Result{Stdout: "XDG_CONFIG_HOME=/elsewhere\n"})
 	err = f.mgr.Preflight(context.Background())
 	require.Error(t, err)
 	assert.False(t, errors.Is(err, service.ErrNoServiceManager), "the manager answered")
@@ -103,7 +109,7 @@ func TestLaunchdPreflight(t *testing.T) {
 	require.NoError(t, f.mgr.Preflight(context.Background()))
 	assert.Equal(t, []string{"launchctl print gui/1000"}, f.runner.Calls())
 
-	f.runner.Answer("launchctl print gui/1000", &service.Result{ExitCode: 113, Stderr: "Could not find domain"})
+	f.runner.Answer("launchctl print gui/1000", &execx.Result{ExitCode: 113, Stderr: "Could not find domain"})
 	err := f.mgr.Preflight(context.Background())
 	require.ErrorIs(t, err, service.ErrNoServiceManager)
 	assert.Contains(t, err.Error(), "logged in at the Mac")

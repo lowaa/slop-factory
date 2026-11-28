@@ -53,7 +53,7 @@ func (a *app) serviceManager(cmd *cobra.Command, binary string) (service.Manager
 func (a *app) newManager(p *paths.Paths, binary, configFile string, logs io.Writer) (service.Manager, error) {
 	path, _ := a.deps.Env.Lookup("PATH")
 	return service.New(&service.Options{
-		Paths: p, Home: a.deps.Env.Home, UID: a.deps.Env.UID, GOOS: a.deps.Env.GOOS,
+		Paths: p, Home: a.deps.Env.Home, UID: a.deps.Env.UID, OS: a.deps.Env.OS,
 		Binary: binary, PATH: path, ConfigFile: configFile,
 		Runner: a.deps.ServiceRunner,
 		Logger: slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelWarn})),

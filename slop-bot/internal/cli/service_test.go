@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/service"
+	"github.com/lowaa/slop-factory/slop-bot/internal/execx"
 	"github.com/lowaa/slop-factory/slop-bot/internal/service/servicetest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/testexec"
 )
@@ -43,7 +43,7 @@ func standInBinary(t *testing.T, path string) string {
 func TestServiceInstallPrintsTheUnitAndItsEnvironment(t *testing.T) {
 	t.Parallel()
 	h, runner := newServiceHarness(t)
-	runner.Answer("loginctl show-user "+strconv.Itoa(h.deps.Env.UID)+" -p Linger", &service.Result{Stdout: "Linger=no\n"})
+	runner.Answer("loginctl show-user "+strconv.Itoa(h.deps.Env.UID)+" -p Linger", &execx.Result{Stdout: "Linger=no\n"})
 
 	require.Equal(t, 0, h.run(t, "service", "install"), h.err.String())
 	out := h.out.String()
@@ -105,8 +105,8 @@ func TestServiceRoundTrip(t *testing.T) {
 	t.Parallel()
 	h, runner := newServiceHarness(t)
 	require.Equal(t, 0, h.run(t, "service", "install"), h.err.String())
-	runner.Answer("systemctl --user is-active slop-bot.service", &service.Result{Stdout: "active\n"})
-	runner.Answer("systemctl --user is-enabled slop-bot.service", &service.Result{Stdout: "enabled\n"})
+	runner.Answer("systemctl --user is-active slop-bot.service", &execx.Result{Stdout: "active\n"})
+	runner.Answer("systemctl --user is-enabled slop-bot.service", &execx.Result{Stdout: "enabled\n"})
 
 	require.Equal(t, 0, h.run(t, "service", "status"), h.err.String())
 	assert.Regexp(t, `installed\s+yes`, h.out.String())

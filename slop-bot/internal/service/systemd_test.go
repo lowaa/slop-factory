@@ -11,6 +11,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/lowaa/slop-factory/slop-bot/internal/execx"
+	"github.com/lowaa/slop-factory/slop-bot/internal/platform"
 	"github.com/lowaa/slop-factory/slop-bot/internal/service"
 )
 
@@ -19,7 +21,7 @@ const lingerCmd = "loginctl show-user 1000 -p Linger"
 func TestSystemdInstallWritesTheUnitAndRestartsIt(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, &fixtureOpts{goos: "linux"})
-	f.runner.Answer(lingerCmd, &service.Result{Stdout: "Linger=no\n"})
+	f.runner.Answer(lingerCmd, &execx.Result{Stdout: "Linger=no\n"})
 
 	res, err := f.mgr.Install(context.Background())
 	require.NoError(t, err)
@@ -48,7 +50,7 @@ func TestSystemdInstallUsesTheResolvedConfigHome(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, &fixtureOpts{goos: "linux", vars: map[string]string{"XDG_CONFIG_HOME": "~/cfg"}})
 	f.runner.Answer("systemctl --user show-environment",
-		&service.Result{Stdout: "HOME=" + f.home + "\nXDG_CONFIG_HOME=" + filepath.Join(f.home, "cfg") + "\n"})
+		&execx.Result{Stdout: "HOME=" + f.home + "\nXDG_CONFIG_HOME=" + filepath.Join(f.home, "cfg") + "\n"})
 	res, err := f.mgr.Install(context.Background())
 	require.NoError(t, err)
 	assert.Equal(t, filepath.Join(f.home, "cfg", "systemd", "user", "slop-bot.service"), res.UnitPath)
@@ -105,7 +107,7 @@ func TestSystemdInstallReportsAFailingSystemctl(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, &fixtureOpts{goos: "linux"})
 	f.runner.Answer("systemctl --user daemon-reload",
-		&service.Result{ExitCode: 1, Stderr: "Failed to connect to bus: No medium found\n"})
+		&execx.Result{ExitCode: 1, Stderr: "Failed to connect to bus: No medium found\n"})
 	_, err := f.mgr.Install(context.Background())
 	require.ErrorContains(t, err, "Failed to connect to bus")
 	assert.Equal(t, []string{"systemctl --user show-environment", "systemctl --user daemon-reload"}, f.runner.Calls(),
@@ -149,29 +151,29 @@ func TestSystemdStatus(t *testing.T) {
 	cases := []struct {
 		name            string
 		install         bool
-		active, enabled *service.Result
-		linger          *service.Result
+		active, enabled *execx.Result
+		linger          *execx.Result
 		want            service.Status
 	}{
 		{
 			name: "running", install: true,
-			active:  &service.Result{Stdout: "active\n"},
-			enabled: &service.Result{Stdout: "enabled\n"},
-			linger:  &service.Result{Stdout: "Linger=yes\n"},
+			active:  &execx.Result{Stdout: "active\n"},
+			enabled: &execx.Result{Stdout: "enabled\n"},
+			linger:  &execx.Result{Stdout: "Linger=yes\n"},
 			want:    service.Status{Installed: true, Enabled: true, Running: true, State: "active", Linger: service.LingerOn},
 		},
 		{
 			name: "failed", install: true,
-			active:  &service.Result{Stdout: "failed\n", ExitCode: 3},
-			enabled: &service.Result{Stdout: "enabled\n"},
-			linger:  &service.Result{Stdout: "Linger=no\n"},
+			active:  &execx.Result{Stdout: "failed\n", ExitCode: 3},
+			enabled: &execx.Result{Stdout: "enabled\n"},
+			linger:  &execx.Result{Stdout: "Linger=no\n"},
 			want:    service.Status{Installed: true, Enabled: true, State: "failed", Linger: service.LingerOff},
 		},
 		{
 			name:    "not installed",
-			active:  &service.Result{Stdout: "inactive\n", ExitCode: 3},
-			enabled: &service.Result{Stdout: "not-found\n", ExitCode: 4},
-			linger:  &service.Result{ExitCode: 1, Stderr: "Failed to get user: no such user"},
+			active:  &execx.Result{Stdout: "inactive\n", ExitCode: 3},
+			enabled: &execx.Result{Stdout: "not-found\n", ExitCode: 4},
+			linger:  &execx.Result{ExitCode: 1, Stderr: "Failed to get user: no such user"},
 			want:    service.Status{State: "not installed", Linger: service.LingerUnknown},
 		},
 	}
@@ -198,7 +200,7 @@ func TestSystemdStatusReportsSystemctlItselfFailing(t *testing.T) {
 	t.Parallel()
 	f := newInstalledFixture(t)
 	f.runner.Answer("systemctl --user is-active slop-bot.service",
-		&service.Result{ExitCode: 1, Stderr: "Failed to connect to bus"})
+		&execx.Result{ExitCode: 1, Stderr: "Failed to connect to bus"})
 	_, err := f.mgr.Status(context.Background())
 	require.ErrorContains(t, err, "Failed to connect to bus")
 }
@@ -224,7 +226,7 @@ func TestSystemdInstallRefusesAConfigHomeTheManagerDoesNotRead(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, &fixtureOpts{goos: "linux", vars: map[string]string{"XDG_CONFIG_HOME": "~/cfg"}})
 	// The user manager has no XDG_CONFIG_HOME, so it reads ~/.config.
-	f.runner.Answer("systemctl --user show-environment", &service.Result{Stdout: "HOME=" + f.home + "\n"})
+	f.runner.Answer("systemctl --user show-environment", &execx.Result{Stdout: "HOME=" + f.home + "\n"})
 	_, err := f.mgr.Install(context.Background())
 	require.ErrorContains(t, err, "import-environment")
 	assert.NoFileExists(t, f.mgr.UnitPath())
@@ -273,4 +275,12 @@ func envNames(env []service.EnvVar) []string {
 		out = append(out, e.Name)
 	}
 	return out
+}
+
+// The expected runtime dir is where the daemon will put its socket, so it
+// is what the CLI has to resolve too.
+func TestSystemdExpectsLogindsRuntimeDirWhateverTheShellSays(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, &fixtureOpts{goos: platform.Linux, vars: map[string]string{"XDG_RUNTIME_DIR": "/tmp/elsewhere"}})
+	assert.Equal(t, "/run/user/1000/slop-bot", f.mgr.ExpectedRuntimeDir())
 }

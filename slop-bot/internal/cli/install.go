@@ -16,6 +16,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/sessionhost"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
+	"github.com/lowaa/slop-factory/slop-bot/internal/platform"
 	"github.com/lowaa/slop-factory/slop-bot/internal/service"
 	"github.com/lowaa/slop-factory/slop-bot/internal/setup"
 )
@@ -94,8 +95,9 @@ func (a *app) install(cmd *cobra.Command, f *installFlags) error {
 	if svc, err := service.ServicePaths(m); err == nil {
 		sum.serviceSocket = svc.Socket()
 	}
+	sum.runtimeDir = m.ExpectedRuntimeDir()
 	out.printf("\n")
-	sum.write(out, a.deps.Env.GOOS)
+	sum.write(out, a.deps.Env.OS)
 	return out.err
 }
 
@@ -152,14 +154,16 @@ type installSummary struct {
 	configFile string
 	// configFlag means install ran with --config, which a re-run must
 	// repeat or the service goes back to the default config.
-	configFlag      bool
-	serviceSocket   string
+	configFlag    bool
+	serviceSocket string
+	// runtimeDir is where the service's daemon will find its runtime dir.
+	runtimeDir      string
 	configWritten   bool
 	briefingWritten bool
 	installed       *service.Installed
 }
 
-func (s *installSummary) write(out *errWriter, goos string) {
+func (s *installSummary) write(out *errWriter, goos platform.OS) {
 	out.printf("slop-bot is installed. Where things are:\n")
 	cfgNote := written(s.configWritten, "a commented default", "yours, kept")
 	var briefing []string
@@ -190,8 +194,8 @@ func (s *installSummary) write(out *errWriter, goos string) {
 		xdg = append(xdg, []string{d.Var, how, filepath.Dir(d.Path)})
 	}
 	writeTable(out, xdg)
-	if goos == "linux" {
-		out.printf("  (systemd gives the service its own XDG_RUNTIME_DIR, /run/user/<uid>)\n")
+	if goos.HasSystemd() {
+		out.printf("  (systemd gives the service its own XDG_RUNTIME_DIR, %s)\n", filepath.Dir(s.runtimeDir))
 	}
 	if line := lingerLine(s.installed.Linger); line != "" {
 		out.printf("\n%s\n", line)
@@ -206,7 +210,7 @@ func (s *installSummary) write(out *errWriter, goos string) {
 	out.printf("\nIf these don't suit:\n")
 	out.printf("  - to move a location, export its XDG_* variable in your shell profile and re-run `%s`:\n"+
 		"    the service takes its paths from the shell that installs it", rerun)
-	if goos == "linux" {
+	if goos.HasSystemd() {
 		out.printf(" (all but XDG_RUNTIME_DIR, which systemd sets)")
 	}
 	out.printf("\n  - edit the config (repos, harnesses, workspace_dir) and the briefing, then run `slop-bot doctor`;\n"+

@@ -64,7 +64,7 @@ func newHarness(t *testing.T) *harness {
 		Stdout: h.out, Stderr: h.err,
 		Env: &paths.Env{
 			Lookup: func(k string) (string, bool) { v, ok := vars[k]; return v, ok },
-			Home:   home, UID: os.Getuid(), GOOS: "linux",
+			Home:   home, UID: os.Getuid(), OS: "linux",
 		},
 	}
 	// Never a real harness in tests: tickets these tests assign get a fake

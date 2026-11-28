@@ -4,11 +4,8 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strconv"
-	"syscall"
 	"testing"
 	"time"
 
@@ -16,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/daemon"
+	"github.com/lowaa/slop-factory/slop-bot/internal/platform"
 	"github.com/lowaa/slop-factory/slop-bot/internal/service"
 	"github.com/lowaa/slop-factory/slop-bot/internal/service/servicetest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/shutdown"
@@ -25,14 +23,14 @@ func TestNewRefusesAnUnsupportedOS(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, &fixtureOpts{goos: "linux"})
 	opts := *f.opts
-	opts.GOOS = "windows"
+	opts.OS = "windows"
 	_, err := service.New(&opts)
 	require.ErrorIs(t, err, service.ErrUnsupported)
 }
 
 func TestNewNeedsItsDependencies(t *testing.T) {
 	t.Parallel()
-	_, err := service.New(&service.Options{GOOS: "linux", Runner: servicetest.NewRunner(), Logger: slog.New(slog.DiscardHandler)})
+	_, err := service.New(&service.Options{OS: "linux", Runner: servicetest.NewRunner(), Logger: slog.New(slog.DiscardHandler)})
 	require.Error(t, err)
 }
 
@@ -43,9 +41,9 @@ func TestTheServiceOutwaitsTheDaemonsWholeStop(t *testing.T) {
 	t.Parallel()
 	assert.Greater(t, service.StopTimeout, shutdown.Worst)
 	assert.Equal(t, daemon.StopTimeout, shutdown.Drain, "the daemon's drain is the budget's")
-	for goos, setting := range map[string]*regexp.Regexp{
-		"linux":  regexp.MustCompile(`(?m)^TimeoutStopSec=(\d+)s$`),
-		"darwin": regexp.MustCompile(`<key>ExitTimeOut</key>\s*<integer>(\d+)</integer>`),
+	for goos, setting := range map[platform.OS]*regexp.Regexp{
+		platform.Linux:  regexp.MustCompile(`(?m)^TimeoutStopSec=(\d+)s$`),
+		platform.Darwin: regexp.MustCompile(`<key>ExitTimeOut</key>\s*<integer>(\d+)</integer>`),
 	} {
 		f := newFixture(t, &fixtureOpts{goos: goos})
 		_, err := f.mgr.Install(context.Background())
@@ -85,35 +83,4 @@ func TestBinaryFinderPrefersThePATHNameForTheSameFile(t *testing.T) {
 			assert.Equal(t, tc.want, got)
 		})
 	}
-}
-
-func TestExecRunnerReportsExitCodesAsResults(t *testing.T) {
-	t.Parallel()
-	res, err := service.ExecRunner{}.Run(context.Background(), "sh", "-c", "echo out; echo err >&2; exit 3")
-	require.NoError(t, err)
-	assert.Equal(t, &service.Result{Stdout: "out\n", Stderr: "err\n", ExitCode: 3}, res)
-
-	_, err = service.ExecRunner{}.Run(context.Background(), "slop-bot-no-such-command")
-	require.Error(t, err)
-}
-
-// A command killed by cancellation mid-run exits -1, which must not come
-// back as a Result a caller would read as a state. The fifo tells the test
-// the command is running before it cancels.
-func TestExecRunnerReportsCancellationAsAnError(t *testing.T) {
-	t.Parallel()
-	fifo := filepath.Join(t.TempDir(), "started")
-	require.NoError(t, syscall.Mkfifo(fifo, 0o600))
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go func() {
-		f, err := os.Open(fifo) // #nosec G304 -- the test's own fifo
-		if err == nil {
-			_, _ = f.Read(make([]byte, 1))
-			_ = f.Close()
-		}
-		cancel()
-	}()
-	_, err := service.ExecRunner{}.Run(ctx, "sh", "-c", `echo x > "$0"; exec sleep 1000`, fifo)
-	require.ErrorIs(t, err, context.Canceled)
 }
