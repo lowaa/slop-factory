@@ -1,0 +1,49 @@
+package fake
+
+import (
+	"os"
+	"path/filepath"
+	"strconv"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// What a killed test binary left behind goes with the next run; what a
+// running one holds, and what isn't ours to judge, stays.
+func TestSweepRemovesOnlyTheDirectoriesOfProcessesThatAreGone(t *testing.T) {
+	t.Parallel()
+	parent := t.TempDir()
+	const self, live, dead = 100, 200, 300
+	for _, pid := range []int{self, live, dead} {
+		require.NoError(t, os.MkdirAll(filepath.Join(parent, strconv.Itoa(pid), "c123"), 0o700))
+	}
+	stranger := filepath.Join(parent, "not-a-pid")
+	require.NoError(t, os.Mkdir(stranger, 0o700))
+
+	sweepSocketRoots(parent, self, func(pid int) bool { return pid == live })
+
+	assert.DirExists(t, filepath.Join(parent, "100"), "our own")
+	assert.DirExists(t, filepath.Join(parent, "200"), "a live process's")
+	assert.DirExists(t, stranger, "not named for a process")
+	assert.NoDirExists(t, filepath.Join(parent, "300"), "a dead process's, with what it held")
+}
+
+func TestOurOwnProcessExistsAndAnImpossiblePidDoesNot(t *testing.T) {
+	t.Parallel()
+	assert.True(t, processExists(os.Getpid()))
+	assert.False(t, processExists(1<<30), "past any pid_max")
+}
+
+func TestAControllersSocketIsUnderTheProcessRootAndGoesOnClose(t *testing.T) {
+	t.Parallel()
+	c, err := NewController()
+	require.NoError(t, err)
+	root, err := socketRoot()
+	require.NoError(t, err)
+	assert.Equal(t, root, filepath.Dir(c.dir))
+	assert.Equal(t, strconv.Itoa(os.Getpid()), filepath.Base(root))
+	require.NoError(t, c.Close())
+	assert.NoDirExists(t, c.dir)
+}
