@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
+	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex/sqlitextest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/tickets"
 )
 
@@ -61,7 +62,7 @@ func TestDatabaseFailuresAreWrappedWithTheirStep(t *testing.T) {
 			ctx := context.Background()
 			_, err := s.Create(ctx, user, &tickets.NewTicket{Title: "x"})
 			require.NoError(t, err)
-			_, err = s.DB().ExecContext(ctx, tc.breakDB)
+			err = sqlitextest.Exec(t, s.DB(), tc.breakDB)
 			require.NoError(t, err)
 
 			err = tc.call(ctx, s)
@@ -80,7 +81,7 @@ func TestUpdateReportsAFailedTicketWrite(t *testing.T) {
 	user := ident.UserPrincipal()
 	_, err := s.Create(ctx, user, &tickets.NewTicket{Title: "x"})
 	require.NoError(t, err)
-	_, err = s.DB().ExecContext(ctx, `CREATE TRIGGER no_ticket_updates BEFORE UPDATE ON tickets
+	err = sqlitextest.Exec(t, s.DB(), `CREATE TRIGGER no_ticket_updates BEFORE UPDATE ON tickets
 		BEGIN SELECT RAISE(ABORT, 'ticket updates refused'); END`)
 	require.NoError(t, err)
 

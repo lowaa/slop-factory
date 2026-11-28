@@ -45,6 +45,14 @@ var (
 	ErrEnded = errors.New("state: agent has ended")
 	// ErrClosed is returned by a follower whose EventLog was closed.
 	ErrClosed = errors.New("state: closed")
+	// ErrCursorPruned is a read of the event log from a cursor that pruning
+	// has passed: events after it are gone, so carrying on would skip them
+	// without a word. The follower starts again from Latest.
+	ErrCursorPruned = errors.New("state: events after the cursor were pruned")
+	// ErrInvalidTransition is a state change the store refuses whatever
+	// the agent's current state: an unknown target, or a flag that doesn't
+	// go with it.
+	ErrInvalidTransition = errors.New("state: invalid transition")
 )
 
 // Options configures Open.
@@ -90,16 +98,17 @@ func Open(ctx context.Context, opts *Options) (*State, error) {
 // New returns the stores over db, which must hold state.db's migrations.
 // The caller keeps ownership of db; Close still ends the event followers.
 func New(db *sqlitex.DB, clk clock.Clock) *State {
+	events := newEvents(db, clk)
 	return &State{
-		Agents:      &Agents{db: db, clock: clk},
+		Agents:      &Agents{db: db, clock: clk, events: events},
 		Messages:    &Messages{db: db, clock: clk},
-		Events:      newEvents(db, clk),
+		Events:      events,
 		Queue:       &Queue{db: db, clock: clk},
 		Cursors:     &Cursors{db: db, clock: clk},
 		Transcripts: &Transcripts{db: db, clock: clk},
 		Settings:    &Settings{db: db, clock: clk},
 		MergeGrants: &MergeGrants{db: db, clock: clk},
-		Pruner:      &Pruner{db: db},
+		Pruner:      &Pruner{db: db, chunk: pruneChunk},
 	}
 }
 
@@ -116,19 +125,9 @@ func (s *State) Close() error {
 	return nil
 }
 
-// Times are stored as unix milliseconds; see the migration for why.
-func toMillis(t time.Time) int64 { return t.UnixMilli() }
-
-func fromMillis(ms int64) time.Time { return time.UnixMilli(ms).UTC() }
-
-func fromMillisPtr(ms *int64) *time.Time {
-	if ms == nil {
-		return nil
-	}
-	t := fromMillis(*ms)
-	return &t
-}
+// ms is state.db's time codec; see the first migration for why integers.
+var ms = sqlitex.Millis
 
 // now is the clock's time at the precision it is stored at, so what a write
 // returns equals what a later read returns.
-func now(clk clock.Clock) time.Time { return fromMillis(toMillis(clk.Now())) }
+func now(clk clock.Clock) time.Time { return ms.Round(clk.Now()) }

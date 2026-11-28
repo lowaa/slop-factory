@@ -98,13 +98,15 @@ func TestACancelledCheckIsNotABrokenWorktree(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "a")
 	wt := f.create("42", []string{"a"}, "a")[0]
+	op, err := f.m.op(context.Background(), wt.RepoPath)
+	require.NoError(t, err)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	err := f.m.checkWorktree(ctx, wt.RepoPath, wt.Path)
+	err = op.checkWorktree(ctx, wt.Path)
 	require.ErrorIs(t, err, context.Canceled)
 	assert.NotErrorIs(t, err, ErrBroken)
-	require.Error(t, f.m.forceRemove(ctx, wt.RepoPath, wt.Path))
+	require.Error(t, f.m.forceRemove(ctx, op, wt.Path))
 	assert.True(t, onDisk(t, wt.Path))
 }
 

@@ -88,6 +88,9 @@ type Manager struct {
 	logger    *slog.Logger
 	// locks holds a repoLock per repo, keyed on its common git dir.
 	locks sync.Map
+	// beforeRecheck, set only by tests, runs between Cleanup's unlocked
+	// checks and its re-check under the lock.
+	beforeRecheck func()
 }
 
 // NewManager makes the workspace dir if need be.
@@ -136,7 +139,7 @@ func (m *Manager) Create(ctx context.Context, ticket ident.TicketID, repos []str
 	}
 	out := make([]*Worktree, 0, len(refs))
 	for _, r := range refs {
-		wt, made, err := m.ensureLocked(ctx, ticket, r)
+		wt, made, err := m.ensure(ctx, ticket, r)
 		if err != nil {
 			if made != nil {
 				made.Primary = r.name == primary
@@ -205,76 +208,56 @@ func probeContext(ctx context.Context) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.WithoutCancel(ctx), probeTimeout)
 }
 
-// ensureLocked is ensure under the repo's lock. When ensure fails, it also
-// returns the worktree git made anyway, if any (a post-checkout hook can fail,
-// or the context expire, after the checkout is done), still under the lock so
-// the look doesn't race another ticket inside git.
-func (m *Manager) ensureLocked(ctx context.Context, ticket ident.TicketID, r repoRef) (*Worktree, *Worktree, error) {
-	unlock, err := m.lockRepo(ctx, r.path)
+// ensure makes or reuses the ticket's worktree of r. When it fails, it
+// also returns the worktree git made anyway, if any: a post-checkout hook
+// can fail, or the context expire, once the checkout is done.
+func (m *Manager) ensure(ctx context.Context, ticket ident.TicketID, r repoRef) (*Worktree, *Worktree, error) {
+	op, err := m.op(ctx, r.path)
 	if err != nil {
 		return nil, nil, err
 	}
-	defer unlock()
-	wt, attempted, err := m.ensure(ctx, ticket, r)
-	if err == nil {
-		return wt, nil, nil
-	}
-	if !attempted {
-		return nil, nil, err
-	}
-	pctx, cancel := probeContext(ctx)
-	defer cancel()
-	path := m.path(ticket, r.name)
-	reg, regErr := m.registration(pctx, r.path, path)
-	if regErr != nil || reg == nil {
-		return nil, nil, err
-	}
-	return nil, &Worktree{Ticket: ticket, Repo: r.name, RepoPath: r.path, Path: path, Branch: reg.branch}, err
-}
-
-// ensure makes or reuses wt. attempted reports whether it got as far as
-// asking git to make a worktree, so a failure may have left one behind.
-func (m *Manager) ensure(ctx context.Context, ticket ident.TicketID, r repoRef) (*Worktree, bool, error) {
 	wt := &Worktree{Ticket: ticket, Repo: r.name, RepoPath: r.path, Path: m.path(ticket, r.name)}
-	reg, err := m.registration(ctx, r.path, wt.Path)
+	reg, err := op.registration(ctx, wt.Path)
 	if err != nil {
-		return nil, false, err
+		return nil, nil, err
 	}
 	present, err := exists(wt.Path)
 	if err != nil {
-		return nil, false, err
+		return nil, nil, err
 	}
-	switch {
-	case reg != nil && reg.locked && reg.lockReason == lockInitializing:
-		return nil, false, fmt.Errorf("%w: %s: an earlier `git worktree add` was interrupted; "+
+	switch classify(reg, present) {
+	case initializing:
+		return nil, nil, fmt.Errorf("%w: %s: an earlier `git worktree add` was interrupted; "+
 			"remove it by hand: `git -C %s worktree unlock %s && git -C %s worktree remove --force --force %s`",
 			ErrBroken, wt.Path, r.path, wt.Path, r.path, wt.Path)
-	case reg != nil && present:
-		if err := m.checkWorktree(ctx, r.path, wt.Path); err != nil {
-			return nil, false, err
+	case populating:
+		// An earlier Create stopped between the add and the end of its
+		// checkout; it never returned the worktree, so nobody has used it.
+		wt.Branch = reg.branch
+		return m.finishAdd(ctx, op, wt)
+	case working:
+		if err := op.checkWorktree(ctx, wt.Path); err != nil {
+			return nil, nil, err
 		}
 		wt.Branch = reg.branch
 		m.logger.Info("reusing worktree", "ticket", ticket, "repo", r.name, "path", wt.Path, "branch", wt.Branch)
-		return wt, false, nil
-	case reg != nil && reg.locked:
-		// Locked and missing is git's way of saying "on storage that isn't
-		// mounted": it may come back, so it isn't stale.
-		return nil, false, fmt.Errorf("%w: %s is locked (%s) but missing; remount it, or drop its registration by hand: "+
+		return wt, nil, nil
+	case lockedMissing:
+		return nil, nil, fmt.Errorf("%w: %s is locked (%s) but missing; remount it, or drop its registration by hand: "+
 			"`git -C %s worktree unlock %s && git -C %s worktree prune`",
 			ErrBroken, wt.Path, reg.lockReason, r.path, wt.Path, r.path)
-	case reg != nil:
-		return m.recover(ctx, wt, reg)
-	case present:
-		return nil, false, fmt.Errorf("%w: %s exists but isn't a worktree of %s", ErrCollision, wt.Path, r.path)
+	case missing:
+		return m.recover(ctx, op, wt, reg)
+	case foreign:
+		return nil, nil, fmt.Errorf("%w: %s exists but isn't a worktree of %s", ErrCollision, wt.Path, r.path)
 	}
 	if res, err := m.readResume(ticket, r.name); err != nil {
-		return nil, false, err
+		return nil, nil, err
 	} else if res != nil {
 		// An earlier recover dropped the registration but never re-added it.
-		return m.reAdd(ctx, wt, res)
+		return m.reAdd(ctx, op, wt, res)
 	}
-	wt, err = m.add(ctx, wt, BranchName(ticket, FirstBranch))
-	return wt, true, err
+	return m.add(ctx, op, wt, BranchName(ticket, FirstBranch))
 }
 
 // recover re-adds a worktree whose directory was deleted, on the branch it
@@ -282,79 +265,133 @@ func (m *Manager) ensure(ctx context.Context, ticket ident.TicketID, r repoRef) 
 // drop the stale registration first, and with it the only record of that
 // branch, so the branch (or detached HEAD) goes into a resume file before:
 // a failed or interrupted add is then retried on the same branch.
-func (m *Manager) recover(ctx context.Context, wt *Worktree, reg *registration) (*Worktree, bool, error) {
+func (m *Manager) recover(ctx context.Context, op *repoOp, wt *Worktree, reg *registration) (*Worktree, *Worktree, error) {
 	res := &resume{Branch: reg.branch}
 	if reg.detached {
 		if err := m.rescue(ctx, wt.RepoPath, wt.Ticket, reg.head); err != nil {
-			return nil, false, err
+			return nil, nil, err
 		}
 		res = &resume{Head: reg.head}
 	}
 	if err := m.writeResume(wt.Ticket, wt.Repo, res); err != nil {
-		return nil, false, err
+		return nil, nil, err
 	}
-	if err := m.saveAutostashes(ctx, wt.RepoPath, wt.Path); err != nil {
-		return nil, false, err
+	if err := m.saveAutostashes(ctx, op, wt.Path); err != nil {
+		return nil, nil, err
 	}
-	if err := m.unregister(ctx, wt.RepoPath, wt.Path); err != nil {
-		return nil, false, err
+	if err := op.unregister(ctx, wt.Path); err != nil {
+		return nil, nil, err
 	}
-	return m.reAdd(ctx, wt, res)
+	return m.reAdd(ctx, op, wt, res)
 }
 
 // reAdd adds wt back as res says it was, and drops the resume file once it's
 // there.
-func (m *Manager) reAdd(ctx context.Context, wt *Worktree, res *resume) (*Worktree, bool, error) {
-	var err error
+func (m *Manager) reAdd(ctx context.Context, op *repoOp, wt *Worktree, res *resume) (*Worktree, *Worktree, error) {
+	var (
+		got, made *Worktree
+		err       error
+	)
 	if res.Head != "" {
-		_, err = m.git.Run(ctx, wt.RepoPath, "worktree", "add", "--quiet", "--detach", wt.Path, res.Head)
-		if err == nil {
+		if _, err = op.admin(ctx, addArgs("--detach", wt.Path, res.Head)...); err == nil {
 			m.logger.Info("re-added worktree", "ticket", wt.Ticket, "repo", wt.Repo, "path", wt.Path, "head", res.Head)
+			got, made, err = m.finishAdd(ctx, op, wt)
 		}
 	} else {
 		branch := BranchName(wt.Ticket, FirstBranch)
 		if res.Branch != "" {
 			ok, existsErr := m.branchExists(ctx, wt.RepoPath, res.Branch)
 			if existsErr != nil {
-				return nil, false, existsErr
+				return nil, nil, existsErr
 			}
 			if ok {
 				branch = res.Branch
 			}
 		}
-		_, err = m.add(ctx, wt, branch)
+		got, made, err = m.add(ctx, op, wt, branch)
 	}
-	if err != nil {
-		return nil, true, err
+	if got != nil || made != nil {
+		m.dropResume(wt.Ticket, wt.Repo)
 	}
-	m.dropResume(wt.Ticket, wt.Repo)
-	return wt, true, nil
+	return got, made, err
+}
+
+// addArgs is `git worktree add` with no checkout, the worktree left locked
+// for finishAdd: the checkout runs the post-checkout hook, which can take
+// as long as it likes, and must not do so under the repo's lock.
+func addArgs(rest ...string) []string {
+	return append([]string{"worktree", "add", "--quiet", "--no-checkout", "--lock", "--reason", lockPopulating}, rest...)
 }
 
 // add makes the worktree on branch, cutting the branch from the default
 // branch if it doesn't exist yet.
-func (m *Manager) add(ctx context.Context, wt *Worktree, branch string) (*Worktree, error) {
+func (m *Manager) add(ctx context.Context, op *repoOp, wt *Worktree, branch string) (*Worktree, *Worktree, error) {
 	ok, err := m.branchExists(ctx, wt.RepoPath, branch)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if ok {
-		_, err = m.git.Run(ctx, wt.RepoPath, "worktree", "add", "--quiet", wt.Path, branch)
+		_, err = op.admin(ctx, addArgs(wt.Path, branch)...)
 	} else {
 		var base string
 		if base, err = m.base(ctx, wt.RepoPath); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		// --no-track: an upstream of origin/main would make the agent's
 		// plain `git push` aim at main.
-		_, err = m.git.Run(ctx, wt.RepoPath, "worktree", "add", "--quiet", "--no-track", "-b", branch, wt.Path, base)
+		_, err = op.admin(ctx, addArgs("--no-track", "-b", branch, wt.Path, base)...)
 	}
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	wt.Branch = branch
 	m.logger.Info("added worktree", "ticket", wt.Ticket, "repo", wt.Repo, "path", wt.Path, "branch", branch)
-	return wt, nil
+	return m.finishAdd(ctx, op, wt)
+}
+
+// finishAdd does what `git worktree add` would have done after making the
+// admin dir, outside the repo's lock: checks the worktree out (as git
+// does, with `reset --hard`), unlocks it, and runs post-checkout with the
+// arguments git gives it for a new worktree. A checkout that fails is
+// rolled back, so a half-made worktree is never handed out; once it is
+// checked out, a failure returns it as made. A worktree that has an index
+// is past its checkout, so a second call (after a crash) only finishes.
+func (m *Manager) finishAdd(ctx context.Context, op *repoOp, wt *Worktree) (*Worktree, *Worktree, error) {
+	out, err := m.git.Run(ctx, wt.Path, "rev-parse", "--path-format=absolute", "--git-path", "index", "HEAD")
+	if err != nil {
+		return nil, nil, m.rollBack(ctx, op, wt, err)
+	}
+	index, head, _ := strings.Cut(strings.TrimSpace(out), "\n")
+	checkedOut, err := exists(index)
+	if err != nil {
+		return nil, nil, m.rollBack(ctx, op, wt, err)
+	}
+	if !checkedOut {
+		if _, err := m.git.Run(ctx, wt.Path, "reset", "--hard", "--quiet", "--no-recurse-submodules"); err != nil {
+			return nil, nil, m.rollBack(ctx, op, wt, err)
+		}
+	}
+	if _, err := op.admin(ctx, "worktree", "unlock", wt.Path); err != nil {
+		return nil, wt, err
+	}
+	null := strings.Repeat("0", len(head))
+	if _, err := m.git.Run(ctx, wt.Path, "hook", "run", "--ignore-missing", "post-checkout", "--", null, head, "1"); err != nil {
+		return nil, wt, err
+	}
+	return wt, nil, nil
+}
+
+// rollBack removes a worktree whose checkout failed, which nobody has had.
+// It runs detached from ctx, which is often why the checkout failed; if it
+// fails too, the worktree stays locked as populating, and the next Create
+// of it finishes the job.
+func (m *Manager) rollBack(ctx context.Context, op *repoOp, wt *Worktree, cause error) error {
+	pctx, cancel := probeContext(ctx)
+	defer cancel()
+	if _, err := op.admin(pctx, "worktree", "remove", "--force", "--force", wt.Path); err != nil {
+		return errors.Join(cause, fmt.Errorf("worktree: removing the half-made %s: %w", wt.Path, err))
+	}
+	return cause
 }
 
 // NewBranch cuts a new branch, slop-bot/t<ticket>/<name>, in an existing
@@ -363,25 +400,25 @@ func (m *Manager) add(ctx context.Context, wt *Worktree, branch string) (*Worktr
 // Local changes carry over unless they conflict, in which case git refuses.
 // It refuses to leave a detached HEAD's commits on no branch. If git switched
 // but then failed (a post-checkout hook), the new Worktree comes back with
-// the error, since the branch now exists.
+// the error, since the branch now exists. It takes no repo lock: a switch
+// changes only its own worktree and a ref, which git locks itself.
 func (m *Manager) NewBranch(ctx context.Context, wt *Worktree, name string) (*Worktree, error) {
 	if err := m.owns(ctx, wt.Ticket, wt); err != nil {
 		return nil, err
 	}
-	unlock, err := m.lockRepo(ctx, wt.RepoPath)
-	if err != nil {
-		return nil, err
-	}
-	defer unlock()
 	if err := validLeaf(name); err != nil {
 		return nil, fmt.Errorf("worktree: %w", err)
+	}
+	op, err := m.op(ctx, wt.RepoPath)
+	if err != nil {
+		return nil, err
 	}
 	branch := BranchName(wt.Ticket, name)
 	if _, err := m.git.Run(ctx, wt.RepoPath, "check-ref-format", "--branch", branch); err != nil {
 		return nil, fmt.Errorf("worktree: %w: branch name %q: %w", ErrInvalidName, branch, err)
 	}
 	path := m.path(wt.Ticket, wt.Repo)
-	if err := m.checkWorktree(ctx, wt.RepoPath, path); err != nil {
+	if err := op.checkWorktree(ctx, path); err != nil {
 		return nil, fmt.Errorf("worktree: %w", err)
 	}
 	if err := m.refuseDetachedWork(ctx, path); err != nil {

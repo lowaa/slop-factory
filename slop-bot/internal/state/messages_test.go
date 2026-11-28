@@ -226,7 +226,7 @@ func TestAsksAndAnswers(t *testing.T) {
 	assert.Empty(t, mine)
 
 	var answeredBy []int64
-	require.NoError(t, f.db.NewRaw("SELECT answer_message_id FROM asks WHERE closed_at IS NOT NULL ORDER BY message_id").Scan(ctx, &answeredBy))
+	require.NoError(t, f.db.Reader().NewRaw("SELECT answer_message_id FROM asks WHERE closed_at IS NOT NULL ORDER BY message_id").Scan(ctx, &answeredBy))
 	assert.Equal(t, []int64{answer.ID, answer.ID}, answeredBy)
 
 	// The answer is delivered like any message.
@@ -327,7 +327,7 @@ func TestEndingAnAgentClosesItsAsks(t *testing.T) {
 			assert.Equal(t, "another agent's", open[0].Body)
 
 			var closed []int64
-			require.NoError(t, f.db.NewRaw(
+			require.NoError(t, f.db.Reader().NewRaw(
 				"SELECT closed_at FROM asks WHERE answer_message_id IS NULL AND closed_at IS NOT NULL").Scan(ctx, &closed))
 			assert.Equal(t, []int64{t0.Add(time.Minute).UnixMilli()}, closed, "closed unanswered, when it ended")
 		})

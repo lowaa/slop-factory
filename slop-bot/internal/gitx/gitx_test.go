@@ -68,14 +68,26 @@ func TestFailuresMapToSentinels(t *testing.T) {
 	_, err = g.Run(ctx, repo, "branch", "main")
 	require.ErrorIs(t, err, gitx.ErrBranchExists)
 
-	_, err = g.Run(ctx, repo, "rev-parse", "--verify", "nope")
-	require.ErrorIs(t, err, gitx.ErrUnknownRevision)
+	_, err = g.Run(ctx, repo, "config", "--local", "--remove-section", "branch.nope")
+	require.ErrorIs(t, err, gitx.ErrNoSuchSection)
+}
 
-	_, err = g.Run(ctx, repo, "worktree", "add", repo)
-	require.ErrorIs(t, err, gitx.ErrPathExists)
-
-	_, err = g.Run(ctx, repo, "worktree", "remove", t.TempDir())
-	require.ErrorIs(t, err, gitx.ErrNotAWorktree)
+// A hook's output is in git's stderr too. Only git's own fatal: and
+// error: lines say why git failed; a hook that happens to print one of
+// git's phrases mustn't make its failure read as that one.
+func TestHookOutputDoesNotClassifyAFailure(t *testing.T) {
+	t.Parallel()
+	g := gitxtest.New(t)
+	repo := initRepo(t, g)
+	testexec.WriteScript(t, filepath.Join(repo, ".git", "hooks", "pre-commit"),
+		"#!/bin/sh\necho \"a branch named x already exists; not a git repository; no such section\" >&2\nexit 1\n")
+	_, err := g.Run(context.Background(), repo, "commit", "-q", "--allow-empty", "-m", "x")
+	var ge *gitx.Error
+	require.ErrorAs(t, err, &ge)
+	assert.Contains(t, ge.Stderr, "a branch named x already exists")
+	for _, kind := range []error{gitx.ErrBranchExists, gitx.ErrNotARepo, gitx.ErrNoSuchSection} {
+		assert.NotErrorIs(t, err, kind)
+	}
 }
 
 func TestIsExit(t *testing.T) {
