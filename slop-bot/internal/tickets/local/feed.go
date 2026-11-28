@@ -170,7 +170,7 @@ func (s *System) PruneFeed(ctx context.Context, before time.Time) (int64, error)
 		err := s.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
 			res, err := tx.NewRaw(`DELETE FROM events WHERE seq IN (
 					SELECT seq FROM events WHERE at < ? AND seq <= ? AND seq < (SELECT max(seq) FROM events)
-					ORDER BY seq LIMIT ?)`, sqlitex.Nanos.Encode(before), taken, pruneChunk).Exec(ctx)
+					ORDER BY seq LIMIT ?)`, sqlitex.Nanos.Encode(before), taken, s.pruneChunk).Exec(ctx)
 			if err != nil {
 				return err
 			}
@@ -181,7 +181,7 @@ func (s *System) PruneFeed(ctx context.Context, before time.Time) (int64, error)
 			return total, fmt.Errorf("local: pruning the feed: %w", err)
 		}
 		total += n
-		if n < pruneChunk {
+		if n < int64(s.pruneChunk) {
 			return total, nil
 		}
 	}

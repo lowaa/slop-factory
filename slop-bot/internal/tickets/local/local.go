@@ -60,6 +60,9 @@ type System struct {
 	cfg   tickets.Config
 	wake  *sqlitex.Notifier
 	feed  *feed
+	// pruneChunk is how many events one PruneFeed transaction deletes;
+	// tests make it small.
+	pruneChunk int
 }
 
 var _ tickets.TicketingSystem = (*System)(nil)
@@ -73,7 +76,7 @@ func Open(ctx context.Context, opts *Options) (*System, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &System{db: db, log: opts.Logger, clock: opts.Clock, cfg: opts.Config, wake: sqlitex.NewNotifier()}
+	s := &System{db: db, log: opts.Logger, clock: opts.Clock, cfg: opts.Config, wake: sqlitex.NewNotifier(), pruneChunk: pruneChunk}
 	s.feed = newFeed(s)
 	return s, nil
 }

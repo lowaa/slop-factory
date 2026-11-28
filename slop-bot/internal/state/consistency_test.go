@@ -48,6 +48,24 @@ func TestATransitionsEventCommitsWithIt(t *testing.T) {
 	assert.Equal(t, state.EventType("agent.state"), evs[0].Type)
 }
 
+// An event that can't be appended fails the change it records: the two
+// commit together or not at all.
+func TestATransitionWhoseEventFailsIsNotMade(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := context.Background()
+	f.createAgent(t, "a1", "1")
+	_, err := f.Agents.SetState(ctx, &state.Transition{Agent: "a1", To: state.StateWorking,
+		Event: &state.NewEvent{Type: "agent.state", Payload: []byte("not json")}})
+	require.Error(t, err)
+	a, err := f.Agents.Get(ctx, "a1")
+	require.NoError(t, err)
+	assert.Equal(t, state.StateStarting, a.State)
+	hist, err := f.Agents.History(ctx, "a1")
+	require.NoError(t, err)
+	assert.Len(t, hist, 1)
+}
+
 // The event is appended in SetState's transaction, and followers are woken
 // once it commits.
 func TestATransitionsEventWakesFollowers(t *testing.T) {

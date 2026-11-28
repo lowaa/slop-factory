@@ -127,6 +127,28 @@ func TestPruneFeedKeepsTheNewestForACaughtUpConsumer(t *testing.T) {
 	require.NoError(t, s.Start(ctx, last))
 }
 
+// PruneFeed deletes in chunks until a chunk comes back short, however many
+// there are: a full chunk isn't the end.
+func TestPruneFeedCarriesOnPastAFullChunk(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	fake := clock.NewFake(t0)
+	b := &backend{path: t.TempDir() + "/tickets.db", clock: fake}
+	s := b.open(t)
+	local.SetPruneChunk(s, 2)
+	for _, title := range []string{"a", "b", "c", "d", "e"} {
+		_, err := s.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: title})
+		require.NoError(t, err)
+	}
+	require.NoError(t, s.Start(ctx, ""))
+	take(t, s, 5)
+	fake.Advance(time.Hour)
+
+	n, err := s.PruneFeed(ctx, fake.Now())
+	require.NoError(t, err)
+	assert.EqualValues(t, 4, n, "all but the newest, two at a time")
+}
+
 func TestPruneFeedKeepsEventsFromTheCutoffOn(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
