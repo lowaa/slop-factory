@@ -34,27 +34,23 @@ type tuiE2E struct {
 	host *sessionhost.Tmux
 }
 
-// e2eTUIHarness gives the fake's session the test's home and runtime dir,
-// as e2eHarness does, so its slop-bot calls and hooks reach this daemon.
-type e2eTUIHarness struct {
-	*fake.TUIHarness
-	h *harness
-}
-
-func (e *e2eTUIHarness) Start(ctx context.Context, ws *sbharness.Workspace, resume *sbharness.ConversationRef) (sbharness.Conversation, error) {
-	ws.Env[fakeReexec] = "1"
-	ws.Env["GORACE"] = "atexit_sleep_ms=0"
-	ws.Env["HOME"] = e.h.home
-	ws.Env["XDG_RUNTIME_DIR"] = e.h.runtime
-	return e.TUIHarness.Start(ctx, ws, resume)
-}
-
 // cliHub runs the daemon's hook command as the CLI: the session's
 // environment makes the test binary the fake, and this makes it slop-bot.
 type cliHub struct{ tuidriver.HookHub }
 
 func (c cliHub) Command(session string) []string {
 	return append([]string{"/usr/bin/env", fakeReexec + "=", cliReexec + "=1"}, c.HookHub.Command(session)...)
+}
+
+// e2eTUIHarness is e2eHarness for the fake's TUI.
+type e2eTUIHarness struct {
+	*fake.TUIHarness
+	h *harness
+}
+
+func (e *e2eTUIHarness) Start(ctx context.Context, ws *sbharness.Workspace, resume *sbharness.ConversationRef) (sbharness.Conversation, error) {
+	e.h.e2eEnv(ws.Env)
+	return e.TUIHarness.Start(ctx, ws, resume)
 }
 
 func newTUIE2E(t *testing.T) *tuiE2E {

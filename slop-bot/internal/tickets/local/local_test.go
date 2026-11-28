@@ -151,8 +151,19 @@ func TestCloseStopsARunningFeed(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, s.Start(ctx, ""))
 	require.NoError(t, s.Close())
-	for range s.Events() {
-		// Closed by Close, whatever it held.
+	closed := make(chan struct{})
+	go func() {
+		defer close(closed)
+		for range s.Events() {
+			// Closed by Close, whatever it held.
+		}
+	}()
+	// A safety net so a feed that never closes fails here, not at go test's
+	// own timeout; the wait is on the channel closing.
+	select {
+	case <-closed:
+	case <-time.After(20 * time.Second):
+		require.FailNow(t, "Close left the feed's events channel open")
 	}
 }
 

@@ -3,10 +3,12 @@ package sqlitex_test
 import (
 	"context"
 	"embed"
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"testing/fstest"
@@ -132,6 +134,22 @@ func TestConcurrentWriteTransactionsQueueRatherThanFail(t *testing.T) {
 	for _, err := range errs {
 		require.NoError(t, err)
 	}
+
+	// Each transaction counted the rows before its own insert, so they ran
+	// one after another exactly when the counts are 0..15 each once.
+	var names []string
+	require.NoError(t, db.Reader().NewRaw("SELECT name FROM widgets").Scan(ctx, &names))
+	require.Len(t, names, len(errs), "every writer's row is there")
+	want := make([]string, len(errs))
+	got := make([]string, len(names))
+	for i := range errs {
+		want[i] = fmt.Sprint(i)
+	}
+	for i, name := range names {
+		_, n, _ := strings.Cut(name, "-")
+		got[i] = n
+	}
+	assert.ElementsMatch(t, want, got, "each saw the rows of those before it, and none the same")
 }
 
 // A write transaction queues behind another here, rather than at SQLite's

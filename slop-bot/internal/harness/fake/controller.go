@@ -41,7 +41,11 @@ type Controller struct {
 // NewController listens on a fresh socket. Its path is short: socket paths
 // have a length limit that test temp dirs can exceed.
 func NewController() (*Controller, error) {
-	dir, err := os.MkdirTemp("", "fakectl")
+	root, err := socketRoot()
+	if err != nil {
+		return nil, err
+	}
+	dir, err := os.MkdirTemp(root, "c")
 	if err != nil {
 		return nil, err
 	}

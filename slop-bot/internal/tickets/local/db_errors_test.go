@@ -46,6 +46,14 @@ func TestDatabaseFailuresAreWrappedWithTheirStep(t *testing.T) {
 			"local: recording " + string(tickets.EventUpdated) + " event",
 		},
 		{
+			"commenting the urgent reason", `DROP TABLE comments`,
+			func(ctx context.Context, s tickets.TicketingSystem) error {
+				_, err := s.Update(ctx, user, "1", &tickets.TicketChange{Urgent: &tickets.UrgentChange{Urgent: true, Reason: "prod is down"}})
+				return err
+			},
+			"local: adding comment",
+		},
+		{
 			"checking an agent's ticket", `ALTER TABLE tickets RENAME TO tickets_gone`,
 			func(ctx context.Context, s tickets.TicketingSystem) error {
 				_, err := s.Update(ctx, ident.AgentPrincipal("a1", "1"), "1", &tickets.TicketChange{Title: ptr("renamed")})

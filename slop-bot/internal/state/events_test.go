@@ -85,9 +85,11 @@ func TestReadAfterDefaultsANonPositiveLimit(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
-	for i := range state.DefaultEventLimit + 1 {
-		f.appendEvent(t, fmt.Sprint("e", i))
-	}
+	// One transaction for the lot: a write each is seconds under -race.
+	require.NoError(t, f.exec(t,
+		`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
+		 INSERT INTO events (at, type, agent_id, ticket_id, payload) SELECT 0, 'e' || i, '', '', '{}' FROM n`,
+		state.DefaultEventLimit+1))
 	for _, limit := range []int{0, -1} {
 		evs, err := f.Events.ReadAfter(ctx, 0, limit)
 		require.NoError(t, err)
