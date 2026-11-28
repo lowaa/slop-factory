@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness/versions"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
 	"github.com/lowaa/slop-factory/slop-bot/internal/service"
 	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
@@ -132,23 +133,24 @@ func (d *Doctor) checkTmux(ctx context.Context, cfg *config.Config) {
 			d.forOS(pkg(name)))
 		return
 	}
-	d.checkVersion(ctx, &versionCheck{group: g, row: name, key: name, name: name, path: path, args: []string{"-V"}})
+	d.checkVersion(ctx, &versionCheck{group: g, row: name, tested: versions.Tmux, name: name, path: path, args: []string{"-V"}})
 }
 
 // versionCheck is one tool's version against the tested table.
 type versionCheck struct {
 	group, row string
-	// key is the tested table's entry; name is how the report names the tool.
-	key, name string
-	path      string
-	args      []string
+	// tested is the tool's tested range; name is how the report names it.
+	tested versions.Range
+	name   string
+	path   string
+	args   []string
 }
 
 // checkVersion warns outside the tested range; it never fails, because a
 // newer release usually works and the user may know it does.
 func (d *Doctor) checkVersion(ctx context.Context, c *versionCheck) {
 	v, ok := d.version(ctx, c.path, c.args...)
-	r := tested[c.key]
+	r := c.tested
 	switch {
 	case !ok:
 		d.add(c.group, c.row, Warn, fmt.Sprintf("couldn't read %s's version (`%s %s`)", c.name, filepath.Base(c.path),

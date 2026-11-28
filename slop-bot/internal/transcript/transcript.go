@@ -99,12 +99,6 @@ func ParseLines(p LineParser, data []byte) []Entry {
 	return out
 }
 
-// Provider is a harness that can read its own transcripts. It is apart from
-// harness.AIHarness, which stays about driving a conversation.
-type Provider interface {
-	Transcripts() Reader
-}
-
 // ErrNotFound is a conversation with no transcript to read.
 var ErrNotFound = errors.New("transcript: not found")
 
@@ -221,10 +215,13 @@ func Render(w io.Writer, e *Entry) error {
 // path or glob: harness ids are UUIDs or similar, never paths.
 var validID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*$`)
 
+// ValidID reports whether id is safe to use as a path component or glob.
+func ValidID(id string) bool { return validID.MatchString(id) }
+
 // Find is the newest file matching pattern, where id has been checked to
 // be safe to substitute into it; ErrNotFound when none matches.
 func Find(id string, pattern func(id string) string) (string, error) {
-	if !validID.MatchString(id) {
+	if !ValidID(id) {
 		return "", fmt.Errorf("transcript: %q isn't a conversation id", id)
 	}
 	matches, err := filepath.Glob(pattern(id))

@@ -1,6 +1,8 @@
 package agents_test
 
 import (
+	"context"
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -8,6 +10,7 @@ import (
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/tickets"
@@ -101,4 +104,25 @@ func TestAnInProgressAgentGivenUpOnLeavesItsTicket(t *testing.T) {
 	assert.Contains(t, payloadOf[api.UserToldPayload](t, told).Body, "--status open")
 	assert.Equal(t, tickets.StatusInProgress, f.ticket(tk.ID).Status)
 	f.noLiveAgent(tk.ID)
+}
+
+// A conversation its harness has no record of (harness.ErrConversationGone,
+// which Codex's and pi's resume errors wrap) is given up on as gone, not as
+// a harness that failed to start.
+func TestAGoneConversationIsGivenUpOnAsGone(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "")
+	s, a := f.working("t")
+	f.hooks.set(func(h *harnessHooks) {
+		h.start = func(_ context.Context, _ *harness.Workspace, resume *harness.ConversationRef) error {
+			if resume == nil {
+				return nil
+			}
+			return fmt.Errorf("fake: no session %s: %w", resume.ID, harness.ErrConversationGone)
+		}
+	})
+	f.do(s, fake.Command{Cmd: fake.CmdExit, Code: 3})
+	released := f.await(agents.EventReleased, func(e *state.Event) bool { return e.Agent == a.ID })
+	assert.Contains(t, reason(released), "its conversation is gone, so it couldn't be resumed")
+	assert.Contains(t, reason(released), "fake: no session")
 }

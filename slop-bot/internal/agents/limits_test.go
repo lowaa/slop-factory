@@ -72,7 +72,7 @@ func TestAHarnessAtItsLimitHoldsNewAgentsUntilItsWindowResets(t *testing.T) {
 	resets := t0.Add(time.Hour)
 	f.reportLimit(97, resets)
 	assert.Equal(t, []agents.HarnessLimit{{
-		Harness: config.ClaudeCode, UsedPercent: 97, ResetsAt: resets, ReportedAt: t0, Threshold: config.DefaultLimitThreshold, Held: true,
+		Harness: "claude-code", UsedPercent: 97, ResetsAt: resets, ReportedAt: t0, Threshold: config.DefaultLimitThreshold, Held: true,
 	}}, f.mgr.Limits())
 
 	// The reporter is quiet, so its timers are settled.
@@ -153,7 +153,7 @@ func TestALowerReportReleasesTheHold(t *testing.T) {
 
 func TestOnlyABlankUnstartedTicketFallsBackToAnotherHarness(t *testing.T) {
 	t.Parallel()
-	f := newFixtureFor(t, "harnesses: {claude-code: {}, codex: {}}\n", []string{config.ClaudeCode, config.Codex})
+	f := newFixtureFor(t, "harnesses: {claude-code: {}, codex: {}}\n", []string{"claude-code", "codex"})
 	f.reportLimit(99, t0.Add(time.Hour))
 	ctx := context.Background()
 
@@ -161,11 +161,11 @@ func TestOnlyABlankUnstartedTicketFallsBackToAnotherHarness(t *testing.T) {
 	ev := f.await(agents.EventSpawned, heldFor(blank.ID))
 	var p map[string]string
 	require.NoError(t, json.Unmarshal(ev.Payload, &p))
-	assert.Equal(t, config.Codex, p["harness"])
-	assert.Equal(t, config.Codex, f.agentFor(blank.ID).Harness)
+	assert.Equal(t, "codex", p["harness"])
+	assert.Equal(t, "codex", f.agentFor(blank.ID).Harness)
 	f.session()
 
-	named := f.file("named", func(nt *tickets.NewTicket) { nt.Agent.Harness = config.ClaudeCode })
+	named := f.file("named", func(nt *tickets.NewTicket) { nt.Agent.Harness = "claude-code" })
 	f.await(agents.EventHeld, heldFor(named.ID))
 	withModel := f.file("model", func(nt *tickets.NewTicket) { nt.Agent.Model = "claude-opus-5-5" })
 	f.await(agents.EventHeld, heldFor(withModel.ID))
@@ -175,7 +175,7 @@ func TestOnlyABlankUnstartedTicketFallsBackToAnotherHarness(t *testing.T) {
 	// A ticket that has had an agent keeps to its harness: the
 	// conversation is there.
 	started := f.file("started", func(nt *tickets.NewTicket) { nt.Assignee = "" })
-	_, err := f.state.Agents.Create(ctx, &state.NewAgent{ID: "old", Ticket: started.ID, Harness: config.ClaudeCode, Driver: "rpc",
+	_, err := f.state.Agents.Create(ctx, &state.NewAgent{ID: "old", Ticket: started.ID, Harness: "claude-code", Driver: "rpc",
 		Pool: state.PoolNormal, State: state.StateStarting, TokenHash: control.HashToken("old")})
 	require.NoError(t, err)
 	// Done, not released: a released ticket is a person's, and isn't scheduled.
@@ -198,12 +198,12 @@ func TestAFallbackTakesTheNewHarnesssModel(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			f := newFixtureFor(t, tc.cfg, []string{config.ClaudeCode, config.Codex})
+			f := newFixtureFor(t, tc.cfg, []string{"claude-code", "codex"})
 			f.reportLimit(99, t0.Add(time.Hour))
 			blank := f.file("blank", nil)
 			f.await(agents.EventSpawned, heldFor(blank.ID))
 			a := f.agentFor(blank.ID)
-			assert.Equal(t, config.Codex, a.Harness)
+			assert.Equal(t, "codex", a.Harness)
 			assert.Equal(t, tc.want, a.Model)
 		})
 	}
@@ -214,7 +214,7 @@ func TestARestartedDaemonStillHoldsAHarnessAtItsLimit(t *testing.T) {
 	f := newFixture(t, "")
 	require.NoError(t, f.mgr.Stop(context.Background()))
 	require.NoError(t, f.state.Settings.SetHarnessLimit(context.Background(),
-		&state.HarnessLimit{Harness: config.ClaudeCode, UsedPercent: 100, ResetsAt: t0.Add(time.Hour), ReportedAt: t0}))
+		&state.HarnessLimit{Harness: "claude-code", UsedPercent: 100, ResetsAt: t0.Add(time.Hour), ReportedAt: t0}))
 	f.mgr = f.newManager(&fakeHarness{h: &fake.Harness{}})
 	require.NoError(t, f.mgr.Start(context.Background()))
 	stopInCleanup(t, func() *agents.Manager { return f.mgr })
@@ -226,14 +226,14 @@ func TestARestartedDaemonStillHoldsAHarnessAtItsLimit(t *testing.T) {
 // reported in, so what a reader sees doesn't shuffle between calls.
 func TestLimitsAreListedByHarnessThenWindow(t *testing.T) {
 	t.Parallel()
-	f := newFixtureFor(t, "harnesses: {claude-code: {}, codex: {}}\n", []string{config.ClaudeCode, config.Codex})
+	f := newFixtureFor(t, "harnesses: {claude-code: {}, codex: {}}\n", []string{"claude-code", "codex"})
 	require.NoError(t, f.mgr.Stop(context.Background()))
 	for _, l := range []state.HarnessLimit{
-		{Harness: config.Codex, Window: "weekly"},
-		{Harness: config.Codex, Window: "five_hour"},
-		{Harness: config.ClaudeCode, Window: "seven_day"},
-		{Harness: config.ClaudeCode, Window: "five_hour"},
-		{Harness: config.Codex, Window: "daily"},
+		{Harness: "codex", Window: "weekly"},
+		{Harness: "codex", Window: "five_hour"},
+		{Harness: "claude-code", Window: "seven_day"},
+		{Harness: "claude-code", Window: "five_hour"},
+		{Harness: "codex", Window: "daily"},
 	} {
 		require.NoError(t, f.state.Settings.SetHarnessLimit(context.Background(), &l))
 	}
@@ -246,8 +246,8 @@ func TestLimitsAreListedByHarnessThenWindow(t *testing.T) {
 		got = append(got, l.Harness+"/"+l.Window)
 	}
 	assert.Equal(t, []string{
-		config.ClaudeCode + "/five_hour", config.ClaudeCode + "/seven_day",
-		config.Codex + "/daily", config.Codex + "/five_hour", config.Codex + "/weekly",
+		"claude-code" + "/five_hour", "claude-code" + "/seven_day",
+		"codex" + "/daily", "codex" + "/five_hour", "codex" + "/weekly",
 	}, got)
 }
 

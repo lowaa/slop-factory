@@ -7,7 +7,8 @@ import (
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/tuidriver"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness/registry"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
 	"github.com/lowaa/slop-factory/slop-bot/internal/mergeguard"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
@@ -21,16 +22,22 @@ type eventAppender interface {
 // toolGuard is the merge guard with its refusals recorded: for `slop-bot
 // hook pre-tool` and a TUI harness's pre-tool hook (relayed by `slop-bot
 // hook tui`), where the caller is the request's, and for Codex's
-// approvals, asked in-process for the agent the codec runs. It implements
-// codex.Guard.
+// approvals, asked in-process for the agent the codec runs. It is the
+// harnesses' harness.ToolGate.
 type toolGuard struct {
 	guard  *mergeguard.Guard
 	events eventAppender
 	logger *slog.Logger
 }
 
-// Check is the guard's verdict on a tool call by by.
-func (g *toolGuard) Check(ctx context.Context, by ident.Principal, call *mergeguard.Call) *mergeguard.Verdict {
+// Check implements harness.ToolGate.
+func (g *toolGuard) Check(ctx context.Context, by ident.Principal, call *harness.Call) *harness.ToolVerdict {
+	v := g.check(ctx, by, call)
+	return &harness.ToolVerdict{Allow: v.Allow, Reason: v.Reason}
+}
+
+// check is the guard's verdict on a tool call by by.
+func (g *toolGuard) check(ctx context.Context, by ident.Principal, call *harness.Call) *mergeguard.Verdict {
 	v := g.guard.Check(ctx, by, call)
 	if !v.Allow {
 		payload, _ := json.Marshal(&api.MergeRefusedPayload{Kind: string(v.Finding.Kind), Detail: v.Finding.Detail})
@@ -43,18 +50,9 @@ func (g *toolGuard) Check(ctx context.Context, by ident.Principal, call *mergegu
 	return v
 }
 
-// tui is the TUI kit's Guard: the merge guard, as for any harness.
-func (g *toolGuard) tui(ctx context.Context, call *tuidriver.ToolCall) string {
-	v := g.Check(ctx, control.PrincipalFrom(ctx), &mergeguard.Call{Tool: call.Name, Command: call.Command, Cwd: call.Cwd})
-	if v.Allow {
-		return ""
-	}
-	return v.Reason
-}
-
 // preTool is the guard's verdict on one of the calling agent's tool calls.
 func (g *toolGuard) preTool(r *control.Request, in *api.PreTool) (*api.PreToolVerdict, error) {
-	v := g.Check(r.Context(), r.By, &mergeguard.Call{Tool: in.Tool, Command: in.Command, Cwd: in.Cwd})
+	v := g.check(r.Context(), r.By, in.Call(registry.Builtin.AnyCall))
 	out := &api.PreToolVerdict{Allow: v.Allow, Reason: v.Reason}
 	if v.Finding != nil {
 		out.Merge = string(v.Finding.Kind)

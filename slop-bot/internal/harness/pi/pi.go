@@ -14,17 +14,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 
 	"github.com/google/uuid"
 
-	"github.com/lowaa/slop-factory/go-clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/agentproc"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness/adapter"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/rpcdriver"
 )
 
@@ -41,13 +38,9 @@ const (
 // is worse than one on a known-good model.
 const DefaultModel = "openai/gpt-6.2-sol"
 
-// thinkingLevels are what pi's --thinking takes (pi --help, 1.4.0).
-var thinkingLevels = []string{"off", "minimal", "low", "medium", "high", "xhigh", "max"}
-
 // Harness runs pi.
 type Harness struct {
-	// Binary is the pi executable; "" finds it on PATH.
-	Binary string
+	adapter.Base
 	// DefaultModel overrides the package's DefaultModel for workspaces that
 	// name none, e.g. from the user's config.
 	DefaultModel string
@@ -65,16 +58,12 @@ type Harness struct {
 	// with the workspace's Model set to "scripted/scripted-model-1". Sessions
 	// then live under that directory too. Production leaves it blank.
 	AgentDir string
-	Logger   *slog.Logger
-	Clock    clock.Clock
 	// answered, when set, hears each of pi's answers to a prompt: the text
 	// and its disposition ("started", "queued", ...). A test seam: a test
 	// that must know pi has taken a steer before it lets the run go on has
 	// nothing else to wait on, as pi shows a steer to nobody until its next
 	// model call.
 	answered func(text, disposition string)
-	// Environ is the base environment; nil means os.Environ.
-	Environ func() []string
 	// PreToolHook, when set, is the command (an argv) pi runs before each
 	// bash or MCP tool call, through slop-bot's extension: the merge guard,
 	// `slop-bot hook pre-tool`. The extension is written beside the
@@ -97,14 +86,19 @@ func (h *Harness) Driver() string { return Driver }
 // Capabilities implements harness.AIHarness. A steer lands in the running
 // run, after the current tool calls and before the next model call.
 func (h *Harness) Capabilities() harness.Capabilities {
-	return harness.Capabilities{MidTurnSteer: true, ChosenIDs: true}
+	return harness.Capabilities{MidTurnSteer: true}
+}
+
+// Features implements harness.AIHarness.
+func (h *Harness) Features() *harness.Features {
+	return &harness.Features{Transcripts: h.Transcripts}
 }
 
 // Start implements harness.AIHarness. pi's --session-id opens the session
 // with that id in the cwd's project, creating it if it is missing, so a new
 // conversation and a resumed one launch the same way.
 func (h *Harness) Start(ctx context.Context, ws *harness.Workspace, resume *harness.ConversationRef) (harness.Conversation, error) {
-	bin, err := h.binary()
+	bin, err := h.LookPath(Descriptor)
 	if err != nil {
 		return nil, err
 	}
@@ -123,7 +117,7 @@ func (h *Harness) Start(ctx context.Context, ws *harness.Workspace, resume *harn
 	return rpcdriver.Start(ctx, &rpcdriver.Options{
 		Harness: Name, Driver: Driver,
 		Codec: h.newCodec(id, resume != nil),
-		Spec:  spec, Logger: h.Logger, Clock: h.Clock,
+		Spec:  spec, Logger: h.Logger, Clock: h.Clock, Tested: Descriptor.Tested,
 		Attach: func(id string) *harness.LaunchSpec {
 			return &harness.LaunchSpec{Path: bin, Args: append([]string{"--session", id}, flags...), Env: env, Dir: ws.Dir}
 		},
@@ -138,7 +132,7 @@ func (h *Harness) model(ws *harness.Workspace) string {
 	case h.DefaultModel != "":
 		return h.DefaultModel
 	default:
-		return DefaultModel
+		return Descriptor.DefaultModel
 	}
 }
 
@@ -149,8 +143,8 @@ func (h *Harness) model(ws *harness.Workspace) string {
 func (h *Harness) common(ws *harness.Workspace) ([]string, error) {
 	args := []string{"--model", h.model(ws)}
 	if ws.Effort != "" {
-		if !slices.Contains(thinkingLevels, ws.Effort) {
-			return nil, fmt.Errorf("pi: effort %q is not a thinking level (%v)", ws.Effort, thinkingLevels)
+		if !slices.Contains(Descriptor.Efforts, ws.Effort) {
+			return nil, fmt.Errorf("pi: effort %q is not a thinking level (%v)", ws.Effort, Descriptor.Efforts)
 		}
 		args = append(args, "--thinking", ws.Effort)
 	}
@@ -202,14 +196,7 @@ func (h *Harness) env(ws *harness.Workspace) []string {
 		b, _ := json.Marshal(h.PreToolHook) // a []string always encodes
 		set[hookEnv] = string(b)
 	}
-	return agentproc.WorkspaceEnv(h.Environ, ws, set)
-}
-
-func (h *Harness) binary() (string, error) {
-	if h.Binary != "" {
-		return h.Binary, nil
-	}
-	return exec.LookPath("pi")
+	return h.Env(Descriptor, ws, set)
 }
 
 func (h *Harness) newCodec(id string, resumed bool) *codec {

@@ -1,20 +1,17 @@
 package agentproc
 
 import (
-	"maps"
-	"os"
 	"slices"
 	"sort"
 	"strings"
-
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 )
 
-// apiKeyVars are the variables that switch a harness from the user's
-// subscription login to per-token API billing. `claude -p` silently prefers
-// ANTHROPIC_API_KEY when it is set, so these never reach an agent unless the
-// harness is opted in.
-var apiKeyVars = []string{
+// providerKeys are the well-known variables that switch a harness from the
+// user's subscription login to per-token API billing (`claude -p` silently
+// prefers ANTHROPIC_API_KEY when it is set). Each harness's descriptor
+// names its own (APIKeys.Known); these are dropped whatever a caller
+// passes, so a caller that knows of no harness still never leaks one.
+var providerKeys = []string{
 	"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN",
 	"OPENAI_API_KEY", "CODEX_API_KEY",
 	"GEMINI_API_KEY", "GOOGLE_API_KEY",
@@ -48,30 +45,33 @@ func isParentSessionVar(name string) bool {
 	return false
 }
 
+// APIKeys is which API key variables reach an agent: none of Known (nor
+// providerKeys) but those in Allowed.
+type APIKeys struct {
+	// Known are every registered harness's key variables.
+	Known []string
+	// Allowed are the agent's own harness's, when its config opts in: a
+	// harness never gets another's.
+	Allowed []string
+}
+
+func (k *APIKeys) dropped(name string) bool {
+	if k != nil && slices.Contains(k.Allowed, name) {
+		return false
+	}
+	return slices.Contains(providerKeys, name) || (k != nil && slices.Contains(k.Known, name))
+}
+
 // EnvOptions shapes an agent's environment.
 type EnvOptions struct {
 	// Base is the daemon's environment, as os.Environ gives it.
 	Base []string
-	// APIKeyOptIn lets apiKeyVars through.
-	APIKeyOptIn bool
+	// Keys says which API keys pass; nil passes none.
+	Keys *APIKeys
 	// Drop are further variables to remove, e.g. another agent's token.
 	Drop []string
 	// Set overrides or adds variables.
 	Set map[string]string
-}
-
-// WorkspaceEnv is the environment a harness gives ws's agent: base (nil
-// means os.Environ), cleaned by AgentEnv, with the harness's own settings
-// and then the workspace's Env on top, so the agent token and the like
-// always win.
-func WorkspaceEnv(base func() []string, ws *harness.Workspace, harnessSet map[string]string) []string {
-	if base == nil {
-		base = os.Environ
-	}
-	set := make(map[string]string, len(harnessSet))
-	maps.Copy(set, harnessSet)
-	maps.Copy(set, ws.Env)
-	return AgentEnv(&EnvOptions{Base: base(), APIKeyOptIn: ws.APIKeyOptIn, Set: set})
 }
 
 // AgentEnv builds an agent's environment from the daemon's.
@@ -86,7 +86,7 @@ func AgentEnv(opts *EnvOptions) []string {
 		if slices.Contains(opts.Drop, name) {
 			return true
 		}
-		if !opts.APIKeyOptIn && slices.Contains(apiKeyVars, name) {
+		if opts.Keys.dropped(name) {
 			return true
 		}
 		if isParentSessionVar(name) {

@@ -23,11 +23,10 @@ const adoptedNote = "slop-bot restarted while you worked. Any slop-bot command t
 // second one under the same name.
 func (m *Manager) adoptSession(ctx context.Context, a *state.Agent) (s *started, ok bool, err error) {
 	h, found := m.opts.Harnesses.Harness(a.Harness)
-	ad, isAdopter := h.(harness.Adopter)
-	if !found || !isAdopter {
+	if !found || h.Features().Adopt == nil {
 		return nil, false, nil
 	}
-	conv, err := ad.AdoptAgent(ctx, a.ID, a.ConversationID)
+	conv, err := h.Features().Adopt(ctx, a.ID, a.ConversationID)
 	switch {
 	case errors.Is(err, harness.ErrNoSession):
 		return nil, false, nil

@@ -17,9 +17,9 @@ import (
 	"github.com/lowaa/slop-factory/go-clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
-	"github.com/lowaa/slop-factory/slop-bot/internal/daemon"
 	sbharness "github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness/registry"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/sessionhost"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/sessionhost/tmuxtest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/tuidriver"
@@ -83,7 +83,7 @@ func newTUIE2EOn(t *testing.T, cfg string, clk clock.Clock) *tuiE2E {
 	require.NoError(t, err)
 	self, err := os.Executable()
 	require.NoError(t, err)
-	h.builders["agy"] = &daemon.HarnessBuilder{TUI: true, Build: func(k *daemon.BuildKit) sbharness.AIHarness {
+	h.builders["agy"] = &registry.Driver{TUI: true, Build: func(k *registry.Deps) sbharness.AIHarness {
 		s := *k.TUI
 		s.Hub = cliHub{k.TUI.Hub}
 		s.Logger = slog.New(slog.DiscardHandler)

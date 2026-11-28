@@ -10,7 +10,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/codex/protocol"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/rpcdriver"
-	"github.com/lowaa/slop-factory/slop-bot/internal/mergeguard"
+	"github.com/lowaa/slop-factory/slop-bot/internal/shellwords"
 )
 
 // methodNotFound is JSON-RPC's code for a method the client doesn't offer.
@@ -23,7 +23,7 @@ const guardTimeout = 30 * time.Second
 // screened is the guard's verdict on one command approval, and the turn
 // that asked.
 type screened struct {
-	verdict        *mergeguard.Verdict
+	verdict        *harness.ToolVerdict
 	thread, turnID string
 }
 
@@ -57,7 +57,7 @@ func (c *codec) screen(m *message) *screened {
 		// read, this answer is what lets the command run: approving it
 		// unclassified would pass a merge on any format change.
 		c.opts.logger.Warn("codex: an unreadable command approval; refused", "method", m.Method, "err", err)
-		return &screened{verdict: &mergeguard.Verdict{Reason: unreadable}}
+		return &screened{verdict: &harness.ToolVerdict{Reason: unreadable}}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), guardTimeout)
 	defer cancel()
@@ -68,7 +68,7 @@ func (c *codec) screen(m *message) *screened {
 // commandCall is the command one approval asks to run, and the turn that
 // asks.
 type commandCall struct {
-	call           *mergeguard.Call
+	call           *harness.Call
 	thread, turnID string
 }
 
@@ -85,7 +85,7 @@ func commandOf(m *message) (*commandCall, error) {
 		// The legacy request names no turn, so a refusal is never steered;
 		// its denial carries the reason instead (answer).
 		return &commandCall{
-			call:   &mergeguard.Call{Tool: shellTool, Command: mergeguard.ShellLine(p.Command), Cwd: p.Cwd},
+			call:   shellCall(shellwords.Join(p.Command), p.Cwd),
 			thread: string(p.ConversationID),
 		}, nil
 	}
@@ -98,7 +98,7 @@ func commandOf(m *message) (*commandCall, error) {
 	// one, is classified the same way; the spike saw it send none for input
 	// typed into a running shell (docs/merge_guard.md).
 	return &commandCall{
-		call:   &mergeguard.Call{Tool: shellTool, Command: p.Command, Cwd: string(p.Cwd)},
+		call:   shellCall(p.Command, string(p.Cwd)),
 		thread: p.ThreadID, turnID: p.TurnID,
 	}, nil
 }
@@ -114,8 +114,13 @@ func decodeParams(m *message, p any) error {
 	return nil
 }
 
-// shellTool is Codex's shell tool, as the classifier knows it.
+// shellTool is Codex's shell tool: what its command approvals run.
 const shellTool = "exec_command"
+
+// shellCall is a command approval's command, as the gate takes it.
+func shellCall(command, cwd string) *harness.Call {
+	return &harness.Call{Kind: harness.CallShell, Tool: shellTool, Command: command, Cwd: cwd}
+}
 
 // answer replies to a server request. A guarded agent's commands each come
 // here, and s is the guard's verdict: a merge is declined, and the guard's

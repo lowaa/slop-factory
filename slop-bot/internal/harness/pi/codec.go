@@ -21,7 +21,7 @@ const handshakeID = "slop-bot-handshake"
 
 // ErrEmptySession is a resume that found no conversation: pi made a new,
 // empty session in its place.
-var ErrEmptySession = errors.New("pi: the resumed session is empty")
+var ErrEmptySession = fmt.Errorf("pi: the resumed session is empty: %w", harness.ErrConversationGone)
 
 // dialogs are the extension UI methods that block until answered.
 var dialogs = []string{"select", "confirm", "input", "editor"}
@@ -205,7 +205,7 @@ func (c *codec) Send(_ context.Context, w *rpcdriver.Wire, msg *harness.Message,
 func (c *codec) prompt(w *rpcdriver.Wire, p *pending) error {
 	id := c.nextID()
 	c.prompts[id] = p
-	if err := writeCarrying(w, p.msg, command{ID: id, Type: "prompt", Message: p.msg.Text, StreamingBehavior: "steer"}); err != nil {
+	if err := rpcdriver.WriteJSON(w, command{ID: id, Type: "prompt", Message: p.msg.Text, StreamingBehavior: "steer"}, p.msg); err != nil {
 		delete(c.prompts, id)
 		return err
 	}
@@ -569,16 +569,7 @@ func (c *codec) bridged(r *record, d *disposition, msg *harness.Message) []harne
 	return b.end
 }
 
-func write(w *rpcdriver.Wire, v any) error { return writeCarrying(w, nil, v) }
-
-// writeCarrying writes v, a line that carries msg (nil for none): until it
-// is written, msg is Undelivered (rpcdriver.Wire.WriteMessage). A held
-// message resent goes this way too, so one queued when pi exits is still
+// write writes v, carrying no message. A held message resent carries
+// itself (rpcdriver.WriteJSON), so one queued when pi exits is still
 // accounted for.
-func writeCarrying(w *rpcdriver.Wire, msg *harness.Message, v any) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return fmt.Errorf("pi: encoding: %w", err)
-	}
-	return w.WriteMessage(b, msg)
-}
+func write(w *rpcdriver.Wire, v any) error { return rpcdriver.WriteJSON(w, v, nil) }

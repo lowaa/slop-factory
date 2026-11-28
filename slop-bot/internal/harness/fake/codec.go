@@ -14,7 +14,7 @@ import (
 type codec struct{}
 
 func (codec) Open(ctx context.Context, w *rpcdriver.Wire, next func(context.Context) ([]byte, error)) (string, error) {
-	if err := writeJSON(w, inMsg{Op: "hello"}); err != nil {
+	if err := rpcdriver.WriteJSON(w, inMsg{Op: "hello"}, nil); err != nil {
 		return "", err
 	}
 	for {
@@ -30,11 +30,11 @@ func (codec) Open(ctx context.Context, w *rpcdriver.Wire, next func(context.Cont
 }
 
 func (codec) Send(_ context.Context, w *rpcdriver.Wire, msg *harness.Message, _ bool) error {
-	return writeCarrying(w, msg, inMsg{Op: "user", Text: msg.Text, From: msg.From.String()})
+	return rpcdriver.WriteJSON(w, inMsg{Op: "user", Text: msg.Text, From: msg.From.String()}, msg)
 }
 
 func (codec) Interrupt(_ context.Context, w *rpcdriver.Wire) error {
-	return writeJSON(w, inMsg{Op: "interrupt"})
+	return rpcdriver.WriteJSON(w, inMsg{Op: "interrupt"}, nil)
 }
 
 func (codec) Decode(line []byte, _ *rpcdriver.Wire) ([]harness.Event, error) {
@@ -64,16 +64,4 @@ func (codec) Decode(line []byte, _ *rpcdriver.Wire) ([]harness.Event, error) {
 	default:
 		return nil, fmt.Errorf("fake: unknown event %q", m.Ev)
 	}
-}
-
-func writeJSON(w *rpcdriver.Wire, v any) error { return writeCarrying(w, nil, v) }
-
-// writeCarrying writes v, a line that carries msg (nil for none): until it
-// is written, msg is Undelivered (rpcdriver.Wire.WriteMessage).
-func writeCarrying(w *rpcdriver.Wire, msg *harness.Message, v any) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-	return w.WriteMessage(b, msg)
 }

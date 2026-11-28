@@ -157,21 +157,16 @@ func TestAgentEnv(t *testing.T) {
 		"HOME=/override", "SLOP_BOT_AGENT_TOKEN=mine",
 	}, got, "the user's toolchain variables pass; API keys, a parent harness's variables and another token don't")
 
-	withKeys := AgentEnv(&EnvOptions{Base: base, APIKeyOptIn: true})
+	withKeys := AgentEnv(&EnvOptions{Base: base, Keys: &APIKeys{
+		Known: []string{"ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY"}, Allowed: []string{"ANTHROPIC_API_KEY"},
+	}})
 	assert.Contains(t, withKeys, "ANTHROPIC_API_KEY=placeholder")
+	assert.NotContains(t, withKeys, "OPENAI_API_KEY=placeholder", "opting in lets only the harness's own keys through")
+	assert.NotContains(t, withKeys, "GEMINI_API_KEY=placeholder")
 	assert.NotContains(t, withKeys, "CLAUDECODE=1", "opting into API keys doesn't let the parent harness's variables through")
-}
 
-func TestWorkspaceEnvLayersTheWorkspaceOverTheHarness(t *testing.T) {
-	t.Parallel()
-	base := func() []string { return []string{"PATH=/bin", "OPENAI_API_KEY=placeholder", "MODE=user"} }
-	ws := &harness.Workspace{Env: map[string]string{"SLOP_BOT_AGENT_TOKEN": "tok", "MODE": "workspace"}}
-	got := WorkspaceEnv(base, ws, map[string]string{"MODE": "harness", "HARNESS_ONLY": "1"})
-	assert.Equal(t, []string{"PATH=/bin", "HARNESS_ONLY=1", "MODE=workspace", "SLOP_BOT_AGENT_TOKEN=tok"}, got)
-
-	ws.APIKeyOptIn = true
-	assert.Contains(t, WorkspaceEnv(base, ws, nil), "OPENAI_API_KEY=placeholder")
-	assert.NotEmpty(t, WorkspaceEnv(nil, &harness.Workspace{}, nil), "nil base is the process's own environment")
+	known := AgentEnv(&EnvOptions{Base: []string{"FIFTH_KEY=k", "PATH=/bin"}, Keys: &APIKeys{Known: []string{"FIFTH_KEY"}}})
+	assert.Equal(t, []string{"PATH=/bin"}, known, "a registered harness's key is dropped like the well-known ones")
 }
 
 func TestOutputWrittenJustBeforeExitIsStillReadable(t *testing.T) {
