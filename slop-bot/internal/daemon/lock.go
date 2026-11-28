@@ -41,7 +41,18 @@ func acquireLock(path string) (*instanceLock, error) {
 }
 
 func (l *instanceLock) release() error {
-	// Closing drops the flock. The file stays: removing it would race a
-	// second daemon that already opened it.
-	return l.f.Close()
+	// Unlocked first, as closing drops the flock only once no other
+	// descriptor shares the file: a child forked a moment before holds one
+	// until its exec closes it (the file is close-on-exec), and a daemon
+	// started in the same process right after (tests, a restart) found the
+	// lock still held. The file stays: removing it would race a second
+	// daemon that already opened it.
+	unlockErr := unix.Flock(int(l.f.Fd()), unix.LOCK_UN)
+	if err := l.f.Close(); err != nil {
+		return err
+	}
+	if unlockErr != nil {
+		return fmt.Errorf("daemon: unlocking %s: %w", l.path, unlockErr)
+	}
+	return nil
 }
