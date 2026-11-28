@@ -77,6 +77,43 @@ func TestDiscussParksTheTicketAndResolveWakesTheAgent(t *testing.T) {
 	assert.ErrorIs(t, err, agents.ErrNotInDiscusson, "it is open now")
 }
 
+// A discussion and its decision are one write: a decision that can't be
+// posted leaves no discussion without one, waiting on a person who can't
+// see what to decide.
+func TestADiscussionNeverLandsWithoutItsDecision(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "")
+	s, tk, agent := f.startedAgent("t", nil)
+	f.racing.failComments(tk.ID, errBackendAway)
+	f.turn(s, func() {
+		err := f.mgr.Discuss(f.ctx(), agent, "Drop the column?", nil, "")
+		got := f.ticket(tk.ID)
+		if err != nil {
+			assert.NotEqual(t, tickets.StatusDiscussion, got.Status, "in discussion, but its decision failed: %v", err)
+			return
+		}
+		assert.Equal(t, tickets.StatusDiscussion, got.Status)
+		assert.Contains(t, lastComment(got), "Drop the column?")
+	})
+}
+
+// The user's resolution is made on the discussion it read: a ticket that
+// left it meanwhile (cancelled, say) isn't reopened by it, and gets no
+// resolution comment.
+func TestAResolutionRacingACancelDoesntReopenTheTicket(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "")
+	s, tk, agent := f.startedAgent("t", nil)
+	f.turn(s, func() { require.NoError(t, f.mgr.Discuss(f.ctx(), agent, "Drop the column?", nil, "")) })
+	f.await(agents.EventState, toState(state.StateDiscussion))
+	f.racing.arm(func() { f.setStatus(tk.ID, tickets.StatusCancelled) })
+	err := f.mgr.ResolveDiscussion(f.ctx(), ident.UserPrincipal(), tk.ID, "keep it")
+	require.ErrorIs(t, err, tickets.ErrStatusChanged)
+	got := f.ticket(tk.ID)
+	assert.Equal(t, tickets.StatusCancelled, got.Status)
+	assert.NotContains(t, lastComment(got), "Discussion resolved")
+}
+
 // Resolving the discussion answers the discussion, not some other question
 // the agent asked meanwhile.
 func TestResolvingADiscussionLeavesAnUnrelatedAskOpen(t *testing.T) {

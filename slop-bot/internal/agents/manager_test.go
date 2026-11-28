@@ -237,7 +237,7 @@ type racingTickets struct {
 	result chan error
 	// getErr and updateErr, when set, fail the reads and status updates of
 	// the tickets they name, with the error they return.
-	getErr, updateErr map[ident.TicketID]error
+	getErr, updateErr, commentErr map[ident.TicketID]error
 	// onGet runs once, just after the next Get of its ticket has read it.
 	onGet       func()
 	onGetTicket ident.TicketID
@@ -273,6 +273,26 @@ func (r *racingTickets) failGet(id ident.TicketID, err error) {
 		r.getErr = map[ident.TicketID]error{}
 	}
 	r.getErr[id] = err
+}
+
+// failComments makes a comment on ticket id fail with err, from now on.
+func (r *racingTickets) failComments(id ident.TicketID, err error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.commentErr == nil {
+		r.commentErr = map[ident.TicketID]error{}
+	}
+	r.commentErr[id] = err
+}
+
+func (r *racingTickets) Comment(ctx context.Context, by ident.Principal, id ident.TicketID, body string) (*tickets.Comment, error) {
+	r.mu.Lock()
+	err := r.commentErr[id]
+	r.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	return r.TicketingSystem.Comment(ctx, by, id, body)
 }
 
 // failUpdate makes a status update of ticket id fail with err, from now on.

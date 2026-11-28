@@ -54,10 +54,6 @@ func (m *Manager) Discuss(ctx context.Context, p ident.Principal, decision strin
 	if err != nil {
 		return err
 	}
-	st := tickets.StatusDiscussion
-	if _, err := m.opts.Tickets.Update(ctx, p, r.ticket, &tickets.TicketChange{Status: &st}); err != nil {
-		return err
-	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "**Discussion: a risky decision needs review.**\n\n%s\n", decision)
 	for i, o := range options {
@@ -66,7 +62,10 @@ func (m *Manager) Discuss(ctx context.Context, p ident.Principal, decision strin
 	if recommend != "" {
 		fmt.Fprintf(&b, "\n\nRecommendation: %s", recommend)
 	}
-	if _, err := m.opts.Tickets.Comment(ctx, p, r.ticket, b.String()); err != nil {
+	// One write: a discussion without its decision would wait on a person
+	// who can't see what to decide.
+	st, comment := tickets.StatusDiscussion, b.String()
+	if _, err := m.opts.Tickets.Update(ctx, p, r.ticket, &tickets.TicketChange{Status: &st, Comment: &comment}); err != nil {
 		return err
 	}
 	m.declare(ctx, r, declDiscuss, "")
@@ -87,11 +86,11 @@ func (m *Manager) ResolveDiscussion(ctx context.Context, p ident.Principal, tick
 	if t.Status != tickets.StatusDiscussion {
 		return fmt.Errorf("%w: ticket %s is %s", ErrNotInDiscusson, ticket, t.Status)
 	}
-	if _, err := m.opts.Tickets.Comment(ctx, p, ticket, "**Discussion resolved:** "+resolution); err != nil {
-		return err
-	}
-	back := tickets.StatusOpen
-	if _, err := m.opts.Tickets.Update(ctx, p, ticket, &tickets.TicketChange{Status: &back}); err != nil {
+	// Conditional on the discussion read above, with its comment in the same
+	// write: a ticket that left the discussion meanwhile (cancelled, say)
+	// mustn't be reopened by a resolution for it.
+	back, inDiscussion, comment := tickets.StatusOpen, tickets.StatusDiscussion, "**Discussion resolved:** "+resolution
+	if _, err := m.opts.Tickets.Update(ctx, p, ticket, &tickets.TicketChange{Status: &back, IfStatus: &inDiscussion, Comment: &comment}); err != nil {
 		return err
 	}
 	a, err := m.opts.State.Agents.LiveForTicket(ctx, ticket)
