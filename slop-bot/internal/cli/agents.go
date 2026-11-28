@@ -168,27 +168,19 @@ func (a *app) followInbox(cmd *cobra.Command, asJSON bool) error {
 		return err
 	}
 	var seq int64
-	first := true
 	return follow(cmd, &control.FollowOptions[api.Event]{
 		Open: func(ctx context.Context) (*control.StreamReader[api.Event], error) {
 			after := "now"
 			if seq > 0 {
 				after = strconv.FormatInt(seq, 10)
 			}
-			s, err := control.OpenStream(ctx, c, api.EventsRoute, nil, control.Query(url.Values{"follow": {""}, "after": {after}}))
-			if err != nil || !first {
-				return s, err
-			}
-			first = false
-			// "now" is fixed once the stream is open, so a message queued
-			// before it is in this read and one queued after it arrives as
-			// an event.
-			if err := a.readInbox(cmd, asJSON, false); err != nil {
-				_ = s.Close()
-				return nil, err
-			}
-			return s, nil
+			return control.OpenStream(ctx, c, api.EventsRoute, nil, control.Query(url.Values{"follow": {""}, "after": {after}}))
 		},
+		// "now" is fixed once the stream is open, so a message queued before
+		// it is in this read and one queued after it arrives as an event. A
+		// stream lost before its first event resumes from "now" too: what
+		// came while it was away is read here then.
+		Opened: func(context.Context, bool) error { return control.AsLost(a.readInbox(cmd, asJSON, false)) },
 		// The inbox's own reads may meet the daemon going away too: that is
 		// the stream lost, not the follow's end.
 		Each: func(ev *api.Event, _ []byte) error {
@@ -198,9 +190,6 @@ func (a *app) followInbox(cmd *cobra.Command, asJSON bool) error {
 			}
 			return nil
 		},
-		// A stream lost before its first event resumes from "now": what
-		// came while it was away is read here.
-		Reconnected: func(context.Context) error { return control.AsLost(a.readInbox(cmd, asJSON, false)) },
 	})
 }
 

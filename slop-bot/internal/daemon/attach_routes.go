@@ -58,8 +58,10 @@ type attachSession struct {
 	done chan struct{}
 
 	mu sync.Mutex
-	// tui is the TUI the CLI launched, once it says so.
+	// tui is the TUI the CLI launched, once it says so; closed is set once
+	// the stream has ended, after which no TUI is kept.
 	tui         tuiProcess
+	closed      bool
 	detachOnce  sync.Once
 	ended       bool
 	outcome     agents.HandBackOutcome
@@ -107,11 +109,20 @@ func (ar *attachRoutes) open(id ident.AgentID, holder string) *attachSession {
 	return s
 }
 
+// close ends the session's stream: it lets go of the session's TUI pin
+// (a pidfd on Linux), which nothing signals once the attach is over.
 func (ar *attachRoutes) close(id ident.AgentID, s *attachSession) {
 	ar.mu.Lock()
-	defer ar.mu.Unlock()
 	if ar.sessions[id] == s {
 		delete(ar.sessions, id)
+	}
+	ar.mu.Unlock()
+	s.mu.Lock()
+	tui := s.tui
+	s.tui, s.closed = nil, true
+	s.mu.Unlock()
+	if tui != nil {
+		_ = tui.close()
 	}
 }
 
@@ -282,11 +293,17 @@ func (ar *attachRoutes) launched(r *control.Request, in *api.Launched) (*api.OK,
 		return nil, err
 	}
 	sess.mu.Lock()
-	old := sess.tui
-	sess.tui = tui
+	old, closed := sess.tui, sess.closed
+	if !closed {
+		sess.tui = tui
+	}
 	sess.mu.Unlock()
 	if old != nil {
 		_ = old.close()
+	}
+	if closed {
+		_ = tui.close()
+		return nil, fmt.Errorf("%w: the attach of %s has ended", agents.ErrNotAttached, id)
 	}
 	ar.agents.Record(r.Context(), agents.EventTUILaunched, id, &api.TUILaunchedPayload{PID: in.PID})
 	return ok, nil

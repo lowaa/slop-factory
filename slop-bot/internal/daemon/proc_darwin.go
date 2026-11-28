@@ -33,6 +33,12 @@ func (p *startedProcess) same() bool {
 	return err == nil && k.Proc.P_pid == int32(p.pid) && k.Proc.P_starttime == p.started
 }
 
+// signal checks the pid is still the pinned process, then signals it. A
+// window remains between the two: macOS has no pidfd, nor any call that
+// signals a process by more than its pid. What it closes is the old one,
+// from the report to the hang-up; for the pid to be reused inside the gap,
+// the TUI would have to exit and the kernel hand out its pid again between
+// two system calls.
 func (p *startedProcess) signal(sig syscall.Signal) error {
 	if !p.same() {
 		return syscall.ESRCH

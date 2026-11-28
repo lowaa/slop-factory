@@ -28,11 +28,13 @@ func follow[T any](cmd *cobra.Command, o *control.FollowOptions[T]) error {
 	o.Lost = func(error) {
 		_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "slop-bot: lost the daemon; reconnecting...")
 	}
-	reconnected := o.Reconnected
-	o.Reconnected = func(ctx context.Context) error {
-		_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "slop-bot: reconnected.")
-		if reconnected != nil {
-			return reconnected(ctx)
+	opened := o.Opened
+	o.Opened = func(ctx context.Context, resumed bool) error {
+		if resumed {
+			_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "slop-bot: reconnected.")
+		}
+		if opened != nil {
+			return opened(ctx, resumed)
 		}
 		return nil
 	}

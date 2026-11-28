@@ -75,9 +75,11 @@ type FollowOptions[T any] struct {
 	// Lost is told each time the stream is lost, before Follow waits to
 	// reconnect; nil says nothing.
 	Lost func(err error)
-	// Reconnected runs once a lost stream is open again, before its first
-	// value: for what the reader may have missed meanwhile.
-	Reconnected func(ctx context.Context) error
+	// Opened runs each time the stream opens, before its first value, with
+	// resumed set after a loss: for what the reader may have missed before
+	// it, or meanwhile. An ErrStreamLost from it (AsLost) is the stream
+	// lost, the first open's too, and is resumed like it.
+	Opened func(ctx context.Context, resumed bool) error
 	// RetryEvery and RetryMax bound the wait between attempts, which
 	// doubles from one to the other.
 	RetryEvery, RetryMax time.Duration
@@ -96,8 +98,10 @@ func Follow[T any](ctx context.Context, o *FollowOptions[T]) error {
 		}
 		return err
 	}
+	if err = opened(ctx, o, false); err == nil {
+		err = drain(s, o.Each)
+	}
 	for {
-		err := drain(s, o.Each)
 		_ = s.Close()
 		switch {
 		case ctx.Err() != nil || err == nil:
@@ -111,11 +115,20 @@ func Follow[T any](ctx context.Context, o *FollowOptions[T]) error {
 		if s, err = reopen(ctx, o); s == nil {
 			return err
 		}
+		err = drain(s, o.Each)
 	}
 }
 
+// opened runs Opened, if there is one.
+func opened[T any](ctx context.Context, o *FollowOptions[T], resumed bool) error {
+	if o.Opened == nil {
+		return nil
+	}
+	return o.Opened(ctx, resumed)
+}
+
 // reopen opens a lost stream again, waiting longer between each try, until
-// it opens (and Reconnected has run), the daemon refuses, or ctx ends: a
+// it opens (and Opened has run), the daemon refuses, or ctx ends: a
 // nil stream and a nil error.
 func reopen[T any](ctx context.Context, o *FollowOptions[T]) (*StreamReader[T], error) {
 	clk := clock.Or(o.Clock)
@@ -135,14 +148,12 @@ func reopen[T any](ctx context.Context, o *FollowOptions[T]) (*StreamReader[T], 
 		case err != nil:
 			continue
 		}
-		if o.Reconnected != nil {
-			if err := o.Reconnected(ctx); err != nil {
-				_ = s.Close()
-				if errors.Is(err, ErrStreamLost) {
-					continue
-				}
-				return nil, err
+		if err := opened(ctx, o, true); err != nil {
+			_ = s.Close()
+			if errors.Is(err, ErrStreamLost) {
+				continue
 			}
+			return nil, err
 		}
 		return s, nil
 	}

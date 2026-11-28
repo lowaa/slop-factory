@@ -396,15 +396,46 @@ func TestFollowResumesALostStream(t *testing.T) {
 			// fails the test rather than hanging it.
 			return nil, &APIError{Status: http.StatusConflict, Message: "opened again"}
 		},
-		Each:        func(v *echo, _ []byte) error { got = append(got, v.Text); return nil },
-		Lost:        func(err error) { lost++; assert.ErrorIs(t, err, ErrStreamLost) },
-		Reconnected: func(context.Context) error { reconnected++; return nil },
-		RetryEvery:  time.Millisecond, RetryMax: time.Millisecond,
+		Each: func(v *echo, _ []byte) error { got = append(got, v.Text); return nil },
+		Lost: func(err error) { lost++; assert.ErrorIs(t, err, ErrStreamLost) },
+		Opened: func(_ context.Context, resumed bool) error {
+			if resumed {
+				reconnected++
+			}
+			return nil
+		},
+		RetryEvery: time.Millisecond, RetryMax: time.Millisecond,
 	})
 	require.NoError(t, err, "the second stream the daemon ended")
 	assert.Equal(t, []string{"first", "one", "two"}, got)
 	assert.Equal(t, 1, lost)
 	assert.Equal(t, 1, reconnected)
+}
+
+// The daemon going away during what a follow does once its stream is
+// open (its first catch-up read, say) is the stream lost, not the follow's
+// end, the first time as much as later.
+func TestADaemonLostAsAFollowOpensIsResumed(t *testing.T) {
+	t.Parallel()
+	ts := serve(t, tokens{})
+	c := ts.client("")
+	var opens []bool
+	var got []string
+	err := Follow(context.Background(), &FollowOptions[echo]{
+		Open: func(ctx context.Context) (*StreamReader[echo], error) { return OpenStream(ctx, c, countRoute, nil) },
+		Each: func(v *echo, _ []byte) error { got = append(got, v.Text); return nil },
+		Opened: func(_ context.Context, resumed bool) error {
+			opens = append(opens, resumed)
+			if !resumed {
+				return AsLost(&NotRunningError{Socket: "s", Err: errors.New("connection refused")})
+			}
+			return nil
+		},
+		RetryEvery: time.Millisecond, RetryMax: time.Millisecond,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []bool{false, true}, opens)
+	assert.Equal(t, []string{"one", "two"}, got, "the first stream, given up on, wasn't read")
 }
 
 func TestFollowGivesUpOnARefusal(t *testing.T) {

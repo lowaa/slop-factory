@@ -2,6 +2,7 @@ package control
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -42,6 +43,12 @@ func TestATokenLookupFailureIsUnavailableNotUnauthorised(t *testing.T) {
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req)
 		assert.Equal(t, tc.want, rec.Code, "%v", tc.err)
+		// Refused before any route, it is still one request the log can
+		// find by its id.
+		var eb ErrorBody
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &eb))
+		assert.NotEmpty(t, eb.RequestID, "%v", tc.err)
+		assert.Equal(t, eb.RequestID, rec.Header().Get(RequestIDHeader))
 	}
 }
 

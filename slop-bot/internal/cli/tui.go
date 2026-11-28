@@ -58,23 +58,13 @@ type statusFeed struct {
 // the stream before the first snapshot, so no change falls between them.
 // Through a daemon restart it carries on, with a snapshot once it is back.
 func (f *statusFeed) Run(ctx context.Context, send func(tea.Msg)) error {
-	first := true
 	err := control.Follow(ctx, &control.FollowOptions[api.Event]{
 		Open: func(ctx context.Context) (*control.StreamReader[api.Event], error) {
-			s, err := control.OpenStream(ctx, f.client, api.EventsRoute, nil, control.Query(url.Values{"follow": {""}, "after": {"now"}}))
-			if err != nil || !first {
-				return s, err
-			}
-			first = false
-			if err := f.snapshot(ctx, send); err != nil {
-				_ = s.Close()
-				return nil, err
-			}
-			return s, nil
+			return control.OpenStream(ctx, f.client, api.EventsRoute, nil, control.Query(url.Values{"follow": {""}, "after": {"now"}}))
 		},
-		Each:        func(*api.Event, []byte) error { return control.AsLost(f.snapshot(ctx, send)) },
-		Reconnected: func(ctx context.Context) error { return control.AsLost(f.snapshot(ctx, send)) },
-		RetryEvery:  retryEvery, RetryMax: retryMax,
+		Opened:     func(ctx context.Context, _ bool) error { return control.AsLost(f.snapshot(ctx, send)) },
+		Each:       func(*api.Event, []byte) error { return control.AsLost(f.snapshot(ctx, send)) },
+		RetryEvery: retryEvery, RetryMax: retryMax,
 	})
 	if ctx.Err() != nil {
 		return nil
