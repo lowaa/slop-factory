@@ -222,6 +222,35 @@ func TestARestartedDaemonStillHoldsAHarnessAtItsLimit(t *testing.T) {
 	f.await(agents.EventHeld, heldFor(held.ID))
 }
 
+// Limits is listed by harness, then window, whatever order they were
+// reported in, so what a reader sees doesn't shuffle between calls.
+func TestLimitsAreListedByHarnessThenWindow(t *testing.T) {
+	t.Parallel()
+	f := newFixtureFor(t, "harnesses: {claude-code: {}, codex: {}}\n", []string{config.ClaudeCode, config.Codex})
+	require.NoError(t, f.mgr.Stop(context.Background()))
+	for _, l := range []state.HarnessLimit{
+		{Harness: config.Codex, Window: "weekly"},
+		{Harness: config.Codex, Window: "five_hour"},
+		{Harness: config.ClaudeCode, Window: "seven_day"},
+		{Harness: config.ClaudeCode, Window: "five_hour"},
+		{Harness: config.Codex, Window: "daily"},
+	} {
+		require.NoError(t, f.state.Settings.SetHarnessLimit(context.Background(), &l))
+	}
+	f.mgr = f.newManager(&fakeHarness{h: &fake.Harness{}})
+	require.NoError(t, f.mgr.Start(context.Background()))
+	stopInCleanup(t, func() *agents.Manager { return f.mgr })
+
+	var got []string
+	for _, l := range f.mgr.Limits() {
+		got = append(got, l.Harness+"/"+l.Window)
+	}
+	assert.Equal(t, []string{
+		config.ClaudeCode + "/five_hour", config.ClaudeCode + "/seven_day",
+		config.Codex + "/daily", config.Codex + "/five_hour", config.Codex + "/weekly",
+	}, got)
+}
+
 func TestAnEndedAgentsTranscriptIsRetained(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "")
