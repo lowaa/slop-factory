@@ -15,6 +15,53 @@ var statusTests = []test{
 	{"Status/OnlyTheUserReopens", testOnlyTheUserReopens},
 	{"Status/StartingTheWorkWaitsOnBlockers", testStartingWaitsOnBlockers},
 	{"Status/IfStatusMakesAChangeConditional", testIfStatus},
+	{"Status/IfAgentMakesASpecEditConditional", testIfAgent},
+	{"Status/ACommentGoesWithItsChange", testCommentWithChange},
+}
+
+// A spec edit made from a spec its caller read applies only while the
+// ticket still has that spec, so a partial edit merged onto a stale read
+// can't undo another edit made since.
+func testIfAgent(t *testing.T, nb NewBackend) {
+	f := newFixture(t, nb)
+	work := f.ticket("spec")
+	was := work.Agent
+	first := tickets.AgentSpec{Harness: "codex", Model: "m1"}
+	_, err := f.sys.Update(f.ctx, user, work.ID, &tickets.TicketChange{Agent: &first, IfAgent: &was})
+	require.NoError(t, err)
+	stale := tickets.AgentSpec{Harness: was.Harness, Effort: "high"}
+	_, err = f.sys.Update(f.ctx, user, work.ID, &tickets.TicketChange{Agent: &stale, IfAgent: &was})
+	require.ErrorIs(t, err, tickets.ErrSpecChanged)
+	assert.Equal(t, first, f.get(work.ID).Agent, "a refused edit changes nothing")
+}
+
+// A change's comment is written in the change's own write: posted when the
+// change is made, and not at all when it is refused, so a move can't land
+// without the comment that explains it.
+func testCommentWithChange(t *testing.T, nb NewBackend) {
+	f := newFixture(t, nb)
+	a := f.agent("discussing")
+	f.reach(a.Ticket, tickets.StatusInProgress)
+	discussion, done := tickets.StatusDiscussion, tickets.StatusDone
+	why := "Which schema?"
+	moved, err := f.sys.Update(f.ctx, a, a.Ticket, &tickets.TicketChange{Status: &discussion, Comment: &why})
+	require.NoError(t, err)
+	assert.Equal(t, tickets.StatusDiscussion, moved.Status)
+	cs := f.comments(a.Ticket)
+	require.NotEmpty(t, cs)
+	assert.Equal(t, why, cs[len(cs)-1].Body)
+	assert.Equal(t, a, cs[len(cs)-1].Author)
+
+	again := "And which index?"
+	_, err = f.sys.Update(f.ctx, a, a.Ticket, &tickets.TicketChange{Status: &discussion, Comment: &again})
+	require.NoError(t, err, "raising another decision while in discussion")
+	cs = f.comments(a.Ticket)
+	assert.Equal(t, again, cs[len(cs)-1].Body)
+
+	refused := "never posted"
+	_, err = f.sys.Update(f.ctx, a, a.Ticket, &tickets.TicketChange{Status: &done, Comment: &refused})
+	require.Error(t, err, "an agent can't walk out of a discussion")
+	assert.Len(t, f.comments(a.Ticket), len(cs), "a refused change posts nothing")
 }
 
 // A conditional change applies only while the ticket still has the status

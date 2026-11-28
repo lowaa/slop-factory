@@ -36,6 +36,8 @@ var (
 	ErrBlocked = errors.New("tickets: ticket has open blockers")
 	// ErrStatusChanged refuses a change whose IfStatus no longer holds.
 	ErrStatusChanged = errors.New("tickets: the ticket's status changed")
+	// ErrSpecChanged refuses a change whose IfAgent no longer holds.
+	ErrSpecChanged = errors.New("tickets: the ticket's agent spec changed")
 
 	ErrInvalidCursor  = errors.New("tickets: invalid cursor")
 	ErrAlreadyStarted = errors.New("tickets: already started")
@@ -150,9 +152,19 @@ func CheckChange(by ident.Principal, cfg *Config, cur *Ticket, change *TicketCha
 	if change.IfStatus != nil && *change.IfStatus != cur.Status {
 		return fmt.Errorf("%w: it is %s, not %s", ErrStatusChanged, cur.Status, *change.IfStatus)
 	}
-	// A retried status call (an agent sending done twice) changes nothing,
-	// so it isn't refused for the ticket having become uneditable.
-	if change.Status != nil && *change.Status == cur.Status && *change == (TicketChange{Status: change.Status, IfStatus: change.IfStatus}) {
+	if change.IfAgent != nil && *change.IfAgent != cur.Agent {
+		return fmt.Errorf("%w: it is %+v, not %+v", ErrSpecChanged, cur.Agent, *change.IfAgent)
+	}
+	if change.Comment != nil {
+		if err := CheckComment(by, *change.Comment); err != nil {
+			return err
+		}
+	}
+	// A retried status call (an agent sending done twice, or raising
+	// another discussion while in one) changes nothing but its comment, so
+	// it isn't refused for the ticket having become uneditable.
+	retried := TicketChange{Status: change.Status, IfStatus: change.IfStatus, IfAgent: change.IfAgent, Comment: change.Comment}
+	if change.Status != nil && *change.Status == cur.Status && *change == retried {
 		return nil
 	}
 	if !by.IsUser() {

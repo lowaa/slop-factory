@@ -111,6 +111,14 @@ func (s *System) Update(ctx context.Context, by ident.Principal, id ident.Ticket
 		if err := s.writeChange(ctx, tx, a, n, cur, next); err != nil {
 			return err
 		}
+		if change.Comment != nil {
+			if _, err := s.insertComment(ctx, tx, a, n, *change.Comment); err != nil {
+				return err
+			}
+			if err := s.event(ctx, tx, a, tickets.EventCommented, n); err != nil {
+				return err
+			}
+		}
 		updated, err = loadTicket(ctx, tx, n, true)
 		return err
 	})
