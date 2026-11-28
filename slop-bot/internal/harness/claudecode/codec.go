@@ -54,7 +54,7 @@ type textContent struct {
 // absorbs it into the running turn at the next model call (protocol spike),
 // so it steers rather than queueing a new turn.
 func (c *codec) Send(_ context.Context, w *rpcdriver.Wire, msg *harness.Message, _ bool) error {
-	return write(w, userRecord{
+	return writeCarrying(w, msg, userRecord{
 		Type:    "user",
 		Message: userMessage{Role: "user", Content: []textContent{{Type: "text", Text: msg.Text}}},
 	})
@@ -138,6 +138,18 @@ func (c *codec) Decode(line []byte, _ *rpcdriver.Wire) ([]harness.Event, error) 
 		evs = append(evs, c.resultEvents(&r)...)
 	}
 	return evs, nil
+}
+
+// Oversized implements rpcdriver.Oversizer: a record too long to read
+// whole is decoded from its fields before the cut. A result's text, which
+// repeats the turn's last message, comes after its outcome, so a turn whose
+// result is too long still ends, and how.
+func (c *codec) Oversized(prefix []byte, w *rpcdriver.Wire) ([]harness.Event, error) {
+	b := rpcdriver.PrefixObject(prefix)
+	if b == nil {
+		return nil, nil
+	}
+	return c.Decode(b, w)
 }
 
 func assistantEvents(r *record) []harness.Event {
@@ -230,10 +242,14 @@ func unixOrZero(s int64) time.Time {
 	return time.Unix(s, 0).UTC()
 }
 
-func write(w *rpcdriver.Wire, v any) error {
+func write(w *rpcdriver.Wire, v any) error { return writeCarrying(w, nil, v) }
+
+// writeCarrying writes v, a line that carries msg (nil for none): until it
+// is written, msg is Undelivered (rpcdriver.Wire.WriteMessage).
+func writeCarrying(w *rpcdriver.Wire, msg *harness.Message, v any) error {
 	b, err := json.Marshal(v)
 	if err != nil {
 		return fmt.Errorf("claudecode: encoding: %w", err)
 	}
-	return w.WriteLine(b)
+	return w.WriteMessage(b, msg)
 }

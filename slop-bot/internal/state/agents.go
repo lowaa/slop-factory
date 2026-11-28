@@ -423,10 +423,14 @@ func (a *Agents) SetState(ctx context.Context, t *Transition) (bool, error) {
 		case AgentState(cur.State) == t.To:
 			return nil
 		}
+		if err := a.move(ctx, tx, t, AgentState(cur.State)); err != nil {
+			return err
+		}
 		changed = true
-		return a.move(ctx, tx, t, AgentState(cur.State))
+		return nil
 	})
-	return changed, err
+	// A commit that fails after move undoes it too.
+	return changed && err == nil, err
 }
 
 // check refuses a transition no agent can make, whatever its state.
@@ -703,12 +707,19 @@ func (a *Agents) release(ctx context.Context, id ident.AgentID, holder string, e
 // readOne is one in a read transaction of its own, so the agent and its
 // worktrees come from one state of the database.
 func (a *Agents) readOne(ctx context.Context, where func(*bun.SelectQuery) *bun.SelectQuery) (*Agent, error) {
-	var ag *Agent
+	var (
+		ag *Agent
+		// inner is one's own error, already saying what failed.
+		inner error
+	)
 	err := a.db.Read(ctx, func(ctx context.Context, q sqlitex.Q) error {
-		var err error
-		ag, err = a.one(ctx, q, where)
-		return err
+		ag, inner = a.one(ctx, q, where)
+		return inner
 	})
+	if err != nil && inner == nil {
+		// The read transaction itself failed to begin or end.
+		return nil, fmt.Errorf("state: reading an agent: %w", err)
+	}
 	return ag, err
 }
 
@@ -719,13 +730,17 @@ func (a *Agents) readMany(ctx context.Context, what string, where func(*bun.Sele
 	err := a.db.Read(ctx, func(ctx context.Context, q sqlitex.Q) error {
 		var rows []agentRow
 		if err := q.NewSelect().Model(&rows).Apply(where).Scan(ctx); err != nil {
-			return fmt.Errorf("state: %s: %w", what, err)
+			return err
 		}
 		var err error
 		out, err = withWorktrees(ctx, q, rows)
 		return err
 	})
-	return out, err
+	if err != nil {
+		// Here, not in the transaction: beginning it can fail too.
+		return nil, fmt.Errorf("state: %s: %w", what, err)
+	}
+	return out, nil
 }
 
 func (a *Agents) one(ctx context.Context, q sqlitex.Q, where func(*bun.SelectQuery) *bun.SelectQuery) (*Agent, error) {

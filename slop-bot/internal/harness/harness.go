@@ -51,6 +51,15 @@ type Conversation interface {
 	Stop(ctx context.Context, force bool) error
 	// AttachPlan says how a person takes this conversation over.
 	AttachPlan(ctx context.Context) (*AttachPlan, error)
+	// Undelivered, once Events has closed (with Exited, or after a
+	// Lasting's Close), are the messages Send took that never reached the
+	// harness: held for a hook, a turn's end, or a turn to steer into, or
+	// still in the driver's write queue, not yet written whole to the
+	// harness's input, when it went. One may be reported that the harness
+	// did read (a later message's line still queued), never the reverse:
+	// delivering twice beats losing a message. The caller queues them
+	// again, or they are lost with the session.
+	Undelivered() []*Message
 }
 
 // Adopter is a harness whose sessions outlive the daemon (a TUI driver's,
@@ -60,19 +69,18 @@ type Conversation interface {
 // flight carries on rather than being cut short.
 type Adopter interface {
 	// AdoptAgent takes over agent's session, which outlived the daemon that
-	// started it: ErrNoSession if it didn't.
-	AdoptAgent(ctx context.Context, agent ident.AgentID) (Conversation, error)
+	// started it: ErrNoSession if it didn't. known is the conversation id
+	// the caller has on record for agent ("" for none): what the session
+	// is taken to be when it has lost its own record of it.
+	AdoptAgent(ctx context.Context, agent ident.AgentID, known string) (Conversation, error)
 }
 
 // Lasting is a conversation whose session can outlive it (see Adopter).
 type Lasting interface {
 	// Close lets go of the session without ending it: Events closes with no
-	// Exited, and the session runs on for a later AdoptAgent.
+	// Exited, and the session runs on for a later AdoptAgent. Undelivered
+	// then says what it held.
 	Close() error
-	// Held, after Close, are the messages Send took that never reached the
-	// model (waiting for a hook or the turn's end): the caller's to queue
-	// again, or they are lost with the closed conversation.
-	Held() []*Message
 }
 
 var (

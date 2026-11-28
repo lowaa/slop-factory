@@ -25,6 +25,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/lifecycle"
 	"github.com/lowaa/slop-factory/slop-bot/internal/mergeguard"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
+	"github.com/lowaa/slop-factory/slop-bot/internal/shutdown"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/tickets"
 	"github.com/lowaa/slop-factory/slop-bot/internal/tickets/local"
@@ -33,10 +34,10 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
 )
 
-// StopTimeout bounds a shutdown: components get this long to finish before
-// the process exits anyway. The service unit's stop timeout is derived from
-// it, so the supervisor never kills a daemon that is still draining.
-const StopTimeout = 30 * time.Second
+// StopTimeout bounds the components' Stop (shutdown.Drain). The whole stop
+// can take shutdown.Worst, from which the service unit's stop timeout is
+// derived, so the supervisor never kills a daemon that is still draining.
+const StopTimeout = shutdown.Drain
 
 // Options are the daemon's inputs.
 type Options struct {
@@ -62,6 +63,9 @@ type Options struct {
 	// TmuxSocket names the daemon's tmux server (tmux -L); "" is
 	// sessionhost.DefaultSocket. Tests use one each.
 	TmuxSocket string
+	// StopTimeout bounds the shutdown; 0 is StopTimeout. Tests shorten it to
+	// see what a drain past its deadline does.
+	StopTimeout time.Duration
 }
 
 // Daemon is the running slop-bot.
@@ -183,13 +187,9 @@ func New(opts *Options) (*Daemon, error) {
 		// Stopped after the agents, which let go of their sessions first;
 		// started after them, once they have taken their sessions back.
 		d.tuiSessions(),
-		&lifecycle.Func{
-			N:         "agents",
-			StartFunc: func(ctx context.Context) error { return d.agents.Start(ctx) },
-			StopFunc:  func(ctx context.Context) error { return d.agents.Stop(ctx) },
-		},
+		&agentsComponent{manager: func() *agents.Manager { return d.agents }},
 		d.orphanedSessions(),
-	)
+	).BoundExits(shutdown.ExitWait, opts.Clock)
 	return d, nil
 }
 
@@ -246,7 +246,11 @@ func (d *Daemon) Run(ctx context.Context) error {
 	close(d.ready)
 	<-ctx.Done()
 	d.opts.Logger.Info("slop-bot daemon stopping")
-	stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), StopTimeout)
+	timeout := d.opts.StopTimeout
+	if timeout <= 0 {
+		timeout = StopTimeout
+	}
+	stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
 	defer cancel()
 	return d.group.Stop(stopCtx)
 }
@@ -383,3 +387,20 @@ func userID(cfg *config.Config) (tickets.UserID, error) {
 	}
 	return tickets.UserID(u.Username), nil
 }
+
+// agentsComponent runs the agent manager. It is a lifecycle.Exiter: a Stop
+// that gives up at its deadline leaves agents' work still stopping, and the
+// group waits for it before closing the stores it writes to.
+// It reaches the manager through manager: the state component builds it
+// later, at its Start.
+type agentsComponent struct{ manager func() *agents.Manager }
+
+func (c *agentsComponent) Name() string                    { return "agents" }
+func (c *agentsComponent) Start(ctx context.Context) error { return c.manager().Start(ctx) }
+func (c *agentsComponent) Stop(ctx context.Context) error  { return c.manager().Stop(ctx) }
+
+// Exited implements lifecycle.Exiter.
+func (c *agentsComponent) Exited() <-chan struct{} { return c.manager().Exited() }
+
+// The group must be able to wait for it.
+var _ lifecycle.Exiter = (*agentsComponent)(nil)

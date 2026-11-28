@@ -69,7 +69,10 @@ func CheckRepo(ctx context.Context, git Runner, p string) error {
 	if want, err = filepath.EvalSymlinks(want); err != nil {
 		return err
 	}
-	if got := filepath.Clean(strings.TrimSpace(top)); got != want {
+	// Both sides resolved: git's answer is whatever path it was given or
+	// found, which a symlink in either (macOS's /var, say) can spell
+	// differently from the same directory.
+	if got := resolve(strings.TrimSpace(top)); got != want {
 		return fmt.Errorf("%w: %w: %s is inside the repo at %s", gitx.ErrNotARepo, ErrNotTopLevel, p, got)
 	}
 	return nil

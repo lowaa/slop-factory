@@ -39,6 +39,9 @@ var (
 	// for Adopt, but this Conversation no longer drives it.
 	ErrClosed = errors.New("tuidriver: the conversation was closed")
 	errExited = errors.New("tuidriver: the session has exited")
+	// errUntagged is a session to adopt that records no conversation id,
+	// when the caller knows none either.
+	errUntagged = errors.New("tuidriver: the session records no conversation id")
 )
 
 // Options configure one conversation.
@@ -143,6 +146,9 @@ type Conversation struct {
 	submitted chan struct{}
 	// pending are messages waiting for an injecting hook, or for idle.
 	pending []*harness.Message
+	// injecting are the messages hooks have taken from pending for a reply
+	// they haven't yet returned (injection).
+	injecting map[*injection]bool
 	// flushing means a flush is running or about to: one at a time.
 	flushing bool
 	// hookGen counts hooks, and lastHook is when the last arrived: a screen
@@ -154,6 +160,9 @@ type Conversation struct {
 	killed       bool
 	closing      bool
 	exitErr      error
+
+	// hooks are the hooks in flight, which Close waits for.
+	hooks sync.WaitGroup
 
 	finishOnce sync.Once
 	closeOnce  sync.Once
@@ -247,8 +256,12 @@ func (c *Conversation) boundedContext() context.Context {
 
 // Adopt takes over a session that outlived the daemon that started it, by
 // its name (opts.Session). Its state is read off the screen: it starts with
-// Ready, then TurnStarted if a turn is running.
-func Adopt(ctx context.Context, opts *Options) (*Conversation, error) {
+// Ready, then TurnStarted if a turn is running. Its conversation id is the
+// session's tag; known, the caller's record of it, stands in for a tag that
+// is missing (its write failed, and only a hook would have retried it),
+// and the tag is written again. With neither, adoption fails: a
+// conversation with no id would be stored over the caller's.
+func Adopt(ctx context.Context, opts *Options, known string) (*Conversation, error) {
 	o, err := opts.normalised()
 	if err != nil {
 		return nil, err
@@ -260,16 +273,24 @@ func Adopt(ctx context.Context, opts *Options) (*Conversation, error) {
 	if err != nil {
 		return nil, err
 	}
+	tagged := id
+	if id == "" {
+		id = known
+	}
+	if id == "" {
+		return nil, fmt.Errorf("%w: %s", errUntagged, o.Session)
+	}
 	screen, err := o.Host.Capture(ctx, o.Session)
 	if err != nil {
 		return nil, err
 	}
 	c := newConversation(o)
-	c.id = id
+	c.id, c.tagged = id, tagged
 	if err := c.route(); err != nil {
 		c.cancel()
 		return nil, err
 	}
+	c.recordID(ctx) // a no-op unless the tag was missing
 	c.apply(func() []harness.Event {
 		evs := []harness.Event{c.markReady()}
 		if o.Profile.Markers.classify(screen) == screenBusy {
@@ -422,7 +443,69 @@ func (c *Conversation) hook(ctx context.Context, event string, payload []byte) (
 		call = &HookCall{}
 	}
 	call.Event = event
-	var inject []*harness.Message
+	if !c.enterHook() {
+		return c.answer(ctx, call, nil)
+	}
+	defer c.hooks.Done()
+	inj := c.takeHook(call)
+	// Also retries a tag that failed before.
+	c.recordID(ctx)
+	reply, err := c.answer(ctx, call, inj.msgs())
+	c.settleInjection(inj, err)
+	return reply, err
+}
+
+// injection is the held messages one hook's reply carries, from when the
+// hook takes them until it has answered: an exit meanwhile (finish) puts
+// them back in pending, for Undelivered, as the reply may never reach the
+// harness. Nil for a hook that took none.
+type injection struct{ taken []*harness.Message }
+
+func (i *injection) msgs() []*harness.Message {
+	if i == nil {
+		return nil
+	}
+	return i.taken
+}
+
+// settleInjection ends inj's time in flight: a reply that failed to encode
+// holds its messages again, unless the exit already has.
+func (c *Conversation) settleInjection(inj *injection, err error) {
+	if inj == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.injecting[inj] {
+		return // finish took them back
+	}
+	delete(c.injecting, inj)
+	if err != nil {
+		// Not delivered: hold them again. A turn end this hook would have
+		// continued is then left to the screen to report.
+		c.pending = append(inj.taken, c.pending...)
+	}
+}
+
+// enterHook counts a hook in flight, which Close waits for, unless Close
+// has begun: then the hook is only answered (the guard still decides a
+// tool call), as Close lets go of the session, so nothing may change or
+// write to it after, a tag write's retry included. On true, the caller
+// calls c.hooks.Done.
+func (c *Conversation) enterHook() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closing {
+		return false
+	}
+	c.hooks.Add(1)
+	return true
+}
+
+// takeHook applies a hook's news to the state, and returns the held
+// messages its reply is to inject, in flight until settleInjection.
+func (c *Conversation) takeHook(call *HookCall) *injection {
+	var inj *injection
 	c.apply(func() []harness.Event {
 		c.hookGen++
 		c.lastHook = c.opts.Clock.Now()
@@ -436,24 +519,25 @@ func (c *Conversation) hook(ctx context.Context, event string, payload []byte) (
 		// message past the cancel, which then cancels it too.
 		cancelling := call.Inject == InjectTurnEnd && c.interrupting
 		if c.p.Injects && call.Inject != InjectNone && !c.stopping && !cancelling && len(c.pending) > 0 {
-			inject, c.pending = c.pending, nil
+			inj = &injection{taken: c.pending}
+			c.pending = nil
+			if c.injecting == nil {
+				c.injecting = map[*injection]bool{}
+			}
+			c.injecting[inj] = true
 		}
-		return c.hookEvents(call, len(inject) > 0)
+		return c.hookEvents(call, inj != nil)
 	})
-	// Also retries a tag that failed before.
-	c.recordID(ctx)
+	return inj
+}
+
+// answer is a hook's reply: the guard's refusal of a tool call, or the
+// profile's reply carrying inject.
+func (c *Conversation) answer(ctx context.Context, call *HookCall, inject []*harness.Message) ([]byte, error) {
 	if refusal, refused := c.guard(ctx, call); refused {
 		return refusal, nil // a pre-tool hook carries no messages
 	}
-	reply, err := c.p.Reply(call, inject)
-	if err != nil && len(inject) > 0 {
-		// Not delivered: hold them again. A turn end this hook would have
-		// continued is then left to the screen to report.
-		c.mu.Lock()
-		c.pending = append(inject, c.pending...)
-		c.mu.Unlock()
-	}
-	return reply, err
+	return c.p.Reply(call, inject)
 }
 
 // guard puts a pre-tool hook's tool call to the Guard, and returns the
@@ -651,6 +735,12 @@ func (c *Conversation) finish(code int, exitErr error) {
 		}
 		c.announced = false
 		c.exitErr = exitErr
+		// A hook still answering may carry messages to a harness that has
+		// gone: they are pending again, for Undelivered.
+		for inj := range c.injecting {
+			c.pending = append(inj.taken, c.pending...)
+			delete(c.injecting, inj)
+		}
 		c.mu.Unlock()
 		if !c.eventsClosed {
 			c.events <- harness.Event{Kind: harness.Exited, At: c.opts.Clock.Now(), ExitCode: code, Err: exitErr}
@@ -1061,9 +1151,9 @@ func (c *Conversation) AttachPlan(context.Context) (*harness.AttachPlan, error) 
 	return &harness.AttachPlan{Kind: harness.Join, Command: &harness.LaunchSpec{Path: argv[0], Args: argv[1:]}}, nil
 }
 
-// Held implements harness.Lasting: the messages Send took that no hook or
-// pointer has delivered yet, which a Close leaves undelivered.
-func (c *Conversation) Held() []*harness.Message {
+// Undelivered implements harness.Conversation: the messages Send took that
+// no hook or pointer has delivered yet.
+func (c *Conversation) Undelivered() []*harness.Message {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return append([]*harness.Message(nil), c.pending...)
@@ -1091,6 +1181,7 @@ func (c *Conversation) Close() error {
 			}()
 		}
 		c.wg.Wait()
+		c.hooks.Wait()
 		c.emitMu.Lock()
 		if !c.eventsClosed {
 			c.eventsClosed = true
