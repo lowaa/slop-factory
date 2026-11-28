@@ -10,6 +10,9 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/transcript"
 )
 
+// A follow reads the transcript as it grows (transcript.Follower).
+var _ transcript.Streamer = (*TranscriptReader)(nil)
+
 // Transcripts implements transcript.Provider.
 func (h *Harness) Transcripts() transcript.Reader {
 	environ := h.Environ
@@ -59,19 +62,29 @@ type step struct {
 // are user entries, because they are the user's (or another principal's)
 // messages delivered mid-turn; agy's own system notices are left out.
 func (r *TranscriptReader) Parse(data []byte) ([]transcript.Entry, error) {
-	var p stepParser
-	for _, raw := range transcript.Lines(data) {
-		var s step
-		if json.Unmarshal(raw, &s) == nil {
-			p.add(&s)
-		}
+	return transcript.ParseLines(r.NewParser(), data), nil
+}
+
+// NewParser implements transcript.Streamer.
+func (r *TranscriptReader) NewParser() transcript.LineParser { return &stepParser{} }
+
+// Line implements transcript.LineParser: one step's entries.
+func (p *stepParser) Line(raw []byte) []transcript.Entry {
+	var s step
+	if json.Unmarshal(raw, &s) != nil {
+		return nil
 	}
-	return p.out, nil
+	p.out = nil
+	p.add(&s)
+	p.made += len(p.out)
+	return p.out
 }
 
 // stepParser turns steps into entries, in order.
 type stepParser struct {
-	out []transcript.Entry
+	// out is the current step's entries; made counts the earlier steps'.
+	out  []transcript.Entry
+	made int
 	// A tool's result follows its call without naming it: the last model
 	// call's tool calls wait here for their results, in order. A cancelled
 	// call never gets one, so the next model call starts afresh.
@@ -86,7 +99,7 @@ func (p *stepParser) add(s *step) {
 	switch s.Type {
 	case "USER_INPUT":
 		text := userRequest(s.Content)
-		if p.booting = len(p.out) == 0 && text == bootPrompt; p.booting {
+		if p.booting = p.made == 0 && len(p.out) == 0 && text == bootPrompt; p.booting {
 			return
 		}
 		p.out = append(p.out, transcript.Entry{At: at, Kind: transcript.User, Text: text})

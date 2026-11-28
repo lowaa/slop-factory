@@ -154,7 +154,14 @@ func (o *observeRoutes) transcript(w http.ResponseWriter, r *http.Request) {
 		observeFail(w, err)
 		return
 	}
-	entries, err := o.d.transcripts.Read(ctx, a)
+	follow := tq.follow && !ended(a)
+	read := func() ([]transcript.Entry, error) { return o.d.transcripts.Read(ctx, a) }
+	var tail *transcript.Follower
+	if follow {
+		tail = o.d.transcripts.Follow(a)
+		read = func() ([]transcript.Entry, error) { return tail.Next(ctx) }
+	}
+	entries, err := read()
 	// A live agent may not have written anything yet.
 	if errors.Is(err, transcript.ErrNotFound) && !ended(a) {
 		entries, err = nil, nil
@@ -164,10 +171,10 @@ func (o *observeRoutes) transcript(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := newStream(w)
-	if err := o.emit(out, tq.view(entries, true)); err != nil || !tq.follow || ended(a) {
+	if err := o.emit(out, tq.view(entries, true)); err != nil || !follow {
 		return
 	}
-	f := &follower{o: o, agent: a, seq: seq, sent: len(entries), q: tq, out: out}
+	f := &follower{o: o, agent: a, seq: seq, tail: tail, q: tq, out: out}
 	f.run(ctx)
 }
 
@@ -186,8 +193,8 @@ type follower struct {
 	o     *observeRoutes
 	agent *state.Agent
 	seq   int64
-	// sent counts the transcript's entries already streamed.
-	sent int
+	// tail reads what the transcript gains, as it gains it.
+	tail *transcript.Follower
 	q    *transcriptQuery
 	out  *stream
 }
@@ -265,18 +272,13 @@ func endsIn(payload json.RawMessage) bool {
 
 // reread streams what the transcript has gained since the last read.
 func (f *follower) reread(ctx context.Context) error {
-	entries, err := f.o.d.transcripts.Read(ctx, f.agent)
+	fresh, err := f.tail.Next(ctx)
 	if errors.Is(err, transcript.ErrNotFound) {
 		return nil
 	}
-	if err != nil {
+	if err != nil || len(fresh) == 0 {
 		return err
 	}
-	if len(entries) <= f.sent {
-		return nil
-	}
-	fresh := entries[f.sent:]
-	f.sent = len(entries)
 	return f.o.emit(f.out, f.q.view(fresh, false))
 }
 

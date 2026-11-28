@@ -50,7 +50,7 @@ func (l *Library) Retain(ctx context.Context, a *state.Agent) error {
 	return l.archive.Keep(ctx, a.ID, a.Ticket, entries)
 }
 
-func (l *Library) readLive(a *state.Agent) ([]Entry, error) {
+func (l *Library) reader(a *state.Agent) (Reader, error) {
 	if a.ConversationID == "" {
 		return nil, fmt.Errorf("%w: agent %s has no conversation", ErrNotFound, a.ID)
 	}
@@ -62,7 +62,14 @@ func (l *Library) readLive(a *state.Agent) ([]Entry, error) {
 	if !ok {
 		return nil, fmt.Errorf("%w: harness %q has no transcript reader", ErrNotFound, a.Harness)
 	}
-	r := p.Transcripts()
+	return p.Transcripts(), nil
+}
+
+func (l *Library) readLive(a *state.Agent) ([]Entry, error) {
+	r, err := l.reader(a)
+	if err != nil {
+		return nil, err
+	}
 	path, err := r.Locate(a.ConversationID)
 	if err != nil {
 		return nil, err

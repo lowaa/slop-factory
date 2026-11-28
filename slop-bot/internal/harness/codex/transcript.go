@@ -10,6 +10,9 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/transcript"
 )
 
+// A follow reads the transcript as it grows (transcript.Follower).
+var _ transcript.Streamer = (*TranscriptReader)(nil)
+
 // Transcripts implements transcript.Provider.
 func (h *Harness) Transcripts() transcript.Reader {
 	environ := h.Environ
@@ -79,29 +82,35 @@ type rolloutItem struct {
 // response_items show only the script that ran them), and token_count is
 // each model call's usage.
 func (r *TranscriptReader) Parse(data []byte) ([]transcript.Entry, error) {
-	var out []transcript.Entry
-	for _, raw := range transcript.Lines(data) {
-		var l rolloutLine
-		if json.Unmarshal(raw, &l) != nil || l.Type != "event_msg" {
-			continue
-		}
-		at := transcript.ParseTime(l.Timestamp)
-		switch l.Payload.Type {
-		case "item_completed":
-			out = append(out, itemEntries(l.Payload.Item, msTime(l.Payload.StartedAtMs, at), msTime(l.Payload.CompletedAtMs, at))...)
-		case "token_count":
-			if info := l.Payload.Info; info != nil {
-				u := &info.Last
-				// OpenAI's input count includes the cached parts, which the
-				// model counts apart (as the codec does).
-				out = append(out, transcript.Entry{At: at, Kind: transcript.UsageKind, Usage: &transcript.Usage{
-					Input: max(u.InputTokens-u.CachedInputTokens-u.CacheWriteInputTokens, 0), Output: u.OutputTokens,
-					CacheRead: u.CachedInputTokens, CacheWrite: u.CacheWriteInputTokens,
-				}})
-			}
+	return transcript.ParseLines(r.NewParser(), data), nil
+}
+
+// NewParser implements transcript.Streamer: each line stands alone.
+func (r *TranscriptReader) NewParser() transcript.LineParser { return lineParser{} }
+
+type lineParser struct{}
+
+func (lineParser) Line(raw []byte) []transcript.Entry {
+	var l rolloutLine
+	if json.Unmarshal(raw, &l) != nil || l.Type != "event_msg" {
+		return nil
+	}
+	at := transcript.ParseTime(l.Timestamp)
+	switch l.Payload.Type {
+	case "item_completed":
+		return itemEntries(l.Payload.Item, msTime(l.Payload.StartedAtMs, at), msTime(l.Payload.CompletedAtMs, at))
+	case "token_count":
+		if info := l.Payload.Info; info != nil {
+			u := &info.Last
+			// OpenAI's input count includes the cached parts, which the
+			// model counts apart (as the codec does).
+			return []transcript.Entry{{At: at, Kind: transcript.UsageKind, Usage: &transcript.Usage{
+				Input: max(u.InputTokens-u.CachedInputTokens-u.CacheWriteInputTokens, 0), Output: u.OutputTokens,
+				CacheRead: u.CachedInputTokens, CacheWrite: u.CacheWriteInputTokens,
+			}}}
 		}
 	}
-	return out, nil
+	return nil
 }
 
 func itemEntries(raw json.RawMessage, started, completed time.Time) []transcript.Entry {

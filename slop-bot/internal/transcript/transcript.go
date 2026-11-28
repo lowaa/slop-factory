@@ -69,6 +69,27 @@ type Reader interface {
 	Parse(data []byte) ([]Entry, error)
 }
 
+// LineParser normalises a transcript a line at a time, keeping what it
+// needs of the lines before (a tool call's name, for its result).
+type LineParser interface {
+	Line(raw []byte) []Entry
+}
+
+// Streamer is a Reader that parses a line at a time, so a transcript being
+// followed is read once, as it grows, rather than whole at every change.
+type Streamer interface {
+	NewParser() LineParser
+}
+
+// ParseLines runs data's complete lines through p: a Streamer's Parse.
+func ParseLines(p LineParser, data []byte) []Entry {
+	var out []Entry
+	for _, raw := range Lines(data) {
+		out = append(out, p.Line(raw)...)
+	}
+	return out
+}
+
 // Provider is a harness that can read its own transcripts. It is apart from
 // harness.AIHarness, which stays about driving a conversation.
 type Provider interface {

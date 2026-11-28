@@ -84,6 +84,9 @@ func launch(binary, control, transcripts string, ws *harness.Workspace, resume *
 // in the normalised format itself.
 func (h *Harness) Transcripts() transcript.Reader { return &transcriptReader{dir: h.TranscriptDir} }
 
+// A follow reads the transcript as it grows (transcript.Follower).
+var _ transcript.Streamer = (*transcriptReader)(nil)
+
 type transcriptReader struct{ dir string }
 
 func (r *transcriptReader) Locate(id string) (string, error) {
@@ -95,4 +98,18 @@ func (r *transcriptReader) Locate(id string) (string, error) {
 
 func (r *transcriptReader) Parse(data []byte) ([]transcript.Entry, error) {
 	return transcript.Decode(data)
+}
+
+// NewParser implements transcript.Streamer: the normalised format, a line
+// at a time.
+func (r *transcriptReader) NewParser() transcript.LineParser { return normalised{} }
+
+type normalised struct{}
+
+func (normalised) Line(raw []byte) []transcript.Entry {
+	entries, err := transcript.Decode(append(raw, '\n'))
+	if err != nil {
+		return nil
+	}
+	return entries
 }
