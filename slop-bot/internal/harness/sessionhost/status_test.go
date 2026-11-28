@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/sessionhost"
+	"github.com/lowaa/slop-factory/slop-bot/internal/testexec"
 )
 
 // standInTmux answers display-message as tmux 3.4 does for a pane whose
@@ -39,7 +40,7 @@ func TestStatusReapsAClosedPaneWithoutAnExitStatus(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "tmux")
-	require.NoError(t, os.WriteFile(bin, []byte(standInTmux), 0o700)) // #nosec G306 -- the test's own executable
+	testexec.WriteScript(t, bin, standInTmux)
 	host, err := sessionhost.NewTmux(&sessionhost.TmuxOptions{Binary: bin, Socket: "s"})
 	require.NoError(t, err)
 
