@@ -182,11 +182,11 @@ func (p *Process) Signal(sig syscall.Signal) error {
 		}
 	default:
 	}
-	err := syscall.Kill(pgid, sig)
-	if errors.Is(err, syscall.ESRCH) {
-		return nil // the group ended meanwhile
+	// ESRCH: the group ended meanwhile, which is what a signal is for.
+	if err := syscall.Kill(pgid, sig); err != nil && !errors.Is(err, syscall.ESRCH) {
+		return err
 	}
-	return err
+	return nil
 }
 
 // Kill ends the whole process group and waits for the exit.

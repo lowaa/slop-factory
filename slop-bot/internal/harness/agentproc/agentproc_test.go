@@ -104,6 +104,15 @@ func TestKillAfterTheLeaderExitedReachesTheRestOfTheGroup(t *testing.T) {
 	}
 }
 
+// A signal the kernel refuses is reported, unlike a group that has gone.
+func TestASignalThatFailsIsAnError(t *testing.T) {
+	t.Parallel()
+	p, err := Start(context.Background(), sh(t, `read x`))
+	require.NoError(t, err)
+	t.Cleanup(p.Kill)
+	assert.ErrorIs(t, p.Signal(syscall.Signal(9999)), syscall.EINVAL)
+}
+
 func TestSignalAfterExitIsANoOp(t *testing.T) {
 	t.Parallel()
 	p, err := Start(context.Background(), sh(t, `exit 0`))
