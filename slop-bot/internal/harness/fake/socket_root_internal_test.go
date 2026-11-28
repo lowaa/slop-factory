@@ -30,6 +30,13 @@ func TestSweepRemovesOnlyTheDirectoriesOfProcessesThatAreGone(t *testing.T) {
 	assert.NoDirExists(t, filepath.Join(parent, "300"), "a dead process's, with what it held")
 }
 
+func TestSweepOfAParentThatIsNotThereIsNothingToDo(t *testing.T) {
+	t.Parallel()
+	missing := filepath.Join(t.TempDir(), "gone")
+	assert.NotPanics(t, func() { sweepSocketRoots(missing, 1, func(int) bool { return false }) })
+	assert.NoDirExists(t, missing, "and it makes nothing")
+}
+
 func TestOurOwnProcessExistsAndAnImpossiblePidDoesNot(t *testing.T) {
 	t.Parallel()
 	assert.True(t, processExists(os.Getpid()))

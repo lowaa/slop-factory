@@ -189,31 +189,38 @@ func testIfStatusRace(t *testing.T, nb NewBackend) {
 	work := f.ticket("race")
 	open := tickets.StatusOpen
 	targets := []tickets.Status{tickets.StatusInProgress, tickets.StatusDiscussion, tickets.StatusPreparing, tickets.StatusCancelled}
+	type result struct {
+		writer int
+		to     tickets.Status
+		err    error
+	}
 	start := make(chan struct{})
-	errs := make([]error, len(targets))
+	results := make(chan result, len(targets))
 	var wg sync.WaitGroup
 	for i, to := range targets {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			<-start
-			_, errs[i] = f.sys.Update(f.ctx, user, work.ID, &tickets.TicketChange{Status: &to, IfStatus: &open})
+			_, err := f.sys.Update(f.ctx, user, work.ID, &tickets.TicketChange{Status: &to, IfStatus: &open})
+			results <- result{i, to, err}
 		}()
 	}
 	close(start)
 	wg.Wait()
+	close(results)
 
-	winner := -1
-	for i, err := range errs {
-		if err == nil {
+	winner, movedTo := -1, tickets.Status("")
+	for r := range results {
+		if r.err == nil {
 			require.Equal(t, -1, winner, "more than one writer won")
-			winner = i
+			winner, movedTo = r.writer, r.to
 			continue
 		}
-		require.ErrorIs(t, err, tickets.ErrStatusChanged, "writer %d", i)
+		require.ErrorIs(t, r.err, tickets.ErrStatusChanged, "writer %d", r.writer)
 	}
 	require.NotEqual(t, -1, winner, "no writer won")
-	assert.Equal(t, targets[winner], f.get(work.ID).Status, "the ticket is where the winner moved it")
+	assert.Equal(t, movedTo, f.get(work.ID).Status, "the ticket is where the winner moved it")
 }
 
 // A change is one write: when any part of it is refused none of it lands,

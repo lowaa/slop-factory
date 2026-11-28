@@ -92,7 +92,7 @@ type flakyHost struct {
 	failPaste atomic.Int32
 	// pasteFailed is sent to each time a paste fails.
 	pasteFailed chan struct{}
-	failTag   atomic.Bool
+	failTag     atomic.Bool
 	// holdTag, when set, holds the next tag write: it closes entered, then
 	// waits for release.
 	holdTag atomic.Pointer[heldTag]
