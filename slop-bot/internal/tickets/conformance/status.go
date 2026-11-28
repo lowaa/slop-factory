@@ -2,11 +2,13 @@ package conformance
 
 import (
 	"fmt"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
 	"github.com/lowaa/slop-factory/slop-bot/internal/tickets"
 )
 
@@ -15,7 +17,10 @@ var statusTests = []test{
 	{"Status/OnlyTheUserReopens", testOnlyTheUserReopens},
 	{"Status/StartingTheWorkWaitsOnBlockers", testStartingWaitsOnBlockers},
 	{"Status/IfStatusMakesAChangeConditional", testIfStatus},
+	{"Status/IfStatusRaceHasOneWinner", testIfStatusRace},
 	{"Status/IfAgentMakesASpecEditConditional", testIfAgent},
+	{"Status/ARefusedChangeAppliesNothingOfIt", testPartialRefusalIsAtomic},
+	{"Status/AnUrgentReasonIsCommentedOnceWhenItChanges", testUrgentReasonComment},
 	{"Status/ACommentGoesWithItsChange", testCommentWithChange},
 }
 
@@ -174,4 +179,122 @@ func titles(refs []tickets.TicketRef) []string {
 		out = append(out, r.Title)
 	}
 	return out
+}
+
+// Writers who each read the ticket open and move it on from there are
+// racing for the one move that finds it open: the check and the write are
+// one step, so exactly one wins and the rest are told the status changed.
+func testIfStatusRace(t *testing.T, nb NewBackend) {
+	f := newFixture(t, nb)
+	work := f.ticket("race")
+	open := tickets.StatusOpen
+	targets := []tickets.Status{tickets.StatusInProgress, tickets.StatusDiscussion, tickets.StatusPreparing, tickets.StatusCancelled}
+	start := make(chan struct{})
+	errs := make([]error, len(targets))
+	var wg sync.WaitGroup
+	for i, to := range targets {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			_, errs[i] = f.sys.Update(f.ctx, user, work.ID, &tickets.TicketChange{Status: &to, IfStatus: &open})
+		}()
+	}
+	close(start)
+	wg.Wait()
+
+	winner := -1
+	for i, err := range errs {
+		if err == nil {
+			require.Equal(t, -1, winner, "more than one writer won")
+			winner = i
+			continue
+		}
+		require.ErrorIs(t, err, tickets.ErrStatusChanged, "writer %d", i)
+	}
+	require.NotEqual(t, -1, winner, "no writer won")
+	assert.Equal(t, targets[winner], f.get(work.ID).Status, "the ticket is where the winner moved it")
+}
+
+// A change is one write: when any part of it is refused none of it lands,
+// and the comment it carried is not posted.
+func testPartialRefusalIsAtomic(t *testing.T, nb NewBackend) {
+	f := newFixture(t, nb)
+	why := "never posted"
+	cases := map[string]struct {
+		by     func(*fixture) (ident.Principal, ident.TicketID)
+		change *tickets.TicketChange
+		err    error
+	}{
+		"a title with a move the table lacks": {
+			by: func(f *fixture) (ident.Principal, ident.TicketID) { return user, f.ticket("t").ID },
+			change: &tickets.TicketChange{Title: ptr("renamed"), Body: ptr("rewritten"),
+				Status: ptr(tickets.StatusDone), Comment: &why},
+			err: tickets.ErrInvalidTransition,
+		},
+		"an urgent mark with a blank title": {
+			by: func(f *fixture) (ident.Principal, ident.TicketID) { return user, f.ticket("t").ID },
+			change: &tickets.TicketChange{Title: ptr(" "), Urgent: &tickets.UrgentChange{Urgent: true, Reason: "burning"},
+				Comment: &why},
+			err: tickets.ErrInvalid,
+		},
+		"an agent's edit with an auto-merge grant": {
+			by: func(f *fixture) (ident.Principal, ident.TicketID) {
+				a := f.agent("grabby")
+				return a, a.Ticket
+			},
+			change: &tickets.TicketChange{Title: ptr("renamed"), AutoMerge: ptr(true), Comment: &why},
+			err:    tickets.ErrAutoMergeUserOnly,
+		},
+		"a repo list with a blank repo": {
+			by: func(f *fixture) (ident.Principal, ident.TicketID) { return user, f.ticket("t").ID },
+			change: &tickets.TicketChange{Repos: &[]string{"r1", " "}, Urgent: &tickets.UrgentChange{Urgent: true, Reason: "burning"},
+				Comment: &why},
+			err: tickets.ErrInvalid,
+		},
+	}
+	for name, tc := range cases {
+		by, id := tc.by(f)
+		before := f.get(id)
+		_, err := f.sys.Update(f.ctx, by, id, tc.change)
+		require.ErrorIs(t, err, tc.err, name)
+		assert.Equal(t, before, f.get(id), "%s: nothing of it landed", name)
+	}
+}
+
+// Marking a ticket urgent for a reason leaves the reason as a comment, so
+// the thread says why; once per reason, not again for a write that leaves
+// it as it was, and not when the mark is cleared.
+func testUrgentReasonComment(t *testing.T, nb NewBackend) {
+	f := newFixture(t, nb)
+	work := f.ticket("urgent reasons")
+	update := func(change *tickets.TicketChange) []tickets.Comment {
+		t.Helper()
+		_, err := f.sys.Update(f.ctx, user, work.ID, change)
+		require.NoError(t, err)
+		return f.comments(work.ID)
+	}
+	mark := func(reason, title string) *tickets.TicketChange {
+		return &tickets.TicketChange{Title: &title, Urgent: &tickets.UrgentChange{Urgent: true, Reason: reason}}
+	}
+
+	assert.Empty(t, update(mark("", "no reason")), "no reason, no comment")
+
+	cs := update(mark("prod is down", "first"))
+	require.Len(t, cs, 1)
+	assert.Contains(t, cs[0].Body, "prod is down")
+	assert.Equal(t, user, cs[0].Author)
+
+	assert.Len(t, update(mark("prod is down", "same reason, another edit")), 1, "the same reason says nothing new")
+
+	cs = update(mark("customer is waiting", "second"))
+	require.Len(t, cs, 2, "a new reason is new news")
+	assert.Contains(t, cs[1].Body, "customer is waiting")
+
+	cleared := "cleared"
+	assert.Len(t, update(&tickets.TicketChange{Title: &cleared, Urgent: &tickets.UrgentChange{}}), 2, "clearing says nothing")
+
+	cs = update(mark("customer is waiting", "again"))
+	require.Len(t, cs, 3, "marking it urgent again is news, whatever the reason was before")
+	assert.Contains(t, cs[2].Body, "customer is waiting")
 }
