@@ -170,7 +170,7 @@ Ticket statuses: `preparing`, `discussion`, `open`, `in_progress`,
 | `attach <agent\|ticket>` | Take an agent over in its harness's TUI, in this terminal. Quitting the TUI hands the agent back. See below. |
 | `detach <agent\|ticket>` | Hand an attached agent back from another terminal, which ends its TUI. |
 | `transcript <agent\|ticket>` | Show an agent's conversation from its harness's own transcript, or slop-bot's retained copy once the harness has pruned it. A ticket id means the ticket's latest agent. |
-| `tui` | A live, read-only table of every agent: ticket, title, ticket status, agent state and time in it, harness, model and effort, pool, open blockers and note. The header shows pool use, autonomy and its budget, and each harness's plan limits. It updates on daemon events, so the time in a state can read stale between them. `←`/`→` or PgUp/PgDn change page, `q` or ctrl+c quits. |
+| `tui` | A live, read-only table of every agent: ticket, title, ticket status, agent state and time in it, harness, model and effort, pool, open blockers and note. The header shows pool use, autonomy and its budget, and each harness's plan limits. It updates shortly after a change (events within a quarter second share one refresh), not on the agents' own conversation events, so the time in a state can read stale between changes. `←`/`→` or PgUp/PgDn change page, `q` or ctrl+c quits. |
 | `events` | Print the daemon's event log as JSON lines. An agent sees other agents' events redacted. |
 | `asks` | List agents' open questions, oldest first. |
 | `discussions` | The review stream: tickets waiting on a risky decision. |

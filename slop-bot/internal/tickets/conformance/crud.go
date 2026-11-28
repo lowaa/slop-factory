@@ -17,6 +17,7 @@ var crudTests = []test{
 	{"CRUD/UnknownTicketsAreNotFound", testNotFound},
 	{"CRUD/Comments", testComments},
 	{"CRUD/ListAndQuery", testList},
+	{"CRUD/ListByIDsAndWithComments", testListByIDsAndComments},
 	{"CRUD/AgentCreatedTicketsRecordTheirParent", testAgentCreated},
 	{"CRUD/AgentCreatedAssignmentIsTheCallersCall", testAgentCreatedAssignment},
 	{"CRUD/CountOutstandingAgentCreated", testCountOutstanding},
@@ -214,6 +215,52 @@ func testList(t *testing.T, nb NewBackend) {
 		require.NoError(t, err)
 		assert.Equal(t, tc.want, refIDs(got), name)
 	}
+}
+
+func testListByIDsAndComments(t *testing.T, nb NewBackend) {
+	f := newFixture(t, nb)
+	one := f.ticket("one")
+	two := f.ticket("two")
+	three := f.ticket("three")
+	f.blockedBy(three.ID, one.ID)
+	_, err := f.sys.Comment(f.ctx, user, three.ID, "first")
+	require.NoError(t, err)
+	_, err = f.sys.Comment(f.ctx, user, three.ID, "second")
+	require.NoError(t, err)
+	_, err = f.sys.Comment(f.ctx, user, one.ID, "elsewhere")
+	require.NoError(t, err)
+	// Get is the reference: blocking may leave a comment of its own.
+	wantOne, wantThree := f.get(one.ID).Comments, f.get(three.ID).Comments
+	require.NotEmpty(t, wantOne)
+	require.Greater(t, len(wantThree), 2)
+
+	got, err := f.sys.List(f.ctx, &tickets.Query{IDs: []ident.TicketID{three.ID, one.ID, "999"}})
+	require.NoError(t, err)
+	assert.Equal(t, []ident.TicketID{one.ID, three.ID}, refIDs(got), "the named tickets in creation order; an unknown id matches nothing")
+	assert.Equal(t, []ident.TicketID{one.ID}, ids(got[1].BlockedBy), "the open blockers come with them")
+	for _, tk := range got {
+		assert.Nil(t, tk.Comments, "comments only when asked for")
+	}
+
+	got, err = f.sys.List(f.ctx, &tickets.Query{IDs: []ident.TicketID{"not-an-id", "01", "0"}})
+	require.NoError(t, err)
+	assert.Empty(t, got, "ids that name no ticket match nothing, not everything")
+
+	got, err = f.sys.List(f.ctx, &tickets.Query{IDs: []ident.TicketID{one.ID, two.ID}, Statuses: []tickets.Status{tickets.StatusDone}})
+	require.NoError(t, err)
+	assert.Empty(t, got, "ids narrow with the other filters")
+
+	got, err = f.sys.List(f.ctx, &tickets.Query{WithComments: true})
+	require.NoError(t, err)
+	require.Len(t, got, 3)
+	assert.Equal(t, wantOne, got[0].Comments)
+	assert.Empty(t, got[1].Comments)
+	assert.Equal(t, wantThree, got[2].Comments, "oldest first, as Get reads them")
+
+	got, err = f.sys.List(f.ctx, &tickets.Query{IDs: []ident.TicketID{three.ID}, WithComments: true})
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	assert.Equal(t, wantThree, got[0].Comments)
 }
 
 func nonNil(s []string) []string {

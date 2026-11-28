@@ -28,7 +28,7 @@ func TestDatabaseFailuresAreWrappedWithTheirStep(t *testing.T) {
 	}{
 		{"reading the ticket", `ALTER TABLE tickets RENAME TO tickets_gone`, get, "local: reading ticket 1"},
 		{"reading open blockers", `DROP TABLE blockers`, get, "local: reading open blockers"},
-		{"reading comments", `DROP TABLE comments`, get, "local: reading comments of 1"},
+		{"reading comments", `DROP TABLE comments`, get, "local: reading comments of tickets [1]"},
 		{
 			"counting agent-filed tickets", `ALTER TABLE tickets RENAME TO tickets_gone`,
 			func(ctx context.Context, s tickets.TicketingSystem) error {

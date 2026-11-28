@@ -268,7 +268,7 @@ type statusReader struct {
 		PoolUsage() []agents.PoolUsage
 	}
 	tickets interface {
-		Ticket(ctx context.Context, id ident.TicketID) (*tickets.Ticket, error)
+		List(ctx context.Context, q *tickets.Query) ([]*tickets.Ticket, error)
 		Outstanding(ctx context.Context) (int, error)
 	}
 	autonomy autonomySetting
@@ -290,16 +290,33 @@ func (s *statusReader) read(ctx context.Context) (*api.Status, error) {
 	for _, u := range s.live.PoolUsage() {
 		out.Pools = append(out.Pools, apiPool(&u))
 	}
+	byID := s.ticketsOf(ctx, live)
 	for _, a := range live {
-		t, err := s.tickets.Ticket(ctx, a.Ticket)
-		if err != nil {
-			// The agent is still worth showing: its ticket's title is
-			// what's missing.
-			t = nil
-		}
-		out.Agents = append(out.Agents, apiAgentStatus(a, t))
+		out.Agents = append(out.Agents, apiAgentStatus(a, byID[a.Ticket]))
 	}
 	return out, nil
+}
+
+// ticketsOf reads the live agents' tickets in one List. An agent is still
+// worth showing without its ticket, only its title and status missing, so a
+// failed read or a ticket that isn't there leaves it out of the result.
+func (s *statusReader) ticketsOf(ctx context.Context, live []*state.Agent) map[ident.TicketID]*tickets.Ticket {
+	byID := make(map[ident.TicketID]*tickets.Ticket, len(live))
+	if len(live) == 0 {
+		return byID
+	}
+	ids := make([]ident.TicketID, len(live))
+	for i, a := range live {
+		ids[i] = a.Ticket
+	}
+	ts, err := s.tickets.List(ctx, &tickets.Query{IDs: ids})
+	if err != nil {
+		return byID
+	}
+	for _, t := range ts {
+		byID[t.ID] = t
+	}
+	return byID
 }
 
 // errBadAfter is an ?after= that isn't a seq or "now": read as 0, it would
