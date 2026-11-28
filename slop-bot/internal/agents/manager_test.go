@@ -496,10 +496,7 @@ func newFixtureFor(t *testing.T, cfgYAML string, names []string) *fixture {
 	f.mgr = f.newManager(&fakeHarness{h: &fake.Harness{Binary: self, Control: ctl.Socket(), TranscriptDir: f.transcripts, Logger: quiet, Clock: clock.Real{}}, names: names, hooks: f.hooks})
 	require.NoError(t, f.mgr.Start(ctx))
 	stopInCleanup(t, func() *agents.Manager { return f.mgr })
-	// Cleanups run last-first: closing the controller first makes every
-	// fake exit, so the managers' drains don't wait on turns the test left
-	// open.
-	t.Cleanup(func() { _ = ctl.Close() })
+	closeInCleanup(t, ctl)
 	return f
 }
 
@@ -523,7 +520,7 @@ func (f *fixture) startAgain() *agents.Manager {
 	m := f.newManager(&fakeHarness{h: &fake.Harness{Binary: self, Control: f.ctl.Socket(), TranscriptDir: f.transcripts, Logger: slog.New(slog.DiscardHandler), Clock: clock.Real{}}, hooks: f.hooks})
 	require.NoError(f.t, m.Start(context.Background()))
 	stopInCleanup(f.t, func() *agents.Manager { return m })
-	f.t.Cleanup(func() { _ = f.ctl.Close() })
+	closeInCleanup(f.t, f.ctl)
 	f.mgr = m
 	return m
 }
@@ -933,7 +930,7 @@ func TestARestartedDaemonResumesTheConversation(t *testing.T) {
 	m := f.newManager(&fakeHarness{h: &fake.Harness{Binary: self, Control: f.ctl.Socket(), TranscriptDir: f.transcripts, Logger: slog.New(slog.DiscardHandler), Clock: clock.Real{}}, hooks: f.hooks})
 	require.NoError(t, m.Start(context.Background()))
 	stopInCleanup(t, func() *agents.Manager { return m })
-	t.Cleanup(func() { _ = f.ctl.Close() })
+	closeInCleanup(t, f.ctl)
 	resumed := f.session()
 	assert.True(t, resumed.Resumed)
 	assert.Equal(t, s.ID, resumed.ID)
@@ -942,28 +939,43 @@ func TestARestartedDaemonResumesTheConversation(t *testing.T) {
 	_ = tk
 }
 
-// stopBound is how long a test's closing Stop may drain: far past any
-// drain the tests make, so reaching it is a hang.
-const stopBound = 2 * time.Minute
+// cleanupBound is how long a test's closing Stop may drain, or its
+// controller take to disconnect the fakes: far past any the tests make, so
+// reaching it is a hang.
+const cleanupBound = 2 * time.Minute
 
 // stopInCleanup stops the manager get returns (read when the test ends, so
-// a restart's is the one stopped) once the test is done. A drain that never
-// ends fails the test there, with every goroutine's stack, rather than the
-// package running into go test's timeout with no word of which test hung.
+// a restart's is the one stopped) once the test is done.
 func stopInCleanup(t *testing.T, get func() *agents.Manager) {
 	t.Helper()
+	boundedCleanup(t, "the manager's Stop", func() { _ = get().Stop(context.Background()) })
+}
+
+// closeInCleanup closes ctl once the test is done. Registered after the
+// manager's stopInCleanup, it runs first (cleanups run last-first): every
+// fake exits, so the managers' drains don't wait on turns the test left
+// open.
+func closeInCleanup(t *testing.T, ctl *fake.Controller) {
+	t.Helper()
+	boundedCleanup(t, "the fake controller's Close", func() { _ = ctl.Close() })
+}
+
+// boundedCleanup runs fn once the test is done. One that never returns
+// fails the test there, with every goroutine's stack, rather than the
+// package running into go test's timeout with no word of which test hung.
+func boundedCleanup(t *testing.T, what string, fn func()) {
+	t.Helper()
 	t.Cleanup(func() {
-		m := get()
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
-			_ = m.Stop(context.Background())
+			fn()
 		}()
 		select {
 		case <-done:
-		case <-time.After(stopBound): // a safety net, never a synchronisation
+		case <-time.After(cleanupBound): // a safety net, never a synchronisation
 			buf := make([]byte, 8<<20)
-			t.Errorf("the manager's Stop didn't return within %s; goroutines:\n%s", stopBound, buf[:runtime.Stack(buf, true)])
+			t.Errorf("%s didn't return within %s; goroutines:\n%s", what, cleanupBound, buf[:runtime.Stack(buf, true)])
 		}
 	})
 }
