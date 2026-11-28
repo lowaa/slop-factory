@@ -10,8 +10,8 @@ import (
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
-	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
 // Loop-guard limits: they stop two agents ping-ponging, or one flooding.

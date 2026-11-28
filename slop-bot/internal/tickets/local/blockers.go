@@ -4,9 +4,9 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
 	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex"
-	"github.com/lowaa/slop-factory/slop-bot/internal/tickets"
+	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
 // Lifted from slop-haus (internal/ticket/blockers*.go): the permission

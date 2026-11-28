@@ -6,7 +6,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
+	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
 // Scan lists the ticket worktrees in the workspace: each t<ticket>-<repo>

@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
 	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex"
+	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
 // SetBeforeWait and SetBeforeRead install Follow's test hooks. Call them

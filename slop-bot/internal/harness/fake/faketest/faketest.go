@@ -22,7 +22,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/sessionhost"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/sessionhost/tmuxtest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/tuidriver"
-	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
+	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
 // reexec makes the test binary the fake harness: re-run with it set, it is

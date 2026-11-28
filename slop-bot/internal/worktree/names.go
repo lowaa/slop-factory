@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
-	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
+	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
 // BranchPrefix namespaces every branch slop-bot cuts. A ticket's branches are

@@ -3,7 +3,7 @@ package tickets
 import (
 	"time"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
+	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
 // Cursor marks a place in a TicketingSystem's feed. It is opaque, but

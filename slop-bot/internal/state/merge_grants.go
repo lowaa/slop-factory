@@ -7,8 +7,8 @@ import (
 	"github.com/uptrace/bun"
 
 	clock "github.com/lowaa/slop-factory/go-clock"
-	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
 	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex"
+	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
 type mergeGrantRow struct {

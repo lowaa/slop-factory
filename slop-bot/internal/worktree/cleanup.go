@@ -12,7 +12,7 @@ import (
 	"strings"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/gitx"
-	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
+	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
 // ReasonKind is why Cleanup kept a worktree.

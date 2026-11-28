@@ -23,7 +23,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/sessionhost"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/sessionhost/tmuxtest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/tuidriver"
-	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
+	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
 // tuiE2E is an e2e on fake/tui configured as agy: the daemon's own tmux

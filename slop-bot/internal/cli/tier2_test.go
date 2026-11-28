@@ -20,11 +20,11 @@ import (
 	sbharness "github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/codex"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/conformance/scripted"
-	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
 	"github.com/lowaa/slop-factory/slop-bot/internal/mergeguard"
 	"github.com/lowaa/slop-factory/slop-bot/internal/scriptedmodel"
 	"github.com/lowaa/slop-factory/slop-bot/internal/testexec"
 	"github.com/lowaa/slop-factory/slop-bot/internal/transcript"
+	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
 // Tier 2 through the daemon: the tier-1 setup (a real daemon in-process, the

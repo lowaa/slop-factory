@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
+	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
 // The rules every implementation enforces. They are pure checks on the

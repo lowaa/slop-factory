@@ -5,8 +5,8 @@ import (
 	"errors"
 	"slices"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
 // slotWait is one agent in the slot queue: an agent with something to act

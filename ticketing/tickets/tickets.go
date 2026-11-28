@@ -10,7 +10,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
+	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
 // TicketingSystem is what slop-bot needs from a ticketing system.

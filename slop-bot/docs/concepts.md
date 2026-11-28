@@ -1,8 +1,8 @@
 # Concepts
 
 Where this describes behaviour, it is checked against `internal/agents`,
-`internal/state`, `internal/tickets`, `internal/daemon` and
-`internal/briefing`.
+`internal/state`, `internal/tickets`, the `ticketing` module,
+`internal/daemon` and `internal/briefing`.
 
 ## Tickets and agents
 

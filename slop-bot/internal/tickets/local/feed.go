@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex"
-	"github.com/lowaa/slop-factory/slop-bot/internal/tickets"
+	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
 // feedBatch bounds what the follower holds in memory however far behind

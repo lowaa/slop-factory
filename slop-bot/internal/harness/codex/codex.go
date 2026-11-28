@@ -23,9 +23,9 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/codex/protocol"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/rpcdriver"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/versions"
-	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
 	"github.com/lowaa/slop-factory/slop-bot/internal/mergeguard"
 	"github.com/lowaa/slop-factory/slop-bot/internal/version"
+	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
 // Name and Driver, as the config and tickets spell them.

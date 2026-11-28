@@ -26,7 +26,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        lib: [artifact-store, go-auth, go-clock, go-db, go-llm-usage, go-privacy, go-settings, go-web]
+        lib: [artifact-store, go-auth, go-clock, go-db, go-llm-usage, go-privacy, go-settings, go-web, ticketing]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -235,13 +235,13 @@ jobs:
             shellspec: "true"
             run: dev-tools/quality/test.sh
           # The Go libraries whose tests need no database (go-db, go-privacy
-          # and go-settings run Postgres in Docker). One runner for the five,
+          # and go-settings run Postgres in Docker). One runner for the six,
           # each run whatever the one before did, so one red hides nothing.
           - suite: go-libraries
             go: "true"
             run: >-
               failed=();
-              for lib in artifact-store go-auth go-clock go-llm-usage go-web; do "${lib}/test.sh" || failed+=("${lib}"); done;
+              for lib in artifact-store go-auth go-clock go-llm-usage go-web ticketing; do "${lib}/test.sh" || failed+=("${lib}"); done;
               if ((${#failed[@]})); then echo "failed: ${failed[*]}"; exit 1; fi
           # dev-tools' own tests, found rather than listed so a new one runs
           # here too, less those that need Docker (shell.bats runs shellcheck

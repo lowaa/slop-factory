@@ -11,8 +11,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
 	"github.com/lowaa/slop-factory/slop-bot/internal/testexec"
+	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
 // git unregisters a worktree even when it couldn't delete all its files; the

@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
+	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
 // The interfaces are cut by what a consumer does, so the scheduler, the

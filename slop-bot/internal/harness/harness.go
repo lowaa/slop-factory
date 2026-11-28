@@ -11,7 +11,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
+	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
 // AIHarness is one harness under one driver.
