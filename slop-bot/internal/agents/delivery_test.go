@@ -276,6 +276,17 @@ func TestARepoAddedToALiveTicketGetsAWorktree(t *testing.T) {
 	require.Len(t, wts, 1)
 	assert.Contains(t, got.Text, wts[0].Path)
 	assert.True(t, wts[0].Primary, "it had none, so it is the agent's main worktree")
+
+	// Saying the same repos again, or editing something else, adds nothing:
+	// the repo is already the agent's, so it gets no second record or notice.
+	again := []string{"app"}
+	title := "renamed"
+	_, err = f.tickets.Update(context.Background(), ident.UserPrincipal(), tk.ID, &tickets.TicketChange{Repos: &again, Title: &title})
+	require.NoError(t, err)
+	f.mgr.Kick()
+	f.do(s, fake.Command{Cmd: fake.CmdTurnEnd})
+	require.NoError(t, f.mgr.Stop(f.ctx()), "the pass over the change has finished")
+	assert.Equal(t, wts, f.agentFor(tk.ID).Worktrees, "one record for the repo, as before")
 }
 
 // A steer sent into a turn being interrupted can be lost with it (pi, and
