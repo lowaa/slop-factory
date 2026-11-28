@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 	"io"
-	"net/http"
 
 	"github.com/spf13/cobra"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
+	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/daemon"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/tuidriver"
 	"github.com/lowaa/slop-factory/slop-bot/internal/mergeguard"
@@ -65,8 +65,8 @@ func (a *app) relayHook(ctx context.Context, session, event string, payload []by
 	}
 	ctx, cancel := context.WithTimeout(ctx, hookAskTimeout)
 	defer cancel()
-	var out api.HookTUIReply
-	if err := c.Do(ctx, http.MethodPost, api.PathHookTUI, &api.HookTUI{Session: session, Event: event, Payload: payload}, &out); err != nil {
+	out, err := control.Call(ctx, c, api.HookTUIRoute, &api.HookTUI{Session: session, Event: event, Payload: payload})
+	if err != nil {
 		return nil, err
 	}
 	return out.Reply, nil

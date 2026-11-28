@@ -29,7 +29,7 @@ func TestAnEventsPayloadHasExactlyTheFieldsItSet(t *testing.T) {
 			map[string]any{"used_percent": 40.0}},
 		"a named window with its reset": {
 			harness.Event{Kind: harness.LimitReport, Limit: &harness.Limit{Window: "five_hour", UsedPercent: 40, ResetsAt: resets}},
-			map[string]any{"used_percent": 40.0, "window": "five_hour", "resets_at": resets},
+			map[string]any{"used_percent": 40.0, "window": "five_hour", "resets_at": resets.Format(time.RFC3339)},
 		},
 	}
 	for name, tc := range cases {

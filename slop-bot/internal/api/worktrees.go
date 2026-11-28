@@ -1,13 +1,5 @@
 package api
 
-// Worktree routes, the user's only.
-const (
-	// PathWorktrees lists every ticket's recorded worktrees.
-	PathWorktrees = "/v1/worktrees"
-	// PathWorktreesClean cleans up one ticket's worktrees.
-	PathWorktreesClean = "/v1/worktrees/{ticket}/clean"
-)
-
 // Worktree statuses in GET /v1/worktrees.
 const (
 	// WorktreeInUse is a live agent's: it is cleaned up when the ticket ends.

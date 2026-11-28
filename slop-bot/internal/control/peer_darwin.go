@@ -4,10 +4,14 @@ package control
 
 import "golang.org/x/sys/unix"
 
-func socketPeerUID(fd int) (int, error) {
+func socketPeer(fd int) (peerCred, error) {
 	cred, err := unix.GetsockoptXucred(fd, unix.SOL_LOCAL, unix.LOCAL_PEERCRED)
 	if err != nil {
-		return -1, err
+		return peerCred{uid: -1}, err
 	}
-	return int(cred.Uid), nil
+	pid, err := unix.GetsockoptInt(fd, unix.SOL_LOCAL, unix.LOCAL_PEERPID)
+	if err != nil {
+		return peerCred{uid: -1}, err
+	}
+	return peerCred{uid: int(cred.Uid), pid: pid}, nil
 }

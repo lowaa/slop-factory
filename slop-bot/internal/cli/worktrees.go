@@ -3,13 +3,12 @@ package cli
 import (
 	"errors"
 	"fmt"
-	"net/http"
-	"net/url"
 	"strings"
 
 	"github.com/spf13/cobra"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
+	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 )
 
 func (a *app) worktreesCmd() *cobra.Command {
@@ -23,10 +22,11 @@ func (a *app) worktreesCmd() *cobra.Command {
 			"removable. `slop-bot worktrees clean <ticket>` removes them.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			var wts []api.Worktree
-			if err := a.do(cmd, http.MethodGet, api.PathWorktrees, nil, &wts); err != nil {
+			got, err := call(a, cmd, api.WorktreesRoute, nil)
+			if err != nil {
 				return err
 			}
+			wts := *got
 			if asJSON {
 				return printJSON(cmd.OutOrStdout(), wts)
 			}
@@ -98,12 +98,11 @@ func (a *app) worktreesCleanCmd() *cobra.Command {
 					return err
 				}
 			}
-			var results []api.CleanedWorktree
-			path := strings.Replace(api.PathWorktreesClean, "{ticket}", url.PathEscape(ticket), 1)
-			if err := a.do(cmd, http.MethodPost, path, &api.CleanWorktrees{Force: force}, &results); err != nil {
+			results, err := call(a, cmd, api.CleanWorktreesRoute, &api.CleanWorktrees{Force: force}, control.Params(ticket))
+			if err != nil {
 				return err
 			}
-			failed := printCleaned(out, ticket, force, results)
+			failed := printCleaned(out, ticket, force, *results)
 			if out.err != nil {
 				return out.err
 			}
@@ -151,10 +150,11 @@ var errNotDiscarded = errors.New("not confirmed; nothing was discarded")
 // confirmDiscard shows what a forced clean of ticket loses and has the user
 // confirm it: nothing a remote doesn't have comes back.
 func (a *app) confirmDiscard(cmd *cobra.Command, out *errWriter, ticket string) error {
-	var wts []api.Worktree
-	if err := a.do(cmd, http.MethodGet, api.PathWorktrees, nil, &wts); err != nil {
+	got, err := call(a, cmd, api.WorktreesRoute, nil)
+	if err != nil {
 		return err
 	}
+	wts := *got
 	var mine []*api.Worktree
 	for i := range wts {
 		if wts[i].Ticket == ticket {

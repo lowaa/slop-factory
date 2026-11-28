@@ -1,15 +1,5 @@
 package api
 
-// Attach routes. {agent} is an agent id, or a ticket id for its live agent.
-const (
-	// PathAttach streams AttachFrames for as long as the attach lasts: the
-	// open connection is the lease.
-	PathAttach   = "/v1/agents/{agent}/attach"
-	PathLaunched = "/v1/agents/{agent}/attach/launched"
-	PathHandBack = "/v1/agents/{agent}/handback"
-	PathDetach   = "/v1/agents/{agent}/detach"
-)
-
 // AttachRequest is POST /v1/agents/{agent}/attach.
 type AttachRequest struct {
 	// Holder names the attaching CLI; it holds the lease.

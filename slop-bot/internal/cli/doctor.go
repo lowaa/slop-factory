@@ -40,6 +40,11 @@ func (a *app) doctorCmd() *cobra.Command {
 			if err := report.Write(cmd.OutOrStdout()); err != nil {
 				return err
 			}
+			if note := a.skewNote(cmd.Context()); note != "" {
+				if _, err := fmt.Fprintln(cmd.OutOrStdout(), "warning: "+note); err != nil {
+					return err
+				}
+			}
 			if report.Failed() {
 				return errChecksFailed
 			}

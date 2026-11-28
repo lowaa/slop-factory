@@ -10,12 +10,14 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/go-clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/daemon"
+	sbharness "github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
 )
@@ -28,9 +30,24 @@ type harness struct {
 	config string
 	// built is the daemon startDaemon last ran.
 	built atomic.Pointer[daemon.Daemon]
-	// wantExit is the exit code startDaemon's stop expects: 0, a clean
-	// shutdown, unless a test makes it otherwise.
-	wantExit int
+	// builders, clock, tuiGrace and tmuxSocket are the daemon's test
+	// options, which startDaemon sets over what `slop-bot daemon` sets: the
+	// fakes it runs, a fake clock, a short wait for a hung-up TUI, and a
+	// tmux server of the test's own.
+	builders   map[string]*daemon.HarnessBuilder
+	clock      clock.Clock
+	tuiGrace   time.Duration
+	tmuxSocket string
+	// stopTimeout shortens the daemon's shutdown bound; wantExit is the
+	// exit code startDaemon's stop expects: 0, a clean shutdown, unless a
+	// test makes it otherwise.
+	stopTimeout time.Duration
+	wantExit    int
+}
+
+// fixed is a builder of one harness made beforehand.
+func fixed(a sbharness.AIHarness) *daemon.HarnessBuilder {
+	return &daemon.HarnessBuilder{Build: func(*daemon.BuildKit) sbharness.AIHarness { return a }}
 }
 
 func newHarness(t *testing.T) *harness {
@@ -54,10 +71,10 @@ func newHarness(t *testing.T) *harness {
 	// that answers on its own (no controller), unless a test sets its own.
 	self, err := os.Executable()
 	require.NoError(t, err)
-	h.deps.harnesses = daemon.Harnesses{"claude-code": &e2eHarness{
+	h.builders = map[string]*daemon.HarnessBuilder{"claude-code": fixed(&e2eHarness{
 		Harness: &fake.Harness{Binary: self, Logger: slog.New(slog.DiscardHandler), Clock: clock.Real{}},
 		h:       h,
-	}}
+	})}
 	return h
 }
 
@@ -117,9 +134,17 @@ func startDaemon(t *testing.T, h *harness) (stop func()) {
 	t.Helper()
 	ready := make(chan *daemon.Daemon, 1)
 	daemonDeps := *h.deps
-	daemonDeps.daemonBuilt = func(d *daemon.Daemon) {
-		h.built.Store(d)
-		ready <- d
+	daemonDeps.newDaemon = func(o *daemon.Options) (*daemon.Daemon, error) {
+		o.Harnesses, o.TUIGrace, o.TmuxSocket, o.StopTimeout = h.builders, h.tuiGrace, h.tmuxSocket, h.stopTimeout
+		if h.clock != nil {
+			o.Clock = h.clock
+		}
+		d, err := daemon.New(o)
+		if err == nil {
+			h.built.Store(d)
+			ready <- d
+		}
+		return d, err
 	}
 	daemonDeps.Stdout, daemonDeps.Stderr = &bytes.Buffer{}, &bytes.Buffer{}
 	ctx, cancel := context.WithCancel(context.Background())

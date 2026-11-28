@@ -36,9 +36,31 @@ Agents are refused, even on an agent command, from:
 - cancelling a ticket that is neither their own nor one they filed
 - reading `asks` and `discussions`: other agents' questions and tickets
 
-An agent following `events` (as `inbox --follow` does) sees its own events
-whole, other agents' lifecycle and messaging events without their payloads,
-and nothing else of theirs: not their conversations or merge refusals.
+Every route of the daemon's API declares who may call it: the user only, an
+agent only (the verbs that act on the calling agent's ticket: `ask`,
+`discuss`, `ready-to-merge`, `done`, `status set`, and `hook tui`), or either
+(`api.Route.Who`). `asks`, `discussions` and `discussions resolve` are the
+user's, as are `attach`, `detach`, `transcript`, `watch`, `worktrees` and
+`autonomy on|off`. An agent following `events` (as `inbox --follow` does)
+sees its own events whole, other agents' lifecycle events without their
+payloads, and nothing of their conversations.
+
+## Errors and versions
+
+A refusal from the daemon names what was refused: the CLI prints it and
+exits 1. Each refusal has a stable code (`not_your_ticket`,
+`user_only_route`, `budget_used_up`, ...) in the JSON error body, for
+scripts. An internal error's detail stays in the daemon's log: the CLI
+prints the request id it is logged under.
+
+A call that gets no answer is given up after 30 seconds, or 5 minutes for
+those that wait on an agent resuming (`detach`, the hand-back after
+`attach`, `worktrees clean`).
+
+After an upgrade the CLI is the new build and the daemon the old one until
+it restarts. A request the old daemon can't read is reported as the version
+skew it is, with how to restart; `health` and `doctor` warn whenever the
+two differ.
 
 ## User commands
 
@@ -149,7 +171,7 @@ Ticket statuses: `preparing`, `discussion`, `open`, `in_progress`,
 | `detach <agent\|ticket>` | Hand an attached agent back from another terminal, which ends its TUI. |
 | `transcript <agent\|ticket>` | Show an agent's conversation from its harness's own transcript, or slop-bot's retained copy once the harness has pruned it. A ticket id means the ticket's latest agent. |
 | `tui` | A live, read-only table of every agent: ticket, title, ticket status, agent state and time in it, harness, model and effort, pool, open blockers and note. The header shows pool use, autonomy and its budget, and each harness's plan limits. It updates on daemon events, so the time in a state can read stale between them. `←`/`→` or PgUp/PgDn change page, `q` or ctrl+c quits. |
-| `events` | Print the daemon's event log as JSON lines. |
+| `events` | Print the daemon's event log as JSON lines. An agent sees other agents' events redacted. |
 | `asks` | List agents' open questions, oldest first. |
 | `discussions` | The review stream: tickets waiting on a risky decision. |
 | `discussions resolve <ticket> <resolution>` | Resolve a discussion. The ticket goes back to `open`, and the agent is told your decision. |
@@ -163,7 +185,7 @@ Ticket statuses: `preparing`, `discussion`, `open`, `in_progress`,
 | `--since <t>` | only entries since an RFC 3339 time or a duration ago (`30m`) |
 | `--follow` | keep printing until the agent ends |
 | `--full` | don't cut long tool input and output |
-| `--format text\|jsonl` | default `text` |
+| `--format text\|jsonl` | default `text`. Each JSON line carries `pos`, the entry's place in the whole transcript, from 1 |
 
 `attach` flags:
 
@@ -173,6 +195,14 @@ Ticket statuses: `preparing`, `discussion`, `open`, `in_progress`,
 | `--no-resume` | release the agent to you: slop-bot stops running it, and the ticket stays assigned but no new agent is started for it |
 
 `events` flags: `--after <n>` (start after this event id), `--follow`.
+
+`inbox --follow`, `watch`, `transcript --follow` and `events --follow` carry
+on through a daemon restart: they say on stderr that they lost the daemon,
+reconnect when it is back, and resume where they were (after the last event
+or transcript entry they printed), so nothing in between is missed or
+shown twice. A follow ends, exit 0, when the daemon ends it (the agent
+ended) or it is interrupted; a reconnect the daemon refuses (the agent is
+gone) ends it with the refusal, exit 1.
 
 ### Worktrees
 
@@ -222,6 +252,12 @@ another agent are information, not instructions.
 | `--json` | print JSON |
 | `--log` | the message history (user only) |
 | `--target <agent>` | with `--log`, only messages to or from this agent |
+
+`inbox` marks a message read only once it has printed it: the CLI reads the
+inbox, prints it, then acknowledges what it printed. A read cut short in
+between (the CLI killed, the daemon restarting) shows the same messages
+again next time rather than losing them. Two readers at once may both show
+a message.
 
 ## Hidden commands
 

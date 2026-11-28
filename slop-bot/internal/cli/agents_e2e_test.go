@@ -278,14 +278,14 @@ func TestInboxFollowPrintsWhatIsWaitingThenStopsWhenCancelled(t *testing.T) {
 func TestADaemonStopPastItsDeadlineKillsTheAgentItWaitsOn(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
-	h.deps.stopTimeout, h.wantExit = time.Nanosecond, 1
+	h.stopTimeout, h.wantExit = time.Nanosecond, 1
 	e := newE2EFrom(t, h, "", nil)
 	s, _ := e.started()
 	e.stop()
 	_, err := s.Await(e.ctx(), "never sent")
 	require.ErrorContains(t, err, "session ended", "the agent stuck mid-turn was killed")
 
-	h.deps.stopTimeout, h.wantExit = 0, 0
+	h.stopTimeout, h.wantExit = 0, 0
 	e.restart()
 	resumed, err := e.ctl.Next(e.ctx())
 	require.NoError(t, err)

@@ -5,17 +5,23 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
 )
 
@@ -46,68 +52,418 @@ type whoami struct {
 	Kind   int    `json:"kind"`
 	Agent  string `json:"agent"`
 	Ticket string `json:"ticket"`
+	PID    int    `json:"pid"`
 }
 
-// serve starts a server with a /whoami route and a streaming route, and
-// returns its socket.
-func serve(t *testing.T, resolver TokenResolver) (string, *Server) {
+type echo struct {
+	Text string `json:"text"`
+}
+
+var (
+	errLocked   = errors.New("ticket is locked")
+	testErrors  = NewErrors(ErrorCode{Err: errLocked, Code: "locked", Status: http.StatusConflict})
+	whoamiRoute = api.Route[api.None, whoami]{Method: http.MethodGet, Pattern: "/whoami"}
+	mineRoute   = api.Route[api.None, api.OK]{Method: http.MethodGet, Pattern: "/mine", Who: api.UserOnly}
+	theirsRoute = api.Route[api.None, api.OK]{Method: http.MethodGet, Pattern: "/theirs", Who: api.AgentOnly}
+	failRoute   = api.Route[api.None, api.OK]{Method: http.MethodGet, Pattern: "/fail/{what}"}
+	echoRoute   = api.Route[echo, echo]{Method: http.MethodPost, Pattern: "/echo", Status: http.StatusCreated}
+	hangRoute   = api.Route[api.None, api.OK]{Method: http.MethodGet, Pattern: "/hang"}
+	countRoute  = api.Route[api.None, echo]{Method: http.MethodGet, Pattern: "/count", Stream: true}
+	foreverRt   = api.Route[api.None, echo]{Method: http.MethodGet, Pattern: "/forever", Stream: true}
+	cutRoute    = api.Route[api.None, echo]{Method: http.MethodGet, Pattern: "/cut", Stream: true}
+	brokenRoute = api.Route[api.None, echo]{Method: http.MethodGet, Pattern: "/broken", Stream: true}
+)
+
+// testServer is a server with a route of each kind, and the hooks the tests
+// steer them by.
+type testServer struct {
+	sock string
+	s    *Server
+	logs *syncBuffer
+	// hang is closed to release /hang.
+	hang chan struct{}
+}
+
+type syncBuffer struct {
+	mu sync.Mutex
+	b  strings.Builder
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.b.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.b.String()
+}
+
+func serve(t *testing.T, resolver TokenResolver) *testServer {
 	t.Helper()
-	sock := filepath.Join(shortDir(t), "run", "s.sock")
-	l, err := Listen(sock, quiet)
+	return serveVersion(t, resolver, "v1")
+}
+
+func serveVersion(t *testing.T, resolver TokenResolver, version string) *testServer {
+	t.Helper()
+	ts := &testServer{sock: filepath.Join(shortDir(t), "run", "s.sock"), logs: &syncBuffer{},
+		hang: make(chan struct{})}
+	l, err := Listen(ts.sock, quiet)
 	require.NoError(t, err)
-	s := NewServer(quiet)
-	s.HandleFunc("GET /whoami", func(w http.ResponseWriter, r *http.Request) {
-		p := PrincipalFrom(r.Context())
-		WriteJSON(w, http.StatusOK, whoami{Kind: int(p.Kind), Agent: string(p.Agent), Ticket: string(p.Ticket)})
+	ts.s = NewServer(&ServerOptions{Logger: slog.New(slog.NewTextHandler(ts.logs, nil)), Errors: testErrors, Version: version})
+	Handle(ts.s, whoamiRoute, func(r *Request, _ *api.None) (*whoami, error) {
+		return &whoami{Kind: int(r.By.Kind), Agent: string(r.By.Agent), Ticket: string(r.By.Ticket), PID: PeerPID(r.Context())}, nil
 	})
-	s.HandleFunc("GET /fail", func(w http.ResponseWriter, _ *http.Request) {
-		WriteError(w, http.StatusConflict, errors.New("ticket 7 is locked"))
+	ok := func(*Request, *api.None) (*api.OK, error) { return &api.OK{OK: true}, nil }
+	Handle(ts.s, mineRoute, ok)
+	Handle(ts.s, theirsRoute, ok)
+	Handle(ts.s, failRoute, func(r *Request, _ *api.None) (*api.OK, error) {
+		if r.PathValue("what") == "locked" {
+			return nil, fmt.Errorf("ticket 7: %w", errLocked)
+		}
+		return nil, errors.New("disk I/O error at /secret/path")
 	})
-	s.HandleFunc("GET /stream", func(w http.ResponseWriter, r *http.Request) {
-		_, _ = fmt.Fprintln(w, `{"n":1}`)
-		w.(http.Flusher).Flush()
+	Handle(ts.s, echoRoute, func(_ *Request, in *echo) (*echo, error) { return in, nil })
+	Handle(ts.s, hangRoute, func(r *Request, _ *api.None) (*api.OK, error) {
+		select {
+		case <-ts.hang:
+		case <-r.Context().Done():
+		}
+		return &api.OK{}, nil
+	})
+	HandleStream(ts.s, countRoute, func(_ *Request, _ *api.None, out *Stream[echo]) error {
+		for _, s := range []string{"one", "two"} {
+			if err := out.Send(&echo{Text: s}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	HandleStream(ts.s, foreverRt, func(r *Request, _ *api.None, out *Stream[echo]) error {
+		_ = out.Send(&echo{Text: "first"})
+		out.Flush()
 		<-r.Context().Done()
+		return r.Context().Err()
 	})
-	s.Start(l, resolver)
-	t.Cleanup(func() { _ = s.Stop(context.Background()) })
-	return sock, s
+	HandleStream(ts.s, cutRoute, func(_ *Request, _ *api.None, out *Stream[echo]) error {
+		_ = out.Send(&echo{Text: "first"})
+		out.Flush()
+		// The connection cut mid-stream, as a daemon dying would.
+		panic(http.ErrAbortHandler)
+	})
+	HandleStream(ts.s, brokenRoute, func(_ *Request, _ *api.None, out *Stream[echo]) error {
+		_ = out.Send(&echo{Text: "first"})
+		return errors.New("database is locked")
+	})
+	ts.s.Start(l, resolver)
+	t.Cleanup(func() { close(ts.hang); _ = ts.s.Stop(context.Background()) })
+	return ts
+}
+
+func (ts *testServer) client(token string, opts ...ClientOption) *Client {
+	return NewClient(ts.sock, token, append([]ClientOption{WithErrors(testErrors), WithVersion("v1")}, opts...)...)
 }
 
 func TestNoTokenIsTheUser(t *testing.T) {
 	t.Parallel()
-	sock, _ := serve(t, tokens{})
-	var got whoami
-	require.NoError(t, NewClient(sock, "").Do(context.Background(), http.MethodGet, "/whoami", nil, &got))
+	ts := serve(t, tokens{})
+	got, err := Call(context.Background(), ts.client(""), whoamiRoute, nil)
+	require.NoError(t, err)
 	assert.Equal(t, int(ident.User), got.Kind)
+	assert.Equal(t, os.Getpid(), got.PID, "the kernel's view of who connected")
 }
 
 func TestAnAgentTokenIsThatAgent(t *testing.T) {
 	t.Parallel()
 	tok, err := NewToken()
 	require.NoError(t, err)
-	sock, _ := serve(t, tokens{tok: ident.AgentPrincipal("a1", "7")})
-	var got whoami
-	require.NoError(t, NewClient(sock, tok).Do(context.Background(), http.MethodGet, "/whoami", nil, &got))
-	assert.Equal(t, whoami{Kind: int(ident.Agent), Agent: "a1", Ticket: "7"}, got)
+	ts := serve(t, tokens{tok: ident.AgentPrincipal("a1", "7")})
+	got, err := Call(context.Background(), ts.client(tok), whoamiRoute, nil)
+	require.NoError(t, err)
+	assert.Equal(t, whoami{Kind: int(ident.Agent), Agent: "a1", Ticket: "7", PID: os.Getpid()}, *got)
 }
 
 func TestAnUnknownTokenIsRefusedNotTreatedAsTheUser(t *testing.T) {
 	t.Parallel()
-	sock, _ := serve(t, tokens{})
-	err := NewClient(sock, "made-up").Do(context.Background(), http.MethodGet, "/whoami", nil, nil)
+	ts := serve(t, tokens{})
+	_, err := Call(context.Background(), ts.client("made-up"), whoamiRoute, nil)
 	var apiErr *APIError
 	require.ErrorAs(t, err, &apiErr)
 	assert.Equal(t, http.StatusUnauthorized, apiErr.Status)
+	assert.ErrorIs(t, err, ErrUnknownToken)
 }
 
-func TestErrorsCarryTheDaemonsMessage(t *testing.T) {
+// A route's policy holds before its handler runs.
+func TestARoutesPolicyIsEnforced(t *testing.T) {
 	t.Parallel()
-	sock, _ := serve(t, tokens{})
-	err := NewClient(sock, "").Do(context.Background(), http.MethodGet, "/fail", nil, nil)
+	tok, err := NewToken()
+	require.NoError(t, err)
+	ts := serve(t, tokens{tok: ident.AgentPrincipal("a1", "7")})
+	ctx := context.Background()
+
+	_, err = Call(ctx, ts.client(tok), mineRoute, nil)
+	assert.ErrorIs(t, err, ErrUserOnlyRoute)
+	_, err = Call(ctx, ts.client(""), mineRoute, nil)
+	assert.NoError(t, err)
+
+	_, err = Call(ctx, ts.client(""), theirsRoute, nil)
+	assert.ErrorIs(t, err, ErrAgentOnlyRoute)
+	_, err = Call(ctx, ts.client(tok), theirsRoute, nil)
+	assert.NoError(t, err)
+
+	who := map[string]api.Who{}
+	for _, r := range ts.s.Routes() {
+		who[r.Pattern] = r.Who
+	}
+	assert.Equal(t, api.UserOnly, who["/mine"])
+	assert.Equal(t, api.AgentOnly, who["/theirs"])
+}
+
+// A refusal crosses the socket as its code, and comes back as its sentinel
+// with the daemon's message.
+func TestARefusalComesBackAsItsSentinel(t *testing.T) {
+	t.Parallel()
+	ts := serve(t, tokens{})
+	_, err := Call(context.Background(), ts.client(""), failRoute, nil, Params("locked"))
+	assert.ErrorIs(t, err, errLocked)
 	var apiErr *APIError
 	require.ErrorAs(t, err, &apiErr)
 	assert.Equal(t, http.StatusConflict, apiErr.Status)
-	assert.Equal(t, "ticket 7 is locked", apiErr.Message)
+	assert.Equal(t, "locked", apiErr.Code)
+	assert.Equal(t, "ticket 7: ticket is locked", apiErr.Message)
+	assert.NotEmpty(t, apiErr.RequestID)
+}
+
+// An error the registry doesn't know is the daemon's to read, not the
+// client's: the client gets a request id the daemon's log has it under.
+func TestAnUnknownErrorIsAGeneric500(t *testing.T) {
+	t.Parallel()
+	ts := serve(t, tokens{})
+	_, err := Call(context.Background(), ts.client(""), failRoute, nil, Params("other"))
+	var apiErr *APIError
+	require.ErrorAs(t, err, &apiErr)
+	assert.Equal(t, http.StatusInternalServerError, apiErr.Status)
+	assert.ErrorIs(t, err, ErrInternal)
+	assert.NotContains(t, apiErr.Message, "/secret/path")
+	assert.Contains(t, apiErr.Message, apiErr.RequestID)
+	assert.Contains(t, ts.logs.String(), "/secret/path")
+	assert.Contains(t, ts.logs.String(), "request_id="+apiErr.RequestID)
+}
+
+func TestABodyRoundTripsWithTheRoutesStatus(t *testing.T) {
+	t.Parallel()
+	ts := serve(t, tokens{})
+	got, err := Call(context.Background(), ts.client(""), echoRoute, &echo{Text: "hi"})
+	require.NoError(t, err)
+	assert.Equal(t, "hi", got.Text)
+}
+
+func TestABodyTheDaemonCantReadIsABadRequest(t *testing.T) {
+	t.Parallel()
+	ts := serve(t, tokens{})
+	type newer struct {
+		Text  string `json:"text"`
+		Extra string `json:"extra"`
+	}
+	r := api.Route[newer, echo]{Method: http.MethodPost, Pattern: "/echo"}
+	_, err := Call(context.Background(), ts.client(""), r, &newer{Text: "hi", Extra: "x"})
+	assert.ErrorIs(t, err, ErrBadRequest)
+	assert.NotErrorIs(t, err, ErrVersionSkew, "the same version: a bug, not skew")
+}
+
+// After an upgrade the CLI is new and the daemon old until it restarts: a
+// field or a route the daemon doesn't know is the skew, and says how to
+// end it.
+func TestVersionSkewIsNamed(t *testing.T) {
+	t.Parallel()
+	ts := serveVersion(t, tokens{}, "v1")
+	newCLI := ts.client("", WithVersion("v2"))
+	type newer struct {
+		Text  string `json:"text"`
+		Extra string `json:"extra"`
+	}
+	_, err := Call(context.Background(), newCLI, api.Route[newer, echo]{Method: http.MethodPost, Pattern: "/echo"}, &newer{Extra: "x"})
+	assert.ErrorIs(t, err, ErrVersionSkew)
+	assert.ErrorContains(t, err, "restart the daemon")
+
+	_, err = Call(context.Background(), newCLI, api.Route[api.None, api.OK]{Method: http.MethodGet, Pattern: "/v9/new"}, nil)
+	assert.ErrorIs(t, err, ErrVersionSkew, "a route the old daemon lacks")
+
+	_, err = Call(context.Background(), ts.client(""), api.Route[api.None, api.OK]{Method: http.MethodGet, Pattern: "/v9/new"}, nil)
+	assert.ErrorIs(t, err, ErrNoRoute)
+	assert.NotErrorIs(t, err, ErrVersionSkew)
+}
+
+func TestACallIsBoundedByTheClientsTimeout(t *testing.T) {
+	t.Parallel()
+	ts := serve(t, tokens{})
+	c := ts.client("")
+	c.timeout = time.Millisecond
+	_, err := Call(context.Background(), c, hangRoute, nil)
+	assert.ErrorIs(t, err, context.DeadlineExceeded)
+}
+
+func TestARouteTimeoutReplacesTheClients(t *testing.T) {
+	t.Parallel()
+	ts := serve(t, tokens{})
+	long := hangRoute
+	long.Timeout = time.Hour
+	done := make(chan error, 1)
+	go func() {
+		c := ts.client("")
+		c.timeout = time.Millisecond
+		_, err := Call(context.Background(), c, long, nil)
+		done <- err
+	}()
+	ts.hang <- struct{}{}
+	assert.NoError(t, <-done)
+}
+
+func TestTheDaemonEndingAStreamIsEOF(t *testing.T) {
+	t.Parallel()
+	ts := serve(t, tokens{})
+	s, err := OpenStream(context.Background(), ts.client(""), countRoute, nil)
+	require.NoError(t, err)
+	defer func() { _ = s.Close() }()
+	var got []string
+	for {
+		v, err := s.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		require.NoError(t, err)
+		got = append(got, v.Text)
+	}
+	assert.Equal(t, []string{"one", "two"}, got)
+}
+
+// A stopping daemon ends its streams cleanly as far as HTTP goes; without
+// the end marker, the reader knows the stream was lost, not finished.
+func TestAStreamCutByAStopIsLost(t *testing.T) {
+	t.Parallel()
+	ts := serve(t, tokens{})
+	s, err := OpenStream(context.Background(), ts.client(""), foreverRt, nil)
+	require.NoError(t, err)
+	defer func() { _ = s.Close() }()
+	v, err := s.Next()
+	require.NoError(t, err)
+	assert.Equal(t, "first", v.Text)
+
+	// Without cancelling request contexts, Shutdown would wait on the
+	// stream until this context's deadline; with no deadline, forever.
+	require.NoError(t, ts.s.Stop(context.Background()))
+	_, err = s.Next()
+	assert.ErrorIs(t, err, ErrStreamLost)
+}
+
+// A stream lost midway is opened again, and what came meanwhile is the
+// reader's to catch up on before the stream goes on.
+// A stream that fails once it has begun can't be answered with an error
+// status any more: the failure is logged, and the client sees the stream
+// lost, which it may resume.
+func TestAStreamThatFailsMidwayIsLoggedAndLost(t *testing.T) {
+	t.Parallel()
+	ts := serve(t, tokens{})
+	s, err := OpenStream(context.Background(), ts.client(""), brokenRoute, nil)
+	require.NoError(t, err)
+	defer func() { _ = s.Close() }()
+	_, err = s.Next()
+	require.NoError(t, err)
+	_, err = s.Next()
+	assert.ErrorIs(t, err, ErrStreamLost)
+	assert.Contains(t, ts.logs.String(), "database is locked")
+	assert.Contains(t, ts.logs.String(), `route="GET /broken"`)
+}
+
+func TestFollowResumesALostStream(t *testing.T) {
+	t.Parallel()
+	ts := serve(t, tokens{})
+	c := ts.client("")
+	opens, lost, reconnected := 0, 0, 0
+	var got []string
+	err := Follow(context.Background(), &FollowOptions[echo]{
+		Open: func(ctx context.Context) (*StreamReader[echo], error) {
+			opens++
+			switch opens {
+			case 1:
+				return OpenStream(ctx, c, cutRoute, nil)
+			case 2:
+				return OpenStream(ctx, c, countRoute, nil)
+			}
+			// A refusal ends the follow, so a stream wrongly taken for lost
+			// fails the test rather than hanging it.
+			return nil, &APIError{Status: http.StatusConflict, Message: "opened again"}
+		},
+		Each: func(v *echo, _ []byte) error { got = append(got, v.Text); return nil },
+		Lost: func(err error) { lost++; assert.ErrorIs(t, err, ErrStreamLost) },
+		Opened: func(_ context.Context, resumed bool) error {
+			if resumed {
+				reconnected++
+			}
+			return nil
+		},
+		RetryEvery: time.Millisecond, RetryMax: time.Millisecond,
+	})
+	require.NoError(t, err, "the second stream the daemon ended")
+	assert.Equal(t, []string{"first", "one", "two"}, got)
+	assert.Equal(t, 1, lost)
+	assert.Equal(t, 1, reconnected)
+}
+
+// The daemon going away during what a follow does once its stream is
+// open (its first catch-up read, say) is the stream lost, not the follow's
+// end, the first time as much as later.
+func TestADaemonLostAsAFollowOpensIsResumed(t *testing.T) {
+	t.Parallel()
+	ts := serve(t, tokens{})
+	c := ts.client("")
+	var opens []bool
+	var got []string
+	err := Follow(context.Background(), &FollowOptions[echo]{
+		Open: func(ctx context.Context) (*StreamReader[echo], error) { return OpenStream(ctx, c, countRoute, nil) },
+		Each: func(v *echo, _ []byte) error { got = append(got, v.Text); return nil },
+		Opened: func(_ context.Context, resumed bool) error {
+			opens = append(opens, resumed)
+			if !resumed {
+				return AsLost(&NotRunningError{Socket: "s", Err: errors.New("connection refused")})
+			}
+			return nil
+		},
+		RetryEvery: time.Millisecond, RetryMax: time.Millisecond,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []bool{false, true}, opens)
+	assert.Equal(t, []string{"one", "two"}, got, "the first stream, given up on, wasn't read")
+}
+
+func TestFollowGivesUpOnARefusal(t *testing.T) {
+	t.Parallel()
+	ts := serve(t, tokens{})
+	c := ts.client("")
+	opens := 0
+	err := Follow(context.Background(), &FollowOptions[echo]{
+		Open: func(ctx context.Context) (*StreamReader[echo], error) {
+			opens++
+			if opens == 1 {
+				return OpenStream(ctx, c, cutRoute, nil)
+			}
+			return OpenStream(ctx, ts.client("made-up"), countRoute, nil)
+		},
+		Each:       func(*echo, []byte) error { return nil },
+		RetryEvery: time.Millisecond, RetryMax: time.Millisecond,
+	})
+	assert.ErrorIs(t, err, ErrUnknownToken)
+}
+
+func TestNoDaemonNamesTheSocket(t *testing.T) {
+	t.Parallel()
+	sock := filepath.Join(shortDir(t), "absent.sock")
+	_, err := Call(context.Background(), NewClient(sock, ""), whoamiRoute, nil)
+	var nr *NotRunningError
+	require.ErrorAs(t, err, &nr)
+	assert.Contains(t, err.Error(), sock)
 }
 
 func TestSocketAndDirectoryAreOwnerOnly(t *testing.T) {
@@ -155,11 +511,11 @@ func TestOtherUIDsAreDropped(t *testing.T) {
 	require.NoError(t, err)
 	defer func() { _ = l.Close() }()
 	var calls atomic.Int32
-	l.peer = func(*net.UnixConn) (int, error) {
+	l.peer = func(*net.UnixConn) (peerCred, error) {
 		if calls.Add(1) == 1 {
-			return l.uid + 1, nil // the first caller is someone else
+			return peerCred{uid: l.uid + 1}, nil // the first caller is someone else
 		}
-		return l.uid, nil
+		return peerCred{uid: l.uid}, nil
 	}
 	// Every connection Accept returns is greeted, so a greeting proves the
 	// connection got through.
@@ -188,54 +544,27 @@ func TestOtherUIDsAreDropped(t *testing.T) {
 	assert.Equal(t, byte('h'), b, "the user's own connection is accepted")
 }
 
-func TestPeerUIDIsTheRealUID(t *testing.T) {
+func TestPeerIsTheRealUIDAndPID(t *testing.T) {
 	t.Parallel()
 	sock := filepath.Join(shortDir(t), "s.sock")
 	l, err := Listen(sock, quiet)
 	require.NoError(t, err)
 	defer func() { _ = l.Close() }()
-	got := make(chan int, 1)
+	got := make(chan peerCred, 1)
 	go func() {
 		c, err := l.Listener.Accept()
 		if err != nil {
-			got <- -2
+			got <- peerCred{uid: -2}
 			return
 		}
-		uid, _ := peerUID(c.(*net.UnixConn))
+		cred, _ := peerOf(c.(*net.UnixConn))
 		_ = c.Close()
-		got <- uid
+		got <- cred
 	}()
 	c, err := net.Dial("unix", sock)
 	require.NoError(t, err)
 	defer func() { _ = c.Close() }()
-	assert.Equal(t, os.Getuid(), <-got)
-}
-
-func TestNoDaemonNamesTheSocket(t *testing.T) {
-	t.Parallel()
-	sock := filepath.Join(shortDir(t), "absent.sock")
-	err := NewClient(sock, "").Do(context.Background(), http.MethodGet, "/whoami", nil, nil)
-	var nr *NotRunningError
-	require.ErrorAs(t, err, &nr)
-	assert.Contains(t, err.Error(), sock)
-}
-
-func TestStopEndsLongLivedStreams(t *testing.T) {
-	t.Parallel()
-	sock, s := serve(t, tokens{})
-	body, err := NewClient(sock, "").Stream(context.Background(), "/stream")
-	require.NoError(t, err)
-	defer func() { _ = body.Close() }()
-	r := bufio.NewReader(body)
-	line, err := r.ReadString('\n')
-	require.NoError(t, err)
-	assert.JSONEq(t, `{"n":1}`, line)
-
-	// Without cancelling request contexts, Shutdown would wait on the
-	// stream until this context's deadline; with no deadline, forever.
-	require.NoError(t, s.Stop(context.Background()))
-	_, err = r.ReadString('\n')
-	assert.Error(t, err, "the stream ends when the server stops")
+	assert.Equal(t, peerCred{uid: os.Getuid(), pid: os.Getpid()}, <-got)
 }
 
 func TestCloseRemovesTheSocket(t *testing.T) {
@@ -248,12 +577,42 @@ func TestCloseRemovesTheSocket(t *testing.T) {
 	assert.ErrorIs(t, err, os.ErrNotExist)
 }
 
-func TestStatusFor(t *testing.T) {
+func TestAnErrorsCodeIsItsFirstMatch(t *testing.T) {
 	t.Parallel()
-	errLocked := errors.New("locked")
-	m := []ErrorMapping{{Err: errLocked, Status: http.StatusConflict}}
-	assert.Equal(t, http.StatusConflict, StatusFor(fmt.Errorf("wrap: %w", errLocked), m))
-	assert.Equal(t, http.StatusInternalServerError, StatusFor(errors.New("other"), m))
+	errSpecific := fmt.Errorf("%w: specifically", errLocked)
+	errs := NewErrors(ErrorCode{errSpecific, "specific", http.StatusForbidden}, ErrorCode{errLocked, "locked", http.StatusConflict})
+	assert.Equal(t, "specific", errs.For(fmt.Errorf("wrap: %w", errSpecific)).Code)
+	assert.Equal(t, "locked", errs.For(errLocked).Code)
+	assert.Equal(t, "bad_request", errs.For(fmt.Errorf("%w: x", ErrBadRequest)).Code)
+	assert.Equal(t, "internal", errs.For(errors.New("other")).Code)
+	assert.Nil(t, errs.Sentinel("from_a_newer_daemon"))
+	assert.Panics(t, func() { NewErrors(ErrorCode{errLocked, "bad_request", http.StatusConflict}) }, "a code taken twice")
+}
+
+// Only the daemon saying no ends a reconnect (an attached TUI, a follow): a
+// daemon failing a request, or not answering, is retried, and a follow's
+// own call meeting that is its stream lost.
+func TestARefusalIsToldApartFromTheDaemonGoing(t *testing.T) {
+	t.Parallel()
+	refused := fmt.Errorf("reattaching: %w", &APIError{Status: http.StatusConflict, Message: "handed back"})
+	busy := &APIError{Status: http.StatusInternalServerError, Message: "database is locked"}
+	cut := &url.Error{Op: "Post", URL: "http://slop-bot/v1/inbox/ack", Err: io.EOF}
+	down := &NotRunningError{Socket: "s", Err: errors.New("connection refused")}
+	stdout := errors.New("write /dev/stdout: broken pipe")
+
+	assert.True(t, Refused(refused))
+	for _, err := range []error{busy, cut, down, stdout} {
+		assert.False(t, Refused(err), "%v", err)
+	}
+	for _, err := range []error{busy, cut, down} {
+		assert.True(t, Unreachable(err), "%v", err)
+		assert.ErrorIs(t, AsLost(err), ErrStreamLost, "%v", err)
+	}
+	for _, err := range []error{refused, stdout} {
+		assert.False(t, Unreachable(err), "%v", err)
+		assert.Equal(t, err, AsLost(err), "%v", err)
+	}
+	assert.NoError(t, AsLost(nil))
 }
 
 func TestHashTokenIsStableAndNotTheToken(t *testing.T) {

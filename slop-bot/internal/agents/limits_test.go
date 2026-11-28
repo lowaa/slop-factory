@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
+	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
@@ -139,7 +140,7 @@ func TestALowerReportReleasesTheHold(t *testing.T) {
 	f.user(s)
 	a := f.agentFor(tk.ID)
 	f.do(s, fake.Command{Cmd: fake.CmdTurnStart}, fake.Command{Cmd: fake.CmdLimit, Used: 85})
-	f.await(agents.EventHarness+"limit", nil)
+	f.await(string(api.EventLimit), nil)
 	held := f.file("waits", nil)
 	f.await(agents.EventHeld, heldFor(held.ID))
 

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"net"
 	"net/http"
 	"os"
@@ -43,7 +44,10 @@ func TestReconnectKeepsRetryingThroughRepeatedFailuresUntilRefused(t *testing.T)
 		if attempts.Add(1) == 3 {
 			status = http.StatusNotFound
 		}
-		control.WriteError(w, status, assert.AnError)
+		// A daemon of the time answered with a bare error body, no code.
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_ = json.NewEncoder(w).Encode(control.ErrorBody{Error: assert.AnError.Error()})
 	})
 	at := &attachRun{client: control.NewClient(sock, ""), agent: "a1", holder: "h", retryBase: time.Millisecond}
 

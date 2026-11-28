@@ -18,12 +18,12 @@ func TestDescribeEvent(t *testing.T) {
 
 	cases := []struct {
 		name    string
-		typ     string
+		typ     api.EventType
 		payload string
 		want    string
 	}{
-		{"watch of a live agent", api.WatchStarted, `{"state":"running"}`, "watching a1 (ticket T-1), running"},
-		{"watch of an ended agent", api.WatchStarted, `{"state":"done","ended":true}`,
+		{"watch of a live agent", api.EventWatchStarted, `{"state":"running"}`, "watching a1 (ticket T-1), running"},
+		{"watch of an ended agent", api.EventWatchStarted, `{"state":"done","ended":true}`,
 			"watching a1 (ticket T-1), done: it has ended; `slop-bot transcript a1` shows what it did"},
 		{"turn started", "harness.turn_started", ``, "turn started"},
 		{"turn ended", "harness.turn_ended", `{"outcome":"completed"}`, "turn ended: completed"},
