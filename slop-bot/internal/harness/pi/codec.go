@@ -31,10 +31,12 @@ var dialogs = []string{"select", "confirm", "input", "editor"}
 // agent_start to agent_settled. agent_end isn't the end, because retries,
 // compaction and queued steers can follow it within the same run.
 type codec struct {
-	id      string
-	resumed bool
-	log     *slog.Logger
-	request atomic.Int64
+	// answered hears each prompt's answer (Harness.answered).
+	answered func(text, disposition string)
+	id       string
+	resumed  bool
+	log      *slog.Logger
+	request  atomic.Int64
 
 	mu sync.Mutex
 	// prompts are the prompt commands awaiting their response, by request
@@ -69,6 +71,8 @@ type codec struct {
 	failure string
 }
 
+// newCodec is pi's codec for session id. answered, Harness.answered, is
+// set by the Harness.
 func newCodec(id string, resumed bool, log *slog.Logger) *codec {
 	return &codec{id: id, resumed: resumed, log: log, prompts: map[string]*pending{}}
 }
@@ -413,6 +417,9 @@ func (c *codec) response(r *record) []harness.Event {
 	}
 	var d disposition
 	_ = json.Unmarshal(r.Data, &d) // absent on failure
+	if c.answered != nil {
+		c.answered(p.msg.Text, d.Disposition)
+	}
 	if p.bridging {
 		return c.bridged(r, &d, p.msg)
 	}

@@ -177,7 +177,10 @@ func TestArgumentsAreLiteral(t *testing.T) {
 	ctx := ctxFor(t)
 	host := tmuxtest.New(t)
 	// tmux takes a trailing ";" as the end of a command.
-	dir := shell(ctx, t, host, "args", `printf '%s' "$0" > arg.txt; exec cat`, "unused")
+	_ = shell(ctx, t, host, "args", `printf '%s' "$0" > arg.txt; exec cat`, "unused")
+	// A directory of its own: in args' it raced args' own write of arg.txt,
+	// which can land after this one on a loaded machine.
+	dir := t.TempDir()
 	require.NoError(t, host.Start(ctx, &sessionhost.StartSpec{Name: "semi", Argv: []string{"sh", "-c", `printf '%s' "$0" > arg.txt`, "p;"}, Env: []string{"PATH=" + os.Getenv("PATH")}, Dir: dir}))
 	waitDead(ctx, t, host, "semi")
 	b, err := os.ReadFile(filepath.Join(dir, "arg.txt"))
