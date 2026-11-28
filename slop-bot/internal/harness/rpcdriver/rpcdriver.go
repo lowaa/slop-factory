@@ -20,6 +20,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/agentproc"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/driverkit"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness/versions"
 )
 
 // maxLine bounds one protocol message. Harnesses put whole tool outputs in a
@@ -35,6 +36,19 @@ var (
 	errWireClosed = errors.New("rpcdriver: the harness's input is closed")
 	errWireFull   = errors.New("rpcdriver: the harness isn't reading its input")
 )
+
+// driftWarnAt is how many unknown or undecodable lines a conversation sees
+// before it warns that the protocol may have changed, and again at ten
+// times as many: a renamed turn end would leave every turn running, and
+// nothing else would say why.
+const driftWarnAt = 20
+
+// notes are what a codec observes about the protocol, for the conversation
+// to judge.
+type notes interface {
+	version(v string)
+	unknown(kind string)
+}
 
 // Wire is the codec's handle on the process: writes are serialised, so a
 // steer and a protocol reply can't interleave mid-line. A conversation's
@@ -53,11 +67,43 @@ type Wire struct {
 	queue  [][]byte
 	closed bool
 	err    error
+	// notes is the conversation's; nil for NewWire's.
+	notes notes
+}
+
+// HarnessVersion reports the harness's version, as its handshake or first
+// record gives it, to be checked against the tested range. Nil-safe, as
+// codec tests may pass no Wire.
+func (w *Wire) HarnessVersion(v string) {
+	if w != nil && w.notes != nil {
+		w.notes.version(v)
+	}
+}
+
+// Unknown reports a line of a kind the codec has never heard of: as a sign
+// that the protocol changed, it is counted with the undecodable ones.
+func (w *Wire) Unknown(kind string) {
+	if w != nil && w.notes != nil {
+		w.notes.unknown(kind)
+	}
 }
 
 // NewWire wraps w, writing in WriteLine itself. Codec tests use it to
 // capture what a codec writes.
 func NewWire(w io.Writer) *Wire { return &Wire{w: w} }
+
+// observed is notes for a codec test: what a codec reported.
+type observed struct{ onVersion, onUnknown func(string) }
+
+func (o *observed) version(v string)    { o.onVersion(v) }
+func (o *observed) unknown(kind string) { o.onUnknown(kind) }
+
+// Observe has w hand what a codec reports to version and unknown, for a
+// codec test to check.
+func (w *Wire) Observe(version, unknown func(string)) *Wire {
+	w.notes = &observed{onVersion: version, onUnknown: unknown}
+	return w
+}
 
 // newQueuedWire writes to wc from a goroutine of its own, until close or
 // abort.
@@ -176,6 +222,9 @@ type Options struct {
 	KillGrace time.Duration
 	// Attach is the hand-over plan's TUI command, given the conversation id.
 	Attach func(id string) *harness.LaunchSpec
+	// Tested is the harness's tested range, which the version its codec
+	// reports is checked against; the zero Range checks nothing.
+	Tested versions.Range
 }
 
 // Conversation is a programmatic session.
@@ -202,6 +251,12 @@ type Conversation struct {
 	// from it; dispatch reads the rest, so no line can fall between them.
 	lines  chan []byte
 	exited chan struct{}
+
+	// drift counts unknown and undecodable lines, and warnAt is the next
+	// count to warn at; versioned says a version was checked.
+	drift     int
+	warnAt    int
+	versioned bool
 }
 
 // Start launches the process and runs the codec's handshake.
@@ -218,7 +273,9 @@ func Start(ctx context.Context, opts *Options) (*Conversation, error) {
 		settled: make(chan struct{}),
 		lines:   make(chan []byte, 64),
 		exited:  make(chan struct{}),
+		warnAt:  driftWarnAt,
 	}
+	c.wire.notes = c
 	close(c.settled) // not in a turn yet
 	go c.read()
 	id, err := opts.Codec.Open(ctx, c.wire, c.nextLine)
@@ -319,6 +376,7 @@ func (c *Conversation) dispatch() {
 		evs, err := c.opts.Codec.Decode(line, c.wire)
 		if err != nil {
 			c.opts.Logger.Warn("rpcdriver: undecodable line", "harness", c.opts.Harness, "err", err)
+			c.drifted("an undecodable line: " + err.Error())
 			continue
 		}
 		c.deliver(evs)
@@ -380,6 +438,44 @@ func (c *Conversation) deliver(evs []harness.Event) {
 		c.settled = make(chan struct{})
 	}
 	c.events.Push(out...)
+}
+
+func (c *Conversation) version(v string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.versioned {
+		return
+	}
+	c.versioned = true
+	tested := c.opts.Tested
+	if tested == (versions.Range{}) || tested.Contains(v) {
+		c.opts.Logger.Info("rpcdriver: harness version", "harness", c.opts.Harness, "version", v)
+		return
+	}
+	text := fmt.Sprintf("%s %s is outside the tested range (%s): its protocol may have changed", c.opts.Harness, v, tested)
+	c.opts.Logger.Warn("rpcdriver: "+text, "harness", c.opts.Harness)
+	c.events.Push(harness.Event{Kind: harness.Warning, At: c.opts.Clock.Now(), Text: text})
+}
+
+func (c *Conversation) unknown(kind string) {
+	c.opts.Logger.Debug("rpcdriver: an unknown line", "harness", c.opts.Harness, "kind", kind)
+	c.drifted("a line of unknown kind " + kind)
+}
+
+// drifted counts one line the codec couldn't read, and warns at each
+// threshold.
+func (c *Conversation) drifted(last string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.drift++
+	if c.drift < c.warnAt {
+		return
+	}
+	c.warnAt *= 10
+	text := fmt.Sprintf("%d lines from %s this session were unknown or undecodable, the last %s: its protocol may have changed",
+		c.drift, c.opts.Harness, last)
+	c.opts.Logger.Warn("rpcdriver: "+text, "harness", c.opts.Harness)
+	c.events.Push(harness.Event{Kind: harness.Warning, At: c.opts.Clock.Now(), Text: text})
 }
 
 // openTurn marks a turn running before the harness reports it; mu is held.

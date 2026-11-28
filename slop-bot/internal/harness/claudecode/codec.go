@@ -71,11 +71,21 @@ func (c *codec) Interrupt(_ context.Context, w *rpcdriver.Wire) error {
 	return write(w, controlRequest{Type: "control_request", RequestID: id, Request: map[string]any{"subtype": "interrupt"}})
 }
 
+// knownRecords are the stream-json record types Claude Code writes, the
+// ones the codec reads and the ones it ignores: any other is counted as a
+// sign the protocol has changed.
+var knownRecords = map[string]bool{
+	"system": true, "assistant": true, "user": true, "result": true, "rate_limit_event": true,
+	"stream_event": true, "control_request": true, "control_response": true, "control_cancel_request": true,
+	"keep_alive": true, "tool_progress": true, "tool_use_summary": true, "auth_status": true,
+}
+
 type record struct {
 	Type    string `json:"type"`
 	Subtype string `json:"subtype"`
 	// system/init
 	APIKeySource string `json:"apiKeySource"`
+	Version      string `json:"claude_code_version"`
 	Message      struct {
 		Content []struct {
 			Type string `json:"type"`
@@ -109,10 +119,13 @@ type record struct {
 	} `json:"rate_limit_info"`
 }
 
-func (c *codec) Decode(line []byte, _ *rpcdriver.Wire) ([]harness.Event, error) {
+func (c *codec) Decode(line []byte, w *rpcdriver.Wire) ([]harness.Event, error) {
 	var r record
 	if err := json.Unmarshal(line, &r); err != nil {
 		return nil, err
+	}
+	if !knownRecords[r.Type] {
+		w.Unknown(r.Type)
 	}
 	var evs []harness.Event
 	// Every record of a turn means the turn is running: system/init opens
@@ -125,6 +138,10 @@ func (c *codec) Decode(line []byte, _ *rpcdriver.Wire) ([]harness.Event, error) 
 	case "system":
 		if r.Subtype == "init" {
 			c.metered = r.APIKeySource != "" && r.APIKeySource != "none"
+			// Each turn's init repeats it; the driver checks the first.
+			if r.Version != "" {
+				w.HarnessVersion(r.Version)
+			}
 		}
 	case "assistant":
 		evs = append(evs, assistantEvents(&r)...)

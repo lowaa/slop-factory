@@ -254,6 +254,20 @@ func (c *codec) Interrupt(_ context.Context, w *rpcdriver.Wire) error {
 	return write(w, command{ID: c.nextID(), Type: "abort"})
 }
 
+// knownRecords are the rpc records pi writes (docs/json.md, rpc.md in the
+// pi install), the ones the codec reads and the ones it ignores: any other
+// is counted as a sign the protocol has changed. pi's handshake carries no
+// version, so doctor's check is the only one.
+var knownRecords = map[string]bool{
+	"response": true, "agent_start": true, "agent_end": true, "agent_settled": true,
+	"turn_start": true, "turn_end": true, "message_start": true, "message_update": true, "message_end": true,
+	"tool_execution_start": true, "tool_execution_update": true, "tool_execution_end": true,
+	"queue_update": true, "entry_appended": true, "session_info_changed": true, "thinking_level_changed": true,
+	"compaction_start": true, "compaction_end": true, "auto_retry_start": true, "auto_retry_end": true,
+	"summarization_retry_scheduled": true, "summarization_retry_attempt_start": true, "summarization_retry_finished": true,
+	"bash_execution_update": true, "extension_ui_request": true, "extension_error": true,
+}
+
 type record struct {
 	Type    string          `json:"type"`
 	ID      string          `json:"id"`
@@ -313,6 +327,9 @@ func (c *codec) Decode(line []byte, w *rpcdriver.Wire) ([]harness.Event, error) 
 	var r record
 	if err := json.Unmarshal(line, &r); err != nil {
 		return nil, err
+	}
+	if !knownRecords[r.Type] {
+		w.Unknown(r.Type)
 	}
 	switch r.Type {
 	case "response":

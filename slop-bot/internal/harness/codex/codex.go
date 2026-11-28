@@ -22,6 +22,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/agentproc"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/codex/protocol"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/rpcdriver"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness/versions"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
 	"github.com/lowaa/slop-factory/slop-bot/internal/mergeguard"
 	"github.com/lowaa/slop-factory/slop-bot/internal/version"
@@ -122,7 +123,7 @@ func (h *Harness) Start(ctx context.Context, ws *harness.Workspace, resume *harn
 	spec := &harness.LaunchSpec{Path: bin, Args: append([]string{"app-server"}, common...), Env: env, Dir: ws.Dir}
 	return rpcdriver.Start(ctx, &rpcdriver.Options{
 		Harness: Name, Driver: Driver, Codec: newCodec(h.codecOptions(ws, resume)), Spec: spec,
-		Logger: h.Logger, Clock: h.Clock,
+		Logger: h.Logger, Clock: h.Clock, Tested: versions.Tested[Name],
 		Attach: func(id string) *harness.LaunchSpec {
 			return &harness.LaunchSpec{Path: bin, Args: attachArgs(id, ws, common), Env: env, Dir: ws.Dir}
 		},

@@ -41,6 +41,7 @@ internal/harness/fake/tuiharness.go TUIHarness.Name #36
 internal/harness/fake/tuiharness.go TUIHarness.Profile #36
 internal/harness/fake/tuiharness.go TUIHarness.Start #36
 internal/harness/rpcdriver/rpcdriver.go NewWire #36
+internal/harness/rpcdriver/rpcdriver.go Wire.Observe #36
 internal/harness/sessionhost/tmuxtest/ package #36
 internal/scriptedmodel/server.go Server.Append #36
 internal/service/servicetest/ package #36

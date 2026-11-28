@@ -1,0 +1,51 @@
+package claudecode
+
+import (
+	"bufio"
+	"io"
+	"os"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness/rpcdriver"
+)
+
+// observing decodes lines through a Wire that records what the codec
+// reports about the protocol.
+func observing(t *testing.T, lines ...string) (versions, unknown []string) {
+	t.Helper()
+	w := rpcdriver.NewWire(io.Discard).Observe(
+		func(v string) { versions = append(versions, v) },
+		func(k string) { unknown = append(unknown, k) })
+	c := &codec{}
+	for _, l := range lines {
+		_, err := c.Decode([]byte(l), w)
+		require.NoError(t, err)
+	}
+	return versions, unknown
+}
+
+func TestARecordedTurnHasNothingUnknown(t *testing.T) {
+	t.Parallel()
+	f, err := os.Open("testdata/turn_with_tool.jsonl")
+	require.NoError(t, err)
+	defer func() { _ = f.Close() }()
+	var lines []string
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		lines = append(lines, sc.Text())
+	}
+	_, unknown := observing(t, lines...)
+	assert.Empty(t, unknown)
+}
+
+func TestInitReportsTheVersionAndAnUnknownRecordIsCounted(t *testing.T) {
+	t.Parallel()
+	versions, unknown := observing(t,
+		`{"type":"system","subtype":"init","claude_code_version":"2.1.332"}`,
+		`{"type":"turn_finished"}`)
+	assert.Equal(t, []string{"2.1.332"}, versions)
+	assert.Equal(t, []string{"turn_finished"}, unknown)
+}

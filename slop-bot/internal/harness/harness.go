@@ -194,6 +194,9 @@ const (
 	UsageReport EventKind = "usage"
 	// LimitReport carries how much of the plan's allowance is left.
 	LimitReport EventKind = "limit"
+	// Warning is the driver's, not the harness's: Text says what looks
+	// wrong (a version outside the tested range, output it can't read).
+	Warning EventKind = "warning"
 	// Exited is the last event when the process is gone (see Events).
 	Exited EventKind = "exited"
 )
@@ -216,7 +219,8 @@ type Event struct {
 	Outcome TurnOutcome
 	// Tool is set on ToolStarted and ToolEnded.
 	Tool string
-	// Text is set on Text, and on TurnEnded when the harness reports an error.
+	// Text is set on Text and Warning, and on TurnEnded when the harness
+	// reports an error.
 	Text  string
 	Usage *Usage
 	Limit *Limit

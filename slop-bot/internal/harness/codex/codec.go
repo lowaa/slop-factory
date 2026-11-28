@@ -15,6 +15,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/codex/protocol"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/rpcdriver"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness/versions"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
 )
 
@@ -141,7 +142,7 @@ func (e *rpcError) Error() string { return fmt.Sprintf("%s (%d)", e.Message, e.C
 // Open runs initialize, initialized, then thread/start or thread/resume,
 // and returns the thread id Codex chose (or kept, on resume).
 func (c *codec) Open(ctx context.Context, w *rpcdriver.Wire, next func(context.Context) ([]byte, error)) (string, error) {
-	_, err := c.call(ctx, w, next, reqInitialize, protocol.MethodInitialize, &protocol.InitializeParams{
+	init, err := c.call(ctx, w, next, reqInitialize, protocol.MethodInitialize, &protocol.InitializeParams{
 		ClientInfo: protocol.ClientInfo{Name: "slop-bot", Title: "slop-bot", Version: c.opts.version},
 		// thread/backgroundTerminals/clean, which ends the commands an
 		// interrupt leaves running, is experimental.
@@ -150,6 +151,7 @@ func (c *codec) Open(ctx context.Context, w *rpcdriver.Wire, next func(context.C
 	if err != nil {
 		return "", fmt.Errorf("initialize: %w", err)
 	}
+	reportVersion(w, init)
 	if err := write(w, &message{Method: protocol.MethodInitialized}); err != nil {
 		return "", err
 	}
@@ -345,6 +347,9 @@ func (c *codec) Decode(line []byte, w *rpcdriver.Wire) ([]harness.Event, error) 
 }
 
 func (c *codec) handle(w *rpcdriver.Wire, m *message, s *screened) ([]harness.Event, error) {
+	if m.Method != "" && !protocol.ServerMethods[m.Method] {
+		w.Unknown(m.Method)
+	}
 	switch {
 	case m.Method != "" && m.ID != nil:
 		return nil, c.answer(w, m, s)
@@ -661,6 +666,19 @@ func limitOf(window string, win *protocol.RateLimitWindow) *harness.Limit {
 		l.ResetsAt = time.Unix(win.ResetsAt, 0).UTC()
 	}
 	return l
+}
+
+// reportVersion reports Codex's version from initialize's userAgent,
+// "<originator>/<codex version> (<os>) (<client>; <client version>)".
+func reportVersion(w *rpcdriver.Wire, result json.RawMessage) {
+	var init protocol.InitializeResponse
+	if json.Unmarshal(result, &init) != nil {
+		return
+	}
+	_, rest, _ := strings.Cut(init.UserAgent, "/")
+	if v, ok := versions.Parse(rest); ok {
+		w.HarnessVersion(v)
+	}
 }
 
 func write(w *rpcdriver.Wire, m *message) error {

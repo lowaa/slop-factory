@@ -112,8 +112,9 @@ To bump a harness, edit its line in `tier2/harness_versions.env`, run
 `tier2.sh`, and commit the pin with whatever the new release changed. agy's
 pin is four lines, bumped together: its version, the release in its download
 URL, and the two SHA-512s, all from its release manifests (see the file).
-`doctor`'s tested version ranges are in `internal/doctor/versions.go`; widen
-one only after the live and scripted tests pass on the new version.
+The tested version ranges, which `doctor` and the drivers check, are in
+`internal/harness/versions`; widen one only after the live and scripted tests
+pass on the new version.
 
 ### Mutation testing
 
@@ -214,7 +215,7 @@ only `harness.AIHarness` and `harness.Conversation`
    - the effort levels in `efforts` in `internal/agentspec/agentspec.go`
      (or check them at spawn, as Codex does)
    - the `doctor` probe in `internal/doctor/harness.go`, and the tested
-     version range in `internal/doctor/versions.go`
+     version range in `internal/harness/versions`
    - install hints per OS in the probe
 4. **Run the conformance suite.** `conformance.Run(t, func(t) *Subject)`
    needs a `Subject` (the harness, a fresh `Workspace` per test, a

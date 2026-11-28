@@ -216,7 +216,7 @@ func TestContainerHarnessVersions(t *testing.T) {
 }
 
 // The TUI harnesses run under the image's tmux, which must be one slop-bot
-// supports (doctor's minimum, internal/doctor/versions.go): Debian
+// supports (the tested minimum, internal/harness/versions): Debian
 // bookworm's own is 3.3a, so the image takes backports'.
 func TestContainerTmuxIsSupported(t *testing.T) {
 	t.Parallel()

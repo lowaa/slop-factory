@@ -153,7 +153,7 @@ func (d *Doctor) checkVersion(ctx context.Context, c *versionCheck) {
 	case !ok:
 		d.add(c.group, c.row, Warn, fmt.Sprintf("couldn't read %s's version (`%s %s`)", c.name, filepath.Base(c.path),
 			strings.Join(c.args, " ")), "check "+c.path+" runs")
-	case !r.contains(v):
+	case !r.Contains(v):
 		d.add(c.group, c.row, Warn, fmt.Sprintf("%s %s is outside the tested range (%s)", c.name, v, r),
 			"it may work; if it misbehaves, install a version in the tested range")
 	default:
