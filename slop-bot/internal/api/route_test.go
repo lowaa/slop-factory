@@ -26,4 +26,5 @@ func TestARoutePathPanicsOnTheWrongNumberOfParameters(t *testing.T) {
 	assert.Panics(t, func() { r.Path() }, "too few")
 	assert.Panics(t, func() { r.Path("a", "b") }, "too many")
 	assert.Panics(t, func() { Route[None, OK]{Pattern: "/health"}.Path("a") }, "none wanted")
+	assert.Panics(t, func() { Route[None, OK]{Pattern: "/tickets/{id"}.Path("a") }, "a wildcard never closed")
 }
