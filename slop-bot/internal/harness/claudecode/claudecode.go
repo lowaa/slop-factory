@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"os"
 	"os/exec"
 	"strings"
 
@@ -106,13 +107,39 @@ func (h *Harness) common(ws *harness.Workspace) ([]string, error) {
 	if ws.Effort != "" {
 		args = append(args, "--effort", ws.Effort)
 	}
-	if ws.Briefing != "" {
-		args = append(args, "--append-system-prompt", ws.Briefing)
+	briefing, err := briefingArgs(ws)
+	if err != nil {
+		return nil, err
 	}
+	args = append(args, briefing...)
 	for _, d := range ws.ExtraDirs {
 		args = append(args, "--add-dir", d)
 	}
 	return args, nil
+}
+
+// maxArg is the longest one argument Linux passes to exec (MAX_ARG_STRLEN,
+// 128KiB with its NUL); a longer one fails the whole exec with E2BIG.
+const maxArg = 128<<10 - 1
+
+// briefingArgs give the briefing by its file where there is one: on argv
+// it is visible in /proc/*/cmdline to every user on the host, and held to
+// maxArg. Without a file the text goes on argv, refused here if too long
+// rather than as an exec failure that doesn't say why.
+func briefingArgs(ws *harness.Workspace) ([]string, error) {
+	if ws.BriefingFile != "" {
+		if _, err := os.Stat(ws.BriefingFile); err == nil {
+			return []string{"--append-system-prompt-file", ws.BriefingFile}, nil
+		}
+	}
+	switch {
+	case ws.Briefing == "":
+		return nil, nil
+	case len(ws.Briefing) > maxArg:
+		return nil, fmt.Errorf("claudecode: the briefing is too long to pass as an argument (%d bytes, at most %d) and has no file",
+			len(ws.Briefing), maxArg)
+	}
+	return []string{"--append-system-prompt", ws.Briefing}, nil
 }
 
 // hookTimeout is the hook's bound in seconds, in Claude Code's units. The
