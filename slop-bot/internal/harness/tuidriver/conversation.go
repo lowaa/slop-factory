@@ -40,6 +40,8 @@ var (
 	// for Adopt, but this Conversation no longer drives it.
 	ErrClosed = errors.New("tuidriver: the conversation was closed")
 	errExited = harness.ErrExited
+	// errPreempted is a paste's confirmation cut short by an Interrupt.
+	errPreempted = errors.New("tuidriver: preempted by an interrupt")
 )
 
 // Options configure one conversation.
@@ -151,6 +153,12 @@ type Conversation struct {
 	hookGen      uint64
 	lastHook     time.Time
 	interrupting bool
+	// preempt, while set, cancels a paste's wait for the harness to
+	// confirm its submit, and preempted says an Interrupt did: an
+	// interrupt doesn't wait out the confirmation (ConfirmTimeout, twice)
+	// for the keys.
+	preempt   context.CancelFunc
+	preempted bool
 	// stopRequested is set once Stop has begun, until a Stop gives up
 	// (ErrAttached): Send and Interrupt are refused meanwhile.
 	stopRequested bool
@@ -793,9 +801,12 @@ func (c *Conversation) typePointer(ctx context.Context, msgs []*harness.Message)
 	}
 	err = c.awaitRendered(ctx, before, text)
 	if err == nil {
-		err = c.confirmed(ctx, c.p.SubmitKey, submitted)
+		err = c.submit(ctx, submitted)
 	}
 	switch {
+	case errors.Is(err, errPreempted):
+		// The submit was pressed, so a turn may be starting: the
+		// Interrupt's cancel is for it, and the pointer counts as typed.
 	case errors.Is(err, ErrAttached):
 		// Not ErrAttached alone, which promises nothing was typed: wrapped,
 		// it says why the submit stopped (a person is at the prompt).
@@ -813,16 +824,41 @@ func (c *Conversation) typePointer(ctx context.Context, msgs []*harness.Message)
 	return true, nil
 }
 
+// submit presses the submit key until the harness takes the prompt, as
+// confirmed does. Once the key is pressed, an Interrupt can cut the wait
+// short (errPreempted): it would otherwise wait for the keys as long as
+// the confirmation takes, with a turn perhaps already running.
+func (c *Conversation) submit(ctx context.Context, submitted <-chan struct{}) error {
+	pctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	err := c.confirmed(pctx, c.p.SubmitKey, submitted, func() {
+		c.mu.Lock()
+		c.preempt = cancel
+		c.mu.Unlock()
+	})
+	c.mu.Lock()
+	preempted := c.preempted
+	c.preempt, c.preempted = nil, false
+	c.mu.Unlock()
+	if preempted && ctx.Err() == nil {
+		return errPreempted
+	}
+	return err
+}
+
 // confirmed presses key until done closes: twice at most, because the
 // first press can be swallowed (the Enter race: a TUI still handling the
-// paste drops it).
-func (c *Conversation) confirmed(ctx context.Context, key string, done <-chan struct{}) error {
+// paste drops it). pressed, if set, runs after each press.
+func (c *Conversation) confirmed(ctx context.Context, key string, done <-chan struct{}, pressed func()) error {
 	for attempt := 1; ; attempt++ {
 		if err := c.notAttached(ctx); err != nil {
 			return err
 		}
 		if err := c.host.SendKeys(ctx, c.opts.Session, key); err != nil {
 			return err
+		}
+		if pressed != nil {
+			pressed()
 		}
 		select {
 		case <-done:
@@ -882,6 +918,12 @@ func (c *Conversation) Interrupt(ctx context.Context) error {
 	if err := c.usable(); err != nil {
 		return err
 	}
+	c.mu.Lock()
+	if c.preempt != nil {
+		c.preempted = true
+		c.preempt()
+	}
+	c.mu.Unlock()
 	c.keys.Lock()
 	defer c.keys.Unlock()
 	c.mu.Lock()
@@ -897,7 +939,7 @@ func (c *Conversation) Interrupt(ctx context.Context) error {
 		c.interrupting = false
 		c.mu.Unlock()
 	}()
-	err := c.confirmed(ctx, c.p.CancelKey, settled)
+	err := c.confirmed(ctx, c.p.CancelKey, settled, nil)
 	if errors.Is(err, errExited) {
 		return nil
 	}

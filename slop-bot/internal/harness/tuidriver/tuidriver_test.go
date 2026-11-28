@@ -161,6 +161,37 @@ func TestASwallowedSubmitIsRetried(t *testing.T) {
 	require.NoError(t, <-sent)
 }
 
+// An interrupt doesn't wait out a paste's confirmation: the submit was
+// pressed, so a turn may be starting, and the cancel goes now. The clock
+// never reaches the confirm timeout.
+func TestAnInterruptPreemptsAPastesConfirmation(t *testing.T) {
+	t.Parallel()
+	r := start(t)
+	r.do(t, fake.Command{Cmd: fake.CmdDropSubmits, Count: 1})
+	sent := make(chan error, 1)
+	go func() { sent <- r.conv.Send(r.ctx, msg("hello")) }()
+	assert.True(t, r.await(t, fake.RepKey).Dropped)
+	r.clk.BlockUntil(2) // the screen ticker, and the confirm timer
+
+	ctx, cancel := context.WithTimeout(r.ctx, 10*time.Second)
+	defer cancel()
+	interrupted := make(chan error, 1)
+	go func() { interrupted <- r.conv.Interrupt(ctx) }()
+	select {
+	case err := <-sent:
+		require.NoError(t, err, "the pointer was submitted, as far as anyone can tell: the cancel is what follows")
+	case <-ctx.Done():
+		require.FailNow(t, "the interrupt waited for the paste's confirmation")
+	}
+	_, err := r.fake.Await(ctx, fake.RepInterrupt)
+	require.NoError(t, err, "the cancel key went in")
+
+	// No turn ever ran: the screen ends the one the submit opened.
+	r.idleOnScreen(t)
+	r.clk.Advance(poll)
+	require.NoError(t, <-interrupted)
+}
+
 func TestASubmitNeverConfirmedFails(t *testing.T) {
 	t.Parallel()
 	r := start(t)
