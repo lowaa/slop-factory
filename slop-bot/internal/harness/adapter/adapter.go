@@ -39,7 +39,9 @@ func (b *Base) LookPath(d *registry.Descriptor) (string, error) {
 // agent token and the like always win.
 func (b *Base) Env(d *registry.Descriptor, ws *harness.Workspace, set map[string]string) []string {
 	environ := b.Environment()
-	all := make(map[string]string, len(set)+len(ws.Env))
+	// Sized from one length: a sum of two could overflow (CodeQL's
+	// go/allocation-size-overflow), and the map grows for ws.Env anyway.
+	all := make(map[string]string, len(set))
 	maps.Copy(all, set)
 	maps.Copy(all, ws.Env)
 	return agentproc.AgentEnv(&agentproc.EnvOptions{
