@@ -107,7 +107,8 @@ type newTarget func(*testing.T, *scripted.TargetOptions) *scripted.Target
 // less its binary and server, which are the fixture's.
 func targetSubject(t *testing.T, name, bin string, shell *scripted.Shell, target newTarget, o scripted.TargetOptions) *conformance.Subject {
 	t.Helper()
-	f := newFixture(t, name, bin, &scripted.Options{Shell: shell})
+	// pi takes one queued steer per model call, by default.
+	f := newFixture(t, name, bin, &scripted.Options{Shell: shell, OneSteerPerCall: name == "pi"})
 	o.Binary, o.ServerURL = f.bin, f.server.URL()
 	tg := target(t, &o)
 	tg.Workspace(f.ws)

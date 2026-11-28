@@ -516,10 +516,9 @@ const floodSize = 100
 func testSlowConsumer(t *testing.T, s *Subject) {
 	ctx := ctxFor(t, s)
 	conv := start(ctx, t, s, nil)
-	texts := 1
-	if f, ok := s.Puppet.(Flooder); ok {
+	f, flood := s.Puppet.(Flooder)
+	if flood {
 		require.NoError(t, f.Flood(ctx, floodSize))
-		texts = floodSize
 	} else {
 		require.NoError(t, s.Puppet.Reply(ctx, "answered while nobody reads"))
 	}
@@ -540,5 +539,7 @@ func testSlowConsumer(t *testing.T, s *Subject) {
 		}
 	}
 	assert.Equal(t, []harness.EventKind{harness.TurnStarted, harness.TurnEnded, harness.Exited}, kinds)
-	assert.GreaterOrEqual(t, gotTexts, texts, "every text, after the turn's end was no longer needed")
+	if flood {
+		assert.Equal(t, floodSize, gotTexts, "every text, though nobody read them while the turn ran")
+	}
 }
