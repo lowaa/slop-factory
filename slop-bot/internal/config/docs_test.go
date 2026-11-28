@@ -9,6 +9,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness/registry"
 )
 
 // docKeys reads docs/configuration.md's key table: each key's Default cell.
@@ -39,7 +41,7 @@ func TestTheDocsStateTheDefaults(t *testing.T) {
 	q := func(v any) string { return fmt.Sprintf("`%v`", v) }
 	for key, want := range map[string]string{
 		"workspace_dir":                    q(DefaultWorkspaceDir),
-		"default_harness":                  q(DefaultHarness),
+		"default_harness":                  q(registry.Builtin.Default().Name),
 		"ticketing.system":                 q(DefaultTicketing),
 		"log_level":                        q(DefaultLogLevel),
 		"concurrency.max_active":           q(DefaultMaxActive),

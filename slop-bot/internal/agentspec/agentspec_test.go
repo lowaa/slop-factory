@@ -20,7 +20,7 @@ func cfg(t *testing.T) *config.Config {
 func TestResolveFillsTheHarnessAndItsConfiguredModel(t *testing.T) {
 	t.Parallel()
 	got := Resolve(tickets.AgentSpec{}, cfg(t))
-	assert.Equal(t, tickets.AgentSpec{Harness: config.ClaudeCode}, got, "no configured model leaves it blank")
+	assert.Equal(t, tickets.AgentSpec{Harness: "claude-code"}, got, "no configured model leaves it blank")
 	assert.Equal(t, tickets.AgentSpec{Harness: "pi", Model: "m"}, Resolve(tickets.AgentSpec{Harness: "pi", Model: "m"}, cfg(t)))
 
 	c, err := config.Parse([]byte("harnesses: {claude-code: {}, pi: {model: openai/x}}\n"), "/c", "/h")

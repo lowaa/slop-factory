@@ -227,8 +227,20 @@ func (m *Manager) recover(ctx context.Context, id ident.AgentID) {
 		if m.base.Err() != nil {
 			return // the daemon is stopping: the next start tries again
 		}
-		m.giveUp(ctx, a, fmt.Sprintf("it couldn't be resumed: %v", err))
+		m.giveUp(ctx, a, notResumed("", err))
 	}
+}
+
+// notResumed is why an agent given up on wasn't resumed (when, e.g. " after
+// a restart"). A conversation its harness has no record of any more is
+// said to be gone, so the user isn't left reading a protocol error for
+// what resuming again can't mend; anything else is the failure itself (a
+// harness that crashed on the way up).
+func notResumed(when string, err error) string {
+	if errors.Is(err, harness.ErrConversationGone) {
+		return fmt.Sprintf("its conversation is gone, so it couldn't be resumed%s (%v)", when, err)
+	}
+	return fmt.Sprintf("it couldn't be resumed%s: %v", when, err)
 }
 
 // giveUp releases an agent slop-bot can't run any more, cleaning up its
@@ -520,7 +532,7 @@ func (m *Manager) resumeAll(ctx context.Context) error {
 			m.goStart(a.Ticket, a.Pool, false, func(ctx context.Context) {
 				if err := m.resume(ctx, a, restartedNote); err != nil && m.base.Err() == nil {
 					m.opts.Logger.Warn("agents: resuming", "agent", a.ID, "err", err)
-					m.giveUp(ctx, a, fmt.Sprintf("it couldn't be resumed after a restart: %v", err))
+					m.giveUp(ctx, a, notResumed(" after a restart", err))
 				}
 			})
 		}

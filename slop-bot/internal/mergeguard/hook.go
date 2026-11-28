@@ -5,11 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"strings"
-
-	"mvdan.cc/sh/v3/syntax"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
+	"github.com/lowaa/slop-factory/slop-bot/internal/shellwords"
 )
 
 // HookOptions configures RunHook.
@@ -18,8 +17,11 @@ type HookOptions struct {
 	Ask func(ctx context.Context, call *api.PreTool) (*api.PreToolVerdict, error)
 	// Classifier decides alone when the daemon can't be asked.
 	Classifier *Classifier
-	Stdin      io.Reader
-	Stdout     io.Writer
+	// Call reads the harness's tool call into the canonical form: the
+	// harness's own naming, which only its registry descriptor knows.
+	Call   func(tool, command, cwd string) *harness.Call
+	Stdin  io.Reader
+	Stdout io.Writer
 	// Stderr gets the hook's own warnings; the harness shows or logs them.
 	Stderr io.Writer
 }
@@ -56,10 +58,10 @@ func RunHook(ctx context.Context, opts *HookOptions) error {
 		_, _ = fmt.Fprintf(opts.Stderr, "slop-bot hook pre-tool: unreadable input, allowing: %v\n", err)
 		return nil
 	}
-	call := &api.PreTool{Tool: in.ToolName, Command: command(in.ToolInput), Cwd: in.Cwd}
-	verdict, err := opts.Ask(ctx, call)
+	call := opts.Call(in.ToolName, command(in.ToolInput), in.Cwd)
+	verdict, err := opts.Ask(ctx, api.PreToolOf(call))
 	if err != nil {
-		v := Unreachable(ctx, opts.Classifier, &Call{Tool: call.Tool, Command: call.Command, Cwd: call.Cwd}, err)
+		v := Unreachable(ctx, opts.Classifier, call, err)
 		verdict = &api.PreToolVerdict{Allow: v.Allow, Reason: v.Reason}
 		if v.Finding != nil {
 			verdict.Merge = string(v.Finding.Kind)
@@ -92,21 +94,5 @@ func command(input json.RawMessage) string {
 	if json.Unmarshal(in.Command, &argv) != nil {
 		return ""
 	}
-	return ShellLine(argv)
-}
-
-// ShellLine is argv as the shell line that runs it, quoted so the
-// classifier reads each argument as the one word it is: a harness that
-// sends `["bash","-lc","gh pr merge 1"]` is classified as the shell it
-// starts.
-func ShellLine(argv []string) string {
-	quoted := make([]string, 0, len(argv))
-	for _, a := range argv {
-		q, err := syntax.Quote(a, syntax.LangBash)
-		if err != nil {
-			q = a
-		}
-		quoted = append(quoted, q)
-	}
-	return strings.Join(quoted, " ")
+	return shellwords.Join(argv)
 }

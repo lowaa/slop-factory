@@ -72,6 +72,15 @@ type Ticket struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
+// Discussion is a ticket in discussion with the decision it waits on. The
+// ticket's fields sit at the top level of the JSON, as they do for a ticket.
+type Discussion struct {
+	Ticket
+	// Decision is the agent's request for review as it was written on the
+	// ticket, header included; empty if the ticket carries none.
+	Decision string `json:"decision"`
+}
+
 // Blockers are a ticket's edges both ways.
 type Blockers struct {
 	BlockedBy []BlockerEdge `json:"blocked_by"`

@@ -19,6 +19,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/tickets"
 	"github.com/lowaa/slop-factory/slop-bot/internal/tickets/local"
 	"github.com/lowaa/slop-factory/slop-bot/internal/transcript"
+	"github.com/lowaa/slop-factory/slop-bot/internal/transcript/store"
 )
 
 // The sweep deletes retained transcripts and events past their retention,
@@ -33,7 +34,7 @@ func TestTheRetentionSweepPrunesTranscriptsAndEvents(t *testing.T) {
 	st, err := state.Open(ctx, &state.Options{Path: filepath.Join(dir, "state.db"), Logger: slog.New(slog.DiscardHandler), Clock: clk})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = st.Close() })
-	archive, err := transcript.NewArchive(&transcript.ArchiveOptions{Dir: filepath.Join(dir, "t"), Index: st.Transcripts, Retain: cfg.Retention.Transcripts.D(), Clock: clk})
+	archive, err := store.NewArchive(&store.ArchiveOptions{Dir: filepath.Join(dir, "t"), Index: st.Transcripts, Retain: cfg.Retention.Transcripts.D(), Clock: clk})
 	require.NoError(t, err)
 	d := &Daemon{opts: &Options{Config: cfg, Clock: clk}, state: st, archive: archive, tickets: openTickets(t, dir, clk)}
 
@@ -99,7 +100,7 @@ func TestTheRetentionSweepPrunesStateChangesMessagesAndAgents(t *testing.T) {
 	st, err := state.Open(ctx, &state.Options{Path: filepath.Join(dir, "state.db"), Logger: slog.New(slog.DiscardHandler), Clock: clk})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = st.Close() })
-	archive, err := transcript.NewArchive(&transcript.ArchiveOptions{Dir: filepath.Join(dir, "t"), Index: st.Transcripts, Retain: cfg.Retention.Transcripts.D(), Clock: clk})
+	archive, err := store.NewArchive(&store.ArchiveOptions{Dir: filepath.Join(dir, "t"), Index: st.Transcripts, Retain: cfg.Retention.Transcripts.D(), Clock: clk})
 	require.NoError(t, err)
 	d := &Daemon{opts: &Options{Config: cfg, Clock: clk}, state: st, archive: archive, tickets: openTickets(t, dir, clk)}
 
@@ -165,7 +166,7 @@ func TestARetentionOfZeroKeepsForGood(t *testing.T) {
 	st, err := state.Open(ctx, &state.Options{Path: filepath.Join(dir, "state.db"), Logger: slog.New(slog.DiscardHandler), Clock: clk})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = st.Close() })
-	archive, err := transcript.NewArchive(&transcript.ArchiveOptions{Dir: filepath.Join(dir, "t"), Index: st.Transcripts, Retain: cfg.Retention.Transcripts.D(), Clock: clk})
+	archive, err := store.NewArchive(&store.ArchiveOptions{Dir: filepath.Join(dir, "t"), Index: st.Transcripts, Retain: cfg.Retention.Transcripts.D(), Clock: clk})
 	require.NoError(t, err)
 	d := &Daemon{opts: &Options{Config: cfg, Clock: clk}, state: st, archive: archive, tickets: openTickets(t, dir, clk)}
 

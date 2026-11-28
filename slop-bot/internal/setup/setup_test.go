@@ -28,8 +28,8 @@ func TestDefaultConfigLoadsAsWritten(t *testing.T) {
 	c, err := config.Parse(raw, "/home/ada/.config/slop-bot", "/home/ada")
 	require.NoError(t, err)
 	assert.Equal(t, "/home/ada/.config/slop-bot/briefing.md", c.BriefingPath)
-	assert.Equal(t, config.ClaudeCode, c.DefaultHarness)
-	assert.Equal(t, []string{config.ClaudeCode}, keys(c.Harnesses))
+	assert.Equal(t, "claude-code", c.DefaultHarness)
+	assert.Equal(t, []string{"claude-code"}, keys(c.Harnesses))
 	assert.Equal(t, "/home/ada/slop-bot/workspace", c.WorkspaceDir)
 	require.Len(t, c.Repos, 2)
 	assert.Equal(t, config.Repo{Name: "app", Path: "/home/ada/src/app"}, c.Repos[0])
@@ -39,13 +39,13 @@ func TestDefaultConfigLoadsAsWritten(t *testing.T) {
 
 func TestDefaultConfigWithoutReposLeavesAnExample(t *testing.T) {
 	t.Parallel()
-	raw, err := DefaultConfig(&ConfigOptions{BriefingPath: "/b/briefing.md", Harnesses: []string{config.Pi, config.Agy}})
+	raw, err := DefaultConfig(&ConfigOptions{BriefingPath: "/b/briefing.md", Harnesses: []string{"pi", "agy"}})
 	require.NoError(t, err)
 	assert.Contains(t, string(raw), "repos: []\n#  - name: my-project\n")
 	c, err := config.Parse(raw, "/b", "/h")
 	require.NoError(t, err)
-	assert.Equal(t, config.Pi, c.DefaultHarness)
-	assert.ElementsMatch(t, []string{config.Pi, config.Agy}, keys(c.Harnesses))
+	assert.Equal(t, "pi", c.DefaultHarness)
+	assert.ElementsMatch(t, []string{"pi", "agy"}, keys(c.Harnesses))
 	assert.Contains(t, string(raw), "  # claude-code: {}\n  # codex: {}\n")
 }
 

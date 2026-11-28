@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
+	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
 )
 
@@ -108,6 +109,13 @@ func TestDiscussionsThroughTheCLI(t *testing.T) {
 	assert.Contains(t, listed, "Drop the column?")
 	assert.Contains(t, listed, "Recommendation: keep")
 	assert.Contains(t, listed, "slop-bot discussions resolve "+tk.ID)
+
+	got, err := control.Call(context.Background(), e.client(), api.DiscussionsRoute, nil)
+	require.NoError(t, err)
+	require.Len(t, *got, 1)
+	assert.Equal(t, tk.ID, (*got)[0].ID)
+	assert.Contains(t, (*got)[0].Decision, "Drop the column?")
+	assert.Contains(t, (*got)[0].Decision, "Recommendation: keep")
 
 	assert.Contains(t, e.h.ok(t, "discussions", "resolve", tk.ID, "keep it"), "resolved "+tk.ID)
 	answer, err := s.Expect(e.ctx(), fake.RepUser)

@@ -1,4 +1,4 @@
-package transcript
+package store
 
 import (
 	"bytes"
@@ -13,6 +13,7 @@ import (
 	"github.com/lowaa/slop-factory/go-clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/transcript"
 )
 
 // Index is where retained transcripts are recorded: state.db's transcripts
@@ -53,15 +54,15 @@ func NewArchive(opts *ArchiveOptions) (*Archive, error) {
 // Keep writes agent's transcript and indexes it until the retention ends.
 // Keeping an agent's transcript again replaces it, and restarts its
 // retention.
-func (a *Archive) Keep(ctx context.Context, agent ident.AgentID, ticket ident.TicketID, entries []Entry) error {
-	if !validID.MatchString(string(agent)) {
+func (a *Archive) Keep(ctx context.Context, agent ident.AgentID, ticket ident.TicketID, entries []transcript.Entry) error {
+	if !transcript.ValidID(string(agent)) {
 		return fmt.Errorf("transcript: %q isn't an agent id", agent)
 	}
 	if err := os.MkdirAll(a.opts.Dir, 0o700); err != nil {
 		return fmt.Errorf("transcript: %w", err)
 	}
 	var buf bytes.Buffer
-	if err := Encode(&buf, entries); err != nil {
+	if err := transcript.Encode(&buf, entries); err != nil {
 		return err
 	}
 	path := filepath.Join(a.opts.Dir, string(agent)+".jsonl")
@@ -92,23 +93,23 @@ func (a *Archive) Keep(ctx context.Context, agent ident.AgentID, ticket ident.Ti
 var keptForGood = time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)
 
 // Load is agent's retained transcript, or ErrNotFound.
-func (a *Archive) Load(ctx context.Context, agent ident.AgentID) ([]Entry, error) {
+func (a *Archive) Load(ctx context.Context, agent ident.AgentID) ([]transcript.Entry, error) {
 	kept, err := a.opts.Index.ForAgent(ctx, agent)
 	if err != nil {
 		return nil, err
 	}
 	if len(kept) == 0 {
-		return nil, fmt.Errorf("%w: nothing retained for agent %s", ErrNotFound, agent)
+		return nil, fmt.Errorf("%w: nothing retained for agent %s", transcript.ErrNotFound, agent)
 	}
 	path := kept[len(kept)-1].Path
 	data, err := os.ReadFile(path) // #nosec G304 -- a path the Archive wrote and indexed
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, fmt.Errorf("%w: %s is gone", ErrNotFound, path)
+		return nil, fmt.Errorf("%w: %s is gone", transcript.ErrNotFound, path)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("transcript: %w", err)
 	}
-	return Decode(data)
+	return transcript.Decode(data)
 }
 
 // Sweep deletes every transcript past its retention: the file first, then

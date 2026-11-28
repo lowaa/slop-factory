@@ -19,6 +19,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/daemon"
 	sbharness "github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness/registry"
 	"github.com/lowaa/slop-factory/slop-bot/internal/logx"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
 )
@@ -35,7 +36,7 @@ type harness struct {
 	// options, which startDaemon sets over what `slop-bot daemon` sets: the
 	// fakes it runs, a fake clock, a short wait for a hung-up TUI, and a
 	// tmux server of the test's own.
-	builders   map[string]*daemon.HarnessBuilder
+	builders   map[string]*registry.Driver
 	clock      clock.Clock
 	tuiGrace   time.Duration
 	tmuxSocket string
@@ -47,8 +48,8 @@ type harness struct {
 }
 
 // fixed is a builder of one harness made beforehand.
-func fixed(a sbharness.AIHarness) *daemon.HarnessBuilder {
-	return &daemon.HarnessBuilder{Build: func(*daemon.BuildKit) sbharness.AIHarness { return a }}
+func fixed(a sbharness.AIHarness) *registry.Driver {
+	return &registry.Driver{Build: func(*registry.Deps) sbharness.AIHarness { return a }}
 }
 
 func newHarness(t *testing.T) *harness {
@@ -72,7 +73,7 @@ func newHarness(t *testing.T) *harness {
 	// that answers on its own (no controller), unless a test sets its own.
 	self, err := os.Executable()
 	require.NoError(t, err)
-	h.builders = map[string]*daemon.HarnessBuilder{"claude-code": fixed(&e2eHarness{
+	h.builders = map[string]*registry.Driver{"claude-code": fixed(&e2eHarness{
 		Harness: &fake.Harness{Binary: self, Logger: slog.New(slog.DiscardHandler), Clock: clock.Real{}},
 		h:       h,
 	})}

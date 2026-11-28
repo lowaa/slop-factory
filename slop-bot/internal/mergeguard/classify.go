@@ -14,6 +14,7 @@ package mergeguard
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -21,6 +22,8 @@ import (
 	"strings"
 
 	"mvdan.cc/sh/v3/syntax"
+
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 )
 
 // Kind is what sort of merge a tool call was found to be.
@@ -54,16 +57,6 @@ type Finding struct {
 	Detail string `json:"detail"`
 }
 
-// Call is one tool call as a harness's pre-tool hook reports it.
-type Call struct {
-	// Tool is the harness's tool name: Claude Code's "Bash", pi's "bash".
-	Tool string
-	// Command is the shell command, for a shell tool.
-	Command string
-	// Cwd is where the command runs, for resolving the current branch.
-	Cwd string
-}
-
 // Git runs git; *gitx.Git is one.
 type Git interface {
 	Run(ctx context.Context, dir string, args ...string) (string, error)
@@ -78,24 +71,22 @@ type Classifier struct {
 // directory, for the current branch and the remote's default branch.
 func NewClassifier(git Git) *Classifier { return &Classifier{git: git} }
 
-// shellTools are the tool names harnesses give their shell (agy's is
-// run_command).
-var shellTools = []string{"bash", "shell", "exec_command", "local_shell", "run_command"}
+// mergeTool matches an MCP tool whose own name (without its server) is a
+// merging verb: GitHub's merge_pull_request, GitLab's merge_merge_request
+// or accept_merge_request, an auto-merge switch. A tool that only reads or
+// opens a merge request (get_merge_request, create_merge_request) isn't
+// one. Its arguments aren't looked at.
+var mergeTool = regexp.MustCompile(`(?i)^(merge_(pull_request|merge_request|branch|pr|mr)|accept_merge_request|enable_.*auto_?merge|enqueue_pull_request)s?$`)
 
-// mergeTool matches an MCP tool whose own name (the part after the server)
-// is a merging verb: GitHub's merge_pull_request, GitLab's
-// merge_merge_request or accept_merge_request, an auto-merge switch. A tool
-// that only reads or opens a merge request (get_merge_request,
-// create_merge_request) isn't one. Its arguments aren't looked at.
-var mergeTool = regexp.MustCompile(`(?i)^mcp__.+__(merge_(pull_request|merge_request|branch|pr|mr)|accept_merge_request|enable_.*auto_?merge|enqueue_pull_request)s?$`)
-
-// Classify returns the merge call is, or nil when it isn't one.
-func (c *Classifier) Classify(ctx context.Context, call *Call) *Finding {
+// Classify returns the merge call is, or nil when it isn't one. The call is
+// in the canonical form every harness's adapter reads its own into, so
+// nothing here knows a harness's tool names.
+func (c *Classifier) Classify(ctx context.Context, call *harness.Call) *Finding {
 	switch {
-	case slices.Contains(shellTools, strings.ToLower(call.Tool)):
+	case call.Kind == harness.CallShell:
 		return c.Command(ctx, call.Cwd, call.Command)
-	case mergeTool.MatchString(call.Tool):
-		return &Finding{Kind: KindTool, Detail: "the tool " + call.Tool}
+	case call.Kind == harness.CallMCP && mergeTool.MatchString(call.Tool):
+		return &Finding{Kind: KindTool, Detail: fmt.Sprintf("the tool %s of the MCP server %s", call.Tool, call.Server)}
 	}
 	return nil
 }

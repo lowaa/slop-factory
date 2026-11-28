@@ -16,6 +16,7 @@ import (
 	"os"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness/adapter"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/tuidriver"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
 )
@@ -27,13 +28,11 @@ const Name = "agy"
 // agent's is SessionPrefix and its id (tuidriver.SessionName).
 const SessionPrefix = "agy-"
 
-// Harness runs agy.
+// Harness runs agy. Its Base's Logger and Clock are the TUI kit's: a
+// harness under the kit logs and times through its Sessions.
 type Harness struct {
 	tuidriver.Sessions
-	// Binary is the agy executable; "" finds it on PATH.
-	Binary string
-	// Environ is the base environment; nil means os.Environ.
-	Environ func() []string
+	adapter.Base
 }
 
 // Name implements harness.AIHarness.
@@ -48,25 +47,31 @@ func (h *Harness) Capabilities() harness.Capabilities {
 	return harness.Capabilities{MidTurnSteer: true}
 }
 
+// Features implements harness.AIHarness: its sessions outlive the daemon,
+// and its sidecar folder the agent.
+func (h *Harness) Features() *harness.Features {
+	return &harness.Features{Adopt: h.adoptAgent, Forget: h.forgetWorkspace, Transcripts: h.Transcripts}
+}
+
 // Start implements harness.AIHarness.
 func (h *Harness) Start(ctx context.Context, ws *harness.Workspace, resume *harness.ConversationRef) (harness.Conversation, error) {
 	return h.Sessions.Start(ctx, h.Profile(), SessionPrefix, ws, resume)
 }
 
-// AdoptAgent implements harness.Adopter.
-func (h *Harness) AdoptAgent(ctx context.Context, agent ident.AgentID, known string) (harness.Conversation, error) {
+// adoptAgent is Features' Adopt.
+func (h *Harness) adoptAgent(ctx context.Context, agent ident.AgentID, known string) (harness.Conversation, error) {
 	return h.Adopt(ctx, h.Profile(), SessionPrefix, agent, known)
 }
 
-// ForgetWorkspace removes what Start wrote for ws, its sidecar folder, once
-// the agent is done with the workspace.
-func (h *Harness) ForgetWorkspace(ws *harness.Workspace) error {
+// forgetWorkspace is Features' Forget: it removes what Start wrote for ws,
+// its sidecar folder, once the agent is done with the workspace.
+func (h *Harness) forgetWorkspace(ws *harness.Workspace) error {
 	return os.RemoveAll(sidecar(ws))
 }
 
 func (h *Harness) logger() *slog.Logger {
-	if h.Logger == nil {
+	if h.Sessions.Logger == nil {
 		return slog.New(slog.DiscardHandler)
 	}
-	return h.Logger
+	return h.Sessions.Logger
 }

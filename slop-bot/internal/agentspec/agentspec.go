@@ -11,20 +11,12 @@ import (
 	"strings"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness/registry"
 	"github.com/lowaa/slop-factory/slop-bot/internal/tickets"
 )
 
 // ErrInvalid wraps every validation failure.
 var ErrInvalid = errors.New("agent spec")
-
-// efforts are the effort or thinking levels each harness's CLI accepts.
-// Codex is missing on purpose: its levels are per model, and slop-bot
-// doesn't check them; a bad one surfaces as codex's own error.
-var efforts = map[string][]string{
-	config.ClaudeCode: {"low", "medium", "high", "xhigh", "max"},
-	config.Pi:         {"off", "minimal", "low", "medium", "high", "xhigh", "max"},
-	config.Agy:        {"low", "medium", "high", "xhigh", "max"},
-}
 
 // Resolve fills a blank harness with the config's default_harness, and a
 // blank model with that harness's configured model. A model still blank, and
@@ -49,9 +41,12 @@ func Validate(spec tickets.AgentSpec, cfg *config.Config) error {
 	if spec.Effort == "" {
 		return nil
 	}
-	if levels, ok := efforts[spec.Harness]; ok && !slices.Contains(levels, spec.Effort) {
+	// A harness whose descriptor lists no efforts (Codex: its levels are
+	// per model) isn't checked; a bad one surfaces as its own error.
+	d, ok := registry.Builtin.Lookup(spec.Harness)
+	if ok && d.Efforts != nil && !slices.Contains(d.Efforts, spec.Effort) {
 		return fmt.Errorf("%w: effort %q isn't one %s accepts (%s)",
-			ErrInvalid, spec.Effort, spec.Harness, strings.Join(levels, ", "))
+			ErrInvalid, spec.Effort, spec.Harness, strings.Join(d.Efforts, ", "))
 	}
 	return nil
 }

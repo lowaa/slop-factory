@@ -290,7 +290,7 @@ briefing's CLI reference.
 
 | Command | Meaning |
 | --- | --- |
-| `hook pre-tool` | The merge guard for harnesses with a `PreToolUse` hook (Claude Code, pi): reads the call on stdin and answers allow or deny ([merge_guard.md](merge_guard.md)). |
+| `hook pre-tool [--harness <name>]` | The merge guard for harnesses with a `PreToolUse` hook (Claude Code, pi): reads the call on stdin by the named harness's tool names (with no `--harness`, by every harness's, as an older slop-bot's hook runs it) and answers allow or deny ([merge_guard.md](merge_guard.md)). |
 | `hook tui <session> <event>` | Relays a TUI harness's (agy's) hook to its conversation in the daemon, which answers it, including the merge guard's verdict. |
 
 Not commands: `briefing` (the built-in briefing is rendered at each agent's

@@ -23,8 +23,8 @@ import (
 	"strings"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
-	"github.com/lowaa/slop-factory/slop-bot/internal/daemon"
 	"github.com/lowaa/slop-factory/slop-bot/internal/execx"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness/registry"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
 	"github.com/lowaa/slop-factory/slop-bot/internal/platform"
 	"github.com/lowaa/slop-factory/slop-bot/internal/service"
@@ -182,7 +182,7 @@ type Options struct {
 	// default briefing and (re)install the service: neither is missing yet.
 	Installing bool
 	// Implemented reports whether this build runs a harness under a
-	// driver; nil is daemon.Implemented. Tests stand in a harness still to
+	// driver; nil is the registry's. Tests stand in a harness still to
 	// come (agy's tui driver).
 	Implemented func(name, driver string) bool
 }
@@ -191,7 +191,7 @@ func (d *Doctor) implemented(name, driver string) bool {
 	if d.opts.Implemented != nil {
 		return d.opts.Implemented(name, driver)
 	}
-	return daemon.Implemented(name, driver)
+	return registry.Builtin.Implemented(name, driver)
 }
 
 // Doctor runs the checks.
@@ -261,13 +261,4 @@ func (d *Doctor) forOS(h hint) string {
 func pkg(name string) hint {
 	return hint{linux: "sudo apt install " + name + " (or your distribution's package manager)",
 		darwin: "brew install " + name}
-}
-
-// firstLine trims a command's output to its first line, for a report row.
-func firstLine(s string) string {
-	s = strings.TrimSpace(s)
-	if i := strings.IndexByte(s, '\n'); i >= 0 {
-		s = s[:i]
-	}
-	return s
 }

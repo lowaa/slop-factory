@@ -12,9 +12,9 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/lowaa/slop-factory/go-clock"
-	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
+	"github.com/lowaa/slop-factory/slop-bot/internal/msgfmt"
 	"github.com/lowaa/slop-factory/slop-bot/internal/statusview"
 	"github.com/lowaa/slop-factory/slop-bot/internal/textfmt"
 )
@@ -144,7 +144,7 @@ func (a *app) printMessages(cmd *cobra.Command, msgs []api.Message, sayEmpty boo
 		if a.deps.Token != "" {
 			// An agent weighs a message by its header, so a body mustn't be
 			// able to print one (a TUI agent reads all its messages here).
-			body = agents.Quote(body)
+			body = msgfmt.Quote(body)
 		}
 		if _, err := fmt.Fprintf(w, "[%s] from %s (%s):\n%s\n\n", m.CreatedAt.Format("15:04"), sender(&m), m.Kind, body); err != nil {
 			return err
@@ -293,11 +293,8 @@ func (a *app) discussionsCmd() *cobra.Command {
 			for i := range ts {
 				t := &ts[i]
 				fmt.Fprintf(&b, "# %s: %s\n", t.ID, t.Title)
-				for j := len(t.Comments) - 1; j >= 0; j-- {
-					if strings.HasPrefix(t.Comments[j].Body, "**Discussion") {
-						fmt.Fprintf(&b, "%s\n", t.Comments[j].Body)
-						break
-					}
+				if t.Decision != "" {
+					fmt.Fprintf(&b, "%s\n", t.Decision)
 				}
 				fmt.Fprintf(&b, "resolve: slop-bot discussions resolve %s \"...\"\n\n", t.ID)
 			}

@@ -1,8 +1,8 @@
 {
-  "functions": 2054,
+  "functions": 2023,
   "cyclomatic": {
     "threshold": 15,
-    "mean": 3.56,
+    "mean": 3.55,
     "p90": 8,
     "max": 15,
     "over_threshold": 0
@@ -15,6 +15,13 @@
     "over_threshold": 0
   },
   "longest": [
+    {
+      "file": "internal/doctor/commands.go",
+      "function": "(ExecCommands).Run",
+      "lines": 77,
+      "cyclomatic": 14,
+      "cognitive": 10
+    },
     {
       "file": "internal/agents/spawn.go",
       "function": "(*Manager).spawnAgent",
@@ -56,13 +63,6 @@
       "lines": 55,
       "cyclomatic": 9,
       "cognitive": 7
-    },
-    {
-      "file": "internal/config/effective.go",
-      "function": "(*Config).Effective",
-      "lines": 54,
-      "cyclomatic": 9,
-      "cognitive": 11
     },
     {
       "file": "internal/harness/codex/codec.go",

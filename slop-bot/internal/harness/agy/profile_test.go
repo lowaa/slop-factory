@@ -84,7 +84,7 @@ func TestParseHook(t *testing.T) {
 			ConversationID: conversationID,
 			Events:         []harness.Event{{Kind: harness.ToolStarted, Tool: "run_command"}},
 			// For the merge guard: run_command is agy's shell.
-			Tool: &tuidriver.ToolCall{Name: "run_command", Command: "sleep 12; echo done", Cwd: "/home/user/slop-bot/workspace/t7-repo"},
+			Tool: &harness.Call{Kind: harness.CallShell, Tool: "run_command", Command: "sleep 12; echo done", Cwd: "/home/user/slop-bot/workspace/t7-repo"},
 		},
 		HookPostToolUse: {
 			ConversationID: conversationID,

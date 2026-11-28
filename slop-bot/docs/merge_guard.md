@@ -10,10 +10,16 @@ guarded; see [Per harness](#per-harness) for what each leaves open.
 
 ## How it works
 
-1. The harness runs `slop-bot hook pre-tool` before each shell (or MCP) tool
-   call. The call arrives on stdin as a Claude Code `PreToolUse` payload.
-   (agy's hook runs `slop-bot hook tui` instead, which reaches the same
-   guard through the TUI kit; see the table below.)
+1. The harness runs `slop-bot hook pre-tool --harness <name>` before each
+   shell (or MCP) tool call. The call arrives on stdin as a Claude Code
+   `PreToolUse` payload, and the hook reads it into the guard's one
+   canonical form, `harness.Call` (a shell command, an MCP server's tool, or
+   another tool), by the harness's own tool names in its registry
+   descriptor (see [Tool names](#tool-names)). A hook that names no
+   harness, installed by an older slop-bot, is read by every harness's
+   names. (agy's hook runs `slop-bot hook tui` instead, which reaches the
+   same guard through the TUI kit; Codex's approvals are put to it
+   in-process. See the table below.)
 2. The hook asks the daemon (`POST /v1/guard/pre-tool`) with the agent's
    token. The daemon classifies the command (`internal/mergeguard`). A merge
    is allowed only when the ticket has `AutoMerge` or the user has authorised
@@ -34,6 +40,9 @@ guarded; see [Per harness](#per-harness) for what each leaves open.
    gone, or the token is unknown), the hook classifies the command itself. It
    refuses a merge and allows everything else. When the daemon can't read the
    ticket or the grant, it refuses the merge.
+
+Every path reaches one contract, `harness.ToolGate`, with that canonical
+call, so the classifier knows nothing of harnesses.
 
 An allow writes nothing, so the harness's own permission rules still apply.
 The hook never approves anything those rules would have asked about. (Codex
@@ -93,7 +102,7 @@ caught. The merges it finds are:
   - a destination it can't read (`git push origin $BRANCH`). The exception is
     `$(git branch --show-current)` and its equivalents, which resolve to the
     current branch
-- an MCP tool whose own name is a merging verb: `merge_pull_request`,
+- an MCP tool whose own name (without its server) is a merging verb: `merge_pull_request`,
   `merge_merge_request`, `accept_merge_request`, `enable_*auto_merge`,
   `enqueue_pull_request`, `merge_branch`. Tools that read or open a merge
   request (`get_merge_request`, `create_merge_request`) aren't merges
@@ -145,7 +154,7 @@ a shell can always reach a merge that the classifier can't see:
 | claude-code/stream-json | yes | A session-only `PreToolUse` hook (matcher `Bash\|mcp__.*`), passed as JSON to `--settings`. It adds to the user's settings and writes nothing. The TUI hand-over (`attach`) gets the same flags. A `deny` holds under `--dangerously-skip-permissions` (tier 2: `TestClaudeCodeMergeGuard`). |
 | pi/rpc | yes | slop-bot's extension `merge-guard.ts`, loaded with `--extension`, which project trust doesn't gate. It is written beside the agent's briefing file, never in the worktree. Its `tool_call` handler runs the hook for `bash` and `mcp*` tools and returns `{block: true, reason}` on a deny. pi runs nested (codemode) calls through the same handler. If the hook can't run at all, the extension refuses a call that mentions merge or push. Tier 2: `TestPiMergeGuard`. |
 | codex/app-server | yes, when permissive (the default) | Its hooks don't run under app-server, so the daemon answers Codex's command approvals in-process: `approvalPolicy: untrusted`, a merge declined and the reason steered into the turn. A non-permissive agent and the TUI hand-over aren't guarded. See below. Tier 2: `TestCodexMergeGuard`. |
-| agy/tui | yes | Its session-only `PreToolUse` hook (in the sidecar's `.agents/hooks.json`) runs `slop-bot hook tui`, which relays the call to the daemon; the TUI kit puts `run_command` calls (and MCP tools) to the same `mergeguard.Guard` as `hook pre-tool`, and a refused merge is answered `{"decision":"deny","reason":...}`. Otherwise the answer is unchanged: `allow`, or `ask` in a non-permissive workspace, which still passes a deny on. With the daemon away, `hook tui` answers itself with the offline classifier (merges refused, the rest allowed); only if slop-bot can't run at all does the hook's shell fallback allow, unclassified. Tier 1: `TestTheMergeGuardRefusesATUIAgentsMergeUntilAuthorised`, `TestATUIHookAnswersForTheDaemonWhenItsAway`; live: `TestLiveAgyWorksATicketThroughTheDaemon`. |
+| agy/tui | yes | Its session-only `PreToolUse` hook (in the sidecar's `.agents/hooks.json`) runs `slop-bot hook tui`, which relays the call to the daemon; the TUI kit puts `run_command` calls (and MCP tools) to the same guard (`harness.ToolGate`) as `hook pre-tool`, as the relayed hook's agent, and a refused merge is answered `{"decision":"deny","reason":...}`. Otherwise the answer is unchanged: `allow`, or `ask` in a non-permissive workspace, which still passes a deny on. With the daemon away, `hook tui` answers itself with the offline classifier (merges refused, the rest allowed); only if slop-bot can't run at all does the hook's shell fallback allow, unclassified. Tier 1: `TestTheMergeGuardRefusesATUIAgentsMergeUntilAuthorised`, `TestATUIHookAnswersForTheDaemonWhenItsAway`; live: `TestLiveAgyWorksATicketThroughTheDaemon`. |
 
 ### Codex: approvals, not hooks
 
@@ -253,15 +262,34 @@ request, the steered reason. What was measured:
   also trusts any hooks the worktree's repo ships, so it isn't passed until
   someone decides that trade.
 
+### Tool names
+
+Each harness's descriptor (`internal/harness/<name>/descriptor.go`) names
+its shell tools and its MCP naming; the hook and the adapters read a call
+into `harness.Call` with them.
+
+| Harness | Shell tool | MCP tool | Guarded MCP |
+| --- | --- | --- | --- |
+| claude-code | `Bash` | `mcp__<server>__<tool>` | yes: the hook's matcher is `Bash\|mcp__.*` |
+| pi | `bash` | `mcp__<server>__<tool>`, as Claude Code's (pi's `docs/codemode.md`) | yes: the extension runs the hook for `mcp*` tools |
+| codex | `exec_command` (its approvals; `shell`, `local_shell` from its hooks) | `<server>/<tool>` | no: its MCP calls aren't approvals (see Codex) |
+| agy | `run_command` | taken to be `mcp__<server>__<tool>`; not spiked | if agy names them so: unverified |
+
+A server's own name may hold `__`; the tool is what follows the last one,
+as the merging-verb rule has always read it.
+
 ## Where it lives
 
-- `internal/mergeguard`: the classifier, the daemon-side `Guard`, and the
-  hook (`RunHook`)
-- `internal/cli/hook.go`: `slop-bot hook pre-tool` and `slop-bot hook tui`.
+- `internal/mergeguard`: the classifier (of canonical `harness.Call`s), the
+  daemon-side `Guard`, and the hook (`RunHook`)
+- `internal/harness/gate.go`: the contract, `harness.ToolGate` and
+  `harness.Call`, and the MCP namings; each harness's names are in its
+  registry descriptor
+- `internal/cli/hook.go`: `slop-bot hook pre-tool [--harness <name>]` and `slop-bot hook tui`.
   Both are hidden, and not in the briefing's CLI reference, because the
   harness runs them, not the agent
 - `internal/daemon/guard_routes.go`: the route, the `merge.refused` event
-  (`checkTool`, which Codex is given too), and `tell --merge`
+  (`toolGuard`, the `harness.ToolGate` every harness is given), and `tell --merge`
 - `internal/agents/merge.go`: `AuthoriseMerge`, and clearing the grant when
   the ticket ends
 - `internal/state/merge_grants.go`: the `merge_grants` table

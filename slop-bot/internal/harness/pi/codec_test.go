@@ -479,6 +479,7 @@ func TestOpen(t *testing.T) {
 		c := newCodec("probe-0001", true, slog.New(slog.DiscardHandler))
 		_, err := c.Open(context.Background(), rpcdriver.NewWire(&bytes.Buffer{}), lines(handshakeReply(t)))
 		assert.ErrorIs(t, err, ErrEmptySession)
+		assert.ErrorIs(t, err, harness.ErrConversationGone)
 	})
 	t.Run("no model is an error", func(t *testing.T) {
 		t.Parallel()
