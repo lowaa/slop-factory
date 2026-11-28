@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/go-clock"
+	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
@@ -39,17 +40,19 @@ func TestTheRetentionSweepPrunesTranscriptsAndEvents(t *testing.T) {
 	_, err = st.Events.Append(ctx, &state.NewEvent{Type: "harness.text", Agent: "t1-aaaaaa"})
 	require.NoError(t, err)
 	require.NoError(t, archive.Keep(ctx, "t1-aaaaaa", "1", []transcript.Entry{{Kind: transcript.User, Text: "hi"}}))
-	// Two tickets' feed events, both taken by the feed's consumer.
-	for _, title := range []string{"old", "new"} {
-		_, err = d.tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: title})
-		require.NoError(t, err)
-		if title == "old" {
+	// Three tickets' feed events, two of them a day old, all taken by the
+	// feed's consumer, which has stored only the first as handled.
+	for _, title := range []string{"old", "older", "new"} {
+		if title == "new" {
 			clk.Advance(25 * time.Hour)
 		}
+		_, err = d.tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: title})
+		require.NoError(t, err)
 	}
 	require.NoError(t, d.tickets.Start(ctx, ""))
+	handled, second := <-d.tickets.Events(), <-d.tickets.Events()
 	<-d.tickets.Events()
-	<-d.tickets.Events()
+	require.NoError(t, st.Cursors.Set(ctx, agents.CursorKey, string(handled.Cursor)))
 	_, err = st.Events.Append(ctx, &state.NewEvent{Type: "harness.text", Agent: "t1-aaaaaa"})
 	require.NoError(t, err)
 
@@ -57,10 +60,14 @@ func TestTheRetentionSweepPrunesTranscriptsAndEvents(t *testing.T) {
 	evs, err := st.Events.ReadAfter(ctx, 0, 0)
 	require.NoError(t, err)
 	assert.Len(t, evs, 1, "the day-old event is gone")
-	// The day-old feed event went too: a sweep that found it gives none.
-	n, err := d.tickets.PruneFeed(ctx, clk.Now().Add(-24*time.Hour))
+	// The handled day-old feed event went too, and the other, after the
+	// stored cursor, stayed: a restart resumes there.
+	n, err := d.tickets.PruneFeed(ctx, clk.Now().Add(-24*time.Hour), handled.Cursor)
 	require.NoError(t, err)
-	assert.Zero(t, n, "the sweep left the day-old feed event")
+	assert.Zero(t, n, "the sweep left the handled day-old feed event")
+	n, err = d.tickets.PruneFeed(ctx, clk.Now().Add(-24*time.Hour), second.Cursor)
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, n, "the sweep pruned past the stored cursor")
 	_, err = archive.Load(ctx, "t1-aaaaaa")
 	require.NoError(t, err, "kept for two days")
 

@@ -54,9 +54,10 @@ func (b *backend) feedCursors(t *testing.T, until tickets.Cursor) []tickets.Curs
 	return out
 }
 
-// The feed log is pruned by age, but never past what the feed has handed
-// its consumer, nor its newest event, which Start checks a cursor against.
-func TestPruneFeedKeepsWhatTheConsumerHasNotTaken(t *testing.T) {
+// The feed log is pruned by age, but never past the cursor the consumer
+// stored as handled, which a restart resumes from, nor past what the feed
+// has handed it, nor its newest event, which Start checks a cursor against.
+func TestPruneFeedKeepsWhatTheConsumerHasNotHandled(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	fake := clock.NewFake(t0)
@@ -67,36 +68,43 @@ func TestPruneFeedKeepsWhatTheConsumerHasNotTaken(t *testing.T) {
 		require.NoError(t, err)
 	}
 	fake.Advance(time.Hour)
+	far := tickets.Cursor("00000000000000000099")
 
-	// Nothing has been handed over before Start.
-	n, err := s.PruneFeed(ctx, fake.Now())
+	// Nothing has been handed over before Start, whatever cursor is stored.
+	n, err := s.PruneFeed(ctx, fake.Now(), far)
 	require.NoError(t, err)
 	assert.Zero(t, n)
 
 	offered := make(chan int64, 8)
 	local.SetOnOffer(s, func(seq int64) { offered <- seq })
 	require.NoError(t, s.Start(ctx, ""))
-	taken := take(t, s, 2)
-	// The third is on offer: the consumer is behind, with it untaken.
+	evs := take(t, s, 3)
+	// The consumer took three, but has stored only the first as handled: a
+	// crash now resumes after it.
+	n, err = s.PruneFeed(ctx, fake.Now(), evs[0].Cursor)
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, n, "only what the consumer stored as handled")
+	// A stored cursor ahead of the feed (another database's) prunes only
+	// what was handed over: the fourth is on offer, untaken.
 	for seq := range offered {
-		if seq == 3 {
+		if seq == 4 {
 			break
 		}
 	}
-	n, err = s.PruneFeed(ctx, fake.Now())
+	n, err = s.PruneFeed(ctx, fake.Now(), far)
 	require.NoError(t, err)
-	assert.EqualValues(t, 2, n, "only what the consumer took")
-	rest := take(t, s, 2)
-	n, err = s.PruneFeed(ctx, fake.Now())
+	assert.EqualValues(t, 2, n, "only what the feed handed over")
+	last := take(t, s, 1)[0]
+	n, err = s.PruneFeed(ctx, fake.Now(), last.Cursor)
 	require.NoError(t, err)
-	assert.EqualValues(t, 1, n, "all but the newest")
+	assert.Zero(t, n, "never the newest")
 	require.NoError(t, s.Close())
 
-	assert.Equal(t, []tickets.Cursor{rest[1].Cursor}, b.feedCursors(t, rest[1].Cursor))
+	assert.Equal(t, []tickets.Cursor{last.Cursor}, b.feedCursors(t, last.Cursor))
 	// A consumer's cursor from before the prune is still a cursor of this
 	// feed, not one past its end.
 	s = b.open(t)
-	require.NoError(t, s.Start(ctx, taken[1].Cursor))
+	require.NoError(t, s.Start(ctx, evs[1].Cursor))
 }
 
 // A feed started caught up, from its last event, has handed that event
@@ -119,7 +127,7 @@ func TestPruneFeedKeepsTheNewestForACaughtUpConsumer(t *testing.T) {
 
 	s = b.open(t)
 	require.NoError(t, s.Start(ctx, last))
-	n, err := s.PruneFeed(ctx, fake.Now())
+	n, err := s.PruneFeed(ctx, fake.Now(), last)
 	require.NoError(t, err)
 	assert.EqualValues(t, 1, n)
 	require.NoError(t, s.Close())
@@ -141,10 +149,10 @@ func TestPruneFeedCarriesOnPastAFullChunk(t *testing.T) {
 		require.NoError(t, err)
 	}
 	require.NoError(t, s.Start(ctx, ""))
-	take(t, s, 5)
+	evs := take(t, s, 5)
 	fake.Advance(time.Hour)
 
-	n, err := s.PruneFeed(ctx, fake.Now())
+	n, err := s.PruneFeed(ctx, fake.Now(), evs[4].Cursor)
 	require.NoError(t, err)
 	assert.EqualValues(t, 4, n, "all but the newest, two at a time")
 }
@@ -166,7 +174,7 @@ func TestPruneFeedKeepsEventsFromTheCutoffOn(t *testing.T) {
 	require.NoError(t, s.Start(ctx, ""))
 	evs := take(t, s, 3)
 
-	n, err := s.PruneFeed(ctx, cutoff)
+	n, err := s.PruneFeed(ctx, cutoff, evs[2].Cursor)
 	require.NoError(t, err)
 	assert.EqualValues(t, 1, n)
 	require.NoError(t, s.Close())

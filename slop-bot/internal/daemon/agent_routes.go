@@ -25,6 +25,8 @@ var agentErrors = append([]control.ErrorMapping{
 	{Err: agents.ErrTicketEnded, Status: http.StatusConflict},
 	{Err: agents.ErrNotInDiscusson, Status: http.StatusConflict},
 	{Err: agents.ErrCantFinish, Status: http.StatusConflict},
+	// The events after the cursor were pruned: start again from "now".
+	{Err: state.ErrCursorPruned, Status: http.StatusGone},
 }, ticketErrors...)
 
 // agentRoutes is the agents' verbs, messaging, status and the event log.
@@ -309,6 +311,12 @@ func (ar *agentRoutes) events(w http.ResponseWriter, r *http.Request) {
 		read = ar.d.state.Events.Follow
 	}
 	by := control.PrincipalFrom(r.Context())
+	// A cursor pruning has passed is refused before the stream starts: once
+	// it has, an error can only end the stream, which reads as a clean end.
+	if _, err := ar.d.state.Events.ReadAfter(r.Context(), after, 1); err != nil {
+		agentFail(w, err)
+		return
+	}
 	out := newStream(w)
 	// Send the headers now: a follower that has this response knows its
 	// starting point is fixed, even if no event comes for a while.

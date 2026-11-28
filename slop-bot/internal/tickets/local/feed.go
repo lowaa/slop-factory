@@ -158,19 +158,26 @@ func (s *System) eventsAfter(ctx context.Context, after int64) ([]eventRow, erro
 const pruneChunk = 500
 
 // PruneFeed deletes the feed's events from before before, and returns how
-// many it deleted. It keeps every event the feed hasn't yet handed its
-// consumer, so a consumer that has fallen behind loses nothing; and the
-// newest, which is the feed's end that Start checks a cursor against.
-// Before Start, nothing has been handed over, so nothing is deleted.
-func (s *System) PruneFeed(ctx context.Context, before time.Time) (int64, error) {
-	taken := s.feed.offering.Load() - 1
+// many it deleted. It keeps every event after handled, the cursor the
+// consumer has stored as handled, so a restart that resumes from it misses
+// nothing, however far behind the consumer is or however long it took to
+// store it. It also keeps what the feed hasn't yet handed over (nothing is
+// handed over before Start: a stored cursor from some other database must
+// not prune this one), and the newest event, the feed's end that Start
+// checks a cursor against.
+func (s *System) PruneFeed(ctx context.Context, before time.Time, handled tickets.Cursor) (int64, error) {
+	stored, err := decodeCursor(handled)
+	if err != nil {
+		return 0, err
+	}
+	keepAfter := min(stored, s.feed.offering.Load()-1)
 	var total int64
 	for {
 		var n int64
 		err := s.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
 			res, err := tx.NewRaw(`DELETE FROM events WHERE seq IN (
 					SELECT seq FROM events WHERE at < ? AND seq <= ? AND seq < (SELECT max(seq) FROM events)
-					ORDER BY seq LIMIT ?)`, sqlitex.Nanos.Encode(before), taken, s.pruneChunk).Exec(ctx)
+					ORDER BY seq LIMIT ?)`, sqlitex.Nanos.Encode(before), keepAfter, s.pruneChunk).Exec(ctx)
 			if err != nil {
 				return err
 			}

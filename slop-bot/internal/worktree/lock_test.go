@@ -214,9 +214,11 @@ func TestACleanupFindsTheCommonDirOnce(t *testing.T) {
 // and nothing else there.
 func TestScanFindsTheTicketWorktreesInTheWorkspace(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, "a", "b")
+	f := newFixture(t, "a", "b", "my-repo")
 	a := f.create("80", []string{"a"}, "a")[0]
 	b := f.create("81", []string{"a", "b"}, "b")[1]
+	// A ticket id has no '-', so a repo's own '-' doesn't confuse the name.
+	hyphened := f.create("88", []string{"my-repo"}, "my-repo")[0]
 	for _, dir := range []string{
 		"t82-a",       // a directory of the user's, not a worktree
 		"t83-unknown", // a repo the lookup doesn't have
@@ -234,7 +236,7 @@ func TestScanFindsTheTicketWorktreesInTheWorkspace(t *testing.T) {
 		assert.NotEmpty(t, w.RepoPath)
 		assert.Equal(t, BranchName(w.Ticket, FirstBranch), w.Branch)
 	}
-	assert.ElementsMatch(t, []string{a.Path, filepath.Join(f.ws, "t81-a"), b.Path}, paths)
+	assert.ElementsMatch(t, []string{a.Path, filepath.Join(f.ws, "t81-a"), b.Path, hyphened.Path}, paths)
 }
 
 // A worktree the user removed and git forgot (`git worktree prune`) is no
