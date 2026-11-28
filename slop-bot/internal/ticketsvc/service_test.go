@@ -179,6 +179,23 @@ func TestTwoFilingsRacingForTheLastBudgetPlaceGetOne(t *testing.T) {
 	assert.Equal(t, 2, n)
 }
 
+// A budget that can't be counted refuses the filing with that failure,
+// not as over budget, and holds no place for it.
+func TestAFilingWhoseBudgetCantBeCountedFails(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	parent := r.userTicket(t, &tickets.NewTicket{Title: "parent"})
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err := r.svc.Create(ctx, agentOf(parent), &tickets.NewTicket{Title: "child"}, false)
+	require.Error(t, err)
+	assert.NotErrorIs(t, err, ticketsvc.ErrBudget)
+	for range 2 {
+		_, err := r.agentFiles(t, parent)
+		require.NoError(t, err, "no place was held")
+	}
+}
+
 // A filing the store refuses gives its place back.
 func TestAFailedFilingGivesItsBudgetPlaceBack(t *testing.T) {
 	t.Parallel()
