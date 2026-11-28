@@ -72,8 +72,8 @@ func (f *statusFeed) Run(ctx context.Context, send func(tea.Msg)) error {
 			}
 			return s, nil
 		},
-		Each:        func(*api.Event, []byte) error { return f.snapshot(ctx, send) },
-		Reconnected: func(ctx context.Context) error { return f.snapshot(ctx, send) },
+		Each:        func(*api.Event, []byte) error { return control.AsLost(f.snapshot(ctx, send)) },
+		Reconnected: func(ctx context.Context) error { return control.AsLost(f.snapshot(ctx, send)) },
 		RetryEvery:  retryEvery, RetryMax: retryMax,
 	})
 	if ctx.Err() != nil {

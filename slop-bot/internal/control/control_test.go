@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -70,6 +71,7 @@ var (
 	countRoute  = api.Route[api.None, echo]{Method: http.MethodGet, Pattern: "/count", Stream: true}
 	foreverRt   = api.Route[api.None, echo]{Method: http.MethodGet, Pattern: "/forever", Stream: true}
 	cutRoute    = api.Route[api.None, echo]{Method: http.MethodGet, Pattern: "/cut", Stream: true}
+	brokenRoute = api.Route[api.None, echo]{Method: http.MethodGet, Pattern: "/broken", Stream: true}
 )
 
 // testServer is a server with a route of each kind, and the hooks the tests
@@ -151,6 +153,10 @@ func serveVersion(t *testing.T, resolver TokenResolver, version string) *testSer
 		// The connection cut mid-stream, as a daemon dying would.
 		panic(http.ErrAbortHandler)
 	})
+	HandleStream(ts.s, brokenRoute, func(_ *Request, _ *api.None, out *Stream[echo]) error {
+		_ = out.Send(&echo{Text: "first"})
+		return errors.New("database is locked")
+	})
 	ts.s.Start(l, resolver)
 	t.Cleanup(func() { close(ts.hang); _ = ts.s.Stop(context.Background()) })
 	return ts
@@ -207,12 +213,12 @@ func TestARoutesPolicyIsEnforced(t *testing.T) {
 	_, err = Call(ctx, ts.client(tok), theirsRoute, nil)
 	assert.NoError(t, err)
 
-	var who []string
+	who := map[string]api.Who{}
 	for _, r := range ts.s.Routes() {
-		who = append(who, r.Pattern+" "+r.Who.String())
+		who[r.Pattern] = r.Who
 	}
-	assert.Contains(t, who, "/mine user only")
-	assert.Contains(t, who, "/theirs agent only")
+	assert.Equal(t, api.UserOnly, who["/mine"])
+	assert.Equal(t, api.AgentOnly, who["/theirs"])
 }
 
 // A refusal crosses the socket as its code, and comes back as its sentinel
@@ -293,7 +299,9 @@ func TestVersionSkewIsNamed(t *testing.T) {
 func TestACallIsBoundedByTheClientsTimeout(t *testing.T) {
 	t.Parallel()
 	ts := serve(t, tokens{})
-	_, err := Call(context.Background(), ts.client("", WithTimeout(time.Millisecond)), hangRoute, nil)
+	c := ts.client("")
+	c.timeout = time.Millisecond
+	_, err := Call(context.Background(), c, hangRoute, nil)
 	assert.ErrorIs(t, err, context.DeadlineExceeded)
 }
 
@@ -304,7 +312,9 @@ func TestARouteTimeoutReplacesTheClients(t *testing.T) {
 	long.Timeout = time.Hour
 	done := make(chan error, 1)
 	go func() {
-		_, err := Call(context.Background(), ts.client("", WithTimeout(time.Millisecond)), long, nil)
+		c := ts.client("")
+		c.timeout = time.Millisecond
+		_, err := Call(context.Background(), c, long, nil)
 		done <- err
 	}()
 	ts.hang <- struct{}{}
@@ -350,6 +360,23 @@ func TestAStreamCutByAStopIsLost(t *testing.T) {
 
 // A stream lost midway is opened again, and what came meanwhile is the
 // reader's to catch up on before the stream goes on.
+// A stream that fails once it has begun can't be answered with an error
+// status any more: the failure is logged, and the client sees the stream
+// lost, which it may resume.
+func TestAStreamThatFailsMidwayIsLoggedAndLost(t *testing.T) {
+	t.Parallel()
+	ts := serve(t, tokens{})
+	s, err := OpenStream(context.Background(), ts.client(""), brokenRoute, nil)
+	require.NoError(t, err)
+	defer func() { _ = s.Close() }()
+	_, err = s.Next()
+	require.NoError(t, err)
+	_, err = s.Next()
+	assert.ErrorIs(t, err, ErrStreamLost)
+	assert.Contains(t, ts.logs.String(), "database is locked")
+	assert.Contains(t, ts.logs.String(), `route="GET /broken"`)
+}
+
 func TestFollowResumesALostStream(t *testing.T) {
 	t.Parallel()
 	ts := serve(t, tokens{})
@@ -529,6 +556,32 @@ func TestAnErrorsCodeIsItsFirstMatch(t *testing.T) {
 	assert.Equal(t, "internal", errs.For(errors.New("other")).Code)
 	assert.Nil(t, errs.Sentinel("from_a_newer_daemon"))
 	assert.Panics(t, func() { NewErrors(ErrorCode{errLocked, "bad_request", http.StatusConflict}) }, "a code taken twice")
+}
+
+// Only the daemon saying no ends a reconnect (an attached TUI, a follow): a
+// daemon failing a request, or not answering, is retried, and a follow's
+// own call meeting that is its stream lost.
+func TestARefusalIsToldApartFromTheDaemonGoing(t *testing.T) {
+	t.Parallel()
+	refused := fmt.Errorf("reattaching: %w", &APIError{Status: http.StatusConflict, Message: "handed back"})
+	busy := &APIError{Status: http.StatusInternalServerError, Message: "database is locked"}
+	cut := &url.Error{Op: "Post", URL: "http://slop-bot/v1/inbox/ack", Err: io.EOF}
+	down := &NotRunningError{Socket: "s", Err: errors.New("connection refused")}
+	stdout := errors.New("write /dev/stdout: broken pipe")
+
+	assert.True(t, Refused(refused))
+	for _, err := range []error{busy, cut, down, stdout} {
+		assert.False(t, Refused(err), "%v", err)
+	}
+	for _, err := range []error{busy, cut, down} {
+		assert.True(t, Unreachable(err), "%v", err)
+		assert.ErrorIs(t, AsLost(err), ErrStreamLost, "%v", err)
+	}
+	for _, err := range []error{refused, stdout} {
+		assert.False(t, Unreachable(err), "%v", err)
+		assert.Equal(t, err, AsLost(err), "%v", err)
+	}
+	assert.NoError(t, AsLost(nil))
 }
 
 func TestHashTokenIsStableAndNotTheToken(t *testing.T) {

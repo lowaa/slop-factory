@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"net/http"
+	"net/url"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -98,4 +99,50 @@ func TestAnAgentsInboxSkipsWhatWasAlreadyPushedToIt(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, *mine, 1)
 	assert.Equal(t, "fyi", (*mine)[0].Body)
+}
+
+// An ?after= that isn't a seq is refused: read as 0, it would replay the
+// whole log to a follower that meant to start somewhere else.
+func TestABadAfterIsRefusedNotReadAsTheStart(t *testing.T) {
+	t.Parallel()
+	p := testPaths(t)
+	run(t, newDaemon(t, p), p)
+	for _, after := range []string{"abc", "-1", "1.5"} {
+		_, err := control.OpenStream(context.Background(), userClient(p), api.EventsRoute, nil, control.Query(url.Values{"after": {after}}))
+		assert.ErrorIs(t, err, control.ErrBadRequest, after)
+	}
+	_, err := control.OpenStream(context.Background(), userClient(p), api.WatchRoute, nil, control.Params("t1-aaaaaa"), control.Query(url.Values{"after": {"x"}}))
+	assert.ErrorIs(t, err, control.ErrBadRequest)
+}
+
+// Reading the inbox marks nothing: a reader that loses the answer reads the
+// same messages again. Only an ack marks them read, and only the caller's.
+func TestTheInboxIsReadThenAcknowledged(t *testing.T) {
+	t.Parallel()
+	p := testPaths(t)
+	d := newDaemon(t, p)
+	run(t, d, p)
+	ctx := context.Background()
+	user := userClient(p)
+	tk, err := control.Call(ctx, user, api.CreateTicketRoute, &api.NewTicket{Title: "t"})
+	require.NoError(t, err)
+	agent := liveAgent(t, d, p, tk.ID)
+	msg, err := d.state.Messages.Enqueue(ctx, &state.NewMessage{From: "a1", To: state.UserParty, Kind: state.KindTell, Body: "fyi"})
+	require.NoError(t, err)
+
+	for range 2 {
+		got, err := control.Call(ctx, user, api.InboxRoute, nil)
+		require.NoError(t, err)
+		require.Len(t, *got, 1, "unread until acknowledged")
+	}
+	acked, err := control.Call(ctx, agent, api.InboxAckRoute, &api.InboxAck{IDs: []int64{msg.ID}})
+	require.NoError(t, err)
+	assert.Zero(t, acked.Read, "an agent can't mark the user's messages")
+
+	acked, err = control.Call(ctx, user, api.InboxAckRoute, &api.InboxAck{IDs: []int64{msg.ID}})
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), acked.Read)
+	got, err := control.Call(ctx, user, api.InboxRoute, nil)
+	require.NoError(t, err)
+	assert.Empty(t, *got)
 }

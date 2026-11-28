@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 
@@ -123,13 +124,9 @@ func (tq *transcriptQuery) view(entries []transcript.Entry, first int, initial b
 		}
 	}
 	if !tq.since.IsZero() {
-		kept := out[:0]
-		for _, e := range out {
-			if e.At.IsZero() || !e.At.Before(tq.since) {
-				kept = append(kept, e)
-			}
-		}
-		out = kept
+		// Entries with no time are kept, so a harness that doesn't stamp
+		// some never loses them.
+		out = slices.DeleteFunc(out, func(e api.TranscriptEntry) bool { return !e.At.IsZero() && e.At.Before(tq.since) })
 	}
 	if initial && tq.after == 0 && tq.tail > 0 && tq.tail < len(out) {
 		out = out[len(out)-tq.tail:]

@@ -99,6 +99,3 @@ func (e *Errors) Sentinel(code string) error {
 	}
 	return nil
 }
-
-// Codes lists the registry, in match order.
-func (e *Errors) Codes() []ErrorCode { return append([]ErrorCode(nil), e.codes...) }

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/lowaa/slop-factory/go-clock"
@@ -88,31 +89,15 @@ type FollowOptions[T any] struct {
 // ends the stream or ctx ends; an error when Each fails, the first open
 // fails, or the daemon refuses a reopen (a 4xx: the thing followed is gone).
 func Follow[T any](ctx context.Context, o *FollowOptions[T]) error {
-	clk := clock.Or(o.Clock)
-	first := true
-	wait := o.RetryEvery
-	for {
-		s, err := o.Open(ctx)
-		switch {
-		case ctx.Err() != nil:
+	s, err := o.Open(ctx)
+	if err != nil {
+		if ctx.Err() != nil {
 			return nil
-		case err != nil && (first || Refused(err)):
-			return err
-		case err != nil:
-			if !sleep(ctx, clk, wait) {
-				return nil
-			}
-			wait = min(2*wait, o.RetryMax)
-			continue
 		}
-		if !first && o.Reconnected != nil {
-			if err := o.Reconnected(ctx); err != nil {
-				_ = s.Close()
-				return err
-			}
-		}
-		first, wait = false, o.RetryEvery
-		err = drain(s, o.Each)
+		return err
+	}
+	for {
+		err := drain(s, o.Each)
 		_ = s.Close()
 		switch {
 		case ctx.Err() != nil || err == nil:
@@ -123,9 +108,43 @@ func Follow[T any](ctx context.Context, o *FollowOptions[T]) error {
 		if o.Lost != nil {
 			o.Lost(err)
 		}
-		if !sleep(ctx, clk, wait) {
-			return nil
+		if s, err = reopen(ctx, o); s == nil {
+			return err
 		}
+	}
+}
+
+// reopen opens a lost stream again, waiting longer between each try, until
+// it opens (and Reconnected has run), the daemon refuses, or ctx ends: a
+// nil stream and a nil error.
+func reopen[T any](ctx context.Context, o *FollowOptions[T]) (*StreamReader[T], error) {
+	clk := clock.Or(o.Clock)
+	for wait := o.RetryEvery; ; wait = min(2*wait, o.RetryMax) {
+		if !sleep(ctx, clk, wait) {
+			return nil, nil
+		}
+		s, err := o.Open(ctx)
+		switch {
+		case ctx.Err() != nil:
+			if s != nil {
+				_ = s.Close()
+			}
+			return nil, nil
+		case err != nil && Refused(err):
+			return nil, err
+		case err != nil:
+			continue
+		}
+		if o.Reconnected != nil {
+			if err := o.Reconnected(ctx); err != nil {
+				_ = s.Close()
+				if errors.Is(err, ErrStreamLost) {
+					continue
+				}
+				return nil, err
+			}
+		}
+		return s, nil
 	}
 }
 
@@ -151,6 +170,31 @@ func sleep(ctx context.Context, clk clock.Clock, d time.Duration) bool {
 	case <-clk.After(d):
 		return true
 	}
+}
+
+// Unreachable reports whether err is the daemon not answering: not
+// running, the connection cut, or a 5xx. A follow takes it, from its own
+// calls too, for the stream lost.
+func Unreachable(err error) bool {
+	var notRunning *NotRunningError
+	var transport *url.Error
+	var apiErr *APIError
+	switch {
+	case errors.As(err, &apiErr):
+		return apiErr.Status >= http.StatusInternalServerError
+	case errors.As(err, &notRunning), errors.As(err, &transport):
+		return true
+	}
+	return false
+}
+
+// AsLost is err, as ErrStreamLost when the daemon was unreachable: a
+// follow's own call failing that way is resumed like its stream.
+func AsLost(err error) error {
+	if err != nil && Unreachable(err) {
+		return fmt.Errorf("%w: %w", ErrStreamLost, err)
+	}
+	return err
 }
 
 // Refused reports whether err is the daemon refusing a request, as against

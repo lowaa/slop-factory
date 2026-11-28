@@ -102,7 +102,7 @@ func TestASecondDaemonOnTheSameDatabasesIsRefused(t *testing.T) {
 		assert.ErrorIs(t, err, ErrAlreadyRunning)
 	case <-d.Ready():
 		cancel()
-		<-done
+		assert.NoError(t, <-done)
 		assert.Fail(t, "a second daemon ran on the same databases")
 	}
 }

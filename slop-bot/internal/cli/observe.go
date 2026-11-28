@@ -35,22 +35,9 @@ func (a *app) transcriptCmd() *cobra.Command {
 			if format != "text" && format != "jsonl" {
 				return fmt.Errorf("--format: %q isn't text or jsonl", format)
 			}
-			q := url.Values{}
-			if tail > 0 {
-				q.Set("tail", strconv.Itoa(tail))
-			}
-			if since != "" {
-				t, err := parseSince(since, time.Now())
-				if err != nil {
-					return err
-				}
-				q.Set("since", t.Format(time.RFC3339Nano))
-			}
-			if followFlag {
-				q.Set("follow", "")
-			}
-			if full {
-				q.Set("full", "")
+			q, err := transcriptQuery(tail, since, followFlag, full)
+			if err != nil {
+				return err
 			}
 			c, err := a.client()
 			if err != nil {
@@ -83,6 +70,28 @@ func (a *app) transcriptCmd() *cobra.Command {
 	c.Flags().StringVar(&format, "format", "text", "text or jsonl")
 	c.Flags().BoolVar(&full, "full", false, "don't cut long tool input and output")
 	return c
+}
+
+// transcriptQuery is the transcript route's query for the flags.
+func transcriptQuery(tail int, since string, follow, full bool) (url.Values, error) {
+	q := url.Values{}
+	if tail > 0 {
+		q.Set("tail", strconv.Itoa(tail))
+	}
+	if since != "" {
+		t, err := parseSince(since, time.Now())
+		if err != nil {
+			return nil, err
+		}
+		q.Set("since", t.Format(time.RFC3339Nano))
+	}
+	if follow {
+		q.Set("follow", "")
+	}
+	if full {
+		q.Set("full", "")
+	}
+	return q, nil
 }
 
 // parseSince reads --since: a time, or a duration before now.

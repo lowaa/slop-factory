@@ -1,0 +1,321 @@
+package ticketsvc_test
+
+import (
+	"context"
+	"log/slog"
+	"path/filepath"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/lowaa/slop-factory/go-clock"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/lowaa/slop-factory/slop-bot/internal/config"
+	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
+	"github.com/lowaa/slop-factory/slop-bot/internal/tickets"
+	"github.com/lowaa/slop-factory/slop-bot/internal/tickets/local"
+	"github.com/lowaa/slop-factory/slop-bot/internal/ticketsvc"
+)
+
+const user = tickets.UserID("alice")
+
+// A budget of two: one ticket per slot, a normal and an urgent slot.
+const baseYAML = `
+user: alice
+harnesses: {claude-code: {}, codex: {}}
+repos: [{name: a, path: /a}, {name: b, path: /b}]
+concurrency: {max_active: 1}
+autonomy: {tickets_per_agent: 1}
+`
+
+type fakeLive struct {
+	mu   sync.Mutex
+	live bool
+}
+
+func (f *fakeLive) HasLiveAgent(context.Context, ident.TicketID) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.live
+}
+
+type fakeAutonomy struct{ on bool }
+
+func (f *fakeAutonomy) Autonomous(context.Context) bool { return f.on }
+
+type fakeTeller struct {
+	mu   sync.Mutex
+	told []string
+}
+
+func (f *fakeTeller) TellUser(_ context.Context, body string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.told = append(f.told, body)
+}
+
+func (f *fakeTeller) count() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.told)
+}
+
+type rig struct {
+	svc      *ticketsvc.Service
+	live     *fakeLive
+	autonomy *fakeAutonomy
+	teller   *fakeTeller
+}
+
+func newRig(t *testing.T) *rig {
+	t.Helper()
+	cfg, err := config.Parse([]byte(baseYAML), "/c", "/h")
+	require.NoError(t, err)
+	require.Equal(t, 2, cfg.AutonomyBudget())
+	store, err := local.Open(context.Background(), &local.Options{
+		Path:   filepath.Join(t.TempDir(), "tickets.db"),
+		Config: tickets.Config{},
+		Logger: slog.New(slog.DiscardHandler),
+		Clock:  clock.NewFake(time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC)),
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = store.Close() })
+	r := &rig{live: &fakeLive{}, autonomy: &fakeAutonomy{}, teller: &fakeTeller{}}
+	r.svc = ticketsvc.New(&ticketsvc.Options{
+		Tickets: store, Config: cfg, User: user, Live: r.live, Autonomy: r.autonomy, Teller: r.teller,
+	})
+	return r
+}
+
+// userTicket files a ticket as the user.
+func (r *rig) userTicket(t *testing.T, nt *tickets.NewTicket) *tickets.Ticket {
+	t.Helper()
+	got, err := r.svc.Create(context.Background(), ident.UserPrincipal(), nt, false)
+	require.NoError(t, err)
+	return got
+}
+
+// agentOf is an agent working parent.
+func agentOf(parent *tickets.Ticket) ident.Principal {
+	return ident.AgentPrincipal("agent-1", parent.ID)
+}
+
+func (r *rig) agentFiles(t *testing.T, parent *tickets.Ticket) (*tickets.Ticket, error) {
+	t.Helper()
+	return r.svc.Create(context.Background(), agentOf(parent), &tickets.NewTicket{Title: "child"}, false)
+}
+
+func (r *rig) cancel(t *testing.T, id ident.TicketID) {
+	t.Helper()
+	st := tickets.StatusCancelled
+	_, err := r.svc.Update(context.Background(), ident.UserPrincipal(), id, &tickets.TicketChange{Status: &st}, nil)
+	require.NoError(t, err)
+}
+
+func TestAnAgentsFilingPastTheAutonomyBudgetIsRefused(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	parent := r.userTicket(t, &tickets.NewTicket{Title: "parent"})
+	for range 2 {
+		_, err := r.agentFiles(t, parent)
+		require.NoError(t, err)
+	}
+	_, err := r.agentFiles(t, parent)
+	require.ErrorIs(t, err, ticketsvc.ErrBudget)
+
+	n, err := r.svc.Outstanding(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, 2, n, "the refused ticket was not filed")
+}
+
+func TestAUsersFilingIsNotCountedAgainstTheBudget(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	for range 5 {
+		r.userTicket(t, &tickets.NewTicket{Title: "mine"})
+	}
+	parent := r.userTicket(t, &tickets.NewTicket{Title: "parent"})
+	_, err := r.agentFiles(t, parent)
+	require.NoError(t, err)
+}
+
+func TestTheUserIsToldOncePerFillingUpOfTheBudget(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	parent := r.userTicket(t, &tickets.NewTicket{Title: "parent"})
+	var filed []*tickets.Ticket
+	for range 2 {
+		c, err := r.agentFiles(t, parent)
+		require.NoError(t, err)
+		filed = append(filed, c)
+	}
+	assert.Zero(t, r.teller.count(), "nothing refused yet")
+
+	_, err := r.agentFiles(t, parent)
+	require.ErrorIs(t, err, ticketsvc.ErrBudget)
+	assert.Equal(t, 1, r.teller.count())
+	_, err = r.agentFiles(t, parent)
+	require.ErrorIs(t, err, ticketsvc.ErrBudget)
+	assert.Equal(t, 1, r.teller.count(), "a second refusal of the same filling-up is not told again")
+
+	// Room again: the next filing is accepted, which re-arms the telling.
+	r.cancel(t, filed[0].ID)
+	_, err = r.agentFiles(t, parent)
+	require.NoError(t, err)
+	assert.Equal(t, 1, r.teller.count())
+
+	_, err = r.agentFiles(t, parent)
+	require.ErrorIs(t, err, ticketsvc.ErrBudget)
+	require.Equal(t, 2, r.teller.count(), "it filled up again, so the user is told again")
+	assert.Contains(t, r.teller.told[1], "budget")
+}
+
+func TestAnAgentsFilingIsAssignedToTheUserOnlyWhileAutonomyIsOn(t *testing.T) {
+	t.Parallel()
+	cases := map[string]struct {
+		autonomous bool
+		want       tickets.UserID
+	}{
+		"autonomy on":  {true, user},
+		"autonomy off": {false, ""},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := newRig(t)
+			r.autonomy.on = tc.autonomous
+			parent := r.userTicket(t, &tickets.NewTicket{Title: "parent"})
+			// The agent asks for an assignee; the bot decides regardless.
+			got, err := r.svc.Create(context.Background(), agentOf(parent), &tickets.NewTicket{Title: "c", Assignee: "someone"}, true)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.AssigneeID)
+		})
+	}
+}
+
+func TestAUsersFilingIsAssignedToThemOnlyWhenAsked(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	r.autonomy.on = true
+	ctx := context.Background()
+
+	plain, err := r.svc.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: "plain"}, false)
+	require.NoError(t, err)
+	assert.Empty(t, plain.AssigneeID, "autonomy doesn't assign a user's filing")
+
+	assigned, err := r.svc.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: "mine"}, true)
+	require.NoError(t, err)
+	assert.Equal(t, user, assigned.AssigneeID)
+}
+
+func TestASpecChangeIsRefusedWhileTheTicketsAgentLives(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	tk := r.userTicket(t, &tickets.NewTicket{Title: "t", Agent: tickets.AgentSpec{Harness: "claude-code", Model: "m1"}})
+	r.live.live = true
+	model := "m2"
+
+	_, err := r.svc.Update(context.Background(), ident.UserPrincipal(), tk.ID, &tickets.TicketChange{}, &ticketsvc.SpecChange{Model: &model})
+	require.ErrorIs(t, err, ticketsvc.ErrAgentLive)
+
+	got, err := r.svc.Ticket(context.Background(), tk.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "m1", got.Agent.Model)
+
+	title := "renamed"
+	_, err = r.svc.Update(context.Background(), ident.UserPrincipal(), tk.ID, &tickets.TicketChange{Title: &title}, nil)
+	require.NoError(t, err, "only the spec is locked")
+}
+
+func TestASpecChangeWithNoLiveAgentChangesOnlyTheGivenFields(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	ctx := context.Background()
+	tk := r.userTicket(t, &tickets.NewTicket{Title: "t", Agent: tickets.AgentSpec{Harness: "claude-code", Model: "m1", Effort: "high"}})
+
+	model := "m2"
+	got, err := r.svc.Update(ctx, ident.UserPrincipal(), tk.ID, &tickets.TicketChange{}, &ticketsvc.SpecChange{Model: &model})
+	require.NoError(t, err)
+	assert.Equal(t, tickets.AgentSpec{Harness: "claude-code", Model: "m2", Effort: "high"}, got.Agent)
+
+	blank := ""
+	got, err = r.svc.Update(ctx, ident.UserPrincipal(), tk.ID, &tickets.TicketChange{}, &ticketsvc.SpecChange{Effort: &blank})
+	require.NoError(t, err)
+	assert.Equal(t, tickets.AgentSpec{Harness: "claude-code", Model: "m2"}, got.Agent, "blank clears one field")
+}
+
+func TestASpecChangeThisMachineCantRunIsRefused(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	tk := r.userTicket(t, &tickets.NewTicket{Title: "t"})
+	harness := "nope"
+	_, err := r.svc.Update(context.Background(), ident.UserPrincipal(), tk.ID, &tickets.TicketChange{}, &ticketsvc.SpecChange{Harness: &harness})
+	require.Error(t, err)
+}
+
+func TestReposNotInTheConfigOrNamedTwiceAreRefused(t *testing.T) {
+	t.Parallel()
+	cases := map[string][]string{
+		"unknown":     {"a", "zzz"},
+		"named twice": {"a", "a"},
+	}
+	for name, repos := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := newRig(t)
+			ctx := context.Background()
+
+			_, err := r.svc.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: "t", Repos: repos}, false)
+			require.ErrorIs(t, err, tickets.ErrInvalid)
+
+			tk := r.userTicket(t, &tickets.NewTicket{Title: "t", Repos: []string{"a"}})
+			_, err = r.svc.Update(ctx, ident.UserPrincipal(), tk.ID, &tickets.TicketChange{Repos: &repos}, nil)
+			require.ErrorIs(t, err, tickets.ErrInvalid)
+
+			got, err := r.svc.Ticket(ctx, tk.ID)
+			require.NoError(t, err)
+			assert.Equal(t, []string{"a"}, got.Repos, "the refused edit changed nothing")
+		})
+	}
+}
+
+func TestConfiguredReposAreAccepted(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	got := r.userTicket(t, &tickets.NewTicket{Title: "t", Repos: []string{"a", "b"}})
+	assert.Equal(t, []string{"a", "b"}, got.Repos)
+}
+
+func TestMeIsTheConfiguredUser(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	assert.Equal(t, user, r.svc.User(ticketsvc.Me))
+	assert.Equal(t, tickets.UserID("bob"), r.svc.User("bob"))
+
+	tk := r.userTicket(t, &tickets.NewTicket{Title: "t"})
+	got, err := r.svc.Assign(context.Background(), ident.UserPrincipal(), tk.ID, ticketsvc.Me)
+	require.NoError(t, err)
+	assert.Equal(t, user, got.AssigneeID)
+}
+
+func TestDiscussionsAreOnlyTheTicketsInDiscussionWithTheirComments(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	ctx := context.Background()
+	talk := r.userTicket(t, &tickets.NewTicket{Title: "talk"})
+	r.userTicket(t, &tickets.NewTicket{Title: "other"})
+	st := tickets.StatusDiscussion
+	_, err := r.svc.Update(ctx, ident.UserPrincipal(), talk.ID, &tickets.TicketChange{Status: &st}, nil)
+	require.NoError(t, err)
+	_, err = r.svc.Comment(ctx, ident.UserPrincipal(), talk.ID, "what do we do?")
+	require.NoError(t, err)
+
+	got, err := r.svc.Discussions(ctx)
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	assert.Equal(t, talk.ID, got[0].ID)
+	require.Len(t, got[0].Comments, 1)
+	assert.Equal(t, "what do we do?", got[0].Comments[0].Body)
+}

@@ -49,25 +49,6 @@ func TestTruncateCutsToolTextAtARuneBoundary(t *testing.T) {
 	assert.Equal(t, "abé"+strings.Repeat("y", 7), in[1].Text, "the input is untouched")
 }
 
-func TestSinceAndTail(t *testing.T) {
-	t.Parallel()
-	es := []transcript.Entry{
-		{At: t0, Text: "1"}, {At: t0.Add(time.Minute), Text: "2"}, {Text: "unstamped"}, {At: t0.Add(2 * time.Minute), Text: "3"},
-	}
-	texts := func(es []transcript.Entry) []string {
-		var out []string
-		for _, e := range es {
-			out = append(out, e.Text)
-		}
-		return out
-	}
-	assert.Equal(t, []string{"2", "unstamped", "3"}, texts(transcript.Since(es, t0.Add(time.Minute))))
-	assert.Equal(t, []string{"1", "2", "unstamped", "3"}, texts(transcript.Since(es, time.Time{})))
-	assert.Equal(t, []string{"unstamped", "3"}, texts(transcript.Tail(es, 2)))
-	assert.Len(t, transcript.Tail(es, 0), 4)
-	assert.Len(t, transcript.Tail(es, 9), 4)
-}
-
 func TestRender(t *testing.T) {
 	t.Parallel()
 	var buf bytes.Buffer

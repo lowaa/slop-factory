@@ -21,17 +21,6 @@ const (
 	AgentOnly
 )
 
-func (w Who) String() string {
-	switch w {
-	case UserOnly:
-		return "user only"
-	case AgentOnly:
-		return "agent only"
-	default:
-		return "any"
-	}
-}
-
 // Route is one API route, declared once for the daemon and the CLI: In is
 // its request body (None for none) and Out its answer, or one line of it on
 // a stream.

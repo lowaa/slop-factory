@@ -38,9 +38,6 @@ func WithErrors(errs *Errors) ClientOption { return func(c *Client) { c.errors =
 // WithVersion is the CLI's build, told to the daemon.
 func WithVersion(v string) ClientOption { return func(c *Client) { c.version = v } }
 
-// WithTimeout replaces DefaultTimeout.
-func WithTimeout(d time.Duration) ClientOption { return func(c *Client) { c.timeout = d } }
-
 // NewClient talks to the daemon at socket. token is the agent token, or ""
 // for the user.
 func NewClient(socket, token string, opts ...ClientOption) *Client {

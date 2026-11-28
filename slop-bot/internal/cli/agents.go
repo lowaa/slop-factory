@@ -189,16 +189,18 @@ func (a *app) followInbox(cmd *cobra.Command, asJSON bool) error {
 			}
 			return s, nil
 		},
+		// The inbox's own reads may meet the daemon going away too: that is
+		// the stream lost, not the follow's end.
 		Each: func(ev *api.Event, _ []byte) error {
 			seq = ev.Seq
 			if inboxWakers[ev.Type] {
-				return a.readInbox(cmd, asJSON, false)
+				return control.AsLost(a.readInbox(cmd, asJSON, false))
 			}
 			return nil
 		},
 		// A stream lost before its first event resumes from "now": what
 		// came while it was away is read here.
-		Reconnected: func(context.Context) error { return a.readInbox(cmd, asJSON, false) },
+		Reconnected: func(context.Context) error { return control.AsLost(a.readInbox(cmd, asJSON, false)) },
 	})
 }
 
