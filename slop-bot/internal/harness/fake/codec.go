@@ -30,7 +30,11 @@ func (codec) Open(ctx context.Context, w *rpcdriver.Wire, next func(context.Cont
 }
 
 func (codec) Send(_ context.Context, w *rpcdriver.Wire, msg *harness.Message, _ bool) error {
-	return writeJSON(w, inMsg{Op: "user", Text: msg.Text, From: msg.From.String()})
+	b, err := json.Marshal(inMsg{Op: "user", Text: msg.Text, From: msg.From.String()})
+	if err != nil {
+		return err
+	}
+	return w.WriteMessage(b, msg)
 }
 
 func (codec) Interrupt(_ context.Context, w *rpcdriver.Wire) error {
