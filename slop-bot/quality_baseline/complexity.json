@@ -1,27 +1,20 @@
 {
-  "functions": 1832,
+  "functions": 2023,
   "cyclomatic": {
     "threshold": 15,
-    "mean": 3.68,
+    "mean": 3.55,
     "p90": 8,
     "max": 15,
     "over_threshold": 0
   },
   "cognitive": {
     "threshold": 20,
-    "mean": 3.12,
+    "mean": 2.96,
     "p90": 9,
     "max": 20,
     "over_threshold": 0
   },
   "longest": [
-    {
-      "file": "internal/daemon/daemon.go",
-      "function": "New",
-      "lines": 98,
-      "cyclomatic": 11,
-      "cognitive": 9
-    },
     {
       "file": "internal/doctor/commands.go",
       "function": "(ExecCommands).Run",
@@ -44,6 +37,20 @@
       "cognitive": 18
     },
     {
+      "file": "internal/daemon/daemon.go",
+      "function": "(*Daemon).build",
+      "lines": 65,
+      "cyclomatic": 7,
+      "cognitive": 7
+    },
+    {
+      "file": "internal/agents/messages.go",
+      "function": "(*Manager).deliverPending",
+      "lines": 60,
+      "cyclomatic": 14,
+      "cognitive": 18
+    },
+    {
       "file": "internal/harness/agy/profile.go",
       "function": "(*Harness).command",
       "lines": 59,
@@ -58,32 +65,25 @@
       "cognitive": 7
     },
     {
+      "file": "internal/harness/codex/codec.go",
+      "function": "(*codec).turnCompleted",
+      "lines": 52,
+      "cyclomatic": 11,
+      "cognitive": 10
+    },
+    {
+      "file": "internal/harness/tuidriver/conversation.go",
+      "function": "(*Conversation).Stop",
+      "lines": 52,
+      "cyclomatic": 15,
+      "cognitive": 10
+    },
+    {
       "file": "internal/agents/attach.go",
-      "function": "(*Manager).stopForAttach",
+      "function": "(*Manager).handBack",
       "lines": 51,
-      "cyclomatic": 14,
-      "cognitive": 14
-    },
-    {
-      "file": "internal/cli/observe.go",
-      "function": "(*app).transcriptCmd",
-      "lines": 51,
-      "cyclomatic": 10,
-      "cognitive": 20
-    },
-    {
-      "file": "internal/harness/fake/process.go",
-      "function": "Main",
-      "lines": 51,
-      "cyclomatic": 13,
-      "cognitive": 14
-    },
-    {
-      "file": "internal/scriptedmodel/openai_chat.go",
-      "function": "(openAIChat).encode",
-      "lines": 51,
-      "cyclomatic": 8,
-      "cognitive": 8
+      "cyclomatic": 15,
+      "cognitive": 15
     }
   ]
 }
