@@ -108,15 +108,19 @@ func (s *System) Update(ctx context.Context, by ident.Principal, id ident.Ticket
 			return err
 		}
 		next := applyChange(cur, change)
-		if err := s.writeChange(ctx, tx, a, n, cur, next); err != nil {
+		changed, err := s.writeChange(ctx, tx, a, n, cur, next)
+		if err != nil {
 			return err
 		}
 		if change.Comment != nil {
 			if _, err := s.insertComment(ctx, tx, a, n, *change.Comment); err != nil {
 				return err
 			}
-			if err := s.event(ctx, tx, a, tickets.EventCommented, n); err != nil {
-				return err
+			// One write, one event: the change's, when it changed anything.
+			if !changed {
+				if err := s.event(ctx, tx, a, tickets.EventCommented, n); err != nil {
+					return err
+				}
 			}
 		}
 		updated, err = loadTicket(ctx, tx, n, true)
@@ -156,37 +160,37 @@ func applyChange(cur *tickets.Ticket, change *tickets.TicketChange) *tickets.Tic
 	return &next
 }
 
-// writeChange stores next over cur and records what goes with it. A change
-// that changes nothing records nothing.
-func (s *System) writeChange(ctx context.Context, tx bun.Tx, a *actor, id int64, cur, next *tickets.Ticket) error {
+// writeChange stores next over cur and records what goes with it, and
+// reports whether it wrote. A change that changes nothing records nothing.
+func (s *System) writeChange(ctx context.Context, tx bun.Tx, a *actor, id int64, cur, next *tickets.Ticket) (bool, error) {
 	if sameEditable(cur, next) {
-		return nil
+		return false, nil
 	}
 	row := &ticketRow{ID: id, UpdatedAt: s.now()}
 	if err := row.fromTicket(next); err != nil {
-		return err
+		return true, err
 	}
 	_, err := tx.NewUpdate().Model(row).
 		Column("title", "body", "status", "harness", "model", "effort",
 			"auto_merge", "urgent", "urgent_reason", "repos", "updated_at").
 		WherePK().Exec(ctx)
 	if err != nil {
-		return fmt.Errorf("local: updating ticket %d: %w", id, err)
+		return false, fmt.Errorf("local: updating ticket %d: %w", id, err)
 	}
 	urgentNews := next.Urgent && next.UrgentReason != "" &&
 		(!cur.Urgent || cur.UrgentReason != next.UrgentReason)
 	if urgentNews {
 		if _, err := s.insertComment(ctx, tx, a, id, urgentComment(next.UrgentReason)); err != nil {
-			return err
+			return true, err
 		}
 	}
 	if err := s.event(ctx, tx, a, tickets.EventUpdated, id); err != nil {
-		return err
+		return true, err
 	}
 	if (cur.Status == tickets.StatusDone) != (next.Status == tickets.StatusDone) {
-		return s.blockerFinishedOrReopened(ctx, tx, a, id)
+		return true, s.blockerFinishedOrReopened(ctx, tx, a, id)
 	}
-	return nil
+	return true, nil
 }
 
 func sameEditable(a, b *tickets.Ticket) bool {
