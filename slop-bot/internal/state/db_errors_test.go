@@ -106,3 +106,46 @@ func TestAddRecoveryReportsAFailedUpdate(t *testing.T) {
 	assert.ErrorContains(t, err, "state: counting a recovery of agent a1")
 	assert.ErrorContains(t, err, "agent updates refused")
 }
+
+// Reads that fail against a table the database can't serve are
+// reported with their operation.
+func TestStoreCallsReportAFailedStatementWithTheirOperation(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		drop    string
+		call    func(ctx context.Context, f *fixture) error
+		wantMsg string
+	}{
+		{
+			name:    "reading a cursor",
+			drop:    "cursors",
+			call:    func(ctx context.Context, f *fixture) error { _, _, err := f.Cursors.Get(ctx, "local"); return err },
+			wantMsg: "state: reading cursor of local",
+		},
+		{
+			name:    "listing transcripts",
+			drop:    "transcripts",
+			call:    func(ctx context.Context, f *fixture) error { _, err := f.Transcripts.Expired(ctx, t0); return err },
+			wantMsg: "state: listing transcripts",
+		},
+		{
+			name:    "listing agents",
+			drop:    "agents",
+			call:    func(ctx context.Context, f *fixture) error { _, err := f.Agents.ListLive(ctx); return err },
+			wantMsg: "state: listing live agents",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			require.NoError(t, f.exec(t, "DROP TABLE "+tc.drop))
+
+			err := tc.call(context.Background(), f)
+			require.Error(t, err)
+			assert.ErrorContains(t, err, tc.wantMsg)
+			assert.ErrorContains(t, err, "no such table")
+		})
+	}
+}
