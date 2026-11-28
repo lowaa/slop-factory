@@ -146,16 +146,7 @@ func (m *Manager) tellTheUser(ctx context.Context, from ident.Principal, text st
 // TellAll is `slop-bot tell --all`: every live agent. A broadcast answers
 // no one's question.
 func (m *Manager) TellAll(ctx context.Context, from ident.Principal, text string) (int, error) {
-	m.mu.Lock()
-	ids := make([]ident.AgentID, 0, len(m.runners)+len(m.parked))
-	for id := range m.runners {
-		ids = append(ids, id)
-	}
-	for id := range m.parked {
-		ids = append(ids, id)
-	}
-	m.mu.Unlock()
-	ids = slices.DeleteFunc(ids, func(id ident.AgentID) bool { return !from.IsUser() && id == from.Agent })
+	ids := slices.DeleteFunc(m.slots.liveIDs(), func(id ident.AgentID) bool { return !from.IsUser() && id == from.Agent })
 	n := 0
 	for _, id := range ids {
 		if _, err := m.tell(ctx, &tellReq{from: from, to: string(id), text: text}); err != nil {
@@ -204,15 +195,7 @@ func (m *Manager) enqueueGuarded(ctx context.Context, n *state.NewMessage) (*sta
 		return msg, err
 	}
 	from, to := n.From, n.To
-	key := string(from) + ">" + string(to)
-	m.mu.Lock()
-	last, told := m.guardTold[key]
-	notify := !told || now.Sub(last) >= pairWindow
-	if notify {
-		m.guardTold[key] = now
-	}
-	m.mu.Unlock()
-	if notify {
+	if m.slots.toldOfGuard(string(from)+">"+string(to), now, pairWindow) {
 		m.tellUser(ctx, ident.AgentID(from), fmt.Sprintf("the loop guard stopped %s messaging %s: %d messages between them in %s, %d sent in %s",
 			from, to, over.Pair, pairWindow, over.Sent, sendWindow))
 	}

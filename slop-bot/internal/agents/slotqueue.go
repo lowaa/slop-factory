@@ -18,48 +18,49 @@ type slotWait struct {
 	pool   state.Pool
 }
 
-// queueLocked puts w at the back of the slot queue unless it is already
-// queued, and records it in state.db. The write is made holding mu, so
-// state.db's order is always the order here: two agents queueing at once
-// can't land in it the other way round. Call it holding mu.
-func (m *Manager) queueLocked(w slotWait) {
-	if m.queuedAtLocked(w.agent) >= 0 {
+// enqueue puts w at the back of the slot queue unless it is already
+// queued, and records it in state.db. The write is made on the
+// slotScheduler's goroutine, so state.db's order is always the order here:
+// two agents queueing at once can't land in it the other way round.
+func (p *pool) enqueue(w slotWait) {
+	if p.queuedAt(w.agent) >= 0 {
 		return
 	}
-	m.wantSlot = append(m.wantSlot, w)
-	// Not the base context: Stop cancels it, and a place taken while the
-	// daemon drains must still be there when it starts again.
-	if err := m.opts.State.Queue.PushFront(context.Background(), w.pool, w.ticket); err != nil {
-		m.opts.Logger.Warn("agents: recording a slot queue place", "agent", w.agent, "err", err)
+	p.queue = append(p.queue, w)
+	ctx, cancel := p.m.storeCtx()
+	defer cancel()
+	if err := p.m.opts.State.Queue.PushFront(ctx, w.pool, w.ticket); err != nil {
+		p.m.opts.Logger.Warn("agents: recording a slot queue place", "agent", w.agent, "err", err)
 	}
 }
 
-// dequeueLocked takes id out of the slot queue, and state.db's. Call it
-// holding mu.
-func (m *Manager) dequeueLocked(id ident.AgentID) {
-	i := m.queuedAtLocked(id)
+// dequeue takes id out of the slot queue, and state.db's.
+func (p *pool) dequeue(id ident.AgentID) {
+	i := p.queuedAt(id)
 	if i < 0 {
 		return
 	}
-	w := m.wantSlot[i]
-	m.wantSlot = slices.Delete(m.wantSlot, i, i+1)
-	if _, err := m.opts.State.Queue.Remove(context.Background(), w.ticket); err != nil {
-		m.opts.Logger.Warn("agents: removing a slot queue place", "agent", id, "err", err)
+	w := p.queue[i]
+	p.queue = slices.Delete(p.queue, i, i+1)
+	ctx, cancel := p.m.storeCtx()
+	defer cancel()
+	if _, err := p.m.opts.State.Queue.Remove(ctx, w.ticket); err != nil {
+		p.m.opts.Logger.Warn("agents: removing a slot queue place", "agent", id, "err", err)
 	}
 }
 
-func (m *Manager) queuedAtLocked(id ident.AgentID) int {
-	return slices.IndexFunc(m.wantSlot, func(w slotWait) bool { return w.agent == id })
+func (p *pool) queuedAt(id ident.AgentID) int {
+	return slices.IndexFunc(p.queue, func(w slotWait) bool { return w.agent == id })
 }
 
-// aheadLocked reports whether an agent of pool is queued ahead of id, or,
-// for id "", queued at all. Call it holding mu.
-func (m *Manager) aheadLocked(pool state.Pool, id ident.AgentID) bool {
-	for _, w := range m.wantSlot {
+// ahead reports whether an agent of pl is queued ahead of id, or, for id
+// "", queued at all.
+func (p *pool) ahead(pl state.Pool, id ident.AgentID) bool {
+	for _, w := range p.queue {
 		if w.agent == id {
 			return false
 		}
-		if m.slotPool(w.pool) == m.slotPool(pool) {
+		if p.m.slotPool(w.pool) == p.m.slotPool(pl) {
 			return true
 		}
 	}
@@ -72,8 +73,7 @@ func (m *Manager) aheadLocked(pool state.Pool, id ident.AgentID) bool {
 // agent, or one a person has attached (an attached agent holds a slot of
 // its own), is dropped.
 func (m *Manager) loadQueue(ctx context.Context) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	var ws []slotWait
 	for _, pool := range []state.Pool{state.PoolNormal, state.PoolUrgent} {
 		places, err := m.opts.State.Queue.List(ctx, pool)
 		if err != nil {
@@ -90,8 +90,9 @@ func (m *Manager) loadQueue(ctx context.Context) error {
 			case err != nil:
 				return err
 			}
-			m.wantSlot = append(m.wantSlot, slotWait{agent: a.ID, ticket: a.Ticket, pool: a.Pool})
+			ws = append(ws, slotWait{agent: a.ID, ticket: a.Ticket, pool: a.Pool})
 		}
 	}
+	m.slots.loadQueue(ws)
 	return nil
 }

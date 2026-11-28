@@ -346,16 +346,10 @@ func (m *Manager) syncWorktrees(ctx context.Context, r *runner, a *state.Agent, 
 }
 
 func (m *Manager) evaluate(ctx context.Context) {
-	m.mu.Lock()
-	if m.stopping {
-		m.mu.Unlock()
+	if m.slots.draining() {
 		return
 	}
-	waiting := make([]ident.AgentID, len(m.wantSlot))
-	for i, w := range m.wantSlot {
-		waiting[i] = w.agent
-	}
-	m.mu.Unlock()
+	waiting := m.slots.waiting()
 	// Agents with an answer to act on go ahead of new work, parked ones
 	// too.
 	for _, id := range waiting {
@@ -451,44 +445,7 @@ func (m *Manager) taken(ctx context.Context, ts ...*tickets.Ticket) (map[ident.T
 	return taken, err
 }
 
-func (m *Manager) admits(pool state.Pool) bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.admitsLocked(pool)
-}
-
-// admitsLocked reports whether new work may start in pool now (see
-// admitLocked): past max_live, only if an idle agent can be parked for it.
-// Call it holding mu.
-func (m *Manager) admitsLocked(pool state.Pool) bool {
-	ok, _ := m.admitLocked(pool)
-	return ok
-}
-
-// slotFreeLocked reports whether pool has room for one more agent in a
-// turn, not counting except (an agent asking for a slot for itself), nor
-// the start of exceptTicket (that agent's own resume, which holds a slot
-// until it settles). An agent being started holds a slot. Call it holding
-// mu.
-func (m *Manager) slotFreeLocked(pool state.Pool, except ident.AgentID, exceptTicket ident.TicketID) bool {
-	pool = m.slotPool(pool)
-	limit := m.opts.Config.Concurrency.MaxActive
-	if pool == state.PoolUrgent {
-		limit = m.opts.Config.Concurrency.Urgent.MaxActive
-	}
-	n := 0
-	for ticket, p := range m.starting {
-		if m.slotPool(p) == pool && (exceptTicket == "" || ticket != exceptTicket) {
-			n++
-		}
-	}
-	for id, r := range m.runners {
-		if id != except && m.slotPool(r.pool) == pool && r.active() {
-			n++
-		}
-	}
-	return n < limit
-}
+func (m *Manager) admits(pool state.Pool) bool { return m.slots.admits(pool) }
 
 // slotPool is the pool whose slots an agent of pool takes. With the urgent
 // pool off (urgent.max_active: 0) that is the normal one, for an agent
@@ -501,44 +458,9 @@ func (m *Manager) slotPool(pool state.Pool) state.Pool {
 	return pool
 }
 
-// takeSlot claims a slot for an idle agent about to take a turn, as one
-// step under mu, so two takers can't both claim the last slot. Agents
-// queued for a slot are served in order, ahead of new work: one that isn't
-// at the front waits even when a slot is free, and joins the queue. So
-// does one being parked, which is resumed for its turn.
-//
-// A stop under way starts no turn: the drain would wait for it, and past
-// its deadline kill it with its messages marked delivered. During a daemon
-// stop the agent keeps a queue place (state.db's), for the next start.
-func (m *Manager) takeSlot(r *runner) bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	ahead := m.aheadLocked(r.pool, r.id)
-	r.mu.Lock()
-	if m.stopping || r.stopping {
-		r.mu.Unlock()
-		if m.stopping {
-			m.queueLocked(slotWait{agent: r.id, ticket: r.ticket, pool: r.pool})
-		}
-		return false
-	}
-	// An agent handed back from an attach brings the slot it held.
-	held := r.holdsSlot
-	r.holdsSlot = false
-	parking := r.parking
-	r.mu.Unlock()
-	if !parking && (held || (!ahead && m.slotFreeLocked(r.pool, r.id, r.ticket))) {
-		m.dequeueLocked(r.id)
-		r.mu.Lock()
-		// Counted as active from now, so a second taker sees the slot gone
-		// before the harness reports the turn.
-		r.inTurn = true
-		r.mu.Unlock()
-		return true
-	}
-	m.queueLocked(slotWait{agent: r.id, ticket: r.ticket, pool: r.pool})
-	return false
-}
+// takeSlot claims a slot for an idle agent about to take a turn (see
+// slotScheduler.takeSlot).
+func (m *Manager) takeSlot(r *runner) bool { return m.slots.takeSlot(r) }
 
 // releaseSlot gives back a slot takeSlot claimed for a turn that never
 // started.
@@ -551,11 +473,7 @@ func (m *Manager) releaseSlot(r *runner) {
 
 // unqueue takes an agent with nothing left to deliver out of the slot
 // queue, so it can't hold up its pool.
-func (m *Manager) unqueue(id ident.AgentID) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.dequeueLocked(id)
-}
+func (m *Manager) unqueue(id ident.AgentID) { m.slots.dequeue(id) }
 
 func (m *Manager) autonomy(ctx context.Context) bool {
 	on, ok, err := m.opts.State.Settings.Autonomy(ctx)
