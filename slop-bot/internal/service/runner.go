@@ -25,7 +25,7 @@ type commander struct {
 }
 
 func (c *commander) run(ctx context.Context, name string, args ...string) (*execx.Result, error) {
-	c.logger.Debug("service command", "cmd", name, "args", args)
+	c.logger.Debug("service command", "command", name, "args", args)
 	return c.runner.Run(ctx, &execx.Command{Path: name, Args: args})
 }
 

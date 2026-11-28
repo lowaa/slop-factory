@@ -19,6 +19,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/daemon"
 	sbharness "github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
+	"github.com/lowaa/slop-factory/slop-bot/internal/logx"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
 )
 
@@ -112,6 +113,26 @@ func TestABrokenConfigIsReportedNotDefaulted(t *testing.T) {
 	require.NoError(t, os.WriteFile(cfg, []byte("workspace_dri: x\n"), 0o600))
 	assert.Equal(t, 1, h.run(t, "--config", cfg, "daemon"))
 	assert.Contains(t, h.err.String(), "workspace_dri")
+}
+
+// SLOP_BOT_LOG overrides log_level, so a bad one stops the daemon as a bad
+// log_level would, rather than leaving it on a level nobody chose.
+func TestTheDaemonReadsItsLogLevelFromTheEnvironment(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	lookup := h.deps.Env.Lookup
+	h.deps.Env.Lookup = func(k string) (string, bool) {
+		if k == logx.LevelEnv {
+			return "loud", true
+		}
+		return lookup(k)
+	}
+	// Cancelled, so a daemon that wrongly starts ends at once rather than
+	// running for the rest of the test.
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	assert.NotEqual(t, 0, Execute(ctx, h.deps, []string{"--config", h.config, "daemon"}))
+	assert.Contains(t, h.err.String(), `SLOP_BOT_LOG: "loud" isn't debug, info, warn or error`)
 }
 
 func TestAnExplicitMissingConfigIsAnError(t *testing.T) {

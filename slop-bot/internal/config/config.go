@@ -16,6 +16,8 @@ import (
 	"unicode"
 
 	"go.yaml.in/yaml/v3"
+
+	"github.com/lowaa/slop-factory/slop-bot/internal/logx"
 )
 
 // Harness names, as tickets and the config spell them.
@@ -157,9 +159,6 @@ const (
 // ReservedUser is how `ticket assign` names slop-bot's own user, so it
 // can't be a user's id.
 const ReservedUser = "me"
-
-// LogLevels are the values log_level takes.
-var LogLevels = []string{"debug", "info", "warn", "error"}
 
 // Agents holds the lifecycle timings.
 type Agents struct {
@@ -419,8 +418,8 @@ func (c *Config) validate() error {
 	c.validateHarnesses(v)
 	c.validateRepos(v)
 	c.validateLimits(v)
-	if !slices.Contains(LogLevels, c.LogLevel) {
-		v.add("log_level: %q isn't debug, info, warn or error", c.LogLevel)
+	if _, err := logx.ParseLevel(c.LogLevel); err != nil {
+		v.add("log_level: %v", err)
 	}
 	for i, bin := range c.Doctor.Require {
 		if strings.TrimSpace(bin) == "" {
