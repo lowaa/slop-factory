@@ -12,6 +12,7 @@ import (
 
 	"github.com/lowaa/slop-factory/go-clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness/driverkit"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/sessionhost"
 )
 
@@ -105,7 +106,7 @@ type Conversation struct {
 	opts    *Options
 	p       *Profile
 	host    sessionhost.SessionHost
-	events  chan harness.Event
+	events  *driverkit.Events
 	exited  chan struct{}
 	unroute func()
 	// bg runs the watchers; cancel ends them.
@@ -168,7 +169,7 @@ func newConversation(opts *Options) *Conversation {
 	bg, cancel := context.WithCancel(context.Background())
 	c := &Conversation{
 		opts: opts, p: opts.Profile, host: opts.Host,
-		events:    make(chan harness.Event, 64),
+		events:    driverkit.NewEvents(opts.Logger),
 		exited:    make(chan struct{}),
 		bg:        bg,
 		cancel:    cancel,
@@ -203,15 +204,14 @@ func Start(ctx context.Context, opts *Options, ws *harness.Workspace, resume *ha
 	}
 	// Routed before the session starts, so its first hook isn't missed.
 	if err := c.route(); err != nil {
-		c.cancel()
+		c.abandon()
 		return nil, err
 	}
 	err = o.Host.Start(ctx, &sessionhost.StartSpec{
 		Name: o.Session, Argv: append([]string{spec.Path}, spec.Args...), Env: spec.Env, Dir: spec.Dir,
 	})
 	if err != nil {
-		c.unroute()
-		c.cancel()
+		c.abandon()
 		return nil, err
 	}
 	// A resumed id is known now, and its hooks may never repeat it.
@@ -272,7 +272,7 @@ func Adopt(ctx context.Context, opts *Options) (*Conversation, error) {
 	c := newConversation(o)
 	c.id = id
 	if err := c.route(); err != nil {
-		c.cancel()
+		c.abandon()
 		return nil, err
 	}
 	c.apply(func() []harness.Event {
@@ -284,6 +284,13 @@ func Adopt(ctx context.Context, opts *Options) (*Conversation, error) {
 	})
 	c.watch()
 	return c, nil
+}
+
+// abandon undoes a start that failed before its watchers ran.
+func (c *Conversation) abandon() {
+	c.unroute()
+	c.cancel()
+	c.events.Close()
 }
 
 func (c *Conversation) route() error {
@@ -336,14 +343,14 @@ func (c *Conversation) apply(change func() []harness.Event) {
 	if c.eventsClosed {
 		return
 	}
-	// Sending blocks when the consumer falls behind: back-pressure onto
-	// the hooks rather than dropped events.
-	for _, ev := range evs {
-		if ev.At.IsZero() {
-			ev.At = c.opts.Clock.Now()
+	// Never waiting for the consumer (driverkit.Events): a hook's answer,
+	// which the harness waits on, comes after this.
+	for i := range evs {
+		if evs[i].At.IsZero() {
+			evs[i].At = c.opts.Clock.Now()
 		}
-		c.events <- ev
 	}
+	c.events.Push(evs...)
 }
 
 // The state transitions; c.mu is held.
@@ -658,9 +665,9 @@ func (c *Conversation) finish(code int, exitErr error) {
 		c.exitErr = exitErr
 		c.mu.Unlock()
 		if !c.eventsClosed {
-			c.events <- harness.Event{Kind: harness.Exited, At: c.opts.Clock.Now(), ExitCode: code, Err: exitErr}
+			c.events.Push(harness.Event{Kind: harness.Exited, At: c.opts.Clock.Now(), ExitCode: code, Err: exitErr})
 			c.eventsClosed = true
-			close(c.events)
+			c.events.Close()
 		}
 		c.emitMu.Unlock()
 		close(c.exited)
@@ -676,7 +683,7 @@ func (c *Conversation) Ref() harness.ConversationRef {
 }
 
 // Events implements harness.Conversation.
-func (c *Conversation) Events() <-chan harness.Event { return c.events }
+func (c *Conversation) Events() <-chan harness.Event { return c.events.C() }
 
 // Exited is closed once the session has gone and Events has closed.
 func (c *Conversation) Exited() <-chan struct{} { return c.exited }
@@ -1098,23 +1105,14 @@ func (c *Conversation) Close() error {
 		c.mu.Unlock()
 		c.unroute()
 		c.cancel()
-		// A hook in flight may be blocked handing an event to a consumer
-		// that has stopped reading; drain, so it, and so Close, can finish.
-		// Not once exited: then nothing is blocked, and the drain would take
-		// the consumer's Exited.
-		select {
-		case <-c.exited:
-		default:
-			go func() {
-				for range c.events {
-				}
-			}()
-		}
+		// Nothing waits on the consumer, so the watchers finish without
+		// anyone reading, and what they emitted, an Exited among it, is
+		// left to the consumer.
 		c.wg.Wait()
 		c.emitMu.Lock()
 		if !c.eventsClosed {
 			c.eventsClosed = true
-			close(c.events)
+			c.events.Close()
 		}
 		c.emitMu.Unlock()
 	})
