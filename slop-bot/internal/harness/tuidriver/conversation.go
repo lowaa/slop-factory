@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -73,9 +72,10 @@ type Options struct {
 	// RenderTimeout bounds the wait for a paste to show on screen, and a
 	// graceful Stop's wait for the idle prompt before it types the quit.
 	RenderTimeout time.Duration
-	// Guard, optional, is put every tool call a pre-tool hook asks about,
-	// where the profile can refuse one (the daemon's merge guard).
-	Guard Guard
+	// Gate, optional, is put every tool call a pre-tool hook asks about,
+	// where the profile can refuse one (the daemon's merge guard), as the
+	// hook's caller (harness.CallerFrom).
+	Gate harness.ToolGate
 }
 
 func (o *Options) normalised() (*Options, error) {
@@ -360,7 +360,7 @@ func (c *Conversation) awaitReady(ctx context.Context) error {
 		return fmt.Errorf("tuidriver: %s exited before it was ready: %w", c.p.Harness, c.exitErr)
 	case <-ctx.Done():
 		screen, _ := c.host.Capture(context.Background(), c.opts.Session)
-		return fmt.Errorf("tuidriver: %s not ready: %w (screen: %s)", c.p.Harness, ctx.Err(), lastLine(screen))
+		return fmt.Errorf("tuidriver: %s not ready: %w (screen: %s)", c.p.Harness, ctx.Err(), driverkit.LastLine(screen))
 	}
 }
 
@@ -563,17 +563,17 @@ func (c *Conversation) answer(ctx context.Context, call *HookCall, inject []*har
 	return c.p.Reply(call, inject)
 }
 
-// guard puts a pre-tool hook's tool call to the Guard, and returns the
+// guard puts a pre-tool hook's tool call to the Gate, and returns the
 // profile's refusal if it says no.
 func (c *Conversation) guard(ctx context.Context, call *HookCall) ([]byte, bool) {
-	if call.Tool == nil || c.p.Deny == nil || c.opts.Guard == nil {
+	if call.Tool == nil || c.p.Deny == nil || c.opts.Gate == nil {
 		return nil, false
 	}
-	why := c.opts.Guard(ctx, call.Tool)
-	if why == "" {
+	v := c.opts.Gate.Check(ctx, harness.CallerFrom(ctx), call.Tool)
+	if v.Allow {
 		return nil, false
 	}
-	return c.p.Deny(why), true
+	return c.p.Deny(v.Reason), true
 }
 
 // hookEvents applies a hook's events to the turn state; c.mu is held.
@@ -725,7 +725,7 @@ func (c *Conversation) reportDeath(st *sessionhost.Status) {
 	screen, _ := c.host.Capture(c.bg, c.opts.Session)
 	var exitErr error
 	if st.ExitStatus != 0 {
-		exitErr = fmt.Errorf("%s exited with status %d: %s", c.p.Harness, st.ExitStatus, lastLine(screen))
+		exitErr = fmt.Errorf("%s exited with status %d: %s", c.p.Harness, st.ExitStatus, driverkit.LastLine(screen))
 	}
 	// The dead pane was kept only for its status.
 	if err := c.host.Kill(c.bg, c.opts.Session); err != nil && !errors.Is(err, sessionhost.ErrNoSession) {
@@ -998,7 +998,7 @@ func (c *Conversation) awaitRendered(ctx context.Context, before, text string) e
 		select {
 		case <-tick.C:
 		case <-ctx.Done():
-			return fmt.Errorf("tuidriver: the paste never showed: %w (screen: %s)", ctx.Err(), lastLine(screen))
+			return fmt.Errorf("tuidriver: the paste never showed: %w (screen: %s)", ctx.Err(), driverkit.LastLine(screen))
 		}
 	}
 }
@@ -1181,7 +1181,7 @@ func (c *Conversation) awaitIdleScreen(ctx context.Context) {
 		case <-c.bg.Done():
 			return // closed or exited
 		case <-ctx.Done():
-			c.opts.Logger.Info("tuidriver: quitting without an idle screen", "screen", lastLine(screen))
+			c.opts.Logger.Info("tuidriver: quitting without an idle screen", "screen", driverkit.LastLine(screen))
 			return
 		}
 	}
@@ -1252,14 +1252,4 @@ func (c *Conversation) Close() error {
 		c.emitMu.Unlock()
 	})
 	return nil
-}
-
-func lastLine(screen string) string {
-	lines := strings.Split(strings.TrimRight(screen, " \n"), "\n")
-	for i := len(lines) - 1; i >= 0; i-- {
-		if l := strings.TrimSpace(lines[i]); l != "" {
-			return l
-		}
-	}
-	return ""
 }

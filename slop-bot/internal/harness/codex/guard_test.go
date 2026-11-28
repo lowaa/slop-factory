@@ -13,21 +13,20 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/codex/protocol"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
-	"github.com/lowaa/slop-factory/slop-bot/internal/mergeguard"
 )
 
 // fakeGuard answers each Check with the next of verdicts (an allow once
 // they run out), and records what it was asked.
 type fakeGuard struct {
 	mu       sync.Mutex
-	verdicts []*mergeguard.Verdict
-	calls    []*mergeguard.Call
+	verdicts []*harness.ToolVerdict
+	calls    []*harness.Call
 	by       []ident.Principal
 	// during, if set, runs inside the nth Check (from 1), as a race would.
 	during func(n int)
 }
 
-func (g *fakeGuard) Check(_ context.Context, by ident.Principal, call *mergeguard.Call) *mergeguard.Verdict {
+func (g *fakeGuard) Check(_ context.Context, by ident.Principal, call *harness.Call) *harness.ToolVerdict {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.calls = append(g.calls, call)
@@ -36,7 +35,7 @@ func (g *fakeGuard) Check(_ context.Context, by ident.Principal, call *mergeguar
 		g.during(len(g.calls))
 	}
 	if len(g.verdicts) == 0 {
-		return &mergeguard.Verdict{Allow: true}
+		return &harness.ToolVerdict{Allow: true}
 	}
 	v := g.verdicts[0]
 	g.verdicts = g.verdicts[1:]
@@ -50,7 +49,7 @@ const refusal = "slop-bot's merge guard refused this: it looks like a merge (gh 
 func guardedFixture(t *testing.T, g *fakeGuard) *fixture {
 	t.Helper()
 	ws := &harness.Workspace{Agent: "a1", Ticket: "7", Dir: "/ws", Permissive: true, Briefing: "brief"}
-	f := newFixture(t, (&Harness{Guard: g}).codecOptions(ws, nil))
+	f := newFixture(t, (&Harness{Gate: g}).codecOptions(ws, nil))
 	f.open()
 	return f
 }
@@ -72,7 +71,7 @@ func (f *fixture) answers() map[string]string {
 // which it refuses.
 func TestAGuardedTurn(t *testing.T) {
 	t.Parallel()
-	g := &fakeGuard{verdicts: []*mergeguard.Verdict{{Allow: true}, {Reason: refusal}}}
+	g := &fakeGuard{verdicts: []*harness.ToolVerdict{{Allow: true}, {Reason: refusal}}}
 	f := guardedFixture(t, g)
 	var start protocol.ThreadStartParams
 	f.p.last(protocol.MethodThreadStart, &start)
@@ -83,8 +82,8 @@ func TestAGuardedTurn(t *testing.T) {
 	evs := newPlayer(t, f.p, "turn_guarded").decode(f.c, f.w, nil)
 
 	require.Len(t, g.calls, 2, "each command was put to the guard")
-	assert.Equal(t, &mergeguard.Call{Tool: "exec_command", Command: "/bin/bash -lc ls", Cwd: "/ws"}, g.calls[0])
-	assert.Equal(t, &mergeguard.Call{Tool: "exec_command", Command: "/bin/bash -lc 'gh pr merge 12 --squash'", Cwd: "/ws"}, g.calls[1])
+	assert.Equal(t, &harness.Call{Kind: harness.CallShell, Tool: "exec_command", Command: "/bin/bash -lc ls", Cwd: "/ws"}, g.calls[0])
+	assert.Equal(t, &harness.Call{Kind: harness.CallShell, Tool: "exec_command", Command: "/bin/bash -lc 'gh pr merge 12 --squash'", Cwd: "/ws"}, g.calls[1])
 	assert.Equal(t, []ident.Principal{ident.AgentPrincipal("a1", "7"), ident.AgentPrincipal("a1", "7")}, g.by, "as the agent")
 
 	assert.Equal(t, map[string]string{
@@ -106,7 +105,7 @@ func TestAGuardedTurn(t *testing.T) {
 
 func TestTheGuardIsAskedAboutCommandsOnly(t *testing.T) {
 	t.Parallel()
-	g := &fakeGuard{verdicts: []*mergeguard.Verdict{{Reason: refusal}}}
+	g := &fakeGuard{verdicts: []*harness.ToolVerdict{{Reason: refusal}}}
 	f := guardedFixture(t, g)
 	for _, m := range []string{protocol.MethodItemFileChangeRequestApproval, protocol.MethodApplyPatchApproval, protocol.MethodItemPermissionsRequestApproval, protocol.MethodMcpServerElicitationRequest} {
 		_, err := f.c.Decode([]byte(`{"id":5,"method":"`+m+`","params":{"permissions":{}}}`), f.w)
@@ -123,10 +122,10 @@ type blockingGuard struct {
 	release chan struct{}
 }
 
-func (g *blockingGuard) Check(context.Context, ident.Principal, *mergeguard.Call) *mergeguard.Verdict {
+func (g *blockingGuard) Check(context.Context, ident.Principal, *harness.Call) *harness.ToolVerdict {
 	g.asked <- struct{}{}
 	<-g.release
-	return &mergeguard.Verdict{Allow: true}
+	return &harness.ToolVerdict{Allow: true}
 }
 
 // TestTheGuardDoesNotHoldUpDecoding: a guard deciding is no reason to stop
@@ -136,7 +135,7 @@ func TestTheGuardDoesNotHoldUpDecoding(t *testing.T) {
 	t.Parallel()
 	g := &blockingGuard{asked: make(chan struct{}), release: make(chan struct{})}
 	ws := &harness.Workspace{Agent: "a1", Ticket: "7", Dir: "/ws", Permissive: true}
-	f := newFixture(t, (&Harness{Guard: g}).codecOptions(ws, nil))
+	f := newFixture(t, (&Harness{Gate: g}).codecOptions(ws, nil))
 	f.open()
 	_, err := f.c.Decode([]byte(`{"method":"turn/started","params":{"threadId":"`+thread+`","turn":{"id":"t","items":[],"status":"inProgress"}}}`), f.w)
 	require.NoError(t, err)
@@ -190,7 +189,7 @@ func TestAnUnreadableApprovalIsDeclined(t *testing.T) {
 // put to the guard as the shell line it would be.
 func TestALegacyCommandApprovalIsGuarded(t *testing.T) {
 	t.Parallel()
-	g := &fakeGuard{verdicts: []*mergeguard.Verdict{{Reason: refusal}, {Allow: true}}}
+	g := &fakeGuard{verdicts: []*harness.ToolVerdict{{Reason: refusal}, {Allow: true}}}
 	f := guardedFixture(t, g)
 	_, err := f.decode([]byte(`{"id":3,"method":"execCommandApproval","params":{"callId":"c","conversationId":"` + thread +
 		`","cwd":"/ws/sub","parsedCmd":[],"command":["/bin/bash","-lc","gh pr merge 12 --squash"]}}`))
@@ -199,7 +198,7 @@ func TestALegacyCommandApprovalIsGuarded(t *testing.T) {
 		`","cwd":"/ws","parsedCmd":[],"command":["ls"]}}`))
 	require.NoError(t, err)
 	require.Len(t, g.calls, 2)
-	assert.Equal(t, &mergeguard.Call{Tool: shellTool, Command: "/bin/bash -lc 'gh pr merge 12 --squash'", Cwd: "/ws/sub"}, g.calls[0])
+	assert.Equal(t, &harness.Call{Kind: harness.CallShell, Tool: shellTool, Command: "/bin/bash -lc 'gh pr merge 12 --squash'", Cwd: "/ws/sub"}, g.calls[0])
 	assert.JSONEq(t, `{"decision":{"denied":{"rejection":"`+refusal+`"}}}`, f.answers()["3"], "the legacy denial carries the reason")
 	assert.Equal(t, `{"decision":"approved"}`, f.answers()["4"])
 }
@@ -226,7 +225,7 @@ func TestARefusalIsDeclinedOnceItsReasonIsIn(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			f := guardedFixture(t, &fakeGuard{verdicts: []*mergeguard.Verdict{{Reason: refusal}}})
+			f := guardedFixture(t, &fakeGuard{verdicts: []*harness.ToolVerdict{{Reason: refusal}}})
 			_, err := f.c.Decode([]byte(`{"method":"turn/started","params":{"threadId":"`+thread+`","turn":{"id":"t","items":[],"status":"inProgress"}}}`), f.w)
 			require.NoError(t, err)
 			sent := len(f.p.sent)
@@ -250,7 +249,7 @@ func TestARefusalIsDeclinedOnceItsReasonIsIn(t *testing.T) {
 // decline that only its answer sends: it is declined at once instead.
 func TestARefusalWhoseSteerFailsIsDeclinedAtOnce(t *testing.T) {
 	t.Parallel()
-	f := guardedFixture(t, &fakeGuard{verdicts: []*mergeguard.Verdict{{Reason: refusal}}})
+	f := guardedFixture(t, &fakeGuard{verdicts: []*harness.ToolVerdict{{Reason: refusal}}})
 	_, err := f.c.Decode([]byte(`{"method":"turn/started","params":{"threadId":"`+thread+`","turn":{"id":"t","items":[],"status":"inProgress"}}}`), f.w)
 	require.NoError(t, err)
 	f.p.refuse = protocol.MethodTurnSteer
@@ -278,7 +277,7 @@ func TestARefusalOutsideTheRunningTurnIsOnlyDeclined(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			f := guardedFixture(t, &fakeGuard{verdicts: []*mergeguard.Verdict{{Reason: refusal}}})
+			f := guardedFixture(t, &fakeGuard{verdicts: []*harness.ToolVerdict{{Reason: refusal}}})
 			if tc.running {
 				_, err := f.c.Decode([]byte(`{"method":"turn/started","params":{"threadId":"`+thread+`","turn":{"id":"t","items":[],"status":"inProgress"}}}`), f.w)
 				require.NoError(t, err)
@@ -298,7 +297,7 @@ func TestARefusalOutsideTheRunningTurnIsOnlyDeclined(t *testing.T) {
 // into a new turn, which would also hold back the interrupted turn's end.
 func TestARefusalRacingAnInterruptDoesntOutliveIt(t *testing.T) {
 	t.Parallel()
-	g := &fakeGuard{verdicts: []*mergeguard.Verdict{{Allow: true}, {Reason: refusal}}}
+	g := &fakeGuard{verdicts: []*harness.ToolVerdict{{Allow: true}, {Reason: refusal}}}
 	f := guardedFixture(t, g)
 	g.during = func(n int) {
 		if n == 2 {

@@ -29,7 +29,7 @@ func TestAResumedConversationIsAdoptedWithItsID(t *testing.T) {
 	// The harness repeats the id it resumed, so no hook brings a new one.
 	resumed := r.launch(t, &ref)
 	require.NoError(t, resumed.Close())
-	adopted, err := r.Harness.AdoptAgent(r.ctx, "a1", "")
+	adopted, err := r.Harness.Features().Adopt(r.ctx, "a1", "")
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = adopted.Stop(context.Background(), true) })
 	assert.Equal(t, ref, adopted.Ref())
@@ -51,10 +51,10 @@ func TestAnUntaggedSessionIsAdoptedWithTheKnownID(t *testing.T) {
 	const tag = "slop-bot-conversation"
 	require.NoError(t, r.Host.SetTag(r.ctx, session, tag, ""))
 
-	_, err := r.Harness.AdoptAgent(r.ctx, "a1", "")
+	_, err := r.Harness.Features().Adopt(r.ctx, "a1", "")
 	require.Error(t, err, "no id from the session or the caller")
 
-	adopted, err := r.Harness.AdoptAgent(r.ctx, "a1", ref.ID)
+	adopted, err := r.Harness.Features().Adopt(r.ctx, "a1", ref.ID)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = adopted.Stop(context.Background(), true) })
 	assert.Equal(t, ref, adopted.Ref())

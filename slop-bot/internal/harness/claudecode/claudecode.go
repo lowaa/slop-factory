@@ -7,19 +7,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log/slog"
 	"os"
-	"os/exec"
-	"strings"
 
 	"github.com/google/uuid"
-	"mvdan.cc/sh/v3/syntax"
 
-	"github.com/lowaa/slop-factory/go-clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/agentproc"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness/adapter"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/rpcdriver"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/versions"
+	"github.com/lowaa/slop-factory/slop-bot/internal/shellwords"
 )
 
 // Name and Driver, as the config and tickets spell them.
@@ -30,12 +25,7 @@ const (
 
 // Harness runs Claude Code.
 type Harness struct {
-	// Binary is the claude executable; "" finds it on PATH.
-	Binary string
-	Logger *slog.Logger
-	Clock  clock.Clock
-	// Environ is the base environment; nil means os.Environ.
-	Environ func() []string
+	adapter.Base
 	// PreToolHook, when set, is the command (an argv) Claude Code runs
 	// before each Bash or MCP tool call: slop-bot's merge guard, `slop-bot
 	// hook pre-tool`. It goes in through --settings, which adds to the
@@ -52,12 +42,17 @@ func (h *Harness) Driver() string { return Driver }
 
 // Capabilities implements harness.AIHarness.
 func (h *Harness) Capabilities() harness.Capabilities {
-	return harness.Capabilities{MidTurnSteer: true, ChosenIDs: true}
+	return harness.Capabilities{MidTurnSteer: true}
+}
+
+// Features implements harness.AIHarness.
+func (h *Harness) Features() *harness.Features {
+	return &harness.Features{Transcripts: h.Transcripts}
 }
 
 // Start implements harness.AIHarness.
 func (h *Harness) Start(ctx context.Context, ws *harness.Workspace, resume *harness.ConversationRef) (harness.Conversation, error) {
-	bin, err := h.binary()
+	bin, err := h.LookPath(Descriptor)
 	if err != nil {
 		return nil, err
 	}
@@ -79,7 +74,7 @@ func (h *Harness) Start(ctx context.Context, ws *harness.Workspace, resume *harn
 	spec := &harness.LaunchSpec{Path: bin, Args: args, Env: env, Dir: ws.Dir}
 	return rpcdriver.Start(ctx, &rpcdriver.Options{
 		Harness: Name, Driver: Driver, Codec: &codec{id: id}, Spec: spec,
-		Logger: h.Logger, Clock: h.Clock, Tested: versions.Tested[Name],
+		Logger: h.Logger, Clock: h.Clock, Tested: Descriptor.Tested,
 		Attach: func(id string) *harness.LaunchSpec {
 			return &harness.LaunchSpec{Path: bin, Args: append([]string{"--resume", id}, common...), Env: env, Dir: ws.Dir}
 		},
@@ -150,13 +145,9 @@ const hookTimeout = 30
 // hookSettings is the --settings JSON that runs PreToolHook before Bash and
 // MCP tools, where a merge can be: a shell command, or a forge's MCP tool.
 func (h *Harness) hookSettings() (string, error) {
-	quoted := make([]string, 0, len(h.PreToolHook))
-	for _, a := range h.PreToolHook {
-		q, err := syntax.Quote(a, syntax.LangBash)
-		if err != nil {
-			return "", fmt.Errorf("claudecode: quoting the pre-tool hook: %w", err)
-		}
-		quoted = append(quoted, q)
+	hook, err := shellwords.Command(h.PreToolHook)
+	if err != nil {
+		return "", fmt.Errorf("claudecode: quoting the pre-tool hook: %w", err)
 	}
 	type command struct {
 		Type    string `json:"type"`
@@ -169,22 +160,15 @@ func (h *Harness) hookSettings() (string, error) {
 	}
 	b, err := json.Marshal(map[string]any{"hooks": map[string]any{"PreToolUse": []matcher{{
 		Matcher: "Bash|mcp__.*",
-		Hooks:   []command{{Type: "command", Command: strings.Join(quoted, " "), Timeout: hookTimeout}},
+		Hooks:   []command{{Type: "command", Command: hook, Timeout: hookTimeout}},
 	}}}})
 	return string(b), err
 }
 
 func (h *Harness) env(ws *harness.Workspace) []string {
-	return agentproc.WorkspaceEnv(h.Environ, ws, map[string]string{
+	return h.Env(Descriptor, ws, map[string]string{
 		// Without it a long command becomes a background task mid-turn, and
 		// turn boundaries stop meaning "the agent is done for now".
 		"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
 	})
-}
-
-func (h *Harness) binary() (string, error) {
-	if h.Binary != "" {
-		return h.Binary, nil
-	}
-	return exec.LookPath("claude")
 }

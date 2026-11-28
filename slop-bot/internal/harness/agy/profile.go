@@ -5,14 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/agentproc"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/tuidriver"
 )
 
@@ -25,9 +23,6 @@ const (
 	HookPostToolUse   = "PostToolUse"
 	HookStop          = "Stop"
 )
-
-// efforts are what agy's --effort takes (agy --help, 1.5.18).
-var efforts = []string{"low", "medium", "high", "xhigh", "max"}
 
 // bootPrompt is the first prompt of a new conversation. agy names a
 // conversation, and runs its first hook, only once it has a prompt, so a
@@ -82,12 +77,12 @@ func (h *Harness) Profile() *tuidriver.Profile {
 // command is agy's launch. Everything is session-only: --settings is never
 // saved, and the sidecar is slop-bot's own directory.
 func (h *Harness) command(ws *harness.Workspace, resume *harness.ConversationRef) (*harness.LaunchSpec, error) {
-	bin, err := h.binary()
+	bin, err := h.LookPath(Descriptor)
 	if err != nil {
 		return nil, err
 	}
-	if ws.Effort != "" && !slices.Contains(efforts, ws.Effort) {
-		return nil, fmt.Errorf("agy: effort %q is not one of %v", ws.Effort, efforts)
+	if ws.Effort != "" && !slices.Contains(Descriptor.Efforts, ws.Effort) {
+		return nil, fmt.Errorf("agy: effort %q is not one of %v", ws.Effort, Descriptor.Efforts)
 	}
 	side := sidecar(ws)
 	briefing := ws.Briefing
@@ -104,7 +99,7 @@ func (h *Harness) command(ws *harness.Workspace, resume *harness.ConversationRef
 	if err := writeBriefing(side, briefing); err != nil {
 		return nil, err
 	}
-	env := agentproc.WorkspaceEnv(h.Environ, ws, nil)
+	env := h.Env(Descriptor, ws, nil)
 	args := []string{}
 	if ws.Permissive {
 		args = append(args, "--dangerously-skip-permissions")
@@ -346,7 +341,7 @@ func parseHook(event string, data []byte) (*tuidriver.HookCall, error) {
 			if cwd == "" {
 				cwd = p.Cwd
 			}
-			call.Tool = &tuidriver.ToolCall{Name: p.ToolCall.Name, Command: p.ToolCall.Args.CommandLine, Cwd: cwd}
+			call.Tool = Descriptor.Call(p.ToolCall.Name, p.ToolCall.Args.CommandLine, cwd)
 		}
 	case HookPostToolUse:
 		call.Events = []harness.Event{{Kind: harness.ToolEnded, Tool: toolName(&p)}}
@@ -417,11 +412,4 @@ func reply(call *tuidriver.HookCall, inject []*harness.Message) ([]byte, error) 
 		return json.Marshal(stopReply{Decision: "continue", Reason: strings.Join(texts, "\n\n")})
 	}
 	return nil, fmt.Errorf("agy: %s can't carry messages", call.Event)
-}
-
-func (h *Harness) binary() (string, error) {
-	if h.Binary != "" {
-		return h.Binary, nil
-	}
-	return exec.LookPath("agy")
 }

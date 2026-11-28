@@ -145,7 +145,7 @@ func newLiveSubject(t *testing.T) *conformance.Subject {
 		if err := agytest.DropHistory(home, dir); err != nil {
 			t.Errorf("removing the test's prompts from agy's history: %v", err)
 		}
-		_ = p.h.ForgetWorkspace(ws)
+		_ = p.h.Features().Forget(ws)
 		_ = os.RemoveAll(dir)
 	})
 	return &conformance.Subject{

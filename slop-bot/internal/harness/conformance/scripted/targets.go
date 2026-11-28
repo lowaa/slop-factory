@@ -88,7 +88,7 @@ type TargetOptions struct {
 	PreToolHook []string
 	// Guard is Codex's merge guard, which answers its command approvals
 	// in-process; nil runs it unguarded.
-	Guard codex.Guard
+	Guard harness.ToolGate
 }
 
 func discard() *slog.Logger { return slog.New(slog.DiscardHandler) }
@@ -205,7 +205,7 @@ func Codex(t *testing.T, o *TargetOptions) *Target {
 		Shell: CodexShell,
 		Env:   map[string]string{},
 		Harness: &codex.Harness{
-			Binary: o.Binary, Logger: discard(), Clock: clock.Real{}, Guard: o.Guard,
+			Binary: o.Binary, Logger: discard(), Clock: clock.Real{}, Gate: o.Guard,
 			// A CODEX_HOME of its own: the user's login, config and
 			// sessions are never read or written.
 			Environ:       environ(t.TempDir(), "CODEX_HOME="+t.TempDir(), "SCRIPTED_MODEL_API_KEY=scripted-model-not-a-real-key"),

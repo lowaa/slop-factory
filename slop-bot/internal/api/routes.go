@@ -33,7 +33,7 @@ var (
 	// The user's review streams: what agents ask, and the tickets waiting on
 	// a decision. Agents' questions are theirs and the user's.
 	AsksRoute        = Route[None, []Ask]{Method: http.MethodGet, Pattern: "/v1/asks", Who: UserOnly}
-	DiscussionsRoute = Route[None, []Ticket]{Method: http.MethodGet, Pattern: "/v1/discussions", Who: UserOnly}
+	DiscussionsRoute = Route[None, []Discussion]{Method: http.MethodGet, Pattern: "/v1/discussions", Who: UserOnly}
 	ResolveRoute     = Route[Resolve, OK]{Method: http.MethodPost, Pattern: "/v1/discussions/{ticket}/resolve", Who: UserOnly}
 
 	StatusRoute      = Route[None, Status]{Method: http.MethodGet, Pattern: "/v1/status"}

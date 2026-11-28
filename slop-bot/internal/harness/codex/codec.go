@@ -21,7 +21,7 @@ import (
 
 // ErrNoRollout is a resume of a thread Codex has no rollout file for: the
 // conversation is gone, and resuming it can't work.
-var ErrNoRollout = errors.New("codex has no rollout for the thread")
+var ErrNoRollout = fmt.Errorf("codex has no rollout for the thread: %w", harness.ErrConversationGone)
 
 // noRollout is thread/resume's error for a thread with no rollout file
 // (recorded: testdata/resume_missing.jsonl). Any other error is a failure,
@@ -46,7 +46,7 @@ type codecOptions struct {
 	permissive bool
 	// guard, when set, is asked about each command Codex asks to run, as
 	// by, the agent (approvals.go). Only a permissive agent has one.
-	guard Guard
+	guard harness.ToolGate
 	by    ident.Principal
 }
 
@@ -231,7 +231,7 @@ func (c *codec) request(w *rpcdriver.Wire, r *request, method string, params any
 		return 0, fmt.Errorf("codex: encoding %s: %w", method, err)
 	}
 	c.pending[id] = r
-	if err := writeCarrying(w, &message{ID: json.RawMessage(fmt.Sprint(id)), Method: method, Params: b}, r.msg); err != nil {
+	if err := rpcdriver.WriteJSON(w, &message{ID: json.RawMessage(fmt.Sprint(id)), Method: method, Params: b}, r.msg); err != nil {
 		delete(c.pending, id)
 		return 0, err
 	}
@@ -706,14 +706,5 @@ func reportVersion(w *rpcdriver.Wire, result json.RawMessage) {
 	}
 }
 
-func write(w *rpcdriver.Wire, m *message) error { return writeCarrying(w, m, nil) }
-
-// writeCarrying writes m, a line that carries msg (nil for none): until it
-// is written, msg is Undelivered (rpcdriver.Wire.WriteMessage).
-func writeCarrying(w *rpcdriver.Wire, m *message, msg *harness.Message) error {
-	b, err := json.Marshal(m)
-	if err != nil {
-		return fmt.Errorf("codex: encoding: %w", err)
-	}
-	return w.WriteMessage(b, msg)
-}
+// write writes m, carrying no message.
+func write(w *rpcdriver.Wire, m *message) error { return rpcdriver.WriteJSON(w, m, nil) }
