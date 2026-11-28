@@ -1,0 +1,92 @@
+package rpcdriver
+
+import (
+	"context"
+	"log/slog"
+	"os"
+	"os/exec"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/lowaa/slop-factory/go-clock"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
+)
+
+// rawCodec reports what each line names, as a codec reports its
+// harness's raw run starts and ends: "start", "end", or "end+start" (an
+// interrupted turn's end with the next turn's start, from one line).
+type rawCodec struct{ readyCodec }
+
+func (rawCodec) Send(_ context.Context, w *Wire, msg *harness.Message, _ bool) error {
+	return w.WriteLine([]byte(msg.Text))
+}
+
+func (rawCodec) Decode(line []byte, _ *Wire) ([]harness.Event, error) {
+	var evs []harness.Event
+	for _, part := range strings.Split(string(line), "+") {
+		switch part {
+		case "start":
+			evs = append(evs, harness.Event{Kind: harness.TurnStarted})
+		case "end":
+			evs = append(evs, harness.Event{Kind: harness.TurnEnded, Outcome: harness.TurnInterrupted})
+		}
+	}
+	return evs, nil
+}
+
+// startRaw runs a script that prints, for each line it reads, the line
+// itself: the test scripts the harness's records through Send.
+func startRaw(t *testing.T) *Conversation {
+	t.Helper()
+	sh, err := exec.LookPath("sh")
+	require.NoError(t, err)
+	c, err := Start(context.Background(), &Options{
+		Harness: "test", Driver: "test", Codec: rawCodec{},
+		Spec: &harness.LaunchSpec{Path: sh, Args: []string{"-c", `echo ready; while read l; do echo "$l"; done`},
+			Env: []string{"PATH=" + os.Getenv("PATH")}, Dir: t.TempDir()},
+		Logger: slog.New(slog.DiscardHandler), Clock: clock.Real{},
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { c.proc.Kill() })
+	return c
+}
+
+func turnKinds(t *testing.T, c *Conversation) []harness.EventKind {
+	t.Helper()
+	var out []harness.EventKind
+	for ev := range c.Events() {
+		if ev.Kind == harness.TurnStarted || ev.Kind == harness.TurnEnded {
+			out = append(out, ev.Kind)
+		}
+	}
+	return out
+}
+
+func TestTheKitBracketsTurnsWhateverTheCodecReports(t *testing.T) {
+	t.Parallel()
+	c := startRaw(t)
+	ctx := context.Background()
+	// A duplicate start, then an end with a start in one line, then the
+	// end of that turn.
+	for _, line := range []string{"start", "start", "end+start", "end"} {
+		require.NoError(t, c.Send(ctx, &harness.Message{Text: line}))
+	}
+	require.NoError(t, c.Stop(ctx, false))
+
+	assert.Equal(t, []harness.EventKind{
+		harness.TurnStarted, harness.TurnEnded, harness.TurnStarted, harness.TurnEnded,
+	}, turnKinds(t, c))
+}
+
+func TestAnUnannouncedTurnEndGetsItsStart(t *testing.T) {
+	t.Parallel()
+	c := startRaw(t)
+	ctx := context.Background()
+	require.NoError(t, c.Send(ctx, &harness.Message{Text: "end"}))
+	require.NoError(t, c.Stop(ctx, false))
+
+	assert.Equal(t, []harness.EventKind{harness.TurnStarted, harness.TurnEnded}, turnKinds(t, c))
+}

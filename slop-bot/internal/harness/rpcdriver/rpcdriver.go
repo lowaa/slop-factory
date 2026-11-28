@@ -88,8 +88,11 @@ type Conversation struct {
 	events *driverkit.Events
 
 	mu sync.Mutex
-	// inTurn is the turn state as the harness last reported it.
+	// inTurn is a turn running: one the harness announced, or one a Send
+	// opened before the harness reports it.
 	inTurn bool
+	// announced says TurnStarted went out for the running turn.
+	announced bool
 	// settled is closed and replaced whenever a turn ends, so Stop can wait
 	// for "not in a turn" without polling.
 	settled chan struct{}
@@ -130,7 +133,7 @@ func Start(ctx context.Context, opts *Options) (*Conversation, error) {
 	c.mu.Lock()
 	c.id = id
 	c.mu.Unlock()
-	c.emit(harness.Event{Kind: harness.Ready})
+	c.deliver([]harness.Event{{Kind: harness.Ready}})
 	go c.dispatch()
 	return c, nil
 }
@@ -218,56 +221,80 @@ func (c *Conversation) dispatch() {
 			c.opts.Logger.Warn("rpcdriver: undecodable line", "harness", c.opts.Harness, "err", err)
 			continue
 		}
-		for _, ev := range evs {
-			c.emit(ev)
-		}
+		c.deliver(evs)
 	}
 	code := c.proc.ExitCode()
 	var exitErr error
 	if code != 0 {
 		exitErr = fmt.Errorf("%s exited with status %d: %s", c.opts.Harness, code, lastLine(c.proc.Stderr()))
 	}
-	c.setTurn(false)
+	// An exit ends any turn without a TurnEnded: Exited says it.
+	c.mu.Lock()
+	c.closeTurn()
 	c.events.Push(harness.Event{Kind: harness.Exited, At: c.opts.Clock.Now(), ExitCode: code, Err: exitErr})
+	c.mu.Unlock()
 	c.events.Close()
 	close(c.exited)
 }
 
-// emit tracks turn state from the events it passes on. It never waits for
-// the consumer (driverkit.Events): Decode answers the harness's requests on
-// this goroutine, and the exit it reports is what a Stop waits for.
-func (c *Conversation) emit(ev harness.Event) {
-	if ev.At.IsZero() {
-		ev.At = c.opts.Clock.Now()
-	}
-	switch ev.Kind {
-	case harness.TurnStarted:
-		c.setTurn(true)
-	case harness.TurnEnded:
-		c.setTurn(false)
-	}
-	c.events.Push(ev)
-}
-
-func (c *Conversation) setTurn(on bool) {
+// deliver applies one line's events to the turn state and queues them for
+// the consumer, as one step under mu. The kit owns the bracketing, whatever
+// a codec reports: a TurnStarted inside a turn is dropped, a TurnEnded with
+// no turn is dropped, and one for a turn a Send opened but the harness
+// never announced gets its TurnStarted first. One step, so a line that
+// ends a turn and starts the next never shows a Stop the session settled.
+// It never waits for the consumer (driverkit.Events): Decode answers the
+// harness's requests on this goroutine, and the exit it reports is what a
+// Stop waits for.
+func (c *Conversation) deliver(evs []harness.Event) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if on {
-		c.openTurn()
-		return
+	was := c.inTurn
+	out := make([]harness.Event, 0, len(evs)+1)
+	for _, ev := range evs {
+		if ev.At.IsZero() {
+			ev.At = c.opts.Clock.Now()
+		}
+		switch ev.Kind {
+		case harness.TurnStarted:
+			if c.announced {
+				continue
+			}
+			c.inTurn, c.announced = true, true
+		case harness.TurnEnded:
+			if !c.inTurn {
+				continue
+			}
+			if !c.announced {
+				out = append(out, harness.Event{Kind: harness.TurnStarted, At: ev.At})
+			}
+			c.inTurn, c.announced = false, false
+		}
+		out = append(out, ev)
 	}
-	if c.inTurn {
+	switch {
+	case was && !c.inTurn:
 		close(c.settled)
+	case !was && c.inTurn:
+		c.settled = make(chan struct{})
 	}
-	c.inTurn = false
+	c.events.Push(out...)
 }
 
-// openTurn marks a turn running; mu is held.
+// openTurn marks a turn running before the harness reports it; mu is held.
 func (c *Conversation) openTurn() {
 	if !c.inTurn {
 		c.settled = make(chan struct{})
 	}
 	c.inTurn = true
+}
+
+// closeTurn ends the running turn without reporting it; mu is held.
+func (c *Conversation) closeTurn() {
+	if c.inTurn {
+		close(c.settled)
+	}
+	c.inTurn, c.announced = false, false
 }
 
 // Ref implements harness.Conversation.
@@ -298,9 +325,11 @@ func (c *Conversation) Send(ctx context.Context, msg *harness.Message) error {
 	}
 	c.mu.Unlock()
 	if err := c.opts.Codec.Send(ctx, c.wire, msg, mid); err != nil {
-		if !mid {
-			c.setTurn(false)
+		c.mu.Lock()
+		if !mid && !c.announced {
+			c.closeTurn()
 		}
+		c.mu.Unlock()
 		return err
 	}
 	return nil
@@ -320,12 +349,14 @@ func (c *Conversation) refusal() error {
 	return nil
 }
 
-// Interrupt implements harness.Conversation.
+// Interrupt implements harness.Conversation. Idle, there is nothing to
+// interrupt, and the harness isn't asked.
 func (c *Conversation) Interrupt(ctx context.Context) error {
 	c.mu.Lock()
 	err := c.refusal()
+	idle := !c.inTurn
 	c.mu.Unlock()
-	if err != nil {
+	if err != nil || idle {
 		return err
 	}
 	return c.opts.Codec.Interrupt(ctx, c.wire)
@@ -341,15 +372,24 @@ func (c *Conversation) Events() <-chan harness.Event { return c.events.C() }
 func (c *Conversation) Stop(ctx context.Context, force bool) error {
 	c.mu.Lock()
 	c.stopping = true
-	settled := c.settled
 	c.mu.Unlock()
 	if !force {
-		select {
-		case <-settled:
-		case <-c.exited:
-			return nil
-		case <-ctx.Done():
-			return c.kill(ctx)
+		// A turn can follow the one waited for without a Send (a codec
+		// starting what it queued), so the turn state is read again.
+		for {
+			c.mu.Lock()
+			running, settled := c.inTurn, c.settled
+			c.mu.Unlock()
+			if !running {
+				break
+			}
+			select {
+			case <-settled:
+			case <-c.exited:
+				return nil
+			case <-ctx.Done():
+				return c.kill(ctx)
+			}
 		}
 		_ = c.proc.Stdin.Close()
 		select {

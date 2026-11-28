@@ -476,12 +476,20 @@ func (c *codec) turnCompleted(w *rpcdriver.Wire, params json.RawMessage) ([]harn
 		c.usage = nil
 	}
 	next := len(c.queued) > 0 && !c.starting
-	// A queued message starts the next turn at once. Ending this one first
-	// would tell the driver the session settled, and a graceful Stop would
-	// close stdin on a message Send already accepted; the next turn's end
-	// is the one reported.
-	if !next {
-		evs = append(evs, c.turnEnded(&n.Turn))
+	// A queued message starts the next turn at once. A completed turn's end
+	// is held back, and the next turn's end is the one reported: the core
+	// would otherwise settle the agent between the two (a nudge, say) for
+	// a turn that is about to run. An interrupted turn's end isn't: the
+	// interrupt's outcome is what the core acts on. Its next turn's start
+	// goes out with it, from this one line, so the driver never sees the
+	// session settled in between: a graceful Stop would close stdin on a
+	// message Send accepted. The driver drops the duplicate start that
+	// turn/started brings.
+	switch end := c.turnEnded(&n.Turn); {
+	case !next:
+		evs = append(evs, end)
+	case end.Outcome == harness.TurnInterrupted:
+		evs = append(evs, end, harness.Event{Kind: harness.TurnStarted})
 	}
 	if c.interrupted {
 		// An interrupted command keeps running until app-server exits
