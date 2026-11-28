@@ -92,7 +92,8 @@ func TestAFollowerSkipsAPageOfEventsThatChangeNothing(t *testing.T) {
 	clk := &settleCounter{Clock: clock.Real{}}
 	o := &observeRoutes{d: &Daemon{opts: &Options{Clock: clk}, state: d.state, transcripts: d.transcripts}}
 	rec := httptest.NewRecorder()
-	f := &follower{o: o, agent: &state.Agent{ID: "a1"}, seq: seq, q: &transcriptQuery{}, out: newStream(rec)}
+	a := &state.Agent{ID: "a1"}
+	f := &follower{o: o, agent: a, seq: seq, tail: d.transcripts.Follow(a), q: &transcriptQuery{}, out: newStream(rec)}
 	f.run(ctx)
 
 	assert.Zero(t, clk.settles.Load(), "a page that changed nothing is not waited on")
@@ -149,7 +150,8 @@ func TestAFollowerRereadsTheTranscriptOnceItSettles(t *testing.T) {
 	clk := clock.NewFake(time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC))
 	o := &observeRoutes{d: &Daemon{opts: &Options{Clock: clk}, state: d.state, transcripts: d.transcripts}}
 	w := &lineWriter{header: http.Header{}, lines: make(chan string)}
-	f := &follower{o: o, agent: &state.Agent{ID: "a1"}, seq: seq, q: &transcriptQuery{}, out: newStream(w)}
+	a := &state.Agent{ID: "a1"}
+	f := &follower{o: o, agent: a, seq: seq, tail: d.transcripts.Follow(a), q: &transcriptQuery{}, out: newStream(w)}
 	done := make(chan struct{})
 	go func() { defer close(done); f.run(ctx) }()
 
