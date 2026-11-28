@@ -169,19 +169,7 @@ func (s *Service) Get(ctx context.Context, id ident.TicketID) (*tickets.Ticket, 
 // Discussions is the review stream: the tickets in discussion, with their
 // comments, which say what is to be decided.
 func (s *Service) Discussions(ctx context.Context) ([]*tickets.Ticket, error) {
-	ts, err := s.o.Tickets.List(ctx, &tickets.Query{Statuses: []tickets.Status{tickets.StatusDiscussion}})
-	if err != nil {
-		return nil, err
-	}
-	out := make([]*tickets.Ticket, 0, len(ts))
-	for _, t := range ts {
-		full, err := s.o.Tickets.Get(ctx, t.ID)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, full)
-	}
-	return out, nil
+	return s.o.Tickets.List(ctx, &tickets.Query{Statuses: []tickets.Status{tickets.StatusDiscussion}, WithComments: true})
 }
 
 // Outstanding is how much of the autonomy budget agents' filings use.

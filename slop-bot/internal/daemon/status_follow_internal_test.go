@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"log/slog"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -12,9 +13,11 @@ import (
 
 	"github.com/lowaa/slop-factory/go-clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
+	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
 	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex"
 	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex/sqlitextest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/tickets"
 	"github.com/lowaa/slop-factory/slop-bot/internal/tickets/local"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ticketsvc"
 	"github.com/lowaa/slop-factory/slop-bot/internal/transcript"
@@ -27,6 +30,61 @@ func statusOf(d *Daemon) *statusReader {
 		tickets:  ticketsvc.New(&ticketsvc.Options{Tickets: d.tickets, Config: d.opts.Config}),
 		autonomy: &autonomy{settings: d.state.Settings, cfg: d.opts.Config}, cfg: d.opts.Config,
 	}
+}
+
+// fixedLiveAgents lists the agents a test gives it.
+type fixedLiveAgents []*state.Agent
+
+func (l fixedLiveAgents) ListLive(context.Context) ([]*state.Agent, error) { return l, nil }
+
+// listRecorder records the queries a status read lists tickets with.
+type listRecorder struct {
+	inner interface {
+		List(ctx context.Context, q *tickets.Query) ([]*tickets.Ticket, error)
+		Outstanding(ctx context.Context) (int, error)
+	}
+	mu      sync.Mutex
+	queries []*tickets.Query
+}
+
+func (r *listRecorder) List(ctx context.Context, q *tickets.Query) ([]*tickets.Ticket, error) {
+	r.mu.Lock()
+	r.queries = append(r.queries, q)
+	r.mu.Unlock()
+	return r.inner.List(ctx, q)
+}
+
+func (r *listRecorder) Outstanding(ctx context.Context) (int, error) { return r.inner.Outstanding(ctx) }
+
+// Reading each agent's ticket on its own makes a status cost a query per
+// agent.
+func TestStatusReadsEveryLiveAgentsTicketInOneList(t *testing.T) {
+	t.Parallel()
+	p := testPaths(t)
+	d := newDaemon(t, p)
+	run(t, d, p)
+	ctx := context.Background()
+	one, err := d.tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: "first"})
+	require.NoError(t, err)
+	two, err := d.tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: "second"})
+	require.NoError(t, err)
+
+	sr := statusOf(d)
+	rec := &listRecorder{inner: sr.tickets}
+	sr.tickets = rec
+	// The third agent's ticket isn't in the store: it is shown without a title.
+	sr.agents = fixedLiveAgents{{ID: "a1", Ticket: one.ID}, {ID: "a2", Ticket: two.ID}, {ID: "a3", Ticket: "999"}}
+
+	st, err := sr.read(ctx)
+	require.NoError(t, err)
+
+	require.Len(t, rec.queries, 1)
+	assert.ElementsMatch(t, []ident.TicketID{one.ID, two.ID, "999"}, rec.queries[0].IDs)
+	require.Len(t, st.Agents, 3)
+	assert.Equal(t, "first", st.Agents[0].Title)
+	assert.Equal(t, "second", st.Agents[1].Title)
+	assert.Equal(t, "a3", st.Agents[2].ID)
+	assert.Empty(t, st.Agents[2].Title)
 }
 
 // A status read that can't list the live agents is an error, not a status

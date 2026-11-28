@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -71,9 +72,17 @@ type hookedTickets struct {
 	mu       sync.Mutex
 	inCreate func()
 	afterGet func()
+	gets     atomic.Int32
+	lists    atomic.Int32
+}
+
+func (h *hookedTickets) List(ctx context.Context, q *tickets.Query) ([]*tickets.Ticket, error) {
+	h.lists.Add(1)
+	return h.TicketingSystem.List(ctx, q)
 }
 
 func (h *hookedTickets) Get(ctx context.Context, id ident.TicketID) (*tickets.Ticket, error) {
+	h.gets.Add(1)
 	h.mu.Lock()
 	hook := h.afterGet
 	h.afterGet = nil
@@ -432,4 +441,25 @@ func TestDiscussionsAreOnlyTheTicketsInDiscussionWithTheirComments(t *testing.T)
 	assert.Equal(t, talk.ID, got[0].ID)
 	require.Len(t, got[0].Comments, 1)
 	assert.Equal(t, "what do we do?", got[0].Comments[0].Body)
+}
+
+// Reading each discussion again for its comments costs a query per ticket.
+func TestDiscussionsReadTheirCommentsInOneList(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	ctx := context.Background()
+	st := tickets.StatusDiscussion
+	for _, title := range []string{"one", "two", "three"} {
+		tk := r.userTicket(t, &tickets.NewTicket{Title: title})
+		_, err := r.svc.Update(ctx, ident.UserPrincipal(), tk.ID, &tickets.TicketChange{Status: &st}, nil)
+		require.NoError(t, err)
+	}
+	gets, lists := r.store.gets.Load(), r.store.lists.Load()
+
+	got, err := r.svc.Discussions(ctx)
+	require.NoError(t, err)
+
+	assert.Len(t, got, 3)
+	assert.Equal(t, gets, r.store.gets.Load(), "no ticket is read on its own")
+	assert.Equal(t, lists+1, r.store.lists.Load())
 }
