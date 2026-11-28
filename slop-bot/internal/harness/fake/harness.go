@@ -90,7 +90,7 @@ func launch(binary, control, transcripts string, ws *harness.Workspace, resume *
 // in the normalised format itself.
 func (h *Harness) Transcripts() transcript.Reader { return &transcriptReader{dir: h.TranscriptDir} }
 
-// A follow reads the transcript as it grows (transcript.Follower).
+// A follow reads the transcript as it grows (store.Follower).
 var _ transcript.Streamer = (*transcriptReader)(nil)
 
 type transcriptReader struct{ dir string }

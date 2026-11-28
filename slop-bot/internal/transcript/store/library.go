@@ -1,4 +1,4 @@
-package transcript
+package store
 
 import (
 	"context"
@@ -9,6 +9,7 @@ import (
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/transcript"
 )
 
 // Harnesses finds the implementation configured for a harness name.
@@ -31,9 +32,9 @@ func NewLibrary(h Harnesses, a *Archive) *Library {
 // Read is a's whole transcript, normalised. The harness's copy is
 // preferred: it carries what happened since a retained copy was made (an
 // attach, say). ErrNotFound means neither exists.
-func (l *Library) Read(ctx context.Context, a *state.Agent) ([]Entry, error) {
+func (l *Library) Read(ctx context.Context, a *state.Agent) ([]transcript.Entry, error) {
 	entries, err := l.readLive(a)
-	if err == nil || !errors.Is(err, ErrNotFound) {
+	if err == nil || !errors.Is(err, transcript.ErrNotFound) {
 		return entries, err
 	}
 	return l.archive.Load(ctx, a.ID)
@@ -50,22 +51,22 @@ func (l *Library) Retain(ctx context.Context, a *state.Agent) error {
 	return l.archive.Keep(ctx, a.ID, a.Ticket, entries)
 }
 
-func (l *Library) reader(a *state.Agent) (Reader, error) {
+func (l *Library) reader(a *state.Agent) (transcript.Reader, error) {
 	if a.ConversationID == "" {
-		return nil, fmt.Errorf("%w: agent %s has no conversation", ErrNotFound, a.ID)
+		return nil, fmt.Errorf("%w: agent %s has no conversation", transcript.ErrNotFound, a.ID)
 	}
 	h, ok := l.harnesses.Harness(a.Harness)
 	if !ok {
-		return nil, fmt.Errorf("%w: harness %q isn't configured", ErrNotFound, a.Harness)
+		return nil, fmt.Errorf("%w: harness %q isn't configured", transcript.ErrNotFound, a.Harness)
 	}
-	p, ok := h.(Provider)
+	p, ok := h.(transcript.Provider)
 	if !ok {
-		return nil, fmt.Errorf("%w: harness %q has no transcript reader", ErrNotFound, a.Harness)
+		return nil, fmt.Errorf("%w: harness %q has no transcript reader", transcript.ErrNotFound, a.Harness)
 	}
 	return p.Transcripts(), nil
 }
 
-func (l *Library) readLive(a *state.Agent) ([]Entry, error) {
+func (l *Library) readLive(a *state.Agent) ([]transcript.Entry, error) {
 	r, err := l.reader(a)
 	if err != nil {
 		return nil, err
@@ -76,7 +77,7 @@ func (l *Library) readLive(a *state.Agent) ([]Entry, error) {
 	}
 	data, err := os.ReadFile(path) // #nosec G304 -- the harness's own transcript, which Locate found
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, fmt.Errorf("%w: %s is gone", ErrNotFound, path)
+		return nil, fmt.Errorf("%w: %s is gone", transcript.ErrNotFound, path)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("transcript: %w", err)
