@@ -33,7 +33,7 @@ func (a *app) pathsCmd() *cobra.Command {
 				{"local tickets db", p.TicketsDB(), ""},
 				{"state dir", p.State.Path, origin(p.State)},
 				{"state db", p.StateDB(), ""},
-				{"service logs", service.LogsAt(a.deps.Env.GOOS, p.LogDir()), ""},
+				{"service logs", service.LogsAt(a.deps.Env.OS, p.LogDir()), ""},
 				{"cache dir", p.Cache.Path, origin(p.Cache)},
 				{"runtime dir", p.Runtime.Path, origin(p.Runtime)},
 				{"control socket", p.Socket(), ""},

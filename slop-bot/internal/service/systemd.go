@@ -7,6 +7,10 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/lowaa/slop-factory/slop-bot/internal/execx"
+	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
+	"github.com/lowaa/slop-factory/slop-bot/internal/platform"
 )
 
 // unitName is the systemd user unit.
@@ -15,8 +19,8 @@ const unitName = "slop-bot.service"
 // LogsAt is where the installed service's daemon logs go on goos: the
 // launchd plist sends them to logDir, and the systemd unit leaves them to
 // the journal.
-func LogsAt(goos, logDir string) string {
-	if goos == "darwin" {
+func LogsAt(goos platform.OS, logDir string) string {
+	if goos.HasLaunchd() {
 		return logDir
 	}
 	return "journalctl --user -u " + unitName
@@ -34,6 +38,12 @@ func (s *systemd) UnitPath() string {
 	return filepath.Join(filepath.Dir(s.set.Config.Path), "systemd", "user", unitName)
 }
 
+// ExpectedRuntimeDir is logind's /run/user/<uid>, which systemd gives the
+// service because the unit doesn't write XDG_RUNTIME_DIR.
+func (s *systemd) ExpectedRuntimeDir() string {
+	return filepath.Join("/run/user", strconv.Itoa(s.set.UID), paths.App)
+}
+
 func (s *systemd) Install(ctx context.Context) (*Installed, error) {
 	sp, err := newSpec(s.set, false)
 	if err != nil {
@@ -44,14 +54,13 @@ func (s *systemd) Install(ctx context.Context) (*Installed, error) {
 		return nil, fmt.Errorf("service: systemd can't run %s: its path has a quote or backslash; "+
 			"install slop-bot somewhere without one, or pass --binary", sp.Binary)
 	}
-	// The unit doesn't write XDG_RUNTIME_DIR, so the daemon gets logind's
-	// /run/user/<uid>. A CLI resolving somewhere else would never find the
-	// socket.
-	want := filepath.Join("/run/user", strconv.Itoa(s.set.UID), "slop-bot")
+	// A CLI resolving the runtime dir somewhere else than the daemon
+	// would never find the socket.
+	want := s.ExpectedRuntimeDir()
 	if got := s.set.Runtime.Path; got != want {
 		sp.Warnings = append(sp.Warnings, fmt.Sprintf(
 			"your runtime dir is %s, but the service's will be %s: the CLI won't find the daemon's socket "+
-				"until XDG_RUNTIME_DIR is /run/user/%d in your shell", got, want, s.set.UID))
+				"until XDG_RUNTIME_DIR is %s in your shell", got, want, filepath.Dir(want)))
 	}
 	unit, err := render("slop-bot.service.tmpl", sp)
 	if err != nil {
@@ -157,7 +166,7 @@ func (s *systemd) Status(ctx context.Context) (*Status, error) {
 	return st, nil
 }
 
-func (s *systemd) query(ctx context.Context, args ...string) (*Result, error) {
+func (s *systemd) query(ctx context.Context, args ...string) (*execx.Result, error) {
 	res, err := s.cmd.run(ctx, "systemctl", append([]string{"--user"}, args...)...)
 	if err != nil {
 		return nil, err
@@ -169,7 +178,7 @@ func (s *systemd) query(ctx context.Context, args ...string) (*Result, error) {
 	return res, nil
 }
 
-func (s *systemd) systemctl(ctx context.Context, args ...string) (*Result, error) {
+func (s *systemd) systemctl(ctx context.Context, args ...string) (*execx.Result, error) {
 	return s.cmd.must(ctx, "systemctl", append([]string{"--user"}, args...)...)
 }
 

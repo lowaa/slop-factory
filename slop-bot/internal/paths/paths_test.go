@@ -10,6 +10,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/lowaa/slop-factory/slop-bot/internal/platform"
 )
 
 type fakeInfo struct {
@@ -24,12 +26,12 @@ func (f fakeInfo) ModTime() time.Time { return time.Time{} }
 func (f fakeInfo) IsDir() bool        { return f.dir }
 func (f fakeInfo) Sys() any           { return nil }
 
-func env(vars map[string]string, goos string) *Env {
+func env(vars map[string]string, goos platform.OS) *Env {
 	return &Env{
 		Lookup:      func(k string) (string, bool) { v, ok := vars[k]; return v, ok },
 		Home:        "/home/u",
 		UID:         1000,
-		GOOS:        goos,
+		OS:          goos,
 		Stat:        func(string) (os.FileInfo, error) { return nil, errors.New("absent") },
 		OwnedByUser: func(os.FileInfo) bool { return true },
 	}

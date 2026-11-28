@@ -513,7 +513,7 @@ func newFixtureFor(t *testing.T, cfgYAML string, names []string) *fixture {
 			}
 			return "", false
 		},
-		Home: dir, GOOS: "linux",
+		Home: dir, OS: "linux",
 	})
 	require.NoError(t, err)
 	clk := clock.NewFake(t0)

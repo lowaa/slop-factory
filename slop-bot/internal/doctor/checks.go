@@ -12,6 +12,7 @@ import (
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
+	"github.com/lowaa/slop-factory/slop-bot/internal/platform"
 	"github.com/lowaa/slop-factory/slop-bot/internal/service"
 	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
 )
@@ -255,7 +256,7 @@ func (d *Doctor) checkPlatform(ctx context.Context) {
 	d.add(g, "socket", Pass, fmt.Sprintf("%s (%d of %d bytes)", o.Paths.Socket(), len(o.Paths.Socket()),
 		paths.MaxSocketPath), "")
 	if o.Service == nil {
-		d.add(g, "service manager", Fail, "slop-bot has no service manager for "+o.GOOS+" (Linux: systemd, macOS: launchd)",
+		d.add(g, "service manager", Fail, "slop-bot has no service manager for "+string(o.OS)+" (Linux: systemd, macOS: launchd)",
 			"run `slop-bot daemon` yourself, under whatever keeps it running")
 		return
 	}
@@ -333,7 +334,7 @@ func (d *Doctor) checkService(st *service.Status) {
 	}
 	for _, m := range mm {
 		d.add(g, "service paths", Warn, fmt.Sprintf("%s: this shell resolves %s, the service %s", m.What, m.CLI, m.Service),
-			MismatchFix(o.GOOS, m))
+			MismatchFix(o.OS, m))
 	}
 }
 
@@ -356,8 +357,8 @@ func (d *Doctor) checkServicePATH() {
 }
 
 // MismatchFix is what to do when this shell and the service disagree on m.
-func MismatchFix(goos string, m service.Mismatch) string {
-	if goos == "linux" && m.What == "control socket" {
+func MismatchFix(goos platform.OS, m service.Mismatch) string {
+	if goos.HasSystemd() && m.What == "control socket" {
 		// The unit doesn't carry XDG_RUNTIME_DIR, so re-installing can't
 		// move the service's socket: the shell has to move.
 		return "systemd always gives the service logind's runtime dir: export XDG_RUNTIME_DIR=" +

@@ -37,7 +37,7 @@ func testPaths(t *testing.T) *paths.Paths {
 			}
 			return "", false
 		},
-		Home: home, UID: os.Getuid(), GOOS: "linux",
+		Home: home, UID: os.Getuid(), OS: "linux",
 	})
 	require.NoError(t, err)
 	return p

@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+
+	"github.com/lowaa/slop-factory/slop-bot/internal/platform"
 )
 
 // App is the directory name slop-bot uses under each base directory.
@@ -27,8 +29,8 @@ type Env struct {
 	Home string
 	// UID is the user's numeric id, for the /run/user fallback.
 	UID int
-	// GOOS is "linux" or "darwin".
-	GOOS string
+	// OS picks where the runtime dir falls back to.
+	OS platform.OS
 	// Stat checks a fallback runtime directory; os.Stat in production.
 	Stat func(string) (os.FileInfo, error)
 	// OwnedByUser reports whether info belongs to UID; set by the
@@ -102,8 +104,8 @@ func runtimeDir(env *Env) (Dir, error) {
 	if v, ok := env.Lookup(name); ok && filepath.IsAbs(v) {
 		return Dir{Path: filepath.Join(v, App), Source: FromEnv, Var: name}, nil
 	}
-	switch env.GOOS {
-	case "darwin":
+	switch env.OS {
+	case platform.Darwin:
 		// Nothing sets XDG_RUNTIME_DIR on macOS. $TMPDIR is already
 		// per-user and cleared across reboots, the lifetime the spec asks
 		// for.
