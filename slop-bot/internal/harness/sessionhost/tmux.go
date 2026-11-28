@@ -207,13 +207,22 @@ func (t *Tmux) Start(ctx context.Context, spec *StartSpec) error {
 	// would end slop-bot's server, every agent's session with it. (TERM, which
 	// tmux sets too, stays: the TUI needs it.)
 	newSession = append(append(newSession, "--", t.env, "-u", "TMUX", "-u", "TMUX_PANE"), spec.Argv...)
+	// update-environment is server-wide, and tmux applies it at every
+	// attach too, a person's included: it is set for this session's
+	// creation and unset (back to tmux's default) in the same invocation,
+	// or the next attach anywhere would copy the attaching client's values
+	// of this session's variables over a session's own.
 	t.startMu.Lock()
 	defer t.startMu.Unlock()
+	unset := []string{"set-option", "-gu", "update-environment"}
 	_, err := t.run.do(ctx, &call{env: spec.Env, args: chain(
 		[]string{"set-option", "-g", "update-environment", strings.Join(names, " ")},
 		newSession,
+		unset,
 	)})
 	if err != nil {
+		// The chain stops at a failed new-session, before the unset.
+		_, _ = t.run.do(context.WithoutCancel(ctx), &call{args: unset})
 		return fmt.Errorf("sessionhost: starting %s: %w", spec.Name, err)
 	}
 	return nil
