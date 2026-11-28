@@ -17,7 +17,9 @@ import (
 
 // harnessEvent matches the conversation's own event of kind for agent.
 func harnessEvent(agent string, kind string) func(*state.Event) bool {
-	return func(e *state.Event) bool { return string(e.Agent) == agent && string(e.Type) == agents.EventHarness+kind }
+	return func(e *state.Event) bool {
+		return string(e.Agent) == agent && string(e.Type) == agents.EventHarness+kind
+	}
 }
 
 // A stalled agent that shows life again is working again: shown stalled,
