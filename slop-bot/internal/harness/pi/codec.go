@@ -323,14 +323,14 @@ type disposition struct {
 	Disposition string `json:"disposition"`
 }
 
+// jscpd:ignore-start -- the Codec interface's Decode and its one shared
+// call (rpcdriver.DecodeKnown), which every JSON codec opens with.
 func (c *codec) Decode(line []byte, w *rpcdriver.Wire) ([]harness.Event, error) {
 	var r record
-	if err := json.Unmarshal(line, &r); err != nil {
+	if err := rpcdriver.DecodeKnown(line, w, &r, func() string { return r.Type }, knownRecords); err != nil {
 		return nil, err
 	}
-	if !knownRecords[r.Type] {
-		w.Unknown(r.Type)
-	}
+	// jscpd:ignore-end
 	switch r.Type {
 	case "response":
 		return c.response(&r), nil
@@ -381,11 +381,7 @@ func (c *codec) noRun(outcome harness.TurnOutcome, text string) []harness.Event 
 // decoded from its fields before the cut, so a tool's end still says
 // which tool.
 func (c *codec) Oversized(prefix []byte, w *rpcdriver.Wire) ([]harness.Event, error) {
-	b := rpcdriver.PrefixObject(prefix)
-	if b == nil {
-		return nil, nil
-	}
-	return c.Decode(b, w)
+	return rpcdriver.DecodePrefix(prefix, w, c.Decode)
 }
 
 func (c *codec) decodeMessageEnd(r *record) ([]harness.Event, error) {

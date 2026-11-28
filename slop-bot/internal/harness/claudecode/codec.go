@@ -121,11 +121,8 @@ type record struct {
 
 func (c *codec) Decode(line []byte, w *rpcdriver.Wire) ([]harness.Event, error) {
 	var r record
-	if err := json.Unmarshal(line, &r); err != nil {
+	if err := rpcdriver.DecodeKnown(line, w, &r, func() string { return r.Type }, knownRecords); err != nil {
 		return nil, err
-	}
-	if !knownRecords[r.Type] {
-		w.Unknown(r.Type)
 	}
 	var evs []harness.Event
 	// Every record of a turn means the turn is running: system/init opens
@@ -162,11 +159,7 @@ func (c *codec) Decode(line []byte, w *rpcdriver.Wire) ([]harness.Event, error) 
 // repeats the turn's last message, comes after its outcome, so a turn whose
 // result is too long still ends, and how.
 func (c *codec) Oversized(prefix []byte, w *rpcdriver.Wire) ([]harness.Event, error) {
-	b := rpcdriver.PrefixObject(prefix)
-	if b == nil {
-		return nil, nil
-	}
-	return c.Decode(b, w)
+	return rpcdriver.DecodePrefix(prefix, w, c.Decode)
 }
 
 func assistantEvents(r *record) []harness.Event {

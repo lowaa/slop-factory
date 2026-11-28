@@ -363,7 +363,8 @@ func testStopEnded(t *testing.T, s *Subject) {
 	cancel()
 	stopped := make(chan error, 1)
 	go func() { stopped <- conv.Stop(ended, false) }()
-	waitFor(ctx, t, stopped, "a Stop with an ended context to return")
+	// Its error is the driver's to choose: the stop was forced, as asked.
+	_ = waitFor(ctx, t, stopped, "a Stop with an ended context to return")
 	next(ctx, t, conv, harness.Exited)
 }
 

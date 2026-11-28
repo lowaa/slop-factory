@@ -231,6 +231,29 @@ type Oversizer interface {
 	Oversized(prefix []byte, w *Wire) ([]harness.Event, error)
 }
 
+// DecodeKnown decodes a JSON line into rec, and reports a record kind its
+// codec has never heard of (Wire.Unknown): kind reads rec's once decoded.
+func DecodeKnown(line []byte, w *Wire, rec any, kind func() string, known map[string]bool) error {
+	if err := json.Unmarshal(line, rec); err != nil {
+		return err
+	}
+	if k := kind(); !known[k] {
+		w.Unknown(k)
+	}
+	return nil
+}
+
+// DecodePrefix is an Oversizer for a codec whose records are JSON objects:
+// decode, the codec's Decode, gets the fields whole in prefix as a record
+// of their own (PrefixObject), or nothing happens when there are none.
+func DecodePrefix(prefix []byte, w *Wire, decode func([]byte, *Wire) ([]harness.Event, error)) ([]harness.Event, error) {
+	b := PrefixObject(prefix)
+	if b == nil {
+		return nil, nil
+	}
+	return decode(b, w)
+}
+
 // PrefixObject is the JSON object of the top-level fields that are whole in
 // prefix, the start of a longer line (those before the one it cuts), or nil
 // when there are none.

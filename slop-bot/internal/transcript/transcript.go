@@ -81,6 +81,15 @@ type Streamer interface {
 	NewParser() LineParser
 }
 
+// LineFunc is a LineParser for a transcript whose lines each stand alone.
+type LineFunc func(raw []byte) []Entry
+
+// Line implements LineParser.
+func (f LineFunc) Line(raw []byte) []Entry { return f(raw) }
+
+// ParseEach is Parse for a Reader whose lines each stand alone.
+func ParseEach(data []byte, line LineFunc) ([]Entry, error) { return ParseLines(line, data), nil }
+
 // ParseLines runs data's complete lines through p: a Streamer's Parse.
 func ParseLines(p LineParser, data []byte) []Entry {
 	var out []Entry

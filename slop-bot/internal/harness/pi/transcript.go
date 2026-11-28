@@ -75,15 +75,15 @@ type piBlock struct {
 // system prompt, model and thinking-level changes are settings, not
 // conversation.
 func (r *TranscriptReader) Parse(data []byte) ([]transcript.Entry, error) {
-	return transcript.ParseLines(r.NewParser(), data), nil
+	return transcript.ParseEach(data, sessionEntries)
 }
 
 // NewParser implements transcript.Streamer: each line stands alone.
-func (r *TranscriptReader) NewParser() transcript.LineParser { return lineParser{} }
+func (r *TranscriptReader) NewParser() transcript.LineParser {
+	return transcript.LineFunc(sessionEntries)
+}
 
-type lineParser struct{}
-
-func (lineParser) Line(raw []byte) []transcript.Entry {
+func sessionEntries(raw []byte) []transcript.Entry {
 	var l sessionLine
 	if json.Unmarshal(raw, &l) != nil || l.Type != "message" {
 		return nil

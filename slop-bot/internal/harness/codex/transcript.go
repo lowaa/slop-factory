@@ -82,15 +82,15 @@ type rolloutItem struct {
 // response_items show only the script that ran them), and token_count is
 // each model call's usage.
 func (r *TranscriptReader) Parse(data []byte) ([]transcript.Entry, error) {
-	return transcript.ParseLines(r.NewParser(), data), nil
+	return transcript.ParseEach(data, rolloutEntries)
 }
 
 // NewParser implements transcript.Streamer: each line stands alone.
-func (r *TranscriptReader) NewParser() transcript.LineParser { return lineParser{} }
+func (r *TranscriptReader) NewParser() transcript.LineParser {
+	return transcript.LineFunc(rolloutEntries)
+}
 
-type lineParser struct{}
-
-func (lineParser) Line(raw []byte) []transcript.Entry {
+func rolloutEntries(raw []byte) []transcript.Entry {
 	var l rolloutLine
 	if json.Unmarshal(raw, &l) != nil || l.Type != "event_msg" {
 		return nil
