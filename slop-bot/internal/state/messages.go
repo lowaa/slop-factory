@@ -149,8 +149,8 @@ type messageCols struct {
 func (r *messageCols) message() Message {
 	return Message{
 		ID: r.ID, From: Party(r.Sender), To: Party(r.Recipient), Kind: MessageKind(r.Kind), Body: r.Body,
-		CreatedAt: fromMillis(r.CreatedAt), Status: MessageStatus(r.Status), DeliveryPath: DeliveryPath(r.DeliveryPath),
-		DeliveredAt: fromMillisPtr(r.DeliveredAt), ReadAt: fromMillisPtr(r.ReadAt),
+		CreatedAt: ms.Decode(r.CreatedAt), Status: MessageStatus(r.Status), DeliveryPath: DeliveryPath(r.DeliveryPath),
+		DeliveredAt: ms.DecodePtr(r.DeliveredAt), ReadAt: ms.DecodePtr(r.ReadAt),
 	}
 }
 
@@ -177,8 +177,32 @@ type askJoinRow struct {
 	AnswerMessageID *int64 `bun:"answer_message_id"`
 }
 
+// askSelect is an ask's message joined to its extras, open ones only:
+// every list of asks starts from it.
+func askSelect(q sqlitex.Q) *bun.SelectQuery {
+	return q.NewSelect().TableExpr("messages AS m").Join("JOIN asks AS a ON a.message_id = m.id").
+		ColumnExpr("m.*").ColumnExpr("a.options, a.recommendation, a.closed_at, a.answer_message_id").
+		Where("a.closed_at IS NULL")
+}
+
+// scanAsks runs an askSelect and converts what it finds.
+func scanAsks(ctx context.Context, q *bun.SelectQuery) ([]*Ask, error) {
+	var rows []askJoinRow
+	if err := q.Order("m.id").Scan(ctx, &rows); err != nil {
+		return nil, err
+	}
+	out := make([]*Ask, len(rows))
+	for i := range rows {
+		var err error
+		if out[i], err = rows[i].ask(); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
 func (r *askJoinRow) ask() (*Ask, error) {
-	a := &Ask{Message: r.message(), Recommendation: r.Recommendation, ClosedAt: fromMillisPtr(r.ClosedAt)}
+	a := &Ask{Message: r.message(), Recommendation: r.Recommendation, ClosedAt: ms.DecodePtr(r.ClosedAt)}
 	if r.AnswerMessageID != nil {
 		a.AnswerID = *r.AnswerMessageID
 	}
@@ -201,7 +225,13 @@ func (m *Messages) Enqueue(ctx context.Context, n *NewMessage) (*Message, error)
 	if n.Kind == KindAsk || n.Kind == KindAnswer {
 		return nil, fmt.Errorf("state: an %s goes through Messages.Ask or Messages.Answer", n.Kind)
 	}
-	return m.insert(ctx, m.db, n)
+	var msg *Message
+	err := m.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
+		var err error
+		msg, err = m.insert(ctx, tx, n)
+		return err
+	})
+	return msg, err
 }
 
 // Ask queues an agent's question to the user, open until answered. An
@@ -215,7 +245,7 @@ func (m *Messages) Ask(ctx context.Context, n *NewAsk) (*Ask, error) {
 		return nil, fmt.Errorf("state: encoding ask options: %w", err)
 	}
 	var ask *Ask
-	err = m.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	err = m.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
 		if err := requireLive(ctx, tx, n.From); err != nil {
 			return err
 		}
@@ -245,13 +275,13 @@ func (m *Messages) Answer(ctx context.Context, n *NewMessage) (*Message, int64, 
 		msg      *Message
 		answered int64
 	)
-	err := m.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	err := m.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
 		var err error
 		msg, err = m.insert(ctx, tx, &NewMessage{From: n.From, To: n.To, Kind: KindAnswer, Body: n.Body})
 		if err != nil {
 			return err
 		}
-		answered, err = closeAsksOf(ctx, tx, n.To, toMillis(msg.CreatedAt), &msg.ID)
+		answered, err = closeAsksOf(ctx, tx, n.To, ms.Encode(msg.CreatedAt), &msg.ID)
 		return err
 	})
 	if err != nil {
@@ -290,9 +320,11 @@ func (m *Messages) Requeue(ctx context.Context, ids []int64) error {
 	if len(ids) == 0 {
 		return nil
 	}
-	_, err := m.db.NewUpdate().Table("messages").
-		Set("status = ?", string(StatusQueued)).Set("delivery_path = ''").Set("delivered_at = NULL").
-		Where("id IN (?)", bun.List(ids)).Where("status = ?", string(StatusDelivered)).Exec(ctx)
+	err := m.exec(ctx, func(tx *sqlitex.Tx) *bun.UpdateQuery {
+		return tx.NewUpdate().Table("messages").
+			Set("status = ?", string(StatusQueued)).Set("delivery_path = ''").Set("delivered_at = NULL").
+			Where("id IN (?)", bun.List(ids)).Where("status = ?", string(StatusDelivered))
+	})
 	if err != nil {
 		return fmt.Errorf("state: queueing messages again: %w", err)
 	}
@@ -306,8 +338,10 @@ func (m *Messages) MarkPointed(ctx context.Context, ids []int64) error {
 	if len(ids) == 0 {
 		return nil
 	}
-	_, err := m.db.NewUpdate().Table("messages").Set("delivery_path = ?", string(DeliveryPointer)).
-		Where("id IN (?)", bun.List(ids)).Where("status <> ?", string(StatusRead)).Exec(ctx)
+	err := m.exec(ctx, func(tx *sqlitex.Tx) *bun.UpdateQuery {
+		return tx.NewUpdate().Table("messages").Set("delivery_path = ?", string(DeliveryPointer)).
+			Where("id IN (?)", bun.List(ids)).Where("status <> ?", string(StatusRead))
+	})
 	if err != nil {
 		return fmt.Errorf("state: marking messages pointed at: %w", err)
 	}
@@ -328,25 +362,27 @@ func (m *Messages) Unread(ctx context.Context, to Party) ([]Message, error) {
 // DeliveryPointer, which is how it really went (the pointer is typed during
 // the send that path names).
 func (m *Messages) MarkDelivered(ctx context.Context, id int64, path DeliveryPath) error {
-	res, err := m.db.NewUpdate().Table("messages").
-		Set("status = ?", string(StatusDelivered)).
-		Set("delivery_path = CASE WHEN delivery_path = ? THEN delivery_path ELSE ? END", string(DeliveryPointer), string(path)).
-		Set("delivered_at = ?", toMillis(m.clock.Now())).
-		Where("id = ?", id).Where("status = ?", string(StatusQueued)).Exec(ctx)
-	if err != nil {
-		return fmt.Errorf("state: marking message %d delivered: %w", id, err)
-	}
-	if n, _ := res.RowsAffected(); n > 0 {
-		return nil
-	}
-	var exists bool
-	if exists, err = m.db.NewSelect().Table("messages").Where("id = ?", id).Exists(ctx); err != nil {
-		return fmt.Errorf("state: reading message %d: %w", id, err)
-	}
-	if !exists {
-		return fmt.Errorf("%w: message %d", ErrNotFound, id)
-	}
-	return fmt.Errorf("%w: message %d was already delivered", ErrConflict, id)
+	return m.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
+		res, err := tx.NewUpdate().Table("messages").
+			Set("status = ?", string(StatusDelivered)).
+			Set("delivery_path = CASE WHEN delivery_path = ? THEN delivery_path ELSE ? END", string(DeliveryPointer), string(path)).
+			Set("delivered_at = ?", ms.Encode(m.clock.Now())).
+			Where("id = ?", id).Where("status = ?", string(StatusQueued)).Exec(ctx)
+		if err != nil {
+			return fmt.Errorf("state: marking message %d delivered: %w", id, err)
+		}
+		if n, _ := res.RowsAffected(); n > 0 {
+			return nil
+		}
+		exists, err := tx.NewSelect().Table("messages").Where("id = ?", id).Exists(ctx)
+		if err != nil {
+			return fmt.Errorf("state: reading message %d: %w", id, err)
+		}
+		if !exists {
+			return fmt.Errorf("%w: message %d", ErrNotFound, id)
+		}
+		return fmt.Errorf("%w: message %d was already delivered", ErrConflict, id)
+	})
 }
 
 // MarkRead marks to's messages ids read and returns how many changed. Ids
@@ -357,17 +393,21 @@ func (m *Messages) MarkRead(ctx context.Context, to Party, ids []int64) (int64, 
 	if len(ids) == 0 {
 		return 0, nil
 	}
-	at := toMillis(m.clock.Now())
-	res, err := m.db.NewUpdate().Table("messages").
-		Set("status = ?", string(StatusRead)).Set("read_at = ?", at).
-		Set("delivered_at = coalesce(delivered_at, ?)", at).
-		Set("delivery_path = CASE WHEN delivery_path = '' THEN ? ELSE delivery_path END", string(DeliveryInbox)).
-		Where("recipient = ?", string(to)).Where("id IN (?)", bun.List(ids)).Where("status <> ?", string(StatusRead)).
-		Exec(ctx)
-	if err != nil {
-		return 0, fmt.Errorf("state: marking messages of %s read: %w", to, err)
-	}
-	n, err := res.RowsAffected()
+	at := ms.Encode(m.clock.Now())
+	var n int64
+	err := m.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
+		res, err := tx.NewUpdate().Table("messages").
+			Set("status = ?", string(StatusRead)).Set("read_at = ?", at).
+			Set("delivered_at = coalesce(delivered_at, ?)", at).
+			Set("delivery_path = CASE WHEN delivery_path = '' THEN ? ELSE delivery_path END", string(DeliveryInbox)).
+			Where("recipient = ?", string(to)).Where("id IN (?)", bun.List(ids)).Where("status <> ?", string(StatusRead)).
+			Exec(ctx)
+		if err != nil {
+			return fmt.Errorf("state: marking messages of %s read: %w", to, err)
+		}
+		n, err = res.RowsAffected()
+		return err
+	})
 	return n, err
 }
 
@@ -394,10 +434,10 @@ func (m *Messages) Log(ctx context.Context, q *LogQuery) ([]Message, error) {
 // countBetween counts the messages either of a and b sent the other since
 // since: the loop guard's back-and-forth cap. System messages, slop-bot's
 // own notices about a party, aren't the party talking, so they don't count.
-func countBetween(ctx context.Context, db bun.IDB, a, b Party, since time.Time) (int64, error) {
-	n, err := db.NewSelect().Table("messages").
+func countBetween(ctx context.Context, q sqlitex.Q, a, b Party, since time.Time) (int64, error) {
+	n, err := q.NewSelect().Table("messages").
 		Where("((sender = ? AND recipient = ?) OR (sender = ? AND recipient = ?))", string(a), string(b), string(b), string(a)).
-		Where("kind <> ?", string(KindSystem)).Where("created_at >= ?", toMillis(since)).Count(ctx)
+		Where("kind <> ?", string(KindSystem)).Where("created_at >= ?", ms.Encode(since)).Count(ctx)
 	if err != nil {
 		return 0, fmt.Errorf("state: counting messages between %s and %s: %w", a, b, err)
 	}
@@ -406,10 +446,10 @@ func countBetween(ctx context.Context, db bun.IDB, a, b Party, since time.Time) 
 
 // countSentBy counts the messages from sent since since: the loop guard's
 // per-agent send rate. System messages don't count, as in countBetween.
-func countSentBy(ctx context.Context, db bun.IDB, from Party, since time.Time) (int64, error) {
-	n, err := db.NewSelect().Table("messages").
+func countSentBy(ctx context.Context, q sqlitex.Q, from Party, since time.Time) (int64, error) {
+	n, err := q.NewSelect().Table("messages").
 		Where("sender = ?", string(from)).Where("kind <> ?", string(KindSystem)).
-		Where("created_at >= ?", toMillis(since)).Count(ctx)
+		Where("created_at >= ?", ms.Encode(since)).Count(ctx)
 	if err != nil {
 		return 0, fmt.Errorf("state: counting messages from %s: %w", from, err)
 	}
@@ -448,7 +488,7 @@ func (m *Messages) EnqueueGuarded(ctx context.Context, n *NewMessage, g *Guard) 
 		return nil, fmt.Errorf("state: an %s goes through Messages.Ask or Messages.Answer", n.Kind)
 	}
 	var msg *Message
-	err := m.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	err := m.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
 		var pair int64
 		if g.PairLimit > 0 {
 			var err error
@@ -480,33 +520,31 @@ func (m *Messages) OpenAsksFrom(ctx context.Context, agent ident.AgentID) ([]*As
 }
 
 func (m *Messages) asks(ctx context.Context, from Party) ([]*Ask, error) {
-	var rows []askJoinRow
-	q := m.db.NewSelect().TableExpr("messages AS m").Join("JOIN asks AS a ON a.message_id = m.id").
-		ColumnExpr("m.*").ColumnExpr("a.options, a.recommendation, a.closed_at, a.answer_message_id").
-		Where("a.closed_at IS NULL")
+	q := askSelect(m.db.Reader())
 	if from != "" {
 		q = q.Where("m.sender = ?", string(from))
 	}
-	if err := q.Order("m.id").Scan(ctx, &rows); err != nil {
+	out, err := scanAsks(ctx, q)
+	if err != nil {
 		return nil, fmt.Errorf("state: listing open asks: %w", err)
-	}
-	out := make([]*Ask, len(rows))
-	for i := range rows {
-		a, err := rows[i].ask()
-		if err != nil {
-			return nil, err
-		}
-		out[i] = a
 	}
 	return out, nil
 }
 
-func (m *Messages) insert(ctx context.Context, db bun.IDB, n *NewMessage) (*Message, error) {
+// exec runs one update in a write transaction of its own.
+func (m *Messages) exec(ctx context.Context, update func(tx *sqlitex.Tx) *bun.UpdateQuery) error {
+	return m.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
+		_, err := update(tx).Exec(ctx)
+		return err
+	})
+}
+
+func (m *Messages) insert(ctx context.Context, tx *sqlitex.Tx, n *NewMessage) (*Message, error) {
 	row := &messageRow{messageCols: messageCols{
 		Sender: string(n.From), Recipient: string(n.To), Kind: string(n.Kind), Body: n.Body,
-		CreatedAt: toMillis(m.clock.Now()), Status: string(StatusQueued),
+		CreatedAt: ms.Encode(m.clock.Now()), Status: string(StatusQueued),
 	}}
-	if _, err := db.NewInsert().Model(row).Exec(ctx); err != nil {
+	if _, err := tx.NewInsert().Model(row).Exec(ctx); err != nil {
 		return nil, fmt.Errorf("state: queueing %s from %s to %s: %w", n.Kind, n.From, n.To, err)
 	}
 	msg := row.message()
@@ -515,20 +553,16 @@ func (m *Messages) insert(ctx context.Context, db bun.IDB, n *NewMessage) (*Mess
 
 func (m *Messages) list(ctx context.Context, where func(*bun.SelectQuery) *bun.SelectQuery) ([]Message, error) {
 	var rows []messageRow
-	if err := m.db.NewSelect().Model(&rows).Apply(where).Scan(ctx); err != nil {
+	if err := m.db.Reader().NewSelect().Model(&rows).Apply(where).Scan(ctx); err != nil {
 		return nil, fmt.Errorf("state: listing messages: %w", err)
 	}
-	out := make([]Message, len(rows))
-	for i := range rows {
-		out[i] = rows[i].message()
-	}
-	return out, nil
+	return sqlitex.MapRows(rows, func(r *messageRow) Message { return r.message() }), nil
 }
 
 // closeAsksOf closes every open ask from, at at, answered by answerID or,
 // when nil, by nobody: its agent ended, so nobody is left to read an answer.
-func closeAsksOf(ctx context.Context, db bun.IDB, from Party, at int64, answerID *int64) (int64, error) {
-	res, err := db.NewUpdate().Table("asks").
+func closeAsksOf(ctx context.Context, q sqlitex.Q, from Party, at int64, answerID *int64) (int64, error) {
+	res, err := q.NewUpdate().Table("asks").
 		Set("closed_at = ?", at).Set("answer_message_id = ?", answerID).
 		Where("closed_at IS NULL").
 		Where("message_id IN (SELECT id FROM messages WHERE sender = ? AND kind = ?)", string(from), string(KindAsk)).

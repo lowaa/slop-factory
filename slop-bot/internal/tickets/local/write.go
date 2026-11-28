@@ -5,9 +5,8 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/uptrace/bun"
-
 	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
+	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex"
 	"github.com/lowaa/slop-factory/slop-bot/internal/tickets"
 )
 
@@ -21,7 +20,7 @@ func (s *System) Create(ctx context.Context, by ident.Principal, nt *tickets.New
 		return nil, err
 	}
 	var created *tickets.Ticket
-	err := s.write(ctx, func(ctx context.Context, tx bun.Tx) error {
+	err := s.write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
 		a, err := actorFor(ctx, tx, by)
 		if err != nil {
 			return err
@@ -45,7 +44,7 @@ func (s *System) Create(ctx context.Context, by ident.Principal, nt *tickets.New
 	return created, nil
 }
 
-func (s *System) insertTicket(ctx context.Context, tx bun.Tx, a *actor, nt *tickets.NewTicket, parent *tickets.Ticket) (int64, error) {
+func (s *System) insertTicket(ctx context.Context, tx *sqlitex.Tx, a *actor, nt *tickets.NewTicket, parent *tickets.Ticket) (int64, error) {
 	now := s.now()
 	row := &ticketRow{CreatedByAgent: a.agent, ParentID: a.ticket, CreatedAt: now, UpdatedAt: now}
 	err := row.fromTicket(&tickets.Ticket{
@@ -95,7 +94,7 @@ func (s *System) Update(ctx context.Context, by ident.Principal, id ident.Ticket
 		return nil, err
 	}
 	var updated *tickets.Ticket
-	err = s.write(ctx, func(ctx context.Context, tx bun.Tx) error {
+	err = s.write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
 		a, err := actorFor(ctx, tx, by)
 		if err != nil {
 			return err
@@ -156,7 +155,7 @@ func applyChange(cur *tickets.Ticket, change *tickets.TicketChange) *tickets.Tic
 
 // commentWithChange posts a change's comment in its write. One write is one
 // event: the change's when it changed anything, else the comment's.
-func (s *System) commentWithChange(ctx context.Context, tx bun.Tx, a *actor, id int64, body string, changed bool) error {
+func (s *System) commentWithChange(ctx context.Context, tx *sqlitex.Tx, a *actor, id int64, body string, changed bool) error {
 	if _, err := s.insertComment(ctx, tx, a, id, body); err != nil {
 		return err
 	}
@@ -168,7 +167,7 @@ func (s *System) commentWithChange(ctx context.Context, tx bun.Tx, a *actor, id 
 
 // writeChange stores next over cur and records what goes with it, and
 // reports whether it wrote. A change that changes nothing records nothing.
-func (s *System) writeChange(ctx context.Context, tx bun.Tx, a *actor, id int64, cur, next *tickets.Ticket) (bool, error) {
+func (s *System) writeChange(ctx context.Context, tx *sqlitex.Tx, a *actor, id int64, cur, next *tickets.Ticket) (bool, error) {
 	if sameEditable(cur, next) {
 		return false, nil
 	}
@@ -215,7 +214,7 @@ func (s *System) Assign(ctx context.Context, by ident.Principal, id ident.Ticket
 		return nil, err
 	}
 	var assigned *tickets.Ticket
-	err = s.write(ctx, func(ctx context.Context, tx bun.Tx) error {
+	err = s.write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
 		a, err := actorFor(ctx, tx, by)
 		if err != nil {
 			return err
@@ -251,7 +250,7 @@ func (s *System) Comment(ctx context.Context, by ident.Principal, id ident.Ticke
 		return nil, err
 	}
 	var row *commentRow
-	err = s.write(ctx, func(ctx context.Context, tx bun.Tx) error {
+	err = s.write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
 		a, err := actorFor(ctx, tx, by)
 		if err != nil {
 			return err

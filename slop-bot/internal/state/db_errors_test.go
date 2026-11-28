@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex/sqlitextest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 )
 
@@ -63,7 +64,7 @@ func TestSetStateReportsAFailedUpdate(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	f.createAgent(t, "a1", "1")
-	_, err := f.db.ExecContext(ctx, `CREATE TRIGGER no_agent_updates BEFORE UPDATE ON agents
+	err := sqlitextest.Exec(t, f.db, `CREATE TRIGGER no_agent_updates BEFORE UPDATE ON agents
 		BEGIN SELECT RAISE(ABORT, 'agent updates refused'); END`)
 	require.NoError(t, err)
 
@@ -78,7 +79,7 @@ func TestCreateReportsAFailedStateHistoryInsert(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
-	_, err := f.db.ExecContext(ctx, `CREATE TRIGGER no_history BEFORE INSERT ON agent_state_changes
+	err := sqlitextest.Exec(t, f.db, `CREATE TRIGGER no_history BEFORE INSERT ON agent_state_changes
 		BEGIN SELECT RAISE(ABORT, 'history refused'); END`)
 	require.NoError(t, err)
 
@@ -95,7 +96,7 @@ func TestAddRecoveryReportsAFailedUpdate(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	f.createAgent(t, "a1", "1")
-	_, err := f.db.ExecContext(ctx, `CREATE TRIGGER no_agent_updates BEFORE UPDATE ON agents
+	err := sqlitextest.Exec(t, f.db, `CREATE TRIGGER no_agent_updates BEFORE UPDATE ON agents
 		BEGIN SELECT RAISE(ABORT, 'agent updates refused'); END`)
 	require.NoError(t, err)
 

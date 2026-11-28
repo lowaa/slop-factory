@@ -26,6 +26,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
 	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex"
+	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex/sqlitextest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/tickets"
 	"github.com/lowaa/slop-factory/slop-bot/internal/tickets/local"
@@ -243,6 +244,14 @@ type recordingWorktrees struct {
 	beforeCreate func(ctx context.Context) error
 	// beforeCleanup, when set, runs once, before the next Cleanup.
 	beforeCleanup func()
+	// onDisk is what Scan finds.
+	onDisk []*worktree.Worktree
+}
+
+func (w *recordingWorktrees) Scan(context.Context) ([]*worktree.Worktree, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.onDisk, nil
 }
 
 func (w *recordingWorktrees) Create(ctx context.Context, ticket ident.TicketID, repos []string, primary string) ([]*worktree.Worktree, error) {
@@ -1044,14 +1053,14 @@ func (l *logBuffer) String() string {
 // a database that can't write would.
 func (f *fixture) failOn(trigger string) {
 	f.t.Helper()
-	_, err := f.stateDB.ExecContext(context.Background(), "CREATE TRIGGER inject_failure "+trigger+" BEGIN SELECT RAISE(ABORT, 'injected failure'); END")
+	err := sqlitextest.Exec(f.t, f.stateDB, "CREATE TRIGGER inject_failure "+trigger+" BEGIN SELECT RAISE(ABORT, 'injected failure'); END")
 	require.NoError(f.t, err)
 }
 
 // dropFailure removes failOn's trigger: the store writes again.
 func (f *fixture) dropFailure() {
 	f.t.Helper()
-	_, err := f.stateDB.ExecContext(context.Background(), "DROP TRIGGER inject_failure")
+	err := sqlitextest.Exec(f.t, f.stateDB, "DROP TRIGGER inject_failure")
 	require.NoError(f.t, err)
 }
 

@@ -19,34 +19,20 @@ import (
 // Sentinels for the failures callers branch on. Match them with errors.Is; the
 // *Error carrying one still has git's own message.
 var (
-	ErrGitNotFound     = errors.New("git binary not found")
-	ErrNotARepo        = errors.New("not a git repository")
-	ErrBranchExists    = errors.New("branch already exists")
-	ErrPathExists      = errors.New("path already exists")
-	ErrUnknownRevision = errors.New("unknown revision")
-	ErrDirtyWorktree   = errors.New("worktree has modified or untracked files")
-	ErrNotAWorktree    = errors.New("not a working tree")
-	ErrNoSuchSection   = errors.New("no such config section")
+	ErrGitNotFound   = errors.New("git binary not found")
+	ErrNotARepo      = errors.New("not a git repository")
+	ErrBranchExists  = errors.New("branch already exists")
+	ErrNoSuchSection = errors.New("no such config section")
 )
 
-// stderrKinds maps git's messages (under LC_ALL=C) to sentinels. Order
-// matters: the first match wins, and "a branch named ... already exists"
-// would otherwise read as ErrPathExists.
+// stderrKinds maps git's messages (under LC_ALL=C) to sentinels.
 var stderrKinds = []struct {
 	needle string
 	kind   error
 }{
 	{"not a git repository", ErrNotARepo},
 	{"a branch named", ErrBranchExists},
-	{"contains modified or untracked files", ErrDirtyWorktree},
-	{"is not a working tree", ErrNotAWorktree},
 	{"no such section", ErrNoSuchSection},
-	{"already exists", ErrPathExists},
-	{"unknown revision", ErrUnknownRevision},
-	{"invalid reference", ErrUnknownRevision},
-	{"bad revision", ErrUnknownRevision},
-	{"not a valid object name", ErrUnknownRevision},
-	{"needed a single revision", ErrUnknownRevision},
 }
 
 // Error is a git command that ran and failed.
@@ -237,11 +223,22 @@ func (g *Git) Run(ctx context.Context, dir string, args ...string) (string, erro
 	}
 }
 
+// classify maps git's own complaint to a sentinel. It reads only the lines
+// git itself writes for a failure, "fatal: " and "error: ": stderr also
+// carries whatever hooks and filters print, which can say anything.
 func classify(stderr string) error {
-	s := strings.ToLower(stderr)
-	for _, k := range stderrKinds {
-		if strings.Contains(s, k.needle) {
-			return k.kind
+	for _, line := range strings.Split(stderr, "\n") {
+		msg, ok := strings.CutPrefix(line, "fatal: ")
+		if !ok {
+			if msg, ok = strings.CutPrefix(line, "error: "); !ok {
+				continue
+			}
+		}
+		msg = strings.ToLower(msg)
+		for _, k := range stderrKinds {
+			if strings.Contains(msg, k.needle) {
+				return k.kind
+			}
 		}
 	}
 	return nil

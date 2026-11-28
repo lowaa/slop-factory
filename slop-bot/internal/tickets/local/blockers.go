@@ -2,13 +2,10 @@ package local
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 	"fmt"
 
-	"github.com/uptrace/bun"
-
 	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
+	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex"
 	"github.com/lowaa/slop-factory/slop-bot/internal/tickets"
 )
 
@@ -26,7 +23,7 @@ func (s *System) RemoveBlocker(ctx context.Context, by ident.Principal, ticket, 
 	return s.editBlockers(ctx, by, ticket, blocker, s.removeBlocker)
 }
 
-type edgeEdit func(ctx context.Context, tx bun.Tx, a *actor, ticket, blocker int64) (bool, error)
+type edgeEdit func(ctx context.Context, tx *sqlitex.Tx, a *actor, ticket, blocker int64) (bool, error)
 
 // editBlockers is the frame both edits share: the permission check and the
 // edit in one transaction, and the ticket as the edit left it.
@@ -40,7 +37,7 @@ func (s *System) editBlockers(ctx context.Context, by ident.Principal, ticket, b
 		return nil, err
 	}
 	change := &tickets.BlockerChange{}
-	err = s.write(ctx, func(ctx context.Context, tx bun.Tx) error {
+	err = s.write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
 		a, err := actorFor(ctx, tx, by)
 		if err != nil {
 			return err
@@ -71,7 +68,7 @@ func (s *System) editBlockers(ctx context.Context, by ident.Principal, ticket, b
 // The check is sound only because nothing else can insert an edge between
 // it and the insert: the caller's transaction holds SQLite's write lock.
 // Two opposite edges added at once would each look acyclic alone.
-func (s *System) addBlocker(ctx context.Context, tx bun.Tx, a *actor, ticket, blocker int64) (bool, error) {
+func (s *System) addBlocker(ctx context.Context, tx *sqlitex.Tx, a *actor, ticket, blocker int64) (bool, error) {
 	// Read first so a missing blocker is named on its own: the foreign key
 	// can only say that one of the two ends is missing.
 	b, err := loadTicket(ctx, tx, blocker, false)
@@ -106,14 +103,14 @@ func (s *System) addBlocker(ctx context.Context, tx bun.Tx, a *actor, ticket, bl
 }
 
 // removeBlocker deletes the edge, if there is one and by may remove it.
-func (s *System) removeBlocker(ctx context.Context, tx bun.Tx, a *actor, ticket, blocker int64) (bool, error) {
+func (s *System) removeBlocker(ctx context.Context, tx *sqlitex.Tx, a *actor, ticket, blocker int64) (bool, error) {
 	edge := &blockerRow{}
-	err := tx.NewSelect().Model(edge).Where("ticket_id = ? AND blocker_id = ?", ticket, blocker).Scan(ctx)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	}
+	found, err := sqlitex.ScanOne(ctx, tx.NewSelect().Model(edge).Where("ticket_id = ? AND blocker_id = ?", ticket, blocker))
 	if err != nil {
 		return false, fmt.Errorf("local: reading blocker: %w", err)
+	}
+	if !found {
+		return false, nil
 	}
 	if err := tickets.CheckBlockerRemoval(a.by, principalOf(edge.AddedByAgent, edge.AddedByTicket)); err != nil {
 		return false, err
@@ -140,7 +137,7 @@ func (s *System) removeBlocker(ctx context.Context, tx bun.Tx, a *actor, ticket,
 // blockerFinishedOrReopened tells every ticket waiting on blocker that its
 // open blockers changed, and those it was the last open one of that they
 // are unblocked.
-func (s *System) blockerFinishedOrReopened(ctx context.Context, tx bun.Tx, a *actor, blocker int64) error {
+func (s *System) blockerFinishedOrReopened(ctx context.Context, tx *sqlitex.Tx, a *actor, blocker int64) error {
 	var waiting []int64
 	err := tx.NewSelect().Model((*blockerRow)(nil)).Column("ticket_id").
 		Where("blocker_id = ?", blocker).Order("ticket_id").Scan(ctx, &waiting)
@@ -160,7 +157,7 @@ func (s *System) blockerFinishedOrReopened(ctx context.Context, tx bun.Tx, a *ac
 
 // unblockedIfClear sends EventUnblocked for a live ticket with no open
 // blockers left.
-func (s *System) unblockedIfClear(ctx context.Context, tx bun.Tx, a *actor, ticket int64) error {
+func (s *System) unblockedIfClear(ctx context.Context, tx *sqlitex.Tx, a *actor, ticket int64) error {
 	t, err := loadTicket(ctx, tx, ticket, false)
 	if err != nil {
 		return err
@@ -172,7 +169,7 @@ func (s *System) unblockedIfClear(ctx context.Context, tx bun.Tx, a *actor, tick
 }
 
 // waitsOnTransitively reports whether from waits on to, directly or not.
-func waitsOnTransitively(ctx context.Context, tx bun.IDB, from, to int64) (bool, error) {
+func waitsOnTransitively(ctx context.Context, tx sqlitex.Q, from, to int64) (bool, error) {
 	var found bool
 	err := tx.NewRaw(`
 		WITH RECURSIVE reachable(id) AS (

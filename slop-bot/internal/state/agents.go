@@ -38,6 +38,17 @@ const (
 // may resume a harness that died.
 func (s AgentState) Ends() bool { return s == StateDone || s == StateReleased }
 
+// Valid reports whether s is one of the states above.
+func (s AgentState) Valid() bool {
+	switch s {
+	case StateStarting, StateRefining, StateWorking, StateIdle, StateWaitingUser, StateDiscussion,
+		StateWaitingMerge, StateAttached, StateReleased, StateDone, StateStalled, StateExited, StateCrashed:
+		return true
+	default:
+		return false
+	}
+}
+
 // Mode is how the agent's harness is being driven.
 type Mode string
 
@@ -143,8 +154,13 @@ type Transition struct {
 	To     AgentState
 	Reason string
 	// GivenUp marks a move to released as slop-bot giving up on the agent,
-	// not a person taking its ticket over (see ReleasedForTicket).
+	// not a person taking its ticket over (see ReleasedForTicket). A move to
+	// any other state ignores it.
 	GivenUp bool
+	// Event, when set, is appended to the event log in the transaction that
+	// makes the change, and only if it does: a follower never sees a state
+	// change that didn't happen, or misses one that did.
+	Event *NewEvent
 }
 
 // StateChange is one entry in an agent's state history.
@@ -216,19 +232,19 @@ func (r *agentRow) agent() *Agent {
 		TUISession:      r.TUISession,
 		Pool:            Pool(r.Pool),
 		State:           AgentState(r.State),
-		StateSince:      fromMillis(r.StateSince),
+		StateSince:      ms.Decode(r.StateSince),
 		ProgressNote:    r.ProgressNote,
 		Nudges:          r.NudgeCount,
 		Declared:        r.Declared,
 		DeclaredSummary: r.DeclaredSum,
 		BlockedTold:     r.BlockedTold,
 		Recoveries:      r.Recoveries,
-		CreatedAt:       fromMillis(r.CreatedAt),
-		EndedAt:         fromMillisPtr(r.EndedAt),
-		ParkedAt:        fromMillisPtr(r.ParkedAt),
+		CreatedAt:       ms.Decode(r.CreatedAt),
+		EndedAt:         ms.DecodePtr(r.EndedAt),
+		ParkedAt:        ms.DecodePtr(r.ParkedAt),
 	}
 	if r.LeaseExpiresAt != nil {
-		a.Lease = &Lease{Holder: r.LeaseHolder, ExpiresAt: fromMillis(*r.LeaseExpiresAt)}
+		a.Lease = &Lease{Holder: r.LeaseHolder, ExpiresAt: ms.Decode(*r.LeaseExpiresAt)}
 	}
 	return a
 }
@@ -256,27 +272,28 @@ type stateChangeRow struct {
 
 // Agents is the agents table, with its worktrees and state history.
 type Agents struct {
-	db    *sqlitex.DB
-	clock clock.Clock
+	db     *sqlitex.DB
+	clock  clock.Clock
+	events *Events
 }
 
 // Create records a new agent, its worktrees and its first state change in
 // one transaction. A ticket that already has a live agent, a taken id, or a
 // reused token hash is ErrConflict.
 func (a *Agents) Create(ctx context.Context, n *NewAgent) (*Agent, error) {
-	if n.State.Ends() {
-		return nil, fmt.Errorf("state: an agent can't start in %s", n.State)
+	if n.State.Ends() || !n.State.Valid() {
+		return nil, fmt.Errorf("%w: an agent can't start in %q", ErrInvalidTransition, n.State)
 	}
 	at := now(a.clock)
 	row := &agentRow{
 		ID: string(n.ID), TicketID: string(n.Ticket),
 		Harness: n.Harness, Driver: n.Driver, Model: n.Model, Effort: n.Effort,
 		Mode: string(ModeProgrammatic), TUISession: n.TUISession,
-		Pool: string(n.Pool), State: string(n.State), StateSince: toMillis(at),
-		TokenHash: n.TokenHash, CreatedAt: toMillis(at), BlockedTold: n.BlockedTold,
+		Pool: string(n.Pool), State: string(n.State), StateSince: ms.Encode(at),
+		TokenHash: n.TokenHash, CreatedAt: ms.Encode(at), BlockedTold: n.BlockedTold,
 	}
 	var created *Agent
-	err := a.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	err := a.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
 		if _, err := tx.NewInsert().Model(row).Exec(ctx); err != nil {
 			if sqlitex.IsUniqueViolation(err) {
 				return fmt.Errorf("%w: creating agent %s for ticket %s: %w", ErrConflict, n.ID, n.Ticket, err)
@@ -308,14 +325,14 @@ func (a *Agents) Create(ctx context.Context, n *NewAgent) (*Agent, error) {
 
 // Get returns the agent with id, ended or not.
 func (a *Agents) Get(ctx context.Context, id ident.AgentID) (*Agent, error) {
-	return a.one(ctx, a.db, func(q *bun.SelectQuery) *bun.SelectQuery { return q.Where("id = ?", string(id)) })
+	return a.readOne(ctx, func(q *bun.SelectQuery) *bun.SelectQuery { return q.Where("id = ?", string(id)) })
 }
 
 // AgentForTokenHash returns who holds the token whose control.HashToken is
 // hash: socket auth (control.TokenResolver). Only a live agent's token
 // identifies anyone; an ended agent's is ErrNotFound.
 func (a *Agents) AgentForTokenHash(ctx context.Context, hash string) (ident.Principal, error) {
-	ag, err := a.one(ctx, a.db, func(q *bun.SelectQuery) *bun.SelectQuery {
+	ag, err := a.readOne(ctx, func(q *bun.SelectQuery) *bun.SelectQuery {
 		return q.Where("token_hash = ?", hash).Where("ended_at IS NULL")
 	})
 	if err != nil {
@@ -326,7 +343,7 @@ func (a *Agents) AgentForTokenHash(ctx context.Context, hash string) (ident.Prin
 
 // LiveForTicket returns the ticket's live agent.
 func (a *Agents) LiveForTicket(ctx context.Context, ticket ident.TicketID) (*Agent, error) {
-	return a.one(ctx, a.db, func(q *bun.SelectQuery) *bun.SelectQuery {
+	return a.readOne(ctx, func(q *bun.SelectQuery) *bun.SelectQuery {
 		return q.Where("ticket_id = ?", string(ticket)).Where("ended_at IS NULL")
 	})
 }
@@ -337,7 +354,7 @@ func (a *Agents) LiveForTicket(ctx context.Context, ticket ident.TicketID) (*Age
 // An agent slop-bot gave up on doesn't count: its ticket is the user's to
 // requeue.
 func (a *Agents) ReleasedForTicket(ctx context.Context, ticket ident.TicketID) (bool, error) {
-	n, err := a.db.NewSelect().Table("agents").
+	n, err := a.db.Reader().NewSelect().Table("agents").
 		Where("ticket_id = ?", string(ticket)).Where("state = ?", string(StateReleased)).Where("given_up = 0").Count(ctx)
 	if err != nil {
 		return false, fmt.Errorf("state: checking ticket %s for a released agent: %w", ticket, err)
@@ -348,7 +365,7 @@ func (a *Agents) ReleasedForTicket(ctx context.Context, ticket ident.TicketID) (
 // LatestForTicket returns the ticket's newest agent, live or ended: whose
 // transcript a ticket's id names, and whether the ticket was ever started.
 func (a *Agents) LatestForTicket(ctx context.Context, ticket ident.TicketID) (*Agent, error) {
-	return a.one(ctx, a.db, func(q *bun.SelectQuery) *bun.SelectQuery {
+	return a.readOne(ctx, func(q *bun.SelectQuery) *bun.SelectQuery {
 		// rowid breaks a tie between agents created in the same millisecond.
 		return q.Where("ticket_id = ?", string(ticket)).OrderExpr("created_at DESC, rowid DESC")
 	})
@@ -357,48 +374,43 @@ func (a *Agents) LatestForTicket(ctx context.Context, ticket ident.TicketID) (*A
 // ListLive returns every agent that hasn't ended, oldest first: the ones the
 // daemon takes on at start (resumed, or left parked).
 func (a *Agents) ListLive(ctx context.Context) ([]*Agent, error) {
-	var rows []agentRow
-	if err := a.db.NewSelect().Model(&rows).Where("ended_at IS NULL").Order("created_at", "id").Scan(ctx); err != nil {
-		return nil, fmt.Errorf("state: listing live agents: %w", err)
-	}
-	return a.withWorktrees(ctx, a.db, rows)
+	return a.readMany(ctx, "listing live agents", func(q *bun.SelectQuery) *bun.SelectQuery {
+		return q.Where("ended_at IS NULL").Order("created_at", "id")
+	})
 }
 
 // WithWorktrees returns every agent, live or ended, that still has a
 // worktree recorded, oldest first: an ended agent's are those its cleanup
 // kept.
 func (a *Agents) WithWorktrees(ctx context.Context) ([]*Agent, error) {
-	var rows []agentRow
-	err := a.db.NewSelect().Model(&rows).
-		Where("EXISTS (SELECT 1 FROM agent_worktrees w WHERE w.agent_id = agent_row.id)").
-		// rowid breaks a tie between agents created in the same millisecond.
-		OrderExpr("created_at, rowid").Scan(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("state: listing agents with worktrees: %w", err)
-	}
-	return a.withWorktrees(ctx, a.db, rows)
+	return a.readMany(ctx, "listing agents with worktrees", func(q *bun.SelectQuery) *bun.SelectQuery {
+		return q.Where("EXISTS (SELECT 1 FROM agent_worktrees w WHERE w.agent_id = agent_row.id)").
+			// rowid breaks a tie between agents created in the same millisecond.
+			OrderExpr("created_at, rowid")
+	})
 }
 
 // ExpiredLeases returns the attached agents whose lease expired at or
 // before at, for the daemon to hand back.
 func (a *Agents) ExpiredLeases(ctx context.Context, at time.Time) ([]*Agent, error) {
-	var rows []agentRow
-	err := a.db.NewSelect().Model(&rows).
-		Where("mode = ?", string(ModeAttached)).Where("lease_expires_at <= ?", toMillis(at)).
-		Order("lease_expires_at", "id").Scan(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("state: listing expired leases: %w", err)
-	}
-	return a.withWorktrees(ctx, a.db, rows)
+	return a.readMany(ctx, "listing expired leases", func(q *bun.SelectQuery) *bun.SelectQuery {
+		return q.Where("mode = ?", string(ModeAttached)).Where("lease_expires_at <= ?", ms.Encode(at)).
+			Order("lease_expires_at", "id")
+	})
 }
 
-// SetState moves an agent to t.To and appends the change to its history, in
-// one transaction. It reports false, writing nothing, when the agent is
-// already in t.To, so StateSince keeps meaning "in this state since". An
-// ended agent is ErrEnded; a t.From that doesn't match is ErrConflict.
+// SetState moves an agent to t.To and appends the change to its history
+// (and t.Event to the event log), in one transaction. It reports false,
+// writing nothing, when the agent is already in t.To, so StateSince keeps
+// meaning "in this state since". An ended agent is ErrEnded; a t.From that
+// doesn't match is ErrConflict; an unknown t.To is ErrInvalidTransition. Ending an agent unparks it: an ended
+// agent has no process to free.
 func (a *Agents) SetState(ctx context.Context, t *Transition) (bool, error) {
+	if err := t.check(); err != nil {
+		return false, err
+	}
 	changed := false
-	err := a.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	err := a.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
 		var cur agentRow
 		if err := tx.NewSelect().Model(&cur).Column("state", "ended_at").Where("id = ?", string(t.Agent)).Scan(ctx); err != nil {
 			return notFound(err, "agent %s", t.Agent)
@@ -411,47 +423,72 @@ func (a *Agents) SetState(ctx context.Context, t *Transition) (bool, error) {
 		case AgentState(cur.State) == t.To:
 			return nil
 		}
-		at := toMillis(now(a.clock))
-		q := tx.NewUpdate().Table("agents").Set("state = ?", string(t.To)).Set("state_since = ?", at).Where("id = ?", string(t.Agent))
-		if t.To.Ends() {
-			q = q.Set("ended_at = ?", at)
-		}
-		if t.GivenUp && t.To == StateReleased {
-			q = q.Set("given_up = 1")
-		}
-		if _, err := q.Exec(ctx); err != nil {
-			return fmt.Errorf("state: setting agent %s to %s: %w", t.Agent, t.To, err)
-		}
-		if t.To.Ends() {
-			if _, err := closeAsksOf(ctx, tx, AgentParty(t.Agent), at, nil); err != nil {
-				return err
-			}
-		}
-		if err := insertStateChange(ctx, tx, &stateChangeRow{
-			AgentID: string(t.Agent), FromState: &cur.State, ToState: string(t.To), Reason: t.Reason, At: at,
-		}); err != nil {
+		if err := a.move(ctx, tx, t, AgentState(cur.State)); err != nil {
 			return err
 		}
 		changed = true
 		return nil
 	})
-	return changed, err
+	// A commit that fails after move undoes it too.
+	return changed && err == nil, err
+}
+
+// check refuses a transition no agent can make, whatever its state.
+func (t *Transition) check() error {
+	if !t.To.Valid() {
+		return fmt.Errorf("%w: %q isn't a state", ErrInvalidTransition, t.To)
+	}
+	return nil
+}
+
+// move writes t, from from, and what goes with it: an ending closes the
+// agent's asks and unparks it, and the history and t.Event are appended.
+func (a *Agents) move(ctx context.Context, tx *sqlitex.Tx, t *Transition, from AgentState) error {
+	at := ms.Encode(now(a.clock))
+	q := tx.NewUpdate().Table("agents").Set("state = ?", string(t.To)).Set("state_since = ?", at).Where("id = ?", string(t.Agent))
+	if t.To.Ends() {
+		q = q.Set("ended_at = ?", at).Set("parked_at = NULL")
+	}
+	if t.GivenUp && t.To == StateReleased {
+		q = q.Set("given_up = 1")
+	}
+	if _, err := q.Exec(ctx); err != nil {
+		return fmt.Errorf("state: setting agent %s to %s: %w", t.Agent, t.To, err)
+	}
+	if t.To.Ends() {
+		if _, err := closeAsksOf(ctx, tx, AgentParty(t.Agent), at, nil); err != nil {
+			return err
+		}
+	}
+	prev := string(from)
+	if err := insertStateChange(ctx, tx, &stateChangeRow{
+		AgentID: string(t.Agent), FromState: &prev, ToState: string(t.To), Reason: t.Reason, At: at,
+	}); err != nil {
+		return err
+	}
+	if t.Event != nil {
+		if _, err := a.events.appendTx(ctx, tx, t.Event); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // History returns an agent's state changes, oldest first.
 func (a *Agents) History(ctx context.Context, id ident.AgentID) ([]StateChange, error) {
 	var rows []stateChangeRow
-	if err := a.db.NewSelect().Model(&rows).Where("agent_id = ?", string(id)).Order("id").Scan(ctx); err != nil {
+	if err := a.db.Reader().NewSelect().Model(&rows).Where("agent_id = ?", string(id)).Order("id").Scan(ctx); err != nil {
 		return nil, fmt.Errorf("state: reading history of agent %s: %w", id, err)
 	}
-	out := make([]StateChange, len(rows))
-	for i, r := range rows {
-		out[i] = StateChange{ID: r.ID, Agent: id, To: AgentState(r.ToState), Reason: r.Reason, At: fromMillis(r.At)}
-		if r.FromState != nil {
-			out[i].From = AgentState(*r.FromState)
-		}
+	return sqlitex.MapRows(rows, (*stateChangeRow).change), nil
+}
+
+func (r *stateChangeRow) change() StateChange {
+	c := StateChange{ID: r.ID, Agent: ident.AgentID(r.AgentID), To: AgentState(r.ToState), Reason: r.Reason, At: ms.Decode(r.At)}
+	if r.FromState != nil {
+		c.From = AgentState(*r.FromState)
 	}
-	return out, nil
+	return c
 }
 
 // SetConversation records the harness's conversation id and the cwd it
@@ -483,8 +520,8 @@ func (a *Agents) SetDeclared(ctx context.Context, id ident.AgentID, declared, su
 func (a *Agents) SetParked(ctx context.Context, id ident.AgentID, parked bool) error {
 	var at *int64
 	if parked {
-		ms := toMillis(a.clock.Now())
-		at = &ms
+		n := ms.Encode(a.clock.Now())
+		at = &n
 	}
 	return a.updateLive(ctx, id, func(q *bun.UpdateQuery) *bun.UpdateQuery {
 		return q.Set("parked_at = ?", at)
@@ -501,13 +538,7 @@ func (a *Agents) SetProgressNote(ctx context.Context, id ident.AgentID, note str
 // AddNudge counts one more nudge and returns the new count, so the caller
 // can tell when the agent has had enough to be called stalled.
 func (a *Agents) AddNudge(ctx context.Context, id ident.AgentID) (int, error) {
-	var n int
-	err := a.db.NewRaw(
-		"UPDATE agents SET nudge_count = nudge_count + 1 WHERE id = ? AND ended_at IS NULL RETURNING nudge_count",
-		string(id)).Scan(ctx, &n)
-	if errors.Is(err, sql.ErrNoRows) {
-		return 0, a.missingOrEnded(ctx, id)
-	}
+	n, err := a.bump(ctx, id, "nudge_count")
 	if err != nil {
 		return 0, fmt.Errorf("state: nudging agent %s: %w", id, err)
 	}
@@ -532,17 +563,25 @@ func (a *Agents) SetBlockedTold(ctx context.Context, id ident.AgentID, blocked b
 // AddRecovery counts one more resume after the harness died and returns the
 // new count, so the caller can give up on an agent that keeps dying.
 func (a *Agents) AddRecovery(ctx context.Context, id ident.AgentID) (int, error) {
-	var n int
-	err := a.db.NewRaw(
-		"UPDATE agents SET recoveries = recoveries + 1 WHERE id = ? AND ended_at IS NULL RETURNING recoveries",
-		string(id)).Scan(ctx, &n)
-	if errors.Is(err, sql.ErrNoRows) {
-		return 0, a.missingOrEnded(ctx, id)
-	}
+	n, err := a.bump(ctx, id, "recoveries")
 	if err != nil {
 		return 0, fmt.Errorf("state: counting a recovery of agent %s: %w", id, err)
 	}
 	return n, nil
+}
+
+// bump adds one to a live agent's counter column and returns the new value.
+func (a *Agents) bump(ctx context.Context, id ident.AgentID, column string) (int, error) {
+	var n int
+	err := a.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
+		found, err := sqlitex.ScanOne(ctx, tx.NewUpdate().Table("agents").Set("? = ? + 1", bun.Ident(column), bun.Ident(column)).
+			Where("id = ?", string(id)).Where("ended_at IS NULL").Returning("?", bun.Ident(column)), &n)
+		if err != nil || found {
+			return err
+		}
+		return requireLive(ctx, tx, id)
+	})
+	return n, err
 }
 
 // ResetRecoveries zeroes the recovery count, once the agent finishes a turn.
@@ -555,7 +594,7 @@ func (a *Agents) ResetRecoveries(ctx context.Context, id ident.AgentID) error {
 // AddWorktree records one more worktree for a live agent. A repo or path it
 // already has, or a second primary, is ErrConflict.
 func (a *Agents) AddWorktree(ctx context.Context, id ident.AgentID, w *Worktree) error {
-	return a.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	return a.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
 		if err := requireLive(ctx, tx, id); err != nil {
 			return err
 		}
@@ -567,19 +606,21 @@ func (a *Agents) AddWorktree(ctx context.Context, id ident.AgentID, w *Worktree)
 // on ended agents too, since cleanup runs after the ticket ends, and an
 // ended agent's row is pruned only once it has no worktrees left.
 func (a *Agents) RemoveWorktree(ctx context.Context, id ident.AgentID, repo string) error {
-	res, err := a.db.NewDelete().Model((*worktreeRow)(nil)).
-		Where("agent_id = ?", string(id)).Where("repo = ?", repo).Exec(ctx)
-	if err != nil {
-		return fmt.Errorf("state: removing worktree %s of agent %s: %w", repo, id, err)
-	}
-	return requireRow(res, "worktree %s of agent %s", repo, id)
+	return a.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
+		res, err := tx.NewDelete().Model((*worktreeRow)(nil)).
+			Where("agent_id = ?", string(id)).Where("repo = ?", repo).Exec(ctx)
+		if err != nil {
+			return fmt.Errorf("state: removing worktree %s of agent %s: %w", repo, id, err)
+		}
+		return requireRow(res, "worktree %s of agent %s", repo, id)
+	})
 }
 
 // AcquireLease attaches the agent for l.Holder. It is refused with a
 // *LeaseHeldError while another holder's lease is unexpired; an expired one
 // is taken over, and the same holder acquiring again just extends it.
 func (a *Agents) AcquireLease(ctx context.Context, id ident.AgentID, l *Lease) error {
-	return a.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	return a.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
 		var cur agentRow
 		if err := tx.NewSelect().Model(&cur).Column("lease_holder", "lease_expires_at", "ended_at").
 			Where("id = ?", string(id)).Scan(ctx); err != nil {
@@ -588,13 +629,13 @@ func (a *Agents) AcquireLease(ctx context.Context, id ident.AgentID, l *Lease) e
 		if cur.EndedAt != nil {
 			return fmt.Errorf("%w: agent %s", ErrEnded, id)
 		}
-		held := cur.LeaseExpiresAt != nil && *cur.LeaseExpiresAt > toMillis(a.clock.Now())
+		held := cur.LeaseExpiresAt != nil && *cur.LeaseExpiresAt > ms.Encode(a.clock.Now())
 		if held && cur.LeaseHolder != l.Holder {
-			return &LeaseHeldError{Holder: cur.LeaseHolder, ExpiresAt: fromMillis(*cur.LeaseExpiresAt)}
+			return &LeaseHeldError{Holder: cur.LeaseHolder, ExpiresAt: ms.Decode(*cur.LeaseExpiresAt)}
 		}
 		_, err := tx.NewUpdate().Table("agents").
 			Set("mode = ?", string(ModeAttached)).Set("lease_holder = ?", l.Holder).
-			Set("lease_expires_at = ?", toMillis(l.ExpiresAt)).Where("id = ?", string(id)).Exec(ctx)
+			Set("lease_expires_at = ?", ms.Encode(l.ExpiresAt)).Where("id = ?", string(id)).Exec(ctx)
 		if err != nil {
 			return fmt.Errorf("state: attaching agent %s: %w", id, err)
 		}
@@ -611,20 +652,22 @@ func (a *Agents) AcquireLease(ctx context.Context, id ident.AgentID, l *Lease) e
 // a sweep acting on an older read loses to it. An ended agent is ErrEnded,
 // so the heartbeat learns it ended.
 func (a *Agents) RenewLease(ctx context.Context, id ident.AgentID, l *Lease) error {
-	res, err := a.db.NewUpdate().Table("agents").Set("lease_expires_at = ?", toMillis(l.ExpiresAt)).
-		Where("id = ?", string(id)).Where("ended_at IS NULL").
-		Where("mode = ?", string(ModeAttached)).Where("lease_holder = ?", l.Holder).
-		Exec(ctx)
-	if err != nil {
-		return fmt.Errorf("state: renewing lease on agent %s: %w", id, err)
-	}
-	if n, _ := res.RowsAffected(); n > 0 {
-		return nil
-	}
-	if err := a.missingOrEnded(ctx, id); err != nil {
-		return err
-	}
-	return fmt.Errorf("%w: %s holds no lease on agent %s", ErrConflict, l.Holder, id)
+	return a.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
+		res, err := tx.NewUpdate().Table("agents").Set("lease_expires_at = ?", ms.Encode(l.ExpiresAt)).
+			Where("id = ?", string(id)).Where("ended_at IS NULL").
+			Where("mode = ?", string(ModeAttached)).Where("lease_holder = ?", l.Holder).
+			Exec(ctx)
+		if err != nil {
+			return fmt.Errorf("state: renewing lease on agent %s: %w", id, err)
+		}
+		if n, _ := res.RowsAffected(); n > 0 {
+			return nil
+		}
+		if err := requireLive(ctx, tx, id); err != nil {
+			return err
+		}
+		return fmt.Errorf("%w: %s holds no lease on agent %s", ErrConflict, l.Holder, id)
+	})
 }
 
 // ReleaseLease hands the agent back to programmatic mode, if holder holds
@@ -643,28 +686,69 @@ func (a *Agents) ReleaseExpiredLease(ctx context.Context, id ident.AgentID, hold
 }
 
 func (a *Agents) release(ctx context.Context, id ident.AgentID, holder string, expiredAt *time.Time) error {
-	q := a.db.NewUpdate().Table("agents").
-		Set("mode = ?", string(ModeProgrammatic)).Set("lease_holder = ''").Set("lease_expires_at = NULL").
-		Where("id = ?", string(id)).Where("mode = ?", string(ModeAttached)).Where("lease_holder = ?", holder)
-	if expiredAt != nil {
-		q = q.Where("lease_expires_at <= ?", toMillis(*expiredAt))
-	}
-	res, err := q.Exec(ctx)
-	if err != nil {
-		return fmt.Errorf("state: releasing lease on agent %s: %w", id, err)
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return fmt.Errorf("%w: %s holds no releasable lease on agent %s", ErrConflict, holder, id)
-	}
-	return nil
+	return a.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
+		q := tx.NewUpdate().Table("agents").
+			Set("mode = ?", string(ModeProgrammatic)).Set("lease_holder = ''").Set("lease_expires_at = NULL").
+			Where("id = ?", string(id)).Where("mode = ?", string(ModeAttached)).Where("lease_holder = ?", holder)
+		if expiredAt != nil {
+			q = q.Where("lease_expires_at <= ?", ms.Encode(*expiredAt))
+		}
+		res, err := q.Exec(ctx)
+		if err != nil {
+			return fmt.Errorf("state: releasing lease on agent %s: %w", id, err)
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return fmt.Errorf("%w: %s holds no releasable lease on agent %s", ErrConflict, holder, id)
+		}
+		return nil
+	})
 }
 
-func (a *Agents) one(ctx context.Context, db bun.IDB, where func(*bun.SelectQuery) *bun.SelectQuery) (*Agent, error) {
+// readOne is one in a read transaction of its own, so the agent and its
+// worktrees come from one state of the database.
+func (a *Agents) readOne(ctx context.Context, where func(*bun.SelectQuery) *bun.SelectQuery) (*Agent, error) {
+	var (
+		ag *Agent
+		// inner is one's own error, already saying what failed.
+		inner error
+	)
+	err := a.db.Read(ctx, func(ctx context.Context, q sqlitex.Q) error {
+		ag, inner = a.one(ctx, q, where)
+		return inner
+	})
+	if err != nil && inner == nil {
+		// The read transaction itself failed to begin or end.
+		return nil, fmt.Errorf("state: reading an agent: %w", err)
+	}
+	return ag, err
+}
+
+// readMany lists the agents where selects, with their worktrees, in one
+// read transaction.
+func (a *Agents) readMany(ctx context.Context, what string, where func(*bun.SelectQuery) *bun.SelectQuery) ([]*Agent, error) {
+	var out []*Agent
+	err := a.db.Read(ctx, func(ctx context.Context, q sqlitex.Q) error {
+		var rows []agentRow
+		if err := q.NewSelect().Model(&rows).Apply(where).Scan(ctx); err != nil {
+			return err
+		}
+		var err error
+		out, err = withWorktrees(ctx, q, rows)
+		return err
+	})
+	if err != nil {
+		// Here, not in the transaction: beginning it can fail too.
+		return nil, fmt.Errorf("state: %s: %w", what, err)
+	}
+	return out, nil
+}
+
+func (a *Agents) one(ctx context.Context, q sqlitex.Q, where func(*bun.SelectQuery) *bun.SelectQuery) (*Agent, error) {
 	var row agentRow
-	if err := db.NewSelect().Model(&row).Apply(where).Limit(1).Scan(ctx); err != nil {
+	if err := q.NewSelect().Model(&row).Apply(where).Limit(1).Scan(ctx); err != nil {
 		return nil, notFound(err, "agent")
 	}
-	agents, err := a.withWorktrees(ctx, db, []agentRow{row})
+	agents, err := withWorktrees(ctx, q, []agentRow{row})
 	if err != nil {
 		return nil, err
 	}
@@ -672,7 +756,7 @@ func (a *Agents) one(ctx context.Context, db bun.IDB, where func(*bun.SelectQuer
 }
 
 // withWorktrees converts rows and loads all their worktrees in one query.
-func (a *Agents) withWorktrees(ctx context.Context, db bun.IDB, rows []agentRow) ([]*Agent, error) {
+func withWorktrees(ctx context.Context, q sqlitex.Q, rows []agentRow) ([]*Agent, error) {
 	out := make([]*Agent, len(rows))
 	if len(rows) == 0 {
 		return out, nil
@@ -685,7 +769,7 @@ func (a *Agents) withWorktrees(ctx context.Context, db bun.IDB, rows []agentRow)
 		ids[i] = rows[i].ID
 	}
 	var wts []worktreeRow
-	err := db.NewSelect().Model(&wts).Where("agent_id IN (?)", bun.List(ids)).
+	err := q.NewSelect().Model(&wts).Where("agent_id IN (?)", bun.List(ids)).
 		OrderExpr("agent_id, is_primary DESC, repo").Scan(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("state: loading worktrees: %w", err)
@@ -698,27 +782,26 @@ func (a *Agents) withWorktrees(ctx context.Context, db bun.IDB, rows []agentRow)
 }
 
 func (a *Agents) updateLive(ctx context.Context, id ident.AgentID, set func(*bun.UpdateQuery) *bun.UpdateQuery) error {
-	res, err := a.db.NewUpdate().Table("agents").Apply(set).
-		Where("id = ?", string(id)).Where("ended_at IS NULL").Exec(ctx)
-	if err != nil {
-		return fmt.Errorf("state: updating agent %s: %w", id, err)
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return a.missingOrEnded(ctx, id)
-	}
-	return nil
+	return a.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
+		res, err := tx.NewUpdate().Table("agents").Apply(set).
+			Where("id = ?", string(id)).Where("ended_at IS NULL").Exec(ctx)
+		if err != nil {
+			return fmt.Errorf("state: updating agent %s: %w", id, err)
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			// Read in the same transaction, so the reason given is why
+			// this write matched nothing.
+			return requireLive(ctx, tx, id)
+		}
+		return nil
+	})
 }
 
-// missingOrEnded explains why a live-only write matched no row.
-func (a *Agents) missingOrEnded(ctx context.Context, id ident.AgentID) error {
-	return requireLive(ctx, a.db, id)
-}
-
-// requireLive refuses an agent that has ended (ErrEnded) or never existed
-// (ErrNotFound). Called in a write transaction, it holds for the write.
-func requireLive(ctx context.Context, db bun.IDB, id ident.AgentID) error {
+// requireLive is ErrNotFound for an agent that doesn't exist and ErrEnded
+// for one that has ended: why a write to a live agent matched no row.
+func requireLive(ctx context.Context, q sqlitex.Q, id ident.AgentID) error {
 	var cur agentRow
-	if err := db.NewSelect().Model(&cur).Column("ended_at").Where("id = ?", string(id)).Scan(ctx); err != nil {
+	if err := q.NewSelect().Model(&cur).Column("ended_at").Where("id = ?", string(id)).Scan(ctx); err != nil {
 		return notFound(err, "agent %s", id)
 	}
 	if cur.EndedAt != nil {
@@ -727,9 +810,9 @@ func requireLive(ctx context.Context, db bun.IDB, id ident.AgentID) error {
 	return nil
 }
 
-func insertWorktree(ctx context.Context, db bun.IDB, id ident.AgentID, w *Worktree) error {
+func insertWorktree(ctx context.Context, q sqlitex.Q, id ident.AgentID, w *Worktree) error {
 	row := &worktreeRow{AgentID: string(id), Repo: w.Repo, Path: w.Path, Branch: w.Branch, IsPrimary: w.Primary}
-	if _, err := db.NewInsert().Model(row).Exec(ctx); err != nil {
+	if _, err := q.NewInsert().Model(row).Exec(ctx); err != nil {
 		if sqlitex.IsUniqueViolation(err) {
 			return fmt.Errorf("%w: worktree %s (%s) for agent %s: %w", ErrConflict, w.Repo, w.Path, id, err)
 		}
@@ -738,8 +821,8 @@ func insertWorktree(ctx context.Context, db bun.IDB, id ident.AgentID, w *Worktr
 	return nil
 }
 
-func insertStateChange(ctx context.Context, db bun.IDB, row *stateChangeRow) error {
-	if _, err := db.NewInsert().Model(row).Exec(ctx); err != nil {
+func insertStateChange(ctx context.Context, q sqlitex.Q, row *stateChangeRow) error {
+	if _, err := q.NewInsert().Model(row).Exec(ctx); err != nil {
 		return fmt.Errorf("state: recording state change of agent %s: %w", row.AgentID, err)
 	}
 	return nil

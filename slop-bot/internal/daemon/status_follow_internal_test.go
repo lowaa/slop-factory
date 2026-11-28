@@ -15,6 +15,7 @@ import (
 	"github.com/lowaa/slop-factory/go-clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex"
+	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex/sqlitextest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/tickets/local"
 	"github.com/lowaa/slop-factory/slop-bot/internal/transcript"
@@ -47,7 +48,7 @@ func TestStatusReportsAFailureCountingOutstandingTickets(t *testing.T) {
 	db, err := sqlitex.Open(context.Background(), &sqlitex.Options{Path: p.TicketsDB(), Migrations: local.Migrations(), Logger: slog.New(slog.DiscardHandler), Durable: true})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = db.Close() })
-	_, err = db.ExecContext(context.Background(), `ALTER TABLE tickets RENAME TO tickets_gone`)
+	err = sqlitextest.Exec(t, db, `ALTER TABLE tickets RENAME TO tickets_gone`)
 	require.NoError(t, err)
 
 	rec := httptest.NewRecorder()

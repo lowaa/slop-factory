@@ -59,7 +59,7 @@ func TestTokenIsStoredOnlyAsItsHash(t *testing.T) {
 	require.NoError(t, err)
 
 	var stored string
-	require.NoError(t, f.db.NewRaw("SELECT token_hash FROM agents").Scan(ctx, &stored))
+	require.NoError(t, f.db.Reader().NewRaw("SELECT token_hash FROM agents").Scan(ctx, &stored))
 	assert.Equal(t, control.HashToken("plaintext-token"), stored)
 	assert.NotContains(t, stored, "plaintext-token")
 
@@ -286,12 +286,11 @@ func TestSetStateRollsBackWhenHistoryCannotBeWritten(t *testing.T) {
 	f.createAgent(t, "a1", "1")
 	// The real schema, made to refuse the history row: the state update
 	// before it must not survive alone.
-	_, err := f.db.NewRaw(`CREATE TRIGGER no_history BEFORE INSERT ON agent_state_changes
-		BEGIN SELECT RAISE(ABORT, 'history refused'); END`).Exec(ctx)
-	require.NoError(t, err)
+	require.NoError(t, f.exec(t, `CREATE TRIGGER no_history BEFORE INSERT ON agent_state_changes
+		BEGIN SELECT RAISE(ABORT, 'history refused'); END`))
 
 	f.clock.Advance(time.Minute)
-	_, err = f.Agents.SetState(ctx, &state.Transition{Agent: "a1", To: state.StateDone})
+	_, err := f.Agents.SetState(ctx, &state.Transition{Agent: "a1", To: state.StateDone})
 	require.ErrorContains(t, err, "history refused")
 
 	got, err := f.Agents.Get(ctx, "a1")
@@ -510,14 +509,11 @@ func TestAnAgentThatEndsWhileAttachedCanStillBeReleased(t *testing.T) {
 func TestLeaseColumnsMoveWithTheMode(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	ctx := context.Background()
 	f.createAgent(t, "a1", "1")
 	// The schema refuses a lease on a programmatic agent, and an attached
 	// agent without one, whatever writes the row.
-	_, err := f.db.NewRaw("UPDATE agents SET lease_holder = 'x' WHERE id = 'a1'").Exec(ctx)
-	assert.ErrorContains(t, err, "CHECK")
-	_, err = f.db.NewRaw("UPDATE agents SET mode = 'attached' WHERE id = 'a1'").Exec(ctx)
-	assert.ErrorContains(t, err, "CHECK")
+	assert.ErrorContains(t, f.exec(t, "UPDATE agents SET lease_holder = 'x' WHERE id = 'a1'"), "CHECK")
+	assert.ErrorContains(t, f.exec(t, "UPDATE agents SET mode = 'attached' WHERE id = 'a1'"), "CHECK")
 }
 
 func TestTheExpirySweepLosesToAHeartbeatThatBeatIt(t *testing.T) {

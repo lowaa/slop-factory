@@ -4,11 +4,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
-	"time"
 
 	"github.com/uptrace/bun"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
+	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex"
 	"github.com/lowaa/slop-factory/slop-bot/internal/tickets"
 )
 
@@ -88,10 +88,6 @@ func parseID(id ident.TicketID) (int64, error) {
 	return n, nil
 }
 
-func nanos(t time.Time) int64 { return t.UnixNano() }
-
-func fromNanos(n int64) time.Time { return time.Unix(0, n).UTC() }
-
 // principalCols is how a principal is stored: an agent id and the agent's
 // ticket, both nil for the user. The principal must already be valid.
 func principalCols(by ident.Principal) (*string, *int64, error) {
@@ -130,8 +126,8 @@ func (r *ticketRow) toTicket() (*tickets.Ticket, error) {
 		UrgentReason: r.UrgentReason,
 		CreatedBy:    principalOf(r.CreatedByAgent, r.ParentID),
 		Repos:        repos,
-		CreatedAt:    fromNanos(r.CreatedAt),
-		UpdatedAt:    fromNanos(r.UpdatedAt),
+		CreatedAt:    sqlitex.Nanos.Decode(r.CreatedAt),
+		UpdatedAt:    sqlitex.Nanos.Decode(r.UpdatedAt),
 	}
 	if r.ParentID != nil {
 		t.Parent = ticketID(*r.ParentID)
@@ -163,7 +159,7 @@ func (r *commentRow) toComment() *tickets.Comment {
 		Ticket:    ticketID(r.TicketID),
 		Author:    principalOf(r.AuthorAgent, r.AuthorTicket),
 		Body:      r.Body,
-		CreatedAt: fromNanos(r.CreatedAt),
+		CreatedAt: sqlitex.Nanos.Decode(r.CreatedAt),
 	}
 }
 
@@ -181,7 +177,7 @@ func (r *eventRow) toEvent() tickets.TicketEvent {
 		Kind:   tickets.EventKind(r.Kind),
 		Ticket: ticketID(r.TicketID),
 		By:     principalOf(r.ByAgent, r.ByTicket),
-		At:     fromNanos(r.At),
+		At:     sqlitex.Nanos.Decode(r.At),
 	}
 }
 

@@ -42,6 +42,11 @@ import (
 // one that restarts resumes from its cursor. Buffering in memory instead
 // would either grow without bound or have to drop, and dropping an
 // "unblocked" event would leave a ticket silently unscheduled.
+//
+// The log needn't grow for ever: an implementation may prune events past
+// a retention period, but only those at or before the cursor the consumer
+// has stored as handled (and handed to the pruning), so a consumer that
+// resumes from its cursor still misses nothing.
 type TicketingSystem interface {
 	// Start begins delivering events after the cursor (the zero Cursor
 	// means from the first event). ctx bounds the setup only; the feed runs
