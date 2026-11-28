@@ -17,17 +17,23 @@ import (
 // are found by their pid and removed by the next run, instead of piling up
 // in the temp dir for ever.
 var socketRoot = sync.OnceValues(func() (string, error) {
-	parent := filepath.Join(os.TempDir(), fmt.Sprintf("fakectl-%d", os.Getuid()))
+	return openSocketRoot(os.TempDir(), os.Getpid(), processExists)
+})
+
+// openSocketRoot makes pid's directory under base's per-user parent, after
+// sweeping the parent of what dead processes left.
+func openSocketRoot(base string, pid int, alive func(pid int) bool) (string, error) {
+	parent := filepath.Join(base, fmt.Sprintf("fakectl-%d", os.Getuid()))
 	if err := os.MkdirAll(parent, 0o700); err != nil {
 		return "", err
 	}
-	sweepSocketRoots(parent, os.Getpid(), processExists)
-	mine := filepath.Join(parent, strconv.Itoa(os.Getpid()))
+	sweepSocketRoots(parent, pid, alive)
+	mine := filepath.Join(parent, strconv.Itoa(pid))
 	if err := os.MkdirAll(mine, 0o700); err != nil {
 		return "", err
 	}
 	return mine, nil
-})
+}
 
 // sweepSocketRoots removes the per-process directories in parent whose
 // process is gone. Other live test binaries (a package's tests run in

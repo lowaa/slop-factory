@@ -37,6 +37,35 @@ func TestSweepOfAParentThatIsNotThereIsNothingToDo(t *testing.T) {
 	assert.NoDirExists(t, missing, "and it makes nothing")
 }
 
+func TestOpeningTheRootSweepsTheDeadAndMakesOurOwn(t *testing.T) {
+	t.Parallel()
+	base := t.TempDir()
+	parent := filepath.Join(base, "fakectl-"+strconv.Itoa(os.Getuid()))
+	require.NoError(t, os.MkdirAll(filepath.Join(parent, "300"), 0o700))
+
+	mine, err := openSocketRoot(base, 100, func(int) bool { return false })
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join(parent, "100"), mine)
+	assert.DirExists(t, mine)
+	assert.NoDirExists(t, filepath.Join(parent, "300"))
+}
+
+func TestOpeningTheRootFailsWhereItCannotMakeADirectory(t *testing.T) {
+	t.Parallel()
+	notADir := filepath.Join(t.TempDir(), "file")
+	require.NoError(t, os.WriteFile(notADir, nil, 0o600))
+	_, err := openSocketRoot(notADir, 100, func(int) bool { return false })
+	assert.Error(t, err)
+
+	// The parent exists but a file is where our directory goes.
+	base := t.TempDir()
+	parent := filepath.Join(base, "fakectl-"+strconv.Itoa(os.Getuid()))
+	require.NoError(t, os.MkdirAll(parent, 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(parent, "100"), nil, 0o600))
+	_, err = openSocketRoot(base, 100, func(int) bool { return true })
+	assert.Error(t, err)
+}
+
 func TestOurOwnProcessExistsAndAnImpossiblePidDoesNot(t *testing.T) {
 	t.Parallel()
 	assert.True(t, processExists(os.Getpid()))
