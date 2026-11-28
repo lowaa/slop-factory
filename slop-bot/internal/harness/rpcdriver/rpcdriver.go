@@ -66,6 +66,9 @@ type Wire struct {
 	// each with its line's count, until that line is written.
 	queued, written uint64
 	carrying        []carried
+	// progress is closed and replaced whenever a line is written or the
+	// Wire stops writing, for await.
+	progress chan struct{}
 }
 
 // NewWire wraps w, writing in WriteLine itself. Codec tests use it to
@@ -75,7 +78,7 @@ func NewWire(w io.Writer) *Wire { return &Wire{w: w} }
 // newQueuedWire writes to wc from a goroutine of its own, until close or
 // abort.
 func newQueuedWire(wc io.WriteCloser) *Wire {
-	w := &Wire{w: wc, c: wc}
+	w := &Wire{w: wc, c: wc, progress: make(chan struct{})}
 	w.cond = sync.NewCond(&w.mu)
 	go w.write()
 	return w
@@ -124,6 +127,39 @@ func (w *Wire) WriteMessage(b []byte, msg *harness.Message) error {
 	return nil
 }
 
+// progressed wakes await; w.mu is held.
+func (w *Wire) progressed() {
+	close(w.progress)
+	w.progress = make(chan struct{})
+}
+
+// mark is how many lines have been queued so far.
+func (w *Wire) mark() uint64 {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.queued
+}
+
+// await returns once the lines queued up to mark are written, the Wire
+// has stopped writing (what it dropped is unwritten), or ctx ends. It
+// holds no lock while it waits.
+func (w *Wire) await(ctx context.Context, mark uint64) {
+	for {
+		w.mu.Lock()
+		if w.c == nil || w.written >= mark || w.err != nil || (w.closed && len(w.queue) == 0) {
+			w.mu.Unlock()
+			return
+		}
+		progress := w.progress
+		w.mu.Unlock()
+		select {
+		case <-progress:
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
 // unwritten are the messages whose lines aren't yet written whole.
 func (w *Wire) unwritten() []*harness.Message {
 	w.mu.Lock()
@@ -154,12 +190,14 @@ func (w *Wire) write() {
 			w.err = fmt.Errorf("rpcdriver: writing to the harness: %w", err)
 			w.queue, w.closed = nil, true
 			w.cond.Broadcast()
+			w.progressed()
 			w.mu.Unlock()
 			_ = w.c.Close()
 			return
 		}
 		w.mu.Lock()
 		w.written++
+		w.progressed()
 		// Lines are written in order, so the written ones lead.
 		for len(w.carrying) > 0 && w.carrying[0].n <= w.written {
 			w.carrying = w.carrying[1:]
@@ -184,6 +222,7 @@ func (w *Wire) abort() {
 	w.mu.Lock()
 	w.queue, w.closed = nil, true
 	w.cond.Signal()
+	w.progressed()
 	w.mu.Unlock()
 	_ = w.c.Close()
 }
@@ -518,7 +557,25 @@ func (c *Conversation) Ref() harness.ConversationRef {
 // A message sent while idle opens the turn here, before the harness reports
 // it: otherwise a graceful Stop landing between the write and the harness's
 // turn-start would see no turn, close stdin, and cut the turn off.
+//
+// It returns once the message's lines are in the harness's input: what a
+// caller that goes on to let the turn move (a test releasing a held tool,
+// a person's tell) can count on. It waits outside every lock, so a
+// harness slow to read holds up only this Send, and only until ctx ends;
+// then the lines stay queued, and are Undelivered if the harness exits
+// before they are written.
 func (c *Conversation) Send(ctx context.Context, msg *harness.Message) error {
+	mark, err := c.take(ctx, msg)
+	if err != nil {
+		return err
+	}
+	c.wire.await(ctx, mark)
+	return nil
+}
+
+// take hands msg to the codec, and returns the Wire's mark once it has
+// queued what it writes.
+func (c *Conversation) take(ctx context.Context, msg *harness.Message) (uint64, error) {
 	// A codec's Send never waits on the harness (its writes are queued), so
 	// holding this across it holds up the exit only as long as that takes.
 	c.sendMu.RLock()
@@ -526,7 +583,7 @@ func (c *Conversation) Send(ctx context.Context, msg *harness.Message) error {
 	c.mu.Lock()
 	if c.gone {
 		c.mu.Unlock()
-		return errExited
+		return 0, errExited
 	}
 	mid := c.inTurn
 	c.mu.Unlock()
@@ -537,9 +594,9 @@ func (c *Conversation) Send(ctx context.Context, msg *harness.Message) error {
 		if !mid {
 			c.setTurn(false)
 		}
-		return err
+		return 0, err
 	}
-	return nil
+	return c.wire.mark(), nil
 }
 
 // Interrupt implements harness.Conversation.
