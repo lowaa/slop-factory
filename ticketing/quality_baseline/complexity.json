@@ -1,15 +1,15 @@
 {
-  "functions": 191,
+  "functions": 192,
   "cyclomatic": {
     "threshold": 15,
-    "mean": 2.73,
+    "mean": 2.72,
     "p90": 6,
     "max": 12,
     "over_threshold": 0
   },
   "cognitive": {
     "threshold": 20,
-    "mean": 1.84,
+    "mean": 1.83,
     "p90": 6,
     "max": 14,
     "over_threshold": 0
@@ -51,13 +51,6 @@
       "cognitive": 14
     },
     {
-      "file": "conformance/feed.go",
-      "function": "testFeedPerTicketOrder",
-      "lines": 41,
-      "cyclomatic": 3,
-      "cognitive": 3
-    },
-    {
       "file": "conformance/blockers.go",
       "function": "testBlockersRefusedOutsideOwnWork",
       "lines": 39,
@@ -84,6 +77,13 @@
       "lines": 36,
       "cyclomatic": 6,
       "cognitive": 9
+    },
+    {
+      "file": "conformance/crud.go",
+      "function": "testList",
+      "lines": 36,
+      "cyclomatic": 3,
+      "cognitive": 2
     }
   ]
 }

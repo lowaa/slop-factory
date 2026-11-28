@@ -141,21 +141,29 @@ func (b byTicket) seen() map[ident.TicketID][]seen {
 	return out
 }
 
+// everyKind makes one of each kind of write, by the user and an agent,
+// across three tickets: the agent's own, one it comments on and blocks on,
+// and one it files blocked.
+func (f *fixture) everyKind() (a ident.Principal, work, filed *tickets.Ticket) {
+	f.t.Helper()
+	a = f.agent("builder-1") // created, then one update to in_progress
+	work = f.ticket("Work")
+	_, err := f.sys.Comment(f.ctx, a, work.ID, "hello")
+	require.NoError(f.t, err)
+	_, err = f.sys.Update(f.ctx, user, work.ID, &tickets.TicketChange{Title: ptr("Renamed")})
+	require.NoError(f.t, err)
+	_, err = f.sys.Assign(f.ctx, user, work.ID, "aaron")
+	require.NoError(f.t, err)
+	_, err = f.sys.AddBlocker(f.ctx, a, a.Ticket, work.ID)
+	require.NoError(f.t, err)
+	return a, work, f.filedBy(a, "follow-up", work.ID)
+}
+
 func testFeedPerTicketOrder(t *testing.T, nb NewBackend) {
 	f := newFixture(t, nb)
 	m := newMarker(f)
 	ch := start(t, f.sys, "")
-	a := f.agent("builder-1") // created, then one update to in_progress
-	work := f.ticket("Work")
-	_, err := f.sys.Comment(f.ctx, a, work.ID, "hello")
-	require.NoError(t, err)
-	_, err = f.sys.Update(f.ctx, user, work.ID, &tickets.TicketChange{Title: ptr("Renamed")})
-	require.NoError(t, err)
-	_, err = f.sys.Assign(f.ctx, user, work.ID, "aaron")
-	require.NoError(t, err)
-	_, err = f.sys.AddBlocker(f.ctx, a, a.Ticket, work.ID)
-	require.NoError(t, err)
-	filed := f.filedBy(a, "follow-up", work.ID)
+	a, work, filed := f.everyKind()
 
 	got := m.upTo(ch, a.Ticket, work.ID, filed.ID)
 	assert.Equal(t, map[ident.TicketID][]seen{
@@ -536,17 +544,7 @@ var totalOrderTests = []test{
 func testTotalOrder(t *testing.T, nb NewBackend) {
 	f := newFixture(t, nb)
 	ch := start(t, f.sys, "")
-	a := f.agent("builder-1")
-	work := f.ticket("Work")
-	_, err := f.sys.Comment(f.ctx, a, work.ID, "hello")
-	require.NoError(t, err)
-	_, err = f.sys.Update(f.ctx, user, work.ID, &tickets.TicketChange{Title: ptr("Renamed")})
-	require.NoError(t, err)
-	_, err = f.sys.Assign(f.ctx, user, work.ID, "aaron")
-	require.NoError(t, err)
-	_, err = f.sys.AddBlocker(f.ctx, a, a.Ticket, work.ID)
-	require.NoError(t, err)
-	filed := f.filedBy(a, "follow-up", work.ID)
+	a, work, filed := f.everyKind()
 
 	assert.Equal(t, []seen{
 		{tickets.EventCreated, a.Ticket, user},
