@@ -60,6 +60,17 @@ func (m *Manager) AuthoriseMerge(ctx context.Context, p ident.Principal, to stri
 	if err := m.opts.State.MergeGrants.Grant(ctx, a.Ticket, state.UserParty); err != nil {
 		return err
 	}
+	// Read again now the grant is written: a ticket that ended since the
+	// read above has had its revoke already, which this grant would outlive
+	// into a reopen. An end after this read revokes it as usual.
+	t, err = m.opts.Tickets.Get(ctx, a.Ticket)
+	if err != nil || t.Status.Terminal() {
+		m.revokeMerge(context.WithoutCancel(ctx), a.Ticket)
+		if err != nil {
+			return err
+		}
+		return fmt.Errorf("%w: ticket %s is %s", ErrTicketEnded, t.ID, t.Status)
+	}
 	m.event(ctx, EventMergeAuthorised, a.ID, a.Ticket, nil)
 	return nil
 }
