@@ -132,7 +132,7 @@ func (h *Harness) model(ws *harness.Workspace) string {
 	case h.DefaultModel != "":
 		return h.DefaultModel
 	default:
-		return DefaultModel
+		return Descriptor.DefaultModel
 	}
 }
 

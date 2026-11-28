@@ -38,10 +38,7 @@ func (b *Base) LookPath(d *registry.Descriptor) (string, error) {
 // harness's own settings in set and then the workspace's Env on top, so the
 // agent token and the like always win.
 func (b *Base) Env(d *registry.Descriptor, ws *harness.Workspace, set map[string]string) []string {
-	environ := b.Environ
-	if environ == nil {
-		environ = os.Environ
-	}
+	environ := b.Environment()
 	all := make(map[string]string, len(set)+len(ws.Env))
 	maps.Copy(all, set)
 	maps.Copy(all, ws.Env)
@@ -50,10 +47,12 @@ func (b *Base) Env(d *registry.Descriptor, ws *harness.Workspace, set map[string
 	})
 }
 
-// Log is the logger, discarding when none was given.
-func (b *Base) Log() *slog.Logger {
-	if b.Logger == nil {
-		return slog.New(slog.DiscardHandler)
+// Environment is the base environment, os.Environ when none was given:
+// what the agents' environment is built from, and where a transcript
+// reader looks for the harness's config directory.
+func (b *Base) Environment() func() []string {
+	if b.Environ == nil {
+		return os.Environ
 	}
-	return b.Logger
+	return b.Environ
 }

@@ -233,12 +233,3 @@ func pkg(name string) hint {
 	return hint{linux: "sudo apt install " + name + " (or your distribution's package manager)",
 		darwin: "brew install " + name}
 }
-
-// firstLine trims a command's output to its first line, for a report row.
-func firstLine(s string) string {
-	s = strings.TrimSpace(s)
-	if i := strings.IndexByte(s, '\n'); i >= 0 {
-		s = s[:i]
-	}
-	return s
-}

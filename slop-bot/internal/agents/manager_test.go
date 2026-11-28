@@ -57,7 +57,7 @@ type fakeHarness struct {
 func (f *fakeHarness) Harness(name string) (harness.AIHarness, bool) {
 	names := f.names
 	if names == nil {
-		names = []string{config.ClaudeCode}
+		names = []string{"claude-code"}
 	}
 	if !slices.Contains(names, name) {
 		return nil, false

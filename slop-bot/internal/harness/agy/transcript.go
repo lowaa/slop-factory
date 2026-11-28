@@ -2,7 +2,6 @@ package agy
 
 import (
 	"encoding/json"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -15,11 +14,7 @@ var _ transcript.Streamer = (*TranscriptReader)(nil)
 
 // Transcripts is Features' Transcripts.
 func (h *Harness) Transcripts() transcript.Reader {
-	environ := h.Environ
-	if environ == nil {
-		environ = os.Environ
-	}
-	return &TranscriptReader{Environ: environ}
+	return &TranscriptReader{Environ: h.Environment()}
 }
 
 // TranscriptReader reads agy's step log,

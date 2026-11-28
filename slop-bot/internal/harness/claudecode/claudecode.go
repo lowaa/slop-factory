@@ -8,14 +8,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"strings"
 
 	"github.com/google/uuid"
-	"mvdan.cc/sh/v3/syntax"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/adapter"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/rpcdriver"
+	"github.com/lowaa/slop-factory/slop-bot/internal/shellwords"
 )
 
 // Name and Driver, as the config and tickets spell them.
@@ -146,13 +145,9 @@ const hookTimeout = 30
 // hookSettings is the --settings JSON that runs PreToolHook before Bash and
 // MCP tools, where a merge can be: a shell command, or a forge's MCP tool.
 func (h *Harness) hookSettings() (string, error) {
-	quoted := make([]string, 0, len(h.PreToolHook))
-	for _, a := range h.PreToolHook {
-		q, err := syntax.Quote(a, syntax.LangBash)
-		if err != nil {
-			return "", fmt.Errorf("claudecode: quoting the pre-tool hook: %w", err)
-		}
-		quoted = append(quoted, q)
+	hook, err := shellwords.Command(h.PreToolHook)
+	if err != nil {
+		return "", fmt.Errorf("claudecode: quoting the pre-tool hook: %w", err)
 	}
 	type command struct {
 		Type    string `json:"type"`
@@ -165,7 +160,7 @@ func (h *Harness) hookSettings() (string, error) {
 	}
 	b, err := json.Marshal(map[string]any{"hooks": map[string]any{"PreToolUse": []matcher{{
 		Matcher: "Bash|mcp__.*",
-		Hooks:   []command{{Type: "command", Command: strings.Join(quoted, " "), Timeout: hookTimeout}},
+		Hooks:   []command{{Type: "command", Command: hook, Timeout: hookTimeout}},
 	}}}})
 	return string(b), err
 }

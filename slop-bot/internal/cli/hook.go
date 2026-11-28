@@ -11,9 +11,12 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/gitx"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
+	sbharness "github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/registry"
 	"github.com/lowaa/slop-factory/slop-bot/internal/mergeguard"
+
+	// The harnesses whose tool names a hook reads, in registry.Builtin.
+	_ "github.com/lowaa/slop-factory/slop-bot/internal/harness/builtin"
 )
 
 // hookAskTimeout bounds the hook's question to the daemon, which answers
@@ -60,7 +63,7 @@ func (a *app) hookCmd() *cobra.Command {
 // hookCall reads a hook's tool call by the named harness's tool names. A
 // hook that names none, or one this build doesn't know (installed by
 // another slop-bot), is read by every harness's.
-func hookCall(name string) func(tool, command, cwd string) *harness.Call {
+func hookCall(name string) func(tool, command, cwd string) *sbharness.Call {
 	if d, ok := registry.Builtin.Lookup(name); ok {
 		return d.Call
 	}

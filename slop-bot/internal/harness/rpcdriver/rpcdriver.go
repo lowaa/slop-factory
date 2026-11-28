@@ -471,7 +471,7 @@ func Start(ctx context.Context, opts *Options) (*Conversation, error) {
 		}
 		c.wire.abort()
 		c.events.Close()
-		return nil, fmt.Errorf("rpcdriver: %s handshake: %w (stderr: %s)", opts.Harness, err, lastLine(proc.Stderr()))
+		return nil, fmt.Errorf("rpcdriver: %s handshake: %w (stderr: %s)", opts.Harness, err, driverkit.LastLine(proc.Stderr()))
 	}
 	c.mu.Lock()
 	c.id = id
@@ -589,7 +589,7 @@ func (c *Conversation) dispatch() {
 	code := c.proc.ExitCode()
 	var exitErr error
 	if code != 0 {
-		exitErr = fmt.Errorf("%s exited with status %d: %s", c.opts.Harness, code, lastLine(c.proc.Stderr()))
+		exitErr = fmt.Errorf("%s exited with status %d: %s", c.opts.Harness, code, driverkit.LastLine(c.proc.Stderr()))
 	}
 	// An exit ends any turn without a TurnEnded: Exited says it. No Send is
 	// between its check and its codec's return (sendMu), so whatever one
@@ -896,16 +896,4 @@ func (c *Conversation) AttachPlan(context.Context) (*harness.AttachPlan, error) 
 		return nil, fmt.Errorf("rpcdriver: %s has no TUI to hand over to", c.opts.Harness)
 	}
 	return &harness.AttachPlan{Kind: harness.HandOver, Command: c.opts.Attach(c.Ref().ID)}, nil
-}
-
-func lastLine(s string) string {
-	for len(s) > 0 && s[len(s)-1] == '\n' {
-		s = s[:len(s)-1]
-	}
-	for i := len(s) - 1; i >= 0; i-- {
-		if s[i] == '\n' {
-			return s[i+1:]
-		}
-	}
-	return s
 }

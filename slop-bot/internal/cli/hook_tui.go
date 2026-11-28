@@ -9,7 +9,7 @@ import (
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
+	sbharness "github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/registry"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/tuidriver"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
@@ -91,7 +91,7 @@ func tuiProfile(session string) (*tuidriver.Profile, bool) {
 
 // offlineGuard is the merge guard without the daemon: a merge is refused,
 // since nothing can say it's authorised, and everything else may run.
-func offlineGuard(why error) harness.ToolGate {
+func offlineGuard(why error) sbharness.ToolGate {
 	return &unreachableGate{cl: offlineClassifier(), why: why}
 }
 
@@ -100,8 +100,8 @@ type unreachableGate struct {
 	why error
 }
 
-// Check implements harness.ToolGate; there is no daemon to say who asks.
-func (g *unreachableGate) Check(ctx context.Context, _ ident.Principal, call *harness.Call) *harness.ToolVerdict {
+// Check implements sbharness.ToolGate; there is no daemon to say who asks.
+func (g *unreachableGate) Check(ctx context.Context, _ ident.Principal, call *sbharness.Call) *sbharness.ToolVerdict {
 	v := mergeguard.Unreachable(ctx, g.cl, call, g.why)
-	return &harness.ToolVerdict{Allow: v.Allow, Reason: v.Reason}
+	return &sbharness.ToolVerdict{Allow: v.Allow, Reason: v.Reason}
 }

@@ -533,6 +533,7 @@ func TestResumeOfAMissingThread(t *testing.T) {
 	pl.lines = append(pl.lines[:1], readLines(t, "testdata/resume_missing.jsonl")...)
 	_, err := f.c.Open(context.Background(), f.w, pl.next)
 	assert.ErrorIs(t, err, ErrNoRollout)
+	assert.ErrorIs(t, err, harness.ErrConversationGone)
 }
 
 // The cases below aren't recorded: an unguarded Codex sends no approvals, and

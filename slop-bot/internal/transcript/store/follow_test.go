@@ -27,6 +27,10 @@ type countingHarness struct {
 
 func (h *countingHarness) Transcripts() transcript.Reader { return &countingReader{h: h} }
 
+func (h *countingHarness) Features() *harness.Features {
+	return &harness.Features{Transcripts: h.Transcripts}
+}
+
 type countingReader struct{ h *countingHarness }
 
 func (r *countingReader) Locate(string) (string, error) {
@@ -104,6 +108,10 @@ func (r *wholeReader) Parse(data []byte) ([]transcript.Entry, error) {
 type wholeHarness struct{ countingHarness }
 
 func (h *wholeHarness) Transcripts() transcript.Reader { return &wholeReader{h: &h.countingHarness} }
+
+func (h *wholeHarness) Features() *harness.Features {
+	return &harness.Features{Transcripts: h.Transcripts}
+}
 
 // A reader that can't stream is read whole each time, as before: each Next
 // still returns only what is new.
