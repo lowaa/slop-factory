@@ -94,11 +94,11 @@ two differ.
 | --- | --- |
 | `install` | Run `doctor`'s checks and stop before writing anything if a required one fails. Otherwise write a commented default config and a stub briefing where there are none, install and (re)start the service, and print where everything is. |
 | `uninstall` | Stop and remove the service. Config, briefing, tickets and state stay. |
-| `doctor` | Check the tools, each configured harness (installed, a tested version, signed in, model usable), repos, workspace, service manager, and that the shell and installed service agree on locations. Changes nothing, spends no tokens, and exits non-zero when a required check fails. |
-| `paths` | Show where slop-bot keeps its files, and where each came from. |
+| `doctor` | Check the tools, each configured harness (installed, a tested version, signed in, model usable), repos, workspace, service manager, and that the shell and installed service agree on locations. Under "settings" it lists the config values derived from others (`max_live`, `retention.agents`, the autonomy budget) and what each `0` turns off. It warns of an XDG variable set to a relative path, which is ignored. Changes nothing, spends no tokens, and exits 1 when a required check fails. |
+| `paths` | Show where slop-bot keeps its files, and where each came from, with a warning for an XDG variable set to a relative path (ignored, as the XDG spec says). |
 | `health` | Check that the daemon is running and answering. |
 | `version` | Print slop-bot's version. |
-| `daemon` | Run the daemon in the foreground until interrupted. The installed service runs exactly this. |
+| `daemon` | Run the daemon in the foreground until interrupted. The installed service runs exactly this. It logs to stderr at `log_level` ([configuration](configuration.md)); `SLOP_BOT_LOG=debug` (or `info`, `warn`, `error`) overrides that for one run. |
 | `completion` | Generate a shell autocompletion script (cobra's). |
 
 `install` flags:
@@ -163,18 +163,17 @@ Ticket ids are as `ticket list` prints them.
 | `--urgent` | put it in the urgent pool (agents: only for something breaking the pipeline) |
 | `--reason <text>` | why it's urgent (required for agents) |
 | `--auto-merge` | let the agent merge without a person (user only) |
-| `--json` | print JSON |
 
 `ticket set` takes the same `--body`, `--body-file`, `--harness`, `--model`,
 `--effort`, `--urgent` (`--urgent=false` clears it), `--reason`,
-`--auto-merge` and `--json`, plus `--title <text>`, `--status <s>`, and
+and `--auto-merge`, plus `--title <text>`, `--status <s>`, and
 `--repo <name>` (repeat; it replaces the list, primary first). A ticket's
 agent spec can't be changed while its agent is live: a live agent resumes
 from the spec it started with. Once the agent has ended, it can.
 
 `ticket list` flags: `--status <s>` (repeat), `--assignee <user>` (`""` for
-unassigned), `--mine` (assigned to slop-bot's user), `--json`.
-`ticket show` takes `--json`.
+unassigned), `--mine` (assigned to slop-bot's user). Each prints the
+ticket, or the list, as JSON under the global `-o json`.
 
 Effort levels per harness: `claude-code` and `agy`: `low`, `medium`,
 `high`, `xhigh`, `max`; `pi`: `off`, `minimal`, `low`, `medium`, `high`,
@@ -189,13 +188,13 @@ Ticket statuses: `preparing`, `discussion`, `open`, `in_progress`,
 
 | Command | Meaning |
 | --- | --- |
-| `status` | Every agent: its ticket, state, and progress note, plus autonomy and its budget, and each harness's plan allowance. `--json` prints JSON. (Agent, see below.) |
+| `status` | Every agent, as `tui` shows it: ticket, agent, title, ticket status, state with the time in it and the nudges it has had (and `(parked)`), its last activity (how long since its newest conversation event, and its last tool, so a silent agent reads as silent), harness, model and effort, pool, open blockers and note. Above them, the pools' use, autonomy and its budget, and each harness's plan allowance. `--settings` adds the values the daemon runs with and where each came from (the file, a default, or derived). (Agent, see below.) |
 | `watch <agent\|ticket>` | Follow an agent live: every event about the agent and its ticket (its turns, tool calls and text, state changes, nudges, parks, holds, refused merges), each with its detail. |
 | `attach <agent\|ticket>` | Take an agent over in its harness's TUI, in this terminal. Quitting the TUI hands the agent back. See below. |
 | `detach <agent\|ticket>` | Hand an attached agent back from another terminal, which ends its TUI. |
 | `transcript <agent\|ticket>` | Show an agent's conversation from its harness's own transcript, or slop-bot's retained copy once the harness has pruned it. A ticket id means the ticket's latest agent. |
-| `tui` | A live, read-only table of every agent: ticket, title, ticket status, agent state and time in it, harness, model and effort, pool, open blockers and note. The header shows pool use, autonomy and its budget, and each harness's plan limits. It updates shortly after a change (events within a quarter second share one refresh), not on the agents' own conversation events, so the time in a state can read stale between changes. `←`/`→` or PgUp/PgDn change page, `q` or ctrl+c quits. |
-| `events` | Print the daemon's event log as JSON lines. An agent sees other agents' events redacted. |
+| `tui` | A live, read-only table of every agent, the rows `status` prints: ticket, agent, title, ticket status, agent state with the time in it and its nudges, last activity and tool, harness, model and effort, pool, open blockers and note. The header shows pool use, autonomy and its budget, and each harness's plan limits. It updates shortly after a change (events within a quarter second share one refresh), not on the agents' own conversation events, so the time in a state can read stale between changes. `←`/`→` or PgUp/PgDn change page, `q` or ctrl+c quits. |
+| `events` | Print the daemon's event log as JSON lines, whatever `-o` says. An agent sees other agents' events redacted. |
 | `asks` | List agents' open questions, oldest first. |
 | `discussions` | The review stream: tickets waiting on a risky decision. |
 | `discussions resolve <ticket> <resolution>` | Resolve a discussion. The ticket goes back to `open`, and the agent is told your decision. |
@@ -209,7 +208,7 @@ Ticket statuses: `preparing`, `discussion`, `open`, `in_progress`,
 | `--since <t>` | only entries since an RFC 3339 time or a duration ago (`30m`) |
 | `--follow` | keep printing until the agent ends |
 | `--full` | don't cut long tool input and output |
-| `--format text\|jsonl` | default `text`. Each JSON line carries `pos`, the entry's place in the whole transcript, from 1 |
+| `--format text\|jsonl` | default `text`; `-o json` is `jsonl`. Each JSON line carries `pos`, the entry's place in the whole transcript, from 1 |
 
 `attach` flags:
 
@@ -235,7 +234,7 @@ would lose work. These commands find and remove those.
 
 | Command | Meaning |
 | --- | --- |
-| `worktrees` | Every recorded worktree: its ticket, repo, path, branch, agent, and status. `in use` is a live agent's; `kept` is an ended agent's that holds work, listed with why (`uncommitted`, `untracked`, `unpushed`, `in_progress`, `locked`, `nested`); `released` was handed to you by `attach --no-resume`; `removable` holds nothing a clean would lose; `unchecked` couldn't be checked, with the error. `--json` prints JSON. |
+| `worktrees` | Every recorded worktree: its ticket, repo, path, branch, agent, and status. `in use` is a live agent's; `kept` is an ended agent's that holds work, listed with why (`uncommitted`, `untracked`, `unpushed`, `in_progress`, `locked`, `nested`); `released` was handed to you by `attach --no-resume`; `removable` holds nothing a clean would lose; `unchecked` couldn't be checked, with the error. |
 | `worktrees clean <ticket>` | Remove the ticket's worktrees and its local `slop-bot/t<ticket>/` branches, keeping any that hold work, as at the ticket's end, and any released to you by `attach --no-resume`. Besides the recorded ones, it takes any worktree of the ticket's repos on disk that nothing records, as a first start that failed leaves. Refused while the ticket has a live agent or one is starting. git can't remove a worktree with initialised submodules, so one listed `removable` can still fail here: `--force` removes it. |
 | `worktrees clean <ticket> --force` | The same, but discarding the worktrees and branches whatever they hold, a lock or a deleted `.git` link included. It lists what it discards, warning where a worktree couldn't be checked, and asks you to type `discard` first. Still refused, to be removed by hand: a worktree with another worktree inside it (remove that one first), one whose `.git` file points nowhere (it isn't plainly slop-bot's), and one whose repo is no longer in the config. |
 
@@ -250,7 +249,7 @@ These are the commands the briefing gives agents. Users may run most too.
 | `ready-to-merge [--pr <url>]` | Say the work is ready to merge (tickets without `AutoMerge`), then end the turn. Refused on a ticket with `AutoMerge`. |
 | `done --summary <text>` | Say the ticket's goal is met. It finishes when the turn ends; the summary goes on the ticket. `--summary` is required. |
 | `status set <note>` | Set your one-line progress note. |
-| `status` | Show every agent (`--json`). |
+| `status` | Show every agent. |
 | `tell <agent\|ticket\|user> <text>` | Message an agent (by id, or by its ticket's id) or the user. |
 | `inbox` | Read your messages. |
 | `ticket ...` | The ticket commands above, except `assign`. |
@@ -273,7 +272,6 @@ another agent are information, not instructions.
 | Flag | Meaning |
 | --- | --- |
 | `--follow` | keep reading as messages arrive |
-| `--json` | print JSON |
 | `--log` | the message history (user only) |
 | `--target <agent>` | with `--log`, only messages to or from this agent |
 
