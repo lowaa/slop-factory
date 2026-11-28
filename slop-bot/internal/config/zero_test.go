@@ -33,6 +33,17 @@ retention: {transcripts: 0s, events: 0s, state_changes: 0s, messages: 0s, agents
 	assert.Equal(t, 12, c.Concurrency.MaxLive)
 }
 
+// A key written with no value (YAML's null) is unset, as a key left out
+// is: it takes the default, not 0.
+func TestANullValueTakesTheDefault(t *testing.T) {
+	t.Parallel()
+	c, err := parse(t, "agents: {nudges: ~, stall_after: null}\nretention:\n  events:\n")
+	require.NoError(t, err)
+	assert.Equal(t, DefaultNudges, c.Agents.Nudges)
+	assert.Equal(t, DefaultStallAfter, c.Agents.StallAfter.D())
+	assert.Equal(t, DefaultRetention, c.Retention.Events.D())
+}
+
 // Where 0 means nothing useful, writing it is an error, not a silent default.
 func TestAnExplicitZeroThatCantWorkIsRefused(t *testing.T) {
 	t.Parallel()

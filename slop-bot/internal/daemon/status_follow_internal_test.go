@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"sync"
 	"sync/atomic"
@@ -26,7 +27,7 @@ import (
 // statusOf is the status read model over d's running stores.
 func statusOf(d *Daemon) *statusReader {
 	return &statusReader{
-		agents: d.state.Agents, live: d.agents,
+		agents: d.state.Agents, live: d.agents, activity: d.state.Events,
 		tickets:  ticketsvc.New(&ticketsvc.Options{Tickets: d.tickets, Config: d.opts.Config}),
 		autonomy: &autonomy{settings: d.state.Settings, cfg: d.opts.Config}, cfg: d.opts.Config,
 	}
@@ -85,6 +86,30 @@ func TestStatusReadsEveryLiveAgentsTicketInOneList(t *testing.T) {
 	assert.Equal(t, "second", st.Agents[1].Title)
 	assert.Equal(t, "a3", st.Agents[2].ID)
 	assert.Empty(t, st.Agents[2].Title)
+}
+
+// failingActivity is an activity read that fails.
+type failingActivity struct{}
+
+func (failingActivity) Activity(context.Context, []ident.AgentID) (map[ident.AgentID]state.Activity, error) {
+	return nil, errors.New("database is locked")
+}
+
+// Activity is extra: a status whose activity read fails still shows every
+// agent, without its last activity, as one whose ticket read fails does.
+func TestStatusShowsTheAgentsWhenTheirActivityCantBeRead(t *testing.T) {
+	t.Parallel()
+	p := testPaths(t)
+	d := newDaemon(t, p)
+	run(t, d, p)
+	sr := statusOf(d)
+	sr.agents = fixedLiveAgents{{ID: "a1", Ticket: "1"}}
+	sr.activity = failingActivity{}
+
+	st, err := sr.read(context.Background())
+	require.NoError(t, err)
+	require.Len(t, st.Agents, 1)
+	assert.Nil(t, st.Agents[0].LastEventAt)
 }
 
 // A status read that can't list the live agents is an error, not a status

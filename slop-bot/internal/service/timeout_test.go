@@ -45,3 +45,11 @@ func TestServiceCommandsAreBoundedByTheRunnersTimeout(t *testing.T) {
 	require.ErrorIs(t, err, context.DeadlineExceeded)
 	require.ErrorIs(t, err, service.ErrNoServiceManager)
 }
+
+// `systemctl stop` and `restart`, and launchctl's bootout, wait for the
+// daemon to stop, which may rightly take StopTimeout: the command's bound
+// must not cut that short and report a slow drain as a failure.
+func TestTheCommandTimeoutOutlastsTheServicesStop(t *testing.T) {
+	t.Parallel()
+	require.Greater(t, service.CommandTimeout, service.StopTimeout)
+}

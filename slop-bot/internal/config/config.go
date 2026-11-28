@@ -258,9 +258,12 @@ func writtenKeys(raw []byte) map[string]bool {
 			}
 		case yaml.MappingNode:
 			for i := 0; i+1 < len(n.Content); i += 2 {
-				key := prefix + n.Content[i].Value
-				set[key] = true
-				walk(n.Content[i+1], key+".")
+				key, value := prefix+n.Content[i].Value, n.Content[i+1]
+				// A key with no value is unset, as one left out is.
+				if value.Tag != "!!null" {
+					set[key] = true
+				}
+				walk(value, key+".")
 			}
 		}
 	}

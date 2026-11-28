@@ -10,11 +10,13 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/execx"
 )
 
-// CommandTimeout bounds each systemctl, loginctl or launchctl call. They
-// answer in well under a second; the bound is for a service manager that
-// hangs (a stuck user bus, a launchd waiting on a prompt), which would
-// otherwise hang `install`, `health` and every other command that asks it.
-const CommandTimeout = 30 * time.Second
+// CommandTimeout bounds each systemctl, loginctl or launchctl call, for a
+// service manager that hangs (a stuck user bus, a launchd waiting on a
+// prompt), which would otherwise hang `install`, `health` and every command
+// that asks it. Most calls answer in well under a second, but a stop or
+// restart waits for the daemon to stop, which may rightly take
+// StopTimeout, so the bound is past that.
+const CommandTimeout = StopTimeout + 30*time.Second
 
 // commander logs each command and turns a failed exit into an error, for
 // the calls where failure is failure. A non-zero exit is a Result, not an

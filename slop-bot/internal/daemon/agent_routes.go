@@ -295,10 +295,9 @@ func (s *statusReader) read(ctx context.Context) (*api.Status, error) {
 	for _, u := range s.live.PoolUsage() {
 		out.Pools = append(out.Pools, apiPool(&u))
 	}
-	acts, err := s.activities(ctx, live)
-	if err != nil {
-		return nil, err
-	}
+	// What the agents last did is extra, as their tickets are: a status
+	// without it still shows every agent.
+	acts := s.activities(ctx, live)
 	byID := s.ticketsOf(ctx, live)
 	for _, a := range live {
 		var act *state.Activity
@@ -310,15 +309,19 @@ func (s *statusReader) read(ctx context.Context) (*api.Status, error) {
 	return out, nil
 }
 
-func (s *statusReader) activities(ctx context.Context, live []*state.Agent) (map[ident.AgentID]state.Activity, error) {
+func (s *statusReader) activities(ctx context.Context, live []*state.Agent) map[ident.AgentID]state.Activity {
 	if s.activity == nil {
-		return nil, nil
+		return nil
 	}
 	ids := make([]ident.AgentID, len(live))
 	for i, a := range live {
 		ids[i] = a.ID
 	}
-	return s.activity.Activity(ctx, ids)
+	acts, err := s.activity.Activity(ctx, ids)
+	if err != nil {
+		return nil
+	}
+	return acts
 }
 
 // ticketsOf reads the live agents' tickets in one List. An agent is still
