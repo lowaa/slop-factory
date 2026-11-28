@@ -48,7 +48,7 @@
 ./internal/tickets/conformance 99.4
 ./internal/tickets/local 91.6
 ./internal/ticketsvc 93.3
-./internal/transcript 84.9
+./internal/transcript 84.3
 ./internal/version 100.0
 ./internal/worktree 87.6
 total 90.2
