@@ -93,6 +93,9 @@ func TestAGrantRacingTheTicketsEndDoesntOutliveIt(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "")
 	_, a := f.waitingAgent("t", nil)
+	// The spawn's closing sync reads the ticket too, late under load: the
+	// hook is for the authorisation's read.
+	f.mgr.WaitStarts()
 	f.racing.afterGet(a.Ticket, func() {
 		f.setStatus(a.Ticket, tickets.StatusCancelled)
 		f.await(agents.EventFinished, of(a.Agent)) // its revoke has run
