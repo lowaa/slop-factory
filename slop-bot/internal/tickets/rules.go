@@ -149,16 +149,8 @@ func CheckChange(by ident.Principal, cfg *Config, cur *Ticket, change *TicketCha
 	if err := CheckPrincipal(by); err != nil {
 		return err
 	}
-	if change.IfStatus != nil && *change.IfStatus != cur.Status {
-		return fmt.Errorf("%w: it is %s, not %s", ErrStatusChanged, cur.Status, *change.IfStatus)
-	}
-	if change.IfAgent != nil && *change.IfAgent != cur.Agent {
-		return fmt.Errorf("%w: it is %+v, not %+v", ErrSpecChanged, cur.Agent, *change.IfAgent)
-	}
-	if change.Comment != nil {
-		if err := CheckComment(by, *change.Comment); err != nil {
-			return err
-		}
+	if err := checkPreconditions(by, cur, change); err != nil {
+		return err
 	}
 	// A retried status call (an agent sending done twice, or raising
 	// another discussion while in one) changes nothing but its comment, so
@@ -182,6 +174,22 @@ func CheckChange(by ident.Principal, cfg *Config, cur *Ticket, change *TicketCha
 	}
 	if change.Status != nil {
 		return checkTransition(cur, *change.Status)
+	}
+	return nil
+}
+
+// checkPreconditions judges what holds whatever the change is: its
+// conditions on what the caller read, and its comment. They come first, so
+// even a retried status call is refused under a stale condition.
+func checkPreconditions(by ident.Principal, cur *Ticket, change *TicketChange) error {
+	if change.IfStatus != nil && *change.IfStatus != cur.Status {
+		return fmt.Errorf("%w: it is %s, not %s", ErrStatusChanged, cur.Status, *change.IfStatus)
+	}
+	if change.IfAgent != nil && *change.IfAgent != cur.Agent {
+		return fmt.Errorf("%w: it is %+v, not %+v", ErrSpecChanged, cur.Agent, *change.IfAgent)
+	}
+	if change.Comment != nil {
+		return CheckComment(by, *change.Comment)
 	}
 	return nil
 }

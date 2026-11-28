@@ -310,6 +310,11 @@ func TestAGuardedEnqueueHoldsItsLimitsUnderConcurrentSends(t *testing.T) {
 	var over *state.OverLimitError
 	require.ErrorAs(t, err, &over)
 	assert.EqualValues(t, 1, over.Sent)
+	require.ErrorIs(t, err, state.ErrOverLimit)
+	assert.Contains(t, err.Error(), "1 sent")
+
+	_, err = f.Messages.EnqueueGuarded(ctx, &state.NewMessage{From: "a3", To: state.UserParty, Kind: state.KindAsk, Body: "?"}, guard)
+	require.Error(t, err, "an ask goes through Ask")
 }
 
 func TestOnlyTheUserAnswers(t *testing.T) {

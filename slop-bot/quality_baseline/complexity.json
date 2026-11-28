@@ -1,15 +1,15 @@
 {
-  "functions": 1710,
+  "functions": 1745,
   "cyclomatic": {
     "threshold": 15,
-    "mean": 3.72,
+    "mean": 3.7,
     "p90": 8,
     "max": 15,
     "over_threshold": 0
   },
   "cognitive": {
     "threshold": 20,
-    "mean": 3.14,
+    "mean": 3.12,
     "p90": 9,
     "max": 20,
     "over_threshold": 0
@@ -44,6 +44,13 @@
       "cognitive": 16
     },
     {
+      "file": "internal/agents/messages.go",
+      "function": "(*Manager).deliverPending",
+      "lines": 60,
+      "cyclomatic": 14,
+      "cognitive": 18
+    },
+    {
       "file": "internal/harness/agy/profile.go",
       "function": "(*Harness).command",
       "lines": 59,
@@ -59,6 +66,13 @@
     },
     {
       "file": "internal/agents/attach.go",
+      "function": "(*Manager).handBack",
+      "lines": 51,
+      "cyclomatic": 15,
+      "cognitive": 15
+    },
+    {
+      "file": "internal/agents/attach.go",
       "function": "(*Manager).stopForAttach",
       "lines": 51,
       "cyclomatic": 14,
@@ -70,20 +84,6 @@
       "lines": 51,
       "cyclomatic": 10,
       "cognitive": 20
-    },
-    {
-      "file": "internal/harness/fake/process.go",
-      "function": "Main",
-      "lines": 51,
-      "cyclomatic": 13,
-      "cognitive": 14
-    },
-    {
-      "file": "internal/scriptedmodel/openai_chat.go",
-      "function": "(openAIChat).encode",
-      "lines": 51,
-      "cyclomatic": 8,
-      "cognitive": 8
     }
   ]
 }
