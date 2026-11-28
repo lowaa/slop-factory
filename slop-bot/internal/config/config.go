@@ -566,14 +566,29 @@ func (c *Config) CheckFiles() error {
 	if c.BriefingPath == "" {
 		return nil
 	}
-	info, err := os.Stat(c.BriefingPath)
-	if err == nil && info.IsDir() {
-		err = errors.New("is a directory")
-	}
-	if err != nil {
+	if err := readableFile(c.BriefingPath); err != nil {
 		return fmt.Errorf("config: briefing_path: %s: %w", c.BriefingPath, err)
 	}
 	return nil
+}
+
+// readableFile checks path is a regular file this process can open. The
+// type is checked first: opening a FIFO would block until a writer came.
+func readableFile(path string) error {
+	info, err := os.Stat(path)
+	switch {
+	case err != nil:
+		return err
+	case info.IsDir():
+		return errors.New("is a directory")
+	case !info.Mode().IsRegular():
+		return errors.New("isn't a regular file")
+	}
+	f, err := os.Open(path) // #nosec G304 -- the user's own briefing_path
+	if err != nil {
+		return err
+	}
+	return f.Close()
 }
 
 // ShortDuration writes d as a config would: 720h, not 720h0m0s.

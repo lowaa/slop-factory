@@ -161,7 +161,7 @@ func TestInstallTakesHarnessesForANewConfig(t *testing.T) {
 func TestInstallRefusesABadRepoFlag(t *testing.T) {
 	t.Parallel()
 	h := newInstallHarness(t)
-	assert.Equal(t, 1, h.run(t, "install", "--repo", "nameonly"))
+	assert.Equal(t, exitUsage, h.run(t, "install", "--repo", "nameonly"))
 	assert.Contains(t, h.err.String(), `--repo "nameonly": want name=path`)
 }
 

@@ -107,7 +107,7 @@ func (a *app) defaultConfig(p *paths.Paths, f *installFlags) ([]byte, error) {
 	for _, r := range f.repos {
 		name, path, ok := strings.Cut(r, "=")
 		if !ok || name == "" || path == "" {
-			return nil, fmt.Errorf("--repo %q: want name=path", r)
+			return nil, withExit(exitUsage, fmt.Errorf("--repo %q: want name=path", r))
 		}
 		// A flag's relative path is the shell's: against the cwd, not the
 		// config's directory.

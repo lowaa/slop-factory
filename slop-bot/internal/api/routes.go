@@ -49,8 +49,9 @@ var (
 	// 3339>, ?full (untruncated), ?follow, and ?after=<pos> to resume a
 	// follow. The target is an agent id, or a ticket id for its latest agent.
 	TranscriptRoute = Route[None, TranscriptEntry]{Method: http.MethodGet, Pattern: "/v1/transcript/{target}", Who: UserOnly, Stream: true}
-	// WatchRoute streams an agent's conversation events, from now, or from
-	// ?after=<seq> to resume; the first is always WatchStarted.
+	// WatchRoute streams every event about an agent, and every agent-less
+	// event about its ticket (held, misconfigured, sync failures), from now,
+	// or from ?after=<seq> to resume; the first is always WatchStarted.
 	WatchRoute = Route[None, Event]{Method: http.MethodGet, Pattern: "/v1/watch/{target}", Who: UserOnly, Stream: true}
 
 	// PreToolRoute is the merge guard's verdict on one of the calling

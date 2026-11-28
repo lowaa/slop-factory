@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -55,6 +56,21 @@ func TestCheckFilesFindsAMissingBriefing(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "c.md"), []byte("hi"), 0o600))
 	assert.NoError(t, c.CheckFiles())
+
+	// A FIFO would pass a stat and then block the agent that reads it.
+	fifo := filepath.Join(dir, "fifo.md")
+	require.NoError(t, syscall.Mkfifo(fifo, 0o600))
+	c, err = Parse([]byte("briefing_path: fifo.md\n"), dir, dir)
+	require.NoError(t, err)
+	assert.ErrorContains(t, c.CheckFiles(), "isn't a regular file")
+
+	if os.Getuid() != 0 { // root reads a mode-0 file
+		locked := filepath.Join(dir, "locked.md")
+		require.NoError(t, os.WriteFile(locked, []byte("x"), 0o000))
+		c, err = Parse([]byte("briefing_path: locked.md\n"), dir, dir)
+		require.NoError(t, err)
+		assert.ErrorContains(t, c.CheckFiles(), "permission denied")
+	}
 
 	c, err = Parse(nil, dir, dir)
 	require.NoError(t, err)

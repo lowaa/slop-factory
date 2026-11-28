@@ -14,7 +14,8 @@ command's `--help` output, hidden commands included (`go build
 | `-h`, `--help` | help for any command |
 
 Commands that only acknowledge (`ask`, `done`, `status set`, ...) print the
-same line either way.
+same line either way, as do `install`, `uninstall` and `service install`:
+they set the machine up, and what they print is for the person running them.
 
 ## Users and agents
 

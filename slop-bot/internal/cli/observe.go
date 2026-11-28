@@ -34,7 +34,7 @@ func (a *app) transcriptCmd() *cobra.Command {
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if format != "text" && format != "jsonl" {
-				return fmt.Errorf("--format: %q isn't text or jsonl", format)
+				return withExit(exitUsage, fmt.Errorf("--format: %q isn't text or jsonl", format))
 			}
 			q, err := transcriptQuery(tail, since, followFlag, full, a.clock().Now())
 			if err != nil {
@@ -102,7 +102,7 @@ func parseSince(s string, now time.Time) (time.Time, error) {
 	}
 	d, err := time.ParseDuration(s)
 	if err != nil || d < 0 {
-		return time.Time{}, fmt.Errorf("--since: %q is neither an RFC 3339 time nor a duration like 30m", s)
+		return time.Time{}, withExit(exitUsage, fmt.Errorf("--since: %q is neither an RFC 3339 time nor a duration like 30m", s))
 	}
 	return now.Add(-d), nil
 }

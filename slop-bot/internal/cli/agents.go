@@ -460,7 +460,7 @@ func (a *app) autonomyCmd() *cobra.Command {
 			case args[0] == "on" || args[0] == "off":
 				out, err = call(a, cmd, api.SetAutonomyRoute, &api.Autonomy{Enabled: args[0] == "on"})
 			default:
-				return fmt.Errorf("autonomy: %q isn't on, off or status", args[0])
+				return withExit(exitUsage, fmt.Errorf("autonomy: %q isn't on, off or status", args[0]))
 			}
 			if err != nil {
 				return err

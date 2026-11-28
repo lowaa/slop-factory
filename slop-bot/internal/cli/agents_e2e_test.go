@@ -201,7 +201,7 @@ func TestAutonomyStatusAndBadArguments(t *testing.T) {
 	assert.Contains(t, e.h.ok(t, "autonomy", "on"), "autonomy on")
 	assert.Contains(t, e.h.ok(t, "autonomy", "status"), "autonomy on")
 	assert.Contains(t, e.h.ok(t, "autonomy", "off"), "autonomy off")
-	assert.Equal(t, 1, e.h.run(t, "autonomy", "maybe"))
+	assert.Equal(t, exitUsage, e.h.run(t, "autonomy", "maybe"))
 	assert.Contains(t, e.h.err.String(), `"maybe" isn't on, off or status`)
 }
 

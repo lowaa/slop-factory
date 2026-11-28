@@ -51,6 +51,8 @@ func TestExitCodesFromTheCommandLine(t *testing.T) {
 	assert.Equal(t, exitUsage, h.run(t, "status", "--frob"), "an unknown flag")
 	assert.Equal(t, exitUsage, h.run(t, "watch"), "a missing argument")
 	assert.Equal(t, exitUsage, h.run(t, "done"), "a missing required flag")
+	assert.Equal(t, exitUsage, h.run(t, "transcript", "x", "--format", "xml"), "a value the CLI checks itself")
+	assert.Equal(t, exitUsage, h.run(t, "transcript", "x", "--since", "soon"))
 	assert.Equal(t, exitUnavailable, h.run(t, "status"), "no daemon")
 	bad := filepath.Join(h.home, "bad.yaml")
 	require.NoError(t, os.WriteFile(bad, []byte("workspace_dri: x\n"), 0o600))
