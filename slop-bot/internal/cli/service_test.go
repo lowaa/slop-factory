@@ -19,7 +19,7 @@ import (
 func newServiceHarness(t *testing.T) (*harness, *servicetest.Runner) {
 	t.Helper()
 	h := newHarness(t)
-	runner := servicetest.NewRunner()
+	runner := servicetest.NewHealthyRunner("linux", h.deps.Env.UID)
 	h.deps.ServiceRunner = runner
 	binary := standInBinary(t, filepath.Join(h.home, "bin", "slop-bot"))
 	h.deps.FindBinary = func() (string, error) { return binary, nil }

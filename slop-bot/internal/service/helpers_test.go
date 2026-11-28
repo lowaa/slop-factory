@@ -84,7 +84,7 @@ func newFixture(t *testing.T, fo *fixtureOpts) *fixture {
 		filepath.Join(home, ".local", "bin"), filepath.Join(home, "go", "bin"),
 		"/usr/local/bin", "/usr/bin", "/bin",
 	}, ":") + fo.extraPATH
-	f := &fixture{root: root, home: home, runner: servicetest.NewRunner()}
+	f := &fixture{root: root, home: home, runner: servicetest.NewHealthyRunner(fo.goos, testUID)}
 	f.opts = &service.Options{
 		Paths: p, Home: home, UID: testUID, GOOS: fo.goos,
 		Binary: binary, PATH: pathVar, ConfigFile: fo.configFile,

@@ -4,6 +4,8 @@ package servicetest
 
 import (
 	"context"
+	"fmt"
+	"slices"
 	"strings"
 	"sync"
 
@@ -11,12 +13,16 @@ import (
 )
 
 // Runner records every command and answers with what the test set. A
-// command with no answer succeeds with no output; tests assert the call
-// list, so an unexpected command still shows.
+// command with no answer is an error, so a command the test didn't expect
+// fails the code that ran it, not only a later look at the call list.
 type Runner struct {
 	mu      sync.Mutex
 	calls   []string
 	answers map[string]answer
+	// okPrefixes are command prefixes that succeed with no output, for
+	// commands whose tail (a path under the test's temp dir) isn't known up
+	// front. An exact answer wins.
+	okPrefixes []string
 }
 
 type answer struct {
@@ -34,6 +40,49 @@ func (r *Runner) Answer(cmdline string, res *service.Result) {
 	r.answers[cmdline] = answer{res: res}
 }
 
+// NewHealthyRunner is a fake whose service manager is up and does what it
+// is asked: the commands an install, start, stop and uninstall issue for
+// goos and uid succeed with no output. A test about one failing answers it
+// itself, and any other command is an error.
+func NewHealthyRunner(goos string, uid int) *Runner {
+	r := NewRunner()
+	r.AnswerHealthy(goos, uid)
+	return r
+}
+
+// AnswerHealthy adds NewHealthyRunner's answers for goos and uid, for a
+// test that changes the uid after it made its runner.
+func (r *Runner) AnswerHealthy(goos string, uid int) {
+	if goos == "darwin" {
+		domain := fmt.Sprintf("gui/%d", uid)
+		r.AnswerOK("launchctl print "+domain, "launchctl print-disabled "+domain)
+		for _, c := range []string{"enable", "bootout", "kickstart", "print"} {
+			r.AnswerOK("launchctl " + c + " " + domain + "/dev.slop-bot.daemon")
+		}
+		r.AnswerOKPrefix("launchctl bootstrap " + domain + " ")
+		return
+	}
+	r.AnswerOK(fmt.Sprintf("loginctl show-user %d -p Linger", uid), "systemctl --user show-environment", "systemctl --user daemon-reload")
+	for _, c := range []string{"enable", "restart", "start", "stop", "is-active", "is-enabled", "disable --now"} {
+		r.AnswerOK("systemctl --user " + c + " slop-bot.service")
+	}
+}
+
+// AnswerOK makes each command line succeed with no output.
+func (r *Runner) AnswerOK(cmdlines ...string) {
+	for _, c := range cmdlines {
+		r.Answer(c, &service.Result{})
+	}
+}
+
+// AnswerOKPrefix makes any command line starting with a prefix succeed with
+// no output.
+func (r *Runner) AnswerOKPrefix(prefixes ...string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.okPrefixes = append(r.okPrefixes, prefixes...)
+}
+
 // Fail makes the command line fail to run at all.
 func (r *Runner) Fail(cmdline string, err error) {
 	r.mu.Lock()
@@ -48,8 +97,11 @@ func (r *Runner) Run(_ context.Context, name string, args ...string) (*service.R
 	defer r.mu.Unlock()
 	r.calls = append(r.calls, cmdline)
 	a, ok := r.answers[cmdline]
-	if !ok {
+	if !ok && slices.ContainsFunc(r.okPrefixes, func(p string) bool { return strings.HasPrefix(cmdline, p) }) {
 		return &service.Result{}, nil
+	}
+	if !ok {
+		return nil, fmt.Errorf("servicetest: no answer for %q", cmdline)
 	}
 	if a.err != nil {
 		return nil, a.err

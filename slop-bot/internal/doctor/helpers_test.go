@@ -40,7 +40,7 @@ func newFixture(t *testing.T, goos string) *fixture {
 	require.NoError(t, os.MkdirAll(home, 0o700))
 	// PATH is the one the fixture's service is installed with.
 	f := &fixture{t: t, root: root, home: home, goos: goos, vars: map[string]string{"PATH": "/usr/bin"},
-		cmds: doctortest.Healthy(filepath.Join(home, ".local", "bin")), runner: servicetest.NewRunner()}
+		cmds: doctortest.Healthy(filepath.Join(home, ".local", "bin")), runner: servicetest.NewHealthyRunner(goos, 1000)}
 	if goos == "darwin" {
 		// Short and fixed: a Mac's own temp dir breaks the socket limit.
 		f.vars["TMPDIR"] = "/tmp/sbt"
