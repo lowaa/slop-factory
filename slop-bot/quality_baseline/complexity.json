@@ -1,15 +1,15 @@
 {
-  "functions": 1992,
+  "functions": 2054,
   "cyclomatic": {
     "threshold": 15,
-    "mean": 3.57,
+    "mean": 3.56,
     "p90": 8,
     "max": 15,
     "over_threshold": 0
   },
   "cognitive": {
     "threshold": 20,
-    "mean": 2.98,
+    "mean": 2.96,
     "p90": 9,
     "max": 20,
     "over_threshold": 0
@@ -58,6 +58,13 @@
       "cognitive": 7
     },
     {
+      "file": "internal/config/effective.go",
+      "function": "(*Config).Effective",
+      "lines": 54,
+      "cyclomatic": 9,
+      "cognitive": 11
+    },
+    {
       "file": "internal/harness/codex/codec.go",
       "function": "(*codec).turnCompleted",
       "lines": 52,
@@ -77,13 +84,6 @@
       "lines": 51,
       "cyclomatic": 15,
       "cognitive": 15
-    },
-    {
-      "file": "internal/agents/attach.go",
-      "function": "(*Manager).stopForAttach",
-      "lines": 51,
-      "cyclomatic": 14,
-      "cognitive": 14
     }
   ]
 }
