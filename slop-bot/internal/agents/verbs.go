@@ -35,6 +35,10 @@ func (m *Manager) Ask(ctx context.Context, p ident.Principal, question string, o
 		return nil, err
 	}
 	ask, err := m.opts.State.Messages.Ask(ctx, &state.NewAsk{From: r.id, Question: question, Options: options, Recommendation: recommend})
+	if errors.Is(err, state.ErrEnded) {
+		// It ended after own found its runner: nothing will answer.
+		return nil, fmt.Errorf("%w: agent %s has ended", ErrNoLiveAgent, r.id)
+	}
 	if err != nil {
 		return nil, err
 	}

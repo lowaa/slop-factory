@@ -169,6 +169,7 @@ func TestAsksAndAnswers(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
+	f.askers(t, "a1", "a2")
 	first, err := f.Messages.Ask(ctx, &state.NewAsk{From: "a1", Question: "archived rows?", Options: []string{"A", "B"}, Recommendation: "A"})
 	require.NoError(t, err)
 	f.clock.Advance(time.Second)
@@ -272,6 +273,7 @@ func TestOnlyTheUserAnswers(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
+	f.askers(t, "a1")
 	_, err := f.Messages.Ask(ctx, &state.NewAsk{From: "a1", Question: "q?"})
 	require.NoError(t, err)
 
@@ -282,6 +284,25 @@ func TestOnlyTheUserAnswers(t *testing.T) {
 	assert.Len(t, open, 1)
 }
 
+// An ask is checked against the agent in the same write: one from an agent
+// that has ended (the manager's in-memory check came before the end) would
+// stay open for ever, since ending is what closes an agent's asks.
+func TestAnEndedAgentsAskIsRefused(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := context.Background()
+	f.createAgent(t, "a1", "1")
+	f.setState(t, "a1", state.StateDone)
+	_, err := f.Messages.Ask(ctx, &state.NewAsk{From: "a1", Question: "too late"})
+	require.ErrorIs(t, err, state.ErrEnded)
+	_, err = f.Messages.Ask(ctx, &state.NewAsk{From: "nobody", Question: "who?"})
+	require.ErrorIs(t, err, state.ErrNotFound)
+	open, err := f.Messages.OpenAsks(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, open)
+	assert.Zero(t, f.count(t, "messages"), "nothing written")
+}
+
 func TestEndingAnAgentClosesItsAsks(t *testing.T) {
 	t.Parallel()
 	for _, end := range []state.AgentState{state.StateDone, state.StateReleased} {
@@ -290,6 +311,7 @@ func TestEndingAnAgentClosesItsAsks(t *testing.T) {
 			f := newFixture(t)
 			ctx := context.Background()
 			f.createAgent(t, "a1", "1")
+			f.createAgent(t, "a2", "2")
 			_, err := f.Messages.Ask(ctx, &state.NewAsk{From: "a1", Question: "mine"})
 			require.NoError(t, err)
 			_, err = f.Messages.Ask(ctx, &state.NewAsk{From: "a2", Question: "another agent's"})

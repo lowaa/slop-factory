@@ -204,7 +204,9 @@ func (m *Messages) Enqueue(ctx context.Context, n *NewMessage) (*Message, error)
 	return m.insert(ctx, m.db, n)
 }
 
-// Ask queues an agent's question to the user, open until answered.
+// Ask queues an agent's question to the user, open until answered. An
+// agent that has ended can't ask (ErrEnded): ending closes an agent's asks,
+// so one written after it would stay open for ever.
 func (m *Messages) Ask(ctx context.Context, n *NewAsk) (*Ask, error) {
 	// Never nil, so no options reads back the same as it was written: [].
 	options := append([]string{}, n.Options...)
@@ -214,6 +216,9 @@ func (m *Messages) Ask(ctx context.Context, n *NewAsk) (*Ask, error) {
 	}
 	var ask *Ask
 	err = m.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		if err := requireLive(ctx, tx, n.From); err != nil {
+			return err
+		}
 		msg, err := m.insert(ctx, tx, &NewMessage{From: AgentParty(n.From), To: UserParty, Kind: KindAsk, Body: n.Question})
 		if err != nil {
 			return err

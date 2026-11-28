@@ -556,7 +556,7 @@ func (a *Agents) ResetRecoveries(ctx context.Context, id ident.AgentID) error {
 // already has, or a second primary, is ErrConflict.
 func (a *Agents) AddWorktree(ctx context.Context, id ident.AgentID, w *Worktree) error {
 	return a.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
-		if err := a.requireLive(ctx, tx, id); err != nil {
+		if err := requireLive(ctx, tx, id); err != nil {
 			return err
 		}
 		return insertWorktree(ctx, tx, id, w)
@@ -711,10 +711,12 @@ func (a *Agents) updateLive(ctx context.Context, id ident.AgentID, set func(*bun
 
 // missingOrEnded explains why a live-only write matched no row.
 func (a *Agents) missingOrEnded(ctx context.Context, id ident.AgentID) error {
-	return a.requireLive(ctx, a.db, id)
+	return requireLive(ctx, a.db, id)
 }
 
-func (a *Agents) requireLive(ctx context.Context, db bun.IDB, id ident.AgentID) error {
+// requireLive refuses an agent that has ended (ErrEnded) or never existed
+// (ErrNotFound). Called in a write transaction, it holds for the write.
+func requireLive(ctx context.Context, db bun.IDB, id ident.AgentID) error {
 	var cur agentRow
 	if err := db.NewSelect().Model(&cur).Column("ended_at").Where("id = ?", string(id)).Scan(ctx); err != nil {
 		return notFound(err, "agent %s", id)
