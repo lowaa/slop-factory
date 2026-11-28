@@ -93,8 +93,21 @@ func (m *Manager) spawnAgent(ctx context.Context, t *tickets.Ticket, pool state.
 		m.failStart(ctx, id, t, err)
 		return fmt.Errorf("agents: starting %s for ticket %s: %w", h.Name(), t.ID, err)
 	}
-	r := m.adopt(ctx, &adoption{id: id, ticket: t.ID, harness: spec.Harness, pool: pool,
+	r, err := m.adopt(ctx, &adoption{id: id, ticket: t.ID, harness: spec.Harness, pool: pool,
 		started: &started{conv: conv, caps: h.Capabilities(), dir: ws.Dir}, st: state.StateStarting})
+	if err != nil {
+		// Turned away by the drain's fence (adopt stopped the conversation):
+		// a start cut short by the stop, so released and cleaned up without
+		// parking the ticket, which a live record left behind would block.
+		// One whose harness wouldn't stop keeps its record and worktrees:
+		// cleaning up under it would delete what it is working in. adopt
+		// recorded its conversation, so the next start resumes it, or adopts
+		// its session where the harness's outlive the daemon.
+		if !errors.Is(err, errStillRunning) {
+			m.failStart(ctx, id, t, err)
+		}
+		return err
+	}
 	m.event(ctx, EventSpawned, id, t.ID, map[string]string{"harness": spec.Harness, "driver": h.Driver()})
 	if err := m.kickOff(ctx, r, t); err != nil {
 		m.abortStart(ctx, r, t, err)
@@ -102,7 +115,7 @@ func (m *Manager) spawnAgent(ctx context.Context, t *tickets.Ticket, pool state.
 	}
 	// In step with whatever the ticket did while the agent started, and an
 	// open ticket's work starts now: no event may come to say so.
-	m.sync(ctx, t.ID)
+	m.syncNow(ctx, t.ID)
 	return nil
 }
 
@@ -269,7 +282,19 @@ type adoption struct {
 	since time.Time
 }
 
-func (m *Manager) adopt(ctx context.Context, a *adoption) *runner {
+// errFenced is a conversation that came up after the drain took its final
+// look at the runners: nothing would stop it, so it isn't adopted.
+var errFenced = errors.New("agents: the drain has finished, so the conversation was stopped")
+
+// errStillRunning is a fenced conversation that wouldn't stop: its harness
+// may still be working in the agent's worktrees.
+var errStillRunning = errors.New("agents: a fenced conversation didn't stop")
+
+// adopt takes a conversation on as id's runner, or, once the drain has
+// taken its final look at the runners (fenced), stops it and refuses
+// (errFenced): a start that outlived the drain's grace mustn't leave a
+// harness running after Stop, writing to stores the daemon has closed.
+func (m *Manager) adopt(ctx context.Context, a *adoption) (*runner, error) {
 	id := a.id
 	conv := a.conv
 	since := a.since
@@ -279,6 +304,22 @@ func (m *Manager) adopt(ctx context.Context, a *adoption) *runner {
 	r := &runner{m: m, id: id, ticket: a.ticket, harness: a.harness, pool: a.pool, conv: conv, caps: a.caps, st: a.st,
 		since: since, decl: a.decl, summary: a.summary, holdsSlot: a.holdsSlot, exited: make(chan struct{})}
 	m.mu.Lock()
+	if m.fenced {
+		m.mu.Unlock()
+		if err := stopLate(conv); err != nil {
+			m.opts.Logger.Error("agents: a start outlived the drain, and its conversation wouldn't stop", "agent", id, "err", err)
+			// The record it keeps says which conversation runs, so the next
+			// start resumes it (or adopts a lasting session) rather than
+			// taking it for one that never started and cleaning up the
+			// worktrees its harness may still be in.
+			if serr := m.opts.State.Agents.SetConversation(context.WithoutCancel(ctx), id, conv.Ref().ID, a.dir); serr != nil {
+				m.opts.Logger.Error("agents: recording a fenced conversation that wouldn't stop", "agent", id, "err", serr)
+			}
+			return nil, fmt.Errorf("%w: %w: %w", errFenced, errStillRunning, err)
+		}
+		m.opts.Logger.Warn("agents: a start outlived the drain; its conversation was stopped", "agent", id)
+		return nil, errFenced
+	}
 	r.stopping = m.stopping
 	m.runners[id] = r
 	m.mu.Unlock()
@@ -286,7 +327,32 @@ func (m *Manager) adopt(ctx context.Context, a *adoption) *runner {
 		m.opts.Logger.Warn("agents: recording the conversation id", "agent", id, "err", err)
 	}
 	go r.run(context.WithoutCancel(ctx))
-	return r
+	return r, nil
+}
+
+// stopLate forces a conversation no runner will own, within
+// ForceStopGrace, and reports whether it is gone: its Stop succeeded and
+// its events have ended. Its events are drained meanwhile: a driver's exit
+// waits for them to be read. A forced Stop can fail with the session still
+// there (a kill that timed out), so only gone is safe to clean up after.
+func stopLate(conv harness.Conversation) error {
+	drained := make(chan struct{})
+	go func() {
+		defer close(drained)
+		for range conv.Events() {
+		}
+	}()
+	ctx, cancel := context.WithTimeout(context.Background(), ForceStopGrace)
+	defer cancel()
+	if err := conv.Stop(ctx, true); err != nil {
+		return err
+	}
+	select {
+	case <-drained:
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("its events didn't end: %w", ctx.Err())
+	}
 }
 
 // started is a harness session the Manager started, new or resumed.
@@ -470,11 +536,13 @@ func (m *Manager) adoptAttached(ctx context.Context, a *state.Agent) {
 		// the hand-back resumes it, or says why it can't.
 		m.opts.Logger.Warn("agents: adopting an attached agent's session", "agent", a.ID, "err", err)
 	} else if ok {
-		r := m.adopt(ctx, &adoption{id: a.ID, ticket: a.Ticket, harness: a.Harness, pool: a.Pool, started: s,
-			st: state.StateAttached, decl: declared(a.Declared), summary: a.DeclaredSummary})
-		r.mu.Lock()
-		r.joinable = true
-		r.mu.Unlock()
+		// Start runs before any Stop, so the fence is never up here.
+		if r, err := m.adopt(ctx, &adoption{id: a.ID, ticket: a.Ticket, harness: a.Harness, pool: a.Pool, started: s,
+			st: state.StateAttached, decl: declared(a.Declared), summary: a.DeclaredSummary}); err == nil {
+			r.mu.Lock()
+			r.joinable = true
+			r.mu.Unlock()
+		}
 		return
 	}
 	r := &runner{m: m, id: a.ID, ticket: a.Ticket, harness: a.Harness, pool: a.Pool, st: state.StateAttached,
@@ -508,7 +576,10 @@ func (m *Manager) resume(ctx context.Context, a *state.Agent, note string) error
 			return err
 		}
 	}
-	r := m.adopt(ctx, &adoption{id: a.ID, ticket: a.Ticket, harness: a.Harness, pool: a.Pool, started: s, st: a.State, since: a.StateSince})
+	r, err := m.adopt(ctx, &adoption{id: a.ID, ticket: a.Ticket, harness: a.Harness, pool: a.Pool, started: s, st: a.State, since: a.StateSince})
+	if err != nil {
+		return err
+	}
 	st, cutShort := resumedState(a.State)
 	r.setState(ctx, st, "resumed")
 	if adopted {
@@ -524,7 +595,7 @@ func (m *Manager) resume(ctx context.Context, a *state.Agent, note string) error
 	case !adopted && note != "" && (cutShort || note == recoveredNote):
 		r.m.enqueueNotice(ctx, r, note)
 	}
-	m.sync(ctx, a.Ticket)
+	m.syncNow(ctx, a.Ticket)
 	// Whatever was queued before the restart or while it was parked: an
 	// answer waiting for a slot, a nudge. It takes its place in the slot
 	// queue, kept in state.db.

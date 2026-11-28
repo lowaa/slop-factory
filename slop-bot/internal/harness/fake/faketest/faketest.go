@@ -181,6 +181,9 @@ type Puppet struct {
 	// script goroutine, or by a check looking for another message among
 	// several sent at once. Received and Accepted take theirs from here.
 	held []*fake.Report
+	// scripts is the script goroutines Reply, Flood and LongTool start, so
+	// a test can know one has finished rather than guess.
+	scripts sync.WaitGroup
 }
 
 // Session is the current fake, for a test to script directly.
@@ -267,7 +270,7 @@ func (p *Puppet) Flood(ctx context.Context, n int) error {
 // report for Received.
 func (p *Puppet) script(ctx context.Context, cmds []fake.Command) {
 	s := p.Session()
-	go func() {
+	p.scripts.Go(func() {
 		r, err := p.await(ctx, s, fake.RepUser)
 		if err != nil {
 			return
@@ -278,7 +281,7 @@ func (p *Puppet) script(ctx context.Context, cmds []fake.Command) {
 				return
 			}
 		}
-	}()
+	})
 }
 
 // Reply implements conformance.Puppet: the fake doesn't act on messages by
@@ -292,7 +295,7 @@ func (p *Puppet) Reply(ctx context.Context, text string) error {
 // LongTool implements conformance.Puppet.
 func (p *Puppet) LongTool(ctx context.Context) (func(context.Context) error, error) {
 	s := p.Session()
-	go func() {
+	p.scripts.Go(func() {
 		r, err := p.await(ctx, s, fake.RepUser)
 		if err != nil {
 			return
@@ -301,7 +304,7 @@ func (p *Puppet) LongTool(ctx context.Context) (func(context.Context) error, err
 		if _, err := s.Do(ctx, fake.Command{Cmd: fake.CmdTurnStart}); err == nil {
 			_, _ = s.Do(ctx, fake.Command{Cmd: fake.CmdToolStart, Tool: "shell"})
 		}
-	}()
+	})
 	return func(ctx context.Context) error {
 		if _, err := s.Do(ctx, fake.Command{Cmd: fake.CmdToolEnd, Tool: "shell"}); err != nil {
 			return err

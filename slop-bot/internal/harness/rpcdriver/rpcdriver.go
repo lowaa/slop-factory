@@ -148,7 +148,9 @@ func (w *Wire) WriteLine(b []byte) error { return w.WriteMessage(b, nil) }
 // until the line is written whole, msg is Undelivered. It is recorded with
 // the line, in one step, so no exit can fall between them.
 func (w *Wire) WriteMessage(b []byte, msg *harness.Message) error {
-	line := append(append(make([]byte, 0, len(b)+1), b...), '\n')
+	// A copy, as the queue keeps the line past the call. append sizes it, so
+	// no length arithmetic can overflow.
+	line := append(append([]byte(nil), b...), '\n')
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	switch {

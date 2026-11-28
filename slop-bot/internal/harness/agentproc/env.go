@@ -1,6 +1,7 @@
 package agentproc
 
 import (
+	"maps"
 	"os"
 	"slices"
 	"sort"
@@ -67,13 +68,9 @@ func WorkspaceEnv(base func() []string, ws *harness.Workspace, harnessSet map[st
 	if base == nil {
 		base = os.Environ
 	}
-	set := make(map[string]string, len(harnessSet)+len(ws.Env))
-	for k, v := range harnessSet {
-		set[k] = v
-	}
-	for k, v := range ws.Env {
-		set[k] = v
-	}
+	set := make(map[string]string, len(harnessSet))
+	maps.Copy(set, harnessSet)
+	maps.Copy(set, ws.Env)
 	return AgentEnv(&EnvOptions{Base: base(), APIKeyOptIn: ws.APIKeyOptIn, Set: set})
 }
 
@@ -98,7 +95,7 @@ func AgentEnv(opts *EnvOptions) []string {
 		_, overridden := opts.Set[name]
 		return overridden
 	}
-	out := make([]string, 0, len(opts.Base)+len(opts.Set))
+	out := make([]string, 0, len(opts.Base))
 	for _, kv := range opts.Base {
 		name, _, ok := strings.Cut(kv, "=")
 		if !ok || drop(name) {
