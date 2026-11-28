@@ -202,6 +202,36 @@ func (m *Manager) withUnrecorded(ctx context.Context, ticket ident.TicketID, hel
 	return held, nil
 }
 
+// sweepUnrecorded cleans up, safely, each ticket worktree on disk that no
+// agent's record names. git makes a worktree before its agent's row is
+// written, and a sync records one after, so a crash or a failed write in
+// between leaves one nobody would clean up. No agent was told of it, so
+// none works in it; one that holds work is kept, and the user told, as at
+// any cleanup. It runs at start, before any agent can be making one.
+func (m *Manager) sweepUnrecorded(ctx context.Context) {
+	found, err := m.opts.Worktrees.Scan(ctx)
+	if err != nil {
+		m.opts.Logger.Warn("agents: listing the workspace's worktrees", "err", err)
+		return
+	}
+	held, err := m.recordedWorktrees(ctx, "")
+	if err != nil {
+		m.opts.Logger.Warn("agents: reading the recorded worktrees", "err", err)
+		return
+	}
+	recorded := make(map[string]bool, len(held))
+	for _, h := range held {
+		recorded[h.wt.Path] = true
+	}
+	for _, wt := range found {
+		if recorded[wt.Path] {
+			continue
+		}
+		m.opts.Logger.Info("agents: cleaning up a worktree nothing records", "ticket", wt.Ticket, "path", wt.Path)
+		m.reportCleanup(ctx, "", wt.Ticket, m.opts.Worktrees.Cleanup(ctx, wt.Ticket, []*worktree.Worktree{wt}))
+	}
+}
+
 // heldWorktree is one worktree path and every agent recording it.
 type heldWorktree struct {
 	// agent is the newest of them; nil for a worktree nothing records.

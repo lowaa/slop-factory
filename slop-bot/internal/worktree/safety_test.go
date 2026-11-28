@@ -151,7 +151,9 @@ func TestCreateResumesWhereAnInterruptedRecoverLeftOff(t *testing.T) {
 		}
 		require.NoError(t, os.RemoveAll(wt.Path))
 		require.NoError(t, f.m.writeResume("64", "a", res))
-		require.NoError(t, f.m.unregister(ctx, wt.RepoPath, wt.Path))
+		op, err := f.m.op(ctx, wt.RepoPath)
+		require.NoError(t, err)
+		require.NoError(t, op.unregister(ctx, wt.Path))
 
 		again := f.create("64", []string{"a"}, "a")[0]
 		if detached {

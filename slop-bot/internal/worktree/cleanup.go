@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -104,61 +105,106 @@ func (m *Manager) Cleanup(ctx context.Context, ticket ident.TicketID, worktrees 
 	return out
 }
 
+// ErrChanged is a worktree or branch that kept changing while Cleanup
+// checked it, so it was left as it is.
+var ErrChanged = errors.New("worktree changed while being checked")
+
+// recheckTries bounds Cleanup's checks of a worktree that changes under
+// them: something is working in it, which a finished ticket's shouldn't be.
+const recheckTries = 3
+
 func (m *Manager) cleanupOne(ctx context.Context, ticket ident.TicketID, wt *Worktree) (bool, []Reason, error) {
 	if err := m.owns(ctx, ticket, wt); err != nil {
 		return false, nil, err
 	}
-	unlock, err := m.lockRepo(ctx, wt.RepoPath)
+	op, err := m.op(ctx, wt.RepoPath)
 	if err != nil {
 		return false, nil, err
 	}
-	defer unlock()
-	st, err := m.inspect(ctx, ticket, wt, true)
-	if err != nil {
-		return false, nil, err
-	}
-	reasons, err := m.atRisk(ctx, wt.RepoPath, st)
-	if err != nil || len(reasons) > 0 {
-		return false, reasons, err
-	}
-	switch {
-	case st.reg != nil && st.present:
-		if err := m.removeWorktree(ctx, wt.RepoPath, st.path, false); err != nil {
-			return false, nil, m.afterFailedRemove(ctx, wt.RepoPath, st, err)
-		}
-	case st.reg != nil:
-		if err := m.unregister(ctx, wt.RepoPath, st.path); err != nil {
+	for try := 1; ; try++ {
+		st, err := m.inspect(ctx, op, ticket, wt, true)
+		if err != nil {
 			return false, nil, err
 		}
+		// The checks (status, rev-list) can take a while on a big repo and
+		// run unlocked; what they judged is checked again under the lock,
+		// with the removal.
+		reasons, err := m.atRisk(ctx, op, st)
+		if err != nil || len(reasons) > 0 {
+			return false, reasons, err
+		}
+		if m.beforeRecheck != nil {
+			m.beforeRecheck()
+		}
+		removed, err := m.removeIfUnchanged(ctx, op, ticket, wt, st)
+		if errors.Is(err, ErrChanged) && try < recheckTries {
+			continue
+		}
+		if err != nil || !removed {
+			return false, nil, err
+		}
+		m.dropResume(ticket, wt.Repo)
+		return true, nil, m.deleteBranches(ctx, op, st.branches)
 	}
-	m.dropResume(ticket, wt.Repo)
-	return true, nil, m.deleteBranches(ctx, wt.RepoPath, st.branches)
 }
 
-// Check reports what Cleanup would keep wt for, removing nothing: none means
-// nothing in it is at risk. Cleanup can still fail on it where git refuses,
-// as for initialised submodules. As Cleanup does, it first saves a deleted
-// worktree's detached HEAD to a ticket branch, so the two agree on commits
-// only that HEAD held.
+// removeIfUnchanged removes st's worktree, under the repo's lock, only if
+// it is as st found it: a commit on a detached HEAD, or a new branch,
+// since the checks would be lost. git refuses to remove one that has
+// become dirty, and each branch is deleted only where it still points.
+func (m *Manager) removeIfUnchanged(ctx context.Context, op *repoOp, ticket ident.TicketID, wt *Worktree, st *state) (bool, error) {
+	var removed bool
+	err := op.withLock(ctx, func() error {
+		op.fresh()
+		now, err := m.inspect(ctx, op, ticket, wt, false)
+		if err != nil {
+			return err
+		}
+		if !st.same(now) {
+			return fmt.Errorf("worktree: %w: %s", ErrChanged, st.path)
+		}
+		switch classify(st.reg, st.present) {
+		case working:
+			if err := m.removeWorktree(ctx, op, st.path, false); err != nil {
+				return m.afterFailedRemove(ctx, op, st, err)
+			}
+		case missing, lockedMissing:
+			if err := op.unregister(ctx, st.path); err != nil {
+				return err
+			}
+		case absent:
+		default:
+			// atRisk keeps a locked one, so this is a bug, never a removal.
+			return fmt.Errorf("worktree: not removing %s: git has it mid-creation", st.path)
+		}
+		removed = true
+		return nil
+	})
+	return removed, err
+}
+
+// Check reports what Cleanup would keep wt for, changing nothing: none
+// means nothing in it is at risk. Cleanup can still fail on it where git
+// refuses, as for initialised submodules. A deleted worktree's detached
+// HEAD counts as Cleanup sees it once it has saved it to a branch.
 func (m *Manager) Check(ctx context.Context, ticket ident.TicketID, wt *Worktree) ([]Reason, error) {
 	if err := m.owns(ctx, ticket, wt); err != nil {
 		return nil, err
 	}
-	unlock, err := m.lockRepo(ctx, wt.RepoPath)
+	op, err := m.op(ctx, wt.RepoPath)
 	if err != nil {
 		return nil, err
 	}
-	defer unlock()
-	st, err := m.inspect(ctx, ticket, wt, true)
+	st, err := m.inspect(ctx, op, ticket, wt, false)
 	if err != nil {
 		return nil, err
 	}
-	return m.atRisk(ctx, wt.RepoPath, st)
+	return m.atRisk(ctx, op, st)
 }
 
-// nested are the registered worktrees of repoPath inside path.
-func (m *Manager) nested(ctx context.Context, repoPath, path string) ([]string, error) {
-	regs, err := m.registrations(ctx, repoPath)
+// nested are the registered worktrees of the repo inside path.
+func (m *Manager) nested(ctx context.Context, op *repoOp, path string) ([]string, error) {
+	regs, err := op.registrations(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -172,13 +218,13 @@ func (m *Manager) nested(ctx context.Context, repoPath, path string) ([]string, 
 }
 
 // atRisk is everything removing st would lose.
-func (m *Manager) atRisk(ctx context.Context, repoPath string, st *state) ([]Reason, error) {
+func (m *Manager) atRisk(ctx context.Context, op *repoOp, st *state) ([]Reason, error) {
 	var reasons []Reason
 	if st.reg != nil && st.reg.locked {
 		reasons = append(reasons, Reason{Kind: Locked, Detail: "locked: " + orNone(st.reg.lockReason)})
 	}
 	if st.reg != nil {
-		dir, err := m.adminDir(ctx, repoPath, st.path)
+		dir, err := op.adminDir(st.path)
 		if err != nil {
 			return nil, err
 		}
@@ -196,7 +242,7 @@ func (m *Manager) atRisk(ctx context.Context, repoPath string, st *state) ([]Rea
 				Detail: "an operation is in progress (" + strings.Join(ops, ", ") + "); finish or abort it"})
 		}
 	}
-	nested, err := m.nested(ctx, repoPath, st.path)
+	nested, err := m.nested(ctx, op, st.path)
 	if err != nil {
 		return nil, err
 	}
@@ -206,18 +252,18 @@ func (m *Manager) atRisk(ctx context.Context, repoPath string, st *state) ([]Rea
 			// Deleted by hand, its registration left: nothing is lost with
 			// it, but the parent stays kept until the registration goes.
 			detail = fmt.Sprintf("holds a registration for the worktree at %s, which is gone: "+
-				"`git -C %s worktree prune` clears it", p, repoPath)
+				"`git -C %s worktree prune` clears it", p, op.repo)
 		}
 		reasons = append(reasons, Reason{Kind: Nested, Detail: detail})
 	}
-	if st.reg != nil && st.present {
-		dirty, err := m.dirty(ctx, repoPath, st.path)
+	if classify(st.reg, st.present) == working {
+		dirty, err := m.dirty(ctx, op, st.path)
 		if err != nil {
 			return nil, err
 		}
 		reasons = append(reasons, dirty...)
 	}
-	unpushed, err := m.unpushed(ctx, repoPath, st)
+	unpushed, err := m.unpushed(ctx, op.repo, st)
 	if err != nil {
 		return nil, err
 	}
@@ -234,34 +280,33 @@ func (m *Manager) ForceCleanup(ctx context.Context, ticket ident.TicketID, wt *W
 	if err := m.owns(ctx, ticket, wt); err != nil {
 		return err
 	}
-	unlock, err := m.lockRepo(ctx, wt.RepoPath)
+	op, err := m.op(ctx, wt.RepoPath)
 	if err != nil {
 		return err
 	}
-	defer unlock()
 	// No rescue: the ticket's branches are about to go whatever they hold,
 	// and a rescue branch someone moved would otherwise block this for good.
-	st, err := m.inspect(ctx, ticket, wt, false)
+	st, err := m.inspect(ctx, op, ticket, wt, false)
 	if err != nil {
 		return err
 	}
-	if nested, err := m.nested(ctx, wt.RepoPath, st.path); err != nil {
+	if nested, err := m.nested(ctx, op, st.path); err != nil {
 		return err
 	} else if len(nested) > 0 {
 		return fmt.Errorf("worktree: %w: %s holds the worktrees at %s; remove them first",
 			ErrCollision, st.path, strings.Join(nested, ", "))
 	}
-	switch {
-	case st.reg != nil && st.present:
-		if err := m.forceRemove(ctx, wt.RepoPath, st.path); err != nil {
-			return m.afterFailedRemove(ctx, wt.RepoPath, st, err)
+	switch classify(st.reg, st.present) {
+	case working, populating, initializing:
+		if err := m.forceRemove(ctx, op, st.path); err != nil {
+			return m.afterFailedRemove(ctx, op, st, err)
 		}
-	case st.reg != nil:
-		if err := m.unregister(ctx, wt.RepoPath, st.path); err != nil {
+	case missing, lockedMissing:
+		if err := op.unregister(ctx, st.path); err != nil {
 			return err
 		}
 	}
-	if err := m.deleteBranches(ctx, wt.RepoPath, st.branches); err != nil {
+	if err := m.deleteBranches(ctx, op, st.branches); err != nil {
 		return err
 	}
 	m.dropResume(ticket, wt.Repo)
@@ -269,11 +314,11 @@ func (m *Manager) ForceCleanup(ctx context.Context, ticket ident.TicketID, wt *W
 	return nil
 }
 
-func (m *Manager) forceRemove(ctx context.Context, repoPath, path string) error {
-	err := m.checkWorktree(ctx, repoPath, path)
+func (m *Manager) forceRemove(ctx context.Context, op *repoOp, path string) error {
+	err := op.checkWorktree(ctx, path)
 	switch {
 	case err == nil:
-		return m.removeWorktree(ctx, repoPath, path, true)
+		return m.removeWorktree(ctx, op, path, true)
 	case errors.Is(err, ErrBroken):
 		// git won't remove a worktree it can't validate. Delete it ourselves,
 		// but only what is plainly the remains of ours: the path is ours
@@ -286,7 +331,7 @@ func (m *Manager) forceRemove(ctx context.Context, repoPath, path string) error 
 		if err := os.RemoveAll(path); err != nil {
 			return fmt.Errorf("worktree: removing %s: %w", path, err)
 		}
-		return m.unregister(ctx, repoPath, path)
+		return op.unregister(ctx, path)
 	default:
 		return fmt.Errorf("worktree: %w", err)
 	}
@@ -294,14 +339,14 @@ func (m *Manager) forceRemove(ctx context.Context, repoPath, path string) error 
 
 // removeWorktree is `git worktree remove`; force twice also takes a locked
 // one, for ForceCleanup.
-func (m *Manager) removeWorktree(ctx context.Context, repoPath, path string, force bool) error {
+func (m *Manager) removeWorktree(ctx context.Context, op *repoOp, path string, force bool) error {
 	// git's own pre-removal check honours status.showUntrackedFiles; with it
 	// set to "no" it would remove a worktree holding untracked files.
 	args := []string{"-c", "status.showUntrackedFiles=normal", "worktree", "remove"}
 	if force {
 		args = append(args, "--force", "--force")
 	}
-	if _, err := m.git.Run(ctx, repoPath, append(args, path)...); err != nil {
+	if _, err := op.admin(ctx, append(args, path)...); err != nil {
 		return fmt.Errorf("worktree: removing %s: %w", path, err)
 	}
 	return nil
@@ -311,20 +356,20 @@ func (m *Manager) removeWorktree(ctx context.Context, repoPath, path string, for
 // even when it couldn't delete every file, so a file it can't delete
 // (read-only, or owned by root from a container build) leaves a directory
 // that is no longer a worktree, and that every later call would take for
-// someone else's. Say
-// so now, and finish with the branches, which were checked safe to delete.
-func (m *Manager) afterFailedRemove(ctx context.Context, repoPath string, st *state, removeErr error) error {
-	reg, err := m.registration(ctx, repoPath, st.path)
+// someone else's. Say so now; the branches, which were checked safe to
+// delete, go with a registration that went.
+func (m *Manager) afterFailedRemove(ctx context.Context, op *repoOp, st *state, removeErr error) error {
+	reg, err := op.registration(ctx, st.path)
 	if err != nil || reg != nil {
 		return errors.Join(removeErr, err)
 	}
 	if present, err := exists(st.path); err != nil || !present {
-		return errors.Join(removeErr, err, m.deleteBranches(ctx, repoPath, st.branches))
+		return errors.Join(removeErr, err, m.deleteBranches(ctx, op, st.branches))
 	}
 	return errors.Join(
 		fmt.Errorf("%w: git unregistered %s but couldn't delete all of it; delete what's left by hand: %w",
 			ErrLeftover, st.path, removeErr),
-		m.deleteBranches(ctx, repoPath, st.branches))
+		m.deleteBranches(ctx, op, st.branches))
 }
 
 // branchRef is a branch and the commit it pointed at when inspected.
@@ -342,22 +387,30 @@ type state struct {
 	branches []branchRef
 }
 
-// inspect finds wt's registration and the ticket's
-// branches. It errors on a path that exists but isn't this repo's worktree,
-// which is never touched. With rescue, a deleted worktree's detached HEAD is
-// saved to a ticket branch, since its registration is all that holds those
-// commits.
-// The caller has checked wt with owns and holds the repo's lock.
-func (m *Manager) inspect(ctx context.Context, ticket ident.TicketID, wt *Worktree, rescue bool) (*state, error) {
+// same reports whether b found what s did: the same registration, on disk
+// or not, and the same branches at the same commits.
+func (s *state) same(b *state) bool {
+	if s.present != b.present || (s.reg == nil) != (b.reg == nil) || !slices.Equal(s.branches, b.branches) {
+		return false
+	}
+	return s.reg == nil || *s.reg == *b.reg
+}
+
+// inspect finds wt's registration and the ticket's branches. It errors on a
+// path that exists but isn't this repo's worktree, which is never touched.
+// With rescue, a deleted worktree's detached HEAD is saved to a ticket
+// branch, since its registration is all that holds those commits. The
+// caller has checked wt with owns.
+func (m *Manager) inspect(ctx context.Context, op *repoOp, ticket ident.TicketID, wt *Worktree, rescue bool) (*state, error) {
 	st := &state{path: m.path(ticket, wt.Repo)}
 	var err error
-	if st.reg, err = m.registration(ctx, wt.RepoPath, st.path); err != nil {
+	if st.reg, err = op.registration(ctx, st.path); err != nil {
 		return nil, err
 	}
 	if st.present, err = exists(st.path); err != nil {
 		return nil, err
 	}
-	if st.reg == nil && st.present {
+	if classify(st.reg, st.present) == foreign {
 		return nil, fmt.Errorf("worktree: %w: %s isn't a worktree of %s", ErrCollision, st.path, wt.RepoPath)
 	}
 	if rescue && st.reg != nil && !st.present && st.reg.detached {
@@ -384,8 +437,8 @@ func (m *Manager) inspect(ctx context.Context, ticket ident.TicketID, wt *Worktr
 	return st, nil
 }
 
-func (m *Manager) dirty(ctx context.Context, repoPath, path string) ([]Reason, error) {
-	out, err := m.inWorktree(ctx, repoPath, path, "status", "--porcelain=v1", "--untracked-files=all")
+func (m *Manager) dirty(ctx context.Context, op *repoOp, path string) ([]Reason, error) {
+	out, err := op.inWorktree(ctx, path, "status", "--porcelain=v1", "--untracked-files=all")
 	if err != nil {
 		return nil, fmt.Errorf("worktree: status of %s: %w", path, err)
 	}
@@ -450,12 +503,20 @@ type headTip struct{ oid, what string }
 // checkedOutTip is what the worktree has checked out, if nothing in
 // st.branches already covers it: a detached HEAD, or a branch an agent named
 // itself (outside slop-bot/t<ticket>/), which Cleanup leaves in the repo but
-// whose unpushed commits the user should still hear about.
+// whose unpushed commits the user should still hear about. A deleted
+// worktree's detached HEAD counts until a branch holds it: Cleanup saves it
+// to one (rescue), and Check, which changes nothing, counts it as is.
 func checkedOutTip(st *state) (headTip, bool) {
 	// An unborn branch (`git switch --orphan`) is listed with an all-zero
 	// HEAD: it has no commits to lose.
-	if st.reg == nil || !st.present || st.reg.head == "" || strings.Trim(st.reg.head, "0") == "" {
+	if st.reg == nil || st.reg.head == "" || strings.Trim(st.reg.head, "0") == "" {
 		return headTip{}, false
+	}
+	if !st.present {
+		if !st.reg.detached || slices.ContainsFunc(st.branches, func(b branchRef) bool { return b.oid == st.reg.head }) {
+			return headTip{}, false
+		}
+		return headTip{st.reg.head, "the deleted worktree's detached HEAD " + st.reg.head}, true
 	}
 	if st.reg.detached {
 		return headTip{st.reg.head, "detached HEAD " + st.reg.head}, true
@@ -472,13 +533,14 @@ func checkedOutTip(st *state) (headTip, bool) {
 }
 
 // deleteBranches deletes each branch only if it still points where inspect
-// saw it, and never one in use by some worktree, which would leave that
-// worktree on a branch that doesn't exist.
-func (m *Manager) deleteBranches(ctx context.Context, repoPath string, branches []branchRef) error {
+// saw it (update-ref's compare-and-swap, which needs no lock of ours), and
+// never one in use by some worktree, which would leave that worktree on a
+// branch that doesn't exist.
+func (m *Manager) deleteBranches(ctx context.Context, op *repoOp, branches []branchRef) error {
 	if len(branches) == 0 {
 		return nil
 	}
-	checkedOut, err := m.branchesInUse(ctx, repoPath)
+	checkedOut, err := m.branchesInUse(ctx, op)
 	if err != nil {
 		return err
 	}
@@ -488,15 +550,16 @@ func (m *Manager) deleteBranches(ctx context.Context, repoPath string, branches 
 			errs = append(errs, fmt.Errorf("worktree: not deleting %s: it is checked out at %s", b.ref, at))
 			continue
 		}
-		if _, err := m.git.Run(ctx, repoPath, "update-ref", "--no-deref", "-d", b.ref, b.oid); err != nil {
+		if _, err := m.git.Run(ctx, op.repo, "update-ref", "--no-deref", "-d", b.ref, b.oid); err != nil {
 			errs = append(errs, fmt.Errorf("worktree: deleting %s: %w", b.ref, err))
 			continue
 		}
 		// update-ref, unlike `branch -D`, leaves branch.<name>.* (the
 		// upstream `push -u` set) behind, and a later branch of the same name
-		// would inherit it.
+		// would inherit it. The repo's config is shared, and git refuses a
+		// second writer, so it is written under the repo's lock.
 		section := "branch." + strings.TrimPrefix(b.ref, "refs/heads/")
-		if _, err := m.git.Run(ctx, repoPath, "config", "--local", "--remove-section", section); err != nil &&
+		if _, err := op.admin(ctx, "config", "--local", "--remove-section", section); err != nil &&
 			!errors.Is(err, gitx.ErrNoSuchSection) {
 			errs = append(errs, fmt.Errorf("worktree: removing %s config: %w", section, err))
 		}
@@ -504,15 +567,15 @@ func (m *Manager) deleteBranches(ctx context.Context, repoPath string, branches 
 	return errors.Join(errs...)
 }
 
-// branchesInUse maps each branch a worktree of repoPath is on, or is in the
+// branchesInUse maps each branch a worktree of the repo is on, or is in the
 // middle of rebasing or bisecting from, to that worktree. Mid-rebase and
 // mid-bisect, git lists the worktree as detached, but `rebase --continue` or
 // `bisect reset` still needs the branch. The rebase and bisect state is read
 // from each worktree's admin dir in the common git dir, which is there even
 // when the checkout isn't (unmounted storage); anything unreadable is an
 // error, not "not in use".
-func (m *Manager) branchesInUse(ctx context.Context, repoPath string) (map[string]string, error) {
-	regs, err := m.registrations(ctx, repoPath)
+func (m *Manager) branchesInUse(ctx context.Context, op *repoOp) (map[string]string, error) {
+	regs, err := op.registrations(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -522,18 +585,14 @@ func (m *Manager) branchesInUse(ctx context.Context, repoPath string) (map[strin
 			inUse["refs/heads/"+r.branch] = r.path
 		}
 	}
-	common, err := m.commonDir(ctx, repoPath)
-	if err != nil {
-		return nil, err
-	}
-	gitDirs := []string{common}
-	entries, err := os.ReadDir(filepath.Join(common, "worktrees"))
+	gitDirs := []string{op.common}
+	entries, err := os.ReadDir(filepath.Join(op.common, "worktrees"))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}
 	for _, e := range entries {
 		if e.IsDir() {
-			gitDirs = append(gitDirs, filepath.Join(common, "worktrees", e.Name()))
+			gitDirs = append(gitDirs, filepath.Join(op.common, "worktrees", e.Name()))
 		}
 	}
 	for _, d := range gitDirs {

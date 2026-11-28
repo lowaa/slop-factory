@@ -265,11 +265,13 @@ func TestABranchThatMovedSinceTheCheckIsNotDeleted(t *testing.T) {
 	f := newFixture(t, "a")
 	ctx := context.Background()
 	wt := f.create("35", []string{"a"}, "a")[0]
-	st, err := f.m.inspect(ctx, "35", wt, true)
+	op, err := f.m.op(ctx, wt.RepoPath)
+	require.NoError(t, err)
+	st, err := f.m.inspect(ctx, op, "35", wt, true)
 	require.NoError(t, err)
 	head := f.commit(wt.Path, "late", "landed after the check")
 	f.run(wt.Path, "switch", "-q", "--detach")
 
-	require.Error(t, f.m.deleteBranches(ctx, wt.RepoPath, st.branches))
+	require.Error(t, f.m.deleteBranches(ctx, op, st.branches))
 	assert.Equal(t, head, f.run(wt.RepoPath, "rev-parse", "slop-bot/t35/work"))
 }

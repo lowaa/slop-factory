@@ -300,7 +300,19 @@ func (d *Daemon) sweep(ctx context.Context) error {
 		DeliveredMessages: now.Add(-r.Messages.D()),
 		EndedAgents:       now.Add(-r.Agents.D()),
 	})
-	return errors.Join(d.archive.Sweep(ctx), err)
+	return errors.Join(d.archive.Sweep(ctx), err, d.pruneFeed(ctx, now.Add(-r.Events.D())))
+}
+
+// pruneFeed prunes the ticket feed's log, an event log too, kept as long
+// as slop-bot's, and never past the cursor the scheduler stored: a restart
+// resumes from it, so what follows must still be there.
+func (d *Daemon) pruneFeed(ctx context.Context, before time.Time) error {
+	handled, _, err := d.state.Cursors.Get(ctx, agents.CursorKey)
+	if err != nil {
+		return err
+	}
+	_, err = d.tickets.PruneFeed(ctx, before, tickets.Cursor(handled))
+	return err
 }
 
 // agentsBuild creates the agent manager, on the ticket feed and state.db

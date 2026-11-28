@@ -1,8 +1,8 @@
 {
-  "functions": 1742,
+  "functions": 1832,
   "cyclomatic": {
     "threshold": 15,
-    "mean": 3.7,
+    "mean": 3.68,
     "p90": 8,
     "max": 15,
     "over_threshold": 0
@@ -18,7 +18,7 @@
     {
       "file": "internal/daemon/daemon.go",
       "function": "New",
-      "lines": 102,
+      "lines": 98,
       "cyclomatic": 11,
       "cognitive": 9
     },
@@ -30,18 +30,18 @@
       "cognitive": 10
     },
     {
+      "file": "internal/agents/spawn.go",
+      "function": "(*Manager).spawnAgent",
+      "lines": 76,
+      "cyclomatic": 15,
+      "cognitive": 19
+    },
+    {
       "file": "internal/cli/attach.go",
       "function": "(*attachRun).run",
       "lines": 65,
       "cyclomatic": 15,
       "cognitive": 18
-    },
-    {
-      "file": "internal/agents/spawn.go",
-      "function": "(*Manager).spawnAgent",
-      "lines": 63,
-      "cyclomatic": 13,
-      "cognitive": 16
     },
     {
       "file": "internal/harness/agy/profile.go",

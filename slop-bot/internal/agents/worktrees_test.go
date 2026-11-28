@@ -154,3 +154,24 @@ func TestAForcedCleanDiscardsEachWorktree(t *testing.T) {
 	assert.True(t, res[0].Removed)
 	assert.Equal(t, []string{"/ws/t9-app (forced)"}, f.wts.removed)
 }
+
+// At start, a worktree on disk that no agent's record names (its start
+// died before the agent's row was written) is cleaned up; a recorded one is
+// left to its agent's cleanup.
+func TestStartCleansUpTheWorktreesNothingRecords(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "")
+	f.recordAgent("t9-kept", "9", false)
+	repo := filepath.Join(filepath.Dir(f.wts.dir), "repo")
+	f.wts.mu.Lock()
+	f.wts.onDisk = []*worktree.Worktree{
+		{Ticket: "9", Repo: "app", RepoPath: repo, Path: "/ws/t9-app"},
+		{Ticket: "10", Repo: "app", RepoPath: repo, Path: "/ws/t10-app"},
+	}
+	f.wts.mu.Unlock()
+
+	f.restartWith(nil)
+	f.wts.mu.Lock()
+	defer f.wts.mu.Unlock()
+	assert.Equal(t, []string{"/ws/t10-app"}, f.wts.removed)
+}
