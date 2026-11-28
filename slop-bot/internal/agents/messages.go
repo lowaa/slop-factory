@@ -265,7 +265,15 @@ func (m *Manager) deliverPending(ctx context.Context, r *runner) bool {
 		return false
 	}
 	pending, err := m.opts.State.Messages.Pending(ctx, state.AgentParty(r.id))
-	if err != nil || len(pending) == 0 {
+	if err != nil {
+		// The messages may still be waiting: an agent queued for a slot
+		// keeps its place, and the scheduler's next pass tries again.
+		if ctx.Err() == nil {
+			m.opts.Logger.Warn("agents: reading pending messages", "agent", r.id, "err", err)
+		}
+		return false
+	}
+	if len(pending) == 0 {
 		// Nothing to wait for: a slot queue entry would only hold up the
 		// pool.
 		m.unqueue(r.id)
@@ -278,7 +286,9 @@ func (m *Manager) deliverPending(ctx context.Context, r *runner) bool {
 	if !inTurn {
 		path = state.DeliveryTurn
 		if !m.takeSlot(r) {
-			r.setState(ctx, state.StateIdle, "a message waits for a slot")
+			if !r.isStopping() {
+				r.setState(ctx, state.StateIdle, "a message waits for a slot")
+			}
 			return true
 		}
 	}

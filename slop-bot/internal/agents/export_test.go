@@ -37,3 +37,11 @@ func EventPayload(ev *harness.Event) map[string]any { return eventPayload(ev) }
 // hand-back's resume) finds its ticket's start place taken. Set it before
 // starting what it watches.
 func (m *Manager) OnStartBusy(f func(ident.TicketID)) { m.startBusy = f }
+
+// DeliverPending runs one delivery for id's runner, as a tell, the
+// scheduler or a turn's end does: the seam a test fails the inbox read
+// through, with a ctx that has ended. It reports false for no runner.
+func (m *Manager) DeliverPending(ctx context.Context, id ident.AgentID) bool {
+	r, ok := m.runner(id)
+	return ok && m.deliverPending(ctx, r)
+}

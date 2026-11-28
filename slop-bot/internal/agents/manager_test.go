@@ -348,6 +348,12 @@ func (f *fixture) restartWith(between func()) *agents.Manager {
 	if between != nil {
 		between()
 	}
+	return f.startAgain()
+}
+
+// startAgain starts a new manager over the state f's stopped one left.
+func (f *fixture) startAgain() *agents.Manager {
+	f.t.Helper()
 	self, err := os.Executable()
 	require.NoError(f.t, err)
 	m := f.newManager(&fakeHarness{h: &fake.Harness{Binary: self, Control: f.ctl.Socket(), TranscriptDir: f.transcripts, Logger: slog.New(slog.DiscardHandler), Clock: clock.Real{}}, hooks: f.hooks})
@@ -393,16 +399,45 @@ func (f *fixture) file(title string, mut func(*tickets.NewTicket)) *tickets.Tick
 // await follows the event log until an event matches, and returns it.
 func (f *fixture) await(typ string, match func(*state.Event) bool) *state.Event {
 	f.t.Helper()
+	return f.awaitExcept(typ, match, nil)
+}
+
+// awaitExcept is await that fails at once on an event matching unexpected:
+// a broken run then fails on what went wrong, rather than by waiting out
+// the step's deadline for an event that can no longer come.
+func (f *fixture) awaitExcept(typ string, match, unexpected func(*state.Event) bool) *state.Event {
+	f.t.Helper()
 	ctx := f.ctx()
 	for {
 		evs, err := f.state.Events.Follow(ctx, f.cursor, 100)
 		require.NoError(f.t, err, "waiting for %s", typ)
 		for i := range evs {
 			f.cursor = evs[i].Seq
-			if string(evs[i].Type) == typ && (match == nil || match(&evs[i])) {
-				return &evs[i]
+			e := &evs[i]
+			if string(e.Type) == typ && (match == nil || match(e)) {
+				return e
+			}
+			if unexpected != nil && unexpected(e) {
+				require.FailNow(f.t, "unexpected event", "waiting for %s, got %s %s %s", typ, e.Type, e.Agent, e.Payload)
 			}
 		}
+	}
+}
+
+// ofType matches an event of any of typs, for agent when it isn't "".
+func ofType(agent ident.AgentID, typs ...string) func(*state.Event) bool {
+	return func(e *state.Event) bool {
+		return (agent == "" || e.Agent == agent) && slices.Contains(typs, string(e.Type))
+	}
+}
+
+// gone matches an event that ends agent, or says its harness died: what a
+// test waiting on the agent's next step rarely expects.
+func gone(agent ident.AgentID) func(*state.Event) bool {
+	ended := ofType(agent, agents.EventFinished, agents.EventReleased, agents.EventSpawnFailed)
+	return func(e *state.Event) bool {
+		return ended(e) || (e.Agent == agent && string(e.Type) == agents.EventState &&
+			(toState(state.StateCrashed)(e) || toState(state.StateExited)(e)))
 	}
 }
 

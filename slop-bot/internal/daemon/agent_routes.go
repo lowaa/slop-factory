@@ -16,6 +16,9 @@ import (
 )
 
 var agentErrors = append([]control.ErrorMapping{
+	// Before ErrNoLiveAgent, which it also is: a 5xx, so the attached CLI
+	// retries its hand-back against the next daemon.
+	{Err: agents.ErrStopping, Status: http.StatusServiceUnavailable},
 	{Err: agents.ErrUnknownTarget, Status: http.StatusNotFound},
 	{Err: agents.ErrNoLiveAgent, Status: http.StatusNotFound},
 	{Err: agents.ErrLoopGuard, Status: http.StatusTooManyRequests},
