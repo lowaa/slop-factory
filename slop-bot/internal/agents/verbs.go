@@ -48,6 +48,21 @@ func (m *Manager) Ask(ctx context.Context, p ident.Principal, question string, o
 	return ask, nil
 }
 
+// discussionHeader opens the comment Discuss leaves; DiscussionDecision
+// finds it again by this text.
+const discussionHeader = "**Discussion: a risky decision needs review.**"
+
+// DiscussionDecision is the newest request for review among a ticket's
+// comments (oldest first), or "" when there is none.
+func DiscussionDecision(comments []tickets.Comment) string {
+	for i := len(comments) - 1; i >= 0; i-- {
+		if strings.HasPrefix(comments[i].Body, discussionHeader) {
+			return comments[i].Body
+		}
+	}
+	return ""
+}
+
 // Discuss is `slop-bot discuss`: a risky decision for human review. The
 // ticket goes into discussion, the decision goes on it, and the agent waits.
 func (m *Manager) Discuss(ctx context.Context, p ident.Principal, decision string, options []string, recommend string) error {
@@ -56,7 +71,7 @@ func (m *Manager) Discuss(ctx context.Context, p ident.Principal, decision strin
 		return err
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "**Discussion: a risky decision needs review.**\n\n%s\n", decision)
+	fmt.Fprintf(&b, "%s\n\n%s\n", discussionHeader, decision)
 	for i, o := range options {
 		fmt.Fprintf(&b, "\n%d. %s", i+1, o)
 	}
