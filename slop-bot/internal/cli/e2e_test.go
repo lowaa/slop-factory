@@ -146,6 +146,13 @@ func (e *e2e) do(s *fake.Session, cmd string) {
 // await reads the daemon's event log until an event of typ arrives.
 func (e *e2e) await(typ string, match func(*api.Event) bool) *api.Event {
 	e.t.Helper()
+	return e.awaitExcept(typ, match, nil)
+}
+
+// awaitExcept is await that fails at once on an event matching unexpected,
+// rather than waiting out the step's deadline for one that can't come.
+func (e *e2e) awaitExcept(typ string, match, unexpected func(*api.Event) bool) *api.Event {
+	e.t.Helper()
 	ctx := e.ctx()
 	body, err := control.NewClient(e.h.runtime+"/slop-bot/slop-bot.sock", "").Stream(ctx, fmt.Sprintf("%s?follow&after=%d", api.PathEvents, e.seq))
 	require.NoError(e.t, err)
@@ -157,6 +164,9 @@ func (e *e2e) await(typ string, match func(*api.Event) bool) *api.Event {
 		e.seq = ev.Seq
 		if ev.Type == typ && (match == nil || match(&ev)) {
 			return &ev
+		}
+		if unexpected != nil && unexpected(&ev) {
+			require.FailNow(e.t, "unexpected event", "waiting for %s, got %s %s %s", typ, ev.Type, ev.Agent, ev.Payload)
 		}
 	}
 	require.FailNow(e.t, "event stream ended", "waiting for %s: %v", typ, sc.Err())
