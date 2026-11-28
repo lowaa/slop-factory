@@ -5,10 +5,8 @@ import (
 	"fmt"
 	"io"
 	"net/url"
-	"sort"
 	"strconv"
 	"strings"
-	"text/tabwriter"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -16,6 +14,8 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
+	"github.com/lowaa/slop-factory/slop-bot/internal/statusview"
+	"github.com/lowaa/slop-factory/slop-bot/internal/textfmt"
 )
 
 func (a *app) agentCmds() []*cobra.Command {
@@ -71,7 +71,7 @@ func (a *app) tellCmd() *cobra.Command {
 }
 
 func (a *app) inboxCmd() *cobra.Command {
-	var follow, log, asJSON bool
+	var follow, log bool
 	var target string
 	c := &cobra.Command{
 		Use:   "inbox",
@@ -87,29 +87,28 @@ func (a *app) inboxCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				return a.printMessages(cmd, *msgs, asJSON, true)
+				return a.printMessages(cmd, *msgs, true)
 			}
 			if !follow {
-				return a.readInbox(cmd, asJSON, true)
+				return a.readInbox(cmd, true)
 			}
-			return a.followInbox(cmd, asJSON)
+			return a.followInbox(cmd)
 		},
 	}
 	c.Flags().BoolVar(&follow, "follow", false, "keep reading as messages arrive")
 	c.Flags().BoolVar(&log, "log", false, "the message history (user only)")
 	c.Flags().StringVar(&target, "target", "", "with --log, only messages to or from this agent")
-	c.Flags().BoolVar(&asJSON, "json", false, "print JSON")
 	return agentCmd(c)
 }
 
 // readInbox prints the caller's unread messages, then marks them read: a
 // read cut short between the two shows them again, rather than losing them.
-func (a *app) readInbox(cmd *cobra.Command, asJSON, sayEmpty bool) error {
+func (a *app) readInbox(cmd *cobra.Command, sayEmpty bool) error {
 	msgs, err := call(a, cmd, api.InboxRoute, nil)
 	if err != nil {
 		return err
 	}
-	if err := a.printMessages(cmd, *msgs, asJSON, sayEmpty); err != nil || len(*msgs) == 0 {
+	if err := a.printMessages(cmd, *msgs, sayEmpty); err != nil || len(*msgs) == 0 {
 		return err
 	}
 	ack := &api.InboxAck{}
@@ -120,9 +119,9 @@ func (a *app) readInbox(cmd *cobra.Command, asJSON, sayEmpty bool) error {
 	return err
 }
 
-func (a *app) printMessages(cmd *cobra.Command, msgs []api.Message, asJSON, sayEmpty bool) error {
+func (a *app) printMessages(cmd *cobra.Command, msgs []api.Message, sayEmpty bool) error {
 	w := cmd.OutOrStdout()
-	if asJSON {
+	if a.out.JSON() {
 		if len(msgs) == 0 && !sayEmpty {
 			return nil
 		}
@@ -162,7 +161,7 @@ var inboxWakers = map[api.EventType]bool{api.EventQueued: true, api.EventUserTol
 // event log, from now, and re-reads the inbox when a message is queued,
 // rather than polling; through a daemon restart it picks the log up where
 // it left it.
-func (a *app) followInbox(cmd *cobra.Command, asJSON bool) error {
+func (a *app) followInbox(cmd *cobra.Command) error {
 	c, err := a.client()
 	if err != nil {
 		return err
@@ -180,13 +179,13 @@ func (a *app) followInbox(cmd *cobra.Command, asJSON bool) error {
 		// it is in this read and one queued after it arrives as an event. A
 		// stream lost before its first event resumes from "now" too: what
 		// came while it was away is read here then.
-		Opened: func(context.Context, bool) error { return control.AsLost(a.readInbox(cmd, asJSON, false)) },
+		Opened: func(context.Context, bool) error { return control.AsLost(a.readInbox(cmd, false)) },
 		// The inbox's own reads may meet the daemon going away too: that is
 		// the stream lost, not the follow's end.
 		Each: func(ev *api.Event, _ []byte) error {
 			seq = ev.Seq
 			if inboxWakers[ev.Type] {
-				return control.AsLost(a.readInbox(cmd, asJSON, false))
+				return control.AsLost(a.readInbox(cmd, false))
 			}
 			return nil
 		},
@@ -342,39 +341,24 @@ func (a *app) doneCmd() *cobra.Command {
 }
 
 func (a *app) statusCmd() *cobra.Command {
-	var asJSON bool
+	var settings bool
 	c := &cobra.Command{
 		Use:   "status",
-		Short: "Show every agent: its ticket, state, and progress note",
-		Args:  cobra.NoArgs,
+		Short: "Show every agent: its ticket, state, last activity, and progress note",
+		Long: "Show every agent: its ticket and the ticket's status, its state and how long it has held it, " +
+			"when it last did anything and its last tool, harness, model and effort, pool, open blockers and " +
+			"note; and above them the pools' use, autonomy and its budget, and each harness's plan allowance. " +
+			"With --settings, the values the daemon runs with too, and where each came from.",
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			st, err := call(a, cmd, api.StatusRoute, nil)
 			if err != nil {
 				return err
 			}
-			if asJSON {
-				return printJSON(cmd.OutOrStdout(), st)
-			}
-			on := map[bool]string{true: "on", false: "off"}[st.Autonomy]
-			if _, err := fmt.Fprintf(cmd.OutOrStdout(), "autonomy %s, agent-filed tickets %d of %d\n", on, st.Outstanding, st.Budget); err != nil {
-				return err
-			}
-			for _, l := range st.Limits {
-				if _, err := io.WriteString(cmd.OutOrStdout(), describeLimit(&l)); err != nil {
-					return err
-				}
-			}
-			tw := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 0, 2, ' ', 0)
-			_, _ = fmt.Fprintln(tw, "AGENT\tTICKET\tSTATE\tFOR\tHARNESS\tNOTE")
-			sort.Slice(st.Agents, func(i, j int) bool { return st.Agents[i].Ticket < st.Agents[j].Ticket })
-			for _, ag := range st.Agents {
-				_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", ag.ID, ag.Ticket, ag.StateLabel(),
-					time.Since(ag.Since).Round(time.Second), ag.Harness, dash(ag.Note))
-			}
-			return tw.Flush()
+			return a.emit(cmd, st, func(w io.Writer) error { return writeStatus(w, st, a.clock().Now(), settings) })
 		},
 	}
-	c.Flags().BoolVar(&asJSON, "json", false, "print JSON")
+	c.Flags().BoolVar(&settings, "settings", false, "also show the daemon's settings, and where each came from")
 	c.AddCommand(agentCmd(&cobra.Command{
 		Use:   "set <note>",
 		Short: "Set your one-line progress note",
@@ -387,6 +371,30 @@ func (a *app) statusCmd() *cobra.Command {
 		},
 	}))
 	return agentCmd(c)
+}
+
+// writeStatus is `status` for a person: the TUI's summary and rows, and
+// each plan window in full.
+func writeStatus(w io.Writer, st *api.Status, now time.Time, settings bool) error {
+	out := &errWriter{w: w}
+	out.printf("%s\n", statusview.Summary(st))
+	for _, l := range st.Limits {
+		out.printf("%s", describeLimit(&l))
+	}
+	if len(st.Agents) == 0 {
+		out.printf("no live agents\n")
+	} else if out.err == nil {
+		out.err = textfmt.Table(out, "", append([][]string{statusview.Columns}, statusview.Rows(st, now)...))
+	}
+	if settings {
+		out.printf("\nsettings:\n")
+		rows := make([][]string, 0, len(st.Settings))
+		for _, s := range st.Settings {
+			rows = append(rows, []string{s.Key, textfmt.Dash(s.Value), s.Source, s.Note})
+		}
+		writeTable(out, rows)
+	}
+	return out.err
 }
 
 func (a *app) eventsCmd() *cobra.Command {

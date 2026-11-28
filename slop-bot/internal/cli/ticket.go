@@ -1,19 +1,18 @@
 package cli
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"net/url"
 	"os"
 	"strings"
-	"text/tabwriter"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
+	"github.com/lowaa/slop-factory/slop-bot/internal/textfmt"
 )
 
 // agentAnnotation marks a command agents may run. The briefing's generated
@@ -69,7 +68,6 @@ func (a *app) ticketCreateCmd() *cobra.Command {
 	var in api.NewTicket
 	var spec specFlags
 	var bodyFile string
-	var asJSON bool
 	c := &cobra.Command{
 		Use:   "create --title <title>",
 		Short: "File a ticket",
@@ -84,7 +82,7 @@ func (a *app) ticketCreateCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return a.printTicket(cmd, t, asJSON)
+			return a.printTicket(cmd, t)
 		},
 	}
 	f := c.Flags()
@@ -98,7 +96,6 @@ func (a *app) ticketCreateCmd() *cobra.Command {
 	f.StringSliceVar(&in.Repos, "repo", nil, "a repo it touches, from the repo lookup; repeat, primary first")
 	f.StringSliceVar(&in.BlockedOn, "blocked-on", nil, "a ticket it waits on; repeat")
 	f.BoolVar(&in.Assign, "assign", false, "assign it to slop-bot's user, so an agent picks it up")
-	f.BoolVar(&asJSON, "json", false, "print JSON")
 	spec.add(c)
 	_ = c.MarkFlagRequired("title")
 	return agentCmd(c)
@@ -107,7 +104,7 @@ func (a *app) ticketCreateCmd() *cobra.Command {
 func (a *app) ticketListCmd() *cobra.Command {
 	var statuses []string
 	var assignee string
-	var mine, asJSON bool
+	var mine bool
 	c := &cobra.Command{
 		Use:   "list",
 		Short: "List tickets",
@@ -127,21 +124,16 @@ func (a *app) ticketListCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if asJSON {
-				return printJSON(cmd.OutOrStdout(), *ts)
-			}
-			return printTicketTable(cmd.OutOrStdout(), *ts)
+			return a.emit(cmd, *ts, func(w io.Writer) error { return printTicketTable(w, *ts) })
 		},
 	}
 	c.Flags().StringSliceVar(&statuses, "status", nil, "only these statuses")
 	c.Flags().StringVar(&assignee, "assignee", "", `only this assignee ("" for unassigned)`)
 	c.Flags().BoolVar(&mine, "mine", false, "only tickets assigned to slop-bot's user")
-	c.Flags().BoolVar(&asJSON, "json", false, "print JSON")
 	return agentCmd(c)
 }
 
 func (a *app) ticketShowCmd() *cobra.Command {
-	var asJSON bool
 	c := &cobra.Command{
 		Use:   "show <id>",
 		Short: "Show a ticket, its blockers and comments",
@@ -151,10 +143,9 @@ func (a *app) ticketShowCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return a.printTicket(cmd, t, asJSON)
+			return a.printTicket(cmd, t)
 		},
 	}
-	c.Flags().BoolVar(&asJSON, "json", false, "print JSON")
 	return agentCmd(c)
 }
 
@@ -208,7 +199,6 @@ func (s *setFlags) change(f *pflag.FlagSet) (*api.TicketChange, error) {
 
 func (a *app) ticketSetCmd() *cobra.Command {
 	var s setFlags
-	var asJSON bool
 	c := &cobra.Command{
 		Use:   "set <id>",
 		Short: "Change a ticket's fields",
@@ -222,7 +212,7 @@ func (a *app) ticketSetCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return a.printTicket(cmd, t, asJSON)
+			return a.printTicket(cmd, t)
 		},
 	}
 	f := c.Flags()
@@ -234,7 +224,6 @@ func (a *app) ticketSetCmd() *cobra.Command {
 	f.BoolVar(&s.urgent, "urgent", false, "set or clear urgent (--urgent=false)")
 	f.StringVar(&s.reason, "reason", "", "why it's urgent (required for agents)")
 	f.StringSliceVar(&s.repos, "repo", nil, "replace the repos it touches; repeat, primary first")
-	f.BoolVar(&asJSON, "json", false, "print JSON")
 	s.spec.add(c)
 	return agentCmd(c)
 }
@@ -253,7 +242,7 @@ func (a *app) ticketAssignCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return a.printTicket(cmd, t, false)
+			return a.printTicket(cmd, t)
 		},
 	}
 }
@@ -324,12 +313,6 @@ func (a *app) ticketCancelCmd() *cobra.Command {
 	})
 }
 
-func printJSON(w io.Writer, v any) error {
-	enc := json.NewEncoder(w)
-	enc.SetIndent("", "  ")
-	return enc.Encode(v)
-}
-
 func flags(t *api.Ticket) string {
 	var fs []string
 	if t.Urgent {
@@ -348,21 +331,16 @@ func flags(t *api.Ticket) string {
 }
 
 func printTicketTable(w io.Writer, ts []api.Ticket) error {
-	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	_, _ = fmt.Fprintln(tw, "ID\tSTATUS\tASSIGNEE\tFLAGS\tTITLE")
+	rows := [][]string{{"ID", "STATUS", "ASSIGNEE", "FLAGS", "TITLE"}}
 	for i := range ts {
 		t := &ts[i]
-		_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", t.ID, t.Status, dash(t.Assignee), dash(flags(t)), t.Title)
+		rows = append(rows, []string{t.ID, t.Status, dash(t.Assignee), dash(flags(t)), t.Title})
 	}
-	return tw.Flush()
+	return textfmt.Table(w, "", rows)
 }
 
-func dash(s string) string {
-	if s == "" {
-		return "-"
-	}
-	return s
-}
+// dash is textfmt.Dash, short for the many cells that use it.
+func dash(s string) string { return textfmt.Dash(s) }
 
 func who(p api.Principal) string {
 	if p.Kind == "agent" {
@@ -371,11 +349,11 @@ func who(p api.Principal) string {
 	return "user"
 }
 
-func (a *app) printTicket(cmd *cobra.Command, t *api.Ticket, asJSON bool) error {
-	w := cmd.OutOrStdout()
-	if asJSON {
-		return printJSON(w, t)
-	}
+func (a *app) printTicket(cmd *cobra.Command, t *api.Ticket) error {
+	return a.emit(cmd, t, func(w io.Writer) error { return writeTicket(w, t) })
+}
+
+func writeTicket(w io.Writer, t *api.Ticket) error {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# %s: %s\n\n", t.ID, t.Title)
 	fmt.Fprintf(&b, "- status: %s\n- assignee: %s\n", t.Status, dash(t.Assignee))

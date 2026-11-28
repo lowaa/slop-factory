@@ -19,6 +19,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/platform"
 	"github.com/lowaa/slop-factory/slop-bot/internal/service"
 	"github.com/lowaa/slop-factory/slop-bot/internal/setup"
+	"github.com/lowaa/slop-factory/slop-bot/internal/textfmt"
 )
 
 // installFlags shape a first install; a re-run keeps the user's config.
@@ -219,29 +220,10 @@ func (s *installSummary) write(out *errWriter, goos platform.OS) {
 	out.printf("\nCheck it came up: slop-bot health\n")
 }
 
-// writeTable prints indented, aligned rows with no trailing padding: rows
-// may be shorter than others.
+// writeTable prints indented, aligned rows; rows may be shorter than
+// others.
 func writeTable(out *errWriter, rows [][]string) {
-	var widths []int
-	for _, r := range rows {
-		for i, c := range r {
-			if i >= len(widths) {
-				widths = append(widths, 0)
-			}
-			widths[i] = max(widths[i], len(c))
-		}
-	}
-	for _, r := range rows {
-		var b strings.Builder
-		for i, c := range r {
-			if i < len(r)-1 {
-				fmt.Fprintf(&b, "%-*s  ", widths[i], c)
-			} else {
-				b.WriteString(c)
-			}
-		}
-		out.printf("  %s\n", b.String())
-	}
+	_ = textfmt.Table(out, "  ", rows) // out keeps the error
 }
 
 func (s *installSummary) socketRow() []string {

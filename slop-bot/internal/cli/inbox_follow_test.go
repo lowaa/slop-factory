@@ -56,6 +56,6 @@ func TestInboxFollowRereadsOnlyForEventsAboutMessages(t *testing.T) {
 	cmd.SetOut(h.out)
 	cmd.SetErr(h.err)
 	a := &app{deps: h.deps}
-	require.NoError(t, a.followInbox(cmd, false))
+	require.NoError(t, a.followInbox(cmd))
 	assert.EqualValues(t, 4, reads.Load(), "the first read, then one per message event, none for the others")
 }

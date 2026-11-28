@@ -271,6 +271,10 @@ type statusReader struct {
 		Ticket(ctx context.Context, id ident.TicketID) (*tickets.Ticket, error)
 		Outstanding(ctx context.Context) (int, error)
 	}
+	// activity is what each agent last did; nil leaves it out.
+	activity interface {
+		Activity(ctx context.Context, agents []ident.AgentID) (map[ident.AgentID]state.Activity, error)
+	}
 	autonomy autonomySetting
 	cfg      *config.Config
 }
@@ -280,7 +284,8 @@ func (s *statusReader) read(ctx context.Context) (*api.Status, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := &api.Status{Agents: []api.AgentStatus{}, Autonomy: s.autonomy.Autonomous(ctx), Budget: s.cfg.AutonomyBudget(), Limits: []api.HarnessLimit{}}
+	out := &api.Status{Agents: []api.AgentStatus{}, Autonomy: s.autonomy.Autonomous(ctx), Budget: s.cfg.AutonomyBudget(),
+		Limits: []api.HarnessLimit{}, Settings: apiSettings(s.cfg.Effective())}
 	for _, l := range s.live.Limits() {
 		out.Limits = append(out.Limits, apiLimit(&l))
 	}
@@ -290,6 +295,10 @@ func (s *statusReader) read(ctx context.Context) (*api.Status, error) {
 	for _, u := range s.live.PoolUsage() {
 		out.Pools = append(out.Pools, apiPool(&u))
 	}
+	acts, err := s.activities(ctx, live)
+	if err != nil {
+		return nil, err
+	}
 	for _, a := range live {
 		t, err := s.tickets.Ticket(ctx, a.Ticket)
 		if err != nil {
@@ -297,9 +306,24 @@ func (s *statusReader) read(ctx context.Context) (*api.Status, error) {
 			// what's missing.
 			t = nil
 		}
-		out.Agents = append(out.Agents, apiAgentStatus(a, t))
+		var act *state.Activity
+		if v, ok := acts[a.ID]; ok {
+			act = &v
+		}
+		out.Agents = append(out.Agents, apiAgentStatus(a, t, act))
 	}
 	return out, nil
+}
+
+func (s *statusReader) activities(ctx context.Context, live []*state.Agent) (map[ident.AgentID]state.Activity, error) {
+	if s.activity == nil {
+		return nil, nil
+	}
+	ids := make([]ident.AgentID, len(live))
+	for i, a := range live {
+		ids[i] = a.ID
+	}
+	return s.activity.Activity(ctx, ids)
 }
 
 // errBadAfter is an ?after= that isn't a seq or "now": read as 0, it would

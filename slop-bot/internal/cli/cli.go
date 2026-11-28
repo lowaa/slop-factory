@@ -52,6 +52,10 @@ type Deps struct {
 	// DaemonAnswers reports whether a daemon answers at socket, for
 	// `uninstall --purge`; nil dials it.
 	DaemonAnswers func(ctx context.Context, socket string) bool
+	// Clock is what the CLI's own waits and ages run on: attach's
+	// reconnect and hand-back retries, a follow's reconnects, `status`'s
+	// times. Nil is the real clock.
+	Clock clock.Clock
 
 	// newDaemon builds the daemon `slop-bot daemon` runs: daemon.New when
 	// nil. In-package tests set it to run the daemon on fakes (harnesses, a
@@ -90,6 +94,7 @@ const probeTimeout = 30 * time.Second
 type app struct {
 	deps       *Deps
 	configPath string
+	out        outputFlags
 }
 
 // root builds the command tree.
@@ -105,6 +110,8 @@ func (a *app) root() *cobra.Command {
 	root.SetErr(deps.Stderr)
 	root.PersistentFlags().StringVar(&a.configPath, "config", "",
 		"path to slop-bot-config.yaml (default: under $XDG_CONFIG_HOME/slop-bot)")
+	a.out.register(root)
+	root.PersistentPreRunE = func(*cobra.Command, []string) error { return a.out.check() }
 	root.AddCommand(
 		a.versionCmd(),
 		a.pathsCmd(),
@@ -144,6 +151,8 @@ func Execute(ctx context.Context, deps *Deps, args []string) int {
 
 // paths resolves where slop-bot's files are; one that can't resolve (no
 // runtime dir) is a configuration error.
+func (a *app) clock() clock.Clock { return clock.Or(a.deps.Clock) }
+
 func (a *app) paths() (*paths.Paths, error) {
 	p, err := paths.Resolve(a.deps.Env)
 	return p, withExit(exitConfig, err)

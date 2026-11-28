@@ -274,7 +274,7 @@ func (d *Daemon) routes() {
 	(&agentRoutes{
 		agents: d.agents, inbox: d.state.Messages, asks: d.state.Messages, tickets: svc, views: views,
 		events: d.state.Events, autonomy: auto, guard: d.guard,
-		status: &statusReader{agents: d.state.Agents, live: d.agents, tickets: svc, autonomy: auto, cfg: o.Config},
+		status: &statusReader{agents: d.state.Agents, live: d.agents, tickets: svc, activity: d.state.Events, autonomy: auto, cfg: o.Config},
 	}).register(d.server)
 	(&attachRoutes{
 		agents: d.agents, clock: o.Clock, lease: o.Config.Agents.AttachLease.D(), tuiGrace: o.TUIGrace,

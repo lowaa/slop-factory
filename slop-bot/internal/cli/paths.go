@@ -1,14 +1,13 @@
 package cli
 
 import (
-	"fmt"
 	"io"
-	"text/tabwriter"
 
 	"github.com/spf13/cobra"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
 	"github.com/lowaa/slop-factory/slop-bot/internal/service"
+	"github.com/lowaa/slop-factory/slop-bot/internal/textfmt"
 )
 
 func (a *app) pathsCmd() *cobra.Command {
@@ -25,8 +24,7 @@ func (a *app) pathsCmd() *cobra.Command {
 			if a.configPath != "" {
 				cfgFile = a.configPath
 			}
-			w := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 0, 2, ' ', 0)
-			rows := [][3]string{
+			rows := [][]string{
 				{"config file", cfgFile, ""},
 				{"config dir", p.Config.Path, origin(p.Config)},
 				{"data dir", p.Data.Path, origin(p.Data)},
@@ -39,19 +37,14 @@ func (a *app) pathsCmd() *cobra.Command {
 				{"control socket", p.Socket(), ""},
 			}
 			if c, err := a.loadConfig(p); err == nil {
-				rows = append(rows, [3]string{"workspace dir", c.WorkspaceDir, "config"})
+				rows = append(rows, []string{"workspace dir", c.WorkspaceDir, "config"})
 				briefing := c.BriefingPath
 				if briefing == "" {
 					briefing = "(none)"
 				}
-				rows = append(rows, [3]string{"user briefing", briefing, "config"})
+				rows = append(rows, []string{"user briefing", briefing, "config"})
 			}
-			for _, r := range rows {
-				if _, err := fmt.Fprintf(w, "%s\t%s\t%s\n", r[0], r[1], r[2]); err != nil {
-					return err
-				}
-			}
-			if err := w.Flush(); err != nil {
+			if err := textfmt.Table(cmd.OutOrStdout(), "", rows); err != nil {
 				return err
 			}
 			return a.printMismatches(cmd.OutOrStdout(), p)

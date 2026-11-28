@@ -216,7 +216,37 @@ func TestStatusListsAgentsAndTheirNotes(t *testing.T) {
 	require.Len(t, st.Agents, 1)
 	assert.Equal(t, tk.ID, st.Agents[0].Ticket)
 	assert.Equal(t, "reading", st.Agents[0].Note)
-	assert.Contains(t, e.h.ok(t, "status"), "autonomy off, agent-filed tickets 0 of")
+	assert.Contains(t, e.h.ok(t, "status"), "autonomy off, agent-filed 0/")
+}
+
+// status shows what the API has about each agent, and when it last did
+// anything and with which tool, so a silent agent reads as silent.
+func TestStatusShowsEachAgentsTicketAndLastActivity(t *testing.T) {
+	t.Parallel()
+	e := newE2E(t)
+	s, tk := e.started()
+	e.do(s, fake.CmdTurnStart)
+	_, err := s.Do(e.ctx(), fake.Command{Cmd: fake.CmdToolStart, Tool: "Bash"})
+	require.NoError(t, err)
+	e.await("harness.tool_started", nil)
+
+	var st api.Status
+	require.NoError(t, jsonDecode(e.h.ok(t, "status", "-o", "json"), &st))
+	require.Len(t, st.Agents, 1)
+	a := st.Agents[0]
+	assert.Equal(t, "Bash", a.LastTool)
+	require.NotNil(t, a.LastEventAt)
+	assert.NotEmpty(t, st.Settings, "the daemon's settings")
+
+	out := e.h.ok(t, "status")
+	for _, want := range []string{"TICKET", "AGENT", "TITLE", "STATUS", "LAST", "MODEL", "POOL", "BLOCKERS",
+		a.ID, tk.Title, a.TicketStatus, "Bash", "pool 1/"} {
+		assert.Contains(t, out, want)
+	}
+	assert.NotContains(t, out, "settings:")
+	withSettings := e.h.ok(t, "status", "--settings")
+	assert.Contains(t, withSettings, "settings:")
+	assert.Regexp(t, `concurrency\.max_live +\d+ +derived +3 × max_active`, withSettings)
 }
 
 // An agent parked to free a process past max_live shows as parked, beside

@@ -9,12 +9,12 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"text/tabwriter"
 
 	"github.com/spf13/cobra"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
 	"github.com/lowaa/slop-factory/slop-bot/internal/service"
+	"github.com/lowaa/slop-factory/slop-bot/internal/textfmt"
 )
 
 func (a *app) serviceCmd() *cobra.Command {
@@ -219,22 +219,16 @@ func (a *app) serviceStatusCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			w := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 0, 2, ' ', 0)
-			rows := [][2]string{
+			rows := [][]string{
 				{"unit", st.UnitPath},
 				{"installed", yesNo(st.Installed)},
 				{"enabled", yesNo(st.Enabled)},
 				{"running", fmt.Sprintf("%s (%s)", yesNo(st.Running), st.State)},
 			}
 			if st.Linger != service.LingerNotApplicable {
-				rows = append(rows, [2]string{"linger", string(st.Linger)})
+				rows = append(rows, []string{"linger", string(st.Linger)})
 			}
-			for _, r := range rows {
-				if _, err := fmt.Fprintf(w, "%s\t%s\n", r[0], r[1]); err != nil {
-					return err
-				}
-			}
-			return w.Flush()
+			return textfmt.Table(cmd.OutOrStdout(), "", rows)
 		},
 	}
 }
