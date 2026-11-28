@@ -34,6 +34,7 @@ Agents are refused, even on an agent command, from:
 - `tell --interrupt`, `tell --merge` and `inbox --log`
 - changing a ticket that isn't theirs, or moving one out of `discussion`
 - cancelling a ticket that is neither their own nor one they filed
+- reading `asks` and `discussions`: other agents' questions and tickets
 
 Every route of the daemon's API declares who may call it: the user only, an
 agent only (the verbs that act on the calling agent's ticket: `ask`,

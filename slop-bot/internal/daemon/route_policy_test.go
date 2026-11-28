@@ -204,6 +204,7 @@ func TestAnAgentSeesOtherAgentsEventsRedacted(t *testing.T) {
 		{Type: "agent.asked", Agent: "t2-bbbbbb", Ticket: "2", Payload: []byte(`{"question":"the secret plan?"}`)},
 		{Type: "user.told", Agent: "t2-bbbbbb", Payload: []byte(`{"body":"psst"}`)},
 		{Type: "harness.text", Agent: "t2-bbbbbb", Payload: []byte(`{"text":"thinking"}`)},
+		{Type: "merge.refused", Agent: "t2-bbbbbb", Payload: []byte(`{"kind":"push","detail":"git push origin main"}`)},
 		{Type: "some.future_event", Agent: "t2-bbbbbb", Payload: []byte(`{"detail":"x"}`)},
 		{Type: "message.queued", Agent: "t1-aaaaaa", Payload: []byte(`{"to":"t1-aaaaaa","from":"user"}`)},
 	} {
@@ -223,5 +224,5 @@ func TestAnAgentSeesOtherAgentsEventsRedacted(t *testing.T) {
 	mine := got[len(got)-1]
 	assert.NotNil(t, mine["payload"], "its own events are whole")
 
-	assert.Len(t, readEvents(t, p.Socket(), ""), 5, "the user sees everything")
+	assert.Len(t, readEvents(t, p.Socket(), ""), 6, "the user sees everything")
 }
