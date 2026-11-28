@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"log/slog"
 	"sync/atomic"
 	"testing"
 
@@ -91,6 +90,8 @@ type flakyHost struct {
 	fail      atomic.Int32
 	failed    chan struct{}
 	failPaste atomic.Int32
+	// pasteFailed is sent to each time a paste fails.
+	pasteFailed chan struct{}
 	failTag   atomic.Bool
 	// holdTag, when set, holds the next tag write: it closes entered, then
 	// waits for release.
@@ -101,35 +102,17 @@ type heldTag struct{ entered, release chan struct{} }
 
 func (h *flakyHost) Paste(ctx context.Context, session, text string) error {
 	if h.failPaste.Add(-1) >= 0 {
+		h.pasteFailed <- struct{}{}
 		return errors.New("fork/exec tmux: resource temporarily unavailable")
 	}
 	return h.Tmux.Paste(ctx, session, text)
 }
 
-// logged signals each time the kit logs msg: the one place a held message's
-// requeue shows.
-type logged struct {
-	msg string
-	ch  chan struct{}
-}
-
-func (l *logged) Enabled(context.Context, slog.Level) bool { return true }
-func (l *logged) WithAttrs([]slog.Attr) slog.Handler       { return l }
-func (l *logged) WithGroup(string) slog.Handler            { return l }
-func (l *logged) Handle(_ context.Context, r slog.Record) error {
-	if r.Message == l.msg {
-		l.ch <- struct{}{}
-	}
-	return nil
-}
-
 func TestAHeldMessageIsRetriedOnAnIdleAgent(t *testing.T) {
 	t.Parallel()
 	r := newRig(t)
-	host := &flakyHost{Tmux: r.Host, failed: make(chan struct{}, 1)}
-	held := &logged{msg: "tuidriver: holding messages", ch: make(chan struct{}, 1)}
+	host := &flakyHost{Tmux: r.Host, failed: make(chan struct{}, 1), pasteFailed: make(chan struct{}, 1)}
 	r.Harness.Host = host
-	r.Harness.Logger = slog.New(held)
 	r.conv = r.launch(t, nil)
 
 	r.inTurn(t)
@@ -138,7 +121,12 @@ func TestAHeldMessageIsRetriedOnAnIdleAgent(t *testing.T) {
 	// A cancelled turn can't carry it, so it is typed once idle: that paste
 	// fails, nothing was typed, and it is held.
 	require.NoError(t, r.conv.Interrupt(r.ctx))
-	<-held.ch
+	<-host.pasteFailed
+	// The flush holds the keys until it has put the message back, so an
+	// interrupt of an idle agent (which has nothing to cancel) returns only
+	// once the message is held.
+	require.NoError(t, r.conv.Interrupt(r.ctx))
+	require.Len(t, r.conv.Undelivered(), 1, "held")
 	// No turn will end on an idle agent: the next screen poll retries. The
 	// fake draws its cancel only once the hook that reported it returns, and
 	// on the fake clock the poll's trust in that hook lapses at once: polled
