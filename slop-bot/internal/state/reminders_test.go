@@ -19,6 +19,7 @@ func TestAsksToRemindAreOpenUnremindedAndOldEnough(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
+	f.askers(t, "a1", "a2", "a3")
 	old, err := f.Messages.Ask(ctx, &state.NewAsk{From: "a1", Question: "old?"})
 	require.NoError(t, err)
 	_, err = f.Messages.Ask(ctx, &state.NewAsk{From: "a2", Question: "answered?"})
@@ -39,6 +40,7 @@ func TestRemindQueuesTheReminderOncePerAsk(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
+	f.askers(t, "a1")
 	ask, err := f.Messages.Ask(ctx, &state.NewAsk{From: "a1", Question: "?"})
 	require.NoError(t, err)
 
@@ -61,6 +63,7 @@ func TestRemindSkipsAClosedAsk(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
+	f.askers(t, "a1")
 	ask, err := f.Messages.Ask(ctx, &state.NewAsk{From: "a1", Question: "?"})
 	require.NoError(t, err)
 	_, _, err = f.Messages.Answer(ctx, &state.NewMessage{From: state.UserParty, To: "a1", Body: "done"})

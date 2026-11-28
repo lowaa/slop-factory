@@ -22,8 +22,9 @@ const (
 	EventUpdated EventKind = "updated"
 	// EventAssigned is a change of assignee.
 	EventAssigned EventKind = "assigned"
-	// EventCommented is a Comment. Comments a system writes itself, recording
-	// another change, come with that change's event instead.
+	// EventCommented is a Comment. A comment that goes with another change
+	// (TicketChange.Comment, or one a system writes itself recording the
+	// change) comes with that change's event instead.
 	EventCommented EventKind = "commented"
 	// EventBlockersChanged is a change to the ticket's open blockers: an
 	// edge added or removed, or a blocker that finished or was reopened.

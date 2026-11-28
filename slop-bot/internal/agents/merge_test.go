@@ -86,6 +86,25 @@ func TestAnEndedTicketCantBeAuthorised(t *testing.T) {
 	assert.False(t, f.mergeGranted(tk.ID))
 }
 
+// A ticket that ends between the authorisation's read of it and its grant
+// has already had its go-ahead revoked: the grant written after must not
+// stand, or a reopened ticket would inherit it.
+func TestAGrantRacingTheTicketsEndDoesntOutliveIt(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "")
+	_, a := f.waitingAgent("t", nil)
+	// The spawn's closing sync reads the ticket too, late under load: the
+	// hook is for the authorisation's read.
+	f.mgr.WaitStarts()
+	f.racing.afterGet(a.Ticket, func() {
+		f.setStatus(a.Ticket, tickets.StatusCancelled)
+		f.await(agents.EventFinished, of(a.Agent)) // its revoke has run
+	})
+	err := f.mgr.AuthoriseMerge(f.ctx(), ident.UserPrincipal(), string(a.Agent))
+	require.ErrorIs(t, err, agents.ErrTicketEnded)
+	assert.False(t, f.mergeGranted(a.Ticket))
+}
+
 func TestSaysMerge(t *testing.T) {
 	t.Parallel()
 	for text, want := range map[string]bool{

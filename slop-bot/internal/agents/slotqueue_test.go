@@ -91,3 +91,32 @@ func TestARestartServesTheSlotQueueInItsOrder(t *testing.T) {
 	assert.Contains(t, got.Text, "answer to "+string(a2.Agent))
 	assert.Equal(t, 1, f.pending(a1.Agent), "a1 still waits for the slot")
 }
+
+// A delivery whose read of the inbox fails (a tell whose client hung up, a
+// busy database) keeps the agent's queue place: its answer still waits, and
+// must get the next slot ahead of new work.
+func TestAFailedInboxReadKeepsTheAgentsQueuePlace(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, oneSlot)
+	sA, a := f.waitingAgent("a", nil)
+	tkB := f.file("b", nil)
+	sB := f.session()
+	f.user(sB)
+	f.do(sB, fake.Command{Cmd: fake.CmdTurnStart}) // B holds the only slot
+	b := f.agentFor(tkB.ID)
+	f.tell(a.Agent, "CSV")
+	require.Equal(t, []ident.TicketID{a.Ticket}, f.queuedTickets(state.PoolNormal))
+
+	hungUp, cancel := context.WithCancel(context.Background())
+	cancel()
+	f.mgr.DeliverPending(hungUp, a.Agent)
+	assert.Equal(t, []ident.TicketID{a.Ticket}, f.queuedTickets(state.PoolNormal), "the queue place is kept")
+
+	// B's turn ends waiting on the user: the freed slot is A's, not new work's.
+	c := f.file("c", nil)
+	f.turn(sB, func() { f.ask(ident.AgentPrincipal(b.ID, b.Ticket)) })
+	f.awaitExcept(agents.EventDelivered, of(a.Agent), func(e *state.Event) bool {
+		return string(e.Type) == agents.EventSpawned && e.Ticket == c.ID
+	})
+	assert.Contains(t, f.user(sA).Text, "CSV")
+}

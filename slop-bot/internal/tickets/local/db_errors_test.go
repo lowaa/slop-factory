@@ -90,3 +90,31 @@ func TestUpdateReportsAFailedTicketWrite(t *testing.T) {
 	assert.ErrorContains(t, err, "local: updating ticket 1")
 	assert.ErrorContains(t, err, "ticket updates refused")
 }
+
+// A change and its comment are one write: a comment that can't be written
+// takes the change with it, so a discussion never lands without its
+// decision. Both the change that changes something and the retried move
+// that changes nothing but its comment roll back.
+func TestAChangeWhoseCommentFailsChangesNothing(t *testing.T) {
+	t.Parallel()
+	b := &backend{path: filepath.Join(t.TempDir(), "x.db"), clock: clock.NewFake(t0)}
+	s := b.open(t)
+	ctx := context.Background()
+	user := ident.UserPrincipal()
+	_, err := s.Create(ctx, user, &tickets.NewTicket{Title: "x"})
+	require.NoError(t, err)
+	require.NoError(t, sqlitextest.Exec(t, s.DB(), `CREATE TRIGGER no_comments BEFORE INSERT ON comments
+		BEGIN SELECT RAISE(ABORT, 'comments refused'); END`))
+
+	discussion := tickets.StatusDiscussion
+	_, err = s.Update(ctx, user, "1", &tickets.TicketChange{Status: &discussion, Title: ptr("renamed"), Comment: ptr("which schema?")})
+	require.ErrorContains(t, err, "comments refused")
+	got, err := s.Get(ctx, "1")
+	require.NoError(t, err)
+	assert.Equal(t, tickets.StatusPreparing, got.Status, "the move went back with its comment")
+	assert.Equal(t, "x", got.Title)
+
+	preparing := tickets.StatusPreparing
+	_, err = s.Update(ctx, user, "1", &tickets.TicketChange{Status: &preparing, Comment: ptr("a retried move's comment")})
+	require.ErrorContains(t, err, "comments refused")
+}

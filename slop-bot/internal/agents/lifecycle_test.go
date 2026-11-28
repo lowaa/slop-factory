@@ -92,6 +92,30 @@ func TestAFailedStartReleasesTheAgentAndParksTheTicket(t *testing.T) {
 	f.user(f.session())
 }
 
+// A failed start parks its ticket only from the status it read: a ticket
+// the user moved on meanwhile (opened it, or fixed it and requeued it) is
+// theirs, not overwritten as misconfigured, and gets its next agent.
+func TestAFailedStartDoesntParkATicketMovedMeanwhile(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "")
+	var once atomic.Bool
+	var tk *tickets.Ticket
+	f.hooks.set(func(h *harnessHooks) {
+		h.start = func(context.Context, *harness.Workspace, *harness.ConversationRef) error {
+			if !once.CompareAndSwap(false, true) {
+				return nil
+			}
+			f.setStatus(tk.ID, tickets.StatusOpen)
+			return errors.New("no such binary")
+		}
+	})
+	tk = f.file("t", nil)
+	f.awaitExcept(agents.EventSpawned, func(e *state.Event) bool { return e.Ticket == tk.ID },
+		ofType("", agents.EventMisconfigure))
+	f.user(f.session())
+	assert.NotEqual(t, tickets.StatusMisconfigured, f.ticket(tk.ID).Status)
+}
+
 func TestACrashedAgentIsResumed(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "")

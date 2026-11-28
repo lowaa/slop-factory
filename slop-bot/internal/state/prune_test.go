@@ -59,6 +59,7 @@ func TestPruneDeliveredMessagesKeepsUnreadAndOpenAsks(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
+	f.askers(t, "a1", "a2")
 	read := f.enqueue(t, tell(state.UserParty, "a1", "read"))
 	unread := f.enqueue(t, tell(state.UserParty, "a1", "unread"))
 	open, err := f.Messages.Ask(ctx, &state.NewAsk{From: "a2", Question: "still open?"})

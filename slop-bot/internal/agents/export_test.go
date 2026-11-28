@@ -52,6 +52,14 @@ func EventPayload(ev *harness.Event) map[string]any {
 // starting what it watches.
 func (m *Manager) OnStartBusy(f func(ident.TicketID)) { m.startBusy = f }
 
+// DeliverPending runs one delivery for id's runner, as a tell, the
+// scheduler or a turn's end does: the seam a test fails the inbox read
+// through, with a ctx that has ended. It reports false for no runner.
+func (m *Manager) DeliverPending(ctx context.Context, id ident.AgentID) bool {
+	r, ok := m.runner(id)
+	return ok && m.deliverPending(ctx, r)
+}
+
 // RevokeMerge is revokeMerge, so a test can make its write fail without a
 // ticket's whole life around it.
 func (m *Manager) RevokeMerge(ctx context.Context, ticket ident.TicketID) { m.revokeMerge(ctx, ticket) }

@@ -3,6 +3,7 @@ package state
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/ident"
 	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex"
@@ -39,4 +40,14 @@ func (q *Queue) Pop(ctx context.Context, pool Pool) (ticket ident.TicketID, ok b
 		return "", false, fmt.Errorf("state: popping the %s queue: %w", pool, err)
 	}
 	return ident.TicketID(id), ok, nil
+}
+
+// CountBetween and CountSentBy are the loop guard's counts, which
+// EnqueueGuarded makes in its own write.
+func (m *Messages) CountBetween(ctx context.Context, a, b Party, since time.Time) (int64, error) {
+	return countBetween(ctx, m.db.Reader(), a, b, since)
+}
+
+func (m *Messages) CountSentBy(ctx context.Context, from Party, since time.Time) (int64, error) {
+	return countSentBy(ctx, m.db.Reader(), from, since)
 }

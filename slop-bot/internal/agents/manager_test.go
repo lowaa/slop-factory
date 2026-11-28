@@ -302,7 +302,9 @@ func (w *recordingWorktrees) Cleanup(_ context.Context, ticket ident.TicketID, w
 }
 
 // racingTickets runs a test's hook just before the next status update the
-// manager makes, then reports how that update went.
+// manager makes, then reports how that update went. It can also fail a
+// ticket's reads, run a hook on the next read, or lose its feed events, as
+// a remote backend might.
 type racingTickets struct {
 	tickets.TicketingSystem
 	mu     sync.Mutex
@@ -310,7 +312,10 @@ type racingTickets struct {
 	result chan error
 	// getErr and updateErr, when set, fail the reads and status updates of
 	// the tickets they name, with the error they return.
-	getErr, updateErr map[ident.TicketID]error
+	getErr, updateErr, commentErr map[ident.TicketID]error
+	// onGet runs once, just after the next Get of its ticket has read it.
+	onGet       func()
+	onGetTicket ident.TicketID
 	// lost are tickets whose feed events are dropped, as a remote backend
 	// might lose them.
 	lost       map[ident.TicketID]bool
@@ -326,6 +331,14 @@ func (r *racingTickets) healGet(id ident.TicketID) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	delete(r.getErr, id)
+}
+
+// afterGet runs do once, just after the next Get of ticket has read it:
+// the caller then acts on a read that do has made stale.
+func (r *racingTickets) afterGet(ticket ident.TicketID, do func()) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.onGet, r.onGetTicket = do, ticket
 }
 
 // lose drops ticket's feed events from now on.
@@ -374,6 +387,26 @@ func (r *racingTickets) failGet(id ident.TicketID, err error) {
 	r.getErr[id] = err
 }
 
+// failComments makes a comment on ticket id fail with err, from now on.
+func (r *racingTickets) failComments(id ident.TicketID, err error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.commentErr == nil {
+		r.commentErr = map[ident.TicketID]error{}
+	}
+	r.commentErr[id] = err
+}
+
+func (r *racingTickets) Comment(ctx context.Context, by ident.Principal, id ident.TicketID, body string) (*tickets.Comment, error) {
+	r.mu.Lock()
+	err := r.commentErr[id]
+	r.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	return r.TicketingSystem.Comment(ctx, by, id, body)
+}
+
 // failUpdate makes a status update of ticket id fail with err, from now on.
 func (r *racingTickets) failUpdate(id ident.TicketID, err error) {
 	r.mu.Lock()
@@ -386,12 +419,20 @@ func (r *racingTickets) failUpdate(id ident.TicketID, err error) {
 
 func (r *racingTickets) Get(ctx context.Context, id ident.TicketID) (*tickets.Ticket, error) {
 	r.mu.Lock()
-	err := r.getErr[id]
-	r.mu.Unlock()
-	if err != nil {
-		return nil, err
+	injected := r.getErr[id]
+	var do func()
+	if r.onGet != nil && r.onGetTicket == id {
+		do, r.onGet = r.onGet, nil
 	}
-	return r.TicketingSystem.Get(ctx, id)
+	r.mu.Unlock()
+	if injected != nil {
+		return nil, injected
+	}
+	t, err := r.TicketingSystem.Get(ctx, id)
+	if do != nil {
+		do()
+	}
+	return t, err
 }
 
 // arm makes the next status update run before first, and report on result.

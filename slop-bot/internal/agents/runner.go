@@ -103,6 +103,12 @@ func (r *runner) isEnding() bool {
 	return r.ending || r.finishing
 }
 
+func (r *runner) isStopping() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.stopping
+}
+
 func (r *runner) setFinishing(on bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

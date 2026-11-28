@@ -195,34 +195,50 @@ type SpecChange struct {
 	Harness, Model, Effort *string
 }
 
-// Update applies ch, and spec when given, to ticket id as by.
+// specEditAttempts bounds Update's retries of a spec edit: each lost one
+// means another edit got in, so a few cover any honest contention.
+const specEditAttempts = 5
+
+// Update applies ch, and spec when given, to ticket id as by. The spec edit
+// is merged onto a read, so the write is conditional on that read still
+// holding (IfAgent), and redone on a fresh one when another edit got in
+// between: otherwise each of two partial edits at once would undo the
+// other's field.
 func (s *Service) Update(ctx context.Context, by ident.Principal, id ident.TicketID, ch *tickets.TicketChange, spec *SpecChange) (*tickets.Ticket, error) {
 	if ch.Repos != nil {
 		if err := s.checkRepos(*ch.Repos); err != nil {
 			return nil, err
 		}
 	}
-	if spec != nil {
-		merged, err := s.mergedSpec(ctx, id, spec)
-		if err != nil {
+	if spec == nil {
+		return s.o.Tickets.Update(ctx, by, id, ch)
+	}
+	var err error
+	for range specEditAttempts {
+		if ch.Agent, ch.IfAgent, err = s.mergedSpec(ctx, id, spec); err != nil {
 			return nil, err
 		}
-		ch.Agent = merged
+		var t *tickets.Ticket
+		t, err = s.o.Tickets.Update(ctx, by, id, ch)
+		if !errors.Is(err, tickets.ErrSpecChanged) {
+			return t, err
+		}
 	}
-	return s.o.Tickets.Update(ctx, by, id, ch)
+	return nil, err
 }
 
-// mergedSpec applies the given fields onto the ticket's current spec: the
-// store replaces a spec outright, so a partial edit must be completed here.
-func (s *Service) mergedSpec(ctx context.Context, id ident.TicketID, in *SpecChange) (*tickets.AgentSpec, error) {
+// mergedSpec applies the given fields onto the ticket's current spec, which
+// it also returns: the store replaces a spec outright, so a partial edit
+// must be completed here.
+func (s *Service) mergedSpec(ctx context.Context, id ident.TicketID, in *SpecChange) (merged, was *tickets.AgentSpec, err error) {
 	cur, err := s.o.Tickets.Get(ctx, id)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	// A live agent resumes from the spec saved with it, so an edit would be
 	// accepted and then ignored.
 	if s.o.Live != nil && s.o.Live.HasLiveAgent(ctx, id) {
-		return nil, ErrAgentLive
+		return nil, nil, ErrAgentLive
 	}
 	spec := cur.Agent
 	for _, f := range []struct {
@@ -234,9 +250,9 @@ func (s *Service) mergedSpec(ctx context.Context, id ident.TicketID, in *SpecCha
 		}
 	}
 	if err := s.checkSpec(spec); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return &spec, nil
+	return &spec, &cur.Agent, nil
 }
 
 // Assign sets ticket id's assignee as by; Me is slop-bot's user.

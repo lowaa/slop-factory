@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/lowaa/slop-factory/go-clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/daemon"
@@ -64,10 +65,17 @@ func newTUIE2E(t *testing.T) *tuiE2E {
 // newTUIE2EWith is newTUIE2E with more config.
 func newTUIE2EWith(t *testing.T, cfg string) *tuiE2E {
 	t.Helper()
+	return newTUIE2EOn(t, cfg, nil)
+}
+
+// newTUIE2EOn is newTUIE2EWith with the daemon on clk, when given.
+func newTUIE2EOn(t *testing.T, cfg string, clk clock.Clock) *tuiE2E {
+	t.Helper()
 	if _, err := exec.LookPath("tmux"); err != nil {
 		t.Skip("tmux is not installed")
 	}
 	h := newHarness(t)
+	h.clock = clk
 	require.NoError(t, os.WriteFile(h.config, []byte("user: ada\ndefault_harness: agy\nharnesses: {agy: {}}\n"+cfg), 0o600))
 	b := make([]byte, 6)
 	_, err := rand.Read(b)
@@ -364,4 +372,25 @@ func TestAHookForAnotherAgentsSessionIsRefused(t *testing.T) {
 	_, err := control.Call(e.ctx(), e.client(), api.HookTUIRoute,
 		&api.HookTUI{Session: e.session(agent), Event: fake.HookStep, Payload: []byte("{}")})
 	require.ErrorIs(t, err, control.ErrAgentOnlyRoute)
+}
+
+// A joined session going quiet mid-turn is a person at work in it, not a
+// stall: the agent stays attached, and the user isn't told it went quiet.
+func TestAJoinedSessionGoingQuietIsntAStall(t *testing.T) {
+	t.Parallel()
+	clk := clock.NewFake(time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC))
+	e := newTUIE2EOn(t, "agents: {stall_after: 15m}\n", clk)
+	s, agent := e.spawned("t")
+	e.agent(s, "inbox")
+	e.do(s, fake.CmdTurnStart)
+	term := e.joined(agent)
+	clk.Advance(16 * time.Minute)
+	// The turn's end comes after the stall check the clock set off.
+	e.do(s, fake.CmdTurnEnd)
+	e.awaitExcept("harness.turn_ended", nil, toState("stalled"))
+	assert.Contains(t, e.h.ok(t, "status"), "attached")
+	// Handed back, so the daemon's stop doesn't wait on the attach.
+	e.h.ok(t, "detach", agent)
+	code, screen := term.done(e.ctx())
+	assert.Equal(t, 0, code, screen)
 }
