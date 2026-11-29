@@ -365,7 +365,7 @@ func (m *Manager) evaluate(ctx context.Context) {
 		if r, ok := m.runner(id); ok {
 			// The actor's to deliver: one slow to type mustn't hold up the
 			// scheduler, and each takes its slot in the queue's order.
-			r.post(func() { m.deliverPending(r.ctx, r) })
+			m.deliverSoon(r)
 			continue
 		}
 		m.unparkWhenServed(id)

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
@@ -61,6 +62,8 @@ type runner struct {
 	// actor with no conversation left runs until then.
 	retired   chan struct{}
 	retireOne sync.Once
+	// deliverAsked is a delivery posted and not yet run (deliverSoon).
+	deliverAsked atomic.Bool
 
 	// moveMu makes each state move, its record and its announcement, one
 	// step: see setStateIf. It is taken before mu, never under it.

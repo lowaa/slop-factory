@@ -238,6 +238,21 @@ func (m *Manager) notify(ctx context.Context, r *runner, text string) {
 	}
 }
 
+// deliverSoon has r's actor run a delivery without waiting for it. One
+// already asked for and not yet run covers this one too: each scheduler
+// pass asks again of every queued agent.
+func (m *Manager) deliverSoon(r *runner) {
+	if !r.deliverAsked.CompareAndSwap(false, true) {
+		return
+	}
+	if !r.post(func() {
+		r.deliverAsked.Store(false)
+		m.deliverPending(r.ctx, r)
+	}) {
+		r.deliverAsked.Store(false)
+	}
+}
+
 // deliverTo runs a delivery for r on its actor (see deliverPending), and
 // reports false when there was nothing to handle or the actor has gone.
 func (m *Manager) deliverTo(ctx context.Context, r *runner) (handled bool) {
