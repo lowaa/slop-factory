@@ -69,7 +69,7 @@ stay on). What differs is the host:
 
 The host-side scripts stick to what BSD and GNU tools share: a GNU-only flag
 (`find -printf`, `mv -T`, `stat -c`, `date -r FILE`, `realpath
---relative-to`) or a read of `/proc` breaks here. CI's `macos` job runs the
+--relative-to`) or a read of `/proc` breaks here. CI's `macos-*` jobs run the
 host-side suites listed in `ci.yml` on an Apple-silicon runner to catch that;
 the Docker suites run on Linux only.
 
@@ -83,7 +83,7 @@ see `RunProcesses` in `slop-haus/supervisor/src/slop_haus_supervisor/harness/run
 
 ## Images
 
-Once ci passes on `main` (every job but the advisory `macos`), its last job
+Once ci passes on `main` (every job but the advisory `slop-bot-macos`), its last job
 pushes `ghcr.io/<owner>/slop-haus-api` and
 `ghcr.io/<owner>/slop-haus-frontend` as `sha-<12 hex>` and `main`; a `v*` tag
 pushes them as that tag (`.github/workflows/publish_images.yml`).

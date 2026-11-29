@@ -157,6 +157,13 @@ lib-a'
       The output should eq 'dev-tools'
     End
 
+    It "selects dev-tools when a .bats file changes: reap's suites read them all"
+      change solo/solo.bats
+      When run affected dev-tools solo
+      The output should eq 'dev-tools
+solo'
+    End
+
     It 'does not select dev-tools for an unrelated change'
       change lib-a/a.go
       When run affected dev-tools
@@ -350,6 +357,17 @@ web/ui'
       The output should eq '["lib-a","solo"]'
       The stderr should include 'failed'
     End
+
+    # Nothing to fall back on: CI always names its projects.
+    It 'fails, rather than printing nothing, when it cannot list the projects itself'
+      write_file web/ui/package.json '{not json'
+      git_in "${REPO}" add -A
+      git_in "${REPO}" commit -q -m broken
+      When run affected
+      The status should be failure
+      The output should eq ''
+      The stderr should include 'parse error'
+    End
   End
 
   Describe '--merge'
@@ -434,7 +452,13 @@ End
 Describe 'the real repo'
   clone_setup() {
     CLONE_DIR="$(mktemp -d)"
-    git clone -q --local "${AFFECTED_REAL_ROOT}" "${CLONE_DIR}/repo"
+    # CI's checkout is shallow, and git warns about that on stderr, which
+    # shellspec counts as a hook's error: show it only on a failure.
+    local out
+    out="$(git clone -q --local "${AFFECTED_REAL_ROOT}" "${CLONE_DIR}/repo" 2>&1)" || {
+      echo "${out}" >&2
+      return 1
+    }
   }
   clone_cleanup() {
     rm -rf "${CLONE_DIR}"

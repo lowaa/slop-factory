@@ -27,7 +27,9 @@
 # when GITHUB_EVENT_NAME is set to anything but pull_request (a push to
 # main, a schedule, workflow_dispatch), when there is no base (or, with
 # --merge, --head is not a merge, so its parent isn't the base), when the diff
-# is empty, when a SHARED path changed, or when anything here fails.
+# is empty, when a SHARED path changed, or when anything here fails. With
+# no PROJECT there is no list to fall back on, so a failure to read the
+# projects is an error; CI always names its projects.
 #
 # Environment:
 #   AFFECTED_ROOT  the repo to read (default this script's); the specs point
@@ -50,9 +52,10 @@ ROOT_DOCS=('*.md' LICENSE)
 # <path or pattern>...". A pattern's * matches across directories.
 REPO_WIDE=(
   # dev-tools/lint/lint.bats: every Python file is in a ruff project, and
-  # each project's test.sh runs its linter. style-check/coverage.bats renders
+  # each project's test.sh runs its linter. reap/no_pid_names.bats and
+  # reap_label.bats read every .bats file. style-check/coverage.bats renders
   # js-components/privacy's stories.
-  "dev-tools *.py */test.sh */native_test.sh js-components/privacy"
+  "dev-tools *.py */test.sh */native_test.sh *.bats js-components/privacy"
   # dev-tools/quality/spec/every_project_spec.sh: every project has a
   # quality.sh, but for those pending.txt lists.
   "dev-tools/quality */quality.sh"
