@@ -4,7 +4,7 @@
 ./cmd/gencodexproto 84.9
 ./cmd/scripted-model 84.9
 ./cmd/slop-bot 0.0
-./internal/agents 91.4
+./internal/agents 91.9
 ./internal/agentspec 100.0
 ./internal/api 100.0
 ./internal/briefing 80.0
@@ -56,7 +56,7 @@
 ./internal/testexec 100.0
 ./internal/textfmt 100.0
 ./internal/tickets/backends 97.1
-./internal/tickets/local 92.4
+./internal/tickets/local 92.6
 ./internal/ticketsvc 95.8
 ./internal/transcript 92.5
 ./internal/transcript/store 85.3

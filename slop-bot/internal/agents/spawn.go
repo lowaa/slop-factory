@@ -22,11 +22,6 @@ import (
 // errMisconfigured is a ticket whose agent spec can't run here.
 var errMisconfigured = errors.New("agents: misconfigured")
 
-// recoveryLimit is how many times in a row an agent whose harness died is
-// resumed before slop-bot gives up on it: enough for a crash or two, not
-// for a harness that dies on every start.
-const recoveryLimit = 3
-
 // spawn starts an agent for t, which the scheduler found eligible, with
 // spec: t's own, resolved, or the fallback specFor chose. It runs
 // on its own goroutine (goStart), under a context Stop cancels.
@@ -138,17 +133,14 @@ func (m *Manager) spawnAgent(ctx context.Context, t *tickets.Ticket, pool state.
 func (m *Manager) kickOff(ctx context.Context, r *runner, t *tickets.Ticket) error {
 	r.deliverMu.Lock()
 	defer r.deliverMu.Unlock()
-	kick, err := m.opts.State.Messages.Enqueue(ctx, &state.NewMessage{
-		From: state.UserParty, To: state.AgentParty(r.id), Kind: state.KindSystem, Body: kickoff(t),
-	})
-	if err != nil {
-		return err
+	out := m.deliver.kickOff(ctx, r, kickoff(t))
+	switch out.kind {
+	case deliveryNone:
+		return out.err
+	case deliveryHeld, deliveryUnsubmitted:
+		m.heldInSession(ctx, r, out)
 	}
-	err = m.send(ctx, r, []state.Message{*kick}, state.DeliveryTurn)
-	if err != nil && m.heldInSession(ctx, r, err) {
-		return nil
-	}
-	return err
+	return nil
 }
 
 // misconfigure parks a ticket whose spec can't run, and tells the user how
@@ -214,48 +206,18 @@ func (m *Manager) abortStart(ctx context.Context, r *runner, t *tickets.Ticket, 
 // recover resumes an agent whose harness died, up to recoveryLimit times in
 // a row; past that, or when the resume fails, slop-bot gives up on it.
 func (m *Manager) recover(ctx context.Context, id ident.AgentID) {
-	a, err := m.opts.State.Agents.Get(ctx, id)
-	if err != nil || a.EndedAt != nil {
-		return
-	}
-	// A recovery that waited for another start (recoverAfter) can find that
-	// start already runs the agent again: a second harness on the same
-	// conversation would be a second agent.
-	if _, running := m.runner(id); running {
-		return
-	}
-	t, err := m.opts.Tickets.Get(ctx, a.Ticket)
-	if err == nil && t.Status.Terminal() {
-		m.endRecord(ctx, a, state.StateDone, endReason(t.Status))
-		return
-	}
-	n, err := m.opts.State.Agents.AddRecovery(ctx, id)
-	if err != nil {
-		m.opts.Logger.Warn("agents: counting a recovery", "agent", id, "err", err)
-		return
-	}
-	if n > recoveryLimit {
-		m.giveUp(ctx, a, fmt.Sprintf("its harness died %d times in a row", n))
-		return
-	}
-	if err := m.resume(ctx, a, recoveredNote); err != nil {
-		if m.base.Err() != nil {
-			return // the daemon is stopping: the next start tries again
+	v := m.recovery.verdict(ctx, id)
+	switch v.kind {
+	case recoverEnd:
+		m.endRecord(ctx, v.agent, state.StateDone, v.why)
+	case recoverGiveUp:
+		m.giveUp(ctx, v.agent, v.why)
+	case recoverResume:
+		if err := m.resume(ctx, v.agent, v.note); err != nil && m.base.Err() == nil {
+			// Not when the daemon is stopping: the next start tries again.
+			m.giveUp(ctx, v.agent, notResumed("", err))
 		}
-		m.giveUp(ctx, a, notResumed("", err))
 	}
-}
-
-// notResumed is why an agent given up on wasn't resumed (when, e.g. " after
-// a restart"). A conversation its harness has no record of any more is
-// said to be gone, so the user isn't left reading a protocol error for
-// what resuming again can't mend; anything else is the failure itself (a
-// harness that crashed on the way up).
-func notResumed(when string, err error) string {
-	if errors.Is(err, harness.ErrConversationGone) {
-		return fmt.Sprintf("its conversation is gone, so it couldn't be resumed%s (%v)", when, err)
-	}
-	return fmt.Sprintf("it couldn't be resumed%s: %v", when, err)
 }
 
 // giveUp releases an agent slop-bot can't run any more, cleaning up its
@@ -509,13 +471,6 @@ func stateWorktrees(wts []*worktree.Worktree) []state.Worktree {
 	return out
 }
 
-// What a resumed agent is told, by why it was resumed.
-const (
-	restartedNote = "slop-bot restarted, so your last turn may have been cut short. Check where you got to, then carry on."
-	recoveredNote = "Your session ended unexpectedly and slop-bot resumed it, so your last turn may have been cut short. " +
-		"Check where you got to, then carry on."
-)
-
 // resumeAll restarts, by conversation id, every agent that was running when
 // the daemon last stopped, each on its own goroutine. An agent whose ticket
 // finished meanwhile is ended instead; one whose harness had died is
@@ -566,7 +521,7 @@ func (m *Manager) adoptAttached(ctx context.Context, a *state.Agent) {
 	}
 	// A person joined to a TUI session that outlived the daemon: the
 	// session is taken back as it runs, still attached.
-	if s, ok, err := m.adoptSession(ctx, a); err != nil {
+	if s, ok, err := m.recovery.adoptSession(ctx, a); err != nil {
 		// Left with nothing running, as an attach without a session is:
 		// the hand-back resumes it, or says why it can't.
 		m.opts.Logger.Warn("agents: adopting an attached agent's session", "agent", a.ID, "err", err)
@@ -601,14 +556,9 @@ func (m *Manager) resume(ctx context.Context, a *state.Agent, note string) error
 	}
 	// A session that outlived the daemon is taken back as it is: its turn
 	// wasn't cut short, but whatever it told slop-bot meanwhile was lost.
-	s, adopted, err := m.adoptSession(ctx, a)
+	s, adopted, err := m.recovery.resumeConv(ctx, a)
 	if err != nil {
 		return err
-	}
-	if !adopted {
-		if s, err = m.startConversation(ctx, a); err != nil {
-			return err
-		}
 	}
 	r, err := m.adopt(ctx, &adoption{id: a.ID, ticket: a.Ticket, harness: a.Harness, pool: a.Pool, started: s, st: a.State, since: a.StateSince})
 	if err != nil {
@@ -648,46 +598,4 @@ func resumedState(was state.AgentState) (state.AgentState, bool) {
 		return state.StateIdle, true
 	}
 	return was, true
-}
-
-// startConversation resumes a's conversation by id, in the directory it
-// started in, with a fresh token: state.db holds only token hashes, so the
-// old one can't be handed on.
-func (m *Manager) startConversation(ctx context.Context, a *state.Agent) (*started, error) {
-	h, ok := m.opts.Harnesses.Harness(a.Harness)
-	if !ok {
-		return nil, fmt.Errorf("harness %q isn't available", a.Harness)
-	}
-	t, err := m.opts.Tickets.Get(ctx, a.Ticket)
-	if err != nil {
-		return nil, err
-	}
-	token, err := m.rotateToken(ctx, a.ID)
-	if err != nil {
-		return nil, err
-	}
-	ws, err := m.workspace(&workspaceArgs{
-		id: a.ID, ticket: t, spec: tickets.AgentSpec{Harness: a.Harness, Model: a.Model, Effort: a.Effort},
-		wts: m.worktreesOf(a), token: token, cwd: a.ConversationDir,
-	})
-	if err != nil {
-		return nil, err
-	}
-	conv, err := h.Start(ctx, ws, &harness.ConversationRef{Harness: a.Harness, Driver: a.Driver, ID: a.ConversationID})
-	if err != nil {
-		return nil, err
-	}
-	return &started{conv: conv, caps: h.Capabilities(), dir: ws.Dir}, nil
-}
-
-// rotateToken gives the agent a new token, retiring the old one.
-func (m *Manager) rotateToken(ctx context.Context, id ident.AgentID) (string, error) {
-	token, hash, err := m.opts.Credentials.Issue()
-	if err != nil {
-		return "", err
-	}
-	if err := m.opts.State.Agents.RotateTokenHash(ctx, id, hash); err != nil {
-		return "", err
-	}
-	return token, nil
 }
