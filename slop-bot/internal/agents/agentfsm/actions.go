@@ -102,7 +102,9 @@ var (
 
 	// The Turn region's actions.
 
-	turnBegan    = do("person out", func(c *agentCtx, _ Event, _ out) { c.PersonIn = false })
+	// A turn holds a slot by itself, so it spends one a hand-back carried:
+	// carried past the turn, nothing that ends it would give it back.
+	turnBegan    = do("turn began", func(c *agentCtx, _ Event, _ out) { c.PersonIn, c.HoldsSlot = false, false })
 	leaveSettle  = do("drop the settle", func(c *agentCtx, _ Event, _ out) { c.Gens.Disarm(GenSettle) })
 	noteWaiting  = do("note a message", func(c *agentCtx, _ Event, _ out) { c.Waiting = true })
 	slotTaken    = do("slot taken", func(c *agentCtx, _ Event, _ out) { c.HoldsSlot = false })
@@ -231,6 +233,13 @@ var (
 			return
 		}
 		o.Emit(Shutdown{})
+	})
+
+	resumeEnded = do("drop the resume", func(c *agentCtx, _ Event, o out) {
+		c.Gens.Disarm(GenConv)
+		c.Resuming = false
+		reply(o, c.Pending.HandBack, OutcomeEnded, nil)
+		c.Pending.HandBack = 0
 	})
 
 	dropConv = do("drop the conversation", func(c *agentCtx, _ Event, _ out) { c.Gens.Disarm(GenConv); c.Resuming = false })
@@ -375,6 +384,7 @@ var (
 
 	handOverFailed = do("answer the attach", func(c *agentCtx, _ Event, o out) {
 		c.Gens.Disarm(GenAttach)
+		o.Emit(ReleaseLease{Holder: c.Holder})
 		reply(o, c.Pending.Attach, nil, ErrHandOverFailed)
 		c.Pending.Attach = 0
 	})
@@ -401,6 +411,7 @@ var (
 	handBackFinish = doOn("finish", func(c *agentCtx, ev HandBack, o out) {
 		hb := ev
 		c.HandBack, c.Pending.HandBack = &hb, ev.Call
+		o.Emit(ReleaseLease{Holder: c.Holder})
 		if ev.Call != 0 {
 			o.Emit(Defer{Call: ev.Call})
 		}
@@ -413,6 +424,7 @@ var (
 		// A turn that runs on holds the slot itself: one carried past its
 		// end would never be given back.
 		inTurn := o.Is(Turning)
+		o.Emit(ReleaseLease{Holder: c.Holder})
 		c.HoldsSlot, c.Holder = !inTurn, ""
 		record(o, api.EventHandedBack)
 		o.Emit(Notify{Notice: NoticeHandBack})
@@ -430,6 +442,10 @@ var (
 		if ev.Call != 0 {
 			o.Emit(Defer{Call: ev.Call})
 		}
+		if convUp(c) {
+			o.Emit(Requeue{})
+		}
+		o.Emit(ReleaseLease{Holder: c.Holder})
 		c.Resuming = true
 		o.Emit(ResumeConv{Gen: c.Gens.Arm(GenConv)})
 	})

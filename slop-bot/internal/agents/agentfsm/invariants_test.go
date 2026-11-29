@@ -17,6 +17,8 @@ func invariants(m *machine, ev Event, effects []Effect) error {
 		return errors.New("ended with a conversation armed")
 	case m.Is(Turning) && !convUp(c):
 		return errors.New("in a turn with no conversation")
+	case m.Is(Ended) && (m.Is(Parked) || m.Is(Parking)):
+		return errors.New("ended and still parked")
 	}
 	if _, ok := ev.(Resume); ok && (m.Is(Draining) || m.Is(Ending)) && has[ResumeConv](effects) {
 		return errors.New("resumed into a stop")

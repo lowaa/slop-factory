@@ -58,7 +58,7 @@ func active(c *agentCtx, in view) bool {
 // one carrying a slot or retrying a held delivery.
 func parkable(c *agentCtx, in view) bool {
 	waiting := in.Is(Idle) || in.Is(WaitingUser) || in.Is(Discussion) || in.Is(WaitingMerge)
-	return waiting && in.Is(NoTurn) && in.Is(LifeLive) && convUp(c) &&
+	return waiting && in.Is(NoTurn) && in.Is(LifeLive) && convUp(c) && !c.Resuming &&
 		!c.PersonIn && !c.Joined && !c.Adopted && !c.HoldsSlot && !c.armed(GenRedeliver)
 }
 
@@ -406,7 +406,10 @@ var (
 		return resumeOutcomeCurrent(c, ev) && in.Is(Draining)
 	})
 	resumeGivesUp = when("resume current, not stopping", func(c *agentCtx, ev Event, in view) bool {
-		return resumeOutcomeCurrent(c, ev) && !in.Is(Draining)
+		return resumeOutcomeCurrent(c, ev) && !in.Is(Draining) && !in.Is(Ending)
+	})
+	resumeFailsEnding = when("resume current, ending", func(c *agentCtx, ev Event, in view) bool {
+		return resumeOutcomeCurrent(c, ev) && in.Is(Ending)
 	})
 
 	handOverCurrent = when("hand-over current", func(c *agentCtx, ev Event, _ view) bool {
@@ -417,6 +420,9 @@ var (
 			return c.Gens.Current(GenAttach, e.Gen)
 		}
 		return false
+	})
+	handOverFailsLive = when("hand-over current, not stopping", func(c *agentCtx, ev Event, in view) bool {
+		return handOverCurrent.Fn(c, ev, in) && !in.Is(Draining)
 	})
 	handOverKeeps = when("hand-over current, resuming", func(c *agentCtx, ev Event, in view) bool {
 		return handOverCurrent.Fn(c, ev, in) && !c.NoResume

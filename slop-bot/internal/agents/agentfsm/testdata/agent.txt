@@ -3,6 +3,7 @@ Agent (parallel)
     hand-back refused: on HandBack (internal) [hand-back refused] do refuse
     not resumed: on ResumeFailed -> Released [resume current, not stopping] do give up
     not resumed: stopping: on ResumeFailed (internal) [resume current, stopping] do drop the conversation
+    ended: on ResumeFailed -> EndChoice [resume current, ending] do drop the resume, clean up
     on ResumeFailed (ignore) [else]
     on Ready (ignore)
     on TurnStarted (ignore)
@@ -57,7 +58,7 @@ Agent (parallel)
       attached: on HandOverReady -> Attached [hand-over current, resuming] do record
       released: on HandOverReady -> Released [hand-over current, released] do let go
       on HandOverReady (ignore) [else]
-      attach abandoned: on HandOverFailed -> Attached [hand-over current] do hand back
+      attach abandoned: on HandOverFailed -> Attached [hand-over current, not stopping] do hand back
       on HandOverFailed (ignore) [else]
       resuming: on Resume (internal) [no conversation, not stopping] do resume the conversation
       on Resume (ignore) [else]
@@ -110,6 +111,7 @@ Agent (parallel)
         on Resumed (ignore) [else]
         couldn't resume after an attach: on ResumeFailed -> Crashed [resume current, not stopping] do tell the user, recover
         not resumed: stopping: on ResumeFailed (internal) [resume current, stopping] do answer the hand-back
+        ended: on ResumeFailed -> EndChoice [resume current, ending] do drop the resume, clean up
         on ResumeFailed (ignore) [else]
     Dead (composite) initial Exited
       resuming: on Resume (internal) [no conversation, not stopping] do resume the conversation
@@ -178,6 +180,9 @@ Agent (parallel)
         unparking: on SlotServed (internal) [live, no conversation] do resume the conversation
         on SlotServed (ignore) [else]
         unparked: on Resumed -> LifeLive [resume current]
+        not unparked: on ResumeFailed -> Ending [resume current, not stopping]
+        on ResumeFailed (ignore) [else]
+        given up: on GiveUp -> Ending
         on Resumed (ignore) [else]
     Draining (leaf)
       park refused: on ParkRefused (internal) do unmark parked
@@ -196,14 +201,14 @@ Agent (parallel)
     on SettleFacts (ignore)
     on SlotServed (ignore)
     NoTurn (leaf)
-      turn started: on TurnStarted -> Turning [current conversation] do person out
+      turn started: on TurnStarted -> Turning [current conversation] do turn began
       slot taken: on Delivered -> Turning [took a turn] do slot taken
       turn ended: on TurnEnded -> Settling [agent's turn] do load the settle facts
       conversation gone: on HarnessExited (internal) [current conversation] do conversation gone
       slot served: on SlotServed (internal) [deliverable] do deliver
       deliver: on Tell (internal) [deliverable] do deliver
     Turning (leaf)
-      turn started: on TurnStarted (internal) [current conversation] do person out
+      turn started: on TurnStarted (internal) [current conversation] do turn began
       person's turn ended: on TurnEnded -> NoTurn [person's turn] do reset the recoveries
       turn ended: on TurnEnded -> Settling [agent's turn] do load the settle facts
       conversation gone: on HarnessExited -> NoTurn [current conversation] do conversation gone
@@ -211,7 +216,7 @@ Agent (parallel)
       interrupt: on Tell (internal) [interrupt] do interrupt
       steer: on Tell (internal) [steer] do steer
     Settling (leaf)
-      turn started: on TurnStarted -> Turning [current conversation] do person out
+      turn started: on TurnStarted -> Turning [current conversation] do turn began
       settled: on SettleFacts -> NoTurn [settle current] do settle
       conversation gone: on HarnessExited -> NoTurn [current conversation] do conversation gone
       on Ready (ignore)

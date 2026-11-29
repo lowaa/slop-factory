@@ -67,11 +67,12 @@ type StopConv struct {
 }
 
 // Shutdown asks for the conversation to be let go of for a daemon stop: a
-// session that outlives the daemon is closed as it runs, any other stopped.
+// session that outlives the daemon is closed as it runs, and what it held
+// queued again (no exit comes to requeue it), any other stopped.
 type Shutdown struct{}
 
-// Requeue asks for the messages the exited conversation held to be queued
-// again.
+// Requeue asks for the messages the exited, or replaced, conversation held to
+// be queued again.
 type Requeue struct{}
 
 // SyncWorktrees asks for worktrees for repos added to the ticket:
@@ -117,7 +118,6 @@ const (
 	NoticeBlocked
 	NoticeUnblocked
 	NoticeRepos
-	NoticeResumed
 )
 
 // Notify asks for a notice to be queued for the agent. Deliveries are

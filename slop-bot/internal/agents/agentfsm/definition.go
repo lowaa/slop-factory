@@ -169,7 +169,7 @@ func activityAttach() []transition {
 		{Name: "attached", From: Live, On: KindHandOverReady, When: handOverKeeps, To: Attached, Do: acts(attachedRecord)},
 		{Name: "released", From: Live, On: KindHandOverReady, When: handOverReleases, To: Released, Do: acts(released)},
 		{From: Live, On: KindHandOverReady, Else: true, Type: fsm.Ignore},
-		{Name: "attach abandoned", From: Live, On: KindHandOverFailed, When: handOverCurrent, To: Attached, Do: acts(handBackFailed)},
+		{Name: "attach abandoned", From: Live, On: KindHandOverFailed, When: handOverFailsLive, To: Attached, Do: acts(handBackFailed)},
 		{From: Live, On: KindHandOverFailed, Else: true, Type: fsm.Ignore},
 	}
 }
@@ -210,9 +210,11 @@ func activityResume() []transition {
 		// A daemon stopping leaves the hand-back to the next one, by the
 		// CLI's reconnect or the lease's expiry.
 		{Name: "not resumed: stopping", From: Attached, On: KindResumeFailed, When: resumeFailsStopping, Type: fsm.Internal, Do: acts(resumeStopped)},
+		{Name: "ended", From: Attached, On: KindResumeFailed, When: resumeFailsEnding, To: EndChoice, Do: acts(resumeEnded, endCleanup)},
 		{From: Attached, On: KindResumeFailed, Else: true, Type: fsm.Ignore},
 		{Name: "not resumed", From: Activity, On: KindResumeFailed, When: resumeGivesUp, To: Released, Do: acts(resumeFailed)},
 		{Name: "not resumed: stopping", From: Activity, On: KindResumeFailed, When: resumeFailsStopping, Type: fsm.Internal, Do: acts(dropConv)},
+		{Name: "ended", From: Activity, On: KindResumeFailed, When: resumeFailsEnding, To: EndChoice, Do: acts(resumeEnded, endCleanup)},
 		{From: Activity, On: KindResumeFailed, Else: true, Type: fsm.Ignore},
 		{From: Ended, On: KindResumeFailed, Type: fsm.Ignore},
 
@@ -323,6 +325,9 @@ func lifecycleMoves() []transition {
 		{Name: "unparking", From: Parked, On: KindSlotServed, When: unparkable, Type: fsm.Internal, Do: acts(unpark)},
 		{From: Parked, On: KindSlotServed, Else: true, Type: fsm.Ignore},
 		{Name: "unparked", From: Parked, On: KindResumed, When: resumeCurrent, To: LifeLive},
+		{Name: "not unparked", From: Parked, On: KindResumeFailed, When: resumeGivesUp, To: Ending},
+		{From: Parked, On: KindResumeFailed, Else: true, Type: fsm.Ignore},
+		{Name: "given up", From: Parked, On: KindGiveUp, To: Ending},
 		{From: Parked, On: KindResumed, Else: true, Type: fsm.Ignore},
 
 		{Name: "handed over", From: Draining, On: KindHandOverReady, When: handOverCurrent, Type: fsm.Internal, Do: acts(handedOver)},

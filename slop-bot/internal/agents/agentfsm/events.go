@@ -239,7 +239,9 @@ type AttachAbandoned struct {
 	Call CallID
 }
 
-// HandBack ends an attach. Its facts are read before it is posted:
+// HandBack ends an attach. The machine lets the lease go (ReleaseLease)
+// when it accepts the hand-back; one it refuses keeps it, for the next
+// daemon. Its facts are read before it is posted:
 // SessionGone is a joined session that says it has gone, OpenAsks the
 // agent's open asks, and Refining the ticket's status.
 type HandBack struct {

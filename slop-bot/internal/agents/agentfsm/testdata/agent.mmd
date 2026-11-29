@@ -84,7 +84,7 @@ stateDiagram-v2
     Live --> Attached : attached: HandOverReady [hand-over current, resuming] / record
     Live --> Released : released: HandOverReady [hand-over current, released] / let go
     Live --> Live : HandOverReady (ignore) [else]
-    Live --> Attached : attach abandoned: HandOverFailed [hand-over current] / hand back
+    Live --> Attached : attach abandoned: HandOverFailed [hand-over current, not stopping] / hand back
     Live --> Live : HandOverFailed (ignore) [else]
     Activity --> Activity : hand-back refused: HandBack (internal) [hand-back refused] / refuse
     Attached --> Attached : declared done: HandBack (internal) [declared done] / finish
@@ -106,9 +106,11 @@ stateDiagram-v2
     Live --> Live : Resumed (ignore) [else]
     Attached --> Crashed : couldn't resume after an attach: ResumeFailed [resume current, not stopping] / tell the user, recover
     Attached --> Attached : not resumed: stopping: ResumeFailed (internal) [resume current, stopping] / answer the hand-back
+    Attached --> EndChoice : ended: ResumeFailed [resume current, ending] / drop the resume, clean up
     Attached --> Attached : ResumeFailed (ignore) [else]
     Activity --> Released : not resumed: ResumeFailed [resume current, not stopping] / give up
     Activity --> Activity : not resumed: stopping: ResumeFailed (internal) [resume current, stopping] / drop the conversation
+    Activity --> EndChoice : ended: ResumeFailed [resume current, ending] / drop the resume, clean up
     Activity --> Activity : ResumeFailed (ignore) [else]
     Ended --> Ended : ResumeFailed (ignore)
     Live --> Released : given up: GiveUp [no conversation] / give up
@@ -192,6 +194,9 @@ stateDiagram-v2
     Parked --> Parked : unparking: SlotServed (internal) [live, no conversation] / resume the conversation
     Parked --> Parked : SlotServed (ignore) [else]
     Parked --> LifeLive : unparked: Resumed [resume current]
+    Parked --> Ending : not unparked: ResumeFailed [resume current, not stopping]
+    Parked --> Parked : ResumeFailed (ignore) [else]
+    Parked --> Ending : given up: GiveUp
     Parked --> Parked : Resumed (ignore) [else]
     Draining --> Draining : handed over: HandOverReady (internal) [hand-over current] / answer the attach
     Draining --> Draining : attach failed: HandOverFailed (internal) [hand-over current] / answer the attach
@@ -209,9 +214,9 @@ stateDiagram-v2
     Lifecycle --> Lifecycle : Tell (ignore)
     Lifecycle --> Lifecycle : SlotServed (ignore)
     Lifecycle --> Lifecycle : ReposAdded (ignore)
-    NoTurn --> Turning : turn started: TurnStarted [current conversation] / person out
-    Turning --> Turning : turn started: TurnStarted (internal) [current conversation] / person out
-    Settling --> Turning : turn started: TurnStarted [current conversation] / person out
+    NoTurn --> Turning : turn started: TurnStarted [current conversation] / turn began
+    Turning --> Turning : turn started: TurnStarted (internal) [current conversation] / turn began
+    Settling --> Turning : turn started: TurnStarted [current conversation] / turn began
     NoTurn --> Turning : slot taken: Delivered [took a turn] / slot taken
     Turning --> NoTurn : person's turn ended: TurnEnded [person's turn] / reset the recoveries
     Turning --> Settling : turn ended: TurnEnded [agent's turn] / load the settle facts
