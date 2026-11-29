@@ -3,6 +3,7 @@ package agents_test
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -65,4 +66,54 @@ func TestAHeldHandBackDeliveryKeepsItsCarriedSlot(t *testing.T) {
 	resumed := f.session()
 	f.clock.Advance(agents.HeldRetry)
 	assert.Contains(t, f.user(resumed).Text, "A person worked with you directly")
+}
+
+// failedWaitingRecord has an agent ask and settle into waiting_user while
+// state.db refuses every state write: memory moves, the record doesn't, and
+// nothing after it will move the agent. The store is writable again when
+// it returns.
+func (f *fixture) failedWaitingRecord() ident.Principal {
+	f.t.Helper()
+	s, _, agent := f.startedAgent("t", nil)
+	f.failOn("BEFORE UPDATE OF state ON agents")
+	f.turn(s, func() { f.ask(agent) })
+	f.await(agents.EventState, toState(state.StateWaitingUser))
+	rec, err := f.state.Agents.Get(context.Background(), agent.Agent)
+	require.NoError(f.t, err)
+	require.Equal(f.t, state.StateStarting, rec.State, "the writes failed")
+	f.dropFailure()
+	return agent
+}
+
+// A state record that failed is written again by the actor, with no move to
+// follow it: an idle agent may not move again for hours, and a restart
+// meanwhile would go by the stale record.
+func TestAFailedStateRecordIsWrittenAgainWithoutAnotherMove(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "agents: {stall_after: 0s}\n")
+	rewritten := make(chan ident.AgentID, 1)
+	f.mgr.OnRecordRewritten(func(id ident.AgentID) { rewritten <- id })
+	timers := f.clock.Waiters()
+	agent := f.failedWaitingRecord()
+
+	f.blockUntil(timers + 1) // the rewrite's backoff
+	f.clock.Advance(time.Second)
+	assert.Equal(t, agent.Agent, <-rewritten)
+	rec, err := f.state.Agents.Get(context.Background(), agent.Agent)
+	require.NoError(t, err)
+	assert.Equal(t, state.StateWaitingUser, rec.State)
+}
+
+// The drain writes a failed record once more before it completes, whether
+// or not the actor's retry has come round.
+func TestTheDrainWritesAFailedStateRecord(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "agents: {stall_after: 0s}\n")
+	agent := f.failedWaitingRecord()
+
+	require.NoError(t, f.mgr.Stop(f.ctx()))
+
+	rec, err := f.state.Agents.Get(context.Background(), agent.Agent)
+	require.NoError(t, err)
+	assert.Equal(t, state.StateWaitingUser, rec.State)
 }

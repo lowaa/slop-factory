@@ -106,3 +106,7 @@ func (m *Manager) RecoverWhenStartSettles(id ident.AgentID, ticket ident.TicketI
 
 // WaitStarts waits for every start in flight, and any a settling one began.
 func (m *Manager) WaitStarts() { m.starts.Wait() }
+
+// OnRecordRewritten makes f run whenever a state record that failed is
+// written again.
+func (m *Manager) OnRecordRewritten(f func(ident.AgentID)) { m.rewritten.Store(&f) }

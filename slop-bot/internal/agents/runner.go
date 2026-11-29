@@ -102,6 +102,12 @@ type runner struct {
 	// its exit (the hand-back resumes it) or its hand-back (an exit is then
 	// a crash). See runner.joined.
 	joinedExit, rejoined bool
+	// dirty is a state memory has that its record couldn't be given; the
+	// actor writes it again (rewrite, after rewriteBackoff), and so does
+	// the drain, until it goes.
+	dirty          bool
+	rewrite        <-chan time.Time
+	rewriteBackoff time.Duration
 	// exited is closed when the conversation's events end; stopped, when
 	// the actor has stopped taking commands.
 	exited  chan struct{}
@@ -276,17 +282,65 @@ func (r *runner) setStateIf(ctx context.Context, ok func(state.AgentState) bool,
 		r.m.opts.Logger.Error("agents: refusing a move the agent's states don't allow", "agent", r.id, "was", from, "to", to, "why", reason)
 		return false
 	}
-	if _, err := r.m.states.SetState(ctx, &state.Transition{Agent: r.id, To: to, Reason: reason}); err != nil {
+	_, err := r.m.states.SetState(ctx, &state.Transition{Agent: r.id, To: to, Reason: reason})
+	if err != nil {
 		r.m.opts.Logger.Warn("agents: recording a state", "agent", r.id, "to", to, "err", err)
 	}
 	r.mu.Lock()
 	r.st, r.since = to, r.m.opts.Clock.Now()
+	r.dirty = err != nil
 	r.mu.Unlock()
+	if err != nil {
+		// An idle or parked agent may not move again for a long time, and a
+		// restart meanwhile would start it from the stale record: the actor
+		// writes it again until it goes.
+		r.post(r.armRewrite)
+	}
 	r.m.event(ctx, EventState, r.id, r.ticket, &api.StatePayload{From: string(from), To: string(to), Reason: reason})
 	if to.Ends() {
 		r.m.retain(ctx, r.id)
 	}
 	r.m.Kick()
+	return true
+}
+
+// How a state record that failed is written again.
+const (
+	rewriteFirst = time.Second
+	rewriteMax   = time.Minute
+)
+
+// armRewrite has the actor write a dirty record again, backing off between
+// tries. Call it on the actor.
+func (r *runner) armRewrite() {
+	if r.rewrite != nil {
+		return
+	}
+	r.rewriteBackoff = min(max(2*r.rewriteBackoff, rewriteFirst), rewriteMax)
+	r.rewrite = r.m.opts.Clock.After(r.rewriteBackoff)
+}
+
+// flushRecord writes the state memory has to a record that failed to take
+// it, and reports whether the record is now right.
+func (r *runner) flushRecord(ctx context.Context) bool {
+	r.moveMu.Lock()
+	defer r.moveMu.Unlock()
+	r.mu.Lock()
+	dirty, st := r.dirty, r.st
+	r.mu.Unlock()
+	if !dirty {
+		return true
+	}
+	if _, err := r.m.states.SetState(ctx, &state.Transition{Agent: r.id, To: st, Reason: "recorded again after a failed write"}); err != nil {
+		r.m.opts.Logger.Warn("agents: recording a state again", "agent", r.id, "to", st, "err", err)
+		return false
+	}
+	r.mu.Lock()
+	r.dirty = false
+	r.mu.Unlock()
+	if f := r.m.rewritten.Load(); f != nil {
+		(*f)(r.id)
+	}
 	return true
 }
 
@@ -358,6 +412,13 @@ func (r *runner) run() {
 		case <-r.redeliver:
 			r.redeliver = nil
 			r.redeliverHeld(ctx)
+		case <-r.rewrite:
+			r.rewrite = nil
+			if r.flushRecord(ctx) {
+				r.rewriteBackoff = 0
+			} else {
+				r.armRewrite()
+			}
 		}
 	}
 }
@@ -574,6 +635,13 @@ func (r *runner) exitedWith(ctx context.Context, ev *harness.Event) {
 // so the daemon never waits on a harness for ever.
 func (r *runner) shutdown(ctx context.Context) error {
 	r.enter(draining)
+	// Whatever the stop comes to, a record that failed is tried once more,
+	// bounded: the next start goes by it.
+	defer func() {
+		flush, cancel := context.WithTimeout(context.WithoutCancel(ctx), ForceStopGrace)
+		defer cancel()
+		r.flushRecord(flush)
+	}()
 	stopped := make(chan struct{})
 	go func() {
 		defer close(stopped)
