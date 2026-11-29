@@ -112,6 +112,12 @@ func (r *runner) isStopping() bool {
 	return r.stopping
 }
 
+func (r *runner) isRedelivering() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.redelivering
+}
+
 func (r *runner) setFinishing(on bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

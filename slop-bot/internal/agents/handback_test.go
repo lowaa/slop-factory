@@ -84,3 +84,24 @@ func TestStopCancelsAHungHandBackAndWaitsForIt(t *testing.T) {
 	}
 	assert.Error(t, <-out)
 }
+
+// A hand-back's delivery held for a person in the session keeps the slot
+// the hand-back carried, for its retry: new work doesn't take it meanwhile.
+func TestAHeldHandBackDeliveryKeepsItsCarriedSlot(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, oneSlot)
+	s, a := f.working("t")
+	f.attached(s, a, &agents.AttachRequest{})
+	f.failFirstSend(a.ID, harness.ErrAttached)
+
+	out, err := f.mgr.HandBack(f.ctx(), a.ID, holder, "the person quit the TUI")
+	require.NoError(t, err)
+	require.Equal(t, agents.Resumed, out)
+	f.await(agents.EventState, withReason(state.StateIdle, "a person is in its session"))
+
+	assert.Equal(t, 1, f.mgr.PoolUsage()[0].Active, "it holds the slot it was handed back with")
+	// The retry was armed before HandBack returned.
+	resumed := f.session()
+	f.clock.Advance(agents.HeldRetry)
+	assert.Contains(t, f.user(resumed).Text, "A person worked with you directly")
+}
