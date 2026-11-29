@@ -144,9 +144,10 @@ func TestSuperviseOutlivesAClosedFrameStream(t *testing.T) {
 
 	// With the TUI still running, supervise must go on taking signals after
 	// seeing the stream closed.
-	// The first may be taken before the closed stream is seen, so a second
-	// follows: by then it has been.
-	for range 2 {
+	// Each pass of supervise's loop picks at random between a ready signal
+	// and the closed stream, so a supervise that ended on the closed stream
+	// takes this many signals first only once in 2^32.
+	for range 32 {
 		select {
 		case sigs <- syscall.SIGWINCH:
 		case <-result:
