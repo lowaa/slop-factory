@@ -138,6 +138,11 @@ func linkOrCopy(src, dst string) error {
 	if err := os.Link(src, dst); err == nil {
 		return nil
 	}
+	return copyFile(src, dst)
+}
+
+// copyFile copies src to a new file dst, with src's mode, synced.
+func copyFile(src, dst string) error {
 	in, err := os.Open(src) // #nosec G304 -- the binary being replaced
 	if err != nil {
 		return err

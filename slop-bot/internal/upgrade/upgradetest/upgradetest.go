@@ -105,6 +105,13 @@ func (r *Repo) Commit(msg string, files map[string]string) string {
 	return strings.TrimSpace(r.run(r.work, "rev-parse", "HEAD"))
 }
 
+// Remove deletes a file and commits that.
+func (r *Repo) Remove(name string) {
+	r.t.Helper()
+	r.run(r.work, "rm", "--quiet", "--", name)
+	r.run(r.work, "commit", "--quiet", "--message", "remove "+name)
+}
+
 // Tag puts an annotated tag on the current commit; Push sends it.
 func (r *Repo) Tag(name string) {
 	r.t.Helper()

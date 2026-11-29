@@ -155,6 +155,36 @@ func TestUpgradeBuildLeavesAStoppedServiceStopped(t *testing.T) {
 	assert.NotContains(t, u.runner.Calls(), restartUnit)
 }
 
+func TestUpgradeBuildRefusesABinaryItCannotReplace(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	u := newUpgradeFixture(t, h)
+	plain := filepath.Join(h.home, "plain")
+	require.NoError(t, os.WriteFile(plain, []byte("x"), 0o600))
+	assert.Equal(t, exitFailed, u.upgrade(t, "--binary", plain))
+	assert.Contains(t, h.err.String(), "isn't an executable file")
+	assert.NoDirExists(t, filepath.Join(h.home, ".cache", "slop-bot", "src"), "refused before fetching")
+}
+
+// A second upgrade-build while one runs is refused rather than sharing the
+// checkout.
+func TestUpgradeBuildRunsOneAtATime(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	u := newUpgradeFixture(t, h)
+	p, err := (&app{deps: h.deps}).paths()
+	require.NoError(t, err)
+	b, err := (&app{deps: h.deps}).newUpgrader(p)
+	require.NoError(t, err)
+	held, err := b.Lock()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = held.Close() })
+
+	assert.Equal(t, exitFailed, u.upgrade(t))
+	assert.Contains(t, h.err.String(), "another upgrade-build is running")
+	u.assertUntouched(t)
+}
+
 // A binary the service doesn't run is replaced, and the service left be.
 func TestUpgradeBuildOfAnotherBinaryLeavesTheService(t *testing.T) {
 	t.Parallel()
