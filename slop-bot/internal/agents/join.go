@@ -59,6 +59,12 @@ func (m *Manager) joinForAttach(ctx context.Context, r *runner, a *state.Agent, 
 	return plan, nil
 }
 
+// sessionGoer is a conversation that says when its session has gone (a TUI
+// driver's), ahead of its Exited event.
+type sessionGoer interface {
+	Gone() <-chan struct{}
+}
+
 // joined says whether r's conversation is a session a person joined that
 // is still running, claiming it for the hand-back: there is then nothing to
 // resume. It decides, under r.mu, against the session's exit (exitedWith):
@@ -72,6 +78,16 @@ func (r *runner) joined() bool {
 	case <-r.exited:
 		return false // let go of, or gone
 	default:
+	}
+	// Gone, though the runner hasn't read its exit yet: a person quitting
+	// the harness they joined ends their client, and so the hand-back,
+	// just as the session goes.
+	if g, ok := r.conv.(sessionGoer); ok {
+		select {
+		case <-g.Gone():
+			return false
+		default:
+		}
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()

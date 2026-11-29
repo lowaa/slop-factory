@@ -113,3 +113,26 @@ func TestAnAttachLandingWhileATurnSettlesIsKept(t *testing.T) {
 		})
 	}
 }
+
+// exitedConv is a conversation whose session has gone, its exit not yet
+// read by the runner.
+type exitedConv struct {
+	idleConv
+	gone chan struct{}
+}
+
+func (c exitedConv) Gone() <-chan struct{} { return c.gone }
+
+// A hand-back racing the exit of a joined session (the person quit the
+// harness, which ended their client) doesn't claim the session as still
+// running: the hand-back resumes the conversation, and the exit is the
+// joined one, not a crash.
+func TestAHandBackDoesntClaimAJoinedSessionThatHasGone(t *testing.T) {
+	t.Parallel()
+	gone := make(chan struct{})
+	close(gone)
+	r := &runner{conv: exitedConv{gone: gone}, st: state.StateAttached, joinable: true, exited: make(chan struct{})}
+
+	assert.False(t, r.joined())
+	assert.False(t, r.rejoined)
+}

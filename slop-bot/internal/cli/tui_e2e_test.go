@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
+	"strings"
 	"testing"
 	"time"
 
@@ -403,11 +404,16 @@ func TestQuittingTheHarnessInAJoinedSessionResumesItAtTheHandBack(t *testing.T) 
 	term := e.joined(agent)
 
 	e.do(s, fake.CmdExit)
-	e.awaitExcept("agent.joined_exit", nil, toState("exited"))
 	code, screen := term.done(e.ctx())
 	assert.Equal(t, 0, code, screen)
-	back := e.await("agent.handed_back", nil)
-	assert.Contains(t, string(back.Payload), `"outcome":"resumed"`)
+	// The old runner reading its joined exit and the hand-back resuming
+	// the conversation run side by side: either may be logged first. An
+	// exit taken for a crash is the failure.
+	seen := e.awaitAll(map[api.EventType]func(*api.Event) bool{
+		"agent.joined_exit": nil,
+		"agent.handed_back": func(ev *api.Event) bool { return strings.Contains(string(ev.Payload), `"outcome":"resumed"`) },
+	}, toState("exited"))
+	assert.Len(t, seen, 2)
 	resumed, err := e.ctl.Next(e.ctx())
 	require.NoError(t, err)
 	assert.True(t, resumed.Resumed)

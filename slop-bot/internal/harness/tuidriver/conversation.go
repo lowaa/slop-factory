@@ -108,12 +108,17 @@ func (o *Options) normalised() (*Options, error) {
 
 // Conversation is a TUI session.
 type Conversation struct {
-	opts    *Options
-	p       *Profile
-	host    sessionhost.SessionHost
-	events  *driverkit.Events
-	exited  chan struct{}
-	unroute func()
+	opts   *Options
+	p      *Profile
+	host   sessionhost.SessionHost
+	events *driverkit.Events
+	exited chan struct{}
+	// gone is closed once the session is known to have gone: as its death
+	// is read, before the dead pane is removed, and at the latest with
+	// exited. See Gone.
+	goneCh   chan struct{}
+	goneOnce sync.Once
+	unroute  func()
 	// bg runs the watchers; cancel ends them.
 	bg     context.Context
 	cancel context.CancelFunc
@@ -191,6 +196,7 @@ func newConversation(opts *Options) *Conversation {
 		opts: opts, p: opts.Profile, host: opts.Host,
 		events:    driverkit.NewEvents(opts.Logger),
 		exited:    make(chan struct{}),
+		goneCh:    make(chan struct{}),
 		bg:        bg,
 		cancel:    cancel,
 		readyCh:   make(chan struct{}),
@@ -727,6 +733,11 @@ func (c *Conversation) reportDeath(st *sessionhost.Status) {
 	if st.ExitStatus != 0 {
 		exitErr = fmt.Errorf("%s exited with status %d: %s", c.p.Harness, st.ExitStatus, driverkit.LastLine(screen))
 	}
+	// Said before the dead pane goes: removing it ends a joined person's
+	// tmux client, whose hand-back must find the session gone. The exit
+	// itself is reported after, so a resume can't start a session of the
+	// same name while the dead one is still there.
+	c.markGone()
 	// The dead pane was kept only for its status.
 	if err := c.host.Kill(c.bg, c.opts.Session); err != nil && !errors.Is(err, sessionhost.ErrNoSession) {
 		c.opts.Logger.Warn("tuidriver: removing the dead session", "err", err)
@@ -772,6 +783,7 @@ func (c *Conversation) finish(code int, exitErr error) {
 			c.events.Close()
 		}
 		c.emitMu.Unlock()
+		c.markGone()
 		close(c.exited)
 		c.cancel()
 	})
@@ -789,6 +801,13 @@ func (c *Conversation) Events() <-chan harness.Event { return c.events.C() }
 
 // Exited is closed once the session has gone and Events has closed.
 func (c *Conversation) Exited() <-chan struct{} { return c.exited }
+
+// Gone is closed once the session is known to have gone, which can be
+// before its Exited event is pushed: a person's tmux client can end, and
+// their hand-back arrive, in between.
+func (c *Conversation) Gone() <-chan struct{} { return c.goneCh }
+
+func (c *Conversation) markGone() { c.goneOnce.Do(func() { close(c.goneCh) }) }
 
 // Send implements harness.Conversation. Mid-turn, the message waits for a
 // hook that can inject it, or else for the turn to end, and Send returns at
