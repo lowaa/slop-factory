@@ -244,18 +244,20 @@ func (m *Manager) enqueueNotice(ctx context.Context, r *runner, text string) boo
 // the rest.
 func (m *Manager) notify(ctx context.Context, r *runner, text string) {
 	if m.enqueueNotice(ctx, r, text) {
-		r.post(&agentEvent{kind: evNotice, ctx: ctx})
+		r.post(&agentEvent{kind: evNotice, ctx: m.base})
 	}
 }
 
 // deliverSoon has r's actor run a delivery without waiting for it. One
 // already asked for and not yet run covers this one too: each scheduler
-// pass asks again of every queued agent.
-func (m *Manager) deliverSoon(ctx context.Context, r *runner) {
+// pass asks again of every queued agent. Work posted to an actor runs under
+// the manager's base context, which Stop cancels: not the poster's, which
+// may have ended by the time it runs (a start's, once it settles).
+func (m *Manager) deliverSoon(r *runner) {
 	if !r.deliverAsked.CompareAndSwap(false, true) {
 		return
 	}
-	if !r.post(&agentEvent{kind: evDeliver, ctx: ctx}) {
+	if !r.post(&agentEvent{kind: evDeliver, ctx: m.base}) {
 		r.deliverAsked.Store(false)
 	}
 }
