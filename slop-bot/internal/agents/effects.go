@@ -314,12 +314,9 @@ func (a *agent) letGo(w *agentWork) {
 		return
 	}
 	w.Go(func(ctx context.Context) (agentfsm.Event, bool) {
-		if l, ok := s.lasting(); ok {
-			_ = l.Close()
-			a.m.requeue(ctx, a.id, s.conv.Undelivered())
-			return nil, false
+		if !a.letGoLasting(ctx, s) {
+			untracked(ctx, func() { a.stopSession(ctx, s, false) })
 		}
-		untracked(ctx, func() { a.stopSession(ctx, s, false) })
 		return nil, false
 	})
 }

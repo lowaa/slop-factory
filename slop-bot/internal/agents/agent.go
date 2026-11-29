@@ -94,6 +94,8 @@ type session struct {
 	gen int
 	// exited is closed once its events have ended, every one posted.
 	exited chan struct{}
+	// letGo lets go of a lasting session once (letGoLasting).
+	letGo sync.Once
 }
 
 func newSession(s *started, gen int) *session {
@@ -361,6 +363,11 @@ func (a *agent) currentSession(gen int) (*session, bool) {
 func (a *agent) shutdown(ctx, grace context.Context) error {
 	var err error
 	if s := a.session(); s != nil {
+		// A session that outlives the daemon is let go of here too, as its
+		// machine does at DrainBegun, which a delivery under way may hold up
+		// until the deadline would force it: a person's session is never
+		// killed by a stop.
+		a.letGoLasting(ctx, s)
 		err = a.awaitExit(ctx, s)
 	}
 	// What the conversation posted as it went (its exit) is the machine's
@@ -375,6 +382,24 @@ func (a *agent) shutdown(ctx, grace context.Context) error {
 	}
 	a.flush(grace)
 	return err
+}
+
+// letGoLasting lets go of s, once, if it outlives the daemon, and queues
+// again what it held (no exit comes to requeue it). It reports whether s
+// is such a session.
+func (a *agent) letGoLasting(ctx context.Context, s *session) bool {
+	l, ok := s.lasting()
+	if !ok {
+		return false
+	}
+	s.letGo.Do(func() {
+		if s.hasExited() {
+			return
+		}
+		_ = l.Close()
+		a.m.requeue(ctx, a.id, s.conv.Undelivered())
+	})
+	return true
 }
 
 // awaitExit waits for s to exit. Once ctx is done a conversation not yet

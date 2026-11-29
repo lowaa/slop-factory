@@ -159,8 +159,9 @@ type lastingConv struct {
 	closed atomic.Int32
 }
 
-func (l *lastingConv) Close() error             { l.closed.Add(1); return nil }
-func (l *lastingConv) Held() []*harness.Message { return nil }
+func (l *lastingConv) Close() error                    { l.closed.Add(1); return nil }
+func (l *lastingConv) Held() []*harness.Message        { return nil }
+func (l *lastingConv) Undelivered() []*harness.Message { return nil }
 
 // A session whose process already exited has nothing to let go of: the
 // daemon's stop leaves it be rather than closing it again and queueing what
@@ -177,6 +178,28 @@ func TestLettingGoOfAnAlreadyExitedLastingSessionLetsGoOfNothing(t *testing.T) {
 	a.letGo(nil)
 
 	assert.Zero(t, conv.closed.Load())
+}
+
+// A lasting session is let go of once, whether its machine's Shutdown or
+// the drain itself gets there first: the drain doesn't wait on the machine,
+// which a delivery may hold up, to let a person's session go. Anything else
+// isn't the drain's to let go of: it is stopped, or forced.
+func TestALastingSessionIsLetGoOfOnceByWhicheverComesFirst(t *testing.T) {
+	t.Parallel()
+	m := bareManager(t, 4)
+	m.opts.Logger = slog.New(slog.DiscardHandler)
+	m.opts.State = openState(t, clock.Real{})
+	conv := &lastingConv{}
+	a := idleAgent("a", time.Time{})
+	a.m = m
+	s := &session{conv: conv, caps: harness.Capabilities{OutlivesDaemon: true}, exited: make(chan struct{})}
+
+	assert.True(t, a.letGoLasting(context.Background(), s))
+	assert.True(t, a.letGoLasting(context.Background(), s))
+	assert.Equal(t, int32(1), conv.closed.Load())
+
+	other := &session{conv: &lastingConv{}, exited: make(chan struct{})}
+	assert.False(t, a.letGoLasting(context.Background(), other), "a session that ends with the daemon")
 }
 
 // Two idle agents asking for the one slot at once: one takes it, the other

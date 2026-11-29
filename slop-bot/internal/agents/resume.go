@@ -79,10 +79,12 @@ func (a *agent) resume(ctx context.Context, w *agentWork, e agentfsm.ResumeConv)
 	}
 	if e.Adopt {
 		a.resumeNote(ctx, rec.State, adopted, e.Note)
-		// In step with whatever its ticket did meanwhile, before what was
-		// waiting for it is delivered, so the notices go with it.
-		m.syncNow(ctx, a.ticket)
 	}
+	// In step with whatever its ticket did meanwhile (repos added while a
+	// person had it, say, which its machine couldn't take with nothing
+	// running), before what was waiting for it is delivered, so the
+	// notices go with it.
+	m.syncNow(ctx, a.ticket)
 	a.post(agentfsm.Resumed{When: a.now(), Gen: e.Gen, Adopted: adopted, ConversationWas: was})
 	a.pump(w, sess, e.Gen)
 	return nil, false

@@ -599,7 +599,7 @@ func (c *Config) validateLimits(v *validation) {
 	if c.Agents.Nudges < 0 {
 		v.add("agents.nudges: must not be negative (0 stalls an agent at its first stop without a reason)")
 	}
-	// A negative one would fire the runner's timer at once, forever.
+	// A negative one would fire the agent's timer at once, forever.
 	if c.Agents.StallAfter < 0 || c.Agents.AskReminderAfter < 0 {
 		v.add("agents: stall_after and ask_reminder_after must not be negative (0 turns them off)")
 	}

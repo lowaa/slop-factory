@@ -289,6 +289,33 @@ func TestARepoAddedToALiveTicketGetsAWorktree(t *testing.T) {
 	assert.Equal(t, wts, f.agentFor(tk.ID).Worktrees, "one record for the repo, as before")
 }
 
+// A repo added while a person has the agent's conversation (nothing of
+// slop-bot's runs it to make the worktree for) gets its worktree when the
+// agent is handed back, told of with the hand-back.
+func TestARepoAddedDuringAnAttachGetsAWorktreeAtTheHandBack(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "")
+	s, tk, _ := f.startedAgent("t", func(nt *tickets.NewTicket) { nt.Repos = nil })
+	f.do(s, fake.Command{Cmd: fake.CmdTurnStart})
+	f.attached(s, f.agentFor(tk.ID), &agents.AttachRequest{})
+	// Its feed event is lost: the one sync below is all that sees the repo.
+	f.racing.lose(tk.ID)
+	repos := []string{"app"}
+	_, err := f.tickets.Update(context.Background(), ident.UserPrincipal(), tk.ID, &tickets.TicketChange{Repos: &repos})
+	require.NoError(t, err)
+	require.NoError(t, f.mgr.Sync(f.ctx(), tk.ID))
+
+	out, err := f.mgr.HandBack(f.ctx(), f.agentFor(tk.ID).ID, holder, "the person quit the TUI")
+	require.NoError(t, err)
+	require.Equal(t, agents.Resumed, out)
+	resumed := f.session()
+	assert.Contains(t, f.user(resumed).Text, "A person worked with you directly")
+	// Into the turn the hand-back started, or as the next.
+	f.do(resumed, fake.Command{Cmd: fake.CmdTurnStart})
+	assert.Contains(t, f.user(resumed).Text, "also touches these repos")
+	assert.Len(t, f.agentFor(tk.ID).Worktrees, 1)
+}
+
 // A steer sent into a turn being interrupted can be lost with it (pi, and
 // codex without its own queue), so `tell --interrupt` waits for the turn to
 // end and sends the message as the next one.

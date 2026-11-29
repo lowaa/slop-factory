@@ -93,6 +93,26 @@ func TestAMidTurnMessageWaitsForTheTurnsEndWhenTheDriverCantSteer(t *testing.T) 
 	assert.Contains(t, got.Text, "main is red")
 }
 
+// A nudge that can't be counted is warned of and not sent: an uncounted
+// nudge would never stall the agent.
+func TestANudgeThatCantBeCountedIsWarnedOfAndNotSent(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "")
+	s, tk, _ := f.startedAgent("t", nil)
+	f.failOn("BEFORE UPDATE OF nudge_count ON agents")
+
+	f.turn(s, nil)
+	f.await(agents.EventState, toState(state.StateIdle))
+
+	evs, err := f.state.Events.ReadAfter(f.ctx(), 0, 1000)
+	require.NoError(t, err)
+	for i := range evs {
+		assert.NotEqual(t, agents.EventNudged, string(evs[i].Type), "no nudge went")
+	}
+	assert.Contains(t, f.logs.String(), "counting a nudge")
+	assert.Zero(t, f.agentFor(tk.ID).Nudges)
+}
+
 func TestAStateThatCantBeRecordedIsWarnedOfAndStillAnnounced(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "")
