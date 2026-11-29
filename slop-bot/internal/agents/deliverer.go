@@ -17,8 +17,12 @@ import (
 // deliverer puts an agent's pending messages in front of its model: as the
 // next turn, on a slot (deliver), or into the running turn (steer); and,
 // for a TUI driver that can't, as a pointer to the inbox (pointer). It
-// reports what came of a delivery and moves nothing: the agent's state,
-// the held-delivery retry and the user's notice are its caller's to act on.
+// reports what came of a delivery and moves none of the agent's states:
+// those moves, the held-delivery retry and the user's notice are its
+// caller's to act on. Its writes are the delivery's own: the messages'
+// marks, the event, and the end of the agent's run of nudges, which only
+// the delivery knows to end: it alone sees whether what went was more
+// than nudges.
 type deliverer struct {
 	messages deliveryStore
 	nudges   nudgeResetter
@@ -82,7 +86,9 @@ const (
 // delivery is what came of one.
 type delivery struct {
 	kind deliveryKind
-	// turn is a delivery as a new turn, not a steer.
+	// turn is a delivery as a new turn, not a steer: Delivered{Turn}, on
+	// which the agent machine counts the turn as begun. Today's caller
+	// knows which it asked for.
 	turn bool
 	// unsubmitted is a held pointer typed under the person, which they can
 	// see: it isn't tried again.

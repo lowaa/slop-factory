@@ -107,10 +107,11 @@ func (m *Manager) SetNote(ctx context.Context, p ident.Principal, note string) e
 }
 
 // agentVerbs is what the agent verbs (`slop-bot ask`, `done` and the rest)
-// do for the calling agent. Each verb's effect on the agent is one
-// declaration it posts (declare), which is the future agent machine's
-// Declare{Decl, Summary} event; nothing else of the agent's state is
-// touched.
+// do for the calling agent. Each verb's effect on how the agent's turn
+// settles is one declaration it posts (declare), which is the future agent
+// machine's Declare{Decl, Summary} event. Their other writes are the
+// verb's own record (the ask, the ticket's comment and status, the
+// progress note), none of which is the agent's state.
 type agentVerbs struct {
 	tickets  verbTickets
 	messages askStore

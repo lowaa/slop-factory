@@ -28,8 +28,11 @@ const (
 // recovery brings an agent's conversation back: it decides whether an agent
 // whose harness died is resumed or given up on (verdict), and starts the
 // conversation again by id, or takes back a session that outlived the
-// daemon (resumeConv). It runs nothing of the agent's: what a verdict or a
-// resumed conversation leads to is its caller's to do.
+// daemon (resumeConv). It moves none of the agent's states: what a verdict
+// or a resumed conversation leads to is its caller's to do. Its one write
+// to the agent's record is the recovery count, which verdict both keeps
+// and decides on, so the count and the decision are one step; and a
+// resume rotates the agent's token.
 type recovery struct {
 	agents    recoveryRecords
 	tickets   ticketReader

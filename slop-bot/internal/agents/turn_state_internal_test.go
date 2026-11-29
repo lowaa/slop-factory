@@ -53,6 +53,7 @@ func TestAnAttachLandingDuringATurnsStartIsKept(t *testing.T) {
 				r.st = state.StateAttached
 				r.mu.Unlock()
 			}}
+			m.wire()
 
 			tc.event(r, context.Background())
 
@@ -111,6 +112,7 @@ func TestAnAttachLandingWhileATurnSettlesIsKept(t *testing.T) {
 				r.st = state.StateAttached
 				r.mu.Unlock()
 			}}
+			r.m.wire()
 
 			r.settle(context.Background(), tc.decl, &harness.Event{Kind: harness.TurnEnded, Outcome: harness.TurnCompleted})
 
