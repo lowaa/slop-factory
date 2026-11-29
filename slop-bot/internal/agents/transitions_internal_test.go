@@ -95,8 +95,9 @@ func (h *heldStates) SetState(ctx context.Context, tr *state.Transition) (bool, 
 	return h.agentStates.SetState(ctx, tr)
 }
 
-// A move is recorded before memory makes it: until state.db has it, the
-// runner is where it was, so a move racing it can't leave the two apart.
+// A move is recorded before memory makes it: while state.db's write is in
+// flight, the runner is where it was, so a move racing it can't leave the
+// two apart. (A write that fails still moves memory, and is written again.)
 func TestAMoveIsMadeInMemoryOnlyOnceRecorded(t *testing.T) {
 	t.Parallel()
 	r := storedRunner(t)
