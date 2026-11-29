@@ -172,6 +172,8 @@ var invariants = []check{
 			return errors.New("a resume outstanding")
 		case in.Is(Parked) || in.Is(Parking):
 			return errors.New("still parked")
+		case in.Is(Finishing):
+			return errors.New("still finishing")
 		case c.Lease:
 			return errors.New("a lease still held")
 		case c.Recovering:

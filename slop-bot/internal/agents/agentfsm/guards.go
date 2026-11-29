@@ -149,9 +149,10 @@ var (
 		return in.Is(Live) && !convUp(c) && !in.Is(Draining) && !in.Is(Ending)
 	})
 	// A give-up releases an agent with nothing running and nobody holding
-	// it: a person's TUI, or a park still stopping, keeps it.
+	// it: a person's TUI, or a park still stopping, keeps it; a finish under
+	// way decides it (its failure recovers it again).
 	givable = when("no conversation, not held", func(c *agentCtx, _ Event, in view) bool {
-		return !convUp(c) && !heldBy(c, in) && !in.Is(Parking)
+		return !convUp(c) && !heldBy(c, in) && !in.Is(Parking) && !in.Is(Finishing)
 	})
 
 	inHandBack = when("in a hand-back", func(c *agentCtx, _ Event, in view) bool {
@@ -390,6 +391,9 @@ func classifySettle(c *agentCtx, ev Settle, in view) settleBranch {
 	switch {
 	case in.Is(Attached):
 		return settleAttached
+	// A done already under way decides: a second Finish would race it.
+	case in.Is(Finishing):
+		return settleQuiet
 	case c.Decl == DeclDone:
 		return settleFinish
 	// An exit that won the settle's race leaves nothing to deliver to.

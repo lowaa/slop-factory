@@ -51,5 +51,7 @@ internal/service/servicetest/ package #36
 internal/sqlitex/sqlitextest/ package #36
 internal/testexec/ package #36
 # The agent state machine's definition, wired to nothing until an actor runs
-# it in place of the runner's own state handling.
+# it in place of the runner's own state handling. #36 tracks exported code
+# waiting to be wired; the wiring itself (go-fsm adoption step 5) has no
+# ticket yet.
 internal/agents/agentfsm/ package #36

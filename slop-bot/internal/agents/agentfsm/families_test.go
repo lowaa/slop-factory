@@ -236,6 +236,19 @@ func TestSettle(t *testing.T) {
 	}
 }
 
+// A turn's end while the done is carried out finishes nothing twice: the
+// first Finish's outcome decides.
+func TestATurnEndWhileFinishingFinishesOnce(t *testing.T) {
+	t.Parallel()
+	r := working(t)
+	r.fire(Declare{When: now(), Decl: DeclDone, Summary: "sum"})
+	r.endTurn(harness.TurnCompleted, SettleFacts{})
+	require.True(t, r.m.Is(Finishing))
+	r.fire(TurnStarted{Conv: r.conv()})
+	effects := r.endTurn(harness.TurnCompleted, SettleFacts{})
+	assert.False(t, has[Finish](effects), describe(effects))
+}
+
 func TestADoneDeclaredFinishesTheAgent(t *testing.T) {
 	t.Parallel()
 	r := working(t)

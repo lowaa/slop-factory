@@ -7,8 +7,9 @@ import (
 )
 
 // Neither a resume nor a give-up touches an agent a person holds, one being
-// handed to a person, or one a park is stopping: nothing starts under
-// them, and nothing is cleaned up from under them.
+// handed to a person, one a park is stopping, or one whose done is being
+// carried out: nothing starts under them, and nothing is cleaned up from
+// under them.
 func TestResumeAndGiveUpLeaveAHeldAgentAlone(t *testing.T) {
 	t.Parallel()
 	for name, setup := range map[string]func(t testing.TB) *harnessRun{
@@ -32,7 +33,7 @@ func TestResumeAndGiveUpLeaveAHeldAgentAlone(t *testing.T) {
 			before := r.m.Configuration()
 			assert.Empty(t, r.fire(Resume{When: now()}), "resume")
 			assert.False(t, r.m.Context().Resuming)
-			if name != "finishing" && name != "parked" {
+			if name != "parked" {
 				assert.Empty(t, r.fire(GiveUp{When: now()}), "give up")
 			}
 			assert.Equal(t, before, r.m.Configuration())
