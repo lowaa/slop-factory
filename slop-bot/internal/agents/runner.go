@@ -190,33 +190,35 @@ func (r *runner) active() bool {
 	return r.turn == turning || r.life == attaching || r.holdsSlot || r.st == state.StateStarting || r.st == state.StateAttached
 }
 
-// call runs f on the actor and waits for it, or for ctx. It reports false,
-// f not run, once the actor has stopped: the runner has gone, and what was
-// for it is the next one's. Only code off the actor calls it.
-func (r *runner) call(ctx context.Context, f func()) bool {
-	ran := make(chan struct{})
-	if !r.mail.post(func() { defer close(ran); f() }) {
-		return false
+// call has the actor handle ev and waits for what it came to, or for ctx.
+// It reports false, ev not handled, once the actor has stopped: the runner
+// has gone, and what was for it is the next one's. Only code off the actor
+// calls it.
+func (r *runner) call(ctx context.Context, ev *agentEvent) (agentResult, bool) {
+	ev.ctx = ctx
+	ev.done = make(chan agentResult, 1)
+	if !r.mail.post(ev) {
+		return agentResult{}, false
 	}
 	select {
-	case <-ran:
-		return true
+	case res := <-ev.done:
+		return res, true
 	case <-r.stopped:
-		// Stopped with f still queued: it never runs.
+		// Stopped with ev still queued: it is never handled.
 		select {
-		case <-ran:
-			return true
+		case res := <-ev.done:
+			return res, true
 		default:
-			return false
+			return agentResult{}, false
 		}
 	case <-ctx.Done():
-		return false
+		return agentResult{}, false
 	}
 }
 
-// post queues f for the actor without waiting, reporting false once the
-// actor has stopped.
-func (r *runner) post(f func()) bool { return r.mail.post(f) }
+// post queues ev for the actor without waiting, reporting false once the
+// actor has stopped. Its ctx, if unset, is the actor's own.
+func (r *runner) post(ev *agentEvent) bool { return r.mail.post(ev) }
 
 // retire tells the actor the slotScheduler has let go of the runner. One
 // with a conversation still running stops once it has exited.
@@ -294,7 +296,7 @@ func (r *runner) setStateIf(ctx context.Context, ok func(state.AgentState) bool,
 		// An idle or parked agent may not move again for a long time, and a
 		// restart meanwhile would start it from the stale record: the actor
 		// writes it again until it goes.
-		r.post(r.armRewrite)
+		r.post(&agentEvent{kind: evRecordFailed})
 	}
 	r.m.event(ctx, EventState, r.id, r.ticket, &api.StatePayload{From: string(from), To: string(to), Reason: reason})
 	if to.Ends() {
@@ -373,53 +375,65 @@ func (r *runner) run() {
 		r.cancel()
 		close(r.stopped)
 	}()
-	ctx := r.ctx
-	var events <-chan harness.Event
+	l := &actorLoop{r: r, retired: r.retired, stallAfter: r.m.opts.Config.Agents.StallAfter.D()}
 	if r.conv != nil {
-		events = r.conv.Events()
+		l.events = r.conv.Events()
 	}
-	stallAfter := r.m.opts.Config.Agents.StallAfter.D()
-	arm := func() <-chan time.Time {
-		if stallAfter == 0 || events == nil {
-			return nil
-		}
-		return r.m.opts.Clock.After(stallAfter)
+	l.armStall()
+	for !l.done() {
+		l.step()
 	}
-	stall := arm()
-	retired := r.retired
-	for {
-		if events == nil && (retired == nil || !r.keepsTaking()) {
+}
+
+// actorLoop is what run waits on: the conversation's events while it has
+// them, the mailbox, the runner's retirement, and the actor's timers.
+type actorLoop struct {
+	r          *runner
+	events     <-chan harness.Event
+	retired    <-chan struct{}
+	stall      <-chan time.Time
+	stallAfter time.Duration
+}
+
+func (l *actorLoop) armStall() {
+	l.stall = nil
+	if l.stallAfter != 0 && l.events != nil {
+		l.stall = l.r.m.opts.Clock.After(l.stallAfter)
+	}
+}
+
+// done reports whether the actor has nothing left to take.
+func (l *actorLoop) done() bool {
+	return l.events == nil && (l.retired == nil || !l.r.keepsTaking())
+}
+
+// step waits for one thing to happen, and dispatches what it brings.
+func (l *actorLoop) step() {
+	r := l.r
+	select {
+	case ev, ok := <-l.events:
+		if !ok {
+			l.events, l.stall, r.redeliver = nil, nil, nil
+			close(r.exited)
 			return
 		}
-		select {
-		case ev, ok := <-events:
-			if !ok {
-				events, stall, r.redeliver = nil, nil, nil
-				close(r.exited)
-				continue
-			}
-			stall = arm()
-			r.handle(ctx, &ev)
-		case <-r.mail.ready:
-			for _, f := range r.mail.take() {
-				f()
-			}
-		case <-retired:
-			retired = nil
-		case <-stall:
-			stall = arm()
-			r.stalled(ctx, stallAfter)
-		case <-r.redeliver:
-			r.redeliver = nil
-			r.redeliverHeld(ctx)
-		case <-r.rewrite:
-			r.rewrite = nil
-			if r.flushRecord(ctx) {
-				r.rewriteBackoff = 0
-			} else {
-				r.armRewrite()
-			}
+		l.armStall()
+		r.dispatch(&agentEvent{kind: evHarness, harness: &ev})
+	case <-r.mail.ready:
+		for _, ev := range r.mail.take() {
+			r.dispatch(ev)
 		}
+	case <-l.retired:
+		l.retired = nil
+	case <-l.stall:
+		l.armStall()
+		r.dispatch(&agentEvent{kind: evStallDue})
+	case <-r.redeliver:
+		r.redeliver = nil
+		r.dispatch(&agentEvent{kind: evRedeliverDue})
+	case <-r.rewrite:
+		r.rewrite = nil
+		r.dispatch(&agentEvent{kind: evRewriteDue})
 	}
 }
 

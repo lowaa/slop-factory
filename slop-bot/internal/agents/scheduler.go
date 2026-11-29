@@ -235,7 +235,7 @@ func (m *Manager) sync(ctx context.Context, ticket ident.TicketID) error {
 	}
 	m.syncBlocked(ctx, r, a, t)
 	// git, then a notice: the actor's, not the scheduler's to wait for.
-	r.post(func() { m.syncWorktrees(r.ctx, r, t) })
+	r.post(&agentEvent{kind: evReposAdded, ticket: t})
 	if t.Status == tickets.StatusOpen && len(t.BlockedBy) == 0 {
 		if err := m.advanceTo(ctx, ident.AgentPrincipal(a.ID, a.Ticket), t.ID, tickets.StatusInProgress); err != nil {
 			m.opts.Logger.Debug("agents: starting a ticket's work", "ticket", t.ID, "err", err)

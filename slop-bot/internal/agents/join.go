@@ -86,9 +86,8 @@ func (r *runner) joined() bool {
 // carries on in it, told a person was there, with the messages held
 // meanwhile, and keeps its slot into that delivery.
 func (m *Manager) rejoin(ctx context.Context, r *runner, decl declared, summary, why string) HandBackOutcome {
-	act := func() { m.rejoinOnActor(ctx, r, decl, summary, why) }
-	if !r.call(ctx, act) && ctx.Err() == nil {
-		act() // its actor has gone: nothing else acts on it
+	if _, ok := r.call(ctx, &agentEvent{kind: evRejoin, decl: decl, summary: summary, why: why}); !ok && ctx.Err() == nil {
+		m.rejoinOnActor(ctx, r, decl, summary, why) // its actor has gone: nothing else acts on it
 	}
 	return Resumed
 }

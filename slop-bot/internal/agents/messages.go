@@ -72,13 +72,23 @@ func (m *Manager) tell(ctx context.Context, req *tellReq) (*state.Message, error
 		return nil, err
 	}
 	m.event(ctx, EventQueued, a.ID, a.Ticket, &api.QueuedPayload{To: string(a.ID), From: string(sender)})
-	r, ok := m.runner(a.ID)
-	// One that has gone since (parked, say) took nothing: a parked agent is
-	// resumed to read it.
-	if !ok || !r.call(ctx, func() { m.tellArrived(ctx, r, req.interrupt) }) {
+	// No runner, or one that has gone since (parked, say), took nothing: a
+	// parked agent is resumed to read it.
+	if !m.tellRunner(ctx, a.ID, req.interrupt) {
 		m.wakeParked(a.ID)
 	}
 	return msg, nil
+}
+
+// tellRunner has id's actor act on a tell queued for it, reporting false
+// when it has no actor to.
+func (m *Manager) tellRunner(ctx context.Context, id ident.AgentID, interrupt bool) bool {
+	r, ok := m.runner(id)
+	if !ok {
+		return false
+	}
+	_, took := r.call(ctx, &agentEvent{kind: evTell, interrupt: interrupt})
+	return took
 }
 
 // tellArrived acts on a tell queued for r, on its actor: an interrupting
@@ -234,7 +244,7 @@ func (m *Manager) enqueueNotice(ctx context.Context, r *runner, text string) boo
 // the rest.
 func (m *Manager) notify(ctx context.Context, r *runner, text string) {
 	if m.enqueueNotice(ctx, r, text) {
-		r.post(func() { m.deliverNow(r.ctx, r) })
+		r.post(&agentEvent{kind: evNotice})
 	}
 }
 
@@ -245,19 +255,16 @@ func (m *Manager) deliverSoon(r *runner) {
 	if !r.deliverAsked.CompareAndSwap(false, true) {
 		return
 	}
-	if !r.post(func() {
-		r.deliverAsked.Store(false)
-		m.deliverPending(r.ctx, r)
-	}) {
+	if !r.post(&agentEvent{kind: evDeliver}) {
 		r.deliverAsked.Store(false)
 	}
 }
 
 // deliverTo runs a delivery for r on its actor (see deliverPending), and
 // reports false when there was nothing to handle or the actor has gone.
-func (m *Manager) deliverTo(ctx context.Context, r *runner) (handled bool) {
-	r.call(ctx, func() { handled = m.deliverPending(ctx, r) })
-	return handled
+func (m *Manager) deliverTo(ctx context.Context, r *runner) bool {
+	res, _ := r.call(ctx, &agentEvent{kind: evDeliver})
+	return res.handled
 }
 
 // deliverPending sends r its pending messages, as one message, and reports

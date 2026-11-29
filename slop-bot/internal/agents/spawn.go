@@ -137,11 +137,14 @@ func (m *Manager) spawnAgent(ctx context.Context, t *tickets.Ticket, pool state.
 // at once, on the slot the start holds. A person already in the agent's
 // TUI session holds it, as any message, for the next delivery.
 func (m *Manager) kickOff(ctx context.Context, r *runner, t *tickets.Ticket) error {
-	err := fmt.Errorf("agents: agent %s's harness exited before its kick-off", r.id)
-	if !r.call(ctx, func() { err = m.kickOffOnActor(ctx, r, t) }) && ctx.Err() != nil {
+	res, ok := r.call(ctx, &agentEvent{kind: evKickOff, ticket: t})
+	switch {
+	case ok:
+		return res.err
+	case ctx.Err() != nil:
 		return ctx.Err()
 	}
-	return err
+	return fmt.Errorf("agents: agent %s's harness exited before its kick-off", r.id)
 }
 
 func (m *Manager) kickOffOnActor(ctx context.Context, r *runner, t *tickets.Ticket) error {

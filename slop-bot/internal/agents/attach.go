@@ -216,17 +216,26 @@ func (m *Manager) stopForAttach(ctx context.Context, r *runner, a *state.Agent, 
 		}
 		return nil, err
 	}
+	if err := m.stopConvForAttach(ctx, r, a, req.Now); err != nil {
+		return nil, err
+	}
+	return plan, nil
+}
+
+// stopConvForAttach stops r's conversation for a hand-over, after
+// interrupting its turn with now, and waits for it to exit. Whichever of
+// the stop and ctx's end comes second acts: the request goes on to the
+// lease, or the stop, finding the request gone, resumes the conversation.
+// Stop waits for it, as for any end.
+func (m *Manager) stopConvForAttach(ctx context.Context, r *runner, a *state.Agent, now bool) error {
 	// The actor's own context: the stop outlives the request, and ends with
 	// the runner.
 	stopCtx := r.ctx
-	if req.Now {
+	if now {
 		if err := r.conv.Interrupt(stopCtx); err != nil {
 			m.opts.Logger.Warn("agents: interrupting for an attach", "agent", a.ID, "err", err)
 		}
 	}
-	// Whichever of the stop and the request's end comes second acts: the
-	// request goes on to the lease, or the stop, finding the request gone,
-	// resumes the conversation. Stop waits for it, as for any end.
 	const (
 		undecided int32 = iota
 		stoppedFirst
@@ -247,7 +256,7 @@ func (m *Manager) stopForAttach(ctx context.Context, r *runner, a *state.Agent, 
 	case <-stopped:
 	case <-ctx.Done():
 		if decided.CompareAndSwap(undecided, gaveUpFirst) {
-			return nil, fmt.Errorf("agents: attaching %s: %w", a.ID, ctx.Err())
+			return fmt.Errorf("agents: attaching %s: %w", a.ID, ctx.Err())
 		}
 		<-stopped
 	}
@@ -258,9 +267,9 @@ func (m *Manager) stopForAttach(ctx context.Context, r *runner, a *state.Agent, 
 	if finishing {
 		// It called done in the turn the attach waited for, or the daemon
 		// is stopping: either way there's nothing to attach to.
-		return nil, fmt.Errorf("%w: agent %s finished while its turn settled", ErrNoLiveAgent, a.ID)
+		return fmt.Errorf("%w: agent %s finished while its turn settled", ErrNoLiveAgent, a.ID)
 	}
-	return plan, nil
+	return nil
 }
 
 // beginAttach marks r attaching for holder, refusing a runner that is
@@ -272,11 +281,14 @@ func (m *Manager) stopForAttach(ctx context.Context, r *runner, a *state.Agent, 
 // after the drop: at the front of its pool, for a slot it never takes,
 // stalling every agent behind it.
 func (m *Manager) beginAttach(ctx context.Context, r *runner, a *state.Agent, holder string) error {
-	err := fmt.Errorf("%w: agent %s isn't running", ErrNoLiveAgent, a.ID)
-	if !r.call(ctx, func() { err = m.beginAttachOnActor(r, a, holder) }) && ctx.Err() != nil {
+	res, ok := r.call(ctx, &agentEvent{kind: evBeginAttach, agent: a, holder: holder})
+	switch {
+	case ok:
+		return res.err
+	case ctx.Err() != nil:
 		return ctx.Err()
 	}
-	return err
+	return fmt.Errorf("%w: agent %s isn't running", ErrNoLiveAgent, a.ID)
 }
 
 func (m *Manager) beginAttachOnActor(r *runner, a *state.Agent, holder string) error {
