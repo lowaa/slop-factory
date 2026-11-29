@@ -39,7 +39,7 @@ var Fields = []string{
 	"peer_uid", "reasons", "ref", "refused_so_far", "remote", "removed", "repo", "retry_in",
 	"screen", "session", "socket", "stash", "target", "to", "type", "unsent", "url", "version",
 	"was", "why", "duration", "primary", "before", "after", "thread", "turn", "thinking", "resume",
-	"signal",
+	"signal", "overrides",
 }
 
 // ParseLevel reads a log level: debug, info, warn or error, any case.

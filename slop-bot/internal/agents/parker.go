@@ -33,6 +33,10 @@ type parkCandidate struct {
 // room reports whether live processes leave a place for one more.
 func (pk *parker) room(live int) bool { return live < pk.maxLive() }
 
+// over reports whether live processes are past max_live already, so
+// parking one would leave no place.
+func (pk *parker) over(live int) bool { return live > pk.maxLive() }
+
 // victim is the candidate that has waited longest, or nil, on behalf of a
 // start for the agent queued at headAt (-1 for new work). One queued for a
 // slot has work to do, so it goes only when there is no other and the head

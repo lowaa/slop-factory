@@ -179,6 +179,13 @@ Two limits bound how many agents run. Both are counted per daemon.
   in the queue (it keeps its place). When no agent can be parked, the start
   waits.
 
+`slop-bot concurrency set` changes these limits while the daemon runs (see
+[the CLI](cli.md)). A new limit gates only new admissions: no running agent
+is stopped or parked for it. Below what is in use, nothing new starts until
+there is room: turns end under a lowered `max_active`, and under a lowered
+`max_live` agents end, since a start still parks at most one agent, and so
+waits while more are live than the limit.
+
 An agent that has an answer or message to act on is served before new
 tickets, parked or not, first come first served per pool. New work never
 jumps an agent already queued for a slot. The queue's order is kept in

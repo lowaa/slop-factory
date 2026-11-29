@@ -7,6 +7,7 @@ import (
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agentspec"
+	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ticketsvc"
@@ -69,6 +70,9 @@ var ErrorCodes = sync.OnceValue(func() *control.Errors {
 		control.ErrorCode{Err: errNotTheTUI, Code: "not_the_tui", Status: http.StatusBadRequest},
 		control.ErrorCode{Err: state.ErrEnded, Code: "agent_ended", Status: http.StatusConflict},
 		control.ErrorCode{Err: state.ErrConflict, Code: "conflict", Status: http.StatusConflict},
+
+		// The concurrency overrides.
+		control.ErrorCode{Err: config.ErrInvalidOverride, Code: "concurrency_invalid", Status: http.StatusBadRequest},
 
 		// Observing and worktrees.
 		control.ErrorCode{Err: errNoAgent, Code: "no_agent", Status: http.StatusNotFound},

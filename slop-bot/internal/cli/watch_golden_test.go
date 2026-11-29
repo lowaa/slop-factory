@@ -41,6 +41,7 @@ var watchGolden = []struct {
 	{api.EventParkRefused, ``},
 	{api.EventAskReminded, `{"ask":7}`},
 	{api.EventMergeAuthorised, ``},
+	{api.EventConcurrencyChanged, `{"by":"user","key":"concurrency.max_active","old":4,"new":2,"source":"override"}`},
 	{api.EventMergeRefused, `{"kind":"unreviewed","detail":"no approving review on the head"}`},
 	{api.EventAttaching, `{"holder":"ada","now":true}`},
 	{api.EventAttached, `{"holder":"ada","now":false}`},

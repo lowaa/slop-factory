@@ -22,7 +22,7 @@ import (
 func (a *app) agentCmds() []*cobra.Command {
 	return []*cobra.Command{
 		a.tellCmd(), a.inboxCmd(), a.askCmd(), a.asksCmd(), a.discussCmd(), a.discussionsCmd(),
-		a.readyToMergeCmd(), a.doneCmd(), a.statusCmd(), a.eventsCmd(), a.autonomyCmd(), a.transcriptCmd(), a.watchCmd(),
+		a.readyToMergeCmd(), a.doneCmd(), a.statusCmd(), a.eventsCmd(), a.autonomyCmd(), a.concurrencyCmd(), a.transcriptCmd(), a.watchCmd(),
 		a.attachCmd(), a.detachCmd(),
 	}
 }
@@ -399,11 +399,7 @@ func writeStatus(w io.Writer, st *api.Status, now time.Time, settings bool) erro
 	}
 	if settings {
 		out.printf("\nsettings:\n")
-		rows := make([][]string, 0, len(st.Settings))
-		for _, s := range st.Settings {
-			rows = append(rows, []string{s.Key, textfmt.Dash(s.Value), s.Source, s.Note})
-		}
-		writeTable(out, rows)
+		writeSettings(out, st.Settings)
 	}
 	return out.err
 }

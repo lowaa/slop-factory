@@ -15,10 +15,13 @@ const (
 	FromDefault Source = "default"
 	// Derived is a key the file left out whose value follows from others.
 	Derived Source = "derived"
+	// Override is a runtime override's (`slop-bot concurrency set`), kept
+	// in state.db.
+	Override Source = "override"
 )
 
-// Setting is one effective value, as `doctor` and `status --settings`
-// print it.
+// Setting is one effective value, as `doctor`, `status --settings` and
+// `concurrency show` print it.
 type Setting struct {
 	Key    string
 	Value  string
@@ -61,8 +64,14 @@ func (c *Config) Effective() []Setting {
 	e.derived("concurrency.max_live", strconv.Itoa(c.Concurrency.MaxLive), live)
 	e.add("autonomy.enabled", strconv.FormatBool(c.Autonomy.Enabled), "")
 	e.add("autonomy.tickets_per_agent", strconv.Itoa(c.Autonomy.TicketsPerAgent), "")
-	e.out = append(e.out, Setting{Key: "autonomy.budget", Value: strconv.Itoa(c.AutonomyBudget()), Source: Derived,
-		Note: fmt.Sprintf("tickets_per_agent × %d slots", c.Slots())})
+	// The budget scales with the file's slots, which an override doesn't
+	// change: agents' filings are counted against what the file allows.
+	file := c.fileConfig()
+	budget := fmt.Sprintf("tickets_per_agent × %d slots", file.Slots())
+	if file.Slots() != c.Slots() {
+		budget += " (the file's: an override doesn't change it)"
+	}
+	e.out = append(e.out, Setting{Key: "autonomy.budget", Value: strconv.Itoa(file.AutonomyBudget()), Source: Derived, Note: budget})
 	nudges := ""
 	if c.Agents.Nudges == 0 {
 		nudges = "stalled at the first stop without a reason"
@@ -92,6 +101,9 @@ type effective struct {
 }
 
 func (e *effective) source(key string) Source {
+	if e.c.overridden(key) {
+		return Override
+	}
 	if e.c.set[key] {
 		return FromFile
 	}
@@ -105,8 +117,8 @@ func (e *effective) add(key, value, note string) {
 // derived is a key whose default follows from others: the note says how,
 // unless the file wrote it.
 func (e *effective) derived(key, value, note string) {
-	if e.c.set[key] {
-		e.out = append(e.out, Setting{Key: key, Value: value, Source: FromFile})
+	if e.c.set[key] || e.c.overridden(key) {
+		e.out = append(e.out, Setting{Key: key, Value: value, Source: e.source(key)})
 		return
 	}
 	e.out = append(e.out, Setting{Key: key, Value: value, Source: Derived, Note: note})

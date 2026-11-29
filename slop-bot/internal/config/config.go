@@ -50,6 +50,11 @@ type Config struct {
 	// set is every key the file wrote, so a 0 the user wrote is kept and
 	// only an absent key takes its default.
 	set map[string]bool
+	// overrides are the runtime concurrency overrides this copy applies,
+	// and file the config they override (WithOverrides); both unset for
+	// the file's own.
+	overrides map[string]int
+	file      *Config
 }
 
 // Doctor is what `slop-bot doctor` checks beyond slop-bot's own needs.
@@ -573,15 +578,7 @@ func within(path, dir string) bool {
 // A 0 is kept where it turns something off; where it can't work it is
 // refused, never silently replaced by the default.
 func (c *Config) validateLimits(v *validation) {
-	if c.Concurrency.MaxActive < 1 {
-		v.add("concurrency.max_active: must be at least 1")
-	}
-	if c.Concurrency.Urgent.MaxActive < 0 {
-		v.add("concurrency.urgent.max_active: must not be negative (0 turns the urgent pool off)")
-	}
-	if c.Concurrency.MaxLive < c.Slots() {
-		v.add("concurrency.max_live: %d is below max_active + urgent.max_active (%d)", c.Concurrency.MaxLive, c.Slots())
-	}
+	c.validateConcurrency(v)
 	if c.Autonomy.TicketsPerAgent < 1 {
 		v.add("autonomy.tickets_per_agent: must be at least 1")
 	}
@@ -605,6 +602,20 @@ func (c *Config) validateLimits(v *validation) {
 	// A negative one would fire the runner's timer at once, forever.
 	if c.Agents.StallAfter < 0 || c.Agents.AskReminderAfter < 0 {
 		v.add("agents: stall_after and ask_reminder_after must not be negative (0 turns them off)")
+	}
+}
+
+// validateConcurrency checks the concurrency limits: the file's, or the
+// file's with runtime overrides (WithOverrides).
+func (c *Config) validateConcurrency(v *validation) {
+	if c.Concurrency.MaxActive < 1 {
+		v.add("concurrency.max_active: must be at least 1")
+	}
+	if c.Concurrency.Urgent.MaxActive < 0 {
+		v.add("concurrency.urgent.max_active: must not be negative (0 turns the urgent pool off)")
+	}
+	if c.Concurrency.MaxLive < c.Slots() {
+		v.add("concurrency.max_live: %d is below max_active + urgent.max_active (%d)", c.Concurrency.MaxLive, c.Slots())
 	}
 }
 

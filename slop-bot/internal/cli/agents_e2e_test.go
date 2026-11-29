@@ -213,6 +213,36 @@ func TestAutonomyStatusAndBadArguments(t *testing.T) {
 	assert.Contains(t, e.h.err.String(), `"maybe" isn't on, off or status`)
 }
 
+// The user changes the limits while the daemon runs; each change is in
+// status --settings and the event log.
+func TestConcurrencyIsShownSetAndReset(t *testing.T) {
+	t.Parallel()
+	e := newE2E(t)
+	assert.Regexp(t, `concurrency\.max_active +4 +default`, e.h.ok(t, "concurrency", "show"))
+	set := e.h.ok(t, "concurrency", "set", "max_active=2", "max_live=5")
+	assert.Regexp(t, `concurrency\.max_active +2 +override`, set)
+	assert.Regexp(t, `concurrency\.max_live +5 +override`, set)
+	assert.Regexp(t, `concurrency\.urgent\.max_active +3 +override`, e.h.ok(t, "concurrency", "set", "--urgent", "max_active=3"))
+	assert.Regexp(t, `concurrency\.max_active +2 +override`, e.h.ok(t, "status", "--settings"))
+	assert.Contains(t, e.h.ok(t, "status"), "pool 0/2")
+
+	assert.Equal(t, exitDataErr, e.h.run(t, "concurrency", "set", "max_live=1"))
+	assert.Contains(t, e.h.err.String(), "concurrency.max_live: 1 is below max_active + urgent.max_active (5)")
+	for _, bad := range [][]string{{"set", "max_active"}, {"set", "max_active=x"}, {"set", "max_idle=2"}, {"set", "--urgent", "max_live=9"}, {"reset", "max_idle"}} {
+		assert.Equal(t, exitUsage, e.h.run(t, append([]string{"concurrency"}, bad...)...), "%v", bad)
+	}
+
+	assert.Regexp(t, `concurrency\.urgent\.max_active +1 +default`, e.h.ok(t, "concurrency", "reset", "--urgent"))
+	reset := e.h.ok(t, "concurrency", "reset", "max_live")
+	assert.Regexp(t, `concurrency\.max_live +6 +derived`, reset)
+	assert.Regexp(t, `concurrency\.max_active +2 +override`, reset, "the other override stays")
+	assert.Regexp(t, `concurrency\.max_active +4 +default`, e.h.ok(t, "concurrency", "reset"))
+
+	events := e.h.ok(t, "events")
+	assert.Contains(t, events, `"type":"concurrency.changed"`)
+	assert.Contains(t, events, `"payload":{"by":"user","key":"concurrency.max_active","old":4,"new":2,"source":"override"}`)
+}
+
 func TestStatusListsAgentsAndTheirNotes(t *testing.T) {
 	t.Parallel()
 	e := newE2E(t)
@@ -264,7 +294,7 @@ func TestEveryDataCommandPrintsJSONOnRequest(t *testing.T) {
 	e := newE2E(t)
 	tk := e.h.ticket(t, "ticket", "create", "--title", "t")
 	for _, args := range [][]string{
-		{"status"}, {"asks"}, {"discussions"}, {"autonomy"}, {"ticket", "list"}, {"ticket", "show", tk.ID},
+		{"status"}, {"asks"}, {"discussions"}, {"autonomy"}, {"concurrency", "show"}, {"ticket", "list"}, {"ticket", "show", tk.ID},
 		{"worktrees"}, {"health"}, {"version"}, {"paths"}, {"inbox"}, {"events"}, {"inbox", "--log"},
 	} {
 		for _, flag := range [][]string{{"-o", "json"}, {"--json"}} {

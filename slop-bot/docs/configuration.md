@@ -26,7 +26,13 @@ The loader is strict:
 `slop-bot doctor` prints the values that follow from others (`max_live`,
 `retention.agents`, the autonomy budget) and what each `0` turns off, under
 "settings"; `slop-bot status --settings` prints every value the running
-daemon uses, and where it came from (the file, a default, or derived).
+daemon uses, and where it came from (the file, a default, derived, or a
+runtime override). `slop-bot concurrency set` overrides `max_active`,
+`urgent.max_active` and `max_live` without a restart; an override is kept in
+`state.db`, checked as this file is, and leaves the file alone. The autonomy
+budget stays on the file's slots. An override the file was since edited out
+from under (it no longer validates) is ignored at start, with a warning, and
+the file's values run until `concurrency reset` drops it.
 
 Source checked against: `internal/config/config.go` and `effective.go`. The
 key table is checked by `internal/config/docs_test.go`: it must list every

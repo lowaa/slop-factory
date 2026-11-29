@@ -115,6 +115,12 @@ func (p *pool) room(head ident.AgentID) (ok bool, victim *runner) {
 	if p.parker.room(live) {
 		return true, nil
 	}
+	// A start parks at most one agent, so past max_live (lowered at run
+	// time below what is live) it waits, rather than park one and stay as
+	// far over: the live count comes down only as agents end.
+	if p.parker.over(live) {
+		return false, nil
+	}
 	victim = p.victim(head)
 	return victim != nil, victim
 }

@@ -312,10 +312,12 @@ func TestAnAgentCantActAsTheUser(t *testing.T) {
 	assert.Equal(t, exitNoPerm, r.Code)
 	assert.Contains(t, r.Stderr, "only the user may set AutoMerge")
 
-	argv = []string{"/usr/bin/env", fakeReexec + "=", cliReexec + "=1", e.self, "autonomy", "on"}
-	r, err = s.Do(e.ctx(), fake.Command{Cmd: fake.CmdRun, Argv: argv})
-	require.NoError(t, err)
-	assert.Equal(t, exitNoPerm, r.Code)
+	for _, userOnly := range [][]string{{"autonomy", "on"}, {"concurrency", "set", "max_active=9"}, {"concurrency", "reset"}} {
+		argv = append([]string{"/usr/bin/env", fakeReexec + "=", cliReexec + "=1", e.self}, userOnly...)
+		r, err = s.Do(e.ctx(), fake.Command{Cmd: fake.CmdRun, Argv: argv})
+		require.NoError(t, err)
+		assert.Equal(t, exitNoPerm, r.Code, "%v", userOnly)
+	}
 }
 
 func TestTheBriefingListsTheAgentCommands(t *testing.T) {
@@ -325,7 +327,7 @@ func TestTheBriefingListsTheAgentCommands(t *testing.T) {
 		"slop-bot ticket create --title <title>", "slop-bot status set <note>", "slop-bot ready-to-merge", "slop-bot discuss <decision>", "slop-bot inbox"} {
 		assert.Contains(t, ref, "`"+want+"`")
 	}
-	for _, userOnly := range []string{"slop-bot daemon", "slop-bot autonomy", "slop-bot asks", "slop-bot discussions", "slop-bot service"} {
+	for _, userOnly := range []string{"slop-bot daemon", "slop-bot autonomy", "slop-bot concurrency", "slop-bot asks", "slop-bot discussions", "slop-bot service"} {
 		assert.NotContains(t, ref, "`"+userOnly, "agents don't run %s", userOnly)
 	}
 }
