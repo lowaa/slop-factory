@@ -10,7 +10,7 @@ name: go-cache
 # the repo's own packages a recompile, not the dependencies.
 on:
   push:
-    branches: [main]
+    branches: [main, ci/go-cache]
   workflow_dispatch:
 
 permissions:
@@ -37,12 +37,20 @@ jobs:
         with:
           go: "true"
       # -exec true compiles every test binary without running one (a TestMain
-      # would need Docker).
+      # would need Docker). Each flag set is its own build-cache entry, so
+      # warm what the suites run: plain, -race (every test.sh), and
+      # -race with the module-wide -coverpkg that quality.sh builds.
       - if: steps.setup.outputs.go-cache-hit != 'true'
         shell: bash
         run: |
           go work edit -json | jq -r '.Use[].DiskPath' | while read -r mod; do
-            (cd "${mod}" && go test -exec true ./...)
+            (
+              cd "${mod}"
+              pkgs="$(go list ./... | paste -sd, -)"
+              go test -exec true ./...
+              go test -race -exec true ./...
+              go test -race -exec true -coverprofile=/dev/null -coverpkg="${pkgs}" ./...
+            )
           done
       - if: steps.setup.outputs.go-cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
