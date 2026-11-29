@@ -48,9 +48,11 @@ func (m *Manager) joinForAttach(ctx context.Context, r *runner, a *state.Agent, 
 		return nil, fmt.Errorf("%w: %s's session can't be released to you; attach to work in it, then detach to hand it back",
 			ErrNoHandOver, a.Harness)
 	}
-	r.mu.Lock()
-	r.joinable, r.joinedExit, r.rejoined = true, false, false
-	r.mu.Unlock()
+	if !r.caps.Joinable || r.lasting == nil {
+		r.setAttaching(false)
+		return nil, fmt.Errorf("%w: %s's session doesn't outlive slop-bot, so it can't be joined", ErrNoHandOver, a.Harness)
+	}
+	r.lasting.join()
 	if req.Now {
 		if err := r.conv.Interrupt(ctx); err != nil {
 			m.opts.Logger.Warn("agents: interrupting for an attach", "agent", a.ID, "err", err)
@@ -79,30 +81,7 @@ func (r *runner) joined() bool {
 		return false // let go of, or gone
 	default:
 	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	// Gone, though the runner hasn't read its exit yet: a person quitting
-	// the harness they joined ends their client, and so the hand-back,
-	// just as the session goes. Asked in the step that claims it.
-	if !r.joinable || r.joinedExit || r.sessionGone() {
-		return false
-	}
-	r.rejoined = true
-	return true
-}
-
-// sessionGone reports whether r's conversation says its session has gone.
-func (r *runner) sessionGone() bool {
-	g, ok := r.conv.(sessionGoer)
-	if !ok {
-		return false
-	}
-	select {
-	case <-g.Gone():
-		return true
-	default:
-		return false
-	}
+	return r.lasting.claimRejoin()
 }
 
 // rejoin hands back a joined session that is still running: the agent

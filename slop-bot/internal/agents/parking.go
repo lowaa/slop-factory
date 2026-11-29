@@ -70,7 +70,7 @@ func (r *runner) parkableLocked() bool {
 	if r.conv == nil || r.inTurn || r.settling || r.attaching || r.holdsSlot || r.stopping || r.ending || r.finishing {
 		return false
 	}
-	if r.joinable || r.adoptedSession || r.redelivering || r.personIn {
+	if r.redelivering || r.personIn || r.lasting.mayHavePerson() {
 		return false
 	}
 	switch r.st {

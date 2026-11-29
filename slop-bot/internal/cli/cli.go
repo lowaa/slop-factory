@@ -15,6 +15,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/lowaa/slop-factory/go-clock"
+	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/daemon"
@@ -70,7 +71,7 @@ func FromOS() (*Deps, error) {
 		return nil, err
 	}
 	return &Deps{
-		Stdout: os.Stdout, Stderr: os.Stderr, Env: env, Token: os.Getenv(control.TokenEnv),
+		Stdout: os.Stdout, Stderr: os.Stderr, Env: env, Token: os.Getenv(api.AgentTokenEnv),
 		ServiceRunner: execx.Exec{Timeout: service.CommandTimeout}, FindBinary: service.NewBinaryFinder().Find,
 		Commands: execx.Exec{Timeout: probeTimeout}, Stdin: os.Stdin,
 		EndSessions: endSessions, DaemonAnswers: dialDaemon,

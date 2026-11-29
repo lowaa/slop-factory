@@ -12,7 +12,6 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/agentspec"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/briefing"
-	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
@@ -67,7 +66,7 @@ func (m *Manager) spawnAgent(ctx context.Context, t *tickets.Ticket, pool state.
 	if err != nil {
 		return err
 	}
-	token, err := control.NewToken()
+	token, hash, err := m.opts.Credentials.Issue()
 	if err != nil {
 		return err
 	}
@@ -89,7 +88,7 @@ func (m *Manager) spawnAgent(ctx context.Context, t *tickets.Ticket, pool state.
 		// The configured name, not the implementation's: resume looks the
 		// harness up by it.
 		ID: id, Ticket: t.ID, Harness: spec.Harness, Driver: h.Driver(), Model: spec.Model, Effort: spec.Effort,
-		Pool: pool, State: state.StateStarting, Reason: "spawned", TokenHash: control.HashToken(token),
+		Pool: pool, State: state.StateStarting, Reason: "spawned", TokenHash: hash,
 		Worktrees: stateWorktrees(wts),
 		// The kick-off says so.
 		BlockedTold: len(t.BlockedBy) > 0,
@@ -338,7 +337,8 @@ func (m *Manager) adopt(ctx context.Context, a *adoption) (*runner, error) {
 		since = m.opts.Clock.Now()
 	}
 	r := &runner{m: m, id: id, ticket: a.ticket, harness: a.harness, pool: a.pool, conv: conv, caps: a.caps, st: a.st,
-		since: since, decl: a.decl, summary: a.summary, holdsSlot: a.holdsSlot, exited: make(chan struct{})}
+		since: since, decl: a.decl, summary: a.summary, holdsSlot: a.holdsSlot, exited: make(chan struct{}),
+		lasting: newLastingSession(conv, a.caps)}
 	if !m.slots.adopt(r) {
 		if err := stopLate(conv); err != nil {
 			m.opts.Logger.Error("agents: a start outlived the drain, and its conversation wouldn't stop", "agent", id, "err", err)
@@ -432,7 +432,7 @@ func (m *Manager) workspace(args *workspaceArgs) (*harness.Workspace, error) {
 	}
 	ws := &harness.Workspace{
 		Agent: id, Ticket: t.ID, Dir: dir, Model: spec.Model, Effort: spec.Effort,
-		Env: map[string]string{control.TokenEnv: token},
+		Env: map[string]string{api.AgentTokenEnv: token},
 	}
 	if hc := m.opts.Config.Harnesses[spec.Harness]; hc != nil {
 		ws.Permissive = *hc.Permissive
@@ -574,9 +574,9 @@ func (m *Manager) adoptAttached(ctx context.Context, a *state.Agent) {
 		// Start runs before any Stop, so the fence is never up here.
 		if r, err := m.adopt(ctx, &adoption{id: a.ID, ticket: a.Ticket, harness: a.Harness, pool: a.Pool, started: s,
 			st: state.StateAttached, decl: declared(a.Declared), summary: a.DeclaredSummary}); err == nil {
-			r.mu.Lock()
-			r.joinable = true
-			r.mu.Unlock()
+			if r.lasting != nil {
+				r.lasting.join()
+			}
 		}
 		return
 	}
@@ -617,9 +617,9 @@ func (m *Manager) resume(ctx context.Context, a *state.Agent, note string) error
 	st, cutShort := resumedState(a.State)
 	r.setState(ctx, st, "resumed")
 	if adopted {
-		r.mu.Lock()
-		r.adoptedSession = true
-		r.mu.Unlock()
+		if r.lasting != nil {
+			r.lasting.adopt()
+		}
 	}
 	m.event(ctx, EventResumed, a.ID, a.Ticket, &api.ResumedPayload{Adopted: adopted})
 	switch {
@@ -682,11 +682,11 @@ func (m *Manager) startConversation(ctx context.Context, a *state.Agent) (*start
 
 // rotateToken gives the agent a new token, retiring the old one.
 func (m *Manager) rotateToken(ctx context.Context, id ident.AgentID) (string, error) {
-	token, err := control.NewToken()
+	token, hash, err := m.opts.Credentials.Issue()
 	if err != nil {
 		return "", err
 	}
-	if err := m.opts.State.Agents.RotateTokenHash(ctx, id, control.HashToken(token)); err != nil {
+	if err := m.opts.State.Agents.RotateTokenHash(ctx, id, hash); err != nil {
 		return "", err
 	}
 	return token, nil
