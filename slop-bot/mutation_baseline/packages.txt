@@ -1,5 +1,7 @@
 # Packages mutation.sh tests by default: a core subset, so a run takes about 15 minutes.
 # See dev-tools/mutation/README.md.
+# ./internal/agents/... includes ./internal/agents/agentfsm, whose tests explore
+# the agent machine (about 9s a run; its mutation run took about 2m20s).
 ./internal/agents/...
 ./internal/state
 ./internal/tickets/local
