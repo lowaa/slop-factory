@@ -483,10 +483,6 @@ func (m *Manager) releaseSlot(r *runner, keepCarry bool) {
 	m.Kick()
 }
 
-// unqueue takes an agent with nothing left to deliver out of the slot
-// queue, so it can't hold up its pool.
-func (m *Manager) unqueue(id ident.AgentID) { m.slots.dequeue(id) }
-
 func (m *Manager) autonomy(ctx context.Context) bool {
 	on, ok, err := m.opts.State.Settings.Autonomy(ctx)
 	if err != nil || !ok {
