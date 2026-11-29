@@ -96,7 +96,6 @@ func TestAMessageHeldForAPersonInTheSessionIsTriedAgain(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "")
 	s, agent := f.waitingMerge()
-	timers := f.clock.Waiters()
 	f.failFirstSend(agent.Agent, harness.ErrAttached)
 	_, err := f.mgr.Tell(f.ctx(), ident.UserPrincipal(), string(agent.Agent), "merge it", false)
 	require.NoError(t, err)
@@ -104,8 +103,7 @@ func TestAMessageHeldForAPersonInTheSessionIsTriedAgain(t *testing.T) {
 	assert.Equal(t, state.StatusQueued, f.messageStatus(agent.Agent, "merge it"), "nothing was typed")
 
 	// Nothing says when the person leaves: the delivery is tried again on
-	// the clock.
-	f.blockUntil(timers + 1)
+	// the clock, armed before Tell returned.
 	f.clock.Advance(agents.HeldRetry)
 	assert.Contains(t, f.user(s).Text, "merge it")
 }

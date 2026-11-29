@@ -312,9 +312,13 @@ func (m *Manager) redeliverLater(r *runner) {
 	}
 	r.redelivering = true
 	r.mu.Unlock()
+	// Armed here, not in the goroutine: once the delivery is seen held, the
+	// retry is already waiting on the clock, so moving the clock can't pass
+	// a timer that doesn't exist yet.
+	retry := m.opts.Clock.After(heldRetry)
 	go func() {
 		select {
-		case <-m.opts.Clock.After(heldRetry):
+		case <-retry:
 		case <-r.exited:
 		case <-m.stop:
 		}
