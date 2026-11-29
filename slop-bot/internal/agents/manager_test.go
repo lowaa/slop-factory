@@ -329,10 +329,12 @@ type racingTickets struct {
 	listing func()
 	// claimsMade counts claims (claimElsewhereFirst); elsewhere is the
 	// machine the next claim loses to.
-	claimsMade *atomic.Int32
-	elsewhere  ident.MachineID
-	before     func()
-	result     chan error
+	claimsMade      *atomic.Int32
+	elsewhere       ident.MachineID
+	elsewhereTicket ident.TicketID
+	lostClaim       chan struct{}
+	before          func()
+	result          chan error
 	// getErr and updateErr, when set, fail the reads and status updates of
 	// the tickets they name, with the error they return.
 	getErr, updateErr, commentErr map[ident.TicketID]error
@@ -444,29 +446,33 @@ func (r *racingTickets) List(ctx context.Context, q *tickets.Query) (*tickets.Ti
 	return r.TicketingSystem.List(ctx, q)
 }
 
-// claimElsewhereFirst makes the first claim lose to machine, as a claim
-// does when another machine took the ticket after this one read it: the
-// ticket is claimed by machine, and the claim refused. It counts every
-// claim from now on.
-func (r *racingTickets) claimElsewhereFirst(machine ident.MachineID) *atomic.Int32 {
+// claimElsewhere makes the next claim of ticket lose to machine, as a
+// claim does when another machine took the ticket after this one read it:
+// the ticket is claimed by machine, and the claim refused, and lost is
+// closed. It counts every claim from now on.
+func (r *racingTickets) claimElsewhere(ticket ident.TicketID, machine ident.MachineID) (claims *atomic.Int32, lost <-chan struct{}) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.claimsMade = &atomic.Int32{}
-	r.elsewhere = machine
-	return r.claimsMade
+	r.elsewhere, r.elsewhereTicket, r.lostClaim = machine, ticket, make(chan struct{})
+	return r.claimsMade, r.lostClaim
 }
 
 func (r *racingTickets) Claim(ctx context.Context, by ident.Principal, id ident.TicketID, machine ident.MachineID) (*tickets.Ticket, error) {
 	r.mu.Lock()
 	err, claimed := r.claimErr, r.claimed
-	counter, elsewhere := r.claimsMade, r.elsewhere
-	r.elsewhere = ""
+	counter, elsewhere, lost := r.claimsMade, ident.MachineID(""), r.lostClaim
+	if r.elsewhere != "" && id == r.elsewhereTicket {
+		elsewhere, r.elsewhere = r.elsewhere, ""
+	}
 	r.mu.Unlock()
 	if counter != nil {
 		counter.Add(1)
 	}
 	if elsewhere != "" {
-		if _, cerr := r.TicketingSystem.Claim(ctx, by, id, elsewhere); cerr != nil {
+		_, cerr := r.TicketingSystem.Claim(ctx, by, id, elsewhere)
+		close(lost)
+		if cerr != nil {
 			return nil, cerr
 		}
 		return nil, tickets.ErrClaimed
