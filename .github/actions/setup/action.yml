@@ -2,8 +2,11 @@ name: setup
 description: Toolchains the test.sh entrypoints expect on the host. Docker is already on the Linux runners (the macOS ones have none).
 inputs:
   go:
-    description: Install Go (the version the root go.work names)
+    description: Install Go (the version the root go.work names), restoring the Go caches
     default: "false"
+  go-lint-tools:
+    description: With go, also restore dev-tools/lint's built tools (go.sh builds them on a miss)
+    default: "true"
   node:
     description: Install Node.js 22
     default: "false"
@@ -16,6 +19,19 @@ inputs:
   shellspec:
     description: Install shellspec, the shell tests' runner (dev-tools/quality/README.md)
     default: "false"
+outputs:
+  go-cache-key:
+    description: Exact key of the Go build and module caches (the go-cache workflow saves under it)
+    value: ${{ steps.go-keys.outputs.go }}
+  go-cache-hit:
+    description: Whether the Go caches restored under exactly go-cache-key
+    value: ${{ steps.go-restore.outputs.cache-hit }}
+  go-lint-key:
+    description: Exact key of the lint tools cache
+    value: ${{ steps.go-keys.outputs.lint }}
+  go-lint-hit:
+    description: Whether the lint tools restored under exactly go-lint-key
+    value: ${{ steps.lint-restore.outputs.cache-hit }}
 runs:
   using: composite
   steps:
@@ -23,7 +39,45 @@ runs:
       uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       with:
         go-version-file: go.work
-        cache-dependency-path: "**/go.sum"
+        # The caches are restored below and saved only by go-cache.yml, from
+        # main: setup-go's own saves let any job, PR runs included, write the
+        # one entry everything else then restores.
+        cache: false
+    - if: inputs.go == 'true'
+      id: go-keys
+      shell: bash
+      run: |
+        # One layout on every OS, so the save step names the same paths.
+        {
+          echo "GOCACHE=${HOME}/.cache/go-build"
+          echo "GOMODCACHE=${HOME}/go/pkg/mod"
+        } >> "${GITHUB_ENV}"
+        prefix="go-${RUNNER_OS}-${RUNNER_ARCH}-$(go env GOVERSION)-"
+        {
+          echo "prefix=${prefix}"
+          echo "go=${prefix}${{ hashFiles('**/go.sum', 'go.work') }}"
+          echo "lint=lint-${prefix}${{ hashFiles('dev-tools/lint/go.mod', 'dev-tools/lint/go.sum') }}"
+        } >> "${GITHUB_OUTPUT}"
+    # An older entry (restore-keys) still saves most of the dependency
+    # compile: the build cache is content-addressed.
+    - if: inputs.go == 'true'
+      id: go-restore
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.cache/go-build
+          ~/go/pkg/mod
+        key: ${{ steps.go-keys.outputs.go }}
+        restore-keys: ${{ steps.go-keys.outputs.prefix }}
+    # No restore-keys: these are the security linters, so only a directory
+    # built from exactly the tool pins in this checkout is used. A PR that
+    # edits the pins misses and builds its own; PRs never save.
+    - if: inputs.go == 'true' && inputs.go-lint-tools == 'true'
+      id: lint-restore
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/slop-factory
+        key: ${{ steps.go-keys.outputs.lint }}
     - if: inputs.node == 'true' || inputs.npm-ci != 'none'
       uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
       with:

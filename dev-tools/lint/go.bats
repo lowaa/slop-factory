@@ -229,3 +229,13 @@ func F( {'
   assert_output --partial "gocognit (did not run)"
   [ ! -e "${MOD}/lint_baseline/gocognit.txt" ]
 }
+
+@test "--build-tools builds the tools and takes no module" {
+  export LINT_GO_BIN_DIR="${BATS_TEST_TMPDIR}/tools"
+  run "${GO_SH}" --build-tools
+  assert_success
+  assert [ -x "${LINT_GO_BIN_DIR}/staticcheck" ]
+  assert [ -f "${LINT_GO_BIN_DIR}/.built" ]
+  run "${GO_SH}" --build-tools "${MOD}"
+  assert_failure 2
+}

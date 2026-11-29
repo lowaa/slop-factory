@@ -104,8 +104,26 @@ func (m *Manager) RecoverWhenStartSettles(id ident.AgentID, ticket ident.TicketI
 	return held
 }
 
-// WaitStarts waits for every start in flight, and any a settling one began.
-func (m *Manager) WaitStarts() { m.starts.Wait() }
+// WaitStarts waits until no start is in flight: each one, and any a
+// settling one began (its place is taken before the old one is given back).
+// It waits on the starts' own places, not on m.starts: the scheduler may
+// begin a start at any moment, and a WaitGroup's Add from zero must not run
+// alongside its Wait.
+func (m *Manager) WaitStarts() {
+	for {
+		var settled chan struct{}
+		m.slots.do(func(p *pool) {
+			for _, place := range p.starting {
+				settled = place.settled
+				break
+			}
+		})
+		if settled == nil {
+			return
+		}
+		<-settled
+	}
+}
 
 // OnRecordRewritten makes f run whenever a state record that failed is
 // written again.
@@ -117,3 +135,9 @@ func (m *Manager) SlotSchedulerStopped() bool { return !m.slots.do(func(*pool) {
 // OnRewriteWaiting makes f run whenever a failed record's rewrite, off its
 // stopped actor, has armed its backoff.
 func (m *Manager) OnRewriteWaiting(f func(ident.AgentID)) { m.rewriteWaiting.Store(&f) }
+
+// Evaluate runs one scheduler pass now, on the caller's goroutine.
+func (m *Manager) Evaluate(ctx context.Context) { m.evaluate(ctx) }
+
+// KicksPending is how many kicks wait for the scheduler: at most one.
+func (m *Manager) KicksPending() int { return len(m.kick) }

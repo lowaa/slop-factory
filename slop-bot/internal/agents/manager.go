@@ -149,8 +149,8 @@ type Manager struct {
 	exited chan struct{}
 }
 
-// New makes a Manager. Only its slotScheduler runs until Start: it ends with
-// Stop, or with a Start that fails.
+// New makes a Manager; nothing runs until it is used. Its slotScheduler
+// runs from its first request until Stop has drained, or a Start fails.
 func New(opts *Options) (*Manager, error) {
 	if opts == nil || opts.Config == nil || opts.Paths == nil || opts.State == nil || opts.Tickets == nil ||
 		opts.CursorKey == "" || opts.Machine == "" ||
@@ -228,6 +228,13 @@ func (m *Manager) Stop(ctx context.Context) error {
 		return m.stopErr
 	}
 	m.stopErr = m.drain(ctx)
+	if m.stopErr == nil {
+		// Everything has gone (the daemon goes on without waiting for
+		// Exited), so the pool with it: a tell through the socket, which
+		// outlives the agents, then finds no runner and writes nothing to a
+		// state.db being closed.
+		m.slots.close()
+	}
 	close(m.stopped)
 	return m.stopErr
 }

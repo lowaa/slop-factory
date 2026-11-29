@@ -2,6 +2,7 @@ package agents
 
 import (
 	"context"
+	"sync"
 	"time"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
@@ -25,6 +26,12 @@ type slotScheduler struct {
 	// after that is refused (do reports false).
 	quit chan struct{}
 	done chan struct{}
+	// The loop starts with the first request, so a Manager that is made
+	// but never started (an earlier component failed) leaves no goroutine.
+	pool    *pool
+	startMu sync.Mutex
+	started bool
+	closed  bool
 }
 
 // pool is the slotScheduler's state. Only its goroutine touches it.
@@ -89,8 +96,23 @@ func newSlotScheduler(m *Manager) *slotScheduler {
 		streams:      map[ident.AgentID]int{},
 		guardTold:    map[string]time.Time{},
 	}
-	go s.run(p)
+	s.pool = p
 	return s
+}
+
+// start runs the loop, once, unless the slotScheduler has been closed. It
+// reports whether the loop runs.
+func (s *slotScheduler) start() bool {
+	s.startMu.Lock()
+	defer s.startMu.Unlock()
+	if s.closed {
+		return false
+	}
+	if !s.started {
+		s.started = true
+		go s.run(s.pool)
+	}
+	return true
 }
 
 func (s *slotScheduler) run(p *pool) {
@@ -107,17 +129,26 @@ func (s *slotScheduler) run(p *pool) {
 
 // close ends the loop. Requests made after it are refused.
 func (s *slotScheduler) close() {
-	select {
-	case <-s.quit:
-	default:
-		close(s.quit)
+	s.startMu.Lock()
+	started := s.started
+	if !s.closed {
+		s.closed = true
+		if started {
+			close(s.quit)
+		} else {
+			close(s.done)
+		}
 	}
+	s.startMu.Unlock()
 	<-s.done
 }
 
 // do runs f on the slotScheduler's goroutine and waits for it, reporting
 // false, without running it, once the loop has ended.
 func (s *slotScheduler) do(f func(p *pool)) bool {
+	if !s.start() {
+		return false
+	}
 	ran := make(chan struct{})
 	select {
 	case s.reqs <- func(p *pool) { defer close(ran); f(p) }:

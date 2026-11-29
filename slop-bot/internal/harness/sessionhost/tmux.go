@@ -18,6 +18,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 // DefaultSocket is slop-bot's own tmux server: agents never share the user's.
@@ -321,13 +323,28 @@ func (t *Tmux) status(ctx context.Context, session string) (*Status, bool, error
 	st.Attached, _ = strconv.Atoi(f[4])
 	closed := f[1] == "1"
 	if closed {
-		if sig, err := strconv.Atoi(f[3]); err == nil && sig > 0 {
-			st.Dead, st.ExitStatus = true, 128+sig
+		if f[3] != "" {
+			st.Dead, st.ExitStatus = true, 128+t.signalNumber(session, f[3])
 		} else if code, err := strconv.Atoi(f[2]); err == nil {
 			st.Dead, st.ExitStatus = true, code
 		}
 	}
 	return st, closed, nil
+}
+
+// signalNumber reads #{pane_dead_signal}, which tmux writes with libc's
+// sys_signame where there is one (macOS and the BSDs: "term") and as the
+// number elsewhere (glibc has none: "15"). A name this platform doesn't
+// know still means death by a signal; it counts as signal 0, 128.
+func (t *Tmux) signalNumber(session, field string) int {
+	if n, err := strconv.Atoi(field); err == nil {
+		return n
+	}
+	if sig := unix.SignalNum("SIG" + strings.ToUpper(field)); sig != 0 {
+		return int(sig)
+	}
+	t.logger.Warn("sessionhost: unknown signal in a dead pane's status", "session", session, "signal", field)
+	return 0
 }
 
 // WaitExit implements SessionHost, on the channel the pane-died hook (or
