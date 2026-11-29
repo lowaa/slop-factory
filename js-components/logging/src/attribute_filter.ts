@@ -77,3 +77,5 @@ export class AttributeFilter {
     return result;
   }
 }
+
+// Throwaway: CI filtering demo for #57, never merged.
