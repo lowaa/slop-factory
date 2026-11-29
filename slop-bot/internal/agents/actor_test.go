@@ -98,7 +98,12 @@ func TestAFailedStateRecordIsWrittenAgainWithoutAnotherMove(t *testing.T) {
 
 	f.blockUntil(timers + 1) // the rewrite's backoff
 	f.clock.Advance(time.Second)
-	assert.Equal(t, agent.Agent, <-rewritten)
+	select {
+	case id := <-rewritten:
+		assert.Equal(t, agent.Agent, id)
+	case <-f.ctx().Done():
+		require.FailNow(t, "the failed record was never written again")
+	}
 	rec, err := f.state.Agents.Get(context.Background(), agent.Agent)
 	require.NoError(t, err)
 	assert.Equal(t, state.StateWaitingUser, rec.State)
