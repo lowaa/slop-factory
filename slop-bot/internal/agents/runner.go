@@ -106,12 +106,16 @@ type runner struct {
 	// actor writes it again (rewrite, after rewriteBackoff), and so does
 	// the drain, until it goes.
 	dirty          bool
+	recorded       state.AgentState
 	rewrite        <-chan time.Time
 	rewriteBackoff time.Duration
 	// exited is closed when the conversation's events end; stopped, when
 	// the actor has stopped taking commands.
 	exited  chan struct{}
 	stopped chan struct{}
+	// flushed is closed once the actor has stopped and its record is
+	// written, or handed up: watchExit waits for it.
+	flushed chan struct{}
 }
 
 // newRunner is a runner whose actor hasn't started (see start).
@@ -122,7 +126,8 @@ func newRunner(m *Manager, a *adoption) *runner {
 	}
 	r := &runner{m: m, id: a.id, ticket: a.ticket, harness: a.harness, pool: a.pool, st: a.st, since: since,
 		decl: a.decl, summary: a.summary, holdsSlot: a.holdsSlot,
-		mail: newMailbox(), retired: make(chan struct{}), exited: make(chan struct{}), stopped: make(chan struct{})}
+		mail: newMailbox(), retired: make(chan struct{}), exited: make(chan struct{}), stopped: make(chan struct{}),
+		flushed: make(chan struct{}), recorded: a.st}
 	if a.started != nil {
 		r.conv, r.caps = a.conv, a.caps
 	} else {
@@ -304,6 +309,9 @@ func (r *runner) setStateIf(ctx context.Context, ok func(state.AgentState) bool,
 	r.mu.Lock()
 	r.st, r.since = to, r.m.opts.Clock.Now()
 	r.dirty = err != nil
+	if err == nil {
+		r.recorded = to
+	}
 	r.mu.Unlock()
 	// An idle or parked agent may not move again for a long time, and a
 	// restart meanwhile would start it from the stale record: the actor
@@ -386,17 +394,27 @@ func (r *runner) flushRecord(ctx context.Context) bool {
 	r.moveMu.Lock()
 	defer r.moveMu.Unlock()
 	r.mu.Lock()
-	dirty, st := r.dirty, r.st
+	dirty, st, recorded := r.dirty, r.st, r.recorded
 	r.mu.Unlock()
 	if !dirty {
 		return true
 	}
-	if _, err := r.m.states.SetState(ctx, &state.Transition{Agent: r.id, To: st, Reason: "recorded again after a failed write"}); err != nil {
+	// Only over the state this runner last recorded: a record moved on
+	// since is a newer runner's (a recovery's, a hand-back's), not to be
+	// put back.
+	_, err := r.m.states.SetState(ctx, &state.Transition{Agent: r.id, From: recorded, To: st, Reason: "recorded again after a failed write"})
+	if errors.Is(err, state.ErrConflict) || errors.Is(err, state.ErrEnded) {
+		r.mu.Lock()
+		r.dirty = false
+		r.mu.Unlock()
+		return true
+	}
+	if err != nil {
 		r.m.opts.Logger.Warn("agents: recording a state again", "agent", r.id, "to", st, "err", err)
 		return false
 	}
 	r.mu.Lock()
-	r.dirty = false
+	r.dirty, r.recorded = false, st
 	r.mu.Unlock()
 	if f := r.m.rewritten.Load(); f != nil {
 		(*f)(r.id)
@@ -434,12 +452,22 @@ func (r *runner) run() {
 		// the conversation ended: tried once now, bounded, before the
 		// actor says it has stopped; if that fails too, it is written
 		// again off the actor.
+		flushed := true
 		if r.isDirty() {
 			flush, cancel := context.WithTimeout(context.WithoutCancel(r.ctx), ForceStopGrace)
 			if !r.flushRecord(flush) {
-				go r.rewriteOffActor(context.WithoutCancel(r.ctx))
+				flushed = false
+				// watchExit waits for it (flushed); the drain ends its
+				// backoff with one last try.
+				go func() {
+					defer close(r.flushed)
+					r.rewriteOffActor(context.WithoutCancel(r.ctx))
+				}()
 			}
 			cancel()
+		}
+		if flushed {
+			close(r.flushed)
 		}
 		r.cancel()
 		close(r.stopped)

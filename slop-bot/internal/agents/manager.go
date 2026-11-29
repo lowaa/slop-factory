@@ -312,6 +312,7 @@ func (m *Manager) watchExit(runners []*runner) {
 		// commands (an attached agent's) can still be handling one.
 		<-r.exited
 		<-r.stopped
+		<-r.flushed
 	}
 	m.ends.Wait()
 	// The slotScheduler last, and before Exited says so: a tell after the
