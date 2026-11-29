@@ -422,7 +422,9 @@ func TestAHandBackDuringTheDrainIsLeftForTheNextStart(t *testing.T) {
 
 // A clean Stop leaves the slotScheduler stopped as it returns: the daemon
 // goes on to close state.db without waiting for Exited, and a tell through
-// the socket, which outlives the agents, must find nothing to write.
+// the socket, which outlives the agents, must find nothing to write. (Its
+// closing from watchExit instead, a moment later, is a race this pins the
+// contract against but can't catch every time.)
 func TestACleanStopEndsTheSlotScheduler(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "")
