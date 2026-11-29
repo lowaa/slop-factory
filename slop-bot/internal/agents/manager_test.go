@@ -479,7 +479,14 @@ func (r *racingTickets) Claim(ctx context.Context, by ident.Principal, id ident.
 		return nil, tickets.ErrClaimed
 	}
 	if err != nil {
-		claimed <- id
+		// A refused claim settles its start, and the scheduler's next pass
+		// lists the still-free ticket and claims it again: the report must
+		// never block, or a test that reads only the first would leave a
+		// claim, and the start place it holds, stuck once the buffer fills.
+		select {
+		case claimed <- id:
+		default:
+		}
 		return nil, err
 	}
 	return r.TicketingSystem.Claim(ctx, by, id, machine)
