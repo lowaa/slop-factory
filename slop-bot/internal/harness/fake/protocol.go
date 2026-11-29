@@ -128,6 +128,10 @@ const (
 	RepKey   = "key"
 	RepHook  = "hook"
 	RepQuit  = "quit"
+	// RepExiting is the TUI mode's last report, with its exit Code and why
+	// in Text. The Session keeps it for its errors rather than passing it
+	// on, so it never comes between the reports a test expects.
+	RepExiting = "exiting"
 )
 
 // TUIQuit is the line that quits the TUI mode, as /exit quits Claude Code's:

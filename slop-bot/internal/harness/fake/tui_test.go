@@ -184,4 +184,20 @@ func TestTUIExitsWhenTheTerminalGoesAway(t *testing.T) {
 	p := startTUI(t)
 	require.NoError(t, p.stdin.Close())
 	assert.Equal(t, 0, <-p.exited)
+
+	// A test scripting the gone fake is told why it went, and its last
+	// report never reaches the stream a test reads in order.
+	_, err := p.s.Do(p.ctx, fake.Command{Cmd: fake.CmdText, Text: "late"})
+	require.ErrorContains(t, err, "the fake exited 0: its stdin ended: EOF")
+	_, err = p.s.Await(p.ctx, fake.RepExiting)
+	require.ErrorContains(t, err, "session ended waiting for exiting (the fake exited 0: its stdin ended: EOF)")
+}
+
+func TestTUIToldToExitSaysSo(t *testing.T) {
+	t.Parallel()
+	p := startTUI(t)
+	p.do(t, fake.Command{Cmd: fake.CmdExit, Code: 3})
+	assert.Equal(t, 3, <-p.exited)
+	_, err := p.s.Await(p.ctx, fake.RepExiting)
+	require.ErrorContains(t, err, "the fake exited 3: it was told to exit")
 }
