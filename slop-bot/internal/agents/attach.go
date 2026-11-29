@@ -544,16 +544,30 @@ func (m *Manager) claimStart(ctx context.Context, ticket ident.TicketID, pool st
 // syncMu, so a sync that would end the agent comes before the check, and
 // finds the new runner after it.
 func (m *Manager) adoptHandBack(ctx context.Context, old *runner, a *adoption) (*runner, bool) {
-	m.syncMu.Lock()
-	defer m.syncMu.Unlock()
-	cur, ok := m.runner(a.id)
-	if ok && cur == old && !old.isEnding() {
-		r, err := m.adopt(ctx, a)
-		return r, err == nil
+	if r, decided := m.adoptHandBackLocked(ctx, old, a); decided {
+		return r, r != nil
 	}
+	// Stopped outside syncMu: a forced stop can take its grace, and every
+	// ticket's sync would wait on it.
 	_ = a.conv.Stop(context.WithoutCancel(ctx), true)
 	m.opts.Logger.Info("agents: the agent ended while it was handed back", "agent", a.id)
 	return nil, false
+}
+
+// adoptHandBackLocked adopts a's runner under syncMu if old still stands,
+// reporting decided false when it doesn't.
+func (m *Manager) adoptHandBackLocked(ctx context.Context, old *runner, a *adoption) (*runner, bool) {
+	m.syncMu.Lock()
+	defer m.syncMu.Unlock()
+	cur, ok := m.runner(a.id)
+	if !ok || cur != old || old.isEnding() {
+		return nil, false
+	}
+	r, err := m.adopt(ctx, a)
+	if err != nil {
+		return nil, true
+	}
+	return r, true
 }
 
 // sweepLeases hands back every attach whose lease has expired: its CLI

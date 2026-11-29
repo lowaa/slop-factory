@@ -96,7 +96,7 @@ func (m *Manager) spawnAgent(ctx context.Context, t *tickets.Ticket, pool state.
 	}); err != nil {
 		return err
 	}
-	ws, err := m.workspace(&workspaceArgs{id: id, ticket: t, spec: spec, wts: wts, token: token})
+	ws, err := m.workspace(ctx, &workspaceArgs{id: id, ticket: t, spec: spec, wts: wts, token: token})
 	if err != nil {
 		m.failStart(ctx, id, t, err)
 		return err
@@ -411,7 +411,7 @@ type workspaceArgs struct {
 // workspace is everything the harness needs: the primary worktree as cwd
 // (or the one its conversation started in), the briefing rendered outside
 // the worktree, and the agent's token.
-func (m *Manager) workspace(args *workspaceArgs) (*harness.Workspace, error) {
+func (m *Manager) workspace(ctx context.Context, args *workspaceArgs) (*harness.Workspace, error) {
 	id, t, spec, wts, token := args.id, args.ticket, args.spec, args.wts, args.token
 	dir := m.opts.Paths.AgentDir(string(id))
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -423,7 +423,7 @@ func (m *Manager) workspace(args *workspaceArgs) (*harness.Workspace, error) {
 		},
 		CLI:                m.opts.CLI,
 		Nudges:             m.opts.Config.Agents.Nudges,
-		Autonomy:           m.autonomy(context.Background()),
+		Autonomy:           m.autonomy(ctx),
 		AgentsMaySetUrgent: *m.opts.Config.AgentsMaySetUrgent,
 		CLIReference:       m.opts.CLIReference,
 	}
@@ -666,7 +666,7 @@ func (m *Manager) startConversation(ctx context.Context, a *state.Agent) (*start
 	if err != nil {
 		return nil, err
 	}
-	ws, err := m.workspace(&workspaceArgs{
+	ws, err := m.workspace(ctx, &workspaceArgs{
 		id: a.ID, ticket: t, spec: tickets.AgentSpec{Harness: a.Harness, Model: a.Model, Effort: a.Effort},
 		wts: m.worktreesOf(a), token: token, cwd: a.ConversationDir,
 	})

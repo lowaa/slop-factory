@@ -425,12 +425,15 @@ func (m *Manager) Pointer(msgs []*harness.Message) string {
 	for _, msg := range msgs {
 		ids = append(ids, msg.IDs...)
 	}
-	if err := m.opts.State.Messages.MarkPointed(context.Background(), ids); err != nil {
+	// The driver's call has no context of its own: the store's, bounded.
+	ctx, cancel := m.storeCtx()
+	defer cancel()
+	if err := m.opts.State.Messages.MarkPointed(ctx, ids); err != nil {
 		// Delivered but not marked pointed at, AgentInbox would hide them
 		// from the agent the pointer sends there. Queued, it shows them;
 		// at worst a later delivery types the pointer again.
 		m.opts.Logger.Warn("agents: keeping pointed-at messages in the inbox; queueing them again", "err", err)
-		if err := m.opts.State.Messages.Requeue(context.Background(), ids); err != nil {
+		if err := m.opts.State.Messages.Requeue(ctx, ids); err != nil {
 			m.opts.Logger.Warn("agents: queueing pointed-at messages again", "messages", ids, "err", err)
 		}
 	}
