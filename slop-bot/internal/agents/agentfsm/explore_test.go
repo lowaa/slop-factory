@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 
@@ -23,26 +24,28 @@ import (
 // the rest; it
 // checks the invariants in every configuration it reaches (invariant), and
 // the properties of each microstep (observer); and it records every move of
-// the Activity region, for the canMove port.
+// the Activity region, for the canMove port. Every commit it makes goes
+// through moveHook, so the mapping to a state.db row is checked everywhere.
 
 // seedHolder is the holder the explorations' attaches and hand-backs name.
 const seedHolder = "h"
 
 // exploration is what the shared run explores.
-func exploration(t testing.TB, obs fsm.Observer[State, Event]) *fsmtest.Exploration[State, Event, *agentCtx] {
+func exploration(t testing.TB, obs fsm.Observer[State, Event]) *fsmtest.Exploration[State, Event, *agentCtx, Effect] {
 	leaves := make([]State, 0, len(persisted))
 	for s := range persisted {
 		leaves = append(leaves, s)
 	}
-	return &fsmtest.Exploration[State, Event, *agentCtx]{
+	return &fsmtest.Exploration[State, Event, *agentCtx, Effect]{
 		NewCtx:    newCtx,
-		Key:       ctxKey,
 		Start:     Spawned{now()},
+		Key:       ctxKey,
 		Events:    staticEvents(),
 		EventsFor: genEvents,
 		From:      seeds(t),
 		Invariant: invariant,
 		Observer:  obs,
+		OnCommit:  moveHook(mustDefinition(t)),
 		Reach: append(leaves, LifeLive, Attaching, Finishing, Parking, Parked, Draining, Ending,
 			NoTurn, Turning, Settling),
 	}
@@ -106,6 +109,7 @@ func explored(t testing.TB) *run {
 		def := mustDefinition(t)
 		o := &observer{def: def, moves: map[move]bool{}}
 		r := fsmtest.Exhaust(def, exploration(t, o))
+		t.Logf("explored %d configurations, %d events", r.Configurations, r.Events)
 		theRun = &run{report: r, violations: o.violations, moves: o.moves}
 	})
 	return theRun
@@ -118,7 +122,7 @@ func TestEveryEventIsHandledEverywhere(t *testing.T) {
 	t.Parallel()
 	r := explored(t)
 	for _, p := range r.report.Problems {
-		if !errors.Is(p.Err, fsmtest.ErrInvariant) {
+		if !isCheck(p.Err) {
 			t.Errorf("event %#v in %v: %v", p.Event, leavesOf(p.Snapshot), p.Err)
 		}
 	}
@@ -138,7 +142,7 @@ func TestTheInvariantsHoldEverywhere(t *testing.T) {
 	r := explored(t)
 	shown := 0
 	for _, p := range r.report.Problems {
-		if errors.Is(p.Err, fsmtest.ErrInvariant) && shown < 10 {
+		if isCheck(p.Err) && shown < 10 {
 			shown++
 			t.Errorf("after %#v in %v: %v", p.Event, leavesOf(p.Snapshot), p.Err)
 		}
@@ -147,6 +151,64 @@ func TestTheInvariantsHoldEverywhere(t *testing.T) {
 		if i < 10 {
 			t.Error(v)
 		}
+	}
+}
+
+// isCheck is a failed check, not an event the machine mishandled.
+func isCheck(err error) bool {
+	return errors.Is(err, fsmtest.ErrInvariant) || errors.Is(err, fsm.ErrCommit)
+}
+
+// moveHook is the commit hook of every explored machine: MoveOf's row for a
+// commit must agree with what the commit says, whatever the configuration.
+func moveHook(def *Definition) fsm.CommitFunc[State, Event, *agentCtx] {
+	return func(_ context.Context, c *Commit) error {
+		mv, ok := MoveOf(def, c)
+		leaf, hasLeaf := def.LeafIn(c.To, Activity)
+		if ok != hasLeaf {
+			return fmt.Errorf("MoveOf ok is %v with the Activity leaf %v", ok, hasLeaf)
+		}
+		if !ok {
+			return nil
+		}
+		if want := (Persisted{State: persisted[leaf], Decl: c.After.Decl, Summary: c.After.Summary, HoldsSlot: c.After.HoldsSlot}); mv.Persisted != want {
+			return fmt.Errorf("MoveOf persisted %+v, the commit's context says %+v", mv.Persisted, want)
+		}
+		if mv.Agent != c.After.ID || mv.Ticket != c.After.Ticket {
+			return fmt.Errorf("MoveOf names %v/%v, the commit's agent is %v/%v", mv.Agent, mv.Ticket, c.After.ID, c.After.Ticket)
+		}
+		if was, _ := def.LeafIn(c.From, Activity); len(c.Transitions) == 0 || was == leaf {
+			if mv.Reason != "" || mv.GivenUp {
+				return fmt.Errorf("MoveOf gives a reason %q for an Activity leaf that stayed %v", mv.Reason, leaf)
+			}
+			return nil
+		}
+		var names []string
+		for _, tk := range c.Taken {
+			if tk.Region == Activity {
+				names = append(names, tk.Name)
+			}
+		}
+		if len(names) != 1 {
+			return fmt.Errorf("the Activity leaf moved to %v by %d Activity transitions, want one", leaf, len(names))
+		}
+		var details []string
+		for _, n := range c.Notes {
+			if n.Region == Activity {
+				details = append(details, n.Text)
+			}
+		}
+		want := names[0]
+		if len(details) > 0 {
+			want += ": " + strings.Join(details, ", ")
+		}
+		if mv.Reason != want {
+			return fmt.Errorf("MoveOf reason %q, the Activity region's transition and notes say %q", mv.Reason, want)
+		}
+		if mv.GivenUp != (givenUp[names[0]] && persisted[leaf] == state.StateReleased) {
+			return fmt.Errorf("MoveOf GivenUp is %v for %q into %v", mv.GivenUp, names[0], persisted[leaf])
+		}
+		return nil
 	}
 }
 
@@ -277,7 +339,7 @@ func (o *observer) Microstep(ev Event, transitions []string, from, to *fsm.Snaps
 	}
 }
 
-func (o *observer) Dropped(Event, bool) {}
+func (o *observer) Dropped(Event, bool, *fsm.Snapshot[State]) {}
 
 // A move the machine makes, between recorded states.
 type move struct{ from, to state.AgentState }
