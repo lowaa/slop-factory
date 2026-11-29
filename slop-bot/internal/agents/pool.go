@@ -364,7 +364,9 @@ func (s *slotScheduler) takeSlot(r *runner) (took, carried bool) {
 		w := slotWait{agent: r.id, ticket: r.ticket, pool: r.pool}
 		ahead := p.ahead(r.pool, r.id)
 		r.mu.Lock()
-		if p.drain != running || r.stopping {
+		// One being parked is stopping too, but is queued below: its queue
+		// place is what resumes it for the message.
+		if p.drain != running || (r.stopping && !r.parking) {
 			r.mu.Unlock()
 			if p.drain != running {
 				p.enqueue(w)

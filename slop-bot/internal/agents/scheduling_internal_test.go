@@ -216,7 +216,7 @@ func TestAMessageForARunnerBeingParkedQueuesIt(t *testing.T) {
 	m.queue = m.opts.State.Queue
 	m.opts.Logger = slog.New(slog.DiscardHandler)
 	r := idleRunner("a", time.Time{})
-	r.parking = true
+	r.parking, r.stopping = true, true // as pool.park marks it
 	r.holdsSlot = true
 
 	took, carried := m.takeSlot(r)
@@ -225,6 +225,23 @@ func TestAMessageForARunnerBeingParkedQueuesIt(t *testing.T) {
 	assert.False(t, carried)
 	assert.Equal(t, []ident.AgentID{"a"}, m.slots.waiting())
 	assert.True(t, r.holdsSlot, "still carried")
+}
+
+// One stopping for good (ending) is neither given a slot nor queued for one:
+// a queue place would resume an agent that has finished.
+func TestAMessageForAnEndingRunnerTakesNoQueuePlace(t *testing.T) {
+	t.Parallel()
+	m := bareManager(t, 4)
+	m.opts.State = openState(t, clock.Real{})
+	m.queue = m.opts.State.Queue
+	m.opts.Logger = slog.New(slog.DiscardHandler)
+	r := idleRunner("a", time.Time{})
+	r.stopping = true
+
+	took, _ := m.takeSlot(r)
+
+	assert.False(t, took)
+	assert.Empty(t, m.slots.waiting())
 }
 
 // A Start that fails ends the slotScheduler: nothing will Stop the Manager.
