@@ -239,7 +239,7 @@ suppress that one place, with the reason, in the tool's own syntax
 | staticcheck | `//lint:ignore SA1019 <reason>` above the line |
 | errcheck | none: write `_ = f()` (in a defer, `defer func() { _ = f() }()`), which is the repo's rule anyway |
 | gosec | `// #nosec G304 -- <reason>` on the line |
-| gocognit | `// gocognit:ignore` above the function, with the reason |
+| gocognit | `//gocognit:ignore`, exactly so (no space), on its own line directly above the function, with the reason in a comment above it: `// gocognit:ignore` is ignored by the tool |
 | revive | `//revive:disable-next-line:<rule> <reason>` |
 | deadcode | an allow-list line with its ticket |
 | oxlint | `// oxlint-disable-next-line <rule> -- <reason>` |
