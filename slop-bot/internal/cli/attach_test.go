@@ -38,8 +38,10 @@ type terminal struct {
 	// wrote is signalled whenever the terminal shows more.
 	wrote chan struct{}
 	// read is closed once the terminal has nothing left to show.
-	read   chan struct{}
-	exited chan int
+	read chan struct{}
+	// exited is closed once the CLI has exited, with code its exit code.
+	exited chan struct{}
+	code   int
 }
 
 func (e *e2e) attachTerminal(args ...string) *terminal {
@@ -53,7 +55,7 @@ func (e *e2e) attachTerminal(args ...string) *terminal {
 	// A size, as a person's terminal has: a real TUI lays itself out by it.
 	f, err := pty.StartWithSize(cmd, &pty.Winsize{Rows: 40, Cols: 120})
 	require.NoError(e.t, err)
-	term := &terminal{t: e.t, cmd: cmd, pty: f, read: make(chan struct{}), exited: make(chan int, 1), wrote: make(chan struct{}, 1)}
+	term := &terminal{t: e.t, cmd: cmd, pty: f, read: make(chan struct{}), exited: make(chan struct{}), wrote: make(chan struct{}, 1)}
 	go func() {
 		defer close(term.read)
 		_, _ = io.Copy(term, f)
@@ -65,8 +67,10 @@ func (e *e2e) attachTerminal(args ...string) *terminal {
 		if errors.As(err, &ee) {
 			code = ee.ExitCode()
 		}
-		term.exited <- code
+		term.code = code
+		close(term.exited)
 	}()
+	e.terms = append(e.terms, term)
 	e.t.Cleanup(func() {
 		_ = cmd.Process.Kill()
 		_ = f.Close()
@@ -91,7 +95,7 @@ func (term *terminal) shows(ctx context.Context, text string) {
 		select {
 		case <-term.wrote:
 		case <-ctx.Done():
-			require.FailNow(term.t, "the terminal never showed "+text, term.screen())
+			require.FailNow(term.t, "the terminal never showed "+text, term.state())
 		}
 	}
 }
@@ -100,26 +104,38 @@ func (term *terminal) shows(ctx context.Context, text string) {
 func (term *terminal) typeLine(line string) {
 	term.t.Helper()
 	_, err := term.pty.Write([]byte(line + "\r"))
-	require.NoError(term.t, err)
+	require.NoError(term.t, err, term.state())
 }
 
 // done waits for the CLI to exit, and for the terminal to show everything
 // it wrote, and returns its exit code and the screen.
 func (term *terminal) done(ctx context.Context) (int, string) {
 	term.t.Helper()
-	var code int
 	select {
-	case code = <-term.exited:
+	case <-term.exited:
 	case <-ctx.Done():
-		require.FailNow(term.t, "attach didn't exit", term.screen())
+		require.FailNow(term.t, "attach didn't exit", term.state())
 	}
 	// The pty reads EOF once nothing holds the terminal open.
 	select {
 	case <-term.read:
 	case <-ctx.Done():
-		require.FailNow(term.t, "the terminal stayed open", term.screen())
+		require.FailNow(term.t, "the terminal stayed open", term.state())
 	}
-	return code, term.screen()
+	return term.code, term.screen()
+}
+
+// state is what a failure shows of the terminal: whether the CLI has
+// exited, and the screen, where the CLI and the TUI say what they did.
+func (term *terminal) state() string {
+	cli := "still running"
+	select {
+	case <-term.exited:
+		cli = fmt.Sprintf("exited %d", term.code)
+	default:
+	}
+	return fmt.Sprintf("slop-bot attach (pid %d): %s; its terminal shows (ESC as \\e):\n%s", term.cmd.Process.Pid, cli,
+		strings.ReplaceAll(term.screen(), "\x1b", `\e`))
 }
 
 func (term *terminal) screen() string {

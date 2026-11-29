@@ -59,21 +59,27 @@ func runTUI(o *tuiOptions) int {
 	// Bracketed paste: a pasted newline is text, not a submit.
 	t.write("\x1b[?2004h")
 	defer t.write("\x1b[?2004l")
-	chunks := readChunks(o.stdin)
+	chunks, stdinErr := readChunks(o.stdin)
 	t.rep.report(Report{Rep: RepStarted, ID: t.id, Resumed: t.resumed, TUI: true})
 	t.hook(HookSessionStart, &HookPayload{Resumed: t.resumed})
 	t.draw()
-	return t.loop(chunks)
+	code, why := t.loop(chunks, stdinErr)
+	// The last word, so a test whose fake is gone can say why (a signal or
+	// a crash leaves none). The controller keeps it off the report stream.
+	t.rep.report(Report{Rep: RepExiting, Code: code, Text: why})
+	return code
 }
 
-func (t *tui) loop(chunks <-chan []byte) int {
+// loop runs until the fake should exit, and returns its exit code and why.
+func (t *tui) loop(chunks <-chan []byte, stdinErr func() error) (int, string) {
 	var escTimer <-chan time.Time
 	for {
 		var evs []keyEvent
 		select {
 		case b, ok := <-chunks:
 			if !ok {
-				return 0 // the terminal went away
+				// The terminal went away.
+				return 0, fmt.Sprintf("its stdin ended: %v", stdinErr())
 			}
 			escTimer = nil
 			evs = t.keys.feed(b)
@@ -85,15 +91,15 @@ func (t *tui) loop(chunks <-chan []byte) int {
 			evs = t.keys.flushEsc()
 		case c, ok := <-t.cmds:
 			if !ok {
-				return 0 // the controller went away: the test is over
+				return 0, "the controller went away" // the test is over
 			}
 			if code, exit := t.command(&c); exit {
-				return code
+				return code, "it was told to exit"
 			}
 			continue
 		}
 		if code, exit := t.handleKeys(evs); exit {
-			return code
+			return code, "it was quit at the terminal"
 		}
 	}
 }
@@ -308,8 +314,11 @@ func rawMode(r io.Reader) func() {
 	return func() { _ = term.Restore(fd, st) }
 }
 
-func readChunks(r io.Reader) <-chan []byte {
+// readChunks reads r until it fails; once the channel is closed, the
+// returned func is the error it ended on.
+func readChunks(r io.Reader) (<-chan []byte, func() error) {
 	ch := make(chan []byte)
+	var end error
 	go func() {
 		defer close(ch)
 		buf := make([]byte, 4096)
@@ -319,11 +328,12 @@ func readChunks(r io.Reader) <-chan []byte {
 				ch <- append([]byte(nil), buf[:n]...)
 			}
 			if err != nil {
+				end = err
 				return
 			}
 		}
 	}()
-	return ch
+	return ch, func() error { return end }
 }
 
 type keyKind int

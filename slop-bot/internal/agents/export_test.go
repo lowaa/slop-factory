@@ -110,3 +110,6 @@ func (m *Manager) WaitStarts() { m.starts.Wait() }
 // OnRecordRewritten makes f run whenever a state record that failed is
 // written again.
 func (m *Manager) OnRecordRewritten(f func(ident.AgentID)) { m.rewritten.Store(&f) }
+
+// SlotSchedulerStopped reports whether the slotScheduler refuses requests.
+func (m *Manager) SlotSchedulerStopped() bool { return !m.slots.do(func(*pool) {}) }
