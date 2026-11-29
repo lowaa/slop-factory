@@ -390,3 +390,30 @@ func TestAJoinedSessionGoingQuietIsntAStall(t *testing.T) {
 	code, screen := term.done(e.ctx())
 	assert.Equal(t, 0, code, screen)
 }
+
+// The person quitting the harness in a session they joined ends that
+// session, not the agent: it stays attached with nothing running, and the
+// hand-back, when their tmux client ends with the session, resumes the
+// conversation in a new one.
+func TestQuittingTheHarnessInAJoinedSessionResumesItAtTheHandBack(t *testing.T) {
+	t.Parallel()
+	e := newTUIE2E(t)
+	s, agent := e.spawned("t")
+	e.agent(s, "inbox")
+	term := e.joined(agent)
+
+	e.do(s, fake.CmdExit)
+	e.awaitExcept("agent.joined_exit", nil, toState("exited"))
+	code, screen := term.done(e.ctx())
+	assert.Equal(t, 0, code, screen)
+	back := e.await("agent.handed_back", nil)
+	assert.Contains(t, string(back.Payload), `"outcome":"resumed"`)
+	resumed, err := e.ctl.Next(e.ctx())
+	require.NoError(t, err)
+	assert.True(t, resumed.Resumed)
+	assert.Equal(t, s.ID, resumed.ID, "the same conversation, by id")
+	pointer, err := resumed.Await(e.ctx(), fake.RepUser)
+	require.NoError(t, err)
+	assert.Contains(t, pointer.Text, "You have a new message")
+	assert.Contains(t, e.agent(resumed, "inbox").Stdout, "A person worked with you directly")
+}
