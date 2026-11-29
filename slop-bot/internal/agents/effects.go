@@ -43,12 +43,15 @@ func (a *agent) runConv(ctx context.Context, f agentfsm.Effect, w *agentWork) bo
 		// The generation the machine disarmed makes the timer's event stale.
 	case agentfsm.LoadSettleFacts:
 		w.Go(func(ctx context.Context) (agentfsm.Event, bool) { return a.settleFacts(ctx, e), true })
+	// Deliveries run once the event's status is published (afterEvent): the
+	// slot they take goes by it (a slot a hand-back carries, a park or a
+	// drain under way), and the Runner isn't given the machine as it is.
 	case agentfsm.Deliver:
-		a.deliver(ctx, e.Gen, false)
+		a.later = append(a.later, func(ctx context.Context) { a.deliver(ctx, e.Gen, false) })
 	case agentfsm.Steer:
-		a.deliver(ctx, e.Gen, true)
+		a.later = append(a.later, func(ctx context.Context) { a.deliver(ctx, e.Gen, true) })
 	case agentfsm.Nudge:
-		a.nudge(ctx, e.Gen)
+		a.later = append(a.later, func(ctx context.Context) { a.nudge(ctx, e.Gen) })
 	case agentfsm.ResetRecoveries:
 		// The pump reset them as it read the turn's end (harnessEvent).
 	default:
@@ -100,9 +103,9 @@ func (a *agent) runLife(ctx context.Context, f agentfsm.Effect, w *agentWork) bo
 	case agentfsm.Finish:
 		w.Go(func(ctx context.Context) (agentfsm.Event, bool) { return a.finish(ctx, e.Summary), true })
 	case agentfsm.Recover:
-		// Its harness died: it holds no live place until it runs again.
-		m.forget(a.id)
-		m.slots.goRecover(a)
+		// Once the exit's status is published (afterEvent): the recovery
+		// asks whether the agent runs again already.
+		a.recover = true
 	default:
 		return false
 	}

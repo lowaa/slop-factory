@@ -87,6 +87,24 @@ func TestStopCancelsAHungHandBackAndWaitsForIt(t *testing.T) {
 	assert.Error(t, <-out)
 }
 
+// A hand-back's delivery goes on the slot the attach kept, even with
+// another agent queued for one ahead of it: the slot was the agent's all
+// along.
+func TestAHandBackDeliversOnItsCarriedSlotAheadOfTheQueue(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, oneSlot)
+	_, b := f.waitingAgent("waiting", nil)
+	s, a := f.working("worked")
+	f.attached(s, a, &agents.AttachRequest{})
+	f.tell(b.Agent, "CSV")
+	require.Equal(t, []ident.TicketID{b.Ticket}, f.queuedTickets(state.PoolNormal), "queued: the attach holds the slot")
+
+	_, err := f.mgr.HandBack(f.ctx(), a.ID, holder, "the person quit the TUI")
+	require.NoError(t, err)
+	assert.Contains(t, f.user(f.session()).Text, "A person worked with you directly")
+	assert.Equal(t, 1, f.pending(b.Agent), "the queued agent still waits")
+}
+
 // A hand-back's delivery held for a person in the session keeps the slot
 // the hand-back carried, for its retry: new work doesn't take it meanwhile.
 func TestAHeldHandBackDeliveryKeepsItsCarriedSlot(t *testing.T) {

@@ -75,9 +75,11 @@ type agent struct {
 	over bool
 	// pumping is the generation of the conversation being pumped.
 	pumping int
-	// kick is a scheduler kick the event's effects asked for, given once its
-	// status is published.
-	kick bool
+	// kick is a scheduler kick the event's effects asked for, recover a
+	// recovery, and later their deliveries, each run once the event's status
+	// is published.
+	kick, recover bool
+	later         []func(ctx context.Context)
 	// endStarted is the agent's end under way (ending); endDone is closed
 	// once its work is done.
 	endStarted bool
@@ -283,6 +285,16 @@ func (a *agent) afterEvent(ctx context.Context, h *agentHandled) {
 	}
 	st := agentfsm.StatusOf(h.View, h.Ctx)
 	a.publish(&st)
+	for _, f := range a.later {
+		f(ctx)
+	}
+	a.later = nil
+	if a.recover {
+		// Its harness died: it holds no live place until it runs again.
+		a.recover = false
+		a.m.forget(a.id)
+		a.m.slots.goRecover(a)
+	}
 	if a.kick {
 		a.kick = false
 		a.m.Kick()
