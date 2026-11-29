@@ -32,6 +32,9 @@ type slotScheduler struct {
 	startMu sync.Mutex
 	started bool
 	closed  bool
+	// parker is the park policy. It holds nothing that changes, so it is
+	// asked off the loop too.
+	parker *parker
 }
 
 // pool is the slotScheduler's state. Only its goroutine touches it.
@@ -64,6 +67,8 @@ type pool struct {
 	// the request being run has made, which it waits for (do).
 	writer  *queueWriter
 	pending []<-chan struct{}
+	// parker is the park policy the pool's choices follow.
+	parker *parker
 }
 
 // startPlace is one ticket's start in flight.
@@ -90,7 +95,8 @@ const (
 )
 
 func newSlotScheduler(m *Manager) *slotScheduler {
-	s := &slotScheduler{reqs: make(chan func(*pool)), quit: make(chan struct{}), done: make(chan struct{})}
+	pk := &parker{maxLive: func() int { return m.opts.Config.Concurrency.MaxLive }}
+	s := &slotScheduler{reqs: make(chan func(*pool)), quit: make(chan struct{}), done: make(chan struct{}), parker: pk}
 	p := &pool{
 		m:            m,
 		runners:      map[ident.AgentID]*runner{},
@@ -99,6 +105,7 @@ func newSlotScheduler(m *Manager) *slotScheduler {
 		recoverAfter: map[ident.TicketID]*runner{},
 		streams:      map[ident.AgentID]int{},
 		guardTold:    map[string]time.Time{},
+		parker:       pk,
 	}
 	s.pool = p
 	return s

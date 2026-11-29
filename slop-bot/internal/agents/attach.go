@@ -6,9 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 
-	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
@@ -103,10 +101,6 @@ func (m *Manager) Record(ctx context.Context, typ string, id ident.AgentID, payl
 	m.event(ctx, typ, id, ticket, payload)
 }
 
-func (m *Manager) lease(holder string) *state.Lease {
-	return &state.Lease{Holder: holder, ExpiresAt: m.opts.Clock.Now().Add(m.opts.Config.Agents.AttachLease.D())}
-}
-
 // Attach takes an agent's conversation over for a person: it stops the
 // conversation once its turn settles (or interrupts it first), takes the
 // lease, and returns the TUI command that resumes it. The agent keeps its
@@ -142,7 +136,7 @@ func (m *Manager) Attach(ctx context.Context, req *AttachRequest) (*Attachment, 
 	// From here the work outlives the request: the conversation is stopped,
 	// and must end attached or resumed, not half-way.
 	ctx = context.WithoutCancel(ctx)
-	if err := m.opts.State.Agents.AcquireLease(ctx, a.ID, m.lease(req.Holder)); err != nil {
+	if err := m.handOver.take(ctx, a.ID, req.Holder); err != nil {
 		m.abandonAttach(ctx, r, "the attach couldn't take its lease: "+err.Error())
 		return nil, err
 	}
@@ -157,7 +151,7 @@ func (m *Manager) takeOver(ctx context.Context, r *runner, a *state.Agent, plan 
 	if req.NoResume {
 		r.setAttaching(false)
 		r.setState(ctx, state.StateReleased, "released to "+req.Holder)
-		m.dropLease(ctx, a.ID, req.Holder)
+		m.handOver.release(ctx, a.ID, req.Holder)
 		m.forget(a.ID)
 		att.Released, att.Command = true, plan.Command
 		m.event(ctx, EventAttached, a.ID, a.Ticket, &api.AttachReleasedPayload{Holder: req.Holder, Released: true})
@@ -168,9 +162,9 @@ func (m *Manager) takeOver(ctx context.Context, r *runner, a *state.Agent, plan 
 		// the agent's token, and the attach command (tmux) needs none.
 		att.Command, att.Join = plan.Command, true
 	} else {
-		token, err := m.rotateToken(ctx, a.ID)
+		token, err := m.handOver.rotate(ctx, a.ID)
 		if err != nil {
-			m.dropLease(ctx, a.ID, req.Holder)
+			m.handOver.release(ctx, a.ID, req.Holder)
 			m.abandonAttach(ctx, r, "the attach failed: "+err.Error())
 			return nil, err
 		}
@@ -302,14 +296,6 @@ func (m *Manager) LiveAgent(ctx context.Context, target string) (*state.Agent, e
 	return m.resolveAgent(ctx, target)
 }
 
-// dropLease releases a lease the caller holds, where failing to is only
-// worth a log: it would expire anyway. One already released is fine.
-func (m *Manager) dropLease(ctx context.Context, id ident.AgentID, holder string) {
-	if err := m.opts.State.Agents.ReleaseLease(ctx, id, holder); err != nil && !errors.Is(err, state.ErrConflict) {
-		m.opts.Logger.Warn("agents: releasing an attach lease", "agent", id, "err", err)
-	}
-}
-
 // Reattach is an attached CLI reconnecting after a daemon restart: it
 // renews the lease it still holds, in one conditional write, so it can't
 // re-take one the sweep or a detach handed back meanwhile; that is
@@ -328,13 +314,7 @@ func (m *Manager) Reattach(ctx context.Context, target, holder string) (*Attachm
 
 // Heartbeat renews holder's lease on the agent.
 func (m *Manager) Heartbeat(ctx context.Context, id ident.AgentID, holder string) error {
-	if err := m.opts.State.Agents.RenewLease(ctx, id, m.lease(holder)); err != nil {
-		if errors.Is(err, state.ErrConflict) {
-			return fmt.Errorf("%w: %w", ErrNotAttached, err)
-		}
-		return err
-	}
-	return nil
+	return m.handOver.renew(ctx, id, holder)
 }
 
 // StreamOpen marks an attached CLI's stream as open in this daemon until
@@ -345,15 +325,7 @@ func (m *Manager) StreamOpen(id ident.AgentID) func() { return m.slots.streamOpe
 // HandBack ends holder's attach: the person quit the TUI, was detached, or
 // hung up. why is recorded with it.
 func (m *Manager) HandBack(ctx context.Context, id ident.AgentID, holder, why string) (HandBackOutcome, error) {
-	return m.handBack(ctx, id, why, func(ctx context.Context) error {
-		if err := m.opts.State.Agents.ReleaseLease(ctx, id, holder); err != nil {
-			if errors.Is(err, state.ErrConflict) {
-				return fmt.Errorf("%w: %w", ErrNotAttached, err)
-			}
-			return err
-		}
-		return nil
-	})
+	return m.handBack(ctx, id, why, func(ctx context.Context) error { return m.handOver.releaseHeld(ctx, id, holder) })
 }
 
 // handedBackable reports whether r is an attached agent a hand-back runs
@@ -455,7 +427,7 @@ func (m *Manager) resumeHandedBack(ctx, startCtx context.Context, r *runner, hb 
 		// no lease and nothing running it.
 		return "", m.handBackFailed(ctx, r, fmt.Errorf("its old session hasn't gone: %w", startCtx.Err()))
 	}
-	s, err := m.startConversation(startCtx, a)
+	s, err := m.recovery.start(startCtx, a)
 	if err != nil {
 		return "", m.handBackFailed(ctx, r, err)
 	}
@@ -548,32 +520,6 @@ func (m *Manager) adoptHandBack(ctx context.Context, old *runner, a *adoption) (
 	return nil, false
 }
 
-// sweepLeases hands back every attach whose lease has expired: its CLI
-// stopped heartbeating, and didn't reconnect after a daemon restart.
-func (m *Manager) sweepLeases(ctx context.Context) {
-	now := m.opts.Clock.Now()
-	expired, err := m.opts.State.Agents.ExpiredLeases(ctx, now)
-	if err != nil {
-		m.opts.Logger.Warn("agents: listing expired attach leases", "err", err)
-		return
-	}
-	for _, a := range expired {
-		if m.slots.streaming(a.ID) {
-			continue
-		}
-		var lost bool
-		_, err := m.handBack(ctx, a.ID, "its attach lease expired", func(ctx context.Context) error {
-			err := m.opts.State.Agents.ReleaseExpiredLease(ctx, a.ID, a.Lease.Holder, now)
-			// A heartbeat or reconnect that beat this sweep wins.
-			lost = err != nil
-			return err
-		})
-		if err != nil && !lost && !errors.Is(err, ErrStopping) {
-			m.opts.Logger.Warn("agents: handing back an expired attach", "agent", a.ID, "err", err)
-		}
-	}
-}
-
 // declare records what the agent says it is doing. Declared from inside an
 // attached TUI, it is also kept in state.db: the hand-back acts on it, and
 // may come after a daemon restart.
@@ -584,31 +530,6 @@ func (m *Manager) declare(ctx context.Context, r *runner, d declared, summary st
 	}
 	if err := m.opts.State.Agents.SetDeclared(ctx, r.id, string(d), summary); err != nil {
 		m.opts.Logger.Warn("agents: recording an attached agent's declaration", "agent", r.id, "err", err)
-	}
-}
-
-// sweepEvery is the sweeper's period: half the attach lease, so an
-// expired lease is handed back within half a lease of expiring.
-func (m *Manager) sweepEvery() time.Duration {
-	return max(m.opts.Config.Agents.AttachLease.D()/2, 1)
-}
-
-// sweeper runs sweepLeases and remindAsks on tick until Stop. The ticker is
-// made by Start, so time a test moves after Start is seen.
-func (m *Manager) sweeper(tick clock.Ticker) {
-	defer close(m.swept)
-	// The base context, so Stop cancels a sweep in flight rather than
-	// leaving it writing to state.db as the daemon closes it.
-	ctx := m.base
-	defer tick.Stop()
-	for {
-		select {
-		case <-m.stop:
-			return
-		case <-tick.C():
-			m.sweepLeases(ctx)
-			m.remindAsks(ctx)
-		}
 	}
 }
 
