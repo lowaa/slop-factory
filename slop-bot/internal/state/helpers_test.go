@@ -82,6 +82,19 @@ func (f *fixture) exec(t *testing.T, query string, args ...any) error {
 	return sqlitextest.Exec(t, f.db, query, args...)
 }
 
+// insertOldAgent records a starting agent and its first state change in a
+// database an older slop-bot left (migrationsUpTo), in columns every version
+// has: Create writes today's columns, which an older schema lacks.
+func insertOldAgent(t *testing.T, db *sqlitex.DB, id ident.AgentID, ticket ident.TicketID) {
+	t.Helper()
+	require.NoError(t, sqlitextest.Exec(t, db, `INSERT INTO agents
+		(id, ticket_id, harness, driver, pool, state, state_since, token_hash, created_at)
+		VALUES (?, ?, 'claude-code', 'rpc', 'normal', 'starting', 0, ?, 0)`,
+		string(id), string(ticket), control.HashToken("token-"+string(id))))
+	require.NoError(t, sqlitextest.Exec(t, db,
+		`INSERT INTO agent_state_changes (agent_id, to_state, at) VALUES (?, 'starting', 0)`, string(id)))
+}
+
 // migrationsUpTo is state.db's migrations through version n: a database as
 // an older slop-bot left it.
 func migrationsUpTo(t *testing.T, n int) fs.FS {
@@ -92,7 +105,9 @@ func migrationsUpTo(t *testing.T, n int) fs.FS {
 	out := fstest.MapFS{}
 	for _, e := range entries {
 		var v int
-		_, err := fmt.Sscanf(e.Name(), "%05d_", &v)
+		// Whatever the width: dbtool create-migration writes six digits,
+		// the older files have five.
+		_, err := fmt.Sscanf(e.Name(), "%d_", &v)
 		require.NoError(t, err)
 		if v > n {
 			continue
