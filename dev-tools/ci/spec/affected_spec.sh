@@ -537,5 +537,63 @@ Describe 'the real repo'
       When call bad_libraries
       The output should eq ''
     End
+
+    # The other way: a new module or suite must get a job, or be excluded
+    # here with the reason, so none goes without CI unnoticed. A directory
+    # counts as covered only by its own name: one inside a gated project is
+    # not run by that project's job just for being there.
+    # GO_WORK and REPO are overridable for the negative runs.
+    NOT_IN_CI=(
+      # slop-haus is defunct, replaced by slop-bot: CI no longer runs its
+      # suites (CONTRIBUTING.md); their test.sh still run locally.
+      slop-haus/server
+      slop-haus/frontend
+      slop-haus/supervisor
+      slop-haus/token
+      slop-haus/harness_e2e
+      slop-haus/e2e_playwright_ts
+      # slop-haus's deployment examples, defunct with it.
+      deployment_example
+      # Linted by go-db/test.sh (ruff); its suite itself is not a CI job.
+      go-db/e2e_test
+      # Run by the dev-tools job, which is gated on dev-tools.
+      dev-tools/ci
+    )
+    covered_names() { # what some job is gated on, or a library list names
+      gated_names
+      listed_names GO_LIBRARIES
+      printf '%s\n' "${NOT_IN_CI[@]}"
+    }
+    uncovered() { # uncovered DIR...: those neither run by CI nor excluded
+      comm -23 <(printf '%s\n' "$@" | sort -u) <(covered_names | sort -u)
+    }
+    go_work_modules() {
+      sed -nE 's#^[[:space:]]*(use[[:space:]]+)?\./([^[:space:]]+)[[:space:]]*$#\2#p' "${GO_WORK:-${AFFECTED_REAL_ROOT}/go.work}"
+    }
+    test_sh_dirs() {
+      git -C "${REPO:-${AFFECTED_REAL_ROOT}}" ls-files ':(glob)**/test.sh' | sed -n 's#/test\.sh$##p'
+    }
+    uncovered_modules() {
+      local -a mods
+      mapfile -t mods < <(go_work_modules)
+      ((${#mods[@]})) || echo "go.work names no modules"
+      uncovered "${mods[@]}"
+    }
+    uncovered_suites() {
+      local -a dirs
+      mapfile -t dirs < <(test_sh_dirs)
+      ((${#dirs[@]})) || echo "no test.sh found"
+      uncovered "${dirs[@]}"
+    }
+
+    It 'runs every go.work module, or excludes it with a reason'
+      When call uncovered_modules
+      The output should eq ''
+    End
+
+    It 'runs every test.sh, or excludes its directory with a reason'
+      When call uncovered_suites
+      The output should eq ''
+    End
   End
 End
