@@ -119,7 +119,7 @@ func (s *Store) Flush(ctx context.Context) error {
 	mv := s.dirty
 	if err := s.save(ctx, mv); err != nil {
 		s.opts.Logger.Error("agentstore: a state record that failed to write is left as it was",
-			"agent", mv.Agent, "state", mv.State, "recorded", s.written.State, "err", err)
+			"agent", mv.Agent, "to", mv.State, "was", s.written.State, "err", err)
 		return err
 	}
 	return nil
@@ -147,12 +147,12 @@ func (s *Store) save(ctx context.Context, mv *agentfsm.Move) error {
 		// Writing it again would be refused again: the record stays as
 		// state.db has it, and so does every later move's.
 		s.opts.Logger.Error("agentstore: state.db refused an agent's record for good",
-			"agent", mv.Agent, "state", mv.State, "err", err)
+			"agent", mv.Agent, "to", mv.State, "err", err)
 		s.dirty, s.final = nil, true
 		return nil
 	}
 	s.opts.Logger.Warn("agentstore: recording a state; it is written again later",
-		"agent", mv.Agent, "state", mv.State, "err", err)
+		"agent", mv.Agent, "to", mv.State, "err", err)
 	s.dirty = mv
 	return err
 }

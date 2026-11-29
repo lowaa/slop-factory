@@ -479,7 +479,7 @@ func TestFlushLogsARecordLeftUnwritten(t *testing.T) {
 	assert.Equal(t, state.StateStarting, f.record().State)
 	logged := f.logs.String()
 	assert.Contains(t, logged, "level=ERROR")
-	assert.Contains(t, logged, "agent=a-1 state=working recorded=starting")
+	assert.Contains(t, logged, "agent=a-1 to=working was=starting")
 }
 
 // A record state.db has ended behind the machine's back is left alone: no
