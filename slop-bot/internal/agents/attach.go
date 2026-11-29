@@ -467,7 +467,9 @@ func (m *Manager) resumeHandedBack(ctx, startCtx context.Context, r *runner, hb 
 	select {
 	case <-r.exited:
 	case <-startCtx.Done():
-		return "", fmt.Errorf("agents: handing back %s: its old session hasn't gone: %w", id, startCtx.Err())
+		// Like a resume that failed: recovered, never left attached with
+		// no lease and nothing running it.
+		return "", m.handBackFailed(ctx, r, fmt.Errorf("its old session hasn't gone: %w", startCtx.Err()))
 	}
 	s, err := m.startConversation(startCtx, a)
 	if err != nil {

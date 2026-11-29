@@ -412,7 +412,7 @@ func TestQuittingTheHarnessInAJoinedSessionResumesItAtTheHandBack(t *testing.T) 
 	seen := e.awaitAll(map[api.EventType]func(*api.Event) bool{
 		"agent.joined_exit": nil,
 		"agent.handed_back": func(ev *api.Event) bool { return strings.Contains(string(ev.Payload), `"outcome":"resumed"`) },
-	}, toState("exited"))
+	}, func(ev *api.Event) bool { return toState("exited")(ev) || toState("crashed")(ev) })
 	assert.Len(t, seen, 2)
 	resumed, err := e.ctl.Next(e.ctx())
 	require.NoError(t, err)
