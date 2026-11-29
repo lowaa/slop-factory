@@ -284,7 +284,7 @@ func TestTheQueueWritersFlushIsBounded(t *testing.T) {
 
 	closed := make(chan struct{})
 	go func() { w.close(); close(closed) }()
-	clk.BlockUntil(1) // close's grace
+	clk.BlockUntil(2) // the write's own deadline, and close's grace
 	clk.Advance(flushGrace)
 	<-closed
 	<-written
