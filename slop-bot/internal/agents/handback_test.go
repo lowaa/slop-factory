@@ -9,7 +9,9 @@ import (
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
@@ -104,4 +106,39 @@ func TestAHeldHandBackDeliveryKeepsItsCarriedSlot(t *testing.T) {
 	resumed := f.session()
 	f.clock.Advance(agents.HeldRetry)
 	assert.Contains(t, f.user(resumed).Text, "A person worked with you directly")
+}
+
+// A turn the person in the session drives, before the held delivery's
+// retry, spends the slot the hand-back carried: the turn holds a slot by
+// itself. Here the agent reads its messages and asks, so no delivery is
+// left to take the slot; still carried, it would be held by a waiting agent
+// for good.
+func TestATurnAPersonDrivesSpendsAHeldHandBacksSlot(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, oneSlot)
+	s, a := f.working("t")
+	f.attached(s, a, &agents.AttachRequest{})
+	f.failFirstSend(a.ID, harness.ErrAttached)
+	_, err := f.mgr.HandBack(f.ctx(), a.ID, holder, "the person quit the TUI")
+	require.NoError(t, err)
+	f.await(agents.EventState, withReason(state.StateIdle, "a person is in its session"))
+	resumed := f.session()
+
+	f.do(resumed, fake.Command{Cmd: fake.CmdTurnStart})
+	f.await(agents.EventState, withReason(state.StateRefining, "turn started"))
+	unread, err := f.state.Messages.Unread(f.ctx(), state.AgentParty(a.ID))
+	require.NoError(t, err)
+	require.NotEmpty(t, unread)
+	ids := make([]int64, len(unread))
+	for i, msg := range unread {
+		ids[i] = msg.ID
+	}
+	_, err = f.state.Messages.MarkRead(f.ctx(), state.AgentParty(a.ID), ids)
+	require.NoError(t, err)
+	_, err = f.mgr.Ask(f.ctx(), ident.AgentPrincipal(a.ID, a.Ticket), "CSV or XLSX?", nil, "")
+	require.NoError(t, err)
+	f.do(resumed, fake.Command{Cmd: fake.CmdTurnEnd})
+	f.await(agents.EventState, toState(state.StateWaitingUser))
+
+	assert.Zero(t, f.mgr.PoolUsage()[0].Active, "the slot is free for other work")
 }
