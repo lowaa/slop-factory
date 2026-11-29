@@ -51,7 +51,7 @@
 ./internal/shellwords 100.0
 ./internal/sqlitex 94.0
 ./internal/sqlitex/sqlitextest 100.0
-./internal/state 93.3
+./internal/state 93.8
 ./internal/statusview 96.7
 ./internal/testexec 100.0
 ./internal/textfmt 100.0
