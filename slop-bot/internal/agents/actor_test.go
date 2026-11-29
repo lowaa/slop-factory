@@ -130,7 +130,10 @@ func TestTheDrainWritesAFailedStateRecord(t *testing.T) {
 func TestAFailedFinalStateRecordIsWrittenAgain(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "agents: {stall_after: 0s}\n")
-	s, _, agent := f.startedAgent("t", nil)
+	s, tk, agent := f.startedAgent("t", nil)
+	// Its ticket's move to done isn't synced, which would end the record
+	// itself: only the rewrite puts it right.
+	f.racing.lose(tk.ID)
 	f.failOn("BEFORE UPDATE OF state ON agents")
 	f.turn(s, func() { require.NoError(t, f.mgr.Done(f.ctx(), agent, "shipped")) })
 	f.await(agents.EventState, func(e *state.Event) bool { return e.Agent == agent.Agent && toState(state.StateDone)(e) })
