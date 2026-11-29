@@ -163,6 +163,33 @@ func TestRepeatedAndOutOfOrderReportsAreNotChargedAgain(t *testing.T) {
 	assert.Equal(t, int64(7), w.guidance(t)[0].Requests, "growth past the mark is charged, from the mark")
 }
 
+// A mark stored under a reviewer's old name, say by a deploy whose migration
+// hasn't run yet, is still the mark for the next report under review: only
+// the growth past it is charged.
+func TestAMarkUnderAnOldReviewerNameStillBoundsTheCharge(t *testing.T) {
+	w := newWire(t, 100)
+	c := w.console(t)
+	a := w.ticket(t, w.ctx)
+	w.mustDeclare(t, c, a)
+	report := func(requests int64) {
+		t.Helper()
+		b := piReport("review-session", piRecord(requests))
+		b.Harness = "review"
+		b.Records[0].Harness = usagelib.HarnessReview
+		rec := w.post(t, consoleToken, b.json(t))
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	}
+
+	report(5)
+	_, err := w.database.Exec(w.ctx, `UPDATE llm_usage_marks SET harness = 'slop-review'`)
+	require.NoError(t, err)
+	report(7)
+
+	rows := w.guidance(t)
+	require.Len(t, rows, 1)
+	assert.Equal(t, int64(7), rows[0].Requests, "5, then the 2 past the mark")
+}
+
 // Starting a declaration does not claim what the scope used before it.
 func TestUsageBeforeTheFirstDeclarationStaysOverhead(t *testing.T) {
 	w := newWire(t, 100)

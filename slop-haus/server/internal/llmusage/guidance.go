@@ -296,6 +296,8 @@ func loadMarks(ctx context.Context, q db.Querier, t *Transcript) (map[usagelib.R
 			&m.CacheRead, &m.CacheWrite, &m.Reasoning, &m.Reported, &m.Estimated); err != nil {
 			return nil, fmt.Errorf("scan usage mark: %w", err)
 		}
+		// As loadTranscript: a reviewer's old name keys as review.
+		k.Harness = k.Harness.Canonical()
 		marks[k] = m
 	}
 	return marks, rows.Err()

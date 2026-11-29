@@ -64,10 +64,10 @@ type IngestUsageResponse struct {
 
 func (h *Handler) IngestUsage(ctx context.Context, input *IngestUsageRequest) (*IngestUsageResponse, error) {
 	b := &input.Body
-	b.Harness = canonicalHarness(b.Harness)
-	for i := range b.Records {
-		b.Records[i].Harness = usagelib.Harness(canonicalHarness(ReportHarness(b.Records[i].Harness)))
-	}
+	// Each record's harness is already canonical: llmusage decodes it so.
+	// The report's own is this package's type, so it is mapped here, before
+	// validation compares the two.
+	b.Harness = ReportHarness(usagelib.Harness(b.Harness).Canonical())
 	transcript := Transcript{
 		Key:        usagelib.TranscriptKey(b.TranscriptKey),
 		Harness:    usagelib.Harness(b.Harness),
@@ -99,32 +99,20 @@ func (h *Handler) IngestUsage(ctx context.Context, input *IngestUsageRequest) (*
 }
 
 // ReportHarness is what a usage report names as its source: a registered
-// harness, or slop-review, which reports usage but is not a harness an
+// harness, or the reviewer, which reports usage but is not a harness an
 // agent runs in.
 type ReportHarness string
 
-const (
-	harnessSlopReview ReportHarness = "slop-review"
-	// harnessLegacySelfReview is what reporters from before the rename send.
-	// The schema still accepts it so those reporters are not refused; ingest
-	// stores it as slop-review.
-	harnessLegacySelfReview ReportHarness = "self-review"
-)
-
-// canonicalHarness maps a legacy harness name to its current one. It runs
-// before validation, which only knows current names and compares each
-// record's harness to the report's.
-func canonicalHarness(h ReportHarness) ReportHarness {
-	if h == harnessLegacySelfReview {
-		return harnessSlopReview
-	}
-	return h
-}
+// legacyReviewHarnesses are the names reviewers reported under before
+// "review". The schema still accepts them so those reporters are counted,
+// not refused; ingest stores them as review (llmusage's Canonical).
+var legacyReviewHarnesses = []ReportHarness{"slop-review", "self-review"}
 
 func (ReportHarness) Schema(r huma.Registry) *huma.Schema {
 	var values []ReportHarness
 	for _, n := range harness.Names() {
 		values = append(values, ReportHarness(n))
 	}
-	return wireschema.Enum(r, "UsageHarness", append(values, harnessSlopReview, harnessLegacySelfReview))
+	values = append(values, ReportHarness(usagelib.HarnessReview))
+	return wireschema.Enum(r, "UsageHarness", append(values, legacyReviewHarnesses...))
 }
