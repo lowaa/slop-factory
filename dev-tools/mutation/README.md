@@ -57,6 +57,7 @@ Per project, in `<project>/mutation_baseline/`:
 | --- | --- |
 | `score.txt` | `<package> <percent>` lines, sorted; written by `--prune` and `--rebaseline` |
 | `packages.txt` | the packages a run covers by default, one pattern a line, `#` comments |
+| `env` | optional: `KEY=VALUE` lines, `#` comments, exported for every run (local, CI and the suggested `--prune`), for a test switch a score rests on |
 
 Rules, as `quality.sh`'s coverage: a score may not fall more than the
 tolerance (**2 points**, since a package has tens of mutants and one flaky

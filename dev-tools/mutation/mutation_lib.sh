@@ -96,6 +96,24 @@ mutation_patterns() {
   sed -e 's/#.*//' -e 's/[[:space:]]*$//' -e '/^$/d' "${list}"
 }
 
+# mutation_env PROJECT_ABS: export the project's mutation_baseline/env, one
+# KEY=VALUE a line (comments and blank lines dropped), so a test switch a
+# package's score rests on is on in every run: local, CI, and the --prune
+# the check suggests. Absent, nothing is set. Any other line is an error.
+mutation_env() {
+  local file="$1/mutation_baseline/env" line
+  [[ -f "${file}" ]] || return 0
+  while IFS= read -r line || [[ -n "${line}" ]]; do
+    line="$(sed -e 's/#.*//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' <<< "${line}")"
+    [[ -n "${line}" ]] || continue
+    [[ "${line}" =~ ^[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*$ ]] || {
+      echo "mutation.sh: ${file}: not KEY=VALUE: ${line}" >&2
+      return 2
+    }
+    export "${line?}"
+  done < "${file}"
+}
+
 # mutation_expand PATTERN...: the packages the patterns name, as
 # ./<dir relative to the module> lines, sorted and unique. Run in the
 # project. A pattern that matches nothing is an error: a typo would
@@ -203,6 +221,7 @@ mutation_go() (
     exit 2
   }
   cd "${project}" || exit 2
+  mutation_env "${project}" || exit
   patterns="$(mutation_patterns "${project}")" || exit
   mapfile -t patterns <<< "${patterns}"
   pkgs="$(mutation_expand "${patterns[@]}")" || exit
