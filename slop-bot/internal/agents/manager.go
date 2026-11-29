@@ -362,15 +362,6 @@ func (m *Manager) goRecover(r *runner) { m.slots.goRecover(r) }
 
 func (m *Manager) isStarting(ticket ident.TicketID) bool { return m.slots.isStarting(ticket) }
 
-// storeWriteTimeout bounds a state.db write the slotScheduler makes: its
-// own context, since Stop cancels the base one and a queue place taken
-// while the daemon drains must still be there when it starts again.
-const storeWriteTimeout = 30 * time.Second
-
-func (m *Manager) storeCtx() (context.Context, context.CancelFunc) {
-	return context.WithTimeout(context.WithoutCancel(m.base), storeWriteTimeout)
-}
-
 func waitCtx(ctx context.Context, done <-chan struct{}) error {
 	// Done first: with both ready, select picks at random.
 	select {
