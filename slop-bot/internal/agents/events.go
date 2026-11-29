@@ -92,6 +92,9 @@ type agentResult struct {
 	// handled is a delivery that had something to handle.
 	handled bool
 	err     error
+	// dropped is an event a runner let go of didn't act on: to its caller,
+	// as if the actor had gone.
+	dropped bool
 }
 
 // eventHandler is what one kind of event does, on the actor.
@@ -166,7 +169,7 @@ func (r *runner) dispatch(ev *agentEvent) {
 	// is posted to it: its own events and timers still run to its end.
 	if ev.kind >= evDeliver && r.goneFor.Load() {
 		if ev.done != nil {
-			ev.done <- agentResult{}
+			ev.done <- agentResult{dropped: true}
 		}
 		return
 	}

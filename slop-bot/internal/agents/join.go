@@ -109,7 +109,10 @@ func (r *runner) sessionGone() bool {
 // carries on in it, told a person was there, with the messages held
 // meanwhile, and keeps its slot into that delivery.
 func (m *Manager) rejoin(ctx context.Context, r *runner, decl declared, summary, why string) HandBackOutcome {
-	if _, ok := r.call(ctx, &agentEvent{kind: evRejoin, decl: decl, summary: summary, why: why}); !ok && ctx.Err() == nil {
+	// The lease is already let go of: the rejoin must go through, whatever
+	// the request does now, or the agent is left attached with no lease.
+	ctx = context.WithoutCancel(ctx)
+	if _, ok := r.call(ctx, &agentEvent{kind: evRejoin, decl: decl, summary: summary, why: why}); !ok {
 		m.rejoinOnActor(ctx, r, decl, summary, why) // its actor has gone: nothing else acts on it
 	}
 	return Resumed

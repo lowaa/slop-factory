@@ -209,12 +209,12 @@ func (r *runner) call(ctx context.Context, ev *agentEvent) (agentResult, bool) {
 	}
 	select {
 	case res := <-ev.done:
-		return res, true
+		return res, !res.dropped
 	case <-r.stopped:
 		// Stopped with ev still queued: it is never handled.
 		select {
 		case res := <-ev.done:
-			return res, true
+			return res, !res.dropped
 		default:
 			return agentResult{}, false
 		}
@@ -225,7 +225,8 @@ func (r *runner) call(ctx context.Context, ev *agentEvent) (agentResult, bool) {
 		if ev.withdraw() {
 			return agentResult{}, false
 		}
-		return <-ev.done, true
+		res := <-ev.done
+		return res, !res.dropped
 	}
 }
 
@@ -399,14 +400,17 @@ const rewriteTries = 8
 
 // flushRecord writes the state memory has to a record that failed to take
 // it, and reports whether the record is now right.
-func (r *runner) flushRecord(ctx context.Context) bool {
+func (r *runner) flushRecord(ctx context.Context) bool { return r.flushRecordErr(ctx) == nil }
+
+// flushRecordErr is flushRecord, saying why a record stays unwritten.
+func (r *runner) flushRecordErr(ctx context.Context) error {
 	r.moveMu.Lock()
 	defer r.moveMu.Unlock()
 	r.mu.Lock()
 	dirty, st, recorded := r.dirty, r.st, r.recorded
 	r.mu.Unlock()
 	if !dirty {
-		return true
+		return nil
 	}
 	// Only over the state this runner last recorded: a record moved on
 	// since is a newer runner's (a recovery's, a hand-back's), not to be
@@ -418,11 +422,11 @@ func (r *runner) flushRecord(ctx context.Context) bool {
 		r.mu.Lock()
 		r.dirty = false
 		r.mu.Unlock()
-		return true
+		return nil
 	}
 	if err != nil {
 		r.m.opts.Logger.Warn("agents: recording a state again", "agent", r.id, "to", st, "err", err)
-		return false
+		return err
 	}
 	r.mu.Lock()
 	r.dirty, r.recorded = false, st
@@ -430,7 +434,7 @@ func (r *runner) flushRecord(ctx context.Context) bool {
 	if f := r.m.rewritten.Load(); f != nil {
 		(*f)(r.id)
 	}
-	return true
+	return nil
 }
 
 // declare records what the agent says it is doing at the end of this turn.
@@ -464,8 +468,8 @@ func (r *runner) run() {
 		// the next start goes by the record as it is.
 		if r.isDirty() {
 			flush, cancel := context.WithTimeout(context.WithoutCancel(r.ctx), ForceStopGrace)
-			if !r.flushRecord(flush) {
-				r.m.opts.Logger.Error("agents: a state record that failed to write is left as it was", "agent", r.id)
+			if err := r.flushRecordErr(flush); err != nil {
+				r.m.opts.Logger.Error("agents: a state record that failed to write is left as it was", "agent", r.id, "to", r.state(), "err", err)
 			}
 			cancel()
 		}

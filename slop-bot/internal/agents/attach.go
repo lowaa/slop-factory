@@ -520,6 +520,9 @@ func (m *Manager) resumeHandedBack(ctx, startCtx context.Context, r *runner, hb 
 		m.opts.Logger.Warn("agents: queueing the hand-back note", "agent", id, "err", err)
 	}
 	nr.setState(ctx, state.StateStarting, "handed back: "+why)
+	// In step with its ticket: a new repo's worktree posted to the runner
+	// this one replaced was dropped with it.
+	m.syncNow(ctx, a.Ticket)
 	m.deliverTo(ctx, nr)
 	return Resumed, nil
 }
