@@ -127,3 +127,9 @@ func (m *Manager) WaitStarts() {
 
 // SlotSchedulerStopped reports whether the slotScheduler refuses requests.
 func (m *Manager) SlotSchedulerStopped() bool { return !m.slots.do(func(*pool) {}) }
+
+// Evaluate runs one scheduler pass now, on the caller's goroutine.
+func (m *Manager) Evaluate(ctx context.Context) { m.evaluate(ctx) }
+
+// KicksPending is how many kicks wait for the scheduler: at most one.
+func (m *Manager) KicksPending() int { return len(m.kick) }

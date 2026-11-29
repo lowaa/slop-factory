@@ -323,6 +323,10 @@ func (w *recordingWorktrees) Cleanup(_ context.Context, ticket ident.TicketID, w
 type racingTickets struct {
 	tickets.TicketingSystem
 	mu sync.Mutex
+	// lists counts ticket listings (countLists); listing, when set, runs
+	// before each one.
+	lists   *atomic.Int32
+	listing func()
 	// claimsMade counts claims (claimElsewhereFirst); elsewhere is the
 	// machine the next claim loses to.
 	claimsMade *atomic.Int32
@@ -416,6 +420,28 @@ func (r *racingTickets) refuseClaims(err error) <-chan ident.TicketID {
 	defer r.mu.Unlock()
 	r.claimErr, r.claimed = err, make(chan ident.TicketID, 8)
 	return r.claimed
+}
+
+// countLists counts every ticket listing from now on, running before
+// (when set) first.
+func (r *racingTickets) countLists(before func()) *atomic.Int32 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.lists, r.listing = &atomic.Int32{}, before
+	return r.lists
+}
+
+func (r *racingTickets) List(ctx context.Context, q *tickets.Query) (*tickets.TicketPage, error) {
+	r.mu.Lock()
+	n, before := r.lists, r.listing
+	r.mu.Unlock()
+	if n != nil {
+		n.Add(1)
+	}
+	if before != nil {
+		before()
+	}
+	return r.TicketingSystem.List(ctx, q)
 }
 
 // claimElsewhereFirst makes the first claim lose to machine, as a claim

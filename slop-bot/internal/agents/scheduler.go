@@ -360,6 +360,11 @@ func (m *Manager) evaluate(ctx context.Context) {
 		m.unparkWhenServed(id)
 		m.dropStray(id)
 	}
+	// No pool could take new work: the eligible list is a round trip to
+	// the ticketing system for nothing.
+	if !m.couldStartNew() {
+		return
+	}
 	for _, t := range m.eligible(ctx) {
 		pool := state.PoolNormal
 		if t.Urgent && m.opts.Config.UrgentPool() {
@@ -446,6 +451,11 @@ func (m *Manager) taken(ctx context.Context, ts ...*tickets.Ticket) (map[ident.T
 }
 
 func (m *Manager) admits(pool state.Pool) bool { return m.slots.admits(pool) }
+
+// couldStartNew reports whether any pool would admit new work now.
+func (m *Manager) couldStartNew() bool {
+	return m.admits(state.PoolNormal) || (m.opts.Config.UrgentPool() && m.admits(state.PoolUrgent))
+}
 
 // slotPool is the pool whose slots an agent of pool takes. With the urgent
 // pool off (urgent.max_active: 0) that is the normal one, for an agent

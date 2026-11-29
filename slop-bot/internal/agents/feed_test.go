@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
@@ -180,4 +181,48 @@ func TestAClaimLostToAnotherMachineIsNotTriedAgain(t *testing.T) {
 	assert.Equal(t, int32(2), claims.Load(), "the raced ticket once, the next once")
 	assert.Equal(t, ident.MachineID("elsewhere"), f.ticket(tk.ID).ClaimedBy)
 	assert.Equal(t, next.ID, f.agentFor(next.ID).Ticket)
+}
+
+// Kicks landing while the scheduler is mid-pass are one pass between them,
+// not one each: a burst of state changes lists the tickets once more, not
+// once per change.
+func TestABurstOfKicksIsOnePass(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "")
+	entered, release := make(chan struct{}, 2), make(chan struct{})
+	f.racing.countLists(func() {
+		entered <- struct{}{}
+		<-release
+	})
+	f.mgr.Kick()
+	<-entered // a pass is listing
+	for range 20 {
+		f.mgr.Kick()
+	}
+	release <- struct{}{}
+	<-entered // the one pass the burst made is listing
+	assert.Zero(t, f.mgr.KicksPending(), "the burst was one kick")
+	f.racing.countLists(nil)
+	close(release)
+}
+
+// With every slot taken, a pass lists no tickets: none could start. (The
+// urgent pool is off here: its own free slot would be room for an urgent
+// ticket.)
+func TestAFullPoolListsNoTickets(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "concurrency: {max_active: 1, max_live: 4, urgent: {max_active: 0}}\n")
+	s, _, _ := f.startedAgent("busy", nil)
+	f.do(s, fake.Command{Cmd: fake.CmdTurnStart}) // it holds the only slot
+	f.await(agents.EventState, toState(state.StateRefining))
+	lists := f.racing.countLists(nil)
+
+	f.mgr.Evaluate(f.ctx())
+	assert.Zero(t, lists.Load())
+
+	f.ask(ident.AgentPrincipal(f.agentFor(f.ticketTitled("busy")).ID, f.ticketTitled("busy")))
+	f.do(s, fake.Command{Cmd: fake.CmdTurnEnd})
+	f.await(agents.EventState, toState(state.StateWaitingUser))
+	f.mgr.Evaluate(f.ctx())
+	assert.Positive(t, lists.Load(), "a free slot lists")
 }
