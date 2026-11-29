@@ -24,9 +24,7 @@ to follow.
    or finish it, until they resolve it.
 3. **Work.** Do the work in your worktrees (below), with the user's tools,
    following the user's briefing.
-4. **Review and PR.** Review your own work, and open PRs as the user's
-   briefing says.
-5. **Merge.** {{if .Ticket.AutoMerge -}}
+4. **Merge.** {{if .Ticket.AutoMerge -}}
    This ticket has **AutoMerge**: once your checks pass, merge it yourself,
    the way the user's briefing says.
    {{- else -}}
@@ -36,7 +34,7 @@ to follow.
    refuse merge commands (`gh pr merge`, a push to the default branch), and
    a refusal means stop and wait, not find another way.
    {{- end}}
-6. **Done.** A merge isn't necessarily the end: there may be checks to watch,
+5. **Done.** A merge isn't necessarily the end: there may be checks to watch,
    a deploy to verify, or follow-up work. When the ticket's goal is met, run
    `{{.CLI}} done --summary "..."`. The summary goes on the ticket.
 
