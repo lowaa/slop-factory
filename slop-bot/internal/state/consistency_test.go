@@ -242,18 +242,10 @@ func TestTheConstraintsMigrationKeepsEveryAgentsRows(t *testing.T) {
 	ctx := context.Background()
 	before, err := sqlitex.Open(ctx, &sqlitex.Options{Path: path, Migrations: migrationsUpTo(t, 5), Logger: discardLogger()})
 	require.NoError(t, err)
-	old := state.New(before, newFakeClock())
-	_, err = old.Agents.Create(ctx, &state.NewAgent{
-		ID: "a1", Ticket: "1", Harness: "claude-code", Driver: "rpc", Pool: state.PoolNormal, State: state.StateStarting,
-		TokenHash: "0000000000000000000000000000000000000000000000000000000000000001",
-		Worktrees: []state.Worktree{{Repo: "r", Path: "/w/t1-r", Primary: true}},
-	})
-	require.NoError(t, err)
-	_, err = old.Agents.Create(ctx, &state.NewAgent{
-		ID: "a2", Ticket: "2", Harness: "claude-code", Driver: "rpc", Pool: state.PoolNormal, State: state.StateStarting,
-		TokenHash: "0000000000000000000000000000000000000000000000000000000000000002",
-	})
-	require.NoError(t, err)
+	insertOldAgent(t, before, "a1", "1")
+	require.NoError(t, sqlitextest.Exec(t, before,
+		"INSERT INTO agent_worktrees (agent_id, repo, path, is_primary) VALUES ('a1', 'r', '/w/t1-r', 1)"))
+	insertOldAgent(t, before, "a2", "2")
 	// An older binary ended an agent and left it parked.
 	require.NoError(t, sqlitextest.Exec(t, before, "UPDATE agents SET parked_at = 5, state = 'done', ended_at = 6 WHERE id = 'a2'"))
 	require.NoError(t, before.Close())
