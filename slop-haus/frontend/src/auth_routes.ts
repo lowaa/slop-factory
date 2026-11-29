@@ -15,7 +15,7 @@ const SIGN_IN_PAGES = new Set<string>([AUTH_ROUTES.login, AUTH_ROUTES.register, 
 // The server's limit on a provider sign-in's ?next= (StartSignInRequest).
 // A longer one fails the sign-in outright (a 422) rather than falling back.
 // It is not the whole story: the server also drops a next that doesn't fit
-// its sealed state cookie (go-auth login.LoginStateCodec.Encode) for "/",
+// its sealed state cookie (go-server-kit/auth login.LoginStateCodec.Encode) for "/",
 // so a provider sign-in with a path of a kilobyte or more can land on the
 // board where a password one would not. That fallback is graceful, and
 // mirroring the cookie's sealing here to predict it isn't worth it.

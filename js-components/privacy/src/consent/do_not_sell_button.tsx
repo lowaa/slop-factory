@@ -3,7 +3,7 @@ import { useConsentActions, useConsentSnapshot } from "./consent_context";
 import "./cookie_preferences_button.scss";
 
 interface DoNotSellButtonProps {
-  // The purposes flagged SaleOrShare (go-privacy README §7). Today that is
+  // The purposes flagged SaleOrShare (go-server-kit/privacy README §7). Today that is
   // marketing alone; an app that adds a vendor using the data for its own
   // purposes lists that purpose here too.
   purposes?: readonly string[];

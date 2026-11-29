@@ -42,7 +42,7 @@ async function signedInContext(
     baseURL,
     storageState,
     // No pooled sockets: the server closes an idle keep-alive connection
-    // after 120s (go-web/server), and a POST that reuses one just as it
+    // after 120s (go-server-kit/web/server), and a POST that reuses one just as it
     // closes gets a reset ("socket hang up") Playwright does not retry.
     extraHTTPHeaders: { Origin: BOARD_ORIGIN, [CSRF_HEADER]: csrfToken, Connection: "close" },
   });

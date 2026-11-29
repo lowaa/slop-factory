@@ -11,7 +11,7 @@ import {
 
 export const DEFAULT_CONSENT_PATH = "/api/privacy/consent";
 
-// Set by go-auth on a request whose session credential was refused but which
+// Set by go-server-kit/auth on a request whose session credential was refused but which
 // the route carried on with as anonymous. Mirrors @slop-factory/auth's
 // session client: this package does not depend on it.
 const CREDENTIAL_REJECTED_HEADER = "X-Auth-Credential";
@@ -30,7 +30,7 @@ const KNOWN_CODES: ReadonlySet<string> = new Set<ConsentErrorCode>([
 export interface FetchConsentApiOptions {
   basePath?: string;
   // The fetch every request goes through. In an app that signs people in
-  // with go-auth cookie sessions this is the session client's
+  // with go-server-kit/auth cookie sessions this is the session client's
   // (`session.fetchFor("session")` adapted to a URL, or its `send`), which
   // adds the CSRF token to the write -- the consent PUT is refused without
   // it for a signed-in person -- and already refreshes and retries.
@@ -38,7 +38,7 @@ export interface FetchConsentApiOptions {
   // Trades the refresh cookie for a new access cookie; true when it worked.
   // Only for an app whose fetch does not refresh by itself. A consent write
   // on a refused credential is answered 403 credential_rejected and never
-  // recorded (go-privacy/README.md §3), so the way through is to refresh and
+  // recorded (go-server-kit/privacy/README.md §3), so the way through is to refresh and
   // send it again, exactly once.
   refreshSession?: () => Promise<boolean>;
 }

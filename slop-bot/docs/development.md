@@ -6,7 +6,7 @@ test runs). This file is slop-bot's part. For the tools to install, see
 [prerequisites](dev_setup.md).
 
 slop-bot is a Go module (`github.com/lowaa/slop-factory/slop-bot`) in the
-repo's `go.work`. Tests use the `go-clock` module's fake clock, never
+repo's `go.work`. Tests use go-server-kit's `clock` package's fake clock, never
 `time.Now`, and run with `t.Parallel()` and `-race`.
 
 ## Repo layout
@@ -79,7 +79,7 @@ Mutation testing is repo-wide tooling, not a slop-bot script:
 `./tier1.sh [go test args]` builds `tier1/Dockerfile` and runs `go test -race
 -count=1` offline in it; arguments filter as in `test.sh`, and a filtered run
 skips the root-only second run. `ATTACH=1 ./tier1.sh` is a shell in that image
-with `slop-bot` and `go-clock` mounted, for iterating. It is not a substitute
+with `slop-bot` and `ticketing` mounted, for iterating. It is not a substitute
 for `test.sh`, which also runs the linters.
 
 ### Tier 2
@@ -107,7 +107,7 @@ harness's setup (temp config dirs, dummy keys, its shell tool) is one
 | Invocation | What |
 | --- | --- |
 | `./tier2.sh [go test args]` | in Docker, each harness at its pin in `tier2/harness_versions.env`, source baked into the image, `--network none` |
-| `ATTACH=1 ./tier2.sh` | a shell in that image, offline, with `slop-bot` and `go-clock` mounted, for iterating |
+| `ATTACH=1 ./tier2.sh` | a shell in that image, offline, with `slop-bot` and `ticketing` mounted, for iterating |
 | `NATIVE=1 ./tier2.sh [args]` | on this machine with the harnesses installed (a missing one skips); each gets a temp config dir or `HOME`, so yours are untouched |
 | `HARNESS_LATEST=1 ./tier2.sh` | each harness at its latest release instead of the pin |
 

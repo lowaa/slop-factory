@@ -15,7 +15,7 @@ const TRACEPARENT = /^00-([0-9a-f]{32})-([0-9a-f]{16})-[0-9a-f]{2}$/;
 // A W3C traceparent for one request. The trace id is made fresh for every
 // request and is never derived from the user, the session or the page, so a
 // trace says nothing about who sent it and two requests can't be joined by it
-// (go-privacy/README.md: the operational tier carries no persistent
+// (go-server-kit/privacy/README.md: the operational tier carries no persistent
 // identifier). The sampled flag is set so the server logs the request's id,
 // though only failures are ever exported from the browser.
 export function newTraceparent(): { traceId: string; spanId: string; header: string } {

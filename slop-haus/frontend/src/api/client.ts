@@ -174,7 +174,7 @@ export function withTenant(url: string): string {
 // write carries the CSRF token a signed-in person's needs, and one made on
 // a refused credential (answered 403 credential_rejected, never recorded) is
 // refreshed and sent again once, rather than recorded twice under two
-// identities (go-privacy/README.md, section 3).
+// identities (go-server-kit/privacy/README.md, section 3).
 export const consentFetch: typeof fetch = (input, init) =>
   sendFor(session, "session")(new Request(input, init));
 

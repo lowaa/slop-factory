@@ -3,9 +3,9 @@ export interface PurposeCopy {
   description: string;
 }
 
-// Placeholder wording for the purposes go-privacy documents. The real text
+// Placeholder wording for the purposes go-server-kit/privacy documents. The real text
 // is legal copy that comes from the app's legal documents, keyed by purpose
-// id (go-privacy/README.md §4), so an app passes its own `copy` to the
+// id (go-server-kit/privacy/README.md §4), so an app passes its own `copy` to the
 // provider; these only keep a purpose legible until it does.
 export const DEFAULT_PURPOSE_COPY: Readonly<Record<string, PurposeCopy>> = {
   necessary: {

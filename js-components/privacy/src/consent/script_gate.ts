@@ -6,7 +6,7 @@
 // Policy (`script-src` / `connect-src` in frontend/security_headers.conf)
 // must also allow the vendor's origins, the vendor must be declared in the
 // data inventory, and a vendor that uses the data for its own purposes
-// makes its purpose sale/share (go-privacy/README.md §12). The gate decides
+// makes its purpose sale/share (go-server-kit/privacy/README.md §12). The gate decides
 // whether a script loads; the CSP bounds what can.
 
 export type Teardown = () => void;
