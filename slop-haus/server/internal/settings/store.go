@@ -9,8 +9,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	gosettings "github.com/lowaa/slop-factory/go-settings"
-	"github.com/lowaa/slop-factory/go-settings/pgstore"
+	gosettings "github.com/lowaa/go-server-kit/settings"
+	"github.com/lowaa/go-server-kit/settings/pgstore"
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/db"
 )
 

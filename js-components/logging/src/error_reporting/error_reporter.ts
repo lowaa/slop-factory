@@ -45,7 +45,7 @@ export class ErrorReporter {
   private readonly o: Required<ErrorReporterOptions>;
   private readonly lastSeen = new Map<string, number>();
   // The signed-in user: the operational tier's one stable identifier
-  // (go-privacy/README.md §1), set on sign-in and cleared on sign-out.
+  // (go-server-kit/privacy/README.md §1), set on sign-in and cleared on sign-out.
   private userId: string | undefined;
   private windowStart = 0;
   private inWindow = 0;

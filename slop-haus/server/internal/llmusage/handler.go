@@ -9,7 +9,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	usagelib "github.com/lowaa/slop-factory/go-llm-usage"
+	usagelib "github.com/lowaa/go-server-kit/llmusage"
 
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/harness"
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/wireschema"

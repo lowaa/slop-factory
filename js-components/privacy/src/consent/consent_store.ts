@@ -175,7 +175,7 @@ export class ConsentStore {
     // anonymous cookie is last-write-wins in the browser, so two PUTs in
     // flight could leave the older choice's Set-Cookie last. A browser
     // without Web Locks keeps only the in-tab ordering: the residual risk
-    // go-privacy/README.md §5 accepts, and signed-in decisions are protected
+    // go-server-kit/privacy/README.md §5 accepts, and signed-in decisions are protected
     // by the server's stale-write check regardless.
     const queued = this.writes.then(
       () => (this.locks ? this.locks.request(this.name, run) : run()),

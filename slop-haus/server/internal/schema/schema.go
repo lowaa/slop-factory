@@ -1,5 +1,5 @@
 // Package schema embeds slop-haus's own database migrations, so the module
-// is self-contained -- go-db's migration helpers take the source as an
+// is self-contained -- go-server-kit/db's migration helpers take the source as an
 // fs.FS rather than embedding one themselves.
 package schema
 

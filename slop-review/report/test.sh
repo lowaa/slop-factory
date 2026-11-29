@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Runs the run-report contract's tests: plain Go, no Docker or network. It
-# builds in the repo's root go.work, since it depends on go-llm-usage.
+# Runs the run-report contract's tests: plain Go, no Docker. It builds in
+# the repo's root go.work, like every module here.
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")"

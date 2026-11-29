@@ -28,8 +28,8 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/lowaa/slop-factory/go-auth/auth"
-	"github.com/lowaa/slop-factory/go-auth/ratelimit"
+	"github.com/lowaa/go-server-kit/auth/auth"
+	"github.com/lowaa/go-server-kit/auth/ratelimit"
 
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/agent"
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/authn"

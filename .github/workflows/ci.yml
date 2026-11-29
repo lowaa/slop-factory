@@ -46,10 +46,10 @@ jobs:
       - id: affected
         env:
           PROJECTS: dev-tools dev-tools/mutation dev-tools/quality js-components slop-bot slop-review slop-review/report
-          GO_LIBRARIES: artifact-store go-auth go-clock go-db go-llm-usage go-privacy go-settings go-web ticketing
-          # The Go libraries whose tests need no database (go-db, go-privacy
-          # and go-settings run Postgres in Docker, which macOS runners lack).
-          MACOS_GO_LIBRARIES: artifact-store go-auth go-clock go-llm-usage go-web ticketing
+          GO_LIBRARIES: artifact-store ticketing
+          # The Go libraries whose tests need no database: macOS runners have
+          # no Docker to run Postgres in.
+          MACOS_GO_LIBRARIES: artifact-store ticketing
         run: |
           affected() { dev-tools/ci/affected.sh --merge --json "$@"; }
           read -ra projects <<< "${PROJECTS}"
@@ -76,8 +76,6 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           go: "true"
-          # go-db's test.sh also runs ruff over its e2e suite.
-          uv: ${{ matrix.lib == 'go-db' }}
       - run: ${{ matrix.lib }}/test.sh
 
   # The repo-wide linters (knip, jscpd, shellcheck, shfmt): what

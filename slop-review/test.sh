@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs the reviewer's Go tests and lint (what CI runs). Plain Go with no
 # Docker: it builds in the repo's root go.work, because it depends
-# on slop-review/report and go-llm-usage, which are not tagged releases.
+# on slop-review/report, which is not a tagged release.
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")"

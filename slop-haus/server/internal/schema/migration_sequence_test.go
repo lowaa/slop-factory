@@ -5,7 +5,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/lowaa/slop-factory/go-db/migrations"
+	"github.com/lowaa/go-server-kit/db/migrations"
 
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/schema"
 )

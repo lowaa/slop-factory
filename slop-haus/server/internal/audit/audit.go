@@ -1,5 +1,5 @@
 // Package audit is slop-haus's set of security events, recorded by
-// go-auth/audit. slop-haus has no audit table: each event is a log line --
+// go-server-kit/auth/audit. slop-haus has no audit table: each event is a log line --
 // message "audit", with a stable action field that log queries key on --
 // and a count in slophaus_audit_events_total (see metrics), which alerts
 // key on.
@@ -8,7 +8,7 @@ package audit
 import (
 	"log/slog"
 
-	goaudit "github.com/lowaa/slop-factory/go-auth/audit"
+	goaudit "github.com/lowaa/go-server-kit/auth/audit"
 )
 
 // Action names an event. Its values are the log's action field and the
@@ -271,7 +271,7 @@ const (
 	AttachmentUploaded Action = "attachment_uploaded"
 	AttachmentDeleted  Action = "attachment_deleted"
 	// CrossOriginRefused and CSRFRefused are browser writes refused by
-	// authn.BrowserGuard; go-auth records them.
+	// authn.BrowserGuard; go-server-kit/auth records them.
 	CrossOriginRefused = goaudit.CrossOriginRefused
 	CSRFRefused        = goaudit.CSRFRefused
 )
@@ -304,7 +304,7 @@ func Actions() []string {
 }
 
 // warnings are logged at warn rather than info: each one means something
-// is wrong, not just that something happened. go-auth's own refusals
+// is wrong, not just that something happened. go-server-kit/auth's own refusals
 // (CrossOriginRefused, CSRFRefused) are warnings without being listed.
 var warnings = []Action{
 	TokenReuse,

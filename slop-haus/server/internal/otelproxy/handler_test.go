@@ -23,10 +23,10 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/lowaa/slop-factory/go-auth/clientip"
-	"github.com/lowaa/slop-factory/go-auth/ratelimit"
+	"github.com/lowaa/go-server-kit/auth/clientip"
+	"github.com/lowaa/go-server-kit/auth/ratelimit"
 
-	"github.com/lowaa/slop-factory/go-privacy/telemetry"
+	"github.com/lowaa/go-server-kit/privacy/telemetry"
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/audit"
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/authn"
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/otelproxy"

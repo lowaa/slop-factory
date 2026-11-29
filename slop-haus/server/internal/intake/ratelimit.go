@@ -5,7 +5,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/lowaa/slop-factory/go-auth/ratelimit"
+	"github.com/lowaa/go-server-kit/auth/ratelimit"
 )
 
 // Limiter decides whether a source may make another request now.

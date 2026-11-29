@@ -1,7 +1,7 @@
 // Package otelproxy is the browser's only path to the log store for the
 // frontend's own error reports (js-components/logging's OtelLogger posts
 // OTLP/JSON to /api/otel/v1/logs). The proxy itself is
-// go-privacy/otelproxy; this package is slop-haus's policy and wiring.
+// go-server-kit/privacy/otelproxy; this package is slop-haus's policy and wiring.
 //
 // The route is authn.OptionalUser, not Public, so the signed-in user is
 // there for the consent check once non-operational tiers exist.
@@ -13,9 +13,9 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/lowaa/slop-factory/go-auth/ratelimit"
-	"github.com/lowaa/slop-factory/go-privacy/otelproxy"
-	"github.com/lowaa/slop-factory/go-privacy/telemetry"
+	"github.com/lowaa/go-server-kit/auth/ratelimit"
+	"github.com/lowaa/go-server-kit/privacy/otelproxy"
+	"github.com/lowaa/go-server-kit/privacy/telemetry"
 
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/authn"
 )
@@ -70,7 +70,7 @@ func RegisterRoutes(api huma.API, h *Handler) {
 const ServiceName = "slop-haus-frontend"
 
 // OperationalAttributes are the keys an operational record may carry:
-// go-privacy/README.md's route template, error type, message and stack,
+// go-server-kit/privacy/README.md's route template, error type, message and stack,
 // build tag and user agent, and the request
 // method, status, server error code and trace id of a failed request
 // (the traceparent's random per-request id, which finds the api's logs for it). The frontend's
@@ -92,7 +92,7 @@ var OperationalAttributes = []string{
 }
 
 // NewPolicy is the proxy's policy: operational records only. A consented
-// tier (analytics) is added here, with the consent check from go-privacy,
+// tier (analytics) is added here, with the consent check from go-server-kit/privacy,
 // when slop-haus has events to send and the consent routes exist.
 func NewPolicy() (*telemetry.Policy, error) {
 	return telemetry.New(&telemetry.Config{ServiceName: ServiceName, OperationalAttributes: OperationalAttributes})

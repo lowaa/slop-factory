@@ -23,7 +23,7 @@ export function randomId(): string {
 // be grouped without identifying a person. It is made fresh per session and
 // is never derived from a user.
 //
-// Persisting it is storage that needs analytics consent (go-privacy/README.md
+// Persisting it is storage that needs analytics consent (go-server-kit/privacy/README.md
 // §8), so it is written to the session store only while the consent check
 // passes; otherwise it lives in memory only.
 export class SessionId {

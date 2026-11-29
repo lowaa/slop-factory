@@ -86,7 +86,7 @@ func TestSecretsPinnedKnownAnswers(t *testing.T) {
 	assert.False(t, s.Verify(id, 4, body, sig))
 }
 
-// Credentials stored before the hash moved to go-auth are the raw SHA-256 of
+// Credentials stored before the hash moved to go-server-kit/auth are the raw SHA-256 of
 // the token; they must keep authenticating.
 func TestTokensStoredAsRawSha256StillCheck(t *testing.T) {
 	sum := sha256.Sum256([]byte("shi_legacy"))

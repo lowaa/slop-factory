@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CSRF_HEADER, SessionClient } from "./session_client";
 
-// The wire name go-auth sets, spelled out so a rename in the client fails here.
+// The wire name go-server-kit/auth sets, spelled out so a rename in the client fails here.
 const REJECTED_HEADER = "X-Auth-Credential";
 
 function jsonResponse(status: number, body: unknown = {}): Response {

@@ -32,7 +32,7 @@ scan_project_path() {
   echo "${here#/}"
 }
 
-# scan_slug -- the project path with / as -, so go-auth and slop-haus/server
+# scan_slug -- the project path with / as -, so slop-review and slop-review/report
 # get distinct report names.
 scan_slug() {
   local p

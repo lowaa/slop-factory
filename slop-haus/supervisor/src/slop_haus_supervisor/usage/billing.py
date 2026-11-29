@@ -8,7 +8,7 @@ from typing import Any
 from slop_haus_supervisor.harness.text import as_dict
 from slop_haus_supervisor.usage.conversation import as_float, as_int
 
-# go-llm-usage's two billing modes: a subscription's cost is not money spent, a metered one's is.
+# go-server-kit/llmusage's two billing modes: a subscription's cost is not money spent, a metered one's is.
 SUBSCRIPTION = "subscription"
 METERED = "metered"
 

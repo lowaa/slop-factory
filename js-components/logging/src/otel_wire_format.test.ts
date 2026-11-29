@@ -7,7 +7,7 @@ import { OtelLogger } from "./otel_logger";
 // The other tests swap the OTLP exporter for an in-memory one, so they see
 // the SDK's records but not what it serialises. This one keeps the real
 // exporter and reads the request it makes, because the server's OTLP proxy
-// (go-privacy/otelproxy) parses that JSON and applies its privacy rules to
+// (go-server-kit/privacy/otelproxy) parses that JSON and applies its privacy rules to
 // it: an SDK upgrade that renames a field or changes how a value is encoded
 // would get past the in-memory tests and break the proxy. The transport
 // here is the SDK's node one (the environment is node); the browser's is

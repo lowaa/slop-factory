@@ -19,9 +19,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/lowaa/slop-factory/go-auth/authn/authntest"
+	"github.com/lowaa/go-server-kit/auth/authn/authntest"
 
-	kclock "github.com/lowaa/slop-factory/go-clock"
+	kclock "github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/authn"
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/db"
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/ticket"

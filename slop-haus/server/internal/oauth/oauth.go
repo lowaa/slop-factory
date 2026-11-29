@@ -30,7 +30,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/lowaa/slop-factory/go-auth/auth"
+	"github.com/lowaa/go-server-kit/auth/auth"
 )
 
 // Grant types, as registered clients and token requests name them.

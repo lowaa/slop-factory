@@ -3,7 +3,7 @@ package user
 import (
 	"net/http"
 
-	goauthn "github.com/lowaa/slop-factory/go-auth/authn"
+	goauthn "github.com/lowaa/go-server-kit/auth/authn"
 
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/authn"
 )

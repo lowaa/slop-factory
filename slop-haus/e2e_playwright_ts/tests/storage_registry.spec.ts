@@ -1,4 +1,4 @@
-// The cookie and storage registry check (go-privacy/README.md, section 9):
+// The cookie and storage registry check (go-server-kit/privacy/README.md, section 9):
 // after the main flows, every cookie, localStorage, sessionStorage and
 // IndexedDB key the browser holds must be declared in the data inventory
 // (server/privacy/inventory.yaml), and nothing declared under a purpose that

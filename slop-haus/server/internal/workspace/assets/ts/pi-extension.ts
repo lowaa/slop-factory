@@ -362,7 +362,7 @@ function resultText(result: CallToolResult): string {
 // a failure is noted once and dropped.
 
 // Programs whose first argument the server counts as a subcommand, with the
-// options that may come before it and take a value. go-llm-usage's
+// options that may come before it and take a value. go-server-kit/llmusage's
 // SubcommandPrograms; the shared fixture repeats it, and the tests keep the
 // three in step.
 const SUBCOMMAND_PROGRAMS: Record<string, string[]> = {
@@ -653,7 +653,7 @@ type CaseState = "in" | "pattern" | "body";
 // extractCommands is the program, and for a few programs the subcommand,
 // each simple command in a bash command line runs -- what a bash call is
 // reported as. Only these leave this machine: a command line can hold a
-// secret. The rules are go-llm-usage's fixtures/bash_commands.json.
+// secret. The rules are go-server-kit/llmusage's fixtures/bash_commands.json.
 export function extractCommands(line: string): string[] {
   const out: string[] = [];
   const cases: CaseState[] = []; // innermost last
@@ -832,7 +832,7 @@ export class UsageLedger {
     return this.models.size === 0;
   }
 
-  // records is the ledger in go-llm-usage's Record wire format.
+  // records is the ledger in go-server-kit/llmusage's Record wire format.
   records(): Record<string, unknown>[] {
     return [...this.models.values()].map((m) => {
       const record: Record<string, unknown> = {

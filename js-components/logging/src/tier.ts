@@ -1,5 +1,5 @@
 // The values are the ids of the consent purposes that gate them (see
-// go-privacy/README.md), so the server-side proxy can enforce the same
+// go-server-kit/privacy/README.md), so the server-side proxy can enforce the same
 // rule from the record alone.
 export type Tier = "operational" | "analytics" | "interaction_recording";
 

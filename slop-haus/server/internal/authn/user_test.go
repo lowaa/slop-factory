@@ -19,7 +19,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/db"
 )
 
-// go-auth's authn tests the middleware and the guard themselves; these
+// go-server-kit/auth's authn tests the middleware and the guard themselves; these
 // test what slop-haus configures them with: its cookie, its tenancy and
 // its markers.
 

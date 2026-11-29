@@ -2,7 +2,7 @@
 // free text: a thrown `new Error(\`bad value ${v}\`)`, a JSON.parse
 // SyntaxError quoting the input, or a server `detail` echoing a form field
 // can all carry a health value or a name. The operational tier must never
-// carry those (go-privacy/README.md §1), and no regex can tell a value from
+// carry those (go-server-kit/privacy/README.md §1), and no regex can tell a value from
 // prose, so nothing is exported on trust:
 //  - the message is exported only if it is one of the engine's own known
 //    shapes, and then as a fixed string with the variable part dropped;

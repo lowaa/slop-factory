@@ -12,7 +12,7 @@
 # origin and the Go server needs no CORS handling.
 #
 # Usage (run from the repo root, since the api build context must
-# include go-db and go-auth -- slop-haus/server depends on them via go.work,
+# include artifact-store and slop-review/report -- slop-haus/server depends on them via go.work,
 # not a tagged release; see server/Dockerfile), or just ./dev_env.sh up:
 #   POSTGRES_PASSWORD=devpassword \
 #     docker compose -f slop-haus/docker-compose-dev.yaml up --build
@@ -79,7 +79,7 @@ services:
       # context is resolved relative to this compose file's directory
       # (slop-haus/), so ".." reaches the repo root -- dockerfile is
       # then resolved relative to that context, not to this file. Needed
-      # because slop-haus/server depends on go-db and go-auth via go.work,
+      # because slop-haus/server depends on artifact-store and slop-review/report via go.work,
       # not a tagged release (see server/Dockerfile's own comment).
       context: ..
       dockerfile: slop-haus/server/Dockerfile

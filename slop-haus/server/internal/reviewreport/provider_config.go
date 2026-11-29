@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 
-	gosettings "github.com/lowaa/slop-factory/go-settings"
+	gosettings "github.com/lowaa/go-server-kit/settings"
 	"github.com/lowaa/slop-factory/slop-review/report/providerconfig"
 
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/settings"
@@ -15,7 +15,7 @@ import (
 
 // ProviderConfigSetting is the tenant setting holding the provider config
 // slop-review runs with (providerconfig.Settings, as JSON), or "" for none.
-// A string rather than jsonb: go-settings has no jsonb type yet. Owner-only:
+// A string rather than jsonb: go-server-kit/settings has no jsonb type yet. Owner-only:
 // it decides where every reviewed diff is sent.
 const ProviderConfigSetting = "slop_review.provider_config"
 

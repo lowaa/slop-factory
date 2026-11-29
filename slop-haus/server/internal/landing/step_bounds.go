@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lowaa/slop-factory/go-clock"
+	"github.com/lowaa/go-server-kit/clock"
 )
 
 // otherStepBound is how long a step that is not a wait for CI may take: a

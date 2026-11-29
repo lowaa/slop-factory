@@ -9,7 +9,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/google/uuid"
 
-	goauthn "github.com/lowaa/slop-factory/go-auth/authn"
+	goauthn "github.com/lowaa/go-server-kit/auth/authn"
 )
 
 // TenantHeader names the tenant the page making the request loaded in. The

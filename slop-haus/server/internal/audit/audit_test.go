@@ -11,8 +11,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	goaudit "github.com/lowaa/slop-factory/go-auth/audit"
-	"github.com/lowaa/slop-factory/go-auth/clientip"
+	goaudit "github.com/lowaa/go-server-kit/auth/audit"
+	"github.com/lowaa/go-server-kit/auth/clientip"
 
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/audit"
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/audit/audittest"
@@ -84,9 +84,9 @@ func TestActionsListsTheOnesAlertsUse(t *testing.T) {
 	}
 }
 
-// go-auth's own refusals are slop-haus events too, and need their series
+// go-server-kit/auth's own refusals are slop-haus events too, and need their series
 // as much as slop-haus's.
-func TestActionsListGoAuthsOwn(t *testing.T) {
+func TestActionsListTheKitsOwn(t *testing.T) {
 	for _, a := range goaudit.CoreActions() {
 		assert.Contains(t, audit.Actions(), string(a))
 	}

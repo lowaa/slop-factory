@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	usagelib "github.com/lowaa/slop-factory/go-llm-usage"
+	usagelib "github.com/lowaa/go-server-kit/llmusage"
 
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/db"
 )
@@ -17,7 +17,7 @@ import (
 // is added to the day's flagged row, so a day holds the flagged and the
 // reliable usage apart.
 //
-// The delta is the one go-llm-usage counts in its metrics: the previous
+// The delta is the one go-server-kit/llmusage counts in its metrics: the previous
 // totals are priced with today's table, and totals that shrank add nothing.
 func (s *PostgresStore) addDaily(ctx context.Context, q db.Querier, t *Transcript, previous, records []usagelib.Record) error {
 	before := make(map[usagelib.RecordKey]*usagelib.Record, len(previous))

@@ -1,7 +1,7 @@
 package authn
 
 import (
-	goauthn "github.com/lowaa/slop-factory/go-auth/authn"
+	goauthn "github.com/lowaa/go-server-kit/auth/authn"
 
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/audit"
 )
@@ -32,7 +32,7 @@ type BrowserGuard = goauthn.BrowserGuard
 func NewBrowserGuard(publicBaseURL string, validToken CSRFValidator, events *audit.Recorder) (*BrowserGuard, error) {
 	if events == nil {
 		// Checked here too: a nil *audit.Recorder is not a nil
-		// goauthn.Recorder, so go-auth's own check would miss it.
+		// goauthn.Recorder, so go-server-kit/auth's own check would miss it.
 		return goauthn.NewBrowserGuard(publicBaseURL, validToken, nil)
 	}
 	return goauthn.NewBrowserGuard(publicBaseURL, validToken, events)

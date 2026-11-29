@@ -1,7 +1,7 @@
 import type { PurposeCopy } from "@slop-factory/privacy/consent";
 
 // What the banner and preferences say for each purpose. Legal copy: a
-// placeholder until the cookie policy is reviewed (go-privacy/README.md,
+// placeholder until the cookie policy is reviewed (go-server-kit/privacy/README.md,
 // section 10). It says what is true today: slop-haus sets necessary storage
 // only, and these choices are recorded so they apply the day it doesn't.
 export const PURPOSE_COPY: Readonly<Record<string, PurposeCopy>> = {

@@ -1,4 +1,4 @@
-// What go-privacy's legaldocs routes return (legaldocs/routes.go).
+// What go-server-kit/privacy's legaldocs routes return (legaldocs/routes.go).
 
 export interface LegalDocument {
   kind: string;

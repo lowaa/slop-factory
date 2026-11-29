@@ -19,9 +19,9 @@ import (
 	"github.com/stretchr/testify/require"
 	"golang.org/x/oauth2"
 
-	"github.com/lowaa/slop-factory/go-auth/auth"
-	gologin "github.com/lowaa/slop-factory/go-auth/login"
-	"github.com/lowaa/slop-factory/go-auth/login/logintest"
+	"github.com/lowaa/go-server-kit/auth/auth"
+	gologin "github.com/lowaa/go-server-kit/auth/login"
+	"github.com/lowaa/go-server-kit/auth/login/logintest"
 
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/authn"
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/user"
@@ -40,7 +40,7 @@ const (
 	oidcSecret   = "slop-haus-secret"
 )
 
-// newFakeOIDC is go-auth's in-process OIDC provider, and a real
+// newFakeOIDC is go-server-kit/auth's in-process OIDC provider, and a real
 // OIDCAuthProvider pointed at it, discovered and ready.
 func newFakeOIDC(t *testing.T) (*logintest.Server, testProvider) {
 	t.Helper()

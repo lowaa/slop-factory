@@ -3,7 +3,7 @@ package ticket_test
 import (
 	"encoding/json"
 	"fmt"
-	clockfake "github.com/lowaa/slop-factory/go-clock"
+	clockfake "github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/jobs"
 	"log/slog"
 	"net/http"

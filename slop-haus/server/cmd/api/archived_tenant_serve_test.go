@@ -2,7 +2,7 @@ package main
 
 import (
 	"context"
-	"github.com/lowaa/slop-factory/go-auth/auth"
+	"github.com/lowaa/go-server-kit/auth/auth"
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/db/dbtest"
 	"log/slog"
 	"net/http"

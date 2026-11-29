@@ -127,7 +127,7 @@ mv -f "$tmp" '.slop-haus/hook-user-prompt.sh'
 mkdir -p '.slop-haus'
 tmp=$(mktemp '.slop-haus/usage-report.py.XXXXXX')
 cat > "$tmp" <<'SLOPHAUS_EOF'
-<<embedded .slop-haus/usage-report.py sha256=e28a1e71a70cf3c21c2948464a9c83b97c250e8bfdae08607837c716f6ee0695>>
+<<embedded .slop-haus/usage-report.py sha256=541815fcf4f1b4f317fcfe706eab8b5496f27ddc7fec31315fa87540b25cbcc8>>
 SLOPHAUS_EOF
 chmod 644 "$tmp"
 mv -f "$tmp" '.slop-haus/usage-report.py'
@@ -143,7 +143,7 @@ mv -f "$tmp" '.slop-haus/describe-session.py'
 mkdir -p '.slop-haus/pi'
 tmp=$(mktemp '.slop-haus/pi/slop-haus.ts.XXXXXX')
 cat > "$tmp" <<'SLOPHAUS_EOF'
-<<embedded .slop-haus/pi/slop-haus.ts sha256=968c657656ba016cecd898944d42131f4aad458d24da0e08b00820ef6a56f069>>
+<<embedded .slop-haus/pi/slop-haus.ts sha256=97765d22fabf92a20dd578b3a050cae19943a005c474cfa1f5393d495a819dbb>>
 SLOPHAUS_EOF
 chmod 644 "$tmp"
 mv -f "$tmp" '.slop-haus/pi/slop-haus.ts'
@@ -674,7 +674,7 @@ fi
 mkdir -p '.slop-haus'
 tmp=$(mktemp '.slop-haus/bundle-hash.XXXXXX')
 cat > "$tmp" <<'SLOPHAUS_EOF'
-<<embedded .slop-haus/bundle-hash sha256=b4a3e6383eeceaa7f63d7f4db21a6e99101ee2819fb1a7fc8aba2580472ea66a>>
+<<embedded .slop-haus/bundle-hash sha256=ced734f4ede6491e7368749e0fcfd83f4c578e450377e737a8f049c3981d1c7b>>
 SLOPHAUS_EOF
 chmod 644 "$tmp"
 mv -f "$tmp" '.slop-haus/bundle-hash'

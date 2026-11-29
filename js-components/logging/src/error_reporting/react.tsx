@@ -99,7 +99,7 @@ interface ErrorReportingProviderProps {
 }
 
 // Always on: crashes and failed requests are operational-tier records,
-// reported for every user (go-privacy/README.md §1). Wires one reporter to
+// reported for every user (go-server-kit/privacy/README.md §1). Wires one reporter to
 // the global handlers, the API client's failures and a top-level error
 // boundary.
 export function ErrorReportingProvider({

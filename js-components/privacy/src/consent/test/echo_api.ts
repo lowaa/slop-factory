@@ -23,7 +23,7 @@ export const FRESH_VISIT: ConsentState = {
 
 // A stand-in for the server, for stories only: it takes every decision as
 // given. The tests that matter for the server's rules run against the real
-// one (go-privacy/consent).
+// one (go-server-kit/privacy/consent).
 export function echoApi(initial: ConsentState): ConsentApi {
   let state = initial;
   return {

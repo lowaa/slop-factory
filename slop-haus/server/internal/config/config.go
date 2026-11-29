@@ -17,9 +17,9 @@ import (
 	"github.com/spf13/pflag"
 	"github.com/spf13/viper"
 
-	"github.com/lowaa/slop-factory/go-auth/clientip"
-	"github.com/lowaa/slop-factory/go-auth/email"
-	"github.com/lowaa/slop-factory/go-auth/login"
+	"github.com/lowaa/go-server-kit/auth/clientip"
+	"github.com/lowaa/go-server-kit/auth/email"
+	"github.com/lowaa/go-server-kit/auth/login"
 
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/change"
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/pendingaction"
@@ -219,7 +219,7 @@ type OIDCConfig struct {
 	// ProviderName is the namespace this issuer's identities are stored
 	// under. It must stay tied to one issuer for the life of the
 	// deployment -- subjects are only unique per issuer -- which cmd/api
-	// enforces at every startup (go-auth login.IssuerBindings).
+	// enforces at every startup (go-server-kit/auth login.IssuerBindings).
 	ProviderName string
 	// DisplayName names the provider on the sign-in button.
 	DisplayName string
@@ -601,7 +601,7 @@ func (c *Config) validate() error {
 			errs = append(errs, fmt.Errorf("PUBLIC_BASE_URL is plain http on %s; use https, or set ALLOW_INSECURE_HTTP for a throwaway stack", u.Hostname()))
 		}
 	}
-	// go-auth's email.New treats anything but "smtp" as "log", so a typo
+	// go-server-kit/auth's email.New treats anything but "smtp" as "log", so a typo
 	// here would quietly write every reset link to the logs instead of
 	// sending it.
 	switch c.Email.Backend {

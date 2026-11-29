@@ -19,7 +19,7 @@ deployment examples) or publishes its images on each push to main. Their
 
 | Suite | Command |
 | --- | --- |
-| Go libraries | `go-auth/test.sh` (and the same for each `go-*/` and `artifact-store/`) |
+| Go libraries | `artifact-store/test.sh`, `ticketing/test.sh` |
 | Server | `slop-haus/server/test.sh` (its own Postgres via testcontainers) |
 | Lint, before pushing: what the change touched, and the repo-wide tools | `dev-tools/lint/lint.sh --changed` |
 | Lint: static analysis, complexity, dead code (Go, TypeScript, Python) | in each suite's `test.sh`; one tool alone: `dev-tools/lint/README.md` |

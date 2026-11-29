@@ -5,10 +5,10 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	goauthn "github.com/lowaa/slop-factory/go-auth/authn"
+	goauthn "github.com/lowaa/go-server-kit/auth/authn"
 )
 
-// policy is every marker a slop-haus operation may carry: go-auth's Public,
+// policy is every marker a slop-haus operation may carry: go-server-kit/auth's Public,
 // RequireUser and OptionalUser, and slop-haus's RequireAgent and RequireAdmin.
 var policy = goauthn.NewPolicy(agentMarker, adminMarker)
 

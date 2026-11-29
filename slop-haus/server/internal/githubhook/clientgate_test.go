@@ -15,8 +15,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/lowaa/slop-factory/go-auth/clientip"
-	"github.com/lowaa/slop-factory/go-auth/ratelimit"
+	"github.com/lowaa/go-server-kit/auth/clientip"
+	"github.com/lowaa/go-server-kit/auth/ratelimit"
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/githubhook"
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/hookkit"
 )

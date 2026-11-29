@@ -6,8 +6,8 @@ from pathlib import Path
 
 from slop_haus_supervisor.usage.conversation import MODEL, PI_PROVIDER, TOOL, ConversationUsage
 
-# go-llm-usage's shared fixture, which every client's label patterns and the server's validation run.
-FIXTURE = Path(__file__).resolve().parents[4] / "go-llm-usage" / "fixtures" / "record_labels.json"
+# go-server-kit/llmusage's shared fixture, which every client's label patterns and the server's validation run.
+FIXTURE = Path(__file__).resolve().parents[4] / "testdata" / "go-server-kit" / "llmusage" / "fixtures" / "record_labels.json"
 LABELS = json.loads(FIXTURE.read_text(encoding="utf-8"))
 
 

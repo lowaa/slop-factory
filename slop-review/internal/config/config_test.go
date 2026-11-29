@@ -10,7 +10,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	llmusage "github.com/lowaa/slop-factory/go-llm-usage"
+	llmusage "github.com/lowaa/go-server-kit/llmusage"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 

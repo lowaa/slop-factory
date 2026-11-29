@@ -1,1 +1,0 @@
-migrations/lint.go gocognit lintFile

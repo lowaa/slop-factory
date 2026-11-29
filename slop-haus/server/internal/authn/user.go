@@ -7,7 +7,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	goauthn "github.com/lowaa/slop-factory/go-auth/authn"
+	goauthn "github.com/lowaa/go-server-kit/auth/authn"
 
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/db"
 )
@@ -31,7 +31,7 @@ func RequireUser() map[string]any {
 }
 
 // OptionalUser marks an operation open to anyone that uses the signed-in
-// user when there is one (see go-auth's OptionalUser, including how a
+// user when there is one (see go-server-kit/auth's OptionalUser, including how a
 // refused credential is treated).
 func OptionalUser() map[string]any {
 	return goauthn.OptionalUser()
@@ -65,7 +65,7 @@ func scopeToTenant(ctx context.Context, u *User) context.Context {
 
 // UserMiddleware enforces a signed-in user on operations marked
 // RequireUser or RequireAdmin, from the session cookie or a bearer token,
-// scoping each request to the user's tenant (see go-auth's
+// scoping each request to the user's tenant (see go-server-kit/auth's
 // UserMiddleware).
 func UserMiddleware(api huma.API, verify UserVerifier, guard *BrowserGuard, logger *slog.Logger) func(huma.Context, func(huma.Context)) {
 	return goauthn.UserMiddleware(api, &goauthn.UserMiddlewareConfig{

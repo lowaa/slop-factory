@@ -23,9 +23,9 @@ COPY js-components/ui/package.json ./js-components/ui/package.json
 RUN npm ci
 
 COPY js-components ./js-components
-# Test data a js-components test shares with a Go module; the
-# dockerignore whitelists just this file.
-COPY go-auth/login/testdata/local_redirect_cases.json ./go-auth/login/testdata/local_redirect_cases.json
+# Test data a js-components test shares with go-server-kit's auth/login (a
+# copy: testdata/go-server-kit); the dockerignore whitelists just this file.
+COPY testdata/go-server-kit/auth/login/testdata/local_redirect_cases.json ./testdata/go-server-kit/auth/login/testdata/local_redirect_cases.json
 
 # The style guard (stylelint ratchet) runs from native_test.sh unit.
 COPY stylelint.config.mjs ./stylelint.config.mjs

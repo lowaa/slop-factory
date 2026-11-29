@@ -20,7 +20,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	llmusage "github.com/lowaa/slop-factory/go-llm-usage"
+	llmusage "github.com/lowaa/go-server-kit/llmusage"
 )
 
 // SchemaVersion is bumped on any change a server must know about to read a
@@ -39,7 +39,7 @@ import (
 // and that it fell back to another provider (Fallback). Likewise sent only
 // by a run that has one of these; see MinSchemaVersion.
 // v5: a session can carry its LLM usage (Session.BillingMode and the fields
-// beside it), in go-llm-usage's Record terms -- which changes what
+// beside it), in go-server-kit/llmusage's Record terms -- which changes what
 // input_tokens means: from v5 it excludes cache_read_tokens, where before
 // it was the whole prompt (no earlier version reports cached tokens, so a
 // stored input_tokens means the same either way). Sent only by a session
@@ -263,7 +263,7 @@ type Session struct {
 	DurationMilli int64    `json:"duration_ms"`
 
 	// The session's LLM usage (v5), present exactly when BillingMode is
-	// set, and named as go-llm-usage's Record names it: InputTokens above
+	// set, and named as go-server-kit/llmusage's Record names it: InputTokens above
 	// then excludes CacheReadTokens, and ReasoningTokens is part of
 	// OutputTokens, never in addition to it. See Usage. Cache writes have
 	// no field of their own: the OpenAI models slop-review runs on report
@@ -291,7 +291,7 @@ func (s *Session) HasUsage() bool {
 		s.ReportedCostMicros != nil || len(s.Tools) > 0
 }
 
-// Usage returns the session's LLM usage as a go-llm-usage Record, for r,
+// Usage returns the session's LLM usage as a go-server-kit/llmusage Record, for r,
 // the run it belongs to -- nil when the session has none (one sent before
 // v5). The provider and model are the session's, or the run's when the
 // session doesn't name its own (see Provider). The record covers the run's
@@ -500,7 +500,7 @@ func (r *Run) Validate() error {
 			add("sessions[%d]: provider or model is longer than %d bytes", i, maxShortString)
 		}
 		if u := s.Usage(r); u != nil {
-			// go-llm-usage's own limits, so what the server prices and
+			// go-server-kit/llmusage's own limits, so what the server prices and
 			// counts is exactly what it would accept from any other app.
 			if err := u.Validate(); err != nil {
 				add("sessions[%d]: usage: %v", i, err)
