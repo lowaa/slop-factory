@@ -308,9 +308,10 @@ func (r *runner) setStateIf(ctx context.Context, ok func(state.AgentState) bool,
 	// An idle or parked agent may not move again for a long time, and a
 	// restart meanwhile would start it from the stale record: the actor
 	// writes it again until it goes. One whose actor has stopped (an ended
-	// agent's last move) is written again here, once it is announced, a
-	// bounded number of times.
-	offActor = err != nil && !r.post(&agentEvent{kind: evRecordFailed})
+	// agent's last move, after its conversation has exited and its actor
+	// with it) is written again here, once it is announced, a bounded
+	// number of times.
+	offActor = err != nil && (r.hasExited() || !r.post(&agentEvent{kind: evRecordFailed}))
 	r.m.event(ctx, EventState, r.id, r.ticket, &api.StatePayload{From: string(from), To: string(to), Reason: reason})
 	if to.Ends() {
 		r.m.retain(ctx, r.id)
@@ -343,8 +344,12 @@ func (r *runner) rewriteOffActor(ctx context.Context) {
 	backoff := time.Duration(0)
 	for range rewriteTries {
 		backoff = min(max(2*backoff, rewriteFirst), rewriteMax)
+		wait := r.m.opts.Clock.After(backoff)
+		if f := r.m.rewriteWaiting.Load(); f != nil {
+			(*f)(r.id)
+		}
 		select {
-		case <-r.m.opts.Clock.After(backoff):
+		case <-wait:
 		case <-r.m.stop:
 			r.flushRecord(ctx)
 			return
@@ -352,6 +357,16 @@ func (r *runner) rewriteOffActor(ctx context.Context) {
 		if r.flushRecord(ctx) {
 			return
 		}
+	}
+}
+
+// hasExited reports whether the conversation's events have ended.
+func (r *runner) hasExited() bool {
+	select {
+	case <-r.exited:
+		return true
+	default:
+		return false
 	}
 }
 

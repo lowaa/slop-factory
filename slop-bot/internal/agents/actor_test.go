@@ -125,8 +125,7 @@ func TestTheDrainWritesAFailedStateRecord(t *testing.T) {
 
 // An ended agent's last state write that fails is written again though
 // its actor has stopped: a restart going by the stale record would resume
-// an agent whose ticket is done. The daemon stopping, it is tried once
-// more as the drain waits for it.
+// an agent whose ticket is done.
 func TestAFailedFinalStateRecordIsWrittenAgain(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "agents: {stall_after: 0s}\n")
@@ -134,13 +133,20 @@ func TestAFailedFinalStateRecordIsWrittenAgain(t *testing.T) {
 	// Its ticket's move to done isn't synced, which would end the record
 	// itself: only the rewrite puts it right.
 	f.racing.lose(tk.ID)
+	waiting, rewritten := make(chan ident.AgentID, 1), make(chan ident.AgentID, 4)
+	f.mgr.OnRewriteWaiting(func(id ident.AgentID) { waiting <- id })
+	f.mgr.OnRecordRewritten(func(id ident.AgentID) { rewritten <- id })
 	f.failOn("BEFORE UPDATE OF state ON agents")
 	f.turn(s, func() { require.NoError(t, f.mgr.Done(f.ctx(), agent, "shipped")) })
-	f.await(agents.EventState, func(e *state.Event) bool { return e.Agent == agent.Agent && toState(state.StateDone)(e) })
+	select {
+	case <-waiting:
+	case <-f.ctx().Done():
+		require.FailNow(t, "the final record's rewrite never waited to try again")
+	}
 	f.dropFailure()
+	f.clock.Advance(time.Second)
 
-	require.NoError(t, f.mgr.Stop(f.ctx()))
-
+	f.await(agents.EventFinished, of(agent.Agent))
 	rec, err := f.state.Agents.Get(context.Background(), agent.Agent)
 	require.NoError(t, err)
 	assert.Equal(t, state.StateDone, rec.State)

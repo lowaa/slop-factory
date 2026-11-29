@@ -113,3 +113,7 @@ func (m *Manager) OnRecordRewritten(f func(ident.AgentID)) { m.rewritten.Store(&
 
 // SlotSchedulerStopped reports whether the slotScheduler refuses requests.
 func (m *Manager) SlotSchedulerStopped() bool { return !m.slots.do(func(*pool) {}) }
+
+// OnRewriteWaiting makes f run whenever a failed record's rewrite, off its
+// stopped actor, has armed its backoff.
+func (m *Manager) OnRewriteWaiting(f func(ident.AgentID)) { m.rewriteWaiting.Store(&f) }
