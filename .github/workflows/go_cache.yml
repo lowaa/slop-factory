@@ -1,0 +1,61 @@
+name: go-cache
+
+# The only writer of the Go caches that .github/actions/setup restores
+# (build and module caches, and the lint tools go.sh builds). Pull requests
+# only restore, so they can't evict main's entries (the repo cache limit is
+# 10 GB) and nothing a PR builds can reach a later run. One job builds every
+# workspace module, tests included, so the entry holds what any job needs.
+# The key follows go.sum and the Go version, so this builds only when they
+# change; between those the restored entry stays a little stale, which costs
+# the repo's own packages a recompile, not the dependencies.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: go-cache-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  warm:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: setup
+        uses: ./.github/actions/setup
+        with:
+          go: "true"
+      # -exec true compiles every test binary without running one (a TestMain
+      # would need Docker).
+      - if: steps.setup.outputs.go-cache-hit != 'true'
+        shell: bash
+        run: |
+          go work edit -json | jq -r '.Use[].DiskPath' | while read -r mod; do
+            (cd "${mod}" && go test -exec true ./...)
+          done
+      - if: steps.setup.outputs.go-cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: ${{ steps.setup.outputs.go-cache-key }}
+      - if: steps.setup.outputs.go-lint-hit != 'true'
+        shell: bash
+        run: dev-tools/lint/go.sh --build-tools
+      - if: steps.setup.outputs.go-lint-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/slop-factory
+          key: ${{ steps.setup.outputs.go-lint-key }}
