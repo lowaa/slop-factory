@@ -180,6 +180,29 @@ jobs:
           go: "true"
       - run: slop-bot/quality.sh
 
+  # The agent machine's exhaustive exploration (internal/agents/agentfsm):
+  # every event in every reachable configuration, with the invariants. About
+  # a minute under -race, so the default suite skips it and it runs here, on
+  # its own runner, beside the others.
+  slop-bot-explore:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.projects), 'slop-bot')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          go: "true"
+      # go test alone: the slop-bot job runs test.sh's linters.
+      - run: go test -race -count=1 ./internal/agents/agentfsm
+        working-directory: slop-bot
+        env:
+          SLOP_BOT_EXPLORE: "1"
+          GORACE: atexit_sleep_ms=0
+
   # slop-bot's tier 1 in a container with git, tmux and a second uid
   # (tier1/Dockerfile): a clean Linux, unprivileged and offline, unlike the
   # runner test.sh runs on.
@@ -405,6 +428,7 @@ jobs:
       - slop-review
       - slop-bot
       - slop-bot-quality
+      - slop-bot-explore
       - slop-bot-tier1
       - dev-tools-quality
       - dev-tools-mutation
