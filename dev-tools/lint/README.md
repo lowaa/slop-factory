@@ -39,12 +39,14 @@ the server's Go about 22s (its runner alone), and everything about 25s
 (19s with `-j 8`). The first run builds the Go tools and pulls the images,
 a few minutes.
 
-**Local = CI.** CI runs every project's `test.sh`, each of which runs that
+**Local = CI.** CI runs the `test.sh` of every project a change affects
+(`dev-tools/ci/affected.sh`: the changed projects and what depends on them,
+or every project for a change to what they share), each of which runs that
 project's runner exactly as `lint.sh` does (`lint.bats` checks that every
 line of `projects.txt` is so, and that `projects.txt` has every Go module
-and Python file), and its `lint` job runs `lint.sh --repo-only`. So CI runs
-what `lint.sh --changed` runs, and more: the projects a change did not
-touch. The other way, the repo-wide tools in every `test.sh`, would have
+and Python file), and its `lint` job runs `lint.sh --repo-only` on every
+run. So CI runs what `lint.sh --changed` runs, and more: the projects that
+depend on the changed ones. The other way, the repo-wide tools in every `test.sh`, would have
 needed the root's full `npm ci` in every job and run knip a dozen times.
 
 **oxlint's `vite-plus` peer.** oxlint lists `vite-plus` as an optional peer,

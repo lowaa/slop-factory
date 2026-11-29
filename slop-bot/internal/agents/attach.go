@@ -446,6 +446,16 @@ func (m *Manager) resumeHandedBack(ctx, startCtx context.Context, r *runner, hb 
 	if err != nil {
 		return "", err
 	}
+	// The old session must be gone before the new one starts under its
+	// name: a joined one the person quit says so (Gone) before the driver
+	// has removed it, and its exit comes once it has.
+	select {
+	case <-r.exited:
+	case <-startCtx.Done():
+		// Like a resume that failed: recovered, never left attached with
+		// no lease and nothing running it.
+		return "", m.handBackFailed(ctx, r, fmt.Errorf("its old session hasn't gone: %w", startCtx.Err()))
+	}
 	s, err := m.startConversation(startCtx, a)
 	if err != nil {
 		return "", m.handBackFailed(ctx, r, err)

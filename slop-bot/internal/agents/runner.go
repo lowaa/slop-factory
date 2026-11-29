@@ -424,6 +424,12 @@ func (r *runner) exitedWith(ctx context.Context, ev *harness.Event) {
 		r.m.event(ctx, EventJoinedExit, r.id, r.ticket, &api.JoinedExitPayload{Exit: ev.ExitCode})
 		return
 	}
+	// A runner already let go of (a hand-back that gave up waiting for this
+	// exit recovered the agent itself) has nothing more to do: forgetting
+	// the agent by its id now would drop the runner that replaced it.
+	if cur, ok := r.m.runner(r.id); !ok || cur != r {
+		return
+	}
 	to := state.StateExited
 	if ev.ExitCode != 0 {
 		to = state.StateCrashed
