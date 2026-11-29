@@ -121,6 +121,14 @@ type Manager struct {
 	// hold a write.
 	queue slotQueueStore
 
+	// The components an agent's effects run on (see wire): what the agent
+	// machine will hand its work to, one effect each.
+	handOver *handOver
+	deliver  *deliverer
+	recovery *recovery
+	sweep    *sweeper
+	verbs    *agentVerbs
+
 	// slots owns the pool: runners, slot queue, parked agents, starts in
 	// flight, streams and the drain's phase (pool.go).
 	slots *slotScheduler
@@ -192,11 +200,29 @@ func newManager(opts *Options) *Manager {
 		stopped:    make(chan struct{}),
 		exited:     make(chan struct{}),
 	}
-	if opts.State != nil {
-		m.states, m.queue = opts.State.Agents, opts.State.Queue
-	}
 	m.slots = newSlotScheduler(m)
+	m.wire()
 	return m
+}
+
+// wire builds the components over opts' stores. A manager made without a
+// state.db (a test of the scheduling rules alone) gets components with no
+// stores, which only what touches a store would find; a test that gives it
+// one later wires it again.
+func (m *Manager) wire() {
+	var (
+		agents   *state.Agents
+		messages *state.Messages
+	)
+	if st := m.opts.State; st != nil {
+		m.states, m.queue = st.Agents, st.Queue
+		agents, messages = st.Agents, st.Messages
+	}
+	m.handOver = m.newHandOver(agents)
+	m.deliver = m.newDeliverer(messages, agents)
+	m.recovery = m.newRecovery(agents)
+	m.sweep = m.newSweeper(agents, messages)
+	m.verbs = m.newAgentVerbs(agents, messages)
 }
 
 // Start resumes live agents, each on its own goroutine (a parked one stays
@@ -221,8 +247,8 @@ func (m *Manager) Start(ctx context.Context) (err error) {
 	if err := m.resumeAll(ctx); err != nil {
 		return err
 	}
-	go m.schedule()                                      // #nosec G118 -- the scheduler outlives Start's ctx; Stop ends it
-	go m.sweeper(m.opts.Clock.NewTicker(m.sweepEvery())) // #nosec G118 -- like the scheduler, it runs until Stop
+	go m.schedule()                                                                  // #nosec G118 -- the scheduler outlives Start's ctx; Stop ends it
+	go m.sweep.run(m.base, m.opts.Clock.NewTicker(m.sweep.every()), m.stop, m.swept) // #nosec G118 -- like the scheduler, it runs until Stop
 	m.Kick()
 	return nil
 }

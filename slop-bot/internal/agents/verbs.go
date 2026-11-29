@@ -31,21 +31,7 @@ func (m *Manager) own(p ident.Principal) (*runner, error) {
 // Ask is `slop-bot ask`. It returns at once: the agent carries on with what
 // doesn't depend on the answer, and is waiting_user once its turn ends.
 func (m *Manager) Ask(ctx context.Context, p ident.Principal, question string, options []string, recommend string) (*state.Ask, error) {
-	r, err := m.own(p)
-	if err != nil {
-		return nil, err
-	}
-	ask, err := m.opts.State.Messages.Ask(ctx, &state.NewAsk{From: r.id, Question: question, Options: options, Recommendation: recommend})
-	if errors.Is(err, state.ErrEnded) {
-		// It ended after own found its runner: nothing will answer.
-		return nil, fmt.Errorf("%w: agent %s has ended", ErrNoLiveAgent, r.id)
-	}
-	if err != nil {
-		return nil, err
-	}
-	m.declare(ctx, r, declAsk, "")
-	m.event(ctx, EventAsked, r.id, r.ticket, &api.AskedPayload{Question: question})
-	return ask, nil
+	return m.verbs.ask(ctx, p, question, options, recommend)
 }
 
 // discussionHeader opens the comment Discuss leaves; DiscussionDecision
@@ -66,82 +52,18 @@ func DiscussionDecision(comments []tickets.Comment) string {
 // Discuss is `slop-bot discuss`: a risky decision for human review. The
 // ticket goes into discussion, the decision goes on it, and the agent waits.
 func (m *Manager) Discuss(ctx context.Context, p ident.Principal, decision string, options []string, recommend string) error {
-	r, err := m.own(p)
-	if err != nil {
-		return err
-	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "%s\n\n%s\n", discussionHeader, decision)
-	for i, o := range options {
-		fmt.Fprintf(&b, "\n%d. %s", i+1, o)
-	}
-	if recommend != "" {
-		fmt.Fprintf(&b, "\n\nRecommendation: %s", recommend)
-	}
-	// One write: a discussion without its decision would wait on a person
-	// who can't see what to decide.
-	st, comment := tickets.StatusDiscussion, b.String()
-	if _, err := m.opts.Tickets.Update(ctx, p, r.ticket, &tickets.TicketChange{Status: &st, Comment: &comment}); err != nil {
-		return err
-	}
-	m.declare(ctx, r, declDiscuss, "")
-	m.tellUser(ctx, r.id, fmt.Sprintf("ticket %s needs a decision: `slop-bot discussions`", r.ticket))
-	return nil
+	return m.verbs.discuss(ctx, p, decision, options, recommend)
 }
 
 // ResolveDiscussion is `slop-bot discussions resolve`, the user's answer.
 // The ticket goes back to being refined or worked, and the agent is told.
 func (m *Manager) ResolveDiscussion(ctx context.Context, p ident.Principal, ticket ident.TicketID, resolution string) error {
-	if !p.IsUser() {
-		return ErrUserOnly
-	}
-	t, err := m.opts.Tickets.Get(ctx, ticket)
-	if err != nil {
-		return err
-	}
-	if t.Status != tickets.StatusDiscussion {
-		return fmt.Errorf("%w: ticket %s is %s", ErrNotInDiscussion, ticket, t.Status)
-	}
-	// Conditional on the discussion read above, with its comment in the same
-	// write: a ticket that left the discussion meanwhile (cancelled, say)
-	// mustn't be reopened by a resolution for it.
-	back, inDiscussion, comment := tickets.StatusOpen, tickets.StatusDiscussion, "**Discussion resolved:** "+resolution
-	if _, err := m.opts.Tickets.Update(ctx, p, ticket, &tickets.TicketChange{Status: &back, IfStatus: &inDiscussion, Comment: &comment}); err != nil {
-		return err
-	}
-	a, err := m.opts.State.Agents.LiveForTicket(ctx, ticket)
-	if err != nil {
-		return nil // no agent: the ticket is open, and the scheduler will start one
-	}
-	// The user's word, but on the discussion only: it mustn't close an
-	// unrelated question the agent is waiting on.
-	_, err = m.tell(ctx, &tellReq{from: p, to: string(a.ID), text: "Your discussion is resolved: " + resolution})
-	return err
+	return m.verbs.resolveDiscussion(ctx, p, ticket, resolution)
 }
 
 // ReadyToMerge is `slop-bot ready-to-merge`, for a ticket without AutoMerge.
 func (m *Manager) ReadyToMerge(ctx context.Context, p ident.Principal, pr string) error {
-	r, err := m.own(p)
-	if err != nil {
-		return err
-	}
-	t, err := m.opts.Tickets.Get(ctx, r.ticket)
-	if err != nil {
-		return err
-	}
-	if t.AutoMerge {
-		return ErrHasAutoMerge
-	}
-	note := "Ready to merge."
-	if pr != "" {
-		note += " " + pr
-	}
-	if _, err := m.opts.Tickets.Comment(ctx, p, r.ticket, note); err != nil {
-		return err
-	}
-	m.declare(ctx, r, declMerge, "")
-	m.tellUser(ctx, r.id, fmt.Sprintf("ticket %s is ready to merge%s: `slop-bot tell %s merge` when it should", r.ticket, prSuffix(pr), r.id))
-	return nil
+	return m.verbs.readyToMerge(ctx, p, pr)
 }
 
 func prSuffix(pr string) string {
@@ -161,19 +83,7 @@ var ErrCantFinish = errors.New("agents: the ticket can't be marked done")
 // couldn't get there: one in discussion (the user resolves that first), or
 // one whose work hasn't started and is blocked.
 func (m *Manager) Done(ctx context.Context, p ident.Principal, summary string) error {
-	r, err := m.own(p)
-	if err != nil {
-		return err
-	}
-	t, err := m.opts.Tickets.Get(ctx, r.ticket)
-	if err != nil {
-		return err
-	}
-	if err := canFinish(t); err != nil {
-		return err
-	}
-	m.declare(ctx, r, declDone, summary)
-	return nil
+	return m.verbs.done(ctx, p, summary)
 }
 
 func canFinish(t *tickets.Ticket) error {
@@ -193,11 +103,168 @@ func canFinish(t *tickets.Ticket) error {
 
 // SetNote is `slop-bot status set`, the agent's progress note.
 func (m *Manager) SetNote(ctx context.Context, p ident.Principal, note string) error {
-	r, err := m.own(p)
+	return m.verbs.setNote(ctx, p, note)
+}
+
+// agentVerbs is what the agent verbs (`slop-bot ask`, `done` and the rest)
+// do for the calling agent. Each verb's effect on how the agent's turn
+// settles is one declaration it posts (declare), which is the future agent
+// machine's Declare{Decl, Summary} event. Their other writes are the
+// verb's own record (the ask, the ticket's comment and status, the
+// progress note), none of which is the agent's state.
+type agentVerbs struct {
+	tickets  verbTickets
+	messages askStore
+	agents   verbAgents
+	own      func(p ident.Principal) (*runner, error)
+	declare  func(ctx context.Context, r *runner, d declared, summary string)
+	tellUser func(ctx context.Context, from ident.AgentID, body string)
+	event    func(ctx context.Context, typ string, agent ident.AgentID, ticket ident.TicketID, payload any)
+	tell     func(ctx context.Context, req *tellReq) (*state.Message, error)
+}
+
+// verbTickets is the ticketing system's calls the verbs make
+// (tickets.TicketingSystem).
+type verbTickets interface {
+	Get(ctx context.Context, id ident.TicketID) (*tickets.Ticket, error)
+	Update(ctx context.Context, by ident.Principal, id ident.TicketID, change *tickets.TicketChange) (*tickets.Ticket, error)
+	Comment(ctx context.Context, by ident.Principal, id ident.TicketID, body string) (*tickets.Comment, error)
+}
+
+// askStore queues an agent's question (state.Messages).
+type askStore interface {
+	Ask(ctx context.Context, n *state.NewAsk) (*state.Ask, error)
+}
+
+// verbAgents is the agent state the verbs touch (state.Agents).
+type verbAgents interface {
+	SetProgressNote(ctx context.Context, id ident.AgentID, note string) error
+	LiveForTicket(ctx context.Context, ticket ident.TicketID) (*state.Agent, error)
+}
+
+func (m *Manager) newAgentVerbs(agents *state.Agents, messages *state.Messages) *agentVerbs {
+	return &agentVerbs{
+		tickets: m.opts.Tickets, messages: messages, agents: agents,
+		own: m.own, declare: m.declare, tellUser: m.tellUser, event: m.event, tell: m.tell,
+	}
+}
+
+func (v *agentVerbs) ask(ctx context.Context, p ident.Principal, question string, options []string, recommend string) (*state.Ask, error) {
+	r, err := v.own(p)
+	if err != nil {
+		return nil, err
+	}
+	ask, err := v.messages.Ask(ctx, &state.NewAsk{From: r.id, Question: question, Options: options, Recommendation: recommend})
+	if errors.Is(err, state.ErrEnded) {
+		// It ended after own found its runner: nothing will answer.
+		return nil, fmt.Errorf("%w: agent %s has ended", ErrNoLiveAgent, r.id)
+	}
+	if err != nil {
+		return nil, err
+	}
+	v.declare(ctx, r, declAsk, "")
+	v.event(ctx, EventAsked, r.id, r.ticket, &api.AskedPayload{Question: question})
+	return ask, nil
+}
+
+func (v *agentVerbs) discuss(ctx context.Context, p ident.Principal, decision string, options []string, recommend string) error {
+	r, err := v.own(p)
 	if err != nil {
 		return err
 	}
-	return m.opts.State.Agents.SetProgressNote(ctx, r.id, note)
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s\n\n%s\n", discussionHeader, decision)
+	for i, o := range options {
+		fmt.Fprintf(&b, "\n%d. %s", i+1, o)
+	}
+	if recommend != "" {
+		fmt.Fprintf(&b, "\n\nRecommendation: %s", recommend)
+	}
+	// One write: a discussion without its decision would wait on a person
+	// who can't see what to decide.
+	st, comment := tickets.StatusDiscussion, b.String()
+	if _, err := v.tickets.Update(ctx, p, r.ticket, &tickets.TicketChange{Status: &st, Comment: &comment}); err != nil {
+		return err
+	}
+	v.declare(ctx, r, declDiscuss, "")
+	v.tellUser(ctx, r.id, fmt.Sprintf("ticket %s needs a decision: `slop-bot discussions`", r.ticket))
+	return nil
+}
+
+func (v *agentVerbs) resolveDiscussion(ctx context.Context, p ident.Principal, ticket ident.TicketID, resolution string) error {
+	if !p.IsUser() {
+		return ErrUserOnly
+	}
+	t, err := v.tickets.Get(ctx, ticket)
+	if err != nil {
+		return err
+	}
+	if t.Status != tickets.StatusDiscussion {
+		return fmt.Errorf("%w: ticket %s is %s", ErrNotInDiscussion, ticket, t.Status)
+	}
+	// Conditional on the discussion read above, with its comment in the same
+	// write: a ticket that left the discussion meanwhile (cancelled, say)
+	// mustn't be reopened by a resolution for it.
+	back, inDiscussion, comment := tickets.StatusOpen, tickets.StatusDiscussion, "**Discussion resolved:** "+resolution
+	if _, err := v.tickets.Update(ctx, p, ticket, &tickets.TicketChange{Status: &back, IfStatus: &inDiscussion, Comment: &comment}); err != nil {
+		return err
+	}
+	a, err := v.agents.LiveForTicket(ctx, ticket)
+	if err != nil {
+		return nil // no agent: the ticket is open, and the scheduler will start one
+	}
+	// The user's word, but on the discussion only: it mustn't close an
+	// unrelated question the agent is waiting on.
+	_, err = v.tell(ctx, &tellReq{from: p, to: string(a.ID), text: "Your discussion is resolved: " + resolution})
+	return err
+}
+
+func (v *agentVerbs) readyToMerge(ctx context.Context, p ident.Principal, pr string) error {
+	r, err := v.own(p)
+	if err != nil {
+		return err
+	}
+	t, err := v.tickets.Get(ctx, r.ticket)
+	if err != nil {
+		return err
+	}
+	if t.AutoMerge {
+		return ErrHasAutoMerge
+	}
+	note := "Ready to merge."
+	if pr != "" {
+		note += " " + pr
+	}
+	if _, err := v.tickets.Comment(ctx, p, r.ticket, note); err != nil {
+		return err
+	}
+	v.declare(ctx, r, declMerge, "")
+	v.tellUser(ctx, r.id, fmt.Sprintf("ticket %s is ready to merge%s: `slop-bot tell %s merge` when it should", r.ticket, prSuffix(pr), r.id))
+	return nil
+}
+
+func (v *agentVerbs) done(ctx context.Context, p ident.Principal, summary string) error {
+	r, err := v.own(p)
+	if err != nil {
+		return err
+	}
+	t, err := v.tickets.Get(ctx, r.ticket)
+	if err != nil {
+		return err
+	}
+	if err := canFinish(t); err != nil {
+		return err
+	}
+	v.declare(ctx, r, declDone, summary)
+	return nil
+}
+
+func (v *agentVerbs) setNote(ctx context.Context, p ident.Principal, note string) error {
+	r, err := v.own(p)
+	if err != nil {
+		return err
+	}
+	return v.agents.SetProgressNote(ctx, r.id, note)
 }
 
 // finish ends an agent whose ticket is done: the ticket is walked on to
