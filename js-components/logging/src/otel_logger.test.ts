@@ -486,7 +486,9 @@ describe("OtelLogger", () => {
 
       expect(records[0].attributes["http.route"]).toBe("/results/:id");
       expect(records[0].attributes).not.toHaveProperty("url");
-      expect(JSON.stringify(records[0].attributes)).not.toMatch(/token|123/);
+      // Matched as URL pieces, never bare hex: the record also carries a
+      // random hex session id, which contains "123" about one run in 140.
+      expect(JSON.stringify(records[0].attributes)).not.toMatch(/token|\/123|\?|#/);
     });
 
     it("exports a URL attribute only when its key is allowlisted", async () => {
