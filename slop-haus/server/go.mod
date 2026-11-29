@@ -7,7 +7,7 @@ require (
 	github.com/golang-jwt/jwt/v5 v5.3.1
 	github.com/google/uuid v1.6.0
 	github.com/jackc/pgx/v5 v5.13.0
-	github.com/lowaa/go-server-kit v0.1.0
+	github.com/lowaa/go-server-kit v0.2.0
 	github.com/lowaa/slop-factory/artifact-store v0.0.0-20261118121736-c1a6832892a8
 	github.com/lowaa/slop-factory/slop-review/report v0.0.0-20261118121736-c1a6832892a8
 	github.com/moby/moby/api v1.57.0

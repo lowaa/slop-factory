@@ -4,7 +4,7 @@ go 1.27.4
 
 require (
 	github.com/google/uuid v1.6.0
-	github.com/lowaa/go-server-kit v0.1.0
+	github.com/lowaa/go-server-kit v0.2.0
 	github.com/lowaa/slop-factory/slop-review/report v0.0.0-20261118092800-d0d2e684048f
 	github.com/openai/openai-go/v3 v3.99.0
 	github.com/spf13/pflag v1.1.0
