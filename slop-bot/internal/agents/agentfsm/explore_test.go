@@ -91,15 +91,15 @@ var (
 
 // exploreEnv turns the shared exploration on. It takes about a minute under
 // -race, so the default suite skips it and CI runs it as its own job
-// (slop-bot-explore), as does the mutation run, whose agentfsm score rests
-// on it.
+// (slop-bot-explore), as does the mutation run (mutation_baseline/env),
+// whose agentfsm score rests on it.
 const exploreEnv = "SLOP_BOT_EXPLORE"
 
 // explored is the shared exploration's result, run once for all the tests
 // that read it.
 func explored(t testing.TB) *run {
 	t.Helper()
-	if os.Getenv(exploreEnv) == "" {
+	if os.Getenv(exploreEnv) != "1" {
 		t.Skip("the exhaustive exploration runs only with " + exploreEnv + "=1")
 	}
 	runOnce.Do(func() {
