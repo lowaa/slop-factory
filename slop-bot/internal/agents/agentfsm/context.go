@@ -88,8 +88,13 @@ type agentCtx struct {
 	Since time.Time
 	// Holder is who is attaching or attached.
 	Holder string
+	// HandBackWhy is why an attach is being handed back, kept until the
+	// hand-back's record goes out.
+	HandBackWhy string
 	// NoResume is an attach releasing the agent to the person.
 	NoResume bool
+	// AttachNow is an attach that interrupted the turn, for its record.
+	AttachNow bool
 	// AttachAbandoned is an attach whose caller gave up while the
 	// conversation was still stopping.
 	AttachAbandoned bool
@@ -111,8 +116,8 @@ type agentCtx struct {
 	// Resuming is a ResumeConv whose outcome hasn't come: only then is a
 	// Resumed or ResumeFailed for the conversation's generation its own.
 	Resuming bool
-	// EndDone is an end under way that ends in done, not released.
-	EndDone bool
+	// EndReason is why an end under way ends the agent, for its record.
+	EndReason string
 	// HandBack is a hand-back waiting on its finish: if the finish fails
 	// it carries on as a hand-back.
 	HandBack *HandBack

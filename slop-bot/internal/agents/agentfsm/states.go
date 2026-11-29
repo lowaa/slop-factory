@@ -41,8 +41,6 @@ const (
 	Ended
 	Released
 	Done
-	// EndChoice picks Done or Released by why the agent ended.
-	EndChoice
 
 	Lifecycle
 	// Overridable is every Lifecycle state a drain overtakes.
@@ -68,7 +66,7 @@ var stateNames = [...]string{
 	Refining: "Refining", Working: "Working", BusyChoice: "BusyChoice", Between: "Between", Idle: "Idle",
 	WaitingUser: "WaitingUser", Discussion: "Discussion", WaitingMerge: "WaitingMerge", Stalled: "Stalled",
 	Attached: "Attached", Dead: "Dead", Exited: "Exited", Crashed: "Crashed", Ended: "Ended",
-	Released: "Released", Done: "Done", EndChoice: "EndChoice", Lifecycle: "Lifecycle",
+	Released: "Released", Done: "Done", Lifecycle: "Lifecycle",
 	Overridable: "Overridable", LifeLive: "LifeLive", Attaching: "Attaching", Finishing: "Finishing",
 	Parking: "Parking", Parked: "Parked", Draining: "Draining", Ending: "Ending", Turn: "Turn",
 	NoTurn: "NoTurn", Turning: "Turning", Settling: "Settling",

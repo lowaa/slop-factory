@@ -39,7 +39,7 @@ func TestTurns(t *testing.T) {
 			ev:    func(r *harnessRun) Event { return TurnStarted{Conv: r.conv()} },
 			leaf:  Working, turn: Turning, reason: []string{"turn started", "turn started"},
 		},
-		// internal/agents' TestATurnInADiscussionIsRefining
+		// The work itself waits for the person's decision.
 		"a turn on a ticket in discussion is refining": {
 			setup: func(t testing.TB) *harnessRun {
 				return restored(t, withConv(newCtx()), Discussion)
@@ -57,7 +57,7 @@ func TestTurns(t *testing.T) {
 			ev:    func(r *harnessRun) Event { return TurnStarted{Conv: r.conv()} },
 			leaf:  Attached, turn: Turning, reason: []string{"turn started"},
 		},
-		// internal/agents' TestAStalledAgentShowingLifeIsWorkingAgain
+		// Shown stalled, it would stay so for the rest of a turn going fine.
 		"a stalled agent showing life is busy again": {
 			setup: func(t testing.TB) *harnessRun {
 				r := working(t)
@@ -138,8 +138,8 @@ func joined(t testing.TB) *harnessRun {
 	return r
 }
 
-// The settle order is runner.turnEnded's and settle's today. Each case has the facts of every later branch too, so
-// a branch tried too late is caught.
+// The settle tries its branches in priority order. Each case has the facts
+// of every later branch too, so a branch tried too late is caught.
 func TestSettleTriesItsBranchesInOrder(t *testing.T) {
 	t.Parallel()
 	all := Settle{SettleFacts{When: now(), Pending: true, OpenAsks: true, Discussion: true, Blockers: true,
@@ -261,7 +261,7 @@ func TestADoneDeclaredFinishesTheAgent(t *testing.T) {
 	effects = r.fire(HarnessExited{Conv: r.conv()})
 	assert.Equal(t, Done, r.leaf())
 	assert.Contains(t, effects, Effect(Cleanup{}))
-	assert.Contains(t, effects, Effect(Record{Type: api.EventFinished}))
+	assert.Contains(t, effects, Effect(Record{Type: api.EventFinished, Why: EndFinished}))
 }
 
 func TestADoneThatFailsCarriesOn(t *testing.T) {
@@ -341,7 +341,7 @@ func TestExits(t *testing.T) {
 			r := working(t)
 			r.fire(End{When: now(), Forced: true})
 			return r
-		}, leaf: Released, reason: []string{"ended", "conversation gone"}, effect: Cleanup{}},
+		}, leaf: Done, reason: []string{"ended", "conversation gone"}, effect: Cleanup{}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -672,7 +672,7 @@ func TestNothingResumesIntoADrain(t *testing.T) {
 	r.fire(ResumeFailed{When: now(), Gen: r.gen(GenConv)})
 	assert.False(t, convUp(r.m.Context()))
 	r.fire(End{When: now()})
-	assert.Equal(t, Released, r.leaf())
+	assert.Equal(t, Done, r.leaf())
 }
 
 // A delivery's outcome that lands after its conversation exited is stale:
@@ -885,19 +885,18 @@ func TestEnds(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
 		setup  func(t testing.TB) *harnessRun
-		done   bool
 		leaf   State
 		effect Effect
 	}{
-		"a running agent is stopped first": {setup: working, done: true, leaf: Working, effect: StopConv{Force: true}},
-		"a dead one ends at once":          {setup: func(t testing.TB) *harnessRun { return restored(t, newCtx(), Exited) }, done: true, leaf: Done, effect: Cleanup{}},
-		"a parked one ends at once":        {setup: parkedRun, leaf: Released, effect: Record{Type: api.EventReleased}},
-		"a handed-over one ends at once":   {setup: handedOverRun, done: true, leaf: Done, effect: Record{Type: api.EventFinished}},
+		"a running agent is stopped first": {setup: working, leaf: Working, effect: StopConv{Force: true}},
+		"a dead one ends at once":          {setup: func(t testing.TB) *harnessRun { return restored(t, newCtx(), Exited) }, leaf: Done, effect: Cleanup{}},
+		"a parked one ends at once":        {setup: parkedRun, leaf: Done, effect: Record{Type: api.EventFinished, Why: EndCancelled}},
+		"a handed-over one ends at once":   {setup: handedOverRun, leaf: Done, effect: Record{Type: api.EventFinished, Why: EndCancelled}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			r := c.setup(t)
-			effects := r.fire(End{When: now(), Forced: true, Done: c.done})
+			effects := r.fire(End{When: now(), Forced: true, Reason: EndCancelled})
 			assert.True(t, r.m.Is(Ending))
 			assert.Equal(t, c.leaf, r.leaf())
 			assert.Contains(t, effects, Effect(RevokeMerge{}))

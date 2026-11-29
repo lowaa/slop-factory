@@ -24,7 +24,7 @@ func staticEvents() []Event {
 		HandBack{When: w, Call: 2, Holder: seedHolder, OpenAsks: true, Refining: true}, HandBack{When: w, Call: 3, Holder: "someone else"},
 		BlockersChanged{When: w, Any: true},
 		Wake{When: w}, SlotServed{When: w}, ParkChosen{When: w},
-		DrainBegun{When: w}, End{When: w, Done: true}, End{When: w, Forced: true},
+		DrainBegun{When: w}, End{When: w, Reason: EndMarkedDone}, End{When: w, Forced: true, Reason: EndCancelled},
 		StallDue{When: w},
 	}
 }
@@ -150,7 +150,7 @@ func ctxKey(c *agentCtx) string {
 	var k uint
 	for i, b := range []bool{
 		c.Decl == DeclDone, c.Decl == DeclMerge, c.Decl == DeclAsk, c.Joined, c.SessionGone, c.NoResume,
-		c.AttachAbandoned, c.HandingOver, c.HoldsSlot, c.PersonIn, c.Adopted, c.Waiting, c.EndDone, c.Resuming,
+		c.AttachAbandoned, c.HandingOver, c.HoldsSlot, c.PersonIn, c.Adopted, c.Waiting, c.EndReason != "", c.Resuming,
 		c.HandBack != nil, c.Pending.Attach != 0, c.Pending.HandBack != 0, c.Holder != "",
 		c.Lease, c.Recovering, len(c.Deferred) > 0, c.Caps.MidTurnSteer,
 		c.armed(GenConv), c.armed(GenSettle), c.armed(GenAttach), c.armed(GenRedeliver), c.armed(GenRepos),

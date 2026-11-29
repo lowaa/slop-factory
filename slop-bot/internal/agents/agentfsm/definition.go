@@ -67,10 +67,6 @@ func states() []stateSpec {
 		{ID: Ended, Parent: Activity, Type: fsm.Composite, Initial: Released, Entry: []action{nothingOwed}},
 		activityLeaf(Released, Ended),
 		activityLeaf(Done, Ended),
-		{ID: EndChoice, Parent: Activity, Type: fsm.Choice, Branches: []branch{
-			{When: endsDone, To: Done},
-			{To: Released},
-		}},
 
 		{ID: Lifecycle, Parent: Agent, Type: fsm.Composite, Initial: Overridable},
 		{ID: Overridable, Parent: Lifecycle, Type: fsm.Composite, Initial: LifeLive},
@@ -151,7 +147,7 @@ func activitySettle() []transition {
 // it held and retires its generation.
 func activityExits() []transition {
 	return []transition{
-		{Name: "ended", From: Live, On: KindHarnessExited, When: exitEnds, To: EndChoice, Do: acts(endCleanup)},
+		{Name: "ended", From: Live, On: KindHarnessExited, When: exitEnds, To: Done, Do: acts(endCleanup)},
 		{Name: "attach abandoned", From: Live, On: KindHarnessExited, When: exitAbandons, To: Attached, Do: acts(handBackAbandoned)},
 		{Name: "joined exit", From: Live, On: KindHarnessExited, When: exitJoined, Type: fsm.Internal, Do: acts(joinedQuit)},
 		{Name: "exit 0", From: Live, On: KindHarnessExited, When: exitIsClean, To: Exited, Do: acts(exited)},
@@ -210,11 +206,11 @@ func activityResume() []transition {
 		// A daemon stopping leaves the hand-back to the next one, by the
 		// CLI's reconnect or the lease's expiry.
 		{Name: "not resumed: stopping", From: Attached, On: KindResumeFailed, When: resumeFailsStopping, Type: fsm.Internal, Do: acts(resumeStopped)},
-		{Name: "ended", From: Attached, On: KindResumeFailed, When: resumeFailsEnding, To: EndChoice, Do: acts(resumeEnded, endCleanup)},
+		{Name: "ended", From: Attached, On: KindResumeFailed, When: resumeFailsEnding, To: Done, Do: acts(resumeEnded, endCleanup)},
 		{From: Attached, On: KindResumeFailed, Else: true, Type: fsm.Ignore},
 		{Name: "not resumed", From: Activity, On: KindResumeFailed, When: resumeGivesUp, To: Released, Do: acts(resumeFailed)},
 		{Name: "not resumed: stopping", From: Activity, On: KindResumeFailed, When: resumeFailsStopping, Type: fsm.Internal, Do: acts(dropConv)},
-		{Name: "ended", From: Activity, On: KindResumeFailed, When: resumeFailsEnding, To: EndChoice, Do: acts(resumeEnded, endCleanup)},
+		{Name: "ended", From: Activity, On: KindResumeFailed, When: resumeFailsEnding, To: Done, Do: acts(resumeEnded, endCleanup)},
 		{From: Activity, On: KindResumeFailed, Else: true, Type: fsm.Ignore},
 		{From: Ended, On: KindResumeFailed, Type: fsm.Ignore},
 
@@ -252,14 +248,14 @@ func activityTicket() []transition {
 // activityEnd is the agent ending, and its own done.
 func activityEnd() []transition {
 	return []transition{
-		{Name: "ended", From: Live, On: KindEnd, When: hasNoConv, To: EndChoice, Do: acts(endCleanup)},
+		{Name: "ended", From: Live, On: KindEnd, When: hasNoConv, To: Done, Do: acts(endCleanup)},
 		// The conversation is stopped, and its exit ends the agent.
 		{From: Live, On: KindEnd, Else: true, Type: fsm.Ignore},
-		{Name: "ended", From: Dead, On: KindEnd, When: hasNoConv, To: EndChoice, Do: acts(endCleanup)},
+		{Name: "ended", From: Dead, On: KindEnd, When: hasNoConv, To: Done, Do: acts(endCleanup)},
 		// A resume is under way: it is stopped as it lands, and its exit
 		// ends the agent.
 		{From: Dead, On: KindEnd, Else: true, Type: fsm.Ignore},
-		{Name: "ended", From: Dead, On: KindHarnessExited, When: exitEnds, To: EndChoice, Do: acts(endCleanup)},
+		{Name: "ended", From: Dead, On: KindHarnessExited, When: exitEnds, To: Done, Do: acts(endCleanup)},
 		{Name: "finished", From: Live, On: KindFinished, Type: fsm.Internal, Do: acts(finished)},
 		{Name: "finished", From: Dead, On: KindFinished, Type: fsm.Internal, Do: acts(finished)},
 		{Name: "done didn't go through", From: Live, On: KindFinishFailed, When: inHandBack, Type: fsm.Internal, Do: acts(finishFailedHandBack)},

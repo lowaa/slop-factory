@@ -9,8 +9,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 )
 
-// The effects and events carry what their runners need (the step-3
-// components in internal/agents).
+// The effects and events carry what their runners need to do the work.
 
 // The hand-over's rotated token reaches the attach's answer, for the TUI's
 // launch command; a release to the person rotates nothing.
@@ -66,7 +65,7 @@ func TestAHandBackRecordsAChangedConversation(t *testing.T) {
 	r := handedOverRun(t)
 	r.fire(HandBack{When: now(), Call: 4})
 	effects := r.fire(Resumed{When: now(), Gen: r.gen(GenConv), ConversationWas: "old"})
-	assert.Contains(t, effects, Effect(Record{Type: api.EventHandedBack, Outcome: OutcomeResumed, ConversationWas: "old"}))
+	assert.Equal(t, []Record{{Type: api.EventHandedBack, Outcome: OutcomeResumed, ConversationWas: "old"}}, effectsOf[Record](effects))
 }
 
 // Who may be in a session belongs to its conversation: a new one starts

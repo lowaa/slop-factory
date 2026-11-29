@@ -287,13 +287,23 @@ type ParkChosen struct{ When }
 // DrainBegun is a daemon stop.
 type DrainBegun struct{ When }
 
-// End is the agent ending for good: Done when its ticket is done (by the
-// agent or a person), else released; Forced cuts its turn off.
+// End is the agent ending for good because its ticket ended (done, by the
+// agent or a person, or cancelled): it ends Done, as the ticket's work is
+// over either way, and Reason says why (it goes with the record). Forced
+// cuts its turn off. An agent slop-bot gives up on ends Released, by GiveUp
+// or a failed resume, not by an End.
 type End struct {
 	When
 	Forced bool
-	Done   bool
+	Reason string
 }
+
+// The reasons an End gives.
+const (
+	EndFinished   = "the ticket is done"
+	EndMarkedDone = "the ticket was marked done"
+	EndCancelled  = "the ticket was cancelled"
+)
 
 // SettleFacts is what LoadSettleFacts read, for the turn's end to settle on.
 type SettleFacts struct {

@@ -47,7 +47,7 @@ func TestOnlyACompletedTurnResetsRecoveries(t *testing.T) {
 }
 
 // An attach to a parked agent, or one stopping to be parked, is refused and
-// queues it to be resumed, as wakeParked does.
+// queues it to be resumed, so the person can attach once it runs.
 func TestAnAttachWhileParkedQueuesIt(t *testing.T) {
 	t.Parallel()
 	r := restored(t, withConv(newCtx()), Idle)
@@ -70,9 +70,9 @@ func TestARaisedHandBackDefersNothing(t *testing.T) {
 	assert.True(t, has[Finish](effects))
 }
 
-// internal/agents' TestAMoveIsMadeInMemoryOnlyOnceRecorded, against the
-// machine: a move whose record fails is refused, and leaves the
-// configuration and the context as they were, with no effect run.
+// A move whose record fails is refused, and leaves the configuration and
+// the context as they were, with no effect run: memory never gets ahead of
+// state.db.
 func TestAMoveWhoseRecordFailsIsNotMade(t *testing.T) {
 	t.Parallel()
 	r := working(t)

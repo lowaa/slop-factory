@@ -42,8 +42,8 @@ func TestAHandBackDuringTheHandOverKeepsTheLease(t *testing.T) {
 	assert.True(t, r.m.Context().Lease)
 }
 
-// A recovery under way when a drain begins may still give up on its agent,
-// as today: the drain starts nothing new, but doesn't stop what runs.
+// A recovery under way when a drain begins may still give up on its agent:
+// the drain starts nothing new, but doesn't stop what already runs.
 func TestAGiveUpDuringADrainReleases(t *testing.T) {
 	t.Parallel()
 	c := newCtx()
@@ -62,4 +62,24 @@ func TestAJoinCantRelease(t *testing.T) {
 	assert.Equal(t, []Effect{Reply{Call: 5, Err: ErrNoHandOver}},
 		r.fire(Attach{When: now(), Call: 5, Holder: "h", Plan: PlanJoin, NoResume: true}))
 	assert.Equal(t, Idle, r.leaf())
+}
+
+// A declared-done hand-back keeps its lease until the finish goes through.
+// If a drain lands and the finish fails, the hand-back is refused for the
+// stop and the agent stays attached, holding the lease, for the next daemon.
+func TestADrainDuringAFailedFinishKeepsTheLease(t *testing.T) {
+	t.Parallel()
+	r := working(t)
+	r.fire(Attach{When: now(), Call: 7, Holder: "cli", Plan: PlanHandOver})
+	r.fire(HarnessExited{Conv: r.conv()})
+	r.fire(HandOverReady{When: now(), Gen: r.gen(GenAttach)})
+	r.fire(Declare{When: now(), Decl: DeclDone})
+	effects := r.fire(HandBack{When: now(), Call: 4, Holder: "cli", Why: "detached"})
+	assert.Empty(t, effectsOf[ReleaseLease](effects), "not until the finish goes through")
+	r.fire(DrainBegun{When: now()})
+	effects = r.fire(FinishFailed{When: now(), Err: "no"})
+	assert.Contains(t, effects, Effect(Reply{Call: 4, Err: ErrStopping}))
+	assert.Empty(t, effectsOf[ReleaseLease](effects))
+	assert.Equal(t, Attached, r.leaf())
+	assert.True(t, r.m.Context().Lease)
 }

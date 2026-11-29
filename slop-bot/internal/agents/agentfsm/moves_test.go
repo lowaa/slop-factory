@@ -10,12 +10,11 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 )
 
-// The cases of agents' transitions_test.go and transitions_internal_test.go,
-// against the machine: every move canMove allows that the manager makes is
-// one the machine makes, and every move it refuses is one the machine never
-// makes. canMove's table is ported here as it is on main
-// (internal/agents/transitions.go), so the two can be compared until it
-// goes.
+// The recorded states' legal moves, as a table (legacyMoves), against the
+// machine: every move the table refuses the machine never makes, and every
+// move an agent needs (a turn, a settle, an attach, a hand-back, an exit, a
+// resume, an end) it makes. The table is the contract state.db's history
+// was written to, so the machine must keep inside it.
 
 var (
 	busyStates    = []state.AgentState{state.StateRefining, state.StateWorking}
@@ -87,9 +86,8 @@ func TestEveryStateHasItsMoves(t *testing.T) {
 	}
 }
 
-// The moves the manager makes, each from the states its caller can find
-// the agent in (internal/agents' TestTheMovesTheManagerMakesAreAllowed), are made by the
-// machine.
+// The moves an agent needs, each from every state it can be found in, are
+// made by the machine.
 func TestTheMovesTheManagerMakesAreMade(t *testing.T) {
 	t.Parallel()
 	made := madeMoves(t)
@@ -107,8 +105,10 @@ func TestTheMovesTheManagerMakesAreMade(t *testing.T) {
 		// A harness exiting, then resumed.
 		{join(one(state.StateStarting), busyStates, betweenStates), deadStates},
 		{deadStates, one(state.StateIdle)},
-		// The end, from wherever.
-		{join(one(state.StateStarting), one(state.StateAttached), busyStates, betweenStates, deadStates), endStates},
+		// The end, from wherever; an attached agent's is done (its ticket
+		// ended), as nothing gives up on an agent a person holds.
+		{join(one(state.StateStarting), busyStates, betweenStates, deadStates), endStates},
+		{one(state.StateAttached), one(state.StateDone)},
 	} {
 		for _, from := range m.from {
 			for _, to := range m.to {
@@ -122,8 +122,9 @@ func TestTheMovesTheManagerMakesAreMade(t *testing.T) {
 	}
 }
 
-// The moves no agent makes (internal/agents' TestTheMovesNoAgentMakes, and every other move
-// the table refuses) the machine never makes either.
+// The moves no agent makes (an ended agent moving, a start from anywhere but
+// a hand-back, a dead agent going anywhere but idle or an end), and every
+// other move the table refuses, the machine never makes.
 func TestTheMovesNoAgentMakesAreNeverMade(t *testing.T) {
 	t.Parallel()
 	made := madeMoves(t)
@@ -172,5 +173,8 @@ func TestTheMovesTheTableAllowsButNoneMakes(t *testing.T) {
 		// A joined session the person quits stays attached, and its
 		// hand-back resumes it; a handed-over one has no harness to exit.
 		"attached -> exited",
+		// Nothing gives up on an agent a person holds; its ticket's end
+		// ends it done.
+		"attached -> released",
 	}, unused)
 }

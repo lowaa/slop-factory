@@ -110,7 +110,7 @@ func consumeDecl(c *agentCtx) { c.Decl, c.Summary = DeclNone, "" }
 // overtaken.
 func endAttach(c *agentCtx) {
 	c.Gens.Disarm(GenAttach)
-	c.NoResume, c.AttachAbandoned, c.HandingOver = false, false, false
+	c.NoResume, c.AttachAbandoned, c.HandingOver, c.AttachNow = false, false, false, false
 }
 
 // leaseOf is whose lease a hand-back lets go: none for one the machine
@@ -255,22 +255,18 @@ var (
 	})
 
 	endCleanup = do("clean up", func(c *agentCtx, ev Event, o out) {
-		done := c.EndDone
+		why := c.EndReason
 		if e, ok := ev.(End); ok {
-			done = e.Done
+			why = e.Reason
 		}
 		o.Emit(Cleanup{})
-		if done {
-			record(o, api.EventFinished)
-		} else {
-			record(o, api.EventReleased)
-		}
+		o.Emit(Record{Type: api.EventFinished, Why: why})
 	})
 
-	giveUp = do("give up", func(c *agentCtx, _ Event, o out) {
+	giveUp = doOn("give up", func(c *agentCtx, ev GiveUp, o out) {
 		c.Recovering = false
 		o.Emit(Cleanup{})
-		record(o, api.EventReleased)
+		o.Emit(Record{Type: api.EventReleased, Why: ev.Why})
 	})
 
 	resume = doOn("resume the conversation", func(c *agentCtx, ev Resume, o out) {
@@ -296,7 +292,8 @@ var (
 		if e, ok := ev.(Resumed); ok {
 			was = e.ConversationWas
 		}
-		o.Emit(Record{Type: api.EventHandedBack, Outcome: OutcomeResumed, ConversationWas: was})
+		o.Emit(Record{Type: api.EventHandedBack, Why: c.HandBackWhy, Outcome: OutcomeResumed, ConversationWas: was})
+		c.HandBackWhy = ""
 		o.Emit(Notify{Notice: NoticeHandBack})
 		emitDeliver(c, o)
 		answer(c, o, &c.Pending.HandBack, OutcomeResumed, nil)
@@ -336,20 +333,21 @@ var (
 		answer(c, o, &c.Pending.HandBack, nil, ErrStopping)
 	})
 
-	resumeFailed = do("give up", func(c *agentCtx, _ Event, o out) {
+	resumeFailed = doOn("give up", func(c *agentCtx, ev ResumeFailed, o out) {
 		c.Resuming = false
 		c.Gens.Disarm(GenConv)
 		o.Emit(Cleanup{})
-		record(o, api.EventReleased)
+		o.Emit(Record{Type: api.EventReleased, Why: ev.Err})
 	})
 
 	finished = do("end done", func(c *agentCtx, ev Event, o out) {
 		if c.HandBack != nil {
+			releaseLease(c, o, leaseOf(*c.HandBack))
 			o.Emit(Record{Type: api.EventHandedBack, Why: c.HandBack.Why, Outcome: OutcomeFinished})
 		}
 		answer(c, o, &c.Pending.HandBack, OutcomeFinished, nil)
 		c.HandBack = nil
-		o.Raise(End{When: When{At: ev.at()}, Done: true})
+		o.Raise(End{When: When{At: ev.at()}, Reason: EndFinished})
 	})
 
 	finishFailed = doOn("tell the agent done failed", func(c *agentCtx, ev FinishFailed, o out) {
@@ -363,8 +361,9 @@ var (
 	finishFailedHandBack = doOn("hand back without done", func(c *agentCtx, ev FinishFailed, o out) {
 		consumeDecl(c)
 		o.Emit(Notify{Notice: NoticeDoneFailed, Detail: ev.Err})
+		// Its holder's still: a resume lets the lease go, a refusal keeps it.
 		hb := *c.HandBack
-		hb.When, hb.Raised = ev.When, true
+		hb.When = ev.When
 		// The hand-back raised again answers its call.
 		c.HandBack = nil
 		takeCall(c, &c.Pending.HandBack)
@@ -404,20 +403,20 @@ var (
 	attachJoin = doOn("join", func(c *agentCtx, ev Attach, o out) {
 		c.Holder, c.Joined, c.SessionGone, c.Lease = ev.Holder, true, false, ev.LeaseTaken
 		o.Emit(Dequeue{})
-		record(o, api.EventAttaching)
+		o.Emit(Record{Type: api.EventAttaching, Holder: ev.Holder, Now: ev.Now})
 		if ev.Now {
 			o.Emit(Interrupt{})
 		}
-		record(o, api.EventAttached)
+		o.Emit(Record{Type: api.EventAttached, Holder: ev.Holder, Now: ev.Now})
 		reply(o, ev.Call, AttachDone{Join: true}, nil)
 	})
 
 	attachBegin = doOn("stop for the attach", func(c *agentCtx, ev Attach, o out) {
-		c.Holder, c.NoResume, c.AttachAbandoned = ev.Holder, ev.NoResume, false
+		c.Holder, c.NoResume, c.AttachAbandoned, c.AttachNow = ev.Holder, ev.NoResume, false, ev.Now
 		c.Gens.Arm(GenAttach)
 		deferCall(c, o, &c.Pending.Attach, ev.Call)
 		o.Emit(Dequeue{})
-		record(o, api.EventAttaching)
+		o.Emit(Record{Type: api.EventAttaching, Holder: ev.Holder, Now: ev.Now})
 		if ev.Now {
 			o.Emit(Interrupt{})
 		}
@@ -457,9 +456,11 @@ var (
 		o.Raise(HandBack{When: ev.When, Raised: true, Why: "the attach failed: " + ev.Err, SessionGone: true})
 	})
 
-	attachedRecord = do("record", func(_ *agentCtx, _ Event, o out) { record(o, api.EventAttached) })
-	released       = do("let go", func(c *agentCtx, _ Event, o out) {
-		record(o, api.EventAttached)
+	attachedRecord = do("record", func(c *agentCtx, _ Event, o out) {
+		o.Emit(Record{Type: api.EventAttached, Holder: c.Holder, Now: c.AttachNow})
+	})
+	released = do("let go", func(c *agentCtx, _ Event, o out) {
+		o.Emit(Record{Type: api.EventAttached, Holder: c.Holder, Released: true})
 		releaseLease(c, o, c.Holder)
 	})
 
@@ -503,7 +504,6 @@ var (
 	handBackFinish = doOn("finish", func(c *agentCtx, ev HandBack, o out) {
 		hb := ev
 		c.HandBack = &hb
-		releaseLease(c, o, leaseOf(ev))
 		deferCall(c, o, &c.Pending.HandBack, ev.Call)
 		o.Emit(Finish{Summary: c.Summary})
 		o.Raise(FinishBegun{ev.When})
@@ -516,7 +516,7 @@ var (
 		inTurn := o.Is(Turning)
 		releaseLease(c, o, leaseOf(ev))
 		c.HoldsSlot, c.Holder = !inTurn, ""
-		record(o, api.EventHandedBack)
+		o.Emit(Record{Type: api.EventHandedBack, Why: ev.Why, Outcome: OutcomeResumed})
 		o.Emit(Notify{Notice: NoticeHandBack})
 		if inTurn {
 			emitSteer(c, o)
@@ -528,6 +528,7 @@ var (
 
 	resumeHandBack = doOn("resume the conversation", func(c *agentCtx, ev HandBack, o out) {
 		askStands(c, ev)
+		c.HandBackWhy = ev.Why
 		deferCall(c, o, &c.Pending.HandBack, ev.Call)
 		if convUp(c) {
 			o.Emit(Requeue{})
@@ -541,7 +542,7 @@ var (
 // The Lifecycle region's actions.
 var (
 	ending = doOn("stop for good", func(c *agentCtx, ev End, o out) {
-		c.EndDone = ev.Done
+		c.EndReason = ev.Reason
 		o.Emit(RevokeMerge{})
 		if c.Lease {
 			releaseLease(c, o, c.Holder)
@@ -583,7 +584,15 @@ var (
 
 	unmarkParked = emit("unmark parked", MarkParked{Parked: false})
 
-	parked = do("record", func(_ *agentCtx, _ Event, o out) { record(o, api.EventParked) })
+	parked = do("record", func(_ *agentCtx, _ Event, o out) {
+		leaf := State(0)
+		for _, s := range o.Configuration() {
+			if _, ok := persisted[s]; ok {
+				leaf = s
+			}
+		}
+		o.Emit(Record{Type: api.EventParked, State: persisted[leaf]})
+	})
 
 	unpark = do("resume the conversation", func(c *agentCtx, _ Event, o out) {
 		o.Emit(MarkParked{Parked: false})

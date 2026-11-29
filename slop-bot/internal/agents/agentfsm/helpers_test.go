@@ -54,6 +54,8 @@ type harnessRun struct {
 	def   *Definition
 	m     *machine
 	steps []step
+	// onEffects, when set, is given each fire's effects.
+	onEffects func([]Effect)
 }
 
 func (r *harnessRun) hook(_ context.Context, c *fsm.Commit[State, Event, *agentCtx]) error {
@@ -109,6 +111,9 @@ func (r *harnessRun) fire(ev Event) []Effect {
 			f = Steer{}
 		}
 		out[i] = f
+	}
+	if r.onEffects != nil {
+		r.onEffects(out)
 	}
 	return out
 }

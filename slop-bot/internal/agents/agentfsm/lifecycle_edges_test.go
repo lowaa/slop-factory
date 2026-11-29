@@ -57,7 +57,7 @@ func TestAResumeFailingDuringAnEndEndsTheAgent(t *testing.T) {
 	t.Parallel()
 	r := handedOverRun(t)
 	r.fire(HandBack{When: now(), Call: 4})
-	r.fire(End{When: now(), Done: true})
+	r.fire(End{When: now(), Reason: EndMarkedDone})
 	effects := r.fire(ResumeFailed{When: now(), Gen: r.gen(GenConv)})
 	assert.Equal(t, Done, r.leaf())
 	assert.Contains(t, effects, Effect(Cleanup{}))

@@ -53,11 +53,11 @@ func TestAnEndDuringAHandOverLetsTheLeaseGo(t *testing.T) {
 	assert.Contains(t, effects, Effect(ReleaseLease{Holder: "cli"}))
 	assert.Contains(t, effects, Effect(Reply{Call: 7, Err: ErrNotLive}))
 	assert.Empty(t, r.fire(HandOverReady{When: now(), Gen: attach}))
-	assert.Equal(t, Released, r.leaf())
+	assert.Equal(t, Done, r.leaf())
 }
 
-// A hand-back to an agent that has ended lets the lease go, as main's
-// handBack releases before it looks; one refused for a stop keeps it.
+// A hand-back to an agent that has ended lets the lease go, as there is no
+// attach left to keep it for; one refused for a stop keeps it.
 func TestAHandBackToAnEndedAgentLetsTheLeaseGo(t *testing.T) {
 	t.Parallel()
 	r := joined(t)

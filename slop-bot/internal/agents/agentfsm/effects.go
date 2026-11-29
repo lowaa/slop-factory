@@ -6,6 +6,7 @@ import (
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
+	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 )
 
 // Effect is work the machine asks its owner to do. Anything with I/O, or
@@ -160,12 +161,19 @@ type TellUser struct {
 // Record asks for an event in the agent's log (`slop-bot events`). A
 // hand-back's carries its why and outcome.
 type Record struct {
-	Type    api.EventType
+	Type api.EventType
+	// Why is an end's, a give-up's or a hand-back's reason.
 	Why     string
 	Outcome HandBackOutcome
 	// ConversationWas is a hand-back's old conversation id, when its resume
 	// came back under another.
 	ConversationWas string
+	// Holder, Now and Released are an attach's.
+	Holder   string
+	Now      bool
+	Released bool
+	// State is the recorded state a park leaves the agent in.
+	State state.AgentState
 }
 
 // KickScheduler asks the scheduler to look again.
@@ -184,7 +192,7 @@ type MarkParked struct{ Parked bool }
 // shows the harness works.
 type ResetRecoveries struct{}
 
-// Recover asks the owner's recovery to decide: Resume, GiveUp, or End{Done}
+// Recover asks the owner's recovery to decide: Resume, GiveUp, or End
 // when the ticket finished meanwhile; or nothing, when the agent has ended
 // or already runs again, or the recovery count couldn't be kept.
 type Recover struct{}

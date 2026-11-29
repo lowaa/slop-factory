@@ -9,7 +9,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 )
 
-// A join records the attach beginning, then done, as stopForAttach does.
+// A join records the attach beginning, then done, as a hand-over does.
 func TestAJoinRecordsAttachingThenAttached(t *testing.T) {
 	t.Parallel()
 	r, _ := started(t)

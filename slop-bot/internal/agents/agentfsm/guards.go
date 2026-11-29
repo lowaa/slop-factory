@@ -80,13 +80,6 @@ var (
 		return ok && t.refining()
 	})
 
-	endsDone = when("ends done", func(c *agentCtx, ev Event, _ view) bool {
-		if e, ok := ev.(End); ok {
-			return e.Done
-		}
-		return c.EndDone
-	})
-
 	isParkable = when("parkable", func(c *agentCtx, _ Event, in view) bool { return parkable(c, in) })
 	canDeliver = when("deliverable", func(c *agentCtx, _ Event, in view) bool { return deliverable(c, in) })
 	inNoTurn   = when("no turn", func(_ *agentCtx, _ Event, in view) bool { return in.Is(NoTurn) })
