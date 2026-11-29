@@ -103,6 +103,10 @@ func TestANudgeThatCantBeCountedIsWarnedOfAndNotSent(t *testing.T) {
 
 	f.turn(s, nil)
 	f.await(agents.EventState, toState(state.StateIdle))
+	// The agent takes this after its turn's end, and the nudge with it.
+	a := f.agentFor(tk.ID)
+	f.tell(a.ID, "carry on")
+	assert.Contains(t, f.user(s).Text, "carry on")
 
 	evs, err := f.state.Events.ReadAfter(f.ctx(), 0, 1000)
 	require.NoError(t, err)
