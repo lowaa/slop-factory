@@ -422,7 +422,8 @@ func TestAHandBackDuringTheDrainIsLeftForTheNextStart(t *testing.T) {
 
 // Exited closes only once the slotScheduler has stopped: a tell after the
 // drain can't then write the slot queue to a state.db the daemon is
-// closing.
+// closing. The order the other way round is a race this can't catch every
+// time (the loop ends a moment after Exited); it pins the contract.
 func TestExitedComesAfterTheSlotSchedulerStops(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "")
