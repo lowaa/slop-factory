@@ -10,7 +10,7 @@ name: go-cache
 # the repo's own packages a recompile, not the dependencies.
 on:
   push:
-    branches: [main, ci/go-cache]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
