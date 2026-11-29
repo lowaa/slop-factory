@@ -113,9 +113,9 @@ type Conversation struct {
 	host   sessionhost.SessionHost
 	events *driverkit.Events
 	exited chan struct{}
-	// gone is closed once the session is known to have gone: as its death
-	// is read, before the dead pane is removed, and at the latest with
-	// exited. See Gone.
+	// goneCh is closed once the session is known to have gone: as its death
+	// is read, before the dead pane is removed, and at the latest before
+	// its exit is published. See Gone.
 	goneCh   chan struct{}
 	goneOnce sync.Once
 	unroute  func()
@@ -760,6 +760,9 @@ func (c *Conversation) goneStatus(err error) (int, error) {
 // finish reports the exit, last, and closes Events.
 func (c *Conversation) finish(code int, exitErr error) {
 	c.finishOnce.Do(func() {
+		// Before the exit is published: a joined person's client can end,
+		// and their hand-back arrive, as soon as it is.
+		c.markGone()
 		c.unroute()
 		c.emitMu.Lock()
 		c.mu.Lock()
@@ -783,7 +786,6 @@ func (c *Conversation) finish(code int, exitErr error) {
 			c.events.Close()
 		}
 		c.emitMu.Unlock()
-		c.markGone()
 		close(c.exited)
 		c.cancel()
 	})
@@ -802,9 +804,9 @@ func (c *Conversation) Events() <-chan harness.Event { return c.events.C() }
 // Exited is closed once the session has gone and Events has closed.
 func (c *Conversation) Exited() <-chan struct{} { return c.exited }
 
-// Gone is closed once the session is known to have gone, which can be
-// before its Exited event is pushed: a person's tmux client can end, and
-// their hand-back arrive, in between.
+// Gone is closed once the session is known to have gone, before its Exited
+// event is pushed: a person's tmux client can end, and their hand-back
+// arrive, in between.
 func (c *Conversation) Gone() <-chan struct{} { return c.goneCh }
 
 func (c *Conversation) markGone() { c.goneOnce.Do(func() { close(c.goneCh) }) }
