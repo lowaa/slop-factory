@@ -13,7 +13,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/execx"
-	"github.com/lowaa/slop-factory/slop-bot/internal/testexec"
 	"github.com/lowaa/slop-factory/slop-bot/internal/upgrade"
 	"github.com/lowaa/slop-factory/slop-bot/internal/upgrade/upgradetest"
 )
@@ -83,8 +82,9 @@ func TestAFailingStepLeavesTheBinaryAsItWas(t *testing.T) {
 			if tc.first {
 				_, _, err := f.upgrade("main")
 				require.NoError(t, err)
-				require.NoError(t, os.Remove(f.target+".prev"))
-				testexec.WriteScript(t, f.target, oldBinary)
+				// Rolled back, as a person would: a rename, since writing
+				// over a binary just run can meet ETXTBSY.
+				require.NoError(t, os.Rename(f.target+".prev", f.target))
 				// Another repo, so the checkout is cloned afresh.
 				f.repo = upgradetest.New(t)
 			}
