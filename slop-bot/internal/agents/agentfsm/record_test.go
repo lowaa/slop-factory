@@ -205,3 +205,25 @@ func TestAMoveNeedsAnActivityLeaf(t *testing.T) {
 	_, ok := MoveOf(mustDefinition(t), &Commit{To: &fsm.Snapshot[State]{}, After: newCtx()})
 	assert.False(t, ok)
 }
+
+// Only the Activity region's notes are a move's detail: another region's
+// action in the same microstep notes something of its own.
+func TestAMoveTakesOnlyTheActivityRegionsNotes(t *testing.T) {
+	t.Parallel()
+	def := mustDefinition(t)
+	snap := func(leaf State) *fsm.Snapshot[State] {
+		s, err := def.Complete(&fsm.Snapshot[State]{Leaves: []State{leaf}})
+		require.NoError(t, err)
+		return s
+	}
+	mv, ok := MoveOf(def, &Commit{
+		From: snap(Working), To: snap(Stalled), After: newCtx(),
+		Taken: []fsm.Taken[State]{{Name: "stalled", Region: Activity, From: Working, To: Stalled}},
+		Notes: []fsm.Note[State]{
+			{Text: "from the lifecycle", Region: Lifecycle},
+			{Text: "no activity", Region: Activity, Transition: "stalled"},
+		},
+	})
+	require.True(t, ok)
+	assert.Equal(t, "stalled: no activity", mv.Reason)
+}
