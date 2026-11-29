@@ -141,7 +141,7 @@ directory another user can write to, and runs one at a time.
 | `--repo <url>` | the repository: `https://`, `ssh://` (or `user@host:path`) or `file://`, without a password in it. Default `https://github.com/lowaa/slop-factory.git`. |
 | `--binary <path>` | the binary to replace. Default: the one the installed service runs, else this one. |
 | `--no-restart` | replace the binary, but leave the daemon on the old one until `slop-bot service restart`. |
-| `--now` | restart even while an agent is in a turn (`starting`, `refining`, `working`) or attached, interrupting it. Without it, upgrade-build refuses before building, and again before restarting. Restarted agents are resumed by their conversation id. |
+| `--now` | restart even while an agent is in a turn (`starting`, `refining`, `working`) or attached, interrupting it. Without it, upgrade-build refuses before building, and again just before restarting; that is a check, not a fence, so a turn that starts in the moment between is interrupted too. Restarted agents are resumed by their conversation id. |
 | `--dry-run` | check git and go and say what would be built, replaced and restarted, changing nothing. |
 
 ### Service

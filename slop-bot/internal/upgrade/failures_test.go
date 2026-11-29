@@ -65,7 +65,7 @@ func TestAFailingStepLeavesTheBinaryAsItWas(t *testing.T) {
 		{name: "clone", git: []string{"clone"}},
 		{name: "sparse checkout of the clone", git: []string{"sparse-checkout"}},
 		{name: "origin", git: []string{"remote", "get-url"}},
-		{name: "repointing origin", git: []string{"remote", "set-url"}, first: true},
+		{name: "cloning afresh for another repo", git: []string{"clone"}, first: true},
 		{name: "fetch", git: []string{"fetch"}},
 		{name: "resolving the ref", git: []string{"rev-parse"}},
 		{name: "checkout", git: []string{"checkout"}},
@@ -85,7 +85,7 @@ func TestAFailingStepLeavesTheBinaryAsItWas(t *testing.T) {
 				require.NoError(t, err)
 				require.NoError(t, os.Remove(f.target+".prev"))
 				testexec.WriteScript(t, f.target, oldBinary)
-				// Another repo, so origin needs repointing.
+				// Another repo, so the checkout is cloned afresh.
 				f.repo = upgradetest.New(t)
 			}
 			o := &upgrade.Options{Runner: execx.Exec{}, Dir: f.cache, UID: os.Getuid(), Logger: slog.New(slog.DiscardHandler)}

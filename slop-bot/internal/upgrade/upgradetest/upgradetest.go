@@ -118,10 +118,16 @@ func (r *Repo) Tag(name string) {
 	r.run(r.work, "tag", "--annotate", "--message", name, name)
 }
 
-// Push pushes main and the tags to the bare repo.
+// Retag moves an annotated tag to the current commit; Push sends it.
+func (r *Repo) Retag(name string) {
+	r.t.Helper()
+	r.run(r.work, "tag", "--force", "--annotate", "--message", name, name)
+}
+
+// Push pushes main and the tags to the bare repo, a moved tag included.
 func (r *Repo) Push() {
 	r.t.Helper()
-	r.run(r.work, "push", "--quiet", "--tags", "origin", "main")
+	r.run(r.work, "push", "--quiet", "--force", "--tags", "origin", "main")
 }
 
 // Branch pushes the current commit as branch.

@@ -127,12 +127,17 @@ func TestCheckRepo(t *testing.T) {
 	}
 }
 
-// The password isn't echoed back in the refusal.
+// The password isn't echoed back in any refusal.
 func TestCheckRepoDoesNotPrintAPassword(t *testing.T) {
 	t.Parallel()
-	err := upgrade.CheckRepo("https://user:hunter2@example.com/r.git")
-	require.Error(t, err)
-	assert.NotContains(t, err.Error(), "hunter2")
+	for _, repo := range []string{
+		"https://user:hunter2@example.com/r.git", "http://user:hunter2@example.com/r.git",
+		"-https://user:hunter2@example.com", "https://user:hunter2@example.com/%zz", "https://user:hunter2@exa\nmple.com",
+	} {
+		err := upgrade.CheckRepo(repo)
+		require.Error(t, err, repo)
+		assert.NotContains(t, err.Error(), "hunter2", repo)
+	}
 }
 
 func TestGitEnvHoldsGitToTheAllowedProtocols(t *testing.T) {

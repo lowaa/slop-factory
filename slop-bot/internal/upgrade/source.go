@@ -39,27 +39,29 @@ var scpLike = regexp.MustCompile(`^[A-Za-z0-9._-]+@[A-Za-z0-9.-]+:[^/]`)
 
 // CheckRepo refuses a repo URL that isn't https, ssh or file, or that
 // carries a password: it would be kept in the checkout's config and printed.
+// Its refusals never echo the URL unredacted, which may hold one.
 func CheckRepo(repo string) error {
 	if repo == "" || strings.HasPrefix(repo, "-") || strings.ContainsFunc(repo, unicode.IsControl) {
-		return fmt.Errorf("upgrade: %q isn't a repository URL", repo)
+		return errors.New("upgrade: the repository isn't a URL: an https://, ssh:// or file:// one")
 	}
 	if scpLike.MatchString(repo) {
 		return nil
 	}
+	// url.Parse's own error quotes the URL whole.
 	u, err := url.Parse(repo)
 	if err != nil {
-		return fmt.Errorf("upgrade: repository %q: %w", repo, err)
-	}
-	switch u.Scheme {
-	case "https", "ssh", "file":
-	default:
-		return fmt.Errorf("upgrade: repository %q: use an https://, ssh:// or file:// URL", repo)
+		return errors.New("upgrade: the repository isn't a URL: an https://, ssh:// or file:// one")
 	}
 	if _, has := u.User.Password(); has {
 		return fmt.Errorf("upgrade: repository %q has a password in it; use a credential helper or an ssh key instead",
 			u.Redacted())
 	}
-	return nil
+	switch u.Scheme {
+	case "https", "ssh", "file":
+		return nil
+	default:
+		return fmt.Errorf("upgrade: repository %q: use an https://, ssh:// or file:// URL", u.Redacted())
+	}
 }
 
 // CheckRef refuses a ref git could read as an option or a refspec of its
@@ -114,7 +116,7 @@ func (b *Builder) Checkout(ctx context.Context, repo, ref string) (*Checkout, er
 	if err := b.ensureClone(ctx, repo, src); err != nil {
 		return nil, err
 	}
-	if err := b.pointAt(ctx, src, repo); err != nil {
+	if err := b.sameOrigin(ctx, src, repo); err != nil {
 		return nil, err
 	}
 	b.logger.Info("fetching", "repo", repo, "ref", ref)
@@ -219,9 +221,11 @@ func (b *Builder) ensureClone(ctx context.Context, repo, src string) error {
 	return nil
 }
 
-// pointAt makes origin repo: a blobless checkout fetches its missing blobs
-// from origin later, so origin must be what this run fetches from.
-func (b *Builder) pointAt(ctx context.Context, src, repo string) error {
+// sameOrigin clones afresh when the checkout is of another repo: its tags
+// would be the other repo's (a tag of the same name isn't updated, and
+// describe would read it), and a blobless checkout fetches missing blobs
+// from origin later.
+func (b *Builder) sameOrigin(ctx context.Context, src, repo string) error {
 	out, err := b.git.Run(ctx, src, "remote", "get-url", "origin")
 	if err != nil {
 		return fmt.Errorf("upgrade: %w", err)
@@ -229,10 +233,11 @@ func (b *Builder) pointAt(ctx context.Context, src, repo string) error {
 	if strings.TrimSpace(out) == repo {
 		return nil
 	}
-	if _, err := b.git.Run(ctx, src, "remote", "set-url", "--end-of-options", "origin", repo); err != nil {
-		return fmt.Errorf("upgrade: %w", err)
+	b.logger.Info("another repo, so cloning afresh", "repo", repo)
+	if err := os.RemoveAll(src); err != nil {
+		return fmt.Errorf("upgrade: clearing %s: %w", src, err)
 	}
-	return nil
+	return b.ensureClone(ctx, repo, src)
 }
 
 // goMod is what `go mod edit -json` says of a go.mod.
@@ -389,7 +394,9 @@ func (b *Builder) writeWorkFile(ctx context.Context, co *Checkout, work *goWork)
 	return file, nil
 }
 
-var describeRE = regexp.MustCompile(`^[A-Za-z0-9._/+-]+$`)
+// describeRE is what can go into -ldflags as one value: go splits it on
+// spaces and reads quotes. Anything else a tag name may hold is fine.
+var describeRE = regexp.MustCompile(`^[^\s"'\\]+$`)
 
 func (b *Builder) describe(ctx context.Context, src string) (string, error) {
 	out, err := b.git.Run(ctx, src, "describe", "--always", "--dirty")

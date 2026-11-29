@@ -153,13 +153,13 @@ func TestASecondUpgradeFetchesIntoTheSameCheckout(t *testing.T) {
 
 	// A tag made since the clone reaches describe, on a commit of its own.
 	f.repo.Commit("three", map[string]string{"README.md": "tagged\n"})
-	f.repo.Tag("v2")
+	f.repo.Tag("release@2")
 	f.repo.Push()
 	f.repo.Commit("four", map[string]string{"README.md": "after\n"})
 	f.repo.Push()
 	co, _, err = f.upgrade("main")
 	require.NoError(t, err)
-	assert.True(t, strings.HasPrefix(co.Version, "v2-1-g"), co.Version)
+	assert.True(t, strings.HasPrefix(co.Version, "release@2-1-g"), co.Version)
 }
 
 func TestUpgradeBuildsABranchTagOrCommit(t *testing.T) {
@@ -181,7 +181,8 @@ func TestUpgradeBuildsABranchTagOrCommit(t *testing.T) {
 	assert.Equal(t, "branch", output(t, f.target))
 }
 
-// The checkout follows the repo it is given, its later blob fetches too.
+// The checkout follows the repo it is given: its later blob fetches, and
+// its tags, which describe reads.
 func TestAnotherRepoRepointsTheCheckout(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -190,12 +191,16 @@ func TestAnotherRepoRepointsTheCheckout(t *testing.T) {
 
 	other := upgradetest.New(t)
 	other.Commit("elsewhere", map[string]string{"libs/two/two.go": "package two\n\nconst Y = \"elsewhere\"\n"})
+	// Its tag of the same name is on another commit than the first repo's.
+	other.Retag(upgradetest.Tag)
 	other.Push()
 	f.repo = other
-	_, _, err = f.upgrade("main")
+	co, _, err := f.upgrade("main")
 	require.NoError(t, err)
 	assert.Equal(t, "elsewhere", output(t, f.target))
 	assert.Equal(t, other.URL, gitOut(t, f.b.Source(), "remote", "get-url", "origin"))
+	// Its own tag of the same name, not the first repo's.
+	assert.Equal(t, upgradetest.Tag, co.Version)
 }
 
 func TestAFailedBuildLeavesTheBinaryAsItWas(t *testing.T) {
