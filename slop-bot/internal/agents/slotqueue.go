@@ -19,19 +19,22 @@ type slotWait struct {
 }
 
 // enqueue puts w at the back of the slot queue unless it is already
-// queued, and records it in state.db. The write is made on the
-// slotScheduler's goroutine, so state.db's order is always the order here:
-// two agents queueing at once can't land in it the other way round.
+// queued, and records it in state.db. The write goes to the queue writer,
+// in the order the slotScheduler made the changes, so state.db's order is
+// always the order here, without a contended write holding up the loop.
 func (p *pool) enqueue(w slotWait) {
 	if p.queuedAt(w.agent) >= 0 {
 		return
 	}
 	p.queue = append(p.queue, w)
-	ctx, cancel := p.m.storeCtx()
-	defer cancel()
-	if err := p.m.opts.State.Queue.PushFront(ctx, w.pool, w.ticket); err != nil {
-		p.m.opts.Logger.Warn("agents: recording a slot queue place", "agent", w.agent, "err", err)
-	}
+	m := p.m
+	p.write(func() {
+		ctx, cancel := m.storeCtx()
+		defer cancel()
+		if err := m.queue.PushFront(ctx, w.pool, w.ticket); err != nil {
+			m.opts.Logger.Warn("agents: recording a slot queue place", "agent", w.agent, "err", err)
+		}
+	})
 }
 
 // dequeue takes id out of the slot queue, and state.db's.
@@ -42,11 +45,20 @@ func (p *pool) dequeue(id ident.AgentID) {
 	}
 	w := p.queue[i]
 	p.queue = slices.Delete(p.queue, i, i+1)
-	ctx, cancel := p.m.storeCtx()
-	defer cancel()
-	if _, err := p.m.opts.State.Queue.Remove(ctx, w.ticket); err != nil {
-		p.m.opts.Logger.Warn("agents: removing a slot queue place", "agent", id, "err", err)
-	}
+	m := p.m
+	p.write(func() {
+		ctx, cancel := m.storeCtx()
+		defer cancel()
+		if _, err := m.queue.Remove(ctx, w.ticket); err != nil {
+			m.opts.Logger.Warn("agents: removing a slot queue place", "agent", id, "err", err)
+		}
+	})
+}
+
+// write has the queue writer record a change, in order, and the request
+// that made it wait for it (see slotScheduler.do).
+func (p *pool) write(f func()) {
+	p.pending = append(p.pending, p.writer.add(f))
 }
 
 func (p *pool) queuedAt(id ident.AgentID) int {

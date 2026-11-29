@@ -60,6 +60,10 @@ type pool struct {
 	// pair, so a refused retry doesn't tell them again within the window.
 	guardTold map[string]time.Time
 	drain     drainPhase
+	// writer records the queue's changes in state.db; pending are those
+	// the request being run has made, which it waits for (do).
+	writer  *queueWriter
+	pending []<-chan struct{}
 }
 
 // startPlace is one ticket's start in flight.
@@ -110,6 +114,7 @@ func (s *slotScheduler) start() bool {
 	}
 	if !s.started {
 		s.started = true
+		s.pool.writer = newQueueWriter()
 		go s.run(s.pool)
 	}
 	return true
@@ -141,6 +146,10 @@ func (s *slotScheduler) close() {
 	}
 	s.startMu.Unlock()
 	<-s.done
+	if started {
+		// What the last requests queued is written before close returns.
+		s.pool.writer.close()
+	}
 }
 
 // do runs f on the slotScheduler's goroutine and waits for it, reporting
@@ -149,13 +158,22 @@ func (s *slotScheduler) do(f func(p *pool)) bool {
 	if !s.start() {
 		return false
 	}
-	ran := make(chan struct{})
+	ran := make(chan []<-chan struct{}, 1)
 	select {
-	case s.reqs <- func(p *pool) { defer close(ran); f(p) }:
+	case s.reqs <- func(p *pool) {
+		f(p)
+		writes := p.pending
+		p.pending = nil
+		ran <- writes
+	}:
 	case <-s.done:
 		return false
 	}
-	<-ran
+	// Its state.db writes, off the loop: the caller sees state.db as the
+	// request left it, and no other request waits on them.
+	for _, written := range <-ran {
+		<-written
+	}
 	return true
 }
 

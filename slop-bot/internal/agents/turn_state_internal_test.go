@@ -84,7 +84,7 @@ func storedRunner(t *testing.T) *runner {
 	require.NoError(t, err)
 	m := bareManager(t, 1)
 	m.opts.State, m.opts.Clock, m.opts.Logger = st, clk, slog.New(slog.DiscardHandler)
-	m.states = st.Agents
+	m.states, m.queue = st.Agents, st.Queue
 	m.opts.Config.Agents.Nudges = 3
 	m.kick = make(chan struct{}, 1)
 	return &runner{m: m, id: "a1", ticket: "1", st: state.StateWorking}

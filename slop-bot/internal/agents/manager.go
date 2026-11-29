@@ -81,6 +81,12 @@ type agentStates interface {
 	SetState(ctx context.Context, t *state.Transition) (bool, error)
 }
 
+// slotQueueStore is where the slot queue is kept (state.Queue).
+type slotQueueStore interface {
+	PushFront(ctx context.Context, pool state.Pool, ticket ident.TicketID) error
+	Remove(ctx context.Context, ticket ident.TicketID) (bool, error)
+}
+
 // Retainer copies an ended agent's transcript to where slop-bot keeps it
 // (store.Library).
 type Retainer interface {
@@ -98,6 +104,9 @@ type Manager struct {
 	// states records the runners' state moves: opts.State's, but its own
 	// seam, so a test can hold a move's record and see what waits for it.
 	states agentStates
+	// queue keeps the slot queue: opts.State's, its own seam so a test can
+	// hold a write.
+	queue slotQueueStore
 
 	// slots owns the pool: runners, slot queue, parked agents, starts in
 	// flight, streams and the drain's phase (pool.go).
@@ -170,7 +179,7 @@ func newManager(opts *Options) *Manager {
 		exited:     make(chan struct{}),
 	}
 	if opts.State != nil {
-		m.states = opts.State.Agents
+		m.states, m.queue = opts.State.Agents, opts.State.Queue
 	}
 	m.slots = newSlotScheduler(m)
 	return m
