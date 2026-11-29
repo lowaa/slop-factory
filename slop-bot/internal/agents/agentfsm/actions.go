@@ -85,6 +85,14 @@ func takeCall(c *agentCtx, slot *CallID) CallID {
 
 func record(o out, t api.EventType) { o.Emit(Record{Type: t}) }
 
+// note adds detail, if there is any, to the reason state.db records. Only
+// the Activity region's actions note: MoveOf reads the notes as its move's.
+func note(o out, detail string) {
+	if detail != "" {
+		o.Note(detail)
+	}
+}
+
 // emitRecover asks the owner's recovery for a Resume or a GiveUp, which it
 // is then owed.
 func emitRecover(c *agentCtx, o out) {
@@ -239,6 +247,7 @@ var (
 
 	turnFailed = doOn("tell the user it failed", func(c *agentCtx, ev Settle, o out) {
 		consumeDecl(c)
+		note(o, ev.Text)
 		o.Emit(TellUser{Note: UserTurnFailed, Detail: ev.Text})
 	})
 	nudge     = do("nudge", func(c *agentCtx, _ Event, o out) { consumeDecl(c); o.Emit(Nudge{Gen: genOrNone(c, GenConv)}) })
@@ -247,6 +256,7 @@ var (
 		o.Emit(TellUser{Note: UserNudgedOut})
 	})
 	stallTell = doOn("tell the user it's quiet", func(_ *agentCtx, ev StallDue, o out) {
+		note(o, ev.After.String())
 		o.Emit(TellUser{Note: UserStalled, Detail: ev.After.String()})
 	})
 
@@ -254,6 +264,10 @@ var (
 		detail := strconv.Itoa(ev.Code)
 		if ev.Err != "" {
 			detail += ": " + ev.Err
+		}
+		// "exit 0" says it all, unless there is an error.
+		if ev.Code != 0 || ev.Err != "" {
+			o.Note(detail)
 		}
 		o.Emit(TellUser{Note: UserExited, Detail: detail})
 		emitRecover(c, o)
@@ -269,12 +283,14 @@ var (
 		if e, ok := ev.(End); ok {
 			why = e.Reason
 		}
+		note(o, why)
 		o.Emit(Cleanup{})
 		o.Emit(Record{Type: api.EventFinished, Why: why})
 	})
 
 	giveUp = doOn("give up", func(c *agentCtx, ev GiveUp, o out) {
 		c.Recovering = false
+		note(o, ev.Why)
 		o.Emit(Cleanup{})
 		o.Emit(Record{Type: api.EventReleased, Why: ev.Why})
 	})
@@ -302,6 +318,7 @@ var (
 		if e, ok := ev.(Resumed); ok {
 			was = e.ConversationWas
 		}
+		note(o, c.HandBackWhy)
 		o.Emit(Record{Type: api.EventHandedBack, Why: c.HandBackWhy, Outcome: OutcomeResumed, ConversationWas: was})
 		c.HandBackWhy = ""
 		o.Emit(Notify{Notice: NoticeHandBack})
@@ -312,6 +329,7 @@ var (
 	resumeFailedAttached = doOn("tell the user, recover", func(c *agentCtx, ev ResumeFailed, o out) {
 		c.Resuming = false
 		c.Gens.Disarm(GenConv)
+		note(o, ev.Err)
 		o.Emit(TellUser{Note: UserResumeFailed, Detail: ev.Err})
 		emitRecover(c, o)
 		answer(c, o, &c.Pending.HandBack, nil, ErrResumeFailed)
@@ -346,6 +364,7 @@ var (
 	resumeFailed = doOn("give up", func(c *agentCtx, ev ResumeFailed, o out) {
 		c.Resuming = false
 		c.Gens.Disarm(GenConv)
+		note(o, ev.Err)
 		o.Emit(Cleanup{})
 		o.Emit(Record{Type: api.EventReleased, Why: ev.Err})
 	})
@@ -413,6 +432,7 @@ var (
 var (
 	attachJoin = doOn("join", func(c *agentCtx, ev Attach, o out) {
 		c.Holder, c.Joined, c.SessionGone, c.Lease = ev.Holder, true, false, ev.LeaseTaken
+		note(o, ev.Holder)
 		o.Emit(Dequeue{})
 		o.Emit(Record{Type: api.EventAttaching, Holder: ev.Holder, Now: ev.Now})
 		if ev.Now {
@@ -468,9 +488,11 @@ var (
 	})
 
 	attachedRecord = do("record", func(c *agentCtx, _ Event, o out) {
+		note(o, c.Holder)
 		o.Emit(Record{Type: api.EventAttached, Holder: c.Holder, Now: c.AttachNow})
 	})
 	released = do("let go", func(c *agentCtx, _ Event, o out) {
+		note(o, c.Holder)
 		o.Emit(Record{Type: api.EventAttached, Holder: c.Holder, Released: true})
 		releaseLease(c, o, c.Holder)
 	})
@@ -518,6 +540,7 @@ var (
 		inTurn := o.Is(Turning)
 		releaseLease(c, o, leaseOf(ev))
 		c.HoldsSlot, c.Holder = !inTurn, ""
+		note(o, ev.Why)
 		o.Emit(Record{Type: api.EventHandedBack, Why: ev.Why, Outcome: OutcomeResumed})
 		o.Emit(Notify{Notice: NoticeHandBack})
 		if inTurn {

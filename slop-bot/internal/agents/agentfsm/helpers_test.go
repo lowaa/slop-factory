@@ -41,11 +41,12 @@ func genOf(c *agentCtx, name GenName) int {
 	return -1
 }
 
-// step is one committed microstep: its transitions, and the Activity leaf
-// before and after it.
+// step is one committed microstep: its transitions, the Activity leaf
+// before and after it, and what state.db would record of it.
 type step struct {
 	names    []string
 	from, to State
+	move     *Move
 }
 
 // harnessRun drives one machine in a test, recording each microstep.
@@ -61,7 +62,8 @@ type harnessRun struct {
 func (r *harnessRun) hook(_ context.Context, c *fsm.Commit[State, Event, *agentCtx]) error {
 	from, _ := r.def.LeafIn(c.From, Activity)
 	to, _ := r.def.LeafIn(c.To, Activity)
-	r.steps = append(r.steps, step{names: c.Transitions, from: from, to: to})
+	mv, _ := MoveOf(r.def, c)
+	r.steps = append(r.steps, step{names: c.Transitions, from: from, to: to, move: mv})
 	return nil
 }
 

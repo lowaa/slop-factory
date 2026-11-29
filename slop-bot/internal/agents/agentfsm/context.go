@@ -17,12 +17,10 @@ type Declared string
 
 // The declarations, as state.db stores them.
 const (
-	DeclNone     Declared = ""
-	DeclAsk      Declared = "ask"
-	DeclDiscuss  Declared = "discuss"
-	DeclMerge    Declared = "ready_to_merge"
-	DeclDone     Declared = "done"
-	DeclContinue Declared = "continue"
+	DeclNone  Declared = ""
+	DeclAsk   Declared = "ask"
+	DeclMerge Declared = "ready_to_merge"
+	DeclDone  Declared = "done"
 )
 
 // GenName names a generation the context hands out, so an event or outcome

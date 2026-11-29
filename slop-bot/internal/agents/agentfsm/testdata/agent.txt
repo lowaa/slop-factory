@@ -38,7 +38,7 @@ Agent (parallel)
       no activity: on StallDue -> Stalled [stallable] do tell the user it's quiet
       on StallDue (ignore) [else]
       declared done: on Settle (internal) [done] do finish
-      quiet: on Settle (ignore) [quiet]
+      on Settle (ignore) [quiet]
       messages pending: on Settle (internal) [pending] do deliver
       asked the user: on Settle -> WaitingUser [open asks] do consume the declaration
       raised a discussion: on Settle -> Discussion [in discussion] do consume the declaration
@@ -101,7 +101,7 @@ Agent (parallel)
           on Progress (ignore) [else]
       Attached (leaf)
         on TurnStarted (ignore)
-        attached: the person's TUI owns the conversation: on Settle (ignore)
+        on Settle (ignore)
         declared done: on HandBack (internal) [declared done] do finish
         handed back: on HandBack -> BusyChoice [joined, in a turn] do rejoin
         handed back: on HandBack -> Idle [joined, between turns] do rejoin

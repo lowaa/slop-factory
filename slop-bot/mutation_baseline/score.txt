@@ -2,5 +2,6 @@
 # Written by mutation.sh; see dev-tools/mutation/README.md.
 ./internal/agents 80.7
 ./internal/agents/agentfsm 100.0
+./internal/agents/agentstore 94.7
 ./internal/state 99.4
 ./internal/tickets/local 98.1
