@@ -23,10 +23,13 @@ Output is one JSON object: `.review.verdict`, `.review.findings[]` and
 The defaults are a single large-context pass: the `standard` persona over
 the whole change in one session (`--chunk-diff-bytes` and
 `--max-diff-bytes` 1000000, `--context-budget-bytes` 2000000), with
-`--max-turns=40` and reasoning effort `xhigh` where the provider takes one.
-A blast-radius pass runs first, mapping what outside the diff depends on
-what it changed; only a change over a megabyte is split, with a pass over
-the seams between its parts. The other personas (`security`,
+`--max-turns=40` and reasoning effort `xhigh` where the provider takes one,
+on `codex` (`gpt-5.6-luna`). Only a change over a megabyte is split, with a
+pass over the seams between its parts. `--overview` (or
+`SLOP_REVIEW_OVERVIEW=true`) adds a blast-radius session first, mapping what
+outside the diff depends on what it changed; it is off by default because
+the `codex` and `claude` reviewers explore the repository with their own
+tools, dependents of the diff included. The other personas (`security`,
 `concurrency`, `test-efficacy`, or `--persona=all`) are there to choose
 explicitly; nothing requires them.
 
@@ -45,8 +48,8 @@ can't take it. An empty effort in the central config gets the default.
 
 | `--provider` / `SLOP_REVIEW_PROVIDER` | Model (default) | Needs |
 |---|---|---|
-| `claude` (default) | `claude-sonnet-5-5` | `claude` on PATH, logged in, and Claude Code's sandbox (bubblewrap and socat on Linux). Local machines only. |
-| `codex` | `gpt-5.6-luna` | `codex` on PATH, logged in. Local machines only. |
+| `codex` (default) | `gpt-5.6-luna` | `codex` on PATH, logged in. Local machines only. |
+| `claude` | `claude-sonnet-5-5` | `claude` on PATH, logged in, and Claude Code's sandbox (bubblewrap and socat on Linux). Local machines only. |
 | `openrouter` | `openai/gpt-5.6-luna` | `OPENROUTER_API_KEY` |
 | `openai` | `gpt-5.6-luna` | `OPENAI_API_KEY` |
 | `chatgpt` | `gpt-5.6-luna` | `pi` 0.99.1+, logged in with Sign in with ChatGPT. Local machines only. |
@@ -126,7 +129,10 @@ and a one-off runs without the `SLOP_REVIEW_FALLBACK_*` fallback: that was
 chosen to back up `SLOP_REVIEW_PROVIDER`, not whatever the command line
 names. The fallback flags give a one-off its own, taken from the command
 line alone (`--fallback-provider=codex` never picks up a
-`SLOP_REVIEW_FALLBACK_MODEL` meant for claude).
+`SLOP_REVIEW_FALLBACK_MODEL` meant for claude). Likewise a `--provider`
+naming another provider than `SLOP_REVIEW_PROVIDER` (or its default) leaves
+out `SLOP_REVIEW_MODEL` and `_REASONING_EFFORT`, which were chosen for that
+one: it takes `--model` and `--reasoning-effort`, or its own defaults.
 
 When a fallback is taken, stderr says why (the primary's error), the output's
 `.meta.fell_back` has `from`, `to` and `class`, each of `.sessions[]` says the

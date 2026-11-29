@@ -17,7 +17,7 @@ from slop_haus_supervisor.service.run_env import CODEX_SHARED_LOGIN
 from slop_haus_supervisor.usage.billing import pi_oauth_login, read_codex_login
 
 PROVIDER_ENV = "SLOP_REVIEW_PROVIDER"
-DEFAULT_PROVIDER = "claude"
+DEFAULT_PROVIDER = "codex"
 # The pi provider slop-review's chatgpt provider asks for a token (internal/piauth).
 PI_CHATGPT_PROVIDER = "openai"
 # The variables that point a provider CLI at its login. Always set here, so a layer or the host cannot point them home.

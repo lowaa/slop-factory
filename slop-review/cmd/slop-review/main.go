@@ -212,9 +212,13 @@ func runWith(args []string, stdout, stderr io.Writer, factory *providers.Factory
 	})
 }
 
-// overviewInputs loads the library's overview-stage personas and, when the
-// review is scoped to a subdirectory, the whole change they must look at.
+// overviewInputs loads the library's overview-stage personas, when
+// --overview asks for them, and, when the review is scoped to a
+// subdirectory, the whole change they must look at.
 func overviewInputs(cfg *config.Config, scope *gitctx.Scope) ([]*persona.Persona, *gitctx.Scope, error) {
+	if !cfg.Overview {
+		return nil, nil, nil
+	}
 	overviews, err := persona.LoadOverviews(cfg.PersonaDir)
 	if err != nil {
 		return nil, nil, err
