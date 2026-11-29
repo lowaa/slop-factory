@@ -87,6 +87,17 @@ type harnessHooks struct {
 	// forceFails, when set, runs in place of a forced Stop and is what it
 	// returns: a driver whose kill timed out, the session still there.
 	forceFails func() error
+	// attachPlan, when set, fails every AttachPlan with what it returns.
+	attachPlan func() error
+}
+
+func (h *harnessHooks) attachPlanFailing() func() error {
+	if h == nil {
+		return nil
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.attachPlan
 }
 
 func (h *harnessHooks) forceFailing() func() error {
@@ -212,6 +223,13 @@ func (c *hookedConversation) Undelivered() []*harness.Message {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return append(c.held, c.Conversation.Undelivered()...)
+}
+
+func (c *hookedConversation) AttachPlan(ctx context.Context) (*harness.AttachPlan, error) {
+	if fails := c.hooks.attachPlanFailing(); fails != nil {
+		return nil, fails()
+	}
+	return c.Conversation.AttachPlan(ctx)
 }
 
 func (c *hookedConversation) Stop(ctx context.Context, force bool) error {
