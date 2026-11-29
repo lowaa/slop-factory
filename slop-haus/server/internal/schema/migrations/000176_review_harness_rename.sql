@@ -4,6 +4,10 @@
 -- carry slop-review or the self-review that came before it. The store joins a
 -- transcript's tool rows to its usage rows on a key that includes harness, so
 -- the rows must move before the new names are reported.
+-- In a rolling upgrade a pod from before the rename still serves after this
+-- runs, and keys a legacy reporter's next report apart from the moved rows,
+-- counting it whole once; the new code reads either name as review
+-- (internal/llmusage), so nothing after that window is counted twice.
 -- llm_tool_usage references llm_usage by that key, without ON UPDATE CASCADE,
 -- so the reference is dropped while both sides move and then restored (which
 -- checks it again).

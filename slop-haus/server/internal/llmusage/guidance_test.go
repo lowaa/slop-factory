@@ -163,31 +163,67 @@ func TestRepeatedAndOutOfOrderReportsAreNotChargedAgain(t *testing.T) {
 	assert.Equal(t, int64(7), w.guidance(t)[0].Requests, "growth past the mark is charged, from the mark")
 }
 
-// A mark stored under a reviewer's old name, say by a deploy whose migration
-// hasn't run yet, is still the mark for the next report under review: only
-// the growth past it is charged.
+// reviewReport reports requests of piRecord's usage as a reviewer.
+func (w *wire) reviewReport(t *testing.T, token string, requests int64) {
+	t.Helper()
+	b := piReport("review-session", piRecord(requests))
+	b.Harness = "review"
+	b.Records[0].Harness = usagelib.HarnessReview
+	rec := w.post(t, token, b.json(t))
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+}
+
+// The code tolerates a reviewer's old names in stored marks, though migration
+// 000176 renames them: a mark under slop-review is still the mark for the next
+// report under review, and only the growth past it is charged.
 func TestAMarkUnderAnOldReviewerNameStillBoundsTheCharge(t *testing.T) {
 	w := newWire(t, 100)
 	c := w.console(t)
 	a := w.ticket(t, w.ctx)
 	w.mustDeclare(t, c, a)
-	report := func(requests int64) {
-		t.Helper()
-		b := piReport("review-session", piRecord(requests))
-		b.Harness = "review"
-		b.Records[0].Harness = usagelib.HarnessReview
-		rec := w.post(t, consoleToken, b.json(t))
-		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	}
 
-	report(5)
+	w.reviewReport(t, consoleToken, 5)
 	_, err := w.database.Exec(w.ctx, `UPDATE llm_usage_marks SET harness = 'slop-review'`)
 	require.NoError(t, err)
-	report(7)
+	w.reviewReport(t, consoleToken, 7)
 
 	rows := w.guidance(t)
 	require.Len(t, rows, 1)
 	assert.Equal(t, int64(7), rows[0].Requests, "5, then the 2 past the mark")
+}
+
+// During a rolling upgrade a pod from before the rename can raise a mark
+// under slop-review after the migration moved the other to review, so one
+// transcript holds both. They are one mark, at the higher of each: a stale
+// lower one under either name doesn't charge again what the other passed.
+func TestTwoMarksUnderAReviewersNamesAreOneMark(t *testing.T) {
+	for _, stale := range []string{"slop-review", "review"} {
+		t.Run("stale "+stale, func(t *testing.T) {
+			w := newWire(t, 100)
+			c := w.console(t)
+			a := w.ticket(t, w.ctx)
+			w.mustDeclare(t, c, a)
+
+			w.reviewReport(t, consoleToken, 5)
+			current := map[string]string{"slop-review": "review", "review": "slop-review"}[stale]
+			// The current mark at 5 under one name, and beside it a stale one
+			// under the other, at 3 requests and none of the rest.
+			_, err := w.database.Exec(w.ctx, `UPDATE llm_usage_marks SET harness = $1`, current)
+			require.NoError(t, err)
+			_, err = w.database.Exec(w.ctx, `
+				INSERT INTO llm_usage_marks (agent_id, transcript_key, provider, model, harness, billing_mode,
+					requests, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens)
+				SELECT agent_id, transcript_key, provider, model, $1, billing_mode, 3, 0, 0, 0, 0, 0 FROM llm_usage_marks`, stale)
+			require.NoError(t, err)
+
+			w.reviewReport(t, consoleToken, 7)
+			w.reviewReport(t, consoleToken, 9)
+
+			rows := w.guidance(t)
+			require.Len(t, rows, 1)
+			assert.Equal(t, int64(9), rows[0].Requests, "5, then 2 and 2 past the higher mark")
+		})
+	}
 }
 
 // Starting a declaration does not claim what the scope used before it.

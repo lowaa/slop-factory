@@ -332,9 +332,11 @@ func TestAReviewersReportIsStoredAsReviewUnderAnyOfItsNames(t *testing.T) {
 	}
 }
 
-// Rows still stored under slop-review, say by a deploy whose migration hasn't
-// run yet, are the same records as the next report under review: its tool
-// rows still join their usage row, and only what the report adds is counted.
+// The code tolerates a reviewer's old names in stored rows, though migration
+// 000176 renames them (a pod from before the rename can still write one
+// during a rolling upgrade): rows under slop-review are the same records as
+// the next report under review, its tool rows still join their usage row, and
+// only what the report adds is counted.
 func TestRowsStoredUnderAnOldReviewerNameMeetTheNextReport(t *testing.T) {
 	w := newWire(t, 100)
 	report := func(requests int64) string {

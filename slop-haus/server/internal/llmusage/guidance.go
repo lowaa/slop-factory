@@ -166,6 +166,22 @@ func fieldsOf(r *usagelib.Record) markFields {
 		r.ReportedCostMicros, r.EstimatedCostMicros}
 }
 
+// raisedTo is m raised field by field to o, as the mark upsert raises a
+// stored mark: GREATEST, which ignores a NULL (an unreported cost).
+func (m markFields) raisedTo(o markFields) markFields {
+	maxPtr := func(a, b *int64) *int64 {
+		if a == nil || (b != nil && *b > *a) {
+			return b
+		}
+		return a
+	}
+	return markFields{
+		Requests: max(m.Requests, o.Requests), Input: max(m.Input, o.Input), Output: max(m.Output, o.Output),
+		CacheRead: max(m.CacheRead, o.CacheRead), CacheWrite: max(m.CacheWrite, o.CacheWrite), Reasoning: max(m.Reasoning, o.Reasoning),
+		Reported: maxPtr(m.Reported, o.Reported), Estimated: maxPtr(m.Estimated, o.Estimated),
+	}
+}
+
 func (m markFields) isZero() bool {
 	return m.Requests == 0 && m.Input == 0 && m.Output == 0 && m.CacheRead == 0 && m.CacheWrite == 0 && m.Reasoning == 0 &&
 		(m.Reported == nil || *m.Reported == 0)
@@ -296,8 +312,15 @@ func loadMarks(ctx context.Context, q db.Querier, t *Transcript) (map[usagelib.R
 			&m.CacheRead, &m.CacheWrite, &m.Reasoning, &m.Reported, &m.Estimated); err != nil {
 			return nil, fmt.Errorf("scan usage mark: %w", err)
 		}
-		// As loadTranscript: a reviewer's old name keys as review.
+		// As loadTranscript: a reviewer's old name keys as review. A reporter
+		// from before the rename, served by a pod from before it, can raise a
+		// mark under the old name after the migration moved the other: the
+		// two are one mark, raised to both, so neither row's scan order nor
+		// the stale one decides the charge.
 		k.Harness = k.Harness.Canonical()
+		if prev, ok := marks[k]; ok {
+			m = prev.raisedTo(m)
+		}
 		marks[k] = m
 	}
 	return marks, rows.Err()
