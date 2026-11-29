@@ -5,6 +5,8 @@
 ./cmd/scripted-model 84.9
 ./cmd/slop-bot 0.0
 ./internal/agents 91.9
+./internal/agents/agentfsm 99.2
+./internal/agents/agentstore 98.4
 ./internal/agentspec 100.0
 ./internal/api 100.0
 ./internal/briefing 80.0
@@ -56,10 +58,10 @@
 ./internal/testexec 100.0
 ./internal/textfmt 100.0
 ./internal/tickets/backends 97.1
-./internal/tickets/local 92.6
+./internal/tickets/local 92.8
 ./internal/ticketsvc 95.8
 ./internal/transcript 92.5
 ./internal/transcript/store 85.3
 ./internal/version 100.0
 ./internal/worktree 87.6
-total 91.4
+total 91.8
