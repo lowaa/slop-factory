@@ -288,7 +288,10 @@ func (m *Manager) watchExit(runners []*runner) {
 	<-m.swept
 	m.starts.Wait()
 	for _, r := range runners {
+		// The conversation, then the actor: one that keeps taking
+		// commands (an attached agent's) can still be handling one.
 		<-r.exited
+		<-r.stopped
 	}
 	m.ends.Wait()
 	// The slotScheduler last, and before Exited says so: a tell after the

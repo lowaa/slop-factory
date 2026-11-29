@@ -122,3 +122,24 @@ func TestTheDrainWritesAFailedStateRecord(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, state.StateWaitingUser, rec.State)
 }
+
+// An ended agent's last state write that fails is written again though
+// its actor has stopped: a restart going by the stale record would resume
+// an agent whose ticket is done. The daemon stopping, it is tried once
+// more as the drain waits for it.
+func TestAFailedFinalStateRecordIsWrittenAgain(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "agents: {stall_after: 0s}\n")
+	s, _, agent := f.startedAgent("t", nil)
+	f.failOn("BEFORE UPDATE OF state ON agents")
+	f.turn(s, func() { require.NoError(t, f.mgr.Done(f.ctx(), agent, "shipped")) })
+	f.await(agents.EventState, func(e *state.Event) bool { return e.Agent == agent.Agent && toState(state.StateDone)(e) })
+	f.dropFailure()
+
+	require.NoError(t, f.mgr.Stop(f.ctx()))
+
+	rec, err := f.state.Agents.Get(context.Background(), agent.Agent)
+	require.NoError(t, err)
+	assert.Equal(t, state.StateDone, rec.State)
+	assert.NotNil(t, rec.EndedAt)
+}

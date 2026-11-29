@@ -212,7 +212,13 @@ func (r *runner) call(ctx context.Context, ev *agentEvent) (agentResult, bool) {
 			return agentResult{}, false
 		}
 	case <-ctx.Done():
-		return agentResult{}, false
+		// Withdrawn, unless the actor has begun it: a caller told it failed
+		// mustn't find it done later (an attach beginning, say, with
+		// nobody left to carry it on). Begun, it is waited for.
+		if ev.withdraw() {
+			return agentResult{}, false
+		}
+		return <-ev.done, true
 	}
 }
 
@@ -272,6 +278,13 @@ func (r *runner) setState(ctx context.Context, to state.AgentState, reason strin
 // logged, and the move is still made and announced: the agent's life goes
 // on, and its next move, written unconditionally, puts the record right.
 func (r *runner) setStateIf(ctx context.Context, ok func(state.AgentState) bool, to state.AgentState, reason string) bool {
+	// Run last, once moveMu is let go: the rewrite takes it again.
+	var offActor bool
+	defer func() {
+		if offActor {
+			r.rewriteOffActor(ctx)
+		}
+	}()
 	r.moveMu.Lock()
 	defer r.moveMu.Unlock()
 	from := r.state()
@@ -292,12 +305,12 @@ func (r *runner) setStateIf(ctx context.Context, ok func(state.AgentState) bool,
 	r.st, r.since = to, r.m.opts.Clock.Now()
 	r.dirty = err != nil
 	r.mu.Unlock()
-	if err != nil {
-		// An idle or parked agent may not move again for a long time, and a
-		// restart meanwhile would start it from the stale record: the actor
-		// writes it again until it goes.
-		r.post(&agentEvent{kind: evRecordFailed})
-	}
+	// An idle or parked agent may not move again for a long time, and a
+	// restart meanwhile would start it from the stale record: the actor
+	// writes it again until it goes. One whose actor has stopped (an ended
+	// agent's last move) is written again here, once it is announced, a
+	// bounded number of times.
+	offActor = err != nil && !r.post(&agentEvent{kind: evRecordFailed})
 	r.m.event(ctx, EventState, r.id, r.ticket, &api.StatePayload{From: string(from), To: string(to), Reason: reason})
 	if to.Ends() {
 		r.m.retain(ctx, r.id)
@@ -321,6 +334,30 @@ func (r *runner) armRewrite() {
 	r.rewriteBackoff = min(max(2*r.rewriteBackoff, rewriteFirst), rewriteMax)
 	r.rewrite = r.m.opts.Clock.After(r.rewriteBackoff)
 }
+
+// rewriteOffActor writes a failed record again for a runner whose actor
+// has stopped, backing off between tries, until it goes, rewriteTries run
+// out, or the daemon stops (whose drain has flushed what it could).
+func (r *runner) rewriteOffActor(ctx context.Context) {
+	ctx = context.WithoutCancel(ctx)
+	backoff := time.Duration(0)
+	for range rewriteTries {
+		backoff = min(max(2*backoff, rewriteFirst), rewriteMax)
+		select {
+		case <-r.m.opts.Clock.After(backoff):
+		case <-r.m.stop:
+			r.flushRecord(ctx)
+			return
+		}
+		if r.flushRecord(ctx) {
+			return
+		}
+	}
+}
+
+// rewriteTries bounds rewriteOffActor: past it the record stays as it was,
+// and the next start goes by it.
+const rewriteTries = 8
 
 // flushRecord writes the state memory has to a record that failed to take
 // it, and reports whether the record is now right.

@@ -2,6 +2,7 @@ package agents
 
 import (
 	"context"
+	"sync/atomic"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
@@ -69,7 +70,22 @@ type agentEvent struct {
 	// done, when set, gets what the event came to, once it has been
 	// handled: a call waits on it.
 	done chan agentResult
+	// stage settles a call given up on against its handling: whichever of
+	// withdraw and begin comes first wins.
+	stage atomic.Int32
 }
+
+const (
+	eventQueued int32 = iota
+	eventBegun
+	eventWithdrawn
+)
+
+// withdraw takes back an event not yet begun, reporting whether it did.
+func (ev *agentEvent) withdraw() bool { return ev.stage.CompareAndSwap(eventQueued, eventWithdrawn) }
+
+// begin claims an event for handling, reporting false for one withdrawn.
+func (ev *agentEvent) begin() bool { return ev.stage.CompareAndSwap(eventQueued, eventBegun) }
 
 // agentResult is what an event came to, for a caller waiting on it.
 type agentResult struct {
@@ -143,6 +159,9 @@ func init() {
 
 // dispatch handles one event, on the actor.
 func (r *runner) dispatch(ev *agentEvent) {
+	if !ev.begin() {
+		return
+	}
 	ctx := ev.ctx
 	if ctx == nil {
 		ctx = r.ctx

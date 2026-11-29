@@ -244,18 +244,18 @@ func (m *Manager) enqueueNotice(ctx context.Context, r *runner, text string) boo
 // the rest.
 func (m *Manager) notify(ctx context.Context, r *runner, text string) {
 	if m.enqueueNotice(ctx, r, text) {
-		r.post(&agentEvent{kind: evNotice})
+		r.post(&agentEvent{kind: evNotice, ctx: ctx})
 	}
 }
 
 // deliverSoon has r's actor run a delivery without waiting for it. One
 // already asked for and not yet run covers this one too: each scheduler
 // pass asks again of every queued agent.
-func (m *Manager) deliverSoon(r *runner) {
+func (m *Manager) deliverSoon(ctx context.Context, r *runner) {
 	if !r.deliverAsked.CompareAndSwap(false, true) {
 		return
 	}
-	if !r.post(&agentEvent{kind: evDeliver}) {
+	if !r.post(&agentEvent{kind: evDeliver, ctx: ctx}) {
 		r.deliverAsked.Store(false)
 	}
 }
