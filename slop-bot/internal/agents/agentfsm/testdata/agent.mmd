@@ -119,9 +119,9 @@ stateDiagram-v2
     Dead --> Dead : GiveUp (ignore) [else]
     Live --> Idle : a message waits for a slot: DeliveryWaiting [current, not held or stopping]
     Live --> Live : DeliveryWaiting (ignore) [else]
-    Live --> Idle : a person is in its session: DeliveryHeld [current, not attached] / retry later
+    Live --> Idle : a person is in its session: DeliveryHeld [current, not held] / retry later
     Live --> Live : DeliveryHeld (ignore) [else]
-    Live --> Stalled : its harness didn't take a message: DeliveryUnsubmitted [current, not attached] / tell the user it didn't take a message
+    Live --> Stalled : its harness didn't take a message: DeliveryUnsubmitted [current, not held] / tell the user it didn't take a message
     Live --> Live : DeliveryUnsubmitted (ignore) [else]
     Live --> Live : redeliver: RedeliverDue (internal) [redelivery current] / redeliver
     Live --> Live : redelivery moot: RedeliverDue (internal) [redelivery moot] / drop the redelivery
@@ -138,6 +138,7 @@ stateDiagram-v2
     Dead --> Dead : finished: Finished (internal) / end done
     Live --> Live : done didn't go through: FinishFailed (internal) [in a hand-back] / hand back without done
     Live --> Live : done didn't go through: FinishFailed (internal) [not in a hand-back] / tell the agent done failed
+    Dead --> Dead : done didn't go through: FinishFailed (internal) / consume the declaration, recover
     Activity --> Activity : Ready (ignore)
     Activity --> Activity : TurnStarted (ignore)
     Activity --> Activity : Progress (ignore)

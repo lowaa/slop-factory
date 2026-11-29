@@ -164,6 +164,8 @@ var (
 		o.Raise(FinishBegun{When{At: ev.at()}})
 	})
 
+	recoverAgain = emit("recover", Recover{})
+
 	consume = do("consume the declaration", func(c *agentCtx, _ Event, _ out) { consumeDecl(c) })
 
 	turnFailed = doOn("tell the user it failed", func(c *agentCtx, ev Settle, o out) {
@@ -382,12 +384,12 @@ var (
 
 	dropAttach = do("drop the attach", func(c *agentCtx, _ Event, _ out) { endAttach(c) })
 
-	handBackAbandoned = do("hand back", func(_ *agentCtx, ev Event, o out) {
-		o.Raise(HandBack{When: When{At: ev.at()}, Why: "the attach was given up before its TUI started", SessionGone: true})
+	handBackAbandoned = do("hand back", func(c *agentCtx, ev Event, o out) {
+		o.Raise(HandBack{When: When{At: ev.at()}, Holder: c.Holder, Why: "the attach was given up before its TUI started", SessionGone: true})
 	})
 
-	handBackFailed = doOn("hand back", func(_ *agentCtx, ev HandOverFailed, o out) {
-		o.Raise(HandBack{When: ev.When, Why: "the attach failed: " + ev.Err, SessionGone: true})
+	handBackFailed = doOn("hand back", func(c *agentCtx, ev HandOverFailed, o out) {
+		o.Raise(HandBack{When: ev.When, Holder: c.Holder, Why: "the attach failed: " + ev.Err, SessionGone: true})
 	})
 
 	attachedRecord = do("record", func(_ *agentCtx, _ Event, o out) { record(o, api.EventAttached) })
@@ -411,8 +413,12 @@ var (
 // The hand-back's actions.
 var (
 	handBackRefuse = doOn("refuse", func(c *agentCtx, ev HandBack, o out) {
-		if classifyHandBack(c, ev, o) == handBackStopping {
+		switch classifyHandBack(c, ev, o) {
+		case handBackStopping:
 			reply(o, ev.Call, nil, ErrStopping)
+			return
+		case handBackNotYours:
+			reply(o, ev.Call, nil, ErrNotAttached)
 			return
 		}
 		releaseLease(o, ev.Holder)

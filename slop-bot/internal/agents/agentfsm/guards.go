@@ -82,15 +82,17 @@ var (
 		return c.EndDone
 	})
 
-	isParkable  = when("parkable", func(c *agentCtx, _ Event, in view) bool { return parkable(c, in) })
-	canDeliver  = when("deliverable", func(c *agentCtx, _ Event, in view) bool { return deliverable(c, in) })
-	inNoTurn    = when("no turn", func(_ *agentCtx, _ Event, in view) bool { return in.Is(NoTurn) })
-	hasNoConv   = when("no conversation", func(c *agentCtx, _ Event, _ view) bool { return !convUp(c) })
-	notAttached = when("current, not attached", func(c *agentCtx, ev Event, in view) bool {
-		return isCurrentConv(c, ev) && !in.Is(Attached)
+	isParkable = when("parkable", func(c *agentCtx, _ Event, in view) bool { return parkable(c, in) })
+	canDeliver = when("deliverable", func(c *agentCtx, _ Event, in view) bool { return deliverable(c, in) })
+	inNoTurn   = when("no turn", func(_ *agentCtx, _ Event, in view) bool { return in.Is(NoTurn) })
+	hasNoConv  = when("no conversation", func(c *agentCtx, _ Event, _ view) bool { return !convUp(c) })
+	// A delivery decided before an attach can land during it: a person
+	// attaching, or attached, holds the agent where it is.
+	notHeld = when("current, not held", func(c *agentCtx, ev Event, in view) bool {
+		return isCurrentConv(c, ev) && !held(in)
 	})
 	notHeldOrQuit = when("current, not held or stopping", func(c *agentCtx, ev Event, in view) bool {
-		return isCurrentConv(c, ev) && !in.Is(Attached) && !in.Is(Draining) && !in.Is(Parking) && !in.Is(Ending)
+		return isCurrentConv(c, ev) && !held(in) && !in.Is(Draining) && !in.Is(Parking) && !in.Is(Ending)
 	})
 
 	stallable = when("stallable", func(c *agentCtx, _ Event, in view) bool {
@@ -234,6 +236,7 @@ type handBackVerdict int
 
 const (
 	handBackNotAttached handBackVerdict = iota + 1
+	handBackNotYours
 	handBackStopping
 	handBackEnded
 	verdictFinish
@@ -246,6 +249,11 @@ func classifyHandBack(c *agentCtx, ev HandBack, in view) handBackVerdict {
 	switch {
 	case !in.Is(Attached):
 		return handBackNotAttached
+	// Another holder's (a sweep that read a lease since taken by someone
+	// else), or a second while the first's resume is under way: main's
+	// conditional lease release refuses both.
+	case ev.Holder != c.Holder || c.Pending.HandBack != 0 || c.Resuming:
+		return handBackNotYours
 	case in.Is(Draining):
 		return handBackStopping
 	case !in.Is(LifeLive):
@@ -273,7 +281,7 @@ func handBackIs(name string, verdicts ...handBackVerdict) guard {
 }
 
 var (
-	handBackRefused = handBackIs("hand-back refused", handBackNotAttached, handBackStopping, handBackEnded)
+	handBackRefused = handBackIs("hand-back refused", handBackNotAttached, handBackNotYours, handBackStopping, handBackEnded)
 	handBackDone    = handBackIs("declared done", verdictFinish)
 	handBackInTurn  = handBackIs("joined, in a turn", handBackRejoinTurn)
 	handBackBetween = handBackIs("joined, between turns", handBackRejoin)

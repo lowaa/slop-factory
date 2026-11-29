@@ -69,9 +69,9 @@ Agent (parallel)
       on GiveUp (ignore) [else]
       a message waits for a slot: on DeliveryWaiting -> Idle [current, not held or stopping]
       on DeliveryWaiting (ignore) [else]
-      a person is in its session: on DeliveryHeld -> Idle [current, not attached] do retry later
+      a person is in its session: on DeliveryHeld -> Idle [current, not held] do retry later
       on DeliveryHeld (ignore) [else]
-      its harness didn't take a message: on DeliveryUnsubmitted -> Stalled [current, not attached] do tell the user it didn't take a message
+      its harness didn't take a message: on DeliveryUnsubmitted -> Stalled [current, not held] do tell the user it didn't take a message
       on DeliveryUnsubmitted (ignore) [else]
       redeliver: on RedeliverDue (internal) [redelivery current] do redeliver
       redelivery moot: on RedeliverDue (internal) [redelivery moot] do drop the redelivery
@@ -125,6 +125,7 @@ Agent (parallel)
       on End (ignore) [else]
       ended: on HarnessExited -> EndChoice [ending] do clean up
       finished: on Finished (internal) do end done
+      done didn't go through: on FinishFailed (internal) do consume the declaration, recover
       Exited (leaf)
       Crashed (leaf)
     Ended (composite) initial Released

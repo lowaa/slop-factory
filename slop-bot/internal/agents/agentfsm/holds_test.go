@@ -61,10 +61,10 @@ func TestAHandBackToAnEndedAgentLetsTheLeaseGo(t *testing.T) {
 	t.Parallel()
 	r := joined(t)
 	r.fire(End{When: now()})
-	effects := r.fire(HandBack{When: now(), Call: 4, Holder: "cli"})
-	assert.Equal(t, []Effect{ReleaseLease{Holder: "cli"}, Reply{Call: 4, Value: OutcomeEnded}}, effects)
+	effects := r.fire(HandBack{When: now(), Call: 4, Holder: "h"})
+	assert.Equal(t, []Effect{ReleaseLease{Holder: "h"}, Reply{Call: 4, Value: OutcomeEnded}}, effects)
 
 	r = handedOverRun(t)
 	r.fire(DrainBegun{When: now()})
-	assert.Equal(t, []Effect{Reply{Call: 4, Err: ErrStopping}}, r.fire(HandBack{When: now(), Call: 4, Holder: "cli"}))
+	assert.Equal(t, []Effect{Reply{Call: 4, Err: ErrStopping}}, r.fire(HandBack{When: now(), Call: 4}))
 }

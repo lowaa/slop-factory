@@ -230,9 +230,9 @@ func activityDelivery() []transition {
 	return []transition{
 		{Name: "a message waits for a slot", From: Live, On: KindDeliveryWaiting, When: notHeldOrQuit, To: Idle},
 		{From: Live, On: KindDeliveryWaiting, Else: true, Type: fsm.Ignore},
-		{Name: "a person is in its session", From: Live, On: KindDeliveryHeld, When: notAttached, To: Idle, Do: acts(heldInSession)},
+		{Name: "a person is in its session", From: Live, On: KindDeliveryHeld, When: notHeld, To: Idle, Do: acts(heldInSession)},
 		{From: Live, On: KindDeliveryHeld, Else: true, Type: fsm.Ignore},
-		{Name: "its harness didn't take a message", From: Live, On: KindDeliveryUnsubmitted, When: notAttached, To: Stalled, Do: acts(unsubmitted)},
+		{Name: "its harness didn't take a message", From: Live, On: KindDeliveryUnsubmitted, When: notHeld, To: Stalled, Do: acts(unsubmitted)},
 		{From: Live, On: KindDeliveryUnsubmitted, Else: true, Type: fsm.Ignore},
 		{Name: "redeliver", From: Live, On: KindRedeliverDue, When: redeliverCurrent, Type: fsm.Internal, Do: acts(redeliver)},
 		{Name: "redelivery moot", From: Live, On: KindRedeliverDue, When: redeliverMoot, Type: fsm.Internal, Do: acts(dropRedeliver)},
@@ -264,6 +264,7 @@ func activityEnd() []transition {
 		{Name: "finished", From: Dead, On: KindFinished, Type: fsm.Internal, Do: acts(finished)},
 		{Name: "done didn't go through", From: Live, On: KindFinishFailed, When: inHandBack, Type: fsm.Internal, Do: acts(finishFailedHandBack)},
 		{Name: "done didn't go through", From: Live, On: KindFinishFailed, When: notInHandBack, Type: fsm.Internal, Do: acts(finishFailed)},
+		{Name: "done didn't go through", From: Dead, On: KindFinishFailed, Type: fsm.Internal, Do: acts(consume, recoverAgain)},
 	}
 }
 

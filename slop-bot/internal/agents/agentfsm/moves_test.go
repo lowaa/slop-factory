@@ -148,7 +148,7 @@ func exploreMoves(def *Definition) (map[move]bool, error) {
 			if err != nil {
 				return nil, fmt.Errorf("%T in %v: %w", ev, it.snap.Leaves, err)
 			}
-			if err := invariants(m, ev, res.Effects); err != nil {
+			if err := invariants(def, it.ctx, it.snap, m, ev, res.Effects); err != nil {
 				return nil, fmt.Errorf("%T in %v: %w", ev, it.snap.Leaves, err)
 			}
 			push(m)

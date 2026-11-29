@@ -21,8 +21,8 @@ func staticEvents() []Event {
 		Declare{When: w, Decl: DeclDone, Summary: "did it"}, Declare{When: w, Decl: DeclMerge}, Declare{When: w, Decl: DeclNone},
 		Attach{When: w, Call: 1, Holder: "h", Plan: PlanHandOver}, Attach{When: w, Call: 1, Holder: "h", Plan: PlanHandOver, NoResume: true, Now: true},
 		Attach{When: w, Call: 1, Holder: "h", Plan: PlanJoin}, Attach{When: w, Call: 1, Plan: PlanNone},
-		HandBack{When: w, Call: 2, Why: "detached"}, HandBack{When: w, Call: 2, SessionGone: true},
-		HandBack{When: w, Call: 2, OpenAsks: true, Refining: true},
+		HandBack{When: w, Call: 2, Holder: "h", Why: "detached"}, HandBack{When: w, Call: 2, Holder: "h", SessionGone: true},
+		HandBack{When: w, Call: 2, Holder: "h", OpenAsks: true, Refining: true}, HandBack{When: w, Call: 3, Holder: "someone else"},
 		BlockersChanged{When: w, Any: true},
 		Wake{When: w}, SlotServed{When: w}, ParkChosen{When: w},
 		DrainBegun{When: w}, End{When: w, Done: true}, End{When: w, Forced: true},
@@ -143,14 +143,18 @@ func sideEvents(c *agentCtx) []Event {
 }
 
 // ctxKey is every part of the context a guard reads, so the exploration
-// tells apart configurations that differ in any of them. (The Policy and the
-// Caps are fixed for a run, and Since and Holder decide nothing.)
+// tells apart configurations that differ in any of them. The holder is "h"
+// or none here, so whether there is one stands for who it is. The Policy and
+// the Caps are fixed for a run: Caps.MidTurnSteer only picks a Tell's
+// effect (Steer or none), which changes no state, so exploring both values
+// would double the run for one effect the family tests check (TestTells).
+// Since decides nothing.
 func ctxKey(c *agentCtx) string {
 	var k uint
 	for i, b := range []bool{
 		c.Decl == DeclDone, c.Decl == DeclMerge, c.Decl == DeclAsk, c.Joined, c.SessionGone, c.NoResume,
 		c.AttachAbandoned, c.HandingOver, c.HoldsSlot, c.PersonIn, c.Adopted, c.Waiting, c.EndDone, c.Resuming,
-		c.HandBack != nil, c.Pending.Attach != 0, c.Pending.HandBack != 0,
+		c.HandBack != nil, c.Pending.Attach != 0, c.Pending.HandBack != 0, c.Holder != "",
 		c.armed(GenConv), c.armed(GenSettle), c.armed(GenAttach), c.armed(GenRedeliver), c.armed(GenRepos),
 	} {
 		if b {

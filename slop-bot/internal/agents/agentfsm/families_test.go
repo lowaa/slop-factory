@@ -500,7 +500,7 @@ func TestHandBacks(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			r := c.setup(t)
-			c.ev.When, c.ev.Call = now(), 4
+			c.ev.When, c.ev.Call, c.ev.Holder = now(), 4, r.m.Context().Holder
 			effects := r.fire(c.ev)
 			assert.Equal(t, c.leaf, r.leaf())
 			names := r.names()

@@ -13,7 +13,7 @@ import (
 func TestATurnSpendsACarriedSlot(t *testing.T) {
 	t.Parallel()
 	r := joined(t)
-	r.fire(HandBack{When: now(), Call: 4})
+	r.fire(HandBack{When: now(), Call: 4, Holder: "h"})
 	assert.True(t, r.m.Context().HoldsSlot)
 	r.fire(TurnStarted{Conv: r.conv()})
 	assert.False(t, r.m.Context().HoldsSlot)

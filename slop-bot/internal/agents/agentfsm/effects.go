@@ -97,7 +97,10 @@ type HandOver struct {
 type ReleaseLease struct{ Holder string }
 
 // ResumeConv asks for the conversation to be resumed by id, its events
-// stamped with Gen: Resumed{Gen} or ResumeFailed{Gen}. Resumed must be
+// stamped with Gen: Resumed{Gen} or ResumeFailed{Gen}. A session it
+// replaces (a joined one the person quit) must have gone first: the owner
+// waits for the old one's exit, or stops it, before it starts the new one
+// under the same name. Resumed must be
 // posted before any of its events: the machine drops them until then.
 type ResumeConv struct {
 	Gen  int
@@ -197,6 +200,7 @@ type Defer struct{ Call CallID }
 // The errors a Reply carries.
 var (
 	ErrAlreadyAttached = errors.New("agentfsm: the agent is already attached")
+	ErrNotAttached     = errors.New("agentfsm: the agent isn't attached by you")
 	ErrAttachPending   = errors.New("agentfsm: the agent is being attached")
 	ErrNotLive         = errors.New("agentfsm: the agent isn't running")
 	ErrParked          = errors.New("agentfsm: the agent is parked and being resumed")
