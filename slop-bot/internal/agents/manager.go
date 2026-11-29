@@ -76,6 +76,11 @@ type Options struct {
 	Transcripts Retainer
 }
 
+// agentStates is where an agent's state moves are recorded (state.Agents).
+type agentStates interface {
+	SetState(ctx context.Context, t *state.Transition) (bool, error)
+}
+
 // Retainer copies an ended agent's transcript to where slop-bot keeps it
 // (store.Library).
 type Retainer interface {
@@ -90,6 +95,9 @@ const DefaultStartTimeout = 2 * time.Minute
 // agents that were running and starts scheduling; Stop drains them.
 type Manager struct {
 	opts *Options
+	// states records the runners' state moves: opts.State's, but its own
+	// seam, so a test can hold a move's record and see what waits for it.
+	states agentStates
 
 	mu      sync.Mutex
 	runners map[ident.AgentID]*runner
@@ -172,6 +180,7 @@ func New(opts *Options) (*Manager, error) {
 	base, cancel := context.WithCancel(context.Background())
 	return &Manager{
 		opts:         opts,
+		states:       opts.State.Agents,
 		runners:      map[ident.AgentID]*runner{},
 		starting:     map[ident.TicketID]state.Pool{},
 		settledCh:    map[ident.TicketID]chan struct{}{},

@@ -53,6 +53,14 @@ Agent states:
 | `done` | the ticket's goal is met |
 | `exited` / `crashed` | the harness process ended, with status 0 / non-zero |
 
+The moves between them are a table (`internal/agents/transitions.go`):
+`starting` is entered only by a start or a hand-back, a dead agent
+(`exited`, `crashed`) is only resumed or ended, and an ended one (`released`,
+`done`) never moves again. Each move is written to `state.db` before the
+daemon acts on it, one at a time per agent, so the history is in the order
+the agent moved. A write that fails is logged and the move still made, so
+the history can miss it; the agent's next move puts the record right.
+
 What an agent is waiting on is read from where it is recorded, not only
 from this turn's declaration: open asks mean `waiting_user`, a ticket in
 `discussion` means `discussion`.
