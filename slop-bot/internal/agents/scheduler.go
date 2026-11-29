@@ -306,6 +306,12 @@ func (m *Manager) syncBlocked(ctx context.Context, r *runner, a *state.Agent, t 
 	}
 }
 
+// isCurrentAndLive reports whether r is its agent's runner, and not ending.
+func (m *Manager) isCurrentAndLive(r *runner) bool {
+	cur, ok := m.runner(r.id)
+	return ok && cur == r && !r.isEnding()
+}
+
 // syncWorktrees gives a running agent a worktree for each repo added to its
 // ticket since it started, and tells it where they are. Its cwd can't move,
 // so a new worktree is primary only for an agent that had none, and even
@@ -316,7 +322,7 @@ func (m *Manager) syncWorktrees(ctx context.Context, r *runner, t *tickets.Ticke
 	// of this runner and of any that has replaced it.
 	m.wtMu.Lock()
 	defer m.wtMu.Unlock()
-	if cur, ok := m.runner(r.id); !ok || cur != r || r.isEnding() {
+	if !m.isCurrentAndLive(r) {
 		return
 	}
 	// Read now, on the actor: an earlier sync's worktrees are recorded.
