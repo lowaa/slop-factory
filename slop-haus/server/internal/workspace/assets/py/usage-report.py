@@ -68,7 +68,8 @@ BILLING_MODE = "subscription"
 # The server's patterns and limits: a report with one field outside them is
 # refused whole, so what doesn't fit is left out, or counted as "other",
 # here first. \Z and not $, which also matches before a trailing newline;
-# the shared go-server-kit/llmusage/fixtures/record_labels.json is run against these.
+# go-server-kit's shared record_labels.json (its copy here:
+# testdata/go-server-kit/llmusage/fixtures) is run against these.
 MODEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@+\[\]-]{0,127}\Z")
 TOOL = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,127}\Z")
 SESSION_ID = re.compile(r"^[A-Za-z0-9._:@+-]{1,128}\Z")
