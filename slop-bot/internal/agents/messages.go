@@ -450,7 +450,7 @@ func (m *Manager) Pointer(msgs []*harness.Message) string {
 		ids = append(ids, msg.IDs...)
 	}
 	// The driver's call has no context of its own: the store's, bounded.
-	ctx, cancel := m.storeCtx()
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(m.base), storeWriteTimeout)
 	defer cancel()
 	if err := m.opts.State.Messages.MarkPointed(ctx, ids); err != nil {
 		// Delivered but not marked pointed at, AgentInbox would hide them

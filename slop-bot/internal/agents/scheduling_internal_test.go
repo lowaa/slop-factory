@@ -213,6 +213,7 @@ func TestAMessageForARunnerBeingParkedQueuesIt(t *testing.T) {
 	m := bareManager(t, 4)
 	m.opts.Config.Concurrency.MaxActive = 1
 	m.opts.State = openState(t, clock.Real{})
+	m.queue = m.opts.State.Queue
 	m.opts.Logger = slog.New(slog.DiscardHandler)
 	r := idleRunner("a", time.Time{})
 	r.life = parking
@@ -272,15 +273,16 @@ func TestASlowQueueWriteHoldsUpNoOtherRequest(t *testing.T) {
 	m := bareManager(t, 4)
 	m.opts.Config.Concurrency.MaxActive = 1
 	m.opts.State = openState(t, clock.Real{})
+	m.queue = m.opts.State.Queue
 	m.opts.Logger = slog.New(slog.DiscardHandler)
 	held := &heldQueue{slotQueueStore: m.opts.State.Queue, entered: make(chan struct{}), release: make(chan struct{})}
 	m.queue = held
 	busy, waiting := idleRunner("busy", time.Time{}), idleRunner("waiting", time.Time{})
-	busy.inTurn = true
+	busy.turn = turning
 	m.slots.do(func(p *pool) { p.runners[busy.id], p.runners[waiting.id] = busy, waiting })
 
 	took := make(chan bool, 1)
-	go func() { took <- m.takeSlot(waiting) }()
+	go func() { ok, _ := m.takeSlot(waiting); took <- ok }()
 	<-held.entered
 
 	assert.Equal(t, []ident.AgentID{"waiting"}, m.slots.waiting(), "served while the write is held")
