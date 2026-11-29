@@ -47,6 +47,21 @@ func HashToken(token string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// AgentTokens issues agents' tokens: agents.Credentials, as the daemon
+// injects it.
+type AgentTokens struct{}
+
+// Issue is a new agent token and the hash state.db keeps of it.
+func (AgentTokens) Issue() (token, hash string, err error) {
+	if token, err = NewToken(); err != nil {
+		return "", "", err
+	}
+	return token, HashToken(token), nil
+}
+
+// Env is the environment variable an agent's token reaches it in.
+func (AgentTokens) Env() string { return TokenEnv }
+
 type principalKey struct{}
 
 // WithPrincipal stores who is calling in ctx.

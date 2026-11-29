@@ -74,6 +74,20 @@ type Options struct {
 	StartTimeout time.Duration
 	// Transcripts keeps an agent's transcript once it ends.
 	Transcripts Retainer
+	// Credentials issues the tokens agents call slop-bot with
+	// (control.AgentTokens).
+	Credentials Credentials
+}
+
+// Credentials issues agents' tokens. state.db keeps only a token's hash, so
+// a resumed or attached agent is issued a new one. The hash must be what the
+// socket's auth looks a token up by, and Env the variable an agent's
+// `slop-bot` calls read it from: control.AgentTokens is both.
+type Credentials interface {
+	// Issue is a new token and the hash state.db keeps of it.
+	Issue() (token, hash string, err error)
+	// Env is the environment variable an agent's harness finds its token in.
+	Env() string
 }
 
 // agentStates is where an agent's state moves are recorded (state.Agents).
@@ -156,7 +170,8 @@ type Manager struct {
 func New(opts *Options) (*Manager, error) {
 	if opts == nil || opts.Config == nil || opts.Paths == nil || opts.State == nil || opts.Tickets == nil ||
 		opts.CursorKey == "" || opts.Machine == "" ||
-		opts.Harnesses == nil || opts.Worktrees == nil || opts.Logger == nil || opts.Clock == nil || opts.Transcripts == nil {
+		opts.Harnesses == nil || opts.Worktrees == nil || opts.Logger == nil || opts.Clock == nil || opts.Transcripts == nil ||
+		opts.Credentials == nil {
 		return nil, errors.New("agents: New is missing a dependency")
 	}
 	return newManager(opts), nil

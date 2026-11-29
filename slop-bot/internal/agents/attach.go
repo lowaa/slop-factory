@@ -10,7 +10,6 @@ import (
 
 	"github.com/lowaa/slop-factory/go-clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
-	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/ident"
@@ -175,7 +174,7 @@ func (m *Manager) takeOver(ctx context.Context, r *runner, a *state.Agent, plan 
 			m.abandonAttach(ctx, r, "the attach failed: "+err.Error())
 			return nil, err
 		}
-		att.Command = withEnv(plan.Command, control.TokenEnv, token)
+		att.Command = withEnv(plan.Command, m.opts.Credentials.Env(), token)
 	}
 	r.setState(ctx, state.StateAttached, "attached by "+req.Holder)
 	r.setAttaching(false)

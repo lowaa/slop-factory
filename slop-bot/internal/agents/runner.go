@@ -81,21 +81,15 @@ type runner struct {
 	parking bool
 	// settling is a turn's end being acted on.
 	settling bool
-	// adoptedSession is a TUI session that outlived a daemon restart and was
-	// taken back as it ran: a person may be in it, so it is never parked.
-	adoptedSession bool
-	// personIn is a person found in its TUI session when a park tried to
-	// stop it: it isn't parked again until its next turn.
+	// personIn is a person found in the session when a park tried to stop
+	// it (the conversation refused, ErrAttached): it isn't parked again
+	// until its next turn.
 	personIn bool
-	// joinable says a person attaches by joining conv's session (a TUI),
-	// which runs on through the attach instead of stopping.
-	joinable bool
+	// lasting is what the runner keeps of a session that outlives the
+	// daemon (a TUI's), nil for one that doesn't.
+	lasting *lastingSession
 	// redelivering is a held delivery's retry, waiting (redeliverLater).
 	redelivering bool
-	// joinedExit and rejoined settle which came first for a joined session:
-	// its exit (the hand-back resumes it) or its hand-back (an exit is then
-	// a crash). See runner.joined.
-	joinedExit, rejoined bool
 	// exited is closed when the conversation's events end.
 	exited chan struct{}
 }
@@ -410,9 +404,9 @@ func (r *runner) exitedWith(ctx context.Context, ev *harness.Event) {
 	stopping := r.stopping || r.attaching
 	// Not if a hand-back has claimed the session (joined): it is no longer
 	// the person's, and this exit a crash like any other.
-	joined := r.st == state.StateAttached && !r.rejoined
-	r.joinedExit = joined
+	attached := r.st == state.StateAttached
 	r.mu.Unlock()
+	joined := r.lasting.exitedJoined(attached)
 	if stopping {
 		return
 	}
@@ -460,11 +454,11 @@ func (r *runner) shutdown(ctx context.Context) error {
 	stopped := make(chan struct{})
 	go func() {
 		defer close(stopped)
-		if lasting, ok := r.conv.(harness.Lasting); ok {
+		if r.lasting != nil {
 			select {
 			case <-r.exited:
 			default:
-				_ = lasting.Close()
+				_ = r.lasting.Close()
 				r.requeue(ctx, r.conv.Undelivered())
 			}
 		} else {

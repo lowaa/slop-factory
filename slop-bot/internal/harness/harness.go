@@ -140,6 +140,13 @@ var (
 type Capabilities struct {
 	// MidTurnSteer means Send during a turn reaches the model in that turn.
 	MidTurnSteer bool
+	// OutlivesDaemon means the session runs on when the daemon lets go of it
+	// (the conversation is Lasting), for the next daemon to Adopt: a person
+	// may be in it meanwhile.
+	OutlivesDaemon bool
+	// Joinable means a person attaches by joining the running session
+	// (AttachPlan's Join), rather than having it handed over.
+	Joinable bool
 }
 
 // ConversationRef is enough to resume a conversation later.

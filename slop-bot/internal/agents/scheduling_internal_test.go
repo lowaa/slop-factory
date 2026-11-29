@@ -159,6 +159,7 @@ func TestStoppingAnAlreadyExitedLastingSessionLetsGoOfNothing(t *testing.T) {
 	conv := &lastingConv{}
 	r := idleRunner("a", time.Time{})
 	r.conv = conv
+	r.lasting = &lastingSession{Lasting: conv}
 	r.exited = make(chan struct{})
 	close(r.exited)
 
