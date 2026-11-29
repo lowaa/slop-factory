@@ -20,7 +20,8 @@ import (
 func TestEachStoreWriteHasItsOwnDeadline(t *testing.T) {
 	t.Parallel()
 	clk := clock.NewFake(time.Unix(0, 0))
-	m := newManager(&Options{Config: &config.Config{}, Clock: clk})
+	cfg := &config.Config{}
+	m := newManager(&Options{Config: cfg, Concurrency: cfg, Clock: clk})
 	m.cancelBase()
 	entered := make(chan struct{})
 	timedOut := make(chan error, 1)

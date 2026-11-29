@@ -19,6 +19,7 @@
 [09:30:05] park refused: its session refused (a person may be in it)
 [09:30:05] ask 7: you were reminded of it
 [09:30:05] merge authorised
+[09:30:05] concurrency.max_active: 4 → 2 (override), by user
 [09:30:05] merge refused (unreviewed): no approving review on the head
 [09:30:05] attaching for ada (interrupting its turn)
 [09:30:05] attached by ada (after its turn)

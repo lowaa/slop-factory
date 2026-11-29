@@ -165,7 +165,7 @@ type Status struct {
 type Setting struct {
 	Key   string `json:"key"`
 	Value string `json:"value"`
-	// Source is "file", "default" or "derived".
+	// Source is "file", "default", "derived" or "override".
 	Source string `json:"source"`
 	// Note says what the value means when that isn't plain: what a 0
 	// turns off, or what a derived value follows from.
@@ -188,6 +188,25 @@ type Event struct {
 	Agent   string          `json:"agent,omitempty"`
 	Ticket  string          `json:"ticket,omitempty"`
 	Payload json.RawMessage `json:"payload,omitempty"`
+}
+
+// Concurrency is the concurrency limits in force, each with its source:
+// "override" for a runtime override, else the file's own.
+type Concurrency struct {
+	Settings []Setting `json:"settings"`
+}
+
+// ConcurrencySet is POST /v1/concurrency: new values by the config file's
+// key (concurrency.max_active, concurrency.urgent.max_active,
+// concurrency.max_live).
+type ConcurrencySet struct {
+	Set map[string]int `json:"set"`
+}
+
+// ConcurrencyReset is POST /v1/concurrency/reset: the keys whose override
+// is dropped, or none for every one.
+type ConcurrencyReset struct {
+	Keys []string `json:"keys,omitempty"`
 }
 
 // Autonomy is GET and POST /v1/autonomy.

@@ -321,6 +321,9 @@ var loggedRenderers = map[api.EventType]renderer{
 	api.EventAskReminded: typed(func(p *api.AskRemindedPayload, _ *api.Event, _ *time.Location) string {
 		return fmt.Sprintf("ask %d: you were reminded of it", p.Ask)
 	}),
+	api.EventConcurrencyChanged: typed(func(p *api.ConcurrencyChangedPayload, _ *api.Event, _ *time.Location) string {
+		return fmt.Sprintf("%s: %d → %d (%s), by %s", p.Key, p.Old, p.New, p.Source, p.By)
+	}),
 	api.EventMergeAuthorised: plain("merge authorised"),
 	api.EventMergeRefused: typed(func(p *api.MergeRefusedPayload, _ *api.Event, _ *time.Location) string {
 		return fmt.Sprintf("merge refused (%s): %s", p.Kind, p.Detail)

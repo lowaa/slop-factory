@@ -47,6 +47,9 @@ const (
 	EventTUILaunched EventType = "agent.tui_launched" // TUILaunchedPayload
 	EventJoinedExit  EventType = "agent.joined_exit"  // JoinedExitPayload
 
+	// EventConcurrencyChanged is one concurrency limit changed at run time.
+	EventConcurrencyChanged EventType = "concurrency.changed" // ConcurrencyChangedPayload
+
 	// EventWatchStarted is the first event of a watch, never logged: whom it
 	// watches. Its payload is a WatchTarget.
 	EventWatchStarted EventType = "watch.started"
@@ -157,6 +160,18 @@ type HeldPayload struct {
 // ParkedPayload is EventParked's: State is what the agent was parked from.
 type ParkedPayload struct {
 	State string `json:"state"`
+}
+
+// ConcurrencyChangedPayload is EventConcurrencyChanged's: who changed Key,
+// and the limit in force before and after. Source is where the new value
+// comes from: "override", or the file's own ("file", "default",
+// "derived") once an override is reset.
+type ConcurrencyChangedPayload struct {
+	By     string `json:"by"`
+	Key    string `json:"key"`
+	Old    int    `json:"old"`
+	New    int    `json:"new"`
+	Source string `json:"source"`
 }
 
 // AskRemindedPayload is EventAskReminded's: the ask's id.
