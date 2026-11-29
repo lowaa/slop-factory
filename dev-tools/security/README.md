@@ -6,7 +6,7 @@ breaks does. SARIF goes to
 `${SCAN_REPORT_DIR:-<repo>/security-reports}/<tool>-<project-slug>.sarif`
 (the slug is the project path with `/` as `-`).
 
-Run one like a test: `go-auth/scan.sh`. A missing tool fails the run and
+Run one like a test: `ticketing/scan.sh`. A missing tool fails the run and
 names what to install.
 
 ## Tools

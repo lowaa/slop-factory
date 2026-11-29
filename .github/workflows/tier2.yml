@@ -47,7 +47,6 @@ on:
       - slop-bot/internal/gitx/**
       - slop-bot/go.mod
       - slop-bot/go.sum
-      - go-clock/**
       - slop-bot/tier2/**
       - slop-bot/tier2.sh
       - .github/workflows/tier2.yml

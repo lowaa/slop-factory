@@ -478,11 +478,11 @@ Describe 'the real repo'
   }
 
   It 'selects the dependants of a changed Go library, not its dependencies'
-    When run real_affected ticketing/spec_probe.txt slop-bot go-db ticketing
+    When run real_affected ticketing/spec_probe.txt slop-bot artifact-store ticketing
     The status should be success
     The output should include 'slop-bot'
     The output should include 'ticketing'
-    The output should not include 'go-db'
+    The output should not include 'artifact-store'
   End
 
   It 'selects the dependants of a changed npm workspace'
@@ -554,8 +554,6 @@ Describe 'the real repo'
       slop-haus/e2e_playwright_ts
       # slop-haus's deployment examples, defunct with it.
       deployment_example
-      # Linted by go-db/test.sh (ruff); its suite itself is not a CI job.
-      go-db/e2e_test
       # Run by the dev-tools job, which is gated on dev-tools.
       dev-tools/ci
     )

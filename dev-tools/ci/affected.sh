@@ -20,8 +20,8 @@
 #   - the paths its Dockerfiles COPY from the repo root
 #   - the paths its shell scripts reach with ../ (test.sh's linters)
 #   - REPO_WIDE below: suites that check the whole repo
-# Markdown in a project counts as the project's: go-settings' tests read its
-# TABLES.md, and slop-review's personas are Markdown.
+# Markdown in a project counts as the project's: a test may read it, and
+# slop-review's personas are Markdown.
 #
 # When in doubt, everything runs: every PROJECT (every project) is printed
 # when GITHUB_EVENT_NAME is set to anything but pull_request (a push to
@@ -189,7 +189,7 @@ load_registry() {
 }
 
 # A Dockerfile's COPY sources, when it builds from the repo root: what CI's
-# test.sh images do. One that builds from its own directory (go-db's) copies
+# test.sh images do. One that builds from its own directory (slop-haus/_dev_env/otel's) copies
 # only from there, which is in its project already. Told apart by the
 # sources: from the root, at least one is a path into a directory that
 # exists there.

@@ -10,7 +10,6 @@
     "**/uv.lock",
     "**/api_generated/**",
     "**/testdata/**",
-    "go-llm-usage/pricing/prices_gen.go",
     "slop-haus/e2e_playwright_ts/e2e_support/**",
     "**/dist/**",
     "**/*_test.go",
