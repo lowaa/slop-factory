@@ -337,6 +337,27 @@ func TestACacheDirOwnedBySomeoneElseIsRefused(t *testing.T) {
 	require.ErrorContains(t, err, "isn't owned by you")
 }
 
+// What isn't the commit's never reaches the build: an edit to a tracked
+// file is undone, and an untracked file removed.
+func TestTheBuildIsOfTheCommitAlone(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	_, _, err := f.upgrade("main")
+	require.NoError(t, err)
+	src := f.b.Source()
+	require.NoError(t, os.WriteFile(filepath.Join(src, "libs", "two", "two.go"),
+		[]byte("package two\n\nconst Y = \"edited\"\n"), 0o600))
+	// A second definition of Y: built in, it breaks the build.
+	require.NoError(t, os.WriteFile(filepath.Join(src, "libs", "two", "stray.go"),
+		[]byte("package two\n\nconst Y = \"stray\"\n"), 0o600))
+
+	co, _, err := f.upgrade("main")
+	require.NoError(t, err)
+	assert.Equal(t, upgradetest.Tag, co.Version, "not dirty")
+	assert.Equal(t, "two", output(t, f.target))
+	assert.NoFileExists(t, filepath.Join(src, "libs", "two", "stray.go"))
+}
+
 // A checkout dir without a .git (a clone that was cut short before
 // slop-bot renamed its clones into place) is cloned again.
 func TestADirectoryThatIsNotACheckoutIsClonedAgain(t *testing.T) {

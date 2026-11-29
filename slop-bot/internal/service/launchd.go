@@ -103,25 +103,15 @@ func (l *launchd) Uninstall(ctx context.Context) error {
 
 // Start loads the job, which starts it (RunAtLoad); a job already loaded
 // is kickstarted, which starts it only if it isn't running.
-func (l *launchd) Start(ctx context.Context) error {
-	if err := requireFile(l.UnitPath()); err != nil {
-		return err
-	}
-	loaded, err := l.print(ctx)
-	if err != nil {
-		return err
-	}
-	if loaded != nil {
-		_, err = l.cmd.must(ctx, "launchctl", "kickstart", l.target())
-		return err
-	}
-	_, err = l.cmd.must(ctx, "launchctl", "bootstrap", l.domain(), l.UnitPath())
-	return err
-}
+func (l *launchd) Start(ctx context.Context) error { return l.kickstart(ctx) }
 
 // Restart kills a loaded job and starts it again (kickstart -k: launchd
 // sends SIGTERM and waits out ExitTimeOut), or loads one that isn't.
-func (l *launchd) Restart(ctx context.Context) error {
+func (l *launchd) Restart(ctx context.Context) error { return l.kickstart(ctx, "-k") }
+
+// kickstart kickstarts a loaded job with flags, or bootstraps one that
+// isn't loaded.
+func (l *launchd) kickstart(ctx context.Context, flags ...string) error {
 	if err := requireFile(l.UnitPath()); err != nil {
 		return err
 	}
@@ -130,7 +120,7 @@ func (l *launchd) Restart(ctx context.Context) error {
 		return err
 	}
 	if loaded != nil {
-		_, err = l.cmd.must(ctx, "launchctl", "kickstart", "-k", l.target())
+		_, err = l.cmd.must(ctx, "launchctl", append(append([]string{"kickstart"}, flags...), l.target())...)
 		return err
 	}
 	_, err = l.cmd.must(ctx, "launchctl", "bootstrap", l.domain(), l.UnitPath())

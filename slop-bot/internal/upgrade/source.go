@@ -142,6 +142,11 @@ func (b *Builder) Checkout(ctx context.Context, repo, ref string) (*Checkout, er
 	if err := b.checkoutModules(ctx, co, work); err != nil {
 		return nil, err
 	}
+	// Untracked files (a stray .go file, last run's output) would be built
+	// in, and describe --dirty doesn't see them.
+	if _, err := b.git.Run(ctx, src, "clean", "-ffdxq"); err != nil {
+		return nil, fmt.Errorf("upgrade: %w", err)
+	}
 	if co.workFile, err = b.writeWorkFile(ctx, co, work); err != nil {
 		return nil, err
 	}

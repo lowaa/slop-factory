@@ -316,8 +316,9 @@ func (r *upgradeRun) awaitDaemon(ctx context.Context, version string) (*api.Heal
 // newUpgrader builds the Builder over the real git and go; tests adjust its
 // options through deps.upgradeOptions.
 func (a *app) newUpgrader(p *paths.Paths) (*upgrade.Builder, error) {
+	// A first clone over a slow link can outlast gitx's default bound.
 	git, err := gitx.New(&gitx.Options{Bin: "git", Env: upgrade.GitEnv(os.Environ()),
-		Logger: slog.New(slog.DiscardHandler)})
+		CommandTimeout: upgrade.DefaultBuildTimeout, Logger: slog.New(slog.DiscardHandler)})
 	if err != nil {
 		return nil, fmt.Errorf("upgrade-build fetches the source with git: %w", err)
 	}
