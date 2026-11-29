@@ -108,6 +108,9 @@ type Agent struct {
 	// daemon restart.
 	Declared        string
 	DeclaredSummary string
+	// HoldsSlot is whether the agent keeps its slot into its next turn, as a
+	// hand-back from an attach does.
+	HoldsSlot bool
 	// BlockedTold is whether the agent was last told its ticket is blocked.
 	BlockedTold bool
 	// Recoveries counts resumes after the harness died, since the agent last
@@ -161,6 +164,15 @@ type Transition struct {
 	// makes the change, and only if it does: a follower never sees a state
 	// change that didn't happen, or misses one that did.
 	Event *NewEvent
+
+	// Declared, DeclaredSummary and HoldsSlot, when set, are written in the
+	// same row and transaction as the state, so a crash can't leave the
+	// agent's declaration or slot disagreeing with the state they go with.
+	// nil leaves the stored value as it is; a set zero value clears it. They
+	// are written even when the agent is already in To.
+	Declared        *string
+	DeclaredSummary *string
+	HoldsSlot       *bool
 }
 
 // StateChange is one entry in an agent's state history.
@@ -210,6 +222,7 @@ type agentRow struct {
 	NudgeCount      int    `bun:"nudge_count"`
 	Declared        string `bun:"declared"`
 	DeclaredSum     string `bun:"declared_summary"`
+	HoldsSlot       bool   `bun:"holds_slot"`
 	BlockedTold     bool   `bun:"blocked_told"`
 	Recoveries      int    `bun:"recoveries"`
 	TokenHash       string `bun:"token_hash"`
@@ -237,6 +250,7 @@ func (r *agentRow) agent() *Agent {
 		Nudges:          r.NudgeCount,
 		Declared:        r.Declared,
 		DeclaredSummary: r.DeclaredSum,
+		HoldsSlot:       r.HoldsSlot,
 		BlockedTold:     r.BlockedTold,
 		Recoveries:      r.Recoveries,
 		CreatedAt:       ms.Decode(r.CreatedAt),
@@ -423,11 +437,13 @@ func (a *Agents) ExpiredLeases(ctx context.Context, at time.Time) ([]*Agent, err
 }
 
 // SetState moves an agent to t.To and appends the change to its history
-// (and t.Event to the event log), in one transaction. It reports false,
-// writing nothing, when the agent is already in t.To, so StateSince keeps
-// meaning "in this state since". An ended agent is ErrEnded; a t.From that
-// doesn't match is ErrConflict; an unknown t.To is ErrInvalidTransition. Ending an agent unparks it: an ended
-// agent has no process to free.
+// (and t.Event to the event log), writing t's Declared, DeclaredSummary and
+// HoldsSlot with it, in one transaction. It reports false when the agent is
+// already in t.To: then only those fields are written, with no history row
+// or event, so StateSince keeps meaning "in this state since". An ended
+// agent is ErrEnded; a t.From that doesn't match is ErrConflict; an unknown
+// t.To is ErrInvalidTransition; none of these writes anything. Ending an
+// agent unparks it: an ended agent has no process to free.
 func (a *Agents) SetState(ctx context.Context, t *Transition) (bool, error) {
 	if err := t.check(); err != nil {
 		return false, err
@@ -444,7 +460,7 @@ func (a *Agents) SetState(ctx context.Context, t *Transition) (bool, error) {
 		case t.From != "" && AgentState(cur.State) != t.From:
 			return fmt.Errorf("%w: agent %s is %s, not %s", ErrConflict, t.Agent, cur.State, t.From)
 		case AgentState(cur.State) == t.To:
-			return nil
+			return a.setContext(ctx, tx, t)
 		}
 		if err := a.move(ctx, tx, t, AgentState(cur.State)); err != nil {
 			return err
@@ -475,7 +491,7 @@ func (a *Agents) move(ctx context.Context, tx *sqlitex.Tx, t *Transition, from A
 	if t.GivenUp && t.To == StateReleased {
 		q = q.Set("given_up = 1")
 	}
-	if _, err := q.Exec(ctx); err != nil {
+	if _, err := t.withContext(q).Exec(ctx); err != nil {
 		return fmt.Errorf("state: setting agent %s to %s: %w", t.Agent, t.To, err)
 	}
 	if t.To.Ends() {
@@ -495,6 +511,32 @@ func (a *Agents) move(ctx context.Context, tx *sqlitex.Tx, t *Transition, from A
 		}
 	}
 	return nil
+}
+
+// setContext writes t's fields for an agent already in t.To, if it sets any.
+func (a *Agents) setContext(ctx context.Context, tx *sqlitex.Tx, t *Transition) error {
+	if t.Declared == nil && t.DeclaredSummary == nil && t.HoldsSlot == nil {
+		return nil
+	}
+	q := tx.NewUpdate().Table("agents").Where("id = ?", string(t.Agent))
+	if _, err := t.withContext(q).Exec(ctx); err != nil {
+		return fmt.Errorf("state: recording the declaration and slot of agent %s: %w", t.Agent, err)
+	}
+	return nil
+}
+
+// withContext adds the fields t sets to q.
+func (t *Transition) withContext(q *bun.UpdateQuery) *bun.UpdateQuery {
+	if t.Declared != nil {
+		q = q.Set("declared = ?", *t.Declared)
+	}
+	if t.DeclaredSummary != nil {
+		q = q.Set("declared_summary = ?", *t.DeclaredSummary)
+	}
+	if t.HoldsSlot != nil {
+		q = q.Set("holds_slot = ?", *t.HoldsSlot)
+	}
+	return q
 }
 
 // History returns an agent's state changes, oldest first.
