@@ -1,0 +1,468 @@
+package agentfsm
+
+import (
+	"fmt"
+	"time"
+
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
+)
+
+// Kind is an event's kind, which transitions match on. It starts at 1, so a
+// transition that forgets its On is rejected rather than matching the first.
+type Kind int
+
+// The event kinds, grouped by where they come from.
+const (
+	// The conversation's own events, stamped with its generation by the
+	// goroutine that pumps them.
+
+	KindReady Kind = iota + 1
+	KindTurnStarted
+	KindProgress
+	KindTurnEnded
+	KindLimitReport
+	KindUsageReport
+	KindWarning
+	KindHarnessExited
+	KindEventsClosed
+
+	// Timers.
+
+	KindStallDue
+	KindRedeliverDue
+
+	// API calls.
+
+	KindTell
+	KindDeclare
+	KindAttach
+	KindAttachAbandoned
+	KindHandBack
+
+	// Ticket sync and the scheduler.
+
+	KindBlockersChanged
+	KindReposAdded
+	KindWake
+	KindSlotServed
+	KindParkChosen
+	KindDrainBegun
+	KindEnd
+
+	// The outcomes of effects, and the owner's recovery.
+
+	KindSettleFacts
+	KindDelivered
+	KindDeliveryWaiting
+	KindDeliveryHeld
+	KindDeliveryUnsubmitted
+	KindParkRefused
+	KindHandOverReady
+	KindHandOverFailed
+	KindWorktreesSynced
+	KindResume
+	KindResumed
+	KindResumeFailed
+	KindGiveUp
+	KindFinished
+	KindFinishFailed
+
+	// Raised by the machine itself, for one region to move another.
+
+	KindSettle
+	KindFinishBegun
+
+	// KindSpawned is only ever a Start's event, never matched.
+	KindSpawned
+
+	kindEnd
+)
+
+var kindNames = [...]string{
+	KindReady: "Ready", KindTurnStarted: "TurnStarted", KindProgress: "Progress", KindTurnEnded: "TurnEnded",
+	KindLimitReport: "LimitReport", KindUsageReport: "UsageReport", KindWarning: "Warning",
+	KindHarnessExited: "HarnessExited", KindEventsClosed: "EventsClosed", KindStallDue: "StallDue",
+	KindRedeliverDue: "RedeliverDue", KindTell: "Tell", KindDeclare: "Declare", KindAttach: "Attach",
+	KindAttachAbandoned: "AttachAbandoned", KindHandBack: "HandBack", KindBlockersChanged: "BlockersChanged",
+	KindReposAdded: "ReposAdded", KindWake: "Wake", KindSlotServed: "SlotServed", KindParkChosen: "ParkChosen",
+	KindDrainBegun: "DrainBegun", KindEnd: "End", KindSettleFacts: "SettleFacts", KindDelivered: "Delivered",
+	KindDeliveryWaiting: "DeliveryWaiting", KindDeliveryHeld: "DeliveryHeld",
+	KindDeliveryUnsubmitted: "DeliveryUnsubmitted", KindParkRefused: "ParkRefused",
+	KindHandOverReady: "HandOverReady", KindHandOverFailed: "HandOverFailed",
+	KindWorktreesSynced: "WorktreesSynced", KindResume: "Resume", KindResumed: "Resumed",
+	KindResumeFailed: "ResumeFailed", KindGiveUp: "GiveUp", KindFinished: "Finished",
+	KindFinishFailed: "FinishFailed", KindSettle: "Settle", KindFinishBegun: "FinishBegun", KindSpawned: "Spawned",
+}
+
+func (k Kind) String() string {
+	if k > 0 && k < kindEnd {
+		return kindNames[k]
+	}
+	return fmt.Sprintf("Kind(%d)", int(k))
+}
+
+// Event is anything the machine reacts to. Every event carries the time it
+// happened (go-fsm's time recipe: actions have no clock).
+type Event interface {
+	Kind() Kind
+	at() time.Time
+}
+
+// When is the time every event carries.
+type When struct{ At time.Time }
+
+func (w When) at() time.Time { return w.At }
+
+// Conv is what every conversation event carries: its time, and the
+// generation of the conversation it came from, so an event from a
+// conversation since replaced is stale.
+type Conv struct {
+	When
+	Gen int
+}
+
+func (c Conv) convGen() int { return c.Gen }
+
+// convEvent is an event from a conversation.
+type convEvent interface {
+	Event
+	convGen() int
+}
+
+// ticketFacts is an event that carries the ticket's status, read before it
+// was posted, for the choice between refining and working.
+type ticketFacts interface{ refining() bool }
+
+// Ready is the conversation up and waiting.
+type Ready struct{ Conv }
+
+// TurnStarted is the conversation starting a turn. Refining says the ticket
+// is preparing or in discussion.
+type TurnStarted struct {
+	Conv
+	Refining bool
+}
+
+// Progress is a tool starting or ending, or text: the conversation shows
+// life.
+type Progress struct {
+	Conv
+	Refining bool
+}
+
+// TurnEnded is the conversation's turn ending.
+type TurnEnded struct {
+	Conv
+	Outcome harness.TurnOutcome
+	Text    string
+}
+
+// LimitReport, UsageReport and Warning are recorded by the owner; they
+// change nothing in the machine.
+type (
+	LimitReport struct{ Conv }
+	UsageReport struct{ Conv }
+	Warning     struct{ Conv }
+)
+
+// HarnessExited is the conversation's process exiting.
+type HarnessExited struct {
+	Conv
+	Code int
+	Err  string
+}
+
+// EventsClosed is the conversation's event stream ending, after its exit.
+type EventsClosed struct{ Conv }
+
+// StallDue is stall_after gone by with no event from the conversation. The
+// owner re-arms that timer on every conversation event, and drops a stale
+// one itself: re-arming it in the machine would take a transition every
+// state shares, which an inner state's own would shadow.
+type StallDue struct {
+	When
+	After time.Duration
+}
+
+// RedeliverDue is a held delivery due to be tried again.
+type RedeliverDue struct {
+	When
+	Gen int
+}
+
+// Tell is a message queued for the agent. Interrupt stops its turn first.
+type Tell struct {
+	When
+	Interrupt bool
+}
+
+// Declare is the agent saying, from a verb, what it is doing at its turn's
+// end.
+type Declare struct {
+	When
+	Decl    Declared
+	Summary string
+}
+
+// Plan is how a conversation is handed to a person, read from the
+// conversation before an Attach is posted.
+type Plan int
+
+// The plans.
+const (
+	// PlanNone is a harness with no TUI to hand over to.
+	PlanNone Plan = iota
+	// PlanHandOver stops the conversation and resumes it in the person's
+	// TUI.
+	PlanHandOver
+	// PlanJoin lets the person join the running session.
+	PlanJoin
+)
+
+// CallID names an API call waiting for its answer. fsmactor's call ids take
+// its place once the actor runs the machine.
+type CallID uint64
+
+// Attach is a person asking for the agent's conversation. For a join the
+// owner takes Holder's lease before it posts the Attach (LeaseTaken), as
+// nothing stops first: a join the machine refuses lets it go. A hand-over's
+// lease is taken by its HandOver, once the conversation has stopped.
+type Attach struct {
+	When
+	Call       CallID
+	Holder     string
+	Now        bool
+	NoResume   bool
+	Plan       Plan
+	LeaseTaken bool
+}
+
+// AttachAbandoned is an attach's caller giving up before the hand-over.
+type AttachAbandoned struct {
+	When
+	Call CallID
+}
+
+// HandBack ends an attach. The machine lets the lease go (ReleaseLease) when
+// it resumes or rejoins the agent, when a declared done it hands back to
+// goes through, or when it answers OutcomeEnded because the agent has died
+// or ended. It keeps the lease when it refuses one for a stop (for
+// the next daemon), and refuses with ErrNotAttached, letting nothing go, one
+// to a live agent nobody attached, one from another holder, a second while
+// the first resumes, or one during the hand-over (being taken). Its facts are read before it is posted:
+// SessionGone is a joined session that says it has gone, and Refining the
+// ticket's status. An ask still open from before the attach needs nothing
+// here: the resumed turn's settle reads the open asks.
+type HandBack struct {
+	When
+	Call CallID
+	// Holder is whose lease the hand-back lets go.
+	Holder string
+	// Raised is a hand-back the machine raised for itself, for an attach
+	// given up or failed: no lease is left to let go, and it needs no
+	// holder's say. A hand-back whose finish failed is raised again as its
+	// holder's, keeping the lease until it resumes.
+	Raised      bool
+	Why         string
+	SessionGone bool
+	Refining    bool
+}
+
+// BlockersChanged is the ticket's blockers going from none to some, or back.
+type BlockersChanged struct {
+	When
+	Any bool
+}
+
+// ReposAdded is repos added to the ticket.
+type ReposAdded struct{ When }
+
+// Wake is a parked agent's ticket changing in a way it must hear of.
+type Wake struct{ When }
+
+// SlotServed is the agent at the head of its pool's slot queue.
+type SlotServed struct{ When }
+
+// ParkChosen is the scheduler picking the agent to stop, to free a process.
+type ParkChosen struct{ When }
+
+// DrainBegun is a daemon stop.
+type DrainBegun struct{ When }
+
+// End is the agent ending for good because its ticket ended (done, by the
+// agent or a person, or cancelled): it ends Done, as the ticket's work is
+// over either way, and Reason says why (it goes with the record). Forced
+// cuts its turn off. An agent slop-bot gives up on ends Released, by GiveUp
+// or a failed resume, not by an End.
+type End struct {
+	When
+	Forced bool
+	Reason string
+}
+
+// The reasons an End gives.
+const (
+	EndFinished   = "the ticket is done"
+	EndMarkedDone = "the ticket was marked done"
+	EndCancelled  = "the ticket was cancelled"
+)
+
+// SettleFacts is what LoadSettleFacts read, for the turn's end to settle on.
+type SettleFacts struct {
+	When
+	Gen        int
+	OpenAsks   bool
+	Discussion bool
+	Blockers   bool
+	Pending    bool
+	// Nudges is how many times the agent has been nudged in a row.
+	Nudges  int
+	Outcome harness.TurnOutcome
+	Text    string
+}
+
+// The delivery outcomes carry the generation of the conversation the
+// delivery was for (Deliver's), so one that lands after it exited is stale.
+
+// Delivered is a delivery sent. Turn says it took a slot for a new turn,
+// rather than steering the running one.
+type Delivered struct {
+	Conv
+	Turn bool
+}
+
+// DeliveryWaiting is a delivery that found no free slot: the agent is
+// queued for one.
+type DeliveryWaiting struct{ Conv }
+
+// DeliveryHeld is a delivery a person in the TUI session refused.
+// Unsubmitted is a pointer typed under them that they can see, so it isn't
+// tried again.
+type DeliveryHeld struct {
+	Conv
+	Unsubmitted bool
+}
+
+// DeliveryUnsubmitted is a pointer the harness never took, with nobody in
+// the session.
+type DeliveryUnsubmitted struct{ Conv }
+
+// ParkRefused is a park's stop refused: a person is in the TUI session.
+type ParkRefused struct{ When }
+
+// HandOverReady is the attach's lease taken and its token rotated.
+type HandOverReady struct {
+	When
+	Gen int
+	// Token is the agent's rotated token, for the TUI's launch command;
+	// empty when the hand-over didn't rotate it (a release to the person).
+	Token string
+}
+
+// HandOverFailed is the attach's lease or token failing.
+type HandOverFailed struct {
+	When
+	Gen int
+	Err string
+}
+
+// WorktreesSynced is the worktrees for added repos made.
+type WorktreesSynced struct {
+	When
+	Gen int
+}
+
+// Resume is the owner resuming the agent's conversation: a recovery after
+// its harness died, or a restart.
+type Resume struct {
+	When
+	Note string
+}
+
+// Resumed is a conversation started by ResumeConv. Adopted is a session
+// that outlived the daemon, taken back as it ran: a person may be in it.
+type Resumed struct {
+	When
+	Gen     int
+	Adopted bool
+	// ConversationWas is the id the agent had, when the harness resumed it
+	// under another (some report their own).
+	ConversationWas string
+}
+
+// ResumeFailed is a ResumeConv that couldn't start the conversation.
+type ResumeFailed struct {
+	When
+	Gen int
+	Err string
+}
+
+// GiveUp is the owner's recovery giving up on the agent.
+type GiveUp struct {
+	When
+	Why string
+}
+
+// Finished is the ticket moved to done by the agent's own done.
+type Finished struct{ When }
+
+// FinishFailed is the ticket's move to done failing.
+type FinishFailed struct {
+	When
+	Err string
+}
+
+// Settle is raised by the Turn region once the facts are in, for the
+// Activity region to settle on.
+type Settle struct {
+	SettleFacts
+}
+
+// FinishBegun is raised by the Activity region for the Lifecycle region.
+type FinishBegun struct{ When }
+
+func (e TurnStarted) refining() bool { return e.Refining }
+func (e Progress) refining() bool    { return e.Refining }
+func (e HandBack) refining() bool    { return e.Refining }
+
+// Kind implements Event.
+func (Ready) Kind() Kind               { return KindReady }
+func (TurnStarted) Kind() Kind         { return KindTurnStarted }
+func (Progress) Kind() Kind            { return KindProgress }
+func (TurnEnded) Kind() Kind           { return KindTurnEnded }
+func (LimitReport) Kind() Kind         { return KindLimitReport }
+func (UsageReport) Kind() Kind         { return KindUsageReport }
+func (Warning) Kind() Kind             { return KindWarning }
+func (HarnessExited) Kind() Kind       { return KindHarnessExited }
+func (EventsClosed) Kind() Kind        { return KindEventsClosed }
+func (StallDue) Kind() Kind            { return KindStallDue }
+func (RedeliverDue) Kind() Kind        { return KindRedeliverDue }
+func (Tell) Kind() Kind                { return KindTell }
+func (Declare) Kind() Kind             { return KindDeclare }
+func (Attach) Kind() Kind              { return KindAttach }
+func (AttachAbandoned) Kind() Kind     { return KindAttachAbandoned }
+func (HandBack) Kind() Kind            { return KindHandBack }
+func (BlockersChanged) Kind() Kind     { return KindBlockersChanged }
+func (ReposAdded) Kind() Kind          { return KindReposAdded }
+func (Wake) Kind() Kind                { return KindWake }
+func (SlotServed) Kind() Kind          { return KindSlotServed }
+func (ParkChosen) Kind() Kind          { return KindParkChosen }
+func (DrainBegun) Kind() Kind          { return KindDrainBegun }
+func (End) Kind() Kind                 { return KindEnd }
+func (SettleFacts) Kind() Kind         { return KindSettleFacts }
+func (Delivered) Kind() Kind           { return KindDelivered }
+func (DeliveryWaiting) Kind() Kind     { return KindDeliveryWaiting }
+func (DeliveryHeld) Kind() Kind        { return KindDeliveryHeld }
+func (DeliveryUnsubmitted) Kind() Kind { return KindDeliveryUnsubmitted }
+func (ParkRefused) Kind() Kind         { return KindParkRefused }
+func (HandOverReady) Kind() Kind       { return KindHandOverReady }
+func (HandOverFailed) Kind() Kind      { return KindHandOverFailed }
+func (WorktreesSynced) Kind() Kind     { return KindWorktreesSynced }
+func (Resume) Kind() Kind              { return KindResume }
+func (Resumed) Kind() Kind             { return KindResumed }
+func (ResumeFailed) Kind() Kind        { return KindResumeFailed }
+func (GiveUp) Kind() Kind              { return KindGiveUp }
+func (Finished) Kind() Kind            { return KindFinished }
+func (FinishFailed) Kind() Kind        { return KindFinishFailed }
+func (Settle) Kind() Kind              { return KindSettle }
+func (FinishBegun) Kind() Kind         { return KindFinishBegun }

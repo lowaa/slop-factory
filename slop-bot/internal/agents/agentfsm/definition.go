@@ -1,0 +1,418 @@
+package agentfsm
+
+import (
+	"sync"
+
+	"github.com/lowaa/go-fsm"
+)
+
+type (
+	// Definition is the agent machine, ready to make instances from.
+	Definition = fsm.Definition[State, Kind, Event, *agentCtx, Effect]
+
+	spec       = fsm.Spec[State, Kind, Event, *agentCtx, Effect]
+	stateSpec  = fsm.StateSpec[State, Event, *agentCtx, Effect]
+	transition = fsm.TransitionSpec[State, Kind, Event, *agentCtx, Effect]
+	branch     = fsm.BranchSpec[State, Event, *agentCtx, Effect]
+)
+
+// Spawned starts a new agent's machine. It is never matched against a
+// transition: only Start's entry actions see it.
+type Spawned struct{ When }
+
+// Kind implements Event.
+func (Spawned) Kind() Kind { return KindSpawned }
+
+var definition = sync.OnceValues(func() (*Definition, error) { return fsm.Define(newSpec()) })
+
+// NewDefinition returns the agent machine's definition, or why it is
+// invalid, which only a change to this package can cause.
+func NewDefinition() (*Definition, error) { return definition() }
+
+func newSpec() *spec {
+	return &spec{Root: Agent, States: states(), Transitions: transitions()}
+}
+
+// activityLeaf is a leaf of the Activity region, with the entry and exit
+// that keep Since and kick the scheduler.
+func activityLeaf(id, parent State) stateSpec {
+	l := leaf{s: id}
+	return stateSpec{ID: id, Parent: parent, Entry: []action{l.entry()}, Exit: []action{l.exit()}}
+}
+
+func states() []stateSpec {
+	return []stateSpec{
+		{ID: Agent, Type: fsm.Parallel, Entry: []action{spawned}},
+
+		{ID: Activity, Parent: Agent, Type: fsm.Composite, Initial: Live},
+		{ID: Live, Parent: Activity, Type: fsm.Composite, Initial: Starting, Exit: []action{leaveLive}},
+		activityLeaf(Starting, Live),
+		{ID: Busy, Parent: Live, Type: fsm.Composite, Initial: Working},
+		activityLeaf(Refining, Busy),
+		activityLeaf(Working, Busy),
+		{ID: BusyChoice, Parent: Live, Type: fsm.Choice, Branches: []branch{
+			{When: ticketRefining, To: Refining},
+			{To: Working},
+		}},
+		{ID: Between, Parent: Live, Type: fsm.Composite, Initial: Idle},
+		activityLeaf(Idle, Between),
+		activityLeaf(WaitingUser, Between),
+		activityLeaf(Discussion, Between),
+		activityLeaf(WaitingMerge, Between),
+		activityLeaf(Stalled, Between),
+		activityLeaf(Attached, Live),
+		{ID: Dead, Parent: Activity, Type: fsm.Composite, Initial: Exited},
+		activityLeaf(Exited, Dead),
+		activityLeaf(Crashed, Dead),
+		{ID: Ended, Parent: Activity, Type: fsm.Composite, Initial: Released, Entry: []action{nothingOwed}},
+		activityLeaf(Released, Ended),
+		activityLeaf(Done, Ended),
+
+		{ID: Lifecycle, Parent: Agent, Type: fsm.Composite, Initial: Overridable},
+		{ID: Overridable, Parent: Lifecycle, Type: fsm.Composite, Initial: LifeLive},
+		{ID: LifeLive, Parent: Overridable},
+		{ID: Attaching, Parent: Overridable},
+		{ID: Finishing, Parent: Overridable},
+		{ID: Parking, Parent: Overridable},
+		{ID: Parked, Parent: Overridable},
+		{ID: Draining, Parent: Lifecycle},
+		{ID: Ending, Parent: Lifecycle},
+
+		{ID: Turn, Parent: Agent, Type: fsm.Composite, Initial: NoTurn},
+		{ID: NoTurn, Parent: Turn, Entry: []action{kick}},
+		{ID: Turning, Parent: Turn},
+		{ID: Settling, Parent: Turn, Exit: []action{leaveSettle}},
+	}
+}
+
+func transitions() []transition {
+	var all []transition
+	for _, family := range [][]transition{
+		activityTurns(), activitySettle(), activityExits(), activityAttach(), activityHandBack(),
+		activityResume(), activityDelivery(), activityTicket(), activityEnd(), activityIgnores(),
+		lifecycleAttach(), lifecycleMoves(), lifecycleIgnores(),
+		turnMoves(), turnTells(), settlingIgnores(),
+	} {
+		all = append(all, family...)
+	}
+	return all
+}
+
+func acts(a ...action) []action { return a }
+
+// ignore is an Ignore of each kind on from.
+func ignore(from State, kinds ...Kind) []transition {
+	out := make([]transition, len(kinds))
+	for i, k := range kinds {
+		out[i] = transition{From: from, On: k, Type: fsm.Ignore}
+	}
+	return out
+}
+
+// activityTurns is the conversation's turns, as the Activity region sees
+// them.
+func activityTurns() []transition {
+	return []transition{
+		// A person's turn in a joined session leaves the agent attached.
+		{From: Attached, On: KindTurnStarted, Type: fsm.Ignore},
+		{Name: "turn started", From: Live, On: KindTurnStarted, When: currentConv, To: BusyChoice},
+		{From: Live, On: KindTurnStarted, Else: true, Type: fsm.Ignore},
+		{Name: "active again", From: Stalled, On: KindProgress, When: currentConv, To: BusyChoice},
+		{From: Stalled, On: KindProgress, Else: true, Type: fsm.Ignore},
+		{Name: "no activity", From: Live, On: KindStallDue, When: stallable, To: Stalled, Do: acts(stallTell)},
+		{From: Live, On: KindStallDue, Else: true, Type: fsm.Ignore},
+	}
+}
+
+// activitySettle is a turn's end settling, on the Settle the Turn region
+// raises once the facts are in. classifySettle has the order.
+func activitySettle() []transition {
+	return []transition{
+		{Name: "attached: the person's TUI owns the conversation", From: Attached, On: KindSettle, Type: fsm.Ignore},
+		{Name: "declared done", From: Live, On: KindSettle, When: settleIs("done", settleFinish), Type: fsm.Internal, Do: acts(finishBegun)},
+		{Name: "quiet", From: Live, On: KindSettle, When: settleIs("quiet", settleQuiet), Type: fsm.Ignore},
+		{Name: "messages pending", From: Live, On: KindSettle, When: settleIs("pending", settleDeliver), Type: fsm.Internal, Do: acts(deliver)},
+		{Name: "asked the user", From: Live, On: KindSettle, When: settleIs("open asks", settleAsked), To: WaitingUser, Do: acts(consume)},
+		{Name: "raised a discussion", From: Live, On: KindSettle, When: settleIs("in discussion", settleDiscussion), To: Discussion, Do: acts(consume)},
+		{Name: "ready to merge", From: Live, On: KindSettle, When: settleIs("declared merge", settleMerge), To: WaitingMerge, Do: acts(consume)},
+		{Name: "interrupted", From: Live, On: KindSettle, When: settleIs("interrupted", settleInterrupted), To: Idle, Do: acts(consume)},
+		{Name: "turn failed", From: Live, On: KindSettle, When: settleIs("failed", settleFailed), To: Stalled, Do: acts(turnFailed)},
+		{Name: "waiting on its ticket's blockers", From: Live, On: KindSettle, When: settleIs("blocked", settleBlocked), To: Idle, Do: acts(consume)},
+		{Name: "nudged", From: Live, On: KindSettle, When: settleIs("nudge", settleNudge), To: Idle, Do: acts(nudge)},
+		{Name: "stopped too many times without saying why", From: Live, On: KindSettle, When: settleIs("nudged out", settleNudgedOut), To: Stalled, Do: acts(nudgedOut)},
+	}
+}
+
+// activityExits is the conversation's exit. The Turn region requeues what
+// it held and retires its generation.
+func activityExits() []transition {
+	return []transition{
+		{Name: "ended", From: Live, On: KindHarnessExited, When: exitEnds, To: Done, Do: acts(endCleanup)},
+		{Name: "attach abandoned", From: Live, On: KindHarnessExited, When: exitAbandons, To: Attached, Do: acts(handBackAbandoned)},
+		{Name: "joined exit", From: Live, On: KindHarnessExited, When: exitJoined, Type: fsm.Internal, Do: acts(joinedQuit)},
+		{Name: "exit 0", From: Live, On: KindHarnessExited, When: exitIsClean, To: Exited, Do: acts(exited)},
+		{Name: "exit non-zero", From: Live, On: KindHarnessExited, When: exitIsCrash, To: Crashed, Do: acts(exited)},
+		// Stale, or expected: an attach, a park, a drain.
+		{From: Live, On: KindHarnessExited, Else: true, Type: fsm.Ignore},
+	}
+}
+
+// activityAttach is an attach as the Activity region sees it: a join
+// attaches at once, a hand-over once its lease is taken.
+func activityAttach() []transition {
+	return []transition{
+		{Name: "attached", From: Live, On: KindAttach, When: attachJoins, To: Attached, Do: acts(attachJoin)},
+		{Name: "attached", From: Live, On: KindHandOverReady, When: handOverKeeps, To: Attached, Do: acts(attachedRecord)},
+		{Name: "released", From: Live, On: KindHandOverReady, When: handOverReleases, To: Released, Do: acts(released)},
+		{From: Live, On: KindHandOverReady, Else: true, Type: fsm.Ignore},
+		{Name: "attach abandoned", From: Live, On: KindHandOverFailed, When: handOverFailsLive, To: Attached, Do: acts(handBackFailed)},
+		{From: Live, On: KindHandOverFailed, Else: true, Type: fsm.Ignore},
+	}
+}
+
+// activityHandBack is an attach ending.
+func activityHandBack() []transition {
+	return []transition{
+		{Name: "hand-back refused", From: Activity, On: KindHandBack, When: handBackRefused, Type: fsm.Internal, Do: acts(handBackRefuse)},
+		{Name: "declared done", From: Attached, On: KindHandBack, When: handBackDone, Type: fsm.Internal, Do: acts(handBackFinish)},
+		{Name: "handed back", From: Attached, On: KindHandBack, When: handBackInTurn, To: BusyChoice, Do: acts(rejoin)},
+		{Name: "handed back", From: Attached, On: KindHandBack, When: handBackBetween, To: Idle, Do: acts(rejoin)},
+		{Name: "resuming", From: Attached, On: KindHandBack, When: handBackResumes, Type: fsm.Internal, Do: acts(resumeHandBack)},
+	}
+}
+
+// activityResume is a conversation resumed: after a hand-back, a recovery,
+// an unpark or a restart.
+func activityResume() []transition {
+	return []transition{
+		{Name: "resuming", From: Dead, On: KindResume, When: resumable, Type: fsm.Internal, Do: acts(resume)},
+		{Name: "resume dropped", From: Dead, On: KindResume, Else: true, Type: fsm.Internal, Do: acts(dropRecovery)},
+		{Name: "resuming", From: Live, On: KindResume, When: resumable, Type: fsm.Internal, Do: acts(resume)},
+		{Name: "resume dropped", From: Live, On: KindResume, Else: true, Type: fsm.Internal, Do: acts(dropRecovery)},
+
+		// A resume that lands once a drain or an end has begun is let go of
+		// (or stopped) at once: nothing runs on into the stop.
+		{Name: "resumed", From: Dead, On: KindResumed, When: resumeRuns, To: Idle, Do: acts(resumedLive)},
+		{Name: "resumed while stopping", From: Dead, On: KindResumed, When: resumeLandsStopping, Type: fsm.Internal, Do: acts(letGo)},
+		{From: Dead, On: KindResumed, Else: true, Type: fsm.Ignore},
+		{Name: "handed back", From: Attached, On: KindResumed, When: resumeRuns, To: Starting, Do: acts(resumedHandBack)},
+		{Name: "resumed while stopping", From: Attached, On: KindResumed, When: resumeLandsStopping, Type: fsm.Internal, Do: acts(letGo)},
+		{From: Attached, On: KindResumed, Else: true, Type: fsm.Ignore},
+		{Name: "resumed while stopping", From: Live, On: KindResumed, When: resumeLandsStopping, Type: fsm.Internal, Do: acts(letGo)},
+		{Name: "resumed", From: Live, On: KindResumed, When: resumeRuns, Type: fsm.Internal, Do: acts(resumedLive)},
+		{From: Live, On: KindResumed, Else: true, Type: fsm.Ignore},
+
+		{Name: "couldn't resume after an attach", From: Attached, On: KindResumeFailed, When: resumeGivesUp, To: Crashed, Do: acts(resumeFailedAttached)},
+		// A daemon stopping refuses the hand-back's caller; the agent waits,
+		// attached (the lease went with the hand-back), for the next daemon
+		// to resume it.
+		{Name: "not resumed: stopping", From: Attached, On: KindResumeFailed, When: resumeFailsStopping, Type: fsm.Internal, Do: acts(resumeStopped)},
+		{Name: "ended", From: Attached, On: KindResumeFailed, When: resumeFailsEnding, To: Done, Do: acts(resumeEnded, endCleanup)},
+		{From: Attached, On: KindResumeFailed, Else: true, Type: fsm.Ignore},
+		{Name: "not resumed", From: Activity, On: KindResumeFailed, When: resumeGivesUp, To: Released, Do: acts(resumeFailed)},
+		{Name: "not resumed: stopping", From: Activity, On: KindResumeFailed, When: resumeFailsStopping, Type: fsm.Internal, Do: acts(dropConv)},
+		{Name: "ended", From: Activity, On: KindResumeFailed, When: resumeFailsEnding, To: Done, Do: acts(resumeEnded, endCleanup)},
+		{From: Activity, On: KindResumeFailed, Else: true, Type: fsm.Ignore},
+		{From: Ended, On: KindResumeFailed, Type: fsm.Ignore},
+
+		{Name: "given up", From: Live, On: KindGiveUp, When: givable, To: Released, Do: acts(giveUp)},
+		{Name: "give-up dropped", From: Live, On: KindGiveUp, Else: true, Type: fsm.Internal, Do: acts(dropRecovery)},
+		{Name: "given up", From: Dead, On: KindGiveUp, When: givable, To: Released, Do: acts(giveUp)},
+		{Name: "give-up dropped", From: Dead, On: KindGiveUp, Else: true, Type: fsm.Internal, Do: acts(dropRecovery)},
+	}
+}
+
+// activityDelivery is what a delivery came to, and its retry.
+func activityDelivery() []transition {
+	return []transition{
+		{Name: "a message waits for a slot", From: Live, On: KindDeliveryWaiting, When: notHeldOrQuit, To: Idle},
+		{From: Live, On: KindDeliveryWaiting, Else: true, Type: fsm.Ignore},
+		{Name: "a person is in its session", From: Live, On: KindDeliveryHeld, When: notHeld, To: Idle, Do: acts(heldInSession)},
+		{From: Live, On: KindDeliveryHeld, Else: true, Type: fsm.Ignore},
+		{Name: "its harness didn't take a message", From: Live, On: KindDeliveryUnsubmitted, When: notHeld, To: Stalled, Do: acts(unsubmitted)},
+		{From: Live, On: KindDeliveryUnsubmitted, Else: true, Type: fsm.Ignore},
+		{Name: "redeliver", From: Live, On: KindRedeliverDue, When: redeliverCurrent, Type: fsm.Internal, Do: acts(redeliver)},
+		{Name: "redelivery moot", From: Live, On: KindRedeliverDue, When: redeliverMoot, Type: fsm.Internal, Do: acts(dropRedeliver)},
+	}
+}
+
+// activityTicket is what the agent declares, and changes to its ticket.
+func activityTicket() []transition {
+	return []transition{
+		{Name: "declared", From: Live, On: KindDeclare, Type: fsm.Internal, Do: acts(declare)},
+		{Name: "blockers changed", From: Live, On: KindBlockersChanged, Type: fsm.Internal, Do: acts(blockers)},
+		{Name: "repos added", From: Live, On: KindReposAdded, When: reposWanted, Type: fsm.Internal, Do: acts(syncRepos)},
+		{Name: "worktrees made", From: Live, On: KindWorktreesSynced, When: reposCurrent, Type: fsm.Internal, Do: acts(reposSynced)},
+	}
+}
+
+// activityEnd is the agent ending, and its own done.
+func activityEnd() []transition {
+	return []transition{
+		{Name: "ended", From: Live, On: KindEnd, When: hasNoConv, To: Done, Do: acts(endCleanup)},
+		// The conversation is stopped, and its exit ends the agent.
+		{From: Live, On: KindEnd, Else: true, Type: fsm.Ignore},
+		{Name: "ended", From: Dead, On: KindEnd, When: hasNoConv, To: Done, Do: acts(endCleanup)},
+		// A resume is under way: it is stopped as it lands, and its exit
+		// ends the agent.
+		{From: Dead, On: KindEnd, Else: true, Type: fsm.Ignore},
+		{Name: "ended", From: Dead, On: KindHarnessExited, When: exitEnds, To: Done, Do: acts(endCleanup)},
+		{Name: "finished", From: Live, On: KindFinished, Type: fsm.Internal, Do: acts(finished)},
+		{Name: "finished", From: Dead, On: KindFinished, Type: fsm.Internal, Do: acts(finished)},
+		{Name: "done didn't go through", From: Live, On: KindFinishFailed, When: inHandBack, Type: fsm.Internal, Do: acts(finishFailedHandBack)},
+		{Name: "done didn't go through", From: Live, On: KindFinishFailed, When: notInHandBack, Type: fsm.Internal, Do: acts(finishFailed)},
+		{Name: "done didn't go through", From: Dead, On: KindFinishFailed, Type: fsm.Internal, Do: acts(finishOver, recoverAgain)},
+	}
+}
+
+// activityIgnores is what the Activity region drops wherever the states
+// above don't take it: in Dead and Ended above all, which react to little.
+func activityIgnores() []transition {
+	return ignore(Activity,
+		KindReady, KindTurnStarted, KindProgress, KindTurnEnded, KindLimitReport, KindUsageReport, KindWarning,
+		KindHarnessExited, KindEventsClosed, KindStallDue, KindRedeliverDue, KindDeclare, KindBlockersChanged,
+		KindReposAdded, KindWorktreesSynced, KindDeliveryWaiting, KindDeliveryHeld, KindDeliveryUnsubmitted,
+		KindHandOverReady, KindHandOverFailed, KindResume, KindResumed, KindGiveUp, KindFinished, KindFinishFailed,
+		KindSettle, KindEnd,
+	)
+}
+
+// lifecycleAttach is an attach as the Lifecycle region sees it: a
+// hand-over stops the conversation, takes the lease and rotates the token.
+func lifecycleAttach() []transition {
+	return []transition{
+		{Name: "attach refused", From: Lifecycle, On: KindAttach, When: attachRefused, Type: fsm.Internal, Do: acts(attachRefuse)},
+		{Name: "attaching", From: LifeLive, On: KindAttach, When: attachHandsOff, To: Attaching, Do: acts(attachBegin)},
+		{Name: "attach given up", From: Attaching, On: KindAttachAbandoned, When: abandonable, Type: fsm.Internal, Do: acts(attachGivenUp)},
+		{From: Attaching, On: KindAttachAbandoned, Else: true, Type: fsm.Ignore},
+		{Name: "stopped for the attach", From: Attaching, On: KindHarnessExited, When: exitForAttach, Type: fsm.Internal, Do: acts(handOver)},
+		{Name: "attach given up", From: Attaching, On: KindHarnessExited, When: exitGivesUpAttach, To: LifeLive, Do: acts(dropAttach)},
+		{From: Attaching, On: KindHarnessExited, Else: true, Type: fsm.Ignore},
+		{Name: "handed over", From: Attaching, On: KindHandOverReady, When: handOverKeeps, To: LifeLive, Do: acts(handedOver)},
+		{Name: "released", From: Attaching, On: KindHandOverReady, When: handOverReleases, To: Ending, Do: acts(handedOver)},
+		{From: Attaching, On: KindHandOverReady, Else: true, Type: fsm.Ignore},
+		{Name: "attach failed", From: Attaching, On: KindHandOverFailed, When: handOverCurrent, To: LifeLive, Do: acts(handOverFailed)},
+		{From: Attaching, On: KindHandOverFailed, Else: true, Type: fsm.Ignore},
+		// The attach outlives a done in the turn it waited for: if the
+		// finish goes through, the end refuses it; if not, it goes on.
+		{From: Attaching, On: KindFinishBegun, Type: fsm.Ignore},
+	}
+}
+
+// lifecycleMoves is finishing, parking, draining and ending.
+func lifecycleMoves() []transition {
+	return []transition{
+		{Name: "finishing", From: LifeLive, On: KindFinishBegun, To: Finishing},
+		{Name: "done didn't go through", From: Finishing, On: KindFinishFailed, To: LifeLive},
+
+		{Name: "parking", From: LifeLive, On: KindParkChosen, When: isParkable, To: Parking, Do: acts(parking)},
+		{Name: "park refused", From: Parking, On: KindParkRefused, To: LifeLive, Do: acts(parkRefused)},
+		// A drain overtook the park: the agent stays live for the next
+		// daemon, so it mustn't be left marked parked.
+		{Name: "park refused", From: Draining, On: KindParkRefused, Type: fsm.Internal, Do: acts(unmarkParked, parkOver)},
+		{Name: "parked", From: Draining, On: KindHarnessExited, When: parkStopped, Type: fsm.Internal, Do: acts(parked)},
+		{Name: "parked", From: Parking, On: KindHarnessExited, When: currentConv, To: Parked, Do: acts(parked)},
+		{From: Parking, On: KindHarnessExited, Else: true, Type: fsm.Ignore},
+		// Something for a parked agent wakes it: it is queued for a slot,
+		// and resumed when it gets one.
+		{Name: "wake", From: Parking, On: KindTell, Type: fsm.Internal, Do: acts(queueForSlot)},
+		{Name: "wake", From: Parked, On: KindTell, Type: fsm.Internal, Do: acts(queueForSlot)},
+		{Name: "wake", From: Parking, On: KindWake, Type: fsm.Internal, Do: acts(queueForSlot)},
+		{Name: "wake", From: Parked, On: KindWake, Type: fsm.Internal, Do: acts(queueForSlot)},
+		{Name: "wake", From: Parking, On: KindReposAdded, Type: fsm.Internal, Do: acts(queueForSlot)},
+		{Name: "wake", From: Parked, On: KindReposAdded, Type: fsm.Internal, Do: acts(queueForSlot)},
+		{Name: "unparking", From: Parked, On: KindSlotServed, When: unparkable, Type: fsm.Internal, Do: acts(unpark)},
+		{From: Parked, On: KindSlotServed, Else: true, Type: fsm.Ignore},
+		{Name: "unparked", From: Parked, On: KindResumed, When: resumeCurrent, To: LifeLive},
+		{Name: "not unparked", From: Parked, On: KindResumeFailed, When: resumeGivesUp, To: Ending},
+		{From: Parked, On: KindResumeFailed, Else: true, Type: fsm.Ignore},
+		{Name: "given up", From: Parked, On: KindGiveUp, To: Ending},
+		{From: Parked, On: KindResumed, Else: true, Type: fsm.Ignore},
+
+		{Name: "handed over", From: Draining, On: KindHandOverReady, When: handOverCurrent, Type: fsm.Internal, Do: acts(handedOver)},
+		{Name: "attach failed", From: Draining, On: KindHandOverFailed, When: handOverCurrent, Type: fsm.Internal, Do: acts(handOverFailed)},
+
+		// A daemon stop keeps its queue place, in state.db, for the next.
+		{Name: "queued for the next start", From: Draining, On: KindTell, When: inNoTurn, Type: fsm.Internal, Do: acts(queueForSlot)},
+		{From: Draining, On: KindTell, Else: true, Type: fsm.Ignore},
+
+		// A drain overtakes anything but an end, and an end overtakes
+		// anything.
+		{Name: "draining", From: Overridable, On: KindDrainBegun, To: Draining, Do: acts(draining)},
+		{Name: "ending", From: Lifecycle, On: KindEnd, To: Ending, Do: acts(ending)},
+		{From: Ending, On: KindEnd, Type: fsm.Ignore},
+	}
+}
+
+// lifecycleIgnores is what the Lifecycle region drops wherever the states
+// above don't take it.
+func lifecycleIgnores() []transition {
+	return ignore(Lifecycle,
+		KindAttachAbandoned, KindParkChosen, KindParkRefused, KindDrainBegun, KindFinishBegun, KindWake,
+		KindTell, KindSlotServed, KindReposAdded,
+	)
+}
+
+// turnMoves is the Turn region: a turn starting, ending and settling.
+func turnMoves() []transition {
+	return []transition{
+		{Name: "turn started", From: NoTurn, On: KindTurnStarted, When: currentConv, To: Turning, Do: acts(turnBegan)},
+		{Name: "turn started", From: Turning, On: KindTurnStarted, When: currentConv, Type: fsm.Internal, Do: acts(turnBegan)},
+		{Name: "turn started", From: Settling, On: KindTurnStarted, When: currentConv, To: Turning, Do: acts(turnBegan)},
+		{Name: "slot taken", From: NoTurn, On: KindDelivered, When: deliveredTurn, To: Turning, Do: acts(slotTaken)},
+
+		{Name: "person's turn ended", From: Turning, On: KindTurnEnded, When: personsTurn, To: NoTurn, Do: acts(turnWorked)},
+		{Name: "turn ended", From: Turning, On: KindTurnEnded, When: agentsTurn, To: Settling, Do: acts(loadFacts)},
+		{Name: "turn ended", From: NoTurn, On: KindTurnEnded, When: agentsTurn, To: Settling, Do: acts(loadFacts)},
+		{Name: "settled", From: Settling, On: KindSettleFacts, When: settleCurrent, To: NoTurn, Do: acts(settled)},
+
+		{Name: "conversation gone", From: Turning, On: KindHarnessExited, When: currentConv, To: NoTurn, Do: acts(convGone)},
+		{Name: "conversation gone", From: Settling, On: KindHarnessExited, When: currentConv, To: NoTurn, Do: acts(convGone)},
+		{Name: "conversation gone", From: NoTurn, On: KindHarnessExited, When: currentConv, Type: fsm.Internal, Do: acts(convGone)},
+
+		{Name: "slot served", From: NoTurn, On: KindSlotServed, When: canDeliver, Type: fsm.Internal, Do: acts(deliver)},
+		// A joined session that went mid-turn is replaced by the resume: its
+		// turn went with it.
+		{Name: "turn gone with the session", From: Turning, On: KindHandBack, When: handBackResumes, To: NoTurn},
+	}
+}
+
+// turnTells is a message for the agent: delivered now, steered into the
+// running turn, or left for the turn's end.
+func turnTells() []transition {
+	return []transition{
+		{Name: "interrupt", From: Turning, On: KindTell, When: tellInterrupts, Type: fsm.Internal, Do: acts(interrupt)},
+		{Name: "steer", From: Turning, On: KindTell, When: tellSteers, Type: fsm.Internal, Do: acts(steer)},
+		{Name: "deliver", From: NoTurn, On: KindTell, When: canDeliver, Type: fsm.Internal, Do: acts(deliver)},
+		ignore(Turn, KindTell)[0],
+		// Stale or person's events, and those the other regions take.
+		ignore(Turn, KindTurnStarted)[0],
+		ignore(Turn, KindTurnEnded)[0],
+		ignore(Turn, KindHarnessExited)[0],
+		ignore(Turn, KindDelivered)[0],
+		ignore(Turn, KindSettleFacts)[0],
+		ignore(Turn, KindSlotServed)[0],
+	}
+}
+
+// settlingIgnores is every other event a turn's end can meet while its facts
+// are fetched, dropped by the Turn region explicitly: each was decided, not
+// missed. The other regions still take them; the Settle that follows reads
+// the configuration they leave.
+func settlingIgnores() []transition {
+	return append(ignore(Settling,
+		KindReady, KindProgress, KindTurnEnded, KindLimitReport, KindUsageReport, KindWarning, KindEventsClosed,
+		KindStallDue, KindRedeliverDue, KindDeclare, KindAttach, KindAttachAbandoned, KindHandBack,
+		KindBlockersChanged, KindReposAdded, KindWake, KindSlotServed, KindParkChosen, KindDrainBegun, KindEnd,
+		KindDelivered, KindDeliveryWaiting, KindDeliveryHeld, KindDeliveryUnsubmitted, KindParkRefused,
+		KindHandOverReady, KindHandOverFailed, KindWorktreesSynced, KindResume, KindResumed, KindResumeFailed,
+		KindGiveUp, KindFinished, KindFinishFailed, KindSettle, KindFinishBegun,
+	),
+		transition{From: Settling, On: KindTurnStarted, Else: true, Type: fsm.Ignore},
+		transition{From: Settling, On: KindSettleFacts, Else: true, Type: fsm.Ignore},
+		transition{From: Settling, On: KindHarnessExited, Else: true, Type: fsm.Ignore},
+		// A message that comes now may have missed the facts' read: the
+		// settle delivers it.
+		transition{Name: "message while settling", From: Settling, On: KindTell, Type: fsm.Internal, Do: acts(noteWaiting)},
+	)
+}

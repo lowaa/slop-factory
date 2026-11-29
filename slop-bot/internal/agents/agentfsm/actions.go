@@ -1,0 +1,606 @@
+package agentfsm
+
+import (
+	"context"
+	"slices"
+	"strconv"
+
+	"github.com/lowaa/go-fsm"
+
+	"github.com/lowaa/slop-factory/slop-bot/internal/api"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
+)
+
+type (
+	action = fsm.Action[State, Event, *agentCtx, Effect]
+	out    = fsm.Out[State, Event, Effect]
+)
+
+// AttachDone is what an attach that went ahead is answered with.
+type AttachDone struct {
+	Join     bool
+	Released bool
+	// Token is the rotated token the TUI's command carries; empty for a
+	// join (the session keeps the agent's) and a release.
+	Token string
+}
+
+// do names an action over any event.
+func do(name string, fn func(c *agentCtx, ev Event, o out)) action {
+	return action{Name: name, Fn: func(_ context.Context, c *agentCtx, ev Event, o out) { fn(c, ev, o) }}
+}
+
+// doOn narrows an action to one event type: for any other it does nothing.
+func doOn[E Event](name string, fn func(c *agentCtx, ev E, o out)) action {
+	return do(name, func(c *agentCtx, ev Event, o out) {
+		if e, ok := ev.(E); ok {
+			fn(c, e, o)
+		}
+	})
+}
+
+// emit is an action that only emits.
+func emit(name string, fs ...Effect) action {
+	return do(name, func(_ *agentCtx, _ Event, o out) {
+		for _, f := range fs {
+			o.Emit(f)
+		}
+	})
+}
+
+// reply answers a call at once, unless there is none: an event the machine
+// raised for itself has no caller.
+func reply(o out, call CallID, value any, err error) {
+	if call != 0 {
+		o.Emit(Reply{Call: call, Value: value, Err: err})
+	}
+}
+
+// deferCall answers call later: it waits in slot, and in c.Deferred, the
+// calls owed an answer.
+func deferCall(c *agentCtx, o out, slot *CallID, call CallID) {
+	if call == 0 {
+		return
+	}
+	*slot = call
+	c.Deferred = append(c.Deferred, call)
+	o.Emit(Defer{Call: call})
+}
+
+// answer answers the call waiting in slot, if any.
+func answer(c *agentCtx, o out, slot *CallID, value any, err error) {
+	reply(o, takeCall(c, slot), value, err)
+}
+
+// takeCall takes the call waiting in slot off what is owed, unanswered: its
+// caller gave up, or the event it is handed on to answers it.
+func takeCall(c *agentCtx, slot *CallID) CallID {
+	call := *slot
+	*slot = 0
+	if call != 0 {
+		c.Deferred = slices.DeleteFunc(slices.Clone(c.Deferred), func(d CallID) bool { return d == call })
+	}
+	return call
+}
+
+func record(o out, t api.EventType) { o.Emit(Record{Type: t}) }
+
+// emitRecover asks the owner's recovery for a Resume or a GiveUp, which it
+// is then owed.
+func emitRecover(c *agentCtx, o out) {
+	c.Recovering = true
+	o.Emit(Recover{})
+}
+
+// emitDeliver asks for a delivery to the running conversation.
+func emitDeliver(c *agentCtx, o out) { o.Emit(Deliver{Gen: genOrNone(c, GenConv)}) }
+
+// emitSteer asks for a steer into the running conversation's turn.
+func emitSteer(c *agentCtx, o out) { o.Emit(Steer{Gen: genOrNone(c, GenConv)}) }
+
+// genOrNone is name's current generation, or 0, which is never issued.
+func genOrNone(c *agentCtx, name GenName) int {
+	g, _ := c.Gens.Gen(name)
+	return g
+}
+
+func consumeDecl(c *agentCtx) { c.Decl, c.Summary = DeclNone, "" }
+
+// emitFinish carries out the agent's done: the Finish takes the
+// declaration, so nothing issues a second while its outcome is owed.
+func emitFinish(c *agentCtx, o out) {
+	o.Emit(Finish{Summary: c.Summary})
+	consumeDecl(c)
+	c.FinishOwed = true
+}
+
+// endAttach ends an attach under way, once it is answered, given up or
+// overtaken.
+func endAttach(c *agentCtx) {
+	c.Gens.Disarm(GenAttach)
+	c.NoResume, c.AttachAbandoned, c.HandingOver, c.AttachNow = false, false, false, false
+}
+
+// leaseOf is whose lease a hand-back lets go: none for one the machine
+// raised for itself.
+func leaseOf(ev HandBack) string {
+	if ev.Raised {
+		return ""
+	}
+	return ev.Holder
+}
+
+// releaseLease lets holder's lease go, if there is one to name.
+func releaseLease(c *agentCtx, o out, holder string) {
+	c.Lease = false
+	if holder != "" {
+		o.Emit(ReleaseLease{Holder: holder})
+	}
+}
+
+// leaf names an Activity leaf's entry and exit, which keep Since: it moves
+// only when the leaf does, not on a return to the same leaf, so the
+// scheduler's park order goes by how long the agent has waited in it. Every
+// Activity move kicks the scheduler.
+type leaf struct{ s State }
+
+func (l leaf) entry() action {
+	return do("entered "+l.s.String(), func(c *agentCtx, ev Event, o out) {
+		if c.left != l.s {
+			c.Since = ev.at()
+		}
+		c.left = 0
+		o.Emit(KickScheduler{})
+	})
+}
+
+func (l leaf) exit() action {
+	return do("left "+l.s.String(), func(c *agentCtx, _ Event, _ out) { c.left = l.s })
+}
+
+var (
+	spawned = do("pump the conversation", func(c *agentCtx, ev Event, o out) {
+		c.Since = ev.at()
+		o.Emit(PumpConv{Gen: c.Gens.Arm(GenConv)})
+	})
+
+	leaveLive = do("stop live timers", func(c *agentCtx, _ Event, o out) {
+		if c.armed(GenRedeliver) {
+			c.Gens.Disarm(GenRedeliver)
+			o.Emit(StopTimer{Name: TimerRedeliver})
+		}
+		c.Gens.Disarm(GenRepos)
+	})
+
+	kick = emit("kick the scheduler", KickScheduler{})
+
+	// The Turn region's actions.
+
+	// A turn holds a slot by itself, so it spends one a hand-back carried:
+	// carried past the turn, nothing that ends it would give it back. A
+	// message noted while a settle it overtook waited goes at this turn's
+	// end, as does one an exit overtook (it is requeued).
+	turnBegan = do("turn began", func(c *agentCtx, _ Event, _ out) {
+		c.PersonIn, c.HoldsSlot, c.Waiting = false, false, false
+	})
+	leaveSettle = do("drop the settle", func(c *agentCtx, _ Event, _ out) { c.Gens.Disarm(GenSettle) })
+	noteWaiting = do("note a message", func(c *agentCtx, _ Event, _ out) { c.Waiting = true })
+	slotTaken   = do("slot taken", func(c *agentCtx, _ Event, _ out) { c.HoldsSlot = false })
+	convGone    = do("conversation gone", func(c *agentCtx, _ Event, o out) {
+		c.Gens.Disarm(GenConv)
+		c.Waiting, c.HoldsSlot = false, false
+		o.Emit(Requeue{})
+	})
+	interrupt    = emit("interrupt", Interrupt{})
+	steer        = do("steer", func(c *agentCtx, _ Event, o out) { emitSteer(c, o) })
+	deliver      = do("deliver", func(c *agentCtx, _ Event, o out) { emitDeliver(c, o) })
+	queueForSlot = emit("queue for a slot", QueueForSlot{})
+
+	loadFacts = doOn("load the settle facts", func(c *agentCtx, ev TurnEnded, o out) {
+		o.Emit(LoadSettleFacts{Gen: c.Gens.Arm(GenSettle), Outcome: ev.Outcome, Text: ev.Text})
+		if ev.Outcome == harness.TurnCompleted {
+			o.Emit(ResetRecoveries{})
+		}
+	})
+
+	turnWorked = doOn("reset the recoveries", func(_ *agentCtx, ev TurnEnded, o out) {
+		if ev.Outcome == harness.TurnCompleted {
+			o.Emit(ResetRecoveries{})
+		}
+	})
+
+	settled = doOn("settle", func(c *agentCtx, ev SettleFacts, o out) {
+		ev.Pending = ev.Pending || c.Waiting
+		c.Waiting = false
+		o.Raise(Settle{SettleFacts: ev})
+	})
+
+	// The Activity region's actions.
+
+	declare = doOn("declare", func(c *agentCtx, ev Declare, _ out) { c.Decl, c.Summary = ev.Decl, ev.Summary })
+
+	finishBegun = do("finish", func(c *agentCtx, ev Event, o out) {
+		emitFinish(c, o)
+		o.Raise(FinishBegun{When{At: ev.at()}})
+	})
+
+	// nothingOwed is an ended agent: no recovery is owed to it.
+	nothingOwed = do("owe nothing", func(c *agentCtx, _ Event, _ out) { c.Recovering = false })
+
+	// dropRecovery is a recovery's Resume or GiveUp the agent can't take
+	// now: the recovery is spent, and what refused it owes the next one.
+	dropRecovery = do("drop the recovery", func(c *agentCtx, _ Event, _ out) { c.Recovering = false })
+
+	finishOver = do("finish over", func(c *agentCtx, _ Event, _ out) { c.FinishOwed = false })
+
+	recoverAgain = do("recover", func(c *agentCtx, _ Event, o out) { emitRecover(c, o) })
+
+	consume = do("consume the declaration", func(c *agentCtx, _ Event, _ out) { consumeDecl(c) })
+
+	turnFailed = doOn("tell the user it failed", func(c *agentCtx, ev Settle, o out) {
+		consumeDecl(c)
+		o.Emit(TellUser{Note: UserTurnFailed, Detail: ev.Text})
+	})
+	nudge     = do("nudge", func(c *agentCtx, _ Event, o out) { consumeDecl(c); o.Emit(Nudge{Gen: genOrNone(c, GenConv)}) })
+	nudgedOut = do("tell the user it's stalled", func(c *agentCtx, _ Event, o out) {
+		consumeDecl(c)
+		o.Emit(TellUser{Note: UserNudgedOut})
+	})
+	stallTell = doOn("tell the user it's quiet", func(_ *agentCtx, ev StallDue, o out) {
+		o.Emit(TellUser{Note: UserStalled, Detail: ev.After.String()})
+	})
+
+	exited = doOn("tell the user, recover", func(c *agentCtx, ev HarnessExited, o out) {
+		detail := strconv.Itoa(ev.Code)
+		if ev.Err != "" {
+			detail += ": " + ev.Err
+		}
+		o.Emit(TellUser{Note: UserExited, Detail: detail})
+		emitRecover(c, o)
+	})
+
+	joinedQuit = do("joined session gone", func(c *agentCtx, _ Event, o out) {
+		c.SessionGone = true
+		record(o, api.EventJoinedExit)
+	})
+
+	endCleanup = do("clean up", func(c *agentCtx, ev Event, o out) {
+		why := c.EndReason
+		if e, ok := ev.(End); ok {
+			why = e.Reason
+		}
+		o.Emit(Cleanup{})
+		o.Emit(Record{Type: api.EventFinished, Why: why})
+	})
+
+	giveUp = doOn("give up", func(c *agentCtx, ev GiveUp, o out) {
+		c.Recovering = false
+		o.Emit(Cleanup{})
+		o.Emit(Record{Type: api.EventReleased, Why: ev.Why})
+	})
+
+	resume = doOn("resume the conversation", func(c *agentCtx, ev Resume, o out) {
+		c.Resuming, c.Recovering = true, false
+		o.Emit(ResumeConv{Gen: c.Gens.Arm(GenConv), Note: ev.Note, Adopt: true})
+	})
+
+	resumedLive = do("resumed", func(c *agentCtx, ev Event, o out) {
+		c.Resuming = false
+		// The new conversation's session is its own: a person may be in it
+		// only if it was taken back as it ran, and nobody joined it yet.
+		if e, ok := ev.(Resumed); ok {
+			c.Adopted, c.Joined, c.SessionGone = e.Adopted, false, false
+		}
+		record(o, api.EventResumed)
+		emitDeliver(c, o)
+	})
+
+	resumedHandBack = do("resumed for the hand-back", func(c *agentCtx, ev Event, o out) {
+		c.Resuming = false
+		c.HoldsSlot, c.Holder, c.Joined, c.Adopted, c.SessionGone = true, "", false, false, false
+		was := ""
+		if e, ok := ev.(Resumed); ok {
+			was = e.ConversationWas
+		}
+		o.Emit(Record{Type: api.EventHandedBack, Why: c.HandBackWhy, Outcome: OutcomeResumed, ConversationWas: was})
+		c.HandBackWhy = ""
+		o.Emit(Notify{Notice: NoticeHandBack})
+		emitDeliver(c, o)
+		answer(c, o, &c.Pending.HandBack, OutcomeResumed, nil)
+	})
+
+	resumeFailedAttached = doOn("tell the user, recover", func(c *agentCtx, ev ResumeFailed, o out) {
+		c.Resuming = false
+		c.Gens.Disarm(GenConv)
+		o.Emit(TellUser{Note: UserResumeFailed, Detail: ev.Err})
+		emitRecover(c, o)
+		answer(c, o, &c.Pending.HandBack, nil, ErrResumeFailed)
+	})
+
+	// letGo lets go of a conversation that came up as the daemon stops, or
+	// stops it for an end.
+	letGo = do("let go", func(c *agentCtx, _ Event, o out) {
+		c.Resuming = false
+		answer(c, o, &c.Pending.HandBack, nil, ErrStopping)
+		if o.Is(Ending) {
+			o.Emit(StopConv{Force: true})
+			return
+		}
+		o.Emit(Shutdown{})
+	})
+
+	resumeEnded = do("drop the resume", func(c *agentCtx, _ Event, o out) {
+		c.Gens.Disarm(GenConv)
+		c.Resuming = false
+		answer(c, o, &c.Pending.HandBack, OutcomeEnded, nil)
+	})
+
+	dropConv = do("drop the conversation", func(c *agentCtx, _ Event, _ out) { c.Gens.Disarm(GenConv); c.Resuming = false })
+
+	resumeStopped = do("answer the hand-back", func(c *agentCtx, _ Event, o out) {
+		c.Resuming = false
+		c.Gens.Disarm(GenConv)
+		answer(c, o, &c.Pending.HandBack, nil, ErrStopping)
+	})
+
+	resumeFailed = doOn("give up", func(c *agentCtx, ev ResumeFailed, o out) {
+		c.Resuming = false
+		c.Gens.Disarm(GenConv)
+		o.Emit(Cleanup{})
+		o.Emit(Record{Type: api.EventReleased, Why: ev.Err})
+	})
+
+	finished = do("end done", func(c *agentCtx, ev Event, o out) {
+		c.FinishOwed = false
+		if c.HandBack != nil {
+			releaseLease(c, o, leaseOf(*c.HandBack))
+			o.Emit(Record{Type: api.EventHandedBack, Why: c.HandBack.Why, Outcome: OutcomeFinished})
+		}
+		answer(c, o, &c.Pending.HandBack, OutcomeFinished, nil)
+		c.HandBack = nil
+		o.Raise(End{When: When{At: ev.at()}, Reason: EndFinished})
+	})
+
+	finishFailed = doOn("tell the agent done failed", func(c *agentCtx, ev FinishFailed, o out) {
+		c.FinishOwed = false
+		o.Emit(Notify{Notice: NoticeDoneFailed, Detail: ev.Err})
+		o.Raise(Tell{When: ev.When})
+	})
+
+	// A hand-back's finish failed: it carries on as the hand-back it was,
+	// with nothing declared.
+	finishFailedHandBack = doOn("hand back without done", func(c *agentCtx, ev FinishFailed, o out) {
+		c.FinishOwed = false
+		o.Emit(Notify{Notice: NoticeDoneFailed, Detail: ev.Err})
+		// Its holder's still: a resume lets the lease go, a refusal keeps it.
+		hb := *c.HandBack
+		hb.When = ev.When
+		// The hand-back raised again answers its call.
+		c.HandBack = nil
+		takeCall(c, &c.Pending.HandBack)
+		o.Raise(hb)
+	})
+
+	blockers = doOn("tell the agent", func(_ *agentCtx, ev BlockersChanged, o out) {
+		n := NoticeUnblocked
+		if ev.Any {
+			n = NoticeBlocked
+		}
+		o.Emit(Notify{Notice: n})
+		o.Raise(Tell{When: ev.When})
+	})
+
+	syncRepos   = do("make worktrees", func(c *agentCtx, _ Event, o out) { o.Emit(SyncWorktrees{Gen: c.Gens.Arm(GenRepos)}) })
+	reposSynced = do("tell the agent", func(c *agentCtx, ev Event, o out) {
+		c.Gens.Disarm(GenRepos)
+		o.Emit(Notify{Notice: NoticeRepos})
+		o.Raise(Tell{When: When{At: ev.at()}})
+	})
+
+	redeliver     = do("redeliver", func(c *agentCtx, _ Event, o out) { c.Gens.Disarm(GenRedeliver); emitDeliver(c, o) })
+	dropRedeliver = do("drop the redelivery", func(c *agentCtx, _ Event, _ out) { c.Gens.Disarm(GenRedeliver) })
+
+	heldInSession = doOn("retry later", func(c *agentCtx, ev DeliveryHeld, o out) {
+		if ev.Unsubmitted || c.armed(GenRedeliver) {
+			return
+		}
+		o.Emit(StartTimer{Name: TimerRedeliver, After: c.Policy.HeldRetry, Gen: c.Gens.Arm(GenRedeliver)})
+	})
+	unsubmitted = emit("tell the user it didn't take a message", TellUser{Note: UserUnsubmitted})
+)
+
+// The attach's actions.
+var (
+	attachJoin = doOn("join", func(c *agentCtx, ev Attach, o out) {
+		c.Holder, c.Joined, c.SessionGone, c.Lease = ev.Holder, true, false, ev.LeaseTaken
+		o.Emit(Dequeue{})
+		o.Emit(Record{Type: api.EventAttaching, Holder: ev.Holder, Now: ev.Now})
+		if ev.Now {
+			o.Emit(Interrupt{})
+		}
+		o.Emit(Record{Type: api.EventAttached, Holder: ev.Holder, Now: ev.Now})
+		reply(o, ev.Call, AttachDone{Join: true}, nil)
+	})
+
+	attachBegin = doOn("stop for the attach", func(c *agentCtx, ev Attach, o out) {
+		c.Holder, c.NoResume, c.AttachAbandoned, c.AttachNow = ev.Holder, ev.NoResume, false, ev.Now
+		c.Gens.Arm(GenAttach)
+		deferCall(c, o, &c.Pending.Attach, ev.Call)
+		o.Emit(Dequeue{})
+		o.Emit(Record{Type: api.EventAttaching, Holder: ev.Holder, Now: ev.Now})
+		if ev.Now {
+			o.Emit(Interrupt{})
+		}
+		o.Emit(StopConv{})
+	})
+
+	attachRefuse = doOn("refuse", func(c *agentCtx, ev Attach, o out) {
+		v := classifyAttach(c, ev, o)
+		if ev.LeaseTaken {
+			o.Emit(ReleaseLease{Holder: ev.Holder})
+		}
+		reply(o, ev.Call, nil, attachRefusal[v])
+		if v == attachParked {
+			o.Emit(QueueForSlot{})
+		}
+	})
+
+	attachGivenUp = do("note the attach given up", func(c *agentCtx, _ Event, _ out) {
+		// The caller is gone: nothing waits for an answer.
+		c.AttachAbandoned = true
+		takeCall(c, &c.Pending.Attach)
+	})
+
+	handOver = do("take the lease", func(c *agentCtx, _ Event, o out) {
+		gen, _ := c.Gens.Gen(GenAttach)
+		c.HandingOver, c.Lease = true, true
+		o.Emit(HandOver{Gen: gen, Holder: c.Holder, Rotate: !c.NoResume})
+	})
+
+	dropAttach = do("drop the attach", func(c *agentCtx, _ Event, _ out) { endAttach(c) })
+
+	handBackAbandoned = do("hand back", func(c *agentCtx, ev Event, o out) {
+		o.Raise(HandBack{When: When{At: ev.at()}, Raised: true, Why: "the attach was given up before its TUI started", SessionGone: true})
+	})
+
+	handBackFailed = doOn("hand back", func(c *agentCtx, ev HandOverFailed, o out) {
+		o.Raise(HandBack{When: ev.When, Raised: true, Why: "the attach failed: " + ev.Err, SessionGone: true})
+	})
+
+	attachedRecord = do("record", func(c *agentCtx, _ Event, o out) {
+		o.Emit(Record{Type: api.EventAttached, Holder: c.Holder, Now: c.AttachNow})
+	})
+	released = do("let go", func(c *agentCtx, _ Event, o out) {
+		o.Emit(Record{Type: api.EventAttached, Holder: c.Holder, Released: true})
+		releaseLease(c, o, c.Holder)
+	})
+
+	handedOver = doOn("answer the attach", func(c *agentCtx, ev HandOverReady, o out) {
+		answer(c, o, &c.Pending.Attach, AttachDone{Released: c.NoResume, Token: ev.Token}, nil)
+		endAttach(c)
+	})
+
+	handOverFailed = do("answer the attach", func(c *agentCtx, _ Event, o out) {
+		releaseLease(c, o, c.Holder)
+		answer(c, o, &c.Pending.Attach, nil, ErrHandOverFailed)
+		endAttach(c)
+	})
+)
+
+// The hand-back's actions.
+var (
+	handBackRefuse = doOn("refuse", func(c *agentCtx, ev HandBack, o out) {
+		switch classifyHandBack(c, ev, o) {
+		case handBackStopping:
+			reply(o, ev.Call, nil, ErrStopping)
+			return
+		case handBackNotYours, handBackNotAttached:
+			// A live agent nobody attached: the caller's lease is gone, or
+			// never was.
+			reply(o, ev.Call, nil, ErrNotAttached)
+			return
+		}
+		releaseLease(c, o, leaseOf(ev))
+		reply(o, ev.Call, OutcomeEnded, nil)
+	})
+
+	handBackFinish = doOn("finish", func(c *agentCtx, ev HandBack, o out) {
+		hb := ev
+		c.HandBack = &hb
+		deferCall(c, o, &c.Pending.HandBack, ev.Call)
+		emitFinish(c, o)
+		o.Raise(FinishBegun{ev.When})
+	})
+
+	rejoin = doOn("rejoin", func(c *agentCtx, ev HandBack, o out) {
+		// A turn that runs on holds the slot itself: one carried past its
+		// end would never be given back.
+		inTurn := o.Is(Turning)
+		releaseLease(c, o, leaseOf(ev))
+		c.HoldsSlot, c.Holder = !inTurn, ""
+		o.Emit(Record{Type: api.EventHandedBack, Why: ev.Why, Outcome: OutcomeResumed})
+		o.Emit(Notify{Notice: NoticeHandBack})
+		if inTurn {
+			emitSteer(c, o)
+		} else {
+			emitDeliver(c, o)
+		}
+		reply(o, ev.Call, OutcomeResumed, nil)
+	})
+
+	resumeHandBack = doOn("resume the conversation", func(c *agentCtx, ev HandBack, o out) {
+		c.HandBackWhy = ev.Why
+		deferCall(c, o, &c.Pending.HandBack, ev.Call)
+		if convUp(c) {
+			o.Emit(Requeue{})
+		}
+		releaseLease(c, o, leaseOf(ev))
+		c.Resuming = true
+		o.Emit(ResumeConv{Gen: c.Gens.Arm(GenConv)})
+	})
+)
+
+// The Lifecycle region's actions.
+var (
+	ending = doOn("stop for good", func(c *agentCtx, ev End, o out) {
+		c.EndReason = ev.Reason
+		o.Emit(RevokeMerge{})
+		if c.Lease {
+			releaseLease(c, o, c.Holder)
+		}
+		if convUp(c) {
+			o.Emit(StopConv{Force: ev.Forced})
+		}
+		answer(c, o, &c.Pending.Attach, nil, ErrNotLive)
+		answer(c, o, &c.Pending.HandBack, OutcomeEnded, nil)
+		endAttach(c)
+		c.HandBack, c.HoldsSlot = nil, false
+	})
+
+	// A drain gives up an attach still waiting for its conversation to
+	// stop. One whose lease is being taken (the conversation has gone) goes
+	// on: the conversation is already stopped, so the only way back is
+	// through the person's TUI. Its HandOverReady lands in Draining, and the
+	// next daemon adopts the attached agent.
+	draining = do("let go", func(c *agentCtx, _ Event, o out) {
+		if !c.HandingOver {
+			answer(c, o, &c.Pending.Attach, nil, ErrStopping)
+			endAttach(c)
+		}
+		if convUp(c) {
+			o.Emit(Shutdown{})
+		}
+	})
+
+	parking = do("stop to park", func(c *agentCtx, _ Event, o out) {
+		c.ParkStopping = true
+		o.Emit(MarkParked{Parked: true})
+		o.Emit(StopConv{Grace: c.Policy.ParkGrace})
+	})
+
+	parkRefused = do("keep live", func(c *agentCtx, _ Event, o out) {
+		c.PersonIn, c.ParkStopping = true, false
+		o.Emit(MarkParked{Parked: false})
+		record(o, api.EventParkRefused)
+	})
+
+	unmarkParked = emit("unmark parked", MarkParked{Parked: false})
+	parkOver     = do("park over", func(c *agentCtx, _ Event, _ out) { c.ParkStopping = false })
+
+	parked = do("record", func(c *agentCtx, _ Event, o out) {
+		c.ParkStopping = false
+		leaf := State(0)
+		for _, s := range o.Configuration() {
+			if _, ok := persisted[s]; ok {
+				leaf = s
+			}
+		}
+		o.Emit(Record{Type: api.EventParked, State: persisted[leaf]})
+	})
+
+	unpark = do("resume the conversation", func(c *agentCtx, _ Event, o out) {
+		o.Emit(MarkParked{Parked: false})
+		c.Resuming = true
+		o.Emit(ResumeConv{Gen: c.Gens.Arm(GenConv), Adopt: true})
+	})
+)

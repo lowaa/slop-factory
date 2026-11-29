@@ -1,0 +1,162 @@
+package agentfsm
+
+import (
+	"slices"
+	"time"
+
+	"github.com/lowaa/go-fsm"
+
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
+
+	"github.com/lowaa/slop-factory/ticketing/ident"
+)
+
+// Declared is what the agent said, during a turn, it is doing at the turn's
+// end.
+type Declared string
+
+// The declarations, as state.db stores them.
+const (
+	DeclNone     Declared = ""
+	DeclAsk      Declared = "ask"
+	DeclDiscuss  Declared = "discuss"
+	DeclMerge    Declared = "ready_to_merge"
+	DeclDone     Declared = "done"
+	DeclContinue Declared = "continue"
+)
+
+// GenName names a generation the context hands out, so an event or outcome
+// from something since replaced is stale.
+type GenName string
+
+// The generations. The stall timer has none here: the owner re-arms it on
+// every conversation event, which the machine doesn't see as a move.
+const (
+	// GenConv is the running conversation: armed when one starts, disarmed
+	// when it exits.
+	GenConv GenName = "conv"
+	// GenSettle is a turn end's fetch of the facts it settles on.
+	GenSettle GenName = "settle"
+	// GenRedeliver is the retry of a delivery a person in the session held.
+	GenRedeliver GenName = "redeliver"
+	// GenAttach is an attach's hand-over.
+	GenAttach GenName = "attach"
+	// GenRepos is the worktrees made for added repos.
+	GenRepos GenName = "repos"
+)
+
+// Policy is the configuration guards and actions read. Guards see only the
+// context, so it lives here.
+type Policy struct {
+	// Nudges is how many times an agent that stops without saying why is
+	// nudged before it is stalled.
+	Nudges int
+	// HeldRetry is how long a delivery a person in the session held waits
+	// before it is tried again.
+	HeldRetry time.Duration
+	// ParkGrace is how long a parked agent's harness gets to stop cleanly.
+	ParkGrace time.Duration
+}
+
+// Calls are the API calls waiting for an answer from a later event.
+type Calls struct {
+	Attach   CallID
+	HandBack CallID
+}
+
+// agentCtx is the data the machine's guards read and its actions change.
+type agentCtx struct {
+	ID     ident.AgentID
+	Ticket ident.TicketID
+	Policy Policy
+	// Caps is what the conversation's harness can do: steer a turn, have a
+	// session that outlives the daemon, be joined by a person.
+	Caps harness.Capabilities
+
+	// Decl and Summary are what the agent declared, acted on at its turn's
+	// end or its hand-back. They are persisted with the state.
+	Decl    Declared
+	Summary string
+	// HoldsSlot carries a slot from a hand-back into the next delivery,
+	// so new work can't take it in between. Persisted.
+	HoldsSlot bool
+	// PersonIn is a person found in the TUI session by a park: it isn't
+	// parked again until its next turn.
+	PersonIn bool
+	// Since is when the agent entered its Activity leaf, for the
+	// scheduler's park order.
+	Since time.Time
+	// Holder is who is attaching or attached.
+	Holder string
+	// HandBackWhy is why an attach is being handed back, kept until the
+	// hand-back's record goes out.
+	HandBackWhy string
+	// NoResume is an attach releasing the agent to the person.
+	NoResume bool
+	// AttachNow is an attach that interrupted the turn, for its record.
+	AttachNow bool
+	// AttachAbandoned is an attach whose caller gave up while the
+	// conversation was still stopping.
+	AttachAbandoned bool
+	// HandingOver is an attach's HandOver gone out: the owner is taking
+	// the lease, so it must be let go if the attach doesn't finish.
+	HandingOver bool
+	// Joined is a person who attached by joining the session as it ran: it
+	// runs on through the attach.
+	Joined bool
+	// SessionGone is a joined session the person quit: the hand-back
+	// resumes the conversation instead of rejoining it.
+	SessionGone bool
+	// Adopted is a TUI session taken back after a daemon restart: a person
+	// may be in it, so it is never parked.
+	Adopted bool
+	// Waiting is a message that arrived while a turn's end was settling,
+	// after its facts may have been read.
+	Waiting bool
+	// Resuming is a ResumeConv whose outcome hasn't come: only then is a
+	// Resumed or ResumeFailed for the conversation's generation its own.
+	Resuming bool
+	// FinishOwed is a Finish gone out whose outcome hasn't come. The Finish
+	// took the declaration, so no settle or hand-back issues a second.
+	FinishOwed bool
+	// ParkStopping is a park's stop under way, which a drain may overtake:
+	// its exit still records the park.
+	ParkStopping bool
+	// EndReason is why an end under way ends the agent, for its record.
+	EndReason string
+	// HandBack is a hand-back waiting on its finish: if the finish fails
+	// it carries on as a hand-back.
+	HandBack *HandBack
+	Pending  Calls
+	// Deferred are the calls owed an answer, those Pending holds: every
+	// deferred call is answered once, or handed on with its slot.
+	Deferred []CallID
+	// Lease is the attach's lease, taken by a HandOver, until it is let go
+	// or the agent is handed back.
+	Lease bool
+	// Recovering is a Recover gone out: the owner's recovery owes a Resume
+	// or a GiveUp.
+	Recovering bool
+	Gens       fsm.Generations[GenName]
+	// left is the Activity leaf a microstep is leaving, so the leaf it
+	// enters can tell a move from a return to the same leaf.
+	left State
+}
+
+// Clone implements fsm.Cloner, deeply.
+func (c *agentCtx) Clone() *agentCtx {
+	d := *c
+	d.Gens = c.Gens.Clone()
+	d.Deferred = slices.Clone(c.Deferred)
+	if c.HandBack != nil {
+		hb := *c.HandBack
+		d.HandBack = &hb
+	}
+	return &d
+}
+
+// armed reports whether name has a current generation.
+func (c *agentCtx) armed(name GenName) bool {
+	_, ok := c.Gens.Gen(name)
+	return ok
+}
