@@ -9,7 +9,7 @@ For each ticket, an agent:
 
 - refines the ticket, and sends risky decisions to a human (`discuss`)
 - works in its own git worktrees
-- reviews, opens PRs, and merges only when the ticket has `AutoMerge`
+- reviews and opens PRs as your own briefing or the repo's agent instructions say, and merges only when the ticket has `AutoMerge`
 - decides when the ticket is done
 
 Tickets are stored in a local SQLite database ("local mode"). A person drives
