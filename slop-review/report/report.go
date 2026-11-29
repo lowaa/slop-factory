@@ -311,7 +311,7 @@ func (s *Session) Usage(r *Run) *llmusage.Record {
 		SchemaVersion: llmusage.SchemaVersion,
 		Provider:      provider,
 		Model:         model,
-		Harness:       llmusage.HarnessSlopReview,
+		Harness:       llmusage.HarnessReview,
 		BillingMode:   s.BillingMode,
 
 		Requests:        s.Requests,
