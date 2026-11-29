@@ -44,7 +44,7 @@ func (h *Harness) Driver() string { return tuidriver.Driver }
 // Capabilities implements harness.AIHarness: PreInvocation injects before
 // every model call. agy picks its own conversation ids.
 func (h *Harness) Capabilities() harness.Capabilities {
-	return harness.Capabilities{MidTurnSteer: true}
+	return harness.Capabilities{MidTurnSteer: true, OutlivesDaemon: true, Joinable: true}
 }
 
 // Features implements harness.AIHarness: its sessions outlive the daemon,
