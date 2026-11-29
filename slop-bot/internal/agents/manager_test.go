@@ -331,8 +331,8 @@ type racingTickets struct {
 	// machine the next claim loses to.
 	claimsMade *atomic.Int32
 	elsewhere  ident.MachineID
-	before func()
-	result chan error
+	before     func()
+	result     chan error
 	// getErr and updateErr, when set, fail the reads and status updates of
 	// the tickets they name, with the error they return.
 	getErr, updateErr, commentErr map[ident.TicketID]error
