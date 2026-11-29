@@ -201,6 +201,12 @@ func (m *Manager) stopForAttach(ctx context.Context, r *runner, a *state.Agent, 
 	if err := m.beginAttach(ctx, r, a, req.Holder); err != nil {
 		return nil, err
 	}
+	counted := true // beginAttach's count among the ends
+	defer func() {
+		if counted {
+			m.ends.Done()
+		}
+	}()
 	m.event(ctx, EventAttaching, a.ID, a.Ticket, &api.AttachPayload{Holder: req.Holder, Now: req.Now})
 	plan, err := r.conv.AttachPlan(ctx)
 	if err == nil && plan.Kind == harness.Join {
@@ -216,6 +222,7 @@ func (m *Manager) stopForAttach(ctx context.Context, r *runner, a *state.Agent, 
 		}
 		return nil, err
 	}
+	counted = false // the stop's own goroutine gives it back
 	if err := m.stopConvForAttach(ctx, r, a, req.Now); err != nil {
 		return nil, err
 	}
@@ -243,7 +250,8 @@ func (m *Manager) stopConvForAttach(ctx context.Context, r *runner, a *state.Age
 	)
 	var decided atomic.Int32
 	stopped := make(chan struct{})
-	m.ends.Go(func() {
+	go func() {
+		defer m.ends.Done() // counted by beginAttach
 		_ = r.conv.Stop(stopCtx, false)
 		<-r.exited
 		close(stopped)
@@ -251,7 +259,7 @@ func (m *Manager) stopConvForAttach(ctx context.Context, r *runner, a *state.Age
 			// Its hand-back outlives this runner, which it replaces.
 			m.abandonAttach(context.WithoutCancel(stopCtx), r, "the attach was given up before its TUI started")
 		}
-	})
+	}()
 	select {
 	case <-stopped:
 	case <-ctx.Done():
@@ -306,6 +314,10 @@ func (m *Manager) beginAttachOnActor(r *runner, a *state.Agent, holder string) e
 		return fmt.Errorf("%w: agent %s is finishing", ErrNoLiveAgent, a.ID)
 	}
 	r.attachHolder = holder
+	// Counted among the ends Stop waits for from here, under the lock a
+	// drain marks the runner draining under: so it comes before the drain
+	// waits, never after. stopForAttach gives it back.
+	m.ends.Add(1)
 	r.mu.Unlock()
 	// An agent waiting for a slot gives up its place: attached, it holds a
 	// slot of its own, and left at the front it would stall its pool.

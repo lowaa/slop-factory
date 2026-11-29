@@ -264,7 +264,12 @@ func (m *Manager) endForTicket(ctx context.Context, a *state.Agent, r *runner, s
 	// Its cleanup runs git: off the scheduler, holding the ticket's start
 	// place, so a second event for the ticket finds it ending, and Stop
 	// waits for it. A start in flight for the ticket ends the agent itself.
-	m.goStart(a.Ticket, a.Pool, false, func(ctx context.Context) { m.endRecord(ctx, a, state.StateDone, reason) })
+	if !m.goStart(a.Ticket, a.Pool, false, func(ctx context.Context) { m.endRecord(ctx, a, state.StateDone, reason) }) &&
+		!m.isStarting(a.Ticket) {
+		// Refused for the drain, not for a start in flight: ended here, on
+		// the scheduler the drain waits for, rather than left live.
+		m.endRecord(ctx, a, state.StateDone, reason)
+	}
 }
 
 func endReason(st tickets.Status) string {
