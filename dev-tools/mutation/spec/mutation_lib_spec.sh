@@ -98,6 +98,31 @@ Describe 'mutation_lib.sh'
     End
   End
 
+  Describe 'mutation_env'
+    BeforeEach stub_setup
+    AfterEach stub_cleanup
+
+    It 'exports each KEY=VALUE, without comments or blank lines'
+      printf '%s\n' '# the exploration' 'MUTATION_SPEC_A=1  # trailing' '' 'MUTATION_SPEC_B=x' > "${STUB_PROJECT}/mutation_baseline/env"
+      exported() { mutation_env "${STUB_PROJECT}" && echo "${MUTATION_SPEC_A}:${MUTATION_SPEC_B}"; }
+      When call exported
+      The status should be success
+      The output should eq '1:x'
+    End
+
+    It 'sets nothing when the project has none'
+      When call mutation_env "${STUB_PROJECT}"
+      The status should be success
+    End
+
+    It 'refuses a line that is not KEY=VALUE'
+      printf '%s\n' 'export MUTATION_SPEC_A=1' > "${STUB_PROJECT}/mutation_baseline/env"
+      When call mutation_env "${STUB_PROJECT}"
+      The status should eq 2
+      The stderr should include 'not KEY=VALUE'
+    End
+  End
+
   Describe 'mutation_expand'
     BeforeEach stub_setup
     AfterEach stub_cleanup
@@ -203,6 +228,14 @@ ${STUB_PROJECT}/internal/y"
         '*--coverpkg ./internal/y -o *.json ./internal/y'
       The result of function mutation_calls should match pattern \
         "mutation summarize --project $(project) --mode check --prune-cmd dev-tools/mutation/mutation.sh proj --prune --result ./internal/x=*.json --result ./internal/y=*.json"
+    End
+
+    It 'runs gremlins with the project env file exported'
+      printf '%s\n' 'MUTATION_SPEC_SWITCH=1' > "$(project)/mutation_baseline/env"
+      When call mutation_go "$(project)" --packages=./internal/x
+      The status should be success
+      The stderr should include 'gremlins'
+      The result of function env_calls should include 'MUTATION_SPEC_SWITCH=1'
     End
 
     It 'caps each package run, by default and as overridden'

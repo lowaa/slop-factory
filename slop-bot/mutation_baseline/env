@@ -1,0 +1,3 @@
+# agentfsm's score rests on its exhaustive exploration, which the default
+# suite skips (docs/development.md).
+SLOP_BOT_EXPLORE=1
