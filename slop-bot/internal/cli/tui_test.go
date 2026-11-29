@@ -3,11 +3,13 @@ package cli
 import (
 	"context"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
@@ -17,16 +19,21 @@ import (
 func TestTheTUIFeedSendsASnapshotPerDaemonEvent(t *testing.T) {
 	t.Parallel()
 	e := newE2E(t)
-	ctx, cancel := context.WithCancel(e.ctx())
+	// The feed's windows run on a fake clock the test fires once an event has
+	// armed one, so a loaded machine can only delay the test, not change what
+	// it sees; and each wait gets its own deadline, as the e2e steps do.
+	clk := clock.NewFake(time.Unix(0, 0))
+	runCtx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 
 	snaps := make(chan *api.Status, 256)
-	feed := &statusFeed{client: control.NewClient(e.h.runtime+"/slop-bot/slop-bot.sock", "")}
+	feed := &statusFeed{client: control.NewClient(e.h.runtime+"/slop-bot/slop-bot.sock", ""), clock: clk}
 	done := make(chan error, 1)
 	go func() {
-		done <- feed.Run(ctx, func(m tea.Msg) { snaps <- m.(statusview.SnapshotMsg).Status })
+		done <- feed.Run(runCtx, func(m tea.Msg) { snaps <- m.(statusview.SnapshotMsg).Status })
 	}()
 	// The first snapshot is the state before any agent exists.
+	ctx := e.ctx()
 	select {
 	case first := <-snaps:
 		require.Empty(t, first.Agents)
@@ -45,7 +52,12 @@ func TestTheTUIFeedSendsASnapshotPerDaemonEvent(t *testing.T) {
 
 	var got *api.AgentStatus
 	var pools []api.PoolUsage
+	ctx = e.ctx()
 	for got == nil {
+		// Every event the daemon sends arms a snapshot, so one is always on
+		// its way until the agent's waiting state has been shown.
+		blockUntilArmed(ctx, t, clk)
+		clk.Advance(snapshotWindow)
 		select {
 		case st := <-snaps:
 			for i := range st.Agents {
@@ -64,4 +76,16 @@ func TestTheTUIFeedSendsASnapshotPerDaemonEvent(t *testing.T) {
 
 	cancel()
 	require.NoError(t, <-done)
+}
+
+// blockUntilArmed waits for a timer to be waiting on clk.
+func blockUntilArmed(ctx context.Context, t *testing.T, clk *clock.Fake) {
+	t.Helper()
+	armed := make(chan struct{})
+	go func() { clk.BlockUntil(1); close(armed) }()
+	select {
+	case <-armed:
+	case <-ctx.Done():
+		require.FailNow(t, "no snapshot was armed", ctx.Err().Error())
+	}
 }

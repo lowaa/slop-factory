@@ -1,10 +1,8 @@
 package agents
 
 import (
-	"cmp"
 	"context"
 	"errors"
-	"slices"
 	"time"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
@@ -114,47 +112,36 @@ func (p *pool) room(head ident.AgentID) (ok bool, victim *runner) {
 			live++
 		}
 	}
-	if live < p.m.opts.Config.Concurrency.MaxLive {
+	if p.parker.room(live) {
 		return true, nil
+	}
+	// A start parks at most one agent, so past max_live (lowered at run
+	// time below what is live) it waits, rather than park one and stay as
+	// far over: the live count comes down only as agents end.
+	if p.parker.over(live) {
+		return false, nil
 	}
 	victim = p.victim(head)
 	return victim != nil, victim
 }
 
-// victim is the parkable agent that has waited longest, or nil. Not one a
-// start is in flight for (a resume or hand-back still settling), nor one a
-// CLI is streaming from. One queued for a slot has work to do, so it goes
-// only when there is no other and head is ahead of it: parked, it keeps its
-// place and is resumed when served, where sparing it would leave head, and
-// everyone behind head, waiting for good. Ties go to the lower id, so the
-// choice is the same on every run.
+// victim is the agent to park for head (a queued agent being served, or ""
+// for new work), by the park policy, or nil. Not one a start is in flight
+// for (a resume or hand-back still settling), nor one a CLI is streaming
+// from.
 func (p *pool) victim(head ident.AgentID) *runner {
-	var free, behind []*runner
-	headAt := p.queuedAt(head)
+	headAt := -1
+	if head != "" {
+		headAt = p.queuedAt(head)
+	}
+	var cands []parkCandidate
 	for id, r := range p.runners {
 		if _, starting := p.starting[r.ticket]; starting || p.streams[id] > 0 || !r.parkable() {
 			continue
 		}
-		switch at := p.queuedAt(id); {
-		case at < 0:
-			free = append(free, r)
-		case head != "" && headAt >= 0 && at > headAt:
-			behind = append(behind, r)
-		}
+		cands = append(cands, parkCandidate{r: r, since: r.waitingSince(), queuedAt: p.queuedAt(id)})
 	}
-	candidates := free
-	if len(candidates) == 0 {
-		candidates = behind
-	}
-	if len(candidates) == 0 {
-		return nil
-	}
-	return slices.MinFunc(candidates, func(a, b *runner) int {
-		if c := a.waitingSince().Compare(b.waitingSince()); c != 0 {
-			return c
-		}
-		return cmp.Compare(a.id, b.id)
-	})
+	return p.parker.victim(headAt, cands)
 }
 
 // park takes v out of the runners, so it holds no live place and is sent
@@ -377,12 +364,7 @@ func (m *Manager) syncParked(ctx context.Context, a *state.Agent, t *tickets.Tic
 	if !m.isParked(a.ID) {
 		return
 	}
-	have := map[string]bool{}
-	for _, w := range a.Worktrees {
-		have[w.Repo] = true
-	}
-	newRepo := slices.ContainsFunc(t.Repos, func(repo string) bool { return !have[repo] })
-	if newRepo || (len(t.BlockedBy) > 0) != a.BlockedTold {
+	if m.slots.parker.mustWake(a, t) {
 		m.wakeParked(a.ID)
 		return
 	}

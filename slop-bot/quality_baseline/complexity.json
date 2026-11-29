@@ -1,15 +1,15 @@
 {
-  "functions": 2094,
+  "functions": 2319,
   "cyclomatic": {
     "threshold": 15,
-    "mean": 3.52,
+    "mean": 3.39,
     "p90": 8,
     "max": 15,
     "over_threshold": 0
   },
   "cognitive": {
     "threshold": 20,
-    "mean": 2.92,
+    "mean": 2.74,
     "p90": 8,
     "max": 20,
     "over_threshold": 0
@@ -23,6 +23,13 @@
       "cognitive": 19
     },
     {
+      "file": "internal/daemon/daemon.go",
+      "function": "(*Daemon).build",
+      "lines": 66,
+      "cyclomatic": 7,
+      "cognitive": 7
+    },
+    {
       "file": "internal/cli/attach.go",
       "function": "(*attachRun).run",
       "lines": 65,
@@ -30,18 +37,11 @@
       "cognitive": 18
     },
     {
-      "file": "internal/daemon/daemon.go",
-      "function": "(*Daemon).build",
-      "lines": 65,
-      "cyclomatic": 7,
-      "cognitive": 7
-    },
-    {
-      "file": "internal/agents/messages.go",
-      "function": "(*Manager).deliverPending",
+      "file": "internal/config/effective.go",
+      "function": "(*Config).Effective",
       "lines": 60,
-      "cyclomatic": 14,
-      "cognitive": 18
+      "cyclomatic": 10,
+      "cognitive": 12
     },
     {
       "file": "internal/harness/agy/profile.go",
@@ -56,13 +56,6 @@
       "lines": 55,
       "cyclomatic": 9,
       "cognitive": 7
-    },
-    {
-      "file": "internal/config/effective.go",
-      "function": "(*Config).Effective",
-      "lines": 54,
-      "cyclomatic": 9,
-      "cognitive": 11
     },
     {
       "file": "internal/harness/codex/codec.go",
@@ -84,6 +77,13 @@
       "lines": 51,
       "cyclomatic": 15,
       "cognitive": 15
+    },
+    {
+      "file": "internal/agents/attach.go",
+      "function": "(*Manager).stopForAttach",
+      "lines": 51,
+      "cyclomatic": 14,
+      "cognitive": 14
     }
   ]
 }

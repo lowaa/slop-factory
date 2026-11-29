@@ -124,8 +124,9 @@ pass on the new version.
 
 Coverage says the tests ran a line; mutation testing says whether they would
 notice it being wrong. `dev-tools/mutation/mutation.sh slop-bot` mutates
-`mutation_baseline/packages.txt`'s packages (`internal/agents`,
-`internal/state` and `tickets/local`) and ratchets each
+`mutation_baseline/packages.txt`'s packages (`internal/agents` with the
+packages under it, `agentfsm` and `agentstore` among them, `internal/state`
+and `tickets/local`) and ratchets each
 package's score against `mutation_baseline/score.txt`: a drop of more than 2
 points fails, and a new package must reach 80%. It is slow, so it runs weekly
 and on demand (`.github/workflows/mutation.yml`), never on a pull request.

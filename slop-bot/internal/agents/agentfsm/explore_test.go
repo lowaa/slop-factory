@@ -1,0 +1,275 @@
+package agentfsm
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"sync"
+	"testing"
+
+	"github.com/lowaa/go-fsm"
+	"github.com/lowaa/go-fsm/fsmtest"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+)
+
+// One exploration of the machine serves every test that reads it: it
+// starts from a start and from a restore into each recorded state (a
+// daemon restart), the mid-turn steer on for one seeded start and off for
+// the rest; it
+// checks the invariants in every configuration it reaches (invariant), and
+// the properties of each microstep (observer); and it records every move of
+// the Activity region, for the canMove port.
+
+// seedHolder is the holder the explorations' attaches and hand-backs name.
+const seedHolder = "h"
+
+// exploration is what the shared run explores.
+func exploration(t testing.TB, obs fsm.Observer[State, Event]) *fsmtest.Exploration[State, Event, *agentCtx] {
+	leaves := make([]State, 0, len(persisted))
+	for s := range persisted {
+		leaves = append(leaves, s)
+	}
+	return &fsmtest.Exploration[State, Event, *agentCtx]{
+		NewCtx:    newCtx,
+		Key:       ctxKey,
+		Start:     Spawned{now()},
+		Events:    staticEvents(),
+		EventsFor: genEvents,
+		From:      seeds(t),
+		Invariant: invariant,
+		Observer:  obs,
+		Reach: append(leaves, LifeLive, Attaching, Finishing, Parking, Parked, Draining, Ending,
+			NoTurn, Turning, Settling),
+	}
+}
+
+// seeds are a started agent with the harness's mid-turn steer on (Start
+// gives one with it off), and a restore into each recorded state, as a
+// restart restores them: an attached agent with its lease held, for its CLI
+// to reconnect, and a dead one owed its recovery. The steer only picks a
+// Tell's effect, so the started agents explore it both ways, and the
+// restores, which would double the run, explore it off.
+func seeds(t testing.TB) []fsmtest.Seed[State, *agentCtx] {
+	def := mustDefinition(t)
+	steering := newCtx()
+	steering.Caps.MidTurnSteer = true
+	m := def.New(steering, nil)
+	_, err := m.Start(context.Background(), Spawned{now()})
+	require.NoError(t, err)
+	out := []fsmtest.Seed[State, *agentCtx]{{Snapshot: m.Snapshot(), Ctx: m.Context().Clone()}}
+	for s := range persisted {
+		c := newCtx()
+		switch s {
+		case Attached:
+			c.Holder, c.Lease = seedHolder, true
+		case Exited, Crashed:
+			c.Recovering = true
+		}
+		snap, err := def.Complete(&fsm.Snapshot[State]{Leaves: []State{s}})
+		require.NoError(t, err)
+		out = append(out, fsmtest.Seed[State, *agentCtx]{Snapshot: snap, Ctx: c})
+	}
+	return out
+}
+
+// run is what the shared exploration found.
+type run struct {
+	report     *fsmtest.Report[State, Event]
+	violations []string
+	moves      map[move]bool
+}
+
+var (
+	runOnce sync.Once
+	theRun  *run
+)
+
+// explored is the shared exploration's result, run once for all the tests
+// that read it.
+func explored(t testing.TB) *run {
+	t.Helper()
+	runOnce.Do(func() {
+		def := mustDefinition(t)
+		o := &observer{def: def, moves: map[move]bool{}}
+		r := fsmtest.Exhaust(def, exploration(t, o))
+		theRun = &run{report: r, violations: o.violations, moves: o.moves}
+	})
+	return theRun
+}
+
+// Every event in every configuration the agent can reach is handled:
+// nothing panics, no two guards on a state pass together, no two regions
+// conflict, nothing goes unhandled, and every state is reached.
+func TestEveryEventIsHandledEverywhere(t *testing.T) {
+	t.Parallel()
+	r := explored(t)
+	for _, p := range r.report.Problems {
+		if !errors.Is(p.Err, fsmtest.ErrInvariant) {
+			t.Errorf("event %#v in %v: %v", p.Event, leavesOf(p.Snapshot), p.Err)
+		}
+	}
+	seen := map[State]bool{}
+	for _, s := range r.report.Visited {
+		seen[s] = true
+	}
+	for _, s := range exploration(t, nil).Reach {
+		assert.True(t, seen[s], "state %v was never visited", s)
+	}
+}
+
+// The invariants hold in every configuration reached, and the microstep
+// properties of every step taken.
+func TestTheInvariantsHoldEverywhere(t *testing.T) {
+	t.Parallel()
+	r := explored(t)
+	shown := 0
+	for _, p := range r.report.Problems {
+		if errors.Is(p.Err, fsmtest.ErrInvariant) && shown < 10 {
+			shown++
+			t.Errorf("after %#v in %v: %v", p.Event, leavesOf(p.Snapshot), p.Err)
+		}
+	}
+	for i, v := range r.violations {
+		if i < 10 {
+			t.Error(v)
+		}
+	}
+}
+
+func leavesOf(s *fsm.Snapshot[State]) []State {
+	if s == nil {
+		return nil
+	}
+	return s.Leaves
+}
+
+// invariant is what must hold in every configuration the agent can reach.
+// Each was a bug a review found by hand before it was written down here.
+func invariant(in fsm.View[State], c *agentCtx) error {
+	for _, check := range invariants {
+		if err := check.holds(in, c); err != nil {
+			return fmt.Errorf("%s: %w", check.name, err)
+		}
+	}
+	return nil
+}
+
+type check struct {
+	name  string
+	holds func(in fsm.View[State], c *agentCtx) error
+}
+
+var invariants = []check{
+	{"an ended agent runs nothing", func(in fsm.View[State], c *agentCtx) error {
+		switch {
+		case !in.Is(Ended):
+		case convUp(c):
+			return errors.New("a conversation armed")
+		case c.Resuming:
+			return errors.New("a resume outstanding")
+		case in.Is(Parked) || in.Is(Parking):
+			return errors.New("still parked")
+		case in.Is(Finishing):
+			return errors.New("still finishing")
+		case c.Lease:
+			return errors.New("a lease still held")
+		case c.Recovering:
+			return errors.New("a recovery owed")
+		}
+		return nil
+	}},
+	{"a turn has a conversation", func(in fsm.View[State], c *agentCtx) error {
+		if in.Is(Turning) && !convUp(c) {
+			return errors.New("in a turn with none")
+		}
+		return nil
+	}},
+	{"every deferred call is owed exactly once", func(in fsm.View[State], c *agentCtx) error {
+		pending := []CallID{}
+		for _, p := range []CallID{c.Pending.Attach, c.Pending.HandBack} {
+			if p != 0 {
+				pending = append(pending, p)
+			}
+		}
+		owed := slices.Sorted(slices.Values(c.Deferred))
+		if !slices.Equal(owed, slices.Sorted(slices.Values(pending))) {
+			return fmt.Errorf("owed %v, waiting %v: one was dropped or overwritten", owed, pending)
+		}
+		switch {
+		case c.Pending.Attach != 0 && !in.Is(Attaching) && !c.HandingOver:
+			return errors.New("an attach's call waits with no attach under way")
+		case c.Pending.HandBack != 0 && !(in.Is(Attached) && (c.Resuming || c.HandBack != nil)):
+			return errors.New("a hand-back's call waits with no hand-back under way")
+		}
+		return nil
+	}},
+	{"a lease taken is let go or carried into Attached", func(in fsm.View[State], c *agentCtx) error {
+		if c.Lease && !c.HandingOver && !in.Is(Attached) {
+			return errors.New("a lease held with no attach")
+		}
+		return nil
+	}},
+	{"an attached agent holds its lease", func(in fsm.View[State], c *agentCtx) error {
+		// Resuming, finishing or stopping, the hand-back let it go, or a stop
+		// keeps the agent attached for the next daemon to resume.
+		if in.Is(Attached) && !c.Resuming && !c.Lease &&
+			!in.Is(Finishing) && !in.Is(Draining) && !in.Is(Ending) {
+			return errors.New("attached with no lease")
+		}
+		return nil
+	}},
+	{"a dead agent is owed its recovery", func(in fsm.View[State], c *agentCtx) error {
+		if in.Is(Dead) && !in.Is(Finishing) && !in.Is(Draining) && !in.Is(Ending) && !c.Recovering && !c.Resuming {
+			return errors.New("nothing will resume it")
+		}
+		return nil
+	}},
+}
+
+// observer checks the properties of a microstep, which a configuration
+// alone can't show, and records the Activity region's moves.
+type observer struct {
+	def        *Definition
+	moves      map[move]bool
+	violations []string
+}
+
+// outcomes are the effects' outcomes a held agent's Activity mustn't move
+// on: a delivery's, a retry's, the repos sync's, and a settle.
+var outcomes = map[Kind]bool{
+	KindDelivered: true, KindDeliveryWaiting: true, KindDeliveryHeld: true, KindDeliveryUnsubmitted: true,
+	KindRedeliverDue: true, KindWorktreesSynced: true, KindSettle: true,
+}
+
+func (o *observer) Microstep(ev Event, transitions []string, from, to *fsm.Snapshot[State]) {
+	was, okFrom := o.def.LeafIn(from, Activity)
+	is, okTo := o.def.LeafIn(to, Activity)
+	if okFrom && okTo && was != is {
+		o.moves[move{persisted[was], persisted[is]}] = true
+	}
+	fail := func(f string, args ...any) {
+		o.violations = append(o.violations, fmt.Sprintf("%T in %v: ", ev, from.Leaves)+fmt.Sprintf(f, args...))
+	}
+	held := was == Attached || slices.Contains(from.Leaves, Attaching)
+	if held && outcomes[ev.Kind()] && was != is {
+		fail("an outcome moved a held agent to %v", is)
+	}
+	if hb, ok := ev.(HandBack); ok && !hb.Raised && hb.Holder != seedHolder && slices.ContainsFunc(transitions, func(n string) bool { return n != "hand-back refused" }) {
+		fail("a hand-back from %q, not the holder, was taken: %v", hb.Holder, transitions)
+	}
+	stopping := slices.Contains(from.Leaves, Draining) || slices.Contains(from.Leaves, Ending)
+	if _, ok := ev.(Resume); ok && stopping && slices.Contains(transitions, "resuming") {
+		fail("resumed into a stop")
+	}
+}
+
+func (o *observer) Dropped(Event, bool) {}
+
+// A move the machine makes, between recorded states.
+type move struct{ from, to state.AgentState }
+
+func (m move) String() string { return fmt.Sprintf("%s -> %s", m.from, m.to) }

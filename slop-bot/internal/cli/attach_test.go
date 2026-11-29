@@ -25,6 +25,37 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
 )
 
+// tickerSpy is a clock that reports when the code under test starts a ticker
+// of a given period, so a test moves a fake clock only once it is being
+// waited on.
+type tickerSpy struct {
+	clock.Clock
+	period time.Duration
+	made   chan struct{}
+	once   sync.Once
+}
+
+func newTickerSpy(c clock.Clock, period time.Duration) *tickerSpy {
+	return &tickerSpy{Clock: c, period: period, made: make(chan struct{})}
+}
+
+func (c *tickerSpy) NewTicker(d time.Duration) clock.Ticker {
+	t := c.Clock.NewTicker(d)
+	if d == c.period {
+		c.once.Do(func() { close(c.made) })
+	}
+	return t
+}
+
+func (c *tickerSpy) await(ctx context.Context, t *testing.T) {
+	t.Helper()
+	select {
+	case <-c.made:
+	case <-ctx.Done():
+		require.FailNow(t, "no ticker of "+c.period.String()+" was started")
+	}
+}
+
 // terminal is `slop-bot attach` run as a person runs it: its own process,
 // in a terminal of its own (a pty).
 type terminal struct {
@@ -387,12 +418,17 @@ func TestAnAttachWhoseCLIDidntComeBackIsHandedBackWhenItsLeaseExpires(t *testing
 func TestAnAttachEndedByTheDaemonEndsTheTUIQuietly(t *testing.T) {
 	t.Parallel()
 	clk := clock.NewFake(time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC))
-	e := newE2EOn(t, "user: ada\nagents: {attach_lease: 30s}\n", clk)
+	// The daemon renews a lease every third of it.
+	renewing := newTickerSpy(clk, 10*time.Second)
+	e := newE2EOn(t, "user: ada\nagents: {attach_lease: 30s}\n", renewing)
 	s, agent := e.working("t")
 	term := e.attachTerminal("--now", agent)
 	e.tui(s.ID)
 	e.h.ok(t, "ticket", "cancel", "1")
 	e.await("agent.finished", nil)
+	// The daemon starts its renewals just after sending the CLI the attach,
+	// not before the CLI reports its TUI: time moved before then is missed.
+	renewing.await(e.ctx(), t)
 	// The next lease renewal finds the agent ended.
 	clk.Advance(11 * time.Second)
 	code, screen := term.done(e.ctx())

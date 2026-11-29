@@ -189,7 +189,7 @@ Ticket statuses: `preparing`, `discussion`, `open`, `in_progress`,
 
 | Command | Meaning |
 | --- | --- |
-| `status` | Every agent, as `tui` shows it: ticket, agent, title, ticket status, state with the time in it and the nudges it has had (and `(parked)`), its last activity (how long since its newest conversation event, and its last tool, so a silent agent reads as silent), harness, model and effort, pool, open blockers and note. Above them, the pools' use, autonomy and its budget, and each harness's plan allowance. `--settings` adds the values the daemon runs with and where each came from (the file, a default, or derived). (Agent, see below.) |
+| `status` | Every agent, as `tui` shows it: ticket, agent, title, ticket status, state with the time in it and the nudges it has had (and `(parked)`), its last activity (how long since its newest conversation event, and its last tool, so a silent agent reads as silent), harness, model and effort, pool, open blockers and note. Above them, the pools' use, autonomy and its budget, and each harness's plan allowance. `--settings` adds the values the daemon runs with and where each came from (the file, a default, derived, or a runtime override). (Agent, see below.) |
 | `watch <agent\|ticket>` | Follow an agent live: every event about the agent and its ticket (its turns, tool calls and text, state changes, nudges, parks, holds, refused merges), each with its detail. |
 | `attach <agent\|ticket>` | Take an agent over in its harness's TUI, in this terminal. Quitting the TUI hands the agent back. See below. |
 | `detach <agent\|ticket>` | Hand an attached agent back from another terminal, which ends its TUI. |
@@ -200,6 +200,9 @@ Ticket statuses: `preparing`, `discussion`, `open`, `in_progress`,
 | `discussions` | The review stream: tickets waiting on a risky decision. |
 | `discussions resolve <ticket> <resolution>` | Resolve a discussion. The ticket goes back to `open`, and the agent is told your decision. |
 | `autonomy [on\|off\|status]` | Whether agent-filed tickets are worked without a person. Persisted; overrides `autonomy.enabled`. |
+| `concurrency show` | The concurrency limits in force, and where each came from: the file, a default, derived, or a runtime override. |
+| `concurrency set max_active=N [max_live=N] [--urgent]` | Override limits while the daemon runs; `--urgent` sets the urgent pool's `max_active` (the pool must be on in the file). Kept in `state.db` across restarts, checked as the config file is (each at least 1 and at most 65536, `max_live` at least every slot), and logged in `events` (`concurrency.changed`: who, the key, the old and new values). No running agent is stopped: below what is in use, nothing new starts until there is room. |
+| `concurrency reset [max_active\|max_live] [--urgent]` | Drop an override, or every one, back to the file's value. |
 
 `transcript` flags:
 

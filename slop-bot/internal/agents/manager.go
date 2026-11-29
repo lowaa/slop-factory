@@ -49,10 +49,14 @@ type Worktrees interface {
 
 // Options are the Manager's dependencies.
 type Options struct {
-	Config  *config.Config
-	Paths   *paths.Paths
-	State   *state.State
-	Tickets tickets.TicketingSystem
+	Config *config.Config
+	// Concurrency is the limits the pools admit by, read at every
+	// admission: the file's (Config itself), or with the user's runtime
+	// overrides over them (concurrency.Limits).
+	Concurrency ConcurrencyLimits
+	Paths       *paths.Paths
+	State       *state.State
+	Tickets     tickets.TicketingSystem
 	// CursorKey is the ticket feed's entry in state.db's cursors, the
 	// system's own (backends.Backend.CursorKey).
 	CursorKey string
@@ -77,6 +81,11 @@ type Options struct {
 	// Credentials issues the tokens agents call slop-bot with
 	// (control.AgentTokens).
 	Credentials Credentials
+}
+
+// ConcurrencyLimits is the concurrency limits in force now.
+type ConcurrencyLimits interface {
+	ConcurrencyLimits() config.Concurrency
 }
 
 // Credentials issues agents' tokens. state.db keeps only a token's hash, so
@@ -120,6 +129,14 @@ type Manager struct {
 	// queue keeps the slot queue: opts.State's, its own seam so a test can
 	// hold a write.
 	queue slotQueueStore
+
+	// The components an agent's effects run on (see wire): what the agent
+	// machine will hand its work to, one effect each.
+	handOver *handOver
+	deliver  *deliverer
+	recovery *recovery
+	sweep    *sweeper
+	verbs    *agentVerbs
 
 	// slots owns the pool: runners, slot queue, parked agents, starts in
 	// flight, streams and the drain's phase (pool.go).
@@ -167,7 +184,7 @@ type Manager struct {
 // New makes a Manager; nothing runs until Start. Its slotScheduler runs
 // from Start until Stop has drained, or until a Start that fails.
 func New(opts *Options) (*Manager, error) {
-	if opts == nil || opts.Config == nil || opts.Paths == nil || opts.State == nil || opts.Tickets == nil ||
+	if opts == nil || opts.Config == nil || opts.Concurrency == nil || opts.Paths == nil || opts.State == nil || opts.Tickets == nil ||
 		opts.CursorKey == "" || opts.Machine == "" ||
 		opts.Harnesses == nil || opts.Worktrees == nil || opts.Logger == nil || opts.Clock == nil || opts.Transcripts == nil ||
 		opts.Credentials == nil {
@@ -192,11 +209,29 @@ func newManager(opts *Options) *Manager {
 		stopped:    make(chan struct{}),
 		exited:     make(chan struct{}),
 	}
-	if opts.State != nil {
-		m.states, m.queue = opts.State.Agents, opts.State.Queue
-	}
 	m.slots = newSlotScheduler(m)
+	m.wire()
 	return m
+}
+
+// wire builds the components over opts' stores. A manager made without a
+// state.db (a test of the scheduling rules alone) gets components with no
+// stores, which only what touches a store would find; a test that gives it
+// one later wires it again.
+func (m *Manager) wire() {
+	var (
+		agents   *state.Agents
+		messages *state.Messages
+	)
+	if st := m.opts.State; st != nil {
+		m.states, m.queue = st.Agents, st.Queue
+		agents, messages = st.Agents, st.Messages
+	}
+	m.handOver = m.newHandOver(agents)
+	m.deliver = m.newDeliverer(messages, agents)
+	m.recovery = m.newRecovery(agents)
+	m.sweep = m.newSweeper(agents, messages)
+	m.verbs = m.newAgentVerbs(agents, messages)
 }
 
 // Start resumes live agents, each on its own goroutine (a parked one stays
@@ -221,8 +256,8 @@ func (m *Manager) Start(ctx context.Context) (err error) {
 	if err := m.resumeAll(ctx); err != nil {
 		return err
 	}
-	go m.schedule()                                      // #nosec G118 -- the scheduler outlives Start's ctx; Stop ends it
-	go m.sweeper(m.opts.Clock.NewTicker(m.sweepEvery())) // #nosec G118 -- like the scheduler, it runs until Stop
+	go m.schedule()                                                                  // #nosec G118 -- the scheduler outlives Start's ctx; Stop ends it
+	go m.sweep.run(m.base, m.opts.Clock.NewTicker(m.sweep.every()), m.stop, m.swept) // #nosec G118 -- like the scheduler, it runs until Stop
 	m.Kick()
 	return nil
 }

@@ -50,3 +50,8 @@ internal/scriptedmodel/server.go Server.Append #36
 internal/service/servicetest/ package #36
 internal/sqlitex/sqlitextest/ package #36
 internal/testexec/ package #36
+# The agent state machine's definition, wired to nothing until an actor runs
+# it in place of the runner's own state handling.
+internal/agents/agentfsm/ package #80
+# Its record in state.db, the machine's commit hook: wired with it.
+internal/agents/agentstore/ package #80

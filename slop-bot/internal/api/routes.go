@@ -40,6 +40,13 @@ var (
 	AutonomyRoute    = Route[None, Autonomy]{Method: http.MethodGet, Pattern: "/v1/autonomy"}
 	SetAutonomyRoute = Route[Autonomy, Autonomy]{Method: http.MethodPost, Pattern: "/v1/autonomy", Who: UserOnly}
 
+	// The concurrency limits the pools admit by, and the user's runtime
+	// overrides of them. A change gates only new admissions: no agent is
+	// stopped for it.
+	ConcurrencyRoute      = Route[None, Concurrency]{Method: http.MethodGet, Pattern: "/v1/concurrency"}
+	SetConcurrencyRoute   = Route[ConcurrencySet, Concurrency]{Method: http.MethodPost, Pattern: "/v1/concurrency", Who: UserOnly}
+	ResetConcurrencyRoute = Route[ConcurrencyReset, Concurrency]{Method: http.MethodPost, Pattern: "/v1/concurrency/reset", Who: UserOnly}
+
 	// EventsRoute streams the event log from ?after=<seq> (or "now"), and
 	// with ?follow keeps it open. An agent sees other agents' events
 	// redacted.
