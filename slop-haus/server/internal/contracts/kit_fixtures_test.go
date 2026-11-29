@@ -37,12 +37,15 @@ func kitCopiesDir() string {
 	return filepath.Join(Dir(), "..", "..", "testdata", "go-server-kit")
 }
 
-// kitDir is where the go command has the kit's source: the version go.mod
-// (or the workspace) selects, already downloaded to build this package.
+// kitDir is where the go command has the kit's source, at the version go.mod
+// (or the workspace) selects. `go mod download` rather than `go list -m`:
+// this package imports nothing from the kit, so a run of it alone on a cold
+// module cache would find the kit unextracted, and go list only reports a
+// directory that is already there.
 func kitDir(t *testing.T) string {
 	t.Helper()
-	out, err := exec.Command("go", "list", "-m", "-json", kitModule).Output()
-	require.NoError(t, err, "go list -m %s", kitModule)
+	out, err := exec.Command("go", "mod", "download", "-json", kitModule).Output()
+	require.NoError(t, err, "go mod download %s", kitModule)
 	var mod struct{ Dir, Version string }
 	require.NoError(t, json.Unmarshal(out, &mod))
 	require.NotEmpty(t, mod.Dir, "%s %s has no source directory: is it downloaded?", kitModule, mod.Version)

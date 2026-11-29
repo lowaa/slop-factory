@@ -86,7 +86,7 @@ func TestActionsListsTheOnesAlertsUse(t *testing.T) {
 
 // go-server-kit/auth's own refusals are slop-haus events too, and need their series
 // as much as slop-haus's.
-func TestActionsListGoAuthsOwn(t *testing.T) {
+func TestActionsListTheKitsOwn(t *testing.T) {
 	for _, a := range goaudit.CoreActions() {
 		assert.Contains(t, audit.Actions(), string(a))
 	}
