@@ -36,6 +36,30 @@ func TestAFailedDeliveryGivesBackACarriedSlot(t *testing.T) {
 	assert.False(t, active(r.m.Context(), r.m), "it holds no slot now")
 }
 
+// A hand-back's delivery that won't be tried again (a pointer the harness
+// never took, or one typed under a person who can see it) gives back the
+// slot it carried. One held for a retry keeps it for the retry.
+func TestADeliveryNotTriedAgainGivesBackACarriedSlot(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		outcome func(r *harnessRun) Event
+		keeps   bool
+	}{
+		"not taken":        {outcome: func(r *harnessRun) Event { return DeliveryUnsubmitted{Conv: r.conv(), Err: "no echo"} }},
+		"seen by a person": {outcome: func(r *harnessRun) Event { return DeliveryHeld{Conv: r.conv(), Unsubmitted: true} }},
+		"held for a retry": {outcome: func(r *harnessRun) Event { return DeliveryHeld{Conv: r.conv()} }, keeps: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := joined(t)
+			r.fire(HandBack{When: now(), Call: 4, Holder: "h"})
+			require.True(t, r.m.Context().HoldsSlot)
+			r.fire(c.outcome(r))
+			assert.Equal(t, c.keeps, r.m.Context().HoldsSlot)
+		})
+	}
+}
+
 // A hand-back that replaces a joined session before its exit is seen
 // queues again what the session held: the exit, now stale, won't. Only an
 // accepted hand-back lets the lease go.

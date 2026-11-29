@@ -153,10 +153,16 @@ func (m *Manager) Attach(ctx context.Context, req *AttachRequest) (*Attachment, 
 			Plan: plan.kind, LeaseTaken: join}
 	})
 	if err != nil {
-		if join && errors.Is(err, fsmactor.ErrWithdrawn) {
+		switch {
+		case join && errors.Is(err, fsmactor.ErrWithdrawn):
 			// The machine never had the attach, so nothing else lets its
 			// lease go.
 			m.handOver.release(context.WithoutCancel(ctx), a.ID, req.Holder)
+		case join && errors.Is(err, fsmactor.ErrAbandoned):
+			// The machine may have joined it for a caller who has gone, with
+			// no CLI to hand it back: it is handed back now, not when the
+			// lease expires.
+			_, _ = m.handBack(context.WithoutCancel(ctx), &handBackReq{id: a.ID, holder: req.Holder, why: "the attach was given up"})
 		}
 		return nil, m.attachRefused(r, a, err)
 	}

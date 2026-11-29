@@ -1,0 +1,42 @@
+package agents
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+
+	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentfsm"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
+)
+
+// Each harness event is the machine's of the same meaning, stamped with
+// its conversation; one the machine has no use for is none. Only a turn's
+// start, or a stalled agent's progress, reads the ticket.
+func TestAHarnessEventIsTheMachinesOwn(t *testing.T) {
+	t.Parallel()
+	a := idleAgent("a1", time.Time{})
+	a.m = bareManager(t, 4)
+	cv := agentfsm.Conv{When: agentfsm.When{At: t0Park}, Gen: 3}
+	for name, c := range map[string]struct {
+		ev   harness.Event
+		want agentfsm.Event
+	}{
+		"ready":     {ev: harness.Event{Kind: harness.Ready}, want: agentfsm.Ready{Conv: cv}},
+		"progress":  {ev: harness.Event{Kind: harness.ToolStarted}, want: agentfsm.Progress{Conv: cv}},
+		"turn end":  {ev: harness.Event{Kind: harness.TurnEnded, Outcome: harness.TurnFailed, Text: "boom"}, want: agentfsm.TurnEnded{Conv: cv, Outcome: harness.TurnFailed, Text: "boom"}},
+		"limit":     {ev: harness.Event{Kind: harness.LimitReport}, want: agentfsm.LimitReport{Conv: cv}},
+		"usage":     {ev: harness.Event{Kind: harness.UsageReport}, want: agentfsm.UsageReport{Conv: cv}},
+		"warning":   {ev: harness.Event{Kind: harness.Warning}, want: agentfsm.Warning{Conv: cv}},
+		"exit":      {ev: harness.Event{Kind: harness.Exited, ExitCode: 3, Err: errors.New("gone")}, want: agentfsm.HarnessExited{Conv: cv, Code: 3, Err: "gone"}},
+		"clean":     {ev: harness.Event{Kind: harness.Exited}, want: agentfsm.HarnessExited{Conv: cv}},
+		"not known": {ev: harness.Event{Kind: "compaction"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, c.want, a.machineEvent(context.Background(), cv, &c.ev))
+		})
+	}
+}

@@ -1,5 +1,5 @@
 {
-  "functions": 2319,
+  "functions": 2341,
   "cyclomatic": {
     "threshold": 15,
     "mean": 3.39,
@@ -21,6 +21,20 @@
       "lines": 76,
       "cyclomatic": 15,
       "cognitive": 19
+    },
+    {
+      "file": "internal/agents/resume.go",
+      "function": "(*agent).resume",
+      "lines": 67,
+      "cyclomatic": 14,
+      "cognitive": 18
+    },
+    {
+      "file": "internal/agents/agent.go",
+      "function": "(*Manager).newAgent",
+      "lines": 66,
+      "cyclomatic": 12,
+      "cognitive": 16
     },
     {
       "file": "internal/daemon/daemon.go",
@@ -70,20 +84,6 @@
       "lines": 52,
       "cyclomatic": 15,
       "cognitive": 10
-    },
-    {
-      "file": "internal/agents/attach.go",
-      "function": "(*Manager).handBack",
-      "lines": 51,
-      "cyclomatic": 15,
-      "cognitive": 15
-    },
-    {
-      "file": "internal/agents/attach.go",
-      "function": "(*Manager).stopForAttach",
-      "lines": 51,
-      "cyclomatic": 14,
-      "cognitive": 14
     }
   ]
 }

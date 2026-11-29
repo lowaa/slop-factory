@@ -426,12 +426,19 @@ var (
 	dropRedeliver = do("drop the redelivery", func(c *agentCtx, _ Event, _ out) { c.Gens.Disarm(GenRedeliver) })
 
 	heldInSession = doOn("retry later", func(c *agentCtx, ev DeliveryHeld, o out) {
-		if ev.Unsubmitted || c.armed(GenRedeliver) {
+		if ev.Unsubmitted {
+			// Not tried again: no turn spends a slot a hand-back carried.
+			c.HoldsSlot = false
+			return
+		}
+		if c.armed(GenRedeliver) {
 			return
 		}
 		o.Emit(StartTimer{Name: TimerRedeliver, After: c.Policy.HeldRetry, Gen: c.Gens.Arm(GenRedeliver)})
 	})
-	unsubmitted = doOn("tell the user it didn't take a message", func(_ *agentCtx, ev DeliveryUnsubmitted, o out) {
+	unsubmitted = doOn("tell the user it didn't take a message", func(c *agentCtx, ev DeliveryUnsubmitted, o out) {
+		// Stalled until someone looks: no turn spends a carried slot.
+		c.HoldsSlot = false
 		note(o, ev.Err)
 		o.Emit(TellUser{Note: UserUnsubmitted, Detail: ev.Err})
 	})
