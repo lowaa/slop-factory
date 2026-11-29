@@ -51,6 +51,9 @@ jobs:
             ~/.cache/go-build
             ~/go/pkg/mod
           key: ${{ steps.setup.outputs.go-cache-key }}
+      # go.sh needs bash 5; /bin/bash on the Mac is 3.2.
+      - if: runner.os == 'macOS' && steps.setup.outputs.go-lint-hit != 'true'
+        run: brew install bash
       - if: steps.setup.outputs.go-lint-hit != 'true'
         shell: bash
         run: dev-tools/lint/go.sh --build-tools
