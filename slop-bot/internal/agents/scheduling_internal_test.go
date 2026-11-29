@@ -200,3 +200,16 @@ func TestARequestAfterTheSlotSchedulerEndsIsRefused(t *testing.T) {
 	assert.True(t, m.slots.draining(), "nothing starts")
 	assert.False(t, m.slots.beginDrain(), "a second Stop waits for the first")
 }
+
+// A Start that fails ends the slotScheduler: nothing will Stop the Manager.
+func TestAFailedStartEndsTheSlotScheduler(t *testing.T) {
+	t.Parallel()
+	m := bareManager(t, 1)
+	st := openState(t, clock.Real{})
+	require.NoError(t, st.Close())
+	m.opts.State = st
+
+	require.Error(t, m.Start(context.Background()))
+
+	assert.False(t, m.slots.do(func(*pool) {}), "the loop has ended")
+}

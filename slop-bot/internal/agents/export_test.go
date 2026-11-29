@@ -106,3 +106,6 @@ func (m *Manager) RecoverWhenStartSettles(id ident.AgentID, ticket ident.TicketI
 
 // WaitStarts waits for every start in flight, and any a settling one began.
 func (m *Manager) WaitStarts() { m.starts.Wait() }
+
+// SlotSchedulerStopped reports whether the slotScheduler refuses requests.
+func (m *Manager) SlotSchedulerStopped() bool { return !m.slots.do(func(*pool) {}) }

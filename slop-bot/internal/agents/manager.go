@@ -142,7 +142,8 @@ type Manager struct {
 	exited chan struct{}
 }
 
-// New makes a Manager; nothing runs until Start.
+// New makes a Manager. Only its slotScheduler runs until Start: it ends with
+// Stop, or with a Start that fails.
 func New(opts *Options) (*Manager, error) {
 	if opts == nil || opts.Config == nil || opts.Paths == nil || opts.State == nil || opts.Tickets == nil ||
 		opts.CursorKey == "" || opts.Machine == "" ||
@@ -177,7 +178,13 @@ func newManager(opts *Options) *Manager {
 
 // Start resumes live agents, each on its own goroutine (a parked one stays
 // parked until it has work), and starts the scheduler.
-func (m *Manager) Start(ctx context.Context) error {
+func (m *Manager) Start(ctx context.Context) (err error) {
+	defer func() {
+		if err != nil {
+			// Nothing will Stop a component whose Start failed.
+			m.slots.close()
+		}
+	}()
 	if err := m.loadLimits(ctx); err != nil {
 		return err
 	}
@@ -280,8 +287,11 @@ func (m *Manager) watchExit(runners []*runner) {
 		<-r.exited
 	}
 	m.ends.Wait()
-	close(m.exited)
+	// The slotScheduler last, and before Exited says so: a tell after the
+	// drain can still reach it (the socket outlives the agents) and write
+	// the slot queue, and the daemon closes state.db once Exited closes.
 	m.slots.close()
+	close(m.exited)
 }
 
 // graceAfter is a context that ends ForceStopGrace after ctx does, on the
