@@ -12,22 +12,24 @@
 - Lint findings are ratcheted, baselines and suppression syntax in `dev-tools/lint/README.md`: fix a new one, don't baseline it; after paying debt, `--prune` the baseline
 
 # Self-review
-In a slop-haus supervisor's slot (a headless run), you don't run the reviewer: push, call `review_request` with the change's PR description, and end your turn. The supervisor runs one slop-review pass and resumes you with its verdict and open findings; read them with `review_findings`, validate each finding (step 6), label it with `review_label`, then fix, push and request again, or carry on. Labels never clear a blocker or major finding: the steward approves only a head whose review raised none, so anything else waits for a person. Steps 1, 5 and 6 still apply, and the PR description records the review's verdict and what was fixed or rejected. `review_request` refuses when no supervisor runs you; then, and everywhere else, follow this procedure.
-
 Before calling a change done:
 1. Review it yourself, as a reviewer who didn't write it.
 2. Write what the change is meant to do (its PR description, without your reasoning or suspicions) to a scratch file outside the repo.
 3. Run `slop-review/review.sh --intent <file> > <out>.json` once. It is a fresh session that sees only the intent, the repo and the diff: the branch against its merge-base with `main`, uncommitted work included. On `main`, pass `--from-commit-hash=$(git rev-parse HEAD)`.
-   - Run it from the root of the service the change touches (e.g. `slop-haus/server`), so the one pass sees the trust boundaries between its packages
+   - Run it from the root of the service the change touches (e.g. `slop-bot`), so the one pass sees the trust boundaries between its packages
    - Its defaults are the single large-context pass: the `standard` persona over the whole diff in one session, 40 turns, `xhigh` effort where the provider takes one. Other personas are an explicit `--persona=<p>`, never required
    - The default provider is the Claude Code CLI; `review.sh --help` lists the others. Settings come from the flags, the environment, then the repo-root `.env`
    - A fallback provider configured there (`SLOP_REVIEW_FALLBACK_*`) or centrally is the user's choice: slop-review takes it itself, and `.meta.fell_back` says so. If the review still fails (usage limit, lost login, no fallback or the fallback failing too), the change isn't done: say so, and don't switch provider on your own
-   - Runs report to slop-haus when `SLOP_REVIEW_REPORT_URL` and a token (`SLOP_REVIEW_REPORT_TOKEN` or `SLOP_REVIEW_REPORT_TOKEN_COMMAND`) are set; otherwise nothing is sent
+   - It reports to a review server only when `SLOP_REVIEW_REPORT_URL` and a token (`SLOP_REVIEW_REPORT_TOKEN` or `SLOP_REVIEW_REPORT_TOKEN_COMMAND`) are set; otherwise nothing is sent, and the review needs no server
 4. Read `.review.verdict` (`approve`, `approve_with_comments`, `request_changes`, or `incomplete`, which means part of the change went unreviewed and is not an approval), `.review.findings[]` and `.review.warnings[]`.
 5. Compare your review with theirs: what both found, what only one found, where you disagree, and why each side missed what it did.
-6. Validate every finding before acting, yours included: reproduce it, read the call sites, or write the failing test. Reviewers produce false positives and fabrications, so say which findings you rejected and why. Label each with `slop-review label` (`review_label` in a slot), and record the review's verdict, and what was fixed or rejected, in the PR description.
+6. Validate every finding before acting, yours included: reproduce it, read the call sites, or write the failing test. Reviewers produce false positives and fabrications, so say which findings you rejected and why. Record the review's verdict, and what was fixed or rejected, in the PR description. With a review server configured, also label each finding with `slop-review label`.
 
 Reviews don't replace negative test runs.
+
+# Pull requests
+- Every change lands through a GitHub pull request into `main` (`gh pr create`), from its own branch off `main`; never push to `main`
+- The PR description says what the change does, and records the self-review: each pass's verdict, and the findings fixed or rejected, with why
 
 # Code
 - Program like a senior engineer: prefer the maintainable design over the quick fix

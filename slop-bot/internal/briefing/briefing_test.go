@@ -103,6 +103,22 @@ func TestTheUsersBriefingFollowsTheBuiltinOne(t *testing.T) {
 	assert.Contains(t, out[builtinEnd:], "Use slop-review before every PR.")
 }
 
+// Review and PRs are the user's workflow, set in their own briefing or the
+// repo's agent instructions: the built-in briefing prescribes neither.
+func TestTheBuiltinBriefingLeavesReviewAndPRsToTheUser(t *testing.T) {
+	t.Parallel()
+	for _, autoMerge := range []bool{false, true} {
+		d := data()
+		d.Ticket.AutoMerge = autoMerge
+		out, err := Render(d, "")
+		require.NoError(t, err)
+		lower := strings.ToLower(out)
+		for _, directive := range []string{"review your", "open prs", "open a pr"} {
+			assert.False(t, strings.Contains(lower, directive), "the built-in briefing says %q (AutoMerge %v)", directive, autoMerge)
+		}
+	}
+}
+
 func TestAnUnreadableUserBriefingIsAnErrorNotSkipped(t *testing.T) {
 	t.Parallel()
 	_, err := Render(data(), filepath.Join(t.TempDir(), "missing.md"))
