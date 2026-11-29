@@ -327,13 +327,16 @@ func TestConcurrentSetStatesWriteEachContextWithItsState(t *testing.T) {
 	done, reading, readerDone := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	var mismatched []string
 	var reads int
+	// Closed once, by the first read or by a failed one, whichever comes first.
+	var startOnce sync.Once
+	startWorkers := func() { startOnce.Do(func() { close(reading) }) }
 	go func() {
 		defer close(readerDone)
 		for {
 			a, err := f.Agents.Get(ctx, "a1")
 			if err != nil {
 				mismatched = append(mismatched, err.Error())
-				close(reading)
+				startWorkers()
 				return
 			}
 			reads++
@@ -341,7 +344,7 @@ func TestConcurrentSetStatesWriteEachContextWithItsState(t *testing.T) {
 				mismatched = append(mismatched, fmt.Sprintf("%s with %q/%q/%t", a.State, a.Declared, a.DeclaredSummary, a.HoldsSlot))
 			}
 			if reads == 1 {
-				close(reading)
+				startWorkers()
 			}
 			select {
 			case <-done:
@@ -398,7 +401,7 @@ func TestConcurrentSetStatesWriteEachContextWithItsState(t *testing.T) {
 }
 
 // An agent from before holds_slot existed keeps its row, holding no slot.
-func TestTheHoldsSlotMigrationKeepsEveryAgent(t *testing.T) {
+func TestTheHoldsSlotMigrationKeepsAnAgentsRow(t *testing.T) {
 	t.Parallel()
 	path := t.TempDir() + "/state.db"
 	ctx := context.Background()
