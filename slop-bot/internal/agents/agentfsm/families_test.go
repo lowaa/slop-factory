@@ -336,7 +336,7 @@ func TestExits(t *testing.T) {
 			return r
 		}, leaf: Working, reason: []string{"conversation gone"}, effect: Requeue{}},
 		"a joined session the person quit stays attached": {setup: func(t testing.TB) *harnessRun { return joined(t) },
-			leaf: Attached, reason: []string{"joined exit", "conversation gone"}, effect: Record{Type: api.EventJoinedExit}},
+			code: 3, leaf: Attached, reason: []string{"joined exit", "conversation gone"}, effect: Record{Type: api.EventJoinedExit, Exit: 3}},
 		"an ending agent's exit ends it": {setup: func(t testing.TB) *harnessRun {
 			r := working(t)
 			r.fire(End{When: now(), Forced: true})
@@ -552,7 +552,11 @@ func TestAHandBackThatCantResumeCrashes(t *testing.T) {
 	r.fire(HandBack{When: now(), Call: 4})
 	effects := r.fire(ResumeFailed{When: now(), Gen: r.gen(GenConv), Err: "gone"})
 	assert.Equal(t, Crashed, r.leaf())
-	assert.Contains(t, effects, Effect(Reply{Call: 4, Err: ErrResumeFailed}))
+	replies := effectsOf[Reply](effects)
+	require.Len(t, replies, 1)
+	assert.Equal(t, CallID(4), replies[0].Call)
+	require.ErrorIs(t, replies[0].Err, ErrResumeFailed)
+	assert.ErrorContains(t, replies[0].Err, "gone", "the hand-back's caller hears why")
 	assert.Contains(t, effects, Effect(Recover{}))
 }
 
@@ -735,7 +739,7 @@ func TestDeliveries(t *testing.T) {
 		"no slot":            {ev: DeliveryWaiting{firstConv()}, leaf: Idle, reason: []string{"a message waits for a slot"}},
 		"a person in it":     {ev: DeliveryHeld{Conv: firstConv()}, leaf: Idle, reason: []string{"a person is in its session"}, timer: true},
 		"a pointer they see": {ev: DeliveryHeld{Conv: firstConv(), Unsubmitted: true}, leaf: Idle, reason: []string{"a person is in its session"}},
-		"a pointer not taken": {ev: DeliveryUnsubmitted{firstConv()}, leaf: Stalled,
+		"a pointer not taken": {ev: DeliveryUnsubmitted{Conv: firstConv(), Err: "no echo"}, leaf: Stalled,
 			reason: []string{"its harness didn't take a message"}},
 		"sent as a turn": {ev: Delivered{Conv: firstConv(), Turn: true}, leaf: WaitingUser, reason: []string{"slot taken"}},
 	} {
@@ -943,13 +947,13 @@ func TestTheLifecycleOverrides(t *testing.T) {
 func TestTicketChanges(t *testing.T) {
 	t.Parallel()
 	r := restored(t, withConv(newCtx()), Idle)
-	effects := r.fire(BlockersChanged{When: now(), Any: true})
-	assert.Equal(t, []Effect{Notify{Notice: NoticeBlocked}, Deliver{}}, effects)
+	effects := r.fire(BlockersChanged{When: now(), Any: true, Notice: "now blocked"})
+	assert.Equal(t, []Effect{Notify{Notice: NoticeBlocked, Detail: "now blocked"}, Deliver{}}, effects)
 
 	effects = r.fire(ReposAdded{When: now()})
 	assert.Equal(t, []Effect{SyncWorktrees{Gen: r.gen(GenRepos)}}, effects)
-	effects = r.fire(WorktreesSynced{When: now(), Gen: r.gen(GenRepos)})
-	assert.Equal(t, []Effect{Notify{Notice: NoticeRepos}, Deliver{}}, effects)
+	effects = r.fire(WorktreesSynced{When: now(), Gen: r.gen(GenRepos), Notice: "made"})
+	assert.Equal(t, []Effect{Notify{Notice: NoticeRepos, Detail: "made"}, Deliver{}}, effects)
 	assert.Empty(t, r.fire(WorktreesSynced{When: now(), Gen: 1}), "stale")
 
 	assert.Equal(t, []Effect{QueueForSlot{}}, parkedRun(t).fire(ReposAdded{When: now()}))

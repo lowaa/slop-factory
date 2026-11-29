@@ -23,7 +23,7 @@ type parker struct {
 // parkCandidate is a running agent that can be parked, as the policy sees
 // it.
 type parkCandidate struct {
-	r *runner
+	a *agent
 	// since is when it entered the state it waits in.
 	since time.Time
 	// queuedAt is its place in the slot queue, or -1.
@@ -44,7 +44,7 @@ func (pk *parker) over(live int) bool { return live > pk.maxLive() }
 // where sparing it would leave the head, and everyone behind it, waiting
 // for good. Ties go to the lower id, so the choice is the same on every
 // run.
-func (pk *parker) victim(headAt int, cands []parkCandidate) *runner {
+func (pk *parker) victim(headAt int, cands []parkCandidate) *agent {
 	var free, behind []parkCandidate
 	for _, c := range cands {
 		switch {
@@ -65,8 +65,8 @@ func (pk *parker) victim(headAt int, cands []parkCandidate) *runner {
 		if c := a.since.Compare(b.since); c != 0 {
 			return c
 		}
-		return cmp.Compare(a.r.id, b.r.id)
-	}).r
+		return cmp.Compare(a.a.id, b.a.id)
+	}).a
 }
 
 // mustWake reports whether a change to a parked agent's ticket t is one it

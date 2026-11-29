@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/lowaa/go-fsm/fsmactor"
+
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 )
 
@@ -219,9 +221,8 @@ const (
 	PlanJoin
 )
 
-// CallID names an API call waiting for its answer. fsmactor's call ids take
-// its place once the actor runs the machine.
-type CallID uint64
+// CallID names an API call waiting for its answer: the actor's.
+type CallID = fsmactor.CallID
 
 // Attach is a person asking for the agent's conversation. For a join the
 // owner takes Holder's lease before it posts the Attach (LeaseTaken), as
@@ -269,9 +270,12 @@ type HandBack struct {
 }
 
 // BlockersChanged is the ticket's blockers going from none to some, or back.
+// Notice is what the agent is told, written by the owner, which read the
+// ticket.
 type BlockersChanged struct {
 	When
-	Any bool
+	Any    bool
+	Notice string
 }
 
 // ReposAdded is repos added to the ticket.
@@ -344,8 +348,11 @@ type DeliveryHeld struct {
 }
 
 // DeliveryUnsubmitted is a pointer the harness never took, with nobody in
-// the session.
-type DeliveryUnsubmitted struct{ Conv }
+// the session. Err is the harness's.
+type DeliveryUnsubmitted struct {
+	Conv
+	Err string
+}
 
 // ParkRefused is a park's stop refused: a person is in the TUI session.
 type ParkRefused struct{ When }
@@ -366,10 +373,12 @@ type HandOverFailed struct {
 	Err string
 }
 
-// WorktreesSynced is the worktrees for added repos made.
+// WorktreesSynced is the worktrees for added repos made. Notice is what the
+// agent is told of them.
 type WorktreesSynced struct {
 	When
-	Gen int
+	Gen    int
+	Notice string
 }
 
 // Resume is the owner resuming the agent's conversation: a recovery after

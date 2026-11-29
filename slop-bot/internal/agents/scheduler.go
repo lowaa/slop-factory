@@ -7,9 +7,9 @@ import (
 	"slices"
 	"time"
 
+	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentfsm"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
-	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
@@ -219,22 +219,24 @@ func (m *Manager) sync(ctx context.Context, ticket ident.TicketID) error {
 		m.opts.Logger.Warn("agents: a live agent's ticket isn't in the ticketing system", "agent", a.ID, "ticket", ticket)
 		return nil
 	}
-	r, running := m.runner(a.ID)
 	// One already finishing (its own done included) is left to it.
-	if running && r.isEnding() {
-		return nil
+	if ag, ok := m.agentOf(a.ID); ok {
+		if st := ag.status.Load(); st.Finishing || st.Ending {
+			return nil
+		}
 	}
 	if t.Status.Terminal() {
-		m.endForTicket(ctx, a, r, t.Status)
+		m.endForTicket(ctx, a, t.Status)
 		return nil
 	}
+	r, running := m.runner(a.ID)
 	// An agent being started or recovered is synced once that settles.
 	if !running {
 		m.syncParked(ctx, a, t)
 		return nil
 	}
 	m.syncBlocked(ctx, r, a, t)
-	m.syncWorktrees(ctx, r, a, t)
+	m.syncWorktrees(r, a, t)
 	if t.Status == tickets.StatusOpen && len(t.BlockedBy) == 0 {
 		if err := m.advanceTo(ctx, ident.AgentPrincipal(a.ID, a.Ticket), t.ID, tickets.StatusInProgress); err != nil {
 			m.opts.Logger.Debug("agents: starting a ticket's work", "ticket", t.ID, "err", err)
@@ -252,29 +254,32 @@ func (m *Manager) syncNow(ctx context.Context, ticket ident.TicketID) {
 }
 
 // endForTicket ends the agent of a ticket that is done or cancelled, by
-// whoever: its turn is cut off, since the work is no longer wanted. One
-// with no runner (dead, or never resumed) is ended from its record.
-func (m *Manager) endForTicket(ctx context.Context, a *state.Agent, r *runner, st tickets.Status) {
+// whoever: its machine cuts its turn off, since the work is no longer
+// wanted. One this daemon runs no machine for (its ticket ended while the
+// daemon was down) is ended from its record, unless a start for it is in
+// flight, which sees the ticket ended itself.
+func (m *Manager) endForTicket(ctx context.Context, a *state.Agent, st tickets.Status) {
 	reason := endReason(st)
-	switch {
-	case r != nil:
-		m.end(ctx, r, true, reason)
-	case !m.isStarting(a.Ticket):
+	if ag, ok := m.agentOf(a.ID); ok {
+		ag.post(agentfsm.End{When: ag.now(), Forced: true, Reason: reason})
+		return
+	}
+	if !m.isStarting(a.Ticket) {
 		m.endRecord(ctx, a, state.StateDone, reason)
 	}
 }
 
 func endReason(st tickets.Status) string {
 	if st == tickets.StatusDone {
-		return "the ticket was marked done"
+		return agentfsm.EndMarkedDone
 	}
-	return "the ticket was cancelled"
+	return agentfsm.EndCancelled
 }
 
 // syncBlocked tells the agent when its ticket's blockers change between
 // some and none, as a notice from slop-bot, not the user: it mustn't carry
 // the user's authority, or answer the agent's questions.
-func (m *Manager) syncBlocked(ctx context.Context, r *runner, a *state.Agent, t *tickets.Ticket) {
+func (m *Manager) syncBlocked(ctx context.Context, r *agent, a *state.Agent, t *tickets.Ticket) {
 	blocked := len(t.BlockedBy) > 0
 	if blocked == a.BlockedTold {
 		return
@@ -294,55 +299,22 @@ func (m *Manager) syncBlocked(ctx context.Context, r *runner, a *state.Agent, t 
 	}
 	// The notice first, then the record: a lost record repeats a notice,
 	// where the other order could lose one.
-	m.notify(ctx, r, text)
+	r.post(agentfsm.BlockersChanged{When: r.now(), Any: blocked, Notice: text})
 	if err := m.opts.State.Agents.SetBlockedTold(ctx, a.ID, blocked); err != nil {
 		m.opts.Logger.Warn("agents: recording a blocker notice", "agent", a.ID, "err", err)
 	}
 }
 
-// syncWorktrees gives a running agent a worktree for each repo added to its
-// ticket since it started, and tells it where they are. Its cwd can't move,
-// so a new worktree is primary only for an agent that had none, and even
-// then a resume runs where the conversation started (see workspace).
-func (m *Manager) syncWorktrees(ctx context.Context, r *runner, a *state.Agent, t *tickets.Ticket) {
+// syncWorktrees has a running agent's machine make a worktree for each repo
+// added to its ticket since it started (agent.syncWorktrees).
+func (m *Manager) syncWorktrees(r *agent, a *state.Agent, t *tickets.Ticket) {
 	have := map[string]bool{}
-	primary := false
 	for _, w := range a.Worktrees {
 		have[w.Repo] = true
-		primary = primary || w.Primary
 	}
-	if !slices.ContainsFunc(t.Repos, func(repo string) bool { return !have[repo] }) {
-		return
+	if slices.ContainsFunc(t.Repos, func(repo string) bool { return !have[repo] }) {
+		r.post(agentfsm.ReposAdded{When: r.now()})
 	}
-	ctx, cancel := context.WithTimeout(ctx, m.startTimeout())
-	defer cancel()
-	// Create is idempotent, so it is handed every repo, in the ticket's
-	// order, and only the new ones are recorded.
-	wts, err := m.opts.Worktrees.Create(ctx, t.ID, t.Repos, t.Repos[0])
-	var added []*worktree.Worktree
-	for _, w := range wts {
-		if have[w.Repo] {
-			continue
-		}
-		w.Primary = w.Primary && !primary
-		primary = primary || w.Primary
-		if err := m.opts.State.Agents.AddWorktree(ctx, a.ID, &state.Worktree{Repo: w.Repo, Path: w.Path, Branch: w.Branch, Primary: w.Primary}); err != nil {
-			m.opts.Logger.Warn("agents: recording a worktree", "agent", a.ID, "repo", w.Repo, "err", err)
-			continue
-		}
-		added = append(added, w)
-	}
-	if err != nil {
-		m.tellUser(ctx, a.ID, fmt.Sprintf("couldn't make the worktrees for ticket %s's new repos: %v", t.ID, err))
-	}
-	if len(added) == 0 {
-		return
-	}
-	text := "Your ticket now also touches these repos. Work in their worktrees, never in the main checkouts:"
-	for _, w := range added {
-		text += fmt.Sprintf("\n- %s: %s (branch %s)", w.Repo, w.Path, w.Branch)
-	}
-	m.notify(ctx, r, text)
 }
 
 func (m *Manager) evaluate(ctx context.Context) {
@@ -354,7 +326,7 @@ func (m *Manager) evaluate(ctx context.Context) {
 	// too.
 	for _, id := range waiting {
 		if r, ok := m.runner(id); ok {
-			m.deliverPending(ctx, r)
+			r.post(agentfsm.SlotServed{When: r.now()})
 			continue
 		}
 		m.unparkWhenServed(id)
@@ -466,21 +438,6 @@ func (m *Manager) slotPool(pool state.Pool) state.Pool {
 		return state.PoolNormal
 	}
 	return pool
-}
-
-// takeSlot claims a slot for an idle agent about to take a turn (see
-// slotScheduler.takeSlot).
-func (m *Manager) takeSlot(r *runner) (took, carried bool) { return m.slots.takeSlot(r) }
-
-// releaseSlot gives back a slot takeSlot claimed for a turn that never
-// started. keepCarry keeps a slot the agent carried from a hand-back, for a
-// delivery to be tried again.
-func (m *Manager) releaseSlot(r *runner, keepCarry bool) {
-	r.mu.Lock()
-	r.inTurn = false
-	r.holdsSlot = r.holdsSlot || keepCarry
-	r.mu.Unlock()
-	m.Kick()
 }
 
 func (m *Manager) autonomy(ctx context.Context) bool {

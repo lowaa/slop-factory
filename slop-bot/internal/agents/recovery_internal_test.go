@@ -65,11 +65,11 @@ func (s stubHarnesses) Harness(name string) (harness.AIHarness, bool) {
 	return h, ok
 }
 
-// recovering is storedRunner's agent's recovery, over a ticket in progress
+// recovering is storedAgent's agent's recovery, over a ticket in progress
 // and a claude-code harness h, its workspace recorded rather than made.
 type recovering struct {
 	v   *recovery
-	r   *runner
+	r   *agent
 	h   *stubHarness
 	tk  *oneTicket
 	ws  []*workspaceArgs
@@ -78,7 +78,7 @@ type recovering struct {
 
 func newRecovering(t *testing.T) *recovering {
 	t.Helper()
-	r := storedRunner(t)
+	r := storedAgent(t)
 	x := &recovering{r: r, h: &stubHarness{}, tk: &oneTicket{t: &tickets.Ticket{Status: tickets.StatusInProgress}}}
 	x.v = r.m.recovery
 	x.v.tickets, x.v.harnesses = x.tk, stubHarnesses{"claude-code": x.h}

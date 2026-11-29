@@ -15,14 +15,14 @@ import (
 // decides over what the agents say of themselves, so needs no agent.
 
 func candidate(id string, since time.Time, queuedAt int) parkCandidate {
-	return parkCandidate{r: &runner{id: ident.AgentID(id)}, since: since, queuedAt: queuedAt}
+	return parkCandidate{a: &agent{id: ident.AgentID(id)}, since: since, queuedAt: queuedAt}
 }
 
-func victimID(r *runner) string {
-	if r == nil {
+func victimID(a *agent) string {
+	if a == nil {
 		return ""
 	}
-	return string(r.id)
+	return string(a.id)
 }
 
 // The agent that has waited longest goes first, ties to the lower id. One

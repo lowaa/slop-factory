@@ -7,7 +7,9 @@ import (
 	"slices"
 	"time"
 
+	"github.com/lowaa/go-fsm/fsmactor"
 	"github.com/lowaa/go-server-kit/clock"
+	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentfsm"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
@@ -71,32 +73,21 @@ func (m *Manager) tell(ctx context.Context, req *tellReq) (*state.Message, error
 		return nil, err
 	}
 	m.event(ctx, EventQueued, a.ID, a.Ticket, &api.QueuedPayload{To: string(a.ID), From: string(sender)})
-	if r, ok := m.runner(a.ID); ok {
-		// An attached agent's conversation is the person's TUI: its messages
-		// wait for the hand-back.
-		if req.interrupt && r.state() != state.StateAttached && m.interrupt(ctx, r) {
-			// The message goes as the next turn, once this one has ended
-			// (turnEnded delivers it): a steer into a turn being interrupted
-			// can be lost with it.
-			return msg, nil
+	switch r, ok := m.runner(a.ID); {
+	case ok:
+		// Its machine delivers it now, steers it into the running turn, or
+		// leaves it for the turn's end (an interrupt's, or an attach's
+		// hand-back). It is stored, so the tell stands if the caller goes.
+		if _, err := r.actor.Call(ctx, func(agentfsm.CallID) agentfsm.Event {
+			return agentfsm.Tell{When: r.now(), Interrupt: req.interrupt}
+		}, fsmactor.Durable()); err != nil && ctx.Err() == nil {
+			m.opts.Logger.Debug("agents: telling an agent's machine of a message", "agent", a.ID, "err", err)
 		}
-		m.deliverNow(ctx, r)
-	} else {
+	default:
 		// A parked agent is resumed to read it.
 		m.wakeParked(a.ID)
 	}
 	return msg, nil
-}
-
-// interrupt interrupts r's running turn, and reports whether there was one
-// to interrupt.
-func (m *Manager) interrupt(ctx context.Context, r *runner) bool {
-	inTurn := r.isInTurn()
-	if err := r.conv.Interrupt(ctx); err != nil {
-		m.opts.Logger.Warn("agents: interrupting", "agent", r.id, "err", err)
-		return false
-	}
-	return inTurn
 }
 
 // enqueueTell queues the tell for agent: as the answer to its open asks
@@ -199,145 +190,16 @@ func (m *Manager) enqueueGuarded(ctx context.Context, n *state.NewMessage) (*sta
 	return nil, fmt.Errorf("%w: wait before messaging %s again", ErrLoopGuard, to)
 }
 
-// deliverNow delivers r's pending messages if it can now: mid-turn where
-// the harness steers, or straight away when the agent is idle and a slot is
-// free. Otherwise they wait for the turn to end, or for a slot.
-func (m *Manager) deliverNow(ctx context.Context, r *runner) {
-	if r.isInTurn() && !r.caps.MidTurnSteer {
-		return
-	}
-	m.deliverPending(ctx, r)
-}
-
-// enqueueNotice queues a notice from slop-bot for r, to go with its next
-// delivery.
-func (m *Manager) enqueueNotice(ctx context.Context, r *runner, text string) bool {
-	return m.deliver.notice(ctx, r.id, text)
-}
-
-// notify sends r a notice from slop-bot: rendered as slop-bot's, so it
-// carries no one's authority, and never an answer to the agent's asks.
-func (m *Manager) notify(ctx context.Context, r *runner, text string) {
-	if m.enqueueNotice(ctx, r, text) {
-		m.deliverNow(ctx, r)
-	}
-}
-
-// deliverPending sends r its pending messages, as one message, and reports
-// whether there were any to handle: into the running turn, or as the next
-// turn on a slot. An idle agent with messages but no free slot waits for
-// one, ahead of new work.
-func (m *Manager) deliverPending(ctx context.Context, r *runner) bool {
-	r.deliverMu.Lock()
-	defer r.deliverMu.Unlock()
-	// Attached, or stopping for an attach: the messages are held for the
-	// person to see, and delivered at the hand-back.
-	if r.heldForAttach() {
-		return false
-	}
-	msgs, ok := m.deliver.pending(ctx, r)
-	if !ok {
-		return false
-	}
-	var out *delivery
-	if r.isInTurn() {
-		out = m.deliver.steer(ctx, r, msgs)
-	} else {
-		out = m.deliver.deliver(ctx, r, msgs)
-	}
-	m.delivered(ctx, r, out)
-	return out.handled()
-}
-
-// delivered acts on what came of r's delivery: a wait for a slot or a
-// person's refusal leaves the agent idle, a pointer nobody took stalls it,
-// and a slot taken for a turn that didn't start is given back. A slot r
-// carried from a hand-back is kept for a held delivery's retry: new work
-// mustn't take it meanwhile.
-func (m *Manager) delivered(ctx context.Context, r *runner, out *delivery) {
-	switch out.kind {
-	case deliveryWaiting:
-		if !r.isStopping() {
-			r.setState(ctx, state.StateIdle, "a message waits for a slot")
-		}
-	case deliveryHeld, deliveryUnsubmitted:
-		m.heldInSession(ctx, r, out)
-	case deliveryNone:
-		if out.err != nil {
-			m.opts.Logger.Warn("agents: delivering", "agent", r.id, "err", out.err)
-		}
-	}
-	if out.claimed {
-		m.releaseSlot(r, out.kind != deliveryNone && out.carried && r.isRedelivering())
-	}
-}
-
-// heldInSession handles a TUI driver's refusal to deliver. A person in the
-// session (attached without slop-bot, or just as the pointer was typed):
-// nothing more is typed under them, and no nudge, as it isn't the agent
-// that stopped; the messages wait for a retry, or for the person to submit
-// the pointer they can see. A pointer the harness never took, with nobody
-// there: the agent can't work until someone looks, so it is stalled and
-// the user told.
-func (m *Manager) heldInSession(ctx context.Context, r *runner, out *delivery) {
-	if out.kind == deliveryUnsubmitted {
-		m.opts.Logger.Warn("agents: the harness didn't take a message's pointer", "agent", r.id, "err", out.err)
-		r.setState(ctx, state.StateStalled, "its harness didn't take a message: "+out.err.Error())
-		m.tellUser(ctx, r.id, fmt.Sprintf("agent %s (ticket %s) didn't take the pointer to its inbox (%v): "+
-			"`slop-bot attach %s` to look, and submit it or type what it should do.", r.id, r.ticket, out.err, r.id))
-		return
-	}
-	m.opts.Logger.Info("agents: holding messages: a person is in the session", "agent", r.id, "err", out.err)
-	if r.state() != state.StateAttached {
-		r.setState(ctx, state.StateIdle, "a person is in its session")
-	}
-	if !out.unsubmitted {
-		m.redeliverLater(r)
-	}
+// enqueueNotice queues a notice from slop-bot for agent id, to go with its
+// next delivery.
+func (m *Manager) enqueueNotice(ctx context.Context, id ident.AgentID, text string) bool {
+	return m.deliver.notice(ctx, id, text)
 }
 
 // heldRetry is how often messages held for a person in an agent's TUI
 // session are tried again. Nothing says when they leave: tmux signals no
 // detach, and one attached without slop-bot has no hand-back.
 const heldRetry = 2 * time.Second
-
-// redeliverLater tries r's delivery again after heldRetry, once at a time,
-// until it goes or r stops. One that slop-bot's attach holds isn't tried:
-// its hand-back delivers.
-func (m *Manager) redeliverLater(r *runner) {
-	r.mu.Lock()
-	if r.redelivering {
-		r.mu.Unlock()
-		return
-	}
-	r.redelivering = true
-	r.mu.Unlock()
-	// Armed here, not in the goroutine: once the delivery is seen held, the
-	// retry is already waiting on the clock, so moving the clock can't pass
-	// a timer that doesn't exist yet.
-	retry := m.opts.Clock.After(heldRetry)
-	go func() {
-		select {
-		case <-retry:
-		case <-r.exited:
-		case <-m.stop:
-		}
-		r.mu.Lock()
-		r.redelivering = false
-		gone := r.stopping || r.ending
-		r.mu.Unlock()
-		select {
-		case <-r.exited:
-			gone = true
-		case <-m.stop:
-			gone = true
-		default:
-		}
-		if !gone {
-			m.deliverPending(context.Background(), r)
-		}
-	}()
-}
 
 // storeWrite runs one store write on a context of its own, bounded on the
 // injected clock. A driver's call has no context to give, so an unbounded
@@ -353,35 +215,3 @@ func (m *Manager) storeWrite(write func(context.Context) error) error {
 // Pointer is what a TUI driver types in place of messages it can't put in
 // front of the model (see deliverer.pointer).
 func (m *Manager) Pointer(msgs []*harness.Message) string { return m.deliver.pointer(msgs) }
-
-// nudge prods an agent that stopped without saying why, until it has had
-// the configured number of nudges; then it's stalled, and the user is told.
-func (m *Manager) nudge(ctx context.Context, r *runner) {
-	n, err := m.opts.State.Agents.AddNudge(ctx, r.id)
-	if err != nil {
-		m.opts.Logger.Warn("agents: counting a nudge", "agent", r.id, "err", err)
-		return
-	}
-	// A person who joined the session meanwhile is driving it: no prod.
-	if n > m.opts.Config.Agents.Nudges {
-		if !r.setStateIf(ctx, notAttached, state.StateStalled, fmt.Sprintf("stopped %d times without saying why", n)) {
-			return
-		}
-		m.tellUser(ctx, r.id, fmt.Sprintf("agent %s (ticket %s) keeps stopping without saying why: it's stalled. "+
-			"`slop-bot tell %s ...` to steer it.", r.id, r.ticket, r.id))
-		return
-	}
-	if !r.setStateIf(ctx, notAttached, state.StateIdle, "nudged") {
-		return
-	}
-	m.event(ctx, EventNudged, r.id, r.ticket, &api.NudgedPayload{Nudge: n})
-	// Through the inbox like any message, so a nudge waits its turn for a
-	// slot rather than jumping an agent with an answer to act on.
-	if _, err := m.opts.State.Messages.Enqueue(ctx, &state.NewMessage{
-		From: state.UserParty, To: state.AgentParty(r.id), Kind: state.KindNudge, Body: nudgeText,
-	}); err != nil {
-		m.opts.Logger.Warn("agents: nudging", "agent", r.id, "err", err)
-		return
-	}
-	m.deliverPending(ctx, r)
-}

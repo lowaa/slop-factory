@@ -110,9 +110,11 @@ stateDiagram-v2
     Live --> Live : blockers changed: BlockersChanged (internal) / tell the agent
     Live --> Live : repos added: ReposAdded (internal) [conversation running] / make worktrees
     Live --> Live : worktrees made: WorktreesSynced (internal) [repos current] / tell the agent
-    Live --> Done : ended: End [no conversation] / clean up
-    Dead --> Done : ended: End [no conversation] / clean up
+    Live --> Done : ended: End [no conversation running] / clean up
+    Dead --> Done : ended: End [no conversation running] / clean up
     Dead --> Done : ended: HarnessExited [ending] / clean up
+    Ended --> Ended : resumed after its end: Resumed (internal) [resume current] / stop it
+    Ended --> Ended : resume over: ResumeFailed (internal) [resume current] / drop the conversation
     Live --> Live : finished: Finished (internal) / end done
     Dead --> Dead : finished: Finished (internal) / end done
     Live --> Live : done didn't go through: FinishFailed (internal) [in a hand-back] / hand back without done

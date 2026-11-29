@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -59,6 +60,12 @@ type fixture struct {
 // into that leaf, or started from Spawned when recorded is starting.
 func newFixture(t *testing.T, recorded state.AgentState, with func(c *agentfsm.Ctx)) *fixture {
 	t.Helper()
+	return newFixtureWith(t, recorded, with, nil)
+}
+
+// newFixtureWith is newFixture with opts set on the store's options.
+func newFixtureWith(t *testing.T, recorded state.AgentState, with func(c *agentfsm.Ctx), opts func(o *agentstore.Options, st *state.State)) *fixture {
+	t.Helper()
 	db := sqlitextest.Open(t, state.Migrations())
 	st := state.New(db, clock.NewFake(t0))
 	ctx := context.Background()
@@ -75,10 +82,14 @@ func newFixture(t *testing.T, recorded state.AgentState, with func(c *agentfsm.C
 	f := &fixture{t: t, db: db, state: st, timers: &timers{}, logs: &logs{}, ran: make(chan error, 1)}
 	def, err := agentfsm.NewDefinition()
 	require.NoError(t, err)
-	f.store, err = agentstore.New(&agentstore.Options{
+	o := &agentstore.Options{
 		Agents: st.Agents, Definition: def, Logger: slog.New(slog.NewTextHandler(f.logs, nil)),
 		Recorded: agentfsm.Persisted{State: recorded}, Backoff: testBackoff,
-	})
+	}
+	if opts != nil {
+		opts(o, st)
+	}
+	f.store, err = agentstore.New(o)
 	require.NoError(t, err)
 
 	c := &agentfsm.Ctx{ID: agentID, Ticket: ticketID, Policy: agentfsm.Policy{Nudges: 3}}
@@ -353,6 +364,34 @@ func TestAFailedRecordIsWrittenAgainWithoutAnotherMove(t *testing.T) {
 	assert.Empty(t, f.timers.waits(), "written: nothing more to try")
 }
 
+// With an announcer, a move whose record fails is announced as it is made,
+// once: whoever follows the agent sees its life go on, and the rewrite
+// writes the record without announcing it again. The owner hears when the
+// record is clean.
+func TestAFailedRecordIsAnnouncedOnceWhenAsked(t *testing.T) {
+	t.Parallel()
+	var cleaned atomic.Int32
+	f := newFixtureWith(t, state.StateStarting, nil, func(o *agentstore.Options, st *state.State) {
+		o.Events = st.Events
+		o.OnClean = func() { cleaned.Add(1) }
+	})
+	heal := f.failWrites()
+
+	f.fire(agentfsm.TurnStarted{Conv: f.conv()})
+
+	assert.Equal(t, state.StateStarting, f.record().State)
+	announced := []api.StatePayload{{From: "starting", To: "working", Reason: "turn started"}}
+	assert.Equal(t, announced, f.stateEvents(), "announced though unrecorded")
+	assert.Zero(t, cleaned.Load())
+
+	heal()
+	f.rewrite()
+
+	assert.Equal(t, state.StateWorking, f.record().State)
+	assert.Equal(t, announced, f.stateEvents(), "not announced twice")
+	assert.Equal(t, int32(1), cleaned.Load(), "told the record is clean")
+}
+
 // The rewrite backs off, doubling to its cap, while state.db refuses it,
 // and starts from the beginning after a write gets through.
 func TestTheRewriteBacksOff(t *testing.T) {
@@ -476,7 +515,7 @@ func TestAFailedFinalRecordIsWrittenAgain(t *testing.T) {
 	rec := f.record()
 	assert.Equal(t, state.StateDone, rec.State)
 	assert.NotNil(t, rec.EndedAt)
-	assert.Equal(t, []api.StatePayload{{From: "idle", To: "done", Reason: "ended: " + agentfsm.EndCancelled}}, f.stateEvents())
+	assert.Equal(t, []api.StatePayload{{From: "idle", To: "done", Reason: agentfsm.EndCancelled}}, f.stateEvents())
 }
 
 // A give-up is recorded as one, so the ticket's work isn't taken for a

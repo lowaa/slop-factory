@@ -2,6 +2,7 @@ package agentfsm
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strconv"
 
@@ -273,9 +274,9 @@ var (
 		emitRecover(c, o)
 	})
 
-	joinedQuit = do("joined session gone", func(c *agentCtx, _ Event, o out) {
+	joinedQuit = doOn("joined session gone", func(c *agentCtx, ev HarnessExited, o out) {
 		c.SessionGone = true
-		record(o, api.EventJoinedExit)
+		o.Emit(Record{Type: api.EventJoinedExit, Exit: ev.Code})
 	})
 
 	endCleanup = do("clean up", func(c *agentCtx, ev Event, o out) {
@@ -304,10 +305,12 @@ var (
 		c.Resuming = false
 		// The new conversation's session is its own: a person may be in it
 		// only if it was taken back as it ran, and nobody joined it yet.
+		adopted := false
 		if e, ok := ev.(Resumed); ok {
+			adopted = e.Adopted
 			c.Adopted, c.Joined, c.SessionGone = e.Adopted, false, false
 		}
-		record(o, api.EventResumed)
+		o.Emit(Record{Type: api.EventResumed, Adopted: adopted})
 		emitDeliver(c, o)
 	})
 
@@ -332,7 +335,7 @@ var (
 		note(o, ev.Err)
 		o.Emit(TellUser{Note: UserResumeFailed, Detail: ev.Err})
 		emitRecover(c, o)
-		answer(c, o, &c.Pending.HandBack, nil, ErrResumeFailed)
+		answer(c, o, &c.Pending.HandBack, nil, fmt.Errorf("%w: %s", ErrResumeFailed, ev.Err))
 	})
 
 	// letGo lets go of a conversation that came up as the daemon stops, or
@@ -345,6 +348,14 @@ var (
 			return
 		}
 		o.Emit(Shutdown{})
+	})
+
+	// stopLanded stops a conversation whose resume landed once the agent
+	// had ended.
+	stopLanded = do("stop it", func(c *agentCtx, _ Event, o out) {
+		c.Gens.Disarm(GenConv)
+		c.Resuming = false
+		o.Emit(StopConv{Force: true})
 	})
 
 	resumeEnded = do("drop the resume", func(c *agentCtx, _ Event, o out) {
@@ -405,15 +416,15 @@ var (
 		if ev.Any {
 			n = NoticeBlocked
 		}
-		o.Emit(Notify{Notice: n})
+		o.Emit(Notify{Notice: n, Detail: ev.Notice})
 		o.Raise(Tell{When: ev.When})
 	})
 
 	syncRepos   = do("make worktrees", func(c *agentCtx, _ Event, o out) { o.Emit(SyncWorktrees{Gen: c.Gens.Arm(GenRepos)}) })
-	reposSynced = do("tell the agent", func(c *agentCtx, ev Event, o out) {
+	reposSynced = doOn("tell the agent", func(c *agentCtx, ev WorktreesSynced, o out) {
 		c.Gens.Disarm(GenRepos)
-		o.Emit(Notify{Notice: NoticeRepos})
-		o.Raise(Tell{When: When{At: ev.at()}})
+		o.Emit(Notify{Notice: NoticeRepos, Detail: ev.Notice})
+		o.Raise(Tell{When: ev.When})
 	})
 
 	redeliver     = do("redeliver", func(c *agentCtx, _ Event, o out) { c.Gens.Disarm(GenRedeliver); emitDeliver(c, o) })
@@ -425,7 +436,10 @@ var (
 		}
 		o.Emit(StartTimer{Name: TimerRedeliver, After: c.Policy.HeldRetry, Gen: c.Gens.Arm(GenRedeliver)})
 	})
-	unsubmitted = emit("tell the user it didn't take a message", TellUser{Note: UserUnsubmitted})
+	unsubmitted = doOn("tell the user it didn't take a message", func(_ *agentCtx, ev DeliveryUnsubmitted, o out) {
+		note(o, ev.Err)
+		o.Emit(TellUser{Note: UserUnsubmitted, Detail: ev.Err})
+	})
 )
 
 // The attach's actions.

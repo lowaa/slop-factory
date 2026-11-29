@@ -51,17 +51,30 @@ func TestAHandOverFailingWhileDrainingLeavesTheAgent(t *testing.T) {
 	assert.Contains(t, effects, Effect(ReleaseLease{Holder: "cli"}))
 }
 
-// A hand-back's resume that fails once an end has begun ends the agent,
-// rather than leaving it crashed for a recovery that can't run.
-func TestAResumeFailingDuringAnEndEndsTheAgent(t *testing.T) {
+// An end during a hand-back's resume ends the agent at once, rather than
+// waiting on a resume nothing wants: what the resume brings up is stopped
+// as it lands, and a resume that fails is over.
+func TestAnEndDuringAResumeEndsTheAgentAtOnce(t *testing.T) {
 	t.Parallel()
-	r := handedOverRun(t)
-	r.fire(HandBack{When: now(), Call: 4})
-	r.fire(End{When: now(), Reason: EndMarkedDone})
-	effects := r.fire(ResumeFailed{When: now(), Gen: r.gen(GenConv)})
-	assert.Equal(t, Done, r.leaf())
-	assert.Contains(t, effects, Effect(Cleanup{}))
-	assert.False(t, convUp(r.m.Context()))
+	for name, c := range map[string]struct {
+		outcome func(r *harnessRun) Event
+		stops   bool
+	}{
+		"it lands":  {outcome: func(r *harnessRun) Event { return Resumed{When: now(), Gen: r.gen(GenConv)} }, stops: true},
+		"it failed": {outcome: func(r *harnessRun) Event { return ResumeFailed{When: now(), Gen: r.gen(GenConv)} }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := handedOverRun(t)
+			r.fire(HandBack{When: now(), Call: 4})
+			effects := r.fire(End{When: now(), Reason: EndMarkedDone})
+			assert.Equal(t, Done, r.leaf())
+			assert.Contains(t, effects, Effect(Cleanup{}))
+			effects = r.fire(c.outcome(r))
+			assert.Equal(t, c.stops, has[StopConv](effects))
+			assert.False(t, convUp(r.m.Context()) || r.m.Context().Resuming, "nothing runs, nor is owed")
+		})
+	}
 }
 
 // A parked agent whose resume is given up on is no longer parked: nothing

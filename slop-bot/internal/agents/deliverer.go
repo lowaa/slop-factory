@@ -52,7 +52,7 @@ type nudgeResetter interface {
 
 // turnSlots is the slot a delivery as a new turn takes (slotScheduler).
 type turnSlots interface {
-	takeSlot(r *runner) (took, carried bool)
+	takeSlot(a *agent) (took, carried bool)
 	dequeue(id ident.AgentID)
 }
 
@@ -95,11 +95,6 @@ type delivery struct {
 	unsubmitted bool
 	// err is the harness's refusal, or the failure.
 	err error
-	// claimed is a slot taken for a turn that didn't start, which the
-	// caller gives back once it has acted on the outcome, so its moves
-	// land before the scheduler sees the slot free; carried is that slot
-	// one the agent brought from a hand-back.
-	claimed, carried bool
 }
 
 // handled reports whether there was something to deliver and it was dealt
@@ -109,7 +104,7 @@ func (d *delivery) handled() bool { return d.kind != deliveryNone }
 // pending is r's pending messages, or false when there are none to
 // deliver. With none, r gives up any slot queue place: an entry with
 // nothing to wait for would only hold up the pool.
-func (d *deliverer) pending(ctx context.Context, r *runner) ([]state.Message, bool) {
+func (d *deliverer) pending(ctx context.Context, r *agent) ([]state.Message, bool) {
 	msgs, err := d.messages.Pending(ctx, state.AgentParty(r.id))
 	if err != nil {
 		// The messages may still be waiting: an agent queued for a slot
@@ -126,43 +121,41 @@ func (d *deliverer) pending(ctx context.Context, r *runner) ([]state.Message, bo
 	return msgs, true
 }
 
-// deliver sends msgs to r as a new turn, on a slot it takes first. With no
-// free slot (or others of its pool queued ahead of it), r is queued for one
-// instead: new work never jumps an agent with an answer to act on.
-func (d *deliverer) deliver(ctx context.Context, r *runner, msgs []state.Message) *delivery {
-	took, carried := d.slots.takeSlot(r)
-	if !took {
+// deliver sends msgs to r's conversation s as a new turn, on a slot it
+// takes first (r counts it as claimed until the machine has the outcome).
+// With no free slot (or others of its pool queued ahead of it), r is queued
+// for one instead: new work never jumps an agent with an answer to act on.
+func (d *deliverer) deliver(ctx context.Context, r *agent, s *session, msgs []state.Message) *delivery {
+	if took, _ := d.slots.takeSlot(r); !took {
 		return &delivery{kind: deliveryWaiting}
 	}
-	out := d.sent(ctx, r, msgs, state.DeliveryTurn)
-	out.claimed, out.carried = out.kind != deliverySent, carried
-	return out
+	return d.sent(ctx, r, s, msgs, state.DeliveryTurn)
 }
 
-// steer sends msgs into r's running turn.
-func (d *deliverer) steer(ctx context.Context, r *runner, msgs []state.Message) *delivery {
-	return d.sent(ctx, r, msgs, state.DeliverySteer)
+// steer sends msgs into the running turn of r's conversation s.
+func (d *deliverer) steer(ctx context.Context, r *agent, s *session, msgs []state.Message) *delivery {
+	return d.sent(ctx, r, s, msgs, state.DeliverySteer)
 }
 
 // kickOff gives a new agent its first message, body, as its first turn on
 // the slot its start holds. It goes through the inbox like any message, so
 // a TUI agent that is pointed there finds it.
-func (d *deliverer) kickOff(ctx context.Context, r *runner, body string) *delivery {
+func (d *deliverer) kickOff(ctx context.Context, r *agent, s *session, body string) *delivery {
 	kick, err := d.messages.Enqueue(ctx, &state.NewMessage{
 		From: state.UserParty, To: state.AgentParty(r.id), Kind: state.KindSystem, Body: body,
 	})
 	if err != nil {
 		return &delivery{kind: deliveryNone, err: err}
 	}
-	out := sendOutcome(d.send(ctx, r, []state.Message{*kick}, state.DeliveryTurn))
+	out := sendOutcome(d.send(ctx, s, []state.Message{*kick}, state.DeliveryTurn))
 	out.turn = out.kind == deliverySent
 	return out
 }
 
 // sent is send's outcome. A delivery that went ends the agent's run of
 // nudges, unless it was only nudges, and is recorded.
-func (d *deliverer) sent(ctx context.Context, r *runner, msgs []state.Message, path state.DeliveryPath) *delivery {
-	out := sendOutcome(d.send(ctx, r, msgs, path))
+func (d *deliverer) sent(ctx context.Context, r *agent, s *session, msgs []state.Message, path state.DeliveryPath) *delivery {
+	out := sendOutcome(d.send(ctx, s, msgs, path))
 	if out.kind != deliverySent {
 		return out
 	}
@@ -204,7 +197,7 @@ func (d *deliverer) notice(ctx context.Context, id ident.AgentID, text string) b
 	return true
 }
 
-// send puts msgs in front of r's model as one message, and marks them
+// send puts msgs in front of s's model as one message, and marks them
 // delivered by path. A TUI driver that typed a pointer to the inbox but
 // couldn't submit it (ErrUnsubmitted) has delivered them too: the agent can
 // read them there, and a second pointer would only double the first.
@@ -214,7 +207,7 @@ func (d *deliverer) notice(ctx context.Context, id ident.AgentID, text string) b
 // left a message the harness had taken still queued, to be sent again; and
 // a hook delivering it meanwhile sent it twice. Claimed first, a message
 // whose claim fails isn't sent at all, and the next delivery tries it.
-func (d *deliverer) send(ctx context.Context, r *runner, msgs []state.Message, path state.DeliveryPath) error {
+func (d *deliverer) send(ctx context.Context, s *session, msgs []state.Message, path state.DeliveryPath) error {
 	claimed := make([]state.Message, 0, len(msgs))
 	for _, msg := range msgs {
 		if err := d.messages.MarkDelivered(ctx, msg.ID, path); err != nil {
@@ -231,7 +224,7 @@ func (d *deliverer) send(ctx context.Context, r *runner, msgs []state.Message, p
 	for i, msg := range claimed {
 		ids[i] = msg.ID
 	}
-	err := r.conv.Send(ctx, &harness.Message{From: ident.UserPrincipal(), Text: render(claimed), IDs: ids})
+	err := s.conv.Send(ctx, &harness.Message{From: ident.UserPrincipal(), Text: render(claimed), IDs: ids})
 	if err != nil && !errors.Is(err, harness.ErrUnsubmitted) {
 		// Nothing reached the agent: queued again for the next delivery,
 		// even when ctx is what stopped the send.

@@ -30,7 +30,7 @@ type sweeper struct {
 	agents   agentReader
 	// handBack is Manager.handBack; releaseExpired goes through a closure so
 	// it is read at call time.
-	handBack       func(ctx context.Context, id ident.AgentID, why string, release func(context.Context) error) (HandBackOutcome, error)
+	handBack       func(ctx context.Context, req *handBackReq) (HandBackOutcome, error)
 	releaseExpired func(ctx context.Context, id ident.AgentID, holder string, at time.Time) error
 	streaming      func(id ident.AgentID) bool
 	event          func(ctx context.Context, typ string, agent ident.AgentID, ticket ident.TicketID, payload any)
@@ -107,12 +107,12 @@ func (s *sweeper) sweepLeases(ctx context.Context) {
 			continue
 		}
 		var lost bool
-		_, err := s.handBack(ctx, a.ID, "its attach lease expired", func(ctx context.Context) error {
+		_, err := s.handBack(ctx, &handBackReq{id: a.ID, holder: a.Lease.Holder, why: "its attach lease expired", release: func(ctx context.Context) error {
 			err := s.releaseExpired(ctx, a.ID, a.Lease.Holder, now)
 			// A heartbeat or reconnect that beat this sweep wins.
 			lost = err != nil
 			return err
-		})
+		}})
 		if err != nil && !lost && !errors.Is(err, ErrStopping) {
 			s.logger.Warn("agents: handing back an expired attach", "agent", a.ID, "err", err)
 		}

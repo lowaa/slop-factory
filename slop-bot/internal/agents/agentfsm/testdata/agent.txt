@@ -79,7 +79,7 @@ Agent (parallel)
       blockers changed: on BlockersChanged (internal) do tell the agent
       repos added: on ReposAdded (internal) [conversation running] do make worktrees
       worktrees made: on WorktreesSynced (internal) [repos current] do tell the agent
-      ended: on End -> Done [no conversation] do clean up
+      ended: on End -> Done [no conversation running] do clean up
       on End (ignore) [else]
       finished: on Finished (internal) do end done
       done didn't go through: on FinishFailed (internal) [in a hand-back] do hand back without done
@@ -121,7 +121,7 @@ Agent (parallel)
       on Resumed (ignore) [else]
       given up: on GiveUp -> Released [no conversation, not held] do give up
       give-up dropped: on GiveUp (internal) [else] do drop the recovery
-      ended: on End -> Done [no conversation] do clean up
+      ended: on End -> Done [no conversation running] do clean up
       on End (ignore) [else]
       ended: on HarnessExited -> Done [ending] do clean up
       finished: on Finished (internal) do end done
@@ -129,7 +129,9 @@ Agent (parallel)
       Exited (leaf)
       Crashed (leaf)
     Ended (composite) initial Released
-      on ResumeFailed (ignore)
+      on ResumeFailed (ignore) [else]
+      resumed after its end: on Resumed (internal) [resume current] do stop it
+      resume over: on ResumeFailed (internal) [resume current] do drop the conversation
       Released (leaf)
       Done (leaf)
   Lifecycle (composite) initial Overridable

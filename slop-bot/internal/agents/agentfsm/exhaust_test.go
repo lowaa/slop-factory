@@ -55,7 +55,7 @@ func genEvents(c *agentCtx) []Event {
 			HarnessExited{Conv: cv}, HarnessExited{Conv: cv, Code: 1, Err: "boom"}, EventsClosed{cv},
 			LimitReport{cv}, UsageReport{cv}, Warning{cv},
 			Delivered{Conv: cv, Turn: true}, Delivered{Conv: cv}, DeliveryWaiting{cv},
-			DeliveryUnsubmitted{cv},
+			DeliveryUnsubmitted{Conv: cv, Err: "never submitted"},
 		)
 	}
 	// The owner's recovery acts on an agent with nothing running; an

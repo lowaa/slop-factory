@@ -43,7 +43,7 @@ type recovery struct {
 	// (Manager.workspace, Manager.worktreesOf).
 	workspace   func(args *workspaceArgs) (*harness.Workspace, error)
 	worktreesOf func(a *state.Agent) []*worktree.Worktree
-	// running reports whether id has a runner already.
+	// running reports whether id runs a conversation again already.
 	running func(id ident.AgentID) bool
 	logger  *slog.Logger
 }
@@ -65,7 +65,7 @@ func (m *Manager) newRecovery(agents *state.Agents) *recovery {
 		agents: agents, tickets: m.opts.Tickets, harnesses: m.opts.Harnesses,
 		rotate:    func(ctx context.Context, id ident.AgentID) (string, error) { return m.handOver.rotate(ctx, id) },
 		workspace: m.workspace, worktreesOf: m.worktreesOf,
-		running: func(id ident.AgentID) bool { _, ok := m.runner(id); return ok },
+		running: func(id ident.AgentID) bool { a, ok := m.agentOf(id); return ok && a.status.Load().ConvUp },
 		logger:  m.opts.Logger,
 	}
 }

@@ -23,7 +23,7 @@ import (
 
 type sweeping struct {
 	s      *sweeper
-	r      *runner
+	r      *agent
 	clk    *clock.Fake
 	back   []string
 	events []string
@@ -32,14 +32,14 @@ type sweeping struct {
 
 func newSweeping(t *testing.T) *sweeping {
 	t.Helper()
-	r := storedRunner(t)
+	r := storedAgent(t)
 	r.m.opts.Config.Agents.AttachLease = config.Duration(time.Minute)
 	x := &sweeping{s: r.m.sweep, r: r, clk: r.m.opts.Clock.(*clock.Fake)}
 	x.s.logger = slog.New(slog.NewTextHandler(&x.logs, nil))
 	x.s.streaming = func(ident.AgentID) bool { return false }
-	x.s.handBack = func(ctx context.Context, id ident.AgentID, why string, release func(context.Context) error) (HandBackOutcome, error) {
-		x.back = append(x.back, string(id)+": "+why)
-		return Resumed, release(ctx)
+	x.s.handBack = func(ctx context.Context, req *handBackReq) (HandBackOutcome, error) {
+		x.back = append(x.back, string(req.id)+": "+req.why)
+		return Resumed, req.release(ctx)
 	}
 	x.s.event = func(_ context.Context, typ string, _ ident.AgentID, _ ident.TicketID, _ any) {
 		x.events = append(x.events, typ)
@@ -80,10 +80,10 @@ func TestAHeartbeatThatBeatsTheSweepWins(t *testing.T) {
 	ctx := context.Background()
 	require.NoError(t, x.r.m.handOver.take(ctx, x.r.id, "cli-1"))
 	x.clk.Advance(time.Minute)
-	x.s.handBack = func(ctx context.Context, _ ident.AgentID, _ string, release func(context.Context) error) (HandBackOutcome, error) {
+	x.s.handBack = func(ctx context.Context, req *handBackReq) (HandBackOutcome, error) {
 		x.clk.Advance(time.Second)
 		require.NoError(t, x.r.m.handOver.renew(ctx, x.r.id, "cli-1"))
-		return "", release(ctx)
+		return "", req.release(ctx)
 	}
 
 	x.s.sweepLeases(ctx)

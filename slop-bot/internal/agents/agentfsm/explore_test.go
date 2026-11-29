@@ -167,10 +167,9 @@ var invariants = []check{
 	{"an ended agent runs nothing", func(in fsm.View[State], c *agentCtx) error {
 		switch {
 		case !in.Is(Ended):
-		case convUp(c):
+		// A resume that was under way as it ended is stopped as it lands.
+		case convUp(c) && !c.Resuming:
 			return errors.New("a conversation armed")
-		case c.Resuming:
-			return errors.New("a resume outstanding")
 		case in.Is(Parked) || in.Is(Parking):
 			return errors.New("still parked")
 		case in.Is(Finishing):

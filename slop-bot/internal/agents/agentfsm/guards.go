@@ -88,7 +88,9 @@ var (
 	isParkable = when("parkable", func(c *agentCtx, _ Event, in view) bool { return parkable(c, in) })
 	canDeliver = when("deliverable", func(c *agentCtx, _ Event, in view) bool { return deliverable(c, in) })
 	inNoTurn   = when("no turn", func(_ *agentCtx, _ Event, in view) bool { return in.Is(NoTurn) })
-	hasNoConv  = when("no conversation", func(c *agentCtx, _ Event, _ view) bool { return !convUp(c) })
+	// A resume under way has no conversation yet: the agent ends now, and
+	// what the resume brings up is stopped as it lands.
+	hasNoConv = when("no conversation running", func(c *agentCtx, _ Event, _ view) bool { return !convUp(c) || c.Resuming })
 	// A delivery decided before an attach can land during it: a person
 	// attaching, or attached, holds the agent where it is.
 	notHeld = when("current, not held", func(c *agentCtx, ev Event, in view) bool {
