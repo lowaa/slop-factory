@@ -80,6 +80,9 @@ var (
 		return ok && t.refining()
 	})
 
+	parkStopped = guardOn("a park's stop", func(c *agentCtx, ev HarnessExited, _ view) bool {
+		return c.ParkStopping && isCurrentConv(c, ev)
+	})
 	isParkable = when("parkable", func(c *agentCtx, _ Event, in view) bool { return parkable(c, in) })
 	canDeliver = when("deliverable", func(c *agentCtx, _ Event, in view) bool { return deliverable(c, in) })
 	inNoTurn   = when("no turn", func(_ *agentCtx, _ Event, in view) bool { return in.Is(NoTurn) })

@@ -116,6 +116,12 @@ type agentCtx struct {
 	// Resuming is a ResumeConv whose outcome hasn't come: only then is a
 	// Resumed or ResumeFailed for the conversation's generation its own.
 	Resuming bool
+	// FinishOwed is a Finish gone out whose outcome hasn't come. The Finish
+	// took the declaration, so no settle or hand-back issues a second.
+	FinishOwed bool
+	// ParkStopping is a park's stop under way, which a drain may overtake:
+	// its exit still records the park.
+	ParkStopping bool
 	// EndReason is why an end under way ends the agent, for its record.
 	EndReason string
 	// HandBack is a hand-back waiting on its finish: if the finish fails

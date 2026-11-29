@@ -260,7 +260,7 @@ func activityEnd() []transition {
 		{Name: "finished", From: Dead, On: KindFinished, Type: fsm.Internal, Do: acts(finished)},
 		{Name: "done didn't go through", From: Live, On: KindFinishFailed, When: inHandBack, Type: fsm.Internal, Do: acts(finishFailedHandBack)},
 		{Name: "done didn't go through", From: Live, On: KindFinishFailed, When: notInHandBack, Type: fsm.Internal, Do: acts(finishFailed)},
-		{Name: "done didn't go through", From: Dead, On: KindFinishFailed, Type: fsm.Internal, Do: acts(consume, recoverAgain)},
+		{Name: "done didn't go through", From: Dead, On: KindFinishFailed, Type: fsm.Internal, Do: acts(finishOver, recoverAgain)},
 	}
 }
 
@@ -308,7 +308,8 @@ func lifecycleMoves() []transition {
 		{Name: "park refused", From: Parking, On: KindParkRefused, To: LifeLive, Do: acts(parkRefused)},
 		// A drain overtook the park: the agent stays live for the next
 		// daemon, so it mustn't be left marked parked.
-		{Name: "park refused", From: Draining, On: KindParkRefused, Type: fsm.Internal, Do: acts(unmarkParked)},
+		{Name: "park refused", From: Draining, On: KindParkRefused, Type: fsm.Internal, Do: acts(unmarkParked, parkOver)},
+		{Name: "parked", From: Draining, On: KindHarnessExited, When: parkStopped, Type: fsm.Internal, Do: acts(parked)},
 		{Name: "parked", From: Parking, On: KindHarnessExited, When: currentConv, To: Parked, Do: acts(parked)},
 		{From: Parking, On: KindHarnessExited, Else: true, Type: fsm.Ignore},
 		// Something for a parked agent wakes it: it is queued for a slot,

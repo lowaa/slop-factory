@@ -117,7 +117,7 @@ stateDiagram-v2
     Dead --> Dead : finished: Finished (internal) / end done
     Live --> Live : done didn't go through: FinishFailed (internal) [in a hand-back] / hand back without done
     Live --> Live : done didn't go through: FinishFailed (internal) [not in a hand-back] / tell the agent done failed
-    Dead --> Dead : done didn't go through: FinishFailed (internal) / consume the declaration, recover
+    Dead --> Dead : done didn't go through: FinishFailed (internal) / finish over, recover
     Lifecycle --> Lifecycle : attach refused: Attach (internal) [attach refused] / refuse
     LifeLive --> Attaching : attaching: Attach [hands over] / stop for the attach
     Attaching --> Attaching : attach given up: AttachAbandoned (internal) [attach stopping] / note the attach given up
@@ -130,7 +130,8 @@ stateDiagram-v2
     Finishing --> LifeLive : done didn't go through: FinishFailed
     LifeLive --> Parking : parking: ParkChosen [parkable] / stop to park
     Parking --> LifeLive : park refused: ParkRefused / keep live
-    Draining --> Draining : park refused: ParkRefused (internal) / unmark parked
+    Draining --> Draining : park refused: ParkRefused (internal) / unmark parked, park over
+    Draining --> Draining : parked: HarnessExited (internal) [a park's stop] / record
     Parking --> Parked : parked: HarnessExited [current conversation] / record
     Parking --> Parking : wake: Tell (internal) / queue for a slot
     Parked --> Parked : wake: Tell (internal) / queue for a slot

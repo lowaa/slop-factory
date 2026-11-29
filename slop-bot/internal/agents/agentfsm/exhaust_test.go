@@ -21,7 +21,7 @@ func staticEvents() []Event {
 		Attach{When: w, Call: 1, Holder: seedHolder, Plan: PlanHandOver}, Attach{When: w, Call: 1, Holder: seedHolder, Plan: PlanHandOver, NoResume: true, Now: true},
 		Attach{When: w, Call: 1, Holder: seedHolder, Plan: PlanJoin, LeaseTaken: true}, Attach{When: w, Call: 1, Plan: PlanNone},
 		HandBack{When: w, Call: 2, Holder: seedHolder, Why: "detached"}, HandBack{When: w, Call: 2, Holder: seedHolder, SessionGone: true},
-		HandBack{When: w, Call: 2, Holder: seedHolder, OpenAsks: true, Refining: true}, HandBack{When: w, Call: 3, Holder: "someone else"},
+		HandBack{When: w, Call: 2, Holder: seedHolder, Refining: true}, HandBack{When: w, Call: 3, Holder: "someone else"},
 		BlockersChanged{When: w, Any: true},
 		Wake{When: w}, SlotServed{When: w}, ParkChosen{When: w},
 		DrainBegun{When: w}, End{When: w, Reason: EndMarkedDone}, End{When: w, Forced: true, Reason: EndCancelled},
@@ -29,12 +29,14 @@ func staticEvents() []Event {
 	}
 }
 
-// genEvents are the events whose meaning depends on a generation in c. Each
-// outcome comes in its current form only once what it answers was issued,
-// as a correct owner posts it: a conversation's events while it runs, a
-// resume's outcome while one is outstanding, a hand-over's once its
-// HandOver went out (the attach armed, the conversation gone), a timer's
-// while it is armed. A stale form of each is fired everywhere.
+// genEvents are the events whose meaning depends on the context. Outcomes the
+// context tracks come in their current form only once what they answer was
+// issued: a resume's while one is outstanding, a hand-over's once its
+// HandOver went out, a finish's while a Finish is owed, a settle fetch's or
+// a timer's while it is armed. The conversation's own events and its
+// delivery outcomes come whenever it runs (a delivery isn't tracked, so
+// this is wider than any owner), and the recovery's Resume and GiveUp
+// whenever nothing runs. A stale form of each is fired everywhere.
 func genEvents(c *agentCtx) []Event {
 	w := now()
 	cv, stale := Conv{When: w, Gen: genOf(c, GenConv)}, Conv{When: w, Gen: genOf(c, GenConv) - 1}
@@ -61,9 +63,8 @@ func genEvents(c *agentCtx) []Event {
 	if !convUp(c) {
 		out = append(out, Resume{When: w, Note: "recovered"}, GiveUp{When: w, Why: "too many"})
 	}
-	// A Finish goes out only for a declared done, which stands until its
-	// outcome.
-	if c.Decl == DeclDone {
+	// A finish's outcome comes only for a Finish owed.
+	if c.FinishOwed {
 		out = append(out, Finished{When: w}, FinishFailed{When: w, Err: "no"})
 	}
 	if c.Pending.Attach != 0 {
@@ -150,7 +151,7 @@ func ctxKey(c *agentCtx) string {
 	var k uint
 	for i, b := range []bool{
 		c.Decl == DeclDone, c.Decl == DeclMerge, c.Decl == DeclAsk, c.Joined, c.SessionGone, c.NoResume,
-		c.AttachAbandoned, c.HandingOver, c.HoldsSlot, c.PersonIn, c.Adopted, c.Waiting, c.EndReason != "", c.Resuming,
+		c.AttachAbandoned, c.HandingOver, c.HoldsSlot, c.PersonIn, c.Adopted, c.Waiting, c.EndReason != "", c.Resuming, c.FinishOwed, c.ParkStopping,
 		c.HandBack != nil, c.Pending.Attach != 0, c.Pending.HandBack != 0, c.Holder != "",
 		c.Lease, c.Recovering, len(c.Deferred) > 0, c.Caps.MidTurnSteer,
 		c.armed(GenConv), c.armed(GenSettle), c.armed(GenAttach), c.armed(GenRedeliver), c.armed(GenRepos),

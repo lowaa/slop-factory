@@ -125,7 +125,7 @@ Agent (parallel)
       on End (ignore) [else]
       ended: on HarnessExited -> Done [ending] do clean up
       finished: on Finished (internal) do end done
-      done didn't go through: on FinishFailed (internal) do consume the declaration, recover
+      done didn't go through: on FinishFailed (internal) do finish over, recover
       Exited (leaf)
       Crashed (leaf)
     Ended (composite) initial Released
@@ -183,7 +183,8 @@ Agent (parallel)
         given up: on GiveUp -> Ending
         on Resumed (ignore) [else]
     Draining (leaf)
-      park refused: on ParkRefused (internal) do unmark parked
+      park refused: on ParkRefused (internal) do unmark parked, park over
+      parked: on HarnessExited (internal) [a park's stop] do record
       handed over: on HandOverReady (internal) [hand-over current] do answer the attach
       attach failed: on HandOverFailed (internal) [hand-over current] do answer the attach
       queued for the next start: on Tell (internal) [no turn] do queue for a slot

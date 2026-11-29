@@ -249,8 +249,9 @@ type AttachAbandoned struct {
 // the next daemon), and refuses with ErrNotAttached, letting nothing go, one
 // to a live agent nobody attached, one from another holder, a second while
 // the first resumes, or one during the hand-over (being taken). Its facts are read before it is posted:
-// SessionGone is a joined session that says it has gone, OpenAsks the
-// agent's open asks, and Refining the ticket's status.
+// SessionGone is a joined session that says it has gone, and Refining the
+// ticket's status. An ask still open from before the attach needs nothing
+// here: the resumed turn's settle reads the open asks.
 type HandBack struct {
 	When
 	Call CallID
@@ -262,7 +263,6 @@ type HandBack struct {
 	Raised      bool
 	Why         string
 	SessionGone bool
-	OpenAsks    bool
 	Refining    bool
 }
 

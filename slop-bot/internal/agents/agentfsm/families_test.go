@@ -538,8 +538,7 @@ func handedOverRun(t testing.TB) *harnessRun {
 func TestAResumedHandBack(t *testing.T) {
 	t.Parallel()
 	r := handedOverRun(t)
-	r.fire(HandBack{When: now(), Call: 4, OpenAsks: true})
-	assert.Equal(t, DeclAsk, r.m.Context().Decl, "an ask still open stands")
+	r.fire(HandBack{When: now(), Call: 4})
 	effects := r.fire(Resumed{When: now(), Gen: r.gen(GenConv)})
 	assert.Equal(t, Starting, r.leaf())
 	assert.Contains(t, effects, Effect(Reply{Call: 4, Value: OutcomeResumed}))

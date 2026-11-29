@@ -106,6 +106,14 @@ func genOrNone(c *agentCtx, name GenName) int {
 
 func consumeDecl(c *agentCtx) { c.Decl, c.Summary = DeclNone, "" }
 
+// emitFinish carries out the agent's done: the Finish takes the
+// declaration, so nothing issues a second while its outcome is owed.
+func emitFinish(c *agentCtx, o out) {
+	o.Emit(Finish{Summary: c.Summary})
+	consumeDecl(c)
+	c.FinishOwed = true
+}
+
 // endAttach ends an attach under way, once it is answered, given up or
 // overtaken.
 func endAttach(c *agentCtx) {
@@ -212,7 +220,7 @@ var (
 	declare = doOn("declare", func(c *agentCtx, ev Declare, _ out) { c.Decl, c.Summary = ev.Decl, ev.Summary })
 
 	finishBegun = do("finish", func(c *agentCtx, ev Event, o out) {
-		o.Emit(Finish{Summary: c.Summary})
+		emitFinish(c, o)
 		o.Raise(FinishBegun{When{At: ev.at()}})
 	})
 
@@ -222,6 +230,8 @@ var (
 	// dropRecovery is a recovery's Resume or GiveUp the agent can't take
 	// now: the recovery is spent, and what refused it owes the next one.
 	dropRecovery = do("drop the recovery", func(c *agentCtx, _ Event, _ out) { c.Recovering = false })
+
+	finishOver = do("finish over", func(c *agentCtx, _ Event, _ out) { c.FinishOwed = false })
 
 	recoverAgain = do("recover", func(c *agentCtx, _ Event, o out) { emitRecover(c, o) })
 
@@ -341,6 +351,7 @@ var (
 	})
 
 	finished = do("end done", func(c *agentCtx, ev Event, o out) {
+		c.FinishOwed = false
 		if c.HandBack != nil {
 			releaseLease(c, o, leaseOf(*c.HandBack))
 			o.Emit(Record{Type: api.EventHandedBack, Why: c.HandBack.Why, Outcome: OutcomeFinished})
@@ -351,7 +362,7 @@ var (
 	})
 
 	finishFailed = doOn("tell the agent done failed", func(c *agentCtx, ev FinishFailed, o out) {
-		consumeDecl(c)
+		c.FinishOwed = false
 		o.Emit(Notify{Notice: NoticeDoneFailed, Detail: ev.Err})
 		o.Raise(Tell{When: ev.When})
 	})
@@ -359,7 +370,7 @@ var (
 	// A hand-back's finish failed: it carries on as the hand-back it was,
 	// with nothing declared.
 	finishFailedHandBack = doOn("hand back without done", func(c *agentCtx, ev FinishFailed, o out) {
-		consumeDecl(c)
+		c.FinishOwed = false
 		o.Emit(Notify{Notice: NoticeDoneFailed, Detail: ev.Err})
 		// Its holder's still: a resume lets the lease go, a refusal keeps it.
 		hb := *c.HandBack
@@ -493,24 +504,15 @@ var (
 		reply(o, ev.Call, OutcomeEnded, nil)
 	})
 
-	// askStands is an ask still open from before the attach: the resumed
-	// turn ends in waiting_user, not a nudge.
-	askStands = func(c *agentCtx, ev HandBack) {
-		if c.Decl == DeclNone && ev.OpenAsks {
-			c.Decl = DeclAsk
-		}
-	}
-
 	handBackFinish = doOn("finish", func(c *agentCtx, ev HandBack, o out) {
 		hb := ev
 		c.HandBack = &hb
 		deferCall(c, o, &c.Pending.HandBack, ev.Call)
-		o.Emit(Finish{Summary: c.Summary})
+		emitFinish(c, o)
 		o.Raise(FinishBegun{ev.When})
 	})
 
 	rejoin = doOn("rejoin", func(c *agentCtx, ev HandBack, o out) {
-		askStands(c, ev)
 		// A turn that runs on holds the slot itself: one carried past its
 		// end would never be given back.
 		inTurn := o.Is(Turning)
@@ -527,7 +529,6 @@ var (
 	})
 
 	resumeHandBack = doOn("resume the conversation", func(c *agentCtx, ev HandBack, o out) {
-		askStands(c, ev)
 		c.HandBackWhy = ev.Why
 		deferCall(c, o, &c.Pending.HandBack, ev.Call)
 		if convUp(c) {
@@ -572,19 +573,22 @@ var (
 	})
 
 	parking = do("stop to park", func(c *agentCtx, _ Event, o out) {
+		c.ParkStopping = true
 		o.Emit(MarkParked{Parked: true})
 		o.Emit(StopConv{Grace: c.Policy.ParkGrace})
 	})
 
 	parkRefused = do("keep live", func(c *agentCtx, _ Event, o out) {
-		c.PersonIn = true
+		c.PersonIn, c.ParkStopping = true, false
 		o.Emit(MarkParked{Parked: false})
 		record(o, api.EventParkRefused)
 	})
 
 	unmarkParked = emit("unmark parked", MarkParked{Parked: false})
+	parkOver     = do("park over", func(c *agentCtx, _ Event, _ out) { c.ParkStopping = false })
 
-	parked = do("record", func(_ *agentCtx, _ Event, o out) {
+	parked = do("record", func(c *agentCtx, _ Event, o out) {
+		c.ParkStopping = false
 		leaf := State(0)
 		for _, s := range o.Configuration() {
 			if _, ok := persisted[s]; ok {
