@@ -22,7 +22,6 @@ import (
 
 	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
-	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
 )
 
@@ -50,7 +49,7 @@ func (e *e2e) attachTerminal(args ...string) *terminal {
 	// TERM: a joined attach runs a tmux client, and a hand-over a real
 	// harness's TUI, which both need one; the test's own environment (the
 	// tier 2 container) may have none.
-	cmd.Env = append(os.Environ(), cliReexec+"=1", fakeReexec+"=", control.TokenEnv+"=",
+	cmd.Env = append(os.Environ(), cliReexec+"=1", fakeReexec+"=", api.AgentTokenEnv+"=",
 		"HOME="+e.h.home, "XDG_RUNTIME_DIR="+e.h.runtime, "GORACE=atexit_sleep_ms=0", "TERM=xterm-256color")
 	// A size, as a person's terminal has: a real TUI lays itself out by it.
 	f, err := pty.StartWithSize(cmd, &pty.Winsize{Rows: 40, Cols: 120})

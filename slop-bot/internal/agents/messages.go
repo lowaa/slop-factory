@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/msgfmt"
@@ -268,9 +269,11 @@ func (m *Manager) deliverPending(ctx context.Context, r *runner) bool {
 	inTurn := r.inTurn
 	r.mu.Unlock()
 	path := state.DeliverySteer
+	var carried bool
 	if !inTurn {
 		path = state.DeliveryTurn
-		if !m.takeSlot(r) {
+		var took bool
+		if took, carried = m.takeSlot(r); !took {
 			if !r.isStopping() {
 				r.setState(ctx, state.StateIdle, "a message waits for a slot")
 			}
@@ -282,13 +285,15 @@ func (m *Manager) deliverPending(ctx context.Context, r *runner) bool {
 	case err == nil:
 	case m.heldInSession(ctx, r, err):
 		if !inTurn {
-			m.releaseSlot(r)
+			// Tried again (redeliverLater) with the slot it was handed back
+			// with, if it carried one: new work mustn't take it meanwhile.
+			m.releaseSlot(r, carried && r.isRedelivering())
 		}
 		return true
 	default:
 		m.opts.Logger.Warn("agents: delivering", "agent", r.id, "err", err)
 		if !inTurn {
-			m.releaseSlot(r)
+			m.releaseSlot(r, false)
 		}
 		return false
 	}
@@ -405,6 +410,17 @@ func (m *Manager) send(ctx context.Context, r *runner, msgs []state.Message, pat
 	return err
 }
 
+// storeWrite runs one store write on a context of its own, bounded on the
+// injected clock. A driver's call has no context to give, so an unbounded
+// write would hang the driver with it; and a compensating write mustn't
+// share the deadline of the write it compensates for, which timing out
+// would leave it none.
+func (m *Manager) storeWrite(write func(context.Context) error) error {
+	ctx, cancel := clock.WithDeadline(context.WithoutCancel(m.base), m.opts.Clock, m.opts.Clock.Now().Add(storeWriteTimeout))
+	defer cancel()
+	return write(ctx)
+}
+
 // errNothingClaimed is a delivery none of whose messages could be claimed.
 var errNothingClaimed = errors.New("agents: no message could be claimed for delivery")
 
@@ -418,12 +434,12 @@ func (m *Manager) Pointer(msgs []*harness.Message) string {
 	for _, msg := range msgs {
 		ids = append(ids, msg.IDs...)
 	}
-	if err := m.opts.State.Messages.MarkPointed(context.Background(), ids); err != nil {
+	if err := m.storeWrite(func(ctx context.Context) error { return m.opts.State.Messages.MarkPointed(ctx, ids) }); err != nil {
 		// Delivered but not marked pointed at, AgentInbox would hide them
 		// from the agent the pointer sends there. Queued, it shows them;
 		// at worst a later delivery types the pointer again.
 		m.opts.Logger.Warn("agents: keeping pointed-at messages in the inbox; queueing them again", "err", err)
-		if err := m.opts.State.Messages.Requeue(context.Background(), ids); err != nil {
+		if err := m.storeWrite(func(ctx context.Context) error { return m.opts.State.Messages.Requeue(ctx, ids) }); err != nil {
 			m.opts.Logger.Warn("agents: queueing pointed-at messages again", "messages", ids, "err", err)
 		}
 	}

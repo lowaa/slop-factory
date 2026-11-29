@@ -129,6 +129,7 @@ type exitedConv struct {
 }
 
 func (c exitedConv) Gone() <-chan struct{} { return c.gone }
+func (exitedConv) Close() error            { return nil }
 
 // A hand-back racing the exit of a joined session (the person quit the
 // harness, which ended their client) doesn't claim the session as still
@@ -138,10 +139,11 @@ func TestAHandBackDoesntClaimAJoinedSessionThatHasGone(t *testing.T) {
 	t.Parallel()
 	gone := make(chan struct{})
 	close(gone)
-	r := &runner{conv: exitedConv{gone: gone}, st: state.StateAttached, joinable: true, exited: make(chan struct{})}
+	conv := exitedConv{gone: gone}
+	r := &runner{conv: conv, st: state.StateAttached, exited: make(chan struct{}), lasting: &lastingSession{Lasting: conv, joined: true}}
 
 	assert.False(t, r.joined())
-	assert.False(t, r.rejoined)
+	assert.False(t, r.lasting.rejoined)
 }
 
 // undeliveredConv is a conversation that held nothing.

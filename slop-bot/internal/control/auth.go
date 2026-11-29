@@ -15,10 +15,6 @@ import (
 	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
-// TokenEnv is the environment variable an agent's token reaches its harness
-// in, and from there every `slop-bot` call the agent makes.
-const TokenEnv = "SLOP_BOT_AGENT_TOKEN" // #nosec G101 -- the variable's name, not a credential
-
 // ErrUnknownToken is a token no live agent holds: a stale token from an
 // ended agent, or a made-up one. It is refused, never treated as the user.
 var ErrUnknownToken = errors.New("control: unknown agent token")
@@ -45,6 +41,18 @@ func NewToken() (string, error) {
 func HashToken(token string) string {
 	sum := sha256.Sum256([]byte(token))
 	return hex.EncodeToString(sum[:])
+}
+
+// AgentTokens issues agents' tokens: agents.Credentials, as the daemon
+// injects it.
+type AgentTokens struct{}
+
+// Issue is a new agent token and the hash state.db keeps of it.
+func (AgentTokens) Issue() (token, hash string, err error) {
+	if token, err = NewToken(); err != nil {
+		return "", "", err
+	}
+	return token, HashToken(token), nil
 }
 
 type principalKey struct{}

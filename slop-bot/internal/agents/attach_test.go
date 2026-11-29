@@ -14,6 +14,7 @@ import (
 
 	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
+	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
@@ -86,7 +87,7 @@ func TestAttachWaitsForTheTurnThenHandsTheConversationOver(t *testing.T) {
 
 	assert.Equal(t, []string{"--tui", "--resume", s.ID}, att.Command.Args)
 	assert.Equal(t, a.Worktrees[0].Path, att.Command.Dir, "the worktree")
-	token, ok := env(att.Command.Env, control.TokenEnv)
+	token, ok := env(att.Command.Env, api.AgentTokenEnv)
 	require.True(t, ok)
 	who, err := f.state.Agents.AgentForTokenHash(f.ctx(), control.HashToken(token))
 	require.NoError(t, err, "a fresh token that identifies the agent")

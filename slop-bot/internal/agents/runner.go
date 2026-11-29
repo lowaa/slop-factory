@@ -81,21 +81,15 @@ type runner struct {
 	parking bool
 	// settling is a turn's end being acted on.
 	settling bool
-	// adoptedSession is a TUI session that outlived a daemon restart and was
-	// taken back as it ran: a person may be in it, so it is never parked.
-	adoptedSession bool
-	// personIn is a person found in its TUI session when a park tried to
-	// stop it: it isn't parked again until its next turn.
+	// personIn is a person found in the session when a park tried to stop
+	// it (the conversation refused, ErrAttached): it isn't parked again
+	// until its next turn.
 	personIn bool
-	// joinable says a person attaches by joining conv's session (a TUI),
-	// which runs on through the attach instead of stopping.
-	joinable bool
+	// lasting is what the runner keeps of a session that outlives the
+	// daemon (a TUI's), nil for one that doesn't.
+	lasting *lastingSession
 	// redelivering is a held delivery's retry, waiting (redeliverLater).
 	redelivering bool
-	// joinedExit and rejoined settle which came first for a joined session:
-	// its exit (the hand-back resumes it) or its hand-back (an exit is then
-	// a crash). See runner.joined.
-	joinedExit, rejoined bool
 	// exited is closed when the conversation's events end.
 	exited chan struct{}
 }
@@ -112,6 +106,12 @@ func (r *runner) isStopping() bool {
 	return r.stopping
 }
 
+func (r *runner) isRedelivering() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.redelivering
+}
+
 func (r *runner) setFinishing(on bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -119,8 +119,9 @@ func (r *runner) setFinishing(on bool) {
 }
 
 // active reports whether the runner holds a slot: in a turn, starting, or
-// attached (a person is working it). Waiting agents keep their process but
-// not a slot.
+// attached (a person is working it), or carrying the slot it was attached
+// with into its first turn after the hand-back. Waiting agents keep their
+// process but not a slot.
 func (r *runner) active() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -296,7 +297,10 @@ func (r *runner) handle(ctx context.Context, ev *harness.Event) {
 // (or refining), unless a person holds it.
 func (r *runner) turnStarted(ctx context.Context) {
 	r.mu.Lock()
-	r.inTurn, r.personIn = true, false
+	// The turn holds a slot by itself, so it spends one a hand-back carried
+	// (a person's turn, before a held delivery's retry took it): carried
+	// past the turn, nothing that ends it would give it back.
+	r.inTurn, r.personIn, r.holdsSlot = true, false, false
 	r.mu.Unlock()
 	// A person's turn in a joined session leaves the agent attached.
 	if r.state() != state.StateAttached {
@@ -410,9 +414,9 @@ func (r *runner) exitedWith(ctx context.Context, ev *harness.Event) {
 	stopping := r.stopping || r.attaching
 	// Not if a hand-back has claimed the session (joined): it is no longer
 	// the person's, and this exit a crash like any other.
-	joined := r.st == state.StateAttached && !r.rejoined
-	r.joinedExit = joined
+	attached := r.st == state.StateAttached
 	r.mu.Unlock()
+	joined := r.lasting.exitedJoined(attached)
 	if stopping {
 		return
 	}
@@ -460,11 +464,11 @@ func (r *runner) shutdown(ctx context.Context) error {
 	stopped := make(chan struct{})
 	go func() {
 		defer close(stopped)
-		if lasting, ok := r.conv.(harness.Lasting); ok {
+		if r.lasting != nil {
 			select {
 			case <-r.exited:
 			default:
-				_ = lasting.Close()
+				_ = r.lasting.Close()
 				r.requeue(ctx, r.conv.Undelivered())
 			}
 		} else {

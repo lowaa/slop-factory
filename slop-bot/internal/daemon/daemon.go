@@ -217,6 +217,7 @@ func (d *Daemon) build() (*lifecycle.Group, error) {
 		Config: o.Config, Paths: o.Paths, State: d.state, Tickets: d.tickets,
 		CursorKey: d.backend.CursorKey, Machine: d.machine, Harnesses: harnesses, Worktrees: wts, User: d.user, Logger: o.Logger,
 		Clock: o.Clock, CLI: o.CLIPath, CLIReference: o.CLIReference, Transcripts: d.transcripts,
+		Credentials: control.AgentTokens{},
 	}); err != nil {
 		return nil, err
 	}

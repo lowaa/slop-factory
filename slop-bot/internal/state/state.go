@@ -3,9 +3,9 @@
 // the inbox, the event log, the queue, ...). See the design doc, "slop-bot's
 // own state database".
 //
-// Each table has a store type implemented on bun, and small interfaces so a
-// consumer depends only on the methods it uses. The daemon is the only
-// writer.
+// Each table has a store type implemented on bun; a consumer that wants to
+// depend on only some of its methods declares its own interface. The daemon
+// is the only writer.
 package state
 
 import (

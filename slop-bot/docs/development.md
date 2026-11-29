@@ -239,7 +239,9 @@ them: a fifth harness registered in a test is taken up everywhere
      while a person is attached.
 2. **Write the adapter** (`internal/harness/<name>/`), embedding
    `adapter.Base` (`Binary`, `Environ`, `Logger`, `Clock`): `Name`,
-   `Driver`, `Capabilities` (mid-turn steer), `Features` (the optional
+   `Driver`, `Capabilities` (mid-turn steer; `OutlivesDaemon` and
+   `Joinable` for a TUI whose sessions outlive the daemon and that a person
+   joins), `Features` (the optional
    ones, each nil where it has none: `Adopt` for sessions that outlive the
    daemon, `Forget` for what it keeps outside the workspace, `Transcripts`
    for a `transcript.Reader` of its session files), and `Start` (build the

@@ -24,6 +24,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
+	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake/faketest"
@@ -612,6 +613,8 @@ type fixture struct {
 	archive *store.Archive
 	// transcripts is where the fakes keep theirs.
 	transcripts string
+	// creds issues the agents' tokens: control's, unless a test gives its own.
+	creds agents.Credentials
 }
 
 func newFixture(t *testing.T, cfgYAML string) *fixture {
@@ -622,6 +625,12 @@ func newFixture(t *testing.T, cfgYAML string) *fixture {
 // newFixtureFor runs the fake for each harness in names (claude-code when
 // nil).
 func newFixtureFor(t *testing.T, cfgYAML string, names []string) *fixture {
+	t.Helper()
+	return newFixtureWith(t, cfgYAML, names, control.AgentTokens{})
+}
+
+// newFixtureWith is newFixtureFor with creds issuing the tokens.
+func newFixtureWith(t *testing.T, cfgYAML string, names []string, creds agents.Credentials) *fixture {
 	t.Helper()
 	dir := t.TempDir()
 	ctx := context.Background()
@@ -647,7 +656,7 @@ func newFixtureFor(t *testing.T, cfgYAML string, names []string) *fixture {
 		Dir: p.TranscriptsDir(), Index: st.Transcripts, Retain: cfg.Retention.Transcripts.D(), Clock: clk,
 	})
 	require.NoError(t, err)
-	f := &fixture{t: t, ctl: ctl, state: st, stateDB: stateDB, logs: &logBuffer{}, tickets: ts, racing: &racingTickets{TicketingSystem: ts, done: t.Context().Done()}, clock: clk, cfg: cfg, paths: p,
+	f := &fixture{t: t, creds: creds, ctl: ctl, state: st, stateDB: stateDB, logs: &logBuffer{}, tickets: ts, racing: &racingTickets{TicketingSystem: ts, done: t.Context().Done()}, clock: clk, cfg: cfg, paths: p,
 		wts: &recordingWorktrees{dir: filepath.Join(dir, "ws")}, hooks: &harnessHooks{}, archive: archive, transcripts: filepath.Join(dir, "fake-transcripts")}
 	require.NoError(t, os.MkdirAll(f.transcripts, 0o700))
 	t.Cleanup(func() {
@@ -694,7 +703,7 @@ func (f *fixture) newManager(h agents.Harnesses) *agents.Manager {
 	m, err := agents.New(&agents.Options{
 		Config: f.cfg, Paths: f.paths, State: f.state, Tickets: f.racing, CursorKey: cursorKey, Machine: machine, Harnesses: h,
 		Worktrees: f.wts, User: "ada", Logger: slog.New(slog.NewTextHandler(io.MultiWriter(testWriter{f.t}, f.logs), nil)), Clock: f.clock, CLI: "/usr/bin/slop-bot",
-		Transcripts: store.NewLibrary(h, f.archive),
+		Transcripts: store.NewLibrary(h, f.archive), Credentials: f.creds,
 	})
 	require.NoError(f.t, err)
 	return m
