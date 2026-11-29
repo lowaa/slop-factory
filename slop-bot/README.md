@@ -61,6 +61,17 @@ agent's conversation. See [concepts](docs/concepts.md#attach-and-hand-back).
 Worktrees that hold work outlive their ticket: `slop-bot worktrees` lists
 them and `slop-bot worktrees clean <ticket>` removes them.
 
+## Upgrading
+
+`slop-bot upgrade-build` builds the latest `main` from source (it needs Go),
+replaces the binary the service runs, keeping the old one as
+`<binary>.prev`, and restarts the service. It refuses while an agent is in
+a turn unless you pass `--now`; restarted agents are resumed. `--ref`
+builds a branch, tag or commit, `--no-restart` leaves the restart to you
+(`slop-bot service restart`), and `--dry-run` says what it would do. To roll
+back: `mv -f <binary>.prev <binary> && slop-bot service restart`. See
+[CLI](docs/cli.md#setup-and-health).
+
 ## Documentation
 
 - [Configuration](docs/configuration.md): every config key, its default, an

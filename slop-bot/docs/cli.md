@@ -95,6 +95,7 @@ two differ.
 | --- | --- |
 | `install` | Run `doctor`'s checks and stop before writing anything if a required one fails. Otherwise write a commented default config and a stub briefing where there are none, install and (re)start the service, and print where everything is. |
 | `uninstall` | Stop and remove the service. Config, briefing, tickets and state stay. |
+| `upgrade-build` | Build slop-bot from source and replace the binary, keeping the old one as `<binary>.prev`, then restart the service if it runs that binary and is running. See below. Agents are refused it. |
 | `doctor` | Check the tools, each configured harness (installed, a tested version, signed in, model usable), repos, workspace, service manager, and that the shell and installed service agree on locations. Under "settings" it lists the config values derived from others (`max_live`, `retention.agents`, the autonomy budget) and what each `0` turns off. It warns of an XDG variable set to a relative path, which is ignored. Changes nothing, spends no tokens, and exits 1 when a required check fails. |
 | `paths` | Show where slop-bot keeps its files, and where each came from, with a warning for an XDG variable set to a relative path (ignored, as the XDG spec says). |
 | `health` | Check that the daemon is running and answering. |
@@ -117,6 +118,32 @@ two differ.
 | `--purge` | also delete config, briefing, tickets, state and cache. It lists what it will delete and asks first. `workspace_dir` is never deleted: it may hold work in progress. The installed service is stopped and removed first; purge refuses only if a daemon started by hand still answers. |
 | `--yes` | with `--purge`, delete without asking. |
 
+`upgrade-build` fetches `--ref` into a blobless, sparse checkout under
+`$XDG_CACHE_HOME/slop-bot/src` (cloned the first time, fetched into after),
+holding only the modules the build needs: `slop-bot/` and the repo's other
+workspace modules it requires, read from the checkout's own `go.work` and
+`go.mod` files. It builds with the `go` on `PATH` (which, under
+`GOTOOLCHAIN=auto`, fetches the toolchain `go.work` asks for), stamped with
+`git describe --always --dirty`, into a directory beside the binary, and
+checks the new binary answers `version` with that. Only then does it keep
+the binary as `<binary>.prev` and rename the new one over it: on any failure
+before that, the binary is as it was. A symlinked binary keeps its link: the
+file it points at is replaced. It then restarts the service, if the service
+runs that binary and is running, and waits for the daemon to answer
+`health` as the new build. A failed restart isn't rolled back by itself: it
+prints the command that does it (`mv -f <binary>.prev <binary> && slop-bot
+service restart`). It needs git 2.36 or later and Go, refuses a cache
+directory another user can write to, and runs one at a time.
+
+| Flag | Meaning |
+| --- | --- |
+| `--ref <ref>` | the branch, tag or full commit sha to build. Default `main`. |
+| `--repo <url>` | the repository: `https://`, `ssh://` (or `user@host:path`) or `file://`, without a password in it. Default `https://github.com/lowaa/slop-factory.git`. |
+| `--binary <path>` | the binary to replace. Default: the one the installed service runs, else this one. |
+| `--no-restart` | replace the binary, but leave the daemon on the old one until `slop-bot service restart`. |
+| `--now` | restart even while an agent is in a turn (`starting`, `refining`, `working`) or attached, interrupting it. Without it, upgrade-build refuses before building, and again before restarting. Restarted agents are resumed by their conversation id. |
+| `--dry-run` | check git and go and say what would be built, replaced and restarted, changing nothing. |
+
 ### Service
 
 `slop-bot service` manages the systemd user unit (Linux) or launchd agent
@@ -128,6 +155,7 @@ from the shell that installed it.
 | `service install [--binary <path>]` | Write the unit or plist, then enable and (re)start it. Re-run it after changing `XDG_*` variables or `PATH`. |
 | `service start` | Start the installed service. |
 | `service stop` | Stop it; it starts again at the next boot or login. |
+| `service restart` | Stop the daemon and start it again (or start a stopped one), on the unit as installed. |
 | `service status` | Whether the service is installed, enabled and running. |
 | `service uninstall` | Stop and disable the service, and remove its unit. |
 

@@ -119,6 +119,24 @@ func (l *launchd) Start(ctx context.Context) error {
 	return err
 }
 
+// Restart kills a loaded job and starts it again (kickstart -k: launchd
+// sends SIGTERM and waits out ExitTimeOut), or loads one that isn't.
+func (l *launchd) Restart(ctx context.Context) error {
+	if err := requireFile(l.UnitPath()); err != nil {
+		return err
+	}
+	loaded, err := l.print(ctx)
+	if err != nil {
+		return err
+	}
+	if loaded != nil {
+		_, err = l.cmd.must(ctx, "launchctl", "kickstart", "-k", l.target())
+		return err
+	}
+	_, err = l.cmd.must(ctx, "launchctl", "bootstrap", l.domain(), l.UnitPath())
+	return err
+}
+
 // Stop unloads the job: with KeepAlive set, killing it would only have
 // launchd start it again. The plist stays, so it loads again at next login,
 // as a stopped systemd unit starts again at boot.

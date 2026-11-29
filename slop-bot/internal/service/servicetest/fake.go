@@ -57,7 +57,7 @@ func (r *Runner) AnswerHealthy(goos platform.OS, uid int) {
 	if goos == platform.Darwin {
 		domain := fmt.Sprintf("gui/%d", uid)
 		r.AnswerOK("launchctl print "+domain, "launchctl print-disabled "+domain)
-		for _, c := range []string{"enable", "bootout", "kickstart", "print"} {
+		for _, c := range []string{"enable", "bootout", "kickstart", "kickstart -k", "print"} {
 			r.AnswerOK("launchctl " + c + " " + domain + "/dev.slop-bot.daemon")
 		}
 		r.AnswerOKPrefix("launchctl bootstrap " + domain + " ")

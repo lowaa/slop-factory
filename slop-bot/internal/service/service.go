@@ -48,6 +48,9 @@ type Manager interface {
 	Uninstall(ctx context.Context) error
 	Start(ctx context.Context) error
 	Stop(ctx context.Context) error
+	// Restart stops the running daemon and starts it again, or starts a
+	// stopped one, on the unit as installed.
+	Restart(ctx context.Context) error
 	Status(ctx context.Context) (*Status, error)
 	// UnitPath is where the unit or plist lives.
 	UnitPath() string
@@ -64,6 +67,9 @@ type Manager interface {
 	// resolves its paths in, read back from the unit or plist.
 	// ErrNotInstalled when there is no unit. ServicePaths resolves it.
 	ServiceEnv() (*paths.Env, error)
+	// ServiceBinary is the slop-bot binary the installed unit runs, read
+	// back from it. ErrNotInstalled when there is no unit.
+	ServiceBinary() (string, error)
 }
 
 // EnvVar is one variable written into the unit or plist.

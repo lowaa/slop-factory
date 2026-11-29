@@ -116,10 +116,12 @@ func TestServiceRoundTrip(t *testing.T) {
 	runner.Reset()
 	require.Equal(t, 0, h.run(t, "service", "stop"), h.err.String())
 	require.Equal(t, 0, h.run(t, "service", "start"), h.err.String())
+	require.Equal(t, 0, h.run(t, "service", "restart"), h.err.String())
 	require.Equal(t, 0, h.run(t, "service", "uninstall"), h.err.String())
 	assert.Equal(t, []string{
 		"systemctl --user stop slop-bot.service",
 		"systemctl --user start slop-bot.service",
+		"systemctl --user restart slop-bot.service",
 		"systemctl --user disable --now slop-bot.service",
 		"systemctl --user daemon-reload",
 	}, runner.Calls())

@@ -73,12 +73,9 @@ func installedEnv(set *settings, goos platform.OS, env map[string]string) *paths
 }
 
 func (s *systemd) ServiceEnv() (*paths.Env, error) {
-	if err := s.requireInstalled(); err != nil {
-		return nil, err
-	}
-	raw, err := os.ReadFile(s.UnitPath())
+	raw, err := s.readUnit()
 	if err != nil {
-		return nil, fmt.Errorf("service: reading %s: %w", s.UnitPath(), err)
+		return nil, err
 	}
 	env, err := parseSystemdEnv(raw)
 	if err != nil {
@@ -88,6 +85,59 @@ func (s *systemd) ServiceEnv() (*paths.Env, error) {
 	// logind's directory whatever this shell says.
 	env["XDG_RUNTIME_DIR"] = filepath.Dir(s.ExpectedRuntimeDir())
 	return installedEnv(s.set, platform.Linux, env), nil
+}
+
+func (s *systemd) ServiceBinary() (string, error) {
+	raw, err := s.readUnit()
+	if err != nil {
+		return "", err
+	}
+	for _, line := range strings.Split(string(raw), "\n") {
+		v, ok := strings.CutPrefix(strings.TrimSpace(line), "ExecStart=")
+		if !ok {
+			continue
+		}
+		// The executable is the first word, quoted as systemdExecPath
+		// writes it.
+		end := quotedEnd(v)
+		if end < 0 {
+			return "", fmt.Errorf("service: %s: ExecStart %s doesn't start with a quoted path", s.UnitPath(), v)
+		}
+		bin, err := systemdUnquote(v[:end+1])
+		if err != nil {
+			return "", fmt.Errorf("service: %s: %w", s.UnitPath(), err)
+		}
+		return strings.ReplaceAll(bin, "%%", "%"), nil
+	}
+	return "", fmt.Errorf("service: %s has no ExecStart", s.UnitPath())
+}
+
+// quotedEnd is the index of the quote closing the double-quoted string v
+// starts with, or -1.
+func quotedEnd(v string) int {
+	if v == "" || v[0] != '"' {
+		return -1
+	}
+	for i := 1; i < len(v); i++ {
+		switch v[i] {
+		case '\\':
+			i++
+		case '"':
+			return i
+		}
+	}
+	return -1
+}
+
+func (s *systemd) readUnit() ([]byte, error) {
+	if err := s.requireInstalled(); err != nil {
+		return nil, err
+	}
+	raw, err := os.ReadFile(s.UnitPath())
+	if err != nil {
+		return nil, fmt.Errorf("service: reading %s: %w", s.UnitPath(), err)
+	}
+	return raw, nil
 }
 
 // parseSystemdEnv reads the Environment= lines back, undoing systemdEnv's
@@ -129,6 +179,34 @@ func systemdUnquote(v string) (string, error) {
 }
 
 func (l *launchd) ServiceEnv() (*paths.Env, error) {
+	raw, err := l.readPlist()
+	if err != nil {
+		return nil, err
+	}
+	env, err := parsePlistEnv(raw)
+	if err != nil {
+		return nil, fmt.Errorf("service: %s: %w", l.UnitPath(), err)
+	}
+	return installedEnv(l.set, platform.Darwin, env), nil
+}
+
+func (l *launchd) ServiceBinary() (string, error) {
+	raw, err := l.readPlist()
+	if err != nil {
+		return "", err
+	}
+	top, err := plistTop(raw)
+	if err != nil {
+		return "", fmt.Errorf("service: %s: %w", l.UnitPath(), err)
+	}
+	args := plistValue(top, "ProgramArguments")
+	if args == nil || len(args.Nodes) == 0 || args.Nodes[0].XMLName.Local != "string" {
+		return "", fmt.Errorf("service: %s has no ProgramArguments to run", l.UnitPath())
+	}
+	return args.Nodes[0].Text, nil
+}
+
+func (l *launchd) readPlist() ([]byte, error) {
 	if err := requireFile(l.UnitPath()); err != nil {
 		return nil, err
 	}
@@ -136,11 +214,28 @@ func (l *launchd) ServiceEnv() (*paths.Env, error) {
 	if err != nil {
 		return nil, fmt.Errorf("service: reading %s: %w", l.UnitPath(), err)
 	}
-	env, err := parsePlistEnv(raw)
-	if err != nil {
-		return nil, fmt.Errorf("service: %s: %w", l.UnitPath(), err)
+	return raw, nil
+}
+
+// plistTop is the top-level dict's elements.
+func plistTop(raw []byte) ([]plistNode, error) {
+	var doc struct {
+		Dict plistNode `xml:"dict"`
 	}
-	return installedEnv(l.set, platform.Darwin, env), nil
+	if err := xml.Unmarshal(raw, &doc); err != nil {
+		return nil, err
+	}
+	return doc.Dict.Nodes, nil
+}
+
+// plistValue is the element after key in a dict's elements, or nil.
+func plistValue(dict []plistNode, key string) *plistNode {
+	for i := 0; i+1 < len(dict); i++ {
+		if dict[i].XMLName.Local == "key" && dict[i].Text == key {
+			return &dict[i+1]
+		}
+	}
+	return nil
 }
 
 // plistNode is any plist element, for walking the document generically.
@@ -153,26 +248,21 @@ type plistNode struct {
 // parsePlistEnv reads the EnvironmentVariables dict: the <key>/<string>
 // pairs of the dict that follows that key in the top-level dict.
 func parsePlistEnv(raw []byte) (map[string]string, error) {
-	var doc struct {
-		Dict plistNode `xml:"dict"`
-	}
-	if err := xml.Unmarshal(raw, &doc); err != nil {
+	top, err := plistTop(raw)
+	if err != nil {
 		return nil, err
 	}
-	top := doc.Dict.Nodes
-	for i := 0; i+1 < len(top); i++ {
-		if top[i].XMLName.Local != "key" || top[i].Text != "EnvironmentVariables" {
-			continue
-		}
-		vars := top[i+1].Nodes
-		env := map[string]string{}
-		for j := 0; j+1 < len(vars); j += 2 {
-			if vars[j].XMLName.Local != "key" || vars[j+1].XMLName.Local != "string" {
-				return nil, errors.New("EnvironmentVariables isn't key/string pairs")
-			}
-			env[vars[j].Text] = vars[j+1].Text
-		}
+	env := map[string]string{}
+	dict := plistValue(top, "EnvironmentVariables")
+	if dict == nil {
 		return env, nil
 	}
-	return map[string]string{}, nil
+	vars := dict.Nodes
+	for j := 0; j+1 < len(vars); j += 2 {
+		if vars[j].XMLName.Local != "key" || vars[j+1].XMLName.Local != "string" {
+			return nil, errors.New("EnvironmentVariables isn't key/string pairs")
+		}
+		env[vars[j].Text] = vars[j+1].Text
+	}
+	return env, nil
 }
