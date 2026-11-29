@@ -141,6 +141,21 @@ Mac runner, for what only runs there: the peer-credential check
 tools. It is advisory: `continue-on-error`, with the result in the job
 summary, and no linters or Docker suites.
 
+## Concurrency in `internal/agents`
+
+The pool (runners, the slot queue, parked agents, starts in flight,
+attached CLIs' streams, and whether the manager is draining) belongs to one
+goroutine, the `slotScheduler` (`pool.go`). Everything else asks it: a
+request runs on its goroutine and replies, so a check and the act on it are
+one step. A request's work is quick and never asks the `slotScheduler` for
+anything itself. The drain is a phase of the pool (running, draining,
+fenced), not a flag each caller reads.
+
+Lock order, where locks remain: `syncMu` (one sync at a time), then a
+runner's `moveMu` (one state move at a time), then its `mu`, a leaf. The
+`slotScheduler` may take a runner's `mu`; nobody holding `mu` waits on the
+`slotScheduler`.
+
 ## Test patterns
 
 **Hand-written fakes, real stores.** Behaviour the database decides runs
