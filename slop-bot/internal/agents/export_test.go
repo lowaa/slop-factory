@@ -104,8 +104,26 @@ func (m *Manager) RecoverWhenStartSettles(id ident.AgentID, ticket ident.TicketI
 	return held
 }
 
-// WaitStarts waits for every start in flight, and any a settling one began.
-func (m *Manager) WaitStarts() { m.starts.Wait() }
+// WaitStarts waits until no start is in flight: each one, and any a
+// settling one began (its place is taken before the old one is given back).
+// It waits on the starts' own places, not on m.starts: the scheduler may
+// begin a start at any moment, and a WaitGroup's Add from zero must not run
+// alongside its Wait.
+func (m *Manager) WaitStarts() {
+	for {
+		var settled chan struct{}
+		m.slots.do(func(p *pool) {
+			for _, place := range p.starting {
+				settled = place.settled
+				break
+			}
+		})
+		if settled == nil {
+			return
+		}
+		<-settled
+	}
+}
 
 // SlotSchedulerStopped reports whether the slotScheduler refuses requests.
 func (m *Manager) SlotSchedulerStopped() bool { return !m.slots.do(func(*pool) {}) }

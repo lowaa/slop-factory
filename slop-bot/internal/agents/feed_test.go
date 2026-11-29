@@ -161,3 +161,23 @@ func TestOtherTicketsEventsDontRetryAFailedSyncEarly(t *testing.T) {
 		return string(e.Type) == agents.EventSyncFailed && e.Ticket == a.Ticket
 	})
 }
+
+// A claim refused because another machine took the ticket is not tried
+// again on every pass: the ticket's next read says who holds it, and it is
+// no longer work here. Against a remote backend each try is a round trip.
+func TestAClaimLostToAnotherMachineIsNotTriedAgain(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "")
+	claims := f.racing.claimElsewhereFirst("elsewhere")
+	tk := f.file("raced", nil)
+	f.mgr.WaitStarts()
+	// Every pass from here lists the raced ticket again: the one that
+	// starts the next ticket has, by the time its start is waited for.
+	next := f.file("next", nil)
+	f.user(f.session())
+	f.mgr.WaitStarts()
+
+	assert.Equal(t, int32(2), claims.Load(), "the raced ticket once, the next once")
+	assert.Equal(t, ident.MachineID("elsewhere"), f.ticket(tk.ID).ClaimedBy)
+	assert.Equal(t, next.ID, f.agentFor(next.ID).Ticket)
+}

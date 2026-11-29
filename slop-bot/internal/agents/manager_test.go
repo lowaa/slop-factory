@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -321,7 +322,11 @@ func (w *recordingWorktrees) Cleanup(_ context.Context, ticket ident.TicketID, w
 // a remote backend might.
 type racingTickets struct {
 	tickets.TicketingSystem
-	mu     sync.Mutex
+	mu sync.Mutex
+	// claimsMade counts claims (claimElsewhereFirst); elsewhere is the
+	// machine the next claim loses to.
+	claimsMade *atomic.Int32
+	elsewhere  ident.MachineID
 	before func()
 	result chan error
 	// getErr and updateErr, when set, fail the reads and status updates of
@@ -413,10 +418,33 @@ func (r *racingTickets) refuseClaims(err error) <-chan ident.TicketID {
 	return r.claimed
 }
 
+// claimElsewhereFirst makes the first claim lose to machine, as a claim
+// does when another machine took the ticket after this one read it: the
+// ticket is claimed by machine, and the claim refused. It counts every
+// claim from now on.
+func (r *racingTickets) claimElsewhereFirst(machine ident.MachineID) *atomic.Int32 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.claimsMade = &atomic.Int32{}
+	r.elsewhere = machine
+	return r.claimsMade
+}
+
 func (r *racingTickets) Claim(ctx context.Context, by ident.Principal, id ident.TicketID, machine ident.MachineID) (*tickets.Ticket, error) {
 	r.mu.Lock()
 	err, claimed := r.claimErr, r.claimed
+	counter, elsewhere := r.claimsMade, r.elsewhere
+	r.elsewhere = ""
 	r.mu.Unlock()
+	if counter != nil {
+		counter.Add(1)
+	}
+	if elsewhere != "" {
+		if _, cerr := r.TicketingSystem.Claim(ctx, by, id, elsewhere); cerr != nil {
+			return nil, cerr
+		}
+		return nil, tickets.ErrClaimed
+	}
 	if err != nil {
 		claimed <- id
 		return nil, err
