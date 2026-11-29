@@ -445,16 +445,13 @@ var (
 	})
 	resumeLandsStopping = when("resume current, stopping", func(c *agentCtx, ev Event, in view) bool {
 		_, ok := ev.(Resumed)
-		return ok && resumeOutcomeCurrent(c, ev) && (in.Is(Draining) || in.Is(Ending))
+		return ok && resumeOutcomeCurrent(c, ev) && in.Is(Draining)
 	})
 	resumeFailsStopping = guardOn("resume current, stopping", func(c *agentCtx, ev ResumeFailed, in view) bool {
 		return resumeOutcomeCurrent(c, ev) && in.Is(Draining)
 	})
 	resumeGivesUp = when("resume current, not stopping", func(c *agentCtx, ev Event, in view) bool {
 		return resumeOutcomeCurrent(c, ev) && !in.Is(Draining) && !in.Is(Ending)
-	})
-	resumeFailsEnding = when("resume current, ending", func(c *agentCtx, ev Event, in view) bool {
-		return resumeOutcomeCurrent(c, ev) && in.Is(Ending)
 	})
 
 	handOverCurrent = when("hand-over current", func(c *agentCtx, ev Event, _ view) bool {

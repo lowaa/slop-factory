@@ -93,10 +93,8 @@ stateDiagram-v2
     Live --> Live : resumed: Resumed (internal) [resume current, not stopping] / resumed
     Attached --> Crashed : couldn't resume after an attach: ResumeFailed [resume current, not stopping] / tell the user, recover
     Attached --> Attached : not resumed: stopping: ResumeFailed (internal) [resume current, stopping] / answer the hand-back
-    Attached --> Done : ended: ResumeFailed [resume current, ending] / drop the resume, clean up
     Activity --> Released : not resumed: ResumeFailed [resume current, not stopping] / give up
     Activity --> Activity : not resumed: stopping: ResumeFailed (internal) [resume current, stopping] / drop the conversation
-    Activity --> Done : ended: ResumeFailed [resume current, ending] / drop the resume, clean up
     Live --> Released : given up: GiveUp [no conversation, not held] / give up
     Live --> Live : give-up dropped: GiveUp (internal) [else] / drop the recovery
     Dead --> Released : given up: GiveUp [no conversation, not held] / give up

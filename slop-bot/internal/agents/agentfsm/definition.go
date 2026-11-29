@@ -199,8 +199,9 @@ func activityResume() []transition {
 		{Name: "resuming", From: Live, On: KindResume, When: resumable, Type: fsm.Internal, Do: acts(resume)},
 		{Name: "resume dropped", From: Live, On: KindResume, Else: true, Type: fsm.Internal, Do: acts(dropRecovery)},
 
-		// A resume that lands once a drain or an end has begun is let go of
-		// (or stopped) at once: nothing runs on into the stop.
+		// A resume that lands once a drain has begun is let go of at once:
+		// nothing runs on into the stop. (One under way as an end comes
+		// lands in Ended, which stops it.)
 		{Name: "resumed", From: Dead, On: KindResumed, When: resumeRuns, To: Idle, Do: acts(resumedLive)},
 		{Name: "resumed while stopping", From: Dead, On: KindResumed, When: resumeLandsStopping, Type: fsm.Internal, Do: acts(letGo)},
 		{From: Dead, On: KindResumed, Else: true, Type: fsm.Ignore},
@@ -216,11 +217,9 @@ func activityResume() []transition {
 		// attached (the lease went with the hand-back), for the next daemon
 		// to resume it.
 		{Name: "not resumed: stopping", From: Attached, On: KindResumeFailed, When: resumeFailsStopping, Type: fsm.Internal, Do: acts(resumeStopped)},
-		{Name: nameEnded, From: Attached, On: KindResumeFailed, When: resumeFailsEnding, To: Done, Do: acts(resumeEnded, endCleanup)},
 		{From: Attached, On: KindResumeFailed, Else: true, Type: fsm.Ignore},
 		{Name: nameNotResumed, From: Activity, On: KindResumeFailed, When: resumeGivesUp, To: Released, Do: acts(resumeFailed)},
 		{Name: "not resumed: stopping", From: Activity, On: KindResumeFailed, When: resumeFailsStopping, Type: fsm.Internal, Do: acts(dropConv)},
-		{Name: nameEnded, From: Activity, On: KindResumeFailed, When: resumeFailsEnding, To: Done, Do: acts(resumeEnded, endCleanup)},
 		{From: Activity, On: KindResumeFailed, Else: true, Type: fsm.Ignore},
 		{From: Ended, On: KindResumeFailed, Else: true, Type: fsm.Ignore},
 

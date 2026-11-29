@@ -87,7 +87,11 @@ func (a *agent) harnessEvent(ctx context.Context, gen int, ev *harness.Event) ag
 	if ev.Kind != harness.Ready && ev.Kind != harness.Exited {
 		m.event(ctx, string(api.HarnessEvent(string(ev.Kind))), a.id, a.ticket, eventPayload(ev))
 	}
-	cv := agentfsm.Conv{When: a.now(), Gen: gen}
+	return a.machineEvent(ctx, agentfsm.Conv{When: a.now(), Gen: gen}, ev)
+}
+
+// machineEvent is ev as the machine's event, stamped cv.
+func (a *agent) machineEvent(ctx context.Context, cv agentfsm.Conv, ev *harness.Event) agentfsm.Event {
 	switch ev.Kind {
 	case harness.Ready:
 		return agentfsm.Ready{Conv: cv}

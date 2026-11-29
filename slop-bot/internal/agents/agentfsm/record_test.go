@@ -206,6 +206,16 @@ func TestAMoveNeedsAnActivityLeaf(t *testing.T) {
 	assert.False(t, ok)
 }
 
+// A start's event is a kind of its own, never a resume's outcome.
+func TestAStartIsNoResumesOutcome(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, KindSpawned, Spawned{}.Kind())
+	c := withConv(newCtx())
+	c.Resuming = true
+	assert.False(t, resumeOutcomeCurrent(c, Spawned{now()}))
+	assert.True(t, resumeOutcomeCurrent(c, Resumed{When: now(), Gen: genOf(c, GenConv)}))
+}
+
 func TestStatusIsWhatTheGuardsSay(t *testing.T) {
 	t.Parallel()
 	r := working(t)

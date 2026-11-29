@@ -1,0 +1,101 @@
+package agents
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"testing"
+
+	"github.com/lowaa/go-fsm/fsmactor"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentfsm"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
+	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+)
+
+// Each refusal the machine gives an attach is the error the API has always
+// given for it: callers (the CLI, the daemon's routes) match on these.
+func TestAnAttachTheMachineRefusesSaysWhyAsTheAPIDoes(t *testing.T) {
+	t.Parallel()
+	m := bareManager(t, 4)
+	r := idleAgent("a1", t0Park)
+	r.status.Store(&agentfsm.Status{Holder: "other-cli"})
+	rec := &state.Agent{ID: "a1", Harness: "claude-code"}
+	for name, c := range map[string]struct {
+		err  error
+		want error
+	}{
+		"already attached": {err: agentfsm.ErrAlreadyAttached, want: state.ErrConflict},
+		"parked":           {err: agentfsm.ErrParked, want: ErrNoLiveAgent},
+		"finishing":        {err: agentfsm.ErrFinishing, want: ErrNoLiveAgent},
+		"stopping":         {err: agentfsm.ErrStopping, want: ErrStopping},
+		"no hand-over":     {err: agentfsm.ErrNoHandOver, want: ErrNoHandOver},
+		"not live":         {err: agentfsm.ErrNotLive, want: ErrNoLiveAgent},
+		"actor closed":     {err: fsmactor.ErrClosed, want: ErrNoLiveAgent},
+		"caller gone":      {err: fmt.Errorf("%w: %w", fsmactor.ErrWithdrawn, context.Canceled), want: context.Canceled},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			assert.ErrorIs(t, m.attachRefused(r, rec, c.err), c.want)
+		})
+	}
+
+	var held *state.LeaseHeldError
+	require.ErrorAs(t, m.attachRefused(r, rec, agentfsm.ErrAttachPending), &held)
+	assert.Equal(t, "other-cli", held.Holder, "a second attach is told who is attaching")
+}
+
+// planConv is a conversation with an attach plan.
+type planConv struct {
+	harness.Conversation
+	plan *harness.AttachPlan
+	err  error
+}
+
+func (c *planConv) AttachPlan(context.Context) (*harness.AttachPlan, error) { return c.plan, c.err }
+
+// What a conversation says of how to hand it over decides the attach's
+// plan, or refuses it before the machine is asked.
+func TestAnAttachPlanIsWhatTheConversationSays(t *testing.T) {
+	t.Parallel()
+	m := bareManager(t, 4)
+	spec := &harness.LaunchSpec{Args: []string{"tui"}}
+	joinable := harness.Capabilities{Joinable: true, OutlivesDaemon: true}
+	rec := &state.Agent{ID: "a1", Harness: "pi"}
+	for name, c := range map[string]struct {
+		conv     *planConv
+		caps     harness.Capabilities
+		noResume bool
+		want     agentfsm.Plan
+		refused  bool
+	}{
+		"a hand-over":           {conv: &planConv{plan: &harness.AttachPlan{Kind: harness.HandOver, Command: spec}}, want: agentfsm.PlanHandOver},
+		"a join":                {conv: &planConv{plan: &harness.AttachPlan{Kind: harness.Join, Command: spec}}, caps: joinable, want: agentfsm.PlanJoin},
+		"a join released":       {conv: &planConv{plan: &harness.AttachPlan{Kind: harness.Join, Command: spec}}, caps: joinable, noResume: true, refused: true},
+		"a session that ends":   {conv: &planConv{plan: &harness.AttachPlan{Kind: harness.Join, Command: spec}}, refused: true},
+		"no TUI":                {conv: &planConv{plan: &harness.AttachPlan{Kind: harness.HandOver}}, refused: true},
+		"the plan can't be had": {conv: &planConv{err: errors.New("no tmux")}, refused: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := idleAgent("a1", t0Park)
+			r.setSession(&session{conv: c.conv, caps: c.caps, exited: make(chan struct{})})
+			plan, err := m.attachPlan(context.Background(), r, rec, &AttachRequest{NoResume: c.noResume})
+			if c.refused {
+				require.ErrorIs(t, err, ErrNoHandOver)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, c.want, plan.kind)
+			assert.Same(t, spec, plan.spec)
+		})
+	}
+
+	r := idleAgent("a2", t0Park)
+	r.setSession(nil)
+	plan, err := m.attachPlan(context.Background(), r, rec, &AttachRequest{})
+	require.NoError(t, err)
+	assert.Equal(t, agentfsm.PlanNone, plan.kind, "nothing running: the machine says why")
+}

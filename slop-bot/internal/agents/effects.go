@@ -23,10 +23,18 @@ import (
 // that is being attached, nor a second delivery find the first's turn not
 // yet begun.
 func (a *agent) Run(ctx context.Context, f agentfsm.Effect, w *agentWork) {
-	m := a.m
+	if a.runConv(ctx, f, w) || a.runStop(ctx, f, w) || a.runLife(ctx, f, w) || a.runBooks(ctx, f) {
+		return
+	}
+	a.m.opts.Logger.Error("agents: an effect the agent doesn't run", "agent", a.id, "kind", fmt.Sprintf("%T", f))
+}
+
+// runConv runs the effects on the conversation and its turns.
+func (a *agent) runConv(ctx context.Context, f agentfsm.Effect, w *agentWork) bool {
 	switch e := f.(type) {
 	case agentfsm.PumpConv:
 		if s, ok := a.currentSession(e.Gen); ok {
+			a.pumping = e.Gen
 			a.pump(w, s, e.Gen)
 		}
 	case agentfsm.StartTimer:
@@ -41,10 +49,22 @@ func (a *agent) Run(ctx context.Context, f agentfsm.Effect, w *agentWork) {
 		a.deliver(ctx, e.Gen, true)
 	case agentfsm.Nudge:
 		a.nudge(ctx, e.Gen)
+	case agentfsm.ResetRecoveries:
+		// The pump reset them as it read the turn's end (harnessEvent).
+	default:
+		return false
+	}
+	return true
+}
+
+// runStop runs the effects that interrupt, stop or let go of the
+// conversation, and requeue what it held.
+func (a *agent) runStop(ctx context.Context, f agentfsm.Effect, w *agentWork) bool {
+	switch e := f.(type) {
 	case agentfsm.Interrupt:
 		if s := a.session(); s != nil {
 			if err := s.conv.Interrupt(ctx); err != nil {
-				m.opts.Logger.Warn("agents: interrupting", "agent", a.id, "err", err)
+				a.m.opts.Logger.Warn("agents: interrupting", "agent", a.id, "err", err)
 			}
 		}
 	case agentfsm.StopConv:
@@ -53,8 +73,18 @@ func (a *agent) Run(ctx context.Context, f agentfsm.Effect, w *agentWork) {
 		a.letGo(w)
 	case agentfsm.Requeue:
 		if s := a.session(); s != nil {
-			m.requeue(ctx, a.id, s.conv.Undelivered())
+			a.m.requeue(ctx, a.id, s.conv.Undelivered())
 		}
+	default:
+		return false
+	}
+	return true
+}
+
+// runLife runs the effects of an attach, a resume, a finish and an end.
+func (a *agent) runLife(ctx context.Context, f agentfsm.Effect, w *agentWork) bool {
+	m := a.m
+	switch e := f.(type) {
 	case agentfsm.SyncWorktrees:
 		w.GoScoped(agentfsm.Live, func(ctx context.Context) (agentfsm.Event, bool) { return a.syncWorktrees(ctx, e.Gen) })
 	case agentfsm.Cleanup:
@@ -69,6 +99,21 @@ func (a *agent) Run(ctx context.Context, f agentfsm.Effect, w *agentWork) {
 		w.Go(func(ctx context.Context) (agentfsm.Event, bool) { return a.resume(ctx, w, e) })
 	case agentfsm.Finish:
 		w.Go(func(ctx context.Context) (agentfsm.Event, bool) { return a.finish(ctx, e.Summary), true })
+	case agentfsm.Recover:
+		// Its harness died: it holds no live place until it runs again.
+		m.forget(a.id)
+		m.slots.goRecover(a)
+	default:
+		return false
+	}
+	return true
+}
+
+// runBooks runs the effects that tell someone, or keep a record or the
+// slot queue.
+func (a *agent) runBooks(ctx context.Context, f agentfsm.Effect) bool {
+	m := a.m
+	switch e := f.(type) {
 	case agentfsm.Notify:
 		m.enqueueNotice(ctx, a.id, noticeText(e))
 	case agentfsm.TellUser:
@@ -77,7 +122,7 @@ func (a *agent) Run(ctx context.Context, f agentfsm.Effect, w *agentWork) {
 		if a.end != nil {
 			// The end's record says it is over: after the cleanup.
 			a.end.records = append(a.end.records, e)
-			return
+			break
 		}
 		a.record(ctx, e)
 	case agentfsm.KickScheduler:
@@ -89,15 +134,10 @@ func (a *agent) Run(ctx context.Context, f agentfsm.Effect, w *agentWork) {
 		m.slots.dequeue(a.id)
 	case agentfsm.MarkParked:
 		m.setParked(ctx, a.id, e.Parked)
-	case agentfsm.ResetRecoveries:
-		// The pump reset them as it read the turn's end (harnessEvent).
-	case agentfsm.Recover:
-		// Its harness died: it holds no live place until it runs again.
-		m.forget(a.id)
-		m.slots.goRecover(a)
 	default:
-		m.opts.Logger.Error("agents: an effect the agent doesn't run", "agent", a.id, "kind", fmt.Sprintf("%T", f))
+		return false
 	}
+	return true
 }
 
 // startTimer arms the held-delivery retry, on the wait its delivery armed

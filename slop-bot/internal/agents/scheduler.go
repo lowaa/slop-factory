@@ -219,11 +219,8 @@ func (m *Manager) sync(ctx context.Context, ticket ident.TicketID) error {
 		m.opts.Logger.Warn("agents: a live agent's ticket isn't in the ticketing system", "agent", a.ID, "ticket", ticket)
 		return nil
 	}
-	// One already finishing (its own done included) is left to it.
-	if ag, ok := m.agentOf(a.ID); ok {
-		if st := ag.status.Load(); st.Finishing || st.Ending {
-			return nil
-		}
+	if m.leftToItself(a.ID) {
+		return nil
 	}
 	if t.Status.Terminal() {
 		m.endForTicket(ctx, a, t.Status)
@@ -243,6 +240,17 @@ func (m *Manager) sync(ctx context.Context, ticket ident.TicketID) error {
 		}
 	}
 	return nil
+}
+
+// leftToItself reports whether agent id is finishing (its own done
+// included) or ending already: a sync leaves it to that.
+func (m *Manager) leftToItself(id ident.AgentID) bool {
+	a, ok := m.agentOf(id)
+	if !ok {
+		return false
+	}
+	st := a.status.Load()
+	return st.Finishing || st.Ending
 }
 
 // syncNow is sync for a start that has just brought an agent up: a failure

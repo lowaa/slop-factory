@@ -3,7 +3,6 @@ Agent (parallel)
     hand-back refused: on HandBack (internal) [hand-back refused] do refuse
     not resumed: on ResumeFailed -> Released [resume current, not stopping] do give up
     not resumed: stopping: on ResumeFailed (internal) [resume current, stopping] do drop the conversation
-    ended: on ResumeFailed -> Done [resume current, ending] do drop the resume, clean up
     on ResumeFailed (ignore) [else]
     on Ready (ignore)
     on TurnStarted (ignore)
@@ -111,7 +110,6 @@ Agent (parallel)
         on Resumed (ignore) [else]
         couldn't resume after an attach: on ResumeFailed -> Crashed [resume current, not stopping] do tell the user, recover
         not resumed: stopping: on ResumeFailed (internal) [resume current, stopping] do answer the hand-back
-        ended: on ResumeFailed -> Done [resume current, ending] do drop the resume, clean up
         on ResumeFailed (ignore) [else]
     Dead (composite) initial Exited
       resuming: on Resume (internal) [no conversation, nothing under way] do resume the conversation

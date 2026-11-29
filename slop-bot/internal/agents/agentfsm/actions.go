@@ -338,15 +338,10 @@ var (
 		answer(c, o, &c.Pending.HandBack, nil, fmt.Errorf("%w: %s", ErrResumeFailed, ev.Err))
 	})
 
-	// letGo lets go of a conversation that came up as the daemon stops, or
-	// stops it for an end.
+	// letGo lets go of a conversation that came up as the daemon stops.
 	letGo = do("let go", func(c *agentCtx, _ Event, o out) {
 		c.Resuming = false
 		answer(c, o, &c.Pending.HandBack, nil, ErrStopping)
-		if o.Is(Ending) {
-			o.Emit(StopConv{Force: true})
-			return
-		}
 		o.Emit(Shutdown{})
 	})
 
@@ -356,12 +351,6 @@ var (
 		c.Gens.Disarm(GenConv)
 		c.Resuming = false
 		o.Emit(StopConv{Force: true})
-	})
-
-	resumeEnded = do("drop the resume", func(c *agentCtx, _ Event, o out) {
-		c.Gens.Disarm(GenConv)
-		c.Resuming = false
-		answer(c, o, &c.Pending.HandBack, OutcomeEnded, nil)
 	})
 
 	dropConv = do("drop the conversation", func(c *agentCtx, _ Event, _ out) { c.Gens.Disarm(GenConv); c.Resuming = false })

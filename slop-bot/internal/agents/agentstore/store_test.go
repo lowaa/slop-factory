@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"strings"
 	"sync"
@@ -390,6 +391,30 @@ func TestAFailedRecordIsAnnouncedOnceWhenAsked(t *testing.T) {
 	assert.Equal(t, state.StateWorking, f.record().State)
 	assert.Equal(t, announced, f.stateEvents(), "not announced twice")
 	assert.Equal(t, int32(1), cleaned.Load(), "told the record is clean")
+}
+
+// An announcement that fails too is warned of, and the rewrite then
+// announces the move with its record.
+func TestAnAnnouncementThatFailsIsLeftToTheRewrite(t *testing.T) {
+	t.Parallel()
+	f := newFixtureWith(t, state.StateStarting, nil, func(o *agentstore.Options, st *state.State) {
+		o.Events = failingAnnouncer{}
+	})
+	heal := f.failWrites()
+
+	f.fire(agentfsm.TurnStarted{Conv: f.conv()})
+
+	assert.Contains(t, f.logs.String(), "announcing a state that failed to record")
+	assert.Empty(t, f.stateEvents())
+	heal()
+	f.rewrite()
+	assert.Equal(t, []api.StatePayload{{From: "starting", To: "working", Reason: "turn started"}}, f.stateEvents())
+}
+
+type failingAnnouncer struct{}
+
+func (failingAnnouncer) Append(context.Context, *state.NewEvent) (int64, error) {
+	return 0, errors.New("events are down")
 }
 
 // The rewrite backs off, doubling to its cap, while state.db refuses it,
