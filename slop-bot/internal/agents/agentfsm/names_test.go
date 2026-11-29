@@ -84,3 +84,61 @@ func TestAMoveWhoseRecordFailsIsNotMade(t *testing.T) {
 	assert.Equal(t, Working, r.leaf())
 	assert.Equal(t, before, r.m.Context())
 }
+
+// Each event reports its own kind: a transition matches on it, so two
+// events sharing one would fire each other's transitions.
+func TestEveryEventReportsItsOwnKind(t *testing.T) {
+	t.Parallel()
+	seen := map[Kind]Event{}
+	for _, c := range []struct {
+		ev   Event
+		kind Kind
+	}{
+		{Spawned{}, KindSpawned},
+		{Ready{}, KindReady},
+		{TurnStarted{}, KindTurnStarted},
+		{Progress{}, KindProgress},
+		{TurnEnded{}, KindTurnEnded},
+		{LimitReport{}, KindLimitReport},
+		{UsageReport{}, KindUsageReport},
+		{Warning{}, KindWarning},
+		{HarnessExited{}, KindHarnessExited},
+		{EventsClosed{}, KindEventsClosed},
+		{StallDue{}, KindStallDue},
+		{RedeliverDue{}, KindRedeliverDue},
+		{Tell{}, KindTell},
+		{Declare{}, KindDeclare},
+		{Attach{}, KindAttach},
+		{AttachAbandoned{}, KindAttachAbandoned},
+		{HandBack{}, KindHandBack},
+		{BlockersChanged{}, KindBlockersChanged},
+		{ReposAdded{}, KindReposAdded},
+		{Wake{}, KindWake},
+		{SlotServed{}, KindSlotServed},
+		{ParkChosen{}, KindParkChosen},
+		{DrainBegun{}, KindDrainBegun},
+		{End{}, KindEnd},
+		{SettleFacts{}, KindSettleFacts},
+		{Delivered{}, KindDelivered},
+		{DeliveryWaiting{}, KindDeliveryWaiting},
+		{DeliveryHeld{}, KindDeliveryHeld},
+		{DeliveryUnsubmitted{}, KindDeliveryUnsubmitted},
+		{ParkRefused{}, KindParkRefused},
+		{HandOverReady{}, KindHandOverReady},
+		{HandOverFailed{}, KindHandOverFailed},
+		{WorktreesSynced{}, KindWorktreesSynced},
+		{Resume{}, KindResume},
+		{Resumed{}, KindResumed},
+		{ResumeFailed{}, KindResumeFailed},
+		{GiveUp{}, KindGiveUp},
+		{Finished{}, KindFinished},
+		{FinishFailed{}, KindFinishFailed},
+		{Settle{}, KindSettle},
+		{FinishBegun{}, KindFinishBegun},
+	} {
+		assert.Equal(t, c.kind, c.ev.Kind(), "%T", c.ev)
+		assert.NotContains(t, seen, c.kind, "%T repeats the kind of another event", c.ev)
+		seen[c.kind] = c.ev
+	}
+	assert.Len(t, seen, int(kindEnd)-1, "every kind has an event")
+}

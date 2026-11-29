@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 )
@@ -74,4 +75,73 @@ func TestAParkedAgentGivenUpIsNoLongerParked(t *testing.T) {
 	assert.Equal(t, Released, r.leaf())
 	assert.True(t, r.m.Is(Ending))
 	assert.Empty(t, r.fire(Tell{When: now()}))
+}
+
+// A redelivery armed for a person's held session dies with the conversation:
+// a timer firing into a dead agent would deliver nothing, and a stale one
+// must not outlive a resume.
+func TestLeavingLiveStopsAnArmedRedelivery(t *testing.T) {
+	t.Parallel()
+	r := restored(t, withConv(newCtx()), Idle)
+	r.fire(DeliveryHeld{Conv: r.conv()})
+	require.True(t, r.m.Context().armed(GenRedeliver))
+	effects := r.fire(HarnessExited{Conv: r.conv(), Code: 1})
+	assert.Equal(t, Crashed, r.leaf())
+	assert.False(t, r.m.Context().armed(GenRedeliver))
+	assert.Contains(t, effects, Effect(StopTimer{Name: TimerRedeliver}))
+}
+
+// A redelivery that falls due while it can't be delivered is dropped, not
+// retried: whatever ended the wait delivers or re-arms it.
+func TestAMootRedeliveryIsDropped(t *testing.T) {
+	t.Parallel()
+	r := restored(t, withConv(newCtx()), Idle)
+	timer := effectsOf[StartTimer](r.fire(DeliveryHeld{Conv: r.conv()}))[0]
+	r.m.Context().Resuming = true
+	assert.Empty(t, r.fire(RedeliverDue{When: now(), Gen: timer.Gen}))
+	assert.False(t, r.m.Context().armed(GenRedeliver))
+}
+
+// A resume that lands once an end has begun is stopped, not run on.
+func TestAResumeLandingDuringAnEndIsStopped(t *testing.T) {
+	t.Parallel()
+	c := withConv(newCtx())
+	c.Resuming = true
+	r := restored(t, c, Crashed, Ending)
+	effects := r.fire(Resumed{When: now(), Gen: r.gen(GenConv)})
+	assert.False(t, r.m.Context().Resuming)
+	assert.Contains(t, effects, Effect(StopConv{Force: true}))
+	assert.NotContains(t, effects, Effect(Shutdown{}))
+}
+
+// An agent with no conversation has nothing to stop: its end is final.
+func TestAnEndWithNoConversationEndsAtOnce(t *testing.T) {
+	t.Parallel()
+	for name, leaf := range map[string]State{"live": Idle, "dead": Crashed} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := restored(t, newCtx(), leaf)
+			effects := r.fire(End{When: now(), Reason: EndMarkedDone})
+			assert.Equal(t, Done, r.leaf())
+			assert.Contains(t, effects, Effect(Cleanup{}))
+			assert.NotContains(t, effects, Effect(StopConv{Force: true}))
+		})
+	}
+}
+
+// A resume outcome with no resume in flight is stale, however current its
+// generation.
+func TestAResumeOutcomeWithNoResumeInFlightIsIgnored(t *testing.T) {
+	t.Parallel()
+	for name, ev := range map[string]func(r *harnessRun) Event{
+		"resumed": func(r *harnessRun) Event { return Resumed{When: now(), Gen: r.gen(GenConv)} },
+		"failed":  func(r *harnessRun) Event { return ResumeFailed{When: now(), Gen: r.gen(GenConv)} },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := restored(t, withConv(newCtx()), Crashed)
+			assert.Empty(t, r.fire(ev(r)))
+			assert.Equal(t, Crashed, r.leaf())
+		})
+	}
 }
