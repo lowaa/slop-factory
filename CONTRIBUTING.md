@@ -6,6 +6,12 @@ green local run (the touched suites' `test.sh` and `quality.sh`, and
 `dev-tools/lint/lint.sh --changed`) is a green CI run.
 Most need Docker.
 
+A pull request runs only the jobs of the projects it affects, and what
+depends on them: `dev-tools/ci/affected.sh` prints which (run it on your
+branch to see), and a change to what they share (`.github/`, `go.work`, the
+root `package.json` and lockfile, `dev-tools/`, `bats/`) runs everything.
+`ci-ok` is the check that sums the run up.
+
 slop-haus is defunct, replaced by slop-bot: CI no longer runs its suites
 (server, frontend, api-client, supervisor, token, e2e, harness-e2e,
 deployment examples) or publishes its images on each push to main. Their

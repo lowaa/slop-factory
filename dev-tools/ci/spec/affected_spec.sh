@@ -1,0 +1,517 @@
+# shellcheck shell=bash
+
+Describe 'affected.sh'
+  BeforeEach 'scratch_setup'
+  AfterEach 'scratch_cleanup'
+
+  Describe 'Go dependencies'
+    It 'selects a library and its dependants, transitively'
+      change lib-a/a.go
+      When run affected lib-a lib-b app web/ui own
+      The status should be success
+      The output should eq 'lib-a
+lib-b
+app'
+    End
+
+    It 'does not select the library when its dependant changes'
+      change lib-b/b.go
+      When run affected lib-a lib-b app
+      The output should eq 'lib-b
+app'
+    End
+
+    It 'selects just an app that nothing depends on'
+      change app/main.go
+      When run affected lib-a lib-b app
+      The output should eq 'app'
+    End
+
+    It 'follows a module file change like any other'
+      change lib-a/go.mod
+      When run affected lib-b app solo
+      The output should eq 'lib-b
+app'
+    End
+  End
+
+  Describe 'npm workspaces'
+    It 'selects the workspaces that depend on a changed one'
+      change web/kit/index.ts
+      When run affected web/ui web/kit lib-a
+      The output should eq 'web/ui
+web/kit'
+    End
+
+    It 'does not select what a changed workspace depends on'
+      change web/ui/index.ts
+      When run affected web/ui web/kit
+      The output should eq 'web/ui'
+    End
+
+    Describe
+      Parameters
+        package.json
+        package-lock.json
+      End
+      It "runs everything when the root $1 changes"
+        change "$1"
+        When run affected lib-a web/kit
+        The output should eq 'lib-a
+web/kit'
+        The stderr should include "$1 is shared"
+      End
+    End
+  End
+
+  Describe 'shared paths'
+    Describe
+      Parameters
+        .github/workflows/ci.yml
+        .github/actions/setup/action.yml
+        go.work
+        go.work.sum
+        bats/lint.bats
+        dev-tools/lint/go.sh
+        dev-tools/anything/deep/file.txt
+        stylelint.config.mjs
+        .gitignore
+      End
+      It "runs everything when $1 changes"
+        change "$1"
+        When run affected lib-a solo
+        The output should eq 'lib-a
+solo'
+        The stderr should include "$1 is shared: everything"
+      End
+    End
+
+    Describe
+      Parameters
+        README.md
+        LICENSE
+        CHANGELOG.md
+      End
+      It "selects nothing when the root $1 changes"
+        change "$1"
+        When run affected lib-a solo web/ui
+        The output should eq ''
+      End
+    End
+
+    # joined: the affected projects on one line, for Parameters.
+    joined() { affected "$@" | paste -sd, -; }
+    Describe
+      Parameters
+        app/README.md app
+        app/docs/guide.md app
+        lib-a/NOTES.md lib-a,lib-b,app
+      End
+      It "treats $1 as part of its project, because tests read Markdown"
+        change "$1"
+        When run joined lib-a lib-b app solo
+        The output should eq "$2"
+      End
+    End
+  End
+
+  Describe 'Dockerfile COPY dependencies'
+    It 'selects the project that copies a root path in'
+      change shared-data/cases.json
+      When run affected lib-a app own solo
+      The output should eq 'app'
+    End
+
+    It 'does not make a project built from its own directory depend on everything'
+      change lib-a/a.go
+      When run affected own
+      The output should eq ''
+    End
+
+    It 'still selects that project for its own files'
+      change own/main.txt
+      When run affected own app
+      The output should eq 'own'
+    End
+  End
+
+  Describe 'script ../ references'
+    It 'selects the project whose test.sh reads a file outside it'
+      change fixtures/thing.json
+      When run affected lib-a solo app
+      The output should eq 'solo'
+    End
+  End
+
+  Describe 'repo-wide suites'
+    It 'selects dev-tools when a project test.sh changes'
+      change lib-a/test.sh
+      When run affected dev-tools lib-a solo
+      The output should eq 'dev-tools
+lib-a'
+    End
+
+    It 'selects dev-tools when a Python file changes'
+      change solo/tool.py
+      When run affected dev-tools
+      The output should eq 'dev-tools'
+    End
+
+    It 'does not select dev-tools for an unrelated change'
+      change lib-a/a.go
+      When run affected dev-tools
+      The output should eq ''
+    End
+  End
+
+  Describe 'renames'
+    It 'counts both sides of a move between projects'
+      rename app/main.go solo/main.go
+      When run affected app solo lib-b web/ui
+      The output should eq 'app
+solo'
+    End
+  End
+
+  Describe 'output'
+    It 'prints a JSON array with --json'
+      change lib-a/a.go
+      When run affected --json lib-a lib-b app solo
+      The output should eq '["lib-a","lib-b","app"]'
+    End
+
+    It 'prints [] when nothing is affected'
+      change README.md
+      When run affected --json lib-a
+      The output should eq '[]'
+    End
+
+    It 'prints nothing without --json when nothing is affected'
+      change README.md
+      When run affected lib-a
+      The output should eq ''
+    End
+
+    It 'considers only the projects it is given'
+      change lib-a/a.go
+      When run affected --json lib-b
+      The output should eq '["lib-b"]'
+    End
+
+    It 'prints exactly the given projects when everything runs'
+      change go.work
+      When run affected --json solo lib-a
+      The output should eq '["solo","lib-a"]'
+      The stderr should include 'shared'
+    End
+
+    It 'strips a trailing slash from a project'
+      change lib-a/a.go
+      When run affected --json lib-a/
+      The output should eq '["lib-a"]'
+    End
+  End
+
+  Describe 'without projects'
+    It 'picks from the go.work modules, npm workspaces and projects.txt'
+      change lib-a/a.go web/kit/index.ts own/main.txt solo/main.txt
+      When run affected
+      The output should eq 'app
+lib-a
+lib-b
+own
+solo
+web/kit
+web/ui'
+    End
+
+    It 'prints every known project when everything runs'
+      change go.work
+      When run affected
+      The output should eq 'app
+dev-tools
+dev-tools/quality
+lib-a
+lib-b
+own
+solo
+web/kit
+web/ui'
+      The stderr should include 'shared'
+    End
+  End
+
+  Describe '--codeql'
+    It 'gives go for a Go-only change'
+      change lib-a/a.go
+      When run affected --codeql
+      The output should eq '["go"]'
+    End
+
+    It 'gives go for a module file change'
+      change lib-a/go.mod
+      When run affected --codeql
+      The output should eq '["go"]'
+    End
+
+    It 'gives javascript-typescript for a TypeScript-only change'
+      change web/kit/index.ts
+      When run affected --codeql
+      The output should eq '["javascript-typescript"]'
+    End
+
+    It 'gives both for a mixed change'
+      change lib-a/a.go web/kit/index.ts
+      When run affected --codeql
+      The output should eq '["go","javascript-typescript"]'
+    End
+
+    It 'gives [] for a Markdown-only change'
+      change app/docs/guide.md
+      When run affected --codeql
+      The output should eq '[]'
+    End
+
+    It 'gives both when everything runs'
+      change go.work
+      When run affected --codeql
+      The output should eq '["go","javascript-typescript"]'
+      The stderr should include 'shared'
+    End
+
+    It 'is not a pull request run when asked on a push'
+      change app/docs/guide.md
+      When run with_event push --codeql
+      The output should eq '["go","javascript-typescript"]'
+      The stderr should include 'push'
+    End
+  End
+
+  Describe 'running everything when in doubt'
+    Describe
+      Parameters
+        push
+        workflow_dispatch
+        schedule
+      End
+      It "runs everything for a $1 event"
+        change README.md
+        When run with_event "$1" --json lib-a solo
+        The output should eq '["lib-a","solo"]'
+        The stderr should include "a $1 run, not a pull request's: everything"
+      End
+    End
+
+    It 'does not for a pull_request event'
+      change README.md
+      When run with_event pull_request --json lib-a solo
+      The output should eq '[]'
+    End
+
+    It 'runs everything for an unknown base'
+      change lib-a/a.go
+      When run affected --base=0000000000000000000000000000000000000000 --json lib-a solo
+      The output should eq '["lib-a","solo"]'
+      The stderr should include 'no base to compare with: everything'
+    End
+
+    It 'runs everything with no base and no main to find a merge-base with'
+      change README.md
+      When run "${AFFECTED_SH}" --json lib-a solo
+      The output should eq '["lib-a","solo"]'
+      The stderr should include 'no base to compare with: everything'
+    End
+
+    It 'uses the merge-base with main when there is a main'
+      git -C "${REPO}" branch main "${BASE}"
+      change lib-a/a.go
+      When run "${AFFECTED_SH}" --json lib-a solo
+      The output should eq '["lib-a"]'
+    End
+
+    It 'runs everything for an empty diff'
+      When run affected --base=HEAD --json lib-a solo
+      The output should eq '["lib-a","solo"]'
+      The stderr should include 'no changed files: everything'
+    End
+
+    It 'runs everything when a go.work module has no go.mod'
+      remove lib-a/go.mod
+      When run affected --json lib-a solo
+      The output should eq '["lib-a","solo"]'
+      The stderr should include 'everything'
+    End
+
+    It 'runs everything when a package.json is malformed'
+      write_file web/ui/package.json '{not json'
+      git_in "${REPO}" add -A
+      git_in "${REPO}" commit -q -m broken
+      When run affected --json lib-a solo
+      The output should eq '["lib-a","solo"]'
+      The stderr should include 'failed'
+    End
+  End
+
+  Describe '--merge'
+    # merge_pr: a branch changing lib-a, merged --no-ff onto a trunk that
+    # moved on (solo) since the branch point, as GitHub's merge ref is.
+    merge_pr() {
+      git_in "${REPO}" switch -q -c feature
+      change lib-a/a.go
+      git_in "${REPO}" switch -q trunk
+      change solo/main.txt
+      git_in "${REPO}" merge -q --no-ff -m merge feature
+    }
+
+    It 'compares a merge commit with its first parent'
+      merge_pr
+      When run "${AFFECTED_SH}" --merge --json lib-a lib-b app solo
+      The output should eq '["lib-a","lib-b","app"]'
+    End
+
+    It 'ignores what landed on the base after the branch point'
+      merge_pr
+      When run "${AFFECTED_SH}" --merge --json solo
+      The output should eq '[]'
+    End
+
+    It 'works with --codeql'
+      merge_pr
+      When run "${AFFECTED_SH}" --merge --codeql
+      The output should eq '["go"]'
+    End
+
+    It 'runs everything when HEAD is not a merge'
+      change lib-a/a.go
+      When run "${AFFECTED_SH}" --merge --json lib-a solo
+      The output should eq '["lib-a","solo"]'
+      The stderr should include 'is not a merge: everything'
+    End
+  End
+
+  Describe 'usage'
+    It 'exits 2 for an unknown flag'
+      When run affected --bogus
+      The status should eq 2
+      The stderr should include 'usage:'
+    End
+
+    Describe
+      Parameters
+        'a b'
+        'a"b'
+        'a;b'
+      End
+      It "exits 2 for the project name $1"
+        When run affected "$1"
+        The status should eq 2
+        The stderr should include 'usage:'
+      End
+    End
+
+    It 'exits 2 for an empty --base'
+      When run affected --base=
+      The status should eq 2
+      The stderr should include 'usage:'
+    End
+
+    It "exits 2 for --base=MERGE, which is --merge's marker"
+      When run affected --base=MERGE
+      The status should eq 2
+      The stderr should include 'usage:'
+    End
+
+    It 'exits 2 when --codeql is given projects'
+      When run affected --codeql lib-a
+      The status should eq 2
+      The stderr should include 'usage:'
+    End
+  End
+End
+
+# The real repo's dependency graph, in a local clone so a change can be
+# committed to it.
+Describe 'the real repo'
+  clone_setup() {
+    CLONE_DIR="$(mktemp -d)"
+    git clone -q --local "${AFFECTED_REAL_ROOT}" "${CLONE_DIR}/repo"
+  }
+  clone_cleanup() {
+    rm -rf "${CLONE_DIR}"
+  }
+  BeforeAll 'clone_setup'
+  AfterAll 'clone_cleanup'
+
+  # real_affected FILE PROJECT...: the projects a change to FILE affects.
+  real_affected() {
+    local file="$1"
+    shift
+    mkdir -p "$(dirname "${CLONE_DIR}/repo/${file}")"
+    echo change >> "${CLONE_DIR}/repo/${file}"
+    git_in "${CLONE_DIR}/repo" add -A
+    git_in "${CLONE_DIR}/repo" commit -q -m change
+    AFFECTED_ROOT="${CLONE_DIR}/repo" "${AFFECTED_SH}" --base=HEAD~1 "$@"
+  }
+
+  It 'selects the dependants of a changed Go library, not its dependencies'
+    When run real_affected ticketing/spec_probe.txt slop-bot go-db ticketing
+    The status should be success
+    The output should include 'slop-bot'
+    The output should include 'ticketing'
+    The output should not include 'go-db'
+  End
+
+  It 'selects the dependants of a changed npm workspace'
+    When run real_affected js-components/ui/spec_probe.txt js-components slop-bot
+    The status should be success
+    The output should eq 'js-components'
+  End
+
+  # A job gated on a name the changes job never asks about would never run:
+  # the changes job passes PROJECTS: <names> (and the library lists) to
+  # affected.sh, and jobs gate on
+  # contains(fromJSON(needs.changes.outputs.projects), '<name>').
+  Describe 'ci.yml'
+    CI_YML="${AFFECTED_REAL_ROOT}/.github/workflows/ci.yml"
+
+    gated_names() {
+      grep -oE "contains\(fromJSON\(needs\.changes\.outputs\.projects\), '[^']+'\)" "${CI_YML}" |
+      sed -E "s/.*, '([^']+)'\)/\1/" | sort -u
+    }
+    listed_names() { # listed_names VAR: the names the changes job's VAR lists
+      sed -nE "s/^[[:space:]]*$1:[[:space:]]*(.*[^[:space:]])[[:space:]]*\$/\\1/p" "${CI_YML}" | tr ' ' '\n'
+    }
+    bad_names() { # gated names that are no directory or are not in PROJECTS
+      local name
+      local -a listed
+      mapfile -t listed < <(listed_names PROJECTS)
+      [[ -n "$(gated_names)" ]] || echo "no job gated on projects"
+      while read -r name; do
+        [[ -d "${AFFECTED_REAL_ROOT}/${name}" ]] || echo "${name}: not a directory"
+        [[ " ${listed[*]} " == *" ${name} "* ]] || echo "${name}: not in PROJECTS"
+      done < <(gated_names)
+    }
+    bad_libraries() { # library names that are no Go module, or on macOS only
+      local name
+      local -a libs
+      mapfile -t libs < <(listed_names GO_LIBRARIES)
+      ((${#libs[@]})) || echo "no GO_LIBRARIES"
+      while read -r name; do
+        [[ -f "${AFFECTED_REAL_ROOT}/${name}/go.mod" ]] || echo "${name}: not a Go module"
+      done < <(listed_names GO_LIBRARIES)
+      while read -r name; do
+        [[ " ${libs[*]} " == *" ${name} "* ]] || echo "${name}: on macOS but not in GO_LIBRARIES"
+      done < <(listed_names MACOS_GO_LIBRARIES)
+    }
+
+    It 'gates jobs only on projects that exist and that the changes job asks for'
+      When call bad_names
+      The output should eq ''
+    End
+
+    It 'lists only Go modules as libraries, the macOS ones among them'
+      When call bad_libraries
+      The output should eq ''
+    End
+  End
+End
