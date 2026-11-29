@@ -7,7 +7,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/lowaa/slop-factory/go-auth/ratelimit"
+	"github.com/lowaa/go-server-kit/auth/ratelimit"
 
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/config"
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/metrics"

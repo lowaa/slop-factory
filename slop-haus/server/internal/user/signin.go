@@ -9,15 +9,15 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/lowaa/slop-factory/go-auth/auth"
-	goauthn "github.com/lowaa/slop-factory/go-auth/authn"
-	"github.com/lowaa/slop-factory/go-auth/login"
+	"github.com/lowaa/go-server-kit/auth/auth"
+	goauthn "github.com/lowaa/go-server-kit/auth/authn"
+	"github.com/lowaa/go-server-kit/auth/login"
 
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/audit"
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/authn"
 )
 
-// Signing in through a login provider (go-auth/login): a round trip that
+// Signing in through a login provider (go-server-kit/auth/login): a round trip that
 // starts here with a state cookie and a redirect to the provider, and ends
 // at its callback with the identity it vouches for. What that identity is
 // then used for travels in the state, as its intent:
@@ -268,7 +268,7 @@ func (s *Service) completeRoundTrip(ctx context.Context, ap login.AuthProvider, 
 	return res, nil
 }
 
-// identityFrom is the one place go-auth/login's Identity becomes this
+// identityFrom is the one place go-server-kit/auth/login's Identity becomes this
 // package's: everything past the callback deals in Identity.
 func identityFrom(li *login.Identity) *Identity {
 	return &Identity{Provider: li.Provider, Subject: li.Subject, Login: li.Login, DisplayName: li.DisplayName, Email: li.Email}

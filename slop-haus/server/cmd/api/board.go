@@ -11,7 +11,7 @@ import (
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
 	"github.com/google/uuid"
 
-	"github.com/lowaa/slop-factory/go-auth/clientip"
+	"github.com/lowaa/go-server-kit/auth/clientip"
 
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/agent"
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/apiserver"

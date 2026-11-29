@@ -17,7 +17,7 @@ import (
 	"log/slog"
 	"time"
 
-	clock "github.com/lowaa/slop-factory/go-clock"
+	clock "github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex"
 )
 

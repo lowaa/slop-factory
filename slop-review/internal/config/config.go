@@ -14,7 +14,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	llmusage "github.com/lowaa/slop-factory/go-llm-usage"
+	llmusage "github.com/lowaa/go-server-kit/llmusage"
 	"github.com/spf13/pflag"
 	"github.com/spf13/viper"
 

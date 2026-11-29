@@ -5,7 +5,7 @@ package audittest
 import (
 	"log/slog"
 
-	goaudittest "github.com/lowaa/slop-factory/go-auth/audit/audittest"
+	goaudittest "github.com/lowaa/go-server-kit/auth/audit/audittest"
 
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/audit"
 )

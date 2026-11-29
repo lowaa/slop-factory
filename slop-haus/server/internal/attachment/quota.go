@@ -6,7 +6,7 @@ import (
 
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/settings"
 
-	gosettings "github.com/lowaa/slop-factory/go-settings"
+	gosettings "github.com/lowaa/go-server-kit/settings"
 )
 
 // QuotaSetting is the tenant setting holding the attachment quota, in bytes.

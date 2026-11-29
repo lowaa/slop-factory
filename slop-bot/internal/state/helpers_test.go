@@ -12,7 +12,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	clock "github.com/lowaa/slop-factory/go-clock"
+	clock "github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex"
 	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex/sqlitextest"

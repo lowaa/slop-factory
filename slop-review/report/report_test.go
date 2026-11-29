@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
-	llmusage "github.com/lowaa/slop-factory/go-llm-usage"
+	llmusage "github.com/lowaa/go-server-kit/llmusage"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -385,7 +385,7 @@ func TestSessionUsage_IsARecordInGoLLMUsageTerms(t *testing.T) {
 	assert.Nil(t, u.ReportedCostMicros, "a subscription reports no cost")
 }
 
-// The session's usage is held to go-llm-usage's own limits.
+// The session's usage is held to go-server-kit/llmusage's own limits.
 func TestValidate_RejectsEachUsageMalformation(t *testing.T) {
 	cases := map[string]struct {
 		mutate func(s *Session)

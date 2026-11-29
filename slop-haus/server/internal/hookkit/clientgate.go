@@ -7,13 +7,13 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/lowaa/slop-factory/go-auth/clientip"
+	"github.com/lowaa/go-server-kit/auth/clientip"
 )
 
 // Gate wraps a door's handler.
 type Gate func(http.Handler) http.Handler
 
-// AddrLimiter counts requests by key; go-auth/ratelimit.Limiter is one.
+// AddrLimiter counts requests by key; go-server-kit/auth/ratelimit.Limiter is one.
 type AddrLimiter interface {
 	Allow(key string) bool
 }

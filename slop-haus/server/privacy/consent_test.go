@@ -8,15 +8,15 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/lowaa/slop-factory/go-privacy/consent"
-	"github.com/lowaa/slop-factory/go-privacy/consent/consenttest"
-	"github.com/lowaa/slop-factory/go-privacy/legaldocs"
-	"github.com/lowaa/slop-factory/go-privacy/legaldocs/legaldocstest"
+	"github.com/lowaa/go-server-kit/privacy/consent"
+	"github.com/lowaa/go-server-kit/privacy/consent/consenttest"
+	"github.com/lowaa/go-server-kit/privacy/legaldocs"
+	"github.com/lowaa/go-server-kit/privacy/legaldocs/legaldocstest"
 
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/db/dbtest"
 )
 
-// go-privacy's stores run against slop-haus's own migrated tables, so a
+// go-server-kit/privacy's stores run against slop-haus's own migrated tables, so a
 // drift between the consent tables and the SQL the packages run fails here.
 func TestConsentStoreSuiteOnSlopHausTables(t *testing.T) {
 	database := dbtest.WithDB(t)

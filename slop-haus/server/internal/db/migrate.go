@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 
-	"github.com/lowaa/slop-factory/go-db/migrations"
+	"github.com/lowaa/go-server-kit/db/migrations"
 )
 
 // Migrate applies every pending migration in fsys. It runs as the owning

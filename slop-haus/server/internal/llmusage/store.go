@@ -7,7 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
-	usagelib "github.com/lowaa/slop-factory/go-llm-usage"
+	usagelib "github.com/lowaa/go-server-kit/llmusage"
 
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/db"
 )
@@ -17,7 +17,7 @@ import (
 type Store interface {
 	// Upsert stores records as the transcript's full totals, replacing what
 	// was stored for it, attributes it to a ticket from the agent's leases,
-	// and returns what was stored before -- atomically, as go-llm-usage's
+	// and returns what was stored before -- atomically, as go-server-kit/llmusage's
 	// Store contract asks: two reports for one transcript run one after
 	// the other, and each sees what the other stored.
 	Upsert(ctx context.Context, t *Transcript, records []usagelib.Record) (previous []usagelib.Record, attribution *Attribution, err error)

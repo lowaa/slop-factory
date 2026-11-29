@@ -3,9 +3,9 @@
 // way the answer includes a tenant, and the request is scoped to it --
 // every tenant-scoped query downstream runs as that tenant.
 //
-// It is slop-haus's policy over go-auth/authn, which does the work for
+// It is slop-haus's policy over go-server-kit/auth/authn, which does the work for
 // signed-in users and browsers: this package adds agents and admins, the
-// session cookie's name, and tenant scoping, and re-exports go-auth's
+// session cookie's name, and tenant scoping, and re-exports go-server-kit/auth's
 // vocabulary so the rest of slop-haus has one authn to import.
 //
 // Every transport goes through it -- REST, MCP, and the hook endpoints --

@@ -4,8 +4,8 @@ import (
 	"embed"
 	"fmt"
 
-	"github.com/lowaa/slop-factory/go-privacy/inventory"
-	"github.com/lowaa/slop-factory/go-privacy/legaldocs"
+	"github.com/lowaa/go-server-kit/privacy/inventory"
+	"github.com/lowaa/go-server-kit/privacy/legaldocs"
 )
 
 // legalFS holds the legal documents as <kind>/<version>.md. A published

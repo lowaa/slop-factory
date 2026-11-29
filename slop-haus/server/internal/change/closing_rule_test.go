@@ -2,7 +2,7 @@ package change_test
 
 import (
 	"errors"
-	"github.com/lowaa/slop-factory/go-clock"
+	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/jobs"
 	"log/slog"
 	"sync"

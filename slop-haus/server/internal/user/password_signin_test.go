@@ -12,10 +12,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/lowaa/slop-factory/go-auth/auth"
-	"github.com/lowaa/slop-factory/go-auth/clientip"
-	gologin "github.com/lowaa/slop-factory/go-auth/login"
-	"github.com/lowaa/slop-factory/go-auth/ratelimit"
+	"github.com/lowaa/go-server-kit/auth/auth"
+	"github.com/lowaa/go-server-kit/auth/clientip"
+	gologin "github.com/lowaa/go-server-kit/auth/login"
+	"github.com/lowaa/go-server-kit/auth/ratelimit"
 
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/authn"
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/user"

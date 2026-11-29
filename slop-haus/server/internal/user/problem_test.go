@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	goauthn "github.com/lowaa/slop-factory/go-auth/authn"
+	goauthn "github.com/lowaa/go-server-kit/auth/authn"
 
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/user"
 )

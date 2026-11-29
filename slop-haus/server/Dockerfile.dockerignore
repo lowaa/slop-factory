@@ -1,17 +1,12 @@
 **
 
 !artifact-store
-!go-db
-!go-auth
-!go-privacy
-!go-llm-usage
-!go-settings
-!go-clock
-!go-web
 !slop-review/report
 !slop-haus/server
 !slop-haus/testdata
 !slop-haus/contracts
+# go-server-kit's fixtures, copied for the suites that read them.
+!testdata/go-server-kit
 # The credential module's source, which the byte-identity test compares the shipped copies to.
 !slop-haus/token/slop_haus_token.py
 # The supervisor package the server ships (the build stage copies only what

@@ -10,8 +10,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/lowaa/slop-factory/go-auth/login"
-	"github.com/lowaa/slop-factory/go-auth/login/logintest"
+	"github.com/lowaa/go-server-kit/auth/login"
+	"github.com/lowaa/go-server-kit/auth/login/logintest"
 
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/config"
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/db"
@@ -73,7 +73,7 @@ func TestLoginProvidersRefuseANameThatMovesIssuer(t *testing.T) {
 }
 
 // The issuer bindings' SQL against slop-haus's own global_auth_providers
-// table; go-auth tests the rule itself.
+// table; go-server-kit/auth tests the rule itself.
 func TestIssuerBindingsAgainstTheSchema(t *testing.T) {
 	t.Parallel()
 	bindings := login.NewIssuerBindings(dbtest.WithDB(t).Global())

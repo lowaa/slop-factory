@@ -9,7 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
-	llmusage "github.com/lowaa/slop-factory/go-llm-usage"
+	llmusage "github.com/lowaa/go-server-kit/llmusage"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -391,7 +391,7 @@ func TestBuildFailed_RecordsAFallbackThatFailedToo(t *testing.T) {
 }
 
 // A session with usage makes the run v5, and its usage goes out in
-// go-llm-usage's terms; one without (it never started) sends none.
+// go-server-kit/llmusage's terms; one without (it never started) sends none.
 func TestBuild_ASessionsUsageMakesTheRunV5(t *testing.T) {
 	in := fixedInput()
 	cost := int64(1831)

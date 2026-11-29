@@ -6,7 +6,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/lowaa/slop-factory/go-auth/ratelimit"
+	"github.com/lowaa/go-server-kit/auth/ratelimit"
 
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/authn"
 )

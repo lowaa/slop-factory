@@ -1,5 +1,5 @@
 // Package privacy holds slop-haus's data inventory, its consent purposes and
-// its legal documents (go-privacy/README.md, sections 9 and 10).
+// its legal documents (go-server-kit/privacy/README.md, sections 9 and 10).
 //
 // The inventory is documentation and CI input, and it fills the generated
 // sections of the legal documents, which the server renders and publishes at
@@ -14,7 +14,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/lowaa/slop-factory/go-privacy/inventory"
+	"github.com/lowaa/go-server-kit/privacy/inventory"
 )
 
 // The tables section lives in inventory.d, one file per domain, so a feature

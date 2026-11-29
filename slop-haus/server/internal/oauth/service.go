@@ -11,10 +11,10 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/lowaa/slop-factory/go-auth/clientip"
-	"github.com/lowaa/slop-factory/go-auth/ratelimit"
+	"github.com/lowaa/go-server-kit/auth/clientip"
+	"github.com/lowaa/go-server-kit/auth/ratelimit"
 
-	"github.com/lowaa/slop-factory/go-clock"
+	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/audit"
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/authn"
 )

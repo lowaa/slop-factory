@@ -1,8 +1,7 @@
 # Build context is the repo root (see docker-compose-dev.yaml), not this
-# directory: slop-haus/server now depends on github.com/lowaa/slop-factory/go-db and
-# github.com/lowaa/slop-factory/go-auth via go.work (see ../../go.work) for its new auth and
-# multi-tenancy support, not tagged releases, so those modules' source must
-# be present in the build context alongside this module.
+# directory: slop-haus/server depends on artifact-store and slop-review/report
+# via go.work (see ../../go.work), not tagged releases, so those modules'
+# source must be present in the build context alongside this module.
 #
 # base holds only the module manifests. Go modules are deliberately not
 # downloaded into a layer: each go.mod change made a new ~1.6GB one. Compiling
@@ -16,13 +15,6 @@ FROM golang:1.27-bookworm AS base
 WORKDIR /srv
 
 COPY artifact-store/go.mod ./artifact-store/
-COPY go-db/go.mod go-db/go.sum ./go-db/
-COPY go-auth/go.mod go-auth/go.sum ./go-auth/
-COPY go-privacy/go.mod go-privacy/go.sum ./go-privacy/
-COPY go-llm-usage/go.mod go-llm-usage/go.sum ./go-llm-usage/
-COPY go-settings/go.mod go-settings/go.sum ./go-settings/
-COPY go-clock/go.mod go-clock/go.sum ./go-clock/
-COPY go-web/go.mod go-web/go.sum ./go-web/
 COPY slop-review/report/go.mod slop-review/report/go.sum ./slop-review/report/
 COPY slop-haus/server/go.mod slop-haus/server/go.sum* ./slop-haus/server/
 # A workspace scoped to just the modules this build needs, rather than
@@ -32,7 +24,7 @@ COPY slop-haus/server/go.mod slop-haus/server/go.sum* ./slop-haus/server/
 # that isn't there ("cannot load module ... no such file or directory").
 # Generating our own avoids this image breaking every time the real go.work
 # gains an entry unrelated to slop-haus.
-RUN go work init ./artifact-store ./go-clock ./go-db ./go-auth ./go-privacy ./go-llm-usage ./go-settings ./go-web ./slop-review/report ./slop-haus/server
+RUN go work init ./artifact-store ./slop-review/report ./slop-haus/server
 
 # The source, for anything that needs it baked in rather than mounted:
 # the build below, and test.sh's default (fully containerized) mode. A
@@ -42,19 +34,15 @@ RUN go work init ./artifact-store ./go-clock ./go-db ./go-auth ./go-privacy ./go
 FROM base AS source
 
 COPY artifact-store ./artifact-store
-COPY go-db ./go-db
-COPY go-auth ./go-auth
-COPY go-privacy ./go-privacy
-COPY go-llm-usage ./go-llm-usage
-COPY go-settings ./go-settings
-COPY go-clock ./go-clock
-COPY go-web ./go-web
 # The report contract slop-review posts to the server with (internal/reviewreport).
 COPY slop-review/report ./slop-review/report
 COPY slop-haus/server ./slop-haus/server
 COPY slop-haus/testdata ./slop-haus/testdata
 # The shared vocabulary manifests the Go tests hold their constants to.
 COPY slop-haus/contracts ./slop-haus/contracts
+# The copies of go-server-kit's fixtures other suites read, which
+# internal/contracts holds to the module this build resolves.
+COPY testdata/go-server-kit ./testdata/go-server-kit
 COPY slop-haus/token/slop_haus_token.py ./slop-haus/token/
 # Only what `uv run --frozen` needs on a worker machine: the supervisor
 # package the server ships (internal/supervisorpkg), and its test reads this
@@ -89,9 +77,9 @@ COPY package.json package-lock.json ./
 RUN npm ci --workspaces=false --ignore-scripts --no-audit --no-fund
 
 COPY bats ./bats
-# The bash command fixture the pi extension's and usage-report.py's
-# extractors are tested against.
-COPY go-llm-usage/fixtures ./go-llm-usage/fixtures
+# The bash command and label fixtures the pi extension's and
+# usage-report.py's extractors are tested against (go-server-kit's llmusage).
+COPY testdata/go-server-kit/llmusage/fixtures ./testdata/go-server-kit/llmusage/fixtures
 COPY slop-haus/server/internal/workspace ./slop-haus/server/internal/workspace
 # The manifests pi-extension.test.ts holds the extension to.
 COPY slop-haus/contracts ./slop-haus/contracts
@@ -130,9 +118,9 @@ COPY slop-haus/contracts /srv/slop-haus/contracts
 COPY slop-haus/token/slop_haus_token.py /srv/slop-haus/token/
 COPY slop-haus/server/internal/workspace/assets/py/slop_haus_token.py /srv/slop-haus/server/internal/workspace/assets/py/
 # The model names the server prices, which the headless usage test checks the supervisor's reports against.
-COPY go-llm-usage/pricing/aliases.go /srv/go-llm-usage/pricing/
+COPY testdata/go-server-kit/llmusage/pricing/aliases.go /srv/testdata/go-server-kit/llmusage/pricing/
 # The label fixture the usage tests run the supervisor's patterns against.
-COPY go-llm-usage/fixtures/record_labels.json /srv/go-llm-usage/fixtures/
+COPY testdata/go-server-kit/llmusage/fixtures/record_labels.json /srv/testdata/go-server-kit/llmusage/fixtures/
 # Unpinned, pyright-python builds its node env from nodeenv's "latest", which can be a
 # pre-release nodeenv crashes on parsing (ValueError on '0-alpha').
 ENV PYRIGHT_PYTHON_NODE_VERSION=22.23.4

@@ -10,10 +10,10 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/lowaa/slop-factory/go-auth/auth"
-	"github.com/lowaa/slop-factory/go-auth/email"
-	"github.com/lowaa/slop-factory/go-auth/login"
-	"github.com/lowaa/slop-factory/go-auth/ratelimit"
+	"github.com/lowaa/go-server-kit/auth/auth"
+	"github.com/lowaa/go-server-kit/auth/email"
+	"github.com/lowaa/go-server-kit/auth/login"
+	"github.com/lowaa/go-server-kit/auth/ratelimit"
 
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/agent"
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/attachment"

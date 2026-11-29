@@ -7,8 +7,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/lowaa/slop-factory/go-privacy/legaldocs"
-	"github.com/lowaa/slop-factory/go-privacy/legaldocs/legaldocstest"
+	"github.com/lowaa/go-server-kit/privacy/legaldocs"
+	"github.com/lowaa/go-server-kit/privacy/legaldocs/legaldocstest"
 
 	"github.com/lowaa/slop-factory/slop-haus/server/privacy"
 )
@@ -24,7 +24,7 @@ func loadVersions(t *testing.T) []*legaldocs.Version {
 	return versions
 }
 
-// A published version is immutable (go-privacy/README.md, section 10), and
+// A published version is immutable (go-server-kit/privacy/README.md, section 10), and
 // this is that check without a database, so an edit fails the PR rather than
 // a deploy. Every version's source is locked, and the rendered text of the
 // version in force: see legaldocs.Lock for why an older version's render is

@@ -12,13 +12,6 @@ use (
 	./artifact-store
 	./dev-tools/mutation
 	./dev-tools/quality
-	./go-auth
-	./go-clock
-	./go-db
-	./go-llm-usage
-	./go-privacy
-	./go-settings
-	./go-web
 	./slop-bot
 	./slop-haus/server
 	./slop-review

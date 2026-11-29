@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/lowaa/slop-factory/go-clock"
+	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/change"
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/codehost"
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/landing"

@@ -1,4 +1,4 @@
-// Package logging is the api's wiring of go-privacy/otellog: text to stderr
+// Package logging is the api's wiring of go-server-kit/privacy/otellog: text to stderr
 // always, and -- when an OTLP endpoint is configured -- the same records
 // exported to the collector that routes them by tier to VictoriaLogs.
 package logging
@@ -7,7 +7,7 @@ import (
 	"io"
 	"log/slog"
 
-	"github.com/lowaa/slop-factory/go-privacy/otellog"
+	"github.com/lowaa/go-server-kit/privacy/otellog"
 )
 
 // ServiceName is the service.name every exported record carries, the field

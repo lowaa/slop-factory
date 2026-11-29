@@ -16,7 +16,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/lowaa/slop-factory/go-auth/authn/authntest"
+	"github.com/lowaa/go-server-kit/auth/authn/authntest"
 
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/agent"
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/audit"

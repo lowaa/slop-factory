@@ -11,10 +11,10 @@ from contextlib import redirect_stderr, redirect_stdout
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.path.join(HERE, "usage-report.py")
-# go-llm-usage's shared bash fixture, which every client's extractor runs.
-BASH_FIXTURE = os.path.join(HERE, *[".."] * 6, "go-llm-usage", "fixtures", "bash_commands.json")
+# go-server-kit/llmusage's shared bash fixture, which every client's extractor runs.
+BASH_FIXTURE = os.path.join(HERE, *[".."] * 6, "testdata", "go-server-kit", "llmusage", "fixtures", "bash_commands.json")
 # ... and the one for the label fields the server refuses a whole report over.
-LABELS_FIXTURE = os.path.join(HERE, *[".."] * 6, "go-llm-usage", "fixtures", "record_labels.json")
+LABELS_FIXTURE = os.path.join(HERE, *[".."] * 6, "testdata", "go-server-kit", "llmusage", "fixtures", "record_labels.json")
 
 # No cached bytecode: a .pyc beside the script is trusted on its source's
 # mtime and size, so an edit undone within the same second -- a negative
@@ -411,7 +411,7 @@ class ExtractCommandsTest(unittest.TestCase):
                     self.assertRegex(command, r"^[a-z0-9._-]{1,32}( [a-z0-9._-]{1,32})?$")
 
     # The extractor's own copy of the allowlist must be the fixture's (and
-    # go-llm-usage's, which its Go test checks against the fixture).
+    # go-server-kit/llmusage's, which its Go test checks against the fixture).
     def test_it_knows_the_fixtures_subcommand_programs(self):
         self.assertEqual(
             {p: v["value_options"] for p, v in self.fixture["subcommand_programs"].items()},
@@ -451,7 +451,7 @@ class RecordLabelsTest(unittest.TestCase):
     def test_tool_pattern_matches_the_servers(self):
         self.check("tool", usage_report.TOOL)
 
-    # Not in the fixture: these only name the report (go-llm-usage's transcriptKeyPattern).
+    # Not in the fixture: these only name the report (go-server-kit/llmusage's transcriptKeyPattern).
     def test_ids_refuse_a_trailing_newline(self):
         for pattern in (usage_report.SESSION_ID, usage_report.AGENT_ID):
             self.assertIsNotNone(pattern.match("abc-1"))

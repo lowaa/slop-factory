@@ -3,7 +3,7 @@
 // working, and counts it in the shared llm_* metrics.
 //
 // The record format, validation, pricing, the delta between two reports
-// and the metrics come from go-llm-usage, whose Service runs the ingest;
+// and the metrics come from go-server-kit/llmusage, whose Service runs the ingest;
 // this package implements its Store over slop-haus's tables and adds what
 // is slop-haus's own: the agent, the session, and the ticket.
 //
@@ -20,10 +20,10 @@ import (
 
 	"github.com/google/uuid"
 
-	usagelib "github.com/lowaa/slop-factory/go-llm-usage"
+	usagelib "github.com/lowaa/go-server-kit/llmusage"
 )
 
-// Limits on one report, tighter than go-llm-usage's own: a harness reports
+// Limits on one report, tighter than go-server-kit/llmusage's own: a harness reports
 // a handful of models per transcript and a few dozen distinct tools.
 const (
 	MaxRecordsPerReport = 32
@@ -120,7 +120,7 @@ var (
 	scopeHintPattern = regexp.MustCompile(`^(main|subagent:[A-Za-z0-9._-]{1,64})$`)
 )
 
-// validate checks what go-llm-usage's Service does not: the transcript's
+// validate checks what go-server-kit/llmusage's Service does not: the transcript's
 // own fields, that every record is from the harness the report names, and
 // this package's tighter limits. The Service validates the key and each
 // record after this.

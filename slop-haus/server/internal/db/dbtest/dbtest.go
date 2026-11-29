@@ -26,7 +26,7 @@ import (
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/wait"
 
-	gdbtest "github.com/lowaa/slop-factory/go-db/dbtest"
+	gdbtest "github.com/lowaa/go-server-kit/db/dbtest"
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/db"
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/harness"
 )
@@ -59,7 +59,7 @@ var (
 
 // Main is the TestMain entry point: start the container, create and migrate
 // the template database, run the package's tests, then tear it all down.
-// The container, template and clones are go-db's dbtest; this adds slop-haus's
+// The container, template and clones are go-server-kit/db's dbtest; this adds slop-haus's
 // schema setup, container tuning and failure diagnosis.
 //
 // The migration source is a parameter rather than baked in, so this harness

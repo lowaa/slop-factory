@@ -13,8 +13,8 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
 
-	"github.com/lowaa/slop-factory/go-privacy/consent"
-	"github.com/lowaa/slop-factory/go-privacy/legaldocs"
+	"github.com/lowaa/go-server-kit/privacy/consent"
+	"github.com/lowaa/go-server-kit/privacy/legaldocs"
 
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/agent"
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/agentmsg"
@@ -168,7 +168,7 @@ func RegisterAll(api huma.API, deps Deps) {
 	wireschema.ExactResponses(api.OpenAPI())
 }
 
-// registerPrivacy mounts go-privacy's consent and legal document routes.
+// registerPrivacy mounts go-server-kit/privacy's consent and legal document routes.
 // Consent is for anyone, signed in or not, and uses the signed-in user when
 // there is one (OptionalUser, which also refuses a write made on a rejected
 // credential rather than recording it as the anonymous visitor's). The

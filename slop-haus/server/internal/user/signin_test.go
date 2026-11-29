@@ -16,9 +16,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/lowaa/slop-factory/go-auth/auth"
-	gologin "github.com/lowaa/slop-factory/go-auth/login"
-	"github.com/lowaa/slop-factory/go-auth/login/logintest"
+	"github.com/lowaa/go-server-kit/auth/auth"
+	gologin "github.com/lowaa/go-server-kit/auth/login"
+	"github.com/lowaa/go-server-kit/auth/login/logintest"
 
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/audit"
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/authn"
@@ -26,7 +26,7 @@ import (
 )
 
 // providerEnv is the board with both kinds of login provider configured:
-// GitHub (a fake of its API) and an OIDC issuer (go-auth's fake IdP).
+// GitHub (a fake of its API) and an OIDC issuer (go-server-kit/auth's fake IdP).
 type providerEnv struct {
 	mux *http.ServeMux
 	f   *fixture

@@ -62,7 +62,7 @@ func (s *Service) usableMethods() *UsableMethods {
 
 // checkPassword is the password policy, for the paths whose request schema
 // doesn't already enforce it: long enough to resist guessing, and within
-// bcrypt's limit, which counts bytes -- go-auth refuses rather than
+// bcrypt's limit, which counts bytes -- go-server-kit/auth refuses rather than
 // truncate, and so does this, with a message that says why.
 func checkPassword(password string) error {
 	if utf8.RuneCountInString(password) < MinPasswordLength {

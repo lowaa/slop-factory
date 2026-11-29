@@ -11,9 +11,9 @@ import (
 	"net/netip"
 	"time"
 
-	"github.com/lowaa/slop-factory/go-auth/clientip"
-	"github.com/lowaa/slop-factory/go-auth/ratelimit"
-	"github.com/lowaa/slop-factory/go-web/server"
+	"github.com/lowaa/go-server-kit/auth/clientip"
+	"github.com/lowaa/go-server-kit/auth/ratelimit"
+	"github.com/lowaa/go-server-kit/web/server"
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/change"
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/codehost/githubapp"
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/config"
