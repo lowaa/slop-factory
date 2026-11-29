@@ -139,6 +139,9 @@ type Session struct {
 	Resumed bool
 	// TUI says the fake runs in TUI mode, as an attach hands it over.
 	TUI bool
+	// exit is the fake's RepExiting, if it sent one. readReports sets it
+	// before closing acks and reports, so it is read once either is closed.
+	exit *Report
 }
 
 func (s *Session) readReports(started chan<- *Session, closed <-chan struct{}) {
@@ -163,6 +166,10 @@ func (s *Session) readReports(started chan<- *Session, closed <-chan struct{}) {
 			}
 			continue
 		}
+		if r.Rep == RepExiting {
+			s.exit = &r
+			continue
+		}
 		to := s.reports
 		if r.Rep == RepAck || r.Rep == RepRan {
 			to = s.acks
@@ -181,13 +188,13 @@ func (s *Session) Do(ctx context.Context, c Command) (*Report, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.enc.Encode(c); err != nil {
-		return nil, err
+		return nil, s.gone(ctx, err)
 	}
 	var r Report
 	select {
 	case got, ok := <-s.acks:
 		if !ok {
-			return nil, fmt.Errorf("fake: session ended waiting for %s's ack", c.Cmd)
+			return nil, s.why(fmt.Errorf("fake: session ended waiting for %s's ack", c.Cmd))
 		}
 		r = got
 	case <-ctx.Done():
@@ -207,7 +214,7 @@ func (s *Session) Await(ctx context.Context, rep string) (*Report, error) {
 		select {
 		case r, ok := <-s.reports:
 			if !ok {
-				return nil, fmt.Errorf("fake: session ended waiting for %s", rep)
+				return nil, s.why(fmt.Errorf("fake: session ended waiting for %s", rep))
 			}
 			if r.Rep == rep {
 				return &r, nil
@@ -224,7 +231,7 @@ func (s *Session) Expect(ctx context.Context, rep string) (*Report, error) {
 	select {
 	case r, ok := <-s.reports:
 		if !ok {
-			return nil, fmt.Errorf("fake: session ended waiting for %s", rep)
+			return nil, s.why(fmt.Errorf("fake: session ended waiting for %s", rep))
 		}
 		if r.Rep != rep {
 			return &r, fmt.Errorf("fake: got report %q (%+v), want %q", r.Rep, r, rep)
@@ -233,4 +240,27 @@ func (s *Session) Expect(ctx context.Context, rep string) (*Report, error) {
 	case <-ctx.Done():
 		return nil, fmt.Errorf("fake: waiting for %s: %w", rep, ctx.Err())
 	}
+}
+
+// gone is a failed send's err with why the fake exited: the connection is
+// down, so its reports end soon, and with them the wait for its last word.
+func (s *Session) gone(ctx context.Context, err error) error {
+	for {
+		select {
+		case _, ok := <-s.acks:
+			if !ok {
+				return s.why(err)
+			}
+		case <-ctx.Done():
+			return err
+		}
+	}
+}
+
+// why is err with why the fake exited, once its reports have ended.
+func (s *Session) why(err error) error {
+	if s.exit == nil {
+		return fmt.Errorf("%w (the fake said nothing as it exited: a signal or a crash, or a mode that doesn't say)", err)
+	}
+	return fmt.Errorf("%w (the fake exited %d: %s)", err, s.exit.Code, s.exit.Text)
 }

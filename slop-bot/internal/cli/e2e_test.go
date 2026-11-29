@@ -77,6 +77,9 @@ type e2e struct {
 	transcripts string
 	// timeout bounds each step; 0 is 20s, for a fake.
 	timeout time.Duration
+	// terms are the attach terminals the test opened, which a failed step
+	// shows: the TUI it scripts runs in one of them.
+	terms []*terminal
 }
 
 func newE2E(t *testing.T) *e2e {
@@ -136,7 +139,7 @@ func (e *e2e) agent(s *fake.Session, args ...string) *fake.Report {
 	e.t.Helper()
 	argv := append([]string{"/usr/bin/env", fakeReexec + "=", cliReexec + "=1", e.self}, args...)
 	r, err := s.Do(e.ctx(), fake.Command{Cmd: fake.CmdRun, Argv: argv})
-	require.NoError(e.t, err)
+	require.NoError(e.t, err, e.terminals())
 	require.Equal(e.t, 0, r.Code, "slop-bot %v: %s%s", args, r.Stdout, r.Stderr)
 	return r
 }
@@ -144,7 +147,16 @@ func (e *e2e) agent(s *fake.Session, args ...string) *fake.Report {
 func (e *e2e) do(s *fake.Session, cmd string) {
 	e.t.Helper()
 	_, err := s.Do(e.ctx(), fake.Command{Cmd: cmd})
-	require.NoError(e.t, err)
+	require.NoError(e.t, err, e.terminals())
+}
+
+// terminals is the state of each attach terminal, for a failure message.
+func (e *e2e) terminals() string {
+	states := make([]string, len(e.terms))
+	for i, term := range e.terms {
+		states[i] = term.state()
+	}
+	return strings.Join(states, "\n\n")
 }
 
 // client talks to e's daemon as the user.
