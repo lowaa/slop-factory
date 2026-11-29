@@ -20,6 +20,9 @@ type (
 type AttachDone struct {
 	Join     bool
 	Released bool
+	// Token is the rotated token the TUI's command carries; empty for a
+	// join (the session keeps the agent's) and a release.
+	Token string
 }
 
 // do names an action over any event.
@@ -91,6 +94,9 @@ func emitRecover(c *agentCtx, o out) {
 
 // emitDeliver asks for a delivery to the running conversation.
 func emitDeliver(c *agentCtx, o out) { o.Emit(Deliver{Gen: genOrNone(c, GenConv)}) }
+
+// emitSteer asks for a steer into the running conversation's turn.
+func emitSteer(c *agentCtx, o out) { o.Emit(Steer{Gen: genOrNone(c, GenConv)}) }
 
 // genOrNone is name's current generation, or 0, which is never issued.
 func genOrNone(c *agentCtx, name GenName) int {
@@ -178,7 +184,7 @@ var (
 		o.Emit(Requeue{})
 	})
 	interrupt    = emit("interrupt", Interrupt{})
-	steer        = emit("steer", Steer{})
+	steer        = do("steer", func(c *agentCtx, _ Event, o out) { emitSteer(c, o) })
 	deliver      = do("deliver", func(c *agentCtx, _ Event, o out) { emitDeliver(c, o) })
 	queueForSlot = emit("queue for a slot", QueueForSlot{})
 
@@ -269,22 +275,28 @@ var (
 
 	resume = doOn("resume the conversation", func(c *agentCtx, ev Resume, o out) {
 		c.Resuming, c.Recovering = true, false
-		o.Emit(ResumeConv{Gen: c.Gens.Arm(GenConv), Note: ev.Note})
+		o.Emit(ResumeConv{Gen: c.Gens.Arm(GenConv), Note: ev.Note, Adopt: true})
 	})
 
 	resumedLive = do("resumed", func(c *agentCtx, ev Event, o out) {
 		c.Resuming = false
-		if e, ok := ev.(Resumed); ok && e.Adopted {
-			c.Adopted = true
+		// The new conversation's session is its own: a person may be in it
+		// only if it was taken back as it ran, and nobody joined it yet.
+		if e, ok := ev.(Resumed); ok {
+			c.Adopted, c.Joined, c.SessionGone = e.Adopted, false, false
 		}
 		record(o, api.EventResumed)
 		emitDeliver(c, o)
 	})
 
-	resumedHandBack = do("resumed for the hand-back", func(c *agentCtx, _ Event, o out) {
+	resumedHandBack = do("resumed for the hand-back", func(c *agentCtx, ev Event, o out) {
 		c.Resuming = false
-		c.HoldsSlot, c.Holder, c.Joined, c.SessionGone = true, "", false, false
-		record(o, api.EventHandedBack)
+		c.HoldsSlot, c.Holder, c.Joined, c.Adopted, c.SessionGone = true, "", false, false, false
+		was := ""
+		if e, ok := ev.(Resumed); ok {
+			was = e.ConversationWas
+		}
+		o.Emit(Record{Type: api.EventHandedBack, Outcome: OutcomeResumed, ConversationWas: was})
 		o.Emit(Notify{Notice: NoticeHandBack})
 		emitDeliver(c, o)
 		answer(c, o, &c.Pending.HandBack, OutcomeResumed, nil)
@@ -390,7 +402,7 @@ var (
 // The attach's actions.
 var (
 	attachJoin = doOn("join", func(c *agentCtx, ev Attach, o out) {
-		c.Holder, c.Joined, c.SessionGone = ev.Holder, true, false
+		c.Holder, c.Joined, c.SessionGone, c.Lease = ev.Holder, true, false, ev.LeaseTaken
 		o.Emit(Dequeue{})
 		record(o, api.EventAttaching)
 		if ev.Now {
@@ -414,6 +426,9 @@ var (
 
 	attachRefuse = doOn("refuse", func(c *agentCtx, ev Attach, o out) {
 		v := classifyAttach(c, ev, o)
+		if ev.LeaseTaken {
+			o.Emit(ReleaseLease{Holder: ev.Holder})
+		}
 		reply(o, ev.Call, nil, attachRefusal[v])
 		if v == attachParked {
 			o.Emit(QueueForSlot{})
@@ -429,7 +444,7 @@ var (
 	handOver = do("take the lease", func(c *agentCtx, _ Event, o out) {
 		gen, _ := c.Gens.Gen(GenAttach)
 		c.HandingOver, c.Lease = true, true
-		o.Emit(HandOver{Gen: gen, Holder: c.Holder})
+		o.Emit(HandOver{Gen: gen, Holder: c.Holder, Rotate: !c.NoResume})
 	})
 
 	dropAttach = do("drop the attach", func(c *agentCtx, _ Event, _ out) { endAttach(c) })
@@ -448,8 +463,8 @@ var (
 		releaseLease(c, o, c.Holder)
 	})
 
-	handedOver = do("answer the attach", func(c *agentCtx, _ Event, o out) {
-		answer(c, o, &c.Pending.Attach, AttachDone{Released: c.NoResume}, nil)
+	handedOver = doOn("answer the attach", func(c *agentCtx, ev HandOverReady, o out) {
+		answer(c, o, &c.Pending.Attach, AttachDone{Released: c.NoResume, Token: ev.Token}, nil)
 		endAttach(c)
 	})
 
@@ -467,7 +482,9 @@ var (
 		case handBackStopping:
 			reply(o, ev.Call, nil, ErrStopping)
 			return
-		case handBackNotYours:
+		case handBackNotYours, handBackNotAttached:
+			// A live agent nobody attached: the caller's lease is gone, or
+			// never was.
 			reply(o, ev.Call, nil, ErrNotAttached)
 			return
 		}
@@ -502,7 +519,7 @@ var (
 		record(o, api.EventHandedBack)
 		o.Emit(Notify{Notice: NoticeHandBack})
 		if inTurn {
-			o.Emit(Steer{})
+			emitSteer(c, o)
 		} else {
 			emitDeliver(c, o)
 		}
@@ -571,6 +588,6 @@ var (
 	unpark = do("resume the conversation", func(c *agentCtx, _ Event, o out) {
 		o.Emit(MarkParked{Parked: false})
 		c.Resuming = true
-		o.Emit(ResumeConv{Gen: c.Gens.Arm(GenConv)})
+		o.Emit(ResumeConv{Gen: c.Gens.Arm(GenConv), Adopt: true})
 	})
 )

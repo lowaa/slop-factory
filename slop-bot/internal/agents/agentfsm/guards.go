@@ -192,7 +192,8 @@ func classifyAttach(c *agentCtx, ev Attach, in view) attachVerdict {
 		return attachFinishing
 	case in.Is(Draining):
 		return attachStopping
-	case in.Is(Ending) || !convUp(c):
+	// No conversation runs yet if one is being resumed.
+	case in.Is(Ending) || !convUp(c) || c.Resuming:
 		return attachNotLive
 	}
 	return classifyPlan(c, ev)
@@ -241,6 +242,7 @@ type handBackVerdict int
 
 const (
 	handBackNotAttached handBackVerdict = iota + 1
+	handBackGone
 	handBackNotYours
 	handBackStopping
 	handBackEnded
@@ -251,11 +253,30 @@ const (
 )
 
 func classifyHandBack(c *agentCtx, ev HandBack, in view) handBackVerdict {
+	if v := refuseHandBack(c, ev, in); v != 0 {
+		return v
+	}
+	switch {
+	case c.Decl == DeclDone:
+		return verdictFinish
+	case !c.Joined || c.SessionGone || ev.SessionGone || !convUp(c):
+		return handBackResume
+	case in.Is(Turning):
+		return handBackRejoinTurn
+	}
+	return handBackRejoin
+}
+
+// refuseHandBack is why a hand-back is refused, or 0 when it isn't.
+func refuseHandBack(c *agentCtx, ev HandBack, in view) handBackVerdict {
 	switch {
 	case !in.Is(Attached) && c.HandingOver && !ev.Raised:
+		// During the hand-over's lease taking: the attach isn't done.
 		return handBackNotYours
-	case !in.Is(Attached):
+	case !in.Is(Attached) && in.Is(Live) && !in.Is(Ending):
 		return handBackNotAttached
+	case !in.Is(Attached):
+		return handBackGone
 	// Another holder's (a sweep that read a lease since taken by someone
 	// else), or a second while the first's resume is under way: neither is
 	// the caller's to end, and the second's caller would wait on the
@@ -266,14 +287,8 @@ func classifyHandBack(c *agentCtx, ev HandBack, in view) handBackVerdict {
 		return handBackStopping
 	case !in.Is(LifeLive):
 		return handBackEnded
-	case c.Decl == DeclDone:
-		return verdictFinish
-	case !c.Joined || c.SessionGone || ev.SessionGone || !convUp(c):
-		return handBackResume
-	case in.Is(Turning):
-		return handBackRejoinTurn
 	}
-	return handBackRejoin
+	return 0
 }
 
 func handBackIs(name string, verdicts ...handBackVerdict) guard {
@@ -289,7 +304,7 @@ func handBackIs(name string, verdicts ...handBackVerdict) guard {
 }
 
 var (
-	handBackRefused = handBackIs("hand-back refused", handBackNotAttached, handBackNotYours, handBackStopping, handBackEnded)
+	handBackRefused = handBackIs("hand-back refused", handBackNotAttached, handBackGone, handBackNotYours, handBackStopping, handBackEnded)
 	handBackDone    = handBackIs("declared done", verdictFinish)
 	handBackInTurn  = handBackIs("joined, in a turn", handBackRejoinTurn)
 	handBackBetween = handBackIs("joined, between turns", handBackRejoin)

@@ -44,11 +44,13 @@ type LoadSettleFacts struct {
 
 // Deliver asks for the pending messages to be sent as a new turn, taking a
 // slot, to conversation Gen: Delivered, DeliveryWaiting, DeliveryHeld or
-// DeliveryUnsubmitted, stamped with Gen.
+// DeliveryUnsubmitted, stamped with Gen. A TUI driver's pointer to the inbox
+// isn't an effect: the driver asks for it synchronously, as it sends.
 type Deliver struct{ Gen int }
 
-// Steer asks for the pending messages to be sent into the running turn.
-type Steer struct{}
+// Steer asks for the pending messages to be sent into the running turn of
+// conversation Gen. Its outcomes are a delivery's, stamped with Gen.
+type Steer struct{ Gen int }
 
 // Interrupt asks for the running turn to be interrupted. The conversation
 // then ends the turn.
@@ -86,11 +88,13 @@ type Cleanup struct{}
 // ends.
 type RevokeMerge struct{}
 
-// HandOver asks for Holder's lease to be taken and the agent's token
-// rotated, for its TUI: HandOverReady{Gen} or HandOverFailed{Gen}.
+// HandOver asks for Holder's lease to be taken and, when Rotate, the
+// agent's token rotated for its TUI (a release to the person keeps it):
+// HandOverReady{Gen, Token} or HandOverFailed{Gen}.
 type HandOver struct {
 	Gen    int
 	Holder string
+	Rotate bool
 }
 
 // ReleaseLease asks for the attach's lease to be let go.
@@ -105,6 +109,10 @@ type ReleaseLease struct{ Holder string }
 type ResumeConv struct {
 	Gen  int
 	Note string
+	// Adopt takes back a session that outlived the daemon, if there is one,
+	// before resuming by id: a recovery, an unpark or a restart. A
+	// hand-back's resume never does: its session is the person's, gone.
+	Adopt bool
 }
 
 // Finish asks for the ticket to be moved to done, with the summary:
@@ -155,6 +163,9 @@ type Record struct {
 	Type    api.EventType
 	Why     string
 	Outcome HandBackOutcome
+	// ConversationWas is a hand-back's old conversation id, when its resume
+	// came back under another.
+	ConversationWas string
 }
 
 // KickScheduler asks the scheduler to look again.
@@ -173,8 +184,9 @@ type MarkParked struct{ Parked bool }
 // shows the harness works.
 type ResetRecoveries struct{}
 
-// Recover asks the owner's recovery to resume the agent, or give up on it:
-// Resume or GiveUp.
+// Recover asks the owner's recovery to decide: Resume, GiveUp, or End{Done}
+// when the ticket finished meanwhile; or nothing, when the agent has ended
+// or already runs again, or the recovery count couldn't be kept.
 type Recover struct{}
 
 // HandBackOutcome is what became of an agent when its attach ended.

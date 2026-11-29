@@ -223,14 +223,18 @@ const (
 // its place once the actor runs the machine.
 type CallID uint64
 
-// Attach is a person asking for the agent's conversation.
+// Attach is a person asking for the agent's conversation. For a join the
+// owner takes Holder's lease before it posts the Attach (LeaseTaken), as
+// nothing stops first: a join the machine refuses lets it go. A hand-over's
+// lease is taken by its HandOver, once the conversation has stopped.
 type Attach struct {
 	When
-	Call     CallID
-	Holder   string
-	Now      bool
-	NoResume bool
-	Plan     Plan
+	Call       CallID
+	Holder     string
+	Now        bool
+	NoResume   bool
+	Plan       Plan
+	LeaseTaken bool
 }
 
 // AttachAbandoned is an attach's caller giving up before the hand-over.
@@ -240,10 +244,11 @@ type AttachAbandoned struct {
 }
 
 // HandBack ends an attach. The machine lets the lease go (ReleaseLease) when
-// it accepts the hand-back, or refuses it because the agent isn't attached
-// any more. It keeps the lease when it refuses one for a stop (for the next
-// daemon), one from another holder or a second while the first resumes
-// (not theirs to let go), or one during the hand-over (being taken). Its facts are read before it is posted:
+// it accepts the hand-back, or answers it OutcomeEnded because the agent
+// has died or ended. It keeps the lease when it refuses one for a stop (for
+// the next daemon), and refuses with ErrNotAttached, letting nothing go, one
+// to a live agent nobody attached, one from another holder, a second while
+// the first resumes, or one during the hand-over (being taken). Its facts are read before it is posted:
 // SessionGone is a joined session that says it has gone, OpenAsks the
 // agent's open asks, and Refining the ticket's status.
 type HandBack struct {
@@ -337,6 +342,9 @@ type ParkRefused struct{ When }
 type HandOverReady struct {
 	When
 	Gen int
+	// Token is the agent's rotated token, for the TUI's launch command;
+	// empty when the hand-over didn't rotate it (a release to the person).
+	Token string
 }
 
 // HandOverFailed is the attach's lease or token failing.
@@ -365,6 +373,9 @@ type Resumed struct {
 	When
 	Gen     int
 	Adopted bool
+	// ConversationWas is the id the agent had, when the harness resumed it
+	// under another (some report their own).
+	ConversationWas string
 }
 
 // ResumeFailed is a ResumeConv that couldn't start the conversation.

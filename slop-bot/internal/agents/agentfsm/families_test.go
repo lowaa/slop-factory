@@ -131,7 +131,7 @@ func withConv(c *agentCtx) *agentCtx {
 func joined(t testing.TB) *harnessRun {
 	t.Helper()
 	r, _ := started(t)
-	effects := r.fire(Attach{When: now(), Call: 5, Holder: "h", Plan: PlanJoin})
+	effects := r.fire(Attach{When: now(), Call: 5, Holder: "h", Plan: PlanJoin, LeaseTaken: true})
 	require.Equal(t, Attached, r.leaf())
 	require.Contains(t, effects, Effect(Reply{Call: 5, Value: AttachDone{Join: true}}))
 	r.names()
@@ -365,7 +365,7 @@ func TestAHandOverAttach(t *testing.T) {
 
 	effects = r.fire(HarnessExited{Conv: r.conv()})
 	assert.Equal(t, Working, r.leaf(), "the exit was expected")
-	assert.Contains(t, effects, Effect(HandOver{Gen: r.gen(GenAttach), Holder: "cli"}))
+	assert.Contains(t, effects, Effect(HandOver{Gen: r.gen(GenAttach), Holder: "cli", Rotate: true}))
 	r.names()
 
 	effects = r.fire(HandOverReady{When: now(), Gen: r.gen(GenAttach)})
@@ -444,8 +444,8 @@ func TestAFailedHandOverIsHandedBack(t *testing.T) {
 	assert.Equal(t, Attached, r.leaf())
 	assert.Contains(t, effects, Effect(Reply{Call: 7, Err: ErrHandOverFailed}))
 	assert.True(t, has[ResumeConv](effects))
-	stale := effectsOf[ResumeConv](effects)[0].Gen
-	effects = r.fire(Resumed{When: now(), Gen: stale})
+	gen := effectsOf[ResumeConv](effects)[0].Gen
+	effects = r.fire(Resumed{When: now(), Gen: gen})
 	assert.Equal(t, Starting, r.leaf())
 	assert.True(t, r.m.Context().HoldsSlot)
 	assert.Contains(t, effects, Effect(Deliver{}))
@@ -486,7 +486,7 @@ func TestHandBacks(t *testing.T) {
 			leaf: Attached, reason: []string{"declared", "declared done", "finishing"}, effect: Finish{Summary: "s"},
 		},
 		"not attached": {
-			setup: working, leaf: Working, reason: []string{"hand-back refused"}, effect: Reply{Call: 4, Value: OutcomeEnded},
+			setup: working, leaf: Working, reason: []string{"hand-back refused"}, effect: Reply{Call: 4, Err: ErrNotAttached},
 		},
 		"while stopping, it waits for the next daemon": {
 			setup: func(t testing.TB) *harnessRun {

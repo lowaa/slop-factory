@@ -210,11 +210,10 @@ var invariants = []check{
 		}
 		return nil
 	}},
-	{"a handed-over agent holds its lease", func(in fsm.View[State], c *agentCtx) error {
-		// Joined, a session runs on the person's lease outside the machine;
-		// resuming, finishing or stopping, the hand-back let it go, or a
-		// stop keeps the agent attached for the next daemon to resume.
-		if in.Is(Attached) && !c.Joined && !c.Resuming && !c.Lease &&
+	{"an attached agent holds its lease", func(in fsm.View[State], c *agentCtx) error {
+		// Resuming, finishing or stopping, the hand-back let it go, or a stop
+		// keeps the agent attached for the next daemon to resume.
+		if in.Is(Attached) && !c.Resuming && !c.Lease &&
 			!in.Is(Finishing) && !in.Is(Draining) && !in.Is(Ending) {
 			return errors.New("attached with no lease")
 		}

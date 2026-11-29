@@ -19,7 +19,7 @@ func staticEvents() []Event {
 		Tell{When: w}, Tell{When: w, Interrupt: true},
 		Declare{When: w, Decl: DeclDone, Summary: "did it"}, Declare{When: w, Decl: DeclMerge}, Declare{When: w, Decl: DeclNone},
 		Attach{When: w, Call: 1, Holder: seedHolder, Plan: PlanHandOver}, Attach{When: w, Call: 1, Holder: seedHolder, Plan: PlanHandOver, NoResume: true, Now: true},
-		Attach{When: w, Call: 1, Holder: seedHolder, Plan: PlanJoin}, Attach{When: w, Call: 1, Plan: PlanNone},
+		Attach{When: w, Call: 1, Holder: seedHolder, Plan: PlanJoin, LeaseTaken: true}, Attach{When: w, Call: 1, Plan: PlanNone},
 		HandBack{When: w, Call: 2, Holder: seedHolder, Why: "detached"}, HandBack{When: w, Call: 2, Holder: seedHolder, SessionGone: true},
 		HandBack{When: w, Call: 2, Holder: seedHolder, OpenAsks: true, Refining: true}, HandBack{When: w, Call: 3, Holder: "someone else"},
 		BlockersChanged{When: w, Any: true},
