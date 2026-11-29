@@ -120,6 +120,11 @@ type Manager struct {
 	// wakeTime; only the scheduler goroutine touches them.
 	wake     <-chan time.Time
 	wakeTime time.Time
+	// wtMu makes a new repo's worktree and an ending agent's cleanup one at
+	// a time, across the runners an agent has had: one made as the cleanup
+	// runs would be left behind. It is taken under no other lock.
+	wtMu sync.Mutex
+
 	// syncMu serialises keeping an agent in step with its ticket: the
 	// scheduler does it on every ticket event, and a finished start does it
 	// once, and two at once would both send the same notice.

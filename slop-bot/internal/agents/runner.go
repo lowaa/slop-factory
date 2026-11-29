@@ -67,9 +67,6 @@ type runner struct {
 	// deliverAsked is a delivery posted and not yet run (deliverSoon).
 	deliverAsked atomic.Bool
 
-	// wtMu makes a new repo's worktree and the end's cleanup one at a time:
-	// one made as the cleanup runs would be left behind.
-	wtMu sync.Mutex
 	// moveMu makes each state move, its record and its announcement, one
 	// step: see setStateIf. It is taken before mu, never under it.
 	moveMu sync.Mutex

@@ -239,9 +239,9 @@ func (m *Manager) end(ctx context.Context, r *runner, force bool, reason string)
 		ctx := context.WithoutCancel(ctx)
 		r.stopConv(ctx, force)
 		<-r.exited
-		r.wtMu.Lock() // after any new repo's worktree, which sees the end
+		m.wtMu.Lock() // after any new repo's worktree, which sees the end
 		m.cleanup(ctx, r.id, r.ticket)
-		r.wtMu.Unlock()
+		m.wtMu.Unlock()
 		r.setState(ctx, state.StateDone, reason)
 		m.event(ctx, EventFinished, r.id, r.ticket, nil)
 		m.forget(r.id)

@@ -264,12 +264,10 @@ func (m *Manager) endForTicket(ctx context.Context, a *state.Agent, r *runner, s
 	// Its cleanup runs git: off the scheduler, holding the ticket's start
 	// place, so a second event for the ticket finds it ending, and Stop
 	// waits for it. A start in flight for the ticket ends the agent itself.
-	if !m.goStart(a.Ticket, a.Pool, false, func(ctx context.Context) { m.endRecord(ctx, a, state.StateDone, reason) }) &&
-		!m.isStarting(a.Ticket) {
-		// Refused for the drain, not for a start in flight: ended here, on
-		// the scheduler the drain waits for, rather than left live.
-		m.endRecord(ctx, a, state.StateDone, reason)
-	}
+	// Refused while the drain is under way: the next start ends it (its
+	// resumeAll finds the ticket ended), rather than git running on the
+	// scheduler the drain waits for.
+	m.goStart(a.Ticket, a.Pool, false, func(ctx context.Context) { m.endRecord(ctx, a, state.StateDone, reason) })
 }
 
 func endReason(st tickets.Status) string {
@@ -314,10 +312,11 @@ func (m *Manager) syncBlocked(ctx context.Context, r *runner, a *state.Agent, t 
 // then a resume runs where the conversation started (see workspace).
 func (m *Manager) syncWorktrees(ctx context.Context, r *runner, t *tickets.Ticket) {
 	// An agent ending has its worktrees cleaned up: one made now could be
-	// left behind, unrecorded. Asked under wtMu, which the cleanup holds.
-	r.wtMu.Lock()
-	defer r.wtMu.Unlock()
-	if r.isEnding() {
+	// left behind, unrecorded. Asked under wtMu, which every cleanup holds,
+	// of this runner and of any that has replaced it.
+	m.wtMu.Lock()
+	defer m.wtMu.Unlock()
+	if cur, ok := m.runner(r.id); !ok || cur != r || r.isEnding() {
 		return
 	}
 	// Read now, on the actor: an earlier sync's worktrees are recorded.
