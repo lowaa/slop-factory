@@ -125,8 +125,9 @@ func (r *runner) setFinishing(on bool) {
 }
 
 // active reports whether the runner holds a slot: in a turn, starting, or
-// attached (a person is working it). Waiting agents keep their process but
-// not a slot.
+// attached (a person is working it), or carrying the slot it was attached
+// with into its first turn after the hand-back. Waiting agents keep their
+// process but not a slot.
 func (r *runner) active() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
