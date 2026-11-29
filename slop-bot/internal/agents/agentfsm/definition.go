@@ -201,6 +201,9 @@ func activityResume() []transition {
 		{From: Live, On: KindResumed, Else: true, Type: fsm.Ignore},
 
 		{Name: "couldn't resume after an attach", From: Attached, On: KindResumeFailed, When: resumeGivesUp, To: Crashed, Do: acts(resumeFailedAttached)},
+		// A daemon stopping leaves the hand-back to the next one, by the
+		// CLI's reconnect or the lease's expiry.
+		{Name: "not resumed: stopping", From: Attached, On: KindResumeFailed, When: resumeFailsStopping, Type: fsm.Internal, Do: acts(resumeStopped)},
 		{From: Attached, On: KindResumeFailed, Else: true, Type: fsm.Ignore},
 		{Name: "not resumed", From: Activity, On: KindResumeFailed, When: resumeGivesUp, To: Released, Do: acts(resumeFailed)},
 		{From: Activity, On: KindResumeFailed, Else: true, Type: fsm.Ignore},
@@ -291,6 +294,9 @@ func lifecycleMoves() []transition {
 
 		{Name: "parking", From: LifeLive, On: KindParkChosen, When: isParkable, To: Parking, Do: acts(parking)},
 		{Name: "park refused", From: Parking, On: KindParkRefused, To: LifeLive, Do: acts(parkRefused)},
+		// A drain overtook the park: the agent stays live for the next
+		// daemon, so it mustn't be left marked parked.
+		{Name: "park refused", From: Draining, On: KindParkRefused, Type: fsm.Internal, Do: acts(unmarkParked)},
 		{Name: "parked", From: Parking, On: KindHarnessExited, When: currentConv, To: Parked, Do: acts(parked)},
 		{From: Parking, On: KindHarnessExited, Else: true, Type: fsm.Ignore},
 		// Something for a parked agent wakes it: it is queued for a slot,

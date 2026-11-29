@@ -545,6 +545,28 @@ func TestAHandBackThatCantResumeCrashes(t *testing.T) {
 	assert.Contains(t, effects, Effect(Recover{}))
 }
 
+// A hand-back whose resume fails as the daemon stops is told so, and left
+// attached for the next daemon.
+func TestAHandBackResumeFailingWhileStoppingWaits(t *testing.T) {
+	t.Parallel()
+	r := handedOverRun(t)
+	r.fire(HandBack{When: now(), Call: 4})
+	r.fire(DrainBegun{When: now()})
+	effects := r.fire(ResumeFailed{When: now(), Gen: r.gen(GenConv), Err: "stopping"})
+	assert.Equal(t, Attached, r.leaf())
+	assert.Equal(t, []Effect{Reply{Call: 4, Err: ErrStopping}}, effects)
+	assert.Zero(t, r.m.Context().Pending.HandBack)
+}
+
+// A park a drain overtook, refused, leaves the agent unmarked.
+func TestAParkRefusedWhileDrainingIsUnmarked(t *testing.T) {
+	t.Parallel()
+	r := restored(t, withConv(newCtx()), Idle)
+	r.fire(ParkChosen{When: now()})
+	r.fire(DrainBegun{When: now()})
+	assert.Equal(t, []Effect{MarkParked{Parked: false}}, r.fire(ParkRefused{When: now()}))
+}
+
 func TestAHandBackWhoseDoneFailsCarriesOn(t *testing.T) {
 	t.Parallel()
 	r := handedOverRun(t)

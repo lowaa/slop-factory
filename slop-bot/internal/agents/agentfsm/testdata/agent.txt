@@ -105,6 +105,7 @@ Agent (parallel)
         handed back: on Resumed -> Starting [resume current] do resumed for the hand-back
         on Resumed (ignore) [else]
         couldn't resume after an attach: on ResumeFailed -> Crashed [resume current, not stopping] do tell the user, recover
+        not resumed: stopping: on ResumeFailed (internal) [resume current, stopping] do answer the hand-back
         on ResumeFailed (ignore) [else]
     Dead (composite) initial Exited
       resuming: on Resume (internal) do resume the conversation
@@ -170,6 +171,7 @@ Agent (parallel)
         unparked: on Resumed -> LifeLive [resume current]
         on Resumed (ignore) [else]
     Draining (leaf)
+      park refused: on ParkRefused (internal) do unmark parked
       queued for the next start: on Tell (internal) [no turn] do queue for a slot
       on Tell (ignore) [else]
     Ending (leaf)

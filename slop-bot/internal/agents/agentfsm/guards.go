@@ -370,7 +370,10 @@ func resumeOutcomeCurrent(c *agentCtx, ev Event) bool {
 }
 
 var (
-	resumeCurrent = when("resume current", func(c *agentCtx, ev Event, _ view) bool { return resumeOutcomeCurrent(c, ev) })
+	resumeCurrent       = when("resume current", func(c *agentCtx, ev Event, _ view) bool { return resumeOutcomeCurrent(c, ev) })
+	resumeFailsStopping = guardOn("resume current, stopping", func(c *agentCtx, ev ResumeFailed, in view) bool {
+		return c.Gens.Current(GenConv, ev.Gen) && in.Is(Draining)
+	})
 	resumeGivesUp = when("resume current, not stopping", func(c *agentCtx, ev Event, in view) bool {
 		return resumeOutcomeCurrent(c, ev) && !in.Is(Draining)
 	})

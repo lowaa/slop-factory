@@ -198,6 +198,12 @@ var (
 		c.Pending.HandBack = 0
 	})
 
+	resumeStopped = do("answer the hand-back", func(c *agentCtx, _ Event, o out) {
+		c.Gens.Disarm(GenConv)
+		reply(o, c.Pending.HandBack, nil, ErrStopping)
+		c.Pending.HandBack = 0
+	})
+
 	resumeFailed = do("give up", func(c *agentCtx, _ Event, o out) {
 		c.Gens.Disarm(GenConv)
 		o.Emit(Cleanup{})
@@ -418,6 +424,8 @@ var (
 		o.Emit(MarkParked{Parked: false})
 		record(o, api.EventParkRefused)
 	})
+
+	unmarkParked = emit("unmark parked", MarkParked{Parked: false})
 
 	parked = do("record", func(_ *agentCtx, _ Event, o out) { record(o, api.EventParked) })
 
