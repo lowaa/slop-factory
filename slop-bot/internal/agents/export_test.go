@@ -57,7 +57,22 @@ func (m *Manager) OnStartBusy(f func(ident.TicketID)) { m.startBusy = f }
 // through, with a ctx that has ended. It reports false for no runner.
 func (m *Manager) DeliverPending(ctx context.Context, id ident.AgentID) bool {
 	r, ok := m.runner(id)
-	return ok && m.deliverPending(ctx, r)
+	if !ok {
+		return false
+	}
+	// On the actor, as every delivery is, but under the test's ctx and never
+	// withdrawn for it having ended: an ended ctx is what the test is after.
+	ev := &agentEvent{kind: evDeliver, ctx: ctx, done: make(chan agentResult, 1)}
+	if !r.post(ev) {
+		return false
+	}
+	select {
+	case res := <-ev.done:
+		return res.handled
+	case <-r.stopped:
+		res, _ := handledBefore(ev)
+		return res.handled
+	}
 }
 
 // RevokeMerge is revokeMerge, so a test can make its write fail without a

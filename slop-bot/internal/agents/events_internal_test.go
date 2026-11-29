@@ -77,3 +77,16 @@ func TestATellItsCallerGaveUpOnIsStillHandled(t *testing.T) {
 	assert.True(t, evs[0].begin(), "not withdrawn: the actor still handles it")
 	assert.Nil(t, evs[0].ctx, "on the actor's own context, not the caller's")
 }
+
+// A rejoin its runner didn't take because the runner was let go of (a
+// replacement owns the agent now) does nothing through it: only a runner
+// whose actor stopped by itself, its joined session ended, is acted on here.
+func TestARejoinALetGoRunnerDidntTakeDoesNothing(t *testing.T) {
+	t.Parallel()
+	r := attachable(t)
+	r.letGo()
+	r.mail.close()
+
+	assert.Equal(t, Resumed, r.m.rejoin(context.Background(), r, declDone, "all done", "handed back"))
+	assert.Empty(t, r.decl, "nothing was declared through the stale runner")
+}

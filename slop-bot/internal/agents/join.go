@@ -112,8 +112,11 @@ func (m *Manager) rejoin(ctx context.Context, r *runner, decl declared, summary,
 	// The lease is already let go of: the rejoin must go through, whatever
 	// the request does now, or the agent is left attached with no lease.
 	ctx = context.WithoutCancel(ctx)
-	if _, ok := r.call(ctx, &agentEvent{kind: evRejoin, decl: decl, summary: summary, why: why}); !ok {
-		m.rejoinOnActor(ctx, r, decl, summary, why) // its actor has gone: nothing else acts on it
+	// Not taken because its actor has stopped (the joined session ended),
+	// nothing else acts on r, so the rejoin runs here. Not taken because r
+	// was let go of, a replacement owns the agent now, and r must do nothing.
+	if _, ok := r.call(ctx, &agentEvent{kind: evRejoin, decl: decl, summary: summary, why: why}); !ok && !r.goneFor.Load() {
+		m.rejoinOnActor(ctx, r, decl, summary, why)
 	}
 	return Resumed
 }
