@@ -379,8 +379,8 @@ func TestTheRewriteBacksOff(t *testing.T) {
 }
 
 // A later move whose write gets through writes the whole record, the moves
-// that failed before it included: the rewrite then has nothing to do. Its
-// event is from the state state.db had.
+// that failed before it included, and the rewrite is called off. Its event
+// is from the state state.db had.
 func TestALaterMoveWritesOverAFailedOne(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, state.StateStarting, nil)
@@ -389,12 +389,60 @@ func TestALaterMoveWritesOverAFailedOne(t *testing.T) {
 	heal()
 
 	f.fire(agentfsm.HarnessExited{Conv: f.conv(), Code: 3})
-	assert.Equal(t, state.StateCrashed, f.record().State)
-	f.rewrite()
 
+	assert.Equal(t, state.StateCrashed, f.record().State)
 	assert.Len(t, f.history(), 2, "one move, written once")
 	assert.Equal(t, []api.StatePayload{{From: "starting", To: "crashed", Reason: "exit non-zero: 3"}}, f.stateEvents())
-	assert.Empty(t, f.timers.waits(), "not armed again")
+	assert.Empty(t, f.timers.waits(), "the rewrite is called off")
+}
+
+// A failure after the record was put right backs off from the start, though
+// the rewrite for the earlier one had backed off further.
+func TestAFailureAfterARecoveryBacksOffFromTheStart(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, state.StateStarting, nil)
+	heal := f.failWrites()
+	f.fire(agentfsm.TurnStarted{Conv: f.conv()})
+	f.rewrite()
+	require.Equal(t, []time.Duration{2 * time.Second}, f.timers.waits())
+	heal()
+	f.fire(agentfsm.HarnessExited{Conv: f.conv(), Code: 3})
+
+	heal = f.failWrites()
+	defer heal()
+	f.fire(agentfsm.GiveUp{When: now(), Why: "crashed"})
+
+	assert.Equal(t, []time.Duration{time.Second}, f.timers.waits())
+}
+
+// A rewrite whose timer went off just as a commit wrote the record finds
+// nothing to do: it was for a record since put right.
+func TestARewriteDueAsTheRecordIsWrittenDoesNothing(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, state.StateStarting, nil)
+	heal := f.failWrites()
+	f.fire(agentfsm.TurnStarted{Conv: f.conv()})
+	heal()
+	conv := f.conv()
+
+	// Hold the actor, so the exit is queued before the rewrite fires.
+	held, release, inspected := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	go func() {
+		inspected <- f.actor.Inspect(context.Background(), func(fsm.View[agentfsm.State], *agentfsm.Ctx) {
+			close(held)
+			<-release
+		})
+	}()
+	<-held
+	require.NoError(t, f.actor.Post(context.Background(), agentfsm.HarnessExited{Conv: conv, Code: 3}))
+	f.timers.fire(t)
+	close(release)
+	require.NoError(t, <-inspected)
+	f.sync()
+
+	assert.Equal(t, state.StateCrashed, f.record().State)
+	assert.Len(t, f.history(), 2)
+	assert.Empty(t, f.timers.waits())
 }
 
 // A record that failed, then went back to what state.db holds, has nothing
@@ -407,9 +455,7 @@ func TestARecordPutBackLeavesNothingToWrite(t *testing.T) {
 	f.fire(agentfsm.Declare{When: now(), Decl: agentfsm.DeclAsk, Summary: "which?"})
 	f.fire(agentfsm.Declare{When: now()})
 
-	f.rewrite()
-
-	assert.Empty(t, f.timers.waits(), "nothing tried, nothing to try again")
+	assert.Empty(t, f.timers.waits(), "nothing to try again")
 	assert.Equal(t, 1, bytes.Count([]byte(f.logs.String()), []byte("level=WARN")), "only the first failed")
 }
 

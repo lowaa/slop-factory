@@ -70,10 +70,13 @@ type Store struct {
 	// final is a record nothing will change again: the agent has ended, or
 	// state.db refused it for good.
 	final bool
-	// wait is the last rewrite's backoff, 0 since the last write that went
-	// through; armed is a rewrite scheduled.
-	wait  time.Duration
-	armed bool
+	// wait is the last rewrite's backoff, 0 since the record was last
+	// clean. pending is the rewrite scheduled, if any; round tells it from
+	// one scheduled for a record since cleaned, whose timer had fired when
+	// it was stopped.
+	wait    time.Duration
+	pending *fsmactor.Pending
+	round   int
 }
 
 // New makes a Store over opts.
@@ -134,27 +137,39 @@ func (s *Store) save(ctx context.Context, mv *agentfsm.Move) error {
 		mv.Reason, mv.GivenUp = d.Reason, d.GivenUp
 	}
 	if s.final || mv.Persisted == s.written {
-		s.dirty = nil
+		s.clean()
 		return nil
 	}
 	err := s.write(ctx, mv)
 	switch {
 	case err == nil:
-		s.written, s.dirty, s.wait = mv.Persisted, nil, 0
-		s.final = mv.State.Ends()
+		s.written, s.final = mv.Persisted, mv.State.Ends()
+		s.clean()
 		return nil
 	case refusedForGood(err):
 		// Writing it again would be refused again: the record stays as
 		// state.db has it, and so does every later move's.
 		s.opts.Logger.Error("agentstore: state.db refused an agent's record for good",
 			"agent", mv.Agent, "to", mv.State, "err", err)
-		s.dirty, s.final = nil, true
+		s.final = true
+		s.clean()
 		return nil
 	}
 	s.opts.Logger.Warn("agentstore: recording a state; it is written again later",
 		"agent", mv.Agent, "to", mv.State, "err", err)
 	s.dirty = mv
 	return err
+}
+
+// clean drops the dirty record and the rewrite scheduled for it, so the
+// next failure's backoff starts again from First.
+func (s *Store) clean() {
+	s.dirty, s.wait = nil, 0
+	if s.pending != nil {
+		s.pending.Stop()
+		s.pending = nil
+	}
+	s.round++
 }
 
 // refusedForGood is a write no retry will get through: the agent ended
@@ -184,21 +199,23 @@ func (s *Store) write(ctx context.Context, mv *agentfsm.Move) error {
 // arm schedules a rewrite of the dirty record, after a backoff that grows
 // with each failure in a row.
 func (s *Store) arm(w *work) {
-	if s.dirty == nil || s.armed {
+	if s.dirty == nil || s.pending != nil {
 		return
 	}
 	s.wait = min(max(2*s.wait, s.opts.Backoff.First), s.opts.Backoff.Max)
-	s.armed = true
-	w.Later(s.wait, s.rewrite)
+	round := s.round
+	s.pending = w.Later(s.wait, func(ctx context.Context, _ fsm.View[agentfsm.State], _ *agentfsm.Ctx, w *work) {
+		if round == s.round {
+			s.rewrite(ctx, w)
+		}
+	})
 }
 
 // rewrite is the scheduled write of the dirty record, on the actor between
-// events. A commit since may have written a newer record, or failed and
-// left one: the rewrite writes whichever is latest.
-func (s *Store) rewrite(ctx context.Context, _ fsm.View[agentfsm.State], _ *agentfsm.Ctx, w *work) {
-	s.armed = false
-	if s.dirty != nil {
-		_ = s.save(ctx, s.dirty) // logged; armed again below
-	}
+// events. A commit since may have failed and left a newer one: the rewrite
+// writes the latest.
+func (s *Store) rewrite(ctx context.Context, w *work) {
+	s.pending = nil
+	_ = s.save(ctx, s.dirty) // logged; armed again below
 	s.arm(w)
 }
