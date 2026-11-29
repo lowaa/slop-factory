@@ -32,6 +32,11 @@ func TestAFinishIsIssuedOnce(t *testing.T) {
 			r.fire(Delivered{Conv: r.conv(), Turn: true})
 			r.fire(TurnStarted{Conv: r.conv()})
 			assert.Empty(t, effectsOf[Finish](r.endTurn(harness.TurnCompleted, SettleFacts{})))
+			// A done declared again while the first is owed waits for it.
+			r.fire(Declare{When: now(), Decl: DeclDone, Summary: "again"})
+			r.fire(Delivered{Conv: r.conv(), Turn: true})
+			r.fire(TurnStarted{Conv: r.conv()})
+			assert.Empty(t, effectsOf[Finish](r.endTurn(harness.TurnCompleted, SettleFacts{})))
 		})
 	}
 }
@@ -59,4 +64,15 @@ func TestAParkADrainOvertookIsRecorded(t *testing.T) {
 	assert.Equal(t, []Record{{Type: api.EventParked, State: state.StateWaitingUser}}, effectsOf[Record](effects))
 	assert.Equal(t, WaitingUser, r.leaf())
 	assert.False(t, r.m.Context().ParkStopping)
+}
+
+// A give-up for a parked agent ends it released, and it is no longer
+// parked.
+func TestAParkedAgentGivenUpEnds(t *testing.T) {
+	t.Parallel()
+	r := parkedRun(t)
+	effects := r.fire(GiveUp{When: now(), Why: "too many"})
+	assert.Equal(t, Released, r.leaf())
+	assert.True(t, r.m.Is(Ending))
+	assert.Equal(t, []Record{{Type: api.EventReleased, Why: "too many"}}, effectsOf[Record](effects))
 }

@@ -254,7 +254,7 @@ func classifyHandBack(c *agentCtx, ev HandBack, in view) handBackVerdict {
 		return v
 	}
 	switch {
-	case c.Decl == DeclDone:
+	case c.Decl == DeclDone && !c.FinishOwed:
 		return verdictFinish
 	case !c.Joined || c.SessionGone || ev.SessionGone || !convUp(c):
 		return handBackResume
@@ -388,7 +388,7 @@ func classifySettle(c *agentCtx, ev Settle, in view) settleBranch {
 	case in.Is(Attached):
 		return settleAttached
 	// A done already under way decides: a second Finish would race it.
-	case in.Is(Finishing):
+	case in.Is(Finishing) || c.FinishOwed:
 		return settleQuiet
 	case c.Decl == DeclDone:
 		return settleFinish

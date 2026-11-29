@@ -203,8 +203,9 @@ func activityResume() []transition {
 		{From: Live, On: KindResumed, Else: true, Type: fsm.Ignore},
 
 		{Name: "couldn't resume after an attach", From: Attached, On: KindResumeFailed, When: resumeGivesUp, To: Crashed, Do: acts(resumeFailedAttached)},
-		// A daemon stopping leaves the hand-back to the next one, by the
-		// CLI's reconnect or the lease's expiry.
+		// A daemon stopping refuses the hand-back's caller; the agent waits,
+		// attached (the lease went with the hand-back), for the next daemon
+		// to resume it.
 		{Name: "not resumed: stopping", From: Attached, On: KindResumeFailed, When: resumeFailsStopping, Type: fsm.Internal, Do: acts(resumeStopped)},
 		{Name: "ended", From: Attached, On: KindResumeFailed, When: resumeFailsEnding, To: Done, Do: acts(resumeEnded, endCleanup)},
 		{From: Attached, On: KindResumeFailed, Else: true, Type: fsm.Ignore},

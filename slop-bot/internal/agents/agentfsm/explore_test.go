@@ -18,7 +18,8 @@ import (
 
 // One exploration of the machine serves every test that reads it: it
 // starts from a start and from a restore into each recorded state (a
-// daemon restart), each with the harness's mid-turn steer on and off; it
+// daemon restart), the mid-turn steer on for one seeded start and off for
+// the rest; it
 // checks the invariants in every configuration it reaches (invariant), and
 // the properties of each microstep (observer); and it records every move of
 // the Activity region, for the canMove port.

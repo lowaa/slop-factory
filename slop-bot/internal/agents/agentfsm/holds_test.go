@@ -24,7 +24,7 @@ func TestResumeAndGiveUpLeaveAHeldAgentAlone(t *testing.T) {
 		"finishing": func(t testing.TB) *harnessRun { return restored(t, newCtx(), Idle, Finishing) },
 		// A parked agent is resumed when it is served a slot, not by a
 		// recovery's Resume; a give-up ends it
-		// (TestAParkedAgentGivenUpIsNoLongerParked).
+		// (TestAParkedAgentGivenUpEnds).
 		"parked": func(t testing.TB) *harnessRun { return restored(t, newCtx(), Idle, Parked) },
 	} {
 		t.Run(name, func(t *testing.T) {
