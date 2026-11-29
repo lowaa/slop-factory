@@ -13,8 +13,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/lowaa/slop-factory/go-auth/audit"
-	"github.com/lowaa/slop-factory/go-auth/clientip"
+	"github.com/lowaa/go-server-kit/auth/audit"
+	"github.com/lowaa/go-server-kit/auth/clientip"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -43,7 +43,7 @@ func (s *logStore) all() []byte {
 	return bytes.Join(s.bodies, nil)
 }
 
-// The policy is shared (go-privacy/otellog); this is the api's audit and error logs through
+// The policy is shared (go-server-kit/privacy/otellog); this is the api's audit and error logs through
 // it: what must not be logged is in neither the stderr copy nor the exported one.
 func TestThePolicyAppliesToStderrAndTheLogStore(t *testing.T) {
 	const (

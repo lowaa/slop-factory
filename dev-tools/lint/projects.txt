@@ -7,13 +7,6 @@
 go artifact-store
 go dev-tools/mutation
 go dev-tools/quality
-go go-auth
-go go-clock
-go go-db
-go go-llm-usage
-go go-privacy
-go go-settings
-go go-web
 go slop-bot
 go slop-haus/server
 go slop-review
@@ -21,7 +14,6 @@ go slop-review/report
 go ticketing
 oxlint js-components
 oxlint slop-haus/frontend
-ruff go-db/e2e_test
 ruff slop-haus/harness_e2e
 ruff slop-haus/server
 ruff slop-haus/supervisor

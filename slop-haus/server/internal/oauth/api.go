@@ -11,7 +11,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/google/uuid"
 
-	"github.com/lowaa/slop-factory/go-auth/clientip"
+	"github.com/lowaa/go-server-kit/auth/clientip"
 
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/authn"
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/httperr"

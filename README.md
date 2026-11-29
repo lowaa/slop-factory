@@ -11,7 +11,8 @@ web UI to drive it all. Start at [slop-haus/README.md](slop-haus/README.md).
 | Path | What it is |
 | --- | --- |
 | `slop-haus/` | the server (Go), the web UI (React), the supervisor that runs agents on worker machines (Python), and their tests |
-| `go-auth/`, `go-db/`, `go-web/`, `go-settings/`, `go-privacy/`, `go-llm-usage/`, `go-clock/`, `artifact-store/` | Go libraries slop-haus is built on, resolved through the root `go.work` |
+| `artifact-store/`, `ticketing/` | in-repo Go libraries, resolved through the root `go.work`; the shared server libraries (auth, db, web, settings, privacy, LLM usage, clock) come from the [go-server-kit](https://github.com/lowaa/go-server-kit) module |
+| `testdata/go-server-kit/` | copies of go-server-kit's shared fixtures, for the TypeScript and Python suites that test against them (`slop-haus/server/internal/contracts`' TestKitFixtureCopies keeps them current) |
 | `slop-review/` | LLM code review of a change: what agents run on their own work before calling it done |
 | `slop-bot/` | a per-user daemon (Go) that runs a coding agent on each ticket for its whole life: ticket store, agent manager, three harnesses, service installer and a CLI in one binary (no TUI command yet) |
 | `js-components/` | shared frontend packages (`@slop-factory/*`), npm workspaces of the root `package.json` |

@@ -7,7 +7,7 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/lowaa/slop-factory/go-auth/login"
+	"github.com/lowaa/go-server-kit/auth/login"
 
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/authn"
 )

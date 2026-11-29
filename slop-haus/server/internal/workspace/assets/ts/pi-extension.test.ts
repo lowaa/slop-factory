@@ -18,9 +18,9 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { extractCommands, MODEL, PROVIDER, SCRIPT_TIMEOUT_MS, sentByHuman, TOOL, TOOL_CALL_TIMEOUT_MS } from "./pi-extension.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
-// go-llm-usage's shared bash fixture, which every client's extractor runs.
-const LABELS_FIXTURE = join(here, "..", "..", "..", "..", "..", "..", "go-llm-usage", "fixtures", "record_labels.json");
-const BASH_FIXTURE = join(here, "..", "..", "..", "..", "..", "..", "go-llm-usage", "fixtures", "bash_commands.json");
+// go-server-kit/llmusage's shared bash fixture, which every client's extractor runs.
+const LABELS_FIXTURE = join(here, "..", "..", "..", "..", "..", "..", "testdata", "go-server-kit", "llmusage", "fixtures", "record_labels.json");
+const BASH_FIXTURE = join(here, "..", "..", "..", "..", "..", "..", "testdata", "go-server-kit", "llmusage", "fixtures", "bash_commands.json");
 
 const TOOLS: { name: string; description: string; inputSchema: Record<string, unknown> }[] = [
   {
@@ -764,7 +764,7 @@ describe("slop-haus pi extension", () => {
   });
 });
 
-// The patterns the server refuses a whole report over, as go-llm-usage's fixture has them.
+// The patterns the server refuses a whole report over, as go-server-kit/llmusage's fixture has them.
 describe("record labels", () => {
   const labels = JSON.parse(readFileSync(LABELS_FIXTURE, "utf8"));
   for (const [label, pattern] of [["provider", PROVIDER], ["model", MODEL], ["tool", TOOL]] as const) {
@@ -787,7 +787,7 @@ describe("bash command extraction", () => {
   }
 
   // The extractor's own copy of the allowlist must be the fixture's (and
-  // go-llm-usage's, which its Go test checks against the fixture).
+  // go-server-kit/llmusage's, which its Go test checks against the fixture).
   it("knows the fixture's subcommand programs, with their value options", () => {
     for (const [program, { value_options }] of Object.entries<{ value_options: string[] }>(fixture.subcommand_programs)) {
       const [first, ...more] = value_options;

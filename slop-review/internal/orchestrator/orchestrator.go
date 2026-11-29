@@ -15,7 +15,7 @@ import (
 	"strings"
 	"sync"
 
-	llmusage "github.com/lowaa/slop-factory/go-llm-usage"
+	llmusage "github.com/lowaa/go-server-kit/llmusage"
 
 	"github.com/lowaa/slop-factory/slop-review/internal/chunk"
 	"github.com/lowaa/slop-factory/slop-review/internal/gitctx"
@@ -117,7 +117,7 @@ type SessionReport struct {
 	// Telemetry, gathered whether or not the session finished cleanly (see
 	// session.Session.Stats). Field names match report.Session so
 	// internal/runreport can map this straight across; the token counts
-	// are in go-llm-usage's terms (see llm.Usage).
+	// are in go-server-kit/llmusage's terms (see llm.Usage).
 	Turns              int                  `json:"turns"`
 	Elisions           int                  `json:"elisions"`
 	UnseenFiles        []string             `json:"unseen_files,omitempty"`

@@ -3,7 +3,7 @@
 Reads a Claude Code Stop or SubagentStop hook payload on stdin, sums the
 transcript it names, and writes the body of a POST /hooks/usage on stdout:
 full totals per model -- requests, tokens, and per-tool calls, errors, time
-and result bytes -- in go-llm-usage's Record format. Writes nothing when
+and result bytes -- in go-server-kit/llmusage's Record format. Writes nothing when
 there is nothing to report.
 
 - Stop reports the main session's transcript (`transcript_path`), keyed by
@@ -68,7 +68,7 @@ BILLING_MODE = "subscription"
 # The server's patterns and limits: a report with one field outside them is
 # refused whole, so what doesn't fit is left out, or counted as "other",
 # here first. \Z and not $, which also matches before a trailing newline;
-# the shared go-llm-usage/fixtures/record_labels.json is run against these.
+# the shared go-server-kit/llmusage/fixtures/record_labels.json is run against these.
 MODEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@+\[\]-]{0,127}\Z")
 TOOL = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,127}\Z")
 SESSION_ID = re.compile(r"^[A-Za-z0-9._:@+-]{1,128}\Z")
@@ -88,10 +88,10 @@ def log(message):
 # -- bash command extraction --
 #
 # A port of the pi extension's extractCommands; both are tested against
-# go-llm-usage's fixtures/bash_commands.json, whose rules they implement.
+# go-server-kit/llmusage's fixtures/bash_commands.json, whose rules they implement.
 
 # Programs whose first argument is reported as a subcommand, with the
-# options that may come before it and take a value. go-llm-usage's
+# options that may come before it and take a value. go-server-kit/llmusage's
 # SubcommandPrograms; the fixture repeats it and the tests keep them in step.
 SUBCOMMAND_PROGRAMS = {
     "docker": ["--context", "-H", "--host"],
@@ -619,7 +619,7 @@ class Transcript:
             self._touch(call.model, at)
 
     def records(self):
-        """The transcript's totals, one go-llm-usage Record per model."""
+        """The transcript's totals, one go-server-kit/llmusage Record per model."""
         totals = {}
         for message in self.messages.values():
             record = totals.get(message.model)

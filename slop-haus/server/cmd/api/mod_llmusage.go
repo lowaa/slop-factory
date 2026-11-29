@@ -1,8 +1,8 @@
 package main
 
 import (
-	usagelib "github.com/lowaa/slop-factory/go-llm-usage"
-	"github.com/lowaa/slop-factory/go-llm-usage/pricing"
+	usagelib "github.com/lowaa/go-server-kit/llmusage"
+	"github.com/lowaa/go-server-kit/llmusage/pricing"
 
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/apiserver"
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/config"

@@ -10,7 +10,7 @@ export function readGpcSignal(nav: object | undefined = globalThis.navigator): b
   return (nav as { globalPrivacyControl?: unknown } | undefined)?.globalPrivacyControl === true;
 }
 
-// The mapping (go-privacy/README.md §7): GPC denies the purposes flagged
+// The mapping (go-server-kit/privacy/README.md §7): GPC denies the purposes flagged
 // sale/share, and only those. A purpose the server says GPC is locking
 // reads denied here whatever else was reported, so a stale or odd answer
 // can never show it granted, or let a script that gates on it load.

@@ -11,7 +11,7 @@ import (
 	osuser "os/user"
 	"time"
 
-	"github.com/lowaa/slop-factory/go-clock"
+	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"

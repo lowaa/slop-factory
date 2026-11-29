@@ -9,7 +9,7 @@ const PROBE_ORIGIN = "http://safe-redirect.invalid";
 const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
 
 // A "%" not followed by two hex digits, anywhere in the path, query or
-// fragment. Browsers pass it through, but the server's check (go-auth
+// fragment. Browsers pass it through, but the server's check (go-server-kit/auth
 // login.LocalRedirect) refuses it and would turn the path into "/" --
 // rejected here too, so that a path this accepts reaches a provider
 // sign-in's ?next= intact.
@@ -29,9 +29,9 @@ const MALFORMED_ESCAPE = /%(?![0-9a-fA-F]{2})/;
 // can collapse into a leading "//" ("/.//evil.example" is
 // "//evil.example").
 //
-// It accepts a subset of what the server's LocalRedirect (go-auth/login)
+// It accepts a subset of what the server's LocalRedirect (go-server-kit/auth/login)
 // accepts, and a path both accept leads to the same place. The cases in
-// go-auth/login/testdata/local_redirect_cases.json drive both functions'
+// go-server-kit/auth/login/testdata/local_redirect_cases.json drive both functions'
 // tests, and this one's checks that promise on every case.
 export function safeRedirectPath(raw: unknown, fallback = "/"): string {
   if (typeof raw !== "string") return fallback;

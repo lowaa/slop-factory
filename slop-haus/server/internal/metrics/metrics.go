@@ -97,7 +97,7 @@ func (m *Metrics) Handler() http.Handler {
 	return promhttp.HandlerFor(m.registry, promhttp.HandlerOpts{Registry: m.registry})
 }
 
-// Register adds collectors built elsewhere -- go-llm-usage's, say -- to
+// Register adds collectors built elsewhere -- go-server-kit/llmusage's, say -- to
 // what Handler serves.
 func (m *Metrics) Register(cs ...prometheus.Collector) error {
 	for _, c := range cs {

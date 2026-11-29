@@ -11,12 +11,12 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/lowaa/slop-factory/go-auth/auth"
-	"github.com/lowaa/slop-factory/go-auth/clientip"
-	"github.com/lowaa/slop-factory/go-auth/login"
-	"github.com/lowaa/slop-factory/go-auth/ratelimit"
+	"github.com/lowaa/go-server-kit/auth/auth"
+	"github.com/lowaa/go-server-kit/auth/clientip"
+	"github.com/lowaa/go-server-kit/auth/login"
+	"github.com/lowaa/go-server-kit/auth/ratelimit"
 
-	"github.com/lowaa/slop-factory/go-clock"
+	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/audit"
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/authn"
 )
@@ -124,7 +124,7 @@ type Deps struct {
 	Clock clock.Clock
 }
 
-// Passwords hashes and checks passwords: go-auth/auth's bcrypt, behind an
+// Passwords hashes and checks passwords: go-server-kit/auth/auth's bcrypt, behind an
 // interface so a test can see which hash a sign-in was checked against.
 type Passwords interface {
 	Hash(plain string) (string, error)

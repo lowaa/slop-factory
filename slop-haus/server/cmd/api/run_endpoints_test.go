@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/lowaa/slop-factory/go-web/server"
+	"github.com/lowaa/go-server-kit/web/server"
 )
 
 func okEndpoint(addr string) *endpoint {

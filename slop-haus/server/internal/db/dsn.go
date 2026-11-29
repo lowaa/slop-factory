@@ -1,6 +1,6 @@
 package db
 
-import "github.com/lowaa/slop-factory/go-db/engine"
+import "github.com/lowaa/go-server-kit/db/engine"
 
 // WithCredentials returns dsn with its user and password replaced: the app
 // role connects to the same database the owner migrated, as itself. Its

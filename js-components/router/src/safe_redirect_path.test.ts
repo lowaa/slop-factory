@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import caseFile from "../../../go-auth/login/testdata/local_redirect_cases.json";
+import caseFile from "../../../testdata/go-server-kit/auth/login/testdata/local_redirect_cases.json";
 import { safeRedirectPath } from "./safe_redirect_path";
 
-// A row of the case file go-auth/login's TestLocalRedirect_Table runs too:
+// A row of the case file go-server-kit/auth/login's TestLocalRedirect_Table runs too:
 // each function's result for the input, or null where it refuses it.
 interface RedirectCase {
   name: string;
@@ -29,7 +29,7 @@ describe("safeRedirectPath", () => {
   });
 
   // The promise this function makes to the server: it accepts a subset of
-  // what go-auth's LocalRedirect accepts, and a path both accept leads to
+  // what go-server-kit/auth's LocalRedirect accepts, and a path both accept leads to
   // the same page on this site either way. The Go column is what
   // LocalRedirect returns, as that function's own test checks.
   it.each(cases.map((c) => [c.name, c] as const))("only accepts what the server's LocalRedirect does, to the same place: %s", (_name, c) => {

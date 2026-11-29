@@ -1,4 +1,4 @@
-// Copies of go-privacy/inventory/testdata/*.golden.md, the tables
+// Copies of go-server-kit/privacy/inventory/testdata/*.golden.md, the tables
 // fragments.go generates. Refresh them from there when those change.
 export const cookieTable: string = "| Name | Type | Purpose | Lifetime | First party | What it holds |\n| --- | --- | --- | --- | --- | --- |\n| `notes_session` | Cookie | Keeping you signed in and the site secure | 15m | Yes | Your signed-in session |\n| `notes-demo:draft` | Session storage | Keeping you signed in and the site secure | tab | Yes | An unsaved note, kept if the page reloads |\n| `notes-demo:visit` | Local storage | Understanding how the site is used | 1y | Yes | A random id for counting visits |\n";
 export const subProcessors: string = "| Name | Role | Used for | Data shared | Location | Transfer mechanism | Engages |\n| --- | --- | --- | --- | --- | --- | --- |\n| SpellCo | Processor | Spell checking | note text | Unknown | To be confirmed | CloudHost \\| Inc |\n| CloudHost \\| Inc | Sub-processor | Hosting for SpellCo | note text | Examplestan | To be confirmed | Unknown |\n";

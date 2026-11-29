@@ -6,8 +6,8 @@ from pathlib import Path
 
 from slop_haus_supervisor.harness.variant import PROVIDER, InvalidVariant, Variant, check_choice, parse_variant
 
-# go-llm-usage's shared fixture: a provider the usage server refuses must not pass config.
-FIXTURE = Path(__file__).resolve().parents[4] / "go-llm-usage" / "fixtures" / "record_labels.json"
+# go-server-kit/llmusage's shared fixture: a provider the usage server refuses must not pass config.
+FIXTURE = Path(__file__).resolve().parents[4] / "testdata" / "go-server-kit" / "llmusage" / "fixtures" / "record_labels.json"
 PROVIDERS = json.loads(FIXTURE.read_text(encoding="utf-8"))["provider"]
 
 

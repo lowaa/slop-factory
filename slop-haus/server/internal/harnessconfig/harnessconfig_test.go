@@ -141,9 +141,9 @@ func TestEffectiveFor_AnAgentInAVariantIgnoresDefaultsAndItsOverride(t *testing.
 }
 
 // The usage server refuses a whole report over a provider its pattern
-// rejects, so config must accept exactly what go-llm-usage does.
+// rejects, so config must accept exactly what go-server-kit/llmusage does.
 func TestValidate_ProviderMatchesTheUsageServer(t *testing.T) {
-	raw, err := os.ReadFile("../../../../go-llm-usage/fixtures/record_labels.json")
+	raw, err := os.ReadFile("../../../../testdata/go-server-kit/llmusage/fixtures/record_labels.json")
 	require.NoError(t, err)
 	var fixture struct {
 		Provider struct {

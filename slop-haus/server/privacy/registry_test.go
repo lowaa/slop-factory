@@ -6,14 +6,14 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/lowaa/slop-factory/go-privacy/consent"
-	"github.com/lowaa/slop-factory/go-privacy/inventory"
+	"github.com/lowaa/go-server-kit/privacy/consent"
+	"github.com/lowaa/go-server-kit/privacy/inventory"
 
 	"github.com/lowaa/slop-factory/slop-haus/server/privacy"
 )
 
 // The Go registry is what runs and the inventory is what is published, so
-// they have to list the same purposes (go-privacy/README.md, section 4).
+// they have to list the same purposes (go-server-kit/privacy/README.md, section 4).
 func TestRegistryAndInventoryAgreeOnConsentPurposes(t *testing.T) {
 	reg, err := privacy.Registry()
 	require.NoError(t, err)
@@ -69,6 +69,6 @@ func TestInventoryStorageIsNecessaryExceptTheConsentedSessionID(t *testing.T) {
 			assert.Equal(t, privacy.PurposeNecessary, s.Purpose, "cookie %s: slop-haus sets necessary cookies only", s.Key)
 			continue
 		}
-		assert.Equal(t, privacy.PurposeNecessary, s.Purpose, "%s %s: see go-privacy/README.md section 12 before adding storage under a purpose that needs consent", s.Type, s.Key)
+		assert.Equal(t, privacy.PurposeNecessary, s.Purpose, "%s %s: see go-server-kit/privacy/README.md section 12 before adding storage under a purpose that needs consent", s.Type, s.Key)
 	}
 }

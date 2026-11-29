@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	usagelib "github.com/lowaa/slop-factory/go-llm-usage"
+	usagelib "github.com/lowaa/go-server-kit/llmusage"
 )
 
 // ErrImplausible is a report whose tokens per request no model could have
@@ -61,7 +61,7 @@ func TokenCeiling(model string) int64 { return ceilingFactor * contextWindow(mod
 
 // increment is what r adds to the totals stored for its key. Totals that did
 // not grow in every counter are a transcript started again (the store keeps
-// them whole, and go-llm-usage counts nothing for them), so they are judged as
+// them whole, and go-server-kit/llmusage counts nothing for them), so they are judged as
 // they stand.
 func increment(prev, r *usagelib.Record) usagelib.Record {
 	if prev == nil || r.Requests < prev.Requests || r.InputTokens < prev.InputTokens || r.CacheReadTokens < prev.CacheReadTokens {

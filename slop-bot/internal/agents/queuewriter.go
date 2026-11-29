@@ -5,7 +5,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lowaa/slop-factory/go-clock"
+	"github.com/lowaa/go-server-kit/clock"
 )
 
 // queueWriter records the slot queue's changes in state.db off the

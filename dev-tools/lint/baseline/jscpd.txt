@@ -1,6 +1,3 @@
-go-auth/email/outbox.go clone slop-haus/server/internal/user/outbox.go
-go-auth/email/outbox.go clone slop-haus/server/internal/user/outbox.go
-go-privacy/dsr/pgerr.go clone go-privacy/legaldocs/store.go
 js-components/auth/src/forgot_password_page/forgot_password_page.tsx clone js-components/auth/src/register_page/register_page.tsx
 js-components/auth/src/login_page/login_page.tsx clone js-components/auth/src/register_page/register_page.tsx
 js-components/auth/src/session/session_client.ts clone js-components/auth/src/session/session_client.ts

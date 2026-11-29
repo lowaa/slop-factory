@@ -10,7 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/lowaa/slop-factory/go-privacy/inventory/inventorytest"
+	"github.com/lowaa/go-server-kit/privacy/inventory/inventorytest"
 
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/config"
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/db/dbtest"

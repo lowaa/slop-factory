@@ -11,7 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/lowaa/slop-factory/go-auth/ratelimit"
+	"github.com/lowaa/go-server-kit/auth/ratelimit"
 	"github.com/lowaa/slop-factory/slop-review/report"
 	"github.com/lowaa/slop-factory/slop-review/report/providerconfig"
 

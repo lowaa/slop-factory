@@ -11,7 +11,7 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/lowaa/slop-factory/go-clock"
+	"github.com/lowaa/go-server-kit/clock"
 )
 
 // MaxStreamLine bounds one line of a stream: a transcript entry read with

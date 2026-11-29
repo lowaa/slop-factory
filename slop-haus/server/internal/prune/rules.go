@@ -3,7 +3,7 @@ package prune
 import (
 	"time"
 
-	"github.com/lowaa/slop-factory/go-privacy/retention"
+	"github.com/lowaa/go-server-kit/privacy/retention"
 )
 
 // Inventory retention classes the rules enforce (privacy/inventory.yaml).

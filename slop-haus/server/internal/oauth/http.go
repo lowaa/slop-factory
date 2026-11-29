@@ -8,7 +8,7 @@ import (
 	"net/netip"
 	"net/url"
 
-	"github.com/lowaa/slop-factory/go-auth/clientip"
+	"github.com/lowaa/go-server-kit/auth/clientip"
 )
 
 // The OAuth endpoints are plain net/http rather than huma operations: they

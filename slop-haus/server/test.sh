@@ -20,9 +20,9 @@
 #                              host, run `go test ./...` in the shell
 #
 # The repo root (not just this directory) is the build context and, in
-# ATTACH=1, the mount: slop-haus/server depends on github.com/lowaa/slop-factory/go-db and
-# github.com/lowaa/slop-factory/go-auth via go.work, not a tagged release (same reason
-# ../Dockerfile's build context is the repo root)..
+# ATTACH=1, the mount: slop-haus/server depends on artifact-store and
+# slop-review/report via go.work, not tagged releases (the same reason
+# ./Dockerfile's build context is the repo root).
 set -euo pipefail
 # Inline rather than dev-tools/require_bash.sh: test_sh.bats runs this in an
 # image without dev-tools/. bash 3.2 (macOS's /bin/bash) treats the empty

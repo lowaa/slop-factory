@@ -19,7 +19,7 @@ import (
 	"sync"
 	"time"
 
-	gosettings "github.com/lowaa/slop-factory/go-settings"
+	gosettings "github.com/lowaa/go-server-kit/settings"
 )
 
 // The value model is shared with every other settings scope; these are the

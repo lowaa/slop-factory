@@ -1,6 +1,6 @@
 // The browser half of a cookie session, shared by every app whose server
-// signs people in with httpOnly session cookies and go-auth's BrowserGuard
-// (see go-auth/authn/csrf.go): the session's CSRF token on every write, one
+// signs people in with httpOnly session cookies and go-server-kit/auth's BrowserGuard
+// (see go-server-kit/auth/authn/csrf.go): the session's CSRF token on every write, one
 // refresh-and-retry when the access token has expired, and telling the app
 // when the session is over. No token of the session itself ever passes
 // through here -- the cookies are httpOnly -- only the CSRF token, which
@@ -27,12 +27,12 @@ export const TENANT_QUERY = "tenant";
 // TENANT_CHANGED is the code of that refusal.
 export const TENANT_CHANGED = "tenant_changed";
 
-// CREDENTIAL_REJECTED_HEADER is how a route that never answers 401 (go-auth's
+// CREDENTIAL_REJECTED_HEADER is how a route that never answers 401 (go-server-kit/auth's
 // OptionalUser: with a refused credential it carries on as anonymous) says
 // the request's session credential was refused. Without this the page would
 // take an expired session for a visitor.
 //
-// The retry replays the request, so it is safe only because go-auth tells a
+// The retry replays the request, so it is safe only because go-server-kit/auth tells a
 // handler to do nothing for such a request (authn.CredentialRejected) --
 // a write would otherwise run once as a visitor and again as the person.
 export const CREDENTIAL_REJECTED_HEADER = "X-Auth-Credential";

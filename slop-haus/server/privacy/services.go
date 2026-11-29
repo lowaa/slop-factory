@@ -7,9 +7,9 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/lowaa/slop-factory/go-db/engine"
-	"github.com/lowaa/slop-factory/go-privacy/consent"
-	"github.com/lowaa/slop-factory/go-privacy/legaldocs"
+	"github.com/lowaa/go-server-kit/db/engine"
+	"github.com/lowaa/go-server-kit/privacy/consent"
+	"github.com/lowaa/go-server-kit/privacy/legaldocs"
 )
 
 // CookieName is the anonymous visitor's consent cookie, named like the

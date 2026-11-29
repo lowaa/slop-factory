@@ -8,7 +8,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/google/uuid"
 
-	goauthn "github.com/lowaa/slop-factory/go-auth/authn"
+	goauthn "github.com/lowaa/go-server-kit/auth/authn"
 
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/audit"
 )

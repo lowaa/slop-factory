@@ -14,7 +14,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/lowaa/slop-factory/go-clock"
+	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/change"
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/db"
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/ticket"

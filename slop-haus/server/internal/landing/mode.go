@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	gosettings "github.com/lowaa/slop-factory/go-settings"
+	gosettings "github.com/lowaa/go-server-kit/settings"
 
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/settings"
 )

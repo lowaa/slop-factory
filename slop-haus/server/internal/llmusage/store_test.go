@@ -10,9 +10,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	usagelib "github.com/lowaa/slop-factory/go-llm-usage"
-	"github.com/lowaa/slop-factory/go-llm-usage/llmusagetest"
-	"github.com/lowaa/slop-factory/go-llm-usage/pricing"
+	usagelib "github.com/lowaa/go-server-kit/llmusage"
+	"github.com/lowaa/go-server-kit/llmusage/llmusagetest"
+	"github.com/lowaa/go-server-kit/llmusage/pricing"
 
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/agent"
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/db"
@@ -158,7 +158,7 @@ func ticketScope(id int64) *llmusage.Attribution {
 
 var overhead = &llmusage.Attribution{Scope: llmusage.ScopeOverhead}
 
-// suiteStore is one agent's transcripts in tenant A, as go-llm-usage's
+// suiteStore is one agent's transcripts in tenant A, as go-server-kit/llmusage's
 // Store: what its StoreSuite checks.
 type suiteStore struct {
 	f     *fixture

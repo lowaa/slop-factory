@@ -1,7 +1,7 @@
 # The collector between the api and slop-haus's log store in the dev stack;
 # a deployment's collector should route the same way.
 #
-# It routes each log record by its privacy.tier (go-privacy/README.md,
+# It routes each log record by its privacy.tier (go-server-kit/privacy/README.md,
 # "Telemetry tiers"). slop-haus sends operational records only -- the api's
 # own logs, including the security audit events, and the frontend's error
 # reports, which the api proxies after its own checks -- so there is one

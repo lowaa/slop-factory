@@ -5,8 +5,8 @@ import (
 	"errors"
 	"log/slog"
 
-	"github.com/lowaa/slop-factory/go-auth/ratelimit"
-	usagelib "github.com/lowaa/slop-factory/go-llm-usage"
+	"github.com/lowaa/go-server-kit/auth/ratelimit"
+	usagelib "github.com/lowaa/go-server-kit/llmusage"
 
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/authn"
 )
@@ -65,7 +65,7 @@ func (s *Service) Ingest(ctx context.Context, report *Report) (*Attribution, err
 		return nil, err
 	}
 
-	// go-llm-usage's Service runs validate, categorise, estimate, upsert
+	// go-server-kit/llmusage's Service runs validate, categorise, estimate, upsert
 	// and delta over this transcript's store. One per report because the
 	// store carries the transcript; building one is a few field copies.
 	bound := &transcriptStore{store: s.store, transcript: &report.Transcript}
@@ -94,7 +94,7 @@ func (s *Service) Ingest(ctx context.Context, report *Report) (*Attribution, err
 	return bound.attribution, nil
 }
 
-// transcriptStore is go-llm-usage's Store over one transcript of
+// transcriptStore is go-server-kit/llmusage's Store over one transcript of
 // slop-haus's store, keeping the attribution the upsert worked out.
 type transcriptStore struct {
 	store       Store

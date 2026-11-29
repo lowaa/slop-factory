@@ -72,7 +72,7 @@ type CompletionResponse struct {
 	Usage Usage
 }
 
-// Usage is LLM usage in go-llm-usage's Record terms, which the report
+// Usage is LLM usage in go-server-kit/llmusage's Record terms, which the report
 // sends on unchanged: InputTokens excludes the cached part of the prompt
 // (CacheReadTokens), where both OpenAI APIs count it in, so a provider
 // subtracts it; ReasoningTokens is the part of OutputTokens spent thinking,

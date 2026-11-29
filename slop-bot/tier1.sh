@@ -5,8 +5,8 @@
 # control socket's peer check), which skip on a developer's machine.
 #
 #   ./tier1.sh [go test args]   in Docker (the default, ATTACH=0, what CI runs)
-#   ATTACH=1 ./tier1.sh         a shell in that image, offline too, with slop-bot,
-#                               go-clock and ticketing mounted, for iterating on the host's edits
+#   ATTACH=1 ./tier1.sh         a shell in that image, offline too, with slop-bot
+#                               and ticketing mounted, for iterating on the host's edits
 #
 # go test args default to every package, e.g.
 #   ./tier1.sh -run TestScheduler ./internal/agents
@@ -48,11 +48,10 @@ IMAGE="$(cat "${WORK}/image.iid")"
 RUN=(docker run --rm --init --label "${RUN_LABEL}" --network none)
 
 if [[ "${ATTACH:-0}" == "1" ]]; then
-  # Only the three modules are mounted, over the baked-in copies, so the
+  # Only the two modules are mounted, over the baked-in copies, so the
   # image's own go.work (and its downloaded modules) still apply offline.
   "${RUN[@]}" -it \
     -v "$(pwd)/slop-bot":/srv/slop-bot \
-    -v "$(pwd)/go-clock":/srv/go-clock \
     -v "$(pwd)/ticketing":/srv/ticketing \
     "${IMAGE}" bash
   exit

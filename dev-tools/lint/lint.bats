@@ -245,7 +245,7 @@ registered() { # registered <runner>: the real registry's directories for it
   while read -r runner dir; do
     [[ -n "${runner}" && "${runner}" != \#* ]] || continue
     # The project's test.sh, or the native_test.sh it runs in its image, or
-    # an enclosing project's test.sh (go-db's lints its e2e_test).
+    # an enclosing project's test.sh (one that lints a suite inside it).
     found=""
     d="${dir}"
     while [[ -z "${found}" && "${d}" != . ]]; do

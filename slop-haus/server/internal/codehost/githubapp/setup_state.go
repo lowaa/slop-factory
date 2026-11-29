@@ -8,7 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/lowaa/slop-factory/go-auth/auth"
+	"github.com/lowaa/go-server-kit/auth/auth"
 )
 
 // StateKind is which step of the setup a state was issued for. A state made

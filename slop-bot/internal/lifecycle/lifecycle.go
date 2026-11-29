@@ -9,7 +9,7 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/lowaa/slop-factory/go-clock"
+	"github.com/lowaa/go-server-kit/clock"
 )
 
 // Component is anything the daemon owns that holds resources: a store, a

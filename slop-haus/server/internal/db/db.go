@@ -1,10 +1,10 @@
-// Package db is slop-haus's wrapper over go-db: every tenant-scoped query
+// Package db is slop-haus's wrapper over go-server-kit/db: every tenant-scoped query
 // runs in a transaction scoped to the request's tenant, and the few that
 // must run before a tenant is known go through an explicitly global handle.
 //
 // Store code is written against Querier -- pgx's own method names and
-// types, which go-db's engine re-exports -- so the stores never import
-// go-db, and a transaction and a one-off statement look the same to them.
+// types, which go-server-kit/db's engine re-exports -- so the stores never import
+// go-server-kit/db, and a transaction and a one-off statement look the same to them.
 package db
 
 import (
@@ -16,8 +16,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
-	"github.com/lowaa/slop-factory/go-db/engine"
-	"github.com/lowaa/slop-factory/go-db/tenancy"
+	"github.com/lowaa/go-server-kit/db/engine"
+	"github.com/lowaa/go-server-kit/db/tenancy"
 )
 
 // Querier is the query surface store code is written against.
@@ -75,7 +75,7 @@ func (d *DB) Close() { _ = d.eng.Close() }
 
 func (d *DB) Ping(ctx context.Context) error { return d.eng.Ping(ctx) }
 
-// Engine exposes go-db's engine for migrations and role management, which
+// Engine exposes go-server-kit/db's engine for migrations and role management, which
 // take it directly.
 func (d *DB) Engine() engine.Engine { return d.eng }
 
@@ -213,7 +213,7 @@ func (d *DB) InGlobalTx(ctx context.Context, fn func(q Querier) error) error {
 	return nil
 }
 
-// querier adapts go-db's Querier (database/sql-style method names) to this
+// querier adapts go-server-kit/db's Querier (database/sql-style method names) to this
 // package's (pgx's names). The types underneath are pgx's either way.
 type querier struct {
 	q engine.Querier

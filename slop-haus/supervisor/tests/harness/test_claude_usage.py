@@ -9,7 +9,7 @@ from slop_haus_supervisor.harness.claude import usage_of
 from slop_haus_supervisor.usage.baseline import SessionBaseline
 from slop_haus_supervisor.usage.conversation import ConversationUsage
 
-ALIASES = Path(__file__).parents[4] / "go-llm-usage" / "pricing" / "aliases.go"
+ALIASES = Path(__file__).parents[4] / "testdata" / "go-server-kit" / "llmusage" / "pricing" / "aliases.go"
 
 
 def priced_names() -> set[str]:
@@ -34,7 +34,7 @@ class TestHeadlessUsage(unittest.TestCase):
 
     def test_the_subagents_model_is_priced_as_that_model(self) -> None:
         names = {m.model for m in usage_of(RESULT, "subscription").models}
-        self.assertLessEqual(names, priced_names(), "go-llm-usage/pricing/aliases.go no longer prices a model the fixture reports")
+        self.assertLessEqual(names, priced_names(), "go-server-kit/llmusage/pricing/aliases.go no longer prices a model the fixture reports")
 
     def test_requests_are_what_the_result_says_not_the_count_of_reports(self) -> None:
         usage = ConversationUsage()

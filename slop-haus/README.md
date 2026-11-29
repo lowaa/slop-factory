@@ -16,7 +16,7 @@ The lists below come from `go list` and the packages' doc comments.
 
 <!-- package-map:start -->
 
-**Server (`server/`, a Go module in the root go.work beside ../go-db and ../go-auth)**
+**Server (`server/`, a Go module in the root go.work, built on [go-server-kit](https://github.com/lowaa/go-server-kit))**
 
 - `server/cmd/add_user` -- creates an account that is active from the start, with a tenant of its own -- the default account development and the e2e suite sign in as, without an emailed link to follow first
 - `server/cmd/api` -- boots slop-haus/server's HTTP API
@@ -33,11 +33,11 @@ The lists below come from `go list` and the packages' doc comments.
 - `server/internal/attemptsignals/owntests` -- classifies the test files an attempt added or changed by their results at the base and at the head, flagging tests that pass on the base
 - `server/internal/attemptsignals/regressions` -- classifies an attempt's CI results into the signals shown per attempt: did checks pass, how many reruns it took, and whether the failures are regressions or failures in tests the attempt itself wrote
 - `server/internal/attemptsignals/usage` -- measures what an attempt cost and how much hand-holding it needed, from records the server already keeps
-- `server/internal/audit` -- slop-haus's set of security events, recorded by go-auth/audit
+- `server/internal/audit` -- slop-haus's set of security events, recorded by go-server-kit/auth/audit
 - `server/internal/audit/audittest` -- records slop-haus's audit events for tests to assert on
 - `server/internal/authn` -- resolves who a request is from, once, at the edge: an agent, by its bearer token, or a signed-in user, by their session
 - `server/internal/change` -- slop-haus acting on a ticket's change (pull request) on the code host for the agent that holds the ticket: opening it, reading its checks and merging it
-- `go-clock` (shared module) -- the server's one injectable source of time, so time-dependent behaviour is tested by advancing a Fake rather than waiting
+- go-server-kit/clock (shared package) -- the server's one injectable source of time, so time-dependent behaviour is tested by advancing a Fake rather than waiting
 - `server/internal/codehost` -- what slop-haus needs from the place a ticket's change is reviewed and merged -- today GitHub, later others -- behind interfaces, so the ticket rules, the webhook door and the merge gate never name a host
 - `server/internal/codehost/codehosttest` -- a second codehost.Host and codehost.Changes, for tests of the layers above the interfaces
 - `server/internal/codehost/github` -- the GitHub implementation of codehost.Host
@@ -45,7 +45,7 @@ The lists below come from `go list` and the packages' doc comments.
 - `server/internal/conductor` -- the server's half of Remote Control, the owner's own Claude Code session on their machine driven from the browser: the conversations and their transcripts, the work queue a remote control's host long-polls, and the events the host reports back
 - `server/internal/config` -- the single place slop-haus/server reads environment variables and CLI flags; every other package receives fully-parsed config rather than calling os.Getenv/flag itself
 - `server/internal/contracts` -- loads slop-haus/contracts/*.json, the vocabulary Go, Python, TypeScript and bash share
-- `server/internal/db` -- slop-haus's wrapper over go-db: every tenant-scoped query runs in a transaction scoped to the request's tenant, and the few that must run before a tenant is known go through an explicitly global handle
+- `server/internal/db` -- slop-haus's wrapper over go-server-kit/db: every tenant-scoped query runs in a transaction scoped to the request's tenant, and the few that must run before a tenant is known go through an explicitly global handle
 - `server/internal/db/dbtest` -- runs tests against a real Postgres: one container per test binary, migrated once into a template database, then cloned per test
 - `server/internal/fleetinstructions` -- the tenant's fleet instructions: named texts an owner writes for the agents, kept as immutable versions, one of which is the default every workspace is given
 - `server/internal/githubhook` -- slop-haus's fourth transport, after the board's REST, MCP and Claude Code's hooks: GitHub webhooks, so a person's review or merge on a ticket's PR moves the ticket as the same click on the board would
@@ -60,7 +60,7 @@ The lists below come from `go list` and the packages' doc comments.
 - `server/internal/landing/guidance` -- works out what a ticket handed back from a failed landing is told: which landed changes it collided with, and whether the red check is its own bug
 - `server/internal/leaseconfig` -- resolves the configuration a granted lease records
 - `server/internal/llmusage` -- stores the LLM usage agents report for their transcripts, attributes each transcript to the ticket the agent was working, and counts it in the shared llm_* metrics
-- `server/internal/logging` -- the api's wiring of go-privacy/otellog: text to stderr always, and -- when an OTLP endpoint is configured -- the same records exported to the collector that routes them by tier to VictoriaLogs
+- `server/internal/logging` -- the api's wiring of go-server-kit/privacy/otellog: text to stderr always, and -- when an OTLP endpoint is configured -- the same records exported to the collector that routes them by tier to VictoriaLogs
 - `server/internal/manifest` -- a tenant's declaration of what its workspace looks like -- which repo is checked out at which path under the root -- and the rules that follow from it: whether an agent's reported layout matches, and what to propose when the tenant has declared nothing yet
 - `server/internal/mcpserver` -- exposes slop-haus's coordination surface to agents as MCP tools
 - `server/internal/metrics` -- slop-haus's Prometheus instrumentation: the counters alerting keys on, on a registry of the server's own, served by Handler on a listener that no door in front of the server routes to
@@ -73,7 +73,7 @@ The lists below come from `go list` and the packages' doc comments.
 - `server/internal/reports` -- answers the Reports tab: lead time, time in each state and throughput, read from ticket_status_changes
 - `server/internal/reqtrace` -- ties a request's server logs to the W3C traceparent the browser sent (js-components/logging/src/tracing), so a frontend error's trace id finds the server's logs for the same request
 - `server/internal/reviewreport` -- the report server slop-review posts to: the runs a supervisor (or an agent) reports, filed under the attempt they review only when its agent holds it, their findings' labels, and the tenant's provider config
-- `server/internal/schema` -- embeds slop-haus's own database migrations, so the module is self-contained -- go-db's migration helpers take the source as an fs.FS rather than embedding one themselves
+- `server/internal/schema` -- embeds slop-haus's own database migrations, so the module is self-contained -- go-server-kit/db's migration helpers take the source as an fs.FS rather than embedding one themselves
 - `server/internal/schema/seeddata` -- puts rows into every table of a slop-haus database, as the app role across several tenants, and checks that a migration kept them
 - `server/internal/secretbox` -- seals secrets for the database under a master key, and keeps secrets out of logs
 - `server/internal/secretscan` -- recognises text shaped like a credential, so the server can refuse to store it when an agent wrote it
@@ -103,7 +103,7 @@ The lists below come from `go list` and the packages' doc comments.
 - `server/internal/wireschema` -- makes the OpenAPI document say exactly what the server sends, so the frontend can use the types generated from it as they are
 - `server/internal/worker` -- the REST surface a headless worker's supervisor runs on: what an agent holds and what became of it, and a long poll for when that changes
 - `server/internal/workspace` -- describes what a slop-haus agent workspace contains
-- `server/privacy` -- holds slop-haus's data inventory, its consent purposes and its legal documents (go-privacy/README.md, sections 9 and 10)
+- `server/privacy` -- holds slop-haus's data inventory, its consent purposes and its legal documents (go-server-kit/privacy/README.md, sections 9 and 10)
 
 **Supervisor (`supervisor/`, the Python package that runs headless workers)**
 
@@ -124,10 +124,7 @@ The lists below come from `go list` and the packages' doc comments.
 Beside them:
 
 ```
-  ../go-llm-usage                  shared LLM usage records: validation, tool categories, pricing, the llm_* metrics and the ingest service
-  ../go-settings                   shared append-only typed settings: the value model, registry, Postgres store and conformance suite
   ../slop-review/report            slop-review's report contract: the run, its validation and the provider config the server serves
-  ../go-auth                       shared auth: sessions, CSRF guard, default-deny markers, login providers, clientip, ratelimit, the audit recorder
   frontend/                        Vite + React + SCSS; the board, and a separate admin bundle
   harness_e2e/                     real harnesses against a scripted model
   e2e_playwright_ts/               dockerized Playwright, overlaying the dev compose file

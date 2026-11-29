@@ -15,7 +15,7 @@ import (
 // each report replaces the transcript's rows -- so summing the rows in a
 // period can never count a report twice, and a re-reported, pruned or
 // re-attributed transcript is right by construction. A rollup would have to
-// apply the change between two reports (go-llm-usage's Delta) on that same
+// apply the change between two reports (go-server-kit/llmusage's Delta) on that same
 // hot path and repair itself on every prune; it is worth building only if
 // the volume test's budget stops holding.
 //
@@ -48,7 +48,7 @@ import (
 //     never added to them, and the list is ranked by worker tokens: a ticket
 //     with guidance only is listed, after those with any worker usage.
 
-// Billing modes, as go-llm-usage names them.
+// Billing modes, as go-server-kit/llmusage names them.
 const (
 	BillingMetered      = "metered"
 	BillingSubscription = "subscription"

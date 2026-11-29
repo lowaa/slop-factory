@@ -12,7 +12,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	gdbtest "github.com/lowaa/slop-factory/go-db/dbtest"
+	gdbtest "github.com/lowaa/go-server-kit/db/dbtest"
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/db"
 )
 
@@ -129,7 +129,7 @@ func MigrationVersions(fsys fs.FS) ([]int64, error) {
 }
 
 // upTo hides the migrations after max, which is how a step stops at one
-// version without go-db's Up growing a target.
+// version without go-server-kit/db's Up growing a target.
 type upToFS struct {
 	fs.FS
 	max int64

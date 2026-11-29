@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	llmusage "github.com/lowaa/slop-factory/go-llm-usage"
+	llmusage "github.com/lowaa/go-server-kit/llmusage"
 
 	"github.com/lowaa/slop-factory/slop-review/internal/llm"
 	"github.com/lowaa/slop-factory/slop-review/internal/review"

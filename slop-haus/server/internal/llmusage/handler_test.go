@@ -19,9 +19,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/lowaa/slop-factory/go-auth/ratelimit"
-	usagelib "github.com/lowaa/slop-factory/go-llm-usage"
-	"github.com/lowaa/slop-factory/go-llm-usage/pricing"
+	"github.com/lowaa/go-server-kit/auth/ratelimit"
+	usagelib "github.com/lowaa/go-server-kit/llmusage"
+	"github.com/lowaa/go-server-kit/llmusage/pricing"
 
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/agent"
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/apiserver"

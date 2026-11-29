@@ -3,7 +3,7 @@
 # the scripted model runs inside the test process, on loopback, so it is the
 # only thing a harness can reach.
 #
-# Build context is the repo root: slop-bot depends on go-clock and ticketing through
+# Build context is the repo root: slop-bot depends on ticketing through
 # go.work, not a tagged release, so its source has to be in the context.
 FROM golang:1.27.4-bookworm AS go
 
@@ -51,7 +51,7 @@ ENV CLAUDE_CODE_VERSION=${CLAUDE_CODE_VERSION} \
 
 # /srv is node's: WORKDIR doesn't re-own a directory the base image already
 # has as root's, and `go work init` there exits 0 without writing go.work
-# when it can't, leaving the build on the published go-clock.
+# when it can't, leaving the build on the published ticketing.
 RUN mkdir -p /srv && chown node:node /srv
 # Not root: Claude Code refuses --dangerously-skip-permissions as root.
 USER node
@@ -60,18 +60,16 @@ ENV PATH=/usr/local/go/bin:${PATH} \
     GOTOOLCHAIN=local
 WORKDIR /srv
 
-COPY --chown=node:node go-clock/go.mod go-clock/go.sum ./go-clock/
 COPY --chown=node:node ticketing/go.mod ticketing/go.sum ./ticketing/
 COPY --chown=node:node slop-bot/go.mod slop-bot/go.sum ./slop-bot/
 # A workspace of just the modules slop-bot uses, rather than the repo-level
 # go.work, whose other entries aren't in this context.
-RUN go work init ./go-clock ./slop-bot ./ticketing && test -f go.work && cd slop-bot && go mod download
+RUN go work init ./slop-bot ./ticketing && test -f go.work && cd slop-bot && go mod download
 
 # The source is baked in, not mounted: a CI step's Docker daemon can't see
 # the step's checkout.
 FROM base AS test
 
-COPY --chown=node:node go-clock ./go-clock
 COPY --chown=node:node ticketing ./ticketing
 COPY --chown=node:node slop-bot ./slop-bot
 WORKDIR /srv/slop-bot

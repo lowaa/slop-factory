@@ -8,8 +8,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/lowaa/slop-factory/go-db/engine"
-	"github.com/lowaa/slop-factory/go-db/migrations"
+	"github.com/lowaa/go-server-kit/db/engine"
+	"github.com/lowaa/go-server-kit/db/migrations"
 
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/db"
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/db/dbtest"
@@ -129,7 +129,7 @@ func TestAWriteWithoutATenantIsRefused(t *testing.T) {
 	require.Error(t, err)
 }
 
-// globalQuerier adapts db.Querier to go-db's engine.Querier, which the
+// globalQuerier adapts db.Querier to go-server-kit/db's engine.Querier, which the
 // live check takes.
 type globalQuerier struct{ q db.Querier }
 

@@ -79,7 +79,7 @@ less, so `lint.sh` first checks `node_modules` against the lockfile
 | oxlint-tsgolint | 7.0.2005 | MIT | the type-aware rules, for oxlint | with oxlint |
 | knip | 6.44.1 | ISC | unused files, exports, types, dependencies (`/knip.jsonc`) | `repo.sh` |
 | jscpd | 5.4.2 | MIT | duplicated Go and TypeScript (`/.jscpd.json`) | `repo.sh` |
-| ruff | 0.17.3 | MIT | `ruff.toml`: pyflakes, pycodestyle errors, bugbear, complexity, dead code | `ruff.sh`, from the supervisor's, token's and harness suite's `test.sh`, the server's lint suite (the workspace scripts) and `go-db/test.sh` (its `e2e_test`) |
+| ruff | 0.17.3 | MIT | `ruff.toml`: pyflakes, pycodestyle errors, bugbear, complexity, dead code | `ruff.sh`, from the supervisor's, token's and harness suite's `test.sh`, and the server's lint suite (the workspace scripts) |
 | shellcheck | 0.11.0 | GPL-3.0: approved as a dev-only tool, run from its image and never shipped | every check, following `source` (`-x`) | `shell.sh` |
 | shfmt | 3.14.1 | BSD-3-Clause | check-only (`-d`), `-i 2 -ci -sr`; not shellspec specs (`*_spec.sh`) | `shell.sh` |
 | lizard | 1.25.0 | MIT | complexity report, not a gate | `complexity_report.sh`, by hand |
@@ -174,7 +174,7 @@ src/slop_haus_supervisor/cli.py C901 main
 slop-haus/agent_workspace.sh SC2012
 slop-haus/dev_env.sh shfmt
 slop-haus/frontend/src/lib/layout.ts exports breakpoints
-go-auth/email/outbox.go clone slop-haus/server/internal/user/outbox.go
+slop-haus/server/internal/agentmsg/handler.go clone slop-haus/server/internal/evalset/handler.go
 ```
 
 errcheck's symbol is the dropped call's source text (`defer f.Close()`), so
@@ -201,7 +201,7 @@ unwired on purpose, whose ticket wires it and deletes the line.
 
 ```sh
 dev-tools/lint/go.sh slop-haus/server                       # every Go tool, one module
-dev-tools/lint/go.sh --only=gosec,errcheck go-auth          # some of them
+dev-tools/lint/go.sh --only=gosec,errcheck ticketing        # some of them
 dev-tools/lint/oxlint.sh slop-haus/frontend                 # oxlint, one area (needs npm ci)
 dev-tools/lint/repo.sh --only=knip                          # knip or jscpd (needs npm ci)
 dev-tools/lint/ruff.sh slop-haus/supervisor                 # ruff, one project (needs uv)
@@ -211,7 +211,7 @@ dev-tools/lint/complexity_report.sh [path...]               # lizard -> security
 ```
 
 For a tool's full output, with line numbers: run it directly, e.g.
-`cd go-auth && "$(ls -d ~/.cache/slop-factory/lint-go-*/ | head -1)"staticcheck ./...`,
+`cd ticketing && "$(ls -d ~/.cache/slop-factory/lint-go-*/ | head -1)"staticcheck ./...`,
 `node_modules/.bin/knip`, `cd js-components && ../node_modules/.bin/oxlint --type-aware .`, or
 `uv run --project dev-tools/lint/ruff ruff check --config dev-tools/lint/ruff.toml slop-haus/token`.
 To format a script: `docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/mnt" -w /mnt mvdan/shfmt:v3.14.1 -w -i 2 -ci -sr <file>`.

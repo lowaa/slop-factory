@@ -13,7 +13,7 @@ const OTEL_COLLECTOR_PATH = "/api/otel";
 const SERVICE_NAME = "slop-haus-frontend";
 
 // The only attributes that leave the browser; everything else is dropped.
-// The operational tier's allowlist from go-privacy/README.md -- route
+// The operational tier's allowlist from go-server-kit/privacy/README.md -- route
 // template (http.route, with the request method and the server's error code
 // for a failed request, and the trace id of its traceparent), error type, message and stack, build tag, user
 // agent. The signed-in user's id is not sent: the server's otelproxy adds it

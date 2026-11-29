@@ -10,8 +10,8 @@
 #                               the source baked into the image, and no network:
 #                               the scripted model is in the test process, so it
 #                               is all a harness can reach (TestContainerNetworkIsolation)
-#   ATTACH=1 ./tier2.sh         a shell in that image, offline too, with slop-bot,
-#                               go-clock and ticketing mounted, for iterating: edit on the host,
+#   ATTACH=1 ./tier2.sh         a shell in that image, offline too, with slop-bot
+#                               and ticketing mounted, for iterating: edit on the host,
 #                               run `go test ./internal/harness/conformance/scripted` in it
 #   NATIVE=1 ./tier2.sh [args]  on this machine, with the harnesses installed here
 #                               (a missing one skips); each gets a temp config dir
@@ -35,7 +35,7 @@ if [[ "${NATIVE:-0}" == "1" ]]; then
 fi
 
 # The repo root is the build context: slop-bot builds through go.work with
-# go-clock and ticketing (tier2/Dockerfile).
+# ticketing (tier2/Dockerfile).
 cd "${HERE}/.."
 
 set -a
@@ -95,11 +95,10 @@ IMAGE="$(cat "${WORK}/image.iid")"
 RUN=(docker run --rm --init --label "${RUN_LABEL}" --network none)
 
 if [[ "${ATTACH:-0}" == "1" ]]; then
-  # Only the three modules are mounted, over the baked-in copies, so the
+  # Only the two modules are mounted, over the baked-in copies, so the
   # image's own go.work (and its downloaded modules) still apply offline.
   "${RUN[@]}" -it \
     -v "$(pwd)/slop-bot":/srv/slop-bot \
-    -v "$(pwd)/go-clock":/srv/go-clock \
     -v "$(pwd)/ticketing":/srv/ticketing \
     "${IMAGE}" bash
   exit

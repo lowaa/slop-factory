@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lowaa/slop-factory/go-auth/email"
+	"github.com/lowaa/go-server-kit/auth/email"
 )
 
 // Mailer queues an email for sending.

@@ -13,7 +13,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/change"
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/ticket"
 
-	"github.com/lowaa/slop-factory/go-auth/email"
+	"github.com/lowaa/go-server-kit/auth/email"
 
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/config"
 )

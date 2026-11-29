@@ -5,7 +5,7 @@ import (
 	"log/slog"
 	"testing"
 
-	"github.com/lowaa/slop-factory/go-auth/email"
+	"github.com/lowaa/go-server-kit/auth/email"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 

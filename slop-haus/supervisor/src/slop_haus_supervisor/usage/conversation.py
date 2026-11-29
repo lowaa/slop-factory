@@ -9,7 +9,7 @@ from typing import Any, cast
 
 from slop_haus_supervisor.harness.base import ModelUsage, Usage
 
-# go-llm-usage's label patterns: the server refuses a whole report over one value outside them
+# go-server-kit/llmusage's label patterns: the server refuses a whole report over one value outside them
 # (fixtures/record_labels.json, which tests/usage runs). \Z and not $, which also matches before a
 # trailing newline.
 MODEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@+\[\]-]{0,127}\Z")
