@@ -200,7 +200,7 @@ func (s *slotScheduler) adopt(r *runner) (adopted bool) {
 			r.enter(draining)
 		}
 		if old, ok := p.runners[r.id]; ok && old != r {
-			old.retire() // a hand-back's runner replacing the attached one
+			old.letGo() // a hand-back's runner replacing the attached one
 		}
 		p.runners[r.id] = r
 		adopted = true
@@ -213,7 +213,7 @@ func (s *slotScheduler) adopt(r *runner) (adopted bool) {
 func (s *slotScheduler) forget(id ident.AgentID) {
 	s.do(func(p *pool) {
 		if r, ok := p.runners[id]; ok {
-			r.retire()
+			r.letGo()
 		}
 		delete(p.runners, id)
 		delete(p.parked, id)

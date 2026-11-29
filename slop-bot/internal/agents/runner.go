@@ -62,9 +62,14 @@ type runner struct {
 	// actor with no conversation left runs until then.
 	retired   chan struct{}
 	retireOne sync.Once
+	// goneFor is the runner let go of for good (letGo).
+	goneFor atomic.Bool
 	// deliverAsked is a delivery posted and not yet run (deliverSoon).
 	deliverAsked atomic.Bool
 
+	// wtMu makes a new repo's worktree and the end's cleanup one at a time:
+	// one made as the cleanup runs would be left behind.
+	wtMu sync.Mutex
 	// moveMu makes each state move, its record and its announcement, one
 	// step: see setStateIf. It is taken before mu, never under it.
 	moveMu sync.Mutex
@@ -113,9 +118,6 @@ type runner struct {
 	// the actor has stopped taking commands.
 	exited  chan struct{}
 	stopped chan struct{}
-	// flushed is closed once the actor has stopped and its record is
-	// written, or handed up: watchExit waits for it.
-	flushed chan struct{}
 }
 
 // newRunner is a runner whose actor hasn't started (see start).
@@ -127,7 +129,7 @@ func newRunner(m *Manager, a *adoption) *runner {
 	r := &runner{m: m, id: a.id, ticket: a.ticket, harness: a.harness, pool: a.pool, st: a.st, since: since,
 		decl: a.decl, summary: a.summary, holdsSlot: a.holdsSlot,
 		mail: newMailbox(), retired: make(chan struct{}), exited: make(chan struct{}), stopped: make(chan struct{}),
-		flushed: make(chan struct{}), recorded: a.st}
+		recorded: a.st}
 	if a.started != nil {
 		r.conv, r.caps = a.conv, a.caps
 	} else {
@@ -230,6 +232,13 @@ func (r *runner) call(ctx context.Context, ev *agentEvent) (agentResult, bool) {
 // post queues ev for the actor without waiting, reporting false once the
 // actor has stopped. Its ctx, if unset, is the actor's own.
 func (r *runner) post(ev *agentEvent) bool { return r.mail.post(ev) }
+
+// letGo is the runner let go of for good (forgotten, or replaced): it
+// acts on nothing more posted to it, and retires.
+func (r *runner) letGo() {
+	r.goneFor.Store(true)
+	r.retire()
+}
 
 // retire tells the actor the slotScheduler has let go of the runner. One
 // with a conversation still running stops once it has exited.
@@ -402,7 +411,9 @@ func (r *runner) flushRecord(ctx context.Context) bool {
 	// Only over the state this runner last recorded: a record moved on
 	// since is a newer runner's (a recovery's, a hand-back's), not to be
 	// put back.
-	_, err := r.m.states.SetState(ctx, &state.Transition{Agent: r.id, From: recorded, To: st, Reason: "recorded again after a failed write"})
+	try, cancel := context.WithTimeout(ctx, storeWriteTimeout)
+	defer cancel()
+	_, err := r.m.states.SetState(try, &state.Transition{Agent: r.id, From: recorded, To: st, Reason: "recorded again after a failed write"})
 	if errors.Is(err, state.ErrConflict) || errors.Is(err, state.ErrEnded) {
 		r.mu.Lock()
 		r.dirty = false
@@ -449,25 +460,14 @@ func (r *runner) run() {
 	defer func() {
 		r.mail.close()
 		// A failed record whose rewrite was queued, or not yet due, when
-		// the conversation ended: tried once now, bounded, before the
-		// actor says it has stopped; if that fails too, it is written
-		// again off the actor.
-		flushed := true
+		// the conversation ended: tried once more now, bounded. Past that
+		// the next start goes by the record as it is.
 		if r.isDirty() {
 			flush, cancel := context.WithTimeout(context.WithoutCancel(r.ctx), ForceStopGrace)
 			if !r.flushRecord(flush) {
-				flushed = false
-				// watchExit waits for it (flushed); the drain ends its
-				// backoff with one last try.
-				go func() {
-					defer close(r.flushed)
-					r.rewriteOffActor(context.WithoutCancel(r.ctx))
-				}()
+				r.m.opts.Logger.Error("agents: a state record that failed to write is left as it was", "agent", r.id)
 			}
 			cancel()
-		}
-		if flushed {
-			close(r.flushed)
 		}
 		r.cancel()
 		close(r.stopped)

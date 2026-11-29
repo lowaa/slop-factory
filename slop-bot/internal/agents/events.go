@@ -162,6 +162,14 @@ func (r *runner) dispatch(ev *agentEvent) {
 	if !ev.begin() {
 		return
 	}
+	// A runner let go of (replaced, or forgotten) acts on nothing more that
+	// is posted to it: its own events and timers still run to its end.
+	if ev.kind >= evDeliver && r.goneFor.Load() {
+		if ev.done != nil {
+			ev.done <- agentResult{}
+		}
+		return
+	}
 	ctx := ev.ctx
 	if ctx == nil {
 		ctx = r.ctx

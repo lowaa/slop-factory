@@ -314,7 +314,9 @@ func (m *Manager) syncBlocked(ctx context.Context, r *runner, a *state.Agent, t 
 // then a resume runs where the conversation started (see workspace).
 func (m *Manager) syncWorktrees(ctx context.Context, r *runner, t *tickets.Ticket) {
 	// An agent ending has its worktrees cleaned up: one made now could be
-	// left behind, unrecorded.
+	// left behind, unrecorded. Asked under wtMu, which the cleanup holds.
+	r.wtMu.Lock()
+	defer r.wtMu.Unlock()
 	if r.isEnding() {
 		return
 	}

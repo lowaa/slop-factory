@@ -34,3 +34,17 @@ func TestACallGivenUpBeforeItsBegunIsNeverHandled(t *testing.T) {
 	}
 	assert.Nil(t, r.rewrite, "the withdrawn event wasn't handled")
 }
+
+// A runner let go of for good (forgotten, or replaced at a hand-back) acts
+// on nothing more posted to it: a stale caller can't send through it, or
+// change the slot queue for the runner that replaced it.
+func TestARunnerLetGoOfActsOnNothingPosted(t *testing.T) {
+	t.Parallel()
+	m := bareManager(t, 1)
+	r := &runner{m: m, mail: newMailbox(), retired: make(chan struct{}), stopped: make(chan struct{})}
+	r.letGo()
+
+	r.dispatch(&agentEvent{kind: evRecordFailed})
+
+	assert.Nil(t, r.rewrite, "not handled")
+}
