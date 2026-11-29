@@ -75,6 +75,9 @@ type agent struct {
 	over bool
 	// pumping is the generation of the conversation being pumped.
 	pumping int
+	// kick is a scheduler kick the event's effects asked for, given once its
+	// status is published.
+	kick bool
 	// endStarted is the agent's end under way (ending); endDone is closed
 	// once its work is done.
 	endStarted bool
@@ -280,6 +283,10 @@ func (a *agent) afterEvent(ctx context.Context, h *agentHandled) {
 	}
 	st := agentfsm.StatusOf(h.View, h.Ctx)
 	a.publish(&st)
+	if a.kick {
+		a.kick = false
+		a.m.Kick()
+	}
 	if st.Ended {
 		a.ending(h.Work)
 		a.maybeStop()

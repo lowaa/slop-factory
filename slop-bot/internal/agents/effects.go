@@ -126,10 +126,13 @@ func (a *agent) runBooks(ctx context.Context, f agentfsm.Effect) bool {
 		}
 		a.record(ctx, e)
 	case agentfsm.KickScheduler:
-		m.Kick()
+		// Once the event's status is published (afterEvent): a scheduler
+		// looking before would decide on the agent as it was, and nothing
+		// would have it look again.
+		a.kick = true
 	case agentfsm.QueueForSlot:
 		m.slots.enqueue(a)
-		m.Kick()
+		a.kick = true
 	case agentfsm.Dequeue:
 		m.slots.dequeue(a.id)
 	case agentfsm.MarkParked:
