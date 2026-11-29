@@ -36,6 +36,9 @@ jobs:
         uses: ./.github/actions/setup
         with:
           go: "true"
+      - if: runner.os == 'Linux'
+        shell: bash
+        run: time slop-bot/test.sh
       # -exec true compiles every test binary without running one (a TestMain
       # would need Docker). Each flag set is its own build-cache entry, so
       # warm what the suites run: plain, -race (every test.sh), and
