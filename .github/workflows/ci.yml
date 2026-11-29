@@ -45,7 +45,7 @@ jobs:
           fetch-depth: 2
       - id: affected
         env:
-          PROJECTS: dev-tools dev-tools/mutation dev-tools/quality js-components slop-bot slop-review
+          PROJECTS: dev-tools dev-tools/mutation dev-tools/quality js-components slop-bot slop-review slop-review/report
           GO_LIBRARIES: artifact-store go-auth go-clock go-db go-llm-usage go-privacy go-settings go-web ticketing
           # The Go libraries whose tests need no database (go-db, go-privacy
           # and go-settings run Postgres in Docker, which macOS runners lack).
@@ -281,7 +281,10 @@ jobs:
   # run (CONTRIBUTING.md, macOS). GitHub's macOS runners have no Docker, so
   # only what runs without it: the Docker suites stay Linux-only. A job each,
   # not a matrix, so each skips on its own: a matrix's entries can't, and
-  # the macOS runners are the scarcest.
+  # the macOS runners are the scarcest. Five run at once per account, so a
+  # suite gets its own runner only when it would otherwise be the critical
+  # path: the two slop-review modules serially were, and go-libraries' six
+  # aren't.
   macos-slop-review:
     name: macos (slop-review)
     needs: changes
@@ -299,7 +302,24 @@ jobs:
           shellspec: "true"
       # What a Mac developer installs too (CONTRIBUTING.md): /bin/bash is 3.2.
       - run: brew install bash
-      - run: slop-review/report/test.sh && slop-review/test.sh
+      - run: slop-review/test.sh
+
+  macos-slop-review-report:
+    name: macos (slop-review-report)
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.projects), 'slop-review/report')
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          go: "true"
+      # What a Mac developer installs too (CONTRIBUTING.md): /bin/bash is 3.2.
+      - run: brew install bash
+      - run: slop-review/report/test.sh
 
   # quality_lib.sh is host-side shell every project's quality.sh runs.
   macos-dev-tools-quality:
@@ -391,6 +411,7 @@ jobs:
       - dev-tools-quality
       - dev-tools-mutation
       - macos-slop-review
+      - macos-slop-review-report
       - macos-dev-tools-quality
       - macos-go-libraries
       - macos-dev-tools

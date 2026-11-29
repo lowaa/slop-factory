@@ -44,8 +44,11 @@ type runner struct {
 	conv harness.Conversation
 	caps harness.Capabilities
 
-	mu sync.Mutex
-	st state.AgentState
+	// moveMu makes each state move, its record and its announcement, one
+	// step: see setStateIf. It is taken before mu, never under it.
+	moveMu sync.Mutex
+	mu     sync.Mutex
+	st     state.AgentState
 	// since is when the agent entered st: who has waited longest, for
 	// parking.
 	since   time.Time
@@ -155,29 +158,38 @@ func (r *runner) setState(ctx context.Context, to state.AgentState, reason strin
 	r.setStateIf(ctx, func(state.AgentState) bool { return true }, to, reason)
 }
 
-// setStateIf is setState while ok holds of the current state, checked under
-// the lock the move is made under, and reports whether it held. A move
-// worked out from a slower read (the ticket's status, the agent's open asks)
-// must not clobber one made meanwhile: an attach landing then would be
-// undone, and its hand-back find the agent not attached.
+// setStateIf is setState while ok holds of the current state, and reports
+// whether it held. A move worked out from a slower read (the ticket's
+// status, the agent's open asks) must not clobber one made meanwhile: an
+// attach landing then would be undone, and its hand-back find the agent not
+// attached.
+//
+// Moves are one at a time per agent (moveMu), each recorded before it is
+// made in memory, so state.db's history is in the order the agent moved:
+// two moves racing could otherwise land in the store the other way round,
+// leaving it at the one memory had left. A move the transition table
+// forbids is refused, and logged as the bug it is. A record that fails is
+// logged, and the move is still made and announced: the agent's life goes
+// on, and its next move, written unconditionally, puts the record right.
 func (r *runner) setStateIf(ctx context.Context, ok func(state.AgentState) bool, to state.AgentState, reason string) bool {
-	r.mu.Lock()
-	from := r.st
-	if !ok(from) {
-		r.mu.Unlock()
+	r.moveMu.Lock()
+	defer r.moveMu.Unlock()
+	from := r.state()
+	switch {
+	case !ok(from):
+		return false
+	case from == to:
+		return true
+	case !canMove(from, to):
+		r.m.opts.Logger.Error("agents: refusing a move the agent's states don't allow", "agent", r.id, "was", from, "to", to, "why", reason)
 		return false
 	}
-	r.st = to
-	if from != to {
-		r.since = r.m.opts.Clock.Now()
-	}
-	r.mu.Unlock()
-	if from == to {
-		return true
-	}
-	if _, err := r.m.opts.State.Agents.SetState(ctx, &state.Transition{Agent: r.id, To: to, Reason: reason}); err != nil {
+	if _, err := r.m.states.SetState(ctx, &state.Transition{Agent: r.id, To: to, Reason: reason}); err != nil {
 		r.m.opts.Logger.Warn("agents: recording a state", "agent", r.id, "to", to, "err", err)
 	}
+	r.mu.Lock()
+	r.st, r.since = to, r.m.opts.Clock.Now()
+	r.mu.Unlock()
 	r.m.event(ctx, EventState, r.id, r.ticket, &api.StatePayload{From: string(from), To: string(to), Reason: reason})
 	if to.Ends() {
 		r.m.retain(ctx, r.id)

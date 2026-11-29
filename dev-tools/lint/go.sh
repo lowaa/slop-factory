@@ -4,6 +4,7 @@
 # module's baseline. Every module's test.sh calls it; see README.md.
 #
 #   dev-tools/lint/go.sh [--prune|--rebaseline] [--only=TOOL[,TOOL]] MODULE_DIR
+#   dev-tools/lint/go.sh --build-tools
 #
 # Tools: staticcheck errcheck gosec gocognit revive, and deadcode for a module
 # that has a deadcode/ directory (an app with mains under cmd/). Baselines are
@@ -29,14 +30,16 @@ GOCOGNIT_OVER="${GOCOGNIT_OVER:-20}"
 
 usage() {
   echo "usage: go.sh [--prune|--rebaseline] [--only=TOOL[,TOOL]] MODULE_DIR" >&2
+  echo "       go.sh --build-tools   (build the tools and stop: CI's cache warm-up)" >&2
   echo "tools: ${ALL_TOOLS[*]}" >&2
   exit 2
 }
 
-mode_flag="" only=""
+mode_flag="" only="" build_only=""
 while (($#)); do
   case "$1" in
     --prune | --rebaseline) mode_flag="$1" ;;
+    --build-tools) build_only=1 ;;
     --only=*)
       only="${1#--only=}"
       [[ -n "${only}" ]] || usage
@@ -46,13 +49,17 @@ while (($#)); do
   esac
   shift
 done
-(($# == 1)) || usage
-MODULE="$(cd "$1" && pwd)"
-[[ -f "${MODULE}/go.mod" ]] || {
-  echo "go.sh: ${MODULE} has no go.mod" >&2
-  exit 2
-}
-MODULE_REL="${MODULE#"${REPO}"/}"
+if [[ -n "${build_only}" ]]; then
+  (($# == 0)) || usage
+else
+  (($# == 1)) || usage
+  MODULE="$(cd "$1" && pwd)"
+  [[ -f "${MODULE}/go.mod" ]] || {
+    echo "go.sh: ${MODULE} has no go.mod" >&2
+    exit 2
+  }
+  MODULE_REL="${MODULE#"${REPO}"/}"
+fi
 
 tools=()
 if [[ -n "${only}" ]]; then
@@ -210,6 +217,7 @@ baseline_args() { # baseline_args TOOL: ratchet.sh's baseline and allow-list
 }
 
 build_tools
+[[ -z "${build_only}" ]] || exit 0
 cd "${MODULE}"
 # Every module resolves through the root workspace, as the apps build:
 # artifact-store has no go.sum of its own, and the apps import siblings.
