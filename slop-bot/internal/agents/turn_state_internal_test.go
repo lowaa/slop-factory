@@ -136,3 +136,28 @@ func TestAHandBackDoesntClaimAJoinedSessionThatHasGone(t *testing.T) {
 	assert.False(t, r.joined())
 	assert.False(t, r.rejoined)
 }
+
+// undeliveredConv is a conversation that held nothing.
+type undeliveredConv struct{ idleConv }
+
+func (undeliveredConv) Undelivered() []*harness.Message { return nil }
+
+// The exit of a runner already let go of (a hand-back that gave up waiting
+// for it recovered the agent) is not a crash to act on: its replacement is
+// the agent's runner now, and must not be forgotten for it.
+func TestTheExitOfARunnerLetGoOfIsLeftAlone(t *testing.T) {
+	t.Parallel()
+	r := storedRunner(t)
+	r.conv = undeliveredConv{}
+	replacement := &runner{m: r.m, id: r.id, ticket: r.ticket}
+	r.m.runners[r.id] = replacement
+
+	r.exitedWith(context.Background(), &harness.Event{Kind: harness.Exited, ExitCode: 1})
+
+	cur, ok := r.m.runner(r.id)
+	assert.True(t, ok)
+	assert.Same(t, replacement, cur, "the replacement stays")
+	rec, err := r.m.opts.State.Agents.Get(context.Background(), r.id)
+	require.NoError(t, err)
+	assert.Equal(t, state.StateWorking, rec.State, "not crashed")
+}
