@@ -284,7 +284,10 @@ func (b *Builder) checkoutModules(ctx context.Context, co *Checkout, work *goWor
 }
 
 // requiredModules is have's in-repo requirements, have included, app
-// first.
+// first. It relies on the repo's layout: each workspace module's path is
+// the app's prefix plus its directory (as slop-factory's are, and
+// TestSlopBotsModulesAreTheOnesItsDockerfileBuildsWith checks), since the
+// go.mod of a module not yet checked out can't be read for its path.
 func (b *Builder) requiredModules(ctx context.Context, root string, have []string, uses map[string]bool) ([]string, error) {
 	prefix := ""
 	needed := []string{have[0]}

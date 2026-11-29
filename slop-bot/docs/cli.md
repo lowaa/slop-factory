@@ -19,7 +19,10 @@ they set the machine up, and what they print is for the person running them.
 
 ## Users and agents
 
-Every command talks to the daemon over its unix socket. The daemon decides
+Every command that asks the daemon something talks to it over its unix
+socket; the ones that set the machine up (`install`, `uninstall`,
+`service`, `upgrade-build`) work locally, and
+`upgrade-build` refuses to run with an agent's token. The daemon decides
 who is calling:
 
 - no token means the user (the socket is mode 0700 and the daemon checks the
