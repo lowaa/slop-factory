@@ -165,6 +165,18 @@ func (w *wire) rowCount(t *testing.T, ctx context.Context) (usage, tools int) {
 	return usage, tools
 }
 
+// storedHarnesses are the distinct harnesses of the stored usage rows and of
+// their tool rows, which must agree: the tool rows reference theirs by a key
+// that includes harness.
+func (w *wire) storedHarnesses(t *testing.T) []string {
+	t.Helper()
+	var usage, tools []string
+	require.NoError(t, w.database.QueryRow(w.ctx, `SELECT array_agg(DISTINCT harness) FROM llm_usage`).Scan(&usage))
+	require.NoError(t, w.database.QueryRow(w.ctx, `SELECT array_agg(DISTINCT harness) FROM llm_tool_usage`).Scan(&tools))
+	require.Equal(t, usage, tools, "usage and tool rows")
+	return usage
+}
+
 func TestUsageHookStoresTheReportUnderTheCallersAgent(t *testing.T) {
 	w := newWire(t, 100)
 	ticket := w.ticket(t, w.ctx)
@@ -295,29 +307,60 @@ func TestInvalidReportsAreRefused(t *testing.T) {
 	}
 }
 
-// Reporters from before the rename still send self-review, at the top level
-// and on each record; the server stores it as slop-review.
-func TestALegacySelfReviewReportIsStoredAsSlopReview(t *testing.T) {
-	w := newWire(t, 100)
-	b := piReport("review-session", piRecord(1))
-	b.Harness = "self-review"
-	b.Records[0].Harness = "self-review"
-	b.Records[0].Tools = nil
+// The reviewer's harness is review. Reporters from before the renames still
+// send slop-review, or the self-review before it, at the top level and on each
+// record: they are counted under review, not refused. A report may also mix an
+// old top-level name with current records, or the other way round.
+func TestAReviewersReportIsStoredAsReviewUnderAnyOfItsNames(t *testing.T) {
+	for _, tc := range []struct{ top, record string }{
+		{"review", "review"},
+		{"slop-review", "slop-review"},
+		{"self-review", "self-review"},
+		{"slop-review", "review"},
+		{"review", "self-review"},
+	} {
+		t.Run(tc.top+"/"+tc.record, func(t *testing.T) {
+			w := newWire(t, 100)
+			b := piReport("review-session", piRecord(1))
+			b.Harness = tc.top
+			b.Records[0].Harness = usagelib.Harness(tc.record)
 
-	rec := w.post(t, builderToken, b.json(t))
-	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-
-	rows, err := w.database.Query(w.ctx, `SELECT harness FROM llm_usage`)
-	require.NoError(t, err)
-	defer rows.Close()
-	var stored []string
-	for rows.Next() {
-		var h string
-		require.NoError(t, rows.Scan(&h))
-		stored = append(stored, h)
+			rec := w.post(t, builderToken, b.json(t))
+			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+			assert.Equal(t, []string{"review"}, w.storedHarnesses(t))
+		})
 	}
-	require.NoError(t, rows.Err())
-	assert.Equal(t, []string{"slop-review"}, stored)
+}
+
+// The code tolerates a reviewer's old names in stored rows, though migration
+// 000176 renames them (a pod from before the rename can still write one
+// during a rolling upgrade): rows under slop-review are the same records as
+// the next report under review, its tool rows still join their usage row, and
+// only what the report adds is counted.
+func TestRowsStoredUnderAnOldReviewerNameMeetTheNextReport(t *testing.T) {
+	w := newWire(t, 100)
+	report := func(requests int64) string {
+		b := piReport("review-session", piRecord(requests))
+		b.Harness = "review"
+		b.Records[0].Harness = usagelib.HarnessReview
+		return b.json(t)
+	}
+	rec := w.post(t, builderToken, report(2))
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	// One statement, so the tool rows' reference to their usage row is
+	// checked only once both carry the old name.
+	_, err := w.database.Exec(w.ctx, `
+		WITH tools AS (UPDATE llm_tool_usage SET harness = 'slop-review' RETURNING 1)
+		UPDATE llm_usage SET harness = 'slop-review' WHERE (SELECT count(*) FROM tools) >= 0`)
+	require.NoError(t, err)
+	require.Equal(t, []string{"slop-review"}, w.storedHarnesses(t), "the test's own setup")
+
+	rec = w.post(t, builderToken, report(3))
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.Equal(t, []string{"review"}, w.storedHarnesses(t))
+	usage, _ := w.rowCount(t, w.ctx)
+	assert.Equal(t, 1, usage, "one record, not one per name")
+	assert.Equal(t, float64(3), w.counter(t, "llm_requests_total"), "the second report adds one request, not three")
 }
 
 func TestAnOversizedBodyIsRefusedUnread(t *testing.T) {

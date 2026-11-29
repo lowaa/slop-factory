@@ -180,6 +180,8 @@ func loadTranscript(ctx context.Context, q db.Querier, t *Transcript) ([]usageli
 			rows.Close()
 			return nil, fmt.Errorf("scan llm usage: %w", err)
 		}
+		// Key() takes the harness through Canonical, so a row stored under a
+		// reviewer's old name (migration 000176 renames them) keys as review.
 		byKey[r.Key()] = len(records)
 		records = append(records, r)
 	}
@@ -206,6 +208,8 @@ func loadTranscript(ctx context.Context, q db.Querier, t *Transcript) ([]usageli
 			&u.Category, &u.Tool, &u.Command, &u.Calls, &u.Errors, &u.DurationMs, &u.ResultBytes); err != nil {
 			return nil, fmt.Errorf("scan llm tool usage: %w", err)
 		}
+		// A RecordKey built here must match: Key() can't map these columns.
+		k.Harness = k.Harness.Canonical()
 		i, ok := byKey[k]
 		if !ok {
 			// Unreachable: the foreign key ties every tool row to a record.
