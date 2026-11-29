@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lowaa/slop-factory/go-clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/msgfmt"
@@ -87,8 +88,23 @@ func (m *Manager) tellRunner(ctx context.Context, id ident.AgentID, interrupt bo
 	if !ok {
 		return false
 	}
-	_, took := r.call(ctx, &agentEvent{kind: evTell, interrupt: interrupt})
-	return took
+	// The tell is queued in the store already, so a caller giving up mustn't
+	// withdraw it: a live actor with nothing in its mailbox would never
+	// deliver it. It runs on the actor's own context, and the caller waits
+	// only as long as it cares to.
+	ev := &agentEvent{kind: evTell, interrupt: interrupt, done: make(chan agentResult, 1)}
+	if !r.post(ev) {
+		return false
+	}
+	select {
+	case res := <-ev.done:
+		return !res.dropped
+	case <-r.stopped:
+		res, ok := handledBefore(ev)
+		return ok && !res.dropped
+	case <-ctx.Done():
+		return true
+	}
 }
 
 // tellArrived acts on a tell queued for r, on its actor: an interrupting
@@ -437,6 +453,16 @@ func (m *Manager) send(ctx context.Context, r *runner, msgs []state.Message, pat
 }
 
 // errNothingClaimed is a delivery none of whose messages could be claimed.
+// storeWrite runs one store write on a context of its own, bounded on the
+// injected clock. A driver's call has none to give, and a compensating
+// write mustn't inherit the deadline of the write it compensates for: the
+// one that timed out would leave it none.
+func (m *Manager) storeWrite(write func(context.Context) error) error {
+	ctx, cancel := clock.WithDeadline(context.WithoutCancel(m.base), m.opts.Clock, m.opts.Clock.Now().Add(storeWriteTimeout))
+	defer cancel()
+	return write(ctx)
+}
+
 var errNothingClaimed = errors.New("agents: no message could be claimed for delivery")
 
 // Pointer is what a TUI driver types in place of messages it can't put in
@@ -449,15 +475,12 @@ func (m *Manager) Pointer(msgs []*harness.Message) string {
 	for _, msg := range msgs {
 		ids = append(ids, msg.IDs...)
 	}
-	// The driver's call has no context of its own: the store's, bounded.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(m.base), storeWriteTimeout)
-	defer cancel()
-	if err := m.opts.State.Messages.MarkPointed(ctx, ids); err != nil {
+	if err := m.storeWrite(func(ctx context.Context) error { return m.opts.State.Messages.MarkPointed(ctx, ids) }); err != nil {
 		// Delivered but not marked pointed at, AgentInbox would hide them
 		// from the agent the pointer sends there. Queued, it shows them;
 		// at worst a later delivery types the pointer again.
 		m.opts.Logger.Warn("agents: keeping pointed-at messages in the inbox; queueing them again", "err", err)
-		if err := m.opts.State.Messages.Requeue(ctx, ids); err != nil {
+		if err := m.storeWrite(func(ctx context.Context) error { return m.opts.State.Messages.Requeue(ctx, ids) }); err != nil {
 			m.opts.Logger.Warn("agents: queueing pointed-at messages again", "messages", ids, "err", err)
 		}
 	}

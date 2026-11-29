@@ -7,6 +7,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // Every kind of event the actor takes has its handler: a kind without one
@@ -56,4 +57,23 @@ func TestARunnerLetGoOfActsOnNothingPosted(t *testing.T) {
 
 	assert.Equal(t, live, r.phase(), "not handled")
 	assert.True(t, (<-done).dropped, "and its caller told")
+}
+
+// A tell is queued in the store before its actor is told of it, so a caller
+// giving up on the wait mustn't withdraw it: a live actor with nothing else
+// in its mailbox would leave the message undelivered.
+func TestATellItsCallerGaveUpOnIsStillHandled(t *testing.T) {
+	t.Parallel()
+	r := attachable(t)
+	r.id = "a"
+	r.m.slots.do(func(p *pool) { p.runners[r.id] = r })
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	assert.True(t, r.m.tellRunner(ctx, r.id, false), "the actor has it")
+	evs := r.mail.take()
+	require.Len(t, evs, 1)
+	assert.Equal(t, evTell, evs[0].kind)
+	assert.True(t, evs[0].begin(), "not withdrawn: the actor still handles it")
+	assert.Nil(t, evs[0].ctx, "on the actor's own context, not the caller's")
 }

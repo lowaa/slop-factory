@@ -200,13 +200,8 @@ func (r *runner) call(ctx context.Context, ev *agentEvent) (agentResult, bool) {
 	case res := <-ev.done:
 		return res, !res.dropped
 	case <-r.stopped:
-		// Stopped with ev still queued: it is never handled.
-		select {
-		case res := <-ev.done:
-			return res, !res.dropped
-		default:
-			return agentResult{}, false
-		}
+		res, ok := handledBefore(ev)
+		return res, ok && !res.dropped
 	case <-ctx.Done():
 		// Withdrawn, unless the actor has begun it: a caller told it failed
 		// mustn't find it done later (an attach beginning, say, with
@@ -216,6 +211,17 @@ func (r *runner) call(ctx context.Context, ev *agentEvent) (agentResult, bool) {
 		}
 		res := <-ev.done
 		return res, !res.dropped
+	}
+}
+
+// handledBefore is what ev came to once its actor has stopped: stopped
+// with ev still queued, it is never handled.
+func handledBefore(ev *agentEvent) (agentResult, bool) {
+	select {
+	case res := <-ev.done:
+		return res, true
+	default:
+		return agentResult{}, false
 	}
 }
 
