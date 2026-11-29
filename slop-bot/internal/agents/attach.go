@@ -152,6 +152,7 @@ func (m *Manager) Attach(ctx context.Context, req *AttachRequest) (*Attachment, 
 		return agentfsm.Attach{When: r.now(), Call: id, Holder: req.Holder, Now: req.Now, NoResume: req.NoResume,
 			Plan: plan.kind, LeaseTaken: join}
 	})
+	r.settled(ctx)
 	if err != nil {
 		switch {
 		case join && errors.Is(err, fsmactor.ErrWithdrawn):
@@ -335,6 +336,7 @@ func (m *Manager) handBack(ctx context.Context, req *handBackReq) (HandBackOutco
 	out, err := fsmactor.CallAs[agentfsm.HandBackOutcome](ctx, r.actor, func(id agentfsm.CallID) agentfsm.Event {
 		return agentfsm.HandBack{When: r.now(), Call: id, Holder: req.holder, Why: req.why, SessionGone: gone, Refining: refining}
 	})
+	r.settled(ctx)
 	switch {
 	case errors.Is(err, agentfsm.ErrNotAttached):
 		return "", fmt.Errorf("%w: %w", ErrNotAttached, err)

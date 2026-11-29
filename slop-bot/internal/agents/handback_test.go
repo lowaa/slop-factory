@@ -105,6 +105,27 @@ func TestAHandBackDeliversOnItsCarriedSlotAheadOfTheQueue(t *testing.T) {
 	assert.Equal(t, 1, f.pending(b.Agent), "the queued agent still waits")
 }
 
+// A hand-back has delivered what was held by the time it returns: a person
+// who detaches and goes straight on (ends the turn, attaches again) can't
+// overtake it.
+func TestAHandBackHasDeliveredWhenItReturns(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "")
+	s, a := f.working("t")
+	f.attached(s, a, &agents.AttachRequest{})
+
+	_, err := f.mgr.HandBack(f.ctx(), a.ID, holder, "the person quit the TUI")
+	require.NoError(t, err)
+
+	evs, err := f.state.Events.ReadAfter(f.ctx(), 0, 1000)
+	require.NoError(t, err)
+	delivered := false
+	for i := range evs {
+		delivered = delivered || (evs[i].Agent == a.ID && string(evs[i].Type) == agents.EventDelivered)
+	}
+	assert.True(t, delivered, "the hand-back's note went before HandBack returned")
+}
+
 // A hand-back's delivery held for a person in the session keeps the slot
 // the hand-back carried, for its retry: new work doesn't take it meanwhile.
 func TestAHeldHandBackDeliveryKeepsItsCarriedSlot(t *testing.T) {

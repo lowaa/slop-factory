@@ -259,6 +259,14 @@ func (a *agent) call(ctx context.Context, build func(id agentfsm.CallID) agentfs
 	return a.actor.Call(ctx, build)
 }
 
+// settled waits until the event a Reply answered has been handled in full:
+// the actor answers a Reply before it runs the event's other effects, so a
+// caller that acts next (a person detaching, then ending the turn) would
+// otherwise overtake the delivery its event started.
+func (a *agent) settled(ctx context.Context) {
+	_ = a.actor.Inspect(ctx, func(fsm.View[agentfsm.State], *agentfsm.Ctx) {})
+}
+
 // fire is call for an event that takes no call id.
 func (a *agent) fire(ctx context.Context, ev agentfsm.Event) error {
 	_, err := a.call(ctx, func(agentfsm.CallID) agentfsm.Event { return ev })
