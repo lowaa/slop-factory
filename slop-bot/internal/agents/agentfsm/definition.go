@@ -85,6 +85,12 @@ func states() []stateSpec {
 	}
 }
 
+// The names of the transitions MoveOf records as giving the agent up.
+const (
+	nameGivenUp    = "given up"
+	nameNotResumed = "not resumed"
+)
+
 func transitions() []transition {
 	var all []transition
 	for _, family := range [][]transition{
@@ -128,9 +134,11 @@ func activityTurns() []transition {
 // raises once the facts are in. classifySettle has the order.
 func activitySettle() []transition {
 	return []transition{
-		{Name: "attached: the person's TUI owns the conversation", From: Attached, On: KindSettle, Type: fsm.Ignore},
+		// Attached, the person's TUI owns the conversation.
+		{From: Attached, On: KindSettle, Type: fsm.Ignore},
 		{Name: "declared done", From: Live, On: KindSettle, When: settleIs("done", settleFinish), Type: fsm.Internal, Do: acts(finishBegun)},
-		{Name: "quiet", From: Live, On: KindSettle, When: settleIs("quiet", settleQuiet), Type: fsm.Ignore},
+		// Quiet, an attach, a park, a drain or an end is under way.
+		{From: Live, On: KindSettle, When: settleIs("quiet", settleQuiet), Type: fsm.Ignore},
 		{Name: "messages pending", From: Live, On: KindSettle, When: settleIs("pending", settleDeliver), Type: fsm.Internal, Do: acts(deliver)},
 		{Name: "asked the user", From: Live, On: KindSettle, When: settleIs("open asks", settleAsked), To: WaitingUser, Do: acts(consume)},
 		{Name: "raised a discussion", From: Live, On: KindSettle, When: settleIs("in discussion", settleDiscussion), To: Discussion, Do: acts(consume)},
@@ -209,15 +217,15 @@ func activityResume() []transition {
 		{Name: "not resumed: stopping", From: Attached, On: KindResumeFailed, When: resumeFailsStopping, Type: fsm.Internal, Do: acts(resumeStopped)},
 		{Name: "ended", From: Attached, On: KindResumeFailed, When: resumeFailsEnding, To: Done, Do: acts(resumeEnded, endCleanup)},
 		{From: Attached, On: KindResumeFailed, Else: true, Type: fsm.Ignore},
-		{Name: "not resumed", From: Activity, On: KindResumeFailed, When: resumeGivesUp, To: Released, Do: acts(resumeFailed)},
+		{Name: nameNotResumed, From: Activity, On: KindResumeFailed, When: resumeGivesUp, To: Released, Do: acts(resumeFailed)},
 		{Name: "not resumed: stopping", From: Activity, On: KindResumeFailed, When: resumeFailsStopping, Type: fsm.Internal, Do: acts(dropConv)},
 		{Name: "ended", From: Activity, On: KindResumeFailed, When: resumeFailsEnding, To: Done, Do: acts(resumeEnded, endCleanup)},
 		{From: Activity, On: KindResumeFailed, Else: true, Type: fsm.Ignore},
 		{From: Ended, On: KindResumeFailed, Type: fsm.Ignore},
 
-		{Name: "given up", From: Live, On: KindGiveUp, When: givable, To: Released, Do: acts(giveUp)},
+		{Name: nameGivenUp, From: Live, On: KindGiveUp, When: givable, To: Released, Do: acts(giveUp)},
 		{Name: "give-up dropped", From: Live, On: KindGiveUp, Else: true, Type: fsm.Internal, Do: acts(dropRecovery)},
-		{Name: "given up", From: Dead, On: KindGiveUp, When: givable, To: Released, Do: acts(giveUp)},
+		{Name: nameGivenUp, From: Dead, On: KindGiveUp, When: givable, To: Released, Do: acts(giveUp)},
 		{Name: "give-up dropped", From: Dead, On: KindGiveUp, Else: true, Type: fsm.Internal, Do: acts(dropRecovery)},
 	}
 }

@@ -67,9 +67,11 @@ func parkable(c *agentCtx, in view) bool {
 		!c.PersonIn && !c.Joined && !c.Adopted && !c.HoldsSlot && !c.armed(GenRedeliver)
 }
 
-// deliverable is an agent a delivery can start a turn for now.
+// deliverable is an agent a delivery can start a turn for now. A resume in
+// flight has armed the conversation it starts, but drops that conversation's
+// delivery outcomes until its Resumed, which delivers itself.
 func deliverable(c *agentCtx, in view) bool {
-	return in.Is(Live) && in.Is(NoTurn) && convUp(c) && !held(in) && !quiet(in)
+	return in.Is(Live) && in.Is(NoTurn) && convUp(c) && !c.Resuming && !held(in) && !quiet(in)
 }
 
 var (

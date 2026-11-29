@@ -651,6 +651,18 @@ func TestAGiveUpDuringAResumeIsDropped(t *testing.T) {
 	assert.Equal(t, Crashed, r.leaf())
 }
 
+// A message for a live agent whose conversation is being resumed (a
+// restart's) asks for no delivery the machine would drop: the Resumed
+// delivers it.
+func TestATellDuringAResumeWaitsForIt(t *testing.T) {
+	t.Parallel()
+	r := restored(t, newCtx(), Idle)
+	r.fire(Resume{When: now()})
+	assert.Empty(t, r.fire(Tell{When: now()}))
+	assert.Empty(t, r.fire(SlotServed{When: now()}))
+	assert.Contains(t, r.fire(Resumed{When: now(), Gen: r.gen(GenConv)}), Effect(Deliver{}))
+}
+
 // Nothing starts once a drain has begun; a resume already under way is let
 // go of when it lands, and one that fails leaves nothing armed, so an end
 // still ends the agent.
