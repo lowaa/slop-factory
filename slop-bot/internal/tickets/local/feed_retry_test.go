@@ -72,7 +72,12 @@ func TestStopGivesUpWhenItsContextEndsBeforeTheFeedHasStopped(t *testing.T) {
 		<-release
 	})
 	require.NoError(t, s.Start(ctx, ""))
-	<-offering
+	// A safety net, never a synchronisation.
+	select {
+	case <-offering:
+	case <-time.After(5 * time.Second):
+		require.FailNow(t, "the follower never offered the event")
+	}
 
 	expired, cancel := context.WithCancel(ctx)
 	cancel()

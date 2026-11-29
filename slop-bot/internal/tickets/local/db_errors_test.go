@@ -42,6 +42,14 @@ func TestDatabaseFailuresAreWrappedWithTheirStep(t *testing.T) {
 			"local: reading open blockers",
 		},
 		{
+			"reading a listing's comments", `DROP TABLE comments`,
+			func(ctx context.Context, s tickets.TicketingSystem) error {
+				_, err := s.List(ctx, &tickets.Query{WithComments: true})
+				return err
+			},
+			"local: reading comments of tickets [1]",
+		},
+		{
 			"pruning the feed", `DROP TABLE events`,
 			func(ctx context.Context, s tickets.TicketingSystem) error {
 				_, err := s.(*local.System).PruneFeed(ctx, t0, "")
