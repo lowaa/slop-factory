@@ -1,8 +1,9 @@
 package contracts
 
 // go-server-kit's fixtures are a contract with clients in other languages
-// too: the agent workspace scripts, the supervisor and js-components/router
-// test against the same cases the kit's own tests run. Those suites can't
+// too: the agent workspace scripts, the supervisor, js-components/router and
+// js-components/privacy's legal tables test against the same cases the kit's
+// own tests run. Those suites can't
 // read the Go module cache, so they read the copies under testdata/go-server-kit
 // at the repo root, and TestKitFixtureCopies fails when a kit upgrade changes
 // one. `go test ./internal/contracts -run TestKitFixtureCopies -update`
@@ -30,6 +31,10 @@ var kitCopied = []string{
 	"llmusage/fixtures/bash_commands.json",
 	"llmusage/fixtures/record_labels.json",
 	"llmusage/pricing/aliases.go",
+	"privacy/inventory/testdata/cookie_table.golden.md",
+	"privacy/inventory/testdata/data_flow.golden.md",
+	"privacy/inventory/testdata/retention.golden.md",
+	"privacy/inventory/testdata/sub_processors.golden.md",
 }
 
 // kitCopiesDir is testdata/go-server-kit at the repo root.
