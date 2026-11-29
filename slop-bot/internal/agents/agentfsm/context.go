@@ -1,0 +1,131 @@
+package agentfsm
+
+import (
+	"time"
+
+	"github.com/lowaa/go-fsm"
+
+	"github.com/lowaa/slop-factory/ticketing/ident"
+)
+
+// Declared is what the agent said, during a turn, it is doing at the turn's
+// end.
+type Declared string
+
+// The declarations, as state.db stores them.
+const (
+	DeclNone     Declared = ""
+	DeclAsk      Declared = "ask"
+	DeclDiscuss  Declared = "discuss"
+	DeclMerge    Declared = "ready_to_merge"
+	DeclDone     Declared = "done"
+	DeclContinue Declared = "continue"
+)
+
+// GenName names a generation the context hands out, so an event or outcome
+// from something since replaced is stale.
+type GenName string
+
+// The generations. The stall timer has none here: the owner re-arms it on
+// every conversation event, which the machine doesn't see as a move.
+const (
+	// GenConv is the running conversation: armed when one starts, disarmed
+	// when it exits.
+	GenConv GenName = "conv"
+	// GenSettle is a turn end's fetch of the facts it settles on.
+	GenSettle GenName = "settle"
+	// GenRedeliver is the retry of a delivery a person in the session held.
+	GenRedeliver GenName = "redeliver"
+	// GenAttach is an attach's hand-over.
+	GenAttach GenName = "attach"
+	// GenRepos is the worktrees made for added repos.
+	GenRepos GenName = "repos"
+)
+
+// Policy is the configuration guards and actions read. Guards see only the
+// context, so it lives here.
+type Policy struct {
+	// Nudges is how many times an agent that stops without saying why is
+	// nudged before it is stalled.
+	Nudges int
+	// HeldRetry is how long a delivery a person in the session held waits
+	// before it is tried again.
+	HeldRetry time.Duration
+	// ParkGrace is how long a parked agent's harness gets to stop cleanly.
+	ParkGrace time.Duration
+	// MidTurnSteer says the harness takes a message mid-turn.
+	MidTurnSteer bool
+}
+
+// Calls are the API calls waiting for an answer from a later event.
+type Calls struct {
+	Attach   CallID
+	HandBack CallID
+}
+
+// agentCtx is the data the machine's guards read and its actions change.
+type agentCtx struct {
+	ID     ident.AgentID
+	Ticket ident.TicketID
+	Policy Policy
+
+	// Decl and Summary are what the agent declared, acted on at its turn's
+	// end or its hand-back. They are persisted with the state.
+	Decl    Declared
+	Summary string
+	// HoldsSlot carries a slot from a hand-back into the next delivery,
+	// so new work can't take it in between. Persisted.
+	HoldsSlot bool
+	// PersonIn is a person found in the TUI session by a park: it isn't
+	// parked again until its next turn.
+	PersonIn bool
+	// Since is when the agent entered its Activity leaf, for the
+	// scheduler's park order.
+	Since time.Time
+	// Holder is who is attaching or attached.
+	Holder string
+	// NoResume is an attach releasing the agent to the person.
+	NoResume bool
+	// AttachAbandoned is an attach whose caller gave up while the
+	// conversation was still stopping.
+	AttachAbandoned bool
+	// Joinable is a session a person attaches to by joining it, which runs
+	// on through the attach.
+	Joinable bool
+	// SessionGone is a joined session the person quit: the hand-back
+	// resumes the conversation instead of rejoining it.
+	SessionGone bool
+	// Adopted is a TUI session taken back after a daemon restart: a person
+	// may be in it, so it is never parked.
+	Adopted bool
+	// Waiting is a message that arrived while a turn's end was settling,
+	// after its facts may have been read.
+	Waiting bool
+	// EndDone is an end under way that ends in done, not released.
+	EndDone bool
+	// HandBack is a hand-back waiting on its finish: if the finish fails
+	// it carries on as a hand-back.
+	HandBack *HandBack
+	Pending  Calls
+	Gens     fsm.Generations[GenName]
+	// left is the Activity leaf a microstep is leaving, so the leaf it
+	// enters can tell a move from a return to the same leaf.
+	left State
+}
+
+// Clone implements fsm.Cloner, deeply.
+func (c *agentCtx) Clone() *agentCtx {
+	d := *c
+	d.Gens = c.Gens.Clone()
+	if c.HandBack != nil {
+		hb := *c.HandBack
+		d.HandBack = &hb
+	}
+	return &d
+}
+
+// armed reports whether name has a current generation.
+func (c *agentCtx) armed(name GenName) bool {
+	_, ok := c.Gens.Gen(name)
+	return ok
+}

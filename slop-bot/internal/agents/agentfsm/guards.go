@@ -1,0 +1,393 @@
+package agentfsm
+
+import (
+	"github.com/lowaa/go-fsm"
+
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
+)
+
+type (
+	guard = fsm.Guard[State, Event, *agentCtx]
+	view  = fsm.View[State]
+)
+
+// when names a guard over any event.
+func when(name string, fn func(c *agentCtx, ev Event, in view) bool) guard {
+	return guard{Name: name, Fn: fn}
+}
+
+// guardOn narrows a guard to one event type: any other event fails it.
+func guardOn[E Event](name string, fn func(c *agentCtx, ev E, in view) bool) guard {
+	return guard{Name: name, Fn: func(c *agentCtx, ev Event, in view) bool {
+		e, ok := ev.(E)
+		return ok && fn(c, e, in)
+	}}
+}
+
+// The facts across regions that guards and actions share.
+
+// quiet is a Lifecycle in which a turn's end starts nothing new, and the
+// conversation's exit is expected.
+func quiet(in view) bool {
+	return in.Is(Attaching) || in.Is(Parking) || in.Is(Parked) || in.Is(Draining) || in.Is(Ending)
+}
+
+// held is a conversation a person has, or is being given: its messages wait
+// for the hand-back.
+func held(in view) bool { return in.Is(Attached) || in.Is(Attaching) }
+
+// convUp is a conversation running.
+func convUp(c *agentCtx) bool { return c.armed(GenConv) }
+
+// isCurrentConv is an event from the running conversation.
+func isCurrentConv(c *agentCtx, ev Event) bool {
+	e, ok := ev.(convEvent)
+	return ok && c.Gens.Current(GenConv, e.convGen())
+}
+
+// active is an agent that holds a slot: in a turn, starting, attached or
+// being attached, or carrying one from a hand-back. The scheduler reads it.
+func active(c *agentCtx, in view) bool {
+	return in.Is(Turning) || in.Is(Attaching) || in.Is(Starting) || in.Is(Attached) || c.HoldsSlot
+}
+
+// parkable is an agent that may be stopped to free a process: between
+// turns, waiting on a person or its blockers, with nothing under way. Not
+// stalled (it can be set mid-turn), nor a session a person may be in, nor
+// one carrying a slot or retrying a held delivery.
+func parkable(c *agentCtx, in view) bool {
+	waiting := in.Is(Idle) || in.Is(WaitingUser) || in.Is(Discussion) || in.Is(WaitingMerge)
+	return waiting && in.Is(NoTurn) && in.Is(LifeLive) && convUp(c) &&
+		!c.PersonIn && !c.Joinable && !c.Adopted && !c.HoldsSlot && !c.armed(GenRedeliver)
+}
+
+// deliverable is an agent a delivery can start a turn for now.
+func deliverable(c *agentCtx, in view) bool {
+	return in.Is(Live) && in.Is(NoTurn) && convUp(c) && !held(in) && !quiet(in)
+}
+
+var (
+	currentConv = when("current conversation", func(c *agentCtx, ev Event, _ view) bool { return isCurrentConv(c, ev) })
+
+	ticketRefining = when("ticket refining", func(_ *agentCtx, ev Event, _ view) bool {
+		t, ok := ev.(ticketFacts)
+		return ok && t.refining()
+	})
+
+	endsDone = when("ends done", func(c *agentCtx, ev Event, _ view) bool {
+		if e, ok := ev.(End); ok {
+			return e.Done
+		}
+		return c.EndDone
+	})
+
+	isParkable    = when("parkable", func(c *agentCtx, _ Event, in view) bool { return parkable(c, in) })
+	canDeliver    = when("deliverable", func(c *agentCtx, _ Event, in view) bool { return deliverable(c, in) })
+	inNoTurn      = when("no turn", func(_ *agentCtx, _ Event, in view) bool { return in.Is(NoTurn) })
+	hasNoConv     = when("no conversation", func(c *agentCtx, _ Event, _ view) bool { return !convUp(c) })
+	notAttached   = when("not attached", func(_ *agentCtx, _ Event, in view) bool { return !in.Is(Attached) })
+	notHeldOrQuit = when("not held or stopping", func(_ *agentCtx, _ Event, in view) bool {
+		return !in.Is(Attached) && !in.Is(Draining) && !in.Is(Parking) && !in.Is(Ending)
+	})
+
+	stallable = when("stallable", func(c *agentCtx, _ Event, in view) bool {
+		return active(c, in) && !in.Is(Stalled) && !in.Is(Attached)
+	})
+
+	personsTurn = guardOn("person's turn", func(c *agentCtx, ev TurnEnded, in view) bool {
+		return isCurrentConv(c, ev) && in.Is(Attached)
+	})
+	agentsTurn = guardOn("agent's turn", func(c *agentCtx, ev TurnEnded, in view) bool {
+		return isCurrentConv(c, ev) && !in.Is(Attached)
+	})
+
+	settleCurrent = guardOn("settle current", func(c *agentCtx, ev SettleFacts, _ view) bool {
+		return c.Gens.Current(GenSettle, ev.Gen)
+	})
+	redeliverCurrent = guardOn("redelivery current", func(c *agentCtx, ev RedeliverDue, in view) bool {
+		return c.Gens.Current(GenRedeliver, ev.Gen) && deliverable(c, in)
+	})
+	redeliverMoot = guardOn("redelivery moot", func(c *agentCtx, ev RedeliverDue, in view) bool {
+		return c.Gens.Current(GenRedeliver, ev.Gen) && !deliverable(c, in)
+	})
+	reposCurrent = guardOn("repos current", func(c *agentCtx, ev WorktreesSynced, _ view) bool {
+		return c.Gens.Current(GenRepos, ev.Gen)
+	})
+	reposWanted = when("conversation running", func(c *agentCtx, _ Event, _ view) bool { return convUp(c) })
+
+	deliveredTurn = guardOn("took a turn", func(_ *agentCtx, ev Delivered, _ view) bool { return ev.Turn })
+
+	tellInterrupts = guardOn("interrupt", func(_ *agentCtx, ev Tell, in view) bool { return !held(in) && ev.Interrupt })
+	tellSteers     = guardOn("steer", func(c *agentCtx, ev Tell, in view) bool {
+		return !held(in) && !ev.Interrupt && c.Policy.MidTurnSteer
+	})
+
+	abandonable = guardOn("attach stopping", func(c *agentCtx, ev AttachAbandoned, _ view) bool {
+		return convUp(c) && ev.Call == c.Pending.Attach
+	})
+
+	resumable = when("no conversation", func(c *agentCtx, _ Event, _ view) bool { return !convUp(c) })
+
+	inHandBack = when("in a hand-back", func(c *agentCtx, _ Event, in view) bool {
+		return in.Is(Attached) && c.HandBack != nil
+	})
+	notInHandBack = when("not in a hand-back", func(c *agentCtx, _ Event, in view) bool {
+		return !in.Is(Attached) || c.HandBack == nil
+	})
+)
+
+// The Attach family's verdict: what an attach finds the agent in.
+
+type attachVerdict int
+
+const (
+	attachNotLive attachVerdict = iota + 1
+	attachPending
+	attachAttached
+	attachParked
+	attachFinishing
+	attachStopping
+	attachNoPlan
+	verdictJoin
+	verdictHandOver
+)
+
+func classifyAttach(c *agentCtx, ev Attach, in view) attachVerdict {
+	switch {
+	case !in.Is(Live):
+		return attachNotLive
+	case in.Is(Attaching):
+		return attachPending
+	case in.Is(Attached):
+		return attachAttached
+	case in.Is(Parking) || in.Is(Parked):
+		return attachParked
+	case in.Is(Finishing):
+		return attachFinishing
+	case in.Is(Draining):
+		return attachStopping
+	case in.Is(Ending) || !convUp(c):
+		return attachNotLive
+	case ev.Plan == PlanNone || (ev.Plan == PlanJoin && ev.NoResume):
+		return attachNoPlan
+	case ev.Plan == PlanJoin:
+		return verdictJoin
+	}
+	return verdictHandOver
+}
+
+// attachRefusal is the error a refused attach is answered with.
+var attachRefusal = map[attachVerdict]error{
+	attachNotLive: ErrNotLive, attachPending: ErrAttachPending, attachAttached: ErrAlreadyAttached,
+	attachParked: ErrParked, attachFinishing: ErrFinishing, attachStopping: ErrStopping, attachNoPlan: ErrNoHandOver,
+}
+
+func attachIs(name string, verdicts ...attachVerdict) guard {
+	return guardOn(name, func(c *agentCtx, ev Attach, in view) bool {
+		v := classifyAttach(c, ev, in)
+		for _, w := range verdicts {
+			if v == w {
+				return true
+			}
+		}
+		return false
+	})
+}
+
+var (
+	attachRefused  = attachIs("attach refused", attachNotLive, attachPending, attachAttached, attachParked, attachFinishing, attachStopping, attachNoPlan)
+	attachJoins    = attachIs("joins", verdictJoin)
+	attachHandsOff = attachIs("hands over", verdictHandOver)
+)
+
+// The HandBack family's verdict.
+
+type handBackVerdict int
+
+const (
+	handBackNotAttached handBackVerdict = iota + 1
+	handBackStopping
+	handBackEnded
+	verdictFinish
+	handBackRejoinTurn
+	handBackRejoin
+	handBackResume
+)
+
+func classifyHandBack(c *agentCtx, ev HandBack, in view) handBackVerdict {
+	switch {
+	case !in.Is(Attached):
+		return handBackNotAttached
+	case in.Is(Draining):
+		return handBackStopping
+	case !in.Is(LifeLive):
+		return handBackEnded
+	case c.Decl == DeclDone:
+		return verdictFinish
+	case !c.Joinable || c.SessionGone || ev.SessionGone || !convUp(c):
+		return handBackResume
+	case in.Is(Turning):
+		return handBackRejoinTurn
+	}
+	return handBackRejoin
+}
+
+func handBackIs(name string, verdicts ...handBackVerdict) guard {
+	return guardOn(name, func(c *agentCtx, ev HandBack, in view) bool {
+		v := classifyHandBack(c, ev, in)
+		for _, w := range verdicts {
+			if v == w {
+				return true
+			}
+		}
+		return false
+	})
+}
+
+var (
+	handBackRefused = handBackIs("hand-back refused", handBackNotAttached, handBackStopping, handBackEnded)
+	handBackDone    = handBackIs("declared done", verdictFinish)
+	handBackInTurn  = handBackIs("joined, in a turn", handBackRejoinTurn)
+	handBackBetween = handBackIs("joined, between turns", handBackRejoin)
+	handBackResumes = handBackIs("session gone", handBackResume)
+)
+
+// The HarnessExited family's verdict, for the Activity region.
+
+type exitVerdict int
+
+const (
+	exitStale exitVerdict = iota + 1
+	exitEnding
+	exitAbandonedAttach
+	exitExpected
+	exitJoinedQuit
+	exitClean
+	exitCrash
+)
+
+func classifyExit(c *agentCtx, ev HarnessExited, in view) exitVerdict {
+	switch {
+	case !isCurrentConv(c, ev):
+		return exitStale
+	case in.Is(Ending):
+		return exitEnding
+	case in.Is(Attaching) && c.AttachAbandoned:
+		return exitAbandonedAttach
+	case quiet(in):
+		return exitExpected
+	case in.Is(Attached):
+		// A conversation runs while attached only in a session a person
+		// joined: the person quit the harness. The hand-back resumes it.
+		return exitJoinedQuit
+	case ev.Code == 0:
+		return exitClean
+	}
+	return exitCrash
+}
+
+func exitIs(name string, v exitVerdict) guard {
+	return guardOn(name, func(c *agentCtx, ev HarnessExited, in view) bool { return classifyExit(c, ev, in) == v })
+}
+
+var (
+	exitEnds      = exitIs("ending", exitEnding)
+	exitAbandons  = exitIs("attach given up", exitAbandonedAttach)
+	exitJoined    = exitIs("joined session quit", exitJoinedQuit)
+	exitIsClean   = exitIs("exit 0", exitClean)
+	exitIsCrash   = exitIs("exit non-zero", exitCrash)
+	exitForAttach = guardOn("for the attach", func(c *agentCtx, ev HarnessExited, _ view) bool {
+		return isCurrentConv(c, ev) && !c.AttachAbandoned
+	})
+	exitGivesUpAttach = guardOn("attach given up", func(c *agentCtx, ev HarnessExited, _ view) bool {
+		return isCurrentConv(c, ev) && c.AttachAbandoned
+	})
+)
+
+// The Settle family: a turn's end, in the order runner.turnEnded and settle
+// decide it today. The order is the point: settleOrder is what the tests
+// check against the design.
+
+type settleBranch int
+
+const (
+	settleAttached settleBranch = iota + 1
+	settleFinish
+	settleQuiet
+	settleDeliver
+	settleAsked
+	settleDiscussion
+	settleMerge
+	settleInterrupted
+	settleFailed
+	settleBlocked
+	settleNudge
+	settleNudgedOut
+)
+
+func classifySettle(c *agentCtx, ev Settle, in view) settleBranch {
+	switch {
+	case in.Is(Attached):
+		return settleAttached
+	case c.Decl == DeclDone:
+		return settleFinish
+	case quiet(in):
+		return settleQuiet
+	case ev.Pending:
+		return settleDeliver
+	case ev.OpenAsks:
+		return settleAsked
+	case ev.Discussion:
+		return settleDiscussion
+	case c.Decl == DeclMerge:
+		return settleMerge
+	case ev.Outcome == harness.TurnInterrupted:
+		return settleInterrupted
+	case ev.Outcome == harness.TurnFailed:
+		return settleFailed
+	case ev.Blockers:
+		return settleBlocked
+	case ev.Nudges+1 > c.Policy.Nudges:
+		return settleNudgedOut
+	}
+	return settleNudge
+}
+
+func settleIs(name string, b settleBranch) guard {
+	return guardOn(name, func(c *agentCtx, ev Settle, in view) bool { return classifySettle(c, ev, in) == b })
+}
+
+// The Resumed and ResumeFailed families.
+
+func resumeOutcomeCurrent(c *agentCtx, ev Event) bool {
+	switch e := ev.(type) {
+	case Resumed:
+		return c.Gens.Current(GenConv, e.Gen)
+	case ResumeFailed:
+		return c.Gens.Current(GenConv, e.Gen)
+	}
+	return false
+}
+
+var (
+	resumeCurrent = when("resume current", func(c *agentCtx, ev Event, _ view) bool { return resumeOutcomeCurrent(c, ev) })
+	resumeGivesUp = when("resume current, not stopping", func(c *agentCtx, ev Event, in view) bool {
+		return resumeOutcomeCurrent(c, ev) && !in.Is(Draining)
+	})
+
+	handOverCurrent = when("hand-over current", func(c *agentCtx, ev Event, _ view) bool {
+		switch e := ev.(type) {
+		case HandOverReady:
+			return c.Gens.Current(GenAttach, e.Gen)
+		case HandOverFailed:
+			return c.Gens.Current(GenAttach, e.Gen)
+		}
+		return false
+	})
+	handOverKeeps = when("hand-over current, resuming", func(c *agentCtx, ev Event, in view) bool {
+		return handOverCurrent.Fn(c, ev, in) && !c.NoResume
+	})
+	handOverReleases = when("hand-over current, released", func(c *agentCtx, ev Event, in view) bool {
+		return handOverCurrent.Fn(c, ev, in) && c.NoResume
+	})
+)

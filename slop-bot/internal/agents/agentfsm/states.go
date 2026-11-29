@@ -1,0 +1,121 @@
+// Package agentfsm is an agent's state machine as a go-fsm definition: the
+// three parallel regions (Activity, Lifecycle and Turn), their events,
+// guards and effects. It is pure: the owner runs the effects and posts their
+// outcomes back as events. See ~/workspace/docs/slop-bot-go-fsm-adoption.md.
+package agentfsm
+
+import (
+	"fmt"
+
+	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+)
+
+// State is one of the machine's states. It starts at 1: go-fsm reads the
+// zero value as "no parent".
+type State int
+
+// The states, in the order of the tree.
+const (
+	Agent State = iota + 1
+
+	Activity
+	Live
+	Starting
+	Busy
+	Refining
+	Working
+	// BusyChoice picks Refining or Working by the ticket's status.
+	BusyChoice
+	Between
+	Idle
+	WaitingUser
+	Discussion
+	WaitingMerge
+	Stalled
+	Attached
+	Dead
+	Exited
+	Crashed
+	Ended
+	Released
+	Done
+	// EndChoice picks Done or Released by why the agent ended.
+	EndChoice
+
+	Lifecycle
+	// Overridable is every Lifecycle state a drain overtakes.
+	Overridable
+	LifeLive
+	Attaching
+	Finishing
+	Parking
+	Parked
+	Draining
+	Ending
+
+	Turn
+	NoTurn
+	Turning
+	Settling
+
+	stateEnd
+)
+
+var stateNames = [...]string{
+	Agent: "Agent", Activity: "Activity", Live: "Live", Starting: "Starting", Busy: "Busy",
+	Refining: "Refining", Working: "Working", BusyChoice: "BusyChoice", Between: "Between", Idle: "Idle",
+	WaitingUser: "WaitingUser", Discussion: "Discussion", WaitingMerge: "WaitingMerge", Stalled: "Stalled",
+	Attached: "Attached", Dead: "Dead", Exited: "Exited", Crashed: "Crashed", Ended: "Ended",
+	Released: "Released", Done: "Done", EndChoice: "EndChoice", Lifecycle: "Lifecycle",
+	Overridable: "Overridable", LifeLive: "LifeLive", Attaching: "Attaching", Finishing: "Finishing",
+	Parking: "Parking", Parked: "Parked", Draining: "Draining", Ending: "Ending", Turn: "Turn",
+	NoTurn: "NoTurn", Turning: "Turning", Settling: "Settling",
+}
+
+func (s State) String() string {
+	if s > 0 && s < stateEnd {
+		return stateNames[s]
+	}
+	return fmt.Sprintf("State(%d)", int(s))
+}
+
+// persisted maps each Activity leaf to what state.db records. It is a table,
+// never the enum's order, so reordering the states can't change a stored
+// value.
+var persisted = map[State]state.AgentState{
+	Starting:     state.StateStarting,
+	Refining:     state.StateRefining,
+	Working:      state.StateWorking,
+	Idle:         state.StateIdle,
+	WaitingUser:  state.StateWaitingUser,
+	Discussion:   state.StateDiscussion,
+	WaitingMerge: state.StateWaitingMerge,
+	Stalled:      state.StateStalled,
+	Attached:     state.StateAttached,
+	Exited:       state.StateExited,
+	Crashed:      state.StateCrashed,
+	Released:     state.StateReleased,
+	Done:         state.StateDone,
+}
+
+var fromPersisted = func() map[state.AgentState]State {
+	out := make(map[state.AgentState]State, len(persisted))
+	for s, a := range persisted {
+		out[a] = s
+	}
+	return out
+}()
+
+// ToAgentState is what state.db records for an Activity leaf. ok is false
+// for any other state.
+func ToAgentState(s State) (a state.AgentState, ok bool) {
+	a, ok = persisted[s]
+	return a, ok
+}
+
+// FromAgentState is the Activity leaf for a recorded state. ok is false for
+// a value state.db shouldn't hold.
+func FromAgentState(a state.AgentState) (s State, ok bool) {
+	s, ok = fromPersisted[a]
+	return s, ok
+}

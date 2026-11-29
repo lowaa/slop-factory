@@ -1,0 +1,4 @@
+# Written by TestGolden (golden_test.go): `go test -run TestGolden -update`,
+# or `go generate`, from the definition's Mermaid() and Describe().
+* linguist-generated=true
+.gitattributes linguist-generated=false

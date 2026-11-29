@@ -1,0 +1,231 @@
+package agentfsm
+
+import (
+	"errors"
+	"time"
+
+	"github.com/lowaa/slop-factory/slop-bot/internal/api"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
+)
+
+// Effect is work the machine asks its owner to do. Anything with I/O, or
+// that can be slow or fail, is one; its outcome, if it has one, comes back
+// as an event.
+type Effect interface{ effect() }
+
+// TimerName names one of the machine's timers.
+type TimerName string
+
+// TimerRedeliver is the held-delivery retry.
+const TimerRedeliver TimerName = "redeliver"
+
+// StartTimer asks for RedeliverDue{Gen} after After.
+type StartTimer struct {
+	Name  TimerName
+	After time.Duration
+	Gen   int
+}
+
+// StopTimer asks for the named timer to be stopped.
+type StopTimer struct{ Name TimerName }
+
+// PumpConv asks for the conversation the agent was started with to be read,
+// its events stamped with Gen.
+type PumpConv struct{ Gen int }
+
+// LoadSettleFacts asks for what a turn's end settles on (the open asks, the
+// ticket, its blockers, the pending messages and the nudge count), as a
+// SettleFacts{Gen} carrying Outcome and Text back.
+type LoadSettleFacts struct {
+	Gen     int
+	Outcome harness.TurnOutcome
+	Text    string
+}
+
+// Deliver asks for the pending messages to be sent as a new turn, taking a
+// slot: Delivered, DeliveryWaiting, DeliveryHeld or DeliveryUnsubmitted.
+type Deliver struct{}
+
+// Steer asks for the pending messages to be sent into the running turn.
+type Steer struct{}
+
+// Interrupt asks for the running turn to be interrupted. The conversation
+// then ends the turn.
+type Interrupt struct{}
+
+// Nudge asks for the agent to be nudged: counted, and a nudge queued and
+// delivered.
+type Nudge struct{}
+
+// StopConv asks for the conversation to be stopped: gracefully within Grace
+// (none for no bound), or killed when Force. Its exit arrives as a
+// HarnessExited, or a park's refusal as ParkRefused.
+type StopConv struct {
+	Grace time.Duration
+	Force bool
+}
+
+// Shutdown asks for the conversation to be let go of for a daemon stop: a
+// session that outlives the daemon is closed as it runs, any other stopped.
+type Shutdown struct{}
+
+// Requeue asks for the messages the exited conversation held to be queued
+// again.
+type Requeue struct{}
+
+// SyncWorktrees asks for worktrees for repos added to the ticket:
+// WorktreesSynced{Gen}.
+type SyncWorktrees struct{ Gen int }
+
+// Cleanup asks for the agent's worktrees to be cleaned up, as it ends.
+type Cleanup struct{}
+
+// RevokeMerge asks for a merge authorisation to be revoked, as the agent
+// ends.
+type RevokeMerge struct{}
+
+// HandOver asks for the attach's lease to be taken and, unless Join, the
+// token rotated: HandOverReady{Gen} or HandOverFailed{Gen}.
+type HandOver struct {
+	Gen    int
+	Holder string
+}
+
+// ReleaseLease asks for the attach's lease to be let go.
+type ReleaseLease struct{ Holder string }
+
+// ResumeConv asks for the conversation to be resumed by id, its events
+// stamped with Gen: Resumed{Gen} or ResumeFailed{Gen}.
+type ResumeConv struct {
+	Gen  int
+	Note string
+}
+
+// Finish asks for the ticket to be moved to done, with the summary:
+// Finished or FinishFailed.
+type Finish struct{ Summary string }
+
+// Notice is a notice from slop-bot that a Notify queues for the agent.
+type Notice int
+
+// The notices.
+const (
+	NoticeHandBack Notice = iota + 1
+	NoticeDoneFailed
+	NoticeBlocked
+	NoticeUnblocked
+	NoticeRepos
+	NoticeResumed
+)
+
+// Notify asks for a notice to be queued for the agent. Deliveries are
+// separate effects.
+type Notify struct {
+	Notice Notice
+	Detail string
+}
+
+// UserNote is why the user is told something.
+type UserNote int
+
+// The notes.
+const (
+	UserStalled UserNote = iota + 1
+	UserTurnFailed
+	UserNudgedOut
+	UserUnsubmitted
+	UserExited
+	UserResumeFailed
+)
+
+// TellUser asks for the user to be told about the agent.
+type TellUser struct {
+	Note   UserNote
+	Detail string
+}
+
+// Record asks for an event in the agent's log (`slop-bot events`).
+type Record struct{ Type api.EventType }
+
+// KickScheduler asks the scheduler to look again.
+type KickScheduler struct{}
+
+// QueueForSlot asks for the agent to be queued for a slot.
+type QueueForSlot struct{}
+
+// Dequeue asks for the agent to give up its place in the slot queue.
+type Dequeue struct{}
+
+// MarkParked asks for state.db's parked mark to be set or cleared.
+type MarkParked struct{ Parked bool }
+
+// ResetRecoveries asks for the recovery count to be reset: a completed turn
+// shows the harness works.
+type ResetRecoveries struct{}
+
+// Recover asks the owner's recovery to resume the agent, or give up on it:
+// Resume or GiveUp.
+type Recover struct{}
+
+// HandBackOutcome is what became of an agent when its attach ended.
+type HandBackOutcome string
+
+// The outcomes.
+const (
+	OutcomeResumed  HandBackOutcome = "resumed"
+	OutcomeFinished HandBackOutcome = "finished"
+	OutcomeEnded    HandBackOutcome = "ended"
+)
+
+// Reply answers Call with Value or Err.
+type Reply struct {
+	Call  CallID
+	Value any
+	Err   error
+}
+
+// Defer says Call is answered by a later Reply.
+type Defer struct{ Call CallID }
+
+// The errors a Reply carries.
+var (
+	ErrAlreadyAttached = errors.New("agentfsm: the agent is already attached")
+	ErrAttachPending   = errors.New("agentfsm: the agent is being attached")
+	ErrNotLive         = errors.New("agentfsm: the agent isn't running")
+	ErrParked          = errors.New("agentfsm: the agent is parked and being resumed")
+	ErrNoHandOver      = errors.New("agentfsm: the agent can't be handed over to a TUI")
+	ErrFinishing       = errors.New("agentfsm: the agent is finishing")
+	ErrStopping        = errors.New("agentfsm: slop-bot is stopping")
+	ErrHandOverFailed  = errors.New("agentfsm: the hand-over failed")
+	ErrResumeFailed    = errors.New("agentfsm: the conversation couldn't be resumed")
+)
+
+func (StartTimer) effect()      {}
+func (StopTimer) effect()       {}
+func (PumpConv) effect()        {}
+func (LoadSettleFacts) effect() {}
+func (Deliver) effect()         {}
+func (Steer) effect()           {}
+func (Interrupt) effect()       {}
+func (Nudge) effect()           {}
+func (StopConv) effect()        {}
+func (Shutdown) effect()        {}
+func (Requeue) effect()         {}
+func (SyncWorktrees) effect()   {}
+func (Cleanup) effect()         {}
+func (RevokeMerge) effect()     {}
+func (HandOver) effect()        {}
+func (ReleaseLease) effect()    {}
+func (ResumeConv) effect()      {}
+func (Finish) effect()          {}
+func (Notify) effect()          {}
+func (TellUser) effect()        {}
+func (Record) effect()          {}
+func (KickScheduler) effect()   {}
+func (QueueForSlot) effect()    {}
+func (Dequeue) effect()         {}
+func (MarkParked) effect()      {}
+func (ResetRecoveries) effect() {}
+func (Recover) effect()         {}
+func (Reply) effect()           {}
+func (Defer) effect()           {}

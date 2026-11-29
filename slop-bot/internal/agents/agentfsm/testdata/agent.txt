@@ -1,0 +1,242 @@
+Agent (parallel)
+  Activity (composite) initial Live
+    hand-back refused: on HandBack (internal) [hand-back refused] do refuse
+    not resumed: on ResumeFailed -> Released [resume current, not stopping] do give up
+    on ResumeFailed (ignore) [else]
+    on Ready (ignore)
+    on TurnStarted (ignore)
+    on Progress (ignore)
+    on TurnEnded (ignore)
+    on LimitReport (ignore)
+    on UsageReport (ignore)
+    on Warning (ignore)
+    on HarnessExited (ignore)
+    on EventsClosed (ignore)
+    on StallDue (ignore)
+    on RedeliverDue (ignore)
+    on Declare (ignore)
+    on BlockersChanged (ignore)
+    on ReposAdded (ignore)
+    on WorktreesSynced (ignore)
+    on DeliveryWaiting (ignore)
+    on DeliveryHeld (ignore)
+    on DeliveryUnsubmitted (ignore)
+    on HandOverReady (ignore)
+    on HandOverFailed (ignore)
+    on Resume (ignore)
+    on Resumed (ignore)
+    on GiveUp (ignore)
+    on Finished (ignore)
+    on FinishFailed (ignore)
+    on Settle (ignore)
+    on End (ignore)
+    Live (composite) initial Starting
+      turn started: on TurnStarted -> BusyChoice [current conversation]
+      on TurnStarted (ignore) [else]
+      no activity: on StallDue -> Stalled [stallable] do tell the user it's quiet
+      on StallDue (ignore) [else]
+      declared done: on Settle (internal) [done] do finish
+      quiet: on Settle (ignore) [quiet]
+      messages pending: on Settle (internal) [pending] do deliver
+      asked the user: on Settle -> WaitingUser [open asks] do consume the declaration
+      raised a discussion: on Settle -> Discussion [in discussion] do consume the declaration
+      ready to merge: on Settle -> WaitingMerge [declared merge] do consume the declaration
+      interrupted: on Settle -> Idle [interrupted] do consume the declaration
+      turn failed: on Settle -> Stalled [failed] do tell the user it failed
+      waiting on its ticket's blockers: on Settle -> Idle [blocked] do consume the declaration
+      nudged: on Settle -> Idle [nudge] do nudge
+      stopped too many times without saying why: on Settle -> Stalled [nudged out] do tell the user it's stalled
+      ended: on HarnessExited -> EndChoice [ending] do clean up
+      attach abandoned: on HarnessExited -> Attached [attach given up] do hand back
+      joined exit: on HarnessExited (internal) [joined session quit] do joined session gone
+      exit 0: on HarnessExited -> Exited [exit 0] do tell the user, recover
+      exit non-zero: on HarnessExited -> Crashed [exit non-zero] do tell the user, recover
+      on HarnessExited (ignore) [else]
+      attached: on Attach -> Attached [joins] do join
+      attached: on HandOverReady -> Attached [hand-over current, resuming] do record
+      released: on HandOverReady -> Released [hand-over current, released] do let go
+      on HandOverReady (ignore) [else]
+      attach abandoned: on HandOverFailed -> Attached [hand-over current] do hand back
+      on HandOverFailed (ignore) [else]
+      resuming: on Resume (internal) [no conversation] do resume the conversation
+      on Resume (ignore) [else]
+      resumed: on Resumed (internal) [resume current] do resumed
+      on Resumed (ignore) [else]
+      given up: on GiveUp -> Released do give up
+      a message waits for a slot: on DeliveryWaiting -> Idle [not held or stopping]
+      on DeliveryWaiting (ignore) [else]
+      a person is in its session: on DeliveryHeld -> Idle [not attached] do retry later
+      on DeliveryHeld (ignore) [else]
+      its harness didn't take a message: on DeliveryUnsubmitted -> Stalled [not attached] do tell the user it didn't take a message
+      on DeliveryUnsubmitted (ignore) [else]
+      redeliver: on RedeliverDue (internal) [redelivery current] do redeliver
+      redelivery moot: on RedeliverDue (internal) [redelivery moot] do drop the redelivery
+      declared: on Declare (internal) do declare
+      blockers changed: on BlockersChanged (internal) do tell the agent
+      repos added: on ReposAdded (internal) [conversation running] do make worktrees
+      worktrees made: on WorktreesSynced (internal) [repos current] do tell the agent
+      ended: on End -> EndChoice [no conversation] do clean up
+      on End (ignore) [else]
+      finished: on Finished (internal) do end done
+      done didn't go through: on FinishFailed (internal) [in a hand-back] do hand back without done
+      done didn't go through: on FinishFailed (internal) [not in a hand-back] do tell the agent done failed
+      Starting (leaf)
+      Busy (composite) initial Working
+        Refining (leaf)
+        Working (leaf)
+      BusyChoice (choice)
+        1. ticket refining -> Refining
+        2. else -> Working
+      Between (composite) initial Idle
+        Idle (leaf)
+        WaitingUser (leaf)
+        Discussion (leaf)
+        WaitingMerge (leaf)
+        Stalled (leaf)
+          active again: on Progress -> BusyChoice [current conversation]
+          on Progress (ignore) [else]
+      Attached (leaf)
+        on TurnStarted (ignore)
+        attached: the person's TUI owns the conversation: on Settle (ignore)
+        declared done: on HandBack (internal) [declared done] do finish
+        handed back: on HandBack -> BusyChoice [joined, in a turn] do rejoin
+        handed back: on HandBack -> Idle [joined, between turns] do rejoin
+        resuming: on HandBack (internal) [session gone] do resume the conversation
+        handed back: on Resumed -> Starting [resume current] do resumed for the hand-back
+        on Resumed (ignore) [else]
+        couldn't resume after an attach: on ResumeFailed -> Crashed [resume current, not stopping] do tell the user, recover
+        on ResumeFailed (ignore) [else]
+    Dead (composite) initial Exited
+      resuming: on Resume (internal) do resume the conversation
+      resumed: on Resumed -> Idle [resume current] do resumed
+      on Resumed (ignore) [else]
+      given up: on GiveUp -> Released do give up
+      ended: on End -> EndChoice do clean up
+      finished: on Finished (internal) do end done
+      Exited (leaf)
+      Crashed (leaf)
+    Ended (composite) initial Released
+      on ResumeFailed (ignore)
+      Released (leaf)
+      Done (leaf)
+    EndChoice (choice)
+      1. ends done -> Done
+      2. else -> Released
+  Lifecycle (composite) initial Overridable
+    attach refused: on Attach (internal) [attach refused] do refuse
+    ending: on End -> Ending do stop for good
+    on AttachAbandoned (ignore)
+    on ParkChosen (ignore)
+    on ParkRefused (ignore)
+    on DrainBegun (ignore)
+    on FinishBegun (ignore)
+    on Wake (ignore)
+    on Tell (ignore)
+    on SlotServed (ignore)
+    on ReposAdded (ignore)
+    Overridable (composite) initial LifeLive
+      draining: on DrainBegun -> Draining do let go
+      LifeLive (leaf)
+        attaching: on Attach -> Attaching [hands over] do stop for the attach
+        finishing: on FinishBegun -> Finishing
+        parking: on ParkChosen -> Parking [parkable] do stop to park
+      Attaching (leaf)
+        attach given up: on AttachAbandoned (internal) [attach stopping] do note the attach given up
+        on AttachAbandoned (ignore) [else]
+        stopped for the attach: on HarnessExited (internal) [for the attach] do take the lease
+        attach given up: on HarnessExited -> LifeLive [attach given up] do drop the attach
+        on HarnessExited (ignore) [else]
+        handed over: on HandOverReady -> LifeLive [hand-over current, resuming] do answer the attach
+        released: on HandOverReady -> Ending [hand-over current, released] do answer the attach
+        on HandOverReady (ignore) [else]
+        attach failed: on HandOverFailed -> LifeLive [hand-over current] do answer the attach
+        on HandOverFailed (ignore) [else]
+        on FinishBegun (ignore)
+      Finishing (leaf)
+        done didn't go through: on FinishFailed -> LifeLive
+      Parking (leaf)
+        park refused: on ParkRefused -> LifeLive do keep live
+        parked: on HarnessExited -> Parked [current conversation] do record
+        on HarnessExited (ignore) [else]
+        wake: on Tell (internal) do queue for a slot
+        wake: on Wake (internal) do queue for a slot
+        wake: on ReposAdded (internal) do queue for a slot
+      Parked (leaf)
+        wake: on Tell (internal) do queue for a slot
+        wake: on Wake (internal) do queue for a slot
+        wake: on ReposAdded (internal) do queue for a slot
+        unparking: on SlotServed (internal) [no conversation] do resume the conversation
+        on SlotServed (ignore) [else]
+        unparked: on Resumed -> LifeLive [resume current]
+        on Resumed (ignore) [else]
+    Draining (leaf)
+      queued for the next start: on Tell (internal) [no turn] do queue for a slot
+      on Tell (ignore) [else]
+    Ending (leaf)
+      on End (ignore)
+  Turn (composite) initial NoTurn
+    on Tell (ignore)
+    on TurnStarted (ignore)
+    on TurnEnded (ignore)
+    on HarnessExited (ignore)
+    on Delivered (ignore)
+    on SettleFacts (ignore)
+    on SlotServed (ignore)
+    NoTurn (leaf)
+      turn started: on TurnStarted -> Turning [current conversation] do person out
+      slot taken: on Delivered -> Turning [took a turn] do slot taken
+      turn ended: on TurnEnded -> Settling [agent's turn] do load the settle facts
+      conversation gone: on HarnessExited (internal) [current conversation] do conversation gone
+      slot served: on SlotServed (internal) [deliverable] do deliver
+      deliver: on Tell (internal) [deliverable] do deliver
+    Turning (leaf)
+      turn started: on TurnStarted (internal) [current conversation] do person out
+      person's turn ended: on TurnEnded -> NoTurn [person's turn]
+      turn ended: on TurnEnded -> Settling [agent's turn] do load the settle facts
+      conversation gone: on HarnessExited -> NoTurn [current conversation] do conversation gone
+      interrupt: on Tell (internal) [interrupt] do interrupt
+      steer: on Tell (internal) [steer] do steer
+    Settling (leaf)
+      turn started: on TurnStarted -> Turning [current conversation] do person out
+      settled: on SettleFacts -> NoTurn [settle current] do settle
+      conversation gone: on HarnessExited -> NoTurn [current conversation] do conversation gone
+      on Ready (ignore)
+      on Progress (ignore)
+      on TurnEnded (ignore)
+      on LimitReport (ignore)
+      on UsageReport (ignore)
+      on Warning (ignore)
+      on EventsClosed (ignore)
+      on StallDue (ignore)
+      on RedeliverDue (ignore)
+      on Declare (ignore)
+      on Attach (ignore)
+      on AttachAbandoned (ignore)
+      on HandBack (ignore)
+      on BlockersChanged (ignore)
+      on ReposAdded (ignore)
+      on Wake (ignore)
+      on SlotServed (ignore)
+      on ParkChosen (ignore)
+      on DrainBegun (ignore)
+      on End (ignore)
+      on Delivered (ignore)
+      on DeliveryWaiting (ignore)
+      on DeliveryHeld (ignore)
+      on DeliveryUnsubmitted (ignore)
+      on ParkRefused (ignore)
+      on HandOverReady (ignore)
+      on HandOverFailed (ignore)
+      on WorktreesSynced (ignore)
+      on Resume (ignore)
+      on Resumed (ignore)
+      on ResumeFailed (ignore)
+      on GiveUp (ignore)
+      on Finished (ignore)
+      on FinishFailed (ignore)
+      on Settle (ignore)
+      on FinishBegun (ignore)
+      on TurnStarted (ignore) [else]
+      on SettleFacts (ignore) [else]
+      on HarnessExited (ignore) [else]
+      message while settling: on Tell (internal) do note a message
