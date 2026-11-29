@@ -1,15 +1,15 @@
 {
-  "functions": 2289,
+  "functions": 2163,
   "cyclomatic": {
     "threshold": 15,
-    "mean": 3.39,
+    "mean": 3.49,
     "p90": 8,
     "max": 15,
     "over_threshold": 0
   },
   "cognitive": {
     "threshold": 20,
-    "mean": 2.74,
+    "mean": 2.9,
     "p90": 8,
     "max": 20,
     "over_threshold": 0
@@ -37,6 +37,13 @@
       "cognitive": 18
     },
     {
+      "file": "internal/config/effective.go",
+      "function": "(*Config).Effective",
+      "lines": 60,
+      "cyclomatic": 10,
+      "cognitive": 12
+    },
+    {
       "file": "internal/harness/agy/profile.go",
       "function": "(*Harness).command",
       "lines": 59,
@@ -49,13 +56,6 @@
       "lines": 55,
       "cyclomatic": 9,
       "cognitive": 7
-    },
-    {
-      "file": "internal/config/effective.go",
-      "function": "(*Config).Effective",
-      "lines": 54,
-      "cyclomatic": 9,
-      "cognitive": 11
     },
     {
       "file": "internal/harness/codex/codec.go",

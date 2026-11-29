@@ -73,6 +73,7 @@ type State struct {
 	Cursors     *Cursors
 	Transcripts *Transcripts
 	Settings    *Settings
+	Concurrency *Concurrency
 	MergeGrants *MergeGrants
 	Pruner      *Pruner
 
@@ -107,6 +108,7 @@ func New(db *sqlitex.DB, clk clock.Clock) *State {
 		Cursors:     &Cursors{db: db, clock: clk},
 		Transcripts: &Transcripts{db: db, clock: clk},
 		Settings:    &Settings{db: db, clock: clk},
+		Concurrency: &Concurrency{db: db, clock: clk, events: events},
 		MergeGrants: &MergeGrants{db: db, clock: clk},
 		Pruner:      &Pruner{db: db, chunk: pruneChunk},
 	}

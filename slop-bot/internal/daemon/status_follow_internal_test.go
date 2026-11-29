@@ -29,7 +29,7 @@ func statusOf(d *Daemon) *statusReader {
 	return &statusReader{
 		agents: d.state.Agents, live: d.agents, activity: d.state.Events,
 		tickets:  ticketsvc.New(&ticketsvc.Options{Tickets: d.tickets, Config: d.opts.Config}),
-		autonomy: &autonomy{settings: d.state.Settings, cfg: d.opts.Config}, cfg: d.opts.Config,
+		autonomy: &autonomy{settings: d.state.Settings, cfg: d.opts.Config}, cfg: d.opts.Config, settings: d.limits,
 	}
 }
 

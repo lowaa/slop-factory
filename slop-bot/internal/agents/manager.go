@@ -49,10 +49,14 @@ type Worktrees interface {
 
 // Options are the Manager's dependencies.
 type Options struct {
-	Config  *config.Config
-	Paths   *paths.Paths
-	State   *state.State
-	Tickets tickets.TicketingSystem
+	Config *config.Config
+	// Concurrency is the limits the pools admit by, read at every
+	// admission: the file's (Config itself), or with the user's runtime
+	// overrides over them (concurrency.Limits).
+	Concurrency ConcurrencyLimits
+	Paths       *paths.Paths
+	State       *state.State
+	Tickets     tickets.TicketingSystem
 	// CursorKey is the ticket feed's entry in state.db's cursors, the
 	// system's own (backends.Backend.CursorKey).
 	CursorKey string
@@ -77,6 +81,11 @@ type Options struct {
 	// Credentials issues the tokens agents call slop-bot with
 	// (control.AgentTokens).
 	Credentials Credentials
+}
+
+// ConcurrencyLimits is the concurrency limits in force now.
+type ConcurrencyLimits interface {
+	ConcurrencyLimits() config.Concurrency
 }
 
 // Credentials issues agents' tokens. state.db keeps only a token's hash, so
@@ -175,7 +184,7 @@ type Manager struct {
 // New makes a Manager; nothing runs until Start. Its slotScheduler runs
 // from Start until Stop has drained, or until a Start that fails.
 func New(opts *Options) (*Manager, error) {
-	if opts == nil || opts.Config == nil || opts.Paths == nil || opts.State == nil || opts.Tickets == nil ||
+	if opts == nil || opts.Config == nil || opts.Concurrency == nil || opts.Paths == nil || opts.State == nil || opts.Tickets == nil ||
 		opts.CursorKey == "" || opts.Machine == "" ||
 		opts.Harnesses == nil || opts.Worktrees == nil || opts.Logger == nil || opts.Clock == nil || opts.Transcripts == nil ||
 		opts.Credentials == nil {

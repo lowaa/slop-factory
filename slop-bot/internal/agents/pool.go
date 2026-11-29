@@ -95,7 +95,7 @@ const (
 )
 
 func newSlotScheduler(m *Manager) *slotScheduler {
-	pk := &parker{maxLive: func() int { return m.opts.Config.Concurrency.MaxLive }}
+	pk := &parker{maxLive: func() int { return m.concurrency().MaxLive }}
 	s := &slotScheduler{reqs: make(chan func(*pool)), quit: make(chan struct{}), done: make(chan struct{}), parker: pk}
 	p := &pool{
 		m:            m,
@@ -510,9 +510,10 @@ func (p *pool) holdStart(ticket ident.TicketID, pl state.Pool) {
 func (p *pool) slotFree(pl state.Pool, except ident.AgentID, exceptTicket ident.TicketID) bool {
 	m := p.m
 	pl = m.slotPool(pl)
-	limit := m.opts.Config.Concurrency.MaxActive
+	limits := m.concurrency()
+	limit := limits.MaxActive
 	if pl == state.PoolUrgent {
-		limit = m.opts.Config.Concurrency.Urgent.MaxActive
+		limit = limits.Urgent.MaxActive
 	}
 	n := 0
 	for ticket, place := range p.starting {

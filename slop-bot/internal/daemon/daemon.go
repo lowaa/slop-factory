@@ -13,6 +13,7 @@ import (
 
 	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
+	"github.com/lowaa/slop-factory/slop-bot/internal/concurrency"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/gitx"
@@ -79,6 +80,9 @@ type Daemon struct {
 	backend *backends.Backend
 	tickets tickets.TicketingSystem
 	machine ident.MachineID
+	// limits are the concurrency limits in force: the file's, with the
+	// user's runtime overrides from state.db.
+	limits *concurrency.Limits
 
 	// Set by build.
 	startedAt   time.Time
@@ -163,6 +167,9 @@ func (d *Daemon) open(ctx context.Context) error {
 	if d.machine, err = d.state.Settings.MachineID(ctx); err != nil {
 		return err
 	}
+	if d.limits, err = concurrency.Load(ctx, &concurrency.Options{Config: o.Config, Store: d.state.Concurrency, Logger: o.Logger}); err != nil {
+		return err
+	}
 	if d.backend, err = backends.Open(ctx, &backends.Options{Config: o.Config, Paths: o.Paths, Logger: o.Logger, Clock: o.Clock}); err != nil {
 		return err
 	}
@@ -214,7 +221,7 @@ func (d *Daemon) build() (*lifecycle.Group, error) {
 		return nil, err
 	}
 	if d.agents, err = agents.New(&agents.Options{
-		Config: o.Config, Paths: o.Paths, State: d.state, Tickets: d.tickets,
+		Config: o.Config, Concurrency: d.limits, Paths: o.Paths, State: d.state, Tickets: d.tickets,
 		CursorKey: d.backend.CursorKey, Machine: d.machine, Harnesses: harnesses, Worktrees: wts, User: d.user, Logger: o.Logger,
 		Clock: o.Clock, CLI: o.CLIPath, CLIReference: o.CLIReference, Transcripts: d.transcripts,
 		Credentials: control.AgentTokens{},
@@ -284,8 +291,9 @@ func (d *Daemon) routes() {
 	(&agentRoutes{
 		agents: d.agents, inbox: d.state.Messages, asks: d.state.Messages, tickets: svc, views: views,
 		events: d.state.Events, autonomy: auto, guard: d.guard,
-		status: &statusReader{agents: d.state.Agents, live: d.agents, tickets: svc, activity: d.state.Events, autonomy: auto, cfg: o.Config},
+		status: &statusReader{agents: d.state.Agents, live: d.agents, tickets: svc, activity: d.state.Events, autonomy: auto, cfg: o.Config, settings: d.limits},
 	}).register(d.server)
+	(&concurrencyRoutes{limits: d.limits, scheduler: d.agents}).register(d.server)
 	(&attachRoutes{
 		agents: d.agents, clock: o.Clock, lease: o.Config.Agents.AttachLease.D(), tuiGrace: o.TUIGrace,
 		stopping: d.server.Stopping(), logger: o.Logger,

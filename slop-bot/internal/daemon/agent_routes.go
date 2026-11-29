@@ -281,6 +281,8 @@ type statusReader struct {
 	}
 	autonomy autonomySetting
 	cfg      *config.Config
+	// settings are the effective settings, runtime overrides among them.
+	settings interface{ Effective() []config.Setting }
 }
 
 func (s *statusReader) read(ctx context.Context) (*api.Status, error) {
@@ -289,7 +291,7 @@ func (s *statusReader) read(ctx context.Context) (*api.Status, error) {
 		return nil, err
 	}
 	out := &api.Status{Agents: []api.AgentStatus{}, Autonomy: s.autonomy.Autonomous(ctx), Budget: s.cfg.AutonomyBudget(),
-		Limits: []api.HarnessLimit{}, Settings: apiSettings(s.cfg.Effective())}
+		Limits: []api.HarnessLimit{}, Settings: apiSettings(s.settings.Effective())}
 	for _, l := range s.live.Limits() {
 		out.Limits = append(out.Limits, apiLimit(&l))
 	}

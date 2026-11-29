@@ -25,7 +25,8 @@ import (
 // process, so none is wanted.
 
 func bareManager(t *testing.T, maxLive int) *Manager {
-	m := newManager(&Options{Config: &config.Config{Concurrency: config.Concurrency{MaxLive: maxLive}}, Clock: clock.Real{}})
+	cfg := &config.Config{Concurrency: config.Concurrency{MaxLive: maxLive}}
+	m := newManager(&Options{Config: cfg, Concurrency: cfg, Clock: clock.Real{}})
 	m.slots.start() // as Start does
 	t.Cleanup(m.slots.close)
 	return m
@@ -263,7 +264,8 @@ func TestAFailedStartEndsTheSlotScheduler(t *testing.T) {
 // (the status route can come first), and closing it refuses requests.
 func TestAnUnstartedManagerRunsNoSlotScheduler(t *testing.T) {
 	t.Parallel()
-	m := newManager(&Options{Config: &config.Config{}})
+	cfg := &config.Config{}
+	m := newManager(&Options{Config: cfg, Concurrency: cfg})
 	assert.Empty(t, m.PoolUsage()[0].Active, "asked before Start")
 	assert.False(t, m.slots.started)
 
