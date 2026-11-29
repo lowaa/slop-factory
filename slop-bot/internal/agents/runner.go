@@ -360,6 +360,12 @@ func (r *runner) rewriteOffActor(ctx context.Context) {
 	}
 }
 
+func (r *runner) isDirty() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.dirty
+}
+
 // hasExited reports whether the conversation's events have ended.
 func (r *runner) hasExited() bool {
 	select {
@@ -424,6 +430,17 @@ func (r *runner) consume(d declared) {
 func (r *runner) run() {
 	defer func() {
 		r.mail.close()
+		// A failed record whose rewrite was queued, or not yet due, when
+		// the conversation ended: tried once now, bounded, before the
+		// actor says it has stopped; if that fails too, it is written
+		// again off the actor.
+		if r.isDirty() {
+			flush, cancel := context.WithTimeout(context.WithoutCancel(r.ctx), ForceStopGrace)
+			if !r.flushRecord(flush) {
+				go r.rewriteOffActor(context.WithoutCancel(r.ctx))
+			}
+			cancel()
+		}
 		r.cancel()
 		close(r.stopped)
 	}()

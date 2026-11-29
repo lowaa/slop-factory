@@ -313,6 +313,11 @@ func (m *Manager) syncBlocked(ctx context.Context, r *runner, a *state.Agent, t 
 // so a new worktree is primary only for an agent that had none, and even
 // then a resume runs where the conversation started (see workspace).
 func (m *Manager) syncWorktrees(ctx context.Context, r *runner, t *tickets.Ticket) {
+	// An agent ending has its worktrees cleaned up: one made now could be
+	// left behind, unrecorded.
+	if r.isEnding() {
+		return
+	}
 	// Read now, on the actor: an earlier sync's worktrees are recorded.
 	a, err := m.opts.State.Agents.Get(ctx, r.id)
 	if err != nil {
