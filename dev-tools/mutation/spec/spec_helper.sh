@@ -53,7 +53,7 @@ EOF
   cat > "${SCRATCH}/bin/gremlins_stub" << 'EOF'
 #!/usr/bin/env bash
 echo "gremlins $*" >> "${STUB_LOG}"
-echo "gremlins-env GOWORK=${GOWORK-unset} GOFLAGS=${GOFLAGS-unset}" >> "${STUB_LOG}"
+echo "gremlins-env GOWORK=${GOWORK-unset} GOFLAGS=${GOFLAGS-unset} MUTATION_SPEC_SWITCH=${MUTATION_SPEC_SWITCH-unset}" >> "${STUB_LOG}"
 echo "gremlins output for the log ${STUB_GREMLINS_SAY:-}"
 while (($#)); do
   [[ "$1" != -o ]] || { [[ "${STUB_GREMLINS_WRITE}" == 0 ]] || echo '{"files":[]}' > "$2"; }

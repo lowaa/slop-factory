@@ -41,9 +41,6 @@ jobs:
         env:
           # The runner context isn't available in a job-level env.
           MUTATION_REPORT_DIR: ${{ runner.temp }}/mutation-reports
-          # slop-bot's agentfsm score rests on its exhaustive exploration,
-          # which the default suite skips.
-          SLOP_BOT_EXPLORE: "1"
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

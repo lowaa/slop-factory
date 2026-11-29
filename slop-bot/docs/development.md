@@ -68,7 +68,7 @@ The agent machine's exhaustive exploration (`internal/agents/agentfsm`'s
 against the invariants) takes about a minute under `-race`, so it is opt-in
 (`SLOP_BOT_EXPLORE=1`): `test.sh` and `quality.sh` skip it, the
 `slop-bot-explore` CI job runs it on every slop-bot change, and the mutation
-run turns it on. Run it after changing the machine's definition:
+run turns it on (`mutation_baseline/env`). Run it after changing the machine's definition:
 `SLOP_BOT_EXPLORE=1 ./test.sh -count=1 ./internal/agents/agentfsm`.
 
 | Script | What it runs |
