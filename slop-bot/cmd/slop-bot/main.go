@@ -23,3 +23,5 @@ func main() {
 	stop()
 	os.Exit(code)
 }
+
+// Throwaway: CI filtering demo for #57, never merged.
