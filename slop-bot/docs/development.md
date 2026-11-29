@@ -151,11 +151,23 @@ one step. A request's work is quick and never asks the `slotScheduler` for
 anything itself. The drain is a phase of the pool (running, draining,
 fenced), not a flag each caller reads.
 
+Each live agent is an actor (`runner.go`): its goroutine takes the
+harness's events and every command for the agent (a delivery, a tell, an
+attach beginning, a notice, a new repo's worktree) from one mailbox
+(`mailbox.go`), one at a time, so deliveries never interleave and nothing
+acts on a runner that has gone (its mailbox refuses). Off the actor, code
+`call`s it and waits, or `post`s to it and doesn't (the scheduler, which
+mustn't be held up by one agent's typing or git). Slow stops (an attach, a
+park, an end, the drain) run off the actor, which takes events meanwhile.
+A runner's life (live, attaching, finishing, parking, draining, ending) and
+its turn are phases moved by tables (`phase.go`), beside its agent state
+(`transitions.go`). A state record that fails is written again by the
+actor, with backoff, and once more by the drain.
+
 Lock order, where locks remain: `syncMu` (one sync at a time), then a
-runner's `deliverMu` (one delivery at a time), its `moveMu` (one state move
-at a time), and its `mu`, a leaf. The
+runner's `moveMu` (one state move at a time), then its `mu`, a leaf. The
 `slotScheduler` may take a runner's `mu`; nobody holding `mu` waits on the
-`slotScheduler`.
+`slotScheduler`, and the `slotScheduler` never waits on an actor.
 
 ## Test patterns
 
