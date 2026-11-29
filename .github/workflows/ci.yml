@@ -223,12 +223,18 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # Five macOS jobs run at once per account, so a suite gets its own
+        # runner only when it would otherwise be the critical path: the two
+        # slop-review modules serially were, and go-libraries' six aren't.
         include:
           - suite: slop-review
             go: "true"
             npm-ci: tools
             shellspec: "true"
-            run: slop-review/report/test.sh && slop-review/test.sh
+            run: slop-review/test.sh
+          - suite: slop-review-report
+            go: "true"
+            run: slop-review/report/test.sh
           # quality_lib.sh is host-side shell every project's quality.sh runs.
           - suite: dev-tools-quality
             go: "true"
