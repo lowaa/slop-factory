@@ -445,7 +445,7 @@ var (
 	})
 	resumeLandsStopping = when("resume current, stopping", func(c *agentCtx, ev Event, in view) bool {
 		_, ok := ev.(Resumed)
-		return ok && resumeOutcomeCurrent(c, ev) && in.Is(Draining)
+		return ok && resumeOutcomeCurrent(c, ev) && (in.Is(Draining) || in.Is(Ending))
 	})
 	resumeFailsStopping = guardOn("resume current, stopping", func(c *agentCtx, ev ResumeFailed, in view) bool {
 		return resumeOutcomeCurrent(c, ev) && in.Is(Draining)

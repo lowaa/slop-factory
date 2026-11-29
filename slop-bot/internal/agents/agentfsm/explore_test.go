@@ -199,7 +199,12 @@ func moveHook(def *Definition) fsm.CommitFunc[State, Event, *agentCtx] {
 			}
 		}
 		want := names[0]
-		if len(details) > 0 {
+		switch {
+		case len(details) == 0:
+		// An end's notes are its whole reason ("the ticket is done").
+		case want == nameEnded:
+			want = strings.Join(details, ", ")
+		default:
 			want += ": " + strings.Join(details, ", ")
 		}
 		if mv.Reason != want {

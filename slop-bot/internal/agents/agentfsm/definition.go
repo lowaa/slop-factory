@@ -199,9 +199,10 @@ func activityResume() []transition {
 		{Name: "resuming", From: Live, On: KindResume, When: resumable, Type: fsm.Internal, Do: acts(resume)},
 		{Name: "resume dropped", From: Live, On: KindResume, Else: true, Type: fsm.Internal, Do: acts(dropRecovery)},
 
-		// A resume that lands once a drain has begun is let go of at once:
-		// nothing runs on into the stop. (One under way as an end comes
-		// lands in Ended, which stops it.)
+		// A resume that lands once a drain or an end has begun is let go of
+		// (or stopped) at once: nothing runs on into the stop. (An end that
+		// comes during a resume ends the agent at once, so its resume lands
+		// in Ended, which stops it too.)
 		{Name: "resumed", From: Dead, On: KindResumed, When: resumeRuns, To: Idle, Do: acts(resumedLive)},
 		{Name: "resumed while stopping", From: Dead, On: KindResumed, When: resumeLandsStopping, Type: fsm.Internal, Do: acts(letGo)},
 		{From: Dead, On: KindResumed, Else: true, Type: fsm.Ignore},
