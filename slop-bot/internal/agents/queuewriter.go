@@ -1,6 +1,11 @@
 package agents
 
-import "sync"
+import (
+	"context"
+	"sync"
+
+	"github.com/lowaa/slop-factory/go-clock"
+)
 
 // queueWriter records the slot queue's changes in state.db off the
 // slotScheduler's goroutine, one at a time and in the order they were made,
@@ -8,6 +13,11 @@ import "sync"
 // every request. The request that made a change waits for it to be written
 // before replying (do), so its caller sees state.db as it left it.
 type queueWriter struct {
+	// ctx is every write's: cancelled flushGrace after close begins, so a
+	// backlog on a contended state.db can't hold the drain up for ever.
+	ctx    context.Context
+	cancel context.CancelFunc
+	clock  clock.Clock
 	mu     sync.Mutex
 	writes []queueWrite
 	closed bool
@@ -17,19 +27,23 @@ type queueWriter struct {
 
 // queueWrite is one change and the channel closed once it is written.
 type queueWrite struct {
-	write   func()
+	write   func(ctx context.Context)
 	written chan struct{}
 }
 
-func newQueueWriter() *queueWriter {
-	w := &queueWriter{ready: make(chan struct{}, 1), done: make(chan struct{})}
+// flushGrace bounds what close waits for the writes still queued.
+const flushGrace = ForceStopGrace
+
+func newQueueWriter(clk clock.Clock) *queueWriter {
+	ctx, cancel := context.WithCancel(context.Background())
+	w := &queueWriter{ctx: ctx, cancel: cancel, clock: clk, ready: make(chan struct{}, 1), done: make(chan struct{})}
 	go w.run()
 	return w
 }
 
 // add queues write, returning the channel closed once it has run. A writer
 // that has closed runs nothing more, and reports it written at once.
-func (w *queueWriter) add(write func()) <-chan struct{} {
+func (w *queueWriter) add(write func(ctx context.Context)) <-chan struct{} {
 	written := make(chan struct{})
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -61,13 +75,15 @@ func (w *queueWriter) run() {
 			next := w.writes[0]
 			w.writes = w.writes[1:]
 			w.mu.Unlock()
-			next.write()
+			ctx, cancel := context.WithTimeout(w.ctx, storeWriteTimeout)
+			next.write(ctx)
+			cancel()
 			close(next.written)
 		}
 	}
 }
 
-// close writes what is queued, then stops.
+// close writes what is queued, within flushGrace, then stops.
 func (w *queueWriter) close() {
 	w.mu.Lock()
 	if !w.closed {
@@ -76,7 +92,15 @@ func (w *queueWriter) close() {
 		case w.ready <- struct{}{}:
 		default:
 		}
+		go func() {
+			select {
+			case <-w.clock.After(flushGrace):
+				w.cancel()
+			case <-w.done:
+			}
+		}()
 	}
 	w.mu.Unlock()
 	<-w.done
+	w.cancel()
 }

@@ -151,8 +151,8 @@ type Manager struct {
 	exited chan struct{}
 }
 
-// New makes a Manager; nothing runs until it is used. Its slotScheduler
-// runs from its first request until Stop has drained, or a Start fails.
+// New makes a Manager; nothing runs until Start. Its slotScheduler runs
+// from Start until Stop has drained, or until a Start that fails.
 func New(opts *Options) (*Manager, error) {
 	if opts == nil || opts.Config == nil || opts.Paths == nil || opts.State == nil || opts.Tickets == nil ||
 		opts.CursorKey == "" || opts.Machine == "" ||
@@ -194,6 +194,7 @@ func (m *Manager) Start(ctx context.Context) (err error) {
 			m.slots.close()
 		}
 	}()
+	m.slots.start()
 	if err := m.loadLimits(ctx); err != nil {
 		return err
 	}

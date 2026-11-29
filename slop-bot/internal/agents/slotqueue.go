@@ -28,9 +28,7 @@ func (p *pool) enqueue(w slotWait) {
 	}
 	p.queue = append(p.queue, w)
 	m := p.m
-	p.write(func() {
-		ctx, cancel := m.storeCtx()
-		defer cancel()
+	p.write(func(ctx context.Context) {
 		if err := m.queue.PushFront(ctx, w.pool, w.ticket); err != nil {
 			m.opts.Logger.Warn("agents: recording a slot queue place", "agent", w.agent, "err", err)
 		}
@@ -46,9 +44,7 @@ func (p *pool) dequeue(id ident.AgentID) {
 	w := p.queue[i]
 	p.queue = slices.Delete(p.queue, i, i+1)
 	m := p.m
-	p.write(func() {
-		ctx, cancel := m.storeCtx()
-		defer cancel()
+	p.write(func(ctx context.Context) {
 		if _, err := m.queue.Remove(ctx, w.ticket); err != nil {
 			m.opts.Logger.Warn("agents: removing a slot queue place", "agent", id, "err", err)
 		}
@@ -57,7 +53,7 @@ func (p *pool) dequeue(id ident.AgentID) {
 
 // write has the queue writer record a change, in order, and the request
 // that made it wait for it (see slotScheduler.do).
-func (p *pool) write(f func()) {
+func (p *pool) write(f func(ctx context.Context)) {
 	p.pending = append(p.pending, p.writer.add(f))
 }
 

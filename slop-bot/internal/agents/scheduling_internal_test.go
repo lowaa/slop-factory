@@ -25,7 +25,8 @@ import (
 // process, so none is wanted.
 
 func bareManager(t *testing.T, maxLive int) *Manager {
-	m := newManager(&Options{Config: &config.Config{Concurrency: config.Concurrency{MaxLive: maxLive}}})
+	m := newManager(&Options{Config: &config.Config{Concurrency: config.Concurrency{MaxLive: maxLive}}, Clock: clock.Real{}})
+	m.slots.start() // as Start does
 	t.Cleanup(m.slots.close)
 	return m
 }
@@ -216,11 +217,13 @@ func TestAFailedStartEndsTheSlotScheduler(t *testing.T) {
 	assert.False(t, m.slots.do(func(*pool) {}), "the loop has ended")
 }
 
-// A Manager made but never used (an earlier component failed to start)
-// runs no slotScheduler goroutine, and closing it still refuses requests.
-func TestAnUnusedManagerRunsNoSlotScheduler(t *testing.T) {
+// A Manager made but never started (an earlier component failed to start)
+// runs no slotScheduler goroutine, even when asked something before Start
+// (the status route can come first), and closing it refuses requests.
+func TestAnUnstartedManagerRunsNoSlotScheduler(t *testing.T) {
 	t.Parallel()
 	m := newManager(&Options{Config: &config.Config{}})
+	assert.Empty(t, m.PoolUsage()[0].Active, "asked before Start")
 	assert.False(t, m.slots.started)
 
 	m.slots.close()
@@ -264,4 +267,25 @@ func TestASlowQueueWriteHoldsUpNoOtherRequest(t *testing.T) {
 	assert.Equal(t, []ident.AgentID{"waiting"}, m.slots.waiting(), "served while the write is held")
 	close(held.release)
 	assert.False(t, <-took)
+}
+
+// A queue write state.db won't take holds the flush on close no longer
+// than flushGrace: a contended store can't hold the drain up for ever.
+func TestTheQueueWritersFlushIsBounded(t *testing.T) {
+	t.Parallel()
+	clk := clock.NewFake(time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC))
+	w := newQueueWriter(clk)
+	entered := make(chan struct{})
+	written := w.add(func(ctx context.Context) {
+		close(entered)
+		<-ctx.Done()
+	})
+	<-entered
+
+	closed := make(chan struct{})
+	go func() { w.close(); close(closed) }()
+	clk.BlockUntil(1) // close's grace
+	clk.Advance(flushGrace)
+	<-closed
+	<-written
 }

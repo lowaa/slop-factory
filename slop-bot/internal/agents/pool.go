@@ -26,8 +26,8 @@ type slotScheduler struct {
 	// after that is refused (do reports false).
 	quit chan struct{}
 	done chan struct{}
-	// The loop starts with the first request, so a Manager that is made
-	// but never started (an earlier component failed) leaves no goroutine.
+	// The loop starts with Manager.Start, so a Manager that is made but
+	// never started (an earlier component failed) leaves no goroutine.
 	pool    *pool
 	startMu sync.Mutex
 	started bool
@@ -104,20 +104,26 @@ func newSlotScheduler(m *Manager) *slotScheduler {
 	return s
 }
 
-// start runs the loop, once, unless the slotScheduler has been closed. It
-// reports whether the loop runs.
-func (s *slotScheduler) start() bool {
+// start runs the loop, once (Manager.Start does), unless the
+// slotScheduler has been closed.
+func (s *slotScheduler) start() {
 	s.startMu.Lock()
 	defer s.startMu.Unlock()
-	if s.closed {
-		return false
+	if s.closed || s.started {
+		return
 	}
-	if !s.started {
-		s.started = true
-		s.pool.writer = newQueueWriter()
-		go s.run(s.pool)
-	}
-	return true
+	s.started = true
+	s.pool.writer = newQueueWriter(s.pool.m.opts.Clock)
+	go s.run(s.pool)
+}
+
+// running reports whether the loop has started and not been closed: a
+// request before Start (the daemon's status route can come first) or after
+// close is refused.
+func (s *slotScheduler) running() bool {
+	s.startMu.Lock()
+	defer s.startMu.Unlock()
+	return s.started && !s.closed
 }
 
 func (s *slotScheduler) run(p *pool) {
@@ -155,7 +161,7 @@ func (s *slotScheduler) close() {
 // do runs f on the slotScheduler's goroutine and waits for it, reporting
 // false, without running it, once the loop has ended.
 func (s *slotScheduler) do(f func(p *pool)) bool {
-	if !s.start() {
+	if !s.running() {
 		return false
 	}
 	ran := make(chan []<-chan struct{}, 1)
