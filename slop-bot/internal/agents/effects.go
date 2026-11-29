@@ -244,10 +244,9 @@ func (a *agent) delivered(s *session, out *delivery) {
 	if out.err != nil {
 		a.m.opts.Logger.Warn("agents: delivering", "agent", a.id, "err", out.err)
 	}
-	// Nothing went: a slot taken for it is given back.
-	if a.claimed.Swap(false) {
-		a.m.Kick()
-	}
+	// Nothing went: a slot taken for it, or carried for it from a
+	// hand-back, is given back.
+	a.post(agentfsm.DeliveryFailed{Conv: cv})
 }
 
 // nudge prods an agent that stopped without saying why: counted, and the

@@ -276,11 +276,11 @@ func (a *agent) afterEvent(ctx context.Context, h *agentHandled) {
 		a.m.opts.Logger.Warn("agents: an event the agent's machine couldn't take", "agent", a.id, "event", h.Event.Kind(), "err", h.Err)
 	}
 	switch h.Event.(type) {
-	case agentfsm.Delivered, agentfsm.DeliveryWaiting, agentfsm.DeliveryHeld, agentfsm.DeliveryUnsubmitted:
+	case agentfsm.Delivered, agentfsm.DeliveryWaiting, agentfsm.DeliveryHeld, agentfsm.DeliveryUnsubmitted, agentfsm.DeliveryFailed:
 		// The machine has the delivery's outcome: a turn it took is the
-		// machine's to count now.
+		// machine's to count now, once its status says so.
 		if a.claimed.Swap(false) {
-			a.m.Kick()
+			a.kick = true
 		}
 	}
 	st := agentfsm.StatusOf(h.View, h.Ctx)

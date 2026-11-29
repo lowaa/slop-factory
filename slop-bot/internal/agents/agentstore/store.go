@@ -186,7 +186,7 @@ func (s *Store) save(ctx context.Context, mv *agentfsm.Move) error {
 // clean drops the dirty record and the rewrite scheduled for it, so the
 // next failure's backoff starts again from First.
 func (s *Store) clean() {
-	s.dirty, s.wait = nil, 0
+	s.dirty, s.wait, s.announced = nil, 0, ""
 	if s.pending != nil {
 		s.pending.Stop()
 		s.pending = nil

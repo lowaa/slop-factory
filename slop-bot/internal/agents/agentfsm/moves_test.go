@@ -38,7 +38,8 @@ func join(groups ...[]state.AgentState) []state.AgentState {
 
 func one(s state.AgentState) []state.AgentState { return []state.AgentState{s} }
 
-// legacyMoves is transitions.go's table.
+// legacyMoves is the move table the manager kept before the machine ran it
+// (transitions.go at ee921efa): the moves state.db's records were held to.
 var legacyMoves = func() map[state.AgentState][]state.AgentState {
 	live := join(busyStates, betweenStates, one(state.StateAttached), deadStates, endStates)
 	moves := map[state.AgentState][]state.AgentState{

@@ -240,6 +240,10 @@ func activityDelivery() []transition {
 		{From: Live, On: KindDeliveryHeld, Else: true, Type: fsm.Ignore},
 		{Name: "its harness didn't take a message", From: Live, On: KindDeliveryUnsubmitted, When: notHeld, To: Stalled, Do: acts(unsubmitted)},
 		{From: Live, On: KindDeliveryUnsubmitted, Else: true, Type: fsm.Ignore},
+		// Nothing went: a slot a hand-back carried for it is given back, as
+		// no turn will spend it.
+		{Name: "delivery failed", From: Live, On: KindDeliveryFailed, When: currentConv, Type: fsm.Internal, Do: acts(slotGivenBack)},
+		{From: Live, On: KindDeliveryFailed, Else: true, Type: fsm.Ignore},
 		{Name: "redeliver", From: Live, On: KindRedeliverDue, When: redeliverCurrent, Type: fsm.Internal, Do: acts(redeliver)},
 		{Name: "redelivery moot", From: Live, On: KindRedeliverDue, When: redeliverMoot, Type: fsm.Internal, Do: acts(dropRedeliver)},
 	}
@@ -283,7 +287,7 @@ func activityIgnores() []transition {
 		KindReady, KindTurnStarted, KindProgress, KindTurnEnded, KindLimitReport, KindUsageReport, KindWarning,
 		KindHarnessExited, KindEventsClosed, KindStallDue, KindRedeliverDue, KindDeclare, KindBlockersChanged,
 		KindReposAdded, KindWorktreesSynced, KindDeliveryWaiting, KindDeliveryHeld, KindDeliveryUnsubmitted,
-		KindHandOverReady, KindHandOverFailed, KindResume, KindResumed, KindGiveUp, KindFinished, KindFinishFailed,
+		KindDeliveryFailed, KindHandOverReady, KindHandOverFailed, KindResume, KindResumed, KindGiveUp, KindFinished, KindFinishFailed,
 		KindSettle, KindEnd,
 	)
 }
@@ -415,7 +419,7 @@ func settlingIgnores() []transition {
 		KindReady, KindProgress, KindTurnEnded, KindLimitReport, KindUsageReport, KindWarning, KindEventsClosed,
 		KindStallDue, KindRedeliverDue, KindDeclare, KindAttach, KindAttachAbandoned, KindHandBack,
 		KindBlockersChanged, KindReposAdded, KindWake, KindSlotServed, KindParkChosen, KindDrainBegun, KindEnd,
-		KindDelivered, KindDeliveryWaiting, KindDeliveryHeld, KindDeliveryUnsubmitted, KindParkRefused,
+		KindDelivered, KindDeliveryWaiting, KindDeliveryHeld, KindDeliveryUnsubmitted, KindDeliveryFailed, KindParkRefused,
 		KindHandOverReady, KindHandOverFailed, KindWorktreesSynced, KindResume, KindResumed, KindResumeFailed,
 		KindGiveUp, KindFinished, KindFinishFailed, KindSettle, KindFinishBegun,
 	),

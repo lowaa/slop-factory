@@ -58,6 +58,7 @@ const (
 	KindDeliveryWaiting
 	KindDeliveryHeld
 	KindDeliveryUnsubmitted
+	KindDeliveryFailed
 	KindParkRefused
 	KindHandOverReady
 	KindHandOverFailed
@@ -89,7 +90,7 @@ var kindNames = [...]string{
 	KindReposAdded: "ReposAdded", KindWake: "Wake", KindSlotServed: "SlotServed", KindParkChosen: "ParkChosen",
 	KindDrainBegun: "DrainBegun", KindEnd: "End", KindSettleFacts: "SettleFacts", KindDelivered: "Delivered",
 	KindDeliveryWaiting: "DeliveryWaiting", KindDeliveryHeld: "DeliveryHeld",
-	KindDeliveryUnsubmitted: "DeliveryUnsubmitted", KindParkRefused: "ParkRefused",
+	KindDeliveryUnsubmitted: "DeliveryUnsubmitted", KindDeliveryFailed: "DeliveryFailed", KindParkRefused: "ParkRefused",
 	KindHandOverReady: "HandOverReady", KindHandOverFailed: "HandOverFailed",
 	KindWorktreesSynced: "WorktreesSynced", KindResume: "Resume", KindResumed: "Resumed",
 	KindResumeFailed: "ResumeFailed", KindGiveUp: "GiveUp", KindFinished: "Finished",
@@ -354,6 +355,10 @@ type DeliveryUnsubmitted struct {
 	Err string
 }
 
+// DeliveryFailed is a delivery that sent nothing: the inbox, or the
+// harness, failed it. Its messages wait for the next.
+type DeliveryFailed struct{ Conv }
+
 // ParkRefused is a park's stop refused: a person is in the TUI session.
 type ParkRefused struct{ When }
 
@@ -463,6 +468,7 @@ func (Delivered) Kind() Kind           { return KindDelivered }
 func (DeliveryWaiting) Kind() Kind     { return KindDeliveryWaiting }
 func (DeliveryHeld) Kind() Kind        { return KindDeliveryHeld }
 func (DeliveryUnsubmitted) Kind() Kind { return KindDeliveryUnsubmitted }
+func (DeliveryFailed) Kind() Kind      { return KindDeliveryFailed }
 func (ParkRefused) Kind() Kind         { return KindParkRefused }
 func (HandOverReady) Kind() Kind       { return KindHandOverReady }
 func (HandOverFailed) Kind() Kind      { return KindHandOverFailed }

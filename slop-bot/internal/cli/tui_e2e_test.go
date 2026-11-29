@@ -406,9 +406,9 @@ func TestQuittingTheHarnessInAJoinedSessionResumesItAtTheHandBack(t *testing.T) 
 	e.do(s, fake.CmdExit)
 	code, screen := term.done(e.ctx())
 	assert.Equal(t, 0, code, screen)
-	// The old runner reading its joined exit and the hand-back resuming
-	// the conversation run side by side: either may be logged first. An
-	// exit taken for a crash is the failure.
+	// The agent's pump reading its joined exit and the CLI's hand-back
+	// reach the agent's machine on their own: either may be logged first.
+	// An exit taken for a crash is the failure.
 	seen := e.awaitAll(map[api.EventType]func(*api.Event) bool{
 		"agent.joined_exit": nil,
 		"agent.handed_back": func(ev *api.Event) bool { return strings.Contains(string(ev.Payload), `"outcome":"resumed"`) },

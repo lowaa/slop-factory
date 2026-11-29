@@ -317,7 +317,7 @@ type observer struct {
 // outcomes are the effects' outcomes a held agent's Activity mustn't move
 // on: a delivery's, a retry's, the repos sync's, and a settle.
 var outcomes = map[Kind]bool{
-	KindDelivered: true, KindDeliveryWaiting: true, KindDeliveryHeld: true, KindDeliveryUnsubmitted: true,
+	KindDelivered: true, KindDeliveryWaiting: true, KindDeliveryHeld: true, KindDeliveryUnsubmitted: true, KindDeliveryFailed: true,
 	KindRedeliverDue: true, KindWorktreesSynced: true, KindSettle: true,
 }
 

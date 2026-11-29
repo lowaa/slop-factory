@@ -393,6 +393,40 @@ func TestAFailedRecordIsAnnouncedOnceWhenAsked(t *testing.T) {
 	assert.Equal(t, int32(1), cleaned.Load(), "told the record is clean")
 }
 
+// A failed move announced, then undone before any rewrite, leaves nothing
+// announced: the same move made again later is announced with its record.
+func TestAnAnnouncedMoveUndoneIsAnnouncedAgainWhenMadeAgain(t *testing.T) {
+	t.Parallel()
+	f := newFixtureWith(t, state.StateIdle, func(c *agentfsm.Ctx) { c.Gens.Arm(agentfsm.GenConv) },
+		func(o *agentstore.Options, st *state.State) { o.Events = st.Events })
+	heal := f.failWrites()
+	f.fire(agentfsm.TurnStarted{Conv: f.conv()})
+	f.fire(agentfsm.TurnEnded{Conv: f.conv(), Outcome: harness.TurnCompleted})
+	// Nudged: idle, the state state.db holds.
+	f.fire(agentfsm.SettleFacts{When: now(), Gen: f.settleGen()})
+	require.Equal(t, agentfsm.Idle, f.leaf())
+	heal()
+	f.fire(agentfsm.TurnStarted{Conv: f.conv()})
+
+	working := 0
+	for _, e := range f.stateEvents() {
+		if e.To == "working" {
+			working++
+		}
+	}
+	assert.Equal(t, 2, working, "the move made again is announced, as it is recorded")
+}
+
+// settleGen is the generation of the turn's end being settled.
+func (f *fixture) settleGen() int {
+	f.t.Helper()
+	gen := 0
+	require.NoError(f.t, f.actor.Inspect(context.Background(), func(_ fsm.View[agentfsm.State], c *agentfsm.Ctx) {
+		gen, _ = c.Gens.Gen(agentfsm.GenSettle)
+	}))
+	return gen
+}
+
 // An announcement that fails too is warned of, and the rewrite then
 // announces the move with its record.
 func TestAnAnnouncementThatFailsIsLeftToTheRewrite(t *testing.T) {

@@ -22,6 +22,20 @@ func TestATurnSpendsACarriedSlot(t *testing.T) {
 	assert.False(t, active(r.m.Context(), r.m))
 }
 
+// A hand-back's delivery that sends nothing gives back the slot it carried:
+// no turn will spend it. One for a conversation since replaced is stale.
+func TestAFailedDeliveryGivesBackACarriedSlot(t *testing.T) {
+	t.Parallel()
+	r := joined(t)
+	r.fire(HandBack{When: now(), Call: 4, Holder: "h"})
+	require.True(t, r.m.Context().HoldsSlot)
+	r.fire(DeliveryFailed{Conv: Conv{When: now(), Gen: r.gen(GenConv) + 1}})
+	assert.True(t, r.m.Context().HoldsSlot, "stale")
+	r.fire(DeliveryFailed{Conv: r.conv()})
+	assert.False(t, r.m.Context().HoldsSlot)
+	assert.False(t, active(r.m.Context(), r.m), "it holds no slot now")
+}
+
 // A hand-back that replaces a joined session before its exit is seen
 // queues again what the session held: the exit, now stale, won't. Only an
 // accepted hand-back lets the lease go.

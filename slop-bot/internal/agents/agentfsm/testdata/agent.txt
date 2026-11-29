@@ -22,6 +22,7 @@ Agent (parallel)
     on DeliveryWaiting (ignore)
     on DeliveryHeld (ignore)
     on DeliveryUnsubmitted (ignore)
+    on DeliveryFailed (ignore)
     on HandOverReady (ignore)
     on HandOverFailed (ignore)
     on Resume (ignore)
@@ -72,6 +73,8 @@ Agent (parallel)
       on DeliveryHeld (ignore) [else]
       its harness didn't take a message: on DeliveryUnsubmitted -> Stalled [current, not held] do tell the user it didn't take a message
       on DeliveryUnsubmitted (ignore) [else]
+      delivery failed: on DeliveryFailed (internal) [current conversation] do slot given back
+      on DeliveryFailed (ignore) [else]
       redeliver: on RedeliverDue (internal) [redelivery current] do redeliver
       redelivery moot: on RedeliverDue (internal) [redelivery moot] do drop the redelivery
       declared: on Declare (internal) do declare
@@ -242,6 +245,7 @@ Agent (parallel)
       on DeliveryWaiting (ignore)
       on DeliveryHeld (ignore)
       on DeliveryUnsubmitted (ignore)
+      on DeliveryFailed (ignore)
       on ParkRefused (ignore)
       on HandOverReady (ignore)
       on HandOverFailed (ignore)

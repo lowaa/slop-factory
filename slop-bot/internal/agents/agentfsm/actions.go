@@ -192,10 +192,11 @@ var (
 	turnBegan = do("turn began", func(c *agentCtx, _ Event, _ out) {
 		c.PersonIn, c.HoldsSlot, c.Waiting = false, false, false
 	})
-	leaveSettle = do("drop the settle", func(c *agentCtx, _ Event, _ out) { c.Gens.Disarm(GenSettle) })
-	noteWaiting = do("note a message", func(c *agentCtx, _ Event, _ out) { c.Waiting = true })
-	slotTaken   = do("slot taken", func(c *agentCtx, _ Event, _ out) { c.HoldsSlot = false })
-	convGone    = do("conversation gone", func(c *agentCtx, _ Event, o out) {
+	leaveSettle   = do("drop the settle", func(c *agentCtx, _ Event, _ out) { c.Gens.Disarm(GenSettle) })
+	noteWaiting   = do("note a message", func(c *agentCtx, _ Event, _ out) { c.Waiting = true })
+	slotTaken     = do("slot taken", func(c *agentCtx, _ Event, _ out) { c.HoldsSlot = false })
+	slotGivenBack = do("slot given back", func(c *agentCtx, _ Event, _ out) { c.HoldsSlot = false })
+	convGone      = do("conversation gone", func(c *agentCtx, _ Event, o out) {
 		c.Gens.Disarm(GenConv)
 		c.Waiting, c.HoldsSlot = false, false
 		o.Emit(Requeue{})

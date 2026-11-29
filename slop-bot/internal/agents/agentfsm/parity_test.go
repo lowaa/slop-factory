@@ -12,9 +12,9 @@ import (
 
 // Parity with today's manager, path by path: the Activity leaf each outer
 // path leaves the agent in, the events it records (type and payload), and
-// its lease and merge-grant effects. The expected values are internal/
-// agents' at the time of writing; the citation on each row is where they
-// come from, so a change to either side can be checked against the other.
+// its lease and merge-grant effects. The expected values, and the citation
+// on each row, are the manager's before the machine ran it (its runner and
+// attach code at ee921efa): the behaviour the machine was built to keep.
 func TestParityWithTheManager(t *testing.T) {
 	t.Parallel()
 	attached := func(r *harnessRun) {
