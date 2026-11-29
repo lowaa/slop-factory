@@ -276,18 +276,14 @@ func (m *Manager) beginAttach(r *runner, a *state.Agent, holder string) error {
 	r.mu.Unlock()
 	// An agent waiting for a slot gives up its place: attached, it holds a
 	// slot of its own, and left at the front it would stall its pool.
-	m.mu.Lock()
-	m.dequeueLocked(r.id)
-	m.mu.Unlock()
+	m.slots.dequeue(r.id)
 	return nil
 }
 
 // abandonAttach resumes a conversation an attach stopped but never handed
 // over. A daemon that is stopping leaves it for the next start to resume.
 func (m *Manager) abandonAttach(ctx context.Context, r *runner, why string) {
-	m.mu.Lock()
-	stopping := m.stopping
-	m.mu.Unlock()
+	stopping := m.slots.draining()
 	r.mu.Lock()
 	finishing := r.stopping
 	r.mu.Unlock()
@@ -345,18 +341,7 @@ func (m *Manager) Heartbeat(ctx context.Context, id ident.AgentID, holder string
 // StreamOpen marks an attached CLI's stream as open in this daemon until
 // the returned func is called: the expiry sweep leaves such an agent
 // alone, since its heartbeat (late after a suspend, say) is still coming.
-func (m *Manager) StreamOpen(id ident.AgentID) func() {
-	m.mu.Lock()
-	m.streams[id]++
-	m.mu.Unlock()
-	return func() {
-		m.mu.Lock()
-		defer m.mu.Unlock()
-		if m.streams[id]--; m.streams[id] <= 0 {
-			delete(m.streams, id)
-		}
-	}
-}
+func (m *Manager) StreamOpen(id ident.AgentID) func() { return m.slots.streamOpen(id) }
 
 // HandBack ends holder's attach: the person quit the TUI, was detached, or
 // hung up. why is recorded with it.
@@ -520,16 +505,11 @@ func (m *Manager) handBackFailed(ctx context.Context, r *runner, err error) erro
 // itself bounded by startTimeout, and Stop ends the wait.
 func (m *Manager) claimStart(ctx context.Context, ticket ident.TicketID, pool state.Pool) (context.Context, func(), error) {
 	for {
-		m.mu.Lock()
-		if m.stopping {
-			m.mu.Unlock()
-			return nil, nil, errStoppingStart
+		inFlight, err := m.slots.claim(ticket, pool)
+		if err != nil {
+			return nil, nil, err
 		}
-		inFlight, busy := m.settledCh[ticket]
-		if !busy {
-			m.holdStartLocked(ticket, pool)
-			m.starts.Add(1)
-			m.mu.Unlock()
+		if inFlight == nil {
 			startCtx, cancel := context.WithTimeout(m.base, m.startTimeout())
 			return startCtx, func() {
 				cancel()
@@ -537,7 +517,6 @@ func (m *Manager) claimStart(ctx context.Context, ticket ident.TicketID, pool st
 				m.starts.Done()
 			}, nil
 		}
-		m.mu.Unlock()
 		if m.startBusy != nil {
 			m.startBusy(ticket)
 		}
@@ -580,10 +559,7 @@ func (m *Manager) sweepLeases(ctx context.Context) {
 		return
 	}
 	for _, a := range expired {
-		m.mu.Lock()
-		open := m.streams[a.ID] > 0
-		m.mu.Unlock()
-		if open {
+		if m.slots.streaming(a.ID) {
 			continue
 		}
 		var lost bool

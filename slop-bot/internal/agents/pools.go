@@ -16,17 +16,6 @@ func (m *Manager) PoolUsage() []PoolUsage {
 	if m.opts.Config.UrgentPool() {
 		out = append(out, PoolUsage{Pool: state.PoolUrgent, Max: m.opts.Config.Concurrency.Urgent.MaxActive})
 	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	for _, r := range m.runners {
-		if !r.active() {
-			continue
-		}
-		for i := range out {
-			if out[i].Pool == m.slotPool(r.pool) {
-				out[i].Active++
-			}
-		}
-	}
+	m.slots.usage(out)
 	return out
 }

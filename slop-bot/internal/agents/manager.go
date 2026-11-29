@@ -81,6 +81,12 @@ type agentStates interface {
 	SetState(ctx context.Context, t *state.Transition) (bool, error)
 }
 
+// slotQueueStore is where the slot queue is kept (state.Queue).
+type slotQueueStore interface {
+	PushFront(ctx context.Context, pool state.Pool, ticket ident.TicketID) error
+	Remove(ctx context.Context, ticket ident.TicketID) (bool, error)
+}
+
 // Retainer copies an ended agent's transcript to where slop-bot keeps it
 // (store.Library).
 type Retainer interface {
@@ -98,45 +104,22 @@ type Manager struct {
 	// states records the runners' state moves: opts.State's, but its own
 	// seam, so a test can hold a move's record and see what waits for it.
 	states agentStates
+	// queue keeps the slot queue: opts.State's, its own seam so a test can
+	// hold a write.
+	queue slotQueueStore
 
-	mu      sync.Mutex
-	runners map[ident.AgentID]*runner
-	// wantSlot are idle agents with a message to deliver and no free slot,
-	// live or parked, in the order they started waiting: an answered agent
-	// goes ahead of new work. state.db's queue keeps the same order, so a
-	// restart serves it unchanged (slotqueue.go).
-	wantSlot []slotWait
-	// parked are live agents stopped to free a process past max_live, to be
-	// resumed by id when they next have work (parking.go).
-	parked map[ident.AgentID]*parkedAgent
-	// starting are tickets whose agent is being started or resumed off the
-	// scheduler goroutine, with the pool it starts in: each holds a slot and
-	// a live place until its start settles, so starts in flight can't
-	// overfill a pool.
-	starting map[ident.TicketID]state.Pool
-	// settledCh has a channel per entry in starting, closed when that start
-	// settles: a start on the caller's goroutine waits on it for its turn.
-	settledCh map[ident.TicketID]chan struct{}
-	// recoverAfter are agents whose harness died while a start for their
-	// ticket was still in flight (a resume, still delivering): each is
-	// recovered once that start settles, rather than lost.
-	recoverAfter map[ident.TicketID]*runner
+	// slots owns the pool: runners, slot queue, parked agents, starts in
+	// flight, streams and the drain's phase (pool.go).
+	slots *slotScheduler
 	// startBusy, set by tests, runs when a start on the caller's goroutine
 	// (claimStart) finds its ticket's place taken.
 	startBusy func(ident.TicketID)
-	stopping  bool
-	// streams counts the attached CLIs' open streams per agent.
-	streams map[ident.AgentID]int
 
 	limits *limits
 	// wake fires when the earliest held harness's window resets, at
 	// wakeTime; only the scheduler goroutine touches them.
 	wake     <-chan time.Time
 	wakeTime time.Time
-	// guardTold is when the user was last told the loop guard stopped a
-	// pair, so a refused retry doesn't tell them again within the window.
-	guardTold map[string]time.Time
-
 	// syncMu serialises keeping an agent in step with its ticket: the
 	// scheduler does it on every ticket event, and a finished start does it
 	// once, and two at once would both send the same notice.
@@ -148,8 +131,9 @@ type Manager struct {
 	cancelBase context.CancelFunc
 	// starts are the goroutines starting or resuming agents; ends, those
 	// stopping and cleaning up finished ones. Stop waits for both. Each Add
-	// happens before Stop waits: starts under mu while not stopping, ends
-	// from the scheduler, a start or a runner, which Stop waits out first.
+	// happens before Stop waits: starts on the slotScheduler while not
+	// draining, ends from the scheduler, a start or a runner, which Stop
+	// waits out first.
 	starts sync.WaitGroup
 	ends   sync.WaitGroup
 
@@ -162,47 +146,55 @@ type Manager struct {
 	// stopErr.
 	stopped chan struct{}
 	stopErr error
-	// fenced is set, under mu, as the drain takes its final look at the
-	// runners: from then on adopt refuses (see adopt).
-	fenced bool
 	// exited is closed once everything Stop stopped has really gone (see
 	// Exited).
 	exited chan struct{}
 }
 
-// New makes a Manager; nothing runs until Start.
+// New makes a Manager; nothing runs until Start. Its slotScheduler runs
+// from Start until Stop has drained, or until a Start that fails.
 func New(opts *Options) (*Manager, error) {
 	if opts == nil || opts.Config == nil || opts.Paths == nil || opts.State == nil || opts.Tickets == nil ||
 		opts.CursorKey == "" || opts.Machine == "" ||
 		opts.Harnesses == nil || opts.Worktrees == nil || opts.Logger == nil || opts.Clock == nil || opts.Transcripts == nil {
 		return nil, errors.New("agents: New is missing a dependency")
 	}
+	return newManager(opts), nil
+}
+
+// newManager is New, unchecked: its slotScheduler runs until everything
+// Stop stopped has gone (see watchExit).
+func newManager(opts *Options) *Manager {
 	base, cancel := context.WithCancel(context.Background())
-	return &Manager{
-		opts:         opts,
-		states:       opts.State.Agents,
-		runners:      map[ident.AgentID]*runner{},
-		starting:     map[ident.TicketID]state.Pool{},
-		settledCh:    map[ident.TicketID]chan struct{}{},
-		recoverAfter: map[ident.TicketID]*runner{},
-		parked:       map[ident.AgentID]*parkedAgent{},
-		streams:      map[ident.AgentID]int{},
-		limits:       newLimits(),
-		guardTold:    map[string]time.Time{},
-		base:         base,
-		cancelBase:   cancel,
-		kick:         make(chan struct{}, 1),
-		stop:         make(chan struct{}),
-		done:         make(chan struct{}),
-		swept:        make(chan struct{}),
-		stopped:      make(chan struct{}),
-		exited:       make(chan struct{}),
-	}, nil
+	m := &Manager{
+		opts:       opts,
+		limits:     newLimits(),
+		base:       base,
+		cancelBase: cancel,
+		kick:       make(chan struct{}, 1),
+		stop:       make(chan struct{}),
+		done:       make(chan struct{}),
+		swept:      make(chan struct{}),
+		stopped:    make(chan struct{}),
+		exited:     make(chan struct{}),
+	}
+	if opts.State != nil {
+		m.states, m.queue = opts.State.Agents, opts.State.Queue
+	}
+	m.slots = newSlotScheduler(m)
+	return m
 }
 
 // Start resumes live agents, each on its own goroutine (a parked one stays
 // parked until it has work), and starts the scheduler.
-func (m *Manager) Start(ctx context.Context) error {
+func (m *Manager) Start(ctx context.Context) (err error) {
+	defer func() {
+		if err != nil {
+			// Nothing will Stop a component whose Start failed.
+			m.slots.close()
+		}
+	}()
+	m.slots.start()
 	if err := m.loadLimits(ctx); err != nil {
 		return err
 	}
@@ -228,9 +220,9 @@ func (m *Manager) Start(ctx context.Context) error {
 // more; Stop returns ctx's error, and names what didn't finish. A second
 // Stop waits for the first, within its own ctx, and returns its result.
 func (m *Manager) Stop(ctx context.Context) error {
-	m.mu.Lock()
-	if m.stopping {
-		m.mu.Unlock()
+	// Draining from here, so a turn that ends starts nothing new; adopt
+	// marks the runners that starts in flight bring.
+	if !m.slots.beginDrain() {
 		// Not nil while the first still drains: the daemon would close the
 		// databases under it.
 		if err := waitCtx(ctx, m.stopped); err != nil {
@@ -238,16 +230,14 @@ func (m *Manager) Stop(ctx context.Context) error {
 		}
 		return m.stopErr
 	}
-	m.stopping = true
-	// Marked now, so a turn that ends from here on starts nothing new;
-	// adopt marks the runners that starts in flight bring.
-	for _, r := range m.runners {
-		r.mu.Lock()
-		r.stopping = true
-		r.mu.Unlock()
-	}
-	m.mu.Unlock()
 	m.stopErr = m.drain(ctx)
+	if m.stopErr == nil {
+		// Everything has gone (the daemon goes on without waiting for
+		// Exited), so the pool with it: a tell through the socket, which
+		// outlives the agents, then finds no runner and writes nothing to a
+		// state.db being closed.
+		m.slots.close()
+	}
 	close(m.stopped)
 	return m.stopErr
 }
@@ -276,13 +266,7 @@ func (m *Manager) drain(ctx context.Context) error {
 	// Only now is the set of runners final: a start that was in flight has
 	// adopted its runner, or given up, and the fence keeps one still going
 	// past the grace from adopting one after this look.
-	m.mu.Lock()
-	m.fenced = true
-	runners := make([]*runner, 0, len(m.runners))
-	for _, r := range m.runners {
-		runners = append(runners, r)
-	}
-	m.mu.Unlock()
+	runners := m.slots.fence()
 	go m.watchExit(runners)
 	// Each shutdown is bounded (by ctx, then ForceStopGrace), so this is.
 	errs := make([]error, len(runners))
@@ -320,6 +304,10 @@ func (m *Manager) watchExit(runners []*runner) {
 		<-r.exited
 	}
 	m.ends.Wait()
+	// The slotScheduler last, and before Exited says so: a tell after the
+	// drain can still reach it (the socket outlives the agents) and write
+	// the slot queue, and the daemon closes state.db once Exited closes.
+	m.slots.close()
 	close(m.exited)
 }
 
@@ -357,94 +345,22 @@ func (m *Manager) startTimeout() time.Duration {
 }
 
 // goStart runs start on its own goroutine, holding a place for ticket's
-// agent in pool until it returns, with a context Stop cancels and
-// startTimeout bounds. When admit is set it first checks the pool has room
-// (see admits), and reports false, starting nothing, when it hasn't, or
-// when the manager is stopping.
+// agent in pool until it returns (see pool.goStart).
 func (m *Manager) goStart(ticket ident.TicketID, pool state.Pool, admit bool, start func(context.Context)) bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.goStartLocked(ticket, pool, admit, start)
+	return m.slots.goStart(ticket, pool, admit, start)
 }
 
-// goStartLocked is goStart, holding mu.
-func (m *Manager) goStartLocked(ticket ident.TicketID, pool state.Pool, admit bool, start func(context.Context)) bool {
-	if m.stopping {
-		return false
-	}
-	if _, busy := m.starting[ticket]; busy {
-		return false
-	}
-	if admit {
-		ok, victim := m.admitLocked(pool)
-		if !ok {
-			return false
-		}
-		if victim != nil {
-			// Parked first, on this start's goroutine, so the live
-			// processes never exceed max_live.
-			parked := m.parkLocked(victim)
-			if parked == nil {
-				return false // it stopped being parkable: the next pass looks again
-			}
-			then := start
-			start = func(ctx context.Context) {
-				// No room after all: the ticket is still eligible, and the
-				// next pass tries again.
-				if m.park(ctx, victim, parked) {
-					then(ctx)
-				}
-			}
-		}
-	}
-	m.holdStartLocked(ticket, pool)
-	m.starts.Go(func() {
-		defer m.settled(ticket)
-		ctx, cancel := context.WithTimeout(m.base, m.startTimeout())
-		defer cancel()
-		start(ctx)
-	})
-	return true
-}
-
-// holdStartLocked takes ticket's start place, in pool. Call it holding mu,
-// with the place free; settled gives it back.
-func (m *Manager) holdStartLocked(ticket ident.TicketID, pool state.Pool) {
-	m.starting[ticket] = pool
-	m.settledCh[ticket] = make(chan struct{})
-}
-
+// settled gives back ticket's start place, and has the scheduler look
+// again.
 func (m *Manager) settled(ticket ident.TicketID) {
-	m.mu.Lock()
-	delete(m.starting, ticket)
-	close(m.settledCh[ticket])
-	delete(m.settledCh, ticket)
-	if r, ok := m.recoverAfter[ticket]; ok {
-		delete(m.recoverAfter, ticket)
-		m.goStartLocked(ticket, r.pool, false, func(ctx context.Context) { m.recover(ctx, r.id) })
-	}
-	m.mu.Unlock()
+	m.slots.settled(ticket)
 	m.Kick()
 }
 
-// goRecover recovers r, whose harness died, on its own goroutine: now, or
-// once a start in flight for its ticket settles. A daemon stopping leaves
-// it to the next start.
-func (m *Manager) goRecover(r *runner) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.goStartLocked(r.ticket, r.pool, false, func(ctx context.Context) { m.recover(ctx, r.id) }) || m.stopping {
-		return
-	}
-	m.recoverAfter[r.ticket] = r
-}
+// goRecover recovers r, whose harness died (see slotScheduler.goRecover).
+func (m *Manager) goRecover(r *runner) { m.slots.goRecover(r) }
 
-func (m *Manager) isStarting(ticket ident.TicketID) bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	_, ok := m.starting[ticket]
-	return ok
-}
+func (m *Manager) isStarting(ticket ident.TicketID) bool { return m.slots.isStarting(ticket) }
 
 func waitCtx(ctx context.Context, done <-chan struct{}) error {
 	// Done first: with both ready, select picks at random.
@@ -478,20 +394,11 @@ func (m *Manager) Kick() {
 	}
 }
 
-func (m *Manager) runner(id ident.AgentID) (*runner, bool) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	r, ok := m.runners[id]
-	return r, ok
-}
+func (m *Manager) runner(id ident.AgentID) (*runner, bool) { return m.slots.runner(id) }
 
+// forget drops a gone agent, which mustn't hold its pool's queue.
 func (m *Manager) forget(id ident.AgentID) {
-	m.mu.Lock()
-	delete(m.runners, id)
-	delete(m.parked, id)
-	// A gone agent mustn't hold its pool's queue.
-	m.dequeueLocked(id)
-	m.mu.Unlock()
+	m.slots.forget(id)
 	m.Kick()
 }
 

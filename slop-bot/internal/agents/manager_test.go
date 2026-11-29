@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -321,9 +322,19 @@ func (w *recordingWorktrees) Cleanup(_ context.Context, ticket ident.TicketID, w
 // a remote backend might.
 type racingTickets struct {
 	tickets.TicketingSystem
-	mu     sync.Mutex
-	before func()
-	result chan error
+	mu sync.Mutex
+	// lists counts ticket listings (countLists); listing, when set, runs
+	// before each one.
+	lists   *atomic.Int32
+	listing func()
+	// claimsMade counts claims (claimElsewhereFirst); elsewhere is the
+	// machine the next claim loses to.
+	claimsMade      *atomic.Int32
+	elsewhere       ident.MachineID
+	elsewhereTicket ident.TicketID
+	lostClaim       chan struct{}
+	before          func()
+	result          chan error
 	// getErr and updateErr, when set, fail the reads and status updates of
 	// the tickets they name, with the error they return.
 	getErr, updateErr, commentErr map[ident.TicketID]error
@@ -413,10 +424,59 @@ func (r *racingTickets) refuseClaims(err error) <-chan ident.TicketID {
 	return r.claimed
 }
 
+// countLists counts every ticket listing from now on, running before
+// (when set) first.
+func (r *racingTickets) countLists(before func()) *atomic.Int32 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.lists, r.listing = &atomic.Int32{}, before
+	return r.lists
+}
+
+func (r *racingTickets) List(ctx context.Context, q *tickets.Query) (*tickets.TicketPage, error) {
+	r.mu.Lock()
+	n, before := r.lists, r.listing
+	r.mu.Unlock()
+	if n != nil {
+		n.Add(1)
+	}
+	if before != nil {
+		before()
+	}
+	return r.TicketingSystem.List(ctx, q)
+}
+
+// claimElsewhere makes the next claim of ticket lose to machine, as a
+// claim does when another machine took the ticket after this one read it:
+// the ticket is claimed by machine, and the claim refused, and lost is
+// closed. It counts every claim from now on.
+func (r *racingTickets) claimElsewhere(ticket ident.TicketID, machine ident.MachineID) (claims *atomic.Int32, lost <-chan struct{}) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.claimsMade = &atomic.Int32{}
+	r.elsewhere, r.elsewhereTicket, r.lostClaim = machine, ticket, make(chan struct{})
+	return r.claimsMade, r.lostClaim
+}
+
 func (r *racingTickets) Claim(ctx context.Context, by ident.Principal, id ident.TicketID, machine ident.MachineID) (*tickets.Ticket, error) {
 	r.mu.Lock()
 	err, claimed := r.claimErr, r.claimed
+	counter, elsewhere, lost := r.claimsMade, ident.MachineID(""), r.lostClaim
+	if r.elsewhere != "" && id == r.elsewhereTicket {
+		elsewhere, r.elsewhere = r.elsewhere, ""
+	}
 	r.mu.Unlock()
+	if counter != nil {
+		counter.Add(1)
+	}
+	if elsewhere != "" {
+		_, cerr := r.TicketingSystem.Claim(ctx, by, id, elsewhere)
+		close(lost)
+		if cerr != nil {
+			return nil, cerr
+		}
+		return nil, tickets.ErrClaimed
+	}
 	if err != nil {
 		claimed <- id
 		return nil, err

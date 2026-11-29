@@ -46,7 +46,7 @@ func TestAnAttachLandingDuringATurnsStartIsKept(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			m := bareManager(1)
+			m := bareManager(t, 1)
 			r := &runner{m: m, id: "a1", ticket: "1", st: tc.from}
 			m.opts.Tickets = &landingTickets{during: func() {
 				r.mu.Lock()
@@ -61,23 +61,30 @@ func TestAnAttachLandingDuringATurnsStartIsKept(t *testing.T) {
 	}
 }
 
+// openState is a real state.db of the test's own.
+func openState(t *testing.T, clk clock.Clock) *state.State {
+	t.Helper()
+	st, err := state.Open(context.Background(), &state.Options{Path: filepath.Join(t.TempDir(), "state.db"), Logger: slog.New(slog.DiscardHandler), Clock: clk})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = st.Close() })
+	return st
+}
+
 // storedRunner is a runner of a bare manager over a real state.db holding
 // its agent, for the moves that read the store before they are made.
 func storedRunner(t *testing.T) *runner {
 	t.Helper()
 	ctx := context.Background()
 	clk := clock.NewFake(time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC))
-	st, err := state.Open(ctx, &state.Options{Path: filepath.Join(t.TempDir(), "state.db"), Logger: slog.New(slog.DiscardHandler), Clock: clk})
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = st.Close() })
-	_, err = st.Agents.Create(ctx, &state.NewAgent{
+	st := openState(t, clk)
+	_, err := st.Agents.Create(ctx, &state.NewAgent{
 		ID: "a1", Ticket: "1", Harness: "claude-code", Driver: "test", Pool: state.PoolNormal,
 		State: state.StateWorking, Reason: "test", TokenHash: control.HashToken("token"),
 	})
 	require.NoError(t, err)
-	m := bareManager(1)
+	m := bareManager(t, 1)
 	m.opts.State, m.opts.Clock, m.opts.Logger = st, clk, slog.New(slog.DiscardHandler)
-	m.states = st.Agents
+	m.states, m.queue = st.Agents, st.Queue
 	m.opts.Config.Agents.Nudges = 3
 	m.kick = make(chan struct{}, 1)
 	return &runner{m: m, id: "a1", ticket: "1", st: state.StateWorking}
@@ -150,7 +157,7 @@ func TestTheExitOfARunnerLetGoOfIsLeftAlone(t *testing.T) {
 	r := storedRunner(t)
 	r.conv = undeliveredConv{}
 	replacement := &runner{m: r.m, id: r.id, ticket: r.ticket}
-	r.m.runners[r.id] = replacement
+	r.m.slots.do(func(p *pool) { p.runners[r.id] = replacement })
 
 	r.exitedWith(context.Background(), &harness.Event{Kind: harness.Exited, ExitCode: 1})
 

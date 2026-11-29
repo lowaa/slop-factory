@@ -339,9 +339,7 @@ func (m *Manager) adopt(ctx context.Context, a *adoption) (*runner, error) {
 	}
 	r := &runner{m: m, id: id, ticket: a.ticket, harness: a.harness, pool: a.pool, conv: conv, caps: a.caps, st: a.st,
 		since: since, decl: a.decl, summary: a.summary, holdsSlot: a.holdsSlot, exited: make(chan struct{})}
-	m.mu.Lock()
-	if m.fenced {
-		m.mu.Unlock()
+	if !m.slots.adopt(r) {
 		if err := stopLate(conv); err != nil {
 			m.opts.Logger.Error("agents: a start outlived the drain, and its conversation wouldn't stop", "agent", id, "err", err)
 			// The record it keeps says which conversation runs, so the next
@@ -356,9 +354,6 @@ func (m *Manager) adopt(ctx context.Context, a *adoption) (*runner, error) {
 		m.opts.Logger.Warn("agents: a start outlived the drain; its conversation was stopped", "agent", id)
 		return nil, errFenced
 	}
-	r.stopping = m.stopping
-	m.runners[id] = r
-	m.mu.Unlock()
 	if err := m.opts.State.Agents.SetConversation(ctx, id, conv.Ref().ID, a.dir); err != nil {
 		m.opts.Logger.Warn("agents: recording the conversation id", "agent", id, "err", err)
 	}
@@ -588,9 +583,8 @@ func (m *Manager) adoptAttached(ctx context.Context, a *state.Agent) {
 	r := &runner{m: m, id: a.ID, ticket: a.Ticket, harness: a.Harness, pool: a.Pool, st: state.StateAttached,
 		decl: declared(a.Declared), summary: a.DeclaredSummary, exited: make(chan struct{})}
 	close(r.exited)
-	m.mu.Lock()
-	m.runners[a.ID] = r
-	m.mu.Unlock()
+	// Start runs before any Stop, so the fence is never up here.
+	m.slots.adopt(r)
 }
 
 // resume restarts a's conversation by id. A waiting agent stays waiting;

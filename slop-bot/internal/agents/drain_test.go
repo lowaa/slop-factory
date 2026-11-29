@@ -419,3 +419,20 @@ func TestAHandBackDuringTheDrainIsLeftForTheNextStart(t *testing.T) {
 	assert.Equal(t, agents.Finished, out)
 	f.await(agents.EventFinished, of(a.ID))
 }
+
+// A clean Stop leaves the slotScheduler stopped as it returns: the daemon
+// goes on to close state.db without waiting for Exited, and a tell through
+// the socket, which outlives the agents, must find nothing to write. (Its
+// closing from watchExit instead, a moment later, is a race this pins the
+// contract against but can't catch every time.)
+func TestACleanStopEndsTheSlotScheduler(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "")
+	_, a := f.waitingAgent("t", nil)
+	require.NoError(t, f.mgr.Stop(f.ctx()))
+
+	assert.True(t, f.mgr.SlotSchedulerStopped())
+	_, err := f.mgr.Tell(f.ctx(), ident.UserPrincipal(), string(a.Agent), "after the stop", false)
+	require.NoError(t, err, "queued in the inbox, for the next start")
+	assert.Empty(t, f.queuedTickets(state.PoolNormal), "no slot queue write")
+}

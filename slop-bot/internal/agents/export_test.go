@@ -111,16 +111,25 @@ func (m *Manager) RecoverWhenStartSettles(id ident.AgentID, ticket ident.TicketI
 // alongside its Wait.
 func (m *Manager) WaitStarts() {
 	for {
-		m.mu.Lock()
 		var settled chan struct{}
-		for _, ch := range m.settledCh {
-			settled = ch
-			break
-		}
-		m.mu.Unlock()
+		m.slots.do(func(p *pool) {
+			for _, place := range p.starting {
+				settled = place.settled
+				break
+			}
+		})
 		if settled == nil {
 			return
 		}
 		<-settled
 	}
 }
+
+// SlotSchedulerStopped reports whether the slotScheduler refuses requests.
+func (m *Manager) SlotSchedulerStopped() bool { return !m.slots.do(func(*pool) {}) }
+
+// Evaluate runs one scheduler pass now, on the caller's goroutine.
+func (m *Manager) Evaluate(ctx context.Context) { m.evaluate(ctx) }
+
+// KicksPending is how many kicks wait for the scheduler: at most one.
+func (m *Manager) KicksPending() int { return len(m.kick) }

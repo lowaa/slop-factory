@@ -3,6 +3,8 @@ package agents
 import (
 	"context"
 	"fmt"
+	"log/slog"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -10,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/lowaa/slop-factory/go-clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
@@ -21,13 +24,11 @@ import (
 // directly: the choices are made before anything touches a store or a
 // process, so none is wanted.
 
-func bareManager(maxLive int) *Manager {
-	return &Manager{
-		opts:     &Options{Config: &config.Config{Concurrency: config.Concurrency{MaxLive: maxLive}}},
-		runners:  map[ident.AgentID]*runner{},
-		starting: map[ident.TicketID]state.Pool{},
-		streams:  map[ident.AgentID]int{},
-	}
+func bareManager(t *testing.T, maxLive int) *Manager {
+	m := newManager(&Options{Config: &config.Config{Concurrency: config.Concurrency{MaxLive: maxLive}}, Clock: clock.Real{}})
+	m.slots.start() // as Start does
+	t.Cleanup(m.slots.close)
+	return m
 }
 
 // idleConv is a conversation that exists, which is all parking asks of it.
@@ -39,7 +40,7 @@ func idleRunner(id ident.AgentID, since time.Time) *runner {
 
 func TestOnlyPreparingAndOpenTicketsWantAnAgent(t *testing.T) {
 	t.Parallel()
-	m := bareManager(1)
+	m := bareManager(t, 1)
 	for _, st := range []tickets.Status{tickets.StatusInProgress, tickets.StatusDone, tickets.StatusCancelled, tickets.StatusDiscussion, tickets.StatusMisconfigured} {
 		assert.False(t, m.wantsAgent(context.Background(), &tickets.Ticket{ID: "1", Status: st}), "%s", st)
 	}
@@ -49,7 +50,7 @@ func TestOnlyPreparingAndOpenTicketsWantAnAgent(t *testing.T) {
 // machine's own, or none, doesn't.
 func TestATicketClaimedElsewhereIsntWorkableHere(t *testing.T) {
 	t.Parallel()
-	m := bareManager(1)
+	m := bareManager(t, 1)
 	m.opts.Machine = "here"
 	open := func(by ident.MachineID) *tickets.Ticket {
 		return &tickets.Ticket{ID: "1", Status: tickets.StatusOpen, ClaimedBy: by}
@@ -90,31 +91,38 @@ func TestTheSchedulerDrainsAndDedupesTheFeed(t *testing.T) {
 
 func TestAStartForATicketThatAlreadyHasItsRunnerTakesNoSecondPlace(t *testing.T) {
 	t.Parallel()
-	m := bareManager(2)
+	m := bareManager(t, 2)
 	r := idleRunner("a", time.Time{})
 	r.st = state.StateWorking // not parkable: a miscount would find no room
-	m.runners[r.id] = r
-	m.starting[r.ticket] = state.PoolNormal
+	var ok, has, hasOther bool
+	var victim *runner
+	m.slots.do(func(p *pool) {
+		p.runners[r.id] = r
+		p.holdStart(r.ticket, state.PoolNormal)
 
-	ok, victim := m.roomLocked("")
+		ok, victim = p.room("")
+		has, hasOther = p.hasRunner(r.ticket), p.hasRunner("other")
+	})
 
 	assert.True(t, ok, "the one process is counted once, so the second place is free")
 	assert.Nil(t, victim)
-	assert.True(t, m.hasRunnerLocked(r.ticket))
-	assert.False(t, m.hasRunnerLocked("other"))
+	assert.True(t, has)
+	assert.False(t, hasOther)
 }
 
 func TestAnIdleTieGoesToTheLowerAgentId(t *testing.T) {
 	t.Parallel()
-	m := bareManager(1)
+	m := bareManager(t, 1)
 	since := time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC)
 	// Enough of them that map order alone would pick the wrong one.
-	for i := 9; i >= 0; i-- {
-		r := idleRunner(ident.AgentID(fmt.Sprintf("agent-%d", i)), since)
-		m.runners[r.id] = r
-	}
-
-	victim := m.victimLocked("")
+	var victim *runner
+	m.slots.do(func(p *pool) {
+		for i := 9; i >= 0; i-- {
+			r := idleRunner(ident.AgentID(fmt.Sprintf("agent-%d", i)), since)
+			p.runners[r.id] = r
+		}
+		victim = p.victim("")
+	})
 
 	require.NotNil(t, victim)
 	assert.Equal(t, ident.AgentID("agent-0"), victim.id)
@@ -122,14 +130,14 @@ func TestAnIdleTieGoesToTheLowerAgentId(t *testing.T) {
 
 func TestNothingStartsOnceTheManagerIsStopping(t *testing.T) {
 	t.Parallel()
-	m := bareManager(1)
-	m.stopping = true
+	m := bareManager(t, 1)
+	require.True(t, m.slots.beginDrain())
 	var ran atomic.Bool
 
 	started := m.goStart("1", state.PoolNormal, false, func(context.Context) { ran.Store(true) })
 
 	assert.False(t, started)
-	assert.Empty(t, m.starting, "no place was taken")
+	assert.False(t, m.isStarting("1"), "no place was taken")
 	m.starts.Wait()
 	assert.False(t, ran.Load())
 }
@@ -158,4 +166,126 @@ func TestStoppingAnAlreadyExitedLastingSessionLetsGoOfNothing(t *testing.T) {
 
 	assert.Zero(t, conv.closed.Load())
 	assert.True(t, r.stopping)
+}
+
+// Two idle agents asking for the one slot at once: one takes it, the other
+// joins the queue, whichever comes first.
+func TestTwoTakersOfTheLastSlotGetOneBetweenThem(t *testing.T) {
+	t.Parallel()
+	m := bareManager(t, 4)
+	m.opts.Config.Concurrency.MaxActive = 1
+	m.opts.State = openState(t, clock.Real{})
+	m.queue = m.opts.State.Queue
+	m.opts.Logger = slog.New(slog.DiscardHandler)
+	a, b := idleRunner("a", time.Time{}), idleRunner("b", time.Time{})
+	m.slots.do(func(p *pool) { p.runners[a.id], p.runners[b.id] = a, b })
+
+	took := make(chan bool, 2)
+	for _, r := range []*runner{a, b} {
+		go func() { took <- m.takeSlot(r) }()
+	}
+	first, second := <-took, <-took
+
+	assert.NotEqual(t, first, second, "exactly one took it")
+	assert.Len(t, m.slots.waiting(), 1, "the other waits in the queue")
+}
+
+// Once the slotScheduler has ended (everything Stop stopped has gone), a
+// request is refused at once rather than waiting on a loop that is gone.
+func TestARequestAfterTheSlotSchedulerEndsIsRefused(t *testing.T) {
+	t.Parallel()
+	m := bareManager(t, 1)
+	m.slots.close()
+
+	assert.False(t, m.slots.do(func(*pool) { t.Error("ran after the loop ended") }))
+	_, ok := m.runner("a")
+	assert.False(t, ok)
+	assert.True(t, m.slots.draining(), "nothing starts")
+	assert.False(t, m.slots.beginDrain(), "a second Stop waits for the first")
+}
+
+// A Start that fails ends the slotScheduler: nothing will Stop the Manager.
+func TestAFailedStartEndsTheSlotScheduler(t *testing.T) {
+	t.Parallel()
+	m := bareManager(t, 1)
+	st := openState(t, clock.Real{})
+	require.NoError(t, st.Close())
+	m.opts.State = st
+
+	require.Error(t, m.Start(context.Background()))
+
+	assert.False(t, m.slots.do(func(*pool) {}), "the loop has ended")
+}
+
+// A Manager made but never started (an earlier component failed to start)
+// runs no slotScheduler goroutine, even when asked something before Start
+// (the status route can come first), and closing it refuses requests.
+func TestAnUnstartedManagerRunsNoSlotScheduler(t *testing.T) {
+	t.Parallel()
+	m := newManager(&Options{Config: &config.Config{}})
+	assert.Empty(t, m.PoolUsage()[0].Active, "asked before Start")
+	assert.False(t, m.slots.started)
+
+	m.slots.close()
+	assert.False(t, m.slots.do(func(*pool) { t.Error("ran after close") }))
+	assert.False(t, m.slots.started)
+}
+
+// heldQueue holds the first slot queue write until release is closed.
+type heldQueue struct {
+	slotQueueStore
+	once             sync.Once
+	entered, release chan struct{}
+}
+
+func (h *heldQueue) PushFront(ctx context.Context, pl state.Pool, ticket ident.TicketID) error {
+	h.once.Do(func() {
+		close(h.entered)
+		<-h.release
+	})
+	return h.slotQueueStore.PushFront(ctx, pl, ticket)
+}
+
+// A slot queue write that state.db is slow to take holds up only the
+// request that made it: the slotScheduler goes on serving the rest.
+func TestASlowQueueWriteHoldsUpNoOtherRequest(t *testing.T) {
+	t.Parallel()
+	m := bareManager(t, 4)
+	m.opts.Config.Concurrency.MaxActive = 1
+	m.opts.State = openState(t, clock.Real{})
+	m.opts.Logger = slog.New(slog.DiscardHandler)
+	held := &heldQueue{slotQueueStore: m.opts.State.Queue, entered: make(chan struct{}), release: make(chan struct{})}
+	m.queue = held
+	busy, waiting := idleRunner("busy", time.Time{}), idleRunner("waiting", time.Time{})
+	busy.inTurn = true
+	m.slots.do(func(p *pool) { p.runners[busy.id], p.runners[waiting.id] = busy, waiting })
+
+	took := make(chan bool, 1)
+	go func() { took <- m.takeSlot(waiting) }()
+	<-held.entered
+
+	assert.Equal(t, []ident.AgentID{"waiting"}, m.slots.waiting(), "served while the write is held")
+	close(held.release)
+	assert.False(t, <-took)
+}
+
+// A queue write state.db won't take holds the flush on close no longer
+// than flushGrace: a contended store can't hold the drain up for ever.
+func TestTheQueueWritersFlushIsBounded(t *testing.T) {
+	t.Parallel()
+	clk := clock.NewFake(time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC))
+	w := newQueueWriter(clk)
+	entered := make(chan struct{})
+	written := w.add(func(ctx context.Context) {
+		close(entered)
+		<-ctx.Done()
+	})
+	<-entered
+
+	closed := make(chan struct{})
+	go func() { w.close(); close(closed) }()
+	clk.BlockUntil(2) // the write's own deadline, and close's grace
+	clk.Advance(flushGrace)
+	<-closed
+	<-written
 }
