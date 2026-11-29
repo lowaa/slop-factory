@@ -34,3 +34,5 @@
 # The open-redirect cases router's safe_redirect_path.test.ts shares with
 # go-server-kit's LocalRedirect tests (a copy: testdata/go-server-kit).
 !testdata/go-server-kit/auth/login/testdata/local_redirect_cases.json
+# The legal tables privacy's legal_table_fixtures.test.ts holds its fixtures to.
+!testdata/go-server-kit/privacy/inventory/testdata

@@ -7,9 +7,9 @@ require (
 	github.com/golang-jwt/jwt/v5 v5.3.1
 	github.com/google/uuid v1.6.0
 	github.com/jackc/pgx/v5 v5.13.0
-	github.com/lowaa/go-server-kit v0.1.0
+	github.com/lowaa/go-server-kit v0.2.0
 	github.com/lowaa/slop-factory/artifact-store v0.0.0-20261118121736-c1a6832892a8
-	github.com/lowaa/slop-factory/slop-review/report v0.0.0-20261118121736-c1a6832892a8
+	github.com/lowaa/slop-factory/slop-review/report v0.0.0-20261129120323-587a02223a0a
 	github.com/moby/moby/api v1.57.0
 	github.com/moby/moby/client v0.6.3
 	github.com/modelcontextprotocol/go-sdk v1.8.0
@@ -77,7 +77,6 @@ require (
 	github.com/jackc/puddle/v2 v2.2.3 // indirect
 	github.com/klauspost/compress v1.20.4 // indirect
 	github.com/kylelemons/godebug v1.1.0 // indirect
-	github.com/lowaa/slop-factory/go-llm-usage v0.0.0-20261118121736-c1a6832892a8 // indirect
 	github.com/lufia/plan9stats v0.0.0-20260330125221-c963978e514e // indirect
 	github.com/magiconair/properties v1.18.12 // indirect
 	github.com/mfridman/interpolate v0.2.0 // indirect

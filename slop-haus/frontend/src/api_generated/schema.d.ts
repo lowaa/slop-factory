@@ -8464,7 +8464,7 @@ export interface components {
             unpriced_tickets: number;
         };
         /** @enum {string} */
-        UsageHarness: "claude" | "pi" | "codex" | "slop-review" | "self-review";
+        UsageHarness: "claude" | "pi" | "codex" | "review" | "slop-review" | "self-review";
         UsageModelBody: {
             billing_mode: string;
             /** Format: int64 */

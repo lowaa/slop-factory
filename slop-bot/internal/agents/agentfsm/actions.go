@@ -86,8 +86,8 @@ func takeCall(c *agentCtx, slot *CallID) CallID {
 
 func record(o out, t api.EventType) { o.Emit(Record{Type: t}) }
 
-// note adds detail, if there is any, to the reason state.db records. Only
-// the Activity region's actions note: MoveOf reads the notes as its move's.
+// note adds detail, if there is any, to the reason state.db records, when
+// the action is the Activity region's: MoveOf takes only its notes.
 func note(o out, detail string) {
 	if detail != "" {
 		o.Note(detail)

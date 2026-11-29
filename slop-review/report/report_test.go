@@ -358,7 +358,7 @@ func TestSessionUsage_IsARecordInGoLLMUsageTerms(t *testing.T) {
 	require.NotNil(t, u)
 	assert.Equal(t, "openrouter", u.Provider, "a session naming no provider ran on the run's")
 	assert.Equal(t, "openai/gpt-5.6-luna", u.Model)
-	assert.Equal(t, llmusage.HarnessSlopReview, u.Harness)
+	assert.Equal(t, llmusage.HarnessReview, u.Harness)
 	assert.Equal(t, llmusage.BillingMetered, u.BillingMode)
 	assert.Equal(t, int64(4), u.Requests)
 	assert.Equal(t, int64(1000), u.InputTokens)

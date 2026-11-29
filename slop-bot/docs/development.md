@@ -63,6 +63,14 @@ separate jobs, `tier2.sh` in its own workflow, and an advisory macOS job;
 `dev-tools/lint/lint.sh --changed` from the repo root, then `test.sh`,
 `scan.sh` and `quality.sh`.
 
+The agent machine's exhaustive exploration (`internal/agents/agentfsm`'s
+`explore_test.go`: every event in every reachable configuration, checked
+against the invariants) takes about a minute under `-race`, so it is opt-in
+(`SLOP_BOT_EXPLORE=1`): `test.sh` and `quality.sh` skip it, the
+`slop-bot-explore` CI job runs it on every slop-bot change, and the mutation
+run turns it on (`mutation_baseline/env`). Run it after changing the machine's definition:
+`SLOP_BOT_EXPLORE=1 ./test.sh -count=1 ./internal/agents/agentfsm`.
+
 | Script | What it runs |
 | --- | --- |
 | `test.sh [go test args]` | the linters and the deadcode check (`dev-tools/lint/go.sh`), `gofmt -l`, `go vet`, then `go test -race ./...`. Arguments replace `./...`, so `./test.sh -run TestScheduler ./internal/agents` filters. |

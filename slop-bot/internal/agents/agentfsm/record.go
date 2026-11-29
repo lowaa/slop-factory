@@ -47,8 +47,8 @@ type Move struct {
 var givenUp = map[string]bool{nameGivenUp: true, nameNotResumed: true}
 
 // MoveOf is what c records. Only the Activity region's transition names the
-// reason: the other regions' would count one move several times. Only its
-// actions Note, so the notes are that move's detail. ok is false for a
+// reason: the other regions' would count one move several times, and only
+// notes from its region are that move's detail. ok is false for a
 // commit with no Activity leaf, which no configuration of the definition
 // has; Start's has no From, and records the leaf it starts in.
 func MoveOf(def *Definition, c *Commit) (mv *Move, ok bool) {
@@ -70,12 +70,18 @@ func MoveOf(def *Definition, c *Commit) (mv *Move, ok bool) {
 			mv.Reason, mv.GivenUp = tk.Name, givenUp[tk.Name]
 		}
 	}
+	var details []string
+	for _, n := range c.Notes {
+		if n.Region == Activity {
+			details = append(details, n.Text)
+		}
+	}
 	switch {
-	case mv.Reason == "" || len(c.Notes) == 0:
+	case mv.Reason == "" || len(details) == 0:
 	case notedOnly[mv.Reason]:
-		mv.Reason = strings.Join(c.Notes, ", ")
+		mv.Reason = strings.Join(details, ", ")
 	default:
-		mv.Reason += ": " + strings.Join(c.Notes, ", ")
+		mv.Reason += ": " + strings.Join(details, ", ")
 	}
 	return mv, true
 }

@@ -422,6 +422,8 @@ func TestAttachRefusals(t *testing.T) {
 			return r
 		}, plan: PlanHandOver, err: ErrStopping},
 		"parked": {setup: parkedRun, plan: PlanHandOver, err: ErrParked},
+		"finishing": {setup: func(t testing.TB) *harnessRun { return restored(t, withConv(newCtx()), Idle, Finishing) },
+			plan: PlanHandOver, err: ErrFinishing},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
