@@ -174,7 +174,7 @@ func (m *Manager) takeOver(ctx context.Context, r *runner, a *state.Agent, plan 
 			m.abandonAttach(ctx, r, "the attach failed: "+err.Error())
 			return nil, err
 		}
-		att.Command = withEnv(plan.Command, m.opts.Credentials.Env(), token)
+		att.Command = withEnv(plan.Command, api.AgentTokenEnv, token)
 	}
 	r.setState(ctx, state.StateAttached, "attached by "+req.Holder)
 	r.setAttaching(false)

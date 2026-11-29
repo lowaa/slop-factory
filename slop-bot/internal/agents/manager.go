@@ -81,13 +81,12 @@ type Options struct {
 
 // Credentials issues agents' tokens. state.db keeps only a token's hash, so
 // a resumed or attached agent is issued a new one. The hash must be what the
-// socket's auth looks a token up by, and Env the variable an agent's
-// `slop-bot` calls read it from: control.AgentTokens is both.
+// socket's auth looks a token up by (control.AgentTokens). The token reaches
+// the agent's harness under api.AgentTokenEnv, which the CLI reads: the
+// variable is the wire's, not the issuer's, to choose.
 type Credentials interface {
 	// Issue is a new token and the hash state.db keeps of it.
 	Issue() (token, hash string, err error)
-	// Env is the environment variable an agent's harness finds its token in.
-	Env() string
 }
 
 // agentStates is where an agent's state moves are recorded (state.Agents).

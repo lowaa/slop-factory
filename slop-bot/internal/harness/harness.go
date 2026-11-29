@@ -91,7 +91,7 @@ type Features struct {
 	// if it didn't. known is the conversation id the caller has on record
 	// for agent ("" for none): what the session is taken to be when it has
 	// lost its own record of it. A harness with Adopt has Lasting
-	// conversations: at shutdown the daemon lets go of them instead of
+	// conversations and declares Capabilities.OutlivesDaemon: at shutdown the daemon lets go of them instead of
 	// stopping them, and after a restart takes each back instead of
 	// resuming it, so a turn in flight carries on rather than being cut
 	// short.

@@ -8,20 +8,20 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 )
 
 // fixedHash is its token's hash, in state.db's shape.
 const fixedHash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 
-// fixedCredentials issues one token, under its own variable.
+// fixedCredentials issues one token.
 type fixedCredentials struct{}
 
 func (fixedCredentials) Issue() (token, hash string, err error) { return "tok-1", fixedHash, nil }
-func (fixedCredentials) Env() string                            { return "TEST_AGENT_TOKEN" }
 
 // An agent's token comes from the injected Credentials: its harness gets it
-// under their variable, and state.db keeps their hash of it.
+// under the variable the CLI reads, and state.db keeps their hash of it.
 func TestAnAgentsTokenComesFromTheInjectedCredentials(t *testing.T) {
 	t.Parallel()
 	f := newFixtureWith(t, "", nil, fixedCredentials{})
@@ -35,7 +35,7 @@ func TestAnAgentsTokenComesFromTheInjectedCredentials(t *testing.T) {
 	tk := f.file("t", nil)
 	f.user(f.session())
 
-	assert.Equal(t, "tok-1", (<-env)["TEST_AGENT_TOKEN"])
+	assert.Equal(t, "tok-1", (<-env)[api.AgentTokenEnv])
 	id, err := f.state.Agents.AgentForTokenHash(context.Background(), fixedHash)
 	require.NoError(t, err)
 	assert.Equal(t, f.agentFor(tk.ID).ID, id.Agent)

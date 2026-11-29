@@ -7,6 +7,11 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/transcript"
 )
 
+// AgentTokenEnv is the environment variable an agent's token reaches its
+// harness in, and from there every `slop-bot` call the agent makes: the
+// daemon sets it, the CLI reads it.
+const AgentTokenEnv = "SLOP_BOT_AGENT_TOKEN" // #nosec G101 -- the variable's name, not a credential
+
 // HarnessLimit is one of a harness's plan windows in GET /v1/status.
 type HarnessLimit struct {
 	Harness string `json:"harness"`

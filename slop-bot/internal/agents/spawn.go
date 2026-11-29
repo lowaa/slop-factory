@@ -432,7 +432,7 @@ func (m *Manager) workspace(args *workspaceArgs) (*harness.Workspace, error) {
 	}
 	ws := &harness.Workspace{
 		Agent: id, Ticket: t.ID, Dir: dir, Model: spec.Model, Effort: spec.Effort,
-		Env: map[string]string{m.opts.Credentials.Env(): token},
+		Env: map[string]string{api.AgentTokenEnv: token},
 	}
 	if hc := m.opts.Config.Harnesses[spec.Harness]; hc != nil {
 		ws.Permissive = *hc.Permissive
