@@ -14,7 +14,6 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/lowaa/slop-factory/go-clock"
@@ -115,12 +114,6 @@ type Manager struct {
 	// startBusy, set by tests, runs when a start on the caller's goroutine
 	// (claimStart) finds its ticket's place taken.
 	startBusy func(ident.TicketID)
-	// rewritten, set by tests, runs when a state record that had failed is
-	// written again.
-	rewritten atomic.Pointer[func(ident.AgentID)]
-	// rewriteWaiting, set by tests, runs when a record's rewrite off the
-	// actor has armed its wait.
-	rewriteWaiting atomic.Pointer[func(ident.AgentID)]
 
 	limits *limits
 	// wake fires when the earliest held harness's window resets, at

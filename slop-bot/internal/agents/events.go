@@ -28,8 +28,6 @@ const (
 	// evRedeliverDue is a delivery held for a person in the session, due
 	// to be tried again.
 	evRedeliverDue
-	// evRewriteDue is a state record that failed, due to be written again.
-	evRewriteDue
 
 	// Posted to the mailbox.
 
@@ -48,8 +46,6 @@ const (
 	evRejoin
 	// evReposAdded is repos added to the agent's ticket (ticket).
 	evReposAdded
-	// evRecordFailed is a state record that couldn't be written.
-	evRecordFailed
 )
 
 // agentEvent is one trigger for the actor: its kind, and what that kind
@@ -119,14 +115,6 @@ func init() {
 			r.redeliverHeld(ctx)
 			return agentResult{}
 		},
-		evRewriteDue: func(r *runner, ctx context.Context, _ *agentEvent) agentResult {
-			if r.flushRecord(ctx) {
-				r.rewriteBackoff = 0
-			} else {
-				r.armRewrite()
-			}
-			return agentResult{}
-		},
 		evDeliver: func(r *runner, ctx context.Context, _ *agentEvent) agentResult {
 			r.deliverAsked.Store(false)
 			return agentResult{handled: r.m.deliverPending(ctx, r)}
@@ -151,10 +139,6 @@ func init() {
 		},
 		evReposAdded: func(r *runner, ctx context.Context, ev *agentEvent) agentResult {
 			r.m.syncWorktrees(ctx, r, ev.ticket)
-			return agentResult{}
-		},
-		evRecordFailed: func(r *runner, _ context.Context, _ *agentEvent) agentResult {
-			r.armRewrite()
 			return agentResult{}
 		},
 	}

@@ -161,8 +161,7 @@ mustn't be held up by one agent's typing or git). Slow stops (an attach, a
 park, an end, the drain) run off the actor, which takes events meanwhile.
 A runner's life (live, attaching, finishing, parking, draining, ending) and
 its turn are phases moved by tables (`phase.go`), beside its agent state
-(`transitions.go`). A state record that fails is written again by the
-actor, with backoff, and once more by the drain.
+(`transitions.go`).
 
 Lock order, where locks remain: `syncMu` (one sync at a time), then a
 runner's `moveMu` (one state move at a time), then its `mu`, a leaf. The

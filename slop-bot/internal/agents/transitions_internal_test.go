@@ -129,22 +129,3 @@ func TestAForbiddenMoveIsRefused(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, state.StateWorking, rec.State, "nothing recorded")
 }
-
-// An old runner's failed record, written again after a newer runner has
-// moved the agent on (a recovery, a hand-back), doesn't put the agent back:
-// it is written only over the state this runner last recorded.
-func TestAnOldRunnersRewriteDoesntUndoANewerOnesMove(t *testing.T) {
-	t.Parallel()
-	r := storedRunner(t)
-	ctx := context.Background()
-	r.st, r.dirty, r.recorded = state.StateExited, true, state.StateWorking
-	_, err := r.m.opts.State.Agents.SetState(ctx, &state.Transition{Agent: r.id, To: state.StateIdle, Reason: "the newer runner"})
-	require.NoError(t, err)
-
-	assert.True(t, r.flushRecord(ctx), "nothing left to write")
-
-	rec, err := r.m.opts.State.Agents.Get(ctx, r.id)
-	require.NoError(t, err)
-	assert.Equal(t, state.StateIdle, rec.State)
-	assert.False(t, r.isDirty())
-}

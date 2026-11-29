@@ -125,16 +125,8 @@ func (m *Manager) WaitStarts() {
 	}
 }
 
-// OnRecordRewritten makes f run whenever a state record that failed is
-// written again.
-func (m *Manager) OnRecordRewritten(f func(ident.AgentID)) { m.rewritten.Store(&f) }
-
 // SlotSchedulerStopped reports whether the slotScheduler refuses requests.
 func (m *Manager) SlotSchedulerStopped() bool { return !m.slots.do(func(*pool) {}) }
-
-// OnRewriteWaiting makes f run whenever a failed record's rewrite, off its
-// stopped actor, has armed its backoff.
-func (m *Manager) OnRewriteWaiting(f func(ident.AgentID)) { m.rewriteWaiting.Store(&f) }
 
 // Evaluate runs one scheduler pass now, on the caller's goroutine.
 func (m *Manager) Evaluate(ctx context.Context) { m.evaluate(ctx) }

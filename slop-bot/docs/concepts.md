@@ -59,8 +59,7 @@ The moves between them are a table (`internal/agents/transitions.go`):
 `done`) never moves again. Each move is written to `state.db` before the
 daemon acts on it, one at a time per agent, so the history is in the order
 the agent moved. A write that fails is logged and the move still made, so
-the history can miss it; the record is written again, with backoff, until
-it goes, and once more as the daemon stops.
+the history can miss it; the agent's next move puts the record right.
 
 What an agent is waiting on is read from where it is recorded, not only
 from this turn's declaration: open asks mean `waiting_user`, a ticket in
