@@ -12,7 +12,7 @@ require (
 	github.com/charmbracelet/x/exp/teatest/v2 v2.0.0-20261126095604-0c8f306be07e
 	github.com/creack/pty v1.1.24
 	github.com/google/uuid v1.6.0
-	github.com/lowaa/go-fsm v0.3.0
+	github.com/lowaa/go-fsm v0.4.0
 	github.com/lowaa/go-server-kit v0.1.0
 	github.com/lowaa/slop-factory/ticketing v0.0.0-20261128231801-1925de74f6e0
 	github.com/mattn/go-runewidth v0.0.31

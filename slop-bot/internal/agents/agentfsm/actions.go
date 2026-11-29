@@ -107,8 +107,16 @@ func endAttach(c *agentCtx) {
 	c.NoResume, c.AttachAbandoned, c.HandingOver = false, false, false
 }
 
-// releaseLease lets holder's lease go. A hand-back the machine raised for
-// itself (an attach given up, or failed) has no lease to let go.
+// leaseOf is whose lease a hand-back lets go: none for one the machine
+// raised for itself.
+func leaseOf(ev HandBack) string {
+	if ev.Raised {
+		return ""
+	}
+	return ev.Holder
+}
+
+// releaseLease lets holder's lease go, if there is one to name.
 func releaseLease(c *agentCtx, o out, holder string) {
 	c.Lease = false
 	if holder != "" {
@@ -117,8 +125,9 @@ func releaseLease(c *agentCtx, o out, holder string) {
 }
 
 // leaf names an Activity leaf's entry and exit, which keep Since: it moves
-// only when the leaf does, as setStateIf's did, not on a move back to the
-// same leaf. Every Activity move kicks the scheduler.
+// only when the leaf does, not on a return to the same leaf, so the
+// scheduler's park order goes by how long the agent has waited in it. Every
+// Activity move kicks the scheduler.
 type leaf struct{ s State }
 
 func (l leaf) entry() action {
@@ -343,7 +352,7 @@ var (
 		consumeDecl(c)
 		o.Emit(Notify{Notice: NoticeDoneFailed, Detail: ev.Err})
 		hb := *c.HandBack
-		hb.When = ev.When
+		hb.When, hb.Raised = ev.When, true
 		// The hand-back raised again answers its call.
 		c.HandBack = nil
 		takeCall(c, &c.Pending.HandBack)
@@ -426,11 +435,11 @@ var (
 	dropAttach = do("drop the attach", func(c *agentCtx, _ Event, _ out) { endAttach(c) })
 
 	handBackAbandoned = do("hand back", func(c *agentCtx, ev Event, o out) {
-		o.Raise(HandBack{When: When{At: ev.at()}, Holder: c.Holder, Why: "the attach was given up before its TUI started", SessionGone: true})
+		o.Raise(HandBack{When: When{At: ev.at()}, Raised: true, Why: "the attach was given up before its TUI started", SessionGone: true})
 	})
 
 	handBackFailed = doOn("hand back", func(c *agentCtx, ev HandOverFailed, o out) {
-		o.Raise(HandBack{When: ev.When, Holder: c.Holder, Why: "the attach failed: " + ev.Err, SessionGone: true})
+		o.Raise(HandBack{When: ev.When, Raised: true, Why: "the attach failed: " + ev.Err, SessionGone: true})
 	})
 
 	attachedRecord = do("record", func(_ *agentCtx, _ Event, o out) { record(o, api.EventAttached) })
@@ -462,7 +471,7 @@ var (
 			reply(o, ev.Call, nil, ErrNotAttached)
 			return
 		}
-		releaseLease(c, o, ev.Holder)
+		releaseLease(c, o, leaseOf(ev))
 		reply(o, ev.Call, OutcomeEnded, nil)
 	})
 
@@ -477,7 +486,7 @@ var (
 	handBackFinish = doOn("finish", func(c *agentCtx, ev HandBack, o out) {
 		hb := ev
 		c.HandBack = &hb
-		releaseLease(c, o, ev.Holder)
+		releaseLease(c, o, leaseOf(ev))
 		deferCall(c, o, &c.Pending.HandBack, ev.Call)
 		o.Emit(Finish{Summary: c.Summary})
 		o.Raise(FinishBegun{ev.When})
@@ -488,7 +497,7 @@ var (
 		// A turn that runs on holds the slot itself: one carried past its
 		// end would never be given back.
 		inTurn := o.Is(Turning)
-		releaseLease(c, o, ev.Holder)
+		releaseLease(c, o, leaseOf(ev))
 		c.HoldsSlot, c.Holder = !inTurn, ""
 		record(o, api.EventHandedBack)
 		o.Emit(Notify{Notice: NoticeHandBack})
@@ -506,7 +515,7 @@ var (
 		if convUp(c) {
 			o.Emit(Requeue{})
 		}
-		releaseLease(c, o, ev.Holder)
+		releaseLease(c, o, leaseOf(ev))
 		c.Resuming = true
 		o.Emit(ResumeConv{Gen: c.Gens.Arm(GenConv)})
 	})
@@ -531,8 +540,9 @@ var (
 
 	// A drain gives up an attach still waiting for its conversation to
 	// stop. One whose lease is being taken (the conversation has gone) goes
-	// on, as today's attach outlives its request: its HandOverReady lands
-	// in Draining, and the next daemon adopts the attached agent.
+	// on: the conversation is already stopped, so the only way back is
+	// through the person's TUI. Its HandOverReady lands in Draining, and the
+	// next daemon adopts the attached agent.
 	draining = do("let go", func(c *agentCtx, _ Event, o out) {
 		if !c.HandingOver {
 			answer(c, o, &c.Pending.Attach, nil, ErrStopping)

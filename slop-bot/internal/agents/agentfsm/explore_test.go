@@ -210,6 +210,16 @@ var invariants = []check{
 		}
 		return nil
 	}},
+	{"a handed-over agent holds its lease", func(in fsm.View[State], c *agentCtx) error {
+		// Joined, a session runs on the person's lease outside the machine;
+		// resuming, finishing or stopping, the hand-back let it go, or a
+		// stop keeps the agent attached for the next daemon to resume.
+		if in.Is(Attached) && !c.Joined && !c.Resuming && !c.Lease &&
+			!in.Is(Finishing) && !in.Is(Draining) && !in.Is(Ending) {
+			return errors.New("attached with no lease")
+		}
+		return nil
+	}},
 	{"a dead agent is owed its recovery", func(in fsm.View[State], c *agentCtx) error {
 		if in.Is(Dead) && !in.Is(Finishing) && !in.Is(Draining) && !in.Is(Ending) && !c.Recovering && !c.Resuming {
 			return errors.New("nothing will resume it")
@@ -246,7 +256,7 @@ func (o *observer) Microstep(ev Event, transitions []string, from, to *fsm.Snaps
 	if held && outcomes[ev.Kind()] && was != is {
 		fail("an outcome moved a held agent to %v", is)
 	}
-	if hb, ok := ev.(HandBack); ok && hb.Holder != seedHolder && slices.ContainsFunc(transitions, func(n string) bool { return n != "hand-back refused" }) {
+	if hb, ok := ev.(HandBack); ok && !hb.Raised && hb.Holder != seedHolder && slices.ContainsFunc(transitions, func(n string) bool { return n != "hand-back refused" }) {
 		fail("a hand-back from %q, not the holder, was taken: %v", hb.Holder, transitions)
 	}
 	stopping := slices.Contains(from.Leaves, Draining) || slices.Contains(from.Leaves, Ending)

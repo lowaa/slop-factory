@@ -239,16 +239,22 @@ type AttachAbandoned struct {
 	Call CallID
 }
 
-// HandBack ends an attach. The machine lets the lease go (ReleaseLease)
-// unless it refuses the hand-back for a stop: then the lease is kept for the
-// next daemon. Its facts are read before it is posted:
+// HandBack ends an attach. The machine lets the lease go (ReleaseLease) when
+// it accepts the hand-back, or refuses it because the agent isn't attached
+// any more. It keeps the lease when it refuses one for a stop (for the next
+// daemon), one from another holder or a second while the first resumes
+// (not theirs to let go), or one during the hand-over (being taken). Its facts are read before it is posted:
 // SessionGone is a joined session that says it has gone, OpenAsks the
 // agent's open asks, and Refining the ticket's status.
 type HandBack struct {
 	When
 	Call CallID
 	// Holder is whose lease the hand-back lets go.
-	Holder      string
+	Holder string
+	// Raised is a hand-back the machine raised for itself (an attach given
+	// up or failed, a finish that failed): its holder's lease, if any, is
+	// already let go, and it needs no holder's say.
+	Raised      bool
 	Why         string
 	SessionGone bool
 	OpenAsks    bool

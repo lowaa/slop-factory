@@ -138,8 +138,8 @@ var (
 
 	// Nothing starts once a drain or an end has begun (the next daemon
 	// resumes it), nor under a person, a park or a finish. A restart that
-	// finds an attach with no lease restores Starting, as today's resume
-	// records "an interrupted hand-back", so Attached is always a person's.
+	// finds an attach with no lease (the daemon stopped mid hand-back)
+	// restores Starting, so Attached is always a person's.
 	resumable = when("no conversation, nothing under way", func(c *agentCtx, _ Event, in view) bool {
 		return !convUp(c) && !heldBy(c, in) && !in.Is(Draining) && !in.Is(Ending) &&
 			!in.Is(Parking) && !in.Is(Parked) && !in.Is(Finishing)
@@ -252,12 +252,15 @@ const (
 
 func classifyHandBack(c *agentCtx, ev HandBack, in view) handBackVerdict {
 	switch {
+	case !in.Is(Attached) && c.HandingOver && !ev.Raised:
+		return handBackNotYours
 	case !in.Is(Attached):
 		return handBackNotAttached
 	// Another holder's (a sweep that read a lease since taken by someone
-	// else), or a second while the first's resume is under way: main's
-	// conditional lease release refuses both.
-	case ev.Holder != c.Holder || c.Pending.HandBack != 0 || c.Resuming:
+	// else), or a second while the first's resume is under way: neither is
+	// the caller's to end, and the second's caller would wait on the
+	// first's answer.
+	case (!ev.Raised && ev.Holder != c.Holder) || c.Pending.HandBack != 0 || c.Resuming:
 		return handBackNotYours
 	case in.Is(Draining):
 		return handBackStopping
@@ -345,9 +348,11 @@ var (
 	})
 )
 
-// The Settle family: a turn's end, in the order runner.turnEnded and settle
-// decide it today. The order is the point, and TestSettleTriesItsBranchesInOrder
-// checks it.
+// The Settle family: a turn's end, in priority order. What a person or the
+// agent asked for comes first (attached, declared done), then what stops
+// new work (quiet), then what is waiting to be said (pending), then what
+// the agent waits on (asks, a discussion, a merge), then how the turn ended,
+// and a nudge last. TestSettleTriesItsBranchesInOrder checks the order.
 
 type settleBranch int
 
