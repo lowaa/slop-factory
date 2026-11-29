@@ -1,0 +1,248 @@
+package agents
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/lowaa/slop-factory/slop-bot/internal/control"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
+	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/tickets"
+)
+
+// These test recovery at its own seam: what it decides for an agent whose
+// harness died, and how it brings a conversation back. The agent's record
+// is a real state.db; the ticket, the harness and the workspace are fakes
+// that return what they're given and record what they were asked.
+
+// oneTicket is the ticketing system's answer for every ticket.
+type oneTicket struct {
+	t   *tickets.Ticket
+	err error
+}
+
+func (o *oneTicket) Get(_ context.Context, id ident.TicketID) (*tickets.Ticket, error) {
+	if o.err != nil {
+		return nil, o.err
+	}
+	t := *o.t
+	t.ID = id
+	return &t, nil
+}
+
+// stubHarness starts (or adopts) what it is told to, recording each start.
+type stubHarness struct {
+	harness.AIHarness
+	adopt    func(ctx context.Context, agent ident.AgentID, known string) (harness.Conversation, error)
+	startErr error
+	started  []*harness.ConversationRef
+}
+
+func (h *stubHarness) Features() *harness.Features { return &harness.Features{Adopt: h.adopt} }
+
+func (h *stubHarness) Capabilities() harness.Capabilities {
+	return harness.Capabilities{MidTurnSteer: true}
+}
+
+func (h *stubHarness) Start(_ context.Context, _ *harness.Workspace, ref *harness.ConversationRef) (harness.Conversation, error) {
+	h.started = append(h.started, ref)
+	if h.startErr != nil {
+		return nil, h.startErr
+	}
+	return idleConv{}, nil
+}
+
+type stubHarnesses map[string]harness.AIHarness
+
+func (s stubHarnesses) Harness(name string) (harness.AIHarness, bool) {
+	h, ok := s[name]
+	return h, ok
+}
+
+// recovering is storedRunner's agent's recovery, over a ticket in progress
+// and a claude-code harness h, its workspace recorded rather than made.
+type recovering struct {
+	v   *recovery
+	r   *runner
+	h   *stubHarness
+	tk  *oneTicket
+	ws  []*workspaceArgs
+	run bool
+}
+
+func newRecovering(t *testing.T) *recovering {
+	t.Helper()
+	r := storedRunner(t)
+	x := &recovering{r: r, h: &stubHarness{}, tk: &oneTicket{t: &tickets.Ticket{Status: tickets.StatusInProgress}}}
+	x.v = r.m.recovery
+	x.v.tickets, x.v.harnesses = x.tk, stubHarnesses{"claude-code": x.h}
+	x.v.running = func(ident.AgentID) bool { return x.run }
+	x.v.workspace = func(args *workspaceArgs) (*harness.Workspace, error) {
+		x.ws = append(x.ws, args)
+		return &harness.Workspace{Dir: "/work/" + string(args.id)}, nil
+	}
+	require.NoError(t, r.m.opts.State.Agents.SetConversation(context.Background(), r.id, "conv-1", "/started/here"))
+	return x
+}
+
+func (x *recovering) agent(t *testing.T) *state.Agent {
+	t.Helper()
+	a, err := x.r.m.opts.State.Agents.Get(context.Background(), x.r.id)
+	require.NoError(t, err)
+	return a
+}
+
+// An agent whose harness died is resumed, told its turn was cut short,
+// recoveryLimit times in a row; the next is given up on.
+func TestARecoveryResumesUntilItsLimit(t *testing.T) {
+	t.Parallel()
+	x := newRecovering(t)
+	for i := range recoveryLimit {
+		v := x.v.verdict(context.Background(), x.r.id)
+		require.Equal(t, recoverResume, v.kind, "resume %d", i+1)
+		assert.Equal(t, recoveredNote, v.note)
+		assert.Equal(t, x.r.id, v.agent.ID)
+	}
+
+	v := x.v.verdict(context.Background(), x.r.id)
+
+	assert.Equal(t, recoverGiveUp, v.kind)
+	assert.Equal(t, fmt.Sprintf("its harness died %d times in a row", recoveryLimit+1), v.why)
+}
+
+// What else a recovery can find: the ticket finished meanwhile (the agent
+// ends done), or nothing to do: the agent has ended, already runs again (a
+// start it waited for brought it back), or its count couldn't be kept.
+// Only a resume or a give-up counts.
+func TestARecoveryLooksBeforeItCounts(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		setup func(t *testing.T, x *recovering)
+		kind  recoverKind
+		why   string
+	}{
+		{name: "ticket done", kind: recoverEnd, why: "the ticket was marked done",
+			setup: func(_ *testing.T, x *recovering) { x.tk.t.Status = tickets.StatusDone }},
+		{name: "ticket cancelled", kind: recoverEnd, why: "the ticket was cancelled",
+			setup: func(_ *testing.T, x *recovering) { x.tk.t.Status = tickets.StatusCancelled }},
+		{name: "already running", kind: recoverNone,
+			setup: func(_ *testing.T, x *recovering) { x.run = true }},
+		{name: "ended", kind: recoverNone, setup: func(t *testing.T, x *recovering) {
+			_, err := x.r.m.opts.State.Agents.SetState(context.Background(), &state.Transition{Agent: x.r.id, To: state.StateReleased, Reason: "test"})
+			require.NoError(t, err)
+		}},
+		{name: "count not kept", kind: recoverNone,
+			setup: func(_ *testing.T, x *recovering) { x.v.agents = &uncountable{recoveryRecords: x.v.agents} }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			x := newRecovering(t)
+			tc.setup(t, x)
+
+			v := x.v.verdict(context.Background(), x.r.id)
+
+			assert.Equal(t, tc.kind, v.kind)
+			assert.Equal(t, tc.why, v.why)
+			assert.Zero(t, x.agent(t).Recoveries, "not counted")
+		})
+	}
+}
+
+// uncountable fails every recovery count.
+type uncountable struct{ recoveryRecords }
+
+func (*uncountable) AddRecovery(context.Context, ident.AgentID) (int, error) {
+	return 0, errors.New("disk full")
+}
+
+// A session that outlived the daemon is taken back as it runs, with
+// nothing started; one that didn't is resumed by id where its conversation
+// started, with a fresh token.
+func TestAResumeAdoptsASessionThatOutlivedTheDaemon(t *testing.T) {
+	t.Parallel()
+	x := newRecovering(t)
+	var asked string
+	x.h.adopt = func(_ context.Context, _ ident.AgentID, known string) (harness.Conversation, error) {
+		asked = known
+		return idleConv{}, nil
+	}
+
+	s, adopted, err := x.v.resumeConv(context.Background(), x.agent(t))
+
+	require.NoError(t, err)
+	assert.True(t, adopted)
+	assert.Equal(t, "conv-1", asked)
+	assert.Equal(t, "/started/here", s.dir, "still running where it started")
+	assert.Empty(t, x.h.started)
+}
+
+func TestAResumeWithNoSessionStartsTheConversationByID(t *testing.T) {
+	t.Parallel()
+	x := newRecovering(t)
+	x.h.adopt = func(context.Context, ident.AgentID, string) (harness.Conversation, error) {
+		return nil, harness.ErrNoSession
+	}
+
+	s, adopted, err := x.v.resumeConv(context.Background(), x.agent(t))
+
+	require.NoError(t, err)
+	assert.False(t, adopted)
+	require.Len(t, x.h.started, 1)
+	assert.Equal(t, "conv-1", x.h.started[0].ID)
+	assert.Equal(t, "/work/a1", s.dir)
+	require.Len(t, x.ws, 1)
+	assert.Equal(t, "/started/here", x.ws[0].cwd, "resumed where it started")
+	p, err := x.r.m.opts.State.Agents.AgentForTokenHash(context.Background(), control.HashToken(x.ws[0].token))
+	require.NoError(t, err, "the workspace's token is the agent's now")
+	assert.Equal(t, x.r.id, p.Agent)
+}
+
+// A resume that can't go ahead says why, starting nothing more: a session
+// there but not adoptable (a second would start under its name), a harness
+// this build doesn't have, a ticket it can't read, or a start that fails.
+func TestAResumeThatCantGoAheadSaysWhy(t *testing.T) {
+	t.Parallel()
+	boom := errors.New("boom")
+	for _, tc := range []struct {
+		name   string
+		setup  func(x *recovering)
+		starts int
+	}{
+		{name: "an unadoptable session", setup: func(x *recovering) {
+			x.h.adopt = func(context.Context, ident.AgentID, string) (harness.Conversation, error) { return nil, boom }
+		}},
+		{name: "no such harness", setup: func(x *recovering) { x.v.harnesses = stubHarnesses{} }},
+		{name: "an unreadable ticket", setup: func(x *recovering) { x.tk.err = boom }},
+		{name: "a failed start", setup: func(x *recovering) { x.h.startErr = boom }, starts: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			x := newRecovering(t)
+			tc.setup(x)
+
+			s, adopted, err := x.v.resumeConv(context.Background(), x.agent(t))
+
+			require.Error(t, err)
+			assert.Nil(t, s)
+			assert.False(t, adopted)
+			assert.Len(t, x.h.started, tc.starts)
+		})
+	}
+}
+
+// A conversation the harness has no record of is said to be gone, rather
+// than leaving the user a protocol error; anything else is said as it is.
+func TestWhyAResumeFailedIsSaidPlainly(t *testing.T) {
+	t.Parallel()
+	gone := fmt.Errorf("resume: %w", harness.ErrConversationGone)
+	assert.Equal(t, "its conversation is gone, so it couldn't be resumed after a restart (resume: "+harness.ErrConversationGone.Error()+")",
+		notResumed(" after a restart", gone))
+	assert.Equal(t, "it couldn't be resumed: boom", notResumed("", errors.New("boom")))
+}

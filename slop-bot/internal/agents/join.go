@@ -2,7 +2,6 @@ package agents
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
@@ -15,28 +14,6 @@ import (
 // a turn that ended then went unseen.
 const adoptedNote = "slop-bot restarted while you worked. Any slop-bot command that failed in that time " +
 	"(done, ask, status set, ...) didn't reach it: run it again, then carry on."
-
-// adoptSession takes a's session back, if its harness's sessions outlive the
-// daemon and a's did: the conversation runs on as it was, and keeps its
-// token (the session's environment has it), where a resume starts the
-// conversation again. ok is false when there is nothing to adopt. A session
-// that is there but can't be adopted is an error: a resume would start a
-// second one under the same name.
-func (m *Manager) adoptSession(ctx context.Context, a *state.Agent) (s *started, ok bool, err error) {
-	h, found := m.opts.Harnesses.Harness(a.Harness)
-	if !found || h.Features().Adopt == nil {
-		return nil, false, nil
-	}
-	conv, err := h.Features().Adopt(ctx, a.ID, a.ConversationID)
-	switch {
-	case errors.Is(err, harness.ErrNoSession):
-		return nil, false, nil
-	case err != nil:
-		return nil, false, fmt.Errorf("adopting its session: %w", err)
-	}
-	// Still running where it started.
-	return &started{conv: conv, caps: h.Capabilities(), dir: a.ConversationDir}, true, nil
-}
 
 // joinForAttach is stopForAttach for a conversation a person joins (a TUI
 // in tmux): nothing stops, and the agent stays the same session. The kit

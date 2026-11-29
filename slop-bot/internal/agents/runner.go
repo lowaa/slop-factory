@@ -112,6 +112,20 @@ func (r *runner) isRedelivering() bool {
 	return r.redelivering
 }
 
+func (r *runner) isInTurn() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.inTurn
+}
+
+// heldForAttach reports whether r's messages wait for a person: it is
+// attached, or stopping for an attach. The hand-back delivers them.
+func (r *runner) heldForAttach() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.attaching || r.st == state.StateAttached
+}
+
 func (r *runner) setFinishing(on bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

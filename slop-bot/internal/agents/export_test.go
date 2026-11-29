@@ -13,10 +13,10 @@ import (
 
 // SweepLeases runs one expiry sweep now, so a test needn't wait for the
 // sweeper's tick to know it has run.
-func (m *Manager) SweepLeases(ctx context.Context) { m.sweepLeases(ctx) }
+func (m *Manager) SweepLeases(ctx context.Context) { m.sweep.sweepLeases(ctx) }
 
 // RemindAsks runs one ask-reminder sweep now, as SweepLeases does.
-func (m *Manager) RemindAsks(ctx context.Context) { m.remindAsks(ctx) }
+func (m *Manager) RemindAsks(ctx context.Context) { m.sweep.remindAsks(ctx) }
 
 // IsParked reports whether the agent is parked to free a process.
 func (m *Manager) IsParked(id ident.AgentID) bool { return m.isParked(id) }
