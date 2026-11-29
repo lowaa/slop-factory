@@ -2,6 +2,7 @@ package local_test
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex/sqlitextest"
+	"github.com/lowaa/slop-factory/slop-bot/internal/tickets/local"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
@@ -47,4 +49,37 @@ func TestTheFeedReadsAgainAfterAFailedRead(t *testing.T) {
 
 	got := take(t, s, 1)
 	assert.Equal(t, tickets.EventCreated, got[0].Kind)
+}
+
+// A Stop whose own context ends before the follower has exited gives up
+// waiting and says why, and the feed still stops once the follower is free.
+// The follower is held in its offer hook, so the Stop's context is the only
+// thing that can end the wait.
+func TestStopGivesUpWhenItsContextEndsBeforeTheFeedHasStopped(t *testing.T) {
+	t.Parallel()
+	b := newBackend(t, &tickets.Config{})
+	s := b.open(t)
+	ctx := context.Background()
+	_, err := s.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: "held in the offer"})
+	require.NoError(t, err)
+	offering, release := make(chan struct{}), make(chan struct{})
+	// Runs before the System's Close, so a failed assertion below can't
+	// leave the follower held.
+	releaseOnce := sync.OnceFunc(func() { close(release) })
+	t.Cleanup(releaseOnce)
+	local.SetOnOffer(s, func(int64) {
+		close(offering)
+		<-release
+	})
+	require.NoError(t, s.Start(ctx, ""))
+	<-offering
+
+	expired, cancel := context.WithCancel(ctx)
+	cancel()
+	err = s.Stop(expired)
+	require.ErrorIs(t, err, context.Canceled)
+	assert.ErrorContains(t, err, "local: waiting for the feed to stop")
+
+	releaseOnce()
+	require.NoError(t, s.Stop(ctx))
 }

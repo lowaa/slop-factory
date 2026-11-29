@@ -32,6 +32,24 @@ func TestDatabaseFailuresAreWrappedWithTheirStep(t *testing.T) {
 		{"reading open blockers", `DROP TABLE blockers`, get, "local: reading open blockers"},
 		{"reading comments", `DROP TABLE comments`, get, "local: reading comments of tickets [1]"},
 		{
+			"listing tickets", `ALTER TABLE tickets RENAME TO tickets_gone`,
+			func(ctx context.Context, s tickets.TicketingSystem) error { _, err := s.List(ctx, nil); return err },
+			"local: listing tickets",
+		},
+		{
+			"reading a listing's open blockers", `DROP TABLE blockers`,
+			func(ctx context.Context, s tickets.TicketingSystem) error { _, err := s.List(ctx, nil); return err },
+			"local: reading open blockers",
+		},
+		{
+			"pruning the feed", `DROP TABLE events`,
+			func(ctx context.Context, s tickets.TicketingSystem) error {
+				_, err := s.(*local.System).PruneFeed(ctx, t0, "")
+				return err
+			},
+			"local: pruning the feed",
+		},
+		{
 			"counting agent-filed tickets", `ALTER TABLE tickets RENAME TO tickets_gone`,
 			func(ctx context.Context, s tickets.TicketingSystem) error {
 				_, err := s.CountOutstandingAgentCreated(ctx)
