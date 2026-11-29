@@ -117,30 +117,59 @@ func TestSetStateWritesTheContextItSetsWithTheMove(t *testing.T) {
 }
 
 // An agent already in To has its context written, and nothing else: no
-// history row, no event, and StateSince still says since when.
+// history row, no event, and StateSince still says since when. Any one field
+// set alone is written: the commit hook writes on a change to any of them.
 func TestSetStateToTheSameStateWritesOnlyTheContext(t *testing.T) {
 	t.Parallel()
-	f := newAttached(t)
-	ctx := context.Background()
-	f.clock.Advance(time.Minute)
+	tests := []struct {
+		name string
+		set  func(*state.Transition)
+		want agentContext
+	}{
+		{
+			name: "Declared alone",
+			set:  func(tr *state.Transition) { tr.Declared = ptr("ask") },
+			want: agentContext{Declared: "ask", Summary: "shipped", HoldsSlot: true},
+		},
+		{
+			name: "DeclaredSummary alone",
+			set:  func(tr *state.Transition) { tr.DeclaredSummary = ptr("rewritten") },
+			want: agentContext{Declared: "done", Summary: "rewritten", HoldsSlot: true},
+		},
+		{
+			name: "HoldsSlot alone",
+			set:  func(tr *state.Transition) { tr.HoldsSlot = ptr(false) },
+			want: agentContext{Declared: "done", Summary: "shipped"},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newAttached(t)
+			ctx := context.Background()
+			f.clock.Advance(time.Minute)
+			tr := &state.Transition{
+				Agent: "a1", To: state.StateAttached, Reason: "declared",
+				Event: &state.NewEvent{Type: "agent.state", Agent: "a1", Ticket: "1", Payload: []byte(`{}`)},
+			}
+			tc.set(tr)
 
-	changed, err := f.Agents.SetState(ctx, &state.Transition{
-		Agent: "a1", To: state.StateAttached, Reason: "declared", DeclaredSummary: ptr("rewritten"),
-		Event: &state.NewEvent{Type: "agent.state", Agent: "a1", Ticket: "1", Payload: []byte(`{}`)},
-	})
-	require.NoError(t, err)
-	assert.False(t, changed, "the state didn't change")
+			changed, err := f.Agents.SetState(ctx, tr)
+			require.NoError(t, err)
+			assert.False(t, changed, "the state didn't change")
 
-	assert.Equal(t, agentContext{Declared: "done", Summary: "rewritten", HoldsSlot: true}, f.context(t, "a1"))
-	got, err := f.Agents.Get(ctx, "a1")
-	require.NoError(t, err)
-	assert.Equal(t, t0.Add(time.Minute), got.StateSince)
-	hist, err := f.Agents.History(ctx, "a1")
-	require.NoError(t, err)
-	assert.Len(t, hist, 2)
-	evs, err := f.Events.ReadAfter(ctx, 0, 0)
-	require.NoError(t, err)
-	assert.Empty(t, evs)
+			assert.Equal(t, tc.want, f.context(t, "a1"))
+			got, err := f.Agents.Get(ctx, "a1")
+			require.NoError(t, err)
+			assert.Equal(t, t0.Add(time.Minute), got.StateSince)
+			hist, err := f.Agents.History(ctx, "a1")
+			require.NoError(t, err)
+			assert.Len(t, hist, 2)
+			evs, err := f.Events.ReadAfter(ctx, 0, 0)
+			require.NoError(t, err)
+			assert.Empty(t, evs)
+		})
+	}
 }
 
 // A transition SetState refuses writes none of its context.
@@ -293,6 +322,36 @@ func TestConcurrentSetStatesWriteEachContextWithItsState(t *testing.T) {
 	_, err := f.Agents.SetState(ctx, move(state.StateStarting, "setup"))
 	require.NoError(t, err)
 
+	// The reader reads until the workers are done; they start only once it
+	// has read, so it is reading while they race.
+	done, reading, readerDone := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	var mismatched []string
+	var reads int
+	go func() {
+		defer close(readerDone)
+		for {
+			a, err := f.Agents.Get(ctx, "a1")
+			if err != nil {
+				mismatched = append(mismatched, err.Error())
+				close(reading)
+				return
+			}
+			reads++
+			if !matches(a) {
+				mismatched = append(mismatched, fmt.Sprintf("%s with %q/%q/%t", a.State, a.Declared, a.DeclaredSummary, a.HoldsSlot))
+			}
+			if reads == 1 {
+				close(reading)
+			}
+			select {
+			case <-done:
+				return
+			default:
+			}
+		}
+	}()
+	<-reading
+
 	errs := make([]error, workers)
 	var wg sync.WaitGroup
 	for w := range workers {
@@ -316,29 +375,6 @@ func TestConcurrentSetStatesWriteEachContextWithItsState(t *testing.T) {
 			}
 		})
 	}
-	done := make(chan struct{})
-	var mismatched []string
-	var reads int
-	readerDone := make(chan struct{})
-	go func() {
-		defer close(readerDone)
-		for {
-			select {
-			case <-done:
-				return
-			default:
-			}
-			a, err := f.Agents.Get(ctx, "a1")
-			if err != nil {
-				mismatched = append(mismatched, err.Error())
-				return
-			}
-			reads++
-			if !matches(a) {
-				mismatched = append(mismatched, fmt.Sprintf("%s with %q/%q/%t", a.State, a.Declared, a.DeclaredSummary, a.HoldsSlot))
-			}
-		}
-	}()
 	wg.Wait()
 	close(done)
 	<-readerDone

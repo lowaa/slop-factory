@@ -105,7 +105,9 @@ func migrationsUpTo(t *testing.T, n int) fs.FS {
 	out := fstest.MapFS{}
 	for _, e := range entries {
 		var v int
-		_, err := fmt.Sscanf(e.Name(), "%05d_", &v)
+		// Whatever the width: dbtool create-migration writes six digits,
+		// the older files have five.
+		_, err := fmt.Sscanf(e.Name(), "%d_", &v)
 		require.NoError(t, err)
 		if v > n {
 			continue

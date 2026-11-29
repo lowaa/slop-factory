@@ -491,7 +491,8 @@ func (a *Agents) move(ctx context.Context, tx *sqlitex.Tx, t *Transition, from A
 	if t.GivenUp && t.To == StateReleased {
 		q = q.Set("given_up = 1")
 	}
-	if _, err := t.withContext(q).Exec(ctx); err != nil {
+	q, _ = t.withContext(q)
+	if _, err := q.Exec(ctx); err != nil {
 		return fmt.Errorf("state: setting agent %s to %s: %w", t.Agent, t.To, err)
 	}
 	if t.To.Ends() {
@@ -515,28 +516,29 @@ func (a *Agents) move(ctx context.Context, tx *sqlitex.Tx, t *Transition, from A
 
 // setContext writes t's fields for an agent already in t.To, if it sets any.
 func (a *Agents) setContext(ctx context.Context, tx *sqlitex.Tx, t *Transition) error {
-	if t.Declared == nil && t.DeclaredSummary == nil && t.HoldsSlot == nil {
+	q, set := t.withContext(tx.NewUpdate().Table("agents").Where("id = ?", string(t.Agent)))
+	if !set {
 		return nil
 	}
-	q := tx.NewUpdate().Table("agents").Where("id = ?", string(t.Agent))
-	if _, err := t.withContext(q).Exec(ctx); err != nil {
+	if _, err := q.Exec(ctx); err != nil {
 		return fmt.Errorf("state: recording the declaration and slot of agent %s: %w", t.Agent, err)
 	}
 	return nil
 }
 
-// withContext adds the fields t sets to q.
-func (t *Transition) withContext(q *bun.UpdateQuery) *bun.UpdateQuery {
+// withContext adds the fields t sets to q, and reports whether it set any.
+func (t *Transition) withContext(q *bun.UpdateQuery) (*bun.UpdateQuery, bool) {
+	set := false
 	if t.Declared != nil {
-		q = q.Set("declared = ?", *t.Declared)
+		q, set = q.Set("declared = ?", *t.Declared), true
 	}
 	if t.DeclaredSummary != nil {
-		q = q.Set("declared_summary = ?", *t.DeclaredSummary)
+		q, set = q.Set("declared_summary = ?", *t.DeclaredSummary), true
 	}
 	if t.HoldsSlot != nil {
-		q = q.Set("holds_slot = ?", *t.HoldsSlot)
+		q, set = q.Set("holds_slot = ?", *t.HoldsSlot), true
 	}
-	return q
+	return q, set
 }
 
 // History returns an agent's state changes, oldest first.
