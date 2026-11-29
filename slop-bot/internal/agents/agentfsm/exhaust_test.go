@@ -25,8 +25,6 @@ func staticEvents() []Event {
 		BlockersChanged{When: w, Any: true},
 		ReposAdded{When: w}, Wake{When: w}, SlotServed{When: w}, ParkChosen{When: w}, ParkRefused{When: w},
 		DrainBegun{When: w}, End{When: w, Done: true}, End{When: w, Forced: true},
-		Delivered{When: w, Turn: true}, Delivered{When: w}, DeliveryWaiting{When: w},
-		DeliveryHeld{When: w}, DeliveryUnsubmitted{When: w},
 		Resume{When: w, Note: "recovered"}, GiveUp{When: w, Why: "too many"}, Finished{When: w}, FinishFailed{When: w, Err: "no"},
 		StallDue{When: w}, FinishBegun{When: w},
 		Settle{SettleFacts{When: w}}, Settle{SettleFacts{When: w, Pending: true}},
@@ -46,6 +44,9 @@ func genEvents(c *agentCtx) []Event {
 		Resumed{When: w, Gen: cv.Gen}, ResumeFailed{When: w, Gen: cv.Gen, Err: "gone"},
 		TurnStarted{Conv: stale}, Progress{Conv: stale}, TurnEnded{Conv: stale}, HarnessExited{Conv: stale},
 		Resumed{When: w, Gen: stale.Gen}, ResumeFailed{When: w, Gen: stale.Gen},
+		Delivered{Conv: cv, Turn: true}, Delivered{Conv: cv}, DeliveryWaiting{cv}, DeliveryHeld{Conv: cv},
+		DeliveryUnsubmitted{cv}, Delivered{Conv: stale, Turn: true}, DeliveryWaiting{stale},
+		Resumed{When: w, Gen: cv.Gen, Adopted: true},
 	}
 	settle := genOf(c, GenSettle)
 	for _, f := range []SettleFacts{
@@ -73,7 +74,7 @@ func genEvents(c *agentCtx) []Event {
 func ctxKey(c *agentCtx) string {
 	var k uint
 	for i, b := range []bool{c.Decl == DeclDone, c.Decl == DeclMerge, c.Joined, c.SessionGone,
-		c.armed(GenConv), c.armed(GenAttach)} {
+		c.armed(GenConv), c.armed(GenAttach), c.Resuming} {
 		if b {
 			k |= 1 << i
 		}

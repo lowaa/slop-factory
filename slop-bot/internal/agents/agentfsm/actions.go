@@ -54,6 +54,15 @@ func reply(o out, call CallID, value any, err error) {
 
 func record(o out, t api.EventType) { o.Emit(Record{Type: t}) }
 
+// emitDeliver asks for a delivery to the running conversation.
+func emitDeliver(c *agentCtx, o out) { o.Emit(Deliver{Gen: genOrNone(c, GenConv)}) }
+
+// genOrNone is name's current generation, or 0, which is never issued.
+func genOrNone(c *agentCtx, name GenName) int {
+	g, _ := c.Gens.Gen(name)
+	return g
+}
+
 func consumeDecl(c *agentCtx) { c.Decl, c.Summary = DeclNone, "" }
 
 // leaf names an Activity leaf's entry and exit, which keep Since: it moves
@@ -100,7 +109,7 @@ var (
 	convGone     = do("conversation gone", func(c *agentCtx, _ Event, o out) { c.Gens.Disarm(GenConv); o.Emit(Requeue{}) })
 	interrupt    = emit("interrupt", Interrupt{})
 	steer        = emit("steer", Steer{})
-	deliver      = emit("deliver", Deliver{})
+	deliver      = do("deliver", func(c *agentCtx, _ Event, o out) { emitDeliver(c, o) })
 	queueForSlot = emit("queue for a slot", QueueForSlot{})
 
 	loadFacts = doOn("load the settle facts", func(c *agentCtx, ev TurnEnded, o out) {
@@ -137,7 +146,7 @@ var (
 		consumeDecl(c)
 		o.Emit(TellUser{Note: UserTurnFailed, Detail: ev.Text})
 	})
-	nudge     = do("nudge", func(c *agentCtx, _ Event, o out) { consumeDecl(c); o.Emit(Nudge{}) })
+	nudge     = do("nudge", func(c *agentCtx, _ Event, o out) { consumeDecl(c); o.Emit(Nudge{Gen: genOrNone(c, GenConv)}) })
 	nudgedOut = do("tell the user it's stalled", func(c *agentCtx, _ Event, o out) {
 		consumeDecl(c)
 		o.Emit(TellUser{Note: UserNudgedOut})
@@ -179,27 +188,31 @@ var (
 	})
 
 	resume = doOn("resume the conversation", func(c *agentCtx, ev Resume, o out) {
+		c.Resuming = true
 		o.Emit(ResumeConv{Gen: c.Gens.Arm(GenConv), Note: ev.Note})
 	})
 
 	resumedLive = do("resumed", func(c *agentCtx, ev Event, o out) {
+		c.Resuming = false
 		if e, ok := ev.(Resumed); ok && e.Adopted {
 			c.Adopted = true
 		}
 		record(o, api.EventResumed)
-		o.Emit(Deliver{})
+		emitDeliver(c, o)
 	})
 
 	resumedHandBack = do("resumed for the hand-back", func(c *agentCtx, _ Event, o out) {
+		c.Resuming = false
 		c.HoldsSlot, c.Holder, c.Joined, c.SessionGone = true, "", false, false
 		record(o, api.EventHandedBack)
 		o.Emit(Notify{Notice: NoticeHandBack})
-		o.Emit(Deliver{})
+		emitDeliver(c, o)
 		reply(o, c.Pending.HandBack, OutcomeResumed, nil)
 		c.Pending.HandBack = 0
 	})
 
 	resumeFailedAttached = doOn("tell the user, recover", func(c *agentCtx, ev ResumeFailed, o out) {
+		c.Resuming = false
 		c.Gens.Disarm(GenConv)
 		o.Emit(TellUser{Note: UserResumeFailed, Detail: ev.Err})
 		o.Emit(Recover{})
@@ -207,13 +220,30 @@ var (
 		c.Pending.HandBack = 0
 	})
 
+	// letGo lets go of a conversation that came up as the daemon stops, or
+	// stops it for an end.
+	letGo = do("let go", func(c *agentCtx, _ Event, o out) {
+		c.Resuming = false
+		reply(o, c.Pending.HandBack, nil, ErrStopping)
+		c.Pending.HandBack = 0
+		if o.Is(Ending) {
+			o.Emit(StopConv{Force: true})
+			return
+		}
+		o.Emit(Shutdown{})
+	})
+
+	dropConv = do("drop the conversation", func(c *agentCtx, _ Event, _ out) { c.Gens.Disarm(GenConv); c.Resuming = false })
+
 	resumeStopped = do("answer the hand-back", func(c *agentCtx, _ Event, o out) {
+		c.Resuming = false
 		c.Gens.Disarm(GenConv)
 		reply(o, c.Pending.HandBack, nil, ErrStopping)
 		c.Pending.HandBack = 0
 	})
 
 	resumeFailed = do("give up", func(c *agentCtx, _ Event, o out) {
+		c.Resuming = false
 		c.Gens.Disarm(GenConv)
 		o.Emit(Cleanup{})
 		record(o, api.EventReleased)
@@ -261,7 +291,7 @@ var (
 		o.Raise(Tell{When: When{At: ev.at()}})
 	})
 
-	redeliver     = do("redeliver", func(c *agentCtx, _ Event, o out) { c.Gens.Disarm(GenRedeliver); o.Emit(Deliver{}) })
+	redeliver     = do("redeliver", func(c *agentCtx, _ Event, o out) { c.Gens.Disarm(GenRedeliver); emitDeliver(c, o) })
 	dropRedeliver = do("drop the redelivery", func(c *agentCtx, _ Event, _ out) { c.Gens.Disarm(GenRedeliver) })
 
 	heldInSession = doOn("retry later", func(c *agentCtx, ev DeliveryHeld, o out) {
@@ -389,7 +419,7 @@ var (
 		if inTurn {
 			o.Emit(Steer{})
 		} else {
-			o.Emit(Deliver{})
+			emitDeliver(c, o)
 		}
 		reply(o, ev.Call, OutcomeResumed, nil)
 	})
@@ -400,6 +430,7 @@ var (
 		if ev.Call != 0 {
 			o.Emit(Defer{Call: ev.Call})
 		}
+		c.Resuming = true
 		o.Emit(ResumeConv{Gen: c.Gens.Arm(GenConv)})
 	})
 )
@@ -418,11 +449,15 @@ var (
 		c.Pending = Calls{}
 	})
 
+	// A drain gives up an attach still waiting for its conversation to
+	// stop. One whose lease is being taken (the conversation has gone) goes
+	// on, as today's attach outlives its request: its HandOverReady lands
+	// in Draining, and the next daemon adopts the attached agent.
 	draining = do("let go", func(c *agentCtx, _ Event, o out) {
-		c.Gens.Disarm(GenAttach)
-		reply(o, c.Pending.Attach, nil, ErrStopping)
-		c.Pending.Attach = 0
 		if convUp(c) {
+			c.Gens.Disarm(GenAttach)
+			reply(o, c.Pending.Attach, nil, ErrStopping)
+			c.Pending.Attach = 0
 			o.Emit(Shutdown{})
 		}
 	})
@@ -444,6 +479,7 @@ var (
 
 	unpark = do("resume the conversation", func(c *agentCtx, _ Event, o out) {
 		o.Emit(MarkParked{Parked: false})
+		c.Resuming = true
 		o.Emit(ResumeConv{Gen: c.Gens.Arm(GenConv)})
 	})
 )

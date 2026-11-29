@@ -104,6 +104,9 @@ type agentCtx struct {
 	// Waiting is a message that arrived while a turn's end was settling,
 	// after its facts may have been read.
 	Waiting bool
+	// Resuming is a ResumeConv whose outcome hasn't come: only then is a
+	// Resumed or ResumeFailed for the conversation's generation its own.
+	Resuming bool
 	// EndDone is an end under way that ends in done, not released.
 	EndDone bool
 	// HandBack is a hand-back waiting on its finish: if the finish fails

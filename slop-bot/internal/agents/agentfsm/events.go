@@ -294,28 +294,31 @@ type SettleFacts struct {
 	Text    string
 }
 
+// The delivery outcomes carry the generation of the conversation the
+// delivery was for (Deliver's), so one that lands after it exited is stale.
+
 // Delivered is a delivery sent. Turn says it took a slot for a new turn,
 // rather than steering the running one.
 type Delivered struct {
-	When
+	Conv
 	Turn bool
 }
 
 // DeliveryWaiting is a delivery that found no free slot: the agent is
 // queued for one.
-type DeliveryWaiting struct{ When }
+type DeliveryWaiting struct{ Conv }
 
 // DeliveryHeld is a delivery a person in the TUI session refused.
 // Unsubmitted is a pointer typed under them that they can see, so it isn't
 // tried again.
 type DeliveryHeld struct {
-	When
+	Conv
 	Unsubmitted bool
 }
 
 // DeliveryUnsubmitted is a pointer the harness never took, with nobody in
 // the session.
-type DeliveryUnsubmitted struct{ When }
+type DeliveryUnsubmitted struct{ Conv }
 
 // ParkRefused is a park's stop refused: a person is in the TUI session.
 type ParkRefused struct{ When }

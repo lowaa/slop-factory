@@ -43,8 +43,9 @@ type LoadSettleFacts struct {
 }
 
 // Deliver asks for the pending messages to be sent as a new turn, taking a
-// slot: Delivered, DeliveryWaiting, DeliveryHeld or DeliveryUnsubmitted.
-type Deliver struct{}
+// slot, to conversation Gen: Delivered, DeliveryWaiting, DeliveryHeld or
+// DeliveryUnsubmitted, stamped with Gen.
+type Deliver struct{ Gen int }
 
 // Steer asks for the pending messages to be sent into the running turn.
 type Steer struct{}
@@ -54,8 +55,8 @@ type Steer struct{}
 type Interrupt struct{}
 
 // Nudge asks for the agent to be nudged: counted, and a nudge queued and
-// delivered.
-type Nudge struct{}
+// delivered as Deliver{Gen} is.
+type Nudge struct{ Gen int }
 
 // StopConv asks for the conversation to be stopped: gracefully within Grace
 // (none for no bound), or killed when Force. Its exit arrives as a
@@ -84,8 +85,8 @@ type Cleanup struct{}
 // ends.
 type RevokeMerge struct{}
 
-// HandOver asks for the attach's lease to be taken and, unless Join, the
-// token rotated: HandOverReady{Gen} or HandOverFailed{Gen}.
+// HandOver asks for Holder's lease to be taken and the agent's token
+// rotated, for its TUI: HandOverReady{Gen} or HandOverFailed{Gen}.
 type HandOver struct {
 	Gen    int
 	Holder string
@@ -95,7 +96,8 @@ type HandOver struct {
 type ReleaseLease struct{ Holder string }
 
 // ResumeConv asks for the conversation to be resumed by id, its events
-// stamped with Gen: Resumed{Gen} or ResumeFailed{Gen}.
+// stamped with Gen: Resumed{Gen} or ResumeFailed{Gen}. Resumed must be
+// posted before any of its events: the machine drops them until then.
 type ResumeConv struct {
 	Gen  int
 	Note string

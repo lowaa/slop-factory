@@ -2,6 +2,7 @@ Agent (parallel)
   Activity (composite) initial Live
     hand-back refused: on HandBack (internal) [hand-back refused] do refuse
     not resumed: on ResumeFailed -> Released [resume current, not stopping] do give up
+    not resumed: stopping: on ResumeFailed (internal) [resume current, stopping] do drop the conversation
     on ResumeFailed (ignore) [else]
     on Ready (ignore)
     on TurnStarted (ignore)
@@ -58,17 +59,18 @@ Agent (parallel)
       on HandOverReady (ignore) [else]
       attach abandoned: on HandOverFailed -> Attached [hand-over current] do hand back
       on HandOverFailed (ignore) [else]
-      resuming: on Resume (internal) [no conversation] do resume the conversation
+      resuming: on Resume (internal) [no conversation, not stopping] do resume the conversation
       on Resume (ignore) [else]
-      resumed: on Resumed (internal) [resume current] do resumed
+      resumed while stopping: on Resumed (internal) [resume current, stopping] do let go
+      resumed: on Resumed (internal) [resume current, not stopping] do resumed
       on Resumed (ignore) [else]
       given up: on GiveUp -> Released [no conversation] do give up
       on GiveUp (ignore) [else]
-      a message waits for a slot: on DeliveryWaiting -> Idle [not held or stopping]
+      a message waits for a slot: on DeliveryWaiting -> Idle [current, not held or stopping]
       on DeliveryWaiting (ignore) [else]
-      a person is in its session: on DeliveryHeld -> Idle [not attached] do retry later
+      a person is in its session: on DeliveryHeld -> Idle [current, not attached] do retry later
       on DeliveryHeld (ignore) [else]
-      its harness didn't take a message: on DeliveryUnsubmitted -> Stalled [not attached] do tell the user it didn't take a message
+      its harness didn't take a message: on DeliveryUnsubmitted -> Stalled [current, not attached] do tell the user it didn't take a message
       on DeliveryUnsubmitted (ignore) [else]
       redeliver: on RedeliverDue (internal) [redelivery current] do redeliver
       redelivery moot: on RedeliverDue (internal) [redelivery moot] do drop the redelivery
@@ -103,17 +105,23 @@ Agent (parallel)
         handed back: on HandBack -> BusyChoice [joined, in a turn] do rejoin
         handed back: on HandBack -> Idle [joined, between turns] do rejoin
         resuming: on HandBack (internal) [session gone] do resume the conversation
-        handed back: on Resumed -> Starting [resume current] do resumed for the hand-back
+        handed back: on Resumed -> Starting [resume current, not stopping] do resumed for the hand-back
+        resumed while stopping: on Resumed (internal) [resume current, stopping] do let go
         on Resumed (ignore) [else]
         couldn't resume after an attach: on ResumeFailed -> Crashed [resume current, not stopping] do tell the user, recover
         not resumed: stopping: on ResumeFailed (internal) [resume current, stopping] do answer the hand-back
         on ResumeFailed (ignore) [else]
     Dead (composite) initial Exited
-      resuming: on Resume (internal) do resume the conversation
-      resumed: on Resumed -> Idle [resume current] do resumed
+      resuming: on Resume (internal) [no conversation, not stopping] do resume the conversation
+      on Resume (ignore) [else]
+      resumed: on Resumed -> Idle [resume current, not stopping] do resumed
+      resumed while stopping: on Resumed (internal) [resume current, stopping] do let go
       on Resumed (ignore) [else]
-      given up: on GiveUp -> Released do give up
-      ended: on End -> EndChoice do clean up
+      given up: on GiveUp -> Released [no conversation] do give up
+      on GiveUp (ignore) [else]
+      ended: on End -> EndChoice [no conversation] do clean up
+      on End (ignore) [else]
+      ended: on HarnessExited -> EndChoice [ending] do clean up
       finished: on Finished (internal) do end done
       Exited (leaf)
       Crashed (leaf)
@@ -167,12 +175,14 @@ Agent (parallel)
         wake: on Tell (internal) do queue for a slot
         wake: on Wake (internal) do queue for a slot
         wake: on ReposAdded (internal) do queue for a slot
-        unparking: on SlotServed (internal) [no conversation] do resume the conversation
+        unparking: on SlotServed (internal) [live, no conversation] do resume the conversation
         on SlotServed (ignore) [else]
         unparked: on Resumed -> LifeLive [resume current]
         on Resumed (ignore) [else]
     Draining (leaf)
       park refused: on ParkRefused (internal) do unmark parked
+      handed over: on HandOverReady (internal) [hand-over current] do answer the attach
+      attach failed: on HandOverFailed (internal) [hand-over current] do answer the attach
       queued for the next start: on Tell (internal) [no turn] do queue for a slot
       on Tell (ignore) [else]
     Ending (leaf)
@@ -197,6 +207,7 @@ Agent (parallel)
       person's turn ended: on TurnEnded -> NoTurn [person's turn] do reset the recoveries
       turn ended: on TurnEnded -> Settling [agent's turn] do load the settle facts
       conversation gone: on HarnessExited -> NoTurn [current conversation] do conversation gone
+      turn gone with the session: on HandBack -> NoTurn [session gone]
       interrupt: on Tell (internal) [interrupt] do interrupt
       steer: on Tell (internal) [steer] do steer
     Settling (leaf)

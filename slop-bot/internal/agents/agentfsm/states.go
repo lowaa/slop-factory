@@ -1,7 +1,9 @@
-// Package agentfsm is an agent's state machine as a go-fsm definition: the
-// three parallel regions (Activity, Lifecycle and Turn), their events,
-// guards and effects. It is pure: the owner runs the effects and posts their
-// outcomes back as events. See ~/workspace/docs/slop-bot-go-fsm-adoption.md.
+// Package agentfsm is an agent's state machine as a go-fsm definition: three
+// parallel regions, their events, guards and effects. Activity is what the
+// agent does or waits on, and is what state.db records; Lifecycle is an
+// attach, a finish, a park, a drain or an end under way; Turn is the
+// conversation's turn, and the fetch of the facts its end settles on. It is
+// pure: the owner runs the effects and posts their outcomes back as events.
 package agentfsm
 
 import (

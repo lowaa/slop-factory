@@ -39,10 +39,11 @@ func held(in view) bool { return in.Is(Attached) || in.Is(Attaching) }
 // convUp is a conversation running.
 func convUp(c *agentCtx) bool { return c.armed(GenConv) }
 
-// isCurrentConv is an event from the running conversation.
+// isCurrentConv is an event from the running conversation. One being resumed
+// isn't running until its Resumed: until then, its events are dropped.
 func isCurrentConv(c *agentCtx, ev Event) bool {
 	e, ok := ev.(convEvent)
-	return ok && c.Gens.Current(GenConv, e.convGen())
+	return ok && !c.Resuming && c.Gens.Current(GenConv, e.convGen())
 }
 
 // active is an agent that holds a slot: in a turn, starting, attached or
@@ -81,13 +82,15 @@ var (
 		return c.EndDone
 	})
 
-	isParkable    = when("parkable", func(c *agentCtx, _ Event, in view) bool { return parkable(c, in) })
-	canDeliver    = when("deliverable", func(c *agentCtx, _ Event, in view) bool { return deliverable(c, in) })
-	inNoTurn      = when("no turn", func(_ *agentCtx, _ Event, in view) bool { return in.Is(NoTurn) })
-	hasNoConv     = when("no conversation", func(c *agentCtx, _ Event, _ view) bool { return !convUp(c) })
-	notAttached   = when("not attached", func(_ *agentCtx, _ Event, in view) bool { return !in.Is(Attached) })
-	notHeldOrQuit = when("not held or stopping", func(_ *agentCtx, _ Event, in view) bool {
-		return !in.Is(Attached) && !in.Is(Draining) && !in.Is(Parking) && !in.Is(Ending)
+	isParkable  = when("parkable", func(c *agentCtx, _ Event, in view) bool { return parkable(c, in) })
+	canDeliver  = when("deliverable", func(c *agentCtx, _ Event, in view) bool { return deliverable(c, in) })
+	inNoTurn    = when("no turn", func(_ *agentCtx, _ Event, in view) bool { return in.Is(NoTurn) })
+	hasNoConv   = when("no conversation", func(c *agentCtx, _ Event, _ view) bool { return !convUp(c) })
+	notAttached = when("current, not attached", func(c *agentCtx, ev Event, in view) bool {
+		return isCurrentConv(c, ev) && !in.Is(Attached)
+	})
+	notHeldOrQuit = when("current, not held or stopping", func(c *agentCtx, ev Event, in view) bool {
+		return isCurrentConv(c, ev) && !in.Is(Attached) && !in.Is(Draining) && !in.Is(Parking) && !in.Is(Ending)
 	})
 
 	stallable = when("stallable", func(c *agentCtx, _ Event, in view) bool {
@@ -115,7 +118,7 @@ var (
 	})
 	reposWanted = when("conversation running", func(c *agentCtx, _ Event, _ view) bool { return convUp(c) })
 
-	deliveredTurn = guardOn("took a turn", func(_ *agentCtx, ev Delivered, _ view) bool { return ev.Turn })
+	deliveredTurn = guardOn("took a turn", func(c *agentCtx, ev Delivered, _ view) bool { return ev.Turn && isCurrentConv(c, ev) })
 
 	tellInterrupts = guardOn("interrupt", func(_ *agentCtx, ev Tell, in view) bool { return !held(in) && ev.Interrupt })
 	tellSteers     = guardOn("steer", func(c *agentCtx, ev Tell, in view) bool {
@@ -126,7 +129,15 @@ var (
 		return convUp(c) && ev.Call == c.Pending.Attach
 	})
 
-	resumable = when("no conversation", func(c *agentCtx, _ Event, _ view) bool { return !convUp(c) })
+	// Nothing starts once a drain or an end has begun: the next daemon
+	// resumes it.
+	resumable = when("no conversation, not stopping", func(c *agentCtx, _ Event, in view) bool {
+		return !convUp(c) && !in.Is(Draining) && !in.Is(Ending)
+	})
+	// A parked agent ended or given up meanwhile is not resumed.
+	unparkable = when("live, no conversation", func(c *agentCtx, ev Event, in view) bool {
+		return in.Is(Live) && resumable.Fn(c, ev, in)
+	})
 
 	inHandBack = when("in a hand-back", func(c *agentCtx, _ Event, in view) bool {
 		return in.Is(Attached) && c.HandBack != nil
@@ -340,7 +351,8 @@ func classifySettle(c *agentCtx, ev Settle, in view) settleBranch {
 		return settleAttached
 	case c.Decl == DeclDone:
 		return settleFinish
-	case quiet(in):
+	// An exit that won the settle's race leaves nothing to deliver to.
+	case quiet(in) || !convUp(c):
 		return settleQuiet
 	case ev.Pending:
 		return settleDeliver
@@ -369,6 +381,9 @@ func settleIs(name string, b settleBranch) guard {
 // The Resumed and ResumeFailed families.
 
 func resumeOutcomeCurrent(c *agentCtx, ev Event) bool {
+	if !c.Resuming {
+		return false
+	}
 	switch e := ev.(type) {
 	case Resumed:
 		return c.Gens.Current(GenConv, e.Gen)
@@ -379,9 +394,16 @@ func resumeOutcomeCurrent(c *agentCtx, ev Event) bool {
 }
 
 var (
-	resumeCurrent       = when("resume current", func(c *agentCtx, ev Event, _ view) bool { return resumeOutcomeCurrent(c, ev) })
+	resumeCurrent = when("resume current", func(c *agentCtx, ev Event, _ view) bool { return resumeOutcomeCurrent(c, ev) })
+	resumeRuns    = when("resume current, not stopping", func(c *agentCtx, ev Event, in view) bool {
+		return resumeOutcomeCurrent(c, ev) && !in.Is(Draining) && !in.Is(Ending)
+	})
+	resumeLandsStopping = when("resume current, stopping", func(c *agentCtx, ev Event, in view) bool {
+		_, ok := ev.(Resumed)
+		return ok && resumeOutcomeCurrent(c, ev) && (in.Is(Draining) || in.Is(Ending))
+	})
 	resumeFailsStopping = guardOn("resume current, stopping", func(c *agentCtx, ev ResumeFailed, in view) bool {
-		return c.Gens.Current(GenConv, ev.Gen) && in.Is(Draining)
+		return resumeOutcomeCurrent(c, ev) && in.Is(Draining)
 	})
 	resumeGivesUp = when("resume current, not stopping", func(c *agentCtx, ev Event, in view) bool {
 		return resumeOutcomeCurrent(c, ev) && !in.Is(Draining)

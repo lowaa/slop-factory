@@ -70,9 +70,9 @@ func TestARaisedHandBackDefersNothing(t *testing.T) {
 	assert.True(t, has[Finish](effects))
 }
 
-// TestAMoveIsMadeInMemoryOnlyOnceRecorded, against the machine: a move whose
-// record fails is refused, and leaves the configuration and the context as
-// they were, with no effect run.
+// internal/agents' TestAMoveIsMadeInMemoryOnlyOnceRecorded, against the
+// machine: a move whose record fails is refused, and leaves the
+// configuration and the context as they were, with no effect run.
 func TestAMoveWhoseRecordFailsIsNotMade(t *testing.T) {
 	t.Parallel()
 	r := working(t)

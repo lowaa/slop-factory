@@ -88,13 +88,31 @@ func restored(t testing.TB, c *agentCtx, leaves ...State) *harnessRun {
 	return r
 }
 
-// fire fires ev and returns its effects, failing the test on an error.
+// fire fires ev and returns its effects, failing the test on an error. A
+// delivery must be for the conversation running after it; its generation is
+// then zeroed, so the tests compare deliveries as plain values.
 func (r *harnessRun) fire(ev Event) []Effect {
 	r.t.Helper()
 	res, err := r.m.Fire(context.Background(), ev)
 	require.NoError(r.t, err, "firing %T in %v", ev, r.m.Configuration())
-	return res.Effects
+	out := make([]Effect, len(res.Effects))
+	for i, f := range res.Effects {
+		switch e := f.(type) {
+		case Deliver:
+			require.Equal(r.t, r.gen(GenConv), e.Gen, "a delivery for the running conversation")
+			f = Deliver{}
+		case Nudge:
+			require.Equal(r.t, r.gen(GenConv), e.Gen, "a nudge for the running conversation")
+			f = Nudge{}
+		}
+		out[i] = f
+	}
+	return out
 }
+
+// firstConv is the stamp of the conversation withConv arms on a new
+// context: the first generation issued.
+func firstConv() Conv { return Conv{When: now(), Gen: 1} }
 
 // conv is the stamp of the running conversation's events.
 func (r *harnessRun) conv() Conv { return Conv{When: now(), Gen: genOf(r.m.Context(), GenConv)} }

@@ -144,7 +144,11 @@ func exploreMoves(def *Definition) (map[move]bool, error) {
 				return nil, err
 			}
 			m.OnCommit(hook)
-			if _, err := m.Fire(context.Background(), ev); err != nil {
+			res, err := m.Fire(context.Background(), ev)
+			if err != nil {
+				return nil, fmt.Errorf("%T in %v: %w", ev, it.snap.Leaves, err)
+			}
+			if err := invariants(m, ev, res.Effects); err != nil {
 				return nil, fmt.Errorf("%T in %v: %w", ev, it.snap.Leaves, err)
 			}
 			push(m)
@@ -175,7 +179,7 @@ func TestEveryStateHasItsMoves(t *testing.T) {
 }
 
 // The moves the manager makes, each from the states its caller can find
-// the agent in (TestTheMovesTheManagerMakesAreAllowed), are made by the
+// the agent in (internal/agents' TestTheMovesTheManagerMakesAreAllowed), are made by the
 // machine.
 func TestTheMovesTheManagerMakesAreMade(t *testing.T) {
 	t.Parallel()
@@ -209,7 +213,7 @@ func TestTheMovesTheManagerMakesAreMade(t *testing.T) {
 	}
 }
 
-// The moves no agent makes (TestTheMovesNoAgentMakes, and every other move
+// The moves no agent makes (internal/agents' TestTheMovesNoAgentMakes, and every other move
 // the table refuses) the machine never makes either.
 func TestTheMovesNoAgentMakesAreNeverMade(t *testing.T) {
 	t.Parallel()

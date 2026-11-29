@@ -39,7 +39,7 @@ func TestTurns(t *testing.T) {
 			ev:    func(r *harnessRun) Event { return TurnStarted{Conv: r.conv()} },
 			leaf:  Working, turn: Turning, reason: []string{"turn started", "turn started"},
 		},
-		// TestATurnInADiscussionIsRefining
+		// internal/agents' TestATurnInADiscussionIsRefining
 		"a turn on a ticket in discussion is refining": {
 			setup: func(t testing.TB) *harnessRun {
 				return restored(t, withConv(newCtx()), Discussion)
@@ -57,7 +57,7 @@ func TestTurns(t *testing.T) {
 			ev:    func(r *harnessRun) Event { return TurnStarted{Conv: r.conv()} },
 			leaf:  Attached, turn: Turning, reason: []string{"turn started"},
 		},
-		// TestAStalledAgentShowingLifeIsWorkingAgain
+		// internal/agents' TestAStalledAgentShowingLifeIsWorkingAgain
 		"a stalled agent showing life is busy again": {
 			setup: func(t testing.TB) *harnessRun {
 				r := working(t)
@@ -178,7 +178,7 @@ func TestSettleTriesItsBranchesInOrder(t *testing.T) {
 			ev.Pending, ev.OpenAsks, ev.Discussion, ev.Outcome, ev.Blockers, ev.Nudges = false, false, false, harness.TurnCompleted, false, 0
 		}, LifeLive},
 	} {
-		ctx, ev := newCtx(), all
+		ctx, ev := withConv(newCtx()), all
 		ctx.Decl = DeclDone
 		c.peel(ctx, &ev)
 		activity := Working
@@ -609,19 +609,85 @@ func TestRecovery(t *testing.T) {
 
 func TestARecoveryThatFailsIsGivenUp(t *testing.T) {
 	t.Parallel()
-	for name, ev := range map[string]func(r *harnessRun) Event{
-		"resume failed": func(r *harnessRun) Event { return ResumeFailed{When: now(), Gen: r.gen(GenConv)} },
-		"given up":      func(*harnessRun) Event { return GiveUp{When: now()} },
+	for name, c := range map[string]struct {
+		resume bool
+		ev     func(r *harnessRun) Event
+	}{
+		"resume failed": {resume: true, ev: func(r *harnessRun) Event { return ResumeFailed{When: now(), Gen: r.gen(GenConv)} }},
+		"given up":      {ev: func(*harnessRun) Event { return GiveUp{When: now()} }},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			r := restored(t, newCtx(), Crashed)
-			r.fire(Resume{When: now()})
-			effects := r.fire(ev(r))
+			if c.resume {
+				r.fire(Resume{When: now()})
+			}
+			effects := r.fire(c.ev(r))
 			assert.Equal(t, Released, r.leaf())
 			assert.Contains(t, effects, Effect(Cleanup{}))
 		})
 	}
+}
+
+// A give-up that lands while a resume is in flight is dropped: the resume's
+// outcome decides.
+func TestAGiveUpDuringAResumeIsDropped(t *testing.T) {
+	t.Parallel()
+	r := restored(t, newCtx(), Crashed)
+	r.fire(Resume{When: now()})
+	assert.Empty(t, r.fire(GiveUp{When: now()}))
+	assert.Equal(t, Crashed, r.leaf())
+}
+
+// Nothing starts once a drain has begun; a resume already under way is let
+// go of when it lands, and one that fails leaves nothing armed, so an end
+// still ends the agent.
+func TestNothingResumesIntoADrain(t *testing.T) {
+	t.Parallel()
+	r := restored(t, newCtx(), Crashed)
+	r.fire(DrainBegun{When: now()})
+	assert.Empty(t, r.fire(Resume{When: now()}))
+
+	r = restored(t, newCtx(), WaitingUser)
+	r.fire(Resume{When: now()})
+	r.fire(DrainBegun{When: now()})
+	assert.Equal(t, []Effect{Shutdown{}}, r.fire(Resumed{When: now(), Gen: r.gen(GenConv)}))
+
+	r = restored(t, newCtx(), WaitingUser)
+	r.fire(Resume{When: now()})
+	r.fire(DrainBegun{When: now()})
+	r.fire(ResumeFailed{When: now(), Gen: r.gen(GenConv)})
+	assert.False(t, convUp(r.m.Context()))
+	r.fire(End{When: now()})
+	assert.Equal(t, Released, r.leaf())
+}
+
+// A delivery's outcome that lands after its conversation exited is stale:
+// it starts no turn.
+func TestADeliveryAfterTheExitIsStale(t *testing.T) {
+	t.Parallel()
+	r := restored(t, withConv(newCtx()), Idle)
+	r.fire(Tell{When: now()})
+	stale := r.conv()
+	r.fire(HarnessExited{Conv: r.conv()})
+	r.fire(Delivered{Conv: stale, Turn: true})
+	assert.True(t, r.m.Is(NoTurn))
+	r.fire(DeliveryWaiting{stale})
+	assert.Equal(t, Exited, r.leaf())
+}
+
+// A drain that overtakes an attach whose lease is being taken lets it
+// finish: the agent is attached for the next daemon, and the lease isn't
+// left behind.
+func TestAHandOverUnderWayFinishesThroughADrain(t *testing.T) {
+	t.Parallel()
+	r := working(t)
+	r.fire(Attach{When: now(), Call: 7, Plan: PlanHandOver})
+	r.fire(HarnessExited{Conv: r.conv()})
+	assert.Empty(t, effectsOf[Reply](r.fire(DrainBegun{When: now()})))
+	effects := r.fire(HandOverReady{When: now(), Gen: r.gen(GenAttach)})
+	assert.Equal(t, Attached, r.leaf())
+	assert.Contains(t, effects, Effect(Reply{Call: 7, Value: AttachDone{}}))
 }
 
 // A restart's resume, while the daemon stops again, leaves it for the next.
@@ -642,12 +708,12 @@ func TestDeliveries(t *testing.T) {
 		reason []string
 		timer  bool
 	}{
-		"no slot":            {ev: DeliveryWaiting{When: now()}, leaf: Idle, reason: []string{"a message waits for a slot"}},
-		"a person in it":     {ev: DeliveryHeld{When: now()}, leaf: Idle, reason: []string{"a person is in its session"}, timer: true},
-		"a pointer they see": {ev: DeliveryHeld{When: now(), Unsubmitted: true}, leaf: Idle, reason: []string{"a person is in its session"}},
-		"a pointer not taken": {ev: DeliveryUnsubmitted{When: now()}, leaf: Stalled,
+		"no slot":            {ev: DeliveryWaiting{firstConv()}, leaf: Idle, reason: []string{"a message waits for a slot"}},
+		"a person in it":     {ev: DeliveryHeld{Conv: firstConv()}, leaf: Idle, reason: []string{"a person is in its session"}, timer: true},
+		"a pointer they see": {ev: DeliveryHeld{Conv: firstConv(), Unsubmitted: true}, leaf: Idle, reason: []string{"a person is in its session"}},
+		"a pointer not taken": {ev: DeliveryUnsubmitted{firstConv()}, leaf: Stalled,
 			reason: []string{"its harness didn't take a message"}},
-		"sent as a turn": {ev: Delivered{When: now(), Turn: true}, leaf: WaitingUser, reason: []string{"slot taken"}},
+		"sent as a turn": {ev: Delivered{Conv: firstConv(), Turn: true}, leaf: WaitingUser, reason: []string{"slot taken"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -663,9 +729,9 @@ func TestDeliveries(t *testing.T) {
 func TestAHeldDeliveryIsRetried(t *testing.T) {
 	t.Parallel()
 	r := restored(t, withConv(newCtx()), Idle)
-	timer := effectsOf[StartTimer](r.fire(DeliveryHeld{When: now()}))[0]
+	timer := effectsOf[StartTimer](r.fire(DeliveryHeld{Conv: r.conv()}))[0]
 	assert.Equal(t, StartTimer{Name: TimerRedeliver, After: testPolicy.HeldRetry, Gen: r.gen(GenRedeliver)}, timer)
-	assert.Empty(t, effectsOf[StartTimer](r.fire(DeliveryHeld{When: now()})), "once at a time")
+	assert.Empty(t, effectsOf[StartTimer](r.fire(DeliveryHeld{Conv: r.conv()})), "once at a time")
 	assert.Empty(t, r.fire(RedeliverDue{When: now(), Gen: timer.Gen - 1}), "stale")
 	assert.Contains(t, r.fire(RedeliverDue{When: now(), Gen: timer.Gen}), Effect(Deliver{}))
 	assert.False(t, r.m.Context().armed(GenRedeliver))
@@ -871,7 +937,7 @@ func TestSinceMovesWithTheLeaf(t *testing.T) {
 	later := t0.Add(time.Hour)
 	r := restored(t, withConv(newCtx()), Idle)
 	r.m.Context().Since = t0
-	r.fire(DeliveryWaiting{When: When{At: later}}) // idle to idle
+	r.fire(DeliveryWaiting{Conv{When: When{At: later}, Gen: r.gen(GenConv)}}) // idle to idle
 	assert.Equal(t, t0, r.m.Context().Since)
 	effects := r.fire(TurnStarted{Conv: Conv{When: When{At: later}, Gen: r.gen(GenConv)}})
 	assert.Equal(t, later, r.m.Context().Since)
