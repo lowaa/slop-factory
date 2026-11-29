@@ -196,7 +196,7 @@ func (b *Builder) ensureClone(ctx context.Context, repo, src string) error {
 		return fmt.Errorf("upgrade: %w", err)
 	}
 	defer func() { _ = os.RemoveAll(tmp) }()
-	b.logger.Info("cloning", "repo", repo, "into", src)
+	b.logger.Info("cloning", "repo", repo, "dir", src)
 	if _, err := b.git.Run(ctx, b.dir, "clone", "--quiet", "--filter=blob:none", "--no-checkout", "--", repo, tmp); err != nil {
 		return fmt.Errorf("upgrade: cloning %s: %w", repo, err)
 	}

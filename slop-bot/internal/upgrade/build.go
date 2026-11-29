@@ -74,7 +74,7 @@ func (b *Builder) Build(ctx context.Context, co *Checkout, s *Stage) (string, er
 	if err != nil {
 		return "", fmt.Errorf("upgrade: no Go to build this source with, so %s is unchanged: %w", s.Target, err)
 	}
-	b.logger.Info("building", "version", co.Version, "go", gv)
+	b.logger.Info("building", "version", co.Version, "detail", "go "+gv)
 	if _, err := b.goIn(ctx, app, co.workFile, "build", "-trimpath",
 		"-ldflags=-X "+b.layout.VersionVar+"="+co.Version, "-o", s.binary, b.layout.Main); err != nil {
 		return "", fmt.Errorf("upgrade: the build failed, so %s is unchanged: %w", s.Target, err)
