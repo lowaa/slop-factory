@@ -5,7 +5,7 @@ go 1.27.4
 require (
 	github.com/google/uuid v1.6.0
 	github.com/lowaa/go-server-kit v0.1.0
-	github.com/lowaa/slop-factory/slop-review/report v0.0.0-20261118092800-d0d2e684048f
+	github.com/lowaa/slop-factory/slop-review/report v0.0.0-20261129120323-587a02223a0a
 	github.com/openai/openai-go/v3 v3.99.0
 	github.com/spf13/pflag v1.1.0
 	github.com/spf13/viper v1.21.0
@@ -18,7 +18,6 @@ require (
 	github.com/coder/websocket v1.8.15 // indirect
 	github.com/fsnotify/fsnotify v1.9.0 // indirect
 	github.com/go-viper/mapstructure/v2 v2.4.0 // indirect
-	github.com/lowaa/slop-factory/go-llm-usage v0.0.0-20261118092800-d0d2e684048f // indirect
 	github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 // indirect
 	github.com/pelletier/go-toml/v2 v2.2.4 // indirect
 	github.com/prometheus/client_golang v1.25.0 // indirect
