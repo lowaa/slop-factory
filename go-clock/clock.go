@@ -75,3 +75,5 @@ func WithDeadline(parent context.Context, c Clock, deadline time.Time) (context.
 	}()
 	return ctx, cancel
 }
+
+// Throwaway: CI filtering demo for #57, never merged.
