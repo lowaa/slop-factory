@@ -436,3 +436,23 @@ func TestACleanStopEndsTheSlotScheduler(t *testing.T) {
 	require.NoError(t, err, "queued in the inbox, for the next start")
 	assert.Empty(t, f.queuedTickets(state.PoolNormal), "no slot queue write")
 }
+
+// A record left stale (a failed write not put right before the daemon
+// stopped) says the agent is mid-work when its process has gone. A restart
+// doesn't take the record's word for a running process: it resumes the
+// conversation by its id, told its last turn may have been cut short, as
+// it would after a crash.
+func TestARestartResumesAnAgentWhoseStaleRecordSaysItWasWorking(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "")
+	s, a := f.waitingAgent("t", nil)
+	f.restartWith(func() {
+		_, err := f.state.Agents.SetState(context.Background(), &state.Transition{Agent: a.Agent, To: state.StateWorking, Reason: "a stale record"})
+		require.NoError(t, err)
+	})
+
+	resumed := f.session()
+	assert.True(t, resumed.Resumed)
+	assert.Equal(t, s.ID, resumed.ID, "the same conversation, by its id")
+	assert.Contains(t, f.user(resumed).Text, "your last turn may have been cut short")
+}

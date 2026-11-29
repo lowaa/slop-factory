@@ -32,7 +32,8 @@ type queueWrite struct {
 	written chan struct{}
 }
 
-// storeWriteTimeout bounds one queue write: its own context, since Stop
+// storeWriteTimeout bounds one store write (a queue write, or storeWrite's):
+// its own context, since Stop
 // cancels the manager's and a queue place taken while the daemon drains must
 // still be there when it starts again.
 const storeWriteTimeout = 30 * time.Second

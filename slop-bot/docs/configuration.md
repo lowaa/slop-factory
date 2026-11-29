@@ -51,7 +51,7 @@ Durations are Go duration strings: `15m`, `24h`, `720h`.
 | `repos[].name` | string | none | The repo's name in the lookup, and part of its worktree directory name. A letter or digit first, then letters, digits, `.`, `_` or `-`; no `..`; at most 100 characters; unique. |
 | `repos[].path` | path | none | The repo's checkout on this machine. Required, and unique: two names for one checkout are refused. |
 | `repos[].git_remote` | string | none | Accepted and kept, but nothing reads it yet (reserved for multi-machine use). |
-| `concurrency.max_active` | int | `4` | Agents in a turn at once, in the normal pool. At least 1. |
+| `concurrency.max_active` | int | `4` | Agents in a turn at once, in the normal pool; an attached agent holds a slot too, into its first turn after the hand-back (see [slots](concepts.md#slots)). At least 1. |
 | `concurrency.max_live` | int | derived: the larger of `3 * max_active` and `max_active + urgent.max_active` | Cap on live harness processes, working or waiting. At the cap, a start stops (parks) the longest-waiting idle agent, which is resumed when it next has work; see [slots](concepts.md#slots). Must be at least `max_active + urgent.max_active`. |
 | `concurrency.urgent.max_active` | int | `1` | Agents in a turn at once, in the urgent pool. `0` turns the urgent pool off: urgent tickets then run in the normal pool, and `status` shows no urgent pool. |
 | `autonomy.enabled` | bool | `false` | Whether tickets that agents file are worked without a person. `slop-bot autonomy on\|off` overrides it at runtime and persists. |

@@ -153,7 +153,11 @@ after which the user is told.
 Two limits bound how many agents run. Both are counted per daemon.
 
 - `concurrency.max_active` (default 4) counts agents **in a turn**. An
-  agent waiting on an answer, a discussion or a merge holds no slot.
+  agent waiting on an answer, a discussion or a merge holds no slot. An
+  agent a person is attached to holds one, and keeps it after the hand-back
+  until its next turn, so new work can't take it in between: while a person
+  is still in its TUI session, the messages it was handed back with wait
+  for them to leave, and the slot waits too.
 - `concurrency.urgent.max_active` (default 1) is a second, separate pool for
   urgent tickets, so a red main branch never queues behind normal work. `0`
   turns it off: urgent tickets then take normal slots.
