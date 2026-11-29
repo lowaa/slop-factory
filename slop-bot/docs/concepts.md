@@ -184,7 +184,9 @@ Two limits bound how many agents run. Both are counted per daemon.
 is stopped or parked for it. Below what is in use, nothing new starts until
 there is room: turns end under a lowered `max_active`, and under a lowered
 `max_live` agents end, since a start still parks at most one agent, and so
-waits while more are live than the limit.
+waits while more are live than the limit. A restart resumes every agent that
+was running, whatever the limit, as it does after the file is edited: they
+are running agents, not new admissions.
 
 An agent that has an answer or message to act on is served before new
 tickets, parked or not, first come first served per pool. New work never
@@ -209,7 +211,8 @@ pick them up: `preparing`, then the work.
 - an agent filing with no repos inherits its creating ticket's repos
 - the budget caps **outstanding** agent-filed tickets (not finished ones) at
   `autonomy.tickets_per_agent` times the number of slots, normal plus urgent
-  (default 10 x 5 = 50). Past it, filings are refused, and the user is told
+  in the config file (default 10 x 5 = 50; a `concurrency set` override
+  doesn't change it). Past it, filings are refused, and the user is told
   once when it fills.
 - the `autonomy` runtime toggle is stored in `state.db` and wins over the
   config default

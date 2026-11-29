@@ -118,6 +118,16 @@ func TestLoweringMaxLiveParksNothingAndNewStartsWait(t *testing.T) {
 		assert.False(t, f.mgr.IsParked(p.Agent))
 	}
 
+	// A restart resumes the agents that were running, as it does after the
+	// file's max_live is lowered: they are running agents, not new
+	// admissions. New work still waits.
+	f.restartWith(nil)
+	for range live {
+		f.await(agents.EventResumed, nil)
+	}
+	f.admitsNothing(fourth.ID)
+	assert.Zero(t, f.parks())
+
 	f.setLimits(map[string]int{config.KeyMaxLive: 3})
 	f.mgr.Kick()
 	f.await(agents.EventParked, of(live[0].Agent))

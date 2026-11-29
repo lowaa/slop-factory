@@ -20,6 +20,11 @@ const (
 // order.
 var ConcurrencyKeys = []string{KeyMaxActive, KeyUrgentMaxActive, KeyMaxLive}
 
+// MaxOverride bounds an override far above any machine's agents, so the
+// arithmetic deriving max_live and summing the slots can't wrap round and
+// pass the checks.
+const MaxOverride = 1 << 16
+
 // ErrInvalidOverride is a concurrency override refused, as the config file
 // would be refused for the same values.
 var ErrInvalidOverride = errors.New("invalid concurrency override")
@@ -47,8 +52,11 @@ func (c *Config) WithOverrides(overrides map[string]int) (*Config, error) {
 	v := &validation{}
 	for _, key := range slices.Sorted(maps.Keys(overrides)) {
 		n := overrides[key]
-		if n < 1 {
+		switch {
+		case n < 1:
 			v.add("%s: %d is below 1", key, n)
+		case n > MaxOverride:
+			v.add("%s: %d is above %d", key, n, MaxOverride)
 		}
 		switch key {
 		case KeyMaxActive:

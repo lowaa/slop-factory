@@ -201,7 +201,7 @@ Ticket statuses: `preparing`, `discussion`, `open`, `in_progress`,
 | `discussions resolve <ticket> <resolution>` | Resolve a discussion. The ticket goes back to `open`, and the agent is told your decision. |
 | `autonomy [on\|off\|status]` | Whether agent-filed tickets are worked without a person. Persisted; overrides `autonomy.enabled`. |
 | `concurrency show` | The concurrency limits in force, and where each came from: the file, a default, derived, or a runtime override. |
-| `concurrency set max_active=N [max_live=N] [--urgent]` | Override limits while the daemon runs; `--urgent` sets the urgent pool's `max_active` (the pool must be on in the file). Kept in `state.db` across restarts, checked as the config file is (each at least 1, `max_live` at least every slot), and logged in `events` (`concurrency.changed`: who, the key, the old and new values). No running agent is stopped: below what is in use, nothing new starts until there is room. |
+| `concurrency set max_active=N [max_live=N] [--urgent]` | Override limits while the daemon runs; `--urgent` sets the urgent pool's `max_active` (the pool must be on in the file). Kept in `state.db` across restarts, checked as the config file is (each at least 1 and at most 65536, `max_live` at least every slot), and logged in `events` (`concurrency.changed`: who, the key, the old and new values). No running agent is stopped: below what is in use, nothing new starts until there is room. |
 | `concurrency reset [max_active\|max_live] [--urgent]` | Drop an override, or every one, back to the file's value. |
 
 `transcript` flags:

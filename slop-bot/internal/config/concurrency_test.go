@@ -1,6 +1,7 @@
 package config
 
 import (
+	"math"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -56,6 +57,8 @@ func TestAnOverrideIsValidatedAsTheFileIs(t *testing.T) {
 		"max_live too low":     {c, map[string]int{KeyMaxLive: 2}, "concurrency.max_live: 2 is below max_active + urgent.max_active (3)"},
 		"urgent pool off":      {off, map[string]int{KeyUrgentMaxActive: 1}, "the urgent pool is off in the config file"},
 		"unknown key":          {c, map[string]int{"concurrency.max_idle": 1}, "concurrency.max_idle: not a concurrency key"},
+		// 3 × max_active, deriving max_live, would wrap negative and pass.
+		"overflowing": {off, map[string]int{KeyMaxActive: math.MaxInt}, "concurrency.max_active: 9223372036854775807 is above 65536"},
 	} {
 		_, err := tc.c.WithOverrides(tc.ov)
 		require.ErrorIs(t, err, ErrInvalidOverride, name)

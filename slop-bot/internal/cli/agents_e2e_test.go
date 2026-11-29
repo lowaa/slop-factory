@@ -222,13 +222,16 @@ func TestConcurrencyIsShownSetAndReset(t *testing.T) {
 	set := e.h.ok(t, "concurrency", "set", "max_active=2", "max_live=5")
 	assert.Regexp(t, `concurrency\.max_active +2 +override`, set)
 	assert.Regexp(t, `concurrency\.max_live +5 +override`, set)
-	assert.Regexp(t, `concurrency\.urgent\.max_active +3 +override`, e.h.ok(t, "concurrency", "set", "--urgent", "max_active=3"))
+	urgent := e.h.ok(t, "concurrency", "set", "--urgent", "max_active=3", "max_live=8")
+	assert.Regexp(t, `concurrency\.urgent\.max_active +3 +override`, urgent)
+	assert.Regexp(t, `concurrency\.max_live +8 +override`, urgent, "--urgent is max_active's alone")
+	assert.Regexp(t, `concurrency\.max_active +2 +override`, urgent)
 	assert.Regexp(t, `concurrency\.max_active +2 +override`, e.h.ok(t, "status", "--settings"))
 	assert.Contains(t, e.h.ok(t, "status"), "pool 0/2")
 
 	assert.Equal(t, exitDataErr, e.h.run(t, "concurrency", "set", "max_live=1"))
 	assert.Contains(t, e.h.err.String(), "concurrency.max_live: 1 is below max_active + urgent.max_active (5)")
-	for _, bad := range [][]string{{"set", "max_active"}, {"set", "max_active=x"}, {"set", "max_idle=2"}, {"set", "--urgent", "max_live=9"}, {"reset", "max_idle"}} {
+	for _, bad := range [][]string{{"set", "max_active"}, {"set", "max_active=x"}, {"set", "max_idle=2"}, {"reset", "max_idle"}} {
 		assert.Equal(t, exitUsage, e.h.run(t, append([]string{"concurrency"}, bad...)...), "%v", bad)
 	}
 

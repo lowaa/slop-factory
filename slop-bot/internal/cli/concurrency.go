@@ -33,11 +33,15 @@ func (a *app) concurrencyCmd() *cobra.Command {
 			out, err := call(a, cmd, api.ConcurrencyRoute, nil)
 			return a.emitConcurrency(cmd, out, err)
 		},
-	})
+	}, a.concurrencySetCmd(), a.concurrencyResetCmd())
+	return c
+}
+
+func (a *app) concurrencySetCmd() *cobra.Command {
 	var urgent bool
-	set := &cobra.Command{
+	c := &cobra.Command{
 		Use:   "set max_active=N [max_live=N]",
-		Short: "Override limits; --urgent sets the urgent pool's max_active",
+		Short: "Override limits; --urgent makes max_active the urgent pool's",
 		Args:  cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			values := map[string]int{}
@@ -57,9 +61,13 @@ func (a *app) concurrencyCmd() *cobra.Command {
 			return a.emitConcurrency(cmd, out, err)
 		},
 	}
-	set.Flags().BoolVar(&urgent, "urgent", false, "max_active is the urgent pool's")
-	var resetUrgent bool
-	reset := &cobra.Command{
+	c.Flags().BoolVar(&urgent, "urgent", false, "max_active is the urgent pool's (max_live is every pool's)")
+	return c
+}
+
+func (a *app) concurrencyResetCmd() *cobra.Command {
+	var urgent bool
+	c := &cobra.Command{
 		Use:   "reset [max_active|max_live]",
 		Short: "Drop an override, or every one, back to the config file's value",
 		Args:  cobra.MaximumNArgs(1),
@@ -67,33 +75,31 @@ func (a *app) concurrencyCmd() *cobra.Command {
 			in := &api.ConcurrencyReset{}
 			switch {
 			case len(args) == 1:
-				key, err := concurrencyKey(args[0], resetUrgent)
+				key, err := concurrencyKey(args[0], urgent)
 				if err != nil {
 					return err
 				}
 				in.Keys = []string{key}
-			case resetUrgent:
+			case urgent:
 				in.Keys = []string{config.KeyUrgentMaxActive}
 			}
 			out, err := call(a, cmd, api.ResetConcurrencyRoute, in)
 			return a.emitConcurrency(cmd, out, err)
 		},
 	}
-	reset.Flags().BoolVar(&resetUrgent, "urgent", false, "the urgent pool's max_active")
-	c.AddCommand(set, reset)
+	c.Flags().BoolVar(&urgent, "urgent", false, "the urgent pool's max_active")
 	return c
 }
 
 // concurrencyKey is the config key name stands for: max_active is the
-// urgent pool's with --urgent; max_live is every pool's.
+// urgent pool's with --urgent; max_live counts every pool's processes, so
+// --urgent leaves it alone.
 func concurrencyKey(name string, urgent bool) (string, error) {
 	switch {
 	case name == "max_active" && urgent:
 		return config.KeyUrgentMaxActive, nil
 	case name == "max_active":
 		return config.KeyMaxActive, nil
-	case name == "max_live" && urgent:
-		return "", withExit(exitUsage, fmt.Errorf("concurrency: max_live counts every pool's processes: --urgent applies to max_active"))
 	case name == "max_live":
 		return config.KeyMaxLive, nil
 	}
