@@ -91,9 +91,9 @@ stateDiagram-v2
     Attached --> BusyChoice : handed back: HandBack [joined, in a turn] / rejoin
     Attached --> Idle : handed back: HandBack [joined, between turns] / rejoin
     Attached --> Attached : resuming: HandBack (internal) [session gone] / resume the conversation
-    Dead --> Dead : resuming: Resume (internal) [no conversation, not stopping] / resume the conversation
+    Dead --> Dead : resuming: Resume (internal) [no conversation, nothing under way] / resume the conversation
     Dead --> Dead : Resume (ignore) [else]
-    Live --> Live : resuming: Resume (internal) [no conversation, not stopping] / resume the conversation
+    Live --> Live : resuming: Resume (internal) [no conversation, nothing under way] / resume the conversation
     Live --> Live : Resume (ignore) [else]
     Dead --> Idle : resumed: Resumed [resume current, not stopping] / resumed
     Dead --> Dead : resumed while stopping: Resumed (internal) [resume current, stopping] / let go
@@ -113,9 +113,9 @@ stateDiagram-v2
     Activity --> EndChoice : ended: ResumeFailed [resume current, ending] / drop the resume, clean up
     Activity --> Activity : ResumeFailed (ignore) [else]
     Ended --> Ended : ResumeFailed (ignore)
-    Live --> Released : given up: GiveUp [no conversation] / give up
+    Live --> Released : given up: GiveUp [no conversation, not held] / give up
     Live --> Live : GiveUp (ignore) [else]
-    Dead --> Released : given up: GiveUp [no conversation] / give up
+    Dead --> Released : given up: GiveUp [no conversation, not held] / give up
     Dead --> Dead : GiveUp (ignore) [else]
     Live --> Idle : a message waits for a slot: DeliveryWaiting [current, not held or stopping]
     Live --> Live : DeliveryWaiting (ignore) [else]
@@ -191,7 +191,7 @@ stateDiagram-v2
     Parked --> Parked : wake: Wake (internal) / queue for a slot
     Parking --> Parking : wake: ReposAdded (internal) / queue for a slot
     Parked --> Parked : wake: ReposAdded (internal) / queue for a slot
-    Parked --> Parked : unparking: SlotServed (internal) [live, no conversation] / resume the conversation
+    Parked --> Parked : unparking: SlotServed (internal) [parked, live, no conversation] / resume the conversation
     Parked --> Parked : SlotServed (ignore) [else]
     Parked --> LifeLive : unparked: Resumed [resume current]
     Parked --> Ending : not unparked: ResumeFailed [resume current, not stopping]

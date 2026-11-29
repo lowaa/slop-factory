@@ -27,7 +27,7 @@ func TestATurnSpendsACarriedSlot(t *testing.T) {
 func TestAHandBackReplacingASessionRequeues(t *testing.T) {
 	t.Parallel()
 	r := joined(t)
-	effects := r.fire(HandBack{When: now(), Call: 4, SessionGone: true})
+	effects := r.fire(HandBack{When: now(), Call: 4, Holder: "h", SessionGone: true})
 	assert.Contains(t, effects, Effect(Requeue{}))
 	assert.Contains(t, effects, Effect(ReleaseLease{Holder: "h"}))
 	assert.Empty(t, r.fire(HarnessExited{Conv: Conv{When: now(), Gen: r.gen(GenConv) - 1}}), "the old exit is stale")

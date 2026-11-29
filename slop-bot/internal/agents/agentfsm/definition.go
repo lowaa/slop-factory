@@ -218,9 +218,9 @@ func activityResume() []transition {
 		{From: Activity, On: KindResumeFailed, Else: true, Type: fsm.Ignore},
 		{From: Ended, On: KindResumeFailed, Type: fsm.Ignore},
 
-		{Name: "given up", From: Live, On: KindGiveUp, When: hasNoConv, To: Released, Do: acts(giveUp)},
+		{Name: "given up", From: Live, On: KindGiveUp, When: givable, To: Released, Do: acts(giveUp)},
 		{From: Live, On: KindGiveUp, Else: true, Type: fsm.Ignore},
-		{Name: "given up", From: Dead, On: KindGiveUp, When: hasNoConv, To: Released, Do: acts(giveUp)},
+		{Name: "given up", From: Dead, On: KindGiveUp, When: givable, To: Released, Do: acts(giveUp)},
 		{From: Dead, On: KindGiveUp, Else: true, Type: fsm.Ignore},
 	}
 }

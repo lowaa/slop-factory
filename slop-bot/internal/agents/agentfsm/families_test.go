@@ -910,9 +910,11 @@ func TestTheLifecycleOverrides(t *testing.T) {
 
 	r = working(t)
 	r.fire(Attach{When: now(), Call: 7, Plan: PlanHandOver})
+	attach := r.gen(GenAttach)
 	effects = r.fire(End{When: now()})
 	assert.Contains(t, effects, Effect(Reply{Call: 7, Err: ErrNotLive}))
-	assert.Empty(t, r.fire(HandOverReady{When: now(), Gen: 1}), "the hand-over is stale")
+	assert.False(t, r.m.Context().armed(GenAttach))
+	assert.Empty(t, r.fire(HandOverReady{When: now(), Gen: attach}), "the hand-over the end gave up is stale")
 }
 
 func TestTicketChanges(t *testing.T) {

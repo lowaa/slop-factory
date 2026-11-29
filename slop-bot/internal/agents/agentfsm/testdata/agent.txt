@@ -60,12 +60,12 @@ Agent (parallel)
       on HandOverReady (ignore) [else]
       attach abandoned: on HandOverFailed -> Attached [hand-over current, not stopping] do hand back
       on HandOverFailed (ignore) [else]
-      resuming: on Resume (internal) [no conversation, not stopping] do resume the conversation
+      resuming: on Resume (internal) [no conversation, nothing under way] do resume the conversation
       on Resume (ignore) [else]
       resumed while stopping: on Resumed (internal) [resume current, stopping] do let go
       resumed: on Resumed (internal) [resume current, not stopping] do resumed
       on Resumed (ignore) [else]
-      given up: on GiveUp -> Released [no conversation] do give up
+      given up: on GiveUp -> Released [no conversation, not held] do give up
       on GiveUp (ignore) [else]
       a message waits for a slot: on DeliveryWaiting -> Idle [current, not held or stopping]
       on DeliveryWaiting (ignore) [else]
@@ -114,12 +114,12 @@ Agent (parallel)
         ended: on ResumeFailed -> EndChoice [resume current, ending] do drop the resume, clean up
         on ResumeFailed (ignore) [else]
     Dead (composite) initial Exited
-      resuming: on Resume (internal) [no conversation, not stopping] do resume the conversation
+      resuming: on Resume (internal) [no conversation, nothing under way] do resume the conversation
       on Resume (ignore) [else]
       resumed: on Resumed -> Idle [resume current, not stopping] do resumed
       resumed while stopping: on Resumed (internal) [resume current, stopping] do let go
       on Resumed (ignore) [else]
-      given up: on GiveUp -> Released [no conversation] do give up
+      given up: on GiveUp -> Released [no conversation, not held] do give up
       on GiveUp (ignore) [else]
       ended: on End -> EndChoice [no conversation] do clean up
       on End (ignore) [else]
@@ -177,7 +177,7 @@ Agent (parallel)
         wake: on Tell (internal) do queue for a slot
         wake: on Wake (internal) do queue for a slot
         wake: on ReposAdded (internal) do queue for a slot
-        unparking: on SlotServed (internal) [live, no conversation] do resume the conversation
+        unparking: on SlotServed (internal) [parked, live, no conversation] do resume the conversation
         on SlotServed (ignore) [else]
         unparked: on Resumed -> LifeLive [resume current]
         not unparked: on ResumeFailed -> Ending [resume current, not stopping]

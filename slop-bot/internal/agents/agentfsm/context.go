@@ -92,6 +92,9 @@ type agentCtx struct {
 	// AttachAbandoned is an attach whose caller gave up while the
 	// conversation was still stopping.
 	AttachAbandoned bool
+	// HandingOver is an attach's HandOver gone out: the owner is taking
+	// the lease, so it must be let go if the attach doesn't finish.
+	HandingOver bool
 	// Joined is a person who attached by joining the session as it ran: it
 	// runs on through the attach.
 	Joined bool

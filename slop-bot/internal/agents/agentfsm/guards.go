@@ -129,14 +129,22 @@ var (
 		return convUp(c) && ev.Call == c.Pending.Attach
 	})
 
-	// Nothing starts once a drain or an end has begun: the next daemon
-	// resumes it.
-	resumable = when("no conversation, not stopping", func(c *agentCtx, _ Event, in view) bool {
-		return !convUp(c) && !in.Is(Draining) && !in.Is(Ending)
+	// Nothing starts once a drain or an end has begun (the next daemon
+	// resumes it), nor under a person, a park or a finish. A restart that
+	// finds an attach with no lease restores Starting, as today's resume
+	// records "an interrupted hand-back", so Attached is always a person's.
+	resumable = when("no conversation, nothing under way", func(c *agentCtx, _ Event, in view) bool {
+		return !convUp(c) && !held(in) && !in.Is(Draining) && !in.Is(Ending) &&
+			!in.Is(Parking) && !in.Is(Parked) && !in.Is(Finishing)
 	})
 	// A parked agent ended or given up meanwhile is not resumed.
-	unparkable = when("live, no conversation", func(c *agentCtx, ev Event, in view) bool {
-		return in.Is(Live) && resumable.Fn(c, ev, in)
+	unparkable = when("parked, live, no conversation", func(c *agentCtx, _ Event, in view) bool {
+		return in.Is(Live) && !convUp(c) && !in.Is(Draining) && !in.Is(Ending)
+	})
+	// A give-up releases an agent with nothing running and nobody holding
+	// it: a person's TUI, or a park still stopping, keeps it.
+	givable = when("no conversation, not held", func(c *agentCtx, _ Event, in view) bool {
+		return !convUp(c) && !held(in) && !in.Is(Parking)
 	})
 
 	inHandBack = when("in a hand-back", func(c *agentCtx, _ Event, in view) bool {

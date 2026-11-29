@@ -65,6 +65,20 @@ func genOrNone(c *agentCtx, name GenName) int {
 
 func consumeDecl(c *agentCtx) { c.Decl, c.Summary = DeclNone, "" }
 
+// endAttach ends an attach under way: answered, given up or overtaken.
+func endAttach(c *agentCtx) {
+	c.Gens.Disarm(GenAttach)
+	c.NoResume, c.AttachAbandoned, c.HandingOver, c.Pending.Attach = false, false, false, 0
+}
+
+// releaseLease lets holder's lease go. A hand-back the machine raised for
+// itself (an attach given up, or failed) has no lease to let go.
+func releaseLease(o out, holder string) {
+	if holder != "" {
+		o.Emit(ReleaseLease{Holder: holder})
+	}
+}
+
 // leaf names an Activity leaf's entry and exit, which keep Since: it moves
 // only when the leaf does, as setStateIf's did, not on a move back to the
 // same leaf. Every Activity move kicks the scheduler.
@@ -103,12 +117,20 @@ var (
 	// The Turn region's actions.
 
 	// A turn holds a slot by itself, so it spends one a hand-back carried:
-	// carried past the turn, nothing that ends it would give it back.
-	turnBegan    = do("turn began", func(c *agentCtx, _ Event, _ out) { c.PersonIn, c.HoldsSlot = false, false })
-	leaveSettle  = do("drop the settle", func(c *agentCtx, _ Event, _ out) { c.Gens.Disarm(GenSettle) })
-	noteWaiting  = do("note a message", func(c *agentCtx, _ Event, _ out) { c.Waiting = true })
-	slotTaken    = do("slot taken", func(c *agentCtx, _ Event, _ out) { c.HoldsSlot = false })
-	convGone     = do("conversation gone", func(c *agentCtx, _ Event, o out) { c.Gens.Disarm(GenConv); o.Emit(Requeue{}) })
+	// carried past the turn, nothing that ends it would give it back. A
+	// message noted while a settle it overtook waited goes at this turn's
+	// end, as does one an exit overtook (it is requeued).
+	turnBegan = do("turn began", func(c *agentCtx, _ Event, _ out) {
+		c.PersonIn, c.HoldsSlot, c.Waiting = false, false, false
+	})
+	leaveSettle = do("drop the settle", func(c *agentCtx, _ Event, _ out) { c.Gens.Disarm(GenSettle) })
+	noteWaiting = do("note a message", func(c *agentCtx, _ Event, _ out) { c.Waiting = true })
+	slotTaken   = do("slot taken", func(c *agentCtx, _ Event, _ out) { c.HoldsSlot = false })
+	convGone    = do("conversation gone", func(c *agentCtx, _ Event, o out) {
+		c.Gens.Disarm(GenConv)
+		c.Waiting, c.HoldsSlot = false, false
+		o.Emit(Requeue{})
+	})
 	interrupt    = emit("interrupt", Interrupt{})
 	steer        = emit("steer", Steer{})
 	deliver      = do("deliver", func(c *agentCtx, _ Event, o out) { emitDeliver(c, o) })
@@ -354,13 +376,11 @@ var (
 
 	handOver = do("take the lease", func(c *agentCtx, _ Event, o out) {
 		gen, _ := c.Gens.Gen(GenAttach)
+		c.HandingOver = true
 		o.Emit(HandOver{Gen: gen, Holder: c.Holder})
 	})
 
-	dropAttach = do("drop the attach", func(c *agentCtx, _ Event, _ out) {
-		c.Gens.Disarm(GenAttach)
-		c.AttachAbandoned = false
-	})
+	dropAttach = do("drop the attach", func(c *agentCtx, _ Event, _ out) { endAttach(c) })
 
 	handBackAbandoned = do("hand back", func(_ *agentCtx, ev Event, o out) {
 		o.Raise(HandBack{When: When{At: ev.at()}, Why: "the attach was given up before its TUI started", SessionGone: true})
@@ -373,20 +393,18 @@ var (
 	attachedRecord = do("record", func(_ *agentCtx, _ Event, o out) { record(o, api.EventAttached) })
 	released       = do("let go", func(c *agentCtx, _ Event, o out) {
 		record(o, api.EventAttached)
-		o.Emit(ReleaseLease{Holder: c.Holder})
+		releaseLease(o, c.Holder)
 	})
 
 	handedOver = do("answer the attach", func(c *agentCtx, _ Event, o out) {
-		c.Gens.Disarm(GenAttach)
 		reply(o, c.Pending.Attach, AttachDone{Released: c.NoResume}, nil)
-		c.Pending.Attach = 0
+		endAttach(c)
 	})
 
 	handOverFailed = do("answer the attach", func(c *agentCtx, _ Event, o out) {
-		c.Gens.Disarm(GenAttach)
-		o.Emit(ReleaseLease{Holder: c.Holder})
+		releaseLease(o, c.Holder)
 		reply(o, c.Pending.Attach, nil, ErrHandOverFailed)
-		c.Pending.Attach = 0
+		endAttach(c)
 	})
 )
 
@@ -397,6 +415,7 @@ var (
 			reply(o, ev.Call, nil, ErrStopping)
 			return
 		}
+		releaseLease(o, ev.Holder)
 		reply(o, ev.Call, OutcomeEnded, nil)
 	})
 
@@ -411,7 +430,7 @@ var (
 	handBackFinish = doOn("finish", func(c *agentCtx, ev HandBack, o out) {
 		hb := ev
 		c.HandBack, c.Pending.HandBack = &hb, ev.Call
-		o.Emit(ReleaseLease{Holder: c.Holder})
+		releaseLease(o, ev.Holder)
 		if ev.Call != 0 {
 			o.Emit(Defer{Call: ev.Call})
 		}
@@ -424,7 +443,7 @@ var (
 		// A turn that runs on holds the slot itself: one carried past its
 		// end would never be given back.
 		inTurn := o.Is(Turning)
-		o.Emit(ReleaseLease{Holder: c.Holder})
+		releaseLease(o, ev.Holder)
 		c.HoldsSlot, c.Holder = !inTurn, ""
 		record(o, api.EventHandedBack)
 		o.Emit(Notify{Notice: NoticeHandBack})
@@ -445,7 +464,7 @@ var (
 		if convUp(c) {
 			o.Emit(Requeue{})
 		}
-		o.Emit(ReleaseLease{Holder: c.Holder})
+		releaseLease(o, ev.Holder)
 		c.Resuming = true
 		o.Emit(ResumeConv{Gen: c.Gens.Arm(GenConv)})
 	})
@@ -456,13 +475,16 @@ var (
 	ending = doOn("stop for good", func(c *agentCtx, ev End, o out) {
 		c.EndDone = ev.Done
 		o.Emit(RevokeMerge{})
+		if c.HandingOver {
+			releaseLease(o, c.Holder)
+		}
 		if convUp(c) {
 			o.Emit(StopConv{Force: ev.Forced})
 		}
-		c.Gens.Disarm(GenAttach)
 		reply(o, c.Pending.Attach, nil, ErrNotLive)
 		reply(o, c.Pending.HandBack, OutcomeEnded, nil)
-		c.Pending = Calls{}
+		endAttach(c)
+		c.Pending, c.HandBack, c.HoldsSlot = Calls{}, nil, false
 	})
 
 	// A drain gives up an attach still waiting for its conversation to
@@ -470,10 +492,11 @@ var (
 	// on, as today's attach outlives its request: its HandOverReady lands
 	// in Draining, and the next daemon adopts the attached agent.
 	draining = do("let go", func(c *agentCtx, _ Event, o out) {
-		if convUp(c) {
-			c.Gens.Disarm(GenAttach)
+		if !c.HandingOver {
 			reply(o, c.Pending.Attach, nil, ErrStopping)
-			c.Pending.Attach = 0
+			endAttach(c)
+		}
+		if convUp(c) {
 			o.Emit(Shutdown{})
 		}
 	})
