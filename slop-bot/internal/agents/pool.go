@@ -26,8 +26,8 @@ type slotScheduler struct {
 	// after that is refused (do reports false).
 	quit chan struct{}
 	done chan struct{}
-	// The loop starts with the first request, so a Manager that is made
-	// but never started (an earlier component failed) leaves no goroutine.
+	// The loop starts with Manager.Start, so a Manager that is made but
+	// never started (an earlier component failed) leaves no goroutine.
 	pool    *pool
 	startMu sync.Mutex
 	started bool
@@ -60,6 +60,10 @@ type pool struct {
 	// pair, so a refused retry doesn't tell them again within the window.
 	guardTold map[string]time.Time
 	drain     drainPhase
+	// writer records the queue's changes in state.db; pending are those
+	// the request being run has made, which it waits for (do).
+	writer  *queueWriter
+	pending []<-chan struct{}
 }
 
 // startPlace is one ticket's start in flight.
@@ -100,19 +104,26 @@ func newSlotScheduler(m *Manager) *slotScheduler {
 	return s
 }
 
-// start runs the loop, once, unless the slotScheduler has been closed. It
-// reports whether the loop runs.
-func (s *slotScheduler) start() bool {
+// start runs the loop, once (Manager.Start does), unless the
+// slotScheduler has been closed.
+func (s *slotScheduler) start() {
 	s.startMu.Lock()
 	defer s.startMu.Unlock()
-	if s.closed {
-		return false
+	if s.closed || s.started {
+		return
 	}
-	if !s.started {
-		s.started = true
-		go s.run(s.pool)
-	}
-	return true
+	s.started = true
+	s.pool.writer = newQueueWriter(s.pool.m.opts.Clock)
+	go s.run(s.pool)
+}
+
+// running reports whether the loop has started and not been closed: a
+// request before Start (the daemon's status route can come first) or after
+// close is refused.
+func (s *slotScheduler) running() bool {
+	s.startMu.Lock()
+	defer s.startMu.Unlock()
+	return s.started && !s.closed
 }
 
 func (s *slotScheduler) run(p *pool) {
@@ -141,21 +152,34 @@ func (s *slotScheduler) close() {
 	}
 	s.startMu.Unlock()
 	<-s.done
+	if started {
+		// What the last requests queued is written before close returns.
+		s.pool.writer.close()
+	}
 }
 
 // do runs f on the slotScheduler's goroutine and waits for it, reporting
 // false, without running it, once the loop has ended.
 func (s *slotScheduler) do(f func(p *pool)) bool {
-	if !s.start() {
+	if !s.running() {
 		return false
 	}
-	ran := make(chan struct{})
+	ran := make(chan []<-chan struct{}, 1)
 	select {
-	case s.reqs <- func(p *pool) { defer close(ran); f(p) }:
+	case s.reqs <- func(p *pool) {
+		f(p)
+		writes := p.pending
+		p.pending = nil
+		ran <- writes
+	}:
 	case <-s.done:
 		return false
 	}
-	<-ran
+	// Its state.db writes, off the loop: the caller sees state.db as the
+	// request left it, and no other request waits on them.
+	for _, written := range <-ran {
+		<-written
+	}
 	return true
 }
 

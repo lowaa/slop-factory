@@ -329,3 +329,31 @@ func TestAWaitEndedByCloseOrExit(t *testing.T) {
 	assert.ErrorIs(t, r.conv.Ended(), tuidriver.ErrExited)
 	assert.NoError(t, tuidriver.Stopped(r.conv.Ended()), "an exit is what Stop wanted")
 }
+
+// A session whose harness exited says it has gone (Gone) before its dead
+// pane is removed: removing it ends a joined person's tmux client, and the
+// hand-back that follows must find the session gone, not still running.
+func TestAGoneSessionSaysSoBeforeTheDeadPaneGoes(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	var first atomic.Bool
+	reported := make(chan bool, 1)
+	var conv atomic.Pointer[tuidriver.Conversation]
+	r.Harness.Host = &faultyHost{Tmux: r.Host, kill: func(context.Context) error {
+		if first.CompareAndSwap(false, true) {
+			select {
+			case <-conv.Load().Gone():
+				reported <- true
+			default:
+				reported <- false
+			}
+		}
+		return nil
+	}}
+	r.conv = r.launch(t, nil)
+	conv.Store(r.conv)
+
+	r.do(t, fake.Command{Cmd: fake.CmdExit})
+	assert.True(t, <-reported, "gone before the kill")
+	next(r.ctx, t, r.conv, harness.Exited)
+}

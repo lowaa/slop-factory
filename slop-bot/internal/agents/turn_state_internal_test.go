@@ -84,7 +84,7 @@ func storedRunner(t *testing.T) *runner {
 	require.NoError(t, err)
 	m := bareManager(t, 1)
 	m.opts.State, m.opts.Clock, m.opts.Logger = st, clk, slog.New(slog.DiscardHandler)
-	m.states = st.Agents
+	m.states, m.queue = st.Agents, st.Queue
 	m.opts.Config.Agents.Nudges = 3
 	m.kick = make(chan struct{}, 1)
 	return &runner{m: m, id: "a1", ticket: "1", st: state.StateWorking}
@@ -119,4 +119,52 @@ func TestAnAttachLandingWhileATurnSettlesIsKept(t *testing.T) {
 			assert.Empty(t, queued, "no nudge for a person's session")
 		})
 	}
+}
+
+// exitedConv is a conversation whose session has gone, its exit not yet
+// read by the runner.
+type exitedConv struct {
+	idleConv
+	gone chan struct{}
+}
+
+func (c exitedConv) Gone() <-chan struct{} { return c.gone }
+
+// A hand-back racing the exit of a joined session (the person quit the
+// harness, which ended their client) doesn't claim the session as still
+// running: the hand-back resumes the conversation, and the exit is the
+// joined one, not a crash.
+func TestAHandBackDoesntClaimAJoinedSessionThatHasGone(t *testing.T) {
+	t.Parallel()
+	gone := make(chan struct{})
+	close(gone)
+	r := &runner{conv: exitedConv{gone: gone}, st: state.StateAttached, joinable: true, exited: make(chan struct{})}
+
+	assert.False(t, r.joined())
+	assert.False(t, r.rejoined)
+}
+
+// undeliveredConv is a conversation that held nothing.
+type undeliveredConv struct{ idleConv }
+
+func (undeliveredConv) Undelivered() []*harness.Message { return nil }
+
+// The exit of a runner already let go of (a hand-back that gave up waiting
+// for it recovered the agent) is not a crash to act on: its replacement is
+// the agent's runner now, and must not be forgotten for it.
+func TestTheExitOfARunnerLetGoOfIsLeftAlone(t *testing.T) {
+	t.Parallel()
+	r := storedRunner(t)
+	r.conv = undeliveredConv{}
+	replacement := &runner{m: r.m, id: r.id, ticket: r.ticket}
+	r.m.slots.do(func(p *pool) { p.runners[r.id] = replacement })
+
+	r.exitedWith(context.Background(), &harness.Event{Kind: harness.Exited, ExitCode: 1})
+
+	cur, ok := r.m.runner(r.id)
+	assert.True(t, ok)
+	assert.Same(t, replacement, cur, "the replacement stays")
+	rec, err := r.m.opts.State.Agents.Get(context.Background(), r.id)
+	require.NoError(t, err)
+	assert.Equal(t, state.StateWorking, rec.State, "not crashed")
 }

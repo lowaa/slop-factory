@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -24,7 +25,8 @@ import (
 // process, so none is wanted.
 
 func bareManager(t *testing.T, maxLive int) *Manager {
-	m := newManager(&Options{Config: &config.Config{Concurrency: config.Concurrency{MaxLive: maxLive}}})
+	m := newManager(&Options{Config: &config.Config{Concurrency: config.Concurrency{MaxLive: maxLive}}, Clock: clock.Real{}})
+	m.slots.start() // as Start does
 	t.Cleanup(m.slots.close)
 	return m
 }
@@ -173,6 +175,7 @@ func TestTwoTakersOfTheLastSlotGetOneBetweenThem(t *testing.T) {
 	m := bareManager(t, 4)
 	m.opts.Config.Concurrency.MaxActive = 1
 	m.opts.State = openState(t, clock.Real{})
+	m.queue = m.opts.State.Queue
 	m.opts.Logger = slog.New(slog.DiscardHandler)
 	a, b := idleRunner("a", time.Time{}), idleRunner("b", time.Time{})
 	m.slots.do(func(p *pool) { p.runners[a.id], p.runners[b.id] = a, b })
@@ -233,14 +236,75 @@ func TestAFailedStartEndsTheSlotScheduler(t *testing.T) {
 	assert.False(t, m.slots.do(func(*pool) {}), "the loop has ended")
 }
 
-// A Manager made but never used (an earlier component failed to start)
-// runs no slotScheduler goroutine, and closing it still refuses requests.
-func TestAnUnusedManagerRunsNoSlotScheduler(t *testing.T) {
+// A Manager made but never started (an earlier component failed to start)
+// runs no slotScheduler goroutine, even when asked something before Start
+// (the status route can come first), and closing it refuses requests.
+func TestAnUnstartedManagerRunsNoSlotScheduler(t *testing.T) {
 	t.Parallel()
 	m := newManager(&Options{Config: &config.Config{}})
+	assert.Empty(t, m.PoolUsage()[0].Active, "asked before Start")
 	assert.False(t, m.slots.started)
 
 	m.slots.close()
 	assert.False(t, m.slots.do(func(*pool) { t.Error("ran after close") }))
 	assert.False(t, m.slots.started)
+}
+
+// heldQueue holds the first slot queue write until release is closed.
+type heldQueue struct {
+	slotQueueStore
+	once             sync.Once
+	entered, release chan struct{}
+}
+
+func (h *heldQueue) PushFront(ctx context.Context, pl state.Pool, ticket ident.TicketID) error {
+	h.once.Do(func() {
+		close(h.entered)
+		<-h.release
+	})
+	return h.slotQueueStore.PushFront(ctx, pl, ticket)
+}
+
+// A slot queue write that state.db is slow to take holds up only the
+// request that made it: the slotScheduler goes on serving the rest.
+func TestASlowQueueWriteHoldsUpNoOtherRequest(t *testing.T) {
+	t.Parallel()
+	m := bareManager(t, 4)
+	m.opts.Config.Concurrency.MaxActive = 1
+	m.opts.State = openState(t, clock.Real{})
+	m.opts.Logger = slog.New(slog.DiscardHandler)
+	held := &heldQueue{slotQueueStore: m.opts.State.Queue, entered: make(chan struct{}), release: make(chan struct{})}
+	m.queue = held
+	busy, waiting := idleRunner("busy", time.Time{}), idleRunner("waiting", time.Time{})
+	busy.inTurn = true
+	m.slots.do(func(p *pool) { p.runners[busy.id], p.runners[waiting.id] = busy, waiting })
+
+	took := make(chan bool, 1)
+	go func() { took <- m.takeSlot(waiting) }()
+	<-held.entered
+
+	assert.Equal(t, []ident.AgentID{"waiting"}, m.slots.waiting(), "served while the write is held")
+	close(held.release)
+	assert.False(t, <-took)
+}
+
+// A queue write state.db won't take holds the flush on close no longer
+// than flushGrace: a contended store can't hold the drain up for ever.
+func TestTheQueueWritersFlushIsBounded(t *testing.T) {
+	t.Parallel()
+	clk := clock.NewFake(time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC))
+	w := newQueueWriter(clk)
+	entered := make(chan struct{})
+	written := w.add(func(ctx context.Context) {
+		close(entered)
+		<-ctx.Done()
+	})
+	<-entered
+
+	closed := make(chan struct{})
+	go func() { w.close(); close(closed) }()
+	clk.BlockUntil(2) // the write's own deadline, and close's grace
+	clk.Advance(flushGrace)
+	<-closed
+	<-written
 }

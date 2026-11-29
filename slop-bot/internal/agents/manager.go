@@ -82,6 +82,12 @@ type agentStates interface {
 	SetState(ctx context.Context, t *state.Transition) (bool, error)
 }
 
+// slotQueueStore is where the slot queue is kept (state.Queue).
+type slotQueueStore interface {
+	PushFront(ctx context.Context, pool state.Pool, ticket ident.TicketID) error
+	Remove(ctx context.Context, ticket ident.TicketID) (bool, error)
+}
+
 // Retainer copies an ended agent's transcript to where slop-bot keeps it
 // (store.Library).
 type Retainer interface {
@@ -99,6 +105,9 @@ type Manager struct {
 	// states records the runners' state moves: opts.State's, but its own
 	// seam, so a test can hold a move's record and see what waits for it.
 	states agentStates
+	// queue keeps the slot queue: opts.State's, its own seam so a test can
+	// hold a write.
+	queue slotQueueStore
 
 	// slots owns the pool: runners, slot queue, parked agents, starts in
 	// flight, streams and the drain's phase (pool.go).
@@ -149,8 +158,8 @@ type Manager struct {
 	exited chan struct{}
 }
 
-// New makes a Manager; nothing runs until it is used. Its slotScheduler
-// runs from its first request until Stop has drained, or a Start fails.
+// New makes a Manager; nothing runs until Start. Its slotScheduler runs
+// from Start until Stop has drained, or until a Start that fails.
 func New(opts *Options) (*Manager, error) {
 	if opts == nil || opts.Config == nil || opts.Paths == nil || opts.State == nil || opts.Tickets == nil ||
 		opts.CursorKey == "" || opts.Machine == "" ||
@@ -177,7 +186,7 @@ func newManager(opts *Options) *Manager {
 		exited:     make(chan struct{}),
 	}
 	if opts.State != nil {
-		m.states = opts.State.Agents
+		m.states, m.queue = opts.State.Agents, opts.State.Queue
 	}
 	m.slots = newSlotScheduler(m)
 	return m
@@ -192,6 +201,7 @@ func (m *Manager) Start(ctx context.Context) (err error) {
 			m.slots.close()
 		}
 	}()
+	m.slots.start()
 	if err := m.loadLimits(ctx); err != nil {
 		return err
 	}
@@ -361,15 +371,6 @@ func (m *Manager) settled(ticket ident.TicketID) {
 func (m *Manager) goRecover(r *runner) { m.slots.goRecover(r) }
 
 func (m *Manager) isStarting(ticket ident.TicketID) bool { return m.slots.isStarting(ticket) }
-
-// storeWriteTimeout bounds a state.db write the slotScheduler makes: its
-// own context, since Stop cancels the base one and a queue place taken
-// while the daemon drains must still be there when it starts again.
-const storeWriteTimeout = 30 * time.Second
-
-func (m *Manager) storeCtx() (context.Context, context.CancelFunc) {
-	return context.WithTimeout(context.WithoutCancel(m.base), storeWriteTimeout)
-}
 
 func waitCtx(ctx context.Context, done <-chan struct{}) error {
 	// Done first: with both ready, select picks at random.

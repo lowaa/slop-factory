@@ -169,9 +169,15 @@ func TestOtherTicketsEventsDontRetryAFailedSyncEarly(t *testing.T) {
 func TestAClaimLostToAnotherMachineIsNotTriedAgain(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "")
-	claims := f.racing.claimElsewhereFirst("elsewhere")
+	// The ticket's id is known before it is filed: the first is "1".
+	claims, lost := f.racing.claimElsewhere("1", "elsewhere")
 	tk := f.file("raced", nil)
-	f.mgr.WaitStarts()
+	require.Equal(t, ident.TicketID("1"), tk.ID)
+	select {
+	case <-lost:
+	case <-f.ctx().Done():
+		require.FailNow(t, "the raced ticket was never claimed")
+	}
 	// Every pass from here lists the raced ticket again: the one that
 	// starts the next ticket has, by the time its start is waited for.
 	next := f.file("next", nil)

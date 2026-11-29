@@ -6,6 +6,12 @@ green local run (the touched suites' `test.sh` and `quality.sh`, and
 `dev-tools/lint/lint.sh --changed`) is a green CI run.
 Most need Docker.
 
+A pull request runs only the jobs of the projects it affects, and what
+depends on them: `dev-tools/ci/affected.sh` prints which (run it on your
+branch to see), and a change to what they share (`.github/`, `go.work`, the
+root `package.json` and lockfile, `dev-tools/`, `bats/`) runs everything.
+`ci-ok` is the check that sums the run up.
+
 slop-haus is defunct, replaced by slop-bot: CI no longer runs its suites
 (server, frontend, api-client, supervisor, token, e2e, harness-e2e,
 deployment examples) or publishes its images on each push to main. Their
@@ -63,7 +69,7 @@ stay on). What differs is the host:
 
 The host-side scripts stick to what BSD and GNU tools share: a GNU-only flag
 (`find -printf`, `mv -T`, `stat -c`, `date -r FILE`, `realpath
---relative-to`) or a read of `/proc` breaks here. CI's `macos` job runs the
+--relative-to`) or a read of `/proc` breaks here. CI's `macos-*` jobs run the
 host-side suites listed in `ci.yml` on an Apple-silicon runner to catch that;
 the Docker suites run on Linux only.
 
@@ -77,7 +83,7 @@ see `RunProcesses` in `slop-haus/supervisor/src/slop_haus_supervisor/harness/run
 
 ## Images
 
-Once ci passes on `main` (every job but the advisory `macos`), its last job
+Once ci passes on `main` (every job but the advisory `slop-bot-macos`), its last job
 pushes `ghcr.io/<owner>/slop-haus-api` and
 `ghcr.io/<owner>/slop-haus-frontend` as `sha-<12 hex>` and `main`; a `v*` tag
 pushes them as that tag (`.github/workflows/publish_images.yml`).

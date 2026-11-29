@@ -3,6 +3,12 @@ name: ci
 # Each job is a thin wrapper around a suite's own test.sh, so a run here and a
 # local run are the same command. Pull requests from forks run with a
 # read-only token and no secrets: nothing below needs either.
+#
+# A pull request runs only the jobs of the projects it affects: the changes
+# job asks dev-tools/ci/affected.sh, which follows what each project depends
+# on and runs everything for a change to what they share (this file
+# included), and on any other event. ci-ok is the one check that sums the
+# run up, a skipped job counting as passed.
 on:
   pull_request:
   push:
@@ -20,13 +26,49 @@ concurrency:
 # api-client, the Python supervisor and token, e2e, harness-e2e, the
 # deployment examples) and its image publishing no longer run here.
 jobs:
+  # What the pull request affects (dev-tools/ci/affected.sh). Each job below
+  # asks for a name from one of these lists: a name in none would never run,
+  # which affected_spec.sh checks.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      projects: ${{ steps.affected.outputs.projects }}
+      go_libraries: ${{ steps.affected.outputs.go_libraries }}
+      macos_go_libraries: ${{ steps.affected.outputs.macos_go_libraries }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The merge commit a pull request's run checks out, and its
+          # parents: affected.sh --merge compares with the first, the base.
+          fetch-depth: 2
+      - id: affected
+        env:
+          PROJECTS: dev-tools dev-tools/mutation dev-tools/quality js-components slop-bot slop-review slop-review/report
+          GO_LIBRARIES: artifact-store go-auth go-clock go-db go-llm-usage go-privacy go-settings go-web ticketing
+          # The Go libraries whose tests need no database (go-db, go-privacy
+          # and go-settings run Postgres in Docker, which macOS runners lack).
+          MACOS_GO_LIBRARIES: artifact-store go-auth go-clock go-llm-usage go-web ticketing
+        run: |
+          affected() { dev-tools/ci/affected.sh --merge --json "$@"; }
+          read -ra projects <<< "${PROJECTS}"
+          read -ra libs <<< "${GO_LIBRARIES}"
+          read -ra macos_libs <<< "${MACOS_GO_LIBRARIES}"
+          out="projects=$(affected "${projects[@]}")"
+          out+=$'\n'"go_libraries=$(affected "${libs[@]}")"
+          out+=$'\n'"macos_go_libraries=$(affected "${macos_libs[@]}")"
+          echo "${out}" | tee -a "${GITHUB_OUTPUT}"
+
   go-libraries:
+    needs: changes
+    if: needs.changes.outputs.go_libraries != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        lib: [artifact-store, go-auth, go-clock, go-db, go-llm-usage, go-privacy, go-settings, go-web, ticketing]
+        lib: ${{ fromJSON(needs.changes.outputs.go_libraries) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -41,6 +83,7 @@ jobs:
   # The repo-wide linters (knip, jscpd, shellcheck, shfmt): what
   # `lint.sh --changed` runs beside the changed projects' runners, which
   # run here in each suite's own test.sh, in the jobs above and below.
+  # Always, as they read the whole repo.
   lint:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -54,6 +97,8 @@ jobs:
       - run: dev-tools/lint/lint.sh --repo-only
 
   js-components:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.projects), 'js-components')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -67,6 +112,8 @@ jobs:
       - run: js-components/test.sh ${{ matrix.mode }}
 
   dev-tools:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.projects), 'dev-tools')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -82,10 +129,14 @@ jobs:
           go: "true"
           uv: "true"
           npm-ci: root
+          shellspec: "true"
       - run: npx playwright install --with-deps chromium
       - run: bats/run.sh --recursive dev-tools
+      - run: dev-tools/ci/test.sh
 
   slop-review:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.projects), 'slop-review')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -104,6 +155,8 @@ jobs:
   # own runners: quality.sh runs the tests again for coverage, so serial
   # they'd take twice as long.
   slop-bot:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.projects), 'slop-bot')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -116,6 +169,8 @@ jobs:
       - run: slop-bot/test.sh
 
   slop-bot-quality:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.projects), 'slop-bot')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -131,6 +186,8 @@ jobs:
   # (tier1/Dockerfile): a clean Linux, unprivileged and offline, unlike the
   # runner test.sh runs on.
   slop-bot-tier1:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.projects), 'slop-bot')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -146,6 +203,8 @@ jobs:
   # No lint: test.sh's linters run in Docker, which these runners lack, and
   # the ubuntu job covers them.
   slop-bot-macos:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.projects), 'slop-bot')
     runs-on: macos-15
     timeout-minutes: 30
     continue-on-error: true
@@ -179,6 +238,8 @@ jobs:
           exit "${status}"
 
   dev-tools-quality:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.projects), 'dev-tools/quality')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -200,6 +261,8 @@ jobs:
   # The mutation tool's own tests; the mutation runs themselves are in
   # mutation.yml, never on a pull request.
   dev-tools-mutation:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.projects), 'dev-tools/mutation')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -216,66 +279,154 @@ jobs:
   # The host-side suites again on an Apple-silicon Mac: with only Linux above,
   # a GNU-only flag or a /proc read passes here and breaks a Mac developer's
   # run (CONTRIBUTING.md, macOS). GitHub's macOS runners have no Docker, so
-  # only what runs without it: the Docker suites stay Linux-only.
-  macos:
+  # only what runs without it: the Docker suites stay Linux-only. A job each,
+  # not a matrix, so each skips on its own: a matrix's entries can't, and
+  # the macOS runners are the scarcest. Five run at once per account, so a
+  # suite gets its own runner only when it would otherwise be the critical
+  # path: the two slop-review modules serially were, and go-libraries' six
+  # aren't.
+  macos-slop-review:
+    name: macos (slop-review)
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.projects), 'slop-review')
     runs-on: macos-15
     timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        # Five macOS jobs run at once per account, so a suite gets its own
-        # runner only when it would otherwise be the critical path: the two
-        # slop-review modules serially were, and go-libraries' six aren't.
-        include:
-          - suite: slop-review
-            go: "true"
-            npm-ci: tools
-            shellspec: "true"
-            run: slop-review/test.sh
-          - suite: slop-review-report
-            go: "true"
-            run: slop-review/report/test.sh
-          # quality_lib.sh is host-side shell every project's quality.sh runs.
-          - suite: dev-tools-quality
-            go: "true"
-            shellspec: "true"
-            run: dev-tools/quality/test.sh
-          # The Go libraries whose tests need no database (go-db, go-privacy
-          # and go-settings run Postgres in Docker). One runner for the six,
-          # each run whatever the one before did, so one red hides nothing.
-          - suite: go-libraries
-            go: "true"
-            run: >-
-              failed=();
-              for lib in artifact-store go-auth go-clock go-llm-usage go-web ticketing; do "${lib}/test.sh" || failed+=("${lib}"); done;
-              if ((${#failed[@]})); then echo "failed: ${failed[*]}"; exit 1; fi
-          # dev-tools' own tests, found rather than listed so a new one runs
-          # here too, less those that need Docker (shell.bats runs shellcheck
-          # and shfmt from images, reap_lib.bats real containers), ts.bats
-          # (oxlint needs every workspace's npm ci) and coverage.bats
-          # (Playwright's Chromium).
-          - suite: dev-tools
-            go: "true"
-            uv: "true"
-            npm-ci: tools
-            # An empty list fails rather than passing with no tests run.
-            run: >-
-              find dev-tools -name '*.bats'
-              ! -name shell.bats ! -name reap_lib.bats ! -name ts.bats ! -name coverage.bats
-              | sort > "${RUNNER_TEMP}/bats_files"
-              && test -s "${RUNNER_TEMP}/bats_files"
-              && tr '\n' '\0' < "${RUNNER_TEMP}/bats_files" | xargs -0 bats/run.sh
-    name: macos (${{ matrix.suite }})
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
         with:
-          go: ${{ matrix.go || 'false' }}
-          uv: ${{ matrix.uv || 'false' }}
-          npm-ci: ${{ matrix.npm-ci || 'none' }}
-          shellspec: ${{ matrix.shellspec || 'false' }}
+          go: "true"
+          npm-ci: tools
+          shellspec: "true"
       # What a Mac developer installs too (CONTRIBUTING.md): /bin/bash is 3.2.
       - run: brew install bash
-      - run: ${{ matrix.run }}
+      - run: slop-review/test.sh
+
+  macos-slop-review-report:
+    name: macos (slop-review-report)
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.projects), 'slop-review/report')
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          go: "true"
+      # What a Mac developer installs too (CONTRIBUTING.md): /bin/bash is 3.2.
+      - run: brew install bash
+      - run: slop-review/report/test.sh
+
+  # quality_lib.sh is host-side shell every project's quality.sh runs.
+  macos-dev-tools-quality:
+    name: macos (dev-tools-quality)
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.projects), 'dev-tools/quality')
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          go: "true"
+          shellspec: "true"
+      # What a Mac developer installs too (CONTRIBUTING.md): /bin/bash is 3.2.
+      - run: brew install bash
+      - run: dev-tools/quality/test.sh
+
+  # The affected Go libraries that need no database. One runner for them all,
+  # each run whatever the one before did, so one red hides nothing.
+  macos-go-libraries:
+    name: macos (go-libraries)
+    needs: changes
+    if: needs.changes.outputs.macos_go_libraries != '[]'
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          go: "true"
+      # What a Mac developer installs too (CONTRIBUTING.md): /bin/bash is 3.2.
+      - run: brew install bash
+      - env:
+          LIBS: ${{ join(fromJSON(needs.changes.outputs.macos_go_libraries), ' ') }}
+        run: |
+          failed=()
+          for lib in ${LIBS}; do "${lib}/test.sh" || failed+=("${lib}"); done
+          if ((${#failed[@]})); then echo "failed: ${failed[*]}"; exit 1; fi
+
+  # dev-tools' own tests, found rather than listed so a new one runs here
+  # too, less those that need Docker (shell.bats runs shellcheck and shfmt
+  # from images, reap_lib.bats real containers), ts.bats (oxlint needs every
+  # workspace's npm ci) and coverage.bats (Playwright's Chromium).
+  macos-dev-tools:
+    name: macos (dev-tools)
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.projects), 'dev-tools')
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          go: "true"
+          uv: "true"
+          npm-ci: tools
+      # What a Mac developer installs too (CONTRIBUTING.md): /bin/bash is 3.2.
+      - run: brew install bash
+      # An empty list fails rather than passing with no tests run.
+      - run: >-
+          find dev-tools -name '*.bats'
+          ! -name shell.bats ! -name reap_lib.bats ! -name ts.bats ! -name coverage.bats
+          | sort > "${RUNNER_TEMP}/bats_files"
+          && test -s "${RUNNER_TEMP}/bats_files"
+          && tr '\n' '\0' < "${RUNNER_TEMP}/bats_files" | xargs -0 bats/run.sh
+
+  # The run's one verdict, for a required check to name: every job passed or
+  # was skipped as unaffected. The changes job must pass, or nothing was
+  # decided. slop-bot-macos is advisory, so not here.
+  ci-ok:
+    if: always()
+    needs:
+      - changes
+      - go-libraries
+      - lint
+      - js-components
+      - dev-tools
+      - slop-review
+      - slop-bot
+      - slop-bot-quality
+      - slop-bot-tier1
+      - dev-tools-quality
+      - dev-tools-mutation
+      - macos-slop-review
+      - macos-slop-review-report
+      - macos-dev-tools-quality
+      - macos-go-libraries
+      - macos-dev-tools
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          failed="$(jq -r '
+            to_entries[]
+            | select(.value.result != "success" and (.key == "changes" or .value.result != "skipped"))
+            | "\(.key): \(.value.result)"
+          ' <<< "${NEEDS}")"
+          if [[ -n "${failed}" ]]; then
+            echo "${failed}" >&2
+            exit 1
+          fi
