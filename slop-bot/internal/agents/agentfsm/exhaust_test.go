@@ -4,7 +4,6 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/lowaa/go-fsm/fsmtest"
 	"github.com/stretchr/testify/assert"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
@@ -19,10 +18,10 @@ func staticEvents() []Event {
 	return []Event{
 		Tell{When: w}, Tell{When: w, Interrupt: true},
 		Declare{When: w, Decl: DeclDone, Summary: "did it"}, Declare{When: w, Decl: DeclMerge}, Declare{When: w, Decl: DeclNone},
-		Attach{When: w, Call: 1, Holder: "h", Plan: PlanHandOver}, Attach{When: w, Call: 1, Holder: "h", Plan: PlanHandOver, NoResume: true, Now: true},
-		Attach{When: w, Call: 1, Holder: "h", Plan: PlanJoin}, Attach{When: w, Call: 1, Plan: PlanNone},
-		HandBack{When: w, Call: 2, Holder: "h", Why: "detached"}, HandBack{When: w, Call: 2, Holder: "h", SessionGone: true},
-		HandBack{When: w, Call: 2, Holder: "h", OpenAsks: true, Refining: true}, HandBack{When: w, Call: 3, Holder: "someone else"},
+		Attach{When: w, Call: 1, Holder: seedHolder, Plan: PlanHandOver}, Attach{When: w, Call: 1, Holder: seedHolder, Plan: PlanHandOver, NoResume: true, Now: true},
+		Attach{When: w, Call: 1, Holder: seedHolder, Plan: PlanJoin}, Attach{When: w, Call: 1, Plan: PlanNone},
+		HandBack{When: w, Call: 2, Holder: seedHolder, Why: "detached"}, HandBack{When: w, Call: 2, Holder: seedHolder, SessionGone: true},
+		HandBack{When: w, Call: 2, Holder: seedHolder, OpenAsks: true, Refining: true}, HandBack{When: w, Call: 3, Holder: "someone else"},
 		BlockersChanged{When: w, Any: true},
 		Wake{When: w}, SlotServed{When: w}, ParkChosen{When: w},
 		DrainBegun{When: w}, End{When: w, Done: true}, End{When: w, Forced: true},
@@ -145,16 +144,15 @@ func sideEvents(c *agentCtx) []Event {
 // ctxKey is every part of the context a guard reads, so the exploration
 // tells apart configurations that differ in any of them. The holder is "h"
 // or none here, so whether there is one stands for who it is. The Policy and
-// the Caps are fixed for a run: Caps.MidTurnSteer only picks a Tell's
-// effect (Steer or none), which changes no state, so exploring both values
-// would double the run for one effect the family tests check (TestTells).
-// Since decides nothing.
+// the rest of the Caps are fixed for a run; the seeds explore MidTurnSteer
+// both ways. Since decides nothing.
 func ctxKey(c *agentCtx) string {
 	var k uint
 	for i, b := range []bool{
 		c.Decl == DeclDone, c.Decl == DeclMerge, c.Decl == DeclAsk, c.Joined, c.SessionGone, c.NoResume,
 		c.AttachAbandoned, c.HandingOver, c.HoldsSlot, c.PersonIn, c.Adopted, c.Waiting, c.EndDone, c.Resuming,
 		c.HandBack != nil, c.Pending.Attach != 0, c.Pending.HandBack != 0, c.Holder != "",
+		c.Lease, c.Recovering, len(c.Deferred) > 0, c.Caps.MidTurnSteer,
 		c.armed(GenConv), c.armed(GenSettle), c.armed(GenAttach), c.armed(GenRedeliver), c.armed(GenRepos),
 	} {
 		if b {
@@ -162,30 +160,6 @@ func ctxKey(c *agentCtx) string {
 		}
 	}
 	return strconv.FormatUint(uint64(k), 16)
-}
-
-func exploration() *fsmtest.Exploration[State, Event, *agentCtx] {
-	leaves := make([]State, 0, len(persisted))
-	for s := range persisted {
-		leaves = append(leaves, s)
-	}
-	return &fsmtest.Exploration[State, Event, *agentCtx]{
-		NewCtx:    newCtx,
-		Key:       ctxKey,
-		Start:     Spawned{now()},
-		Events:    staticEvents(),
-		EventsFor: genEvents,
-		Reach: append(leaves, LifeLive, Attaching, Finishing, Parking, Parked, Draining, Ending,
-			NoTurn, Turning, Settling),
-	}
-}
-
-// Every event in every configuration the agent can reach is handled:
-// nothing panics, no two guards on a state pass together, no two regions
-// conflict, and nothing goes unhandled. Every state is reached.
-func TestEveryEventIsHandledEverywhere(t *testing.T) {
-	t.Parallel()
-	fsmtest.AssertExhaustive(t, mustDefinition(t), exploration())
 }
 
 // A turn's end waits a mailbox round-trip for its facts, so anything can

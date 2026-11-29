@@ -2,6 +2,7 @@ package agentfsm
 
 import (
 	"context"
+	"slices"
 	"strconv"
 
 	"github.com/lowaa/go-fsm"
@@ -44,15 +45,49 @@ func emit(name string, fs ...Effect) action {
 	})
 }
 
-// reply answers a call, unless there is none: an event the machine raised
-// for itself has no caller.
+// reply answers a call at once, unless there is none: an event the machine
+// raised for itself has no caller.
 func reply(o out, call CallID, value any, err error) {
 	if call != 0 {
 		o.Emit(Reply{Call: call, Value: value, Err: err})
 	}
 }
 
+// deferCall answers call later: it waits in slot, and in c.Deferred, the
+// calls owed an answer.
+func deferCall(c *agentCtx, o out, slot *CallID, call CallID) {
+	if call == 0 {
+		return
+	}
+	*slot = call
+	c.Deferred = append(c.Deferred, call)
+	o.Emit(Defer{Call: call})
+}
+
+// answer answers the call waiting in slot, if any.
+func answer(c *agentCtx, o out, slot *CallID, value any, err error) {
+	reply(o, takeCall(c, slot), value, err)
+}
+
+// takeCall takes the call waiting in slot off what is owed, unanswered: its
+// caller gave up, or the event it is handed on to answers it.
+func takeCall(c *agentCtx, slot *CallID) CallID {
+	call := *slot
+	*slot = 0
+	if call != 0 {
+		c.Deferred = slices.DeleteFunc(slices.Clone(c.Deferred), func(d CallID) bool { return d == call })
+	}
+	return call
+}
+
 func record(o out, t api.EventType) { o.Emit(Record{Type: t}) }
+
+// emitRecover asks the owner's recovery for a Resume or a GiveUp, which it
+// is then owed.
+func emitRecover(c *agentCtx, o out) {
+	c.Recovering = true
+	o.Emit(Recover{})
+}
 
 // emitDeliver asks for a delivery to the running conversation.
 func emitDeliver(c *agentCtx, o out) { o.Emit(Deliver{Gen: genOrNone(c, GenConv)}) }
@@ -65,15 +100,17 @@ func genOrNone(c *agentCtx, name GenName) int {
 
 func consumeDecl(c *agentCtx) { c.Decl, c.Summary = DeclNone, "" }
 
-// endAttach ends an attach under way: answered, given up or overtaken.
+// endAttach ends an attach under way, once it is answered, given up or
+// overtaken.
 func endAttach(c *agentCtx) {
 	c.Gens.Disarm(GenAttach)
-	c.NoResume, c.AttachAbandoned, c.HandingOver, c.Pending.Attach = false, false, false, 0
+	c.NoResume, c.AttachAbandoned, c.HandingOver = false, false, false
 }
 
 // releaseLease lets holder's lease go. A hand-back the machine raised for
 // itself (an attach given up, or failed) has no lease to let go.
-func releaseLease(o out, holder string) {
+func releaseLease(c *agentCtx, o out, holder string) {
+	c.Lease = false
 	if holder != "" {
 		o.Emit(ReleaseLease{Holder: holder})
 	}
@@ -164,7 +201,14 @@ var (
 		o.Raise(FinishBegun{When{At: ev.at()}})
 	})
 
-	recoverAgain = emit("recover", Recover{})
+	// nothingOwed is an ended agent: no recovery is owed to it.
+	nothingOwed = do("owe nothing", func(c *agentCtx, _ Event, _ out) { c.Recovering = false })
+
+	// dropRecovery is a recovery's Resume or GiveUp the agent can't take
+	// now: the recovery is spent, and what refused it owes the next one.
+	dropRecovery = do("drop the recovery", func(c *agentCtx, _ Event, _ out) { c.Recovering = false })
+
+	recoverAgain = do("recover", func(c *agentCtx, _ Event, o out) { emitRecover(c, o) })
 
 	consume = do("consume the declaration", func(c *agentCtx, _ Event, _ out) { consumeDecl(c) })
 
@@ -181,13 +225,13 @@ var (
 		o.Emit(TellUser{Note: UserStalled, Detail: ev.After.String()})
 	})
 
-	exited = doOn("tell the user, recover", func(_ *agentCtx, ev HarnessExited, o out) {
+	exited = doOn("tell the user, recover", func(c *agentCtx, ev HarnessExited, o out) {
 		detail := strconv.Itoa(ev.Code)
 		if ev.Err != "" {
 			detail += ": " + ev.Err
 		}
 		o.Emit(TellUser{Note: UserExited, Detail: detail})
-		o.Emit(Recover{})
+		emitRecover(c, o)
 	})
 
 	joinedQuit = do("joined session gone", func(c *agentCtx, _ Event, o out) {
@@ -208,13 +252,14 @@ var (
 		}
 	})
 
-	giveUp = do("give up", func(_ *agentCtx, _ Event, o out) {
+	giveUp = do("give up", func(c *agentCtx, _ Event, o out) {
+		c.Recovering = false
 		o.Emit(Cleanup{})
 		record(o, api.EventReleased)
 	})
 
 	resume = doOn("resume the conversation", func(c *agentCtx, ev Resume, o out) {
-		c.Resuming = true
+		c.Resuming, c.Recovering = true, false
 		o.Emit(ResumeConv{Gen: c.Gens.Arm(GenConv), Note: ev.Note})
 	})
 
@@ -233,25 +278,22 @@ var (
 		record(o, api.EventHandedBack)
 		o.Emit(Notify{Notice: NoticeHandBack})
 		emitDeliver(c, o)
-		reply(o, c.Pending.HandBack, OutcomeResumed, nil)
-		c.Pending.HandBack = 0
+		answer(c, o, &c.Pending.HandBack, OutcomeResumed, nil)
 	})
 
 	resumeFailedAttached = doOn("tell the user, recover", func(c *agentCtx, ev ResumeFailed, o out) {
 		c.Resuming = false
 		c.Gens.Disarm(GenConv)
 		o.Emit(TellUser{Note: UserResumeFailed, Detail: ev.Err})
-		o.Emit(Recover{})
-		reply(o, c.Pending.HandBack, nil, ErrResumeFailed)
-		c.Pending.HandBack = 0
+		emitRecover(c, o)
+		answer(c, o, &c.Pending.HandBack, nil, ErrResumeFailed)
 	})
 
 	// letGo lets go of a conversation that came up as the daemon stops, or
 	// stops it for an end.
 	letGo = do("let go", func(c *agentCtx, _ Event, o out) {
 		c.Resuming = false
-		reply(o, c.Pending.HandBack, nil, ErrStopping)
-		c.Pending.HandBack = 0
+		answer(c, o, &c.Pending.HandBack, nil, ErrStopping)
 		if o.Is(Ending) {
 			o.Emit(StopConv{Force: true})
 			return
@@ -262,8 +304,7 @@ var (
 	resumeEnded = do("drop the resume", func(c *agentCtx, _ Event, o out) {
 		c.Gens.Disarm(GenConv)
 		c.Resuming = false
-		reply(o, c.Pending.HandBack, OutcomeEnded, nil)
-		c.Pending.HandBack = 0
+		answer(c, o, &c.Pending.HandBack, OutcomeEnded, nil)
 	})
 
 	dropConv = do("drop the conversation", func(c *agentCtx, _ Event, _ out) { c.Gens.Disarm(GenConv); c.Resuming = false })
@@ -271,8 +312,7 @@ var (
 	resumeStopped = do("answer the hand-back", func(c *agentCtx, _ Event, o out) {
 		c.Resuming = false
 		c.Gens.Disarm(GenConv)
-		reply(o, c.Pending.HandBack, nil, ErrStopping)
-		c.Pending.HandBack = 0
+		answer(c, o, &c.Pending.HandBack, nil, ErrStopping)
 	})
 
 	resumeFailed = do("give up", func(c *agentCtx, _ Event, o out) {
@@ -286,8 +326,8 @@ var (
 		if c.HandBack != nil {
 			o.Emit(Record{Type: api.EventHandedBack, Why: c.HandBack.Why, Outcome: OutcomeFinished})
 		}
-		reply(o, c.Pending.HandBack, OutcomeFinished, nil)
-		c.Pending.HandBack, c.HandBack = 0, nil
+		answer(c, o, &c.Pending.HandBack, OutcomeFinished, nil)
+		c.HandBack = nil
 		o.Raise(End{When: When{At: ev.at()}, Done: true})
 	})
 
@@ -304,7 +344,9 @@ var (
 		o.Emit(Notify{Notice: NoticeDoneFailed, Detail: ev.Err})
 		hb := *c.HandBack
 		hb.When = ev.When
-		c.HandBack, c.Pending.HandBack = nil, 0
+		// The hand-back raised again answers its call.
+		c.HandBack = nil
+		takeCall(c, &c.Pending.HandBack)
 		o.Raise(hb)
 	})
 
@@ -352,16 +394,13 @@ var (
 	attachBegin = doOn("stop for the attach", func(c *agentCtx, ev Attach, o out) {
 		c.Holder, c.NoResume, c.AttachAbandoned = ev.Holder, ev.NoResume, false
 		c.Gens.Arm(GenAttach)
-		c.Pending.Attach = ev.Call
+		deferCall(c, o, &c.Pending.Attach, ev.Call)
 		o.Emit(Dequeue{})
 		record(o, api.EventAttaching)
 		if ev.Now {
 			o.Emit(Interrupt{})
 		}
 		o.Emit(StopConv{})
-		if ev.Call != 0 {
-			o.Emit(Defer{Call: ev.Call})
-		}
 	})
 
 	attachRefuse = doOn("refuse", func(c *agentCtx, ev Attach, o out) {
@@ -373,12 +412,14 @@ var (
 	})
 
 	attachGivenUp = do("note the attach given up", func(c *agentCtx, _ Event, _ out) {
-		c.AttachAbandoned, c.Pending.Attach = true, 0
+		// The caller is gone: nothing waits for an answer.
+		c.AttachAbandoned = true
+		takeCall(c, &c.Pending.Attach)
 	})
 
 	handOver = do("take the lease", func(c *agentCtx, _ Event, o out) {
 		gen, _ := c.Gens.Gen(GenAttach)
-		c.HandingOver = true
+		c.HandingOver, c.Lease = true, true
 		o.Emit(HandOver{Gen: gen, Holder: c.Holder})
 	})
 
@@ -395,17 +436,17 @@ var (
 	attachedRecord = do("record", func(_ *agentCtx, _ Event, o out) { record(o, api.EventAttached) })
 	released       = do("let go", func(c *agentCtx, _ Event, o out) {
 		record(o, api.EventAttached)
-		releaseLease(o, c.Holder)
+		releaseLease(c, o, c.Holder)
 	})
 
 	handedOver = do("answer the attach", func(c *agentCtx, _ Event, o out) {
-		reply(o, c.Pending.Attach, AttachDone{Released: c.NoResume}, nil)
+		answer(c, o, &c.Pending.Attach, AttachDone{Released: c.NoResume}, nil)
 		endAttach(c)
 	})
 
 	handOverFailed = do("answer the attach", func(c *agentCtx, _ Event, o out) {
-		releaseLease(o, c.Holder)
-		reply(o, c.Pending.Attach, nil, ErrHandOverFailed)
+		releaseLease(c, o, c.Holder)
+		answer(c, o, &c.Pending.Attach, nil, ErrHandOverFailed)
 		endAttach(c)
 	})
 )
@@ -421,7 +462,7 @@ var (
 			reply(o, ev.Call, nil, ErrNotAttached)
 			return
 		}
-		releaseLease(o, ev.Holder)
+		releaseLease(c, o, ev.Holder)
 		reply(o, ev.Call, OutcomeEnded, nil)
 	})
 
@@ -435,11 +476,9 @@ var (
 
 	handBackFinish = doOn("finish", func(c *agentCtx, ev HandBack, o out) {
 		hb := ev
-		c.HandBack, c.Pending.HandBack = &hb, ev.Call
-		releaseLease(o, ev.Holder)
-		if ev.Call != 0 {
-			o.Emit(Defer{Call: ev.Call})
-		}
+		c.HandBack = &hb
+		releaseLease(c, o, ev.Holder)
+		deferCall(c, o, &c.Pending.HandBack, ev.Call)
 		o.Emit(Finish{Summary: c.Summary})
 		o.Raise(FinishBegun{ev.When})
 	})
@@ -449,7 +488,7 @@ var (
 		// A turn that runs on holds the slot itself: one carried past its
 		// end would never be given back.
 		inTurn := o.Is(Turning)
-		releaseLease(o, ev.Holder)
+		releaseLease(c, o, ev.Holder)
 		c.HoldsSlot, c.Holder = !inTurn, ""
 		record(o, api.EventHandedBack)
 		o.Emit(Notify{Notice: NoticeHandBack})
@@ -463,14 +502,11 @@ var (
 
 	resumeHandBack = doOn("resume the conversation", func(c *agentCtx, ev HandBack, o out) {
 		askStands(c, ev)
-		c.Pending.HandBack = ev.Call
-		if ev.Call != 0 {
-			o.Emit(Defer{Call: ev.Call})
-		}
+		deferCall(c, o, &c.Pending.HandBack, ev.Call)
 		if convUp(c) {
 			o.Emit(Requeue{})
 		}
-		releaseLease(o, ev.Holder)
+		releaseLease(c, o, ev.Holder)
 		c.Resuming = true
 		o.Emit(ResumeConv{Gen: c.Gens.Arm(GenConv)})
 	})
@@ -481,16 +517,16 @@ var (
 	ending = doOn("stop for good", func(c *agentCtx, ev End, o out) {
 		c.EndDone = ev.Done
 		o.Emit(RevokeMerge{})
-		if c.HandingOver {
-			releaseLease(o, c.Holder)
+		if c.Lease {
+			releaseLease(c, o, c.Holder)
 		}
 		if convUp(c) {
 			o.Emit(StopConv{Force: ev.Forced})
 		}
-		reply(o, c.Pending.Attach, nil, ErrNotLive)
-		reply(o, c.Pending.HandBack, OutcomeEnded, nil)
+		answer(c, o, &c.Pending.Attach, nil, ErrNotLive)
+		answer(c, o, &c.Pending.HandBack, OutcomeEnded, nil)
 		endAttach(c)
-		c.Pending, c.HandBack, c.HoldsSlot = Calls{}, nil, false
+		c.HandBack, c.HoldsSlot = nil, false
 	})
 
 	// A drain gives up an attach still waiting for its conversation to
@@ -499,7 +535,7 @@ var (
 	// in Draining, and the next daemon adopts the attached agent.
 	draining = do("let go", func(c *agentCtx, _ Event, o out) {
 		if !c.HandingOver {
-			reply(o, c.Pending.Attach, nil, ErrStopping)
+			answer(c, o, &c.Pending.Attach, nil, ErrStopping)
 			endAttach(c)
 		}
 		if convUp(c) {

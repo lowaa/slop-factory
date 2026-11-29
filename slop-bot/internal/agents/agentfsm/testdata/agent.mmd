@@ -55,16 +55,10 @@ stateDiagram-v2
             Settling
         }
     }
-    Attached --> Attached : TurnStarted (ignore)
     Live --> BusyChoice : turn started: TurnStarted [current conversation]
-    Live --> Live : TurnStarted (ignore) [else]
     Stalled --> BusyChoice : active again: Progress [current conversation]
-    Stalled --> Stalled : Progress (ignore) [else]
     Live --> Stalled : no activity: StallDue [stallable] / tell the user it's quiet
-    Live --> Live : StallDue (ignore) [else]
-    Attached --> Attached : attached: the person's TUI owns the conversation: Settle (ignore)
     Live --> Live : declared done: Settle (internal) [done] / finish
-    Live --> Live : quiet: Settle (ignore) [quiet]
     Live --> Live : messages pending: Settle (internal) [pending] / deliver
     Live --> WaitingUser : asked the user: Settle [open asks] / consume the declaration
     Live --> Discussion : raised a discussion: Settle [in discussion] / consume the declaration
@@ -79,50 +73,38 @@ stateDiagram-v2
     Live --> Live : joined exit: HarnessExited (internal) [joined session quit] / joined session gone
     Live --> Exited : exit 0: HarnessExited [exit 0] / tell the user, recover
     Live --> Crashed : exit non-zero: HarnessExited [exit non-zero] / tell the user, recover
-    Live --> Live : HarnessExited (ignore) [else]
     Live --> Attached : attached: Attach [joins] / join
     Live --> Attached : attached: HandOverReady [hand-over current, resuming] / record
     Live --> Released : released: HandOverReady [hand-over current, released] / let go
-    Live --> Live : HandOverReady (ignore) [else]
     Live --> Attached : attach abandoned: HandOverFailed [hand-over current, not stopping] / hand back
-    Live --> Live : HandOverFailed (ignore) [else]
     Activity --> Activity : hand-back refused: HandBack (internal) [hand-back refused] / refuse
     Attached --> Attached : declared done: HandBack (internal) [declared done] / finish
     Attached --> BusyChoice : handed back: HandBack [joined, in a turn] / rejoin
     Attached --> Idle : handed back: HandBack [joined, between turns] / rejoin
     Attached --> Attached : resuming: HandBack (internal) [session gone] / resume the conversation
     Dead --> Dead : resuming: Resume (internal) [no conversation, nothing under way] / resume the conversation
-    Dead --> Dead : Resume (ignore) [else]
+    Dead --> Dead : resume dropped: Resume (internal) [else] / drop the recovery
     Live --> Live : resuming: Resume (internal) [no conversation, nothing under way] / resume the conversation
-    Live --> Live : Resume (ignore) [else]
+    Live --> Live : resume dropped: Resume (internal) [else] / drop the recovery
     Dead --> Idle : resumed: Resumed [resume current, not stopping] / resumed
     Dead --> Dead : resumed while stopping: Resumed (internal) [resume current, stopping] / let go
-    Dead --> Dead : Resumed (ignore) [else]
     Attached --> Starting : handed back: Resumed [resume current, not stopping] / resumed for the hand-back
     Attached --> Attached : resumed while stopping: Resumed (internal) [resume current, stopping] / let go
-    Attached --> Attached : Resumed (ignore) [else]
     Live --> Live : resumed while stopping: Resumed (internal) [resume current, stopping] / let go
     Live --> Live : resumed: Resumed (internal) [resume current, not stopping] / resumed
-    Live --> Live : Resumed (ignore) [else]
     Attached --> Crashed : couldn't resume after an attach: ResumeFailed [resume current, not stopping] / tell the user, recover
     Attached --> Attached : not resumed: stopping: ResumeFailed (internal) [resume current, stopping] / answer the hand-back
     Attached --> EndChoice : ended: ResumeFailed [resume current, ending] / drop the resume, clean up
-    Attached --> Attached : ResumeFailed (ignore) [else]
     Activity --> Released : not resumed: ResumeFailed [resume current, not stopping] / give up
     Activity --> Activity : not resumed: stopping: ResumeFailed (internal) [resume current, stopping] / drop the conversation
     Activity --> EndChoice : ended: ResumeFailed [resume current, ending] / drop the resume, clean up
-    Activity --> Activity : ResumeFailed (ignore) [else]
-    Ended --> Ended : ResumeFailed (ignore)
     Live --> Released : given up: GiveUp [no conversation, not held] / give up
-    Live --> Live : GiveUp (ignore) [else]
+    Live --> Live : give-up dropped: GiveUp (internal) [else] / drop the recovery
     Dead --> Released : given up: GiveUp [no conversation, not held] / give up
-    Dead --> Dead : GiveUp (ignore) [else]
+    Dead --> Dead : give-up dropped: GiveUp (internal) [else] / drop the recovery
     Live --> Idle : a message waits for a slot: DeliveryWaiting [current, not held or stopping]
-    Live --> Live : DeliveryWaiting (ignore) [else]
     Live --> Idle : a person is in its session: DeliveryHeld [current, not held] / retry later
-    Live --> Live : DeliveryHeld (ignore) [else]
     Live --> Stalled : its harness didn't take a message: DeliveryUnsubmitted [current, not held] / tell the user it didn't take a message
-    Live --> Live : DeliveryUnsubmitted (ignore) [else]
     Live --> Live : redeliver: RedeliverDue (internal) [redelivery current] / redeliver
     Live --> Live : redelivery moot: RedeliverDue (internal) [redelivery moot] / drop the redelivery
     Live --> Live : declared: Declare (internal) / declare
@@ -130,62 +112,27 @@ stateDiagram-v2
     Live --> Live : repos added: ReposAdded (internal) [conversation running] / make worktrees
     Live --> Live : worktrees made: WorktreesSynced (internal) [repos current] / tell the agent
     Live --> EndChoice : ended: End [no conversation] / clean up
-    Live --> Live : End (ignore) [else]
     Dead --> EndChoice : ended: End [no conversation] / clean up
-    Dead --> Dead : End (ignore) [else]
     Dead --> EndChoice : ended: HarnessExited [ending] / clean up
     Live --> Live : finished: Finished (internal) / end done
     Dead --> Dead : finished: Finished (internal) / end done
     Live --> Live : done didn't go through: FinishFailed (internal) [in a hand-back] / hand back without done
     Live --> Live : done didn't go through: FinishFailed (internal) [not in a hand-back] / tell the agent done failed
     Dead --> Dead : done didn't go through: FinishFailed (internal) / consume the declaration, recover
-    Activity --> Activity : Ready (ignore)
-    Activity --> Activity : TurnStarted (ignore)
-    Activity --> Activity : Progress (ignore)
-    Activity --> Activity : TurnEnded (ignore)
-    Activity --> Activity : LimitReport (ignore)
-    Activity --> Activity : UsageReport (ignore)
-    Activity --> Activity : Warning (ignore)
-    Activity --> Activity : HarnessExited (ignore)
-    Activity --> Activity : EventsClosed (ignore)
-    Activity --> Activity : StallDue (ignore)
-    Activity --> Activity : RedeliverDue (ignore)
-    Activity --> Activity : Declare (ignore)
-    Activity --> Activity : BlockersChanged (ignore)
-    Activity --> Activity : ReposAdded (ignore)
-    Activity --> Activity : WorktreesSynced (ignore)
-    Activity --> Activity : DeliveryWaiting (ignore)
-    Activity --> Activity : DeliveryHeld (ignore)
-    Activity --> Activity : DeliveryUnsubmitted (ignore)
-    Activity --> Activity : HandOverReady (ignore)
-    Activity --> Activity : HandOverFailed (ignore)
-    Activity --> Activity : Resume (ignore)
-    Activity --> Activity : Resumed (ignore)
-    Activity --> Activity : GiveUp (ignore)
-    Activity --> Activity : Finished (ignore)
-    Activity --> Activity : FinishFailed (ignore)
-    Activity --> Activity : Settle (ignore)
-    Activity --> Activity : End (ignore)
     Lifecycle --> Lifecycle : attach refused: Attach (internal) [attach refused] / refuse
     LifeLive --> Attaching : attaching: Attach [hands over] / stop for the attach
     Attaching --> Attaching : attach given up: AttachAbandoned (internal) [attach stopping] / note the attach given up
-    Attaching --> Attaching : AttachAbandoned (ignore) [else]
     Attaching --> Attaching : stopped for the attach: HarnessExited (internal) [for the attach] / take the lease
     Attaching --> LifeLive : attach given up: HarnessExited [attach given up] / drop the attach
-    Attaching --> Attaching : HarnessExited (ignore) [else]
     Attaching --> LifeLive : handed over: HandOverReady [hand-over current, resuming] / answer the attach
     Attaching --> Ending : released: HandOverReady [hand-over current, released] / answer the attach
-    Attaching --> Attaching : HandOverReady (ignore) [else]
     Attaching --> LifeLive : attach failed: HandOverFailed [hand-over current] / answer the attach
-    Attaching --> Attaching : HandOverFailed (ignore) [else]
-    Attaching --> Attaching : FinishBegun (ignore)
     LifeLive --> Finishing : finishing: FinishBegun
     Finishing --> LifeLive : done didn't go through: FinishFailed
     LifeLive --> Parking : parking: ParkChosen [parkable] / stop to park
     Parking --> LifeLive : park refused: ParkRefused / keep live
     Draining --> Draining : park refused: ParkRefused (internal) / unmark parked
     Parking --> Parked : parked: HarnessExited [current conversation] / record
-    Parking --> Parking : HarnessExited (ignore) [else]
     Parking --> Parking : wake: Tell (internal) / queue for a slot
     Parked --> Parked : wake: Tell (internal) / queue for a slot
     Parking --> Parking : wake: Wake (internal) / queue for a slot
@@ -193,28 +140,14 @@ stateDiagram-v2
     Parking --> Parking : wake: ReposAdded (internal) / queue for a slot
     Parked --> Parked : wake: ReposAdded (internal) / queue for a slot
     Parked --> Parked : unparking: SlotServed (internal) [parked, live, no conversation] / resume the conversation
-    Parked --> Parked : SlotServed (ignore) [else]
     Parked --> LifeLive : unparked: Resumed [resume current]
     Parked --> Ending : not unparked: ResumeFailed [resume current, not stopping]
-    Parked --> Parked : ResumeFailed (ignore) [else]
     Parked --> Ending : given up: GiveUp
-    Parked --> Parked : Resumed (ignore) [else]
     Draining --> Draining : handed over: HandOverReady (internal) [hand-over current] / answer the attach
     Draining --> Draining : attach failed: HandOverFailed (internal) [hand-over current] / answer the attach
     Draining --> Draining : queued for the next start: Tell (internal) [no turn] / queue for a slot
-    Draining --> Draining : Tell (ignore) [else]
     Overridable --> Draining : draining: DrainBegun / let go
     Lifecycle --> Ending : ending: End / stop for good
-    Ending --> Ending : End (ignore)
-    Lifecycle --> Lifecycle : AttachAbandoned (ignore)
-    Lifecycle --> Lifecycle : ParkChosen (ignore)
-    Lifecycle --> Lifecycle : ParkRefused (ignore)
-    Lifecycle --> Lifecycle : DrainBegun (ignore)
-    Lifecycle --> Lifecycle : FinishBegun (ignore)
-    Lifecycle --> Lifecycle : Wake (ignore)
-    Lifecycle --> Lifecycle : Tell (ignore)
-    Lifecycle --> Lifecycle : SlotServed (ignore)
-    Lifecycle --> Lifecycle : ReposAdded (ignore)
     NoTurn --> Turning : turn started: TurnStarted [current conversation] / turn began
     Turning --> Turning : turn started: TurnStarted (internal) [current conversation] / turn began
     Settling --> Turning : turn started: TurnStarted [current conversation] / turn began
@@ -231,52 +164,6 @@ stateDiagram-v2
     Turning --> Turning : interrupt: Tell (internal) [interrupt] / interrupt
     Turning --> Turning : steer: Tell (internal) [steer] / steer
     NoTurn --> NoTurn : deliver: Tell (internal) [deliverable] / deliver
-    Turn --> Turn : Tell (ignore)
-    Turn --> Turn : TurnStarted (ignore)
-    Turn --> Turn : TurnEnded (ignore)
-    Turn --> Turn : HarnessExited (ignore)
-    Turn --> Turn : Delivered (ignore)
-    Turn --> Turn : SettleFacts (ignore)
-    Turn --> Turn : SlotServed (ignore)
-    Settling --> Settling : Ready (ignore)
-    Settling --> Settling : Progress (ignore)
-    Settling --> Settling : TurnEnded (ignore)
-    Settling --> Settling : LimitReport (ignore)
-    Settling --> Settling : UsageReport (ignore)
-    Settling --> Settling : Warning (ignore)
-    Settling --> Settling : EventsClosed (ignore)
-    Settling --> Settling : StallDue (ignore)
-    Settling --> Settling : RedeliverDue (ignore)
-    Settling --> Settling : Declare (ignore)
-    Settling --> Settling : Attach (ignore)
-    Settling --> Settling : AttachAbandoned (ignore)
-    Settling --> Settling : HandBack (ignore)
-    Settling --> Settling : BlockersChanged (ignore)
-    Settling --> Settling : ReposAdded (ignore)
-    Settling --> Settling : Wake (ignore)
-    Settling --> Settling : SlotServed (ignore)
-    Settling --> Settling : ParkChosen (ignore)
-    Settling --> Settling : DrainBegun (ignore)
-    Settling --> Settling : End (ignore)
-    Settling --> Settling : Delivered (ignore)
-    Settling --> Settling : DeliveryWaiting (ignore)
-    Settling --> Settling : DeliveryHeld (ignore)
-    Settling --> Settling : DeliveryUnsubmitted (ignore)
-    Settling --> Settling : ParkRefused (ignore)
-    Settling --> Settling : HandOverReady (ignore)
-    Settling --> Settling : HandOverFailed (ignore)
-    Settling --> Settling : WorktreesSynced (ignore)
-    Settling --> Settling : Resume (ignore)
-    Settling --> Settling : Resumed (ignore)
-    Settling --> Settling : ResumeFailed (ignore)
-    Settling --> Settling : GiveUp (ignore)
-    Settling --> Settling : Finished (ignore)
-    Settling --> Settling : FinishFailed (ignore)
-    Settling --> Settling : Settle (ignore)
-    Settling --> Settling : FinishBegun (ignore)
-    Settling --> Settling : TurnStarted (ignore) [else]
-    Settling --> Settling : SettleFacts (ignore) [else]
-    Settling --> Settling : HarnessExited (ignore) [else]
     Settling --> Settling : message while settling: Tell (internal) / note a message
     BusyChoice --> Refining : 1. ticket refining
     BusyChoice --> Working : 2. else

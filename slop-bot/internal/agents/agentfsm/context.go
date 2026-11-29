@@ -1,6 +1,7 @@
 package agentfsm
 
 import (
+	"slices"
 	"time"
 
 	"github.com/lowaa/go-fsm"
@@ -116,7 +117,16 @@ type agentCtx struct {
 	// it carries on as a hand-back.
 	HandBack *HandBack
 	Pending  Calls
-	Gens     fsm.Generations[GenName]
+	// Deferred are the calls owed an answer, those Pending holds: every
+	// deferred call is answered once, or handed on with its slot.
+	Deferred []CallID
+	// Lease is the attach's lease, taken by a HandOver, until it is let go
+	// or the agent is handed back.
+	Lease bool
+	// Recovering is a Recover gone out: the owner's recovery owes a Resume
+	// or a GiveUp.
+	Recovering bool
+	Gens       fsm.Generations[GenName]
 	// left is the Activity leaf a microstep is leaving, so the leaf it
 	// enters can tell a move from a return to the same leaf.
 	left State
@@ -126,6 +136,7 @@ type agentCtx struct {
 func (c *agentCtx) Clone() *agentCtx {
 	d := *c
 	d.Gens = c.Gens.Clone()
+	d.Deferred = slices.Clone(c.Deferred)
 	if c.HandBack != nil {
 		hb := *c.HandBack
 		d.HandBack = &hb

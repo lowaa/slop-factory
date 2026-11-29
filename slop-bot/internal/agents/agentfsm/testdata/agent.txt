@@ -61,12 +61,12 @@ Agent (parallel)
       attach abandoned: on HandOverFailed -> Attached [hand-over current, not stopping] do hand back
       on HandOverFailed (ignore) [else]
       resuming: on Resume (internal) [no conversation, nothing under way] do resume the conversation
-      on Resume (ignore) [else]
+      resume dropped: on Resume (internal) [else] do drop the recovery
       resumed while stopping: on Resumed (internal) [resume current, stopping] do let go
       resumed: on Resumed (internal) [resume current, not stopping] do resumed
       on Resumed (ignore) [else]
       given up: on GiveUp -> Released [no conversation, not held] do give up
-      on GiveUp (ignore) [else]
+      give-up dropped: on GiveUp (internal) [else] do drop the recovery
       a message waits for a slot: on DeliveryWaiting -> Idle [current, not held or stopping]
       on DeliveryWaiting (ignore) [else]
       a person is in its session: on DeliveryHeld -> Idle [current, not held] do retry later
@@ -115,12 +115,12 @@ Agent (parallel)
         on ResumeFailed (ignore) [else]
     Dead (composite) initial Exited
       resuming: on Resume (internal) [no conversation, nothing under way] do resume the conversation
-      on Resume (ignore) [else]
+      resume dropped: on Resume (internal) [else] do drop the recovery
       resumed: on Resumed -> Idle [resume current, not stopping] do resumed
       resumed while stopping: on Resumed (internal) [resume current, stopping] do let go
       on Resumed (ignore) [else]
       given up: on GiveUp -> Released [no conversation, not held] do give up
-      on GiveUp (ignore) [else]
+      give-up dropped: on GiveUp (internal) [else] do drop the recovery
       ended: on End -> EndChoice [no conversation] do clean up
       on End (ignore) [else]
       ended: on HarnessExited -> EndChoice [ending] do clean up

@@ -36,6 +36,11 @@ func quiet(in view) bool {
 // for the hand-back.
 func held(in view) bool { return in.Is(Attached) || in.Is(Attaching) }
 
+// heldBy is held, or a hand-over under way that a drain overtook: the
+// person's lease is being taken, so the agent is theirs as much as when
+// Attaching.
+func heldBy(c *agentCtx, in view) bool { return held(in) || c.HandingOver }
+
 // convUp is a conversation running.
 func convUp(c *agentCtx) bool { return c.armed(GenConv) }
 
@@ -89,10 +94,10 @@ var (
 	// A delivery decided before an attach can land during it: a person
 	// attaching, or attached, holds the agent where it is.
 	notHeld = when("current, not held", func(c *agentCtx, ev Event, in view) bool {
-		return isCurrentConv(c, ev) && !held(in)
+		return isCurrentConv(c, ev) && !heldBy(c, in)
 	})
 	notHeldOrQuit = when("current, not held or stopping", func(c *agentCtx, ev Event, in view) bool {
-		return isCurrentConv(c, ev) && !held(in) && !in.Is(Draining) && !in.Is(Parking) && !in.Is(Ending)
+		return isCurrentConv(c, ev) && !heldBy(c, in) && !in.Is(Draining) && !in.Is(Parking) && !in.Is(Ending)
 	})
 
 	stallable = when("stallable", func(c *agentCtx, _ Event, in view) bool {
@@ -136,7 +141,7 @@ var (
 	// finds an attach with no lease restores Starting, as today's resume
 	// records "an interrupted hand-back", so Attached is always a person's.
 	resumable = when("no conversation, nothing under way", func(c *agentCtx, _ Event, in view) bool {
-		return !convUp(c) && !held(in) && !in.Is(Draining) && !in.Is(Ending) &&
+		return !convUp(c) && !heldBy(c, in) && !in.Is(Draining) && !in.Is(Ending) &&
 			!in.Is(Parking) && !in.Is(Parked) && !in.Is(Finishing)
 	})
 	// A parked agent ended or given up meanwhile is not resumed.
@@ -146,7 +151,7 @@ var (
 	// A give-up releases an agent with nothing running and nobody holding
 	// it: a person's TUI, or a park still stopping, keeps it.
 	givable = when("no conversation, not held", func(c *agentCtx, _ Event, in view) bool {
-		return !convUp(c) && !held(in) && !in.Is(Parking)
+		return !convUp(c) && !heldBy(c, in) && !in.Is(Parking)
 	})
 
 	inHandBack = when("in a hand-back", func(c *agentCtx, _ Event, in view) bool {

@@ -13,7 +13,7 @@ type (
 	spec       = fsm.Spec[State, Kind, Event, *agentCtx, Effect]
 	stateSpec  = fsm.StateSpec[State, Event, *agentCtx, Effect]
 	transition = fsm.TransitionSpec[State, Kind, Event, *agentCtx, Effect]
-	branch     = fsm.BranchSpec[State, Event, *agentCtx]
+	branch     = fsm.BranchSpec[State, Event, *agentCtx, Effect]
 )
 
 // Spawned starts a new agent's machine. It is never matched against a
@@ -64,7 +64,7 @@ func states() []stateSpec {
 		{ID: Dead, Parent: Activity, Type: fsm.Composite, Initial: Exited},
 		activityLeaf(Exited, Dead),
 		activityLeaf(Crashed, Dead),
-		{ID: Ended, Parent: Activity, Type: fsm.Composite, Initial: Released},
+		{ID: Ended, Parent: Activity, Type: fsm.Composite, Initial: Released, Entry: []action{nothingOwed}},
 		activityLeaf(Released, Ended),
 		activityLeaf(Done, Ended),
 		{ID: EndChoice, Parent: Activity, Type: fsm.Choice, Branches: []branch{
@@ -190,9 +190,9 @@ func activityHandBack() []transition {
 func activityResume() []transition {
 	return []transition{
 		{Name: "resuming", From: Dead, On: KindResume, When: resumable, Type: fsm.Internal, Do: acts(resume)},
-		{From: Dead, On: KindResume, Else: true, Type: fsm.Ignore},
+		{Name: "resume dropped", From: Dead, On: KindResume, Else: true, Type: fsm.Internal, Do: acts(dropRecovery)},
 		{Name: "resuming", From: Live, On: KindResume, When: resumable, Type: fsm.Internal, Do: acts(resume)},
-		{From: Live, On: KindResume, Else: true, Type: fsm.Ignore},
+		{Name: "resume dropped", From: Live, On: KindResume, Else: true, Type: fsm.Internal, Do: acts(dropRecovery)},
 
 		// A resume that lands once a drain or an end has begun is let go of
 		// (or stopped) at once: nothing runs on into the stop.
@@ -219,9 +219,9 @@ func activityResume() []transition {
 		{From: Ended, On: KindResumeFailed, Type: fsm.Ignore},
 
 		{Name: "given up", From: Live, On: KindGiveUp, When: givable, To: Released, Do: acts(giveUp)},
-		{From: Live, On: KindGiveUp, Else: true, Type: fsm.Ignore},
+		{Name: "give-up dropped", From: Live, On: KindGiveUp, Else: true, Type: fsm.Internal, Do: acts(dropRecovery)},
 		{Name: "given up", From: Dead, On: KindGiveUp, When: givable, To: Released, Do: acts(giveUp)},
-		{From: Dead, On: KindGiveUp, Else: true, Type: fsm.Ignore},
+		{Name: "give-up dropped", From: Dead, On: KindGiveUp, Else: true, Type: fsm.Internal, Do: acts(dropRecovery)},
 	}
 }
 

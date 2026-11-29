@@ -1,14 +1,9 @@
 package agentfsm
 
 import (
-	"context"
-	"fmt"
 	"slices"
-	"sort"
-	"sync"
 	"testing"
 
-	"github.com/lowaa/go-fsm"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -66,95 +61,9 @@ func canMove(from, to state.AgentState) bool {
 	return known && to.Valid() && (from == to || slices.Contains(next, to))
 }
 
-type move struct{ from, to state.AgentState }
-
-func (m move) String() string { return fmt.Sprintf("%s -> %s", m.from, m.to) }
-
-// madeMoves explores the machine as fsmtest.Exhaust does, from a start and
-// from a restore into each recorded state (a daemon restart), and returns
-// every Activity move a microstep made. It is computed once: the tests
-// below only read it.
-var exploredMoves = sync.OnceValues(func() (map[move]bool, error) {
-	def, err := NewDefinition()
-	if err != nil {
-		return nil, err
-	}
-	return exploreMoves(def)
-})
-
 func madeMoves(t *testing.T) map[move]bool {
 	t.Helper()
-	made, err := exploredMoves()
-	require.NoError(t, err)
-	return made
-}
-
-type explored struct {
-	snap *fsm.Snapshot[State]
-	ctx  *agentCtx
-}
-
-func exploreMoves(def *Definition) (map[move]bool, error) {
-	made := map[move]bool{}
-	hook := func(_ context.Context, c *fsm.Commit[State, Event, *agentCtx]) error {
-		from, okFrom := def.LeafIn(c.From, Activity)
-		to, okTo := def.LeafIn(c.To, Activity)
-		if okFrom && okTo && from != to {
-			made[move{persisted[from], persisted[to]}] = true
-		}
-		return nil
-	}
-	seen := map[string]bool{}
-	var queue []explored
-	push := func(m *machine) {
-		snap := m.Snapshot()
-		leaves := make([]string, len(snap.Leaves))
-		for i, s := range snap.Leaves {
-			leaves[i] = s.String()
-		}
-		sort.Strings(leaves)
-		k := fmt.Sprint(leaves, ctxKey(m.Context()))
-		if !seen[k] {
-			seen[k] = true
-			queue = append(queue, explored{snap: snap, ctx: m.Context().Clone()})
-		}
-	}
-	m := def.New(newCtx(), nil)
-	if _, err := m.Start(context.Background(), Spawned{now()}); err != nil {
-		return nil, err
-	}
-	push(m)
-	for s := range persisted {
-		snap, err := def.Complete(&fsm.Snapshot[State]{Leaves: []State{s}})
-		if err != nil {
-			return nil, err
-		}
-		m, err := def.Restore(newCtx(), snap, nil)
-		if err != nil {
-			return nil, err
-		}
-		push(m)
-	}
-	for len(queue) > 0 {
-		it := queue[0]
-		queue = queue[1:]
-		for _, ev := range append(staticEvents(), genEvents(it.ctx)...) {
-			m, err := def.Restore(it.ctx.Clone(), it.snap, nil)
-			if err != nil {
-				return nil, err
-			}
-			m.OnCommit(hook)
-			res, err := m.Fire(context.Background(), ev)
-			if err != nil {
-				return nil, fmt.Errorf("%T in %v: %w", ev, it.snap.Leaves, err)
-			}
-			if err := invariants(def, it.ctx, it.snap, m, ev, res.Effects); err != nil {
-				return nil, fmt.Errorf("%T in %v: %w", ev, it.snap.Leaves, err)
-			}
-			push(m)
-		}
-	}
-	return made, nil
+	return explored(t).moves
 }
 
 func TestEveryStateHasItsMoves(t *testing.T) {

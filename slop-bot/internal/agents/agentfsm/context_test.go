@@ -18,7 +18,7 @@ func fullCtx() *agentCtx {
 		Decl: DeclMerge, Summary: "s", HoldsSlot: true, PersonIn: true, Since: t0, Holder: "h", NoResume: true,
 		AttachAbandoned: true, HandingOver: true, Joined: true, SessionGone: true, Adopted: true, Waiting: true, Resuming: true, EndDone: true,
 		HandBack: &HandBack{When: now(), Call: 3, Why: "w", SessionGone: true, OpenAsks: true, Refining: true},
-		Pending:  Calls{Attach: 1, HandBack: 2}, left: Idle,
+		Pending:  Calls{Attach: 1, HandBack: 2}, Deferred: []CallID{1, 2}, Lease: true, Recovering: true, left: Idle,
 	}
 	for _, g := range []GenName{GenConv, GenSettle, GenRedeliver, GenAttach, GenRepos} {
 		c.Gens.Arm(g)
