@@ -168,12 +168,21 @@ func classifyAttach(c *agentCtx, ev Attach, in view) attachVerdict {
 		return attachStopping
 	case in.Is(Ending) || !convUp(c):
 		return attachNotLive
-	case ev.Plan == PlanNone || (ev.Plan == PlanJoin && (ev.NoResume || !c.Caps.Joinable || !c.Caps.OutlivesDaemon)):
-		return attachNoPlan
-	case ev.Plan == PlanJoin:
+	}
+	return classifyPlan(c, ev)
+}
+
+// classifyPlan is how an attach the agent can take goes ahead. A join needs
+// a session that outlives the daemon and can be joined, and can't release
+// the agent: the person works in slop-bot's session.
+func classifyPlan(c *agentCtx, ev Attach) attachVerdict {
+	switch {
+	case ev.Plan == PlanHandOver:
+		return verdictHandOver
+	case ev.Plan == PlanJoin && !ev.NoResume && c.Caps.Joinable && c.Caps.OutlivesDaemon:
 		return verdictJoin
 	}
-	return verdictHandOver
+	return attachNoPlan
 }
 
 // attachRefusal is the error a refused attach is answered with.
