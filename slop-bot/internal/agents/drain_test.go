@@ -420,15 +420,17 @@ func TestAHandBackDuringTheDrainIsLeftForTheNextStart(t *testing.T) {
 	f.await(agents.EventFinished, of(a.ID))
 }
 
-// Exited closes only once the slotScheduler has stopped: a tell after the
-// drain can't then write the slot queue to a state.db the daemon is
-// closing. The order the other way round is a race this can't catch every
-// time (the loop ends a moment after Exited); it pins the contract.
-func TestExitedComesAfterTheSlotSchedulerStops(t *testing.T) {
+// A clean Stop leaves the slotScheduler stopped as it returns: the daemon
+// goes on to close state.db without waiting for Exited, and a tell through
+// the socket, which outlives the agents, must find nothing to write.
+func TestACleanStopEndsTheSlotScheduler(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "")
+	_, a := f.waitingAgent("t", nil)
 	require.NoError(t, f.mgr.Stop(f.ctx()))
-	<-f.mgr.Exited()
 
 	assert.True(t, f.mgr.SlotSchedulerStopped())
+	_, err := f.mgr.Tell(f.ctx(), ident.UserPrincipal(), string(a.Agent), "after the stop", false)
+	require.NoError(t, err, "queued in the inbox, for the next start")
+	assert.Empty(t, f.queuedTickets(state.PoolNormal), "no slot queue write")
 }

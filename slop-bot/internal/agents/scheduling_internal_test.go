@@ -213,3 +213,15 @@ func TestAFailedStartEndsTheSlotScheduler(t *testing.T) {
 
 	assert.False(t, m.slots.do(func(*pool) {}), "the loop has ended")
 }
+
+// A Manager made but never used (an earlier component failed to start)
+// runs no slotScheduler goroutine, and closing it still refuses requests.
+func TestAnUnusedManagerRunsNoSlotScheduler(t *testing.T) {
+	t.Parallel()
+	m := newManager(&Options{Config: &config.Config{}})
+	assert.False(t, m.slots.started)
+
+	m.slots.close()
+	assert.False(t, m.slots.do(func(*pool) { t.Error("ran after close") }))
+	assert.False(t, m.slots.started)
+}
