@@ -152,7 +152,8 @@ anything itself. The drain is a phase of the pool (running, draining,
 fenced), not a flag each caller reads.
 
 Lock order, where locks remain: `syncMu` (one sync at a time), then a
-runner's `moveMu` (one state move at a time), then its `mu`, a leaf. The
+runner's `deliverMu` (one delivery at a time), its `moveMu` (one state move
+at a time), and its `mu`, a leaf. The
 `slotScheduler` may take a runner's `mu`; nobody holding `mu` waits on the
 `slotScheduler`.
 
