@@ -15,6 +15,8 @@ describe("legal table fixtures", () => {
     ["retention", retention],
     ["sub_processors", subProcessors],
   ])("are the kit's %s table, as it generates it", (name, fixture) => {
-    expect(fixture).toBe(readFileSync(`${goldens}${name}.golden.md`, "utf8"));
+    expect(fixture, `copy ${name}.golden.md into legal_table_fixtures.ts by hand`).toBe(
+      readFileSync(`${goldens}${name}.golden.md`, "utf8"),
+    );
   });
 });

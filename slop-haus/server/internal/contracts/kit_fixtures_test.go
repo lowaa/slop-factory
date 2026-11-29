@@ -3,11 +3,11 @@ package contracts
 // go-server-kit's fixtures are a contract with clients in other languages
 // too: the agent workspace scripts, the supervisor, js-components/router and
 // js-components/privacy's legal tables test against the same cases the kit's
-// own tests run. Those suites can't
-// read the Go module cache, so they read the copies under testdata/go-server-kit
-// at the repo root, and TestKitFixtureCopies fails when a kit upgrade changes
-// one. `go test ./internal/contracts -run TestKitFixtureCopies -update`
-// rewrites them.
+// own tests run. Those suites can't read the Go module cache, so they read
+// the copies under testdata/go-server-kit at the repo root, and
+// TestKitFixtureCopies fails when a kit upgrade changes one.
+// `go test ./internal/contracts -run TestKitFixtureCopies -update` rewrites
+// them.
 
 import (
 	"encoding/json"
