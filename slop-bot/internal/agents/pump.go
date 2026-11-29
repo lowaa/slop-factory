@@ -40,9 +40,12 @@ func (a *agent) pump(w *agentWork, s *session, gen int) {
 					return nil, false
 				}
 				stall = arm()
+				// Held from the read to the machine having it: see caughtUp.
+				a.pumpMu.Lock()
 				if e := a.harnessEvent(ctx, gen, &ev); e != nil {
 					a.handle(ctx, e)
 				}
+				a.pumpMu.Unlock()
 			case <-stall:
 				stall = arm()
 				if _, current := a.currentSession(gen); current {
@@ -53,6 +56,14 @@ func (a *agent) pump(w *agentWork, s *session, gen int) {
 			}
 		}
 	})
+}
+
+// caughtUp waits until an event the pump has read has reached the machine,
+// so what the caller posts next comes after it: a hand-back just after a
+// turn has started must find the agent in that turn.
+func (a *agent) caughtUp() {
+	a.pumpMu.Lock()
+	defer a.pumpMu.Unlock()
 }
 
 // handle gives the machine a conversation event and waits for it to be

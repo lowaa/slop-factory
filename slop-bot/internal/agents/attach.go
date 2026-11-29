@@ -322,6 +322,7 @@ func (m *Manager) handBack(ctx context.Context, req *handBackReq) (HandBackOutco
 			return "", err
 		}
 	}
+	r.caughtUp()
 	s := r.session()
 	gone := s != nil && (s.hasExited() || s.gone())
 	refining := r.refining(ctx)
