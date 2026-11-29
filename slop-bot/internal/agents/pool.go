@@ -355,12 +355,18 @@ func (s *slotScheduler) liveIDs() (ids []ident.AgentID) {
 // A stop under way starts no turn: the drain would wait for it, and past
 // its deadline kill it with its messages marked delivered. During a daemon
 // stop the agent keeps a queue place (state.db's), for the next start.
-func (s *slotScheduler) takeSlot(r *runner) (took bool) {
+//
+// It also reports whether the slot is one the agent carried from a
+// hand-back. A carried slot is spent only by a take: one being parked
+// keeps it.
+func (s *slotScheduler) takeSlot(r *runner) (took, carried bool) {
 	s.do(func(p *pool) {
 		w := slotWait{agent: r.id, ticket: r.ticket, pool: r.pool}
 		ahead := p.ahead(r.pool, r.id)
 		r.mu.Lock()
-		if p.drain != running || r.stopping {
+		// One being parked is stopping too, but is queued below: its queue
+		// place is what resumes it for the message.
+		if p.drain != running || (r.stopping && !r.parking) {
 			r.mu.Unlock()
 			if p.drain != running {
 				p.enqueue(w)
@@ -369,22 +375,20 @@ func (s *slotScheduler) takeSlot(r *runner) (took bool) {
 		}
 		// An agent handed back from an attach brings the slot it held.
 		held := r.holdsSlot
-		r.holdsSlot = false
-		parking := r.parking
-		r.mu.Unlock()
-		if parking || (!held && (ahead || !p.slotFree(r.pool, r.id, r.ticket))) {
+		if r.parking || (!held && (ahead || !p.slotFree(r.pool, r.id, r.ticket))) {
+			r.mu.Unlock()
 			p.enqueue(w)
 			return
 		}
-		p.dequeue(r.id)
-		r.mu.Lock()
+		r.holdsSlot = false
 		// Counted as active from now, so a second taker sees the slot gone
 		// before the harness reports the turn.
 		r.inTurn = true
 		r.mu.Unlock()
-		took = true
+		p.dequeue(r.id)
+		took, carried = true, held
 	})
-	return took
+	return took, carried
 }
 
 // dequeue takes an agent out of the slot queue: one with nothing left to

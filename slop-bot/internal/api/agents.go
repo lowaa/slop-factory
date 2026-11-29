@@ -167,7 +167,8 @@ type Setting struct {
 	Note string `json:"note,omitempty"`
 }
 
-// PoolUsage is how many of a pool's slots are in a turn.
+// PoolUsage is how many of a pool's slots are taken: by a turn, or held by
+// an attached agent into its first turn after the hand-back.
 type PoolUsage struct {
 	Pool   string `json:"pool"`
 	Active int    `json:"active"`

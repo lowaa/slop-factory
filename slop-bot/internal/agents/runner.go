@@ -112,6 +112,12 @@ func (r *runner) isStopping() bool {
 	return r.stopping
 }
 
+func (r *runner) isRedelivering() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.redelivering
+}
+
 func (r *runner) setFinishing(on bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -119,8 +125,9 @@ func (r *runner) setFinishing(on bool) {
 }
 
 // active reports whether the runner holds a slot: in a turn, starting, or
-// attached (a person is working it). Waiting agents keep their process but
-// not a slot.
+// attached (a person is working it), or carrying the slot it was attached
+// with into its first turn after the hand-back. Waiting agents keep their
+// process but not a slot.
 func (r *runner) active() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -296,7 +303,10 @@ func (r *runner) handle(ctx context.Context, ev *harness.Event) {
 // (or refining), unless a person holds it.
 func (r *runner) turnStarted(ctx context.Context) {
 	r.mu.Lock()
-	r.inTurn, r.personIn = true, false
+	// The turn holds a slot by itself, so it spends one a hand-back carried
+	// (a person's turn, before a held delivery's retry took it): carried
+	// past the turn, nothing that ends it would give it back.
+	r.inTurn, r.personIn, r.holdsSlot = true, false, false
 	r.mu.Unlock()
 	// A person's turn in a joined session leaves the agent attached.
 	if r.state() != state.StateAttached {

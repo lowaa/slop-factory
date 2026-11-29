@@ -97,7 +97,9 @@ type Repo struct {
 
 // Concurrency bounds how many agents run.
 type Concurrency struct {
-	// MaxActive counts agents in a turn; waiting agents don't count.
+	// MaxActive counts agents in a turn, and attached ones, whose slot is
+	// kept into their first turn after the hand-back; waiting agents don't
+	// count.
 	MaxActive int `yaml:"max_active"`
 	// MaxLive caps live harness processes, working or waiting.
 	MaxLive int  `yaml:"max_live"`

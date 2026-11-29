@@ -470,13 +470,15 @@ func (m *Manager) slotPool(pool state.Pool) state.Pool {
 
 // takeSlot claims a slot for an idle agent about to take a turn (see
 // slotScheduler.takeSlot).
-func (m *Manager) takeSlot(r *runner) bool { return m.slots.takeSlot(r) }
+func (m *Manager) takeSlot(r *runner) (took, carried bool) { return m.slots.takeSlot(r) }
 
 // releaseSlot gives back a slot takeSlot claimed for a turn that never
-// started.
-func (m *Manager) releaseSlot(r *runner) {
+// started. keepCarry keeps a slot the agent carried from a hand-back, for a
+// delivery to be tried again.
+func (m *Manager) releaseSlot(r *runner, keepCarry bool) {
 	r.mu.Lock()
 	r.inTurn = false
+	r.holdsSlot = r.holdsSlot || keepCarry
 	r.mu.Unlock()
 	m.Kick()
 }
