@@ -106,7 +106,8 @@ stateDiagram-v2
     Activity --> Released : not resumed: ResumeFailed [resume current, not stopping] / give up
     Activity --> Activity : ResumeFailed (ignore) [else]
     Ended --> Ended : ResumeFailed (ignore)
-    Live --> Released : given up: GiveUp / give up
+    Live --> Released : given up: GiveUp [no conversation] / give up
+    Live --> Live : GiveUp (ignore) [else]
     Dead --> Released : given up: GiveUp / give up
     Live --> Idle : a message waits for a slot: DeliveryWaiting [not held or stopping]
     Live --> Live : DeliveryWaiting (ignore) [else]
@@ -202,7 +203,7 @@ stateDiagram-v2
     Turning --> Turning : turn started: TurnStarted (internal) [current conversation] / person out
     Settling --> Turning : turn started: TurnStarted [current conversation] / person out
     NoTurn --> Turning : slot taken: Delivered [took a turn] / slot taken
-    Turning --> NoTurn : person's turn ended: TurnEnded [person's turn]
+    Turning --> NoTurn : person's turn ended: TurnEnded [person's turn] / reset the recoveries
     Turning --> Settling : turn ended: TurnEnded [agent's turn] / load the settle facts
     NoTurn --> Settling : turn ended: TurnEnded [agent's turn] / load the settle facts
     Settling --> NoTurn : settled: SettleFacts [settle current] / settle

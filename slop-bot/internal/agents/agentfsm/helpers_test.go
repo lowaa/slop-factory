@@ -22,7 +22,8 @@ func now() When { return When{At: t0} }
 var testPolicy = Policy{Nudges: 3, HeldRetry: 2 * time.Second, ParkGrace: 10 * time.Second}
 
 func newCtx() *agentCtx {
-	return &agentCtx{ID: "a-1", Ticket: "T-1", Policy: testPolicy}
+	return &agentCtx{ID: "a-1", Ticket: "T-1", Policy: testPolicy,
+		Caps: harness.Capabilities{OutlivesDaemon: true, Joinable: true}}
 }
 
 func mustDefinition(t testing.TB) *Definition {

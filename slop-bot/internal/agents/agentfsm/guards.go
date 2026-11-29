@@ -58,7 +58,7 @@ func active(c *agentCtx, in view) bool {
 func parkable(c *agentCtx, in view) bool {
 	waiting := in.Is(Idle) || in.Is(WaitingUser) || in.Is(Discussion) || in.Is(WaitingMerge)
 	return waiting && in.Is(NoTurn) && in.Is(LifeLive) && convUp(c) &&
-		!c.PersonIn && !c.Joinable && !c.Adopted && !c.HoldsSlot && !c.armed(GenRedeliver)
+		!c.PersonIn && !c.Joined && !c.Adopted && !c.HoldsSlot && !c.armed(GenRedeliver)
 }
 
 // deliverable is an agent a delivery can start a turn for now.
@@ -119,7 +119,7 @@ var (
 
 	tellInterrupts = guardOn("interrupt", func(_ *agentCtx, ev Tell, in view) bool { return !held(in) && ev.Interrupt })
 	tellSteers     = guardOn("steer", func(c *agentCtx, ev Tell, in view) bool {
-		return !held(in) && !ev.Interrupt && c.Policy.MidTurnSteer
+		return !held(in) && !ev.Interrupt && c.Caps.MidTurnSteer
 	})
 
 	abandonable = guardOn("attach stopping", func(c *agentCtx, ev AttachAbandoned, _ view) bool {
@@ -168,7 +168,7 @@ func classifyAttach(c *agentCtx, ev Attach, in view) attachVerdict {
 		return attachStopping
 	case in.Is(Ending) || !convUp(c):
 		return attachNotLive
-	case ev.Plan == PlanNone || (ev.Plan == PlanJoin && ev.NoResume):
+	case ev.Plan == PlanNone || (ev.Plan == PlanJoin && (ev.NoResume || !c.Caps.Joinable || !c.Caps.OutlivesDaemon)):
 		return attachNoPlan
 	case ev.Plan == PlanJoin:
 		return verdictJoin
@@ -224,7 +224,7 @@ func classifyHandBack(c *agentCtx, ev HandBack, in view) handBackVerdict {
 		return handBackEnded
 	case c.Decl == DeclDone:
 		return verdictFinish
-	case !c.Joinable || c.SessionGone || ev.SessionGone || !convUp(c):
+	case !c.Joined || c.SessionGone || ev.SessionGone || !convUp(c):
 		return handBackResume
 	case in.Is(Turning):
 		return handBackRejoinTurn
@@ -305,8 +305,8 @@ var (
 )
 
 // The Settle family: a turn's end, in the order runner.turnEnded and settle
-// decide it today. The order is the point: settleOrder is what the tests
-// check against the design.
+// decide it today. The order is the point, and TestSettleTriesItsBranchesInOrder
+// checks it.
 
 type settleBranch int
 

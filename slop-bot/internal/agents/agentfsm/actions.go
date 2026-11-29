@@ -110,6 +110,12 @@ var (
 		}
 	})
 
+	turnWorked = doOn("reset the recoveries", func(_ *agentCtx, ev TurnEnded, o out) {
+		if ev.Outcome == harness.TurnCompleted {
+			o.Emit(ResetRecoveries{})
+		}
+	})
+
 	settled = doOn("settle", func(c *agentCtx, ev SettleFacts, o out) {
 		ev.Pending = ev.Pending || c.Waiting
 		c.Waiting = false
@@ -176,13 +182,16 @@ var (
 		o.Emit(ResumeConv{Gen: c.Gens.Arm(GenConv), Note: ev.Note})
 	})
 
-	resumedLive = do("resumed", func(_ *agentCtx, _ Event, o out) {
+	resumedLive = do("resumed", func(c *agentCtx, ev Event, o out) {
+		if e, ok := ev.(Resumed); ok && e.Adopted {
+			c.Adopted = true
+		}
 		record(o, api.EventResumed)
 		o.Emit(Deliver{})
 	})
 
 	resumedHandBack = do("resumed for the hand-back", func(c *agentCtx, _ Event, o out) {
-		c.HoldsSlot, c.Holder, c.Joinable, c.SessionGone = true, "", false, false
+		c.HoldsSlot, c.Holder, c.Joined, c.SessionGone = true, "", false, false
 		record(o, api.EventHandedBack)
 		o.Emit(Notify{Notice: NoticeHandBack})
 		o.Emit(Deliver{})
@@ -211,6 +220,9 @@ var (
 	})
 
 	finished = do("end done", func(c *agentCtx, ev Event, o out) {
+		if c.HandBack != nil {
+			o.Emit(Record{Type: api.EventHandedBack, Why: c.HandBack.Why, Outcome: OutcomeFinished})
+		}
 		reply(o, c.Pending.HandBack, OutcomeFinished, nil)
 		c.Pending.HandBack, c.HandBack = 0, nil
 		o.Raise(End{When: When{At: ev.at()}, Done: true})
@@ -264,8 +276,9 @@ var (
 // The attach's actions.
 var (
 	attachJoin = doOn("join", func(c *agentCtx, ev Attach, o out) {
-		c.Holder, c.Joinable, c.SessionGone = ev.Holder, true, false
+		c.Holder, c.Joined, c.SessionGone = ev.Holder, true, false
 		o.Emit(Dequeue{})
+		record(o, api.EventAttaching)
 		if ev.Now {
 			o.Emit(Interrupt{})
 		}
@@ -291,7 +304,7 @@ var (
 	attachRefuse = doOn("refuse", func(c *agentCtx, ev Attach, o out) {
 		v := classifyAttach(c, ev, o)
 		reply(o, ev.Call, nil, attachRefusal[v])
-		if v == attachParked && o.Is(Parked) {
+		if v == attachParked {
 			o.Emit(QueueForSlot{})
 		}
 	})

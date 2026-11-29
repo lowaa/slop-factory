@@ -209,7 +209,8 @@ func activityResume() []transition {
 		{From: Activity, On: KindResumeFailed, Else: true, Type: fsm.Ignore},
 		{From: Ended, On: KindResumeFailed, Type: fsm.Ignore},
 
-		{Name: "given up", From: Live, On: KindGiveUp, To: Released, Do: acts(giveUp)},
+		{Name: "given up", From: Live, On: KindGiveUp, When: hasNoConv, To: Released, Do: acts(giveUp)},
+		{From: Live, On: KindGiveUp, Else: true, Type: fsm.Ignore},
 		{Name: "given up", From: Dead, On: KindGiveUp, To: Released, Do: acts(giveUp)},
 	}
 }
@@ -341,7 +342,7 @@ func turnMoves() []transition {
 		{Name: "turn started", From: Settling, On: KindTurnStarted, When: currentConv, To: Turning, Do: acts(turnBegan)},
 		{Name: "slot taken", From: NoTurn, On: KindDelivered, When: deliveredTurn, To: Turning, Do: acts(slotTaken)},
 
-		{Name: "person's turn ended", From: Turning, On: KindTurnEnded, When: personsTurn, To: NoTurn},
+		{Name: "person's turn ended", From: Turning, On: KindTurnEnded, When: personsTurn, To: NoTurn, Do: acts(turnWorked)},
 		{Name: "turn ended", From: Turning, On: KindTurnEnded, When: agentsTurn, To: Settling, Do: acts(loadFacts)},
 		{Name: "turn ended", From: NoTurn, On: KindTurnEnded, When: agentsTurn, To: Settling, Do: acts(loadFacts)},
 		{Name: "settled", From: Settling, On: KindSettleFacts, When: settleCurrent, To: NoTurn, Do: acts(settled)},

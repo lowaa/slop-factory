@@ -72,7 +72,7 @@ func genEvents(c *agentCtx) []Event {
 // doesn't (the family tests cover the rest).
 func ctxKey(c *agentCtx) string {
 	var k uint
-	for i, b := range []bool{c.Decl == DeclDone, c.Decl == DeclMerge, c.Joinable, c.SessionGone,
+	for i, b := range []bool{c.Decl == DeclDone, c.Decl == DeclMerge, c.Joined, c.SessionGone,
 		c.armed(GenConv), c.armed(GenAttach)} {
 		if b {
 			k |= 1 << i

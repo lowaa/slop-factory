@@ -177,7 +177,8 @@ type EventsClosed struct{ Conv }
 
 // StallDue is stall_after gone by with no event from the conversation. The
 // owner re-arms that timer on every conversation event, and drops a stale
-// one itself (see the package's design doc, "the stall timer").
+// one itself: re-arming it in the machine would take a transition every
+// state shares, which an inner state's own would shadow.
 type StallDue struct {
 	When
 	After time.Duration
@@ -345,10 +346,12 @@ type Resume struct {
 	Note string
 }
 
-// Resumed is a conversation started by ResumeConv.
+// Resumed is a conversation started by ResumeConv. Adopted is a session
+// that outlived the daemon, taken back as it ran: a person may be in it.
 type Resumed struct {
 	When
-	Gen int
+	Gen     int
+	Adopted bool
 }
 
 // ResumeFailed is a ResumeConv that couldn't start the conversation.

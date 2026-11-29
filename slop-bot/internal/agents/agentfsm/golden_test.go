@@ -17,12 +17,21 @@ var update = flag.Bool("update", false, "rewrite the golden diagram and listing 
 // -update` (or `go generate`) rewrites them.
 //
 //go:generate go test -run TestGolden -update .
+
+const goldenAttributes = `# Written by TestGolden (golden_test.go): ` + "`go test -run TestGolden -update`" + `,
+# or ` + "`go generate`" + `, from the definition's Mermaid() and Describe().
+* linguist-generated=true
+.gitattributes linguist-generated=false
+`
+
 func TestGolden(t *testing.T) {
 	t.Parallel()
 	def := mustDefinition(t)
 	for file, got := range map[string]string{
 		"agent.mmd": def.Mermaid(),
 		"agent.txt": def.Describe(),
+		// Kept with them, so review collapses them as generated.
+		".gitattributes": goldenAttributes,
 	} {
 		path := filepath.Join("testdata", file)
 		if *update {

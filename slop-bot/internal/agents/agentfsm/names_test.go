@@ -1,10 +1,14 @@
 package agentfsm
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"testing"
 
+	"github.com/lowaa/go-fsm"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 )
@@ -42,13 +46,15 @@ func TestOnlyACompletedTurnResetsRecoveries(t *testing.T) {
 	}
 }
 
-// An attach to an agent still stopping to be parked is refused without
-// queueing it: it isn't parked yet, and its park may be refused.
-func TestAnAttachWhileParkingIsRefusedOnly(t *testing.T) {
+// An attach to a parked agent, or one stopping to be parked, is refused and
+// queues it to be resumed, as wakeParked does.
+func TestAnAttachWhileParkedQueuesIt(t *testing.T) {
 	t.Parallel()
 	r := restored(t, withConv(newCtx()), Idle)
 	r.fire(ParkChosen{When: now()})
-	assert.Equal(t, []Effect{Reply{Call: 9, Err: ErrParked}}, r.fire(Attach{When: now(), Call: 9, Plan: PlanHandOver}))
+	assert.Equal(t, []Effect{Reply{Call: 9, Err: ErrParked}, QueueForSlot{}}, r.fire(Attach{When: now(), Call: 9, Plan: PlanHandOver}))
+	assert.Equal(t, []Effect{Reply{Call: 9, Err: ErrNoHandOver}}, working(t).fire(Attach{When: now(), Call: 9, Plan: PlanNone}),
+		"not for an agent that isn't parking")
 	assert.Equal(t, []Effect{Reply{Call: 9, Err: ErrParked}, QueueForSlot{}},
 		parkedRun(t).fire(Attach{When: now(), Call: 9, Plan: PlanHandOver}))
 }
@@ -62,4 +68,19 @@ func TestARaisedHandBackDefersNothing(t *testing.T) {
 	effects := r.fire(HandBack{When: now()})
 	assert.False(t, has[Defer](effects), describe(effects))
 	assert.True(t, has[Finish](effects))
+}
+
+// TestAMoveIsMadeInMemoryOnlyOnceRecorded, against the machine: a move whose
+// record fails is refused, and leaves the configuration and the context as
+// they were, with no effect run.
+func TestAMoveWhoseRecordFailsIsNotMade(t *testing.T) {
+	t.Parallel()
+	r := working(t)
+	before := r.m.Context().Clone()
+	r.m.OnCommit(func(context.Context, *fsm.Commit[State, Event, *agentCtx]) error { return errors.New("disk full") })
+	res, err := r.m.Fire(context.Background(), HarnessExited{Conv: r.conv(), Code: 1})
+	require.ErrorIs(t, err, fsm.ErrCommit)
+	assert.Empty(t, res.Effects)
+	assert.Equal(t, Working, r.leaf())
+	assert.Equal(t, before, r.m.Context())
 }

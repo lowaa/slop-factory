@@ -138,8 +138,7 @@ func joined(t testing.TB) *harnessRun {
 	return r
 }
 
-// The settle order is the design's (section 1), which is runner.turnEnded's
-// and settle's today. Each case has the facts of every later branch too, so
+// The settle order is runner.turnEnded's and settle's today. Each case has the facts of every later branch too, so
 // a branch tried too late is caught.
 func TestSettleTriesItsBranchesInOrder(t *testing.T) {
 	t.Parallel()
@@ -674,7 +673,7 @@ func TestAHeldDeliveryIsRetried(t *testing.T) {
 
 func TestTells(t *testing.T) {
 	t.Parallel()
-	steering := func(c *agentCtx) *agentCtx { c.Policy.MidTurnSteer = true; return c }
+	steering := func(c *agentCtx) *agentCtx { c.Caps.MidTurnSteer = true; return c }
 	for name, c := range map[string]struct {
 		setup  func(t testing.TB) *harnessRun
 		ev     Tell
@@ -756,7 +755,7 @@ func TestWhatIsntParkable(t *testing.T) {
 		"starting":                 {leaves: []State{Starting}},
 		"attached":                 {leaves: []State{Attached}},
 		"attaching":                {leaves: []State{Idle, Attaching}},
-		"a joinable session":       {ctx: func(c *agentCtx) { c.Joinable = true }, leaves: []State{Idle}},
+		"a joined session":         {ctx: func(c *agentCtx) { c.Joined = true }, leaves: []State{Idle}},
 		"an adopted session":       {ctx: func(c *agentCtx) { c.Adopted = true }, leaves: []State{Idle}},
 		"carrying a slot":          {ctx: func(c *agentCtx) { c.HoldsSlot = true }, leaves: []State{Idle}},
 		"retrying a held delivery": {ctx: func(c *agentCtx) { c.Gens.Arm(GenRedeliver) }, leaves: []State{Idle}},

@@ -5,6 +5,8 @@ import (
 
 	"github.com/lowaa/go-fsm"
 
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
+
 	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
@@ -53,8 +55,6 @@ type Policy struct {
 	HeldRetry time.Duration
 	// ParkGrace is how long a parked agent's harness gets to stop cleanly.
 	ParkGrace time.Duration
-	// MidTurnSteer says the harness takes a message mid-turn.
-	MidTurnSteer bool
 }
 
 // Calls are the API calls waiting for an answer from a later event.
@@ -68,6 +68,9 @@ type agentCtx struct {
 	ID     ident.AgentID
 	Ticket ident.TicketID
 	Policy Policy
+	// Caps is what the conversation's harness can do: steer a turn, have a
+	// session that outlives the daemon, be joined by a person.
+	Caps harness.Capabilities
 
 	// Decl and Summary are what the agent declared, acted on at its turn's
 	// end or its hand-back. They are persisted with the state.
@@ -89,9 +92,9 @@ type agentCtx struct {
 	// AttachAbandoned is an attach whose caller gave up while the
 	// conversation was still stopping.
 	AttachAbandoned bool
-	// Joinable is a session a person attaches to by joining it, which runs
-	// on through the attach.
-	Joinable bool
+	// Joined is a person who attached by joining the session as it ran: it
+	// runs on through the attach.
+	Joined bool
 	// SessionGone is a joined session the person quit: the hand-back
 	// resumes the conversation instead of rejoining it.
 	SessionGone bool

@@ -144,8 +144,13 @@ type TellUser struct {
 	Detail string
 }
 
-// Record asks for an event in the agent's log (`slop-bot events`).
-type Record struct{ Type api.EventType }
+// Record asks for an event in the agent's log (`slop-bot events`). A
+// hand-back's carries its why and outcome.
+type Record struct {
+	Type    api.EventType
+	Why     string
+	Outcome HandBackOutcome
+}
 
 // KickScheduler asks the scheduler to look again.
 type KickScheduler struct{}

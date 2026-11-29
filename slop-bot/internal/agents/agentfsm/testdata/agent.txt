@@ -62,7 +62,8 @@ Agent (parallel)
       on Resume (ignore) [else]
       resumed: on Resumed (internal) [resume current] do resumed
       on Resumed (ignore) [else]
-      given up: on GiveUp -> Released do give up
+      given up: on GiveUp -> Released [no conversation] do give up
+      on GiveUp (ignore) [else]
       a message waits for a slot: on DeliveryWaiting -> Idle [not held or stopping]
       on DeliveryWaiting (ignore) [else]
       a person is in its session: on DeliveryHeld -> Idle [not attached] do retry later
@@ -193,7 +194,7 @@ Agent (parallel)
       deliver: on Tell (internal) [deliverable] do deliver
     Turning (leaf)
       turn started: on TurnStarted (internal) [current conversation] do person out
-      person's turn ended: on TurnEnded -> NoTurn [person's turn]
+      person's turn ended: on TurnEnded -> NoTurn [person's turn] do reset the recoveries
       turn ended: on TurnEnded -> Settling [agent's turn] do load the settle facts
       conversation gone: on HarnessExited -> NoTurn [current conversation] do conversation gone
       interrupt: on Tell (internal) [interrupt] do interrupt
