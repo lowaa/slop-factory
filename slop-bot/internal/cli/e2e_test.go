@@ -203,6 +203,31 @@ func (e *e2e) awaitExcept(typ api.EventType, match, unexpected func(*api.Event) 
 	}
 }
 
+// awaitAll reads the daemon's event log until an event of each type in want
+// (matching its func, when given) has arrived, in any order, failing at
+// once on one matching unexpected. It returns the events, by type.
+func (e *e2e) awaitAll(want map[api.EventType]func(*api.Event) bool, unexpected func(*api.Event) bool) map[api.EventType]*api.Event {
+	e.t.Helper()
+	s := e.events(e.ctx(), e.seq, true)
+	defer func() { _ = s.Close() }()
+	got := map[api.EventType]*api.Event{}
+	for len(got) < len(want) {
+		ev, err := s.Next()
+		if err != nil {
+			require.FailNow(e.t, "event stream ended", "waiting for %v: %v", want, err)
+		}
+		e.seq = ev.Seq
+		if match, ok := want[ev.Type]; ok && got[ev.Type] == nil && (match == nil || match(ev)) {
+			got[ev.Type] = ev
+			continue
+		}
+		if unexpected != nil && unexpected(ev) {
+			require.FailNow(e.t, "unexpected event", "got %s %s %s", ev.Type, ev.Agent, ev.Payload)
+		}
+	}
+	return got
+}
+
 func toState(s string) func(*api.Event) bool {
 	return func(e *api.Event) bool {
 		p, ok := decodePayload[api.StatePayload](e)
