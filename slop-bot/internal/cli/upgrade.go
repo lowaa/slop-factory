@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -135,7 +136,7 @@ func (r *upgradeRun) plan(ctx context.Context) error {
 		// Before asking the service manager: --no-restart works where it
 		// doesn't answer.
 		r.why = "no: --no-restart"
-	case !sameFile(r.target, running):
+	case !samePath(r.target, running):
 		r.why = fmt.Sprintf("no: the service runs %s, not this binary", running)
 	default:
 		st, err := r.m.Status(ctx)
@@ -333,8 +334,20 @@ func (a *app) newUpgrader(p *paths.Paths) (*upgrade.Builder, error) {
 	return upgrade.New(o)
 }
 
-func sameFile(a, b string) bool {
-	ai, aerr := os.Stat(a)
-	bi, berr := os.Stat(b)
-	return aerr == nil && berr == nil && os.SameFile(ai, bi)
+// samePath reports whether a and b name the same path once symlinks are
+// resolved: what replacing a changes for b. Not os.SameFile: a hard link is
+// the same file, but the rename that replaces one leaves the other on the
+// old binary.
+func samePath(a, b string) bool {
+	ra, aerr := resolve(a)
+	rb, berr := resolve(b)
+	return aerr == nil && berr == nil && ra == rb
+}
+
+func resolve(p string) (string, error) {
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		return "", err
+	}
+	return filepath.EvalSymlinks(abs)
 }

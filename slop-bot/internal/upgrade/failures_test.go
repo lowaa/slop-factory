@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/execx"
+	"github.com/lowaa/slop-factory/slop-bot/internal/testexec"
 	"github.com/lowaa/slop-factory/slop-bot/internal/upgrade"
 	"github.com/lowaa/slop-factory/slop-bot/internal/upgrade/upgradetest"
 )
@@ -83,7 +84,7 @@ func TestAFailingStepLeavesTheBinaryAsItWas(t *testing.T) {
 				_, _, err := f.upgrade("main")
 				require.NoError(t, err)
 				require.NoError(t, os.Remove(f.target+".prev"))
-				require.NoError(t, os.WriteFile(f.target, []byte(oldBinary), 0o700)) // #nosec G306 -- an executable stand-in
+				testexec.WriteScript(t, f.target, oldBinary)
 				// Another repo, so origin needs repointing.
 				f.repo = upgradetest.New(t)
 			}
@@ -154,6 +155,24 @@ func TestASymlinkedCacheDirIsRefused(t *testing.T) {
 	require.ErrorContains(t, err, "isn't a directory")
 	_, err = f.b.Checkout(f.ctx(), f.repo.URL, "main")
 	require.ErrorContains(t, err, "isn't a directory")
+}
+
+// A symlinked checkout is refused, not followed: the checkout's clean
+// would remove whatever the link's target holds that its repo doesn't.
+func TestASymlinkedCheckoutIsRefused(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	_, _, err := f.upgrade("main")
+	require.NoError(t, err)
+	elsewhere := filepath.Join(t.TempDir(), "checkout")
+	require.NoError(t, os.Rename(f.b.Source(), elsewhere))
+	require.NoError(t, os.Symlink(elsewhere, f.b.Source()))
+	keep := filepath.Join(elsewhere, "untracked")
+	require.NoError(t, os.WriteFile(keep, nil, 0o600))
+
+	_, err = f.b.Checkout(f.ctx(), f.repo.URL, "main")
+	require.ErrorContains(t, err, "isn't a directory")
+	assert.FileExists(t, keep, "the link's target is left alone")
 }
 
 // Checkout checks its arguments itself, not only the CLI.

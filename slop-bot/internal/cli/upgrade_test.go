@@ -185,6 +185,36 @@ func TestUpgradeBuildRunsOneAtATime(t *testing.T) {
 	u.assertUntouched(t)
 }
 
+// A hard link to the service's binary is a different path: replacing it
+// leaves the service's on the old build, so restarting would be pointless.
+func TestUpgradeBuildOfAHardLinkLeavesTheService(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	u := newUpgradeFixture(t, h)
+	u.installed(t)
+	link := filepath.Join(h.home, "linked-slop-bot")
+	require.NoError(t, os.Link(u.target, link))
+	require.Equal(t, 0, u.upgrade(t, "--binary", link), h.err.String())
+	assert.Contains(t, h.out.String(), "restart: no: the service runs "+u.target+", not this binary")
+	assert.NotContains(t, u.runner.Calls(), restartUnit)
+	assert.Equal(t, "old", runs(t, u.target))
+}
+
+// A symlink to the service's binary is the same path: it is replaced, and
+// the service restarted onto it.
+func TestUpgradeBuildThroughASymlinkRestartsTheService(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	u := newUpgradeFixture(t, h)
+	startDaemon(t, h)
+	u.installed(t)
+	link := filepath.Join(h.home, "symlinked-slop-bot")
+	require.NoError(t, os.Symlink(u.target, link))
+	require.Equal(t, 0, u.upgrade(t, "--binary", link), h.err.String())
+	u.assertUpgraded(t)
+	assert.Contains(t, u.runner.Calls(), restartUnit)
+}
+
 // A binary the service doesn't run is replaced, and the service left be.
 func TestUpgradeBuildOfAnotherBinaryLeavesTheService(t *testing.T) {
 	t.Parallel()

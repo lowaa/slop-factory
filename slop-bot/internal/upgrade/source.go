@@ -182,10 +182,20 @@ func (b *Builder) privateDir() error {
 // with only the app, into a temporary directory renamed into place, so an
 // interrupted clone is never taken for a checkout.
 func (b *Builder) ensureClone(ctx context.Context, repo, src string) error {
-	if info, err := os.Lstat(filepath.Join(src, ".git")); err == nil && info.IsDir() {
-		return nil
-	} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	// Lstat, not Stat: a symlink would aim the checkout, its clean and the
+	// build at a directory outside the private cache.
+	switch info, err := os.Lstat(src); {
+	case errors.Is(err, fs.ErrNotExist):
+	case err != nil:
 		return fmt.Errorf("upgrade: %w", err)
+	case !info.IsDir():
+		return fmt.Errorf("upgrade: %s isn't a directory; remove it, and upgrade-build will clone afresh", src)
+	default:
+		if git, err := os.Lstat(filepath.Join(src, ".git")); err == nil && git.IsDir() {
+			return nil
+		} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("upgrade: %w", err)
+		}
 	}
 	// Something without a .git: not a checkout of ours, but in our cache.
 	if err := os.RemoveAll(src); err != nil {
