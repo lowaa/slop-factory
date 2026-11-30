@@ -347,7 +347,7 @@ func (m *Manager) handBack(ctx context.Context, req *handBackReq) (HandBackOutco
 	out, err := fsmactor.CallAs[agentfsm.HandBackOutcome](callCtx, r.actor, func(id agentfsm.CallID) agentfsm.Event {
 		return agentfsm.HandBack{When: r.now(), Call: id, Holder: req.holder, Why: req.why, SessionGone: gone, Refining: refining}
 	}, fsmactor.Durable())
-	r.settled(ctx)
+	r.settled(callCtx)
 	if released {
 		m.leaseInStep(ctx, r, req.holder, leaseLet, err)
 	}
