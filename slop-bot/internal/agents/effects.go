@@ -263,7 +263,7 @@ func (a *agent) deliver(ctx context.Context, w *agentWork, gen int, steer bool) 
 	d := a.m.deliver
 	msgs, err := d.pending(ctx, a)
 	if err != nil || len(msgs) == 0 {
-		a.post(agentfsm.DeliveryFailed{Conv: agentfsm.Conv{When: a.now(), Gen: s.gen}})
+		a.post(agentfsm.DeliveryFailed{Conv: agentfsm.Conv{When: a.now(), Gen: s.gen}, Empty: err == nil})
 	}
 	if err != nil {
 		a.owe(ctx, w, a.pendingOp())
@@ -342,9 +342,11 @@ func (a *agent) owedBy(f agentfsm.Effect) []*owed {
 			return nil
 		}
 		held := s.conv.Undelivered()
+		// Queued again late, they are delivered by a Tell: a conversation
+		// that replaced this one has read its inbox already.
 		return []*owed{{what: "queueing held messages again", do: func(ctx context.Context) error {
 			return m.requeueHeld(ctx, held)
-		}}}
+		}, then: a.tellNow}}
 	case agentfsm.RevokeMerge:
 		return []*owed{{what: "clearing a merge authorisation", do: func(ctx context.Context) error {
 			return m.opts.State.MergeGrants.Revoke(ctx, a.ticket)

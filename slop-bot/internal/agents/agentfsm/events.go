@@ -356,8 +356,12 @@ type DeliveryUnsubmitted struct {
 }
 
 // DeliveryFailed is a delivery that sent nothing: the inbox, or the
-// harness, failed it. Its messages wait for the next.
-type DeliveryFailed struct{ Conv }
+// harness, failed it, and its messages wait for the owner's retry; or
+// Empty, there was nothing to send.
+type DeliveryFailed struct {
+	Conv
+	Empty bool
+}
 
 // ParkRefused is a park's stop refused: a person is in the TUI session.
 type ParkRefused struct{ When }

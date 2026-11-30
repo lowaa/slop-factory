@@ -265,8 +265,8 @@ func (a *agent) post(ev agentfsm.Event) {
 
 // call gives the agent an event and waits until it has been handled, for
 // its reply: the default (its error) or a Reply's value.
-func (a *agent) call(ctx context.Context, build func(id agentfsm.CallID) agentfsm.Event) (any, error) {
-	return a.actor.Call(ctx, build)
+func (a *agent) call(ctx context.Context, build func(id agentfsm.CallID) agentfsm.Event, opts ...fsmactor.PostOption) (any, error) {
+	return a.actor.Call(ctx, build, opts...)
 }
 
 // settled waits until the event a Reply answered has been handled in full.
@@ -282,8 +282,8 @@ func (a *agent) settled(ctx context.Context) {
 }
 
 // fire is call for an event that takes no call id.
-func (a *agent) fire(ctx context.Context, ev agentfsm.Event) error {
-	_, err := a.call(ctx, func(agentfsm.CallID) agentfsm.Event { return ev })
+func (a *agent) fire(ctx context.Context, ev agentfsm.Event, opts ...fsmactor.PostOption) error {
+	_, err := a.call(ctx, func(agentfsm.CallID) agentfsm.Event { return ev }, opts...)
 	if errors.Is(err, fsmactor.ErrClosed) || errors.Is(err, fsmactor.ErrDropped) {
 		return fmt.Errorf("%w: agent %s isn't running", ErrNoLiveAgent, a.id)
 	}

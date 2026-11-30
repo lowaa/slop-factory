@@ -159,6 +159,7 @@ func TestEveryEffectsFailureReachesTheMachine(t *testing.T) {
 			},
 			trigger: "BEFORE UPDATE ON messages",
 			landed:  func(t *testing.T, a *agent) bool { return a.pendingText(t, "held") },
+			tells:   true,
 		},
 		"RevokeMerge": {
 			effect: agentfsm.RevokeMerge{},

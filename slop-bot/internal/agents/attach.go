@@ -339,7 +339,6 @@ func (m *Manager) handBack(ctx context.Context, req *handBackReq) (HandBackOutco
 	}
 	s := r.session()
 	gone := s != nil && (s.hasExited() || s.gone())
-	refining := r.refining(ctx)
 	// Durable: with the lease let go of, the machine must have the
 	// hand-back even if its caller goes, or the agent stays attached with
 	// no lease to hand back by. And waited for: its resume is a start,
@@ -349,6 +348,7 @@ func (m *Manager) handBack(ctx context.Context, req *handBackReq) (HandBackOutco
 	if released {
 		callCtx = context.WithoutCancel(ctx)
 	}
+	refining := r.refining(callCtx)
 	out, err := fsmactor.CallAs[agentfsm.HandBackOutcome](callCtx, r.actor, func(id agentfsm.CallID) agentfsm.Event {
 		return agentfsm.HandBack{When: r.now(), Call: id, Holder: req.holder, Why: req.why, SessionGone: gone, Refining: refining}
 	}, fsmactor.Durable())
@@ -404,7 +404,7 @@ func (m *Manager) leaseInStep(ctx context.Context, r *agent, holder string, move
 	switch {
 	case never && move == leaseTaken:
 		m.handOver.release(ctx, r.id, holder)
-	case never && move == leaseLet && !r.status.Load().Ended:
+	case (never || errors.Is(err, agentfsm.ErrStopping)) && move == leaseLet && !r.status.Load().Ended:
 		if terr := m.handOver.take(ctx, r.id, holder); terr != nil {
 			m.opts.Logger.Warn("agents: keeping an attach whose hand-back never ran", "agent", r.id, "err", terr)
 		}

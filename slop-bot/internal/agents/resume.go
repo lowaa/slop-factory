@@ -37,11 +37,14 @@ func (a *agent) resume(ctx context.Context, w *agentWork, e agentfsm.ResumeConv)
 	defer cancel()
 	defer context.AfterFunc(m.base, cancel)()
 	if !e.Adopt {
-		_, done, err := m.claimStart(ctx, a.ticket, a.pool)
+		// The start's own bound, from when its place was had: waiting out
+		// a start in flight doesn't spend the resume's.
+		startCtx, done, err := m.claimStart(ctx, a.ticket, a.pool)
 		if err != nil {
 			return failed(err)
 		}
 		defer done()
+		ctx = startCtx
 		if old := a.session(); old != nil {
 			select {
 			case <-old.exited:

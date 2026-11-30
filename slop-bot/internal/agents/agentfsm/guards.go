@@ -92,7 +92,16 @@ var (
 	// with the start's outcome: its turn's end, the queue, or its
 	// failure's delivery.
 	canDeliver = when("deliverable", func(c *agentCtx, _ Event, in view) bool { return deliverable(c, in) && !in.Is(Starting) })
-	inNoTurn   = when("no turn", func(_ *agentCtx, _ Event, in view) bool { return in.Is(NoTurn) })
+	// A start that found nothing to send: a message that came while it
+	// started is delivered now. One that failed is the owner's to retry,
+	// after its backoff, not again at once.
+	startFoundNothing = guardOn("nothing to send at its start", func(c *agentCtx, ev DeliveryFailed, in view) bool {
+		return isCurrentConv(c, ev) && !heldBy(c, in) && ev.Empty
+	})
+	startSendFailed = guardOn("its start's delivery failed", func(c *agentCtx, ev DeliveryFailed, in view) bool {
+		return isCurrentConv(c, ev) && !heldBy(c, in) && !ev.Empty
+	})
+	inNoTurn = when("no turn", func(_ *agentCtx, _ Event, in view) bool { return in.Is(NoTurn) })
 	// A resume under way has no conversation yet: the agent ends now, and
 	// what the resume brings up is stopped as it lands.
 	hasNoConv = when("no conversation running", func(c *agentCtx, _ Event, _ view) bool { return !convUp(c) || c.Resuming })

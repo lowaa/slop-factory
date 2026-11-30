@@ -136,6 +136,7 @@ func TestALeaseAgreesWithTheMachineWhateverCameOfItsCall(t *testing.T) {
 		"a hand-back its actor closed":  {move: leaseLet, err: fsmactor.ErrClosed, held: true},
 		"a hand-back dropped at close":  {move: leaseLet, err: fsmactor.ErrDropped, held: true},
 		"a hand-back withdrawn":         {move: leaseLet, err: withdrawn, held: true},
+		"a hand-back refused, stopping": {move: leaseLet, err: agentfsm.ErrStopping, held: true},
 		"a hand-back given up, running": {move: leaseLet, err: abandoned},
 	} {
 		t.Run(name, func(t *testing.T) {

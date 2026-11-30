@@ -253,7 +253,18 @@ func TestAMessageWhileStartingWaitsForTheStartsDelivery(t *testing.T) {
 	assert.Empty(t, effectsOf[Deliver](r.fire(Tell{When: now()})), "not while starting")
 	assert.Empty(t, effectsOf[Deliver](r.fire(SlotServed{When: now()})), "nor for a slot")
 
-	effects := r.fire(DeliveryFailed{Conv: r.conv()})
+	effects := r.fire(DeliveryFailed{Conv: r.conv(), Empty: true})
 	assert.Equal(t, Idle, r.leaf())
 	assert.Len(t, effectsOf[Deliver](effects), 1, "what came meanwhile")
+}
+
+// A start whose delivery failed goes idle without delivering again at
+// once: a send that failed may have reached the harness, and the owner
+// retries after its backoff.
+func TestAStartWhoseDeliveryFailedLeavesTheRetryToTheOwner(t *testing.T) {
+	t.Parallel()
+	r, _ := started(t)
+	effects := r.fire(DeliveryFailed{Conv: r.conv()})
+	assert.Equal(t, Idle, r.leaf())
+	assert.Empty(t, effectsOf[Deliver](effects))
 }

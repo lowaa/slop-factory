@@ -88,7 +88,8 @@ Agent (parallel)
       done didn't go through: on FinishFailed (internal) [in a hand-back] do hand back without done
       done didn't go through: on FinishFailed (internal) [not in a hand-back] do tell the agent done failed
       Starting (leaf)
-        nothing went at its start: on DeliveryFailed -> Idle [current, not held] do slot given back, deliver
+        nothing to send at its start: on DeliveryFailed -> Idle [nothing to send at its start] do slot given back, deliver
+        nothing went at its start: on DeliveryFailed -> Idle [its start's delivery failed] do slot given back
       Busy (composite) initial Working
         Refining (leaf)
         Working (leaf)

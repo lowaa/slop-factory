@@ -102,7 +102,8 @@ stateDiagram-v2
     Live --> Idle : a message waits for a slot: DeliveryWaiting [current, not held or stopping]
     Live --> Idle : a person is in its session: DeliveryHeld [current, not held] / retry later
     Live --> Stalled : its harness didn't take a message: DeliveryUnsubmitted [current, not held] / tell the user it didn't take a message
-    Starting --> Idle : nothing went at its start: DeliveryFailed [current, not held] / slot given back, deliver
+    Starting --> Idle : nothing to send at its start: DeliveryFailed [nothing to send at its start] / slot given back, deliver
+    Starting --> Idle : nothing went at its start: DeliveryFailed [its start's delivery failed] / slot given back
     Live --> Live : delivery failed: DeliveryFailed (internal) [current conversation] / slot given back
     Live --> Live : redeliver: RedeliverDue (internal) [redelivery current] / redeliver
     Live --> Live : redelivery moot: RedeliverDue (internal) [redelivery moot] / drop the redelivery

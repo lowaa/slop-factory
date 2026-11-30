@@ -244,8 +244,10 @@ func activityDelivery() []transition {
 		// no turn will spend it. A start (a new agent's, a hand-back's) whose
 		// first delivery sent nothing is idle: starting, it would hold its
 		// slot with no turn to spend it. What came while it started, which
-		// waited for it, is delivered then.
-		{Name: "nothing went at its start", From: Starting, On: KindDeliveryFailed, When: notHeld, To: Idle, Do: acts(slotGivenBack, deliver)},
+		// waited for it, is delivered then if there was nothing to send; a
+		// failed send's retry, the owner's, delivers it otherwise.
+		{Name: "nothing to send at its start", From: Starting, On: KindDeliveryFailed, When: startFoundNothing, To: Idle, Do: acts(slotGivenBack, deliver)},
+		{Name: "nothing went at its start", From: Starting, On: KindDeliveryFailed, When: startSendFailed, To: Idle, Do: acts(slotGivenBack)},
 		{Name: "delivery failed", From: Live, On: KindDeliveryFailed, When: currentConv, Type: fsm.Internal, Do: acts(slotGivenBack)},
 		{From: Live, On: KindDeliveryFailed, Else: true, Type: fsm.Ignore},
 		{Name: "redeliver", From: Live, On: KindRedeliverDue, When: redeliverCurrent, Type: fsm.Internal, Do: acts(redeliver)},

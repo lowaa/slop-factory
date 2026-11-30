@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/lowaa/go-fsm/fsmactor"
+
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentfsm"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
@@ -273,8 +275,11 @@ func (v *agentVerbs) setNote(ctx context.Context, p ident.Principal, note string
 // declare tells the agent's machine what it says it is doing at its turn's
 // end (or its hand-back, declared from inside a TUI): kept with its state
 // in state.db, so it holds across a restart.
+// Durable: what it follows (an ask stored, a discussion opened) has been
+// written, and a declaration withdrawn as its caller goes would leave one
+// made before it (done) to settle the turn.
 func (m *Manager) declare(ctx context.Context, a *agent, d agentfsm.Declared, summary string) error {
-	return a.fire(ctx, agentfsm.Declare{When: a.now(), Decl: d, Summary: summary})
+	return a.fire(ctx, agentfsm.Declare{When: a.now(), Decl: d, Summary: summary}, fsmactor.Durable())
 }
 
 // removalAdvice is how to remove a worktree Cleanup kept, once the person

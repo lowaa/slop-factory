@@ -192,7 +192,8 @@ func (m *Manager) failStart(ctx context.Context, id ident.AgentID, t *tickets.Ti
 // be given its first message: its machine is closed, before it can take
 // the harness's exit for a crash to recover from, and the harness stopped.
 func (m *Manager) abortStart(ctx context.Context, a *agent, t *tickets.Ticket, cause error) {
-	stopCtx := context.WithoutCancel(ctx)
+	stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), ForceStopGrace)
+	defer cancel()
 	_ = a.actor.Close(stopCtx)
 	// Its pump went with the actor: the events are read to their end here.
 	if err := stopLate(a.session().conv); err != nil {

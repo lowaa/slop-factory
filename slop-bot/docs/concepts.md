@@ -63,8 +63,10 @@ a time per agent, so the history is in the order the agent moved. Its
 `agent.state` event goes in the same transaction, so the event log says a
 move exactly when `state.db` makes it. A write that fails for a reason that
 may pass is logged, the move still made, and the record (with its event)
-written again later, with a backoff; one state.db refuses for good (the
-agent ended behind it) is left as it is. What the machine's effects write
+written again later, with a backoff: the latest, so moves made while the
+write kept failing are one move in the history and the log, from what
+`state.db` last held. One state.db refuses for good (the agent ended
+behind it) is left as it is. What the machine's effects write
 (a notice queued for the agent, the user told, a record logged, a lease let
 go) is not dropped either: one that fails is held, in order, and tried again
 with the same backoff, and a notice queued late is then delivered. An ended

@@ -291,7 +291,9 @@ func (m *Manager) unpark(ctx context.Context, pa *parkedAgent) {
 		return
 	}
 	if m.base.Err() != nil {
-		m.setParked(context.WithoutCancel(ctx), a.id, true)
+		// Behind a SlotServed's unmark the outbox may still owe: in order,
+		// or the unmark landing after would say unparked.
+		a.hand(a.owedBy(agentfsm.MarkParked{Parked: true})[0])
 	}
 	m.repark(pa)
 }
