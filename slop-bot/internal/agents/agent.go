@@ -95,6 +95,9 @@ type agent struct {
 	// worktreeMu serialises the agent's worktree syncs.
 	worktreeMu sync.Mutex
 	flushOnce  sync.Once
+	// runOnce starts the actor once: the pool's launch starts it, as it
+	// takes the agent on.
+	runOnce sync.Once
 }
 
 // session is a conversation the agent runs, and the generation its events
@@ -238,11 +241,13 @@ func (m *Manager) newAgent(args *agentArgs) (*agent, error) {
 // run starts the actor. It runs until the agent ends or the daemon stops
 // it; Done says when everything it started has gone.
 func (a *agent) run() {
-	go func() {
-		if err := a.actor.Run(context.Background()); err != nil {
-			a.m.opts.Logger.Error("agents: an agent's machine wouldn't start", "agent", a.id, "err", err)
-		}
-	}()
+	a.runOnce.Do(func() {
+		go func() {
+			if err := a.actor.Run(context.Background()); err != nil {
+				a.m.opts.Logger.Error("agents: an agent's machine wouldn't start", "agent", a.id, "err", err)
+			}
+		}()
+	})
 }
 
 func (a *agent) now() agentfsm.When { return agentfsm.When{At: a.m.opts.Clock.Now()} }
@@ -418,6 +423,8 @@ func (a *agent) shutdown(ctx, grace context.Context) error {
 		a.m.opts.Logger.Error("agents: an agent's work outlived the drain", "agent", a.id, "err", cerr)
 		if a.status.Load().Ended {
 			cerr = fmt.Errorf("agents: ended agents still being cleaned up: %w", cerr)
+		} else {
+			cerr = fmt.Errorf("agents: agent %s's work outlived the drain: %w", a.id, cerr)
 		}
 		return errors.Join(err, cerr)
 	}

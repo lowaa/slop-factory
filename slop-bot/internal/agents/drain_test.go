@@ -150,10 +150,22 @@ func TestADrainPastItsDeadlineWaitsOutAnEndingAgentsCleanup(t *testing.T) {
 // the fake clock on until the drain gives up on what it still waits for.
 func (f *fixture) stopPastTheGrace() error {
 	f.t.Helper()
+	return f.untilStopped(f.stopGivenUp())
+}
+
+// stopGivenUp starts a stop of f's manager with a deadline already passed,
+// and gives its result.
+func (f *fixture) stopGivenUp() <-chan error {
 	gaveUp, cancel := context.WithCancel(f.ctx())
 	cancel()
 	stopped := make(chan error, 1)
 	go func() { stopped <- f.mgr.Stop(gaveUp) }()
+	return stopped
+}
+
+// untilStopped moves the fake clock on until the stop gives up on what it
+// still waits for, and returns its error.
+func (f *fixture) untilStopped(stopped <-chan error) error {
 	for {
 		select {
 		case err := <-stopped:
@@ -165,11 +177,80 @@ func (f *fixture) stopPastTheGrace() error {
 	}
 }
 
-// A start that ignores the drain's cancellation and is still in flight
-// when the drain gives up on it can't bring an agent's conversation up
-// after the drain has stopped the ones it had: it is stopped instead. A
-// resume is the case that matters: a spawn's kick-off fails on its ended
-// context and cleans up, but a resume carries on.
+// hangResumes makes every resume's harness start hang, past its context's
+// end, until release is closed: entered is closed once one has begun.
+func (f *fixture) hangResumes() (entered, release chan struct{}) {
+	entered, release = make(chan struct{}), make(chan struct{})
+	f.hooks.set(func(h *harnessHooks) {
+		h.ignoresCancel = true
+		h.start = func(_ context.Context, _ *harness.Workspace, resume *harness.ConversationRef) error {
+			if resume == nil {
+				return nil
+			}
+			close(entered)
+			<-release
+			return nil
+		}
+	})
+	return entered, release
+}
+
+// A resume a start asked for (a recovery's, an unpark's) that hangs past
+// the drain's cancel doesn't hold the start: it returns with the drain,
+// whose fence then shuts the agent down with the rest, within the one
+// grace, rather than the grace spent on the start and again on the agents.
+// What the resume brings up late is stopped, not adopted.
+func TestAStartsHungResumeIsTheAgentsToStopNotTheStarts(t *testing.T) {
+	t.Parallel()
+	for name, hang := range map[string]func(f *fixture) (entered, release chan struct{}){
+		"a recovery": func(f *fixture) (chan struct{}, chan struct{}) {
+			s, _ := f.working("t")
+			entered, release := f.hangResumes()
+			f.do(s, fake.Command{Cmd: fake.CmdExit, Code: 3})
+			return entered, release
+		},
+		"an unpark": func(f *fixture) (chan struct{}, chan struct{}) {
+			_, a1 := f.waitingAgent("first", nil)
+			f.clock.Advance(time.Minute)
+			_, _ = f.waitingAgent("second", nil)
+			f.file("third", nil)
+			f.await(agents.EventParked, of(a1.Agent))
+			s3 := f.session()
+			f.user(s3)
+			f.clock.Advance(time.Minute)
+			a3 := f.agentFor(f.ticketTitled("third"))
+			f.turn(s3, func() { f.ask(ident.AgentPrincipal(a3.ID, a3.Ticket)) })
+			f.await(agents.EventState, func(e *state.Event) bool { return e.Agent == a3.ID && toState(state.StateWaitingUser)(e) })
+			entered, release := f.hangResumes()
+			f.tell(a1.Agent, "CSV")
+			return entered, release
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t, twoLive)
+			entered, release := hang(f)
+			<-entered
+
+			stopped := f.stopGivenUp()
+			<-f.mgr.StartsSettled() // with the drain, the resume still hung
+			err := f.untilStopped(stopped)
+			require.ErrorContains(t, err, "work outlived the drain", "the agent's, reported")
+
+			close(release)
+			resumed := f.session()
+			_, err = resumed.Await(f.ctx(), "never sent")
+			require.ErrorContains(t, err, "session ended", "its conversation was stopped, not left running")
+		})
+	}
+}
+
+// A resume that ignores the drain's cancellation and is still running when
+// the drain gives up on it can't bring an agent's conversation up after
+// the drain has stopped the ones it had: it is stopped instead. A resume is
+// the case that matters: a spawn's kick-off fails on its ended context and
+// cleans up, but a resume carries on. It is the agent's work, reported as
+// the agent's: the start that asked for it returned with the drain.
 func TestAStartThatOutlivesTheDrainIsStoppedNotAdopted(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "")
@@ -187,7 +268,7 @@ func TestAStartThatOutlivesTheDrainIsStoppedNotAdopted(t *testing.T) {
 	f.startAgain()
 	<-entered
 	err := f.stopPastTheGrace()
-	require.ErrorContains(t, err, "starts still in flight")
+	require.ErrorContains(t, err, "work outlived the drain")
 
 	close(release)
 	resumed := f.session()

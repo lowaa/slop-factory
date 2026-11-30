@@ -70,6 +70,17 @@ func (m *Manager) DeliverPending(ctx context.Context, id ident.AgentID) bool {
 	return out.handled()
 }
 
+// StartsSettled is closed once no start (a spawn, a resume, a recovery) is
+// in flight: for a test of a drain, whose cancel each must return with.
+func (m *Manager) StartsSettled() <-chan struct{} {
+	done := make(chan struct{})
+	go func() {
+		m.starts.Wait()
+		close(done)
+	}()
+	return done
+}
+
 // RevokeMerge is revokeMerge, so a test can make its write fail without a
 // ticket's whole life around it.
 func (m *Manager) RevokeMerge(ctx context.Context, ticket ident.TicketID) { m.revokeMerge(ctx, ticket) }

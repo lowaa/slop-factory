@@ -45,7 +45,7 @@ func TestAHandBackCatchesUpBeforeItLetsTheLeaseGo(t *testing.T) {
 		with: func(c *agentfsm.Ctx) { c.Holder, c.Lease = "other", true },
 	})
 	require.NoError(t, err)
-	m.slots.keep(a, true)
+	require.True(t, m.slots.keep(a, true, false))
 	a.run()
 	t.Cleanup(func() { _ = a.actor.Close(ctx) })
 

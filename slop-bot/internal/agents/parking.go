@@ -167,9 +167,10 @@ func (m *Manager) adoptParked(ctx context.Context, a *state.Agent) {
 		m.opts.Logger.Error("agents: restoring a parked agent", "agent", a.ID, "err", err)
 		return
 	}
-	m.slots.keep(ag, false)
-	m.slots.do(func(p *pool) { p.parked[a.ID] = newParked(ag) })
-	ag.run()
+	if !m.slots.keep(ag, false, true) {
+		m.opts.Logger.Warn("agents: not taking on a parked agent: the daemon is stopping", "agent", a.ID)
+		return
+	}
 	// A message whose queue place was lost (the daemon died between the
 	// two writes) still wakes it.
 	if pending, err := m.opts.State.Messages.Pending(ctx, state.AgentParty(a.ID)); err == nil && len(pending) > 0 {

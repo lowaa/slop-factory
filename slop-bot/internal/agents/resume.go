@@ -144,19 +144,23 @@ func resumedState(was state.AgentState) (state.AgentState, bool) {
 // caller's goroutine: a start, which holds the ticket's start place
 // meanwhile.
 func (a *agent) resumeAndWait(ctx context.Context, ev agentfsm.Event) (*agentStatus, error) {
-	// Given and waited for whatever ctx says: a resume it starts runs on,
-	// bounded and cancelled by Stop as a start is, and its start must hold
-	// the ticket's place until it has settled.
+	// Given whatever ctx says: the resume it starts runs on the agent's
+	// work, bounded, and cancelled by Stop, as a start is.
 	if err := a.fire(context.WithoutCancel(ctx), ev); err != nil {
 		return a.status.Load(), err
 	}
-	// The resume runs on the agent's work, bounded and cancelled by Stop as
-	// a start is; it is waited for whatever ctx says, so the start is in
-	// flight (and Stop waits for it, or reports it) for as long as it runs.
-	st, err := a.await(context.WithoutCancel(ctx), func(st *agentStatus) bool { return !st.Resuming || st.Ended })
+	// Waited for past ctx's own bound, as the start must hold the ticket's
+	// place until the resume has settled (the resume's bound starts after
+	// the start's), but not past Stop: the drain then waits on the agent
+	// itself, which its fence shuts down, not on the start too, which
+	// would spend its grace twice over.
+	wait, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	defer cancel()
+	defer context.AfterFunc(a.m.base, cancel)()
+	st, err := a.await(wait, func(st *agentStatus) bool { return !st.Resuming || st.Ended })
 	// And until the event that settled it is done: its delivery, which
 	// takes the slot this start holds, comes after the status.
-	a.settled(context.WithoutCancel(ctx))
+	a.settled(wait)
 	if err == nil && st.Ended {
 		a.awaitEnd(ctx)
 	}
@@ -217,8 +221,9 @@ func (m *Manager) restoreDead(ctx context.Context, id ident.AgentID) (*agent, bo
 		m.opts.Logger.Error("agents: restoring an agent to recover", "agent", id, "err", err)
 		return nil, false
 	}
-	m.slots.keep(a, false)
-	a.run()
+	if !m.slots.keep(a, false, false) {
+		return nil, false
+	}
 	return a, true
 }
 

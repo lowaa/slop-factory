@@ -156,14 +156,16 @@ func TestAHandBackWhoseNoticeCantBeQueuedGivesItsSlotBack(t *testing.T) {
 	assert.Contains(t, f.user(sB).Text, "CSV", "the carried slot went back")
 
 	<-f.logs.seen("queueing a notice; tried again later")
-	// Taken after the failure, and its retry armed; it waits for a slot.
+	// Taken after the failure, and its retry armed; it waits for the slot,
+	// which b's turn, ending on a question, gives it.
 	f.tell(a.ID, "carry on")
+	f.turn(sB, func() { f.ask(b) })
+	assert.Contains(t, f.user(resumed).Text, "carry on")
+	f.turn(resumed, func() { f.ask(ident.AgentPrincipal(a.ID, a.Ticket)) })
+
 	f.dropFailure()
 	f.clock.Advance(agentstore.DefaultBackoff.First)
-	f.turn(sB, nil)
-	got := f.user(resumed).Text
-	assert.Contains(t, got, "A person worked with you directly")
-	assert.Contains(t, got, "carry on")
+	assert.Contains(t, f.user(resumed).Text, "A person worked with you directly", "queued late, and delivered")
 }
 
 // A hand-back whose lease can't be let go of resumes nothing: state.db

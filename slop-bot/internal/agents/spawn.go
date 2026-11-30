@@ -247,31 +247,29 @@ func (m *Manager) adopt(ctx context.Context, args *agentArgs) (*agent, error) {
 	if err := m.takeOn(ctx, a, a.session()); err != nil {
 		return nil, err
 	}
-	a.run()
 	return a, nil
 }
 
-// takeOn takes a's conversation s on: a is live, and state.db says which
-// conversation it runs. Once the drain is fenced the conversation is
-// stopped instead.
+// takeOn takes a's conversation s on: state.db says which conversation it
+// runs, and a is live, its actor started. Once the drain is fenced the
+// conversation is stopped instead.
+//
+// The conversation is recorded first, before the actor can act on it: one
+// that dies at once is resumed by its id. A fenced one keeps the record
+// too, so the next start resumes it (or adopts a lasting session) rather
+// than taking it for one that never started and cleaning up the worktrees
+// a harness that wouldn't stop may still be in.
 func (m *Manager) takeOn(ctx context.Context, a *agent, s *session) error {
+	if err := m.opts.State.Agents.SetConversation(context.WithoutCancel(ctx), a.id, s.conv.Ref().ID, s.dir); err != nil {
+		m.opts.Logger.Warn("agents: recording the conversation id", "agent", a.id, "err", err)
+	}
 	if !m.slots.adopt(a) {
 		if err := stopLate(s.conv); err != nil {
 			m.opts.Logger.Error("agents: a start outlived the drain, and its conversation wouldn't stop", "agent", a.id, "err", err)
-			// The record it keeps says which conversation runs, so the next
-			// start resumes it (or adopts a lasting session) rather than
-			// taking it for one that never started and cleaning up the
-			// worktrees its harness may still be in.
-			if serr := m.opts.State.Agents.SetConversation(context.WithoutCancel(ctx), a.id, s.conv.Ref().ID, s.dir); serr != nil {
-				m.opts.Logger.Error("agents: recording a fenced conversation that wouldn't stop", "agent", a.id, "err", serr)
-			}
 			return fmt.Errorf("%w: %w: %w", errFenced, errStillRunning, err)
 		}
 		m.opts.Logger.Warn("agents: a start outlived the drain; its conversation was stopped", "agent", a.id)
 		return errFenced
-	}
-	if err := m.opts.State.Agents.SetConversation(ctx, a.id, s.conv.Ref().ID, s.dir); err != nil {
-		m.opts.Logger.Warn("agents: recording the conversation id", "agent", a.id, "err", err)
 	}
 	a.setSession(s)
 	return nil
@@ -503,8 +501,10 @@ func (m *Manager) resumeRecorded(ctx context.Context, rec *state.Agent) {
 	}
 	dead := rec.State == state.StateCrashed || rec.State == state.StateExited
 	// One being resumed holds its live place, as a start does.
-	m.slots.keep(a, !dead)
-	a.run()
+	if !m.slots.keep(a, !dead, false) {
+		m.opts.Logger.Warn("agents: not resuming an agent: the daemon is stopping", "agent", rec.ID)
+		return
+	}
 	if dead {
 		m.goStart(rec.Ticket, rec.Pool, false, func(ctx context.Context) { m.recover(ctx, rec.ID) })
 		return
@@ -547,10 +547,11 @@ func (m *Manager) adoptAttached(ctx context.Context, rec *state.Agent) {
 		return
 	}
 	if joined {
-		// Start runs before any Stop, so the fence is never up here.
+		// Refused once fenced: its session is then stopped.
 		_ = m.takeOn(ctx, a, a.session())
-	} else {
-		m.slots.keep(a, true)
+		return
 	}
-	a.run()
+	if !m.slots.keep(a, true, false) {
+		m.opts.Logger.Warn("agents: not taking on an attached agent: the daemon is stopping", "agent", rec.ID)
+	}
 }

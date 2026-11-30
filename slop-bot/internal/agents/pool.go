@@ -208,37 +208,51 @@ func (s *slotScheduler) agentOf(id ident.AgentID) (a *agent, ok bool) {
 	return a, ok
 }
 
-// adopt takes a on as live, with a conversation, unless the drain is
-// fenced. One adopted while the drain is under way is told so, as the
-// others were.
+// adopt takes a on as live, with a conversation, and starts its actor if
+// it isn't running, unless the drain is fenced (see launch).
 func (s *slotScheduler) adopt(a *agent) (adopted bool) {
 	s.do(func(p *pool) {
-		if p.drain == fenced {
-			return
-		}
 		// An agent that has ended takes no live place: a resume that lands
 		// after its end has what it brought up stopped.
 		if a.status.Load().Ended {
 			return
 		}
-		if p.drain == draining {
-			a.post(agentfsm.DrainBegun{When: a.now()})
-		}
-		p.agents[a.id], p.live[a.id] = a, a
-		adopted = true
+		adopted = p.launch(a, true, false)
 	})
 	return adopted
 }
 
-// keep takes a on with no conversation: an agent attached, parked or dead
-// when the daemon started. A live one holds a live place.
-func (s *slotScheduler) keep(a *agent, live bool) {
-	s.do(func(p *pool) {
-		p.agents[a.id] = a
-		if live {
-			p.live[a.id] = a
-		}
-	})
+// keep takes a on with no conversation (an agent attached, parked or dead
+// when the daemon started, or restored to be recovered) and starts its
+// actor, unless the drain is fenced (see launch). A live one holds a live
+// place; a parked one is parked.
+func (s *slotScheduler) keep(a *agent, live, parked bool) (kept bool) {
+	s.do(func(p *pool) { kept = p.launch(a, live, parked) })
+	return kept
+}
+
+// launch takes a on and starts its actor, in one step of the pool: every
+// actor starts here, so the drain's fence, which takes its final look at
+// the agents in a step of its own, sees each one started before it (and
+// shuts it down), and none starts after it: launch refuses once it is up,
+// starting nothing. One taken on while the drain is under way is told so,
+// as the others were.
+func (p *pool) launch(a *agent, live, parked bool) bool {
+	if p.drain == fenced {
+		return false
+	}
+	if p.drain == draining {
+		a.post(agentfsm.DrainBegun{When: a.now()})
+	}
+	p.agents[a.id] = a
+	if live {
+		p.live[a.id] = a
+	}
+	if parked {
+		p.parked[a.id] = newParked(a)
+	}
+	a.run()
+	return true
 }
 
 // forget drops a gone agent's live place, its park, and its queue place, so
