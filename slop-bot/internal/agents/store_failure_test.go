@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
+	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentstore"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
@@ -118,17 +119,42 @@ func TestANudgeThatCantBeCountedIsWarnedOfAndNotSent(t *testing.T) {
 	assert.Zero(t, f.agentFor(tk.ID).Nudges)
 }
 
-func TestAStateThatCantBeRecordedIsWarnedOfAndStillAnnounced(t *testing.T) {
+// A state that can't be recorded is warned of, and the agent's life goes
+// on; the log says the move only once state.db has it, when the record is
+// written again, so the two never disagree.
+func TestAStateThatCantBeRecordedIsWarnedOfAndLoggedOnceWritten(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "")
 	s, tk, _ := f.startedAgent("t", nil)
+	a := f.agentFor(tk.ID)
 	f.failOn("BEFORE UPDATE OF state ON agents")
 
 	f.do(s, fake.Command{Cmd: fake.CmdTurnStart})
-	f.await(agents.EventState, toState(state.StateRefining))
-
-	assert.Contains(t, f.logs.String(), "recording a state")
+	<-f.logs.seen("recording a state")
+	// Taken after the move, and its rewrite armed.
+	f.tell(a.ID, "carry on")
 	assert.Equal(t, state.StateStarting, f.agentFor(tk.ID).State, "the record kept the last state it could write")
+	assert.Zero(t, f.refinings(a.ID), "not logged while state.db hasn't it")
+
+	f.dropFailure()
+	f.clock.Advance(agentstore.DefaultBackoff.First)
+	f.await(agents.EventState, toState(state.StateRefining))
+	assert.Equal(t, state.StateRefining, f.agentFor(tk.ID).State)
+	assert.Equal(t, 1, f.refinings(a.ID))
+}
+
+// refinings counts the agent's logged moves to refining.
+func (f *fixture) refinings(id ident.AgentID) int {
+	f.t.Helper()
+	evs, err := f.state.Events.ReadAfter(f.ctx(), 0, 1000)
+	require.NoError(f.t, err)
+	n := 0
+	for i := range evs {
+		if evs[i].Agent == id && string(evs[i].Type) == agents.EventState && strings.Contains(string(evs[i].Payload), `"to":"refining"`) {
+			n++
+		}
+	}
+	return n
 }
 
 func TestABlockerNoticeThatCantBeRecordedIsWarnedOf(t *testing.T) {

@@ -59,10 +59,12 @@ The moves between them are the agent's state machine
 (`exited`, `crashed`) is only resumed or ended, and an ended one (`released`,
 `done`) never moves again. Each move is written to `state.db` as the machine
 makes it, with what the agent declared, before the daemon acts on it, one at
-a time per agent, so the history is in the order the agent moved. A write
-that fails for a reason that may pass is logged and announced, the move
-still made, and the record written again later, with a backoff; one
-state.db refuses for good (the agent ended behind it) is left as it is.
+a time per agent, so the history is in the order the agent moved. Its
+`agent.state` event goes in the same transaction, so the event log says a
+move exactly when `state.db` makes it. A write that fails for a reason that
+may pass is logged, the move still made, and the record (with its event)
+written again later, with a backoff; one state.db refuses for good (the
+agent ended behind it) is left as it is.
 
 What an agent is waiting on is read from where it is recorded, not only
 from this turn's declaration: open asks mean `waiting_user`, a ticket in

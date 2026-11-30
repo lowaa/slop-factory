@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"log/slog"
 	"strings"
 	"sync"
@@ -365,56 +364,97 @@ func TestAFailedRecordIsWrittenAgainWithoutAnotherMove(t *testing.T) {
 	assert.Empty(t, f.timers.waits(), "written: nothing more to try")
 }
 
-// With an announcer, a move whose record fails is announced as it is made,
-// once: whoever follows the agent sees its life go on, and the rewrite
-// writes the record without announcing it again. The owner hears when the
-// record is clean.
-func TestAFailedRecordIsAnnouncedOnceWhenAsked(t *testing.T) {
+// The log says a move exactly when state.db makes it: each agent.state
+// event goes in the transaction that moves the row, and its history row
+// with it. A write that fails takes its event with it, for the rewrite; a
+// step that leaves the row's state as it was, a move back or the context
+// alone, logs nothing, as the log never said the agent left.
+func TestAnEventIsLoggedExactlyWhenTheRecordMoves(t *testing.T) {
 	t.Parallel()
-	var cleaned atomic.Int32
-	f := newFixtureWith(t, state.StateStarting, nil, func(o *agentstore.Options, st *state.State) {
-		o.Events = st.Events
-		o.OnClean = func() { cleaned.Add(1) }
-	})
-	heal := f.failWrites()
-
-	f.fire(agentfsm.TurnStarted{Conv: f.conv()})
-
-	assert.Equal(t, state.StateStarting, f.record().State)
-	announced := []api.StatePayload{{From: "starting", To: "working", Reason: "turn started"}}
-	assert.Equal(t, announced, f.stateEvents(), "announced though unrecorded")
-	assert.Zero(t, cleaned.Load())
-
-	heal()
-	f.rewrite()
-
-	assert.Equal(t, state.StateWorking, f.record().State)
-	assert.Equal(t, announced, f.stateEvents(), "not announced twice")
-	assert.Equal(t, int32(1), cleaned.Load(), "told the record is clean")
-}
-
-// A failed move announced, then undone before any rewrite, leaves nothing
-// announced: the same move made again later is announced with its record.
-func TestAnAnnouncedMoveUndoneIsAnnouncedAgainWhenMadeAgain(t *testing.T) {
-	t.Parallel()
-	f := newFixtureWith(t, state.StateIdle, func(c *agentfsm.Ctx) { c.Gens.Arm(agentfsm.GenConv) },
-		func(o *agentstore.Options, st *state.State) { o.Events = st.Events })
-	heal := f.failWrites()
-	f.fire(agentfsm.TurnStarted{Conv: f.conv()})
-	f.fire(agentfsm.TurnEnded{Conv: f.conv(), Outcome: harness.TurnCompleted})
-	// Nudged: idle, the state state.db holds.
-	f.fire(agentfsm.SettleFacts{When: now(), Gen: f.settleGen()})
-	require.Equal(t, agentfsm.Idle, f.leaf())
-	heal()
-	f.fire(agentfsm.TurnStarted{Conv: f.conv()})
-
-	working := 0
-	for _, e := range f.stateEvents() {
-		if e.To == "working" {
-			working++
+	idle := func(c *agentfsm.Ctx) { c.Gens.Arm(agentfsm.GenConv) }
+	type step func(f *fixture)
+	turn := func(f *fixture) { f.fire(agentfsm.TurnStarted{Conv: f.conv()}) }
+	settle := func(asks bool) step {
+		return func(f *fixture) {
+			f.fire(agentfsm.TurnEnded{Conv: f.conv(), Outcome: harness.TurnCompleted})
+			f.fire(agentfsm.SettleFacts{When: now(), Gen: f.settleGen(), OpenAsks: asks})
 		}
 	}
-	assert.Equal(t, 2, working, "the move made again is announced, as it is recorded")
+	declare := func(f *fixture) { f.fire(agentfsm.Declare{When: now(), Decl: agentfsm.DeclMerge, Summary: "PR 4"}) }
+	for name, c := range map[string]struct {
+		recorded state.AgentState
+		with     func(c *agentfsm.Ctx)
+		// failing are the steps taken while state.db refuses the writes;
+		// then the rewrite, if one is scheduled, and after the steps.
+		failing, after []step
+		state          state.AgentState
+		decl           agentfsm.Declared
+		events         []api.StatePayload
+	}{
+		"a move": {
+			recorded: state.StateIdle, with: idle, after: []step{turn},
+			state: state.StateWorking, events: []api.StatePayload{{From: "idle", To: "working", Reason: "turn started"}},
+		},
+		"the context alone": {
+			recorded: state.StateIdle, with: idle, after: []step{declare},
+			state: state.StateIdle, decl: agentfsm.DeclMerge,
+		},
+		"a failed move, written again": {
+			recorded: state.StateStarting, failing: []step{turn},
+			state: state.StateWorking, events: []api.StatePayload{{From: "starting", To: "working", Reason: "turn started"}},
+		},
+		"failed moves in a row, the last written": {
+			recorded: state.StateStarting, failing: []step{turn, settle(true)},
+			state: state.StateWaitingUser, events: []api.StatePayload{{From: "starting", To: "waiting_user", Reason: "asked the user"}},
+		},
+		"a failed move, then back to the record": {
+			recorded: state.StateIdle, with: idle, failing: []step{turn, settle(false)},
+			state: state.StateIdle,
+		},
+		"a failed move, back with new context": {
+			recorded: state.StateIdle, with: idle, failing: []step{turn, settle(false), declare},
+			state: state.StateIdle, decl: agentfsm.DeclMerge,
+		},
+		"a failed context change, written again": {
+			recorded: state.StateIdle, with: idle, failing: []step{declare},
+			state: state.StateIdle, decl: agentfsm.DeclMerge,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var cleaned atomic.Int32
+			f := newFixtureWith(t, c.recorded, c.with, func(o *agentstore.Options, _ *state.State) {
+				o.OnClean = func() { cleaned.Add(1) }
+			})
+			before := len(f.history())
+			if len(c.failing) > 0 {
+				heal := f.failWrites()
+				for _, s := range c.failing {
+					s(f)
+				}
+				assert.Empty(t, f.stateEvents(), "nothing logged while state.db has none of it")
+				heal()
+				if len(f.timers.waits()) > 0 {
+					f.rewrite()
+					assert.Equal(t, int32(1), cleaned.Load(), "told the record is clean")
+				}
+			}
+			for _, s := range c.after {
+				s(f)
+			}
+
+			rec := f.record()
+			assert.Equal(t, c.state, rec.State)
+			assert.Equal(t, string(c.decl), rec.Declared)
+			assert.Equal(t, c.events, f.stateEvents())
+			var moves []api.StatePayload
+			for _, h := range f.history()[before:] {
+				moves = append(moves, api.StatePayload{From: string(h.From), To: string(h.To), Reason: h.Reason})
+			}
+			assert.Equal(t, c.events, moves, "an event for each history row, and only those")
+			assert.Empty(t, f.timers.waits(), "nothing left to write")
+		})
+	}
 }
 
 // settleGen is the generation of the turn's end being settled.
@@ -425,71 +465,6 @@ func (f *fixture) settleGen() int {
 		gen, _ = c.Gens.Gen(agentfsm.GenSettle)
 	}))
 	return gen
-}
-
-// Moves that fail in a row are each announced from the one before, as the
-// log last said: not all from the state state.db still holds.
-func TestFailedMovesInARowAreAnnouncedEachFromTheLast(t *testing.T) {
-	t.Parallel()
-	f := newFixtureWith(t, state.StateStarting, nil, func(o *agentstore.Options, st *state.State) { o.Events = st.Events })
-	_ = f.failWrites()
-	f.fire(agentfsm.TurnStarted{Conv: f.conv()})
-	f.fire(agentfsm.TurnEnded{Conv: f.conv(), Outcome: harness.TurnCompleted})
-	f.fire(agentfsm.SettleFacts{When: now(), Gen: f.settleGen(), OpenAsks: true})
-
-	evs := f.stateEvents()
-	require.Len(t, evs, 2)
-	assert.Equal(t, api.StatePayload{From: "starting", To: "working", Reason: "turn started"}, evs[0])
-	assert.Equal(t, "working", evs[1].From)
-	assert.Equal(t, "waiting_user", evs[1].To)
-}
-
-// A failed move away from what state.db holds, then a failed move back to
-// it, are both announced: the move back is a move, though state.db has its
-// state, and the rewrite then has nothing to announce.
-func TestAFailedMoveBackToTheRecordedStateIsAnnounced(t *testing.T) {
-	t.Parallel()
-	f := newFixtureWith(t, state.StateIdle, func(c *agentfsm.Ctx) { c.Gens.Arm(agentfsm.GenConv) },
-		func(o *agentstore.Options, st *state.State) { o.Events = st.Events })
-	heal := f.failWrites()
-	f.fire(agentfsm.TurnStarted{Conv: f.conv()})
-	f.fire(agentfsm.TurnEnded{Conv: f.conv(), Outcome: harness.TurnCompleted})
-	// Nudged: idle, the state state.db holds.
-	f.fire(agentfsm.SettleFacts{When: now(), Gen: f.settleGen()})
-	require.Equal(t, agentfsm.Idle, f.leaf())
-
-	evs := f.stateEvents()
-	require.Len(t, evs, 2)
-	assert.Equal(t, [2]string{"idle", "working"}, [2]string{evs[0].From, evs[0].To})
-	assert.Equal(t, [2]string{"working", "idle"}, [2]string{evs[1].From, evs[1].To}, "the move back announced")
-
-	heal()
-	assert.Empty(t, f.timers.waits(), "back where state.db has it: nothing to write again")
-	assert.Equal(t, state.StateIdle, f.record().State)
-}
-
-// An announcement that fails too is warned of, and the rewrite then
-// announces the move with its record.
-func TestAnAnnouncementThatFailsIsLeftToTheRewrite(t *testing.T) {
-	t.Parallel()
-	f := newFixtureWith(t, state.StateStarting, nil, func(o *agentstore.Options, st *state.State) {
-		o.Events = failingAnnouncer{}
-	})
-	heal := f.failWrites()
-
-	f.fire(agentfsm.TurnStarted{Conv: f.conv()})
-
-	assert.Contains(t, f.logs.String(), "announcing a state that failed to record")
-	assert.Empty(t, f.stateEvents())
-	heal()
-	f.rewrite()
-	assert.Equal(t, []api.StatePayload{{From: "starting", To: "working", Reason: "turn started"}}, f.stateEvents())
-}
-
-type failingAnnouncer struct{}
-
-func (failingAnnouncer) Append(context.Context, *state.NewEvent) (int64, error) {
-	return 0, errors.New("events are down")
 }
 
 // The rewrite backs off, doubling to its cap, while state.db refuses it,

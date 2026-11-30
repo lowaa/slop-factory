@@ -173,7 +173,7 @@ func (m *Manager) newAgent(args *agentArgs) (*agent, error) {
 	a := &agent{m: m, id: args.id, ticket: args.ticket, harness: args.harness, pool: args.pool,
 		changed: make(chan struct{}), endDone: make(chan struct{})}
 	a.store, err = agentstore.New(&agentstore.Options{
-		Agents: m.states, Events: m.opts.State.Events, Definition: def, Logger: m.opts.Logger, Recorded: args.recorded,
+		Agents: m.states, Definition: def, Logger: m.opts.Logger, Recorded: args.recorded,
 		OnClean: a.maybeStop,
 	})
 	if err != nil {

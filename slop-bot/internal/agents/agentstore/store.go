@@ -31,12 +31,6 @@ type Writer interface {
 	SetState(ctx context.Context, t *state.Transition) (bool, error)
 }
 
-// Announcer logs a state event on its own (state.Events): a move whose
-// record failed is still announced.
-type Announcer interface {
-	Append(ctx context.Context, n *state.NewEvent) (int64, error)
-}
-
 // Backoff is the wait before each rewrite of a record that failed: First,
 // doubling with each failure in a row, to at most Max.
 type Backoff struct{ First, Max time.Duration }
@@ -60,10 +54,6 @@ type Options struct {
 	WriteTimeout time.Duration
 	// Backoff is the rewrites'; zero is DefaultBackoff.
 	Backoff Backoff
-	// Events, if set, announces a move whose record failed to write, as
-	// it is made: the agent's life goes on, and whoever follows it sees
-	// it. The rewrite then writes the record without the event again.
-	Events Announcer
 	// OnClean, if set, is told when a record that failed has been written
 	// after all, on the actor: an owner waiting to close it on its last
 	// record goes on.
@@ -84,9 +74,6 @@ type Store struct {
 	// final is a record nothing will change again: the agent has ended, or
 	// state.db refused it for good.
 	final bool
-	// announced is the move a failed write announced on its own, so its
-	// rewrite doesn't announce it again.
-	announced state.AgentState
 	// wait is the last rewrite's backoff, 0 since the record was last
 	// clean. pending is the rewrite scheduled, if any; round tells it from
 	// one scheduled for a record since cleaned, whose timer had fired when
@@ -158,11 +145,8 @@ func (s *Store) save(ctx context.Context, mv *agentfsm.Move) error {
 		mv.Reason, mv.GivenUp = d.Reason, d.GivenUp
 	}
 	if s.final || mv.Persisted == s.written {
-		// Back where state.db has it, after a move only announced: nothing
-		// to write, but the log must say the agent came back.
-		if !s.final {
-			s.announce(ctx, mv)
-		}
+		// Back where state.db has it: nothing to write, and nothing to
+		// log, as the log says only what state.db holds.
 		s.clean()
 		return nil
 	}
@@ -183,7 +167,6 @@ func (s *Store) save(ctx context.Context, mv *agentfsm.Move) error {
 	}
 	s.opts.Logger.Warn("agentstore: recording a state; it is written again later",
 		"agent", mv.Agent, "to", mv.State, "err", err)
-	s.announce(ctx, mv)
 	s.dirty = mv
 	return err
 }
@@ -191,7 +174,7 @@ func (s *Store) save(ctx context.Context, mv *agentfsm.Move) error {
 // clean drops the dirty record and the rewrite scheduled for it, so the
 // next failure's backoff starts again from First.
 func (s *Store) clean() {
-	s.dirty, s.wait, s.announced = nil, 0, ""
+	s.dirty, s.wait = nil, 0
 	if s.pending != nil {
 		s.pending.Stop()
 		s.pending = nil
@@ -206,58 +189,24 @@ func refusedForGood(err error) bool {
 }
 
 // write writes mv in one transaction: the state, the context that goes
-// with it, and, for a move, its history row and state event.
+// with it, and, if the state moves, its history row and state event.
+// SetState appends the event only then, so the log says a move exactly when
+// state.db makes it: a write that fails takes its event with it, for the
+// rewrite to write, and a step that leaves the state as state.db has it
+// (a move back, or the context alone) logs none.
 func (s *Store) write(ctx context.Context, mv *agentfsm.Move) error {
 	decl := string(mv.Decl)
+	// A struct of strings always marshals.
+	payload, _ := json.Marshal(&api.StatePayload{From: string(s.written.State), To: string(mv.State), Reason: mv.Reason})
 	t := &state.Transition{
 		Agent: mv.Agent, To: mv.State, Reason: mv.Reason, GivenUp: mv.GivenUp,
 		Declared: &decl, DeclaredSummary: &mv.Summary, HoldsSlot: &mv.HoldsSlot,
-	}
-	// SetState appends the event only if the state moves.
-	if mv.State != s.announced {
-		t.Event = s.stateEvent(mv)
+		Event: &state.NewEvent{Type: state.EventType(api.EventState), Agent: mv.Agent, Ticket: mv.Ticket, Payload: payload},
 	}
 	ctx, cancel := context.WithTimeout(ctx, s.opts.WriteTimeout)
 	defer cancel()
 	_, err := s.opts.Agents.SetState(ctx, t)
-	if err == nil {
-		s.announced = ""
-	}
 	return err
-}
-
-// stateEvent is the agent.state event of mv, from the state the log last
-// said the agent was in: a move announced but not yet recorded, or what
-// state.db holds.
-func (s *Store) stateEvent(mv *agentfsm.Move) *state.NewEvent {
-	from := s.written.State
-	if s.announced != "" {
-		from = s.announced
-	}
-	// A struct of strings always marshals.
-	payload, _ := json.Marshal(&api.StatePayload{From: string(from), To: string(mv.State), Reason: mv.Reason})
-	return &state.NewEvent{Type: state.EventType(api.EventState), Agent: mv.Agent, Ticket: mv.Ticket, Payload: payload}
-}
-
-// announce logs a move whose record failed, on its own, once.
-func (s *Store) announce(ctx context.Context, mv *agentfsm.Move) {
-	// Not a move from where the log last said the agent was (what was
-	// announced, or what state.db holds): a return to state.db's state after
-	// one announced is a move, and is announced.
-	from := s.written.State
-	if s.announced != "" {
-		from = s.announced
-	}
-	if s.opts.Events == nil || mv.Reason == "" || mv.State == from {
-		return
-	}
-	ctx, cancel := context.WithTimeout(ctx, s.opts.WriteTimeout)
-	defer cancel()
-	if _, err := s.opts.Events.Append(ctx, s.stateEvent(mv)); err != nil {
-		s.opts.Logger.Warn("agentstore: announcing a state that failed to record", "agent", mv.Agent, "to", mv.State, "err", err)
-		return
-	}
-	s.announced = mv.State
 }
 
 // arm schedules a rewrite of the dirty record, after a backoff that grows
