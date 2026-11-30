@@ -319,8 +319,9 @@ func checkRepos(repos []string) error {
 	return nil
 }
 
-// CheckAssign: assignment is the user's. With autonomy on, the bot assigns
-// an agent's new ticket through NewTicket.Assignee, not here.
+// CheckAssign refuses anyone but a user: assignment is the user's. With
+// autonomy on, the bot assigns an agent's new ticket through
+// NewTicket.Assignee, not here.
 func CheckAssign(by ident.Principal) error {
 	if err := CheckPrincipal(by); err != nil {
 		return err

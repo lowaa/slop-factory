@@ -1,4 +1,4 @@
-package artifact_store
+package artifactstore
 
 import (
 	"bytes"
@@ -74,7 +74,7 @@ func TestPut_WrapsUnderlyingError(t *testing.T) {
 	err := store.Put(context.Background(), uuid.New(), "k", bytes.NewReader(nil), 0, "text/plain")
 
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "artifact_store: put")
+	assert.Contains(t, err.Error(), "artifactstore: put")
 	assert.Contains(t, err.Error(), "boom")
 }
 
@@ -103,7 +103,7 @@ func TestGet_WrapsUnderlyingError(t *testing.T) {
 	_, err := store.Get(context.Background(), uuid.New(), "k")
 
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "artifact_store: get")
+	assert.Contains(t, err.Error(), "artifactstore: get")
 	assert.Contains(t, err.Error(), "boom")
 }
 
@@ -135,7 +135,7 @@ func TestDelete_WrapsUnderlyingError(t *testing.T) {
 	err := store.Delete(context.Background(), uuid.New(), "k")
 
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "artifact_store: delete")
+	assert.Contains(t, err.Error(), "artifactstore: delete")
 	assert.Contains(t, err.Error(), "boom")
 }
 
@@ -227,7 +227,7 @@ func TestList_WrapsListError(t *testing.T) {
 	err := store.List(context.Background(), func(Object) error { return nil })
 
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "artifact_store: list")
+	assert.Contains(t, err.Error(), "artifactstore: list")
 	assert.Contains(t, err.Error(), "boom")
 }
 

@@ -1,4 +1,4 @@
-package artifact_store
+package artifactstore
 
 import (
 	"testing"

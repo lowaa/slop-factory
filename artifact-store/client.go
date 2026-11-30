@@ -1,4 +1,4 @@
-package artifact_store
+package artifactstore
 
 import (
 	"context"
@@ -23,7 +23,7 @@ func NewClient(ctx context.Context, endpoint, region, accessKeyID, secretAccessK
 		awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider(accessKeyID, secretAccessKey, "")),
 	)
 	if err != nil {
-		return nil, fmt.Errorf("artifact_store: load aws config: %w", err)
+		return nil, fmt.Errorf("artifactstore: load aws config: %w", err)
 	}
 
 	return s3.NewFromConfig(cfg, func(o *s3.Options) {
@@ -47,5 +47,5 @@ func EnsureBucket(ctx context.Context, client *s3.Client, bucket string) error {
 	if errors.As(err, &alreadyOwned) || errors.As(err, &alreadyExists) {
 		return nil
 	}
-	return fmt.Errorf("artifact_store: ensure bucket %s: %w", bucket, err)
+	return fmt.Errorf("artifactstore: ensure bucket %s: %w", bucket, err)
 }
