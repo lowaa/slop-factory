@@ -75,7 +75,7 @@ func TestAHandBackRacingTheAgentsEndResumesNothing(t *testing.T) {
 	f.wts.beforeCleanup = func() { close(inCleanup); <-release }
 	f.wts.mu.Unlock()
 	f.setStatus(a.Ticket, tickets.StatusCancelled)
-	<-inCleanup // the agent is ending, its runner not yet gone
+	<-inCleanup // the agent is ending, its end's work not yet done
 
 	out, err := f.mgr.HandBack(f.ctx(), a.ID, holder, "the person quit the TUI")
 	require.NoError(t, err)

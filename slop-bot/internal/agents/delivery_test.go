@@ -63,6 +63,32 @@ func (f *fixture) unassigned(title string) *tickets.Ticket {
 	return f.file(title, func(nt *tickets.NewTicket) { nt.Assignee = "" })
 }
 
+// A blocker added while the agent's harness is dead, and before its
+// recovery has it running, is told of once it is: its feed event is lost,
+// so the resume's own sync is all that sees it.
+func TestABlockerAddedWhileTheAgentIsRecoveredIsToldOfOnceItRuns(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "")
+	blocker := f.unassigned("blocker")
+	s, tk, _ := f.openAndStarted("t")
+	entered, release, _ := f.blockResumes()
+	f.do(s, fake.Command{Cmd: fake.CmdExit, Code: 3})
+	<-entered
+	f.racing.lose(tk.ID)
+	_, err := f.tickets.AddBlocker(context.Background(), ident.UserPrincipal(), tk.ID, blocker.ID)
+	require.NoError(t, err)
+	close(release)
+
+	resumed := f.session()
+	got := f.user(resumed)
+	for !strings.Contains(got.Text, "now blocked") {
+		// What was waiting goes first; the notice is the next message.
+		f.do(resumed, fake.Command{Cmd: fake.CmdTurnStart})
+		got = f.user(resumed)
+	}
+	assert.Contains(t, got.Text, "Your ticket is now blocked by "+string(blocker.ID))
+}
+
 func TestABlockerAddedMidWorkIsANoticeAndItsRemovalWakesTheAgent(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "")

@@ -80,12 +80,12 @@ func (a *agent) resume(ctx context.Context, w *agentWork, e agentfsm.ResumeConv)
 	if e.Adopt {
 		a.resumeNote(ctx, rec.State, adopted, e.Note)
 	}
+	a.post(agentfsm.Resumed{When: a.now(), Gen: e.Gen, Adopted: adopted, ConversationWas: was})
 	// In step with whatever its ticket did meanwhile (repos added while a
 	// person had it, say, which its machine couldn't take with nothing
-	// running), before what was waiting for it is delivered, so the
-	// notices go with it.
+	// running): after Resumed, which its machine must have first, a dead
+	// agent dropping what it hears.
 	m.syncNow(ctx, a.ticket)
-	a.post(agentfsm.Resumed{When: a.now(), Gen: e.Gen, Adopted: adopted, ConversationWas: was})
 	a.pump(w, sess, e.Gen)
 	return nil, false
 }
@@ -145,6 +145,9 @@ func (a *agent) resumeAndWait(ctx context.Context, ev agentfsm.Event) (*agentSta
 	// a start is; it is waited for whatever ctx says, so the start is in
 	// flight (and Stop waits for it, or reports it) for as long as it runs.
 	st, err := a.await(context.WithoutCancel(ctx), func(st *agentStatus) bool { return !st.Resuming || st.Ended })
+	// And until the event that settled it is done: its delivery, which
+	// takes the slot this start holds, comes after the status.
+	a.settled(context.WithoutCancel(ctx))
 	if err == nil && st.Ended {
 		a.awaitEnd(ctx)
 	}

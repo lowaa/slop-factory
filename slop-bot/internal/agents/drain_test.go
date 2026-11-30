@@ -166,8 +166,8 @@ func (f *fixture) stopPastTheGrace() error {
 }
 
 // A start that ignores the drain's cancellation and is still in flight
-// when the drain gives up on it can't bring a runner up after the drain
-// has stopped the ones it had: its conversation is stopped instead. A
+// when the drain gives up on it can't bring an agent's conversation up
+// after the drain has stopped the ones it had: it is stopped instead. A
 // resume is the case that matters: a spawn's kick-off fails on its ended
 // context and cleans up, but a resume carries on.
 func TestAStartThatOutlivesTheDrainIsStoppedNotAdopted(t *testing.T) {
