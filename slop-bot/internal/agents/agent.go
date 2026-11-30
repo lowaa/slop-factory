@@ -465,10 +465,14 @@ func (a *agent) flush(ctx context.Context) {
 }
 
 // maybeStop stops an ended agent's actor once its end's work is done, its
-// last record written, and no resume it had under way can still land (its
-// conversation is stopped as it does). It runs on the actor.
+// last record written, no resume it had under way can still land, and its
+// last conversation has exited: one a resume brought up after the end is
+// being stopped, by work the actor's close would cut short. It runs on the
+// actor, after every event of an ended agent (the conversation's
+// EventsClosed among them).
 func (a *agent) maybeStop() {
-	if a.over && !a.store.Dirty() && !a.status.Load().Resuming {
+	s := a.session()
+	if a.over && !a.store.Dirty() && !a.status.Load().Resuming && (s == nil || s.hasExited()) {
 		a.actor.Stop()
 	}
 }

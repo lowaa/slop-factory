@@ -35,8 +35,10 @@ func (a *agent) pump(w *agentWork, s *session, gen int) {
 			select {
 			case ev, ok := <-events:
 				if !ok {
-					a.post(agentfsm.EventsClosed{Conv: agentfsm.Conv{When: a.now(), Gen: gen}})
+					// Exited first: the EventsClosed after it is what has an
+					// ended agent's actor look again (maybeStop).
 					close(s.exited)
+					a.post(agentfsm.EventsClosed{Conv: agentfsm.Conv{When: a.now(), Gen: gen}})
 					return nil, false
 				}
 				stall = arm()
