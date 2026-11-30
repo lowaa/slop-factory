@@ -16,7 +16,7 @@ func fullCtx() *agentCtx {
 		ID: "a-1", Ticket: "T-1", Policy: Policy{Nudges: 2, HeldRetry: 3, ParkGrace: 4},
 		Caps: harness.Capabilities{MidTurnSteer: true, OutlivesDaemon: true, Joinable: true},
 		Decl: DeclMerge, Summary: "s", HoldsSlot: true, PersonIn: true, Since: t0, Holder: "h", NoResume: true,
-		AttachAbandoned: true, AttachNow: true, HandBackWhy: "w", HandingOver: true, Joined: true, SessionGone: true, Adopted: true, Waiting: true, Resuming: true, EndReason: EndCancelled, FinishOwed: true, ParkStopping: true,
+		AttachAbandoned: true, AttachNow: true, HandBackWhy: "w", HandingOver: true, Joined: true, SessionGone: true, Adopted: true, ReposAgain: true, Waiting: true, Resuming: true, EndReason: EndCancelled, FinishOwed: true, ParkStopping: true,
 		HandBack: &HandBack{When: now(), Call: 3, Why: "w", SessionGone: true, Refining: true},
 		Pending:  Calls{Attach: 1, HandBack: 2}, Deferred: []CallID{1, 2}, Lease: true, Recovering: true, left: Idle,
 	}

@@ -1,0 +1,161 @@
+package agents
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/lowaa/go-fsm"
+	"github.com/lowaa/go-server-kit/clock"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentfsm"
+	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentstore"
+	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+)
+
+// runningAgent is an idle agent of a bare manager over a real state.db,
+// its actor running on a fake clock.
+func runningAgent(t *testing.T) (*agent, *clock.Fake) {
+	t.Helper()
+	ctx := context.Background()
+	clk := clock.NewFake(time.Date(2026, 11, 30, 9, 0, 0, 0, time.UTC))
+	m := bareManager(t, 4)
+	m.opts.Logger = slog.New(slog.DiscardHandler)
+	m.opts.Clock = clk
+	m.opts.State = openState(t, clk)
+	m.wire()
+	_, err := m.opts.State.Agents.Create(ctx, &state.NewAgent{
+		ID: "a1", Ticket: "T-1", Harness: "claude-code", Driver: "rpc", Pool: state.PoolNormal,
+		State: state.StateIdle, Reason: "test", TokenHash: strings.Repeat("0", 64),
+	})
+	require.NoError(t, err)
+	a, err := m.newAgent(&agentArgs{
+		id: "a1", ticket: "T-1", harness: "claude-code", pool: state.PoolNormal,
+		recorded: agentfsm.Persisted{State: state.StateIdle}, leaves: []agentfsm.State{agentfsm.Idle},
+	})
+	require.NoError(t, err)
+	a.run()
+	t.Cleanup(func() { _ = a.actor.Close(ctx) })
+	return a, clk
+}
+
+// onActor runs f on a's actor, with its work, as an effect is, and waits
+// for it.
+func (a *agent) onActor(t *testing.T, f func(ctx context.Context, w *agentWork)) {
+	t.Helper()
+	ran := make(chan struct{})
+	require.NoError(t, a.actor.Inspect(context.Background(), func(fsm.View[agentfsm.State], *agentfsm.Ctx) {
+		a.later = append(a.later, func(ctx context.Context, w *agentWork) {
+			defer close(ran)
+			f(ctx, w)
+		})
+	}))
+	a.post(agentfsm.Tell{When: a.now()}) // any event: its AfterEvent runs it
+	<-ran
+}
+
+// owes is a.owes, asked on the actor.
+func (a *agent) owesNow(t *testing.T) bool {
+	t.Helper()
+	var owes bool
+	require.NoError(t, a.actor.Inspect(context.Background(), func(fsm.View[agentfsm.State], *agentfsm.Ctx) { owes = a.owes() }))
+	return owes
+}
+
+// A retry from the start (a delivery's read, which failed a moment ago) is
+// tried after the backoff, never at once, and the machine always hears
+// when it has landed.
+func TestARetryFromTheStartWaitsItsBackoffAndIsHeard(t *testing.T) {
+	t.Parallel()
+	a, clk := runningAgent(t)
+	var tries atomic.Int32
+	heard := make(chan struct{})
+	op := &owed{what: "reading", later: true, do: func(context.Context) error {
+		tries.Add(1)
+		return nil
+	}, then: func() agentfsm.Event {
+		close(heard)
+		return agentfsm.Tell{When: a.now()}
+	}}
+
+	a.onActor(t, func(ctx context.Context, w *agentWork) { a.owe(ctx, w, op) })
+	assert.Zero(t, tries.Load(), "not tried at once")
+	assert.True(t, a.owesNow(t))
+
+	clk.BlockUntil(1)
+	clk.Advance(agentstore.DefaultBackoff.First)
+	<-heard
+	assert.Equal(t, int32(1), tries.Load())
+}
+
+// Writes owed land in the order the machine asked for them: one handed to
+// the outbox (an end's record) waits behind one owed already, and lands
+// after it.
+func TestOwedWritesLandInOrder(t *testing.T) {
+	t.Parallel()
+	a, clk := runningAgent(t)
+	var (
+		mu     sync.Mutex
+		landed []string
+		down   atomic.Bool
+	)
+	down.Store(true)
+	second := make(chan struct{})
+	write := func(name string, fails *atomic.Bool) *owed {
+		return &owed{what: name, do: func(context.Context) error {
+			if fails != nil && fails.Load() {
+				return errors.New("down")
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			landed = append(landed, name)
+			if name == "second" {
+				close(second)
+			}
+			return nil
+		}}
+	}
+
+	a.onActor(t, func(ctx context.Context, w *agentWork) {
+		a.owe(ctx, w, write("first", &down))
+		a.hand(write("second", nil))
+		a.takeHanded(ctx, w)
+	})
+	mu.Lock()
+	assert.Empty(t, landed, "the second waits behind the first")
+	mu.Unlock()
+
+	down.Store(false)
+	clk.BlockUntil(1)
+	clk.Advance(agentstore.DefaultBackoff.First)
+	<-second
+	assert.False(t, a.owesNow(t))
+	mu.Lock()
+	defer mu.Unlock()
+	assert.Equal(t, []string{"first", "second"}, landed)
+}
+
+// What is owed as the daemon stops is tried once more, in order: the first
+// that still fails, and those after it, are left undone, not written out of
+// order.
+func TestAFlushStopsAtTheFirstWriteThatFails(t *testing.T) {
+	t.Parallel()
+	m := bareManager(t, 1)
+	m.opts.Logger = slog.New(slog.DiscardHandler)
+	a := &agent{m: m, id: "a1"}
+	var after atomic.Bool
+	a.outbox.ops = []*owed{
+		{what: "first", do: func(context.Context) error { return errors.New("down") }},
+		{what: "second", do: func(context.Context) error { after.Store(true); return nil }},
+	}
+	a.flushOwed(context.Background())
+	assert.False(t, after.Load(), "not past one that failed")
+	assert.False(t, a.owes())
+}

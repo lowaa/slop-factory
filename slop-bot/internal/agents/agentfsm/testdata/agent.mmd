@@ -102,7 +102,7 @@ stateDiagram-v2
     Live --> Idle : a message waits for a slot: DeliveryWaiting [current, not held or stopping]
     Live --> Idle : a person is in its session: DeliveryHeld [current, not held] / retry later
     Live --> Stalled : its harness didn't take a message: DeliveryUnsubmitted [current, not held] / tell the user it didn't take a message
-    Starting --> Idle : nothing went at its start: DeliveryFailed [current, not held] / slot given back
+    Starting --> Idle : nothing went at its start: DeliveryFailed [current, not held] / slot given back, deliver
     Live --> Live : delivery failed: DeliveryFailed (internal) [current conversation] / slot given back
     Live --> Live : redeliver: RedeliverDue (internal) [redelivery current] / redeliver
     Live --> Live : redelivery moot: RedeliverDue (internal) [redelivery moot] / drop the redelivery
@@ -110,6 +110,7 @@ stateDiagram-v2
     Live --> Live : blockers changed: BlockersChanged (internal) / tell the agent
     Dead --> Dead : blockers changed: BlockersChanged (internal) / queue the notice
     Live --> Live : repos added: ReposAdded (internal) [conversation running, no sync under way] / make worktrees
+    Live --> Live : repos added during a sync: ReposAdded (internal) [conversation running, a sync under way] / sync again after
     Live --> Live : worktrees made: WorktreesSynced (internal) [repos current] / tell the agent
     Live --> Done : ended: End [no conversation running] / clean up
     Dead --> Done : ended: End [no conversation running] / clean up

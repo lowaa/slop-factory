@@ -67,6 +67,41 @@ func TestAHandBackCatchesUpBeforeItLetsTheLeaseGo(t *testing.T) {
 	require.ErrorIs(t, <-done, ErrNotAttached)
 }
 
+// A hand-back that comes while its attach is still being handed over is
+// refused with the lease kept: let go of, the hand-over would then attach
+// the agent with no lease in state.db, and nothing could hand it back.
+func TestAHandBackDuringItsHandOverKeepsTheLease(t *testing.T) {
+	t.Parallel()
+	m := bareManager(t, 4)
+	m.opts.Logger = slog.New(slog.DiscardHandler)
+	m.opts.Clock = clock.NewFake(t0Park)
+	m.opts.State = openState(t, m.opts.Clock)
+	m.opts.Tickets = noTickets{}
+	m.wire()
+	ctx := context.Background()
+	_, err := m.opts.State.Agents.Create(ctx, &state.NewAgent{
+		ID: "a1", Ticket: "T-1", Harness: "claude-code", Driver: "rpc", Pool: state.PoolNormal,
+		State: state.StateIdle, Reason: "test", TokenHash: strings.Repeat("0", 64),
+	})
+	require.NoError(t, err)
+	require.NoError(t, m.handOver.take(ctx, "a1", "cli")) // the hand-over has it
+	a, err := m.newAgent(&agentArgs{
+		id: "a1", ticket: "T-1", harness: "claude-code", pool: state.PoolNormal,
+		recorded: agentfsm.Persisted{State: state.StateIdle}, leaves: []agentfsm.State{agentfsm.Idle, agentfsm.Attaching},
+		with: func(c *agentfsm.Ctx) { c.Holder, c.HandingOver, c.Lease = "cli", true, true },
+	})
+	require.NoError(t, err)
+	require.True(t, m.slots.keep(a, true, false))
+	t.Cleanup(func() { _ = a.actor.Close(ctx) })
+
+	_, err = m.HandBack(ctx, "a1", "cli", "the person quit the TUI")
+	require.ErrorIs(t, err, ErrNotAttached)
+
+	got, err := m.opts.State.Agents.Get(ctx, "a1")
+	require.NoError(t, err)
+	assert.NotNil(t, got.Lease, "kept, for the hand-over that has it")
+}
+
 // noTickets is a ticketing system none of whose tickets can be read.
 type noTickets struct{ tickets.TicketingSystem }
 

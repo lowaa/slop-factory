@@ -326,10 +326,12 @@ func (m *Manager) handBack(ctx context.Context, req *handBackReq) (HandBackOutco
 	// wait is on work the pump has under way, and must not leave the lease
 	// let go of for a hand-back that hasn't happened.
 	r.caughtUp()
-	// One ending or ended is the machine's to answer: its end lets go of
-	// the lease itself.
+	// Only an attached agent's is let go of here: one ending or ended is
+	// the machine's to answer (its end lets go of the lease itself), and
+	// one whose hand-over is still under way refuses the hand-back, which
+	// mustn't leave it attached with no lease to hand back by.
 	released := false
-	if st := r.status.Load(); req.release != nil && !st.Ending && !st.Ended {
+	if st := r.status.Load(); req.release != nil && st.Attached && !st.Ending && !st.Ended {
 		if err := req.release(ctx); err != nil {
 			return "", err
 		}

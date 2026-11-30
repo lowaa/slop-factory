@@ -243,8 +243,9 @@ func activityDelivery() []transition {
 		// Nothing went: a slot a hand-back carried for it is given back, as
 		// no turn will spend it. A start (a new agent's, a hand-back's) whose
 		// first delivery sent nothing is idle: starting, it would hold its
-		// slot with no turn to spend it.
-		{Name: "nothing went at its start", From: Starting, On: KindDeliveryFailed, When: notHeld, To: Idle, Do: acts(slotGivenBack)},
+		// slot with no turn to spend it. What came while it started, which
+		// waited for it, is delivered then.
+		{Name: "nothing went at its start", From: Starting, On: KindDeliveryFailed, When: notHeld, To: Idle, Do: acts(slotGivenBack, deliver)},
 		{Name: "delivery failed", From: Live, On: KindDeliveryFailed, When: currentConv, Type: fsm.Internal, Do: acts(slotGivenBack)},
 		{From: Live, On: KindDeliveryFailed, Else: true, Type: fsm.Ignore},
 		{Name: "redeliver", From: Live, On: KindRedeliverDue, When: redeliverCurrent, Type: fsm.Internal, Do: acts(redeliver)},
@@ -259,6 +260,7 @@ func activityTicket() []transition {
 		{Name: "blockers changed", From: Live, On: KindBlockersChanged, Type: fsm.Internal, Do: acts(blockers)},
 		{Name: "blockers changed", From: Dead, On: KindBlockersChanged, Type: fsm.Internal, Do: acts(blockersQueued)},
 		{Name: "repos added", From: Live, On: KindReposAdded, When: reposWanted, Type: fsm.Internal, Do: acts(syncRepos)},
+		{Name: "repos added during a sync", From: Live, On: KindReposAdded, When: reposDuringSync, Type: fsm.Internal, Do: acts(reposAgain)},
 		{Name: "worktrees made", From: Live, On: KindWorktreesSynced, When: reposCurrent, Type: fsm.Internal, Do: acts(reposSynced)},
 	}
 }

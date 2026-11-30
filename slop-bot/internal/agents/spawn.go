@@ -260,7 +260,9 @@ func (m *Manager) adopt(ctx context.Context, args *agentArgs) (*agent, error) {
 // than taking it for one that never started and cleaning up the worktrees
 // a harness that wouldn't stop may still be in.
 func (m *Manager) takeOn(ctx context.Context, a *agent, s *session) error {
-	if err := m.opts.State.Agents.SetConversation(context.WithoutCancel(ctx), a.id, s.conv.Ref().ID, s.dir); err != nil {
+	if err := m.storeWrite(func(ctx context.Context) error {
+		return m.opts.State.Agents.SetConversation(ctx, a.id, s.conv.Ref().ID, s.dir)
+	}); err != nil {
 		m.opts.Logger.Warn("agents: recording the conversation id", "agent", a.id, "err", err)
 	}
 	if !m.slots.adopt(a) {

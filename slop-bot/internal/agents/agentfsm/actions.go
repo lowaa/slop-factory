@@ -434,8 +434,15 @@ var (
 	})
 
 	syncRepos   = do("make worktrees", func(c *agentCtx, _ Event, o out) { o.Emit(SyncWorktrees{Gen: c.Gens.Arm(GenRepos)}) })
+	reposAgain  = do("sync again after", func(c *agentCtx, _ Event, _ out) { c.ReposAgain = true })
 	reposSynced = doOn("tell the agent", func(c *agentCtx, ev WorktreesSynced, o out) {
 		c.Gens.Disarm(GenRepos)
+		if c.ReposAgain {
+			// Repos added during it are the next sync's, which starts now:
+			// this one's notice stays current.
+			c.ReposAgain = false
+			o.Emit(SyncWorktrees{Gen: c.Gens.Arm(GenRepos)})
+		}
 		if ev.Notice == "" {
 			return // nothing was added
 		}

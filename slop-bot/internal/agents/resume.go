@@ -121,7 +121,9 @@ func (a *agent) resumeNote(ctx context.Context, was state.AgentState, adopted bo
 	}
 	// Queued before the resume says it has landed, whose delivery takes
 	// it; one that can't be is the outbox's.
-	a.payOffActor(ctx, []*owed{a.noticeOp(note)})
+	if op := a.noticeOp(note); !a.pay(ctx, op) {
+		a.hand(op)
+	}
 }
 
 // resumedState is the state a resumed agent starts in, and whether its

@@ -49,17 +49,36 @@ func TestADeadAgentsBlockerNoticeWaitsForItsResume(t *testing.T) {
 }
 
 // One worktree sync runs at a time: repos added during it are the next
-// sync's, so its notice stays current. A sync that added nothing is over,
-// saying nothing.
+// sync's, which its end starts, so its notice stays current and nothing
+// added meanwhile is dropped. A sync that added nothing is over, saying
+// nothing.
 func TestOneWorktreeSyncAtATime(t *testing.T) {
 	t.Parallel()
 	r := restored(t, withConv(newCtx()), Idle)
 	require.Len(t, effectsOf[SyncWorktrees](r.fire(ReposAdded{When: now()})), 1)
 	gen := r.gen(GenRepos)
-	assert.Empty(t, r.fire(ReposAdded{When: now()}), "one under way")
 	assert.Empty(t, r.fire(WorktreesSynced{When: now(), Gen: gen}), "nothing added: nothing to tell")
 	assert.False(t, r.m.Context().armed(GenRepos))
 	assert.Len(t, effectsOf[SyncWorktrees](r.fire(ReposAdded{When: now()})), 1, "the next is taken")
+}
+
+// Repos added while a sync runs start the next sync as it ends, alongside
+// the first's notice: the sync that ran may have read the ticket before
+// them.
+func TestReposAddedDuringASyncAreSyncedAfterIt(t *testing.T) {
+	t.Parallel()
+	r := restored(t, withConv(newCtx()), Idle)
+	require.Len(t, effectsOf[SyncWorktrees](r.fire(ReposAdded{When: now()})), 1)
+	gen := r.gen(GenRepos)
+	require.Empty(t, r.fire(ReposAdded{When: now()}), "one under way")
+
+	effects := r.fire(WorktreesSynced{When: now(), Gen: gen, Notice: "app"})
+	next := effectsOf[SyncWorktrees](effects)
+	require.Len(t, next, 1, "the next sync starts")
+	assert.Equal(t, r.gen(GenRepos), next[0].Gen)
+	assert.Len(t, effectsOf[Notify](effects), 1, "the first's notice")
+	assert.False(t, r.m.Context().ReposAgain)
+	assert.Empty(t, effectsOf[SyncWorktrees](r.fire(WorktreesSynced{When: now(), Gen: next[0].Gen})), "then over")
 }
 
 // A hand-back's delivery that won't be tried again (a pointer the harness
@@ -221,4 +240,20 @@ func TestAResumeOutcomeWithNoResumeInFlightIsIgnored(t *testing.T) {
 			assert.Equal(t, Crashed, r.leaf())
 		})
 	}
+}
+
+// A message that comes while the agent starts waits for the start's own
+// delivery (a new agent's kick-off goes outside the machine): one taken
+// then could take the kick-off from it. A start that sent nothing delivers
+// it as it goes idle.
+func TestAMessageWhileStartingWaitsForTheStartsDelivery(t *testing.T) {
+	t.Parallel()
+	r, _ := started(t)
+	require.Equal(t, Starting, r.leaf())
+	assert.Empty(t, effectsOf[Deliver](r.fire(Tell{When: now()})), "not while starting")
+	assert.Empty(t, effectsOf[Deliver](r.fire(SlotServed{When: now()})), "nor for a slot")
+
+	effects := r.fire(DeliveryFailed{Conv: r.conv()})
+	assert.Equal(t, Idle, r.leaf())
+	assert.Len(t, effectsOf[Deliver](effects), 1, "what came meanwhile")
 }

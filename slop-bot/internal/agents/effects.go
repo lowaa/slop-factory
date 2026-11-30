@@ -401,10 +401,10 @@ func (a *agent) recordOp(r agentfsm.Record) *owed {
 	}}
 }
 
-// pendingOp reads the agent's pending messages again, after a delivery's
-// read failed: once it can, a Tell delivers them.
+// pendingOp reads the agent's pending messages again, after the backoff,
+// once a delivery has failed: once it can, a Tell delivers them.
 func (a *agent) pendingOp() *owed {
-	return &owed{what: "reading pending messages", do: func(ctx context.Context) error {
+	return &owed{what: "reading pending messages", later: true, do: func(ctx context.Context) error {
 		_, err := a.m.opts.State.Messages.Pending(ctx, state.AgentParty(a.id))
 		return err
 	}, then: a.tellNow}
@@ -460,9 +460,13 @@ func (a *agent) letGo(w *agentWork) {
 		return
 	}
 	w.Go(func(ctx context.Context) (agentfsm.Event, bool) {
-		if !a.letGoLasting(ctx, s) {
-			untracked(ctx, func() { a.stopSession(ctx, s, false) })
-		}
+		// Untracked, the let-go too: a lasting session's Close may hang,
+		// and the actor's close is bounded.
+		untracked(ctx, func() {
+			if !a.letGoLasting(ctx, s) {
+				a.stopSession(ctx, s, false)
+			}
+		})
 		return nil, false
 	})
 }
@@ -508,10 +512,13 @@ func (a *agent) finish(ctx context.Context, summary string) agentfsm.Event {
 		return agentfsm.FinishFailed{When: a.now(), Err: err.Error()}
 	}
 	if summary != "" {
-		a.payOffActor(ctx, []*owed{{what: "posting the summary", do: func(ctx context.Context) error {
+		op := &owed{what: "posting the summary", do: func(ctx context.Context) error {
 			_, err := m.opts.Tickets.Comment(ctx, by, a.ticket, "**Done.** "+summary)
 			return err
-		}}})
+		}}
+		if !a.pay(ctx, op) {
+			a.hand(op)
+		}
 	}
 	return agentfsm.Finished{When: a.now()}
 }
@@ -607,20 +614,6 @@ func (a *agent) endOps(records []agentfsm.Record) []*owed {
 	return ops
 }
 
-// payOffActor tries ops in order, on one of the agent's goroutines: once
-// one fails, it and those after it are handed to the outbox, for the actor
-// (which stops only once they have landed) to take up.
-func (a *agent) payOffActor(ctx context.Context, ops []*owed) {
-	for i, op := range ops {
-		if !a.pay(ctx, op) {
-			for _, op := range ops[i:] {
-				a.hand(op)
-			}
-			return
-		}
-	}
-}
-
 // ending runs an ended agent's end, once its scoped work (a worktree sync)
 // has stopped: its worktrees cleaned up, its transcript kept, then its
 // records, and the ticket of one given up on parked. The agent then leaves
@@ -645,10 +638,18 @@ func (a *agent) ending(w *agentWork) {
 	// first, so whoever sees the end sees the worktrees gone.
 	resuming := a.status.Load().Resuming
 	said := make(chan struct{})
+	// The records are owed on the actor, behind what is owed already, so
+	// none lands before one it follows. Handed, not written here: a close
+	// that won't run the Later still flushes them.
 	tell := func(ctx context.Context) {
-		defer close(said)
 		m.retain(ctx, a.id)
-		a.payOffActor(ctx, a.endOps(end.records))
+		for _, op := range a.endOps(end.records) {
+			a.hand(op)
+		}
+		w.Later(0, func(ctx context.Context, _ fsmView, _ *agentfsm.Ctx, w *agentWork) {
+			a.takeHanded(ctx, w)
+			close(said)
+		})
 	}
 	if resuming {
 		w.AfterScope(agentfsm.Live, func(ctx context.Context) (agentfsm.Event, bool) { tell(ctx); return nil, false })

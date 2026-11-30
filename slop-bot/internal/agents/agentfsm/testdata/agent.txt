@@ -80,6 +80,7 @@ Agent (parallel)
       declared: on Declare (internal) do declare
       blockers changed: on BlockersChanged (internal) do tell the agent
       repos added: on ReposAdded (internal) [conversation running, no sync under way] do make worktrees
+      repos added during a sync: on ReposAdded (internal) [conversation running, a sync under way] do sync again after
       worktrees made: on WorktreesSynced (internal) [repos current] do tell the agent
       ended: on End -> Done [no conversation running] do clean up
       on End (ignore) [else]
@@ -87,7 +88,7 @@ Agent (parallel)
       done didn't go through: on FinishFailed (internal) [in a hand-back] do hand back without done
       done didn't go through: on FinishFailed (internal) [not in a hand-back] do tell the agent done failed
       Starting (leaf)
-        nothing went at its start: on DeliveryFailed -> Idle [current, not held] do slot given back
+        nothing went at its start: on DeliveryFailed -> Idle [current, not held] do slot given back, deliver
       Busy (composite) initial Working
         Refining (leaf)
         Working (leaf)

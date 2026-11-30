@@ -18,6 +18,10 @@ type owed struct {
 	// then, if set, is the event the machine is given once a retry has
 	// landed: a notice queued late is delivered by a Tell.
 	then func() agentfsm.Event
+	// later is a retry from the start, never tried at once: what failed
+	// a moment ago (a delivery's read) is tried after the backoff, and its
+	// then is always given.
+	later bool
 }
 
 // outbox holds an agent's owed writes that failed, in the order the machine
@@ -44,7 +48,7 @@ func (a *agent) owe(ctx context.Context, w *agentWork, op *owed) { a.oweAll(ctx,
 func (a *agent) oweAll(ctx context.Context, w *agentWork, ops ...*owed) bool {
 	o := &a.outbox
 	for i, op := range ops {
-		if len(o.ops) == 0 && a.pay(ctx, op) {
+		if len(o.ops) == 0 && !op.later && a.pay(ctx, op) {
 			continue
 		}
 		o.ops = append(o.ops, ops[i:]...)
@@ -133,17 +137,21 @@ func (a *agent) owes() bool {
 	return len(o.ops) > 0 || len(o.handed) > 0
 }
 
-// flushOwed tries what is owed once more, as the daemon stops, and logs
-// what still fails. Call it once the actor is done.
+// flushOwed tries what is owed once more, in order, as the daemon stops:
+// the first that still fails, and those after it, are logged and left
+// undone. Call it once the actor is done.
 func (a *agent) flushOwed(ctx context.Context) {
 	o := &a.outbox
 	o.mu.Lock()
 	ops := append(o.ops, o.handed...)
 	o.ops, o.handed = nil, nil
 	o.mu.Unlock()
-	for _, op := range ops {
+	for i, op := range ops {
 		if err := op.do(ctx); err != nil {
-			a.m.opts.Logger.Error("agents: "+op.what+"; left undone as the daemon stops", "agent", a.id, "err", err)
+			for _, op := range ops[i:] {
+				a.m.opts.Logger.Error("agents: "+op.what+"; left undone as the daemon stops", "agent", a.id, "err", err)
+			}
+			return
 		}
 	}
 }

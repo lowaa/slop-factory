@@ -55,9 +55,13 @@ func TestATicketChangeIsToldOnceWhereverItLands(t *testing.T) {
 					assert.Equal(t, live && convUp(r.m.Context()), len(syncs) == 1)
 					assert.Equal(t, len(syncs) == 1, r.m.Context().armed(GenRepos), "a sync under way only once one went out")
 					if len(syncs) == 1 {
-						told := effectsOf[Notify](fireAll(t, r, WorktreesSynced{When: now(), Gen: syncs[0].Gen, Notice: "made"}))
-						assert.Len(t, told, 1)
+						effects := fireAll(t, r, WorktreesSynced{When: now(), Gen: syncs[0].Gen, Notice: "made"})
+						assert.Len(t, effectsOf[Notify](effects), 1)
+						// The two added during it start the next, as one.
+						next := effectsOf[SyncWorktrees](effects)
+						require.Len(t, next, 1, "the next sync, for those added during it")
 						assert.Empty(t, effectsOf[Notify](fireAll(t, r, WorktreesSynced{When: now(), Gen: syncs[0].Gen, Notice: "made"})), "a sync's notice once")
+						assert.Empty(t, fireAll(t, r, WorktreesSynced{When: now(), Gen: next[0].Gen}), "nothing more added")
 						assert.False(t, r.m.Context().armed(GenRepos))
 					}
 				})
