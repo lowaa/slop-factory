@@ -259,10 +259,12 @@ func (a *agent) call(ctx context.Context, build func(id agentfsm.CallID) agentfs
 	return a.actor.Call(ctx, build)
 }
 
-// settled waits until the event a Reply answered has been handled in full:
-// the actor answers a Reply before it runs the event's other effects, so a
-// caller that acts next (a person detaching, then ending the turn) would
-// otherwise overtake the delivery its event started.
+// settled waits until the event a Reply answered has been handled in full.
+// It works around fsmactor's ordering before go-fsm v0.6.2, which answers a
+// Reply before it runs the event's other effects and AfterEvent: a caller
+// that acts next (a person detaching, then ending the turn) would
+// otherwise overtake the delivery its event started. From v0.6.2 the
+// Reply comes after both: delete this and its two calls (attach.go).
 func (a *agent) settled(ctx context.Context) {
 	_ = a.actor.Inspect(ctx, func(fsm.View[agentfsm.State], *agentfsm.Ctx) {})
 }
