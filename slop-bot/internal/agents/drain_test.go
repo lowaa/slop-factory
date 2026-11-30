@@ -276,11 +276,11 @@ func TestAStartThatOutlivesTheDrainIsStoppedNotAdopted(t *testing.T) {
 	require.ErrorContains(t, err, "session ended", "its conversation was stopped, not left running")
 }
 
-// A sweep still in flight when the drain's deadline has passed is waited
-// for, ForceStopGrace more, and reported if it outlasts that; Exited
-// closes only once it has gone, so the daemon doesn't close state.db under
-// it.
-func TestASweepOutlivingTheDrainIsReportedAndExitedWaitsForIt(t *testing.T) {
+// A sweep's hand-back whose resume hangs past the drain is the agent's
+// work, reported as the agent's (the sweep itself returns with the drain);
+// Exited closes only once it has gone, so the daemon doesn't close
+// state.db under it.
+func TestASweepsHungResumeIsReportedAndExitedWaitsForIt(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "agents: {attach_lease: 30s}\n")
 	s, a := f.working("t")
@@ -297,10 +297,10 @@ func TestASweepOutlivingTheDrainIsReportedAndExitedWaitsForIt(t *testing.T) {
 	f.clock.Advance(time.Hour) // the lease expires, and the sweeper ticks
 	<-inSweep
 	err := f.stopPastTheGrace()
-	require.ErrorContains(t, err, "sweeper still running")
+	require.ErrorContains(t, err, "work outlived the drain")
 	select {
 	case <-f.mgr.Exited():
-		require.FailNow(t, "exited with the sweep still in flight")
+		require.FailNow(t, "exited with the sweep's resume still in flight")
 	default:
 	}
 	close(release)

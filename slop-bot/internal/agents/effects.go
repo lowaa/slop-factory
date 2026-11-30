@@ -599,21 +599,20 @@ func (a *agent) endWork() *ending {
 	return a.end
 }
 
-// endOps are what an end's records write: each record, and the ticket of
-// an agent given up on parked.
-func (a *agent) endOps(records []agentfsm.Record) []*owed {
+// endOps are what an end's records write, and giveUp, for an agent given
+// up on, parks its ticket.
+func (a *agent) endOps(records []agentfsm.Record) (ops []*owed, giveUp *owed) {
 	m := a.m
-	var ops []*owed
 	for _, r := range records {
 		ops = append(ops, a.recordOp(r))
 		if r.Type == api.EventReleased {
 			why := r.Why
-			ops = append(ops, &owed{what: "parking the ticket of an agent given up on", do: func(ctx context.Context) error {
+			giveUp = &owed{what: "parking the ticket of an agent given up on", do: func(ctx context.Context) error {
 				return m.afterGiveUp(ctx, a.id, a.ticket, why)
-			}})
+			}}
 		}
 	}
-	return ops
+	return ops, giveUp
 }
 
 // ending runs an ended agent's end, once its scoped work (a worktree sync)
@@ -640,16 +639,27 @@ func (a *agent) ending(w *agentWork) {
 	// first, so whoever sees the end sees the worktrees gone.
 	resuming := a.status.Load().Resuming
 	said := make(chan struct{})
-	// The records are owed on the actor, behind what is owed already, so
-	// none lands before one it follows. Handed, not written here, and said
-	// once handed: the actor takes them up (this Later, or the end's last),
-	// or, closed before it could, flushes them. Waiting on the Later would
-	// wait for ever on an actor a drain closes meanwhile.
+	// The records, and the ticket of an agent given up on parked, are
+	// written here at once, in order: the agent no longer holds its ticket,
+	// and the scheduler would start a new agent into the same failure
+	// meanwhile. Once one fails, it and those after it are handed to the
+	// outbox, and said once handed: the actor takes them up (this Later, or
+	// the end's last), or, closed before it could, flushes them. Waiting on
+	// the Later would wait for ever on an actor a drain closes meanwhile.
 	tell := func(ctx context.Context) {
 		defer close(said)
 		m.retain(ctx, a.id)
-		for _, op := range a.endOps(end.records) {
-			a.hand(op)
+		records, giveUp := a.endOps(end.records)
+		if giveUp != nil {
+			records = append(records, giveUp)
+		}
+		for i, op := range records {
+			if !a.pay(ctx, op) {
+				for _, op := range records[i:] {
+					a.hand(op)
+				}
+				break
+			}
 		}
 		w.Later(0, func(ctx context.Context, _ fsmView, _ *agentfsm.Ctx, w *agentWork) { a.takeHanded(ctx, w) })
 	}
