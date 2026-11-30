@@ -1,5 +1,5 @@
 {
-  "_doc": "MCP tools by role. Names are the server's own (no mcp__slop-haus__ prefix); clients add `prefix`. Checked by server/internal/mcpserver (against what the server registers), server/internal/workspace, supervisor/tests/contracts and the pi extension test.",
+  "_doc": "MCP tools by role. Names are the server's own (no mcp__slop-haus__ prefix); clients add `prefix`. Checked by server/internal/mcpserver (against what the server registers), server/internal/workspace, server/internal/llmusage (the console role is what pi reports as slop-haus tools), supervisor/tests/contracts and the pi extension test.",
   "prefix": "mcp__slop-haus__",
   "roles": {
     "console": [
