@@ -1,15 +1,15 @@
 {
-  "functions": 2341,
+  "functions": 2346,
   "cyclomatic": {
     "threshold": 15,
-    "mean": 3.39,
+    "mean": 3.4,
     "p90": 8,
     "max": 15,
     "over_threshold": 0
   },
   "cognitive": {
     "threshold": 20,
-    "mean": 2.74,
+    "mean": 2.75,
     "p90": 8,
     "max": 20,
     "over_threshold": 0
@@ -65,25 +65,25 @@
       "cognitive": 13
     },
     {
+      "file": "internal/agents/effects.go",
+      "function": "(*agent).ending",
+      "lines": 58,
+      "cyclomatic": 12,
+      "cognitive": 18
+    },
+    {
+      "file": "internal/agents/resume.go",
+      "function": "(*agent).syncWorktrees",
+      "lines": 55,
+      "cyclomatic": 14,
+      "cognitive": 15
+    },
+    {
       "file": "internal/cli/install.go",
       "function": "(*installSummary).write",
       "lines": 55,
       "cyclomatic": 9,
       "cognitive": 7
-    },
-    {
-      "file": "internal/harness/codex/codec.go",
-      "function": "(*codec).turnCompleted",
-      "lines": 52,
-      "cyclomatic": 11,
-      "cognitive": 10
-    },
-    {
-      "file": "internal/harness/tuidriver/conversation.go",
-      "function": "(*Conversation).Stop",
-      "lines": 52,
-      "cyclomatic": 15,
-      "cognitive": 10
     }
   ]
 }

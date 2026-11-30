@@ -4,7 +4,7 @@
 ./cmd/gencodexproto 84.9
 ./cmd/scripted-model 84.9
 ./cmd/slop-bot 0.0
-./internal/agents 91.9
+./internal/agents 92.6
 ./internal/agents/agentfsm 100.0
 ./internal/agents/agentstore 100.0
 ./internal/agentspec 100.0
@@ -65,4 +65,4 @@
 ./internal/transcript/store 85.3
 ./internal/version 100.0
 ./internal/worktree 87.6
-total 91.8
+total 92.0
