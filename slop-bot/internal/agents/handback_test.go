@@ -105,6 +105,26 @@ func TestAHandBackDeliversOnItsCarriedSlotAheadOfTheQueue(t *testing.T) {
 	assert.Equal(t, 1, f.pending(b.Agent), "the queued agent still waits")
 }
 
+// A hand-back whose lease can't be let go of resumes nothing: state.db
+// would say attached of an agent slop-bot runs again, and refuse every
+// attach after.
+func TestAHandBackWhoseReleaseFailsResumesNothing(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "")
+	s, a := f.working("t")
+	f.attached(s, a, &agents.AttachRequest{})
+	resumes := f.countResumes()
+	f.failOn("BEFORE UPDATE OF lease_holder ON agents")
+
+	_, err := f.mgr.HandBack(f.ctx(), a.ID, holder, "the person quit the TUI")
+	require.Error(t, err)
+	assert.Zero(t, resumes.Load())
+	got, err := f.state.Agents.Get(f.ctx(), a.ID)
+	require.NoError(t, err)
+	assert.Equal(t, state.StateAttached, got.State)
+	assert.NotNil(t, got.Lease, "still the holder's to hand back")
+}
+
 // A hand-back has delivered what was held by the time it returns: a person
 // who detaches and goes straight on (ends the turn, attaches again) can't
 // overtake it.

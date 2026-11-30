@@ -289,8 +289,14 @@ func (m *Manager) StreamOpen(id ident.AgentID) func() { return m.slots.streamOpe
 
 // HandBack ends holder's attach: the person quit the TUI, was detached, or
 // hung up. why is recorded with it.
+//
+// The lease is let go of first, and must be holder's: a hand-back whose
+// release fails resumes nothing, so state.db never says attached of an
+// agent slop-bot runs again.
 func (m *Manager) HandBack(ctx context.Context, id ident.AgentID, holder, why string) (HandBackOutcome, error) {
-	return m.handBack(ctx, &handBackReq{id: id, holder: holder, why: why})
+	return m.handBack(ctx, &handBackReq{id: id, holder: holder, why: why, release: func(ctx context.Context) error {
+		return m.handOver.releaseHeld(ctx, id, holder)
+	}})
 }
 
 // handBackReq is one hand-back. release, when set, lets go of the lease
@@ -324,7 +330,9 @@ func (m *Manager) handBack(ctx context.Context, req *handBackReq) (HandBackOutco
 		}
 		return Ended, m.handOver.releaseHeld(ctx, req.id, req.holder)
 	}
-	if req.release != nil {
+	// One ending or ended is the machine's to answer: its end lets go of
+	// the lease itself.
+	if st := r.status.Load(); req.release != nil && !st.Ending && !st.Ended {
 		if err := req.release(ctx); err != nil {
 			return "", err
 		}
