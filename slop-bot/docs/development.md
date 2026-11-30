@@ -190,7 +190,10 @@ The agent machine is `internal/agents/agentfsm`; read
 
 To add a state or event:
 
-1. **Define it.** A state gets an id in `states.go` and a node in `states()`;
+1. **Define it.** A state gets an id and a `stateNames` entry in `states.go`,
+   and a node in `states()`; a Lifecycle or Turn state goes in the explorer's
+   `Reach` list (`exploration` in `agentfsm/explore_test.go`) so it is checked
+   to be reachable;
    an Activity leaf that is persisted also goes in the `persisted` table, which
    maps to a `state.AgentState` by name, never by position. An event gets a
    `Kind`, a name in `kindNames` and a type with a `Kind()`.
@@ -211,7 +214,8 @@ To add a state or event:
    [facts are set only from committed steps](concepts.md#facts-are-set-only-from-committed-steps).
 4. **Tell the tests.** `staticEvents` and `genEvents` in
    `agentfsm/exhaust_test.go` list the events the explorer fires: add a new
-   one. `TestSettlingDecidesEveryKind` and the names test fail until every kind
+   one, and to the table in `names_test.go` that pairs each event with its
+   kind. `TestSettlingDecidesEveryKind` and the names test fail until every kind
    has a transition in `Settling` and a name.
 5. **Run the explorer.** It fires every event in every configuration the agent
    can reach, and checks the invariants, that no two guards pass together, that

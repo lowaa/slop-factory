@@ -85,7 +85,9 @@ parks. Everything that happens to an agent is an event posted to its actor
 (a harness event, a timer, a CLI call, a ticket change, the scheduler), taken
 one at a time. The machine is pure: it decides, and what it decides comes
 back as **effects** (do I/O, queue a notice, tell the user), which the daemon
-runs. An effect's outcome, a failure included, is an event again.
+runs. Most effects that can fail report back with an outcome event (a
+hand-over, resume, finish, delivery); an owed write is held and retried instead
+(see below).
 
 Its diagram is checked in, generated from the definition:
 [`agentfsm/testdata/agent.mmd`](../internal/agents/agentfsm/testdata/agent.mmd)
@@ -125,9 +127,10 @@ waiting states), `Dead` (`Exited`, `Crashed`) and `Ended` (`Released`,
   `exited` or `crashed` until its resume lands (`Resumed` moves it to `idle`),
   so nothing is recorded as running before it is.
 - **An attach** stops the programmatic conversation (a join stops nothing),
-  takes the lease, and lands in `attached`. A hand-back resumes the
-  conversation and lands in `starting`, or finishes the ticket if `done` was
-  declared. `attach --no-resume` ends in `released`.
+  takes the lease, and lands in `attached`. A hand-back of a joined session
+  rejoins it, back in its turn or `idle`; of a hand-over, it resumes the
+  conversation and lands in `starting`. Either finishes the ticket instead if
+  `done` was declared. `attach --no-resume` ends in `released`.
 - **A park** is Lifecycle `Parking`, then `Parked`. The Activity leaf stays as
   it was, so the waiting state it records is kept. A message, wake or new repo
   queues the agent for a slot, and the slot resumes it.
@@ -146,8 +149,10 @@ A committed move is written to `state.db` by the machine's commit hook
 (`internal/agents/agentstore`), in the same transaction as its history row and
 its `agent.state` event, with what the agent declared (the declaration, its
 summary, whether it holds a slot). So the event log says a move exactly when
-`state.db` makes it, in the order the agent moved. Nothing else writes an
-agent's state. A step that leaves the state as `state.db` has it (a move back,
+`state.db` makes it, in the order the agent moved. While an agent's machine
+runs, nothing else writes its state; the manager writes the record directly
+only at a restart, to reconcile one a stopped daemon left inconsistent, and to
+end an agent that has no machine. A step that leaves the state as `state.db` has it (a move back,
 or a change to the context alone) logs no event.
 
 A write that fails for a reason that may pass is logged, the move still made,
@@ -194,7 +199,9 @@ having taken an event when it only *posted* the event. The machine may drop an
 event, or take it later. So a fact that depends on an event being taken is set
 only from that event's committed step: by an effect the step emitted, or after
 the step's status is published. Where the machine drops the event the fact
-stays unset, and the owner offers the event again at its next sync or kick.
+stays unset, and the owner offers the event again at its next sync or kick
+(for the events the owner generates, such as a blockers or repos change; the
+harness's own stale events are dropped for good).
 Repeats are deduplicated where the fact is recorded (a blocker notice's
 record, a sync's generation), never by a latch set ahead of the record. Others
 read the status the actor publishes after each event, which may be one event
