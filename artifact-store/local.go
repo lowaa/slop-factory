@@ -1,4 +1,4 @@
-package artifact_store
+package artifactstore
 
 import (
 	"context"
@@ -29,7 +29,7 @@ var (
 // parents) if it doesn't already exist.
 func NewLocalStore(baseDir string) (*LocalStore, error) {
 	if err := os.MkdirAll(baseDir, 0o755); err != nil {
-		return nil, fmt.Errorf("artifact_store: create base dir %s: %w", baseDir, err)
+		return nil, fmt.Errorf("artifactstore: create base dir %s: %w", baseDir, err)
 	}
 	return &LocalStore{baseDir: baseDir}, nil
 }
@@ -52,17 +52,17 @@ func (l *LocalStore) Put(ctx context.Context, tenantID uuid.UUID, key string, bo
 
 	dest := l.objectPath(tenantID, key)
 	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
-		return fmt.Errorf("artifact_store: create dir for %s/%s: %w", tenantID, key, err)
+		return fmt.Errorf("artifactstore: create dir for %s/%s: %w", tenantID, key, err)
 	}
 
 	f, err := os.Create(dest)
 	if err != nil {
-		return fmt.Errorf("artifact_store: create %s/%s: %w", tenantID, key, err)
+		return fmt.Errorf("artifactstore: create %s/%s: %w", tenantID, key, err)
 	}
 	defer func() { _ = f.Close() }()
 
 	if _, err := io.Copy(f, body); err != nil {
-		return fmt.Errorf("artifact_store: write %s/%s: %w", tenantID, key, err)
+		return fmt.Errorf("artifactstore: write %s/%s: %w", tenantID, key, err)
 	}
 	return nil
 }
@@ -77,7 +77,7 @@ func (l *LocalStore) Get(ctx context.Context, tenantID uuid.UUID, key string) (i
 
 	f, err := os.Open(l.objectPath(tenantID, key))
 	if err != nil {
-		return nil, fmt.Errorf("artifact_store: get %s/%s: %w", tenantID, key, err)
+		return nil, fmt.Errorf("artifactstore: get %s/%s: %w", tenantID, key, err)
 	}
 	return f, nil
 }
@@ -90,7 +90,7 @@ func (l *LocalStore) Delete(ctx context.Context, tenantID uuid.UUID, key string)
 		return err
 	}
 	if err := os.Remove(l.objectPath(tenantID, key)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("artifact_store: delete %s/%s: %w", tenantID, key, err)
+		return fmt.Errorf("artifactstore: delete %s/%s: %w", tenantID, key, err)
 	}
 	return nil
 }
@@ -119,7 +119,7 @@ func (l *LocalStore) List(ctx context.Context, fn func(Object) error) error {
 		return fn(obj)
 	})
 	if err != nil {
-		return fmt.Errorf("artifact_store: list %s: %w", l.baseDir, err)
+		return fmt.Errorf("artifactstore: list %s: %w", l.baseDir, err)
 	}
 	return nil
 }

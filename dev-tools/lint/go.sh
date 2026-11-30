@@ -104,9 +104,26 @@ build_tools() {
 # the tool itself did not run cleanly: a tool that breaks must not read as
 # a clean module.
 
+# Every check, the style ones included, as go-quality runs them: the flag,
+# not a staticcheck.conf, so no module drifts from the set. ST1000 (a
+# package doc comment) only on exported packages, where godoc shows it: an
+# internal package's doc would mostly restate its name.
 run_staticcheck() {
-  local out rc=0
-  out="$("${BIN}/staticcheck" ./... 2>&1)" || rc=$?
+  local out listed rc=0 doc_rc=0
+  local -a exported=()
+  out="$("${BIN}/staticcheck" -checks all,-ST1000 ./... 2>&1)" || rc=$?
+  # Not mapfile < <(...), which would hide a failed go list as no packages
+  # and skip the check.
+  listed="$(exported_packages)" || {
+    printf '%s\n' "${out}" >&2
+    echo "go.sh: could not list the packages for ST1000" >&2
+    return 1
+  }
+  [[ -z "${listed}" ]] || mapfile -t exported <<< "${listed}"
+  if ((${#exported[@]})); then
+    out+=$'\n'"$("${BIN}/staticcheck" -checks ST1000 "${exported[@]}" 2>&1)" || doc_rc=$?
+    ((doc_rc > rc)) && rc=${doc_rc}
+  fi
   # 1 means findings; a package that does not build is reported as a
   # "compile" finding, which is a broken run, not debt.
   if ((rc > 1)) || grep -q '(compile)$' <<< "${out}"; then
@@ -114,6 +131,14 @@ run_staticcheck() {
     return 1
   fi
   normalise 's/^([^:]+):[0-9]+:[0-9]+: .* \(([A-Z]+[0-9]+)\)$/\1 \2/' <<< "${out}"
+}
+
+# The packages ST1000 applies to, by go-quality's rule: not internal ones,
+# commands, or test helpers (a package whose name ends in "test", such as
+# dbtest).
+exported_packages() {
+  go list -f '{{.ImportPath}} {{.Name}}' ./... |
+    awk '$2 == "main" || $2 ~ /test$/ || $1 ~ /(^|\/)internal(\/|$)/ { next } { print $1 }'
 }
 
 run_errcheck() {

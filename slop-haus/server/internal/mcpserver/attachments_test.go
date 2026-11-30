@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	artifact_store "github.com/lowaa/slop-factory/artifact-store"
+	artifactstore "github.com/lowaa/slop-factory/artifact-store"
 
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/attachment"
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/db"
@@ -49,7 +49,7 @@ type attachRig struct {
 
 func newAttachmentService(t *testing.T, database *db.DB, holder attachment.Holder) *attachment.Service {
 	t.Helper()
-	store, err := artifact_store.NewLocalStore(t.TempDir())
+	store, err := artifactstore.NewLocalStore(t.TempDir())
 	require.NoError(t, err)
 	return attachment.NewService(&attachment.Options{
 		Repo: attachment.NewRepository(database), Store: store, Holder: holder,

@@ -69,7 +69,7 @@ less, so `lint.sh` first checks `node_modules` against the lockfile
 
 | Tool | Version | License | Checks | Runs from |
 | --- | --- | --- | --- | --- |
-| staticcheck | 0.8.2 | MIT | its default checks | `go.sh`, from every Go module's `test.sh` |
+| staticcheck | 0.8.2 | MIT | every check, as go-quality runs it; ST1000 (package doc) only on packages outside `internal/`, commands and `*test` helpers | `go.sh`, from every Go module's `test.sh` |
 | errcheck | 1.30.0 | MIT | an error dropped any way but `_ =` | `go.sh` |
 | gosec | 2.30.0 | Apache-2.0 | security rules, not tests; not G104 (errcheck's) | `go.sh` |
 | gocognit | 1.3.0 | MIT | cognitive complexity over 20, not tests | `go.sh` |
@@ -210,8 +210,10 @@ slop-haus/server/deadcode/check.sh                          # deadcode, the serv
 dev-tools/lint/complexity_report.sh [path...]               # lizard -> security-reports/lizard-*.{csv,txt}
 ```
 
-For a tool's full output, with line numbers: run it directly, e.g.
-`cd ticketing && "$(ls -d ~/.cache/slop-factory/lint-go-*/ | head -1)"staticcheck ./...`,
+For a tool's full output, with line numbers: run it directly, with the
+flags `go.sh` gives it, e.g.
+`cd ticketing && "$(ls -d ~/.cache/slop-factory/lint-go-*/ | head -1)"staticcheck -checks all ./...`
+(which also shows ST1000 for `internal/` packages, which `go.sh` leaves out),
 `node_modules/.bin/knip`, `cd js-components && ../node_modules/.bin/oxlint --type-aware .`, or
 `uv run --project dev-tools/lint/ruff ruff check --config dev-tools/lint/ruff.toml slop-haus/token`.
 To format a script: `docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/mnt" -w /mnt mvdan/shfmt:v3.14.1 -w -i 2 -ci -sr <file>`.
@@ -239,7 +241,7 @@ suppress that one place, with the reason, in the tool's own syntax
 | staticcheck | `//lint:ignore SA1019 <reason>` above the line |
 | errcheck | none: write `_ = f()` (in a defer, `defer func() { _ = f() }()`), which is the repo's rule anyway |
 | gosec | `// #nosec G304 -- <reason>` on the line |
-| gocognit | `// gocognit:ignore` above the function, with the reason |
+| gocognit | `//gocognit:ignore`, exactly so (no space), on its own line directly above the function, with the reason in a comment above it: `// gocognit:ignore` is ignored by the tool |
 | revive | `//revive:disable-next-line:<rule> <reason>` |
 | deadcode | an allow-list line with its ticket |
 | oxlint | `// oxlint-disable-next-line <rule> -- <reason>` |

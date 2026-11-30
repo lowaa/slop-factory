@@ -1,4 +1,4 @@
-package artifact_store
+package artifactstore
 
 import (
 	"bytes"
@@ -60,7 +60,7 @@ func TestLocalStore_Get_WrapsMissingKeyError(t *testing.T) {
 
 	_, err = store.Get(context.Background(), uuid.New(), "does/not/exist.png")
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "artifact_store: get")
+	assert.Contains(t, err.Error(), "artifactstore: get")
 }
 
 func TestNewLocalStore_CreatesBaseDirIfMissing(t *testing.T) {

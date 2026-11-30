@@ -1,4 +1,4 @@
-// Package artifact_store reads/writes artifact content (images/documents),
+// Package artifactstore reads/writes artifact content (images/documents),
 // namespaced by tenant, behind a storage-agnostic interface, so callers do
 // not call the storage library inline. S3Store backs it with an
 // S3-compatible object store; LocalStore backs it with the local
@@ -8,7 +8,7 @@
 // It is its own module so that more than one service can fetch the same
 // artifacts; consumers pull it in via go.work rather than through a
 // published version.
-package artifact_store
+package artifactstore
 
 import (
 	"context"
@@ -68,7 +68,7 @@ type Lister interface {
 // ErrInvalidKey is returned for a key that isn't a clean relative path:
 // joined under a tenant's folder, a ".." segment would reach another
 // tenant's objects.
-var ErrInvalidKey = errors.New("artifact_store: invalid key")
+var ErrInvalidKey = errors.New("artifactstore: invalid key")
 
 func checkKey(key string) error {
 	if key == "" || path.IsAbs(key) || path.Clean(key) != key || key == ".." || strings.HasPrefix(key, "../") {

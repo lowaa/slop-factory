@@ -1,4 +1,4 @@
-package artifact_store
+package artifactstore
 
 import (
 	"context"
@@ -67,7 +67,7 @@ func (s *S3Store) Put(ctx context.Context, tenantID uuid.UUID, key string, body 
 		ContentType:   aws.String(contentType),
 	})
 	if err != nil {
-		return fmt.Errorf("artifact_store: put %s/%s: %w", tenantID, key, err)
+		return fmt.Errorf("artifactstore: put %s/%s: %w", tenantID, key, err)
 	}
 	return nil
 }
@@ -81,7 +81,7 @@ func (s *S3Store) Get(ctx context.Context, tenantID uuid.UUID, key string) (io.R
 		Key:    aws.String(objectKey(tenantID, key)),
 	})
 	if err != nil {
-		return nil, fmt.Errorf("artifact_store: get %s/%s: %w", tenantID, key, err)
+		return nil, fmt.Errorf("artifactstore: get %s/%s: %w", tenantID, key, err)
 	}
 	return out.Body, nil
 }
@@ -96,7 +96,7 @@ func (s *S3Store) Delete(ctx context.Context, tenantID uuid.UUID, key string) er
 		Key:    aws.String(objectKey(tenantID, key)),
 	})
 	if err != nil {
-		return fmt.Errorf("artifact_store: delete %s/%s: %w", tenantID, key, err)
+		return fmt.Errorf("artifactstore: delete %s/%s: %w", tenantID, key, err)
 	}
 	return nil
 }
@@ -106,7 +106,7 @@ func (s *S3Store) List(ctx context.Context, fn func(Object) error) error {
 	for pages.HasMorePages() {
 		page, err := pages.NextPage(ctx)
 		if err != nil {
-			return fmt.Errorf("artifact_store: list %s: %w", s.bucket, err)
+			return fmt.Errorf("artifactstore: list %s: %w", s.bucket, err)
 		}
 		for _, o := range page.Contents {
 			obj := splitObjectPath(aws.ToString(o.Key))

@@ -10,7 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
-	artifact_store "github.com/lowaa/slop-factory/artifact-store"
+	artifactstore "github.com/lowaa/slop-factory/artifact-store"
 )
 
 // Store keeps attachment content. Every method namespaces the key under the
@@ -26,7 +26,7 @@ type Store interface {
 // newLocalStore keeps content under dir, for tests (see export_test.go): no
 // deployment runs without an object store.
 func newLocalStore(dir string) (Store, error) {
-	s, err := artifact_store.NewLocalStore(dir)
+	s, err := artifactstore.NewLocalStore(dir)
 	if err != nil {
 		return nil, fmt.Errorf("attachment: %w", err)
 	}
@@ -51,14 +51,14 @@ func NewS3Store(ctx context.Context, cfg *S3Config) (Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	client, err := artifact_store.NewClient(ctx, cfg.Endpoint, cfg.Region, id, secret)
+	client, err := artifactstore.NewClient(ctx, cfg.Endpoint, cfg.Region, id, secret)
 	if err != nil {
 		return nil, fmt.Errorf("attachment: %w", err)
 	}
-	if err := artifact_store.EnsureBucket(ctx, client, cfg.Bucket); err != nil {
+	if err := artifactstore.EnsureBucket(ctx, client, cfg.Bucket); err != nil {
 		return nil, fmt.Errorf("attachment: %w", err)
 	}
-	return artifact_store.NewS3Store(client, cfg.Bucket), nil
+	return artifactstore.NewS3Store(client, cfg.Bucket), nil
 }
 
 func readCredentials(path string) (id, secret string, err error) {
