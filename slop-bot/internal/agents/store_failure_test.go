@@ -382,7 +382,10 @@ func TestAdvanceToGivesBackWhyATicketCantBeWalked(t *testing.T) {
 
 // The lease sweep gives up on an agent whose lease it can't release, rather
 // than handing back one it doesn't hold.
-func TestASweepThatCantReleaseALeaseLeavesTheAttach(t *testing.T) {
+// A sweep's hand-back is the machine's: the lease is let go of by the step
+// that takes it, and one that can't be written is owed, tried again until
+// it lands, rather than holding the hand-back up.
+func TestASweepWhoseLeaseCantBeReleasedHandsBackAndOwesTheRelease(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "agents: {attach_lease: 30s}\n")
 	s, a := f.working("t")
@@ -392,12 +395,13 @@ func TestASweepThatCantReleaseALeaseLeavesTheAttach(t *testing.T) {
 
 	f.mgr.SweepLeases(f.ctx())
 
+	resumed := f.session()
+	assert.True(t, resumed.Resumed, "handed back, and resumed")
+	<-f.logs.seen("releasing an attach lease; tried again later")
 	got, err := f.state.Agents.Get(f.ctx(), a.ID)
 	require.NoError(t, err)
-	assert.Equal(t, state.ModeAttached, got.Mode)
-	assert.Equal(t, state.StateAttached, got.State, "not handed back, resumed or crashed")
-	assert.NotNil(t, got.Lease)
-	assert.NotContains(t, f.logs.String(), "handing back an expired attach")
+	assert.NotNil(t, got.Lease, "held while its release can't be written")
+	f.dropFailure()
 }
 
 // A message is claimed before it is sent: one whose claim can't be written

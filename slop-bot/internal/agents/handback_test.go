@@ -168,24 +168,24 @@ func TestAHandBackWhoseNoticeCantBeQueuedGivesItsSlotBack(t *testing.T) {
 	assert.Contains(t, f.user(resumed).Text, "A person worked with you directly", "queued late, and delivered")
 }
 
-// A hand-back whose lease can't be let go of resumes nothing: state.db
-// would say attached of an agent slop-bot runs again, and refuse every
-// attach after.
-func TestAHandBackWhoseReleaseFailsResumesNothing(t *testing.T) {
+// A hand-back's lease is let go of by the machine's step that takes it: one
+// that can't be written is owed, tried again until it lands, and the
+// hand-back goes ahead.
+func TestAHandBackWhoseReleaseFailsGoesAheadAndOwesTheRelease(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "")
 	s, a := f.working("t")
 	f.attached(s, a, &agents.AttachRequest{})
-	resumes := f.countResumes()
 	f.failOn("BEFORE UPDATE OF lease_holder ON agents")
 
-	_, err := f.mgr.HandBack(f.ctx(), a.ID, holder, "the person quit the TUI")
-	require.Error(t, err)
-	assert.Zero(t, resumes.Load())
+	out, err := f.mgr.HandBack(f.ctx(), a.ID, holder, "the person quit the TUI")
+	require.NoError(t, err)
+	assert.Equal(t, agents.Resumed, out)
+	<-f.logs.seen("releasing an attach lease; tried again later")
 	got, err := f.state.Agents.Get(f.ctx(), a.ID)
 	require.NoError(t, err)
-	assert.Equal(t, state.StateAttached, got.State)
-	assert.NotNil(t, got.Lease, "still the holder's to hand back")
+	assert.NotNil(t, got.Lease, "held while its release can't be written")
+	f.dropFailure()
 }
 
 // A restart that finds a hand-back interrupted (attached, its lease let go)

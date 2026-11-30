@@ -153,6 +153,7 @@ stateDiagram-v2
     Draining --> Draining : queued for the next start: Tell (internal) [no turn] / queue for a slot
     Overridable --> Draining : draining: DrainBegun / let go
     Lifecycle --> Ending : ending: End / stop for good
+    Ending --> Ending : a hand-over after the end: HandOverReady (internal) / let its lease go
     NoTurn --> Turning : turn started: TurnStarted [current conversation] / turn began
     Turning --> Turning : turn started: TurnStarted (internal) [current conversation] / turn began
     Settling --> Turning : turn started: TurnStarted [current conversation] / turn began

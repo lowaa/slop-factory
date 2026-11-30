@@ -433,8 +433,15 @@ var (
 		}
 	})
 
-	syncRepos   = do("make worktrees", func(c *agentCtx, _ Event, o out) { o.Emit(SyncWorktrees{Gen: c.Gens.Arm(GenRepos)}) })
-	reposAgain  = do("sync again after", func(c *agentCtx, _ Event, _ out) { c.ReposAgain = true })
+	syncRepos  = do("make worktrees", func(c *agentCtx, _ Event, o out) { o.Emit(SyncWorktrees{Gen: c.Gens.Arm(GenRepos)}) })
+	reposAgain = do("sync again after", func(c *agentCtx, _ Event, _ out) { c.ReposAgain = true })
+	// A hand-over that comes in after the end took a lease nobody will
+	// hand back: let go of, as the end let go of the attach's.
+	staleHandOver = doOn("let its lease go", func(_ *agentCtx, ev HandOverReady, o out) {
+		if ev.Holder != "" {
+			o.Emit(ReleaseLease{Holder: ev.Holder})
+		}
+	})
 	reposSynced = doOn("tell the agent", func(c *agentCtx, ev WorktreesSynced, o out) {
 		c.Gens.Disarm(GenRepos)
 		if c.ReposAgain {

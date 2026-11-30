@@ -1,6 +1,7 @@
 package agents
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log/slog"
@@ -14,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentfsm"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
@@ -67,39 +69,131 @@ func TestAHandBackCatchesUpBeforeItLetsTheLeaseGo(t *testing.T) {
 	require.ErrorIs(t, <-done, ErrNotAttached)
 }
 
-// A hand-back that comes while its attach is still being handed over is
-// refused with the lease kept: let go of, the hand-over would then attach
-// the agent with no lease in state.db, and nothing could hand it back.
-func TestAHandBackDuringItsHandOverKeepsTheLease(t *testing.T) {
+// quietConv is a conversation running between turns: it says nothing.
+type quietConv struct {
+	harness.Conversation
+	events chan harness.Event
+}
+
+func (q quietConv) Events() <-chan harness.Event               { return q.events }
+func (quietConv) Ref() harness.ConversationRef                 { return harness.ConversationRef{ID: "conv-1"} }
+func (quietConv) Undelivered() []*harness.Message              { return nil }
+func (quietConv) Interrupt(context.Context) error              { return nil }
+func (quietConv) Stop(context.Context, bool) error             { return nil }
+func (quietConv) Send(context.Context, *harness.Message) error { return nil }
+
+// A hand-back's lease is its machine's decision alone: the step that takes
+// the hand-back lets it go, and every refusal keeps it untouched, as does
+// a call the machine never had. Among them the races passes 15 and 16
+// found: a hand-back during the attach's hand-over (an expiry sweep's, or
+// the CLI's), one that meets a drain the pool hasn't marked yet, one that
+// meets another still resuming, and a sweep a heartbeat has beaten.
+func TestAHandBacksLeaseIsTheMachinesDecision(t *testing.T) {
 	t.Parallel()
-	m := bareManager(t, 4)
-	m.opts.Logger = slog.New(slog.DiscardHandler)
-	m.opts.Clock = clock.NewFake(t0Park)
-	m.opts.State = openState(t, m.opts.Clock)
-	m.opts.Tickets = noTickets{}
-	m.wire()
-	ctx := context.Background()
-	_, err := m.opts.State.Agents.Create(ctx, &state.NewAgent{
-		ID: "a1", Ticket: "T-1", Harness: "claude-code", Driver: "rpc", Pool: state.PoolNormal,
-		State: state.StateIdle, Reason: "test", TokenHash: strings.Repeat("0", 64),
-	})
-	require.NoError(t, err)
-	require.NoError(t, m.handOver.take(ctx, "a1", "cli")) // the hand-over has it
-	a, err := m.newAgent(&agentArgs{
-		id: "a1", ticket: "T-1", harness: "claude-code", pool: state.PoolNormal,
-		recorded: agentfsm.Persisted{State: state.StateIdle}, leaves: []agentfsm.State{agentfsm.Idle, agentfsm.Attaching},
-		with: func(c *agentfsm.Ctx) { c.Holder, c.HandingOver, c.Lease = "cli", true, true },
-	})
-	require.NoError(t, err)
-	require.True(t, m.slots.keep(a, true, false))
-	t.Cleanup(func() { _ = a.actor.Close(ctx) })
+	for name, c := range map[string]struct {
+		leaves []agentfsm.State
+		with   func(c *agentfsm.Ctx)
+		// caller is who hands back; cancelled, a caller gone already.
+		caller    string
+		cancelled bool
+		// renewed is a heartbeat, after the sweep listed the lease, that
+		// beat the sweep's hand-back.
+		renewed bool
+		err     error
+		// released is the lease let go of, by the machine's step.
+		released bool
+	}{
+		"a hand-back the machine takes": {
+			leaves: []agentfsm.State{agentfsm.Attached}, released: true,
+			with: func(c *agentfsm.Ctx) { c.Joined = true },
+		},
+		"not the holder's": {leaves: []agentfsm.State{agentfsm.Attached}, caller: "other", err: ErrNotAttached},
+		"not attached":     {leaves: []agentfsm.State{agentfsm.Idle}, err: ErrNotAttached},
+		"during its hand-over": {
+			leaves: []agentfsm.State{agentfsm.Idle, agentfsm.Attaching}, err: ErrNotAttached,
+			with: func(c *agentfsm.Ctx) { c.HandingOver = true },
+		},
+		"while another resumes": {
+			leaves: []agentfsm.State{agentfsm.Attached}, err: ErrNotAttached,
+			with: func(c *agentfsm.Ctx) { c.Resuming = true },
+		},
+		"meeting a drain": {leaves: []agentfsm.State{agentfsm.Attached, agentfsm.Draining}, err: errStoppingStart},
+		"its caller gone": {leaves: []agentfsm.State{agentfsm.Attached}, cancelled: true, err: context.Canceled},
+		"a sweep a heartbeat beat": {
+			leaves: []agentfsm.State{agentfsm.Attached}, renewed: true, err: errLeaseRenewed,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			clk := clock.NewFake(t0Park)
+			m := bareManager(t, 4)
+			m.opts.Logger = slog.New(slog.DiscardHandler)
+			m.opts.Clock = clk
+			m.opts.State = openState(t, clk)
+			m.opts.Tickets = noTickets{}
+			m.wire()
+			ctx := context.Background()
+			_, err := m.opts.State.Agents.Create(ctx, &state.NewAgent{
+				ID: "a1", Ticket: "T-1", Harness: "claude-code", Driver: "rpc", Pool: state.PoolNormal,
+				State: state.StateAttached, Reason: "test", TokenHash: strings.Repeat("0", 64),
+			})
+			require.NoError(t, err)
+			require.NoError(t, m.handOver.take(ctx, "a1", "cli"))
+			listed := clk.Now()
+			// Moved on: a lease let go of and taken again would expire later.
+			clk.Advance(time.Minute)
+			if c.renewed {
+				require.NoError(t, m.handOver.take(ctx, "a1", "cli"))
+			}
+			before, err := m.opts.State.Agents.Get(ctx, "a1")
+			require.NoError(t, err)
+			conv := quietConv{events: make(chan harness.Event)}
+			a, err := m.newAgent(&agentArgs{
+				id: "a1", ticket: "T-1", harness: "claude-code", pool: state.PoolNormal,
+				recorded: agentfsm.Persisted{State: state.StateAttached}, leaves: c.leaves,
+				sess: &started{conv: conv},
+				with: func(ac *agentfsm.Ctx) {
+					ac.Holder, ac.Lease = "cli", true
+					if c.with != nil {
+						c.with(ac)
+					}
+				},
+			})
+			require.NoError(t, err)
+			require.True(t, m.slots.keep(a, true, false))
+			t.Cleanup(func() { _ = a.actor.Close(ctx) })
 
-	_, err = m.HandBack(ctx, "a1", "cli", "the person quit the TUI")
-	require.ErrorIs(t, err, ErrNotAttached)
+			caller := cmp.Or(c.caller, "cli")
+			callCtx := ctx
+			if c.cancelled {
+				var cancel context.CancelFunc
+				callCtx, cancel = context.WithCancel(ctx)
+				cancel()
+			}
+			if c.renewed {
+				// As the sweep hands back what it listed.
+				sw := m.newSweeper(m.opts.State.Agents, m.opts.State.Messages)
+				_, err = m.handBack(callCtx, &handBackReq{id: "a1", holder: "cli", why: "its attach lease expired",
+					release: func(ctx context.Context) error { return sw.releaseExpired(ctx, "a1", "cli", listed) },
+					check:   func(ctx context.Context) error { return sw.stillExpired(ctx, "a1", "cli", listed) }})
+			} else {
+				_, err = m.HandBack(callCtx, "a1", caller, "the person quit the TUI")
+			}
+			if c.err != nil {
+				require.ErrorIs(t, err, c.err)
+			}
+			a.settled(ctx) // its step's effects done
 
-	got, err := m.opts.State.Agents.Get(ctx, "a1")
-	require.NoError(t, err)
-	assert.NotNil(t, got.Lease, "kept, for the hand-over that has it")
+			got, err := m.opts.State.Agents.Get(ctx, "a1")
+			require.NoError(t, err)
+			if c.released {
+				assert.Nil(t, got.Lease, "let go of by the machine's step")
+				return
+			}
+			assert.Equal(t, before.Lease, got.Lease, "kept, untouched")
+			assert.Equal(t, state.ModeAttached, got.Mode)
+		})
+	}
 }
 
 // noTickets is a ticketing system none of whose tickets can be read.
@@ -120,24 +214,17 @@ func TestALeaseAgreesWithTheMachineWhateverCameOfItsCall(t *testing.T) {
 	withdrawn := fmt.Errorf("%w: %w", fsmactor.ErrWithdrawn, context.Canceled)
 	abandoned := fmt.Errorf("%w: %w", fsmactor.ErrAbandoned, context.Canceled)
 	for name, c := range map[string]struct {
-		move leaseMove
-		err  error
+		err error
 		// held is whether the lease is held after.
 		held bool
 	}{
-		"a join the machine had":        {move: leaseTaken, held: true},
-		"a join the machine refused":    {move: leaseTaken, err: agentfsm.ErrNotLive, held: true},
-		"a join withdrawn":              {move: leaseTaken, err: withdrawn},
-		"a join cancelled, unqueued":    {move: leaseTaken, err: context.Canceled},
-		"a join its actor closed on":    {move: leaseTaken, err: fsmactor.ErrClosed},
-		"a join dropped at close":       {move: leaseTaken, err: fsmactor.ErrDropped},
-		"a join given up as it ran":     {move: leaseTaken, err: abandoned},
-		"a hand-back the machine had":   {move: leaseLet},
-		"a hand-back its actor closed":  {move: leaseLet, err: fsmactor.ErrClosed, held: true},
-		"a hand-back dropped at close":  {move: leaseLet, err: fsmactor.ErrDropped, held: true},
-		"a hand-back withdrawn":         {move: leaseLet, err: withdrawn, held: true},
-		"a hand-back refused, stopping": {move: leaseLet, err: agentfsm.ErrStopping, held: true},
-		"a hand-back given up, running": {move: leaseLet, err: abandoned},
+		"a join the machine had":     {held: true},
+		"a join the machine refused": {err: agentfsm.ErrNotLive, held: true},
+		"a join withdrawn":           {err: withdrawn},
+		"a join cancelled, unqueued": {err: context.Canceled},
+		"a join its actor closed on": {err: fsmactor.ErrClosed},
+		"a join dropped at close":    {err: fsmactor.ErrDropped},
+		"a join given up as it ran":  {err: abandoned},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -155,12 +242,10 @@ func TestALeaseAgreesWithTheMachineWhateverCameOfItsCall(t *testing.T) {
 				State: state.StateWorking, Reason: "test", TokenHash: strings.Repeat("0", 64),
 			})
 			require.NoError(t, err)
-			// As the caller left it: a join took the lease, a hand-back let it go.
-			if c.move == leaseTaken {
-				require.NoError(t, m.handOver.take(ctx, r.id, "cli"))
-			}
+			// As the join left it: the lease taken.
+			require.NoError(t, m.handOver.take(ctx, r.id, "cli"))
 
-			m.leaseInStep(ctx, r, "cli", c.move, c.err)
+			m.leaseInStep(ctx, r, "cli", c.err)
 
 			got, err := m.opts.State.Agents.Get(ctx, r.id)
 			require.NoError(t, err)

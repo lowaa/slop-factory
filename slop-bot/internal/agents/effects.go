@@ -496,13 +496,13 @@ func (a *agent) handOver(ctx context.Context, e agentfsm.HandOver) agentfsm.Even
 		return agentfsm.HandOverFailed{When: a.now(), Gen: e.Gen, Err: "the attach couldn't take its lease: " + err.Error()}
 	}
 	if !e.Rotate {
-		return agentfsm.HandOverReady{When: a.now(), Gen: e.Gen}
+		return agentfsm.HandOverReady{When: a.now(), Gen: e.Gen, Holder: e.Holder}
 	}
 	token, err := h.rotate(ctx, a.id)
 	if err != nil {
 		return agentfsm.HandOverFailed{When: a.now(), Gen: e.Gen, Err: err.Error()}
 	}
-	return agentfsm.HandOverReady{When: a.now(), Gen: e.Gen, Token: token}
+	return agentfsm.HandOverReady{When: a.now(), Gen: e.Gen, Holder: e.Holder, Token: token}
 }
 
 // finish carries out the agent's own done: its ticket walked on to done,

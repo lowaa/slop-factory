@@ -364,6 +364,7 @@ func lifecycleMoves() []transition {
 		{Name: "draining", From: Overridable, On: KindDrainBegun, To: Draining, Do: acts(draining)},
 		{Name: "ending", From: Lifecycle, On: KindEnd, To: Ending, Do: acts(ending)},
 		{From: Ending, On: KindEnd, Type: fsm.Ignore},
+		{Name: "a hand-over after the end", From: Ending, On: KindHandOverReady, Type: fsm.Internal, Do: acts(staleHandOver)},
 	}
 }
 

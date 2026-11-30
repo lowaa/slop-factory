@@ -370,6 +370,8 @@ type ParkRefused struct{ When }
 type HandOverReady struct {
 	When
 	Gen int
+	// Holder is whose lease the hand-over took.
+	Holder string
 	// Token is the agent's rotated token, for the TUI's launch command;
 	// empty when the hand-over didn't rotate it (a release to the person).
 	Token string

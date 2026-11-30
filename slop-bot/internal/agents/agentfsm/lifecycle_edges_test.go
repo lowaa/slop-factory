@@ -268,3 +268,12 @@ func TestAStartWhoseDeliveryFailedLeavesTheRetryToTheOwner(t *testing.T) {
 	assert.Equal(t, Idle, r.leaf())
 	assert.Empty(t, effectsOf[Deliver](effects))
 }
+
+// A hand-over whose outcome comes in after the end took a lease that
+// nobody will hand back: the machine lets it go.
+func TestAHandOverAfterTheEndLetsItsLeaseGo(t *testing.T) {
+	t.Parallel()
+	r := restored(t, withConv(newCtx()), Idle, Ending)
+	effects := r.fire(HandOverReady{When: now(), Gen: 7, Holder: "cli"})
+	assert.Equal(t, []ReleaseLease{{Holder: "cli"}}, effectsOf[ReleaseLease](effects))
+}

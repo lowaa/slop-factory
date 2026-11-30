@@ -198,6 +198,7 @@ Agent (parallel)
       on Tell (ignore) [else]
     Ending (leaf)
       on End (ignore)
+      a hand-over after the end: on HandOverReady (internal) do let its lease go
   Turn (composite) initial NoTurn
     on Tell (ignore)
     on TurnStarted (ignore)

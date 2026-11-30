@@ -154,7 +154,7 @@ func (m *Manager) Attach(ctx context.Context, req *AttachRequest) (*Attachment, 
 	})
 	r.settled(ctx)
 	if join {
-		m.leaseInStep(ctx, r, req.Holder, leaseTaken, err)
+		m.leaseInStep(ctx, r, req.Holder, err)
 	}
 	if err != nil {
 		return nil, m.attachRefused(r, a, err)
@@ -280,39 +280,35 @@ func (m *Manager) Heartbeat(ctx context.Context, id ident.AgentID, holder string
 func (m *Manager) StreamOpen(id ident.AgentID) func() { return m.slots.streamOpen(id) }
 
 // HandBack ends holder's attach: the person quit the TUI, was detached, or
-// hung up. why is recorded with it.
-//
-// The lease is let go of first, and must be holder's: a hand-back whose
-// release fails resumes nothing, so state.db never says attached of an
-// agent slop-bot runs again.
+// hung up. why is recorded with it. The lease is the machine's to let go
+// of, as it takes the hand-back.
 func (m *Manager) HandBack(ctx context.Context, id ident.AgentID, holder, why string) (HandBackOutcome, error) {
 	return m.handBack(ctx, &handBackReq{id: id, holder: holder, why: why, release: func(ctx context.Context) error {
 		return m.handOver.releaseHeld(ctx, id, holder)
 	}})
 }
 
-// handBackReq is one hand-back. release, when set, lets go of the lease
-// first, and decides whether the hand-back goes ahead: the expiry sweep's,
-// which a heartbeat since wins.
+// handBackReq is one hand-back. release lets go of the lease of an agent
+// nothing runs here; check, when set, decides whether the hand-back goes
+// ahead at all: the expiry sweep's, which a heartbeat since wins.
 type handBackReq struct {
 	id      ident.AgentID
 	holder  string
 	why     string
 	release func(context.Context) error
+	check   func(context.Context) error
 }
 
 // handBack ends an attach, through the agent's machine: it rejoins a
 // joined session still running, resumes the conversation with a note and
 // the held messages, or finishes the agent if it called done from the TUI.
-// Once a stop is under way it is refused with the lease still held, and
-// the attach is handed back to the next daemon, by the CLI's reconnect or
-// the lease's expiry.
+//
+// The lease is the machine's decision alone: the step that takes the
+// hand-back lets it go (its ReleaseLease), and every refusal (not attached,
+// not the holder's, a hand-over or a hand-back already under way, a stop
+// under way, which leaves the attach to the next daemon) keeps it, as does
+// a call the machine never had.
 func (m *Manager) handBack(ctx context.Context, req *handBackReq) (HandBackOutcome, error) {
-	// Refused before anything lets go of the lease, which the next daemon's
-	// hand-back needs.
-	if m.slots.draining() {
-		return "", errStoppingStart
-	}
 	r, ok := m.agentOf(req.id)
 	if !ok {
 		// Nothing runs it here: the lease, if it is still the holder's, is
@@ -322,40 +318,25 @@ func (m *Manager) handBack(ctx context.Context, req *handBackReq) (HandBackOutco
 		}
 		return Ended, m.handOver.releaseHeld(ctx, req.id, req.holder)
 	}
-	// Caught up with the conversation first, while nothing has changed: the
-	// wait is on work the pump has under way, and must not leave the lease
-	// let go of for a hand-back that hasn't happened.
+	// Caught up with the conversation first: the hand-back mustn't overtake
+	// an event the pump has under way.
 	r.caughtUp()
-	// Only an attached agent's is let go of here: one ending or ended is
-	// the machine's to answer (its end lets go of the lease itself), and
-	// one whose hand-over is still under way refuses the hand-back, which
-	// mustn't leave it attached with no lease to hand back by.
-	released := false
-	if st := r.status.Load(); req.release != nil && st.Attached && !st.Ending && !st.Ended {
-		if err := req.release(ctx); err != nil {
+	if req.check != nil {
+		if err := req.check(ctx); err != nil {
 			return "", err
 		}
-		released = true
 	}
 	s := r.session()
 	gone := s != nil && (s.hasExited() || s.gone())
-	// Durable: with the lease let go of, the machine must have the
-	// hand-back even if its caller goes, or the agent stays attached with
-	// no lease to hand back by. And waited for: its resume is a start,
-	// bounded and cancelled by Stop as one is, which a caller (the lease
-	// sweep, which Stop waits for) holds until it settles.
-	callCtx := ctx
-	if released {
-		callCtx = context.WithoutCancel(ctx)
-	}
-	refining := r.refining(callCtx)
-	out, err := fsmactor.CallAs[agentfsm.HandBackOutcome](callCtx, r.actor, func(id agentfsm.CallID) agentfsm.Event {
+	refining := r.refining(ctx)
+	// Waited for: its resume is a start, bounded and cancelled by Stop as
+	// one is, which a caller (the lease sweep, which Stop waits for) holds
+	// until it settles. A caller gone before the machine has it withdraws
+	// it, and the attach stands.
+	out, err := fsmactor.CallAs[agentfsm.HandBackOutcome](ctx, r.actor, func(id agentfsm.CallID) agentfsm.Event {
 		return agentfsm.HandBack{When: r.now(), Call: id, Holder: req.holder, Why: req.why, SessionGone: gone, Refining: refining}
-	}, fsmactor.Durable())
-	r.settled(callCtx)
-	if released {
-		m.leaseInStep(ctx, r, req.holder, leaseLet, err)
-	}
+	})
+	r.settled(ctx)
 	return handedBack(r, req.id, out, err)
 }
 
@@ -377,24 +358,16 @@ func handedBack(r *agent, id ident.AgentID, out agentfsm.HandBackOutcome, err er
 	return HandBackOutcome(out), nil
 }
 
-// leaseMove is what the caller did to the lease before its Call: took it
-// (a join) or let it go (a hand-back).
-type leaseMove int
-
-const (
-	leaseTaken leaseMove = iota + 1
-	leaseLet
-)
-
-// leaseInStep keeps holder's lease on r in step with what r's machine had
-// of the Call it went with, on every outcome. A Call the machine had
-// (answered, or refused for a reason of its own) is the machine's: its
-// transitions let the lease go or keep it. One it never had (withdrawn,
-// or dropped as the actor closed) puts the lease back as the machine
-// last knew it. One whose caller gave up as it ran is the machine's too,
-// but a join it may have made for nobody is handed back now, not when the
-// lease expires.
-func (m *Manager) leaseInStep(ctx context.Context, r *agent, holder string, move leaseMove, err error) {
+// leaseInStep keeps the lease a join took for holder on r in step with
+// what r's machine had of the join's Call, on every outcome. A Call the
+// machine had (answered, or refused for a reason of its own) is the
+// machine's: its transitions keep the lease or let it go. One it never had
+// (withdrawn, or dropped as the actor closed) lets it go, as the machine
+// never knew of it. One whose caller gave up as it ran is the machine's
+// too, but the join it may have made for nobody is handed back now, not
+// when the lease expires. (A hand-back takes nothing first: the machine's
+// step that takes it lets the lease go.)
+func (m *Manager) leaseInStep(ctx context.Context, r *agent, holder string, err error) {
 	ctx = context.WithoutCancel(ctx)
 	abandoned := errors.Is(err, fsmactor.ErrAbandoned)
 	// A caller's ctx done before its Call was even queued is a bare ctx
@@ -402,13 +375,9 @@ func (m *Manager) leaseInStep(ctx context.Context, r *agent, holder string, move
 	never := !abandoned && (errors.Is(err, fsmactor.ErrWithdrawn) || errors.Is(err, fsmactor.ErrClosed) ||
 		errors.Is(err, fsmactor.ErrDropped) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded))
 	switch {
-	case never && move == leaseTaken:
+	case never:
 		m.handOver.release(ctx, r.id, holder)
-	case (never || errors.Is(err, agentfsm.ErrStopping)) && move == leaseLet && !r.status.Load().Ended:
-		if terr := m.handOver.take(ctx, r.id, holder); terr != nil {
-			m.opts.Logger.Warn("agents: keeping an attach whose hand-back never ran", "agent", r.id, "err", terr)
-		}
-	case abandoned && move == leaseTaken:
+	case abandoned:
 		_, _ = m.handBack(ctx, &handBackReq{id: r.id, holder: holder, why: "the attach was given up"})
 	}
 }
