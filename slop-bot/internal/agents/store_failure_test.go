@@ -3,6 +3,7 @@ package agents_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -258,6 +259,29 @@ func TestAnAgentThatCantBeResumedIsGivenUpOnUnlessTheDaemonIsStopping(t *testing
 		assert.Nil(t, got.EndedAt, "left for the next start to try again")
 		assert.Equal(t, 1, got.Recoveries)
 	})
+}
+
+// An agent given up on whose ticket is under way (not waiting to be
+// started) leaves the ticket as it is: the user is told it has no agent,
+// and how to start one.
+func TestAnAgentGivenUpOnAnInProgressTicketTellsTheUser(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "")
+	f.hooks.set(func(h *harnessHooks) {
+		h.start = func(context.Context, *harness.Workspace, *harness.ConversationRef) error {
+			return errors.New("no such harness")
+		}
+	})
+	tk := f.noAgentTicket()
+	f.setStatus(tk.ID, tickets.StatusOpen)
+	f.setStatus(tk.ID, tickets.StatusInProgress)
+	a := f.deadAgent(tk)
+
+	f.mgr.Recover(f.ctx(), a.ID)
+
+	told := f.await(agents.EventUserTold, func(e *state.Event) bool { return strings.Contains(string(e.Payload), "was released") })
+	assert.Contains(t, string(told.Payload), "--status open")
+	assert.Equal(t, tickets.StatusInProgress, f.ticket(tk.ID).Status, "left under way, not parked")
 }
 
 func TestARecoveryThatCantBeCountedIsWarnedOfAndNotTried(t *testing.T) {

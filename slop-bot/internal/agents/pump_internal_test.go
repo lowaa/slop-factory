@@ -12,6 +12,30 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 )
 
+// What the machine asks the agent or the user to be told says what
+// happened, and names the agent and its ticket for the user.
+func TestNoticesAndUserNotesSayWhatHappened(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, handBackNote, noticeText(agentfsm.Notify{Notice: agentfsm.NoticeHandBack}))
+	assert.Contains(t, noticeText(agentfsm.Notify{Notice: agentfsm.NoticeDoneFailed, Detail: "it's blocked"}), "`done` didn't go through: it's blocked")
+	assert.Equal(t, "blocked by 2", noticeText(agentfsm.Notify{Notice: agentfsm.NoticeBlocked, Detail: "blocked by 2"}))
+
+	a := idleAgent("a1", time.Time{})
+	for note, want := range map[agentfsm.UserNote]string{
+		agentfsm.UserStalled:      "has gone quiet for 15m",
+		agentfsm.UserTurnFailed:   "its turn failed: 15m",
+		agentfsm.UserNudgedOut:    "keeps stopping without saying why",
+		agentfsm.UserUnsubmitted:  "didn't take the pointer to its inbox (15m)",
+		agentfsm.UserExited:       "exited with status 15m",
+		agentfsm.UserResumeFailed: "couldn't be resumed after its attach: 15m",
+		agentfsm.UserNote(99):     "agent a1 (ticket t-a1): 15m",
+	} {
+		got := a.userText(agentfsm.TellUser{Note: note, Detail: "15m"})
+		assert.Contains(t, got, want, "note %d", note)
+		assert.Contains(t, got, "agent a1 (ticket t-a1)")
+	}
+}
+
 // Each harness event is the machine's of the same meaning, stamped with
 // its conversation; one the machine has no use for is none. Only a turn's
 // start, or a stalled agent's progress, reads the ticket.
