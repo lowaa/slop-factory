@@ -418,8 +418,21 @@ var (
 	syncRepos   = do("make worktrees", func(c *agentCtx, _ Event, o out) { o.Emit(SyncWorktrees{Gen: c.Gens.Arm(GenRepos)}) })
 	reposSynced = doOn("tell the agent", func(c *agentCtx, ev WorktreesSynced, o out) {
 		c.Gens.Disarm(GenRepos)
+		if ev.Notice == "" {
+			return // nothing was added
+		}
 		o.Emit(Notify{Notice: NoticeRepos, Detail: ev.Notice})
 		o.Raise(Tell{When: ev.When})
+	})
+
+	// A dead agent's blockers are told of with its resume: the notice waits
+	// in its inbox.
+	blockersQueued = doOn("queue the notice", func(_ *agentCtx, ev BlockersChanged, o out) {
+		n := NoticeUnblocked
+		if ev.Any {
+			n = NoticeBlocked
+		}
+		o.Emit(Notify{Notice: n, Detail: ev.Notice})
 	})
 
 	redeliver     = do("redeliver", func(c *agentCtx, _ Event, o out) { c.Gens.Disarm(GenRedeliver); emitDeliver(c, o) })

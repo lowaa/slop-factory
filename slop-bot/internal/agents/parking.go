@@ -181,10 +181,17 @@ func (m *Manager) adoptParked(ctx context.Context, a *state.Agent) {
 // it. It reports whether id is parked.
 func (m *Manager) wakeParked(id ident.AgentID) (ok bool) {
 	var pa *parkedAgent
-	m.slots.do(func(p *pool) { pa, ok = p.parked[id] })
+	m.slots.do(func(p *pool) {
+		// Queued here, in the step that finds it parked: its machine may not
+		// have the park yet, and would take a Wake as nothing.
+		if pa, ok = p.parked[id]; ok {
+			a := pa.agent
+			p.enqueue(slotWait{agent: a.id, ticket: a.ticket, pool: a.pool})
+		}
+	})
 	if ok {
-		// Its machine queues it, unless it is no longer parked.
 		pa.agent.post(agentfsm.Wake{When: pa.agent.now()})
+		m.Kick()
 	}
 	return ok
 }

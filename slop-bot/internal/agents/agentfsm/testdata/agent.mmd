@@ -107,7 +107,8 @@ stateDiagram-v2
     Live --> Live : redelivery moot: RedeliverDue (internal) [redelivery moot] / drop the redelivery
     Live --> Live : declared: Declare (internal) / declare
     Live --> Live : blockers changed: BlockersChanged (internal) / tell the agent
-    Live --> Live : repos added: ReposAdded (internal) [conversation running] / make worktrees
+    Dead --> Dead : blockers changed: BlockersChanged (internal) / queue the notice
+    Live --> Live : repos added: ReposAdded (internal) [conversation running, no sync under way] / make worktrees
     Live --> Live : worktrees made: WorktreesSynced (internal) [repos current] / tell the agent
     Live --> Done : ended: End [no conversation running] / clean up
     Dead --> Done : ended: End [no conversation running] / clean up

@@ -409,9 +409,12 @@ func (s *slotScheduler) takeSlot(a *agent) (took, carried bool) {
 			}
 			return
 		}
-		// An agent handed back from an attach brings the slot it held.
+		// An agent handed back from an attach brings the slot it held. One the
+		// pool has chosen to park is queued, whatever its machine has heard
+		// yet: its queue place is what resumes it for the message.
 		held := st.HoldsSlot
-		if st.Parking || st.Parked || (!held && (p.ahead(a.pool, a.id) || !p.slotFree(a.pool, a.id, a.ticket))) {
+		_, parked := p.parked[a.id]
+		if parked || st.Parking || st.Parked || (!held && (p.ahead(a.pool, a.id) || !p.slotFree(a.pool, a.id, a.ticket))) {
 			p.enqueue(w)
 			return
 		}

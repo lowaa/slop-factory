@@ -36,6 +36,30 @@ func TestAFailedDeliveryGivesBackACarriedSlot(t *testing.T) {
 	assert.False(t, active(r.m.Context(), r.m), "it holds no slot now")
 }
 
+// A dead agent's blocker notice waits in its inbox for its resume, rather
+// than being dropped; there is nobody to deliver it to yet.
+func TestADeadAgentsBlockerNoticeWaitsForItsResume(t *testing.T) {
+	t.Parallel()
+	r := restored(t, newCtx(), Crashed)
+	effects := r.fire(BlockersChanged{When: now(), Any: true, Notice: "blocked by 2"})
+	assert.Equal(t, []Effect{Notify{Notice: NoticeBlocked, Detail: "blocked by 2"}}, effects)
+	assert.Equal(t, Crashed, r.leaf())
+}
+
+// One worktree sync runs at a time: repos added during it are the next
+// sync's, so its notice stays current. A sync that added nothing is over,
+// saying nothing.
+func TestOneWorktreeSyncAtATime(t *testing.T) {
+	t.Parallel()
+	r := restored(t, withConv(newCtx()), Idle)
+	require.Len(t, effectsOf[SyncWorktrees](r.fire(ReposAdded{When: now()})), 1)
+	gen := r.gen(GenRepos)
+	assert.Empty(t, r.fire(ReposAdded{When: now()}), "one under way")
+	assert.Empty(t, r.fire(WorktreesSynced{When: now(), Gen: gen}), "nothing added: nothing to tell")
+	assert.False(t, r.m.Context().armed(GenRepos))
+	assert.Len(t, effectsOf[SyncWorktrees](r.fire(ReposAdded{When: now()})), 1, "the next is taken")
+}
+
 // A hand-back's delivery that won't be tried again (a pointer the harness
 // never took, or one typed under a person who can see it) gives back the
 // slot it carried. One held for a retry keeps it for the retry.

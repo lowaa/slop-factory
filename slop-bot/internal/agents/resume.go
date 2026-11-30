@@ -278,12 +278,14 @@ func (a *agent) syncWorktrees(ctx context.Context, gen int) (agentfsm.Event, boo
 	if err != nil {
 		m.tellUser(ctx, a.id, fmt.Sprintf("couldn't make the worktrees for ticket %s's new repos: %v", t.ID, err))
 	}
+	done := agentfsm.WorktreesSynced{When: a.now(), Gen: gen}
 	if len(added) == 0 {
-		return nil, false
+		return done, true // over, with nothing to say
 	}
 	text := "Your ticket now also touches these repos. Work in their worktrees, never in the main checkouts:"
 	for _, w := range added {
 		text += fmt.Sprintf("\n- %s: %s (branch %s)", w.Repo, w.Path, w.Branch)
 	}
-	return agentfsm.WorktreesSynced{When: a.now(), Gen: gen, Notice: text}, true
+	done.Notice = text
+	return done, true
 }

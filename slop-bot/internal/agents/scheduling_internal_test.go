@@ -260,6 +260,28 @@ func TestAMessageForAnAgentBeingParkedQueuesIt(t *testing.T) {
 	assert.False(t, r.claimed.Load(), "the carried slot isn't spent")
 }
 
+// An agent the pool has chosen to park, before its machine has the park,
+// takes no slot for a message: it is queued for one, so its message
+// resumes it once it is parked.
+func TestAnAgentThePoolIsParkingQueuesForItsMessage(t *testing.T) {
+	t.Parallel()
+	m := bareManager(t, 4)
+	m.opts.Config.Concurrency.MaxActive = 2 // a slot is free
+	m.opts.State = openState(t, clock.Real{})
+	m.queue = m.opts.State.Queue
+	m.opts.Logger = slog.New(slog.DiscardHandler)
+	r := idleAgent("a", time.Time{})
+	m.slots.do(func(p *pool) {
+		track(p, r)
+		require.NotNil(t, p.park(r))
+	})
+
+	took, _ := m.slots.takeSlot(r)
+	assert.False(t, took, "its machine still says parkable, but the pool is parking it")
+	assert.Equal(t, []ident.AgentID{"a"}, m.slots.waiting())
+	assert.False(t, r.claimed.Load())
+}
+
 // One stopping for good (ending) is neither given a slot nor queued for one:
 // a queue place would resume an agent that has finished.
 func TestAMessageForAnEndingAgentTakesNoQueuePlace(t *testing.T) {

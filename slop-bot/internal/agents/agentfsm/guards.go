@@ -123,7 +123,11 @@ var (
 	reposCurrent = guardOn("repos current", func(c *agentCtx, ev WorktreesSynced, _ view) bool {
 		return c.Gens.Current(GenRepos, ev.Gen)
 	})
-	reposWanted = when("conversation running", func(c *agentCtx, _ Event, _ view) bool { return convUp(c) })
+	// One sync at a time: a second would re-arm its generation and leave the
+	// first's notice stale, and itself find nothing new to say.
+	reposWanted = when("conversation running, no sync under way", func(c *agentCtx, _ Event, _ view) bool {
+		return convUp(c) && !c.armed(GenRepos)
+	})
 
 	deliveredTurn = guardOn("took a turn", func(c *agentCtx, ev Delivered, _ view) bool { return ev.Turn && isCurrentConv(c, ev) })
 

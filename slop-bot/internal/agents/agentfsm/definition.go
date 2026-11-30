@@ -254,6 +254,7 @@ func activityTicket() []transition {
 	return []transition{
 		{Name: "declared", From: Live, On: KindDeclare, Type: fsm.Internal, Do: acts(declare)},
 		{Name: "blockers changed", From: Live, On: KindBlockersChanged, Type: fsm.Internal, Do: acts(blockers)},
+		{Name: "blockers changed", From: Dead, On: KindBlockersChanged, Type: fsm.Internal, Do: acts(blockersQueued)},
 		{Name: "repos added", From: Live, On: KindReposAdded, When: reposWanted, Type: fsm.Internal, Do: acts(syncRepos)},
 		{Name: "worktrees made", From: Live, On: KindWorktreesSynced, When: reposCurrent, Type: fsm.Internal, Do: acts(reposSynced)},
 	}

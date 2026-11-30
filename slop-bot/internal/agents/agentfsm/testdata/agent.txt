@@ -79,7 +79,7 @@ Agent (parallel)
       redelivery moot: on RedeliverDue (internal) [redelivery moot] do drop the redelivery
       declared: on Declare (internal) do declare
       blockers changed: on BlockersChanged (internal) do tell the agent
-      repos added: on ReposAdded (internal) [conversation running] do make worktrees
+      repos added: on ReposAdded (internal) [conversation running, no sync under way] do make worktrees
       worktrees made: on WorktreesSynced (internal) [repos current] do tell the agent
       ended: on End -> Done [no conversation running] do clean up
       on End (ignore) [else]
@@ -122,6 +122,7 @@ Agent (parallel)
       on Resumed (ignore) [else]
       given up: on GiveUp -> Released [no conversation, not held] do give up
       give-up dropped: on GiveUp (internal) [else] do drop the recovery
+      blockers changed: on BlockersChanged (internal) do queue the notice
       ended: on End -> Done [no conversation running] do clean up
       on End (ignore) [else]
       ended: on HarnessExited -> Done [ending] do clean up
