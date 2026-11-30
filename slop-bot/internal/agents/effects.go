@@ -508,13 +508,10 @@ func (a *agent) finish(ctx context.Context, summary string) agentfsm.Event {
 		return agentfsm.FinishFailed{When: a.now(), Err: err.Error()}
 	}
 	if summary != "" {
-		op := &owed{what: "posting the summary", do: func(ctx context.Context) error {
+		a.payOffActor(ctx, []*owed{{what: "posting the summary", do: func(ctx context.Context) error {
 			_, err := m.opts.Tickets.Comment(ctx, by, a.ticket, "**Done.** "+summary)
 			return err
-		}}
-		if !a.pay(ctx, op) {
-			a.hand(op)
-		}
+		}}})
 	}
 	return agentfsm.Finished{When: a.now()}
 }
@@ -593,6 +590,37 @@ func (a *agent) endWork() *ending {
 	return a.end
 }
 
+// endOps are what an end's records write: each record, and the ticket of
+// an agent given up on parked.
+func (a *agent) endOps(records []agentfsm.Record) []*owed {
+	m := a.m
+	var ops []*owed
+	for _, r := range records {
+		ops = append(ops, a.recordOp(r))
+		if r.Type == api.EventReleased {
+			why := r.Why
+			ops = append(ops, &owed{what: "parking the ticket of an agent given up on", do: func(ctx context.Context) error {
+				return m.afterGiveUp(ctx, a.id, a.ticket, why)
+			}})
+		}
+	}
+	return ops
+}
+
+// payOffActor tries ops in order, on one of the agent's goroutines: once
+// one fails, it and those after it are handed to the outbox, for the actor
+// (which stops only once they have landed) to take up.
+func (a *agent) payOffActor(ctx context.Context, ops []*owed) {
+	for i, op := range ops {
+		if !a.pay(ctx, op) {
+			for _, op := range ops[i:] {
+				a.hand(op)
+			}
+			return
+		}
+	}
+}
+
 // ending runs an ended agent's end, once its scoped work (a worktree sync)
 // has stopped: its worktrees cleaned up, its transcript kept, then its
 // records, and the ticket of one given up on parked. The agent then leaves
@@ -620,26 +648,7 @@ func (a *agent) ending(w *agentWork) {
 	tell := func(ctx context.Context) {
 		defer close(said)
 		m.retain(ctx, a.id)
-		var ops []*owed
-		for _, r := range end.records {
-			ops = append(ops, a.recordOp(r))
-			if r.Type == api.EventReleased {
-				why := r.Why
-				ops = append(ops, &owed{what: "parking the ticket of an agent given up on", do: func(ctx context.Context) error {
-					return m.afterGiveUp(ctx, a.id, a.ticket, why)
-				}})
-			}
-		}
-		// In order: once one fails, it and those after it are owed, and
-		// the actor (which stops only once they have landed) takes them up.
-		for i, op := range ops {
-			if !a.pay(ctx, op) {
-				for _, op := range ops[i:] {
-					a.hand(op)
-				}
-				break
-			}
-		}
+		a.payOffActor(ctx, a.endOps(end.records))
 	}
 	if resuming {
 		w.AfterScope(agentfsm.Live, func(ctx context.Context) (agentfsm.Event, bool) { tell(ctx); return nil, false })
