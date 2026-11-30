@@ -11,11 +11,12 @@ import (
 
 // The ticket changes the owner offers (BlockersChanged, ReposAdded), as
 // the feed and reconciles offer them, more than once, in every Activity
-// leaf, Lifecycle leaf and conversation (none, running, being resumed): a
-// notice is queued at most once however often a change is offered, and
-// what the machine records of it (BlockedTold, a worktree sync under way)
-// is set only by the step that queued it. One the machine drops leaves
-// nothing recorded, for the owner to offer again.
+// leaf, Lifecycle leaf and conversation (none, running, being resumed). A
+// blocker change is asked to be told wherever the agent still lives (the
+// owner tells it once, by its record: TestABlockerNoticeIsToldOnceByItsRecord),
+// and nowhere else. A worktree sync goes out once however often it is
+// offered, and is marked under way only by the step that sent it. One the
+// machine drops leaves nothing marked, for the owner to offer again.
 func TestATicketChangeIsToldOnceWhereverItLands(t *testing.T) {
 	t.Parallel()
 	activity := []State{Starting, Working, Idle, WaitingUser, Stalled, Attached, Exited, Crashed, Released, Done}
@@ -40,10 +41,11 @@ func TestATicketChangeIsToldOnceWhereverItLands(t *testing.T) {
 					for range 3 {
 						notices = append(notices, effectsOf[Notify](fireAll(t, r, BlockersChanged{When: now(), Any: true, Notice: "blocked"}))...)
 					}
-					takes := live || dead
-					assert.Equal(t, takes, len(notices) == 1, "told once where it lands, else not at all: %v", notices)
-					assert.LessOrEqual(t, len(notices), 1)
-					assert.Equal(t, len(notices) == 1, r.m.Context().BlockedTold, "recorded only by the step that told it")
+					want := 0
+					if live || dead {
+						want = 3
+					}
+					assert.Len(t, notices, want, "asked for wherever it lands, else not at all")
 
 					var syncs []SyncWorktrees
 					for range 3 {

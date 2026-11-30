@@ -118,14 +118,11 @@ func (a *agent) runBooks(ctx context.Context, f agentfsm.Effect) bool {
 	m := a.m
 	switch e := f.(type) {
 	case agentfsm.Notify:
-		queued := m.enqueueNotice(ctx, a.id, noticeText(e))
-		if queued && (e.Notice == agentfsm.NoticeBlocked || e.Notice == agentfsm.NoticeUnblocked) {
-			// Recorded once the machine told it: a sync offers a change
-			// only while the record says it is untold.
-			if err := m.opts.State.Agents.SetBlockedTold(ctx, a.id, e.Notice == agentfsm.NoticeBlocked); err != nil {
-				m.opts.Logger.Warn("agents: recording a blocker notice", "agent", a.id, "err", err)
-			}
+		if e.Notice == agentfsm.NoticeBlocked || e.Notice == agentfsm.NoticeUnblocked {
+			a.tellBlockers(ctx, e)
+			break
 		}
+		m.enqueueNotice(ctx, a.id, noticeText(e))
 	case agentfsm.TellUser:
 		m.tellUser(ctx, a.id, a.userText(e))
 	case agentfsm.Record:
@@ -151,6 +148,25 @@ func (a *agent) runBooks(ctx context.Context, f agentfsm.Effect) bool {
 		return false
 	}
 	return true
+}
+
+// tellBlockers queues a blocker notice the agent's record says it hasn't
+// had, then records it: on the actor, one at a time, so a change the sync
+// offers again before the record says so is told once. A notice that
+// couldn't be queued, or recorded, is offered again by the next sync.
+func (a *agent) tellBlockers(ctx context.Context, e agentfsm.Notify) {
+	m := a.m
+	blocked := e.Notice == agentfsm.NoticeBlocked
+	rec, err := m.opts.State.Agents.Get(ctx, a.id)
+	if err != nil || rec.BlockedTold == blocked {
+		return
+	}
+	if !m.enqueueNotice(ctx, a.id, noticeText(e)) {
+		return
+	}
+	if err := m.opts.State.Agents.SetBlockedTold(ctx, a.id, blocked); err != nil {
+		m.opts.Logger.Warn("agents: recording a blocker notice", "agent", a.id, "err", err)
+	}
 }
 
 // startTimer arms the held-delivery retry, on the wait its delivery armed

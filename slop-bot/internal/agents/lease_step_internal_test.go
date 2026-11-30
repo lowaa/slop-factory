@@ -37,6 +37,7 @@ func TestALeaseAgreesWithTheMachineWhateverCameOfItsCall(t *testing.T) {
 		"a join the machine had":        {move: leaseTaken, held: true},
 		"a join the machine refused":    {move: leaseTaken, err: agentfsm.ErrNotLive, held: true},
 		"a join withdrawn":              {move: leaseTaken, err: withdrawn},
+		"a join cancelled, unqueued":    {move: leaseTaken, err: context.Canceled},
 		"a join its actor closed on":    {move: leaseTaken, err: fsmactor.ErrClosed},
 		"a join dropped at close":       {move: leaseTaken, err: fsmactor.ErrDropped},
 		"a join given up as it ran":     {move: leaseTaken, err: abandoned},

@@ -391,7 +391,11 @@ const (
 // lease expires.
 func (m *Manager) leaseInStep(ctx context.Context, r *agent, holder string, move leaseMove, err error) {
 	ctx = context.WithoutCancel(ctx)
-	never := errors.Is(err, fsmactor.ErrWithdrawn) || errors.Is(err, fsmactor.ErrClosed) || errors.Is(err, fsmactor.ErrDropped)
+	abandoned := errors.Is(err, fsmactor.ErrAbandoned)
+	// A caller's ctx done before its Call was even queued is a bare ctx
+	// error: the machine never had that one either.
+	never := !abandoned && (errors.Is(err, fsmactor.ErrWithdrawn) || errors.Is(err, fsmactor.ErrClosed) ||
+		errors.Is(err, fsmactor.ErrDropped) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded))
 	switch {
 	case never && move == leaseTaken:
 		m.handOver.release(ctx, r.id, holder)
@@ -399,7 +403,7 @@ func (m *Manager) leaseInStep(ctx context.Context, r *agent, holder string, move
 		if terr := m.handOver.take(ctx, r.id, holder); terr != nil {
 			m.opts.Logger.Warn("agents: keeping an attach whose hand-back never ran", "agent", r.id, "err", terr)
 		}
-	case errors.Is(err, fsmactor.ErrAbandoned) && move == leaseTaken:
+	case abandoned && move == leaseTaken:
 		_, _ = m.handBack(ctx, &handBackReq{id: r.id, holder: holder, why: "the attach was given up"})
 	}
 }

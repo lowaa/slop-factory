@@ -94,15 +94,12 @@ func note(o out, detail string) {
 	}
 }
 
-// tellBlockers queues the notice of the ticket's blockers going from none to
-// some or back, once: what the agent was told is the machine's, so a
-// change offered again (the feed's redelivery, a reconcile) before the
-// owner has recorded it isn't told twice. It reports whether it told.
-func tellBlockers(c *agentCtx, ev BlockersChanged, o out) bool {
-	if ev.Any == c.BlockedTold {
-		return false
-	}
-	c.BlockedTold = ev.Any
+// tellBlockers asks for the notice of the ticket's blockers going from none
+// to some or back. The owner queues it only if its record says the agent
+// wasn't told so already, and records it once it has: a change offered
+// again (the feed's redelivery, a reconcile) is told once, and one whose
+// notice couldn't be queued is offered again. It reports whether it asked.
+func tellBlockers(_ *agentCtx, ev BlockersChanged, o out) bool {
 	n := NoticeUnblocked
 	if ev.Any {
 		n = NoticeBlocked
