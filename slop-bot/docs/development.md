@@ -171,6 +171,68 @@ again. An effect or the actor never waits on the `slotScheduler` holding
 anything the `slotScheduler` waits on, and the `slotScheduler` only posts
 to agents, never calls them. `syncMu` keeps one sync at a time.
 
+## Adding a state or event
+
+The agent machine is `internal/agents/agentfsm`; read
+[the agent machine](concepts.md#the-agent-machine) first. The machine is pure
+(it decides, and asks for effects); the daemon runs the effects.
+
+| What | Where |
+| --- | --- |
+| states (`State`) and the persisted-leaf table | `states.go`; the tree itself is `states()` in `definition.go` |
+| events (`Kind`, one type per event) | `events.go` |
+| transitions, grouped in families (`activitySettle`, `lifecycleAttach`, ...) | `definition.go`, in its `transitions()` list |
+| guards (named, pure predicates on the context, event and regions) | `guards.go` |
+| actions (change the context and emit effects) | `actions.go` |
+| context | `context.go`; a new field goes in its `Clone` too |
+| effects, the machine's requests | `effects.go` |
+| running an effect, outside the package | `internal/agents/effects.go` |
+
+To add a state or event:
+
+1. **Define it.** A state gets an id and a `stateNames` entry in `states.go`,
+   and a node in `states()`; a Lifecycle or Turn state goes in the explorer's
+   `Reach` list (`exploration` in `agentfsm/explore_test.go`) so it is checked
+   to be reachable;
+   an Activity leaf that is persisted also goes in the `persisted` table, which
+   maps to a `state.AgentState` by name, never by position. An event gets a
+   `Kind`, a name in `kindNames` and a type with a `Kind()`.
+2. **Say what takes it.** Add transitions in the right family, with a name (an
+   Activity transition's name is the reason `state.db` records), a guard when
+   it depends on anything, and an `Else` or an explicit `Ignore` for the rest.
+   Put a rule on the group (`Live`, `Between`, `Overridable`) rather than
+   repeating it on each leaf. A guard is a pure function: a fact the machine
+   doesn't have (a store read) comes in on the event, or as an effect whose
+   outcome is an event, as `LoadSettleFacts` does.
+3. **Classify a new effect** in `effectClasses`, the table in
+   `internal/agents/effect_failure_internal_test.go`: `noIO`, `ownEvent` (its
+   failure comes back as its own event) or `owedWrite` (the outbox holds and
+   retries it). The test fails on an effect that is missing, and an
+   `owedWrite` needs a case that injects its failure. The effect's runner goes
+   in `internal/agents/effects.go`. A fact the owner sets when it only *posted*
+   an event breaks the rule in
+   [facts are set only from committed steps](concepts.md#facts-are-set-only-from-committed-steps).
+4. **Tell the tests.** `staticEvents` and `genEvents` in
+   `agentfsm/exhaust_test.go` list the events the explorer fires: add a new
+   one, and to the table in `names_test.go` that pairs each event with its
+   kind. `TestSettlingDecidesEveryKind` and the names test fail until every kind
+   has a transition in `Settling` and a name.
+5. **Run the explorer.** It fires every event in every configuration the agent
+   can reach, and checks the invariants, that no two guards pass together, that
+   no two regions conflict, and that every state is reached. It is opt-in
+   because it takes about a minute:
+   `SLOP_BOT_EXPLORE=1 ./test.sh -count=1 ./internal/agents/agentfsm`.
+6. **Regenerate the diagram:** `go generate ./internal/agents/agentfsm` (or
+   `go test -run TestGolden -update ./internal/agents/agentfsm`). It rewrites
+   `testdata/agent.mmd` (the Mermaid diagram), `testdata/agent.txt` (every
+   transition in words) and the directory's `.gitattributes`, which marks them
+   generated. Read the diff: it is the change to the machine. `TestGolden` fails
+   on a stale one, so CI catches a forgotten run.
+
+Add a table test beside the transition for what it does, and run it against
+broken code to watch it fail, as for any test. A new state also changes what
+[concepts](concepts.md) says: update its tables.
+
 ## Test patterns
 
 **Hand-written fakes, real stores.** Behaviour the database decides runs
