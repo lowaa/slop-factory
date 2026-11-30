@@ -17,6 +17,7 @@ import (
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentfsm"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentstore"
+	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 )
 
@@ -156,6 +157,47 @@ func TestAWriteRefusedForGoodIsntOwed(t *testing.T) {
 	a.onActor(t, func(ctx context.Context, w *agentWork) { a.owe(ctx, w, op) })
 	assert.False(t, a.owesNow(t))
 	assert.Equal(t, int32(1), tries.Load())
+}
+
+// heldRetain is a transcript store whose Retain waits, once entered, for
+// the test.
+type heldRetain struct {
+	entered, release chan struct{}
+}
+
+func (h *heldRetain) Retain(context.Context, *state.Agent) error {
+	close(h.entered)
+	<-h.release
+	return nil
+}
+
+// An agent that ends as the daemon stops has its end said, and its actor
+// closes, though the drain's close keeps the actor from taking its records
+// up: they are flushed as it goes, not waited for on an actor that no
+// longer runs anything.
+func TestAnEndMeetingTheDrainsCloseIsSaidAndFlushed(t *testing.T) {
+	t.Parallel()
+	a, _ := runningAgent(t)
+	held := &heldRetain{entered: make(chan struct{}), release: make(chan struct{})}
+	a.m.opts.Transcripts = held
+	a.m.opts.Harnesses = noHarnesses{}
+	a.post(agentfsm.End{When: a.now(), Forced: true, Reason: agentfsm.EndCancelled})
+	<-held.entered // the end is saying so
+
+	a.actor.Stop() // the drain's close: from here the actor runs nothing more
+	closed := make(chan error, 1)
+	go func() { closed <- a.actor.Close(context.Background()) }()
+	close(held.release)
+	require.NoError(t, <-closed)
+	a.flush(context.Background())
+
+	evs, err := a.m.opts.State.Events.ReadAfter(context.Background(), 0, 100)
+	require.NoError(t, err)
+	finished := false
+	for _, e := range evs {
+		finished = finished || string(e.Type) == string(api.EventFinished)
+	}
+	assert.True(t, finished, "the end's record, flushed")
 }
 
 // What is owed as the daemon stops is tried once more, in order: the first

@@ -641,17 +641,17 @@ func (a *agent) ending(w *agentWork) {
 	resuming := a.status.Load().Resuming
 	said := make(chan struct{})
 	// The records are owed on the actor, behind what is owed already, so
-	// none lands before one it follows. Handed, not written here: a close
-	// that won't run the Later still flushes them.
+	// none lands before one it follows. Handed, not written here, and said
+	// once handed: the actor takes them up (this Later, or the end's last),
+	// or, closed before it could, flushes them. Waiting on the Later would
+	// wait for ever on an actor a drain closes meanwhile.
 	tell := func(ctx context.Context) {
+		defer close(said)
 		m.retain(ctx, a.id)
 		for _, op := range a.endOps(end.records) {
 			a.hand(op)
 		}
-		w.Later(0, func(ctx context.Context, _ fsmView, _ *agentfsm.Ctx, w *agentWork) {
-			a.takeHanded(ctx, w)
-			close(said)
-		})
+		w.Later(0, func(ctx context.Context, _ fsmView, _ *agentfsm.Ctx, w *agentWork) { a.takeHanded(ctx, w) })
 	}
 	if resuming {
 		w.AfterScope(agentfsm.Live, func(ctx context.Context) (agentfsm.Event, bool) { tell(ctx); return nil, false })
