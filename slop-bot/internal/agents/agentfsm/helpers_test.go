@@ -63,7 +63,11 @@ func (r *harnessRun) hook(_ context.Context, c *fsm.Commit[State, Event, *agentC
 	from, _ := r.def.LeafIn(c.From, Activity)
 	to, _ := r.def.LeafIn(c.To, Activity)
 	mv, _ := MoveOf(r.def, c)
-	r.steps = append(r.steps, step{names: c.Transitions, from: from, to: to, move: mv})
+	names := make([]string, len(c.Taken))
+	for i, tk := range c.Taken {
+		names[i] = tk.Name
+	}
+	r.steps = append(r.steps, step{names: names, from: from, to: to, move: mv})
 	return nil
 }
 

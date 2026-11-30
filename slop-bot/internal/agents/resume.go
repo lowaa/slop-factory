@@ -163,7 +163,7 @@ func (a *agent) resumeAndWait(ctx context.Context, ev agentfsm.Event) (*agentSta
 	st, err := a.await(wait, func(st *agentStatus) bool { return !st.Resuming || st.Ended })
 	// And until the event that settled it is done: its delivery, which
 	// takes the slot this start holds, comes after the status.
-	a.settled(wait)
+	a.handled(wait)
 	if err == nil && st.Ended {
 		a.awaitEnd(ctx)
 	}
