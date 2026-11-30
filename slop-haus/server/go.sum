@@ -133,6 +133,8 @@ github.com/lowaa/slop-factory/artifact-store v0.0.0-20261118121736-c1a6832892a8 
 github.com/lowaa/slop-factory/artifact-store v0.0.0-20261118121736-c1a6832892a8/go.mod h1:j0yRyc+jaC8sOmTI4q+yFJWX9JRInE/sHDbb1fT7V7E=
 github.com/lowaa/slop-factory/slop-review/report v0.0.0-20261129120323-587a02223a0a h1:vp8hUOiZFmQGJ62GxdTCxIQn2ajnBnpt5RbOvOF9aho=
 github.com/lowaa/slop-factory/slop-review/report v0.0.0-20261129120323-587a02223a0a/go.mod h1:mRBUAvYoDKRk+bWo/W+0rNvj8IirFKzH6vjXCctMvtU=
+github.com/lowaa/slop-factory/slop-review/report v0.0.0-20261129214105-104616cbc9d9 h1:qT2rU52bHm5Ays66bAjoTk79rSfarMjtFT/qov+f7yE=
+github.com/lowaa/slop-factory/slop-review/report v0.0.0-20261129214105-104616cbc9d9/go.mod h1:VkRGU29cOoz/IMCQ/HhcI8opiESsVri3ecyIDFUeoOQ=
 github.com/lufia/plan9stats v0.0.0-20260330125221-c963978e514e h1:Q6MvJtQK/iRcRtzAscm/zF23XxJlbECiGPyRicsX+Ak=
 github.com/lufia/plan9stats v0.0.0-20260330125221-c963978e514e/go.mod h1:autxFIvghDt3jPTLoqZ9OZ7s9qTGNAWmYCjVFWPX/zg=
 github.com/magiconair/properties v1.18.12 h1:sT9zQpvTB3B4gzrX0tmZNTEaGyg8Zw55MFYRE32Mr9I=
