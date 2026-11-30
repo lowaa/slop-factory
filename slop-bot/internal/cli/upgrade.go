@@ -293,7 +293,7 @@ func (r *upgradeRun) awaitDaemon(ctx context.Context, version string) (*api.Heal
 	every := retryEvery
 	var last error
 	for {
-		h, err := control.Call(ctx, c, api.HealthRoute, nil)
+		h, err := r.healthWithin(ctx, c, deadline.Sub(clk.Now()))
 		switch {
 		case err == nil && h.Version == version:
 			return h, nil
@@ -308,10 +308,22 @@ func (r *upgradeRun) awaitDaemon(ctx context.Context, version string) (*api.Heal
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
-		case <-clk.After(every):
+		case <-clk.After(min(every, deadline.Sub(clk.Now()))):
 		}
 		every = min(2*every, retryMax)
 	}
+}
+
+// minHealthCall is the least a health call is given, however little of
+// the wait is left: enough for a daemon that is up to answer.
+const minHealthCall = time.Second
+
+// healthWithin asks for health, bounded by what is left of the wait rather
+// than the client's own 30 seconds, so a stalled daemon can't stretch it.
+func (r *upgradeRun) healthWithin(ctx context.Context, c *control.Client, left time.Duration) (*api.Health, error) {
+	ctx, cancel := context.WithTimeout(ctx, max(left, minHealthCall))
+	defer cancel()
+	return control.Call(ctx, c, api.HealthRoute, nil)
 }
 
 // newUpgrader builds the Builder over the real git and go; tests adjust its
