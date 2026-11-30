@@ -297,7 +297,7 @@ var (
 	})
 
 	joinedQuit = doOn("joined session gone", func(c *agentCtx, ev HarnessExited, o out) {
-		c.SessionGone = true
+		c.SessionGone, c.JoinedGen = true, 0
 		o.Emit(Record{Type: api.EventJoinedExit, Exit: ev.Code})
 	})
 
@@ -609,8 +609,12 @@ var (
 	resumeHandBack = doOn("resume the conversation", func(c *agentCtx, ev HandBack, o out) {
 		c.HandBackWhy = ev.Why
 		deferCall(c, o, &c.Pending.HandBack, ev.Call)
-		if convUp(c) {
+		c.JoinedGen = 0
+		if gen, up := c.Gens.Gen(GenConv); up {
 			o.Emit(Requeue{})
+			if c.Joined && !c.SessionGone {
+				c.JoinedGen = gen
+			}
 		}
 		releaseLease(c, o, leaseOf(ev))
 		c.Resuming = true

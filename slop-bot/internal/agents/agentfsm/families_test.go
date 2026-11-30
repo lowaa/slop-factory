@@ -364,6 +364,50 @@ func TestAStaleExitIsDropped(t *testing.T) {
 	assert.Equal(t, Working, r.leaf())
 }
 
+// A person quitting the harness in a session they joined ends their tmux
+// client, and so the hand-back, as the session goes: the hand-back can
+// reach the machine ahead of the harness's exit, and resume. The exit, of
+// the conversation the resume replaces, is still the joined session's, and
+// recorded as such. Any later one of that conversation is stale.
+func TestAJoinedExitOvertakenByItsHandBackIsStillRecorded(t *testing.T) {
+	t.Parallel()
+	r := joined(t)
+	quit := r.conv()
+	r.fire(HandBack{When: now(), Call: 4, Holder: "h", SessionGone: true})
+	require.True(t, r.m.Context().Resuming)
+	r.names()
+
+	effects := r.fire(HarnessExited{Conv: quit, Code: 3})
+	assert.Equal(t, []string{"joined exit"}, r.names())
+	assert.Equal(t, []Effect{Record{Type: api.EventJoinedExit, Exit: 3}}, effects)
+	assert.Equal(t, Attached, r.leaf())
+	assert.True(t, r.m.Context().Resuming, "the resume goes on")
+
+	assert.Empty(t, r.fire(HarnessExited{Conv: quit, Code: 3}), "recorded once")
+}
+
+// Only the joined session's own exit is: one from an earlier conversation
+// is stale, as is any exit while a hand-over's resume is under way.
+func TestAStaleExitDuringAHandBacksResumeIsDropped(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		setup func(t testing.TB) *harnessRun
+		gen   func(r *harnessRun) int
+	}{
+		"older than the joined session's": {setup: joined, gen: func(r *harnessRun) int { return r.gen(GenConv) - 1 }},
+		"a hand-over's":                   {setup: handedOverRun, gen: func(r *harnessRun) int { return r.gen(GenConv) }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := c.setup(t)
+			gen := c.gen(r)
+			r.fire(HandBack{When: now(), Call: 4, Holder: r.m.Context().Holder, SessionGone: true})
+			require.True(t, r.m.Context().Resuming)
+			assert.Empty(t, r.fire(HarnessExited{Conv: Conv{When: now(), Gen: gen}, Code: 3}))
+		})
+	}
+}
+
 func TestAHandOverAttach(t *testing.T) {
 	t.Parallel()
 	r := working(t)

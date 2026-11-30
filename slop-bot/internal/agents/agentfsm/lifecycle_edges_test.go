@@ -6,6 +6,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 )
 
@@ -106,15 +107,17 @@ func TestADeliveryNotTriedAgainGivesBackACarriedSlot(t *testing.T) {
 }
 
 // A hand-back that replaces a joined session before its exit is seen
-// queues again what the session held: the exit, now stale, won't. Only an
-// accepted hand-back lets the lease go.
+// queues again what the session held: its exit, when it comes, is recorded
+// as the joined session's and queues nothing again. Only an accepted
+// hand-back lets the lease go.
 func TestAHandBackReplacingASessionRequeues(t *testing.T) {
 	t.Parallel()
 	r := joined(t)
+	old := r.gen(GenConv)
 	effects := r.fire(HandBack{When: now(), Call: 4, Holder: "h", SessionGone: true})
 	assert.Contains(t, effects, Effect(Requeue{}))
 	assert.Contains(t, effects, Effect(ReleaseLease{Holder: "h"}))
-	assert.Empty(t, r.fire(HarnessExited{Conv: Conv{When: now(), Gen: r.gen(GenConv) - 1}}), "the old exit is stale")
+	assert.Equal(t, []Effect{Record{Type: api.EventJoinedExit}}, r.fire(HarnessExited{Conv: Conv{When: now(), Gen: old}}), "the old exit records the joined session's exit, and requeues nothing again")
 
 	r = handedOverRun(t)
 	r.fire(DrainBegun{When: now()})

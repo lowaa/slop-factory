@@ -105,6 +105,10 @@ type agentCtx struct {
 	// SessionGone is a joined session the person quit: the hand-back
 	// resumes the conversation instead of rejoining it.
 	SessionGone bool
+	// JoinedGen is the joined conversation a hand-back's resume replaces
+	// before its exit was seen: that exit, when it comes, is still the
+	// joined session's.
+	JoinedGen int
 	// Adopted is a TUI session taken back after a daemon restart: a person
 	// may be in it, so it is never parked.
 	Adopted bool
