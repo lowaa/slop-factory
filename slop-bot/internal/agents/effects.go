@@ -599,20 +599,36 @@ func (a *agent) endWork() *ending {
 	return a.end
 }
 
-// endOps are what an end's records write, and giveUp, for an agent given
-// up on, parks its ticket.
-func (a *agent) endOps(records []agentfsm.Record) (ops []*owed, giveUp *owed) {
+// endOps are what an end's records write, in order: each record, and the
+// ticket of an agent given up on parked after its record.
+func (a *agent) endOps(records []agentfsm.Record) []*owed {
 	m := a.m
+	var ops []*owed
 	for _, r := range records {
 		ops = append(ops, a.recordOp(r))
 		if r.Type == api.EventReleased {
 			why := r.Why
-			giveUp = &owed{what: "parking the ticket of an agent given up on", do: func(ctx context.Context) error {
+			ops = append(ops, &owed{what: "parking the ticket of an agent given up on", do: func(ctx context.Context) error {
 				return m.afterGiveUp(ctx, a.id, a.ticket, why)
-			}}
+			}})
 		}
 	}
-	return ops, giveUp
+	return ops
+}
+
+// writeEnd writes an end's records, and the ticket park of an agent given
+// up on, in order, on one of the agent's goroutines: once one fails, it and
+// those after it are handed to the outbox.
+func (a *agent) writeEnd(ctx context.Context, end []agentfsm.Record) {
+	ops := a.endOps(end)
+	for i, op := range ops {
+		if !a.pay(ctx, op) {
+			for _, op := range ops[i:] {
+				a.hand(op)
+			}
+			return
+		}
+	}
 }
 
 // ending runs an ended agent's end, once its scoped work (a worktree sync)
@@ -649,18 +665,7 @@ func (a *agent) ending(w *agentWork) {
 	tell := func(ctx context.Context) {
 		defer close(said)
 		m.retain(ctx, a.id)
-		records, giveUp := a.endOps(end.records)
-		if giveUp != nil {
-			records = append(records, giveUp)
-		}
-		for i, op := range records {
-			if !a.pay(ctx, op) {
-				for _, op := range records[i:] {
-					a.hand(op)
-				}
-				break
-			}
-		}
+		a.writeEnd(ctx, end.records)
 		w.Later(0, func(ctx context.Context, _ fsmView, _ *agentfsm.Ctx, w *agentWork) { a.takeHanded(ctx, w) })
 	}
 	if resuming {
