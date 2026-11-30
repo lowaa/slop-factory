@@ -16,7 +16,63 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentfsm"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
+
+// A hand-back waiting for the conversation to catch up hasn't let the
+// lease go yet: a wait that stalls, or is given up, leaves the attach as
+// it was.
+func TestAHandBackCatchesUpBeforeItLetsTheLeaseGo(t *testing.T) {
+	t.Parallel()
+	m := bareManager(t, 4)
+	m.opts.Logger = slog.New(slog.DiscardHandler)
+	m.opts.Clock = clock.NewFake(t0Park)
+	m.opts.State = openState(t, m.opts.Clock)
+	m.opts.Tickets = noTickets{}
+	m.wire()
+	ctx := context.Background()
+	_, err := m.opts.State.Agents.Create(ctx, &state.NewAgent{
+		ID: "a1", Ticket: "T-1", Harness: "claude-code", Driver: "rpc", Pool: state.PoolNormal,
+		State: state.StateAttached, Reason: "test", TokenHash: strings.Repeat("0", 64),
+	})
+	require.NoError(t, err)
+	require.NoError(t, m.handOver.take(ctx, "a1", "cli"))
+	// Restored attached by another holder: once the lease is let go, its
+	// machine refuses the hand-back, and nothing else runs.
+	a, err := m.newAgent(&agentArgs{
+		id: "a1", ticket: "T-1", harness: "claude-code", pool: state.PoolNormal,
+		recorded: agentfsm.Persisted{State: state.StateAttached}, leaves: []agentfsm.State{agentfsm.Attached},
+		with: func(c *agentfsm.Ctx) { c.Holder, c.Lease = "other", true },
+	})
+	require.NoError(t, err)
+	m.slots.keep(a, true)
+	a.run()
+	t.Cleanup(func() { _ = a.actor.Close(ctx) })
+
+	waiting := make(chan struct{})
+	a.catchingUp = func() { close(waiting) }
+	a.pumpMu.Lock() // the pump has an event under way
+	done := make(chan error, 1)
+	go func() {
+		_, err := m.HandBack(ctx, "a1", "cli", "the person quit the TUI")
+		done <- err
+	}()
+	<-waiting
+
+	got, err := m.opts.State.Agents.Get(ctx, "a1")
+	require.NoError(t, err)
+	assert.NotNil(t, got.Lease, "still held while it waits")
+
+	a.pumpMu.Unlock()
+	require.ErrorIs(t, <-done, ErrNotAttached)
+}
+
+// noTickets is a ticketing system none of whose tickets can be read.
+type noTickets struct{ tickets.TicketingSystem }
+
+func (noTickets) Get(context.Context, ident.TicketID) (*tickets.Ticket, error) {
+	return nil, tickets.ErrNotFound
+}
 
 // An attach's lease and the agent's attached state agree in state.db
 // whatever came of the Call the lease went with: a join that took it, or a

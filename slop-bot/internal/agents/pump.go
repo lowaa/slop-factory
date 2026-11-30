@@ -64,6 +64,9 @@ func (a *agent) pump(w *agentWork, s *session, gen int) {
 // so what the caller posts next comes after it: a hand-back just after a
 // turn has started must find the agent in that turn.
 func (a *agent) caughtUp() {
+	if a.catchingUp != nil {
+		a.catchingUp()
+	}
 	a.pumpMu.Lock()
 	defer a.pumpMu.Unlock()
 }

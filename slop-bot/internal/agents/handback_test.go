@@ -155,6 +155,25 @@ func TestAHandBackWhoseReleaseFailsResumesNothing(t *testing.T) {
 	assert.NotNil(t, got.Lease, "still the holder's to hand back")
 }
 
+// A restart that finds a hand-back interrupted (attached, its lease let go)
+// resumes the agent even if recording that fails: it is never left with no
+// machine and its ticket taken.
+func TestARestartResumesAnInterruptedHandBackItCantRecord(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "")
+	s, a := f.working("t")
+	f.attached(s, a, &agents.AttachRequest{})
+	f.restartWith(func() {
+		require.NoError(t, f.state.Agents.ReleaseLease(f.ctx(), a.ID, holder))
+		f.failOn("BEFORE UPDATE OF state ON agents")
+	})
+
+	resumed := f.session()
+	assert.True(t, resumed.Resumed, "resumed by id, not left stranded")
+	assert.Equal(t, s.ID, resumed.ID)
+	f.dropFailure()
+}
+
 // A hand-back has delivered what was held by the time it returns: a person
 // who detaches and goes straight on (ends the turn, attaches again) can't
 // overtake it.
