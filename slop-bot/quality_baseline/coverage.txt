@@ -48,7 +48,7 @@
 ./internal/paths/pathstest 100.0
 ./internal/platform 100.0
 ./internal/scriptedmodel 94.5
-./internal/service 86.5
+./internal/service 87.2
 ./internal/service/servicetest 100.0
 ./internal/setup 86.1
 ./internal/shellwords 100.0
@@ -63,6 +63,8 @@
 ./internal/ticketsvc 95.8
 ./internal/transcript 92.5
 ./internal/transcript/store 85.3
+./internal/upgrade 88.0
+./internal/upgrade/upgradetest 100.0
 ./internal/version 100.0
 ./internal/worktree 87.6
 total 92.1
