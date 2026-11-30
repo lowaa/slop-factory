@@ -13074,9 +13074,7 @@
           "claude",
           "pi",
           "codex",
-          "review",
-          "slop-review",
-          "self-review"
+          "review"
         ],
         "type": "string"
       },
