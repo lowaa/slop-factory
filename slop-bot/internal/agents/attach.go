@@ -337,8 +337,14 @@ func (m *Manager) handBack(ctx context.Context, req *handBackReq) (HandBackOutco
 	refining := r.refining(ctx)
 	// Durable: with the lease let go of, the machine must have the
 	// hand-back even if its caller goes, or the agent stays attached with
-	// no lease to hand back by.
-	out, err := fsmactor.CallAs[agentfsm.HandBackOutcome](ctx, r.actor, func(id agentfsm.CallID) agentfsm.Event {
+	// no lease to hand back by. And waited for: its resume is a start,
+	// bounded and cancelled by Stop as one is, which a caller (the lease
+	// sweep, which Stop waits for) holds until it settles.
+	callCtx := ctx
+	if released {
+		callCtx = context.WithoutCancel(ctx)
+	}
+	out, err := fsmactor.CallAs[agentfsm.HandBackOutcome](callCtx, r.actor, func(id agentfsm.CallID) agentfsm.Event {
 		return agentfsm.HandBack{When: r.now(), Call: id, Holder: req.holder, Why: req.why, SessionGone: gone, Refining: refining}
 	}, fsmactor.Durable())
 	r.settled(ctx)
