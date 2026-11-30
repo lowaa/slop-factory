@@ -17,6 +17,17 @@ func TestAJoinRecordsAttachingThenAttached(t *testing.T) {
 	assert.Equal(t, []Record{{Type: api.EventAttaching}, {Type: api.EventAttached}}, records)
 }
 
+// A join that's to come now interrupts the turn the person joins: they
+// take it from where it stopped.
+func TestAJoinNowInterruptsTheTurn(t *testing.T) {
+	t.Parallel()
+	r := working(t)
+	effects := r.fire(Attach{When: now(), Call: 5, Holder: "cli", Now: true, Plan: PlanJoin, LeaseTaken: true})
+	assert.Contains(t, effects, Effect(Interrupt{}))
+	assert.Equal(t, Attached, r.leaf())
+	assert.False(t, handOverCurrent.Fn(r.m.Context(), Attach{}, r.m), "only a hand-over's outcome is one")
+}
+
 // A session that doesn't outlive the daemon, or can't be joined, isn't.
 func TestAJoinNeedsTheCapabilities(t *testing.T) {
 	t.Parallel()

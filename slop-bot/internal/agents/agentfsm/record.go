@@ -2,6 +2,7 @@ package agentfsm
 
 import (
 	"strings"
+	"time"
 
 	"github.com/lowaa/go-fsm"
 
@@ -75,8 +76,61 @@ func MoveOf(def *Definition, c *Commit) (mv *Move, ok bool) {
 			details = append(details, n.Text)
 		}
 	}
-	if mv.Reason != "" && len(details) > 0 {
+	switch {
+	case mv.Reason == "" || len(details) == 0:
+	case notedOnly[mv.Reason]:
+		mv.Reason = strings.Join(details, ", ")
+	default:
 		mv.Reason += ": " + strings.Join(details, ", ")
 	}
 	return mv, true
+}
+
+// notedOnly are the Activity transitions whose notes say it all: an end's
+// reason ("the ticket is done") is the record's, as `slop-bot watch` shows
+// it.
+var notedOnly = map[string]bool{nameEnded: true}
+
+// Status is what the owner publishes of the machine after each event, so
+// the scheduler and the API read it without queuing behind the actor. It is
+// one event old at most: whatever acts on it, the machine checks again.
+type Status struct {
+	// State is the Activity leaf as state.db records it, and Since when the
+	// agent entered it.
+	State state.AgentState
+	Since time.Time
+	// Active is an agent that holds a slot; Parkable one that may be
+	// stopped to free a process (the guards of the same names).
+	Active, Parkable bool
+	HoldsSlot        bool
+	// Turning is a turn under way; ConvUp a conversation running, or being
+	// resumed (Resuming).
+	Turning, ConvUp, Resuming bool
+	// The Lifecycle region: an attach, a finish, a park, a drain or an end
+	// under way, or a park done.
+	Attaching, Finishing, Parking, Parked, Draining, Ending bool
+	// Attached is the Activity leaf; Held a person having the
+	// conversation, or being given it.
+	Attached, Held bool
+	// Ended is an agent in Released or Done: its machine moves no more.
+	Ended bool
+	// Holder is who is attaching or attached.
+	Holder string
+}
+
+// StatusOf is the machine's status as v and c have it.
+func StatusOf(v fsm.View[State], c *Ctx) Status {
+	st := Status{
+		Since: c.Since, Active: active(c, v), Parkable: parkable(c, v), HoldsSlot: c.HoldsSlot,
+		Turning: v.Is(Turning), ConvUp: convUp(c), Resuming: c.Resuming,
+		Attaching: v.Is(Attaching), Finishing: v.Is(Finishing), Parking: v.Is(Parking), Parked: v.Is(Parked),
+		Draining: v.Is(Draining), Ending: v.Is(Ending),
+		Attached: v.Is(Attached), Held: heldBy(c, v), Ended: v.Is(Ended), Holder: c.Holder,
+	}
+	for _, s := range v.Configuration() {
+		if a, ok := ToAgentState(s); ok {
+			st.State = a
+		}
+	}
+	return st
 }

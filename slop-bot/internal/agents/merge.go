@@ -87,7 +87,7 @@ func (m *Manager) revokeMerge(ctx context.Context, ticket ident.TicketID) {
 // endedTicket lets go of what this machine holds for t, a ticket that has
 // ended, by whoever and whether or not an agent is running for it (a
 // ticket marked done by hand, or cancelled while its agent is dead, ends no
-// runner): its merge go-ahead, so a reopen needs a new one, and its claim,
+// agent): its merge go-ahead, so a reopen needs a new one, and its claim,
 // so the user's other machines may take it up if it is reopened. It fails
 // when it couldn't, for sync to try again.
 func (m *Manager) endedTicket(ctx context.Context, t *tickets.Ticket) error {

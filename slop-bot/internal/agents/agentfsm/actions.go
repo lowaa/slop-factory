@@ -2,6 +2,7 @@ package agentfsm
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strconv"
 
@@ -91,6 +92,20 @@ func note(o out, detail string) {
 	if detail != "" {
 		o.Note(detail)
 	}
+}
+
+// tellBlockers asks for the notice of the ticket's blockers going from none
+// to some or back. The owner queues it only if its record says the agent
+// wasn't told so already, and records it once it has: a change offered
+// again (the feed's redelivery, a reconcile) is told once, and one whose
+// notice couldn't be queued is offered again. It reports whether it asked.
+func tellBlockers(_ *agentCtx, ev BlockersChanged, o out) bool {
+	n := NoticeUnblocked
+	if ev.Any {
+		n = NoticeBlocked
+	}
+	o.Emit(Notify{Notice: n, Detail: ev.Notice})
+	return true
 }
 
 // emitRecover asks the owner's recovery for a Resume or a GiveUp, which it
@@ -194,7 +209,15 @@ var (
 	leaveSettle = do("drop the settle", func(c *agentCtx, _ Event, _ out) { c.Gens.Disarm(GenSettle) })
 	noteWaiting = do("note a message", func(c *agentCtx, _ Event, _ out) { c.Waiting = true })
 	slotTaken   = do("slot taken", func(c *agentCtx, _ Event, _ out) { c.HoldsSlot = false })
-	convGone    = do("conversation gone", func(c *agentCtx, _ Event, o out) {
+	// A carried slot given back is free for the queue: the scheduler looks
+	// again, as nothing else that frees it would.
+	slotGivenBack = do("slot given back", func(c *agentCtx, _ Event, o out) {
+		if c.HoldsSlot {
+			c.HoldsSlot = false
+			o.Emit(KickScheduler{})
+		}
+	})
+	convGone = do("conversation gone", func(c *agentCtx, _ Event, o out) {
 		c.Gens.Disarm(GenConv)
 		c.Waiting, c.HoldsSlot = false, false
 		o.Emit(Requeue{})
@@ -273,9 +296,9 @@ var (
 		emitRecover(c, o)
 	})
 
-	joinedQuit = do("joined session gone", func(c *agentCtx, _ Event, o out) {
+	joinedQuit = doOn("joined session gone", func(c *agentCtx, ev HarnessExited, o out) {
 		c.SessionGone = true
-		record(o, api.EventJoinedExit)
+		o.Emit(Record{Type: api.EventJoinedExit, Exit: ev.Code})
 	})
 
 	endCleanup = do("clean up", func(c *agentCtx, ev Event, o out) {
@@ -304,10 +327,12 @@ var (
 		c.Resuming = false
 		// The new conversation's session is its own: a person may be in it
 		// only if it was taken back as it ran, and nobody joined it yet.
+		adopted := false
 		if e, ok := ev.(Resumed); ok {
+			adopted = e.Adopted
 			c.Adopted, c.Joined, c.SessionGone = e.Adopted, false, false
 		}
-		record(o, api.EventResumed)
+		o.Emit(Record{Type: api.EventResumed, Adopted: adopted})
 		emitDeliver(c, o)
 	})
 
@@ -332,7 +357,7 @@ var (
 		note(o, ev.Err)
 		o.Emit(TellUser{Note: UserResumeFailed, Detail: ev.Err})
 		emitRecover(c, o)
-		answer(c, o, &c.Pending.HandBack, nil, ErrResumeFailed)
+		answer(c, o, &c.Pending.HandBack, nil, fmt.Errorf("%w: %s", ErrResumeFailed, ev.Err))
 	})
 
 	// letGo lets go of a conversation that came up as the daemon stops, or
@@ -347,10 +372,12 @@ var (
 		o.Emit(Shutdown{})
 	})
 
-	resumeEnded = do("drop the resume", func(c *agentCtx, _ Event, o out) {
+	// stopLanded stops a conversation whose resume landed once the agent
+	// had ended.
+	stopLanded = do("stop it", func(c *agentCtx, _ Event, o out) {
 		c.Gens.Disarm(GenConv)
 		c.Resuming = false
-		answer(c, o, &c.Pending.HandBack, OutcomeEnded, nil)
+		o.Emit(StopConv{Force: true})
 	})
 
 	dropConv = do("drop the conversation", func(c *agentCtx, _ Event, _ out) { c.Gens.Disarm(GenConv); c.Resuming = false })
@@ -400,32 +427,60 @@ var (
 		o.Raise(hb)
 	})
 
-	blockers = doOn("tell the agent", func(_ *agentCtx, ev BlockersChanged, o out) {
-		n := NoticeUnblocked
-		if ev.Any {
-			n = NoticeBlocked
+	blockers = doOn("tell the agent", func(c *agentCtx, ev BlockersChanged, o out) {
+		if tellBlockers(c, ev, o) {
+			o.Raise(Tell{When: ev.When})
 		}
-		o.Emit(Notify{Notice: n})
+	})
+
+	syncRepos  = do("make worktrees", func(c *agentCtx, _ Event, o out) { o.Emit(SyncWorktrees{Gen: c.Gens.Arm(GenRepos)}) })
+	reposAgain = do("sync again after", func(c *agentCtx, _ Event, _ out) { c.ReposAgain = true })
+	// A hand-over that comes in after the end took a lease nobody will
+	// hand back: let go of, as the end let go of the attach's.
+	staleHandOver = doOn("let its lease go", func(_ *agentCtx, ev HandOverReady, o out) {
+		if ev.Holder != "" {
+			o.Emit(ReleaseLease{Holder: ev.Holder})
+		}
+	})
+	reposSynced = doOn("tell the agent", func(c *agentCtx, ev WorktreesSynced, o out) {
+		c.Gens.Disarm(GenRepos)
+		if c.ReposAgain {
+			// Repos added during it are the next sync's, which starts now:
+			// this one's notice stays current.
+			c.ReposAgain = false
+			o.Emit(SyncWorktrees{Gen: c.Gens.Arm(GenRepos)})
+		}
+		if ev.Notice == "" {
+			return // nothing was added
+		}
+		o.Emit(Notify{Notice: NoticeRepos, Detail: ev.Notice})
 		o.Raise(Tell{When: ev.When})
 	})
 
-	syncRepos   = do("make worktrees", func(c *agentCtx, _ Event, o out) { o.Emit(SyncWorktrees{Gen: c.Gens.Arm(GenRepos)}) })
-	reposSynced = do("tell the agent", func(c *agentCtx, ev Event, o out) {
-		c.Gens.Disarm(GenRepos)
-		o.Emit(Notify{Notice: NoticeRepos})
-		o.Raise(Tell{When: When{At: ev.at()}})
-	})
+	// A dead agent's blockers are told of with its resume: the notice waits
+	// in its inbox.
+	blockersQueued = doOn("queue the notice", func(c *agentCtx, ev BlockersChanged, o out) { tellBlockers(c, ev, o) })
 
 	redeliver     = do("redeliver", func(c *agentCtx, _ Event, o out) { c.Gens.Disarm(GenRedeliver); emitDeliver(c, o) })
 	dropRedeliver = do("drop the redelivery", func(c *agentCtx, _ Event, _ out) { c.Gens.Disarm(GenRedeliver) })
 
 	heldInSession = doOn("retry later", func(c *agentCtx, ev DeliveryHeld, o out) {
-		if ev.Unsubmitted || c.armed(GenRedeliver) {
+		if ev.Unsubmitted {
+			// Not tried again: no turn spends a slot a hand-back carried.
+			c.HoldsSlot = false
+			return
+		}
+		if c.armed(GenRedeliver) {
 			return
 		}
 		o.Emit(StartTimer{Name: TimerRedeliver, After: c.Policy.HeldRetry, Gen: c.Gens.Arm(GenRedeliver)})
 	})
-	unsubmitted = emit("tell the user it didn't take a message", TellUser{Note: UserUnsubmitted})
+	unsubmitted = doOn("tell the user it didn't take a message", func(c *agentCtx, ev DeliveryUnsubmitted, o out) {
+		// Stalled until someone looks: no turn spends a carried slot.
+		c.HoldsSlot = false
+		note(o, ev.Err)
+		o.Emit(TellUser{Note: UserUnsubmitted, Detail: ev.Err})
+	})
 )
 
 // The attach's actions.

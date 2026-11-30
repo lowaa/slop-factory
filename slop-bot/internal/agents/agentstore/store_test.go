@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -59,6 +60,12 @@ type fixture struct {
 // into that leaf, or started from Spawned when recorded is starting.
 func newFixture(t *testing.T, recorded state.AgentState, with func(c *agentfsm.Ctx)) *fixture {
 	t.Helper()
+	return newFixtureWith(t, recorded, with, nil)
+}
+
+// newFixtureWith is newFixture with opts set on the store's options.
+func newFixtureWith(t *testing.T, recorded state.AgentState, with func(c *agentfsm.Ctx), opts func(o *agentstore.Options, st *state.State)) *fixture {
+	t.Helper()
 	db := sqlitextest.Open(t, state.Migrations())
 	st := state.New(db, clock.NewFake(t0))
 	ctx := context.Background()
@@ -75,10 +82,14 @@ func newFixture(t *testing.T, recorded state.AgentState, with func(c *agentfsm.C
 	f := &fixture{t: t, db: db, state: st, timers: &timers{}, logs: &logs{}, ran: make(chan error, 1)}
 	def, err := agentfsm.NewDefinition()
 	require.NoError(t, err)
-	f.store, err = agentstore.New(&agentstore.Options{
+	o := &agentstore.Options{
 		Agents: st.Agents, Definition: def, Logger: slog.New(slog.NewTextHandler(f.logs, nil)),
 		Recorded: agentfsm.Persisted{State: recorded}, Backoff: testBackoff,
-	})
+	}
+	if opts != nil {
+		opts(o, st)
+	}
+	f.store, err = agentstore.New(o)
 	require.NoError(t, err)
 
 	c := &agentfsm.Ctx{ID: agentID, Ticket: ticketID, Policy: agentfsm.Policy{Nudges: 3}}
@@ -353,6 +364,109 @@ func TestAFailedRecordIsWrittenAgainWithoutAnotherMove(t *testing.T) {
 	assert.Empty(t, f.timers.waits(), "written: nothing more to try")
 }
 
+// The log says a move exactly when state.db makes it: each agent.state
+// event goes in the transaction that moves the row, and its history row
+// with it. A write that fails takes its event with it, for the rewrite; a
+// step that leaves the row's state as it was, a move back or the context
+// alone, logs nothing, as the log never said the agent left.
+func TestAnEventIsLoggedExactlyWhenTheRecordMoves(t *testing.T) {
+	t.Parallel()
+	idle := func(c *agentfsm.Ctx) { c.Gens.Arm(agentfsm.GenConv) }
+	type step func(f *fixture)
+	turn := func(f *fixture) { f.fire(agentfsm.TurnStarted{Conv: f.conv()}) }
+	settle := func(asks bool) step {
+		return func(f *fixture) {
+			f.fire(agentfsm.TurnEnded{Conv: f.conv(), Outcome: harness.TurnCompleted})
+			f.fire(agentfsm.SettleFacts{When: now(), Gen: f.settleGen(), OpenAsks: asks})
+		}
+	}
+	declare := func(f *fixture) { f.fire(agentfsm.Declare{When: now(), Decl: agentfsm.DeclMerge, Summary: "PR 4"}) }
+	for name, c := range map[string]struct {
+		recorded state.AgentState
+		with     func(c *agentfsm.Ctx)
+		// failing are the steps taken while state.db refuses the writes;
+		// then the rewrite, if one is scheduled, and after the steps.
+		failing, after []step
+		state          state.AgentState
+		decl           agentfsm.Declared
+		events         []api.StatePayload
+	}{
+		"a move": {
+			recorded: state.StateIdle, with: idle, after: []step{turn},
+			state: state.StateWorking, events: []api.StatePayload{{From: "idle", To: "working", Reason: "turn started"}},
+		},
+		"the context alone": {
+			recorded: state.StateIdle, with: idle, after: []step{declare},
+			state: state.StateIdle, decl: agentfsm.DeclMerge,
+		},
+		"a failed move, written again": {
+			recorded: state.StateStarting, failing: []step{turn},
+			state: state.StateWorking, events: []api.StatePayload{{From: "starting", To: "working", Reason: "turn started"}},
+		},
+		"failed moves in a row, the last written": {
+			recorded: state.StateStarting, failing: []step{turn, settle(true)},
+			state: state.StateWaitingUser, events: []api.StatePayload{{From: "starting", To: "waiting_user", Reason: "asked the user"}},
+		},
+		"a failed move, then back to the record": {
+			recorded: state.StateIdle, with: idle, failing: []step{turn, settle(false)},
+			state: state.StateIdle,
+		},
+		"a failed move, back with new context": {
+			recorded: state.StateIdle, with: idle, failing: []step{turn, settle(false), declare},
+			state: state.StateIdle, decl: agentfsm.DeclMerge,
+		},
+		"a failed context change, written again": {
+			recorded: state.StateIdle, with: idle, failing: []step{declare},
+			state: state.StateIdle, decl: agentfsm.DeclMerge,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var cleaned atomic.Int32
+			f := newFixtureWith(t, c.recorded, c.with, func(o *agentstore.Options, _ *state.State) {
+				o.OnClean = func() { cleaned.Add(1) }
+			})
+			before := len(f.history())
+			if len(c.failing) > 0 {
+				heal := f.failWrites()
+				for _, s := range c.failing {
+					s(f)
+				}
+				assert.Empty(t, f.stateEvents(), "nothing logged while state.db has none of it")
+				heal()
+				if len(f.timers.waits()) > 0 {
+					f.rewrite()
+					assert.Equal(t, int32(1), cleaned.Load(), "told the record is clean")
+				}
+			}
+			for _, s := range c.after {
+				s(f)
+			}
+
+			rec := f.record()
+			assert.Equal(t, c.state, rec.State)
+			assert.Equal(t, string(c.decl), rec.Declared)
+			assert.Equal(t, c.events, f.stateEvents())
+			var moves []api.StatePayload
+			for _, h := range f.history()[before:] {
+				moves = append(moves, api.StatePayload{From: string(h.From), To: string(h.To), Reason: h.Reason})
+			}
+			assert.Equal(t, c.events, moves, "an event for each history row, and only those")
+			assert.Empty(t, f.timers.waits(), "nothing left to write")
+		})
+	}
+}
+
+// settleGen is the generation of the turn's end being settled.
+func (f *fixture) settleGen() int {
+	f.t.Helper()
+	gen := 0
+	require.NoError(f.t, f.actor.Inspect(context.Background(), func(_ fsm.View[agentfsm.State], c *agentfsm.Ctx) {
+		gen, _ = c.Gens.Gen(agentfsm.GenSettle)
+	}))
+	return gen
+}
+
 // The rewrite backs off, doubling to its cap, while state.db refuses it,
 // and starts from the beginning after a write gets through.
 func TestTheRewriteBacksOff(t *testing.T) {
@@ -476,7 +590,7 @@ func TestAFailedFinalRecordIsWrittenAgain(t *testing.T) {
 	rec := f.record()
 	assert.Equal(t, state.StateDone, rec.State)
 	assert.NotNil(t, rec.EndedAt)
-	assert.Equal(t, []api.StatePayload{{From: "idle", To: "done", Reason: "ended: " + agentfsm.EndCancelled}}, f.stateEvents())
+	assert.Equal(t, []api.StatePayload{{From: "idle", To: "done", Reason: agentfsm.EndCancelled}}, f.stateEvents())
 }
 
 // A give-up is recorded as one, so the ticket's work isn't taken for a

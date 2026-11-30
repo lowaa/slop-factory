@@ -75,13 +75,13 @@ func (m *Manager) loadLimits(ctx context.Context) error {
 
 // reportLimit records a harness's report of a window, and has the scheduler
 // look again: a lower figure may release a hold.
-func (m *Manager) reportLimit(ctx context.Context, r *runner, l *harness.Limit) {
-	hl := state.HarnessLimit{Harness: r.harness, Window: l.Window, UsedPercent: l.UsedPercent, ResetsAt: l.ResetsAt, ReportedAt: m.opts.Clock.Now()}
+func (m *Manager) reportLimit(ctx context.Context, name string, l *harness.Limit) {
+	hl := state.HarnessLimit{Harness: name, Window: l.Window, UsedPercent: l.UsedPercent, ResetsAt: l.ResetsAt, ReportedAt: m.opts.Clock.Now()}
 	m.limits.mu.Lock()
 	m.limits.latest[limitKey{hl.Harness, hl.Window}] = hl
 	m.limits.mu.Unlock()
 	if err := m.opts.State.Settings.SetHarnessLimit(ctx, &hl); err != nil {
-		m.opts.Logger.Warn("agents: recording a harness limit", "harness", r.harness, "err", err)
+		m.opts.Logger.Warn("agents: recording a harness limit", "harness", name, "err", err)
 	}
 	m.Kick()
 }

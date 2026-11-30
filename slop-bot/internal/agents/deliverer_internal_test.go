@@ -39,18 +39,18 @@ type fakeSlots struct {
 	dequeued      []ident.AgentID
 }
 
-func (f *fakeSlots) takeSlot(r *runner) (took, carried bool) {
-	f.taken = append(f.taken, r.id)
+func (f *fakeSlots) takeSlot(a *agent) (took, carried bool) {
+	f.taken = append(f.taken, a.id)
 	return f.took, f.carried
 }
 
 func (f *fakeSlots) dequeue(id ident.AgentID) { f.dequeued = append(f.dequeued, id) }
 
-// delivering is a deliverer over storedRunner's state.db, with r's
-// conversation conv, slots and the events it records.
+// delivering is a deliverer over storedAgent's state.db, with its
+// session's conversation conv, slots and the events it records.
 type delivering struct {
 	d      *deliverer
-	r      *runner
+	r      *agent
 	conv   *sendConv
 	slots  *fakeSlots
 	events []string
@@ -58,9 +58,9 @@ type delivering struct {
 
 func newDelivering(t *testing.T, sendErr error) *delivering {
 	t.Helper()
-	r := storedRunner(t)
+	r := storedAgent(t)
 	x := &delivering{r: r, conv: &sendConv{err: sendErr}, slots: &fakeSlots{took: true}}
-	r.conv = x.conv
+	r.setSession(&session{conv: x.conv, exited: make(chan struct{})})
 	x.d = r.m.deliver
 	x.d.slots = x.slots
 	x.d.event = func(_ context.Context, typ string, _ ident.AgentID, _ ident.TicketID, _ any) {
@@ -79,10 +79,8 @@ func (x *delivering) queue(t *testing.T, kind state.MessageKind, body string) {
 
 func (x *delivering) pending(t *testing.T) []state.Message {
 	t.Helper()
-	msgs, ok := x.d.pending(context.Background(), x.r)
-	if !ok {
-		return nil
-	}
+	msgs, err := x.d.pending(context.Background(), x.r)
+	require.NoError(t, err)
 	return msgs
 }
 
@@ -113,11 +111,10 @@ func TestADeliveryReportsWhatCameOfIt(t *testing.T) {
 			x := newDelivering(t, tc.err)
 			x.queue(t, state.KindTell, "hello")
 
-			out := x.d.deliver(context.Background(), x.r, x.pending(t))
+			out := x.d.deliver(context.Background(), x.r, x.r.session(), x.pending(t))
 
 			assert.Equal(t, tc.kind, out.kind)
 			assert.Equal(t, tc.unsubmitted, out.unsubmitted)
-			assert.Equal(t, tc.kind != deliverySent, out.claimed, "a slot for a turn that didn't start is the caller's to give back")
 			if tc.err != nil {
 				assert.ErrorIs(t, out.err, tc.err)
 			}
@@ -141,26 +138,11 @@ func TestADeliveryWithNoFreeSlotWaitsForOne(t *testing.T) {
 	x.slots.took = false
 	x.queue(t, state.KindTell, "hello")
 
-	out := x.d.deliver(context.Background(), x.r, x.pending(t))
+	out := x.d.deliver(context.Background(), x.r, x.r.session(), x.pending(t))
 
 	assert.Equal(t, deliveryWaiting, out.kind)
-	assert.False(t, out.claimed, "no slot was taken")
 	assert.Empty(t, x.conv.sent)
 	assert.Len(t, x.pending(t), 1)
-}
-
-// A slot the agent brought from a hand-back is said so, for the caller to
-// keep it for a held delivery's retry.
-func TestAHeldDeliverySaysItsSlotWasCarried(t *testing.T) {
-	t.Parallel()
-	x := newDelivering(t, harness.ErrAttached)
-	x.slots.carried = true
-	x.queue(t, state.KindTell, "hello")
-
-	out := x.d.deliver(context.Background(), x.r, x.pending(t))
-
-	assert.True(t, out.claimed)
-	assert.True(t, out.carried)
 }
 
 // A steer goes into the running turn: it takes no slot, and is recorded as
@@ -171,7 +153,7 @@ func TestASteerTakesNoSlot(t *testing.T) {
 	x.queue(t, state.KindTell, "hello")
 	msgs := x.pending(t)
 
-	out := x.d.steer(context.Background(), x.r, msgs)
+	out := x.d.steer(context.Background(), x.r, x.r.session(), msgs)
 
 	assert.Equal(t, deliverySent, out.kind)
 	assert.False(t, out.turn)
@@ -201,11 +183,11 @@ func TestADeliveryEndsARunOfNudgesUnlessItWasOne(t *testing.T) {
 			require.NoError(t, err)
 			x.queue(t, tc.kind, "carry on")
 
-			x.d.deliver(context.Background(), x.r, x.pending(t))
+			x.d.deliver(context.Background(), x.r, x.r.session(), x.pending(t))
 
-			a, err := agents.Get(context.Background(), x.r.id)
+			rec, err := agents.Get(context.Background(), x.r.id)
 			require.NoError(t, err)
-			assert.Equal(t, tc.want, a.Nudges)
+			assert.Equal(t, tc.want, rec.Nudges)
 		})
 	}
 }
@@ -217,14 +199,15 @@ func TestNothingPendingGivesUpTheQueuePlace(t *testing.T) {
 	t.Parallel()
 	x := newDelivering(t, nil)
 
-	_, ok := x.d.pending(context.Background(), x.r)
-	assert.False(t, ok)
+	msgs, err := x.d.pending(context.Background(), x.r)
+	require.NoError(t, err)
+	assert.Empty(t, msgs)
 	assert.Equal(t, []ident.AgentID{x.r.id}, x.slots.dequeued)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	_, ok = x.d.pending(ctx, x.r)
-	assert.False(t, ok)
+	_, err = x.d.pending(ctx, x.r)
+	assert.Error(t, err)
 	assert.Len(t, x.slots.dequeued, 1, "a failed read keeps it")
 }
 
@@ -234,7 +217,7 @@ func TestAKickOffIsSentOnTheStartsSlot(t *testing.T) {
 	t.Parallel()
 	x := newDelivering(t, nil)
 
-	out := x.d.kickOff(context.Background(), x.r, "your ticket")
+	out := x.d.kickOff(context.Background(), x.r, x.r.session(), "your ticket")
 
 	assert.Equal(t, deliverySent, out.kind)
 	assert.True(t, out.turn)

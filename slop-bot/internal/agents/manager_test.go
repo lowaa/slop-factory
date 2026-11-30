@@ -1169,14 +1169,44 @@ func boundedCleanup(t *testing.T, what string, fn func()) {
 
 // logBuffer is the manager's log, for a test to read what it warned of.
 type logBuffer struct {
-	mu  sync.Mutex
-	buf bytes.Buffer
+	mu      sync.Mutex
+	buf     bytes.Buffer
+	waiters []logWaiter
+}
+
+type logWaiter struct {
+	text string
+	seen chan struct{}
 }
 
 func (l *logBuffer) Write(p []byte) (int, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return l.buf.Write(p)
+	n, err := l.buf.Write(p)
+	l.tell()
+	return n, err
+}
+
+// seen is closed once the log holds text.
+func (l *logBuffer) seen(text string) <-chan struct{} {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	w := logWaiter{text: text, seen: make(chan struct{})}
+	l.waiters = append(l.waiters, w)
+	l.tell()
+	return w.seen
+}
+
+func (l *logBuffer) tell() {
+	left := l.waiters[:0]
+	for _, w := range l.waiters {
+		if strings.Contains(l.buf.String(), w.text) {
+			close(w.seen)
+			continue
+		}
+		left = append(left, w)
+	}
+	l.waiters = left
 }
 
 func (l *logBuffer) String() string {

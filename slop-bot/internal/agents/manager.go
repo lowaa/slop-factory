@@ -123,7 +123,7 @@ const DefaultStartTimeout = 2 * time.Minute
 // agents that were running and starts scheduling; Stop drains them.
 type Manager struct {
 	opts *Options
-	// states records the runners' state moves: opts.State's, but its own
+	// states records the agents' state moves: opts.State's, but its own
 	// seam, so a test can hold a move's record and see what waits for it.
 	states agentStates
 	// queue keeps the slot queue: opts.State's, its own seam so a test can
@@ -138,7 +138,7 @@ type Manager struct {
 	sweep    *sweeper
 	verbs    *agentVerbs
 
-	// slots owns the pool: runners, slot queue, parked agents, starts in
+	// slots owns the pool: agents, slot queue, parked agents, starts in
 	// flight, streams and the drain's phase (pool.go).
 	slots *slotScheduler
 	// startBusy, set by tests, runs when a start on the caller's goroutine
@@ -159,13 +159,10 @@ type Manager struct {
 	// holding the stop.
 	base       context.Context
 	cancelBase context.CancelFunc
-	// starts are the goroutines starting or resuming agents; ends, those
-	// stopping and cleaning up finished ones. Stop waits for both. Each Add
-	// happens before Stop waits: starts on the slotScheduler while not
-	// draining, ends from the scheduler, a start or a runner, which Stop
-	// waits out first.
+	// starts are the goroutines starting or resuming agents, which Stop
+	// waits for. Each Add happens before Stop waits: on the slotScheduler,
+	// while not draining.
 	starts sync.WaitGroup
-	ends   sync.WaitGroup
 
 	kick chan struct{}
 	stop chan struct{}
@@ -270,7 +267,7 @@ func (m *Manager) Start(ctx context.Context) (err error) {
 // Stop waits for the first, within its own ctx, and returns its result.
 func (m *Manager) Stop(ctx context.Context) error {
 	// Draining from here, so a turn that ends starts nothing new; adopt
-	// marks the runners that starts in flight bring.
+	// tells the agents that starts in flight bring.
 	if !m.slots.beginDrain() {
 		// Not nil while the first still drains: the daemon would close the
 		// databases under it.
@@ -283,7 +280,7 @@ func (m *Manager) Stop(ctx context.Context) error {
 	if m.stopErr == nil {
 		// Everything has gone (the daemon goes on without waiting for
 		// Exited), so the pool with it: a tell through the socket, which
-		// outlives the agents, then finds no runner and writes nothing to a
+		// outlives the agents, then finds no agent and writes nothing to a
 		// state.db being closed.
 		m.slots.close()
 	}
@@ -312,23 +309,21 @@ func (m *Manager) drain(ctx context.Context) error {
 	if werr := waitGroup(grace, &m.starts); werr != nil {
 		late = append(late, fmt.Errorf("agents: starts still in flight: %w", werr))
 	}
-	// Only now is the set of runners final: a start that was in flight has
-	// adopted its runner, or given up, and the fence keeps one still going
-	// past the grace from adopting one after this look.
-	runners := m.slots.fence()
-	go m.watchExit(runners)
-	// Each shutdown is bounded (by ctx, then ForceStopGrace), so this is.
-	errs := make([]error, len(runners))
+	// Only now is the set of agents final: a start that was in flight has
+	// adopted its agent, or given up, and the fence keeps one still going
+	// past the grace from adopting one after this look. An agent that
+	// ended and is still being cleaned up is among them, and is waited for
+	// before the daemon closes the databases under it.
+	agents := m.slots.fence()
+	go m.watchExit(agents) // #nosec G118 -- it outlives Stop by design: Exited says when everything has gone
+	// Each shutdown is bounded (by ctx, then ForceStopGrace, then grace),
+	// so this is.
+	errs := make([]error, len(agents))
 	var wg sync.WaitGroup
-	for i, r := range runners {
-		wg.Go(func() { errs[i] = r.shutdown(ctx) })
+	for i, a := range agents {
+		wg.Go(func() { errs[i] = a.shutdown(ctx, grace) })
 	}
 	wg.Wait()
-	// An agent that finished during the drain is cleaned up before the
-	// daemon closes the databases under it.
-	if werr := waitGroup(grace, &m.ends); werr != nil {
-		late = append(late, fmt.Errorf("agents: ended agents still being cleaned up: %w", werr))
-	}
 	if err == nil {
 		// The deadline passed as the agents stopped: some were forced.
 		err = ctx.Err()
@@ -337,22 +332,25 @@ func (m *Manager) drain(ctx context.Context) error {
 }
 
 // Exited is closed once everything Stop stopped has really gone: the
-// scheduler, the sweeper, every start, runner and cleanup. Stop gives up on
+// scheduler, the sweeper, every start, and every agent's actor and what it
+// started. Stop gives up on
 // them at its deadline and grace, and says so; the daemon waits on this
 // (lifecycle.Exiter) before closing the stores they write to.
 func (m *Manager) Exited() <-chan struct{} { return m.exited }
 
-// watchExit closes exited once the drain's runners and everything else it
+// watchExit closes exited once the drain's agents and everything else it
 // waited on have gone, however long after Stop that is. Starts are waited
-// for before runners: the fence keeps a late one from adding one.
-func (m *Manager) watchExit(runners []*runner) {
+// for before agents: the fence keeps a late one from adding one. An agent
+// whose close timed out has the record it couldn't write tried once more
+// once it is done.
+func (m *Manager) watchExit(agents []*agent) {
 	<-m.done
 	<-m.swept
 	m.starts.Wait()
-	for _, r := range runners {
-		<-r.exited
+	for _, a := range agents {
+		<-a.actor.Done()
+		a.flush(context.Background())
 	}
-	m.ends.Wait()
 	// The slotScheduler last, and before Exited says so: a tell after the
 	// drain can still reach it (the socket outlives the agents) and write
 	// the slot queue, and the daemon closes state.db once Exited closes.
@@ -406,9 +404,6 @@ func (m *Manager) settled(ticket ident.TicketID) {
 	m.Kick()
 }
 
-// goRecover recovers r, whose harness died (see slotScheduler.goRecover).
-func (m *Manager) goRecover(r *runner) { m.slots.goRecover(r) }
-
 func (m *Manager) isStarting(ticket ident.TicketID) bool { return m.slots.isStarting(ticket) }
 
 func waitCtx(ctx context.Context, done <-chan struct{}) error {
@@ -443,7 +438,11 @@ func (m *Manager) Kick() {
 	}
 }
 
-func (m *Manager) runner(id ident.AgentID) (*runner, bool) { return m.slots.runner(id) }
+// runner is the live agent id (see slotScheduler.runner).
+func (m *Manager) runner(id ident.AgentID) (*agent, bool) { return m.slots.runner(id) }
+
+// agentOf is agent id while its machine runs, whatever it is doing.
+func (m *Manager) agentOf(id ident.AgentID) (*agent, bool) { return m.slots.agentOf(id) }
 
 // forget drops a gone agent, which mustn't hold its pool's queue.
 func (m *Manager) forget(id ident.AgentID) {
@@ -453,6 +452,13 @@ func (m *Manager) forget(id ident.AgentID) {
 
 // event records something for `slop-bot events` and the tests that follow it.
 func (m *Manager) event(ctx context.Context, typ string, agent ident.AgentID, ticket ident.TicketID, payload any) {
+	if err := m.appendEvent(ctx, typ, agent, ticket, payload); err != nil {
+		m.opts.Logger.Warn("agents: recording an event", "type", typ, "err", err)
+	}
+}
+
+// appendEvent is event, giving back a failure.
+func (m *Manager) appendEvent(ctx context.Context, typ string, agent ident.AgentID, ticket ident.TicketID, payload any) error {
 	var raw json.RawMessage
 	if payload != nil {
 		b, err := json.Marshal(payload)
@@ -460,9 +466,8 @@ func (m *Manager) event(ctx context.Context, typ string, agent ident.AgentID, ti
 			raw = b
 		}
 	}
-	if _, err := m.opts.State.Events.Append(ctx, &state.NewEvent{Type: state.EventType(typ), Agent: agent, Ticket: ticket, Payload: raw}); err != nil {
-		m.opts.Logger.Warn("agents: recording an event", "type", typ, "err", err)
-	}
+	_, err := m.opts.State.Events.Append(ctx, &state.NewEvent{Type: state.EventType(typ), Agent: agent, Ticket: ticket, Payload: raw})
+	return err
 }
 
 // retain keeps an ended agent's transcript, because the harness prunes its
@@ -491,14 +496,23 @@ func (m *Manager) TellUser(ctx context.Context, body string) { m.tellUser(ctx, "
 
 // tellUser puts a system message in the user's inbox.
 func (m *Manager) tellUser(ctx context.Context, from ident.AgentID, body string) {
+	if err := m.queueUserNote(ctx, from, body); err != nil {
+		m.opts.Logger.Warn("agents: telling the user", "err", err)
+	}
+}
+
+// queueUserNote is tellUser, giving back a failure to queue the message:
+// one not queued isn't logged as told.
+func (m *Manager) queueUserNote(ctx context.Context, from ident.AgentID, body string) error {
 	sender := state.UserParty
 	if from != "" {
 		sender = state.AgentParty(from)
 	}
 	if _, err := m.opts.State.Messages.Enqueue(ctx, &state.NewMessage{From: sender, To: state.UserParty, Kind: state.KindSystem, Body: body}); err != nil {
-		m.opts.Logger.Warn("agents: telling the user", "err", err)
+		return err
 	}
 	m.event(ctx, EventUserTold, from, "", &api.UserToldPayload{Body: body})
+	return nil
 }
 
 // newAgentID is t<ticket>-<64 random bits>: unique across every machine

@@ -3,6 +3,7 @@ package agents_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
+	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentstore"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
@@ -93,17 +95,66 @@ func TestAMidTurnMessageWaitsForTheTurnsEndWhenTheDriverCantSteer(t *testing.T) 
 	assert.Contains(t, got.Text, "main is red")
 }
 
-func TestAStateThatCantBeRecordedIsWarnedOfAndStillAnnounced(t *testing.T) {
+// A nudge that can't be counted is warned of and not sent: an uncounted
+// nudge would never stall the agent.
+func TestANudgeThatCantBeCountedIsWarnedOfAndNotSent(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "")
 	s, tk, _ := f.startedAgent("t", nil)
+	f.failOn("BEFORE UPDATE OF nudge_count ON agents")
+
+	f.turn(s, nil)
+	f.await(agents.EventState, toState(state.StateIdle))
+	// The agent takes this after its turn's end, and the nudge with it.
+	a := f.agentFor(tk.ID)
+	f.tell(a.ID, "carry on")
+	assert.Contains(t, f.user(s).Text, "carry on")
+
+	evs, err := f.state.Events.ReadAfter(f.ctx(), 0, 1000)
+	require.NoError(t, err)
+	for i := range evs {
+		assert.NotEqual(t, agents.EventNudged, string(evs[i].Type), "no nudge went")
+	}
+	assert.Contains(t, f.logs.String(), "counting a nudge")
+	assert.Zero(t, f.agentFor(tk.ID).Nudges)
+}
+
+// A state that can't be recorded is warned of, and the agent's life goes
+// on; the log says the move only once state.db has it, when the record is
+// written again, so the two never disagree.
+func TestAStateThatCantBeRecordedIsWarnedOfAndLoggedOnceWritten(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "")
+	s, tk, _ := f.startedAgent("t", nil)
+	a := f.agentFor(tk.ID)
 	f.failOn("BEFORE UPDATE OF state ON agents")
 
 	f.do(s, fake.Command{Cmd: fake.CmdTurnStart})
-	f.await(agents.EventState, toState(state.StateRefining))
-
-	assert.Contains(t, f.logs.String(), "recording a state")
+	<-f.logs.seen("recording a state")
+	// Taken after the move, and its rewrite armed.
+	f.tell(a.ID, "carry on")
 	assert.Equal(t, state.StateStarting, f.agentFor(tk.ID).State, "the record kept the last state it could write")
+	assert.Zero(t, f.refinings(a.ID), "not logged while state.db hasn't it")
+
+	f.dropFailure()
+	f.clock.Advance(agentstore.DefaultBackoff.First)
+	f.await(agents.EventState, toState(state.StateRefining))
+	assert.Equal(t, state.StateRefining, f.agentFor(tk.ID).State)
+	assert.Equal(t, 1, f.refinings(a.ID))
+}
+
+// refinings counts the agent's logged moves to refining.
+func (f *fixture) refinings(id ident.AgentID) int {
+	f.t.Helper()
+	evs, err := f.state.Events.ReadAfter(f.ctx(), 0, 1000)
+	require.NoError(f.t, err)
+	n := 0
+	for i := range evs {
+		if evs[i].Agent == id && string(evs[i].Type) == agents.EventState && strings.Contains(string(evs[i].Payload), `"to":"refining"`) {
+			n++
+		}
+	}
+	return n
 }
 
 func TestABlockerNoticeThatCantBeRecordedIsWarnedOf(t *testing.T) {
@@ -236,6 +287,29 @@ func TestAnAgentThatCantBeResumedIsGivenUpOnUnlessTheDaemonIsStopping(t *testing
 	})
 }
 
+// An agent given up on whose ticket is under way (not waiting to be
+// started) leaves the ticket as it is: the user is told it has no agent,
+// and how to start one.
+func TestAnAgentGivenUpOnAnInProgressTicketTellsTheUser(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "")
+	f.hooks.set(func(h *harnessHooks) {
+		h.start = func(context.Context, *harness.Workspace, *harness.ConversationRef) error {
+			return errors.New("no such harness")
+		}
+	})
+	tk := f.noAgentTicket()
+	f.setStatus(tk.ID, tickets.StatusOpen)
+	f.setStatus(tk.ID, tickets.StatusInProgress)
+	a := f.deadAgent(tk)
+
+	f.mgr.Recover(f.ctx(), a.ID)
+
+	told := f.await(agents.EventUserTold, func(e *state.Event) bool { return strings.Contains(string(e.Payload), "was released") })
+	assert.Contains(t, string(told.Payload), "--status open")
+	assert.Equal(t, tickets.StatusInProgress, f.ticket(tk.ID).Status, "left under way, not parked")
+}
+
 func TestARecoveryThatCantBeCountedIsWarnedOfAndNotTried(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "")
@@ -308,7 +382,10 @@ func TestAdvanceToGivesBackWhyATicketCantBeWalked(t *testing.T) {
 
 // The lease sweep gives up on an agent whose lease it can't release, rather
 // than handing back one it doesn't hold.
-func TestASweepThatCantReleaseALeaseLeavesTheAttach(t *testing.T) {
+// A sweep's hand-back is the machine's: the lease is let go of by the step
+// that takes it, and one that can't be written is owed, tried again until
+// it lands, rather than holding the hand-back up.
+func TestASweepWhoseLeaseCantBeReleasedHandsBackAndOwesTheRelease(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "agents: {attach_lease: 30s}\n")
 	s, a := f.working("t")
@@ -318,12 +395,13 @@ func TestASweepThatCantReleaseALeaseLeavesTheAttach(t *testing.T) {
 
 	f.mgr.SweepLeases(f.ctx())
 
+	resumed := f.session()
+	assert.True(t, resumed.Resumed, "handed back, and resumed")
+	<-f.logs.seen("releasing an attach lease; tried again later")
 	got, err := f.state.Agents.Get(f.ctx(), a.ID)
 	require.NoError(t, err)
-	assert.Equal(t, state.ModeAttached, got.Mode)
-	assert.Equal(t, state.StateAttached, got.State, "not handed back, resumed or crashed")
-	assert.NotNil(t, got.Lease)
-	assert.NotContains(t, f.logs.String(), "handing back an expired attach")
+	assert.NotNil(t, got.Lease, "held while its release can't be written")
+	f.dropFailure()
 }
 
 // A message is claimed before it is sent: one whose claim can't be written

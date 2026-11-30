@@ -199,7 +199,12 @@ func moveHook(def *Definition) fsm.CommitFunc[State, Event, *agentCtx] {
 			}
 		}
 		want := names[0]
-		if len(details) > 0 {
+		switch {
+		case len(details) == 0:
+		// An end's notes are its whole reason ("the ticket is done").
+		case want == nameEnded:
+			want = strings.Join(details, ", ")
+		default:
 			want += ": " + strings.Join(details, ", ")
 		}
 		if mv.Reason != want {
@@ -239,10 +244,9 @@ var invariants = []check{
 	{"an ended agent runs nothing", func(in fsm.View[State], c *agentCtx) error {
 		switch {
 		case !in.Is(Ended):
-		case convUp(c):
+		// A resume that was under way as it ended is stopped as it lands.
+		case convUp(c) && !c.Resuming:
 			return errors.New("a conversation armed")
-		case c.Resuming:
-			return errors.New("a resume outstanding")
 		case in.Is(Parked) || in.Is(Parking):
 			return errors.New("still parked")
 		case in.Is(Finishing):
@@ -313,7 +317,7 @@ type observer struct {
 // outcomes are the effects' outcomes a held agent's Activity mustn't move
 // on: a delivery's, a retry's, the repos sync's, and a settle.
 var outcomes = map[Kind]bool{
-	KindDelivered: true, KindDeliveryWaiting: true, KindDeliveryHeld: true, KindDeliveryUnsubmitted: true,
+	KindDelivered: true, KindDeliveryWaiting: true, KindDeliveryHeld: true, KindDeliveryUnsubmitted: true, KindDeliveryFailed: true,
 	KindRedeliverDue: true, KindWorktreesSynced: true, KindSettle: true,
 }
 

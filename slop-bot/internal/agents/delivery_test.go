@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
+	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentstore"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
@@ -61,6 +62,32 @@ func withReason(to state.AgentState, why string) func(*state.Event) bool {
 
 func (f *fixture) unassigned(title string) *tickets.Ticket {
 	return f.file(title, func(nt *tickets.NewTicket) { nt.Assignee = "" })
+}
+
+// A blocker added while the agent's harness is dead, and before its
+// recovery has it running, is told of once it is: its feed event is lost,
+// so the resume's own sync is all that sees it.
+func TestABlockerAddedWhileTheAgentIsRecoveredIsToldOfOnceItRuns(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "")
+	blocker := f.unassigned("blocker")
+	s, tk, _ := f.openAndStarted("t")
+	entered, release, _ := f.blockResumes()
+	f.do(s, fake.Command{Cmd: fake.CmdExit, Code: 3})
+	<-entered
+	f.racing.lose(tk.ID)
+	_, err := f.tickets.AddBlocker(context.Background(), ident.UserPrincipal(), tk.ID, blocker.ID)
+	require.NoError(t, err)
+	close(release)
+
+	resumed := f.session()
+	got := f.user(resumed)
+	for !strings.Contains(got.Text, "now blocked") {
+		// What was waiting goes first; the notice is the next message.
+		f.do(resumed, fake.Command{Cmd: fake.CmdTurnStart})
+		got = f.user(resumed)
+	}
+	assert.Contains(t, got.Text, "Your ticket is now blocked by "+string(blocker.ID))
 }
 
 func TestABlockerAddedMidWorkIsANoticeAndItsRemovalWakesTheAgent(t *testing.T) {
@@ -261,6 +288,29 @@ func TestMessagesQueuedBeforeARestartAreDeliveredAfterIt(t *testing.T) {
 	assert.Contains(t, f.user(resumed).Text, "go ahead")
 }
 
+// The notice of a new repo's worktree that can't be queued is tried again
+// until it is, and delivered: the worktree is recorded, so no later sync
+// would say where it is.
+func TestARepoNoticeThatCantBeQueuedIsDeliveredOnceItIs(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "")
+	s, tk, agent := f.startedAgent("t", func(nt *tickets.NewTicket) { nt.Repos = nil })
+	f.do(s, fake.Command{Cmd: fake.CmdTurnStart})
+	f.failOn("BEFORE INSERT ON messages WHEN NEW.kind = 'system'")
+	repos := []string{"app"}
+	_, err := f.tickets.Update(context.Background(), ident.UserPrincipal(), tk.ID, &tickets.TicketChange{Repos: &repos})
+	require.NoError(t, err)
+	<-f.logs.seen("queueing a notice; tried again later")
+	require.Len(t, f.agentFor(tk.ID).Worktrees, 1, "recorded: the sync is over")
+	// Taken after the failure, and its retry armed.
+	f.tell(agent.Agent, "carry on")
+	assert.Contains(t, f.user(s).Text, "carry on")
+
+	f.dropFailure()
+	f.clock.Advance(agentstore.DefaultBackoff.First)
+	assert.Contains(t, f.user(s).Text, "also touches these repos")
+}
+
 func TestARepoAddedToALiveTicketGetsAWorktree(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "")
@@ -287,6 +337,33 @@ func TestARepoAddedToALiveTicketGetsAWorktree(t *testing.T) {
 	f.do(s, fake.Command{Cmd: fake.CmdTurnEnd})
 	require.NoError(t, f.mgr.Stop(f.ctx()), "the pass over the change has finished")
 	assert.Equal(t, wts, f.agentFor(tk.ID).Worktrees, "one record for the repo, as before")
+}
+
+// A repo added while a person has the agent's conversation (nothing of
+// slop-bot's runs it to make the worktree for) gets its worktree when the
+// agent is handed back, told of with the hand-back.
+func TestARepoAddedDuringAnAttachGetsAWorktreeAtTheHandBack(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "")
+	s, tk, _ := f.startedAgent("t", func(nt *tickets.NewTicket) { nt.Repos = nil })
+	f.do(s, fake.Command{Cmd: fake.CmdTurnStart})
+	f.attached(s, f.agentFor(tk.ID), &agents.AttachRequest{})
+	// Its feed event is lost: the one sync below is all that sees the repo.
+	f.racing.lose(tk.ID)
+	repos := []string{"app"}
+	_, err := f.tickets.Update(context.Background(), ident.UserPrincipal(), tk.ID, &tickets.TicketChange{Repos: &repos})
+	require.NoError(t, err)
+	require.NoError(t, f.mgr.Sync(f.ctx(), tk.ID))
+
+	out, err := f.mgr.HandBack(f.ctx(), f.agentFor(tk.ID).ID, holder, "the person quit the TUI")
+	require.NoError(t, err)
+	require.Equal(t, agents.Resumed, out)
+	resumed := f.session()
+	assert.Contains(t, f.user(resumed).Text, "A person worked with you directly")
+	// Into the turn the hand-back started, or as the next.
+	f.do(resumed, fake.Command{Cmd: fake.CmdTurnStart})
+	assert.Contains(t, f.user(resumed).Text, "also touches these repos")
+	assert.Len(t, f.agentFor(tk.ID).Worktrees, 1)
 }
 
 // A steer sent into a turn being interrupted can be lost with it (pi, and

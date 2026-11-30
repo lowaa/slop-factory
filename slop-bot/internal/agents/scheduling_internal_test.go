@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/go-server-kit/clock"
+	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentfsm"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
@@ -35,8 +36,18 @@ func bareManager(t *testing.T, maxLive int) *Manager {
 // idleConv is a conversation that exists, which is all parking asks of it.
 type idleConv struct{ harness.Conversation }
 
-func idleRunner(id ident.AgentID, since time.Time) *runner {
-	return &runner{id: id, ticket: ident.TicketID("t-" + string(id)), conv: idleConv{}, st: state.StateIdle, since: since}
+func idleAgent(id ident.AgentID, since time.Time) *agent {
+	a := &agent{id: id, ticket: ident.TicketID("t-" + string(id)), pool: state.PoolNormal}
+	a.status.Store(&agentfsm.Status{State: state.StateIdle, Since: since, Parkable: true, ConvUp: true})
+	a.setSession(&session{conv: idleConv{}, exited: make(chan struct{})})
+	return a
+}
+
+// track puts agents among the pool's live ones, as an adopted agent is.
+func track(p *pool, agents ...*agent) {
+	for _, a := range agents {
+		p.agents[a.id], p.live[a.id] = a, a
+	}
 }
 
 func TestOnlyPreparingAndOpenTicketsWantAnAgent(t *testing.T) {
@@ -90,15 +101,15 @@ func TestTheSchedulerDrainsAndDedupesTheFeed(t *testing.T) {
 	assert.Len(t, busy, 1, "one pass drains at most feedDrainMax")
 }
 
-func TestAStartForATicketThatAlreadyHasItsRunnerTakesNoSecondPlace(t *testing.T) {
+func TestAStartForATicketThatAlreadyHasItsAgentTakesNoSecondPlace(t *testing.T) {
 	t.Parallel()
 	m := bareManager(t, 2)
-	r := idleRunner("a", time.Time{})
-	r.st = state.StateWorking // not parkable: a miscount would find no room
+	r := idleAgent("a", time.Time{})
+	r.status.Store(&agentfsm.Status{State: state.StateWorking, Active: true, ConvUp: true}) // not parkable: a miscount would find no room
 	var ok, has, hasOther bool
-	var victim *runner
+	var victim *agent
 	m.slots.do(func(p *pool) {
-		p.runners[r.id] = r
+		track(p, r)
 		p.holdStart(r.ticket, state.PoolNormal)
 
 		ok, victim = p.room("")
@@ -116,17 +127,38 @@ func TestAnIdleTieGoesToTheLowerAgentId(t *testing.T) {
 	m := bareManager(t, 1)
 	since := time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC)
 	// Enough of them that map order alone would pick the wrong one.
-	var victim *runner
+	var victim *agent
 	m.slots.do(func(p *pool) {
 		for i := 9; i >= 0; i-- {
-			r := idleRunner(ident.AgentID(fmt.Sprintf("agent-%d", i)), since)
-			p.runners[r.id] = r
+			track(p, idleAgent(ident.AgentID(fmt.Sprintf("agent-%d", i)), since))
 		}
 		victim = p.victim("")
 	})
 
 	require.NotNil(t, victim)
 	assert.Equal(t, ident.AgentID("agent-0"), victim.id)
+}
+
+// An agent whose delivery has taken a slot is never parked: its turn is
+// about to begin, though its machine hasn't heard so yet.
+func TestAnAgentWhoseDeliveryTookASlotIsNotParked(t *testing.T) {
+	t.Parallel()
+	m := bareManager(t, 1)
+	a := idleAgent("a1", time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC))
+	a.claimed.Store(true)
+	var victim *agent
+	var parked *parkedAgent
+	m.slots.do(func(p *pool) {
+		track(p, a)
+		victim = p.victim("")
+		parked = p.park(a)
+	})
+	assert.Nil(t, victim)
+	assert.Nil(t, parked)
+
+	a.claimed.Store(false)
+	m.slots.do(func(p *pool) { victim = p.victim("") })
+	assert.Equal(t, a, victim, "once the machine has the delivery's outcome")
 }
 
 func TestNothingStartsOnceTheManagerIsStopping(t *testing.T) {
@@ -149,25 +181,47 @@ type lastingConv struct {
 	closed atomic.Int32
 }
 
-func (l *lastingConv) Close() error             { l.closed.Add(1); return nil }
-func (l *lastingConv) Held() []*harness.Message { return nil }
+func (l *lastingConv) Close() error                    { l.closed.Add(1); return nil }
+func (l *lastingConv) Held() []*harness.Message        { return nil }
+func (l *lastingConv) Undelivered() []*harness.Message { return nil }
 
 // A session whose process already exited has nothing to let go of: the
 // daemon's stop leaves it be rather than closing it again and queueing what
 // it held.
-func TestStoppingAnAlreadyExitedLastingSessionLetsGoOfNothing(t *testing.T) {
+func TestLettingGoOfAnAlreadyExitedLastingSessionLetsGoOfNothing(t *testing.T) {
 	t.Parallel()
 	conv := &lastingConv{}
-	r := idleRunner("a", time.Time{})
-	r.conv = conv
-	r.lasting = &lastingSession{Lasting: conv}
-	r.exited = make(chan struct{})
-	close(r.exited)
+	a := idleAgent("a", time.Time{})
+	exited := make(chan struct{})
+	close(exited)
+	a.setSession(&session{conv: conv, caps: harness.Capabilities{OutlivesDaemon: true}, exited: exited})
 
-	require.NoError(t, r.shutdown(context.Background()))
+	// A nil work would panic were anything scheduled on it.
+	a.letGo(nil)
 
 	assert.Zero(t, conv.closed.Load())
-	assert.True(t, r.stopping)
+}
+
+// A lasting session is let go of once, whether its machine's Shutdown or
+// the drain itself gets there first: the drain doesn't wait on the machine,
+// which a delivery may hold up, to let a person's session go. Anything else
+// isn't the drain's to let go of: it is stopped, or forced.
+func TestALastingSessionIsLetGoOfOnceByWhicheverComesFirst(t *testing.T) {
+	t.Parallel()
+	m := bareManager(t, 4)
+	m.opts.Logger = slog.New(slog.DiscardHandler)
+	m.opts.State = openState(t, clock.Real{})
+	conv := &lastingConv{}
+	a := idleAgent("a", time.Time{})
+	a.m = m
+	s := &session{conv: conv, caps: harness.Capabilities{OutlivesDaemon: true}, exited: make(chan struct{})}
+
+	assert.True(t, a.letGoLasting(context.Background(), s))
+	assert.True(t, a.letGoLasting(context.Background(), s))
+	assert.Equal(t, int32(1), conv.closed.Load())
+
+	other := &session{conv: &lastingConv{}, exited: make(chan struct{})}
+	assert.False(t, a.letGoLasting(context.Background(), other), "a session that ends with the daemon")
 }
 
 // Two idle agents asking for the one slot at once: one takes it, the other
@@ -179,12 +233,12 @@ func TestTwoTakersOfTheLastSlotGetOneBetweenThem(t *testing.T) {
 	m.opts.State = openState(t, clock.Real{})
 	m.queue = m.opts.State.Queue
 	m.opts.Logger = slog.New(slog.DiscardHandler)
-	a, b := idleRunner("a", time.Time{}), idleRunner("b", time.Time{})
-	m.slots.do(func(p *pool) { p.runners[a.id], p.runners[b.id] = a, b })
+	a, b := idleAgent("a", time.Time{}), idleAgent("b", time.Time{})
+	m.slots.do(func(p *pool) { track(p, a, b) })
 
 	took := make(chan bool, 2)
-	for _, r := range []*runner{a, b} {
-		go func() { ok, _ := m.takeSlot(r); took <- ok }()
+	for _, r := range []*agent{a, b} {
+		go func() { ok, _ := m.slots.takeSlot(r); took <- ok }()
 	}
 	first, second := <-took, <-took
 
@@ -206,41 +260,82 @@ func TestARequestAfterTheSlotSchedulerEndsIsRefused(t *testing.T) {
 	assert.False(t, m.slots.beginDrain(), "a second Stop waits for the first")
 }
 
-// A runner being parked that is sent a message (a tell that found it just
-// before the park took it out of the runners) queues for a slot: the queue
+// An agent being parked that is sent a message (a tell that found it just
+// before the park took it out of the live agents) queues for a slot: the queue
 // place has it resumed for the message, which would otherwise wait for good.
 // A slot it carried from a hand-back isn't spent by the refusal.
-func TestAMessageForARunnerBeingParkedQueuesIt(t *testing.T) {
+func TestAMessageForAnAgentBeingParkedQueuesIt(t *testing.T) {
 	t.Parallel()
 	m := bareManager(t, 4)
 	m.opts.Config.Concurrency.MaxActive = 1
 	m.opts.State = openState(t, clock.Real{})
 	m.queue = m.opts.State.Queue
 	m.opts.Logger = slog.New(slog.DiscardHandler)
-	r := idleRunner("a", time.Time{})
-	r.parking, r.stopping = true, true // as pool.park marks it
-	r.holdsSlot = true
+	r := idleAgent("a", time.Time{})
+	r.status.Store(&agentfsm.Status{State: state.StateIdle, Parking: true, HoldsSlot: true, ConvUp: true}) // as pool.park leaves it
 
-	took, carried := m.takeSlot(r)
+	took, carried := m.slots.takeSlot(r)
 
 	assert.False(t, took)
 	assert.False(t, carried)
 	assert.Equal(t, []ident.AgentID{"a"}, m.slots.waiting())
-	assert.True(t, r.holdsSlot, "still carried")
+	assert.False(t, r.claimed.Load(), "the carried slot isn't spent")
+}
+
+// An agent the pool has chosen to park, before its machine has the park,
+// takes no slot for a message: it is queued for one, so its message
+// resumes it once it is parked.
+func TestAnAgentThePoolIsParkingQueuesForItsMessage(t *testing.T) {
+	t.Parallel()
+	m := bareManager(t, 4)
+	m.opts.Config.Concurrency.MaxActive = 2 // a slot is free
+	m.opts.State = openState(t, clock.Real{})
+	m.queue = m.opts.State.Queue
+	m.opts.Logger = slog.New(slog.DiscardHandler)
+	r := idleAgent("a", time.Time{})
+	m.slots.do(func(p *pool) {
+		track(p, r)
+		require.NotNil(t, p.park(r))
+	})
+
+	took, _ := m.slots.takeSlot(r)
+	assert.False(t, took, "its machine still says parkable, but the pool is parking it")
+	assert.Equal(t, []ident.AgentID{"a"}, m.slots.waiting())
+	assert.False(t, r.claimed.Load())
+}
+
+// An agent that has ended takes no live place again (a resume that landed
+// after its end), and leaves none behind once its actor has gone.
+func TestAnEndedAgentHoldsNoLivePlace(t *testing.T) {
+	t.Parallel()
+	m := bareManager(t, 4)
+	a := idleAgent("a", time.Time{})
+	m.slots.do(func(p *pool) { track(p, a) })
+	a.status.Store(&agentfsm.Status{State: state.StateDone, Ended: true})
+	m.slots.forget(a.id)
+
+	assert.False(t, m.slots.adopt(a), "a late resume is refused")
+	_, live := m.slots.runner(a.id)
+	assert.False(t, live)
+
+	m.slots.do(func(p *pool) { p.live[a.id] = a })
+	m.slots.drop(a)
+	_, live = m.slots.runner(a.id)
+	assert.False(t, live, "dropped with its actor")
 }
 
 // One stopping for good (ending) is neither given a slot nor queued for one:
 // a queue place would resume an agent that has finished.
-func TestAMessageForAnEndingRunnerTakesNoQueuePlace(t *testing.T) {
+func TestAMessageForAnEndingAgentTakesNoQueuePlace(t *testing.T) {
 	t.Parallel()
 	m := bareManager(t, 4)
 	m.opts.State = openState(t, clock.Real{})
 	m.queue = m.opts.State.Queue
 	m.opts.Logger = slog.New(slog.DiscardHandler)
-	r := idleRunner("a", time.Time{})
-	r.stopping = true
+	r := idleAgent("a", time.Time{})
+	r.status.Store(&agentfsm.Status{State: state.StateIdle, Ending: true})
 
-	took, _ := m.takeSlot(r)
+	took, _ := m.slots.takeSlot(r)
 
 	assert.False(t, took)
 	assert.Empty(t, m.slots.waiting())
@@ -299,12 +394,12 @@ func TestASlowQueueWriteHoldsUpNoOtherRequest(t *testing.T) {
 	m.opts.Logger = slog.New(slog.DiscardHandler)
 	held := &heldQueue{slotQueueStore: m.opts.State.Queue, entered: make(chan struct{}), release: make(chan struct{})}
 	m.queue = held
-	busy, waiting := idleRunner("busy", time.Time{}), idleRunner("waiting", time.Time{})
-	busy.inTurn = true
-	m.slots.do(func(p *pool) { p.runners[busy.id], p.runners[waiting.id] = busy, waiting })
+	busy, waiting := idleAgent("busy", time.Time{}), idleAgent("waiting", time.Time{})
+	busy.status.Store(&agentfsm.Status{State: state.StateWorking, Active: true, ConvUp: true, Turning: true})
+	m.slots.do(func(p *pool) { track(p, busy, waiting) })
 
 	took := make(chan bool, 1)
-	go func() { ok, _ := m.takeSlot(waiting); took <- ok }()
+	go func() { ok, _ := m.slots.takeSlot(waiting); took <- ok }()
 	<-held.entered
 
 	assert.Equal(t, []ident.AgentID{"waiting"}, m.slots.waiting(), "served while the write is held")

@@ -53,13 +53,29 @@ Agent states:
 | `done` | the ticket's goal is met |
 | `exited` / `crashed` | the harness process ended, with status 0 / non-zero |
 
-The moves between them are a table (`internal/agents/transitions.go`):
+The moves between them are the agent's state machine
+(`internal/agents/agentfsm`, its diagram in `agentfsm/testdata/agent.mmd`):
 `starting` is entered only by a start or a hand-back, a dead agent
 (`exited`, `crashed`) is only resumed or ended, and an ended one (`released`,
-`done`) never moves again. Each move is written to `state.db` before the
-daemon acts on it, one at a time per agent, so the history is in the order
-the agent moved. A write that fails is logged and the move still made, so
-the history can miss it; the agent's next move puts the record right.
+`done`) never moves again. Each move is written to `state.db` as the machine
+makes it, with what the agent declared, before the daemon acts on it, one at
+a time per agent, so the history is in the order the agent moved. Its
+`agent.state` event goes in the same transaction, so the event log says a
+move exactly when `state.db` makes it. A write that fails for a reason that
+may pass is logged, the move still made, and the record (with its event)
+written again later, with a backoff: the latest, so moves made while the
+write kept failing are one move in the history and the log, from what
+`state.db` last held. One state.db refuses for good (the agent ended
+behind it) is left as it is. What the machine's effects write
+(a notice queued for the agent, the user told, a record logged, a lease let
+go) is not dropped either: one that fails is held, in order, and tried again
+with the same backoff, and a notice queued late is then delivered. One
+refused for good (the agent ended or went meanwhile) is settled, as no
+retry would get through. An ended
+agent's actor stops only once they have all landed; at the daemon's stop
+what is still held is tried once more, and logged if it fails again. A
+blocker notice is the exception: its record says whether the agent was
+told, so the next sync offers one that failed again.
 
 What an agent is waiting on is read from where it is recorded, not only
 from this turn's declaration: open asks mean `waiting_user`, a ticket in

@@ -30,6 +30,20 @@ func (f *fixture) waitingAgent(title string, mut func(*tickets.NewTicket)) (*fak
 	return s, p
 }
 
+// parksRefused waits for n agents' parks to be refused, and for the starts
+// that chose them to settle: the refusal is logged on the agent's actor,
+// and the start puts the agent back among the live (and a parked one it
+// was making room for back among the parked) once it hears.
+func (f *fixture) parksRefused(n int) map[ident.AgentID]bool {
+	f.t.Helper()
+	refused := map[ident.AgentID]bool{}
+	for len(refused) < n {
+		refused[f.await(agents.EventParkRefused, nil).Agent] = true
+	}
+	f.mgr.WaitStarts()
+	return refused
+}
+
 func of(agent ident.AgentID) func(*state.Event) bool {
 	return func(e *state.Event) bool { return e.Agent == agent }
 }
@@ -204,10 +218,7 @@ func TestAnAgentWithAPersonInItsSessionIsNotParked(t *testing.T) {
 	f.hooks.set(func(h *harnessHooks) { h.attached = true })
 
 	third := f.file("third", nil)
-	refused := map[ident.AgentID]bool{}
-	for len(refused) < 2 {
-		refused[f.await(agents.EventParkRefused, nil).Agent] = true
-	}
+	refused := f.parksRefused(2)
 	assert.Equal(t, map[ident.AgentID]bool{a1.Agent: true, a2.Agent: true}, refused, "each tried once, then left alone")
 	assert.False(t, f.mgr.IsParked(a1.Agent))
 	assert.False(t, f.mgr.IsParked(a2.Agent))

@@ -89,6 +89,7 @@ func states() []stateSpec {
 const (
 	nameGivenUp    = "given up"
 	nameNotResumed = "not resumed"
+	nameEnded      = "ended"
 )
 
 func transitions() []transition {
@@ -155,7 +156,7 @@ func activitySettle() []transition {
 // it held and retires its generation.
 func activityExits() []transition {
 	return []transition{
-		{Name: "ended", From: Live, On: KindHarnessExited, When: exitEnds, To: Done, Do: acts(endCleanup)},
+		{Name: nameEnded, From: Live, On: KindHarnessExited, When: exitEnds, To: Done, Do: acts(endCleanup)},
 		{Name: "attach abandoned", From: Live, On: KindHarnessExited, When: exitAbandons, To: Attached, Do: acts(handBackAbandoned)},
 		{Name: "joined exit", From: Live, On: KindHarnessExited, When: exitJoined, Type: fsm.Internal, Do: acts(joinedQuit)},
 		{Name: "exit 0", From: Live, On: KindHarnessExited, When: exitIsClean, To: Exited, Do: acts(exited)},
@@ -199,7 +200,9 @@ func activityResume() []transition {
 		{Name: "resume dropped", From: Live, On: KindResume, Else: true, Type: fsm.Internal, Do: acts(dropRecovery)},
 
 		// A resume that lands once a drain or an end has begun is let go of
-		// (or stopped) at once: nothing runs on into the stop.
+		// (or stopped) at once: nothing runs on into the stop. (An end that
+		// comes during a resume ends the agent at once, so its resume lands
+		// in Ended, which stops it too.)
 		{Name: "resumed", From: Dead, On: KindResumed, When: resumeRuns, To: Idle, Do: acts(resumedLive)},
 		{Name: "resumed while stopping", From: Dead, On: KindResumed, When: resumeLandsStopping, Type: fsm.Internal, Do: acts(letGo)},
 		{From: Dead, On: KindResumed, Else: true, Type: fsm.Ignore},
@@ -215,13 +218,11 @@ func activityResume() []transition {
 		// attached (the lease went with the hand-back), for the next daemon
 		// to resume it.
 		{Name: "not resumed: stopping", From: Attached, On: KindResumeFailed, When: resumeFailsStopping, Type: fsm.Internal, Do: acts(resumeStopped)},
-		{Name: "ended", From: Attached, On: KindResumeFailed, When: resumeFailsEnding, To: Done, Do: acts(resumeEnded, endCleanup)},
 		{From: Attached, On: KindResumeFailed, Else: true, Type: fsm.Ignore},
 		{Name: nameNotResumed, From: Activity, On: KindResumeFailed, When: resumeGivesUp, To: Released, Do: acts(resumeFailed)},
 		{Name: "not resumed: stopping", From: Activity, On: KindResumeFailed, When: resumeFailsStopping, Type: fsm.Internal, Do: acts(dropConv)},
-		{Name: "ended", From: Activity, On: KindResumeFailed, When: resumeFailsEnding, To: Done, Do: acts(resumeEnded, endCleanup)},
 		{From: Activity, On: KindResumeFailed, Else: true, Type: fsm.Ignore},
-		{From: Ended, On: KindResumeFailed, Type: fsm.Ignore},
+		{From: Ended, On: KindResumeFailed, Else: true, Type: fsm.Ignore},
 
 		{Name: nameGivenUp, From: Live, On: KindGiveUp, When: givable, To: Released, Do: acts(giveUp)},
 		{Name: "give-up dropped", From: Live, On: KindGiveUp, Else: true, Type: fsm.Internal, Do: acts(dropRecovery)},
@@ -239,6 +240,16 @@ func activityDelivery() []transition {
 		{From: Live, On: KindDeliveryHeld, Else: true, Type: fsm.Ignore},
 		{Name: "its harness didn't take a message", From: Live, On: KindDeliveryUnsubmitted, When: notHeld, To: Stalled, Do: acts(unsubmitted)},
 		{From: Live, On: KindDeliveryUnsubmitted, Else: true, Type: fsm.Ignore},
+		// Nothing went: a slot a hand-back carried for it is given back, as
+		// no turn will spend it. A start (a new agent's, a hand-back's) whose
+		// first delivery sent nothing is idle: starting, it would hold its
+		// slot with no turn to spend it. What came while it started, which
+		// waited for it, is delivered then if there was nothing to send; a
+		// failed send's retry, the owner's, delivers it otherwise.
+		{Name: "nothing to send at its start", From: Starting, On: KindDeliveryFailed, When: startFoundNothing, To: Idle, Do: acts(slotGivenBack, deliver)},
+		{Name: "nothing went at its start", From: Starting, On: KindDeliveryFailed, When: startSendFailed, To: Idle, Do: acts(slotGivenBack)},
+		{Name: "delivery failed", From: Live, On: KindDeliveryFailed, When: currentConv, Type: fsm.Internal, Do: acts(slotGivenBack)},
+		{From: Live, On: KindDeliveryFailed, Else: true, Type: fsm.Ignore},
 		{Name: "redeliver", From: Live, On: KindRedeliverDue, When: redeliverCurrent, Type: fsm.Internal, Do: acts(redeliver)},
 		{Name: "redelivery moot", From: Live, On: KindRedeliverDue, When: redeliverMoot, Type: fsm.Internal, Do: acts(dropRedeliver)},
 	}
@@ -249,7 +260,9 @@ func activityTicket() []transition {
 	return []transition{
 		{Name: "declared", From: Live, On: KindDeclare, Type: fsm.Internal, Do: acts(declare)},
 		{Name: "blockers changed", From: Live, On: KindBlockersChanged, Type: fsm.Internal, Do: acts(blockers)},
+		{Name: "blockers changed", From: Dead, On: KindBlockersChanged, Type: fsm.Internal, Do: acts(blockersQueued)},
 		{Name: "repos added", From: Live, On: KindReposAdded, When: reposWanted, Type: fsm.Internal, Do: acts(syncRepos)},
+		{Name: "repos added during a sync", From: Live, On: KindReposAdded, When: reposDuringSync, Type: fsm.Internal, Do: acts(reposAgain)},
 		{Name: "worktrees made", From: Live, On: KindWorktreesSynced, When: reposCurrent, Type: fsm.Internal, Do: acts(reposSynced)},
 	}
 }
@@ -257,14 +270,16 @@ func activityTicket() []transition {
 // activityEnd is the agent ending, and its own done.
 func activityEnd() []transition {
 	return []transition{
-		{Name: "ended", From: Live, On: KindEnd, When: hasNoConv, To: Done, Do: acts(endCleanup)},
+		{Name: nameEnded, From: Live, On: KindEnd, When: hasNoConv, To: Done, Do: acts(endCleanup)},
 		// The conversation is stopped, and its exit ends the agent.
 		{From: Live, On: KindEnd, Else: true, Type: fsm.Ignore},
-		{Name: "ended", From: Dead, On: KindEnd, When: hasNoConv, To: Done, Do: acts(endCleanup)},
+		{Name: nameEnded, From: Dead, On: KindEnd, When: hasNoConv, To: Done, Do: acts(endCleanup)},
 		// A resume is under way: it is stopped as it lands, and its exit
 		// ends the agent.
 		{From: Dead, On: KindEnd, Else: true, Type: fsm.Ignore},
-		{Name: "ended", From: Dead, On: KindHarnessExited, When: exitEnds, To: Done, Do: acts(endCleanup)},
+		{Name: nameEnded, From: Dead, On: KindHarnessExited, When: exitEnds, To: Done, Do: acts(endCleanup)},
+		{Name: "resumed after its end", From: Ended, On: KindResumed, When: resumeCurrent, Type: fsm.Internal, Do: acts(stopLanded)},
+		{Name: "resume over", From: Ended, On: KindResumeFailed, When: resumeCurrent, Type: fsm.Internal, Do: acts(dropConv)},
 		{Name: "finished", From: Live, On: KindFinished, Type: fsm.Internal, Do: acts(finished)},
 		{Name: "finished", From: Dead, On: KindFinished, Type: fsm.Internal, Do: acts(finished)},
 		{Name: "done didn't go through", From: Live, On: KindFinishFailed, When: inHandBack, Type: fsm.Internal, Do: acts(finishFailedHandBack)},
@@ -280,7 +295,7 @@ func activityIgnores() []transition {
 		KindReady, KindTurnStarted, KindProgress, KindTurnEnded, KindLimitReport, KindUsageReport, KindWarning,
 		KindHarnessExited, KindEventsClosed, KindStallDue, KindRedeliverDue, KindDeclare, KindBlockersChanged,
 		KindReposAdded, KindWorktreesSynced, KindDeliveryWaiting, KindDeliveryHeld, KindDeliveryUnsubmitted,
-		KindHandOverReady, KindHandOverFailed, KindResume, KindResumed, KindGiveUp, KindFinished, KindFinishFailed,
+		KindDeliveryFailed, KindHandOverReady, KindHandOverFailed, KindResume, KindResumed, KindGiveUp, KindFinished, KindFinishFailed,
 		KindSettle, KindEnd,
 	)
 }
@@ -349,6 +364,7 @@ func lifecycleMoves() []transition {
 		{Name: "draining", From: Overridable, On: KindDrainBegun, To: Draining, Do: acts(draining)},
 		{Name: "ending", From: Lifecycle, On: KindEnd, To: Ending, Do: acts(ending)},
 		{From: Ending, On: KindEnd, Type: fsm.Ignore},
+		{Name: "a hand-over after the end", From: Ending, On: KindHandOverReady, Type: fsm.Internal, Do: acts(staleHandOver)},
 	}
 }
 
@@ -412,7 +428,7 @@ func settlingIgnores() []transition {
 		KindReady, KindProgress, KindTurnEnded, KindLimitReport, KindUsageReport, KindWarning, KindEventsClosed,
 		KindStallDue, KindRedeliverDue, KindDeclare, KindAttach, KindAttachAbandoned, KindHandBack,
 		KindBlockersChanged, KindReposAdded, KindWake, KindSlotServed, KindParkChosen, KindDrainBegun, KindEnd,
-		KindDelivered, KindDeliveryWaiting, KindDeliveryHeld, KindDeliveryUnsubmitted, KindParkRefused,
+		KindDelivered, KindDeliveryWaiting, KindDeliveryHeld, KindDeliveryUnsubmitted, KindDeliveryFailed, KindParkRefused,
 		KindHandOverReady, KindHandOverFailed, KindWorktreesSynced, KindResume, KindResumed, KindResumeFailed,
 		KindGiveUp, KindFinished, KindFinishFailed, KindSettle, KindFinishBegun,
 	),

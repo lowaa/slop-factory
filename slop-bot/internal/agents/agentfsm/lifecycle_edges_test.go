@@ -22,6 +22,89 @@ func TestATurnSpendsACarriedSlot(t *testing.T) {
 	assert.False(t, active(r.m.Context(), r.m))
 }
 
+// A hand-back's delivery that sends nothing gives back the slot it carried:
+// no turn will spend it. One for a conversation since replaced is stale.
+func TestAFailedDeliveryGivesBackACarriedSlot(t *testing.T) {
+	t.Parallel()
+	r := joined(t)
+	r.fire(HandBack{When: now(), Call: 4, Holder: "h"})
+	require.True(t, r.m.Context().HoldsSlot)
+	r.fire(DeliveryFailed{Conv: Conv{When: now(), Gen: r.gen(GenConv) + 1}})
+	assert.True(t, r.m.Context().HoldsSlot, "stale")
+	effects := r.fire(DeliveryFailed{Conv: r.conv()})
+	assert.False(t, r.m.Context().HoldsSlot)
+	assert.False(t, active(r.m.Context(), r.m), "it holds no slot now")
+	assert.True(t, has[KickScheduler](effects), "the queue is served the slot")
+	assert.False(t, has[KickScheduler](r.fire(DeliveryFailed{Conv: r.conv()})), "none to give back")
+}
+
+// A dead agent's blocker notice waits in its inbox for its resume, rather
+// than being dropped; there is nobody to deliver it to yet.
+func TestADeadAgentsBlockerNoticeWaitsForItsResume(t *testing.T) {
+	t.Parallel()
+	r := restored(t, newCtx(), Crashed)
+	effects := r.fire(BlockersChanged{When: now(), Any: true, Notice: "blocked by 2"})
+	assert.Equal(t, []Effect{Notify{Notice: NoticeBlocked, Detail: "blocked by 2"}}, effects)
+	assert.Equal(t, Crashed, r.leaf())
+}
+
+// One worktree sync runs at a time: repos added during it are the next
+// sync's, which its end starts, so its notice stays current and nothing
+// added meanwhile is dropped. A sync that added nothing is over, saying
+// nothing.
+func TestOneWorktreeSyncAtATime(t *testing.T) {
+	t.Parallel()
+	r := restored(t, withConv(newCtx()), Idle)
+	require.Len(t, effectsOf[SyncWorktrees](r.fire(ReposAdded{When: now()})), 1)
+	gen := r.gen(GenRepos)
+	assert.Empty(t, r.fire(WorktreesSynced{When: now(), Gen: gen}), "nothing added: nothing to tell")
+	assert.False(t, r.m.Context().armed(GenRepos))
+	assert.Len(t, effectsOf[SyncWorktrees](r.fire(ReposAdded{When: now()})), 1, "the next is taken")
+}
+
+// Repos added while a sync runs start the next sync as it ends, alongside
+// the first's notice: the sync that ran may have read the ticket before
+// them.
+func TestReposAddedDuringASyncAreSyncedAfterIt(t *testing.T) {
+	t.Parallel()
+	r := restored(t, withConv(newCtx()), Idle)
+	require.Len(t, effectsOf[SyncWorktrees](r.fire(ReposAdded{When: now()})), 1)
+	gen := r.gen(GenRepos)
+	require.Empty(t, r.fire(ReposAdded{When: now()}), "one under way")
+
+	effects := r.fire(WorktreesSynced{When: now(), Gen: gen, Notice: "app"})
+	next := effectsOf[SyncWorktrees](effects)
+	require.Len(t, next, 1, "the next sync starts")
+	assert.Equal(t, r.gen(GenRepos), next[0].Gen)
+	assert.Len(t, effectsOf[Notify](effects), 1, "the first's notice")
+	assert.False(t, r.m.Context().ReposAgain)
+	assert.Empty(t, effectsOf[SyncWorktrees](r.fire(WorktreesSynced{When: now(), Gen: next[0].Gen})), "then over")
+}
+
+// A hand-back's delivery that won't be tried again (a pointer the harness
+// never took, or one typed under a person who can see it) gives back the
+// slot it carried. One held for a retry keeps it for the retry.
+func TestADeliveryNotTriedAgainGivesBackACarriedSlot(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		outcome func(r *harnessRun) Event
+		keeps   bool
+	}{
+		"not taken":        {outcome: func(r *harnessRun) Event { return DeliveryUnsubmitted{Conv: r.conv(), Err: "no echo"} }},
+		"seen by a person": {outcome: func(r *harnessRun) Event { return DeliveryHeld{Conv: r.conv(), Unsubmitted: true} }},
+		"held for a retry": {outcome: func(r *harnessRun) Event { return DeliveryHeld{Conv: r.conv()} }, keeps: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := joined(t)
+			r.fire(HandBack{When: now(), Call: 4, Holder: "h"})
+			require.True(t, r.m.Context().HoldsSlot)
+			r.fire(c.outcome(r))
+			assert.Equal(t, c.keeps, r.m.Context().HoldsSlot)
+		})
+	}
+}
+
 // A hand-back that replaces a joined session before its exit is seen
 // queues again what the session held: the exit, now stale, won't. Only an
 // accepted hand-back lets the lease go.
@@ -52,17 +135,30 @@ func TestAHandOverFailingWhileDrainingLeavesTheAgent(t *testing.T) {
 	assert.Contains(t, effects, Effect(ReleaseLease{Holder: "cli"}))
 }
 
-// A hand-back's resume that fails once an end has begun ends the agent,
-// rather than leaving it crashed for a recovery that can't run.
-func TestAResumeFailingDuringAnEndEndsTheAgent(t *testing.T) {
+// An end during a hand-back's resume ends the agent at once, rather than
+// waiting on a resume nothing wants: what the resume brings up is stopped
+// as it lands, and a resume that fails is over.
+func TestAnEndDuringAResumeEndsTheAgentAtOnce(t *testing.T) {
 	t.Parallel()
-	r := handedOverRun(t)
-	r.fire(HandBack{When: now(), Call: 4})
-	r.fire(End{When: now(), Reason: EndMarkedDone})
-	effects := r.fire(ResumeFailed{When: now(), Gen: r.gen(GenConv)})
-	assert.Equal(t, Done, r.leaf())
-	assert.Contains(t, effects, Effect(Cleanup{}))
-	assert.False(t, convUp(r.m.Context()))
+	for name, c := range map[string]struct {
+		outcome func(r *harnessRun) Event
+		stops   bool
+	}{
+		"it lands":  {outcome: func(r *harnessRun) Event { return Resumed{When: now(), Gen: r.gen(GenConv)} }, stops: true},
+		"it failed": {outcome: func(r *harnessRun) Event { return ResumeFailed{When: now(), Gen: r.gen(GenConv)} }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := handedOverRun(t)
+			r.fire(HandBack{When: now(), Call: 4})
+			effects := r.fire(End{When: now(), Reason: EndMarkedDone})
+			assert.Equal(t, Done, r.leaf())
+			assert.Contains(t, effects, Effect(Cleanup{}))
+			effects = r.fire(c.outcome(r))
+			assert.Equal(t, c.stops, has[StopConv](effects))
+			assert.False(t, convUp(r.m.Context()) || r.m.Context().Resuming, "nothing runs, nor is owed")
+		})
+	}
 }
 
 // A parked agent whose resume is given up on is no longer parked: nothing
@@ -144,4 +240,40 @@ func TestAResumeOutcomeWithNoResumeInFlightIsIgnored(t *testing.T) {
 			assert.Equal(t, Crashed, r.leaf())
 		})
 	}
+}
+
+// A message that comes while the agent starts waits for the start's own
+// delivery (a new agent's kick-off goes outside the machine): one taken
+// then could take the kick-off from it. A start that sent nothing delivers
+// it as it goes idle.
+func TestAMessageWhileStartingWaitsForTheStartsDelivery(t *testing.T) {
+	t.Parallel()
+	r, _ := started(t)
+	require.Equal(t, Starting, r.leaf())
+	assert.Empty(t, effectsOf[Deliver](r.fire(Tell{When: now()})), "not while starting")
+	assert.Empty(t, effectsOf[Deliver](r.fire(SlotServed{When: now()})), "nor for a slot")
+
+	effects := r.fire(DeliveryFailed{Conv: r.conv(), Empty: true})
+	assert.Equal(t, Idle, r.leaf())
+	assert.Len(t, effectsOf[Deliver](effects), 1, "what came meanwhile")
+}
+
+// A start whose delivery failed goes idle without delivering again at
+// once: a send that failed may have reached the harness, and the owner
+// retries after its backoff.
+func TestAStartWhoseDeliveryFailedLeavesTheRetryToTheOwner(t *testing.T) {
+	t.Parallel()
+	r, _ := started(t)
+	effects := r.fire(DeliveryFailed{Conv: r.conv()})
+	assert.Equal(t, Idle, r.leaf())
+	assert.Empty(t, effectsOf[Deliver](effects))
+}
+
+// A hand-over whose outcome comes in after the end took a lease that
+// nobody will hand back: the machine lets it go.
+func TestAHandOverAfterTheEndLetsItsLeaseGo(t *testing.T) {
+	t.Parallel()
+	r := restored(t, withConv(newCtx()), Idle, Ending)
+	effects := r.fire(HandOverReady{When: now(), Gen: 7, Holder: "cli"})
+	assert.Equal(t, []ReleaseLease{{Holder: "cli"}}, effectsOf[ReleaseLease](effects))
 }

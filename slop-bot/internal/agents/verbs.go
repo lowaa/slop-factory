@@ -7,6 +7,9 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/lowaa/go-fsm/fsmactor"
+
+	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentfsm"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
@@ -15,9 +18,8 @@ import (
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
-// own returns the runner for the calling agent: verbs act on the caller's
-// own ticket only.
-func (m *Manager) own(p ident.Principal) (*runner, error) {
+// own returns the calling agent: verbs act on the caller's own ticket only.
+func (m *Manager) own(p ident.Principal) (*agent, error) {
 	if p.IsUser() || !p.Valid() {
 		return nil, fmt.Errorf("%w: run it as the agent, from its session", ErrNotYourTicket)
 	}
@@ -116,8 +118,8 @@ type agentVerbs struct {
 	tickets  verbTickets
 	messages askStore
 	agents   verbAgents
-	own      func(p ident.Principal) (*runner, error)
-	declare  func(ctx context.Context, r *runner, d declared, summary string)
+	own      func(p ident.Principal) (*agent, error)
+	declare  func(ctx context.Context, r *agent, d agentfsm.Declared, summary string) error
 	tellUser func(ctx context.Context, from ident.AgentID, body string)
 	event    func(ctx context.Context, typ string, agent ident.AgentID, ticket ident.TicketID, payload any)
 	tell     func(ctx context.Context, req *tellReq) (*state.Message, error)
@@ -156,13 +158,13 @@ func (v *agentVerbs) ask(ctx context.Context, p ident.Principal, question string
 	}
 	ask, err := v.messages.Ask(ctx, &state.NewAsk{From: r.id, Question: question, Options: options, Recommendation: recommend})
 	if errors.Is(err, state.ErrEnded) {
-		// It ended after own found its runner: nothing will answer.
+		// It ended after own found it: nothing will answer.
 		return nil, fmt.Errorf("%w: agent %s has ended", ErrNoLiveAgent, r.id)
 	}
 	if err != nil {
 		return nil, err
 	}
-	v.declare(ctx, r, declAsk, "")
+	_ = v.declare(ctx, r, agentfsm.DeclAsk, "") // the ask is stored: its settle reads it
 	v.event(ctx, EventAsked, r.id, r.ticket, &api.AskedPayload{Question: question})
 	return ask, nil
 }
@@ -186,7 +188,9 @@ func (v *agentVerbs) discuss(ctx context.Context, p ident.Principal, decision st
 	if _, err := v.tickets.Update(ctx, p, r.ticket, &tickets.TicketChange{Status: &st, Comment: &comment}); err != nil {
 		return err
 	}
-	v.declare(ctx, r, declDiscuss, "")
+	// The ticket's discussion is what its settle reads: what was declared
+	// before it no longer stands.
+	_ = v.declare(ctx, r, agentfsm.DeclNone, "")
 	v.tellUser(ctx, r.id, fmt.Sprintf("ticket %s needs a decision: `slop-bot discussions`", r.ticket))
 	return nil
 }
@@ -238,7 +242,9 @@ func (v *agentVerbs) readyToMerge(ctx context.Context, p ident.Principal, pr str
 	if _, err := v.tickets.Comment(ctx, p, r.ticket, note); err != nil {
 		return err
 	}
-	v.declare(ctx, r, declMerge, "")
+	if err := v.declare(ctx, r, agentfsm.DeclMerge, ""); err != nil {
+		return err
+	}
 	v.tellUser(ctx, r.id, fmt.Sprintf("ticket %s is ready to merge%s: `slop-bot tell %s merge` when it should", r.ticket, prSuffix(pr), r.id))
 	return nil
 }
@@ -255,8 +261,7 @@ func (v *agentVerbs) done(ctx context.Context, p ident.Principal, summary string
 	if err := canFinish(t); err != nil {
 		return err
 	}
-	v.declare(ctx, r, declDone, summary)
-	return nil
+	return v.declare(ctx, r, agentfsm.DeclDone, summary)
 }
 
 func (v *agentVerbs) setNote(ctx context.Context, p ident.Principal, note string) error {
@@ -267,48 +272,14 @@ func (v *agentVerbs) setNote(ctx context.Context, p ident.Principal, note string
 	return v.agents.SetProgressNote(ctx, r.id, note)
 }
 
-// finish ends an agent whose ticket is done: the ticket is walked on to
-// done, the summary goes on it, the conversation stops, and the worktrees
-// are cleaned up, except any holding work no remote has. When the ticket
-// can't be moved to done, nothing ends and the error says why. Stopping and
-// cleaning up run on their own goroutine, so a caller on the scheduler or
-// the runner's own loop is never held up.
-func (m *Manager) finish(ctx context.Context, r *runner, summary string) error {
-	by := ident.AgentPrincipal(r.id, r.ticket)
-	r.setFinishing(true)
-	if err := m.advanceTo(ctx, by, r.ticket, tickets.StatusDone); err != nil {
-		r.setFinishing(false)
-		return err
-	}
-	if summary != "" {
-		if _, err := m.opts.Tickets.Comment(ctx, by, r.ticket, "**Done.** "+summary); err != nil {
-			m.opts.Logger.Warn("agents: posting the summary", "agent", r.id, "err", err)
-		}
-	}
-	m.end(ctx, r, false, "the ticket is done")
-	return nil
-}
-
-// end stops a running agent for good and cleans up after it, once: force
-// cuts its turn off, for a ticket that is no longer wanted.
-func (m *Manager) end(ctx context.Context, r *runner, force bool, reason string) {
-	r.mu.Lock()
-	if r.ending {
-		r.mu.Unlock()
-		return
-	}
-	r.ending, r.stopping = true, true
-	r.mu.Unlock()
-	m.revokeMerge(ctx, r.ticket)
-	m.ends.Go(func() {
-		ctx := context.WithoutCancel(ctx)
-		r.stopConv(ctx, force)
-		<-r.exited
-		m.cleanup(ctx, r.id, r.ticket)
-		r.setState(ctx, state.StateDone, reason)
-		m.event(ctx, EventFinished, r.id, r.ticket, nil)
-		m.forget(r.id)
-	})
+// declare tells the agent's machine what it says it is doing at its turn's
+// end (or its hand-back, declared from inside a TUI): kept with its state
+// in state.db, so it holds across a restart.
+// Durable: what it follows (an ask stored, a discussion opened) has been
+// written, and a declaration withdrawn as its caller goes would leave one
+// made before it (done) to settle the turn.
+func (m *Manager) declare(ctx context.Context, a *agent, d agentfsm.Declared, summary string) error {
+	return a.fire(ctx, agentfsm.Declare{When: a.now(), Decl: d, Summary: summary}, fsmactor.Durable())
 }
 
 // removalAdvice is how to remove a worktree Cleanup kept, once the person

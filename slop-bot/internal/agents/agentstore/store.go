@@ -54,6 +54,10 @@ type Options struct {
 	WriteTimeout time.Duration
 	// Backoff is the rewrites'; zero is DefaultBackoff.
 	Backoff Backoff
+	// OnClean, if set, is told when a record that failed has been written
+	// after all, on the actor: an owner waiting to close it on its last
+	// record goes on.
+	OnClean func()
 }
 
 // Store is one agent's record. The actor's goroutine is the only one that
@@ -128,6 +132,10 @@ func (s *Store) Flush(ctx context.Context) error {
 	return nil
 }
 
+// Dirty reports whether a move memory has made isn't in state.db yet. Ask
+// it on the actor.
+func (s *Store) Dirty() bool { return s.dirty != nil }
+
 // save writes mv, if state.db doesn't have it, and reports a failure that
 // leaves it dirty.
 func (s *Store) save(ctx context.Context, mv *agentfsm.Move) error {
@@ -137,6 +145,8 @@ func (s *Store) save(ctx context.Context, mv *agentfsm.Move) error {
 		mv.Reason, mv.GivenUp = d.Reason, d.GivenUp
 	}
 	if s.final || mv.Persisted == s.written {
+		// Back where state.db has it: nothing to write, and nothing to
+		// log, as the log says only what state.db holds.
 		s.clean()
 		return nil
 	}
@@ -179,17 +189,20 @@ func refusedForGood(err error) bool {
 }
 
 // write writes mv in one transaction: the state, the context that goes
-// with it, and, for a move, its history row and state event.
+// with it, and, if the state moves, its history row and state event.
+// SetState appends the event only then, so the log says a move exactly when
+// state.db makes it: a write that fails takes its event with it, for the
+// rewrite to write, and a step that leaves the state as state.db has it
+// (a move back, or the context alone) logs none.
 func (s *Store) write(ctx context.Context, mv *agentfsm.Move) error {
 	decl := string(mv.Decl)
+	// A struct of strings always marshals.
+	payload, _ := json.Marshal(&api.StatePayload{From: string(s.written.State), To: string(mv.State), Reason: mv.Reason})
 	t := &state.Transition{
 		Agent: mv.Agent, To: mv.State, Reason: mv.Reason, GivenUp: mv.GivenUp,
 		Declared: &decl, DeclaredSummary: &mv.Summary, HoldsSlot: &mv.HoldsSlot,
+		Event: &state.NewEvent{Type: state.EventType(api.EventState), Agent: mv.Agent, Ticket: mv.Ticket, Payload: payload},
 	}
-	// SetState appends the event only if the state moves. A struct of
-	// strings always marshals.
-	payload, _ := json.Marshal(&api.StatePayload{From: string(s.written.State), To: string(mv.State), Reason: mv.Reason})
-	t.Event = &state.NewEvent{Type: state.EventType(api.EventState), Agent: mv.Agent, Ticket: mv.Ticket, Payload: payload}
 	ctx, cancel := context.WithTimeout(ctx, s.opts.WriteTimeout)
 	defer cancel()
 	_, err := s.opts.Agents.SetState(ctx, t)
@@ -218,4 +231,7 @@ func (s *Store) rewrite(ctx context.Context, w *work) {
 	s.pending = nil
 	_ = s.save(ctx, s.dirty) // logged; armed again below
 	s.arm(w)
+	if s.dirty == nil && s.opts.OnClean != nil {
+		s.opts.OnClean()
+	}
 }

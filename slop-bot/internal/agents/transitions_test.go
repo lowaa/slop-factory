@@ -12,7 +12,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 )
 
-// Tests of the runner's state moves as the conversation's events drive
+// Tests of an agent's state moves as the conversation's events drive
 // them, through the manager: cover for the agents redesign's explicit
 // state machine (WP3).
 

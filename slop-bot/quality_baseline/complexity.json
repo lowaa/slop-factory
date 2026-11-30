@@ -1,5 +1,5 @@
 {
-  "functions": 2319,
+  "functions": 2368,
   "cyclomatic": {
     "threshold": 15,
     "mean": 3.39,
@@ -9,7 +9,7 @@
   },
   "cognitive": {
     "threshold": 20,
-    "mean": 2.74,
+    "mean": 2.73,
     "p90": 8,
     "max": 20,
     "over_threshold": 0
@@ -21,6 +21,20 @@
       "lines": 76,
       "cyclomatic": 15,
       "cognitive": 19
+    },
+    {
+      "file": "internal/agents/resume.go",
+      "function": "(*agent).resume",
+      "lines": 70,
+      "cyclomatic": 14,
+      "cognitive": 18
+    },
+    {
+      "file": "internal/agents/agent.go",
+      "function": "(*Manager).newAgent",
+      "lines": 66,
+      "cyclomatic": 12,
+      "cognitive": 16
     },
     {
       "file": "internal/daemon/daemon.go",
@@ -37,6 +51,13 @@
       "cognitive": 18
     },
     {
+      "file": "internal/agents/effects.go",
+      "function": "(*agent).ending",
+      "lines": 62,
+      "cyclomatic": 10,
+      "cognitive": 13
+    },
+    {
       "file": "internal/config/effective.go",
       "function": "(*Config).Effective",
       "lines": 60,
@@ -51,39 +72,18 @@
       "cognitive": 13
     },
     {
+      "file": "internal/agents/resume.go",
+      "function": "(*agent).syncWorktrees",
+      "lines": 55,
+      "cyclomatic": 14,
+      "cognitive": 15
+    },
+    {
       "file": "internal/cli/install.go",
       "function": "(*installSummary).write",
       "lines": 55,
       "cyclomatic": 9,
       "cognitive": 7
-    },
-    {
-      "file": "internal/harness/codex/codec.go",
-      "function": "(*codec).turnCompleted",
-      "lines": 52,
-      "cyclomatic": 11,
-      "cognitive": 10
-    },
-    {
-      "file": "internal/harness/tuidriver/conversation.go",
-      "function": "(*Conversation).Stop",
-      "lines": 52,
-      "cyclomatic": 15,
-      "cognitive": 10
-    },
-    {
-      "file": "internal/agents/attach.go",
-      "function": "(*Manager).handBack",
-      "lines": 51,
-      "cyclomatic": 15,
-      "cognitive": 15
-    },
-    {
-      "file": "internal/agents/attach.go",
-      "function": "(*Manager).stopForAttach",
-      "lines": 51,
-      "cyclomatic": 14,
-      "cognitive": 14
     }
   ]
 }

@@ -151,7 +151,7 @@ func TestAMoveRecordsTheActivityRegionsReason(t *testing.T) {
 		"an end, beside the Lifecycle's": {
 			setup: func(t testing.TB) *harnessRun { return restored(t, newCtx(), Idle) },
 			path:  func(r *harnessRun) { r.fire(End{When: now(), Reason: EndCancelled}) },
-			to:    state.StateDone, reason: "ended: " + EndCancelled,
+			to:    state.StateDone, reason: EndCancelled,
 		},
 		"an end by the conversation's exit": {
 			setup: working,
@@ -159,7 +159,7 @@ func TestAMoveRecordsTheActivityRegionsReason(t *testing.T) {
 				r.fire(End{When: now(), Forced: true, Reason: EndMarkedDone})
 				r.fire(HarnessExited{Conv: r.conv()})
 			},
-			to: state.StateDone, reason: "ended: " + EndMarkedDone,
+			to: state.StateDone, reason: EndMarkedDone,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -204,6 +204,38 @@ func TestAMoveNeedsAnActivityLeaf(t *testing.T) {
 	t.Parallel()
 	_, ok := MoveOf(mustDefinition(t), &Commit{To: &fsm.Snapshot[State]{}, After: newCtx()})
 	assert.False(t, ok)
+}
+
+// A start's event is a kind of its own, never a resume's outcome.
+func TestAStartIsNoResumesOutcome(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, KindSpawned, Spawned{}.Kind())
+	c := withConv(newCtx())
+	c.Resuming = true
+	assert.False(t, resumeOutcomeCurrent(c, Spawned{now()}))
+	assert.True(t, resumeOutcomeCurrent(c, Resumed{When: now(), Gen: genOf(c, GenConv)}))
+}
+
+func TestStatusIsWhatTheGuardsSay(t *testing.T) {
+	t.Parallel()
+	r := working(t)
+	st := StatusOf(r.m, r.m.Context())
+	assert.Equal(t, state.StateWorking, st.State)
+	assert.True(t, st.Active && st.Turning && st.ConvUp)
+	assert.False(t, st.Parkable || st.Ended || st.Held)
+
+	r.endTurn(harness.TurnCompleted, SettleFacts{OpenAsks: true})
+	st = StatusOf(r.m, r.m.Context())
+	assert.Equal(t, state.StateWaitingUser, st.State)
+	assert.True(t, st.Parkable, "waiting on the user, between turns")
+	assert.False(t, st.Active || st.Turning)
+
+	r.fire(ParkChosen{When: now()})
+	assert.True(t, StatusOf(r.m, r.m.Context()).Parking)
+	r.fire(HarnessExited{Conv: r.conv()})
+	st = StatusOf(r.m, r.m.Context())
+	assert.True(t, st.Parked && !st.ConvUp)
+	assert.Equal(t, state.StateWaitingUser, st.State, "a park keeps the state")
 }
 
 // Only the Activity region's notes are a move's detail: another region's

@@ -57,7 +57,28 @@ func (m *Manager) OnStartBusy(f func(ident.TicketID)) { m.startBusy = f }
 // through, with a ctx that has ended. It reports false for no runner.
 func (m *Manager) DeliverPending(ctx context.Context, id ident.AgentID) bool {
 	r, ok := m.runner(id)
-	return ok && m.deliverPending(ctx, r)
+	if !ok {
+		return false
+	}
+	s := r.session()
+	msgs, err := m.deliver.pending(ctx, r)
+	if err != nil || len(msgs) == 0 {
+		return false
+	}
+	out := m.deliver.deliver(ctx, r, s, msgs)
+	r.delivered(s, out)
+	return out.handled()
+}
+
+// StartsSettled is closed once no start (a spawn, a resume, a recovery) is
+// in flight: for a test of a drain, whose cancel each must return with.
+func (m *Manager) StartsSettled() <-chan struct{} {
+	done := make(chan struct{})
+	go func() {
+		m.starts.Wait()
+		close(done)
+	}()
+	return done
 }
 
 // RevokeMerge is revokeMerge, so a test can make its write fail without a
@@ -67,11 +88,10 @@ func (m *Manager) RevokeMerge(ctx context.Context, ticket ident.TicketID) { m.re
 // EnqueueNotice queues a notice for the running agent id, reporting whether
 // it was queued.
 func (m *Manager) EnqueueNotice(ctx context.Context, id ident.AgentID, text string) bool {
-	r, ok := m.runner(id)
-	if !ok {
+	if _, ok := m.runner(id); !ok {
 		return false
 	}
-	return m.enqueueNotice(ctx, r, text)
+	return m.enqueueNotice(ctx, id, text)
 }
 
 // Recover is recover: the harness of agent id died.
@@ -100,7 +120,7 @@ func (m *Manager) Sync(ctx context.Context, ticket ident.TicketID) error { retur
 // settles. It reports whether the place was free to hold.
 func (m *Manager) RecoverWhenStartSettles(id ident.AgentID, ticket ident.TicketID, hold <-chan struct{}) bool {
 	held := m.goStart(ticket, state.PoolNormal, false, func(context.Context) { <-hold })
-	m.goRecover(&runner{id: id, ticket: ticket, pool: state.PoolNormal})
+	m.slots.goRecover(&agent{id: id, ticket: ticket, pool: state.PoolNormal})
 	return held
 }
 

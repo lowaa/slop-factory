@@ -5,7 +5,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 )
 
-// PoolUsage is one pool's slots taken (see runner.active) against its limit.
+// PoolUsage is one pool's slots taken (see agent.active) against its limit.
 type PoolUsage struct {
 	Pool   state.Pool
 	Active int

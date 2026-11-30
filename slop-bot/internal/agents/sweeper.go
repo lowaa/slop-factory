@@ -30,7 +30,7 @@ type sweeper struct {
 	agents   agentReader
 	// handBack is Manager.handBack; releaseExpired goes through a closure so
 	// it is read at call time.
-	handBack       func(ctx context.Context, id ident.AgentID, why string, release func(context.Context) error) (HandBackOutcome, error)
+	handBack       func(ctx context.Context, req *handBackReq) (HandBackOutcome, error)
 	releaseExpired func(ctx context.Context, id ident.AgentID, holder string, at time.Time) error
 	streaming      func(id ident.AgentID) bool
 	event          func(ctx context.Context, typ string, agent ident.AgentID, ticket ident.TicketID, payload any)
@@ -107,16 +107,41 @@ func (s *sweeper) sweepLeases(ctx context.Context) {
 			continue
 		}
 		var lost bool
-		_, err := s.handBack(ctx, a.ID, "its attach lease expired", func(ctx context.Context) error {
-			err := s.releaseExpired(ctx, a.ID, a.Lease.Holder, now)
-			// A heartbeat or reconnect that beat this sweep wins.
-			lost = err != nil
-			return err
-		})
+		holder := a.Lease.Holder
+		_, err := s.handBack(ctx, &handBackReq{id: a.ID, holder: holder, why: "its attach lease expired",
+			release: func(ctx context.Context) error {
+				err := s.releaseExpired(ctx, a.ID, holder, now)
+				lost = err != nil
+				return err
+			},
+			// A heartbeat or reconnect that beat this sweep wins: looked at
+			// once more as the hand-back goes, the machine's step letting the
+			// lease go then.
+			check: func(ctx context.Context) error {
+				err := s.stillExpired(ctx, a.ID, holder, now)
+				lost = err != nil
+				return err
+			}})
 		if err != nil && !lost && !errors.Is(err, ErrStopping) {
 			s.logger.Warn("agents: handing back an expired attach", "agent", a.ID, "err", err)
 		}
 	}
+}
+
+// errLeaseRenewed is an expired lease renewed, or taken by another, since
+// the sweep listed it: the attach stands.
+var errLeaseRenewed = errors.New("agents: the attach lease was renewed")
+
+// stillExpired reports whether holder's lease on id is still expired at at.
+func (s *sweeper) stillExpired(ctx context.Context, id ident.AgentID, holder string, at time.Time) error {
+	a, err := s.agents.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	if a.Lease == nil || a.Lease.Holder != holder || a.Lease.ExpiresAt.After(at) {
+		return errLeaseRenewed
+	}
+	return nil
 }
 
 // remindAsks reminds the user, once per ask, of each ask still open

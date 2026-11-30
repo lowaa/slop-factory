@@ -3,7 +3,6 @@ Agent (parallel)
     hand-back refused: on HandBack (internal) [hand-back refused] do refuse
     not resumed: on ResumeFailed -> Released [resume current, not stopping] do give up
     not resumed: stopping: on ResumeFailed (internal) [resume current, stopping] do drop the conversation
-    ended: on ResumeFailed -> Done [resume current, ending] do drop the resume, clean up
     on ResumeFailed (ignore) [else]
     on Ready (ignore)
     on TurnStarted (ignore)
@@ -23,6 +22,7 @@ Agent (parallel)
     on DeliveryWaiting (ignore)
     on DeliveryHeld (ignore)
     on DeliveryUnsubmitted (ignore)
+    on DeliveryFailed (ignore)
     on HandOverReady (ignore)
     on HandOverFailed (ignore)
     on Resume (ignore)
@@ -73,18 +73,23 @@ Agent (parallel)
       on DeliveryHeld (ignore) [else]
       its harness didn't take a message: on DeliveryUnsubmitted -> Stalled [current, not held] do tell the user it didn't take a message
       on DeliveryUnsubmitted (ignore) [else]
+      delivery failed: on DeliveryFailed (internal) [current conversation] do slot given back
+      on DeliveryFailed (ignore) [else]
       redeliver: on RedeliverDue (internal) [redelivery current] do redeliver
       redelivery moot: on RedeliverDue (internal) [redelivery moot] do drop the redelivery
       declared: on Declare (internal) do declare
       blockers changed: on BlockersChanged (internal) do tell the agent
-      repos added: on ReposAdded (internal) [conversation running] do make worktrees
+      repos added: on ReposAdded (internal) [conversation running, no sync under way] do make worktrees
+      repos added during a sync: on ReposAdded (internal) [conversation running, a sync under way] do sync again after
       worktrees made: on WorktreesSynced (internal) [repos current] do tell the agent
-      ended: on End -> Done [no conversation] do clean up
+      ended: on End -> Done [no conversation running] do clean up
       on End (ignore) [else]
       finished: on Finished (internal) do end done
       done didn't go through: on FinishFailed (internal) [in a hand-back] do hand back without done
       done didn't go through: on FinishFailed (internal) [not in a hand-back] do tell the agent done failed
       Starting (leaf)
+        nothing to send at its start: on DeliveryFailed -> Idle [nothing to send at its start] do slot given back, deliver
+        nothing went at its start: on DeliveryFailed -> Idle [its start's delivery failed] do slot given back
       Busy (composite) initial Working
         Refining (leaf)
         Working (leaf)
@@ -111,7 +116,6 @@ Agent (parallel)
         on Resumed (ignore) [else]
         couldn't resume after an attach: on ResumeFailed -> Crashed [resume current, not stopping] do tell the user, recover
         not resumed: stopping: on ResumeFailed (internal) [resume current, stopping] do answer the hand-back
-        ended: on ResumeFailed -> Done [resume current, ending] do drop the resume, clean up
         on ResumeFailed (ignore) [else]
     Dead (composite) initial Exited
       resuming: on Resume (internal) [no conversation, nothing under way] do resume the conversation
@@ -121,7 +125,8 @@ Agent (parallel)
       on Resumed (ignore) [else]
       given up: on GiveUp -> Released [no conversation, not held] do give up
       give-up dropped: on GiveUp (internal) [else] do drop the recovery
-      ended: on End -> Done [no conversation] do clean up
+      blockers changed: on BlockersChanged (internal) do queue the notice
+      ended: on End -> Done [no conversation running] do clean up
       on End (ignore) [else]
       ended: on HarnessExited -> Done [ending] do clean up
       finished: on Finished (internal) do end done
@@ -129,7 +134,9 @@ Agent (parallel)
       Exited (leaf)
       Crashed (leaf)
     Ended (composite) initial Released
-      on ResumeFailed (ignore)
+      on ResumeFailed (ignore) [else]
+      resumed after its end: on Resumed (internal) [resume current] do stop it
+      resume over: on ResumeFailed (internal) [resume current] do drop the conversation
       Released (leaf)
       Done (leaf)
   Lifecycle (composite) initial Overridable
@@ -191,6 +198,7 @@ Agent (parallel)
       on Tell (ignore) [else]
     Ending (leaf)
       on End (ignore)
+      a hand-over after the end: on HandOverReady (internal) do let its lease go
   Turn (composite) initial NoTurn
     on Tell (ignore)
     on TurnStarted (ignore)
@@ -242,6 +250,7 @@ Agent (parallel)
       on DeliveryWaiting (ignore)
       on DeliveryHeld (ignore)
       on DeliveryUnsubmitted (ignore)
+      on DeliveryFailed (ignore)
       on ParkRefused (ignore)
       on HandOverReady (ignore)
       on HandOverFailed (ignore)

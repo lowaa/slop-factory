@@ -108,6 +108,9 @@ type agentCtx struct {
 	// Adopted is a TUI session taken back after a daemon restart: a person
 	// may be in it, so it is never parked.
 	Adopted bool
+	// ReposAgain is repos added during a worktree sync: its end starts the
+	// next, which makes theirs.
+	ReposAgain bool
 	// Waiting is a message that arrived while a turn's end was settling,
 	// after its facts may have been read.
 	Waiting bool

@@ -113,10 +113,7 @@ func TestAParkedAgentWhoseRoomIsRefusedStaysQueuedUntilAnotherCanBeParked(t *tes
 	// in turn.
 	f.ask(ident.AgentPrincipal(a3.ID, a3.Ticket))
 	f.do(s3, fake.Command{Cmd: fake.CmdTurnEnd})
-	refused := map[ident.AgentID]bool{}
-	for len(refused) < 2 {
-		refused[f.await(agents.EventParkRefused, nil).Agent] = true
-	}
+	f.parksRefused(2)
 	assert.True(t, f.mgr.IsParked(a1.Agent))
 	assert.Equal(t, 1, f.pending(a1.Agent))
 	assert.Equal(t, []ident.TicketID{a1.Ticket}, f.queuedTickets(state.PoolNormal), "it keeps its place")

@@ -86,9 +86,25 @@ var (
 		return c.ParkStopping && isCurrentConv(c, ev)
 	})
 	isParkable = when("parkable", func(c *agentCtx, _ Event, in view) bool { return parkable(c, in) })
-	canDeliver = when("deliverable", func(c *agentCtx, _ Event, in view) bool { return deliverable(c, in) })
-	inNoTurn   = when("no turn", func(_ *agentCtx, _ Event, in view) bool { return in.Is(NoTurn) })
-	hasNoConv  = when("no conversation", func(c *agentCtx, _ Event, _ view) bool { return !convUp(c) })
+	// Not while starting: the start's own delivery (a new agent's kick-off,
+	// sent outside the machine, or a hand-back's) is under way, and one
+	// racing it could take its messages from it. What comes meanwhile goes
+	// with the start's outcome: its turn's end, the queue, or its
+	// failure's delivery.
+	canDeliver = when("deliverable", func(c *agentCtx, _ Event, in view) bool { return deliverable(c, in) && !in.Is(Starting) })
+	// A start that found nothing to send: a message that came while it
+	// started is delivered now. One that failed is the owner's to retry,
+	// after its backoff, not again at once.
+	startFoundNothing = guardOn("nothing to send at its start", func(c *agentCtx, ev DeliveryFailed, in view) bool {
+		return isCurrentConv(c, ev) && !heldBy(c, in) && ev.Empty
+	})
+	startSendFailed = guardOn("its start's delivery failed", func(c *agentCtx, ev DeliveryFailed, in view) bool {
+		return isCurrentConv(c, ev) && !heldBy(c, in) && !ev.Empty
+	})
+	inNoTurn = when("no turn", func(_ *agentCtx, _ Event, in view) bool { return in.Is(NoTurn) })
+	// A resume under way has no conversation yet: the agent ends now, and
+	// what the resume brings up is stopped as it lands.
+	hasNoConv = when("no conversation running", func(c *agentCtx, _ Event, _ view) bool { return !convUp(c) || c.Resuming })
 	// A delivery decided before an attach can land during it: a person
 	// attaching, or attached, holds the agent where it is.
 	notHeld = when("current, not held", func(c *agentCtx, ev Event, in view) bool {
@@ -121,7 +137,14 @@ var (
 	reposCurrent = guardOn("repos current", func(c *agentCtx, ev WorktreesSynced, _ view) bool {
 		return c.Gens.Current(GenRepos, ev.Gen)
 	})
-	reposWanted = when("conversation running", func(c *agentCtx, _ Event, _ view) bool { return convUp(c) })
+	// One sync at a time: a second would re-arm its generation and leave the
+	// first's notice stale, and itself find nothing new to say.
+	reposWanted = when("conversation running, no sync under way", func(c *agentCtx, _ Event, _ view) bool {
+		return convUp(c) && !c.armed(GenRepos)
+	})
+	reposDuringSync = when("conversation running, a sync under way", func(c *agentCtx, _ Event, _ view) bool {
+		return convUp(c) && c.armed(GenRepos)
+	})
 
 	deliveredTurn = guardOn("took a turn", func(c *agentCtx, ev Delivered, _ view) bool { return ev.Turn && isCurrentConv(c, ev) })
 
@@ -450,9 +473,6 @@ var (
 	})
 	resumeGivesUp = when("resume current, not stopping", func(c *agentCtx, ev Event, in view) bool {
 		return resumeOutcomeCurrent(c, ev) && !in.Is(Draining) && !in.Is(Ending)
-	})
-	resumeFailsEnding = when("resume current, ending", func(c *agentCtx, ev Event, in view) bool {
-		return resumeOutcomeCurrent(c, ev) && in.Is(Ending)
 	})
 
 	handOverCurrent = when("hand-over current", func(c *agentCtx, ev Event, _ view) bool {

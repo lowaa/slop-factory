@@ -44,8 +44,8 @@ type LoadSettleFacts struct {
 }
 
 // Deliver asks for the pending messages to be sent as a new turn, taking a
-// slot, to conversation Gen: Delivered, DeliveryWaiting, DeliveryHeld or
-// DeliveryUnsubmitted, stamped with Gen. A TUI driver's pointer to the inbox
+// slot, to conversation Gen: Delivered, DeliveryWaiting, DeliveryHeld,
+// DeliveryUnsubmitted or DeliveryFailed, stamped with Gen. A TUI driver's pointer to the inbox
 // isn't an effect: the driver asks for it synchronously, as it sends.
 type Deliver struct{ Gen int }
 
@@ -174,6 +174,11 @@ type Record struct {
 	Released bool
 	// State is the recorded state a park leaves the agent in.
 	State state.AgentState
+	// Exit is a joined session's exit code.
+	Exit int
+	// Adopted is a resume that took back a session that outlived the
+	// daemon.
+	Adopted bool
 }
 
 // KickScheduler asks the scheduler to look again.
@@ -207,15 +212,22 @@ const (
 	OutcomeEnded    HandBackOutcome = "ended"
 )
 
-// Reply answers Call with Value or Err.
+// Reply answers Call with Value or Err. The actor routes it to the caller
+// (fsmactor.Replier).
 type Reply struct {
 	Call  CallID
 	Value any
 	Err   error
 }
 
-// Defer says Call is answered by a later Reply.
+// Reply implements fsmactor.Replier.
+func (r Reply) Reply() (CallID, any, error) { return r.Call, r.Value, r.Err }
+
+// Defer says Call is answered by a later Reply (fsmactor.Deferrer).
 type Defer struct{ Call CallID }
+
+// Defer implements fsmactor.Deferrer.
+func (d Defer) Defer() CallID { return d.Call }
 
 // The errors a Reply carries.
 var (

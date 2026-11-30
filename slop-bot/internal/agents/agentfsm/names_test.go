@@ -123,6 +123,7 @@ func TestEveryEventReportsItsOwnKind(t *testing.T) {
 		{DeliveryWaiting{}, KindDeliveryWaiting},
 		{DeliveryHeld{}, KindDeliveryHeld},
 		{DeliveryUnsubmitted{}, KindDeliveryUnsubmitted},
+		{DeliveryFailed{}, KindDeliveryFailed},
 		{ParkRefused{}, KindParkRefused},
 		{HandOverReady{}, KindHandOverReady},
 		{HandOverFailed{}, KindHandOverFailed},

@@ -37,7 +37,7 @@ func TestADeliveryOutcomeDuringAnAttachLeavesTheAgent(t *testing.T) {
 	for name, ev := range map[string]func(r *harnessRun) Event{
 		"no slot":     func(r *harnessRun) Event { return DeliveryWaiting{r.conv()} },
 		"held":        func(r *harnessRun) Event { return DeliveryHeld{Conv: r.conv()} },
-		"unsubmitted": func(r *harnessRun) Event { return DeliveryUnsubmitted{r.conv()} },
+		"unsubmitted": func(r *harnessRun) Event { return DeliveryUnsubmitted{Conv: r.conv()} },
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

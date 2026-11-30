@@ -22,7 +22,7 @@ repo's `go.work`. Tests use go-server-kit's `clock` package's fake clock, never
 | `internal/daemon` | the daemon's components and HTTP routes, started and stopped in order |
 | `internal/control` | the unix-socket transport, peer-uid check and agent tokens |
 | `internal/api` | the request and response types shared by CLI and daemon |
-| `internal/agents` | the manager: scheduler, runners, verbs, messages, plan limits |
+| `internal/agents` | the manager: scheduler, agents (each a machine run by an actor), verbs, messages, plan limits |
 | `internal/agentspec` | validates a ticket's harness, model and effort |
 | `internal/briefing` | the built-in briefing template and its renderer |
 | `internal/tickets` | the ticketing backends: `local` (SQLite) and the factory (`backends`) that picks one from the config and namespaces its ids. The `TicketingSystem` interface, the rules, the event policy and the `conformance` suite are the repo-level `ticketing` module, which slop-tickets imports too |
@@ -152,7 +152,7 @@ summary, and no linters or Docker suites.
 
 ## Concurrency in `internal/agents`
 
-The pool (runners, the slot queue, parked agents, starts in flight,
+The pool (agents, the slot queue, parked agents, starts in flight,
 attached CLIs' streams, and whether the manager is draining) belongs to one
 goroutine, the `slotScheduler` (`pool.go`). Everything else asks it: a
 request runs on its goroutine and replies, so a check and the act on it are
@@ -160,11 +160,16 @@ one step. A request's work is quick and never asks the `slotScheduler` for
 anything itself. The drain is a phase of the pool (running, draining,
 fenced), not a flag each caller reads.
 
-Lock order, where locks remain: `syncMu` (one sync at a time), then a
-runner's `deliverMu` (one delivery at a time), its `moveMu` (one state move
-at a time), and its `mu`, a leaf. The
-`slotScheduler` may take a runner's `mu`; nobody holding `mu` waits on the
-`slotScheduler`.
+Each agent is its machine (`agentfsm`) run by an `fsmactor` actor
+(`agent.go`): everything that happens to it is an event on its mailbox, one
+at a time, and what the machine decides comes back as effects
+(`effects.go`), quick ones run on the actor, slow ones as work it tracks,
+whose outcomes are events again. Nothing else touches an agent's state:
+others read the status it publishes after each event (`agentfsm.Status`),
+which may be one event old, so whatever acts on it the machine checks
+again. An effect or the actor never waits on the `slotScheduler` holding
+anything the `slotScheduler` waits on, and the `slotScheduler` only posts
+to agents, never calls them. `syncMu` keeps one sync at a time.
 
 ## Test patterns
 

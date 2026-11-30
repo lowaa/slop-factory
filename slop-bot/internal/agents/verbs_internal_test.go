@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentfsm"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
@@ -37,9 +38,13 @@ func (v *verbTicket) Comment(_ context.Context, _ ident.Principal, _ ident.Ticke
 	return &tickets.Comment{Body: body}, nil
 }
 
+var declNames = map[agentfsm.Declared]string{
+	agentfsm.DeclAsk: "ask", agentfsm.DeclMerge: "ready_to_merge", agentfsm.DeclDone: "done", agentfsm.DeclNone: "none",
+}
+
 type declaring struct {
 	v        *agentVerbs
-	r        *runner
+	r        *agent
 	tk       *verbTicket
 	declared []string
 	p        ident.Principal
@@ -47,13 +52,14 @@ type declaring struct {
 
 func newDeclaring(t *testing.T, status tickets.Status) *declaring {
 	t.Helper()
-	r := storedRunner(t)
+	r := storedAgent(t)
 	x := &declaring{v: r.m.verbs, r: r, tk: &verbTicket{t: tickets.Ticket{ID: "1", Status: status}},
 		p: ident.AgentPrincipal(r.id, r.ticket)}
 	x.v.tickets = x.tk
-	x.v.own = func(ident.Principal) (*runner, error) { return r, nil }
-	x.v.declare = func(_ context.Context, _ *runner, d declared, summary string) {
-		x.declared = append(x.declared, string(d)+":"+summary)
+	x.v.own = func(ident.Principal) (*agent, error) { return r, nil }
+	x.v.declare = func(_ context.Context, _ *agent, d agentfsm.Declared, summary string) error {
+		x.declared = append(x.declared, declNames[d]+":"+summary)
+		return nil
 	}
 	x.v.tellUser = func(context.Context, ident.AgentID, string) {}
 	x.v.event = func(context.Context, string, ident.AgentID, ident.TicketID, any) {}
@@ -71,7 +77,7 @@ func TestEachVerbDeclaresWhatTheAgentWillDo(t *testing.T) {
 		want string
 	}{
 		{"ask", func(x *declaring) error { _, err := x.v.ask(ctx, x.p, "which way?", nil, ""); return err }, "ask:"},
-		{"discuss", func(x *declaring) error { return x.v.discuss(ctx, x.p, "drop the table?", nil, "") }, "discuss:"},
+		{"discuss", func(x *declaring) error { return x.v.discuss(ctx, x.p, "drop the table?", nil, "") }, "none:"},
 		{"ready to merge", func(x *declaring) error { return x.v.readyToMerge(ctx, x.p, "#1") }, "ready_to_merge:"},
 		{"done", func(x *declaring) error { return x.v.done(ctx, x.p, "shipped") }, "done:shipped"},
 	} {
