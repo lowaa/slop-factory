@@ -122,17 +122,11 @@ func TestEveryEventIsHandledEverywhere(t *testing.T) {
 	t.Parallel()
 	r := explored(t)
 	for _, p := range r.report.Problems {
-		if !isCheck(p.Err) {
-			t.Errorf("event %#v in %v: %v", p.Event, leavesOf(p.Snapshot), p.Err)
+		if !fsmtest.IsCheckFailure(p) {
+			t.Errorf("%v (seed %d): event %#v in %v: %v", p.Kind, p.Seed, p.Event, leavesOf(p.Snapshot), p.Err)
 		}
 	}
-	seen := map[State]bool{}
-	for _, s := range r.report.Visited {
-		seen[s] = true
-	}
-	for _, s := range exploration(t, nil).Reach {
-		assert.True(t, seen[s], "state %v was never visited", s)
-	}
+	assert.Empty(t, r.report.Unvisited(exploration(t, nil).Reach), "states never visited")
 }
 
 // The invariants hold in every configuration reached, and the microstep
@@ -142,7 +136,7 @@ func TestTheInvariantsHoldEverywhere(t *testing.T) {
 	r := explored(t)
 	shown := 0
 	for _, p := range r.report.Problems {
-		if isCheck(p.Err) && shown < 10 {
+		if fsmtest.IsCheckFailure(p) && shown < 10 {
 			shown++
 			t.Errorf("after %#v in %v: %v", p.Event, leavesOf(p.Snapshot), p.Err)
 		}
@@ -152,11 +146,6 @@ func TestTheInvariantsHoldEverywhere(t *testing.T) {
 			t.Error(v)
 		}
 	}
-}
-
-// isCheck is a failed check, not an event the machine mishandled.
-func isCheck(err error) bool {
-	return errors.Is(err, fsmtest.ErrInvariant) || errors.Is(err, fsm.ErrCommit)
 }
 
 // moveHook is the commit hook of every explored machine: MoveOf's row for a
@@ -177,7 +166,7 @@ func moveHook(def *Definition) fsm.CommitFunc[State, Event, *agentCtx] {
 		if mv.Agent != c.After.ID || mv.Ticket != c.After.Ticket {
 			return fmt.Errorf("MoveOf names %v/%v, the commit's agent is %v/%v", mv.Agent, mv.Ticket, c.After.ID, c.After.Ticket)
 		}
-		if was, _ := def.LeafIn(c.From, Activity); len(c.Transitions) == 0 || was == leaf {
+		if was, _ := def.LeafIn(c.From, Activity); c.Start || was == leaf {
 			if mv.Reason != "" || mv.GivenUp {
 				return fmt.Errorf("MoveOf gives a reason %q for an Activity leaf that stayed %v", mv.Reason, leaf)
 			}
@@ -321,7 +310,12 @@ var outcomes = map[Kind]bool{
 	KindRedeliverDue: true, KindWorktreesSynced: true, KindSettle: true,
 }
 
-func (o *observer) Microstep(ev Event, transitions []string, from, to *fsm.Snapshot[State]) {
+func (o *observer) Microstep(m *fsm.Microstep[State, Event]) {
+	ev, from, to := m.Event, m.From, m.To
+	transitions := make([]string, len(m.Taken))
+	for i, tk := range m.Taken {
+		transitions[i] = tk.Name
+	}
 	was, okFrom := o.def.LeafIn(from, Activity)
 	is, okTo := o.def.LeafIn(to, Activity)
 	if okFrom && okTo && was != is {
@@ -343,7 +337,7 @@ func (o *observer) Microstep(ev Event, transitions []string, from, to *fsm.Snaps
 	}
 }
 
-func (o *observer) Dropped(Event, bool, *fsm.Snapshot[State]) {}
+func (o *observer) Dropped(*fsm.Drop[State, Event]) {}
 
 // A move the machine makes, between recorded states.
 type move struct{ from, to state.AgentState }

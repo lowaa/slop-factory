@@ -182,7 +182,6 @@ func TestAHandBacksLeaseIsTheMachinesDecision(t *testing.T) {
 			if c.err != nil {
 				require.ErrorIs(t, err, c.err)
 			}
-			a.settled(ctx) // its step's effects done
 
 			got, err := m.opts.State.Agents.Get(ctx, "a1")
 			require.NoError(t, err)

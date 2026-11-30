@@ -15,15 +15,16 @@ import (
 )
 
 // Run runs one of the machine's effects (fsmactor.Runner), on the actor. A
-// quick one runs here; slow work goes through w, so the actor tracks it,
-// and its outcome comes back as an event.
+// quick one runs here; slow work goes through the Step's Work, so the actor
+// tracks it, and its outcome comes back as an event.
 //
 // A delivery runs here, not on a goroutine: nothing else the agent does can
 // come between reading its pending messages, taking a slot and sending
 // them, so an attach can't slip in and find the slot queue holding an agent
 // that is being attached, nor a second delivery find the first's turn not
 // yet begun.
-func (a *agent) Run(ctx context.Context, f agentfsm.Effect, w *agentWork) {
+func (a *agent) Run(ctx context.Context, f agentfsm.Effect, s *agentStep) {
+	w := s.Work
 	if a.runConv(ctx, f, w) || a.runStop(ctx, f, w) || a.runLife(ctx, f, w) || a.runBooks(ctx, f, w) {
 		return
 	}
@@ -44,9 +45,12 @@ func (a *agent) runConv(ctx context.Context, f agentfsm.Effect, w *agentWork) bo
 		// The generation the machine disarmed makes the timer's event stale.
 	case agentfsm.LoadSettleFacts:
 		w.Go(func(ctx context.Context) (agentfsm.Event, bool) { return a.settleFacts(ctx, e) })
-	// Deliveries run once the event's status is published (afterEvent): the
-	// slot they take goes by it (a slot a hand-back carries, a park or a
-	// drain under way), and the Runner isn't given the machine as it is.
+	// Deliveries run once the event's status is published (afterEvent), not
+	// here on the Step's view: the slot they take goes by that status (a
+	// slot a hand-back carries, a park or a drain under way), and an event
+	// that is a delivery's outcome lets go of the slot that delivery claimed
+	// only as the status that counts its turn goes out. Run here, a
+	// redelivery the outcome asks for would find the claim still held.
 	case agentfsm.Deliver:
 		a.later = append(a.later, func(ctx context.Context, w *agentWork) { a.deliver(ctx, w, e.Gen, false) })
 	case agentfsm.Steer:
@@ -669,9 +673,9 @@ func (a *agent) ending(w *agentWork) {
 		w.Later(0, func(ctx context.Context, _ fsmView, _ *agentfsm.Ctx, w *agentWork) { a.takeHanded(ctx, w) })
 	}
 	if resuming {
-		w.AfterScope(agentfsm.Live, func(ctx context.Context) (agentfsm.Event, bool) { tell(ctx); return nil, false })
+		w.AfterScope([]agentfsm.State{agentfsm.Live}, func(ctx context.Context) (agentfsm.Event, bool) { tell(ctx); return nil, false })
 	}
-	w.AfterScope(agentfsm.Agent, func(ctx context.Context) (agentfsm.Event, bool) {
+	w.AfterScope([]agentfsm.State{agentfsm.Agent}, func(ctx context.Context) (agentfsm.Event, bool) {
 		if s := a.session(); s != nil {
 			select {
 			case <-s.exited:

@@ -22,6 +22,7 @@ type (
 	agentActor   = fsmactor.Actor[agentfsm.State, agentfsm.Kind, agentfsm.Event, *agentfsm.Ctx, agentfsm.Effect]
 	agentConfig  = fsmactor.Config[agentfsm.State, agentfsm.Kind, agentfsm.Event, *agentfsm.Ctx, agentfsm.Effect]
 	agentWork    = fsmactor.Work[agentfsm.State, agentfsm.Event, *agentfsm.Ctx]
+	agentStep    = fsmactor.Step[agentfsm.State, agentfsm.Event, *agentfsm.Ctx]
 	agentHandled = fsmactor.Handled[agentfsm.State, agentfsm.Event, *agentfsm.Ctx]
 	agentStatus  = agentfsm.Status
 	fsmView      = fsm.View[agentfsm.State]
@@ -269,16 +270,11 @@ func (a *agent) call(ctx context.Context, build func(id agentfsm.CallID) agentfs
 	return a.actor.Call(ctx, build, opts...)
 }
 
-// settled waits until the event a Reply answered has been handled in full.
-// It works around fsmactor's ordering before go-fsm v0.6.2, which answers a
-// Reply before it runs the event's other effects and AfterEvent: a caller
-// that acts next (a person detaching, then ending the turn) would
-// otherwise overtake the delivery its event started. From v0.6.2 the
-// Reply comes after both: delete this and its two calls in attach.go (the
-// one after resumeAndWait's await stays: a status is published before
-// its event's deliveries run).
-func (a *agent) settled(ctx context.Context) {
-	_ = a.actor.Inspect(ctx, func(fsm.View[agentfsm.State], *agentfsm.Ctx) {})
+// handled waits until every event the agent was given before it has been
+// handled in full: its effects, then its AfterEvent, which publishes its
+// status and only then runs the deliveries it asked for (afterEvent).
+func (a *agent) handled(ctx context.Context) {
+	_ = a.actor.Inspect(ctx, func(fsmView, *agentfsm.Ctx) {})
 }
 
 // fire is call for an event that takes no call id.
@@ -421,7 +417,7 @@ func (a *agent) shutdown(ctx, grace context.Context) error {
 	}
 	// What the conversation posted as it went (its exit) is the machine's
 	// before the actor closes, which would drop it.
-	_ = a.actor.Inspect(grace, func(fsm.View[agentfsm.State], *agentfsm.Ctx) {})
+	a.handled(grace)
 	if cerr := a.actor.Close(grace); cerr != nil {
 		a.m.opts.Logger.Error("agents: an agent's work outlived the drain", "agent", a.id, "err", cerr)
 		if a.status.Load().Ended {
