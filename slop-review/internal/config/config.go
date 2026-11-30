@@ -231,6 +231,11 @@ type Config struct {
 	Parallelism int
 	// SeamPass runs a cross-chunk session after a split review.
 	SeamPass bool
+	// Overview runs the overview-stage personas (blast-radius) before the
+	// review. Off by default: the codex and claude reviewers explore the
+	// repository with their own tools, dependents of the diff included, so
+	// the extra session mostly repeats what the review finds.
+	Overview bool
 	// AllowSecrets lets read_file return files matching the secret-shaped
 	// denylist (see internal/toolset) instead of refusing them outright;
 	// still recorded as a warning in the final review either way.
@@ -306,9 +311,10 @@ type flagSpec struct {
 // providerconfig.DefaultReasoningEffort: the configuration chosen by
 // benchmark (fluffy-journey's self-review/reviewer/bench, variant
 // single40) over four persona sessions on package-sized chunks. A change
-// over a megabyte is still split, and its seams get their pass.
+// over a megabyte is still split, and its seams get their pass. The
+// reviewer is codex, on its default model at that effort.
 var flagSpecs = []flagSpec{
-	{"provider", "SLOP_REVIEW_PROVIDER", "claude"},
+	{"provider", "SLOP_REVIEW_PROVIDER", "codex"},
 	{"base-url", "SLOP_REVIEW_BASE_URL", ""},
 	{"model", "SLOP_REVIEW_MODEL", ""},
 	{"reasoning-effort", "SLOP_REVIEW_REASONING_EFFORT", ""},
@@ -324,6 +330,7 @@ var flagSpecs = []flagSpec{
 	{"context-budget-bytes", "SLOP_REVIEW_CONTEXT_BUDGET_BYTES", "2000000"},
 	{"parallelism", "SLOP_REVIEW_PARALLELISM", "4"},
 	{"seam-pass", "SLOP_REVIEW_SEAM_PASS", "true"},
+	{"overview", "SLOP_REVIEW_OVERVIEW", "false"},
 	{"allow-secrets", "SLOP_REVIEW_ALLOW_SECRETS", "false"},
 	{"run-checks", "SLOP_REVIEW_RUN_CHECKS", "false"},
 	{"report-to", "SLOP_REVIEW_REPORT_URL", ""},
@@ -363,7 +370,7 @@ const envFileFlag = "env-file"
 // boolFlags are the flagSpecs that may be given bare: "--run-checks" means
 // true. A value then has to follow "=", so LoadWith refuses a stray
 // argument rather than let "--allow-secrets false" read as true.
-var boolFlags = map[string]bool{"run-checks": true, "allow-secrets": true}
+var boolFlags = map[string]bool{"run-checks": true, "allow-secrets": true, "overview": true}
 
 // reportTokenEnv is where the ingest token comes from. Deliberately absent
 // from flagSpecs/providerProfiles' apiKeyEnv pattern: it must never be
@@ -480,6 +487,19 @@ func LoadWith(ctx context.Context, args []string, central CentralSource) (*Confi
 	if slices.ContainsFunc(providerFlags, l.fs.Changed) {
 		cfg.ProviderSource = SourceFlags
 	}
+	// SLOP_REVIEW_MODEL and _REASONING_EFFORT were chosen for
+	// SLOP_REVIEW_PROVIDER (or its default): under another --provider, a
+	// codex model would be sent to claude. So a --provider naming a different
+	// one takes them from the command line or its own defaults, as it does
+	// its fallback.
+	if l.fs.Changed("provider") && cfg.Route.Provider != l.providerBelowFlags() {
+		if !l.fs.Changed("model") {
+			cfg.Route.Model = ""
+		}
+		if !l.fs.Changed("reasoning-effort") {
+			cfg.Route.ReasoningEffort = ""
+		}
+	}
 	cfg.ProviderConfigCacheDir = v.GetString("SLOP_REVIEW_PROVIDER_CONFIG_CACHE_DIR")
 
 	if err := cfg.resolve(v); err != nil {
@@ -490,6 +510,20 @@ func LoadWith(ctx context.Context, args []string, central CentralSource) (*Confi
 	}
 	cfg.settleSecrets()
 	return cfg, nil
+}
+
+// providerBelowFlags is the provider the environment, the .env or the
+// default names: the one its model and effort settings were chosen for.
+func (l *layers) providerBelowFlags() string {
+	if p := l.dotEnv.Getenv("SLOP_REVIEW_PROVIDER"); p != "" {
+		return p
+	}
+	for _, s := range flagSpecs {
+		if s.key == "SLOP_REVIEW_PROVIDER" {
+			return s.def
+		}
+	}
+	return ""
 }
 
 // layers are where a run's settings come from, highest first: the flags,
@@ -615,6 +649,7 @@ func (cfg *Config) resolve(v *viper.Viper) error {
 		"SLOP_REVIEW_ALLOW_SECRETS":      &cfg.AllowSecrets,
 		"SLOP_REVIEW_RUN_CHECKS":         &cfg.RunChecks,
 		"SLOP_REVIEW_SEAM_PASS":          &cfg.SeamPass,
+		"SLOP_REVIEW_OVERVIEW":           &cfg.Overview,
 		"SLOP_REVIEW_TOOL_VERSION_DIRTY": &cfg.ToolVersionDirty,
 	} {
 		b, err := strconv.ParseBool(v.GetString(key))

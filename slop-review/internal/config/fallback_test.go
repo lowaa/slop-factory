@@ -52,7 +52,7 @@ func TestLoad_FallbackFlags(t *testing.T) {
 	t.Setenv("OPENROUTER_API_KEY", "or-key")
 	cfg := mustLoad(t, []string{"--fallback-provider=openrouter", "--fallback-model=openai/gpt-5.6-luna-pro", "--fallback-on=credits"})
 	assert.Equal(t, SourceFlags, cfg.ProviderSource, "a fallback flag chooses the reviewer too")
-	assert.Equal(t, "claude", cfg.Provider)
+	assert.Equal(t, "codex", cfg.Provider)
 	require.NotNil(t, cfg.Fallback)
 	assert.Equal(t, "openrouter", cfg.Fallback.Provider)
 	assert.Equal(t, "openai/gpt-5.6-luna-pro", cfg.Fallback.Model)

@@ -61,6 +61,39 @@ var ErrBad = errors.New("Bad thing.")'
   assert_output --partial "failed: staticcheck"
 }
 
+@test "staticcheck runs its non-default checks, and wants a package doc only where godoc shows one" {
+  write a.go '// Package m reads files.
+package m
+
+// Reads a file: not of the "Read ..." form, which ST1020 (off by default) reports.
+func Read(path string) error { return nil }'
+  write internal/i/i.go 'package i'
+  write util/mtest/mtest.go 'package mtest'
+  write cmd/m/main.go 'package main
+
+import "example.com/m"
+
+func main() { _ = m.Read("x") }'
+  write lib/l.go 'package l'
+  run lint --only=staticcheck --rebaseline
+  assert_success
+  assert_equal "$(cat "${MOD}/lint_baseline/staticcheck.txt")" "a.go ST1020
+lib/l.go ST1000"
+}
+
+@test "a go list that fails stops the run instead of skipping the package doc check" {
+  local real shim="${BATS_TEST_TMPDIR}/shim"
+  real="$(command -v go)"
+  mkdir -p "${shim}"
+  # Fails only go.sh's own listing, so staticcheck itself still runs.
+  printf '#!/usr/bin/env bash\n[[ "$*" == *"{{.ImportPath}} {{.Name}}"* ]] && exit 1\nexec %q "$@"\n' "${real}" > "${shim}/go"
+  chmod +x "${shim}/go"
+  PATH="${shim}:${PATH}" run lint --only=staticcheck --rebaseline
+  assert_failure
+  assert_output --partial "could not list the packages for ST1000"
+  [ ! -e "${MOD}/lint_baseline/staticcheck.txt" ]
+}
+
 @test "a fixed finding left in the baseline fails until --prune removes it" {
   lint --only=errcheck --rebaseline
   write a.go 'package m

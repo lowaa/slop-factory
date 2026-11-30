@@ -55,7 +55,10 @@ class ReviewWiringTest(unittest.TestCase):
 
         self.assertEqual({"PATH": "/usr/bin", "HOME": home, "OPENAI_API_KEY": "w1-openai-0012"}, base, "only the agent's layers' credentials")
         self.assertEqual([], [k for k, v in env.items() if k != "HOME" and home in v])
-        self.assertIn("CLAUDE_CODE_OAUTH_TOKEN", settings.logins.missing(env, "w1"), "the host's token is no login")
+        claude = settings.logins.missing({**env, "SLOP_REVIEW_PROVIDER": "claude"}, "w1")
+        self.assertIn("CLAUDE_CODE_OAUTH_TOKEN", claude, "the host's token is no login")
+        codex = settings.logins.missing({**env, "SLOP_REVIEW_PROVIDER": "codex"}, "w1")
+        self.assertIn("slop-haus harness login codex", codex, "the host's ~/.codex is no login")
 
     def test_the_reviewer_takes_its_script_from_run_env_and_posts_with_the_supervisors_token(self) -> None:
         config = SupervisorConfig("https://slop.example", "t", "acme")

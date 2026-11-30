@@ -55,9 +55,9 @@ class ReviewLoginsTest(unittest.TestCase):
         return ReviewLogins.under(self.root, self.refresher if shared else None)
 
     def test_the_provider_is_slop_reviews_default_unless_the_environment_names_one(self) -> None:
-        self.assertEqual("claude", review_provider({}))
-        self.assertEqual("claude", review_provider({"SLOP_REVIEW_PROVIDER": "  "}))
-        self.assertEqual("codex", review_provider({"SLOP_REVIEW_PROVIDER": "codex"}))
+        self.assertEqual("codex", review_provider({}))
+        self.assertEqual("codex", review_provider({"SLOP_REVIEW_PROVIDER": "  "}))
+        self.assertEqual("claude", review_provider({"SLOP_REVIEW_PROVIDER": "claude"}))
 
     def test_every_provider_runs_with_every_login_directory_under_the_root(self) -> None:
         write_codex_login(self.root / "harness" / "codex", self.clock.now())
@@ -99,8 +99,8 @@ class ReviewLoginsTest(unittest.TestCase):
         write_codex_login(self.root / "harness" / "codex", self.clock.now())
         write_pi_login(self.root / "harness" / "pi", "oauth")
         cases: dict[str, dict[str, str]] = {
-            "claude token": {"CLAUDE_CODE_OAUTH_TOKEN": "t"},
-            "claude key": {"ANTHROPIC_API_KEY": "k"},
+            "claude token": {"SLOP_REVIEW_PROVIDER": "claude", "CLAUDE_CODE_OAUTH_TOKEN": "t"},
+            "claude key": {"SLOP_REVIEW_PROVIDER": "claude", "ANTHROPIC_API_KEY": "k"},
             "codex": {"SLOP_REVIEW_PROVIDER": "codex"},
             "chatgpt": {"SLOP_REVIEW_PROVIDER": "chatgpt"},
             "openrouter": {"SLOP_REVIEW_PROVIDER": "openrouter", "OPENROUTER_API_KEY": "k"},
@@ -114,7 +114,7 @@ class ReviewLoginsTest(unittest.TestCase):
         write_codex_login(self.root / "harness" / "codex", self.clock.now(), mode="apikey")
         write_pi_login(self.root / "harness" / "pi", "api_key")
         cases: dict[str, tuple[dict[str, str], str]] = {
-            "claude": ({"CLAUDE_CODE_OAUTH_TOKEN": "", "OPENAI_API_KEY": "k"}, "`slop-haus harness login claude`"),
+            "claude": ({"SLOP_REVIEW_PROVIDER": "claude", "CLAUDE_CODE_OAUTH_TOKEN": "", "OPENAI_API_KEY": "k"}, "`slop-haus harness login claude`"),
             "codex": ({"SLOP_REVIEW_PROVIDER": "codex"}, "`slop-haus harness login codex`"),
             "chatgpt": ({"SLOP_REVIEW_PROVIDER": "chatgpt"}, "`slop-haus harness login pi`"),
             "openrouter": ({"SLOP_REVIEW_PROVIDER": "openrouter", "OPENAI_API_KEY": "k"}, "`slop-haus secret set OPENROUTER_API_KEY`"),
