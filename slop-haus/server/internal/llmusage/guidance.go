@@ -312,12 +312,6 @@ func loadMarks(ctx context.Context, q db.Querier, t *Transcript) (map[usagelib.R
 			&m.CacheRead, &m.CacheWrite, &m.Reasoning, &m.Reported, &m.Estimated); err != nil {
 			return nil, fmt.Errorf("scan usage mark: %w", err)
 		}
-		// As loadTranscript: a reviewer's old name keys as review. A reporter
-		// from before the rename, served by a pod from before it, can raise a
-		// mark under the old name after the migration moved the other: the
-		// two are one mark, raised to both, so neither row's scan order nor
-		// the stale one decides the charge.
-		k.Harness = k.Harness.Canonical()
 		if prev, ok := marks[k]; ok {
 			m = prev.raisedTo(m)
 		}
