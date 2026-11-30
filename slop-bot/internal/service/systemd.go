@@ -140,6 +140,14 @@ func (s *systemd) Stop(ctx context.Context) error {
 	return err
 }
 
+func (s *systemd) Restart(ctx context.Context) error {
+	if err := s.requireInstalled(); err != nil {
+		return err
+	}
+	_, err := s.systemctl(ctx, "restart", unitName)
+	return err
+}
+
 func (s *systemd) Status(ctx context.Context) (*Status, error) {
 	st := &Status{UnitPath: s.UnitPath(), Linger: s.linger(ctx)}
 	var err error

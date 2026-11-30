@@ -50,3 +50,4 @@ internal/scriptedmodel/server.go Server.Append #36
 internal/service/servicetest/ package #36
 internal/sqlitex/sqlitextest/ package #36
 internal/testexec/ package #36
+internal/upgrade/upgradetest/ package #36

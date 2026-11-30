@@ -29,6 +29,8 @@ func (a *app) serviceCmd() *cobra.Command {
 		a.serviceActionCmd("start", "Start the installed service", service.Manager.Start),
 		a.serviceActionCmd("stop", "Stop the service; it starts again at the next boot or login",
 			service.Manager.Stop),
+		a.serviceActionCmd("restart", "Restart the service on its unit as installed: stop the daemon, then start it",
+			service.Manager.Restart),
 	)
 	return cmd
 }
@@ -181,7 +183,8 @@ func (a *app) serviceUninstallCmd() *cobra.Command {
 	}
 }
 
-// serviceActionCmd is start or stop: act takes the method expression.
+// serviceActionCmd is start, stop or restart: act takes the method
+// expression.
 func (a *app) serviceActionCmd(use, short string, act func(service.Manager, context.Context) error) *cobra.Command {
 	return &cobra.Command{
 		Use:   use,

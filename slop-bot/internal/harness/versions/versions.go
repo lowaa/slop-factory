@@ -26,6 +26,10 @@ type Range struct {
 // the new version.
 var Tmux = Range{Min: "3.4"}
 
+// Git is required, not merely tested: the worktree package reads `git
+// worktree list --porcelain -z`, which arrived in 2.36.
+var Git = Range{Min: "2.36"}
+
 var versionRE = regexp.MustCompile(`\d+(\.\d+)+`)
 
 // Parse finds the first dotted version in a version string, which each

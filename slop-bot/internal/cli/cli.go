@@ -24,6 +24,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/logx"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
 	"github.com/lowaa/slop-factory/slop-bot/internal/service"
+	"github.com/lowaa/slop-factory/slop-bot/internal/upgrade"
 	"github.com/lowaa/slop-factory/slop-bot/internal/version"
 )
 
@@ -62,6 +63,12 @@ type Deps struct {
 	// nil. In-package tests set it to run the daemon on fakes (harnesses, a
 	// clock, a tmux server of their own) and to see the daemon it built.
 	newDaemon func(*daemon.Options) (*daemon.Daemon, error)
+	// upgradeOptions adjusts upgrade-build's builder: in-package tests
+	// point it at a fixture repo and a git of their own.
+	upgradeOptions func(*upgrade.Options)
+	// healthWait bounds upgrade-build's wait for the restarted daemon;
+	// zero is defaultHealthWait.
+	healthWait time.Duration
 }
 
 // FromOS is the real outside world.
@@ -122,6 +129,7 @@ func (a *app) root() *cobra.Command {
 		a.doctorCmd(),
 		a.installCmd(),
 		a.uninstallCmd(),
+		a.upgradeCmd(),
 		a.ticketCmd(),
 		a.worktreesCmd(),
 		a.tuiCmd(),
