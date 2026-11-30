@@ -11,7 +11,12 @@ import (
 	"strings"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/execx"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness/versions"
 )
+
+// ErrGoTooOld means the Go a build would run on is older than the source
+// needs.
+var ErrGoTooOld = errors.New("upgrade: Go too old for this source")
 
 // Stage is where a new binary is built: a private directory beside the one
 // it replaces, so the replace is a rename within one filesystem, never a
@@ -68,11 +73,17 @@ func (s *Stage) Close() error {
 // returns the Go version that built it.
 func (b *Builder) Build(ctx context.Context, co *Checkout, s *Stage) (string, error) {
 	app := filepath.Join(co.Dir, filepath.FromSlash(b.layout.AppDir))
-	// go picks the toolchain go.work asks for here, and refuses, saying
-	// what it needs, when it can't have it (GOTOOLCHAIN=local, no network).
+	// The Go a build here runs on: under GOTOOLCHAIN=auto, the one go.work
+	// asks for, which go fetches; otherwise the one on PATH, or the one
+	// GOTOOLCHAIN names. Checked here rather than left to go, which says so
+	// only once the build starts, and in words of its own.
 	gv, err := b.goVersion(ctx, app, co.workFile)
 	if err != nil {
 		return "", fmt.Errorf("upgrade: no Go to build this source with, so %s is unchanged: %w", s.Target, err)
+	}
+	if co.GoVersion != "" && versions.Compare(gv, co.GoVersion) < 0 {
+		return "", fmt.Errorf("%w: go %s, but this source needs go %s or later (https://go.dev/dl/, or "+
+			"GOTOOLCHAIN=auto to have go fetch it), so %s is unchanged", ErrGoTooOld, gv, co.GoVersion, s.Target)
 	}
 	b.logger.Info("building", "version", co.Version, "detail", "go "+gv)
 	if _, err := b.goIn(ctx, app, co.workFile, "build", "-trimpath",

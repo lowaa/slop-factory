@@ -240,8 +240,8 @@ func TestASourceNeedingANewerGoLeavesTheBinaryAsItWas(t *testing.T) {
 	f.repo.Push()
 
 	_, _, err := f.upgrade("main")
-	require.ErrorContains(t, err, "no Go to build this source with, so "+f.target+" is unchanged")
-	require.ErrorContains(t, err, "1.99")
+	require.ErrorIs(t, err, upgrade.ErrGoTooOld)
+	assert.ErrorContains(t, err, "needs go 1.99 or later")
 	assertUntouched(t, f)
 }
 

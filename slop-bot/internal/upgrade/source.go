@@ -93,8 +93,11 @@ type Checkout struct {
 	// Version is `git describe --always --dirty`, stamped into the build.
 	Version string
 	// Modules are the module directories checked out, the app first.
-	Modules  []string
-	workFile string
+	Modules []string
+	// GoVersion is go.work's go line: the oldest Go that builds it, since
+	// go holds every workspace module's go line to it.
+	GoVersion string
+	workFile  string
 }
 
 // Source is where the checkout lives.
@@ -141,6 +144,7 @@ func (b *Builder) Checkout(ctx context.Context, repo, ref string) (*Checkout, er
 	if err != nil {
 		return nil, err
 	}
+	co.GoVersion = work.Go
 	if err := b.checkoutModules(ctx, co, work); err != nil {
 		return nil, err
 	}
@@ -248,6 +252,7 @@ type goMod struct {
 
 // goWork is what `go work edit -json` says of a go.work.
 type goWork struct {
+	Go  string
 	Use []struct{ DiskPath string }
 }
 

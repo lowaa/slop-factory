@@ -158,10 +158,33 @@ func Git(t testing.TB) *gitx.Git {
 	return g
 }
 
-// GoEnv is the environment the fixture builds in: the test's own, with the
-// module proxy off, since the fixture needs nothing from it.
+// goEnvSet are the variables GoEnv sets itself, whatever the test's
+// environment says: what go reads that would make a build differ between
+// a laptop and CI.
+var goEnvSet = map[string]string{
+	// The go on PATH, never one fetched: the fixture asks for an old Go.
+	"GOTOOLCHAIN": "local",
+	// Nothing from the network: the fixture needs no module.
+	"GOPROXY": "off", "GOSUMDB": "off",
+	"GOFLAGS": "",
+	// No go env file (go env -w) to set any of the above behind the test.
+	"GOENV": "off",
+}
+
+// GoEnv is the environment the fixture builds in: the test's own (PATH,
+// HOME, the build cache), with goEnvSet in place of what it had for those.
 func GoEnv() []string {
-	return append(os.Environ(), "GOPROXY=off", "GOFLAGS=")
+	env := make([]string, 0, len(os.Environ())+len(goEnvSet))
+	for _, kv := range os.Environ() {
+		k, _, _ := strings.Cut(kv, "=")
+		if _, set := goEnvSet[k]; !set {
+			env = append(env, kv)
+		}
+	}
+	for k, v := range goEnvSet {
+		env = append(env, k+"="+v)
+	}
+	return env
 }
 
 // Options points o at the fixture: its layout, a private git and GoEnv.
