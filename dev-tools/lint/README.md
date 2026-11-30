@@ -69,7 +69,7 @@ less, so `lint.sh` first checks `node_modules` against the lockfile
 
 | Tool | Version | License | Checks | Runs from |
 | --- | --- | --- | --- | --- |
-| staticcheck | 0.8.2 | MIT | its default checks | `go.sh`, from every Go module's `test.sh` |
+| staticcheck | 0.8.2 | MIT | every check, as go-quality runs it; ST1000 (package doc) only on packages outside `internal/`, commands and `*test` helpers | `go.sh`, from every Go module's `test.sh` |
 | errcheck | 1.30.0 | MIT | an error dropped any way but `_ =` | `go.sh` |
 | gosec | 2.30.0 | Apache-2.0 | security rules, not tests; not G104 (errcheck's) | `go.sh` |
 | gocognit | 1.3.0 | MIT | cognitive complexity over 20, not tests | `go.sh` |
