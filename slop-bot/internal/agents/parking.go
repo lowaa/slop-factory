@@ -298,12 +298,6 @@ func (m *Manager) unpark(ctx context.Context, pa *parkedAgent) {
 	m.repark(pa)
 }
 
-func (m *Manager) setParked(ctx context.Context, id ident.AgentID, parked bool) {
-	if err := m.opts.State.Agents.SetParked(ctx, id, parked); err != nil {
-		m.opts.Logger.Warn("agents: recording whether an agent is parked", "agent", id, "parked", parked, "err", err)
-	}
-}
-
 // syncParked keeps a parked agent in step with its ticket. A change it must
 // be told of (its blockers, new repos) wakes it, and resume's own sync tells
 // it; otherwise an open, unblocked ticket's work is started for it.
