@@ -322,6 +322,10 @@ func (m *Manager) handBack(ctx context.Context, req *handBackReq) (HandBackOutco
 		}
 		return Ended, m.handOver.releaseHeld(ctx, req.id, req.holder)
 	}
+	// Caught up with the conversation first, while nothing has changed: the
+	// wait is on work the pump has under way, and must not leave the lease
+	// let go of for a hand-back that hasn't happened.
+	r.caughtUp()
 	// One ending or ended is the machine's to answer: its end lets go of
 	// the lease itself.
 	released := false
@@ -331,7 +335,6 @@ func (m *Manager) handBack(ctx context.Context, req *handBackReq) (HandBackOutco
 		}
 		released = true
 	}
-	r.caughtUp()
 	s := r.session()
 	gone := s != nil && (s.hasExited() || s.gone())
 	refining := r.refining(ctx)

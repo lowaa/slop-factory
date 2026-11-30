@@ -490,8 +490,9 @@ func (m *Manager) resumeRecorded(ctx context.Context, rec *state.Agent) {
 		// Attached but holding no lease: the daemon stopped mid hand-back.
 		// It resumes like any agent cut off mid-work.
 		if _, err := m.opts.State.Agents.SetState(ctx, &state.Transition{Agent: rec.ID, To: state.StateStarting, Reason: "an interrupted hand-back"}); err != nil {
+			// Resumed all the same: its machine's first move records it, over
+			// the stale attached row.
 			m.opts.Logger.Warn("agents: recording an interrupted hand-back", "agent", rec.ID, "err", err)
-			return
 		}
 		rec.State = state.StateStarting
 	}

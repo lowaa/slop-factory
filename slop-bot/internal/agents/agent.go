@@ -400,8 +400,9 @@ func (a *agent) shutdown(ctx, grace context.Context) error {
 		// A session that outlives the daemon is let go of here too, as its
 		// machine does at DrainBegun, which a delivery under way may hold up
 		// until the deadline would force it: a person's session is never
-		// killed by a stop.
-		a.letGoLasting(ctx, s)
+		// killed by a stop. On a goroutine of its own: a Close that hangs is
+		// what awaitExit's bound is for.
+		go a.letGoLasting(ctx, s)
 		err = a.awaitExit(ctx, s)
 	}
 	// What the conversation posted as it went (its exit) is the machine's

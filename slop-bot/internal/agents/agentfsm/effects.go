@@ -44,8 +44,8 @@ type LoadSettleFacts struct {
 }
 
 // Deliver asks for the pending messages to be sent as a new turn, taking a
-// slot, to conversation Gen: Delivered, DeliveryWaiting, DeliveryHeld or
-// DeliveryUnsubmitted, stamped with Gen. A TUI driver's pointer to the inbox
+// slot, to conversation Gen: Delivered, DeliveryWaiting, DeliveryHeld,
+// DeliveryUnsubmitted or DeliveryFailed, stamped with Gen. A TUI driver's pointer to the inbox
 // isn't an effect: the driver asks for it synchronously, as it sends.
 type Deliver struct{ Gen int }
 

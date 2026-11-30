@@ -444,6 +444,30 @@ func TestFailedMovesInARowAreAnnouncedEachFromTheLast(t *testing.T) {
 	assert.Equal(t, "waiting_user", evs[1].To)
 }
 
+// A failed move away from what state.db holds, then a failed move back to
+// it, are both announced: the move back is a move, though state.db has its
+// state, and the rewrite then has nothing to announce.
+func TestAFailedMoveBackToTheRecordedStateIsAnnounced(t *testing.T) {
+	t.Parallel()
+	f := newFixtureWith(t, state.StateIdle, func(c *agentfsm.Ctx) { c.Gens.Arm(agentfsm.GenConv) },
+		func(o *agentstore.Options, st *state.State) { o.Events = st.Events })
+	heal := f.failWrites()
+	f.fire(agentfsm.TurnStarted{Conv: f.conv()})
+	f.fire(agentfsm.TurnEnded{Conv: f.conv(), Outcome: harness.TurnCompleted})
+	// Nudged: idle, the state state.db holds.
+	f.fire(agentfsm.SettleFacts{When: now(), Gen: f.settleGen()})
+	require.Equal(t, agentfsm.Idle, f.leaf())
+
+	evs := f.stateEvents()
+	require.Len(t, evs, 2)
+	assert.Equal(t, [2]string{"idle", "working"}, [2]string{evs[0].From, evs[0].To})
+	assert.Equal(t, [2]string{"working", "idle"}, [2]string{evs[1].From, evs[1].To}, "the move back announced")
+
+	heal()
+	assert.Empty(t, f.timers.waits(), "back where state.db has it: nothing to write again")
+	assert.Equal(t, state.StateIdle, f.record().State)
+}
+
 // An announcement that fails too is warned of, and the rewrite then
 // announces the move with its record.
 func TestAnAnnouncementThatFailsIsLeftToTheRewrite(t *testing.T) {

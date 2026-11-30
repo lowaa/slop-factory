@@ -158,6 +158,11 @@ func (s *Store) save(ctx context.Context, mv *agentfsm.Move) error {
 		mv.Reason, mv.GivenUp = d.Reason, d.GivenUp
 	}
 	if s.final || mv.Persisted == s.written {
+		// Back where state.db has it, after a move only announced: nothing
+		// to write, but the log must say the agent came back.
+		if !s.final {
+			s.announce(ctx, mv)
+		}
 		s.clean()
 		return nil
 	}
@@ -236,7 +241,14 @@ func (s *Store) stateEvent(mv *agentfsm.Move) *state.NewEvent {
 
 // announce logs a move whose record failed, on its own, once.
 func (s *Store) announce(ctx context.Context, mv *agentfsm.Move) {
-	if s.opts.Events == nil || mv.Reason == "" || mv.State == s.announced || mv.State == s.written.State {
+	// Not a move from where the log last said the agent was (what was
+	// announced, or what state.db holds): a return to state.db's state after
+	// one announced is a move, and is announced.
+	from := s.written.State
+	if s.announced != "" {
+		from = s.announced
+	}
+	if s.opts.Events == nil || mv.Reason == "" || mv.State == from {
 		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, s.opts.WriteTimeout)
