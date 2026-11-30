@@ -1,0 +1,284 @@
+package agents
+
+import (
+	"context"
+	"errors"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"log/slog"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/lowaa/go-server-kit/clock"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentfsm"
+	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentstore"
+	"github.com/lowaa/slop-factory/slop-bot/internal/api"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
+	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex"
+	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex/sqlitextest"
+	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/tickets"
+)
+
+// heldConv is a conversation holding messages it took and never delivered.
+type heldConv struct {
+	harness.Conversation
+	held []*harness.Message
+}
+
+func (c heldConv) Undelivered() []*harness.Message { return c.held }
+
+// failingAgent is a bare agent over a real state.db holding its record,
+// and the database, for a test to make one write fail with a trigger.
+func failingAgent(t *testing.T) (*agent, *sqlitex.DB) {
+	t.Helper()
+	db := sqlitextest.Open(t, state.Migrations())
+	clk := clock.NewFake(time.Date(2026, 11, 30, 9, 0, 0, 0, time.UTC))
+	st := state.New(db, clk)
+	_, err := st.Agents.Create(context.Background(), &state.NewAgent{
+		ID: "a1", Ticket: "T-1", Harness: "claude-code", Driver: "rpc", Pool: state.PoolNormal,
+		State: state.StateIdle, Reason: "test", TokenHash: strings.Repeat("0", 64),
+	})
+	require.NoError(t, err)
+	m := bareManager(t, 4)
+	m.opts.State, m.opts.Clock, m.opts.Logger = st, clk, slog.New(slog.DiscardHandler)
+	m.wire()
+	a := &agent{m: m, id: "a1", ticket: "T-1", pool: state.PoolNormal}
+	return a, db
+}
+
+// effectClass is how a failure of an effect reaches the machine.
+type effectClass int
+
+const (
+	// noIO: the effect reads and writes nothing that can fail.
+	noIO effectClass = iota + 1
+	// ownEvent: its outcome, failure included, comes back as its own event
+	// (HandOverFailed, ResumeFailed, FinishFailed, a delivery's outcome,
+	// the conversation's exit), or the scheduler's next sync asks again.
+	ownEvent
+	// owedWrite: what it writes is owed (owedBy): a failure is given back,
+	// and the outbox tries it again until it lands.
+	owedWrite
+)
+
+// effectClasses says, of every effect the machine has, how its failure
+// reaches the machine. An effect that isn't here fails the test: a new one
+// must say.
+var effectClasses = map[string]effectClass{
+	"StartTimer": noIO, "StopTimer": noIO, "PumpConv": noIO, "KickScheduler": noIO, "QueueForSlot": noIO,
+	"Dequeue": noIO, "ResetRecoveries": noIO, "Recover": noIO, "Reply": noIO, "Defer": noIO, "Cleanup": noIO,
+	// A failed interrupt leaves the turn running: the message it was for
+	// is pending still, and the turn's end delivers it.
+	"Interrupt":       ownEvent,
+	"LoadSettleFacts": ownEvent, "Deliver": ownEvent, "Steer": ownEvent, "StopConv": ownEvent, "Shutdown": ownEvent,
+	"SyncWorktrees": ownEvent, "HandOver": ownEvent, "ResumeConv": ownEvent, "Finish": ownEvent,
+	"Notify": owedWrite, "TellUser": owedWrite, "Record": owedWrite, "Requeue": owedWrite,
+	"RevokeMerge": owedWrite, "ReleaseLease": owedWrite, "MarkParked": owedWrite, "Nudge": owedWrite,
+}
+
+// machineEffects are the names of agentfsm's effects, read from its source.
+func machineEffects(t *testing.T) []string {
+	t.Helper()
+	f, err := parser.ParseFile(token.NewFileSet(), "agentfsm/effects.go", nil, 0)
+	require.NoError(t, err)
+	var names []string
+	for _, d := range f.Decls {
+		fn, ok := d.(*ast.FuncDecl)
+		if !ok || fn.Name.Name != "effect" || fn.Recv == nil {
+			continue
+		}
+		if id, ok := fn.Recv.List[0].Type.(*ast.Ident); ok {
+			names = append(names, id.Name)
+		}
+	}
+	require.NotEmpty(t, names)
+	return names
+}
+
+// A failed write of each effect that owes one is given back, not dropped,
+// and lands once state.db takes it again; one that queued something for the
+// agent then gives the machine a Tell, which delivers it. Every effect the
+// machine has is either owed, answers for itself with an event, or does no
+// I/O.
+func TestEveryEffectsFailureReachesTheMachine(t *testing.T) {
+	t.Parallel()
+	owed := map[string]bool{}
+	for name, c := range effectClasses {
+		owed[name] = c == owedWrite
+	}
+	for _, name := range machineEffects(t) {
+		_, ok := effectClasses[name]
+		assert.True(t, ok, "effect %s: say how its failure reaches the machine", name)
+	}
+
+	ctx := context.Background()
+	cases := map[string]struct {
+		effect  agentfsm.Effect
+		setUp   func(t *testing.T, a *agent)
+		trigger string
+		landed  func(t *testing.T, a *agent) bool
+		tells   bool
+	}{
+		"Notify": {
+			effect: agentfsm.Notify{Notice: agentfsm.NoticeRepos, Detail: "a new repo"}, trigger: "BEFORE INSERT ON messages",
+			landed: func(t *testing.T, a *agent) bool { return a.pendingText(t, "a new repo") }, tells: true,
+		},
+		"TellUser": {
+			effect: agentfsm.TellUser{Note: agentfsm.UserTurnFailed, Detail: "boom"}, trigger: "BEFORE INSERT ON messages",
+			landed: func(t *testing.T, a *agent) bool {
+				msgs, err := a.m.opts.State.Messages.Pending(ctx, state.UserParty)
+				require.NoError(t, err)
+				return slices.ContainsFunc(msgs, func(m state.Message) bool { return strings.Contains(m.Body, "boom") })
+			},
+		},
+		"Record": {
+			effect: agentfsm.Record{Type: api.EventHandedBack, Why: "detached"}, trigger: "BEFORE INSERT ON events",
+			landed: func(t *testing.T, a *agent) bool {
+				evs, err := a.m.opts.State.Events.ReadAfter(ctx, 0, 100)
+				require.NoError(t, err)
+				return slices.ContainsFunc(evs, func(e state.Event) bool { return string(e.Type) == string(api.EventHandedBack) })
+			},
+		},
+		"Requeue": {
+			effect: agentfsm.Requeue{},
+			setUp: func(t *testing.T, a *agent) {
+				msg, err := a.m.opts.State.Messages.Enqueue(ctx, &state.NewMessage{
+					From: state.UserParty, To: state.AgentParty(a.id), Kind: state.KindTell, Body: "held",
+				})
+				require.NoError(t, err)
+				require.NoError(t, a.m.opts.State.Messages.MarkDelivered(ctx, msg.ID, state.DeliveryTurn))
+				a.setSession(&session{conv: heldConv{held: []*harness.Message{{Text: "held", IDs: []int64{msg.ID}}}}, exited: make(chan struct{})})
+			},
+			trigger: "BEFORE UPDATE ON messages",
+			landed:  func(t *testing.T, a *agent) bool { return a.pendingText(t, "held") },
+		},
+		"RevokeMerge": {
+			effect: agentfsm.RevokeMerge{},
+			setUp: func(t *testing.T, a *agent) {
+				require.NoError(t, a.m.opts.State.MergeGrants.Grant(ctx, a.ticket, state.UserParty))
+			},
+			trigger: "BEFORE DELETE ON merge_grants",
+			landed: func(t *testing.T, a *agent) bool {
+				granted, err := a.m.opts.State.MergeGrants.Granted(ctx, a.ticket)
+				require.NoError(t, err)
+				return !granted
+			},
+		},
+		"ReleaseLease": {
+			effect:  agentfsm.ReleaseLease{Holder: "cli"},
+			setUp:   func(t *testing.T, a *agent) { require.NoError(t, a.m.handOver.take(ctx, a.id, "cli")) },
+			trigger: "BEFORE UPDATE OF lease_holder ON agents",
+			landed:  func(t *testing.T, a *agent) bool { return a.record(t).Lease == nil },
+		},
+		"MarkParked": {
+			effect: agentfsm.MarkParked{Parked: true}, trigger: "BEFORE UPDATE OF parked_at ON agents",
+			landed: func(t *testing.T, a *agent) bool { return a.record(t).ParkedAt != nil },
+		},
+		"Nudge": {
+			effect: agentfsm.Nudge{}, trigger: "BEFORE UPDATE OF nudge_count ON agents",
+			landed: func(t *testing.T, a *agent) bool { return a.record(t).Nudges == 1 && a.pendingText(t, nudgeText) },
+			tells:  true,
+		},
+	}
+	for name, c := range effectClasses {
+		if c == owedWrite {
+			assert.Contains(t, cases, name, "an owed effect has its failure injected")
+		}
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			require.True(t, owed[name], "an owed effect")
+			a, db := failingAgent(t)
+			if c.setUp != nil {
+				c.setUp(t, a)
+			}
+			ops := a.owedBy(c.effect)
+			require.NotEmpty(t, ops)
+			require.NoError(t, sqlitextest.Exec(t, db, "CREATE TRIGGER inject_failure "+c.trigger+" BEGIN SELECT RAISE(ABORT, 'injected failure'); END"))
+
+			assert.Error(t, ops[0].do(ctx), "the failure is given back")
+			assert.False(t, c.landed(t, a))
+
+			require.NoError(t, sqlitextest.Exec(t, db, "DROP TRIGGER inject_failure"))
+			for _, op := range ops {
+				require.NoError(t, op.do(ctx))
+			}
+			assert.True(t, c.landed(t, a), "landed once state.db takes it")
+			last := ops[len(ops)-1]
+			if c.tells {
+				require.NotNil(t, last.then, "the machine is told, to deliver it")
+				assert.IsType(t, agentfsm.Tell{}, last.then())
+			} else {
+				assert.Nil(t, last.then)
+			}
+		})
+	}
+}
+
+func (a *agent) pendingText(t *testing.T, text string) bool {
+	t.Helper()
+	msgs, err := a.m.opts.State.Messages.Pending(context.Background(), state.AgentParty(a.id))
+	require.NoError(t, err)
+	return slices.ContainsFunc(msgs, func(m state.Message) bool { return strings.Contains(m.Body, text) })
+}
+
+// downTickets is a ticketing system that can't answer until it is up, then
+// says the ticket is in discussion.
+type downTickets struct {
+	tickets.TicketingSystem
+	up chan struct{}
+}
+
+func (d *downTickets) Get(_ context.Context, id ident.TicketID) (*tickets.Ticket, error) {
+	select {
+	case <-d.up:
+		return &tickets.Ticket{ID: id, Status: tickets.StatusDiscussion}, nil
+	default:
+		return nil, errors.New("ticketing is down")
+	}
+}
+
+// A turn's end whose facts can't be read is settled once they can, with
+// what they say: a read that failed, taken as nothing there, would settle
+// an agent in discussion as idle.
+func TestATurnsEndIsSettledOnWhatItsFactsSayOnceTheyCanBeRead(t *testing.T) {
+	t.Parallel()
+	a, _ := failingAgent(t)
+	clk := a.m.opts.Clock.(*clock.Fake)
+	down := &downTickets{up: make(chan struct{})}
+	a.m.opts.Tickets = down
+	got := make(chan agentfsm.Event, 1)
+	go func() {
+		ev, _ := a.settleFacts(context.Background(), agentfsm.LoadSettleFacts{Gen: 1})
+		got <- ev
+	}()
+
+	clk.BlockUntil(1) // the read failed, and waits to try again
+	select {
+	case ev := <-got:
+		require.FailNow(t, "settled on a read that failed", "%+v", ev)
+	default:
+	}
+	close(down.up)
+	clk.Advance(agentstore.DefaultBackoff.First)
+	f, ok := (<-got).(agentfsm.SettleFacts)
+	require.True(t, ok)
+	assert.True(t, f.Discussion)
+	assert.Equal(t, 1, f.Gen)
+}
+
+func (a *agent) record(t *testing.T) *state.Agent {
+	t.Helper()
+	rec, err := a.m.opts.State.Agents.Get(context.Background(), a.id)
+	require.NoError(t, err)
+	return rec
+}

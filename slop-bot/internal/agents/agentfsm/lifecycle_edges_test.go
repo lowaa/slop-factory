@@ -31,9 +31,11 @@ func TestAFailedDeliveryGivesBackACarriedSlot(t *testing.T) {
 	require.True(t, r.m.Context().HoldsSlot)
 	r.fire(DeliveryFailed{Conv: Conv{When: now(), Gen: r.gen(GenConv) + 1}})
 	assert.True(t, r.m.Context().HoldsSlot, "stale")
-	r.fire(DeliveryFailed{Conv: r.conv()})
+	effects := r.fire(DeliveryFailed{Conv: r.conv()})
 	assert.False(t, r.m.Context().HoldsSlot)
 	assert.False(t, active(r.m.Context(), r.m), "it holds no slot now")
+	assert.True(t, has[KickScheduler](effects), "the queue is served the slot")
+	assert.False(t, has[KickScheduler](r.fire(DeliveryFailed{Conv: r.conv()})), "none to give back")
 }
 
 // A dead agent's blocker notice waits in its inbox for its resume, rather

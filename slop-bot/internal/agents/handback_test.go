@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
+	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentstore"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
@@ -133,6 +134,36 @@ func TestAHandBackDeliversOnItsCarriedSlotAheadOfTheQueue(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, f.user(f.session()).Text, "A person worked with you directly")
 	assert.Equal(t, 1, f.pending(b.Agent), "the queued agent still waits")
+}
+
+// A hand-back whose notice can't be queued has nothing to deliver: the slot
+// it carried for it goes back, to the agent queued for one, rather than
+// held by an agent with nothing to do; and the notice, queued once state.db
+// takes it, is delivered after all.
+func TestAHandBackWhoseNoticeCantBeQueuedGivesItsSlotBack(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, oneSlot)
+	sB, b := f.waitingAgent("waiting", nil)
+	s, a := f.working("worked")
+	f.attached(s, a, &agents.AttachRequest{})
+	f.tell(b.Agent, "CSV")
+	require.Equal(t, []ident.TicketID{b.Ticket}, f.queuedTickets(state.PoolNormal), "queued: the attach holds the slot")
+	f.failOn("BEFORE INSERT ON messages WHEN NEW.kind = 'system'")
+
+	_, err := f.mgr.HandBack(f.ctx(), a.ID, holder, "the person quit the TUI")
+	require.NoError(t, err)
+	resumed := f.session()
+	assert.Contains(t, f.user(sB).Text, "CSV", "the carried slot went back")
+
+	<-f.logs.seen("queueing a notice; tried again later")
+	// Taken after the failure, and its retry armed; it waits for a slot.
+	f.tell(a.ID, "carry on")
+	f.dropFailure()
+	f.clock.Advance(agentstore.DefaultBackoff.First)
+	f.turn(sB, nil)
+	got := f.user(resumed).Text
+	assert.Contains(t, got, "A person worked with you directly")
+	assert.Contains(t, got, "carry on")
 }
 
 // A hand-back whose lease can't be let go of resumes nothing: state.db

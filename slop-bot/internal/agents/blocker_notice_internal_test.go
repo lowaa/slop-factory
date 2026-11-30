@@ -38,15 +38,15 @@ func TestABlockerNoticeIsToldOnceByItsRecord(t *testing.T) {
 	unblocked := agentfsm.Notify{Notice: agentfsm.NoticeUnblocked, Detail: "blockers done"}
 
 	for range 3 {
-		require.True(t, a.runBooks(ctx, blocked))
+		require.True(t, a.runBooks(ctx, blocked, nil))
 	}
 	assert.Equal(t, 1, a.pendingWith(t, "now blocked"))
 	rec, err := m.opts.State.Agents.Get(ctx, a.id)
 	require.NoError(t, err)
 	assert.True(t, rec.BlockedTold)
 
-	require.True(t, a.runBooks(ctx, unblocked))
-	require.True(t, a.runBooks(ctx, unblocked))
+	require.True(t, a.runBooks(ctx, unblocked, nil))
+	require.True(t, a.runBooks(ctx, unblocked, nil))
 	assert.Equal(t, 1, a.pendingWith(t, "blockers done"))
 	rec, err = m.opts.State.Agents.Get(ctx, a.id)
 	require.NoError(t, err)
@@ -75,15 +75,15 @@ func TestABlockerNoticeThatCantBeQueuedIsToldWhenOfferedAgain(t *testing.T) {
 	require.NoError(t, sqlitextest.Exec(t, db,
 		"CREATE TRIGGER inject_failure BEFORE INSERT ON messages BEGIN SELECT RAISE(ABORT, 'injected'); END"))
 
-	require.True(t, a.runBooks(ctx, blocked))
+	require.True(t, a.runBooks(ctx, blocked, nil))
 
 	rec, err := m.opts.State.Agents.Get(ctx, a.id)
 	require.NoError(t, err)
 	assert.False(t, rec.BlockedTold, "untold, for the next offer")
 
 	require.NoError(t, sqlitextest.Exec(t, db, "DROP TRIGGER inject_failure"))
-	require.True(t, a.runBooks(ctx, blocked))
-	require.True(t, a.runBooks(ctx, blocked))
+	require.True(t, a.runBooks(ctx, blocked, nil))
+	require.True(t, a.runBooks(ctx, blocked, nil))
 	assert.Equal(t, 1, a.pendingWith(t, "now blocked"))
 	rec, err = m.opts.State.Agents.Get(ctx, a.id)
 	require.NoError(t, err)

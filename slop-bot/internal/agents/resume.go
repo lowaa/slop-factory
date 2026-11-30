@@ -114,9 +114,15 @@ func (a *agent) resumeNote(ctx context.Context, was state.AgentState, adopted bo
 	_, cutShort := resumedState(was)
 	switch {
 	case adopted && cutShort:
-		a.m.enqueueNotice(ctx, a.id, adoptedNote)
+		note = adoptedNote
 	case !adopted && note != "" && (cutShort || note == recoveredNote):
-		a.m.enqueueNotice(ctx, a.id, note)
+	default:
+		return
+	}
+	// Queued before the resume says it has landed, whose delivery takes
+	// it; one that can't be is the outbox's.
+	if op := a.noticeOp(note); !a.pay(ctx, op) {
+		a.hand(op)
 	}
 }
 
@@ -219,17 +225,15 @@ func (m *Manager) restoreDead(ctx context.Context, id ident.AgentID) (*agent, bo
 // afterGiveUp parks the ticket of an agent slop-bot gave up on, so a new
 // agent isn't started straight into the same failure, or tells the user
 // it has no agent. The user decides what next.
-func (m *Manager) afterGiveUp(ctx context.Context, id ident.AgentID, ticket ident.TicketID, why string) {
+func (m *Manager) afterGiveUp(ctx context.Context, id ident.AgentID, ticket ident.TicketID, why string) error {
 	t, err := m.opts.Tickets.Get(ctx, ticket)
 	if err != nil {
-		m.opts.Logger.Warn("agents: reading the ticket of an agent given up on", "agent", id, "err", err)
-		return
+		return err
 	}
 	if t.Status == tickets.StatusPreparing || t.Status == tickets.StatusOpen {
-		_ = m.misconfigure(ctx, t, fmt.Errorf("its agent %s was released: %s", id, why))
-		return
+		return m.misconfigure(ctx, t, fmt.Errorf("its agent %s was released: %s", id, why))
 	}
-	m.tellUser(ctx, id, fmt.Sprintf("agent %s (ticket %s) was released: %s. Ticket %s is %s with no agent: "+
+	return m.queueUserNote(ctx, id, fmt.Sprintf("agent %s (ticket %s) was released: %s. Ticket %s is %s with no agent: "+
 		"`slop-bot ticket set %s --status open` starts a new one.", id, t.ID, why, t.ID, t.Status, t.ID))
 }
 
@@ -282,7 +286,7 @@ func (a *agent) syncWorktrees(ctx context.Context, gen int) (agentfsm.Event, boo
 		added = append(added, w)
 	}
 	if err != nil {
-		m.tellUser(ctx, a.id, fmt.Sprintf("couldn't make the worktrees for ticket %s's new repos: %v", t.ID, err))
+		a.hand(a.userNoteOp(fmt.Sprintf("couldn't make the worktrees for ticket %s's new repos: %v", t.ID, err)))
 	}
 	if len(added) == 0 {
 		return done, true // over, with nothing to say

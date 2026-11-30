@@ -241,7 +241,10 @@ func activityDelivery() []transition {
 		{Name: "its harness didn't take a message", From: Live, On: KindDeliveryUnsubmitted, When: notHeld, To: Stalled, Do: acts(unsubmitted)},
 		{From: Live, On: KindDeliveryUnsubmitted, Else: true, Type: fsm.Ignore},
 		// Nothing went: a slot a hand-back carried for it is given back, as
-		// no turn will spend it.
+		// no turn will spend it. A start (a new agent's, a hand-back's) whose
+		// first delivery sent nothing is idle: starting, it would hold its
+		// slot with no turn to spend it.
+		{Name: "nothing went at its start", From: Starting, On: KindDeliveryFailed, When: notHeld, To: Idle, Do: acts(slotGivenBack)},
 		{Name: "delivery failed", From: Live, On: KindDeliveryFailed, When: currentConv, Type: fsm.Internal, Do: acts(slotGivenBack)},
 		{From: Live, On: KindDeliveryFailed, Else: true, Type: fsm.Ignore},
 		{Name: "redeliver", From: Live, On: KindRedeliverDue, When: redeliverCurrent, Type: fsm.Internal, Do: acts(redeliver)},

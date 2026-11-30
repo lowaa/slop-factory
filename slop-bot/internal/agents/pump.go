@@ -146,16 +146,21 @@ func (a *agent) refining(ctx context.Context) bool {
 // which were marked delivered when it took them, so the next session
 // delivers them.
 func (m *Manager) requeue(ctx context.Context, id ident.AgentID, held []*harness.Message) {
+	if err := m.requeueHeld(ctx, held); err != nil {
+		m.opts.Logger.Warn("agents: queueing held messages again", "agent", id, "err", err)
+	}
+}
+
+// requeueHeld is requeue, giving back a failure.
+func (m *Manager) requeueHeld(ctx context.Context, held []*harness.Message) error {
 	if len(held) == 0 {
-		return
+		return nil
 	}
 	var ids []int64
 	for _, msg := range held {
 		ids = append(ids, msg.IDs...)
 	}
-	if err := m.opts.State.Messages.Requeue(context.WithoutCancel(ctx), ids); err != nil {
-		m.opts.Logger.Warn("agents: queueing held messages again", "agent", id, "err", err)
-	}
+	return m.opts.State.Messages.Requeue(context.WithoutCancel(ctx), ids)
 }
 
 func eventPayload(ev *harness.Event) *api.HarnessPayload {

@@ -64,7 +64,11 @@ a time per agent, so the history is in the order the agent moved. Its
 move exactly when `state.db` makes it. A write that fails for a reason that
 may pass is logged, the move still made, and the record (with its event)
 written again later, with a backoff; one state.db refuses for good (the
-agent ended behind it) is left as it is.
+agent ended behind it) is left as it is. What the machine's effects write
+(a notice queued for the agent, the user told, a record logged, a lease let
+go) is never dropped either: one that fails is held, in order, and tried
+again with the same backoff, and a notice queued late is then delivered. An
+ended agent's actor stops only once they have all landed.
 
 What an agent is waiting on is read from where it is recorded, not only
 from this turn's declaration: open asks mean `waiting_user`, a ticket in

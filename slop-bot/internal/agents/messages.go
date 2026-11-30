@@ -193,7 +193,11 @@ func (m *Manager) enqueueGuarded(ctx context.Context, n *state.NewMessage) (*sta
 // enqueueNotice queues a notice from slop-bot for agent id, to go with its
 // next delivery.
 func (m *Manager) enqueueNotice(ctx context.Context, id ident.AgentID, text string) bool {
-	return m.deliver.notice(ctx, id, text)
+	if err := m.deliver.notice(ctx, id, text); err != nil {
+		m.opts.Logger.Warn("agents: queueing a notice", "agent", id, "err", err)
+		return false
+	}
+	return true
 }
 
 // heldRetry is how often messages held for a person in an agent's TUI

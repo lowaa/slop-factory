@@ -84,7 +84,10 @@ type agent struct {
 	// recovery, and later their deliveries, each run once the event's status
 	// is published.
 	kick, recover bool
-	later         []func(ctx context.Context)
+	later         []func(ctx context.Context, w *agentWork)
+	// outbox holds the effects' writes that failed, tried again until each
+	// lands.
+	outbox outbox
 	// endStarted is the agent's end under way (ending); endDone is closed
 	// once its work is done.
 	endStarted bool
@@ -286,6 +289,7 @@ func (a *agent) fire(ctx context.Context, ev agentfsm.Event) error {
 // once it has ended.
 func (a *agent) afterEvent(ctx context.Context, h *agentHandled) {
 	a.store.AfterEvent(ctx, h)
+	a.takeHanded(ctx, h.Work)
 	if h.Start && a.session() != nil && !a.pumped(h) {
 		a.pump(h.Work, a.session(), a.session().gen)
 	}
@@ -303,7 +307,7 @@ func (a *agent) afterEvent(ctx context.Context, h *agentHandled) {
 	st := agentfsm.StatusOf(h.View, h.Ctx)
 	a.publish(&st)
 	for _, f := range a.later {
-		f(ctx)
+		f(ctx, h.Work)
 	}
 	a.later = nil
 	if a.recover {
@@ -464,7 +468,10 @@ func (a *agent) awaitExit(ctx context.Context, s *session) error {
 // flush writes a record the agent's store couldn't, once, after its actor
 // is done.
 func (a *agent) flush(ctx context.Context) {
-	a.flushOnce.Do(func() { _ = a.store.Flush(ctx) })
+	a.flushOnce.Do(func() {
+		_ = a.store.Flush(ctx)
+		a.flushOwed(ctx)
+	})
 }
 
 // maybeStop stops an ended agent's actor once its end's work is done, its
@@ -475,7 +482,7 @@ func (a *agent) flush(ctx context.Context) {
 // EventsClosed among them).
 func (a *agent) maybeStop() {
 	s := a.session()
-	if a.over && !a.store.Dirty() && !a.status.Load().Resuming && (s == nil || s.hasExited()) {
+	if a.over && !a.store.Dirty() && !a.owes() && !a.status.Load().Resuming && (s == nil || s.hasExited()) {
 		a.actor.Stop()
 	}
 }

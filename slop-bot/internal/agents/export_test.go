@@ -61,8 +61,8 @@ func (m *Manager) DeliverPending(ctx context.Context, id ident.AgentID) bool {
 		return false
 	}
 	s := r.session()
-	msgs, ok := m.deliver.pending(ctx, r)
-	if !ok {
+	msgs, err := m.deliver.pending(ctx, r)
+	if err != nil || len(msgs) == 0 {
 		return false
 	}
 	out := m.deliver.deliver(ctx, r, s, msgs)

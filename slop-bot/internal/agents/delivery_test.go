@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
+	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentstore"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
@@ -285,6 +286,29 @@ func TestMessagesQueuedBeforeARestartAreDeliveredAfterIt(t *testing.T) {
 	resumed := f.session()
 	require.Equal(t, s.ID, resumed.ID)
 	assert.Contains(t, f.user(resumed).Text, "go ahead")
+}
+
+// The notice of a new repo's worktree that can't be queued is tried again
+// until it is, and delivered: the worktree is recorded, so no later sync
+// would say where it is.
+func TestARepoNoticeThatCantBeQueuedIsDeliveredOnceItIs(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "")
+	s, tk, agent := f.startedAgent("t", func(nt *tickets.NewTicket) { nt.Repos = nil })
+	f.do(s, fake.Command{Cmd: fake.CmdTurnStart})
+	f.failOn("BEFORE INSERT ON messages WHEN NEW.kind = 'system'")
+	repos := []string{"app"}
+	_, err := f.tickets.Update(context.Background(), ident.UserPrincipal(), tk.ID, &tickets.TicketChange{Repos: &repos})
+	require.NoError(t, err)
+	<-f.logs.seen("queueing a notice; tried again later")
+	require.Len(t, f.agentFor(tk.ID).Worktrees, 1, "recorded: the sync is over")
+	// Taken after the failure, and its retry armed.
+	f.tell(agent.Agent, "carry on")
+	assert.Contains(t, f.user(s).Text, "carry on")
+
+	f.dropFailure()
+	f.clock.Advance(agentstore.DefaultBackoff.First)
+	assert.Contains(t, f.user(s).Text, "also touches these repos")
 }
 
 func TestARepoAddedToALiveTicketGetsAWorktree(t *testing.T) {

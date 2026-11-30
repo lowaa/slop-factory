@@ -452,6 +452,13 @@ func (m *Manager) forget(id ident.AgentID) {
 
 // event records something for `slop-bot events` and the tests that follow it.
 func (m *Manager) event(ctx context.Context, typ string, agent ident.AgentID, ticket ident.TicketID, payload any) {
+	if err := m.appendEvent(ctx, typ, agent, ticket, payload); err != nil {
+		m.opts.Logger.Warn("agents: recording an event", "type", typ, "err", err)
+	}
+}
+
+// appendEvent is event, giving back a failure.
+func (m *Manager) appendEvent(ctx context.Context, typ string, agent ident.AgentID, ticket ident.TicketID, payload any) error {
 	var raw json.RawMessage
 	if payload != nil {
 		b, err := json.Marshal(payload)
@@ -459,9 +466,8 @@ func (m *Manager) event(ctx context.Context, typ string, agent ident.AgentID, ti
 			raw = b
 		}
 	}
-	if _, err := m.opts.State.Events.Append(ctx, &state.NewEvent{Type: state.EventType(typ), Agent: agent, Ticket: ticket, Payload: raw}); err != nil {
-		m.opts.Logger.Warn("agents: recording an event", "type", typ, "err", err)
-	}
+	_, err := m.opts.State.Events.Append(ctx, &state.NewEvent{Type: state.EventType(typ), Agent: agent, Ticket: ticket, Payload: raw})
+	return err
 }
 
 // retain keeps an ended agent's transcript, because the harness prunes its
@@ -490,14 +496,23 @@ func (m *Manager) TellUser(ctx context.Context, body string) { m.tellUser(ctx, "
 
 // tellUser puts a system message in the user's inbox.
 func (m *Manager) tellUser(ctx context.Context, from ident.AgentID, body string) {
+	if err := m.queueUserNote(ctx, from, body); err != nil {
+		m.opts.Logger.Warn("agents: telling the user", "err", err)
+	}
+}
+
+// queueUserNote is tellUser, giving back a failure to queue the message:
+// one not queued isn't logged as told.
+func (m *Manager) queueUserNote(ctx context.Context, from ident.AgentID, body string) error {
 	sender := state.UserParty
 	if from != "" {
 		sender = state.AgentParty(from)
 	}
 	if _, err := m.opts.State.Messages.Enqueue(ctx, &state.NewMessage{From: sender, To: state.UserParty, Kind: state.KindSystem, Body: body}); err != nil {
-		m.opts.Logger.Warn("agents: telling the user", "err", err)
+		return err
 	}
 	m.event(ctx, EventUserTold, from, "", &api.UserToldPayload{Body: body})
+	return nil
 }
 
 // newAgentID is t<ticket>-<64 random bits>: unique across every machine

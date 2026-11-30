@@ -78,9 +78,18 @@ func (h *handOver) rotate(ctx context.Context, id ident.AgentID) (string, error)
 // release lets go of holder's lease where failing to is only worth a log:
 // it would expire anyway. One already released is fine.
 func (h *handOver) release(ctx context.Context, id ident.AgentID, holder string) {
-	if err := h.leases.ReleaseLease(ctx, id, holder); err != nil && !errors.Is(err, state.ErrConflict) {
+	if err := h.releaseOwn(ctx, id, holder); err != nil {
 		h.logger.Warn("agents: releasing an attach lease", "agent", id, "err", err)
 	}
+}
+
+// releaseOwn is release, giving back a failure: a lease that isn't
+// holder's (ErrConflict) is let go of already.
+func (h *handOver) releaseOwn(ctx context.Context, id ident.AgentID, holder string) error {
+	if err := h.leases.ReleaseLease(ctx, id, holder); err != nil && !errors.Is(err, state.ErrConflict) {
+		return err
+	}
+	return nil
 }
 
 // releaseHeld lets go of holder's lease for a hand-back, which must hold it:

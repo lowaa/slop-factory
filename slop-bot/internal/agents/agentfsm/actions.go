@@ -206,11 +206,18 @@ var (
 	turnBegan = do("turn began", func(c *agentCtx, _ Event, _ out) {
 		c.PersonIn, c.HoldsSlot, c.Waiting = false, false, false
 	})
-	leaveSettle   = do("drop the settle", func(c *agentCtx, _ Event, _ out) { c.Gens.Disarm(GenSettle) })
-	noteWaiting   = do("note a message", func(c *agentCtx, _ Event, _ out) { c.Waiting = true })
-	slotTaken     = do("slot taken", func(c *agentCtx, _ Event, _ out) { c.HoldsSlot = false })
-	slotGivenBack = do("slot given back", func(c *agentCtx, _ Event, _ out) { c.HoldsSlot = false })
-	convGone      = do("conversation gone", func(c *agentCtx, _ Event, o out) {
+	leaveSettle = do("drop the settle", func(c *agentCtx, _ Event, _ out) { c.Gens.Disarm(GenSettle) })
+	noteWaiting = do("note a message", func(c *agentCtx, _ Event, _ out) { c.Waiting = true })
+	slotTaken   = do("slot taken", func(c *agentCtx, _ Event, _ out) { c.HoldsSlot = false })
+	// A carried slot given back is free for the queue: the scheduler looks
+	// again, as nothing else that frees it would.
+	slotGivenBack = do("slot given back", func(c *agentCtx, _ Event, o out) {
+		if c.HoldsSlot {
+			c.HoldsSlot = false
+			o.Emit(KickScheduler{})
+		}
+	})
+	convGone = do("conversation gone", func(c *agentCtx, _ Event, o out) {
 		c.Gens.Disarm(GenConv)
 		c.Waiting, c.HoldsSlot = false, false
 		o.Emit(Requeue{})

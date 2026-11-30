@@ -79,10 +79,8 @@ func (x *delivering) queue(t *testing.T, kind state.MessageKind, body string) {
 
 func (x *delivering) pending(t *testing.T) []state.Message {
 	t.Helper()
-	msgs, ok := x.d.pending(context.Background(), x.r)
-	if !ok {
-		return nil
-	}
+	msgs, err := x.d.pending(context.Background(), x.r)
+	require.NoError(t, err)
 	return msgs
 }
 
@@ -201,14 +199,15 @@ func TestNothingPendingGivesUpTheQueuePlace(t *testing.T) {
 	t.Parallel()
 	x := newDelivering(t, nil)
 
-	_, ok := x.d.pending(context.Background(), x.r)
-	assert.False(t, ok)
+	msgs, err := x.d.pending(context.Background(), x.r)
+	require.NoError(t, err)
+	assert.Empty(t, msgs)
 	assert.Equal(t, []ident.AgentID{x.r.id}, x.slots.dequeued)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	_, ok = x.d.pending(ctx, x.r)
-	assert.False(t, ok)
+	_, err = x.d.pending(ctx, x.r)
+	assert.Error(t, err)
 	assert.Len(t, x.slots.dequeued, 1, "a failed read keeps it")
 }
 

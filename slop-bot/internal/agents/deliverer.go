@@ -104,21 +104,17 @@ func (d *delivery) handled() bool { return d.kind != deliveryNone }
 // pending is r's pending messages, or false when there are none to
 // deliver. With none, r gives up any slot queue place: an entry with
 // nothing to wait for would only hold up the pool.
-func (d *deliverer) pending(ctx context.Context, r *agent) ([]state.Message, bool) {
+func (d *deliverer) pending(ctx context.Context, r *agent) ([]state.Message, error) {
 	msgs, err := d.messages.Pending(ctx, state.AgentParty(r.id))
 	if err != nil {
 		// The messages may still be waiting: an agent queued for a slot
-		// keeps its place, and the scheduler's next pass tries again.
-		if ctx.Err() == nil {
-			d.logger.Warn("agents: reading pending messages", "agent", r.id, "err", err)
-		}
-		return nil, false
+		// keeps its place.
+		return nil, err
 	}
 	if len(msgs) == 0 {
 		d.slots.dequeue(r.id)
-		return nil, false
 	}
-	return msgs, true
+	return msgs, nil
 }
 
 // deliver sends msgs to r's conversation s as a new turn, on a slot it
@@ -187,14 +183,11 @@ func sendOutcome(err error) *delivery {
 // notice queues a notice from slop-bot for agent id, to go with its next
 // delivery: rendered as slop-bot's, so it carries no one's authority, and
 // never an answer to the agent's asks.
-func (d *deliverer) notice(ctx context.Context, id ident.AgentID, text string) bool {
-	if _, err := d.messages.Enqueue(ctx, &state.NewMessage{
+func (d *deliverer) notice(ctx context.Context, id ident.AgentID, text string) error {
+	_, err := d.messages.Enqueue(ctx, &state.NewMessage{
 		From: state.UserParty, To: state.AgentParty(id), Kind: state.KindSystem, Body: text,
-	}); err != nil {
-		d.logger.Warn("agents: queueing a notice", "agent", id, "err", err)
-		return false
-	}
-	return true
+	})
+	return err
 }
 
 // send puts msgs in front of s's model as one message, and marks them
