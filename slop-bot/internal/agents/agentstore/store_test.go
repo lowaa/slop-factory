@@ -427,6 +427,23 @@ func (f *fixture) settleGen() int {
 	return gen
 }
 
+// Moves that fail in a row are each announced from the one before, as the
+// log last said: not all from the state state.db still holds.
+func TestFailedMovesInARowAreAnnouncedEachFromTheLast(t *testing.T) {
+	t.Parallel()
+	f := newFixtureWith(t, state.StateStarting, nil, func(o *agentstore.Options, st *state.State) { o.Events = st.Events })
+	_ = f.failWrites()
+	f.fire(agentfsm.TurnStarted{Conv: f.conv()})
+	f.fire(agentfsm.TurnEnded{Conv: f.conv(), Outcome: harness.TurnCompleted})
+	f.fire(agentfsm.SettleFacts{When: now(), Gen: f.settleGen(), OpenAsks: true})
+
+	evs := f.stateEvents()
+	require.Len(t, evs, 2)
+	assert.Equal(t, api.StatePayload{From: "starting", To: "working", Reason: "turn started"}, evs[0])
+	assert.Equal(t, "working", evs[1].From)
+	assert.Equal(t, "waiting_user", evs[1].To)
+}
+
 // An announcement that fails too is warned of, and the rewrite then
 // announces the move with its record.
 func TestAnAnnouncementThatFailsIsLeftToTheRewrite(t *testing.T) {

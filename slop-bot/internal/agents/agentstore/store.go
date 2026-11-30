@@ -221,10 +221,16 @@ func (s *Store) write(ctx context.Context, mv *agentfsm.Move) error {
 	return err
 }
 
-// stateEvent is the agent.state event of mv, from what state.db holds.
+// stateEvent is the agent.state event of mv, from the state the log last
+// said the agent was in: a move announced but not yet recorded, or what
+// state.db holds.
 func (s *Store) stateEvent(mv *agentfsm.Move) *state.NewEvent {
+	from := s.written.State
+	if s.announced != "" {
+		from = s.announced
+	}
 	// A struct of strings always marshals.
-	payload, _ := json.Marshal(&api.StatePayload{From: string(s.written.State), To: string(mv.State), Reason: mv.Reason})
+	payload, _ := json.Marshal(&api.StatePayload{From: string(from), To: string(mv.State), Reason: mv.Reason})
 	return &state.NewEvent{Type: state.EventType(api.EventState), Agent: mv.Agent, Ticket: mv.Ticket, Payload: payload}
 }
 
