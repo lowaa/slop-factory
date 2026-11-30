@@ -39,8 +39,6 @@ func TestAJoinedExitThatTheHandBackOvertakesIsRecorded(t *testing.T) {
 	m.opts.Clock = clk
 	m.opts.State = openState(t, clk)
 	m.opts.Tickets = noTickets{}
-	// The resume fails: what it would bring up isn't what is under test.
-	m.opts.Harnesses = noHarnesses{}
 	m.wire()
 	ctx := context.Background()
 	_, err := m.opts.State.Agents.Create(ctx, &state.NewAgent{
@@ -60,24 +58,32 @@ func TestAJoinedExitThatTheHandBackOvertakesIsRecorded(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.True(t, m.slots.keep(a, true, false))
+	// A start in flight for the ticket holds the hand-back's resume at its
+	// start place: what it would bring up isn't what is under test, and it
+	// brings nothing up before the actor's close cancels it.
+	inFlight, err := m.slots.claim("T-1", state.PoolNormal)
+	require.NoError(t, err)
+	require.Nil(t, inFlight)
+	t.Cleanup(func() {
+		m.settled("T-1")
+		m.starts.Done()
+	})
 	a.run()
 	t.Cleanup(func() { _ = a.actor.Close(ctx) })
+	quit := a.session()
 
-	handedBack := make(chan error, 1)
-	go func() {
-		_, err := m.HandBack(ctx, "a1", "cli", "the person quit the TUI")
-		handedBack <- err
-	}()
+	// Answered once the resume lands, which the held start place keeps it
+	// from: the actor's close ends the wait.
+	go func() { _, _ = m.HandBack(ctx, "a1", "cli", "the person quit the TUI") }()
 	// The machine has taken the hand-back, ahead of the exit: it resumes.
 	_, err = a.await(ctx, func(st *agentStatus) bool { return st.Resuming })
 	require.NoError(t, err)
 
 	conv.events <- harness.Event{Kind: harness.Exited, ExitCode: 3}
 	close(conv.events)
-	// The resume waits for the old session to have exited, which the pump
-	// says once the machine has had its exit: the hand-back's answer comes
-	// after the exit's step.
-	require.ErrorIs(t, <-handedBack, agentfsm.ErrResumeFailed)
+	// The pump says the session has exited once the machine has had its
+	// exit, and the step that took it has written what it records.
+	<-quit.exited
 
 	evs, err := m.opts.State.Events.ReadAfter(ctx, 0, 0)
 	require.NoError(t, err)

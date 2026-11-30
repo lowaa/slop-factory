@@ -75,6 +75,10 @@ func genEvents(c *agentCtx) []Event {
 		out = append(out, Resumed{When: w, Gen: cv.Gen},
 			ResumeFailed{When: w, Gen: cv.Gen, Err: "gone"})
 	}
+	// The joined session a hand-back's resume replaced exits after it.
+	if c.JoinedGen != 0 {
+		out = append(out, HarnessExited{Conv: Conv{When: w, Gen: c.JoinedGen}, Code: 3})
+	}
 	if c.armed(GenSettle) {
 		for _, f := range []SettleFacts{
 			{}, {OpenAsks: true}, {Discussion: true}, {Blockers: true}, {Pending: true}, {Nudges: 9},
@@ -153,7 +157,7 @@ func ctxKey(c *agentCtx) string {
 		c.Decl == DeclDone, c.Decl == DeclMerge, c.Decl == DeclAsk, c.Joined, c.SessionGone, c.NoResume,
 		c.AttachAbandoned, c.HandingOver, c.HoldsSlot, c.PersonIn, c.Adopted, c.Waiting, c.EndReason != "", c.Resuming, c.FinishOwed, c.ParkStopping,
 		c.HandBack != nil, c.Pending.Attach != 0, c.Pending.HandBack != 0, c.Holder != "",
-		c.Lease, c.Recovering, len(c.Deferred) > 0, c.Caps.MidTurnSteer,
+		c.Lease, c.Recovering, len(c.Deferred) > 0, c.Caps.MidTurnSteer, c.JoinedGen != 0,
 		c.armed(GenConv), c.armed(GenSettle), c.armed(GenAttach), c.armed(GenRedeliver), c.armed(GenRepos),
 	} {
 		if b {
