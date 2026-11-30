@@ -349,6 +349,8 @@ const (
 
 func classifyExit(c *agentCtx, ev HarnessExited, in view) exitVerdict {
 	switch {
+	case joinedExitOvertaken(c, ev, in):
+		return exitJoinedQuit
 	case !isCurrentConv(c, ev):
 		return exitStale
 	case in.Is(Ending):
@@ -365,6 +367,14 @@ func classifyExit(c *agentCtx, ev HarnessExited, in view) exitVerdict {
 		return exitClean
 	}
 	return exitCrash
+}
+
+// joinedExitOvertaken is the exit of a joined session whose hand-back the
+// machine took first: the person's tmux client ends, and the hand-back
+// comes, as the session goes, while its exit can still be on its way. The
+// hand-back's resume makes it stale, but it is still the joined session's.
+func joinedExitOvertaken(c *agentCtx, ev HarnessExited, in view) bool {
+	return in.Is(Attached) && c.Resuming && !c.SessionGone && c.JoinedGen != 0 && ev.Gen == c.JoinedGen
 }
 
 func exitIs(name string, v exitVerdict) guard {
