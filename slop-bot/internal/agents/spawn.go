@@ -100,7 +100,7 @@ func (m *Manager) spawnAgent(ctx context.Context, t *tickets.Ticket, pool state.
 		m.failStart(ctx, id, t, err)
 		return fmt.Errorf("agents: starting %s for ticket %s: %w", h.Name(), t.ID, err)
 	}
-	a, err := m.adopt(ctx, &agentArgs{id: id, ticket: t.ID, harness: spec.Harness, pool: pool, caps: h.Capabilities(),
+	a, err := m.adopt(ctx, &agentArgs{id: id, ticket: t.ID, harness: spec.Harness, pool: pool, caps: h.Capabilities(), blockedTold: len(t.BlockedBy) > 0,
 		recorded: agentfsm.Persisted{State: state.StateStarting}, sess: &started{conv: conv, caps: h.Capabilities(), dir: ws.Dir}})
 	if err != nil {
 		// Turned away by the drain's fence (adopt stopped the conversation):
@@ -293,7 +293,7 @@ func (m *Manager) restore(rec *state.Agent, sess *started, with func(c *agentfsm
 	p := agentfsm.Persisted{State: rec.State, Decl: agentfsm.Declared(rec.Declared), Summary: rec.DeclaredSummary, HoldsSlot: rec.HoldsSlot}
 	return m.newAgent(&agentArgs{
 		id: rec.ID, ticket: rec.Ticket, harness: rec.Harness, pool: rec.Pool, caps: caps, recorded: p,
-		leaves: append([]agentfsm.State{leaf}, extra...), sess: sess, since: rec.StateSince,
+		leaves: append([]agentfsm.State{leaf}, extra...), sess: sess, since: rec.StateSince, blockedTold: rec.BlockedTold,
 		with: func(c *agentfsm.Ctx) {
 			c.Decl, c.Summary, c.HoldsSlot = p.Decl, p.Summary, p.HoldsSlot
 			if with != nil {

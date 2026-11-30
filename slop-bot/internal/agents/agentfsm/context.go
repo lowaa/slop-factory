@@ -78,6 +78,10 @@ type agentCtx struct {
 	// HoldsSlot carries a slot from a hand-back into the next delivery,
 	// so new work can't take it in between. Persisted.
 	HoldsSlot bool
+	// BlockedTold is whether the agent was last told its ticket is blocked:
+	// the owner records it as the notice is queued (state.db's
+	// blocked_told), and starts the machine with what was recorded.
+	BlockedTold bool
 	// PersonIn is a person found in the TUI session by a park: it isn't
 	// parked again until its next turn.
 	PersonIn bool

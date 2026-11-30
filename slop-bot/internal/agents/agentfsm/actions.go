@@ -94,6 +94,23 @@ func note(o out, detail string) {
 	}
 }
 
+// tellBlockers queues the notice of the ticket's blockers going from none to
+// some or back, once: what the agent was told is the machine's, so a
+// change offered again (the feed's redelivery, a reconcile) before the
+// owner has recorded it isn't told twice. It reports whether it told.
+func tellBlockers(c *agentCtx, ev BlockersChanged, o out) bool {
+	if ev.Any == c.BlockedTold {
+		return false
+	}
+	c.BlockedTold = ev.Any
+	n := NoticeUnblocked
+	if ev.Any {
+		n = NoticeBlocked
+	}
+	o.Emit(Notify{Notice: n, Detail: ev.Notice})
+	return true
+}
+
 // emitRecover asks the owner's recovery for a Resume or a GiveUp, which it
 // is then owed.
 func emitRecover(c *agentCtx, o out) {
@@ -406,13 +423,10 @@ var (
 		o.Raise(hb)
 	})
 
-	blockers = doOn("tell the agent", func(_ *agentCtx, ev BlockersChanged, o out) {
-		n := NoticeUnblocked
-		if ev.Any {
-			n = NoticeBlocked
+	blockers = doOn("tell the agent", func(c *agentCtx, ev BlockersChanged, o out) {
+		if tellBlockers(c, ev, o) {
+			o.Raise(Tell{When: ev.When})
 		}
-		o.Emit(Notify{Notice: n, Detail: ev.Notice})
-		o.Raise(Tell{When: ev.When})
 	})
 
 	syncRepos   = do("make worktrees", func(c *agentCtx, _ Event, o out) { o.Emit(SyncWorktrees{Gen: c.Gens.Arm(GenRepos)}) })
@@ -427,13 +441,7 @@ var (
 
 	// A dead agent's blockers are told of with its resume: the notice waits
 	// in its inbox.
-	blockersQueued = doOn("queue the notice", func(_ *agentCtx, ev BlockersChanged, o out) {
-		n := NoticeUnblocked
-		if ev.Any {
-			n = NoticeBlocked
-		}
-		o.Emit(Notify{Notice: n, Detail: ev.Notice})
-	})
+	blockersQueued = doOn("queue the notice", func(c *agentCtx, ev BlockersChanged, o out) { tellBlockers(c, ev, o) })
 
 	redeliver     = do("redeliver", func(c *agentCtx, _ Event, o out) { c.Gens.Disarm(GenRedeliver); emitDeliver(c, o) })
 	dropRedeliver = do("drop the redelivery", func(c *agentCtx, _ Event, _ out) { c.Gens.Disarm(GenRedeliver) })

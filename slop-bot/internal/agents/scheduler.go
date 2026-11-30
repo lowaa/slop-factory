@@ -307,14 +307,10 @@ func (m *Manager) syncBlocked(ctx context.Context, r *agent, a *state.Agent, t *
 	}
 	// The notice first, then the record: a lost record repeats a notice,
 	// where the other order could lose one.
-	// Recorded as told once its machine has the notice: one dropped as the
-	// actor closes is told by the next sync.
-	if err := r.fire(ctx, agentfsm.BlockersChanged{When: r.now(), Any: blocked, Notice: text}); err != nil {
-		return
-	}
-	if err := m.opts.State.Agents.SetBlockedTold(ctx, a.ID, blocked); err != nil {
-		m.opts.Logger.Warn("agents: recording a blocker notice", "agent", a.ID, "err", err)
-	}
+	// Its machine tells it, once, and records that it did: one that drops
+	// the change (it has ended, or its actor closed) leaves it untold, for
+	// the next sync to offer again.
+	r.post(agentfsm.BlockersChanged{When: r.now(), Any: blocked, Notice: text})
 }
 
 // syncWorktrees has a running agent's machine make a worktree for each repo

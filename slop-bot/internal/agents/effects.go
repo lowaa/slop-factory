@@ -118,7 +118,14 @@ func (a *agent) runBooks(ctx context.Context, f agentfsm.Effect) bool {
 	m := a.m
 	switch e := f.(type) {
 	case agentfsm.Notify:
-		m.enqueueNotice(ctx, a.id, noticeText(e))
+		queued := m.enqueueNotice(ctx, a.id, noticeText(e))
+		if queued && (e.Notice == agentfsm.NoticeBlocked || e.Notice == agentfsm.NoticeUnblocked) {
+			// Recorded once the machine told it: a sync offers a change
+			// only while the record says it is untold.
+			if err := m.opts.State.Agents.SetBlockedTold(ctx, a.id, e.Notice == agentfsm.NoticeBlocked); err != nil {
+				m.opts.Logger.Warn("agents: recording a blocker notice", "agent", a.id, "err", err)
+			}
+		}
 	case agentfsm.TellUser:
 		m.tellUser(ctx, a.id, a.userText(e))
 	case agentfsm.Record:

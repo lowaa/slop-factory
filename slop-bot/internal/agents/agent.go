@@ -160,6 +160,8 @@ type agentArgs struct {
 	// session taken back as it ran.
 	sess  *started
 	since time.Time
+	// blockedTold is what the agent was last told of its ticket's blockers.
+	blockedTold bool
 }
 
 // newAgent makes the agent's machine and actor; run starts it.
@@ -182,7 +184,7 @@ func (m *Manager) newAgent(args *agentArgs) (*agent, error) {
 		since = m.opts.Clock.Now()
 	}
 	c := &agentfsm.Ctx{
-		ID: args.id, Ticket: args.ticket, Caps: args.caps, Since: since,
+		ID: args.id, Ticket: args.ticket, Caps: args.caps, Since: since, BlockedTold: args.blockedTold,
 		Policy: agentfsm.Policy{Nudges: m.opts.Config.Agents.Nudges, HeldRetry: heldRetry, ParkGrace: parkGrace},
 	}
 	if args.with != nil {

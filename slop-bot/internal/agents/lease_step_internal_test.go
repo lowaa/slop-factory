@@ -1,0 +1,78 @@
+package agents
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/lowaa/go-fsm/fsmactor"
+	"github.com/lowaa/go-server-kit/clock"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentfsm"
+	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/ticketing/ident"
+)
+
+// An attach's lease and the agent's attached state agree in state.db
+// whatever came of the Call the lease went with: a join that took it, or a
+// hand-back that let it go, answered by the machine, or withdrawn, dropped
+// as the actor closed, or given up by its caller as it ran. A Call the
+// machine never had leaves the lease as the machine last knew it; one it
+// had is its transitions' to settle.
+func TestALeaseAgreesWithTheMachineWhateverCameOfItsCall(t *testing.T) {
+	t.Parallel()
+	withdrawn := fmt.Errorf("%w: %w", fsmactor.ErrWithdrawn, context.Canceled)
+	abandoned := fmt.Errorf("%w: %w", fsmactor.ErrAbandoned, context.Canceled)
+	for name, c := range map[string]struct {
+		move leaseMove
+		err  error
+		// held is whether the lease is held after.
+		held bool
+	}{
+		"a join the machine had":        {move: leaseTaken, held: true},
+		"a join the machine refused":    {move: leaseTaken, err: agentfsm.ErrNotLive, held: true},
+		"a join withdrawn":              {move: leaseTaken, err: withdrawn},
+		"a join its actor closed on":    {move: leaseTaken, err: fsmactor.ErrClosed},
+		"a join dropped at close":       {move: leaseTaken, err: fsmactor.ErrDropped},
+		"a join given up as it ran":     {move: leaseTaken, err: abandoned},
+		"a hand-back the machine had":   {move: leaseLet},
+		"a hand-back its actor closed":  {move: leaseLet, err: fsmactor.ErrClosed, held: true},
+		"a hand-back dropped at close":  {move: leaseLet, err: fsmactor.ErrDropped, held: true},
+		"a hand-back withdrawn":         {move: leaseLet, err: withdrawn, held: true},
+		"a hand-back given up, running": {move: leaseLet, err: abandoned},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			m := bareManager(t, 4)
+			m.opts.Logger = slog.New(slog.DiscardHandler)
+			m.opts.Clock = clock.NewFake(t0Park)
+			m.opts.State = openState(t, m.opts.Clock)
+			m.wire()
+			ctx := context.Background()
+			id := "a-" + strings.ReplaceAll(name, " ", "-")
+			r := idleAgent(ident.AgentID(id), time.Time{})
+			r.m = m
+			_, err := m.opts.State.Agents.Create(ctx, &state.NewAgent{
+				ID: r.id, Ticket: r.ticket, Harness: "claude-code", Driver: "rpc", Pool: state.PoolNormal,
+				State: state.StateWorking, Reason: "test", TokenHash: strings.Repeat("0", 64),
+			})
+			require.NoError(t, err)
+			// As the caller left it: a join took the lease, a hand-back let it go.
+			if c.move == leaseTaken {
+				require.NoError(t, m.handOver.take(ctx, r.id, "cli"))
+			}
+
+			m.leaseInStep(ctx, r, "cli", c.move, c.err)
+
+			got, err := m.opts.State.Agents.Get(ctx, r.id)
+			require.NoError(t, err)
+			assert.Equal(t, c.held, got.Lease != nil, "lease held")
+			assert.Equal(t, c.held, got.Mode == state.ModeAttached, "attached mode goes with the lease")
+		})
+	}
+}

@@ -153,18 +153,10 @@ func (m *Manager) Attach(ctx context.Context, req *AttachRequest) (*Attachment, 
 			Plan: plan.kind, LeaseTaken: join}
 	})
 	r.settled(ctx)
+	if join {
+		m.leaseInStep(ctx, r, req.Holder, leaseTaken, err)
+	}
 	if err != nil {
-		switch {
-		case join && (errors.Is(err, fsmactor.ErrWithdrawn) || errors.Is(err, fsmactor.ErrClosed) || errors.Is(err, fsmactor.ErrDropped)):
-			// The machine never had the attach, so nothing else lets its
-			// lease go.
-			m.handOver.release(context.WithoutCancel(ctx), a.ID, req.Holder)
-		case join && errors.Is(err, fsmactor.ErrAbandoned):
-			// The machine may have joined it for a caller who has gone, with
-			// no CLI to hand it back: it is handed back now, not when the
-			// lease expires.
-			_, _ = m.handBack(context.WithoutCancel(ctx), &handBackReq{id: a.ID, holder: req.Holder, why: "the attach was given up"})
-		}
 		return nil, m.attachRefused(r, a, err)
 	}
 	return m.attachment(ctx, a, plan.spec, &done)
@@ -332,10 +324,12 @@ func (m *Manager) handBack(ctx context.Context, req *handBackReq) (HandBackOutco
 	}
 	// One ending or ended is the machine's to answer: its end lets go of
 	// the lease itself.
+	released := false
 	if st := r.status.Load(); req.release != nil && !st.Ending && !st.Ended {
 		if err := req.release(ctx); err != nil {
 			return "", err
 		}
+		released = true
 	}
 	r.caughtUp()
 	s := r.session()
@@ -348,17 +342,60 @@ func (m *Manager) handBack(ctx context.Context, req *handBackReq) (HandBackOutco
 		return agentfsm.HandBack{When: r.now(), Call: id, Holder: req.holder, Why: req.why, SessionGone: gone, Refining: refining}
 	}, fsmactor.Durable())
 	r.settled(ctx)
+	if released {
+		m.leaseInStep(ctx, r, req.holder, leaseLet, err)
+	}
+	return handedBack(r, req.id, out, err)
+}
+
+// handedBack is what a hand-back's Call came to, as the API says it.
+func handedBack(r *agent, id ident.AgentID, out agentfsm.HandBackOutcome, err error) (HandBackOutcome, error) {
 	switch {
 	case errors.Is(err, agentfsm.ErrNotAttached):
 		return "", fmt.Errorf("%w: %w", ErrNotAttached, err)
 	case errors.Is(err, agentfsm.ErrStopping):
 		return "", errStoppingStart
 	case errors.Is(err, fsmactor.ErrClosed), errors.Is(err, fsmactor.ErrDropped):
+		if !r.status.Load().Ended {
+			return "", errStoppingStart // the attach stands, for the next daemon
+		}
 		return Ended, nil
 	case err != nil:
-		return "", fmt.Errorf("agents: handing back %s: %w", req.id, err)
+		return "", fmt.Errorf("agents: handing back %s: %w", id, err)
 	}
 	return HandBackOutcome(out), nil
+}
+
+// leaseMove is what the caller did to the lease before its Call: took it
+// (a join) or let it go (a hand-back).
+type leaseMove int
+
+const (
+	leaseTaken leaseMove = iota + 1
+	leaseLet
+)
+
+// leaseInStep keeps holder's lease on r in step with what r's machine had
+// of the Call it went with, on every outcome. A Call the machine had
+// (answered, or refused for a reason of its own) is the machine's: its
+// transitions let the lease go or keep it. One it never had (withdrawn,
+// or dropped as the actor closed) puts the lease back as the machine
+// last knew it. One whose caller gave up as it ran is the machine's too,
+// but a join it may have made for nobody is handed back now, not when the
+// lease expires.
+func (m *Manager) leaseInStep(ctx context.Context, r *agent, holder string, move leaseMove, err error) {
+	ctx = context.WithoutCancel(ctx)
+	never := errors.Is(err, fsmactor.ErrWithdrawn) || errors.Is(err, fsmactor.ErrClosed) || errors.Is(err, fsmactor.ErrDropped)
+	switch {
+	case never && move == leaseTaken:
+		m.handOver.release(ctx, r.id, holder)
+	case never && move == leaseLet && !r.status.Load().Ended:
+		if terr := m.handOver.take(ctx, r.id, holder); terr != nil {
+			m.opts.Logger.Warn("agents: keeping an attach whose hand-back never ran", "agent", r.id, "err", terr)
+		}
+	case errors.Is(err, fsmactor.ErrAbandoned) && move == leaseTaken:
+		_, _ = m.handBack(ctx, &handBackReq{id: r.id, holder: holder, why: "the attach was given up"})
+	}
 }
 
 // claimStart holds ticket's start place for a start run on the caller's
