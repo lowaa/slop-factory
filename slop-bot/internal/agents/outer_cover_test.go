@@ -117,6 +117,9 @@ func TestAParkedAgentWhoseRoomIsRefusedStaysQueuedUntilAnotherCanBeParked(t *tes
 	for len(refused) < 2 {
 		refused[f.await(agents.EventParkRefused, nil).Agent] = true
 	}
+	// The refusal is logged on the victim's actor; the unpark's start puts
+	// a1 back among the parked once it hears, and then settles.
+	f.mgr.WaitStarts()
 	assert.True(t, f.mgr.IsParked(a1.Agent))
 	assert.Equal(t, 1, f.pending(a1.Agent))
 	assert.Equal(t, []ident.TicketID{a1.Ticket}, f.queuedTickets(state.PoolNormal), "it keeps its place")
