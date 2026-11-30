@@ -307,8 +307,10 @@ func (m *Manager) syncBlocked(ctx context.Context, r *agent, a *state.Agent, t *
 	}
 	// The notice first, then the record: a lost record repeats a notice,
 	// where the other order could lose one.
-	if err := r.actor.Post(ctx, agentfsm.BlockersChanged{When: r.now(), Any: blocked, Notice: text}); err != nil {
-		return // not told: the next sync tells it
+	// Recorded as told once its machine has the notice: one dropped as the
+	// actor closes is told by the next sync.
+	if err := r.fire(ctx, agentfsm.BlockersChanged{When: r.now(), Any: blocked, Notice: text}); err != nil {
+		return
 	}
 	if err := m.opts.State.Agents.SetBlockedTold(ctx, a.ID, blocked); err != nil {
 		m.opts.Logger.Warn("agents: recording a blocker notice", "agent", a.ID, "err", err)

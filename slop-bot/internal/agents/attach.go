@@ -155,7 +155,7 @@ func (m *Manager) Attach(ctx context.Context, req *AttachRequest) (*Attachment, 
 	r.settled(ctx)
 	if err != nil {
 		switch {
-		case join && errors.Is(err, fsmactor.ErrWithdrawn):
+		case join && (errors.Is(err, fsmactor.ErrWithdrawn) || errors.Is(err, fsmactor.ErrClosed) || errors.Is(err, fsmactor.ErrDropped)):
 			// The machine never had the attach, so nothing else lets its
 			// lease go.
 			m.handOver.release(context.WithoutCancel(ctx), a.ID, req.Holder)
@@ -341,9 +341,12 @@ func (m *Manager) handBack(ctx context.Context, req *handBackReq) (HandBackOutco
 	s := r.session()
 	gone := s != nil && (s.hasExited() || s.gone())
 	refining := r.refining(ctx)
+	// Durable: with the lease let go of, the machine must have the
+	// hand-back even if its caller goes, or the agent stays attached with
+	// no lease to hand back by.
 	out, err := fsmactor.CallAs[agentfsm.HandBackOutcome](ctx, r.actor, func(id agentfsm.CallID) agentfsm.Event {
 		return agentfsm.HandBack{When: r.now(), Call: id, Holder: req.holder, Why: req.why, SessionGone: gone, Refining: refining}
-	})
+	}, fsmactor.Durable())
 	r.settled(ctx)
 	switch {
 	case errors.Is(err, agentfsm.ErrNotAttached):

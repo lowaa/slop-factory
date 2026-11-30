@@ -240,13 +240,16 @@ func (a *agent) syncWorktrees(ctx context.Context, gen int) (agentfsm.Event, boo
 	a.worktreeMu.Lock()
 	defer a.worktreeMu.Unlock()
 	m := a.m
+	// Every way out says the sync is over, so the next can run: one that
+	// couldn't read is tried again by the scheduler's next sync.
+	done := agentfsm.WorktreesSynced{When: a.now(), Gen: gen}
 	rec, err := m.opts.State.Agents.Get(ctx, a.id)
 	if err != nil {
-		return nil, false
+		return done, true
 	}
 	t, err := m.opts.Tickets.Get(ctx, a.ticket)
 	if err != nil {
-		return nil, false
+		return done, true
 	}
 	have := map[string]bool{}
 	primary := false
@@ -255,7 +258,7 @@ func (a *agent) syncWorktrees(ctx context.Context, gen int) (agentfsm.Event, boo
 		primary = primary || w.Primary
 	}
 	if !slices.ContainsFunc(t.Repos, func(repo string) bool { return !have[repo] }) {
-		return nil, false
+		return done, true
 	}
 	ctx, cancel := context.WithTimeout(ctx, m.startTimeout())
 	defer cancel()
@@ -278,7 +281,6 @@ func (a *agent) syncWorktrees(ctx context.Context, gen int) (agentfsm.Event, boo
 	if err != nil {
 		m.tellUser(ctx, a.id, fmt.Sprintf("couldn't make the worktrees for ticket %s's new repos: %v", t.ID, err))
 	}
-	done := agentfsm.WorktreesSynced{When: a.now(), Gen: gen}
 	if len(added) == 0 {
 		return done, true // over, with nothing to say
 	}
