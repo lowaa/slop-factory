@@ -30,12 +30,12 @@ func TestLoad_Defaults(t *testing.T) {
 	cfg, err := Load(nil)
 	require.NoError(t, err)
 
-	assert.Equal(t, "claude", cfg.Provider)
-	assert.Equal(t, ProviderKindClaude, cfg.ProviderKind)
-	assert.Empty(t, cfg.BaseURL, "the Claude Code CLI picks its own endpoint")
+	assert.Equal(t, "codex", cfg.Provider)
+	assert.Equal(t, ProviderKindCodex, cfg.ProviderKind)
+	assert.Empty(t, cfg.BaseURL, "the Codex CLI picks its own endpoint")
 	assert.Empty(t, cfg.APIKey, "the default provider needs no API key")
-	assert.Equal(t, "claude-sonnet-5-5", cfg.Model)
-	assert.Equal(t, "xhigh", cfg.ReasoningEffort, "claude takes xhigh, the single pass's effort")
+	assert.Equal(t, "gpt-5.6-luna", cfg.Model)
+	assert.Equal(t, "xhigh", cfg.ReasoningEffort, "codex takes xhigh, the single pass's effort")
 	assert.Equal(t, "standard", cfg.Persona)
 	assert.Equal(t, "personas", cfg.PersonaDir)
 	assert.Equal(t, ".", cfg.RepoRoot)
@@ -47,7 +47,36 @@ func TestLoad_Defaults(t *testing.T) {
 	assert.Equal(t, 2000000, cfg.ContextBudgetBytes)
 	assert.Equal(t, 4, cfg.Parallelism)
 	assert.True(t, cfg.SeamPass)
+	assert.False(t, cfg.Overview, "one session: the standard pass alone")
 	assert.False(t, cfg.AllowSecrets)
+}
+
+func TestLoad_OverviewIsAChoice(t *testing.T) {
+	cfg := mustLoad(t, []string{"--overview"})
+	assert.True(t, cfg.Overview)
+	t.Setenv("SLOP_REVIEW_OVERVIEW", "true")
+	assert.True(t, mustLoad(t, nil).Overview)
+}
+
+// The model and effort set below the command line were chosen for the
+// provider set there; a --provider naming another gets its own defaults,
+// rather than, say, a codex model sent to claude.
+func TestLoad_AnotherProviderOnTheCommandLineDoesNotTakeTheEnvModel(t *testing.T) {
+	t.Setenv("SLOP_REVIEW_PROVIDER", "codex")
+	t.Setenv("SLOP_REVIEW_MODEL", "gpt-5.6-luna")
+	t.Setenv("SLOP_REVIEW_REASONING_EFFORT", "medium")
+
+	cfg := mustLoad(t, []string{"--provider=claude"})
+	assert.Equal(t, "claude-sonnet-5-5", cfg.Model)
+	assert.Equal(t, "xhigh", cfg.ReasoningEffort)
+
+	cfg = mustLoad(t, []string{"--provider=claude", "--model=claude-haiku-5-5", "--reasoning-effort=low"})
+	assert.Equal(t, "claude-haiku-5-5", cfg.Model)
+	assert.Equal(t, "low", cfg.ReasoningEffort)
+
+	cfg = mustLoad(t, []string{"--provider=codex"})
+	assert.Equal(t, "gpt-5.6-luna", cfg.Model, "the same provider keeps its settings")
+	assert.Equal(t, "medium", cfg.ReasoningEffort)
 }
 
 // The one-setting switch back to OpenRouter the docs promise: the env var
@@ -168,6 +197,7 @@ func TestLoad_ReasoningEffortForAProviderThatTakesIt(t *testing.T) {
 	assert.Equal(t, "high", cfg.ReasoningEffort)
 	assert.Empty(t, cfg.APIKey, "a profile without an API key env var needs no key")
 
+	t.Setenv("SLOP_REVIEW_PROVIDER", "effortful")
 	t.Setenv("SLOP_REVIEW_REASONING_EFFORT", "low")
 	cfg, err = Load([]string{"--provider=effortful"})
 	require.NoError(t, err)
@@ -554,7 +584,7 @@ func TestLoadWith_OnlyARunThatReportsLooksTheConfigUp(t *testing.T) {
 	require.NoError(t, err)
 	assert.Zero(t, central.calls)
 	assert.Equal(t, SourceLocal, cfg.ProviderSource)
-	assert.Equal(t, "claude", cfg.Provider)
+	assert.Equal(t, "codex", cfg.Provider)
 }
 
 func TestLoadWith_NoCentralConfigMeansLocalSettingsWithTheNotes(t *testing.T) {
@@ -563,7 +593,7 @@ func TestLoadWith_NoCentralConfigMeansLocalSettingsWithTheNotes(t *testing.T) {
 	cfg, err := LoadWith(context.Background(), nil, central)
 	require.NoError(t, err)
 	assert.Equal(t, SourceLocal, cfg.ProviderSource)
-	assert.Equal(t, "claude", cfg.Provider)
+	assert.Equal(t, "codex", cfg.Provider)
 	assert.Equal(t, []string{"server unreachable; using local settings"}, cfg.Notes)
 }
 

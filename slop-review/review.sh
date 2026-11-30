@@ -25,10 +25,10 @@ Usage: review.sh [-m|--model <slug>] [slop-review flags...]
                                     OPENROUTER_API_KEY.
                         openai      OpenAI's API, paid per token with
                                     OPENAI_API_KEY.
-                        codex       The Codex CLI (`codex exec`) under your
+                        codex       (default) The Codex CLI (`codex exec`) under your
                                     Codex login, in its read-only, offline
                                     sandbox. Local machines only, never CI.
-                        claude      (default) Claude Code (`claude -p`) under your
+                        claude      Claude Code (`claude -p`) under your
                                     Claude Code login, in its read-only,
                                     offline sandbox. Local machines only.
                       codex and claude read the repository with their own
@@ -117,8 +117,10 @@ Usage: review.sh [-m|--model <slug>] [slop-review flags...]
 
 By default a review is one pass: `review.sh --intent <file>` runs the
 standard persona over the whole change in a single session, 40 turns, at
-the effort above (after a blast-radius pass that maps what outside the diff
-depends on it). Other personas are an explicit choice, e.g.:
+the effort above. --overview adds a blast-radius session first, mapping
+what outside the diff depends on it (also SLOP_REVIEW_OVERVIEW=true); codex
+and claude follow dependents with their own tools anyway. Other personas
+are an explicit choice, e.g.:
   review.sh --persona=security --from-commit-hash=abc123
   review.sh --persona=standard,concurrency
   review.sh --persona=all

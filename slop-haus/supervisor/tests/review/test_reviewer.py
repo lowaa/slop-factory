@@ -113,7 +113,7 @@ class ReviewerTest(unittest.TestCase):
         self.env: dict[str, str] = {
             "PATH": os.environ["PATH"], "HOME": str(self.root), "FAKE_RECORD": str(self.record), "FAKE_FIFO": str(self.fifo),
             "GIT_CONFIG_NOSYSTEM": "1", "SLOP_REVIEW_REPORT_TOKEN": "an agent's own token",
-            "CLAUDE_CODE_OAUTH_TOKEN": "a-tenant-login-0001",
+            "SLOP_REVIEW_PROVIDER": "claude", "CLAUDE_CODE_OAUTH_TOKEN": "a-tenant-login-0001",
         }
         self._fifo: TextIO | None = None
         self.supervisor_root = self.root / "tenant"
