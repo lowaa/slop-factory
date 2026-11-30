@@ -34,7 +34,11 @@ type upgradeFixture struct {
 
 func newUpgradeFixture(t *testing.T, h *harness) *upgradeFixture {
 	t.Helper()
-	u := &upgradeFixture{h: h, repo: upgradetest.New(t), target: filepath.Join(h.home, "bin", "slop-bot"),
+	// Resolved, as the paths upgrade-build reports are: on macOS the temp
+	// dir is under /var, a symlink to /private/var.
+	home, err := filepath.EvalSymlinks(h.home)
+	require.NoError(t, err)
+	u := &upgradeFixture{h: h, repo: upgradetest.New(t), target: filepath.Join(home, "bin", "slop-bot"),
 		runner: servicetest.NewHealthyRunner("linux", os.Getuid())}
 	require.NoError(t, os.MkdirAll(filepath.Dir(u.target), 0o700))
 	testexec.WriteScript(t, u.target, "#!/bin/sh\necho old\n")

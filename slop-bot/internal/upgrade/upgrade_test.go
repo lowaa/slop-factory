@@ -31,14 +31,16 @@ const oldBinary = "#!/bin/sh\necho old\n"
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
-	root := t.TempDir()
+	// Resolved, as the paths upgrade reports are: on macOS the temp dir is
+	// under /var, a symlink to /private/var.
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
 	f := &fixture{t: t, repo: upgradetest.New(t), cache: filepath.Join(root, "cache", "slop-bot"),
 		target: filepath.Join(root, "bin", "app")}
 	require.NoError(t, os.MkdirAll(filepath.Dir(f.target), 0o755))
 	testexec.WriteScript(t, f.target, oldBinary)
 	o := &upgrade.Options{Runner: execx.Exec{}, Dir: f.cache, UID: os.Getuid(), Logger: slog.New(slog.DiscardHandler)}
 	upgradetest.Options(t)(o)
-	var err error
 	f.b, err = upgrade.New(o)
 	require.NoError(t, err)
 	return f
@@ -361,6 +363,26 @@ func TestTheBuildIsOfTheCommitAlone(t *testing.T) {
 	assert.Equal(t, upgradetest.Tag, co.Version, "not dirty")
 	assert.Equal(t, "two", output(t, f.target))
 	assert.NoFileExists(t, filepath.Join(src, "libs", "two", "stray.go"))
+}
+
+// A cache dir reached through a symlinked parent (macOS's /var is
+// /private/var, so every temp dir is) still builds: go resolves the
+// directory it builds in, so the workspace file must name it resolved too.
+func TestACacheDirUnderASymlinkedParentBuilds(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	link := filepath.Join(t.TempDir(), "linked-cache")
+	require.NoError(t, os.Symlink(filepath.Dir(filepath.Dir(f.cache)), link))
+	o := &upgrade.Options{Runner: execx.Exec{}, Dir: filepath.Join(link, "cache", "slop-bot"), UID: os.Getuid(),
+		Logger: slog.New(slog.DiscardHandler)}
+	upgradetest.Options(t)(o)
+	var err error
+	f.b, err = upgrade.New(o)
+	require.NoError(t, err)
+
+	_, _, err = f.upgrade("main")
+	require.NoError(t, err)
+	assert.Equal(t, upgradetest.Tag, output(t, f.target, "version"))
 }
 
 // A checkout dir without a .git (a clone that was cut short before

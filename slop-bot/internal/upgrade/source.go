@@ -181,6 +181,14 @@ func (b *Builder) privateDir() error {
 	if info.Mode().Perm()&0o022 != 0 {
 		return fmt.Errorf("upgrade: %s is writable by others (mode %v): chmod go-w it first", b.dir, info.Mode().Perm())
 	}
+	// Resolved, so the checkout is named as go names it: go resolves the
+	// directory it builds in, and a workspace file under an unresolved path
+	// (macOS's /var is /private/var) wouldn't list that directory's module.
+	real, err := filepath.EvalSymlinks(b.dir)
+	if err != nil {
+		return fmt.Errorf("upgrade: %w", err)
+	}
+	b.dir = real
 	return nil
 }
 
