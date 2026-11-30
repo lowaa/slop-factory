@@ -233,16 +233,21 @@ func (m *Manager) restoreDead(ctx context.Context, id ident.AgentID) (*agent, bo
 // afterGiveUp parks the ticket of an agent slop-bot gave up on, so a new
 // agent isn't started straight into the same failure, or tells the user
 // it has no agent. The user decides what next.
+// It fails, for its owed retry, only on the ticket's read: misconfigure
+// tells the user itself, whatever came of it, and its conditional update,
+// tried again on a ticket that moved since, would undo the user's move.
 func (m *Manager) afterGiveUp(ctx context.Context, id ident.AgentID, ticket ident.TicketID, why string) error {
 	t, err := m.opts.Tickets.Get(ctx, ticket)
 	if err != nil {
 		return err
 	}
 	if t.Status == tickets.StatusPreparing || t.Status == tickets.StatusOpen {
-		return m.misconfigure(ctx, t, fmt.Errorf("its agent %s was released: %s", id, why))
+		_ = m.misconfigure(ctx, t, fmt.Errorf("its agent %s was released: %s", id, why))
+		return nil
 	}
-	return m.queueUserNote(ctx, id, fmt.Sprintf("agent %s (ticket %s) was released: %s. Ticket %s is %s with no agent: "+
+	m.tellUser(ctx, id, fmt.Sprintf("agent %s (ticket %s) was released: %s. Ticket %s is %s with no agent: "+
 		"`slop-bot ticket set %s --status open` starts a new one.", id, t.ID, why, t.ID, t.Status, t.ID))
+	return nil
 }
 
 // syncWorktrees gives the agent a worktree for each repo added to its

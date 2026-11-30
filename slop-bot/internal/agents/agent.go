@@ -377,7 +377,10 @@ func (a *agent) await(ctx context.Context, ok func(st *agentStatus) bool) (*agen
 // delivery has just claimed one.
 func (a *agent) active() bool { return a.status.Load().Active || a.claimed.Load() }
 
-func (a *agent) parkable() bool { return a.status.Load().Parkable }
+// Not one whose delivery has taken a slot the machine hasn't heard of yet:
+// its turn is about to begin. takeSlot claims in a step of the pool, as the
+// park policy decides in one, so the two never overlap.
+func (a *agent) parkable() bool { return a.status.Load().Parkable && !a.claimed.Load() }
 
 // since is when the agent entered the state it waits in.
 func (a *agent) since() time.Time { return a.status.Load().Since }

@@ -2,11 +2,13 @@ package agents
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"time"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentfsm"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentstore"
+	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 )
 
 // owed is a write (or a read) one of the machine's effects asked for: a
@@ -79,13 +81,20 @@ func (a *agent) takeHanded(ctx context.Context, w *agentWork) {
 	}
 }
 
-// pay tries op once, and reports whether it landed.
+// pay tries op once, and reports whether it is settled: landed, or refused
+// for good, as a write for an agent that has ended or gone since is (no
+// retry would get through, and an ended actor waits on what it owes).
 func (a *agent) pay(ctx context.Context, op *owed) bool {
-	if err := op.do(ctx); err != nil {
-		a.m.opts.Logger.Warn("agents: "+op.what+"; tried again later", "agent", a.id, "err", err)
-		return false
+	err := op.do(ctx)
+	switch {
+	case err == nil:
+		return true
+	case errors.Is(err, state.ErrEnded) || errors.Is(err, state.ErrNotFound):
+		a.m.opts.Logger.Warn("agents: "+op.what+"; refused for good", "agent", a.id, "err", err)
+		return true
 	}
-	return true
+	a.m.opts.Logger.Warn("agents: "+op.what+"; tried again later", "agent", a.id, "err", err)
+	return false
 }
 
 // retryOwed schedules the next try of what is owed, after a backoff that

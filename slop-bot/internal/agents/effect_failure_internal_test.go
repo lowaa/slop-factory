@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -230,6 +231,34 @@ func (a *agent) pendingText(t *testing.T, text string) bool {
 	msgs, err := a.m.opts.State.Messages.Pending(context.Background(), state.AgentParty(a.id))
 	require.NoError(t, err)
 	return slices.ContainsFunc(msgs, func(m state.Message) bool { return strings.Contains(m.Body, text) })
+}
+
+// movedTickets is a ticketing system whose ticket is open, and moves
+// before any update of it lands.
+type movedTickets struct {
+	tickets.TicketingSystem
+	updates atomic.Int32
+}
+
+func (m *movedTickets) Get(_ context.Context, id ident.TicketID) (*tickets.Ticket, error) {
+	return &tickets.Ticket{ID: id, Status: tickets.StatusOpen}, nil
+}
+
+func (m *movedTickets) Update(context.Context, ident.Principal, ident.TicketID, *tickets.TicketChange) (*tickets.Ticket, error) {
+	m.updates.Add(1)
+	return nil, tickets.ErrStatusChanged
+}
+
+// The ticket of an agent given up on is parked once: a conditional update
+// that lost to the user's own move is told of, not tried again, which
+// would undo the move on the ticket as it now stands.
+func TestAGiveUpsTicketParkIsTriedOnce(t *testing.T) {
+	t.Parallel()
+	a, _ := failingAgent(t)
+	moved := &movedTickets{}
+	a.m.opts.Tickets = moved
+	require.NoError(t, a.m.afterGiveUp(context.Background(), a.id, a.ticket, "it kept crashing"), "nothing for the outbox to retry")
+	assert.Equal(t, int32(1), moved.updates.Load())
 }
 
 // downTickets is a ticketing system that can't answer until it is up, then

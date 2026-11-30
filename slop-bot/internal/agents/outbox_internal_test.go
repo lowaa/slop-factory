@@ -142,6 +142,22 @@ func TestOwedWritesLandInOrder(t *testing.T) {
 	assert.Equal(t, []string{"first", "second"}, landed)
 }
 
+// A write refused for good (the agent ended, or is gone) is settled, not
+// owed: no retry would get through, and an ended agent's actor stops only
+// once it owes nothing.
+func TestAWriteRefusedForGoodIsntOwed(t *testing.T) {
+	t.Parallel()
+	a, _ := runningAgent(t)
+	var tries atomic.Int32
+	op := &owed{what: "marking parked", do: func(context.Context) error {
+		tries.Add(1)
+		return state.ErrEnded
+	}}
+	a.onActor(t, func(ctx context.Context, w *agentWork) { a.owe(ctx, w, op) })
+	assert.False(t, a.owesNow(t))
+	assert.Equal(t, int32(1), tries.Load())
+}
+
 // What is owed as the daemon stops is tried once more, in order: the first
 // that still fails, and those after it, are left undone, not written out of
 // order.

@@ -139,6 +139,28 @@ func TestAnIdleTieGoesToTheLowerAgentId(t *testing.T) {
 	assert.Equal(t, ident.AgentID("agent-0"), victim.id)
 }
 
+// An agent whose delivery has taken a slot is never parked: its turn is
+// about to begin, though its machine hasn't heard so yet.
+func TestAnAgentWhoseDeliveryTookASlotIsNotParked(t *testing.T) {
+	t.Parallel()
+	m := bareManager(t, 1)
+	a := idleAgent("a1", time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC))
+	a.claimed.Store(true)
+	var victim *agent
+	var parked *parkedAgent
+	m.slots.do(func(p *pool) {
+		track(p, a)
+		victim = p.victim("")
+		parked = p.park(a)
+	})
+	assert.Nil(t, victim)
+	assert.Nil(t, parked)
+
+	a.claimed.Store(false)
+	m.slots.do(func(p *pool) { victim = p.victim("") })
+	assert.Equal(t, a, victim, "once the machine has the delivery's outcome")
+}
+
 func TestNothingStartsOnceTheManagerIsStopping(t *testing.T) {
 	t.Parallel()
 	m := bareManager(t, 1)

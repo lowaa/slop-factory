@@ -69,7 +69,9 @@ write kept failing are one move in the history and the log, from what
 behind it) is left as it is. What the machine's effects write
 (a notice queued for the agent, the user told, a record logged, a lease let
 go) is not dropped either: one that fails is held, in order, and tried again
-with the same backoff, and a notice queued late is then delivered. An ended
+with the same backoff, and a notice queued late is then delivered. One
+refused for good (the agent ended or went meanwhile) is settled, as no
+retry would get through. An ended
 agent's actor stops only once they have all landed; at the daemon's stop
 what is still held is tried once more, and logged if it fails again. A
 blocker notice is the exception: its record says whether the agent was
