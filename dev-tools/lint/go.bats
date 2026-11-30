@@ -81,6 +81,19 @@ func main() { _ = m.Read("x") }'
 lib/l.go ST1000"
 }
 
+@test "a go list that fails stops the run instead of skipping the package doc check" {
+  local real shim="${BATS_TEST_TMPDIR}/shim"
+  real="$(command -v go)"
+  mkdir -p "${shim}"
+  # Fails only go.sh's own listing, so staticcheck itself still runs.
+  printf '#!/usr/bin/env bash\n[[ "$*" == *"{{.ImportPath}} {{.Name}}"* ]] && exit 1\nexec %q "$@"\n' "${real}" > "${shim}/go"
+  chmod +x "${shim}/go"
+  PATH="${shim}:${PATH}" run lint --only=staticcheck --rebaseline
+  assert_failure
+  assert_output --partial "could not list the packages for ST1000"
+  [ ! -e "${MOD}/lint_baseline/staticcheck.txt" ]
+}
+
 @test "a fixed finding left in the baseline fails until --prune removes it" {
   lint --only=errcheck --rebaseline
   write a.go 'package m

@@ -109,10 +109,17 @@ build_tools() {
 # package doc comment) only on exported packages, where godoc shows it: an
 # internal package's doc would mostly restate its name.
 run_staticcheck() {
-  local out rc=0 doc_rc=0
-  local -a exported
+  local out listed rc=0 doc_rc=0
+  local -a exported=()
   out="$("${BIN}/staticcheck" -checks all,-ST1000 ./... 2>&1)" || rc=$?
-  mapfile -t exported < <(exported_packages)
+  # Not mapfile < <(...), which would hide a failed go list as no packages
+  # and skip the check.
+  listed="$(exported_packages)" || {
+    printf '%s\n' "${out}" >&2
+    echo "go.sh: could not list the packages for ST1000" >&2
+    return 1
+  }
+  [[ -z "${listed}" ]] || mapfile -t exported <<< "${listed}"
   if ((${#exported[@]})); then
     out+=$'\n'"$("${BIN}/staticcheck" -checks ST1000 "${exported[@]}" 2>&1)" || doc_rc=$?
     ((doc_rc > rc)) && rc=${doc_rc}

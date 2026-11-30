@@ -210,8 +210,10 @@ slop-haus/server/deadcode/check.sh                          # deadcode, the serv
 dev-tools/lint/complexity_report.sh [path...]               # lizard -> security-reports/lizard-*.{csv,txt}
 ```
 
-For a tool's full output, with line numbers: run it directly, e.g.
-`cd ticketing && "$(ls -d ~/.cache/slop-factory/lint-go-*/ | head -1)"staticcheck ./...`,
+For a tool's full output, with line numbers: run it directly, with the
+flags `go.sh` gives it, e.g.
+`cd ticketing && "$(ls -d ~/.cache/slop-factory/lint-go-*/ | head -1)"staticcheck -checks all ./...`
+(which also shows ST1000 for `internal/` packages, which `go.sh` leaves out),
 `node_modules/.bin/knip`, `cd js-components && ../node_modules/.bin/oxlint --type-aware .`, or
 `uv run --project dev-tools/lint/ruff ruff check --config dev-tools/lint/ruff.toml slop-haus/token`.
 To format a script: `docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/mnt" -w /mnt mvdan/shfmt:v3.14.1 -w -i 2 -ci -sr <file>`.
