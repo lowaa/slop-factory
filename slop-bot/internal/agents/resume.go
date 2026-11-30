@@ -138,7 +138,10 @@ func resumedState(was state.AgentState) (state.AgentState, bool) {
 // caller's goroutine: a start, which holds the ticket's start place
 // meanwhile.
 func (a *agent) resumeAndWait(ctx context.Context, ev agentfsm.Event) (*agentStatus, error) {
-	if err := a.fire(ctx, ev); err != nil {
+	// Given and waited for whatever ctx says: a resume it starts runs on,
+	// bounded and cancelled by Stop as a start is, and its start must hold
+	// the ticket's place until it has settled.
+	if err := a.fire(context.WithoutCancel(ctx), ev); err != nil {
 		return a.status.Load(), err
 	}
 	// The resume runs on the agent's work, bounded and cancelled by Stop as

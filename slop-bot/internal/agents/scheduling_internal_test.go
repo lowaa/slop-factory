@@ -282,6 +282,26 @@ func TestAnAgentThePoolIsParkingQueuesForItsMessage(t *testing.T) {
 	assert.False(t, r.claimed.Load())
 }
 
+// An agent that has ended takes no live place again (a resume that landed
+// after its end), and leaves none behind once its actor has gone.
+func TestAnEndedAgentHoldsNoLivePlace(t *testing.T) {
+	t.Parallel()
+	m := bareManager(t, 4)
+	a := idleAgent("a", time.Time{})
+	m.slots.do(func(p *pool) { track(p, a) })
+	a.status.Store(&agentfsm.Status{State: state.StateDone, Ended: true})
+	m.slots.forget(a.id)
+
+	assert.False(t, m.slots.adopt(a), "a late resume is refused")
+	_, live := m.slots.runner(a.id)
+	assert.False(t, live)
+
+	m.slots.do(func(p *pool) { p.live[a.id] = a })
+	m.slots.drop(a)
+	_, live = m.slots.runner(a.id)
+	assert.False(t, live, "dropped with its actor")
+}
+
 // One stopping for good (ending) is neither given a slot nor queued for one:
 // a queue place would resume an agent that has finished.
 func TestAMessageForAnEndingAgentTakesNoQueuePlace(t *testing.T) {

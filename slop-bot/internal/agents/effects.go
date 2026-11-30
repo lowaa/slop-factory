@@ -89,7 +89,9 @@ func (a *agent) runLife(ctx context.Context, f agentfsm.Effect, w *agentWork) bo
 	m := a.m
 	switch e := f.(type) {
 	case agentfsm.SyncWorktrees:
-		w.GoScoped(agentfsm.Live, func(ctx context.Context) (agentfsm.Event, bool) { return a.syncWorktrees(ctx, e.Gen) })
+		// Scoped to the agent's root, which no move leaves, so its end isn't
+		// what cancels it: the end's cleanup waits for it (ending).
+		w.GoScoped(agentfsm.Agent, func(ctx context.Context) (agentfsm.Event, bool) { return a.syncWorktrees(ctx, e.Gen) })
 	case agentfsm.Cleanup:
 		a.endWork().cleanup = true
 	case agentfsm.RevokeMerge:
@@ -99,7 +101,9 @@ func (a *agent) runLife(ctx context.Context, f agentfsm.Effect, w *agentWork) bo
 	case agentfsm.ReleaseLease:
 		m.handOver.release(ctx, a.id, e.Holder)
 	case agentfsm.ResumeConv:
-		w.Go(func(ctx context.Context) (agentfsm.Event, bool) { return a.resume(ctx, w, e) })
+		// As the sync: an end during it lets it land (and stops what it
+		// brought up), and cleans up only once it has.
+		w.GoScoped(agentfsm.Agent, func(ctx context.Context) (agentfsm.Event, bool) { return a.resume(ctx, w, e) })
 	case agentfsm.Finish:
 		w.Go(func(ctx context.Context) (agentfsm.Event, bool) { return a.finish(ctx, e.Summary), true })
 	case agentfsm.Recover:
@@ -489,16 +493,41 @@ func (a *agent) ending(w *agentWork) {
 		<-a.actor.Done()
 		m.slots.drop(a)
 	}()
-	w.AfterScope(agentfsm.Live, func(ctx context.Context) (agentfsm.Event, bool) {
-		if end.cleanup {
-			m.cleanup(ctx, a.id, a.ticket)
-		}
+	// An end during a resume says so at once (its records), and cleans up
+	// once the resume has landed and what it brought up has exited: the
+	// worktrees are that conversation's until then. Any other cleans up
+	// first, so whoever sees the end sees the worktrees gone.
+	resuming := a.status.Load().Resuming
+	said := make(chan struct{})
+	tell := func(ctx context.Context) {
+		defer close(said)
 		m.retain(ctx, a.id)
 		for _, r := range end.records {
 			a.record(ctx, r)
 			if r.Type == api.EventReleased {
 				m.afterGiveUp(ctx, a.id, a.ticket, r.Why)
 			}
+		}
+	}
+	if resuming {
+		w.AfterScope(agentfsm.Live, func(ctx context.Context) (agentfsm.Event, bool) { tell(ctx); return nil, false })
+	}
+	w.AfterScope(agentfsm.Agent, func(ctx context.Context) (agentfsm.Event, bool) {
+		if s := a.session(); s != nil {
+			select {
+			case <-s.exited:
+			case <-ctx.Done():
+			}
+		}
+		if end.cleanup {
+			m.cleanup(ctx, a.id, a.ticket)
+		}
+		if !resuming {
+			tell(ctx)
+		}
+		select {
+		case <-said:
+		case <-ctx.Done():
 		}
 		close(a.endDone)
 		w.Later(0, func(context.Context, fsmView, *agentfsm.Ctx, *agentWork) {

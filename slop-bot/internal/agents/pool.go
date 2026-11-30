@@ -216,6 +216,11 @@ func (s *slotScheduler) adopt(a *agent) (adopted bool) {
 		if p.drain == fenced {
 			return
 		}
+		// An agent that has ended takes no live place: a resume that lands
+		// after its end has what it brought up stopped.
+		if a.status.Load().Ended {
+			return
+		}
 		if p.drain == draining {
 			a.post(agentfsm.DrainBegun{When: a.now()})
 		}
@@ -251,6 +256,9 @@ func (s *slotScheduler) drop(a *agent) {
 	s.do(func(p *pool) {
 		if p.agents[a.id] == a {
 			delete(p.agents, a.id)
+		}
+		if p.live[a.id] == a {
+			delete(p.live, a.id)
 		}
 	})
 }

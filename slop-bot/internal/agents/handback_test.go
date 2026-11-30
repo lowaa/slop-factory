@@ -64,6 +64,36 @@ func TestATicketCancelledDuringAHandBackLeavesNothingRunning(t *testing.T) {
 	f.noLiveAgent(a.Ticket)
 }
 
+// The worktrees of an agent that ends while its hand-back resumes are
+// cleaned up only once the resume has landed and the conversation it
+// brought up is stopped: until then the harness may be starting in them.
+func TestAnEndDuringAHandBackCleansUpOnceTheResumeHasStopped(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "")
+	s, a := f.working("t")
+	f.attached(s, a, &agents.AttachRequest{})
+	entered, release, _ := f.blockResumes()
+	cleaning := make(chan struct{})
+	f.wts.mu.Lock()
+	f.wts.beforeCleanup = func() { close(cleaning) }
+	f.wts.mu.Unlock()
+	go func() { _, _ = f.mgr.HandBack(f.ctx(), a.ID, holder, "the person quit the TUI") }()
+	<-entered
+	f.setStatus(a.Ticket, tickets.StatusCancelled)
+	f.await(agents.EventFinished, func(e *state.Event) bool { return e.Agent == a.ID })
+	select {
+	case <-cleaning:
+		require.FailNow(t, "cleaned up while the resume was still starting")
+	default:
+	}
+
+	close(release)
+	resumed := f.session()
+	_, err := resumed.Await(f.ctx(), "never sent")
+	assert.ErrorContains(t, err, "session ended", "the resumed conversation was stopped")
+	<-cleaning
+}
+
 // A hand-back's resume is a start: Stop cancels a hung one and waits for
 // it, rather than returning while it can still adopt a conversation.
 func TestStopCancelsAHungHandBackAndWaitsForIt(t *testing.T) {
