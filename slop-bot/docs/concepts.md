@@ -53,30 +53,6 @@ Agent states:
 | `done` | the ticket's goal is met |
 | `exited` / `crashed` | the harness process ended, with status 0 / non-zero |
 
-The moves between them are the agent's state machine
-(`internal/agents/agentfsm`, its diagram in `agentfsm/testdata/agent.mmd`):
-`starting` is entered only by a start or a hand-back, a dead agent
-(`exited`, `crashed`) is only resumed or ended, and an ended one (`released`,
-`done`) never moves again. Each move is written to `state.db` as the machine
-makes it, with what the agent declared, before the daemon acts on it, one at
-a time per agent, so the history is in the order the agent moved. Its
-`agent.state` event goes in the same transaction, so the event log says a
-move exactly when `state.db` makes it. A write that fails for a reason that
-may pass is logged, the move still made, and the record (with its event)
-written again later, with a backoff: the latest, so moves made while the
-write kept failing are one move in the history and the log, from what
-`state.db` last held. One state.db refuses for good (the agent ended
-behind it) is left as it is. What the machine's effects write
-(a notice queued for the agent, the user told, a record logged, a lease let
-go) is not dropped either: one that fails is held, in order, and tried again
-with the same backoff, and a notice queued late is then delivered. One
-refused for good (the agent ended or went meanwhile) is settled, as no
-retry would get through. An ended
-agent's actor stops only once they have all landed; at the daemon's stop
-what is still held is tried once more, and logged if it fails again. A
-blocker notice is the exception: its record says whether the agent was
-told, so the next sync offers one that failed again.
-
 What an agent is waiting on is read from where it is recorded, not only
 from this turn's declaration: open asks mean `waiting_user`, a ticket in
 `discussion` means `discussion`.
@@ -99,6 +75,135 @@ adopted as it runs, with its token: one caught mid-work is told that its
 slop-bot calls may have failed meanwhile. `slop-bot uninstall` ends those
 sessions. A ticket that is done or cancelled ends its agent, running or not,
 at restart too.
+
+### The agent machine
+
+Each agent is one state machine (`internal/agents/agentfsm`, built on
+[go-fsm](https://github.com/lowaa/go-fsm)), run by an `fsmactor` actor for as
+long as the agent lives in the daemon: across its conversations, attaches and
+parks. Everything that happens to an agent is an event posted to its actor
+(a harness event, a timer, a CLI call, a ticket change, the scheduler), taken
+one at a time. The machine is pure: it decides, and what it decides comes
+back as **effects** (do I/O, queue a notice, tell the user), which the daemon
+runs. An effect's outcome, a failure included, is an event again.
+
+Its diagram is checked in, generated from the definition:
+[`agentfsm/testdata/agent.mmd`](../internal/agents/agentfsm/testdata/agent.mmd)
+(Mermaid, which GitHub renders), with every transition, guard and effect in
+words in
+[`agent.txt`](../internal/agents/agentfsm/testdata/agent.txt). A test fails
+when either is stale, so they are the machine as it is, and a change to the
+machine shows in review as a change to them (see
+[development](development.md#adding-a-state-or-event)).
+
+It has three parallel regions:
+
+| Region | What it is | Leaves |
+| --- | --- | --- |
+| **Activity** | what the agent is doing or waiting on. The only persisted one: its leaf is the state in the table above. | `Starting`; `Refining`, `Working`; `Idle`, `WaitingUser`, `Discussion`, `WaitingMerge`, `Stalled`; `Attached`; `Exited`, `Crashed`; `Released`, `Done` |
+| **Lifecycle** | an attach, a finish, a park, a drain or an end under way. Memory only. | `LifeLive`, `Attaching`, `Finishing`, `Parking`, `Parked`, `Draining`, `Ending` |
+| **Turn** | the conversation's turn, and the fetch of the facts its end settles on. Memory only. | `NoTurn`, `Turning`, `Settling` |
+
+Activity groups its leaves, so a rule is stated once for the group: `Live`
+(everything running: `Busy` is `Refining` and `Working`, `Between` the five
+waiting states), `Dead` (`Exited`, `Crashed`) and `Ended` (`Released`,
+`Done`). What moves between them:
+
+- **A turn begins** (`TurnStarted`): any live agent becomes `refining` or
+  `working`, by the ticket's status. A person's turn in a joined session
+  leaves it `attached`.
+- **A turn ends** (`TurnEnded`): the Turn region goes to `Settling` and asks
+  for the facts the end settles on (open asks, the ticket's status, blockers,
+  pending messages, the nudge count). When they arrive, the settle picks, in
+  order: a declared `done` finishes; pending messages are delivered; then
+  open asks, a discussion, a declared merge, an interruption, a failed turn
+  (`stalled`), blockers (`idle`), and last a nudge. That is the order of
+  [declarations, nudges and stalls](#declarations-nudges-and-stalls).
+  Attaching, parking, draining and ending are quiet: the settle does nothing.
+- **The harness exits** (`HarnessExited`): `exited` on status 0, `crashed`
+  otherwise, then a recovery resumes it or gives it up. A dead agent stays
+  `exited` or `crashed` until its resume lands (`Resumed` moves it to `idle`),
+  so nothing is recorded as running before it is.
+- **An attach** stops the programmatic conversation (a join stops nothing),
+  takes the lease, and lands in `attached`. A hand-back resumes the
+  conversation and lands in `starting`, or finishes the ticket if `done` was
+  declared. `attach --no-resume` ends in `released`.
+- **A park** is Lifecycle `Parking`, then `Parked`. The Activity leaf stays as
+  it was, so the waiting state it records is kept. A message, wake or new repo
+  queues the agent for a slot, and the slot resumes it.
+- **A drain** (the daemon stopping) overtakes any of those but an end, and an
+  **end** (the ticket done or cancelled) overtakes everything.
+- `starting` is entered only by a start or a hand-back, and an ended agent
+  (`released`, `done`) never moves again: an event it can't take is ignored.
+
+Every harness event carries the generation of the conversation it came from,
+so a conversation since replaced is ignored, as is a resume's outcome when
+none is outstanding.
+
+#### What is recorded
+
+A committed move is written to `state.db` by the machine's commit hook
+(`internal/agents/agentstore`), in the same transaction as its history row and
+its `agent.state` event, with what the agent declared (the declaration, its
+summary, whether it holds a slot). So the event log says a move exactly when
+`state.db` makes it, in the order the agent moved. Nothing else writes an
+agent's state. A step that leaves the state as `state.db` has it (a move back,
+or a change to the context alone) logs no event.
+
+A write that fails for a reason that may pass is logged, the move still made,
+and the record (with its event) written again on the actor, with a backoff (1s,
+doubling to 1m). It is the latest record that is written: moves made while the
+write kept failing are one move in the history and the log, from what
+`state.db` last held. One `state.db` refuses for good (the agent ended behind
+it) is left as it is. At the daemon's stop, a record still owed is tried once
+more, and logged if it fails again.
+
+#### Owed writes
+
+What the machine's effects write (a notice queued for the agent, the user
+told, an event logged, a merge authorisation revoked, a lease let go, a park
+marked) goes through the agent's **outbox**. One that fails is held, in order,
+and tried again with the same backoff, behind any earlier one, so a parked mark
+never lands before the record it follows. A notice queued late is then
+delivered. One refused for good (the agent ended or went meanwhile) is
+settled, as no retry would get through. An ended agent's actor stops only once
+every owed write has landed; at the daemon's stop, what is still held is tried
+once more, and logged if it fails again. A blocker notice is the exception: its
+record says whether the agent was told, so the next sync offers one that
+failed again.
+
+An effect that does I/O but answers for itself (a hand-over, a resume, a
+finish, a delivery, a worktree sync) reports a failure as its own event, which
+the machine decides on. A test classifies every effect as one or the other, or
+as doing no I/O, so a new one can't go unhandled.
+
+#### Leases are the machine's decision
+
+The lease an attach holds is taken and let go by the machine's own steps: its
+`HandOver` effect takes it, `ReleaseLease` lets it go, and a hand-over that
+lands after the agent ended is let go as it arrives. The one lease taken
+outside is a join's (it stops nothing, so there is no hand-over): the caller
+takes it, and one helper settles it on every outcome of the call (answered,
+withdrawn, abandoned, or dropped as the actor closed).
+
+#### Facts are set only from committed steps
+
+Code outside the machine (the manager, the scheduler, the CLI handlers) never
+decides an agent's state, and never records a fact that depends on the machine
+having taken an event when it only *posted* the event. The machine may drop an
+event, or take it later. So a fact that depends on an event being taken is set
+only from that event's committed step: by an effect the step emitted, or after
+the step's status is published. Where the machine drops the event the fact
+stays unset, and the owner offers the event again at its next sync or kick.
+Repeats are deduplicated where the fact is recorded (a blocker notice's
+record, a sync's generation), never by a latch set ahead of the record. Others
+read the status the actor publishes after each event, which may be one event
+old, so whatever acts on one is checked again by the machine.
+
+The slot scheduler (`pool`, the slot queue) stays outside the machine, a
+single-goroutine loop over all agents. It only posts to an agent
+(`SlotServed`, `ParkChosen`, `DrainBegun`, `End`), and an agent only asks it to
+look again.
 
 ## Declarations, nudges and stalls
 
