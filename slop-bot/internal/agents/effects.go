@@ -15,8 +15,8 @@ import (
 )
 
 // Run runs one of the machine's effects (fsmactor.Runner), on the actor. A
-// quick one runs here; slow work goes through w, so the actor tracks it,
-// and its outcome comes back as an event.
+// quick one runs here; slow work goes through the Step's Work, so the actor
+// tracks it, and its outcome comes back as an event.
 //
 // A delivery runs here, not on a goroutine: nothing else the agent does can
 // come between reading its pending messages, taking a slot and sending
