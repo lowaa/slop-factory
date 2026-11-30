@@ -1,15 +1,15 @@
 {
-  "functions": 2346,
+  "functions": 2368,
   "cyclomatic": {
     "threshold": 15,
-    "mean": 3.4,
+    "mean": 3.39,
     "p90": 8,
     "max": 15,
     "over_threshold": 0
   },
   "cognitive": {
     "threshold": 20,
-    "mean": 2.75,
+    "mean": 2.73,
     "p90": 8,
     "max": 20,
     "over_threshold": 0
@@ -25,7 +25,7 @@
     {
       "file": "internal/agents/resume.go",
       "function": "(*agent).resume",
-      "lines": 67,
+      "lines": 70,
       "cyclomatic": 14,
       "cognitive": 18
     },
@@ -51,6 +51,13 @@
       "cognitive": 18
     },
     {
+      "file": "internal/agents/effects.go",
+      "function": "(*agent).ending",
+      "lines": 62,
+      "cyclomatic": 10,
+      "cognitive": 13
+    },
+    {
       "file": "internal/config/effective.go",
       "function": "(*Config).Effective",
       "lines": 60,
@@ -63,13 +70,6 @@
       "lines": 59,
       "cyclomatic": 13,
       "cognitive": 13
-    },
-    {
-      "file": "internal/agents/effects.go",
-      "function": "(*agent).ending",
-      "lines": 58,
-      "cyclomatic": 12,
-      "cognitive": 18
     },
     {
       "file": "internal/agents/resume.go",
