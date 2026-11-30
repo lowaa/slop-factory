@@ -64,10 +64,6 @@ type IngestUsageResponse struct {
 
 func (h *Handler) IngestUsage(ctx context.Context, input *IngestUsageRequest) (*IngestUsageResponse, error) {
 	b := &input.Body
-	// Each record's harness is already canonical: llmusage decodes it so.
-	// The report's own is this package's type, so it is mapped here, before
-	// validation compares the two.
-	b.Harness = ReportHarness(usagelib.Harness(b.Harness).Canonical())
 	transcript := Transcript{
 		Key:        usagelib.TranscriptKey(b.TranscriptKey),
 		Harness:    usagelib.Harness(b.Harness),
@@ -103,16 +99,11 @@ func (h *Handler) IngestUsage(ctx context.Context, input *IngestUsageRequest) (*
 // agent runs in.
 type ReportHarness string
 
-// legacyReviewHarnesses are the names reviewers reported under before
-// "review". The schema still accepts them so those reporters are counted,
-// not refused; ingest stores them as review (llmusage's Canonical).
-var legacyReviewHarnesses = []ReportHarness{"slop-review", "self-review"}
-
 func (ReportHarness) Schema(r huma.Registry) *huma.Schema {
 	var values []ReportHarness
 	for _, n := range harness.Names() {
 		values = append(values, ReportHarness(n))
 	}
 	values = append(values, ReportHarness(usagelib.HarnessReview))
-	return wireschema.Enum(r, "UsageHarness", append(values, legacyReviewHarnesses...))
+	return wireschema.Enum(r, "UsageHarness", values)
 }

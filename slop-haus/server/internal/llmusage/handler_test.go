@@ -62,7 +62,7 @@ func newWire(t *testing.T, limit int) *wire {
 	w.outsider = f.agent(t, w.otherCtx, "outsider")
 
 	prices := pricing.Default()
-	collector, err := usagelib.NewCollector(&usagelib.CollectorOptions{Models: prices})
+	collector, err := llmusage.NewCollector(prices)
 	require.NoError(t, err)
 	w.registry = prometheus.NewRegistry()
 	require.NoError(t, w.registry.Register(collector))
@@ -207,6 +207,37 @@ func TestUsageHookStoresTheReportUnderTheCallersAgent(t *testing.T) {
 	assert.Equal(t, "bash", cat, "the server categorises the raw tool name")
 }
 
+// pi reports slop-haus's tools under their plain names, as its extension
+// registers them; they are stored, and counted, as slop-haus's.
+func TestSlopHausToolsFromPiAreTheMCPServers(t *testing.T) {
+	w := newWire(t, 100)
+	r := piRecord(1)
+	r.Tools = []usagelib.ToolUsage{{Tool: "ticket_get", Calls: 1}}
+	rec := w.post(t, builderToken, piReport("pi-session", r).json(t))
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+
+	var cat string
+	require.NoError(t, w.database.QueryRow(w.ctx, `SELECT category FROM llm_tool_usage`).Scan(&cat))
+	assert.Equal(t, "mcp:slop-haus", cat)
+
+	families, err := w.registry.Gather()
+	require.NoError(t, err)
+	var labels []string
+	for _, family := range families {
+		if family.GetName() != "llm_tool_calls_total" {
+			continue
+		}
+		for _, m := range family.GetMetric() {
+			for _, l := range m.GetLabel() {
+				if l.GetName() == "tool_category" {
+					labels = append(labels, l.GetValue())
+				}
+			}
+		}
+	}
+	assert.Equal(t, []string{"mcp:slop-haus"}, labels)
+}
+
 // A hook that fires twice, or a retry, is the same full totals again: the
 // rows and the metrics stay as they were.
 func TestRepeatingAReportChangesNothing(t *testing.T) {
@@ -307,17 +338,18 @@ func TestInvalidReportsAreRefused(t *testing.T) {
 	}
 }
 
-// The reviewer's harness is review. Reporters from before the renames still
-// send slop-review, or the self-review before it, at the top level and on each
-// record: they are counted under review, not refused. A report may also mix an
-// old top-level name with current records, or the other way round.
-func TestAReviewersReportIsStoredAsReviewUnderAnyOfItsNames(t *testing.T) {
-	for _, tc := range []struct{ top, record string }{
-		{"review", "review"},
-		{"slop-review", "slop-review"},
-		{"self-review", "self-review"},
-		{"slop-review", "review"},
-		{"review", "self-review"},
+// The reviewer's harness is review. Its old names, slop-review and the
+// self-review before it, are refused, at the top level or on a record.
+func TestAReviewersReportIsStoredAsReviewAndItsOldNamesAreRefused(t *testing.T) {
+	for _, tc := range []struct {
+		top, record string
+		want        int
+	}{
+		{"review", "review", http.StatusOK},
+		{"slop-review", "review", http.StatusUnprocessableEntity},
+		{"self-review", "review", http.StatusUnprocessableEntity},
+		{"review", "slop-review", http.StatusUnprocessableEntity},
+		{"review", "self-review", http.StatusUnprocessableEntity},
 	} {
 		t.Run(tc.top+"/"+tc.record, func(t *testing.T) {
 			w := newWire(t, 100)
@@ -326,41 +358,12 @@ func TestAReviewersReportIsStoredAsReviewUnderAnyOfItsNames(t *testing.T) {
 			b.Records[0].Harness = usagelib.Harness(tc.record)
 
 			rec := w.post(t, builderToken, b.json(t))
-			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-			assert.Equal(t, []string{"review"}, w.storedHarnesses(t))
+			require.Equal(t, tc.want, rec.Code, rec.Body.String())
+			if tc.want == http.StatusOK {
+				assert.Equal(t, []string{"review"}, w.storedHarnesses(t))
+			}
 		})
 	}
-}
-
-// The code tolerates a reviewer's old names in stored rows, though migration
-// 000176 renames them (a pod from before the rename can still write one
-// during a rolling upgrade): rows under slop-review are the same records as
-// the next report under review, its tool rows still join their usage row, and
-// only what the report adds is counted.
-func TestRowsStoredUnderAnOldReviewerNameMeetTheNextReport(t *testing.T) {
-	w := newWire(t, 100)
-	report := func(requests int64) string {
-		b := piReport("review-session", piRecord(requests))
-		b.Harness = "review"
-		b.Records[0].Harness = usagelib.HarnessReview
-		return b.json(t)
-	}
-	rec := w.post(t, builderToken, report(2))
-	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	// One statement, so the tool rows' reference to their usage row is
-	// checked only once both carry the old name.
-	_, err := w.database.Exec(w.ctx, `
-		WITH tools AS (UPDATE llm_tool_usage SET harness = 'slop-review' RETURNING 1)
-		UPDATE llm_usage SET harness = 'slop-review' WHERE (SELECT count(*) FROM tools) >= 0`)
-	require.NoError(t, err)
-	require.Equal(t, []string{"slop-review"}, w.storedHarnesses(t), "the test's own setup")
-
-	rec = w.post(t, builderToken, report(3))
-	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	assert.Equal(t, []string{"review"}, w.storedHarnesses(t))
-	usage, _ := w.rowCount(t, w.ctx)
-	assert.Equal(t, 1, usage, "one record, not one per name")
-	assert.Equal(t, float64(3), w.counter(t, "llm_requests_total"), "the second report adds one request, not three")
 }
 
 func TestAnOversizedBodyIsRefusedUnread(t *testing.T) {
@@ -389,7 +392,7 @@ func (failingStore) Upsert(context.Context, *llmusage.Transcript, []usagelib.Rec
 // client drops, with nothing counted and nothing said about why.
 func TestAStoreFailureIsAServerError(t *testing.T) {
 	prices := pricing.Default()
-	collector, err := usagelib.NewCollector(&usagelib.CollectorOptions{Models: prices})
+	collector, err := llmusage.NewCollector(prices)
 	require.NoError(t, err)
 	registry := prometheus.NewRegistry()
 	require.NoError(t, registry.Register(collector))
