@@ -52,6 +52,10 @@ type Options struct {
 	// Harnesses replaces the implementations built from the config, by
 	// harness name: tests run fakes this way.
 	Harnesses map[string]*registry.Driver
+	// Registry is the harnesses the config's names are looked up in; nil is
+	// registry.Builtin. Tests give their own, so a harness they register
+	// doesn't leak into Builtin, where a second registration panics.
+	Registry *registry.Registry
 	// TUIGrace is how long a hung-up attach's TUI gets to exit on SIGHUP
 	// before it is killed; 0 is DefaultTUIGrace.
 	TUIGrace time.Duration
