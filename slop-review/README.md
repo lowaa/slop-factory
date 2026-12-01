@@ -180,14 +180,19 @@ command for every run, and your own token must not break the review. A
 command that fails, times out or prints nothing (or more than one token) is
 a reporting failure like an unreachable server.
 
+A run is filed under the repository its git remote names
+(`SLOP_REVIEW_REPORT_REMOTE`, `--report-remote`, default `origin`), or
+under `SLOP_REVIEW_REPORT_REPO` (`--report-repo`) when set. A run with
+neither is neither sent nor spooled, and a warning says which to set.
+
 Reporting never changes a review's outcome. A run that can't be delivered
-(an unreachable server, a 5xx, 401 or 429, a failing token command) is
+(an unreachable server, a 5xx, 401 or 429, a missing or failing token) is
 spooled under `SLOP_REVIEW_REPORT_SPOOL_DIR` (`--report-spool-dir`; by
 default `slop-review/spool` in the user cache directory, `~/.cache` on
-Linux) for a later invocation to retry, and a warning
-says why; one the server rejects outright (any other 4xx) is warned about
-and not spooled. The token command's output is never logged; only its
-stderr's first line appears in the warning, with the token scrubbed.
+Linux) for a later invocation to retry, and a warning says why; one the
+server rejects outright (any other 4xx) is warned about and not spooled.
+The token command's output is never logged; only its stderr's first line
+appears in the warning, with the token scrubbed.
 
 `slop-review label` needs both the URL and a token.
 
