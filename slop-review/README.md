@@ -139,43 +139,62 @@ When a fallback is taken, stderr says why (the primary's error), the output's
 provider and model it ran on, and the review carries a warning. A run that
 reports records it as the run's `fallback`.
 
-Under a slop-haus supervisor, which runs this for its agents' changes, logins
-are the supervisor's scoped ones, never those of the user it runs as:
-`CLAUDE_CONFIG_DIR`, `CODEX_HOME` and `PI_CODING_AGENT_DIR` point under its
-root, and API keys and Claude Code's token come from its secrets only. It
-checks the provider's login before starting a review and refuses without one
-(`slop-haus/docs/guide/supervisor.md`, "Reviews"). `HOME` is left as it is:
-the denylist above is taken from it.
+A program that runs reviews for its agents can give them logins of their own,
+rather than those of the user it runs as, by pointing `CLAUDE_CONFIG_DIR`,
+`CODEX_HOME` and `PI_CODING_AGENT_DIR` at directories it owns and passing API
+keys and Claude Code's token (`CLAUDE_CODE_OAUTH_TOKEN`) in the environment. `HOME` is left as it is: the denylist above is taken
+from it.
 
 ## Reporting
 
-Optional. Given `SLOP_REVIEW_REPORT_URL` and a token, each run is posted to
-a report server that speaks the `report/` contract, and the provider comes
-from that server's central config. The server is slop-haus
-(`slop-haus/server`); unset, nothing is sent anywhere.
+Optional, and off unless `SLOP_REVIEW_REPORT_URL` (`--report-to`) is set:
+unset, nothing is sent anywhere and the review needs no server. Set, along
+with a token, each run, a failed one included, is posted to that URL, which
+must be a server speaking the `report/` contract. The URL must be https
+unless its host is loopback, and must not carry credentials. A URL without
+a token sends nothing: each run is a reporting failure (below), spooled
+until a token is set.
+
+Before reviewing, a reporting run asks the server for its central provider
+config, which wins over the local settings when the server has one (see the
+fallback section above); `--provider`, `--model` or `--reasoning-effort`
+skip it.
 
 The token is either:
 
-- `SLOP_REVIEW_REPORT_TOKEN`, a fixed bearer token; or
+- `SLOP_REVIEW_REPORT_TOKEN`, a fixed bearer token, read from the
+  environment or the `.env`. It has no flag, so it can't land in shell
+  history; or
 - `SLOP_REVIEW_REPORT_TOKEN_COMMAND` (`--report-token-command`), for a token
-  that expires, as slop-haus agent tokens do. It is an executable, by path or
-  name on PATH, whose stdout (trimmed) is the token. It is run before every
-  request that needs one (post, spool retry, provider-config fetch, label),
-  with a 15 second limit. Arguments may follow, split on whitespace; there is
-  no shell, so no quoting or expansion. If the whole string is the path of
-  an executable file it is run as is, so a path with spaces works on its
-  own; otherwise it is split, and a path with spaces needs a wrapper
-  script. A slop-haus workspace's `token.sh` is such a command.
+  that expires. It is an executable, by path or name on PATH, whose stdout
+  (trimmed) is the token. It is run before every request that needs one
+  (post, spool retry, provider-config fetch, label), with a 15 second limit.
+  Arguments may follow, split on whitespace; there is no shell, so no
+  quoting or expansion. If the whole string is the path of an executable
+  file it is run as is, so a path with spaces works on its own; otherwise it
+  is split, and a path with spaces needs a wrapper script.
 
 If both are set, the explicit `SLOP_REVIEW_REPORT_TOKEN` wins and the command
-is ignored, with a warning saying so: a supervisor may set the command
-for every run, and your own token must not break the review. A command that
-fails, times out or
-prints nothing (or more than one token) is a reporting failure like an
-unreachable server: the review still completes, the run is spooled for a
-later invocation, and a warning says why. The command's output is never
-logged; only its stderr's first line appears in the warning, with the token
-scrubbed.
+is ignored, with a warning saying so: whatever runs the review may set the
+command for every run, and your own token must not break the review. A
+command that fails, times out or prints nothing (or more than one token) is
+a reporting failure like an unreachable server.
+
+A run is filed under the repository its git remote names
+(`SLOP_REVIEW_REPORT_REMOTE`, `--report-remote`, default `origin`), or
+under `SLOP_REVIEW_REPORT_REPO` (`--report-repo`) when set. A run with
+neither is neither sent nor spooled, and a warning says which to set.
+
+Reporting never changes a review's outcome. A run that can't be delivered
+(an unreachable server, a 5xx, 401 or 429, a missing or failing token) is
+spooled under `SLOP_REVIEW_REPORT_SPOOL_DIR` (`--report-spool-dir`; by
+default `slop-review/spool` in the user cache directory, `~/.cache` on
+Linux) for a later invocation to retry, and a warning says why; one the
+server rejects outright (any other 4xx) is warned about and not spooled.
+The token command's output is never logged; only its stderr's first line
+appears in the warning, with the token scrubbed.
+
+`slop-review label` needs both the URL and a token.
 
 ## Tests
 
