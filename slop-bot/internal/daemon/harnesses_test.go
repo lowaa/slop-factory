@@ -16,10 +16,11 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/registry"
 )
 
-// guardedDaemon is a daemon, unstarted, configured with harnesses.
-func guardedDaemon(harnesses map[string]*config.HarnessConfig) *Daemon {
+// guardedDaemon is a daemon, unstarted, configured with harnesses from
+// reg (nil: registry.Builtin).
+func guardedDaemon(reg *registry.Registry, harnesses map[string]*config.HarnessConfig) *Daemon {
 	return &Daemon{opts: &Options{
-		Config: &config.Config{Harnesses: harnesses},
+		Config: &config.Config{Harnesses: harnesses}, Registry: reg,
 		Logger: slog.New(slog.DiscardHandler), CLIPath: "/bin/slop-bot",
 	}, guard: &toolGuard{}}
 }
@@ -29,7 +30,7 @@ func guardedDaemon(harnesses map[string]*config.HarnessConfig) *Daemon {
 // (docs/merge_guard.md).
 func TestEveryHarnessIsGuarded(t *testing.T) {
 	t.Parallel()
-	d := guardedDaemon(map[string]*config.HarnessConfig{
+	d := guardedDaemon(nil, map[string]*config.HarnessConfig{
 		claudecode.Name: {Driver: claudecode.Driver}, pi.Name: {Driver: pi.Driver}, codex.Name: {Driver: codex.Driver},
 	})
 	hs, err := d.buildHarnesses()
@@ -61,13 +62,15 @@ func (*fifth) Start(context.Context, *harness.Workspace, *harness.ConversationRe
 // TestTheDaemonBuildsAHarnessFromItsDescriptor: a harness registered
 // nowhere but the registry is built from the config like any other, with
 // the guard and its own hook (registry/fifth's test covers the other
-// consumers).
+// consumers). It registers into a registry of its own: in Builtin, a
+// second run of the test (-count) would register it twice.
 func TestTheDaemonBuildsAHarnessFromItsDescriptor(t *testing.T) {
 	t.Parallel()
-	registry.Builtin.Register(&registry.Descriptor{Name: "fifth-daemon", Drivers: []*registry.Driver{{
+	reg := registry.New()
+	reg.Register(&registry.Descriptor{Name: "fifth-daemon", Drivers: []*registry.Driver{{
 		Name: "rpc", Build: func(d *registry.Deps) harness.AIHarness { return &fifth{deps: d} },
 	}}})
-	d := guardedDaemon(map[string]*config.HarnessConfig{"fifth-daemon": {Driver: "rpc"}})
+	d := guardedDaemon(reg, map[string]*config.HarnessConfig{"fifth-daemon": {Driver: "rpc"}})
 	hs, err := d.buildHarnesses()
 	require.NoError(t, err)
 	h, ok := hs.Harness("fifth-daemon")
@@ -76,5 +79,4 @@ func TestTheDaemonBuildsAHarnessFromItsDescriptor(t *testing.T) {
 	require.True(t, ok)
 	assert.Same(t, d.guard, f.deps.Gate)
 	assert.Equal(t, []string{"/bin/slop-bot", "hook", "pre-tool", "--harness", "fifth-daemon"}, f.deps.PreToolHook)
-
 }

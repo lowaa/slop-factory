@@ -27,11 +27,18 @@ func chosenDrivers(o *Options) map[string]*registry.Driver {
 	}
 	out := map[string]*registry.Driver{}
 	for name, hc := range o.Config.Harnesses {
-		if dr, ok := registry.Builtin.Driver(name, hc.Driver); ok {
+		if dr, ok := o.registry().Driver(name, hc.Driver); ok {
 			out[name] = dr
 		}
 	}
 	return out
+}
+
+func (o *Options) registry() *registry.Registry {
+	if o.Registry != nil {
+		return o.Registry
+	}
+	return registry.Builtin
 }
 
 // buildHarnesses builds the chosen harnesses. The TUI kit, and so tmux, is
