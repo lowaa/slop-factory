@@ -3,6 +3,8 @@ package fake_test
 import (
 	"context"
 	"os"
+	"path/filepath"
+	"syscall"
 	"testing"
 	"time"
 
@@ -64,6 +66,49 @@ func TestTheNoSteerFakeTakesAHeldMessageAtAnInterrupt(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "after", r.Text)
 	assert.False(t, r.MidTurn)
+}
+
+// A forced stop ends an in-process fake that is running a command, as a
+// signal to its process group ends a fake in its own process: the command
+// doesn't hold the exit up.
+func TestAForcedStopEndsAnInProcessFakeRunningACommand(t *testing.T) {
+	t.Parallel()
+	s := faketest.InProcessSubject(t)
+	ctx, cancel := context.WithTimeout(context.Background(), faketest.Timeout)
+	defer cancel()
+	conv, err := s.Harness.Start(ctx, s.Workspace(t), nil)
+	require.NoError(t, err)
+	p := s.Puppet.(*faketest.Puppet)
+	_, _, err = p.Started(ctx)
+	require.NoError(t, err)
+
+	// The command says it has started through a FIFO, then runs until
+	// killed.
+	fifo := filepath.Join(t.TempDir(), "started")
+	require.NoError(t, syscall.Mkfifo(fifo, 0o600))
+	ran := make(chan error, 1)
+	go func() {
+		_, err := p.Session().Do(ctx, fake.Command{Cmd: fake.CmdRun, Argv: []string{"sh", "-c", `echo started > "$0"; exec sleep 600`, fifo}})
+		ran <- err
+	}()
+	started, err := os.ReadFile(fifo) // #nosec G304 -- the test's own FIFO
+	require.NoError(t, err)
+	require.Equal(t, "started\n", string(started))
+
+	require.NoError(t, conv.Stop(ctx, true))
+	var exited *harness.Event
+	for ev := range conv.Events() {
+		if ev.Kind == harness.Exited {
+			exited = &ev
+		}
+	}
+	require.NotNil(t, exited)
+	assert.Equal(t, 128+int(syscall.SIGTERM), exited.ExitCode, "ended as a signalled process is")
+	select {
+	case <-ran:
+	case <-ctx.Done():
+		require.FailNow(t, "the command's Do never returned")
+	}
 }
 
 func TestConformance(t *testing.T) {

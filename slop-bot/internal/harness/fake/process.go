@@ -98,7 +98,19 @@ func run(o *runOptions) int {
 		}
 		notice = fmt.Sprintf("warning: conversation %q not found", MissingID)
 	}
-	rep := &reporter{env: o.env, dir: o.dir}
+	// A command the run is running ends with it: in its own process, the
+	// signal reaches the command's group too; in the test's, only this
+	// does, and the loop waits on the command.
+	runCtx, cancelRuns := context.WithCancel(context.Background())
+	defer cancelRuns()
+	go func() {
+		select {
+		case <-o.stop:
+			cancelRuns()
+		case <-over:
+		}
+	}()
+	rep := &reporter{ctx: runCtx, env: o.env, dir: o.dir}
 	var tr *json.Encoder
 	if dir := getenv(EnvTranscripts); dir != "" {
 		// Appended to, so a resumed conversation keeps one transcript, as
@@ -135,7 +147,8 @@ func run(o *runOptions) int {
 type reporter struct {
 	mu  sync.Mutex
 	enc *json.Encoder
-	// env and dir are a run command's (runOptions).
+	// ctx, env and dir are a run command's (runOptions).
+	ctx context.Context
 	env []string
 	dir string
 }
@@ -160,7 +173,7 @@ func (r *reporter) run(argv []string) {
 		return
 	}
 	var stdout, stderr bytes.Buffer
-	cmd := exec.CommandContext(context.Background(), argv[0], argv[1:]...) // #nosec G204 -- the test scripts this command
+	cmd := exec.CommandContext(r.ctx, argv[0], argv[1:]...) // #nosec G204 -- the test scripts this command
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	cmd.Env, cmd.Dir = r.env, r.dir
 	err := cmd.Run()
