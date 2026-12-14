@@ -32,6 +32,9 @@ type HarnessLimit struct {
 	// ResetsAt is when the window resets; zero when the harness didn't say.
 	ResetsAt   time.Time
 	ReportedAt time.Time
+	// LapsesAt is when the report stops describing the window: its reset,
+	// or NoResetHold after it was made when the harness gave no reset time.
+	LapsesAt time.Time
 	// Threshold is the harness's limit_threshold, and Held says this window
 	// is at it: no new agent starts on the harness until it resets.
 	Threshold float64
@@ -93,15 +96,20 @@ func (m *Manager) threshold(name string) float64 {
 	return 100
 }
 
+// lapsesAt is when l stops describing its window.
+func lapsesAt(l *state.HarnessLimit) time.Time {
+	if l.ResetsAt.IsZero() {
+		return l.ReportedAt.Add(NoResetHold)
+	}
+	return l.ResetsAt
+}
+
 // holdsUntil is when l stops holding its harness; zero when it doesn't.
 func (m *Manager) holdsUntil(l *state.HarnessLimit) time.Time {
 	if l.UsedPercent < m.threshold(l.Harness) {
 		return time.Time{}
 	}
-	until := l.ResetsAt
-	if until.IsZero() {
-		until = l.ReportedAt.Add(NoResetHold)
-	}
+	until := lapsesAt(l)
 	if !m.opts.Clock.Now().Before(until) {
 		return time.Time{}
 	}
@@ -134,7 +142,7 @@ func (m *Manager) Limits() []HarnessLimit {
 	out := make([]HarnessLimit, 0, len(m.limits.latest))
 	for _, l := range m.limits.latest {
 		out = append(out, HarnessLimit{Harness: l.Harness, Window: l.Window, UsedPercent: l.UsedPercent, ResetsAt: l.ResetsAt,
-			ReportedAt: l.ReportedAt, Threshold: m.threshold(l.Harness), Held: !m.holdsUntil(&l).IsZero()})
+			ReportedAt: l.ReportedAt, LapsesAt: lapsesAt(&l), Threshold: m.threshold(l.Harness), Held: !m.holdsUntil(&l).IsZero()})
 	}
 	slices.SortFunc(out, func(a, b HarnessLimit) int {
 		if a.Harness != b.Harness {

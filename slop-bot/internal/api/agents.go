@@ -20,10 +20,19 @@ type HarnessLimit struct {
 	UsedPercent float64   `json:"used_percent"`
 	ResetsAt    time.Time `json:"resets_at,omitzero"`
 	ReportedAt  time.Time `json:"reported_at"`
-	Threshold   float64   `json:"threshold"`
+	// LapsesAt is when the report stops describing the window, the daemon's
+	// call: past it, UsedPercent is history, not the window's use now.
+	LapsesAt  time.Time `json:"lapses_at,omitzero"`
+	Threshold float64   `json:"threshold"`
 	// Held means the window is at the threshold: no new agent starts on
 	// the harness until it resets.
 	Held bool `json:"held,omitempty"`
+}
+
+// Lapsed reports whether, as of now, the window has reset or gone stale
+// since its last report.
+func (l *HarnessLimit) Lapsed(now time.Time) bool {
+	return !l.LapsesAt.IsZero() && !now.Before(l.LapsesAt)
 }
 
 // Tell is POST /v1/tell.

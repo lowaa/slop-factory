@@ -390,7 +390,7 @@ func writeStatus(w io.Writer, st *api.Status, now time.Time, settings bool) erro
 	out := &errWriter{w: w}
 	out.printf("%s\n", statusview.Summary(st))
 	for _, l := range st.Limits {
-		out.printf("%s", describeLimit(&l))
+		out.printf("%s", describeLimit(&l, now))
 	}
 	if len(st.Agents) == 0 {
 		out.printf("no live agents\n")

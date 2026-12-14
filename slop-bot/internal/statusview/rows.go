@@ -87,25 +87,37 @@ func Summary(st *api.Status) string {
 	return fmt.Sprintf("%s | %s, agent-filed %d/%d", strings.Join(pools, ", "), autonomy, st.Outstanding, st.Budget)
 }
 
-// Plan is the harnesses' plan windows on one line, for the TUI's header.
+// Plan is the harnesses' plan windows on one line as of now, for the TUI's
+// header. A window that has lapsed since its report shows its figure as the
+// last one seen.
 func Plan(st *api.Status, now time.Time) string {
 	if len(st.Limits) == 0 {
 		return "plan: n/a"
 	}
-	var ls []string
-	for _, l := range st.Limits {
-		name := l.Harness
-		if l.Window != "" {
-			name += " " + l.Window
-		}
-		s := fmt.Sprintf("%s %.0f%%", name, l.UsedPercent)
-		if !l.ResetsAt.IsZero() {
-			s += " resets in " + textfmt.Duration(l.ResetsAt.Sub(now))
-		}
-		if l.Held {
-			s += " HELD"
-		}
-		ls = append(ls, s)
+	ls := make([]string, 0, len(st.Limits))
+	for i := range st.Limits {
+		ls = append(ls, planWindow(&st.Limits[i], now))
 	}
 	return "plan: " + strings.Join(ls, ", ")
+}
+
+func planWindow(l *api.HarnessLimit, now time.Time) string {
+	name := l.Harness
+	if l.Window != "" {
+		name += " " + l.Window
+	}
+	if l.Lapsed(now) {
+		if l.ResetsAt.IsZero() {
+			return fmt.Sprintf("%s no report for %s (last %.0f%%)", name, textfmt.Duration(now.Sub(l.ReportedAt)), l.UsedPercent)
+		}
+		return fmt.Sprintf("%s reset %s ago (last %.0f%%)", name, textfmt.Duration(now.Sub(l.ResetsAt)), l.UsedPercent)
+	}
+	s := fmt.Sprintf("%s %.0f%%", name, l.UsedPercent)
+	if !l.ResetsAt.IsZero() {
+		s += " resets in " + textfmt.Duration(l.ResetsAt.Sub(now))
+	}
+	if l.Held {
+		s += " HELD"
+	}
+	return s
 }

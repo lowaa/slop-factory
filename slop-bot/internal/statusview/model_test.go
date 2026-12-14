@@ -141,6 +141,22 @@ func TestTheHeaderShowsPoolsAutonomyAndAPlaceholderForLimits(t *testing.T) {
 	assert.Contains(t, out, "plan: claude-code 5h 42% resets in 3h0m, codex 97% HELD")
 }
 
+// The header shows a window that has lapsed since its report, by the
+// model's clock, as history: its reset passed, or its hold with no reset
+// time over.
+func TestTheHeaderShowsALapsedWindowsFigureAsItsLast(t *testing.T) {
+	t.Parallel()
+	st := snapshot()
+	st.Limits = []api.HarnessLimit{
+		{Harness: "claude-code", Window: "seven_day", UsedPercent: 33, ResetsAt: now.Add(-8 * 24 * time.Hour),
+			ReportedAt: now.Add(-9 * 24 * time.Hour), LapsesAt: now.Add(-8 * 24 * time.Hour)},
+		{Harness: "codex", UsedPercent: 97, ReportedAt: now.Add(-2 * time.Hour), LapsesAt: now.Add(-90 * time.Minute)},
+		{Harness: "pi", UsedPercent: 97, ReportedAt: now.Add(-5 * time.Minute), LapsesAt: now.Add(25 * time.Minute), Held: true},
+	}
+	out := newModel(t, 250, 20, st).View().Content
+	assert.Contains(t, out, "plan: claude-code seven_day reset 8d ago (last 33%), codex no report for 2h0m (last 97%), pi 97% HELD")
+}
+
 func TestBeforeTheFirstSnapshot(t *testing.T) {
 	t.Parallel()
 	assert.Contains(t, newModel(t, 80, 10, nil).View().Content, "waiting")
