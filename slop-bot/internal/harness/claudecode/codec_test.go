@@ -257,6 +257,11 @@ func TestOpen(t *testing.T) {
 		_, err := (&codec{}).Open(context.Background(), wire(&bytes.Buffer{}), next)
 		assert.ErrorContains(t, err, "nope")
 	})
+	t.Run("a failed write is an error", func(t *testing.T) {
+		t.Parallel()
+		_, err := (&codec{}).Open(context.Background(), rpcdriver.NewWire(failingWriter{}), lines(t))
+		assert.ErrorContains(t, err, "stdin closed")
+	})
 	t.Run("an exit during the handshake is an error", func(t *testing.T) {
 		t.Parallel()
 		_, err := (&codec{}).Open(context.Background(), wire(&bytes.Buffer{}), lines(t))
@@ -371,3 +376,7 @@ func TestAResultResetsTheTurn(t *testing.T) {
 	decodeAll(t, c, `{"type":"result","subtype":"success"}`)
 	assert.False(t, c.inTurn)
 }
+
+type failingWriter struct{}
+
+func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("stdin closed") }
