@@ -2,15 +2,12 @@ package agents_test
 
 import (
 	"context"
-	"log/slog"
-	"os"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
@@ -21,9 +18,7 @@ import (
 func (f *fixture) restarted() *agents.Manager {
 	f.t.Helper()
 	require.NoError(f.t, f.mgr.Stop(context.Background()))
-	self, err := os.Executable()
-	require.NoError(f.t, err)
-	m := f.newManager(&fakeHarness{h: &fake.Harness{Binary: self, Control: f.ctl.Socket(), TranscriptDir: f.transcripts, Logger: slog.New(slog.DiscardHandler), Clock: clock.Real{}}})
+	m := f.newManager(&fakeHarness{h: f.fakeHarness()})
 	require.NoError(f.t, m.Start(context.Background()))
 	stopInCleanup(f.t, func() *agents.Manager { return m })
 	closeInCleanup(f.t, f.ctl)
@@ -142,9 +137,7 @@ func TestAHandBackCutShortByARestartResumesTheAgent(t *testing.T) {
 	// The daemon died after releasing the lease, before resuming.
 	require.NoError(t, f.state.Agents.ReleaseLease(f.ctx(), a.ID, holder))
 
-	self, err := os.Executable()
-	require.NoError(t, err)
-	m := f.newManager(&fakeHarness{h: &fake.Harness{Binary: self, Control: f.ctl.Socket(), TranscriptDir: f.transcripts, Logger: slog.New(slog.DiscardHandler), Clock: clock.Real{}}})
+	m := f.newManager(&fakeHarness{h: f.fakeHarness()})
 	require.NoError(t, m.Start(context.Background()))
 	stopInCleanup(t, func() *agents.Manager { return m })
 	closeInCleanup(t, f.ctl)

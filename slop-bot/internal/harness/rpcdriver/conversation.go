@@ -8,14 +8,13 @@ import (
 
 	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/agentproc"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/driverkit"
 )
 
 // Conversation is a programmatic session.
 type Conversation struct {
 	opts   *Options
-	proc   *agentproc.Process
+	proc   Process
 	wire   *Wire
 	id     string
 	events *driverkit.Events
@@ -41,14 +40,18 @@ type Conversation struct {
 
 // Start launches the process and runs the codec's handshake.
 func Start(ctx context.Context, opts *Options) (*Conversation, error) {
-	proc, err := agentproc.Start(ctx, opts.Spec)
+	launch := opts.Launch
+	if launch == nil {
+		launch = launchChild
+	}
+	proc, err := launch(ctx, opts.Spec)
 	if err != nil {
 		return nil, err
 	}
 	c := &Conversation{
 		opts:   opts,
 		proc:   proc,
-		wire:   newQueuedWire(proc.Stdin),
+		wire:   newQueuedWire(proc.Stdin()),
 		events: driverkit.NewEvents(opts.Logger),
 		turns:  driverkit.NewTurns(),
 		lines:  make(chan stdoutLine, 64),

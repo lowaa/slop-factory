@@ -114,15 +114,22 @@ func controller(t *testing.T) *fake.Controller {
 }
 
 // RPCSubject is fake/rpc under the conformance suite.
-func RPCSubject(t *testing.T) *conformance.Subject { return rpcSubject(t, false) }
+func RPCSubject(t *testing.T) *conformance.Subject { return rpcSubject(t, false, false) }
 
 // RPCNoSteerSubject is fake/rpc as a harness that can't steer: what the
 // suite checks of a driver without MidTurnSteer.
-func RPCNoSteerSubject(t *testing.T) *conformance.Subject { return rpcSubject(t, true) }
+func RPCNoSteerSubject(t *testing.T) *conformance.Subject { return rpcSubject(t, true, false) }
 
-func rpcSubject(t *testing.T, noSteer bool) *conformance.Subject {
+// InProcessSubject is fake/rpc run in the test's process (Harness.InProcess),
+// held to the same contract as in its own.
+func InProcessSubject(t *testing.T) *conformance.Subject { return rpcSubject(t, false, true) }
+
+// InProcessNoSteerSubject is InProcessSubject without steering.
+func InProcessNoSteerSubject(t *testing.T) *conformance.Subject { return rpcSubject(t, true, true) }
+
+func rpcSubject(t *testing.T, noSteer, inProcess bool) *conformance.Subject {
 	ctl := controller(t)
-	h := &fake.Harness{Binary: self(t), Control: ctl.Socket(), NoSteer: noSteer, Logger: slog.New(slog.DiscardHandler), Clock: clock.Real{}}
+	h := &fake.Harness{Binary: self(t), InProcess: inProcess, Control: ctl.Socket(), NoSteer: noSteer, Logger: slog.New(slog.DiscardHandler), Clock: clock.Real{}}
 	return &conformance.Subject{
 		Harness:   h,
 		Workspace: func(t *testing.T) *harness.Workspace { return Workspace(t, "a1") },

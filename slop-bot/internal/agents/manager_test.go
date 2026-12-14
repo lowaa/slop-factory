@@ -626,6 +626,8 @@ type fixture struct {
 	transcripts string
 	// creds issues the agents' tokens: control's, unless a test gives its own.
 	creds agents.Credentials
+	// self is this test binary, the fake's TUI for a hand-over.
+	self string
 }
 
 func newFixture(t *testing.T, cfgYAML string) *fixture {
@@ -652,6 +654,10 @@ func newFixtureWith(t *testing.T, cfgYAML string, names []string, creds agents.C
 	require.NoError(t, err)
 	p := pathstest.Linux(t, dir, "/tmp")
 	clk := clock.NewFake(t0)
+	// Both databases start as copies of ones migrated once per test
+	// binary: migrating from scratch was most of a test's own time.
+	sqlitextest.Seed(t, filepath.Join(dir, "state.db"), state.Migrations())
+	sqlitextest.Seed(t, filepath.Join(dir, "tickets.db"), local.Migrations())
 	stateDB, err := sqlitex.Open(ctx, &sqlitex.Options{Path: filepath.Join(dir, "state.db"), Migrations: state.Migrations(), Logger: quiet})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = stateDB.Close() })
@@ -667,7 +673,7 @@ func newFixtureWith(t *testing.T, cfgYAML string, names []string, creds agents.C
 		Dir: p.TranscriptsDir(), Index: st.Transcripts, Retain: cfg.Retention.Transcripts.D(), Clock: clk,
 	})
 	require.NoError(t, err)
-	f := &fixture{t: t, creds: creds, ctl: ctl, state: st, stateDB: stateDB, logs: &logBuffer{}, tickets: ts, racing: &racingTickets{TicketingSystem: ts, done: t.Context().Done()}, clock: clk, cfg: cfg, paths: p,
+	f := &fixture{t: t, self: self, creds: creds, ctl: ctl, state: st, stateDB: stateDB, logs: &logBuffer{}, tickets: ts, racing: &racingTickets{TicketingSystem: ts, done: t.Context().Done()}, clock: clk, cfg: cfg, paths: p,
 		wts: &recordingWorktrees{dir: filepath.Join(dir, "ws")}, hooks: &harnessHooks{}, archive: archive, transcripts: filepath.Join(dir, "fake-transcripts")}
 	require.NoError(t, os.MkdirAll(f.transcripts, 0o700))
 	f.limits, err = concurrency.Load(ctx, &concurrency.Options{Config: cfg, Store: st.Concurrency, Logger: quiet})
@@ -680,7 +686,7 @@ func newFixtureWith(t *testing.T, cfgYAML string, names []string, creds agents.C
 			}
 		}
 	})
-	f.mgr = f.newManager(&fakeHarness{h: &fake.Harness{Binary: self, Control: ctl.Socket(), TranscriptDir: f.transcripts, Logger: quiet, Clock: clock.Real{}}, names: names, hooks: f.hooks})
+	f.mgr = f.newManager(&fakeHarness{h: f.fakeHarness(), names: names, hooks: f.hooks})
 	require.NoError(t, f.mgr.Start(ctx))
 	stopInCleanup(t, func() *agents.Manager { return f.mgr })
 	closeInCleanup(t, ctl)
@@ -702,14 +708,21 @@ func (f *fixture) restartWith(between func()) *agents.Manager {
 // startAgain starts a new manager over the state f's stopped one left.
 func (f *fixture) startAgain() *agents.Manager {
 	f.t.Helper()
-	self, err := os.Executable()
-	require.NoError(f.t, err)
-	m := f.newManager(&fakeHarness{h: &fake.Harness{Binary: self, Control: f.ctl.Socket(), TranscriptDir: f.transcripts, Logger: slog.New(slog.DiscardHandler), Clock: clock.Real{}}, hooks: f.hooks})
+	m := f.newManager(&fakeHarness{h: f.fakeHarness(), hooks: f.hooks})
 	require.NoError(f.t, m.Start(context.Background()))
 	stopInCleanup(f.t, func() *agents.Manager { return m })
 	closeInCleanup(f.t, f.ctl)
 	f.mgr = m
 	return m
+}
+
+// fakeHarness is the fake as the manager runs it: in this process, as the
+// tests are about what drives a conversation, not the process it runs in,
+// and on the test's clock, as the manager is. In process a signal ends the
+// fake at once, so no kill grace is waited out on it. A hand-over still
+// runs the fake's TUI as a process of its own.
+func (f *fixture) fakeHarness() *fake.Harness {
+	return &fake.Harness{Binary: f.self, InProcess: true, Control: f.ctl.Socket(), TranscriptDir: f.transcripts, Logger: slog.New(slog.DiscardHandler), Clock: f.clock}
 }
 
 func (f *fixture) newManager(h agents.Harnesses) *agents.Manager {
@@ -1112,9 +1125,7 @@ func TestARestartedDaemonResumesTheConversation(t *testing.T) {
 	f.do(s, fake.Command{Cmd: fake.CmdTurnEnd}) // the drain waits for the turn
 	require.NoError(t, <-stopped)
 
-	self, err := os.Executable()
-	require.NoError(t, err)
-	m := f.newManager(&fakeHarness{h: &fake.Harness{Binary: self, Control: f.ctl.Socket(), TranscriptDir: f.transcripts, Logger: slog.New(slog.DiscardHandler), Clock: clock.Real{}}, hooks: f.hooks})
+	m := f.newManager(&fakeHarness{h: f.fakeHarness(), hooks: f.hooks})
 	require.NoError(t, m.Start(context.Background()))
 	stopInCleanup(t, func() *agents.Manager { return m })
 	closeInCleanup(t, f.ctl)

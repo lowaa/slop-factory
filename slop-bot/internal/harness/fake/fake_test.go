@@ -78,6 +78,18 @@ func TestConformanceNoSteer(t *testing.T) {
 	conformance.Run(t, faketest.RPCNoSteerSubject)
 }
 
+// In the test's process the fake keeps the contract it keeps in its own,
+// so the suites that run it there test the same driver.
+func TestConformanceInProcess(t *testing.T) {
+	t.Parallel()
+	conformance.Run(t, faketest.InProcessSubject)
+}
+
+func TestConformanceInProcessNoSteer(t *testing.T) {
+	t.Parallel()
+	conformance.Run(t, faketest.InProcessNoSteerSubject)
+}
+
 // The same suite as fake/rpc: the proof that the core can't tell the two
 // kits apart.
 func TestConformanceTUI(t *testing.T) {

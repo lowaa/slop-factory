@@ -61,7 +61,32 @@ func Main(args []string, stdin io.Reader, stdout io.Writer, getenv func(string) 
 	if tui {
 		args = args[1:]
 	}
-	id, resumed, missing := conversation(args, getenv)
+	return run(&runOptions{args: args, tui: tui, stdin: stdin, stdout: stdout, getenv: getenv})
+}
+
+// runOptions are one run of the fake, in its own process or in the test's.
+type runOptions struct {
+	args   []string
+	tui    bool
+	stdin  io.Reader
+	stdout io.Writer
+	getenv func(string) string
+	// env and dir are what a run command gets (CmdRun): nil and "" inherit
+	// the process's own, which in-process are the test's, not the agent's.
+	env []string
+	dir string
+	// stop ends the run at once, as a signal ends the process; nil never
+	// does.
+	stop <-chan struct{}
+}
+
+func run(o *runOptions) int {
+	tui, stdin, stdout, getenv := o.tui, o.stdin, o.stdout, o.getenv
+	// Ends the readers once the run is over: in its own process, the exit
+	// ends them; in the test's, they would wait for ever on a send.
+	over := make(chan struct{})
+	defer close(over)
+	id, resumed, missing := conversation(o.args, getenv)
 	// A resume of MissingID finds nothing, as each real harness says in its
 	// own way: the rpc mode as Claude Code does (a record, then exit 1), the
 	// TUI as agy does (a warning, then a new conversation).
@@ -73,7 +98,7 @@ func Main(args []string, stdin io.Reader, stdout io.Writer, getenv func(string) 
 		}
 		notice = fmt.Sprintf("warning: conversation %q not found", MissingID)
 	}
-	rep := &reporter{}
+	rep := &reporter{env: o.env, dir: o.dir}
 	var tr *json.Encoder
 	if dir := getenv(EnvTranscripts); dir != "" {
 		// Appended to, so a resumed conversation keeps one transcript, as
@@ -95,21 +120,24 @@ func Main(args []string, stdin io.Reader, stdout io.Writer, getenv func(string) 
 		}
 		defer func() { _ = conn.Close() }()
 		rep.enc = json.NewEncoder(conn)
-		cmds = readCommands(conn)
+		cmds = readCommands(conn, over)
 	}
 	if tui {
 		return runTUI(&tuiOptions{id: id, resumed: resumed, notice: notice, stdin: stdin, stdout: stdout, getenv: getenv, rep: rep, cmds: cmds})
 	}
 	f := &proc{out: json.NewEncoder(stdout), rep: rep, id: id, transcript: tr, noSteer: getenv(EnvNoSteer) == "1"}
-	msgs := readStdin(stdin)
+	msgs := readStdin(stdin, over)
 	rep.report(Report{Rep: RepStarted, ID: id, Resumed: resumed})
-	return f.loop(msgs, cmds)
+	return f.loop(msgs, cmds, o.stop)
 }
 
 // reporter sends reports to the controller, when there is one.
 type reporter struct {
 	mu  sync.Mutex
 	enc *json.Encoder
+	// env and dir are a run command's (runOptions).
+	env []string
+	dir string
 }
 
 func (r *reporter) report(rep Report) {
@@ -134,6 +162,7 @@ func (r *reporter) run(argv []string) {
 	var stdout, stderr bytes.Buffer
 	cmd := exec.CommandContext(context.Background(), argv[0], argv[1:]...) // #nosec G204 -- the test scripts this command
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	cmd.Env, cmd.Dir = r.env, r.dir
 	err := cmd.Run()
 	code := 0
 	if ee, ok := err.(*exec.ExitError); ok {
@@ -167,9 +196,15 @@ type proc struct {
 	later   []*inMsg
 }
 
-func (f *proc) loop(msgs <-chan *inMsg, cmds <-chan Command) int {
+// stoppedCode is a run's code when stop ended it; the in-process fake
+// reports the signal's instead.
+const stoppedCode = -1
+
+func (f *proc) loop(msgs <-chan *inMsg, cmds <-chan Command, stop <-chan struct{}) int {
 	for {
 		select {
+		case <-stop:
+			return stoppedCode
 		case m, ok := <-msgs:
 			if !ok {
 				msgs = nil
@@ -300,7 +335,8 @@ func (f *proc) write(m outMsg) {
 	_ = f.out.Encode(m)
 }
 
-func readStdin(r io.Reader) <-chan *inMsg {
+// readStdin passes on each message until stdin ends or over closes.
+func readStdin(r io.Reader, over <-chan struct{}) <-chan *inMsg {
 	ch := make(chan *inMsg)
 	go func() {
 		defer close(ch)
@@ -308,15 +344,22 @@ func readStdin(r io.Reader) <-chan *inMsg {
 		sc.Buffer(make([]byte, 0, 64<<10), 8<<20)
 		for sc.Scan() {
 			m := &inMsg{}
-			if json.Unmarshal(sc.Bytes(), m) == nil {
-				ch <- m
+			if json.Unmarshal(sc.Bytes(), m) != nil {
+				continue
+			}
+			select {
+			case ch <- m:
+			case <-over:
+				return
 			}
 		}
 	}()
 	return ch
 }
 
-func readCommands(r io.Reader) <-chan Command {
+// readCommands passes on each command until the connection ends or over
+// closes.
+func readCommands(r io.Reader, over <-chan struct{}) <-chan Command {
 	ch := make(chan Command)
 	go func() {
 		defer close(ch)
@@ -326,7 +369,11 @@ func readCommands(r io.Reader) <-chan Command {
 			if dec.Decode(&c) != nil {
 				return
 			}
-			ch <- c
+			select {
+			case ch <- c:
+			case <-over:
+				return
+			}
 		}
 	}()
 	return ch

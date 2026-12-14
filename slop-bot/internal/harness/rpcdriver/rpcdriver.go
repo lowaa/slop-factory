@@ -75,4 +75,8 @@ type Options struct {
 	Tested versions.Range
 	// MaxLine bounds one stdout line; zero is 32MiB.
 	MaxLine int
+	// Launch starts the harness's process; nil runs Spec as a child
+	// (agentproc). Tests give an in-process stand-in, so the driver under
+	// them is this one, not a re-implementation of its contract.
+	Launch Launcher
 }

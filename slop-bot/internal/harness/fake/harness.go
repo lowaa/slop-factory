@@ -21,8 +21,13 @@ const (
 
 // Harness runs the fakeharness binary as an rpc-driven harness.
 type Harness struct {
-	// Binary is the built fakeharness.
+	// Binary is the built fakeharness: the hand-over's TUI, and unless
+	// InProcess, each conversation.
 	Binary string
+	// InProcess runs each conversation on a goroutine of this process
+	// rather than as Binary: the same fake, behind the same driver, for a
+	// test about what drives it rather than about the process.
+	InProcess bool
 	// Control is the Controller's socket, or "" for an autonomous fake.
 	Control string
 	// TranscriptDir is where the fake keeps its transcripts; "" keeps none.
@@ -55,8 +60,12 @@ func (h *Harness) Start(ctx context.Context, ws *harness.Workspace, resume *harn
 	if h.NoSteer {
 		spec.Env = append(spec.Env, EnvNoSteer+"=1")
 	}
+	var start rpcdriver.Launcher
+	if h.InProcess {
+		start = launchInProcess
+	}
 	return rpcdriver.Start(ctx, &rpcdriver.Options{
-		Harness: Name, Driver: Driver, Codec: codec{}, Spec: spec,
+		Harness: Name, Driver: Driver, Codec: codec{}, Spec: spec, Launch: start,
 		Logger: h.Logger, Clock: h.Clock,
 		// The hand-over: the same fake in its TUI mode, on the same
 		// conversation, as `claude --resume <id>` is Claude Code's.
