@@ -31,13 +31,13 @@
 ./internal/harness/conformance 96.7
 ./internal/harness/conformance/scripted 91.0
 ./internal/harness/driverkit 100.0
-./internal/harness/fake 92.3
-./internal/harness/fake/faketest 93.7
+./internal/harness/fake 92.6
+./internal/harness/fake/faketest 94.2
 ./internal/harness/pi 94.2
 ./internal/harness/registry 97.5
 ./internal/harness/rpcdriver 97.2
 ./internal/harness/sessionhost 93.6
-./internal/harness/sessionhost/tmuxtest 97.6
+./internal/harness/sessionhost/tmuxtest 98.3
 ./internal/harness/tuidriver 90.1
 ./internal/harness/versions 100.0
 ./internal/lifecycle 100.0

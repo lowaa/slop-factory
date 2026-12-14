@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/go-server-kit/clock"
@@ -180,7 +181,36 @@ func NewTUI(t *testing.T, opts *TUIOptions) *TUI {
 	if h.RenderTimeout == 0 {
 		h.RenderTimeout = renderTimeout
 	}
+	// Before the hub and the server go: a fake in a hook still has its hub.
+	t.Cleanup(func() { EndFakes(t, ctl, host) })
 	return &TUI{Ctl: ctl, Host: host, Hub: hub, Harness: h, Puppet: &Puppet{ctl: ctl, tui: true}}
+}
+
+// EndFakes has every fake on host exit on its own, and waits until each
+// has, before the test kills host's server. A fake the kill ends dies by
+// SIGHUP, and a fake still exiting as the test binary ends is too late:
+// either way the coverage it writes as it exits is lost, and lines only a
+// TUI fake runs (a test that let go of its conversation with Close) count
+// as covered on some runs and not others. Closing ctl is what makes them
+// exit.
+func EndFakes(t *testing.T, ctl *fake.Controller, host *sessionhost.Tmux) {
+	t.Helper()
+	_ = ctl.Close()
+	// Past Eventually's own bound, which is the one that should end the
+	// wait: a Status cut short by this one would read as an exit.
+	ctx, cancel := context.WithTimeout(context.Background(), 2*Timeout)
+	defer cancel()
+	sessions, err := host.List(ctx)
+	assert.NoError(t, err, "listing the fakes to end")
+	for _, s := range sessions {
+		// A pane is kept once its process exits (remain-on-exit); a session
+		// or server gone has nothing left to wait for either. Any other
+		// error (a tmux call failing under load) proves nothing: asked again.
+		assert.Eventually(t, func() bool {
+			st, err := host.Status(ctx, s)
+			return errors.Is(err, sessionhost.ErrNoSession) || errors.Is(err, sessionhost.ErrNoServer) || (err == nil && st.Dead)
+		}, Timeout, 5*time.Millisecond, "fake %s didn't exit when its controller went away", s)
+	}
 }
 
 // TUISubject is fake/tui under the conformance suite.
