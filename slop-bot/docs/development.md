@@ -25,7 +25,7 @@ repo's `go.work`. Tests use go-server-kit's `clock` package's fake clock, never
 | `internal/agents` | the manager: scheduler, agents (each a machine run by an actor), verbs, messages, plan limits |
 | `internal/agentspec` | validates a ticket's harness, model and effort |
 | `internal/briefing` | the built-in briefing template and its renderer |
-| `internal/tickets` | the ticketing backends: `local` (SQLite) and the factory (`backends`) that picks one from the config and namespaces its ids. The `TicketingSystem` interface, the rules, the event policy and the `conformance` suite are the repo-level `ticketing` module, which slop-tickets imports too |
+| `internal/tickets` | the ticketing backends: `local` (SQLite) and the factory (`backends`) that picks one from the config. The `TicketingSystem` interface, the rules, the event policy and the `conformance` suite are the repo-level `ticketing` module |
 | `internal/state` | `state.db`: agents, messages, events, cursors, transcripts index, pruning (goose migrations in `migrations/`) |
 | `internal/sqlitex` | the SQLite helper (WAL, busy timeout, migrations), with `sqlitextest` giving each test its own file |
 | `internal/harness` | the `AIHarness` and `Conversation` interfaces, and the kits and implementations below |

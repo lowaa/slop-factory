@@ -22,14 +22,14 @@ func TestCursorsArePerSystem(t *testing.T) {
 	assert.False(t, ok)
 
 	require.NoError(t, f.Cursors.Set(ctx, "local", "17"))
-	require.NoError(t, f.Cursors.Set(ctx, "slop-tickets", "abc"))
+	require.NoError(t, f.Cursors.Set(ctx, "another-system", "abc"))
 	require.NoError(t, f.Cursors.Set(ctx, "local", "18"))
 
 	pos, ok, err := f.Cursors.Get(ctx, "local")
 	require.NoError(t, err)
 	assert.True(t, ok)
 	assert.Equal(t, "18", pos)
-	pos, _, err = f.Cursors.Get(ctx, "slop-tickets")
+	pos, _, err = f.Cursors.Get(ctx, "another-system")
 	require.NoError(t, err)
 	assert.Equal(t, "abc", pos)
 }
@@ -45,7 +45,7 @@ func TestTheCursorMigrationKeepsLocalModesPlace(t *testing.T) {
 	require.NoError(t, err)
 	old := state.New(before, newFakeClock())
 	require.NoError(t, old.Cursors.Set(ctx, "tickets", "00000000000000000042"))
-	require.NoError(t, old.Cursors.Set(ctx, "slop-tickets https://x acme", "tok"))
+	require.NoError(t, old.Cursors.Set(ctx, "another-system", "tok"))
 	require.NoError(t, old.Queue.PushFront(ctx, state.PoolNormal, "42"))
 	require.NoError(t, before.Close())
 
@@ -60,7 +60,7 @@ func TestTheCursorMigrationKeepsLocalModesPlace(t *testing.T) {
 	_, ok, err = s.Cursors.Get(ctx, "tickets")
 	require.NoError(t, err)
 	assert.False(t, ok)
-	pos, _, err = s.Cursors.Get(ctx, "slop-tickets https://x acme")
+	pos, _, err = s.Cursors.Get(ctx, "another-system")
 	require.NoError(t, err)
 	assert.Equal(t, "tok", pos)
 	queued, err := s.Queue.List(ctx, state.PoolNormal)
