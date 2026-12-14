@@ -393,7 +393,7 @@ func (m *Manager) claimStart(ctx context.Context, ticket ident.TicketID, pool st
 			return nil, nil, err
 		}
 		if inFlight == nil {
-			startCtx, cancel := context.WithTimeout(m.base, m.startTimeout())
+			startCtx, cancel := withTimeout(m.base, m.opts.Clock, m.startTimeout())
 			return startCtx, func() {
 				cancel()
 				m.settled(ticket)

@@ -383,6 +383,12 @@ func (m *Manager) graceAfter(ctx context.Context) (context.Context, context.Canc
 // part of the daemon's stop budget (shutdown).
 const ForceStopGrace = shutdown.Grace
 
+// withTimeout is context.WithTimeout measured on clk, so a fake clock
+// drives the deadline: a context's own deadline runs on the wall clock.
+func withTimeout(parent context.Context, clk clock.Clock, d time.Duration) (context.Context, context.CancelFunc) {
+	return clock.WithDeadline(parent, clk, clk.Now().Add(d))
+}
+
 // startTimeout is Options.StartTimeout, defaulted.
 func (m *Manager) startTimeout() time.Duration {
 	if m.opts.StartTimeout > 0 {

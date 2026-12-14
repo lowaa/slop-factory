@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentfsm"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agentspec"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
@@ -192,11 +193,11 @@ func (m *Manager) failStart(ctx context.Context, id ident.AgentID, t *tickets.Ti
 // be given its first message: its machine is closed, before it can take
 // the harness's exit for a crash to recover from, and the harness stopped.
 func (m *Manager) abortStart(ctx context.Context, a *agent, t *tickets.Ticket, cause error) {
-	stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), ForceStopGrace)
+	stopCtx, cancel := withTimeout(context.WithoutCancel(ctx), m.opts.Clock, ForceStopGrace)
 	defer cancel()
 	_ = a.actor.Close(stopCtx)
 	// Its pump went with the actor: the events are read to their end here.
-	if err := stopLate(a.session().conv); err != nil {
+	if err := stopLate(a.session().conv, m.opts.Clock); err != nil {
 		m.opts.Logger.Error("agents: an agent that couldn't start wouldn't stop", "agent", a.id, "err", err)
 	}
 	m.forget(a.id)
@@ -267,7 +268,7 @@ func (m *Manager) takeOn(ctx context.Context, a *agent, s *session) error {
 		m.opts.Logger.Warn("agents: recording the conversation id", "agent", a.id, "err", err)
 	}
 	if !m.slots.adopt(a) {
-		if err := stopLate(s.conv); err != nil {
+		if err := stopLate(s.conv, m.opts.Clock); err != nil {
 			m.opts.Logger.Error("agents: a start outlived the drain, and its conversation wouldn't stop", "agent", a.id, "err", err)
 			return fmt.Errorf("%w: %w: %w", errFenced, errStillRunning, err)
 		}
@@ -311,14 +312,14 @@ func (m *Manager) restore(rec *state.Agent, sess *started, with func(c *agentfsm
 // them to be read (harness.Conversation). A forced Stop can fail with the
 // session still there (a kill that timed out), so only gone is safe to
 // clean up after.
-func stopLate(conv harness.Conversation) error {
+func stopLate(conv harness.Conversation, clk clock.Clock) error {
 	drained := make(chan struct{})
 	go func() {
 		defer close(drained)
 		for range conv.Events() {
 		}
 	}()
-	ctx, cancel := context.WithTimeout(context.Background(), ForceStopGrace)
+	ctx, cancel := withTimeout(context.Background(), clk, ForceStopGrace)
 	defer cancel()
 	if err := conv.Stop(ctx, true); err != nil {
 		return err

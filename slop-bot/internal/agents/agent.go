@@ -181,7 +181,7 @@ func (m *Manager) newAgent(args *agentArgs) (*agent, error) {
 		changed: make(chan struct{}), endDone: make(chan struct{})}
 	a.store, err = agentstore.New(&agentstore.Options{
 		Agents: m.states, Definition: def, Logger: m.opts.Logger, Recorded: args.recorded,
-		OnClean: a.maybeStop,
+		Clock: m.opts.Clock, OnClean: a.maybeStop,
 	})
 	if err != nil {
 		return nil, err
@@ -459,13 +459,13 @@ func (a *agent) awaitExit(ctx context.Context, s *session) error {
 		return nil
 	case <-ctx.Done():
 	}
-	force, cancel := context.WithTimeout(context.WithoutCancel(ctx), ForceStopGrace)
+	force, cancel := withTimeout(context.WithoutCancel(ctx), a.m.opts.Clock, ForceStopGrace)
 	defer cancel()
 	go func() { _ = s.conv.Stop(force, true) }()
 	select {
 	case <-s.exited:
 		return nil
-	case <-a.m.opts.Clock.After(ForceStopGrace):
+	case <-force.Done():
 		a.m.opts.Logger.Error("agents: a conversation didn't exit when forced to stop", "agent", a.id)
 		return fmt.Errorf("agents: agent %s's conversation didn't exit when forced to stop", a.id)
 	}

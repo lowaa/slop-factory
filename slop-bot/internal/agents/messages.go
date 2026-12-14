@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/lowaa/go-fsm/fsmactor"
-	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentfsm"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
@@ -211,7 +210,7 @@ const heldRetry = 2 * time.Second
 // share the deadline of the write it compensates for, which timing out
 // would leave it none.
 func (m *Manager) storeWrite(write func(context.Context) error) error {
-	ctx, cancel := clock.WithDeadline(context.WithoutCancel(m.base), m.opts.Clock, m.opts.Clock.Now().Add(storeWriteTimeout))
+	ctx, cancel := withTimeout(context.WithoutCancel(m.base), m.opts.Clock, storeWriteTimeout)
 	defer cancel()
 	return write(ctx)
 }

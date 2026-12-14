@@ -14,6 +14,7 @@ import (
 
 	"github.com/lowaa/go-fsm"
 	"github.com/lowaa/go-fsm/fsmactor"
+	"github.com/lowaa/go-server-kit/clock"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentfsm"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
@@ -50,8 +51,10 @@ type Options struct {
 	// Recorded is the agent's record as state.db holds it when its machine
 	// starts or is restored: the store writes only what differs from it.
 	Recorded agentfsm.Persisted
-	// WriteTimeout bounds each write; 0 is DefaultWriteTimeout.
+	// WriteTimeout bounds each write, on Clock; 0 is DefaultWriteTimeout.
 	WriteTimeout time.Duration
+	// Clock measures WriteTimeout; nil is the wall clock.
+	Clock clock.Clock
 	// Backoff is the rewrites'; zero is DefaultBackoff.
 	Backoff Backoff
 	// OnClean, if set, is told when a record that failed has been written
@@ -89,6 +92,7 @@ func New(opts *Options) (*Store, error) {
 		return nil, errors.New("agentstore: Agents, Definition and Logger are required")
 	}
 	o := *opts
+	o.Clock = clock.Or(o.Clock)
 	if o.WriteTimeout <= 0 {
 		o.WriteTimeout = DefaultWriteTimeout
 	}
@@ -203,7 +207,7 @@ func (s *Store) write(ctx context.Context, mv *agentfsm.Move) error {
 		Declared: &decl, DeclaredSummary: &mv.Summary, HoldsSlot: &mv.HoldsSlot,
 		Event: &state.NewEvent{Type: state.EventType(api.EventState), Agent: mv.Agent, Ticket: mv.Ticket, Payload: payload},
 	}
-	ctx, cancel := context.WithTimeout(ctx, s.opts.WriteTimeout)
+	ctx, cancel := clock.WithDeadline(ctx, s.opts.Clock, s.opts.Clock.Now().Add(s.opts.WriteTimeout))
 	defer cancel()
 	_, err := s.opts.Agents.SetState(ctx, t)
 	return err
