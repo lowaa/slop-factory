@@ -56,7 +56,7 @@
 ./internal/sqlitex 95.2
 ./internal/sqlitex/sqlitextest 100.0
 ./internal/state 94.6
-./internal/statusview 96.8
+./internal/statusview 97.2
 ./internal/testexec 100.0
 ./internal/textfmt 100.0
 ./internal/tickets/backends 100.0
