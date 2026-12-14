@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -113,16 +114,16 @@ func TestTurnOutcomes(t *testing.T) {
 	}
 }
 
-// Claude Code 2.1.332 answers `--resume` of a session it can't find with
-// this record alone, then exits 1: the reason is only in errors.
-func TestAFailedResumeIsAFailedTurnThatSaysWhy(t *testing.T) {
+// A result with no text says why in errors, as Claude Code's start-up
+// failures do.
+func TestAFailedTurnSaysWhyFromItsErrors(t *testing.T) {
 	t.Parallel()
 	evs := decodeAll(t, &codec{}, `{"type":"result","subtype":"error_during_execution","is_error":true,"num_turns":0,`+
-		`"errors":["No conversation found with session ID: 6a1f0c2e"]}`)
+		`"errors":["something broke"]}`)
 	last := evs[len(evs)-1]
 	assert.Equal(t, harness.TurnEnded, last.Kind)
 	assert.Equal(t, harness.TurnFailed, last.Outcome)
-	assert.Equal(t, "No conversation found with session ID: 6a1f0c2e", last.Text)
+	assert.Equal(t, "something broke", last.Text)
 }
 
 func TestInitStartsOneTurnNotOnePerRecord(t *testing.T) {
@@ -182,11 +183,66 @@ func TestSendAndInterruptEncoding(t *testing.T) {
 	assert.NotEqual(t, i1["request_id"], i2["request_id"], "each request has its own id")
 }
 
-func TestOpenReturnsTheChosenID(t *testing.T) {
+// lines is Open's next over recorded stdout; running out is the harness
+// exiting.
+func lines(t *testing.T, fixtures ...string) func(context.Context) ([]byte, error) {
+	t.Helper()
+	var ls [][]byte
+	for _, f := range fixtures {
+		data, err := os.ReadFile(filepath.Join("testdata", f))
+		require.NoError(t, err)
+		ls = append(ls, bytes.Split(bytes.TrimSpace(data), []byte("\n"))...)
+	}
+	return func(context.Context) ([]byte, error) {
+		if len(ls) == 0 {
+			return nil, errors.New("the harness exited during the handshake")
+		}
+		l := ls[0]
+		ls = ls[1:]
+		return l, nil
+	}
+}
+
+func TestOpen(t *testing.T) {
 	t.Parallel()
-	id, err := (&codec{id: "abc"}).Open(context.Background(), nil, nil)
-	require.NoError(t, err)
-	assert.Equal(t, "abc", id)
+	t.Run("initialize is the handshake", func(t *testing.T) {
+		t.Parallel()
+		var buf bytes.Buffer
+		id, err := (&codec{id: "abc"}).Open(context.Background(), wire(&buf), lines(t, "initialize.jsonl"))
+		require.NoError(t, err)
+		assert.Equal(t, "abc", id)
+		var req map[string]any
+		require.NoError(t, json.Unmarshal(buf.Bytes(), &req))
+		assert.Equal(t, map[string]any{"type": "control_request", "request_id": handshakeID, "request": map[string]any{"subtype": "initialize"}}, req)
+	})
+	t.Run("a resume of a session Claude Code can't find is gone", func(t *testing.T) {
+		t.Parallel()
+		_, err := (&codec{id: "abc"}).Open(context.Background(), wire(&bytes.Buffer{}), lines(t, "resume_not_found.jsonl"))
+		assert.ErrorIs(t, err, ErrNoSession)
+		assert.ErrorIs(t, err, harness.ErrConversationGone)
+	})
+	t.Run("another start-up failure says why, and isn't gone", func(t *testing.T) {
+		t.Parallel()
+		next := func(context.Context) ([]byte, error) {
+			return []byte(`{"type":"result","subtype":"error_during_execution","is_error":true,"errors":["boom"]}`), nil
+		}
+		_, err := (&codec{}).Open(context.Background(), wire(&bytes.Buffer{}), next)
+		assert.ErrorContains(t, err, "boom")
+		assert.NotErrorIs(t, err, harness.ErrConversationGone)
+	})
+	t.Run("a refused initialize is an error", func(t *testing.T) {
+		t.Parallel()
+		next := func(context.Context) ([]byte, error) {
+			return []byte(`{"type":"control_response","response":{"subtype":"error","request_id":"` + handshakeID + `","error":"nope"}}`), nil
+		}
+		_, err := (&codec{}).Open(context.Background(), wire(&bytes.Buffer{}), next)
+		assert.ErrorContains(t, err, "nope")
+	})
+	t.Run("an exit during the handshake is an error", func(t *testing.T) {
+		t.Parallel()
+		_, err := (&codec{}).Open(context.Background(), wire(&bytes.Buffer{}), lines(t))
+		assert.ErrorContains(t, err, "exited")
+	})
 }
 
 func TestCommonFlags(t *testing.T) {

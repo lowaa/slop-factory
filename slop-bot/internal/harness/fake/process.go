@@ -23,6 +23,7 @@ import (
 // Main is the fake harness process. It returns the exit code. Its modes:
 //
 //	fakeharness [--resume <id>]          the rpc protocol on stdin/stdout
+//	                                     (resuming MissingID finds nothing)
 //	fakeharness --tui [--resume <id>]    a TUI on the terminal
 //	fakeharness --hook-relay <socket> <session> <event>
 //	                                     a hook, relayed to a HookHub
@@ -43,6 +44,18 @@ func Main(args []string, stdin io.Reader, stdout io.Writer, getenv func(string) 
 	id, resumed := getenv(EnvID), false
 	if len(args) == 2 && args[0] == "--resume" {
 		id, resumed = args[1], true
+	}
+	// A resume of MissingID finds nothing, as each real harness says in its
+	// own way: the rpc mode as Claude Code does (a record, then exit 1), the
+	// TUI as agy does (a warning, then a new conversation).
+	var notice string
+	if resumed && id == MissingID {
+		if !tui {
+			_, _ = fmt.Fprintf(stdout, `{"ev":"gone","id":%q}`+"\n", id)
+			return 1
+		}
+		notice = fmt.Sprintf("warning: conversation %q not found", id)
+		id, resumed = getenv(EnvID), false
 	}
 	if id == "" {
 		// Distinct per conversation, as a real harness's are: transcripts
@@ -76,7 +89,7 @@ func Main(args []string, stdin io.Reader, stdout io.Writer, getenv func(string) 
 		cmds = readCommands(conn)
 	}
 	if tui {
-		return runTUI(&tuiOptions{id: id, resumed: resumed, stdin: stdin, stdout: stdout, getenv: getenv, rep: rep, cmds: cmds})
+		return runTUI(&tuiOptions{id: id, resumed: resumed, notice: notice, stdin: stdin, stdout: stdout, getenv: getenv, rep: rep, cmds: cmds})
 	}
 	f := &proc{out: json.NewEncoder(stdout), rep: rep, id: id, transcript: tr, noSteer: getenv(EnvNoSteer) == "1"}
 	msgs := readStdin(stdin)

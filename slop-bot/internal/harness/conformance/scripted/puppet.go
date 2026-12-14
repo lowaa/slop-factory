@@ -22,6 +22,7 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
@@ -304,6 +305,10 @@ func (p *Puppet) Remembers(_ context.Context, text string) error {
 	}
 	return nil
 }
+
+// Missing implements conformance.Puppet: a fresh id, in the UUID form
+// every real harness's ids take.
+func (p *Puppet) Missing() string { return uuid.NewString() }
 
 // Interrupted implements conformance.Puppet. The harness reported the turn
 // interrupted (the suite asserts that); what the model shows is that the

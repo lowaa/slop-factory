@@ -395,6 +395,9 @@ func (p *Puppet) Received(ctx context.Context, text string, midTurn bool) error 
 	return nil
 }
 
+// Missing implements conformance.Puppet.
+func (p *Puppet) Missing() string { return fake.MissingID }
+
 // Interrupted implements conformance.Puppet.
 func (p *Puppet) Interrupted(ctx context.Context) error {
 	_, err := p.await(ctx, p.Session(), fake.RepInterrupt)

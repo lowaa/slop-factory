@@ -7,3 +7,10 @@ turn_with_tool.jsonl linguist-generated=true
 # script (workspace to /ws, thinking signatures and request ids dropped) for
 # the transcript reader; re-record on a harness version bump.
 transcript.jsonl linguist-generated=true
+# Claude Code 2.1.346's answers at start-up (`claude -p --input-format
+# stream-json`): initialize's control_response, its payload cut to the
+# version and a made-up pid (it names the account), and the stdout of a
+# --resume of a session it has no record of, as written. Re-record on a
+# harness version bump.
+initialize.jsonl linguist-generated=true
+resume_not_found.jsonl linguist-generated=true

@@ -282,3 +282,16 @@ func ParseTime(s string) time.Time {
 	}
 	return t.UTC()
 }
+
+// ToolInput shows a tool call's JSON input as its shell command when it has
+// one (a "command" field, as Claude Code's Bash and pi's bash take), and as
+// itself otherwise.
+func ToolInput(raw json.RawMessage) string {
+	var in struct {
+		Command string `json:"command"`
+	}
+	if json.Unmarshal(raw, &in) == nil && in.Command != "" {
+		return in.Command
+	}
+	return string(raw)
+}

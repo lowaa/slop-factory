@@ -23,8 +23,14 @@ func (codec) Open(ctx context.Context, w *rpcdriver.Wire, next func(context.Cont
 			return "", err
 		}
 		var m outMsg
-		if json.Unmarshal(line, &m) == nil && m.Ev == "hello" {
+		if json.Unmarshal(line, &m) != nil {
+			continue
+		}
+		switch m.Ev {
+		case "hello":
 			return m.ID, nil
+		case "gone":
+			return "", fmt.Errorf("fake: no conversation %s: %w", m.ID, harness.ErrConversationGone)
 		}
 	}
 }

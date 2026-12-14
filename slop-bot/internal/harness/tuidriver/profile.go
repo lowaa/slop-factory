@@ -85,6 +85,9 @@ type Markers struct {
 	Idle *regexp.Regexp
 	// Interrupted, optional, matches once a turn was cancelled.
 	Interrupted *regexp.Regexp
+	// Gone, optional, matches the screen of a resume that found no
+	// conversation, for a harness that says so and carries on in a new one.
+	Gone *regexp.Regexp
 }
 
 // Input is one step of a key sequence: text typed literally, then keys.
@@ -196,6 +199,14 @@ func (m *Markers) classify(screen string) screenState {
 		return screenIdle
 	}
 	return screenUnknown
+}
+
+// gone is the line saying a resume found no conversation, or "".
+func (m *Markers) gone(screen string) string {
+	if m.Gone == nil {
+		return ""
+	}
+	return m.Gone.FindString(screen)
 }
 
 func (m *Markers) interrupted(screen string) bool {

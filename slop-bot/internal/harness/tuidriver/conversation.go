@@ -251,7 +251,30 @@ func Start(ctx context.Context, opts *Options, ws *harness.Workspace, resume *ha
 		_ = c.kill(c.boundedContext())
 		return nil, err
 	}
+	if resume != nil {
+		if err := c.checkResumed(ctx); err != nil {
+			_ = c.kill(c.boundedContext())
+			return nil, err
+		}
+	}
 	return c, nil
+}
+
+// checkResumed fails a resume the harness says found no conversation. It
+// says so before its TUI draws, so a ready screen shows it: checking once
+// then needs no wait.
+func (c *Conversation) checkResumed(ctx context.Context) error {
+	if c.p.Markers.Gone == nil {
+		return nil
+	}
+	screen, err := c.host.Capture(ctx, c.opts.Session)
+	if err != nil {
+		return fmt.Errorf("tuidriver: reading %s's screen after a resume: %w", c.p.Harness, err)
+	}
+	if line := c.p.Markers.gone(screen); line != "" {
+		return fmt.Errorf("tuidriver: %s: %w (%s)", c.p.Harness, harness.ErrConversationGone, line)
+	}
+	return nil
 }
 
 // recordID tags the session with the conversation id, if it changed since

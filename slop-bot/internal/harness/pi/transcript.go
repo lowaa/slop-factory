@@ -108,7 +108,7 @@ func assistantEntries(at time.Time, m *sessionMessage, blocks []piBlock) []trans
 				out = append(out, transcript.Entry{At: at, Kind: transcript.Assistant, Text: b.Text})
 			}
 		case "toolCall":
-			out = append(out, transcript.Entry{At: at, Kind: transcript.ToolCall, Tool: b.Name, CallID: b.ID, Text: toolArgs(b.Arguments)})
+			out = append(out, transcript.Entry{At: at, Kind: transcript.ToolCall, Tool: b.Name, CallID: b.ID, Text: transcript.ToolInput(b.Arguments)})
 		}
 	}
 	if u := m.Usage; u != nil {
@@ -138,15 +138,4 @@ func joinText(blocks []piBlock) string {
 		}
 	}
 	return strings.Join(parts, "\n")
-}
-
-// toolArgs shows a bash call as its command, anything else as its JSON.
-func toolArgs(raw json.RawMessage) string {
-	var in struct {
-		Command string `json:"command"`
-	}
-	if json.Unmarshal(raw, &in) == nil && in.Command != "" {
-		return in.Command
-	}
-	return string(raw)
 }

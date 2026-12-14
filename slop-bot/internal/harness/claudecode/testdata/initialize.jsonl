@@ -1,0 +1,1 @@
+{"type":"control_response","response":{"subtype":"success","request_id":"slop-bot-handshake","response":{"claude_code_version":"2.1.346","pid":4242},"pending_permission_requests":[],"pending_user_dialog_requests":[]}}

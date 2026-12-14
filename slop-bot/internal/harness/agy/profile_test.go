@@ -45,8 +45,8 @@ func TestScreenMarkers(t *testing.T) {
 
 	m := (&Harness{}).Profile().Markers
 	for name, want := range map[string]struct {
-		screen                  string
-		busy, idle, interrupted bool
+		screen                        string
+		busy, idle, interrupted, gone bool
 	}{
 		"idle at a new prompt": {screen: string(testdata(t, "screens/boot-idle.txt")), idle: true},
 		"running a tool":       {screen: string(testdata(t, "screens/busy-tool.txt")), busy: true},
@@ -60,12 +60,16 @@ func TestScreenMarkers(t *testing.T) {
 		"the model quoting the footer":    {screen: "  esc to cancel\n  ? for shortcuts\n"},
 		"the model quoting the cancel":    {screen: "  Interrupted · What should Antigravity CLI do instead?\n  > no\n"},
 		"a first launch's dismiss notice": {screen: " ┃ esc to dismiss\n"},
+		// Captured from agy 1.5.30: a resume it found nothing for.
+		"a resume of a conversation agy can't find": {screen: string(testdata(t, "screens/resume-not-found.txt")), idle: true, gone: true},
+		"the model quoting the warning":             {screen: "  warning: conversation \"x\" not found\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			assert.Equal(t, want.busy, m.Busy.MatchString(want.screen), "busy")
 			assert.Equal(t, want.idle, m.Idle.MatchString(want.screen), "idle")
 			assert.Equal(t, want.interrupted, m.Interrupted.MatchString(want.screen), "interrupted")
+			assert.Equal(t, want.gone, m.Gone.MatchString(want.screen), "gone")
 		})
 	}
 }

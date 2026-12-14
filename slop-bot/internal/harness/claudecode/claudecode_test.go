@@ -3,9 +3,11 @@ package claudecode
 import (
 	"bufio"
 	"context"
+	_ "embed"
 	"encoding/json"
 	"log/slog"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -29,12 +31,21 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// fakeClaude answers each user record with a turn whose reply carries its
-// own argv and the background-task variable, then exits 0 when stdin closes.
+// fakeClaude answers the handshake, then each user record with a turn whose
+// reply carries its own argv and the background-task variable, and exits 0
+// when stdin closes. Resuming missingID fails as Claude Code does.
 func fakeClaude(args []string) int {
 	out := json.NewEncoder(os.Stdout)
+	if slices.Contains(args, missingID) {
+		_, _ = os.Stdout.Write(resumeNotFound)
+		return 1
+	}
 	sc := bufio.NewScanner(os.Stdin)
 	for sc.Scan() {
+		if strings.Contains(sc.Text(), `"control_request"`) {
+			_, _ = os.Stdout.Write(initialized)
+			continue
+		}
 		_ = out.Encode(map[string]any{"type": "system", "subtype": "init", "apiKeySource": "none"})
 		_ = out.Encode(map[string]any{"type": "assistant", "message": map[string]any{
 			"content": []map[string]string{{"type": "text", "text": strings.Join(args, " ") + "|" + os.Getenv("CLAUDE_CODE_DISABLE_BACKGROUND_TASKS")}},
@@ -43,6 +54,16 @@ func fakeClaude(args []string) int {
 	}
 	return 0
 }
+
+// missingID is a session fakeClaude has no record of.
+const missingID = "6a1f0c2e-0000-4000-8000-000000000000"
+
+var (
+	//go:embed testdata/initialize.jsonl
+	initialized []byte
+	//go:embed testdata/resume_not_found.jsonl
+	resumeNotFound []byte
+)
 
 func fakeHarness(t *testing.T) *Harness {
 	t.Helper()
@@ -118,6 +139,14 @@ func TestResumeReopensTheKnownSession(t *testing.T) {
 	assert.Equal(t, "kept-id", conv.Ref().ID)
 	require.NoError(t, conv.Send(ctx, &harness.Message{Text: "hi"}))
 	assert.Contains(t, next(ctx, t, conv, harness.Text).Text, "--resume kept-id")
+}
+
+func TestResumeOfAMissingSessionIsGone(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	_, err := fakeHarness(t).Start(ctx, &harness.Workspace{Dir: t.TempDir()}, &harness.ConversationRef{Harness: Name, Driver: Driver, ID: missingID})
+	assert.ErrorIs(t, err, harness.ErrConversationGone)
 }
 
 func TestStartFailsWhenTheBinaryIsMissing(t *testing.T) {

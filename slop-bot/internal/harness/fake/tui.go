@@ -23,11 +23,13 @@ const escapeTime = 25 * time.Millisecond
 type tuiOptions struct {
 	id      string
 	resumed bool
-	stdin   io.Reader
-	stdout  io.Writer
-	getenv  func(string) string
-	rep     *reporter
-	cmds    <-chan Command
+	// notice is a line above the TUI, as agy's warnings are.
+	notice string
+	stdin  io.Reader
+	stdout io.Writer
+	getenv func(string) string
+	rep    *reporter
+	cmds   <-chan Command
 }
 
 // tui is the fake's TUI mode: a prompt line and a busy/idle footer on the
@@ -61,6 +63,11 @@ func runTUI(o *tuiOptions) int {
 	t.write("\x1b[?2004h")
 	defer t.write("\x1b[?2004l")
 	chunks, stdinErr := readChunks(o.stdin)
+	if t.notice != "" {
+		// On screen before anything says the session is up, as agy prints
+		// its warnings before its TUI.
+		t.draw()
+	}
 	t.rep.report(Report{Rep: RepStarted, ID: t.id, Resumed: t.resumed, TUI: true})
 	t.hook(HookSessionStart, &HookPayload{Resumed: t.resumed})
 	t.draw()
@@ -311,6 +318,9 @@ func (t *tui) draw() {
 		footer = t.footer
 	}
 	lines := []string{title, t.status, "> " + strings.ReplaceAll(t.input, "\n", " "), footer}
+	if t.notice != "" {
+		lines = append([]string{t.notice}, lines...)
+	}
 	t.write("\x1b[H\x1b[2J" + strings.Join(lines, "\r\n"))
 }
 
