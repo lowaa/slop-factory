@@ -196,7 +196,9 @@ func NewTUI(t *testing.T, opts *TUIOptions) *TUI {
 func EndFakes(t *testing.T, ctl *fake.Controller, host *sessionhost.Tmux) {
 	t.Helper()
 	_ = ctl.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), Timeout)
+	// Past Eventually's own bound, which is the one that should end the
+	// wait: a Status cut short by this one would read as an exit.
+	ctx, cancel := context.WithTimeout(context.Background(), 2*Timeout)
 	defer cancel()
 	sessions, err := host.List(ctx)
 	assert.NoError(t, err, "listing the fakes to end")
