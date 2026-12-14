@@ -102,10 +102,7 @@ func Plan(st *api.Status, now time.Time) string {
 }
 
 func planWindow(l *api.HarnessLimit, now time.Time) string {
-	name := l.Harness
-	if l.Window != "" {
-		name += " " + l.Window
-	}
+	name := l.Name()
 	if l.Lapsed(now) {
 		if l.ResetsAt.IsZero() {
 			return fmt.Sprintf("%s no report for %s (last %.0f%%)", name, textfmt.Duration(now.Sub(l.ReportedAt)), l.UsedPercent)

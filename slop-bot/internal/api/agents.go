@@ -29,6 +29,14 @@ type HarnessLimit struct {
 	Held bool `json:"held,omitempty"`
 }
 
+// Name is the harness, and the window when it has more than one.
+func (l *HarnessLimit) Name() string {
+	if l.Window == "" {
+		return l.Harness
+	}
+	return l.Harness + " " + l.Window
+}
+
 // Lapsed reports whether, as of now, the window has reset or gone stale
 // since its last report.
 func (l *HarnessLimit) Lapsed(now time.Time) bool {

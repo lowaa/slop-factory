@@ -152,10 +152,7 @@ func (a *app) watchCmd() *cobra.Command {
 // window that has lapsed since its report shows its figure as the last one
 // seen, not as the window's use now.
 func describeLimit(l *api.HarnessLimit, now time.Time) string {
-	name := l.Harness
-	if l.Window != "" {
-		name += " " + l.Window
-	}
+	name := l.Name()
 	if l.Lapsed(now) {
 		if l.ResetsAt.IsZero() {
 			return fmt.Sprintf("plan %s: no report since %s (last %.0f%%)\n", name, limitTime(l.ReportedAt), l.UsedPercent)
