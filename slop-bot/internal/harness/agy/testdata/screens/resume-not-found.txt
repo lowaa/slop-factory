@@ -1,0 +1,16 @@
+warning: conversation "6a1f0c2e-0000-4000-8000-000000000005" not found
+
+      ▄▀▀▄        Antigravity CLI 1.5.30
+     ▀▀▀▀▀▀       user@example.com (Antigravity Starter Quota)
+    ▀▀▀▀▀▀▀▀      Gemini 4 Hydrogen (High)
+   ▄▀▀    ▀▀▄     /home/user/slop-bot/workspace/t7-repo
+  ▄▀▀      ▀▀▄
+
+
+ ┃ Auto is now the default agent mode                                
+ ┃ Press Shift+Tab to switch agent modes, or change Agent Mode in /config.                                              
+ ┃ esc to dismiss                                                                                                       
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+> Auto mode: edits & safe commands auto-approved (shift+tab to cycle)
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+? for shortcuts                                                                          auto · Gemini 4 Hydrogen · high

@@ -2,6 +2,8 @@ package claudecode
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -26,11 +28,56 @@ type codec struct {
 	request atomic.Int64
 }
 
-// Open has no handshake to wait for: Claude Code prints nothing until the
-// first message arrives, and slop-bot chose the session id itself
-// (--session-id), or is resuming a known one.
-func (c *codec) Open(context.Context, *rpcdriver.Wire, func(context.Context) ([]byte, error)) (string, error) {
-	return c.id, nil
+// handshakeID is the initialize request Open waits on.
+const handshakeID = "slop-bot-handshake"
+
+// How Claude Code says a --resume found no session: a startup_failure_reason
+// from 2.1.346; before it (2.1.332), only this error text.
+const (
+	resumeTargetNotFound = "resume_target_not_found"
+	noConversationFound  = "No conversation found with session ID"
+)
+
+// ErrNoSession is a resume of a session Claude Code can't find.
+var ErrNoSession = fmt.Errorf("claude code has no session to resume: %w", harness.ErrConversationGone)
+
+// Open sends initialize and waits for its answer, which Claude Code gives
+// without a model call. A session that resumes prints nothing until asked,
+// so without the handshake a resume Claude Code can't find would show only
+// after the first message. The session id is slop-bot's own (--session-id),
+// or the one it resumes.
+func (c *codec) Open(ctx context.Context, w *rpcdriver.Wire, next func(context.Context) ([]byte, error)) (string, error) {
+	req := controlRequest{Type: "control_request", RequestID: handshakeID, Request: map[string]any{"subtype": "initialize"}}
+	if err := rpcdriver.WriteJSON(w, req, nil); err != nil {
+		return "", err
+	}
+	for {
+		line, err := next(ctx)
+		if err != nil {
+			return "", err
+		}
+		var r record
+		if json.Unmarshal(line, &r) != nil {
+			continue
+		}
+		switch {
+		case r.Type == "result" && r.resumeNotFound():
+			return "", fmt.Errorf("%w: %s", ErrNoSession, c.id)
+		case r.Type == "result":
+			// A start-up failure: no turn ran, so the reason is the error.
+			return "", fmt.Errorf("claude code failed to start: %s", turnEnded(&r).Text)
+		case r.Type == "control_response" && r.Response.RequestID == handshakeID:
+			if r.Response.Subtype != "success" {
+				return "", fmt.Errorf("initialize: %s", r.Response.Error)
+			}
+			return c.id, nil
+		}
+	}
+}
+
+func (r *record) resumeNotFound() bool {
+	return r.StartupFailureReason == resumeTargetNotFound ||
+		slices.ContainsFunc(r.Errors, func(e string) bool { return strings.HasPrefix(e, noConversationFound) })
 }
 
 type userRecord struct {
@@ -95,16 +142,24 @@ type record struct {
 	IsError bool   `json:"is_error"`
 	Result  string `json:"result"`
 	// Errors carries the reason when there is no result text, as for a
-	// resume of a session Claude Code can't find.
+	// start-up failure.
 	Errors         []string `json:"errors"`
 	TerminalReason string   `json:"terminal_reason"`
-	TotalCostUSD   float64  `json:"total_cost_usd"`
-	Usage          struct {
+	// StartupFailureReason says why a session failed before any turn.
+	StartupFailureReason string  `json:"startup_failure_reason"`
+	TotalCostUSD         float64 `json:"total_cost_usd"`
+	Usage                struct {
 		InputTokens              int64 `json:"input_tokens"`
 		OutputTokens             int64 `json:"output_tokens"`
 		CacheReadInputTokens     int64 `json:"cache_read_input_tokens"`
 		CacheCreationInputTokens int64 `json:"cache_creation_input_tokens"`
 	} `json:"usage"`
+	// control_response
+	Response struct {
+		Subtype   string `json:"subtype"`
+		RequestID string `json:"request_id"`
+		Error     string `json:"error"`
+	} `json:"response"`
 	// rate_limit_event
 	RateLimitInfo *struct {
 		Status         string `json:"status"`

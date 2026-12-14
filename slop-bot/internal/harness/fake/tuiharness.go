@@ -89,6 +89,7 @@ func (h *TUIHarness) Profile() *tuidriver.Profile {
 			Busy:        regexp.MustCompile(regexp.QuoteMeta(footerBusy)),
 			Idle:        regexp.MustCompile(regexp.QuoteMeta(footerIdle)),
 			Interrupted: regexp.MustCompile(`(?m)^interrupted\s*$`),
+			Gone:        regexp.MustCompile(`(?m)^warning: conversation "[^"]*" not found\s*$`),
 		},
 		Quit:      []tuidriver.Input{{Text: "/quit", Keys: []string{"Enter"}}},
 		ParseHook: parseHook,

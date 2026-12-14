@@ -350,7 +350,8 @@ them: a fifth harness registered in a test is taken up everywhere
      stopping state, and exit.
    - TUI: `tuidriver`. Write a `Profile`: the launch `Command`,
      `InstallHooks` (session-only, never the user's config), the submit and
-     cancel keys, screen `Markers` as the fallback, `Quit`, and `ParseHook`
+     cancel keys, screen `Markers` as the fallback (and `Gone` for a resume
+     that found nothing), `Quit`, and `ParseHook`
      and `Reply` for the hook payloads. `ParseHook` reads a pre-tool hook's
      call into the canonical `harness.Call` with the descriptor's `Call`,
      and `Deny` refuses one. The kit pastes pointers while idle, never
@@ -366,9 +367,13 @@ them: a fifth harness registered in a test is taken up everywhere
    launch spec from the `Workspace`: cwd, model and effort, briefing
    injected through the harness's system-prompt channel, `permissive`, and
    the environment from `Base.Env`, which passes the harness's own API keys
-   alone, and only opted in). A resume that finds no conversation returns
-   an error wrapping `harness.ErrConversationGone`, so the core gives the
-   agent up as gone rather than as a crash.
+   alone, and only opted in). A resume that finds no conversation fails
+   `Start` with an error wrapping `harness.ErrConversationGone`, so the core
+   gives the agent up as gone rather than as a crash. Map what the CLI
+   itself says: an rpc codec's `Open` handshakes until the CLI has looked
+   (Claude Code's `initialize`, pi's `get_state`); a TUI that warns and
+   carries on in a new conversation gets a `Markers.Gone` pattern, checked
+   once a resumed session is ready. The conformance suite checks it.
 3. **Describe it** in `descriptor.go`: an exported `Descriptor` with its
    `Name`; its `Drivers`, the first the default, each with `Build(*Deps)`
    (and a `Profile` for a TUI driver); the `Efforts` its CLI accepts (nil
@@ -384,7 +389,8 @@ them: a fifth harness registered in a test is taken up everywhere
    needs a `Subject` (the harness, a fresh `Workspace` per test, a
    `Puppet`, and a timeout). It covers start, an idle and a mid-turn
    message, interrupt (and one while idle), stop idle, waiting, forced and
-   with an ended context, resume, a crash (idle and mid-turn), Send and
+   with an ended context, resume, resuming a conversation that is gone
+   (`Puppet.Missing` names one), a crash (idle and mid-turn), Send and
    Interrupt during a Stop and after the exit, concurrent mid-turn
    messages, turn pairing, a consumer that isn't reading, and, for a
    harness without `MidTurnSteer`, a mid-turn message as the next turn. Run it

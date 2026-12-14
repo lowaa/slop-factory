@@ -2,6 +2,7 @@ package transcript_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -67,4 +68,12 @@ func TestRender(t *testing.T) {
     … 5 more bytes (--full shows them)
 [--:--:--] usage: input 1, output 2, cache read 0, cache write 0
 `, buf.String())
+}
+
+func TestToolInput(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, "ls -la", transcript.ToolInput(json.RawMessage(`{"command":"ls -la","description":"list"}`)))
+	assert.Equal(t, `{"path":"a.go"}`, transcript.ToolInput(json.RawMessage(`{"path":"a.go"}`)), "no command: the JSON itself")
+	assert.Equal(t, `{"command":""}`, transcript.ToolInput(json.RawMessage(`{"command":""}`)))
+	assert.Equal(t, "not json", transcript.ToolInput(json.RawMessage(`not json`)))
 }

@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/go-server-kit/clock"
@@ -243,6 +244,9 @@ func (p *livePuppet) logged(kind, text string) error {
 	}
 	return fmt.Errorf("no %s step with %q in %s", kind, text, path)
 }
+
+// Missing implements conformance.Puppet.
+func (p *livePuppet) Missing() string { return uuid.NewString() }
 
 // Interrupted implements conformance.Puppet: agy reports a cancel on screen
 // only.

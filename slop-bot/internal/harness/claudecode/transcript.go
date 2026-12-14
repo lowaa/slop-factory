@@ -137,25 +137,13 @@ func claudeEntry(role string, at time.Time, b *contentBlock, tools map[string]st
 		return transcript.Entry{At: at, Kind: kind, Text: b.Text}, true
 	case "tool_use":
 		tools[b.ID] = b.Name
-		return transcript.Entry{At: at, Kind: transcript.ToolCall, Tool: b.Name, CallID: b.ID, Text: toolInput(b.Input)}, true
+		return transcript.Entry{At: at, Kind: transcript.ToolCall, Tool: b.Name, CallID: b.ID, Text: transcript.ToolInput(b.Input)}, true
 	case "tool_result":
 		return transcript.Entry{At: at, Kind: transcript.ToolResult, Tool: tools[b.ToolUseID], CallID: b.ToolUseID,
 			Text: resultText(b.Content), IsError: b.IsError}, true
 	}
 	// thinking (its text is not kept), images, and anything newer.
 	return transcript.Entry{}, false
-}
-
-// toolInput shows a tool call's input: a shell command as itself, anything
-// else as its JSON.
-func toolInput(raw json.RawMessage) string {
-	var in struct {
-		Command string `json:"command"`
-	}
-	if json.Unmarshal(raw, &in) == nil && in.Command != "" {
-		return in.Command
-	}
-	return string(raw)
 }
 
 // resultText is a tool result's text, which is a string or a list of text

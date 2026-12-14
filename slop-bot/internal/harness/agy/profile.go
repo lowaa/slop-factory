@@ -50,6 +50,9 @@ var (
 	// screen (a rule, the one-line prompt, a rule, the footer): a resumed
 	// conversation shows its history, an old cancel included, and each
 	// exchange in it starts with a rule and a "> " line too.
+	// What agy prints above its TUI when --conversation names one it has no
+	// record of, before carrying on in a new, empty one (1.5.19, 1.5.30).
+	goneMarker        = regexp.MustCompile(`(?m)^warning: conversation "[^"]*" not found[ \t]*$`)
 	interruptedMarker = regexp.MustCompile(`Interrupted · What should Antigravity CLI do instead\?[ \t]*\n─+[ \t]*\n>[^\n]*\n─+[ \t]*\n[^\n]*\s*\z`)
 )
 
@@ -61,7 +64,7 @@ func (h *Harness) Profile() *tuidriver.Profile {
 		InstallHooks: installHooks,
 		SubmitKey:    "Enter",
 		CancelKey:    "Escape",
-		Markers:      &tuidriver.Markers{Busy: busyMarker, Idle: idleMarker, Interrupted: interruptedMarker},
+		Markers:      &tuidriver.Markers{Busy: busyMarker, Idle: idleMarker, Interrupted: interruptedMarker, Gone: goneMarker},
 		// "press ctrl+d again to exit": keys alone, where /quit needs its
 		// Enter to land after the slash-command menu opens, which it didn't
 		// always under load.

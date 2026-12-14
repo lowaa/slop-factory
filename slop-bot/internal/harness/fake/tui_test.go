@@ -25,7 +25,8 @@ type inprocTUI struct {
 	ctx     context.Context
 }
 
-func startTUI(t *testing.T) *inprocTUI {
+// startTUI runs the fake's TUI mode in-process, with args after --tui.
+func startTUI(t *testing.T, args ...string) *inprocTUI {
 	t.Helper()
 	ctl, err := fake.NewController()
 	require.NoError(t, err)
@@ -50,7 +51,7 @@ func startTUI(t *testing.T) *inprocTUI {
 		}
 	}()
 	go func() {
-		code := fake.Main([]string{"--tui"}, inR, outW, func(k string) string { return env[k] })
+		code := fake.Main(append([]string{"--tui"}, args...), inR, outW, func(k string) string { return env[k] })
 		_ = outW.Close()
 		p.exited <- code
 	}()
@@ -200,4 +201,13 @@ func TestTUIToldToExitSaysSo(t *testing.T) {
 	assert.Equal(t, 3, <-p.exited)
 	_, err := p.s.Await(p.ctx, fake.RepExiting)
 	require.ErrorContains(t, err, "the fake exited 3: it was told to exit")
+}
+
+func TestTUIResumingMissingIDWarnsAndStartsANewConversation(t *testing.T) {
+	t.Parallel()
+	p := startTUI(t, "--resume", fake.MissingID)
+	assert.Equal(t, "t1", p.s.ID)
+	assert.False(t, p.s.Resumed)
+	screen := p.screenWith(t, "fake-tui t1")
+	assert.True(t, strings.HasPrefix(screen, "\x1b[H\x1b[2Jwarning: conversation \""+fake.MissingID+"\" not found\r\n"), screen)
 }

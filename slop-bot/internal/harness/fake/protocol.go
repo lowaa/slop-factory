@@ -195,6 +195,10 @@ type InjectedMessage struct {
 	Text string `json:"text"`
 }
 
+// MissingID is a conversation the fake has no record of: resuming it is
+// how a test makes a resume find nothing.
+const MissingID = "fake-missing"
+
 // Environment variables the fake reads.
 const (
 	// EnvControl is the controller's socket. Without it the fake runs on its

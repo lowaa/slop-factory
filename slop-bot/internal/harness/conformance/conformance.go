@@ -43,6 +43,8 @@ type Puppet interface {
 	Crash(ctx context.Context) error
 	// Started waits for a session to start, reporting whether it resumed id.
 	Started(ctx context.Context) (id string, resumed bool, err error)
+	// Missing is a conversation id the harness has no record of.
+	Missing() string
 }
 
 // Flooder is a Puppet that can make a turn emit more events than any
@@ -75,6 +77,7 @@ func Run(t *testing.T, new func(t *testing.T) *Subject) {
 		"stop waits for the running turn":                       testStopWaits,
 		"forced stop ends a running turn":                       testStopForce,
 		"resume continues the same conversation":                testResume,
+		"resuming a missing conversation fails as gone":         testResumeMissing,
 		"a crash is reported with its status":                   testCrash,
 		"send during stop is refused":                           testSendDuringStop,
 		"send and interrupt after exit are refused":             testAfterExit,
@@ -257,6 +260,17 @@ func testResume(t *testing.T, s *Subject) {
 	require.Equal(t, harness.TurnCompleted, next(ctx, t, resumed, harness.TurnEnded).Outcome)
 	require.NoError(t, s.Puppet.Received(ctx, "what was the word?", false))
 	require.NoError(t, s.Puppet.Remembers(ctx, "remember KUMQUAT"))
+}
+
+// A resume that finds nothing fails Start with ErrConversationGone, which
+// the core tells apart from a harness that crashed on the way up: resuming
+// again can't help. A harness that carries on in a new conversation instead
+// (pi, agy) would lose the agent's history without a word.
+func testResumeMissing(t *testing.T, s *Subject) {
+	ctx := ctxFor(t, s)
+	ref := &harness.ConversationRef{Harness: s.Harness.Name(), Driver: s.Harness.Driver(), ID: s.Puppet.Missing()}
+	_, err := s.Harness.Start(ctx, s.Workspace(t), ref)
+	require.ErrorIs(t, err, harness.ErrConversationGone)
 }
 
 func testCrash(t *testing.T, s *Subject) {
