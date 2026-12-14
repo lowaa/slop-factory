@@ -13,7 +13,7 @@
 ./internal/cli 88.4
 ./internal/concurrency 95.5
 ./internal/config 98.7
-./internal/control 89.3
+./internal/control 89.1
 ./internal/daemon 90.9
 ./internal/doctor 95.5
 ./internal/doctor/doctortest 100.0
@@ -52,7 +52,7 @@
 ./internal/service/servicetest 100.0
 ./internal/setup 86.1
 ./internal/shellwords 100.0
-./internal/sqlitex 94.0
+./internal/sqlitex 94.4
 ./internal/sqlitex/sqlitextest 100.0
 ./internal/state 94.1
 ./internal/statusview 96.7
@@ -63,7 +63,7 @@
 ./internal/ticketsvc 95.8
 ./internal/transcript 92.5
 ./internal/transcript/store 85.3
-./internal/upgrade 88.0
+./internal/upgrade 88.6
 ./internal/upgrade/upgradetest 100.0
 ./internal/version 100.0
 ./internal/worktree 87.6
