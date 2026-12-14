@@ -129,12 +129,10 @@ github.com/kylelemons/godebug v1.1.0 h1:RPNrshWIDI6G2gRW9EHilWtl7Z6Sb1BR0xunSBf0
 github.com/kylelemons/godebug v1.1.0/go.mod h1:9/0rRGxNHcop5bhtWyNeEfOS8JIWk580+fNqagV/RAw=
 github.com/lowaa/go-server-kit v0.2.0 h1:r0821NgooE8U4+j+rFlTWZBsErM4z7+ZN4pUV8KiW0Q=
 github.com/lowaa/go-server-kit v0.2.0/go.mod h1:OdkDRIJFl4fEGqCwXgj/dViN/GfE7ygtCT73meqL6yo=
-github.com/lowaa/slop-factory/artifact-store v0.0.0-20261118121736-c1a6832892a8 h1:cm86lt93yo/4afHnqC0YuDI1/tizjkmcLfaqb6GU5CQ=
-github.com/lowaa/slop-factory/artifact-store v0.0.0-20261118121736-c1a6832892a8/go.mod h1:j0yRyc+jaC8sOmTI4q+yFJWX9JRInE/sHDbb1fT7V7E=
-github.com/lowaa/slop-factory/slop-review/report v0.0.0-20261129120323-587a02223a0a h1:vp8hUOiZFmQGJ62GxdTCxIQn2ajnBnpt5RbOvOF9aho=
-github.com/lowaa/slop-factory/slop-review/report v0.0.0-20261129120323-587a02223a0a/go.mod h1:mRBUAvYoDKRk+bWo/W+0rNvj8IirFKzH6vjXCctMvtU=
-github.com/lowaa/slop-factory/slop-review/report v0.0.0-20261129214105-104616cbc9d9 h1:qT2rU52bHm5Ays66bAjoTk79rSfarMjtFT/qov+f7yE=
-github.com/lowaa/slop-factory/slop-review/report v0.0.0-20261129214105-104616cbc9d9/go.mod h1:VkRGU29cOoz/IMCQ/HhcI8opiESsVri3ecyIDFUeoOQ=
+github.com/lowaa/slop-factory/artifact-store v0.0.0-20261130003044-34dcbde00de3 h1:A848Cd0kZPPSEkDYL2OrpbzUZU8A6N4Tpx7VF3je+6A=
+github.com/lowaa/slop-factory/artifact-store v0.0.0-20261130003044-34dcbde00de3/go.mod h1:8nJckemAcVACwqViU8HFJV308jlMBXcadSfcqNPBrGk=
+github.com/lowaa/slop-factory/slop-review/report v0.0.0-20261130003044-34dcbde00de3 h1:Xxu1kab94kSMw97y5FkDtasqNdJx1vs2fC3E44VXkEs=
+github.com/lowaa/slop-factory/slop-review/report v0.0.0-20261130003044-34dcbde00de3/go.mod h1:VkRGU29cOoz/IMCQ/HhcI8opiESsVri3ecyIDFUeoOQ=
 github.com/lufia/plan9stats v0.0.0-20260330125221-c963978e514e h1:Q6MvJtQK/iRcRtzAscm/zF23XxJlbECiGPyRicsX+Ak=
 github.com/lufia/plan9stats v0.0.0-20260330125221-c963978e514e/go.mod h1:autxFIvghDt3jPTLoqZ9OZ7s9qTGNAWmYCjVFWPX/zg=
 github.com/magiconair/properties v1.18.12 h1:sT9zQpvTB3B4gzrX0tmZNTEaGyg8Zw55MFYRE32Mr9I=
