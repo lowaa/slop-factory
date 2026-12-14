@@ -295,7 +295,13 @@ func (c *Conversation) Interrupt(ctx context.Context) error {
 	if err != nil || idle {
 		return err
 	}
-	return c.opts.Codec.Interrupt(ctx, c.wire)
+	if err := c.opts.Codec.Interrupt(ctx, c.wire); err != nil {
+		c.mu.Lock()
+		c.interrupted = false
+		c.mu.Unlock()
+		return err
+	}
+	return nil
 }
 
 // Events implements harness.Conversation.
