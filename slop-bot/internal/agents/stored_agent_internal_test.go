@@ -12,13 +12,16 @@ import (
 	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentfsm"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
+	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex/sqlitextest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 )
 
 // openState is a real state.db of the test's own.
 func openState(t *testing.T, clk clock.Clock) *state.State {
 	t.Helper()
-	st, err := state.Open(context.Background(), &state.Options{Path: filepath.Join(t.TempDir(), "state.db"), Logger: slog.New(slog.DiscardHandler), Clock: clk})
+	path := filepath.Join(t.TempDir(), "state.db")
+	sqlitextest.Seed(t, path, state.Migrations())
+	st, err := state.Open(context.Background(), &state.Options{Path: path, Logger: slog.New(slog.DiscardHandler), Clock: clk})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = st.Close() })
 	return st

@@ -35,11 +35,19 @@ func Open(t testing.TB, migrations fs.FS, with ...func(*sqlitex.Options)) *sqlit
 	for _, f := range with {
 		f(opts)
 	}
-	require.NoError(t, os.WriteFile(opts.Path, migrated(t, migrations), 0o600))
+	Seed(t, opts.Path, migrations)
 	db, err := sqlitex.Open(context.Background(), opts)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = db.Close() })
 	return db
+}
+
+// Seed writes path as a database with migrations applied, for a test that
+// opens it through its owner's own Open (which then finds nothing to
+// migrate) rather than through Open here. path must not exist yet.
+func Seed(t testing.TB, path string, migrations fs.FS) {
+	t.Helper()
+	require.NoError(t, os.WriteFile(path, migrated(t, migrations), 0o600))
 }
 
 // Exec runs one statement in its own write transaction, for a test setting

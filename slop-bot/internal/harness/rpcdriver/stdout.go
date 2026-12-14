@@ -45,8 +45,9 @@ func (c *Conversation) nextLine(ctx context.Context) ([]byte, error) {
 // (Oversizer), and reading goes on: stopping would leave the harness
 // running with nobody reading its turn end or its exit.
 func (c *Conversation) read() {
-	defer func() { _ = c.proc.Stdout.Close() }()
-	r := bufio.NewReaderSize(c.proc.Stdout, 64<<10)
+	stdout := c.proc.Stdout()
+	defer func() { _ = stdout.Close() }()
+	r := bufio.NewReaderSize(stdout, 64<<10)
 	limit := c.opts.MaxLine
 	if limit <= 0 {
 		limit = maxLine

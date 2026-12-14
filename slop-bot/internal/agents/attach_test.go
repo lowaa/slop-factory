@@ -2,8 +2,6 @@ package agents_test
 
 import (
 	"context"
-	"log/slog"
-	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -12,7 +10,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
@@ -256,15 +253,13 @@ func TestAnAttachSurvivesARestartAndItsCLIReconnects(t *testing.T) {
 	f.attached(s, a, &agents.AttachRequest{})
 	require.NoError(t, f.mgr.Stop(context.Background()))
 
-	self, err := os.Executable()
-	require.NoError(t, err)
-	m := f.newManager(&fakeHarness{h: &fake.Harness{Binary: self, Control: f.ctl.Socket(), TranscriptDir: f.transcripts, Logger: slog.New(slog.DiscardHandler), Clock: clock.Real{}}})
+	m := f.newManager(&fakeHarness{h: f.fakeHarness()})
 	require.NoError(t, m.Start(context.Background()))
 	stopInCleanup(t, func() *agents.Manager { return m })
 	closeInCleanup(t, f.ctl)
 
 	// Not resumed: the person still has it. Its verbs still work.
-	_, err = m.Reattach(f.ctx(), string(a.ID), "another CLI")
+	_, err := m.Reattach(f.ctx(), string(a.ID), "another CLI")
 	assert.ErrorIs(t, err, agents.ErrNotAttached)
 	_, err = m.Reattach(f.ctx(), string(a.ID), holder)
 	require.NoError(t, err)
