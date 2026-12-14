@@ -1,4 +1,6 @@
 # shellcheck shell=bash
+# Parameters rows read as commands to shellcheck.
+# shellcheck disable=SC2288
 
 Describe 'gopins.sh'
   BeforeEach scratch_setup
@@ -81,13 +83,25 @@ Describe 'gopins.sh'
     The error should include 'v1.2.3 is not a pseudo-version'
   End
 
-  It 'takes the pseudo-version forms that follow a tag'
-    hash="${LIB_COMMIT:0:12}"
-    stamp="$(TZ=UTC git_in show -s --format=%cd --date=format-local:%Y%m%d%H%M%S "${LIB_COMMIT}")"
-    pin "v1.2.4-0.${stamp}-${hash}"
+  Describe 'the pseudo-version forms that follow a tag'
+    Parameters
+      'v1.2.4-0.'
+      'v1.2.3-pre.0.'
+    End
+    It "takes ${1}..."
+      stamp="$(TZ=UTC git_in show -s --format=%cd --date=format-local:%Y%m%d%H%M%S "${LIB_COMMIT}")"
+      pin "${1}${stamp}-${LIB_COMMIT:0:12}"
+      When run "${GOPINS_SH}"
+      The output should eq ''
+      The error should eq ''
+    End
+  End
+
+  It 'fails, rather than passing, when it cannot read the workspace'
+    write_file go.work 'not a go.work'
     When run "${GOPINS_SH}"
-    The output should eq ''
-    The error should eq ''
+    The status should be failure
+    The error should be present
   End
 
   It 'finds a replace of an in-repo module, and leaves out-of-repo ones alone'

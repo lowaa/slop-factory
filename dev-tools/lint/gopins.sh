@@ -39,12 +39,16 @@ cd "${REPO}"
   exit 2
 }
 
+# Read into variables before looping, here and below: a process
+# substitution's failure would read as no modules, and so as a pass.
 declare -A DIR_OF=() # module path -> its directory, relative to the repo
-while IFS= read -r dir; do
-  dir="${dir#./}"
+dirs="$(go work edit -json go.work | jq -r '.Use[].DiskPath')"
+mapfile -t DIRS < <(sort <<< "${dirs}")
+DIRS=("${DIRS[@]#./}")
+for dir in "${DIRS[@]}"; do
   path="$(go mod edit -json "${dir}/go.mod" | jq -r .Module.Path)"
   DIR_OF["${path}"]="${dir}"
-done < <(go work edit -json go.work | jq -r '.Use[].DiskPath')
+done
 
 problem() { # problem CONSUMER_DIR RULE MODULE DETAIL...
   echo "$1/go.mod $2 $3"
@@ -57,8 +61,9 @@ pin_problems() {
   local consumer="$1" module="$2" version="$3" dir="${DIR_OF[$2]}"
   local fix="fix: commit and push the change to ${dir}, then in ${consumer}: GOWORK=off go get ${module}@<that commit>"
   local stamp hash commit when
-  # vX.Y.Z-[pre.0.]yyyymmddhhmmss-abcdefabcdef, in each of its three forms.
-  if [[ ! "${version}" =~ -(0\.)?([0-9]{14})-([0-9a-f]{12})$ ]]; then
+  # Its three forms: vX.0.0-yyyymmddhhmmss-abcdefabcdef, and after a tag
+  # vX.Y.(Z+1)-0.yyyymmddhhmmss-abcdefabcdef or vX.Y.Z-pre.0.yyyymmddhhmmss-...
+  if [[ ! "${version}" =~ (-|[-.]0\.)([0-9]{14})-([0-9a-f]{12})$ ]]; then
     problem "${consumer}" bad-pseudo-version "${module}" "${consumer}/go.mod: ${module} ${version} is not a pseudo-version" "${fix}"
     return
   fi
@@ -89,14 +94,16 @@ pin_problems() {
       "${changed[@]}" "${fix}"
 }
 
-for consumer in $(printf '%s\n' "${DIR_OF[@]}" | sort); do
+for consumer in "${DIRS[@]}"; do
   mod="$(go mod edit -json "${consumer}/go.mod")"
+  requires="$(jq -r '.Require[]? | "\(.Path) \(.Version)"' <<< "${mod}")"
+  replaces="$(jq -r '.Replace[]?.Old.Path' <<< "${mod}")"
   while read -r module version; do
-    [[ -n "${DIR_OF[${module}]:-}" ]] || continue
+    [[ -n "${module}" && -n "${DIR_OF[${module}]:-}" ]] || continue
     pin_problems "${consumer}" "${module}" "${version}"
-  done < <(jq -r '.Require[]? | "\(.Path) \(.Version)"' <<< "${mod}")
+  done <<< "${requires}"
   while read -r module; do
-    [[ -n "${DIR_OF[${module}]:-}" ]] || continue
+    [[ -n "${module}" && -n "${DIR_OF[${module}]:-}" ]] || continue
     problem "${consumer}" replace "${module}" "${consumer}/go.mod: replaces ${module}; go.work resolves it, so drop the replace"
-  done < <(jq -r '.Replace[]?.Old.Path' <<< "${mod}")
+  done <<< "${replaces}"
 done
