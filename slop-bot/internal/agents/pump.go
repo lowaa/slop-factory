@@ -2,6 +2,7 @@ package agents
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentfsm"
@@ -31,6 +32,7 @@ func (a *agent) pump(w *agentWork, s *session, gen int) {
 		}
 		stall := arm()
 		events := s.conv.Events()
+		warned := map[string]bool{}
 		for {
 			select {
 			case ev, ok := <-events:
@@ -42,6 +44,9 @@ func (a *agent) pump(w *agentWork, s *session, gen int) {
 					return nil, false
 				}
 				stall = arm()
+				if ev.Kind == harness.Warning {
+					a.warnUser(ctx, warned, &ev)
+				}
 				// Held from the read to the machine having it: see caughtUp.
 				a.pumpMu.Lock()
 				if e := a.harnessEvent(ctx, gen, &ev); e != nil {
@@ -181,3 +186,15 @@ func eventPayload(ev *harness.Event) *api.HarnessPayload {
 
 // eventTextLimit bounds the text an event carries.
 const eventTextLimit = 2000
+
+// warnUser puts a harness's Warning in the user's inbox, once per text a
+// session (warned): a warning says the harness may have changed under its
+// driver (driverkit.Drift), which only the user can act on, and the event
+// log it also goes to is read only once something has gone wrong.
+func (a *agent) warnUser(ctx context.Context, warned map[string]bool, ev *harness.Event) {
+	if warned[ev.Text] {
+		return
+	}
+	warned[ev.Text] = true
+	a.m.tellUser(ctx, a.id, fmt.Sprintf("agent %s's %s session warns: %s", a.id, a.harness, ev.Text))
+}

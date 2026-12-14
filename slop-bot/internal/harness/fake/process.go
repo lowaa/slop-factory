@@ -255,6 +255,8 @@ func (f *proc) command(c *Command) (int, bool) {
 		f.write(outMsg{Ev: "usage", Input: 100, Output: 10})
 	case CmdLimit:
 		f.write(outMsg{Ev: "limit", Used: c.Used, ResetsAt: c.ResetsAt, Window: c.Window})
+	case CmdWarning:
+		f.write(outMsg{Ev: "warning", Text: c.Text})
 	case CmdRun:
 		f.rep.run(c.Argv)
 		return 0, false

@@ -72,6 +72,9 @@ const (
 	CmdExit             = "exit"
 	CmdIgnoreInterrupts = "ignore_interrupts"
 	CmdIgnoreEOF        = "ignore_eof"
+	// CmdWarning (rpc mode) has the driver report a Warning with Text, as
+	// rpcdriver does of a harness that may have changed under it.
+	CmdWarning = "warning"
 	// CmdStep (TUI mode) runs the step hook, before a model call: where a
 	// TUI harness takes injected messages mid-turn (agy's PreInvocation).
 	CmdStep = "step"
