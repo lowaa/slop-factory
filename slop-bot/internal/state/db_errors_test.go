@@ -75,6 +75,21 @@ func TestSetStateReportsAFailedUpdate(t *testing.T) {
 	assert.ErrorContains(t, err, "agent updates refused")
 }
 
+func TestCreateReportsAFailedRunInsert(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := context.Background()
+	err := sqlitextest.Exec(t, f.db, `CREATE TRIGGER no_runs BEFORE INSERT ON agent_runs
+		BEGIN SELECT RAISE(ABORT, 'run refused'); END`)
+	require.NoError(t, err)
+
+	_, err = f.Agents.Create(ctx, newAgent("a1", "1"))
+	require.ErrorContains(t, err, "state: creating the run of agent a1")
+	assert.ErrorContains(t, err, "run refused")
+	// No agent without its run.
+	assert.Zero(t, f.count(t, "agents"))
+}
+
 func TestCreateReportsAFailedStateHistoryInsert(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

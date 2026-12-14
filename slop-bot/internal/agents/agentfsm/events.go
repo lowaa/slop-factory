@@ -321,7 +321,7 @@ type SettleFacts struct {
 	Blockers   bool
 	Pending    bool
 	Outcome    harness.TurnOutcome
-	Text    string
+	Text       string
 }
 
 // The delivery outcomes carry the generation of the conversation the

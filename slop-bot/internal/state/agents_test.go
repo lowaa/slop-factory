@@ -474,6 +474,7 @@ func TestAttachLease(t *testing.T) {
 	var held *state.LeaseHeldError
 	require.ErrorAs(t, err, &held)
 	assert.Equal(t, "cli-1", held.Holder)
+	assert.Contains(t, err.Error(), "attach lease held by cli-1 until")
 
 	// The holder's heartbeat extends it; nobody else's does.
 	require.NoError(t, f.Agents.RenewLease(ctx, "a1", lease("cli-1", 2*time.Minute)))
