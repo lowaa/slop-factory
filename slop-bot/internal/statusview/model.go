@@ -3,6 +3,7 @@ package statusview
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"charm.land/bubbles/v2/table"
 	tea "charm.land/bubbletea/v2"
@@ -14,6 +15,11 @@ import (
 
 // SnapshotMsg carries a fresh GET /v1/status into the program.
 type SnapshotMsg struct{ Status *api.Status }
+
+// lapseMsg is a plan window's LapsesAt arriving. The feed only snapshots on
+// daemon events, and an idle harness sends none, so without it the header
+// would show a lapsed window as live until something else happened.
+type lapseMsg struct{ at time.Time }
 
 // Options configure a Model.
 type Options struct {
@@ -28,6 +34,8 @@ type Model struct {
 	width  int
 	height int
 	page   int
+	// lapseAt is the lapse a timer is already set for; zero when none is.
+	lapseAt time.Time
 }
 
 // New builds a Model; it shows a waiting line until the first snapshot.
@@ -38,11 +46,18 @@ func New(opts *Options) *Model {
 func (m *Model) Init() tea.Cmd { return nil }
 
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	var cmd tea.Cmd
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 	case SnapshotMsg:
 		m.status = msg.Status
+		cmd = m.awaitLapse()
+	case lapseMsg:
+		if msg.at.Equal(m.lapseAt) {
+			m.lapseAt = time.Time{}
+		}
+		cmd = m.awaitLapse()
 	case tea.KeyPressMsg:
 		switch msg.String() {
 		case "q", "ctrl+c":
@@ -54,7 +69,34 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 	m.page = min(max(m.page, 0), m.pages()-1)
-	return m, nil
+	return m, cmd
+}
+
+// awaitLapse sets a timer for the snapshot's next window to lapse, unless
+// one is already set for it or sooner: a timer can't be cancelled, so
+// setting one per snapshot would park a goroutine per snapshot until a
+// reset days away.
+func (m *Model) awaitLapse() tea.Cmd {
+	if m.status == nil {
+		return nil
+	}
+	now := m.clock.Now()
+	var next time.Time
+	for i := range m.status.Limits {
+		at := m.status.Limits[i].LapsesAt
+		if at.After(now) && (next.IsZero() || at.Before(next)) {
+			next = at
+		}
+	}
+	if next.IsZero() || (!m.lapseAt.IsZero() && !next.Before(m.lapseAt)) {
+		return nil
+	}
+	m.lapseAt = next
+	c := m.clock
+	return func() tea.Msg {
+		<-c.After(next.Sub(c.Now()))
+		return lapseMsg{at: next}
+	}
 }
 
 // Page is the current zero-based page.
