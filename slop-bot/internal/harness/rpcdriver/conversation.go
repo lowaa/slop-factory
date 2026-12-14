@@ -31,11 +31,23 @@ type Conversation struct {
 	// drift, guarded by mu, counts unknown and undecodable lines and checks
 	// the version.
 	drift *driverkit.Drift
+	// held, bridge, retrying, interrupted and late are guarded by mu
+	// (hold.go). held are the messages the codec handed back (Wire.Hold).
+	// interrupted says Interrupt reached the codec in the running turn, and
+	// late that a Send came after it.
+	held              []*harness.Message
+	bridge            *bridge
+	retrying          bool
+	interrupted, late bool
+
 	// sendMu keeps a Send and the exit apart: a Send holds it shared from
 	// its check to its codec's return, and the exit takes it whole to mark
-	// the session gone. A message is then either recorded (the codec holds
-	// it, or the Wire carries it) before Exited, or refused.
+	// the session gone. A message is then either recorded (held, or carried
+	// by the Wire) before Exited, or refused.
 	sendMu sync.RWMutex
+	// sendOrder runs the codec's Sends one at a time, a caller's and the
+	// resends of what is held, so held messages keep their order.
+	sendOrder sync.Mutex
 }
 
 // Start launches the process and runs the codec's handshake.
@@ -91,9 +103,13 @@ func (c *Conversation) dispatch() {
 		if err != nil {
 			c.opts.Logger.Warn("rpcdriver: undecodable line", "harness", c.opts.Harness, "err", err)
 			c.drifted("an undecodable line: " + err.Error())
-			continue
+			evs = nil
 		}
-		c.deliver(evs)
+		// Even a line that made nothing may have had the codec hold or
+		// retry a message.
+		if c.deliver(evs) {
+			c.resend()
+		}
 	}
 	c.wire.abort()
 	code := c.proc.ExitCode()
@@ -108,6 +124,7 @@ func (c *Conversation) dispatch() {
 	defer c.sendMu.Unlock()
 	c.mu.Lock()
 	c.turns.Exit()
+	c.bridge = nil
 	c.events.Push(harness.Event{Kind: harness.Exited, At: c.opts.Clock.Now(), ExitCode: code, Err: exitErr})
 	c.mu.Unlock()
 	c.events.Close()
@@ -120,11 +137,13 @@ func (c *Conversation) dispatch() {
 // no turn is dropped, and one for a turn a Send opened but the harness
 // never announced gets its TurnStarted first. One step, so a line that
 // ends a turn and starts the next never shows a Stop (which reads the turn
-// state under mu) the session settled.
+// state under mu) the session settled; a turn end that leaves messages
+// held keeps a turn open for them in the same step (hold.go), and deliver
+// says they are to be resent.
 // It never waits for the consumer (driverkit.Events): Decode answers the
 // harness's requests on this goroutine, and the exit it reports is what a
 // Stop waits for.
-func (c *Conversation) deliver(evs []harness.Event) {
+func (c *Conversation) deliver(evs []harness.Event) (resend bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	out := make([]harness.Event, 0, len(evs)+1)
@@ -134,21 +153,28 @@ func (c *Conversation) deliver(evs []harness.Event) {
 		}
 		switch ev.Kind {
 		case harness.TurnStarted:
+			// A run the resent messages started carries the bridged turn on.
+			c.bridge = nil
 			if !c.turns.Announce() {
 				continue
 			}
 		case harness.TurnEnded:
-			ended, announced := c.turns.End()
-			if !ended {
+			if !c.turns.Running() {
 				continue
 			}
-			if !announced {
-				out = append(out, harness.Event{Kind: harness.TurnStarted, At: ev.At})
-			}
+			evs, again := c.ended(&ev)
+			out = append(out, evs...)
+			resend = resend || again
+			continue
 		}
 		out = append(out, ev)
 	}
 	c.events.Push(out...)
+	if c.retrying {
+		c.retrying = false
+		resend = resend || len(c.held) > 0
+	}
+	return resend
 }
 
 // oversized hands the start of a line too long to read whole to a codec
@@ -217,13 +243,16 @@ func (c *Conversation) Send(ctx context.Context, msg *harness.Message) error {
 	return nil
 }
 
-// take hands msg to the codec, and returns the Wire's mark once it has
-// queued what it writes.
+// take hands msg to the codec, after any messages held, and returns the
+// Wire's mark once it has queued what it writes. If a held message can't
+// be written, msg isn't sent: the error is the caller's.
 func (c *Conversation) take(ctx context.Context, msg *harness.Message) (uint64, error) {
 	// A codec's Send never waits on the harness (its writes are queued), so
-	// holding this across it holds up the exit only as long as that takes.
+	// holding these across it holds up the exit only as long as that takes.
 	c.sendMu.RLock()
 	defer c.sendMu.RUnlock()
+	c.sendOrder.Lock()
+	defer c.sendOrder.Unlock()
 	c.mu.Lock()
 	if err := c.turns.Refusal(); err != nil {
 		c.mu.Unlock()
@@ -231,10 +260,20 @@ func (c *Conversation) take(ctx context.Context, msg *harness.Message) (uint64, 
 	}
 	mid := c.turns.Running()
 	c.turns.Open()
+	if c.interrupted {
+		c.late = true
+	}
+	held := c.takeHeld()
+	c.track(msg)
 	c.mu.Unlock()
-	if err := c.opts.Codec.Send(ctx, c.wire, msg, mid); err != nil {
+	err := c.sendHeld(held, mid)
+	if err == nil {
+		err = c.opts.Codec.Send(ctx, c.wire, msg, mid)
+	}
+	if err != nil {
 		c.mu.Lock()
-		if !mid && !c.turns.Announced() {
+		c.settleResent(msg)
+		if !mid && c.turns.Running() && !c.turns.Announced() {
 			c.turns.End()
 		}
 		c.mu.Unlock()
@@ -249,6 +288,9 @@ func (c *Conversation) Interrupt(ctx context.Context) error {
 	c.mu.Lock()
 	err := c.turns.Refusal()
 	idle := !c.turns.Running()
+	if err == nil && !idle {
+		c.interrupted = true
+	}
 	c.mu.Unlock()
 	if err != nil || idle {
 		return err
@@ -268,8 +310,8 @@ func (c *Conversation) Stop(ctx context.Context, force bool) error {
 	c.turns.BeginStop()
 	c.mu.Unlock()
 	if !force {
-		// A turn can follow the one waited for without a Send (a codec
-		// starting what it queued), so the turn state is read again.
+		// A turn can follow the one waited for without a Send (the
+		// messages held, resent), so the turn state is read again.
 		for {
 			c.mu.Lock()
 			running, settled := c.turns.Running(), c.turns.Settled()
@@ -317,25 +359,6 @@ func (c *Conversation) kill(ctx context.Context) error {
 	c.proc.Kill()
 	<-c.exited
 	return nil
-}
-
-// Undelivered implements harness.Conversation: what the codec still holds,
-// and the messages whose lines never reached the harness's stdin whole.
-func (c *Conversation) Undelivered() []*harness.Message {
-	var out []*harness.Message
-	if h, ok := c.opts.Codec.(Holder); ok {
-		out = h.Undelivered()
-	}
-	held := map[*harness.Message]bool{}
-	for _, m := range out {
-		held[m] = true
-	}
-	for _, m := range c.wire.unwritten() {
-		if !held[m] {
-			out = append(out, m)
-		}
-	}
-	return out
 }
 
 // Exited is closed once the process has gone and Events has closed.

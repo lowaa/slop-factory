@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"os"
 	"testing"
@@ -253,107 +254,42 @@ func TestAPromptThatStartsNoRunStillEndsATurn(t *testing.T) {
 		require.Equal(t, []harness.EventKind{harness.TurnStarted, harness.TurnEnded}, kinds(evs))
 		assert.Equal(t, harness.TurnCompleted, evs[1].Outcome)
 	})
-	t.Run("rejected mid-turn is sent again when compaction ends", func(t *testing.T) {
+	t.Run("rejected mid-run is held", func(t *testing.T) {
 		t.Parallel()
 		c := testCodec()
 		var buf bytes.Buffer
-		w := rpcdriver.NewWire(&buf)
-		evs := decodeAll(t, c, w, agentStart, response(sent(t, c), `"success":false,"error":"Cannot submit a prompt while compaction is in progress"`))
+		w, h := holds(&buf)
+		evs := decodeAll(t, c, w, agentStart, response(sent(t, c), `"success":false,"error":"busy"`))
 		assert.Equal(t, []harness.EventKind{harness.TurnStarted}, kinds(evs), "the running turn is left alone")
-		assert.Empty(t, buf.String(), "nothing is sent until compaction ends")
-
-		decodeAll(t, c, w, `{"type":"compaction_end","reason":"threshold","aborted":false,"willRetry":false}`)
-		var again command
-		require.NoError(t, json.Unmarshal(buf.Bytes(), &again))
-		assert.Equal(t, "hi", again.Message)
-		assert.Equal(t, "steer", again.StreamingBehavior)
-
-		buf.Reset()
-		decodeAll(t, c, w, settled)
-		assert.Empty(t, buf.String(), "sent once, not again at settle")
-	})
-	t.Run("rejected mid-turn with no compaction is sent at settle, in the same turn", func(t *testing.T) {
-		t.Parallel()
-		c := testCodec()
-		var buf bytes.Buffer
-		w := rpcdriver.NewWire(&buf)
-		evs := decodeAll(t, c, w, agentStart, response(sent(t, c), `"success":false,"error":"busy"`), settled)
-		assert.Equal(t, []harness.EventKind{harness.TurnStarted}, kinds(evs), "the turn end waits for the resent message's run, so Stop does too")
-		again := lastCommand(t, &buf)
-		assert.Equal(t, "hi", again.Message)
-
-		evs = decodeAll(t, c, w, response(again.ID, `"success":true,"data":{"disposition":"started"}`), agentStart, okEnd, settled)
-		assert.Equal(t, []harness.EventKind{harness.Text, harness.UsageReport, harness.TurnEnded}, kinds(evs))
-		assert.Equal(t, harness.TurnCompleted, evs[2].Outcome)
-	})
-	t.Run("rejected again at settle ends the turn and waits for the next Send", func(t *testing.T) {
-		t.Parallel()
-		c := testCodec()
-		var buf bytes.Buffer
-		w := rpcdriver.NewWire(&buf)
-		decodeAll(t, c, w, agentStart, response(sent(t, c), `"success":false,"error":"busy"`), settled)
-		evs := decodeAll(t, c, w, response(lastCommand(t, &buf).ID, `"success":false,"error":"busy"`))
-		require.Equal(t, []harness.EventKind{harness.UsageReport, harness.TurnEnded}, kinds(evs))
-		assert.Equal(t, harness.TurnCompleted, evs[1].Outcome, "the run itself completed")
-
-		buf.Reset()
-		require.NoError(t, c.Send(context.Background(), w, &harness.Message{Text: "next"}, false))
-		assert.Equal(t, []string{"hi", "next"}, messages(t, &buf), "the held message goes first")
-	})
-	t.Run("an interrupt doesn't restart the agent with a held message", func(t *testing.T) {
-		t.Parallel()
-		c := testCodec()
-		var buf bytes.Buffer
-		w := rpcdriver.NewWire(&buf)
-		evs := decodeAll(t, c, w, agentStart, response(sent(t, c), `"success":false,"error":"busy"`),
-			`{"type":"compaction_end","reason":"threshold","aborted":true}`, `{"type":"agent_settled","aborted":true}`)
-		require.Equal(t, []harness.EventKind{harness.TurnStarted, harness.UsageReport, harness.TurnEnded}, kinds(evs))
-		assert.Equal(t, harness.TurnInterrupted, evs[2].Outcome)
-		assert.Empty(t, buf.String(), "nothing resent")
-
-		require.NoError(t, c.Send(context.Background(), w, &harness.Message{Text: "next"}, false))
-		assert.Equal(t, []string{"hi", "next"}, messages(t, &buf))
+		assert.Equal(t, []string{"hi"}, h.texts(), "handed back to rpcdriver, to send again")
+		assert.Empty(t, buf.String(), "the codec sends nothing of its own accord")
 	})
 	t.Run("rejected while compacting outside a run is held, not failed", func(t *testing.T) {
 		t.Parallel()
 		c := testCodec()
-		var buf bytes.Buffer
-		w := rpcdriver.NewWire(&buf)
-		evs := decodeAll(t, c, w, `{"type":"compaction_start","reason":"threshold"}`,
-			response(sent(t, c), `"success":false,"error":"Cannot submit a prompt while compaction is in progress"`))
+		w, h := holds(nil)
+		evs := decodeAll(t, c, w, compactStart, response(sent(t, c), compactBusy))
 		assert.Empty(t, evs)
-		decodeAll(t, c, w, `{"type":"compaction_end","reason":"threshold","aborted":false}`)
-		assert.Equal(t, []string{"hi"}, messages(t, &buf))
+		assert.Equal(t, []string{"hi"}, h.texts())
 	})
-	// The Send opened a turn in rpcdriver, and no run will close it: without
-	// a turn end, a graceful Stop (attach --now) waits for ever.
-	t.Run("held while compacting outside a run, then interrupted, ends the turn", func(t *testing.T) {
+	t.Run("a compaction's end asks for what is held", func(t *testing.T) {
 		t.Parallel()
-		c := testCodec()
-		var buf bytes.Buffer
-		w := rpcdriver.NewWire(&buf)
-		evs := decodeAll(t, c, w, `{"type":"compaction_start","reason":"threshold"}`,
-			response(sent(t, c), `"success":false,"error":"Cannot submit a prompt while compaction is in progress"`),
-			`{"type":"compaction_end","reason":"threshold","aborted":true}`)
-		require.Equal(t, []harness.EventKind{harness.TurnStarted, harness.TurnEnded}, kinds(evs))
-		assert.Equal(t, harness.TurnInterrupted, evs[1].Outcome)
-		assert.Empty(t, buf.String(), "an interrupt doesn't restart the agent")
-
-		assert.Empty(t, decodeAll(t, c, w, settled), "the abort's settle comes outside any turn")
-		require.NoError(t, c.Send(context.Background(), w, &harness.Message{Text: "next"}, false))
-		assert.Equal(t, []string{"hi", "next"}, messages(t, &buf), "the held message goes first")
+		w, h := holds(nil)
+		assert.Empty(t, decodeAll(t, testCodec(), w, compactStart, compactEnd))
+		assert.Equal(t, 1, h.retries)
 	})
-	// A message held after a run settled opened no turn, so an aborted
-	// compaction after it has none to end.
-	t.Run("an aborted compaction ends no turn it didn't hold open", func(t *testing.T) {
+	// The Send opened a turn in rpcdriver, and no run will close it.
+	t.Run("an aborted compaction outside a run ends the turn", func(t *testing.T) {
 		t.Parallel()
-		c := testCodec()
-		var buf bytes.Buffer
-		w := rpcdriver.NewWire(&buf)
-		decodeAll(t, c, w, agentStart, response(sent(t, c), `"success":false,"error":"busy"`), settled)
-		decodeAll(t, c, w, response(lastCommand(t, &buf).ID, `"success":false,"error":"busy"`))
-		assert.Empty(t, decodeAll(t, c, w, `{"type":"compaction_start","reason":"threshold"}`,
-			`{"type":"compaction_end","reason":"threshold","aborted":true}`))
+		w, h := holds(nil)
+		evs := decodeAll(t, testCodec(), w, compactStart, compactAbort)
+		assert.Equal(t, []harness.Event{{Kind: harness.TurnEnded, Outcome: harness.TurnInterrupted}}, evs)
+		assert.Zero(t, h.retries, "an interrupt doesn't restart the agent")
+	})
+	t.Run("an aborted compaction in a run leaves the end to its settle", func(t *testing.T) {
+		t.Parallel()
+		evs := decodeAll(t, testCodec(), nil, agentStart, compactStart, compactAbort)
+		assert.Equal(t, []harness.EventKind{harness.TurnStarted}, kinds(evs))
 	})
 	t.Run("started and queued are left to the run's own events", func(t *testing.T) {
 		t.Parallel()
@@ -367,21 +303,32 @@ func TestAPromptThatStartsNoRunStillEndsATurn(t *testing.T) {
 	})
 }
 
-// A message pi refused, held for the next Send, is the core's to keep if pi
-// exits first: state.db has it delivered.
-func TestHeldMessagesAreUndelivered(t *testing.T) {
-	t.Parallel()
-	c := testCodec()
-	var buf bytes.Buffer
-	w := rpcdriver.NewWire(&buf)
-	held := &harness.Message{Text: "hi", IDs: []int64{7}}
-	require.NoError(t, c.Send(context.Background(), w, held, false))
-	decodeAll(t, c, w, agentStart, response(lastCommand(t, &buf).ID, `"success":false,"error":"busy"`),
-		`{"type":"compaction_end","reason":"threshold","aborted":true}`, `{"type":"agent_settled","aborted":true}`)
-	assert.Equal(t, []*harness.Message{held}, c.Undelivered())
+// held records what a codec holds and asks for again.
+type held struct {
+	msgs    []*harness.Message
+	retries int
+}
 
-	require.NoError(t, c.Send(context.Background(), w, &harness.Message{Text: "next"}, false))
-	assert.Empty(t, c.Undelivered(), "sent with the next message")
+func (h *held) texts() []string {
+	var out []string
+	for _, m := range h.msgs {
+		out = append(out, m.Text)
+	}
+	return out
+}
+
+// holds is a Wire writing to buf (or nowhere), recording what the codec
+// holds and asks for again.
+func holds(buf *bytes.Buffer) (*rpcdriver.Wire, *held) {
+	h := &held{}
+	var out io.Writer = io.Discard
+	if buf != nil {
+		out = buf
+	}
+	return rpcdriver.NewWire(out).Observe(&rpcdriver.Observer{
+		Hold:  func(m *harness.Message) { h.msgs = append(h.msgs, m) },
+		Retry: func() { h.retries++ },
+	}), h
 }
 
 func TestDialogsAreCancelledAndNotificationsIgnored(t *testing.T) {

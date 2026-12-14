@@ -287,3 +287,36 @@ func TestAMessageStillQueuedAtTheExitIsUndelivered(t *testing.T) {
 	}
 	assert.Equal(t, []int64{2}, ids)
 }
+
+// A turn end that leaves messages to resend keeps a turn running in the
+// same step under mu: a graceful Stop reading the turn state between the
+// end and the resend would otherwise close stdin on them.
+func TestATurnEndWithMessagesToResendKeepsATurnRunning(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		outcome harness.TurnOutcome
+		late    bool
+	}{
+		"completed":                {outcome: harness.TurnCompleted},
+		"failed":                   {outcome: harness.TurnFailed},
+		"interrupted, then a Send": {outcome: harness.TurnInterrupted, late: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			c := startRaw(t)
+			c.mu.Lock()
+			c.turns.Open()
+			c.turns.Announce()
+			c.held = []*harness.Message{{Text: "held"}}
+			c.late = tc.late
+			c.mu.Unlock()
+
+			resend := c.deliver([]harness.Event{{Kind: harness.TurnEnded, Outcome: tc.outcome}})
+
+			assert.True(t, resend)
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			assert.True(t, c.turns.Running())
+		})
+	}
+}

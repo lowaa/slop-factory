@@ -21,3 +21,11 @@ func TestAnOversizedToolEndStillEndsTheTool(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, evs, "a message cut off says nothing")
 }
+
+// An oversized record with no field whole before the cut says nothing.
+func TestAnOversizedRecordWithNothingWholeSaysNothing(t *testing.T) {
+	t.Parallel()
+	evs, err := testCodec().Oversized([]byte(`{"type":"tool_executi`), nil)
+	require.NoError(t, err)
+	assert.Empty(t, evs)
+}

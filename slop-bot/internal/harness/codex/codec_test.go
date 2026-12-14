@@ -194,6 +194,10 @@ type fixture struct {
 	c *codec
 	p *peer
 	w *rpcdriver.Wire
+	// held and retries are what the codec handed back to rpcdriver, and
+	// how often it asked for them again.
+	held    []string
+	retries int
 }
 
 func newFixture(t *testing.T, opts *codecOptions) *fixture {
@@ -205,7 +209,12 @@ func newFixture(t *testing.T, opts *codecOptions) *fixture {
 	}
 	opts.logger = slog.New(slog.DiscardHandler)
 	p := &peer{t: t, ids: map[string]json.RawMessage{}}
-	return &fixture{t: t, c: newCodec(opts), p: p, w: rpcdriver.NewWire(p)}
+	f := &fixture{t: t, c: newCodec(opts), p: p}
+	f.w = rpcdriver.NewWire(p).Observe(&rpcdriver.Observer{
+		Hold:  func(m *harness.Message) { f.held = append(f.held, m.Text) },
+		Retry: func() { f.retries++ },
+	})
+	return f
 }
 
 // open runs the handshake against the recorded start.
@@ -307,12 +316,12 @@ func TestAMidTurnMessageSteersTheRunningTurn(t *testing.T) {
 	assert.Equal(t, harness.TurnCompleted, evs[len(evs)-1].Outcome)
 }
 
-func TestARefusedSteerBecomesATurn(t *testing.T) {
+func TestARefusedSteerIsHeldToBecomeATurn(t *testing.T) {
 	t.Parallel()
 	// Codex says "no active turn to steer" when the turn ended between the
 	// codec's check and Codex's. Its turn/completed may arrive before the
-	// refusal or after it; either way the message starts the next turn,
-	// once.
+	// refusal or after it. Either way the message is handed back, to start
+	// the next turn: at once if its turn has ended, else at that end.
 	for name, completedFirst := range map[string]bool{"completed first": true, "refused first": false} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -324,36 +333,42 @@ func TestARefusedSteerBecomesATurn(t *testing.T) {
 			f.send("second")
 			f.p.last(protocol.MethodTurnSteer, nil)
 			refusal := newPlayer(t, f.p, "steer_refused")
+			var evs []harness.Event
+			// turn/start's answer asks for what is held too.
 			if completedFirst {
-				pl.decode(f.c, f.w, nil)
+				evs = pl.decode(f.c, f.w, nil)
+				before := f.retries
 				refusal.decode(f.c, f.w, nil)
+				assert.Equal(t, before+1, f.retries, "its turn has ended: send it now")
 			} else {
+				before := f.retries
 				refusal.decode(f.c, f.w, nil)
-				assert.Equal(t, protocol.MethodTurnSteer, f.p.methods()[len(f.p.sent)-1], "nothing more until the turn ends")
-				pl.decode(f.c, f.w, nil)
+				assert.Equal(t, before, f.retries, "not until its turn ends")
+				evs = pl.decode(f.c, f.w, nil)
 			}
-			starts := 0
-			for _, m := range f.p.methods() {
-				if m == protocol.MethodTurnStart {
-					starts++
-				}
-			}
-			assert.Equal(t, 2, starts)
+			assert.Equal(t, []string{"second"}, f.held)
+			assert.Equal(t, harness.TurnCompleted, evs[len(evs)-1].Outcome, "the turn's own end, for rpcdriver to bridge")
+			assert.Equal(t, protocol.MethodTurnSteer, f.p.methods()[len(f.p.sent)-1], "the codec sends nothing of its own accord")
+
+			f.send("second")
 			var turn protocol.TurnStartParams
 			f.p.last(protocol.MethodTurnStart, &turn)
-			assert.Equal(t, "second", turn.Input[0].Text)
+			assert.Equal(t, "second", turn.Input[0].Text, "sent again, it starts a turn")
 		})
 	}
 }
 
-func TestMessagesWhileATurnStartsAreSteeredIntoIt(t *testing.T) {
+func TestAMessageWhileATurnStartsIsHeldUntilTheTurnIsNamed(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil)
 	f.open()
 	f.send("first")
 	f.send("second")
 	assert.Equal(t, protocol.MethodTurnStart, f.p.methods()[len(f.p.sent)-1], "no turn id to steer by yet")
-	newPlayer(t, f.p, "turn_completed").decode(f.c, f.w, func([]byte) bool { return true })
+	assert.Equal(t, []string{"second"}, f.held)
+	newPlayer(t, f.p, "turn_completed").decode(f.c, f.w, func([]byte) bool { return f.retries > 0 })
+
+	f.send("second")
 	var steer protocol.TurnSteerParams
 	f.p.last(protocol.MethodTurnSteer, &steer)
 	assert.Equal(t, "second", steer.Input[0].Text)
@@ -407,7 +422,7 @@ func TestAFailedWriteAtATurnsEndKeepsItsEvents(t *testing.T) {
 	assert.Equal(t, harness.TurnInterrupted, got[len(got)-1].Outcome)
 }
 
-func TestAMessageAfterAnInterruptStartsTheNextTurn(t *testing.T) {
+func TestAMessageAfterAnInterruptIsHeldForTheNextTurn(t *testing.T) {
 	t.Parallel()
 	// "Stop, do this instead": steered into the turn being interrupted, the
 	// message would go down with it.
@@ -418,37 +433,12 @@ func TestAMessageAfterAnInterruptStartsTheNextTurn(t *testing.T) {
 	pl.decode(f.c, f.w, itemStarted(protocol.ThreadItemTypeCommandExecution))
 	require.NoError(t, f.c.Interrupt(context.Background(), f.w))
 	f.send("do this instead")
+	assert.Equal(t, []string{"do this instead"}, f.held)
 	assert.NotContains(t, f.p.methods(), protocol.MethodTurnSteer)
+
 	evs := pl.decode(f.c, f.w, method(protocol.MethodTurnCompleted))
-	// The interrupt's outcome is reported, and the next turn's start comes
-	// with it, from the same line: the driver never sees the session
-	// settled in between, so a graceful Stop can't close stdin on the
-	// message Send accepted.
-	require.GreaterOrEqual(t, len(evs), 2)
-	assert.Equal(t, []harness.EventKind{harness.TurnEnded, harness.TurnStarted}, kinds(evs[len(evs)-2:]))
-	assert.Equal(t, harness.TurnInterrupted, evs[len(evs)-2].Outcome)
-	var turn protocol.TurnStartParams
-	f.p.last(protocol.MethodTurnStart, &turn)
-	assert.Equal(t, "do this instead", turn.Input[0].Text)
-	assert.Equal(t, protocol.MethodTurnStart, f.p.methods()[len(f.p.sent)-1])
-}
-
-// A message queued behind an interrupt is the core's to keep if Codex exits
-// before the turn it waits for: state.db has it delivered.
-func TestAMessageQueuedBehindAnInterruptIsUndelivered(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t, nil)
-	f.open()
-	f.send("sleep")
-	pl := newPlayer(t, f.p, "turn_interrupted")
-	pl.decode(f.c, f.w, itemStarted(protocol.ThreadItemTypeCommandExecution))
-	require.NoError(t, f.c.Interrupt(context.Background(), f.w))
-	queued := &harness.Message{Text: "do this instead", IDs: []int64{3}}
-	require.NoError(t, f.c.Send(context.Background(), f.w, queued, false))
-	assert.Equal(t, []*harness.Message{queued}, f.c.Undelivered())
-
-	pl.decode(f.c, f.w, method(protocol.MethodTurnCompleted))
-	assert.Empty(t, f.c.Undelivered(), "its turn/start went out")
+	assert.Equal(t, harness.TurnInterrupted, evs[len(evs)-1].Outcome, "rpcdriver starts the next turn after it")
+	assert.Equal(t, protocol.MethodThreadBackgroundTerminalsClean, f.p.methods()[len(f.p.sent)-1])
 }
 
 func TestAnInterruptForARefusedTurnStartIsDropped(t *testing.T) {
