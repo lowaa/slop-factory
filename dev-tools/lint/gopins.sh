@@ -73,17 +73,20 @@ pin_problems() {
 
   # The module as GOWORK=off gets it: its directory at the commit, less any
   # module nested in it, which the module's zip leaves out.
-  local spec=("${dir}") other changed
+  local spec=("${dir}") other list changed=()
   for other in "${DIR_OF[@]}"; do
     [[ "${other}" != "${dir}/"* ]] || spec+=(":(exclude)${other}")
   done
-  changed="$(
+  # Through a variable, not a process substitution, so a git failure fails
+  # the run rather than reading as no change.
+  list="$(
     git diff --name-only "${commit}" -- "${spec[@]}"
     git ls-files --others --exclude-standard -- "${spec[@]}"
   )"
-  [[ -z "${changed}" ]] ||
+  [[ -z "${list}" ]] || mapfile -t changed <<< "${list}"
+  ((${#changed[@]} == 0)) ||
     problem "${consumer}" stale-pin "${module}" "${consumer}/go.mod: ${module} ${version}: ${dir} has changed since ${hash}:" \
-      ${changed} "${fix}"
+      "${changed[@]}" "${fix}"
 }
 
 for consumer in $(printf '%s\n' "${DIR_OF[@]}" | sort); do
