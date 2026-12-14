@@ -21,11 +21,13 @@ var (
 	errWireFull   = errors.New("rpcdriver: the harness isn't reading its input")
 )
 
-// notes are what a codec observes about the protocol, for the conversation
-// to judge.
+// notes are what a codec observes about the protocol and the messages it
+// was given, for the conversation to act on.
 type notes interface {
 	version(v string)
 	unknown(kind string)
+	hold(msg *harness.Message)
+	retry()
 }
 
 // Wire is the codec's handle on the process: writes are serialised, so a
@@ -74,20 +76,66 @@ func (w *Wire) Unknown(kind string) {
 	}
 }
 
+// Hold reports a message Send took that the harness can't take yet: it is
+// busy, or the turn the message would steer is ending or not yet named.
+// The conversation keeps it, and sends it again through Codec.Send when
+// the harness can take it: on Retry, at the turn's end, or ahead of the
+// next Send. Until then it is Undelivered. A codec calls it from Send, or
+// from Decode once the harness refuses a message it was sent.
+func (w *Wire) Hold(msg *harness.Message) {
+	if w != nil && w.notes != nil {
+		w.notes.hold(msg)
+	}
+}
+
+// Retry reports that the harness can take the messages held now (a
+// compaction ended, a turn was named): the conversation sends them again
+// once the line being decoded is applied, opening a turn if none runs.
+func (w *Wire) Retry() {
+	if w != nil && w.notes != nil {
+		w.notes.retry()
+	}
+}
+
 // NewWire wraps w, writing in WriteLine itself. Codec tests use it to
 // capture what a codec writes.
 func NewWire(w io.Writer) *Wire { return &Wire{w: w} }
 
-// observed is notes for a codec test: what a codec reported.
-type observed struct{ onVersion, onUnknown func(string) }
+// Observer hears what a codec reports, for a codec test to check. A nil
+// func ignores its report.
+type Observer struct {
+	Version, Unknown func(string)
+	Hold             func(*harness.Message)
+	Retry            func()
+}
 
-func (o *observed) version(v string)    { o.onVersion(v) }
-func (o *observed) unknown(kind string) { o.onUnknown(kind) }
+func (o *Observer) version(v string) {
+	if o.Version != nil {
+		o.Version(v)
+	}
+}
 
-// Observe has w hand what a codec reports to version and unknown, for a
-// codec test to check.
-func (w *Wire) Observe(version, unknown func(string)) *Wire {
-	w.notes = &observed{onVersion: version, onUnknown: unknown}
+func (o *Observer) unknown(kind string) {
+	if o.Unknown != nil {
+		o.Unknown(kind)
+	}
+}
+
+func (o *Observer) hold(msg *harness.Message) {
+	if o.Hold != nil {
+		o.Hold(msg)
+	}
+}
+
+func (o *Observer) retry() {
+	if o.Retry != nil {
+		o.Retry()
+	}
+}
+
+// Observe has w hand what a codec reports to o.
+func (w *Wire) Observe(o *Observer) *Wire {
+	w.notes = o
 	return w
 }
 

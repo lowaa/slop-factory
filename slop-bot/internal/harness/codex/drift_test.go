@@ -5,6 +5,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness/rpcdriver"
 )
 
 // observed is a fixture whose Wire records what the codec reports about
@@ -13,7 +15,10 @@ func observed(t *testing.T) (f *fixture, versions, unknown *[]string) {
 	t.Helper()
 	f = newFixture(t, nil)
 	versions, unknown = &[]string{}, &[]string{}
-	f.w.Observe(func(v string) { *versions = append(*versions, v) }, func(k string) { *unknown = append(*unknown, k) })
+	f.w.Observe(&rpcdriver.Observer{
+		Version: func(v string) { *versions = append(*versions, v) },
+		Unknown: func(k string) { *unknown = append(*unknown, k) },
+	})
 	return f, versions, unknown
 }
 

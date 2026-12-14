@@ -2,6 +2,7 @@ package rpcdriver
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -95,10 +96,16 @@ func (rawCodec) Decode(line []byte, _ *Wire) ([]harness.Event, error) {
 // itself: the test scripts the harness's records through Send.
 func startRaw(t *testing.T) *Conversation {
 	t.Helper()
+	return startRawWith(t, rawCodec{})
+}
+
+// startRawWith is startRaw with codec in rawCodec's place.
+func startRawWith(t *testing.T, codec Codec) *Conversation {
+	t.Helper()
 	sh, err := exec.LookPath("sh")
 	require.NoError(t, err)
 	c, err := Start(context.Background(), &Options{
-		Harness: "test", Driver: "test", Codec: rawCodec{},
+		Harness: "test", Driver: "test", Codec: codec,
 		Spec: &harness.LaunchSpec{Path: sh, Args: []string{"-c", `echo ready; while read l; do echo "$l"; done`},
 			Env: []string{"PATH=" + os.Getenv("PATH")}, Dir: t.TempDir()},
 		Logger: slog.New(slog.DiscardHandler), Clock: clock.Real{},
@@ -286,4 +293,67 @@ func TestAMessageStillQueuedAtTheExitIsUndelivered(t *testing.T) {
 		ids = append(ids, m.IDs...)
 	}
 	assert.Equal(t, []int64{2}, ids)
+}
+
+// A turn end that leaves messages to resend keeps a turn running in the
+// same step under mu: a graceful Stop reading the turn state between the
+// end and the resend would otherwise close stdin on them.
+func TestATurnEndWithMessagesToResendKeepsATurnRunning(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		outcome harness.TurnOutcome
+		late    bool
+	}{
+		"completed":                {outcome: harness.TurnCompleted},
+		"failed":                   {outcome: harness.TurnFailed},
+		"interrupted, then a Send": {outcome: harness.TurnInterrupted, late: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			c := startRaw(t)
+			c.mu.Lock()
+			c.turns.Open()
+			c.turns.Announce()
+			c.held = []*harness.Message{{Text: "held"}}
+			c.late = tc.late
+			c.mu.Unlock()
+
+			resend := c.deliver([]harness.Event{{Kind: harness.TurnEnded, Outcome: tc.outcome}})
+
+			assert.True(t, resend)
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			assert.True(t, c.turns.Running())
+		})
+	}
+}
+
+// refusingInterrupt is a codec whose interrupt can't be sent.
+type refusingInterrupt struct{ rawCodec }
+
+func (refusingInterrupt) Interrupt(context.Context, *Wire) error { return errors.New("broken pipe") }
+
+// An interrupt that never reached the harness doesn't make a later Send
+// "stop, do this instead".
+func TestAFailedInterruptDoesntMarkTheTurnInterrupted(t *testing.T) {
+	t.Parallel()
+	c := startRawWith(t, refusingInterrupt{})
+	c.mu.Lock()
+	c.turns.Open()
+	c.mu.Unlock()
+	require.Error(t, c.Interrupt(context.Background()))
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	assert.False(t, c.interrupted)
+}
+
+// A Send can take the held messages between a turn's end and its resend:
+// the resend then has nothing to do, and opens no turn.
+func TestAResendWithNothingHeldOpensNoTurn(t *testing.T) {
+	t.Parallel()
+	c := startRaw(t)
+	c.resend()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	assert.False(t, c.turns.Running())
 }

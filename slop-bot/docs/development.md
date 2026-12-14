@@ -340,14 +340,18 @@ them: a fifth harness registered in a test is taken up everywhere
      the `Wire`, the harness's version and any record kind it doesn't know).
      Write lines with `rpcdriver.WriteJSON`, passing the message a line
      carries. Report the harness's turn starts and ends as they come: the
-     kit brackets them. Implement `Holder` if the codec keeps messages back
-     (they are requeued on exit), and `Oversizer` if a record it needs can
-     be over 32MiB. Give it the `LaunchSpec`, the descriptor's `Tested`
+     kit brackets them. A message the harness can't take yet (busy, or no
+     turn to steer into) goes back to the kit with `Wire.Hold`, and
+     `Wire.Retry` says when it can: the kit keeps it (requeued on exit) and
+     sends it through `Send` again, at the latest when the turn ends,
+     keeping a turn open for it. Implement `Oversizer` if a record it needs
+     can be over 32MiB. Give it the `LaunchSpec`, the descriptor's `Tested`
      range, and, for hand-over, an `Attach` function returning the TUI
      command that resumes the same conversation. `rpcdriver` runs the
      process through `agentproc` and owns the `Conversation` contract
-     (`harness.go`): turn bracketing, queued events and writes, the
-     stopping state, and exit.
+     (`harness.go`): turn bracketing, queued events and writes, held
+     messages, the stopping state, and exit. `rpcdriver/rpctest` runs a
+     codec in a real conversation with the test playing the harness.
    - TUI: `tuidriver`. Write a `Profile`: the launch `Command`,
      `InstallHooks` (session-only, never the user's config), the submit and
      cancel keys, screen `Markers` as the fallback (and `Gone` for a resume

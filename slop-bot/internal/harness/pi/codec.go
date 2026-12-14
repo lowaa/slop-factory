@@ -39,33 +39,18 @@ type codec struct {
 	request  atomic.Int64
 
 	mu sync.Mutex
-	// prompts are the prompt commands awaiting their response, by request
+	// prompts are the messages whose prompt awaits its response, by request
 	// id, so a rejected or handled one can be told apart from other
-	// commands' and a rejected one can be sent again.
-	prompts map[string]*pending
-	// held are messages pi rejected while busy (it refuses even a steer
-	// while compacting), so a message Send accepted isn't silently dropped
-	// while pi runs. They go again when the compaction ends, when the run
-	// settles (keeping the turn open), or after an interrupt, ahead of the
-	// next Send. state.db has marked them delivered, so a pi that exits
-	// first leaves them Undelivered, for the core to queue again. Taking
-	// them and writing them is one step under mu, so a Send and a resend
-	// can't reorder them.
-	held []*harness.Message
+	// commands' and a rejected one can be held (Wire.Hold).
+	prompts map[string]*harness.Message
 
 	// The rest is touched only by Decode, which rpcdriver calls from a single
 	// goroutine.
-	inTurn     bool
+	// inRun is pi's run, from agent_start to agent_settled, during which a
+	// refused prompt is pi being busy rather than failing.
+	inRun      bool
 	compacting bool
-	// heldTurn is a turn rpcdriver opened for an idle Send whose message pi
-	// rejected while compacting outside a run: no run's settle will close
-	// it, so the held messages' run, or the codec, has to.
-	heldTurn bool
-	// deferred is a settled run's turn end, held back while held messages
-	// are resent at the settle: they start the next run within the same
-	// turn, so Stop keeps waiting for it. It is emitted if none was taken.
-	deferred *bridge
-	usage    *harness.Usage
+	usage      *harness.Usage
 	// failure is the run's last model error, cleared when a later request
 	// succeeds (a retry), and reported if the run ends on it.
 	failure string
@@ -74,31 +59,7 @@ type codec struct {
 // newCodec is pi's codec for session id. answered, Harness.answered, is
 // set by the Harness.
 func newCodec(id string, resumed bool, log *slog.Logger) *codec {
-	return &codec{id: id, resumed: resumed, log: log, prompts: map[string]*pending{}}
-}
-
-// pending is a prompt awaiting pi's response.
-type pending struct {
-	msg *harness.Message
-	// bridging marks a held message resent at a settle.
-	bridging bool
-	// opened marks a message sent while rpcdriver had no turn open, so its
-	// Send opened one.
-	opened bool
-}
-
-// bridge is a deferred turn end and the resent prompts it waits on.
-type bridge struct {
-	end         []harness.Event
-	outstanding int
-	taken       bool
-}
-
-// Undelivered implements rpcdriver.Holder: the held messages.
-func (c *codec) Undelivered() []*harness.Message {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return append([]*harness.Message(nil), c.held...)
+	return &codec{id: id, resumed: resumed, log: log, prompts: map[string]*harness.Message{}}
 }
 
 func (c *codec) nextID() string { return "slop-bot-" + strconv.FormatInt(c.request.Add(1), 10) }
@@ -190,70 +151,27 @@ func (c *codec) checkState(r *record) error {
 // until something else starts a run. follow_up isn't used: it waits for the
 // whole run to finish, and a message should reach the agent at the next
 // model call.
-func (c *codec) Send(_ context.Context, w *rpcdriver.Wire, msg *harness.Message, mid bool) error {
+//
+// A message pi refuses while busy (it refuses even a steer while
+// compacting) is handed back to rpcdriver (Wire.Hold), which sends it again
+// when the compaction ends, at the run's settle, or with the next Send, so
+// a message Send accepted isn't silently dropped while pi runs.
+func (c *codec) Send(_ context.Context, w *rpcdriver.Wire, msg *harness.Message, _ bool) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	// Messages held over an interrupt go first, in the order they were sent.
-	if n, err := c.sendHeld(w, &pending{opened: !mid}); err != nil {
-		c.log.Warn("pi: sending a held message", "err", err, "unsent", n)
-		return err
-	}
-	return c.prompt(w, &pending{msg: msg, opened: !mid})
-}
-
-// prompt writes one message; mu is held.
-func (c *codec) prompt(w *rpcdriver.Wire, p *pending) error {
 	id := c.nextID()
-	c.prompts[id] = p
-	if err := rpcdriver.WriteJSON(w, command{ID: id, Type: "prompt", Message: p.msg.Text, StreamingBehavior: "steer"}, p.msg); err != nil {
+	c.prompts[id] = msg
+	if err := rpcdriver.WriteJSON(w, command{ID: id, Type: "prompt", Message: msg.Text, StreamingBehavior: "steer"}, msg); err != nil {
 		delete(c.prompts, id)
 		return err
 	}
 	return nil
 }
 
-func (c *codec) hold(msg *harness.Message) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.held = append(c.held, msg)
-}
-
-// sendHeld writes the held messages, each as like (bridging, opened). On a
-// failed write the rest stay held, and n says how many. mu is held.
-func (c *codec) sendHeld(w *rpcdriver.Wire, like *pending) (n int, err error) {
-	held := c.held
-	c.held = nil
-	for i, msg := range held {
-		p := *like
-		p.msg = msg
-		if err := c.prompt(w, &p); err != nil {
-			c.held = append(held[i:], c.held...)
-			return len(held) - i, err
-		}
-	}
-	return 0, nil
-}
-
-// resendHeld sends the held messages again, returning how many it wrote. A
-// write fails only when pi is gone, and the exit will be reported, so it is
-// logged rather than costing the events decoded with it; what it didn't
-// write stays held, Undelivered.
-func (c *codec) resendHeld(w *rpcdriver.Wire, bridging bool) int {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	total := len(c.held)
-	unsent, err := c.sendHeld(w, &pending{bridging: bridging})
-	if err != nil {
-		c.log.Warn("pi: resending a held message", "err", err, "unsent", unsent)
-	}
-	return total - unsent
-}
-
 // Interrupt sends abort: pi kills the running tool, ends the run with
 // agent_settled {aborted:true}, and keeps the session usable. A steer still
 // queued in pi is delivered into the transcript, not lost, though no run
-// follows it; one slop-bot is holding stays held until the next Send, so an
-// interrupt never restarts the agent.
+// follows it.
 func (c *codec) Interrupt(_ context.Context, w *rpcdriver.Wire) error {
 	return write(w, command{ID: c.nextID(), Type: "abort"})
 }
@@ -337,11 +255,11 @@ func (c *codec) Decode(line []byte, w *rpcdriver.Wire) ([]harness.Event, error) 
 	// jscpd:ignore-end
 	switch r.Type {
 	case "response":
-		return c.response(&r), nil
+		return c.response(&r, w), nil
 	case "agent_start":
 		return c.agentStart(), nil
 	case "agent_settled":
-		return c.settle(&r, w), nil
+		return c.settle(&r), nil
 	case "tool_execution_start":
 		return []harness.Event{{Kind: harness.ToolStarted, Tool: r.ToolName}}, nil
 	case "tool_execution_end":
@@ -365,18 +283,17 @@ func (c *codec) Decode(line []byte, w *rpcdriver.Wire) ([]harness.Event, error) 
 }
 
 func (c *codec) agentStart() []harness.Event {
-	if c.inTurn {
+	if c.inRun {
 		return nil // a retry or a queued message within the same run
 	}
-	c.inTurn, c.heldTurn = true, false
+	c.inRun = true
 	c.usage, c.failure = &harness.Usage{CostEstimated: true}, ""
 	return []harness.Event{{Kind: harness.TurnStarted}}
 }
 
 // noRun is a turn that starts and ends with no run: a prompt pi rejected or
-// handled, or one held open by a rejected message that an interrupt ends.
-func (c *codec) noRun(outcome harness.TurnOutcome, text string) []harness.Event {
-	c.heldTurn = false
+// handled.
+func noRun(outcome harness.TurnOutcome, text string) []harness.Event {
 	return []harness.Event{{Kind: harness.TurnStarted}, {Kind: harness.TurnEnded, Outcome: outcome, Text: text}}
 }
 
@@ -404,12 +321,13 @@ func (c *codec) compactionEnd(r *record, w *rpcdriver.Wire) []harness.Event {
 	evs := c.compacted(r)
 	switch {
 	case !r.Aborted:
-		c.resendHeld(w, false)
-	case c.heldTurn && !c.inTurn:
-		// An aborted one is part of an interrupt: the held messages wait
-		// for the next Send rather than restart the agent, so nothing else
-		// will end the turn their Send opened.
-		evs = append(evs, c.noRun(harness.TurnInterrupted, "")...)
+		w.Retry()
+	case !c.inRun:
+		// An aborted one is part of an interrupt, and outside a run no
+		// settle follows it: this ends the turn a Send opened for a message
+		// pi refused while compacting, which waits for the next Send rather
+		// than restart the agent. With no such turn, rpcdriver drops it.
+		evs = append(evs, harness.Event{Kind: harness.TurnEnded, Outcome: harness.TurnInterrupted})
 	}
 	return evs
 }
@@ -417,9 +335,9 @@ func (c *codec) compactionEnd(r *record, w *rpcdriver.Wire) []harness.Event {
 // response handles a command's answer. Only a prompt's matters: a rejected
 // or handled prompt starts no run, so no agent_settled will close the turn
 // the message was meant to start.
-func (c *codec) response(r *record) []harness.Event {
+func (c *codec) response(r *record, w *rpcdriver.Wire) []harness.Event {
 	c.mu.Lock()
-	p, isPrompt := c.prompts[r.ID]
+	msg, isPrompt := c.prompts[r.ID]
 	delete(c.prompts, r.ID)
 	c.mu.Unlock()
 	if !isPrompt {
@@ -431,23 +349,17 @@ func (c *codec) response(r *record) []harness.Event {
 	var d disposition
 	_ = json.Unmarshal(r.Data, &d) // absent on failure
 	if c.answered != nil {
-		c.answered(p.msg.Text, d.Disposition)
-	}
-	if p.bridging {
-		return c.bridged(r, &d, p.msg)
+		c.answered(msg.Text, d.Disposition)
 	}
 	switch {
-	case !r.Success && (c.inTurn || c.compacting):
+	case !r.Success && (c.inRun || c.compacting):
 		c.log.Warn("pi: a message was rejected while pi was busy; holding it to send again", "err", r.Error)
-		c.hold(p.msg)
-		if p.opened && !c.inTurn {
-			c.heldTurn = true
-		}
+		w.Hold(msg)
 	case !r.Success:
-		return c.noRun(harness.TurnFailed, r.Error)
-	case d.Disposition == "handled" && !c.inTurn:
+		return noRun(harness.TurnFailed, r.Error)
+	case d.Disposition == "handled" && !c.inRun:
 		// An extension command or input handler consumed it.
-		return c.noRun(harness.TurnCompleted, "")
+		return noRun(harness.TurnCompleted, "")
 	}
 	return nil
 }
@@ -483,7 +395,7 @@ func (c *codec) compacted(r *record) []harness.Event {
 	if r.Result == nil || r.Result.Usage == nil {
 		return nil
 	}
-	if c.inTurn {
+	if c.inRun {
 		c.addUsage(r.Result.Usage)
 		return nil
 	}
@@ -517,10 +429,8 @@ func (c *codec) addUsage(u *usage) {
 
 // settle ends the turn. An abort wins over the error it causes: the aborted
 // model request ends with stopReason "error", "This operation was aborted".
-// With messages held, and no abort, it resends them and defers the end: the
-// run they start continues the same turn, and its settle ends it.
-func (c *codec) settle(r *record, w *rpcdriver.Wire) []harness.Event {
-	if !c.inTurn {
+func (c *codec) settle(r *record) []harness.Event {
+	if !c.inRun {
 		return nil
 	}
 	end := harness.Event{Kind: harness.TurnEnded, Outcome: harness.TurnCompleted}
@@ -531,45 +441,10 @@ func (c *codec) settle(r *record, w *rpcdriver.Wire) []harness.Event {
 		end.Outcome, end.Text = harness.TurnFailed, c.failure
 	}
 	evs := []harness.Event{{Kind: harness.UsageReport, Usage: c.usage}, end}
-	c.deferred = nil
-	if !r.Aborted {
-		if n := c.resendHeld(w, true); n > 0 {
-			c.deferred = &bridge{end: evs, outstanding: n}
-			c.failure = "" // the next run's outcome is its own; its usage adds to this
-			return nil
-		}
-	}
-	c.inTurn = false
+	c.inRun = false
 	c.usage, c.failure = nil, ""
 	return evs
 }
 
-// bridged handles the response to a message resent at a settle. Once every
-// one has answered and none started a run, the deferred turn end goes out.
-// One pi rejects again stays held, for the next Send.
-func (c *codec) bridged(r *record, d *disposition, msg *harness.Message) []harness.Event {
-	b := c.deferred
-	if b == nil {
-		return nil // its run has already settled the turn
-	}
-	b.outstanding--
-	switch {
-	case !r.Success:
-		c.log.Warn("pi: a held message was rejected again; holding it for the next message", "err", r.Error)
-		c.hold(msg)
-	case d.Disposition != "handled":
-		b.taken = true
-	}
-	if b.outstanding > 0 || b.taken {
-		return nil
-	}
-	c.deferred = nil
-	c.inTurn = false
-	c.usage, c.failure = nil, ""
-	return b.end
-}
-
-// write writes v, carrying no message. A held message resent carries
-// itself (rpcdriver.WriteJSON), so one queued when pi exits is still
-// accounted for.
+// write writes v, carrying no message.
 func write(w *rpcdriver.Wire, v any) error { return rpcdriver.WriteJSON(w, v, nil) }

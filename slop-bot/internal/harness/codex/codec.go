@@ -74,10 +74,6 @@ type codec struct {
 	// starting is a turn/start in flight: its turn id isn't known yet, so a
 	// message can't be steered and an interrupt can't name it.
 	starting bool
-	// queued are messages sent while starting, steered once the turn id is
-	// known, or while interrupting, started as the next turn. Codex hasn't
-	// seen them: they are Undelivered if it exits first.
-	queued []*harness.Message
 	// interruptAsked is an interrupt that waits for the turn id.
 	interruptAsked bool
 	// interrupted is a turn slop-bot interrupted, whose commands are
@@ -111,14 +107,6 @@ type request struct {
 	// decline is the command approval a guard's refusal answers once this
 	// steer, its reason, has been taken (answer).
 	decline json.RawMessage
-}
-
-// Undelivered implements rpcdriver.Holder: the messages Send took that
-// still wait for a turn to steer into or start.
-func (c *codec) Undelivered() []*harness.Message {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return append([]*harness.Message(nil), c.queued...)
 }
 
 func newCodec(opts *codecOptions) *codec {
@@ -254,20 +242,17 @@ func textInput(text string) []protocol.UserInput {
 // (turn/steer, which lands in the same turn: protocol spike). rpcdriver's
 // midTurn is not used: only the codec knows the turn's id, and whether a
 // turn/start is still in flight.
+//
+// With no turn to steer into yet, or one being interrupted (a steer there
+// would go down with it), the message is handed back to rpcdriver
+// (Wire.Hold): it comes again once turn/start names the turn, or at the
+// interrupted turn's end, to start the next.
 func (c *codec) Send(_ context.Context, w *rpcdriver.Wire, msg *harness.Message, _ bool) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.deliver(w, msg)
-}
-
-// deliver routes one message. mu is held.
-func (c *codec) deliver(w *rpcdriver.Wire, msg *harness.Message) error {
 	switch {
 	case c.starting, c.interrupted && c.turnID != "":
-		// No turn to steer into yet, or one that is being interrupted: a
-		// steer there would be lost with it. turnCompleted starts the next
-		// turn with what waits.
-		c.queued = append(c.queued, msg)
+		w.Hold(msg)
 		return nil
 	case c.turnID != "":
 		_, err := c.request(w, &request{kind: reqSteer, msg: msg, turn: c.turnID}, protocol.MethodTurnSteer, &protocol.TurnSteerParams{
@@ -385,7 +370,7 @@ func (c *codec) response(w *rpcdriver.Wire, m *message) ([]harness.Event, error)
 			return nil, c.decline(w, r.decline)
 		}
 		if m.Error != nil {
-			return nil, c.steerRefused(w, r, m.Error)
+			c.steerRefused(w, r, m.Error)
 		}
 	case reqInterrupt:
 		if m.Error != nil {
@@ -400,28 +385,16 @@ func (c *codec) response(w *rpcdriver.Wire, m *message) ([]harness.Event, error)
 	return nil, nil
 }
 
-// steerRefused redelivers a steer whose turn ended between our check and
-// Codex's ("no active turn to steer"). If that turn's turn/completed hasn't
-// arrived yet, the message waits for it and then starts a turn; steering it
-// again would only be refused again.
-func (c *codec) steerRefused(w *rpcdriver.Wire, r *request, e *rpcError) error {
+// steerRefused hands back a steer whose turn ended between our check and
+// Codex's ("no active turn to steer"), to be delivered as a turn. If that
+// turn's turn/completed hasn't arrived yet, rpcdriver sends it at that
+// turn's end; steering it again would only be refused again.
+func (c *codec) steerRefused(w *rpcdriver.Wire, r *request, e *rpcError) {
 	c.opts.logger.Info("codex refused a steer; delivering it as a turn", "err", e.Message)
-	if c.turnID == r.turn {
-		c.queued = append(c.queued, r.msg)
-		return nil
+	w.Hold(r.msg)
+	if c.turnID != r.turn {
+		w.Retry()
 	}
-	return c.sendOn(w, r.msg, c.deliver)
-}
-
-// sendOn sends msg on with send, a message a Send already took (the
-// caller has it marked delivered): if the write fails, it goes back to the
-// head of the queue, Undelivered, rather than being lost. mu is held.
-func (c *codec) sendOn(w *rpcdriver.Wire, msg *harness.Message, send func(*rpcdriver.Wire, *harness.Message) error) error {
-	err := send(w, msg)
-	if err != nil {
-		c.queued = append([]*harness.Message{msg}, c.queued...)
-	}
-	return err
 }
 
 // turnStarted handles turn/start's response: the turn's id, which the
@@ -448,26 +421,12 @@ func (c *codec) turnStarted(w *rpcdriver.Wire, m *message) ([]harness.Event, err
 	return nil, c.flush(w)
 }
 
-// flush delivers what waited for a turn/start to answer.
+// flush delivers what waited for a turn/start to answer: the interrupt,
+// then the messages held, which rpcdriver sends again.
 func (c *codec) flush(w *rpcdriver.Wire) error {
+	defer w.Retry()
 	if c.interruptAsked && c.turnID != "" {
-		if err := c.interrupt(w); err != nil {
-			return err
-		}
-	}
-	queued := c.queued
-	c.queued = nil
-	for i, msg := range queued {
-		if err := c.sendOn(w, msg, c.deliver); err != nil {
-			// The rest are still waiting, behind the one that failed.
-			c.queued = append(c.queued, queued[i+1:]...)
-			return err
-		}
-		if c.starting {
-			// The first became a turn/start; the rest wait for it.
-			c.queued = append(c.queued, queued[i+1:]...)
-			return nil
-		}
+		return c.interrupt(w)
 	}
 	return nil
 }
@@ -532,22 +491,8 @@ func (c *codec) turnCompleted(w *rpcdriver.Wire, params json.RawMessage) ([]harn
 		evs = append(evs, harness.Event{Kind: harness.UsageReport, Usage: c.usage})
 		c.usage = nil
 	}
-	next := len(c.queued) > 0 && !c.starting
-	// A queued message starts the next turn at once. A completed turn's end
-	// is held back, and the next turn's end is the one reported: the core
-	// would otherwise settle the agent between the two (a nudge, say) for
-	// a turn that is about to run. An interrupted turn's end isn't: the
-	// interrupt's outcome is what the core acts on. Its next turn's start
-	// goes out with it, from this one line, so the driver never sees the
-	// session settled in between: a graceful Stop would close stdin on a
-	// message Send accepted. The driver drops the duplicate start that
-	// turn/started brings.
-	switch end := c.turnEnded(&n.Turn); {
-	case !next:
-		evs = append(evs, end)
-	case end.Outcome == harness.TurnInterrupted:
-		evs = append(evs, end, harness.Event{Kind: harness.TurnStarted})
-	}
+	// What waits for the next turn, rpcdriver starts it with.
+	evs = append(evs, c.turnEnded(&n.Turn))
 	if c.interrupted {
 		// An interrupted command keeps running until app-server exits
 		// (protocol spike); this ends it. command/exec/terminate doesn't:
@@ -557,11 +502,6 @@ func (c *codec) turnCompleted(w *rpcdriver.Wire, params json.RawMessage) ([]harn
 			&protocol.ThreadBackgroundTerminalsCleanParams{ThreadID: c.threadID}); err != nil {
 			return evs, err
 		}
-	}
-	if next {
-		msg := c.queued[0]
-		c.queued = c.queued[1:]
-		return evs, c.sendOn(w, msg, c.startTurn)
 	}
 	return evs, nil
 }

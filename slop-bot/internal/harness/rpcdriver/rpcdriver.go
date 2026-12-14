@@ -6,8 +6,9 @@
 //
 // The kit owns the Conversation contract, so a codec needn't: it brackets
 // the turns a codec reports, queues the events and the writes so nothing
-// waits on the consumer or on the harness reading, refuses Send and
-// Interrupt once a Stop has begun, and checks the protocol for drift.
+// waits on the consumer or on the harness reading, keeps and resends the
+// messages a harness can't take yet (hold.go), refuses Send and Interrupt
+// once a Stop has begun, and checks the protocol for drift.
 package rpcdriver
 
 import (
@@ -27,7 +28,9 @@ type Codec interface {
 	// for arrive through Decode; Open may block on them via the next channel.
 	Open(ctx context.Context, w *Wire, next func(context.Context) ([]byte, error)) (string, error)
 	// Send encodes a user message. midTurn says a turn is running, for
-	// protocols that steer differently from starting a turn.
+	// protocols that steer differently from starting a turn. A message the
+	// harness can't take yet is handed back with Wire.Hold, and comes
+	// through Send again when it can.
 	Send(ctx context.Context, w *Wire, msg *harness.Message, midTurn bool) error
 	// Interrupt asks the harness to stop the running turn.
 	Interrupt(ctx context.Context, w *Wire) error
@@ -39,13 +42,6 @@ type Codec interface {
 	// applied as one step, so an end and the next turn's start from one
 	// line never show the session settled.
 	Decode(line []byte, w *Wire) ([]harness.Event, error)
-}
-
-// Holder is a codec that holds messages Send took until the harness can
-// take them (a turn to steer into, a busy harness), for the conversation's
-// Undelivered.
-type Holder interface {
-	Undelivered() []*harness.Message
 }
 
 // Oversizer is a codec that can make something of a line too long to read

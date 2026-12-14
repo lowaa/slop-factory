@@ -16,9 +16,10 @@ import (
 // reports about the protocol.
 func observing(t *testing.T, lines ...string) (versions, unknown []string) {
 	t.Helper()
-	w := rpcdriver.NewWire(io.Discard).Observe(
-		func(v string) { versions = append(versions, v) },
-		func(k string) { unknown = append(unknown, k) })
+	w := rpcdriver.NewWire(io.Discard).Observe(&rpcdriver.Observer{
+		Version: func(v string) { versions = append(versions, v) },
+		Unknown: func(k string) { unknown = append(unknown, k) },
+	})
 	c := &codec{}
 	for _, l := range lines {
 		_, err := c.Decode([]byte(l), w)

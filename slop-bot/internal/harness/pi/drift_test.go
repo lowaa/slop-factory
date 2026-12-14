@@ -13,7 +13,7 @@ import (
 func unknownIn(t *testing.T, lines ...string) []string {
 	t.Helper()
 	var unknown []string
-	w := rpcdriver.NewWire(io.Discard).Observe(func(string) {}, func(k string) { unknown = append(unknown, k) })
+	w := rpcdriver.NewWire(io.Discard).Observe(&rpcdriver.Observer{Unknown: func(k string) { unknown = append(unknown, k) }})
 	c := testCodec()
 	for _, l := range lines {
 		_, err := c.Decode([]byte(l), w)
