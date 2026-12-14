@@ -35,11 +35,16 @@ func TestAHarnessWarningIsToldToTheUserOncePerText(t *testing.T) {
 
 	evs, err := f.state.Events.ReadAfter(context.Background(), 0, 500)
 	require.NoError(t, err)
-	told := 0
+	footer, all := 0, 0
 	for _, e := range evs {
-		if string(e.Type) == agents.EventUserTold && toldContaining("its footer changed")(&e) {
-			told++
+		if string(e.Type) != agents.EventUserTold || e.Agent != a.ID {
+			continue
+		}
+		all++
+		if toldContaining("its footer changed")(&e) {
+			footer++
 		}
 	}
-	assert.Equal(t, 1, told)
+	assert.Equal(t, 1, footer, "a repeated warning is told once")
+	assert.Equal(t, 2, all, "only warnings are told")
 }
