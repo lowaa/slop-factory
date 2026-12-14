@@ -430,19 +430,25 @@ func (a *agent) stopConv(w *agentWork, e agentfsm.StopConv) {
 			untracked(ctx, func() { a.stopSession(ctx, s, e.Force) })
 			return nil, false
 		}
-		grace, cancel := context.WithTimeout(ctx, e.Grace)
-		defer cancel()
-		if err := s.conv.Stop(grace, false); errors.Is(err, harness.ErrAttached) {
-			a.m.opts.Logger.Info("agents: not parking an agent a person is in the session of", "agent", a.id)
-			return agentfsm.ParkRefused{When: a.now()}, true
-		}
-		select {
-		case <-s.exited:
-		case <-grace.Done():
-			a.stopSession(ctx, s, true)
-		}
-		return nil, false
+		return a.parkStop(ctx, s, e.Grace)
 	})
+}
+
+// parkStop stops s cleanly within grace, or kills it; a person in its TUI
+// session refuses the park.
+func (a *agent) parkStop(ctx context.Context, s *session, grace time.Duration) (agentfsm.Event, bool) {
+	clean, cancel := withTimeout(ctx, a.m.opts.Clock, grace)
+	defer cancel()
+	if err := s.conv.Stop(clean, false); errors.Is(err, harness.ErrAttached) {
+		a.m.opts.Logger.Info("agents: not parking an agent a person is in the session of", "agent", a.id)
+		return agentfsm.ParkRefused{When: a.now()}, true
+	}
+	select {
+	case <-s.exited:
+	case <-clean.Done():
+		a.stopSession(ctx, s, true)
+	}
+	return nil, false
 }
 
 // stopSession stops s for good. A TUI driver won't type its quit while a

@@ -755,3 +755,45 @@ func TestAStoreOverAnEndedRecordWritesNothing(t *testing.T) {
 
 	assert.Empty(t, f.logs.String(), "not tried, so not refused")
 }
+
+// hungWriter is state.db's agents table, whose writes hang until their
+// context ends once hang is set; entered says one has.
+type hungWriter struct {
+	agentstore.Writer
+	hang    atomic.Bool
+	entered chan struct{}
+}
+
+func (w *hungWriter) SetState(ctx context.Context, t *state.Transition) (bool, error) {
+	if !w.hang.Load() {
+		return w.Writer.SetState(ctx, t)
+	}
+	close(w.entered)
+	<-ctx.Done()
+	return false, ctx.Err()
+}
+
+// A write state.db never answers is given up at WriteTimeout on the
+// injected clock, not the wall's, and is rewritten after the backoff.
+func TestAHungWriteTimesOutOnTheInjectedClock(t *testing.T) {
+	t.Parallel()
+	clk := clock.NewFake(t0)
+	w := &hungWriter{entered: make(chan struct{})}
+	f := newFixtureWith(t, state.StateIdle, func(c *agentfsm.Ctx) { c.Gens.Arm(agentfsm.GenConv) }, func(o *agentstore.Options, st *state.State) {
+		w.Writer = st.Agents
+		o.Agents, o.Clock, o.WriteTimeout = w, clk, time.Hour
+	})
+	w.hang.Store(true)
+	fired := make(chan struct{})
+	go func() {
+		defer close(fired)
+		f.fire(agentfsm.TurnStarted{Conv: f.conv()})
+	}()
+	<-w.entered
+	clk.Advance(time.Hour)
+	<-fired
+	assert.Equal(t, []time.Duration{testBackoff.First}, f.timers.waits(), "the timed-out write is owed")
+	w.hang.Store(false)
+	f.rewrite()
+	assert.Equal(t, state.StateWorking, f.record().State)
+}

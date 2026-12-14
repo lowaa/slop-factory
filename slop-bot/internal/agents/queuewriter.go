@@ -83,7 +83,7 @@ func (w *queueWriter) run() {
 			w.writes = w.writes[1:]
 			w.mu.Unlock()
 			// On the injected clock, as the grace is.
-			ctx, cancel := clock.WithDeadline(w.ctx, w.clock, w.clock.Now().Add(storeWriteTimeout))
+			ctx, cancel := withTimeout(w.ctx, w.clock, storeWriteTimeout)
 			next.write(ctx)
 			cancel()
 			close(next.written)
