@@ -120,14 +120,23 @@ harness's setup (temp config dirs, dummy keys, its shell tool) is one
 | `NATIVE=1 ./tier2.sh [args]` | on this machine with the harnesses installed (a missing one skips); each gets a temp config dir or `HOME`, so yours are untouched |
 | `HARNESS_LATEST=1 ./tier2.sh` | each harness at its latest release instead of the pin |
 
-To bump a harness, edit its line in `tier2/harness_versions.env`, run
-`tier2.sh`, and commit the pin with whatever the new release changed. agy's
-pin is four lines, bumped together: its version, the release in its download
-URL, and the two SHA-512s, all from its release manifests (see the file).
 The tested version ranges, which `doctor` and the drivers check, are each
 harness's descriptor's `Tested` (`internal/harness/<name>/descriptor.go`;
-tmux's is `versions.Tmux`); widen one only after the live and scripted tests
-pass on the new version.
+tmux's is `versions.Tmux`). To bump a harness:
+
+1. Edit its line in `tier2/harness_versions.env`. agy's pin is four lines,
+   bumped together: its version, the release in its download URL, and the
+   two SHA-512s, all from its release manifests (see the file).
+2. Codex only, with the new codex on `PATH`: regenerate its protocol types
+   (`go generate ./internal/harness/codex/protocol`) and re-record the
+   codec's fixtures (`internal/harness/codex/testdata/README.md`).
+3. Run `tier2.sh`, and the live tests (see Live test gates) on the new version.
+4. Once they pass, move the descriptor's `Tested` range to take the new pin.
+5. Commit all of it together, with whatever the new release changed.
+
+`./test.sh` checks that each pin is inside its harness's `Tested` range and
+that Codex's protocol was generated from the pinned version
+(`internal/harness/builtin/pins_test.go`), so a step left out fails there.
 
 ### Mutation testing
 
