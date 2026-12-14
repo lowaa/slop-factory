@@ -65,7 +65,7 @@ func TestAVersionOutsideTheTestedRangeWarnsOnce(t *testing.T) {
 
 func TestLinesTheCodecCantReadWarnPastAThreshold(t *testing.T) {
 	t.Parallel()
-	few := strings.Repeat("echo '?'; ", driftWarnAt-2) + "echo '!'"
+	few := strings.Repeat("echo '?'; ", 20-2) + "echo '!'"
 	assert.Empty(t, warnings(t, few, versions.Range{}))
 	got := warnings(t, few+"; echo '?'", versions.Range{})
 	require.Len(t, got, 1)

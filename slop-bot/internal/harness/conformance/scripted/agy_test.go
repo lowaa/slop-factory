@@ -19,48 +19,43 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/tuidriver"
 )
 
-// agy/tui in tmux, on API-key mode: GEMINI_API_KEY, opted in, makes the
-// harness set modelProvider gemini for the session, and
+// agyShell is agy's shell tool. run_command hands a still-running command
+// back to the model after WaitMsBeforeAsync, at most 10s (its schema,
+// 1.5.19): the most a long tool can last. The suite releases one within
+// moments of it starting.
+var agyShell = &scripted.Shell{Tool: "run_command", Input: func(cmd string) map[string]any {
+	return map[string]any{"CommandLine": cmd, "toolSummary": "Wait for the test", "WaitMsBeforeAsync": 10000}
+}}
+
+// agyBootReply answers agy's boot prompt (agy.bootPrompt).
+const agyBootReply = "ready"
+
+// agyTarget is agy/tui in tmux, on API-key mode: GEMINI_API_KEY, opted in,
+// makes the harness set modelProvider gemini for the session, and
 // GOOGLE_GEMINI_BASE_URL sends the Gemini API calls to the scripted model.
 // That is the production API-key path with only the endpoint changed, where
 // AGY_LLM_GATEWAY_URL (scriptedmodel's README) is a gateway mode no user
-// configures.
-func TestAgyConformance(t *testing.T) {
-	t.Parallel()
-	optIn(t)
-	target := binary(t, "agy")
+// configures. It is the test package's, not scripted's: its hooks relay
+// through this test binary (TestMain).
+func agyTarget(t *testing.T, o *scripted.TargetOptions) *scripted.Target {
+	t.Helper()
 	// tmuxtest skips without tmux; in the container that must fail.
 	binary(t, "tmux")
-	conformance.Run(t, func(t *testing.T) *conformance.Subject {
-		f := newFixture(t, "agy", target, &scripted.Options{
-			Shell: &scripted.Shell{Tool: "run_command", Input: func(cmd string) map[string]any {
-				// run_command hands a still-running command back to the
-				// model after WaitMsBeforeAsync, at most 10s (its schema,
-				// 1.5.19): the most a long tool can last. The suite releases
-				// one within moments of it starting.
-				return map[string]any{"CommandLine": cmd, "toolSummary": "Wait for the test", "WaitMsBeforeAsync": 10000}
-			}},
-			BootReply: "ready",
-		})
-		home := agyHome(t)
-		host := tmuxtest.Host(t, &sessionhost.TmuxOptions{ExitRecheck: 200 * time.Millisecond})
-		self, err := os.Executable()
-		require.NoError(t, err)
-		// The hooks relay to the test through this binary, as fake/tui's
-		// do (faketest.Main).
-		hub, err := fake.NewHookHub(self)
-		require.NoError(t, err)
-		t.Cleanup(func() { _ = hub.Close() })
-		h := &agy.Harness{
-			Sessions: tuidriver.Sessions{Host: host, Hub: hub, Pointer: faketest.Pointer, Logger: logger(), Clock: clock.Real{}},
-			Binary:   f.bin,
-			// The key is in the base environment, passed on only because
-			// the workspace opts in, as for an API-key agent in production.
-			Environ: environ(home, "GEMINI_API_KEY=scripted-model-not-a-real-key"),
-		}
-		f.ws.APIKeyOptIn = true
-		return f.subject(h, map[string]string{
-			"GOOGLE_GEMINI_BASE_URL": f.server.URL(),
+	host := tmuxtest.Host(t, &sessionhost.TmuxOptions{ExitRecheck: 200 * time.Millisecond})
+	self, err := os.Executable()
+	require.NoError(t, err)
+	// The hooks relay to the test through this binary, as fake/tui's do
+	// (faketest.Main).
+	hub, err := fake.NewHookHub(self)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = hub.Close() })
+	return &scripted.Target{
+		Name: agy.Name, Shell: agyShell, BootReply: agyBootReply, Guarded: o.Guard != nil,
+		// The key is in the base environment, passed on only because the
+		// workspace opts in, as for an API-key agent in production.
+		APIKeyOptIn: true,
+		Env: map[string]string{
+			"GOOGLE_GEMINI_BASE_URL": o.ServerURL,
 			// Each start otherwise spawns an updater that would replace the
 			// installed agy (which also outlives the test). "true", not "1".
 			"AGY_CLI_DISABLE_AUTO_UPDATE": "true",
@@ -68,7 +63,21 @@ func TestAgyConformance(t *testing.T) {
 			// Each hook is a start of this race-built binary; without it,
 			// each would wait a second at exit.
 			"GORACE": "atexit_sleep_ms=0",
-		})
+		},
+		Harness: &agy.Harness{
+			Sessions: tuidriver.Sessions{Host: host, Hub: hub, Pointer: faketest.Pointer, Logger: logger(), Clock: clock.Real{}, Gate: o.Guard},
+			Binary:   o.Binary,
+			Environ:  environ(agyHome(t), "GEMINI_API_KEY=scripted-model-not-a-real-key"),
+		},
+	}
+}
+
+func TestAgyConformance(t *testing.T) {
+	t.Parallel()
+	optIn(t)
+	bin := binary(t, "agy")
+	conformance.Run(t, func(t *testing.T) *conformance.Subject {
+		return targetSubject(t, "agy", bin, &scripted.Options{Shell: agyShell, BootReply: agyBootReply}, agyTarget, scripted.TargetOptions{})
 	})
 }
 

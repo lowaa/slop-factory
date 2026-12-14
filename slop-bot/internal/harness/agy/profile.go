@@ -68,9 +68,13 @@ func (h *Harness) Profile() *tuidriver.Profile {
 		Quit:      []tuidriver.Input{{Keys: []string{"C-d", "C-d"}}},
 		ParseHook: parseHook,
 		Reply:     reply,
-		Injects:   true,
-		Deny:      deny,
-		Default:   func(event string) []byte { return []byte(defaultReply(event)) },
+		// The version doctor reads too; agy's TUI shows it only in a banner
+		// a long resume scrolls off the screen.
+		VersionArgs: []string{"--version"},
+		Tested:      Descriptor.Tested,
+		Injects:     true,
+		Deny:        deny,
+		Default:     func(event string) []byte { return []byte(defaultReply(event)) },
 	}
 }
 

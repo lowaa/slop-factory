@@ -37,12 +37,13 @@ func (c *Conversation) readScreen(ctx context.Context) {
 		st = screenIdle
 	}
 	c.apply(func() []harness.Event {
+		evs := c.unknownScreen(st, screen)
 		// A hook during the read, or just before it, may not have reached
 		// the screen yet: the hook is the better witness.
 		if st == screenUnknown || c.hookGen != gen || c.opts.Clock.Now().Sub(c.lastHook) < c.opts.HookTrust {
-			return nil
+			return evs
 		}
-		return c.screenEvents(st, cancelled)
+		return append(evs, c.screenEvents(st, cancelled)...)
 	})
 	c.retryHeld()
 }

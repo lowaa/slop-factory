@@ -29,16 +29,16 @@
 ./internal/harness/claudecode 95.8
 ./internal/harness/codex 88.5
 ./internal/harness/conformance 96.7
-./internal/harness/conformance/scripted 90.9
+./internal/harness/conformance/scripted 91.0
 ./internal/harness/driverkit 100.0
 ./internal/harness/fake 91.9
 ./internal/harness/fake/faketest 93.5
 ./internal/harness/pi 94.0
 ./internal/harness/registry 97.5
-./internal/harness/rpcdriver 95.4
+./internal/harness/rpcdriver 96.8
 ./internal/harness/sessionhost 93.6
 ./internal/harness/sessionhost/tmuxtest 97.6
-./internal/harness/tuidriver 88.7
+./internal/harness/tuidriver 90.1
 ./internal/harness/versions 100.0
 ./internal/lifecycle 100.0
 ./internal/logx 93.3
@@ -67,4 +67,4 @@
 ./internal/upgrade/upgradetest 100.0
 ./internal/version 100.0
 ./internal/worktree 87.6
-total 92.1
+total 92.2

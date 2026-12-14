@@ -9,6 +9,7 @@ import (
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/tuidriver"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness/versions"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
@@ -22,6 +23,10 @@ type TUIHarness struct {
 	Binary string
 	// Control is the Controller's socket, or "" for an autonomous fake.
 	Control string
+	// VersionArgs and Tested are the profile's: the fake's version is
+	// checked only when a test sets them.
+	VersionArgs []string
+	Tested      versions.Range
 }
 
 // Name implements harness.AIHarness.
@@ -92,7 +97,9 @@ func (h *TUIHarness) Profile() *tuidriver.Profile {
 			b, _ := json.Marshal(HookReply{Deny: reason})
 			return b
 		},
-		Injects: true,
+		Injects:     true,
+		VersionArgs: h.VersionArgs,
+		Tested:      h.Tested,
 	}
 }
 

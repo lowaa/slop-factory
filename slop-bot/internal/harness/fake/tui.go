@@ -45,6 +45,7 @@ type tui struct {
 	ignoreInterrupts bool
 	quietCancel      bool
 	dropSubmits      int
+	footer           string
 }
 
 func runTUI(o *tuiOptions) int {
@@ -223,6 +224,26 @@ func (t *tui) command(c *Command) (int, bool) {
 	case CmdRun:
 		t.rep.run(c.Argv)
 		return 0, false
+	case CmdExit:
+		t.rep.ack(c.Cmd)
+		return c.Code, true
+	default:
+		if !t.misbehave(c) {
+			unknownCommand(t.rep, c.Cmd)
+			return 0, false
+		}
+	}
+	// The screen is drawn after the hook, as a harness reports before it
+	// redraws: the kit trusts a hook over a screen read close to it.
+	t.draw()
+	t.rep.ack(c.Cmd)
+	return 0, false
+}
+
+// misbehave runs a command scripting how the fake departs from a
+// well-behaved harness; false if c is none.
+func (t *tui) misbehave(c *Command) bool {
+	switch c.Cmd {
 	case CmdIgnoreInterrupts:
 		t.ignoreInterrupts = c.On
 	case CmdIgnoreHangup:
@@ -231,18 +252,14 @@ func (t *tui) command(c *Command) (int, bool) {
 		t.quietCancel = c.On
 	case CmdDropSubmits:
 		t.dropSubmits = c.Count
-	case CmdExit:
-		t.rep.ack(c.Cmd)
-		return c.Code, true
+	case CmdHook:
+		t.hook(c.Text, &HookPayload{})
+	case CmdFooter:
+		t.footer = c.Text
 	default:
-		unknownCommand(t.rep, c.Cmd)
-		return 0, false
+		return false
 	}
-	// The screen is drawn after the hook, as a harness reports before it
-	// redraws: the kit trusts a hook over a screen read close to it.
-	t.draw()
-	t.rep.ack(c.Cmd)
-	return 0, false
+	return true
 }
 
 // hook runs the hook command for event, and reports its reply.
@@ -289,6 +306,9 @@ func (t *tui) draw() {
 	footer := footerIdle
 	if t.inTurn {
 		footer = footerBusy
+	}
+	if t.footer != "" {
+		footer = t.footer
 	}
 	lines := []string{title, t.status, "> " + strings.ReplaceAll(t.input, "\n", " "), footer}
 	t.write("\x1b[H\x1b[2J" + strings.Join(lines, "\r\n"))

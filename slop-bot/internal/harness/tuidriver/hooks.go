@@ -2,6 +2,7 @@ package tuidriver
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 )
@@ -12,6 +13,7 @@ func (c *Conversation) hook(ctx context.Context, event string, payload []byte) (
 	if err != nil {
 		// Still answer: a harness may read no answer as a refusal.
 		c.opts.Logger.Warn("tuidriver: unreadable hook payload", "event", event, "err", err)
+		c.apply(func() []harness.Event { return c.drift.Count(fmt.Sprintf("hook %s (%v)", event, err)) })
 		call = &HookCall{}
 	}
 	call.Event = event
@@ -149,6 +151,14 @@ func (c *Conversation) hookEvents(call *HookCall, injected bool) []harness.Event
 			}
 			evs = append(evs, c.turnEnded(ev.Outcome)...)
 		default:
+			switch ev.Kind {
+			case harness.ToolStarted:
+				c.toolOpen = true
+				c.endUnknownStretch()
+			case harness.ToolEnded:
+				c.toolOpen = false
+				c.endUnknownStretch()
+			}
 			evs = append(evs, ev)
 		}
 	}

@@ -24,6 +24,7 @@ import (
 	"unicode"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness/versions"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
@@ -63,6 +64,12 @@ type Profile struct {
 	// Default is the reply when slop-bot's daemon can't answer: what the
 	// harness does on its own (agy's PreToolUse must allow explicitly).
 	Default func(event string) []byte
+	// VersionArgs, optional, makes the binary print its version (agy's
+	// --version). Each session's start runs it, while the harness starts, to
+	// check the version against Tested; a profile without it isn't checked.
+	VersionArgs []string
+	// Tested is the harness's tested range (its Descriptor.Tested).
+	Tested versions.Range
 	// Rendered says whether a paste of text shows on screen, given the
 	// screen before it and now. nil is the default: text appears more often
 	// than it did before (the same pointer may still be on screen from an
