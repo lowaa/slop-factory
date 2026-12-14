@@ -192,3 +192,25 @@ func TestARetrySendsWhatIsHeldMidTurn(t *testing.T) {
 	c.p.Write("end:" + string(harness.TurnCompleted))
 	assert.Equal(t, harness.TurnEnded, c.next().Kind, "nothing held: the turn ends")
 }
+
+func TestTheBridgedTurnWaitsForEveryResentMessage(t *testing.T) {
+	t.Parallel()
+	c := inTurn(t)
+	require.NoError(t, c.conv.Send(context.Background(), &harness.Message{Text: "three"}))
+	assert.Equal(t, "two", string(c.p.Recv()))
+	assert.Equal(t, "three", string(c.p.Recv()))
+	c.p.Write("hold:two", "hold:three", "end:"+string(harness.TurnCompleted))
+	assert.Equal(t, "two", string(c.p.Recv()))
+	assert.Equal(t, "three", string(c.p.Recv()))
+	// two is refused again, but three's run carries the turn on, and its
+	// end resends two.
+	c.p.Write("hold:two", "start", "end:"+string(harness.TurnCompleted))
+	assert.Equal(t, "two", string(c.p.Recv()))
+	c.p.Write("start", "end:"+string(harness.TurnCompleted))
+	c.p.Exit()
+	var turns []harness.EventKind
+	for _, ev := range c.evs.Drain(harness.TurnStarted, harness.TurnEnded) {
+		turns = append(turns, ev.Kind)
+	}
+	assert.Equal(t, []harness.EventKind{harness.TurnEnded}, turns, "one turn, from one's start to two's run's end")
+}
