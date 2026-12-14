@@ -262,11 +262,8 @@ func (p *program) mainDeps() map[string]bool {
 // for another module's. A package with only tests has no files of its own,
 // so its directory is its test variants'.
 func (p *program) packageLine(pkg *packages.Package) (Finding, bool) {
-	file := p.anyFile(pkg)
-	if file == "" {
-		return "", false
-	}
-	rel, ok := p.rel(filepath.Dir(file))
+	// No file is "", whose directory "." isn't under the module's.
+	rel, ok := p.rel(filepath.Dir(p.anyFile(pkg)))
 	if !ok {
 		return "", false
 	}
@@ -300,20 +297,14 @@ func (p *program) rel(path string) (string, bool) {
 // name is deadcode's name for a top-level function: "F", or "T.M" for a
 // method, the receiver's pointer and type arguments dropped.
 func name(fn *ssa.Function) string {
-	obj, ok := fn.Object().(*types.Func)
-	if !ok {
-		return fn.Name()
+	if recv := fn.Signature.Recv(); recv != nil {
+		t := types.Unalias(recv.Type())
+		if ptr, isPtr := t.(*types.Pointer); isPtr {
+			t = types.Unalias(ptr.Elem())
+		}
+		if named, isNamed := t.(*types.Named); isNamed {
+			return named.Obj().Name() + "." + fn.Name()
+		}
 	}
-	recv := obj.Signature().Recv()
-	if recv == nil {
-		return obj.Name()
-	}
-	t := recv.Type()
-	if ptr, isPtr := types.Unalias(t).(*types.Pointer); isPtr {
-		t = ptr.Elem()
-	}
-	if named, isNamed := types.Unalias(t).(*types.Named); isNamed {
-		return named.Obj().Name() + "." + obj.Name()
-	}
-	return obj.Name()
+	return fn.Name()
 }

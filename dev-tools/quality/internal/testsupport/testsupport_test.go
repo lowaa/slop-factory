@@ -73,6 +73,11 @@ func TestX(t *testing.T) {
 	libtest.Fake()
 }
 `,
+	"root.go": `package scratch
+
+// Root is for other packages' tests, in the module's root package.
+func Root() {}
+`,
 	"libtest/libtest.go": `package libtest
 
 func Fake() {}
@@ -89,11 +94,13 @@ func Helper() {}
 import (
 	"testing"
 
+	"example.com/scratch"
 	"example.com/scratch/lib"
 	"example.com/scratch/libtest"
 )
 
 func TestOther(t *testing.T) {
+	scratch.Root()
 	lib.Hook()
 	libtest.Fake()
 	_ = lib.Map(1)
@@ -141,6 +148,7 @@ func TestFindListsWhatOnlyOtherPackagesTestsReach(t *testing.T) {
 	// Not OwnOnly, XOwnOnly, or the unwired and third packages: only their
 	// own tests reach them, so they're waiting to be wired.
 	assert.Equal(t, []string{
+		"./ package",
 		"lib/lib.go Box.Get",
 		"lib/lib.go Hook",
 		"lib/lib.go Map",
@@ -149,7 +157,19 @@ func TestFindListsWhatOnlyOtherPackagesTestsReach(t *testing.T) {
 		"libtest/libtest.go Fake",
 		"onlytests/ package",
 		"other/other.go Helper",
+		"root.go Root",
 	}, got)
+}
+
+func TestFindWithNoTestsFindsNothing(t *testing.T) {
+	t.Parallel()
+	dir := testmod.Write(t, map[string]string{
+		"cmd/app/main.go": "package main\n\nfunc main() {}\n",
+		"lib/lib.go":      "package lib\n\nfunc Unwired() {}\n",
+	})
+	got, err := (&testsupport.Finder{Dir: dir, Env: append(os.Environ(), "GOWORK=off")}).Find()
+	require.NoError(t, err)
+	assert.Empty(t, got)
 }
 
 func TestFindNeedsAMain(t *testing.T) {
