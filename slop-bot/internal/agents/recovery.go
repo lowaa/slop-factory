@@ -14,8 +14,9 @@ import (
 )
 
 // recoveryLimit is how many times in a row an agent whose harness died is
-// resumed before slop-bot gives up on it: enough for a crash or two, not
-// for a harness that dies on every start.
+// resumed before slop-bot gives up on it (its machine's
+// Policy.Recoveries): enough for a crash or two, not for a harness that
+// dies on every start.
 const recoveryLimit = 3
 
 // What a resumed agent is told, by why it was resumed.
@@ -52,7 +53,6 @@ type recovery struct {
 // (state.Agents).
 type recoveryRecords interface {
 	Get(ctx context.Context, id ident.AgentID) (*state.Agent, error)
-	AddRecovery(ctx context.Context, id ident.AgentID) (int, error)
 }
 
 // ticketReader reads a ticket (the ticketing system).
@@ -71,17 +71,16 @@ func (m *Manager) newRecovery(agents *state.Agents) *recovery {
 }
 
 // recoverKind is what a recovery decided. Each but recoverNone is an event
-// the agent machine takes: End{Done}, GiveUp{Why} or Resume{Note}.
+// the agent machine takes: End{Done} or Resume{Note, Recovery}, which the
+// machine counts, and gives the agent up on past its limit.
 type recoverKind int
 
 const (
-	// recoverNone: nothing to do: the agent has ended, already runs again,
-	// or its count couldn't be kept.
+	// recoverNone: nothing to do: the agent has ended, or already runs
+	// again.
 	recoverNone recoverKind = iota
 	// recoverEnd: its ticket finished meanwhile, so it ends done.
 	recoverEnd
-	// recoverGiveUp: it died too many times in a row.
-	recoverGiveUp
 	// recoverResume: resume it, telling it its last turn was cut short.
 	recoverResume
 )
@@ -95,9 +94,9 @@ type recoverVerdict struct {
 	why, note string
 }
 
-// verdict decides the recovery of agent id, whose harness died: resumed,
-// up to recoveryLimit times in a row, then given up on. Each resume is
-// counted here, before it is tried.
+// verdict decides the recovery of agent id, whose harness died: ended, if
+// its ticket has, else resumed (the machine counts the resume, and gives
+// the agent up past its limit).
 func (v *recovery) verdict(ctx context.Context, id ident.AgentID) *recoverVerdict {
 	a, err := v.agents.Get(ctx, id)
 	if err != nil || a.EndedAt != nil {
@@ -112,14 +111,6 @@ func (v *recovery) verdict(ctx context.Context, id ident.AgentID) *recoverVerdic
 	t, err := v.tickets.Get(ctx, a.Ticket)
 	if err == nil && t.Status.Terminal() {
 		return &recoverVerdict{kind: recoverEnd, agent: a, why: endReason(t.Status)}
-	}
-	n, err := v.agents.AddRecovery(ctx, id)
-	if err != nil {
-		v.logger.Warn("agents: counting a recovery", "agent", id, "err", err)
-		return &recoverVerdict{kind: recoverNone, agent: a}
-	}
-	if n > recoveryLimit {
-		return &recoverVerdict{kind: recoverGiveUp, agent: a, why: fmt.Sprintf("its harness died %d times in a row", n)}
 	}
 	return &recoverVerdict{kind: recoverResume, agent: a, note: recoveredNote}
 }

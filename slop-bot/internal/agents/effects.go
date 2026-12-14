@@ -56,9 +56,7 @@ func (a *agent) runConv(ctx context.Context, f agentfsm.Effect, w *agentWork) bo
 	case agentfsm.Steer:
 		a.later = append(a.later, func(ctx context.Context, w *agentWork) { a.deliver(ctx, w, e.Gen, true) })
 	case agentfsm.Nudge:
-		a.later = append(a.later, func(ctx context.Context, w *agentWork) { a.nudge(ctx, w, e.Gen) })
-	case agentfsm.ResetRecoveries:
-		// The pump reset them as it read the turn's end (harnessEvent).
+		a.later = append(a.later, func(ctx context.Context, w *agentWork) { a.nudge(ctx, w, e) })
 	default:
 		return false
 	}
@@ -125,10 +123,6 @@ func (a *agent) runBooks(ctx context.Context, f agentfsm.Effect, w *agentWork) b
 	m := a.m
 	switch e := f.(type) {
 	case agentfsm.Notify:
-		if e.Notice == agentfsm.NoticeBlocked || e.Notice == agentfsm.NoticeUnblocked {
-			a.tellBlockers(ctx, e)
-			break
-		}
 		a.oweAll(ctx, w, a.owedBy(e)...)
 	case agentfsm.TellUser:
 		a.oweAll(ctx, w, a.owedBy(e)...)
@@ -149,31 +143,10 @@ func (a *agent) runBooks(ctx context.Context, f agentfsm.Effect, w *agentWork) b
 		a.kick = true
 	case agentfsm.Dequeue:
 		m.slots.dequeue(a.id)
-	case agentfsm.MarkParked:
-		a.oweAll(ctx, w, a.owedBy(e)...)
 	default:
 		return false
 	}
 	return true
-}
-
-// tellBlockers queues a blocker notice the agent's record says it hasn't
-// had, then records it: on the actor, one at a time, so a change the sync
-// offers again before the record says so is told once. A notice that
-// couldn't be queued, or recorded, is offered again by the next sync.
-func (a *agent) tellBlockers(ctx context.Context, e agentfsm.Notify) {
-	m := a.m
-	blocked := e.Notice == agentfsm.NoticeBlocked
-	rec, err := m.opts.State.Agents.Get(ctx, a.id)
-	if err != nil || rec.BlockedTold == blocked {
-		return
-	}
-	if !m.enqueueNotice(ctx, a.id, noticeText(e)) {
-		return
-	}
-	if err := m.opts.State.Agents.SetBlockedTold(ctx, a.id, blocked); err != nil {
-		m.opts.Logger.Warn("agents: recording a blocker notice", "agent", a.id, "err", err)
-	}
 }
 
 // startTimer arms the held-delivery retry, on the wait its delivery armed
@@ -237,11 +210,6 @@ func (a *agent) readSettleFacts(ctx context.Context, e agentfsm.LoadSettleFacts)
 		return f, err
 	}
 	f.Pending = len(pending) > 0
-	rec, err := m.opts.State.Agents.Get(ctx, a.id)
-	if err != nil {
-		return f, err
-	}
-	f.Nudges = rec.Nudges
 	return f, nil
 }
 
@@ -290,7 +258,7 @@ func (a *agent) delivered(s *session, out *delivery) {
 	cv := agentfsm.Conv{When: a.now(), Gen: s.gen}
 	switch out.kind {
 	case deliverySent:
-		a.post(agentfsm.Delivered{Conv: cv, Turn: out.turn})
+		a.post(agentfsm.Delivered{Conv: cv, Turn: out.turn, Nudges: out.nudges})
 		return
 	case deliveryWaiting:
 		a.post(agentfsm.DeliveryWaiting{Conv: cv})
@@ -322,9 +290,9 @@ func (a *agent) delivered(s *session, out *delivery) {
 // nudge prods an agent that stopped without saying why: counted, and the
 // nudge goes through the inbox like any message, so it waits its turn for
 // a slot rather than jumping an agent with an answer to act on.
-func (a *agent) nudge(ctx context.Context, w *agentWork, gen int) {
-	if a.oweAll(ctx, w, a.owedBy(agentfsm.Nudge{Gen: gen})...) {
-		a.deliver(ctx, w, gen, false)
+func (a *agent) nudge(ctx context.Context, w *agentWork, e agentfsm.Nudge) {
+	if a.oweAll(ctx, w, a.owedBy(e)...) {
+		a.deliver(ctx, w, e.Gen, false)
 	}
 }
 
@@ -359,23 +327,16 @@ func (a *agent) owedBy(f agentfsm.Effect) []*owed {
 		return []*owed{{what: "releasing an attach lease", do: func(ctx context.Context) error {
 			return m.handOver.releaseOwn(ctx, a.id, e.Holder)
 		}}}
-	case agentfsm.MarkParked:
-		return []*owed{{what: "recording whether an agent is parked", do: func(ctx context.Context) error {
-			return m.opts.State.Agents.SetParked(ctx, a.id, e.Parked)
-		}}}
 	case agentfsm.Nudge:
-		// Counted, then queued, each once: a count owed holds the nudge
-		// behind it.
-		return []*owed{{what: "counting a nudge", do: func(ctx context.Context) error {
-			n, err := m.opts.State.Agents.AddNudge(ctx, a.id)
-			if err == nil {
-				m.event(ctx, EventNudged, a.id, a.ticket, &api.NudgedPayload{Nudge: n})
-			}
-			return err
-		}}, {what: "nudging", do: func(ctx context.Context) error {
+		// The machine counted it. Logged once queued, so a nudge retried
+		// is logged once.
+		return []*owed{{what: "nudging", do: func(ctx context.Context) error {
 			_, err := m.opts.State.Messages.Enqueue(ctx, &state.NewMessage{
 				From: state.UserParty, To: state.AgentParty(a.id), Kind: state.KindNudge, Body: nudgeText,
 			})
+			if err == nil {
+				m.event(ctx, EventNudged, a.id, a.ticket, &api.NudgedPayload{Nudge: e.Count})
+			}
 			return err
 		}, then: a.tellNow}}
 	}

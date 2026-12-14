@@ -23,10 +23,28 @@ type (
 // Persisted is what state.db keeps of the machine, in one row: the Activity
 // leaf, and the context that must agree with it across a restart.
 type Persisted struct {
-	State     state.AgentState
-	Decl      Declared
-	Summary   string
-	HoldsSlot bool
+	State       state.AgentState
+	Decl        Declared
+	Summary     string
+	HoldsSlot   bool
+	Nudges      int
+	Recoveries  int
+	BlockedTold bool
+	ParkedAt    time.Time
+}
+
+// PersistedOf is what c persists with leaf st.
+func PersistedOf(st state.AgentState, c *Ctx) Persisted {
+	return Persisted{
+		State: st, Decl: c.Decl, Summary: c.Summary, HoldsSlot: c.HoldsSlot,
+		Nudges: c.Nudges, Recoveries: c.Recoveries, BlockedTold: c.BlockedTold, ParkedAt: c.ParkedAt,
+	}
+}
+
+// Restore sets in c what p persists of it: a restored machine's context.
+func (p *Persisted) Restore(c *Ctx) {
+	c.Decl, c.Summary, c.HoldsSlot = p.Decl, p.Summary, p.HoldsSlot
+	c.Nudges, c.Recoveries, c.BlockedTold, c.ParkedAt = p.Nudges, p.Recoveries, p.BlockedTold, p.ParkedAt
 }
 
 // Move is a committed microstep as state.db records it.
@@ -60,7 +78,7 @@ func MoveOf(def *Definition, c *Commit) (mv *Move, ok bool) {
 	a := c.After
 	mv = &Move{
 		Agent: a.ID, Ticket: a.Ticket,
-		Persisted: Persisted{State: st, Decl: a.Decl, Summary: a.Summary, HoldsSlot: a.HoldsSlot},
+		Persisted: PersistedOf(st, a),
 	}
 	if was, _ := def.LeafIn(c.From, Activity); was == leaf {
 		return mv, true

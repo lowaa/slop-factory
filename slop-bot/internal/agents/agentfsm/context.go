@@ -49,6 +49,9 @@ type Policy struct {
 	// Nudges is how many times an agent that stops without saying why is
 	// nudged before it is stalled.
 	Nudges int
+	// Recoveries is how many times in a row an agent whose harness died is
+	// resumed before slop-bot gives up on it.
+	Recoveries int
 	// HeldRetry is how long a delivery a person in the session held waits
 	// before it is tried again.
 	HeldRetry time.Duration
@@ -78,6 +81,20 @@ type agentCtx struct {
 	// HoldsSlot carries a slot from a hand-back into the next delivery,
 	// so new work can't take it in between. Persisted.
 	HoldsSlot bool
+	// Nudges counts the nudges in a row: the agent stopped without saying
+	// why. A delivery of anything but nudges ends the run. Persisted.
+	Nudges int
+	// Recoveries counts the resumes after the harness died since the agent
+	// last completed a turn. Persisted, so a crash loop is bounded across
+	// daemon restarts too.
+	Recoveries int
+	// BlockedTold is what the agent was last told about its ticket's
+	// blockers, so a change offered again (the feed's redelivery, a
+	// reconcile) is told once. Persisted.
+	BlockedTold bool
+	// ParkedAt is when a park chose to stop the agent, zero while it isn't
+	// parked. Persisted, so a restart leaves it stopped.
+	ParkedAt time.Time
 	// PersonIn is a person found in the TUI session by a park: it isn't
 	// parked again until its next turn.
 	PersonIn bool

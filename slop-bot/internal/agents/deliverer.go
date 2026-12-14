@@ -20,12 +20,10 @@ import (
 // reports what came of a delivery and moves none of the agent's states:
 // those moves, the held-delivery retry and the user's notice are its
 // caller's to act on. Its writes are the delivery's own: the messages'
-// marks, the event, and the end of the agent's run of nudges, which only
-// the delivery knows to end: it alone sees whether what went was more
-// than nudges.
+// marks and the event. It says whether what went was nudges alone, which
+// the machine needs to end the agent's run of nudges.
 type deliverer struct {
 	messages deliveryStore
-	nudges   nudgeResetter
 	slots    turnSlots
 	event    func(ctx context.Context, typ string, agent ident.AgentID, ticket ident.TicketID, payload any)
 	// storeWrite bounds a write that has no caller's context (pointer's).
@@ -44,21 +42,15 @@ type deliveryStore interface {
 	Requeue(ctx context.Context, ids []int64) error
 }
 
-// nudgeResetter resets an agent's run of nudges (state.Agents): a delivery
-// of anything but a nudge ends it.
-type nudgeResetter interface {
-	ResetNudges(ctx context.Context, id ident.AgentID) error
-}
-
 // turnSlots is the slot a delivery as a new turn takes (slotScheduler).
 type turnSlots interface {
 	takeSlot(a *agent) (took, carried bool)
 	dequeue(id ident.AgentID)
 }
 
-func (m *Manager) newDeliverer(messages *state.Messages, agents *state.Agents) *deliverer {
+func (m *Manager) newDeliverer(messages *state.Messages) *deliverer {
 	return &deliverer{
-		messages: messages, nudges: agents, slots: m.slots, event: m.event, storeWrite: m.storeWrite,
+		messages: messages, slots: m.slots, event: m.event, storeWrite: m.storeWrite,
 		cli: m.opts.CLI, logger: m.opts.Logger,
 	}
 }
@@ -90,6 +82,9 @@ type delivery struct {
 	// which the agent machine counts the turn as begun. Today's caller
 	// knows which it asked for.
 	turn bool
+	// nudges is a delivery of nudges alone: it doesn't end the agent's run
+	// of them (Delivered{Nudges}).
+	nudges bool
 	// unsubmitted is a held pointer typed under the person, which they can
 	// see: it isn't tried again.
 	unsubmitted bool
@@ -148,17 +143,14 @@ func (d *deliverer) kickOff(ctx context.Context, r *agent, s *session, body stri
 	return out
 }
 
-// sent is send's outcome. A delivery that went ends the agent's run of
-// nudges, unless it was only nudges, and is recorded.
+// sent is send's outcome. A delivery that went is recorded, and says
+// whether it was nudges alone.
 func (d *deliverer) sent(ctx context.Context, r *agent, s *session, msgs []state.Message, path state.DeliveryPath) *delivery {
 	out := sendOutcome(d.send(ctx, s, msgs, path))
 	if out.kind != deliverySent {
 		return out
 	}
-	out.turn = path == state.DeliveryTurn
-	if !onlyNudges(msgs) {
-		_ = d.nudges.ResetNudges(ctx, r.id)
-	}
+	out.turn, out.nudges = path == state.DeliveryTurn, onlyNudges(msgs)
 	d.event(ctx, EventDelivered, r.id, r.ticket, &api.DeliveredPayload{Count: len(msgs), Path: string(path)})
 	return out
 }

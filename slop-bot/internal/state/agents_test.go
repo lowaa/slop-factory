@@ -347,11 +347,8 @@ func TestAnEndedAgentIsFrozenAndNoLongerLive(t *testing.T) {
 			assert.ErrorIs(t, err, state.ErrEnded)
 			assert.ErrorIs(t, f.Agents.SetProgressNote(ctx, "a1", "x"), state.ErrEnded)
 			assert.ErrorIs(t, f.Agents.SetConversation(ctx, "a1", "x", "/ws"), state.ErrEnded)
-			assert.ErrorIs(t, f.Agents.ResetNudges(ctx, "a1"), state.ErrEnded)
-			_, err = f.Agents.AddNudge(ctx, "a1")
-			assert.ErrorIs(t, err, state.ErrEnded)
-			_, err = f.Agents.AddRecovery(ctx, "a1")
-			assert.ErrorIs(t, err, state.ErrEnded)
+			_, err = f.Agents.SetState(ctx, &state.Transition{Agent: "a1", To: end, Run: &state.Run{Nudges: 1}})
+			assert.ErrorIs(t, err, state.ErrEnded, "an ended agent's run is written no more")
 			assert.ErrorIs(t, f.Agents.AddWorktree(ctx, "a1", &state.Worktree{Repo: "r", Path: "/r"}), state.ErrEnded)
 
 			_, err = f.Agents.AgentForTokenHash(ctx, control.HashToken("token-a1"))
@@ -423,48 +420,13 @@ func TestAgentFieldUpdates(t *testing.T) {
 
 	require.NoError(t, f.Agents.SetConversation(ctx, "a1", "conv-1", "/agents/a1"))
 	require.NoError(t, f.Agents.SetProgressNote(ctx, "a1", "running the e2e suite"))
-	for want := 1; want <= 3; want++ {
-		n, err := f.Agents.AddNudge(ctx, "a1")
-		require.NoError(t, err)
-		assert.Equal(t, want, n)
-	}
 	got, err := f.Agents.Get(ctx, "a1")
 	require.NoError(t, err)
 	assert.Equal(t, "conv-1", got.ConversationID)
 	assert.Equal(t, "/agents/a1", got.ConversationDir)
 	assert.Equal(t, "running the e2e suite", got.ProgressNote)
-	assert.Equal(t, 3, got.Nudges)
-
-	require.NoError(t, f.Agents.ResetNudges(ctx, "a1"))
-	require.NoError(t, f.Agents.SetDeclared(ctx, "a1", "done", "finished by hand"))
-	got, err = f.Agents.Get(ctx, "a1")
-	require.NoError(t, err)
-	assert.Equal(t, 0, got.Nudges)
-	assert.Equal(t, "done", got.Declared)
-	assert.Equal(t, "finished by hand", got.DeclaredSummary)
-
-	require.NoError(t, f.Agents.SetBlockedTold(ctx, "a1", true))
-	for want := 1; want <= 2; want++ {
-		n, err := f.Agents.AddRecovery(ctx, "a1")
-		require.NoError(t, err)
-		assert.Equal(t, want, n)
-	}
-	got, err = f.Agents.Get(ctx, "a1")
-	require.NoError(t, err)
-	assert.True(t, got.BlockedTold)
-	assert.Equal(t, 2, got.Recoveries)
-	require.NoError(t, f.Agents.SetBlockedTold(ctx, "a1", false))
-	require.NoError(t, f.Agents.ResetRecoveries(ctx, "a1"))
-	got, err = f.Agents.Get(ctx, "a1")
-	require.NoError(t, err)
-	assert.False(t, got.BlockedTold)
-	assert.Equal(t, 0, got.Recoveries)
 
 	assert.ErrorIs(t, f.Agents.SetProgressNote(ctx, "nope", "x"), state.ErrNotFound)
-	_, err = f.Agents.AddRecovery(ctx, "nope")
-	assert.ErrorIs(t, err, state.ErrNotFound)
-	_, err = f.Agents.AddNudge(ctx, "nope")
-	assert.ErrorIs(t, err, state.ErrNotFound)
 	_, err = f.Agents.Get(ctx, "nope")
 	assert.ErrorIs(t, err, state.ErrNotFound)
 }

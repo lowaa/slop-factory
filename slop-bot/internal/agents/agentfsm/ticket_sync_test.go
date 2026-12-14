@@ -12,9 +12,9 @@ import (
 // The ticket changes the owner offers (BlockersChanged, ReposAdded), as
 // the feed and reconciles offer them, more than once, in every Activity
 // leaf, Lifecycle leaf and conversation (none, running, being resumed). A
-// blocker change is asked to be told wherever the agent still lives (the
-// owner tells it once, by its record: TestABlockerNoticeIsToldOnceByItsRecord),
-// and nowhere else. A worktree sync goes out once however often it is
+// blocker change is told once wherever the agent still lives, by what its
+// context says it was last told, and nowhere else; a change back is told
+// again. A worktree sync goes out once however often it is
 // offered, and is marked under way only by the step that sent it. One the
 // machine drops leaves nothing marked, for the owner to offer again.
 func TestATicketChangeIsToldOnceWhereverItLands(t *testing.T) {
@@ -43,9 +43,12 @@ func TestATicketChangeIsToldOnceWhereverItLands(t *testing.T) {
 					}
 					want := 0
 					if live || dead {
-						want = 3
+						want = 1
 					}
-					assert.Len(t, notices, want, "asked for wherever it lands, else not at all")
+					assert.Len(t, notices, want, "told once wherever it lands, else not at all")
+					unblocked := effectsOf[Notify](fireAll(t, r, BlockersChanged{When: now(), Notice: "unblocked"}))
+					assert.Len(t, unblocked, want, "a change back is told")
+					assert.Equal(t, false, r.m.Context().BlockedTold)
 
 					var syncs []SyncWorktrees
 					for range 3 {

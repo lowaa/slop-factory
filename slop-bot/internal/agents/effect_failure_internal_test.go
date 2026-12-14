@@ -75,14 +75,14 @@ const (
 // must say.
 var effectClasses = map[string]effectClass{
 	"StartTimer": noIO, "StopTimer": noIO, "PumpConv": noIO, "KickScheduler": noIO, "QueueForSlot": noIO,
-	"Dequeue": noIO, "ResetRecoveries": noIO, "Recover": noIO, "Reply": noIO, "Defer": noIO, "Cleanup": noIO,
+	"Dequeue": noIO, "Recover": noIO, "Reply": noIO, "Defer": noIO, "Cleanup": noIO,
 	// A failed interrupt leaves the turn running: the message it was for
 	// is pending still, and the turn's end delivers it.
 	"Interrupt":       ownEvent,
 	"LoadSettleFacts": ownEvent, "Deliver": ownEvent, "Steer": ownEvent, "StopConv": ownEvent, "Shutdown": ownEvent,
 	"SyncWorktrees": ownEvent, "HandOver": ownEvent, "ResumeConv": ownEvent, "Finish": ownEvent,
 	"Notify": owedWrite, "TellUser": owedWrite, "Record": owedWrite, "Requeue": owedWrite,
-	"RevokeMerge": owedWrite, "ReleaseLease": owedWrite, "MarkParked": owedWrite, "Nudge": owedWrite,
+	"RevokeMerge": owedWrite, "ReleaseLease": owedWrite, "Nudge": owedWrite,
 }
 
 // machineEffects are the names of agentfsm's effects, read from its source.
@@ -180,13 +180,9 @@ func TestEveryEffectsFailureReachesTheMachine(t *testing.T) {
 			trigger: "BEFORE UPDATE OF lease_holder ON agents",
 			landed:  func(t *testing.T, a *agent) bool { return a.record(t).Lease == nil },
 		},
-		"MarkParked": {
-			effect: agentfsm.MarkParked{Parked: true}, trigger: "BEFORE UPDATE OF parked_at ON agent_runs",
-			landed: func(t *testing.T, a *agent) bool { return a.record(t).ParkedAt != nil },
-		},
 		"Nudge": {
-			effect: agentfsm.Nudge{}, trigger: "BEFORE UPDATE OF nudges ON agent_runs",
-			landed: func(t *testing.T, a *agent) bool { return a.record(t).Nudges == 1 && a.pendingText(t, nudgeText) },
+			effect: agentfsm.Nudge{Count: 1}, trigger: "BEFORE INSERT ON messages",
+			landed: func(t *testing.T, a *agent) bool { return a.pendingText(t, nudgeText) },
 			tells:  true,
 		},
 	}

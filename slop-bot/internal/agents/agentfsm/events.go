@@ -320,9 +320,7 @@ type SettleFacts struct {
 	Discussion bool
 	Blockers   bool
 	Pending    bool
-	// Nudges is how many times the agent has been nudged in a row.
-	Nudges  int
-	Outcome harness.TurnOutcome
+	Outcome    harness.TurnOutcome
 	Text    string
 }
 
@@ -334,6 +332,8 @@ type SettleFacts struct {
 type Delivered struct {
 	Conv
 	Turn bool
+	// Nudges is a delivery of nudges alone: it doesn't end their run.
+	Nudges bool
 }
 
 // DeliveryWaiting is a delivery that found no free slot: the agent is
@@ -397,6 +397,9 @@ type WorktreesSynced struct {
 type Resume struct {
 	When
 	Note string
+	// Recovery is a resume after the harness died: it is counted, and past
+	// Policy.Recoveries in a row slop-bot gives up on the agent instead.
+	Recovery bool
 }
 
 // Resumed is a conversation started by ResumeConv. Adopted is a session

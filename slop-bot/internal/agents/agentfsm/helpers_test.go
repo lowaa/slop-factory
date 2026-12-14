@@ -19,7 +19,7 @@ var t0 = time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
 func now() When { return When{At: t0} }
 
 // testPolicy is the configuration's defaults.
-var testPolicy = Policy{Nudges: 3, HeldRetry: 2 * time.Second, ParkGrace: 10 * time.Second}
+var testPolicy = Policy{Nudges: 3, Recoveries: 3, HeldRetry: 2 * time.Second, ParkGrace: 10 * time.Second}
 
 func newCtx() *agentCtx {
 	return &agentCtx{ID: "a-1", Ticket: "T-1", Policy: testPolicy,
@@ -111,7 +111,7 @@ func (r *harnessRun) fire(ev Event) []Effect {
 			f = Deliver{}
 		case Nudge:
 			require.Equal(r.t, r.gen(GenConv), e.Gen, "a nudge for the running conversation")
-			f = Nudge{}
+			f = Nudge{Count: e.Count}
 		case Steer:
 			require.Equal(r.t, r.gen(GenConv), e.Gen, "a steer into the running conversation")
 			f = Steer{}

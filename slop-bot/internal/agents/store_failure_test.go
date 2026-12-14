@@ -95,28 +95,24 @@ func TestAMidTurnMessageWaitsForTheTurnsEndWhenTheDriverCantSteer(t *testing.T) 
 	assert.Contains(t, got.Text, "main is red")
 }
 
-// A nudge that can't be counted is warned of and not sent: an uncounted
-// nudge would never stall the agent.
-func TestANudgeThatCantBeCountedIsWarnedOfAndNotSent(t *testing.T) {
+// A nudge whose count can't be written still goes: the machine counts it,
+// and its record is written again once state.db takes it.
+func TestANudgeWhoseCountCantBeWrittenGoesAndIsWrittenLater(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "")
 	s, tk, _ := f.startedAgent("t", nil)
 	f.failOn("BEFORE UPDATE OF nudges ON agent_runs")
 
 	f.turn(s, nil)
-	f.await(agents.EventState, toState(state.StateIdle))
-	// The agent takes this after its turn's end, and the nudge with it.
-	a := f.agentFor(tk.ID)
-	f.tell(a.ID, "carry on")
-	assert.Contains(t, f.user(s).Text, "carry on")
+	nudged := f.await(agents.EventNudged, nil)
+	assert.Contains(t, string(nudged.Payload), `"nudge":1`)
+	assert.Contains(t, f.logs.String(), "recording a state")
+	assert.Zero(t, f.agentFor(tk.ID).Nudges, "not written yet")
 
-	evs, err := f.state.Events.ReadAfter(f.ctx(), 0, 1000)
-	require.NoError(t, err)
-	for i := range evs {
-		assert.NotEqual(t, agents.EventNudged, string(evs[i].Type), "no nudge went")
-	}
-	assert.Contains(t, f.logs.String(), "counting a nudge")
-	assert.Zero(t, f.agentFor(tk.ID).Nudges)
+	f.dropFailure()
+	f.clock.Advance(agentstore.DefaultBackoff.First)
+	f.await(agents.EventState, toState(state.StateIdle))
+	assert.Equal(t, 1, f.agentFor(tk.ID).Nudges)
 }
 
 // A state that can't be recorded is warned of, and the agent's life goes
@@ -157,7 +153,9 @@ func (f *fixture) refinings(id ident.AgentID) int {
 	return n
 }
 
-func TestABlockerNoticeThatCantBeRecordedIsWarnedOf(t *testing.T) {
+// A blocker notice whose record can't be written is told once all the same:
+// the machine knows it told it, whatever state.db has yet.
+func TestABlockerNoticeWhoseRecordCantBeWrittenIsToldOnce(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "")
 	blocker := f.unassigned("blocker")
@@ -165,15 +163,13 @@ func TestABlockerNoticeThatCantBeRecordedIsWarnedOf(t *testing.T) {
 	f.failOn("BEFORE UPDATE OF blocked_told ON agent_runs")
 	_, err := f.tickets.AddBlocker(context.Background(), ident.UserPrincipal(), tk.ID, blocker.ID)
 	require.NoError(t, err)
-	assert.Contains(t, f.user(s).Text, "now blocked", "the notice goes first")
+	assert.Contains(t, f.user(s).Text, "now blocked")
 
-	// The scheduler's own pass may have got there first; either way the
-	// record can't be written.
-	require.NoError(t, f.mgr.Sync(f.ctx(), tk.ID), "a write after the reads is warned of, not retried")
+	require.NoError(t, f.mgr.Sync(f.ctx(), tk.ID), "offered again")
 
-	assert.Contains(t, f.logs.String(), "recording a blocker notice")
-	assert.False(t, f.agentFor(tk.ID).BlockedTold)
-	_ = agent
+	assert.Equal(t, 1, f.systemMessages(agent.Agent, "now blocked"), "told once")
+	assert.Contains(t, f.logs.String(), "recording a state")
+	assert.False(t, f.agentFor(tk.ID).BlockedTold, "not written yet")
 }
 
 func TestAConversationIdThatCantBeRecordedDoesntStopTheAgent(t *testing.T) {
@@ -310,7 +306,9 @@ func TestAnAgentGivenUpOnAnInProgressTicketTellsTheUser(t *testing.T) {
 	assert.Equal(t, tickets.StatusInProgress, f.ticket(tk.ID).Status, "left under way, not parked")
 }
 
-func TestARecoveryThatCantBeCountedIsWarnedOfAndNotTried(t *testing.T) {
+// A recovery whose count can't be written is tried all the same: the
+// machine counts it, and bounds the crash loop, whatever state.db has yet.
+func TestARecoveryWhoseCountCantBeWrittenIsTried(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "")
 	tk := f.noAgentTicket()
@@ -319,17 +317,9 @@ func TestARecoveryThatCantBeCountedIsWarnedOfAndNotTried(t *testing.T) {
 
 	f.mgr.Recover(f.ctx(), a.ID)
 
-	assert.Contains(t, f.logs.String(), "counting a recovery")
-	assert.Contains(t, f.logs.String(), string(a.ID))
-	got, err := f.state.Agents.Get(f.ctx(), a.ID)
-	require.NoError(t, err)
-	assert.Nil(t, got.EndedAt, "left as it was, not given up on")
-	assert.Equal(t, state.StateIdle, got.State)
-	evs, err := f.state.Events.ReadAfter(f.ctx(), 0, 1000)
-	require.NoError(t, err)
-	for i := range evs {
-		assert.NotEqual(t, agents.EventResumed, string(evs[i].Type), "no resume was tried")
-	}
+	f.await(agents.EventResumed, nil)
+	assert.Contains(t, f.logs.String(), "recording a state")
+	assert.Zero(t, f.agentFor(tk.ID).Recoveries, "not written yet")
 }
 
 // A harness that dies while a start for its ticket is in flight is recovered

@@ -225,7 +225,7 @@ func (m *Manager) wire() {
 		agents, messages = st.Agents, st.Messages
 	}
 	m.handOver = m.newHandOver(agents)
-	m.deliver = m.newDeliverer(messages, agents)
+	m.deliver = m.newDeliverer(messages)
 	m.recovery = m.newRecovery(agents)
 	m.sweep = m.newSweeper(agents, messages)
 	m.verbs = m.newAgentVerbs(agents, messages)

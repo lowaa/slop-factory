@@ -81,7 +81,7 @@ func genEvents(c *agentCtx) []Event {
 	}
 	if c.armed(GenSettle) {
 		for _, f := range []SettleFacts{
-			{}, {OpenAsks: true}, {Discussion: true}, {Blockers: true}, {Pending: true}, {Nudges: 9},
+			{}, {OpenAsks: true}, {Discussion: true}, {Blockers: true}, {Pending: true},
 			{Outcome: harness.TurnInterrupted}, {Outcome: harness.TurnFailed, Text: "bad"},
 		} {
 			f.When, f.Gen = w, genOf(c, GenSettle)

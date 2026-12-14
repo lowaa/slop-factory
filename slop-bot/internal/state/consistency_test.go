@@ -210,7 +210,7 @@ func TestTheSchemaRefusesAnInconsistentAgent(t *testing.T) {
 			f.createAgent(t, "parked", "1")
 			f.createAgent(t, "done", "2")
 			f.setState(t, "done", state.StateDone)
-			require.NoError(t, f.Agents.SetParked(context.Background(), "parked", true))
+			f.park(t, "parked")
 			assert.ErrorContains(t, f.exec(t, tc.update), tc.want)
 		})
 	}
@@ -252,7 +252,7 @@ func TestEndingAParkedAgentUnparksIt(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	f.createAgent(t, "a1", "1")
-	require.NoError(t, f.Agents.SetParked(ctx, "a1", true))
+	f.park(t, "a1")
 	f.setState(t, "a1", state.StateDone)
 	a, err := f.Agents.Get(ctx, "a1")
 	require.NoError(t, err)

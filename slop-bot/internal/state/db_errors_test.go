@@ -91,22 +91,6 @@ func TestCreateReportsAFailedStateHistoryInsert(t *testing.T) {
 	assert.Zero(t, f.count(t, "agents"))
 }
 
-func TestAddRecoveryReportsAFailedUpdate(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t)
-	ctx := context.Background()
-	f.createAgent(t, "a1", "1")
-	err := sqlitextest.Exec(t, f.db, `CREATE TRIGGER no_agent_updates BEFORE UPDATE ON agent_runs
-		BEGIN SELECT RAISE(ABORT, 'agent updates refused'); END`)
-	require.NoError(t, err)
-
-	n, err := f.Agents.AddRecovery(ctx, "a1")
-	require.Error(t, err)
-	assert.Zero(t, n)
-	assert.ErrorContains(t, err, "state: counting a recovery of agent a1")
-	assert.ErrorContains(t, err, "agent updates refused")
-}
-
 // Reads that fail against a table the database can't serve are
 // reported with their operation.
 func TestStoreCallsReportAFailedStatementWithTheirOperation(t *testing.T) {

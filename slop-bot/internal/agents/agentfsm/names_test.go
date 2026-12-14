@@ -41,8 +41,9 @@ func TestOnlyACompletedTurnResetsRecoveries(t *testing.T) {
 		harness.TurnCompleted: true, harness.TurnFailed: false, harness.TurnInterrupted: false,
 	} {
 		r := working(t)
-		effects := r.fire(TurnEnded{Conv: r.conv(), Outcome: outcome})
-		assert.Equal(t, want, has[ResetRecoveries](effects), "%s", outcome)
+		r.m.Context().Recoveries = 2
+		r.fire(TurnEnded{Conv: r.conv(), Outcome: outcome})
+		assert.Equal(t, want, r.m.Context().Recoveries == 0, "%s", outcome)
 	}
 }
 

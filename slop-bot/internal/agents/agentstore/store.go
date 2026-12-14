@@ -199,12 +199,11 @@ func refusedForGood(err error) bool {
 // rewrite to write, and a step that leaves the state as state.db has it
 // (a move back, or the context alone) logs none.
 func (s *Store) write(ctx context.Context, mv *agentfsm.Move) error {
-	decl := string(mv.Decl)
 	// A struct of strings always marshals.
 	payload, _ := json.Marshal(&api.StatePayload{From: string(s.written.State), To: string(mv.State), Reason: mv.Reason})
 	t := &state.Transition{
 		Agent: mv.Agent, To: mv.State, Reason: mv.Reason, GivenUp: mv.GivenUp,
-		Declared: &decl, DeclaredSummary: &mv.Summary, HoldsSlot: &mv.HoldsSlot,
+		Run:   runOf(&mv.Persisted),
 		Event: &state.NewEvent{Type: state.EventType(api.EventState), Agent: mv.Agent, Ticket: mv.Ticket, Payload: payload},
 	}
 	ctx, cancel := clock.WithDeadline(ctx, s.opts.Clock, s.opts.Clock.Now().Add(s.opts.WriteTimeout))
@@ -238,4 +237,17 @@ func (s *Store) rewrite(ctx context.Context, w *work) {
 	if s.dirty == nil && s.opts.OnClean != nil {
 		s.opts.OnClean()
 	}
+}
+
+// runOf is what state.db keeps of p beside its state.
+func runOf(p *agentfsm.Persisted) *state.Run {
+	r := &state.Run{
+		Nudges: p.Nudges, Recoveries: p.Recoveries, BlockedTold: p.BlockedTold,
+		Declared: string(p.Decl), DeclaredSummary: p.Summary, HoldsSlot: p.HoldsSlot,
+	}
+	if !p.ParkedAt.IsZero() {
+		at := p.ParkedAt
+		r.ParkedAt = &at
+	}
+	return r
 }

@@ -86,22 +86,13 @@ func (a *agent) handle(ctx context.Context, e agentfsm.Event) {
 
 // harnessEvent is ev as the machine's event, after what is recorded of it
 // before the machine sees it: a limit, so whoever sees the event finds it in
-// effect; a completed turn's reset of the recovery count, which shows the
-// harness works again after a recovery (a failed one doesn't: a resume that
-// can't find its session reports one, as Claude Code does, just before it
-// exits, and counting that as working would resume the agent for ever);
-// and the conversation's own events in the log, so `slop-bot watch` shows
+// effect; and the conversation's own events in the log, so `slop-bot watch` shows
 // a turn ending before the state it leads to. Ready and Exited aren't the
 // conversation: the states say them.
 func (a *agent) harnessEvent(ctx context.Context, gen int, ev *harness.Event) agentfsm.Event {
 	m := a.m
 	if ev.Kind == harness.LimitReport && ev.Limit != nil {
 		m.reportLimit(ctx, a.harness, ev.Limit)
-	}
-	if _, current := a.currentSession(gen); current && ev.Kind == harness.TurnEnded && ev.Outcome == harness.TurnCompleted {
-		if err := m.opts.State.Agents.ResetRecoveries(ctx, a.id); err != nil {
-			m.opts.Logger.Debug("agents: resetting recoveries", "agent", a.id, "err", err)
-		}
 	}
 	if ev.Kind != harness.Ready && ev.Kind != harness.Exited {
 		m.event(ctx, string(api.HarnessEvent(string(ev.Kind))), a.id, a.ticket, eventPayload(ev))

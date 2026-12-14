@@ -111,6 +111,15 @@ func (c TimeCodec) DecodePtr(n *int64) *time.Time {
 	return &t
 }
 
+// EncodePtr is Encode for a nullable column: nil is NULL.
+func (c TimeCodec) EncodePtr(t *time.Time) *int64 {
+	if t == nil {
+		return nil
+	}
+	n := c.Encode(*t)
+	return &n
+}
+
 // Round is t at the precision it is stored at, so what a write returns
 // equals what a later read returns.
 func (c TimeCodec) Round(t time.Time) time.Time { return c.Decode(c.Encode(t)) }

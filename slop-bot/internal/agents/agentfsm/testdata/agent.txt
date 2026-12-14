@@ -4,6 +4,7 @@ Agent (parallel)
     not resumed: on ResumeFailed -> Released [resume current, not stopping] do give up
     not resumed: stopping: on ResumeFailed (internal) [resume current, stopping] do drop the conversation
     on ResumeFailed (ignore) [else]
+    delivered: on Delivered (internal) do count the delivery
     on Ready (ignore)
     on TurnStarted (ignore)
     on Progress (ignore)
@@ -60,7 +61,8 @@ Agent (parallel)
       on HandOverReady (ignore) [else]
       attach abandoned: on HandOverFailed -> Attached [hand-over current, not stopping] do hand back
       on HandOverFailed (ignore) [else]
-      resuming: on Resume (internal) [no conversation, nothing under way] do resume the conversation
+      died too often: on Resume (internal) [resumable, died too often] do give up
+      resuming: on Resume (internal) [resumable, within its recoveries] do resume the conversation
       resume dropped: on Resume (internal) [else] do drop the recovery
       resumed while stopping: on Resumed (internal) [resume current, stopping] do let go
       resumed: on Resumed (internal) [resume current, not stopping] do resumed
@@ -118,7 +120,8 @@ Agent (parallel)
         not resumed: stopping: on ResumeFailed (internal) [resume current, stopping] do answer the hand-back
         on ResumeFailed (ignore) [else]
     Dead (composite) initial Exited
-      resuming: on Resume (internal) [no conversation, nothing under way] do resume the conversation
+      died too often: on Resume (internal) [resumable, died too often] do give up
+      resuming: on Resume (internal) [resumable, within its recoveries] do resume the conversation
       resume dropped: on Resume (internal) [else] do drop the recovery
       resumed: on Resumed -> Idle [resume current, not stopping] do resumed
       resumed while stopping: on Resumed (internal) [resume current, stopping] do let go
@@ -184,7 +187,7 @@ Agent (parallel)
         wake: on ReposAdded (internal) do queue for a slot
         unparking: on SlotServed (internal) [parked, live, no conversation] do resume the conversation
         on SlotServed (ignore) [else]
-        unparked: on Resumed -> LifeLive [resume current]
+        unparked: on Resumed -> LifeLive [resume current] do unparked
         not unparked: on ResumeFailed -> Ending [resume current, not stopping]
         on ResumeFailed (ignore) [else]
         given up: on GiveUp -> Ending
