@@ -20,6 +20,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths/pathstest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/tickets/backends"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
@@ -125,6 +126,21 @@ func TestStoppingRemovesTheSocketAndReleasesTheLock(t *testing.T) {
 	_, err := os.Stat(p.Socket())
 	assert.ErrorIs(t, err, os.ErrNotExist)
 	// A new daemon can start: the lock was released.
+	run(t, newDaemon(t, p), p)
+}
+
+// A ticketing system that won't open stops the daemon at start, with what
+// it had opened closed.
+func TestADaemonWhoseTicketingWontOpenReleasesItsLocks(t *testing.T) {
+	t.Parallel()
+	p := testPaths(t)
+	cfg, err := config.Parse(nil, p.Config.Path, t.TempDir())
+	require.NoError(t, err)
+	cfg.Ticketing.System = "jira"
+	d, err := New(&Options{Config: cfg, Paths: p, Logger: slog.New(slog.DiscardHandler), Clock: clock.Real{}})
+	require.NoError(t, err)
+	require.ErrorIs(t, d.Run(context.Background()), backends.ErrUnavailable)
+	// Its locks went with it: a daemon starts on the same paths.
 	run(t, newDaemon(t, p), p)
 }
 

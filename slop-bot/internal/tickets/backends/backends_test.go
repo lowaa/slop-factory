@@ -2,6 +2,8 @@ package backends
 
 import (
 	"log/slog"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -36,4 +38,25 @@ func TestOpenLocal(t *testing.T) {
 	assert.NotNil(t, b.Pruner, "its feed's log is on this machine")
 	_, isLocal := b.System.(*local.System)
 	assert.True(t, isLocal)
+}
+
+// The config refuses a system it doesn't know; one named there and not
+// here is still refused, not opened as something else.
+func TestOpenRefusesASystemItHasNoOpenerFor(t *testing.T) {
+	t.Parallel()
+	o := testOptions(t, "")
+	o.Config.Ticketing.System = "jira"
+	_, err := Open(t.Context(), o)
+	require.ErrorIs(t, err, ErrUnavailable)
+	assert.ErrorContains(t, err, `ticketing.system "jira": not available in this build`)
+}
+
+func TestOpenLocalFailsWhenItsStoreWont(t *testing.T) {
+	t.Parallel()
+	o := testOptions(t, "")
+	notADir := filepath.Join(t.TempDir(), "file")
+	require.NoError(t, os.WriteFile(notADir, nil, 0o600))
+	o.Paths = &paths.Paths{Data: paths.Dir{Path: notADir}}
+	_, err := Open(t.Context(), o)
+	require.Error(t, err)
 }
