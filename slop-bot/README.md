@@ -65,12 +65,16 @@ them and `slop-bot worktrees clean <ticket>` removes them.
 
 `slop-bot upgrade-build` builds the latest `main` from source (it needs Go),
 replaces the binary the service runs, keeping the old one as
-`<binary>.prev`, and restarts the service. It refuses while an agent is in
-a turn unless you pass `--now`; restarted agents are resumed. `--ref`
-builds a branch, tag or commit, `--no-restart` leaves the restart to you
-(`slop-bot service restart`), and `--dry-run` says what it would do. To roll
-back: `mv -f <binary>.prev <binary> && slop-bot service restart`. See
-[CLI](docs/cli.md#setup-and-health).
+`<binary>.prev` and a copy of each database as `<db>.prev`, and restarts the
+service. It refuses while an agent is in a turn unless you pass `--now`;
+restarted agents are resumed. `--ref` builds a branch, tag or commit,
+`--no-restart` leaves the restart to you (`slop-bot service restart`), and
+`--dry-run` says what it would do. It prints the command that rolls back:
+it stops the service, puts back the old binary and the databases' copies
+(the new build may have migrated them past what the old one opens), and
+starts the service again. Anything written to the databases since the
+upgrade, tickets and comments included, isn't carried back: it is kept
+beside them as `<db>.rolled-back`. See [CLI](docs/cli.md#setup-and-health).
 
 ## Documentation
 

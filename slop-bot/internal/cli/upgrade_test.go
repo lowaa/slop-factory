@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -19,8 +20,9 @@ import (
 )
 
 const (
-	isActive    = "systemctl --user is-active slop-bot.service"
-	restartUnit = "systemctl --user restart slop-bot.service"
+	isActive  = "systemctl --user is-active slop-bot.service"
+	stopUnit  = "systemctl --user stop slop-bot.service"
+	startUnit = "systemctl --user start slop-bot.service"
 )
 
 // upgradeFixture is upgrade-build over a fixture repo, a binary standing in
@@ -62,6 +64,31 @@ func (u *upgradeFixture) upgrade(t *testing.T, args ...string) int {
 }
 
 func (u *upgradeFixture) prev() string { return u.target + ".prev" }
+
+// assertRestarted checks the service was stopped, then started again.
+func (u *upgradeFixture) assertRestarted(t *testing.T) {
+	t.Helper()
+	calls := u.runner.Calls()
+	stop, start := slices.Index(calls, stopUnit), slices.Index(calls, startUnit)
+	require.NotEqual(t, -1, stop, calls)
+	assert.Greater(t, start, stop, calls)
+}
+
+// rollback is the rollback the last upgrade printed, as one shell command.
+func rollback(t *testing.T, out string) string {
+	t.Helper()
+	_, after, ok := strings.Cut(out, "to roll back")
+	require.True(t, ok, out)
+	var cmd []string
+	for _, line := range strings.Split(after, "\n")[1:] {
+		if !strings.HasPrefix(line, "  ") {
+			break
+		}
+		cmd = append(cmd, strings.TrimPrefix(line, "  "))
+	}
+	require.NotEmpty(t, cmd, out)
+	return strings.Join(cmd, "\n")
+}
 
 func runs(t *testing.T, path string, args ...string) string {
 	t.Helper()
@@ -113,8 +140,10 @@ func TestUpgradeBuildWithoutAServiceReplacesTheBinary(t *testing.T) {
 	out := h.out.String()
 	assert.Contains(t, out, "restart: no: the service isn't installed")
 	assert.Contains(t, out, "the old binary is "+u.prev())
-	assert.Contains(t, out, "to roll back: mv -f "+u.prev()+" "+u.target)
-	assert.NotContains(t, u.runner.Calls(), restartUnit)
+	assert.True(t, strings.HasPrefix(rollback(t, out), "mv -f "+u.prev()+" "+u.target+" &&"), out)
+	assert.NotContains(t, rollback(t, out), "service start", "there is no service to start")
+	assert.Contains(t, out, "stop any slop-bot daemon using these databases before rolling back")
+	assert.NotContains(t, u.runner.Calls(), stopUnit)
 }
 
 func TestUpgradeBuildDryRunChangesNothing(t *testing.T) {
@@ -128,8 +157,64 @@ func TestUpgradeBuildDryRunChangesNothing(t *testing.T) {
 	assert.Contains(t, out, "binary:  "+u.target)
 	assert.Contains(t, out, "restart: yes")
 	assert.NotContains(t, out, "fetching")
-	assert.NotContains(t, u.runner.Calls(), restartUnit)
+	assert.NotContains(t, u.runner.Calls(), stopUnit)
 	assert.NoDirExists(t, filepath.Join(h.home, ".cache", "slop-bot", "src"))
+}
+
+// The dry run names each database it would copy, and copies none.
+func TestUpgradeBuildDryRunReportsTheSnapshots(t *testing.T) {
+	t.Parallel()
+	f := newRollbackFixture(t)
+	require.Equal(t, 0, f.u.upgrade(t, "--dry-run"), f.u.h.err.String())
+	out := f.u.h.out.String()
+	assert.Contains(t, out, "db:      "+f.state.path+", copied to "+f.state.path+".prev before the binary is replaced")
+	assert.Contains(t, out, "db:      "+f.tickets.path+", copied to "+f.tickets.path+".prev")
+	assert.NoFileExists(t, f.state.path+".prev")
+	assert.NoFileExists(t, f.tickets.path+".prev")
+}
+
+// A service that won't stop is left as it was, binary and all.
+func TestUpgradeBuildLeavesAServiceThatWontStop(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	u := newUpgradeFixture(t, h)
+	u.installed(t)
+	u.runner.Answer(stopUnit, &execx.Result{ExitCode: 1, Stderr: "stop failed"})
+
+	assert.Equal(t, exitFailed, u.upgrade(t, "--now"))
+	assert.Contains(t, h.err.String(), "stopping the service, so "+u.target+" is unchanged")
+	assert.NotContains(t, u.runner.Calls(), startUnit)
+	u.assertUntouched(t)
+}
+
+// Without a copy of the databases the binary isn't replaced, and the
+// stopped service is started again on the old build.
+func TestUpgradeBuildThatCannotCopyTheDatabasesStartsTheOldBuild(t *testing.T) {
+	t.Parallel()
+	f := newRollbackFixture(t)
+	require.NoError(t, os.WriteFile(f.state.path, []byte("not a database, but long enough to have a header"), 0o600))
+	f.u.installed(t)
+
+	assert.Equal(t, exitFailed, f.u.upgrade(t, "--now"))
+	assert.Contains(t, f.u.h.err.String(), "keeping a copy of the database to roll back to")
+	assert.Contains(t, f.u.h.out.String(), "the service is running the old build again")
+	f.u.assertRestarted(t)
+	f.u.assertUntouched(t)
+}
+
+// An old build that won't start again either is reported with the cause
+// of both.
+func TestUpgradeBuildReportsAnOldBuildThatWontStartAgain(t *testing.T) {
+	t.Parallel()
+	f := newRollbackFixture(t)
+	require.NoError(t, os.WriteFile(f.state.path, []byte("not a database, but long enough to have a header"), 0o600))
+	f.u.installed(t)
+	f.u.runner.Answer(startUnit, &execx.Result{ExitCode: 1, Stderr: "start failed"})
+
+	assert.Equal(t, exitFailed, f.u.upgrade(t, "--now"))
+	assert.Contains(t, f.u.h.err.String(), "keeping a copy of the database to roll back to")
+	assert.Contains(t, f.u.h.err.String(), "starting the service again on the old build")
+	f.u.assertUntouched(t)
 }
 
 // The default binary is the one the installed service runs, whatever this
@@ -144,7 +229,7 @@ func TestUpgradeBuildReplacesTheServicesBinary(t *testing.T) {
 	u.assertUpgraded(t)
 	assert.Contains(t, h.out.String(), "restart: no: --no-restart")
 	assert.Contains(t, h.out.String(), "slop-bot service restart")
-	assert.NotContains(t, u.runner.Calls(), restartUnit)
+	assert.NotContains(t, u.runner.Calls(), stopUnit)
 }
 
 func TestUpgradeBuildLeavesAStoppedServiceStopped(t *testing.T) {
@@ -156,7 +241,7 @@ func TestUpgradeBuildLeavesAStoppedServiceStopped(t *testing.T) {
 	require.Equal(t, 0, u.upgrade(t), h.err.String())
 	u.assertUpgraded(t)
 	assert.Contains(t, h.out.String(), "restart: no: the service isn't running (inactive)")
-	assert.NotContains(t, u.runner.Calls(), restartUnit)
+	assert.NotContains(t, u.runner.Calls(), stopUnit)
 }
 
 func TestUpgradeBuildRefusesABinaryItCannotReplace(t *testing.T) {
@@ -200,7 +285,7 @@ func TestUpgradeBuildOfAHardLinkLeavesTheService(t *testing.T) {
 	require.NoError(t, os.Link(u.target, link))
 	require.Equal(t, 0, u.upgrade(t, "--binary", link), h.err.String())
 	assert.Contains(t, h.out.String(), "restart: no: the service runs "+u.target+", not this binary")
-	assert.NotContains(t, u.runner.Calls(), restartUnit)
+	assert.NotContains(t, u.runner.Calls(), stopUnit)
 	assert.Equal(t, "old", runs(t, u.target))
 }
 
@@ -216,7 +301,7 @@ func TestUpgradeBuildThroughASymlinkRestartsTheService(t *testing.T) {
 	require.NoError(t, os.Symlink(u.target, link))
 	require.Equal(t, 0, u.upgrade(t, "--binary", link), h.err.String())
 	u.assertUpgraded(t)
-	assert.Contains(t, u.runner.Calls(), restartUnit)
+	u.assertRestarted(t)
 }
 
 // A binary the service doesn't run is replaced, and the service left be.
@@ -230,7 +315,7 @@ func TestUpgradeBuildOfAnotherBinaryLeavesTheService(t *testing.T) {
 	require.Equal(t, 0, u.upgrade(t, "--binary", other), h.err.String())
 	assert.Equal(t, upgradetest.Tag, runs(t, other, "version"))
 	assert.Contains(t, h.out.String(), "restart: no: the service runs "+u.target+", not this binary")
-	assert.NotContains(t, u.runner.Calls(), restartUnit)
+	assert.NotContains(t, u.runner.Calls(), stopUnit)
 	u.assertUntouched(t)
 }
 
@@ -246,11 +331,13 @@ func TestUpgradeBuildRestartsTheServiceOntoTheNewBuild(t *testing.T) {
 
 	require.Equal(t, 0, u.upgrade(t), h.err.String())
 	u.assertUpgraded(t)
-	assert.Contains(t, u.runner.Calls(), restartUnit)
+	u.assertRestarted(t)
 	out := h.out.String()
 	assert.Contains(t, out, "restart: yes")
 	assert.Contains(t, out, "daemon dev running")
-	assert.Contains(t, out, "to roll back: mv -f "+u.prev()+" "+u.target+" && slop-bot service restart")
+	cmd := rollback(t, out)
+	assert.True(t, strings.HasPrefix(cmd, u.prev()+" service stop &&\nmv -f "+u.prev()+" "+u.target+" &&"), cmd)
+	assert.True(t, strings.HasSuffix(cmd, u.target+" service start"), cmd)
 }
 
 // A failed restart isn't rolled back by itself: it says so, and how.
@@ -259,12 +346,13 @@ func TestUpgradeBuildReportsAFailedRestart(t *testing.T) {
 	h := newHarness(t)
 	u := newUpgradeFixture(t, h)
 	u.installed(t)
-	u.runner.Answer(restartUnit, &execx.Result{ExitCode: 1, Stderr: "Job for slop-bot.service failed"})
+	u.runner.Answer(startUnit, &execx.Result{ExitCode: 1, Stderr: "Job for slop-bot.service failed"})
 
 	assert.Equal(t, exitFailed, u.upgrade(t, "--now"))
-	assert.Contains(t, h.err.String(), "restarting the service")
+	assert.Contains(t, h.err.String(), "starting the service")
 	assert.Contains(t, h.err.String(), "Job for slop-bot.service failed")
-	assert.Contains(t, h.out.String(), "the restart failed; to roll back: mv -f "+u.prev()+" "+u.target)
+	assert.Contains(t, h.out.String(), "the start failed\nto roll back")
+	assert.True(t, strings.HasPrefix(rollback(t, h.out.String()), u.prev()+" service stop &&\nmv -f "+u.prev()+" "+u.target))
 	u.assertUpgraded(t)
 }
 
@@ -280,7 +368,7 @@ func TestUpgradeBuildReportsADaemonThatDoesNotComeBack(t *testing.T) {
 	assert.Equal(t, exitUnavailable, u.upgrade(t, "--now"))
 	assert.Contains(t, h.err.String(), "can't reach the slop-bot daemon")
 	assert.Contains(t, h.out.String(), "the daemon didn't come back as dev")
-	assert.Contains(t, h.out.String(), "to roll back: mv -f "+u.prev())
+	assert.True(t, strings.HasPrefix(rollback(t, h.out.String()), u.prev()+" service stop"))
 	u.assertUpgraded(t)
 }
 
@@ -311,7 +399,7 @@ func TestUpgradeBuildWaitsForTheNewBuildNotTheOld(t *testing.T) {
 
 	assert.Equal(t, exitFailed, u.upgrade(t))
 	assert.Contains(t, h.err.String(), "the daemon answers as dev, not dev-1-g"+commit[:7])
-	assert.Contains(t, u.runner.Calls(), restartUnit)
+	u.assertRestarted(t)
 }
 
 // A restart would interrupt an agent in its turn: refused, unless --now,
@@ -331,5 +419,5 @@ func TestUpgradeBuildWaitsForAgentsInATurn(t *testing.T) {
 	require.Equal(t, 0, u.upgrade(t, "--now"), e.h.err.String())
 	assert.Contains(t, e.h.out.String(), "--now: interrupting agent "+agent)
 	u.assertUpgraded(t)
-	assert.Contains(t, u.runner.Calls(), restartUnit)
+	u.assertRestarted(t)
 }

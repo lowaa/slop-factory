@@ -33,7 +33,7 @@ func (a *agent) resume(ctx context.Context, w *agentWork, e agentfsm.ResumeConv)
 		}
 		return agentfsm.ResumeFailed{When: a.now(), Gen: e.Gen, Err: resumeFailure(e, err)}, true
 	}
-	ctx, cancel := context.WithTimeout(ctx, m.startTimeout())
+	ctx, cancel := withTimeout(ctx, m.opts.Clock, m.startTimeout())
 	defer cancel()
 	defer context.AfterFunc(m.base, cancel)()
 	if !e.Adopt {
@@ -280,7 +280,7 @@ func (a *agent) syncWorktrees(ctx context.Context, gen int) (agentfsm.Event, boo
 	if !slices.ContainsFunc(t.Repos, func(repo string) bool { return !have[repo] }) {
 		return done, true
 	}
-	ctx, cancel := context.WithTimeout(ctx, m.startTimeout())
+	ctx, cancel := withTimeout(ctx, m.opts.Clock, m.startTimeout())
 	defer cancel()
 	// Create is idempotent, so it is handed every repo, in the ticket's
 	// order, and only the new ones are recorded.
