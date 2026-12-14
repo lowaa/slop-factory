@@ -101,7 +101,7 @@ func TestANudgeThatCantBeCountedIsWarnedOfAndNotSent(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "")
 	s, tk, _ := f.startedAgent("t", nil)
-	f.failOn("BEFORE UPDATE OF nudge_count ON agents")
+	f.failOn("BEFORE UPDATE OF nudges ON agent_runs")
 
 	f.turn(s, nil)
 	f.await(agents.EventState, toState(state.StateIdle))
@@ -162,7 +162,7 @@ func TestABlockerNoticeThatCantBeRecordedIsWarnedOf(t *testing.T) {
 	f := newFixture(t, "")
 	blocker := f.unassigned("blocker")
 	s, tk, agent := f.openAndStarted("t")
-	f.failOn("BEFORE UPDATE OF blocked_told ON agents")
+	f.failOn("BEFORE UPDATE OF blocked_told ON agent_runs")
 	_, err := f.tickets.AddBlocker(context.Background(), ident.UserPrincipal(), tk.ID, blocker.ID)
 	require.NoError(t, err)
 	assert.Contains(t, f.user(s).Text, "now blocked", "the notice goes first")
@@ -315,7 +315,7 @@ func TestARecoveryThatCantBeCountedIsWarnedOfAndNotTried(t *testing.T) {
 	f := newFixture(t, "")
 	tk := f.noAgentTicket()
 	a := f.deadAgent(tk)
-	f.failOn("BEFORE UPDATE OF recoveries ON agents")
+	f.failOn("BEFORE UPDATE OF recoveries ON agent_runs")
 
 	f.mgr.Recover(f.ctx(), a.ID)
 

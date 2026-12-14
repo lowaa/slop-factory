@@ -219,16 +219,26 @@ type agentRow struct {
 	State           string `bun:"state"`
 	StateSince      int64  `bun:"state_since"`
 	ProgressNote    string `bun:"progress_note"`
-	NudgeCount      int    `bun:"nudge_count"`
-	Declared        string `bun:"declared"`
-	DeclaredSum     string `bun:"declared_summary"`
-	HoldsSlot       bool   `bun:"holds_slot"`
-	BlockedTold     bool   `bun:"blocked_told"`
-	Recoveries      int    `bun:"recoveries"`
 	TokenHash       string `bun:"token_hash"`
 	CreatedAt       int64  `bun:"created_at"`
 	EndedAt         *int64 `bun:"ended_at"`
-	ParkedAt        *int64 `bun:"parked_at"`
+	// Run is joined by the reads that load whole agents (one, readMany).
+	Run *runRow `bun:"rel:has-one,join:id=agent_id"`
+}
+
+// runRow is what the agent's machine keeps of its run beside its state:
+// one per agent, created with it, written with each state move.
+type runRow struct {
+	bun.BaseModel `bun:"table:agent_runs,alias:run"`
+
+	AgentID     string `bun:"agent_id,pk"`
+	Nudges      int    `bun:"nudges"`
+	Recoveries  int    `bun:"recoveries"`
+	BlockedTold bool   `bun:"blocked_told"`
+	Declared    string `bun:"declared"`
+	DeclaredSum string `bun:"declared_summary"`
+	HoldsSlot   bool   `bun:"holds_slot"`
+	ParkedAt    *int64 `bun:"parked_at"`
 }
 
 func (r *agentRow) agent() *Agent {
@@ -247,15 +257,13 @@ func (r *agentRow) agent() *Agent {
 		State:           AgentState(r.State),
 		StateSince:      ms.Decode(r.StateSince),
 		ProgressNote:    r.ProgressNote,
-		Nudges:          r.NudgeCount,
-		Declared:        r.Declared,
-		DeclaredSummary: r.DeclaredSum,
-		HoldsSlot:       r.HoldsSlot,
-		BlockedTold:     r.BlockedTold,
-		Recoveries:      r.Recoveries,
 		CreatedAt:       ms.Decode(r.CreatedAt),
 		EndedAt:         ms.DecodePtr(r.EndedAt),
-		ParkedAt:        ms.DecodePtr(r.ParkedAt),
+	}
+	if run := r.Run; run != nil {
+		a.Nudges, a.Recoveries, a.BlockedTold = run.Nudges, run.Recoveries, run.BlockedTold
+		a.Declared, a.DeclaredSummary, a.HoldsSlot = run.Declared, run.DeclaredSum, run.HoldsSlot
+		a.ParkedAt = ms.DecodePtr(run.ParkedAt)
 	}
 	if r.LeaseExpiresAt != nil {
 		a.Lease = &Lease{Holder: r.LeaseHolder, ExpiresAt: ms.Decode(*r.LeaseExpiresAt)}
@@ -284,7 +292,8 @@ type stateChangeRow struct {
 	At        int64   `bun:"at"`
 }
 
-// Agents is the agents table, with its worktrees and state history.
+// Agents is the agents table, with its runs (agent_runs), worktrees and
+// state history.
 type Agents struct {
 	db     *sqlitex.DB
 	clock  clock.Clock
@@ -304,8 +313,9 @@ func (a *Agents) Create(ctx context.Context, n *NewAgent) (*Agent, error) {
 		Harness: n.Harness, Driver: n.Driver, Model: n.Model, Effort: n.Effort,
 		Mode: string(ModeProgrammatic), TUISession: n.TUISession,
 		Pool: string(n.Pool), State: string(n.State), StateSince: ms.Encode(at),
-		TokenHash: n.TokenHash, CreatedAt: ms.Encode(at), BlockedTold: n.BlockedTold,
+		TokenHash: n.TokenHash, CreatedAt: ms.Encode(at),
 	}
+	run := &runRow{AgentID: string(n.ID), BlockedTold: n.BlockedTold}
 	var created *Agent
 	err := a.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
 		if _, err := tx.NewInsert().Model(row).Exec(ctx); err != nil {
@@ -313,6 +323,9 @@ func (a *Agents) Create(ctx context.Context, n *NewAgent) (*Agent, error) {
 				return fmt.Errorf("%w: creating agent %s for ticket %s: %w", ErrConflict, n.ID, n.Ticket, err)
 			}
 			return fmt.Errorf("state: creating agent %s: %w", n.ID, err)
+		}
+		if _, err := tx.NewInsert().Model(run).Exec(ctx); err != nil {
+			return fmt.Errorf("state: creating the run of agent %s: %w", n.ID, err)
 		}
 		for i := range n.Worktrees {
 			if err := insertWorktree(ctx, tx, n.ID, &n.Worktrees[i]); err != nil {
@@ -404,7 +417,7 @@ func (a *Agents) Taken(ctx context.Context, tickets []ident.TicketID) (map[ident
 func (a *Agents) LatestForTicket(ctx context.Context, ticket ident.TicketID) (*Agent, error) {
 	return a.readOne(ctx, func(q *bun.SelectQuery) *bun.SelectQuery {
 		// rowid breaks a tie between agents created in the same millisecond.
-		return q.Where("ticket_id = ?", string(ticket)).OrderExpr("created_at DESC, rowid DESC")
+		return q.Where("ticket_id = ?", string(ticket)).OrderExpr("agent_row.created_at DESC, agent_row.rowid DESC")
 	})
 }
 
@@ -423,7 +436,7 @@ func (a *Agents) WithWorktrees(ctx context.Context) ([]*Agent, error) {
 	return a.readMany(ctx, "listing agents with worktrees", func(q *bun.SelectQuery) *bun.SelectQuery {
 		return q.Where("EXISTS (SELECT 1 FROM agent_worktrees w WHERE w.agent_id = agent_row.id)").
 			// rowid breaks a tie between agents created in the same millisecond.
-			OrderExpr("created_at, rowid")
+			OrderExpr("agent_row.created_at, agent_row.rowid")
 	})
 }
 
@@ -484,14 +497,23 @@ func (t *Transition) check() error {
 // agent's asks and unparks it, and the history and t.Event are appended.
 func (a *Agents) move(ctx context.Context, tx *sqlitex.Tx, t *Transition, from AgentState) error {
 	at := ms.Encode(now(a.clock))
+	run, set := t.withContext(runUpdate(tx, t.Agent))
+	if t.To.Ends() {
+		// Before the agents row ends: an ended agent can't be parked.
+		run, set = run.Set("parked_at = NULL"), true
+	}
+	if set {
+		if _, err := run.Exec(ctx); err != nil {
+			return fmt.Errorf("state: recording the run of agent %s: %w", t.Agent, err)
+		}
+	}
 	q := tx.NewUpdate().Table("agents").Set("state = ?", string(t.To)).Set("state_since = ?", at).Where("id = ?", string(t.Agent))
 	if t.To.Ends() {
-		q = q.Set("ended_at = ?", at).Set("parked_at = NULL")
+		q = q.Set("ended_at = ?", at)
 	}
 	if t.GivenUp && t.To == StateReleased {
 		q = q.Set("given_up = 1")
 	}
-	q, _ = t.withContext(q)
 	if _, err := q.Exec(ctx); err != nil {
 		return fmt.Errorf("state: setting agent %s to %s: %w", t.Agent, t.To, err)
 	}
@@ -516,7 +538,7 @@ func (a *Agents) move(ctx context.Context, tx *sqlitex.Tx, t *Transition, from A
 
 // setContext writes t's fields for an agent already in t.To, if it sets any.
 func (a *Agents) setContext(ctx context.Context, tx *sqlitex.Tx, t *Transition) error {
-	q, set := t.withContext(tx.NewUpdate().Table("agents").Where("id = ?", string(t.Agent)))
+	q, set := t.withContext(runUpdate(tx, t.Agent))
 	if !set {
 		return nil
 	}
@@ -526,7 +548,13 @@ func (a *Agents) setContext(ctx context.Context, tx *sqlitex.Tx, t *Transition) 
 	return nil
 }
 
-// withContext adds the fields t sets to q, and reports whether it set any.
+// runUpdate is an update of agent id's run.
+func runUpdate(tx *sqlitex.Tx, id ident.AgentID) *bun.UpdateQuery {
+	return tx.NewUpdate().Table("agent_runs").Where("agent_id = ?", string(id))
+}
+
+// withContext adds the fields t sets to q, an update of its agent's run, and
+// reports whether it set any.
 func (t *Transition) withContext(q *bun.UpdateQuery) (*bun.UpdateQuery, bool) {
 	set := false
 	if t.Declared != nil {
@@ -577,7 +605,7 @@ func (a *Agents) RotateTokenHash(ctx context.Context, id ident.AgentID, hash str
 
 // SetDeclared records what an attached agent declared, "" to clear it.
 func (a *Agents) SetDeclared(ctx context.Context, id ident.AgentID, declared, summary string) error {
-	return a.updateLive(ctx, id, func(q *bun.UpdateQuery) *bun.UpdateQuery {
+	return a.updateRunLive(ctx, id, func(q *bun.UpdateQuery) *bun.UpdateQuery {
 		return q.Set("declared = ?", declared).Set("declared_summary = ?", summary)
 	})
 }
@@ -590,7 +618,7 @@ func (a *Agents) SetParked(ctx context.Context, id ident.AgentID, parked bool) e
 		n := ms.Encode(a.clock.Now())
 		at = &n
 	}
-	return a.updateLive(ctx, id, func(q *bun.UpdateQuery) *bun.UpdateQuery {
+	return a.updateRunLive(ctx, id, func(q *bun.UpdateQuery) *bun.UpdateQuery {
 		return q.Set("parked_at = ?", at)
 	})
 }
@@ -605,7 +633,7 @@ func (a *Agents) SetProgressNote(ctx context.Context, id ident.AgentID, note str
 // AddNudge counts one more nudge and returns the new count, so the caller
 // can tell when the agent has had enough to be called stalled.
 func (a *Agents) AddNudge(ctx context.Context, id ident.AgentID) (int, error) {
-	n, err := a.bump(ctx, id, "nudge_count")
+	n, err := a.bump(ctx, id, "nudges")
 	if err != nil {
 		return 0, fmt.Errorf("state: nudging agent %s: %w", id, err)
 	}
@@ -614,15 +642,15 @@ func (a *Agents) AddNudge(ctx context.Context, id ident.AgentID) (int, error) {
 
 // ResetNudges zeroes the nudge count, once the agent shows it is working.
 func (a *Agents) ResetNudges(ctx context.Context, id ident.AgentID) error {
-	return a.updateLive(ctx, id, func(q *bun.UpdateQuery) *bun.UpdateQuery {
-		return q.Set("nudge_count = 0")
+	return a.updateRunLive(ctx, id, func(q *bun.UpdateQuery) *bun.UpdateQuery {
+		return q.Set("nudges = 0")
 	})
 }
 
 // SetBlockedTold records what the agent was last told about its ticket's
 // blockers.
 func (a *Agents) SetBlockedTold(ctx context.Context, id ident.AgentID, blocked bool) error {
-	return a.updateLive(ctx, id, func(q *bun.UpdateQuery) *bun.UpdateQuery {
+	return a.updateRunLive(ctx, id, func(q *bun.UpdateQuery) *bun.UpdateQuery {
 		return q.Set("blocked_told = ?", blocked)
 	})
 }
@@ -637,12 +665,13 @@ func (a *Agents) AddRecovery(ctx context.Context, id ident.AgentID) (int, error)
 	return n, nil
 }
 
-// bump adds one to a live agent's counter column and returns the new value.
+// bump adds one to a live agent's run counter column and returns the new
+// value.
 func (a *Agents) bump(ctx context.Context, id ident.AgentID, column string) (int, error) {
 	var n int
 	err := a.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
-		found, err := sqlitex.ScanOne(ctx, tx.NewUpdate().Table("agents").Set("? = ? + 1", bun.Ident(column), bun.Ident(column)).
-			Where("id = ?", string(id)).Where("ended_at IS NULL").Returning("?", bun.Ident(column)), &n)
+		found, err := sqlitex.ScanOne(ctx, liveRun(runUpdate(tx, id)).Set("? = ? + 1", bun.Ident(column), bun.Ident(column)).
+			Returning("?", bun.Ident(column)), &n)
 		if err != nil || found {
 			return err
 		}
@@ -653,7 +682,7 @@ func (a *Agents) bump(ctx context.Context, id ident.AgentID, column string) (int
 
 // ResetRecoveries zeroes the recovery count, once the agent finishes a turn.
 func (a *Agents) ResetRecoveries(ctx context.Context, id ident.AgentID) error {
-	return a.updateLive(ctx, id, func(q *bun.UpdateQuery) *bun.UpdateQuery {
+	return a.updateRunLive(ctx, id, func(q *bun.UpdateQuery) *bun.UpdateQuery {
 		return q.Set("recoveries = 0")
 	})
 }
@@ -796,7 +825,7 @@ func (a *Agents) readMany(ctx context.Context, what string, where func(*bun.Sele
 	var out []*Agent
 	err := a.db.Read(ctx, func(ctx context.Context, q sqlitex.Q) error {
 		var rows []agentRow
-		if err := q.NewSelect().Model(&rows).Apply(where).Scan(ctx); err != nil {
+		if err := q.NewSelect().Model(&rows).Relation("Run").Apply(where).Scan(ctx); err != nil {
 			return err
 		}
 		var err error
@@ -812,7 +841,7 @@ func (a *Agents) readMany(ctx context.Context, what string, where func(*bun.Sele
 
 func (a *Agents) one(ctx context.Context, q sqlitex.Q, where func(*bun.SelectQuery) *bun.SelectQuery) (*Agent, error) {
 	var row agentRow
-	if err := q.NewSelect().Model(&row).Apply(where).Limit(1).Scan(ctx); err != nil {
+	if err := q.NewSelect().Model(&row).Relation("Run").Apply(where).Limit(1).Scan(ctx); err != nil {
 		return nil, notFound(err, "agent")
 	}
 	agents, err := withWorktrees(ctx, q, []agentRow{row})
@@ -862,6 +891,25 @@ func (a *Agents) updateLive(ctx context.Context, id ident.AgentID, set func(*bun
 		}
 		return nil
 	})
+}
+
+// updateRunLive is updateLive for the agent's run.
+func (a *Agents) updateRunLive(ctx context.Context, id ident.AgentID, set func(*bun.UpdateQuery) *bun.UpdateQuery) error {
+	return a.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
+		res, err := liveRun(runUpdate(tx, id)).Apply(set).Exec(ctx)
+		if err != nil {
+			return fmt.Errorf("state: updating the run of agent %s: %w", id, err)
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return requireLive(ctx, tx, id)
+		}
+		return nil
+	})
+}
+
+// liveRun limits q, an update of a run, to a live agent's.
+func liveRun(q *bun.UpdateQuery) *bun.UpdateQuery {
+	return q.Where("agent_id IN (SELECT id FROM agents WHERE ended_at IS NULL)")
 }
 
 // requireLive is ErrNotFound for an agent that doesn't exist and ErrEnded

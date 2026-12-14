@@ -259,10 +259,17 @@ func TestAFailedSetStateWritesNeitherStateNorContext(t *testing.T) {
 		},
 		{
 			name: "to the state it is in, the row is refused",
-			trigger: `CREATE TRIGGER no_updates BEFORE UPDATE ON agents
+			trigger: `CREATE TRIGGER no_updates BEFORE UPDATE ON agent_runs
 				BEGIN SELECT RAISE(ABORT, 'updates refused'); END`,
 			to:      state.StateAttached,
 			wantErr: "state: recording the declaration and slot of agent a1",
+		},
+		{
+			name: "moving, its run is refused",
+			trigger: `CREATE TRIGGER no_run_updates BEFORE UPDATE ON agent_runs
+				BEGIN SELECT RAISE(ABORT, 'run refused'); END`,
+			to:      state.StateWorking,
+			wantErr: "state: recording the run of agent a1",
 		},
 	}
 	for _, tc := range tests {
@@ -419,4 +426,52 @@ func TestTheHoldsSlotMigrationKeepsAnAgentsRow(t *testing.T) {
 	assert.Equal(t, "done", a.Declared)
 	assert.Equal(t, "shipped", a.DeclaredSummary)
 	assert.False(t, a.HoldsSlot)
+}
+
+// Migration 00011 moves each agent's run out of agents into agent_runs,
+// keeping every value, and the agent's children, whole.
+func TestTheAgentRunsMigrationKeepsEachAgentsRun(t *testing.T) {
+	t.Parallel()
+	path := t.TempDir() + "/state.db"
+	ctx := context.Background()
+	before, err := sqlitex.Open(ctx, &sqlitex.Options{Path: path, Migrations: migrationsUpTo(t, 10), Logger: discardLogger()})
+	require.NoError(t, err)
+	insertOldAgent(t, before, "a1", "1")
+	require.NoError(t, sqlitextest.Exec(t, before, `UPDATE agents SET nudge_count = 2, recoveries = 1, blocked_told = 1,
+		declared = 'done', declared_summary = 'shipped', holds_slot = 1, parked_at = 7 WHERE id = 'a1'`))
+	require.NoError(t, sqlitextest.Exec(t, before,
+		"INSERT INTO agent_worktrees (agent_id, repo, path, is_primary) VALUES ('a1', 'r', '/w/t1-r', 1)"))
+	insertOldAgent(t, before, "a2", "2")
+	require.NoError(t, before.Close())
+
+	db, err := sqlitex.Open(ctx, &sqlitex.Options{Path: path, Migrations: state.Migrations(), Logger: discardLogger()})
+	require.NoError(t, err)
+	defer func() { _ = db.Close() }()
+	s := state.New(db, newFakeClock())
+	a1, err := s.Agents.Get(ctx, "a1")
+	require.NoError(t, err)
+	assert.Equal(t, 2, a1.Nudges)
+	assert.Equal(t, 1, a1.Recoveries)
+	assert.True(t, a1.BlockedTold)
+	assert.Equal(t, "done", a1.Declared)
+	assert.Equal(t, "shipped", a1.DeclaredSummary)
+	assert.True(t, a1.HoldsSlot)
+	require.NotNil(t, a1.ParkedAt)
+	assert.Equal(t, time.UnixMilli(7).UTC(), a1.ParkedAt.UTC())
+	assert.Equal(t, []state.Worktree{{Repo: "r", Path: "/w/t1-r", Primary: true}}, a1.Worktrees)
+	hist, err := s.Agents.History(ctx, "a1")
+	require.NoError(t, err)
+	assert.Len(t, hist, 1)
+
+	a2, err := s.Agents.Get(ctx, "a2")
+	require.NoError(t, err)
+	assert.Zero(t, a2.Nudges)
+	assert.Nil(t, a2.ParkedAt)
+	// Foreign keys are back on, and a run goes with its agent.
+	err = sqlitextest.Exec(t, db, "INSERT INTO agent_runs (agent_id) VALUES ('nobody')")
+	assert.ErrorContains(t, err, "FOREIGN KEY")
+	require.NoError(t, sqlitextest.Exec(t, db, "DELETE FROM agents WHERE id = 'a2'"))
+	var runs int
+	require.NoError(t, db.Reader().NewSelect().Table("agent_runs").ColumnExpr("count(*)").Scan(ctx, &runs))
+	assert.Equal(t, 1, runs)
 }

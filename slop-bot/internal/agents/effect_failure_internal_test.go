@@ -181,11 +181,11 @@ func TestEveryEffectsFailureReachesTheMachine(t *testing.T) {
 			landed:  func(t *testing.T, a *agent) bool { return a.record(t).Lease == nil },
 		},
 		"MarkParked": {
-			effect: agentfsm.MarkParked{Parked: true}, trigger: "BEFORE UPDATE OF parked_at ON agents",
+			effect: agentfsm.MarkParked{Parked: true}, trigger: "BEFORE UPDATE OF parked_at ON agent_runs",
 			landed: func(t *testing.T, a *agent) bool { return a.record(t).ParkedAt != nil },
 		},
 		"Nudge": {
-			effect: agentfsm.Nudge{}, trigger: "BEFORE UPDATE OF nudge_count ON agents",
+			effect: agentfsm.Nudge{}, trigger: "BEFORE UPDATE OF nudges ON agent_runs",
 			landed: func(t *testing.T, a *agent) bool { return a.record(t).Nudges == 1 && a.pendingText(t, nudgeText) },
 			tells:  true,
 		},
