@@ -15,7 +15,8 @@ PRAGMA foreign_keys = OFF;
 BEGIN IMMEDIATE;
 
 CREATE TABLE agent_runs (
-  agent_id TEXT PRIMARY KEY REFERENCES agents (id) ON DELETE CASCADE,
+  -- NOT NULL: SQLite lets a non-INTEGER primary key be NULL.
+  agent_id TEXT NOT NULL PRIMARY KEY REFERENCES agents (id) ON DELETE CASCADE,
   -- Nudges in a row: the agent stopped without saying why.
   nudges INTEGER NOT NULL DEFAULT 0 CHECK (nudges >= 0),
   -- Resumes after the harness died since the agent last finished a turn.
@@ -91,7 +92,14 @@ CREATE INDEX agents_ticket ON agents (ticket_id, created_at);
 -- two tables now, so it is kept by triggers on both sides. An ending
 -- unparks the agent first (Agents.SetState).
 -- +goose StatementBegin
-CREATE TRIGGER agent_runs_parked_live BEFORE UPDATE OF parked_at ON agent_runs
+CREATE TRIGGER agent_runs_parked_live BEFORE UPDATE OF parked_at, agent_id ON agent_runs
+WHEN NEW.parked_at IS NOT NULL AND (SELECT ended_at FROM agents WHERE id = NEW.agent_id) IS NOT NULL
+BEGIN
+  SELECT RAISE(ABORT, 'agent_runs: an ended agent can''t be parked');
+END;
+-- +goose StatementEnd
+-- +goose StatementBegin
+CREATE TRIGGER agent_runs_parked_live_insert BEFORE INSERT ON agent_runs
 WHEN NEW.parked_at IS NOT NULL AND (SELECT ended_at FROM agents WHERE id = NEW.agent_id) IS NOT NULL
 BEGIN
   SELECT RAISE(ABORT, 'agent_runs: an ended agent can''t be parked');
@@ -122,6 +130,7 @@ PRAGMA foreign_keys = OFF;
 BEGIN IMMEDIATE;
 
 DROP TRIGGER agents_end_unparked;
+DROP TRIGGER agent_runs_parked_live_insert;
 DROP TRIGGER agent_runs_parked_live;
 
 CREATE TABLE agents_old (

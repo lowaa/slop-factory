@@ -194,6 +194,15 @@ func TestTheSchemaRefusesAnInconsistentAgent(t *testing.T) {
 		"ended while parked": {
 			"UPDATE agents SET state = 'done', ended_at = 1 WHERE id = 'parked'", "a parked agent can't end",
 		},
+		"a parked run inserted for an ended agent": {
+			"DELETE FROM agent_runs WHERE agent_id = 'done'; INSERT INTO agent_runs (agent_id, parked_at) VALUES ('done', 1)",
+			"an ended agent can't be parked",
+		},
+		"a parked run moved to an ended agent": {
+			"DELETE FROM agent_runs WHERE agent_id = 'done'; UPDATE agent_runs SET agent_id = 'done' WHERE agent_id = 'parked'",
+			"an ended agent can't be parked",
+		},
+		"a run of no agent": {"INSERT INTO agent_runs DEFAULT VALUES", "NOT NULL constraint failed"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
