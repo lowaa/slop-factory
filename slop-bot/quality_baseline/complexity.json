@@ -1,5 +1,5 @@
 {
-  "functions": 2469,
+  "functions": 2454,
   "cyclomatic": {
     "threshold": 15,
     "mean": 3.4,
@@ -9,7 +9,7 @@
   },
   "cognitive": {
     "threshold": 20,
-    "mean": 2.73,
+    "mean": 2.74,
     "p90": 8,
     "max": 20,
     "over_threshold": 0
@@ -72,18 +72,18 @@
       "cognitive": 13
     },
     {
+      "file": "internal/harness/fake/process.go",
+      "function": "Main",
+      "lines": 57,
+      "cyclomatic": 13,
+      "cognitive": 15
+    },
+    {
       "file": "internal/upgrade/source.go",
       "function": "(*Builder).Checkout",
       "lines": 56,
       "cyclomatic": 14,
       "cognitive": 13
-    },
-    {
-      "file": "internal/agents/resume.go",
-      "function": "(*agent).syncWorktrees",
-      "lines": 55,
-      "cyclomatic": 14,
-      "cognitive": 15
     }
   ]
 }
