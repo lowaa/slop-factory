@@ -26,7 +26,16 @@ import (
 //	fakeharness --tui [--resume <id>]    a TUI on the terminal
 //	fakeharness --hook-relay <socket> <session> <event>
 //	                                     a hook, relayed to a HookHub
+//	fakeharness --version [garbled]      its version, or garbled, none
 func Main(args []string, stdin io.Reader, stdout io.Writer, getenv func(string) string) int {
+	if len(args) > 0 && args[0] == "--version" {
+		if len(args) > 1 {
+			_, _ = fmt.Fprintln(stdout, "fakeharness, version unknown")
+			return 0
+		}
+		_, _ = fmt.Fprintln(stdout, "fakeharness "+Version)
+		return 0
+	}
 	if len(args) > 0 && args[0] == "--hook-relay" {
 		return relayHook(args[1:], stdin, stdout)
 	}

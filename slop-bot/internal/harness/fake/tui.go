@@ -45,6 +45,7 @@ type tui struct {
 	ignoreInterrupts bool
 	quietCancel      bool
 	dropSubmits      int
+	footer           string
 }
 
 func runTUI(o *tuiOptions) int {
@@ -231,6 +232,10 @@ func (t *tui) command(c *Command) (int, bool) {
 		t.quietCancel = c.On
 	case CmdDropSubmits:
 		t.dropSubmits = c.Count
+	case CmdHook:
+		t.hook(c.Text, &HookPayload{})
+	case CmdFooter:
+		t.footer = c.Text
 	case CmdExit:
 		t.rep.ack(c.Cmd)
 		return c.Code, true
@@ -289,6 +294,9 @@ func (t *tui) draw() {
 	footer := footerIdle
 	if t.inTurn {
 		footer = footerBusy
+	}
+	if t.footer != "" {
+		footer = t.footer
 	}
 	lines := []string{title, t.status, "> " + strings.ReplaceAll(t.input, "\n", " "), footer}
 	t.write("\x1b[H\x1b[2J" + strings.Join(lines, "\r\n"))

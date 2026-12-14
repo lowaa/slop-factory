@@ -29,6 +29,8 @@ type Sessions struct {
 	HookTrust      time.Duration
 	ConfirmTimeout time.Duration
 	RenderTimeout  time.Duration
+	// UnknownScreenAfter is Options'; zero is the kit's default.
+	UnknownScreenAfter time.Duration
 	// Gate is Options.Gate.
 	Gate harness.ToolGate
 }
@@ -39,7 +41,7 @@ func (s *Sessions) Options(p *Profile, session string) *Options {
 		Profile: p, Host: s.Host, Hub: s.Hub, Session: session,
 		Pointer: s.Pointer, Logger: s.Logger, Clock: s.Clock,
 		PollInterval: s.PollInterval, HookTrust: s.HookTrust, ConfirmTimeout: s.ConfirmTimeout, RenderTimeout: s.RenderTimeout,
-		Gate: s.Gate,
+		UnknownScreenAfter: s.UnknownScreenAfter, Gate: s.Gate,
 	}
 }
 

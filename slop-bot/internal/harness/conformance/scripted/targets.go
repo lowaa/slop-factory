@@ -70,8 +70,12 @@ type Target struct {
 	Env map[string]string
 	// Guarded says the merge guard checks its tool calls: the pre-tool hook
 	// for Claude Code and pi, TargetOptions.Guard for Codex, whose hooks
-	// don't run under app-server (docs/merge_guard.md).
+	// don't run under app-server (docs/merge_guard.md), and for agy, whose
+	// hooks reach its driver through the hook hub.
 	Guarded bool
+	// BootReply is the model's answer to the turn the harness runs by
+	// itself at each new conversation (Options.BootReply), or "".
+	BootReply string
 	// Harness is the adapter.
 	Harness harness.AIHarness
 	// claudeConfig is Claude Code's config dir, for TrustClaudeFolder.
@@ -86,8 +90,9 @@ type TargetOptions struct {
 	ServerURL string
 	// PreToolHook is the merge guard's argv, for the harnesses that run one.
 	PreToolHook []string
-	// Guard is Codex's merge guard, which answers its command approvals
-	// in-process; nil runs it unguarded.
+	// Guard is the merge guard for the harnesses that put tool calls to it
+	// in-process: Codex's command approvals, agy's PreToolUse hooks through
+	// tuidriver. Nil runs them unguarded.
 	Guard harness.ToolGate
 }
 

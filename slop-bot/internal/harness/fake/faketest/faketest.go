@@ -150,6 +150,8 @@ type TUIOptions struct {
 	// RenderTimeout is on the wall clock whatever Clock is; zero is
 	// renderTimeout.
 	RenderTimeout time.Duration
+	// UnknownScreenAfter is the driver's; zero is its default.
+	UnknownScreenAfter time.Duration
 }
 
 // NewTUI is a fake/tui rig, torn down when the test ends.
@@ -165,6 +167,7 @@ func NewTUI(t *testing.T, opts *TUIOptions) *TUI {
 		Sessions: tuidriver.Sessions{
 			Host: host, Hub: hub, Pointer: Pointer, Logger: slog.New(slog.DiscardHandler), Clock: clock.Or(opts.Clock),
 			PollInterval: opts.PollInterval, HookTrust: opts.HookTrust, ConfirmTimeout: opts.ConfirmTimeout, RenderTimeout: opts.RenderTimeout,
+			UnknownScreenAfter: opts.UnknownScreenAfter,
 		},
 	}
 	if h.RenderTimeout == 0 {

@@ -71,6 +71,9 @@ type Options struct {
 	// RenderTimeout bounds the wait for a paste to show on screen, and a
 	// graceful Stop's wait for the idle prompt before it types the quit.
 	RenderTimeout time.Duration
+	// UnknownScreenAfter is how long a running turn's screen may match no
+	// marker before it is warned of as drift. Zero is a minute.
+	UnknownScreenAfter time.Duration
 	// Gate, optional, is put every tool call a pre-tool hook asks about,
 	// where the profile can refuse one (the daemon's merge guard), as the
 	// hook's caller (harness.CallerFrom).
@@ -101,6 +104,9 @@ func (o *Options) normalised() (*Options, error) {
 	}
 	if n.RenderTimeout <= 0 {
 		n.RenderTimeout = defaultRenderTimeout
+	}
+	if n.UnknownScreenAfter <= 0 {
+		n.UnknownScreenAfter = defaultUnknownScreenAfter
 	}
 	return &n, nil
 }
@@ -170,6 +176,14 @@ type Conversation struct {
 	killed   bool
 	closing  bool
 	exitErr  error
+	// drift watches for a harness changed under the profile. toolOpen is a
+	// tool call between its start and end; unknownSince starts the running
+	// turn's current stretch of unrecognised screen, and unknownWarned says
+	// it was warned of.
+	drift         *driverkit.Drift
+	toolOpen      bool
+	unknownSince  time.Time
+	unknownWarned bool
 
 	// hooks are the hooks in flight, which Close waits for.
 	hooks sync.WaitGroup
@@ -191,6 +205,7 @@ func newConversation(opts *Options) *Conversation {
 		turns:     driverkit.NewTurns(),
 		submitted: make(chan struct{}),
 		unroute:   func() {},
+		drift:     newDrift(opts),
 	}
 	return c
 }
@@ -230,6 +245,8 @@ func Start(ctx context.Context, opts *Options, ws *harness.Workspace, resume *ha
 	// A resumed id is known now, and its hooks may never repeat it.
 	c.recordID(ctx)
 	c.watch()
+	// While the harness starts, which takes far longer.
+	c.checkVersion(ctx, spec)
 	if err := c.awaitReady(ctx); err != nil {
 		_ = c.kill(c.boundedContext())
 		return nil, err
@@ -401,6 +418,9 @@ func (c *Conversation) turnEnded(outcome harness.TurnOutcome) []harness.Event {
 	if !ended {
 		return nil
 	}
+	// A tool call the harness never reported ending (one refused at its
+	// own prompt) ends with its turn.
+	c.toolOpen = false
 	if outcome == "" {
 		outcome = harness.TurnCompleted
 	}

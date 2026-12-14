@@ -32,9 +32,12 @@ const stepTimeout = 60 * time.Second
 
 func TestMain(m *testing.M) {
 	scripted.ExecIfLauncher()
+	// As the fake harness, this binary is agy's hook relay (agy_test.go).
+	// Before the CLI hook: agy's merge guard test runs in a guard workspace,
+	// whose environment asks for that too.
+	faketest.ExecIfFake()
 	execIfHook()
-	// Last: as the fake harness, this binary is agy's hook relay (agy_test.go).
-	faketest.Main(m)
+	os.Exit(m.Run())
 }
 
 func optIn(t *testing.T) {
@@ -103,12 +106,11 @@ func (f *fixture) subject(h harness.AIHarness, extraEnv map[string]string) *conf
 type newTarget func(*testing.T, *scripted.TargetOptions) *scripted.Target
 
 // targetSubject is the subject for a harness scripted has a Target for,
-// launched through the puppet's launcher; o says how the Target is built,
-// less its binary and server, which are the fixture's.
-func targetSubject(t *testing.T, name, bin string, shell *scripted.Shell, target newTarget, o scripted.TargetOptions) *conformance.Subject {
+// launched through the puppet's launcher, which po configures; o says how
+// the Target is built, less its binary and server, which are the fixture's.
+func targetSubject(t *testing.T, name, bin string, po *scripted.Options, target newTarget, o scripted.TargetOptions) *conformance.Subject {
 	t.Helper()
-	// pi takes one queued steer per model call, by default.
-	f := newFixture(t, name, bin, &scripted.Options{Shell: shell, OneSteerPerCall: name == "pi"})
+	f := newFixture(t, name, bin, po)
 	o.Binary, o.ServerURL = f.bin, f.server.URL()
 	tg := target(t, &o)
 	tg.Workspace(f.ws)
@@ -130,7 +132,7 @@ func TestClaudeCodeConformance(t *testing.T) {
 	optIn(t)
 	bin := binary(t, "claude")
 	conformance.Run(t, func(t *testing.T) *conformance.Subject {
-		return targetSubject(t, "claude", bin, scripted.ClaudeCodeShell, scripted.ClaudeCode, scripted.TargetOptions{})
+		return targetSubject(t, "claude", bin, &scripted.Options{Shell: scripted.ClaudeCodeShell}, scripted.ClaudeCode, scripted.TargetOptions{})
 	})
 }
 
@@ -141,7 +143,7 @@ func TestCodexConformance(t *testing.T) {
 	conformance.Run(t, func(t *testing.T) *conformance.Subject {
 		// Guarded, as the daemon runs it: every command goes through an
 		// approval, which must not slow or break anything else.
-		return targetSubject(t, "codex", bin, scripted.CodexShell, scripted.Codex, scripted.TargetOptions{Guard: codexGuard(t)})
+		return targetSubject(t, "codex", bin, &scripted.Options{Shell: scripted.CodexShell}, scripted.Codex, scripted.TargetOptions{Guard: realGuard(t)})
 	})
 }
 
@@ -150,7 +152,8 @@ func TestPiConformance(t *testing.T) {
 	optIn(t)
 	bin := binary(t, "pi")
 	conformance.Run(t, func(t *testing.T) *conformance.Subject {
-		return targetSubject(t, "pi", bin, scripted.PiShell, scripted.Pi, scripted.TargetOptions{})
+		// pi takes one queued steer per model call, by default.
+		return targetSubject(t, "pi", bin, &scripted.Options{Shell: scripted.PiShell, OneSteerPerCall: true}, scripted.Pi, scripted.TargetOptions{})
 	})
 }
 

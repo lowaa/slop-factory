@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -44,8 +45,12 @@ func ExecIfLauncher() {
 }
 
 func launch(target, socket string) error {
-	if err := reportPid(socket, os.Getpid()); err != nil {
-		return err
+	// A version query (tuidriver's check as a session starts) is no
+	// session: the puppet pairs each reported pid with a start.
+	if !slices.Equal(os.Args[1:], []string{"--version"}) {
+		if err := reportPid(socket, os.Getpid()); err != nil {
+			return err
+		}
 	}
 	// argv[0] is the target's path: pi's launcher script finds its install
 	// from $0.

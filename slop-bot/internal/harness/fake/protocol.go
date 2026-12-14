@@ -56,6 +56,9 @@ type Command struct {
 	Count int `json:"count,omitempty"`
 }
 
+// Version is the version the fake reports to --version.
+const Version = "1.4.2"
+
 // Commands.
 const (
 	CmdTurnStart        = "turn_start"
@@ -81,6 +84,12 @@ const (
 	// CmdIgnoreHangup (TUI mode) makes the fake survive SIGHUP, as a TUI
 	// that misses its terminal closing would.
 	CmdIgnoreHangup = "ignore_hangup"
+	// CmdHook (TUI mode) runs the hook named Text, which the fake's profile
+	// doesn't know: a hook a newer harness added.
+	CmdHook = "hook"
+	// CmdFooter (TUI mode) draws Text in place of the busy or idle footer,
+	// as a harness that changed its footer would; "" restores it.
+	CmdFooter = "footer"
 )
 
 // Report is what the fake tells the test.

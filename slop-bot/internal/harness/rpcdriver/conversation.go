@@ -10,14 +10,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/agentproc"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/driverkit"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/versions"
 )
-
-// driftWarnAt is how many unknown or undecodable lines a conversation sees
-// before it warns that the protocol may have changed, and again at ten
-// times as many: a renamed turn end would leave every turn running, and
-// nothing else would say why.
-const driftWarnAt = 20
 
 // Conversation is a programmatic session.
 type Conversation struct {
@@ -36,11 +29,9 @@ type Conversation struct {
 	lines  chan stdoutLine
 	exited chan struct{}
 
-	// drift counts unknown and undecodable lines, and warnAt is the next
-	// count to warn at; versioned says a version was checked.
-	drift     int
-	warnAt    int
-	versioned bool
+	// drift, guarded by mu, counts unknown and undecodable lines and checks
+	// the version.
+	drift *driverkit.Drift
 	// sendMu keeps a Send and the exit apart: a Send holds it shared from
 	// its check to its codec's return, and the exit takes it whole to mark
 	// the session gone. A message is then either recorded (the codec holds
@@ -62,7 +53,9 @@ func Start(ctx context.Context, opts *Options) (*Conversation, error) {
 		turns:  driverkit.NewTurns(),
 		lines:  make(chan stdoutLine, 64),
 		exited: make(chan struct{}),
-		warnAt: driftWarnAt,
+		drift: driverkit.NewDrift(&driverkit.DriftOptions{
+			Harness: opts.Harness, Unit: "lines", Tested: opts.Tested, Logger: opts.Logger, Clock: opts.Clock,
+		}),
 	}
 	c.wire.notes = c
 	go c.read()
@@ -174,18 +167,7 @@ func (c *Conversation) oversized(prefix []byte) []harness.Event {
 func (c *Conversation) version(v string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.versioned {
-		return
-	}
-	c.versioned = true
-	tested := c.opts.Tested
-	if tested == (versions.Range{}) || tested.Contains(v) {
-		c.opts.Logger.Info("rpcdriver: harness version", "harness", c.opts.Harness, "version", v)
-		return
-	}
-	text := fmt.Sprintf("%s %s is outside the tested range (%s): its protocol may have changed", c.opts.Harness, v, tested)
-	c.opts.Logger.Warn("rpcdriver: "+text, "harness", c.opts.Harness)
-	c.events.Push(harness.Event{Kind: harness.Warning, At: c.opts.Clock.Now(), Text: text})
+	c.events.Push(c.drift.Version(v)...)
 }
 
 func (c *Conversation) unknown(kind string) {
@@ -193,20 +175,11 @@ func (c *Conversation) unknown(kind string) {
 	c.drifted("a line of unknown kind " + kind)
 }
 
-// drifted counts one line the codec couldn't read, and warns at each
-// threshold.
+// drifted counts one line the codec couldn't read.
 func (c *Conversation) drifted(last string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.drift++
-	if c.drift < c.warnAt {
-		return
-	}
-	c.warnAt *= 10
-	text := fmt.Sprintf("%d lines from %s this session were unknown or undecodable, the last %s: its protocol may have changed",
-		c.drift, c.opts.Harness, last)
-	c.opts.Logger.Warn("rpcdriver: "+text, "harness", c.opts.Harness)
-	c.events.Push(harness.Event{Kind: harness.Warning, At: c.opts.Clock.Now(), Text: text})
+	c.events.Push(c.drift.Count(last)...)
 }
 
 // Ref implements harness.Conversation.

@@ -118,7 +118,11 @@ func guardTest(t *testing.T, name string, target newTarget, guard harness.ToolGa
 	t.Cleanup(func() { _ = server.Close() })
 	ws, hook := guardWorkspace(t)
 	tg := target(t, &scripted.TargetOptions{Binary: bin, ServerURL: server.URL(), PreToolHook: hook, Guard: guard})
-	require.NoError(t, server.Load(guardScript(tg.Shell.Tool, tg.Shell.Input)))
+	script := guardScript(tg.Shell.Tool, tg.Shell.Input)
+	if tg.BootReply != "" {
+		script.Turns = append([]*scriptedmodel.Turn{{Text: tg.BootReply}}, script.Turns...)
+	}
+	require.NoError(t, server.Load(script))
 	tg.Workspace(ws)
 	runGuardTurn(t, tg.Harness, ws, nil)
 	assertGuarded(t, server)
@@ -130,9 +134,10 @@ func TestClaudeCodeMergeGuard(t *testing.T) {
 	guardTest(t, "claude", scripted.ClaudeCode, nil)
 }
 
-// codexGuard is the real guard, classifier and all, for an agent on ticket
-// 7, which has no AutoMerge and no grant: what the daemon gives Codex.
-func codexGuard(t *testing.T) harness.ToolGate {
+// realGuard is the real guard, classifier and all, for an agent on ticket
+// 7, which has no AutoMerge and no grant: what the daemon gives Codex and
+// agy, which put their tool calls to it in-process.
+func realGuard(t *testing.T) harness.ToolGate {
 	t.Helper()
 	git, err := gitx.New(&gitx.Options{Bin: "git", Logger: logger()})
 	require.NoError(t, err)
@@ -173,7 +178,7 @@ func (noGrants) Granted(context.Context, ident.TicketID) (bool, error) { return 
 func TestCodexMergeGuard(t *testing.T) {
 	t.Parallel()
 	optIn(t)
-	guardTest(t, "codex", scripted.Codex, codexGuard(t))
+	guardTest(t, "codex", scripted.Codex, realGuard(t))
 }
 
 // TestCodexMergeGuardAfterResume: a thread started unguarded (approvalPolicy
@@ -188,7 +193,7 @@ func TestCodexMergeGuardAfterResume(t *testing.T) {
 	t.Cleanup(func() { _ = server.Close() })
 	ws, _ := guardWorkspace(t)
 	unguarded := scripted.Codex(t, &scripted.TargetOptions{Binary: bin, ServerURL: server.URL()})
-	guarded := scripted.Codex(t, &scripted.TargetOptions{Binary: bin, ServerURL: server.URL(), Guard: codexGuard(t)})
+	guarded := scripted.Codex(t, &scripted.TargetOptions{Binary: bin, ServerURL: server.URL(), Guard: realGuard(t)})
 	script := guardScript(unguarded.Shell.Tool, unguarded.Shell.Input)
 	script.Turns = append([]*scriptedmodel.Turn{{Text: "hello"}}, script.Turns...)
 	require.NoError(t, server.Load(script))
@@ -198,6 +203,15 @@ func TestCodexMergeGuardAfterResume(t *testing.T) {
 	guarded.Harness.(*codex.Harness).Environ = unguarded.Harness.(*codex.Harness).Environ
 	runGuardTurn(t, guarded.Harness, ws, &ref)
 	assertGuarded(t, server)
+}
+
+// TestAgyMergeGuard: agy's PreToolUse hook reaches its driver through the
+// hook hub, as it reaches the daemon, and the driver puts the call agy's
+// real payload names to the guard in-process (tuidriver's Gate).
+func TestAgyMergeGuard(t *testing.T) {
+	t.Parallel()
+	optIn(t)
+	guardTest(t, "agy", agyTarget, realGuard(t))
 }
 
 func TestPiMergeGuard(t *testing.T) {
