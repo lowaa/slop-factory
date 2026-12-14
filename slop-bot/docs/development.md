@@ -136,7 +136,8 @@ tmux's is `versions.Tmux`). To bump a harness:
 
 `./test.sh` checks that each pin is inside its harness's `Tested` range and
 that Codex's protocol was generated from the pinned version
-(`internal/harness/builtin/pins_test.go`), so a step left out fails there.
+(`internal/harness/builtin/pins_test.go`), so a forgotten step 2's
+`go generate` or step 4 fails there; nothing checks the fixtures' version.
 
 ### Mutation testing
 
