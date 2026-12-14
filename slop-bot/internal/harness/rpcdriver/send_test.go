@@ -23,7 +23,7 @@ func (failSendCodec) Send(context.Context, *Wire, *harness.Message, bool) error 
 func (c *Conversation) turnOn() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.inTurn
+	return c.turns.Running()
 }
 
 // A send to a harness that has gone is refused, and opens no turn: nothing
@@ -50,7 +50,7 @@ func TestAFailedSendUndoesOnlyTheTurnItOpened(t *testing.T) {
 		c.opts.Codec = failSendCodec{}
 		if mid {
 			c.mu.Lock()
-			c.openTurn()
+			c.turns.Open()
 			c.mu.Unlock()
 		}
 
