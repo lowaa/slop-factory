@@ -317,8 +317,8 @@ func outcomeOr(outcome string) string {
 
 func (f *proc) callID() string { return "call-" + strconv.Itoa(f.calls) }
 
-// record appends e to the transcript, stamped now: the fake is a separate
-// process, with no clock of the test's to read.
+// record appends e to the transcript, stamped now: the fake is given no
+// clock of the test's to read, in its own process or in the test's.
 func (f *proc) record(e transcript.Entry) {
 	if f.transcript == nil {
 		return
