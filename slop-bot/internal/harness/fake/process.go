@@ -61,11 +61,16 @@ func Main(args []string, stdin io.Reader, stdout io.Writer, getenv func(string) 
 	if tui {
 		args = args[1:]
 	}
-	return run(&runOptions{args: args, tui: tui, stdin: stdin, stdout: stdout, getenv: getenv})
+	return run(&runOptions{ctx: context.Background(), args: args, tui: tui, stdin: stdin, stdout: stdout, getenv: getenv})
 }
 
 // runOptions are one run of the fake, in its own process or in the test's.
 type runOptions struct {
+	// ctx ending ends the run at once, as a signal ends the process, and
+	// the command it is running (CmdRun): in its own process the signal
+	// reaches the command's group too; in the test's, the loop would wait
+	// on the command.
+	ctx    context.Context
 	args   []string
 	tui    bool
 	stdin  io.Reader
@@ -75,9 +80,6 @@ type runOptions struct {
 	// the process's own, which in-process are the test's, not the agent's.
 	env []string
 	dir string
-	// stop ends the run at once, as a signal ends the process; nil never
-	// does.
-	stop <-chan struct{}
 }
 
 func run(o *runOptions) int {
@@ -98,19 +100,7 @@ func run(o *runOptions) int {
 		}
 		notice = fmt.Sprintf("warning: conversation %q not found", MissingID)
 	}
-	// A command the run is running ends with it: in its own process, the
-	// signal reaches the command's group too; in the test's, only this
-	// does, and the loop waits on the command.
-	runCtx, cancelRuns := context.WithCancel(context.Background())
-	defer cancelRuns()
-	go func() {
-		select {
-		case <-o.stop:
-			cancelRuns()
-		case <-over:
-		}
-	}()
-	rep := &reporter{ctx: runCtx, env: o.env, dir: o.dir}
+	rep := &reporter{ctx: o.ctx, env: o.env, dir: o.dir}
 	var tr *json.Encoder
 	if dir := getenv(EnvTranscripts); dir != "" {
 		// Appended to, so a resumed conversation keeps one transcript, as
@@ -140,7 +130,7 @@ func run(o *runOptions) int {
 	f := &proc{out: json.NewEncoder(stdout), rep: rep, id: id, transcript: tr, noSteer: getenv(EnvNoSteer) == "1"}
 	msgs := readStdin(stdin, over)
 	rep.report(Report{Rep: RepStarted, ID: id, Resumed: resumed})
-	return f.loop(msgs, cmds, o.stop)
+	return f.loop(o.ctx, msgs, cmds)
 }
 
 // reporter sends reports to the controller, when there is one.
@@ -209,14 +199,14 @@ type proc struct {
 	later   []*inMsg
 }
 
-// stoppedCode is a run's code when stop ended it; the in-process fake
-// reports the signal's instead.
+// stoppedCode is a run's code when its context ended it; the in-process
+// fake reports the signal's instead.
 const stoppedCode = -1
 
-func (f *proc) loop(msgs <-chan *inMsg, cmds <-chan Command, stop <-chan struct{}) int {
+func (f *proc) loop(ctx context.Context, msgs <-chan *inMsg, cmds <-chan Command) int {
 	for {
 		select {
-		case <-stop:
+		case <-ctx.Done():
 			return stoppedCode
 		case m, ok := <-msgs:
 			if !ok {

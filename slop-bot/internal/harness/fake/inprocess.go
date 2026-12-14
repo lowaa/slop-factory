@@ -29,12 +29,14 @@ func launchInProcess(_ context.Context, spec *harness.LaunchSpec) (rpcdriver.Pro
 	}
 	stdinR, stdinW := io.Pipe()
 	stdoutR, stdoutW := io.Pipe()
-	p := &inProcess{stdin: stdinW, stdout: stdoutR, stop: make(chan struct{}), done: make(chan struct{})}
+	ctx, kill := context.WithCancel(context.Background())
+	p := &inProcess{stdin: stdinW, stdout: stdoutR, kill: kill, done: make(chan struct{})}
 	go func() {
+		defer kill()
 		code := run(&runOptions{
 			args: spec.Args, stdin: stdinR, stdout: stdoutW,
 			getenv: func(k string) string { return env[k] },
-			env:    spec.Env, dir: spec.Dir, stop: p.stop,
+			env:    spec.Env, dir: spec.Dir, ctx: ctx,
 		})
 		p.exited(code)
 		// As a process's exit closes its pipes: the driver reads to EOF
@@ -50,8 +52,9 @@ type inProcess struct {
 	stdin  *io.PipeWriter
 	stdout *io.PipeReader
 
-	stopOnce sync.Once
-	stop     chan struct{}
+	signalled sync.Once
+	// kill ends the run's context: the fake's signal.
+	kill context.CancelFunc
 
 	mu sync.Mutex
 	// sig is the first signal, which ends the run as it would the process.
@@ -85,11 +88,11 @@ func (p *inProcess) ExitCode() int {
 // Signal ends the run, whatever sig is: the fake in its own process
 // handles no signal, so each one kills it.
 func (p *inProcess) Signal(sig syscall.Signal) error {
-	p.stopOnce.Do(func() {
+	p.signalled.Do(func() {
 		p.mu.Lock()
 		p.sig = sig
 		p.mu.Unlock()
-		close(p.stop)
+		p.kill()
 	})
 	return nil
 }
