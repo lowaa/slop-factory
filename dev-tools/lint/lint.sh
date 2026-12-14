@@ -12,9 +12,9 @@
 #   PATH...        the projects those files or directories are in, or under
 #   (neither)      every project
 #
-#   --no-repo      skip the repo-wide tools (knip, jscpd, shellcheck, shfmt),
-#                  which otherwise always run; shell scripts among the paths
-#                  still get shellcheck and shfmt
+#   --no-repo      skip the repo-wide tools (knip, jscpd, gopins, shellcheck,
+#                  shfmt), which otherwise always run; shell scripts among
+#                  the paths still get shellcheck and shfmt
 #   --repo-only    only the repo-wide tools: what CI's lint job runs, every
 #                  project's own lint being in its test.sh
 #   --prune, --rebaseline, --only=TOOL[,TOOL]
@@ -46,7 +46,7 @@ declare -A TOOLS=(
   [go]="staticcheck errcheck gosec gocognit revive deadcode"
   [oxlint]="oxlint"
   [ruff]="ruff"
-  [repo]="knip jscpd"
+  [repo]="knip jscpd gopins"
   [shell]="shellcheck shfmt"
 )
 

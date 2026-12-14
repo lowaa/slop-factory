@@ -8,8 +8,8 @@ require (
 	github.com/google/uuid v1.6.0
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/lowaa/go-server-kit v0.2.0
-	github.com/lowaa/slop-factory/artifact-store v0.0.0-20261118121736-c1a6832892a8
-	github.com/lowaa/slop-factory/slop-review/report v0.0.0-20261129214105-104616cbc9d9
+	github.com/lowaa/slop-factory/artifact-store v0.0.0-20261130003044-34dcbde00de3
+	github.com/lowaa/slop-factory/slop-review/report v0.0.0-20261130003044-34dcbde00de3
 	github.com/moby/moby/api v1.57.0
 	github.com/moby/moby/client v0.6.3
 	github.com/modelcontextprotocol/go-sdk v1.8.0

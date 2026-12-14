@@ -17,7 +17,9 @@ system that implements it: slop-bot's local mode, and slop-tickets.
 A system calls the rules and the policy inside the write they judge; they
 run in the system (the server, for a remote one), never in its clients.
 
-Consumed through `go.work`, like the `go-*` modules.
+Consumed through `go.work`, like the `go-*` modules. slop-bot's `go.mod`
+also pins it for `GOWORK=off` builds: after a change here, bump that pin
+(`dev-tools/lint/README.md`, gopins).
 
 ## Tests
 

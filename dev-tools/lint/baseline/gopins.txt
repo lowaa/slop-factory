@@ -1,0 +1,3 @@
+# In-repo Go modules pinned at a commit whose copy of the module is not the
+# repo's (gopins.sh). Fix them, never baseline them: GOWORK=off builds and
+# the mutation runs would test against the old code.

@@ -78,7 +78,7 @@ jobs:
           go: "true"
       - run: ${{ matrix.lib }}/test.sh
 
-  # The repo-wide linters (knip, jscpd, shellcheck, shfmt): what
+  # The repo-wide linters (knip, jscpd, gopins, shellcheck, shfmt): what
   # `lint.sh --changed` runs beside the changed projects' runners, which
   # run here in each suite's own test.sh, in the jobs above and below.
   # Always, as they read the whole repo.
@@ -89,8 +89,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # gopins looks up the commits the in-repo Go pins name.
+          fetch-depth: 0
       - uses: ./.github/actions/setup
         with:
+          go: "true"
+          go-lint-tools: "false"
           npm-ci: root
       - run: dev-tools/lint/lint.sh --repo-only
 
@@ -131,6 +135,7 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: bats/run.sh --recursive dev-tools
       - run: dev-tools/ci/test.sh
+      - run: dev-tools/lint/spec.sh
 
   slop-review:
     needs: changes

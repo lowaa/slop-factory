@@ -7,11 +7,14 @@
 #          workspaces and the e2e suite (knip.jsonc)
 #   jscpd  duplicated code across Go and TypeScript (.jscpd.json), counted
 #          per pair of files
+#   gopins in-repo Go modules' pins on each other that GOWORK=off builds
+#          would resolve to old code (gopins.sh)
 #
 #   dev-tools/lint/repo.sh [--prune|--rebaseline] [--only=TOOL[,TOOL]]
 #
-# Needs the root `npm ci`: knip loads the workspaces' Vite and Storybook
-# configs. CI's lint job runs it; see README.md.
+# Needs the root `npm ci` (knip loads the workspaces' Vite and Storybook
+# configs), and Go and the git history for gopins. CI's lint job runs it;
+# see README.md.
 set -euo pipefail
 export LC_ALL=C
 # shellcheck source=SCRIPTDIR/../require_bash.sh
@@ -23,7 +26,9 @@ LINT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "${LINT_DIR}/lib.sh"
 REPO="$(cd "${LINT_DIR}/../.." && pwd)"
 BIN="${REPO}/node_modules/.bin"
-ALL_TOOLS=(knip jscpd)
+ALL_TOOLS=(knip jscpd gopins)
+# The tools that read their own report into findings, not findings.mjs.
+OWN_FINDINGS=(gopins)
 
 usage() {
   echo "usage: repo.sh [--prune|--rebaseline] [--only=TOOL[,TOOL]]   tools: ${ALL_TOOLS[*]}" >&2
@@ -44,7 +49,7 @@ for t in "${tools[@]}"; do
     echo "repo.sh: unknown tool '${t}'" >&2
     usage
   }
-  [[ -x "${BIN}/${t}" ]] || {
+  [[ " ${OWN_FINDINGS[*]} " == *" ${t} "* || -x "${BIN}/${t}" ]] || {
     echo "repo.sh: no ${BIN}/${t}; run npm ci at the repo root" >&2
     exit 2
   }
@@ -71,10 +76,21 @@ report_jscpd() {
   cat "${WORK}/jscpd/jscpd-report.json"
 }
 
+report_gopins() { "${LINT_DIR}/gopins.sh"; }
+
+# findings TOOL: its report, on stdin, as ratchet.sh's finding lines.
+findings() {
+  if [[ " ${OWN_FINDINGS[*]} " == *" $1 "* ]]; then
+    cat
+  else
+    node "${LINT_DIR}/findings.mjs" "$1"
+  fi
+}
+
 failed=()
 for tool in "${tools[@]}"; do
   echo "== ${tool}" >&2
-  if ! report="$("report_${tool}")" || ! found="$(node "${LINT_DIR}/findings.mjs" "${tool}" <<< "${report}")"; then
+  if ! report="$("report_${tool}")" || ! found="$(findings "${tool}" <<< "${report}")"; then
     failed+=("${tool} (did not run)")
     continue
   fi
