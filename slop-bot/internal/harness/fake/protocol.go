@@ -17,7 +17,7 @@ type inMsg struct {
 
 // Wire messages from the fake to slop-bot, on its stdout.
 type outMsg struct {
-	Ev      string `json:"ev"` // hello | turn_start | turn_end | tool_start | tool_end | text | usage | limit
+	Ev      string `json:"ev"` // hello | turn_start | turn_end | tool_start | tool_end | text | usage | limit | warning
 	ID      string `json:"id,omitempty"`
 	Outcome string `json:"outcome,omitempty"`
 	Tool    string `json:"tool,omitempty"`
@@ -72,6 +72,9 @@ const (
 	CmdExit             = "exit"
 	CmdIgnoreInterrupts = "ignore_interrupts"
 	CmdIgnoreEOF        = "ignore_eof"
+	// CmdWarning (rpc mode) has the driver report a Warning with Text, as
+	// rpcdriver does of a harness that may have changed under it.
+	CmdWarning = "warning"
 	// CmdStep (TUI mode) runs the step hook, before a model call: where a
 	// TUI harness takes injected messages mid-turn (agy's PreInvocation).
 	CmdStep = "step"
