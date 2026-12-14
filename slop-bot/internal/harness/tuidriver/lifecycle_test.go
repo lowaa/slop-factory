@@ -409,3 +409,21 @@ func TestACancelWithoutAnIdleFooterEndsTheTurn(t *testing.T) {
 	assert.Equal(t, harness.TurnInterrupted, next(r.ctx, t, r.conv, harness.TurnEnded).Outcome)
 	require.NoError(t, <-interrupted)
 }
+
+// Options a conversation can't run without are refused before a session is
+// started or adopted.
+func TestIncompleteOptionsAreRefused(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	name := fake.SessionName("a1")
+	noSession := &tuidriver.Options{Profile: r.Harness.Profile(), Host: r.Host, Hub: r.Hub, Pointer: faketest.Pointer}
+	_, err := tuidriver.Start(r.ctx, noSession, faketest.Workspace(t, "a1"), nil)
+	require.ErrorContains(t, err, "are required")
+
+	noMarkers := &tuidriver.Options{Profile: &tuidriver.Profile{Harness: "fake"}, Host: r.Host, Hub: r.Hub, Pointer: faketest.Pointer, Session: name}
+	_, err = tuidriver.Adopt(r.ctx, noMarkers, "id")
+	require.ErrorContains(t, err, "profile needs Markers")
+
+	_, err = r.Host.Status(r.ctx, name)
+	assert.True(t, errors.Is(err, sessionhost.ErrNoSession) || errors.Is(err, sessionhost.ErrNoServer), "nothing was started: %v", err)
+}

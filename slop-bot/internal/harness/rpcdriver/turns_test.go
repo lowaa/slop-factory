@@ -14,6 +14,7 @@ import (
 
 	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness/conformance"
 )
 
 // rawCodec reports what each line names, as a codec reports its
@@ -123,8 +124,8 @@ func TestTheKitBracketsTurnsWhateverTheCodecReports(t *testing.T) {
 	c := startRaw(t)
 	ctx := context.Background()
 	// A duplicate start, then an end with a start in one line, then the
-	// end of that turn.
-	for _, line := range []string{"start", "start", "end+start", "end"} {
+	// end of that turn and a stray end with no turn to end.
+	for _, line := range []string{"start", "start", "end+start", "end+end"} {
 		require.NoError(t, c.Send(ctx, &harness.Message{Text: line}))
 	}
 	require.NoError(t, c.Stop(ctx, false))
@@ -132,6 +133,32 @@ func TestTheKitBracketsTurnsWhateverTheCodecReports(t *testing.T) {
 	assert.Equal(t, []harness.EventKind{
 		harness.TurnStarted, harness.TurnEnded, harness.TurnStarted, harness.TurnEnded,
 	}, turnKinds(t, c))
+}
+
+// A graceful Stop waiting for a turn ends when the harness exits instead:
+// the exit settles the turn, and there is nothing left to stop.
+func TestAGracefulStopWaitingOnATurnEndsWithTheExit(t *testing.T) {
+	t.Parallel()
+	c := startRaw(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	require.NoError(t, c.Send(ctx, &harness.Message{Text: "start"}))
+	for ev := range c.Events() {
+		if ev.Kind == harness.TurnStarted {
+			break
+		}
+	}
+	stopped := conformance.StopWaiting(ctx, t, c)
+
+	c.proc.Kill()
+
+	select {
+	case err := <-stopped:
+		require.NoError(t, err)
+	case <-ctx.Done():
+		require.FailNow(t, "the Stop never ended")
+	}
+	assert.Empty(t, turnKinds(t, c), "the exit ends the turn, with no TurnEnded")
 }
 
 // A harness that never reads holds a Send only until its ctx ends: the
