@@ -104,8 +104,11 @@ func TestAForcedStopEndsAnInProcessFakeRunningACommand(t *testing.T) {
 	}
 	require.NotNil(t, exited)
 	assert.Equal(t, 128+int(syscall.SIGTERM), exited.ExitCode, "ended as a signalled process is")
+	// Whether the killed command's report beat the session's end is a race:
+	// what matters is that the Do returned.
 	select {
-	case <-ran:
+	case err := <-ran:
+		t.Logf("the command's Do returned: %v", err)
 	case <-ctx.Done():
 		require.FailNow(t, "the command's Do never returned")
 	}
