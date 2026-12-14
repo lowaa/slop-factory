@@ -123,8 +123,8 @@ func (c *Conversation) dispatch() {
 // a codec reports: a TurnStarted inside a turn is dropped, a TurnEnded with
 // no turn is dropped, and one for a turn a Send opened but the harness
 // never announced gets its TurnStarted first. One step, so a line that
-// ends a turn and starts the next never shows a Stop, which reads the turn
-// state under mu, the session settled.
+// ends a turn and starts the next never shows a Stop (which reads the turn
+// state under mu) the session settled.
 // It never waits for the consumer (driverkit.Events): Decode answers the
 // harness's requests on this goroutine, and the exit it reports is what a
 // Stop waits for.
