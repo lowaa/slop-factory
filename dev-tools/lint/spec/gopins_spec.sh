@@ -76,11 +76,18 @@ Describe 'gopins.sh'
     The error should include 'not 20250101000000'
   End
 
-  It 'finds a pin that is no pseudo-version'
-    pin v1.2.3
-    When run "${GOPINS_SH}"
-    The output should eq 'app/go.mod bad-pseudo-version example.com/r/lib'
-    The error should include 'v1.2.3 is not a pseudo-version'
+  Describe 'a pin that is no pseudo-version'
+    Parameters
+      v1.2.3
+      # A tag that only ends like one: the go command looks it up as a tag.
+      v1.2.3-foo-20260102030100-0123456789ab
+    End
+    It "finds $1"
+      pin "$1"
+      When run "${GOPINS_SH}"
+      The output should eq 'app/go.mod bad-pseudo-version example.com/r/lib'
+      The error should include "$1 is not a pseudo-version"
+    End
   End
 
   Describe 'the pseudo-version forms that follow a tag'

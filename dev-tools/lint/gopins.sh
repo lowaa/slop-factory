@@ -61,13 +61,15 @@ pin_problems() {
   local consumer="$1" module="$2" version="$3" dir="${DIR_OF[$2]}"
   local fix="fix: commit and push the change to ${dir}, then in ${consumer}: GOWORK=off go get ${module}@<that commit>"
   local stamp hash commit when
-  # Its three forms: vX.0.0-yyyymmddhhmmss-abcdefabcdef, and after a tag
-  # vX.Y.(Z+1)-0.yyyymmddhhmmss-abcdefabcdef or vX.Y.Z-pre.0.yyyymmddhhmmss-...
-  if [[ ! "${version}" =~ (-|[-.]0\.)([0-9]{14})-([0-9a-f]{12})$ ]]; then
+  # The go command's grammar (module.IsPseudoVersion), in its three forms:
+  # vX.0.0-yyyymmddhhmmss-abcdefabcdef, and after a tag
+  # vX.Y.(Z+1)-0.yyyymmddhhmmss-... or vX.Y.Z-pre.0.yyyymmddhhmmss-...
+  local re='^v[0-9]+\.(0\.0-|[0-9]+\.[0-9]+-([^+]*\.)?0\.)([0-9]{14})-([0-9a-f]{12})$'
+  if [[ ! "${version}" =~ ${re} ]]; then
     problem "${consumer}" bad-pseudo-version "${module}" "${consumer}/go.mod: ${module} ${version} is not a pseudo-version" "${fix}"
     return
   fi
-  stamp="${BASH_REMATCH[2]}" hash="${BASH_REMATCH[3]}"
+  stamp="${BASH_REMATCH[3]}" hash="${BASH_REMATCH[4]}"
   if ! commit="$(git rev-parse -q --verify "${hash}^{commit}")" || ! git merge-base --is-ancestor "${commit}" HEAD; then
     problem "${consumer}" unreachable-pin "${module}" "${consumer}/go.mod: ${module} ${version}: commit ${hash} is not in HEAD's history" "${fix}"
     return
