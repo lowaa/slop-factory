@@ -23,9 +23,10 @@ func headerAPIVersion(h http.Header) int {
 	return n
 }
 
-// apiSkewError is the two sides speaking different API versions. Both sides
-// say it the same way: the daemon to a CLI it refuses, which may be too old
-// to say it itself, and the CLI to a daemon it won't believe.
+// APISkewError is the two sides speaking different API versions. Every
+// side says it the same way: the daemon to a CLI it refuses, which may be
+// too old to say it itself, the CLI to a daemon it won't believe, and
+// `health` and `doctor` as their warning.
 func APISkewError(s *APISides) error {
 	builds := ""
 	if s.CLIBuild != "" && s.DaemonBuild != "" {

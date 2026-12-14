@@ -17,19 +17,26 @@ import (
 	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
-// rawRequest sends body to method path as token ("" for the user),
-// speaking apiVersion (0 for none, as a CLI from before them); the caller
-// closes the answer.
-func rawRequest(t *testing.T, socket, token, method, path, body string, apiVersion int) *http.Response {
+// rawReq is a request made by hand, as no client of this build would.
+type rawReq struct {
+	// token is the caller's: "" for the user.
+	token, method, path, body string
+	// api is the API version it speaks: 0 for none, as a CLI from before
+	// them.
+	api int
+}
+
+// rawRequest sends r to the daemon at socket; the caller closes the answer.
+func rawRequest(t *testing.T, socket string, r *rawReq) *http.Response {
 	t.Helper()
 	c := &http.Client{Transport: &http.Transport{DialContext: control.Dialer(socket)}}
-	req, err := http.NewRequestWithContext(context.Background(), method, "http://slop-bot"+path, strings.NewReader(body))
+	req, err := http.NewRequestWithContext(context.Background(), r.method, "http://slop-bot"+r.path, strings.NewReader(r.body))
 	require.NoError(t, err)
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
+	if r.token != "" {
+		req.Header.Set("Authorization", "Bearer "+r.token)
 	}
-	if apiVersion != 0 {
-		req.Header.Set(control.APIVersionHeader, strconv.Itoa(apiVersion))
+	if r.api != 0 {
+		req.Header.Set(control.APIVersionHeader, strconv.Itoa(r.api))
 	}
 	resp, err := c.Do(req)
 	require.NoError(t, err)
@@ -41,7 +48,7 @@ func rawRequest(t *testing.T, socket, token, method, path, body string, apiVersi
 // refusal by version or policy comes before the body is read.
 func rawCallCode(t *testing.T, socket, token, method, path string, apiVersion int) (int, string) {
 	t.Helper()
-	resp := rawRequest(t, socket, token, method, path, "", apiVersion)
+	resp := rawRequest(t, socket, &rawReq{token: token, method: method, path: path, api: apiVersion})
 	defer func() { _ = resp.Body.Close() }()
 	var eb control.ErrorBody
 	_ = json.NewDecoder(resp.Body).Decode(&eb)
@@ -52,7 +59,7 @@ func rawCallCode(t *testing.T, socket, token, method, path string, apiVersion in
 // the status.
 func rawCall(t *testing.T, socket, token, method, path, body string) int {
 	t.Helper()
-	resp := rawRequest(t, socket, token, method, path, body, api.Version)
+	resp := rawRequest(t, socket, &rawReq{token: token, method: method, path: path, body: body, api: api.Version})
 	_ = resp.Body.Close()
 	return resp.StatusCode
 }
@@ -178,7 +185,7 @@ func TestTheHookRelayRefusesTheUserAndAnotherAgentsSession(t *testing.T) {
 // readEvents reads the whole event log as token sees it.
 func readEvents(t *testing.T, socket, token string) []map[string]any {
 	t.Helper()
-	resp := rawRequest(t, socket, token, http.MethodGet, "/v1/events", "", api.Version)
+	resp := rawRequest(t, socket, &rawReq{token: token, method: http.MethodGet, path: "/v1/events", api: api.Version})
 	defer func() { _ = resp.Body.Close() }()
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 	var out []map[string]any

@@ -338,7 +338,8 @@ func TestAnAPIVersionMismatchIsRefusedBeforeTheHandler(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			ts := serveWith(t, tokens{}, &ServerOptions{Version: "d1", APIVersion: tc.daemon})
-			c := ts.client("", WithVersion("c1"), WithAPIVersion(tc.cli))
+			c := ts.client("", WithVersion("c1"))
+			c.api = tc.cli
 			_, err := Call(context.Background(), c, echoRoute, &echo{Text: "hi"})
 			require.ErrorIs(t, err, ErrVersionSkew)
 			assert.EqualError(t, err, "the slop-bot CLI and daemon are different versions: the daemon runs "+tc.wantDaemon+
@@ -358,7 +359,9 @@ func TestAnAPIVersionMismatchIsRefusedBeforeTheHandler(t *testing.T) {
 func TestTheSameAPIVersionIsServed(t *testing.T) {
 	t.Parallel()
 	ts := serveWith(t, tokens{}, &ServerOptions{Version: "d1", APIVersion: 4})
-	_, err := Call(context.Background(), ts.client("", WithAPIVersion(4)), echoRoute, &echo{Text: "hi"})
+	c := ts.client("")
+	c.api = 4
+	_, err := Call(context.Background(), c, echoRoute, &echo{Text: "hi"})
 	require.NoError(t, err)
 	assert.Equal(t, int32(1), ts.echoed.Load())
 }
