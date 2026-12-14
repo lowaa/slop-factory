@@ -74,32 +74,52 @@ else
   tools=("${ALL_TOOLS[@]}")
 fi
 
-# The tools, built from dev-tools/lint/go.mod's tool directives, and
-# testsupport from dev-tools/quality, into a directory named for their
-# go.mod and go.sum and testsupport's source, so a version bump or a
-# testsupport change rebuilds and nothing else does. go.mod's go line
-# matters: the tools type-check with the go/types they were built with, so
-# they must be built by the repo's toolchain or they reject newer language
-# features (GOTOOLCHAIN=auto fetches it where the installed Go is older).
+# The tools, built from dev-tools/lint/go.mod's tool directives into a
+# directory named for its go.mod and go.sum, so a version bump rebuilds and
+# nothing else does. go.mod's go line matters: the tools type-check with
+# the go/types they were built with, so they must be built by the repo's
+# toolchain or they reject newer language features (GOTOOLCHAIN=auto
+# fetches it where the installed Go is older).
 build_tools() {
-  local key dir tmp quality="${REPO}/dev-tools/quality"
-  key="$(cat "${LINT_DIR}/go.mod" "${LINT_DIR}/go.sum" "${quality}/go.mod" "${quality}/go.sum" \
-    "${quality}"/{cmd,internal}/testsupport/*.go | hash16)"
-  dir="${LINT_GO_BIN_DIR:-${XDG_CACHE_HOME:-${HOME}/.cache}/slop-factory/lint-go-${key}}"
+  local key
+  key="$(cat "${LINT_DIR}/go.mod" "${LINT_DIR}/go.sum" | hash16)"
+  BIN="$(build_into "${LINT_GO_BIN_DIR:-${XDG_CACHE_HOME:-${HOME}/.cache}/slop-factory/lint-go-${key}}" \
+    "${LINT_DIR}" tool)"
+}
+
+# testsupport, deadcode's filter, from dev-tools/quality: in a directory of
+# its own, named for its module and source, so editing it rebuilds only it
+# (CI's lint tools cache is keyed by dev-tools/lint's go.sum alone).
+build_testsupport() {
+  local key quality="${REPO}/dev-tools/quality"
+  key="$(cat "${quality}/go.mod" "${quality}/go.sum" "${quality}"/{cmd,internal}/testsupport/*.go | hash16)"
+  TESTSUPPORT="$(build_into "${XDG_CACHE_HOME:-${HOME}/.cache}/slop-factory/testsupport-${key}" \
+    "${quality}" ./cmd/testsupport)" || return 1
+  TESTSUPPORT+=/testsupport
+}
+
+# build_into DIR MODULE_DIR PACKAGE: go build PACKAGE into DIR, once; prints
+# DIR. Built aside and moved into place, so a concurrent run never sees it
+# half built. Fails explicitly: run_deadcode calls it where errexit is off.
+build_into() {
+  local dir="$1" tmp
   if [[ ! -f "${dir}/.built" ]]; then
     mkdir -p "$(dirname "${dir}")"
     tmp="$(mktemp -d "${dir}.XXXXXX")"
-    echo "go.sh: building the lint tools into ${dir}" >&2
-    (cd "${LINT_DIR}" && GOWORK=off GOTOOLCHAIN=auto go build -o "${tmp}/" tool)
-    (cd "${quality}" && GOWORK=off GOTOOLCHAIN=auto go build -o "${tmp}/" ./cmd/testsupport)
+    echo "go.sh: building $3 into ${dir}" >&2
+    (cd "$2" && GOWORK=off GOTOOLCHAIN=auto go build -o "${tmp}/" "$3") >&2 || {
+      rm -rf "${tmp}"
+      echo "go.sh: building $3 failed" >&2
+      exit 1
+    }
     touch "${tmp}/.built"
     install_dir "${tmp}" "${dir}"
     [[ -f "${dir}/.built" ]] || {
-      echo "go.sh: could not put the lint tools in ${dir}" >&2
+      echo "go.sh: could not put $3 in ${dir}" >&2
       exit 1
     }
   fi
-  BIN="${dir}"
+  printf '%s\n' "${dir}"
 }
 
 # Each run_<tool> prints the module's findings, one "<file> <rule> [<symbol>]"
@@ -213,7 +233,8 @@ run_revive() {
 run_deadcode() {
   local found support
   found="$(unreachable)" || return 1
-  support="$("${BIN}/testsupport")" || return 1
+  build_testsupport || return 1
+  support="$("${TESTSUPPORT}")" || return 1
   comm -23 <(sort -u <<< "${found}") <(sort -u <<< "${support}") | sed '/^$/d'
 }
 

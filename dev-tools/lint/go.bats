@@ -286,6 +286,16 @@ func TestUser(t *testing.T) { m.Hook(); fake.New() }'
   assert_equal "$(cat "${MOD}/deadcode/baseline.txt")" $'h.go Waiting\nuser/ package'
 }
 
+@test "a test that does not build fails deadcode as a broken run" {
+  mkdir "${MOD}/deadcode"
+  write a_test.go 'package m
+
+func TestBroken(t *testing.T) {}'
+  run lint --only=deadcode
+  assert_failure
+  assert_output --partial "deadcode (did not run)"
+}
+
 @test "a file gocognit cannot parse fails as a broken run" {
   write broken.go 'package m
 
