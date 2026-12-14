@@ -5,12 +5,21 @@ package api
 
 import "time"
 
-// Health answers GET /v1/health.
+// Version is the API the CLI and the daemon speak: each refuses the other
+// unless they agree on it. Within a version, changes are additive only;
+// docs/development.md says what that allows and when to bump it.
+const Version = 1
+
+// Health answers GET /v1/health. It is the route every version answers, so
+// a CLI can always learn what the daemon runs: its fields are only ever
+// added.
 type Health struct {
-	Version   string    `json:"version"`
-	PID       int       `json:"pid"`
-	StartedAt time.Time `json:"started_at"`
-	Socket    string    `json:"socket"`
+	Version string `json:"version"`
+	// APIVersion is the daemon's Version; 0 from a daemon that predates it.
+	APIVersion int       `json:"api_version"`
+	PID        int       `json:"pid"`
+	StartedAt  time.Time `json:"started_at"`
+	Socket     string    `json:"socket"`
 	// TicketFeed is set while the ticket feed can't read its system: the
 	// daemon hears of no ticket change until it recovers.
 	TicketFeed *FeedProblem `json:"ticket_feed,omitempty"`

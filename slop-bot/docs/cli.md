@@ -77,7 +77,7 @@ later" from "the daemon said no":
 | `69` | no daemon answers at the socket |
 | `70` | the daemon failed internally; its log has the detail under the request id printed |
 | `75` | the call timed out, or the daemon is stopping: try again |
-| `76` | the CLI and the daemon are different versions (restart the daemon) |
+| `76` | the CLI and the daemon are different versions (restart it: `slop-bot service restart`) |
 | `77` | not allowed: an agent on a user's command, another agent's ticket, an unknown agent token |
 | `78` | the config file or the runtime directory doesn't load |
 
@@ -86,9 +86,11 @@ those that wait on an agent resuming (`detach`, the hand-back after
 `attach`, `worktrees clean`).
 
 After an upgrade the CLI is the new build and the daemon the old one until
-it restarts. A request the old daemon can't read is reported as the version
-skew it is, with how to restart; `health` and `doctor` warn whenever the
-two differ.
+it restarts. If they speak different API versions, every call but `health`
+is refused before the daemon acts on it, with how to restart. Between two
+builds of the same API version, a request the daemon can't read is still
+reported as the version skew it is. `health` and `doctor` warn whenever
+the two differ.
 
 ## User commands
 

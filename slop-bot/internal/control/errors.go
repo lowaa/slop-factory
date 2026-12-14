@@ -46,6 +46,8 @@ type Errors struct {
 var (
 	unknownTokenCode = ErrorCode{ErrUnknownToken, "unknown_token", http.StatusUnauthorized}
 	lookupFailedCode = ErrorCode{errLookupFailed, "token_lookup_failed", http.StatusServiceUnavailable}
+	// versionSkewCode is also the client's own, for a daemon it refuses.
+	versionSkewCode = ErrorCode{ErrVersionSkew, "version_skew", http.StatusBadRequest}
 )
 
 func builtinCodes() []ErrorCode {
@@ -54,7 +56,7 @@ func builtinCodes() []ErrorCode {
 		lookupFailedCode,
 		{ErrUserOnlyRoute, "user_only_route", http.StatusForbidden},
 		{ErrAgentOnlyRoute, "agent_only_route", http.StatusForbidden},
-		{ErrVersionSkew, "version_skew", http.StatusBadRequest},
+		versionSkewCode,
 		{ErrBadRequest, "bad_request", http.StatusBadRequest},
 		{ErrNoRoute, "no_route", http.StatusNotFound},
 		{ErrInternal, "internal", http.StatusInternalServerError},

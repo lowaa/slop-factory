@@ -36,6 +36,9 @@ type Route[In, Out any] struct {
 	// Timeout replaces the client's default bound on a call that waits on
 	// an agent: a hand-back resumes one, and a start may take minutes.
 	Timeout time.Duration
+	// Unversioned is answered whatever API version the caller speaks: only
+	// health, which a CLI reads to learn the daemon's version.
+	Unversioned bool
 }
 
 func (r Route[In, Out]) String() string { return r.Method + " " + r.Pattern }

@@ -74,7 +74,7 @@ type healthRoutes struct {
 func (h *healthRoutes) register(s *control.Server) {
 	control.Handle(s, api.HealthRoute, func(*control.Request, *api.None) (*api.Health, error) {
 		return &api.Health{
-			Version: version.String(), PID: os.Getpid(), StartedAt: h.startedAt(), Socket: h.socket,
+			Version: version.String(), APIVersion: api.Version, PID: os.Getpid(), StartedAt: h.startedAt(), Socket: h.socket,
 			TicketFeed: feedProblem(h.feed.Health()),
 		}, nil
 	})

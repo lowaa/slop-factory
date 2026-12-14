@@ -56,8 +56,22 @@ func (a *app) skewNote(ctx context.Context) string {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	h, err := control.Call(ctx, c, api.HealthRoute, nil)
-	if err != nil || h.Version == version.String() {
+	if err != nil {
 		return ""
 	}
-	return fmt.Sprintf("the daemon runs slop-bot %s and this CLI is %s: "+control.RestartHint, h.Version, version.String())
+	return skewOf(h)
+}
+
+// skewOf is the warning for a daemon, as health describes it, that isn't
+// this CLI's version, or "". Another API version is the one that matters:
+// every call but health is refused until they agree.
+func skewOf(h *api.Health) string {
+	switch {
+	case h.APIVersion != api.Version:
+		return control.APISkewError(&control.APISides{CLI: api.Version, Daemon: h.APIVersion,
+			CLIBuild: version.String(), DaemonBuild: h.Version}).Error()
+	case h.Version != version.String():
+		return fmt.Sprintf("the daemon runs slop-bot %s and this CLI is %s: "+control.RestartHint, h.Version, version.String())
+	}
+	return ""
 }

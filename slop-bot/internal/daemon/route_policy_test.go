@@ -1,10 +1,10 @@
 package daemon
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -17,19 +17,38 @@ import (
 	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
-// rawCallCode sends an empty body to method path as token ("" for the
-// user), and returns the status and error code: a refusal by policy comes
-// before the body is read.
-func rawCallCode(t *testing.T, socket, token, method, path string) (int, string) {
+// rawReq is a request made by hand, as no client of this build would.
+type rawReq struct {
+	// token is the caller's: "" for the user.
+	token, method, path, body string
+	// api is the API version it speaks: 0 for none, as a CLI from before
+	// them.
+	api int
+}
+
+// rawRequest sends r to the daemon at socket; the caller closes the answer.
+func rawRequest(t *testing.T, socket string, r *rawReq) *http.Response {
 	t.Helper()
 	c := &http.Client{Transport: &http.Transport{DialContext: control.Dialer(socket)}}
-	req, err := http.NewRequestWithContext(context.Background(), method, "http://slop-bot"+path, nil)
+	req, err := http.NewRequestWithContext(context.Background(), r.method, "http://slop-bot"+r.path, strings.NewReader(r.body))
 	require.NoError(t, err)
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
+	if r.token != "" {
+		req.Header.Set("Authorization", "Bearer "+r.token)
+	}
+	if r.api != 0 {
+		req.Header.Set(control.APIVersionHeader, strconv.Itoa(r.api))
 	}
 	resp, err := c.Do(req)
 	require.NoError(t, err)
+	return resp
+}
+
+// rawCallCode sends an empty body to method path as token ("" for the
+// user), speaking apiVersion, and returns the status and error code: a
+// refusal by version or policy comes before the body is read.
+func rawCallCode(t *testing.T, socket, token, method, path string, apiVersion int) (int, string) {
+	t.Helper()
+	resp := rawRequest(t, socket, &rawReq{token: token, method: method, path: path, api: apiVersion})
 	defer func() { _ = resp.Body.Close() }()
 	var eb control.ErrorBody
 	_ = json.NewDecoder(resp.Body).Decode(&eb)
@@ -40,14 +59,7 @@ func rawCallCode(t *testing.T, socket, token, method, path string) (int, string)
 // the status.
 func rawCall(t *testing.T, socket, token, method, path, body string) int {
 	t.Helper()
-	c := &http.Client{Transport: &http.Transport{DialContext: control.Dialer(socket)}}
-	req, err := http.NewRequestWithContext(context.Background(), method, "http://slop-bot"+path, bytes.NewBufferString(body))
-	require.NoError(t, err)
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
-	}
-	resp, err := c.Do(req)
-	require.NoError(t, err)
+	resp := rawRequest(t, socket, &rawReq{token: token, method: method, path: path, body: body, api: api.Version})
 	_ = resp.Body.Close()
 	return resp.StatusCode
 }
@@ -128,6 +140,12 @@ func TestEveryRouteHoldsItsPolicy(t *testing.T) {
 			continue
 		}
 		assert.Equal(t, want, r.Who, key)
+		assert.Equal(t, key == "GET /v1/health", r.Unversioned, "%s: only health answers every API version", key)
+		if !r.Unversioned {
+			status, gotCode := rawCallCode(t, p.Socket(), "", r.Method, concrete(r.Pattern), 0)
+			assert.Equal(t, http.StatusBadRequest, status, key)
+			assert.Equal(t, "version_skew", gotCode, "%s answers a CLI from before API versions", key)
+		}
 		var refused, code string
 		switch r.Who {
 		case api.UserOnly:
@@ -137,7 +155,7 @@ func TestEveryRouteHoldsItsPolicy(t *testing.T) {
 		default:
 			continue
 		}
-		status, gotCode := rawCallCode(t, p.Socket(), refused, r.Method, concrete(r.Pattern))
+		status, gotCode := rawCallCode(t, p.Socket(), refused, r.Method, concrete(r.Pattern), api.Version)
 		assert.Equal(t, http.StatusForbidden, status, key)
 		assert.Equal(t, code, gotCode, key)
 	}
@@ -167,14 +185,7 @@ func TestTheHookRelayRefusesTheUserAndAnotherAgentsSession(t *testing.T) {
 // readEvents reads the whole event log as token sees it.
 func readEvents(t *testing.T, socket, token string) []map[string]any {
 	t.Helper()
-	c := &http.Client{Transport: &http.Transport{DialContext: control.Dialer(socket)}}
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "http://slop-bot/v1/events", nil)
-	require.NoError(t, err)
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
-	}
-	resp, err := c.Do(req)
-	require.NoError(t, err)
+	resp := rawRequest(t, socket, &rawReq{token: token, method: http.MethodGet, path: "/v1/events", api: api.Version})
 	defer func() { _ = resp.Body.Close() }()
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 	var out []map[string]any

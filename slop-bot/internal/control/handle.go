@@ -40,7 +40,7 @@ func Handle[In, Out any](s *Server, route api.Route[In, Out], h Handler[In, Out]
 	if status == 0 {
 		status = http.StatusOK
 	}
-	s.register(RouteInfo{Method: route.Method, Pattern: route.Pattern, Who: route.Who}, func(w http.ResponseWriter, r *Request) {
+	s.register(RouteInfo{Method: route.Method, Pattern: route.Pattern, Who: route.Who, Unversioned: route.Unversioned}, func(w http.ResponseWriter, r *Request) {
 		in, err := decodeBody[In](r)
 		if err != nil {
 			s.fail(w, r, err)
@@ -60,7 +60,7 @@ func HandleStream[In, Out any](s *Server, route api.Route[In, Out], h StreamHand
 	if !route.Stream {
 		panic("control: " + route.String() + " isn't a stream: Handle serves it")
 	}
-	s.register(RouteInfo{Method: route.Method, Pattern: route.Pattern, Who: route.Who, Stream: true}, func(w http.ResponseWriter, r *Request) {
+	s.register(RouteInfo{Method: route.Method, Pattern: route.Pattern, Who: route.Who, Stream: true, Unversioned: route.Unversioned}, func(w http.ResponseWriter, r *Request) {
 		in, err := decodeBody[In](r)
 		if err != nil {
 			s.fail(w, r, err)
@@ -103,8 +103,9 @@ func skewError(cli, daemon string, cause error) error {
 	return fmt.Errorf("%w: this CLI is %s and the daemon %s (%v); "+RestartHint, ErrVersionSkew, cli, daemon, cause)
 }
 
-// RestartHint is how to end a version skew.
-const RestartHint = "restart the daemon so they agree (`slop-bot service stop`, then `slop-bot service start`; or rerun `slop-bot daemon`)"
+// RestartHint is how to end a version skew: the daemon restarts from the
+// installed binary, which is the CLI's.
+const RestartHint = "restart it: `slop-bot service restart` (or, if the daemon runs in the foreground, rerun `slop-bot daemon`)"
 
 // Stream writes a streaming route's answer as newline-delimited JSON.
 type Stream[T any] struct {

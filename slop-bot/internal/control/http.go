@@ -12,6 +12,9 @@ const (
 	// VersionHeader carries each side's build, so a skewed pair can say so
 	// instead of failing on a field one of them doesn't know.
 	VersionHeader = "X-Slop-Bot-Version"
+	// APIVersionHeader carries each side's api.Version: the daemon refuses
+	// a request that doesn't carry its own, and the CLI an answer.
+	APIVersionHeader = "X-Slop-Bot-API"
 	// RequestIDHeader names a request in the daemon's log.
 	RequestIDHeader = "X-Request-Id"
 	// StreamEndTrailer is set on a stream the daemon ended on purpose: one

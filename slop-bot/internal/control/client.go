@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"time"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
@@ -26,6 +27,7 @@ type Client struct {
 	token   string
 	errors  *Errors
 	version string
+	api     int
 	timeout time.Duration
 }
 
@@ -43,7 +45,7 @@ func WithVersion(v string) ClientOption { return func(c *Client) { c.version = v
 func NewClient(socket, token string, opts ...ClientOption) *Client {
 	c := &Client{
 		http:   &http.Client{Transport: &http.Transport{DialContext: Dialer(socket)}},
-		socket: socket, token: token, errors: NewErrors(), timeout: DefaultTimeout,
+		socket: socket, token: token, errors: NewErrors(), api: api.Version, timeout: DefaultTimeout,
 	}
 	for _, o := range opts {
 		o(c)
@@ -102,7 +104,7 @@ func Call[In, Out any](ctx context.Context, c *Client, route api.Route[In, Out],
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	resp, err := c.send(ctx, route.Method, target(route, opts), bodyOf(in))
+	resp, err := c.send(ctx, route.Method, target(route, opts), bodyOf(in), route.Unversioned)
 	if err != nil {
 		return nil, err
 	}
@@ -119,14 +121,16 @@ func OpenStream[In, Out any](ctx context.Context, c *Client, route api.Route[In,
 	if !route.Stream {
 		panic("control: " + route.String() + " isn't a stream: Call calls it")
 	}
-	resp, err := c.send(ctx, route.Method, target(route, opts), bodyOf(in))
+	resp, err := c.send(ctx, route.Method, target(route, opts), bodyOf(in), route.Unversioned)
 	if err != nil {
 		return nil, err
 	}
 	return newStreamReader[Out](resp, c, route.String()), nil
 }
 
-func (c *Client) send(ctx context.Context, method, path string, in any) (*http.Response, error) {
+// send makes the request, and refuses an answer from a daemon speaking
+// another API version unless the route is answered by every version.
+func (c *Client) send(ctx context.Context, method, path string, in any, unversioned bool) (*http.Response, error) {
 	var body io.Reader
 	if in != nil && !isNone(in) {
 		b, err := json.Marshal(in)
@@ -149,15 +153,30 @@ func (c *Client) send(ctx context.Context, method, path string, in any) (*http.R
 	if c.version != "" {
 		req.Header.Set(VersionHeader, c.version)
 	}
+	req.Header.Set(APIVersionHeader, strconv.Itoa(c.api))
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return nil, err
+	}
+	if daemon := headerAPIVersion(resp.Header); !unversioned && daemon != c.api {
+		// Its refusal, or an answer this CLI may misread: either way the
+		// versions are what to report.
+		_ = resp.Body.Close()
+		return nil, c.apiSkew(resp, daemon)
 	}
 	if resp.StatusCode/100 != 2 {
 		defer func() { _ = resp.Body.Close() }()
 		return nil, c.apiError(resp)
 	}
 	return resp, nil
+}
+
+func (c *Client) apiSkew(resp *http.Response, daemon int) *APIError {
+	err := APISkewError(&APISides{CLI: c.api, Daemon: daemon, CLIBuild: c.version, DaemonBuild: resp.Header.Get(VersionHeader)})
+	// Its status is the refusal's, whatever the daemon answered: a
+	// follow retrying a 5xx would otherwise retry a skew forever.
+	return &APIError{Status: versionSkewCode.Status, Code: versionSkewCode.Code, Message: err.Error(),
+		RequestID: resp.Header.Get(RequestIDHeader), err: ErrVersionSkew}
 }
 
 // bodyOf is in as send takes it: a nil *In must be no body, not a typed nil
