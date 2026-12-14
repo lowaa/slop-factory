@@ -33,9 +33,10 @@
 ./internal/harness/driverkit 100.0
 ./internal/harness/fake 92.6
 ./internal/harness/fake/faketest 94.2
-./internal/harness/pi 94.2
+./internal/harness/pi 95.0
 ./internal/harness/registry 97.5
-./internal/harness/rpcdriver 97.2
+./internal/harness/rpcdriver 98.3
+./internal/harness/rpcdriver/rpctest 92.9
 ./internal/harness/sessionhost 93.6
 ./internal/harness/sessionhost/tmuxtest 98.3
 ./internal/harness/tuidriver 90.1
