@@ -95,19 +95,9 @@ func Start(ctx context.Context, opts *Options) (*Conversation, error) {
 // closes Events.
 func (c *Conversation) dispatch() {
 	for line := range c.lines {
-		if line.oversized {
-			c.deliver(c.oversized(line.b))
-			continue
-		}
-		evs, err := c.opts.Codec.Decode(line.b, c.wire)
-		if err != nil {
-			c.opts.Logger.Warn("rpcdriver: undecodable line", "harness", c.opts.Harness, "err", err)
-			c.drifted("an undecodable line: " + err.Error())
-			evs = nil
-		}
 		// Even a line that made nothing may have had the codec hold or
 		// retry a message.
-		if c.deliver(evs) {
+		if c.deliver(c.decode(&line)) {
 			c.resend()
 		}
 	}
@@ -175,6 +165,20 @@ func (c *Conversation) deliver(evs []harness.Event) (resend bool) {
 		resend = resend || len(c.held) > 0
 	}
 	return resend
+}
+
+// decode is one line's events, or none for a line the codec can't read.
+func (c *Conversation) decode(line *stdoutLine) []harness.Event {
+	if line.oversized {
+		return c.oversized(line.b)
+	}
+	evs, err := c.opts.Codec.Decode(line.b, c.wire)
+	if err != nil {
+		c.opts.Logger.Warn("rpcdriver: undecodable line", "harness", c.opts.Harness, "err", err)
+		c.drifted("an undecodable line: " + err.Error())
+		return nil
+	}
+	return evs
 }
 
 // oversized hands the start of a line too long to read whole to a codec

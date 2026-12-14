@@ -61,6 +61,13 @@ func (c *holdCodec) Decode(line []byte, w *rpcdriver.Wire) ([]harness.Event, err
 	return nil, nil
 }
 
+// Oversized implements rpcdriver.Oversizer: a line cut off still says
+// what it starts with.
+func (c *holdCodec) Oversized(prefix []byte, w *rpcdriver.Wire) ([]harness.Event, error) {
+	verb, _, _ := strings.Cut(string(prefix), " ")
+	return c.Decode([]byte(verb), w)
+}
+
 func (c *holdCodec) fail() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -75,11 +82,14 @@ type holdConv struct {
 	evs   *rpctest.Events
 }
 
+// maxLine bounds a line, so a test can send one too long to read whole.
+const maxLine = 1024
+
 // inTurn is a conversation in a turn "one" started, with "two" held.
 func inTurn(t *testing.T) *holdConv {
 	t.Helper()
 	codec := &holdCodec{sent: map[string]*harness.Message{}}
-	conv, p := rpctest.Start(t, &rpcdriver.Options{Codec: codec}, nil)
+	conv, p := rpctest.Start(t, &rpcdriver.Options{Codec: codec, MaxLine: maxLine}, nil)
 	c := &holdConv{t: t, codec: codec, conv: conv, p: p, evs: rpctest.NewEvents(t, conv)}
 	c.send("one")
 	c.send("two")
@@ -213,4 +223,13 @@ func TestTheBridgedTurnWaitsForEveryResentMessage(t *testing.T) {
 		turns = append(turns, ev.Kind)
 	}
 	assert.Equal(t, []harness.EventKind{harness.TurnEnded}, turns, "one turn, from one's start to two's run's end")
+}
+
+// A retry can come on a line too long to read whole (pi's compaction_end
+// carries its summary).
+func TestARetryOnAnOversizedLineSendsWhatIsHeld(t *testing.T) {
+	t.Parallel()
+	c := inTurn(t)
+	c.p.Write("retry " + strings.Repeat("x", 2*maxLine))
+	assert.Equal(t, "two", string(c.p.Recv()))
 }
