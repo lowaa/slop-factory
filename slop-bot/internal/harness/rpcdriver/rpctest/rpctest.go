@@ -49,26 +49,11 @@ type Peer struct {
 // kill grace.
 func Start(t *testing.T, opts *rpcdriver.Options, handshake func(*Peer)) (*rpcdriver.Conversation, *Peer) {
 	t.Helper()
-	sh, err := exec.LookPath("sh")
-	require.NoError(t, err)
 	dir := t.TempDir()
 	in, out := filepath.Join(dir, "in"), filepath.Join(dir, "out")
 	require.NoError(t, syscall.Mkfifo(in, 0o600))
 	require.NoError(t, syscall.Mkfifo(out, 0o600))
-	o := *opts
-	o.Spec = &harness.LaunchSpec{Path: sh, Args: []string{"-c", relay, "relay", in, out}, Env: []string{"PATH=" + os.Getenv("PATH")}, Dir: dir}
-	if o.Logger == nil {
-		o.Logger = slog.New(slog.DiscardHandler)
-	}
-	if o.Clock == nil {
-		o.Clock = clock.Real{}
-	}
-	if o.KillGrace == 0 {
-		o.KillGrace = time.Millisecond
-	}
-	if o.Harness == "" {
-		o.Harness, o.Driver = "test", "test"
-	}
+	o := relayed(t, opts, dir, in, out)
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	t.Cleanup(cancel)
 	type started struct {
@@ -77,16 +62,10 @@ func Start(t *testing.T, opts *rpcdriver.Options, handshake func(*Peer)) (*rpcdr
 	}
 	done := make(chan started, 1)
 	go func() {
-		c, err := rpcdriver.Start(ctx, &o)
+		c, err := rpcdriver.Start(ctx, o)
 		done <- started{c, err}
 	}()
-	// Each open waits for the relay's end of its fifo.
-	r, err := os.OpenFile(in, os.O_RDONLY, 0) // #nosec G304 -- the test's own fifo
-	require.NoError(t, err)
-	w, err := os.OpenFile(out, os.O_WRONLY, 0) // #nosec G304 -- the test's own fifo
-	require.NoError(t, err)
-	p := &Peer{t: t, ctx: ctx, lines: make(chan []byte, 64), out: w}
-	go p.read(r)
+	p := openPeer(ctx, t, in, out)
 	if handshake != nil {
 		handshake(p)
 	}
@@ -102,6 +81,42 @@ func Start(t *testing.T, opts *rpcdriver.Options, handshake func(*Peer)) (*rpcdr
 		p.Exit()
 	})
 	return s.c, p
+}
+
+// relayed is opts running the relay between the fifos in and out, with
+// its zero options defaulted.
+func relayed(t *testing.T, opts *rpcdriver.Options, dir, in, out string) *rpcdriver.Options {
+	t.Helper()
+	sh, err := exec.LookPath("sh")
+	require.NoError(t, err)
+	o := *opts
+	o.Spec = &harness.LaunchSpec{Path: sh, Args: []string{"-c", relay, "relay", in, out}, Env: []string{"PATH=" + os.Getenv("PATH")}, Dir: dir}
+	if o.Logger == nil {
+		o.Logger = slog.New(slog.DiscardHandler)
+	}
+	if o.Clock == nil {
+		o.Clock = clock.Real{}
+	}
+	if o.KillGrace == 0 {
+		o.KillGrace = time.Millisecond
+	}
+	if o.Harness == "" {
+		o.Harness, o.Driver = "test", "test"
+	}
+	return &o
+}
+
+// openPeer opens the test's ends of the fifos; each open waits for the
+// relay's end.
+func openPeer(ctx context.Context, t *testing.T, in, out string) *Peer {
+	t.Helper()
+	r, err := os.OpenFile(in, os.O_RDONLY, 0) // #nosec G304 -- the test's own fifo
+	require.NoError(t, err)
+	w, err := os.OpenFile(out, os.O_WRONLY, 0) // #nosec G304 -- the test's own fifo
+	require.NoError(t, err)
+	p := &Peer{t: t, ctx: ctx, lines: make(chan []byte, 64), out: w}
+	go p.read(r)
+	return p
 }
 
 func (p *Peer) read(r *os.File) {
