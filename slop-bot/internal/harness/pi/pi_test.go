@@ -242,3 +242,12 @@ func TestEnv(t *testing.T) {
 		assert.NotContains(t, env, "CODEX_API_KEY=ck", "opting in lets only pi's own keys through")
 	})
 }
+
+func TestCapabilities(t *testing.T) {
+	t.Parallel()
+	h := &Harness{}
+	assert.Equal(t, "pi", h.Name())
+	assert.Equal(t, "rpc", h.Driver())
+	assert.Equal(t, harness.Capabilities{MidTurnSteer: true}, h.Capabilities(), "a steer lands in the running run")
+	assert.NotNil(t, h.Features().Transcripts, "pi's sessions can be read back")
+}

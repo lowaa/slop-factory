@@ -81,9 +81,9 @@ func Start(t *testing.T, opts *rpcdriver.Options, handshake func(*Peer)) (*rpcdr
 		done <- started{c, err}
 	}()
 	// Each open waits for the relay's end of its fifo.
-	r, err := os.OpenFile(in, os.O_RDONLY, 0)
+	r, err := os.OpenFile(in, os.O_RDONLY, 0) // #nosec G304 -- the test's own fifo
 	require.NoError(t, err)
-	w, err := os.OpenFile(out, os.O_WRONLY, 0)
+	w, err := os.OpenFile(out, os.O_WRONLY, 0) // #nosec G304 -- the test's own fifo
 	require.NoError(t, err)
 	p := &Peer{t: t, ctx: ctx, lines: make(chan []byte, 64), out: w}
 	go p.read(r)

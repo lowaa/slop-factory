@@ -210,29 +210,6 @@ func sent(t *testing.T, c *codec) string {
 	return cmd.ID
 }
 
-// messages is the text of every command written to buf.
-func messages(t *testing.T, buf *bytes.Buffer) []string {
-	t.Helper()
-	var out []string
-	dec := json.NewDecoder(bytes.NewReader(buf.Bytes()))
-	for dec.More() {
-		var cmd command
-		require.NoError(t, dec.Decode(&cmd))
-		out = append(out, cmd.Message)
-	}
-	return out
-}
-
-func lastCommand(t *testing.T, buf *bytes.Buffer) command {
-	t.Helper()
-	var cmd command
-	dec := json.NewDecoder(bytes.NewReader(buf.Bytes()))
-	for dec.More() {
-		require.NoError(t, dec.Decode(&cmd))
-	}
-	return cmd
-}
-
 func response(id, body string) string {
 	return `{"id":"` + id + `","type":"response","command":"prompt",` + body + `}`
 }
@@ -321,7 +298,7 @@ func (h *held) texts() []string {
 // holds and asks for again.
 func holds(buf *bytes.Buffer) (*rpcdriver.Wire, *held) {
 	h := &held{}
-	var out io.Writer = io.Discard
+	out := io.Writer(io.Discard)
 	if buf != nil {
 		out = buf
 	}
@@ -445,4 +422,18 @@ func TestOpen(t *testing.T) {
 		_, err := testCodec().Open(context.Background(), rpcdriver.NewWire(&bytes.Buffer{}), lines())
 		assert.ErrorContains(t, err, "exited")
 	})
+}
+
+// brokenPipe fails every write, as a pipe to a pi that has exited does.
+type brokenPipe struct{}
+
+func (brokenPipe) Write([]byte) (int, error) { return 0, errors.New("broken pipe") }
+
+// A prompt that can't be written is the caller's (the error), and no
+// response is waited for.
+func TestAFailedSendLeavesNoPromptWaiting(t *testing.T) {
+	t.Parallel()
+	c := testCodec()
+	require.Error(t, c.Send(context.Background(), rpcdriver.NewWire(brokenPipe{}), &harness.Message{Text: "hi"}, false))
+	assert.Empty(t, c.prompts)
 }
