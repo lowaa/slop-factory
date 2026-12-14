@@ -9,6 +9,7 @@ import (
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
+	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
@@ -113,4 +114,29 @@ func TestSaysMerge(t *testing.T) {
 	} {
 		assert.Equal(t, want, agents.SaysMerge(text), "%q", text)
 	}
+}
+
+// "merge" authorises only an agent waiting on the go-ahead: to one with a
+// question open it is an answer, and to a working one it is just a tell.
+func TestOnlyAnAgentWaitingToMergeTakesMergeAsTheGoAhead(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "concurrency: {max_active: 2, max_live: 4}\n")
+	ready, readyTk, readyAgent := f.startedAgent("ready", nil)
+	asking, _, askingAgent := f.startedAgent("asking", nil)
+	ctx := f.ctx()
+	assert.False(t, f.mgr.IsMergeGoAhead(ctx, string(readyAgent.Agent), "merge"), "working")
+
+	f.turn(ready, func() { require.NoError(t, f.mgr.ReadyToMerge(f.ctx(), readyAgent, "")) })
+	f.await(agents.EventState, func(e *state.Event) bool { return e.Agent == readyAgent.Agent && toState(state.StateWaitingMerge)(e) })
+	f.turn(asking, func() {
+		_, err := f.mgr.Ask(f.ctx(), askingAgent, "rebase or merge main in?", nil, "")
+		require.NoError(t, err)
+	})
+	f.await(agents.EventState, func(e *state.Event) bool { return e.Agent == askingAgent.Agent && toState(state.StateWaitingUser)(e) })
+
+	assert.True(t, f.mgr.IsMergeGoAhead(ctx, string(readyAgent.Agent), "merge"), "by the agent's id")
+	assert.True(t, f.mgr.IsMergeGoAhead(ctx, string(readyTk.ID), " Merge! "), "by the ticket's id, as said casually")
+	assert.False(t, f.mgr.IsMergeGoAhead(ctx, string(readyAgent.Agent), "don't merge yet"), "only the bare word")
+	assert.False(t, f.mgr.IsMergeGoAhead(ctx, string(askingAgent.Agent), "merge"), "an answer to the open question")
+	assert.False(t, f.mgr.IsMergeGoAhead(ctx, "nobody", "merge"))
 }
