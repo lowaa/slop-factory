@@ -160,7 +160,11 @@ func TestTheHeaderShowsALapsedWindowsFigureAsItsLast(t *testing.T) {
 
 func TestBeforeTheFirstSnapshot(t *testing.T) {
 	t.Parallel()
-	assert.Contains(t, newModel(t, 80, 10, nil).View().Content, "waiting")
+	m := newModel(t, 80, 10, nil)
+	assert.Contains(t, m.View().Content, "waiting")
+	_, cmd := m.Update(statusview.SnapshotMsg{})
+	assert.Nil(t, cmd, "no plan windows to wait on")
+	assert.Contains(t, m.View().Content, "waiting")
 }
 
 func TestViewGolden(t *testing.T) {
