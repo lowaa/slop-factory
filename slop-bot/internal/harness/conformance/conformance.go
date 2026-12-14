@@ -269,10 +269,7 @@ func testResume(t *testing.T, s *Subject) {
 func testResumeMissing(t *testing.T, s *Subject) {
 	ctx := ctxFor(t, s)
 	ref := &harness.ConversationRef{Harness: s.Harness.Name(), Driver: s.Harness.Driver(), ID: s.Puppet.Missing()}
-	conv, err := s.Harness.Start(ctx, s.Workspace(t), ref)
-	if err == nil {
-		_ = conv.Stop(context.Background(), true)
-	}
+	_, err := s.Harness.Start(ctx, s.Workspace(t), ref)
 	require.ErrorIs(t, err, harness.ErrConversationGone)
 }
 

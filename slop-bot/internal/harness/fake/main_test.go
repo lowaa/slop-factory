@@ -2,6 +2,7 @@ package fake_test
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -335,4 +336,12 @@ func TestControllerNextHonoursContextAndCloseIsIdempotent(t *testing.T) {
 	require.ErrorIs(t, err, context.Canceled)
 	require.NoError(t, ctl.Close())
 	require.NoError(t, ctl.Close())
+}
+
+func TestResumingMissingIDIsGone(t *testing.T) {
+	t.Parallel()
+	var out bytes.Buffer
+	code := fake.Main([]string{"--resume", fake.MissingID}, strings.NewReader(""), &out, func(string) string { return "" })
+	assert.Equal(t, 1, code)
+	assert.JSONEq(t, `{"ev":"gone","id":"`+fake.MissingID+`"}`, out.String())
 }

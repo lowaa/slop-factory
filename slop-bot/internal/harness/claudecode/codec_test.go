@@ -223,6 +223,23 @@ func TestOpen(t *testing.T) {
 			assert.ErrorIs(t, err, harness.ErrConversationGone)
 		})
 	}
+	t.Run("only initialize's own answer ends the handshake", func(t *testing.T) {
+		t.Parallel()
+		ls := [][]byte{
+			[]byte("not json"),
+			[]byte(`{"type":"control_response","response":{"subtype":"success","request_id":"another"}}`),
+			[]byte(`{"type":"control_response","response":{"subtype":"success","request_id":"` + handshakeID + `"}}`),
+		}
+		next := func(context.Context) ([]byte, error) {
+			l := ls[0]
+			ls = ls[1:]
+			return l, nil
+		}
+		id, err := (&codec{id: "abc"}).Open(context.Background(), wire(&bytes.Buffer{}), next)
+		require.NoError(t, err)
+		assert.Equal(t, "abc", id)
+		assert.Empty(t, ls)
+	})
 	t.Run("another start-up failure says why, and isn't gone", func(t *testing.T) {
 		t.Parallel()
 		next := func(context.Context) ([]byte, error) {

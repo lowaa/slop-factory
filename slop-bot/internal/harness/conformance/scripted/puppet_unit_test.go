@@ -477,3 +477,11 @@ func TestSmallHelpers(t *testing.T) {
 	assert.Contains(t, long, "...")
 	assert.Equal(t, -1, indexOf(nil, func(*scriptedmodel.Request) bool { return true }))
 }
+
+func TestMissingIsAFreshUUIDEachTime(t *testing.T) {
+	t.Parallel()
+	p := &Puppet{}
+	a, b := p.Missing(), p.Missing()
+	assert.NotEqual(t, a, b)
+	assert.Regexp(t, `^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`, a)
+}

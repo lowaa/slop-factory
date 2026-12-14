@@ -20,6 +20,26 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/transcript"
 )
 
+// conversation is the one the fake runs: the one --resume names, or a new
+// one, which is EnvID or else a fresh id. missing is a resume of MissingID,
+// which runs a new one.
+func conversation(args []string, getenv func(string) string) (id string, resumed, missing bool) {
+	if len(args) == 2 && args[0] == "--resume" {
+		if args[1] != MissingID {
+			return args[1], true, false
+		}
+		missing = true
+	}
+	if id = getenv(EnvID); id == "" {
+		// Distinct per conversation, as a real harness's are: transcripts
+		// are kept by id.
+		b := make([]byte, 6)
+		_, _ = rand.Read(b)
+		id = "fake-" + hex.EncodeToString(b)
+	}
+	return id, false, missing
+}
+
 // Main is the fake harness process. It returns the exit code. Its modes:
 //
 //	fakeharness [--resume <id>]          the rpc protocol on stdin/stdout
@@ -41,28 +61,17 @@ func Main(args []string, stdin io.Reader, stdout io.Writer, getenv func(string) 
 	if tui {
 		args = args[1:]
 	}
-	id, resumed := getenv(EnvID), false
-	if len(args) == 2 && args[0] == "--resume" {
-		id, resumed = args[1], true
-	}
+	id, resumed, missing := conversation(args, getenv)
 	// A resume of MissingID finds nothing, as each real harness says in its
 	// own way: the rpc mode as Claude Code does (a record, then exit 1), the
 	// TUI as agy does (a warning, then a new conversation).
 	var notice string
-	if resumed && id == MissingID {
+	if missing {
 		if !tui {
-			_, _ = fmt.Fprintf(stdout, `{"ev":"gone","id":%q}`+"\n", id)
+			_, _ = fmt.Fprintf(stdout, `{"ev":"gone","id":%q}`+"\n", MissingID)
 			return 1
 		}
-		notice = fmt.Sprintf("warning: conversation %q not found", id)
-		id, resumed = getenv(EnvID), false
-	}
-	if id == "" {
-		// Distinct per conversation, as a real harness's are: transcripts
-		// are kept by id.
-		b := make([]byte, 6)
-		_, _ = rand.Read(b)
-		id = "fake-" + hex.EncodeToString(b)
+		notice = fmt.Sprintf("warning: conversation %q not found", MissingID)
 	}
 	rep := &reporter{}
 	var tr *json.Encoder
