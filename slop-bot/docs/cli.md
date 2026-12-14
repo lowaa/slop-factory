@@ -98,7 +98,7 @@ two differ.
 | --- | --- |
 | `install` | Run `doctor`'s checks and stop before writing anything if a required one fails. Otherwise write a commented default config and a stub briefing where there are none, install and (re)start the service, and print where everything is. |
 | `uninstall` | Stop and remove the service. Config, briefing, tickets and state stay. |
-| `upgrade-build` | Build slop-bot from source and replace the binary, keeping the old one as `<binary>.prev`, then restart the service if it runs that binary and is running. See below. Agents are refused it. |
+| `upgrade-build` | Build slop-bot from source and replace the binary, keeping the old one as `<binary>.prev` and a copy of each database as `<db>.prev`, then restart the service if it runs that binary and is running. See below. Agents are refused it. |
 | `doctor` | Check the tools, each configured harness (installed, a tested version, signed in, model usable), repos, workspace, service manager, and that the shell and installed service agree on locations. Under "settings" it lists the config values derived from others (`max_live`, `retention.agents`, the autonomy budget) and what each `0` turns off. It warns of an XDG variable set to a relative path, which is ignored. Changes nothing, spends no tokens, and exits 1 when a required check fails. |
 | `paths` | Show where slop-bot keeps its files, and where each came from, with a warning for an XDG variable set to a relative path (ignored, as the XDG spec says). |
 | `health` | Check that the daemon is running and answering. |
@@ -128,15 +128,29 @@ workspace modules it requires, read from the checkout's own `go.work` and
 `go.mod` files. It builds with the `go` on `PATH` (which, under
 `GOTOOLCHAIN=auto`, fetches the toolchain `go.work` asks for), stamped with
 `git describe --always --dirty`, into a directory beside the binary, and
-checks the new binary answers `version` with that. Only then does it keep
+checks the new binary answers `version` with that. Only then does it copy
+`state.db` and `tickets.db` (those of the service's daemon, if the service
+runs the binary; else this shell's) to `<db>.prev` with `VACUUM INTO`, keep
 the binary as `<binary>.prev` and rename the new one over it: on any failure
 before that, the binary is as it was. A symlinked binary keeps its link: the
-file it points at is replaced. It then restarts the service, if the service
-runs that binary and is running, and waits for the daemon to answer
-`health` as the new build. A failed restart isn't rolled back by itself: it
-prints the command that does it (`mv -f <binary>.prev <binary> && slop-bot
-service restart`). It needs git 2.36 or later and Go, refuses a cache
-directory another user can write to, and runs one at a time.
+file it points at is replaced. If the service runs that binary and is
+running, it is stopped before the copy, so no write lands after it, and
+started on the new build once the binary is replaced (or on the old one if
+the copy or the replace fails); upgrade-build then waits for the daemon to
+answer `health` as the new build.
+
+The new build's daemon migrates the databases forward when it starts, and an
+older binary refuses a schema newer than its own, so a rollback restores the
+copies with the binary. upgrade-build prints the command that does it, and a
+failed restart isn't rolled back by itself. The command stops the service
+(if it runs the binary), moves `<binary>.prev` back, moves each database and
+its `-wal` aside as `<db>.rolled-back`, renames `<db>.prev` back, and starts
+the service. Anything written to the databases between the upgrade and the
+rollback (tickets, comments, agent state) is not in the restored copy: it is
+in `<db>.rolled-back`, which the new build opens, and isn't merged back. A
+database that didn't exist at the upgrade is only moved aside. It needs git
+2.36 or later and Go, refuses a cache directory another user can write to,
+and runs one at a time.
 
 | Flag | Meaning |
 | --- | --- |
@@ -145,7 +159,7 @@ directory another user can write to, and runs one at a time.
 | `--binary <path>` | the binary to replace. Default: the one the installed service runs, else this one. |
 | `--no-restart` | replace the binary, but leave the daemon on the old one until `slop-bot service restart`. |
 | `--now` | restart even while an agent is in a turn (`starting`, `refining`, `working`) or attached, interrupting it. Without it, upgrade-build refuses before building, and again just before restarting; that is a check, not a fence, so a turn that starts in the moment between is interrupted too. Restarted agents are resumed by their conversation id. |
-| `--dry-run` | check git and go and say what would be built, replaced and restarted, changing nothing. |
+| `--dry-run` | check git and go and say what would be built, replaced, copied and restarted, changing nothing. |
 
 ### Service
 

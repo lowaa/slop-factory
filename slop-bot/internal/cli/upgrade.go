@@ -18,7 +18,6 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/gitx"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
 	"github.com/lowaa/slop-factory/slop-bot/internal/service"
-	"github.com/lowaa/slop-factory/slop-bot/internal/shellwords"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/upgrade"
 )
@@ -40,8 +39,10 @@ func (a *app) upgradeCmd() *cobra.Command {
 		Short: "Build slop-bot from source, replace this binary, and restart the service",
 		Long: "Fetch --ref into a sparse checkout under $XDG_CACHE_HOME/slop-bot/src, build it with the " +
 			"go on PATH, check the new binary runs, and replace the binary, keeping the old one as " +
-			"<binary>.prev. If the service runs that binary and is running, restart it and wait for the " +
-			"daemon to answer as the new build. Refuses to restart while an agent is in a turn, unless --now.",
+			"<binary>.prev and a copy of each database as <db>.prev, for the rollback it prints. If the " +
+			"service runs that binary and is running, it is stopped for the copy and started on the new " +
+			"build, and upgrade-build waits for the daemon to answer as it. Refuses to restart while an " +
+			"agent is in a turn, unless --now.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			r := &upgradeRun{a: a, cmd: cmd, f: f, out: &errWriter{w: cmd.OutOrStdout()}}
@@ -70,6 +71,11 @@ type upgradeRun struct {
 	target  string
 	restart bool
 	why     string
+	// serviceRuns is whether the installed service runs target, so whether
+	// a rollback stops and starts it.
+	serviceRuns bool
+	// dbs are the snapshots of the databases target's daemon uses.
+	dbs []*upgrade.Snapshot
 }
 
 func (r *upgradeRun) run(ctx context.Context) error {
@@ -107,6 +113,13 @@ func (r *upgradeRun) run(ctx context.Context) error {
 		tools.GitVersion, tools.Go, tools.GoVersion)
 	r.out.printf("binary:  %s\n", r.target)
 	r.out.printf("restart: %s\n", r.why)
+	for _, s := range r.dbs {
+		if s.Prev == "" {
+			r.out.printf("db:      %s doesn't exist yet: nothing to copy\n", s.DB)
+		} else {
+			r.out.printf("db:      %s, copied to %s before the binary is replaced\n", s.DB, s.Prev)
+		}
+	}
 	if r.f.dryRun || r.out.err != nil {
 		return r.out.err
 	}
@@ -128,6 +141,10 @@ func (r *upgradeRun) plan(ctx context.Context) error {
 		if r.target, err = r.a.deps.FindBinary(); err != nil {
 			return fmt.Errorf("finding the slop-bot binary: %w", err)
 		}
+	}
+	r.serviceRuns = installed && samePath(r.target, running)
+	if err := r.planSnapshots(); err != nil {
+		return err
 	}
 	switch {
 	case !installed:
@@ -152,6 +169,22 @@ func (r *upgradeRun) plan(ctx context.Context) error {
 		return r.checkIdle(ctx)
 	}
 	return nil
+}
+
+// planSnapshots picks the databases to copy: those of the daemon the
+// service runs, when it runs target, else this shell's.
+func (r *upgradeRun) planSnapshots() error {
+	p, err := r.a.paths()
+	if err != nil {
+		return err
+	}
+	if r.serviceRuns {
+		if p, err = service.ServicePaths(r.m); err != nil {
+			return fmt.Errorf("finding the service's databases: %w", err)
+		}
+	}
+	r.dbs, err = upgrade.PlanSnapshots([]string{p.StateDB(), p.TicketsDB()})
+	return err
 }
 
 // busyStates are an agent in a turn, or a person in its TUI: a restart
@@ -222,50 +255,92 @@ func (r *upgradeRun) upgrade(ctx context.Context, b *upgrade.Builder) error {
 		return err
 	}
 	r.out.printf("built with go %s; the new binary answers `version` as %s\n", gv, co.Version)
-	rep, err := stage.Install()
+	// Checked again unless --now: the build took a while, and a turn may
+	// have started since. A refusal still replaces the binary, for a
+	// restart later.
+	var refused error
+	if r.restart && !r.f.now {
+		refused = r.checkIdle(ctx)
+	}
+	if r.restart && refused == nil {
+		return r.restartService(ctx, co.Version, stage)
+	}
+	rb, err := r.swap(ctx, co.Version, stage)
 	if err != nil {
-		return err
+		return errors.Join(refused, err)
 	}
-	r.out.printf("replaced %s with %s; the old binary is %s\n", rep.Target, co.Version, rep.Prev)
-	if !r.restart {
-		r.out.printf("to roll back: %s\n", shellwords.Join([]string{"mv", "-f", rep.Prev, rep.Target}))
-		if r.f.noRestart {
-			r.out.printf("the daemon runs the old build until: slop-bot service restart\n")
-		}
-		return r.out.err
+	r.printRollback(rb)
+	switch {
+	case refused != nil:
+		r.out.printf("not restarted: the new binary is in place, and the daemon runs the old one until: " +
+			"slop-bot service restart\n")
+		return refused
+	case r.f.noRestart:
+		r.out.printf("the daemon runs the old build until: slop-bot service restart\n")
 	}
-	return r.restartService(ctx, co.Version, rep)
+	return r.out.err
 }
 
-// restartService restarts the daemon onto the new binary and waits for it
-// to answer as that build. A failure isn't rolled back: the old binary may
-// fail the same way (a config the daemon refuses, the service manager
-// down), and swapping binaries under a service that is mid-start would
-// hide the cause. It says how instead.
-func (r *upgradeRun) restartService(ctx context.Context, version string, rep *upgrade.Replaced) error {
-	rollback := shellwords.Join([]string{"mv", "-f", rep.Prev, rep.Target}) + " && slop-bot service restart"
-	if !r.f.now {
-		// Checked again: the build took a while, and a turn may have
-		// started since.
-		if err := r.checkIdle(ctx); err != nil {
-			r.out.printf("not restarted: the new binary is in place, and the daemon runs the old one until: " +
-				"slop-bot service restart\n")
-			return err
-		}
+// swap copies the databases, then replaces the binary: the copies are
+// taken first, so a binary that could migrate them is never in place
+// without them.
+func (r *upgradeRun) swap(ctx context.Context, version string, stage *upgrade.Stage) (*upgrade.Rollback, error) {
+	if err := upgrade.TakeSnapshots(ctx, r.dbs); err != nil {
+		return nil, fmt.Errorf("%w; %s is unchanged", err, stage.Target)
 	}
-	r.out.printf("restarting the service: its agents stop, and are resumed by their conversation id...\n")
-	if err := r.m.Restart(ctx); err != nil {
-		r.out.printf("the restart failed; to roll back: %s\n", rollback)
-		return fmt.Errorf("restarting the service: %w", err)
+	rep, err := stage.Install()
+	if err != nil {
+		return nil, err
+	}
+	r.out.printf("replaced %s with %s; the old binary is %s\n", rep.Target, version, rep.Prev)
+	return &upgrade.Rollback{Binary: rep, DBs: r.dbs, Service: r.serviceRuns}, nil
+}
+
+// printRollback says how to undo the upgrade, and what undoing it loses.
+func (r *upgradeRun) printRollback(rb *upgrade.Rollback) {
+	r.out.printf("to roll back (the databases return to their copies from this upgrade; anything written to "+
+		"them since is kept beside them as <db>%s, not carried back):\n  %s\n",
+		upgrade.RolledBackSuffix, strings.Join(rb.Steps(), " &&\n  "))
+	if !rb.Service {
+		r.out.printf("stop any slop-bot daemon using these databases before rolling back\n")
+	}
+}
+
+// restartService stops the daemon, copies its databases while nothing
+// writes to them, swaps the binary, starts the daemon on the new build and
+// waits for it to answer as that build. Until the swap, a failure starts
+// the old build again. After it, a failure isn't rolled back: the old
+// binary may fail the same way (a config the daemon refuses, the service
+// manager down), and swapping binaries under a service that is mid-start
+// would hide the cause. It says how instead.
+func (r *upgradeRun) restartService(ctx context.Context, version string, stage *upgrade.Stage) error {
+	r.out.printf("stopping the service: its agents stop, and are resumed by their conversation id...\n")
+	if err := r.m.Stop(ctx); err != nil {
+		return fmt.Errorf("stopping the service, so %s is unchanged: %w", stage.Target, err)
+	}
+	rb, err := r.swap(ctx, version, stage)
+	if err != nil {
+		if serr := r.m.Start(ctx); serr != nil {
+			return errors.Join(err, fmt.Errorf("starting the service again on the old build: %w", serr))
+		}
+		r.out.printf("the service is running the old build again\n")
+		return err
+	}
+	r.out.printf("starting the service on %s...\n", version)
+	if err := r.m.Start(ctx); err != nil {
+		r.out.printf("the start failed\n")
+		r.printRollback(rb)
+		return fmt.Errorf("starting the service: %w", err)
 	}
 	h, err := r.awaitDaemon(ctx, version)
 	if err != nil {
-		r.out.printf("the daemon didn't come back as %s; check `slop-bot service status` and its log (%s); "+
-			"to roll back: %s\n", version, r.logsAt(), rollback)
+		r.out.printf("the daemon didn't come back as %s; check `slop-bot service status` and its log (%s)\n",
+			version, r.logsAt())
+		r.printRollback(rb)
 		return err
 	}
 	r.out.printf("daemon %s running (pid %d)\n", h.Version, h.PID)
-	r.out.printf("to roll back: %s\n", rollback)
+	r.printRollback(rb)
 	return r.out.err
 }
 

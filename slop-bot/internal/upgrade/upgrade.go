@@ -1,7 +1,8 @@
 // Package upgrade rebuilds slop-bot from source on the host it runs on: a
 // sparse, blobless checkout kept in the cache dir, a `go build` of it beside
-// the binary it replaces, and an atomic swap that keeps the old binary as
-// <binary>.prev. Restarting the service is the CLI's part.
+// the binary it replaces, copies of the databases a rollback restores, and
+// an atomic swap that keeps the old binary as <binary>.prev. Restarting the
+// service is the CLI's part.
 package upgrade
 
 import (
