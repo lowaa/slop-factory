@@ -1,10 +1,12 @@
 # Statement coverage: <package> <percent>, then the total. Written by
 # quality.sh; see dev-tools/quality/README.md.
 ./cmd/quality 96.5
+./cmd/testsupport 92.9
 ./internal/complexity 93.8
 ./internal/coverage 98.9
 ./internal/gosrc 97.9
 ./internal/ratchet 85.9
 ./internal/testmod 100.0
+./internal/testsupport 97.7
 ./internal/testtime 95.6
-total 95.7
+total 95.9

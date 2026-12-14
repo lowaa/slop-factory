@@ -151,6 +151,7 @@ until it gains a `quality_<language>`. CI fetches `main` for that and sets
 | gocyclo | 0.6.0 | BSD-3-Clause | cyclomatic complexity, as a library |
 | gocognit | 1.3.0 | MIT | cognitive complexity, as a library (lint runs the same version's CLI) |
 | golang.org/x/mod | 0.43.0 | BSD-3-Clause | reading `go.mod`'s module path |
+| golang.org/x/tools/go/{packages,ssa,callgraph/rta} | x/tools 0.52.0 | BSD-3-Clause | `cmd/testsupport`'s call graphs |
 | testify | 1.12.1 | MIT | the Go tests |
 | shellspec | 0.28.1 | MIT | the shell tests (`spec/`) |
 
@@ -159,6 +160,11 @@ CLI with `GOWORK=off`, against this module's own `go.sum`, as lint builds its
 tools. shellspec is installed from its release tarball
 (`shellspec-dist.tar.gz`, unpacked with `shellspec` on `PATH`); CI's
 `.github/actions/setup` does the same, checking its sha256.
+
+This module also holds `cmd/testsupport`, which lint's deadcode check
+runs: it lists the test support deadcode reports (what no main reaches but
+another package's tests do), for `dev-tools/lint/go.sh` to drop
+(`dev-tools/lint/README.md`). `go.sh` builds it with its own tools.
 
 ## Tests
 

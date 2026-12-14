@@ -19,8 +19,8 @@
 # code was wired or deleted) also fails, so the lists can only shrink and a
 # deadcode run that silently found nothing cannot pass.
 #
-# Test-only helpers (e.g. clock.Fake) are unreachable from the mains too and
-# are in the baseline for that reason.
+# Test support, what another package's tests reach (e.g. dbtest), is not a
+# finding: go.sh filters it (dev-tools/lint/README.md).
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../../.."
 case "${1:-}" in

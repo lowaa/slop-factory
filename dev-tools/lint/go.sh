@@ -81,22 +81,45 @@ fi
 # toolchain or they reject newer language features (GOTOOLCHAIN=auto
 # fetches it where the installed Go is older).
 build_tools() {
-  local key dir tmp
+  local key
   key="$(cat "${LINT_DIR}/go.mod" "${LINT_DIR}/go.sum" | hash16)"
-  dir="${LINT_GO_BIN_DIR:-${XDG_CACHE_HOME:-${HOME}/.cache}/slop-factory/lint-go-${key}}"
+  BIN="$(build_into "${LINT_GO_BIN_DIR:-${XDG_CACHE_HOME:-${HOME}/.cache}/slop-factory/lint-go-${key}}" \
+    "${LINT_DIR}" tool)"
+}
+
+# testsupport, deadcode's filter, from dev-tools/quality: in a directory of
+# its own, named for its module and source, so editing it rebuilds only it
+# (CI's lint tools cache is keyed by dev-tools/lint's go.sum alone).
+build_testsupport() {
+  local key quality="${REPO}/dev-tools/quality"
+  key="$(cat "${quality}/go.mod" "${quality}/go.sum" "${quality}"/{cmd,internal}/testsupport/*.go | hash16)"
+  TESTSUPPORT="$(build_into "${XDG_CACHE_HOME:-${HOME}/.cache}/slop-factory/testsupport-${key}" \
+    "${quality}" ./cmd/testsupport)" || return 1
+  TESTSUPPORT+=/testsupport
+}
+
+# build_into DIR MODULE_DIR PACKAGE: go build PACKAGE into DIR, once; prints
+# DIR. Built aside and moved into place, so a concurrent run never sees it
+# half built. Fails explicitly: run_deadcode calls it where errexit is off.
+build_into() {
+  local dir="$1" tmp
   if [[ ! -f "${dir}/.built" ]]; then
     mkdir -p "$(dirname "${dir}")"
     tmp="$(mktemp -d "${dir}.XXXXXX")"
-    echo "go.sh: building the lint tools into ${dir}" >&2
-    (cd "${LINT_DIR}" && GOWORK=off GOTOOLCHAIN=auto go build -o "${tmp}/" tool)
+    echo "go.sh: building $3 into ${dir}" >&2
+    (cd "$2" && GOWORK=off GOTOOLCHAIN=auto go build -o "${tmp}/" "$3") >&2 || {
+      rm -rf "${tmp}"
+      echo "go.sh: building $3 failed" >&2
+      exit 1
+    }
     touch "${tmp}/.built"
     install_dir "${tmp}" "${dir}"
     [[ -f "${dir}/.built" ]] || {
-      echo "go.sh: could not put the lint tools in ${dir}" >&2
+      echo "go.sh: could not put $3 in ${dir}" >&2
       exit 1
     }
   fi
-  BIN="${dir}"
+  printf '%s\n' "${dir}"
 }
 
 # Each run_<tool> prints the module's findings, one "<file> <rule> [<symbol>]"
@@ -201,9 +224,21 @@ run_revive() {
 # <symbol>", and "<dir>/ package" for packages no main imports: deadcode
 # only sees imported packages, so a package landed wholly unwired would
 # otherwise not show at all. Unexported ones are left to staticcheck's U1000.
+# Test support is dropped: what another package's tests reach (fakes, *test
+# packages, hooks a type exports for other packages' tests), which
+# testsupport (dev-tools/quality/internal/testsupport) lists. What only a
+# package's own tests reach stays: that is code waiting to be wired.
 # Only apps opt in (a deadcode/ directory): an unused export in a library is
 # normal.
 run_deadcode() {
+  local found support
+  found="$(unreachable)" || return 1
+  build_testsupport || return 1
+  support="$("${TESTSUPPORT}")" || return 1
+  comm -23 <(sort -u <<< "${found}") <(sort -u <<< "${support}") | sed '/^$/d'
+}
+
+unreachable() {
   local mains=() d dc all reached
   for d in cmd/*/; do [[ -d "${d}" ]] && mains+=("./${d%/}"); done
   ((${#mains[@]})) || {

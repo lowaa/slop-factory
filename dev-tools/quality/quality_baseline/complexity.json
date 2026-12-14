@@ -1,20 +1,27 @@
 {
-  "functions": 88,
+  "functions": 104,
   "cyclomatic": {
     "threshold": 15,
-    "mean": 3.59,
+    "mean": 3.83,
     "p90": 8,
-    "max": 10,
+    "max": 11,
     "over_threshold": 0
   },
   "cognitive": {
     "threshold": 20,
-    "mean": 3.13,
+    "mean": 3.39,
     "p90": 10,
     "max": 13,
     "over_threshold": 0
   },
   "longest": [
+    {
+      "file": "internal/testsupport/testsupport.go",
+      "function": "(*Finder).load",
+      "lines": 41,
+      "cyclomatic": 11,
+      "cognitive": 12
+    },
     {
       "file": "cmd/quality/app.go",
       "function": "(*App).measure",
@@ -77,13 +84,6 @@
       "lines": 26,
       "cyclomatic": 7,
       "cognitive": 6
-    },
-    {
-      "file": "internal/coverage/coverage.go",
-      "function": "(*Metric).Measure",
-      "lines": 25,
-      "cyclomatic": 8,
-      "cognitive": 9
     }
   ]
 }
