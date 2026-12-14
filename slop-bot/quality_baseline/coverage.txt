@@ -10,10 +10,10 @@
 ./internal/agentspec 100.0
 ./internal/api 100.0
 ./internal/briefing 80.0
-./internal/cli 88.4
+./internal/cli 88.5
 ./internal/concurrency 95.5
 ./internal/config 98.7
-./internal/control 89.1
+./internal/control 89.9
 ./internal/daemon 90.9
 ./internal/doctor 95.5
 ./internal/doctor/doctortest 100.0
