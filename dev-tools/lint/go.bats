@@ -253,6 +253,39 @@ func Orphan() {}'
   assert_equal "$(cat "${MOD}/deadcode/baseline.txt")" "sub/ package"
 }
 
+@test "deadcode drops what another package's tests reach, and keeps what only its own do" {
+  mkdir "${MOD}/deadcode"
+  write h.go 'package m
+
+// Hook is for the tests of package user.
+func Hook() {}
+
+// Waiting is unwired: only its own tests call it.
+func Waiting() {}'
+  write h_test.go 'package m
+
+import "testing"
+
+func TestWaiting(t *testing.T) { Waiting() }'
+  write fake/fake.go 'package fake
+
+func New() {}'
+  write user/user.go 'package user'
+  write user/user_test.go 'package user
+
+import (
+	"testing"
+
+	"example.com/m"
+	"example.com/m/fake"
+)
+
+func TestUser(t *testing.T) { m.Hook(); fake.New() }'
+  run lint --only=deadcode --rebaseline
+  assert_success
+  assert_equal "$(cat "${MOD}/deadcode/baseline.txt")" $'h.go Waiting\nuser/ package'
+}
+
 @test "a file gocognit cannot parse fails as a broken run" {
   write broken.go 'package m
 

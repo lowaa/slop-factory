@@ -74,21 +74,24 @@ else
   tools=("${ALL_TOOLS[@]}")
 fi
 
-# The tools, built from dev-tools/lint/go.mod's tool directives into a
-# directory named for its go.mod and go.sum, so a version bump rebuilds and
-# nothing else does. go.mod's go line matters: the tools type-check with
-# the go/types they were built with, so they must be built by the repo's
-# toolchain or they reject newer language features (GOTOOLCHAIN=auto
-# fetches it where the installed Go is older).
+# The tools, built from dev-tools/lint/go.mod's tool directives, and
+# testsupport from dev-tools/quality, into a directory named for their
+# go.mod and go.sum and testsupport's source, so a version bump or a
+# testsupport change rebuilds and nothing else does. go.mod's go line
+# matters: the tools type-check with the go/types they were built with, so
+# they must be built by the repo's toolchain or they reject newer language
+# features (GOTOOLCHAIN=auto fetches it where the installed Go is older).
 build_tools() {
-  local key dir tmp
-  key="$(cat "${LINT_DIR}/go.mod" "${LINT_DIR}/go.sum" | hash16)"
+  local key dir tmp quality="${REPO}/dev-tools/quality"
+  key="$(cat "${LINT_DIR}/go.mod" "${LINT_DIR}/go.sum" "${quality}/go.mod" "${quality}/go.sum" \
+    "${quality}"/{cmd,internal}/testsupport/*.go | hash16)"
   dir="${LINT_GO_BIN_DIR:-${XDG_CACHE_HOME:-${HOME}/.cache}/slop-factory/lint-go-${key}}"
   if [[ ! -f "${dir}/.built" ]]; then
     mkdir -p "$(dirname "${dir}")"
     tmp="$(mktemp -d "${dir}.XXXXXX")"
     echo "go.sh: building the lint tools into ${dir}" >&2
     (cd "${LINT_DIR}" && GOWORK=off GOTOOLCHAIN=auto go build -o "${tmp}/" tool)
+    (cd "${quality}" && GOWORK=off GOTOOLCHAIN=auto go build -o "${tmp}/" ./cmd/testsupport)
     touch "${tmp}/.built"
     install_dir "${tmp}" "${dir}"
     [[ -f "${dir}/.built" ]] || {
@@ -201,9 +204,20 @@ run_revive() {
 # <symbol>", and "<dir>/ package" for packages no main imports: deadcode
 # only sees imported packages, so a package landed wholly unwired would
 # otherwise not show at all. Unexported ones are left to staticcheck's U1000.
+# Test support is dropped: what another package's tests reach (fakes, *test
+# packages, hooks a type exports for other packages' tests), which
+# testsupport (dev-tools/quality/internal/testsupport) lists. What only a
+# package's own tests reach stays: that is code waiting to be wired.
 # Only apps opt in (a deadcode/ directory): an unused export in a library is
 # normal.
 run_deadcode() {
+  local found support
+  found="$(unreachable)" || return 1
+  support="$("${BIN}/testsupport")" || return 1
+  comm -23 <(sort -u <<< "${found}") <(sort -u <<< "${support}") | sed '/^$/d'
+}
+
+unreachable() {
   local mains=() d dc all reached
   for d in cmd/*/; do [[ -d "${d}" ]] && mains+=("./${d%/}"); done
   ((${#mains[@]})) || {
