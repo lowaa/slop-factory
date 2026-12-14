@@ -10,8 +10,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
 )
+
+func TestMain(m *testing.M) { Main(m) }
 
 // Messages sent together arrive in whatever order the fake sends them, so
 // the puppet's two ways to a report (from the session while looking for a
@@ -75,4 +78,27 @@ func TestReplyGivesUpWhenTheFakeEndsBeforeItsScript(t *testing.T) {
 
 	p.scripts.Wait()
 	assert.NoError(t, p.Received(ctx, "hi", false), "it consumed the message before giving up")
+}
+
+// A fake whose conversation let go of it (Close) is still running when the
+// test ends: EndFakes has it exit on its own, as its coverage needs, not by
+// the SIGHUP the server's kill would give it.
+func TestEndFakesHasAFakeLetGoOfExitOnItsOwn(t *testing.T) {
+	t.Parallel()
+	rig := NewTUI(t, &TUIOptions{})
+	ctx, cancel := context.WithTimeout(context.Background(), Timeout)
+	defer cancel()
+	conv, err := rig.Harness.Start(ctx, Workspace(t, "a1"), nil)
+	require.NoError(t, err)
+	_, _, err = rig.Puppet.Started(ctx)
+	require.NoError(t, err)
+	lasting, ok := conv.(harness.Lasting)
+	require.True(t, ok)
+	require.NoError(t, lasting.Close())
+
+	EndFakes(t, rig.Ctl, rig.Host)
+	st, err := rig.Host.Status(ctx, fake.SessionName("a1"))
+	require.NoError(t, err)
+	assert.True(t, st.Dead, "exited before the server is killed")
+	assert.Equal(t, 0, st.ExitStatus, "its own exit, not a signal's")
 }
