@@ -68,11 +68,11 @@ start is treated the same way. `slop-bot ticket set <id> --status preparing`
 puts a parked ticket back in line. A resume happens in the directory the
 conversation started in, with any worktree gained since added.
 
-Whenever a ticket's worktrees are cleaned up, at its end or on release, the
-ones holding work are kept ([`worktrees`](cli.md#worktrees) lists what
-counts). Gitignored files don't count as work, so a `.env` or local data that
-the agent or you put in a worktree is deleted with it: keep such files
-outside the worktree.
+Whenever a ticket's worktrees are cleaned up, at its end or when slop-bot
+gives up on its agent as above, the ones holding work are kept
+([`worktrees`](cli.md#worktrees) lists what counts). Gitignored files don't
+count as work, so a `.env` or local data that the agent or you put in a
+worktree is deleted with it: keep such files outside the worktree.
 
 On a daemon restart, live agents are resumed by their conversation id,
 except those parked to free a process (see [slots](#slots)), which wait for
