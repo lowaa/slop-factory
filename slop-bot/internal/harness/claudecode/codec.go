@@ -31,9 +31,12 @@ type codec struct {
 // handshakeID is the initialize request Open waits on.
 const handshakeID = "slop-bot-handshake"
 
-// resumeTargetNotFound is the startup_failure_reason of a --resume Claude
-// Code has no session for (2.1.346).
-const resumeTargetNotFound = "resume_target_not_found"
+// How Claude Code says a --resume found no session: a startup_failure_reason
+// from 2.1.346; before it (2.1.332), only this error text.
+const (
+	resumeTargetNotFound = "resume_target_not_found"
+	noConversationFound  = "No conversation found with session ID"
+)
 
 // ErrNoSession is a resume of a session Claude Code can't find.
 var ErrNoSession = fmt.Errorf("claude code has no session to resume: %w", harness.ErrConversationGone)
@@ -58,7 +61,7 @@ func (c *codec) Open(ctx context.Context, w *rpcdriver.Wire, next func(context.C
 			continue
 		}
 		switch {
-		case r.Type == "result" && r.StartupFailureReason == resumeTargetNotFound:
+		case r.Type == "result" && r.resumeNotFound():
 			return "", fmt.Errorf("%w: %s", ErrNoSession, c.id)
 		case r.Type == "result":
 			// A start-up failure: no turn ran, so the reason is the error.
@@ -70,6 +73,11 @@ func (c *codec) Open(ctx context.Context, w *rpcdriver.Wire, next func(context.C
 			return c.id, nil
 		}
 	}
+}
+
+func (r *record) resumeNotFound() bool {
+	return r.StartupFailureReason == resumeTargetNotFound ||
+		slices.ContainsFunc(r.Errors, func(e string) bool { return strings.HasPrefix(e, noConversationFound) })
 }
 
 type userRecord struct {

@@ -215,12 +215,14 @@ func TestOpen(t *testing.T) {
 		require.NoError(t, json.Unmarshal(buf.Bytes(), &req))
 		assert.Equal(t, map[string]any{"type": "control_request", "request_id": handshakeID, "request": map[string]any{"subtype": "initialize"}}, req)
 	})
-	t.Run("a resume of a session Claude Code can't find is gone", func(t *testing.T) {
-		t.Parallel()
-		_, err := (&codec{id: "abc"}).Open(context.Background(), wire(&bytes.Buffer{}), lines(t, "resume_not_found.jsonl"))
-		assert.ErrorIs(t, err, ErrNoSession)
-		assert.ErrorIs(t, err, harness.ErrConversationGone)
-	})
+	for _, version := range []string{"2.1.332", "2.1.346"} {
+		t.Run("a resume of a session Claude Code "+version+" can't find is gone", func(t *testing.T) {
+			t.Parallel()
+			_, err := (&codec{id: "abc"}).Open(context.Background(), wire(&bytes.Buffer{}), lines(t, "resume_not_found_"+version+".jsonl"))
+			assert.ErrorIs(t, err, ErrNoSession)
+			assert.ErrorIs(t, err, harness.ErrConversationGone)
+		})
+	}
 	t.Run("another start-up failure says why, and isn't gone", func(t *testing.T) {
 		t.Parallel()
 		next := func(context.Context) ([]byte, error) {

@@ -61,7 +61,7 @@ const missingID = "6a1f0c2e-0000-4000-8000-000000000000"
 var (
 	//go:embed testdata/initialize.jsonl
 	initialized []byte
-	//go:embed testdata/resume_not_found.jsonl
+	//go:embed testdata/resume_not_found_2.1.346.jsonl
 	resumeNotFound []byte
 )
 
