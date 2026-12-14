@@ -12,7 +12,7 @@ import (
 
 // spawnFlush types the pointer for pending messages, once idle.
 func (c *Conversation) spawnFlush() {
-	if c.closing || c.stopping || c.flushing {
+	if c.closing || c.quitting || c.flushing {
 		return
 	}
 	c.flushing = true
@@ -36,7 +36,7 @@ func (c *Conversation) Send(ctx context.Context, msg *harness.Message) error {
 	c.keys.Lock()
 	defer c.keys.Unlock()
 	c.mu.Lock()
-	if c.inTurn {
+	if c.turns.Running() {
 		c.pending = append(c.pending, msg)
 		c.mu.Unlock()
 		return nil
@@ -52,7 +52,7 @@ func (c *Conversation) flush(ctx context.Context) {
 	defer c.keys.Unlock()
 	c.mu.Lock()
 	msgs := c.pending
-	if c.inTurn || c.stopping || len(msgs) == 0 {
+	if c.turns.Running() || c.quitting || len(msgs) == 0 {
 		c.flushing = false
 		c.mu.Unlock()
 		return
@@ -92,7 +92,7 @@ func (c *Conversation) typePointer(ctx context.Context, msgs []*harness.Message)
 		return false, err
 	}
 	c.mu.Lock()
-	submitted, started := c.submitted, c.turnsStarted
+	submitted, started := c.submitted, c.turns.Started()
 	c.mu.Unlock()
 	if err := c.host.Paste(ctx, c.opts.Session, text); err != nil {
 		return false, err
@@ -114,9 +114,12 @@ func (c *Conversation) typePointer(ctx context.Context, msgs []*harness.Message)
 		return true, fmt.Errorf("%w: %w", ErrUnsubmitted, err)
 	}
 	c.mu.Lock()
-	// Unless its turn already started (and maybe ended) meanwhile.
-	if c.turnsStarted == started {
-		c.openTurn()
+	// The harness took the prompt, and its turn start may still be on the
+	// way: a graceful Stop landing in between would otherwise see no turn
+	// and quit over it. Unless that turn already started (and maybe ended)
+	// meanwhile.
+	if c.turns.Started() == started {
+		c.turns.Open()
 	}
 	c.mu.Unlock()
 	return true, nil

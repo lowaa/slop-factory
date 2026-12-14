@@ -76,7 +76,7 @@ func (c *Conversation) screenEvents(st screenState, cancelled bool) []harness.Ev
 func (c *Conversation) retryHeld() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if !c.inTurn && len(c.pending) > 0 {
+	if !c.turns.Running() && len(c.pending) > 0 {
 		c.spawnFlush()
 	}
 }

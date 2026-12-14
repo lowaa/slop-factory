@@ -90,7 +90,7 @@ func (c *Conversation) takeHook(call *HookCall) *injection {
 		// Not into a turn being cancelled: kept going, it would carry the
 		// message past the cancel, which then cancels it too.
 		cancelling := call.Inject == InjectTurnEnd && c.interrupting
-		if c.p.Injects && call.Inject != InjectNone && !c.stopping && !cancelling && len(c.pending) > 0 {
+		if c.p.Injects && call.Inject != InjectNone && !c.quitting && !cancelling && len(c.pending) > 0 {
 			inj = &injection{taken: c.pending}
 			c.pending = nil
 			if c.injecting == nil {

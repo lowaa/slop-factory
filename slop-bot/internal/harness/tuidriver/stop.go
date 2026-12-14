@@ -25,11 +25,11 @@ func (c *Conversation) Interrupt(ctx context.Context) error {
 	c.keys.Lock()
 	defer c.keys.Unlock()
 	c.mu.Lock()
-	if !c.inTurn {
+	if !c.turns.Running() {
 		c.mu.Unlock()
 		return nil
 	}
-	settled := c.settled
+	settled := c.turns.Settled()
 	c.interrupting = true
 	c.mu.Unlock()
 	defer func() {
@@ -56,14 +56,14 @@ func (c *Conversation) Stop(ctx context.Context, force bool) error {
 		return err
 	}
 	c.mu.Lock()
-	c.stopRequested = true
+	c.turns.BeginStop()
 	c.mu.Unlock()
 	if force {
 		return c.kill(ctx)
 	}
 	for quitting := false; !quitting; {
 		c.mu.Lock()
-		settled := c.settled
+		settled := c.turns.Settled()
 		c.mu.Unlock()
 		select {
 		case <-settled:
@@ -81,7 +81,8 @@ func (c *Conversation) Stop(ctx context.Context, force bool) error {
 	if errors.Is(err, ErrAttached) {
 		// The session runs on, and takes messages again.
 		c.mu.Lock()
-		c.stopping, c.stopRequested = false, false
+		c.quitting = false
+		c.turns.CancelStop()
 		c.mu.Unlock()
 		return err
 	}
@@ -127,11 +128,11 @@ func (c *Conversation) beginQuit() bool {
 	c.keys.Lock()
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.inTurn {
+	if c.turns.Running() {
 		c.keys.Unlock()
 		return false
 	}
-	c.stopping = true
+	c.quitting = true
 	if len(c.pending) > 0 {
 		c.opts.Logger.Warn("tuidriver: stopping with undelivered messages", "count", len(c.pending))
 	}

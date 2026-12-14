@@ -89,13 +89,8 @@ func (c *Conversation) finish(code int, exitErr error) {
 		c.unroute()
 		c.emitMu.Lock()
 		c.mu.Lock()
-		if c.inTurn {
-			c.inTurn = false
-			close(c.settled)
-		}
-		c.announced = false
+		c.turns.Exit()
 		c.exitErr = exitErr
-		c.gone = true
 		// A hook still answering may carry messages to a harness that has
 		// gone: they are pending again, for Undelivered.
 		for inj := range c.injecting {

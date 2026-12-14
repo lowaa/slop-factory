@@ -139,16 +139,11 @@ type Conversation struct {
 	ready  bool
 	// readyCh closes once ready.
 	readyCh chan struct{}
-	inTurn  bool
-	// announced says TurnStarted went out for the running turn, which may
-	// have been opened by a submit before the harness reported it.
-	announced bool
-	// turnsStarted counts announced turns, so a submit can tell whether its
-	// turn has come and gone already.
-	turnsStarted uint64
-	// settled is closed and replaced whenever a turn ends, so Stop and
-	// Interrupt can wait for "not in a turn".
-	settled chan struct{}
+	// turns is guarded by mu. A submit opens a turn before the harness
+	// reports it; a Stop begins (refusing Send and Interrupt) until it ends
+	// the session or gives up (ErrAttached); the exit is marked before
+	// Exited is queued.
+	turns *driverkit.Turns
 	// submitted is closed and replaced whenever the harness takes a prompt.
 	submitted chan struct{}
 	// pending are messages waiting for an injecting hook, or for idle.
@@ -169,18 +164,12 @@ type Conversation struct {
 	// for the keys.
 	preempt   context.CancelFunc
 	preempted bool
-	// stopRequested is set once Stop has begun, until a Stop gives up
-	// (ErrAttached): Send and Interrupt are refused meanwhile.
-	stopRequested bool
-	// stopping is set once Stop types the quit: nothing more is typed or
+	// quitting is set once Stop types the quit: nothing more is typed or
 	// injected.
-	stopping bool
+	quitting bool
 	killed   bool
-	// gone is set before Exited is queued: a consumer that reads Exited
-	// and calls Send at once gets ErrExited (exited closes a moment later).
-	gone    bool
-	closing bool
-	exitErr error
+	closing  bool
+	exitErr  error
 
 	// hooks are the hooks in flight, which Close waits for.
 	hooks sync.WaitGroup
@@ -199,11 +188,10 @@ func newConversation(opts *Options) *Conversation {
 		bg:        bg,
 		cancel:    cancel,
 		readyCh:   make(chan struct{}),
-		settled:   make(chan struct{}),
+		turns:     driverkit.NewTurns(),
 		submitted: make(chan struct{}),
 		unroute:   func() {},
 	}
-	close(c.settled) // not in a turn yet
 	return c
 }
 
@@ -400,36 +388,19 @@ func (c *Conversation) markReady() harness.Event {
 	return harness.Event{Kind: harness.Ready}
 }
 
-// openTurn marks a turn running without announcing it: the harness took a
-// prompt we typed, and its own turn start may still be on the way. A
-// graceful Stop landing in between would otherwise see no turn and quit
-// over it.
-func (c *Conversation) openTurn() {
-	if !c.inTurn {
-		c.inTurn = true
-		c.settled = make(chan struct{})
-	}
-}
-
 func (c *Conversation) turnStarted() []harness.Event {
-	if c.announced {
+	if !c.turns.Announce() {
 		return nil
 	}
-	c.openTurn()
-	c.announced = true
-	c.turnsStarted++
 	c.signalSubmitted()
 	return []harness.Event{{Kind: harness.TurnStarted}}
 }
 
 func (c *Conversation) turnEnded(outcome harness.TurnOutcome) []harness.Event {
-	if !c.inTurn {
+	ended, announced := c.turns.End()
+	if !ended {
 		return nil
 	}
-	c.inTurn = false
-	close(c.settled)
-	announced := c.announced
-	c.announced = false
 	if outcome == "" {
 		outcome = harness.TurnCompleted
 	}
@@ -462,22 +433,25 @@ func (c *Conversation) Events() <-chan harness.Event { return c.events.C() }
 // usable says whether the conversation takes a Send or Interrupt: it
 // still drives its session, and no Stop has begun.
 func (c *Conversation) usable() error {
-	if err := c.live(); err != nil {
-		return err
-	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.stopRequested {
-		return harness.ErrStopping
+	if err := c.released(); err != nil {
+		return err
 	}
-	return nil
+	return c.turns.Refusal()
 }
 
 // live says whether the conversation still drives its session.
 func (c *Conversation) live() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.gone {
+	return c.released()
+}
+
+// released is why the conversation no longer drives its session: it
+// exited, or Close let go of it. c.mu is held.
+func (c *Conversation) released() error {
+	if c.turns.Gone() {
 		return errExited
 	}
 	if c.closing {
