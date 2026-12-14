@@ -74,6 +74,13 @@ func version(ctx context.Context, spec *harness.LaunchSpec, args []string) (stri
 	return v, nil
 }
 
+// endUnknownStretch ends the current stretch of unrecognised screen: at a
+// read that recognises it, and as a turn ends or a tool starts or ends,
+// which a read may never see happen. c.mu is held.
+func (c *Conversation) endUnknownStretch() {
+	c.unknownSince, c.unknownWarned = time.Time{}, false
+}
+
 // unknownScreen tracks a running turn's screen that matches no marker, and
 // warns once a stretch of it outlasts UnknownScreenAfter: how a changed
 // footer shows, as a turn no screen read can see end. An open tool call
@@ -81,7 +88,7 @@ func version(ctx context.Context, spec *harness.LaunchSpec, args []string) (stri
 // with no footer showing. c.mu is held.
 func (c *Conversation) unknownScreen(st screenState, screen string) []harness.Event {
 	if st != screenUnknown || !c.ready || !c.turns.Running() || c.toolOpen {
-		c.unknownSince, c.unknownWarned = time.Time{}, false
+		c.endUnknownStretch()
 		return nil
 	}
 	now := c.opts.Clock.Now()

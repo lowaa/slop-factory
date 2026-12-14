@@ -177,3 +177,25 @@ func TestAnUnreadableVersionIsWarnedOf(t *testing.T) {
 	assert.Contains(t, got[0], `couldn't read fake's version (`)
 	assert.Contains(t, got[0], `--version garbled: no version in "fakeharness, version unknown"), to check it against the tested range (1.4 up to 1.5)`)
 }
+
+// A tool call between two screen reads ends the stretch, though no read saw
+// it: what follows is a stretch of its own.
+func TestAToolCallBetweenReadsEndsTheStretch(t *testing.T) {
+	t.Parallel()
+	r, pollScreen := screenRig(t, 10*poll)
+	startTurn(t, r)
+	r.do(t, fake.Command{Cmd: fake.CmdFooter, Text: "[fake] drifted"})
+	r.onScreen(t, "drifted")
+	// Reads and ticks needn't pair one to one, so the margins are wide:
+	// the stretch is some 8s old at the tool, and the new one at most 4s
+	// at the end, either side of 10s.
+	for range 8 {
+		pollScreen()
+	}
+	r.do(t, fake.Command{Cmd: fake.CmdToolStart, Tool: "bash", Text: "true"})
+	r.do(t, fake.Command{Cmd: fake.CmdToolEnd, Tool: "bash"})
+	for range 4 {
+		pollScreen()
+	}
+	assert.Empty(t, warningsAfterClose(t, r), "at most four reads into the new stretch")
+}

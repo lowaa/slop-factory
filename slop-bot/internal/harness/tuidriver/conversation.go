@@ -421,6 +421,7 @@ func (c *Conversation) turnEnded(outcome harness.TurnOutcome) []harness.Event {
 	// A tool call the harness never reported ending (one refused at its
 	// own prompt) ends with its turn.
 	c.toolOpen = false
+	c.endUnknownStretch()
 	if outcome == "" {
 		outcome = harness.TurnCompleted
 	}

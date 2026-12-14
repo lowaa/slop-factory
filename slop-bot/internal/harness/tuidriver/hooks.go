@@ -154,8 +154,10 @@ func (c *Conversation) hookEvents(call *HookCall, injected bool) []harness.Event
 			switch ev.Kind {
 			case harness.ToolStarted:
 				c.toolOpen = true
+				c.endUnknownStretch()
 			case harness.ToolEnded:
 				c.toolOpen = false
+				c.endUnknownStretch()
 			}
 			evs = append(evs, ev)
 		}
