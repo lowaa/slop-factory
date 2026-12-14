@@ -204,10 +204,11 @@ func EndFakes(t *testing.T, ctl *fake.Controller, host *sessionhost.Tmux) {
 	assert.NoError(t, err, "listing the fakes to end")
 	for _, s := range sessions {
 		// A pane is kept once its process exits (remain-on-exit); a session
-		// or server gone has nothing left to wait for either.
+		// or server gone has nothing left to wait for either. Any other
+		// error (a tmux call failing under load) proves nothing: asked again.
 		assert.Eventually(t, func() bool {
 			st, err := host.Status(ctx, s)
-			return err != nil || st.Dead
+			return errors.Is(err, sessionhost.ErrNoSession) || errors.Is(err, sessionhost.ErrNoServer) || (err == nil && st.Dead)
 		}, Timeout, 5*time.Millisecond, "fake %s didn't exit when its controller went away", s)
 	}
 }
