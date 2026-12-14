@@ -58,7 +58,7 @@
 ./internal/statusview 96.7
 ./internal/testexec 100.0
 ./internal/textfmt 100.0
-./internal/tickets/backends 97.1
+./internal/tickets/backends 100.0
 ./internal/tickets/local 92.8
 ./internal/ticketsvc 95.8
 ./internal/transcript 92.5

@@ -348,12 +348,8 @@ func cutoff(now time.Time, keep config.Duration) time.Time {
 
 // pruneFeed prunes the ticket feed's log, an event log too, kept as long
 // as slop-bot's, and never past the cursor the scheduler stored: a restart
-// resumes from it, so what follows must still be there. A system whose log
-// isn't on this machine prunes its own.
+// resumes from it, so what follows must still be there.
 func (d *Daemon) pruneFeed(ctx context.Context, before time.Time) error {
-	if d.backend.Pruner == nil {
-		return nil
-	}
 	handled, _, err := d.state.Cursors.Get(ctx, d.backend.CursorKey)
 	if err != nil {
 		return err
