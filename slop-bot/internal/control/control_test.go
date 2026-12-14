@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -72,6 +73,7 @@ var (
 	foreverRt   = api.Route[api.None, echo]{Method: http.MethodGet, Pattern: "/forever", Stream: true}
 	cutRoute    = api.Route[api.None, echo]{Method: http.MethodGet, Pattern: "/cut", Stream: true}
 	brokenRoute = api.Route[api.None, echo]{Method: http.MethodGet, Pattern: "/broken", Stream: true}
+	helloRoute  = api.Route[api.None, echo]{Method: http.MethodGet, Pattern: "/hello", Unversioned: true}
 )
 
 // testServer is a server with a route of each kind, and the hooks the tests
@@ -82,6 +84,8 @@ type testServer struct {
 	logs *syncBuffer
 	// hang is closed to release /hang.
 	hang chan struct{}
+	// echoed counts the calls /echo's handler answered.
+	echoed atomic.Int32
 }
 
 type syncBuffer struct {
@@ -103,16 +107,18 @@ func (b *syncBuffer) String() string {
 
 func serve(t *testing.T, resolver TokenResolver) *testServer {
 	t.Helper()
-	return serveVersion(t, resolver, "v1")
+	return serveWith(t, resolver, &ServerOptions{Version: "v1"})
 }
 
-func serveVersion(t *testing.T, resolver TokenResolver, version string) *testServer {
+// serveWith serves as o says; its logger and errors are the test's own.
+func serveWith(t *testing.T, resolver TokenResolver, o *ServerOptions) *testServer {
 	t.Helper()
 	ts := &testServer{sock: filepath.Join(shortDir(t), "run", "s.sock"), logs: &syncBuffer{},
 		hang: make(chan struct{})}
 	l, err := Listen(ts.sock, quiet)
 	require.NoError(t, err)
-	ts.s = NewServer(&ServerOptions{Logger: slog.New(slog.NewTextHandler(ts.logs, nil)), Errors: testErrors, Version: version})
+	o.Logger, o.Errors = slog.New(slog.NewTextHandler(ts.logs, nil)), testErrors
+	ts.s = NewServer(o)
 	Handle(ts.s, whoamiRoute, func(r *Request, _ *api.None) (*whoami, error) {
 		return &whoami{Kind: int(r.By.Kind), Agent: string(r.By.Agent), Ticket: string(r.By.Ticket), PID: PeerPID(r.Context())}, nil
 	})
@@ -125,7 +131,11 @@ func serveVersion(t *testing.T, resolver TokenResolver, version string) *testSer
 		}
 		return nil, errors.New("disk I/O error at /secret/path")
 	})
-	Handle(ts.s, echoRoute, func(_ *Request, in *echo) (*echo, error) { return in, nil })
+	Handle(ts.s, echoRoute, func(_ *Request, in *echo) (*echo, error) {
+		ts.echoed.Add(1)
+		return in, nil
+	})
+	Handle(ts.s, helloRoute, func(*Request, *api.None) (*echo, error) { return &echo{Text: "hello"}, nil })
 	Handle(ts.s, hangRoute, func(r *Request, _ *api.None) (*api.OK, error) {
 		select {
 		case <-ts.hang:
@@ -293,7 +303,7 @@ func TestABodyTheDaemonCantReadIsABadRequest(t *testing.T) {
 // end it.
 func TestVersionSkewIsNamed(t *testing.T) {
 	t.Parallel()
-	ts := serveVersion(t, tokens{}, "v1")
+	ts := serveWith(t, tokens{}, &ServerOptions{Version: "v1"})
 	newCLI := ts.client("", WithVersion("v2"))
 	type newer struct {
 		Text  string `json:"text"`
@@ -301,7 +311,7 @@ func TestVersionSkewIsNamed(t *testing.T) {
 	}
 	_, err := Call(context.Background(), newCLI, api.Route[newer, echo]{Method: http.MethodPost, Pattern: "/echo"}, &newer{Extra: "x"})
 	assert.ErrorIs(t, err, ErrVersionSkew)
-	assert.ErrorContains(t, err, "restart the daemon")
+	assert.ErrorContains(t, err, "slop-bot service restart")
 
 	_, err = Call(context.Background(), newCLI, api.Route[api.None, api.OK]{Method: http.MethodGet, Pattern: "/v9/new"}, nil)
 	assert.ErrorIs(t, err, ErrVersionSkew, "a route the old daemon lacks")
@@ -309,6 +319,95 @@ func TestVersionSkewIsNamed(t *testing.T) {
 	_, err = Call(context.Background(), ts.client(""), api.Route[api.None, api.OK]{Method: http.MethodGet, Pattern: "/v9/new"}, nil)
 	assert.ErrorIs(t, err, ErrNoRoute)
 	assert.NotErrorIs(t, err, ErrVersionSkew)
+}
+
+// The API version is checked before anything else, in both directions: a
+// CLI newer than the daemon, and one older. Neither request reaches its
+// handler, and both say which versions disagree and how to end it.
+func TestAnAPIVersionMismatchIsRefusedBeforeTheHandler(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name        string
+		cli, daemon int
+		wantDaemon  string
+		wantCLI     string
+	}{
+		{name: "newer CLI", cli: 3, daemon: 2, wantDaemon: "API v2", wantCLI: "API v3"},
+		{name: "older CLI", cli: 2, daemon: 3, wantDaemon: "API v3", wantCLI: "API v2"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ts := serveWith(t, tokens{}, &ServerOptions{Version: "d1", APIVersion: tc.daemon})
+			c := ts.client("", WithVersion("c1"), WithAPIVersion(tc.cli))
+			_, err := Call(context.Background(), c, echoRoute, &echo{Text: "hi"})
+			require.ErrorIs(t, err, ErrVersionSkew)
+			assert.EqualError(t, err, "the slop-bot CLI and daemon are different versions: the daemon runs "+tc.wantDaemon+
+				" and this CLI "+tc.wantCLI+" (daemon build d1, CLI build c1); "+RestartHint)
+			assert.Equal(t, int32(0), ts.echoed.Load(), "the handler ran for a request from another version")
+
+			_, err = OpenStream(context.Background(), c, countRoute, nil)
+			assert.ErrorIs(t, err, ErrVersionSkew, "a stream is checked too")
+
+			hello, err := Call(context.Background(), c, helloRoute, nil)
+			require.NoError(t, err, "an unversioned route answers every version")
+			assert.Equal(t, "hello", hello.Text)
+		})
+	}
+}
+
+func TestTheSameAPIVersionIsServed(t *testing.T) {
+	t.Parallel()
+	ts := serveWith(t, tokens{}, &ServerOptions{Version: "d1", APIVersion: 4})
+	_, err := Call(context.Background(), ts.client("", WithAPIVersion(4)), echoRoute, &echo{Text: "hi"})
+	require.NoError(t, err)
+	assert.Equal(t, int32(1), ts.echoed.Load())
+}
+
+// The daemon refuses a request with no API version: a CLI from before them.
+// Its refusal is worded for that CLI, which can't word it itself.
+func TestTheDaemonRefusesARequestWithoutAnAPIVersion(t *testing.T) {
+	t.Parallel()
+	ts := serve(t, tokens{})
+	hc := &http.Client{Transport: &http.Transport{DialContext: Dialer(ts.sock)}}
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "http://slop-bot/echo", strings.NewReader(`{"text":"hi"}`))
+	require.NoError(t, err)
+	resp, err := hc.Do(req)
+	require.NoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
+	body, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+	assert.Equal(t, strconv.Itoa(api.Version), resp.Header.Get(APIVersionHeader))
+	assert.Contains(t, string(body), `"code":"version_skew"`)
+	assert.Contains(t, string(body), "this CLI no API version (it predates them)")
+	assert.Equal(t, int32(0), ts.echoed.Load())
+}
+
+// The client refuses an answer without an API version: a daemon from
+// before them, which acted on the request without checking it.
+func TestTheClientRefusesAnAnswerWithoutAnAPIVersion(t *testing.T) {
+	t.Parallel()
+	sock := filepath.Join(shortDir(t), "s.sock")
+	l, err := net.Listen("unix", sock)
+	require.NoError(t, err)
+	srv := &http.Server{ReadHeaderTimeout: time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(VersionHeader, "old")
+		WriteJSON(w, http.StatusOK, echo{Text: "hello"})
+	})}
+	go func() { _ = srv.Serve(l) }()
+	t.Cleanup(func() { _ = srv.Close() })
+
+	c := NewClient(sock, "", WithVersion("new"))
+	_, err = Call(context.Background(), c, echoRoute, &echo{})
+	require.ErrorIs(t, err, ErrVersionSkew)
+	assert.ErrorContains(t, err, "the daemon runs no API version (it predates them) and this CLI API v")
+	var apiErr *APIError
+	require.ErrorAs(t, err, &apiErr)
+	assert.True(t, Refused(err), "a skew is a refusal, not worth a follow's retry")
+
+	hello, err := Call(context.Background(), c, helloRoute, nil)
+	require.NoError(t, err, "an unversioned route reads any daemon's answer")
+	assert.Equal(t, "hello", hello.Text)
 }
 
 func TestACallIsBoundedByTheClientsTimeout(t *testing.T) {

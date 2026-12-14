@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"strconv"
 	"sync"
 	"time"
 
@@ -22,6 +23,9 @@ type ServerOptions struct {
 	Errors *Errors
 	// Version is the daemon's build, told to every client.
 	Version string
+	// APIVersion is the API the daemon speaks; 0 is api.Version. A request
+	// speaking another is refused before its route sees it.
+	APIVersion int
 }
 
 // Server serves the daemon's API on the control socket.
@@ -31,6 +35,7 @@ type Server struct {
 	logger  *slog.Logger
 	errors  *Errors
 	version string
+	api     int
 	done    chan error
 	// cancel ends every request's context when Stop begins. Shutdown alone
 	// leaves request contexts live, so long-lived streams (events --follow)
@@ -52,6 +57,7 @@ type RouteInfo struct {
 	Method, Pattern string
 	Who             api.Who
 	Stream          bool
+	Unversioned     bool
 }
 
 // NewServer makes a server whose routes are added with Handle and
@@ -61,7 +67,12 @@ func NewServer(o *ServerOptions) *Server {
 	if errs == nil {
 		errs = NewErrors()
 	}
-	s := &Server{mux: http.NewServeMux(), logger: o.Logger, errors: errs, version: o.Version, stopping: make(chan struct{})}
+	apiVersion := o.APIVersion
+	if apiVersion == 0 {
+		apiVersion = api.Version
+	}
+	s := &Server{mux: http.NewServeMux(), logger: o.Logger, errors: errs, version: o.Version, api: apiVersion,
+		stopping: make(chan struct{})}
 	// A route this daemon doesn't have is coded too, so a newer CLI can
 	// tell an older daemon from a bad request.
 	s.mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
@@ -78,8 +89,8 @@ func (s *Server) Routes() []RouteInfo {
 	return append([]RouteInfo(nil), s.routes...)
 }
 
-// register adds a route behind its policy: a caller Who refuses never
-// reaches h.
+// register adds a route behind its policy: a caller speaking another API
+// version, or one Who refuses, never reaches h.
 func (s *Server) register(info RouteInfo, h func(http.ResponseWriter, *Request)) {
 	s.routesMu.Lock()
 	s.routes = append(s.routes, info)
@@ -88,7 +99,13 @@ func (s *Server) register(info RouteInfo, h func(http.ResponseWriter, *Request))
 		req := &Request{Request: r, By: PrincipalFrom(r.Context()), ID: newRequestID(),
 			route: info.Method + " " + info.Pattern, daemonVersion: s.version}
 		w.Header().Set(RequestIDHeader, req.ID)
-		switch {
+		switch cli := headerAPIVersion(r.Header); {
+		case !info.Unversioned && cli != s.api:
+			// Before the body is read: a request from another version may
+			// mean something else, so none of it is acted on.
+			cliBuild, _ := r.Context().Value(clientVersionKey{}).(string)
+			s.fail(w, req, APISkewError(&APISides{CLI: cli, Daemon: s.api, CLIBuild: cliBuild, DaemonBuild: s.version}))
+			return
 		case info.Who == api.UserOnly && !req.By.IsUser():
 			s.fail(w, req, fmt.Errorf("%w: %s", ErrUserOnlyRoute, req.route))
 			return
@@ -143,11 +160,13 @@ func (s *Server) Start(l *Listener, resolver TokenResolver) {
 
 type clientVersionKey struct{}
 
-// versioned tells every client the daemon's version, and notes the
-// client's, so a body the daemon can't read can be blamed on skew.
+// versioned tells every client the daemon's build and API version, and
+// notes the client's build, so a body the daemon can't read can be blamed
+// on skew.
 func (s *Server) versioned(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set(VersionHeader, s.version)
+		w.Header().Set(APIVersionHeader, strconv.Itoa(s.api))
 		ctx := context.WithValue(r.Context(), clientVersionKey{}, r.Header.Get(VersionHeader))
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})

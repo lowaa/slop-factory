@@ -244,6 +244,37 @@ Add a table test beside the transition for what it does, and run it against
 broken code to watch it fail, as for any test. A new state also changes what
 [concepts](concepts.md) says: update its tables.
 
+## The CLI–daemon API
+
+The CLI and the daemon speak the API in `internal/api`, versioned by one
+integer, `api.Version`. The CLI sends its version on every request (the
+`X-Slop-Bot-API` header), and the daemon refuses a request carrying any
+other version before its route reads it, so nothing is acted on. The daemon
+answers with its own version, and the CLI refuses an answer carrying any
+other. Either way the CLI says which versions disagree, and to restart the
+daemon (`slop-bot service restart`). `GET /v1/health` is the one route
+answered whatever the version (`Unversioned` on the route): it reports the
+daemon's `api_version`, and `upgrade-build`, which runs the old binary,
+waits on it for the new daemon.
+
+Within a version, changes are additive only, and only where every build of
+that version still understands each other:
+
+- **May change within a version:** a new field in an answer. The CLI decodes
+  answers leniently, so an older CLI ignores it; a newer CLI reading an older
+  daemon of the same version gets the zero value, so the field must mean
+  "unknown" when it's zero.
+- **Bumps `api.Version`:** a new field in a request (the daemon refuses
+  fields it doesn't know, so an older daemon of the same version would refuse
+  the call), a new route (an older daemon would answer 404), and any field or
+  route removed, renamed, or given another type or meaning.
+- **Never:** a breaking change to `GET /v1/health` or `api.Health`. Fields
+  are only ever added to it, and it stays `Unversioned`, so that a CLI of any
+  version can learn what the daemon runs.
+
+A bump is one line in `internal/api/api.go`. Its cost is a daemon restart
+after the upgrade, which `upgrade-build` does anyway.
+
 ## Test patterns
 
 **Hand-written fakes, real stores.** Behaviour the database decides runs

@@ -7,8 +7,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
-	"github.com/lowaa/slop-factory/slop-bot/internal/control"
-	"github.com/lowaa/slop-factory/slop-bot/internal/version"
 )
 
 func (a *app) healthCmd() *cobra.Command {
@@ -36,9 +34,8 @@ func (a *app) healthCmd() *cobra.Command {
 					return err
 				}
 			}
-			if h.Version != version.String() {
-				_, err = fmt.Fprintf(cmd.ErrOrStderr(), "slop-bot: warning: the daemon runs slop-bot %s and this CLI is %s: %s\n",
-					h.Version, version.String(), control.RestartHint)
+			if note := skewOf(h); note != "" {
+				_, err = fmt.Fprintf(cmd.ErrOrStderr(), "slop-bot: warning: %s\n", note)
 			}
 			return err
 		},

@@ -13,7 +13,7 @@ const waitsOnAnAgent = 5 * time.Minute
 // control.Handle and the CLI calls it with control.Call, so a route's path,
 // method, body types and policy can't drift apart.
 var (
-	HealthRoute = Route[None, Health]{Method: http.MethodGet, Pattern: "/v1/health"}
+	HealthRoute = Route[None, Health]{Method: http.MethodGet, Pattern: "/v1/health", Unversioned: true}
 
 	// Messaging. The inbox is read, then acknowledged: a reader that loses
 	// the answer reads the same messages again rather than losing them.

@@ -2,9 +2,6 @@ package cli
 
 import (
 	"context"
-	"log/slog"
-	"os"
-	"path/filepath"
 	"sync/atomic"
 	"testing"
 
@@ -28,28 +25,23 @@ func (noTokens) AgentForTokenHash(context.Context, string) (ident.Principal, err
 func TestInboxFollowRereadsOnlyForEventsAboutMessages(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
-	sock := filepath.Join(h.runtime, "slop-bot", "slop-bot.sock")
-	require.NoError(t, os.MkdirAll(filepath.Dir(sock), 0o700))
-	l, err := control.Listen(sock, slog.New(slog.DiscardHandler))
-	require.NoError(t, err)
 	var reads atomic.Int32
-	s := control.NewServer(&control.ServerOptions{Logger: slog.New(slog.DiscardHandler)})
-	control.Handle(s, api.InboxRoute, func(*control.Request, *api.None) (*[]api.Message, error) {
-		reads.Add(1)
-		return &[]api.Message{}, nil
-	})
-	control.HandleStream(s, api.EventsRoute, func(_ *control.Request, _ *api.None, out *control.Stream[api.Event]) error {
-		// One event of each kind that matters, among ones that don't; the
-		// daemon then ends the stream, which ends the follow.
-		for _, typ := range []api.EventType{api.EventSpawned, api.EventQueued, "ticket.updated", api.EventUserTold, api.EventAsked} {
-			if err := out.Send(&api.Event{Type: typ}); err != nil {
-				return err
+	fakeDaemon(t, h, &control.ServerOptions{}, func(s *control.Server) {
+		control.Handle(s, api.InboxRoute, func(*control.Request, *api.None) (*[]api.Message, error) {
+			reads.Add(1)
+			return &[]api.Message{}, nil
+		})
+		control.HandleStream(s, api.EventsRoute, func(_ *control.Request, _ *api.None, out *control.Stream[api.Event]) error {
+			// One event of each kind that matters, among ones that don't;
+			// the daemon then ends the stream, which ends the follow.
+			for _, typ := range []api.EventType{api.EventSpawned, api.EventQueued, "ticket.updated", api.EventUserTold, api.EventAsked} {
+				if err := out.Send(&api.Event{Type: typ}); err != nil {
+					return err
+				}
 			}
-		}
-		return nil
+			return nil
+		})
 	})
-	s.Start(l, noTokens{})
-	t.Cleanup(func() { _ = s.Stop(context.Background()) })
 
 	cmd := &cobra.Command{}
 	cmd.SetContext(context.Background())
