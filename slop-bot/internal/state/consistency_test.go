@@ -177,7 +177,6 @@ func TestTheSchemaRefusesAnInconsistentAgent(t *testing.T) {
 		"in an ending state, live": "UPDATE agents SET state = 'done' WHERE id = 'live'",
 		"given up, not released":   "UPDATE agents SET given_up = 1 WHERE id = 'live'",
 		"done, given up":           "UPDATE agents SET given_up = 1 WHERE id = 'done'",
-		"parked once ended":        "UPDATE agents SET parked_at = 1 WHERE id = 'done'",
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -188,10 +187,37 @@ func TestTheSchemaRefusesAnInconsistentAgent(t *testing.T) {
 			assert.ErrorContains(t, f.exec(t, update), "CHECK constraint failed")
 		})
 	}
+	// Only a live agent is parked: the rule spans agents and agent_runs, so
+	// triggers keep it, from either side.
+	for name, tc := range map[string]struct{ update, want string }{
+		"parked once ended": {"UPDATE agent_runs SET parked_at = 1 WHERE agent_id = 'done'", "an ended agent can't be parked"},
+		"ended while parked": {
+			"UPDATE agents SET state = 'done', ended_at = 1 WHERE id = 'parked'", "a parked agent can't end",
+		},
+		"a parked run inserted for an ended agent": {
+			"DELETE FROM agent_runs WHERE agent_id = 'done'; INSERT INTO agent_runs (agent_id, parked_at) VALUES ('done', 1)",
+			"an ended agent can't be parked",
+		},
+		"a parked run moved to an ended agent": {
+			"DELETE FROM agent_runs WHERE agent_id = 'done'; UPDATE agent_runs SET agent_id = 'done' WHERE agent_id = 'parked'",
+			"an ended agent can't be parked",
+		},
+		"a run of no agent": {"INSERT INTO agent_runs DEFAULT VALUES", "NOT NULL constraint failed"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			f.createAgent(t, "parked", "1")
+			f.createAgent(t, "done", "2")
+			f.setState(t, "done", state.StateDone)
+			require.NoError(t, f.Agents.SetParked(context.Background(), "parked", true))
+			assert.ErrorContains(t, f.exec(t, tc.update), tc.want)
+		})
+	}
 	// What the stores write is allowed.
 	f := newFixture(t)
 	f.createAgent(t, "a", "1")
-	require.NoError(t, f.exec(t, "UPDATE agents SET parked_at = 1 WHERE id = 'a'"))
+	require.NoError(t, f.exec(t, "UPDATE agent_runs SET parked_at = 1 WHERE agent_id = 'a'"))
 	_, err := f.Agents.SetState(context.Background(), &state.Transition{Agent: "a", To: state.StateReleased, GivenUp: true})
 	require.NoError(t, err)
 }

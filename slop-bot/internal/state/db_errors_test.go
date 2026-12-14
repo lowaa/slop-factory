@@ -96,7 +96,7 @@ func TestAddRecoveryReportsAFailedUpdate(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	f.createAgent(t, "a1", "1")
-	err := sqlitextest.Exec(t, f.db, `CREATE TRIGGER no_agent_updates BEFORE UPDATE ON agents
+	err := sqlitextest.Exec(t, f.db, `CREATE TRIGGER no_agent_updates BEFORE UPDATE ON agent_runs
 		BEGIN SELECT RAISE(ABORT, 'agent updates refused'); END`)
 	require.NoError(t, err)
 

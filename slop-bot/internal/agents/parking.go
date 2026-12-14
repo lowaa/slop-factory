@@ -14,7 +14,7 @@ import (
 // Past concurrency.max_live, a start that needs a process stops the
 // longest-waiting idle agent first: it is parked. A parked agent keeps its
 // state (what it waits on), its record and its machine (Lifecycle Parked),
-// has no process, and holds no live place; state.db marks it (agents.parked_at), so a restart leaves it
+// has no process, and holds no live place; state.db marks it (agent_runs.parked_at), so a restart leaves it
 // stopped. Its messages queue as usual, and the first one, or a change to
 // its ticket it must hear of, queues it for a slot, to be resumed by
 // conversation id when it gets one.

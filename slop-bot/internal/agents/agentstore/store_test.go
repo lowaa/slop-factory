@@ -206,9 +206,16 @@ func (f *fixture) stateEvents() []api.StatePayload {
 // returned func lets them through again.
 func (f *fixture) failWrites() (heal func()) {
 	f.t.Helper()
-	require.NoError(f.t, sqlitextest.Exec(f.t, f.db,
-		"CREATE TRIGGER inject_failure BEFORE UPDATE ON agents BEGIN SELECT RAISE(ABORT, 'injected failure'); END"))
-	return func() { require.NoError(f.t, sqlitextest.Exec(f.t, f.db, "DROP TRIGGER inject_failure")) }
+	// A record is the agent's state and its run, in two tables.
+	for _, table := range []string{"agents", "agent_runs"} {
+		require.NoError(f.t, sqlitextest.Exec(f.t, f.db, "CREATE TRIGGER inject_failure_"+table+" BEFORE UPDATE ON "+table+
+			" BEGIN SELECT RAISE(ABORT, 'injected failure'); END"))
+	}
+	return func() {
+		for _, table := range []string{"agents", "agent_runs"} {
+			require.NoError(f.t, sqlitextest.Exec(f.t, f.db, "DROP TRIGGER inject_failure_"+table))
+		}
+	}
 }
 
 // timers is the actor's clock: it fires a timer only when the test says.
