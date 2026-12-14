@@ -17,7 +17,7 @@ type inMsg struct {
 
 // Wire messages from the fake to slop-bot, on its stdout.
 type outMsg struct {
-	Ev      string `json:"ev"` // hello | turn_start | turn_end | tool_start | tool_end | text | usage | limit
+	Ev      string `json:"ev"` // hello | turn_start | turn_end | tool_start | tool_end | text | usage | limit | warning
 	ID      string `json:"id,omitempty"`
 	Outcome string `json:"outcome,omitempty"`
 	Tool    string `json:"tool,omitempty"`

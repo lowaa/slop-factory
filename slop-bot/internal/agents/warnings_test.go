@@ -10,6 +10,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
+	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 )
 
 // A harness's warning (it may have changed under its driver) reaches the
@@ -47,4 +48,25 @@ func TestAHarnessWarningIsToldToTheUserOncePerText(t *testing.T) {
 	}
 	assert.Equal(t, 1, footer, "a repeated warning is told once")
 	assert.Equal(t, 2, all, "only warnings are told")
+}
+
+// A warning that couldn't be queued for the user isn't counted as told:
+// the next like it tries again.
+func TestAWarningThatCouldntBeToldIsToldWhenItRepeats(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, oneSlot)
+	tk := f.file("warned", nil)
+	s := f.session()
+	f.user(s)
+	a := f.agentFor(tk.ID)
+	f.failOn("BEFORE INSERT ON messages WHEN NEW.recipient = 'user'")
+	f.turn(s, func() {
+		f.do(s, fake.Command{Cmd: fake.CmdWarning, Text: "its footer changed"})
+		// The pump logs the event after it has tried to tell the user.
+		f.await(string(api.HarnessEvent("warning")), func(e *state.Event) bool { return e.Agent == a.ID })
+		f.dropFailure()
+		f.do(s, fake.Command{Cmd: fake.CmdWarning, Text: "its footer changed"})
+	})
+	f.await(agents.EventUserTold, toldContaining("its footer changed"))
+	assert.Contains(t, f.logs.String(), "telling the user a harness's warning")
 }

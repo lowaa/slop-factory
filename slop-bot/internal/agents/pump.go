@@ -188,11 +188,15 @@ const eventTextLimit = 2000
 // warnUser puts ev in the user's inbox if it is a Warning, once per text a
 // session (warned): a warning says the harness may have changed under its
 // driver (driverkit.Drift), which only the user can act on, and the event
-// log it also goes to is read only once something has gone wrong.
+// log it also goes to is read only once something has gone wrong. One that
+// couldn't be queued isn't marked told: the next like it tries again.
 func (a *agent) warnUser(ctx context.Context, warned map[string]bool, ev *harness.Event) {
 	if ev.Kind != harness.Warning || warned[ev.Text] {
 		return
 	}
+	if err := a.m.queueUserNote(ctx, a.id, fmt.Sprintf("agent %s's %s session warns: %s", a.id, a.harness, ev.Text)); err != nil {
+		a.m.opts.Logger.Warn("agents: telling the user a harness's warning", "agent", a.id, "err", err)
+		return
+	}
 	warned[ev.Text] = true
-	a.m.tellUser(ctx, a.id, fmt.Sprintf("agent %s's %s session warns: %s", a.id, a.harness, ev.Text))
 }
