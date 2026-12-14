@@ -357,13 +357,12 @@ func readStdin(r io.Reader, over <-chan struct{}) <-chan *inMsg {
 		sc.Buffer(make([]byte, 0, 64<<10), 8<<20)
 		for sc.Scan() {
 			m := &inMsg{}
-			if json.Unmarshal(sc.Bytes(), m) != nil {
-				continue
-			}
-			select {
-			case ch <- m:
-			case <-over:
-				return
+			if json.Unmarshal(sc.Bytes(), m) == nil {
+				select {
+				case ch <- m:
+				case <-over:
+					return
+				}
 			}
 		}
 	}()

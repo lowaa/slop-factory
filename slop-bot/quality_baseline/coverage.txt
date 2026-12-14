@@ -32,7 +32,7 @@
 ./internal/harness/conformance/scripted 91.0
 ./internal/harness/driverkit 100.0
 ./internal/harness/fake 91.9
-./internal/harness/fake/faketest 93.6
+./internal/harness/fake/faketest 93.7
 ./internal/harness/pi 94.2
 ./internal/harness/registry 97.5
 ./internal/harness/rpcdriver 96.8
@@ -52,14 +52,14 @@
 ./internal/service/servicetest 100.0
 ./internal/setup 86.1
 ./internal/shellwords 100.0
-./internal/sqlitex 94.4
+./internal/sqlitex 95.1
 ./internal/sqlitex/sqlitextest 100.0
 ./internal/state 94.1
 ./internal/statusview 96.7
 ./internal/testexec 100.0
 ./internal/textfmt 100.0
 ./internal/tickets/backends 100.0
-./internal/tickets/local 92.8
+./internal/tickets/local 93.0
 ./internal/ticketsvc 95.8
 ./internal/transcript 92.8
 ./internal/transcript/store 85.3

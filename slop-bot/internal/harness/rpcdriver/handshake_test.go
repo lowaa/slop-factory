@@ -61,3 +61,15 @@ func TestNextLineGivesUpWhenTheContextIsDone(t *testing.T) {
 	assert.Nil(t, line)
 	require.ErrorIs(t, err, context.Canceled)
 }
+
+// A process that can't be started is Start's error, with no conversation.
+func TestStartReportsAProcessThatCantStart(t *testing.T) {
+	t.Parallel()
+	c, err := Start(context.Background(), &Options{
+		Harness: "test", Driver: "test", Codec: readyCodec{},
+		Spec:   &harness.LaunchSpec{Path: "/nonexistent/harness", Dir: t.TempDir()},
+		Logger: slog.New(slog.DiscardHandler), Clock: clock.Real{},
+	})
+	require.ErrorContains(t, err, "/nonexistent/harness")
+	assert.Nil(t, c)
+}
