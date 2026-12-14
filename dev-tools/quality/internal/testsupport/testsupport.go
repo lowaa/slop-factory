@@ -154,7 +154,6 @@ func (p *program) testSupportFuncs(tests []*testBinary, live map[token.Position]
 	for i, t := range tests {
 		owner[t.under], owner[t.under+"_test"] = i, i
 	}
-	type group struct{ bit, side int }
 	var groups []group
 	for bit := 0; bit == 0 || 1<<bit < len(tests); bit++ {
 		groups = append(groups, group{bit, 0}, group{bit, 1})
@@ -164,36 +163,44 @@ func (p *program) testSupportFuncs(tests []*testBinary, live map[token.Position]
 	found := make([][]Finding, len(groups))
 	var wg sync.WaitGroup
 	for gi, g := range groups {
-		wg.Go(func() {
-			var roots []*ssa.Function
-			for i, t := range tests {
-				if (i>>g.bit)&1 == g.side {
-					roots = append(roots, t.roots...)
-				}
-			}
-			if len(roots) == 0 {
-				return
-			}
-			for fn := range rta.Analyze(roots, false).Reachable {
-				fn = topLevel(fn)
-				if fn == nil {
-					continue
-				}
-				if i, ok := owner[fn.Pkg.Pkg.Path()]; ok && (i>>g.bit)&1 == g.side {
-					continue // its own package's tests are in this group
-				}
-				posn := p.fset.Position(fn.Pos())
-				if live[posn] {
-					continue
-				}
-				if rel, ok := p.rel(posn.Filename); ok {
-					found[gi] = append(found[gi], rel+" "+name(fn))
-				}
-			}
-		})
+		wg.Go(func() { found[gi] = p.groupFuncs(tests, owner, g, live) })
 	}
 	wg.Wait()
 	return slices.Concat(found...)
+}
+
+// group is the test binaries whose index has the given value at bit.
+type group struct{ bit, side int }
+
+func (g group) has(i int) bool { return (i>>g.bit)&1 == g.side }
+
+// groupFuncs: what g's binaries reach, of the module's top-level functions
+// no main reaches, but for those whose own package's binary is in g.
+func (p *program) groupFuncs(tests []*testBinary, owner map[string]int, g group, live map[token.Position]bool) []Finding {
+	var roots []*ssa.Function
+	for i, t := range tests {
+		if g.has(i) {
+			roots = append(roots, t.roots...)
+		}
+	}
+	if len(roots) == 0 {
+		return nil
+	}
+	var out []Finding
+	for fn := range rta.Analyze(roots, false).Reachable {
+		fn = topLevel(fn)
+		if fn == nil {
+			continue
+		}
+		if i, ok := owner[fn.Pkg.Pkg.Path()]; ok && g.has(i) {
+			continue // its own package's tests are in this group
+		}
+		posn := p.fset.Position(fn.Pos())
+		if rel, ok := p.rel(posn.Filename); ok && !live[posn] {
+			out = append(out, rel+" "+name(fn))
+		}
+	}
+	return out
 }
 
 // topLevel is fn's source declaration, nil for a function deadcode doesn't
