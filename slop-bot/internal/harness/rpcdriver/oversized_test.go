@@ -3,6 +3,7 @@ package rpcdriver
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness/versions"
 )
 
 // endCodec's turn end is {"type":"end",...}, which may be too long to read.
@@ -56,4 +58,39 @@ func TestPrefixObjectIsTheWholeFieldsBeforeTheCut(t *testing.T) {
 	assert.JSONEq(t, `{"type":"result","subtype":"success","n":{"a":1}}`, string(got))
 	assert.Nil(t, PrefixObject([]byte(`not json`)))
 	assert.Nil(t, PrefixObject([]byte(`{"result":"cut`)))
+}
+
+// failingOversizer can't read any line's start.
+type failingOversizer struct{ noteCodec }
+
+func (failingOversizer) Oversized([]byte, *Wire) ([]harness.Event, error) {
+	return nil, errors.New("unreadable")
+}
+
+// An oversized line the codec can't use, having no Oversized or failing in
+// it, is dropped, and the lines after it are read as ever.
+func TestAnOversizedLineTheCodecCantUseIsDropped(t *testing.T) {
+	t.Parallel()
+	sh, err := exec.LookPath("sh")
+	require.NoError(t, err)
+	for name, codec := range map[string]Codec{"no Oversized": noteCodec{}, "a failing Oversized": failingOversizer{}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			c, err := Start(context.Background(), &Options{
+				Harness: "test", Driver: "test", Codec: codec, MaxLine: 100, Tested: versions.Range{Min: "1", Below: "2"},
+				Spec: &harness.LaunchSpec{Path: sh, Args: []string{"-c",
+					`echo ready; i=0; while [ $i -lt 50 ]; do printf xxxxxxxx; i=$((i+1)); done; echo; echo 'version 2.0'`},
+					Env: []string{"PATH=" + os.Getenv("PATH")}, Dir: t.TempDir()},
+				Logger: slog.New(slog.DiscardHandler), Clock: clock.Real{},
+			})
+			require.NoError(t, err)
+			t.Cleanup(func() { c.proc.Kill() })
+			var kinds []harness.EventKind
+			for ev := range c.Events() {
+				kinds = append(kinds, ev.Kind)
+			}
+			<-c.Exited()
+			assert.Equal(t, []harness.EventKind{harness.Ready, harness.Warning, harness.Exited}, kinds)
+		})
+	}
 }

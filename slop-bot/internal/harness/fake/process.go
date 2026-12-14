@@ -28,16 +28,13 @@ import (
 //	                                     a hook, relayed to a HookHub
 //	fakeharness --version [garbled]      its version, or garbled, none
 func Main(args []string, stdin io.Reader, stdout io.Writer, getenv func(string) string) int {
-	if len(args) > 0 && args[0] == "--version" {
-		if len(args) > 1 {
-			_, _ = fmt.Fprintln(stdout, "fakeharness, version unknown")
-			return 0
+	if len(args) > 0 {
+		switch args[0] {
+		case "--hook-relay":
+			return relayHook(args[1:], stdin, stdout)
+		case "--version":
+			return printVersion(args[1:], stdout)
 		}
-		_, _ = fmt.Fprintln(stdout, "fakeharness "+Version)
-		return 0
-	}
-	if len(args) > 0 && args[0] == "--hook-relay" {
-		return relayHook(args[1:], stdin, stdout)
 	}
 	tui := len(args) > 0 && args[0] == "--tui"
 	if tui {
@@ -311,4 +308,15 @@ func readCommands(r io.Reader) <-chan Command {
 		}
 	}()
 	return ch
+}
+
+// printVersion prints the fake's version, or with any argument, a line
+// with none in it: a harness whose version output changed.
+func printVersion(args []string, stdout io.Writer) int {
+	line := "fakeharness " + Version
+	if len(args) > 0 {
+		line = "fakeharness, version unknown"
+	}
+	_, _ = fmt.Fprintln(stdout, line)
+	return 0
 }
