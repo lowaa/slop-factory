@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -22,7 +23,8 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 )
 
-// serveUnix answers every request with handler on a fresh socket.
+// serveUnix answers every request with handler on a fresh socket, as a
+// daemon of this CLI's API version.
 func serveUnix(t *testing.T, handler http.HandlerFunc) string {
 	t.Helper()
 	// Socket paths have a length limit that t.TempDir can exceed.
@@ -32,7 +34,10 @@ func serveUnix(t *testing.T, handler http.HandlerFunc) string {
 	sock := filepath.Join(dir, "s.sock")
 	l, err := net.Listen("unix", sock)
 	require.NoError(t, err)
-	srv := &http.Server{Handler: handler, ReadHeaderTimeout: time.Minute}
+	srv := &http.Server{ReadHeaderTimeout: time.Minute, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(control.APIVersionHeader, strconv.Itoa(api.Version))
+		handler(w, r)
+	})}
 	go func() { _ = srv.Serve(l) }()
 	t.Cleanup(func() { _ = srv.Close() })
 	return sock
