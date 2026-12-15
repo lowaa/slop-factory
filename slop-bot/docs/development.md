@@ -180,7 +180,8 @@ others read the status it publishes after each event (`agentfsm.Status`),
 which may be one event old, so whatever acts on it the machine checks
 again. An effect or the actor never waits on the `slotScheduler` holding
 anything the `slotScheduler` waits on, and the `slotScheduler` only posts
-to agents, never calls them. `syncMu` keeps one sync at a time.
+to agents, never calls them. `syncLocks` keep one sync of a ticket at a
+time.
 
 ## Adding a state or event
 

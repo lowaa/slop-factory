@@ -109,13 +109,16 @@ It has three parallel regions:
 | Region | What it is | Leaves |
 | --- | --- | --- |
 | **Activity** | what the agent is doing or waiting on. The only persisted one: its leaf is the state in the table above. | `Starting`; `Refining`, `Working`; `Idle`, `WaitingUser`, `Discussion`, `WaitingMerge`, `Stalled`; `Attached`; `Exited`, `Crashed`; `Released`, `Done` |
-| **Lifecycle** | an attach, a finish, a park, a drain or an end under way. Memory only. | `LifeLive`, `Attaching`, `Finishing`, `Parking`, `Parked`, `Draining`, `Ending` |
+| **Lifecycle** | an attach, a finish, a park, a drain or an end under way. Memory only. | `LifeLive`, `Attaching`, `Finishing`, `Parking`, `Parked`, `Draining`; `EndUnderWay`, `Over` |
 | **Turn** | the conversation's turn, and the fetch of the facts its end settles on. Memory only. | `NoTurn`, `Turning`, `Settling` |
 
 Activity groups its leaves, so a rule is stated once for the group: `Live`
 (everything running: `Busy` is `Refining` and `Working`, `Between` the five
 waiting states), `Dead` (`Exited`, `Crashed`) and `Ended` (`Released`,
-`Done`). What moves between them:
+`Done`). Lifecycle's `Ending` is `EndUnderWay` and `Over`: entering `Ended`
+asks the owner for the end's work (`RunEnd`: the worktrees cleaned up, then
+the end's records), and its `EndWorkDone` makes the agent `Over`, after which
+its actor stops once its last writes land. What moves between them:
 
 - **A turn begins** (`TurnStarted`): any live agent becomes `refining` or
   `working`, by the ticket's status. A person's turn in a joined session
@@ -178,7 +181,7 @@ and tried again with the same backoff, behind any earlier one, so a parked mark
 never lands before the record it follows. A notice queued late is then
 delivered. One refused for good (the agent ended or went meanwhile) is
 settled, as no retry would get through. An ended agent's actor stops only once
-every owed write has landed; at the daemon's stop, what is still held is tried
+it is `Over` and every owed write has landed; at the daemon's stop, what is still held is tried
 once more, and logged if it fails again. A blocker notice is the exception: its
 record says whether the agent was told, so the next sync offers one that
 failed again.
