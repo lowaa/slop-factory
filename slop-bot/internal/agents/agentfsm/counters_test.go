@@ -80,9 +80,33 @@ func TestACommitPersistsTheRunsCounts(t *testing.T) {
 	assert.Equal(t, at.At, r.steps[len(r.steps)-1].move.ParkedAt)
 
 	r.steps = nil
-	r.fire(BlockersChanged{When: now(), Any: true})
+	r.fire(BlockersTold{When: now(), Any: true})
 	require.NotEmpty(t, r.steps)
 	assert.True(t, r.steps[len(r.steps)-1].move.BlockedTold)
+}
+
+// A blockers notice is recorded told only once it is queued: a machine
+// restored from a record written before then tells it again, and one
+// asked again while its notice is under way isn't told twice.
+func TestABlockersNoticeIsRecordedToldOnceQueued(t *testing.T) {
+	t.Parallel()
+	r := restored(t, newCtx(), Idle)
+	blocked := BlockersChanged{When: now(), Any: true, Notice: "blocked"}
+	require.Len(t, effectsOf[Notify](r.fire(blocked)), 1)
+	assert.Empty(t, effectsOf[Notify](r.fire(blocked)), "under way: not told twice")
+	written := PersistedOf(state.StateIdle, r.m.Context())
+	assert.False(t, written.BlockedTold, "not told until queued")
+
+	c := newCtx()
+	written.Restore(c)
+	lost := restored(t, c, Idle)
+	assert.Len(t, effectsOf[Notify](lost.fire(blocked)), 1, "a notice lost to a restart is told again")
+
+	r.steps = nil
+	r.fire(BlockersTold{When: now(), Any: true})
+	require.NotEmpty(t, r.steps)
+	assert.True(t, r.steps[len(r.steps)-1].move.BlockedTold, "recorded once queued")
+	assert.Empty(t, effectsOf[Notify](r.fire(blocked)), "told once")
 }
 
 // A restored context comes back with what its record persisted.

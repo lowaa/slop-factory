@@ -113,6 +113,7 @@ func TestEveryEventReportsItsOwnKind(t *testing.T) {
 		{AttachAbandoned{}, KindAttachAbandoned},
 		{HandBack{}, KindHandBack},
 		{BlockersChanged{}, KindBlockersChanged},
+		{BlockersTold{}, KindBlockersTold},
 		{ReposAdded{}, KindReposAdded},
 		{Wake{}, KindWake},
 		{SlotServed{}, KindSlotServed},

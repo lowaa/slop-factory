@@ -45,6 +45,7 @@ func PersistedOf(st state.AgentState, c *Ctx) Persisted {
 func (p *Persisted) Restore(c *Ctx) {
 	c.Decl, c.Summary, c.HoldsSlot = p.Decl, p.Summary, p.HoldsSlot
 	c.Nudges, c.Recoveries, c.BlockedTold, c.ParkedAt = p.Nudges, p.Recoveries, p.BlockedTold, p.ParkedAt
+	c.BlockedTelling = p.BlockedTold
 }
 
 // Move is a committed microstep as state.db records it.

@@ -96,15 +96,13 @@ func note(o out, detail string) {
 }
 
 // tellBlockers asks for the notice of the ticket's blockers going from none
-// to some or back. The owner queues it only if its record says the agent
-// wasn't told so already, and records it once it has: a change offered
-// again (the feed's redelivery, a reconcile) is told once, and one whose
-// notice couldn't be queued is offered again. It reports whether it asked.
+// to some or back, unless the agent was told so already or is being told.
+// It reports whether it asked.
 func tellBlockers(c *agentCtx, ev BlockersChanged, o out) bool {
-	if ev.Any == c.BlockedTold {
+	if ev.Any == c.BlockedTelling {
 		return false
 	}
-	c.BlockedTold = ev.Any
+	c.BlockedTelling = ev.Any
 	n := NoticeUnblocked
 	if ev.Any {
 		n = NoticeBlocked
@@ -486,6 +484,8 @@ var (
 		o.Emit(Notify{Notice: NoticeRepos, Detail: ev.Notice})
 		o.Raise(Tell{When: ev.When})
 	})
+
+	blockersTold = doOn("record it told", func(c *agentCtx, ev BlockersTold, _ out) { c.BlockedTold = ev.Any })
 
 	// A dead agent's blockers are told of with its resume: the notice waits
 	// in its inbox.

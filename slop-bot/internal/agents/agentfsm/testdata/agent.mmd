@@ -113,6 +113,8 @@ stateDiagram-v2
     Live --> Live : declared: Declare (internal) / declare
     Live --> Live : blockers changed: BlockersChanged (internal) / tell the agent
     Dead --> Dead : blockers changed: BlockersChanged (internal) / queue the notice
+    Live --> Live : blockers told: BlockersTold (internal) / record it told
+    Dead --> Dead : blockers told: BlockersTold (internal) / record it told
     Live --> Live : repos added: ReposAdded (internal) [conversation running, no sync under way] / make worktrees
     Live --> Live : repos added during a sync: ReposAdded (internal) [conversation running, a sync under way] / sync again after
     Live --> Live : worktrees made: WorktreesSynced (internal) [repos current] / tell the agent

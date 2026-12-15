@@ -172,6 +172,30 @@ func TestABlockerNoticeWhoseRecordCantBeWrittenIsToldOnce(t *testing.T) {
 	assert.False(t, f.agentFor(tk.ID).BlockedTold, "not written yet")
 }
 
+// A blocker notice that can't be queued isn't recorded told until it is,
+// so a restart before then tells it again; once it lands it is delivered
+// and recorded.
+func TestABlockerNoticeIsRecordedToldOnlyOnceQueued(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "")
+	blocker := f.unassigned("blocker")
+	s, tk, agent := f.openAndStarted("t")
+	f.failOn("BEFORE INSERT ON messages WHEN NEW.kind = 'system'")
+	queueing := f.logs.seen("queueing a notice")
+
+	_, err := f.tickets.AddBlocker(context.Background(), ident.UserPrincipal(), tk.ID, blocker.ID)
+	require.NoError(t, err)
+	<-queueing
+	require.NoError(t, f.mgr.Sync(f.ctx(), tk.ID), "offered again while it is owed")
+	assert.False(t, f.agentFor(tk.ID).BlockedTold, "not told yet")
+
+	f.dropFailure()
+	f.clock.Advance(agentstore.DefaultBackoff.First)
+	assert.Contains(t, f.user(s).Text, "now blocked")
+	assert.True(t, f.agentFor(tk.ID).BlockedTold, "recorded once queued")
+	assert.Equal(t, 1, f.systemMessages(agent.Agent, "now blocked"), "told once")
+}
+
 func TestAConversationIdThatCantBeRecordedDoesntStopTheAgent(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "")

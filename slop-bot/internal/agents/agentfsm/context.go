@@ -89,9 +89,15 @@ type agentCtx struct {
 	// daemon restarts too.
 	Recoveries int
 	// BlockedTold is what the agent was last told about its ticket's
-	// blockers, so a change offered again (the feed's redelivery, a
-	// reconcile) is told once. Persisted.
+	// blockers, recorded once the notice is queued (BlockersTold).
+	// Persisted.
 	BlockedTold bool
+	// BlockedTelling is what its last blockers notice says, which may not
+	// be queued yet: a change offered again meanwhile (the feed's
+	// redelivery, a reconcile) is told once. Not persisted: a notice a
+	// restart lost before it was queued leaves BlockedTold as it was, so
+	// the next offer tells it again.
+	BlockedTelling bool
 	// ParkedAt is when a park chose to stop the agent, zero while it isn't
 	// parked. Persisted, so a restart leaves it stopped.
 	ParkedAt time.Time

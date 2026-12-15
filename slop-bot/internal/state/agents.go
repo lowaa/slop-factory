@@ -462,10 +462,10 @@ func (a *Agents) ExpiredLeases(ctx context.Context, at time.Time) ([]*Agent, err
 }
 
 // SetState moves an agent to t.To and appends the change to its history
-// (and t.Event to the event log), writing t's Declared, DeclaredSummary and
-// HoldsSlot with it, in one transaction. It reports false when the agent is
-// already in t.To: then only those fields are written, with no history row
-// or event, so StateSince keeps meaning "in this state since". An ended
+// (and t.Event to the event log), writing t.Run with it, in one
+// transaction. It reports false when the agent is already in t.To: then
+// only t.Run is written, with no history row or event, so StateSince keeps
+// meaning "in this state since". An ended
 // agent is ErrEnded; a t.From that doesn't match is ErrConflict; an unknown
 // t.To is ErrInvalidTransition; none of these writes anything. Ending an
 // agent unparks it: an ended agent has no process to free.

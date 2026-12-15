@@ -48,7 +48,7 @@ func TestATicketChangeIsToldOnceWhereverItLands(t *testing.T) {
 					assert.Len(t, notices, want, "told once wherever it lands, else not at all")
 					unblocked := effectsOf[Notify](fireAll(t, r, BlockersChanged{When: now(), Notice: "unblocked"}))
 					assert.Len(t, unblocked, want, "a change back is told")
-					assert.Equal(t, false, r.m.Context().BlockedTold)
+					assert.False(t, r.m.Context().BlockedTelling)
 
 					var syncs []SyncWorktrees
 					for range 3 {

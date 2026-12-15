@@ -303,7 +303,12 @@ func (a *agent) owedBy(f agentfsm.Effect) []*owed {
 	m := a.m
 	switch e := f.(type) {
 	case agentfsm.Notify:
-		return []*owed{a.noticeOp(noticeText(e))}
+		op := a.noticeOp(noticeText(e))
+		if e.Notice == agentfsm.NoticeBlocked || e.Notice == agentfsm.NoticeUnblocked {
+			blocked := e.Notice == agentfsm.NoticeBlocked
+			op.landed = func() agentfsm.Event { return agentfsm.BlockersTold{When: a.now(), Any: blocked} }
+		}
+		return []*owed{op}
 	case agentfsm.TellUser:
 		return []*owed{a.userNoteOp(a.userText(e))}
 	case agentfsm.Record:
