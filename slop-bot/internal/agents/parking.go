@@ -130,10 +130,14 @@ func (p *pool) park(v *agent) *parkedAgent {
 // reports false, so the start it was for doesn't go ahead.
 func (m *Manager) park(ctx context.Context, v *agent, pa *parkedAgent) bool {
 	keep := context.WithoutCancel(ctx)
-	if err := v.fire(keep, agentfsm.ParkChosen{When: v.now()}); err != nil || !v.status.Load().Parking {
+	if err := v.fire(keep, agentfsm.ParkChosen{When: v.now()}); err != nil {
 		m.keepLive(v, pa)
 		return false
 	}
+	// Not Parking is a refusal only if it isn't Parked either: its process
+	// can exit, and the machine have the park, before this goroutine looks.
+	// Kept live then, a parked agent would hold a live place, and the start
+	// it was parked for would park another.
 	if st, err := v.await(keep, func(st *agentStatus) bool { return !st.Parking }); err == nil && st.Parked {
 		close(pa.stopped)
 		return true
