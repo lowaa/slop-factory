@@ -240,6 +240,29 @@ var (
 	ErrResumeFailed    = errors.New("agentfsm: the conversation couldn't be resumed")
 )
 
+// AfterPublish is an effect its owner runs only once the status the
+// event's step left the agent in is published, after the step's other
+// effects, in this order: the deliveries (Deliver, Steer, Nudge) as the
+// machine asked for them, then the recovery, then the scheduler's kick.
+//
+// A delivery takes a slot by the published status (a slot a hand-back
+// carries, a park or a drain under way). A delivery's outcome lets go of
+// the slot that delivery claimed only as the status that counts its turn
+// goes out, so a redelivery run before the publish would find the claim
+// still held. A recovery asks whether the agent runs again already. A
+// scheduler looking before the publish would decide on the agent as it
+// was, and nothing would have it look again.
+type AfterPublish interface {
+	Effect
+	afterPublish()
+}
+
+func (Deliver) afterPublish()       {}
+func (Steer) afterPublish()         {}
+func (Nudge) afterPublish()         {}
+func (Recover) afterPublish()       {}
+func (KickScheduler) afterPublish() {}
+
 func (StartTimer) effect()      {}
 func (StopTimer) effect()       {}
 func (PumpConv) effect()        {}

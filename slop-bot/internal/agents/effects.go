@@ -25,6 +25,10 @@ import (
 // yet begun.
 func (a *agent) Run(ctx context.Context, f agentfsm.Effect, s *agentStep) {
 	w := s.Work
+	if f, ok := f.(agentfsm.AfterPublish); ok {
+		a.afterPublish.add(f)
+		return
+	}
 	if a.runConv(ctx, f, w) || a.runStop(ctx, f, w) || a.runLife(ctx, f, w) || a.runBooks(ctx, f, w) {
 		return
 	}
@@ -45,18 +49,6 @@ func (a *agent) runConv(ctx context.Context, f agentfsm.Effect, w *agentWork) bo
 		// The generation the machine disarmed makes the timer's event stale.
 	case agentfsm.LoadSettleFacts:
 		w.Go(func(ctx context.Context) (agentfsm.Event, bool) { return a.settleFacts(ctx, e) })
-	// Deliveries run once the event's status is published (afterEvent), not
-	// here on the Step's view: the slot they take goes by that status (a
-	// slot a hand-back carries, a park or a drain under way), and an event
-	// that is a delivery's outcome lets go of the slot that delivery claimed
-	// only as the status that counts its turn goes out. Run here, a
-	// redelivery the outcome asks for would find the claim still held.
-	case agentfsm.Deliver:
-		a.later = append(a.later, func(ctx context.Context, w *agentWork) { a.deliver(ctx, w, e.Gen, false) })
-	case agentfsm.Steer:
-		a.later = append(a.later, func(ctx context.Context, w *agentWork) { a.deliver(ctx, w, e.Gen, true) })
-	case agentfsm.Nudge:
-		a.later = append(a.later, func(ctx context.Context, w *agentWork) { a.nudge(ctx, w, e) })
 	default:
 		return false
 	}
@@ -106,10 +98,6 @@ func (a *agent) runLife(ctx context.Context, f agentfsm.Effect, w *agentWork) bo
 		w.GoScoped(agentfsm.Agent, func(ctx context.Context) (agentfsm.Event, bool) { return a.resume(ctx, w, e) })
 	case agentfsm.Finish:
 		w.Go(func(ctx context.Context) (agentfsm.Event, bool) { return a.finish(ctx, e.Summary), true })
-	case agentfsm.Recover:
-		// Once the exit's status is published (afterEvent): the recovery
-		// asks whether the agent runs again already.
-		a.recover = true
 	default:
 		return false
 	}
@@ -133,14 +121,9 @@ func (a *agent) runBooks(ctx context.Context, f agentfsm.Effect, w *agentWork) b
 			break
 		}
 		a.oweAll(ctx, w, a.owedBy(e)...)
-	case agentfsm.KickScheduler:
-		// Once the event's status is published (afterEvent): a scheduler
-		// looking before would decide on the agent as it was, and nothing
-		// would have it look again.
-		a.kick = true
 	case agentfsm.QueueForSlot:
 		m.slots.enqueue(a)
-		a.kick = true
+		a.afterPublish.add(agentfsm.KickScheduler{})
 	case agentfsm.Dequeue:
 		m.slots.dequeue(a.id)
 	default:

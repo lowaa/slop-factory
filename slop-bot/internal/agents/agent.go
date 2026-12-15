@@ -82,11 +82,12 @@ type agent struct {
 	over bool
 	// pumping is the generation of the conversation being pumped.
 	pumping int
-	// kick is a scheduler kick the event's effects asked for, recover a
-	// recovery, and later their deliveries, each run once the event's status
-	// is published.
-	kick, recover bool
-	later         []func(ctx context.Context, w *agentWork)
+	// afterPublish is what the event's effects asked to run once its status is
+	// published (postStep).
+	afterPublish postStep
+	// onPostStep, a test's, runs first in the next post-step, on the actor
+	// with its work.
+	onPostStep func(ctx context.Context, w *agentWork)
 	// outbox holds the effects' writes that failed, tried again until each
 	// lands.
 	outbox outbox
@@ -306,25 +307,12 @@ func (a *agent) afterEvent(ctx context.Context, h *agentHandled) {
 		// The machine has the delivery's outcome: a turn it took is the
 		// machine's to count now, once its status says so.
 		if a.claimed.Swap(false) {
-			a.kick = true
+			a.afterPublish.add(agentfsm.KickScheduler{})
 		}
 	}
 	st := agentfsm.StatusOf(h.View, h.Ctx)
 	a.publish(&st)
-	for _, f := range a.later {
-		f(ctx, h.Work)
-	}
-	a.later = nil
-	if a.recover {
-		// Its harness died: it holds no live place until it runs again.
-		a.recover = false
-		a.m.forget(a.id)
-		a.m.slots.goRecover(a)
-	}
-	if a.kick {
-		a.kick = false
-		a.m.Kick()
-	}
+	a.runPostStep(ctx, h.Work)
 	if st.Ended {
 		a.ending(h.Work)
 		a.maybeStop()
