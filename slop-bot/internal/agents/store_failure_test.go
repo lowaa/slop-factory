@@ -164,6 +164,8 @@ func TestABlockerNoticeWhoseRecordCantBeWrittenIsToldOnce(t *testing.T) {
 	_, err := f.tickets.AddBlocker(context.Background(), ident.UserPrincipal(), tk.ID, blocker.ID)
 	require.NoError(t, err)
 	assert.Contains(t, f.user(s).Text, "now blocked")
+	// The notice can go out before the told mark whose record fails.
+	require.True(t, f.mgr.Handled(f.ctx(), agent.Agent))
 
 	require.NoError(t, f.mgr.Sync(f.ctx(), tk.ID), "offered again")
 
@@ -186,12 +188,18 @@ func TestABlockerNoticeIsRecordedToldOnlyOnceQueued(t *testing.T) {
 	_, err := f.tickets.AddBlocker(context.Background(), ident.UserPrincipal(), tk.ID, blocker.ID)
 	require.NoError(t, err)
 	<-queueing
+	// The failure is logged before its retry's timer is set: the clock is
+	// moved on below only once the step that set it is done.
+	require.True(t, f.mgr.Handled(f.ctx(), agent.Agent))
 	require.NoError(t, f.mgr.Sync(f.ctx(), tk.ID), "offered again while it is owed")
 	assert.False(t, f.agentFor(tk.ID).BlockedTold, "not told yet")
 
 	f.dropFailure()
 	f.clock.Advance(agentstore.DefaultBackoff.First)
 	assert.Contains(t, f.user(s).Text, "now blocked")
+	// The notice can go out before its told mark is handled: a delivery
+	// queued ahead of the mark, by the Sync, finds it once it is queued.
+	require.True(t, f.mgr.Handled(f.ctx(), agent.Agent))
 	assert.True(t, f.agentFor(tk.ID).BlockedTold, "recorded once queued")
 	assert.Equal(t, 1, f.systemMessages(agent.Agent, "now blocked"), "told once")
 }

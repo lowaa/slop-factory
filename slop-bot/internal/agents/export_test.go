@@ -70,6 +70,18 @@ func (m *Manager) DeliverPending(ctx context.Context, id ident.AgentID) bool {
 	return out.handled()
 }
 
+// Handled waits until agent id has handled every event it was given before
+// the call, as its record has them: what a test reads of state.db after
+// seeing an effect can lag the event that records it. It reports false for
+// no agent.
+func (m *Manager) Handled(ctx context.Context, id ident.AgentID) bool {
+	a, ok := m.agentOf(id)
+	if ok {
+		a.handled(ctx)
+	}
+	return ok
+}
+
 // StartsSettled is closed once no start (a spawn, a resume, a recovery) is
 // in flight: for a test of a drain, whose cancel each must return with.
 func (m *Manager) StartsSettled() <-chan struct{} {
