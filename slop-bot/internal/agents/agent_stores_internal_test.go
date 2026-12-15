@@ -36,11 +36,11 @@ func (g *givenMessages) Pending(context.Context, state.Party) ([]state.Message, 
 func TestATurnsSettleFactsAreReadThroughTheAgentsStores(t *testing.T) {
 	t.Parallel()
 	a := idleAgent("a1", t0Park)
-	a.stores = &agentStores{
+	a.runBy(bareManager(t, 1))
+	a.deps.stores = &agentStores{
 		messages: &givenMessages{asks: []*state.Ask{{}}, pending: []state.Message{{}}},
 		tickets:  ticketOf{t: &tickets.Ticket{ID: a.ticket, Status: tickets.StatusDiscussion, BlockedBy: []tickets.TicketRef{{ID: "9"}}}},
 	}
-	a.m = bareManager(t, 1)
 
 	f, err := a.readSettleFacts(context.Background(), agentfsm.LoadSettleFacts{Gen: 2})
 	require.NoError(t, err)
@@ -51,7 +51,7 @@ func TestATurnsSettleFactsAreReadThroughTheAgentsStores(t *testing.T) {
 	assert.Equal(t, 2, f.Gen)
 
 	down := errors.New("inbox down")
-	a.stores.messages = &givenMessages{err: down}
+	a.deps.stores.messages = &givenMessages{err: down}
 	_, err = a.readSettleFacts(context.Background(), agentfsm.LoadSettleFacts{Gen: 2})
 	assert.ErrorIs(t, err, down)
 }

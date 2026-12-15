@@ -26,7 +26,8 @@ const hour = time.Hour
 // hour.
 func fakeClocked(a *agent) *clock.Fake {
 	clk := clock.NewFake(time.Date(2026, 12, 14, 9, 0, 0, 0, time.UTC))
-	a.m.opts.Clock, a.m.opts.StartTimeout = clk, hour
+	a.mgr().opts.Clock, a.mgr().opts.StartTimeout = clk, hour
+	a.rewire()
 	return clk
 }
 
@@ -74,7 +75,7 @@ func TestAStartIsBoundedByStartTimeoutOnTheInjectedClock(t *testing.T) {
 	t.Parallel()
 	a := storedAgent(t)
 	clk := fakeClocked(a)
-	m := a.m
+	m := a.mgr()
 	entered, ended := make(chan struct{}), make(chan error, 1)
 	require.True(t, m.goStart("T-9", a.pool, false, blocked(entered, ended)))
 	<-entered
@@ -86,7 +87,7 @@ func TestAClaimedStartIsBoundedByStartTimeoutOnTheInjectedClock(t *testing.T) {
 	t.Parallel()
 	a := storedAgent(t)
 	clk := fakeClocked(a)
-	startCtx, done, err := a.m.claimStart(context.Background(), a.ticket, a.pool)
+	startCtx, done, err := a.mgr().claimStart(context.Background(), a.ticket, a.pool)
 	require.NoError(t, err)
 	defer done()
 	clk.Advance(hour)
@@ -99,11 +100,11 @@ func TestAResumeWaitingOnAStartInFlightGivesUpOnTheInjectedClock(t *testing.T) {
 	t.Parallel()
 	a := storedAgent(t)
 	clk := fakeClocked(a)
-	_, done, err := a.m.claimStart(context.Background(), a.ticket, a.pool)
+	_, done, err := a.mgr().claimStart(context.Background(), a.ticket, a.pool)
 	require.NoError(t, err)
 	defer done()
 	busy := make(chan struct{})
-	a.m.startBusy = func(ident.TicketID) { close(busy) }
+	a.mgr().startBusy = func(ident.TicketID) { close(busy) }
 
 	type result struct {
 		ev agentfsm.Event
@@ -148,9 +149,9 @@ func TestAWorktreeSyncIsBoundedByStartTimeoutOnTheInjectedClock(t *testing.T) {
 	a := storedAgent(t)
 	clk := fakeClocked(a)
 	wts := &hungWorktrees{entered: make(chan struct{})}
-	a.m.opts.Worktrees = wts
-	a.m.opts.Tickets = ticketOf{t: &tickets.Ticket{ID: a.ticket, Repos: []string{"app"}}}
-	a.stores.tickets = a.m.opts.Tickets
+	a.mgr().opts.Worktrees = wts
+	a.mgr().opts.Tickets = ticketOf{t: &tickets.Ticket{ID: a.ticket, Repos: []string{"app"}}}
+	a.rewire()
 	out := make(chan agentfsm.Event, 1)
 	go func() {
 		ev, _ := a.syncWorktrees(context.Background(), 5)

@@ -94,10 +94,10 @@ func (a *agent) pay(ctx context.Context, op *owed) bool {
 	case err == nil:
 		return true
 	case errors.Is(err, state.ErrEnded) || errors.Is(err, state.ErrNotFound):
-		a.m.opts.Logger.Warn("agents: "+op.what+"; refused for good", "agent", a.id, "err", err)
+		a.deps.logger.Warn("agents: "+op.what+"; refused for good", "agent", a.id, "err", err)
 		return true
 	}
-	a.m.opts.Logger.Warn("agents: "+op.what+"; tried again later", "agent", a.id, "err", err)
+	a.deps.logger.Warn("agents: "+op.what+"; tried again later", "agent", a.id, "err", err)
 	return false
 }
 
@@ -163,7 +163,7 @@ func (a *agent) flushOwed(ctx context.Context) {
 	for i, op := range ops {
 		if err := op.do(ctx); err != nil {
 			for _, op := range ops[i:] {
-				a.m.opts.Logger.Error("agents: "+op.what+"; left undone as the daemon stops", "agent", a.id, "err", err)
+				a.deps.logger.Error("agents: "+op.what+"; left undone as the daemon stops", "agent", a.id, "err", err)
 			}
 			return
 		}

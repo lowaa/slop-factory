@@ -27,7 +27,7 @@ import (
 
 func bareManager(t *testing.T, maxLive int) *Manager {
 	cfg := &config.Config{Concurrency: config.Concurrency{MaxLive: maxLive}}
-	m := newManager(&Options{Config: cfg, Concurrency: cfg, Clock: clock.Real{}})
+	m := newManager(&Options{Config: cfg, Concurrency: cfg, Clock: clock.Real{}, Logger: slog.New(slog.DiscardHandler)})
 	m.slots.start() // as Start does
 	t.Cleanup(m.slots.close)
 	return m
@@ -36,11 +36,18 @@ func bareManager(t *testing.T, maxLive int) *Manager {
 // idleConv is a conversation that exists, which is all parking asks of it.
 type idleConv struct{ harness.Conversation }
 
-// runBy has m run a, wired over m's stores as they are now.
+// runBy has m run a, wired over m's options as they are now.
 func (a *agent) runBy(m *Manager) {
 	m.wire()
-	a.m, a.stores = m, m.agentStores
+	a.deps = m.agentDeps
 }
+
+// mgr is the Manager that runs a: its host, in every test that has one.
+func (a *agent) mgr() *Manager { return a.deps.host.(*Manager) }
+
+// rewire has a's Manager run it over its options as a test has just
+// changed them.
+func (a *agent) rewire() { a.runBy(a.mgr()) }
 
 func idleAgent(id ident.AgentID, since time.Time) *agent {
 	a := &agent{id: id, ticket: ident.TicketID("t-" + string(id)), pool: state.PoolNormal}

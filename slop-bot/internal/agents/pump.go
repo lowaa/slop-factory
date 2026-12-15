@@ -23,12 +23,12 @@ import (
 func (a *agent) pump(w *agentWork, s *session, gen int) {
 	a.pumping = gen
 	w.Go(func(ctx context.Context) (agentfsm.Event, bool) {
-		stallAfter := a.m.opts.Config.Agents.StallAfter.D()
+		stallAfter := a.deps.stallAfter
 		arm := func() <-chan time.Time {
 			if stallAfter == 0 {
 				return nil
 			}
-			return a.m.opts.Clock.After(stallAfter)
+			return a.deps.clock.After(stallAfter)
 		}
 		stall := arm()
 		events := s.conv.Events()
@@ -80,7 +80,7 @@ func (a *agent) caughtUp(ctx context.Context) error {
 // a later event before an earlier one's move.
 func (a *agent) handle(ctx context.Context, e agentfsm.Event) {
 	if err := a.fire(ctx, e); err != nil && ctx.Err() == nil {
-		a.m.opts.Logger.Debug("agents: a conversation event the machine didn't take", "agent", a.id, "event", e.Kind(), "err", err)
+		a.deps.logger.Debug("agents: a conversation event the machine didn't take", "agent", a.id, "event", e.Kind(), "err", err)
 	}
 }
 
@@ -90,12 +90,12 @@ func (a *agent) handle(ctx context.Context, e agentfsm.Event) {
 // a turn ending before the state it leads to. Ready and Exited aren't the
 // conversation: the states say them.
 func (a *agent) harnessEvent(ctx context.Context, gen int, ev *harness.Event) agentfsm.Event {
-	m := a.m
+	d := a.deps
 	if ev.Kind == harness.LimitReport && ev.Limit != nil {
-		m.reportLimit(ctx, a.harness, ev.Limit)
+		d.host.reportLimit(ctx, a.harness, ev.Limit)
 	}
 	if ev.Kind != harness.Ready && ev.Kind != harness.Exited {
-		m.event(ctx, string(api.HarnessEvent(string(ev.Kind))), a.id, a.ticket, eventPayload(ev))
+		d.host.event(ctx, string(api.HarnessEvent(string(ev.Kind))), a.id, a.ticket, eventPayload(ev))
 	}
 	return a.machineEvent(ctx, agentfsm.Conv{When: a.now(), Gen: gen}, ev)
 }
@@ -132,7 +132,7 @@ func (a *agent) machineEvent(ctx context.Context, cv agentfsm.Conv, ev *harness.
 // refining reports whether the agent's ticket is still being prepared, so a
 // turn refines it rather than works it.
 func (a *agent) refining(ctx context.Context) bool {
-	t, err := a.stores.tickets.Get(ctx, a.ticket)
+	t, err := a.deps.stores.tickets.Get(ctx, a.ticket)
 	return err == nil && (t.Status == tickets.StatusPreparing || t.Status == tickets.StatusDiscussion)
 }
 
@@ -185,8 +185,8 @@ func (a *agent) warnUser(ctx context.Context, warned map[string]bool, ev *harnes
 	if ev.Kind != harness.Warning || warned[ev.Text] {
 		return
 	}
-	if err := a.m.queueUserNote(ctx, a.id, fmt.Sprintf("agent %s's %s session warns: %s", a.id, a.harness, ev.Text)); err != nil {
-		a.m.opts.Logger.Warn("agents: telling the user a harness's warning", "agent", a.id, "err", err)
+	if err := a.deps.host.queueUserNote(ctx, a.id, fmt.Sprintf("agent %s's %s session warns: %s", a.id, a.harness, ev.Text)); err != nil {
+		a.deps.logger.Warn("agents: telling the user a harness's warning", "agent", a.id, "err", err)
 		return
 	}
 	warned[ev.Text] = true

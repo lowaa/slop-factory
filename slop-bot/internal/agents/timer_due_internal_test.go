@@ -19,7 +19,7 @@ func TestATimerArmedAfterItsTimeIsDueAtOnce(t *testing.T) {
 	a := idleAgent("a1", time.Time{})
 	m := bareManager(t, 1)
 	m.opts.Clock = clk
-	a.m = m
+	a.runBy(m)
 	at := t0Park.Add(heldRetry)
 
 	clk.Advance(heldRetry)

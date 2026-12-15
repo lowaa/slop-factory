@@ -80,20 +80,20 @@ func newRecovering(t *testing.T) *recovering {
 	t.Helper()
 	r := storedAgent(t)
 	x := &recovering{r: r, h: &stubHarness{}, tk: &oneTicket{t: &tickets.Ticket{Status: tickets.StatusInProgress}}}
-	x.v = r.m.recovery
+	x.v = r.mgr().recovery
 	x.v.tickets, x.v.harnesses = x.tk, stubHarnesses{"claude-code": x.h}
 	x.v.running = func(ident.AgentID) bool { return x.run }
 	x.v.workspace = func(args *workspaceArgs) (*harness.Workspace, error) {
 		x.ws = append(x.ws, args)
 		return &harness.Workspace{Dir: "/work/" + string(args.id)}, nil
 	}
-	require.NoError(t, r.m.opts.State.Agents.SetConversation(context.Background(), r.id, "conv-1", "/started/here"))
+	require.NoError(t, r.mgr().opts.State.Agents.SetConversation(context.Background(), r.id, "conv-1", "/started/here"))
 	return x
 }
 
 func (x *recovering) agent(t *testing.T) *state.Agent {
 	t.Helper()
-	a, err := x.r.m.opts.State.Agents.Get(context.Background(), x.r.id)
+	a, err := x.r.mgr().opts.State.Agents.Get(context.Background(), x.r.id)
 	require.NoError(t, err)
 	return a
 }
@@ -131,7 +131,7 @@ func TestARecoveryLooksBeforeItCounts(t *testing.T) {
 		{name: "already running", kind: recoverNone,
 			setup: func(_ *testing.T, x *recovering) { x.run = true }},
 		{name: "ended", kind: recoverNone, setup: func(t *testing.T, x *recovering) {
-			_, err := x.r.m.opts.State.Agents.SetState(context.Background(), &state.Transition{Agent: x.r.id, To: state.StateReleased, Reason: "test"})
+			_, err := x.r.mgr().opts.State.Agents.SetState(context.Background(), &state.Transition{Agent: x.r.id, To: state.StateReleased, Reason: "test"})
 			require.NoError(t, err)
 		}},
 	} {
@@ -185,7 +185,7 @@ func TestAResumeWithNoSessionStartsTheConversationByID(t *testing.T) {
 	assert.Equal(t, "/work/a1", s.dir)
 	require.Len(t, x.ws, 1)
 	assert.Equal(t, "/started/here", x.ws[0].cwd, "resumed where it started")
-	p, err := x.r.m.opts.State.Agents.AgentForTokenHash(context.Background(), control.HashToken(x.ws[0].token))
+	p, err := x.r.mgr().opts.State.Agents.AgentForTokenHash(context.Background(), control.HashToken(x.ws[0].token))
 	require.NoError(t, err, "the workspace's token is the agent's now")
 	assert.Equal(t, x.r.id, p.Agent)
 }

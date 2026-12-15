@@ -53,7 +53,7 @@ type declaring struct {
 func newDeclaring(t *testing.T, status tickets.Status) *declaring {
 	t.Helper()
 	r := storedAgent(t)
-	x := &declaring{v: r.m.verbs, r: r, tk: &verbTicket{t: tickets.Ticket{ID: "1", Status: status}},
+	x := &declaring{v: r.mgr().verbs, r: r, tk: &verbTicket{t: tickets.Ticket{ID: "1", Status: status}},
 		p: ident.AgentPrincipal(r.id, r.ticket)}
 	x.v.tickets = x.tk
 	x.v.own = func(ident.Principal) (*agent, error) { return r, nil }
@@ -114,7 +114,7 @@ func TestANoteDeclaresNothing(t *testing.T) {
 
 	require.NoError(t, x.v.setNote(context.Background(), x.p, "halfway"))
 
-	a, err := x.r.m.opts.State.Agents.Get(context.Background(), x.r.id)
+	a, err := x.r.mgr().opts.State.Agents.Get(context.Background(), x.r.id)
 	require.NoError(t, err)
 	assert.Equal(t, "halfway", a.ProgressNote)
 	assert.Empty(t, x.declared)

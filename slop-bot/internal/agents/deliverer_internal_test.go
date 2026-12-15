@@ -61,7 +61,7 @@ func newDelivering(t *testing.T, sendErr error) *delivering {
 	r := storedAgent(t)
 	x := &delivering{r: r, conv: &sendConv{err: sendErr}, slots: &fakeSlots{took: true}}
 	r.setSession(&session{conv: x.conv, exited: make(chan struct{})})
-	x.d = r.m.deliver
+	x.d = r.mgr().deliver
 	x.d.slots = x.slots
 	x.d.event = func(_ context.Context, typ string, _ ident.AgentID, _ ident.TicketID, _ any) {
 		x.events = append(x.events, typ)
@@ -71,7 +71,7 @@ func newDelivering(t *testing.T, sendErr error) *delivering {
 
 func (x *delivering) queue(t *testing.T, kind state.MessageKind, body string) {
 	t.Helper()
-	_, err := x.r.m.opts.State.Messages.Enqueue(context.Background(), &state.NewMessage{
+	_, err := x.r.mgr().opts.State.Messages.Enqueue(context.Background(), &state.NewMessage{
 		From: state.UserParty, To: state.AgentParty(x.r.id), Kind: kind, Body: body,
 	})
 	require.NoError(t, err)
@@ -158,7 +158,7 @@ func TestASteerTakesNoSlot(t *testing.T) {
 	assert.Equal(t, deliverySent, out.kind)
 	assert.False(t, out.turn)
 	assert.Empty(t, x.slots.taken)
-	got, err := x.r.m.opts.State.Messages.Log(context.Background(), &state.LogQuery{})
+	got, err := x.r.mgr().opts.State.Messages.Log(context.Background(), &state.LogQuery{})
 	require.NoError(t, err)
 	require.Len(t, got, 1)
 	assert.Equal(t, state.DeliverySteer, got[0].DeliveryPath)
@@ -235,13 +235,13 @@ func TestAPointerMarksWhatItPointsAt(t *testing.T) {
 	x.queue(t, state.KindTell, "two")
 	msgs := x.pending(t)
 	for _, msg := range msgs {
-		require.NoError(t, x.r.m.opts.State.Messages.MarkDelivered(context.Background(), msg.ID, state.DeliveryTurn))
+		require.NoError(t, x.r.mgr().opts.State.Messages.MarkDelivered(context.Background(), msg.ID, state.DeliveryTurn))
 	}
 
 	text := x.d.pointer([]*harness.Message{{IDs: []int64{msgs[0].ID, msgs[1].ID}}})
 
 	assert.Equal(t, "[slop-bot] You have 2 new messages: run `/bin/slop-bot inbox` to read them, then carry on.", text)
-	inbox, err := x.r.m.opts.State.Messages.AgentInbox(context.Background(), x.r.id)
+	inbox, err := x.r.mgr().opts.State.Messages.AgentInbox(context.Background(), x.r.id)
 	require.NoError(t, err)
 	assert.Len(t, inbox, 2, "kept in the inbox the pointer sends it to")
 	assert.Contains(t, x.d.pointer([]*harness.Message{{IDs: []int64{msgs[0].ID}}}), "a new message: run `/bin/slop-bot inbox` to read it,")

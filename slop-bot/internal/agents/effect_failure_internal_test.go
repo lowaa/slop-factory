@@ -52,7 +52,7 @@ func failingAgent(t *testing.T) (*agent, *sqlitex.DB) {
 	m := bareManager(t, 4)
 	m.opts.State, m.opts.Clock, m.opts.Logger = st, clk, slog.New(slog.DiscardHandler)
 	m.wire()
-	a := &agent{m: m, stores: m.agentStores, id: "a1", ticket: "T-1", pool: state.PoolNormal}
+	a := &agent{deps: m.agentDeps, id: "a1", ticket: "T-1", pool: state.PoolNormal}
 	return a, db
 }
 
@@ -139,7 +139,7 @@ func TestEveryEffectsFailureReachesTheMachine(t *testing.T) {
 		"TellUser": {
 			effect: agentfsm.TellUser{Note: agentfsm.UserTurnFailed, Detail: "boom"}, trigger: "BEFORE INSERT ON messages",
 			landed: func(t *testing.T, a *agent) bool {
-				msgs, err := a.m.opts.State.Messages.Pending(ctx, state.UserParty)
+				msgs, err := a.mgr().opts.State.Messages.Pending(ctx, state.UserParty)
 				require.NoError(t, err)
 				return slices.ContainsFunc(msgs, func(m state.Message) bool { return strings.Contains(m.Body, "boom") })
 			},
@@ -147,7 +147,7 @@ func TestEveryEffectsFailureReachesTheMachine(t *testing.T) {
 		"Record": {
 			effect: agentfsm.Record{Type: api.EventHandedBack, Why: "detached"}, trigger: "BEFORE INSERT ON events",
 			landed: func(t *testing.T, a *agent) bool {
-				evs, err := a.m.opts.State.Events.ReadAfter(ctx, 0, 100)
+				evs, err := a.mgr().opts.State.Events.ReadAfter(ctx, 0, 100)
 				require.NoError(t, err)
 				return slices.ContainsFunc(evs, func(e state.Event) bool { return string(e.Type) == string(api.EventHandedBack) })
 			},
@@ -155,11 +155,11 @@ func TestEveryEffectsFailureReachesTheMachine(t *testing.T) {
 		"Requeue": {
 			effect: agentfsm.Requeue{},
 			setUp: func(t *testing.T, a *agent) {
-				msg, err := a.m.opts.State.Messages.Enqueue(ctx, &state.NewMessage{
+				msg, err := a.mgr().opts.State.Messages.Enqueue(ctx, &state.NewMessage{
 					From: state.UserParty, To: state.AgentParty(a.id), Kind: state.KindTell, Body: "held",
 				})
 				require.NoError(t, err)
-				require.NoError(t, a.m.opts.State.Messages.MarkDelivered(ctx, msg.ID, state.DeliveryTurn))
+				require.NoError(t, a.mgr().opts.State.Messages.MarkDelivered(ctx, msg.ID, state.DeliveryTurn))
 				a.setSession(&session{conv: heldConv{held: []*harness.Message{{Text: "held", IDs: []int64{msg.ID}}}}, exited: make(chan struct{})})
 			},
 			trigger: "BEFORE UPDATE ON messages",
@@ -169,18 +169,18 @@ func TestEveryEffectsFailureReachesTheMachine(t *testing.T) {
 		"RevokeMerge": {
 			effect: agentfsm.RevokeMerge{},
 			setUp: func(t *testing.T, a *agent) {
-				require.NoError(t, a.m.opts.State.MergeGrants.Grant(ctx, a.ticket, state.UserParty))
+				require.NoError(t, a.mgr().opts.State.MergeGrants.Grant(ctx, a.ticket, state.UserParty))
 			},
 			trigger: "BEFORE DELETE ON merge_grants",
 			landed: func(t *testing.T, a *agent) bool {
-				granted, err := a.m.opts.State.MergeGrants.Granted(ctx, a.ticket)
+				granted, err := a.mgr().opts.State.MergeGrants.Granted(ctx, a.ticket)
 				require.NoError(t, err)
 				return !granted
 			},
 		},
 		"ReleaseLease": {
 			effect:  agentfsm.ReleaseLease{Holder: "cli"},
-			setUp:   func(t *testing.T, a *agent) { require.NoError(t, a.m.handOver.take(ctx, a.id, "cli")) },
+			setUp:   func(t *testing.T, a *agent) { require.NoError(t, a.mgr().handOver.take(ctx, a.id, "cli")) },
 			trigger: "BEFORE UPDATE OF lease_holder ON agents",
 			landed:  func(t *testing.T, a *agent) bool { return a.record(t).Lease == nil },
 		},
@@ -228,7 +228,7 @@ func TestEveryEffectsFailureReachesTheMachine(t *testing.T) {
 
 func (a *agent) pendingText(t *testing.T, text string) bool {
 	t.Helper()
-	msgs, err := a.m.opts.State.Messages.Pending(context.Background(), state.AgentParty(a.id))
+	msgs, err := a.mgr().opts.State.Messages.Pending(context.Background(), state.AgentParty(a.id))
 	require.NoError(t, err)
 	return slices.ContainsFunc(msgs, func(m state.Message) bool { return strings.Contains(m.Body, text) })
 }
@@ -256,9 +256,9 @@ func TestAGiveUpsTicketParkIsTriedOnce(t *testing.T) {
 	t.Parallel()
 	a, _ := failingAgent(t)
 	moved := &movedTickets{}
-	a.m.opts.Tickets = moved
-	a.stores.tickets = a.m.opts.Tickets
-	require.NoError(t, a.m.afterGiveUp(context.Background(), a.id, a.ticket, "it kept crashing"), "nothing for the outbox to retry")
+	a.mgr().opts.Tickets = moved
+	a.rewire()
+	require.NoError(t, a.mgr().afterGiveUp(context.Background(), a.id, a.ticket, "it kept crashing"), "nothing for the outbox to retry")
 	assert.Equal(t, int32(1), moved.updates.Load())
 }
 
@@ -284,10 +284,10 @@ func (d *downTickets) Get(_ context.Context, id ident.TicketID) (*tickets.Ticket
 func TestATurnsEndIsSettledOnWhatItsFactsSayOnceTheyCanBeRead(t *testing.T) {
 	t.Parallel()
 	a, _ := failingAgent(t)
-	clk := a.m.opts.Clock.(*clock.Fake)
+	clk := a.mgr().opts.Clock.(*clock.Fake)
 	down := &downTickets{up: make(chan struct{})}
-	a.m.opts.Tickets = down
-	a.stores.tickets = a.m.opts.Tickets
+	a.mgr().opts.Tickets = down
+	a.rewire()
 	got := make(chan agentfsm.Event, 1)
 	go func() {
 		ev, _ := a.settleFacts(context.Background(), agentfsm.LoadSettleFacts{Gen: 1})
@@ -310,7 +310,7 @@ func TestATurnsEndIsSettledOnWhatItsFactsSayOnceTheyCanBeRead(t *testing.T) {
 
 func (a *agent) record(t *testing.T) *state.Agent {
 	t.Helper()
-	rec, err := a.m.opts.State.Agents.Get(context.Background(), a.id)
+	rec, err := a.mgr().opts.State.Agents.Get(context.Background(), a.id)
 	require.NoError(t, err)
 	return rec
 }
@@ -331,7 +331,7 @@ func TestAHandOverThatCantBeMadeFails(t *testing.T) {
 			wantErr: "couldn't take its lease",
 		},
 		"its token": {
-			breakIt: func(_ *testing.T, a *agent, _ *sqlitex.DB) { a.m.handOver.credentials = failingCredentials{} },
+			breakIt: func(_ *testing.T, a *agent, _ *sqlitex.DB) { a.mgr().handOver.credentials = failingCredentials{} },
 			wantErr: errNoTokens.Error(),
 		},
 	}
@@ -339,7 +339,7 @@ func TestAHandOverThatCantBeMadeFails(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			a, db := failingAgent(t)
-			a.m.opts.Config.Agents.AttachLease = config.Duration(time.Minute)
+			a.mgr().opts.Config.Agents.AttachLease = config.Duration(time.Minute)
 			c.breakIt(t, a, db)
 
 			ev := a.handOver(context.Background(), agentfsm.HandOver{Gen: 3, Holder: "cli", Rotate: true})
