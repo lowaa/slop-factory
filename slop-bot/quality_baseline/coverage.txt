@@ -10,7 +10,7 @@
 ./internal/agentspec 100.0
 ./internal/api 100.0
 ./internal/briefing 80.0
-./internal/cli 88.5
+./internal/cli 88.6
 ./internal/concurrency 95.5
 ./internal/config 98.7
 ./internal/control 89.7
@@ -36,7 +36,7 @@
 ./internal/harness/pi 95.0
 ./internal/harness/registry 97.5
 ./internal/harness/rpcdriver 98.3
-./internal/harness/rpcdriver/rpctest 92.9
+./internal/harness/rpcdriver/rpctest 93.4
 ./internal/harness/sessionhost 93.6
 ./internal/harness/sessionhost/tmuxtest 98.3
 ./internal/harness/tuidriver 90.1
