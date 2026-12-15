@@ -150,10 +150,12 @@ type Manager struct {
 	// wakeTime; only the scheduler goroutine touches them.
 	wake     <-chan time.Time
 	wakeTime time.Time
-	// syncMu serialises keeping an agent in step with its ticket: the
-	// scheduler does it on every ticket event, and a finished start does it
-	// once, and two at once would both send the same notice.
-	syncMu sync.Mutex
+	// syncLocks serialise keeping an agent in step with its ticket, per
+	// ticket: the scheduler does it on every ticket event and a finished
+	// start does it once, and two at once on one ticket would both release
+	// it, or both start its work. Different tickets don't wait on each
+	// other, nor on each other's remote ticket reads.
+	syncLocks ticketLocks
 
 	// base is cancelled by Stop, so a start in flight gives up rather than
 	// holding the stop.

@@ -68,4 +68,4 @@
 ./internal/upgrade/upgradetest 100.0
 ./internal/version 100.0
 ./internal/worktree 87.6
-total 92.2
+total 92.3
