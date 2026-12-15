@@ -51,21 +51,34 @@ func TestAHandBackCatchesUpBeforeItLetsTheLeaseGo(t *testing.T) {
 	a.run()
 	t.Cleanup(func() { _ = a.actor.Close(ctx) })
 
-	waiting := make(chan struct{})
-	a.catchingUp = func() { close(waiting) }
-	a.pumpMu.Lock() // the pump has an event under way
+	// Given up while the pump has an event under way: the attach stands.
+	n := a.inPump.read()
+	waiting := make(chan struct{}, 1)
+	a.catchingUp = func() { waiting <- struct{}{} }
+	gaveUp, giveUp := context.WithCancel(ctx)
 	done := make(chan error, 1)
+	go func() {
+		_, err := m.HandBack(gaveUp, "a1", "cli", "the person quit the TUI")
+		done <- err
+	}()
+	<-waiting
+	giveUp()
+	require.ErrorIs(t, <-done, context.Canceled)
+	got, err := m.opts.State.Agents.Get(ctx, "a1")
+	require.NoError(t, err)
+	assert.NotNil(t, got.Lease, "still held once the wait is given up")
+
+	// Waited out: the hand-back goes on once the machine has the event.
 	go func() {
 		_, err := m.HandBack(ctx, "a1", "cli", "the person quit the TUI")
 		done <- err
 	}()
 	<-waiting
-
-	got, err := m.opts.State.Agents.Get(ctx, "a1")
+	got, err = m.opts.State.Agents.Get(ctx, "a1")
 	require.NoError(t, err)
 	assert.NotNil(t, got.Lease, "still held while it waits")
 
-	a.pumpMu.Unlock()
+	a.inPump.done(n)
 	require.ErrorIs(t, <-done, ErrNotAttached)
 }
 

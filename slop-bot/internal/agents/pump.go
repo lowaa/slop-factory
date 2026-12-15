@@ -43,14 +43,14 @@ func (a *agent) pump(w *agentWork, s *session, gen int) {
 					a.post(agentfsm.EventsClosed{Conv: agentfsm.Conv{When: a.now(), Gen: gen}})
 					return nil, false
 				}
+				// Pending from the read to the machine having it: see caughtUp.
+				n := a.inPump.read()
 				stall = arm()
 				a.warnUser(ctx, warned, &ev)
-				// Held from the read to the machine having it: see caughtUp.
-				a.pumpMu.Lock()
 				if e := a.harnessEvent(ctx, gen, &ev); e != nil {
 					a.handle(ctx, e)
 				}
-				a.pumpMu.Unlock()
+				a.inPump.done(n)
 			case <-stall:
 				stall = arm()
 				if _, current := a.currentSession(gen); current {
@@ -63,15 +63,15 @@ func (a *agent) pump(w *agentWork, s *session, gen int) {
 	})
 }
 
-// caughtUp waits until an event the pump has read has reached the machine,
-// so what the caller posts next comes after it: a hand-back just after a
-// turn has started must find the agent in that turn.
-func (a *agent) caughtUp() {
+// caughtUp waits until the events the pumps have read have reached the
+// machine, so what the caller posts next comes after them: a hand-back
+// just after a turn has started must find the agent in that turn. It gives
+// up with ctx.
+func (a *agent) caughtUp(ctx context.Context) error {
 	if a.catchingUp != nil {
 		a.catchingUp()
 	}
-	a.pumpMu.Lock()
-	defer a.pumpMu.Unlock()
+	return a.inPump.wait(ctx)
 }
 
 // handle gives the machine a conversation event and waits for it to be
