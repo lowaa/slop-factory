@@ -59,10 +59,10 @@ type agent struct {
 
 	sessMu sync.Mutex
 	sess   *session
-	// pumpMu is held by the pump from reading a conversation event until the
-	// machine has it (caughtUp). catchingUp, a test's, is told as a caller
-	// begins to wait on it.
-	pumpMu     sync.Mutex
+	// inPump tracks the conversation events read until the machine has
+	// them (caughtUp). catchingUp, a test's, is told as a caller begins to
+	// wait on it.
+	inPump     pumpProgress
 	catchingUp func()
 
 	// heldRetry is the retry of a delivery a person held, armed on the

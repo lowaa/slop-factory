@@ -319,7 +319,9 @@ func (m *Manager) handBack(ctx context.Context, req *handBackReq) (HandBackOutco
 	}
 	// Caught up with the conversation first: the hand-back mustn't overtake
 	// an event the pump has under way.
-	r.caughtUp()
+	if err := r.caughtUp(ctx); err != nil {
+		return "", err
+	}
 	if req.check != nil {
 		if err := req.check(ctx); err != nil {
 			return "", err
