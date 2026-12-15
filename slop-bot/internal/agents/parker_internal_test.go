@@ -72,12 +72,11 @@ func TestAParkedAgentWakesForWhatItMustHearOf(t *testing.T) {
 	pk := &parker{}
 	a := &state.Agent{Worktrees: []state.Worktree{{Repo: "app"}}}
 	blocked := []tickets.TicketRef{{ID: "2"}}
-	assert.False(t, pk.mustWake(a, &tickets.Ticket{Repos: []string{"app"}}))
-	assert.True(t, pk.mustWake(a, &tickets.Ticket{Repos: []string{"app", "lib"}}), "a new repo")
-	assert.True(t, pk.mustWake(a, &tickets.Ticket{Repos: []string{"app"}, BlockedBy: blocked}), "newly blocked")
-	told := &state.Agent{Worktrees: a.Worktrees, BlockedTold: true}
-	assert.False(t, pk.mustWake(told, &tickets.Ticket{Repos: []string{"app"}, BlockedBy: blocked}), "already told")
-	assert.True(t, pk.mustWake(told, &tickets.Ticket{Repos: []string{"app"}}), "unblocked")
+	assert.False(t, pk.mustWake(a, false, &tickets.Ticket{Repos: []string{"app"}}))
+	assert.True(t, pk.mustWake(a, false, &tickets.Ticket{Repos: []string{"app", "lib"}}), "a new repo")
+	assert.True(t, pk.mustWake(a, false, &tickets.Ticket{Repos: []string{"app"}, BlockedBy: blocked}), "newly blocked")
+	assert.False(t, pk.mustWake(a, true, &tickets.Ticket{Repos: []string{"app"}, BlockedBy: blocked}), "already told")
+	assert.True(t, pk.mustWake(a, true, &tickets.Ticket{Repos: []string{"app"}}), "unblocked")
 }
 
 var t0Park = time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC)

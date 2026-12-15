@@ -232,7 +232,7 @@ func (m *Manager) sync(ctx context.Context, ticket ident.TicketID) error {
 		m.syncParked(ctx, a, t)
 		return nil
 	}
-	m.syncBlocked(ctx, r, a, t)
+	m.syncBlocked(r, t)
 	m.syncWorktrees(r, a, t)
 	if t.Status == tickets.StatusOpen && len(t.BlockedBy) == 0 {
 		if err := m.advanceTo(ctx, ident.AgentPrincipal(a.ID, a.Ticket), t.ID, tickets.StatusInProgress); err != nil {
@@ -287,9 +287,9 @@ func endReason(st tickets.Status) string {
 // syncBlocked tells the agent when its ticket's blockers change between
 // some and none, as a notice from slop-bot, not the user: it mustn't carry
 // the user's authority, or answer the agent's questions.
-func (m *Manager) syncBlocked(ctx context.Context, r *agent, a *state.Agent, t *tickets.Ticket) {
+func (m *Manager) syncBlocked(r *agent, t *tickets.Ticket) {
 	blocked := len(t.BlockedBy) > 0
-	if blocked == a.BlockedTold {
+	if blocked == r.status.Load().BlockedTold {
 		return
 	}
 	var text string
@@ -305,9 +305,7 @@ func (m *Manager) syncBlocked(ctx context.Context, r *agent, a *state.Agent, t *
 	default:
 		text = "Your ticket's blockers are done: carry on with the work."
 	}
-	// The notice first, then the record: a lost record repeats a notice,
-	// where the other order could lose one.
-	// Its machine tells it, once, and records that it did: one that drops
+	// Its machine tells it, once, by what it last told it: one that drops
 	// the change (it has ended, or its actor closed) leaves it untold, for
 	// the next sync to offer again.
 	r.post(agentfsm.BlockersChanged{When: r.now(), Any: blocked, Notice: text})

@@ -35,7 +35,17 @@ func (m *Manager) IsMergeGoAhead(ctx context.Context, to, text string) bool {
 		return false
 	}
 	a, err := m.resolveAgent(ctx, to)
-	return err == nil && a.State == state.StateWaitingMerge
+	return err == nil && m.liveState(a) == state.StateWaitingMerge
+}
+
+// liveState is agent a's state as its machine last published it, or as
+// its record has it for one this daemon runs no machine for. The record
+// may lag the machine (agentstore writes again what failed).
+func (m *Manager) liveState(a *state.Agent) state.AgentState {
+	if r, ok := m.agentOf(a.ID); ok {
+		return r.status.Load().State
+	}
+	return a.State
 }
 
 // AuthoriseMerge records the user's go-ahead to merge the work of to (an

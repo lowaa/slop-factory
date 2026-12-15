@@ -297,10 +297,11 @@ func (m *Manager) unpark(ctx context.Context, pa *parkedAgent) {
 // be told of (its blockers, new repos) wakes it, and resume's own sync tells
 // it; otherwise an open, unblocked ticket's work is started for it.
 func (m *Manager) syncParked(ctx context.Context, a *state.Agent, t *tickets.Ticket) {
-	if !m.isParked(a.ID) {
+	r, ok := m.agentOf(a.ID)
+	if !ok || !m.isParked(a.ID) {
 		return
 	}
-	if m.slots.parker.mustWake(a, t) {
+	if m.slots.parker.mustWake(a, r.status.Load().BlockedTold, t) {
 		m.wakeParked(a.ID)
 		return
 	}

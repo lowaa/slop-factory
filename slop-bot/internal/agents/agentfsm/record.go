@@ -121,6 +121,9 @@ type Status struct {
 	// stopped to free a process (the guards of the same names).
 	Active, Parkable bool
 	HoldsSlot        bool
+	// BlockedTold is what the agent was last told about its ticket's
+	// blockers.
+	BlockedTold bool
 	// Turning is a turn under way; ConvUp a conversation running, or being
 	// resumed (Resuming).
 	Turning, ConvUp, Resuming bool
@@ -139,7 +142,7 @@ type Status struct {
 // StatusOf is the machine's status as v and c have it.
 func StatusOf(v fsm.View[State], c *Ctx) Status {
 	st := Status{
-		Since: c.Since, Active: active(c, v), Parkable: parkable(c, v), HoldsSlot: c.HoldsSlot,
+		Since: c.Since, Active: active(c, v), Parkable: parkable(c, v), HoldsSlot: c.HoldsSlot, BlockedTold: c.BlockedTold,
 		Turning: v.Is(Turning), ConvUp: convUp(c), Resuming: c.Resuming,
 		Attaching: v.Is(Attaching), Finishing: v.Is(Finishing), Parking: v.Is(Parking), Parked: v.Is(Parked),
 		Draining: v.Is(Draining), Ending: v.Is(Ending),
