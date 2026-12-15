@@ -1,7 +1,6 @@
 package main
 
 import (
-	usagelib "github.com/lowaa/go-server-kit/llmusage"
 	"github.com/lowaa/go-server-kit/llmusage/pricing"
 
 	"github.com/lowaa/slop-factory/slop-haus/server/internal/apiserver"
@@ -18,7 +17,7 @@ type llmUsageModule struct {
 
 func newLLMUsageModule(d *moduleDeps) (module, error) {
 	prices := pricing.Default()
-	collector, err := usagelib.NewCollector(&usagelib.CollectorOptions{Models: prices})
+	collector, err := llmusage.NewCollector(prices)
 	if err != nil {
 		return nil, err
 	}
