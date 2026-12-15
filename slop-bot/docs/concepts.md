@@ -158,10 +158,16 @@ A committed move is written to `state.db` by the machine's commit hook
 (`internal/agents/agentstore`), in the same transaction as its history row and
 its `agent.state` event, with what the agent declared (the declaration, its
 summary, whether it holds a slot). So the event log says a move exactly when
-`state.db` makes it, in the order the agent moved. While an agent's machine
-runs, nothing else writes its state; the manager writes the record directly
-only at a restart, to reconcile one a stopped daemon left inconsistent, and to
-end an agent that has no machine. A step that leaves the state as `state.db` has it (a move back,
+`state.db` makes it, in the order the agent moved. Nothing else writes an
+agent's state, a restart included. One that finds a record a stopped daemon
+left half-moved (an attach's lease taken but the agent not yet `attached`, or a
+hand-back's lease let go before its resume) restores the machine at the
+recorded state, and the machine's first event (`Restored`) makes the move:
+to `attached` ("attached at restart"), or on to `starting` ("an interrupted
+hand-back"). An agent the daemon runs no machine for (its ticket ended while
+the daemon was down, or its start failed or never got a conversation) is ended
+the same way: its machine is restored and ended, and its own end cleans up and
+records it. A step that leaves the state as `state.db` has it (a move back,
 or a change to the context alone) logs no event.
 
 A write that fails for a reason that may pass is logged, the move still made,

@@ -559,7 +559,7 @@ func (a *agent) endOps(records []agentfsm.Record) []*owed {
 	var ops []*owed
 	for _, r := range records {
 		ops = append(ops, a.recordOp(r))
-		if r.Type == api.EventReleased {
+		if r.Type == api.EventReleased && !r.LeaveTicket {
 			why := r.Why
 			ops = append(ops, &owed{what: "parking the ticket of an agent given up on", do: func(ctx context.Context) error {
 				return d.host.afterGiveUp(ctx, a.id, a.ticket, why)

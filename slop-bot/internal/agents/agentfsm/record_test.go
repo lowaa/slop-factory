@@ -148,6 +148,21 @@ func TestAMoveRecordsTheActivityRegionsReason(t *testing.T) {
 			},
 			to: state.StateReleased, reason: "not resumed: no session", givenUp: true,
 		},
+		"a hand-back cut short by a restart": {
+			setup: func(t testing.TB) *harnessRun { return restored(t, newCtx(), Attached) },
+			path:  func(r *harnessRun) { r.fire(Restored{When: now()}) },
+			to:    state.StateStarting, reason: "an interrupted hand-back",
+		},
+		"an attach cut short by a restart": {
+			setup: func(t testing.TB) *harnessRun { return restored(t, newCtx(), WaitingUser) },
+			path:  func(r *harnessRun) { r.fire(Restored{When: now(), Lease: true, Holder: "cli"}) },
+			to:    state.StateAttached, reason: "attached at restart: cli",
+		},
+		"a start given up, its ticket left": {
+			setup: func(t testing.TB) *harnessRun { return restored(t, newCtx(), Starting) },
+			path:  func(r *harnessRun) { r.fire(GiveUp{When: now(), Why: "failed to start", LeaveTicket: true}) },
+			to:    state.StateReleased, reason: "given up: failed to start", givenUp: true,
+		},
 		"an end, beside the Lifecycle's": {
 			setup: func(t testing.TB) *harnessRun { return restored(t, newCtx(), Idle) },
 			path:  func(r *harnessRun) { r.fire(End{When: now(), Reason: EndCancelled}) },

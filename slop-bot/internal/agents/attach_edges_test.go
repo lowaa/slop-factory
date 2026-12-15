@@ -141,6 +141,8 @@ func TestAHandBackCutShortByARestartResumesTheAgent(t *testing.T) {
 	require.NoError(t, m.Start(context.Background()))
 	stopInCleanup(t, func() *agents.Manager { return m })
 	closeInCleanup(t, f.ctl)
+	// Its machine moves it on from attached, and records why.
+	f.await(agents.EventState, withReason(state.StateStarting, "an interrupted hand-back"))
 	resumed := f.session()
 	assert.Equal(t, s.ID, resumed.ID)
 	assert.Contains(t, f.user(resumed).Text, "slop-bot restarted")

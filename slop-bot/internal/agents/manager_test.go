@@ -786,6 +786,20 @@ func (f *fixture) awaitExcept(typ string, match, unexpected func(*state.Event) b
 }
 
 // ofType matches an event of any of typs, for agent when it isn't "".
+// count is how many events logged so far match.
+func (f *fixture) count(match func(*state.Event) bool) int {
+	f.t.Helper()
+	evs, err := f.state.Events.ReadAfter(f.ctx(), 0, 10000)
+	require.NoError(f.t, err)
+	n := 0
+	for i := range evs {
+		if match(&evs[i]) {
+			n++
+		}
+	}
+	return n
+}
+
 func ofType(agent ident.AgentID, typs ...string) func(*state.Event) bool {
 	return func(e *state.Event) bool {
 		return (agent == "" || e.Agent == agent) && slices.Contains(typs, string(e.Type))

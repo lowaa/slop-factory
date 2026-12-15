@@ -337,7 +337,14 @@ var (
 		c.Recovering = false
 		note(o, ev.Why)
 		o.Emit(Cleanup{})
-		o.Emit(Record{Type: api.EventReleased, Why: ev.Why})
+		o.Emit(Record{Type: api.EventReleased, Why: ev.Why, LeaveTicket: ev.LeaveTicket})
+	})
+
+	// attachedAtRestart takes on the lease a restored agent's record holds,
+	// which the daemon took and stopped before it moved the agent.
+	attachedAtRestart = doOn("take the lease on", func(c *agentCtx, ev Restored, o out) {
+		c.Holder, c.Lease = ev.Holder, true
+		note(o, ev.Holder)
 	})
 
 	// giveUpRecovery is a recovery past the limit: counted, and given up.

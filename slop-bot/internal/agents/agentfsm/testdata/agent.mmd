@@ -105,6 +105,8 @@ stateDiagram-v2
     Live --> Live : give-up dropped: GiveUp (internal) [else] / drop the recovery
     Dead --> Released : given up: GiveUp [no conversation, not held] / give up
     Dead --> Dead : give-up dropped: GiveUp (internal) [else] / drop the recovery
+    Attached --> Starting : an interrupted hand-back: Restored [attached, its lease gone]
+    Live --> Attached : attached at restart: Restored [a lease held, nothing under way] / take the lease on
     Live --> Idle : a message waits for a slot: DeliveryWaiting [current, not held or stopping]
     Live --> Idle : a person is in its session: DeliveryHeld [current, not held] / retry later
     Live --> Stalled : its harness didn't take a message: DeliveryUnsubmitted [current, not held] / tell the user it didn't take a message

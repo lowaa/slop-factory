@@ -169,8 +169,10 @@ type TellUser struct {
 type Record struct {
 	Type api.EventType
 	// Why is an end's, a give-up's or a hand-back's reason.
-	Why     string
-	Outcome HandBackOutcome
+	Why string
+	// LeaveTicket is a give-up's that doesn't park the ticket (GiveUp).
+	LeaveTicket bool
+	Outcome     HandBackOutcome
 	// ConversationWas is a hand-back's old conversation id, when its resume
 	// came back under another.
 	ConversationWas string

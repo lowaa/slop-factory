@@ -98,7 +98,7 @@ func transitions() []transition {
 	var all []transition
 	for _, family := range [][]transition{
 		activityTurns(), activitySettle(), activityExits(), activityAttach(), activityHandBack(),
-		activityResume(), activityDelivery(), activityTicket(), activityEnd(), activityIgnores(),
+		activityResume(), activityRestored(), activityDelivery(), activityTicket(), activityEnd(), activityIgnores(),
 		lifecycleAttach(), lifecycleMoves(), lifecycleIgnores(),
 		turnMoves(), turnTells(), settlingIgnores(),
 	} {
@@ -235,6 +235,20 @@ func activityResume() []transition {
 	}
 }
 
+// activityRestored is a restored agent's record made whole, where the
+// daemon stopped between moving an attach's lease and its state. A dead
+// agent isn't attached (an attach is refused it), so has nothing to make
+// whole: Activity's ignore drops it there.
+func activityRestored() []transition {
+	return []transition{
+		// It resumes like any agent cut off mid-work.
+		{Name: "an interrupted hand-back", From: Attached, On: KindRestored, When: handBackCutShort, To: Starting},
+		{From: Attached, On: KindRestored, Else: true, Type: fsm.Ignore},
+		{Name: "attached at restart", From: Live, On: KindRestored, When: attachCutShort, To: Attached, Do: acts(attachedAtRestart)},
+		{From: Live, On: KindRestored, Else: true, Type: fsm.Ignore},
+	}
+}
+
 // activityDelivery is what a delivery came to, and its retry.
 func activityDelivery() []transition {
 	return []transition{
@@ -303,7 +317,7 @@ func activityIgnores() []transition {
 		KindHarnessExited, KindEventsClosed, KindStallDue, KindRedeliverDue, KindDeclare, KindBlockersChanged, KindBlockersTold,
 		KindReposAdded, KindWorktreesSynced, KindDeliveryWaiting, KindDeliveryHeld, KindDeliveryUnsubmitted,
 		KindDeliveryFailed, KindHandOverReady, KindHandOverFailed, KindResume, KindResumed, KindGiveUp, KindFinished, KindFinishFailed,
-		KindSettle, KindEnd, KindEndWorkDone,
+		KindSettle, KindEnd, KindEndWorkDone, KindRestored,
 	)
 }
 
@@ -385,7 +399,7 @@ func lifecycleMoves() []transition {
 func lifecycleIgnores() []transition {
 	return ignore(Lifecycle,
 		KindAttachAbandoned, KindParkChosen, KindParkRefused, KindDrainBegun, KindFinishBegun, KindWake,
-		KindTell, KindSlotServed, KindReposAdded,
+		KindTell, KindSlotServed, KindReposAdded, KindRestored,
 	)
 }
 
@@ -428,6 +442,7 @@ func turnTells() []transition {
 		ignore(Turn, KindDelivered)[0],
 		ignore(Turn, KindSettleFacts)[0],
 		ignore(Turn, KindSlotServed)[0],
+		ignore(Turn, KindRestored)[0],
 	}
 }
 
@@ -442,7 +457,7 @@ func settlingIgnores() []transition {
 		KindBlockersChanged, KindBlockersTold, KindReposAdded, KindWake, KindSlotServed, KindParkChosen, KindDrainBegun, KindEnd,
 		KindDelivered, KindDeliveryWaiting, KindDeliveryHeld, KindDeliveryUnsubmitted, KindDeliveryFailed, KindParkRefused,
 		KindHandOverReady, KindHandOverFailed, KindWorktreesSynced, KindResume, KindResumed, KindResumeFailed,
-		KindGiveUp, KindFinished, KindFinishFailed, KindSettle, KindFinishBegun, KindEndWorkDone,
+		KindGiveUp, KindFinished, KindFinishFailed, KindSettle, KindFinishBegun, KindEndWorkDone, KindRestored,
 	),
 		transition{From: Settling, On: KindTurnStarted, Else: true, Type: fsm.Ignore},
 		transition{From: Settling, On: KindSettleFacts, Else: true, Type: fsm.Ignore},

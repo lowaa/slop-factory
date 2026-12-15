@@ -183,10 +183,10 @@ func (m *Manager) failStart(ctx context.Context, id ident.AgentID, t *tickets.Ti
 		return
 	}
 	if stopped {
-		m.endRecord(ctx, a, state.StateReleased, "the daemon stopped while it started")
+		m.releaseRecord(ctx, a, "the daemon stopped while it started")
 		return
 	}
-	m.endRecord(ctx, a, state.StateReleased, "failed to start: "+cause.Error())
+	m.releaseRecord(ctx, a, "failed to start: "+cause.Error())
 	_ = m.misconfigure(ctx, t, fmt.Errorf("its agent failed to start: %w", cause))
 }
 
@@ -206,25 +206,57 @@ func (m *Manager) abortStart(ctx context.Context, a *agent, t *tickets.Ticket, c
 	m.failStart(ctx, a.id, t, cause)
 }
 
-// endRecord ends an agent this daemon runs no machine for, from its record: it moves to
-// st (an ending state), its worktrees are cleaned up and its slot queue
-// entry goes.
-func (m *Manager) endRecord(ctx context.Context, a *state.Agent, st state.AgentState, reason string) {
+// endRecord ends an agent this daemon runs no machine for, from its
+// record, as done: its machine is restored and ended, and its own end
+// (agentfsm.RunEnd) cleans up and records it.
+func (m *Manager) endRecord(ctx context.Context, rec *state.Agent, reason string) {
+	m.endRestored(ctx, rec, func(at agentfsm.When) agentfsm.Event { return agentfsm.End{When: at, Reason: reason} })
+}
+
+// releaseRecord is endRecord for an agent given up on before it got going:
+// it is released, and its ticket left for its caller to decide on.
+func (m *Manager) releaseRecord(ctx context.Context, rec *state.Agent, why string) {
+	m.endRestored(ctx, rec, func(at agentfsm.When) agentfsm.Event {
+		return agentfsm.GiveUp{When: at, Why: why, LeaveTicket: true}
+	})
+}
+
+// endRestored restores rec's machine and gives it the event end makes,
+// and returns once the agent's end has run: the caller (a start, the
+// scheduler) goes on with the agent ended, its worktrees gone.
+func (m *Manager) endRestored(ctx context.Context, rec *state.Agent, end func(agentfsm.When) agentfsm.Event) {
 	ctx = context.WithoutCancel(ctx)
-	if st == state.StateDone {
-		m.revokeMerge(ctx, a.Ticket) // done here means its ticket ended
+	a, err := m.restore(rec, nil, nil)
+	if err != nil {
+		m.opts.Logger.Error("agents: restoring an agent to end it", "agent", rec.ID, "err", err)
+		return
 	}
-	m.cleanup(ctx, a.ID, a.Ticket)
-	if _, err := m.opts.State.Agents.SetState(ctx, &state.Transition{Agent: a.ID, To: st, Reason: reason, GivenUp: true}); err != nil {
-		m.opts.Logger.Warn("agents: ending an agent", "agent", a.ID, "err", err)
+	// Posted before the actor runs, so it is the machine's first event.
+	a.post(end(a.now()))
+	if !m.slots.keep(a, false, false) {
+		// The drain has taken its final look (a start that outlived its
+		// grace): it is ended all the same, on an actor of its own, or its
+		// record would be left live for the next daemon to resume. Its
+		// caller waits for it, as before the fence.
+		a.run()
 	}
-	m.retain(ctx, a.ID)
-	typ := EventFinished
-	if st == state.StateReleased {
-		typ = EventReleased
+	var ended bool
+	if err := a.actor.Inspect(ctx, func(fsmView, *agentfsm.Ctx) {}); err == nil {
+		ended = a.status.Load().Ended
 	}
-	m.event(ctx, typ, a.ID, a.Ticket, &api.EndedPayload{Reason: reason})
-	m.forget(a.ID)
+	if !ended {
+		// Its machine kept it (it can't end from its record), or the drain
+		// closed it first: nothing more will come of it here.
+		m.opts.Logger.Warn("agents: an agent ended from its record didn't end", "agent", rec.ID)
+		stopCtx, cancel := withTimeout(ctx, m.opts.Clock, ForceStopGrace)
+		defer cancel()
+		_ = a.actor.Close(stopCtx)
+		return
+	}
+	select {
+	case <-a.endDone:
+	case <-a.actor.Done():
+	}
 }
 
 // errFenced is a conversation that came up after the drain took its final
@@ -481,7 +513,7 @@ func (m *Manager) resumeAll(ctx context.Context) error {
 		case err == nil && t.Status.Terminal():
 			m.endForTicket(ctx, a, t.Status)
 		case a.ConversationID == "":
-			m.endRecord(ctx, a, state.StateReleased, "it never started a conversation to resume")
+			m.releaseRecord(ctx, a, "it never started a conversation to resume")
 		case a.ParkedAt != nil:
 			m.adoptParked(ctx, a)
 		default:
@@ -495,21 +527,15 @@ func (m *Manager) resumeAll(ctx context.Context) error {
 // own: a dead one is recovered, any other resumed with the note that a
 // restart may have cut its turn short.
 func (m *Manager) resumeRecorded(ctx context.Context, rec *state.Agent) {
-	if rec.State == state.StateAttached {
-		// Attached but holding no lease: the daemon stopped mid hand-back.
-		// It resumes like any agent cut off mid-work.
-		if _, err := m.opts.State.Agents.SetState(ctx, &state.Transition{Agent: rec.ID, To: state.StateStarting, Reason: "an interrupted hand-back"}); err != nil {
-			// Resumed all the same: its machine's first move records it, over
-			// the stale attached row.
-			m.opts.Logger.Warn("agents: recording an interrupted hand-back", "agent", rec.ID, "err", err)
-		}
-		rec.State = state.StateStarting
-	}
 	a, err := m.restore(rec, nil, nil)
 	if err != nil {
 		m.opts.Logger.Error("agents: restoring an agent", "agent", rec.ID, "err", err)
 		return
 	}
+	// Its machine's first event makes its record whole: one attached but
+	// holding no lease (the daemon stopped mid hand-back) moves to
+	// starting, to resume like any agent cut off mid-work.
+	a.post(agentfsm.Restored{When: a.now()})
 	dead := rec.State == state.StateCrashed || rec.State == state.StateExited
 	// One being resumed holds its live place, as a start does.
 	if !m.slots.keep(a, !dead, false) {
@@ -531,13 +557,6 @@ func (m *Manager) resumeRecorded(ctx context.Context, rec *state.Agent) {
 // or its lease expires. A person joined to a TUI session that outlived the
 // daemon has the session taken back as it runs, still attached.
 func (m *Manager) adoptAttached(ctx context.Context, rec *state.Agent) {
-	if rec.State != state.StateAttached {
-		// The daemon stopped between taking the lease and moving the state.
-		if _, err := m.opts.State.Agents.SetState(ctx, &state.Transition{Agent: rec.ID, To: state.StateAttached, Reason: "attached at restart"}); err != nil {
-			m.opts.Logger.Warn("agents: recording an attach", "agent", rec.ID, "err", err)
-		}
-		rec.State = state.StateAttached
-	}
 	s, joined, err := m.recovery.adoptSession(ctx, rec)
 	if err != nil {
 		// Left with nothing running, as an attach without a session is:
@@ -547,15 +566,25 @@ func (m *Manager) adoptAttached(ctx context.Context, rec *state.Agent) {
 	if !joined {
 		s = nil
 	}
+	var holder string
+	if rec.Lease != nil {
+		holder = rec.Lease.Holder
+	}
+	attached := rec.State == state.StateAttached
 	a, err := m.restore(rec, s, func(c *agentfsm.Ctx) {
-		c.Joined, c.Lease = joined, rec.Lease != nil
-		if rec.Lease != nil {
-			c.Holder = rec.Lease.Holder
+		c.Joined = joined
+		if attached {
+			c.Holder, c.Lease = holder, rec.Lease != nil
 		}
 	})
 	if err != nil {
 		m.opts.Logger.Error("agents: restoring an attached agent", "agent", rec.ID, "err", err)
 		return
+	}
+	if !attached {
+		// The daemon stopped between taking the lease and moving the state:
+		// its machine moves it, taking the lease on.
+		a.post(agentfsm.Restored{When: a.now(), Lease: rec.Lease != nil, Holder: holder})
 	}
 	if joined {
 		// Refused once fenced: its session is then stopped.

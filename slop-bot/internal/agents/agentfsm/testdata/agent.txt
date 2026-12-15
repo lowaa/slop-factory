@@ -35,6 +35,7 @@ Agent (parallel)
     on Settle (ignore)
     on End (ignore)
     on EndWorkDone (ignore)
+    on Restored (ignore)
     Live (composite) initial Starting
       turn started: on TurnStarted -> BusyChoice [current conversation]
       on TurnStarted (ignore) [else]
@@ -71,6 +72,8 @@ Agent (parallel)
       on Resumed (ignore) [else]
       given up: on GiveUp -> Released [no conversation, not held] do give up
       give-up dropped: on GiveUp (internal) [else] do drop the recovery
+      attached at restart: on Restored -> Attached [a lease held, nothing under way] do take the lease on
+      on Restored (ignore) [else]
       a message waits for a slot: on DeliveryWaiting -> Idle [current, not held or stopping]
       on DeliveryWaiting (ignore) [else]
       a person is in its session: on DeliveryHeld -> Idle [current, not held] do retry later
@@ -122,6 +125,8 @@ Agent (parallel)
         couldn't resume after an attach: on ResumeFailed -> Crashed [resume current, not stopping] do tell the user, recover
         not resumed: stopping: on ResumeFailed (internal) [resume current, stopping] do answer the hand-back
         on ResumeFailed (ignore) [else]
+        an interrupted hand-back: on Restored -> Starting [attached, its lease gone]
+        on Restored (ignore) [else]
     Dead (composite) initial Exited
       died too often: on Resume (internal) [resumable, died too often] do give up
       resuming: on Resume (internal) [resumable, within its recoveries] do resume the conversation
@@ -160,6 +165,7 @@ Agent (parallel)
     on Tell (ignore)
     on SlotServed (ignore)
     on ReposAdded (ignore)
+    on Restored (ignore)
     Overridable (composite) initial LifeLive
       draining: on DrainBegun -> Draining do let go
       LifeLive (leaf)
@@ -219,6 +225,7 @@ Agent (parallel)
     on Delivered (ignore)
     on SettleFacts (ignore)
     on SlotServed (ignore)
+    on Restored (ignore)
     NoTurn (leaf)
       turn started: on TurnStarted -> Turning [current conversation] do turn began
       slot taken: on Delivered -> Turning [took a turn] do slot taken
@@ -277,6 +284,7 @@ Agent (parallel)
       on Settle (ignore)
       on FinishBegun (ignore)
       on EndWorkDone (ignore)
+      on Restored (ignore)
       on TurnStarted (ignore) [else]
       on SettleFacts (ignore) [else]
       on HarnessExited (ignore) [else]

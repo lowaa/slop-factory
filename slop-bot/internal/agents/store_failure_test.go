@@ -229,10 +229,11 @@ func TestAnAgentThatCantBeEndedInItsRecordIsWarnedOf(t *testing.T) {
 	f.failOn("BEFORE UPDATE OF ended_at ON agents")
 	f.setStatus(tk.ID, tickets.StatusCancelled)
 
-	// Its ticket ended while nothing ran it: the record is ended, here.
-	require.NoError(t, f.mgr.Sync(f.ctx(), tk.ID), "a write after the reads is warned of, not retried")
+	// Its ticket ended while nothing ran it: its machine, restored, ends
+	// it, and the write that fails is warned of, for its store to retry.
+	require.NoError(t, f.mgr.Sync(f.ctx(), tk.ID), "a write after the reads is warned of")
 
-	assert.Contains(t, f.logs.String(), "ending an agent")
+	assert.Contains(t, f.logs.String(), "recording a state; it is written again later")
 	got, err := f.state.Agents.Get(f.ctx(), a.ID)
 	require.NoError(t, err)
 	assert.Nil(t, got.EndedAt)
