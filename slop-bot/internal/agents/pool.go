@@ -11,8 +11,9 @@ import (
 )
 
 // slotScheduler is the single owner of the pool: the agents, the slot
-// queue, the parked agents, the starts in flight and the recoveries waiting
-// on them, the attached CLIs' streams, and whether the manager is draining.
+// queue, the claims and parks the machines haven't answered yet, the starts
+// in flight and the recoveries waiting on them, the attached CLIs' streams,
+// and whether the manager is draining.
 // They live on its goroutine, and every caller (the scheduler, an agent, a
 // start, an API call) asks it to check and act in one request, so no check
 // can go stale before its act: two takers can't both claim the last slot,
@@ -42,8 +43,10 @@ type slotScheduler struct {
 type pool struct {
 	m *Manager
 	// agents are every agent whose actor runs, live, parked, dead or ended
-	// and still settling; live those that hold a live place: running, or
-	// stopped only for the moment (attached, being recovered or resumed).
+	// and still settling; live those that hold a live place, or are parked:
+	// running, stopped only for the moment (attached, being recovered or
+	// resumed), or stopped to free a process (see parked). A parked one
+	// holds no place: the running are the live that aren't parked.
 	agents map[ident.AgentID]*agent
 	live   map[ident.AgentID]*agent
 	// queue are idle agents with a message to deliver and no free slot,
@@ -51,9 +54,13 @@ type pool struct {
 	// goes ahead of new work. state.db's queue keeps the same order, so a
 	// restart serves it unchanged (slotqueue.go).
 	queue []slotWait
-	// parked are live agents stopped to free a process past max_live, to be
-	// resumed by id when they next have work (parking.go).
-	parked map[ident.AgentID]*parkedAgent
+	// intents are what the pool has asked of an agent that its machine
+	// hasn't published yet: a slot a delivery took (claim), or a park
+	// chosen (park). Each is dropped once the agent publishes what
+	// answers it, so between them the intent and the published status
+	// always say where the agent is. The machine decides; an intent only
+	// covers the round trip a pool step can't wait for (intents.go).
+	intents map[ident.AgentID]intent
 	// starting are tickets whose agent is being started or resumed off the
 	// scheduler goroutine: each holds a slot and a live place in its pool
 	// until its start settles, so starts in flight can't overfill a pool.
@@ -106,7 +113,7 @@ func newSlotScheduler(m *Manager) *slotScheduler {
 		m:            m,
 		agents:       map[ident.AgentID]*agent{},
 		live:         map[ident.AgentID]*agent{},
-		parked:       map[ident.AgentID]*parkedAgent{},
+		intents:      map[ident.AgentID]intent{},
 		starting:     map[ident.TicketID]*startPlace{},
 		recoverAfter: map[ident.TicketID]*agent{},
 		streams:      map[ident.AgentID]int{},
@@ -196,9 +203,9 @@ func (s *slotScheduler) do(f func(p *pool)) bool {
 	return true
 }
 
-// runner is the live agent id: running, or stopped only for the moment.
+// runner is the running agent id: live and not parked.
 func (s *slotScheduler) runner(id ident.AgentID) (a *agent, ok bool) {
-	s.do(func(p *pool) { a, ok = p.live[id] })
+	s.do(func(p *pool) { a, ok = p.running(id) })
 	return a, ok
 }
 
@@ -217,17 +224,23 @@ func (s *slotScheduler) adopt(a *agent) (adopted bool) {
 		if a.status.Load().Ended {
 			return
 		}
-		adopted = p.launch(a, true, false)
+		adopted = p.launch(a)
 	})
 	return adopted
 }
 
 // keep takes a on with no conversation (an agent attached, parked or dead
 // when the daemon started, or restored to be recovered) and starts its
-// actor, unless the drain is fenced (see launch). A live one holds a live
-// place; a parked one is parked.
-func (s *slotScheduler) keep(a *agent, live, parked bool) (kept bool) {
-	s.do(func(p *pool) { kept = p.launch(a, live, parked) })
+// actor, unless the drain is fenced (see launch). A live one is among the
+// live, a parked one too: its machine's Parked says it holds no place.
+func (s *slotScheduler) keep(a *agent, live bool) (kept bool) {
+	s.do(func(p *pool) {
+		if live {
+			kept = p.launch(a)
+		} else {
+			kept = p.launchDead(a)
+		}
+	})
 	return kept
 }
 
@@ -237,7 +250,17 @@ func (s *slotScheduler) keep(a *agent, live, parked bool) (kept bool) {
 // shuts it down), and none starts after it: launch refuses once it is up,
 // starting nothing. One taken on while the drain is under way is told so,
 // as the others were.
-func (p *pool) launch(a *agent, live, parked bool) bool {
+func (p *pool) launch(a *agent) bool {
+	if !p.launchDead(a) {
+		return false
+	}
+	p.live[a.id] = a
+	return true
+}
+
+// launchDead is launch for an agent that holds no live place: one whose
+// harness died, to be recovered.
+func (p *pool) launchDead(a *agent) bool {
 	if p.drain == fenced {
 		return false
 	}
@@ -245,22 +268,16 @@ func (p *pool) launch(a *agent, live, parked bool) bool {
 		a.post(agentfsm.DrainBegun{When: a.now()})
 	}
 	p.agents[a.id] = a
-	if live {
-		p.live[a.id] = a
-	}
-	if parked {
-		p.parked[a.id] = newParked(a)
-	}
 	a.run()
 	return true
 }
 
-// forget drops a gone agent's live place, its park, and its queue place, so
-// it can't hold up its pool.
+// forget drops a gone agent's live place, what the pool asked of it, and
+// its queue place, so it can't hold up its pool.
 func (s *slotScheduler) forget(id ident.AgentID) {
 	s.do(func(p *pool) {
 		delete(p.live, id)
-		delete(p.parked, id)
+		delete(p.intents, id)
 		p.dequeue(id)
 	})
 }
@@ -273,6 +290,7 @@ func (s *slotScheduler) drop(a *agent) {
 		}
 		if p.live[a.id] == a {
 			delete(p.live, a.id)
+			delete(p.intents, a.id)
 		}
 	})
 }
@@ -399,9 +417,6 @@ func (s *slotScheduler) liveIDs() (ids []ident.AgentID) {
 		for id := range p.live {
 			ids = append(ids, id)
 		}
-		for id := range p.parked {
-			ids = append(ids, id)
-		}
 	})
 	return ids
 }
@@ -435,14 +450,13 @@ func (s *slotScheduler) takeSlot(a *agent) (took, carried bool) {
 		// pool has chosen to park is queued, whatever its machine has heard
 		// yet: its queue place is what resumes it for the message.
 		held := st.HoldsSlot
-		_, parked := p.parked[a.id]
-		if parked || st.Parking || st.Parked || (!held && (p.ahead(a.pool, a.id) || !p.slotFree(a.pool, a.id, a.ticket))) {
+		if p.parked(a) || (!held && (p.ahead(a.pool, a.id) || !p.slotFree(a.pool, a.id, a.ticket))) {
 			p.enqueue(w)
 			return
 		}
 		// Counted as active from now, so a second taker sees the slot gone
-		// before the harness reports the turn.
-		a.claimed.Store(true)
+		// before the machine has the delivery's outcome.
+		p.intents[a.id] = intentClaim
 		p.dequeue(a.id)
 		took, carried = true, held
 	})
@@ -498,7 +512,7 @@ func (s *slotScheduler) toldOfGuard(key string, now time.Time, window time.Durat
 func (s *slotScheduler) usage(out []PoolUsage) {
 	s.do(func(p *pool) {
 		for _, a := range p.live {
-			if !a.active() {
+			if !p.active(a) {
 				continue
 			}
 			for i := range out {
@@ -531,15 +545,14 @@ func (p *pool) goStart(ticket ident.TicketID, pl state.Pool, admit bool, start f
 		if victim != nil {
 			// Parked first, on this start's goroutine, so the live
 			// processes never exceed max_live.
-			parked := p.park(victim)
-			if parked == nil {
+			if !p.park(victim) {
 				return false // it stopped being parkable: the next pass looks again
 			}
 			then := start
 			start = func(ctx context.Context) {
 				// No room after all: the ticket is still eligible, and the
 				// next pass tries again.
-				if m.park(ctx, victim, parked) {
+				if m.park(ctx, victim) {
 					then(ctx)
 				}
 			}
@@ -579,7 +592,7 @@ func (p *pool) slotFree(pl state.Pool, except ident.AgentID, exceptTicket ident.
 		}
 	}
 	for id, a := range p.live {
-		if id != except && m.slotPool(a.pool) == pl && a.active() {
+		if id != except && m.slotPool(a.pool) == pl && p.active(a) {
 			n++
 		}
 	}
@@ -588,7 +601,7 @@ func (p *pool) slotFree(pl state.Pool, except ident.AgentID, exceptTicket ident.
 
 func (p *pool) hasRunner(ticket ident.TicketID) bool {
 	for _, a := range p.live {
-		if a.ticket == ticket {
+		if a.ticket == ticket && !p.parked(a) {
 			return true
 		}
 	}

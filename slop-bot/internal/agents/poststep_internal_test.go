@@ -74,3 +74,38 @@ func TestAPostStepRecoversThenKicksThroughTheAgentsSeams(t *testing.T) {
 	assert.Equal(t, []string{"forget", "recover", "kick"}, c.made)
 	assert.Equal(t, postStep{}, a.afterPublish, "the next step's starts afresh")
 }
+
+// answers records, for each claim answered, whether the step's status had
+// been published by then.
+type answers struct {
+	agentSlots
+	a         *agent
+	before    *agentStatus
+	published chan bool
+}
+
+func (s *answers) answer(_ *agent, want intent) bool {
+	if want == intentClaim {
+		s.published <- s.a.status.Load() != s.before
+	}
+	return false
+}
+
+// A delivery's claim on its slot is answered only once the outcome's
+// status is published: between the two, a taker would see neither the
+// claim nor the turn (Active), and take the same slot.
+func TestADeliverysClaimIsAnsweredAfterItsOutcomeIsPublished(t *testing.T) {
+	t.Parallel()
+	a, _ := runningAgent(t)
+	s := &answers{a: a, published: make(chan bool, 1)}
+	require.NoError(t, a.actor.Inspect(context.Background(), func(fsm.View[agentfsm.State], *agentfsm.Ctx) {
+		deps := *a.deps
+		deps.slots = s
+		a.deps = &deps
+		s.before = a.status.Load()
+	}))
+
+	a.post(agentfsm.DeliveryFailed{Conv: agentfsm.Conv{When: a.now()}})
+
+	assert.True(t, <-s.published)
+}

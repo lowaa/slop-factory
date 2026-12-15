@@ -47,7 +47,7 @@ func TestAHandBackCatchesUpBeforeItLetsTheLeaseGo(t *testing.T) {
 		with: func(c *agentfsm.Ctx) { c.Holder, c.Lease = "other", true },
 	})
 	require.NoError(t, err)
-	require.True(t, m.slots.keep(a, true, false))
+	require.True(t, m.slots.keep(a, true))
 	a.run()
 	t.Cleanup(func() { _ = a.actor.Close(ctx) })
 
@@ -173,7 +173,7 @@ func TestAHandBacksLeaseIsTheMachinesDecision(t *testing.T) {
 				},
 			})
 			require.NoError(t, err)
-			require.True(t, m.slots.keep(a, true, false))
+			require.True(t, m.slots.keep(a, true))
 			t.Cleanup(func() { _ = a.actor.Close(ctx) })
 
 			caller := cmp.Or(c.caller, "cli")

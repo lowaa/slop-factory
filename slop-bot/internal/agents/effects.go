@@ -206,7 +206,7 @@ func (a *agent) deliver(ctx context.Context, w *agentWork, gen int, steer bool) 
 	if !ok {
 		return
 	}
-	if !steer && a.claimed.Load() {
+	if !steer && a.deps.slots.claimed(a.id) {
 		// A turn its last delivery took, as the machine doesn't know yet:
 		// steered into it where the harness can, else left for its end.
 		if !s.caps.MidTurnSteer {

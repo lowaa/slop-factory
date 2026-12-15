@@ -52,11 +52,6 @@ type agent struct {
 	changedMu sync.Mutex
 	changed   chan struct{}
 
-	// claimed is a slot takeSlot took for a delivery whose outcome the
-	// machine hasn't had yet: it counts as active until then, so a second
-	// taker can't have it.
-	claimed atomic.Bool
-
 	sessMu sync.Mutex
 	sess   *session
 	// inPump tracks the conversation events read until the machine has
@@ -289,16 +284,16 @@ func (a *agent) afterEvent(ctx context.Context, h *agentHandled) {
 	if h.Err != nil && !h.Held {
 		a.deps.logger.Warn("agents: an event the agent's machine couldn't take", "agent", a.id, "event", h.Event.Kind(), "err", h.Err)
 	}
+	st := agentfsm.StatusOf(h.View, h.Ctx)
+	a.publish(&st)
 	switch h.Event.(type) {
 	case agentfsm.Delivered, agentfsm.DeliveryWaiting, agentfsm.DeliveryHeld, agentfsm.DeliveryUnsubmitted, agentfsm.DeliveryFailed:
-		// The machine has the delivery's outcome: a turn it took is the
-		// machine's to count now, once its status says so.
-		if a.claimed.Swap(false) {
+		// The machine has the delivery's outcome, published: a turn it took
+		// is the machine's to count now, and a slot it gave back is free.
+		if a.deps.slots.answer(a, intentClaim) {
 			a.afterPublish.add(agentfsm.KickScheduler{})
 		}
 	}
-	st := agentfsm.StatusOf(h.View, h.Ctx)
-	a.publish(&st)
 	a.runPostStep(ctx, h.Work)
 	if st.Ended {
 		a.maybeStop()
@@ -346,15 +341,6 @@ func (a *agent) await(ctx context.Context, ok func(st *agentStatus) bool) (*agen
 		}
 	}
 }
-
-// active reports whether the agent holds a slot: the machine says so, or a
-// delivery has just claimed one.
-func (a *agent) active() bool { return a.status.Load().Active || a.claimed.Load() }
-
-// Not one whose delivery has taken a slot the machine hasn't heard of yet:
-// its turn is about to begin. takeSlot claims in a step of the pool, as the
-// park policy decides in one, so the two never overlap.
-func (a *agent) parkable() bool { return a.status.Load().Parkable && !a.claimed.Load() }
 
 // since is when the agent entered the state it waits in.
 func (a *agent) since() time.Time { return a.status.Load().Since }
