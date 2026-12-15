@@ -20,11 +20,13 @@ type TimerName string
 // TimerRedeliver is the held-delivery retry.
 const TimerRedeliver TimerName = "redeliver"
 
-// StartTimer asks for RedeliverDue{Gen} after After.
+// StartTimer asks for RedeliverDue{Gen} at At. It is a time, not a wait,
+// so a clock that moves before the owner arms the timer moves it too: a
+// timer armed after its time is due at once.
 type StartTimer struct {
-	Name  TimerName
-	After time.Duration
-	Gen   int
+	Name TimerName
+	At   time.Time
+	Gen  int
 }
 
 // StopTimer asks for the named timer to be stopped.

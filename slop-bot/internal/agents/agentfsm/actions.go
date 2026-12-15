@@ -503,7 +503,8 @@ var (
 		if c.armed(GenRedeliver) {
 			return
 		}
-		o.Emit(StartTimer{Name: TimerRedeliver, After: c.Policy.HeldRetry, Gen: c.Gens.Arm(GenRedeliver)})
+		// From when the delivery saw it held, not from now.
+		o.Emit(StartTimer{Name: TimerRedeliver, At: ev.At.Add(c.Policy.HeldRetry), Gen: c.Gens.Arm(GenRedeliver)})
 	})
 	unsubmitted = doOn("tell the user it didn't take a message", func(c *agentCtx, ev DeliveryUnsubmitted, o out) {
 		// Stalled until someone looks: no turn spends a carried slot.

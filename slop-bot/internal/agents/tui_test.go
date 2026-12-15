@@ -103,7 +103,7 @@ func TestAMessageHeldForAPersonInTheSessionIsTriedAgain(t *testing.T) {
 	assert.Equal(t, state.StatusQueued, f.messageStatus(agent.Agent, "merge it"), "nothing was typed")
 
 	// Nothing says when the person leaves: the delivery is tried again on
-	// the clock, armed before Tell returned.
+	// the clock, a HeldRetry after the hold, whenever the retry is armed.
 	f.clock.Advance(agents.HeldRetry)
 	assert.Contains(t, f.user(s).Text, "merge it")
 }

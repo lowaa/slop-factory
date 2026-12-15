@@ -243,7 +243,7 @@ func TestAHeldHandBackDeliveryKeepsItsCarriedSlot(t *testing.T) {
 	f.await(agents.EventState, withReason(state.StateIdle, "a person is in its session"))
 
 	assert.Equal(t, 1, f.mgr.PoolUsage()[0].Active, "it holds the slot it was handed back with")
-	// The retry was armed before HandBack returned.
+	// The retry is due a HeldRetry after the hold, whenever it is armed.
 	resumed := f.session()
 	f.clock.Advance(agents.HeldRetry)
 	assert.Contains(t, f.user(resumed).Text, "A person worked with you directly")

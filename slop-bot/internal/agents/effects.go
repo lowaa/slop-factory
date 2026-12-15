@@ -132,16 +132,10 @@ func (a *agent) runBooks(ctx context.Context, f agentfsm.Effect, w *agentWork) b
 	return true
 }
 
-// startTimer arms the held-delivery retry, on the wait its delivery armed
-// as it saw the delivery held, or a new one.
+// startTimer arms the held-delivery retry for the time the machine set it
+// to, however late the actor gets to it.
 func (a *agent) startTimer(w *agentWork, e agentfsm.StartTimer) {
-	a.sessMu.Lock()
-	due := a.heldRetry
-	a.heldRetry = nil
-	a.sessMu.Unlock()
-	if due == nil {
-		due = a.m.opts.Clock.After(e.After)
-	}
+	due := a.timerDue(e)
 	w.Go(func(ctx context.Context) (agentfsm.Event, bool) {
 		select {
 		case <-due:
@@ -150,6 +144,12 @@ func (a *agent) startTimer(w *agentWork, e agentfsm.StartTimer) {
 			return nil, false
 		}
 	})
+}
+
+// timerDue fires at e's time on the injected clock: at once, if the clock
+// is past it already.
+func (a *agent) timerDue(e agentfsm.StartTimer) <-chan time.Time {
+	return a.m.opts.Clock.After(e.At.Sub(a.m.opts.Clock.Now()))
 }
 
 // settleFacts reads what a turn's end settles on, trying again, with a
@@ -247,11 +247,6 @@ func (a *agent) delivered(s *session, out *delivery) {
 		return
 	case deliveryHeld:
 		a.m.opts.Logger.Info("agents: holding messages: a person is in the session", "agent", a.id, "err", out.err)
-		if !out.unsubmitted {
-			a.sessMu.Lock()
-			a.heldRetry = a.m.opts.Clock.After(heldRetry)
-			a.sessMu.Unlock()
-		}
 		a.post(agentfsm.DeliveryHeld{Conv: cv, Unsubmitted: out.unsubmitted})
 		return
 	case deliveryUnsubmitted:

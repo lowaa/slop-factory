@@ -66,13 +66,6 @@ type agent struct {
 	inPump     pumpProgress
 	catchingUp func()
 
-	// heldRetry is the retry of a delivery a person held, armed on the
-	// clock as the delivery saw it held, for the machine's StartTimer to
-	// wait on: armed only once the machine has moved, a test (or a person)
-	// moving the clock in between would pass a timer not yet there.
-	// Guarded by sessMu: a new agent's kick-off is delivered off the actor.
-	heldRetry <-chan time.Time
-
 	// The rest is the actor goroutine's alone.
 	// end gathers what the step that ends the agent asks of its end: the
 	// worktrees cleaned up, then the records that say so (ending).

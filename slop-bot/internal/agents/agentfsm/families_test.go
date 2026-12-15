@@ -807,8 +807,9 @@ func TestDeliveries(t *testing.T) {
 func TestAHeldDeliveryIsRetried(t *testing.T) {
 	t.Parallel()
 	r := restored(t, withConv(newCtx()), Idle)
-	timer := effectsOf[StartTimer](r.fire(DeliveryHeld{Conv: r.conv()}))[0]
-	assert.Equal(t, StartTimer{Name: TimerRedeliver, After: testPolicy.HeldRetry, Gen: r.gen(GenRedeliver)}, timer)
+	held := DeliveryHeld{Conv: r.conv()}
+	timer := effectsOf[StartTimer](r.fire(held))[0]
+	assert.Equal(t, StartTimer{Name: TimerRedeliver, At: held.At.Add(testPolicy.HeldRetry), Gen: r.gen(GenRedeliver)}, timer)
 	assert.Empty(t, effectsOf[StartTimer](r.fire(DeliveryHeld{Conv: r.conv()})), "once at a time")
 	assert.Empty(t, r.fire(RedeliverDue{When: now(), Gen: timer.Gen - 1}), "stale")
 	assert.Contains(t, r.fire(RedeliverDue{When: now(), Gen: timer.Gen}), Effect(Deliver{}))
