@@ -12,6 +12,7 @@ import (
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentfsm"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
 // A decision about a running agent goes by what its machine published,
@@ -40,4 +41,19 @@ func TestAMergeGoAheadGoesByTheMachineNotTheRecord(t *testing.T) {
 	_, err = m.opts.State.Agents.SetState(ctx, &state.Transition{Agent: a.id, To: state.StateWaitingMerge})
 	require.NoError(t, err)
 	assert.False(t, m.IsMergeGoAhead(ctx, string(a.id), "merge"), "the machine has moved on, the record lags")
+}
+
+// A go-ahead whose ticket can't be read isn't given: whether the ticket
+// has ended is what decides it.
+func TestAMergeGoAheadWhoseTicketCantBeReadIsRefused(t *testing.T) {
+	t.Parallel()
+	a, _ := failingAgent(t)
+	a.m.opts.Tickets = &downTickets{up: make(chan struct{})}
+	ctx := context.Background()
+
+	err := a.m.AuthoriseMerge(ctx, ident.UserPrincipal(), string(a.id))
+	require.ErrorContains(t, err, "ticketing is down")
+	granted, err := a.m.opts.State.MergeGrants.Granted(ctx, a.ticket)
+	require.NoError(t, err)
+	assert.False(t, granted)
 }

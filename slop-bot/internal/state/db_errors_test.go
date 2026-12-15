@@ -46,6 +46,34 @@ func TestDatabaseFailuresAreWrappedWithTheirOperation(t *testing.T) {
 			call:    func(ctx context.Context, f *fixture) error { return f.MergeGrants.Revoke(ctx, "7") },
 			wantMsg: "state: revoking ticket 7's merge grant",
 		},
+		{
+			name:    "reading a merge grant",
+			call:    func(ctx context.Context, f *fixture) error { _, err := f.MergeGrants.Granted(ctx, "7"); return err },
+			wantMsg: "state: reading ticket 7's merge grant",
+		},
+		{
+			name: "checking a ticket for a released agent",
+			call: func(ctx context.Context, f *fixture) error {
+				_, err := f.Agents.ReleasedForTicket(ctx, "7")
+				return err
+			},
+			wantMsg: "state: checking ticket 7 for a released agent",
+		},
+		{
+			name:    "reading an agent's history",
+			call:    func(ctx context.Context, f *fixture) error { _, err := f.Agents.History(ctx, "a1"); return err },
+			wantMsg: "state: reading history of agent a1",
+		},
+		{
+			name:    "reading the latest event",
+			call:    func(ctx context.Context, f *fixture) error { _, err := f.Events.Latest(ctx); return err },
+			wantMsg: "state: reading the latest event",
+		},
+		{
+			name:    "setting a cursor",
+			call:    func(ctx context.Context, f *fixture) error { return f.Cursors.Set(ctx, "local", "1") },
+			wantMsg: "state: setting cursor of local",
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

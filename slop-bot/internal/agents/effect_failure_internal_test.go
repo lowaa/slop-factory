@@ -20,6 +20,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentfsm"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentstore"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
+	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex"
 	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex/sqlitextest"
@@ -307,4 +308,47 @@ func (a *agent) record(t *testing.T) *state.Agent {
 	rec, err := a.m.opts.State.Agents.Get(context.Background(), a.id)
 	require.NoError(t, err)
 	return rec
+}
+
+// A hand-over that can't take the attach's lease, or can't issue the token
+// its TUI is to use, fails back to the machine rather than handing over
+// half done.
+func TestAHandOverThatCantBeMadeFails(t *testing.T) {
+	t.Parallel()
+	cases := map[string]struct {
+		breakIt func(t *testing.T, a *agent, db *sqlitex.DB)
+		wantErr string
+	}{
+		"its lease": {
+			breakIt: func(t *testing.T, _ *agent, db *sqlitex.DB) {
+				require.NoError(t, sqlitextest.Exec(t, db, "CREATE TRIGGER inject_failure BEFORE UPDATE OF lease_holder ON agents BEGIN SELECT RAISE(ABORT, 'injected failure'); END"))
+			},
+			wantErr: "couldn't take its lease",
+		},
+		"its token": {
+			breakIt: func(_ *testing.T, a *agent, _ *sqlitex.DB) { a.m.handOver.credentials = failingCredentials{} },
+			wantErr: errNoTokens.Error(),
+		},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			a, db := failingAgent(t)
+			a.m.opts.Config.Agents.AttachLease = config.Duration(time.Minute)
+			c.breakIt(t, a, db)
+
+			ev := a.handOver(context.Background(), agentfsm.HandOver{Gen: 3, Holder: "cli", Rotate: true})
+			failed, ok := ev.(agentfsm.HandOverFailed)
+			require.True(t, ok, "got %T", ev)
+			assert.Equal(t, 3, failed.Gen)
+			assert.Contains(t, failed.Err, c.wantErr)
+		})
+	}
+}
+
+// A requeue with no conversation has nothing it took to give back.
+func TestARequeueWithoutAConversationOwesNothing(t *testing.T) {
+	t.Parallel()
+	a, _ := failingAgent(t)
+	assert.Empty(t, a.owedBy(agentfsm.Requeue{}))
 }
