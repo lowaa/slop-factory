@@ -273,6 +273,9 @@ var (
 	// nothingOwed is an ended agent: no recovery is owed to it.
 	nothingOwed = do("owe nothing", func(c *agentCtx, _ Event, _ out) { c.Recovering = false })
 
+	// runEnd is the agent's end, asked for once: Ended is never left.
+	runEnd = emit("run the end", RunEnd{})
+
 	// dropRecovery is a recovery's Resume or GiveUp the agent can't take
 	// now: the recovery is spent, and what refused it owes the next one.
 	dropRecovery = do("drop the recovery", func(c *agentCtx, _ Event, _ out) { c.Recovering = false })

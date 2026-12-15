@@ -46,7 +46,7 @@ func exploration(t testing.TB, obs fsm.Observer[State, Event]) *fsmtest.Explorat
 		Invariant: invariant,
 		Observer:  obs,
 		OnCommit:  moveHook(mustDefinition(t)),
-		Reach: append(leaves, LifeLive, Attaching, Finishing, Parking, Parked, Draining, Ending,
+		Reach: append(leaves, LifeLive, Attaching, Finishing, Parking, Parked, Draining, EndUnderWay, Over,
 			NoTurn, Turning, Settling),
 	}
 }
@@ -336,7 +336,7 @@ func (o *observer) Microstep(m *fsm.Microstep[State, Event]) {
 	if hb, ok := ev.(HandBack); ok && !hb.Raised && hb.Holder != seedHolder && slices.ContainsFunc(transitions, func(n string) bool { return n != "hand-back refused" }) {
 		fail("a hand-back from %q, not the holder, was taken: %v", hb.Holder, transitions)
 	}
-	stopping := slices.Contains(from.Leaves, Draining) || slices.Contains(from.Leaves, Ending)
+	stopping := slices.Contains(from.Leaves, Draining) || slices.Contains(from.Leaves, EndUnderWay) || slices.Contains(from.Leaves, Over)
 	if _, ok := ev.(Resume); ok && stopping && slices.Contains(transitions, "resuming") {
 		fail("resumed into a stop")
 	}

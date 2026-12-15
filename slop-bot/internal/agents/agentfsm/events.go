@@ -70,6 +70,7 @@ const (
 	KindGiveUp
 	KindFinished
 	KindFinishFailed
+	KindEndWorkDone
 
 	// Raised by the machine itself, for one region to move another.
 
@@ -96,7 +97,7 @@ var kindNames = [...]string{
 	KindHandOverReady: "HandOverReady", KindHandOverFailed: "HandOverFailed",
 	KindWorktreesSynced: "WorktreesSynced", KindResume: "Resume", KindResumed: "Resumed",
 	KindResumeFailed: "ResumeFailed", KindGiveUp: "GiveUp", KindFinished: "Finished",
-	KindFinishFailed: "FinishFailed", KindSettle: "Settle", KindFinishBegun: "FinishBegun", KindSpawned: "Spawned",
+	KindFinishFailed: "FinishFailed", KindEndWorkDone: "EndWorkDone", KindSettle: "Settle", KindFinishBegun: "FinishBegun", KindSpawned: "Spawned",
 }
 
 func (k Kind) String() string {
@@ -315,6 +316,10 @@ type End struct {
 	Reason string
 }
 
+// EndWorkDone is the owner's end work (RunEnd) done: the agent's
+// worktrees cleaned up and its records written.
+type EndWorkDone struct{ When }
+
 // The reasons an End gives.
 const (
 	EndFinished   = "the ticket is done"
@@ -483,6 +488,7 @@ func (SlotServed) Kind() Kind          { return KindSlotServed }
 func (ParkChosen) Kind() Kind          { return KindParkChosen }
 func (DrainBegun) Kind() Kind          { return KindDrainBegun }
 func (End) Kind() Kind                 { return KindEnd }
+func (EndWorkDone) Kind() Kind         { return KindEndWorkDone }
 func (SettleFacts) Kind() Kind         { return KindSettleFacts }
 func (Delivered) Kind() Kind           { return KindDelivered }
 func (DeliveryWaiting) Kind() Kind     { return KindDeliveryWaiting }

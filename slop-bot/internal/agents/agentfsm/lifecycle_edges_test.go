@@ -1,6 +1,7 @@
 package agentfsm
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -206,7 +207,7 @@ func TestAResumeLandingDuringAnEndIsStopped(t *testing.T) {
 	t.Parallel()
 	c := withConv(newCtx())
 	c.Resuming = true
-	r := restored(t, c, Crashed, Ending)
+	r := restored(t, c, Crashed, EndUnderWay)
 	effects := r.fire(Resumed{When: now(), Gen: r.gen(GenConv)})
 	assert.False(t, r.m.Context().Resuming)
 	assert.Contains(t, effects, Effect(StopConv{Force: true}))
@@ -276,7 +277,38 @@ func TestAStartWhoseDeliveryFailedLeavesTheRetryToTheOwner(t *testing.T) {
 // nobody will hand back: the machine lets it go.
 func TestAHandOverAfterTheEndLetsItsLeaseGo(t *testing.T) {
 	t.Parallel()
-	r := restored(t, withConv(newCtx()), Idle, Ending)
+	r := restored(t, withConv(newCtx()), Idle, EndUnderWay)
 	effects := r.fire(HandOverReady{When: now(), Gen: 7, Holder: "cli"})
 	assert.Equal(t, []ReleaseLease{{Holder: "cli"}}, effectsOf[ReleaseLease](effects))
+}
+
+// An agent's end asks its owner for the end's work once, after what the
+// ending step emitted (the cleanup and the end's records), and only the
+// work done makes it over.
+func TestAnEndAsksForItsWorkOnceAndIsOverWhenItIsDone(t *testing.T) {
+	t.Parallel()
+	r := restored(t, newCtx(), Idle)
+	require.Empty(t, effectsOf[RunEnd](r.fire(EndWorkDone{When: now()})), "nothing to do before the end")
+	assert.False(t, r.m.Is(Over), "a live agent isn't over")
+
+	effects := r.fire(End{When: now(), Reason: EndMarkedDone})
+	require.Equal(t, Done, r.leaf())
+	run := slices.Index(effects, Effect(RunEnd{}))
+	require.GreaterOrEqual(t, run, 0)
+	for i, f := range effects {
+		switch f.(type) {
+		case Cleanup, Record:
+			assert.Less(t, i, run, "%T before the end's work is asked for", f)
+		}
+	}
+	assert.Len(t, effectsOf[RunEnd](effects), 1)
+	assert.False(t, StatusOf(r.m, r.m.Context()).Over, "its work under way")
+
+	assert.Empty(t, effectsOf[RunEnd](r.fire(End{When: now(), Reason: EndCancelled})), "asked once")
+	r.fire(EndWorkDone{When: now()})
+	st := StatusOf(r.m, r.m.Context())
+	assert.True(t, st.Over)
+	assert.True(t, st.Ended)
+	assert.True(t, st.Ending, "still an end")
+	assert.Empty(t, r.fire(End{When: now(), Reason: EndCancelled}), "over is final")
 }

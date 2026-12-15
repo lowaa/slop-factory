@@ -34,6 +34,7 @@ Agent (parallel)
     on FinishFailed (ignore)
     on Settle (ignore)
     on End (ignore)
+    on EndWorkDone (ignore)
     Live (composite) initial Starting
       turn started: on TurnStarted -> BusyChoice [current conversation]
       on TurnStarted (ignore) [else]
@@ -148,6 +149,8 @@ Agent (parallel)
   Lifecycle (composite) initial Overridable
     attach refused: on Attach (internal) [attach refused] do refuse
     ending: on End -> Ending do stop for good
+    over: on EndWorkDone -> Over [ended]
+    on EndWorkDone (ignore) [else]
     on AttachAbandoned (ignore)
     on ParkChosen (ignore)
     on ParkRefused (ignore)
@@ -202,9 +205,12 @@ Agent (parallel)
       attach failed: on HandOverFailed (internal) [hand-over current] do answer the attach
       queued for the next start: on Tell (internal) [no turn] do queue for a slot
       on Tell (ignore) [else]
-    Ending (leaf)
+    Ending (composite) initial EndUnderWay
       on End (ignore)
       a hand-over after the end: on HandOverReady (internal) do let its lease go
+      EndUnderWay (leaf)
+      Over (leaf)
+        on EndWorkDone (ignore)
   Turn (composite) initial NoTurn
     on Tell (ignore)
     on TurnStarted (ignore)
@@ -270,6 +276,7 @@ Agent (parallel)
       on FinishFailed (ignore)
       on Settle (ignore)
       on FinishBegun (ignore)
+      on EndWorkDone (ignore)
       on TurnStarted (ignore) [else]
       on SettleFacts (ignore) [else]
       on HarnessExited (ignore) [else]

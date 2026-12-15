@@ -82,6 +82,9 @@ var effectClasses = map[string]effectClass{
 	"Interrupt":       ownEvent,
 	"LoadSettleFacts": ownEvent, "Deliver": ownEvent, "Steer": ownEvent, "StopConv": ownEvent, "Shutdown": ownEvent,
 	"SyncWorktrees": ownEvent, "HandOver": ownEvent, "ResumeConv": ownEvent, "Finish": ownEvent,
+	// The end's work comes back as EndWorkDone; its records that fail are
+	// handed to the outbox, which the actor waits on before it stops.
+	"RunEnd": ownEvent,
 	"Notify": owedWrite, "TellUser": owedWrite, "Record": owedWrite, "Requeue": owedWrite,
 	"RevokeMerge": owedWrite, "ReleaseLease": owedWrite, "Nudge": owedWrite,
 }

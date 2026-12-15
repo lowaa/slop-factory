@@ -52,6 +52,10 @@ const (
 	Parked
 	Draining
 	Ending
+	// EndUnderWay is an end whose work (the worktrees, the records) the
+	// owner hasn't finished; Over is that work done.
+	EndUnderWay
+	Over
 
 	Turn
 	NoTurn
@@ -68,7 +72,7 @@ var stateNames = [...]string{
 	Attached: "Attached", Dead: "Dead", Exited: "Exited", Crashed: "Crashed", Ended: "Ended",
 	Released: "Released", Done: "Done", Lifecycle: "Lifecycle",
 	Overridable: "Overridable", LifeLive: "LifeLive", Attaching: "Attaching", Finishing: "Finishing",
-	Parking: "Parking", Parked: "Parked", Draining: "Draining", Ending: "Ending", Turn: "Turn",
+	Parking: "Parking", Parked: "Parked", Draining: "Draining", Ending: "Ending", EndUnderWay: "EndUnderWay", Over: "Over", Turn: "Turn",
 	NoTurn: "NoTurn", Turning: "Turning", Settling: "Settling",
 }
 

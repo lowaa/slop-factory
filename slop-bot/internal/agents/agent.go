@@ -70,9 +70,6 @@ type agent struct {
 	// end gathers what the step that ends the agent asks of its end: the
 	// worktrees cleaned up, then the records that say so (ending).
 	end *ending
-	// over is the end's work done: the actor stops once its record is
-	// written too.
-	over bool
 	// pumping is the generation of the conversation being pumped.
 	pumping int
 	// afterPublish is what the event's effects asked to run once its status is
@@ -84,10 +81,8 @@ type agent struct {
 	// outbox holds the effects' writes that failed, tried again until each
 	// lands.
 	outbox outbox
-	// endStarted is the agent's end under way (ending); endDone is closed
-	// once its work is done.
-	endStarted bool
-	endDone    chan struct{}
+	// endDone is closed once the end's work is done (ending).
+	endDone chan struct{}
 	// worktreeMu serialises the agent's worktree syncs.
 	worktreeMu sync.Mutex
 	flushOnce  sync.Once
@@ -307,7 +302,6 @@ func (a *agent) afterEvent(ctx context.Context, h *agentHandled) {
 	a.publish(&st)
 	a.runPostStep(ctx, h.Work)
 	if st.Ended {
-		a.ending(h.Work)
 		a.maybeStop()
 	}
 }
@@ -473,7 +467,7 @@ func (a *agent) flush(ctx context.Context) {
 // EventsClosed among them).
 func (a *agent) maybeStop() {
 	s := a.session()
-	if a.over && !a.store.Dirty() && !a.owes() && !a.status.Load().Resuming && (s == nil || s.hasExited()) {
+	if a.status.Load().Over && !a.store.Dirty() && !a.owes() && !a.status.Load().Resuming && (s == nil || s.hasExited()) {
 		a.actor.Stop()
 	}
 }

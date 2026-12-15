@@ -64,7 +64,7 @@ func states() []stateSpec {
 		{ID: Dead, Parent: Activity, Type: fsm.Composite, Initial: Exited},
 		activityLeaf(Exited, Dead),
 		activityLeaf(Crashed, Dead),
-		{ID: Ended, Parent: Activity, Type: fsm.Composite, Initial: Released, Entry: []action{nothingOwed}},
+		{ID: Ended, Parent: Activity, Type: fsm.Composite, Initial: Released, Entry: []action{nothingOwed, runEnd}},
 		activityLeaf(Released, Ended),
 		activityLeaf(Done, Ended),
 
@@ -76,7 +76,9 @@ func states() []stateSpec {
 		{ID: Parking, Parent: Overridable},
 		{ID: Parked, Parent: Overridable},
 		{ID: Draining, Parent: Lifecycle},
-		{ID: Ending, Parent: Lifecycle},
+		{ID: Ending, Parent: Lifecycle, Type: fsm.Composite, Initial: EndUnderWay},
+		{ID: EndUnderWay, Parent: Ending},
+		{ID: Over, Parent: Ending},
 
 		{ID: Turn, Parent: Agent, Type: fsm.Composite, Initial: NoTurn},
 		{ID: NoTurn, Parent: Turn, Entry: []action{kick}},
@@ -301,7 +303,7 @@ func activityIgnores() []transition {
 		KindHarnessExited, KindEventsClosed, KindStallDue, KindRedeliverDue, KindDeclare, KindBlockersChanged, KindBlockersTold,
 		KindReposAdded, KindWorktreesSynced, KindDeliveryWaiting, KindDeliveryHeld, KindDeliveryUnsubmitted,
 		KindDeliveryFailed, KindHandOverReady, KindHandOverFailed, KindResume, KindResumed, KindGiveUp, KindFinished, KindFinishFailed,
-		KindSettle, KindEnd,
+		KindSettle, KindEnd, KindEndWorkDone,
 	)
 }
 
@@ -369,6 +371,11 @@ func lifecycleMoves() []transition {
 		{Name: "draining", From: Overridable, On: KindDrainBegun, To: Draining, Do: acts(draining)},
 		{Name: "ending", From: Lifecycle, On: KindEnd, To: Ending, Do: acts(ending)},
 		{From: Ending, On: KindEnd, Type: fsm.Ignore},
+		// The owner's end work is done only once the agent has ended, so
+		// this is the agent's last move.
+		{From: Over, On: KindEndWorkDone, Type: fsm.Ignore},
+		{Name: "over", From: Lifecycle, On: KindEndWorkDone, When: hasEnded, To: Over},
+		{From: Lifecycle, On: KindEndWorkDone, Else: true, Type: fsm.Ignore},
 		{Name: "a hand-over after the end", From: Ending, On: KindHandOverReady, Type: fsm.Internal, Do: acts(staleHandOver)},
 	}
 }
@@ -435,7 +442,7 @@ func settlingIgnores() []transition {
 		KindBlockersChanged, KindBlockersTold, KindReposAdded, KindWake, KindSlotServed, KindParkChosen, KindDrainBegun, KindEnd,
 		KindDelivered, KindDeliveryWaiting, KindDeliveryHeld, KindDeliveryUnsubmitted, KindDeliveryFailed, KindParkRefused,
 		KindHandOverReady, KindHandOverFailed, KindWorktreesSynced, KindResume, KindResumed, KindResumeFailed,
-		KindGiveUp, KindFinished, KindFinishFailed, KindSettle, KindFinishBegun,
+		KindGiveUp, KindFinished, KindFinishFailed, KindSettle, KindFinishBegun, KindEndWorkDone,
 	),
 		transition{From: Settling, On: KindTurnStarted, Else: true, Type: fsm.Ignore},
 		transition{From: Settling, On: KindSettleFacts, Else: true, Type: fsm.Ignore},
