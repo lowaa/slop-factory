@@ -15,6 +15,7 @@ import (
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
+	"github.com/lowaa/slop-factory/slop-bot/internal/textfmt"
 	"github.com/lowaa/slop-factory/slop-bot/internal/transcript"
 )
 
@@ -147,21 +148,31 @@ func (a *app) watchCmd() *cobra.Command {
 	}
 }
 
-// describeLimit is a harness's plan allowance, for `status`.
-func describeLimit(l *api.HarnessLimit) string {
-	name := l.Harness
-	if l.Window != "" {
-		name += " " + l.Window
+// describeLimit is a harness's plan allowance as of now, for `status`. A
+// window that has lapsed since its report shows its figure as the last one
+// seen, not as the window's use now.
+func describeLimit(l *api.HarnessLimit, now time.Time) string {
+	name := l.Name()
+	if l.Lapsed(now) {
+		if l.ResetsAt.IsZero() {
+			return fmt.Sprintf("plan %s: no report since %s (last %.0f%%)\n", name, limitTime(l.ReportedAt), l.UsedPercent)
+		}
+		return fmt.Sprintf("plan %s: reset %s; no report since (last %.0f%%)\n", name, limitTime(l.ResetsAt), l.UsedPercent)
 	}
 	s := fmt.Sprintf("plan %s: %.0f%% used (new agents wait at %.0f%%)", name, l.UsedPercent, l.Threshold)
 	if !l.ResetsAt.IsZero() {
-		s += ", resets " + l.ResetsAt.Local().Format("Jan 2 15:04")
+		s += ", resets " + limitTime(l.ResetsAt)
+	}
+	if !l.ReportedAt.IsZero() {
+		s += ", reported " + textfmt.Duration(now.Sub(l.ReportedAt)) + " ago"
 	}
 	if l.Held {
 		s += ": holding new agents"
 	}
 	return s + "\n"
 }
+
+func limitTime(t time.Time) string { return t.Local().Format("Jan 2 15:04") }
 
 // describe is one watched event as a line for a person, its times in loc.
 func describe(ev *api.Event, loc *time.Location) string {

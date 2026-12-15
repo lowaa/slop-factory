@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/go-server-kit/clock/clocktest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/statusview"
@@ -141,9 +142,29 @@ func TestTheHeaderShowsPoolsAutonomyAndAPlaceholderForLimits(t *testing.T) {
 	assert.Contains(t, out, "plan: claude-code 5h 42% resets in 3h0m, codex 97% HELD")
 }
 
+// The header shows a window that has lapsed since its report, by the
+// model's clock, as history: its reset passed, or its hold with no reset
+// time over.
+func TestTheHeaderShowsALapsedWindowsFigureAsItsLast(t *testing.T) {
+	t.Parallel()
+	st := snapshot()
+	st.Limits = []api.HarnessLimit{
+		{Harness: "claude-code", Window: "seven_day", UsedPercent: 33, ResetsAt: now.Add(-8 * 24 * time.Hour),
+			ReportedAt: now.Add(-9 * 24 * time.Hour), LapsesAt: now.Add(-8 * 24 * time.Hour)},
+		{Harness: "codex", UsedPercent: 97, ReportedAt: now.Add(-2 * time.Hour), LapsesAt: now.Add(-90 * time.Minute)},
+		{Harness: "pi", UsedPercent: 97, ReportedAt: now.Add(-5 * time.Minute), LapsesAt: now.Add(25 * time.Minute), Held: true},
+	}
+	out := newModel(t, 250, 20, st).View().Content
+	assert.Contains(t, out, "plan: claude-code seven_day reset 8d ago (last 33%), codex no report for 2h0m (last 97%), pi 97% HELD")
+}
+
 func TestBeforeTheFirstSnapshot(t *testing.T) {
 	t.Parallel()
-	assert.Contains(t, newModel(t, 80, 10, nil).View().Content, "waiting")
+	m := newModel(t, 80, 10, nil)
+	assert.Contains(t, m.View().Content, "waiting")
+	_, cmd := m.Update(statusview.SnapshotMsg{})
+	assert.Nil(t, cmd, "no plan windows to wait on")
+	assert.Contains(t, m.View().Content, "waiting")
 }
 
 func TestViewGolden(t *testing.T) {
@@ -167,4 +188,46 @@ func TestProgramViewGolden(t *testing.T) {
 	tm.Send(tea.KeyPressMsg{Code: 'q', Text: "q"})
 	final := tm.FinalModel(t, teatest.WithFinalTimeout(10*time.Second))
 	golden.RequireEqual(t, []byte(final.View().Content))
+}
+
+// runCmd runs cmd as the program would, its message on the channel.
+func runCmd(cmd tea.Cmd) <-chan tea.Msg {
+	out := make(chan tea.Msg, 1)
+	go func() { out <- cmd() }()
+	return out
+}
+
+// A TUI left open on an idle harness gets no snapshot when a window lapses,
+// so the model redraws at the lapse itself, by its clock.
+func TestTheHeaderTurnsAWindowLapsedWhenItsTimeComes(t *testing.T) {
+	t.Parallel()
+	clk := clock.NewFake(now)
+	m := statusview.New(&statusview.Options{Clock: clk})
+	m.Update(tea.WindowSizeMsg{Width: 250, Height: 20})
+	st := snapshot()
+	st.Limits = []api.HarnessLimit{{Harness: "claude-code", Window: "seven_day", UsedPercent: 33,
+		ResetsAt: now.Add(time.Hour), ReportedAt: now, LapsesAt: now.Add(time.Hour)}}
+	_, cmd := m.Update(statusview.SnapshotMsg{Status: st})
+	require.NotNil(t, cmd)
+	_, again := m.Update(statusview.SnapshotMsg{Status: st})
+	assert.Nil(t, again, "a timer is already set for that lapse")
+
+	fired := runCmd(cmd)
+	clk.BlockUntil(1)
+	clk.Advance(time.Hour)
+	_, next := m.Update(<-fired)
+	assert.Nil(t, next, "nothing else is left to lapse")
+	assert.Contains(t, m.View().Content, "plan: claude-code seven_day reset 0s ago (last 33%)")
+
+	// A window lapsing sooner than the one waited for gets its own timer.
+	later := snapshot()
+	later.Limits = []api.HarnessLimit{
+		{Harness: "claude-code", Window: "seven_day", LapsesAt: clk.Now().Add(48 * time.Hour)},
+	}
+	_, cmd = m.Update(statusview.SnapshotMsg{Status: later})
+	require.NotNil(t, cmd)
+	sooner := snapshot()
+	sooner.Limits = append(later.Limits, api.HarnessLimit{Harness: "codex", LapsesAt: clk.Now().Add(time.Minute)})
+	_, cmd = m.Update(statusview.SnapshotMsg{Status: sooner})
+	assert.NotNil(t, cmd)
 }

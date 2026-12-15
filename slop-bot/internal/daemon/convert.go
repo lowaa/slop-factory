@@ -124,7 +124,7 @@ func apiEvent(e *state.Event) *api.Event {
 
 func apiLimit(l *agents.HarnessLimit) api.HarnessLimit {
 	return api.HarnessLimit{Harness: l.Harness, Window: l.Window, UsedPercent: l.UsedPercent, ResetsAt: l.ResetsAt,
-		ReportedAt: l.ReportedAt, Threshold: l.Threshold, Held: l.Held}
+		ReportedAt: l.ReportedAt, LapsesAt: l.LapsesAt, Threshold: l.Threshold, Held: l.Held}
 }
 
 func apiPool(u *agents.PoolUsage) api.PoolUsage {

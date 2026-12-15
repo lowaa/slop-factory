@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -169,10 +170,13 @@ func TestStatusShowsThePlanLimits(t *testing.T) {
 	e.await("harness.limit", nil)
 
 	out := e.h.ok(t, "status")
-	assert.Contains(t, out, "plan claude-code five_hour: 97% used (new agents wait at 95%), resets "+resets.Local().Format("Jan 2 15:04")+": holding new agents")
+	// The daemon's clock is real, so the report's age is whatever it is.
+	assert.Regexp(t, regexp.QuoteMeta("plan claude-code five_hour: 97% used (new agents wait at 95%), resets "+
+		resets.Local().Format("Jan 2 15:04")+", reported ")+`\d+s ago: holding new agents`, out)
 	var st api.Status
 	require.NoError(t, json.Unmarshal([]byte(e.h.ok(t, "status", "--json")), &st))
 	require.Len(t, st.Limits, 1)
 	assert.True(t, st.Limits[0].Held)
 	assert.True(t, resets.Equal(st.Limits[0].ResetsAt))
+	assert.True(t, resets.Equal(st.Limits[0].LapsesAt))
 }

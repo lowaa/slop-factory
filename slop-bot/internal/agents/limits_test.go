@@ -72,7 +72,7 @@ func TestAHarnessAtItsLimitHoldsNewAgentsUntilItsWindowResets(t *testing.T) {
 	resets := t0.Add(time.Hour)
 	f.reportLimit(97, resets)
 	assert.Equal(t, []agents.HarnessLimit{{
-		Harness: "claude-code", UsedPercent: 97, ResetsAt: resets, ReportedAt: t0, Threshold: config.DefaultLimitThreshold, Held: true,
+		Harness: "claude-code", UsedPercent: 97, ResetsAt: resets, ReportedAt: t0, LapsesAt: resets, Threshold: config.DefaultLimitThreshold, Held: true,
 	}}, f.mgr.Limits())
 
 	// The reporter is quiet, so its timers are settled.
@@ -124,6 +124,7 @@ func TestAHoldWithNoResetTimeEnds(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "")
 	f.reportLimits(fake.Command{Cmd: fake.CmdLimit, Used: 100})
+	assert.Equal(t, t0.Add(agents.NoResetHold), f.mgr.Limits()[0].LapsesAt, "status calls it stale when the hold ends")
 	timers := f.clock.Waiters()
 	held := f.file("waits", nil)
 	f.await(agents.EventHeld, heldFor(held.ID))

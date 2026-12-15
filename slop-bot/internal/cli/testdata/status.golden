@@ -1,5 +1,6 @@
 pool 1/4, urgent 0/1 | autonomy on, agent-filed 3/50
-plan claude-code five_hour: 97% used (new agents wait at 95%), resets Nov 28 14:00: holding new agents
+plan claude-code five_hour: 97% used (new agents wait at 95%), resets Nov 28 14:00, reported 10m ago: holding new agents
+plan claude-code seven_day: reset Nov 20 21:00; no report since (last 33%)
 TICKET  AGENT      TITLE               STATUS       STATE                                 LAST      HARNESS      MODEL      POOL    BLOCKERS  NOTE
 1       t1-aaaaaa  Fix login           preparing    waiting_user (parked) 2h0m, nudged 1  2h0m      codex        -          normal  3         -
 2       t2-bbbbbb  Add the CSV export  in_progress  working 42m                           40m Bash  claude-code  opus/high  normal  -         writing the exporter
