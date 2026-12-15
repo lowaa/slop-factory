@@ -28,8 +28,9 @@ func (f *fixture) setStatus(id ident.TicketID, to tickets.Status) {
 	require.NoError(f.t, err)
 }
 
-// openAndStarted files an open ticket and waits for its agent's kick-off
-// and for the ticket's move to in_progress, which the agent's start makes.
+// openAndStarted files an open ticket and waits for its agent's kick-off,
+// for the ticket's move to in_progress, which the agent's start makes, and
+// for the machine to have the kick-off's turn under way.
 func (f *fixture) openAndStarted(title string) (*fake.Session, *tickets.Ticket, ident.Principal) {
 	f.t.Helper()
 	started := f.racing.arm(func() {})
@@ -44,6 +45,12 @@ func (f *fixture) openAndStarted(title string) (*fake.Session, *tickets.Ticket, 
 	}
 	require.Equal(f.t, tickets.StatusInProgress, f.ticket(tk.ID).Status)
 	a := f.agentFor(tk.ID)
+	// A message that comes before the machine has the turn waits for the
+	// turn's end, which a test that never ends it would wait for in vain.
+	// The start posts the kick-off's outcome before it settles; the ticket
+	// can be moved on before either.
+	f.mgr.WaitStarts()
+	require.True(f.t, f.mgr.Handled(f.ctx(), a.ID))
 	return s, tk, ident.AgentPrincipal(a.ID, tk.ID)
 }
 
