@@ -507,7 +507,8 @@ func (r *racingTickets) getsOf(id ident.TicketID) int {
 	return r.gets[id]
 }
 
-// failGet makes reading ticket id fail with err, from now on.
+// failGet makes reading ticket id fail with err, from now on, reads
+// already under way included.
 func (r *racingTickets) failGet(id ident.TicketID, err error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -562,10 +563,53 @@ func (r *racingTickets) Get(ctx context.Context, id ident.TicketID) (*tickets.Ti
 		return nil, injected
 	}
 	t, err := r.TicketingSystem.Get(ctx, id)
+	// Looked up again after the read: a read already under way when failGet
+	// ran may have seen what the test changed since, and must fail too, or a
+	// background sync acts on it.
+	if injected := r.injectedGetErr(id); injected != nil {
+		return nil, injected
+	}
 	if do != nil {
 		do()
 	}
 	return t, err
+}
+
+func (r *racingTickets) injectedGetErr(id ident.TicketID) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.getErr[id]
+}
+
+// heldReads is a backend whose reads wait inside it until the test lets them
+// go, so a test can act while one is under way.
+type heldReads struct {
+	tickets.TicketingSystem
+	reading, release chan struct{}
+}
+
+func (h *heldReads) Get(_ context.Context, id ident.TicketID) (*tickets.Ticket, error) {
+	close(h.reading)
+	<-h.release
+	return &tickets.Ticket{ID: id}, nil
+}
+
+func TestARacingReadUnderWayWhenItsFailureIsInjectedFails(t *testing.T) {
+	t.Parallel()
+	backend := &heldReads{reading: make(chan struct{}), release: make(chan struct{})}
+	r := &racingTickets{TicketingSystem: backend}
+	got := make(chan error, 1)
+	go func() {
+		_, err := r.Get(t.Context(), "t1")
+		got <- err
+	}()
+
+	<-backend.reading
+	injected := errors.New("tickets are gone")
+	r.failGet("t1", injected)
+	close(backend.release)
+
+	assert.ErrorIs(t, <-got, injected, "a read overlapping failGet may have seen what came after it")
 }
 
 // arm makes the next status update run before first, and report on result.
