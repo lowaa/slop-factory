@@ -137,6 +137,8 @@ type Manager struct {
 	recovery *recovery
 	sweep    *sweeper
 	verbs    *agentVerbs
+	// agentStores are the stores every agent's runner reads and writes.
+	agentStores *agentStores
 
 	// slots owns the pool: agents, slot queue, parked agents, starts in
 	// flight, streams and the drain's phase (pool.go).
@@ -221,16 +223,18 @@ func (m *Manager) wire() {
 	var (
 		agents   *state.Agents
 		messages *state.Messages
+		grants   *state.MergeGrants
 	)
 	if st := m.opts.State; st != nil {
 		m.states, m.queue = st.Agents, st.Queue
-		agents, messages = st.Agents, st.Messages
+		agents, messages, grants = st.Agents, st.Messages, st.MergeGrants
 	}
 	m.handOver = m.newHandOver(agents)
 	m.deliver = m.newDeliverer(messages)
 	m.recovery = m.newRecovery(agents)
 	m.sweep = m.newSweeper(agents, messages)
 	m.verbs = m.newAgentVerbs(agents, messages)
+	m.agentStores = &agentStores{records: agents, messages: messages, grants: grants, tickets: m.opts.Tickets}
 }
 
 // Start resumes live agents, each on its own goroutine (a parked one stays

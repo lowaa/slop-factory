@@ -207,7 +207,7 @@ func TestAFlushStopsAtTheFirstWriteThatFails(t *testing.T) {
 	t.Parallel()
 	m := bareManager(t, 1)
 	m.opts.Logger = slog.New(slog.DiscardHandler)
-	a := &agent{m: m, id: "a1"}
+	a := &agent{m: m, stores: m.agentStores, id: "a1"}
 	var after atomic.Bool
 	a.outbox.ops = []*owed{
 		{what: "first", do: func(context.Context) error { return errors.New("down") }},

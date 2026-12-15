@@ -49,6 +49,7 @@ func TestAMergeGoAheadWhoseTicketCantBeReadIsRefused(t *testing.T) {
 	t.Parallel()
 	a, _ := failingAgent(t)
 	a.m.opts.Tickets = &downTickets{up: make(chan struct{})}
+	a.stores.tickets = a.m.opts.Tickets
 	ctx := context.Background()
 
 	err := a.m.AuthoriseMerge(ctx, ident.UserPrincipal(), string(a.id))

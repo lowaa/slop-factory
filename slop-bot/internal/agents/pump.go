@@ -132,7 +132,7 @@ func (a *agent) machineEvent(ctx context.Context, cv agentfsm.Conv, ev *harness.
 // refining reports whether the agent's ticket is still being prepared, so a
 // turn refines it rather than works it.
 func (a *agent) refining(ctx context.Context) bool {
-	t, err := a.m.opts.Tickets.Get(ctx, a.ticket)
+	t, err := a.stores.tickets.Get(ctx, a.ticket)
 	return err == nil && (t.Status == tickets.StatusPreparing || t.Status == tickets.StatusDiscussion)
 }
 
