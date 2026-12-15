@@ -20,7 +20,7 @@ import (
 func TestATicketChangeIsToldOnceWhereverItLands(t *testing.T) {
 	t.Parallel()
 	activity := []State{Starting, Working, Idle, WaitingUser, Stalled, Attached, Exited, Crashed, Released, Done}
-	lifecycle := []State{LifeLive, Attaching, Parking, Parked, Draining, Ending}
+	lifecycle := []State{LifeLive, Attaching, Parking, Parked, Draining, EndUnderWay}
 	convs := map[string]func(c *agentCtx){
 		"no conversation": func(*agentCtx) {},
 		"running":         func(c *agentCtx) { c.Gens.Arm(GenConv) },

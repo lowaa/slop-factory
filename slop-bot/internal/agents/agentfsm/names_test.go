@@ -120,6 +120,7 @@ func TestEveryEventReportsItsOwnKind(t *testing.T) {
 		{ParkChosen{}, KindParkChosen},
 		{DrainBegun{}, KindDrainBegun},
 		{End{}, KindEnd},
+		{EndWorkDone{}, KindEndWorkDone},
 		{SettleFacts{}, KindSettleFacts},
 		{Delivered{}, KindDelivered},
 		{DeliveryWaiting{}, KindDeliveryWaiting},

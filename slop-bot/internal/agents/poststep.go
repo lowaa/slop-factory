@@ -10,11 +10,13 @@ import (
 // step left it in is published (agentfsm.AfterPublish says why each waits
 // for that). The actor gathers it while it runs the step's effects, and
 // afterEvent runs it after the publish, in this order: the deliveries as
-// the machine asked for them, then the recovery, then the scheduler's kick.
+// the machine asked for them, then the recovery, then the scheduler's kick,
+// then the end.
 type postStep struct {
 	deliveries []agentfsm.AfterPublish
 	recover    bool
 	kick       bool
+	end        bool
 }
 
 // add takes an effect the machine asked to run after the publish.
@@ -24,6 +26,8 @@ func (p *postStep) add(f agentfsm.AfterPublish) {
 		p.recover = true
 	case agentfsm.KickScheduler:
 		p.kick = true
+	case agentfsm.RunEnd:
+		p.end = true
 	default:
 		p.deliveries = append(p.deliveries, f)
 	}
@@ -55,5 +59,8 @@ func (a *agent) runPostStep(ctx context.Context, w *agentWork) {
 	}
 	if p.kick {
 		a.m.Kick()
+	}
+	if p.end {
+		a.ending(w)
 	}
 }

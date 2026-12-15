@@ -32,6 +32,10 @@ func quiet(in view) bool {
 	return in.Is(Attaching) || in.Is(Parking) || in.Is(Parked) || in.Is(Draining) || in.Is(Ending)
 }
 
+// hasEnded is an agent whose activity has ended: only then has its owner
+// an end's work to have done.
+var hasEnded = when("ended", func(_ *agentCtx, _ Event, in view) bool { return in.Is(Ended) })
+
 // held is a conversation a person has, or is being given: its messages wait
 // for the hand-back.
 func held(in view) bool { return in.Is(Attached) || in.Is(Attaching) }

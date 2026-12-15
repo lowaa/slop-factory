@@ -20,7 +20,7 @@ import (
 func TestWhichEffectsRunAfterThePublish(t *testing.T) {
 	t.Parallel()
 	after := map[Effect]bool{
-		Deliver{}: true, Steer{}: true, Nudge{}: true, Recover{}: true, KickScheduler{}: true,
+		Deliver{}: true, Steer{}: true, Nudge{}: true, Recover{}: true, KickScheduler{}: true, RunEnd{}: true,
 
 		StartTimer{}: false, StopTimer{}: false, PumpConv{}: false, LoadSettleFacts{}: false,
 		Interrupt{}: false, StopConv{}: false, Shutdown{}: false, Requeue{}: false,

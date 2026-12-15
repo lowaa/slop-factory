@@ -134,8 +134,10 @@ type Status struct {
 	// Attached is the Activity leaf; Held a person having the
 	// conversation, or being given it.
 	Attached, Held bool
-	// Ended is an agent in Released or Done: its machine moves no more.
-	Ended bool
+	// Ended is an agent in Released or Done: its activity moves no more.
+	// Over is its end's work done as well: only its last records are left
+	// to land.
+	Ended, Over bool
 	// Holder is who is attaching or attached.
 	Holder string
 }
@@ -147,7 +149,7 @@ func StatusOf(v fsm.View[State], c *Ctx) Status {
 		Turning: v.Is(Turning), ConvUp: convUp(c), Resuming: c.Resuming,
 		Attaching: v.Is(Attaching), Finishing: v.Is(Finishing), Parking: v.Is(Parking), Parked: v.Is(Parked),
 		Draining: v.Is(Draining), Ending: v.Is(Ending),
-		Attached: v.Is(Attached), Held: heldBy(c, v), Ended: v.Is(Ended), Holder: c.Holder,
+		Attached: v.Is(Attached), Held: heldBy(c, v), Ended: v.Is(Ended), Over: v.Is(Over), Holder: c.Holder,
 	}
 	for _, s := range v.Configuration() {
 		if a, ok := ToAgentState(s); ok {

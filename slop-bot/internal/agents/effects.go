@@ -589,10 +589,6 @@ func (a *agent) writeEnd(ctx context.Context, end []agentfsm.Record) {
 // records, and the ticket of one given up on parked. The agent then leaves
 // the pool, and its actor stops once its last record is written.
 func (a *agent) ending(w *agentWork) {
-	if a.endStarted {
-		return
-	}
-	a.endStarted = true
 	end := a.endWork()
 	a.end = nil
 	m := a.m
@@ -642,11 +638,8 @@ func (a *agent) ending(w *agentWork) {
 		case <-ctx.Done():
 		}
 		close(a.endDone)
-		w.Later(0, func(ctx context.Context, _ fsmView, _ *agentfsm.Ctx, w *agentWork) {
-			a.takeHanded(ctx, w)
-			a.over = true
-			a.maybeStop()
-		})
-		return nil, false
+		// Its step takes up what the end handed the outbox (afterEvent),
+		// and the actor stops once the last of it is written (maybeStop).
+		return agentfsm.EndWorkDone{When: a.now()}, true
 	})
 }

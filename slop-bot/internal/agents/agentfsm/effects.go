@@ -187,6 +187,11 @@ type Record struct {
 	Adopted bool
 }
 
+// RunEnd asks for an ended agent's end work: its worktrees cleaned up
+// (when Cleanup asked), then the records its end emitted. EndWorkDone
+// says it is done.
+type RunEnd struct{}
+
 // KickScheduler asks the scheduler to look again.
 type KickScheduler struct{}
 
@@ -245,7 +250,8 @@ var (
 // AfterPublish is an effect its owner runs only once the status the
 // event's step left the agent in is published, after the step's other
 // effects, in this order: the deliveries (Deliver, Steer, Nudge) as the
-// machine asked for them, then the recovery, then the scheduler's kick.
+// machine asked for them, then the recovery, then the scheduler's kick,
+// then the end (RunEnd).
 //
 // A delivery takes a slot by the published status (a slot a hand-back
 // carries, a park or a drain under way). A delivery's outcome lets go of
@@ -253,7 +259,9 @@ var (
 // goes out, so a redelivery run before the publish would find the claim
 // still held. A recovery asks whether the agent runs again already. A
 // scheduler looking before the publish would decide on the agent as it
-// was, and nothing would have it look again.
+// was, and nothing would have it look again. The end reads whether a
+// resume is under way from the published status, and goes last, after
+// anything else the ending step asked for.
 type AfterPublish interface {
 	Effect
 	afterPublish()
@@ -264,6 +272,7 @@ func (Steer) afterPublish()         {}
 func (Nudge) afterPublish()         {}
 func (Recover) afterPublish()       {}
 func (KickScheduler) afterPublish() {}
+func (RunEnd) afterPublish()        {}
 
 func (StartTimer) effect()      {}
 func (StopTimer) effect()       {}
@@ -287,6 +296,7 @@ func (Notify) effect()          {}
 func (TellUser) effect()        {}
 func (Record) effect()          {}
 func (KickScheduler) effect()   {}
+func (RunEnd) effect()          {}
 func (QueueForSlot) effect()    {}
 func (Dequeue) effect()         {}
 func (Recover) effect()         {}
