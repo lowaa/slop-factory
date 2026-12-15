@@ -25,8 +25,8 @@ func TestEveryWriteQueuesBehindAWriteTransaction(t *testing.T) {
 		"Agents.SetProgressNote": func(ctx context.Context, f *fixture) error {
 			return f.Agents.SetProgressNote(ctx, "a1", "note")
 		},
-		"Agents.AddNudge": func(ctx context.Context, f *fixture) error {
-			_, err := f.Agents.AddNudge(ctx, "a1")
+		"Agents.SetState": func(ctx context.Context, f *fixture) error {
+			_, err := f.Agents.SetState(ctx, &state.Transition{Agent: "a1", To: state.StateStarting, Run: &state.Run{Nudges: 1}})
 			return err
 		},
 		"Agents.RenewLease": func(ctx context.Context, f *fixture) error {

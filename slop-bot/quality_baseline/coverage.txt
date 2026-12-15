@@ -53,9 +53,9 @@
 ./internal/service/servicetest 100.0
 ./internal/setup 86.1
 ./internal/shellwords 100.0
-./internal/sqlitex 95.1
+./internal/sqlitex 95.2
 ./internal/sqlitex/sqlitextest 100.0
-./internal/state 94.1
+./internal/state 94.6
 ./internal/statusview 96.7
 ./internal/testexec 100.0
 ./internal/textfmt 100.0

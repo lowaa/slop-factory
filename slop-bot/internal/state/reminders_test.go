@@ -76,20 +76,3 @@ func TestRemindSkipsAClosedAsk(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"?"}, bodies(pending), "nothing queued for a closed ask")
 }
-
-func TestSetParkedRecordsWhenAndClears(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t)
-	ctx := context.Background()
-	f.createAgent(t, "a1", "1")
-	require.NoError(t, f.Agents.SetParked(ctx, "a1", true))
-	a, err := f.Agents.Get(ctx, "a1")
-	require.NoError(t, err)
-	require.NotNil(t, a.ParkedAt)
-	assert.Equal(t, t0, *a.ParkedAt)
-
-	require.NoError(t, f.Agents.SetParked(ctx, "a1", false))
-	a, err = f.Agents.Get(ctx, "a1")
-	require.NoError(t, err)
-	assert.Nil(t, a.ParkedAt)
-}

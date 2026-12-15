@@ -4,6 +4,7 @@ Agent (parallel)
     not resumed: on ResumeFailed -> Released [resume current, not stopping] do give up
     not resumed: stopping: on ResumeFailed (internal) [resume current, stopping] do drop the conversation
     on ResumeFailed (ignore) [else]
+    delivered: on Delivered (internal) do count the delivery
     on Ready (ignore)
     on TurnStarted (ignore)
     on Progress (ignore)
@@ -17,6 +18,7 @@ Agent (parallel)
     on RedeliverDue (ignore)
     on Declare (ignore)
     on BlockersChanged (ignore)
+    on BlockersTold (ignore)
     on ReposAdded (ignore)
     on WorktreesSynced (ignore)
     on DeliveryWaiting (ignore)
@@ -60,7 +62,8 @@ Agent (parallel)
       on HandOverReady (ignore) [else]
       attach abandoned: on HandOverFailed -> Attached [hand-over current, not stopping] do hand back
       on HandOverFailed (ignore) [else]
-      resuming: on Resume (internal) [no conversation, nothing under way] do resume the conversation
+      died too often: on Resume (internal) [resumable, died too often] do give up
+      resuming: on Resume (internal) [resumable, within its recoveries] do resume the conversation
       resume dropped: on Resume (internal) [else] do drop the recovery
       resumed while stopping: on Resumed (internal) [resume current, stopping] do let go
       resumed: on Resumed (internal) [resume current, not stopping] do resumed
@@ -79,6 +82,7 @@ Agent (parallel)
       redelivery moot: on RedeliverDue (internal) [redelivery moot] do drop the redelivery
       declared: on Declare (internal) do declare
       blockers changed: on BlockersChanged (internal) do tell the agent
+      blockers told: on BlockersTold (internal) do record it told
       repos added: on ReposAdded (internal) [conversation running, no sync under way] do make worktrees
       repos added during a sync: on ReposAdded (internal) [conversation running, a sync under way] do sync again after
       worktrees made: on WorktreesSynced (internal) [repos current] do tell the agent
@@ -118,7 +122,8 @@ Agent (parallel)
         not resumed: stopping: on ResumeFailed (internal) [resume current, stopping] do answer the hand-back
         on ResumeFailed (ignore) [else]
     Dead (composite) initial Exited
-      resuming: on Resume (internal) [no conversation, nothing under way] do resume the conversation
+      died too often: on Resume (internal) [resumable, died too often] do give up
+      resuming: on Resume (internal) [resumable, within its recoveries] do resume the conversation
       resume dropped: on Resume (internal) [else] do drop the recovery
       resumed: on Resumed -> Idle [resume current, not stopping] do resumed
       resumed while stopping: on Resumed (internal) [resume current, stopping] do let go
@@ -126,6 +131,7 @@ Agent (parallel)
       given up: on GiveUp -> Released [no conversation, not held] do give up
       give-up dropped: on GiveUp (internal) [else] do drop the recovery
       blockers changed: on BlockersChanged (internal) do queue the notice
+      blockers told: on BlockersTold (internal) do record it told
       ended: on End -> Done [no conversation running] do clean up
       on End (ignore) [else]
       ended: on HarnessExited -> Done [ending] do clean up
@@ -184,7 +190,7 @@ Agent (parallel)
         wake: on ReposAdded (internal) do queue for a slot
         unparking: on SlotServed (internal) [parked, live, no conversation] do resume the conversation
         on SlotServed (ignore) [else]
-        unparked: on Resumed -> LifeLive [resume current]
+        unparked: on Resumed -> LifeLive [resume current] do unparked
         not unparked: on ResumeFailed -> Ending [resume current, not stopping]
         on ResumeFailed (ignore) [else]
         given up: on GiveUp -> Ending
@@ -240,6 +246,7 @@ Agent (parallel)
       on AttachAbandoned (ignore)
       on HandBack (ignore)
       on BlockersChanged (ignore)
+      on BlockersTold (ignore)
       on ReposAdded (ignore)
       on Wake (ignore)
       on SlotServed (ignore)

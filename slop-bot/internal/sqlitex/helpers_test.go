@@ -97,6 +97,8 @@ func TestTimeCodecs(t *testing.T) {
 	assert.Nil(t, sqlitex.Millis.DecodePtr(nil))
 	n := at.UnixMilli()
 	assert.Equal(t, sqlitex.Millis.Round(at), *sqlitex.Millis.DecodePtr(&n))
+	assert.Nil(t, sqlitex.Millis.EncodePtr(nil))
+	assert.Equal(t, &n, sqlitex.Millis.EncodePtr(&at))
 }
 
 func nameFor(i, n int) string { return fmt.Sprintf("w%d-%d", i, n) }

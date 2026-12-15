@@ -192,8 +192,11 @@ func (m *Manager) newAgent(args *agentArgs) (*agent, error) {
 	}
 	c := &agentfsm.Ctx{
 		ID: args.id, Ticket: args.ticket, Caps: args.caps, Since: since,
-		Policy: agentfsm.Policy{Nudges: m.opts.Config.Agents.Nudges, HeldRetry: heldRetry, ParkGrace: parkGrace},
+		Policy: agentfsm.Policy{
+			Nudges: m.opts.Config.Agents.Nudges, Recoveries: recoveryLimit, HeldRetry: heldRetry, ParkGrace: parkGrace,
+		},
 	}
+	args.recorded.Restore(c)
 	if args.with != nil {
 		args.with(c)
 	}

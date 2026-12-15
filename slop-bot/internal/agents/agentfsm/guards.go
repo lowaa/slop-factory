@@ -165,6 +165,13 @@ var (
 		return !convUp(c) && !heldBy(c, in) && !in.Is(Draining) && !in.Is(Ending) &&
 			!in.Is(Parking) && !in.Is(Parked) && !in.Is(Finishing)
 	})
+	// A recovery past the limit gives the agent up rather than resume it.
+	recoveredOut = guardOn("resumable, died too often", func(c *agentCtx, ev Resume, in view) bool {
+		return resumable.Fn(c, ev, in) && diedTooOften(c, ev)
+	})
+	resumes = guardOn("resumable, within its recoveries", func(c *agentCtx, ev Resume, in view) bool {
+		return resumable.Fn(c, ev, in) && !diedTooOften(c, ev)
+	})
 	// A parked agent ended or given up meanwhile is not resumed.
 	unparkable = when("parked, live, no conversation", func(c *agentCtx, _ Event, in view) bool {
 		return in.Is(Live) && !convUp(c) && !in.Is(Draining) && !in.Is(Ending)
@@ -444,10 +451,16 @@ func classifySettle(c *agentCtx, ev Settle, in view) settleBranch {
 		return settleFailed
 	case ev.Blockers:
 		return settleBlocked
-	case ev.Nudges+1 > c.Policy.Nudges:
+	case c.Nudges+1 > c.Policy.Nudges:
 		return settleNudgedOut
 	}
 	return settleNudge
+}
+
+// diedTooOften is a recovery that would be one more in a row than the
+// policy allows.
+func diedTooOften(c *agentCtx, ev Resume) bool {
+	return ev.Recovery && c.Recoveries+1 > c.Policy.Recoveries
 }
 
 func settleIs(name string, b settleBranch) guard {

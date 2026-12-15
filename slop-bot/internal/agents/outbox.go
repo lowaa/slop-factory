@@ -20,6 +20,9 @@ type owed struct {
 	// then, if set, is the event the machine is given once a retry has
 	// landed: a notice queued late is delivered by a Tell.
 	then func() agentfsm.Event
+	// landed, if set, is the event the machine is given once the write
+	// lands, at once or on a retry: what it records only once it has.
+	landed func() agentfsm.Event
 	// later is a retry from the start, never tried at once: what failed
 	// a moment ago (a delivery's read) is tried after the backoff, and its
 	// then is always given.
@@ -51,6 +54,7 @@ func (a *agent) oweAll(ctx context.Context, w *agentWork, ops ...*owed) bool {
 	o := &a.outbox
 	for i, op := range ops {
 		if len(o.ops) == 0 && !op.later && a.pay(ctx, op) {
+			a.postLanded(op)
 			continue
 		}
 		o.ops = append(o.ops, ops[i:]...)
@@ -123,6 +127,7 @@ func (a *agent) payOwed(ctx context.Context, w *agentWork) {
 			return
 		}
 		o.ops = o.ops[1:]
+		a.postLanded(op)
 		if op.then != nil {
 			a.post(op.then())
 		}
@@ -162,5 +167,11 @@ func (a *agent) flushOwed(ctx context.Context) {
 			}
 			return
 		}
+	}
+}
+
+func (a *agent) postLanded(op *owed) {
+	if op.landed != nil {
+		a.post(op.landed())
 	}
 }

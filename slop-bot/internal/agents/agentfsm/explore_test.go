@@ -160,8 +160,13 @@ func moveHook(def *Definition) fsm.CommitFunc[State, Event, *agentCtx] {
 		if !ok {
 			return nil
 		}
-		if want := (Persisted{State: persisted[leaf], Decl: c.After.Decl, Summary: c.After.Summary, HoldsSlot: c.After.HoldsSlot}); mv.Persisted != want {
-			return fmt.Errorf("MoveOf persisted %+v, the commit's context says %+v", mv.Persisted, want)
+		a := c.After
+		says := Persisted{
+			State: persisted[leaf], Decl: a.Decl, Summary: a.Summary, HoldsSlot: a.HoldsSlot,
+			Nudges: a.Nudges, Recoveries: a.Recoveries, BlockedTold: a.BlockedTold, ParkedAt: a.ParkedAt,
+		}
+		if mv.Persisted != says {
+			return fmt.Errorf("MoveOf persisted %+v, the commit's context says %+v", mv.Persisted, says)
 		}
 		if mv.Agent != c.After.ID || mv.Ticket != c.After.Ticket {
 			return fmt.Errorf("MoveOf names %v/%v, the commit's agent is %v/%v", mv.Agent, mv.Ticket, c.After.ID, c.After.Ticket)

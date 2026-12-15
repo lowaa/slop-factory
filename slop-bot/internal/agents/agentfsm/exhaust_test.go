@@ -22,7 +22,7 @@ func staticEvents() []Event {
 		Attach{When: w, Call: 1, Holder: seedHolder, Plan: PlanJoin, LeaseTaken: true}, Attach{When: w, Call: 1, Plan: PlanNone},
 		HandBack{When: w, Call: 2, Holder: seedHolder, Why: "detached"}, HandBack{When: w, Call: 2, Holder: seedHolder, SessionGone: true},
 		HandBack{When: w, Call: 2, Holder: seedHolder, Refining: true}, HandBack{When: w, Call: 3, Holder: "someone else"},
-		BlockersChanged{When: w, Any: true},
+		BlockersChanged{When: w, Any: true}, BlockersTold{When: w, Any: true},
 		Wake{When: w}, SlotServed{When: w}, ParkChosen{When: w},
 		DrainBegun{When: w}, End{When: w, Reason: EndMarkedDone}, End{When: w, Forced: true, Reason: EndCancelled},
 		StallDue{When: w},
@@ -81,7 +81,7 @@ func genEvents(c *agentCtx) []Event {
 	}
 	if c.armed(GenSettle) {
 		for _, f := range []SettleFacts{
-			{}, {OpenAsks: true}, {Discussion: true}, {Blockers: true}, {Pending: true}, {Nudges: 9},
+			{}, {OpenAsks: true}, {Discussion: true}, {Blockers: true}, {Pending: true},
 			{Outcome: harness.TurnInterrupted}, {Outcome: harness.TurnFailed, Text: "bad"},
 		} {
 			f.When, f.Gen = w, genOf(c, GenSettle)

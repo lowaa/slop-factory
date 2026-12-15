@@ -71,12 +71,13 @@ func (pk *parker) victim(headAt int, cands []parkCandidate) *agent {
 
 // mustWake reports whether a change to a parked agent's ticket t is one it
 // must be told of, so it is queued to be resumed: repos added since it
-// started, or its blockers going from none to some or back.
-func (pk *parker) mustWake(a *state.Agent, t *tickets.Ticket) bool {
+// started, or its blockers going from none to some or back since it was
+// last told (blockedTold, its machine's).
+func (pk *parker) mustWake(a *state.Agent, blockedTold bool, t *tickets.Ticket) bool {
 	have := map[string]bool{}
 	for _, w := range a.Worktrees {
 		have[w.Repo] = true
 	}
 	newRepo := slices.ContainsFunc(t.Repos, func(repo string) bool { return !have[repo] })
-	return newRepo || (len(t.BlockedBy) > 0) != a.BlockedTold
+	return newRepo || (len(t.BlockedBy) > 0) != blockedTold
 }

@@ -69,7 +69,8 @@ func TestNoAgentIsStartedOnceTheDrainIsFenced(t *testing.T) {
 			require.NoError(t, err)
 			require.NoError(t, m.opts.State.Agents.SetConversation(ctx, id, "conv-1", t.TempDir()))
 			if c.parked {
-				require.NoError(t, m.opts.State.Agents.SetParked(ctx, id, true))
+				_, err := m.opts.State.Agents.SetState(ctx, &state.Transition{Agent: id, To: c.state, Run: &state.Run{ParkedAt: &parkedAt}})
+				require.NoError(t, err)
 			}
 			rec, err := m.opts.State.Agents.Get(ctx, id)
 			require.NoError(t, err)

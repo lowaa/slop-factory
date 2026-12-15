@@ -18,32 +18,24 @@ import (
 	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
-// agentContext is the part of an agent's row a Transition's optional fields
-// write.
-type agentContext struct {
-	Declared, Summary string
-	HoldsSlot         bool
-}
-
-func (f *fixture) context(t *testing.T, id ident.AgentID) agentContext {
+func (f *fixture) context(t *testing.T, id ident.AgentID) state.Run {
 	t.Helper()
 	a, err := f.Agents.Get(context.Background(), id)
 	require.NoError(t, err)
-	return agentContext{Declared: a.Declared, Summary: a.DeclaredSummary, HoldsSlot: a.HoldsSlot}
+	return a.Run
 }
 
-var seeded = agentContext{Declared: "done", Summary: "shipped", HoldsSlot: true}
+var seeded = state.Run{Nudges: 2, Recoveries: 1, BlockedTold: true, Declared: "done", DeclaredSummary: "shipped", HoldsSlot: true}
 
-// newAttached is an agent attached with seeded as its context, one minute
-// after t0.
+// newAttached is an agent attached with seeded as its run, one minute after
+// t0.
 func newAttached(t *testing.T) *fixture {
 	t.Helper()
 	f := newFixture(t)
 	f.createAgent(t, "a1", "1")
 	f.clock.Advance(time.Minute)
 	changed, err := f.Agents.SetState(context.Background(), &state.Transition{
-		Agent: "a1", To: state.StateAttached, Reason: "attached",
-		Declared: ptr(seeded.Declared), DeclaredSummary: ptr(seeded.Summary), HoldsSlot: ptr(seeded.HoldsSlot),
+		Agent: "a1", To: state.StateAttached, Reason: "attached", Run: ptr(seeded),
 	})
 	require.NoError(t, err)
 	require.True(t, changed)
@@ -51,40 +43,20 @@ func newAttached(t *testing.T) *fixture {
 	return f
 }
 
-// A field the transition sets overwrites the stored one, even with its zero
-// value; one it leaves nil keeps the stored one. The move is recorded as any
-// other.
-func TestSetStateWritesTheContextItSetsWithTheMove(t *testing.T) {
+// A run the transition sets is written whole, zero values too; none keeps
+// the stored one. The move is recorded as any other.
+func TestSetStateWritesTheRunItSetsWithTheMove(t *testing.T) {
 	t.Parallel()
+	parked := state.Run{Nudges: 1, ParkedAt: ptr(t0.Add(time.Minute))}
 	tests := []struct {
 		name string
-		set  func(*state.Transition)
-		want agentContext
+		run  *state.Run
+		want state.Run
 	}{
-		{
-			name: "none set, as every existing caller",
-			set:  func(*state.Transition) {},
-			want: seeded,
-		},
-		{
-			name: "one set",
-			set:  func(tr *state.Transition) { tr.DeclaredSummary = ptr("rewritten") },
-			want: agentContext{Declared: "done", Summary: "rewritten", HoldsSlot: true},
-		},
-		{
-			name: "zero values set clear",
-			set: func(tr *state.Transition) {
-				tr.Declared, tr.HoldsSlot = ptr(""), ptr(false)
-			},
-			want: agentContext{Summary: "shipped"},
-		},
-		{
-			name: "all set",
-			set: func(tr *state.Transition) {
-				tr.Declared, tr.DeclaredSummary, tr.HoldsSlot = ptr("ask"), ptr("which?"), ptr(false)
-			},
-			want: agentContext{Declared: "ask", Summary: "which?"},
-		},
+		{name: "none set", want: seeded},
+		{name: "set, written whole", run: &state.Run{Declared: "ask", DeclaredSummary: "which?"}, want: state.Run{Declared: "ask", DeclaredSummary: "which?"}},
+		{name: "zero, cleared", run: &state.Run{}, want: state.Run{}},
+		{name: "parked", run: &parked, want: parked},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -92,10 +64,7 @@ func TestSetStateWritesTheContextItSetsWithTheMove(t *testing.T) {
 			f := newAttached(t)
 			ctx := context.Background()
 			f.clock.Advance(time.Minute)
-			tr := &state.Transition{Agent: "a1", To: state.StateWorking, Reason: "handed back"}
-			tc.set(tr)
-
-			changed, err := f.Agents.SetState(ctx, tr)
+			changed, err := f.Agents.SetState(ctx, &state.Transition{Agent: "a1", To: state.StateWorking, Reason: "handed back", Run: tc.run})
 			require.NoError(t, err)
 			assert.True(t, changed)
 
@@ -116,49 +85,29 @@ func TestSetStateWritesTheContextItSetsWithTheMove(t *testing.T) {
 	}
 }
 
-// An agent already in To has its context written, and nothing else: no
-// history row, no event, and StateSince still says since when. Any one field
-// set alone is written: the commit hook writes on a change to any of them.
-func TestSetStateToTheSameStateWritesOnlyTheContext(t *testing.T) {
+// An agent already in To has its run written, and nothing else: no history
+// row, no event, and StateSince still says since when. The commit hook
+// writes a run whose counts change with no move.
+func TestSetStateToTheSameStateWritesOnlyTheRun(t *testing.T) {
 	t.Parallel()
-	tests := []struct {
-		name string
-		set  func(*state.Transition)
-		want agentContext
-	}{
-		{
-			name: "Declared alone",
-			set:  func(tr *state.Transition) { tr.Declared = ptr("ask") },
-			want: agentContext{Declared: "ask", Summary: "shipped", HoldsSlot: true},
-		},
-		{
-			name: "DeclaredSummary alone",
-			set:  func(tr *state.Transition) { tr.DeclaredSummary = ptr("rewritten") },
-			want: agentContext{Declared: "done", Summary: "rewritten", HoldsSlot: true},
-		},
-		{
-			name: "HoldsSlot alone",
-			set:  func(tr *state.Transition) { tr.HoldsSlot = ptr(false) },
-			want: agentContext{Declared: "done", Summary: "shipped"},
-		},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
+	nudged := seeded
+	nudged.Nudges++
+	parked := seeded
+	parked.ParkedAt = ptr(t0.Add(time.Minute))
+	for name, run := range map[string]state.Run{"a count": nudged, "parked": parked} {
+		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			f := newAttached(t)
 			ctx := context.Background()
 			f.clock.Advance(time.Minute)
-			tr := &state.Transition{
-				Agent: "a1", To: state.StateAttached, Reason: "declared",
+			changed, err := f.Agents.SetState(ctx, &state.Transition{
+				Agent: "a1", To: state.StateAttached, Reason: "declared", Run: &run,
 				Event: &state.NewEvent{Type: "agent.state", Agent: "a1", Ticket: "1", Payload: []byte(`{}`)},
-			}
-			tc.set(tr)
-
-			changed, err := f.Agents.SetState(ctx, tr)
+			})
 			require.NoError(t, err)
 			assert.False(t, changed, "the state didn't change")
 
-			assert.Equal(t, tc.want, f.context(t, "a1"))
+			assert.Equal(t, run, f.context(t, "a1"))
 			got, err := f.Agents.Get(ctx, "a1")
 			require.NoError(t, err)
 			assert.Equal(t, t0.Add(time.Minute), got.StateSince)
@@ -170,6 +119,22 @@ func TestSetStateToTheSameStateWritesOnlyTheContext(t *testing.T) {
 			assert.Empty(t, evs)
 		})
 	}
+}
+
+// An ending unparks the agent, whatever the run it writes says: an ended
+// agent has no process to free.
+func TestAnEndingUnparksWhateverItsRunSays(t *testing.T) {
+	t.Parallel()
+	f := newAttached(t)
+	ctx := context.Background()
+	run := seeded
+	run.ParkedAt = ptr(t0)
+	_, err := f.Agents.SetState(ctx, &state.Transition{Agent: "a1", To: state.StateAttached, Run: &run})
+	require.NoError(t, err)
+	_, err = f.Agents.SetState(ctx, &state.Transition{Agent: "a1", To: state.StateDone, Run: &run})
+	require.NoError(t, err)
+	run.ParkedAt = nil
+	assert.Equal(t, run, f.context(t, "a1"))
 }
 
 // A transition SetState refuses writes none of its context.
@@ -215,7 +180,7 @@ func TestARefusedSetStateWritesNoContext(t *testing.T) {
 			}
 			tr := tc.tr
 			tr.Agent = "a1"
-			tr.Declared, tr.DeclaredSummary, tr.HoldsSlot = ptr("ask"), ptr("refused"), ptr(false)
+			tr.Run = &state.Run{Declared: "ask", DeclaredSummary: "refused"}
 
 			_, err := f.Agents.SetState(context.Background(), &tr)
 			require.ErrorIs(t, err, tc.wantErr)
@@ -262,7 +227,7 @@ func TestAFailedSetStateWritesNeitherStateNorContext(t *testing.T) {
 			trigger: `CREATE TRIGGER no_updates BEFORE UPDATE ON agent_runs
 				BEGIN SELECT RAISE(ABORT, 'updates refused'); END`,
 			to:      state.StateAttached,
-			wantErr: "state: recording the declaration and slot of agent a1",
+			wantErr: "state: recording the run of agent a1",
 		},
 		{
 			name: "moving, its run is refused",
@@ -286,7 +251,7 @@ func TestAFailedSetStateWritesNeitherStateNorContext(t *testing.T) {
 
 			_, err := f.Agents.SetState(ctx, &state.Transition{
 				Agent: "a1", To: tc.to, Event: tc.event,
-				Declared: ptr("ask"), DeclaredSummary: ptr("lost"), HoldsSlot: ptr(false),
+				Run: &state.Run{Declared: "ask", DeclaredSummary: "lost"},
 			})
 			require.ErrorContains(t, err, tc.wantErr)
 
@@ -320,7 +285,7 @@ func TestConcurrentSetStatesWriteEachContextWithItsState(t *testing.T) {
 		to := other[from]
 		reason += " to " + string(to)
 		return &state.Transition{Agent: "a1", From: from, To: to, Reason: reason,
-			Declared: ptr(reason), DeclaredSummary: ptr(string(to)), HoldsSlot: ptr(to == state.StateIdle)}
+			Run: &state.Run{Declared: reason, DeclaredSummary: string(to), HoldsSlot: to == state.StateIdle}}
 	}
 	matches := func(a *state.Agent) bool {
 		return a.DeclaredSummary == string(a.State) && a.HoldsSlot == (a.State == state.StateIdle) &&

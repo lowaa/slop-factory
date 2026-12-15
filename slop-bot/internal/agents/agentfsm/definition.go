@@ -194,9 +194,11 @@ func activityHandBack() []transition {
 // an unpark or a restart.
 func activityResume() []transition {
 	return []transition{
-		{Name: "resuming", From: Dead, On: KindResume, When: resumable, Type: fsm.Internal, Do: acts(resume)},
+		{Name: "died too often", From: Dead, On: KindResume, When: recoveredOut, Type: fsm.Internal, Do: acts(giveUpRecovery)},
+		{Name: "resuming", From: Dead, On: KindResume, When: resumes, Type: fsm.Internal, Do: acts(resume)},
 		{Name: "resume dropped", From: Dead, On: KindResume, Else: true, Type: fsm.Internal, Do: acts(dropRecovery)},
-		{Name: "resuming", From: Live, On: KindResume, When: resumable, Type: fsm.Internal, Do: acts(resume)},
+		{Name: "died too often", From: Live, On: KindResume, When: recoveredOut, Type: fsm.Internal, Do: acts(giveUpRecovery)},
+		{Name: "resuming", From: Live, On: KindResume, When: resumes, Type: fsm.Internal, Do: acts(resume)},
 		{Name: "resume dropped", From: Live, On: KindResume, Else: true, Type: fsm.Internal, Do: acts(dropRecovery)},
 
 		// A resume that lands once a drain or an end has begun is let go of
@@ -250,6 +252,7 @@ func activityDelivery() []transition {
 		{Name: "nothing went at its start", From: Starting, On: KindDeliveryFailed, When: startSendFailed, To: Idle, Do: acts(slotGivenBack)},
 		{Name: "delivery failed", From: Live, On: KindDeliveryFailed, When: currentConv, Type: fsm.Internal, Do: acts(slotGivenBack)},
 		{From: Live, On: KindDeliveryFailed, Else: true, Type: fsm.Ignore},
+		{Name: "delivered", From: Activity, On: KindDelivered, Type: fsm.Internal, Do: acts(delivered)},
 		{Name: "redeliver", From: Live, On: KindRedeliverDue, When: redeliverCurrent, Type: fsm.Internal, Do: acts(redeliver)},
 		{Name: "redelivery moot", From: Live, On: KindRedeliverDue, When: redeliverMoot, Type: fsm.Internal, Do: acts(dropRedeliver)},
 	}
@@ -261,6 +264,8 @@ func activityTicket() []transition {
 		{Name: "declared", From: Live, On: KindDeclare, Type: fsm.Internal, Do: acts(declare)},
 		{Name: "blockers changed", From: Live, On: KindBlockersChanged, Type: fsm.Internal, Do: acts(blockers)},
 		{Name: "blockers changed", From: Dead, On: KindBlockersChanged, Type: fsm.Internal, Do: acts(blockersQueued)},
+		{Name: "blockers told", From: Live, On: KindBlockersTold, Type: fsm.Internal, Do: acts(blockersTold)},
+		{Name: "blockers told", From: Dead, On: KindBlockersTold, Type: fsm.Internal, Do: acts(blockersTold)},
 		{Name: "repos added", From: Live, On: KindReposAdded, When: reposWanted, Type: fsm.Internal, Do: acts(syncRepos)},
 		{Name: "repos added during a sync", From: Live, On: KindReposAdded, When: reposDuringSync, Type: fsm.Internal, Do: acts(reposAgain)},
 		{Name: "worktrees made", From: Live, On: KindWorktreesSynced, When: reposCurrent, Type: fsm.Internal, Do: acts(reposSynced)},
@@ -293,7 +298,7 @@ func activityEnd() []transition {
 func activityIgnores() []transition {
 	return ignore(Activity,
 		KindReady, KindTurnStarted, KindProgress, KindTurnEnded, KindLimitReport, KindUsageReport, KindWarning,
-		KindHarnessExited, KindEventsClosed, KindStallDue, KindRedeliverDue, KindDeclare, KindBlockersChanged,
+		KindHarnessExited, KindEventsClosed, KindStallDue, KindRedeliverDue, KindDeclare, KindBlockersChanged, KindBlockersTold,
 		KindReposAdded, KindWorktreesSynced, KindDeliveryWaiting, KindDeliveryHeld, KindDeliveryUnsubmitted,
 		KindDeliveryFailed, KindHandOverReady, KindHandOverFailed, KindResume, KindResumed, KindGiveUp, KindFinished, KindFinishFailed,
 		KindSettle, KindEnd,
@@ -346,7 +351,7 @@ func lifecycleMoves() []transition {
 		{Name: "wake", From: Parked, On: KindReposAdded, Type: fsm.Internal, Do: acts(queueForSlot)},
 		{Name: "unparking", From: Parked, On: KindSlotServed, When: unparkable, Type: fsm.Internal, Do: acts(unpark)},
 		{From: Parked, On: KindSlotServed, Else: true, Type: fsm.Ignore},
-		{Name: "unparked", From: Parked, On: KindResumed, When: resumeCurrent, To: LifeLive},
+		{Name: "unparked", From: Parked, On: KindResumed, When: resumeCurrent, To: LifeLive, Do: acts(unparked)},
 		{Name: "not unparked", From: Parked, On: KindResumeFailed, When: resumeGivesUp, To: Ending},
 		{From: Parked, On: KindResumeFailed, Else: true, Type: fsm.Ignore},
 		{Name: "given up", From: Parked, On: KindGiveUp, To: Ending},
@@ -385,7 +390,7 @@ func turnMoves() []transition {
 		{Name: "turn started", From: Settling, On: KindTurnStarted, When: currentConv, To: Turning, Do: acts(turnBegan)},
 		{Name: "slot taken", From: NoTurn, On: KindDelivered, When: deliveredTurn, To: Turning, Do: acts(slotTaken)},
 
-		{Name: "person's turn ended", From: Turning, On: KindTurnEnded, When: personsTurn, To: NoTurn, Do: acts(turnWorked)},
+		{Name: "person's turn ended", From: Turning, On: KindTurnEnded, When: personsTurn, To: NoTurn, Do: acts(resetRecoveries)},
 		{Name: "turn ended", From: Turning, On: KindTurnEnded, When: agentsTurn, To: Settling, Do: acts(loadFacts)},
 		{Name: "turn ended", From: NoTurn, On: KindTurnEnded, When: agentsTurn, To: Settling, Do: acts(loadFacts)},
 		{Name: "settled", From: Settling, On: KindSettleFacts, When: settleCurrent, To: NoTurn, Do: acts(settled)},
@@ -427,7 +432,7 @@ func settlingIgnores() []transition {
 	return append(ignore(Settling,
 		KindReady, KindProgress, KindTurnEnded, KindLimitReport, KindUsageReport, KindWarning, KindEventsClosed,
 		KindStallDue, KindRedeliverDue, KindDeclare, KindAttach, KindAttachAbandoned, KindHandBack,
-		KindBlockersChanged, KindReposAdded, KindWake, KindSlotServed, KindParkChosen, KindDrainBegun, KindEnd,
+		KindBlockersChanged, KindBlockersTold, KindReposAdded, KindWake, KindSlotServed, KindParkChosen, KindDrainBegun, KindEnd,
 		KindDelivered, KindDeliveryWaiting, KindDeliveryHeld, KindDeliveryUnsubmitted, KindDeliveryFailed, KindParkRefused,
 		KindHandOverReady, KindHandOverFailed, KindWorktreesSynced, KindResume, KindResumed, KindResumeFailed,
 		KindGiveUp, KindFinished, KindFinishFailed, KindSettle, KindFinishBegun,

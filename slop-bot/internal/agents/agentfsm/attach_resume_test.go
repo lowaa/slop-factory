@@ -71,8 +71,11 @@ func TestAGiveUpWithAConversationRunningIsDropped(t *testing.T) {
 func TestAPersonsCompletedTurnResetsRecoveries(t *testing.T) {
 	t.Parallel()
 	r := joined(t)
+	r.m.Context().Recoveries = 2
 	r.fire(TurnStarted{Conv: r.conv()})
-	assert.True(t, has[ResetRecoveries](r.fire(TurnEnded{Conv: r.conv(), Outcome: harness.TurnCompleted})))
+	r.fire(TurnEnded{Conv: r.conv(), Outcome: harness.TurnFailed})
+	assert.Equal(t, 2, r.m.Context().Recoveries)
 	r.fire(TurnStarted{Conv: r.conv()})
-	assert.False(t, has[ResetRecoveries](r.fire(TurnEnded{Conv: r.conv(), Outcome: harness.TurnFailed})))
+	r.fire(TurnEnded{Conv: r.conv(), Outcome: harness.TurnCompleted})
+	assert.Zero(t, r.m.Context().Recoveries)
 }

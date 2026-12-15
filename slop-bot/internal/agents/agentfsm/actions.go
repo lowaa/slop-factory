@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/lowaa/go-fsm"
 
@@ -95,17 +96,26 @@ func note(o out, detail string) {
 }
 
 // tellBlockers asks for the notice of the ticket's blockers going from none
-// to some or back. The owner queues it only if its record says the agent
-// wasn't told so already, and records it once it has: a change offered
-// again (the feed's redelivery, a reconcile) is told once, and one whose
-// notice couldn't be queued is offered again. It reports whether it asked.
-func tellBlockers(_ *agentCtx, ev BlockersChanged, o out) bool {
+// to some or back, unless the agent was told so already or is being told.
+// It reports whether it asked.
+func tellBlockers(c *agentCtx, ev BlockersChanged, o out) bool {
+	if ev.Any == c.BlockedTelling {
+		return false
+	}
+	c.BlockedTelling = ev.Any
 	n := NoticeUnblocked
 	if ev.Any {
 		n = NoticeBlocked
 	}
 	o.Emit(Notify{Notice: n, Detail: ev.Notice})
 	return true
+}
+
+// turnWorked resets the recovery count on a completed turn.
+func turnWorked(c *agentCtx, ev TurnEnded) {
+	if ev.Outcome == harness.TurnCompleted {
+		c.Recoveries = 0
+	}
 }
 
 // emitRecover asks the owner's recovery for a Resume or a GiveUp, which it
@@ -229,14 +239,19 @@ var (
 
 	loadFacts = doOn("load the settle facts", func(c *agentCtx, ev TurnEnded, o out) {
 		o.Emit(LoadSettleFacts{Gen: c.Gens.Arm(GenSettle), Outcome: ev.Outcome, Text: ev.Text})
-		if ev.Outcome == harness.TurnCompleted {
-			o.Emit(ResetRecoveries{})
-		}
+		turnWorked(c, ev)
 	})
 
-	turnWorked = doOn("reset the recoveries", func(_ *agentCtx, ev TurnEnded, o out) {
-		if ev.Outcome == harness.TurnCompleted {
-			o.Emit(ResetRecoveries{})
+	// A completed turn shows the harness works again after a recovery; a
+	// failed one doesn't (a resume that can't find its session reports one
+	// just before it exits, and counting that as working would resume the
+	// agent for ever).
+	resetRecoveries = doOn("reset the recoveries", func(c *agentCtx, ev TurnEnded, _ out) { turnWorked(c, ev) })
+
+	// delivered ends the run of nudges, unless it was only nudges.
+	delivered = doOn("count the delivery", func(c *agentCtx, ev Delivered, _ out) {
+		if !ev.Nudges {
+			c.Nudges = 0
 		}
 	})
 
@@ -273,7 +288,11 @@ var (
 		note(o, ev.Text)
 		o.Emit(TellUser{Note: UserTurnFailed, Detail: ev.Text})
 	})
-	nudge     = do("nudge", func(c *agentCtx, _ Event, o out) { consumeDecl(c); o.Emit(Nudge{Gen: genOrNone(c, GenConv)}) })
+	nudge = do("nudge", func(c *agentCtx, _ Event, o out) {
+		consumeDecl(c)
+		c.Nudges++
+		o.Emit(Nudge{Gen: genOrNone(c, GenConv), Count: c.Nudges})
+	})
 	nudgedOut = do("tell the user it's stalled", func(c *agentCtx, _ Event, o out) {
 		consumeDecl(c)
 		o.Emit(TellUser{Note: UserNudgedOut})
@@ -318,7 +337,16 @@ var (
 		o.Emit(Record{Type: api.EventReleased, Why: ev.Why})
 	})
 
+	// giveUpRecovery is a recovery past the limit: counted, and given up.
+	giveUpRecovery = doOn("give up", func(c *agentCtx, ev Resume, o out) {
+		c.Recoveries++
+		o.Raise(GiveUp{When: ev.When, Why: fmt.Sprintf("its harness died %d times in a row", c.Recoveries)})
+	})
+
 	resume = doOn("resume the conversation", func(c *agentCtx, ev Resume, o out) {
+		if ev.Recovery {
+			c.Recoveries++
+		}
 		c.Resuming, c.Recovering = true, false
 		o.Emit(ResumeConv{Gen: c.Gens.Arm(GenConv), Note: ev.Note, Adopt: true})
 	})
@@ -456,6 +484,8 @@ var (
 		o.Emit(Notify{Notice: NoticeRepos, Detail: ev.Notice})
 		o.Raise(Tell{When: ev.When})
 	})
+
+	blockersTold = doOn("record it told", func(c *agentCtx, ev BlockersTold, _ out) { c.BlockedTold = ev.Any })
 
 	// A dead agent's blockers are told of with its resume: the notice waits
 	// in its inbox.
@@ -654,19 +684,18 @@ var (
 		}
 	})
 
-	parking = do("stop to park", func(c *agentCtx, _ Event, o out) {
-		c.ParkStopping = true
-		o.Emit(MarkParked{Parked: true})
+	parking = do("stop to park", func(c *agentCtx, ev Event, o out) {
+		c.ParkStopping, c.ParkedAt = true, ev.at()
 		o.Emit(StopConv{Grace: c.Policy.ParkGrace})
 	})
 
 	parkRefused = do("keep live", func(c *agentCtx, _ Event, o out) {
-		c.PersonIn, c.ParkStopping = true, false
-		o.Emit(MarkParked{Parked: false})
+		c.PersonIn, c.ParkStopping, c.ParkedAt = true, false, time.Time{}
 		record(o, api.EventParkRefused)
 	})
 
-	unmarkParked = emit("unmark parked", MarkParked{Parked: false})
+	unparked     = do("unparked", func(c *agentCtx, _ Event, _ out) { c.ParkedAt = time.Time{} })
+	unmarkParked = do("unmark parked", func(c *agentCtx, _ Event, _ out) { c.ParkedAt = time.Time{} })
 	parkOver     = do("park over", func(c *agentCtx, _ Event, _ out) { c.ParkStopping = false })
 
 	parked = do("record", func(c *agentCtx, _ Event, o out) {
@@ -680,8 +709,10 @@ var (
 		o.Emit(Record{Type: api.EventParked, State: persisted[leaf]})
 	})
 
+	// unpark leaves the agent marked parked until its resume lands: one
+	// that fails, or that a daemon stop overtakes, leaves it parked, for the
+	// next try or the next daemon.
 	unpark = do("resume the conversation", func(c *agentCtx, _ Event, o out) {
-		o.Emit(MarkParked{Parked: false})
 		c.Resuming = true
 		o.Emit(ResumeConv{Gen: c.Gens.Arm(GenConv), Adopt: true})
 	})

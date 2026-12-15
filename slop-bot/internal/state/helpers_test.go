@@ -69,6 +69,13 @@ func (f *fixture) setState(t *testing.T, id ident.AgentID, to state.AgentState) 
 	require.True(t, changed)
 }
 
+// park records agent id, in starting, parked at t0.
+func (f *fixture) park(t *testing.T, id ident.AgentID) {
+	t.Helper()
+	_, err := f.Agents.SetState(context.Background(), &state.Transition{Agent: id, To: state.StateStarting, Run: &state.Run{ParkedAt: ptr(t0)}})
+	require.NoError(t, err)
+}
+
 func (f *fixture) count(t *testing.T, table string) int64 {
 	t.Helper()
 	n, err := f.db.Reader().NewSelect().Table(table).Count(context.Background())

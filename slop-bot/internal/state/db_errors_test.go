@@ -46,6 +46,34 @@ func TestDatabaseFailuresAreWrappedWithTheirOperation(t *testing.T) {
 			call:    func(ctx context.Context, f *fixture) error { return f.MergeGrants.Revoke(ctx, "7") },
 			wantMsg: "state: revoking ticket 7's merge grant",
 		},
+		{
+			name:    "reading a merge grant",
+			call:    func(ctx context.Context, f *fixture) error { _, err := f.MergeGrants.Granted(ctx, "7"); return err },
+			wantMsg: "state: reading ticket 7's merge grant",
+		},
+		{
+			name: "checking a ticket for a released agent",
+			call: func(ctx context.Context, f *fixture) error {
+				_, err := f.Agents.ReleasedForTicket(ctx, "7")
+				return err
+			},
+			wantMsg: "state: checking ticket 7 for a released agent",
+		},
+		{
+			name:    "reading an agent's history",
+			call:    func(ctx context.Context, f *fixture) error { _, err := f.Agents.History(ctx, "a1"); return err },
+			wantMsg: "state: reading history of agent a1",
+		},
+		{
+			name:    "reading the latest event",
+			call:    func(ctx context.Context, f *fixture) error { _, err := f.Events.Latest(ctx); return err },
+			wantMsg: "state: reading the latest event",
+		},
+		{
+			name:    "setting a cursor",
+			call:    func(ctx context.Context, f *fixture) error { return f.Cursors.Set(ctx, "local", "1") },
+			wantMsg: "state: setting cursor of local",
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -75,6 +103,21 @@ func TestSetStateReportsAFailedUpdate(t *testing.T) {
 	assert.ErrorContains(t, err, "agent updates refused")
 }
 
+func TestCreateReportsAFailedRunInsert(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := context.Background()
+	err := sqlitextest.Exec(t, f.db, `CREATE TRIGGER no_runs BEFORE INSERT ON agent_runs
+		BEGIN SELECT RAISE(ABORT, 'run refused'); END`)
+	require.NoError(t, err)
+
+	_, err = f.Agents.Create(ctx, newAgent("a1", "1"))
+	require.ErrorContains(t, err, "state: creating the run of agent a1")
+	assert.ErrorContains(t, err, "run refused")
+	// No agent without its run.
+	assert.Zero(t, f.count(t, "agents"))
+}
+
 func TestCreateReportsAFailedStateHistoryInsert(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -89,22 +132,6 @@ func TestCreateReportsAFailedStateHistoryInsert(t *testing.T) {
 	assert.ErrorContains(t, err, "history refused")
 	// The agent insert is rolled back with the history it could not record.
 	assert.Zero(t, f.count(t, "agents"))
-}
-
-func TestAddRecoveryReportsAFailedUpdate(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t)
-	ctx := context.Background()
-	f.createAgent(t, "a1", "1")
-	err := sqlitextest.Exec(t, f.db, `CREATE TRIGGER no_agent_updates BEFORE UPDATE ON agent_runs
-		BEGIN SELECT RAISE(ABORT, 'agent updates refused'); END`)
-	require.NoError(t, err)
-
-	n, err := f.Agents.AddRecovery(ctx, "a1")
-	require.Error(t, err)
-	assert.Zero(t, n)
-	assert.ErrorContains(t, err, "state: counting a recovery of agent a1")
-	assert.ErrorContains(t, err, "agent updates refused")
 }
 
 // Reads that fail against a table the database can't serve are

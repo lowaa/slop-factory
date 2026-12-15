@@ -23,10 +23,29 @@ type (
 // Persisted is what state.db keeps of the machine, in one row: the Activity
 // leaf, and the context that must agree with it across a restart.
 type Persisted struct {
-	State     state.AgentState
-	Decl      Declared
-	Summary   string
-	HoldsSlot bool
+	State       state.AgentState
+	Decl        Declared
+	Summary     string
+	HoldsSlot   bool
+	Nudges      int
+	Recoveries  int
+	BlockedTold bool
+	ParkedAt    time.Time
+}
+
+// PersistedOf is what c persists with leaf st.
+func PersistedOf(st state.AgentState, c *Ctx) Persisted {
+	return Persisted{
+		State: st, Decl: c.Decl, Summary: c.Summary, HoldsSlot: c.HoldsSlot,
+		Nudges: c.Nudges, Recoveries: c.Recoveries, BlockedTold: c.BlockedTold, ParkedAt: c.ParkedAt,
+	}
+}
+
+// Restore sets in c what p persists of it: a restored machine's context.
+func (p *Persisted) Restore(c *Ctx) {
+	c.Decl, c.Summary, c.HoldsSlot = p.Decl, p.Summary, p.HoldsSlot
+	c.Nudges, c.Recoveries, c.BlockedTold, c.ParkedAt = p.Nudges, p.Recoveries, p.BlockedTold, p.ParkedAt
+	c.BlockedTelling = p.BlockedTold
 }
 
 // Move is a committed microstep as state.db records it.
@@ -60,7 +79,7 @@ func MoveOf(def *Definition, c *Commit) (mv *Move, ok bool) {
 	a := c.After
 	mv = &Move{
 		Agent: a.ID, Ticket: a.Ticket,
-		Persisted: Persisted{State: st, Decl: a.Decl, Summary: a.Summary, HoldsSlot: a.HoldsSlot},
+		Persisted: PersistedOf(st, a),
 	}
 	if was, _ := def.LeafIn(c.From, Activity); was == leaf {
 		return mv, true
@@ -103,6 +122,9 @@ type Status struct {
 	// stopped to free a process (the guards of the same names).
 	Active, Parkable bool
 	HoldsSlot        bool
+	// BlockedTold is what the agent was last told about its ticket's
+	// blockers.
+	BlockedTold bool
 	// Turning is a turn under way; ConvUp a conversation running, or being
 	// resumed (Resuming).
 	Turning, ConvUp, Resuming bool
@@ -121,7 +143,7 @@ type Status struct {
 // StatusOf is the machine's status as v and c have it.
 func StatusOf(v fsm.View[State], c *Ctx) Status {
 	st := Status{
-		Since: c.Since, Active: active(c, v), Parkable: parkable(c, v), HoldsSlot: c.HoldsSlot,
+		Since: c.Since, Active: active(c, v), Parkable: parkable(c, v), HoldsSlot: c.HoldsSlot, BlockedTold: c.BlockedTold,
 		Turning: v.Is(Turning), ConvUp: convUp(c), Resuming: c.Resuming,
 		Attaching: v.Is(Attaching), Finishing: v.Is(Finishing), Parking: v.Is(Parking), Parked: v.Is(Parked),
 		Draining: v.Is(Draining), Ending: v.Is(Ending),

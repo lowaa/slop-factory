@@ -44,6 +44,7 @@ const (
 	// Ticket sync and the scheduler.
 
 	KindBlockersChanged
+	KindBlockersTold
 	KindReposAdded
 	KindWake
 	KindSlotServed
@@ -87,7 +88,8 @@ var kindNames = [...]string{
 	KindHarnessExited: "HarnessExited", KindEventsClosed: "EventsClosed", KindStallDue: "StallDue",
 	KindRedeliverDue: "RedeliverDue", KindTell: "Tell", KindDeclare: "Declare", KindAttach: "Attach",
 	KindAttachAbandoned: "AttachAbandoned", KindHandBack: "HandBack", KindBlockersChanged: "BlockersChanged",
-	KindReposAdded: "ReposAdded", KindWake: "Wake", KindSlotServed: "SlotServed", KindParkChosen: "ParkChosen",
+	KindBlockersTold: "BlockersTold",
+	KindReposAdded:   "ReposAdded", KindWake: "Wake", KindSlotServed: "SlotServed", KindParkChosen: "ParkChosen",
 	KindDrainBegun: "DrainBegun", KindEnd: "End", KindSettleFacts: "SettleFacts", KindDelivered: "Delivered",
 	KindDeliveryWaiting: "DeliveryWaiting", KindDeliveryHeld: "DeliveryHeld",
 	KindDeliveryUnsubmitted: "DeliveryUnsubmitted", KindDeliveryFailed: "DeliveryFailed", KindParkRefused: "ParkRefused",
@@ -279,6 +281,14 @@ type BlockersChanged struct {
 	Notice string
 }
 
+// BlockersTold is a blockers notice the machine asked for (Notify) queued
+// for the agent: only now is it recorded as told, so one a restart lost
+// before it was queued is told again.
+type BlockersTold struct {
+	When
+	Any bool
+}
+
 // ReposAdded is repos added to the ticket.
 type ReposAdded struct{ When }
 
@@ -320,10 +330,8 @@ type SettleFacts struct {
 	Discussion bool
 	Blockers   bool
 	Pending    bool
-	// Nudges is how many times the agent has been nudged in a row.
-	Nudges  int
-	Outcome harness.TurnOutcome
-	Text    string
+	Outcome    harness.TurnOutcome
+	Text       string
 }
 
 // The delivery outcomes carry the generation of the conversation the
@@ -334,6 +342,8 @@ type SettleFacts struct {
 type Delivered struct {
 	Conv
 	Turn bool
+	// Nudges is a delivery of nudges alone: it doesn't end their run.
+	Nudges bool
 }
 
 // DeliveryWaiting is a delivery that found no free slot: the agent is
@@ -397,6 +407,9 @@ type WorktreesSynced struct {
 type Resume struct {
 	When
 	Note string
+	// Recovery is a resume after the harness died: it is counted, and past
+	// Policy.Recoveries in a row slop-bot gives up on the agent instead.
+	Recovery bool
 }
 
 // Resumed is a conversation started by ResumeConv. Adopted is a session
@@ -463,6 +476,7 @@ func (Attach) Kind() Kind              { return KindAttach }
 func (AttachAbandoned) Kind() Kind     { return KindAttachAbandoned }
 func (HandBack) Kind() Kind            { return KindHandBack }
 func (BlockersChanged) Kind() Kind     { return KindBlockersChanged }
+func (BlockersTold) Kind() Kind        { return KindBlockersTold }
 func (ReposAdded) Kind() Kind          { return KindReposAdded }
 func (Wake) Kind() Kind                { return KindWake }
 func (SlotServed) Kind() Kind          { return KindSlotServed }

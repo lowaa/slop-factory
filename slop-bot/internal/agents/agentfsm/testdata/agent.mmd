@@ -81,9 +81,11 @@ stateDiagram-v2
     Attached --> BusyChoice : handed back: HandBack [joined, in a turn] / rejoin
     Attached --> Idle : handed back: HandBack [joined, between turns] / rejoin
     Attached --> Attached : resuming: HandBack (internal) [session gone] / resume the conversation
-    Dead --> Dead : resuming: Resume (internal) [no conversation, nothing under way] / resume the conversation
+    Dead --> Dead : died too often: Resume (internal) [resumable, died too often] / give up
+    Dead --> Dead : resuming: Resume (internal) [resumable, within its recoveries] / resume the conversation
     Dead --> Dead : resume dropped: Resume (internal) [else] / drop the recovery
-    Live --> Live : resuming: Resume (internal) [no conversation, nothing under way] / resume the conversation
+    Live --> Live : died too often: Resume (internal) [resumable, died too often] / give up
+    Live --> Live : resuming: Resume (internal) [resumable, within its recoveries] / resume the conversation
     Live --> Live : resume dropped: Resume (internal) [else] / drop the recovery
     Dead --> Idle : resumed: Resumed [resume current, not stopping] / resumed
     Dead --> Dead : resumed while stopping: Resumed (internal) [resume current, stopping] / let go
@@ -105,11 +107,14 @@ stateDiagram-v2
     Starting --> Idle : nothing to send at its start: DeliveryFailed [nothing to send at its start] / slot given back, deliver
     Starting --> Idle : nothing went at its start: DeliveryFailed [its start's delivery failed] / slot given back
     Live --> Live : delivery failed: DeliveryFailed (internal) [current conversation] / slot given back
+    Activity --> Activity : delivered: Delivered (internal) / count the delivery
     Live --> Live : redeliver: RedeliverDue (internal) [redelivery current] / redeliver
     Live --> Live : redelivery moot: RedeliverDue (internal) [redelivery moot] / drop the redelivery
     Live --> Live : declared: Declare (internal) / declare
     Live --> Live : blockers changed: BlockersChanged (internal) / tell the agent
     Dead --> Dead : blockers changed: BlockersChanged (internal) / queue the notice
+    Live --> Live : blockers told: BlockersTold (internal) / record it told
+    Dead --> Dead : blockers told: BlockersTold (internal) / record it told
     Live --> Live : repos added: ReposAdded (internal) [conversation running, no sync under way] / make worktrees
     Live --> Live : repos added during a sync: ReposAdded (internal) [conversation running, a sync under way] / sync again after
     Live --> Live : worktrees made: WorktreesSynced (internal) [repos current] / tell the agent
@@ -145,7 +150,7 @@ stateDiagram-v2
     Parking --> Parking : wake: ReposAdded (internal) / queue for a slot
     Parked --> Parked : wake: ReposAdded (internal) / queue for a slot
     Parked --> Parked : unparking: SlotServed (internal) [parked, live, no conversation] / resume the conversation
-    Parked --> LifeLive : unparked: Resumed [resume current]
+    Parked --> LifeLive : unparked: Resumed [resume current] / unparked
     Parked --> Ending : not unparked: ResumeFailed [resume current, not stopping]
     Parked --> Ending : given up: GiveUp
     Draining --> Draining : handed over: HandOverReady (internal) [hand-over current] / answer the attach

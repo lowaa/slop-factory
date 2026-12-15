@@ -132,7 +132,9 @@ func TestACrashedAgentIsResumed(t *testing.T) {
 	assert.Contains(t, f.user(resumed).Text, "ended unexpectedly")
 	assert.Equal(t, 1, f.agentFor(tk.ID).Recoveries)
 	f.turn(resumed, nil)
-	f.await("harness.turn_ended", nil)
+	// The nudge is the machine's step after the turn's end, which reset the
+	// count (harness.turn_ended is logged before the machine has it).
+	f.await(agents.EventNudged, nil)
 	assert.Equal(t, 0, f.agentFor(tk.ID).Recoveries, "a finished turn ends the run of crashes")
 }
 

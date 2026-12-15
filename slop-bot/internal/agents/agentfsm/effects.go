@@ -59,7 +59,11 @@ type Interrupt struct{}
 
 // Nudge asks for the agent to be nudged: counted, and a nudge queued and
 // delivered as Deliver{Gen} is.
-type Nudge struct{ Gen int }
+type Nudge struct {
+	Gen int
+	// Count is the nudges in a row, this one included.
+	Count int
+}
 
 // StopConv asks for the conversation to be stopped: gracefully within Grace
 // (none for no bound), or killed when Force. Its exit arrives as a
@@ -190,13 +194,6 @@ type QueueForSlot struct{}
 // Dequeue asks for the agent to give up its place in the slot queue.
 type Dequeue struct{}
 
-// MarkParked asks for state.db's parked mark to be set or cleared.
-type MarkParked struct{ Parked bool }
-
-// ResetRecoveries asks for the recovery count to be reset: a completed turn
-// shows the harness works.
-type ResetRecoveries struct{}
-
 // Recover asks the owner's recovery to decide: Resume, GiveUp, or End
 // when the ticket finished meanwhile; or nothing, when the agent has ended
 // or already runs again, or the recovery count couldn't be kept.
@@ -267,8 +264,6 @@ func (Record) effect()          {}
 func (KickScheduler) effect()   {}
 func (QueueForSlot) effect()    {}
 func (Dequeue) effect()         {}
-func (MarkParked) effect()      {}
-func (ResetRecoveries) effect() {}
 func (Recover) effect()         {}
 func (Reply) effect()           {}
 func (Defer) effect()           {}

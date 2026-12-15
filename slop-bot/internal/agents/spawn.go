@@ -80,6 +80,7 @@ func (m *Manager) spawnAgent(ctx context.Context, t *tickets.Ticket, pool state.
 			return m.misconfigure(ctx, t, fmt.Errorf("creating worktrees: %w%s", err, brokenHint(t.ID, err)))
 		}
 	}
+	blocked := len(t.BlockedBy) > 0
 	if _, err := m.opts.State.Agents.Create(ctx, &state.NewAgent{
 		// The configured name, not the implementation's: resume looks the
 		// harness up by it.
@@ -87,7 +88,7 @@ func (m *Manager) spawnAgent(ctx context.Context, t *tickets.Ticket, pool state.
 		Pool: pool, State: state.StateStarting, Reason: "spawned", TokenHash: hash,
 		Worktrees: stateWorktrees(wts),
 		// The kick-off says so.
-		BlockedTold: len(t.BlockedBy) > 0,
+		BlockedTold: blocked,
 	}); err != nil {
 		return err
 	}
@@ -102,7 +103,7 @@ func (m *Manager) spawnAgent(ctx context.Context, t *tickets.Ticket, pool state.
 		return fmt.Errorf("agents: starting %s for ticket %s: %w", h.Name(), t.ID, err)
 	}
 	a, err := m.adopt(ctx, &agentArgs{id: id, ticket: t.ID, harness: spec.Harness, pool: pool, caps: h.Capabilities(),
-		recorded: agentfsm.Persisted{State: state.StateStarting}, sess: &started{conv: conv, caps: h.Capabilities(), dir: ws.Dir}})
+		recorded: agentfsm.Persisted{State: state.StateStarting, BlockedTold: blocked}, sess: &started{conv: conv, caps: h.Capabilities(), dir: ws.Dir}})
 	if err != nil {
 		// Turned away by the drain's fence (adopt stopped the conversation):
 		// a start cut short by the stop, so released and cleaned up without
@@ -292,17 +293,23 @@ func (m *Manager) restore(rec *state.Agent, sess *started, with func(c *agentfsm
 	if h, ok := m.opts.Harnesses.Harness(rec.Harness); ok {
 		caps = h.Capabilities()
 	}
-	p := agentfsm.Persisted{State: rec.State, Decl: agentfsm.Declared(rec.Declared), Summary: rec.DeclaredSummary, HoldsSlot: rec.HoldsSlot}
+	p := persistedOf(rec)
 	return m.newAgent(&agentArgs{
 		id: rec.ID, ticket: rec.Ticket, harness: rec.Harness, pool: rec.Pool, caps: caps, recorded: p,
-		leaves: append([]agentfsm.State{leaf}, extra...), sess: sess, since: rec.StateSince,
-		with: func(c *agentfsm.Ctx) {
-			c.Decl, c.Summary, c.HoldsSlot = p.Decl, p.Summary, p.HoldsSlot
-			if with != nil {
-				with(c)
-			}
-		},
+		leaves: append([]agentfsm.State{leaf}, extra...), sess: sess, since: rec.StateSince, with: with,
 	})
+}
+
+// persistedOf is what rec persists of its agent's machine.
+func persistedOf(rec *state.Agent) agentfsm.Persisted {
+	p := agentfsm.Persisted{
+		State: rec.State, Decl: agentfsm.Declared(rec.Declared), Summary: rec.DeclaredSummary, HoldsSlot: rec.HoldsSlot,
+		Nudges: rec.Nudges, Recoveries: rec.Recoveries, BlockedTold: rec.BlockedTold,
+	}
+	if rec.ParkedAt != nil {
+		p.ParkedAt = *rec.ParkedAt
+	}
+	return p
 }
 
 // stopLate forces a conversation no agent will own, within

@@ -192,7 +192,8 @@ func (a *agent) awaitEnd(ctx context.Context) {
 }
 
 // recover resumes an agent whose harness died, up to recoveryLimit times in
-// a row; past that, or when the resume fails, slop-bot gives up on it.
+// a row; past that (its machine's count), or when the resume fails,
+// slop-bot gives up on it.
 func (m *Manager) recover(ctx context.Context, id ident.AgentID) {
 	a, ok := m.agentOf(id)
 	if !ok {
@@ -204,10 +205,8 @@ func (m *Manager) recover(ctx context.Context, id ident.AgentID) {
 	switch v.kind {
 	case recoverEnd:
 		a.fireToEnd(ctx, agentfsm.End{When: a.now(), Reason: v.why})
-	case recoverGiveUp:
-		a.fireToEnd(ctx, agentfsm.GiveUp{When: a.now(), Why: v.why})
 	case recoverResume:
-		_, _ = a.resumeAndWait(ctx, agentfsm.Resume{When: a.now(), Note: v.note})
+		_, _ = a.resumeAndWait(ctx, agentfsm.Resume{When: a.now(), Note: v.note, Recovery: true})
 	}
 }
 

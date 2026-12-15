@@ -20,6 +20,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentfsm"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentstore"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
+	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex"
 	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex/sqlitextest"
@@ -75,14 +76,14 @@ const (
 // must say.
 var effectClasses = map[string]effectClass{
 	"StartTimer": noIO, "StopTimer": noIO, "PumpConv": noIO, "KickScheduler": noIO, "QueueForSlot": noIO,
-	"Dequeue": noIO, "ResetRecoveries": noIO, "Recover": noIO, "Reply": noIO, "Defer": noIO, "Cleanup": noIO,
+	"Dequeue": noIO, "Recover": noIO, "Reply": noIO, "Defer": noIO, "Cleanup": noIO,
 	// A failed interrupt leaves the turn running: the message it was for
 	// is pending still, and the turn's end delivers it.
 	"Interrupt":       ownEvent,
 	"LoadSettleFacts": ownEvent, "Deliver": ownEvent, "Steer": ownEvent, "StopConv": ownEvent, "Shutdown": ownEvent,
 	"SyncWorktrees": ownEvent, "HandOver": ownEvent, "ResumeConv": ownEvent, "Finish": ownEvent,
 	"Notify": owedWrite, "TellUser": owedWrite, "Record": owedWrite, "Requeue": owedWrite,
-	"RevokeMerge": owedWrite, "ReleaseLease": owedWrite, "MarkParked": owedWrite, "Nudge": owedWrite,
+	"RevokeMerge": owedWrite, "ReleaseLease": owedWrite, "Nudge": owedWrite,
 }
 
 // machineEffects are the names of agentfsm's effects, read from its source.
@@ -180,13 +181,9 @@ func TestEveryEffectsFailureReachesTheMachine(t *testing.T) {
 			trigger: "BEFORE UPDATE OF lease_holder ON agents",
 			landed:  func(t *testing.T, a *agent) bool { return a.record(t).Lease == nil },
 		},
-		"MarkParked": {
-			effect: agentfsm.MarkParked{Parked: true}, trigger: "BEFORE UPDATE OF parked_at ON agent_runs",
-			landed: func(t *testing.T, a *agent) bool { return a.record(t).ParkedAt != nil },
-		},
 		"Nudge": {
-			effect: agentfsm.Nudge{}, trigger: "BEFORE UPDATE OF nudges ON agent_runs",
-			landed: func(t *testing.T, a *agent) bool { return a.record(t).Nudges == 1 && a.pendingText(t, nudgeText) },
+			effect: agentfsm.Nudge{Count: 1}, trigger: "BEFORE INSERT ON messages",
+			landed: func(t *testing.T, a *agent) bool { return a.pendingText(t, nudgeText) },
 			tells:  true,
 		},
 	}
@@ -311,4 +308,47 @@ func (a *agent) record(t *testing.T) *state.Agent {
 	rec, err := a.m.opts.State.Agents.Get(context.Background(), a.id)
 	require.NoError(t, err)
 	return rec
+}
+
+// A hand-over that can't take the attach's lease, or can't issue the token
+// its TUI is to use, fails back to the machine rather than handing over
+// half done.
+func TestAHandOverThatCantBeMadeFails(t *testing.T) {
+	t.Parallel()
+	cases := map[string]struct {
+		breakIt func(t *testing.T, a *agent, db *sqlitex.DB)
+		wantErr string
+	}{
+		"its lease": {
+			breakIt: func(t *testing.T, _ *agent, db *sqlitex.DB) {
+				require.NoError(t, sqlitextest.Exec(t, db, "CREATE TRIGGER inject_failure BEFORE UPDATE OF lease_holder ON agents BEGIN SELECT RAISE(ABORT, 'injected failure'); END"))
+			},
+			wantErr: "couldn't take its lease",
+		},
+		"its token": {
+			breakIt: func(_ *testing.T, a *agent, _ *sqlitex.DB) { a.m.handOver.credentials = failingCredentials{} },
+			wantErr: errNoTokens.Error(),
+		},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			a, db := failingAgent(t)
+			a.m.opts.Config.Agents.AttachLease = config.Duration(time.Minute)
+			c.breakIt(t, a, db)
+
+			ev := a.handOver(context.Background(), agentfsm.HandOver{Gen: 3, Holder: "cli", Rotate: true})
+			failed, ok := ev.(agentfsm.HandOverFailed)
+			require.True(t, ok, "got %T", ev)
+			assert.Equal(t, 3, failed.Gen)
+			assert.Contains(t, failed.Err, c.wantErr)
+		})
+	}
+}
+
+// A requeue with no conversation has nothing it took to give back.
+func TestARequeueWithoutAConversationOwesNothing(t *testing.T) {
+	t.Parallel()
+	a, _ := failingAgent(t)
+	assert.Empty(t, a.owedBy(agentfsm.Requeue{}))
 }

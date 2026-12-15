@@ -143,7 +143,7 @@ func joined(t testing.TB) *harnessRun {
 func TestSettleTriesItsBranchesInOrder(t *testing.T) {
 	t.Parallel()
 	all := Settle{SettleFacts{When: now(), Pending: true, OpenAsks: true, Discussion: true, Blockers: true,
-		Outcome: harness.TurnInterrupted, Nudges: 9}}
+		Outcome: harness.TurnInterrupted}}
 	for _, c := range []struct {
 		branch settleBranch
 		peel   func(c *agentCtx, ev *Settle) // what the earlier branches need taken away
@@ -174,12 +174,12 @@ func TestSettleTriesItsBranchesInOrder(t *testing.T) {
 			ev.Pending, ev.OpenAsks, ev.Discussion, ev.Outcome, ev.Blockers = false, false, false, harness.TurnCompleted, false
 		}, LifeLive},
 		{settleNudge, func(c *agentCtx, ev *Settle) {
-			c.Decl = DeclNone
-			ev.Pending, ev.OpenAsks, ev.Discussion, ev.Outcome, ev.Blockers, ev.Nudges = false, false, false, harness.TurnCompleted, false, 0
+			c.Decl, c.Nudges = DeclNone, 0
+			ev.Pending, ev.OpenAsks, ev.Discussion, ev.Outcome, ev.Blockers = false, false, false, harness.TurnCompleted, false
 		}, LifeLive},
 	} {
 		ctx, ev := withConv(newCtx()), all
-		ctx.Decl = DeclDone
+		ctx.Decl, ctx.Nudges = DeclDone, 9
 		c.peel(ctx, &ev)
 		activity := Working
 		if c.branch == settleAttached {
@@ -196,6 +196,7 @@ func TestSettle(t *testing.T) {
 		decl    Declared
 		outcome harness.TurnOutcome
 		facts   SettleFacts
+		nudges  int
 		leaf    State
 		reason  string
 		effect  Effect
@@ -207,14 +208,15 @@ func TestSettle(t *testing.T) {
 		"a failed turn stalls, and says so": {outcome: harness.TurnFailed, leaf: Stalled, reason: "turn failed",
 			effect: TellUser{Note: UserTurnFailed, Detail: "bad"}},
 		"blockers wait":            {facts: SettleFacts{Blockers: true}, leaf: Idle, reason: "waiting on its ticket's blockers"},
-		"no reason is nudged":      {leaf: Idle, reason: "nudged", effect: Nudge{}},
-		"too many nudges stall":    {facts: SettleFacts{Nudges: testPolicy.Nudges}, leaf: Stalled, reason: "stopped too many times without saying why", effect: TellUser{Note: UserNudgedOut}},
+		"no reason is nudged":      {leaf: Idle, reason: "nudged", effect: Nudge{Count: 1}},
+		"too many nudges stall":    {nudges: testPolicy.Nudges, leaf: Stalled, reason: "stopped too many times without saying why", effect: TellUser{Note: UserNudgedOut}},
 		"pending messages go next": {facts: SettleFacts{Pending: true, OpenAsks: true}, leaf: Working, reason: "messages pending", effect: Deliver{}},
 		"a done declared finishes": {decl: DeclDone, facts: SettleFacts{OpenAsks: true}, leaf: Working, reason: "declared done", effect: Finish{Summary: "sum"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			r := working(t)
+			r.m.Context().Nudges = c.nudges
 			r.fire(Declare{When: now(), Decl: c.decl, Summary: "sum"})
 			r.names()
 			outcome := c.outcome
@@ -287,7 +289,7 @@ func TestAMessageWhileSettlingIsDelivered(t *testing.T) {
 	r.fire(Tell{When: now()})
 	effects := r.fire(SettleFacts{When: now(), Gen: r.gen(GenSettle)})
 	assert.Contains(t, effects, Effect(Deliver{}))
-	assert.NotContains(t, effects, Effect(Nudge{}))
+	assert.False(t, has[Nudge](effects))
 	assert.False(t, r.m.Context().Waiting)
 }
 
@@ -625,7 +627,9 @@ func TestAParkRefusedWhileDrainingIsUnmarked(t *testing.T) {
 	r := restored(t, withConv(newCtx()), Idle)
 	r.fire(ParkChosen{When: now()})
 	r.fire(DrainBegun{When: now()})
-	assert.Equal(t, []Effect{MarkParked{Parked: false}}, r.fire(ParkRefused{When: now()}))
+	require.False(t, r.m.Context().ParkedAt.IsZero(), "marked parked")
+	assert.Empty(t, r.fire(ParkRefused{When: now()}))
+	assert.Zero(t, r.m.Context().ParkedAt)
 }
 
 func TestAHandBackWhoseDoneFailsCarriesOn(t *testing.T) {
@@ -787,7 +791,7 @@ func TestDeliveries(t *testing.T) {
 		"a pointer they see": {ev: DeliveryHeld{Conv: firstConv(), Unsubmitted: true}, leaf: Idle, reason: []string{"a person is in its session"}},
 		"a pointer not taken": {ev: DeliveryUnsubmitted{Conv: firstConv(), Err: "no echo"}, leaf: Stalled,
 			reason: []string{"its harness didn't take a message"}},
-		"sent as a turn": {ev: Delivered{Conv: firstConv(), Turn: true}, leaf: WaitingUser, reason: []string{"slot taken"}},
+		"sent as a turn": {ev: Delivered{Conv: firstConv(), Turn: true}, leaf: WaitingUser, reason: []string{"delivered", "slot taken"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -848,9 +852,11 @@ func TestTells(t *testing.T) {
 func parkedRun(t testing.TB) *harnessRun {
 	t.Helper()
 	r := restored(t, withConv(newCtx()), WaitingUser)
-	effects := r.fire(ParkChosen{When: now()})
+	at := now()
+	effects := r.fire(ParkChosen{When: at})
 	require.True(t, r.m.Is(Parking))
-	assert.Equal(t, []Effect{MarkParked{Parked: true}, StopConv{Grace: testPolicy.ParkGrace}}, effects)
+	assert.Equal(t, []Effect{StopConv{Grace: testPolicy.ParkGrace}}, effects)
+	assert.Equal(t, at.At, r.m.Context().ParkedAt)
 	r.fire(HarnessExited{Conv: r.conv()})
 	require.True(t, r.m.Is(Parked))
 	require.Equal(t, WaitingUser, r.leaf(), "a parked agent keeps what it waits on")
@@ -862,11 +868,12 @@ func TestParking(t *testing.T) {
 	t.Parallel()
 	r := parkedRun(t)
 	effects := r.fire(SlotServed{When: now()})
-	assert.Contains(t, effects, Effect(MarkParked{Parked: false}))
+	assert.NotZero(t, r.m.Context().ParkedAt, "parked until its resume lands")
 	assert.True(t, has[ResumeConv](effects))
 	assert.Empty(t, r.fire(SlotServed{When: now()}), "resumed once")
 	effects = r.fire(Resumed{When: now(), Gen: r.gen(GenConv)})
 	assert.True(t, r.m.Is(LifeLive))
+	assert.Zero(t, r.m.Context().ParkedAt)
 	assert.Equal(t, WaitingUser, r.leaf())
 	assert.Contains(t, effects, Effect(Deliver{}))
 	assert.Equal(t, []string{"unparking", "resumed", "unparked"}, r.names())

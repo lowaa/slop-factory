@@ -102,24 +102,32 @@ type Agent struct {
 	State        AgentState
 	StateSince   time.Time
 	ProgressNote string
-	Nudges       int
-	// Declared and DeclaredSummary are what the agent declared from inside
-	// an attached TUI (done, ask, ...), kept for the hand-back across a
-	// daemon restart.
+	// Run is what the agent's machine keeps of its run beside its state.
+	Run
+	Worktrees []Worktree
+	CreatedAt time.Time
+	// EndedAt is set once the agent entered a state that Ends.
+	EndedAt *time.Time
+}
+
+// Run is what an agent's machine keeps of its run beside its state, in
+// agent_runs: its commit hook writes it whole with each move.
+type Run struct {
+	// Nudges counts the nudges in a row: the agent stopped without saying
+	// why.
+	Nudges int
+	// Recoveries counts resumes after the harness died, since the agent last
+	// finished a turn.
+	Recoveries int
+	// BlockedTold is whether the agent was last told its ticket is blocked.
+	BlockedTold bool
+	// Declared and DeclaredSummary are what the agent declared (done, ask,
+	// ...), for its turn's end or its hand-back, across a daemon restart.
 	Declared        string
 	DeclaredSummary string
 	// HoldsSlot is whether the agent keeps its slot into its next turn, as a
 	// hand-back from an attach does.
 	HoldsSlot bool
-	// BlockedTold is whether the agent was last told its ticket is blocked.
-	BlockedTold bool
-	// Recoveries counts resumes after the harness died, since the agent last
-	// finished a turn.
-	Recoveries int
-	Worktrees  []Worktree
-	CreatedAt  time.Time
-	// EndedAt is set once the agent entered a state that Ends.
-	EndedAt *time.Time
 	// ParkedAt is when the agent was stopped to free a process past
 	// max_live; nil while it has one.
 	ParkedAt *time.Time
@@ -165,14 +173,12 @@ type Transition struct {
 	// change that didn't happen, or misses one that did.
 	Event *NewEvent
 
-	// Declared, DeclaredSummary and HoldsSlot, when set, are written in the
-	// same row and transaction as the state, so a crash can't leave the
-	// agent's declaration or slot disagreeing with the state they go with.
-	// nil leaves the stored value as it is; a set zero value clears it. They
-	// are written even when the agent is already in To.
-	Declared        *string
-	DeclaredSummary *string
-	HoldsSlot       *bool
+	// Run, when set, is written whole in the same transaction as the
+	// state, so a crash can't leave the agent's run disagreeing with the
+	// state it goes with; it is written even when the agent is already in
+	// To. nil leaves the stored run as it is. An ending unparks it whatever
+	// it says: an ended agent has no process to free.
+	Run *Run
 }
 
 // StateChange is one entry in an agent's state history.
@@ -241,6 +247,14 @@ type runRow struct {
 	ParkedAt    *int64 `bun:"parked_at"`
 }
 
+func (r *runRow) run() Run {
+	return Run{
+		Nudges: r.Nudges, Recoveries: r.Recoveries, BlockedTold: r.BlockedTold,
+		Declared: r.Declared, DeclaredSummary: r.DeclaredSum, HoldsSlot: r.HoldsSlot,
+		ParkedAt: ms.DecodePtr(r.ParkedAt),
+	}
+}
+
 func (r *agentRow) agent() *Agent {
 	a := &Agent{
 		ID:              ident.AgentID(r.ID),
@@ -260,10 +274,8 @@ func (r *agentRow) agent() *Agent {
 		CreatedAt:       ms.Decode(r.CreatedAt),
 		EndedAt:         ms.DecodePtr(r.EndedAt),
 	}
-	if run := r.Run; run != nil {
-		a.Nudges, a.Recoveries, a.BlockedTold = run.Nudges, run.Recoveries, run.BlockedTold
-		a.Declared, a.DeclaredSummary, a.HoldsSlot = run.Declared, run.DeclaredSum, run.HoldsSlot
-		a.ParkedAt = ms.DecodePtr(run.ParkedAt)
+	if r.Run != nil {
+		a.Run = r.Run.run()
 	}
 	if r.LeaseExpiresAt != nil {
 		a.Lease = &Lease{Holder: r.LeaseHolder, ExpiresAt: ms.Decode(*r.LeaseExpiresAt)}
@@ -450,10 +462,10 @@ func (a *Agents) ExpiredLeases(ctx context.Context, at time.Time) ([]*Agent, err
 }
 
 // SetState moves an agent to t.To and appends the change to its history
-// (and t.Event to the event log), writing t's Declared, DeclaredSummary and
-// HoldsSlot with it, in one transaction. It reports false when the agent is
-// already in t.To: then only those fields are written, with no history row
-// or event, so StateSince keeps meaning "in this state since". An ended
+// (and t.Event to the event log), writing t.Run with it, in one
+// transaction. It reports false when the agent is already in t.To: then
+// only t.Run is written, with no history row or event, so StateSince keeps
+// meaning "in this state since". An ended
 // agent is ErrEnded; a t.From that doesn't match is ErrConflict; an unknown
 // t.To is ErrInvalidTransition; none of these writes anything. Ending an
 // agent unparks it: an ended agent has no process to free.
@@ -497,12 +509,8 @@ func (t *Transition) check() error {
 // agent's asks and unparks it, and the history and t.Event are appended.
 func (a *Agents) move(ctx context.Context, tx *sqlitex.Tx, t *Transition, from AgentState) error {
 	at := ms.Encode(now(a.clock))
-	run, set := t.withContext(runUpdate(tx, t.Agent))
-	if t.To.Ends() {
-		// Before the agents row ends: an ended agent can't be parked.
-		run, set = run.Set("parked_at = NULL"), true
-	}
-	if set {
+	// Before the agents row ends: an ended agent can't be parked.
+	if run := t.runUpdate(tx, t.To.Ends()); run != nil {
 		if _, err := run.Exec(ctx); err != nil {
 			return fmt.Errorf("state: recording the run of agent %s: %w", t.Agent, err)
 		}
@@ -536,37 +544,36 @@ func (a *Agents) move(ctx context.Context, tx *sqlitex.Tx, t *Transition, from A
 	return nil
 }
 
-// setContext writes t's fields for an agent already in t.To, if it sets any.
+// setContext writes t's run for an agent already in t.To, if it sets one.
 func (a *Agents) setContext(ctx context.Context, tx *sqlitex.Tx, t *Transition) error {
-	q, set := t.withContext(runUpdate(tx, t.Agent))
-	if !set {
+	q := t.runUpdate(tx, false)
+	if q == nil {
 		return nil
 	}
 	if _, err := q.Exec(ctx); err != nil {
-		return fmt.Errorf("state: recording the declaration and slot of agent %s: %w", t.Agent, err)
+		return fmt.Errorf("state: recording the run of agent %s: %w", t.Agent, err)
 	}
 	return nil
 }
 
-// runUpdate is an update of agent id's run.
-func runUpdate(tx *sqlitex.Tx, id ident.AgentID) *bun.UpdateQuery {
-	return tx.NewUpdate().Table("agent_runs").Where("agent_id = ?", string(id))
-}
-
-// withContext adds the fields t sets to q, an update of its agent's run, and
-// reports whether it set any.
-func (t *Transition) withContext(q *bun.UpdateQuery) (*bun.UpdateQuery, bool) {
-	set := false
-	if t.Declared != nil {
-		q, set = q.Set("declared = ?", *t.Declared), true
+// runUpdate is the update of t's agent's run that t makes, unparking it if
+// unpark, or nil for none.
+func (t *Transition) runUpdate(tx *sqlitex.Tx, unpark bool) *bun.UpdateQuery {
+	if t.Run == nil && !unpark {
+		return nil
 	}
-	if t.DeclaredSummary != nil {
-		q, set = q.Set("declared_summary = ?", *t.DeclaredSummary), true
+	q := tx.NewUpdate().Table("agent_runs").Where("agent_id = ?", string(t.Agent))
+	if r := t.Run; r != nil {
+		q = q.Set("nudges = ?", r.Nudges).Set("recoveries = ?", r.Recoveries).Set("blocked_told = ?", r.BlockedTold).
+			Set("declared = ?", r.Declared).Set("declared_summary = ?", r.DeclaredSummary).Set("holds_slot = ?", r.HoldsSlot)
+		if !unpark {
+			q = q.Set("parked_at = ?", ms.EncodePtr(r.ParkedAt))
+		}
 	}
-	if t.HoldsSlot != nil {
-		q, set = q.Set("holds_slot = ?", *t.HoldsSlot), true
+	if unpark {
+		q = q.Set("parked_at = NULL")
 	}
-	return q, set
+	return q
 }
 
 // History returns an agent's state changes, oldest first.
@@ -603,87 +610,10 @@ func (a *Agents) RotateTokenHash(ctx context.Context, id ident.AgentID, hash str
 	})
 }
 
-// SetDeclared records what an attached agent declared, "" to clear it.
-func (a *Agents) SetDeclared(ctx context.Context, id ident.AgentID, declared, summary string) error {
-	return a.updateRunLive(ctx, id, func(q *bun.UpdateQuery) *bun.UpdateQuery {
-		return q.Set("declared = ?", declared).Set("declared_summary = ?", summary)
-	})
-}
-
-// SetParked records whether the agent is parked: stopped to free a process,
-// to be resumed by id when it next has work.
-func (a *Agents) SetParked(ctx context.Context, id ident.AgentID, parked bool) error {
-	var at *int64
-	if parked {
-		n := ms.Encode(a.clock.Now())
-		at = &n
-	}
-	return a.updateRunLive(ctx, id, func(q *bun.UpdateQuery) *bun.UpdateQuery {
-		return q.Set("parked_at = ?", at)
-	})
-}
-
 // SetProgressNote records the agent's own one-line note.
 func (a *Agents) SetProgressNote(ctx context.Context, id ident.AgentID, note string) error {
 	return a.updateLive(ctx, id, func(q *bun.UpdateQuery) *bun.UpdateQuery {
 		return q.Set("progress_note = ?", note)
-	})
-}
-
-// AddNudge counts one more nudge and returns the new count, so the caller
-// can tell when the agent has had enough to be called stalled.
-func (a *Agents) AddNudge(ctx context.Context, id ident.AgentID) (int, error) {
-	n, err := a.bump(ctx, id, "nudges")
-	if err != nil {
-		return 0, fmt.Errorf("state: nudging agent %s: %w", id, err)
-	}
-	return n, nil
-}
-
-// ResetNudges zeroes the nudge count, once the agent shows it is working.
-func (a *Agents) ResetNudges(ctx context.Context, id ident.AgentID) error {
-	return a.updateRunLive(ctx, id, func(q *bun.UpdateQuery) *bun.UpdateQuery {
-		return q.Set("nudges = 0")
-	})
-}
-
-// SetBlockedTold records what the agent was last told about its ticket's
-// blockers.
-func (a *Agents) SetBlockedTold(ctx context.Context, id ident.AgentID, blocked bool) error {
-	return a.updateRunLive(ctx, id, func(q *bun.UpdateQuery) *bun.UpdateQuery {
-		return q.Set("blocked_told = ?", blocked)
-	})
-}
-
-// AddRecovery counts one more resume after the harness died and returns the
-// new count, so the caller can give up on an agent that keeps dying.
-func (a *Agents) AddRecovery(ctx context.Context, id ident.AgentID) (int, error) {
-	n, err := a.bump(ctx, id, "recoveries")
-	if err != nil {
-		return 0, fmt.Errorf("state: counting a recovery of agent %s: %w", id, err)
-	}
-	return n, nil
-}
-
-// bump adds one to a live agent's run counter column and returns the new
-// value.
-func (a *Agents) bump(ctx context.Context, id ident.AgentID, column string) (int, error) {
-	var n int
-	err := a.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
-		found, err := sqlitex.ScanOne(ctx, liveRun(runUpdate(tx, id)).Set("? = ? + 1", bun.Ident(column), bun.Ident(column)).
-			Returning("?", bun.Ident(column)), &n)
-		if err != nil || found {
-			return err
-		}
-		return requireLive(ctx, tx, id)
-	})
-	return n, err
-}
-
-// ResetRecoveries zeroes the recovery count, once the agent finishes a turn.
-func (a *Agents) ResetRecoveries(ctx context.Context, id ident.AgentID) error {
-	return a.updateRunLive(ctx, id, func(q *bun.UpdateQuery) *bun.UpdateQuery {
-		return q.Set("recoveries = 0")
 	})
 }
 
@@ -891,25 +821,6 @@ func (a *Agents) updateLive(ctx context.Context, id ident.AgentID, set func(*bun
 		}
 		return nil
 	})
-}
-
-// updateRunLive is updateLive for the agent's run.
-func (a *Agents) updateRunLive(ctx context.Context, id ident.AgentID, set func(*bun.UpdateQuery) *bun.UpdateQuery) error {
-	return a.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
-		res, err := liveRun(runUpdate(tx, id)).Apply(set).Exec(ctx)
-		if err != nil {
-			return fmt.Errorf("state: updating the run of agent %s: %w", id, err)
-		}
-		if n, _ := res.RowsAffected(); n == 0 {
-			return requireLive(ctx, tx, id)
-		}
-		return nil
-	})
-}
-
-// liveRun limits q, an update of a run, to a live agent's.
-func liveRun(q *bun.UpdateQuery) *bun.UpdateQuery {
-	return q.Where("agent_id IN (SELECT id FROM agents WHERE ended_at IS NULL)")
 }
 
 // requireLive is ErrNotFound for an agent that doesn't exist and ErrEnded

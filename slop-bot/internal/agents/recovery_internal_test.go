@@ -98,28 +98,24 @@ func (x *recovering) agent(t *testing.T) *state.Agent {
 	return a
 }
 
-// An agent whose harness died is resumed, told its turn was cut short,
-// recoveryLimit times in a row; the next is given up on.
-func TestARecoveryResumesUntilItsLimit(t *testing.T) {
+// An agent whose harness died is resumed, told its turn was cut short. The
+// verdict counts nothing: its machine counts the resume, and gives the
+// agent up past the limit (agentfsm's TestARecoveryPastTheLimitGivesUp).
+func TestARecoveryResumes(t *testing.T) {
 	t.Parallel()
 	x := newRecovering(t)
-	for i := range recoveryLimit {
+	for i := range recoveryLimit + 1 {
 		v := x.v.verdict(context.Background(), x.r.id)
 		require.Equal(t, recoverResume, v.kind, "resume %d", i+1)
 		assert.Equal(t, recoveredNote, v.note)
 		assert.Equal(t, x.r.id, v.agent.ID)
 	}
-
-	v := x.v.verdict(context.Background(), x.r.id)
-
-	assert.Equal(t, recoverGiveUp, v.kind)
-	assert.Equal(t, fmt.Sprintf("its harness died %d times in a row", recoveryLimit+1), v.why)
+	assert.Zero(t, x.agent(t).Recoveries, "not counted here")
 }
 
 // What else a recovery can find: the ticket finished meanwhile (the agent
 // ends done), or nothing to do: the agent has ended, already runs again (a
-// start it waited for brought it back), or its count couldn't be kept.
-// Only a resume or a give-up counts.
+// start it waited for brought it back).
 func TestARecoveryLooksBeforeItCounts(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -138,8 +134,6 @@ func TestARecoveryLooksBeforeItCounts(t *testing.T) {
 			_, err := x.r.m.opts.State.Agents.SetState(context.Background(), &state.Transition{Agent: x.r.id, To: state.StateReleased, Reason: "test"})
 			require.NoError(t, err)
 		}},
-		{name: "count not kept", kind: recoverNone,
-			setup: func(_ *testing.T, x *recovering) { x.v.agents = &uncountable{recoveryRecords: x.v.agents} }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -150,16 +144,8 @@ func TestARecoveryLooksBeforeItCounts(t *testing.T) {
 
 			assert.Equal(t, tc.kind, v.kind)
 			assert.Equal(t, tc.why, v.why)
-			assert.Zero(t, x.agent(t).Recoveries, "not counted")
 		})
 	}
-}
-
-// uncountable fails every recovery count.
-type uncountable struct{ recoveryRecords }
-
-func (*uncountable) AddRecovery(context.Context, ident.AgentID) (int, error) {
-	return 0, errors.New("disk full")
 }
 
 // A session that outlived the daemon is taken back as it runs, with

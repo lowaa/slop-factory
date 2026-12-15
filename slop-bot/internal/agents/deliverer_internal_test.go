@@ -164,30 +164,27 @@ func TestASteerTakesNoSlot(t *testing.T) {
 	assert.Equal(t, state.DeliverySteer, got[0].DeliveryPath)
 }
 
-// A delivery ends the agent's run of nudges, unless it was only nudges: a
-// nudge it ignores must still count towards its stall.
-func TestADeliveryEndsARunOfNudgesUnlessItWasOne(t *testing.T) {
+// A delivery says whether it was only nudges, for the machine to end the
+// agent's run of them on anything else: a nudge it ignores must still count
+// towards its stall.
+func TestADeliverySaysWhetherItWasOnlyNudges(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		kind state.MessageKind
-		want int
+		want bool
 	}{
-		{state.KindTell, 0},
-		{state.KindNudge, 1},
+		{state.KindTell, false},
+		{state.KindNudge, true},
 	} {
 		t.Run(string(tc.kind), func(t *testing.T) {
 			t.Parallel()
 			x := newDelivering(t, nil)
-			agents := x.r.m.opts.State.Agents
-			_, err := agents.AddNudge(context.Background(), x.r.id)
-			require.NoError(t, err)
 			x.queue(t, tc.kind, "carry on")
 
-			x.d.deliver(context.Background(), x.r, x.r.session(), x.pending(t))
+			out := x.d.deliver(context.Background(), x.r, x.r.session(), x.pending(t))
 
-			rec, err := agents.Get(context.Background(), x.r.id)
-			require.NoError(t, err)
-			assert.Equal(t, tc.want, rec.Nudges)
+			require.Equal(t, deliverySent, out.kind)
+			assert.Equal(t, tc.want, out.nudges)
 		})
 	}
 }
