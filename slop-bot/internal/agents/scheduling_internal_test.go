@@ -36,6 +36,12 @@ func bareManager(t *testing.T, maxLive int) *Manager {
 // idleConv is a conversation that exists, which is all parking asks of it.
 type idleConv struct{ harness.Conversation }
 
+// runBy has m run a, wired over m's stores as they are now.
+func (a *agent) runBy(m *Manager) {
+	m.wire()
+	a.m, a.stores = m, m.agentStores
+}
+
 func idleAgent(id ident.AgentID, since time.Time) *agent {
 	a := &agent{id: id, ticket: ident.TicketID("t-" + string(id)), pool: state.PoolNormal}
 	a.status.Store(&agentfsm.Status{State: state.StateIdle, Since: since, Parkable: true, ConvUp: true})
@@ -213,7 +219,7 @@ func TestALastingSessionIsLetGoOfOnceByWhicheverComesFirst(t *testing.T) {
 	m.opts.State = openState(t, clock.Real{})
 	conv := &lastingConv{}
 	a := idleAgent("a", time.Time{})
-	a.m = m
+	a.runBy(m)
 	s := &session{conv: conv, caps: harness.Capabilities{OutlivesDaemon: true}, exited: make(chan struct{})}
 
 	assert.True(t, a.letGoLasting(context.Background(), s))

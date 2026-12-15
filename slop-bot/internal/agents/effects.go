@@ -191,21 +191,20 @@ func (a *agent) settleFacts(ctx context.Context, e agentfsm.LoadSettleFacts) (ag
 }
 
 func (a *agent) readSettleFacts(ctx context.Context, e agentfsm.LoadSettleFacts) (agentfsm.SettleFacts, error) {
-	m := a.m
 	f := agentfsm.SettleFacts{When: a.now(), Gen: e.Gen, Outcome: e.Outcome, Text: e.Text}
-	asks, err := m.opts.State.Messages.OpenAsksFrom(ctx, a.id)
+	asks, err := a.stores.messages.OpenAsksFrom(ctx, a.id)
 	if err != nil {
 		return f, err
 	}
 	f.OpenAsks = len(asks) > 0
-	t, err := m.opts.Tickets.Get(ctx, a.ticket)
+	t, err := a.stores.tickets.Get(ctx, a.ticket)
 	switch {
 	case err == nil:
 		f.Discussion, f.Blockers = t.Status == tickets.StatusDiscussion, len(t.BlockedBy) > 0
 	case !errors.Is(err, tickets.ErrNotFound):
 		return f, err
 	}
-	pending, err := m.opts.State.Messages.Pending(ctx, state.AgentParty(a.id))
+	pending, err := a.stores.messages.Pending(ctx, state.AgentParty(a.id))
 	if err != nil {
 		return f, err
 	}
@@ -326,7 +325,7 @@ func (a *agent) owedBy(f agentfsm.Effect) []*owed {
 		}, then: a.tellNow}}
 	case agentfsm.RevokeMerge:
 		return []*owed{{what: "clearing a merge authorisation", do: func(ctx context.Context) error {
-			return m.opts.State.MergeGrants.Revoke(ctx, a.ticket)
+			return a.stores.grants.Revoke(ctx, a.ticket)
 		}}}
 	case agentfsm.ReleaseLease:
 		return []*owed{{what: "releasing an attach lease", do: func(ctx context.Context) error {
@@ -336,7 +335,7 @@ func (a *agent) owedBy(f agentfsm.Effect) []*owed {
 		// The machine counted it. Logged once queued, so a nudge retried
 		// is logged once.
 		return []*owed{{what: "nudging", do: func(ctx context.Context) error {
-			_, err := m.opts.State.Messages.Enqueue(ctx, &state.NewMessage{
+			_, err := a.stores.messages.Enqueue(ctx, &state.NewMessage{
 				From: state.UserParty, To: state.AgentParty(a.id), Kind: state.KindNudge, Body: nudgeText,
 			})
 			if err == nil {
@@ -377,7 +376,7 @@ func (a *agent) recordOp(r agentfsm.Record) *owed {
 // once a delivery has failed: once it can, a Tell delivers them.
 func (a *agent) pendingOp() *owed {
 	return &owed{what: "reading pending messages", later: true, do: func(ctx context.Context) error {
-		_, err := a.m.opts.State.Messages.Pending(ctx, state.AgentParty(a.id))
+		_, err := a.stores.messages.Pending(ctx, state.AgentParty(a.id))
 		return err
 	}, then: a.tellNow}
 }
@@ -491,7 +490,7 @@ func (a *agent) finish(ctx context.Context, summary string) agentfsm.Event {
 	}
 	if summary != "" {
 		op := &owed{what: "posting the summary", do: func(ctx context.Context) error {
-			_, err := m.opts.Tickets.Comment(ctx, by, a.ticket, "**Done.** "+summary)
+			_, err := a.stores.tickets.Comment(ctx, by, a.ticket, "**Done.** "+summary)
 			return err
 		}}
 		if !a.pay(ctx, op) {

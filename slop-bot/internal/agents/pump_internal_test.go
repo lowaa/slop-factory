@@ -22,7 +22,7 @@ func TestAWorktreeSyncThatCantReadIsOverAllTheSame(t *testing.T) {
 	m := bareManager(t, 4)
 	m.opts.State = openState(t, clock.Real{})
 	a := idleAgent("not-recorded", time.Time{})
-	a.m = m
+	a.runBy(m)
 
 	ev, ok := a.syncWorktrees(context.Background(), 7)
 
@@ -60,7 +60,7 @@ func TestNoticesAndUserNotesSayWhatHappened(t *testing.T) {
 func TestAHarnessEventIsTheMachinesOwn(t *testing.T) {
 	t.Parallel()
 	a := idleAgent("a1", time.Time{})
-	a.m = bareManager(t, 4)
+	a.runBy(bareManager(t, 4))
 	cv := agentfsm.Conv{When: agentfsm.When{At: t0Park}, Gen: 3}
 	for name, c := range map[string]struct {
 		ev   harness.Event

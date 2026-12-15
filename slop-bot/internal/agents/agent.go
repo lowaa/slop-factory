@@ -40,6 +40,7 @@ type (
 // publishes after each event, and the session it runs.
 type agent struct {
 	m       *Manager
+	stores  *agentStores
 	id      ident.AgentID
 	ticket  ident.TicketID
 	harness string
@@ -177,7 +178,7 @@ func (m *Manager) newAgent(args *agentArgs) (*agent, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &agent{m: m, id: args.id, ticket: args.ticket, harness: args.harness, pool: args.pool,
+	a := &agent{m: m, stores: m.agentStores, id: args.id, ticket: args.ticket, harness: args.harness, pool: args.pool,
 		changed: make(chan struct{}), endDone: make(chan struct{})}
 	a.store, err = agentstore.New(&agentstore.Options{
 		Agents: m.states, Definition: def, Logger: m.opts.Logger, Recorded: args.recorded,

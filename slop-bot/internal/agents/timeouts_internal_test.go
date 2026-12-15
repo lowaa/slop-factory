@@ -150,6 +150,7 @@ func TestAWorktreeSyncIsBoundedByStartTimeoutOnTheInjectedClock(t *testing.T) {
 	wts := &hungWorktrees{entered: make(chan struct{})}
 	a.m.opts.Worktrees = wts
 	a.m.opts.Tickets = ticketOf{t: &tickets.Ticket{ID: a.ticket, Repos: []string{"app"}}}
+	a.stores.tickets = a.m.opts.Tickets
 	out := make(chan agentfsm.Event, 1)
 	go func() {
 		ev, _ := a.syncWorktrees(context.Background(), 5)

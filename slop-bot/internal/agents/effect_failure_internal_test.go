@@ -52,7 +52,7 @@ func failingAgent(t *testing.T) (*agent, *sqlitex.DB) {
 	m := bareManager(t, 4)
 	m.opts.State, m.opts.Clock, m.opts.Logger = st, clk, slog.New(slog.DiscardHandler)
 	m.wire()
-	a := &agent{m: m, id: "a1", ticket: "T-1", pool: state.PoolNormal}
+	a := &agent{m: m, stores: m.agentStores, id: "a1", ticket: "T-1", pool: state.PoolNormal}
 	return a, db
 }
 
@@ -254,6 +254,7 @@ func TestAGiveUpsTicketParkIsTriedOnce(t *testing.T) {
 	a, _ := failingAgent(t)
 	moved := &movedTickets{}
 	a.m.opts.Tickets = moved
+	a.stores.tickets = a.m.opts.Tickets
 	require.NoError(t, a.m.afterGiveUp(context.Background(), a.id, a.ticket, "it kept crashing"), "nothing for the outbox to retry")
 	assert.Equal(t, int32(1), moved.updates.Load())
 }
@@ -283,6 +284,7 @@ func TestATurnsEndIsSettledOnWhatItsFactsSayOnceTheyCanBeRead(t *testing.T) {
 	clk := a.m.opts.Clock.(*clock.Fake)
 	down := &downTickets{up: make(chan struct{})}
 	a.m.opts.Tickets = down
+	a.stores.tickets = a.m.opts.Tickets
 	got := make(chan agentfsm.Event, 1)
 	go func() {
 		ev, _ := a.settleFacts(context.Background(), agentfsm.LoadSettleFacts{Gen: 1})

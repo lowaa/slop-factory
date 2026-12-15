@@ -53,7 +53,7 @@ func (a *agent) resume(ctx context.Context, w *agentWork, e agentfsm.ResumeConv)
 			}
 		}
 	}
-	rec, err := m.opts.State.Agents.Get(ctx, a.id)
+	rec, err := a.stores.records.Get(ctx, a.id)
 	if err != nil {
 		return failed(err)
 	}
@@ -262,11 +262,11 @@ func (a *agent) syncWorktrees(ctx context.Context, gen int) (agentfsm.Event, boo
 	// Every way out says the sync is over, so the next can run: one that
 	// couldn't read is tried again by the scheduler's next sync.
 	done := agentfsm.WorktreesSynced{When: a.now(), Gen: gen}
-	rec, err := m.opts.State.Agents.Get(ctx, a.id)
+	rec, err := a.stores.records.Get(ctx, a.id)
 	if err != nil {
 		return done, true
 	}
-	t, err := m.opts.Tickets.Get(ctx, a.ticket)
+	t, err := a.stores.tickets.Get(ctx, a.ticket)
 	if err != nil {
 		return done, true
 	}
@@ -291,7 +291,7 @@ func (a *agent) syncWorktrees(ctx context.Context, gen int) (agentfsm.Event, boo
 		}
 		w.Primary = w.Primary && !primary
 		primary = primary || w.Primary
-		if err := m.opts.State.Agents.AddWorktree(ctx, a.id, &state.Worktree{Repo: w.Repo, Path: w.Path, Branch: w.Branch, Primary: w.Primary}); err != nil {
+		if err := a.stores.records.AddWorktree(ctx, a.id, &state.Worktree{Repo: w.Repo, Path: w.Path, Branch: w.Branch, Primary: w.Primary}); err != nil {
 			m.opts.Logger.Warn("agents: recording a worktree", "agent", a.id, "repo", w.Repo, "err", err)
 			continue
 		}

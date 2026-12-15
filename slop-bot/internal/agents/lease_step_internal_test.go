@@ -248,7 +248,7 @@ func TestALeaseAgreesWithTheMachineWhateverCameOfItsCall(t *testing.T) {
 			ctx := context.Background()
 			id := "a-" + strings.ReplaceAll(name, " ", "-")
 			r := idleAgent(ident.AgentID(id), time.Time{})
-			r.m = m
+			r.runBy(m)
 			_, err := m.opts.State.Agents.Create(ctx, &state.NewAgent{
 				ID: r.id, Ticket: r.ticket, Harness: "claude-code", Driver: "rpc", Pool: state.PoolNormal,
 				State: state.StateWorking, Reason: "test", TokenHash: strings.Repeat("0", 64),
