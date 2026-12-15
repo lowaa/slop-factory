@@ -132,8 +132,8 @@ func (a *agent) runBooks(ctx context.Context, f agentfsm.Effect, w *agentWork) b
 	return true
 }
 
-// startTimer arms the held-delivery retry, on the wait its delivery armed
-// as it saw the delivery held, or a new one.
+// startTimer arms the held-delivery retry for the time the machine set it
+// to, however late the actor gets to it.
 func (a *agent) startTimer(w *agentWork, e agentfsm.StartTimer) {
 	due := a.timerDue(e)
 	w.Go(func(ctx context.Context) (agentfsm.Event, bool) {
