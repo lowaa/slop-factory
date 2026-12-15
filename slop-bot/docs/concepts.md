@@ -17,7 +17,7 @@ Ticket statuses:
 | `discussion` | waiting on a person to resolve a risky decision. Only the user may move a ticket out of it. |
 | `open` | refined, ready to be worked once nothing blocks it |
 | `in_progress` | being worked |
-| `misconfigured` | parked until you fix it: its agent spec failed validation (an unconfigured harness, a bad effort), or its agent failed to start or was given up on (see below) |
+| `misconfigured` | parked until you fix it: its agent spec failed validation (an unconfigured harness, a bad effort), or its agent failed to start, or died or failed to resume too often (see below) |
 | `done` | finished, only from `in_progress` |
 | `cancelled` | dropped |
 
@@ -80,7 +80,8 @@ work. A TUI agent's (agy's) session outlives the daemon instead, and is
 adopted as it runs, with its token: one caught mid-work is told that its
 slop-bot calls may have failed meanwhile. `slop-bot uninstall` ends those
 sessions. A ticket that is done or cancelled ends its agent, running or not,
-at restart too.
+at restart too. An agent the daemon stopped before it had a conversation is
+released, and its ticket, not parked, gets a new agent.
 
 ### The agent machine
 
