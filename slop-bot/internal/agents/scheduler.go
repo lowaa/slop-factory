@@ -276,7 +276,7 @@ func (m *Manager) endForTicket(ctx context.Context, a *state.Agent, st tickets.S
 		return
 	}
 	if !m.isStarting(a.Ticket) {
-		m.endRecord(ctx, a, state.StateDone, reason)
+		m.endRecord(ctx, a, reason)
 	}
 }
 

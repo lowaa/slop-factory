@@ -26,6 +26,7 @@ func staticEvents() []Event {
 		Wake{When: w}, SlotServed{When: w}, ParkChosen{When: w},
 		DrainBegun{When: w}, End{When: w, Reason: EndMarkedDone}, End{When: w, Forced: true, Reason: EndCancelled},
 		StallDue{When: w}, EndWorkDone{When: w},
+		Restored{When: w}, Restored{When: w, Lease: true, Holder: seedHolder},
 	}
 }
 

@@ -71,6 +71,8 @@ const (
 	KindFinished
 	KindFinishFailed
 	KindEndWorkDone
+	// KindRestored is only ever a restored machine's first event.
+	KindRestored
 
 	// Raised by the machine itself, for one region to move another.
 
@@ -97,7 +99,7 @@ var kindNames = [...]string{
 	KindHandOverReady: "HandOverReady", KindHandOverFailed: "HandOverFailed",
 	KindWorktreesSynced: "WorktreesSynced", KindResume: "Resume", KindResumed: "Resumed",
 	KindResumeFailed: "ResumeFailed", KindGiveUp: "GiveUp", KindFinished: "Finished",
-	KindFinishFailed: "FinishFailed", KindEndWorkDone: "EndWorkDone", KindSettle: "Settle", KindFinishBegun: "FinishBegun", KindSpawned: "Spawned",
+	KindFinishFailed: "FinishFailed", KindEndWorkDone: "EndWorkDone", KindRestored: "Restored", KindSettle: "Settle", KindFinishBegun: "FinishBegun", KindSpawned: "Spawned",
 }
 
 func (k Kind) String() string {
@@ -435,10 +437,25 @@ type ResumeFailed struct {
 	Err string
 }
 
-// GiveUp is the owner's recovery giving up on the agent.
+// GiveUp is the owner giving up on the agent: its recovery, or a start
+// that never got a conversation going.
 type GiveUp struct {
 	When
 	Why string
+	// LeaveTicket doesn't park the ticket, as a recovery's give-up does: its
+	// owner decides what next (a failed start parks it itself; one cut
+	// short, or never begun, leaves it for a new agent).
+	LeaveTicket bool
+}
+
+// Restored is a restored machine's first event, never a later one: it
+// reconciles the recorded Activity leaf with the attach lease the record
+// holds, where the daemon stopped between writing one and the other.
+type Restored struct {
+	When
+	// Lease is a lease held, by Holder.
+	Lease  bool
+	Holder string
 }
 
 // Finished is the ticket moved to done by the agent's own done.
@@ -489,6 +506,7 @@ func (ParkChosen) Kind() Kind          { return KindParkChosen }
 func (DrainBegun) Kind() Kind          { return KindDrainBegun }
 func (End) Kind() Kind                 { return KindEnd }
 func (EndWorkDone) Kind() Kind         { return KindEndWorkDone }
+func (Restored) Kind() Kind            { return KindRestored }
 func (SettleFacts) Kind() Kind         { return KindSettleFacts }
 func (Delivered) Kind() Kind           { return KindDelivered }
 func (DeliveryWaiting) Kind() Kind     { return KindDeliveryWaiting }

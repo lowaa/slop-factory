@@ -180,6 +180,19 @@ var (
 	unparkable = when("parked, live, no conversation", func(c *agentCtx, _ Event, in view) bool {
 		return in.Is(Live) && !convUp(c) && !in.Is(Draining) && !in.Is(Ending)
 	})
+	// A restored agent attached with no lease, and nothing under way, had
+	// its hand-back cut short: the lease went, the resume didn't.
+	handBackCutShort = guardOn("attached, its lease gone", func(c *agentCtx, ev Restored, in view) bool {
+		return !ev.Lease && !c.Lease && !convUp(c) && c.HandBack == nil && c.Pending.HandBack == 0 && in.Is(LifeLive)
+	})
+	// A restored agent not attached whose record holds a lease had its
+	// attach cut short: the lease was taken, the move not made. Nothing
+	// runs but a person's joined session that outlived the daemon.
+	attachCutShort = guardOn("a lease held, nothing under way", func(c *agentCtx, ev Restored, in view) bool {
+		return ev.Lease && !c.Lease && (!convUp(c) || c.Joined) && !c.HandingOver && c.HandBack == nil &&
+			c.Pending.Attach == 0 && c.Pending.HandBack == 0 && in.Is(LifeLive)
+	})
+
 	// A give-up releases an agent with nothing running and nobody holding
 	// it: a person's TUI, or a park still stopping, keeps it; a finish under
 	// way decides it (its failure recovers it again).

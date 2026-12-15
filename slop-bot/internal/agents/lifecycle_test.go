@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
+	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentfsm"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
@@ -75,11 +76,14 @@ func TestAFailedStartReleasesTheAgentAndParksTheTicket(t *testing.T) {
 		}
 	})
 	tk := f.file("t", nil)
+	gaveUp := f.await(agents.EventState, toState(state.StateReleased))
+	assert.Regexp(t, `^given up: failed to start: .*no such binary$`, reason(gaveUp))
 	released := f.await(agents.EventReleased, nil)
 	f.await(agents.EventMisconfigure, nil)
 	a, err := f.state.Agents.Get(context.Background(), released.Agent)
 	require.NoError(t, err)
 	assert.Equal(t, state.StateReleased, a.State)
+	assert.Equal(t, 1, f.count(ofType("", agents.EventMisconfigure)), "parked by the start alone, not its give-up too")
 	f.noLiveAgent(tk.ID)
 	assert.Equal(t, tickets.StatusMisconfigured, f.ticket(tk.ID).Status, "parked, not retried in a loop")
 	assert.Equal(t, []ident.TicketID{tk.ID}, f.wts.cleanups, "its worktrees were cleaned up")
@@ -217,10 +221,32 @@ func TestATicketCancelledWhileTheDaemonWasDownEndsItsAgent(t *testing.T) {
 		}
 	})
 	f.restartWith(func() { f.setStatus(tk.ID, tickets.StatusCancelled) })
+	f.await(agents.EventState, func(e *state.Event) bool {
+		return e.Agent == agent.Agent && withReason(state.StateDone, agentfsm.EndCancelled)(e)
+	})
 	f.await(agents.EventFinished, func(e *state.Event) bool { return e.Agent == agent.Agent })
 	assert.Zero(t, resumes.Load(), "ended from its record, never resumed into the cancelled work")
 	f.noLiveAgent(tk.ID)
 	assert.Equal(t, []ident.TicketID{tk.ID}, f.wts.cleanups)
+}
+
+// An agent the daemon stopped before it had a conversation is released at
+// the next start, by its machine, and its ticket is left for a new agent:
+// nothing it did failed, so it isn't parked as misconfigured.
+func TestARestartReleasesAnAgentThatNeverStartedAConversation(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "")
+	tk := f.noAgentTicket()
+	var a *state.Agent
+	f.restartWith(func() { a = f.deadAgent(tk) })
+
+	f.await(agents.EventState, func(e *state.Event) bool {
+		return e.Agent == a.ID && withReason(state.StateReleased, "given up: it never started a conversation to resume")(e)
+	})
+	f.await(agents.EventReleased, func(e *state.Event) bool { return e.Agent == a.ID })
+	f.noLiveAgent(tk.ID)
+	assert.Zero(t, f.count(ofType("", agents.EventMisconfigure)))
+	assert.NotEqual(t, tickets.StatusMisconfigured, f.ticket(tk.ID).Status)
 }
 
 // A daemon stopping while a new agent's worktrees are made is no fault of

@@ -156,6 +156,8 @@ func TestAnAttachCutShortByARestartBeforeItsStateIsAttached(t *testing.T) {
 	f.restartWith(func() {
 		require.NoError(t, f.state.Agents.AcquireLease(context.Background(), agent.Agent, &state.Lease{Holder: holder, ExpiresAt: t0.Add(time.Hour)}))
 	})
+	// Its machine makes the move, and records it with its reason.
+	f.await(agents.EventState, withReason(state.StateAttached, "attached at restart: "+holder))
 	rec, err := f.state.Agents.Get(context.Background(), agent.Agent)
 	require.NoError(t, err)
 	assert.Equal(t, state.StateAttached, rec.State)
