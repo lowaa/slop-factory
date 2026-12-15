@@ -13,7 +13,7 @@
 ./internal/cli 88.5
 ./internal/concurrency 95.5
 ./internal/config 98.7
-./internal/control 89.7
+./internal/control 89.9
 ./internal/daemon 90.9
 ./internal/doctor 95.5
 ./internal/doctor/doctortest 100.0
@@ -36,7 +36,7 @@
 ./internal/harness/pi 95.0
 ./internal/harness/registry 97.5
 ./internal/harness/rpcdriver 98.3
-./internal/harness/rpcdriver/rpctest 92.9
+./internal/harness/rpcdriver/rpctest 93.4
 ./internal/harness/sessionhost 93.6
 ./internal/harness/sessionhost/tmuxtest 98.3
 ./internal/harness/tuidriver 90.1
@@ -68,4 +68,4 @@
 ./internal/upgrade/upgradetest 100.0
 ./internal/version 100.0
 ./internal/worktree 87.6
-total 92.2
+total 92.3

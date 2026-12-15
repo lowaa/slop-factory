@@ -1,15 +1,15 @@
 {
-  "functions": 2494,
+  "functions": 2497,
   "cyclomatic": {
     "threshold": 15,
-    "mean": 3.39,
+    "mean": 3.38,
     "p90": 8,
     "max": 15,
     "over_threshold": 0
   },
   "cognitive": {
     "threshold": 20,
-    "mean": 2.72,
+    "mean": 2.71,
     "p90": 8,
     "max": 20,
     "over_threshold": 0
@@ -18,7 +18,7 @@
     {
       "file": "internal/agents/spawn.go",
       "function": "(*Manager).spawnAgent",
-      "lines": 76,
+      "lines": 77,
       "cyclomatic": 15,
       "cognitive": 19
     },
@@ -32,7 +32,7 @@
     {
       "file": "internal/agents/agent.go",
       "function": "(*Manager).newAgent",
-      "lines": 66,
+      "lines": 69,
       "cyclomatic": 12,
       "cognitive": 16
     },
