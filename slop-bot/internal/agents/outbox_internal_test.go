@@ -53,10 +53,10 @@ func (a *agent) onActor(t *testing.T, f func(ctx context.Context, w *agentWork))
 	t.Helper()
 	ran := make(chan struct{})
 	require.NoError(t, a.actor.Inspect(context.Background(), func(fsm.View[agentfsm.State], *agentfsm.Ctx) {
-		a.later = append(a.later, func(ctx context.Context, w *agentWork) {
+		a.onPostStep = func(ctx context.Context, w *agentWork) {
 			defer close(ran)
 			f(ctx, w)
-		})
+		}
 	}))
 	a.post(agentfsm.Tell{When: a.now()}) // any event: its AfterEvent runs it
 	<-ran
