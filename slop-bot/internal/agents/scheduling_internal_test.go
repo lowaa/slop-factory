@@ -273,8 +273,8 @@ func TestARequestAfterTheSlotSchedulerEndsIsRefused(t *testing.T) {
 	assert.False(t, m.slots.beginDrain(), "a second Stop waits for the first")
 }
 
-// An agent being parked that is sent a message (a tell that found it just
-// before the park took it out of the live agents) queues for a slot: the queue
+// An agent being parked that is sent a message (a tell that found it
+// running just before its machine had the park) queues for a slot: the queue
 // place has it resumed for the message, which would otherwise wait for good.
 // A slot it carried from a hand-back isn't spent by the refusal.
 func TestAMessageForAnAgentBeingParkedQueuesIt(t *testing.T) {

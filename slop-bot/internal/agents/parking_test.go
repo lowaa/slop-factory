@@ -32,8 +32,8 @@ func (f *fixture) waitingAgent(title string, mut func(*tickets.NewTicket)) (*fak
 
 // parksRefused waits for n agents' parks to be refused, and for the starts
 // that chose them to settle: the refusal is logged on the agent's actor,
-// and the start puts the agent back among the live (and a parked one it
-// was making room for back among the parked) once it hears.
+// and the start drops its park intent, and gives up the start it was
+// making room for, once it hears.
 func (f *fixture) parksRefused(n int) map[ident.AgentID]bool {
 	f.t.Helper()
 	refused := map[ident.AgentID]bool{}
