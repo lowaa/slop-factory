@@ -146,6 +146,9 @@ type Manager struct {
 	// startBusy, set by tests, runs when a start on the caller's goroutine
 	// (claimStart) finds its ticket's place taken.
 	startBusy func(ident.TicketID)
+	// parkChosen, set by tests, runs when a park's agent has had
+	// ParkChosen, before the park reads what came of it.
+	parkChosen func(id ident.AgentID)
 
 	limits *limits
 	// wake fires when the earliest held harness's window resets, at

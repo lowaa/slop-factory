@@ -233,7 +233,7 @@ func (m *Manager) endRestored(ctx context.Context, rec *state.Agent, end func(ag
 	}
 	// Posted before the actor runs, so it is the machine's first event.
 	a.post(end(a.now()))
-	if !m.slots.keep(a, false, false) {
+	if !m.slots.keep(a, false) {
 		// The drain has taken its final look (a start that outlived its
 		// grace): it is ended all the same, on an actor of its own, or its
 		// record would be left live for the next daemon to resume. Its
@@ -538,7 +538,7 @@ func (m *Manager) resumeRecorded(ctx context.Context, rec *state.Agent) {
 	a.post(agentfsm.Restored{When: a.now()})
 	dead := rec.State == state.StateCrashed || rec.State == state.StateExited
 	// One being resumed holds its live place, as a start does.
-	if !m.slots.keep(a, !dead, false) {
+	if !m.slots.keep(a, !dead) {
 		m.opts.Logger.Warn("agents: not resuming an agent: the daemon is stopping", "agent", rec.ID)
 		return
 	}
@@ -591,7 +591,7 @@ func (m *Manager) adoptAttached(ctx context.Context, rec *state.Agent) {
 		_ = m.takeOn(ctx, a, a.session())
 		return
 	}
-	if !m.slots.keep(a, true, false) {
+	if !m.slots.keep(a, true) {
 		m.opts.Logger.Warn("agents: not taking on an attached agent: the daemon is stopping", "agent", rec.ID)
 	}
 }

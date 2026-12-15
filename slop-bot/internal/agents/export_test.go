@@ -153,3 +153,17 @@ func (m *Manager) Evaluate(ctx context.Context) { m.evaluate(ctx) }
 
 // KicksPending is how many kicks wait for the scheduler: at most one.
 func (m *Manager) KicksPending() int { return len(m.kick) }
+
+// ParkStopsBeforeItIsRead has each park wait, once its agent has had
+// ParkChosen, until the agent's process has stopped and its machine has
+// published Parked, before the park reads what came of it: the order a
+// slow reader sees.
+func (m *Manager) ParkStopsBeforeItIsRead() {
+	m.parkChosen = func(id ident.AgentID) {
+		a, ok := m.slots.agentOf(id)
+		if !ok {
+			return
+		}
+		_, _ = a.await(m.base, func(st *agentStatus) bool { return st.Parked || !st.Parking })
+	}
+}

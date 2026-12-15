@@ -32,8 +32,8 @@ func (f *fixture) waitingAgent(title string, mut func(*tickets.NewTicket)) (*fak
 
 // parksRefused waits for n agents' parks to be refused, and for the starts
 // that chose them to settle: the refusal is logged on the agent's actor,
-// and the start puts the agent back among the live (and a parked one it
-// was making room for back among the parked) once it hears.
+// and the start drops its park intent, and gives up the start it was
+// making room for, once it hears.
 func (f *fixture) parksRefused(n int) map[ident.AgentID]bool {
 	f.t.Helper()
 	refused := map[ident.AgentID]bool{}
@@ -276,4 +276,25 @@ func (f *fixture) ticketTitled(title string) ident.TicketID {
 	}
 	f.t.Fatalf("no ticket %q", title)
 	return ""
+}
+
+// A park whose agent has already stopped, its machine Parked, by the time
+// the park reads what came of it, is a park: the agent stays parked, and no
+// second agent is parked for the same start.
+func TestAParkReadLateIsStillAPark(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, twoLive)
+	f.mgr.ParkStopsBeforeItIsRead()
+	_, a1 := f.waitingAgent("first", nil)
+	f.clock.Advance(time.Minute)
+	_, a2 := f.waitingAgent("second", nil)
+
+	f.file("third", nil)
+	third := f.ticketTitled("third")
+	f.awaitExcept(agents.EventSpawned, func(e *state.Event) bool { return e.Ticket == third }, ofType(a2.Agent, agents.EventParked))
+	f.user(f.session())
+	f.mgr.WaitStarts()
+
+	assert.True(t, f.mgr.IsParked(a1.Agent))
+	assert.False(t, f.mgr.IsParked(a2.Agent))
 }

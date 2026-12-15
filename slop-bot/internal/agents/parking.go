@@ -26,26 +26,6 @@ const EventParked = string(api.EventParked)
 // session.
 const EventParkRefused = string(api.EventParkRefused)
 
-// parkedAgent is a live agent with no process, waiting for work.
-type parkedAgent struct {
-	agent *agent
-	// stopped is closed once its process has exited, or the park was given
-	// up (kept): a resume waits for it, so one conversation never runs in
-	// two processes.
-	stopped chan struct{}
-	// kept is a park given up: a person is in its TUI session, or it
-	// stopped being parkable before its machine had the park. The agent is
-	// live again, and nothing is to resume. Set before stopped is closed.
-	kept bool
-}
-
-// newParked is the entry for an agent that already has no process.
-func newParked(a *agent) *parkedAgent {
-	p := &parkedAgent{agent: a, stopped: make(chan struct{})}
-	close(p.stopped)
-	return p
-}
-
 // parkGrace is how long a parked agent's harness gets to stop cleanly before
 // it is killed. It is between turns, so a clean stop is quick; the bound is
 // its own, not the start's, so a slow stop can't eat the time of the start
@@ -68,7 +48,12 @@ func (p *pool) admit(pl state.Pool) (ok bool, victim *agent) {
 // "" for new work). A start counts only until its agent is adopted, so an
 // agent being resumed or handed back isn't counted twice.
 func (p *pool) room(head ident.AgentID) (ok bool, victim *agent) {
-	live := len(p.live)
+	live := 0
+	for _, a := range p.live {
+		if !p.parked(a) {
+			live++
+		}
+	}
 	for ticket := range p.starting {
 		if !p.hasRunner(ticket) {
 			live++
@@ -98,7 +83,7 @@ func (p *pool) victim(head ident.AgentID) *agent {
 	}
 	var cands []parkCandidate
 	for id, a := range p.live {
-		if _, starting := p.starting[a.ticket]; starting || p.streams[id] > 0 || !a.parkable() {
+		if _, starting := p.starting[a.ticket]; starting || p.streams[id] > 0 || !p.parkable(a) {
 			continue
 		}
 		cands = append(cands, parkCandidate{a: a, since: a.since(), queuedAt: p.queuedAt(id)})
@@ -106,60 +91,48 @@ func (p *pool) victim(head ident.AgentID) *agent {
 	return p.parker.victim(headAt, cands)
 }
 
-// park takes v out of the live agents, so it holds no live place: a
-// delivery already past this point finds it parking (takeSlot) and queues
-// it for a slot instead. Its queue place, if it has one, is kept. Its
-// machine stops it (Manager.park), and may refuse: the policy decides on
-// what v last published, the machine on what it is now. It returns nil,
-// parking nothing, when v isn't parkable.
-func (p *pool) park(v *agent) *parkedAgent {
-	if !v.parkable() {
-		return nil
+// park chooses v to be parked: from this step on it holds no live place,
+// and a delivery already past this point finds it parked (takeSlot) and
+// queues it for a slot instead. Its queue place, if it has one, is kept.
+// Its machine stops it (Manager.park), and may refuse: the policy decides
+// on what v last published, the machine on what it is now. It reports
+// false, choosing nothing, when v isn't parkable.
+func (p *pool) park(v *agent) bool {
+	if !p.parkable(v) {
+		return false
 	}
-	delete(p.live, v.id)
-	pa := &parkedAgent{agent: v, stopped: make(chan struct{})}
-	p.parked[v.id] = pa
-	return pa
+	p.intents[v.id] = intentPark
+	return true
 }
 
 // park has v's machine stop it and waits for it to exit, on the goroutine
 // of the start it makes room for. It is between turns, so a clean stop
 // loses nothing; one that outlives parkGrace is killed. A TUI session a
 // person turns out to be in isn't stopped, nor an agent that stopped being
-// parkable before its machine had the park: it is kept live, and park
+// parkable before its machine had the park: it is live again, and park
 // reports false, so the start it was for doesn't go ahead.
-func (m *Manager) park(ctx context.Context, v *agent, pa *parkedAgent) bool {
+//
+// The park intent is dropped once the machine has had ParkChosen: from
+// there its status (Parking, Parked) says whether it is parked.
+func (m *Manager) park(ctx context.Context, v *agent) bool {
 	keep := context.WithoutCancel(ctx)
-	if err := v.fire(keep, agentfsm.ParkChosen{When: v.now()}); err != nil {
-		m.keepLive(v, pa)
+	err := v.fire(keep, agentfsm.ParkChosen{When: v.now()})
+	if m.parkChosen != nil {
+		m.parkChosen(v.id)
+	}
+	m.slots.answer(v, intentPark)
+	st := v.status.Load()
+	if err == nil {
+		// Its process can exit, and its machine have the park, before this
+		// goroutine looks: Parked then, not Parking, and no refusal.
+		st, err = v.await(keep, func(st *agentStatus) bool { return !st.Parking })
+	}
+	if err != nil || !st.Parked {
+		// Live again: the next pass may find it parkable, or another.
+		m.Kick()
 		return false
 	}
-	// Not Parking is a refusal only if it isn't Parked either: its process
-	// can exit, and the machine have the park, before this goroutine looks.
-	// Kept live then, a parked agent would hold a live place, and the start
-	// it was parked for would park another.
-	if st, err := v.await(keep, func(st *agentStatus) bool { return !st.Parking }); err == nil && st.Parked {
-		close(pa.stopped)
-		return true
-	}
-	m.keepLive(v, pa)
-	return false
-}
-
-// keepLive undoes a park its agent's machine refused or gave up: it is live
-// again, holding its place.
-func (m *Manager) keepLive(v *agent, pa *parkedAgent) {
-	m.slots.do(func(p *pool) {
-		if p.parked[v.id] == pa {
-			delete(p.parked, v.id)
-		}
-		if !v.status.Load().Ended {
-			p.live[v.id] = v
-		}
-		pa.kept = true
-		close(pa.stopped)
-	})
-	m.Kick()
+	return true
 }
 
 // adoptParked takes on an agent that was parked when the daemon last
@@ -171,7 +144,7 @@ func (m *Manager) adoptParked(ctx context.Context, a *state.Agent) {
 		m.opts.Logger.Error("agents: restoring a parked agent", "agent", a.ID, "err", err)
 		return
 	}
-	if !m.slots.keep(ag, false, true) {
+	if !m.slots.keep(ag, true) {
 		m.opts.Logger.Warn("agents: not taking on a parked agent: the daemon is stopping", "agent", a.ID)
 		return
 	}
@@ -185,25 +158,30 @@ func (m *Manager) adoptParked(ctx context.Context, a *state.Agent) {
 // wakeParked queues a parked agent for a slot, to be resumed: something came for
 // it. It reports whether id is parked.
 func (m *Manager) wakeParked(id ident.AgentID) (ok bool) {
-	var pa *parkedAgent
+	var a *agent
 	m.slots.do(func(p *pool) {
 		// Queued here, in the step that finds it parked: its machine may not
 		// have the park yet, and would take a Wake as nothing.
-		if pa, ok = p.parked[id]; ok {
-			a := pa.agent
+		if a, ok = p.parkedAgent(id); ok {
 			p.enqueue(slotWait{agent: a.id, ticket: a.ticket, pool: a.pool})
 		}
 	})
 	if ok {
-		pa.agent.post(agentfsm.Wake{When: pa.agent.now()})
+		a.post(agentfsm.Wake{When: a.now()})
 		m.Kick()
 	}
 	return ok
 }
 
 func (m *Manager) isParked(id ident.AgentID) (ok bool) {
-	m.slots.do(func(p *pool) { _, ok = p.parked[id] })
+	m.slots.do(func(p *pool) { _, ok = p.parkedAgent(id) })
 	return ok
+}
+
+// parkedAgent is the live agent id if it is parked.
+func (p *pool) parkedAgent(id ident.AgentID) (*agent, bool) {
+	a, ok := p.live[id]
+	return a, ok && p.parked(a)
 }
 
 // unparkWhenServed resumes a parked agent queued for a slot once it is
@@ -214,13 +192,16 @@ func (m *Manager) unparkWhenServed(id ident.AgentID) {
 	m.slots.do(func(p *pool) { p.unparkWhenServed(id) })
 }
 
+// unparkWhenServed serves only an agent its machine has finished parking:
+// one still stopping its process is served on a later pass (its park's
+// start kicks one as it settles), so one conversation never runs in two
+// processes.
 func (p *pool) unparkWhenServed(id ident.AgentID) {
 	m := p.m
-	pa, ok := p.parked[id]
-	if !ok || p.drain != running {
+	a, ok := p.parkedAgent(id)
+	if !ok || p.drain != running || p.intents[id] == intentPark || !a.status.Load().Parked {
 		return
 	}
-	a := pa.agent
 	if _, busy := p.starting[a.ticket]; busy || p.ahead(a.pool, id) || !p.slotFree(a.pool, "", "") {
 		return
 	}
@@ -228,57 +209,29 @@ func (p *pool) unparkWhenServed(id ident.AgentID) {
 	if !room {
 		return
 	}
-	var parkedVictim *parkedAgent
-	if victim != nil {
-		if parkedVictim = p.park(victim); parkedVictim == nil {
-			return // it stopped being parkable: the next pass looks again
-		}
+	if victim != nil && !p.park(victim) {
+		return // it stopped being parkable: the next pass looks again
 	}
-	delete(p.parked, id)
 	p.goStart(a.ticket, a.pool, false, func(ctx context.Context) {
-		if victim != nil && !m.park(ctx, victim, parkedVictim) {
-			m.repark(pa) // no room after all: served again later
-			return
+		if victim != nil && !m.park(ctx, victim) {
+			return // no room after all: it stays parked and queued, served again later
 		}
-		// Its own park, if still stopping its process: one conversation
-		// never runs in two.
-		select {
-		case <-pa.stopped:
-		case <-ctx.Done():
-			m.repark(pa)
-			return
-		}
-		if pa.kept {
-			return // it never stopped: it is live, and delivers as any live agent
-		}
-		m.unpark(ctx, pa)
+		m.unpark(ctx, a)
 	})
 }
 
-// repark puts pa back among the parked, still queued: a resume that
-// couldn't go ahead is tried again when the queue is next served, rather
-// than lost.
-func (m *Manager) repark(pa *parkedAgent) {
-	m.slots.do(func(p *pool) {
-		if p.drain == running {
-			p.parked[pa.agent.id] = pa
-		}
-	})
-}
-
-// dropStray takes out of the slot queue an agent that is neither running,
-// parked nor being started: nothing would ever serve it, and its pool would
-// wait behind it for good.
+// dropStray takes out of the slot queue an agent that is neither live
+// (running or parked) nor being started: nothing would ever serve it, and
+// its pool would wait behind it for good.
 func (m *Manager) dropStray(id ident.AgentID) {
 	m.slots.do(func(p *pool) {
 		i := p.queuedAt(id)
 		if i < 0 {
 			return
 		}
-		_, running := p.live[id]
-		_, parked := p.parked[id]
+		_, live := p.live[id]
 		_, starting := p.starting[p.queue[i].ticket]
-		if !running && !parked && !starting {
+		if !live && !starting {
 			p.dequeue(id)
 		}
 	})
@@ -286,15 +239,11 @@ func (m *Manager) dropStray(id ident.AgentID) {
 
 // unpark resumes a parked agent by conversation id, through its machine.
 // What was waiting for it is delivered as it resumes, taking the slot the
-// queue kept for it. One that didn't resume, and wasn't given up on, stays
-// parked, to try again; a daemon stopping leaves it parked for the next.
-func (m *Manager) unpark(ctx context.Context, pa *parkedAgent) {
-	a := pa.agent
-	st, err := a.resumeAndWait(ctx, agentfsm.SlotServed{When: a.now()})
-	if err == nil && (st.ConvUp || st.Ended) {
-		return
-	}
-	m.repark(pa)
+// queue kept for it. One that doesn't resume stays Parked, so parked and
+// still queued, to be served again; a daemon stopping leaves it parked for
+// the next.
+func (m *Manager) unpark(ctx context.Context, a *agent) {
+	_, _ = a.resumeAndWait(ctx, agentfsm.SlotServed{When: a.now()})
 }
 
 // syncParked keeps a parked agent in step with its ticket. A change it must

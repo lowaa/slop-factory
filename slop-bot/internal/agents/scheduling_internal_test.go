@@ -158,18 +158,18 @@ func TestAnAgentWhoseDeliveryTookASlotIsNotParked(t *testing.T) {
 	t.Parallel()
 	m := bareManager(t, 1)
 	a := idleAgent("a1", time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC))
-	a.claimed.Store(true)
 	var victim *agent
-	var parked *parkedAgent
+	var parked bool
 	m.slots.do(func(p *pool) {
 		track(p, a)
+		p.intents[a.id] = intentClaim
 		victim = p.victim("")
 		parked = p.park(a)
 	})
 	assert.Nil(t, victim)
-	assert.Nil(t, parked)
+	assert.False(t, parked)
 
-	a.claimed.Store(false)
+	assert.True(t, m.slots.answer(a, intentClaim))
 	m.slots.do(func(p *pool) { victim = p.victim("") })
 	assert.Equal(t, a, victim, "once the machine has the delivery's outcome")
 }
@@ -273,8 +273,8 @@ func TestARequestAfterTheSlotSchedulerEndsIsRefused(t *testing.T) {
 	assert.False(t, m.slots.beginDrain(), "a second Stop waits for the first")
 }
 
-// An agent being parked that is sent a message (a tell that found it just
-// before the park took it out of the live agents) queues for a slot: the queue
+// An agent being parked that is sent a message (a tell that found it
+// running just before its machine had the park) queues for a slot: the queue
 // place has it resumed for the message, which would otherwise wait for good.
 // A slot it carried from a hand-back isn't spent by the refusal.
 func TestAMessageForAnAgentBeingParkedQueuesIt(t *testing.T) {
@@ -292,7 +292,7 @@ func TestAMessageForAnAgentBeingParkedQueuesIt(t *testing.T) {
 	assert.False(t, took)
 	assert.False(t, carried)
 	assert.Equal(t, []ident.AgentID{"a"}, m.slots.waiting())
-	assert.False(t, r.claimed.Load(), "the carried slot isn't spent")
+	assert.False(t, m.slots.claimed(r.id), "the carried slot isn't spent")
 }
 
 // An agent the pool has chosen to park, before its machine has the park,
@@ -308,13 +308,13 @@ func TestAnAgentThePoolIsParkingQueuesForItsMessage(t *testing.T) {
 	r := idleAgent("a", time.Time{})
 	m.slots.do(func(p *pool) {
 		track(p, r)
-		require.NotNil(t, p.park(r))
+		require.True(t, p.park(r))
 	})
 
 	took, _ := m.slots.takeSlot(r)
 	assert.False(t, took, "its machine still says parkable, but the pool is parking it")
 	assert.Equal(t, []ident.AgentID{"a"}, m.slots.waiting())
-	assert.False(t, r.claimed.Load())
+	assert.False(t, m.slots.claimed(r.id))
 }
 
 // An agent that has ended takes no live place again (a resume that landed

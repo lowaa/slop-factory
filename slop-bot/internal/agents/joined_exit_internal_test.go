@@ -57,7 +57,7 @@ func TestAJoinedExitThatTheHandBackOvertakesIsRecorded(t *testing.T) {
 		with: func(c *agentfsm.Ctx) { c.Holder, c.Lease, c.Joined = "cli", true, true },
 	})
 	require.NoError(t, err)
-	require.True(t, m.slots.keep(a, true, false))
+	require.True(t, m.slots.keep(a, true))
 	// A start in flight for the ticket holds the hand-back's resume at its
 	// start place: what it would bring up isn't what is under test, and it
 	// brings nothing up before the actor's close cancels it.

@@ -223,7 +223,7 @@ func (m *Manager) restoreDead(ctx context.Context, id ident.AgentID) (*agent, bo
 		m.opts.Logger.Error("agents: restoring an agent to recover", "agent", id, "err", err)
 		return nil, false
 	}
-	if !m.slots.keep(a, false, false) {
+	if !m.slots.keep(a, false) {
 		return nil, false
 	}
 	return a, true

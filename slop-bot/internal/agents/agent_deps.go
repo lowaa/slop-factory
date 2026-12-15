@@ -49,6 +49,8 @@ type agentSlots interface {
 	forget(id ident.AgentID)
 	goRecover(a *agent)
 	drop(a *agent)
+	claimed(id ident.AgentID) bool
+	answer(a *agent, want intent) bool
 }
 
 // agentHost is the Manager's work an agent's effects hand on: what spans
