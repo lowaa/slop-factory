@@ -33,8 +33,8 @@ type sweeping struct {
 func newSweeping(t *testing.T) *sweeping {
 	t.Helper()
 	r := storedAgent(t)
-	r.m.opts.Config.Agents.AttachLease = config.Duration(time.Minute)
-	x := &sweeping{s: r.m.sweep, r: r, clk: r.m.opts.Clock.(*clock.Fake)}
+	r.mgr().opts.Config.Agents.AttachLease = config.Duration(time.Minute)
+	x := &sweeping{s: r.mgr().sweep, r: r, clk: r.mgr().opts.Clock.(*clock.Fake)}
 	x.s.logger = slog.New(slog.NewTextHandler(&x.logs, nil))
 	x.s.streaming = func(ident.AgentID) bool { return false }
 	x.s.handBack = func(ctx context.Context, req *handBackReq) (HandBackOutcome, error) {
@@ -53,7 +53,7 @@ func TestTheLeaseSweepHandsBackAnExpiredAttach(t *testing.T) {
 	t.Parallel()
 	x := newSweeping(t)
 	ctx := context.Background()
-	require.NoError(t, x.r.m.handOver.take(ctx, x.r.id, "cli-1"))
+	require.NoError(t, x.r.mgr().handOver.take(ctx, x.r.id, "cli-1"))
 
 	x.s.sweepLeases(ctx)
 	assert.Empty(t, x.back, "not expired yet")
@@ -66,7 +66,7 @@ func TestTheLeaseSweepHandsBackAnExpiredAttach(t *testing.T) {
 	x.s.streaming = func(ident.AgentID) bool { return false }
 	x.s.sweepLeases(ctx)
 	assert.Equal(t, []string{"a1: its attach lease expired"}, x.back)
-	a, err := x.r.m.opts.State.Agents.Get(ctx, x.r.id)
+	a, err := x.r.mgr().opts.State.Agents.Get(ctx, x.r.id)
 	require.NoError(t, err)
 	assert.Nil(t, a.Lease, "released")
 	assert.Empty(t, x.logs.String())
@@ -78,17 +78,17 @@ func TestAHeartbeatThatBeatsTheSweepWins(t *testing.T) {
 	t.Parallel()
 	x := newSweeping(t)
 	ctx := context.Background()
-	require.NoError(t, x.r.m.handOver.take(ctx, x.r.id, "cli-1"))
+	require.NoError(t, x.r.mgr().handOver.take(ctx, x.r.id, "cli-1"))
 	x.clk.Advance(time.Minute)
 	x.s.handBack = func(ctx context.Context, req *handBackReq) (HandBackOutcome, error) {
 		x.clk.Advance(time.Second)
-		require.NoError(t, x.r.m.handOver.renew(ctx, x.r.id, "cli-1"))
+		require.NoError(t, x.r.mgr().handOver.renew(ctx, x.r.id, "cli-1"))
 		return "", req.release(ctx)
 	}
 
 	x.s.sweepLeases(ctx)
 
-	a, err := x.r.m.opts.State.Agents.Get(ctx, x.r.id)
+	a, err := x.r.mgr().opts.State.Agents.Get(ctx, x.r.id)
 	require.NoError(t, err)
 	assert.NotNil(t, a.Lease, "still the CLI's")
 	assert.Empty(t, x.logs.String())
@@ -100,19 +100,19 @@ func TestAnOpenAskIsRemindedOnce(t *testing.T) {
 	t.Parallel()
 	x := newSweeping(t)
 	ctx := context.Background()
-	_, err := x.r.m.opts.State.Messages.Ask(ctx, &state.NewAsk{From: x.r.id, Question: "which way?"})
+	_, err := x.r.mgr().opts.State.Messages.Ask(ctx, &state.NewAsk{From: x.r.id, Question: "which way?"})
 	require.NoError(t, err)
 	x.clk.Advance(time.Hour)
 
 	x.s.remindAsks(ctx)
 	assert.Empty(t, x.events, "reminders are off")
 
-	x.r.m.opts.Config.Agents.AskReminderAfter = config.Duration(30 * time.Minute)
+	x.r.mgr().opts.Config.Agents.AskReminderAfter = config.Duration(30 * time.Minute)
 	x.s.remindAsks(ctx)
 	x.s.remindAsks(ctx)
 
 	assert.Equal(t, []string{EventAskReminded, EventUserTold}, x.events)
-	inbox, err := x.r.m.opts.State.Messages.Pending(ctx, state.UserParty)
+	inbox, err := x.r.mgr().opts.State.Messages.Pending(ctx, state.UserParty)
 	require.NoError(t, err)
 	require.Len(t, inbox, 2, "the ask, and one reminder of it")
 	assert.Contains(t, inbox[1].Body, "Reminder: agent a1 (ticket 1) asked 1h0m0s ago")

@@ -179,8 +179,8 @@ func TestAnEndMeetingTheDrainsCloseIsSaidAndFlushed(t *testing.T) {
 	t.Parallel()
 	a, _ := runningAgent(t)
 	held := &heldRetain{entered: make(chan struct{}), release: make(chan struct{})}
-	a.m.opts.Transcripts = held
-	a.m.opts.Harnesses = noHarnesses{}
+	a.mgr().opts.Transcripts = held
+	a.mgr().opts.Harnesses = noHarnesses{}
 	a.post(agentfsm.End{When: a.now(), Forced: true, Reason: agentfsm.EndCancelled})
 	<-held.entered // the end is saying so
 
@@ -191,7 +191,7 @@ func TestAnEndMeetingTheDrainsCloseIsSaidAndFlushed(t *testing.T) {
 	require.NoError(t, <-closed)
 	a.flush(context.Background())
 
-	evs, err := a.m.opts.State.Events.ReadAfter(context.Background(), 0, 100)
+	evs, err := a.mgr().opts.State.Events.ReadAfter(context.Background(), 0, 100)
 	require.NoError(t, err)
 	finished := false
 	for _, e := range evs {
@@ -207,7 +207,7 @@ func TestAFlushStopsAtTheFirstWriteThatFails(t *testing.T) {
 	t.Parallel()
 	m := bareManager(t, 1)
 	m.opts.Logger = slog.New(slog.DiscardHandler)
-	a := &agent{m: m, stores: m.agentStores, id: "a1"}
+	a := &agent{deps: m.agentDeps, id: "a1"}
 	var after atomic.Bool
 	a.outbox.ops = []*owed{
 		{what: "first", do: func(context.Context) error { return errors.New("down") }},

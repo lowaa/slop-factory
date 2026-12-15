@@ -55,9 +55,9 @@ func TestAnEndedAgentsActorWaitsForItsEndsWork(t *testing.T) {
 	t.Parallel()
 	a, _ := runningAgent(t)
 	ctx := context.Background()
-	require.NoError(t, a.m.opts.State.Agents.AddWorktree(ctx, a.id, &state.Worktree{Repo: "app", Path: t.TempDir(), Branch: "b", Primary: true}))
+	require.NoError(t, a.mgr().opts.State.Agents.AddWorktree(ctx, a.id, &state.Worktree{Repo: "app", Path: t.TempDir(), Branch: "b", Primary: true}))
 	wts := &slowCleanup{entered: make(chan struct{}), release: make(chan struct{})}
-	a.m.opts.Worktrees, a.m.opts.Harnesses, a.m.opts.Transcripts = wts, noHarnesses{}, &heldRetain{entered: make(chan struct{}), release: closedChan()}
+	a.mgr().opts.Worktrees, a.mgr().opts.Harnesses, a.mgr().opts.Transcripts = wts, noHarnesses{}, &heldRetain{entered: make(chan struct{}), release: closedChan()}
 
 	require.NoError(t, a.fire(ctx, agentfsm.End{When: a.now(), Reason: agentfsm.EndMarkedDone}))
 	<-wts.entered

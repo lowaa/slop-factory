@@ -32,7 +32,7 @@ func (a *agent) Run(ctx context.Context, f agentfsm.Effect, s *agentStep) {
 	if a.runConv(ctx, f, w) || a.runStop(ctx, f, w) || a.runLife(ctx, f, w) || a.runBooks(ctx, f, w) {
 		return
 	}
-	a.m.opts.Logger.Error("agents: an effect the agent doesn't run", "agent", a.id, "kind", fmt.Sprintf("%T", f))
+	a.deps.logger.Error("agents: an effect the agent doesn't run", "agent", a.id, "kind", fmt.Sprintf("%T", f))
 }
 
 // runConv runs the effects on the conversation and its turns.
@@ -62,7 +62,7 @@ func (a *agent) runStop(ctx context.Context, f agentfsm.Effect, w *agentWork) bo
 	case agentfsm.Interrupt:
 		if s := a.session(); s != nil {
 			if err := s.conv.Interrupt(ctx); err != nil {
-				a.m.opts.Logger.Warn("agents: interrupting", "agent", a.id, "err", err)
+				a.deps.logger.Warn("agents: interrupting", "agent", a.id, "err", err)
 			}
 		}
 	case agentfsm.StopConv:
@@ -108,7 +108,7 @@ func (a *agent) runLife(ctx context.Context, f agentfsm.Effect, w *agentWork) bo
 // slot queue. What they write is owed (owe): one that fails is tried again
 // until it lands, never dropped.
 func (a *agent) runBooks(ctx context.Context, f agentfsm.Effect, w *agentWork) bool {
-	m := a.m
+	d := a.deps
 	switch e := f.(type) {
 	case agentfsm.Notify:
 		a.oweAll(ctx, w, a.owedBy(e)...)
@@ -122,10 +122,10 @@ func (a *agent) runBooks(ctx context.Context, f agentfsm.Effect, w *agentWork) b
 		}
 		a.oweAll(ctx, w, a.owedBy(e)...)
 	case agentfsm.QueueForSlot:
-		m.slots.enqueue(a)
+		d.slots.enqueue(a)
 		a.afterPublish.add(agentfsm.KickScheduler{})
 	case agentfsm.Dequeue:
-		m.slots.dequeue(a.id)
+		d.slots.dequeue(a.id)
 	default:
 		return false
 	}
@@ -149,7 +149,7 @@ func (a *agent) startTimer(w *agentWork, e agentfsm.StartTimer) {
 // timerDue fires at e's time on the injected clock: at once, if the clock
 // is past it already.
 func (a *agent) timerDue(e agentfsm.StartTimer) <-chan time.Time {
-	return a.m.opts.Clock.After(e.At.Sub(a.m.opts.Clock.Now()))
+	return a.deps.clock.After(e.At.Sub(a.deps.clock.Now()))
 }
 
 // settleFacts reads what a turn's end settles on, trying again, with a
@@ -163,10 +163,10 @@ func (a *agent) settleFacts(ctx context.Context, e agentfsm.LoadSettleFacts) (ag
 		if err == nil {
 			return f, true
 		}
-		a.m.opts.Logger.Warn("agents: reading what a turn's end settles on; tried again later", "agent", a.id, "err", err)
+		a.deps.logger.Warn("agents: reading what a turn's end settles on; tried again later", "agent", a.id, "err", err)
 		wait = a.outbox.step(wait)
 		select {
-		case <-a.m.opts.Clock.After(wait):
+		case <-a.deps.clock.After(wait):
 		case <-ctx.Done():
 			return nil, false
 		}
@@ -175,19 +175,19 @@ func (a *agent) settleFacts(ctx context.Context, e agentfsm.LoadSettleFacts) (ag
 
 func (a *agent) readSettleFacts(ctx context.Context, e agentfsm.LoadSettleFacts) (agentfsm.SettleFacts, error) {
 	f := agentfsm.SettleFacts{When: a.now(), Gen: e.Gen, Outcome: e.Outcome, Text: e.Text}
-	asks, err := a.stores.messages.OpenAsksFrom(ctx, a.id)
+	asks, err := a.deps.stores.messages.OpenAsksFrom(ctx, a.id)
 	if err != nil {
 		return f, err
 	}
 	f.OpenAsks = len(asks) > 0
-	t, err := a.stores.tickets.Get(ctx, a.ticket)
+	t, err := a.deps.stores.tickets.Get(ctx, a.ticket)
 	switch {
 	case err == nil:
 		f.Discussion, f.Blockers = t.Status == tickets.StatusDiscussion, len(t.BlockedBy) > 0
 	case !errors.Is(err, tickets.ErrNotFound):
 		return f, err
 	}
-	pending, err := a.stores.messages.Pending(ctx, state.AgentParty(a.id))
+	pending, err := a.deps.stores.messages.Pending(ctx, state.AgentParty(a.id))
 	if err != nil {
 		return f, err
 	}
@@ -214,7 +214,7 @@ func (a *agent) deliver(ctx context.Context, w *agentWork, gen int, steer bool) 
 		}
 		steer = true
 	}
-	d := a.m.deliver
+	d := a.deps.deliver
 	msgs, err := d.pending(ctx, a)
 	if err != nil || len(msgs) == 0 {
 		a.post(agentfsm.DeliveryFailed{Conv: agentfsm.Conv{When: a.now(), Gen: s.gen}, Empty: err == nil})
@@ -246,11 +246,11 @@ func (a *agent) delivered(s *session, out *delivery) {
 		a.post(agentfsm.DeliveryWaiting{Conv: cv})
 		return
 	case deliveryHeld:
-		a.m.opts.Logger.Info("agents: holding messages: a person is in the session", "agent", a.id, "err", out.err)
+		a.deps.logger.Info("agents: holding messages: a person is in the session", "agent", a.id, "err", out.err)
 		a.post(agentfsm.DeliveryHeld{Conv: cv, Unsubmitted: out.unsubmitted})
 		return
 	case deliveryUnsubmitted:
-		a.m.opts.Logger.Warn("agents: the harness didn't take a message's pointer", "agent", a.id, "err", out.err)
+		a.deps.logger.Warn("agents: the harness didn't take a message's pointer", "agent", a.id, "err", out.err)
 		a.post(agentfsm.DeliveryUnsubmitted{Conv: cv, Err: out.err.Error()})
 		return
 	}
@@ -259,7 +259,7 @@ func (a *agent) delivered(s *session, out *delivery) {
 	// would have sent is pending still.
 	a.post(agentfsm.DeliveryFailed{Conv: cv})
 	if out.err != nil {
-		a.m.opts.Logger.Warn("agents: delivering; tried again later", "agent", a.id, "err", out.err)
+		a.deps.logger.Warn("agents: delivering; tried again later", "agent", a.id, "err", out.err)
 		a.hand(a.pendingOp())
 	}
 }
@@ -277,7 +277,7 @@ func (a *agent) nudge(ctx context.Context, w *agentWork, e agentfsm.Nudge) {
 // writes nothing, or whose outcome comes back to the machine as its own
 // event (a hand-over's, a resume's, a delivery's).
 func (a *agent) owedBy(f agentfsm.Effect) []*owed {
-	m := a.m
+	d := a.deps
 	switch e := f.(type) {
 	case agentfsm.Notify:
 		op := a.noticeOp(noticeText(e))
@@ -299,25 +299,25 @@ func (a *agent) owedBy(f agentfsm.Effect) []*owed {
 		// Queued again late, they are delivered by a Tell: a conversation
 		// that replaced this one has read its inbox already.
 		return []*owed{{what: "queueing held messages again", do: func(ctx context.Context) error {
-			return m.requeueHeld(ctx, held)
+			return d.host.requeueHeld(ctx, held)
 		}, then: a.tellNow}}
 	case agentfsm.RevokeMerge:
 		return []*owed{{what: "clearing a merge authorisation", do: func(ctx context.Context) error {
-			return a.stores.grants.Revoke(ctx, a.ticket)
+			return a.deps.stores.grants.Revoke(ctx, a.ticket)
 		}}}
 	case agentfsm.ReleaseLease:
 		return []*owed{{what: "releasing an attach lease", do: func(ctx context.Context) error {
-			return m.handOver.releaseOwn(ctx, a.id, e.Holder)
+			return d.handOver.releaseOwn(ctx, a.id, e.Holder)
 		}}}
 	case agentfsm.Nudge:
 		// The machine counted it. Logged once queued, so a nudge retried
 		// is logged once.
 		return []*owed{{what: "nudging", do: func(ctx context.Context) error {
-			_, err := a.stores.messages.Enqueue(ctx, &state.NewMessage{
+			_, err := a.deps.stores.messages.Enqueue(ctx, &state.NewMessage{
 				From: state.UserParty, To: state.AgentParty(a.id), Kind: state.KindNudge, Body: nudgeText,
 			})
 			if err == nil {
-				m.event(ctx, EventNudged, a.id, a.ticket, &api.NudgedPayload{Nudge: e.Count})
+				d.host.event(ctx, EventNudged, a.id, a.ticket, &api.NudgedPayload{Nudge: e.Count})
 			}
 			return err
 		}, then: a.tellNow}}
@@ -332,14 +332,14 @@ func (a *agent) tellNow() agentfsm.Event { return agentfsm.Tell{When: a.now()} }
 // step that asked for it, or, queued late, by a Tell.
 func (a *agent) noticeOp(text string) *owed {
 	return &owed{what: "queueing a notice", do: func(ctx context.Context) error {
-		return a.m.deliver.notice(ctx, a.id, text)
+		return a.deps.deliver.notice(ctx, a.id, text)
 	}, then: a.tellNow}
 }
 
 // userNoteOp tells the user of the agent.
 func (a *agent) userNoteOp(body string) *owed {
 	return &owed{what: "telling the user", do: func(ctx context.Context) error {
-		return a.m.queueUserNote(ctx, a.id, body)
+		return a.deps.host.queueUserNote(ctx, a.id, body)
 	}}
 }
 
@@ -354,7 +354,7 @@ func (a *agent) recordOp(r agentfsm.Record) *owed {
 // once a delivery has failed: once it can, a Tell delivers them.
 func (a *agent) pendingOp() *owed {
 	return &owed{what: "reading pending messages", later: true, do: func(ctx context.Context) error {
-		_, err := a.stores.messages.Pending(ctx, state.AgentParty(a.id))
+		_, err := a.deps.stores.messages.Pending(ctx, state.AgentParty(a.id))
 		return err
 	}, then: a.tellNow}
 }
@@ -380,10 +380,10 @@ func (a *agent) stopConv(w *agentWork, e agentfsm.StopConv) {
 // parkStop stops s cleanly within grace, or kills it; a person in its TUI
 // session refuses the park.
 func (a *agent) parkStop(ctx context.Context, s *session, grace time.Duration) (agentfsm.Event, bool) {
-	clean, cancel := withTimeout(ctx, a.m.opts.Clock, grace)
+	clean, cancel := withTimeout(ctx, a.deps.clock, grace)
 	defer cancel()
 	if err := s.conv.Stop(clean, false); errors.Is(err, harness.ErrAttached) {
-		a.m.opts.Logger.Info("agents: not parking an agent a person is in the session of", "agent", a.id)
+		a.deps.logger.Info("agents: not parking an agent a person is in the session of", "agent", a.id)
 		return agentfsm.ParkRefused{When: a.now()}, true
 	}
 	select {
@@ -399,7 +399,7 @@ func (a *agent) parkStop(ctx context.Context, s *session, grace time.Duration) (
 // would wait for the person for ever.
 func (a *agent) stopSession(ctx context.Context, s *session, force bool) {
 	if err := s.conv.Stop(ctx, force); errors.Is(err, harness.ErrAttached) {
-		a.m.opts.Logger.Info("agents: ending a session a person is in", "agent", a.id)
+		a.deps.logger.Info("agents: ending a session a person is in", "agent", a.id)
 		_ = s.conv.Stop(ctx, true)
 	}
 }
@@ -444,7 +444,7 @@ func untracked(ctx context.Context, stop func()) {
 // handOver takes the attach's lease and, unless the agent is released to
 // the person, rotates its token for the TUI.
 func (a *agent) handOver(ctx context.Context, e agentfsm.HandOver) agentfsm.Event {
-	h := a.m.handOver
+	h := a.deps.handOver
 	if err := h.take(ctx, a.id, e.Holder); err != nil {
 		return agentfsm.HandOverFailed{When: a.now(), Gen: e.Gen, Err: "the attach couldn't take its lease: " + err.Error()}
 	}
@@ -461,14 +461,14 @@ func (a *agent) handOver(ctx context.Context, e agentfsm.HandOver) agentfsm.Even
 // finish carries out the agent's own done: its ticket walked on to done,
 // with the summary on it. The machine then ends the agent.
 func (a *agent) finish(ctx context.Context, summary string) agentfsm.Event {
-	m := a.m
+	d := a.deps
 	by := ident.AgentPrincipal(a.id, a.ticket)
-	if err := m.advanceTo(ctx, by, a.ticket, tickets.StatusDone); err != nil {
+	if err := d.host.advanceTo(ctx, by, a.ticket, tickets.StatusDone); err != nil {
 		return agentfsm.FinishFailed{When: a.now(), Err: err.Error()}
 	}
 	if summary != "" {
 		op := &owed{what: "posting the summary", do: func(ctx context.Context) error {
-			_, err := a.stores.tickets.Comment(ctx, by, a.ticket, "**Done.** "+summary)
+			_, err := a.deps.stores.tickets.Comment(ctx, by, a.ticket, "**Done.** "+summary)
 			return err
 		}}
 		if !a.pay(ctx, op) {
@@ -500,7 +500,7 @@ func (a *agent) recordEvent(ctx context.Context, r agentfsm.Record) error {
 	case api.EventResumed:
 		payload = &api.ResumedPayload{Adopted: r.Adopted}
 	}
-	return a.m.appendEvent(ctx, string(r.Type), a.id, a.ticket, payload)
+	return a.deps.host.appendEvent(ctx, string(r.Type), a.id, a.ticket, payload)
 }
 
 // noticeText is what a notice from slop-bot says.
@@ -555,14 +555,14 @@ func (a *agent) endWork() *ending {
 // endOps are what an end's records write, in order: each record, and the
 // ticket of an agent given up on parked after its record.
 func (a *agent) endOps(records []agentfsm.Record) []*owed {
-	m := a.m
+	d := a.deps
 	var ops []*owed
 	for _, r := range records {
 		ops = append(ops, a.recordOp(r))
 		if r.Type == api.EventReleased {
 			why := r.Why
 			ops = append(ops, &owed{what: "parking the ticket of an agent given up on", do: func(ctx context.Context) error {
-				return m.afterGiveUp(ctx, a.id, a.ticket, why)
+				return d.host.afterGiveUp(ctx, a.id, a.ticket, why)
 			}})
 		}
 	}
@@ -591,12 +591,12 @@ func (a *agent) writeEnd(ctx context.Context, end []agentfsm.Record) {
 func (a *agent) ending(w *agentWork) {
 	end := a.endWork()
 	a.end = nil
-	m := a.m
-	m.slots.forget(a.id)
-	m.Kick()
+	d := a.deps
+	d.slots.forget(a.id)
+	d.host.Kick()
 	go func() {
 		<-a.actor.Done()
-		m.slots.drop(a)
+		d.slots.drop(a)
 	}()
 	// An end during a resume says so at once (its records), and cleans up
 	// once the resume has landed and what it brought up has exited: the
@@ -613,7 +613,7 @@ func (a *agent) ending(w *agentWork) {
 	// the Later would wait for ever on an actor a drain closes meanwhile.
 	tell := func(ctx context.Context) {
 		defer close(said)
-		m.retain(ctx, a.id)
+		d.host.retain(ctx, a.id)
 		a.writeEnd(ctx, end.records)
 		w.Later(0, func(ctx context.Context, _ fsmView, _ *agentfsm.Ctx, w *agentWork) { a.takeHanded(ctx, w) })
 	}
@@ -628,7 +628,7 @@ func (a *agent) ending(w *agentWork) {
 			}
 		}
 		if end.cleanup {
-			m.cleanup(ctx, a.id, a.ticket)
+			d.host.cleanup(ctx, a.id, a.ticket)
 		}
 		if !resuming {
 			tell(ctx)

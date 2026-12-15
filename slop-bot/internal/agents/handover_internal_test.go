@@ -24,13 +24,13 @@ import (
 func handingOver(t *testing.T) (*handOver, *agent) {
 	t.Helper()
 	a := storedAgent(t)
-	a.m.opts.Config.Agents.AttachLease = config.Duration(time.Minute)
-	return a.m.handOver, a
+	a.mgr().opts.Config.Agents.AttachLease = config.Duration(time.Minute)
+	return a.mgr().handOver, a
 }
 
 func leaseOf(t *testing.T, a *agent) *state.Lease {
 	t.Helper()
-	rec, err := a.m.opts.State.Agents.Get(context.Background(), a.id)
+	rec, err := a.mgr().opts.State.Agents.Get(context.Background(), a.id)
 	require.NoError(t, err)
 	return rec.Lease
 }
@@ -95,7 +95,7 @@ func TestARotatedTokenRetiresTheOldOne(t *testing.T) {
 	t.Parallel()
 	h, a := handingOver(t)
 	ctx := context.Background()
-	agents := a.m.opts.State.Agents
+	agents := a.mgr().opts.State.Agents
 
 	token, err := h.rotate(ctx, a.id)
 	require.NoError(t, err)

@@ -54,11 +54,11 @@ func (a *agent) runPostStep(ctx context.Context, w *agentWork) {
 	}
 	if p.recover {
 		// Its harness died: it holds no live place until it runs again.
-		a.m.forget(a.id)
-		a.m.slots.goRecover(a)
+		a.deps.host.forget(a.id)
+		a.deps.slots.goRecover(a)
 	}
 	if p.kick {
-		a.m.Kick()
+		a.deps.host.Kick()
 	}
 	if p.end {
 		a.ending(w)

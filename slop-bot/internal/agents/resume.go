@@ -23,9 +23,9 @@ import (
 // Resumed is posted before the new conversation's events are pumped: the
 // machine drops them until then.
 func (a *agent) resume(ctx context.Context, w *agentWork, e agentfsm.ResumeConv) (agentfsm.Event, bool) {
-	m := a.m
+	d := a.deps
 	failed := func(err error) (agentfsm.Event, bool) {
-		if m.base.Err() != nil {
+		if d.base.Err() != nil {
 			// Cut short by the daemon stopping, not a failure of the agent's:
 			// the machine hears so ahead of it, if the drain's own word hasn't
 			// come, and leaves the agent for the next start.
@@ -33,13 +33,13 @@ func (a *agent) resume(ctx context.Context, w *agentWork, e agentfsm.ResumeConv)
 		}
 		return agentfsm.ResumeFailed{When: a.now(), Gen: e.Gen, Err: resumeFailure(e, err)}, true
 	}
-	ctx, cancel := withTimeout(ctx, m.opts.Clock, m.startTimeout())
+	ctx, cancel := withTimeout(ctx, d.clock, d.startTimeout)
 	defer cancel()
-	defer context.AfterFunc(m.base, cancel)()
+	defer context.AfterFunc(d.base, cancel)()
 	if !e.Adopt {
 		// The start's own bound, from when its place was had: waiting out
 		// a start in flight doesn't spend the resume's.
-		startCtx, done, err := m.claimStart(ctx, a.ticket, a.pool)
+		startCtx, done, err := d.host.claimStart(ctx, a.ticket, a.pool)
 		if err != nil {
 			return failed(err)
 		}
@@ -53,7 +53,7 @@ func (a *agent) resume(ctx context.Context, w *agentWork, e agentfsm.ResumeConv)
 			}
 		}
 	}
-	rec, err := a.stores.records.Get(ctx, a.id)
+	rec, err := a.deps.stores.records.Get(ctx, a.id)
 	if err != nil {
 		return failed(err)
 	}
@@ -62,22 +62,22 @@ func (a *agent) resume(ctx context.Context, w *agentWork, e agentfsm.ResumeConv)
 		adopted bool
 	)
 	if e.Adopt {
-		s, adopted, err = m.recovery.resumeConv(ctx, rec)
+		s, adopted, err = d.recovery.resumeConv(ctx, rec)
 	} else {
-		s, err = m.recovery.start(ctx, rec)
+		s, err = d.recovery.start(ctx, rec)
 	}
 	if err != nil {
 		return failed(err)
 	}
 	sess := newSession(s, e.Gen)
-	if err := m.takeOn(ctx, a, sess); err != nil {
+	if err := d.host.takeOn(ctx, a, sess); err != nil {
 		return failed(err)
 	}
 	was := ""
 	// A harness whose protocol reports the id (Codex, pi) could hand back a
 	// different one; the next restart must resume the one now running.
 	if got := s.conv.Ref().ID; !e.Adopt && got != rec.ConversationID {
-		m.opts.Logger.Warn("agents: the conversation id changed across an attach", "agent", a.id, "was", rec.ConversationID, "now", got)
+		d.logger.Warn("agents: the conversation id changed across an attach", "agent", a.id, "was", rec.ConversationID, "now", got)
 		was = rec.ConversationID
 	}
 	if e.Adopt {
@@ -88,7 +88,7 @@ func (a *agent) resume(ctx context.Context, w *agentWork, e agentfsm.ResumeConv)
 	// person had it, say, which its machine couldn't take with nothing
 	// running): after Resumed, which its machine must have first, a dead
 	// agent dropping what it hears.
-	m.syncNow(ctx, a.ticket)
+	d.host.syncNow(ctx, a.ticket)
 	a.pump(w, sess, e.Gen)
 	return nil, false
 }
@@ -159,7 +159,7 @@ func (a *agent) resumeAndWait(ctx context.Context, ev agentfsm.Event) (*agentSta
 	// would spend its grace twice over.
 	wait, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancel()
-	defer context.AfterFunc(a.m.base, cancel)()
+	defer context.AfterFunc(a.deps.base, cancel)()
 	st, err := a.await(wait, func(st *agentStatus) bool { return !st.Resuming || st.Ended })
 	// And until the event that settled it is done: its delivery, which
 	// takes the slot this start holds, comes after the status.
@@ -258,15 +258,15 @@ func (m *Manager) afterGiveUp(ctx context.Context, id ident.AgentID, ticket iden
 func (a *agent) syncWorktrees(ctx context.Context, gen int) (agentfsm.Event, bool) {
 	a.worktreeMu.Lock()
 	defer a.worktreeMu.Unlock()
-	m := a.m
+	d := a.deps
 	// Every way out says the sync is over, so the next can run: one that
 	// couldn't read is tried again by the scheduler's next sync.
 	done := agentfsm.WorktreesSynced{When: a.now(), Gen: gen}
-	rec, err := a.stores.records.Get(ctx, a.id)
+	rec, err := a.deps.stores.records.Get(ctx, a.id)
 	if err != nil {
 		return done, true
 	}
-	t, err := a.stores.tickets.Get(ctx, a.ticket)
+	t, err := a.deps.stores.tickets.Get(ctx, a.ticket)
 	if err != nil {
 		return done, true
 	}
@@ -279,11 +279,11 @@ func (a *agent) syncWorktrees(ctx context.Context, gen int) (agentfsm.Event, boo
 	if !slices.ContainsFunc(t.Repos, func(repo string) bool { return !have[repo] }) {
 		return done, true
 	}
-	ctx, cancel := withTimeout(ctx, m.opts.Clock, m.startTimeout())
+	ctx, cancel := withTimeout(ctx, d.clock, d.startTimeout)
 	defer cancel()
 	// Create is idempotent, so it is handed every repo, in the ticket's
 	// order, and only the new ones are recorded.
-	wts, err := m.opts.Worktrees.Create(ctx, t.ID, t.Repos, t.Repos[0])
+	wts, err := d.worktrees.Create(ctx, t.ID, t.Repos, t.Repos[0])
 	var added []*worktree.Worktree
 	for _, w := range wts {
 		if have[w.Repo] {
@@ -291,8 +291,8 @@ func (a *agent) syncWorktrees(ctx context.Context, gen int) (agentfsm.Event, boo
 		}
 		w.Primary = w.Primary && !primary
 		primary = primary || w.Primary
-		if err := a.stores.records.AddWorktree(ctx, a.id, &state.Worktree{Repo: w.Repo, Path: w.Path, Branch: w.Branch, Primary: w.Primary}); err != nil {
-			m.opts.Logger.Warn("agents: recording a worktree", "agent", a.id, "repo", w.Repo, "err", err)
+		if err := a.deps.stores.records.AddWorktree(ctx, a.id, &state.Worktree{Repo: w.Repo, Path: w.Path, Branch: w.Branch, Primary: w.Primary}); err != nil {
+			d.logger.Warn("agents: recording a worktree", "agent", a.id, "repo", w.Repo, "err", err)
 			continue
 		}
 		added = append(added, w)

@@ -46,7 +46,7 @@ func storedAgent(t *testing.T) *agent {
 	m.wire()
 	m.opts.Config.Agents.Nudges = 3
 	m.kick = make(chan struct{}, 1)
-	a := &agent{m: m, stores: m.agentStores, id: "a1", ticket: "1", pool: state.PoolNormal}
+	a := &agent{deps: m.agentDeps, id: "a1", ticket: "1", pool: state.PoolNormal}
 	a.status.Store(&agentfsm.Status{State: state.StateWorking, Active: true, ConvUp: true, Turning: true})
 	a.setSession(&session{conv: idleConv{}, exited: make(chan struct{})})
 	return a

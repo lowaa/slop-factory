@@ -39,8 +39,7 @@ type (
 // Others read it without queuing behind the actor: the status the actor
 // publishes after each event, and the session it runs.
 type agent struct {
-	m       *Manager
-	stores  *agentStores
+	deps    *agentDeps
 	id      ident.AgentID
 	ticket  ident.TicketID
 	harness string
@@ -167,7 +166,7 @@ func (m *Manager) newAgent(args *agentArgs) (*agent, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &agent{m: m, stores: m.agentStores, id: args.id, ticket: args.ticket, harness: args.harness, pool: args.pool,
+	a := &agent{deps: m.agentDeps, id: args.id, ticket: args.ticket, harness: args.harness, pool: args.pool,
 		changed: make(chan struct{}), endDone: make(chan struct{})}
 	a.store, err = agentstore.New(&agentstore.Options{
 		Agents: m.states, Definition: def, Logger: m.opts.Logger, Recorded: args.recorded,
@@ -238,16 +237,16 @@ func (a *agent) run() {
 	a.runOnce.Do(func() {
 		go func() {
 			if err := a.actor.Run(context.Background()); err != nil {
-				a.m.opts.Logger.Error("agents: an agent's machine wouldn't start", "agent", a.id, "err", err)
+				a.deps.logger.Error("agents: an agent's machine wouldn't start", "agent", a.id, "err", err)
 			}
 		}()
 	})
 }
 
-func (a *agent) now() agentfsm.When { return agentfsm.When{At: a.m.opts.Clock.Now()} }
+func (a *agent) now() agentfsm.When { return agentfsm.When{At: a.deps.clock.Now()} }
 
 func (a *agent) onError(ev agentfsm.Event, err error) {
-	a.m.opts.Logger.Error("agents: the agent's machine refused an event", "agent", a.id, "event", ev.Kind(), "err", err)
+	a.deps.logger.Error("agents: the agent's machine refused an event", "agent", a.id, "event", ev.Kind(), "err", err)
 }
 
 // post gives the agent an event, and has no answer to wait for. One for an
@@ -288,7 +287,7 @@ func (a *agent) afterEvent(ctx context.Context, h *agentHandled) {
 		a.pump(h.Work, a.session(), a.session().gen)
 	}
 	if h.Err != nil && !h.Held {
-		a.m.opts.Logger.Warn("agents: an event the agent's machine couldn't take", "agent", a.id, "event", h.Event.Kind(), "err", h.Err)
+		a.deps.logger.Warn("agents: an event the agent's machine couldn't take", "agent", a.id, "event", h.Event.Kind(), "err", h.Err)
 	}
 	switch h.Event.(type) {
 	case agentfsm.Delivered, agentfsm.DeliveryWaiting, agentfsm.DeliveryHeld, agentfsm.DeliveryUnsubmitted, agentfsm.DeliveryFailed:
@@ -398,7 +397,7 @@ func (a *agent) shutdown(ctx, grace context.Context) error {
 	// before the actor closes, which would drop it.
 	a.handled(grace)
 	if cerr := a.actor.Close(grace); cerr != nil {
-		a.m.opts.Logger.Error("agents: an agent's work outlived the drain", "agent", a.id, "err", cerr)
+		a.deps.logger.Error("agents: an agent's work outlived the drain", "agent", a.id, "err", cerr)
 		if a.status.Load().Ended {
 			cerr = fmt.Errorf("agents: ended agents still being cleaned up: %w", cerr)
 		} else {
@@ -423,7 +422,7 @@ func (a *agent) letGoLasting(ctx context.Context, s *session) bool {
 			return
 		}
 		_ = l.Close()
-		a.m.requeue(ctx, a.id, s.conv.Undelivered())
+		a.deps.host.requeue(ctx, a.id, s.conv.Undelivered())
 	})
 	return true
 }
@@ -438,14 +437,14 @@ func (a *agent) awaitExit(ctx context.Context, s *session) error {
 		return nil
 	case <-ctx.Done():
 	}
-	force, cancel := withTimeout(context.WithoutCancel(ctx), a.m.opts.Clock, ForceStopGrace)
+	force, cancel := withTimeout(context.WithoutCancel(ctx), a.deps.clock, ForceStopGrace)
 	defer cancel()
 	go func() { _ = s.conv.Stop(force, true) }()
 	select {
 	case <-s.exited:
 		return nil
 	case <-force.Done():
-		a.m.opts.Logger.Error("agents: a conversation didn't exit when forced to stop", "agent", a.id)
+		a.deps.logger.Error("agents: a conversation didn't exit when forced to stop", "agent", a.id)
 		return fmt.Errorf("agents: agent %s's conversation didn't exit when forced to stop", a.id)
 	}
 }

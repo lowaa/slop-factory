@@ -48,13 +48,13 @@ func TestAMergeGoAheadGoesByTheMachineNotTheRecord(t *testing.T) {
 func TestAMergeGoAheadWhoseTicketCantBeReadIsRefused(t *testing.T) {
 	t.Parallel()
 	a, _ := failingAgent(t)
-	a.m.opts.Tickets = &downTickets{up: make(chan struct{})}
-	a.stores.tickets = a.m.opts.Tickets
+	a.mgr().opts.Tickets = &downTickets{up: make(chan struct{})}
+	a.rewire()
 	ctx := context.Background()
 
-	err := a.m.AuthoriseMerge(ctx, ident.UserPrincipal(), string(a.id))
+	err := a.mgr().AuthoriseMerge(ctx, ident.UserPrincipal(), string(a.id))
 	require.ErrorContains(t, err, "ticketing is down")
-	granted, err := a.m.opts.State.MergeGrants.Granted(ctx, a.ticket)
+	granted, err := a.mgr().opts.State.MergeGrants.Granted(ctx, a.ticket)
 	require.NoError(t, err)
 	assert.False(t, granted)
 }
