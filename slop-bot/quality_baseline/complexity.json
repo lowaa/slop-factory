@@ -1,5 +1,5 @@
 {
-  "functions": 2572,
+  "functions": 2573,
   "cyclomatic": {
     "threshold": 15,
     "mean": 3.37,
