@@ -359,6 +359,37 @@ func TestCheck(t *testing.T) {
 	}
 }
 
+// failingStore refuses every write and read, as a state.db that has gone
+// away would.
+type failingStore struct{}
+
+func (failingStore) Put(context.Context, *state.Review) error { return errors.New("disk I/O error") }
+func (failingStore) ForTicket(context.Context, ident.TicketID) ([]state.Review, error) {
+	return nil, errors.New("disk I/O error")
+}
+
+// A store that fails is logged: the check still answers with the review it
+// checked, and a refresh with none.
+func TestAFailingStoreFailsNothing(t *testing.T) {
+	t.Parallel()
+	ff := &fakeForge{
+		byBranch: map[string]*forge.Review{"slop-bot/t7/work": open(34, appPR, "slop-bot/t7/work")},
+		byURL:    map[string]*forge.Review{appPR: open(34, appPR, "slop-bot/t7/work")},
+	}
+	f := newFixtureOf(t, ff, "app")
+	svc := reviews.New(&reviews.Options{
+		Store: failingStore{}, Agents: fakeAgents{&state.Agent{ID: "t7-a", Ticket: "7", Worktrees: []state.Worktree{{Repo: "app", Path: "/wt/app", Branch: "slop-bot/t7/work"}}}},
+		Git: f.git, Forges: fakeForges{ff}, Repos: fakeRepos{"app": {Name: "app", Path: "/src/app"}},
+		Logger: slog.New(slog.DiscardHandler), Clock: f.clock,
+	})
+	t.Cleanup(svc.Close)
+	assert.Empty(t, svc.Refresh(t.Context(), "7"))
+	r, err := svc.Check(t.Context(), "7", appPR)
+	require.NoError(t, err)
+	require.NotNil(t, r)
+	assert.Equal(t, appPR, r.URL)
+}
+
 // One of the ticket's repos has no forge to check against: a URL on none
 // of the others may be its review, and is taken as given. One on another
 // is still checked.
