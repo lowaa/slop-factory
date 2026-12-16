@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"runtime"
 	"sync"
 	"testing"
 	"time"
@@ -36,6 +37,10 @@ type fakeForge struct {
 	// is sent to as one starts.
 	gate    chan struct{}
 	entered chan string
+	// gateFirst holds only the first FindReview at the gate.
+	gateFirst bool
+	// seq, when set, is what each FindReview returns, in turn.
+	seq []*forge.Review
 }
 
 func (f *fakeForge) Name() string                                { return "fake" }
@@ -54,10 +59,13 @@ func (f *fakeForge) project(p *forge.Project, path string) bool { return p.Path 
 
 func (f *fakeForge) FindReview(ctx context.Context, _ *forge.Project, branch string) (*forge.Review, error) {
 	f.record(&f.found, branch)
+	f.mu.Lock()
+	n := len(f.found)
+	f.mu.Unlock()
 	if f.entered != nil {
 		f.entered <- branch
 	}
-	if f.gate != nil {
+	if f.gate != nil && (!f.gateFirst || n == 1) {
 		select {
 		case <-f.gate:
 		case <-ctx.Done():
@@ -66,6 +74,9 @@ func (f *fakeForge) FindReview(ctx context.Context, _ *forge.Project, branch str
 	}
 	if f.findErr != nil {
 		return nil, f.findErr
+	}
+	if f.seq != nil {
+		return f.seq[n-1], nil
 	}
 	return f.byBranch[branch], nil
 }
@@ -398,14 +409,45 @@ func TestRefreshSoonWaitsOutTheIntervalSinceTheLastLookup(t *testing.T) {
 
 func TestRefreshSoonLooksUpAgainOnceTheIntervalHasPassed(t *testing.T) {
 	t.Parallel()
-	ff := &fakeForge{byBranch: map[string]*forge.Review{}}
+	ff := &fakeForge{byBranch: map[string]*forge.Review{}, entered: make(chan string, 8)}
 	f := newFixture(t, ff)
 	f.svc.Refresh(t.Context(), "7")
+	<-ff.entered
+	<-ff.entered
 	f.clock.Advance(reviews.DefaultMinInterval)
 	f.svc.RefreshSoon("7")
+	<-ff.entered // the background lookup's two repos
+	<-ff.entered
 	f.svc.Close()
 	found, _ := ff.calls()
 	assert.Len(t, found, 4)
+}
+
+// A background lookup that started first, on a slow forge, stores what it
+// found before a later lookup does, so the later, newer find is what is
+// kept.
+func TestALaterLookupIsNotOverwrittenByAnEarlierOne(t *testing.T) {
+	t.Parallel()
+	ff := &fakeForge{
+		gate: make(chan struct{}), gateFirst: true, entered: make(chan string, 8),
+		seq: []*forge.Review{open(34, appPR, "slop-bot/t7/work"), {URL: appPR, Number: 34, State: forge.StateMerged, Branch: "slop-bot/t7/work"}},
+	}
+	f := newFixtureOf(t, ff, "app")
+	f.svc.RefreshSoon("7")
+	<-ff.entered // held at the gate with the older answer
+	done := make(chan []state.Review)
+	go func() { done <- f.svc.Refresh(context.Background(), "7") }()
+	for f.svc.LookupWaiters("7") < 2 {
+		runtime.Gosched() // until Refresh is queued behind the background lookup
+	}
+	close(ff.gate)
+	got := <-done
+	require.Len(t, got, 1)
+	assert.Equal(t, "merged", got[0].State)
+	f.svc.Close()
+	stored, err := f.svc.Reviews(t.Context(), "7")
+	require.NoError(t, err)
+	assert.Equal(t, "merged", stored[0].State)
 }
 
 // Close cancels a lookup in flight rather than wait on a hung forge, and

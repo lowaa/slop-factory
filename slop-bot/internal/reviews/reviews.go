@@ -19,6 +19,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/forge"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/ticketlock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 )
@@ -84,6 +85,11 @@ type Service struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
+
+	// lookups is held for each lookup of a ticket's reviews, so one that
+	// started earlier (a background refresh on a slow forge) can't store
+	// what it found over a later one's newer find.
+	lookups ticketlock.Locks
 
 	mu sync.Mutex
 	// busy is the tickets a background refresh is running for.
@@ -164,6 +170,11 @@ func (s *Service) RefreshSoon(ticket ident.TicketID) {
 // it can't be told: none of the ticket's repos has a forge, or a forge
 // couldn't be asked (which is logged).
 func (s *Service) Check(ctx context.Context, ticket ident.TicketID, url string) (*state.Review, error) {
+	unlock, err := s.lookups.Lock(ctx, ticket)
+	if err != nil {
+		return nil, nil // the caller gave up: unchecked, as a forge that didn't answer
+	}
+	defer unlock()
 	ctx, cancel := context.WithTimeout(ctx, s.o.Timeout)
 	defer cancel()
 	var projects []string
@@ -196,6 +207,11 @@ func (s *Service) Check(ctx context.Context, ticket ident.TicketID, url string) 
 }
 
 func (s *Service) refresh(ctx context.Context, ticket ident.TicketID) {
+	unlock, err := s.lookups.Lock(ctx, ticket)
+	if err != nil {
+		return
+	}
+	defer unlock()
 	ctx, cancel := context.WithTimeout(ctx, s.o.Timeout)
 	defer cancel()
 	repos, _ := s.repos(ctx, ticket)

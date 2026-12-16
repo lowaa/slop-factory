@@ -23,6 +23,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
 	"github.com/lowaa/slop-factory/slop-bot/internal/shutdown"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/ticketlock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/transcript"
 	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
 	"github.com/lowaa/slop-factory/ticketing/ident"
@@ -162,7 +163,7 @@ type Manager struct {
 	// start does it once, and two at once on one ticket would both release
 	// it, or both start its work. Different tickets don't wait on each
 	// other, nor on each other's remote ticket reads.
-	syncLocks ticketLocks
+	syncLocks ticketlock.Locks
 
 	// base is cancelled by Stop, so a start in flight gives up rather than
 	// holding the stop.

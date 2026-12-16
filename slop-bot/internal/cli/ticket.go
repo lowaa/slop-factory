@@ -136,7 +136,7 @@ func (a *app) ticketListCmd() *cobra.Command {
 func (a *app) ticketShowCmd() *cobra.Command {
 	c := &cobra.Command{
 		Use:   "show <id>",
-		Short: "Show a ticket, its blockers and comments",
+		Short: "Show a ticket, its blockers, reviews and comments",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			t, err := call(a, cmd, api.GetTicketRoute, nil, control.Params(args[0]))

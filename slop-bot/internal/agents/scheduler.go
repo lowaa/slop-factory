@@ -192,7 +192,7 @@ func (m *Manager) reconcile(ctx context.Context, s *syncState) {
 // It fails when it couldn't read what it compares, so the caller can try
 // again: what goes wrong after that (a notice that didn't send) is logged.
 func (m *Manager) sync(ctx context.Context, ticket ident.TicketID) error {
-	unlock, err := m.syncLocks.lock(ctx, ticket)
+	unlock, err := m.syncLocks.Lock(ctx, ticket)
 	if err != nil {
 		return err
 	}
