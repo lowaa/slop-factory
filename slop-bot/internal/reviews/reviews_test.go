@@ -450,6 +450,26 @@ func TestALaterLookupIsNotOverwrittenByAnEarlierOne(t *testing.T) {
 	assert.Equal(t, "merged", stored[0].State)
 }
 
+// A caller that gives up while another lookup of the ticket runs gets what
+// it would from a forge that didn't answer: the stored reviews, and its URL
+// unchecked.
+func TestACallerThatGivesUpWaitingForTheLookup(t *testing.T) {
+	t.Parallel()
+	ff := &fakeForge{gate: make(chan struct{}), entered: make(chan string, 8), byURL: map[string]*forge.Review{appPR: open(34, appPR, "slop-bot/t7/work")}}
+	f := newFixtureOf(t, ff, "app")
+	f.svc.RefreshSoon("7")
+	<-ff.entered
+	gone, cancel := context.WithCancel(context.Background())
+	cancel()
+	assert.Empty(t, f.svc.Refresh(gone, "7"))
+	r, err := f.svc.Check(gone, "7", appPR)
+	require.NoError(t, err)
+	assert.Nil(t, r)
+	_, viewed := ff.calls()
+	assert.Empty(t, viewed, "the check never reached the forge")
+	close(ff.gate)
+}
+
 // Close cancels a lookup in flight rather than wait on a hung forge, and
 // starts none after.
 func TestCloseCancelsALookupAndStartsNoMore(t *testing.T) {
