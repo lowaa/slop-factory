@@ -16,12 +16,15 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/concurrency"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
+	"github.com/lowaa/slop-factory/slop-bot/internal/execx"
+	"github.com/lowaa/slop-factory/slop-bot/internal/forge/forges"
 	"github.com/lowaa/slop-factory/slop-bot/internal/gitx"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/registry"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/sessionhost"
 	"github.com/lowaa/slop-factory/slop-bot/internal/lifecycle"
 	"github.com/lowaa/slop-factory/slop-bot/internal/mergeguard"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
+	"github.com/lowaa/slop-factory/slop-bot/internal/reviews"
 	"github.com/lowaa/slop-factory/slop-bot/internal/shutdown"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/tickets/backends"
@@ -92,6 +95,7 @@ type Daemon struct {
 	startedAt   time.Time
 	server      *control.Server
 	agents      *agents.Manager
+	reviews     *reviews.Service
 	guard       *toolGuard
 	transcripts *store.Library
 	archive     *store.Archive
@@ -224,11 +228,15 @@ func (d *Daemon) build() (*lifecycle.Group, error) {
 	if err != nil {
 		return nil, err
 	}
+	d.reviews = reviews.New(&reviews.Options{
+		Store: d.state.Reviews, Agents: d.state.Agents, Repos: o.Config, Git: git,
+		Forges: forges.New(execx.Exec{Timeout: reviews.DefaultTimeout}), Logger: o.Logger, Clock: o.Clock,
+	})
 	if d.agents, err = agents.New(&agents.Options{
 		Config: o.Config, Concurrency: d.limits, Paths: o.Paths, State: d.state, Tickets: d.tickets,
 		CursorKey: d.backend.CursorKey, Machine: d.machine, Harnesses: harnesses, Worktrees: wts, User: d.user, Logger: o.Logger,
 		Clock: o.Clock, CLI: o.CLIPath, CLIReference: o.CLIReference, Transcripts: d.transcripts,
-		Credentials: control.AgentTokens{},
+		Credentials: control.AgentTokens{}, Reviews: d.reviews,
 	}); err != nil {
 		return nil, err
 	}
@@ -260,6 +268,8 @@ func (d *Daemon) build() (*lifecycle.Group, error) {
 		// Stopped after the agents, which let go of their sessions first;
 		// started after them, once they have taken their sessions back.
 		d.tuiSessions(),
+		// Stopped after the agents, whose verbs start its lookups.
+		&lifecycle.Func{N: "reviews", StopFunc: func(context.Context) error { d.reviews.Close(); return nil }},
 		&agentsComponent{manager: d.agents},
 		d.orphanedSessions(),
 	).BoundExits(shutdown.ExitWait, o.Clock), nil
@@ -290,12 +300,13 @@ func (d *Daemon) routes() {
 		Tickets: d.tickets, Config: o.Config, User: d.user,
 		Live: liveAgents{d.state.Agents}, Autonomy: auto, Teller: d.agents,
 	})
-	views := &views{svc: svc}
-	(&ticketRoutes{svc: svc, views: views}).register(d.server)
+	views := &views{svc: svc, reviews: d.state.Reviews}
+	(&ticketRoutes{svc: svc, views: views, reviews: d.reviews}).register(d.server)
 	(&agentRoutes{
 		agents: d.agents, inbox: d.state.Messages, asks: d.state.Messages, tickets: svc, views: views,
 		events: d.state.Events, autonomy: auto, guard: d.guard,
-		status: &statusReader{agents: d.state.Agents, live: d.agents, tickets: svc, activity: d.state.Events, autonomy: auto, cfg: o.Config, settings: d.limits},
+		status: &statusReader{agents: d.state.Agents, live: d.agents, tickets: svc, activity: d.state.Events, reviews: d.state.Reviews,
+			autonomy: auto, cfg: o.Config, settings: d.limits},
 	}).register(d.server)
 	(&concurrencyRoutes{limits: d.limits, scheduler: d.agents}).register(d.server)
 	(&attachRoutes{

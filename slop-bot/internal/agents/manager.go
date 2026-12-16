@@ -81,6 +81,8 @@ type Options struct {
 	// Credentials issues the tokens agents call slop-bot with
 	// (control.AgentTokens).
 	Credentials Credentials
+	// Reviews finds tickets' reviews; nil finds none.
+	Reviews Reviews
 }
 
 // ConcurrencyLimits is the concurrency limits in force now.
@@ -200,6 +202,9 @@ func New(opts *Options) (*Manager, error) {
 // newManager is New, unchecked: its slotScheduler runs until everything
 // Stop stopped has gone (see watchExit).
 func newManager(opts *Options) *Manager {
+	if opts.Reviews == nil {
+		opts.Reviews = noReviews{}
+	}
 	base, cancel := context.WithCancel(context.Background())
 	m := &Manager{
 		opts:       opts,

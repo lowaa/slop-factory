@@ -9,6 +9,10 @@ import (
 // resume is a start, which the daemon itself allows two minutes.
 const waitsOnAnAgent = 5 * time.Minute
 
+// asksAForge bounds the calls that look a ticket's reviews up on its
+// repos' forges, a lookup and a check each bounded by the daemon.
+const asksAForge = 2 * time.Minute
+
 // The daemon's routes. Each is declared once here: the daemon serves it with
 // control.Handle and the CLI calls it with control.Call, so a route's path,
 // method, body types and policy can't drift apart.
@@ -26,8 +30,8 @@ var (
 	// The agents' verbs: each acts on the calling agent's own ticket.
 	AskRoute          = Route[Ask, Ask]{Method: http.MethodPost, Pattern: "/v1/ask", Who: AgentOnly}
 	DiscussRoute      = Route[Discuss, OK]{Method: http.MethodPost, Pattern: "/v1/discuss", Who: AgentOnly}
-	ReadyToMergeRoute = Route[ReadyToMerge, OK]{Method: http.MethodPost, Pattern: "/v1/ready-to-merge", Who: AgentOnly}
-	DoneRoute         = Route[Done, OK]{Method: http.MethodPost, Pattern: "/v1/done", Who: AgentOnly}
+	ReadyToMergeRoute = Route[ReadyToMerge, OK]{Method: http.MethodPost, Pattern: "/v1/ready-to-merge", Who: AgentOnly, Timeout: asksAForge}
+	DoneRoute         = Route[Done, OK]{Method: http.MethodPost, Pattern: "/v1/done", Who: AgentOnly, Timeout: asksAForge}
 	NoteRoute         = Route[Note, OK]{Method: http.MethodPost, Pattern: "/v1/status/note", Who: AgentOnly}
 
 	// The user's review streams: what agents ask, and the tickets waiting on
@@ -91,4 +95,7 @@ var (
 	CommentRoute       = Route[NewComment, Comment]{Method: http.MethodPost, Pattern: "/v1/tickets/{id}/comments", Status: http.StatusCreated}
 	AddBlockerRoute    = Route[NewBlocker, BlockerChange]{Method: http.MethodPost, Pattern: "/v1/tickets/{id}/blockers"}
 	RemoveBlockerRoute = Route[None, BlockerChange]{Method: http.MethodDelete, Pattern: "/v1/tickets/{id}/blockers/{blocker}"}
+	// RefreshReviewsRoute looks the ticket's reviews up on its repos'
+	// forges now, rather than at its agent's next verb.
+	RefreshReviewsRoute = Route[None, []Review]{Method: http.MethodPost, Pattern: "/v1/tickets/{id}/reviews/refresh", Who: UserOnly, Timeout: asksAForge}
 )

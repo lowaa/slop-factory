@@ -63,6 +63,9 @@ type Ticket struct {
 	Parent       string      `json:"parent,omitempty"`
 	Repos        []string    `json:"repos,omitempty"`
 	Comments     []Comment   `json:"comments,omitempty"`
+	// Reviews are the ticket's reviews, one per repo, on reads of tickets
+	// (show and list).
+	Reviews []Review `json:"reviews,omitempty"`
 	// Blockers are both directions, on GET of one ticket only.
 	Blockers *Blockers `json:"blockers,omitempty"`
 	// SpecError is set when the agent spec doesn't validate on this
@@ -70,6 +73,18 @@ type Ticket struct {
 	SpecError string    `json:"spec_error,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// Review is a ticket's review (pull request, merge request) in one repo,
+// as slop-bot last found it on the repo's forge.
+type Review struct {
+	Repo   string `json:"repo"`
+	URL    string `json:"url"`
+	Number int    `json:"number"`
+	// State is open, merged or closed.
+	State     string    `json:"state"`
+	Branch    string    `json:"branch"`
+	CheckedAt time.Time `json:"checked_at"`
 }
 
 // Discussion is a ticket in discussion with the decision it waits on. The

@@ -11,6 +11,7 @@ import (
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentfsm"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
+	"github.com/lowaa/slop-factory/slop-bot/internal/forge"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
@@ -68,11 +69,30 @@ func (m *Manager) ReadyToMerge(ctx context.Context, p ident.Principal, pr string
 	return m.verbs.readyToMerge(ctx, p, pr)
 }
 
-func prSuffix(pr string) string {
-	if pr == "" {
+// reviewLinks are what the ready-to-merge note links: the review checked
+// against the ticket, else its stored open reviews, else the URL as the
+// agent gave it (unchecked: its repos have no forge).
+func reviewLinks(checked *state.Review, stored []state.Review, given string) []string {
+	if checked != nil {
+		return []string{checked.URL}
+	}
+	var out []string
+	for _, r := range stored {
+		if r.State == string(forge.StateOpen) {
+			out = append(out, r.URL)
+		}
+	}
+	if len(out) == 0 && given != "" {
+		out = []string{given}
+	}
+	return out
+}
+
+func linksSuffix(links []string) string {
+	if len(links) == 0 {
 		return ""
 	}
-	return " (" + pr + ")"
+	return " (" + strings.Join(links, ", ") + ")"
 }
 
 // ErrCantFinish is `done` refused: the ticket can't reach done from where it
@@ -123,7 +143,30 @@ type agentVerbs struct {
 	tellUser func(ctx context.Context, from ident.AgentID, body string)
 	event    func(ctx context.Context, typ string, agent ident.AgentID, ticket ident.TicketID, payload any)
 	tell     func(ctx context.Context, req *tellReq) (*state.Message, error)
+	reviews  Reviews
 }
+
+// Reviews finds and keeps tickets' reviews on their forges
+// (reviews.Service). None of its calls fails a verb: a repo whose forge
+// can't be asked has no review.
+type Reviews interface {
+	// Check is url's review when it is the ticket's, stored;
+	// reviews.ErrMismatch when it isn't; nil, nil when it can't be told.
+	Check(ctx context.Context, ticket ident.TicketID, url string) (*state.Review, error)
+	// Refresh looks the ticket's reviews up now, and returns them stored.
+	Refresh(ctx context.Context, ticket ident.TicketID) []state.Review
+	// RefreshSoon looks them up in the background, at most so often.
+	RefreshSoon(ticket ident.TicketID)
+}
+
+// noReviews is Reviews for a manager given none: no ticket has a review.
+type noReviews struct{}
+
+func (noReviews) Check(context.Context, ident.TicketID, string) (*state.Review, error) {
+	return nil, nil
+}
+func (noReviews) Refresh(context.Context, ident.TicketID) []state.Review { return nil }
+func (noReviews) RefreshSoon(ident.TicketID)                             {}
 
 // verbTickets is the ticketing system's calls the verbs make
 // (tickets.TicketingSystem).
@@ -148,6 +191,7 @@ func (m *Manager) newAgentVerbs(agents *state.Agents, messages *state.Messages) 
 	return &agentVerbs{
 		tickets: m.opts.Tickets, messages: messages, agents: agents,
 		own: m.own, declare: m.declare, tellUser: m.tellUser, event: m.event, tell: m.tell,
+		reviews: m.opts.Reviews,
 	}
 }
 
@@ -235,9 +279,19 @@ func (v *agentVerbs) readyToMerge(ctx context.Context, p ident.Principal, pr str
 	if t.AutoMerge {
 		return ErrHasAutoMerge
 	}
-	note := "Ready to merge."
+	// Found first, so the review the agent names is the one kept, not
+	// another of the ticket's branches.
+	stored := v.reviews.Refresh(ctx, r.ticket)
+	var checked *state.Review
 	if pr != "" {
-		note += " " + pr
+		if checked, err = v.reviews.Check(ctx, r.ticket, pr); err != nil {
+			return err
+		}
+	}
+	links := reviewLinks(checked, stored, pr)
+	note := "Ready to merge."
+	if len(links) > 0 {
+		note += " " + strings.Join(links, " ")
 	}
 	if _, err := v.tickets.Comment(ctx, p, r.ticket, note); err != nil {
 		return err
@@ -245,7 +299,7 @@ func (v *agentVerbs) readyToMerge(ctx context.Context, p ident.Principal, pr str
 	if err := v.declare(ctx, r, agentfsm.DeclMerge, ""); err != nil {
 		return err
 	}
-	v.tellUser(ctx, r.id, fmt.Sprintf("ticket %s is ready to merge%s: `slop-bot tell %s merge` when it should", r.ticket, prSuffix(pr), r.id))
+	v.tellUser(ctx, r.id, fmt.Sprintf("ticket %s is ready to merge%s: `slop-bot tell %s merge` when it should", r.ticket, linksSuffix(links), r.id))
 	return nil
 }
 
@@ -261,6 +315,9 @@ func (v *agentVerbs) done(ctx context.Context, p ident.Principal, summary string
 	if err := canFinish(t); err != nil {
 		return err
 	}
+	// The ticket's last word on its reviews: once it ends, nothing looks
+	// them up again.
+	v.reviews.Refresh(ctx, r.ticket)
 	return v.declare(ctx, r, agentfsm.DeclDone, summary)
 }
 
@@ -269,7 +326,12 @@ func (v *agentVerbs) setNote(ctx context.Context, p ident.Principal, note string
 	if err != nil {
 		return err
 	}
-	return v.agents.SetProgressNote(ctx, r.id, note)
+	if err := v.agents.SetProgressNote(ctx, r.id, note); err != nil {
+		return err
+	}
+	// A note is the agent's progress, often a review opened.
+	v.reviews.RefreshSoon(r.ticket)
+	return nil
 }
 
 // declare tells the agent's machine what it says it is doing at its turn's

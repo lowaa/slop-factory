@@ -1,6 +1,8 @@
 package daemon
 
 import (
+	"context"
+
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
@@ -17,7 +19,46 @@ import (
 
 // views renders tickets, which needs the service: a ticket shows whether
 // its spec can run on this machine.
-type views struct{ svc *ticketsvc.Service }
+type views struct {
+	svc *ticketsvc.Service
+	// reviews are tickets' stored reviews, nil for none.
+	reviews reviewStore
+}
+
+// reviewStore is the reviews a ticket read shows (state.Reviews).
+type reviewStore interface {
+	ForTickets(ctx context.Context, tickets []ident.TicketID) (map[ident.TicketID][]state.Review, error)
+}
+
+// withReviews adds each ticket's stored reviews. They are extra: a read
+// that can't have them still shows the tickets.
+func (v *views) withReviews(ctx context.Context, ts []api.Ticket) {
+	if v.reviews == nil || len(ts) == 0 {
+		return
+	}
+	ids := make([]ident.TicketID, len(ts))
+	for i := range ts {
+		ids[i] = ident.TicketID(ts[i].ID)
+	}
+	byTicket, err := v.reviews.ForTickets(ctx, ids)
+	if err != nil {
+		return
+	}
+	for i := range ts {
+		ts[i].Reviews = apiReviews(byTicket[ident.TicketID(ts[i].ID)])
+	}
+}
+
+func apiReviews(rs []state.Review) []api.Review {
+	if len(rs) == 0 {
+		return nil
+	}
+	out := make([]api.Review, 0, len(rs))
+	for _, r := range rs {
+		out = append(out, api.Review{Repo: r.Repo, URL: r.URL, Number: r.Number, State: r.State, Branch: r.Branch, CheckedAt: r.CheckedAt})
+	}
+	return out
+}
 
 func (v *views) ticket(t *tickets.Ticket) *api.Ticket {
 	out := apiTicket(t)
@@ -134,11 +175,11 @@ func apiPool(u *agents.PoolUsage) api.PoolUsage {
 // apiAgentStatus is a live agent, with what its ticket (t, nil if it
 // couldn't be read) says about it, and its activity (nil before it has
 // done anything).
-func apiAgentStatus(a *state.Agent, t *tickets.Ticket, act *state.Activity) api.AgentStatus {
+func apiAgentStatus(a *state.Agent, t *tickets.Ticket, act *state.Activity, reviews []state.Review) api.AgentStatus {
 	out := api.AgentStatus{
 		ID: string(a.ID), Ticket: string(a.Ticket), State: string(a.State), Since: a.StateSince,
 		Harness: a.Harness, Model: a.Model, Effort: a.Effort, Pool: string(a.Pool), Note: a.ProgressNote, Nudges: a.Nudges,
-		ParkedAt: a.ParkedAt,
+		ParkedAt: a.ParkedAt, Reviews: apiReviews(reviews),
 	}
 	if act != nil {
 		at := act.LastEventAt

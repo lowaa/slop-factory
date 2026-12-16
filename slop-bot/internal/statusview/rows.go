@@ -12,10 +12,10 @@ import (
 
 // Columns are the agent table's headers. `status` and `tui` both show
 // Rows under them, so the two can't disagree about an agent.
-var Columns = []string{"TICKET", "AGENT", "TITLE", "STATUS", "STATE", "LAST", "HARNESS", "MODEL", "POOL", "BLOCKERS", "NOTE"}
+var Columns = []string{"TICKET", "AGENT", "TITLE", "STATUS", "STATE", "LAST", "HARNESS", "MODEL", "POOL", "BLOCKERS", "REVIEW", "NOTE"}
 
 // flexible columns (TITLE and NOTE) absorb a narrow terminal first.
-var flexible = map[int]bool{2: true, 10: true}
+var flexible = map[int]bool{2: true, 11: true}
 
 // Rows are st's agents as table cells, sorted by ticket, with times as of
 // now.
@@ -27,7 +27,7 @@ func Rows(st *api.Status, now time.Time) [][]string {
 		a := &agents[i]
 		rows = append(rows, []string{
 			a.Ticket, a.ID, a.Title, textfmt.Dash(a.TicketStatus), stateCell(a, now), lastCell(a, now),
-			a.Harness, modelEffort(a), a.Pool, textfmt.Dash(strings.Join(a.Blockers, ",")), textfmt.Dash(a.Note),
+			a.Harness, modelEffort(a), a.Pool, textfmt.Dash(strings.Join(a.Blockers, ",")), reviewCell(a), textfmt.Dash(a.Note),
 		})
 	}
 	return rows
@@ -55,6 +55,21 @@ func lastCell(a *api.AgentStatus, now time.Time) string {
 		s += " " + a.LastTool
 	}
 	return s
+}
+
+// reviewCell is the ticket's reviews by number, the URL being too wide for
+// the table (`status -o json` and `ticket show` have it): "#34", or
+// "repo#34" each when the ticket has reviews in more than one repo.
+func reviewCell(a *api.AgentStatus) string {
+	cells := make([]string, 0, len(a.Reviews))
+	for _, r := range a.Reviews {
+		c := fmt.Sprintf("#%d", r.Number)
+		if len(a.Reviews) > 1 {
+			c = r.Repo + c
+		}
+		cells = append(cells, c)
+	}
+	return textfmt.Dash(strings.Join(cells, ","))
 }
 
 func modelEffort(a *api.AgentStatus) string {

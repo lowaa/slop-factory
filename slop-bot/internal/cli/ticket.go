@@ -32,7 +32,7 @@ func (a *app) ticketCmd() *cobra.Command {
 	c.AddCommand(
 		a.ticketCreateCmd(), a.ticketListCmd(), a.ticketShowCmd(), a.ticketSetCmd(),
 		a.ticketAssignCmd(), a.ticketCommentCmd(), a.ticketBlockCmd(true), a.ticketBlockCmd(false),
-		a.ticketCancelCmd(),
+		a.ticketCancelCmd(), a.ticketRefreshReviewsCmd(),
 	)
 	return agentCmd(c)
 }
@@ -313,6 +313,35 @@ func (a *app) ticketCancelCmd() *cobra.Command {
 	})
 }
 
+func (a *app) ticketRefreshReviewsCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "refresh-reviews <id>",
+		Short: "Look a ticket's reviews (pull requests) up on its repos' forges now",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			rs, err := call(a, cmd, api.RefreshReviewsRoute, nil, control.Params(args[0]))
+			if err != nil {
+				return err
+			}
+			return a.emit(cmd, rs, func(w io.Writer) error {
+				var b strings.Builder
+				if len(*rs) == 0 {
+					fmt.Fprintf(&b, "ticket %s has no review found\n", args[0])
+				}
+				writeReviews(&b, *rs)
+				_, err := io.WriteString(w, b.String())
+				return err
+			})
+		},
+	}
+}
+
+func writeReviews(b *strings.Builder, rs []api.Review) {
+	for _, r := range rs {
+		fmt.Fprintf(b, "- review (%s): %s, %s\n", r.Repo, r.URL, r.State)
+	}
+}
+
 func flags(t *api.Ticket) string {
 	var fs []string
 	if t.Urgent {
@@ -370,6 +399,7 @@ func writeTicket(w io.Writer, t *api.Ticket) error {
 	if len(t.Repos) > 0 {
 		fmt.Fprintf(&b, "- repos: %s\n", strings.Join(t.Repos, ", "))
 	}
+	writeReviews(&b, t.Reviews)
 	if t.SpecError != "" {
 		fmt.Fprintf(&b, "- **won't be scheduled:** %s\n", t.SpecError)
 	}

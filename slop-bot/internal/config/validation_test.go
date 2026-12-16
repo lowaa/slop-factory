@@ -22,12 +22,25 @@ func TestValidationCatchesWhatWouldOnlyFailLater(t *testing.T) {
 			"workspace_dir: /src/x/ws is inside repos[0] (a)"},
 		"workspace is a repo": {"workspace_dir: /src/x\nrepos: [{name: a, path: /src/x}]\n", "workspace_dir: /src/x is inside repos[0] (a)"},
 		"bad log level":       {"log_level: loud\n", `log_level: "loud" isn't debug, info, warn or error`},
+		"unknown forge":       {"repos: [{name: a, path: /src/a, forge: gitea}]\n", `repos[0].forge: "gitea": want github or none`},
+		"project not a path":  {"repos: [{name: a, path: /src/a, project: app}]\n", `repos[0].project: "app": want the project's path`},
+		"project an option":   {"repos: [{name: a, path: /src/a, project: \"-R/x\"}]\n", `repos[0].project: "-R/x"`},
 	} {
 		_, err := parse(t, tc.yml)
 		assert.ErrorContains(t, err, tc.want, name)
 	}
 	_, err := parse(t, "workspace_dir: /src/xy\nrepos: [{name: a, path: /src/x}]\n")
 	assert.NoError(t, err, "a sibling sharing a prefix isn't inside")
+}
+
+func TestARepoNamesItsForge(t *testing.T) {
+	t.Parallel()
+	c, err := parse(t, "repos: [{name: a, path: /src/a}, {name: b, path: /src/b, forge: github, project: group/sub/b}, {name: c, path: /src/c, forge: none}]\n")
+	require.NoError(t, err)
+	assert.Equal(t, "", c.Repos[0].ForgeSetting().Forge, "blank detects it")
+	assert.Equal(t, "github", c.Repos[1].ForgeSetting().Forge)
+	assert.Equal(t, "group/sub/b", c.Repos[1].ForgeSetting().Project)
+	assert.Equal(t, "none", c.Repos[2].ForgeSetting().Forge)
 }
 
 func TestLogLevel(t *testing.T) {

@@ -279,6 +279,8 @@ type statusReader struct {
 	activity interface {
 		Activity(ctx context.Context, agents []ident.AgentID) (map[ident.AgentID]state.Activity, error)
 	}
+	// reviews are the agents' tickets' stored reviews; nil leaves them out.
+	reviews  reviewStore
 	autonomy autonomySetting
 	cfg      *config.Config
 	// settings are the effective settings, runtime overrides among them.
@@ -305,12 +307,13 @@ func (s *statusReader) read(ctx context.Context) (*api.Status, error) {
 	// without it still shows every agent.
 	acts := s.activities(ctx, live)
 	byID := s.ticketsOf(ctx, live)
+	reviews := s.reviewsOf(ctx, live)
 	for _, a := range live {
 		var act *state.Activity
 		if v, ok := acts[a.ID]; ok {
 			act = &v
 		}
-		out.Agents = append(out.Agents, apiAgentStatus(a, byID[a.Ticket], act))
+		out.Agents = append(out.Agents, apiAgentStatus(a, byID[a.Ticket], act, reviews[a.Ticket]))
 	}
 	return out, nil
 }
@@ -328,6 +331,23 @@ func (s *statusReader) activities(ctx context.Context, live []*state.Agent) map[
 		return nil
 	}
 	return acts
+}
+
+// reviewsOf is the live agents' tickets' stored reviews: extra, as their
+// tickets are, so a failed read leaves them out. It never asks a forge.
+func (s *statusReader) reviewsOf(ctx context.Context, live []*state.Agent) map[ident.TicketID][]state.Review {
+	if s.reviews == nil || len(live) == 0 {
+		return nil
+	}
+	ids := make([]ident.TicketID, len(live))
+	for i, a := range live {
+		ids[i] = a.Ticket
+	}
+	out, err := s.reviews.ForTickets(ctx, ids)
+	if err != nil {
+		return nil
+	}
+	return out
 }
 
 // ticketsOf reads the live agents' tickets in one List. An agent is still

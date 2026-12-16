@@ -18,6 +18,8 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/registry"
 	"go.yaml.in/yaml/v3"
 
+	"github.com/lowaa/slop-factory/slop-bot/internal/forge"
+	"github.com/lowaa/slop-factory/slop-bot/internal/forge/forges"
 	"github.com/lowaa/slop-factory/slop-bot/internal/logx"
 )
 
@@ -75,6 +77,17 @@ type Repo struct {
 	Name      string `yaml:"name"`
 	Path      string `yaml:"path"`
 	GitRemote string `yaml:"git_remote"`
+	// Forge names where the repo's reviews are, forge.None for nowhere;
+	// blank detects it from the origin remote's host.
+	Forge string `yaml:"forge"`
+	// Project is the repo's path on its forge (owner/name), for an origin
+	// remote that doesn't say it; blank takes the remote's.
+	Project string `yaml:"project"`
+}
+
+// ForgeSetting is what r's config says of its forge.
+func (r *Repo) ForgeSetting() *forge.Setting {
+	return &forge.Setting{Forge: r.Forge, Project: r.Project}
 }
 
 // Concurrency bounds how many agents run.
@@ -481,6 +494,12 @@ func (c *Config) validateRepos(v *validation) {
 			v.add("repos[%d].name: %q is listed twice", i, r.Name)
 		}
 		seen[r.Name] = true
+		if r.Forge != "" && r.Forge != forge.None && !slices.Contains(forges.Names(), r.Forge) {
+			v.add("repos[%d].forge: %q: want %s or %s", i, r.Forge, strings.Join(forges.Names(), ", "), forge.None)
+		}
+		if r.Project != "" && !projectRe.MatchString(r.Project) {
+			v.add("repos[%d].project: %q: want the project's path on its forge, e.g. owner/name", i, r.Project)
+		}
 		// Two names for one checkout would give a ticket two worktrees of
 		// it, on two branches.
 		if j, dup := paths[r.Path]; dup {
@@ -615,6 +634,11 @@ func (c *Config) Slots() int { return c.Concurrency.MaxActive + c.Concurrency.Ur
 func (c *Config) AutonomyBudget() int { return c.Autonomy.TicketsPerAgent * c.Slots() }
 
 const maxRepoName = 100
+
+// projectRe is a forge project's path: slash-separated segments, as forges
+// name groups and projects. A segment starts with a letter, digit or _, so
+// none is "..", and none reads as an option to a forge's CLI.
+var projectRe = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*(/[A-Za-z0-9_][A-Za-z0-9_.-]*)+$`)
 
 var repoNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 

@@ -1,0 +1,274 @@
+// Package reviews finds each ticket's reviews (pull requests, merge
+// requests) on its repos' forges, by the branches its agent works on, and
+// keeps them in state.db, so a status read never calls a forge. A repo with
+// no forge (no remote, an unknown host, the forge's CLI failing) has no
+// review, and nothing an agent does fails for it.
+package reviews
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/lowaa/go-server-kit/clock"
+
+	"github.com/lowaa/slop-factory/slop-bot/internal/config"
+	"github.com/lowaa/slop-factory/slop-bot/internal/forge"
+	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
+	"github.com/lowaa/slop-factory/ticketing/ident"
+)
+
+// ErrMismatch is a review URL given for a ticket that isn't one of its
+// reviews: on none of its repos' projects, or merging another branch.
+var ErrMismatch = errors.New("the review isn't this ticket's")
+
+const (
+	// DefaultTimeout bounds one ticket's lookups, every repo's together.
+	DefaultTimeout = 30 * time.Second
+	// DefaultMinInterval is how soon a background refresh of a ticket may
+	// follow its last lookup: agents set their notes often.
+	DefaultMinInterval = time.Minute
+)
+
+// Store keeps the reviews (state.Reviews).
+type Store interface {
+	Put(ctx context.Context, r *state.Review) error
+	ForTicket(ctx context.Context, ticket ident.TicketID) ([]state.Review, error)
+}
+
+// Agents finds the agent whose worktrees a ticket's branches are in
+// (state.Agents).
+type Agents interface {
+	LatestForTicket(ctx context.Context, ticket ident.TicketID) (*state.Agent, error)
+}
+
+// Repos is the repo lookup (config.Config).
+type Repos interface {
+	Repo(name string) (*config.Repo, bool)
+}
+
+// Git runs git (gitx.Git).
+type Git interface {
+	Run(ctx context.Context, dir string, args ...string) (string, error)
+}
+
+// Forges resolves a repo's forge (forge.Set).
+type Forges interface {
+	Resolve(remote string, s *forge.Setting) (forge.Forge, *forge.Project, error)
+}
+
+// Options are a Service's inputs.
+type Options struct {
+	Store  Store
+	Agents Agents
+	Repos  Repos
+	Git    Git
+	Forges Forges
+	Logger *slog.Logger
+	Clock  clock.Clock
+	// Timeout is DefaultTimeout when zero.
+	Timeout time.Duration
+	// MinInterval is DefaultMinInterval when zero.
+	MinInterval time.Duration
+}
+
+// Service finds and keeps tickets' reviews. Close it when done.
+type Service struct {
+	o *Options
+
+	ctx    context.Context
+	cancel context.CancelFunc
+	wg     sync.WaitGroup
+
+	mu sync.Mutex
+	// busy is the tickets a background refresh is running for.
+	busy map[ident.TicketID]bool
+	// last is when each ticket was last looked up.
+	last   map[ident.TicketID]time.Time
+	closed bool
+}
+
+// New makes a Service.
+func New(o *Options) *Service {
+	if o.Timeout == 0 {
+		o.Timeout = DefaultTimeout
+	}
+	if o.MinInterval == 0 {
+		o.MinInterval = DefaultMinInterval
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	return &Service{o: o, ctx: ctx, cancel: cancel, busy: map[ident.TicketID]bool{}, last: map[ident.TicketID]time.Time{}}
+}
+
+// Close stops the background refreshes and waits for them.
+func (s *Service) Close() {
+	s.mu.Lock()
+	s.closed = true
+	s.mu.Unlock()
+	s.cancel()
+	s.wg.Wait()
+}
+
+// Reviews is ticket's stored reviews.
+func (s *Service) Reviews(ctx context.Context, ticket ident.TicketID) ([]state.Review, error) {
+	return s.o.Store.ForTicket(ctx, ticket)
+}
+
+// Refresh looks ticket's reviews up now and stores what it finds, and
+// returns them as stored, the ones it couldn't look up as they were.
+func (s *Service) Refresh(ctx context.Context, ticket ident.TicketID) []state.Review {
+	s.mu.Lock()
+	s.last[ticket] = s.o.Clock.Now()
+	s.mu.Unlock()
+	s.refresh(ctx, ticket)
+	out, err := s.o.Store.ForTicket(ctx, ticket)
+	if err != nil {
+		s.o.Logger.Warn("reviews: reading a ticket's reviews", "ticket", ticket, "err", err)
+	}
+	return out
+}
+
+// RefreshSoon looks ticket's reviews up in the background, unless they
+// were looked up within MinInterval or a lookup is running.
+func (s *Service) RefreshSoon(ticket ident.TicketID) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.o.Clock.Now()
+	if s.closed || s.busy[ticket] || now.Sub(s.last[ticket]) < s.o.MinInterval {
+		return
+	}
+	for t, at := range s.last {
+		if now.Sub(at) >= s.o.MinInterval {
+			delete(s.last, t)
+		}
+	}
+	s.busy[ticket], s.last[ticket] = true, now
+	s.wg.Go(func() {
+		defer func() {
+			s.mu.Lock()
+			delete(s.busy, ticket)
+			s.mu.Unlock()
+		}()
+		s.refresh(s.ctx, ticket)
+	})
+}
+
+// Check is the review url names, when it is one of ticket's: on one of its
+// repos' projects, merging one of its branches. It is stored as that repo's
+// review. ErrMismatch when it isn't the ticket's. Nil, with no error, when
+// it can't be told: none of the ticket's repos has a forge, or a forge
+// couldn't be asked (which is logged).
+func (s *Service) Check(ctx context.Context, ticket ident.TicketID, url string) (*state.Review, error) {
+	ctx, cancel := context.WithTimeout(ctx, s.o.Timeout)
+	defer cancel()
+	var projects []string
+	unchecked := false
+	for _, r := range s.repos(ctx, ticket) {
+		projects = append(projects, r.project.String())
+		rv, err := r.forge.Review(ctx, r.project, url)
+		switch {
+		case errors.Is(err, forge.ErrNotThisProject):
+			continue
+		case errors.Is(err, forge.ErrNotFound):
+			return nil, fmt.Errorf("%w: %s names no review in %s", ErrMismatch, url, r.project)
+		case err != nil:
+			s.o.Logger.Warn("reviews: checking a review URL", "ticket", ticket, "repo", r.name, "url", url, "err", err)
+			unchecked = true
+			continue
+		}
+		if prefix := worktree.TicketBranches(ticket); !strings.HasPrefix(rv.Branch, prefix) {
+			return nil, fmt.Errorf("%w: %s merges %s, not one of ticket %s's branches (%s...)", ErrMismatch, url, rv.Branch, ticket, prefix)
+		}
+		return s.put(ctx, ticket, r.name, rv), nil
+	}
+	if len(projects) == 0 || unchecked {
+		return nil, nil
+	}
+	return nil, fmt.Errorf("%w: %s isn't a review of ticket %s's repos (%s)", ErrMismatch, url, ticket, strings.Join(projects, ", "))
+}
+
+func (s *Service) refresh(ctx context.Context, ticket ident.TicketID) {
+	ctx, cancel := context.WithTimeout(ctx, s.o.Timeout)
+	defer cancel()
+	for _, r := range s.repos(ctx, ticket) {
+		rv, err := r.forge.FindReview(ctx, r.project, r.branch)
+		if err != nil {
+			s.o.Logger.Warn("reviews: looking a branch's review up", "ticket", ticket, "repo", r.name, "branch", r.branch, "err", err)
+			continue
+		}
+		// None for this branch keeps what an earlier branch had: a branch
+		// just cut doesn't undo the ticket's merged review.
+		if rv != nil {
+			s.put(ctx, ticket, r.name, rv)
+		}
+	}
+}
+
+func (s *Service) put(ctx context.Context, ticket ident.TicketID, repo string, rv *forge.Review) *state.Review {
+	out := &state.Review{Ticket: ticket, Repo: repo, URL: rv.URL, Number: rv.Number, State: string(rv.State), Branch: rv.Branch}
+	if err := s.o.Store.Put(ctx, out); err != nil {
+		s.o.Logger.Warn("reviews: storing a review", "ticket", ticket, "repo", repo, "err", err)
+	}
+	return out
+}
+
+// repo is one of a ticket's repos that has a forge, and the branch its
+// worktree is on.
+type repo struct {
+	name    string
+	branch  string
+	forge   forge.Forge
+	project *forge.Project
+}
+
+// repos are the ticket's repos with a forge, from its latest agent's
+// worktrees.
+func (s *Service) repos(ctx context.Context, ticket ident.TicketID) []repo {
+	a, err := s.o.Agents.LatestForTicket(ctx, ticket)
+	if err != nil {
+		if !errors.Is(err, state.ErrNotFound) {
+			s.o.Logger.Warn("reviews: reading a ticket's agent", "ticket", ticket, "err", err)
+		}
+		return nil
+	}
+	var out []repo
+	for _, w := range a.Worktrees {
+		cfg, ok := s.o.Repos.Repo(w.Repo)
+		if !ok {
+			continue
+		}
+		f, p, err := s.o.Forges.Resolve(s.remote(ctx, cfg), cfg.ForgeSetting())
+		if err != nil {
+			s.o.Logger.Debug("reviews: the repo has no forge", "repo", w.Repo, "err", err)
+			continue
+		}
+		out = append(out, repo{name: w.Repo, branch: s.branch(ctx, ticket, &w), forge: f, project: p})
+	}
+	return out
+}
+
+// remote is the repo's origin URL, "" when it has none.
+func (s *Service) remote(ctx context.Context, cfg *config.Repo) string {
+	out, err := s.o.Git.Run(ctx, cfg.Path, "remote", "get-url", "origin")
+	if err != nil {
+		s.o.Logger.Debug("reviews: reading the repo's origin", "repo", cfg.Name, "err", err)
+		return ""
+	}
+	return strings.TrimSpace(out)
+}
+
+// branch is the ticket's branch w has checked out, which the agent may
+// have cut since the worktree was made; the one it was made on when it has
+// none of the ticket's checked out.
+func (s *Service) branch(ctx context.Context, ticket ident.TicketID, w *state.Worktree) string {
+	out, err := s.o.Git.Run(ctx, w.Path, "symbolic-ref", "--quiet", "--short", "HEAD")
+	if b := strings.TrimSpace(out); err == nil && strings.HasPrefix(b, worktree.TicketBranches(ticket)) {
+		return b
+	}
+	return w.Branch
+}

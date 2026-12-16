@@ -1,0 +1,404 @@
+package reviews_test
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/lowaa/go-server-kit/clock"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/lowaa/slop-factory/slop-bot/internal/config"
+	"github.com/lowaa/slop-factory/slop-bot/internal/forge"
+	"github.com/lowaa/slop-factory/slop-bot/internal/reviews"
+	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex/sqlitextest"
+	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/ticketing/ident"
+)
+
+var t0 = time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+
+// fakeForge answers from what the test gives it, and records the branches
+// and URLs it was asked about.
+type fakeForge struct {
+	mu       sync.Mutex
+	byBranch map[string]*forge.Review
+	byURL    map[string]*forge.Review
+	findErr  error
+	viewErr  error
+	found    []string
+	viewed   []string
+	// gate, when set, holds each FindReview until it is closed; entered
+	// is sent to as one starts.
+	gate    chan struct{}
+	entered chan string
+}
+
+func (f *fakeForge) Name() string                                { return "fake" }
+func (f *fakeForge) Detect(*forge.Remote) (*forge.Project, bool) { return nil, false }
+func (f *fakeForge) calls() (found, viewed []string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.found, f.viewed
+}
+func (f *fakeForge) record(to *[]string, s string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	*to = append(*to, s)
+}
+func (f *fakeForge) project(p *forge.Project, path string) bool { return p.Path == path }
+
+func (f *fakeForge) FindReview(ctx context.Context, _ *forge.Project, branch string) (*forge.Review, error) {
+	f.record(&f.found, branch)
+	if f.entered != nil {
+		f.entered <- branch
+	}
+	if f.gate != nil {
+		select {
+		case <-f.gate:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	if f.findErr != nil {
+		return nil, f.findErr
+	}
+	return f.byBranch[branch], nil
+}
+
+func (f *fakeForge) Review(_ context.Context, p *forge.Project, url string) (*forge.Review, error) {
+	r, ok := f.byURL[url]
+	if !ok || !f.project(p, projectOf[url]) {
+		return nil, forge.ErrNotThisProject
+	}
+	f.record(&f.viewed, url)
+	if f.viewErr != nil {
+		return nil, f.viewErr
+	}
+	if r == nil {
+		return nil, forge.ErrNotFound
+	}
+	return r, nil
+}
+
+// projectOf is the project each test URL belongs to.
+var projectOf = map[string]string{
+	appPR: "o/app", appGone: "o/app", appOther: "o/app", appFork: "o/app", libPR: "o/lib",
+}
+
+const (
+	appPR    = "https://forge.example/o/app/pull/34"
+	appGone  = "https://forge.example/o/app/pull/99"
+	appOther = "https://forge.example/o/app/pull/40"
+	appFork  = "https://forge.example/o/app/pull/41"
+	libPR    = "https://forge.example/o/lib/pull/2"
+)
+
+// fakeForges resolves a remote to the fake forge and the project after
+// the host, and refuses a repo without one.
+type fakeForges struct{ f *fakeForge }
+
+func (ff fakeForges) Resolve(remote string, s *forge.Setting) (forge.Forge, *forge.Project, error) {
+	if remote == "" || s.Forge == forge.None {
+		return nil, nil, errors.New("no forge")
+	}
+	r, err := forge.ParseRemote(remote)
+	if err != nil {
+		return nil, nil, err
+	}
+	return ff.f, &forge.Project{Host: r.Host, Path: r.Path}, nil
+}
+
+// fakeGit answers the two git calls the service makes from the test's
+// maps, by directory.
+type fakeGit struct {
+	remotes map[string]string
+	heads   map[string]string
+}
+
+func (g *fakeGit) Run(_ context.Context, dir string, args ...string) (string, error) {
+	switch args[0] {
+	case "remote":
+		if r, ok := g.remotes[dir]; ok {
+			return r + "\n", nil
+		}
+	case "symbolic-ref":
+		if h, ok := g.heads[dir]; ok {
+			return h + "\n", nil
+		}
+	}
+	return "", errors.New("git: exit status 1")
+}
+
+type fakeAgents struct{ a *state.Agent }
+
+func (f fakeAgents) LatestForTicket(context.Context, ident.TicketID) (*state.Agent, error) {
+	if f.a == nil {
+		return nil, state.ErrNotFound
+	}
+	return f.a, nil
+}
+
+type fakeRepos map[string]*config.Repo
+
+func (r fakeRepos) Repo(name string) (*config.Repo, bool) { c, ok := r[name]; return c, ok }
+
+type fixture struct {
+	svc   *reviews.Service
+	forge *fakeForge
+	git   *fakeGit
+	store *state.Reviews
+	clock *clock.Fake
+}
+
+// newFixture is ticket 7, whose agent has worktrees of app and lib (each
+// with an origin on forge.example) and of scratch (with none).
+func newFixture(t *testing.T, ff *fakeForge) *fixture {
+	t.Helper()
+	clk := clock.NewFake(t0)
+	st := state.New(sqlitextest.Open(t, state.Migrations()), clk)
+	t.Cleanup(func() { _ = st.Close() })
+	git := &fakeGit{
+		remotes: map[string]string{"/src/app": "git@forge.example:o/app.git", "/src/lib": "https://forge.example/o/lib"},
+		heads:   map[string]string{},
+	}
+	agent := &state.Agent{ID: "t7-a", Ticket: "7", Worktrees: []state.Worktree{
+		{Repo: "app", Path: "/wt/app", Branch: "slop-bot/t7/work", Primary: true},
+		{Repo: "lib", Path: "/wt/lib", Branch: "slop-bot/t7/work"},
+		{Repo: "scratch", Path: "/wt/scratch", Branch: "slop-bot/t7/work"},
+	}}
+	svc := reviews.New(&reviews.Options{
+		Store: st.Reviews, Agents: fakeAgents{agent}, Git: git, Forges: fakeForges{ff},
+		Repos: fakeRepos{
+			"app": {Name: "app", Path: "/src/app"}, "lib": {Name: "lib", Path: "/src/lib"},
+			"scratch": {Name: "scratch", Path: "/src/scratch"},
+		},
+		Logger: slog.New(slog.DiscardHandler), Clock: clk,
+	})
+	t.Cleanup(svc.Close)
+	return &fixture{svc: svc, forge: ff, git: git, store: st.Reviews, clock: clk}
+}
+
+func open(n int, url, branch string) *forge.Review {
+	return &forge.Review{URL: url, Number: n, State: forge.StateOpen, Branch: branch}
+}
+
+func urls(rs []state.Review) map[string]string {
+	out := map[string]string{}
+	for _, r := range rs {
+		out[r.Repo] = r.URL
+	}
+	return out
+}
+
+func TestRefreshStoresEachRepoReviewOfTheTicketBranch(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, &fakeForge{byBranch: map[string]*forge.Review{"slop-bot/t7/work": open(34, appPR, "slop-bot/t7/work")}})
+	got := f.svc.Refresh(t.Context(), "7")
+	require.Len(t, got, 2, "app and lib both answer for the branch; scratch has no forge")
+	assert.Equal(t, state.Review{
+		Ticket: "7", Repo: "app", URL: appPR, Number: 34, State: "open", Branch: "slop-bot/t7/work", CheckedAt: t0,
+	}, got[0])
+	found, _ := f.forge.calls()
+	assert.Equal(t, []string{"slop-bot/t7/work", "slop-bot/t7/work"}, found, "scratch's forge isn't asked")
+
+	stored, err := f.svc.Reviews(t.Context(), "7")
+	require.NoError(t, err)
+	assert.Equal(t, got, stored)
+}
+
+// The agent cuts more of the ticket's branches in its worktree: the one it
+// has checked out is looked up, not the one the worktree was made on. A
+// branch that isn't the ticket's (main, checked out to look at) isn't.
+func TestRefreshLooksTheCheckedOutTicketBranchUp(t *testing.T) {
+	t.Parallel()
+	ff := &fakeForge{byBranch: map[string]*forge.Review{}}
+	f := newFixture(t, ff)
+	f.git.heads["/wt/app"] = "slop-bot/t7/second"
+	f.git.heads["/wt/lib"] = "main"
+	f.svc.Refresh(t.Context(), "7")
+	found, _ := ff.calls()
+	assert.Equal(t, []string{"slop-bot/t7/second", "slop-bot/t7/work"}, found)
+}
+
+// A branch with no review leaves what an earlier one had: a branch just
+// cut doesn't undo the ticket's merged review. One found replaces it.
+func TestRefreshKeepsTheStoredReviewWhenTheBranchHasNone(t *testing.T) {
+	t.Parallel()
+	ff := &fakeForge{byBranch: map[string]*forge.Review{"slop-bot/t7/work": open(34, appPR, "slop-bot/t7/work")}}
+	f := newFixture(t, ff)
+	f.svc.Refresh(t.Context(), "7")
+
+	f.git.heads["/wt/app"] = "slop-bot/t7/next"
+	f.git.heads["/wt/lib"] = "slop-bot/t7/next"
+	got := f.svc.Refresh(t.Context(), "7")
+	assert.Equal(t, map[string]string{"app": appPR, "lib": appPR}, urls(got))
+
+	ff.mu.Lock()
+	ff.byBranch["slop-bot/t7/next"] = open(40, appOther, "slop-bot/t7/next")
+	ff.mu.Unlock()
+	got = f.svc.Refresh(t.Context(), "7")
+	assert.Equal(t, map[string]string{"app": appOther, "lib": appOther}, urls(got))
+}
+
+// A forge that fails is logged, and changes nothing stored.
+func TestRefreshWithAFailingForgeKeepsWhatWasStored(t *testing.T) {
+	t.Parallel()
+	ff := &fakeForge{byBranch: map[string]*forge.Review{"slop-bot/t7/work": open(34, appPR, "slop-bot/t7/work")}}
+	f := newFixture(t, ff)
+	f.svc.Refresh(t.Context(), "7")
+	ff.mu.Lock()
+	ff.findErr = errors.New("gh: not signed in")
+	ff.mu.Unlock()
+	assert.Len(t, f.svc.Refresh(t.Context(), "7"), 2)
+}
+
+func TestATicketWithoutAForgeHasNoReviews(t *testing.T) {
+	t.Parallel()
+	for name, setup := range map[string]func(f *fixture){
+		"no remotes":  func(f *fixture) { f.git.remotes = map[string]string{} },
+		"local paths": func(f *fixture) { f.git.remotes = map[string]string{"/src/app": "/srv/app.git", "/src/lib": "../lib"} },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ff := &fakeForge{}
+			f := newFixture(t, ff)
+			setup(f)
+			assert.Empty(t, f.svc.Refresh(t.Context(), "7"))
+			r, err := f.svc.Check(t.Context(), "7", appPR)
+			require.NoError(t, err, "with no forge to tell, the URL is taken as given")
+			assert.Nil(t, r)
+			found, viewed := ff.calls()
+			assert.Empty(t, found)
+			assert.Empty(t, viewed)
+		})
+	}
+}
+
+func TestATicketWithNoAgentHasNoReviews(t *testing.T) {
+	t.Parallel()
+	clk := clock.NewFake(t0)
+	st := state.New(sqlitextest.Open(t, state.Migrations()), clk)
+	t.Cleanup(func() { _ = st.Close() })
+	svc := reviews.New(&reviews.Options{
+		Store: st.Reviews, Agents: fakeAgents{}, Git: &fakeGit{}, Forges: fakeForges{&fakeForge{}}, Repos: fakeRepos{},
+		Logger: slog.New(slog.DiscardHandler), Clock: clk,
+	})
+	t.Cleanup(svc.Close)
+	assert.Empty(t, svc.Refresh(t.Context(), "7"))
+}
+
+func TestCheck(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name     string
+		url      string
+		viewErr  error
+		want     string // the stored review's repo, "" for none
+		mismatch string // the refusal's text, "" for none
+	}{
+		{name: "the ticket's review", url: appPR, want: "app"},
+		{name: "in another of its repos", url: libPR, want: "lib"},
+		{name: "another project", url: "https://forge.example/x/y/pull/1", mismatch: "isn't a review of ticket 7's repos (forge.example/o/app, forge.example/o/lib)"},
+		{name: "another branch", url: appOther, mismatch: "merges slop-bot/t8/work, not one of ticket 7's branches (slop-bot/t7/...)"},
+		{name: "a fork's branch of the same name", url: appFork, mismatch: "merges someone:slop-bot/t7/work"},
+		{name: "no such review", url: appGone, mismatch: "names no review in forge.example/o/app"},
+		{name: "the forge failing", url: appPR, viewErr: errors.New("gh: rate limited")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ff := &fakeForge{viewErr: tc.viewErr, byURL: map[string]*forge.Review{
+				appPR:    open(34, appPR, "slop-bot/t7/work"),
+				libPR:    open(2, libPR, "slop-bot/t7/lib-fix"),
+				appOther: open(40, appOther, "slop-bot/t8/work"),
+				appFork:  open(41, appFork, "someone:slop-bot/t7/work"),
+				appGone:  nil,
+			}}
+			f := newFixture(t, ff)
+			r, err := f.svc.Check(t.Context(), "7", tc.url)
+			if tc.mismatch != "" {
+				require.ErrorIs(t, err, reviews.ErrMismatch)
+				assert.ErrorContains(t, err, tc.mismatch)
+				assert.Nil(t, r)
+			} else {
+				require.NoError(t, err)
+			}
+			stored, serr := f.svc.Reviews(t.Context(), "7")
+			require.NoError(t, serr)
+			if tc.want == "" {
+				assert.Empty(t, stored, "nothing is stored for a URL that isn't checked as the ticket's")
+				return
+			}
+			require.NotNil(t, r)
+			assert.Equal(t, tc.url, r.URL)
+			assert.Equal(t, map[string]string{tc.want: tc.url}, urls(stored))
+		})
+	}
+}
+
+// Background refreshes are coalesced while one runs, and rate limited
+// after: an agent sets its note often.
+func TestRefreshSoonRunsOneLookupAtATimeAndAtMostSoOften(t *testing.T) {
+	t.Parallel()
+	ff := &fakeForge{
+		byBranch: map[string]*forge.Review{"slop-bot/t7/work": open(34, appPR, "slop-bot/t7/work")},
+		gate:     make(chan struct{}), entered: make(chan string, 8),
+	}
+	f := newFixture(t, ff)
+	f.svc.RefreshSoon("7")
+	<-ff.entered // the first repo's lookup is running, held at the gate
+	f.svc.RefreshSoon("7")
+	f.clock.Advance(reviews.DefaultMinInterval)
+	f.svc.RefreshSoon("7") // past the interval, but one is still running
+	close(ff.gate)
+	<-ff.entered // the second repo's
+	f.svc.Close()
+	found, _ := ff.calls()
+	assert.Len(t, found, 2, "one lookup of the two repos")
+}
+
+func TestRefreshSoonWaitsOutTheIntervalSinceTheLastLookup(t *testing.T) {
+	t.Parallel()
+	ff := &fakeForge{byBranch: map[string]*forge.Review{}}
+	f := newFixture(t, ff)
+	f.svc.Refresh(t.Context(), "7")
+	f.svc.RefreshSoon("7")
+	f.clock.Advance(reviews.DefaultMinInterval - time.Second)
+	f.svc.RefreshSoon("7")
+	f.svc.Close() // waits for any it started
+	found, _ := ff.calls()
+	assert.Len(t, found, 2, "only Refresh's own lookup")
+}
+
+func TestRefreshSoonLooksUpAgainOnceTheIntervalHasPassed(t *testing.T) {
+	t.Parallel()
+	ff := &fakeForge{byBranch: map[string]*forge.Review{}}
+	f := newFixture(t, ff)
+	f.svc.Refresh(t.Context(), "7")
+	f.clock.Advance(reviews.DefaultMinInterval)
+	f.svc.RefreshSoon("7")
+	f.svc.Close()
+	found, _ := ff.calls()
+	assert.Len(t, found, 4)
+}
+
+// Close cancels a lookup in flight rather than wait on a hung forge, and
+// starts none after.
+func TestCloseCancelsALookupAndStartsNoMore(t *testing.T) {
+	t.Parallel()
+	ff := &fakeForge{gate: make(chan struct{}), entered: make(chan string, 8)}
+	f := newFixture(t, ff)
+	f.svc.RefreshSoon("7")
+	<-ff.entered
+	f.svc.Close()
+	before, _ := ff.calls()
+	f.clock.Advance(time.Hour)
+	f.svc.RefreshSoon("7")
+	f.svc.Close() // waits for one it wrongly started
+	after, _ := ff.calls()
+	assert.Equal(t, before, after, "nothing started after Close")
+}
