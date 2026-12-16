@@ -14,10 +14,13 @@
 ./internal/concurrency 95.5
 ./internal/config 98.7
 ./internal/control 89.7
-./internal/daemon 90.9
+./internal/daemon 91.0
 ./internal/doctor 95.5
 ./internal/doctor/doctortest 100.0
 ./internal/execx 94.9
+./internal/forge 98.3
+./internal/forge/forges 100.0
+./internal/forge/github 95.3
 ./internal/gitx 97.1
 ./internal/gitx/gitxtest 100.0
 ./internal/harness 100.0
@@ -48,6 +51,7 @@
 ./internal/paths 93.0
 ./internal/paths/pathstest 100.0
 ./internal/platform 100.0
+./internal/reviews 96.7
 ./internal/scriptedmodel 94.5
 ./internal/service 87.2
 ./internal/service/servicetest 100.0
@@ -55,8 +59,8 @@
 ./internal/shellwords 100.0
 ./internal/sqlitex 95.2
 ./internal/sqlitex/sqlitextest 100.0
-./internal/state 94.6
-./internal/statusview 97.2
+./internal/state 94.8
+./internal/statusview 97.4
 ./internal/testexec 100.0
 ./internal/textfmt 100.0
 ./internal/tickets/backends 100.0
@@ -68,4 +72,4 @@
 ./internal/upgrade/upgradetest 100.0
 ./internal/version 100.0
 ./internal/worktree 87.6
-total 92.4
+total 92.5
