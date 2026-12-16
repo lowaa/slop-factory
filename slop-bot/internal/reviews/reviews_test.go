@@ -295,6 +295,9 @@ func TestATicketWithNoAgentHasNoReviews(t *testing.T) {
 	})
 	t.Cleanup(svc.Close)
 	assert.Empty(t, svc.Refresh(t.Context(), "7"))
+	r, err := svc.Check(t.Context(), "7", appPR)
+	require.NoError(t, err, "with no repo to check against, the URL is taken as given")
+	assert.Nil(t, r)
 }
 
 func TestCheck(t *testing.T) {

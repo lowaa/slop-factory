@@ -189,7 +189,7 @@ func (s *Service) Check(ctx context.Context, ticket ident.TicketID, url string) 
 		}
 		return s.put(ctx, ticket, r.name, rv), nil
 	}
-	if unchecked {
+	if len(projects) == 0 || unchecked {
 		return nil, nil
 	}
 	return nil, fmt.Errorf("%w: %s isn't a review of ticket %s's repos (%s)", ErrMismatch, url, ticket, strings.Join(projects, ", "))
