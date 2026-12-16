@@ -180,7 +180,7 @@ from the shell that installed it.
 
 ### Tickets
 
-`slop-bot ticket` is an **agent** command group, but `assign` is the user's.
+`slop-bot ticket` is an **agent** command group, but `assign` and `refresh-reviews` are the user's.
 Ticket ids are as `ticket list` prints them.
 
 | Command | Agent | Meaning |
@@ -299,13 +299,13 @@ These are the commands the briefing gives agents. Users may run most too.
 | --- | --- |
 | `ask <question> [--option <o>]... [--recommend <o>]` | Ask the user a question. Returns at once; the answer arrives as a message. End the turn afterwards. |
 | `discuss <decision> [--option <o>]... [--recommend <o>]` | Raise a risky, costly-to-undo decision for human review, then end the turn. The ticket goes into `discussion`. |
-| `ready-to-merge [--pr <url>]` | Say the work is ready to merge (tickets without `AutoMerge`), then end the turn. Refused on a ticket with `AutoMerge`. slop-bot looks the ticket's reviews up first, and the comment and the message to the user link the review `--pr` names, or else the ticket's open ones. Where a repo's forge is known, `--pr` must be a review of one of the ticket's repos whose branch is one of the ticket's (`slop-bot/t<id>/...`): another is refused (`review_mismatch`). Where none is, or the forge can't be asked, `--pr` is taken as given. |
+| `ready-to-merge [--pr <url>]` | Say the work is ready to merge (tickets without `AutoMerge`), then end the turn. Refused on a ticket with `AutoMerge`. slop-bot looks the ticket's reviews up first, and the comment and the message to the user link the review `--pr` names, or else the ticket's open ones. Where a repo's forge is known, `--pr` must be a review of one of the ticket's repos whose branch is one of the ticket's (`slop-bot/t<id>/...`): another is refused (`review_mismatch`). Where none is, where the forge can't be asked, or where the URL is on none of the known projects and one of the ticket's repos has no known forge (it may be that repo's), `--pr` is taken as given. |
 | `done --summary <text>` | Say the ticket's goal is met. It finishes when the turn ends; the summary goes on the ticket. `--summary` is required. |
 | `status set <note>` | Set your one-line progress note. |
 | `status` | Show every agent. |
 | `tell <agent\|ticket\|user> <text>` | Message an agent (by id, or by its ticket's id) or the user. |
 | `inbox` | Read your messages. |
-| `ticket ...` | The ticket commands above, except `assign`. |
+| `ticket ...` | The ticket commands above, except `assign` and `refresh-reviews`. |
 
 `tell` flags:
 

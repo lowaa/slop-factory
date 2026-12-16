@@ -159,6 +159,12 @@ type fixture struct {
 // with an origin on forge.example) and of scratch (with none).
 func newFixture(t *testing.T, ff *fakeForge) *fixture {
 	t.Helper()
+	return newFixtureOf(t, ff, "app", "lib", "scratch")
+}
+
+// newFixtureOf is newFixture with only the named repos' worktrees.
+func newFixtureOf(t *testing.T, ff *fakeForge, repos ...string) *fixture {
+	t.Helper()
 	clk := clock.NewFake(t0)
 	st := state.New(sqlitextest.Open(t, state.Migrations()), clk)
 	t.Cleanup(func() { _ = st.Close() })
@@ -166,11 +172,10 @@ func newFixture(t *testing.T, ff *fakeForge) *fixture {
 		remotes: map[string]string{"/src/app": "git@forge.example:o/app.git", "/src/lib": "https://forge.example/o/lib"},
 		heads:   map[string]string{},
 	}
-	agent := &state.Agent{ID: "t7-a", Ticket: "7", Worktrees: []state.Worktree{
-		{Repo: "app", Path: "/wt/app", Branch: "slop-bot/t7/work", Primary: true},
-		{Repo: "lib", Path: "/wt/lib", Branch: "slop-bot/t7/work"},
-		{Repo: "scratch", Path: "/wt/scratch", Branch: "slop-bot/t7/work"},
-	}}
+	agent := &state.Agent{ID: "t7-a", Ticket: "7"}
+	for _, r := range repos {
+		agent.Worktrees = append(agent.Worktrees, state.Worktree{Repo: r, Path: "/wt/" + r, Branch: "slop-bot/t7/work"})
+	}
 	svc := reviews.New(&reviews.Options{
 		Store: st.Reviews, Agents: fakeAgents{agent}, Git: git, Forges: fakeForges{ff},
 		Repos: fakeRepos{
@@ -318,7 +323,7 @@ func TestCheck(t *testing.T) {
 				appFork:  open(41, appFork, "someone:slop-bot/t7/work"),
 				appGone:  nil,
 			}}
-			f := newFixture(t, ff)
+			f := newFixtureOf(t, ff, "app", "lib")
 			r, err := f.svc.Check(t.Context(), "7", tc.url)
 			if tc.mismatch != "" {
 				require.ErrorIs(t, err, reviews.ErrMismatch)
@@ -338,6 +343,20 @@ func TestCheck(t *testing.T) {
 			assert.Equal(t, map[string]string{tc.want: tc.url}, urls(stored))
 		})
 	}
+}
+
+// One of the ticket's repos has no forge to check against: a URL on none
+// of the others may be its review, and is taken as given. One on another
+// is still checked.
+func TestCheckWithARepoWithoutAForge(t *testing.T) {
+	t.Parallel()
+	ff := &fakeForge{byURL: map[string]*forge.Review{appOther: open(40, appOther, "slop-bot/t8/work")}}
+	f := newFixture(t, ff)
+	r, err := f.svc.Check(t.Context(), "7", "https://git.internal/o/scratch/merge_requests/3")
+	require.NoError(t, err)
+	assert.Nil(t, r)
+	_, err = f.svc.Check(t.Context(), "7", appOther)
+	require.ErrorIs(t, err, reviews.ErrMismatch)
 }
 
 // Background refreshes are coalesced while one runs, and rate limited

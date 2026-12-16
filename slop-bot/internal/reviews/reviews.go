@@ -167,8 +167,11 @@ func (s *Service) Check(ctx context.Context, ticket ident.TicketID, url string) 
 	ctx, cancel := context.WithTimeout(ctx, s.o.Timeout)
 	defer cancel()
 	var projects []string
-	unchecked := false
-	for _, r := range s.repos(ctx, ticket) {
+	repos, forgeless := s.repos(ctx, ticket)
+	// A repo whose forge isn't known can't be checked: a URL that isn't on
+	// the others may be its review.
+	unchecked := forgeless > 0
+	for _, r := range repos {
 		projects = append(projects, r.project.String())
 		rv, err := r.forge.Review(ctx, r.project, url)
 		switch {
@@ -186,7 +189,7 @@ func (s *Service) Check(ctx context.Context, ticket ident.TicketID, url string) 
 		}
 		return s.put(ctx, ticket, r.name, rv), nil
 	}
-	if len(projects) == 0 || unchecked {
+	if unchecked {
 		return nil, nil
 	}
 	return nil, fmt.Errorf("%w: %s isn't a review of ticket %s's repos (%s)", ErrMismatch, url, ticket, strings.Join(projects, ", "))
@@ -195,7 +198,8 @@ func (s *Service) Check(ctx context.Context, ticket ident.TicketID, url string) 
 func (s *Service) refresh(ctx context.Context, ticket ident.TicketID) {
 	ctx, cancel := context.WithTimeout(ctx, s.o.Timeout)
 	defer cancel()
-	for _, r := range s.repos(ctx, ticket) {
+	repos, _ := s.repos(ctx, ticket)
+	for _, r := range repos {
 		rv, err := r.forge.FindReview(ctx, r.project, r.branch)
 		if err != nil {
 			s.o.Logger.Warn("reviews: looking a branch's review up", "ticket", ticket, "repo", r.name, "branch", r.branch, "err", err)
@@ -227,29 +231,30 @@ type repo struct {
 }
 
 // repos are the ticket's repos with a forge, from its latest agent's
-// worktrees.
-func (s *Service) repos(ctx context.Context, ticket ident.TicketID) []repo {
+// worktrees, and how many of its repos have none.
+func (s *Service) repos(ctx context.Context, ticket ident.TicketID) (out []repo, forgeless int) {
 	a, err := s.o.Agents.LatestForTicket(ctx, ticket)
 	if err != nil {
 		if !errors.Is(err, state.ErrNotFound) {
 			s.o.Logger.Warn("reviews: reading a ticket's agent", "ticket", ticket, "err", err)
 		}
-		return nil
+		return nil, 0
 	}
-	var out []repo
 	for _, w := range a.Worktrees {
 		cfg, ok := s.o.Repos.Repo(w.Repo)
 		if !ok {
+			forgeless++
 			continue
 		}
 		f, p, err := s.o.Forges.Resolve(s.remote(ctx, cfg), cfg.ForgeSetting())
 		if err != nil {
 			s.o.Logger.Debug("reviews: the repo has no forge", "repo", w.Repo, "err", err)
+			forgeless++
 			continue
 		}
 		out = append(out, repo{name: w.Repo, branch: s.branch(ctx, ticket, &w), forge: f, project: p})
 	}
-	return out
+	return out, forgeless
 }
 
 // remote is the repo's origin URL, "" when it has none.
