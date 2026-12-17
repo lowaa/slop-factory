@@ -31,6 +31,10 @@ type agentMessages interface {
 	OpenAsksFrom(ctx context.Context, agent ident.AgentID) ([]*state.Ask, error)
 	Pending(ctx context.Context, to state.Party) ([]state.Message, error)
 	Enqueue(ctx context.Context, n *state.NewMessage) (*state.Message, error)
+	Ask(ctx context.Context, n *state.NewAsk) (*state.Ask, error)
+	OpenPermissionAsk(ctx context.Context, agent ident.AgentID, requestID string) (*state.Ask, error)
+	ClosePermissionAsk(ctx context.Context, id int64, note string) (bool, error)
+	ClosePermissionAsksOf(ctx context.Context, agent ident.AgentID, note string) (int64, error)
 }
 
 // mergeGrantRevoker clears a ticket's merge go-ahead (state.MergeGrants).

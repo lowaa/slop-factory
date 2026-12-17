@@ -47,6 +47,7 @@ func (a *agent) pump(w *agentWork, s *session, gen int) {
 				n := a.inPump.read()
 				stall = arm()
 				a.warnUser(ctx, warned, &ev)
+				a.permissionEvent(ctx, s, &ev)
 				if e := a.harnessEvent(ctx, gen, &ev); e != nil {
 					a.handle(ctx, e)
 				}
@@ -119,6 +120,10 @@ func (a *agent) machineEvent(ctx context.Context, cv agentfsm.Conv, ev *harness.
 		return agentfsm.UsageReport{Conv: cv}
 	case harness.Warning:
 		return agentfsm.Warning{Conv: cv}
+	case harness.PermissionAsked:
+		return agentfsm.PermissionAsked{Conv: cv}
+	case harness.PermissionClosed:
+		return agentfsm.PermissionClosed{Conv: cv, Pending: ev.Pending, Refining: ev.Pending == 0 && a.refining(ctx)}
 	case harness.Exited:
 		e := agentfsm.HarnessExited{Conv: cv, Code: ev.ExitCode}
 		if ev.Err != nil {

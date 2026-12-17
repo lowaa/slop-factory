@@ -108,6 +108,9 @@ type NewAsk struct {
 	Recommendation string
 	// Permission makes it a permission ask (permissions.go).
 	Permission *Permission
+	// Render, when set, writes the question once the ask's id is known,
+	// for a question that names it.
+	Render func(id int64) string
 }
 
 // Ask is a question, with whether it is still open.
@@ -279,6 +282,12 @@ func (m *Messages) Ask(ctx context.Context, n *NewAsk) (*Ask, error) {
 		}
 		if _, err := tx.NewInsert().Model(&askRow{MessageID: msg.ID, Options: string(opts), Recommendation: n.Recommendation, Permission: perm}).Exec(ctx); err != nil {
 			return fmt.Errorf("state: recording ask: %w", err)
+		}
+		if n.Render != nil {
+			msg.Body = n.Render(msg.ID)
+			if _, err := tx.NewUpdate().Table("messages").Set("body = ?", msg.Body).Where("id = ?", msg.ID).Exec(ctx); err != nil {
+				return fmt.Errorf("state: writing ask %d: %w", msg.ID, err)
+			}
 		}
 		ask = &Ask{Message: *msg, Options: options, Recommendation: n.Recommendation, Permission: n.Permission}
 		return nil

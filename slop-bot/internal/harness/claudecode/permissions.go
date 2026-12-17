@@ -91,7 +91,7 @@ func (p *permissions) asked(id string, req *canUseTool, w *rpcdriver.Wire) []har
 	}
 	r := &harness.PermissionRequest{ID: id, Tool: req.ToolName, Input: input, Cwd: p.cwd, Reason: reasonOf(req)}
 	p.pending = append(p.pending, r)
-	return []harness.Event{{Kind: harness.PermissionAsked, Permission: r, Pending: len(p.pending)}}
+	return []harness.Event{{Kind: harness.PermissionAsked, Tool: r.Tool, Permission: r, Pending: len(p.pending)}}
 }
 
 // screen is the gate's verdict on a request, or nil without a gate.

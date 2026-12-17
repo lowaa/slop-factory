@@ -156,7 +156,11 @@ func apiMessages(msgs []state.Message) []api.Message {
 }
 
 func apiAsk(a *state.Ask) *api.Ask {
-	return &api.Ask{ID: a.ID, Agent: string(a.From), Question: a.Body, Options: a.Options, Recommend: a.Recommendation, CreatedAt: a.CreatedAt}
+	out := &api.Ask{ID: a.ID, Agent: string(a.From), Question: a.Body, Options: a.Options, Recommend: a.Recommendation, CreatedAt: a.CreatedAt}
+	if p := a.Permission; p != nil {
+		out.Permission = &api.Permission{Tool: p.Tool, Input: p.Input, Cwd: p.Cwd, Reason: p.Reason}
+	}
+	return out
 }
 
 func apiEvent(e *state.Event) *api.Event {

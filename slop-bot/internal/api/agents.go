@@ -97,6 +97,26 @@ type Ask struct {
 	Options   []string  `json:"options,omitempty"`
 	Recommend string    `json:"recommend,omitempty"`
 	CreatedAt time.Time `json:"created_at,omitzero"`
+	// Permission is set on a permission ask: a harness asking, mid-turn,
+	// whether a tool call may run. It is answered with PermitRoute, never
+	// a tell.
+	Permission *Permission `json:"permission,omitempty"`
+}
+
+// Permission is the tool call a permission ask is for: the whole input,
+// exactly as the harness sent it.
+type Permission struct {
+	Tool   string          `json:"tool"`
+	Input  json.RawMessage `json:"input"`
+	Cwd    string          `json:"cwd"`
+	Reason string          `json:"reason,omitempty"`
+}
+
+// Permit is POST /v1/asks/{ask}/permit. Reason is what a denied agent is
+// told.
+type Permit struct {
+	Allow  bool   `json:"allow"`
+	Reason string `json:"reason,omitempty"`
 }
 
 // Discuss is POST /v1/discuss.
