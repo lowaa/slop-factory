@@ -48,6 +48,9 @@ type Conversation struct {
 	// sendOrder runs the codec's Sends one at a time, a caller's and the
 	// resends of what is held, so held messages keep their order.
 	sendOrder sync.Mutex
+	// permMu runs Decode and a Permissions codec's calls one at a time,
+	// each with the delivery of its events (permissions.go).
+	permMu sync.Mutex
 }
 
 // Start launches the process and runs the codec's handshake.
@@ -97,10 +100,14 @@ func (c *Conversation) dispatch() {
 	for line := range c.lines {
 		// Even a line that made nothing may have had the codec hold or
 		// retry a message.
-		if c.deliver(c.decode(&line)) {
+		c.permMu.Lock()
+		resend := c.deliver(c.decode(&line))
+		c.permMu.Unlock()
+		if resend {
 			c.resend()
 		}
 	}
+	c.denyAll(gone)
 	c.wire.abort()
 	code := c.proc.ExitCode()
 	var exitErr error
@@ -311,7 +318,8 @@ func (c *Conversation) Interrupt(ctx context.Context) error {
 // Events implements harness.Conversation.
 func (c *Conversation) Events() <-chan harness.Event { return c.events.C() }
 
-// Stop implements harness.Conversation. Without force it waits for the turn
+// Stop implements harness.Conversation. It denies any permission request
+// pending first (permissions.go). Without force it waits for the turn
 // to settle, then closes stdin, which every supported harness takes as "end
 // the session"; with force, or when ctx ends first, it kills the group.
 // From its start, Send and Interrupt return harness.ErrStopping.
@@ -319,6 +327,7 @@ func (c *Conversation) Stop(ctx context.Context, force bool) error {
 	c.mu.Lock()
 	c.turns.BeginStop()
 	c.mu.Unlock()
+	c.denyAll(stopping)
 	if !force {
 		// A turn can follow the one waited for without a Send (the
 		// messages held, resent), so the turn state is read again.

@@ -112,7 +112,7 @@ func TestStartChoosesASessionIDAndPassesTheFlags(t *testing.T) {
 
 	require.NoError(t, conv.Send(ctx, &harness.Message{Text: "hi"}))
 	reply := next(ctx, t, conv, harness.Text).Text
-	assert.Equal(t, "-p --input-format stream-json --output-format stream-json --verbose --session-id "+id+" --model opus|1", reply,
+	assert.Equal(t, "-p --input-format stream-json --output-format stream-json --verbose --permission-prompt-tool stdio --session-id "+id+" --model opus|1", reply,
 		"a fresh session names its id, and background tasks are off")
 	assert.Equal(t, harness.TurnCompleted, next(ctx, t, conv, harness.TurnEnded).Outcome)
 

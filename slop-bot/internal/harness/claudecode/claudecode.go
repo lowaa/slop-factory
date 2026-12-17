@@ -15,6 +15,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/adapter"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/rpcdriver"
 	"github.com/lowaa/slop-factory/slop-bot/internal/shellwords"
+	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
 // Name and Driver, as the config and tickets spell them.
@@ -32,6 +33,10 @@ type Harness struct {
 	// user's own settings for this session only: nothing is written to
 	// their files or the worktree.
 	PreToolHook []string
+	// Gate, when set, is the merge guard, asked again of each permission
+	// request before a person is: a merge the hook let through is still
+	// denied, never put to the user.
+	Gate harness.ToolGate
 }
 
 // Name implements harness.AIHarness.
@@ -62,8 +67,12 @@ func (h *Harness) Start(ctx context.Context, ws *harness.Workspace, resume *harn
 		id = resume.ID
 		session = []string{"--resume", id}
 	}
+	// --permission-prompt-tool stdio has Claude Code ask slop-bot what it
+	// would ask a person at its terminal (permissions.go); without it, -p
+	// refuses those calls. The hand-over's TUI asks the person in it.
 	args := append([]string{
 		"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+		"--permission-prompt-tool", "stdio",
 	}, session...)
 	common, err := h.common(ws)
 	if err != nil {
@@ -73,12 +82,19 @@ func (h *Harness) Start(ctx context.Context, ws *harness.Workspace, resume *harn
 	env := h.env(ws)
 	spec := &harness.LaunchSpec{Path: bin, Args: args, Env: env, Dir: ws.Dir}
 	return rpcdriver.Start(ctx, &rpcdriver.Options{
-		Harness: Name, Driver: Driver, Codec: &codec{id: id}, Spec: spec,
+		Harness: Name, Driver: Driver, Codec: h.codec(id, ws), Spec: spec,
 		Logger: h.Logger, Clock: h.Clock, Tested: Descriptor.Tested,
 		Attach: func(id string) *harness.LaunchSpec {
 			return &harness.LaunchSpec{Path: bin, Args: append([]string{"--resume", id}, common...), Env: env, Dir: ws.Dir}
 		},
 	})
+}
+
+func (h *Harness) codec(id string, ws *harness.Workspace) *codec {
+	return &codec{id: id, permissions: permissions{
+		gate: h.Gate, by: ident.AgentPrincipal(ws.Agent, ws.Ticket), call: Descriptor.Call,
+		cwd: ws.Dir, logger: h.Logger,
+	}}
 }
 
 // common are the flags the programmatic session and its TUI hand-over share,
