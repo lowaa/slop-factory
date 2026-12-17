@@ -38,4 +38,6 @@
 [09:30:05] usage: input 3, output 4
 [09:30:05] plan 5h: 42% used, resets Nov 28 14:30
 [09:30:05] warning: the driver looks wrong
+[09:30:05] asked permission to run Bash: `slop-bot asks` shows it
+[09:30:05] permission request closed: denied by the user: not that one
 [09:30:05] agent.from_the_future {"a":1,"b":["x"]}

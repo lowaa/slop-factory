@@ -51,6 +51,8 @@ type Conversation struct {
 	// permMu runs Decode and a Permissions codec's calls one at a time,
 	// each with the delivery of its events (permissions.go).
 	permMu sync.Mutex
+	// perms is the codec as Permissions, or nil: fixed at Start.
+	perms Permissions
 }
 
 // Start launches the process and runs the codec's handshake.
@@ -76,6 +78,7 @@ func Start(ctx context.Context, opts *Options) (*Conversation, error) {
 		}),
 	}
 	c.wire.notes = c
+	c.perms, _ = opts.Codec.(Permissions)
 	go c.read()
 	id, err := opts.Codec.Open(ctx, c.wire, c.nextLine)
 	if err != nil {

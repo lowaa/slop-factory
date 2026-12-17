@@ -11,6 +11,7 @@ import (
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
+	"github.com/lowaa/slop-factory/slop-bot/internal/logx"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 )
@@ -84,7 +85,7 @@ func (a *agent) closePermission(ctx context.Context, requestID, note string) {
 		_, err = a.deps.stores.messages.ClosePermissionAsk(ctx, ask.ID, note)
 	}
 	if err != nil {
-		a.deps.logger.Warn("agents: closing a permission ask", "agent", a.id, "request", requestID, "err", err)
+		a.deps.logger.Warn("agents: closing a permission ask", "agent", a.id, logx.RequestID, requestID, "err", err)
 	}
 }
 

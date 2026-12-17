@@ -59,6 +59,8 @@ var watchGolden = []struct {
 	{api.EventUsage, `{"input_tokens":3,"output_tokens":4}`},
 	{api.EventLimit, `{"used_percent":42,"window":"5h","resets_at":"2026-11-28T14:30:00Z"}`},
 	{api.EventWarning, `{"text":"the driver looks wrong"}`},
+	{api.EventPermissionAsked, `{"tool":"Bash"}`},
+	{api.EventPermissionClosed, `{"text":"denied by the user: not that one"}`},
 	{"agent.from_the_future", `{"a":1,  "b":["x"]}`},
 }
 

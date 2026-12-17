@@ -33,8 +33,8 @@ const (
 // AnswerPermission implements harness.Permitter: harness.ErrNoRequest from
 // a codec that asks for none.
 func (c *Conversation) AnswerPermission(_ context.Context, a *harness.PermissionAnswer) error {
-	p, ok := c.opts.Codec.(Permissions)
-	if !ok {
+	p := c.perms
+	if p == nil {
 		return harness.ErrNoRequest
 	}
 	var err error
@@ -48,7 +48,7 @@ func (c *Conversation) AnswerPermission(_ context.Context, a *harness.Permission
 
 // denyAll denies whatever is pending, for reason.
 func (c *Conversation) denyAll(reason string) {
-	if p, ok := c.opts.Codec.(Permissions); ok {
+	if p := c.perms; p != nil {
 		c.permitted(func() []harness.Event { return p.DenyAll(c.wire, reason) })
 	}
 }
