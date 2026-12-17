@@ -55,6 +55,10 @@ type wrapper struct {
 	// daemons. ctlEOF closes it.
 	hold     *os.File
 	holdOnce sync.Once
+	// ctl is held read-write too, so it never reads EOF between daemons,
+	// from before the harness is said to be ready until its exit is
+	// recorded: a daemon can open it to write whenever it may look.
+	ctl *os.File
 }
 
 func (w *wrapper) run() int {
@@ -64,6 +68,7 @@ func (w *wrapper) run() int {
 		return startFailed
 	}
 	defer w.release()
+	defer func() { _ = w.ctl.Close() }()
 	go w.control(p)
 	stop := w.onHangup(p)
 	defer stop()
@@ -105,20 +110,30 @@ func (w *wrapper) start() (*agentproc.Process, error) {
 	if w.hold, err = os.OpenFile(w.l.path(stdinFIFO), os.O_RDWR, 0); err != nil {
 		return nil, err
 	}
+	if w.ctl, err = os.OpenFile(w.l.path(ctlFIFO), os.O_RDWR, 0); err != nil {
+		w.release()
+		return nil, err
+	}
 	// The harness's own end reads only: were it a writer too, closing ours
 	// and the daemon's would never bring it EOF.
 	in, err := os.OpenFile(w.l.path(stdinFIFO), os.O_RDONLY, 0)
 	if err != nil {
-		w.release()
+		w.releaseAll()
 		return nil, err
 	}
 	defer func() { _ = in.Close() }()
 	p, err := agentproc.StartWith(context.Background(), spec, &agentproc.StartOptions{Stdin: in})
 	if err != nil {
-		w.release()
+		w.releaseAll()
 		return nil, err
 	}
 	return p, nil
+}
+
+// releaseAll lets go of both FIFOs, for a start that failed.
+func (w *wrapper) releaseAll() {
+	w.release()
+	_ = w.ctl.Close()
 }
 
 func (w *wrapper) release() {
@@ -129,19 +144,10 @@ func (w *wrapper) release() {
 	})
 }
 
-// control carries out the daemon's commands until the harness has exited.
-// ctl is held read-write too, so it never reads EOF between daemons.
+// control carries out the daemon's commands until ctl is closed, once the
+// exit is recorded.
 func (w *wrapper) control(p *agentproc.Process) {
-	ctl, err := os.OpenFile(w.l.path(ctlFIFO), os.O_RDWR, 0)
-	if err != nil {
-		w.logf("opening %s: %v", ctlFIFO, err)
-		return
-	}
-	go func() {
-		<-p.Done()
-		_ = ctl.Close()
-	}()
-	sc := bufio.NewScanner(ctl)
+	sc := bufio.NewScanner(w.ctl)
 	for sc.Scan() {
 		switch cmd := sc.Text(); cmd {
 		case ctlEOF:

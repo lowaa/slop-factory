@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"syscall"
@@ -89,7 +90,7 @@ func (h *Host) Start(ctx context.Context, agent ident.AgentID, spec *harness.Lau
 	}
 	base := h.opts.Dir(agent)
 	// What any earlier session left: none of it is wanted now.
-	if err := os.RemoveAll(filepath.Join(base, "none")); err != nil {
+	if err := os.RemoveAll(base); err != nil {
 		return nil, err
 	}
 	run := rand.Text()[:16]
@@ -231,8 +232,18 @@ func (p *Process) openFIFO(name string) (*os.File, error) {
 	if err != nil {
 		return nil, fmt.Errorf("rpchost: opening %s's %s: %w", p.name, name, err)
 	}
+	if !fifoPolled {
+		// Go's poller would wait out a full FIFO; without it the open's
+		// O_NONBLOCK would make that a write failing with EAGAIN, which
+		// ends the conversation. Fd puts the file back in blocking mode.
+		_ = f.Fd()
+	}
 	return f, nil
 }
+
+// fifoPolled says Go's poller takes FIFOs here: not on Darwin, where kqueue
+// doesn't work with them (go.dev/issue/24164).
+var fifoPolled = runtime.GOOS != "darwin" && runtime.GOOS != "ios"
 
 // isGone is a session that isn't there, or a server with none.
 func isGone(err error) bool {

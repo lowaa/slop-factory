@@ -252,6 +252,24 @@ func TestAnOldSessionsLateExitDoesntEndTheNewOne(t *testing.T) {
 	out := readLines(t, p)
 	write(t, p, "still here")
 	assert.Equal(t, "still here", out.next())
+	_, err = os.Stat(old.Dir())
+	assert.ErrorIs(t, err, os.ErrNotExist, "the old session's files, its output among them, went with it")
+}
+
+// A write larger than the FIFO holds waits for the harness to read it,
+// rather than failing: a harness busy in a turn reads its input late.
+func TestAWriteWaitsForAHarnessSlowToRead(t *testing.T) {
+	t.Parallel()
+	h, _ := rpchosttest.Host(t, &rpchosttest.Options{})
+	p, err := h.Start(ctx(t), agent, sh(t, `read -r go; echo "$go"; `+echo))
+	require.NoError(t, err)
+	t.Cleanup(p.Release)
+	out := readLines(t, p)
+	write(t, p, "go")
+	require.Equal(t, "go", out.next())
+	big := strings.Repeat("x", 1<<20)
+	write(t, p, big)
+	assert.Equal(t, big, out.next())
 }
 
 // parent is pid's parent, from /proc.
