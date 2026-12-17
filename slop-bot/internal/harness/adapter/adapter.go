@@ -4,6 +4,7 @@
 package adapter
 
 import (
+	"context"
 	"log/slog"
 	"maps"
 	"os"
@@ -13,6 +14,9 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/agentproc"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/registry"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness/rpcdriver"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness/rpchost"
+	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
 // Base is embedded by each adapter.
@@ -23,6 +27,24 @@ type Base struct {
 	Environ func() []string
 	Logger  *slog.Logger
 	Clock   clock.Clock
+	// RPC, when set, runs the harness's processes in sessions of their
+	// own (rpchost); nil runs them as the daemon's children.
+	RPC *rpchost.Host
+}
+// Launcher is how agent's process is started: in its own session on
+// Launcher is how ws's agent's process is started: in its own session on
+// RPC, or, nil, as a child.
+func (b *Base) Launcher(agent ident.AgentID) rpcdriver.Launcher {
+	if b.RPC == nil {
+		return nil
+	}
+	return func(ctx context.Context, spec *harness.LaunchSpec) (rpcdriver.Process, error) {
+		p, err := b.RPC.Start(ctx, agent, spec)
+		if err != nil {
+			return nil, err
+		}
+		return p, nil
+	}
 }
 
 // LookPath is the executable to run for d.

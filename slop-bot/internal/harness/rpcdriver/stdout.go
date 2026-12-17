@@ -16,10 +16,25 @@ const maxLine = 32 << 20
 // encoders put before a long one.
 const oversizedPrefix = 64 << 10
 
-// stdoutLine is one line of stdout, or, oversized, the start of one.
+// stdoutLine is one line of stdout, or, oversized, the start of one. end
+// is the offset in stdout just past it: what has been dealt with once the
+// line has (consumer).
 type stdoutLine struct {
 	b         []byte
 	oversized bool
+	end       int64
+}
+
+// consumer is a Process whose output is kept until the driver says it is
+// done with it (rpchost's, in files).
+type consumer interface {
+	Consumed(off int64)
+}
+
+// releaser is a Process with something to clean up once the driver is done
+// with it: what rpchost keeps of a session.
+type releaser interface {
+	Release()
 }
 
 func (c *Conversation) nextLine(ctx context.Context) ([]byte, error) {
@@ -52,14 +67,16 @@ func (c *Conversation) read() {
 	if limit <= 0 {
 		limit = maxLine
 	}
+	pos := c.start
 	for {
-		line, err := readLine(r, limit, min(oversizedPrefix, limit))
+		line, n, err := readLine(r, limit, min(oversizedPrefix, limit))
+		pos += int64(n)
 		if errors.Is(err, errLineTooLong) {
-			c.lines <- stdoutLine{b: line, oversized: true}
+			c.lines <- stdoutLine{b: line, oversized: true, end: pos}
 			continue
 		}
 		if len(line) > 0 {
-			c.lines <- stdoutLine{b: line}
+			c.lines <- stdoutLine{b: line, end: pos}
 		}
 		if err != nil {
 			if !errors.Is(err, io.EOF) {
@@ -74,15 +91,16 @@ func (c *Conversation) read() {
 var errLineTooLong = errors.New("rpcdriver: line too long")
 
 // readLine returns the next line without its LF, split on LF only (a JSON
-// string may hold U+2028, which some line readers split on). A line longer
-// than max is consumed, its first keep bytes returned with errLineTooLong,
-// so the next call starts at the following line. At the end it returns any
-// last unterminated line with io.EOF.
-func readLine(r *bufio.Reader, max, keep int) ([]byte, error) {
-	var line []byte
+// string may hold U+2028, which some line readers split on), and how many
+// bytes it consumed. A line longer than max is consumed, its first keep
+// bytes returned with errLineTooLong, so the next call starts at the
+// following line. At the end it returns any last unterminated line with
+// io.EOF.
+func readLine(r *bufio.Reader, max, keep int) (line []byte, n int, err error) {
 	tooLong := false
 	for {
 		chunk, err := r.ReadSlice('\n')
+		n += len(chunk)
 		if !tooLong {
 			line = append(line, chunk...)
 			if len(line) > max+1 { // +1: the LF isn't part of the line
@@ -94,13 +112,13 @@ func readLine(r *bufio.Reader, max, keep int) ([]byte, error) {
 			continue
 		case err != nil:
 			if tooLong {
-				return line, errLineTooLong
+				return line, n, errLineTooLong
 			}
-			return line, err
+			return line, n, err
 		case tooLong:
-			return line, errLineTooLong
+			return line, n, errLineTooLong
 		default:
-			return line[:len(line)-1], nil
+			return line[:len(line)-1], n, nil
 		}
 	}
 }

@@ -1,0 +1,229 @@
+package rpchost_test
+
+import (
+	"bufio"
+	"context"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness/rpchost"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness/rpchost/rpchosttest"
+	"github.com/lowaa/slop-factory/ticketing/ident"
+)
+
+func TestMain(m *testing.M) {
+	rpchosttest.ExecIfWrapper()
+	os.Exit(m.Run())
+}
+
+// timeout is a safety net, never a synchronisation.
+const timeout = 60 * time.Second
+
+func ctx(t *testing.T) context.Context {
+	t.Helper()
+	c, cancel := context.WithTimeout(context.Background(), timeout)
+	t.Cleanup(cancel)
+	return c
+}
+
+// echo echoes each line it reads, and says when it reads EOF.
+const echo = `while IFS= read -r l; do printf '%s\n' "$l"; done; echo EOF`
+
+func sh(t *testing.T, script string) *harness.LaunchSpec {
+	t.Helper()
+	path, err := exec.LookPath("sh")
+	require.NoError(t, err)
+	return &harness.LaunchSpec{Path: path, Args: []string{"-c", script}, Env: []string{"PATH=" + os.Getenv("PATH")}, Dir: t.TempDir()}
+}
+
+// lines reads p's stdout a line at a time.
+type lines struct {
+	t *testing.T
+	r *bufio.Reader
+}
+
+func readLines(t *testing.T, p *rpchost.Process) *lines {
+	return &lines{t: t, r: bufio.NewReader(p.Stdout())}
+}
+
+func (l *lines) next() string {
+	l.t.Helper()
+	s, err := l.r.ReadString('\n')
+	require.NoError(l.t, err, "read %q", s)
+	return strings.TrimSuffix(s, "\n")
+}
+
+func write(t *testing.T, p *rpchost.Process, line string) {
+	t.Helper()
+	_, err := p.Stdin().Write([]byte(line + "\n"))
+	require.NoError(t, err)
+}
+
+const agent = ident.AgentID("t1-a")
+
+func TestAHostedHarnessTalksAndEndsAtEOF(t *testing.T) {
+	t.Parallel()
+	h, tmux := rpchosttest.Host(t, &rpchosttest.Options{})
+	p, err := h.Start(ctx(t), agent, sh(t, echo))
+	require.NoError(t, err)
+	out := readLines(t, p)
+	write(t, p, "hello")
+	assert.Equal(t, "hello", out.next())
+
+	require.NoError(t, p.Stdin().Close())
+	assert.Equal(t, "EOF", out.next(), "closing stdin reaches the harness as EOF")
+	_, err = out.r.ReadString('\n')
+	assert.ErrorIs(t, err, io.EOF)
+	assert.Equal(t, 0, p.ExitCode())
+
+	p.Release()
+	names, err := tmux.List(ctx(t))
+	require.NoError(t, err)
+	assert.NotContains(t, names, rpchost.Session(agent), "the dead session goes")
+}
+
+// While no daemon writes, the wrapper holds stdin open: the harness reads
+// on, and a new daemon carries on writing where the old one stopped.
+func TestTheHarnessSeesNoEOFBetweenDaemons(t *testing.T) {
+	t.Parallel()
+	h, _ := rpchosttest.Host(t, &rpchosttest.Options{})
+	p, err := h.Start(ctx(t), agent, sh(t, echo))
+	require.NoError(t, err)
+	out := readLines(t, p)
+	write(t, p, "one")
+	require.Equal(t, "one", out.next())
+	p.Detach()
+
+	q, err := h.Adopt(ctx(t), agent, int64(len("one\n")))
+	require.NoError(t, err)
+	t.Cleanup(q.Release)
+	write(t, q, "two")
+	again := readLines(t, q)
+	assert.Equal(t, "two", again.next(), "the harness read no EOF meanwhile, and the new daemon reads on from where it was")
+	require.NoError(t, q.Stdin().Close())
+	assert.Equal(t, "EOF", again.next())
+	assert.Equal(t, 0, q.ExitCode())
+}
+
+func TestAHarnessThatExitsWhileNoDaemonReadsIsAdoptedToItsEnd(t *testing.T) {
+	t.Parallel()
+	h, _ := rpchosttest.Host(t, &rpchosttest.Options{})
+	p, err := h.Start(ctx(t), agent, sh(t, `read -r l; echo "got $l"; echo bye >&2; exit 3`))
+	require.NoError(t, err)
+	p.Detach()
+	// Written by hand, as the daemon is away.
+	fifo, err := os.OpenFile(filepath.Join(sessionDir(t, h), "stdin"), os.O_WRONLY, 0)
+	require.NoError(t, err)
+	_, err = fifo.WriteString("x\n")
+	require.NoError(t, err)
+	require.NoError(t, fifo.Close())
+	require.Eventually(t, func() bool {
+		_, err := os.Stat(filepath.Join(sessionDir(t, h), "exit"))
+		return err == nil
+	}, timeout, 10*time.Millisecond, "the harness exits on its own")
+
+	q, err := h.Adopt(ctx(t), agent, 0)
+	require.NoError(t, err)
+	t.Cleanup(q.Release)
+	out := readLines(t, q)
+	assert.Equal(t, "got x", out.next())
+	_, err = out.r.ReadString('\n')
+	assert.ErrorIs(t, err, io.EOF)
+	assert.Equal(t, 3, q.ExitCode())
+	assert.Contains(t, q.Stderr(), "bye")
+	_, err = q.Stdin().Write([]byte("late\n"))
+	assert.Error(t, err, "nothing reads a harness that has gone")
+}
+
+func TestAHarnessThatCantStartSaysWhy(t *testing.T) {
+	t.Parallel()
+	h, tmux := rpchosttest.Host(t, &rpchosttest.Options{})
+	_, err := h.Start(ctx(t), agent, &harness.LaunchSpec{Path: "/nonexistent/harness"})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "/nonexistent/harness")
+	names, err := tmux.List(ctx(t))
+	require.NoError(t, err)
+	assert.NotContains(t, names, rpchost.Session(agent))
+	_, err = os.Stat(sessionDir(t, h))
+	assert.ErrorIs(t, err, os.ErrNotExist, "nothing is left of it")
+}
+
+func TestSignalsReachTheHarnessThroughTheWrapper(t *testing.T) {
+	t.Parallel()
+	h, _ := rpchosttest.Host(t, &rpchosttest.Options{})
+	p, err := h.Start(ctx(t), agent, sh(t, `trap 'echo term; exit 7' TERM; echo up; while :; do sleep 0.1; done`))
+	require.NoError(t, err)
+	t.Cleanup(p.Release)
+	out := readLines(t, p)
+	require.Equal(t, "up", out.next())
+	require.NoError(t, p.Signal(syscall.SIGTERM))
+	assert.Equal(t, "term", out.next())
+	assert.Equal(t, 7, p.ExitCode())
+}
+
+func TestKillEndsAHarnessThatIgnoresTerm(t *testing.T) {
+	t.Parallel()
+	h, _ := rpchosttest.Host(t, &rpchosttest.Options{})
+	p, err := h.Start(ctx(t), agent, sh(t, `trap '' TERM; echo up; while :; do sleep 0.1; done`))
+	require.NoError(t, err)
+	t.Cleanup(p.Release)
+	require.Equal(t, "up", readLines(t, p).next())
+	p.Kill()
+	assert.Equal(t, 128+int(syscall.SIGKILL), p.ExitCode())
+}
+
+func TestASessionKilledUnderItIsAnExit(t *testing.T) {
+	t.Parallel()
+	h, tmux := rpchosttest.Host(t, &rpchosttest.Options{})
+	p, err := h.Start(ctx(t), agent, sh(t, echo))
+	require.NoError(t, err)
+	t.Cleanup(p.Release)
+	require.NoError(t, tmux.Kill(ctx(t), rpchost.Session(agent)))
+	select {
+	case <-p.Done():
+	case <-ctx(t).Done():
+		t.Fatal("no exit")
+	}
+	assert.NotZero(t, p.ExitCode())
+}
+
+// Output rotates into segments at line boundaries, and the segments read
+// past are deleted once consumed: a long session keeps about one.
+func TestOutputSegmentsAreReadInOrderAndDeletedOnceConsumed(t *testing.T) {
+	t.Parallel()
+	h, _ := rpchosttest.Host(t, &rpchosttest.Options{SegmentSize: 64})
+	p, err := h.Start(ctx(t), agent, sh(t, `i=0; while [ $i -lt 50 ]; do echo "line number $i"; i=$((i+1)); done`))
+	require.NoError(t, err)
+	t.Cleanup(p.Release)
+	out := readLines(t, p)
+	var off int64
+	for i := range 50 {
+		l := out.next()
+		require.Equal(t, "line number "+strconv.Itoa(i), l)
+		off += int64(len(l) + 1)
+	}
+	segs, err := filepath.Glob(filepath.Join(sessionDir(t, h), "out.*"))
+	require.NoError(t, err)
+	require.Greater(t, len(segs), 2, "rotated")
+	p.Consumed(off)
+	left, err := filepath.Glob(filepath.Join(sessionDir(t, h), "out.*"))
+	require.NoError(t, err)
+	assert.LessOrEqual(t, len(left), 2, "only the segment being read, and any after it, is kept")
+	assert.NotContains(t, left, segs[0])
+}
+
+func sessionDir(t *testing.T, h *rpchost.Host) string {
+	t.Helper()
+	return h.Dir(agent)
+}

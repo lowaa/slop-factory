@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"sync"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness/rpchost"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/sessionhost"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/tuidriver"
 	"github.com/lowaa/slop-factory/slop-bot/internal/lifecycle"
@@ -110,9 +112,12 @@ func (h *hookRoutes) hookTUI(r *control.Request, in *api.HookTUI) (*api.HookTUIR
 	return &api.HookTUIReply{Reply: reply}, nil
 }
 
-// tuiKit is what the TUI harnesses share: slop-bot's own tmux server and
-// the hook hub. Nil when no harness runs under the tui driver.
-func (d *Daemon) tuiKit() (*tuidriver.Sessions, error) {
+// tmux is slop-bot's own tmux server, which the TUI harnesses' sessions
+// and the programmatic harnesses' hosted processes share: made once.
+func (d *Daemon) tmux() (*sessionhost.Tmux, error) {
+	if d.tmuxHost != nil {
+		return d.tmuxHost, nil
+	}
 	socket := d.opts.TmuxSocket
 	if socket == "" {
 		socket = sessionhost.DefaultSocket
@@ -123,7 +128,18 @@ func (d *Daemon) tuiKit() (*tuidriver.Sessions, error) {
 	if err != nil {
 		return nil, err
 	}
-	d.host, d.hub = host, newHookHub(d.opts.CLIPath)
+	d.tmuxHost, d.host = host, host
+	return host, nil
+}
+
+// tuiKit is what the TUI harnesses share: slop-bot's own tmux server and
+// the hook hub. Nil when no harness runs under the tui driver.
+func (d *Daemon) tuiKit() (*tuidriver.Sessions, error) {
+	host, err := d.tmux()
+	if err != nil {
+		return nil, err
+	}
+	d.hub = newHookHub(d.opts.CLIPath)
 	return &tuidriver.Sessions{
 		Host: host, Hub: d.hub, Logger: d.opts.Logger, Clock: d.opts.Clock,
 		// The harnesses are built before the manager, which is built on
@@ -131,6 +147,21 @@ func (d *Daemon) tuiKit() (*tuidriver.Sessions, error) {
 		Pointer: func(msgs []*harness.Message) string { return d.agents.Pointer(msgs) },
 		Gate:    d.guard,
 	}, nil
+}
+
+// rpcHost runs the programmatic harnesses' processes in slop-bot's tmux
+// server, under `slop-bot rpc-host`, each in its agent's state directory.
+func (d *Daemon) rpcHost() (*rpchost.Host, error) {
+	host, err := d.tmux()
+	if err != nil {
+		return nil, err
+	}
+	return rpchost.NewHost(&rpchost.Options{
+		Sessions: host, Command: []string{d.opts.CLIPath, "rpc-host"}, Logger: d.opts.Logger,
+		Dir: func(agent ident.AgentID) string {
+			return filepath.Join(d.opts.Paths.AgentDir(string(agent)), "session")
+		},
+	})
 }
 
 // tuiSessions is the TUI kit's lifecycle. The tmux server is never ended

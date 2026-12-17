@@ -48,12 +48,31 @@ type exitResult struct {
 // Start runs spec. The process outlives ctx only until Kill or its own exit:
 // ctx governs starting, not the process's life, which the conversation owns.
 func Start(ctx context.Context, spec *harness.LaunchSpec) (*Process, error) {
-	return start(ctx, spec, stderrDrain)
+	return start(ctx, spec, &StartOptions{})
 }
 
-func start(_ context.Context, spec *harness.LaunchSpec, drain time.Duration) (*Process, error) {
+// StartOptions change how Start wires the process.
+type StartOptions struct {
+	// Stdin, when set, is the process's stdin instead of a pipe of
+	// Process.Stdin (nil then): the session host's wrapper gives a FIFO
+	// that outlives the daemon writing it. The caller keeps and closes it.
+	Stdin *os.File
+	// drain is stderrDrain, but for tests.
+	drain time.Duration
+}
+
+// StartWith is Start, wired as opts says.
+func StartWith(ctx context.Context, spec *harness.LaunchSpec, opts *StartOptions) (*Process, error) {
+	return start(ctx, spec, opts)
+}
+
+func start(_ context.Context, spec *harness.LaunchSpec, opts *StartOptions) (*Process, error) {
 	if spec == nil || spec.Path == "" {
 		return nil, errors.New("agentproc: no command")
+	}
+	drain := opts.drain
+	if drain == 0 {
+		drain = stderrDrain
 	}
 	cmd := exec.Command(spec.Path, spec.Args...) // #nosec G204 -- the harness binary and its flags come from slop-bot's own adapters
 	cmd.Dir = spec.Dir
@@ -61,9 +80,17 @@ func start(_ context.Context, spec *harness.LaunchSpec, drain time.Duration) (*P
 	// Its own group, so Kill reaches the harness's children (shells, MCP
 	// servers) too, and a terminal's Ctrl-C to the daemon doesn't.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		return nil, err
+	// closeStdin undoes the pipe on a failed start.
+	var stdin io.WriteCloser
+	closeStdin := func() {}
+	if opts.Stdin != nil {
+		cmd.Stdin = opts.Stdin
+	} else {
+		pipe, err := cmd.StdinPipe()
+		if err != nil {
+			return nil, err
+		}
+		stdin, closeStdin = pipe, func() { _ = pipe.Close() }
 	}
 	// Not cmd.StdoutPipe: Wait closes that pipe's read end, so output the
 	// harness wrote just before exiting would be lost to a reader that
@@ -71,7 +98,7 @@ func start(_ context.Context, spec *harness.LaunchSpec, drain time.Duration) (*P
 	// whenever the process exits.
 	stdout, stdoutW, err := os.Pipe()
 	if err != nil {
-		_ = stdin.Close()
+		closeStdin()
 		return nil, err
 	}
 	cmd.Stdout = stdoutW
@@ -84,7 +111,7 @@ func start(_ context.Context, spec *harness.LaunchSpec, drain time.Duration) (*P
 	// reader never sees EOF.
 	_ = stdoutW.Close()
 	if err != nil {
-		_ = stdin.Close()
+		closeStdin()
 		_ = stdout.Close()
 		return nil, fmt.Errorf("agentproc: starting %s: %w", spec.Path, err)
 	}

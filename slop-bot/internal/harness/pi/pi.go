@@ -117,7 +117,7 @@ func (h *Harness) Start(ctx context.Context, ws *harness.Workspace, resume *harn
 	return rpcdriver.Start(ctx, &rpcdriver.Options{
 		Harness: Name, Driver: Driver,
 		Codec: h.newCodec(id, resume != nil),
-		Spec:  spec, Logger: h.Logger, Clock: h.Clock, Tested: Descriptor.Tested,
+		Spec:  spec, Logger: h.Logger, Clock: h.Clock, Tested: Descriptor.Tested, Launch: h.Launcher(ws.Agent),
 		Attach: func(id string) *harness.LaunchSpec {
 			return &harness.LaunchSpec{Path: bin, Args: append([]string{"--session", id}, flags...), Env: env, Dir: ws.Dir}
 		},

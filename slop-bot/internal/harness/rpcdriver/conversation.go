@@ -26,6 +26,8 @@ type Conversation struct {
 	// lines carries every stdout line, in order. Open reads the handshake
 	// from it; dispatch reads the rest, so no line can fall between them.
 	lines  chan stdoutLine
+	// start is stdout's offset where reading began.
+	start  int64
 	exited chan struct{}
 
 	// drift, guarded by mu, counts unknown and undecodable lines and checks
@@ -87,7 +89,9 @@ func Start(ctx context.Context, opts *Options) (*Conversation, error) {
 		}
 		c.wire.abort()
 		c.events.Close()
-		return nil, fmt.Errorf("rpcdriver: %s handshake: %w (stderr: %s)", opts.Harness, err, driverkit.LastLine(proc.Stderr()))
+		stderr := proc.Stderr()
+		c.release()
+		return nil, fmt.Errorf("rpcdriver: %s handshake: %w (stderr: %s)", opts.Harness, err, driverkit.LastLine(stderr))
 	}
 	c.mu.Lock()
 	c.id = id
@@ -107,6 +111,9 @@ func (c *Conversation) dispatch() {
 		resend := c.deliver(c.decode(&line))
 		resend = c.denyStopping() || resend
 		c.permMu.Unlock()
+		if cons, ok := c.proc.(consumer); ok {
+			cons.Consumed(line.end)
+		}
 		if resend {
 			c.resend()
 		}
@@ -118,6 +125,9 @@ func (c *Conversation) dispatch() {
 	if code != 0 {
 		exitErr = fmt.Errorf("%s exited with status %d: %s", c.opts.Harness, code, driverkit.LastLine(c.proc.Stderr()))
 	}
+	// Before the exit is reported: a resume then starts a session of the
+	// same name, which must find this one gone.
+	c.release()
 	// An exit ends any turn without a TurnEnded: Exited says it. No Send is
 	// between its check and its codec's return (sendMu), so whatever one
 	// took is recorded by now, for Undelivered.
@@ -130,6 +140,13 @@ func (c *Conversation) dispatch() {
 	c.mu.Unlock()
 	c.events.Close()
 	close(c.exited)
+}
+
+// release cleans up after a process that has gone.
+func (c *Conversation) release() {
+	if r, ok := c.proc.(releaser); ok {
+		r.Release()
+	}
 }
 
 // deliver applies one line's events to the turn state and queues them for

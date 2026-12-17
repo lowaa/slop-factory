@@ -76,7 +76,7 @@ func TestKillReachesTheWholeGroup(t *testing.T) {
 // the way, so only the Kill can end the child holding stdout.
 func TestKillAfterTheLeaderExitedReachesTheRestOfTheGroup(t *testing.T) {
 	t.Parallel()
-	p, err := start(context.Background(), sh(t, `sleep 1000 2>/dev/null & echo $!; exit 0`), time.Hour)
+	p, err := start(context.Background(), sh(t, `sleep 1000 2>/dev/null & echo $!; exit 0`), &StartOptions{drain: time.Hour})
 	require.NoError(t, err)
 	r := bufio.NewReader(p.Stdout)
 	line, err := r.ReadString('\n')
@@ -184,7 +184,7 @@ func TestOutputWrittenJustBeforeExitIsStillReadable(t *testing.T) {
 func TestAChildHoldingStderrDoesntHideTheExit(t *testing.T) {
 	t.Parallel()
 	// The harness exits, leaving a child that keeps stderr open.
-	p, err := start(context.Background(), sh(t, `sleep 1000 >/dev/null & echo $!; read _; echo bye >&2; exit 4`), time.Millisecond)
+	p, err := start(context.Background(), sh(t, `sleep 1000 >/dev/null & echo $!; read _; echo bye >&2; exit 4`), &StartOptions{drain: time.Millisecond})
 	require.NoError(t, err)
 	readOrphan(t, p, bufio.NewReader(p.Stdout))
 
@@ -205,7 +205,7 @@ func TestAChildHoldingStdoutDoesntHideTheEnd(t *testing.T) {
 	t.Parallel()
 	// The harness exits, leaving a child that keeps stdout open: the reader
 	// must still reach the end, and the child must be gone.
-	p, err := start(context.Background(), sh(t, `sleep 1000 & echo $!; read _; exit 0`), time.Millisecond)
+	p, err := start(context.Background(), sh(t, `sleep 1000 & echo $!; read _; exit 0`), &StartOptions{drain: time.Millisecond})
 	require.NoError(t, err)
 	r := bufio.NewReader(p.Stdout)
 	orphan := readOrphan(t, p, r)

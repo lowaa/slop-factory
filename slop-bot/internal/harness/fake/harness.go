@@ -8,8 +8,10 @@ import (
 
 	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness/adapter"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/agentproc"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/rpcdriver"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness/rpchost"
 	"github.com/lowaa/slop-factory/slop-bot/internal/transcript"
 )
 
@@ -34,8 +36,11 @@ type Harness struct {
 	TranscriptDir string
 	// NoSteer makes it a harness that can't steer (EnvNoSteer).
 	NoSteer bool
-	Logger  *slog.Logger
-	Clock   clock.Clock
+	// Host, when set (and not InProcess), runs each conversation in a
+	// session of its own, as the daemon runs the real harnesses.
+	Host   *rpchost.Host
+	Logger *slog.Logger
+	Clock  clock.Clock
 }
 
 // Name implements harness.AIHarness.
@@ -61,8 +66,11 @@ func (h *Harness) Start(ctx context.Context, ws *harness.Workspace, resume *harn
 		spec.Env = append(spec.Env, EnvNoSteer+"=1")
 	}
 	var start rpcdriver.Launcher
-	if h.InProcess {
+	switch {
+	case h.InProcess:
 		start = launchInProcess
+	case h.Host != nil:
+		start = (&adapter.Base{RPC: h.Host}).Launcher(ws.Agent)
 	}
 	return rpcdriver.Start(ctx, &rpcdriver.Options{
 		Harness: Name, Driver: Driver, Codec: &codec{}, Spec: spec, Launch: start,
