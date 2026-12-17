@@ -47,12 +47,60 @@ func fakeClaude(args []string) int {
 			continue
 		}
 		_ = out.Encode(map[string]any{"type": "system", "subtype": "init", "apiKeySource": "none"})
+		if command, ok := strings.CutPrefix(userText(sc.Text()), askPrefix); ok {
+			askPermission(out, sc, command)
+			continue
+		}
 		_ = out.Encode(map[string]any{"type": "assistant", "message": map[string]any{
 			"content": []map[string]string{{"type": "text", "text": strings.Join(args, " ") + "|" + os.Getenv("CLAUDE_CODE_DISABLE_BACKGROUND_TASKS")}},
 		}})
 		_ = out.Encode(map[string]any{"type": "result", "subtype": "success"})
 	}
 	return 0
+}
+
+// askPrefix has fakeClaude ask permission to run the rest of the message
+// with Bash, as Claude Code does mid-turn, and report the answer it got.
+const askPrefix = "ASK:"
+
+func userText(line string) string {
+	var r struct {
+		Message struct {
+			Content []struct {
+				Text string `json:"text"`
+			} `json:"content"`
+		} `json:"message"`
+	}
+	if json.Unmarshal([]byte(line), &r) != nil || len(r.Message.Content) == 0 {
+		return ""
+	}
+	return r.Message.Content[0].Text
+}
+
+// askPermission sends a can_use_tool request for command, waits for the
+// line that answers it, and ends the turn saying what it was. An interrupt
+// withdraws the request, as Claude Code does.
+func askPermission(out *json.Encoder, sc *bufio.Scanner, command string) {
+	_ = out.Encode(map[string]any{"type": "control_request", "request_id": "perm-1", "request": map[string]any{
+		"subtype": "can_use_tool", "tool_name": "Bash", "input": map[string]string{"command": command},
+		"description": "asked by the fake", "tool_use_id": "toolu_fake",
+	}})
+	for sc.Scan() {
+		line := sc.Text()
+		if strings.Contains(line, `"interrupt"`) {
+			_ = out.Encode(map[string]any{"type": "control_cancel_request", "request_id": "perm-1"})
+			_ = out.Encode(map[string]any{"type": "result", "subtype": "error_during_execution", "is_error": true, "terminal_reason": "aborted_tools"})
+			return
+		}
+		if !strings.Contains(line, `"control_response"`) {
+			continue
+		}
+		_ = out.Encode(map[string]any{"type": "assistant", "message": map[string]any{
+			"content": []map[string]string{{"type": "text", "text": "answer: " + line}},
+		}})
+		_ = out.Encode(map[string]any{"type": "result", "subtype": "success"})
+		return
+	}
 }
 
 // missingID is a session fakeClaude has no record of.
@@ -153,4 +201,81 @@ func TestStartFailsWhenTheBinaryIsMissing(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	_, err := (&Harness{Environ: func() []string { return nil }}).Start(context.Background(), &harness.Workspace{Dir: t.TempDir()}, nil)
 	require.Error(t, err)
+}
+
+// startAsking starts a fake session and has it ask permission to run
+// command, returning the conversation once the request has come.
+func startAsking(ctx context.Context, t *testing.T, command string) (harness.Conversation, harness.Event) {
+	t.Helper()
+	conv, err := fakeHarness(t).Start(ctx, &harness.Workspace{Dir: t.TempDir()}, nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = conv.Stop(context.Background(), true) })
+	require.NoError(t, conv.Send(ctx, &harness.Message{Text: askPrefix + command}))
+	return conv, next(ctx, t, conv, harness.PermissionAsked)
+}
+
+func TestAPermissionAnswerReachesClaudeCodeByItsRequestID(t *testing.T) {
+	t.Parallel()
+	for name, answer := range map[string]*harness.PermissionAnswer{
+		"allow": {ID: "perm-1", Allow: true},
+		"deny":  {ID: "perm-1", Reason: "use make clean"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			conv, asked := startAsking(ctx, t, "rm -rf build")
+			assert.Equal(t, "perm-1", asked.Permission.ID)
+			assert.JSONEq(t, `{"command":"rm -rf build"}`, string(asked.Permission.Input))
+
+			p, ok := conv.(harness.Permitter)
+			require.True(t, ok)
+			require.ErrorIs(t, p.AnswerPermission(ctx, &harness.PermissionAnswer{ID: "perm-2", Allow: true}), harness.ErrNoRequest,
+				"another request's answer is refused")
+			require.NoError(t, p.AnswerPermission(ctx, answer))
+			closed := next(ctx, t, conv, harness.PermissionClosed)
+			assert.Equal(t, "perm-1", closed.Permission.ID)
+			reply := next(ctx, t, conv, harness.Text).Text
+			assert.Contains(t, reply, `"request_id":"perm-1"`)
+			if answer.Allow {
+				assert.Contains(t, reply, `"behavior":"allow","updatedInput":{"command":"rm -rf build"}`)
+			} else {
+				assert.Contains(t, reply, `"behavior":"deny","message":"The user denied this tool call: use make clean"`)
+			}
+			assert.Equal(t, harness.TurnCompleted, next(ctx, t, conv, harness.TurnEnded).Outcome)
+			require.ErrorIs(t, p.AnswerPermission(ctx, answer), harness.ErrNoRequest, "a repeated answer is refused")
+		})
+	}
+}
+
+func TestAnInterruptWithdrawsAPendingRequest(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	conv, _ := startAsking(ctx, t, "touch x")
+	require.NoError(t, conv.Interrupt(ctx))
+	closed := next(ctx, t, conv, harness.PermissionClosed)
+	assert.Equal(t, withdrawn, closed.Text)
+	assert.Equal(t, harness.TurnInterrupted, next(ctx, t, conv, harness.TurnEnded).Outcome)
+	require.ErrorIs(t, conv.(harness.Permitter).AnswerPermission(ctx, &harness.PermissionAnswer{ID: "perm-1", Allow: true}),
+		harness.ErrNoRequest, "nothing approves late")
+}
+
+func TestAStopDeniesAPendingRequestFirst(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	conv, _ := startAsking(ctx, t, "touch x")
+	// A graceful stop waits for the turn to settle: the denial is what lets it.
+	require.NoError(t, conv.Stop(ctx, false))
+	var kinds []harness.EventKind
+	var reply string
+	for ev := range conv.Events() {
+		kinds = append(kinds, ev.Kind)
+		if ev.Kind == harness.Text {
+			reply = ev.Text
+		}
+	}
+	assert.Equal(t, []harness.EventKind{harness.PermissionClosed, harness.Text, harness.UsageReport, harness.TurnEnded, harness.Exited}, kinds)
+	assert.Contains(t, reply, `"behavior":"deny","message":"slop-bot stopped this session before anyone answered"`)
 }
