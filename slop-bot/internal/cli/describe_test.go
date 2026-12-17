@@ -32,6 +32,8 @@ func TestDescribeEvent(t *testing.T) {
 		{"warning", "harness.warning", `{"text":"codex 0.180.0 is outside the tested range (0.172.0 up to 0.173): its protocol may have changed"}`,
 			"warning: codex 0.180.0 is outside the tested range (0.172.0 up to 0.173): its protocol may have changed"},
 		{"tool started", "harness.tool_started", `{"tool":"Bash"}`, "tool Bash"},
+		{"permission asked", "harness.permission_asked", `{"tool":"Bash"}`, "asked permission to run Bash: `slop-bot asks` shows it"},
+		{"permission closed", "harness.permission_closed", `{"text":"withdrawn"}`, "permission request closed: withdrawn"},
 		{"tool ended", "harness.tool_ended", `{"tool":"Bash"}`, "tool done Bash"},
 		{"text indents continuation lines", "harness.text", `{"text":"one\ntwo\n"}`, "text: one\n    two"},
 		{"truncated text", "harness.text", `{"text":"one","truncated":7}`, "text: one … (7 more bytes)"},

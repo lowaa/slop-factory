@@ -222,6 +222,10 @@ func describeEvent(ev *api.Event, loc *time.Location) string {
 		return describeLimitEvent(payload[api.HarnessPayload](ev), loc)
 	case api.EventWarning:
 		return "warning: " + payload[api.HarnessPayload](ev).Text
+	case api.EventPermissionAsked:
+		return "asked permission to run " + payload[api.HarnessPayload](ev).Tool + ": `slop-bot asks` shows it"
+	case api.EventPermissionClosed:
+		return "permission request closed: " + payload[api.HarnessPayload](ev).Text
 	case api.EventState:
 		p := payload[api.StatePayload](ev)
 		what := fmt.Sprintf("state %s → %s", p.From, p.To)

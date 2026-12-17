@@ -37,23 +37,29 @@ func (c *Conversation) AnswerPermission(_ context.Context, a *harness.Permission
 	if !ok {
 		return harness.ErrNoRequest
 	}
-	c.permMu.Lock()
-	defer c.permMu.Unlock()
-	evs, err := p.Answer(c.wire, a)
-	if err != nil {
-		return err
-	}
-	c.deliver(evs)
-	return nil
+	var err error
+	c.permitted(func() []harness.Event {
+		var evs []harness.Event
+		evs, err = p.Answer(c.wire, a)
+		return evs
+	})
+	return err
 }
 
 // denyAll denies whatever is pending, for reason.
 func (c *Conversation) denyAll(reason string) {
-	p, ok := c.opts.Codec.(Permissions)
-	if !ok {
-		return
+	if p, ok := c.opts.Codec.(Permissions); ok {
+		c.permitted(func() []harness.Event { return p.DenyAll(c.wire, reason) })
 	}
+}
+
+// permitted runs a Permissions call and delivers its events under permMu,
+// then resends what they leave held, outside it, as dispatch does.
+func (c *Conversation) permitted(call func() []harness.Event) {
 	c.permMu.Lock()
-	defer c.permMu.Unlock()
-	c.deliver(p.DenyAll(c.wire, reason))
+	resend := c.deliver(call())
+	c.permMu.Unlock()
+	if resend {
+		c.resend()
+	}
 }

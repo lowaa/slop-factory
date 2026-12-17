@@ -70,6 +70,10 @@ const (
 	EventLimit       EventType = harnessPrefix + "limit"
 	// EventWarning is the driver's: Text says what looks wrong.
 	EventWarning EventType = harnessPrefix + "warning"
+	// EventPermissionAsked is the harness asking whether Tool may run;
+	// EventPermissionClosed is a request closing, Text saying how.
+	EventPermissionAsked  EventType = harnessPrefix + "permission_asked"
+	EventPermissionClosed EventType = harnessPrefix + "permission_closed"
 )
 
 // HarnessEvent is the event type a harness event of kind is logged as.
