@@ -244,3 +244,25 @@ func readOrphan(t *testing.T, p *Process, r *bufio.Reader) int {
 	require.NoError(t, err)
 	return orphan
 }
+
+// A stdin the caller gives (the wrapper's FIFO) is the process's own, and
+// there is no pipe of Process.Stdin.
+func TestAGivenStdin(t *testing.T) {
+	t.Parallel()
+	r, w, err := os.Pipe()
+	require.NoError(t, err)
+	p, err := StartWith(context.Background(), sh(t, `read line; echo "got $line"`), &StartOptions{Stdin: r})
+	require.NoError(t, err)
+	require.NoError(t, r.Close())
+	assert.Nil(t, p.Stdin)
+	_, err = w.WriteString("hello\n")
+	require.NoError(t, err)
+	require.NoError(t, w.Close())
+	line, err := bufio.NewReader(p.Stdout).ReadString('\n')
+	require.NoError(t, err)
+	assert.Equal(t, "got hello\n", line)
+	assert.Equal(t, 0, p.ExitCode())
+
+	_, err = StartWith(context.Background(), &harness.LaunchSpec{Path: "/nonexistent"}, &StartOptions{Stdin: w})
+	assert.Error(t, err)
+}

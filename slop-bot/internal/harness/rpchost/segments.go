@@ -192,6 +192,11 @@ func (t *tail) current() (*os.File, error) {
 		return nil, err
 	}
 	t.f = f
+	if len(t.opened) == 0 {
+		// Reading from start on: what came before was read by an earlier
+		// tail, and is never wanted again.
+		t.removeBefore(start)
+	}
 	if n := len(t.opened); n == 0 || t.opened[n-1] != start {
 		t.opened = append(t.opened, start)
 	}
@@ -212,6 +217,16 @@ func (t *tail) segmentOf(off int64) (int64, error) {
 		}
 	}
 	return start, nil
+}
+
+// removeBefore removes the segments that start before start. mu is held.
+func (t *tail) removeBefore(start int64) {
+	offs, _ := t.l.segments()
+	for _, o := range offs {
+		if o < start {
+			_ = os.Remove(t.l.path(segment(o)))
+		}
+	}
 }
 
 // Consumed says the stream up to off has been dealt with: the segments
