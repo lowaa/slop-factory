@@ -307,3 +307,18 @@ func TestARequestThatCantBeRecordedIsDenied(t *testing.T) {
 	f.dropFailure()
 	assert.Zero(t, f.openAsks(a.ID))
 }
+
+// An ask left open when its agent ends is closed with its session, and an
+// answer then says how it closed.
+func TestAnAnswerAfterTheAgentEndedSaysSo(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "")
+	s, a := f.working("t")
+	ask := f.recordedPermissionAsk(a.ID, "req-1")
+	f.turn(s, func() { require.NoError(t, f.mgr.Done(f.ctx(), ident.AgentPrincipal(a.ID, a.Ticket), "shipped")) })
+	f.await(agents.EventFinished, of(a.ID))
+
+	err := f.mgr.AnswerPermission(f.ctx(), ident.UserPrincipal(), ask.ID, true, "")
+	require.ErrorIs(t, err, agents.ErrNotPending)
+	assert.ErrorContains(t, err, "closed (the session ended before anyone answered)")
+}
