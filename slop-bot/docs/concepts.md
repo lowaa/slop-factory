@@ -530,6 +530,35 @@ A held ticket that left its harness, model and effort blank, and was never
 started, goes to another configured harness that isn't held. Any other
 ticket waits: it named its harness, or its conversation lives in one.
 
+## Hosted harness processes
+
+The programmatic harnesses (claude-code, codex, pi) speak their protocol
+over stdin and stdout, but their process isn't the daemon's child: it runs
+in a tmux session of its own, `rpc-<agent>`, on slop-bot's server (the
+one agy's sessions use, see [agy](#agy)). tmux only keeps the process; a
+small wrapper, `slop-bot rpc-host`, runs the harness in it:
+
+- **stdin** is a FIFO in the agent's state directory
+  (`agents/<agent>/session/`). The wrapper holds it open itself, so the
+  harness never reads EOF just because no daemon is writing. Ending a
+  session closes the daemon's end and tells the wrapper to let go of its
+  own, and the harness reads EOF.
+- **stdout** goes to files, not a pipe: the wrapper copies it into
+  segments, starting a new one at the next line past 8MiB. The daemon
+  tails them and deletes each one it has read past, so a session keeps
+  about one segment on disk however long it runs. A harness never blocks
+  on a daemon that isn't reading.
+- **stderr**'s last 64KiB and the **exit status** are written when the
+  harness exits. The daemon reports the exit once it has read the output
+  to its end. A session killed under it (the wrapper gone with no status
+  written) is an exit too.
+- The daemon sends the wrapper `term`, `kill` and `eof` on a second FIFO,
+  so it never signals a process id it read from a file. The harness runs
+  in a process group of its own, and the wrapper signals the group.
+- The session and its directory are removed once the harness has exited.
+
+Without tmux the harnesses run as the daemon's children, over pipes.
+
 ## agy
 
 agy is Google's Antigravity CLI, run as its own TUI in tmux (`tui` driver):

@@ -30,7 +30,7 @@ Needed only in some setups:
 
 | Tool | Needed for | Linux | macOS |
 | --- | --- | --- | --- |
-| tmux 3.4 or later | a harness configured with the `tui` driver (`agy`); `doctor` skips the check otherwise | `sudo apt install tmux` (or your distribution's package manager) | `brew install tmux` |
+| tmux 3.4 or later | a harness configured with the `tui` driver (`agy`), and hosting the other harnesses' processes (without it they run as the daemon's children); `doctor` checks it only for a `tui` harness | `sudo apt install tmux` (or your distribution's package manager) | `brew install tmux` |
 | any binary in `doctor.require` | your workflow's tools, for example `gh` | `sudo apt install <tool>`, or drop it from `doctor.require` | `brew install <tool>`, or drop it from `doctor.require` |
 
 Providing an API key: `api_key_opt_in` lets a harness's key through to
@@ -53,7 +53,7 @@ How each tool was installed while slop-bot was being built.
 | --- | --- | --- | --- | --- |
 | shellcheck | 0.11.0 | GPL-3.0 (dev-only tool, never shipped; already approved in `dev-tools/lint/README.md`) | the repo-wide lint (`dev-tools/lint/shell.sh`) | release tarball from github.com/koalaman/shellcheck, binary copied to `~/.local/bin/shellcheck` |
 | shellspec | 0.28.1 | MIT | shell script tests (the repo's convention for new shell tests) | `shellspec-dist.tar.gz` from github.com/shellspec/shellspec releases, unpacked to `~/.local/lib/shellspec`, symlinked as `~/.local/bin/shellspec` |
-| tmux | 3.4 | ISC | the TUI driver (agy) and its tests | the user installed it with the OS package manager |
+| tmux | 3.4 | ISC | the TUI driver (agy), the hosted harness processes (`rpchost`), and their tests | the user installed it with the OS package manager |
 | gocognit (library) | 1.3.0 | MIT | cognitive complexity in `quality.sh` (`dev-tools/quality`) | a Go module dependency, `go get` |
 | gocyclo (library) | 0.6.0 | BSD-3-Clause | cyclomatic complexity in `quality.sh` | a Go module dependency, `go get` |
 | golang.org/x/tools/cover | x/tools 0.52.0 | BSD-3-Clause | reading cover profiles in `quality.sh` | a Go module dependency, `go get` |
