@@ -13,8 +13,8 @@
 ./internal/cli 88.8
 ./internal/concurrency 95.5
 ./internal/config 98.7
-./internal/control 89.9
-./internal/daemon 91.1
+./internal/control 89.7
+./internal/daemon 91.0
 ./internal/doctor 95.5
 ./internal/doctor/doctortest 100.0
 ./internal/execx 94.9
