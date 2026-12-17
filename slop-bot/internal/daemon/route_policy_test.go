@@ -75,6 +75,7 @@ var routePolicy = map[string]api.Who{
 	"GET /v1/inbox/log":                          api.UserOnly,
 	"POST /v1/ask":                               api.AgentOnly,
 	"GET /v1/asks":                               api.UserOnly,
+	"POST /v1/asks/{ask}/permit":                 api.UserOnly,
 	"POST /v1/discuss":                           api.AgentOnly,
 	"GET /v1/discussions":                        api.UserOnly,
 	"POST /v1/discussions/{ticket}/resolve":      api.UserOnly,
