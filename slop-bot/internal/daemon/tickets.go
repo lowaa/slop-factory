@@ -6,6 +6,7 @@ import (
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
+	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ticketsvc"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
@@ -25,10 +26,16 @@ type ticketService interface {
 	User(id string) tickets.UserID
 }
 
+// reviewRefresher looks a ticket's reviews up now (reviews.Service).
+type reviewRefresher interface {
+	Refresh(ctx context.Context, ticket ident.TicketID) []state.Review
+}
+
 // ticketRoutes is the ticket API: a thin layer over the service.
 type ticketRoutes struct {
-	svc   ticketService
-	views *views
+	svc     ticketService
+	views   *views
+	reviews reviewRefresher
 }
 
 func (tr *ticketRoutes) register(s *control.Server) {
@@ -40,6 +47,7 @@ func (tr *ticketRoutes) register(s *control.Server) {
 	control.Handle(s, api.CommentRoute, tr.comment)
 	control.Handle(s, api.AddBlockerRoute, tr.addBlocker)
 	control.Handle(s, api.RemoveBlockerRoute, tr.removeBlocker)
+	control.Handle(s, api.RefreshReviewsRoute, tr.refreshReviews)
 }
 
 func ticketID(r *control.Request) ident.TicketID { return ident.TicketID(r.PathValue("id")) }
@@ -67,7 +75,9 @@ func (tr *ticketRoutes) list(r *control.Request, _ *api.None) (*[]api.Ticket, er
 	if err != nil {
 		return nil, err
 	}
-	return tr.views.tickets(ts), nil
+	out := tr.views.tickets(ts)
+	tr.views.withReviews(r.Context(), *out)
+	return out, nil
 }
 
 func (tr *ticketRoutes) get(r *control.Request, _ *api.None) (*api.Ticket, error) {
@@ -77,7 +87,9 @@ func (tr *ticketRoutes) get(r *control.Request, _ *api.None) (*api.Ticket, error
 	}
 	out := tr.views.ticket(t)
 	out.Blockers = &api.Blockers{BlockedBy: apiEdges(bs.BlockedBy), Blocks: apiEdges(bs.Blocks)}
-	return out, nil
+	one := []api.Ticket{*out}
+	tr.views.withReviews(r.Context(), one)
+	return &one[0], nil
 }
 
 func (tr *ticketRoutes) update(r *control.Request, in *api.TicketChange) (*api.Ticket, error) {
@@ -118,4 +130,16 @@ func (tr *ticketRoutes) blockerChange(ch *tickets.BlockerChange, err error) (*ap
 		return nil, err
 	}
 	return &api.BlockerChange{Ticket: *tr.views.ticket(ch.Ticket), Changed: ch.Changed}, nil
+}
+
+func (tr *ticketRoutes) refreshReviews(r *control.Request, _ *api.None) (*[]api.Review, error) {
+	id := ticketID(r)
+	if _, _, err := tr.svc.Get(r.Context(), id); err != nil {
+		return nil, err
+	}
+	out := apiReviews(tr.reviews.Refresh(r.Context(), id))
+	if out == nil {
+		out = []api.Review{}
+	}
+	return &out, nil
 }

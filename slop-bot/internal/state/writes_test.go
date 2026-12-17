@@ -53,6 +53,9 @@ func TestEveryWriteQueuesBehindAWriteTransaction(t *testing.T) {
 		"MergeGrants.Grant": func(ctx context.Context, f *fixture) error {
 			return f.MergeGrants.Grant(ctx, "1", state.UserParty)
 		},
+		"Reviews.Put": func(ctx context.Context, f *fixture) error {
+			return f.Reviews.Put(ctx, &state.Review{Ticket: "1", Repo: "r", URL: "u", Number: 1, State: "open"})
+		},
 		"Queue.Remove": func(ctx context.Context, f *fixture) error {
 			_, err := f.Queue.Remove(ctx, "1")
 			return err

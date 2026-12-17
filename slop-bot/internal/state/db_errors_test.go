@@ -47,6 +47,11 @@ func TestDatabaseFailuresAreWrappedWithTheirOperation(t *testing.T) {
 			wantMsg: "state: revoking ticket 7's merge grant",
 		},
 		{
+			name:    "reading reviews",
+			call:    func(ctx context.Context, f *fixture) error { _, err := f.Reviews.ForTicket(ctx, "7"); return err },
+			wantMsg: "state: reading reviews",
+		},
+		{
 			name:    "reading a merge grant",
 			call:    func(ctx context.Context, f *fixture) error { _, err := f.MergeGrants.Granted(ctx, "7"); return err },
 			wantMsg: "state: reading ticket 7's merge grant",

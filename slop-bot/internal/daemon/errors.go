@@ -9,6 +9,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/agentspec"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
+	"github.com/lowaa/slop-factory/slop-bot/internal/reviews"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ticketsvc"
 	"github.com/lowaa/slop-factory/slop-bot/internal/transcript"
@@ -63,6 +64,7 @@ var ErrorCodes = sync.OnceValue(func() *control.Errors {
 		control.ErrorCode{Err: agents.ErrTicketEnded, Code: "ticket_ended", Status: http.StatusConflict},
 		control.ErrorCode{Err: agents.ErrNotInDiscussion, Code: "not_in_discussion", Status: http.StatusConflict},
 		control.ErrorCode{Err: agents.ErrCantFinish, Code: "cant_finish", Status: http.StatusConflict},
+		control.ErrorCode{Err: reviews.ErrMismatch, Code: "review_mismatch", Status: http.StatusConflict},
 
 		// Attach.
 		control.ErrorCode{Err: agents.ErrNotAttached, Code: "not_attached", Status: http.StatusConflict},

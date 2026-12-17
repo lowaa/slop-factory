@@ -38,7 +38,8 @@ func snapshot() *api.Status {
 		Agents: []api.AgentStatus{
 			{ID: "a2", Ticket: "2", Title: "Add the CSV export for reports", TicketStatus: "in_progress",
 				State: "working", Since: now.Add(-95 * time.Second), Harness: "claude-code", Model: "opus", Effort: "high",
-				Pool: "normal", Note: "writing the exporter", LastEventAt: ptr(now.Add(-5 * time.Second))},
+				Pool: "normal", Note: "writing the exporter", LastEventAt: ptr(now.Add(-5 * time.Second)),
+				Reviews: []api.Review{{Repo: "app", Number: 34}}},
 			{ID: "a1", Ticket: "1", Title: "Fix login", TicketStatus: "preparing",
 				State: "waiting_user", Since: now.Add(-2 * time.Hour), Harness: "claude-code", Pool: "urgent"},
 			{ID: "a3", Ticket: "3", Title: "Blocked thing", TicketStatus: "open",
@@ -60,9 +61,9 @@ func TestRowsAreBuiltFromTheSnapshotSortedByTicket(t *testing.T) {
 	t.Parallel()
 	m := newModel(t, 200, 20, snapshot())
 	assert.Equal(t, [][]string{
-		{"1", "a1", "Fix login", "preparing", "waiting_user 2h0m", "-", "claude-code", "-", "urgent", "-", "-"},
-		{"2", "a2", "Add the CSV export for reports", "in_progress", "working 1m", "5s", "claude-code", "opus/high", "normal", "-", "writing the exporter"},
-		{"3", "a3", "Blocked thing", "open", "idle 10s, nudged 2", "40m Bash", "codex", "gpt", "normal", "1,2", "-"},
+		{"1", "a1", "Fix login", "preparing", "waiting_user 2h0m", "-", "claude-code", "-", "urgent", "-", "-", "-"},
+		{"2", "a2", "Add the CSV export for reports", "in_progress", "working 1m", "5s", "claude-code", "opus/high", "normal", "-", "#34", "writing the exporter"},
+		{"3", "a3", "Blocked thing", "open", "idle 10s, nudged 2", "40m Bash", "codex", "gpt", "normal", "1,2", "-", "-"},
 	}, m.Rows())
 }
 

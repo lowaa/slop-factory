@@ -273,6 +273,33 @@ repeated. An agent that ends a turn with no declaration on a blocked ticket
 waits: it is `idle`, not nudged. `done` is refused for a blocked ticket whose
 work hasn't started. An agent may lift only blockers it added.
 
+## Reviews
+
+slop-bot keeps each ticket's review (pull request, merge request) per repo,
+as it last found it on the repo's forge: its URL, number, state (`open`,
+`merged` or `closed`) and branch. `status -o json` and `ticket show -o json`
+carry them as `reviews`, so whatever reads them can link the review rather
+than read an agent's note.
+
+- **Which forge.** A repo's forge and project come from its `origin` remote:
+  one on github.com is GitHub, spoken to through `gh` and its sign-in. A repo's
+  config can name its forge (`forge: github` for a GitHub Enterprise host,
+  `forge: none` to never look), and its project (`project: owner/name`) when
+  origin's path isn't it ([configuration](configuration.md#keys)).
+- **When.** The review is found by the branch checked out in each of the
+  agent's worktrees (one of the ticket's `slop-bot/t<id>/` branches), when the
+  agent says `ready-to-merge` or `done`, and in the background when it sets
+  its progress note (at most once a minute per ticket).
+  `ticket refresh-reviews <id>` looks now. A status read never asks a forge.
+- **Which review.** A branch's open review, or else its most recent. A
+  branch with none (one just cut) leaves the repo's last review in place: a
+  ticket that opens a second review in a repo shows it once it exists.
+- **No forge.** A repo with no remote, an unknown host, `forge: none`, or a
+  forge that can't be asked (`gh` missing, signed out, failing) has no
+  review. That is logged in the daemon's log, and no agent verb fails for it.
+- **`ready-to-merge --pr`** is checked where a forge is known: see
+  [CLI](cli.md#agent-commands).
+
 ## Messages
 
 `tell` queues a message; `inbox` lists what an agent has. Delivery:

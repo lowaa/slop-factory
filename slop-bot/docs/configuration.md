@@ -54,6 +54,8 @@ Durations are Go duration strings: `15m`, `24h`, `720h`.
 | `repos[].name` | string | none | The repo's name in the lookup, and part of its worktree directory name. A letter or digit first, then letters, digits, `.`, `_` or `-`; no `..`; at most 100 characters; unique. |
 | `repos[].path` | path | none | The repo's checkout on this machine. Required, and unique: two names for one checkout are refused. |
 | `repos[].git_remote` | string | none | Accepted and kept, but nothing reads it yet (reserved for multi-machine use). |
+| `repos[].forge` | string | blank: detected from the `origin` remote | Where the repo's reviews (pull requests) are: `github`, or `none` to never look them up. Blank detects `github` from an `origin` on github.com, and none otherwise. Set `github` for a GitHub Enterprise host. See [reviews](concepts.md#reviews). |
+| `repos[].project` | string | blank: the `origin` remote's path | The repo's project on its forge (`owner/name`), when the `origin` remote's path isn't it. |
 | `concurrency.max_active` | int | `4` | Agents in a turn at once, in the normal pool; an attached agent holds a slot too, into its first turn after the hand-back (see [slots](concepts.md#slots)). At least 1. |
 | `concurrency.max_live` | int | derived: the larger of `3 * max_active` and `max_active + urgent.max_active` | Cap on live harness processes, working or waiting. At the cap, a start stops (parks) the longest-waiting idle agent, which is resumed when it next has work; see [slots](concepts.md#slots). Must be at least `max_active + urgent.max_active`. |
 | `concurrency.urgent.max_active` | int | `1` | Agents in a turn at once, in the urgent pool. `0` turns the urgent pool off: urgent tickets then run in the normal pool, and `status` shows no urgent pool. |
@@ -107,6 +109,13 @@ agents_may_set_urgent: true
 repos:
   - name: slop-factory
     path: ~/src/slop-factory
+  - name: tools
+    path: ~/src/tools
+    forge: github           # a GitHub Enterprise origin isn't detected
+    project: platform/tools # its project, when origin's path isn't it
+  - name: scratch
+    path: ~/src/scratch
+    forge: none             # never look its reviews up
 
 concurrency:
   max_active: 4       # agents in a turn at once

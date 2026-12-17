@@ -180,19 +180,20 @@ from the shell that installed it.
 
 ### Tickets
 
-`slop-bot ticket` is an **agent** command group, but `assign` is the user's.
+`slop-bot ticket` is an **agent** command group, but `assign` and `refresh-reviews` are the user's.
 Ticket ids are as `ticket list` prints them.
 
 | Command | Agent | Meaning |
 | --- | --- | --- |
 | `ticket create --title <t>` | agent | File a ticket. |
 | `ticket list` | agent | List tickets. |
-| `ticket show <id>` | agent | Show a ticket, its blockers and its comments. |
+| `ticket show <id>` | agent | Show a ticket, its blockers, its reviews (one per repo: URL and state) and its comments. `-o json` carries the reviews as `reviews: [{repo, url, number, state, branch, checked_at}]`, as `ticket list -o json` does. See [reviews](concepts.md#reviews). |
 | `ticket set <id>` | agent | Change a ticket's fields. |
 | `ticket comment <id> <text>` | agent | Comment: for product decisions, blockers and scope changes. |
 | `ticket block <id> --on <blocker>` | agent | Make a ticket wait on another. |
 | `ticket unblock <id> --on <blocker>` | agent | Lift a blocker. An agent may lift only blockers it added. |
 | `ticket cancel <id>` | agent | Cancel a ticket (agents: their own, unless it is in discussion, or one they filed). |
+| `ticket refresh-reviews <id>` | user | Look the ticket's reviews up on its repos' forges now, rather than at its agent's next `status set`, `ready-to-merge` or `done`, and print them. |
 | `ticket assign <id> [<user>\|me]` | user | Assign a ticket, by default to slop-bot's user, so an agent picks it up; with an empty user, unassign it. |
 
 `ticket create` flags:
@@ -236,7 +237,7 @@ Ticket statuses: `preparing`, `discussion`, `open`, `in_progress`,
 
 | Command | Meaning |
 | --- | --- |
-| `status` | Every agent, as `tui` shows it: ticket, agent, title, ticket status, state with the time in it and the nudges it has had (and `(parked)`), its last activity (how long since its newest conversation event, and its last tool, so a silent agent reads as silent), harness, model and effort, pool, open blockers and note. Above them, the pools' use, autonomy and its budget, and each harness's plan allowance. `--settings` adds the values the daemon runs with and where each came from (the file, a default, derived, or a runtime override). (Agent, see below.) |
+| `status` | Every agent, as `tui` shows it: ticket, agent, title, ticket status, state with the time in it and the nudges it has had (and `(parked)`), its last activity (how long since its newest conversation event, and its last tool, so a silent agent reads as silent), harness, model and effort, pool, open blockers, the ticket's reviews by number (`#34`, or `repo#34` each when it has reviews in more than one repo; the URLs are too wide for the table, and are in `status -o json`'s `reviews` and in `ticket show`) and note. Above them, the pools' use, autonomy and its budget, and each harness's plan allowance. `--settings` adds the values the daemon runs with and where each came from (the file, a default, derived, or a runtime override). (Agent, see below.) |
 | `watch <agent\|ticket>` | Follow an agent live: every event about the agent and its ticket (its turns, tool calls and text, state changes, nudges, parks, holds, refused merges), each with its detail. |
 | `attach <agent\|ticket>` | Take an agent over in its harness's TUI, in this terminal. Quitting the TUI hands the agent back. See below. |
 | `detach <agent\|ticket>` | Hand an attached agent back from another terminal, which ends its TUI. |
@@ -298,13 +299,13 @@ These are the commands the briefing gives agents. Users may run most too.
 | --- | --- |
 | `ask <question> [--option <o>]... [--recommend <o>]` | Ask the user a question. Returns at once; the answer arrives as a message. End the turn afterwards. |
 | `discuss <decision> [--option <o>]... [--recommend <o>]` | Raise a risky, costly-to-undo decision for human review, then end the turn. The ticket goes into `discussion`. |
-| `ready-to-merge [--pr <url>]` | Say the work is ready to merge (tickets without `AutoMerge`), then end the turn. Refused on a ticket with `AutoMerge`. |
+| `ready-to-merge [--pr <url>]` | Say the work is ready to merge (tickets without `AutoMerge`), then end the turn. Refused on a ticket with `AutoMerge`. slop-bot looks the ticket's reviews up first, and the comment and the message to the user link the review `--pr` names, or else the ticket's open ones. Where a repo's forge is known, `--pr` must be a review of one of the ticket's repos whose branch is one of the ticket's (`slop-bot/t<id>/...`): another is refused (`review_mismatch`). Where none is, where the forge can't be asked, or where the URL is on none of the known projects and one of the ticket's repos has no known forge (it may be that repo's), `--pr` is taken as given. |
 | `done --summary <text>` | Say the ticket's goal is met. It finishes when the turn ends; the summary goes on the ticket. `--summary` is required. |
 | `status set <note>` | Set your one-line progress note. |
 | `status` | Show every agent. |
 | `tell <agent\|ticket\|user> <text>` | Message an agent (by id, or by its ticket's id) or the user. |
 | `inbox` | Read your messages. |
-| `ticket ...` | The ticket commands above, except `assign`. |
+| `ticket ...` | The ticket commands above, except `assign` and `refresh-reviews`. |
 
 `tell` flags:
 

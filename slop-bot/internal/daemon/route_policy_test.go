@@ -106,6 +106,7 @@ var routePolicy = map[string]api.Who{
 	"POST /v1/tickets/{id}/comments":             api.Any,
 	"POST /v1/tickets/{id}/blockers":             api.Any,
 	"DELETE /v1/tickets/{id}/blockers/{blocker}": api.Any,
+	"POST /v1/tickets/{id}/reviews/refresh":      api.UserOnly,
 }
 
 // concrete fills a pattern's wildcards with values that name the test's

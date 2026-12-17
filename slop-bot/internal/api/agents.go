@@ -152,6 +152,8 @@ type AgentStatus struct {
 	LastEventAt *time.Time `json:"last_event_at,omitempty"`
 	// LastTool is the tool it last started.
 	LastTool string `json:"last_tool,omitempty"`
+	// Reviews are its ticket's reviews, one per repo, as last found.
+	Reviews []Review `json:"reviews,omitempty"`
 }
 
 // StateLabel is the agent's state as `status` shows it: what it waits on,

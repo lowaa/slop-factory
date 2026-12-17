@@ -329,7 +329,7 @@ func (a *app) readyToMergeCmd() *cobra.Command {
 			return a.printOK(cmd, "noted. End your turn: you'll be told when to merge.")
 		},
 	}
-	c.Flags().StringVar(&pr, "pr", "", "the PR's URL")
+	c.Flags().StringVar(&pr, "pr", "", "the review's URL (pull request), checked against the ticket's repos and branches where their forge is known")
 	return agentCmd(c)
 }
 

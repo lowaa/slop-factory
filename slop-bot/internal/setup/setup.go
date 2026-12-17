@@ -61,7 +61,10 @@ harnesses:
 {{- end}}
 
 # The repos agents make worktrees from: a name tickets use, and its
-# checkout on this machine.
+# checkout on this machine. A repo's reviews (pull requests) are looked up
+# on the forge its origin remote is on (github.com); forge: github names a
+# GitHub Enterprise one, forge: none turns the lookup off, and project:
+# owner/name gives the project when origin's path isn't it.
 {{- if .Repos}}
 repos:
 {{- range .Repos}}
@@ -72,6 +75,8 @@ repos:
 repos: []
 #  - name: my-project
 #    path: ~/src/my-project
+#    forge: github
+#    project: owner/my-project
 {{- end}}
 
 # The defaults, to change: agents in a turn at once (and in the urgent pool;
