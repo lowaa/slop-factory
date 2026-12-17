@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
@@ -92,13 +93,13 @@ func (a *agent) closePermission(ctx context.Context, requestID, note string) {
 func permissionQuestion(agent ident.AgentID, askID int64, r *harness.PermissionRequest) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Permission needed: agent %s's harness asks to run a tool call, and its turn waits on your answer.\n", agent)
-	fmt.Fprintf(&b, "Tool: %s\n", r.Tool)
-	fmt.Fprintf(&b, "Working directory: %s\n", r.Cwd)
+	fmt.Fprintf(&b, "Tool: %s\n", visible(r.Tool, ""))
+	fmt.Fprintf(&b, "Working directory: %s\n", visible(r.Cwd, ""))
 	if r.Reason != "" {
-		fmt.Fprintf(&b, "Reason: %s\n", r.Reason)
+		fmt.Fprintf(&b, "Reason: %s\n", visible(r.Reason, ""))
 	}
 	if cmd, ok := shellCommand(r.Input); ok {
-		fmt.Fprintf(&b, "Command:\n%s\n", cmd)
+		fmt.Fprintf(&b, "Command:\n%s\n", visible(cmd, "\n\t"))
 	}
 	fmt.Fprintf(&b, "Input:\n%s\n", indentJSON(r.Input))
 	fmt.Fprintf(&b, "Answer: `slop-bot allow %d`, or `slop-bot deny %d [reason]`.", askID, askID)
@@ -115,6 +116,25 @@ func shellCommand(input json.RawMessage) (string, bool) {
 		return "", false
 	}
 	return *in.Command, true
+}
+
+// visible is s with what a terminal would act on rather than show
+// (control characters, and format characters such as the bidi overrides)
+// written as escapes, so a call can't disguise itself in the ask the user
+// approves: a carriage return or an escape sequence that overwrites the
+// line, text that reads in another order. keep are the controls left as
+// they are, a command's newlines and tabs. The JSON input below it escapes
+// them anyway.
+func visible(s, keep string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if (unicode.IsControl(r) || unicode.Is(unicode.Cf, r)) && !strings.ContainsRune(keep, r) {
+			fmt.Fprintf(&b, "\\u{%04x}", r)
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
 }
 
 func indentJSON(input json.RawMessage) string {
