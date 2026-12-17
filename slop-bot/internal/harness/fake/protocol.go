@@ -8,7 +8,10 @@ package fake
 
 // Wire messages from slop-bot to the fake, on its stdin.
 type inMsg struct {
-	Op string `json:"op"` // hello | user | interrupt
+	Op string `json:"op"` // hello | user | interrupt | permission
+	// ID and Allow of a permission answer; its Text is the reason.
+	ID    string `json:"id,omitempty"`
+	Allow bool   `json:"allow,omitempty"`
 	// Text of a user message.
 	Text string `json:"text,omitempty"`
 	// From is who sent a user message.
@@ -17,7 +20,9 @@ type inMsg struct {
 
 // Wire messages from the fake to slop-bot, on its stdout.
 type outMsg struct {
-	Ev      string `json:"ev"` // hello | turn_start | turn_end | tool_start | tool_end | text | usage | limit | warning
+	// hello | turn_start | turn_end | tool_start | tool_end | text | usage | limit | warning |
+	// permission (ID, Tool, Text: the input) | permission_cancel (ID)
+	Ev      string `json:"ev"`
 	ID      string `json:"id,omitempty"`
 	Outcome string `json:"outcome,omitempty"`
 	Tool    string `json:"tool,omitempty"`
@@ -50,6 +55,9 @@ type Command struct {
 	Argv []string `json:"argv,omitempty"`
 	// Code for exit.
 	Code int `json:"code,omitempty"`
+	// Request is the id of permission's request (its Tool and its input,
+	// as JSON, in Text) and permission_cancel's.
+	Request string `json:"request,omitempty"`
 	// On for ignore_interrupts, ignore_eof and quiet_cancel.
 	On bool `json:"on,omitempty"`
 	// Count for drop_submits.
@@ -75,6 +83,11 @@ const (
 	// CmdWarning (rpc mode) has the driver report a Warning with Text, as
 	// rpcdriver does of a harness that may have changed under it.
 	CmdWarning = "warning"
+	// CmdPermission (rpc mode) asks permission, mid-turn, for a tool call;
+	// the answer comes back as a RepPermission. CmdPermissionCancel
+	// withdraws the request.
+	CmdPermission       = "permission"
+	CmdPermissionCancel = "permission_cancel"
 	// CmdStep (TUI mode) runs the step hook, before a model call: where a
 	// TUI harness takes injected messages mid-turn (agy's PreInvocation).
 	CmdStep = "step"
@@ -125,6 +138,8 @@ type Report struct {
 	Ack string `json:"ack,omitempty"`
 	// Err is set when a command or hook failed.
 	Err string `json:"err,omitempty"`
+	// Allow is a permission answer's (RepPermission, ID its request's).
+	Allow bool `json:"allow,omitempty"`
 }
 
 // Reports.
@@ -135,6 +150,9 @@ const (
 	RepStdinClosed = "stdin_closed"
 	RepRan         = "ran"
 	RepAck         = "ack"
+	// RepPermission is a permission answer: its ID, Allow, and the
+	// reason in Text.
+	RepPermission = "permission"
 	// TUI mode: what the terminal delivered, each hook's reply, and a quit.
 	RepPaste = "paste"
 	RepKey   = "key"

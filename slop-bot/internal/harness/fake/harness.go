@@ -65,7 +65,7 @@ func (h *Harness) Start(ctx context.Context, ws *harness.Workspace, resume *harn
 		start = launchInProcess
 	}
 	return rpcdriver.Start(ctx, &rpcdriver.Options{
-		Harness: Name, Driver: Driver, Codec: codec{}, Spec: spec, Launch: start,
+		Harness: Name, Driver: Driver, Codec: &codec{}, Spec: spec, Launch: start,
 		Logger: h.Logger, Clock: h.Clock,
 		// The hand-over: the same fake in its TUI mode, on the same
 		// conversation, as `claude --resume <id>` is Claude Code's.

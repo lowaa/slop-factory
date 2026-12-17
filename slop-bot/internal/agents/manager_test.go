@@ -222,6 +222,14 @@ func (c *hookedConversation) Send(ctx context.Context, msg *harness.Message) err
 	return c.Conversation.Send(ctx, msg)
 }
 
+func (c *hookedConversation) AnswerPermission(ctx context.Context, a *harness.PermissionAnswer) error {
+	p, ok := c.Conversation.(harness.Permitter)
+	if !ok {
+		return harness.ErrNoRequest
+	}
+	return p.AnswerPermission(ctx, a)
+}
+
 func (c *hookedConversation) Undelivered() []*harness.Message {
 	c.mu.Lock()
 	defer c.mu.Unlock()

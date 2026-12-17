@@ -534,10 +534,20 @@ func (m *Manager) dropLostPermissions(ctx context.Context, rec *state.Agent) {
 		m.opts.Logger.Warn("agents: closing a restored agent's permission asks", "agent", rec.ID, "err", err)
 		return
 	}
-	if n > 0 && rec.State == state.StateWaitingUser {
-		rec.State = state.StateWorking
+	if n == 0 || rec.State != state.StateWaitingUser {
+		return
 	}
+	// Recorded, as the resume reads the record afresh.
+	if _, err := m.opts.State.Agents.SetState(ctx, &state.Transition{Agent: rec.ID, To: state.StateWorking, Reason: lostPermissionReason}); err != nil {
+		m.opts.Logger.Warn("agents: recording a restored agent as mid-turn", "agent", rec.ID, "err", err)
+		return
+	}
+	rec.State = state.StateWorking
 }
+
+// lostPermissionReason is the recorded reason an agent waiting on a
+// permission ask is mid-turn again after a restart.
+const lostPermissionReason = "its permission request went with the session at a restart"
 
 // resumeRecorded restores a's machine and resumes it, on a start of its
 // own: a dead one is recovered, any other resumed with the note that a

@@ -247,6 +247,8 @@ func (f *proc) handle(m *inMsg, autonomous bool) {
 			f.write(outMsg{Ev: "text", Text: "echo: " + m.Text})
 			f.write(outMsg{Ev: "turn_end", Outcome: "completed"})
 		}
+	case "permission":
+		f.rep.report(Report{Rep: RepPermission, ID: m.ID, Allow: m.Allow, Text: m.Text})
 	case "interrupt":
 		f.rep.report(Report{Rep: RepInterrupt})
 		if f.inTurn && !f.ignoreInterrupts {
@@ -295,6 +297,10 @@ func (f *proc) command(c *Command) (int, bool) {
 		f.write(outMsg{Ev: "limit", Used: c.Used, ResetsAt: c.ResetsAt, Window: c.Window})
 	case CmdWarning:
 		f.write(outMsg{Ev: "warning", Text: c.Text})
+	case CmdPermission:
+		f.write(outMsg{Ev: "permission", ID: c.Request, Tool: c.Tool, Text: c.Text})
+	case CmdPermissionCancel:
+		f.write(outMsg{Ev: "permission_cancel", ID: c.Request})
 	case CmdRun:
 		f.rep.run(c.Argv)
 		return 0, false
