@@ -246,7 +246,7 @@ Ticket statuses: `preparing`, `discussion`, `open`, `in_progress`,
 | `tui` | A live, read-only table of every agent, the rows `status` prints: ticket, agent, title, ticket status, agent state with the time in it and its nudges, last activity and tool, harness, model and effort, pool, open blockers and note. The header shows pool use, autonomy and its budget, and each harness's plan limits. It updates shortly after a change (events within a quarter second share one refresh), not on the agents' own conversation events, so the time in a state can read stale between changes. `←`/`→` or PgUp/PgDn change page, `q` or ctrl+c quits. |
 | `events` | Print the daemon's event log as JSON lines, whatever `-o` says. An agent sees other agents' events redacted. |
 | `asks` | List agents' open questions, oldest first. A [permission ask](concepts.md#permission-asks) shows its id, the tool and its whole input, and where it would run. |
-| `allow <ask>` | Allow the tool call a permission ask is for: it runs, and the agent's turn goes on. Refused (exit code of a conflict) for a question, or an ask that has closed. |
+| `allow <ask>` | Allow the tool call a permission ask is for: it runs, and the agent's turn goes on. Refused (exit 1) for a question, or an ask that has closed; exit 66 for an ask that doesn't exist. |
 | `deny <ask> [reason]` | Deny it: the agent reads the reason as the tool's result, and can try another way. Refused as `allow` is. |
 | `discussions` | The review stream: tickets waiting on a risky decision. |
 | `discussions resolve <ticket> <resolution>` | Resolve a discussion. The ticket goes back to `open`, and the agent is told your decision. |

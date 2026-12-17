@@ -224,9 +224,21 @@ func (r *upgradeRun) busyAgents(ctx context.Context) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	asks, err := control.Call(ctx, c, api.AsksRoute, nil)
+	if err != nil {
+		return nil, err
+	}
+	// waiting_user mid-turn: a restart would cut the turn short and drop
+	// the request.
+	asking := map[string]bool{}
+	for _, q := range *asks {
+		if q.Permission != nil {
+			asking[q.Agent] = true
+		}
+	}
 	var busy []string
 	for _, ag := range st.Agents {
-		if busyStates[ag.State] && ag.ParkedAt == nil {
+		if (busyStates[ag.State] || asking[ag.ID]) && ag.ParkedAt == nil {
 			busy = append(busy, fmt.Sprintf("agent %s (ticket %s, %s)", ag.ID, ag.Ticket, ag.State))
 		}
 	}
