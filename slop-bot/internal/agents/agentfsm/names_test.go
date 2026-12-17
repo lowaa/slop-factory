@@ -105,6 +105,8 @@ func TestEveryEventReportsItsOwnKind(t *testing.T) {
 		{Warning{}, KindWarning},
 		{HarnessExited{}, KindHarnessExited},
 		{EventsClosed{}, KindEventsClosed},
+		{PermissionAsked{}, KindPermissionAsked},
+		{PermissionClosed{}, KindPermissionClosed},
 		{StallDue{}, KindStallDue},
 		{RedeliverDue{}, KindRedeliverDue},
 		{Tell{}, KindTell},

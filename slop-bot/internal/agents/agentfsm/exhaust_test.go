@@ -43,6 +43,7 @@ func genEvents(c *agentCtx) []Event {
 	cv, stale := Conv{When: w, Gen: genOf(c, GenConv)}, Conv{When: w, Gen: genOf(c, GenConv) - 1}
 	out := []Event{
 		TurnStarted{Conv: stale}, Progress{Conv: stale}, TurnEnded{Conv: stale}, HarnessExited{Conv: stale},
+		PermissionAsked{stale}, PermissionClosed{Conv: stale},
 		Delivered{Conv: stale, Turn: true}, DeliveryWaiting{stale},
 		Resumed{When: w, Gen: stale.Gen}, ResumeFailed{When: w, Gen: stale.Gen},
 		SettleFacts{When: w, Gen: genOf(c, GenSettle) - 1},
@@ -55,6 +56,8 @@ func genEvents(c *agentCtx) []Event {
 			TurnEnded{Conv: cv, Outcome: harness.TurnCompleted}, TurnEnded{Conv: cv, Outcome: harness.TurnFailed},
 			HarnessExited{Conv: cv}, HarnessExited{Conv: cv, Code: 1, Err: "boom"}, EventsClosed{cv},
 			LimitReport{cv}, UsageReport{cv}, Warning{cv},
+			PermissionAsked{cv}, PermissionClosed{Conv: cv}, PermissionClosed{Conv: cv, Refining: true},
+			PermissionClosed{Conv: cv, Pending: 1},
 			Delivered{Conv: cv, Turn: true}, Delivered{Conv: cv}, DeliveryWaiting{cv},
 			DeliveryUnsubmitted{Conv: cv, Err: "never submitted"}, DeliveryFailed{Conv: cv}, DeliveryFailed{Conv: cv, Empty: true},
 		)

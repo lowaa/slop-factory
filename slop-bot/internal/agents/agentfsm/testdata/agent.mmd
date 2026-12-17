@@ -9,6 +9,7 @@ stateDiagram-v2
                     [*] --> Working
                     Refining
                     Working
+                    AwaitingPermission
                 }
                 state BusyChoice <<choice>>
                 state Between {
@@ -61,6 +62,8 @@ stateDiagram-v2
     Live --> BusyChoice : turn started: TurnStarted [current conversation]
     Stalled --> BusyChoice : active again: Progress [current conversation]
     Live --> Stalled : no activity: StallDue [stallable] / tell the user it's quiet
+    Live --> AwaitingPermission : asked the user for permission: PermissionAsked [permission asked in the agent's turn]
+    AwaitingPermission --> BusyChoice : permission request closed: PermissionClosed [no request pending]
     Live --> Live : declared done: Settle (internal) [done] / finish
     Live --> Live : messages pending: Settle (internal) [pending] / deliver
     Live --> WaitingUser : asked the user: Settle [open asks] / consume the declaration

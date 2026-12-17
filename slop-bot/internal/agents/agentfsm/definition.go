@@ -50,6 +50,7 @@ func states() []stateSpec {
 		{ID: Busy, Parent: Live, Type: fsm.Composite, Initial: Working},
 		activityLeaf(Refining, Busy),
 		activityLeaf(Working, Busy),
+		activityLeaf(AwaitingPermission, Busy),
 		{ID: BusyChoice, Parent: Live, Type: fsm.Choice, Branches: []branch{
 			{When: ticketRefining, To: Refining},
 			{To: Working},
@@ -97,7 +98,7 @@ const (
 func transitions() []transition {
 	var all []transition
 	for _, family := range [][]transition{
-		activityTurns(), activitySettle(), activityExits(), activityAttach(), activityHandBack(),
+		activityTurns(), activityPermissions(), activitySettle(), activityExits(), activityAttach(), activityHandBack(),
 		activityResume(), activityRestored(), activityDelivery(), activityTicket(), activityEnd(), activityIgnores(),
 		lifecycleAttach(), lifecycleMoves(), lifecycleIgnores(),
 		turnMoves(), turnTells(), settlingIgnores(),
@@ -130,6 +131,21 @@ func activityTurns() []transition {
 		{From: Stalled, On: KindProgress, Else: true, Type: fsm.Ignore},
 		{Name: "no activity", From: Live, On: KindStallDue, When: stallable, To: Stalled, Do: acts(stallTell)},
 		{From: Live, On: KindStallDue, Else: true, Type: fsm.Ignore},
+	}
+}
+
+// activityPermissions is the harness asking, mid-turn, whether a tool call
+// may run: the agent waits on the user, its turn held up, until the
+// request closes. A turn's end, an exit or an attach leaves it as any busy
+// state, by Live's transitions; the driver closes every request before a
+// turn's end or the exit.
+func activityPermissions() []transition {
+	return []transition{
+		{From: AwaitingPermission, On: KindPermissionAsked, Type: fsm.Ignore},
+		{Name: "asked the user for permission", From: Live, On: KindPermissionAsked, When: permissionInTurn, To: AwaitingPermission},
+		{From: Live, On: KindPermissionAsked, Else: true, Type: fsm.Ignore},
+		{Name: "permission request closed", From: AwaitingPermission, On: KindPermissionClosed, When: nonePending, To: BusyChoice},
+		{From: AwaitingPermission, On: KindPermissionClosed, Else: true, Type: fsm.Ignore},
 	}
 }
 
@@ -314,7 +330,7 @@ func activityEnd() []transition {
 func activityIgnores() []transition {
 	return ignore(Activity,
 		KindReady, KindTurnStarted, KindProgress, KindTurnEnded, KindLimitReport, KindUsageReport, KindWarning,
-		KindHarnessExited, KindEventsClosed, KindStallDue, KindRedeliverDue, KindDeclare, KindBlockersChanged, KindBlockersTold,
+		KindHarnessExited, KindEventsClosed, KindPermissionAsked, KindPermissionClosed, KindStallDue, KindRedeliverDue, KindDeclare, KindBlockersChanged, KindBlockersTold,
 		KindReposAdded, KindWorktreesSynced, KindDeliveryWaiting, KindDeliveryHeld, KindDeliveryUnsubmitted,
 		KindDeliveryFailed, KindHandOverReady, KindHandOverFailed, KindResume, KindResumed, KindGiveUp, KindFinished, KindFinishFailed,
 		KindSettle, KindEnd, KindEndWorkDone, KindRestored,
@@ -443,6 +459,8 @@ func turnTells() []transition {
 		ignore(Turn, KindSettleFacts)[0],
 		ignore(Turn, KindSlotServed)[0],
 		ignore(Turn, KindRestored)[0],
+		ignore(Turn, KindPermissionAsked)[0],
+		ignore(Turn, KindPermissionClosed)[0],
 	}
 }
 
@@ -453,7 +471,7 @@ func turnTells() []transition {
 func settlingIgnores() []transition {
 	return append(ignore(Settling,
 		KindReady, KindProgress, KindTurnEnded, KindLimitReport, KindUsageReport, KindWarning, KindEventsClosed,
-		KindStallDue, KindRedeliverDue, KindDeclare, KindAttach, KindAttachAbandoned, KindHandBack,
+		KindPermissionAsked, KindPermissionClosed, KindStallDue, KindRedeliverDue, KindDeclare, KindAttach, KindAttachAbandoned, KindHandBack,
 		KindBlockersChanged, KindBlockersTold, KindReposAdded, KindWake, KindSlotServed, KindParkChosen, KindDrainBegun, KindEnd,
 		KindDelivered, KindDeliveryWaiting, KindDeliveryHeld, KindDeliveryUnsubmitted, KindDeliveryFailed, KindParkRefused,
 		KindHandOverReady, KindHandOverFailed, KindWorktreesSynced, KindResume, KindResumed, KindResumeFailed,
