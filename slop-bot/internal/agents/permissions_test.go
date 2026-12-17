@@ -289,3 +289,21 @@ func TestAnAnswerToAnAgentWithoutASessionIsRefused(t *testing.T) {
 	require.ErrorIs(t, err, agents.ErrNotPending)
 	assert.Equal(t, "the session ended before anyone answered", f.closedAsk(ask.ID).ClosedNote)
 }
+
+// A request that can't be put to the user is denied, never left pending to
+// hold the turn.
+func TestARequestThatCantBeRecordedIsDenied(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "")
+	s, a := f.working("t")
+	f.failOn("BEFORE INSERT ON asks")
+	f.do(s, fake.Command{Cmd: fake.CmdPermission, Request: "req-1", Tool: "Bash", Text: `{"command":"ls"}`})
+
+	r, err := s.Expect(f.ctx(), fake.RepPermission)
+	require.NoError(t, err)
+	assert.Equal(t, "req-1", r.ID)
+	assert.False(t, r.Allow)
+	assert.Contains(t, r.Text, "couldn't")
+	f.dropFailure()
+	assert.Zero(t, f.openAsks(a.ID))
+}
