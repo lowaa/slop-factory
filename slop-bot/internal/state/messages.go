@@ -106,6 +106,8 @@ type NewAsk struct {
 	Question       string
 	Options        []string
 	Recommendation string
+	// Permission makes it a permission ask (permissions.go).
+	Permission *Permission
 }
 
 // Ask is a question, with whether it is still open.
@@ -118,6 +120,10 @@ type Ask struct {
 	// AnswerID is the answering message, or 0: for an ask closed because
 	// its agent ended, and once pruning removes the answer.
 	AnswerID int64
+	// Permission is set on a permission ask.
+	Permission *Permission
+	// ClosedNote says how a permission ask closed.
+	ClosedNote string
 }
 
 // LogQuery filters Messages.Log.
@@ -162,27 +168,34 @@ type messageRow struct {
 type askRow struct {
 	bun.BaseModel `bun:"table:asks"`
 
-	MessageID       int64  `bun:"message_id,pk"`
-	Options         string `bun:"options"`
-	Recommendation  string `bun:"recommendation"`
-	ClosedAt        *int64 `bun:"closed_at"`
-	AnswerMessageID *int64 `bun:"answer_message_id"`
+	MessageID       int64   `bun:"message_id,pk"`
+	Options         string  `bun:"options"`
+	Recommendation  string  `bun:"recommendation"`
+	ClosedAt        *int64  `bun:"closed_at"`
+	AnswerMessageID *int64  `bun:"answer_message_id"`
+	Permission      *string `bun:"permission"`
 }
 
 type askJoinRow struct {
 	messageCols
-	Options         string `bun:"options"`
-	Recommendation  string `bun:"recommendation"`
-	ClosedAt        *int64 `bun:"closed_at"`
-	AnswerMessageID *int64 `bun:"answer_message_id"`
+	Options         string  `bun:"options"`
+	Recommendation  string  `bun:"recommendation"`
+	ClosedAt        *int64  `bun:"closed_at"`
+	AnswerMessageID *int64  `bun:"answer_message_id"`
+	Permission      *string `bun:"permission"`
+	ClosedNote      string  `bun:"closed_note"`
 }
 
 // askSelect is an ask's message joined to its extras, open ones only:
 // every list of asks starts from it.
 func askSelect(q sqlitex.Q) *bun.SelectQuery {
+	return anyAskSelect(q).Where("a.closed_at IS NULL")
+}
+
+// anyAskSelect is askSelect's join, closed asks too.
+func anyAskSelect(q sqlitex.Q) *bun.SelectQuery {
 	return q.NewSelect().TableExpr("messages AS m").Join("JOIN asks AS a ON a.message_id = m.id").
-		ColumnExpr("m.*").ColumnExpr("a.options, a.recommendation, a.closed_at, a.answer_message_id").
-		Where("a.closed_at IS NULL")
+		ColumnExpr("m.*").ColumnExpr("a.options, a.recommendation, a.closed_at, a.answer_message_id, a.permission, a.closed_note")
 }
 
 // scanAsks runs an askSelect and converts what it finds.
@@ -208,6 +221,13 @@ func (r *askJoinRow) ask() (*Ask, error) {
 	}
 	if err := json.Unmarshal([]byte(r.Options), &a.Options); err != nil {
 		return nil, fmt.Errorf("state: options of ask %d: %w", r.ID, err)
+	}
+	a.ClosedNote = r.ClosedNote
+	if r.Permission != nil {
+		a.Permission = &Permission{}
+		if err := json.Unmarshal([]byte(*r.Permission), a.Permission); err != nil {
+			return nil, fmt.Errorf("state: permission of ask %d: %w", r.ID, err)
+		}
 	}
 	return a, nil
 }
@@ -244,6 +264,10 @@ func (m *Messages) Ask(ctx context.Context, n *NewAsk) (*Ask, error) {
 	if err != nil {
 		return nil, fmt.Errorf("state: encoding ask options: %w", err)
 	}
+	perm, err := encodePermission(n.Permission)
+	if err != nil {
+		return nil, err
+	}
 	var ask *Ask
 	err = m.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
 		if err := requireLive(ctx, tx, n.From); err != nil {
@@ -253,17 +277,18 @@ func (m *Messages) Ask(ctx context.Context, n *NewAsk) (*Ask, error) {
 		if err != nil {
 			return err
 		}
-		if _, err := tx.NewInsert().Model(&askRow{MessageID: msg.ID, Options: string(opts), Recommendation: n.Recommendation}).Exec(ctx); err != nil {
+		if _, err := tx.NewInsert().Model(&askRow{MessageID: msg.ID, Options: string(opts), Recommendation: n.Recommendation, Permission: perm}).Exec(ctx); err != nil {
 			return fmt.Errorf("state: recording ask: %w", err)
 		}
-		ask = &Ask{Message: *msg, Options: options, Recommendation: n.Recommendation}
+		ask = &Ask{Message: *msg, Options: options, Recommendation: n.Recommendation, Permission: n.Permission}
 		return nil
 	})
 	return ask, err
 }
 
-// Answer queues the user's reply to n.To, an agent, and closes every ask it
-// has open as answered by it, in one transaction. It returns how many asks
+// Answer queues the user's reply to n.To, an agent, and closes every
+// question it has open as answered by it, in one transaction: not its
+// permission asks, which only an allow or a deny closes. It returns how many asks
 // it answered. Asks go to the user, so only the user answers them. Whether
 // a message is an answer (the user telling an agent that is waiting on them)
 // is the caller's call; this keeps the record straight.
@@ -281,7 +306,7 @@ func (m *Messages) Answer(ctx context.Context, n *NewMessage) (*Message, int64, 
 		if err != nil {
 			return err
 		}
-		answered, err = closeAsksOf(ctx, tx, n.To, ms.Encode(msg.CreatedAt), &msg.ID)
+		answered, err = closeAsksOf(ctx, tx, n.To, ms.Encode(msg.CreatedAt), &msg.ID, questions)
 		return err
 	})
 	if err != nil {
@@ -559,14 +584,26 @@ func (m *Messages) list(ctx context.Context, where func(*bun.SelectQuery) *bun.S
 	return sqlitex.MapRows(rows, func(r *messageRow) Message { return r.message() }), nil
 }
 
-// closeAsksOf closes every open ask from, at at, answered by answerID or,
-// when nil, by nobody: its agent ended, so nobody is left to read an answer.
-func closeAsksOf(ctx context.Context, q sqlitex.Q, from Party, at int64, answerID *int64) (int64, error) {
-	res, err := q.NewUpdate().Table("asks").
+// Which of an agent's asks closeAsksOf closes.
+type askScope int
+
+const (
+	questions askScope = iota + 1
+	allAsks
+)
+
+// closeAsksOf closes every open ask from in scope, at at, answered by
+// answerID or, when nil, by nobody: its agent ended, so nobody is left to
+// read an answer.
+func closeAsksOf(ctx context.Context, q sqlitex.Q, from Party, at int64, answerID *int64, scope askScope) (int64, error) {
+	upd := q.NewUpdate().Table("asks").
 		Set("closed_at = ?", at).Set("answer_message_id = ?", answerID).
 		Where("closed_at IS NULL").
-		Where("message_id IN (SELECT id FROM messages WHERE sender = ? AND kind = ?)", string(from), string(KindAsk)).
-		Exec(ctx)
+		Where("message_id IN (SELECT id FROM messages WHERE sender = ? AND kind = ?)", string(from), string(KindAsk))
+	if scope == questions {
+		upd = upd.Where("permission IS NULL")
+	}
+	res, err := upd.Exec(ctx)
 	if err != nil {
 		return 0, fmt.Errorf("state: closing asks of %s: %w", from, err)
 	}

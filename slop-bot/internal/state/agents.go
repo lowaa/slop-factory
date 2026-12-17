@@ -526,7 +526,7 @@ func (a *Agents) move(ctx context.Context, tx *sqlitex.Tx, t *Transition, from A
 		return fmt.Errorf("state: setting agent %s to %s: %w", t.Agent, t.To, err)
 	}
 	if t.To.Ends() {
-		if _, err := closeAsksOf(ctx, tx, AgentParty(t.Agent), at, nil); err != nil {
+		if _, err := closeAsksOf(ctx, tx, AgentParty(t.Agent), at, nil, allAsks); err != nil {
 			return err
 		}
 	}
