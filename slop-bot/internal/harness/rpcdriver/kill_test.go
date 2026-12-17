@@ -29,10 +29,15 @@ func (readyCodec) Decode([]byte, *Wire) ([]harness.Event, error)             { r
 
 func startScript(t *testing.T, script string, fake *clock.Fake) *Conversation {
 	t.Helper()
+	return startScriptWith(t, script, fake, readyCodec{})
+}
+
+func startScriptWith(t *testing.T, script string, fake *clock.Fake, codec Codec) *Conversation {
+	t.Helper()
 	sh, err := exec.LookPath("sh")
 	require.NoError(t, err)
 	c, err := Start(context.Background(), &Options{
-		Harness: "test", Driver: "test", Codec: readyCodec{},
+		Harness: "test", Driver: "test", Codec: codec,
 		Spec:   &harness.LaunchSpec{Path: sh, Args: []string{"-c", script}, Env: []string{"PATH=" + os.Getenv("PATH")}, Dir: t.TempDir()},
 		Logger: slog.New(slog.DiscardHandler), Clock: fake, KillGrace: time.Minute,
 	})

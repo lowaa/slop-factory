@@ -30,6 +30,8 @@ var (
 	// errNotTheTUI is a pid reported as an attach's TUI that isn't the
 	// reporting CLI's child: the daemon would signal it at a hang-up.
 	errNotTheTUI = errors.New("daemon: that pid isn't the attaching CLI's child")
+	// errBadAskID is an ask id that isn't one.
+	errBadAskID = errors.New("daemon: not an ask id")
 )
 
 // ErrorCodes is every refusal the API answers with, for the daemon to code
@@ -64,6 +66,9 @@ var ErrorCodes = sync.OnceValue(func() *control.Errors {
 		control.ErrorCode{Err: agents.ErrTicketEnded, Code: "ticket_ended", Status: http.StatusConflict},
 		control.ErrorCode{Err: agents.ErrNotInDiscussion, Code: "not_in_discussion", Status: http.StatusConflict},
 		control.ErrorCode{Err: agents.ErrCantFinish, Code: "cant_finish", Status: http.StatusConflict},
+		control.ErrorCode{Err: agents.ErrNotPending, Code: "not_pending", Status: http.StatusConflict},
+		control.ErrorCode{Err: state.ErrNoAsk, Code: "no_ask", Status: http.StatusNotFound},
+		control.ErrorCode{Err: errBadAskID, Code: "bad_ask_id", Status: http.StatusBadRequest},
 		control.ErrorCode{Err: reviews.ErrMismatch, Code: "review_mismatch", Status: http.StatusConflict},
 
 		// Attach.

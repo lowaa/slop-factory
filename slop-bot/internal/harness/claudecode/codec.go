@@ -26,6 +26,7 @@ type codec struct {
 	// (the default: agentproc keeps API keys out) it is an estimate.
 	metered bool
 	request atomic.Int64
+	permissions
 }
 
 // handshakeID is the initialize request Open waits on.
@@ -154,6 +155,9 @@ type record struct {
 		CacheReadInputTokens     int64 `json:"cache_read_input_tokens"`
 		CacheCreationInputTokens int64 `json:"cache_creation_input_tokens"`
 	} `json:"usage"`
+	// control_request and control_cancel_request
+	RequestID string          `json:"request_id"`
+	Request   json.RawMessage `json:"request"`
 	// control_response
 	Response struct {
 		Subtype   string `json:"subtype"`
@@ -177,13 +181,7 @@ func (c *codec) Decode(line []byte, w *rpcdriver.Wire) ([]harness.Event, error) 
 	if err := rpcdriver.DecodeKnown(line, w, &r, func() string { return r.Type }, knownRecords); err != nil {
 		return nil, err
 	}
-	var evs []harness.Event
-	// Every record of a turn means the turn is running: system/init opens
-	// each turn, but a resumed session's first record may be another kind.
-	if !c.inTurn && r.Type != "control_response" && r.Type != "result" {
-		c.inTurn = true
-		evs = append(evs, harness.Event{Kind: harness.TurnStarted})
-	}
+	evs := c.turnOpenedBy(&r)
 	switch r.Type {
 	case "system":
 		if r.Subtype == "init" {
@@ -201,10 +199,39 @@ func (c *codec) Decode(line []byte, w *rpcdriver.Wire) ([]harness.Event, error) 
 		for _, l := range limitsFrom(&r) {
 			evs = append(evs, harness.Event{Kind: harness.LimitReport, Limit: l})
 		}
+	case "control_request":
+		evs = append(evs, c.controlRequest(&r, w)...)
+	case recordCancel:
+		evs = append(evs, c.cancelled(r.RequestID)...)
 	case "result":
+		// A request can't outlive its turn: one still pending is denied
+		// first, so it closes before the turn ends.
+		evs = append(evs, c.DenyAll(w, turnEndedUnanswered)...)
 		evs = append(evs, c.resultEvents(&r)...)
 	}
 	return evs, nil
+}
+
+// turnOpenedBy is the TurnStarted r opens, if any. Every record of a turn
+// means the turn is running: system/init opens each turn, but a resumed
+// session's first record may be another kind. A withdrawal can trail its
+// turn's result.
+func (c *codec) turnOpenedBy(r *record) []harness.Event {
+	if c.inTurn || r.Type == "control_response" || r.Type == "result" || r.Type == recordCancel {
+		return nil
+	}
+	c.inTurn = true
+	return []harness.Event{{Kind: harness.TurnStarted}}
+}
+
+// controlRequest is a request Claude Code makes of slop-bot: only
+// can_use_tool is asked of it (the flags ask for nothing else).
+func (c *codec) controlRequest(r *record, w *rpcdriver.Wire) []harness.Event {
+	var req canUseTool
+	if json.Unmarshal(r.Request, &req) != nil || req.Subtype != subtypeCanUseTool {
+		return nil
+	}
+	return c.asked(r.RequestID, &req, w)
 }
 
 // Oversized implements rpcdriver.Oversizer: a record too long to read

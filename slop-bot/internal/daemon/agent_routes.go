@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
@@ -23,6 +24,7 @@ type agentVerbs interface {
 	Ask(ctx context.Context, p ident.Principal, question string, options []string, recommend string) (*state.Ask, error)
 	Discuss(ctx context.Context, p ident.Principal, decision string, options []string, recommend string) error
 	ResolveDiscussion(ctx context.Context, p ident.Principal, ticket ident.TicketID, resolution string) error
+	AnswerPermission(ctx context.Context, p ident.Principal, askID int64, allow bool, reason string) error
 	ReadyToMerge(ctx context.Context, p ident.Principal, pr string) error
 	Done(ctx context.Context, p ident.Principal, summary string) error
 	SetNote(ctx context.Context, p ident.Principal, note string) error
@@ -73,6 +75,7 @@ func (ar *agentRoutes) register(s *control.Server) {
 	control.Handle(s, api.InboxLogRoute, ar.inboxLog)
 	control.Handle(s, api.AskRoute, ar.ask)
 	control.Handle(s, api.AsksRoute, ar.openAsks)
+	control.Handle(s, api.PermitRoute, ar.permit)
 	control.Handle(s, api.DiscussRoute, ar.discuss)
 	control.Handle(s, api.DiscussionsRoute, ar.discussions)
 	control.Handle(s, api.ResolveRoute, ar.resolve)
@@ -207,6 +210,14 @@ func (ar *agentRoutes) discussions(r *control.Request, _ *api.None) (*[]api.Disc
 		out = append(out, api.Discussion{Ticket: *ar.views.ticket(t), Decision: agents.DiscussionDecision(t.Comments)})
 	}
 	return &out, nil
+}
+
+func (ar *agentRoutes) permit(r *control.Request, in *api.Permit) (*api.OK, error) {
+	id, err := strconv.ParseInt(r.PathValue("ask"), 10, 64)
+	if err != nil || id <= 0 {
+		return nil, fmt.Errorf("%w: %q isn't an ask id", errBadAskID, r.PathValue("ask"))
+	}
+	return ok, ar.agents.AnswerPermission(r.Context(), r.By, id, in.Allow, in.Reason)
 }
 
 func (ar *agentRoutes) resolve(r *control.Request, in *api.Resolve) (*api.OK, error) {

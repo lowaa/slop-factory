@@ -44,7 +44,7 @@ Agent states:
 | `refining` | in a turn, ticket `preparing` or in `discussion` |
 | `working` | in a turn, ticket `open` or `in_progress` |
 | `idle` | between turns: nudged, or interrupted by a person |
-| `waiting_user` | has an open `ask` |
+| `waiting_user` | has an open `ask`, or, mid-turn, its harness is waiting on a [permission ask](#permission-asks) |
 | `discussion` | raised a `discuss` |
 | `waiting_merge` | said `ready-to-merge` |
 | `stalled` | needs a person: too many nudges, a failed turn, or silence mid-turn |
@@ -55,7 +55,9 @@ Agent states:
 
 What an agent is waiting on is read from where it is recorded, not only
 from this turn's declaration: open asks mean `waiting_user`, a ticket in
-`discussion` means `discussion`.
+`discussion` means `discussion`. A permission ask is the exception: it
+comes mid-turn, and the agent is `waiting_user` from the request until it
+closes, then back to `refining` or `working` as the turn goes on.
 
 If the harness process dies, the agent becomes `exited` or `crashed` and
 the user is told. slop-bot then resumes it by its conversation id, up to 3
@@ -109,12 +111,13 @@ It has three parallel regions:
 
 | Region | What it is | Leaves |
 | --- | --- | --- |
-| **Activity** | what the agent is doing or waiting on. The only persisted one: its leaf is the state in the table above. | `Starting`; `Refining`, `Working`; `Idle`, `WaitingUser`, `Discussion`, `WaitingMerge`, `Stalled`; `Attached`; `Exited`, `Crashed`; `Released`, `Done` |
+| **Activity** | what the agent is doing or waiting on. The only persisted one: its leaf is the state in the table above (`AwaitingPermission` is recorded as `waiting_user`, and restored as `WaitingUser`). | `Starting`; `Refining`, `Working`, `AwaitingPermission`; `Idle`, `WaitingUser`, `Discussion`, `WaitingMerge`, `Stalled`; `Attached`; `Exited`, `Crashed`; `Released`, `Done` |
 | **Lifecycle** | an attach, a finish, a park, a drain or an end under way. Memory only. | `LifeLive`, `Attaching`, `Finishing`, `Parking`, `Parked`, `Draining`; `EndUnderWay`, `Over` |
 | **Turn** | the conversation's turn, and the fetch of the facts its end settles on. Memory only. | `NoTurn`, `Turning`, `Settling` |
 
 Activity groups its leaves, so a rule is stated once for the group: `Live`
-(everything running: `Busy` is `Refining` and `Working`, `Between` the five
+(everything running: `Busy` is `Refining`, `Working` and `AwaitingPermission`, a turn held up on a
+[permission ask](#permission-asks), `Between` the five
 waiting states), `Dead` (`Exited`, `Crashed`) and `Ended` (`Released`,
 `Done`). Lifecycle's `Ending` is `EndUnderWay` and `Over`: entering `Ended`
 asks the owner for the end's work (`RunEnd`: the worktrees cleaned up, then
@@ -255,7 +258,44 @@ it when they are done.
 Separately, an agent that is in a turn but emits no event for
 `agents.stall_after` (default 15 minutes) is `stalled`, and the user is told
 how to `watch` it or `tell --interrupt` it. It returns to working when
-events resume. `stall_after: 0s` turns this off.
+events resume. `stall_after: 0s` turns this off. An agent waiting on a
+permission ask is never stalled: its harness waits on you.
+
+## Permission asks
+
+Agents run permissive, but a harness may still ask whether one tool call
+may run: Claude Code does for some commands its own checks want a person
+for (a destructive one, or one its parser can't classify), and slop-bot
+can't change those checks. slop-bot runs Claude Code with
+`--permission-prompt-tool stdio`, so the request comes to the daemon as a
+`can_use_tool` control request. In that order:
+
+1. The [merge guard](merge_guard.md) screens it first. A merge it refuses
+   is denied with the guard's reason, and you are never asked.
+2. Otherwise it becomes a **permission ask** from the agent, which is
+   `waiting_user` while its turn waits. `asks` and your inbox show the
+   exact tool and its whole input (a shell tool's command as it would run,
+   then the input as JSON), the working directory, and the harness's reason
+   where it gives one.
+3. You answer with `slop-bot allow <ask>` or `slop-bot deny <ask> [reason]`.
+   The answer goes to the one request that ask was for, by the harness's
+   request id: a repeated answer, or one to an ask that has closed, is
+   refused and reaches nothing. A deny gives the agent your reason, so it
+   can try another way. A plain `tell` doesn't answer a permission ask (it
+   is steered into the waiting turn as usual), and nothing is ever allowed
+   without you.
+4. A request that closes unanswered closes its ask with a note saying why:
+   the harness withdrew it (an interrupt does), the turn ended, the session
+   stopped (an attach, a daemon stop or an end deny it first, as a graceful
+   stop would otherwise wait on it for ever), or the daemon restarted (the
+   request went with the session: the agent is resumed and told its turn
+   may have been cut short).
+
+A permission ask is reminded of after `agents.ask_reminder_after`, like any
+ask. Codex and agy don't use this path today: Codex's approvals are
+answered by the daemon (a permissive agent's are approved once the merge
+guard has screened them), and agy's hook answers `allow` in a permissive
+workspace.
 
 ## Blockers
 
@@ -324,7 +364,9 @@ after which the user is told.
 Two limits bound how many agents run. Both are counted per daemon.
 
 - `concurrency.max_active` (default 4) counts agents **in a turn**. An
-  agent waiting on an answer, a discussion or a merge holds no slot. An
+  agent waiting on an answer, a discussion or a merge holds no slot. One
+  waiting on a [permission ask](#permission-asks) does: its turn is still
+  running, so until you answer, it holds its slot like any busy agent. An
   agent a person is attached to holds one, and keeps it after the hand-back
   until its next turn, so new work can't take it in between: while a person
   is still in its TUI session, the messages it was handed back with wait

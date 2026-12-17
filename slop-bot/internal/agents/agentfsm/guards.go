@@ -118,8 +118,19 @@ var (
 		return isCurrentConv(c, ev) && !heldBy(c, in) && !in.Is(Draining) && !in.Is(Parking) && !in.Is(Ending)
 	})
 
+	// Not while the user is asked for permission: the harness waits on
+	// them, not the other way round.
 	stallable = when("stallable", func(c *agentCtx, _ Event, in view) bool {
-		return active(c, in) && !in.Is(Stalled) && !in.Is(Attached)
+		return active(c, in) && !in.Is(Stalled) && !in.Is(Attached) && !in.Is(AwaitingPermission)
+	})
+
+	// The agent's own turn, in its current conversation: a person's, in a
+	// session they are attached to, is theirs to answer.
+	permissionInTurn = when("permission asked in the agent's turn", func(c *agentCtx, ev Event, in view) bool {
+		return isCurrentConv(c, ev) && in.Is(Turning) && !in.Is(Attached)
+	})
+	nonePending = guardOn("no request pending", func(c *agentCtx, ev PermissionClosed, _ view) bool {
+		return isCurrentConv(c, ev) && ev.Pending == 0
 	})
 
 	personsTurn = guardOn("person's turn", func(c *agentCtx, ev TurnEnded, in view) bool {

@@ -8,6 +8,7 @@ package harness
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -243,6 +244,14 @@ const (
 	Warning EventKind = "warning"
 	// Exited is the last event when the process is gone (see Events).
 	Exited EventKind = "exited"
+	// PermissionAsked is the harness asking whether a tool call may run,
+	// mid-turn: Permission says what, and the turn waits on the answer
+	// (Permitter). PermissionClosed is one no longer pending: answered,
+	// withdrawn by the harness, or denied by the driver as the turn or the
+	// session ended. Each request is closed exactly once, before the turn's
+	// TurnEnded or the session's Exited.
+	PermissionAsked  EventKind = "permission_asked"
+	PermissionClosed EventKind = "permission_closed"
 )
 
 // TurnOutcome is how a turn ended.
@@ -271,7 +280,46 @@ type Event struct {
 	// ExitCode and Err are set on Exited.
 	ExitCode int
 	Err      error
+	// Permission is set on PermissionAsked (the whole request) and
+	// PermissionClosed (its ID; Text says how it closed). Pending is how
+	// many of the conversation's requests are still open after this event.
+	Permission *PermissionRequest
+	Pending    int
 }
+
+// PermissionRequest is a harness asking whether one tool call may run.
+type PermissionRequest struct {
+	// ID is the harness's own id for the request, which its answer names.
+	ID string
+	// Tool is the harness's name for the tool, and Input its input exactly
+	// as the harness sent it: what a person approves is the whole call.
+	Tool  string
+	Input json.RawMessage
+	// Cwd is where it would run.
+	Cwd string
+	// Reason is why the harness asks, where it says.
+	Reason string
+}
+
+// PermissionAnswer is the answer to one PermissionRequest, by its ID.
+type PermissionAnswer struct {
+	ID    string
+	Allow bool
+	// Reason is what a denied agent is told.
+	Reason string
+}
+
+// Permitter is a conversation whose harness can ask for permission
+// mid-turn (PermissionAsked), and takes the answer.
+type Permitter interface {
+	// AnswerPermission answers the pending request a.ID: ErrNoRequest if
+	// it isn't pending (answered, withdrawn, or never asked), so a late or
+	// repeated answer can't reach another request.
+	AnswerPermission(ctx context.Context, a *PermissionAnswer) error
+}
+
+// ErrNoRequest means the permission request an answer names isn't pending.
+var ErrNoRequest = errors.New("harness: no such permission request is pending")
 
 // Usage is token usage for a turn, or for work a harness does between turns,
 // such as a compaction.

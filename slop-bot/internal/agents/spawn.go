@@ -504,6 +504,7 @@ func (m *Manager) resumeAll(ctx context.Context) error {
 		return err
 	}
 	for _, a := range live {
+		m.dropLostPermissions(ctx, a)
 		if a.Mode == state.ModeAttached {
 			m.adoptAttached(ctx, a)
 			continue
@@ -522,6 +523,31 @@ func (m *Manager) resumeAll(ctx context.Context) error {
 	}
 	return nil
 }
+
+// dropLostPermissions closes the permission asks rec had open when the
+// daemon stopped: their requests went with its session. One left waiting
+// on them was mid-turn, so it is resumed as busy, and told its turn may
+// have been cut short, rather than left waiting on an ask that is gone.
+func (m *Manager) dropLostPermissions(ctx context.Context, rec *state.Agent) {
+	n, err := m.opts.State.Messages.ClosePermissionAsksOf(ctx, rec.ID, restartNote)
+	if err != nil {
+		m.opts.Logger.Warn("agents: closing a restored agent's permission asks", "agent", rec.ID, "err", err)
+		return
+	}
+	if n == 0 || rec.State != state.StateWaitingUser {
+		return
+	}
+	// Recorded, as the resume reads the record afresh.
+	if _, err := m.opts.State.Agents.SetState(ctx, &state.Transition{Agent: rec.ID, To: state.StateWorking, Reason: lostPermissionReason}); err != nil {
+		m.opts.Logger.Warn("agents: recording a restored agent as mid-turn", "agent", rec.ID, "err", err)
+		return
+	}
+	rec.State = state.StateWorking
+}
+
+// lostPermissionReason is the recorded reason an agent waiting on a
+// permission ask is mid-turn again after a restart.
+const lostPermissionReason = "its permission request went with the session at a restart"
 
 // resumeRecorded restores a's machine and resumes it, on a start of its
 // own: a dead one is recovered, any other resumed with the note that a

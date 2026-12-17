@@ -168,9 +168,13 @@ func (s *sweeper) remind(ctx context.Context, ask *state.Ask, now time.Time) {
 	if a, err := s.agents.Get(ctx, agent); err == nil {
 		ticket = a.Ticket
 	}
+	how := fmt.Sprintf("`slop-bot tell %s ...` answers it", agent)
+	if ask.Permission != nil {
+		how = fmt.Sprintf("`slop-bot allow %d` or `slop-bot deny %d [reason]` answers it", ask.ID, ask.ID)
+	}
 	body := fmt.Sprintf("Reminder: agent %s (ticket %s) asked %s ago and is still waiting for an answer:\n%s\n"+
-		"`slop-bot asks` lists the open questions; `slop-bot tell %s ...` answers it.",
-		agent, ticket, now.Sub(ask.CreatedAt).Round(time.Minute), msgfmt.Quote(ask.Body), agent)
+		"`slop-bot asks` lists the open questions; %s.",
+		agent, ticket, now.Sub(ask.CreatedAt).Round(time.Minute), msgfmt.Quote(ask.Body), how)
 	// The reminder and its mark are one write, so it goes once per ask.
 	reminded, err := s.messages.Remind(ctx, ask.ID, &state.NewMessage{
 		From: state.AgentParty(agent), To: state.UserParty, Kind: state.KindSystem, Body: body,

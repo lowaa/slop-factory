@@ -27,6 +27,8 @@ const (
 	KindWarning
 	KindHarnessExited
 	KindEventsClosed
+	KindPermissionAsked
+	KindPermissionClosed
 
 	// Timers.
 
@@ -88,7 +90,8 @@ const (
 var kindNames = [...]string{
 	KindReady: "Ready", KindTurnStarted: "TurnStarted", KindProgress: "Progress", KindTurnEnded: "TurnEnded",
 	KindLimitReport: "LimitReport", KindUsageReport: "UsageReport", KindWarning: "Warning",
-	KindHarnessExited: "HarnessExited", KindEventsClosed: "EventsClosed", KindStallDue: "StallDue",
+	KindHarnessExited: "HarnessExited", KindEventsClosed: "EventsClosed",
+	KindPermissionAsked: "PermissionAsked", KindPermissionClosed: "PermissionClosed", KindStallDue: "StallDue",
 	KindRedeliverDue: "RedeliverDue", KindTell: "Tell", KindDeclare: "Declare", KindAttach: "Attach",
 	KindAttachAbandoned: "AttachAbandoned", KindHandBack: "HandBack", KindBlockersChanged: "BlockersChanged",
 	KindBlockersTold: "BlockersTold",
@@ -182,6 +185,21 @@ type HarnessExited struct {
 
 // EventsClosed is the conversation's event stream ending, after its exit.
 type EventsClosed struct{ Conv }
+
+// PermissionAsked is the conversation's harness asking, mid-turn, whether
+// a tool call may run. The owner has put it to the user as an ask by the
+// time the machine sees it.
+type PermissionAsked struct{ Conv }
+
+// PermissionClosed is one of the conversation's requests no longer
+// pending: answered, withdrawn, or denied as the turn or session ended.
+// Pending is how many are still open; Refining is as TurnStarted's, for
+// the turn going on.
+type PermissionClosed struct {
+	Conv
+	Pending  int
+	Refining bool
+}
 
 // StallDue is stall_after gone by with no event from the conversation. The
 // owner re-arms that timer on every conversation event, and drops a stale
@@ -480,6 +498,8 @@ func (e TurnStarted) refining() bool { return e.Refining }
 func (e Progress) refining() bool    { return e.Refining }
 func (e HandBack) refining() bool    { return e.Refining }
 
+func (e PermissionClosed) refining() bool { return e.Refining }
+
 // Kind implements Event.
 func (Ready) Kind() Kind               { return KindReady }
 func (TurnStarted) Kind() Kind         { return KindTurnStarted }
@@ -490,6 +510,8 @@ func (UsageReport) Kind() Kind         { return KindUsageReport }
 func (Warning) Kind() Kind             { return KindWarning }
 func (HarnessExited) Kind() Kind       { return KindHarnessExited }
 func (EventsClosed) Kind() Kind        { return KindEventsClosed }
+func (PermissionAsked) Kind() Kind     { return KindPermissionAsked }
+func (PermissionClosed) Kind() Kind    { return KindPermissionClosed }
 func (StallDue) Kind() Kind            { return KindStallDue }
 func (RedeliverDue) Kind() Kind        { return KindRedeliverDue }
 func (Tell) Kind() Kind                { return KindTell }

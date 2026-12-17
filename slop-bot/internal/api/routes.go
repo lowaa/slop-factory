@@ -39,6 +39,9 @@ var (
 	AsksRoute        = Route[None, []Ask]{Method: http.MethodGet, Pattern: "/v1/asks", Who: UserOnly}
 	DiscussionsRoute = Route[None, []Discussion]{Method: http.MethodGet, Pattern: "/v1/discussions", Who: UserOnly}
 	ResolveRoute     = Route[Resolve, OK]{Method: http.MethodPost, Pattern: "/v1/discussions/{ticket}/resolve", Who: UserOnly}
+	// PermitRoute is the user's answer to a permission ask: allow or deny
+	// the one request it was asked for.
+	PermitRoute = Route[Permit, OK]{Method: http.MethodPost, Pattern: "/v1/asks/{ask}/permit", Who: UserOnly}
 
 	StatusRoute      = Route[None, Status]{Method: http.MethodGet, Pattern: "/v1/status"}
 	AutonomyRoute    = Route[None, Autonomy]{Method: http.MethodGet, Pattern: "/v1/autonomy"}

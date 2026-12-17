@@ -272,6 +272,12 @@ type attached struct {
 }
 
 var loggedRenderers = map[api.EventType]renderer{
+	api.EventPermissionAsked: typed(func(p *api.HarnessPayload, _ *api.Event, _ *time.Location) string {
+		return "asked permission to run " + p.Tool + ": `slop-bot asks` shows it"
+	}),
+	api.EventPermissionClosed: typed(func(p *api.HarnessPayload, _ *api.Event, _ *time.Location) string {
+		return "permission request closed: " + p.Text
+	}),
 	api.EventSpawned: typed(func(p *api.SpawnedPayload, _ *api.Event, _ *time.Location) string {
 		return "spawned (" + p.Harness + ", " + p.Driver + ")"
 	}),

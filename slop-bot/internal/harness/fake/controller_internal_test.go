@@ -64,7 +64,7 @@ func TestCodecOpenReturnsTheReadError(t *testing.T) {
 	t.Parallel()
 	var sent []byte
 	w := rpcdriver.NewWire(writerFunc(func(b []byte) (int, error) { sent = append(sent, b...); return len(b), nil }))
-	_, err := codec{}.Open(context.Background(), w, func(context.Context) ([]byte, error) { return nil, io.ErrUnexpectedEOF })
+	_, err := (&codec{}).Open(context.Background(), w, func(context.Context) ([]byte, error) { return nil, io.ErrUnexpectedEOF })
 	require.ErrorIs(t, err, io.ErrUnexpectedEOF)
 	assert.JSONEq(t, `{"op":"hello"}`, string(sent), "it greeted before reading")
 }

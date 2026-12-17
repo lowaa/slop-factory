@@ -14,6 +14,8 @@ Agent (parallel)
     on Warning (ignore)
     on HarnessExited (ignore)
     on EventsClosed (ignore)
+    on PermissionAsked (ignore)
+    on PermissionClosed (ignore)
     on StallDue (ignore)
     on RedeliverDue (ignore)
     on Declare (ignore)
@@ -41,6 +43,8 @@ Agent (parallel)
       on TurnStarted (ignore) [else]
       no activity: on StallDue -> Stalled [stallable] do tell the user it's quiet
       on StallDue (ignore) [else]
+      asked the user for permission: on PermissionAsked -> AwaitingPermission [permission asked in the agent's turn]
+      on PermissionAsked (ignore) [else]
       declared done: on Settle (internal) [done] do finish
       on Settle (ignore) [quiet]
       messages pending: on Settle (internal) [pending] do deliver
@@ -101,6 +105,10 @@ Agent (parallel)
       Busy (composite) initial Working
         Refining (leaf)
         Working (leaf)
+        AwaitingPermission (leaf)
+          on PermissionAsked (ignore)
+          permission request closed: on PermissionClosed -> BusyChoice [no request pending]
+          on PermissionClosed (ignore) [else]
       BusyChoice (choice)
         1. ticket refining -> Refining
         2. else -> Working
@@ -226,6 +234,8 @@ Agent (parallel)
     on SettleFacts (ignore)
     on SlotServed (ignore)
     on Restored (ignore)
+    on PermissionAsked (ignore)
+    on PermissionClosed (ignore)
     NoTurn (leaf)
       turn started: on TurnStarted -> Turning [current conversation] do turn began
       slot taken: on Delivered -> Turning [took a turn] do slot taken
@@ -252,6 +262,8 @@ Agent (parallel)
       on UsageReport (ignore)
       on Warning (ignore)
       on EventsClosed (ignore)
+      on PermissionAsked (ignore)
+      on PermissionClosed (ignore)
       on StallDue (ignore)
       on RedeliverDue (ignore)
       on Declare (ignore)

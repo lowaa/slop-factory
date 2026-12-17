@@ -11,7 +11,7 @@ import (
 var Descriptor = &registry.Descriptor{
 	Name: Name,
 	Drivers: []*registry.Driver{{Name: Driver, Build: func(d *registry.Deps) harness.AIHarness {
-		return &Harness{Base: adapter.Base{Logger: d.Logger, Clock: d.Clock}, PreToolHook: d.PreToolHook}
+		return &Harness{Base: adapter.Base{Logger: d.Logger, Clock: d.Clock}, PreToolHook: d.PreToolHook, Gate: d.Gate}
 	}}},
 	Efforts: []string{"low", "medium", "high", "xhigh", "max"},
 	Binary:  "claude",

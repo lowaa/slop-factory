@@ -26,6 +26,9 @@ const (
 	Busy
 	Refining
 	Working
+	// AwaitingPermission is a turn held up on its harness asking whether a
+	// tool call may run, put to the user as an ask.
+	AwaitingPermission
 	// BusyChoice picks Refining or Working by the ticket's status.
 	BusyChoice
 	Between
@@ -67,7 +70,7 @@ const (
 
 var stateNames = [...]string{
 	Agent: "Agent", Activity: "Activity", Live: "Live", Starting: "Starting", Busy: "Busy",
-	Refining: "Refining", Working: "Working", BusyChoice: "BusyChoice", Between: "Between", Idle: "Idle",
+	Refining: "Refining", Working: "Working", AwaitingPermission: "AwaitingPermission", BusyChoice: "BusyChoice", Between: "Between", Idle: "Idle",
 	WaitingUser: "WaitingUser", Discussion: "Discussion", WaitingMerge: "WaitingMerge", Stalled: "Stalled",
 	Attached: "Attached", Dead: "Dead", Exited: "Exited", Crashed: "Crashed", Ended: "Ended",
 	Released: "Released", Done: "Done", Lifecycle: "Lifecycle",
@@ -87,25 +90,32 @@ func (s State) String() string {
 // never the enum's order, so reordering the states can't change a stored
 // value.
 var persisted = map[State]state.AgentState{
-	Starting:     state.StateStarting,
-	Refining:     state.StateRefining,
-	Working:      state.StateWorking,
-	Idle:         state.StateIdle,
-	WaitingUser:  state.StateWaitingUser,
-	Discussion:   state.StateDiscussion,
-	WaitingMerge: state.StateWaitingMerge,
-	Stalled:      state.StateStalled,
-	Attached:     state.StateAttached,
-	Exited:       state.StateExited,
-	Crashed:      state.StateCrashed,
-	Released:     state.StateReleased,
-	Done:         state.StateDone,
+	Starting:    state.StateStarting,
+	Refining:    state.StateRefining,
+	Working:     state.StateWorking,
+	Idle:        state.StateIdle,
+	WaitingUser: state.StateWaitingUser,
+	// The user's wording for both: the agent needs their input. A daemon
+	// restart restores it as WaitingUser, between turns: its request went
+	// with the session (the restart closes its ask and says the turn was
+	// cut short).
+	AwaitingPermission: state.StateWaitingUser,
+	Discussion:         state.StateDiscussion,
+	WaitingMerge:       state.StateWaitingMerge,
+	Stalled:            state.StateStalled,
+	Attached:           state.StateAttached,
+	Exited:             state.StateExited,
+	Crashed:            state.StateCrashed,
+	Released:           state.StateReleased,
+	Done:               state.StateDone,
 }
 
 var fromPersisted = func() map[state.AgentState]State {
 	out := make(map[state.AgentState]State, len(persisted))
 	for s, a := range persisted {
-		out[a] = s
+		if s != AwaitingPermission {
+			out[a] = s
+		}
 	}
 	return out
 }()

@@ -44,11 +44,12 @@ Agents are refused, even on an agent command, from:
 - changing a ticket that isn't theirs, or moving one out of `discussion`
 - cancelling a ticket that is neither their own nor one they filed
 - reading `asks` and `discussions`: other agents' questions and tickets
+- answering a permission ask (`allow`, `deny`): an agent would approve itself
 
 Every route of the daemon's API declares who may call it: the user only, an
 agent only (the verbs that act on the calling agent's ticket: `ask`,
 `discuss`, `ready-to-merge`, `done`, `status set`, and `hook tui`), or either
-(`api.Route.Who`). `asks`, `discussions` and `discussions resolve` are the
+(`api.Route.Who`). `asks`, `allow`, `deny`, `discussions` and `discussions resolve` are the
 user's, as are `attach`, `detach`, `transcript`, `watch`, `worktrees` and
 `autonomy on|off`. An agent following `events` (as `inbox --follow` does)
 sees its own events whole, other agents' lifecycle events without their
@@ -244,7 +245,9 @@ Ticket statuses: `preparing`, `discussion`, `open`, `in_progress`,
 | `transcript <agent\|ticket>` | Show an agent's conversation from its harness's own transcript, or slop-bot's retained copy once the harness has pruned it. A ticket id means the ticket's latest agent. |
 | `tui` | A live, read-only table of every agent, the rows `status` prints: ticket, agent, title, ticket status, agent state with the time in it and its nudges, last activity and tool, harness, model and effort, pool, open blockers and note. The header shows pool use, autonomy and its budget, and each harness's plan limits. It updates shortly after a change (events within a quarter second share one refresh), not on the agents' own conversation events, so the time in a state can read stale between changes. `←`/`→` or PgUp/PgDn change page, `q` or ctrl+c quits. |
 | `events` | Print the daemon's event log as JSON lines, whatever `-o` says. An agent sees other agents' events redacted. |
-| `asks` | List agents' open questions, oldest first. |
+| `asks` | List agents' open questions, oldest first. A [permission ask](concepts.md#permission-asks) shows its id, the tool and its whole input, and where it would run. |
+| `allow <ask>` | Allow the tool call a permission ask is for: it runs, and the agent's turn goes on. Refused (exit 1) for a question, or an ask that has closed; exit 66 for an ask that doesn't exist. |
+| `deny <ask> [reason]` | Deny it: the agent reads the reason as the tool's result, and can try another way. Refused as `allow` is. |
 | `discussions` | The review stream: tickets waiting on a risky decision. |
 | `discussions resolve <ticket> <resolution>` | Resolve a discussion. The ticket goes back to `open`, and the agent is told your decision. |
 | `autonomy [on\|off\|status]` | Whether agent-filed tickets are worked without a person. Persisted; overrides `autonomy.enabled`. |

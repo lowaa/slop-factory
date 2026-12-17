@@ -45,7 +45,12 @@ Every path reaches one contract, `harness.ToolGate`, with that canonical
 call, so the classifier knows nothing of harnesses.
 
 An allow writes nothing, so the harness's own permission rules still apply.
-The hook never approves anything those rules would have asked about. (Codex
+The hook never approves anything those rules would have asked about. When
+those rules do ask (Claude Code's `can_use_tool`), the guard comes first
+again: the request is put to the guard before it becomes a [permission
+ask](concepts.md#permission-asks), and a merge it refuses is denied with its
+reason, never put to the user, so an `allow` can't pass a merge the hook
+missed. (Codex
 is the exception: there slop-bot is the one asked, and it approves whatever
 isn't a merge.)
 
@@ -151,7 +156,7 @@ a shell can always reach a merge that the classifier can't see:
 
 | Harness / driver | Enforced | How |
 | --- | --- | --- |
-| claude-code/stream-json | yes | A session-only `PreToolUse` hook (matcher `Bash\|mcp__.*`), passed as JSON to `--settings`. It adds to the user's settings and writes nothing. The TUI hand-over (`attach`) gets the same flags. A `deny` holds under `--dangerously-skip-permissions` (tier 2: `TestClaudeCodeMergeGuard`). |
+| claude-code/stream-json | yes | A session-only `PreToolUse` hook (matcher `Bash\|mcp__.*`), passed as JSON to `--settings`. It adds to the user's settings and writes nothing. The TUI hand-over (`attach`) gets the same flags. A `deny` holds under `--dangerously-skip-permissions` (tier 2: `TestClaudeCodeMergeGuard`). Its permission requests (`--permission-prompt-tool stdio`) are screened by the same guard, in-process, before they are put to the user (`TestTheMergeGuardDeniesARefusedCallWithoutAnAsk`). |
 | pi/rpc | yes | slop-bot's extension `merge-guard.ts`, loaded with `--extension`, which project trust doesn't gate. It is written beside the agent's briefing file, never in the worktree. Its `tool_call` handler runs the hook for `bash` and `mcp*` tools and returns `{block: true, reason}` on a deny. pi runs nested (codemode) calls through the same handler. If the hook can't run at all, the extension refuses a call that mentions merge or push. Tier 2: `TestPiMergeGuard`. |
 | codex/app-server | yes, when permissive (the default) | Its hooks don't run under app-server, so the daemon answers Codex's command approvals in-process: `approvalPolicy: untrusted`, a merge declined and the reason steered into the turn. A non-permissive agent and the TUI hand-over aren't guarded. See below. Tier 2: `TestCodexMergeGuard`. |
 | agy/tui | yes | Its session-only `PreToolUse` hook (in the sidecar's `.agents/hooks.json`) runs `slop-bot hook tui`, which relays the call to the daemon; the TUI kit puts `run_command` calls (and MCP tools) to the same guard (`harness.ToolGate`) as `hook pre-tool`, as the relayed hook's agent, and a refused merge is answered `{"decision":"deny","reason":...}`. Otherwise the answer is unchanged: `allow`, or `ask` in a non-permissive workspace, which still passes a deny on. With the daemon away, `hook tui` answers itself with the offline classifier (merges refused, the rest allowed); only if slop-bot can't run at all does the hook's shell fallback allow, unclassified. Tier 1: `TestTheMergeGuardRefusesATUIAgentsMergeUntilAuthorised`, `TestATUIHookAnswersForTheDaemonWhenItsAway`; live: `TestLiveAgyWorksATicketThroughTheDaemon`. |

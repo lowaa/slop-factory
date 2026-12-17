@@ -21,7 +21,7 @@ import (
 
 func (a *app) agentCmds() []*cobra.Command {
 	return []*cobra.Command{
-		a.tellCmd(), a.inboxCmd(), a.askCmd(), a.asksCmd(), a.discussCmd(), a.discussionsCmd(),
+		a.tellCmd(), a.inboxCmd(), a.askCmd(), a.asksCmd(), a.permitCmd(true), a.permitCmd(false), a.discussCmd(), a.discussionsCmd(),
 		a.readyToMergeCmd(), a.doneCmd(), a.statusCmd(), a.eventsCmd(), a.autonomyCmd(), a.concurrencyCmd(), a.transcriptCmd(), a.watchCmd(),
 		a.attachCmd(), a.detachCmd(),
 	}
@@ -238,7 +238,14 @@ func (a *app) asksCmd() *cobra.Command {
 			}
 			var b strings.Builder
 			for _, q := range asks {
-				fmt.Fprintf(&b, "%s asks (%s ago): %s\n", q.Agent, textfmt.Duration(clock.Since(a.clock(), q.CreatedAt)), q.Question)
+				ago := textfmt.Duration(clock.Since(a.clock(), q.CreatedAt))
+				if q.Permission != nil {
+					// The question already shows the whole call, and how to
+					// answer it.
+					fmt.Fprintf(&b, "%s asks permission (ask %d, %s ago):\n%s\n\n", q.Agent, q.ID, ago, indent(q.Question))
+					continue
+				}
+				fmt.Fprintf(&b, "%s asks (%s ago): %s\n", q.Agent, ago, q.Question)
 				for i, o := range q.Options {
 					fmt.Fprintf(&b, "  %d. %s\n", i+1, o)
 				}
@@ -249,6 +256,41 @@ func (a *app) asksCmd() *cobra.Command {
 			}
 			_, err = io.WriteString(cmd.OutOrStdout(), b.String())
 			return err
+		},
+	}
+}
+
+// indent indents every line of s by two spaces.
+func indent(s string) string {
+	return "  " + strings.ReplaceAll(s, "\n", "\n  ")
+}
+
+// permitCmd is `allow` (allow true) or `deny`: the user's answer to a
+// permission ask, bound to the one request it was asked for.
+func (a *app) permitCmd(allow bool) *cobra.Command {
+	use, short, args := "deny <ask> [reason]", "Deny a permission ask's tool call; the reason goes to the agent", cobra.RangeArgs(1, 2)
+	if allow {
+		use, short, args = "allow <ask>", "Allow a permission ask's tool call to run", cobra.ExactArgs(1)
+	}
+	return &cobra.Command{
+		Use:   use,
+		Short: short,
+		Long: short + ". The ask is the id `slop-bot asks` and the inbox show; " +
+			"the answer reaches only the request that ask was for, and is refused once it has closed.",
+		Args: args,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			in := &api.Permit{Allow: allow}
+			if len(args) == 2 {
+				in.Reason = args[1]
+			}
+			if _, err := call(a, cmd, api.PermitRoute, in, control.Params(args[0])); err != nil {
+				return err
+			}
+			verb := "denied"
+			if allow {
+				verb = "allowed"
+			}
+			return a.printOK(cmd, "%s: ask %s answered", verb, args[0])
 		},
 	}
 }
