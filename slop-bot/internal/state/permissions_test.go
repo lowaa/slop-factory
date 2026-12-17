@@ -3,12 +3,14 @@ package state_test
 import (
 	"context"
 	"encoding/json"
+	"strconv"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex/sqlitextest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 )
 
@@ -119,4 +121,31 @@ func TestAPermissionAskNeedsItsRequestID(t *testing.T) {
 	f.askers(t, "a1")
 	_, err := f.Messages.Ask(context.Background(), &state.NewAsk{From: "a1", Question: "?", Permission: &state.Permission{Tool: "Bash"}})
 	require.Error(t, err)
+}
+
+// A failed write is reported with what it was doing, and an ask whose
+// question can't be written isn't recorded.
+func TestPermissionAskWritesReportAFailure(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := context.Background()
+	f.askers(t, "a1")
+	ask, err := f.Messages.Ask(ctx, &state.NewAsk{From: "a1", Question: "may it run?", Permission: permission("req-1")})
+	require.NoError(t, err)
+	require.NoError(t, sqlitextest.Exec(t, f.db, `CREATE TRIGGER no_ask_updates BEFORE UPDATE ON asks
+		BEGIN SELECT RAISE(ABORT, 'ask updates refused'); END`))
+	require.NoError(t, sqlitextest.Exec(t, f.db, `CREATE TRIGGER no_message_updates BEFORE UPDATE ON messages
+		BEGIN SELECT RAISE(ABORT, 'message updates refused'); END`))
+
+	_, err = f.Messages.ClosePermissionAsk(ctx, ask.ID, "denied")
+	assert.ErrorContains(t, err, "ask updates refused")
+	_, err = f.Messages.ClosePermissionAsksOf(ctx, "a1", "gone")
+	assert.ErrorContains(t, err, "ask updates refused")
+
+	_, err = f.Messages.Ask(ctx, &state.NewAsk{
+		From: "a1", Permission: permission("req-2"), Render: func(id int64) string { return "ask " + strconv.FormatInt(id, 10) },
+	})
+	assert.ErrorContains(t, err, "message updates refused")
+	_, err = f.Messages.OpenPermissionAsk(ctx, "a1", "req-2")
+	require.ErrorIs(t, err, state.ErrNoAsk, "rolled back with its question")
 }

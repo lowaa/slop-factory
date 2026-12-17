@@ -75,6 +75,19 @@ func TestDatabaseFailuresAreWrappedWithTheirOperation(t *testing.T) {
 			wantMsg: "state: reading the latest event",
 		},
 		{
+			name:    "reading an ask",
+			call:    func(ctx context.Context, f *fixture) error { _, err := f.Messages.GetAsk(ctx, 1); return err },
+			wantMsg: "state: reading ask 1",
+		},
+		{
+			name: "finding a permission ask",
+			call: func(ctx context.Context, f *fixture) error {
+				_, err := f.Messages.OpenPermissionAsk(ctx, "a1", "req-1")
+				return err
+			},
+			wantMsg: "state: finding agent a1's ask for request req-1",
+		},
+		{
 			name:    "setting a cursor",
 			call:    func(ctx context.Context, f *fixture) error { return f.Cursors.Set(ctx, "local", "1") },
 			wantMsg: "state: setting cursor of local",

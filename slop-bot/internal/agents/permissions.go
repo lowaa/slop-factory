@@ -102,7 +102,7 @@ func permissionQuestion(agent ident.AgentID, askID int64, r *harness.PermissionR
 	if cmd, ok := shellCommand(r.Input); ok {
 		fmt.Fprintf(&b, "Command:\n%s\n", visible(cmd, "\n\t"))
 	}
-	fmt.Fprintf(&b, "Input:\n%s\n", indentJSON(r.Input))
+	fmt.Fprintf(&b, "Input:\n%s\n", visible(indentJSON(r.Input), "\n"))
 	fmt.Fprintf(&b, "Answer: `slop-bot allow %d`, or `slop-bot deny %d [reason]`.", askID, askID)
 	return b.String()
 }
@@ -124,8 +124,9 @@ func shellCommand(input json.RawMessage) (string, bool) {
 // written as escapes, so a call can't disguise itself in the ask the user
 // approves: a carriage return or an escape sequence that overwrites the
 // line, text that reads in another order. keep are the controls left as
-// they are, a command's newlines and tabs. The JSON input below it escapes
-// them anyway.
+// they are: a command's newlines and tabs, the indented input's newlines.
+// JSON escapes control characters but not format ones, so the input needs
+// it too.
 func visible(s, keep string) string {
 	var b strings.Builder
 	for _, r := range s {

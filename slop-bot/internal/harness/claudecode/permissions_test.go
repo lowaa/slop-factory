@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"log/slog"
 	"strings"
 	"testing"
 
@@ -244,4 +246,56 @@ func TestDenyAllClosesEveryPendingRequest(t *testing.T) {
 	got := p.written(t)
 	require.Len(t, got, 2)
 	assert.Equal(t, "stopping", got[1].Response.Response.Message)
+}
+
+// brokenPipe is a Claude Code whose stdin is gone.
+type brokenPipe struct{}
+
+func (brokenPipe) Write([]byte) (int, error) { return 0, errors.New("broken pipe") }
+
+// An answer that can't be written leaves its request pending, to answer
+// again; a denial the driver makes still closes its request, since a
+// session that can't be written to is ending.
+func TestAnAnswerThatCantBeWrittenLeavesTheRequestPending(t *testing.T) {
+	t.Parallel()
+	var logs bytes.Buffer
+	p := newPermCodec(nil)
+	p.c.logger = slog.New(slog.NewTextHandler(&logs, nil))
+	p.decode(t, initLine, canUseToolLine("req-1", "touch f.txt"))
+	broken := rpcdriver.NewWire(brokenPipe{})
+
+	_, err := p.c.Answer(broken, &harness.PermissionAnswer{ID: "req-1", Allow: true})
+	require.Error(t, err)
+	assert.Len(t, p.c.pending, 1, "still pending")
+
+	closed := p.c.DenyAll(broken, "stopping")
+	require.Len(t, closed, 1)
+	assert.Empty(t, p.c.pending)
+	assert.Contains(t, logs.String(), "denying an unanswered permission request")
+}
+
+func TestAGuardDenialThatCantBeWrittenIsLogged(t *testing.T) {
+	t.Parallel()
+	var logs bytes.Buffer
+	p := newPermCodec(&recordingGate{verdict: &harness.ToolVerdict{Reason: "refused"}})
+	p.c.logger = slog.New(slog.NewTextHandler(&logs, nil))
+	_, err := p.c.Decode([]byte(initLine), p.w)
+	require.NoError(t, err)
+
+	evs, err := p.c.Decode([]byte(canUseToolLine("req-1", "gh pr merge 1")), rpcdriver.NewWire(brokenPipe{}))
+	require.NoError(t, err)
+	assert.Empty(t, evs, "never asked")
+	assert.Contains(t, logs.String(), "denying a guarded permission request")
+}
+
+// A tool called with no input is asked with an empty object, which is
+// what an allow hands back as its updatedInput.
+func TestARequestWithNoInputIsAskedWithAnEmptyOne(t *testing.T) {
+	t.Parallel()
+	p := newPermCodec(nil)
+	line := `{"type":"control_request","request_id":"req-1","request":{"subtype":"can_use_tool","tool_name":"ExitPlanMode"}}`
+	evs := p.decode(t, initLine, line)
+	require.Len(t, evs, 2)
+	assert.JSONEq(t, `{}`, string(evs[1].Permission.Input))
+	assert.Empty(t, evs[1].Permission.Reason)
 }

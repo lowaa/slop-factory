@@ -53,6 +53,19 @@ func (c *Conversation) denyAll(reason string) {
 	}
 }
 
+// denyStopping denies what a line left pending once a Stop has begun: its
+// own DenyAll came before the request, which a graceful Stop would
+// otherwise wait on for ever. permMu is held.
+func (c *Conversation) denyStopping() (resend bool) {
+	c.mu.Lock()
+	stopped := c.turns.Stopping()
+	c.mu.Unlock()
+	if !stopped || c.perms == nil {
+		return false
+	}
+	return c.deliver(c.perms.DenyAll(c.wire, stopping))
+}
+
 // permitted runs a Permissions call and delivers its events under permMu,
 // then resends what they leave held, outside it, as dispatch does.
 func (c *Conversation) permitted(call func() []harness.Event) {

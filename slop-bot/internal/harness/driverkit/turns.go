@@ -90,6 +90,9 @@ func (t *Turns) End() (ended, announced bool) {
 // reaches a session about to lose it.
 func (t *Turns) BeginStop() { t.stopping = true }
 
+// Stopping says a Stop has begun and not been cancelled.
+func (t *Turns) Stopping() bool { return t.stopping }
+
 // CancelStop takes Send and Interrupt again, after a Stop gave up and left
 // the session running.
 func (t *Turns) CancelStop() { t.stopping = false }

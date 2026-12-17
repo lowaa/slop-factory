@@ -248,3 +248,44 @@ func TestARestartClosesAPermissionAskLeftOpen(t *testing.T) {
 	assert.Contains(t, f.user(resumed).Text, "your last turn may have been cut short")
 	assert.Equal(t, "slop-bot restarted, and the request went with the session", f.closedAsk(lost).ClosedNote)
 }
+
+// recordedPermissionAsk records a permission ask from agent for a request
+// its harness was never asked, as one left behind would be.
+func (f *fixture) recordedPermissionAsk(agent ident.AgentID, request string) *state.Ask {
+	f.t.Helper()
+	ask, err := f.state.Messages.Ask(f.ctx(), &state.NewAsk{
+		From:       agent,
+		Question:   "permission to run Bash",
+		Permission: &state.Permission{RequestID: request, Tool: "Bash", Input: json.RawMessage(`{"command":"ls"}`)},
+	})
+	require.NoError(f.t, err)
+	return ask
+}
+
+// An ask whose request the harness no longer has is closed, not answered.
+func TestAnAnswerToARequestTheHarnessDoesntHaveIsRefused(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "")
+	_, a := f.working("t")
+	ask := f.recordedPermissionAsk(a.ID, "ghost")
+
+	err := f.mgr.AnswerPermission(f.ctx(), ident.UserPrincipal(), ask.ID, true, "")
+	require.ErrorIs(t, err, agents.ErrNotPending)
+	assert.Equal(t, "the request was no longer pending", f.closedAsk(ask.ID).ClosedNote)
+}
+
+// A parked agent has no session to answer: its ask is closed, not answered.
+func TestAnAnswerToAnAgentWithoutASessionIsRefused(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, twoLive)
+	_, first := f.waitingAgent("first", nil)
+	f.clock.Advance(time.Minute)
+	f.waitingAgent("second", nil)
+	f.file("third", nil)
+	f.await(agents.EventParked, of(first.Agent))
+	ask := f.recordedPermissionAsk(first.Agent, "req-1")
+
+	err := f.mgr.AnswerPermission(f.ctx(), ident.UserPrincipal(), ask.ID, true, "")
+	require.ErrorIs(t, err, agents.ErrNotPending)
+	assert.Equal(t, "the session ended before anyone answered", f.closedAsk(ask.ID).ClosedNote)
+}

@@ -24,3 +24,13 @@ func TestAPermissionQuestionShowsWhatATerminalWouldHide(t *testing.T) {
 	assert.NotContains(t, q, "\x1b")
 	assert.NotContains(t, q, "\u202e")
 }
+
+// JSON escapes control characters but not format ones, so the input as
+// sent can carry a literal bidi override in any field.
+func TestAPermissionQuestionsInputShowsALiteralBidiOverride(t *testing.T) {
+	t.Parallel()
+	r := &harness.PermissionRequest{Tool: "Write", Input: []byte("{\"file_path\":\"a\u202etxt.sh\",\"content\":\"x\"}")}
+	q := permissionQuestion("t1-a", 7, r)
+	assert.Contains(t, q, `"file_path": "a\u{202e}txt.sh"`)
+	assert.NotContains(t, q, "\u202e")
+}

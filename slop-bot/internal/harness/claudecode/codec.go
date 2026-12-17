@@ -181,14 +181,7 @@ func (c *codec) Decode(line []byte, w *rpcdriver.Wire) ([]harness.Event, error) 
 	if err := rpcdriver.DecodeKnown(line, w, &r, func() string { return r.Type }, knownRecords); err != nil {
 		return nil, err
 	}
-	var evs []harness.Event
-	// Every record of a turn means the turn is running: system/init opens
-	// each turn, but a resumed session's first record may be another kind.
-	// A withdrawal can trail its turn's result.
-	if !c.inTurn && r.Type != "control_response" && r.Type != "result" && r.Type != recordCancel {
-		c.inTurn = true
-		evs = append(evs, harness.Event{Kind: harness.TurnStarted})
-	}
+	evs := c.turnOpenedBy(&r)
 	switch r.Type {
 	case "system":
 		if r.Subtype == "init" {
@@ -217,6 +210,18 @@ func (c *codec) Decode(line []byte, w *rpcdriver.Wire) ([]harness.Event, error) 
 		evs = append(evs, c.resultEvents(&r)...)
 	}
 	return evs, nil
+}
+
+// turnOpenedBy is the TurnStarted r opens, if any. Every record of a turn
+// means the turn is running: system/init opens each turn, but a resumed
+// session's first record may be another kind. A withdrawal can trail its
+// turn's result.
+func (c *codec) turnOpenedBy(r *record) []harness.Event {
+	if c.inTurn || r.Type == "control_response" || r.Type == "result" || r.Type == recordCancel {
+		return nil
+	}
+	c.inTurn = true
+	return []harness.Event{{Kind: harness.TurnStarted}}
 }
 
 // controlRequest is a request Claude Code makes of slop-bot: only

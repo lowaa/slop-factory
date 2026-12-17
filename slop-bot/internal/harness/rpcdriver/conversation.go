@@ -105,6 +105,7 @@ func (c *Conversation) dispatch() {
 		// retry a message.
 		c.permMu.Lock()
 		resend := c.deliver(c.decode(&line))
+		resend = c.denyStopping() || resend
 		c.permMu.Unlock()
 		if resend {
 			c.resend()
