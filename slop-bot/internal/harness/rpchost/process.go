@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"sync"
 	"syscall"
 	"time"
@@ -35,6 +36,9 @@ type Process struct {
 
 	releaseOnce sync.Once
 }
+
+// Dir is the session's directory.
+func (p *Process) Dir() string { return p.l.dir }
 
 // Stdin is the harness's stdin. Closing it also drops the wrapper's hold on
 // it, so the harness reads EOF once what was written is read.
@@ -107,6 +111,8 @@ func (p *Process) Release() {
 		if err := os.RemoveAll(p.l.dir); err != nil {
 			p.logger.Warn("rpchost: removing the session's files", "err", err)
 		}
+		// And the agent's, once no session has any there.
+		_ = os.Remove(filepath.Dir(p.l.dir))
 	})
 }
 

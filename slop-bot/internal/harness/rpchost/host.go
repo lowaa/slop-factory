@@ -2,10 +2,12 @@ package rpchost
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
@@ -62,8 +64,13 @@ func NewHost(opts *Options) (*Host, error) {
 	return &Host{opts: o}, nil
 }
 
-// Dir is agent's session's directory.
-func (h *Host) Dir(agent ident.AgentID) string { return h.opts.Dir(agent) }
+// dirTag is the session tag naming its directory under the agent's: each
+// start has one of its own, so a wrapper still ending (an old session
+// killed for the new) can't write its exit into the new session's.
+const dirTag = "slop-bot-rpc-dir"
+
+// AgentDir is where agent's sessions keep their files.
+func (h *Host) AgentDir(agent ident.AgentID) string { return h.opts.Dir(agent) }
 
 // Session is agent's session's name.
 func Session(agent ident.AgentID) string { return tuidriver.SessionName(SessionPrefix, agent) }
@@ -80,12 +87,18 @@ func (h *Host) Start(ctx context.Context, agent ident.AgentID, spec *harness.Lau
 	if err := h.opts.Sessions.Kill(ctx, name); err != nil && !isGone(err) {
 		return nil, fmt.Errorf("rpchost: ending %s's old session: %w", agent, err)
 	}
-	l := layout{dir: h.opts.Dir(agent)}
+	base := h.opts.Dir(agent)
+	// What any earlier session left: none of it is wanted now.
+	if err := os.RemoveAll(filepath.Join(base, "none")); err != nil {
+		return nil, err
+	}
+	run := rand.Text()[:16]
+	l := layout{dir: filepath.Join(base, run)}
 	if err := l.make(); err != nil {
 		return nil, err
 	}
 	p := h.newProcess(name, l)
-	if err := p.launch(ctx, spec); err != nil {
+	if err := p.launch(ctx, spec, run); err != nil {
 		p.Release()
 		return nil, err
 	}
@@ -104,7 +117,16 @@ func (h *Host) Adopt(ctx context.Context, agent ident.AgentID, off int64) (*Proc
 		}
 		return nil, err
 	}
-	l := layout{dir: h.opts.Dir(agent)}
+	run, err := h.opts.Sessions.Tag(ctx, name, dirTag)
+	if err != nil {
+		return nil, err
+	}
+	// The tag is the daemon's own, but it names a path: only ever one
+	// directory under the agent's.
+	if run == "" || filepath.Base(run) != run || run == "." || run == ".." {
+		return nil, fmt.Errorf("rpchost: %s names no directory of its own (%q)", name, run)
+	}
+	l := layout{dir: filepath.Join(h.opts.Dir(agent), run)}
 	if !l.exists(readyFile) {
 		return nil, fmt.Errorf("rpchost: %s never started its harness", name)
 	}
@@ -126,7 +148,7 @@ func (h *Host) newProcess(name string, l layout) *Process {
 
 // launch starts the wrapper on spec and waits for it to say the harness
 // runs, or that it couldn't start it.
-func (p *Process) launch(ctx context.Context, spec *harness.LaunchSpec) error {
+func (p *Process) launch(ctx context.Context, spec *harness.LaunchSpec, run string) error {
 	if err := p.l.writeSpec(spec); err != nil {
 		return err
 	}
@@ -134,6 +156,9 @@ func (p *Process) launch(ctx context.Context, spec *harness.LaunchSpec) error {
 	if err := p.h.opts.Sessions.Start(ctx, &sessionhost.StartSpec{
 		Name: p.name, Argv: argv, Env: p.h.opts.Env, Dir: p.l.dir,
 	}); err != nil {
+		return err
+	}
+	if err := p.h.opts.Sessions.SetTag(ctx, p.name, dirTag, run); err != nil {
 		return err
 	}
 	if err := p.awaitReady(ctx); err != nil {

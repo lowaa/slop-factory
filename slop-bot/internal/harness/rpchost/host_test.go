@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -123,13 +124,13 @@ func TestAHarnessThatExitsWhileNoDaemonReadsIsAdoptedToItsEnd(t *testing.T) {
 	require.NoError(t, err)
 	p.Detach()
 	// Written by hand, as the daemon is away.
-	fifo, err := os.OpenFile(filepath.Join(sessionDir(t, h), "stdin"), os.O_WRONLY, 0)
+	fifo, err := os.OpenFile(filepath.Join(p.Dir(), "stdin"), os.O_WRONLY, 0)
 	require.NoError(t, err)
 	_, err = fifo.WriteString("x\n")
 	require.NoError(t, err)
 	require.NoError(t, fifo.Close())
 	require.Eventually(t, func() bool {
-		_, err := os.Stat(filepath.Join(sessionDir(t, h), "exit"))
+		_, err := os.Stat(filepath.Join(p.Dir(), "exit"))
 		return err == nil
 	}, timeout, 10*time.Millisecond, "the harness exits on its own")
 
@@ -155,7 +156,7 @@ func TestAHarnessThatCantStartSaysWhy(t *testing.T) {
 	names, err := tmux.List(ctx(t))
 	require.NoError(t, err)
 	assert.NotContains(t, names, rpchost.Session(agent))
-	_, err = os.Stat(sessionDir(t, h))
+	_, err = os.Stat(h.AgentDir(agent))
 	assert.ErrorIs(t, err, os.ErrNotExist, "nothing is left of it")
 }
 
@@ -213,17 +214,54 @@ func TestOutputSegmentsAreReadInOrderAndDeletedOnceConsumed(t *testing.T) {
 		require.Equal(t, "line number "+strconv.Itoa(i), l)
 		off += int64(len(l) + 1)
 	}
-	segs, err := filepath.Glob(filepath.Join(sessionDir(t, h), "out.*"))
+	segs, err := filepath.Glob(filepath.Join(p.Dir(), "out.*"))
 	require.NoError(t, err)
 	require.Greater(t, len(segs), 2, "rotated")
 	p.Consumed(off)
-	left, err := filepath.Glob(filepath.Join(sessionDir(t, h), "out.*"))
+	left, err := filepath.Glob(filepath.Join(p.Dir(), "out.*"))
 	require.NoError(t, err)
 	assert.LessOrEqual(t, len(left), 2, "only the segment being read, and any after it, is kept")
 	assert.NotContains(t, left, segs[0])
 }
 
-func sessionDir(t *testing.T, h *rpchost.Host) string {
+// A start ends the agent's old session, whose wrapper goes on to record its
+// harness's exit after the new session has begun: in its own directory,
+// never the new one's, which would then read as exited.
+func TestAnOldSessionsLateExitDoesntEndTheNewOne(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS != "linux" {
+		t.Skip("reads /proc for the old wrapper")
+	}
+	h, _ := rpchosttest.Host(t, &rpchosttest.Options{})
+	old, err := h.Start(ctx(t), agent, sh(t, `trap 'sleep 0.3; exit 9' TERM; echo $$; while :; do sleep 0.05; done`))
+	require.NoError(t, err)
+	pid, err := strconv.Atoi(readLines(t, old).next())
+	require.NoError(t, err)
+	wrapper := parent(t, pid)
+	old.Detach()
+
+	p, err := h.Start(ctx(t), agent, sh(t, echo))
+	require.NoError(t, err)
+	t.Cleanup(p.Release)
+	// The old wrapper's last act is recording the exit.
+	require.Eventually(t, func() bool { return syscall.Kill(wrapper, 0) != nil }, timeout, 10*time.Millisecond,
+		"the old wrapper has gone")
+
+	_, err = os.Stat(filepath.Join(p.Dir(), "exit"))
+	require.ErrorIs(t, err, os.ErrNotExist, "the new session isn't marked exited")
+	out := readLines(t, p)
+	write(t, p, "still here")
+	assert.Equal(t, "still here", out.next())
+}
+
+// parent is pid's parent, from /proc.
+func parent(t *testing.T, pid int) int {
 	t.Helper()
-	return h.Dir(agent)
+	b, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
+	require.NoError(t, err)
+	// After the command's closing parenthesis: state, then the ppid.
+	f := strings.Fields(string(b[strings.LastIndexByte(string(b), ')')+1:]))
+	ppid, err := strconv.Atoi(f[1])
+	require.NoError(t, err)
+	return ppid
 }

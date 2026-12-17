@@ -69,6 +69,6 @@ func TestAHostedAgentWorksATicketThroughTheDaemon(t *testing.T) {
 	require.Eventually(t, func() bool {
 		return !slices.Contains(e.sessions(), rpchost.Session(ident.AgentID(agent)))
 	}, 20*time.Second, 10*time.Millisecond, "the session goes with it")
-	_, err := os.Stat(e.host.Dir(ident.AgentID(agent)))
+	_, err := os.Stat(e.host.AgentDir(ident.AgentID(agent)))
 	assert.ErrorIs(t, err, os.ErrNotExist, "and its files")
 }
