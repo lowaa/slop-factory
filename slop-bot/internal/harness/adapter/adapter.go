@@ -31,6 +31,7 @@ type Base struct {
 	// own (rpchost); nil runs them as the daemon's children.
 	RPC *rpchost.Host
 }
+
 // Launcher is how agent's process is started: in its own session on
 // Launcher is how ws's agent's process is started: in its own session on
 // RPC, or, nil, as a child.

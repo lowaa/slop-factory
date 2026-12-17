@@ -25,7 +25,7 @@ type Conversation struct {
 	turns *driverkit.Turns
 	// lines carries every stdout line, in order. Open reads the handshake
 	// from it; dispatch reads the rest, so no line can fall between them.
-	lines  chan stdoutLine
+	lines chan stdoutLine
 	// start is stdout's offset where reading began.
 	start  int64
 	exited chan struct{}
