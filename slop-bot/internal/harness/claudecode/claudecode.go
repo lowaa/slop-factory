@@ -47,12 +47,24 @@ func (h *Harness) Driver() string { return Driver }
 
 // Capabilities implements harness.AIHarness.
 func (h *Harness) Capabilities() harness.Capabilities {
-	return harness.Capabilities{MidTurnSteer: true}
+	return harness.Capabilities{MidTurnSteer: true, OutlivesDaemon: h.Hosted()}
 }
 
 // Features implements harness.AIHarness.
 func (h *Harness) Features() *harness.Features {
-	return &harness.Features{Transcripts: h.Transcripts}
+	f := &harness.Features{Transcripts: h.Transcripts}
+	if h.Hosted() {
+		f.Adopt = h.adopt
+	}
+	return f
+}
+
+// adopt is Features' Adopt: the session's codec comes back from the
+// handoff, but for the harness's own parts of it.
+func (h *Harness) adopt(ctx context.Context, agent ident.AgentID, _ string) (harness.Conversation, error) {
+	return h.AdoptRPC(ctx, agent, &rpcdriver.Options{
+		Harness: Name, Driver: Driver, Codec: h.bareCodec(), Logger: h.Logger, Clock: h.Clock, Tested: Descriptor.Tested,
+	})
 }
 
 // Start implements harness.AIHarness.
@@ -91,10 +103,15 @@ func (h *Harness) Start(ctx context.Context, ws *harness.Workspace, resume *harn
 }
 
 func (h *Harness) codec(id string, ws *harness.Workspace) *codec {
-	return &codec{id: id, permissions: permissions{
-		gate: h.Gate, by: ident.AgentPrincipal(ws.Agent, ws.Ticket), call: Descriptor.Call,
-		cwd: ws.Dir, logger: h.Logger,
-	}}
+	c := h.bareCodec()
+	c.id, c.by, c.cwd = id, ident.AgentPrincipal(ws.Agent, ws.Ticket), ws.Dir
+	return c
+}
+
+// bareCodec is a codec with the harness's parts of its configuration: a
+// start or a handoff gives it the rest.
+func (h *Harness) bareCodec() *codec {
+	return &codec{permissions: permissions{gate: h.Gate, call: Descriptor.Call, logger: h.Logger}}
 }
 
 // common are the flags the programmatic session and its TUI hand-over share,

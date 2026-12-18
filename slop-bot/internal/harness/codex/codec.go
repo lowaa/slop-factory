@@ -85,6 +85,10 @@ type codec struct {
 	// lastError is the last unretried error notification, for a turn that
 	// fails without saying why.
 	lastError string
+	// screening counts the guard checks in flight: each holds an approval
+	// that only its goroutine answers, which a handoff can't carry
+	// (Snapshot).
+	screening int
 }
 
 type requestKind int
@@ -309,11 +313,15 @@ func (c *codec) Decode(line []byte, w *rpcdriver.Wire) ([]harness.Event, error) 
 		// holds the command until it is answered, so nothing it depends on
 		// arrives first.
 		c.checks.Add(1)
+		c.mu.Lock()
+		c.screening++
+		c.mu.Unlock()
 		go func() {
 			defer c.checks.Done()
 			s := c.screen(&m)
 			c.mu.Lock()
 			defer c.mu.Unlock()
+			c.screening--
 			if err := c.answer(w, &m, s); err != nil {
 				c.opts.logger.Warn("codex: answering a command's approval", "err", err)
 			}
