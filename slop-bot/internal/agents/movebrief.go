@@ -238,7 +238,7 @@ func writeDescription(b *strings.Builder, d *worktree.Description) {
 	case d.AheadCount == 0:
 		fmt.Fprintf(b, "- no commits ahead of %s\n", d.Base)
 	default:
-		fmt.Fprintf(b, "- %d commit(s) ahead of %s%s:\n", d.AheadCount, d.Base, more(len(d.Ahead), d.AheadCount))
+		fmt.Fprintf(b, "- %d commit(s) ahead of %s%s:\n", d.AheadCount, d.Base, more("latest", len(d.Ahead), d.AheadCount))
 		for _, c := range d.Ahead {
 			fmt.Fprintf(b, "  - %s\n", c)
 		}
@@ -247,18 +247,18 @@ func writeDescription(b *strings.Builder, d *worktree.Description) {
 		b.WriteString("- nothing uncommitted\n")
 		return
 	}
-	fmt.Fprintf(b, "- %d uncommitted change(s)%s:\n", d.ChangeCount, more(len(d.Changes), d.ChangeCount))
+	fmt.Fprintf(b, "- %d uncommitted change(s)%s:\n", d.ChangeCount, more("first", len(d.Changes), d.ChangeCount))
 	for _, c := range d.Changes {
 		fmt.Fprintf(b, "  - `%s`\n", c)
 	}
 }
 
-// more says a list shows only shown of all.
-func more(shown, all int) string {
+// more says a list shows only shown of all, which: the latest, the first.
+func more(which string, shown, all int) string {
 	if shown == all {
 		return ""
 	}
-	return fmt.Sprintf(" (the latest %d)", shown)
+	return fmt.Sprintf(" (the %s %d)", which, shown)
 }
 
 func (h *handover) writeSteps(b *strings.Builder) {
