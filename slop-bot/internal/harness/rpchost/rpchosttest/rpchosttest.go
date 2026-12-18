@@ -42,6 +42,10 @@ type Options struct {
 	SegmentSize int64
 	// Dir holds the agents' session directories; "" is a temp dir.
 	Dir string
+	// Command replaces the wrapper, for a test of one that misbehaves.
+	Command []string
+	// KillWait is the host's; zero is its default.
+	KillWait time.Duration
 }
 
 // Host is an rpchost.Host whose wrapper is this test binary.
@@ -61,8 +65,12 @@ func Host(t *testing.T, opts *Options) (*rpchost.Host, *sessionhost.Tmux) {
 	if opts.SegmentSize > 0 {
 		env = append(env, segmentEnv+"="+strconv.FormatInt(opts.SegmentSize, 10))
 	}
+	command := []string{self}
+	if opts.Command != nil {
+		command = opts.Command
+	}
 	h, err := rpchost.NewHost(&rpchost.Options{
-		Sessions: tmux, Command: []string{self}, Env: env,
+		Sessions: tmux, Command: command, Env: env, KillWait: opts.KillWait,
 		Dir: func(agent ident.AgentID) string { return filepath.Join(dir, string(agent)) },
 	})
 	require.NoError(t, err)

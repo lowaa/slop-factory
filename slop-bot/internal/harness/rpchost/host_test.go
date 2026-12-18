@@ -20,6 +20,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/rpchost"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/rpchost/rpchosttest"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness/sessionhost"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
@@ -282,4 +283,59 @@ func parent(t *testing.T, pid int) int {
 	ppid, err := strconv.Atoi(f[1])
 	require.NoError(t, err)
 	return ppid
+}
+
+// A wrapper that doesn't answer still has its harness killed: by ending
+// the session. The stand-in holds its FIFOs, says it is ready, and ignores
+// every command.
+func TestKillEndsTheSessionWhenTheWrapperDoesntAnswer(t *testing.T) {
+	t.Parallel()
+	shell, err := exec.LookPath("sh")
+	require.NoError(t, err)
+	deaf := []string{shell, "-c", `exec 3<>"$0/stdin" 4<>"$0/ctl"; echo $$ >"$0/ready"; while :; do sleep 0.05; done`}
+	h, tmux := rpchosttest.Host(t, &rpchosttest.Options{Command: deaf, KillWait: 50 * time.Millisecond})
+	p, err := h.Start(ctx(t), agent, sh(t, echo))
+	require.NoError(t, err)
+	t.Cleanup(p.Release)
+	p.Kill()
+	names, err := tmux.List(ctx(t))
+	require.NoError(t, err)
+	assert.NotContains(t, names, rpchost.Session(agent))
+}
+
+func TestAdoptRefusesWhatIsntAHostedSession(t *testing.T) {
+	t.Parallel()
+	h, tmux := rpchosttest.Host(t, &rpchosttest.Options{})
+	_, err := h.Adopt(ctx(t), agent, 0)
+	assert.ErrorIs(t, err, harness.ErrNoSession)
+
+	// A session of the name, but not one this host started.
+	sleep, err := exec.LookPath("sleep")
+	require.NoError(t, err)
+	require.NoError(t, tmux.Start(ctx(t), &sessionhost.StartSpec{Name: rpchost.Session(agent), Argv: []string{sleep, "1000"}}))
+	_, err = h.Adopt(ctx(t), agent, 0)
+	assert.ErrorContains(t, err, "names no directory")
+	require.NoError(t, tmux.SetTag(ctx(t), rpchost.Session(agent), "slop-bot-rpc-dir", "../elsewhere"))
+	_, err = h.Adopt(ctx(t), agent, 0)
+	assert.ErrorContains(t, err, "names no directory", "never a path out of the agent's directory")
+	require.NoError(t, tmux.SetTag(ctx(t), rpchost.Session(agent), "slop-bot-rpc-dir", "run"))
+	_, err = h.Adopt(ctx(t), agent, 0)
+	assert.ErrorContains(t, err, "never started")
+}
+
+func TestAWrapperThatFailsOrHangsFailsTheStart(t *testing.T) {
+	t.Parallel()
+	shell, err := exec.LookPath("sh")
+	require.NoError(t, err)
+	h, _ := rpchosttest.Host(t, &rpchosttest.Options{Command: []string{shell, "-c", "echo broken; exit 3"}})
+	_, err = h.Start(ctx(t), agent, sh(t, echo))
+	assert.ErrorContains(t, err, "wrapper exited with status 3")
+
+	h, _ = rpchosttest.Host(t, &rpchosttest.Options{Command: []string{shell, "-c", "sleep 1000"}})
+	short, cancel := context.WithTimeout(ctx(t), 200*time.Millisecond)
+	defer cancel()
+	_, err = h.Start(short, agent, sh(t, echo))
+	assert.ErrorIs(t, err, context.DeadlineExceeded)
+	_, err = h.Start(ctx(t), agent, &harness.LaunchSpec{})
+	assert.Error(t, err, "no command")
 }
