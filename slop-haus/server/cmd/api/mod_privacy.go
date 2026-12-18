@@ -33,7 +33,7 @@ func newPrivacyModule(d *moduleDeps) (module, error) {
 		return nil, err
 	}
 	services, err := privacy.Setup(d.ctx, &privacy.Config{
-		Engine: d.database.Engine(), Secret: []byte(cfg.JWTSecret), SecureCookies: cfg.SecureCookies(), Logger: d.logHandler,
+		Engine: d.database.Engine(), Secret: []byte(cfg.JWTSecret), InsecureCookies: !cfg.SecureCookies(), Logger: d.logHandler,
 	})
 	if err != nil {
 		return nil, err
