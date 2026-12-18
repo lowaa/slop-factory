@@ -535,7 +535,46 @@ user is told once per hold, and an event is logged per held ticket.
 
 A held ticket that left its harness, model and effort blank, and was never
 started, goes to another configured harness that isn't held. Any other
-ticket waits: it named its harness, or its conversation lives in one.
+ticket waits: it named its harness, or its conversation lives in one. To
+send new work elsewhere for good, rather than ticket by ticket, switch the
+default (see [the default harness](#the-default-harness-and-reloads)).
+
+## The default harness and reloads
+
+A ticket that leaves its harness blank runs on the default harness:
+`default_harness` in the config file, unless the user has switched it with
+`slop-bot harness default <name>`. The switch is for when the default's plan
+is nearly used up and agents are busy, so a restart to edit the file is out:
+it applies at once, is kept in `state.db` so it outlives a restart, and the
+config file isn't edited (it is hand-written and commented).
+`slop-bot harness default --reset` goes back to the file's, and `slop-bot
+status` shows the default whenever it isn't the file's.
+
+A switch moves only work that hasn't started. A ticket that named its
+harness keeps it, and so does one that has been started: its conversation
+lives in its harness, and an agent's harness never changes under it.
+If the previous harness was removed, a new start parks the ticket as
+`misconfigured` until you restore the harness or name another one.
+Tickets not yet started that leave their harness blank go to the new
+default. A start re-reads the default as it begins, so one the scheduler
+picked a moment before the switch goes to the new default too. A switch
+needs a harness the daemon has loaded. A switch the daemon can't honour
+when it starts, or after a reload (the file no longer configures the
+harness, or it doesn't load), is ignored with a warning: blank tickets go
+to the file's default, the switch stays in `state.db`, and `harness
+default` names it until `--reset` drops it.
+
+`slop-bot config reload` applies the config file's harnesses,
+`default_harness`, repos and `doctor.require` the same way, without a
+restart, and lists the other keys it finds changed as needing one (see
+[reloading](configuration.md#reloading-without-a-restart)). A harness or repo
+in use isn't taken away. A reload that removes or changes a harness with
+agents that haven't ended, or a repo agents have worktrees of, is refused,
+and nothing of it is applied. Starting agents and reloads exclude each other,
+so an agent can't start on a harness while it is being removed.
+`slop-bot harness list` shows each harness as the daemon runs it (loaded or
+why not, driver, model, default, agents, plan-limit hold) beside doctor's
+checks of it, and marks what the file changes until the next reload.
 
 ## Hosted harness processes
 

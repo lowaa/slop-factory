@@ -19,7 +19,7 @@ import (
 
 func (f *fixture) setLimits(values map[string]int) {
 	f.t.Helper()
-	require.NoError(f.t, f.limits.Set(f.ctx(), ident.UserPrincipal(), values))
+	require.NoError(f.t, f.limits.SetConcurrency(f.ctx(), ident.UserPrincipal(), values))
 }
 
 // admitsNothing runs a scheduler pass and lets any start it began settle,

@@ -179,7 +179,7 @@ func (m *Manager) newAgent(args *agentArgs) (*agent, error) {
 	c := &agentfsm.Ctx{
 		ID: args.id, Ticket: args.ticket, Caps: args.caps, Since: since,
 		Policy: agentfsm.Policy{
-			Nudges: m.opts.Config.Agents.Nudges, Recoveries: recoveryLimit, HeldRetry: heldRetry, ParkGrace: parkGrace,
+			Nudges: m.cfg().Agents.Nudges, Recoveries: recoveryLimit, HeldRetry: heldRetry, ParkGrace: parkGrace,
 		},
 	}
 	args.recorded.Restore(c)

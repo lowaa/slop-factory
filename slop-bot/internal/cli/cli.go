@@ -132,6 +132,8 @@ func (a *app) root() *cobra.Command {
 		a.upgradeCmd(),
 		a.ticketCmd(),
 		a.worktreesCmd(),
+		a.harnessCmd(),
+		a.configCmd(),
 		a.tuiCmd(),
 		a.hookCmd(),
 		a.rpcHostCmd(),
@@ -232,6 +234,8 @@ func (a *app) daemonCmd() *cobra.Command {
 			d, err := newDaemon(&daemon.Options{
 				Config: cfg, Paths: p, Logger: logger, Clock: clock.Real{},
 				CLIReference: AgentReference(cmd.Root()),
+				// A reload reads the file the daemon started on, as it did.
+				LoadConfig: func() (*config.Config, error) { return a.loadConfig(p) },
 			})
 			if err != nil {
 				return err

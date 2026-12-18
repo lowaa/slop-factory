@@ -65,7 +65,7 @@ func (m *Manager) newSweeper(agents *state.Agents, messages *state.Messages) *sw
 		},
 		streaming: m.slots.streaming,
 		event:     m.event,
-		config:    m.opts.Config, clock: m.opts.Clock, logger: m.opts.Logger,
+		config:    m.cfg(), clock: m.opts.Clock, logger: m.opts.Logger,
 	}
 }
 

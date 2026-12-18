@@ -2,6 +2,7 @@ package state_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -201,4 +202,95 @@ func TestTranscripts(t *testing.T) {
 
 	require.NoError(t, f.Transcripts.Remove(ctx, "/t/a1-2.jsonl"))
 	assert.ErrorIs(t, f.Transcripts.Remove(ctx, "/t/a1-2.jsonl"), state.ErrNotFound)
+}
+
+func TestTheDefaultHarnessOverrideIsSetAndDroppedWithItsEvents(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := context.Background()
+	got, err := f.Settings.DefaultHarness(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, got, "none until one is set")
+
+	var befores []string
+	change := func(name string) error {
+		return f.Settings.ChangeDefaultHarness(ctx, &state.DefaultHarnessChange{Name: name, Check: func(before string) ([]*state.NewEvent, error) {
+			befores = append(befores, before)
+			return []*state.NewEvent{{Type: "default_harness.changed"}}, nil
+		}})
+	}
+	require.NoError(t, change("codex"))
+	require.NoError(t, change("pi"))
+	got, err = f.Settings.DefaultHarness(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, "pi", got)
+	require.NoError(t, change(""))
+	got, err = f.Settings.DefaultHarness(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, got)
+	assert.Equal(t, []string{"", "codex", "pi"}, befores)
+	evs, err := f.Events.ReadAfter(ctx, 0, 0)
+	require.NoError(t, err)
+	assert.Len(t, evs, 3)
+}
+
+// A refused change writes neither the override nor its events.
+func TestARefusedDefaultHarnessChangeWritesNothing(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := context.Background()
+	refused := errors.New("refused")
+	err := f.Settings.ChangeDefaultHarness(ctx, &state.DefaultHarnessChange{Name: "codex", Check: func(string) ([]*state.NewEvent, error) {
+		return nil, refused
+	}})
+	require.ErrorIs(t, err, refused)
+	got, err := f.Settings.DefaultHarness(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, got)
+	evs, err := f.Events.ReadAfter(ctx, 0, 0)
+	require.NoError(t, err)
+	assert.Empty(t, evs)
+}
+
+func TestDefaultHarnessAndEventRollBackTogether(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := context.Background()
+	change := func(name string) error {
+		return f.Settings.ChangeDefaultHarness(ctx, &state.DefaultHarnessChange{Name: name, Check: func(string) ([]*state.NewEvent, error) {
+			return []*state.NewEvent{{Type: "default_harness.changed"}}, nil
+		}})
+	}
+	require.NoError(t, change("codex"))
+	require.NoError(t, f.exec(t, `CREATE TRIGGER no_reset BEFORE DELETE ON settings
+		BEGIN SELECT RAISE(ABORT, 'reset refused'); END`))
+	require.ErrorContains(t, change(""), "reset refused")
+	require.NoError(t, f.exec(t, `CREATE TRIGGER no_events BEFORE INSERT ON events
+		BEGIN SELECT RAISE(ABORT, 'events refused'); END`))
+	require.ErrorContains(t, change("pi"), "events refused")
+	got, err := f.Settings.DefaultHarness(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, "codex", got)
+	evs, err := f.Events.ReadAfter(ctx, 0, 0)
+	require.NoError(t, err)
+	assert.Len(t, evs, 1)
+}
+
+func TestUnreadableHarnessSettingsAreNotTreatedAsUnset(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := context.Background()
+	require.NoError(t, f.exec(t, `INSERT INTO settings (key, value, updated_at) VALUES ('limit.pi/week', 'broken', 1)`))
+	_, err := f.Settings.HarnessLimits(ctx)
+	require.ErrorContains(t, err, "limit.pi/week")
+	require.NoError(t, f.exec(t, "DROP TABLE settings"))
+	_, err = f.Settings.HarnessLimits(ctx)
+	require.ErrorContains(t, err, "reading harness limits")
+	_, err = f.Settings.DefaultHarness(ctx)
+	require.ErrorContains(t, err, "reading setting harness.default")
+	err = f.Settings.ChangeDefaultHarness(ctx, &state.DefaultHarnessChange{Name: "pi", Check: func(string) ([]*state.NewEvent, error) {
+		t.Fatal("cannot change an unreadable override")
+		return nil, nil
+	}})
+	require.ErrorContains(t, err, "reading setting harness.default")
 }

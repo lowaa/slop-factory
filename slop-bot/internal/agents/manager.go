@@ -66,9 +66,16 @@ type Worktrees interface {
 	Scan(ctx context.Context) ([]*worktree.Worktree, error)
 }
 
+// Config is the config in force, read afresh at each use: a reload or an
+// override changes it under a running manager (liveconfig.Live). A
+// *config.Config is one that never changes.
+type Config interface {
+	Current() *config.Config
+}
+
 // Options are the Manager's dependencies.
 type Options struct {
-	Config *config.Config
+	Config Config
 	// Concurrency is the limits the pools admit by, read at every
 	// admission: the file's (Config itself), or with the user's runtime
 	// overrides over them (concurrency.Limits).
@@ -172,6 +179,10 @@ type Manager struct {
 	parkChosen func(id ident.AgentID)
 
 	limits *limits
+	// spawning fences the config changes that take a harness or repo away
+	// (Reconfigure, the write side) from the starts that may be about to
+	// use one (createAgent, the read side).
+	spawning sync.RWMutex
 	// wake fires when the earliest held harness's window resets, at
 	// wakeTime; only the scheduler goroutine touches them.
 	wake     <-chan time.Time
@@ -216,6 +227,19 @@ func New(opts *Options) (*Manager, error) {
 		return nil, errors.New("agents: New is missing a dependency")
 	}
 	return newManager(opts), nil
+}
+
+// cfg is the config in force.
+func (m *Manager) cfg() *config.Config { return m.opts.Config.Current() }
+
+// Reconfigure runs fn with no agent being created. A start holds the other
+// side from looking its harness up until its agent's record is in
+// state.db, worktrees made, so what fn reads of the live agents is every
+// one there is, and none starts on a harness or repo fn takes away.
+func (m *Manager) Reconfigure(fn func() error) error {
+	m.spawning.Lock()
+	defer m.spawning.Unlock()
+	return fn()
 }
 
 // newManager is New, unchecked: its slotScheduler runs until everything

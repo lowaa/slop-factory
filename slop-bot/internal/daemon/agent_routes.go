@@ -10,6 +10,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
+	"github.com/lowaa/slop-factory/slop-bot/internal/liveconfig"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
@@ -295,8 +296,12 @@ type statusReader struct {
 	reviews  reviewStore
 	autonomy autonomySetting
 	cfg      *config.Config
-	// settings are the effective settings, runtime overrides among them.
-	settings interface{ Effective() []config.Setting }
+	// settings are the effective settings, runtime overrides among them,
+	// and the default harness in force.
+	settings interface {
+		Effective() []config.Setting
+		Default() *liveconfig.Default
+	}
 }
 
 func (s *statusReader) read(ctx context.Context) (*api.Status, error) {
@@ -305,7 +310,7 @@ func (s *statusReader) read(ctx context.Context) (*api.Status, error) {
 		return nil, err
 	}
 	out := &api.Status{Agents: []api.AgentStatus{}, Autonomy: s.autonomy.Autonomous(ctx), Budget: s.cfg.AutonomyBudget(),
-		Limits: []api.HarnessLimit{}, Settings: apiSettings(s.settings.Effective())}
+		Limits: []api.HarnessLimit{}, Settings: apiSettings(s.settings.Effective()), DefaultHarness: apiDefault(s.settings.Default())}
 	for _, l := range s.live.Limits() {
 		out.Limits = append(out.Limits, apiLimit(&l))
 	}

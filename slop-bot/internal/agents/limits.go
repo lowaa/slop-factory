@@ -90,7 +90,7 @@ func (m *Manager) reportLimit(ctx context.Context, name string, l *harness.Limit
 }
 
 func (m *Manager) threshold(name string) float64 {
-	if hc := m.opts.Config.Harnesses[name]; hc != nil {
+	if hc := m.cfg().Harnesses[name]; hc != nil {
 		return hc.LimitThreshold
 	}
 	return 100
@@ -164,32 +164,32 @@ func (e *errHeld) Error() string {
 	return fmt.Sprintf("%s is at its plan limit until %s", e.harness, e.until.Format(time.RFC3339))
 }
 
-// specFor is the agent spec t starts with. When its harness is at its
-// limit, a ticket that left the harness, model and effort blank and has
-// never been started goes to another configured harness that isn't; any
-// other ticket waits. A ticket that names a harness chose it, and a started
+// specFor is the agent spec t starts with. A started ticket that left its
+// harness blank starts again on the harness its last agent ran on. If that
+// harness was removed, validation parks the ticket instead of moving it.
+// When its harness is at its limit, a ticket that left the harness, model and effort blank and has never
+// been started goes to another configured harness that isn't; any other
+// ticket waits. A ticket that names a harness chose it, and a started
 // ticket's conversation lives in its harness, so neither is moved. A model
 // or effort is one harness's, and not every harness's efforts are checked
 // before a spawn.
 func (m *Manager) specFor(ctx context.Context, t *tickets.Ticket) (tickets.AgentSpec, error) {
-	spec := agentspec.Resolve(t.Agent, m.opts.Config)
+	cfg := m.cfg()
+	asked, err := m.asked(ctx, t)
+	if err != nil {
+		return asked, err
+	}
+	spec := agentspec.Resolve(asked, cfg)
 	until, held := m.heldUntil(spec.Harness)
 	if !held {
 		return spec, nil
 	}
 	hold := &errHeld{harness: spec.Harness, until: until}
-	if t.Agent.Harness != "" || t.Agent.Model != "" || t.Agent.Effort != "" {
+	if asked.Harness != "" || asked.Model != "" || asked.Effort != "" {
 		return spec, hold
 	}
-	_, err := m.opts.State.Agents.LatestForTicket(ctx, t.ID)
-	if !errors.Is(err, state.ErrNotFound) {
-		if err != nil {
-			m.opts.Logger.Warn("agents: checking whether a held ticket was started", "ticket", t.ID, "err", err)
-		}
-		return spec, hold
-	}
-	names := make([]string, 0, len(m.opts.Config.Harnesses))
-	for n := range m.opts.Config.Harnesses {
+	names := make([]string, 0, len(cfg.Harnesses))
+	for n := range cfg.Harnesses {
 		names = append(names, n)
 	}
 	slices.Sort(names)
@@ -207,12 +207,30 @@ func (m *Manager) specFor(ctx context.Context, t *tickets.Ticket) (tickets.Agent
 		// model resolved to the held harness's, which n may not run.
 		asked := t.Agent
 		asked.Harness = n
-		alt := agentspec.Resolve(asked, m.opts.Config)
-		if agentspec.Validate(alt, m.opts.Config) == nil {
+		alt := agentspec.Resolve(asked, cfg)
+		if agentspec.Validate(alt, cfg) == nil {
 			return alt, nil
 		}
 	}
 	return spec, hold
+}
+
+// asked is t's own spec, with a blank harness filled from its last agent
+// when it has been started (specFor). Never guess on a failed lookup.
+func (m *Manager) asked(ctx context.Context, t *tickets.Ticket) (tickets.AgentSpec, error) {
+	asked := t.Agent
+	if asked.Harness != "" {
+		return asked, nil
+	}
+	a, err := m.opts.State.Agents.LatestForTicket(ctx, t.ID)
+	switch {
+	case errors.Is(err, state.ErrNotFound):
+		return asked, nil
+	case err != nil:
+		return asked, err
+	}
+	asked.Harness = a.Harness
+	return asked, nil
 }
 
 // noteHeld records, once per hold, that t is waiting on its harness's

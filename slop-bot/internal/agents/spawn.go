@@ -23,10 +23,9 @@ import (
 // errMisconfigured is a ticket whose agent spec can't run here.
 var errMisconfigured = errors.New("agents: misconfigured")
 
-// spawn starts an agent for t, which the scheduler found eligible, with
-// spec: t's own, resolved, or the fallback specFor chose. It runs
+// spawn starts an agent for t, which the scheduler found eligible. It runs
 // on its own goroutine (goStart), under a context Stop cancels.
-func (m *Manager) spawn(ctx context.Context, t *tickets.Ticket, pool state.Pool, spec tickets.AgentSpec) {
+func (m *Manager) spawn(ctx context.Context, t *tickets.Ticket, pool state.Pool) {
 	// Read again now this start holds the ticket's place: the scheduler's
 	// list can predate a start that settled meanwhile, such as a failed one
 	// that parked the ticket as misconfigured.
@@ -45,53 +44,19 @@ func (m *Manager) spawn(ctx context.Context, t *tickets.Ticket, pool state.Pool,
 		m.opts.Logger.Log(ctx, level, "agents: claiming a ticket", "ticket", t.ID, "err", err)
 		return
 	}
-	if err := m.spawnAgent(ctx, t, pool, spec); err != nil && !errors.Is(err, errMisconfigured) {
+	if err := m.spawnAgent(ctx, t, pool); err != nil && !errors.Is(err, errMisconfigured) {
 		m.opts.Logger.Warn("agents: spawning", "ticket", t.ID, "err", err)
 	}
 }
 
-func (m *Manager) spawnAgent(ctx context.Context, t *tickets.Ticket, pool state.Pool, spec tickets.AgentSpec) error {
-	h, ok := m.opts.Harnesses.Harness(spec.Harness)
-	if err := agentspec.Validate(spec, m.opts.Config); err != nil || !ok {
-		if err == nil {
-			err = fmt.Errorf("%w: harness %q has no implementation in this build", agentspec.ErrInvalid, spec.Harness)
-		}
-		return m.misconfigure(ctx, t, err)
-	}
-	id, err := newAgentID(t.ID)
-	if err != nil {
+func (m *Manager) spawnAgent(ctx context.Context, t *tickets.Ticket, pool state.Pool) error {
+	m.spawning.RLock()
+	c, err := m.createAgent(ctx, t, pool)
+	m.spawning.RUnlock()
+	if err != nil || c == nil {
 		return err
 	}
-	token, hash, err := m.opts.Credentials.Issue()
-	if err != nil {
-		return err
-	}
-	var wts []*worktree.Worktree
-	if len(t.Repos) > 0 {
-		if wts, err = m.opts.Worktrees.Create(ctx, t.ID, t.Repos, t.Repos[0]); err != nil {
-			// What Create made before failing is nobody's yet: clean it up
-			// rather than leave it for a cleanup that has no record of it.
-			m.reportCleanup(ctx, "", t.ID, m.opts.Worktrees.Cleanup(context.WithoutCancel(ctx), t.ID, wts))
-			if m.base.Err() != nil {
-				// Cut short by the daemon stopping, not a ticket that can't
-				// run: the next start tries again.
-				return fmt.Errorf("agents: creating worktrees for ticket %s: %w", t.ID, err)
-			}
-			return m.misconfigure(ctx, t, fmt.Errorf("creating worktrees: %w%s", err, brokenHint(t.ID, err)))
-		}
-	}
-	blocked := len(t.BlockedBy) > 0
-	if _, err := m.opts.State.Agents.Create(ctx, &state.NewAgent{
-		// The configured name, not the implementation's: resume looks the
-		// harness up by it.
-		ID: id, Ticket: t.ID, Harness: spec.Harness, Driver: h.Driver(), Model: spec.Model, Effort: spec.Effort,
-		Pool: pool, State: state.StateStarting, Reason: "spawned", TokenHash: hash,
-		Worktrees: stateWorktrees(wts),
-		// The kick-off says so.
-		BlockedTold: blocked,
-	}); err != nil {
-		return err
-	}
+	id, h, spec, wts, token, blocked := c.id, c.h, c.spec, c.wts, c.token, c.blocked
 	ws, err := m.workspace(&workspaceArgs{id: id, ticket: t, spec: spec, wts: wts, token: token})
 	if err != nil {
 		m.failStart(ctx, id, t, err)
@@ -126,6 +91,76 @@ func (m *Manager) spawnAgent(ctx context.Context, t *tickets.Ticket, pool state.
 	// open ticket's work starts now: no event may come to say so.
 	m.syncNow(ctx, t.ID)
 	return nil
+}
+
+// created is an agent createAgent recorded, for spawnAgent to start.
+type created struct {
+	id      ident.AgentID
+	h       harness.AIHarness
+	spec    tickets.AgentSpec
+	wts     []*worktree.Worktree
+	token   string
+	blocked bool
+}
+
+// createAgent records t's agent, and makes its worktrees, under the read
+// side of spawning: a reload takes away no harness or repo it is using
+// meanwhile (Reconfigure). Nil, with no error, is a start that waits: its
+// harness is at its limit.
+func (m *Manager) createAgent(ctx context.Context, t *tickets.Ticket, pool state.Pool) (*created, error) {
+	// A switch or reload since scheduling may have changed the default,
+	// the configured model, or which harnesses are held.
+	spec, err := m.specFor(ctx, t)
+	var hold *errHeld
+	if errors.As(err, &hold) {
+		// The scheduler, kicked as this start settles, notes the hold.
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	h, ok := m.opts.Harnesses.Harness(spec.Harness)
+	if err := agentspec.Validate(spec, m.cfg()); err != nil || !ok {
+		if err == nil {
+			err = fmt.Errorf("%w: harness %q has no implementation in this build", agentspec.ErrInvalid, spec.Harness)
+		}
+		return nil, m.misconfigure(ctx, t, err)
+	}
+	id, err := newAgentID(t.ID)
+	if err != nil {
+		return nil, err
+	}
+	token, hash, err := m.opts.Credentials.Issue()
+	if err != nil {
+		return nil, err
+	}
+	var wts []*worktree.Worktree
+	if len(t.Repos) > 0 {
+		if wts, err = m.opts.Worktrees.Create(ctx, t.ID, t.Repos, t.Repos[0]); err != nil {
+			// What Create made before failing is nobody's yet: clean it up
+			// rather than leave it for a cleanup that has no record of it.
+			m.reportCleanup(ctx, "", t.ID, m.opts.Worktrees.Cleanup(context.WithoutCancel(ctx), t.ID, wts))
+			if m.base.Err() != nil {
+				// Cut short by the daemon stopping, not a ticket that can't
+				// run: the next start tries again.
+				return nil, fmt.Errorf("agents: creating worktrees for ticket %s: %w", t.ID, err)
+			}
+			return nil, m.misconfigure(ctx, t, fmt.Errorf("creating worktrees: %w%s", err, brokenHint(t.ID, err)))
+		}
+	}
+	blocked := len(t.BlockedBy) > 0
+	if _, err := m.opts.State.Agents.Create(ctx, &state.NewAgent{
+		// The configured name, not the implementation's: resume looks the
+		// harness up by it.
+		ID: id, Ticket: t.ID, Harness: spec.Harness, Driver: h.Driver(), Model: spec.Model, Effort: spec.Effort,
+		Pool: pool, State: state.StateStarting, Reason: "spawned", TokenHash: hash,
+		Worktrees: stateWorktrees(wts),
+		// The kick-off says so.
+		BlockedTold: blocked,
+	}); err != nil {
+		return nil, err
+	}
+	return &created{id: id, h: h, spec: spec, wts: wts, token: token, blocked: blocked}, nil
 }
 
 // kickOff gives a new agent its ticket. It goes through the inbox like any
@@ -405,19 +440,19 @@ func (m *Manager) workspace(args *workspaceArgs) (*harness.Workspace, error) {
 			ID: string(t.ID), Title: t.Title, AutoMerge: t.AutoMerge, Branches: worktree.TicketBranches(t.ID),
 		},
 		CLI:                m.opts.CLI,
-		Nudges:             m.opts.Config.Agents.Nudges,
+		Nudges:             m.cfg().Agents.Nudges,
 		Autonomy:           m.autonomy(context.Background()),
-		AgentsMaySetUrgent: *m.opts.Config.AgentsMaySetUrgent,
+		AgentsMaySetUrgent: *m.cfg().AgentsMaySetUrgent,
 		CLIReference:       m.opts.CLIReference,
 	}
-	for _, r := range m.opts.Config.Repos {
+	for _, r := range m.cfg().Repos {
 		data.Repos = append(data.Repos, briefing.Repo{Name: r.Name, Path: r.Path})
 	}
 	ws := &harness.Workspace{
 		Agent: id, Ticket: t.ID, Dir: dir, Model: spec.Model, Effort: spec.Effort,
 		Env: map[string]string{api.AgentTokenEnv: token},
 	}
-	if hc := m.opts.Config.Harnesses[spec.Harness]; hc != nil {
+	if hc := m.cfg().Harnesses[spec.Harness]; hc != nil {
 		ws.Permissive = *hc.Permissive
 		ws.APIKeyOptIn = hc.APIKeyOptIn
 	}
@@ -435,7 +470,7 @@ func (m *Manager) workspace(args *workspaceArgs) (*harness.Workspace, error) {
 		// started, with that worktree as another directory.
 		ws.Dir = args.cwd
 	}
-	path, text, err := briefing.Write(dir, data, m.opts.Config.BriefingPath)
+	path, text, err := briefing.Write(dir, data, m.cfg().BriefingPath)
 	if err != nil {
 		return nil, err
 	}
@@ -476,7 +511,7 @@ func (m *Manager) worktreesOf(a *state.Agent) []*worktree.Worktree {
 	out := make([]*worktree.Worktree, 0, len(a.Worktrees))
 	for _, w := range a.Worktrees {
 		wt := &worktree.Worktree{Ticket: a.Ticket, Repo: w.Repo, Path: w.Path, Branch: w.Branch, Primary: w.Primary}
-		if r, ok := m.opts.Config.Repo(w.Repo); ok {
+		if r, ok := m.cfg().Repo(w.Repo); ok {
 			wt.RepoPath = r.Path
 		}
 		out = append(out, wt)

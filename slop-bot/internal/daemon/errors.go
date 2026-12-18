@@ -9,6 +9,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/agentspec"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
+	"github.com/lowaa/slop-factory/slop-bot/internal/liveconfig"
 	"github.com/lowaa/slop-factory/slop-bot/internal/reviews"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ticketsvc"
@@ -80,6 +81,13 @@ var ErrorCodes = sync.OnceValue(func() *control.Errors {
 
 		// The concurrency overrides.
 		control.ErrorCode{Err: config.ErrInvalidOverride, Code: "concurrency_invalid", Status: http.StatusBadRequest},
+
+		// The default harness, and reloads.
+		control.ErrorCode{Err: config.ErrUnknownHarness, Code: "unknown_harness", Status: http.StatusBadRequest},
+		control.ErrorCode{Err: liveconfig.ErrNotLoaded, Code: "harness_not_loaded", Status: http.StatusConflict},
+		control.ErrorCode{Err: config.ErrInvalidReload, Code: "config_invalid", Status: http.StatusBadRequest},
+		control.ErrorCode{Err: liveconfig.ErrRefused, Code: "reload_refused", Status: http.StatusConflict},
+		control.ErrorCode{Err: errNoReload, Code: "no_reload", Status: http.StatusNotImplemented},
 
 		// Observing and worktrees.
 		control.ErrorCode{Err: errNoAgent, Code: "no_agent", Status: http.StatusNotFound},

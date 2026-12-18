@@ -9,11 +9,11 @@ import (
 	"log/slog"
 	"os"
 	osuser "os/user"
+	"sync"
 	"time"
 
 	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
-	"github.com/lowaa/slop-factory/slop-bot/internal/concurrency"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/execx"
@@ -21,7 +21,9 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/gitx"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/registry"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/sessionhost"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness/tuidriver"
 	"github.com/lowaa/slop-factory/slop-bot/internal/lifecycle"
+	"github.com/lowaa/slop-factory/slop-bot/internal/liveconfig"
 	"github.com/lowaa/slop-factory/slop-bot/internal/mergeguard"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
 	"github.com/lowaa/slop-factory/slop-bot/internal/reviews"
@@ -44,16 +46,20 @@ const StopTimeout = shutdown.Drain
 // Options are the daemon's inputs.
 type Options struct {
 	Config *config.Config
-	Paths  *paths.Paths
-	Logger *slog.Logger
-	Clock  clock.Clock
+	// LoadConfig reads the config file again, as Config was read, for a
+	// reload (`slop-bot config reload`); nil refuses reloads.
+	LoadConfig func() (*config.Config, error)
+	Paths      *paths.Paths
+	Logger     *slog.Logger
+	Clock      clock.Clock
 	// CLIReference is the briefing's command list, generated from the CLI's
 	// command tree (which imports this package, so it hands it in).
 	CLIReference string
 	// CLIPath is how agents run slop-bot; "" means this binary.
 	CLIPath string
-	// Harnesses replaces the implementations built from the config, by
-	// harness name: tests run fakes this way.
+	// Harnesses replaces the registry's drivers for the configured
+	// harnesses, by name: tests run fakes this way. A configured harness
+	// it doesn't name isn't loaded.
 	Harnesses map[string]*registry.Driver
 	// Registry is the harnesses the config's names are looked up in; nil is
 	// registry.Builtin. Tests give their own, so a harness they register
@@ -87,9 +93,9 @@ type Daemon struct {
 	backend *backends.Backend
 	tickets tickets.TicketingSystem
 	machine ident.MachineID
-	// limits are the concurrency limits in force: the file's, with the
-	// user's runtime overrides from state.db.
-	limits *concurrency.Limits
+	// live is the config in force: the file's, with the user's runtime
+	// overrides from state.db, and the live keys of every reload since.
+	live *liveconfig.Live
 
 	// Set by build.
 	startedAt   time.Time
@@ -99,13 +105,16 @@ type Daemon struct {
 	guard       *toolGuard
 	transcripts *store.Library
 	archive     *store.Archive
-	// host and hub are slop-bot's tmux server and the TUI harnesses' hook
-	// hub; nil when no harness runs in it (no tmux, or no harness needs
-	// it).
-	host sessionhost.SessionHost
-	hub  *hookHub
-	// tmuxHost is host, made once for the TUI kit and the rpc host.
+	harnesses   *Harnesses
+	// A reload can create the shared tmux server for either driver,
+	// and the hook hub when the first TUI harness is added.
 	tmuxHost *sessionhost.Tmux
+	tuiMu    sync.Mutex
+	host     sessionhost.SessionHost
+	hub      *hookHub
+	tui      *tuidriver.Sessions
+	// reloads serialises reloads of the config file.
+	reloads sync.Mutex
 }
 
 // New checks the daemon's options; nothing opens or starts until Run.
@@ -178,7 +187,10 @@ func (d *Daemon) open(ctx context.Context) error {
 	if d.machine, err = d.state.Settings.MachineID(ctx); err != nil {
 		return err
 	}
-	if d.limits, err = concurrency.Load(ctx, &concurrency.Options{Config: o.Config, Store: d.state.Concurrency, Logger: o.Logger}); err != nil {
+	if d.live, err = liveconfig.Load(ctx, &liveconfig.Options{
+		Config: o.Config, Concurrency: d.state.Concurrency, Defaults: d.state.Settings, Events: d.state.Events,
+		Loaded: d.loaded, Logger: o.Logger,
+	}); err != nil {
 		return err
 	}
 	if d.backend, err = backends.Open(ctx, &backends.Options{Config: o.Config, Paths: o.Paths, Logger: o.Logger, Clock: o.Clock}); err != nil {
@@ -221,22 +233,23 @@ func (d *Daemon) build() (*lifecycle.Group, error) {
 	if err != nil {
 		return nil, err
 	}
+	d.live.SettleDefault()
 	if d.archive, err = store.NewArchive(&store.ArchiveOptions{
 		Dir: o.Paths.TranscriptsDir(), Index: d.state.Transcripts, Retain: o.Config.Retention.Transcripts.D(), Clock: o.Clock,
 	}); err != nil {
 		return nil, err
 	}
 	d.transcripts = store.NewLibrary(harnesses, d.archive)
-	wts, err := worktree.NewManager(&worktree.Options{WorkspaceDir: o.Config.WorkspaceDir, Repos: o.Config, Git: git, Logger: o.Logger})
+	wts, err := worktree.NewManager(&worktree.Options{WorkspaceDir: o.Config.WorkspaceDir, Repos: d.live, Git: git, Logger: o.Logger})
 	if err != nil {
 		return nil, err
 	}
 	d.reviews = reviews.New(&reviews.Options{
-		Store: d.state.Reviews, Agents: d.state.Agents, Repos: o.Config, Git: git,
+		Store: d.state.Reviews, Agents: d.state.Agents, Repos: d.live, Git: git,
 		Forges: forges.New(execx.Exec{Timeout: reviews.DefaultTimeout}), Logger: o.Logger, Clock: o.Clock,
 	})
 	if d.agents, err = agents.New(&agents.Options{
-		Config: o.Config, Concurrency: d.limits, Paths: o.Paths, State: d.state, Tickets: d.tickets,
+		Config: d.live, Concurrency: d.live, Paths: o.Paths, State: d.state, Tickets: d.tickets,
 		CursorKey: d.backend.CursorKey, Machine: d.machine, Harnesses: harnesses, Worktrees: wts, User: d.user, Logger: o.Logger,
 		Clock: o.Clock, CLI: o.CLIPath, CLIReference: o.CLIReference, Transcripts: d.transcripts,
 		Credentials: control.AgentTokens{}, Reviews: d.reviews,
@@ -300,7 +313,7 @@ func (d *Daemon) routes() {
 	o := d.opts
 	auto := &autonomy{settings: d.state.Settings, cfg: o.Config}
 	svc := ticketsvc.New(&ticketsvc.Options{
-		Tickets: d.tickets, Config: o.Config, User: d.user,
+		Tickets: d.tickets, Config: d.live, User: d.user,
 		Live: liveAgents{d.state.Agents}, Autonomy: auto, Teller: d.agents,
 	})
 	views := &views{svc: svc, reviews: d.state.Reviews}
@@ -309,15 +322,18 @@ func (d *Daemon) routes() {
 		agents: d.agents, inbox: d.state.Messages, asks: d.state.Messages, tickets: svc, views: views,
 		events: d.state.Events, autonomy: auto, guard: d.guard,
 		status: &statusReader{agents: d.state.Agents, live: d.agents, tickets: svc, activity: d.state.Events, reviews: d.state.Reviews,
-			autonomy: auto, cfg: o.Config, settings: d.limits},
+			autonomy: auto, cfg: o.Config, settings: d.live},
 	}).register(d.server)
-	(&concurrencyRoutes{limits: d.limits, scheduler: d.agents}).register(d.server)
+	(&concurrencyRoutes{limits: d.live, scheduler: d.agents}).register(d.server)
+	(&harnessRoutes{live: d.live, harnesses: d.harnesses, agents: d.state.Agents, limits: d.agents, scheduler: d.agents,
+		preview: d.previewReload}).register(d.server)
+	(&configRoutes{reload: d.reload}).register(d.server)
 	(&attachRoutes{
 		agents: d.agents, clock: o.Clock, lease: o.Config.Agents.AttachLease.D(), tuiGrace: o.TUIGrace,
 		stopping: d.server.Stopping(), logger: o.Logger,
 	}).register(d.server)
 	(&observeRoutes{agents: d.state.Agents, events: d.state.Events, transcripts: d.transcripts, clock: o.Clock}).register(d.server)
-	(&hookRoutes{hub: d.hub}).register(d.server)
+	(&hookRoutes{hub: func() *hookHub { _, hub := d.tuiHost(); return hub }}).register(d.server)
 	(&worktreeRoutes{worktrees: d.agents}).register(d.server)
 	(&healthRoutes{startedAt: func() time.Time { return d.startedAt }, socket: o.Paths.Socket(), feed: d.tickets}).register(d.server)
 }
@@ -386,6 +402,12 @@ func (d *Daemon) startFeed(ctx context.Context) error {
 		return d.tickets.Start(ctx, "")
 	}
 	return err
+}
+
+// loaded reports whether the daemon runs a harness. Before the harnesses
+// are built (Load reads the overrides first) every one counts.
+func (d *Daemon) loaded(name string) bool {
+	return d.harnesses == nil || d.harnesses.Loaded(name)
 }
 
 // userID is who this slop-bot runs for: the config's user, or the OS user.

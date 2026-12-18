@@ -47,10 +47,16 @@ type UserTeller interface {
 	TellUser(ctx context.Context, body string)
 }
 
+// Config is the config in force, read afresh at each use
+// (liveconfig.Live); a *config.Config never changes.
+type Config interface {
+	Current() *config.Config
+}
+
 // Options are a Service's inputs.
 type Options struct {
 	Tickets  tickets.TicketingSystem
-	Config   *config.Config
+	Config   Config
 	User     tickets.UserID
 	Live     LiveAgents
 	Autonomy Autonomy
@@ -110,7 +116,7 @@ func (s *Service) agentFiling(ctx context.Context, nt *tickets.NewTicket) (filed
 		return nil, err
 	}
 	n += s.filing
-	full := n >= s.o.Config.AutonomyBudget()
+	full := n >= s.o.Config.Current().AutonomyBudget()
 	tellNow := full && !s.budgetFull
 	s.budgetFull = full
 	if !full {
@@ -119,7 +125,7 @@ func (s *Service) agentFiling(ctx context.Context, nt *tickets.NewTicket) (filed
 	s.budgetMu.Unlock()
 	if tellNow && s.o.Teller != nil {
 		s.o.Teller.TellUser(ctx, fmt.Sprintf("agents have filed %d outstanding tickets, the budget (%d per agent slot): further filings are refused until some finish",
-			n, s.o.Config.Autonomy.TicketsPerAgent))
+			n, s.o.Config.Current().Autonomy.TicketsPerAgent))
 	}
 	if full {
 		return nil, ErrBudget
@@ -269,7 +275,8 @@ func (s *Service) SpecError(t *tickets.Ticket) error { return s.checkSpec(t.Agen
 
 // checkSpec refuses a spec this machine can't run, at filing or edit time.
 func (s *Service) checkSpec(spec tickets.AgentSpec) error {
-	return agentspec.Validate(agentspec.Resolve(spec, s.o.Config), s.o.Config)
+	cfg := s.o.Config.Current()
+	return agentspec.Validate(agentspec.Resolve(spec, cfg), cfg)
 }
 
 // checkRepos refuses repos this machine's repo lookup doesn't have, or a
@@ -283,7 +290,7 @@ func (s *Service) checkRepos(repos []string) error {
 			return fmt.Errorf("%w: repo %q is named twice", tickets.ErrInvalid, name)
 		}
 		seen[name] = true
-		if _, ok := s.o.Config.Repo(name); !ok && strings.TrimSpace(name) != "" {
+		if _, ok := s.o.Config.Current().Repo(name); !ok && strings.TrimSpace(name) != "" {
 			return fmt.Errorf("%w: repo %q isn't in this machine's config (repos: %s)", tickets.ErrInvalid, name, s.repoNames())
 		}
 	}
@@ -291,8 +298,9 @@ func (s *Service) checkRepos(repos []string) error {
 }
 
 func (s *Service) repoNames() string {
-	names := make([]string, 0, len(s.o.Config.Repos))
-	for _, r := range s.o.Config.Repos {
+	repos := s.o.Config.Current().Repos
+	names := make([]string, 0, len(repos))
+	for _, r := range repos {
 		names = append(names, r.Name)
 	}
 	if len(names) == 0 {

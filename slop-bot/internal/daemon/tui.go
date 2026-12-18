@@ -85,8 +85,8 @@ func (h *hookHub) close() {
 
 // hookRoutes relays TUI harnesses' hooks to their conversations.
 type hookRoutes struct {
-	// hub is nil when no harness runs under the tui driver.
-	hub *hookHub
+	// hub is nil until a harness runs under the tui driver.
+	hub func() *hookHub
 }
 
 func (h *hookRoutes) register(s *control.Server) {
@@ -100,12 +100,13 @@ func (h *hookRoutes) hookTUI(r *control.Request, in *api.HookTUI) (*api.HookTUIR
 	if !tuidriver.OwnsSession(in.Session, r.By.Agent) {
 		return nil, fmt.Errorf("%w: %s", errNotYourSession, in.Session)
 	}
-	if h.hub == nil {
+	hub := h.hub()
+	if hub == nil {
 		return nil, errNoHookRoute
 	}
 	// The relayed hook ran as the request's caller: the kit asks the gate
 	// as it.
-	reply, err := h.hub.relay(harness.WithCaller(r.Context(), r.By), in)
+	reply, err := hub.relay(harness.WithCaller(r.Context(), r.By), in)
 	if err != nil {
 		return nil, err
 	}
@@ -113,7 +114,7 @@ func (h *hookRoutes) hookTUI(r *control.Request, in *api.HookTUI) (*api.HookTUIR
 }
 
 // tmux is slop-bot's own tmux server, which the TUI harnesses' sessions
-// and the programmatic harnesses' hosted processes share: made once.
+// and the programmatic harnesses' hosted processes share. Caller holds tuiMu.
 func (d *Daemon) tmux() (*sessionhost.Tmux, error) {
 	if d.tmuxHost != nil {
 		return d.tmuxHost, nil
@@ -135,23 +136,42 @@ func (d *Daemon) tmux() (*sessionhost.Tmux, error) {
 // tuiKit is what the TUI harnesses share: slop-bot's own tmux server and
 // the hook hub. Nil when no harness runs under the tui driver.
 func (d *Daemon) tuiKit() (*tuidriver.Sessions, error) {
+	d.tuiMu.Lock()
+	defer d.tuiMu.Unlock()
+	if d.tui != nil {
+		return d.tui, nil
+	}
 	host, err := d.tmux()
 	if err != nil {
 		return nil, err
 	}
 	d.hub = newHookHub(d.opts.CLIPath)
-	return &tuidriver.Sessions{
+	d.tui = &tuidriver.Sessions{
 		Host: host, Hub: d.hub, Logger: d.opts.Logger, Clock: d.opts.Clock,
 		// The harnesses are built before the manager, which is built on
 		// them; it exists by the time a conversation types a pointer.
 		Pointer: func(msgs []*harness.Message) string { return d.agents.Pointer(msgs) },
 		Gate:    d.guard,
-	}, nil
+	}
+	return d.tui, nil
+}
+
+// The shared server can exist before the first TUI hook hub.
+func (d *Daemon) tuiHost() (sessionhost.SessionHost, *hookHub) {
+	d.tuiMu.Lock()
+	defer d.tuiMu.Unlock()
+	return d.host, d.hub
 }
 
 // rpcHost runs the programmatic harnesses' processes in slop-bot's tmux
 // server, under `slop-bot rpc-host`, each in its agent's state directory.
 func (d *Daemon) rpcHost() (*rpchost.Host, error) {
+	// Injected drivers only use a named test socket, never the user's.
+	if d.opts.Harnesses != nil && d.opts.TmuxSocket == "" {
+		return nil, nil
+	}
+	d.tuiMu.Lock()
+	defer d.tuiMu.Unlock()
 	host, err := d.tmux()
 	if err != nil {
 		return nil, err
@@ -174,8 +194,8 @@ func (d *Daemon) tuiSessions() lifecycle.Component {
 		N:         "tui sessions",
 		StartFunc: func(context.Context) error { return nil },
 		StopFunc: func(context.Context) error {
-			if d.hub != nil {
-				d.hub.close()
+			if _, hub := d.tuiHost(); hub != nil {
+				hub.close()
 			}
 			return nil
 		},
@@ -188,8 +208,8 @@ func (d *Daemon) orphanedSessions() lifecycle.Component {
 	return &lifecycle.Func{
 		N: "orphaned tui sessions",
 		StartFunc: func(ctx context.Context) error {
-			if d.host != nil {
-				d.endOrphans(ctx)
+			if host, _ := d.tuiHost(); host != nil {
+				d.endOrphans(ctx, host)
 			}
 			return nil
 		},
@@ -200,8 +220,8 @@ func (d *Daemon) orphanedSessions() lifecycle.Component {
 // ended (their ticket ended while the daemon was away, say): left running,
 // they would work on with nobody to hear them. It runs once the agents
 // have taken back theirs.
-func (d *Daemon) endOrphans(ctx context.Context) {
-	names, err := d.host.List(ctx)
+func (d *Daemon) endOrphans(ctx context.Context, host sessionhost.SessionHost) {
+	names, err := host.List(ctx)
 	if err != nil {
 		d.opts.Logger.Warn("daemon: listing tmux sessions", "err", err)
 		return
@@ -218,7 +238,7 @@ func (d *Daemon) endOrphans(ctx context.Context) {
 			continue
 		}
 		d.opts.Logger.Info("daemon: ending the session of an agent that has ended", "session", name, "agent", a.ID)
-		if err := d.host.Kill(ctx, name); err != nil && !errors.Is(err, sessionhost.ErrNoSession) {
+		if err := host.Kill(ctx, name); err != nil && !errors.Is(err, sessionhost.ErrNoSession) {
 			d.opts.Logger.Warn("daemon: ending an orphaned session", "session", name, "err", err)
 		}
 	}

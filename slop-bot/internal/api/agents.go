@@ -202,6 +202,77 @@ type Status struct {
 	// Settings are the values the daemon runs with, outside the harness
 	// tables: what its config file said, and what it defaulted or derived.
 	Settings []Setting `json:"settings,omitempty"`
+	// DefaultHarness is the default harness in force.
+	DefaultHarness *DefaultHarness `json:"default_harness,omitempty"`
+}
+
+// DefaultHarness is the harness a ticket that leaves its harness blank
+// goes to, and where that comes from.
+type DefaultHarness struct {
+	Name string `json:"name"`
+	// Source is "override" for `harness default`'s, otherwise the file's
+	// ("file", or "default" when the file leaves it out).
+	Source string `json:"source"`
+	// File is the config file's default_harness.
+	File string `json:"file"`
+	// Ignored is an override kept in state.db that the config file didn't
+	// configure when the daemon started.
+	Ignored string `json:"ignored,omitempty"`
+}
+
+// DefaultHarnessSet is POST /v1/harnesses/default.
+type DefaultHarnessSet struct {
+	Name string `json:"name"`
+}
+
+// Harnesses is GET /v1/harnesses: every harness the daemon runs or is
+// configured with, by name.
+type Harnesses struct {
+	Default   DefaultHarness `json:"default"`
+	Harnesses []Harness      `json:"harnesses"`
+	// FileError says why the config file couldn't be read to compare: its
+	// changes aren't shown.
+	FileError string `json:"file_error,omitempty"`
+}
+
+// Harness is one configured harness as the daemon runs it.
+type Harness struct {
+	Name   string `json:"name"`
+	Driver string `json:"driver"`
+	// Model is what its agents run when their ticket names none; "" is
+	// the harness's own default.
+	Model string `json:"model,omitempty"`
+	// APIKeyOptIn is the config's api_key_opt_in: doctor's checks need it.
+	APIKeyOptIn bool `json:"api_key_opt_in,omitempty"`
+	// Loaded says agents can start on it; NotLoaded says why not.
+	Loaded    bool   `json:"loaded"`
+	NotLoaded string `json:"not_loaded,omitempty"`
+	Default   bool   `json:"default,omitempty"`
+	// LiveAgents counts its agents that haven't ended.
+	LiveAgents int `json:"live_agents"`
+	// HeldUntil is when its plan-limit hold ends; absent when it isn't
+	// held.
+	HeldUntil time.Time `json:"held_until,omitzero"`
+	// Limits are its plan windows, as last reported.
+	Limits []HarnessLimit `json:"limits,omitempty"`
+	// File says how the config file differs from what runs, until a
+	// `config reload`: "added", "removed" or "changed".
+	File string `json:"file,omitempty"`
+}
+
+// ConfigReload is POST /v1/config/reload: what the reload changed, and the
+// changed keys that wait for a restart.
+type ConfigReload struct {
+	// Applied are the live keys' changes, e.g. "harnesses.codex added".
+	Applied []string         `json:"applied"`
+	Pending []PendingSetting `json:"pending"`
+}
+
+// PendingSetting is a changed key a reload didn't apply.
+type PendingSetting struct {
+	Key     string `json:"key"`
+	Running string `json:"running"`
+	File    string `json:"file"`
 }
 
 // Setting is one of the daemon's effective config values.

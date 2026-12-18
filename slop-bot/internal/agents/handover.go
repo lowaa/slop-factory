@@ -39,7 +39,7 @@ type leaseStore interface {
 func (m *Manager) newHandOver(leases leaseStore) *handOver {
 	return &handOver{
 		leases: leases, credentials: m.opts.Credentials,
-		leaseFor: func() time.Duration { return m.opts.Config.Agents.AttachLease.D() },
+		leaseFor: func() time.Duration { return m.cfg().Agents.AttachLease.D() },
 		clock:    m.opts.Clock, logger: m.opts.Logger,
 	}
 }

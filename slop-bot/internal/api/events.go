@@ -49,6 +49,12 @@ const (
 
 	// EventConcurrencyChanged is one concurrency limit changed at run time.
 	EventConcurrencyChanged EventType = "concurrency.changed" // ConcurrencyChangedPayload
+	// EventDefaultHarnessChanged is the default harness switched, or reset,
+	// at run time.
+	EventDefaultHarnessChanged EventType = "default_harness.changed" // DefaultHarnessChangedPayload
+	// EventConfigReloaded is the config file reloaded into the running
+	// daemon.
+	EventConfigReloaded EventType = "config.reloaded" // ConfigReloadedPayload
 
 	// EventWatchStarted is the first event of a watch, never logged: whom it
 	// watches. Its payload is a WatchTarget.
@@ -176,6 +182,25 @@ type ConcurrencyChangedPayload struct {
 	Old    int    `json:"old"`
 	New    int    `json:"new"`
 	Source string `json:"source"`
+}
+
+// DefaultHarnessChangedPayload is EventDefaultHarnessChanged's: who
+// switched it, the default before and after, and where the new one comes
+// from ("override", or the file's own once reset).
+type DefaultHarnessChangedPayload struct {
+	By     string `json:"by"`
+	Old    string `json:"old"`
+	New    string `json:"new"`
+	Source string `json:"source"`
+}
+
+// ConfigReloadedPayload is EventConfigReloaded's: who reloaded, the live
+// keys it changed ("harnesses.codex added") and the changed keys left for
+// a restart.
+type ConfigReloadedPayload struct {
+	By      string   `json:"by"`
+	Applied []string `json:"applied"`
+	Pending []string `json:"pending,omitempty"`
 }
 
 // AskRemindedPayload is EventAskReminded's: the ask's id.
