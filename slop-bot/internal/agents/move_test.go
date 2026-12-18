@@ -263,7 +263,7 @@ func (f *fixture) awaitHoldPass() {
 // told.
 func TestAnAgentOnAHarnessHeldTooLongIsMoved(t *testing.T) {
 	t.Parallel()
-	f := newFixtureFor(t, autoMoveCfg, bothHarnesses)
+	f := newFixtureFor(t, "harnesses: {claude-code: {}, codex: {}, pi: {}}\nagents: {auto_move: {after: 30m, to: [pi, codex]}}\n", bothHarnesses)
 	a := f.reportLimit(99, t0.Add(2*time.Hour))
 
 	f.clock.Advance(29 * time.Minute)
@@ -297,7 +297,13 @@ func TestAnAutoMoveWaitsForTheTurnToEnd(t *testing.T) {
 // With nowhere to go (every fallback held too), the agent stays.
 func TestAnAutoMoveNeedsAHarnessThatIsntHeld(t *testing.T) {
 	t.Parallel()
-	f := newFixtureFor(t, "harnesses: {claude-code: {}, codex: {}}\nagents: {auto_move: {after: 30m, to: [claude-code]}}\n", bothHarnesses)
+	f := newFixtureFor(t, autoMoveCfg, bothHarnesses)
+	s, _, other := f.startedAgent("fallback", func(nt *tickets.NewTicket) { nt.Agent.Harness = "codex" })
+	f.turn(s, func() {
+		f.do(s, fake.Command{Cmd: fake.CmdLimit, Used: 99, ResetsAt: t0.Add(2 * time.Hour).Unix()})
+		f.ask(other)
+	})
+	f.await(agents.EventState, toState(state.StateWaitingUser))
 	a := f.reportLimit(99, t0.Add(2*time.Hour))
 	f.clock.Advance(time.Hour)
 	f.awaitHoldPass()
@@ -545,4 +551,21 @@ func TestMoveWaitsIfTheSurvivingSessionCannotBeAdopted(t *testing.T) {
 	f.await(agents.EventUserTold, toldContaining("could not take back the old session"))
 	assert.Equal(t, a.Agent, f.agentFor(tk.ID).ID)
 	assert.NotContains(t, f.wts.cleanups, tk.ID)
+}
+
+func TestAutoMoveAfterRestartWaitsForTheFullDelay(t *testing.T) {
+	t.Parallel()
+	f := newFixtureFor(t, autoMoveCfg, bothHarnesses)
+	s, tk, a := f.startedAgent("export", nil)
+	f.failAtLimit(s, a, t0.Add(2*time.Hour))
+	f.clock.Advance(25 * time.Minute)
+	f.restartWith(nil)
+	_ = f.session()
+	f.mgr.WaitStarts()
+	f.clock.Advance(29 * time.Minute)
+	f.awaitHoldPass()
+	require.Equal(t, a.Agent, f.agentFor(tk.ID).ID)
+	assert.Zero(t, f.count(ofType(a.Agent, string(api.EventMoved))))
+	f.clock.Advance(time.Minute)
+	f.awaitMoved(a.Agent, tk.ID, "codex")
 }

@@ -1,12 +1,15 @@
 package agents
 
 import (
+	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/charmbracelet/x/exp/golden"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/transcript"
@@ -81,6 +84,12 @@ func TestTheExcerptIsTheLastStepsCut(t *testing.T) {
 	assert.Equal(t, transcript.Assistant, steps[len(steps)-1].Kind)
 	assert.Len(t, steps[len(steps)-1].Text, excerptSaidBytes)
 	assert.Positive(t, steps[0].Truncated)
+	h := fullHandover()
+	h.Steps = steps
+	h.Worktrees[0].Desc.Base = ""
+	text := h.brief()
+	assert.Equal(t, excerptSteps, strings.Count(text, " …"))
+	assert.Contains(t, text, "no default branch to count commits from")
 }
 
 // A moved ticket's next agent is told where the ticket stands, which a
@@ -100,4 +109,58 @@ func TestTheKickoffOfAMovedTicketSaysWhereItStands(t *testing.T) {
 		got := kickoff(&tickets.Ticket{ID: "7", Title: "t", Status: tc.status, BlockedBy: tc.blocked})
 		assert.Contains(t, got, tc.want, tc.status)
 	}
+}
+
+// No start may treat an unreadable history as a fresh ticket. Once a
+// predecessor is known, even an incomplete brief must identify it.
+func TestMoveWithAnUnreadableStore(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	a := storedAgent(t)
+	m := a.mgr()
+	m.opts.Transcripts = &heldRetain{}
+	from, err := m.opts.State.Agents.Get(ctx, a.id)
+	require.NoError(t, err)
+	require.NoError(t, m.opts.State.Close())
+
+	ticket := &tickets.Ticket{ID: a.ticket}
+	_, err = m.movedFrom(ctx, ticket.ID)
+	require.Error(t, err)
+	require.Error(t, m.spawnAgent(ctx, ticket, state.PoolNormal))
+	_, err = m.Move(ctx, ident.UserPrincipal(), &MoveRequest{Ticket: a.ticket, Spec: tickets.AgentSpec{Harness: "codex"}})
+	require.Error(t, err)
+	assert.NotErrorIs(t, err, ErrNoLiveAgent)
+
+	brief := m.takeOver(ctx, from, "a2", ticket, nil)
+	assert.Contains(t, brief, "Agent a1 worked it on claude-code")
+	assert.Contains(t, brief, "Its transcript couldn't be read")
+	assert.NotContains(t, brief, "They are asked again")
+}
+
+func TestHandoverDoesNotPromiseAnswersForAnAskItCouldNotReopen(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	a := storedAgent(t)
+	m := a.mgr()
+	_, err := m.opts.State.Messages.Ask(ctx, &state.NewAsk{From: a.id, Question: "Proceed?"})
+	require.NoError(t, err)
+	_, err = m.opts.State.Agents.SetState(ctx, &state.Transition{Agent: a.id, To: state.StateDone})
+	require.NoError(t, err)
+	closed, err := m.opts.State.Messages.ClosedByEnd(ctx, a.id)
+	require.NoError(t, err)
+	require.Len(t, closed, 1)
+	assert.Empty(t, m.askAgain(ctx, a.id, "missing"))
+}
+
+func TestMoveRequiresAnAgentTheDaemonControls(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	a := storedAgent(t)
+	m := a.mgr()
+	_, err := m.Move(ctx, ident.UserPrincipal(), &MoveRequest{Ticket: a.ticket, Spec: tickets.AgentSpec{Harness: "codex"}})
+	require.ErrorIs(t, err, ErrNotMovable)
+	_, err = m.opts.State.Agents.SetState(ctx, &state.Transition{Agent: a.id, To: state.StateDone})
+	require.NoError(t, err)
+	err = m.opts.State.Agents.SetMovedTo(ctx, a.id, state.MoveTarget{Harness: "codex"})
+	require.ErrorIs(t, notMovableIfEnded(a.id, err), ErrNoLiveAgent)
 }
