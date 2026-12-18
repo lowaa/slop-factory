@@ -55,10 +55,13 @@ type limits struct {
 	toldHeld map[string]time.Time
 	// heldTickets is the hold each held ticket's event was recorded for.
 	heldTickets map[ident.TicketID]time.Time
+	// since is when each held harness was first seen held (heldSince).
+	since map[string]time.Time
 }
 
 func newLimits() *limits {
-	return &limits{latest: map[limitKey]state.HarnessLimit{}, toldHeld: map[string]time.Time{}, heldTickets: map[ident.TicketID]time.Time{}}
+	return &limits{latest: map[limitKey]state.HarnessLimit{}, toldHeld: map[string]time.Time{}, heldTickets: map[ident.TicketID]time.Time{},
+		since: map[string]time.Time{}}
 }
 
 // loadLimits restores the limits a previous run recorded, so a restarted

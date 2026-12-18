@@ -3,6 +3,7 @@ package agents_test
 import (
 	"encoding/json"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -232,4 +233,65 @@ func TestAMoveOfAnAttachedAgentIsRefused(t *testing.T) {
 	_, err = f.moveTo(tk.ID, "codex")
 	require.ErrorIs(t, err, agents.ErrNotMovable)
 	assert.ErrorContains(t, err, "a person has agent")
+}
+
+const autoMoveCfg = "harnesses: {claude-code: {}, codex: {}}\nagents: {move_grace: 1m, auto_move: {after: 30m, to: [claude-code, codex]}}\n"
+
+// advanceUntil moves the fake clock on a minute at a time until match has
+// an event, and returns the clock's time then.
+func (f *fixture) advanceUntil(match func(*state.Event) bool) time.Time {
+	f.t.Helper()
+	for f.count(match) == 0 {
+		f.clock.Advance(time.Minute)
+		runtime.Gosched()
+		require.NoError(f.t, f.ctx().Err())
+	}
+	return f.clock.Now()
+}
+
+// A started ticket whose harness stays held past agents.auto_move.after
+// moves to the first configured harness that isn't held, and the user is
+// told.
+func TestAnAgentOnAHarnessHeldTooLongIsMoved(t *testing.T) {
+	t.Parallel()
+	f := newFixtureFor(t, autoMoveCfg, bothHarnesses)
+	a := f.reportLimit(99, t0.Add(2*time.Hour))
+
+	at := f.advanceUntil(ofType(a.ID, string(api.EventMoved)))
+	assert.False(t, at.Before(t0.Add(30*time.Minute)), "not before the hold has lasted after: moved at %s", at)
+	_, kick := f.awaitMoved(a.ID, a.Ticket, "codex")
+	assert.Contains(t, kick.Text, "## Handover")
+	assert.Equal(t, 1, f.count(func(e *state.Event) bool {
+		return string(e.Type) == agents.EventUserTold &&
+			strings.Contains(string(e.Payload), "moved from claude-code to codex: claude-code was held by its plan limit for 30m")
+	}), "the user is told")
+}
+
+// An agent mid-turn on a held harness is left to end its turn, then moved.
+func TestAnAutoMoveWaitsForTheTurnToEnd(t *testing.T) {
+	t.Parallel()
+	f := newFixtureFor(t, autoMoveCfg, bothHarnesses)
+	s, tk, agent := f.startedAgent("t", nil)
+	f.do(s, fake.Command{Cmd: fake.CmdTurnStart}, fake.Command{Cmd: fake.CmdLimit, Used: 99, ResetsAt: t0.Add(2 * time.Hour).Unix()})
+	f.await(string(api.EventLimit), nil)
+	f.clock.Advance(45 * time.Minute)
+	f.mgr.Kick()
+	f.mgr.Evaluate(f.ctx())
+	assert.Zero(t, f.count(ofType(agent.Agent, string(api.EventMoved))), "mid-turn")
+
+	f.ask(agent)
+	f.do(s, fake.Command{Cmd: fake.CmdTurnEnd})
+	f.await(string(api.EventMoved), heldFor(tk.ID))
+	f.awaitMoved(agent.Agent, tk.ID, "codex")
+}
+
+// With nowhere to go (every fallback held too), the agent stays.
+func TestAnAutoMoveNeedsAHarnessThatIsntHeld(t *testing.T) {
+	t.Parallel()
+	f := newFixtureFor(t, "harnesses: {claude-code: {}, codex: {}}\nagents: {auto_move: {after: 30m, to: [claude-code]}}\n", bothHarnesses)
+	a := f.reportLimit(99, t0.Add(2*time.Hour))
+	f.clock.Advance(time.Hour)
+	f.mgr.Evaluate(f.ctx())
+	assert.Zero(t, f.count(ofType(a.ID, string(api.EventMoved))))
+	assert.Nil(t, f.agentFor(a.Ticket).EndedAt)
 }

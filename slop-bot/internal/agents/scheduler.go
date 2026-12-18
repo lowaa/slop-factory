@@ -330,6 +330,7 @@ func (m *Manager) evaluate(ctx context.Context) {
 	if m.slots.draining() {
 		return
 	}
+	m.autoMove(ctx)
 	waiting := m.slots.waiting()
 	// Agents with an answer to act on go ahead of new work, parked ones
 	// too.
