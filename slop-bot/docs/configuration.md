@@ -69,6 +69,9 @@ Durations are Go duration strings: `15m`, `24h`, `720h`.
 | `agents.nudges` | int | `3` | How many times an agent that stops without a reason is nudged before it is stalled. `0` stalls it at its first such stop. |
 | `agents.stall_after` | duration | `15m` | How long a working agent may go without an event before it is stalled. `0s` turns stall detection off. Not negative. |
 | `agents.attach_lease` | duration | `30s` | How long an attach outlives its CLI's last heartbeat. Past it, the agent is handed back. Across a daemon restart, the attached CLI has this long to reconnect. At least 1s. See [attach](concepts.md#attach-and-hand-back). |
+| `agents.move_grace` | duration | `5m` | How long a [move](concepts.md#moving-a-ticket-to-another-harness) lets the agent's turn under way end before it is cut off. Positive. |
+| `agents.auto_move.after` | duration | none (off) | How long a harness must be held by its [plan limit](concepts.md#plan-limit-holds) before its agents are moved off it. Set with `agents.auto_move.to`. |
+| `agents.auto_move.to` | list | none (off) | The configured harnesses an automatic move goes to, in order of preference: the first that isn't held, and runs the ticket's spec, takes it. Set with `agents.auto_move.after`. |
 | `agents.ask_reminder_after` | duration | `24h` | How long an `ask` may go unanswered before you are reminded of it, once per ask, in your inbox. `0s` turns reminders off. Not negative. |
 | `retention.transcripts` | duration | `720h` (30 days) | How long a retained transcript is kept after its agent ends. For every `retention.*` key, `0s` keeps them for good; negative is an error. |
 | `retention.events` | duration | `720h` (30 days) | How long the event log keeps events. |

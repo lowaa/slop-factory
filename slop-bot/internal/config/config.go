@@ -156,6 +156,7 @@ const (
 	DefaultStallAfter       = 15 * time.Minute
 	DefaultAskReminderAfter = 24 * time.Hour
 	DefaultAttachLease      = 30 * time.Second
+	DefaultMoveGrace        = 5 * time.Minute
 	// DefaultRetention is every retention.* but agents.
 	DefaultRetention = 30 * 24 * time.Hour
 	// DefaultAgentRetention is retention.agents' floor when it is derived.
@@ -178,7 +179,23 @@ type Agents struct {
 	// across a daemon restart, the attached CLI has this long to reconnect
 	// before the agent is handed back.
 	AttachLease Duration `yaml:"attach_lease"`
+	// MoveGrace is how long a move lets the agent's turn under way end
+	// before it is cut off.
+	MoveGrace Duration `yaml:"move_grace"`
+	// AutoMove moves a ticket off a harness held by its plan limit.
+	AutoMove AutoMove `yaml:"auto_move"`
 }
+
+// AutoMove moves a started ticket whose harness has been held by its plan
+// limit for After to the first harness of To that isn't. Off unless both
+// are set.
+type AutoMove struct {
+	After Duration `yaml:"after"`
+	To    []string `yaml:"to"`
+}
+
+// On reports whether automatic moves are configured.
+func (a *AutoMove) On() bool { return a.After > 0 && len(a.To) > 0 }
 
 // Retention is how long finished records are kept.
 type Retention struct {
@@ -310,6 +327,7 @@ func (c *Config) applyDefaults() {
 	orDefault(c, "agents.stall_after", &c.Agents.StallAfter, Duration(DefaultStallAfter))
 	orDefault(c, "agents.ask_reminder_after", &c.Agents.AskReminderAfter, Duration(DefaultAskReminderAfter))
 	orDefault(c, "agents.attach_lease", &c.Agents.AttachLease, Duration(DefaultAttachLease))
+	orDefault(c, "agents.move_grace", &c.Agents.MoveGrace, Duration(DefaultMoveGrace))
 	for _, r := range c.retentions() {
 		if r.name != "agents" {
 			orDefault(c, "retention."+r.name, r.d, Duration(DefaultRetention))
@@ -549,6 +567,29 @@ func (c *Config) validateLimits(v *validation) {
 	// A negative one would fire the agent's timer at once, forever.
 	if c.Agents.StallAfter < 0 || c.Agents.AskReminderAfter < 0 {
 		v.add("agents: stall_after and ask_reminder_after must not be negative (0 turns them off)")
+	}
+	if c.Agents.MoveGrace <= 0 {
+		v.add("agents.move_grace: must be positive")
+	}
+	c.validateAutoMove(v)
+}
+
+// validateAutoMove checks agents.auto_move names harnesses that are
+// configured, and is either off or whole.
+func (c *Config) validateAutoMove(v *validation) {
+	am := &c.Agents.AutoMove
+	switch {
+	case am.After < 0:
+		v.add("agents.auto_move.after: %s is negative", ShortDuration(am.After.D()))
+	case am.After > 0 && len(am.To) == 0:
+		v.add("agents.auto_move: after is set but to names no harness to move to")
+	case am.After == 0 && len(am.To) > 0:
+		v.add("agents.auto_move: to is set but after isn't: how long a hold lasts before a move")
+	}
+	for _, n := range am.To {
+		if c.Harnesses[n] == nil {
+			v.add("agents.auto_move.to: %q isn't a configured harness", n)
+		}
 	}
 }
 
