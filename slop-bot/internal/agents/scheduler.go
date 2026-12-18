@@ -206,6 +206,7 @@ func (m *Manager) sync(ctx context.Context, ticket ident.TicketID) error {
 	case err != nil:
 		return err
 	case m.shouldEnd(t):
+		m.background.forget(t.ID)
 		if err := m.endedTicket(ctx, t); err != nil {
 			return err
 		}
@@ -228,6 +229,9 @@ func (m *Manager) sync(ctx context.Context, ticket ident.TicketID) error {
 	if m.shouldEnd(t) {
 		m.endForTicket(ctx, a, t.Status)
 		return nil
+	}
+	if m.background.note(t) {
+		m.Kick()
 	}
 	r, running := m.runner(a.ID)
 	// An agent being started or recovered is synced once that settles.
@@ -364,36 +368,48 @@ func (m *Manager) evaluate(ctx context.Context) {
 	if m.slots.draining() {
 		return
 	}
-	waiting := m.slots.waiting()
-	// Agents with an answer to act on go ahead of new work, parked ones
-	// too.
-	for _, id := range waiting {
-		if r, ok := m.runner(id); ok {
-			m.serveWaiting(r)
+	var background []ident.AgentID
+	for _, id := range m.slots.waiting() {
+		if a, ok := m.agentOf(id); ok && m.background.has(a.ticket) {
+			background = append(background, id)
 			continue
 		}
-		m.unparkWhenServed(id)
-		m.dropStray(id)
+		m.serve(id)
 	}
-	// No pool could take new work: the eligible list is a round trip to
-	// the ticketing system for nothing.
-	if !m.couldStartNew() {
+	var pending []*tickets.Ticket
+	normalWaits := false
+	if m.couldStartNew() {
+		for _, t := range m.eligible(ctx) {
+			if t.Background {
+				pending = append(pending, t)
+				continue
+			}
+			if m.offerStart(ctx, t) && m.poolFor(t) == state.PoolNormal {
+				normalWaits = true
+			}
+		}
+	}
+	m.parkBackground()
+	if normalWaits {
 		return
 	}
-	// Background tickets last, and only if every normal one that wanted a
-	// slot got one: a background start must not take the slot a normal
-	// ticket is waiting for.
-	ts := m.eligible(ctx)
-	slices.SortStableFunc(ts, func(a, b *tickets.Ticket) int { return cmpBool(a.Background, b.Background) })
-	normalWaits := false
-	for _, t := range ts {
-		if t.Background && normalWaits {
-			break
-		}
-		if m.offerStart(ctx, t) && m.poolFor(t) == state.PoolNormal {
-			normalWaits = true
+	for _, id := range background {
+		if m.canServeBackground(id) {
+			m.serve(id)
 		}
 	}
+	for _, t := range pending {
+		m.offerStart(ctx, t)
+	}
+}
+
+func (m *Manager) serve(id ident.AgentID) {
+	if r, ok := m.runner(id); ok {
+		m.serveWaiting(r)
+		return
+	}
+	m.unparkWhenServed(id)
+	m.dropStray(id)
 }
 
 // offerStart starts t's agent if its pool has room and its harness isn't
@@ -439,17 +455,6 @@ func (m *Manager) poolFor(t *tickets.Ticket) state.Pool {
 		return state.PoolUrgent
 	}
 	return state.PoolNormal
-}
-
-// cmpBool orders false before true.
-func cmpBool(a, b bool) int {
-	switch {
-	case a == b:
-		return 0
-	case a:
-		return 1
-	}
-	return -1
 }
 
 // eligible is every ticket an agent should be started for, oldest first:

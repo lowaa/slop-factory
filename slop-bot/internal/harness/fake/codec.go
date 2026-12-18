@@ -137,7 +137,7 @@ func (c *codec) Decode(line []byte, w *rpcdriver.Wire) ([]harness.Event, error) 
 }
 
 func (m *outMsg) limit() *harness.Limit {
-	l := &harness.Limit{Window: m.Window, UsedPercent: m.Used}
+	l := &harness.Limit{Window: m.Window, UsedPercent: m.Used, Weekly: m.Weekly}
 	if m.ResetsAt != 0 {
 		l.ResetsAt = time.Unix(m.ResetsAt, 0).UTC()
 	}

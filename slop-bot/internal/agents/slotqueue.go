@@ -90,6 +90,11 @@ func (p *pool) ahead(pl state.Pool, id ident.AgentID, ticket ident.TicketID) boo
 		case !wbg:
 			return true
 		case bg && !passed:
+			if a := p.live[w.agent]; a != nil {
+				if _, capped := p.m.cappedUntil(a.harness); capped {
+					continue
+				}
+			}
 			return true
 		}
 	}

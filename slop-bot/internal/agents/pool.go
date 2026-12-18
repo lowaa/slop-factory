@@ -451,8 +451,14 @@ func (s *slotScheduler) takeSlot(a *agent) (took, carried bool) {
 		// pool has chosen to park is queued, whatever its machine has heard
 		// yet: its queue place is what resumes it for the message.
 		held := st.HoldsSlot
-		if p.parked(a) || (!held && (p.waits(a.pool, a.id, a.ticket, a.harness) || !p.slotFree(a.pool, a.id, a.ticket))) {
+		// A background answer or nudge must go through evaluate first, so
+		// a newly eligible normal ticket gets a chance to claim this slot.
+		first := p.m.background.has(a.ticket) && p.queuedAt(a.id) < 0
+		if p.parked(a) || (!held && (first || p.waits(a.pool, a.id, a.ticket, a.harness) || !p.slotFree(a.pool, a.id, a.ticket))) {
 			p.enqueue(w)
+			if first {
+				p.m.Kick()
+			}
 			return
 		}
 		// Counted as active from now, so a second taker sees the slot gone

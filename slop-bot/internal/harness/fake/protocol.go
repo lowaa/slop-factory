@@ -34,6 +34,7 @@ type outMsg struct {
 	Used     float64 `json:"used,omitempty"`
 	ResetsAt int64   `json:"resets_at,omitempty"`
 	Window   string  `json:"window,omitempty"`
+	Weekly   bool    `json:"weekly,omitempty"`
 }
 
 // Command is what a test tells the fake to do.
@@ -52,6 +53,7 @@ type Command struct {
 	Used     float64 `json:"used,omitempty"`
 	ResetsAt int64   `json:"resets_at,omitempty"`
 	Window   string  `json:"window,omitempty"`
+	Weekly   bool    `json:"weekly,omitempty"`
 	// Argv for run: a command the fake runs, as an agent's tool call would
 	// (e.g. `slop-bot ask ...`), with the fake's own environment.
 	Argv []string `json:"argv,omitempty"`

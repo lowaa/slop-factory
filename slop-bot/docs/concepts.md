@@ -29,6 +29,42 @@ A ticket gets an agent when it is `preparing` or `open`, assigned to the
 configured `user`, not blocked (if `open`), and has no live agent. Oldest
 first.
 
+## Background work
+
+Use `ticket create --background` or `ticket set ID --background` for paydown.
+Only the user can clear the flag with `--background=false`. A ticket cannot
+be both urgent and background.
+
+Background work shares the normal pool. Normal agents waiting for a slot
+and eligible new normal tickets go first. At the weekly cap (80% by default)
+on any weekly window of the chosen harness, background agents wait until a
+lower report or a reset. A report without a reset expires after 30 minutes.
+Before the first weekly report, the scheduler allows background work.
+An active turn can finish safely. A background agent waiting for capacity
+can park between turns and resume the same conversation with its inbox intact.
+A background start never parks a normal agent to get a process.
+
+## Repo triggers
+
+[Configure a trigger](configuration.md#annotated-example) to file an open
+ticket assigned to your user. No triggers are enabled by default. The daemon
+checks on startup and hourly. Each repo and trigger name has its own saved
+position in `state.db`. A new name starts at the current default branch tip
+on `origin`, so enabling it ignores older history. Either threshold suffices
+once the minimum gap has elapsed since filing. A ticket still open prevents
+another filing until it is done or cancelled. Changes after filing count
+toward the next ticket, even while the current one is open.
+
+The sweep walks first parents. Merge commits and squash subjects ending in
+`(#N)` count toward the PR threshold. Direct commits contribute only lines.
+Each change counts its insertions and deletions against its first parent,
+ignoring binary files. Mark paydown tickets background before merging.
+The sweep excludes background changes by the repo's recorded PR number or
+the slop-bot ticket branch in a standard GitHub merge subject. A squash
+without a recorded review cannot be attributed and counts as ordinary work.
+If a sweep fails, check the daemon log. A rewritten default branch that
+lost the baseline needs a new trigger name to start from the new tip.
+
 ## The agent lifecycle and states
 
 A new agent gets its own worktrees, a rendered briefing and a token, and

@@ -91,6 +91,10 @@ func (p *pool) victim(head ident.AgentID, bg bool) *agent {
 			continue
 		}
 		cand := parkCandidate{a: a, since: a.since(), queuedAt: p.queuedAt(id), background: p.m.background.has(a.ticket)}
+		if !bg && cand.background {
+			// Even a queued background agent gives way to normal work.
+			cand.queuedAt = -1
+		}
 		if bg && !cand.background {
 			continue
 		}

@@ -32,6 +32,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/tickets/backends"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ticketsvc"
 	"github.com/lowaa/slop-factory/slop-bot/internal/transcript/store"
+	"github.com/lowaa/slop-factory/slop-bot/internal/triggers"
 	"github.com/lowaa/slop-factory/slop-bot/internal/version"
 	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
 	"github.com/lowaa/slop-factory/ticketing/ident"
@@ -102,6 +103,7 @@ type Daemon struct {
 	server      *control.Server
 	agents      *agents.Manager
 	reviews     *reviews.Service
+	triggers    *triggers.Service
 	guard       *toolGuard
 	transcripts *store.Library
 	archive     *store.Archive
@@ -259,6 +261,7 @@ func (d *Daemon) build() (*lifecycle.Group, error) {
 	}); err != nil {
 		return nil, err
 	}
+	d.triggers = triggers.New(&triggers.Options{Config: d.live, History: triggers.GitHistory{Git: git}, State: d.state, Tickets: d.tickets, User: d.user, Clock: o.Clock})
 	d.server = control.NewServer(&control.ServerOptions{Logger: o.Logger, Errors: ErrorCodes(), Version: version.String()})
 	d.routes()
 	return lifecycle.NewGroup(o.Logger,
@@ -291,6 +294,7 @@ func (d *Daemon) build() (*lifecycle.Group, error) {
 		&lifecycle.Func{N: "reviews", StopFunc: func(context.Context) error { d.reviews.Close(); return nil }},
 		&agentsComponent{manager: d.agents},
 		d.orphanedSessions(),
+		&lifecycle.Periodic{N: "repo triggers", Every: time.Hour, Clock: o.Clock, Logger: o.Logger, Run: d.triggers.Sweep},
 	).BoundExits(shutdown.ExitWait, o.Clock), nil
 }
 
@@ -325,7 +329,7 @@ func (d *Daemon) routes() {
 		agents: d.agents, inbox: d.state.Messages, asks: d.state.Messages, tickets: svc, views: views,
 		events: d.state.Events, autonomy: auto, guard: d.guard,
 		status: &statusReader{agents: d.state.Agents, live: d.agents, tickets: svc, activity: d.state.Events, reviews: d.state.Reviews,
-			autonomy: auto, cfg: o.Config, settings: d.live},
+			autonomy: auto, cfg: o.Config, settings: d.live, triggers: d.triggers},
 	}).register(d.server)
 	(&concurrencyRoutes{limits: d.live, scheduler: d.agents}).register(d.server)
 	(&harnessRoutes{live: d.live, harnesses: d.harnesses, agents: d.state.Agents, limits: d.agents, scheduler: d.agents,

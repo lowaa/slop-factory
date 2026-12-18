@@ -276,7 +276,8 @@ func (ar *agentRoutes) setAutonomy(r *control.Request, in *api.Autonomy) (*api.A
 // statusReader composes GET /v1/status: every live agent with its ticket,
 // the slots, the plan limits and the autonomy budget.
 type statusReader struct {
-	agents interface {
+	triggers interface{ Progress() []api.TriggerProgress }
+	agents   interface {
 		ListLive(ctx context.Context) ([]*state.Agent, error)
 	}
 	live interface {
@@ -311,6 +312,9 @@ func (s *statusReader) read(ctx context.Context) (*api.Status, error) {
 	}
 	out := &api.Status{Agents: []api.AgentStatus{}, Autonomy: s.autonomy.Autonomous(ctx), Budget: s.cfg.AutonomyBudget(),
 		Limits: []api.HarnessLimit{}, Settings: apiSettings(s.settings.Effective()), DefaultHarness: apiDefault(s.settings.Default())}
+	if s.triggers != nil {
+		out.Triggers = s.triggers.Progress()
+	}
 	for _, l := range s.live.Limits() {
 		out.Limits = append(out.Limits, apiLimit(&l))
 	}

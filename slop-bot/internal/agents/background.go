@@ -2,6 +2,9 @@ package agents
 
 import (
 	"sync"
+	"time"
+
+	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
@@ -63,4 +66,43 @@ func (b *backgroundTickets) forget(id ident.TicketID) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	delete(b.ids, id)
+}
+
+// A capped agent keeps its place. Sending it SlotServed while it cannot
+// take a slot would only kick the scheduler straight back into this pass.
+func (m *Manager) canServeBackground(id ident.AgentID) (ok bool) {
+	var until time.Time
+	m.slots.do(func(p *pool) {
+		a := p.live[id]
+		if a == nil {
+			ok = true
+			return
+		}
+		until, _ = m.cappedUntil(a.harness)
+		ok = until.IsZero() && !p.ahead(a.pool, id, a.ticket) && p.slotFree(a.pool, id, a.ticket)
+	})
+	m.wakeAt(until)
+	return ok
+}
+
+// Wait for a turn boundary. The usual park handshake keeps the conversation
+// and pending messages, including an answer queued while the plan is full.
+func (m *Manager) parkBackground() {
+	m.slots.do(func(p *pool) {
+		if p.drain != running {
+			return
+		}
+		for id, a := range p.live {
+			if !m.background.has(a.ticket) || !p.parkable(a) || p.streams[id] > 0 || p.starting[a.ticket] != nil {
+				continue
+			}
+			_, capped := m.cappedUntil(a.harness)
+			if !capped && (p.queuedAt(id) < 0 || p.slotFree(state.PoolNormal, id, a.ticket)) {
+				continue
+			}
+			if p.park(a) {
+				m.starts.Go(func() { m.park(m.base, a); m.Kick() })
+			}
+		}
+	})
 }

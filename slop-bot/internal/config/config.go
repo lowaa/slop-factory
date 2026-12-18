@@ -87,7 +87,8 @@ type Repo struct {
 	Forge string `yaml:"forge"`
 	// Project is the repo's path on its forge (owner/name), for an origin
 	// remote that doesn't say it; blank takes the remote's.
-	Project string `yaml:"project"`
+	Project  string    `yaml:"project"`
+	Triggers []Trigger `yaml:"triggers"`
 }
 
 // ForgeSetting is what r's config says of its forge.
@@ -408,6 +409,14 @@ func (c *Config) resolvePaths(dir, home string) error {
 		}
 	}
 	for i := range c.Repos {
+		for j := range c.Repos[i].Triggers {
+			t := &c.Repos[i].Triggers[j].Ticket
+			if t.BodyFile != "" {
+				if t.BodyFile, err = ExpandPath(t.BodyFile, dir, home); err != nil {
+					return fmt.Errorf("config: repos[%d].triggers[%d].ticket.body_file: %w", i, j, err)
+				}
+			}
+		}
 		if c.Repos[i].Path, err = ExpandPath(c.Repos[i].Path, dir, home); err != nil {
 			return fmt.Errorf("config: repos[%d].path: %w", i, err)
 		}
@@ -502,6 +511,7 @@ func (c *Config) validateRepos(v *validation) {
 	seen := map[string]bool{}
 	paths := map[string]int{}
 	for i, r := range c.Repos {
+		r.validateTriggers(v, i)
 		if r.Name == "" {
 			v.add("repos[%d].name: is empty", i)
 		} else if err := CheckRepoName(r.Name); err != nil {
@@ -578,7 +588,7 @@ func (c *Config) validateConcurrency(v *validation) {
 	if c.Concurrency.Urgent.MaxActive < 0 {
 		v.add("concurrency.urgent.max_active: must not be negative (0 turns the urgent pool off)")
 	}
-	if u := c.Concurrency.Background.MaxWeeklyUsage; u <= 0 || u > 100 {
+	if u := c.Concurrency.Background.MaxWeeklyUsage; !(u > 0 && u <= 100) {
 		v.add("concurrency.background.max_weekly_usage: %v isn't a percentage above 0, up to 100", u)
 	}
 	if c.Concurrency.MaxLive < c.Slots() {
@@ -606,6 +616,15 @@ func (c *Config) UrgentPool() bool { return c.Concurrency.Urgent.MaxActive > 0 }
 // agent's spawn. Parse doesn't: install writes the config before the
 // briefing.
 func (c *Config) CheckFiles() error {
+	for _, r := range c.Repos {
+		for _, t := range r.Triggers {
+			if t.Ticket.BodyFile != "" {
+				if err := readableFile(t.Ticket.BodyFile); err != nil {
+					return fmt.Errorf("config: %s trigger %s body_file: %w", r.Name, t.Name, err)
+				}
+			}
+		}
+	}
 	if c.BriefingPath == "" {
 		return nil
 	}
