@@ -339,7 +339,7 @@ func TestAHandOverThatCantBeMadeFails(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			a, db := failingAgent(t)
-			a.mgr().opts.Config.Agents.AttachLease = config.Duration(time.Minute)
+			a.mgr().cfg().Agents.AttachLease = config.Duration(time.Minute)
 			c.breakIt(t, a, db)
 
 			ev := a.handOver(context.Background(), agentfsm.HandOver{Gen: 3, Holder: "cli", Rotate: true})

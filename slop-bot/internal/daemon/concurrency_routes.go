@@ -12,9 +12,9 @@ import (
 // concurrencyLimits is the limits the pools admit by, and the user's
 // runtime overrides of them (concurrency.Limits).
 type concurrencyLimits interface {
-	Settings() []config.Setting
-	Set(ctx context.Context, by ident.Principal, values map[string]int) error
-	Reset(ctx context.Context, by ident.Principal, keys []string) error
+	ConcurrencySettings() []config.Setting
+	SetConcurrency(ctx context.Context, by ident.Principal, values map[string]int) error
+	ResetConcurrency(ctx context.Context, by ident.Principal, keys []string) error
 }
 
 // concurrencyRoutes show and change the concurrency limits. A change is
@@ -32,11 +32,11 @@ func (cr *concurrencyRoutes) register(s *control.Server) {
 }
 
 func (cr *concurrencyRoutes) show(*control.Request, *api.None) (*api.Concurrency, error) {
-	return &api.Concurrency{Settings: apiSettings(cr.limits.Settings())}, nil
+	return &api.Concurrency{Settings: apiSettings(cr.limits.ConcurrencySettings())}, nil
 }
 
 func (cr *concurrencyRoutes) set(r *control.Request, in *api.ConcurrencySet) (*api.Concurrency, error) {
-	if err := cr.limits.Set(r.Context(), r.By, in.Set); err != nil {
+	if err := cr.limits.SetConcurrency(r.Context(), r.By, in.Set); err != nil {
 		return nil, err
 	}
 	cr.scheduler.Kick()
@@ -44,7 +44,7 @@ func (cr *concurrencyRoutes) set(r *control.Request, in *api.ConcurrencySet) (*a
 }
 
 func (cr *concurrencyRoutes) reset(r *control.Request, in *api.ConcurrencyReset) (*api.Concurrency, error) {
-	if err := cr.limits.Reset(r.Context(), r.By, in.Keys); err != nil {
+	if err := cr.limits.ResetConcurrency(r.Context(), r.By, in.Keys); err != nil {
 		return nil, err
 	}
 	cr.scheduler.Kick()

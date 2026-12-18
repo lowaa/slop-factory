@@ -20,27 +20,31 @@ func (s *System) Create(ctx context.Context, by ident.Principal, nt *tickets.New
 	}
 	var created *tickets.Ticket
 	err := s.write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
-		a, err := actorFor(ctx, tx, by)
+		id, err := s.create(ctx, tx, by, nt)
 		if err != nil {
 			return err
 		}
-		var parent *tickets.Ticket
-		if a.ticket != nil {
-			if parent, err = loadTicket(ctx, tx, *a.ticket, false); err != nil {
-				return err
-			}
-		}
-		id, err := s.insertTicket(ctx, tx, a, nt, parent)
-		if err != nil {
-			return err
-		}
-		created, err = loadTicket(ctx, tx, id, true)
+		created, err = s.loadTicket(ctx, tx, id, true)
 		return err
 	})
 	if err != nil {
 		return nil, err
 	}
 	return created, nil
+}
+
+func (s *System) create(ctx context.Context, tx *sqlitex.Tx, by ident.Principal, nt *tickets.NewTicket) (int64, error) {
+	a, err := s.actorFor(ctx, tx, by)
+	if err != nil {
+		return 0, err
+	}
+	var parent *tickets.Ticket
+	if a.ticket != nil {
+		if parent, err = s.loadTicket(ctx, tx, *a.ticket, false); err != nil {
+			return 0, err
+		}
+	}
+	return s.insertTicket(ctx, tx, a, nt, parent)
 }
 
 func (s *System) insertTicket(ctx context.Context, tx *sqlitex.Tx, a *actor, nt *tickets.NewTicket, parent *tickets.Ticket) (int64, error) {
@@ -73,7 +77,7 @@ func (s *System) insertTicket(ctx context.Context, tx *sqlitex.Tx, a *actor, nt 
 			continue
 		}
 		seen[b] = true
-		blocker, err := parseID(b)
+		blocker, err := s.parseID(b)
 		if err != nil {
 			return 0, err
 		}
@@ -86,16 +90,25 @@ func (s *System) insertTicket(ctx context.Context, tx *sqlitex.Tx, a *actor, nt 
 
 // Update implements tickets.TicketingSystem.
 func (s *System) Update(ctx context.Context, by ident.Principal, id ident.TicketID, change *tickets.TicketChange) (*tickets.Ticket, error) {
-	n, err := parseID(id)
+	return s.applyUpdate(ctx, by, id, &edit{change: change})
+}
+
+type edit struct {
+	change *tickets.TicketChange
+	posted *tickets.Comment
+}
+
+func (s *System) applyUpdate(ctx context.Context, by ident.Principal, id ident.TicketID, e *edit) (*tickets.Ticket, error) {
+	n, err := s.parseID(id)
 	if err != nil {
 		return nil, err
 	}
 	var updated *tickets.Ticket
 	err = s.write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
-		if err := s.update(ctx, tx, by, n, change); err != nil {
+		if err := s.update(ctx, tx, by, n, e); err != nil {
 			return err
 		}
-		updated, err = loadTicket(ctx, tx, n, true)
+		updated, err = s.loadTicket(ctx, tx, n, true)
 		return err
 	})
 	if err != nil {
@@ -106,12 +119,13 @@ func (s *System) Update(ctx context.Context, by ident.Principal, id ident.Ticket
 
 // update judges change to ticket n and writes it, with its comment and
 // what tickets' policy says they record.
-func (s *System) update(ctx context.Context, tx *sqlitex.Tx, by ident.Principal, n int64, change *tickets.TicketChange) error {
-	a, err := actorFor(ctx, tx, by)
+func (s *System) update(ctx context.Context, tx *sqlitex.Tx, by ident.Principal, n int64, e *edit) error {
+	change := e.change
+	a, err := s.actorFor(ctx, tx, by)
 	if err != nil {
 		return err
 	}
-	cur, err := loadTicket(ctx, tx, n, false)
+	cur, err := s.loadTicket(ctx, tx, n, false)
 	if err != nil {
 		return err
 	}
@@ -125,17 +139,21 @@ func (s *System) update(ctx context.Context, tx *sqlitex.Tx, by ident.Principal,
 			return err
 		}
 	}
-	return s.changeComment(ctx, tx, a, n, change, changed)
+	return s.changeComment(ctx, tx, a, n, e, changed)
 }
 
 // changeComment posts a change's comment in its write. One write is one
 // event: writeChange recorded the change's, ahead of the blockers'; a
 // change that changed nothing (a retried move) records its comment's.
-func (s *System) changeComment(ctx context.Context, tx *sqlitex.Tx, a *actor, n int64, change *tickets.TicketChange, changed bool) error {
-	if change.Comment == nil {
+func (s *System) changeComment(ctx context.Context, tx *sqlitex.Tx, a *actor, n int64, e *edit, changed bool) error {
+	if e.change.Comment == nil {
 		return nil
 	}
-	if _, err := s.insertComment(ctx, tx, a, n, *change.Comment); err != nil {
+	if e.posted != nil {
+		if err := recordComment(ctx, tx, a, n, e.posted.ID); err != nil {
+			return err
+		}
+	} else if _, err := s.insertComment(ctx, tx, a, n, *e.change.Comment); err != nil {
 		return err
 	}
 	if changed {
@@ -154,7 +172,7 @@ func (s *System) writeChange(ctx context.Context, tx *sqlitex.Tx, a *actor, id i
 		return err
 	}
 	_, err := tx.NewUpdate().Model(row).
-		Column("title", "body", "status", "harness", "model", "effort",
+		Column("title", "body", "status", "assignee", "harness", "model", "effort",
 			"auto_merge", "urgent", "urgent_reason", "repos", "updated_at").
 		Set("version = version + 1").
 		WherePK().Exec(ctx)
@@ -166,7 +184,11 @@ func (s *System) writeChange(ctx context.Context, tx *sqlitex.Tx, a *actor, id i
 			return err
 		}
 	}
-	if err := s.event(ctx, tx, a, tickets.EventUpdated, id); err != nil {
+	kind := tickets.EventUpdated
+	if cur.AssigneeID != next.AssigneeID {
+		kind = tickets.EventAssigned
+	}
+	if err := s.event(ctx, tx, a, kind, id); err != nil {
 		return err
 	}
 	if tickets.BlockerOpenChanged(cur, next) {
@@ -180,17 +202,17 @@ func (s *System) Assign(ctx context.Context, by ident.Principal, id ident.Ticket
 	if err := tickets.CheckAssign(by); err != nil {
 		return nil, err
 	}
-	n, err := parseID(id)
+	n, err := s.parseID(id)
 	if err != nil {
 		return nil, err
 	}
 	var assigned *tickets.Ticket
 	err = s.write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
-		a, err := actorFor(ctx, tx, by)
+		a, err := s.actorFor(ctx, tx, by)
 		if err != nil {
 			return err
 		}
-		if assigned, err = loadTicket(ctx, tx, n, true); err != nil || assigned.AssigneeID == assignee {
+		if assigned, err = s.loadTicket(ctx, tx, n, true); err != nil || assigned.AssigneeID == assignee {
 			return err
 		}
 		_, err = tx.NewUpdate().Model((*ticketRow)(nil)).
@@ -202,7 +224,7 @@ func (s *System) Assign(ctx context.Context, by ident.Principal, id ident.Ticket
 		if err := s.event(ctx, tx, a, tickets.EventAssigned, n); err != nil {
 			return err
 		}
-		assigned, err = loadTicket(ctx, tx, n, true)
+		assigned, err = s.loadTicket(ctx, tx, n, true)
 		return err
 	})
 	if err != nil {
@@ -216,7 +238,7 @@ func (s *System) Comment(ctx context.Context, by ident.Principal, id ident.Ticke
 	if err := tickets.CheckComment(by, body); err != nil {
 		return nil, err
 	}
-	n, err := parseID(id)
+	n, err := s.parseID(id)
 	if err != nil {
 		return nil, err
 	}
@@ -228,15 +250,15 @@ func (s *System) Comment(ctx context.Context, by ident.Principal, id ident.Ticke
 	if err != nil {
 		return nil, err
 	}
-	return row.toComment(), nil
+	return row.toComment(s), nil
 }
 
 func (s *System) comment(ctx context.Context, tx *sqlitex.Tx, by ident.Principal, n int64, body string) (*commentRow, error) {
-	a, err := actorFor(ctx, tx, by)
+	a, err := s.actorFor(ctx, tx, by)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := loadTicket(ctx, tx, n, false); err != nil {
+	if _, err := s.loadTicket(ctx, tx, n, false); err != nil {
 		return nil, err
 	}
 	row, err := s.insertComment(ctx, tx, a, n, body)

@@ -62,16 +62,18 @@ type settingRow struct {
 
 // The settings keys. Each has a typed accessor below.
 const (
-	keyAutonomy = "autonomy.enabled"
-	keyMachine  = "machine.id"
+	keyAutonomy       = "autonomy.enabled"
+	keyMachine        = "machine.id"
+	keyDefaultHarness = "harness.default"
 )
 
 // Settings holds what the daemon must persist that the user changes at run
 // time, such as the autonomy toggle. An unset setting falls back to the
 // config file.
 type Settings struct {
-	db    *sqlitex.DB
-	clock clock.Clock
+	db     *sqlitex.DB
+	clock  clock.Clock
+	events *Events
 }
 
 // Autonomy returns the persisted autonomy toggle; ok is false when it was
@@ -164,9 +166,60 @@ func (s *Settings) HarnessLimits(ctx context.Context) ([]HarnessLimit, error) {
 	return out, nil
 }
 
+// DefaultHarness is the runtime override of the config's default_harness
+// (`slop-bot harness default`); "" when there is none.
+func (s *Settings) DefaultHarness(ctx context.Context) (string, error) {
+	v, _, err := s.get(ctx, keyDefaultHarness)
+	return v, err
+}
+
+// DefaultHarnessChange is one change to the default harness override.
+type DefaultHarnessChange struct {
+	// Name is the new override; "" drops it.
+	Name string
+	// Check is given the override as it stands, inside the write's
+	// transaction (see ConcurrencyChange.Check): its error refuses the
+	// change, otherwise it returns the events that record it.
+	Check func(before string) ([]*NewEvent, error)
+}
+
+// ChangeDefaultHarness applies ch, with the events its Check returns, in
+// one transaction.
+func (s *Settings) ChangeDefaultHarness(ctx context.Context, ch *DefaultHarnessChange) error {
+	return s.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
+		before, _, err := s.getIn(ctx, tx, keyDefaultHarness)
+		if err != nil {
+			return err
+		}
+		evs, err := ch.Check(before)
+		if err != nil {
+			return err
+		}
+		if ch.Name == "" {
+			_, err = tx.NewDelete().Model((*settingRow)(nil)).Where("key = ?", keyDefaultHarness).Exec(ctx)
+		} else {
+			row := &settingRow{Key: keyDefaultHarness, Value: ch.Name, UpdatedAt: ms.Encode(s.clock.Now())}
+			_, err = sqlitex.Upsert(tx, row, "key", "value", "updated_at").Exec(ctx)
+		}
+		if err != nil {
+			return fmt.Errorf("state: setting %s: %w", keyDefaultHarness, err)
+		}
+		for _, ev := range evs {
+			if _, err := s.events.appendTx(ctx, tx, ev); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
 func (s *Settings) get(ctx context.Context, key string) (string, bool, error) {
+	return s.getIn(ctx, s.db.Reader(), key)
+}
+
+func (s *Settings) getIn(ctx context.Context, q sqlitex.Q, key string) (string, bool, error) {
 	var row settingRow
-	ok, err := sqlitex.ScanOne(ctx, s.db.Reader().NewSelect().Model(&row).Where("key = ?", key))
+	ok, err := sqlitex.ScanOne(ctx, q.NewSelect().Model(&row).Where("key = ?", key))
 	if err != nil {
 		return "", false, fmt.Errorf("state: reading setting %s: %w", key, err)
 	}

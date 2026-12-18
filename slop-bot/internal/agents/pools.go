@@ -17,7 +17,7 @@ type PoolUsage struct {
 func (m *Manager) PoolUsage() []PoolUsage {
 	limits := m.concurrency()
 	out := []PoolUsage{{Pool: state.PoolNormal, Max: limits.MaxActive}}
-	if m.opts.Config.UrgentPool() {
+	if m.cfg().UrgentPool() {
 		out = append(out, PoolUsage{Pool: state.PoolUrgent, Max: limits.Urgent.MaxActive})
 	}
 	m.slots.usage(out)

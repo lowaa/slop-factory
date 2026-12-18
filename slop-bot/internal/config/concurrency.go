@@ -47,7 +47,7 @@ func (c *Config) ConcurrencyLimits() Concurrency { return c.Concurrency }
 // overridden value's source as Override.
 func (c *Config) WithOverrides(overrides map[string]int) (*Config, error) {
 	out := *c
-	out.file = c
+	out.file = c.fileConfig()
 	out.overrides = maps.Clone(overrides)
 	v := &validation{}
 	for _, key := range slices.Sorted(maps.Keys(overrides)) {
@@ -84,6 +84,9 @@ func (c *Config) WithOverrides(overrides map[string]int) (*Config, error) {
 
 // overridden reports whether key's value is a runtime override's.
 func (c *Config) overridden(key string) bool {
+	if key == KeyDefaultHarness {
+		return c.defaultOverride
+	}
 	_, ok := c.overrides[key]
 	return ok
 }

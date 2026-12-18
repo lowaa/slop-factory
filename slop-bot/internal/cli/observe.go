@@ -344,6 +344,21 @@ var loggedRenderers = map[api.EventType]renderer{
 	api.EventConcurrencyChanged: typed(func(p *api.ConcurrencyChangedPayload, _ *api.Event, _ *time.Location) string {
 		return fmt.Sprintf("%s: %d → %d (%s), by %s", p.Key, p.Old, p.New, p.Source, p.By)
 	}),
+	api.EventDefaultHarnessChanged: typed(func(p *api.DefaultHarnessChangedPayload, _ *api.Event, _ *time.Location) string {
+		return fmt.Sprintf("default harness: %s → %s (%s), by %s", p.Old, p.New, p.Source, p.By)
+	}),
+	api.EventConfigReloaded: typed(func(p *api.ConfigReloadedPayload, _ *api.Event, _ *time.Location) string {
+		s := "config reloaded by " + p.By + ": "
+		if len(p.Applied) == 0 {
+			s += "nothing applied"
+		} else {
+			s += strings.Join(p.Applied, ", ")
+		}
+		if len(p.Pending) > 0 {
+			s += "; needs a restart: " + strings.Join(p.Pending, ", ")
+		}
+		return s
+	}),
 	api.EventMergeAuthorised: plain("merge authorised"),
 	api.EventMergeRefused: typed(func(p *api.MergeRefusedPayload, _ *api.Event, _ *time.Location) string {
 		return fmt.Sprintf("merge refused (%s): %s", p.Kind, p.Detail)

@@ -77,10 +77,18 @@ type refRow struct {
 	AddedByTicket *int64  `bun:"added_by_ticket"`
 }
 
-// Ticket ids are the rows' integer keys, in decimal.
-func ticketID(id int64) ident.TicketID { return ident.TicketID(strconv.FormatInt(id, 10)) }
+// Local IDs are decimal row keys. A projection exposes only its remote names.
+func (s *System) ticketID(id int64) ident.TicketID {
+	if s.remote != nil {
+		return s.remote.external(id)
+	}
+	return ident.TicketID(strconv.FormatInt(id, 10))
+}
 
-func parseID(id ident.TicketID) (int64, error) {
+func (s *System) parseID(id ident.TicketID) (int64, error) {
+	if s.remote != nil {
+		return s.remote.internal(id)
+	}
 	n, err := strconv.ParseInt(string(id), 10, 64)
 	// Canonical spellings only: "01" and "+1" are other ids to anything that
 	// compares TicketIDs as strings, so they must not reach ticket 1 here.
@@ -92,11 +100,11 @@ func parseID(id ident.TicketID) (int64, error) {
 
 // principalCols is how a principal is stored: an agent id and the agent's
 // ticket, both nil for the user. The principal must already be valid.
-func principalCols(by ident.Principal) (*string, *int64, error) {
+func (s *System) principalCols(by ident.Principal) (*string, *int64, error) {
 	if by.IsUser() {
 		return nil, nil, nil
 	}
-	tid, err := parseID(by.Ticket)
+	tid, err := s.parseID(by.Ticket)
 	if err != nil {
 		return nil, nil, fmt.Errorf("%w: agent %s's ticket %q", tickets.ErrInvalidPrincipal, by.Agent, by.Ticket)
 	}
@@ -104,20 +112,20 @@ func principalCols(by ident.Principal) (*string, *int64, error) {
 	return &agent, &tid, nil
 }
 
-func principalOf(agent *string, ticket *int64) ident.Principal {
+func (s *System) principalOf(agent *string, ticket *int64) ident.Principal {
 	if agent == nil || ticket == nil {
 		return ident.UserPrincipal()
 	}
-	return ident.AgentPrincipal(ident.AgentID(*agent), ticketID(*ticket))
+	return ident.AgentPrincipal(ident.AgentID(*agent), s.ticketID(*ticket))
 }
 
-func (r *ticketRow) toTicket() (*tickets.Ticket, error) {
+func (r *ticketRow) toTicket(s *System) (*tickets.Ticket, error) {
 	var repos []string
 	if err := json.Unmarshal([]byte(r.Repos), &repos); err != nil {
 		return nil, fmt.Errorf("local: ticket %d's repos: %w", r.ID, err)
 	}
 	t := &tickets.Ticket{
-		ID:           ticketID(r.ID),
+		ID:           s.ticketID(r.ID),
 		Title:        r.Title,
 		Body:         r.Body,
 		Status:       tickets.Status(r.Status),
@@ -126,7 +134,7 @@ func (r *ticketRow) toTicket() (*tickets.Ticket, error) {
 		AutoMerge:    r.AutoMerge,
 		Urgent:       r.Urgent,
 		UrgentReason: r.UrgentReason,
-		CreatedBy:    principalOf(r.CreatedByAgent, r.ParentID),
+		CreatedBy:    s.principalOf(r.CreatedByAgent, r.ParentID),
 		Repos:        repos,
 		Version:      strconv.FormatInt(r.Version, 10),
 		ClaimedBy:    ident.MachineID(r.ClaimedBy),
@@ -134,7 +142,7 @@ func (r *ticketRow) toTicket() (*tickets.Ticket, error) {
 		UpdatedAt:    sqlitex.Nanos.Decode(r.UpdatedAt),
 	}
 	if r.ParentID != nil {
-		t.Parent = ticketID(*r.ParentID)
+		t.Parent = s.ticketID(*r.ParentID)
 	}
 	return t, nil
 }
@@ -157,30 +165,30 @@ func (r *ticketRow) fromTicket(t *tickets.Ticket) error {
 	return nil
 }
 
-func (r *commentRow) toComment() *tickets.Comment {
+func (r *commentRow) toComment(s *System) *tickets.Comment {
 	return &tickets.Comment{
 		ID:        strconv.FormatInt(r.ID, 10),
-		Ticket:    ticketID(r.TicketID),
-		Author:    principalOf(r.AuthorAgent, r.AuthorTicket),
+		Ticket:    s.ticketID(r.TicketID),
+		Author:    s.principalOf(r.AuthorAgent, r.AuthorTicket),
 		Body:      r.Body,
 		CreatedAt: sqlitex.Nanos.Decode(r.CreatedAt),
 	}
 }
 
-func (r *refRow) toRef() tickets.TicketRef {
-	return tickets.TicketRef{ID: ticketID(r.ID), Title: r.Title, Status: tickets.Status(r.Status)}
+func (r *refRow) toRef(s *System) tickets.TicketRef {
+	return tickets.TicketRef{ID: s.ticketID(r.ID), Title: r.Title, Status: tickets.Status(r.Status)}
 }
 
-func (r *refRow) toEdge() tickets.BlockerEdge {
-	return tickets.BlockerEdge{Ticket: r.toRef(), AddedBy: principalOf(r.AddedByAgent, r.AddedByTicket)}
+func (r *refRow) toEdge(s *System) tickets.BlockerEdge {
+	return tickets.BlockerEdge{Ticket: r.toRef(s), AddedBy: s.principalOf(r.AddedByAgent, r.AddedByTicket)}
 }
 
-func (r *eventRow) toEvent() tickets.TicketEvent {
+func (r *eventRow) toEvent(s *System) tickets.TicketEvent {
 	return tickets.TicketEvent{
 		Cursor: encodeCursor(r.Seq),
 		Kind:   tickets.EventKind(r.Kind),
-		Ticket: ticketID(r.TicketID),
-		By:     principalOf(r.ByAgent, r.ByTicket),
+		Ticket: s.ticketID(r.TicketID),
+		By:     s.principalOf(r.ByAgent, r.ByTicket),
 		At:     sqlitex.Nanos.Decode(r.At),
 	}
 }

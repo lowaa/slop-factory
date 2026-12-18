@@ -278,7 +278,7 @@ func (f *proc) command(c *Command) (int, bool) {
 		f.write(outMsg{Ev: "turn_start"})
 	case CmdTurnEnd:
 		f.inTurn = false
-		f.write(outMsg{Ev: "turn_end", Outcome: outcomeOr(c.Outcome)})
+		f.write(outMsg{Ev: "turn_end", Outcome: outcomeOr(c.Outcome), Cause: c.Cause, ResetsAt: c.ResetsAt, Window: c.Window})
 		f.takeLater(false)
 	case CmdToolStart:
 		f.calls++

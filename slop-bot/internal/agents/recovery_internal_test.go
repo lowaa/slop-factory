@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -231,4 +232,98 @@ func TestWhyAResumeFailedIsSaidPlainly(t *testing.T) {
 	assert.Equal(t, "its conversation is gone, so it couldn't be resumed after a restart (resume: "+harness.ErrConversationGone.Error()+")",
 		notResumed(" after a restart", gone))
 	assert.Equal(t, "it couldn't be resumed: boom", notResumed("", errors.New("boom")))
+}
+
+func TestRemoteRecoveryRequiresCurrentAssignment(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	x := newRecovering(t)
+	x.v.requiredAssignee = "ada"
+	x.tk.t.AssigneeID = "grace"
+	a := x.agent(t)
+	x.h.adopt = func(context.Context, ident.AgentID, string) (harness.Conversation, error) {
+		t.Fatal("adopted without a current assignment")
+		return nil, nil
+	}
+	assert.Equal(t, recoverEnd, x.v.verdict(ctx, a.ID).kind)
+	_, _, err := x.v.resumeConv(ctx, a)
+	require.ErrorIs(t, err, tickets.ErrNotPermitted)
+	_, err = x.v.start(ctx, a)
+	require.ErrorIs(t, err, tickets.ErrNotPermitted)
+	x.tk.err = errors.New("offline")
+	_, _, err = x.v.resumeConv(ctx, a)
+	require.ErrorIs(t, err, x.tk.err)
+	assert.Empty(t, x.h.started)
+}
+
+type remoteRead struct {
+	tickets.TicketingSystem
+	claimed *tickets.Ticket
+	claims  int
+	cached  *tickets.Ticket
+	fresh   *tickets.Ticket
+	err     error
+}
+
+func (r *remoteRead) Snapshot(context.Context, ident.TicketID) (*tickets.Ticket, error) {
+	return r.cached, nil
+}
+func (r *remoteRead) Get(context.Context, ident.TicketID) (*tickets.Ticket, error) {
+	return r.fresh, r.err
+}
+
+func TestRemoteResumeChecksGitHubEvenForAttachedAgent(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	m := storedAgent(t).mgr()
+	m.opts.RequireAssignment = true
+	m.opts.User = "ada"
+	remote := &remoteRead{cached: &tickets.Ticket{ID: "1", AssigneeID: "ada", Status: tickets.StatusInProgress}, err: errors.New("offline")}
+	m.opts.Tickets = remote
+	tk, err := m.syncTicket(ctx, "1")
+	require.NoError(t, err)
+	assert.Equal(t, remote.cached, tk)
+	require.ErrorIs(t, m.resumeAll(ctx), remote.err)
+	require.NoError(t, m.opts.State.Agents.AcquireLease(ctx, "a1", &state.Lease{Holder: "cli", ExpiresAt: m.opts.Clock.Now().Add(time.Minute)}))
+	err = m.resumeAll(ctx)
+	require.ErrorIs(t, err, remote.err)
+	remote.err = nil
+	remote.fresh = &tickets.Ticket{ID: "1", AssigneeID: "grace", Status: tickets.StatusInProgress}
+	got, err := m.resumeTickets(ctx, []*state.Agent{{ID: "a1", Ticket: "1", Mode: state.ModeAttached}})
+	require.NoError(t, err)
+	assert.True(t, m.shouldEnd(got["1"]))
+}
+
+func (r *remoteRead) Claim(context.Context, ident.Principal, ident.TicketID, ident.MachineID) (*tickets.Ticket, error) {
+	r.claims++
+	return r.claimed, nil
+}
+
+func TestGitHubClaimSeesNewBlockerBeforeSpawn(t *testing.T) {
+	t.Parallel()
+	m := storedAgent(t).mgr()
+	m.opts.RequireAssignment = true
+	m.opts.User = "ada"
+	tk := &tickets.Ticket{ID: "app:42", Status: tickets.StatusOpen, AssigneeID: "ada"}
+	blocked := *tk
+	blocked.BlockedBy = []tickets.TicketRef{{ID: "lib:42"}}
+	remote := &remoteRead{fresh: tk, claimed: &blocked}
+	m.opts.Tickets = remote
+	m.spawn(t.Context(), tk, state.PoolNormal)
+	assert.Equal(t, 1, remote.claims)
+	_, err := m.opts.State.Agents.LiveForTicket(t.Context(), tk.ID)
+	require.ErrorIs(t, err, state.ErrNotFound)
+}
+
+func TestGitHubReassignmentForbidsMergeGoAhead(t *testing.T) {
+	t.Parallel()
+	m := storedAgent(t).mgr()
+	m.opts.RequireAssignment = true
+	m.opts.User = "ada"
+	m.opts.Tickets = &remoteRead{fresh: &tickets.Ticket{ID: "1", Status: tickets.StatusInProgress, AssigneeID: "grace"}}
+	err := m.AuthoriseMerge(t.Context(), ident.UserPrincipal(), "a1")
+	require.ErrorIs(t, err, ErrTicketEnded)
+	granted, err := m.opts.State.MergeGrants.Granted(t.Context(), "1")
+	require.NoError(t, err)
+	assert.False(t, granted)
 }

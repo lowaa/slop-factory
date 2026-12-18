@@ -6,6 +6,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
+	"github.com/lowaa/slop-factory/slop-bot/internal/liveconfig"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ticketsvc"
 	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
@@ -199,6 +200,9 @@ func apiAgentStatus(a *state.Agent, t *tickets.Ticket, act *state.Activity, revi
 		Harness: a.Harness, Model: a.Model, Effort: a.Effort, Pool: string(a.Pool), Note: a.ProgressNote, Nudges: a.Nudges,
 		ParkedAt: a.ParkedAt, Reviews: apiReviews(reviews),
 	}
+	if a.LimitWait {
+		out.State = "limit_wait"
+	}
 	if act != nil {
 		at := act.LastEventAt
 		out.LastEventAt, out.LastTool = &at, act.LastTool
@@ -260,4 +264,8 @@ func apiSettings(ss []config.Setting) []api.Setting {
 		out = append(out, api.Setting{Key: s.Key, Value: s.Value, Source: string(s.Source), Note: s.Note})
 	}
 	return out
+}
+
+func apiDefault(d *liveconfig.Default) *api.DefaultHarness {
+	return &api.DefaultHarness{Name: d.Name, Source: string(d.Source), File: d.File, Ignored: d.Ignored}
 }

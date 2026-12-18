@@ -238,7 +238,14 @@ var (
 	queueForSlot = emit("queue for a slot", QueueForSlot{})
 
 	loadFacts = doOn("load the settle facts", func(c *agentCtx, ev TurnEnded, o out) {
-		o.Emit(LoadSettleFacts{Gen: c.Gens.Arm(GenSettle), Outcome: ev.Outcome, Text: ev.Text})
+		gen := c.Gens.Arm(GenSettle)
+		// A limit takes precedence over mail and ticket facts. Settle it in
+		// this step so an immediate harness exit cannot overtake the wait.
+		if ev.Outcome == harness.TurnFailed && ev.Cause == harness.FailureLimit {
+			o.Raise(SettleFacts{When: ev.When, Gen: gen, Outcome: ev.Outcome, Cause: ev.Cause, Text: ev.Text})
+			return
+		}
+		o.Emit(LoadSettleFacts{Gen: gen, Outcome: ev.Outcome, Text: ev.Text})
 		turnWorked(c, ev)
 	})
 
@@ -286,6 +293,7 @@ var (
 
 	consume = do("consume the declaration", func(c *agentCtx, _ Event, _ out) { consumeDecl(c) })
 
+	limitReset = emit("notify of the reset", Notify{Notice: NoticeLimitReset})
 	turnFailed = doOn("tell the user it failed", func(c *agentCtx, ev Settle, o out) {
 		consumeDecl(c)
 		note(o, ev.Text)
@@ -373,7 +381,6 @@ var (
 			c.Adopted, c.Joined, c.SessionGone = e.Adopted, false, false
 		}
 		o.Emit(Record{Type: api.EventResumed, Adopted: adopted})
-		emitDeliver(c, o)
 	})
 
 	resumedHandBack = do("resumed for the hand-back", func(c *agentCtx, ev Event, o out) {

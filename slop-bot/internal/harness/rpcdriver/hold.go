@@ -15,7 +15,8 @@ import (
 //     waits for what they start. A completed turn's end is held back, and
 //     the turn they start continues it: the core would otherwise settle the
 //     agent (a nudge, say) between the two. A failed turn's end goes out,
-//     as the core acts on it. An interrupted turn takes them on only if a
+//     as the core acts on it. After a plan rejection only the next Send
+//     may resume work. An interrupted turn takes them on only if a
 //     Send came after the interrupt ("stop, do this instead"): otherwise
 //     they wait, as an interrupt never restarts the agent;
 //   - ahead of the next Send's own message.
@@ -69,7 +70,8 @@ func (c *Conversation) settleResent(msgs ...*harness.Message) {
 // ended applies a turn end the codec reported, returning the events it
 // makes and whether held messages are to be resent. mu is held.
 func (c *Conversation) ended(ev *harness.Event) (out []harness.Event, resend bool) {
-	held := len(c.held) > 0
+	c.limitWait = ev.Outcome == harness.TurnFailed && ev.Cause == harness.FailureLimit
+	held := len(c.held) > 0 && !c.limitWait
 	late := c.late
 	c.bridge, c.interrupted, c.late = nil, false, false
 	if held && ev.Outcome == harness.TurnCompleted && c.turns.Announced() {

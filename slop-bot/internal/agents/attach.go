@@ -199,7 +199,7 @@ func (m *Manager) attachRefused(r *agent, a *state.Agent, err error) error {
 	case errors.Is(err, agentfsm.ErrAlreadyAttached):
 		return fmt.Errorf("%w: agent %s is already attached", state.ErrConflict, a.ID)
 	case errors.Is(err, agentfsm.ErrAttachPending):
-		return &state.LeaseHeldError{Holder: r.status.Load().Holder, ExpiresAt: m.opts.Clock.Now().Add(m.opts.Config.Agents.AttachLease.D())}
+		return &state.LeaseHeldError{Holder: r.status.Load().Holder, ExpiresAt: m.opts.Clock.Now().Add(m.cfg().Agents.AttachLease.D())}
 	case errors.Is(err, agentfsm.ErrParked):
 		return parkedAttachError(a.ID)
 	case errors.Is(err, agentfsm.ErrFinishing):

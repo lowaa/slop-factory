@@ -61,6 +61,7 @@ func states() []stateSpec {
 		activityLeaf(Discussion, Between),
 		activityLeaf(WaitingMerge, Between),
 		activityLeaf(Stalled, Between),
+		activityLeaf(LimitWait, Between),
 		activityLeaf(Attached, Live),
 		{ID: Dead, Parent: Activity, Type: fsm.Composite, Initial: Exited},
 		activityLeaf(Exited, Dead),
@@ -158,6 +159,9 @@ func activitySettle() []transition {
 		{Name: "declared done", From: Live, On: KindSettle, When: settleIs("done", settleFinish), Type: fsm.Internal, Do: acts(finishBegun)},
 		// Quiet, an attach, a park, a drain or an end is under way.
 		{From: Live, On: KindSettle, When: settleIs("quiet", settleQuiet), Type: fsm.Ignore},
+		{Name: "plan limit reached", From: Live, On: KindSettle, When: settleIs("plan limit", settleLimit), To: LimitWait, Do: acts(consume, slotGivenBack, queueForSlot)},
+		{Name: "plan limit cleared", From: LimitWait, On: KindLimitCleared, When: canRetryLimit, To: Idle, Do: acts(limitReset, deliver)},
+		{From: LimitWait, On: KindLimitCleared, Else: true, Type: fsm.Ignore},
 		{Name: "messages pending", From: Live, On: KindSettle, When: settleIs("pending", settleDeliver), Type: fsm.Internal, Do: acts(deliver)},
 		{Name: "asked the user", From: Live, On: KindSettle, When: settleIs("open asks", settleAsked), To: WaitingUser, Do: acts(consume)},
 		{Name: "raised a discussion", From: Live, On: KindSettle, When: settleIs("in discussion", settleDiscussion), To: Discussion, Do: acts(consume)},
@@ -177,6 +181,7 @@ func activityExits() []transition {
 		{Name: nameEnded, From: Live, On: KindHarnessExited, When: exitEnds, To: Done, Do: acts(endCleanup)},
 		{Name: "attach abandoned", From: Live, On: KindHarnessExited, When: exitAbandons, To: Attached, Do: acts(handBackAbandoned)},
 		{Name: "joined exit", From: Live, On: KindHarnessExited, When: exitJoined, Type: fsm.Internal, Do: acts(joinedQuit)},
+		{Name: "recover during plan wait", From: LimitWait, On: KindHarnessExited, When: exitDuringWait, Type: fsm.Internal, Do: acts(exited)},
 		{Name: "exit 0", From: Live, On: KindHarnessExited, When: exitIsClean, To: Exited, Do: acts(exited)},
 		{Name: "exit non-zero", From: Live, On: KindHarnessExited, When: exitIsCrash, To: Crashed, Do: acts(exited)},
 		// Stale, or expected: an attach, a park, a drain.
@@ -223,14 +228,15 @@ func activityResume() []transition {
 		// (or stopped) at once: nothing runs on into the stop. (An end that
 		// comes during a resume ends the agent at once, so its resume lands
 		// in Ended, which stops it too.)
-		{Name: "resumed", From: Dead, On: KindResumed, When: resumeRuns, To: Idle, Do: acts(resumedLive)},
+		{Name: "resumed", From: Dead, On: KindResumed, When: resumeRuns, To: Idle, Do: acts(resumedLive, deliver)},
 		{Name: "resumed while stopping", From: Dead, On: KindResumed, When: resumeLandsStopping, Type: fsm.Internal, Do: acts(letGo)},
 		{From: Dead, On: KindResumed, Else: true, Type: fsm.Ignore},
 		{Name: "handed back", From: Attached, On: KindResumed, When: resumeRuns, To: Starting, Do: acts(resumedHandBack)},
 		{Name: "resumed while stopping", From: Attached, On: KindResumed, When: resumeLandsStopping, Type: fsm.Internal, Do: acts(letGo)},
 		{From: Attached, On: KindResumed, Else: true, Type: fsm.Ignore},
+		{Name: "resumed during plan wait", From: LimitWait, On: KindResumed, When: resumeRuns, Type: fsm.Internal, Do: acts(resumedLive, queueForSlot)},
 		{Name: "resumed while stopping", From: Live, On: KindResumed, When: resumeLandsStopping, Type: fsm.Internal, Do: acts(letGo)},
-		{Name: "resumed", From: Live, On: KindResumed, When: resumeRuns, Type: fsm.Internal, Do: acts(resumedLive)},
+		{Name: "resumed", From: Live, On: KindResumed, When: resumeRuns, Type: fsm.Internal, Do: acts(resumedLive, deliver)},
 		{From: Live, On: KindResumed, Else: true, Type: fsm.Ignore},
 
 		{Name: "couldn't resume after an attach", From: Attached, On: KindResumeFailed, When: resumeGivesUp, To: Crashed, Do: acts(resumeFailedAttached)},
@@ -329,7 +335,7 @@ func activityEnd() []transition {
 // above don't take it: in Dead and Ended above all, which react to little.
 func activityIgnores() []transition {
 	return ignore(Activity,
-		KindReady, KindTurnStarted, KindProgress, KindTurnEnded, KindLimitReport, KindUsageReport, KindWarning,
+		KindLimitCleared, KindReady, KindTurnStarted, KindProgress, KindTurnEnded, KindLimitReport, KindUsageReport, KindWarning,
 		KindHarnessExited, KindEventsClosed, KindPermissionAsked, KindPermissionClosed, KindStallDue, KindRedeliverDue, KindDeclare, KindBlockersChanged, KindBlockersTold,
 		KindReposAdded, KindWorktreesSynced, KindDeliveryWaiting, KindDeliveryHeld, KindDeliveryUnsubmitted,
 		KindDeliveryFailed, KindHandOverReady, KindHandOverFailed, KindResume, KindResumed, KindGiveUp, KindFinished, KindFinishFailed,
@@ -470,7 +476,7 @@ func turnTells() []transition {
 // the configuration they leave.
 func settlingIgnores() []transition {
 	return append(ignore(Settling,
-		KindReady, KindProgress, KindTurnEnded, KindLimitReport, KindUsageReport, KindWarning, KindEventsClosed,
+		KindLimitCleared, KindReady, KindProgress, KindTurnEnded, KindLimitReport, KindUsageReport, KindWarning, KindEventsClosed,
 		KindPermissionAsked, KindPermissionClosed, KindStallDue, KindRedeliverDue, KindDeclare, KindAttach, KindAttachAbandoned, KindHandBack,
 		KindBlockersChanged, KindBlockersTold, KindReposAdded, KindWake, KindSlotServed, KindParkChosen, KindDrainBegun, KindEnd,
 		KindDelivered, KindDeliveryWaiting, KindDeliveryHeld, KindDeliveryUnsubmitted, KindDeliveryFailed, KindParkRefused,

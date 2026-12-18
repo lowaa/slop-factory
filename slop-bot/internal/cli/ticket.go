@@ -382,7 +382,7 @@ func specText(s api.AgentSpec) string {
 	return out
 }
 
-func writeHarnesses(b *strings.Builder, runs []api.HarnessRun) {
+func writeHarnessHistory(b *strings.Builder, runs []api.HarnessRun) {
 	if len(runs) == 0 {
 		return
 	}
@@ -460,7 +460,7 @@ func writeTicket(w io.Writer, t *api.Ticket) error {
 		fmt.Fprintf(&b, "- repos: %s\n", strings.Join(t.Repos, ", "))
 	}
 	writeReviews(&b, t.Reviews)
-	writeHarnesses(&b, t.Harnesses)
+	writeHarnessHistory(&b, t.Harnesses)
 	if t.SpecError != "" {
 		fmt.Fprintf(&b, "- **won't be scheduled:** %s\n", t.SpecError)
 	}

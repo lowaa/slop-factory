@@ -65,6 +65,7 @@ type kitState struct {
 	Running     bool `json:"running,omitempty"`
 	Interrupted bool `json:"interrupted,omitempty"`
 	Late        bool `json:"late,omitempty"`
+	LimitWait   bool `json:"limit_wait,omitempty"`
 	// Attach is the hand-over command, which the adopting harness can't
 	// make: it has no workspace.
 	Attach *harness.LaunchSpec `json:"attach,omitempty"`
@@ -134,7 +135,7 @@ func (c *Conversation) Close() error {
 // or sends meanwhile.
 func (c *Conversation) handoff(snap Snapshotter) (*Handoff, error) {
 	c.mu.Lock()
-	st := &kitState{ID: c.id, Running: c.turns.Running(), Interrupted: c.interrupted, Late: c.late}
+	st := &kitState{ID: c.id, Running: c.turns.Running(), Interrupted: c.interrupted, Late: c.late, LimitWait: c.limitWait}
 	bridged := c.bridge != nil
 	c.mu.Unlock()
 	if bridged {
@@ -183,6 +184,7 @@ func Adopt(ctx context.Context, opts *Options, proc Process, h *Handoff) (*Conve
 	c := newConversation(opts, proc)
 	c.start, c.pos = h.Offset, h.Offset
 	c.id, c.interrupted, c.late = st.ID, st.Interrupted, st.Late
+	c.limitWait = st.LimitWait
 	evs := []harness.Event{{Kind: harness.Ready}}
 	if st.Running {
 		evs = append(evs, harness.Event{Kind: harness.TurnStarted})

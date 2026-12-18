@@ -23,6 +23,7 @@ import (
 	sbharness "github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake/faketest"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness/registry"
 )
 
 // The test binary is also the fake harness and, run from it as an agent's
@@ -34,7 +35,9 @@ const (
 )
 
 func TestMain(m *testing.M) {
-	if os.Getenv(cliReexec) == "1" {
+	// The daemon starts rpc-host with only the wrapper's own environment,
+	// so dispatch it by its actual command line.
+	if os.Getenv(cliReexec) == "1" || (len(os.Args) == 3 && os.Args[1] == "rpc-host") {
 		deps, err := FromOS()
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
@@ -112,13 +115,20 @@ func newE2EFrom(t *testing.T, h *harness, cfg string, clk clock.Clock) *e2e {
 	require.NoError(t, err)
 	transcripts := filepath.Join(h.home, "fake-transcripts")
 	require.NoError(t, os.MkdirAll(transcripts, 0o700))
-	// The fake runs as codex too, for a config that has both: a move
-	// between harnesses is the fake on both sides.
-	for _, name := range []string{"claude-code", "codex"} {
-		h.builders[name] = fixed(&e2eHarness{
-			Harness: &fake.Harness{Binary: self, Control: ctl.Socket(), TranscriptDir: transcripts, Logger: slog.New(slog.DiscardHandler), Clock: clock.Real{}},
-			h:       h,
-		})
+	names := h.fakes
+	if names == nil {
+		names = []string{"claude-code"}
+	}
+	for _, name := range names {
+		h.builders[name] = &registry.Driver{Build: func(d *registry.Deps) sbharness.AIHarness {
+			return &e2eHarness{
+				Harness: &fake.Harness{
+					Binary: self, Control: ctl.Socket(), TranscriptDir: transcripts, Host: d.RPC,
+					Logger: slog.New(slog.DiscardHandler), Clock: clock.Real{},
+				},
+				h: h,
+			}
+		}}
 	}
 	stop := startDaemon(t, h)
 	// Closing the controller first makes the fakes exit, so the daemon's
@@ -331,7 +341,7 @@ func TestTheBriefingListsTheAgentCommands(t *testing.T) {
 		"slop-bot ticket create --title <title>", "slop-bot status set <note>", "slop-bot ready-to-merge", "slop-bot discuss <decision>", "slop-bot inbox"} {
 		assert.Contains(t, ref, "`"+want+"`")
 	}
-	for _, userOnly := range []string{"slop-bot daemon", "slop-bot autonomy", "slop-bot concurrency", "slop-bot asks", "slop-bot discussions", "slop-bot service"} {
+	for _, userOnly := range []string{"slop-bot daemon", "slop-bot autonomy", "slop-bot concurrency", "slop-bot harness", "slop-bot config", "slop-bot asks", "slop-bot discussions", "slop-bot service"} {
 		assert.NotContains(t, ref, "`"+userOnly, "agents don't run %s", userOnly)
 	}
 }

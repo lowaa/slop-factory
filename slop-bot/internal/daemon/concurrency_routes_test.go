@@ -79,7 +79,7 @@ func TestAConcurrencyChangeKicksTheScheduler(t *testing.T) {
 	t.Parallel()
 	s := startAgentDaemon(t)
 	kicks := &countingKicker{}
-	cr := &concurrencyRoutes{limits: s.d.limits, scheduler: kicks}
+	cr := &concurrencyRoutes{limits: s.d.live, scheduler: kicks}
 	r := &control.Request{Request: httptest.NewRequest(http.MethodPost, "/v1/concurrency", nil), By: ident.UserPrincipal()}
 
 	_, err := cr.set(r, &api.ConcurrencySet{Set: map[string]int{config.KeyMaxActive: 0}})

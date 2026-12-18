@@ -108,7 +108,7 @@ func New(db *sqlitex.DB, clk clock.Clock) *State {
 		Queue:       &Queue{db: db, clock: clk},
 		Cursors:     &Cursors{db: db, clock: clk},
 		Transcripts: &Transcripts{db: db, clock: clk},
-		Settings:    &Settings{db: db, clock: clk},
+		Settings:    &Settings{db: db, clock: clk, events: events},
 		Concurrency: &Concurrency{db: db, clock: clk, events: events},
 		MergeGrants: &MergeGrants{db: db, clock: clk},
 		Reviews:     &Reviews{db: db, clock: clk},

@@ -143,8 +143,8 @@ func (m *Manager) moveTarget(a *state.Agent, asked tickets.AgentSpec) (tickets.A
 	if asked.Harness == "" {
 		return asked, fmt.Errorf("%w: a move names the harness to move to", agentspec.ErrInvalid)
 	}
-	spec := agentspec.Resolve(asked, m.opts.Config)
-	if err := agentspec.Validate(spec, m.opts.Config); err != nil {
+	spec := agentspec.Resolve(asked, m.cfg())
+	if err := agentspec.Validate(spec, m.cfg()); err != nil {
 		return spec, err
 	}
 	if _, ok := m.opts.Harnesses.Harness(spec.Harness); !ok {
@@ -238,7 +238,7 @@ func (m *Manager) stopForMove(ctx context.Context, r *agent, to string) {
 			r.post(agentfsm.Tell{When: r.now()})
 		}
 	}
-	r.post(agentfsm.End{When: r.now(), Reason: "moved to " + to, Keep: true, Grace: m.opts.Config.Agents.MoveGrace.D()})
+	r.post(agentfsm.End{When: r.now(), Reason: "moved to " + to, Keep: true, Grace: m.cfg().Agents.MoveGrace.D()})
 	// The scheduler is kicked as the agent ends, before state.db says so:
 	// it would find the ticket still taken. The actor stops only once its
 	// last record is written, so the scheduler looks again then, and

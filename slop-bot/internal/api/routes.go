@@ -54,6 +54,17 @@ var (
 	SetConcurrencyRoute   = Route[ConcurrencySet, Concurrency]{Method: http.MethodPost, Pattern: "/v1/concurrency", Who: UserOnly}
 	ResetConcurrencyRoute = Route[ConcurrencyReset, Concurrency]{Method: http.MethodPost, Pattern: "/v1/concurrency/reset", Who: UserOnly}
 
+	// The harnesses the daemon runs, and the default a ticket that leaves
+	// its harness blank goes to. Switching the default touches no running
+	// agent, and no ticket that named a harness.
+	HarnessesRoute           = Route[None, Harnesses]{Method: http.MethodGet, Pattern: "/v1/harnesses"}
+	DefaultHarnessRoute      = Route[None, DefaultHarness]{Method: http.MethodGet, Pattern: "/v1/harnesses/default", Who: UserOnly}
+	SetDefaultHarnessRoute   = Route[DefaultHarnessSet, DefaultHarness]{Method: http.MethodPost, Pattern: "/v1/harnesses/default", Who: UserOnly}
+	ResetDefaultHarnessRoute = Route[None, DefaultHarness]{Method: http.MethodPost, Pattern: "/v1/harnesses/default/reset", Who: UserOnly}
+	// ReloadConfigRoute reads the config file again and applies its live
+	// keys; the rest wait for a restart.
+	ReloadConfigRoute = Route[None, ConfigReload]{Method: http.MethodPost, Pattern: "/v1/config/reload", Who: UserOnly}
+
 	// EventsRoute streams the event log from ?after=<seq> (or "now"), and
 	// with ?follow keeps it open. An agent sees other agents' events
 	// redacted.

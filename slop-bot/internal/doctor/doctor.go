@@ -224,6 +224,15 @@ func (d *Doctor) Run(ctx context.Context) *Report {
 	return d.report
 }
 
+// Harness runs one harness's checks, as Run runs them, for `slop-bot
+// harness list`. Options.Config names the default harness, which a build
+// that can't run it fails rather than warns about.
+func (d *Doctor) Harness(ctx context.Context, name string, cfg *config.HarnessConfig) []Result {
+	d.report = &Report{}
+	d.checkHarness(ctx, name, cfg)
+	return d.report.Results
+}
+
 // config is the config the other checks use: nil when it didn't load, so
 // they don't report against defaults the user didn't choose.
 func (d *Doctor) config() *config.Config {

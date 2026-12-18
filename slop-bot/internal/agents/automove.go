@@ -26,12 +26,12 @@ func (m *Manager) holdWindow(name string) (since, until time.Time) {
 // the scheduler again), as is one a person has or that is finishing. Only
 // the scheduler goroutine calls it.
 func (m *Manager) autoMove(ctx context.Context) {
-	am := &m.opts.Config.Agents.AutoMove
+	am := &m.cfg().Agents.AutoMove
 	if !am.On() {
 		return
 	}
 	var due []string
-	for name := range m.opts.Config.Harnesses {
+	for name := range m.cfg().Harnesses {
 		since, until := m.holdWindow(name)
 		if until.IsZero() {
 			continue
@@ -99,7 +99,7 @@ func (m *Manager) fallbackFor(a *state.Agent, am *config.AutoMove) (string, bool
 		if _, held := m.heldUntil(n); held {
 			continue
 		}
-		if agentspec.Validate(agentspec.Resolve(tickets.AgentSpec{Harness: n}, m.opts.Config), m.opts.Config) == nil {
+		if agentspec.Validate(agentspec.Resolve(tickets.AgentSpec{Harness: n}, m.cfg()), m.cfg()) == nil {
 			return n, true
 		}
 	}

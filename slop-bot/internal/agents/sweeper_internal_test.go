@@ -33,7 +33,7 @@ type sweeping struct {
 func newSweeping(t *testing.T) *sweeping {
 	t.Helper()
 	r := storedAgent(t)
-	r.mgr().opts.Config.Agents.AttachLease = config.Duration(time.Minute)
+	r.mgr().cfg().Agents.AttachLease = config.Duration(time.Minute)
 	x := &sweeping{s: r.mgr().sweep, r: r, clk: r.mgr().opts.Clock.(*clock.Fake)}
 	x.s.logger = slog.New(slog.NewTextHandler(&x.logs, nil))
 	x.s.streaming = func(ident.AgentID) bool { return false }
@@ -107,7 +107,7 @@ func TestAnOpenAskIsRemindedOnce(t *testing.T) {
 	x.s.remindAsks(ctx)
 	assert.Empty(t, x.events, "reminders are off")
 
-	x.r.mgr().opts.Config.Agents.AskReminderAfter = config.Duration(30 * time.Minute)
+	x.r.mgr().cfg().Agents.AskReminderAfter = config.Duration(30 * time.Minute)
 	x.s.remindAsks(ctx)
 	x.s.remindAsks(ctx)
 

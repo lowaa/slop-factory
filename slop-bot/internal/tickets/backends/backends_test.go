@@ -13,6 +13,7 @@ import (
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
+	"github.com/lowaa/slop-factory/slop-bot/internal/testexec"
 	"github.com/lowaa/slop-factory/slop-bot/internal/tickets/local"
 )
 
@@ -59,4 +60,25 @@ func TestOpenLocalFailsWhenItsStoreWont(t *testing.T) {
 	o.Paths = &paths.Paths{Data: paths.Dir{Path: notADir}}
 	_, err := Open(t.Context(), o)
 	require.Error(t, err)
+}
+
+func TestOpenGitHub(t *testing.T) {
+	o := testOptions(t, "ticketing: {system: github}\nrepos: [{name: app, path: /app, project: example/app}]")
+	dir := t.TempDir()
+	testexec.WriteScript(t, filepath.Join(dir, "gh"), `#!/bin/sh
+[ "$*" = "api --hostname github.com --method GET user" ] || exit 1
+echo '{"login":"Ada"}'
+`)
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	b, err := Open(t.Context(), o)
+	require.NoError(t, err)
+	assert.Equal(t, "github.com", b.CursorKey)
+	assert.Equal(t, "ada", string(b.User))
+	assert.NotNil(t, b.Pruner)
+	require.NoError(t, b.Close())
+	assert.FileExists(t, o.Paths.GitHubDB())
+	assert.NoFileExists(t, o.Paths.TicketsDB())
+	o.Config.User = "someone-else"
+	_, err = Open(t.Context(), o)
+	require.ErrorContains(t, err, "does not match")
 }

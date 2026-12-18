@@ -162,7 +162,7 @@ func moveHook(def *Definition) fsm.CommitFunc[State, Event, *agentCtx] {
 		}
 		a := c.After
 		says := Persisted{
-			State: persisted[leaf], Decl: a.Decl, Summary: a.Summary, HoldsSlot: a.HoldsSlot,
+			State: persisted[leaf], LimitWait: leaf == LimitWait, Decl: a.Decl, Summary: a.Summary, HoldsSlot: a.HoldsSlot,
 			Nudges: a.Nudges, Recoveries: a.Recoveries, BlockedTold: a.BlockedTold, ParkedAt: a.ParkedAt,
 		}
 		if mv.Persisted != says {

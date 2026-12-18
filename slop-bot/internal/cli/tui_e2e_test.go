@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"log/slog"
 	"os"
-	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -65,21 +64,23 @@ func newTUIE2EWith(t *testing.T, cfg string) *tuiE2E {
 	return newTUIE2EOn(t, cfg, nil)
 }
 
-// newTUIE2EOn is newTUIE2EWith with the daemon on clk, when given.
-func newTUIE2EOn(t *testing.T, cfg string, clk clock.Clock) *tuiE2E {
+func (h *harness) privateTmux(t *testing.T) *sessionhost.Tmux {
 	t.Helper()
-	if _, err := exec.LookPath("tmux"); err != nil {
-		t.Skip("tmux is not installed")
-	}
-	h := newHarness(t)
-	h.clock = clk
-	require.NoError(t, os.WriteFile(h.config, []byte("user: ada\ndefault_harness: agy\nharnesses: {agy: {}}\n"+cfg), 0o600))
 	b := make([]byte, 6)
 	_, err := rand.Read(b)
 	require.NoError(t, err)
 	h.tmuxSocket = "sbt-" + hex.EncodeToString(b)
 	// The test's view of the daemon's server, which it kills at the end.
-	host := tmuxtest.Host(t, &sessionhost.TmuxOptions{Socket: h.tmuxSocket})
+	return tmuxtest.Host(t, &sessionhost.TmuxOptions{Socket: h.tmuxSocket})
+}
+
+// newTUIE2EOn is newTUIE2EWith with the daemon on clk, when given.
+func newTUIE2EOn(t *testing.T, cfg string, clk clock.Clock) *tuiE2E {
+	t.Helper()
+	h := newHarness(t)
+	h.clock = clk
+	require.NoError(t, os.WriteFile(h.config, []byte("user: ada\ndefault_harness: agy\nharnesses: {agy: {}}\n"+cfg), 0o600))
+	host := h.privateTmux(t)
 	ctl, err := fake.NewController()
 	require.NoError(t, err)
 	self, err := os.Executable()

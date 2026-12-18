@@ -13,6 +13,7 @@ import (
 
 	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
+	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/msgfmt"
 	"github.com/lowaa/slop-factory/slop-bot/internal/statusview"
@@ -431,6 +432,9 @@ func (a *app) statusCmd() *cobra.Command {
 func writeStatus(w io.Writer, st *api.Status, now time.Time, settings bool) error {
 	out := &errWriter{w: w}
 	out.printf("%s\n", statusview.Summary(st))
+	if d := st.DefaultHarness; d != nil && (d.Source == string(config.Override) || d.Ignored != "") {
+		out.printf("default harness: %s\n", describeDefault(d))
+	}
 	for _, l := range st.Limits {
 		out.printf("%s", describeLimit(&l, now))
 	}

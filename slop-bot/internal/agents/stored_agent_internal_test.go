@@ -44,7 +44,7 @@ func storedAgent(t *testing.T) *agent {
 	m.opts.State, m.opts.Clock, m.opts.Logger = st, clk, slog.New(slog.DiscardHandler)
 	m.opts.Credentials = control.AgentTokens{}
 	m.wire()
-	m.opts.Config.Agents.Nudges = 3
+	m.cfg().Agents.Nudges = 3
 	m.kick = make(chan struct{}, 1)
 	a := &agent{deps: m.agentDeps, id: "a1", ticket: "1", pool: state.PoolNormal}
 	a.status.Store(&agentfsm.Status{State: state.StateWorking, Active: true, ConvUp: true, Turning: true})

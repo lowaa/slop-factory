@@ -104,7 +104,11 @@ func (c *codec) Decode(line []byte, w *rpcdriver.Wire) ([]harness.Event, error) 
 	case "turn_end":
 		// As Claude Code's codec: no request outlives its turn.
 		evs := c.DenyAll(w, "the turn ended")
-		return append(evs, harness.Event{Kind: harness.TurnEnded, Outcome: harness.TurnOutcome(m.Outcome)}), nil
+		ev := harness.Event{Kind: harness.TurnEnded, Outcome: harness.TurnOutcome(m.Outcome), Cause: harness.FailureCause(m.Cause)}
+		if ev.Cause == harness.FailureLimit {
+			ev.Limit = m.limit()
+		}
+		return append(evs, ev), nil
 	case "permission":
 		r := &harness.PermissionRequest{ID: m.ID, Tool: m.Tool, Input: json.RawMessage(m.Text), Cwd: "/fake"}
 		c.pending = append(c.pending, r)
@@ -122,11 +126,7 @@ func (c *codec) Decode(line []byte, w *rpcdriver.Wire) ([]harness.Event, error) 
 	case "text":
 		return []harness.Event{{Kind: harness.Text, Text: m.Text}}, nil
 	case "limit":
-		l := &harness.Limit{Window: m.Window, UsedPercent: m.Used}
-		if m.ResetsAt != 0 {
-			l.ResetsAt = time.Unix(m.ResetsAt, 0).UTC()
-		}
-		return []harness.Event{{Kind: harness.LimitReport, Limit: l}}, nil
+		return []harness.Event{{Kind: harness.LimitReport, Limit: m.limit()}}, nil
 	case "warning":
 		return []harness.Event{{Kind: harness.Warning, Text: m.Text}}, nil
 	case "usage":
@@ -134,6 +134,14 @@ func (c *codec) Decode(line []byte, w *rpcdriver.Wire) ([]harness.Event, error) 
 	default:
 		return nil, fmt.Errorf("fake: unknown event %q", m.Ev)
 	}
+}
+
+func (m *outMsg) limit() *harness.Limit {
+	l := &harness.Limit{Window: m.Window, UsedPercent: m.Used}
+	if m.ResetsAt != 0 {
+		l.ResetsAt = time.Unix(m.ResetsAt, 0).UTC()
+	}
+	return l
 }
 
 // Answer implements rpcdriver.Permissions.

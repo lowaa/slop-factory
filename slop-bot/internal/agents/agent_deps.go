@@ -83,7 +83,7 @@ type agentHost interface {
 func (m *Manager) newAgentDeps(stores *agentStores) *agentDeps {
 	return &agentDeps{
 		logger: m.opts.Logger, clock: m.opts.Clock,
-		stallAfter: m.opts.Config.Agents.StallAfter.D(), startTimeout: m.startTimeout(),
+		stallAfter: m.cfg().Agents.StallAfter.D(), startTimeout: m.startTimeout(),
 		base:   m.base,
 		stores: stores, worktrees: m.opts.Worktrees, slots: m.slots,
 		deliver: m.deliver, handOver: m.handOver, recovery: m.recovery,

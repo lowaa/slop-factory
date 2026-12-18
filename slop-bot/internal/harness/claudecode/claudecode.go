@@ -99,7 +99,7 @@ func (h *Harness) codec(id string, ws *harness.Workspace) *codec {
 // bareCodec is a codec with the harness's parts of its configuration: a
 // start or a handoff gives it the rest.
 func (h *Harness) bareCodec() *codec {
-	return &codec{permissions: permissions{gate: h.Gate, call: Descriptor.Call, logger: h.Logger}}
+	return &codec{clock: h.Clock, permissions: permissions{gate: h.Gate, call: Descriptor.Call, logger: h.Logger}}
 }
 
 // common are the flags the programmatic session and its TUI hand-over share,

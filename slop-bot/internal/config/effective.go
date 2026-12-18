@@ -15,8 +15,8 @@ const (
 	FromDefault Source = "default"
 	// Derived is a key the file left out whose value follows from others.
 	Derived Source = "derived"
-	// Override is a runtime override's (`slop-bot concurrency set`), kept
-	// in state.db.
+	// Override is a runtime override's (`slop-bot concurrency set`,
+	// `slop-bot harness default`), kept in state.db.
 	Override Source = "override"
 )
 
@@ -47,7 +47,11 @@ func (c *Config) Effective() []Setting {
 		briefing = "none"
 	}
 	e.add("briefing_path", c.BriefingPath, briefing)
-	e.add("default_harness", c.DefaultHarness, "")
+	def := ""
+	if c.defaultOverride {
+		def = "the config file's: " + c.FileDefaultHarness()
+	}
+	e.add(KeyDefaultHarness, c.DefaultHarness, def)
 	e.add("agents_may_set_urgent", strconv.FormatBool(*c.AgentsMaySetUrgent), "")
 	e.add("ticketing.system", c.Ticketing.System, "")
 	e.add("log_level", c.LogLevel, "")

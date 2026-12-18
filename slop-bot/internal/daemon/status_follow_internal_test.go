@@ -29,7 +29,7 @@ func statusOf(d *Daemon) *statusReader {
 	return &statusReader{
 		agents: d.state.Agents, live: d.agents, activity: d.state.Events,
 		tickets:  ticketsvc.New(&ticketsvc.Options{Tickets: d.tickets, Config: d.opts.Config}),
-		autonomy: &autonomy{settings: d.state.Settings, cfg: d.opts.Config}, cfg: d.opts.Config, settings: d.limits,
+		autonomy: &autonomy{settings: d.state.Settings, cfg: d.opts.Config}, cfg: d.opts.Config, settings: d.live,
 	}
 }
 
@@ -244,4 +244,10 @@ func TestAFollowerRereadsTheTranscriptOnceItSettles(t *testing.T) {
 	_, err = d.state.Events.Append(ctx, &state.NewEvent{Type: state.EventType(api.EventFinished), Agent: "a1"})
 	require.NoError(t, err)
 	assert.NoError(t, <-done)
+}
+
+func TestPlanWaitStatus(t *testing.T) {
+	t.Parallel()
+	a := &state.Agent{State: state.StateIdle, Run: state.Run{LimitWait: true}}
+	assert.Equal(t, "limit_wait", apiAgentStatus(a, nil, nil, nil).State)
 }

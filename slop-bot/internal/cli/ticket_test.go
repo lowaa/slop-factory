@@ -137,7 +137,9 @@ func TestTicketErrorsCarryTheReason(t *testing.T) {
 // on the other harness with a handover, and `ticket show` lists both.
 func TestMovingATicketThroughTheCLI(t *testing.T) {
 	t.Parallel()
-	e := newE2EWithConfig(t, "user: ada\nharnesses: {claude-code: {}, codex: {}}\n")
+	h := newHarness(t)
+	h.fakes = []string{"claude-code", "codex"}
+	e := newE2EFrom(t, h, "user: ada\nharnesses: {claude-code: {}, codex: {}}\n", nil)
 	s, tk := e.started()
 	e.agent(s, "ask", "CSV or XLSX?")
 	e.do(s, fake.CmdTurnEnd)

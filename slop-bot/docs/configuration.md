@@ -5,8 +5,10 @@ writes a commented default where there is none, and never overwrites it.
 `--config <path>` on any command points at another file. The file `install` writes sets only
 `workspace_dir`, `briefing_path`, `default_harness`, `harnesses`, `repos` and
 `doctor`, and lists `user`, `concurrency`, `autonomy`, `agents` and
-`log_level` as comments to uncomment, showing their defaults. Run `slop-bot doctor` after an edit, and restart the service (`slop-bot service install`,
-or `slop-bot install`) for the daemon to pick it up.
+`log_level` as comments to uncomment, showing their defaults. Run `slop-bot doctor` after an edit, then
+`slop-bot config reload` to apply what can change while the daemon runs (see
+[reloading](#reloading-without-a-restart)); the rest needs a restart of the
+service (`slop-bot service restart`).
 
 The loader is strict:
 
@@ -34,6 +36,42 @@ budget stays on the file's slots. An override the file was since edited out
 from under (it no longer validates) is ignored at start, with a warning, and
 the file's values run until `concurrency reset` drops it.
 
+`slop-bot harness default <name>` switches `default_harness` the same way,
+kept in `state.db`, with the file left alone (see [the default
+harness](concepts.md#the-default-harness-and-reloads)); `--reset` goes back to the
+file's.
+
+## Reloading without a restart
+
+`slop-bot config reload` reads the file the daemon started on again and
+applies these keys while it runs:
+
+| Key | What a reload does |
+| --- | --- |
+| `default_harness` | Tickets not yet started that leave their harness blank go to the new one. A `harness default` switch stays over it. |
+| `harnesses` | An added harness is loaded and can take tickets; a removed one is unloaded; a changed one (its driver, model, permissions, API key opt-in or threshold) is rebuilt. Agents already running keep the harness they started on. |
+| `repos` | An added repo can be named by tickets; a removed or changed one is gone, or changed, for the worktrees made from now. |
+| `doctor.require` | The next `doctor` checks the new list. |
+
+A reload is refused, and nothing of it is applied, when it would:
+
+- remove or change a harness that agents which haven't ended run on (their
+  conversation lives in it): wait for them to end, then reload again
+- remove or change a repo that agents, live or ended, have worktrees of:
+  clean those up (`slop-bot worktrees clean <ticket>`) first
+- drop the harness `slop-bot harness default` switched to: switch or reset
+  it first
+- not validate: the new file's keys are checked against the settings still
+  running, as a file is checked whole
+
+Every other key is left as it runs. The reload lists each one it finds
+changed, with its running and new value, under "not applied, needs a
+restart", and lists them again at every reload until the daemon restarts on
+the file. `concurrency.*` among them can still be changed live with
+`slop-bot concurrency set`. Each reload is logged in `events`
+(`config.reloaded`), and `slop-bot harness list` marks the harnesses the file
+adds, removes or changes until one runs.
+
 Source checked against: `internal/config/config.go` and `effective.go`. The
 key table is checked by `internal/config/docs_test.go`: it must list every
 key the loader takes, and state the defaults the code applies.
@@ -45,12 +83,12 @@ Durations are Go duration strings: `15m`, `24h`, `720h`.
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `workspace_dir` | path | `~/slop-bot/workspace` | Where ticket worktrees are created, as `t<ticket>-<repo>`. A ticket id is spelt as it is in lowercase letters and digits, any other character (uppercase too) as `_` and two hex digits: `PROJ-1` is `t_50_52_4f_4a_2d1-<repo>`. `uninstall` never deletes it. Must not be inside a repo's checkout. |
-| `user` | string | the OS user name (when blank) | Who slop-bot runs for. Tickets assigned to this id are its agents' to work. No spaces, and not `me`, which `ticket assign` uses to mean this user. |
+| `user` | string | the OS user name in local mode, the signed-in GitHub login in GitHub mode | Who slop-bot runs for. Tickets assigned to this id are its agents' to work. No spaces, and not `me`, which `ticket assign` uses to mean this user. |
 | `briefing_path` | path | none | Your own briefing, appended to slop-bot's built-in one for every agent. Empty means none. See [concepts](concepts.md#the-briefing). `install` writes a stub at `~/.config/slop-bot/briefing.md` (in the config directory) and names it here. |
 | `log_level` | string | `info` | The daemon's log level: `debug`, `info`, `warn` or `error`. The `SLOP_BOT_LOG` environment variable, set to one of those, overrides it for one run of the daemon. |
-| `default_harness` | string | `claude-code` | The harness a ticket with no `--harness` runs on. Must be listed under `harnesses`. |
+| `default_harness` | string | `claude-code` | The harness a ticket with no `--harness` runs on. Must be listed under `harnesses`. `slop-bot harness default <name>` switches it while the daemon runs, without editing this file. |
 | `agents_may_set_urgent` | bool | `true` | Whether an agent may file a ticket as urgent (with a required reason). The user always may. |
-| `ticketing.system` | string | `local` | The ticket store. `local` is the only one so far, and needs no settings of its own. |
+| `ticketing.system` | string | `local` | Use local SQLite or [`github` for GitHub Issues](github_issues.md). |
 | `repos[].name` | string | none | The repo's name in the lookup, and part of its worktree directory name. A letter or digit first, then letters, digits, `.`, `_` or `-`; no `..`; at most 100 characters; unique. |
 | `repos[].path` | path | none | The repo's checkout on this machine. Required, and unique: two names for one checkout are refused. |
 | `repos[].git_remote` | string | none | Accepted and kept, but nothing reads it yet (reserved for multi-machine use). |
@@ -167,7 +205,7 @@ ignores it, and `paths`, `doctor` and the daemon's log warn that it did.
 | What | Default | Variable |
 | --- | --- | --- |
 | Config: `slop-bot-config.yaml`, `briefing.md` | `~/.config/slop-bot/` | `XDG_CONFIG_HOME` |
-| Data: `tickets.db` (the local tickets), `daemon.lock` | `~/.local/share/slop-bot/` | `XDG_DATA_HOME` |
+| Data: `tickets.db` (local tickets), `github.db` (GitHub projection), `daemon.lock` | `~/.local/share/slop-bot/` | `XDG_DATA_HOME` |
 | State: `state.db`, `daemon.lock`, `agents/<id>/` (rendered briefings), `transcripts/`, `logs/` (macOS; under systemd the logs go to the journal, `journalctl --user -u slop-bot.service`) | `~/.local/state/slop-bot/` | `XDG_STATE_HOME` |
 | Cache | `~/.cache/slop-bot/` | `XDG_CACHE_HOME` |
 | Runtime: `slop-bot.sock`, `daemon.lock` | `$XDG_RUNTIME_DIR/slop-bot/` | `XDG_RUNTIME_DIR` |

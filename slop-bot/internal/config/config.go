@@ -54,6 +54,9 @@ type Config struct {
 	// the file's own.
 	overrides map[string]int
 	file      *Config
+	// defaultOverride says DefaultHarness is a runtime override's
+	// (WithDefaultHarness), not the file's.
+	defaultOverride bool
 }
 
 // Doctor is what `slop-bot doctor` checks beyond slop-bot's own needs.
@@ -63,8 +66,10 @@ type Doctor struct {
 	Require []string `yaml:"require"`
 }
 
-// TicketingLocal is the one ticketing system ticketing.system names.
-const TicketingLocal = "local"
+const (
+	TicketingLocal  = "local"
+	TicketingGitHub = "github"
+)
 
 // Ticketing picks the TicketingSystem. It's edited by hand for now. Local
 // mode needs no settings.
@@ -484,8 +489,8 @@ func (c *Config) validateHarnesses(v *validation) {
 
 // validateTicketing checks the system named.
 func (c *Config) validateTicketing(v *validation) {
-	if c.Ticketing.System != TicketingLocal {
-		v.add("ticketing.system: %q isn't a ticketing system (have: local)", c.Ticketing.System)
+	if c.Ticketing.System != TicketingLocal && c.Ticketing.System != TicketingGitHub {
+		v.add("ticketing.system: %q isn't a ticketing system (have: local, github)", c.Ticketing.System)
 	}
 }
 

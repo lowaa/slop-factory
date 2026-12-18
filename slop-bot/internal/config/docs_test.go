@@ -110,3 +110,20 @@ func yamlKeys(t reflect.Type, prefix string) []string {
 	}
 	return out
 }
+
+// The reload section lists exactly the keys a reload applies.
+func TestTheDocsListTheKeysAReloadApplies(t *testing.T) {
+	t.Parallel()
+	raw, err := os.ReadFile("../../docs/configuration.md")
+	require.NoError(t, err)
+	_, section, ok := strings.Cut(string(raw), "\n## Reloading without a restart\n")
+	require.True(t, ok, "the docs have a Reloading section")
+	section, _, _ = strings.Cut(section, "\n#")
+	var listed []string
+	for _, line := range strings.Split(section, "\n") {
+		if cells := strings.Split(line, "|"); len(cells) > 2 && strings.HasPrefix(strings.TrimSpace(cells[1]), "`") {
+			listed = append(listed, strings.Trim(strings.TrimSpace(cells[1]), "`"))
+		}
+	}
+	assert.Equal(t, LiveKeys, listed)
+}

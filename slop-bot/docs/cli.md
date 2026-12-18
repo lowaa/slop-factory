@@ -132,7 +132,7 @@ workspace modules it requires, read from the checkout's own `go.work` and
 `GOTOOLCHAIN=auto`, fetches the toolchain `go.work` asks for), stamped with
 `git describe --always --dirty`, into a directory beside the binary, and
 checks the new binary answers `version` with that. Only then does it copy
-`state.db` and `tickets.db` (those of the service's daemon, if the service
+`state.db`, `tickets.db` and `github.db` (those of the service's daemon, if the service
 runs the binary; else this shell's) to `<db>.prev` with `VACUUM INTO`, keep
 the binary as `<binary>.prev` and rename the new one over it: on any failure
 before that, the binary is as it was. A symlinked binary keeps its link: the
@@ -180,6 +180,8 @@ from the shell that installed it.
 | `service uninstall` | Stop and disable the service, ending the agents' sessions as `service stop` does, and remove its unit. |
 
 ### Tickets
+
+In [GitHub mode](github_issues.md) use `repo:number` for every ticket ID. On create, the first `--repo` names the project to file in.
 
 `slop-bot ticket` is an **agent** command group, but `assign`, `refresh-reviews` and `move` are the user's.
 Ticket ids are as `ticket list` prints them.
@@ -240,7 +242,7 @@ Ticket statuses: `preparing`, `discussion`, `open`, `in_progress`,
 
 | Command | Meaning |
 | --- | --- |
-| `status` | Every agent, as `tui` shows it: ticket, agent, title, ticket status, state with the time in it and the nudges it has had (and `(parked)`), its last activity (how long since its newest conversation event, and its last tool, so a silent agent reads as silent), harness, model and effort, pool, open blockers, the ticket's reviews by number (`#34`, or `repo#34` each when it has reviews in more than one repo; the URLs are too wide for the table, and are in `status -o json`'s `reviews` and in `ticket show`) and note. Above them, the pools' use, autonomy and its budget, and each harness's plan allowance. `--settings` adds the values the daemon runs with and where each came from (the file, a default, derived, or a runtime override). (Agent, see below.) |
+| `status` | Every agent, as `tui` shows it: ticket, agent, title, ticket status, state with the time in it and the nudges it has had (and `(parked)`), its last activity (how long since its newest conversation event, and its last tool, so a silent agent reads as silent), harness, model and effort, pool, open blockers, the ticket's reviews by number (`#34`, or `repo#34` each when it has reviews in more than one repo; the URLs are too wide for the table, and are in `status -o json`'s `reviews` and in `ticket show`) and note. Above them, the pools' use, autonomy and its budget, and each harness's plan allowance. `--settings` adds the values the daemon runs with and where each came from (the file, a default, derived, or a runtime override). A `default harness:` line shows when `harness default` has switched it from the file's. (Agent, see below.) |
 | `watch <agent\|ticket>` | Follow an agent live: every event about the agent and its ticket (its turns, tool calls and text, state changes, nudges, parks, holds, refused merges), each with its detail. |
 | `attach <agent\|ticket>` | Take an agent over in its harness's TUI, in this terminal. Quitting the TUI hands the agent back. See below. |
 | `detach <agent\|ticket>` | Hand an attached agent back from another terminal, which ends its TUI. |
@@ -256,6 +258,11 @@ Ticket statuses: `preparing`, `discussion`, `open`, `in_progress`,
 | `concurrency show` | The concurrency limits in force, and where each came from: the file, a default, derived, or a runtime override. |
 | `concurrency set max_active=N [max_live=N] [--urgent]` | Override limits while the daemon runs; `--urgent` sets the urgent pool's `max_active` (the pool must be on in the file). Kept in `state.db` across restarts, checked as the config file is (each at least 1 and at most 65536, `max_live` at least every slot), and logged in `events` (`concurrency.changed`: who, the key, the old and new values). No running agent is stopped: below what is in use, nothing new starts until there is room. |
 | `concurrency reset [max_active\|max_live] [--urgent]` | Drop an override, or every one, back to the file's value. |
+| `harness list [--no-check]` | Every configured harness: loaded (or why not), driver, model, whether it is the default, its agents that haven't ended, and its plan-limit hold, with doctor's checks of it run in this shell (installed, a tested version, signed in, its model; no model tokens spent). Harnesses the config file adds, removes or changes since the daemon read it are marked until `config reload`. `--no-check` leaves the checks out. |
+| `harness default` | The default harness, and where it comes from: the config file, slop-bot's default, or a switch. |
+| `harness default <name>` | Switch the default while the daemon runs: tickets not yet started that leave their harness blank go to it. Running agents, tickets that named a harness and started tickets stay where they are. The harness must be configured (exit 65 otherwise) and loaded (exit 1). Kept in `state.db` across restarts; the config file isn't edited. Logged in `events` (`default_harness.changed`). See [the default harness](concepts.md#the-default-harness-and-reloads). |
+| `harness default --reset` | Go back to the config file's `default_harness`. |
+| `config reload` | Read the config file again and apply `harnesses`, `default_harness`, `repos` and `doctor.require` without a restart; list every other changed key under "not applied, needs a restart". Refused (exit 1), with nothing applied, while agents use a harness or repo it removes or changes, or when it drops the harness `harness default` switched to; a file that doesn't load or validate is exit 65. Logged in `events` (`config.reloaded`). See [reloading](configuration.md#reloading-without-a-restart). |
 
 `transcript` flags:
 

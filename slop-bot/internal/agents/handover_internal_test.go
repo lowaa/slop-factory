@@ -24,7 +24,7 @@ import (
 func handingOver(t *testing.T) (*handOver, *agent) {
 	t.Helper()
 	a := storedAgent(t)
-	a.mgr().opts.Config.Agents.AttachLease = config.Duration(time.Minute)
+	a.mgr().cfg().Agents.AttachLease = config.Duration(time.Minute)
 	return a.mgr().handOver, a
 }
 

@@ -23,7 +23,7 @@ func staticEvents() []Event {
 		HandBack{When: w, Call: 2, Holder: seedHolder, Why: "detached"}, HandBack{When: w, Call: 2, Holder: seedHolder, SessionGone: true},
 		HandBack{When: w, Call: 2, Holder: seedHolder, Refining: true}, HandBack{When: w, Call: 3, Holder: "someone else"},
 		BlockersChanged{When: w, Any: true}, BlockersTold{When: w, Any: true},
-		Wake{When: w}, SlotServed{When: w}, ParkChosen{When: w},
+		LimitCleared{When: w}, Wake{When: w}, SlotServed{When: w}, ParkChosen{When: w},
 		DrainBegun{When: w}, End{When: w, Reason: EndMarkedDone}, End{When: w, Forced: true, Reason: EndCancelled},
 		StallDue{When: w}, EndWorkDone{When: w},
 		Restored{When: w}, Restored{When: w, Lease: true, Holder: seedHolder},
@@ -53,7 +53,7 @@ func genEvents(c *agentCtx) []Event {
 	if convUp(c) && !c.Resuming {
 		out = append(out,
 			Ready{cv}, TurnStarted{Conv: cv}, TurnStarted{Conv: cv, Refining: true}, Progress{Conv: cv},
-			TurnEnded{Conv: cv, Outcome: harness.TurnCompleted}, TurnEnded{Conv: cv, Outcome: harness.TurnFailed},
+			TurnEnded{Conv: cv, Outcome: harness.TurnCompleted}, TurnEnded{Conv: cv, Outcome: harness.TurnFailed}, TurnEnded{Conv: cv, Outcome: harness.TurnFailed, Cause: harness.FailureLimit},
 			HarnessExited{Conv: cv}, HarnessExited{Conv: cv, Code: 1, Err: "boom"}, EventsClosed{cv},
 			LimitReport{cv}, UsageReport{cv}, Warning{cv},
 			PermissionAsked{cv}, PermissionClosed{Conv: cv}, PermissionClosed{Conv: cv, Refining: true},

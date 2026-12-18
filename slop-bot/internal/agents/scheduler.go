@@ -199,13 +199,13 @@ func (m *Manager) sync(ctx context.Context, ticket ident.TicketID) error {
 	defer unlock()
 	// One read of the ticket serves every step below: over a remote system
 	// each is a round trip.
-	t, err := m.opts.Tickets.Get(ctx, ticket)
+	t, err := m.syncTicket(ctx, ticket)
 	switch {
 	case errors.Is(err, tickets.ErrNotFound):
 		t = nil
 	case err != nil:
 		return err
-	case t.Status.Terminal():
+	case m.shouldEnd(t):
 		if err := m.endedTicket(ctx, t); err != nil {
 			return err
 		}
@@ -225,7 +225,7 @@ func (m *Manager) sync(ctx context.Context, ticket ident.TicketID) error {
 	if m.leftToItself(a.ID) {
 		return nil
 	}
-	if t.Status.Terminal() {
+	if m.shouldEnd(t) {
 		m.endForTicket(ctx, a, t.Status)
 		return nil
 	}
@@ -280,7 +280,29 @@ func (m *Manager) endForTicket(ctx context.Context, a *state.Agent, st tickets.S
 	}
 }
 
+func (m *Manager) shouldEnd(t *tickets.Ticket) bool {
+	return t.Status.Terminal() || m.lostAssignment(t)
+}
+
+func (m *Manager) lostAssignment(t *tickets.Ticket) bool {
+	return m.opts.RequireAssignment && t.AssigneeID != m.opts.User
+}
+
+// A remote issue scan already wrote a snapshot before emitting the event.
+// Don't turn one page of issues into a request for every issue and comment.
+func (m *Manager) syncTicket(ctx context.Context, id ident.TicketID) (*tickets.Ticket, error) {
+	if src, ok := m.opts.Tickets.(interface {
+		Snapshot(context.Context, ident.TicketID) (*tickets.Ticket, error)
+	}); ok {
+		return src.Snapshot(ctx, id)
+	}
+	return m.opts.Tickets.Get(ctx, id)
+}
+
 func endReason(st tickets.Status) string {
+	if !st.Terminal() {
+		return "the ticket is no longer assigned to this user"
+	}
 	if st == tickets.StatusDone {
 		return agentfsm.EndMarkedDone
 	}
@@ -326,6 +348,18 @@ func (m *Manager) syncWorktrees(r *agent, a *state.Agent, t *tickets.Ticket) {
 	}
 }
 
+func (m *Manager) serveWaiting(r *agent) {
+	if !r.status.Load().LimitWait {
+		r.post(agentfsm.SlotServed{When: r.now()})
+		return
+	}
+	if until, held := m.heldUntil(r.harness); held {
+		m.wakeAt(until)
+	} else if m.slots.canRetryLimit(r) {
+		r.post(agentfsm.LimitCleared{When: r.now()})
+	}
+}
+
 func (m *Manager) evaluate(ctx context.Context) {
 	if m.slots.draining() {
 		return
@@ -336,7 +370,7 @@ func (m *Manager) evaluate(ctx context.Context) {
 	// too.
 	for _, id := range waiting {
 		if r, ok := m.runner(id); ok {
-			r.post(agentfsm.SlotServed{When: r.now()})
+			m.serveWaiting(r)
 			continue
 		}
 		m.unparkWhenServed(id)
@@ -349,7 +383,7 @@ func (m *Manager) evaluate(ctx context.Context) {
 	}
 	for _, t := range m.eligible(ctx) {
 		pool := state.PoolNormal
-		if t.Urgent && m.opts.Config.UrgentPool() {
+		if t.Urgent && m.cfg().UrgentPool() {
 			pool = state.PoolUrgent
 		}
 		// New work never jumps an agent already queued for a slot, even
@@ -358,17 +392,21 @@ func (m *Manager) evaluate(ctx context.Context) {
 		if !m.admits(pool) {
 			continue
 		}
-		spec, err := m.specFor(ctx, t)
+		_, err := m.specFor(ctx, t)
 		var hold *errHeld
 		if errors.As(err, &hold) {
 			m.wakeAt(hold.until)
 			m.noteHeld(ctx, t, hold)
 			continue
 		}
+		if err != nil {
+			m.opts.Logger.Warn("agents: resolving the ticket's harness", "ticket", t.ID, "err", err)
+			continue
+		}
 		m.unheld(t.ID)
 		// Off the scheduler goroutine: git and a harness's handshake can be
 		// slow, and must not hold up every other ticket's events.
-		m.goStart(t.ID, pool, true, func(ctx context.Context) { m.spawn(ctx, t, pool, spec) })
+		m.goStart(t.ID, pool, true, func(ctx context.Context) { m.spawn(ctx, t, pool) })
 	}
 }
 
@@ -404,7 +442,7 @@ func (m *Manager) eligible(ctx context.Context) []*tickets.Ticket {
 // workable here, with no live agent, and not taken over by a person.
 func (m *Manager) wantsAgent(ctx context.Context, t *tickets.Ticket) bool {
 	moved, err := m.moved(ctx, []*tickets.Ticket{t})
-	if err != nil || !m.workable(t, moved[t.ID]) {
+	if err != nil || !m.workable(t, moved[t.ID]) || m.lostAssignment(t) {
 		return false
 	}
 	taken, err := m.taken(ctx, t)
@@ -468,7 +506,7 @@ func (m *Manager) admits(pool state.Pool) bool { return m.slots.admits(pool) }
 
 // couldStartNew reports whether any pool would admit new work now.
 func (m *Manager) couldStartNew() bool {
-	return m.admits(state.PoolNormal) || (m.opts.Config.UrgentPool() && m.admits(state.PoolUrgent))
+	return m.admits(state.PoolNormal) || (m.cfg().UrgentPool() && m.admits(state.PoolUrgent))
 }
 
 // slotPool is the pool whose slots an agent of pool takes. With the urgent
@@ -476,7 +514,7 @@ func (m *Manager) couldStartNew() bool {
 // recorded as urgent before the config changed too, which would otherwise
 // wait for a slot that can never free.
 func (m *Manager) slotPool(pool state.Pool) state.Pool {
-	if pool == state.PoolUrgent && !m.opts.Config.UrgentPool() {
+	if pool == state.PoolUrgent && !m.cfg().UrgentPool() {
 		return state.PoolNormal
 	}
 	return pool
@@ -485,7 +523,7 @@ func (m *Manager) slotPool(pool state.Pool) state.Pool {
 func (m *Manager) autonomy(ctx context.Context) bool {
 	on, ok, err := m.opts.State.Settings.Autonomy(ctx)
 	if err != nil || !ok {
-		return m.opts.Config.Autonomy.Enabled
+		return m.cfg().Autonomy.Enabled
 	}
 	return on
 }

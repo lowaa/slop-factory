@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"log/slog"
+	"os/exec"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -36,14 +37,17 @@ func TestEveryHarnessIsGuarded(t *testing.T) {
 	hs, err := d.buildHarnesses()
 	require.NoError(t, err)
 
-	cc, ok := hs[claudecode.Name].(*claudecode.Harness)
+	h, _ := hs.Harness(claudecode.Name)
+	cc, ok := h.(*claudecode.Harness)
 	require.True(t, ok)
 	assert.Equal(t, []string{"/bin/slop-bot", "hook", "pre-tool", "--harness", claudecode.Name}, cc.PreToolHook)
-	p, ok := hs[pi.Name].(*pi.Harness)
+	h, _ = hs.Harness(pi.Name)
+	p, ok := h.(*pi.Harness)
 	require.True(t, ok)
 	assert.Equal(t, []string{"/bin/slop-bot", "hook", "pre-tool", "--harness", pi.Name}, p.PreToolHook)
 
-	cx, ok := hs[codex.Name].(*codex.Harness)
+	h, _ = hs.Harness(codex.Name)
+	cx, ok := h.(*codex.Harness)
 	require.True(t, ok)
 	assert.Same(t, d.guard, cx.Gate, "Codex is given the daemon's guard, so it isn't left on approvalPolicy never")
 }
@@ -79,4 +83,31 @@ func TestTheDaemonBuildsAHarnessFromItsDescriptor(t *testing.T) {
 	require.True(t, ok)
 	assert.Same(t, d.guard, f.deps.Gate)
 	assert.Equal(t, []string{"/bin/slop-bot", "hook", "pre-tool", "--harness", "fifth-daemon"}, f.deps.PreToolHook)
+}
+
+func TestReloadSharesTheHostAndPreservesTheTUIHookHub(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip("tmux is not installed")
+	}
+	d := newDaemon(t, testPaths(t))
+	build := func(deps *registry.Deps) harness.AIHarness { return &fifth{deps: deps} }
+	d.opts.Harnesses = map[string]*registry.Driver{
+		"rpc": {Build: build}, "tui": {Build: build, TUI: true},
+	}
+	buildOne := func(name string) *registry.Deps {
+		t.Helper()
+		built, skipped, err := d.buildEach(map[string]*config.HarnessConfig{name: {}}, []string{name})
+		require.NoError(t, err)
+		require.Empty(t, skipped)
+		return built[name].(*fifth).deps
+	}
+	require.NotNil(t, buildOne("rpc").RPC)
+	host, hub := d.tuiHost()
+	require.NotNil(t, host)
+	require.Nil(t, hub)
+	kit := buildOne("tui").TUI
+	require.NotNil(t, kit)
+	assert.Same(t, host, kit.Host)
+	assert.Same(t, kit, buildOne("tui").TUI)
 }

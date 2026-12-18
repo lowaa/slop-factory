@@ -47,7 +47,8 @@ Agent states:
 | `waiting_user` | has an open `ask`, or, mid-turn, its harness is waiting on a [permission ask](#permission-asks) |
 | `discussion` | raised a `discuss` |
 | `waiting_merge` | said `ready-to-merge` |
-| `stalled` | needs a person: too many nudges, a failed turn, or silence mid-turn |
+| `limit_wait` | the plan interrupted a turn. The agent waits for the [hold](#plan-limit-holds) and a free slot |
+| `stalled` | needs a person after too many nudges, another kind of turn failure, or silence mid-turn |
 | `attached` | a person has taken over in the harness's TUI (see [attach](#attach-and-hand-back)) |
 | `released` | handed to a person with `attach --no-resume`, or given up on (see below) |
 | `done` | the ticket's goal is met |
@@ -115,13 +116,13 @@ It has three parallel regions:
 
 | Region | What it is | Leaves |
 | --- | --- | --- |
-| **Activity** | what the agent is doing or waiting on. The only persisted one: its leaf is the state in the table above (`AwaitingPermission` is recorded as `waiting_user`, and restored as `WaitingUser`). | `Starting`; `Refining`, `Working`, `AwaitingPermission`; `Idle`, `WaitingUser`, `Discussion`, `WaitingMerge`, `Stalled`; `Attached`; `Exited`, `Crashed`; `Released`, `Done` |
+| **Activity** | what the agent is doing or waiting on. The only persisted one: its leaf is the state in the table above (`AwaitingPermission` is recorded as `waiting_user`, and restored as `WaitingUser`. A `LimitWait` is stored as `idle` with a flag in `agent_runs`). | `Starting`; `Refining`, `Working`, `AwaitingPermission`; `Idle`, `WaitingUser`, `Discussion`, `WaitingMerge`, `LimitWait`, `Stalled`; `Attached`; `Exited`, `Crashed`; `Released`, `Done` |
 | **Lifecycle** | an attach, a finish, a park, a drain or an end under way. Memory only. | `LifeLive`, `Attaching`, `Finishing`, `Parking`, `Parked`, `Draining`; `EndUnderWay`, `Over` |
 | **Turn** | the conversation's turn, and the fetch of the facts its end settles on. Memory only. | `NoTurn`, `Turning`, `Settling` |
 
 Activity groups its leaves, so a rule is stated once for the group: `Live`
 (everything running: `Busy` is `Refining`, `Working` and `AwaitingPermission`, a turn held up on a
-[permission ask](#permission-asks), `Between` the five
+[permission ask](#permission-asks), `Between` the six
 waiting states), `Dead` (`Exited`, `Crashed`) and `Ended` (`Released`,
 `Done`). Lifecycle's `Ending` is `EndUnderWay` and `Over`: entering `Ended`
 asks the owner for the end's work (`RunEnd`: the worktrees cleaned up, then
@@ -131,10 +132,10 @@ its actor stops once its last writes land. What moves between them:
 - **A turn begins** (`TurnStarted`): any live agent becomes `refining` or
   `working`, by the ticket's status. A person's turn in a joined session
   leaves it `attached`.
-- **A turn ends** (`TurnEnded`): the Turn region goes to `Settling` and asks
-  for the facts the end settles on (open asks, the ticket's status, blockers,
-  pending messages, the nudge count). When they arrive, the settle picks, in
-  order: a declared `done` finishes; pending messages are delivered; then
+- **A turn ends** (`TurnEnded`): the Turn region enters `Settling`. A plan
+  rejection settles immediately, before the harness can exit. Other turns
+  fetch the ticket and message facts first. A declared `done` takes priority,
+  followed by a plan wait. Otherwise the agent handles pending messages, then
   open asks, a discussion, a declared merge, an interruption, a failed turn
   (`stalled`), blockers (`idle`), and last a nudge. That is the order of
   [declarations, nudges and stalls](#declarations-nudges-and-stalls).
@@ -254,7 +255,7 @@ A turn that ends with none of these is **nudged**:
 a message from slop-bot asks it to say why it stopped. After
 `agents.nudges` nudges (default 3; 0 stalls it at the first), the next
 such stop makes it `stalled` and tells the user. A turn that ended because a person interrupted it is
-`idle`, not nudged, and a turn that failed is `stalled` at once. A turn
+`idle`. A plan rejection waits without a nudge. Other failures stall the agent. A turn
 that ends with none of the declarations on a ticket with open blockers
 leaves the agent `idle`, not nudged: it was told to wait, and slop-bot wakes
 it when they are done.
@@ -533,9 +534,23 @@ those windows resets. When a harness reports no reset time, the hold lasts
 30 minutes. Agents already running are untouched, so they can finish. The
 user is told once per hold, and an event is logged per held ticket.
 
+A Codex or Claude Code turn that fails at a usage or rate limit puts
+the harness on hold too. The agent keeps its conversation and queue
+position across daemon restarts. `status` shows the last reset it needs,
+using the 30-minute deadline when the harness gave no time. Messages
+wait in its inbox. Agents on other harnesses can use the available slots.
+
+When the last hold clears, waiting agents resume oldest first within
+their pool’s `max_active`. Each gets a short continuation note and any
+queued messages. A context-window failure still stalls the agent. Waiting
+for a plan reset cannot free conversation space.
+
 A held ticket that left its harness, model and effort blank, and was never
 started, goes to another configured harness that isn't held. Any other
-ticket waits: it named its harness, or its conversation lives in one.
+ticket waits: it named its harness, or its conversation lives in one. To
+send new work elsewhere for good, rather than ticket by ticket, switch the
+default (see [the default harness](#the-default-harness-and-reloads)).
+
 `slop-bot ticket move` takes a started one to another harness by hand, and
 `agents.auto_move` does it for you after a hold has lasted long enough: see
 [moving a ticket](#moving-a-ticket-to-another-harness).
@@ -586,6 +601,43 @@ is moved once its turn ends; a person's attach or a finish keeps an agent
 where it is. The user is told of each. How long a hold has lasted is kept
 in the daemon's memory, so a restart starts the count again: a move is
 never made sooner than configured, but may come later.
+
+## The default harness and reloads
+
+A ticket that leaves its harness blank runs on the default harness:
+`default_harness` in the config file, unless the user has switched it with
+`slop-bot harness default <name>`. The switch is for when the default's plan
+is nearly used up and agents are busy, so a restart to edit the file is out:
+it applies at once, is kept in `state.db` so it outlives a restart, and the
+config file isn't edited (it is hand-written and commented).
+`slop-bot harness default --reset` goes back to the file's, and `slop-bot
+status` shows the default whenever it isn't the file's.
+
+A switch moves only work that hasn't started. A ticket that named its
+harness keeps it, and so does one that has been started: its conversation
+lives in its harness, and an agent's harness never changes under it.
+If the previous harness was removed, a new start parks the ticket as
+`misconfigured` until you restore the harness or name another one.
+Tickets not yet started that leave their harness blank go to the new
+default. A start re-reads the default as it begins, so one the scheduler
+picked a moment before the switch goes to the new default too. A switch
+needs a harness the daemon has loaded. A switch the daemon can't honour
+when it starts, or after a reload (the file no longer configures the
+harness, or it doesn't load), is ignored with a warning: blank tickets go
+to the file's default, the switch stays in `state.db`, and `harness
+default` names it until `--reset` drops it.
+
+`slop-bot config reload` applies the config file's harnesses,
+`default_harness`, repos and `doctor.require` the same way, without a
+restart, and lists the other keys it finds changed as needing one (see
+[reloading](configuration.md#reloading-without-a-restart)). A harness or repo
+in use isn't taken away. A reload that removes or changes a harness with
+agents that haven't ended, or a repo agents have worktrees of, is refused,
+and nothing of it is applied. Starting agents and reloads exclude each other,
+so an agent can't start on a harness while it is being removed.
+`slop-bot harness list` shows each harness as the daemon runs it (loaded or
+why not, driver, model, default, agents, plan-limit hold) beside doctor's
+checks of it, and marks what the file changes until the next reload.
 
 ## Hosted harness processes
 
