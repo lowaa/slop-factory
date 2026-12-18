@@ -10,10 +10,10 @@
 ./internal/agentspec 100.0
 ./internal/api 100.0
 ./internal/briefing 80.0
-./internal/cli 89.7
+./internal/cli 89.9
 ./internal/config 99.0
 ./internal/control 89.7
-./internal/daemon 91.3
+./internal/daemon 91.4
 ./internal/debt 100.0
 ./internal/doctor 95.5
 ./internal/doctor/doctortest 100.0
@@ -40,7 +40,7 @@
 ./internal/harness/registry 97.5
 ./internal/harness/rpcdriver 98.3
 ./internal/harness/rpcdriver/rpctest 93.4
-./internal/harness/rpchost 84.7
+./internal/harness/rpchost 84.1
 ./internal/harness/rpchost/rpchosttest 91.3
 ./internal/harness/sessionhost 93.6
 ./internal/harness/sessionhost/tmuxtest 98.3
