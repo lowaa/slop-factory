@@ -10,10 +10,10 @@
 ./internal/agentspec 100.0
 ./internal/api 100.0
 ./internal/briefing 80.0
-./internal/cli 89.3
-./internal/config 98.9
+./internal/cli 89.5
+./internal/config 99.0
 ./internal/control 89.7
-./internal/daemon 91.1
+./internal/daemon 91.2
 ./internal/doctor 95.5
 ./internal/doctor/doctortest 100.0
 ./internal/execx 94.9
@@ -39,7 +39,7 @@
 ./internal/harness/registry 97.5
 ./internal/harness/rpcdriver 98.3
 ./internal/harness/rpcdriver/rpctest 93.4
-./internal/harness/rpchost 84.1
+./internal/harness/rpchost 84.7
 ./internal/harness/rpchost/rpchosttest 91.3
 ./internal/harness/sessionhost 93.6
 ./internal/harness/sessionhost/tmuxtest 98.3
@@ -59,7 +59,7 @@
 ./internal/service/servicetest 100.0
 ./internal/setup 86.1
 ./internal/shellwords 100.0
-./internal/sqlitex 95.2
+./internal/sqlitex 95.9
 ./internal/sqlitex/sqlitextest 100.0
 ./internal/state 95.3
 ./internal/statusview 97.5
@@ -67,8 +67,8 @@
 ./internal/textfmt 100.0
 ./internal/ticketlock 96.3
 ./internal/tickets/backends 100.0
-./internal/tickets/github 90.7
-./internal/tickets/local 93.4
+./internal/tickets/github 91.7
+./internal/tickets/local 94.1
 ./internal/ticketsvc 96.9
 ./internal/transcript 92.8
 ./internal/transcript/store 85.3
