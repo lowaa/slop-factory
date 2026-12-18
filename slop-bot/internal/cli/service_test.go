@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"testing"
 
+	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -126,4 +128,27 @@ func TestServiceRoundTrip(t *testing.T) {
 		"systemctl --user daemon-reload",
 	}, runner.Calls())
 	assert.Contains(t, h.out.String(), "uninstalled the slop-bot service")
+}
+
+// A stop or an uninstall has the daemon end the agents' sessions as it
+// stops (paths.StopEndsAgents); a restart leaves them running for the next
+// daemon. The marker lasts only as long as the stop.
+func TestServiceStopTellsTheDaemonToEndTheAgents(t *testing.T) {
+	t.Parallel()
+	h, runner := newServiceHarness(t)
+	require.Equal(t, 0, h.run(t, "service", "install"), h.err.String())
+	p, err := paths.Resolve(h.deps.Env)
+	require.NoError(t, err)
+	marked := map[string]bool{}
+	runner.OnRun = func(cmdline string) {
+		_, err := os.Stat(p.StopEndsAgents())
+		marked[cmdline] = err == nil
+	}
+	for _, action := range []string{"stop", "restart", "uninstall"} {
+		require.Equal(t, 0, h.run(t, "service", action), h.err.String())
+		assert.NoFileExists(t, p.StopEndsAgents(), "after %s", action)
+	}
+	assert.True(t, marked["systemctl --user stop slop-bot.service"])
+	assert.False(t, marked["systemctl --user restart slop-bot.service"])
+	assert.True(t, marked["systemctl --user disable --now slop-bot.service"])
 }

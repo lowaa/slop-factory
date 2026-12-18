@@ -274,7 +274,7 @@ func (a *app) uninstall(cmd *cobra.Command, purge, yes bool) error {
 			return err
 		}
 	}
-	switch err := m.Uninstall(cmd.Context()); {
+	switch err := endingAgents(a, func() error { return m.Uninstall(cmd.Context()) }); {
 	case errors.Is(err, service.ErrNotInstalled):
 		out.printf("the slop-bot service isn't installed (no %s)\n", m.UnitPath())
 	case err != nil:
@@ -283,8 +283,9 @@ func (a *app) uninstall(cmd *cobra.Command, purge, yes bool) error {
 		out.printf("stopped and removed the slop-bot service: %s\n", m.UnitPath())
 	}
 	// The TUI agents' sessions outlive the daemon by design, in a tmux
-	// server of slop-bot's own: with no daemon to come back, they would
-	// work on, unheard, in what purge is about to delete.
+	// server of slop-bot's own (the stop ended the others'): with no daemon
+	// to come back, they would work on, unheard, in what purge is about to
+	// delete.
 	if a.deps.EndSessions != nil {
 		if err := a.deps.EndSessions(cmd.Context()); err != nil {
 			out.printf("couldn't end the TUI agents' sessions: %v; `tmux -L %s kill-server` ends them\n", err, sessionhost.DefaultSocket)
