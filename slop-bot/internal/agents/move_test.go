@@ -3,7 +3,6 @@ package agents_test
 import (
 	"context"
 	"encoding/json"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -151,19 +150,26 @@ func TestAMoveMidTurnTellsTheAgentToCommitFirst(t *testing.T) {
 func TestAMoveCutsOffATurnPastTheGrace(t *testing.T) {
 	t.Parallel()
 	f := newFixtureFor(t, moveCfg, bothHarnesses)
-	f.hooks.set(func(h *harnessHooks) { h.noSteer = true })
+	stopping := make(chan struct{}, 1)
+	f.hooks.set(func(h *harnessHooks) {
+		h.noSteer = true
+		h.stop = func(ident.AgentID) {
+			select {
+			case stopping <- struct{}{}:
+			default:
+			}
+		}
+	})
 	s, tk, agent := f.startedAgent("t", nil)
 	f.do(s, fake.Command{Cmd: fake.CmdTurnStart})
 	f.await(agents.EventState, toState(state.StateRefining))
 
 	_, err := f.moveTo(tk.ID, "codex")
 	require.NoError(t, err)
-	// The grace runs on the fake clock: moved on until the stop gives up
-	// on the turn.
-	for f.count(ofType(agent.Agent, agents.EventFinished)) == 0 {
-		f.clock.Advance(time.Minute)
-		runtime.Gosched()
-	}
+	// Stop has the grace context now. Advance only its deadline so the
+	// store writes and the successor's startup keep their full timeouts.
+	<-stopping
+	f.clock.Advance(time.Minute)
 	_, kick := f.awaitMoved(agent.Agent, tk.ID, "codex")
 	assert.Contains(t, kick.Text, "## Handover")
 	assert.Equal(t, 0, f.systemMessages(agent.Agent, "Commit your work in progress"), "nothing it could read mid-turn")
