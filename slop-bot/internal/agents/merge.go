@@ -98,10 +98,15 @@ func (m *Manager) revokeMerge(ctx context.Context, ticket ident.TicketID) {
 // ended, by whoever and whether or not an agent is running for it (a
 // ticket marked done by hand, or cancelled while its agent is dead, ends no
 // agent): its merge go-ahead, so a reopen needs a new one, and its claim,
-// so the user's other machines may take it up if it is reopened. It fails
-// when it couldn't, for sync to try again.
+// so the user's other machines may take it up if it is reopened. It also
+// settles the debt items t pays down: done closes them, cancelled frees
+// them for another ticket. It fails when it couldn't, for sync to try
+// again.
 func (m *Manager) endedTicket(ctx context.Context, t *tickets.Ticket) error {
 	if err := m.opts.State.MergeGrants.Revoke(ctx, t.ID); err != nil {
+		return err
+	}
+	if err := m.opts.State.Debts.TicketEnded(ctx, t.ID, t.Status == tickets.StatusDone); err != nil {
 		return err
 	}
 	if t.ClaimedBy != m.opts.Machine {

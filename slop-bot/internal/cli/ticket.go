@@ -96,6 +96,7 @@ func (a *app) ticketCreateCmd() *cobra.Command {
 	f.StringSliceVar(&in.Repos, "repo", nil, "a repo it touches, from the repo lookup; repeat, primary first")
 	f.StringSliceVar(&in.BlockedOn, "blocked-on", nil, "a ticket it waits on; repeat")
 	f.BoolVar(&in.Assign, "assign", false, "assign it to slop-bot's user, so an agent picks it up")
+	f.Int64SliceVar(&in.Debt, "debt", nil, "a debt item it pays down, closed when it is done; repeat")
 	spec.add(c)
 	_ = c.MarkFlagRequired("title")
 	return agentCmd(c)
@@ -136,7 +137,7 @@ func (a *app) ticketListCmd() *cobra.Command {
 func (a *app) ticketShowCmd() *cobra.Command {
 	c := &cobra.Command{
 		Use:   "show <id>",
-		Short: "Show a ticket, its blockers, reviews and comments",
+		Short: "Show a ticket, its blockers, reviews, debt items and comments",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			t, err := call(a, cmd, api.GetTicketRoute, nil, control.Params(args[0]))
@@ -400,6 +401,7 @@ func writeTicket(w io.Writer, t *api.Ticket) error {
 		fmt.Fprintf(&b, "- repos: %s\n", strings.Join(t.Repos, ", "))
 	}
 	writeReviews(&b, t.Reviews)
+	writeTicketDebt(&b, t.Debt)
 	if t.SpecError != "" {
 		fmt.Fprintf(&b, "- **won't be scheduled:** %s\n", t.SpecError)
 	}

@@ -112,4 +112,11 @@ var (
 	// RefreshReviewsRoute looks the ticket's reviews up on its repos'
 	// forges now, rather than at its agent's next verb.
 	RefreshReviewsRoute = Route[None, []Review]{Method: http.MethodPost, Pattern: "/v1/tickets/{id}/reviews/refresh", Who: UserOnly, Timeout: asksAForge}
+
+	// The tech-debt log, for the user and agents alike. DebtListRoute takes
+	// ?repo=<name> and ?all (closed items too).
+	DebtAddRoute   = Route[NewDebt, DebtAdded]{Method: http.MethodPost, Pattern: "/v1/debt"}
+	DebtListRoute  = Route[None, []Debt]{Method: http.MethodGet, Pattern: "/v1/debt"}
+	DebtGetRoute   = Route[None, Debt]{Method: http.MethodGet, Pattern: "/v1/debt/{id}"}
+	DebtCloseRoute = Route[CloseDebt, Debt]{Method: http.MethodPost, Pattern: "/v1/debt/{id}/close"}
 )

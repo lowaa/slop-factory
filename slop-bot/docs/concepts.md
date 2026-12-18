@@ -347,6 +347,39 @@ than read an agent's note.
 - **`ready-to-merge --pr`** is checked where a forge is known: see
   [CLI](cli.md#agent-commands).
 
+## The tech-debt log
+
+Debt an agent notices and doesn't fix (out of scope, or not worth it now)
+used to live only in done notes and PR descriptions, where no later audit
+could find it. The debt log keeps it as data, in `state.db`: `debt add`
+records an item, in a repo and optionally at a path (and line: a
+compiler's `path:line:column` keeps the line), of a kind,
+saying what it is and why it matters. An agent's item is linked to its
+ticket; the user's to none. Items are kept for good, closed or not: they
+are the audits' history.
+
+**Repeats.** An add that repeats an open item records nothing, and returns
+that item. It repeats one in the same repo at the same path (the line
+aside, since lines drift; an item with no path repeats only items with
+none) when their words are alike: the Jaccard similarity of their word
+sets (lowercased, split on anything but letters and digits, words under
+three letters dropped) is at least 0.6; a text with no such word repeats
+only the same text. The most alike wins, the oldest a tie. A closed item is never repeated: debt that comes back is recorded
+afresh.
+
+**Paying it down.** A ticket filed to pay items down names them
+(`ticket create --debt <id>`): each must be open and taken by no other
+ticket, checked before the ticket is filed. When that ticket is done, by
+its agent or by hand, its items close, "paid down by ticket N", fixed by
+it. When it is cancelled they stay open, free for another ticket. The
+scheduler settles them where it handles every ended ticket, so a replayed
+event changes nothing. Anyone may close an item directly too (`debt close
+--reason`), fixed by a ticket or judged not worth it.
+
+`status -o json` shows only the open items' count per repo; `debt list`
+and `debt show` have the items, and `ticket show` the ones a ticket pays
+down.
+
 ## Messages
 
 `tell` queues a message; `inbox` lists what an agent has. Delivery:
@@ -693,6 +726,7 @@ matches the CLI it describes. It covers:
 - the repo lookup
 - filing follow-up tickets, blockers, and the urgent rules, for the current
   autonomy setting
+- recording debt it notices and doesn't fix with `debt add`
 - harness-specific quirks
 - a **CLI reference generated from the command tree**: exactly the commands
   annotated `slop-bot/agent`

@@ -293,7 +293,11 @@ type statusReader struct {
 		Activity(ctx context.Context, agents []ident.AgentID) (map[ident.AgentID]state.Activity, error)
 	}
 	// reviews are the agents' tickets' stored reviews; nil leaves them out.
-	reviews  reviewStore
+	reviews reviewStore
+	// debt counts the debt log's open items; nil leaves them out.
+	debt interface {
+		OpenCounts(ctx context.Context) (map[string]int, error)
+	}
 	autonomy autonomySetting
 	cfg      *config.Config
 	// settings are the effective settings, runtime overrides among them,
@@ -334,7 +338,17 @@ func (s *statusReader) read(ctx context.Context) (*api.Status, error) {
 		st.OutlivesRestart = s.live.OutlivesRestart(a.Harness)
 		out.Agents = append(out.Agents, st)
 	}
+	if out.Debt, err = s.debtCounts(ctx); err != nil {
+		return nil, err
+	}
 	return out, nil
+}
+
+func (s *statusReader) debtCounts(ctx context.Context) (map[string]int, error) {
+	if s.debt == nil {
+		return nil, nil
+	}
+	return s.debt.OpenCounts(ctx)
 }
 
 func (s *statusReader) activities(ctx context.Context, live []*state.Agent) map[ident.AgentID]state.Activity {

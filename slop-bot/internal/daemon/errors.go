@@ -9,6 +9,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/agentspec"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
+	"github.com/lowaa/slop-factory/slop-bot/internal/debt"
 	"github.com/lowaa/slop-factory/slop-bot/internal/liveconfig"
 	"github.com/lowaa/slop-factory/slop-bot/internal/reviews"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
@@ -53,6 +54,13 @@ var ErrorCodes = sync.OnceValue(func() *control.Errors {
 		control.ErrorCode{Err: agentspec.ErrInvalid, Code: "spec_invalid", Status: http.StatusBadRequest},
 		control.ErrorCode{Err: ticketsvc.ErrAgentLive, Code: "agent_live", Status: http.StatusConflict},
 		control.ErrorCode{Err: ticketsvc.ErrBudget, Code: "budget_used_up", Status: http.StatusTooManyRequests},
+
+		// The tech-debt log. Its state errors wrap state.ErrNotFound and
+		// state.ErrConflict, so they come first.
+		control.ErrorCode{Err: debt.ErrInvalid, Code: "debt_invalid", Status: http.StatusBadRequest},
+		control.ErrorCode{Err: state.ErrNoDebt, Code: "debt_not_found", Status: http.StatusNotFound},
+		control.ErrorCode{Err: state.ErrDebtClosed, Code: "debt_closed", Status: http.StatusConflict},
+		control.ErrorCode{Err: state.ErrDebtLinked, Code: "debt_linked", Status: http.StatusConflict},
 
 		// The agents' verbs and messaging. ErrStopping wraps ErrNoLiveAgent:
 		// a 5xx, so the attached CLI retries its hand-back against the next
