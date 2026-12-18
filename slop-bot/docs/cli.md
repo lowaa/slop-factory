@@ -244,12 +244,12 @@ it alike. See [the tech-debt log](concepts.md#the-tech-debt-log).
 
 | Command | Meaning |
 | --- | --- |
-| `debt add --repo <name> [--where <path[:line]>] [--kind <kind>] <text>` | Record debt noticed and not fixed: what it is and why it matters. An agent's item is linked to its ticket. `--repo` must be in the repo lookup; `--where` is repo-relative, `path`, `path:line` or a compiler's `path:line:column` (the column is dropped); `--kind` is one of `design`, `code`, `test`, `docs`, `security`, `perf`, `deps`, `build`. An item that repeats an open one records nothing, and prints the open one (`-o json`: `{debt, duplicate}`). |
+| `debt add --repo <name> [--where <path[:line[:column]]>] [--kind <kind>] <text>` | Record debt noticed and not fixed: what it is and why it matters. An agent's item is linked to its ticket. `--repo` must be in the repo lookup; `--where` is repo-relative, `path`, `path:line` or a compiler's `path:line:column` (the column is dropped); `--kind` is one of `design`, `code`, `test`, `docs`, `security`, `perf`, `deps`, `build`. An item that repeats an open one records nothing, and prints the open one (`-o json`: `{debt, duplicate}`). |
 | `debt list [--repo <name>] [--open\|--all]` | The open items, oldest first, or with `--all` the closed ones too. The table's `TICKET` is the recording ticket, `STATE` is `open`, `paydown <ticket>` or `closed`. |
 | `debt show <id>` | One item: where it is, who recorded it, the ticket paying it down, and how it was closed. |
 | `debt close <id> --reason <text> [--ticket <id>]` | Close an item: fixed (`--ticket` names the ticket that fixed it) or not worth fixing, saying why. `--reason` is required; a closed item can't be closed again (`debt_closed`). |
 
-Each prints JSON under the global `-o json`. Refusals: `debt_invalid`
+Each command supports `-o json`. Error codes include `debt_invalid`
 (exit 65), `debt_not_found` (66), `debt_closed` and `debt_linked` (1).
 
 ### Watching and talking to agents

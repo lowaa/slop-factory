@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 	"unicode"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
@@ -67,9 +68,8 @@ type Options struct {
 // Service applies the log's rules over its store.
 type Service struct {
 	o *Options
-	// payingDown admits one PayDown at a time: its check, filing and link
-	// are three steps, and two filings naming one item would otherwise both
-	// pass the check and file, the second then failing to link.
+	// Keep another filing or a manual close from taking an item between
+	// the linkability check and writing the new ticket's links.
 	payingDown sync.Mutex
 }
 
@@ -139,10 +139,15 @@ func ParseWhere(where string) (p string, line int, err error) {
 		return "", 0, fmt.Errorf("%w: %q has no line number a file has", ErrInvalid, where)
 	}
 	p = path.Clean(strings.ReplaceAll(p, `\`, "/"))
-	if p == "." || path.IsAbs(p) || p == ".." || strings.HasPrefix(p, "../") {
+	if p == "." || path.IsAbs(p) || drivePath(p) || p == ".." || strings.HasPrefix(p, "../") {
 		return "", 0, fmt.Errorf("%w: %q isn't a path inside the repo", ErrInvalid, where)
 	}
 	return p, line, nil
+}
+
+// Compiler output can include a Windows drive even on a Unix host.
+func drivePath(p string) bool {
+	return len(p) >= 3 && p[1:3] == ":/" && unicode.IsLetter(rune(p[0]))
 }
 
 // cutNumber cuts a trailing ":<integer>" off s.
@@ -241,6 +246,8 @@ func (s *Service) Close(ctx context.Context, id int64, reason string, ticket ide
 			return nil, err
 		}
 	}
+	s.payingDown.Lock()
+	defer s.payingDown.Unlock()
 	return s.o.Store.Close(ctx, id, reason, ticket)
 }
 
@@ -265,6 +272,10 @@ func (s *Service) PayDown(ctx context.Context, ids []int64, file func() (*ticket
 	if err != nil {
 		return nil, err
 	}
+	// Filing has committed. A client disconnect mustn't strand the ticket
+	// without its links. Bound the remaining store calls independently.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
 	if err := s.o.Store.Link(ctx, ids, t.ID); err != nil {
 		return t, fmt.Errorf("ticket %s is filed, but not linked to its debt items: %w", t.ID, err)
 	}

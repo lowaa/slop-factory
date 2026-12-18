@@ -95,6 +95,11 @@ func TestDebtIsRecordedByAnAgentAndPaidDownByATicket(t *testing.T) {
 	closed := e.agent(s, "debt", "close", "2", "--reason", "lib is internal-only")
 	assert.Equal(t, "closed debt item 2\n", closed.Stdout)
 	assert.Equal(t, "lib is internal-only", h.debt(t, "debt", "show", "2").CloseReason)
+
+	fixed := h.debt(t, "debt", "close", "3", "--reason", "covered by the retry fix", "--ticket", paydown.ID)
+	assert.Equal(t, paydown.ID, fixed.ClosedBy)
+	assert.Empty(t, h.debts(t, "--open"))
+	assert.Len(t, h.ticket(t, "ticket", "show", paydown.ID).Debt, 2)
 }
 
 func TestDebtRefusalsExitAsTheirKind(t *testing.T) {

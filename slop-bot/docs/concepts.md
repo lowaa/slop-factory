@@ -349,36 +349,34 @@ than read an agent's note.
 
 ## The tech-debt log
 
-Debt an agent notices and doesn't fix (out of scope, or not worth it now)
-used to live only in done notes and PR descriptions, where no later audit
-could find it. The debt log keeps it as data, in `state.db`: `debt add`
-records an item, in a repo and optionally at a path (and line: a
-compiler's `path:line:column` keeps the line), of a kind,
-saying what it is and why it matters. An agent's item is linked to its
-ticket; the user's to none. Items are kept for good, closed or not: they
-are the audits' history.
+Use `debt add` to record a problem you found but left for later. Include
+the repo, what you noticed and why it matters. A path, line number and kind
+are optional. The log in `state.db` keeps both open and closed items for
+audits. It records the reporting agent's ticket automatically. Items added
+by the user have no reporting ticket.
 
-**Repeats.** An add that repeats an open item records nothing, and returns
-that item. It repeats one in the same repo at the same path (the line
-aside, since lines drift; an item with no path repeats only items with
-none) when their words are alike: the Jaccard similarity of their word
-sets (lowercased, split on anything but letters and digits, words under
-three letters dropped) is at least 0.6; a text with no such word repeats
-only the same text. The most alike wins, the oldest a tie. A closed item is never repeated: debt that comes back is recorded
-afresh.
+**Duplicates.** The log compares open items in the same repo at the same
+path. It ignores line numbers because lines move. An item without a path
+can match only another item without a path.
 
-**Paying it down.** A ticket filed to pay items down names them
-(`ticket create --debt <id>`): each must be open and taken by no other
-ticket, checked before the ticket is filed. When that ticket is done, by
-its agent or by hand, its items close, "paid down by ticket N", fixed by
-it. When it is cancelled they stay open, free for another ticket. The
-scheduler settles them where it handles every ended ticket, so a replayed
-event changes nothing. Anyone may close an item directly too (`debt close
---reason`), fixed by a ticket or judged not worth it.
+The comparison uses distinct lowercase words of at least three letters
+or digits. Punctuation and whitespace separate words. Divide the number
+of words the two items share by the number of distinct words across both
+items (Jaccard similarity). A score of 0.6 or higher counts as a match.
+If no words qualify, the texts must match apart from case. The command
+returns the closest match unchanged, choosing the oldest on a tie. If the
+debt comes back after closure, add it again to create a new item.
 
-`status -o json` shows only the open items' count per repo; `debt list`
-and `debt show` have the items, and `ticket show` the ones a ticket pays
-down.
+**Paying down debt.** Use `ticket create --debt <id>` for each item the
+ticket will address. All items must be open and available before the
+ticket can be filed. `ticket show` lists the linked items. When the agent
+or user marks the ticket done, the scheduler closes them and records the
+ticket as the fix. Cancelling the ticket frees the items for another
+ticket. You can also close an item directly with `debt close <id> --reason
+<text>`. Include `--ticket <id>` to credit a fix.
+
+`status -o json` gives open counts by repo. Use `debt list` and `debt show`
+for the underlying items.
 
 ## Messages
 

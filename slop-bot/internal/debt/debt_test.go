@@ -84,7 +84,7 @@ func TestParseWhere(t *testing.T) {
 		assert.Equal(t, want.path, p, in)
 		assert.Equal(t, want.line, line, in)
 	}
-	for _, in := range []string{"/etc/passwd", "../other/x.go", "a/../../x", ".", "a.go:0", "a.go:-2", ":4", "a.go:0:3"} {
+	for _, in := range []string{"/etc/passwd", `C:\src\a.go:2`, "../other/x.go", "a/../../x", ".", "a.go:0", "a.go:-2", ":4", "a.go:0:3"} {
 		_, _, err := debt.ParseWhere(in)
 		assert.ErrorIs(t, err, debt.ErrInvalid, in)
 	}
@@ -108,6 +108,7 @@ func TestLikeIsWordOverlapAtTheSamePlace(t *testing.T) {
 	assert.Equal(t, int64(0), like("the config loader is slow"), "sharing a subject isn't repeating an item")
 	assert.Equal(t, int64(2), like("Retry helper duplicated in two packages, again"), "most alike wins")
 	assert.Equal(t, int64(0), like("Retry helper"), "under the threshold")
+	assert.Equal(t, int64(2), like("retry helper duplicated"), "three of five distinct words meets the threshold")
 
 	noWords := []state.Debt{{ID: 6, Body: "N+1"}}
 	assert.Nil(t, debt.Like(&state.NewDebt{Body: "a b"}, noWords), "no counted words: alike only to the same text")
@@ -247,6 +248,25 @@ func TestPayDownLinksTheItemsToTheTicketItFiles(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, tk.ID, got.Paydown)
 	assert.True(t, got.Open())
+}
+
+func TestPayDownFinishesLinkingAfterTheClientDisconnects(t *testing.T) {
+	t.Parallel()
+	s, known := newServiceWith(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	d, _, err := s.Add(ctx, agent, &debt.NewItem{Repo: "app", Body: "untested parser"})
+	require.NoError(t, err)
+
+	tk, err := s.PayDown(ctx, []int64{d.ID}, func() (*tickets.Ticket, error) {
+		filed, err := (&filer{known: known}).file(tickets.StatusDone)()
+		cancel()
+		return filed, err
+	})
+	require.NoError(t, err)
+	got, err := s.Get(t.Context(), d.ID)
+	require.NoError(t, err)
+	assert.Equal(t, tk.ID, got.ClosedBy)
 }
 
 // Two filings naming one item are one at a time: the second is refused

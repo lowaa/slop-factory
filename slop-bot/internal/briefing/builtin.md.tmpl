@@ -113,13 +113,12 @@ Repos on this machine (the repo lookup):
 
 ## Tech debt
 
-Debt you notice and don't fix (it's out of scope, or not worth it now) goes
-in the debt log, linked to this ticket: `{{.CLI}} debt add --repo <name>
-[--where <path[:line]>] [--kind <kind>] "what it is and why it matters"`.
-Mentioning it in your done note too is fine. An item that repeats an open
-one isn't recorded twice: the open one is shown instead. A ticket filed to
-pay items down names them (`{{.CLI}} ticket create --debt <id>`), and they
-close when it is done.
+Record debt you notice and leave unfixed with
+`{{.CLI}} debt add --repo <name> [--where <path[:line[:column]]>] [--kind <kind>] "what it is and why it matters"`.
+The log links new items to this ticket and returns an existing open item
+if it matches. You can mention the debt in your done note too. When filing
+a ticket to fix it, include `--debt <id>` for each item. Completing that
+ticket closes the linked items.
 
 {{- if .HarnessNotes}}
 
