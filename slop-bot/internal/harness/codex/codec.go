@@ -259,6 +259,8 @@ func (c *codec) Send(_ context.Context, w *rpcdriver.Wire, msg *harness.Message,
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	switch {
+	case msg.MidTurnOnly && (c.turnID == "" || c.interrupted || c.starting):
+		return nil
 	case c.starting, c.interrupted && c.turnID != "":
 		w.Hold(msg)
 		return nil
@@ -402,6 +404,9 @@ func (c *codec) response(w *rpcdriver.Wire, m *message) ([]harness.Event, error)
 // turn's turn/completed hasn't arrived yet, rpcdriver sends it at that
 // turn's end; steering it again would only be refused again.
 func (c *codec) steerRefused(w *rpcdriver.Wire, r *request, e *rpcError) {
+	if r.msg.MidTurnOnly {
+		return
+	}
 	c.opts.logger.Info("codex refused a steer; delivering it as a turn", "err", e.Message)
 	w.Hold(r.msg)
 	if c.turnID != r.turn {

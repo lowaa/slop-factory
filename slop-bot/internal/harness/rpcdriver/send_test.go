@@ -60,3 +60,11 @@ func TestAFailedSendUndoesOnlyTheTurnItOpened(t *testing.T) {
 		assert.Equal(t, mid, c.turnOn(), "mid-turn %v", mid)
 	}
 }
+
+func TestExpiredYieldCannotOpenATurn(t *testing.T) {
+	t.Parallel()
+	c := startScript(t, `echo ready; read x`, clock.NewFake(time.Unix(0, 0)))
+	c.opts.Codec = failSendCodec{}
+	require.NoError(t, c.Send(t.Context(), &harness.Message{Text: "yield", MidTurnOnly: true}))
+	assert.False(t, c.turnOn())
+}

@@ -731,3 +731,20 @@ func TestFailureDetails(t *testing.T) {
 	ev := decode(`{"method":"turn/completed","params":{"turn":{"status":"failed","error":{"message":"usage limit reached","codexErrorInfo":{"httpConnectionFailed":{}}}}}}`)[0]
 	assert.Empty(t, ev.Cause)
 }
+
+func TestYieldIsDroppedWhenTheTurnEnds(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	f.open()
+	yield := &harness.Message{Text: "yield", MidTurnOnly: true}
+	before := len(f.p.sent)
+	require.NoError(t, f.c.Send(t.Context(), f.w, yield, false))
+	require.Len(t, f.p.sent, before)
+	f.send("first")
+	pl := newPlayer(t, f.p, "turn_completed")
+	pl.decode(f.c, f.w, method(protocol.MethodTurnStarted))
+	require.NoError(t, f.c.Send(t.Context(), f.w, yield, true))
+	f.p.last(protocol.MethodTurnSteer, nil)
+	newPlayer(t, f.p, "steer_refused").decode(f.c, f.w, nil)
+	assert.Empty(t, f.held)
+}

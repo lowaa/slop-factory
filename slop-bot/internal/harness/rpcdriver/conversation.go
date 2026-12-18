@@ -299,6 +299,10 @@ func (c *Conversation) take(ctx context.Context, msg *harness.Message) (uint64, 
 		return 0, err
 	}
 	mid := c.turns.Running()
+	if msg.MidTurnOnly && (!mid || c.interrupted) {
+		c.mu.Unlock()
+		return 0, nil
+	}
 	c.limitWait = false
 	c.turns.Open()
 	if c.interrupted {

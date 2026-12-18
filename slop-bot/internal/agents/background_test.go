@@ -35,6 +35,7 @@ func TestBackgroundParkedAtWeeklyCapAndResumedAfterReset(t *testing.T) {
 	s, _, p := f.startedAgent("paydown", background)
 	f.turn(s, func() {
 		f.do(s, fake.Command{Cmd: fake.CmdLimit, Window: "week", Weekly: true, Used: 80, ResetsAt: t0.Add(time.Minute).Unix()})
+		assert.True(t, f.user(s).MidTurn)
 		f.ask(p)
 	})
 	f.await(agents.EventParked, of(p.Agent))

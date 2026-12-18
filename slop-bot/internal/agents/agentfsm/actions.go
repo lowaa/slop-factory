@@ -235,8 +235,7 @@ var (
 	})
 	requestYield = do("request a safe stop", func(c *agentCtx, _ Event, o out) {
 		c.Yielding = true
-		o.Emit(Notify{Notice: NoticeYield})
-		emitSteer(c, o)
+		o.Emit(Steer{Gen: genOrNone(c, GenConv), Yield: true})
 	})
 	interrupt    = emit("interrupt", Interrupt{})
 	steer        = do("steer", func(c *agentCtx, _ Event, o out) { emitSteer(c, o) })

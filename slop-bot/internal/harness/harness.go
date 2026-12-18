@@ -160,8 +160,11 @@ type ConversationRef struct {
 // Message is what an agent receives. From is shown to the agent so it can
 // weigh a message by who sent it.
 type Message struct {
-	From ident.Principal
-	Text string
+	// MidTurnOnly is a transient scheduler request. Drop it if the turn
+	// ends before delivery, including when a steer is refused.
+	MidTurnOnly bool
+	From        ident.Principal
+	Text        string
 	// IDs are the inbox messages Text renders. A driver that can't put Text
 	// in front of the model (a TUI, idle) points the agent at its inbox
 	// instead, and says so through the daemon's pointer, which keeps these

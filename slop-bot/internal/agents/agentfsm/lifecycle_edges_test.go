@@ -331,8 +331,7 @@ func TestYieldSteersOnceAndResumesWithoutSpendingANudge(t *testing.T) {
 	r.m.Context().Caps.MidTurnSteer = true
 	r.m.Context().Policy.Nudges = 0
 	fx := r.fire(e)
-	assert.Equal(t, []Notify{{Notice: NoticeYield}}, effectsOf[Notify](fx))
-	assert.True(t, has[Steer](fx))
+	assert.Equal(t, []Steer{{Yield: true}}, effectsOf[Steer](fx))
 	assert.Empty(t, r.fire(e))
 	fx = r.endTurn(harness.TurnCompleted, SettleFacts{})
 	assert.Equal(t, []Notify{{Notice: NoticeContinue}}, effectsOf[Notify](fx))
