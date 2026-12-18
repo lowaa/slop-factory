@@ -317,9 +317,13 @@ func (c *codec) failed(r *record, text string) harness.Event {
 	switch {
 	case r.TerminalReason == "prompt_too_long":
 		ev.Cause = harness.FailureContext
+	case r.TerminalReason != "" && r.TerminalReason != "api_error":
+		return ev
+	case r.Subtype != "" && r.Subtype != "success" && r.Subtype != "error_during_execution":
+		return ev
 	case c.assistantError == "rate_limit" || (c.assistantError == "" && c.rejected != nil):
-		ev.Cause, ev.Limit = harness.FailureLimit, c.rejected
-	case c.assistantError == "" && (r.TerminalReason == "" || r.TerminalReason == "api_error"):
+		ev.Cause = harness.FailureLimit
+	case c.assistantError == "":
 		msg := strings.ReplaceAll(strings.ToLower(text), "’", "'")
 		switch {
 		case strings.HasPrefix(msg, "you've hit your limit"), strings.HasPrefix(msg, "you've hit your weekly limit"), strings.HasPrefix(msg, "you've hit your session limit"), strings.HasPrefix(msg, "you've hit your usage limit"):
@@ -328,10 +332,23 @@ func (c *codec) failed(r *record, text string) harness.Event {
 			ev.Cause = harness.FailureContext
 		}
 	}
-	if ev.Cause == harness.FailureLimit && ev.Limit == nil {
-		ev.Limit = harness.FailedLimit(text, c.clock)
+	if ev.Cause == harness.FailureLimit {
+		ev.Limit = c.failedLimit(text)
 	}
 	return ev
+}
+
+func (c *codec) failedLimit(text string) *harness.Limit {
+	if c.rejected == nil {
+		return harness.FailedLimit(text, c.clock)
+	}
+	// The result can supply a missing reset. The original report is
+	// already in the event stream and may be read concurrently.
+	l := *c.rejected
+	if l.ResetsAt.IsZero() {
+		l.ResetsAt = harness.FailedLimit(text, c.clock).ResetsAt
+	}
+	return &l
 }
 
 // limitsFrom reports each of the plan's windows, sorted by name. A

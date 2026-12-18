@@ -1052,3 +1052,19 @@ func TestPlanWaitDefersDeliveryWithoutNudging(t *testing.T) {
 	assert.True(t, has[Deliver](effects))
 	assert.Empty(t, r.fire(LimitCleared{When: now()}))
 }
+
+func TestAPlanWaitCannotRestoreAnAttachDuringRecovery(t *testing.T) {
+	t.Parallel()
+	r := working(t)
+	r.fire(Attach{When: now(), Call: 1, Holder: seedHolder, Plan: PlanJoin, LeaseTaken: true})
+	require.Equal(t, Attached, r.leaf())
+	r.fire(HandBack{When: now(), Call: 2, Holder: seedHolder})
+	r.fire(TurnEnded{Conv: r.conv(), Outcome: harness.TurnFailed, Cause: harness.FailureLimit})
+	r.fire(HarnessExited{Conv: r.conv(), Code: 1})
+	require.Equal(t, LimitWait, r.leaf())
+	r.fire(Resume{When: now(), Recovery: true})
+	require.True(t, r.m.Context().Resuming)
+	r.fire(Restored{When: now(), Lease: true, Holder: seedHolder})
+	assert.False(t, r.m.Context().Lease)
+	assert.Equal(t, LimitWait, r.leaf())
+}

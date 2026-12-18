@@ -205,7 +205,7 @@ var (
 	// attach cut short: the lease was taken, the move not made. Nothing
 	// runs but a person's joined session that outlived the daemon.
 	attachCutShort = guardOn("a lease held, nothing under way", func(c *agentCtx, ev Restored, in view) bool {
-		return ev.Lease && !c.Lease && (!convUp(c) || c.Joined) && !c.HandingOver && c.HandBack == nil &&
+		return ev.Lease && !c.Lease && !c.Resuming && (!convUp(c) || c.Joined) && !c.HandingOver && c.HandBack == nil &&
 			c.Pending.Attach == 0 && c.Pending.HandBack == 0 && in.Is(LifeLive)
 	})
 

@@ -420,3 +420,26 @@ func TestPriorRejectionDoesNotOverrideAnotherFailure(t *testing.T) {
 		assert.Empty(t, evs[len(evs)-1].Cause, next)
 	}
 }
+
+func TestRejectionCombinesWindowWithResetFromResult(t *testing.T) {
+	t.Parallel()
+	evs := decodeAll(t, &codec{},
+		`{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","rateLimitType":"five_hour"}}`,
+		`{"type":"result","subtype":"success","is_error":true,"result":"You've hit your session limit · resets 6pm"}`)
+	last := evs[len(evs)-1]
+	require.NotNil(t, last.Limit)
+	assert.Equal(t, "five_hour", last.Limit.Window)
+	assert.Equal(t, 18, last.Limit.ResetsAt.Local().Hour())
+	assert.True(t, evs[len(evs)-3].Limit.ResetsAt.IsZero(), "previously published events remain immutable")
+}
+
+func TestSpecificResultFailureOutranksLimitText(t *testing.T) {
+	t.Parallel()
+	for _, result := range []string{
+		`{"type":"result","subtype":"error_max_turns","is_error":true,"result":"You've hit your limit"}`,
+		`{"type":"result","terminal_reason":"max_turns","is_error":true,"result":"You've hit your limit"}`,
+	} {
+		evs := decodeAll(t, &codec{}, result)
+		assert.Empty(t, evs[len(evs)-1].Cause)
+	}
+}
