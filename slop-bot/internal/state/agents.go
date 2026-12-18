@@ -411,17 +411,23 @@ func (a *Agents) ReleasedForTicket(ctx context.Context, ticket ident.TicketID) (
 // of every eligible ticket at once, asked in one query rather than two per
 // ticket.
 func (a *Agents) Taken(ctx context.Context, tickets []ident.TicketID) (map[ident.TicketID]bool, error) {
+	return a.ticketsWhere(ctx, "checking %d tickets for agents", tickets, func(q *bun.SelectQuery) *bun.SelectQuery {
+		return q.Where("ended_at IS NULL OR (state = ? AND given_up = 0)", string(StateReleased))
+	})
+}
+
+// ticketsWhere is which of tickets have an agent row where selects, in
+// one query; what names the read in its error, with the count of tickets.
+func (a *Agents) ticketsWhere(ctx context.Context, what string, tickets []ident.TicketID, where func(*bun.SelectQuery) *bun.SelectQuery) (map[ident.TicketID]bool, error) {
 	out := map[ident.TicketID]bool{}
 	if len(tickets) == 0 {
 		return out, nil
 	}
 	var rows []string
-	err := a.db.Reader().NewSelect().Table("agents").Column("ticket_id").Distinct().
-		Where("ticket_id IN (?)", bun.List(tickets)).
-		Where("ended_at IS NULL OR (state = ? AND given_up = 0)", string(StateReleased)).
-		Scan(ctx, &rows)
+	err := a.db.Reader().NewSelect().TableExpr("agents AS a").ColumnExpr("a.ticket_id").Distinct().
+		Where("a.ticket_id IN (?)", bun.List(tickets)).Apply(where).Scan(ctx, &rows)
 	if err != nil {
-		return nil, fmt.Errorf("state: checking %d tickets for agents: %w", len(tickets), err)
+		return nil, fmt.Errorf("state: "+what+": %w", len(tickets), err)
 	}
 	for _, t := range rows {
 		out[ident.TicketID(t)] = true
@@ -451,25 +457,12 @@ func (a *Agents) ForTicket(ctx context.Context, ticket ident.TicketID) ([]*Agent
 // agent since: their newest agent ended with MovedTo set. Each wants an
 // agent on its new harness whatever its status, in one query for all.
 func (a *Agents) Moved(ctx context.Context, tickets []ident.TicketID) (map[ident.TicketID]bool, error) {
-	out := map[ident.TicketID]bool{}
-	if len(tickets) == 0 {
-		return out, nil
-	}
-	var rows []string
-	err := a.db.Reader().NewSelect().TableExpr("agents AS a").Column("a.ticket_id").
-		Where("a.ticket_id IN (?)", bun.List(tickets)).
-		Where("a.moved_to <> ''").Where("a.ended_at IS NOT NULL").
-		// Newest for its ticket: no agent was created after it.
-		Where("NOT EXISTS (SELECT 1 FROM agents b WHERE b.ticket_id = a.ticket_id AND "+
-			"(b.created_at > a.created_at OR (b.created_at = a.created_at AND b.rowid > a.rowid)))").
-		Scan(ctx, &rows)
-	if err != nil {
-		return nil, fmt.Errorf("state: checking %d tickets for moves: %w", len(tickets), err)
-	}
-	for _, t := range rows {
-		out[ident.TicketID(t)] = true
-	}
-	return out, nil
+	return a.ticketsWhere(ctx, "checking %d tickets for moves", tickets, func(q *bun.SelectQuery) *bun.SelectQuery {
+		return q.Where("a.moved_to <> ''").Where("a.ended_at IS NOT NULL").
+			// Newest for its ticket: no agent was created after it.
+			Where("NOT EXISTS (SELECT 1 FROM agents b WHERE b.ticket_id = a.ticket_id AND " +
+				"(b.created_at > a.created_at OR (b.created_at = a.created_at AND b.rowid > a.rowid)))")
+	})
 }
 
 // SetMovedTo marks a live agent as being moved to harness, before its end

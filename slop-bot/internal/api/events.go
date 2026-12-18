@@ -157,8 +157,6 @@ type ErrorPayload struct {
 	Error string `json:"error"`
 }
 
-// HeldPayload is EventHeld's: the ticket waits for Harness's plan window
-// to reset at Until.
 // MovedPayload is EventMoved's: the harness the agent ran on and the spec
 // the ticket moved to, and why (the user, or a plan-limit hold).
 type MovedPayload struct {
@@ -169,6 +167,8 @@ type MovedPayload struct {
 	Why    string `json:"why"`
 }
 
+// HeldPayload is EventHeld's: the ticket waits for Harness's plan window
+// to reset at Until.
 type HeldPayload struct {
 	Harness string    `json:"harness"`
 	Until   time.Time `json:"until"`
