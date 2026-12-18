@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sync"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentfsm"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agentspec"
@@ -52,32 +51,6 @@ type Moved struct {
 	To    tickets.AgentSpec
 }
 
-// moves are the tickets with a move under way, so two can't both stop the
-// same agent and set its ticket.
-type moves struct {
-	mu   sync.Mutex
-	busy map[ident.TicketID]bool
-}
-
-func (mv *moves) begin(t ident.TicketID) bool {
-	mv.mu.Lock()
-	defer mv.mu.Unlock()
-	if mv.busy[t] {
-		return false
-	}
-	if mv.busy == nil {
-		mv.busy = map[ident.TicketID]bool{}
-	}
-	mv.busy[t] = true
-	return true
-}
-
-func (mv *moves) end(t ident.TicketID) {
-	mv.mu.Lock()
-	defer mv.mu.Unlock()
-	delete(mv.busy, t)
-}
-
 // Move moves a started ticket to another harness, for the user: its agent
 // stops (a turn under way gets agents.move_grace to end, told to commit its
 // work first where its harness can be told mid-turn), its worktrees are
@@ -87,14 +60,10 @@ func (m *Manager) Move(ctx context.Context, p ident.Principal, req *MoveRequest)
 	if !p.IsUser() {
 		return nil, ErrUserOnly
 	}
-	return m.move(ctx, req)
+	return m.move(ctx, req, "")
 }
 
-func (m *Manager) move(ctx context.Context, req *MoveRequest) (*Moved, error) {
-	if !m.moving.begin(req.Ticket) {
-		return nil, fmt.Errorf("%w: ticket %s is already being moved", ErrNotMovable, req.Ticket)
-	}
-	defer m.moving.end(req.Ticket)
+func (m *Manager) move(ctx context.Context, req *MoveRequest, automatic ident.AgentID) (*Moved, error) {
 	a, err := m.opts.State.Agents.LiveForTicket(ctx, req.Ticket)
 	if errors.Is(err, state.ErrNotFound) {
 		return nil, fmt.Errorf("%w: nothing to move; `slop-bot ticket set %s --harness ...` picks the harness its agent starts on",
@@ -103,15 +72,31 @@ func (m *Manager) move(ctx context.Context, req *MoveRequest) (*Moved, error) {
 	if err != nil {
 		return nil, err
 	}
-	spec, err := m.moveTarget(a, req.Spec)
-	if err != nil {
-		return nil, err
+	r, ok := m.agentOf(a.ID)
+	if !ok || !r.move.TryLock() {
+		return nil, fmt.Errorf("%w: agent %s is starting, attaching or moving", ErrNotMovable, a.ID)
 	}
-	r, err := m.movable(ctx, a)
-	if err != nil {
-		return nil, err
-	}
+	defer r.move.Unlock()
 	t, err := m.opts.Tickets.Get(ctx, req.Ticket)
+	if err != nil {
+		return nil, err
+	}
+	if err := m.movable(ctx, r); err != nil {
+		return nil, err
+	}
+	if automatic != "" && (a.ID != automatic || r.status.Load().Turning || !m.moveDue(a.Harness)) {
+		return nil, ErrNotMovable
+	}
+	if m.shouldEnd(t) || a.MovedTo != "" {
+		return nil, fmt.Errorf("%w: ticket %s is ending or moving", ErrNotMovable, t.ID)
+	}
+	return m.commitMove(ctx, req, r, a, t)
+}
+
+func (m *Manager) commitMove(ctx context.Context, req *MoveRequest, r *agent, a *state.Agent, t *tickets.Ticket) (*Moved, error) {
+	m.spawning.RLock()
+	defer m.spawning.RUnlock()
+	spec, err := m.moveTarget(a, req.Spec)
 	if err != nil {
 		return nil, err
 	}
@@ -123,7 +108,7 @@ func (m *Manager) move(ctx context.Context, req *MoveRequest) (*Moved, error) {
 	// The spec as asked, its harness named: a blank model or effort stays
 	// the new harness's default, as it would on a ticket filed for it.
 	asked := tickets.AgentSpec{Harness: spec.Harness, Model: req.Spec.Model, Effort: req.Spec.Effort}
-	if _, err := m.opts.Tickets.Update(ctx, ident.UserPrincipal(), t.ID, &tickets.TicketChange{Agent: &asked, IfAgent: &t.Agent}); err != nil {
+	if _, err := m.opts.Tickets.Update(ctx, ident.UserPrincipal(), t.ID, &tickets.TicketChange{Agent: &asked, IfAgent: &t.Agent, IfStatus: &t.Status}); err != nil {
 		if clearErr := m.opts.State.Agents.SetMovedTo(context.WithoutCancel(ctx), a.ID, ""); clearErr != nil {
 			m.opts.Logger.Warn("agents: clearing a move that didn't go ahead", "agent", a.ID, "err", clearErr)
 		}
@@ -159,31 +144,25 @@ func (m *Manager) moveTarget(a *state.Agent, asked tickets.AgentSpec) (tickets.A
 	return spec, nil
 }
 
-// movable is a's machine, if it can be moved now: not while a person has
-// it (or is being given it), while it finishes or ends, or before its
-// start or resume has settled.
-func (m *Manager) movable(ctx context.Context, a *state.Agent) (*agent, error) {
-	r, ok := m.agentOf(a.ID)
-	if !ok {
-		return nil, fmt.Errorf("%w: agent %s is starting or being resumed; try again in a moment", ErrNotMovable, a.ID)
-	}
+// movable checks whether the agent can hand its worktrees over now.
+func (m *Manager) movable(ctx context.Context, r *agent) error {
 	// Its status as of every event it has been given, so a turn it has
 	// begun is seen as under way.
 	r.handled(ctx)
 	st := r.status.Load()
 	switch {
 	case st.Held || st.Attaching:
-		return nil, fmt.Errorf("%w: a person has agent %s (`slop-bot attach`); move it once it's handed back", ErrNotMovable, a.ID)
+		return fmt.Errorf("%w: a person has agent %s (`slop-bot attach`); move it once it's handed back", ErrNotMovable, r.id)
 	case st.Finishing || st.Ending || st.Ended:
-		return nil, fmt.Errorf("%w: agent %s is finishing", ErrNotMovable, a.ID)
+		return fmt.Errorf("%w: agent %s is finishing", ErrNotMovable, r.id)
 	case st.Draining:
-		return nil, errStoppingStart
-	case m.isStarting(a.Ticket) || st.Resuming:
+		return errStoppingStart
+	case m.isStarting(r.ticket) || st.Resuming:
 		// An end now would race the kick-off or resume, whose failure
 		// cleans up the worktrees the move keeps.
-		return nil, fmt.Errorf("%w: agent %s is starting or being resumed; try again in a moment", ErrNotMovable, a.ID)
+		return fmt.Errorf("%w: agent %s is starting or being resumed; try again in a moment", ErrNotMovable, r.id)
 	}
-	return r, nil
+	return ctx.Err()
 }
 
 // endMoved ends rec, which a move marked but the daemon stopped before it

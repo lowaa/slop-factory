@@ -136,6 +136,10 @@ func (m *Manager) Attach(ctx context.Context, req *AttachRequest) (*Attachment, 
 	if !ok {
 		return nil, fmt.Errorf("%w: agent %s isn't running", ErrNoLiveAgent, a.ID)
 	}
+	if !r.move.TryRLock() {
+		return nil, fmt.Errorf("%w: agent %s is moving", ErrNoLiveAgent, a.ID)
+	}
+	defer r.move.RUnlock()
 	plan, err := m.attachPlan(ctx, r, a, req)
 	if err != nil {
 		return nil, err

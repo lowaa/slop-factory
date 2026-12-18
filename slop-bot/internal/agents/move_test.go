@@ -77,7 +77,7 @@ func TestAMoveBetweenTurnsHandsTheTicketOver(t *testing.T) {
 	assert.Contains(t, kick.Text, "## Handover")
 	assert.Contains(t, kick.Text, "Agent "+string(agent.Agent)+" worked it on claude-code")
 	assert.Contains(t, kick.Text, `Its last progress note: "exporter written, tests next"`)
-	assert.Contains(t, kick.Text, "- said: I wrote the exporter.")
+	assert.Contains(t, kick.Text, "- said: > I wrote the exporter.")
 	assert.Contains(t, kick.Text, "#### app (")
 	assert.Contains(t, kick.Text, "- on slop-bot/t"+string(tk.ID)+"/work")
 
@@ -384,4 +384,76 @@ func TestAMoveStopsASessionThatSurvivedARestart(t *testing.T) {
 	})
 	f.awaitMoved(agent.Agent, tk.ID, "codex")
 	assert.NotContains(t, f.wts.cleanups, tk.ID)
+}
+
+// A failed turn leaves the agent in the plan-limit queue. Its successor
+// needs the user's messages before it starts acting on the old brief.
+func TestAutoMoveFromLimitWaitIncludesQueuedInstructions(t *testing.T) {
+	t.Parallel()
+	f := newFixtureFor(t, autoMoveCfg, bothHarnesses)
+	s, tk, a := f.startedAgent("export", nil)
+	f.failAtLimit(s, a, t0.Add(2*time.Hour))
+	f.tell(a.Agent, "Skip the export and document the format.")
+	require.Equal(t, 1, f.pending(a.Agent))
+	f.clock.Advance(30 * time.Minute)
+	_, kick := f.awaitMoved(a.Agent, tk.ID, "codex")
+	assert.Contains(t, kick.Text, "Skip the export and document the format.")
+	assert.Zero(t, f.pending(a.Agent))
+	assert.Zero(t, f.pending(f.agentFor(tk.ID).ID))
+}
+
+func TestMoveRefusedWhenItsRecordCannotBeWritten(t *testing.T) {
+	t.Parallel()
+	f := newFixtureFor(t, moveCfg, bothHarnesses)
+	s, tk, a := f.startedAgent("export", nil)
+	f.turn(s, func() { f.ask(a) })
+	f.await(agents.EventState, toState(state.StateWaitingUser))
+	f.failOn("BEFORE UPDATE OF moved_to ON agents")
+	_, err := f.moveTo(tk.ID, "codex")
+	require.ErrorContains(t, err, "injected failure")
+	assert.Empty(t, f.ticket(tk.ID).Agent.Harness)
+	assert.Equal(t, a.Agent, f.agentFor(tk.ID).ID)
+	f.dropFailure()
+	f.racing.failGet(tk.ID, errBackendAway)
+	_, err = f.moveTo(tk.ID, "codex")
+	require.ErrorIs(t, err, errBackendAway)
+	f.racing.healGet(tk.ID)
+	assert.Empty(t, f.agentFor(tk.ID).MovedTo)
+}
+
+func TestMoveInDiscussionKeepsTheDecisionWithTheUser(t *testing.T) {
+	t.Parallel()
+	f := newFixtureFor(t, moveCfg, bothHarnesses)
+	s, tk, a := f.startedAgent("export", nil)
+	f.turn(s, func() {
+		require.NoError(t, f.mgr.Discuss(f.ctx(), a, "Replace the format?", []string{"keep", "replace"}, "keep"))
+	})
+	f.await(agents.EventState, toState(state.StateDiscussion))
+	_, err := f.moveTo(tk.ID, "codex")
+	require.NoError(t, err)
+	next, kick := f.awaitMoved(a.Agent, tk.ID, "codex")
+	assert.Contains(t, kick.Text, "Replace the format?")
+	assert.Contains(t, kick.Text, "Recommendation: keep")
+	f.turn(next, func() {})
+	f.await(agents.EventState, toState(state.StateDiscussion))
+	assert.Equal(t, tickets.StatusDiscussion, f.ticket(tk.ID).Status)
+	require.NoError(t, f.mgr.ResolveDiscussion(f.ctx(), ident.UserPrincipal(), tk.ID, "Keep CSV"))
+	assert.Contains(t, f.user(next).Text, "Your discussion is resolved: Keep CSV")
+}
+
+func TestAMoveInterruptedBeforeChangingTheTicketResumesTheOriginalAgent(t *testing.T) {
+	t.Parallel()
+	f := newFixtureFor(t, moveCfg, bothHarnesses)
+	s, tk, a := f.startedAgent("export", nil)
+	f.turn(s, func() { f.ask(a) })
+	f.await(agents.EventState, toState(state.StateWaitingUser))
+	f.restartWith(func() {
+		require.NoError(t, f.state.Agents.SetMovedTo(f.ctx(), a.Agent, "codex"))
+	})
+	next := f.session()
+	f.mgr.WaitStarts()
+	assert.Equal(t, s.ID, next.ID)
+	assert.Equal(t, a.Agent, f.agentFor(tk.ID).ID)
+	assert.Empty(t, f.agentFor(tk.ID).MovedTo)
+	assert.Equal(t, 1, f.openAsks(a.Agent))
 }

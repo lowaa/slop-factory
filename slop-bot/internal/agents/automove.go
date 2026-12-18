@@ -16,7 +16,19 @@ import (
 func (m *Manager) holdWindow(name string) (since, until time.Time) {
 	m.limits.mu.Lock()
 	defer m.limits.mu.Unlock()
-	return m.limits.since[name], m.holdEndLocked(name)
+	until = m.holdEndLocked(name)
+	if until.IsZero() {
+		delete(m.limits.since, name)
+	} else if _, ok := m.limits.since[name]; !ok {
+		// A reload can lower the threshold without a new report.
+		m.limits.since[name] = m.opts.Clock.Now()
+	}
+	return m.limits.since[name], until
+}
+
+func (m *Manager) moveDue(name string) bool {
+	since, until := m.holdWindow(name)
+	return !until.IsZero() && !m.opts.Clock.Now().Before(since.Add(m.cfg().Agents.AutoMove.After.D()))
 }
 
 // autoMove moves the agents of every harness held by its plan limit for
@@ -72,7 +84,7 @@ func (m *Manager) autoMoveOne(ctx context.Context, a *state.Agent, am *config.Au
 		return
 	}
 	why := fmt.Sprintf("%s was held by its plan limit for %s", a.Harness, config.ShortDuration(am.After.D()))
-	moved, err := m.move(ctx, &MoveRequest{Ticket: a.Ticket, Spec: tickets.AgentSpec{Harness: to}, Why: why})
+	moved, err := m.move(ctx, &MoveRequest{Ticket: a.Ticket, Spec: tickets.AgentSpec{Harness: to}, Why: why}, a.ID)
 	switch {
 	case errors.Is(err, ErrNotMovable), errors.Is(err, ErrNoLiveAgent):
 		// Its state moved on since it was read: the next pass looks again.

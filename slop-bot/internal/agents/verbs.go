@@ -363,13 +363,13 @@ func removalAdvice(ticket ident.TicketID, res *worktree.CleanupResult) string {
 }
 
 // cleanup removes an agent's recorded worktrees.
-func (m *Manager) cleanup(ctx context.Context, id ident.AgentID, ticket ident.TicketID) {
+func (m *Manager) cleanup(ctx context.Context, id ident.AgentID, ticket ident.TicketID, keepWorktrees bool) {
 	a, err := m.opts.State.Agents.Get(ctx, id)
 	if err != nil {
 		return
 	}
 	m.forgetWorkspace(a)
-	if len(a.Worktrees) == 0 {
+	if keepWorktrees || len(a.Worktrees) == 0 {
 		return
 	}
 	m.reportCleanup(ctx, id, ticket, m.opts.Worktrees.Cleanup(ctx, ticket, m.worktreesOf(a)))

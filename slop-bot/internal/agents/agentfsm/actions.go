@@ -337,9 +337,7 @@ var (
 			why, keep = e.Reason, e.Keep
 		}
 		note(o, why)
-		if !keep {
-			o.Emit(Cleanup{})
-		}
+		o.Emit(Cleanup{KeepWorktrees: keep})
 		o.Emit(Record{Type: api.EventFinished, Why: why})
 	})
 

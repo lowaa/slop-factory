@@ -184,8 +184,6 @@ type Manager struct {
 	parkChosen func(id ident.AgentID)
 
 	limits *limits
-	// moving are the tickets a move is under way for.
-	moving moves
 	// spawning fences the config changes that take a harness or repo away
 	// (Reconfigure, the write side) from the starts that may be about to
 	// use one (createAgent, the read side).

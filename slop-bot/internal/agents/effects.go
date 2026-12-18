@@ -85,7 +85,7 @@ func (a *agent) runLife(ctx context.Context, f agentfsm.Effect, w *agentWork) bo
 		// what cancels it: the end's cleanup waits for it (ending).
 		w.GoScoped(agentfsm.Agent, func(ctx context.Context) (agentfsm.Event, bool) { return a.syncWorktrees(ctx, e.Gen) })
 	case agentfsm.Cleanup:
-		a.endWork().cleanup = true
+		a.endWork().cleanup = &e
 	case agentfsm.RevokeMerge:
 		a.oweAll(ctx, w, a.owedBy(e)...)
 	case agentfsm.HandOver:
@@ -558,7 +558,7 @@ func (a *agent) userText(t agentfsm.TellUser) string {
 // ending is what the step that ended the agent left for after it: its
 // worktrees cleaned up, then its records.
 type ending struct {
-	cleanup bool
+	cleanup *agentfsm.Cleanup
 	records []agentfsm.Record
 }
 
@@ -644,8 +644,8 @@ func (a *agent) ending(w *agentWork) {
 			case <-ctx.Done():
 			}
 		}
-		if end.cleanup {
-			d.host.cleanup(ctx, a.id, a.ticket)
+		if end.cleanup != nil {
+			d.host.cleanup(ctx, a.id, a.ticket, end.cleanup.KeepWorktrees)
 		}
 		if !resuming {
 			tell(ctx)

@@ -91,8 +91,8 @@ type Requeue struct{}
 // WorktreesSynced{Gen}.
 type SyncWorktrees struct{ Gen int }
 
-// Cleanup asks for the agent's worktrees to be cleaned up, as it ends.
-type Cleanup struct{}
+// Cleanup removes the harness's workspace settings. A move keeps the worktrees.
+type Cleanup struct{ KeepWorktrees bool }
 
 // RevokeMerge asks for a merge authorisation to be revoked, as the agent
 // ends.

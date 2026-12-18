@@ -59,6 +59,15 @@ func (m *Manager) spawn(ctx context.Context, t *tickets.Ticket, pool state.Pool)
 func (m *Manager) spawnAgent(ctx context.Context, t *tickets.Ticket, pool state.Pool) error {
 	// Read before recording the new agent, which becomes the latest.
 	from := m.movedFrom(ctx, t.ID)
+	// The ended row becomes visible before the old actor has finished
+	// requeueing messages, removing harness trust and saving its transcript.
+	if from != nil {
+		if old, ok := m.agentOf(from.ID); ok {
+			if err := waitCtx(ctx, old.actor.Done()); err != nil {
+				return err
+			}
+		}
+	}
 	m.spawning.RLock()
 	c, err := m.createAgent(ctx, t, pool)
 	m.spawning.RUnlock()
@@ -612,10 +621,18 @@ func (m *Manager) resumeTickets(ctx context.Context, live []*state.Agent) (map[i
 		}
 		t, err := m.opts.Tickets.Get(ctx, a.Ticket)
 		if err != nil {
-			if m.opts.RequireAssignment {
+			if m.opts.RequireAssignment || a.MovedTo != "" {
 				return nil, fmt.Errorf("checking assignment before resuming %s: %w", a.ID, err)
 			}
 			continue
+		}
+		// The ticket update commits a move. A crash after marking the
+		// agent but before that update leaves its original session in charge.
+		if a.MovedTo != "" && a.MovedTo != t.Agent.Harness {
+			if err := m.opts.State.Agents.SetMovedTo(ctx, a.ID, ""); err != nil {
+				return nil, err
+			}
+			a.MovedTo = ""
 		}
 		checked[a.Ticket] = t
 	}

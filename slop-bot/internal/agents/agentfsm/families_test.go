@@ -988,7 +988,7 @@ func TestAKeepingEndLeavesTheWorktrees(t *testing.T) {
 	effects = r.fire(HarnessExited{Conv: r.conv()})
 	assert.Equal(t, Done, r.leaf())
 	assert.Contains(t, effects, Effect(Record{Type: api.EventFinished, Why: why}))
-	assert.NotContains(t, effects, Effect(Cleanup{}), describe(effects))
+	assert.Contains(t, effects, Effect(Cleanup{KeepWorktrees: true}), describe(effects))
 
 	for name, setup := range map[string]func(t testing.TB) *harnessRun{
 		"dead":   func(t testing.TB) *harnessRun { return restored(t, newCtx(), Exited) },
@@ -1000,7 +1000,7 @@ func TestAKeepingEndLeavesTheWorktrees(t *testing.T) {
 			effects := r.fire(End{When: now(), Reason: why, Keep: true})
 			assert.Equal(t, Done, r.leaf())
 			assert.Contains(t, effects, Effect(Record{Type: api.EventFinished, Why: why}))
-			assert.NotContains(t, effects, Effect(Cleanup{}), describe(effects))
+			assert.Contains(t, effects, Effect(Cleanup{KeepWorktrees: true}), describe(effects))
 		})
 	}
 }
