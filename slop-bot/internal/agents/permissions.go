@@ -80,9 +80,6 @@ func (a *agent) settleAsks(ctx context.Context, conv harness.Conversation, adopt
 	var keep []string
 	if p, ok := conv.(harness.Permitter); ok && adopted {
 		keep = p.PendingPermissions()
-		if len(keep) == 0 {
-			keep = nil
-		}
 	}
 	n, err := a.deps.stores.messages.ClosePermissionAsksOf(ctx, a.id, restartNote, keep...)
 	if err != nil {
