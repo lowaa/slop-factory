@@ -13,24 +13,10 @@ import (
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
-// heldSince is when name was first seen held in the hold it is in now, or
-// zero when it isn't held: noted at each scheduler pass, which a report
-// of a limit kicks. It is the daemon's memory only, so a restart counts a
-// hold that outlived it from the restart: a move is never made sooner than
-// configured. Only the scheduler goroutine calls it.
-func (m *Manager) heldSince(name string, held bool) time.Time {
+func (m *Manager) holdWindow(name string) (since, until time.Time) {
 	m.limits.mu.Lock()
 	defer m.limits.mu.Unlock()
-	if !held {
-		delete(m.limits.since, name)
-		return time.Time{}
-	}
-	since, ok := m.limits.since[name]
-	if !ok {
-		since = m.opts.Clock.Now()
-		m.limits.since[name] = since
-	}
-	return since
+	return m.limits.since[name], m.holdEndLocked(name)
 }
 
 // autoMove moves the agents of every harness held by its plan limit for
@@ -46,9 +32,8 @@ func (m *Manager) autoMove(ctx context.Context) {
 	}
 	var due []string
 	for name := range m.opts.Config.Harnesses {
-		until, held := m.heldUntil(name)
-		since := m.heldSince(name, held)
-		if !held {
+		since, until := m.holdWindow(name)
+		if until.IsZero() {
 			continue
 		}
 		if at := since.Add(am.After.D()); m.opts.Clock.Now().Before(at) {

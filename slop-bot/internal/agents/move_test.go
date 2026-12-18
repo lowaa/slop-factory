@@ -243,16 +243,12 @@ func TestAMoveOfAnAttachedAgentIsRefused(t *testing.T) {
 
 const autoMoveCfg = "harnesses: {claude-code: {}, codex: {}}\nagents: {move_grace: 1m, auto_move: {after: 30m, to: [claude-code, codex]}}\n"
 
-// advanceUntil moves the fake clock on a minute at a time until match has
-// an event, and returns the clock's time then.
-func (f *fixture) advanceUntil(match func(*state.Event) bool) time.Time {
+// A held ticket's event confirms the scheduler has checked automatic
+// moves at the current clock time. Don't run a second scheduler in the test.
+func (f *fixture) awaitHoldPass() {
 	f.t.Helper()
-	for f.count(match) == 0 {
-		f.clock.Advance(time.Minute)
-		runtime.Gosched()
-		require.NoError(f.t, f.ctx().Err())
-	}
-	return f.clock.Now()
+	tk := f.file("waits", func(nt *tickets.NewTicket) { nt.Agent.Harness = "claude-code" })
+	f.await(agents.EventHeld, heldFor(tk.ID))
 }
 
 // A started ticket whose harness stays held past agents.auto_move.after
@@ -263,8 +259,10 @@ func TestAnAgentOnAHarnessHeldTooLongIsMoved(t *testing.T) {
 	f := newFixtureFor(t, autoMoveCfg, bothHarnesses)
 	a := f.reportLimit(99, t0.Add(2*time.Hour))
 
-	at := f.advanceUntil(ofType(a.ID, string(api.EventMoved)))
-	assert.False(t, at.Before(t0.Add(30*time.Minute)), "not before the hold has lasted after: moved at %s", at)
+	f.clock.Advance(29 * time.Minute)
+	f.awaitHoldPass()
+	assert.Zero(t, f.count(ofType(a.ID, string(api.EventMoved))))
+	f.clock.Advance(time.Minute)
 	_, kick := f.awaitMoved(a.ID, a.Ticket, "codex")
 	assert.Contains(t, kick.Text, "## Handover")
 	assert.Equal(t, 1, f.count(func(e *state.Event) bool {
@@ -281,13 +279,11 @@ func TestAnAutoMoveWaitsForTheTurnToEnd(t *testing.T) {
 	f.do(s, fake.Command{Cmd: fake.CmdTurnStart}, fake.Command{Cmd: fake.CmdLimit, Used: 99, ResetsAt: t0.Add(2 * time.Hour).Unix()})
 	f.await(string(api.EventLimit), nil)
 	f.clock.Advance(45 * time.Minute)
-	f.mgr.Kick()
-	f.mgr.Evaluate(f.ctx())
+	f.awaitHoldPass()
 	assert.Zero(t, f.count(ofType(agent.Agent, string(api.EventMoved))), "mid-turn")
 
 	f.ask(agent)
 	f.do(s, fake.Command{Cmd: fake.CmdTurnEnd})
-	f.await(string(api.EventMoved), heldFor(tk.ID))
 	f.awaitMoved(agent.Agent, tk.ID, "codex")
 }
 
@@ -297,7 +293,7 @@ func TestAnAutoMoveNeedsAHarnessThatIsntHeld(t *testing.T) {
 	f := newFixtureFor(t, "harnesses: {claude-code: {}, codex: {}}\nagents: {auto_move: {after: 30m, to: [claude-code]}}\n", bothHarnesses)
 	a := f.reportLimit(99, t0.Add(2*time.Hour))
 	f.clock.Advance(time.Hour)
-	f.mgr.Evaluate(f.ctx())
+	f.awaitHoldPass()
 	assert.Zero(t, f.count(ofType(a.ID, string(api.EventMoved))))
 	assert.Nil(t, f.agentFor(a.Ticket).EndedAt)
 }
@@ -317,7 +313,7 @@ func TestAMoveOfAStartingAgentIsRefused(t *testing.T) {
 	})
 	tk := f.file("t", nil)
 	<-sending
-	_, err := f.moveTo(tk.ID, "codex")
+	_, err := f.mgr.Move(f.ctx(), ident.UserPrincipal(), &agents.MoveRequest{Ticket: tk.ID, Spec: tickets.AgentSpec{Harness: "codex"}})
 	close(release)
 	require.ErrorIs(t, err, agents.ErrNotMovable)
 	assert.ErrorContains(t, err, "is starting")
@@ -340,5 +336,52 @@ func TestAMoveCutShortByARestartIsFinished(t *testing.T) {
 	_, kick := f.awaitMoved(agent.Agent, tk.ID, "codex")
 	assert.Contains(t, kick.Text, "## Handover")
 	assert.Equal(t, "codex", f.agentFor(tk.ID).Harness)
+	assert.NotContains(t, f.wts.cleanups, tk.ID)
+}
+
+// A session left running by a daemon restart must exit before another
+// harness starts writing to the same worktrees.
+type survivingMoveSession struct {
+	harness.Conversation
+	events  chan harness.Event
+	stopped chan struct{}
+}
+
+func (s *survivingMoveSession) Events() <-chan harness.Event { return s.events }
+func (s *survivingMoveSession) Ref() harness.ConversationRef {
+	return harness.ConversationRef{ID: "old"}
+}
+func (s *survivingMoveSession) Undelivered() []*harness.Message { return nil }
+func (s *survivingMoveSession) Stop(context.Context, bool) error {
+	close(s.stopped)
+	s.events <- harness.Event{Kind: harness.Exited}
+	close(s.events)
+	return nil
+}
+
+func TestAMoveStopsASessionThatSurvivedARestart(t *testing.T) {
+	t.Parallel()
+	f := newFixtureFor(t, moveCfg, bothHarnesses)
+	s, tk, agent := f.startedAgent("t", nil)
+	f.turn(s, func() { f.ask(agent) })
+	f.await(agents.EventState, toState(state.StateWaitingUser))
+	old := &survivingMoveSession{events: make(chan harness.Event, 1), stopped: make(chan struct{})}
+	f.restartWith(func() {
+		require.NoError(t, f.state.Agents.SetMovedTo(f.ctx(), agent.Agent, "codex"))
+		_, err := f.tickets.Update(f.ctx(), ident.UserPrincipal(), tk.ID, &tickets.TicketChange{Agent: &tickets.AgentSpec{Harness: "codex"}})
+		require.NoError(t, err)
+		f.hooks.set(func(h *harnessHooks) {
+			h.adopt = func(context.Context, ident.AgentID, string) (harness.Conversation, error) { return old, nil }
+			h.start = func(context.Context, *harness.Workspace, *harness.ConversationRef) error {
+				select {
+				case <-old.stopped:
+				default:
+					t.Error("successor started while old session still running")
+				}
+				return nil
+			}
+		})
+	})
+	f.awaitMoved(agent.Agent, tk.ID, "codex")
 	assert.NotContains(t, f.wts.cleanups, tk.ID)
 }

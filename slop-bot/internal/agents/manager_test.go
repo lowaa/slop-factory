@@ -92,6 +92,7 @@ type harnessHooks struct {
 	forceFails func() error
 	// attachPlan, when set, fails every AttachPlan with what it returns.
 	attachPlan func() error
+	adopt      func(context.Context, ident.AgentID, string) (harness.Conversation, error)
 }
 
 func (h *harnessHooks) attachPlanFailing() func() error {
@@ -171,6 +172,16 @@ func (h *harnessHooks) get() (start func(context.Context, *harness.Workspace, *h
 type envHarness struct {
 	*fake.Harness
 	hooks *harnessHooks
+}
+
+func (e *envHarness) Features() *harness.Features {
+	f := e.Harness.Features()
+	if e.hooks != nil {
+		e.hooks.mu.Lock()
+		defer e.hooks.mu.Unlock()
+		f.Adopt = e.hooks.adopt
+	}
+	return f
 }
 
 func (e *envHarness) Capabilities() harness.Capabilities {

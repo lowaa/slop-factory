@@ -55,7 +55,7 @@ type limits struct {
 	toldHeld map[string]time.Time
 	// heldTickets is the hold each held ticket's event was recorded for.
 	heldTickets map[ident.TicketID]time.Time
-	// since is when each held harness was first seen held (heldSince).
+	// since is the start of each uninterrupted hold in this daemon.
 	since map[string]time.Time
 }
 
@@ -75,6 +75,9 @@ func (m *Manager) loadLimits(ctx context.Context) error {
 	defer m.limits.mu.Unlock()
 	for _, l := range saved {
 		m.limits.latest[limitKey{l.Harness, l.Window}] = l
+		if !m.holdsUntil(&l).IsZero() {
+			m.limits.since[l.Harness] = m.opts.Clock.Now()
+		}
 	}
 	return nil
 }
@@ -84,7 +87,15 @@ func (m *Manager) loadLimits(ctx context.Context) error {
 func (m *Manager) reportLimit(ctx context.Context, name string, l *harness.Limit) {
 	hl := state.HarnessLimit{Harness: name, Window: l.Window, UsedPercent: l.UsedPercent, ResetsAt: l.ResetsAt, ReportedAt: m.opts.Clock.Now()}
 	m.limits.mu.Lock()
+	// Track the transition here. Scheduler passes can coalesce a release
+	// and a fresh hold, or run well after the first report.
+	wasHeld := !m.holdEndLocked(name).IsZero()
 	m.limits.latest[limitKey{hl.Harness, hl.Window}] = hl
+	if m.holdEndLocked(name).IsZero() {
+		delete(m.limits.since, name)
+	} else if !wasHeld {
+		m.limits.since[name] = hl.ReportedAt
+	}
 	m.limits.mu.Unlock()
 	if err := m.opts.State.Settings.SetHarnessLimit(ctx, &hl); err != nil {
 		m.opts.Logger.Warn("agents: recording a harness limit", "harness", name, "err", err)
@@ -125,6 +136,11 @@ func (m *Manager) holdsUntil(l *state.HarnessLimit) time.Time {
 func (m *Manager) heldUntil(name string) (time.Time, bool) {
 	m.limits.mu.Lock()
 	defer m.limits.mu.Unlock()
+	until := m.holdEndLocked(name)
+	return until, !until.IsZero()
+}
+
+func (m *Manager) holdEndLocked(name string) time.Time {
 	var until time.Time
 	for k, l := range m.limits.latest {
 		if k.harness != name {
@@ -134,7 +150,7 @@ func (m *Manager) heldUntil(name string) (time.Time, bool) {
 			until = u
 		}
 	}
-	return until, !until.IsZero()
+	return until
 }
 
 // Limits is every harness's latest report of each window, by harness and

@@ -189,12 +189,33 @@ func (m *Manager) movable(ctx context.Context, a *state.Agent) (*agent, error) {
 // endMoved ends rec, which a move marked but the daemon stopped before it
 // ended: its ticket already names the harness it moves to, so it is ended
 // as the move would have, its worktrees kept for its successor. Its
-// conversation went with the daemon, so there is no turn to wait for.
+// session may still be working. Take it back and let the ordinary stop
+// path wait for its exit before releasing the worktrees.
 func (m *Manager) endMoved(ctx context.Context, rec *state.Agent) {
 	m.opts.Logger.Info("agents: finishing a move cut short by a restart", "agent", rec.ID, "to", rec.MovedTo)
-	m.endRestored(ctx, rec, func(at agentfsm.When) agentfsm.Event {
-		return agentfsm.End{When: at, Reason: "moved to " + rec.MovedTo, Keep: true}
-	})
+	s, joined, err := m.recovery.adoptSession(ctx, rec)
+	if err != nil {
+		// Without knowing the old writer is gone it isn't safe to start another.
+		m.tellUser(ctx, rec.ID, fmt.Sprintf("ticket %s: move paused until restart, could not take back the old session: %v", rec.Ticket, err))
+		return
+	}
+	if !joined {
+		m.endRestored(ctx, rec, func(at agentfsm.When) agentfsm.Event {
+			return agentfsm.End{When: at, Reason: "moved to " + rec.MovedTo, Keep: true}
+		})
+		return
+	}
+	a, err := m.restore(rec, s, nil)
+	if err != nil {
+		m.opts.Logger.Error("agents: restoring a moved agent", "agent", rec.ID, "err", err)
+		_ = stopLate(s.conv, m.opts.Clock)
+		return
+	}
+	// Queue the end before the pump can treat an exit as a crash.
+	m.stopForMove(ctx, a, rec.MovedTo)
+	if err := m.takeOn(ctx, a, a.session()); err != nil {
+		m.opts.Logger.Error("agents: taking back a moved agent", "agent", rec.ID, "err", err)
+	}
 }
 
 // notMovableIfEnded is SetMovedTo's error, as a move reports it: an agent
