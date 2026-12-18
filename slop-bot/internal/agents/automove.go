@@ -101,6 +101,7 @@ func (m *Manager) autoMoveOne(ctx context.Context, a *state.Agent, am *config.Au
 // there: its model and effort resolved afresh, since a's are its
 // harness's.
 func (m *Manager) fallbackFor(a *state.Agent, am *config.AutoMove) (string, bool) {
+	background := m.background.has(a.Ticket)
 	for _, n := range am.To {
 		if n == a.Harness {
 			continue
@@ -110,6 +111,12 @@ func (m *Manager) fallbackFor(a *state.Agent, am *config.AutoMove) (string, bool
 		}
 		if _, held := m.heldUntil(n); held {
 			continue
+		}
+		if background {
+			if until, capped := m.cappedUntil(n); capped {
+				m.wakeAt(until)
+				continue
+			}
 		}
 		if agentspec.Validate(agentspec.Resolve(tickets.AgentSpec{Harness: n}, m.cfg()), m.cfg()) == nil {
 			return n, true

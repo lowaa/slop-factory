@@ -569,3 +569,24 @@ func TestAutoMoveAfterRestartWaitsForTheFullDelay(t *testing.T) {
 	f.clock.Advance(time.Minute)
 	f.awaitMoved(a.Agent, tk.ID, "codex")
 }
+
+func TestBackgroundMoveSkipsACappedFallback(t *testing.T) {
+	t.Parallel()
+	const cfg = "harnesses: {claude-code: {}, codex: {}, pi: {}}\nagents: {auto_move: {after: 30m, to: [codex, pi]}}\n"
+	f := newFixtureFor(t, cfg, []string{"claude-code", "codex", "pi"})
+	reporter, _, p := f.startedAgent("foreground", func(nt *tickets.NewTicket) { nt.Agent.Harness = "codex" })
+	f.turn(reporter, func() {
+		f.do(reporter, fake.Command{Cmd: fake.CmdLimit, Window: "week", Weekly: true, Used: 81, ResetsAt: t0.Add(time.Hour).Unix()})
+		f.ask(p)
+	})
+	f.await(agents.EventState, toState(state.StateWaitingUser))
+
+	s, tk, a := f.startedAgent("audit", background)
+	f.failAtLimit(s, a, t0.Add(2*time.Hour))
+	_, err := f.moveTo(tk.ID, "codex")
+	require.ErrorIs(t, err, agents.ErrHarnessHeld)
+	f.clock.Advance(30 * time.Minute)
+	f.awaitMoved(a.Agent, tk.ID, "pi")
+	assert.Equal(t, "pi", f.ticket(tk.ID).Agent.Harness)
+	assert.True(t, f.ticket(tk.ID).Background)
+}

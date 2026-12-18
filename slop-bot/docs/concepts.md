@@ -668,6 +668,11 @@ wins. A running turn can finish first. Attached and finishing agents
 stay put. The user receives a message for each automatic move. If the
 hold clears first, normal plan-limit recovery applies.
 
+A move preserves [background priority](#background-work). A weekly
+background cap alone does not trigger a move. For background tickets,
+manual moves refuse a target at its weekly cap and automatic moves skip
+it. The successor still waits for spare capacity behind normal work.
+
 A daemon restart restores holds and starts the automatic delay again.
 A move already recorded on the ticket continues on restart. If the
 old session survived, slop-bot takes it back and stops it before the

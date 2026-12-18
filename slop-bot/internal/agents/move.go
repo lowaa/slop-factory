@@ -96,7 +96,7 @@ func (m *Manager) move(ctx context.Context, req *MoveRequest, automatic ident.Ag
 func (m *Manager) commitMove(ctx context.Context, req *MoveRequest, r *agent, a *state.Agent, t *tickets.Ticket) (*Moved, error) {
 	m.spawning.RLock()
 	defer m.spawning.RUnlock()
-	spec, err := m.moveTarget(a, req.Spec)
+	spec, err := m.moveTarget(a, req.Spec, t.Background)
 	if err != nil {
 		return nil, err
 	}
@@ -125,7 +125,7 @@ func (m *Manager) commitMove(ctx context.Context, req *MoveRequest, r *agent, a 
 // moveTarget is the spec a's ticket moves to, resolved, or why it can't:
 // a harness this machine doesn't run, a spec it refuses, one at its plan
 // limit, or what a already runs.
-func (m *Manager) moveTarget(a *state.Agent, asked tickets.AgentSpec) (tickets.AgentSpec, error) {
+func (m *Manager) moveTarget(a *state.Agent, asked tickets.AgentSpec, background bool) (tickets.AgentSpec, error) {
 	if asked.Harness == "" {
 		return asked, fmt.Errorf("%w: a move names the harness to move to", agentspec.ErrInvalid)
 	}
@@ -141,6 +141,11 @@ func (m *Manager) moveTarget(a *state.Agent, asked tickets.AgentSpec) (tickets.A
 	}
 	if until, held := m.heldUntil(spec.Harness); held {
 		return spec, fmt.Errorf("%w: %w", ErrHarnessHeld, &errHeld{harness: spec.Harness, until: until})
+	}
+	if background {
+		if until, capped := m.cappedUntil(spec.Harness); capped {
+			return spec, fmt.Errorf("%w: background work on %s waits until %s", ErrHarnessHeld, spec.Harness, until)
+		}
 	}
 	return spec, nil
 }
