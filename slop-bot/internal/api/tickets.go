@@ -68,11 +68,34 @@ type Ticket struct {
 	Reviews []Review `json:"reviews,omitempty"`
 	// Blockers are both directions, on GET of one ticket only.
 	Blockers *Blockers `json:"blockers,omitempty"`
+	// Harnesses are the agents the ticket has had, oldest first, on GET of
+	// one ticket only: where it ran, and where a move took it.
+	Harnesses []HarnessRun `json:"harnesses,omitempty"`
 	// SpecError is set when the agent spec doesn't validate on this
 	// machine: the ticket won't be scheduled until it's fixed.
 	SpecError string    `json:"spec_error,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// HarnessRun is one agent a ticket had.
+type HarnessRun struct {
+	Agent string    `json:"agent"`
+	Spec  AgentSpec `json:"spec"`
+	// State is the agent's; Ended is set once it has ended.
+	State   string     `json:"state"`
+	Started time.Time  `json:"started"`
+	Ended   *time.Time `json:"ended,omitempty"`
+	// MovedTo is the harness a move took the ticket to from this agent.
+	MovedTo string `json:"moved_to,omitempty"`
+}
+
+// MovedTicket is a move under way: the agent stopping, the harness it ran
+// on, and the spec the ticket's next agent starts with.
+type MovedTicket struct {
+	Agent string    `json:"agent"`
+	From  string    `json:"from"`
+	To    AgentSpec `json:"to"`
 }
 
 // Review is a ticket's review (pull request, merge request) in one repo,

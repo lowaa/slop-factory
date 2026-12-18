@@ -4,12 +4,15 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
 )
 
 func (h *harness) ok(t *testing.T, args ...string) string {
@@ -128,4 +131,48 @@ func TestTicketErrorsCarryTheReason(t *testing.T) {
 	b := h.ticket(t, "ticket", "create", "--title", "b", "--blocked-on", a.ID)
 	assert.Equal(t, 1, h.run(t, "ticket", "block", a.ID, "--on", b.ID))
 	assert.Contains(t, h.err.String(), "cycle")
+}
+
+// A move through the CLI and the daemon: the agent stops, the next starts
+// on the other harness with a handover, and `ticket show` lists both.
+func TestMovingATicketThroughTheCLI(t *testing.T) {
+	t.Parallel()
+	e := newE2EWithConfig(t, "user: ada\nharnesses: {claude-code: {}, codex: {}}\n")
+	s, tk := e.started()
+	e.agent(s, "ask", "CSV or XLSX?")
+	e.do(s, fake.CmdTurnEnd)
+	e.await("agent.state", toState("waiting_user"))
+
+	assert.Equal(t, exitUsage, e.h.run(t, "ticket", "move", tk.ID), "the harness is required")
+	assert.Contains(t, e.h.ok(t, "ticket", "move", tk.ID, "--harness", "codex"),
+		"moving ticket "+tk.ID+" from claude-code to codex")
+	next, err := e.ctl.Next(e.ctx())
+	require.NoError(t, err)
+	kick, err := next.Expect(e.ctx(), fake.RepUser)
+	require.NoError(t, err)
+	assert.Contains(t, kick.Text, "## Handover")
+	assert.Contains(t, kick.Text, "CSV or XLSX?")
+
+	shown := e.h.ok(t, "ticket", "show", tk.ID)
+	assert.Contains(t, shown, "- agent: harness=codex")
+	assert.Contains(t, shown, "- harnesses:\n")
+	assert.Regexp(t, `  - .*: claude-code, \S+ done, moved to codex\n  - .*: codex, \S+ \w+\n`, shown)
+
+	assert.NotEqual(t, 0, e.h.run(t, "ticket", "move", tk.ID, "--harness", "codex"))
+	assert.Contains(t, e.h.err.String(), "already runs codex")
+	r := e.agentRun(next, "ticket", "move", tk.ID, "--harness", "claude-code")
+	assert.NotEqual(t, 0, r.Code, "an agent can't move a ticket")
+}
+
+func TestATicketShowsItsHarnesses(t *testing.T) {
+	t.Parallel()
+	var b strings.Builder
+	start := time.Date(2026, 12, 18, 9, 30, 0, 0, time.UTC)
+	require.NoError(t, writeTicket(&b, &api.Ticket{ID: "7", Title: "t", Harnesses: []api.HarnessRun{
+		{Agent: "t7-a", Spec: api.AgentSpec{Harness: "claude-code", Model: "claude-opus-5-5"}, State: "done", Started: start, MovedTo: "codex"},
+		{Agent: "t7-b", Spec: api.AgentSpec{Harness: "codex", Effort: "high"}, State: "working", Started: start.Add(time.Hour)},
+	}}))
+	assert.Contains(t, b.String(), "- harnesses:\n"+
+		"  - 2026-12-18 09:30: claude-code claude-opus-5-5, t7-a done, moved to codex\n"+
+		"  - 2026-12-18 10:30: codex (high), t7-b working\n")
 }

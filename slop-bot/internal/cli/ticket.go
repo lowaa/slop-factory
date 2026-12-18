@@ -32,7 +32,7 @@ func (a *app) ticketCmd() *cobra.Command {
 	c.AddCommand(
 		a.ticketCreateCmd(), a.ticketListCmd(), a.ticketShowCmd(), a.ticketSetCmd(),
 		a.ticketAssignCmd(), a.ticketCommentCmd(), a.ticketBlockCmd(true), a.ticketBlockCmd(false),
-		a.ticketCancelCmd(), a.ticketRefreshReviewsCmd(),
+		a.ticketCancelCmd(), a.ticketRefreshReviewsCmd(), a.ticketMoveCmd(),
 	)
 	return agentCmd(c)
 }
@@ -41,6 +41,10 @@ type specFlags struct{ harness, model, effort string }
 
 func (s *specFlags) add(c *cobra.Command) {
 	c.Flags().StringVar(&s.harness, "harness", "", "harness to run it (claude-code, codex, pi, agy); blank: default_harness")
+	s.addModelEffort(c)
+}
+
+func (s *specFlags) addModelEffort(c *cobra.Command) {
 	c.Flags().StringVar(&s.model, "model", "", "model; blank: harnesses.<name>.model from the config, else the harness's own default")
 	c.Flags().StringVar(&s.effort, "effort", "", "effort or thinking level; blank: the harness's own default")
 }
@@ -336,6 +340,62 @@ func (a *app) ticketRefreshReviewsCmd() *cobra.Command {
 	}
 }
 
+// ticketMoveCmd is the user's: an agent moving its own ticket would leave
+// it for a harness the user didn't choose.
+func (a *app) ticketMoveCmd() *cobra.Command {
+	var s specFlags
+	c := &cobra.Command{
+		Use:   "move <id> --harness <name>",
+		Short: "Move a started ticket to another harness: its agent stops and a new one carries on from its worktrees",
+		Long: "Move a started ticket to another harness. Its agent stops (a turn under way gets agents.move_grace to " +
+			"end), its worktrees and branch are kept, and a new agent starts on the harness given, briefed with a " +
+			"handover. A blank --model or --effort is the new harness's default.",
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			m, err := call(a, cmd, api.MoveTicketRoute, new(s.spec()), control.Params(args[0]))
+			if err != nil {
+				return err
+			}
+			return a.emit(cmd, m, func(w io.Writer) error {
+				_, err := fmt.Fprintf(w, "moving ticket %s from %s to %s: agent %s is stopping, and a new agent starts on %s with a handover\n",
+					args[0], m.From, specText(m.To), m.Agent, m.To.Harness)
+				return err
+			})
+		},
+	}
+	c.Flags().StringVar(&s.harness, "harness", "", "harness to move it to (required)")
+	_ = c.MarkFlagRequired("harness")
+	s.addModelEffort(c)
+	return c
+}
+
+// specText is a spec as one phrase: the harness, then its model and effort
+// when set.
+func specText(s api.AgentSpec) string {
+	out := s.Harness
+	if s.Model != "" {
+		out += " " + s.Model
+	}
+	if s.Effort != "" {
+		out += " (" + s.Effort + ")"
+	}
+	return out
+}
+
+func writeHarnesses(b *strings.Builder, runs []api.HarnessRun) {
+	if len(runs) == 0 {
+		return
+	}
+	b.WriteString("- harnesses:\n")
+	for _, r := range runs {
+		fmt.Fprintf(b, "  - %s: %s, %s %s", r.Started.Format("2006-01-02 15:04"), specText(r.Spec), r.Agent, r.State)
+		if r.MovedTo != "" {
+			fmt.Fprintf(b, ", moved to %s", r.MovedTo)
+		}
+		b.WriteString("\n")
+	}
+}
+
 func writeReviews(b *strings.Builder, rs []api.Review) {
 	for _, r := range rs {
 		fmt.Fprintf(b, "- review (%s): %s, %s\n", r.Repo, r.URL, r.State)
@@ -400,6 +460,7 @@ func writeTicket(w io.Writer, t *api.Ticket) error {
 		fmt.Fprintf(&b, "- repos: %s\n", strings.Join(t.Repos, ", "))
 	}
 	writeReviews(&b, t.Reviews)
+	writeHarnesses(&b, t.Harnesses)
 	if t.SpecError != "" {
 		fmt.Fprintf(&b, "- **won't be scheduled:** %s\n", t.SpecError)
 	}

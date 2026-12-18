@@ -301,7 +301,7 @@ func (d *Daemon) routes() {
 		Live: liveAgents{d.state.Agents}, Autonomy: auto, Teller: d.agents,
 	})
 	views := &views{svc: svc, reviews: d.state.Reviews}
-	(&ticketRoutes{svc: svc, views: views, reviews: d.reviews}).register(d.server)
+	(&ticketRoutes{svc: svc, views: views, reviews: d.reviews, mover: d.agents, history: d.state.Agents}).register(d.server)
 	(&agentRoutes{
 		agents: d.agents, inbox: d.state.Messages, asks: d.state.Messages, tickets: svc, views: views,
 		events: d.state.Events, autonomy: auto, guard: d.guard,

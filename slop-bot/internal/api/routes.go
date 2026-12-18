@@ -101,4 +101,7 @@ var (
 	// RefreshReviewsRoute looks the ticket's reviews up on its repos'
 	// forges now, rather than at its agent's next verb.
 	RefreshReviewsRoute = Route[None, []Review]{Method: http.MethodPost, Pattern: "/v1/tickets/{id}/reviews/refresh", Who: UserOnly, Timeout: asksAForge}
+	// MoveTicketRoute moves a started ticket's agent to another harness:
+	// it answers once the agent's stop is asked for.
+	MoveTicketRoute = Route[AgentSpec, MovedTicket]{Method: http.MethodPost, Pattern: "/v1/tickets/{id}/move", Who: UserOnly}
 )

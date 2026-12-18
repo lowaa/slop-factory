@@ -24,7 +24,7 @@ var (
 	ErrNotMovable = errors.New("agents: the agent can't be moved now")
 	// ErrSameSpec is a move to the harness, model and effort the agent
 	// already runs.
-	ErrSameSpec = errors.New("agents: the agent already runs that")
+	ErrSameSpec = errors.New("agents: nothing to move")
 )
 
 // moveNotice is what an agent moved mid-turn reads, if its harness takes a
@@ -151,7 +151,7 @@ func (m *Manager) moveTarget(a *state.Agent, asked tickets.AgentSpec) (tickets.A
 		return spec, fmt.Errorf("%w: harness %q has no implementation in this build", agentspec.ErrInvalid, spec.Harness)
 	}
 	if spec.Harness == a.Harness && spec.Model == a.Model && spec.Effort == a.Effort {
-		return spec, fmt.Errorf("%w: agent %s runs %s already", ErrSameSpec, a.ID, describeSpec(spec))
+		return spec, fmt.Errorf("%w: agent %s already runs %s", ErrSameSpec, a.ID, describeSpec(spec))
 	}
 	if until, held := m.heldUntil(spec.Harness); held {
 		return spec, fmt.Errorf("%w: %w", ErrHarnessHeld, &errHeld{harness: spec.Harness, until: until})

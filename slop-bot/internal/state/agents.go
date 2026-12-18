@@ -460,7 +460,7 @@ func (a *Agents) Moved(ctx context.Context, tickets []ident.TicketID) (map[ident
 		Where("a.ticket_id IN (?)", bun.List(tickets)).
 		Where("a.moved_to <> ''").Where("a.ended_at IS NOT NULL").
 		// Newest for its ticket: no agent was created after it.
-		Where("NOT EXISTS (SELECT 1 FROM agents b WHERE b.ticket_id = a.ticket_id AND " +
+		Where("NOT EXISTS (SELECT 1 FROM agents b WHERE b.ticket_id = a.ticket_id AND "+
 			"(b.created_at > a.created_at OR (b.created_at = a.created_at AND b.rowid > a.rowid)))").
 		Scan(ctx, &rows)
 	if err != nil {

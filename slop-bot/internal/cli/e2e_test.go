@@ -112,10 +112,14 @@ func newE2EFrom(t *testing.T, h *harness, cfg string, clk clock.Clock) *e2e {
 	require.NoError(t, err)
 	transcripts := filepath.Join(h.home, "fake-transcripts")
 	require.NoError(t, os.MkdirAll(transcripts, 0o700))
-	h.builders["claude-code"] = fixed(&e2eHarness{
-		Harness: &fake.Harness{Binary: self, Control: ctl.Socket(), TranscriptDir: transcripts, Logger: slog.New(slog.DiscardHandler), Clock: clock.Real{}},
-		h:       h,
-	})
+	// The fake runs as codex too, for a config that has both: a move
+	// between harnesses is the fake on both sides.
+	for _, name := range []string{"claude-code", "codex"} {
+		h.builders[name] = fixed(&e2eHarness{
+			Harness: &fake.Harness{Binary: self, Control: ctl.Socket(), TranscriptDir: transcripts, Logger: slog.New(slog.DiscardHandler), Clock: clock.Real{}},
+			h:       h,
+		})
+	}
 	stop := startDaemon(t, h)
 	// Closing the controller first makes the fakes exit, so the daemon's
 	// drain doesn't wait on turns the test left open.
