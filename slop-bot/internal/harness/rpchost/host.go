@@ -235,8 +235,13 @@ func (p *Process) openFIFO(name string) (*os.File, error) {
 	if !fifoPolled {
 		// Go's poller would wait out a full FIFO; without it the open's
 		// O_NONBLOCK would make that a write failing with EAGAIN, which
-		// ends the conversation. Fd puts the file back in blocking mode.
-		_ = f.Fd()
+		// ends the conversation. Fd alone doesn't undo a flag the caller
+		// set, so it is cleared by hand: a full FIFO then blocks the
+		// writing thread, as the Wire's writer expects.
+		if err := syscall.SetNonblock(int(f.Fd()), false); err != nil {
+			_ = f.Close()
+			return nil, fmt.Errorf("rpchost: making %s's %s blocking: %w", p.name, name, err)
+		}
 	}
 	return f, nil
 }
