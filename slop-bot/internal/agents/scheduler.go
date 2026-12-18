@@ -374,11 +374,14 @@ func (m *Manager) evaluate(ctx context.Context) {
 		}
 		m.serve(id)
 	}
-	turns := m.backgroundTurns()
+	turns, spare := m.backgroundCapacity()
 	pending, normalWaits := m.offerNormal(ctx, len(turns) > 0)
 	m.requestYields(turns, normalWaits)
 	m.parkBackground()
-	if normalWaits > 0 {
+	// A pass may have listed tickets for the urgent pool while normal
+	// slots were full. A slot freed during that read belongs to a fresh
+	// pass, which will see normal tickets filed in the meantime.
+	if !spare || normalWaits > 0 || len(m.kick) > 0 {
 		return
 	}
 	for _, id := range background {

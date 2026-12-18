@@ -1,6 +1,7 @@
 package agents_test
 
 import (
+	"sync"
 	"testing"
 	"time"
 
@@ -22,10 +23,33 @@ func TestBackgroundYieldsToNewAndQueuedWork(t *testing.T) {
 	first, _, p := f.startedAgent("in the slot", nil)
 	f.do(first, fake.Command{Cmd: fake.CmdTurnStart})
 	f.await(agents.EventSpawned, heldFor(p.Ticket))
+	// A pass looking for urgent work sees the background ticket while
+	// the normal slot is occupied. A feature arrives before the slot frees.
+	listed, release := make(chan struct{}), make(chan struct{})
+	resume := sync.OnceFunc(func() { close(release) })
+	defer resume()
+	pause := sync.OnceFunc(func() { close(listed); <-release })
+	f.racing.mu.Lock()
+	f.racing.listed = func(ts []*tickets.Ticket) {
+		for _, tk := range ts {
+			if tk.Background {
+				pause()
+			}
+		}
+	}
+	f.racing.mu.Unlock()
 	f.file("older background", background)
+	select {
+	case <-listed:
+	case <-f.ctx().Done():
+		t.Fatal("scheduler never listed background work")
+	}
 	normal := f.file("feature", nil)
 	f.ask(p)
 	f.do(first, fake.Command{Cmd: fake.CmdTurnEnd})
+	f.await(agents.EventState, toState(state.StateWaitingUser))
+	require.True(t, f.mgr.Handled(f.ctx(), p.Agent))
+	resume()
 	assert.Equal(t, normal.ID, f.await(agents.EventSpawned, nil).Ticket)
 }
 

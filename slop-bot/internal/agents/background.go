@@ -124,15 +124,16 @@ func (m *Manager) syncPriority(t *tickets.Ticket) {
 // A running turn can take much longer than a slot hand-off. Ask only
 // enough turns to yield for the normal work waiting, plus every capped
 // turn. The machine never interrupts a tool call or a person's session.
-func (m *Manager) backgroundTurns() (turns []*agent) {
+func (m *Manager) backgroundCapacity() (turns []*agent, spare bool) {
 	m.slots.do(func(p *pool) {
+		spare = p.slotFree(state.PoolNormal, "", "")
 		for _, a := range p.live {
 			if st := a.status.Load(); st.Turning && !st.Held && m.background.has(a.ticket) {
 				turns = append(turns, a)
 			}
 		}
 	})
-	return turns
+	return turns, spare
 }
 
 func (m *Manager) requestYields(turns []*agent, waiting int) {
