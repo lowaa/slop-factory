@@ -102,6 +102,9 @@ type Agent struct {
 	State        AgentState
 	StateSince   time.Time
 	ProgressNote string
+	// MovedTo is the harness a move took its ticket to; "" if it wasn't
+	// moved.
+	MovedTo string
 	// Run is what the agent's machine keeps of its run beside its state.
 	Run
 	Worktrees []Worktree
@@ -228,6 +231,7 @@ type agentRow struct {
 	TokenHash       string `bun:"token_hash"`
 	CreatedAt       int64  `bun:"created_at"`
 	EndedAt         *int64 `bun:"ended_at"`
+	MovedTo         string `bun:"moved_to"`
 	// Run is joined by the reads that load whole agents (one, readMany).
 	Run *runRow `bun:"rel:has-one,join:id=agent_id"`
 }
@@ -273,6 +277,7 @@ func (r *agentRow) agent() *Agent {
 		ProgressNote:    r.ProgressNote,
 		CreatedAt:       ms.Decode(r.CreatedAt),
 		EndedAt:         ms.DecodePtr(r.EndedAt),
+		MovedTo:         r.MovedTo,
 	}
 	if r.Run != nil {
 		a.Run = r.Run.run()
@@ -430,6 +435,49 @@ func (a *Agents) LatestForTicket(ctx context.Context, ticket ident.TicketID) (*A
 	return a.readOne(ctx, func(q *bun.SelectQuery) *bun.SelectQuery {
 		// rowid breaks a tie between agents created in the same millisecond.
 		return q.Where("ticket_id = ?", string(ticket)).OrderExpr("agent_row.created_at DESC, agent_row.rowid DESC")
+	})
+}
+
+// ForTicket returns every agent the ticket has had, oldest first: its
+// harness history.
+func (a *Agents) ForTicket(ctx context.Context, ticket ident.TicketID) ([]*Agent, error) {
+	return a.readMany(ctx, "listing a ticket's agents", func(q *bun.SelectQuery) *bun.SelectQuery {
+		// rowid breaks a tie between agents created in the same millisecond.
+		return q.Where("ticket_id = ?", string(ticket)).OrderExpr("agent_row.created_at, agent_row.rowid")
+	})
+}
+
+// Moved is which of tickets were moved to another harness and have no
+// agent since: their newest agent ended with MovedTo set. Each wants an
+// agent on its new harness whatever its status, in one query for all.
+func (a *Agents) Moved(ctx context.Context, tickets []ident.TicketID) (map[ident.TicketID]bool, error) {
+	out := map[ident.TicketID]bool{}
+	if len(tickets) == 0 {
+		return out, nil
+	}
+	var rows []string
+	err := a.db.Reader().NewSelect().TableExpr("agents AS a").Column("a.ticket_id").
+		Where("a.ticket_id IN (?)", bun.List(tickets)).
+		Where("a.moved_to <> ''").Where("a.ended_at IS NOT NULL").
+		// Newest for its ticket: no agent was created after it.
+		Where("NOT EXISTS (SELECT 1 FROM agents b WHERE b.ticket_id = a.ticket_id AND " +
+			"(b.created_at > a.created_at OR (b.created_at = a.created_at AND b.rowid > a.rowid)))").
+		Scan(ctx, &rows)
+	if err != nil {
+		return nil, fmt.Errorf("state: checking %d tickets for moves: %w", len(tickets), err)
+	}
+	for _, t := range rows {
+		out[ident.TicketID(t)] = true
+	}
+	return out, nil
+}
+
+// SetMovedTo marks a live agent as being moved to harness, before its end
+// is asked for: whatever ends it then, the ticket's next agent starts with
+// a handover. "" clears a move that didn't go ahead.
+func (a *Agents) SetMovedTo(ctx context.Context, id ident.AgentID, harness string) error {
+	return a.updateLive(ctx, id, func(q *bun.UpdateQuery) *bun.UpdateQuery {
+		return q.Set("moved_to = ?", harness)
 	})
 }
 
