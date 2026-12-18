@@ -80,7 +80,8 @@ func (c *Conversation) read() {
 			c.lines <- stdoutLine{b: line, end: pos}
 		}
 		if err != nil {
-			if !errors.Is(err, io.EOF) {
+			// A session let go of ends its reading by closing stdout.
+			if !errors.Is(err, io.EOF) && !c.letGo() {
 				c.opts.Logger.Warn("rpcdriver: reading the harness", "harness", c.opts.Harness, "err", err)
 			}
 			break

@@ -264,3 +264,24 @@ func TestUpgradeBuildDoesntWaitForAHostedAgent(t *testing.T) {
 	assert.NotContains(t, e.h.err.String(), "would interrupt agent "+agent)
 	u.assertUpgraded(t)
 }
+
+// A session gone by the restart (killed meanwhile) took its pending
+// request with it: the ask closes, and the agent, resumed by id in a new
+// session, is told its turn may have been cut short.
+func TestAPermissionAskWhoseSessionWentAtARestartCloses(t *testing.T) {
+	t.Parallel()
+	e := newHostedE2E(t)
+	s, agent, id := e.asking("touch x")
+	e.stop()
+	require.NoError(t, e.tmux.Kill(e.ctx(), rpchost.Session(ident.AgentID(agent))))
+	e.e2e.restart()
+
+	again, err := e.ctl.Next(e.ctx())
+	require.NoError(t, err, "resumed in a new session")
+	assert.Equal(t, s.ID, again.ID)
+	note, err := again.Expect(e.ctx(), fake.RepUser)
+	require.NoError(t, err)
+	assert.Contains(t, note.Text, "may have been cut short")
+	assert.NotContains(t, e.h.ok(t, "asks"), "asks permission")
+	assert.Equal(t, exitFailed, e.h.run(t, "allow", id), "the ask is closed")
+}
