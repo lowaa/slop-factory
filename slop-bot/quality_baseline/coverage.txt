@@ -13,7 +13,7 @@
 ./internal/cli 89.3
 ./internal/config 98.9
 ./internal/control 89.7
-./internal/daemon 91.0
+./internal/daemon 91.1
 ./internal/doctor 95.5
 ./internal/doctor/doctortest 100.0
 ./internal/execx 94.9

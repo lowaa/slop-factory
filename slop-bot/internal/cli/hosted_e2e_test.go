@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/go-server-kit/clock"
+	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/rpchost"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/rpchost/rpchosttest"
@@ -61,6 +62,48 @@ func (e *hostedE2E) sessions() []string {
 	names, err := e.tmux.List(e.ctx())
 	require.NoError(e.t, err)
 	return names
+}
+
+func TestProgrammaticAgentStartsThroughRPCHostOnAnEmptyTmuxServer(t *testing.T) {
+	h := newHarness(t)
+	host := h.privateTmux(t)
+	t.Setenv("HOME", h.home)
+	t.Setenv("SSH_AUTH_SOCK", filepath.Join(h.runtime, "ssh-agent"))
+	t.Setenv("HTTPS_PROXY", "http://proxy.invalid")
+	e := newE2EFrom(t, h, "", nil)
+	// Set TMPDIR after the controller has chosen its process-wide socket root.
+	t.Setenv("TMPDIR", h.runtime)
+
+	h.ticket(t, "ticket", "create", "--title", "Add export", "--assign")
+	spawned := e.awaitExcept(api.EventSpawned, nil, func(ev *api.Event) bool {
+		return ev.Type == api.EventSpawnFailed
+	})
+	names, err := host.List(e.ctx())
+	require.NoError(t, err)
+	require.Contains(t, names, rpchost.Session(ident.AgentID(spawned.Agent)), "no direct-child fallback")
+
+	// A HOME inherited from the server would mask a missing wrapper environment.
+	cmd := exec.CommandContext(e.ctx(), "tmux", "-L", h.tmuxSocket, "show-environment", "-g")
+	cmd.Env = []string{}
+	global, err := cmd.Output()
+	require.NoError(t, err)
+	// tmux adds PWD itself, even when started with an empty environment.
+	for line := range strings.Lines(string(global)) {
+		name, _, _ := strings.Cut(line, "=")
+		assert.NotEqual(t, "HOME", name)
+	}
+
+	s, err := e.ctl.Next(e.ctx())
+	require.NoError(t, err)
+	_, err = s.Expect(e.ctx(), fake.RepUser)
+	require.NoError(t, err)
+	// These reach the harness separately, through its launch spec.
+	r, err := s.Do(e.ctx(), fake.Command{Cmd: fake.CmdRun, Argv: []string{
+		"sh", "-c", `printf '%s\n' "$SSH_AUTH_SOCK" "$HTTPS_PROXY" "$TMPDIR"`,
+	}})
+	require.NoError(t, err)
+	require.Zero(t, r.Code, r.Stderr)
+	assert.Equal(t, filepath.Join(h.runtime, "ssh-agent")+"\nhttp://proxy.invalid\n"+h.runtime+"\n", r.Stdout)
 }
 
 func TestAHostedAgentWorksATicketThroughTheDaemon(t *testing.T) {

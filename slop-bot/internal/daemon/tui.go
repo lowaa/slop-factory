@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -178,10 +179,30 @@ func (d *Daemon) rpcHost() (*rpchost.Host, error) {
 	}
 	return rpchost.NewHost(&rpchost.Options{
 		Sessions: host, Command: []string{d.opts.CLIPath, "rpc-host"}, Logger: d.opts.Logger,
+		Env: wrapperEnv(os.LookupEnv),
 		Dir: func(agent ident.AgentID) string {
 			return filepath.Join(d.opts.Paths.AgentDir(string(agent)), "session")
 		},
 	})
+}
+
+// tmux starts with an empty environment. The CLI reads HOME before it
+// dispatches rpc-host, and the wrapper may need PATH to find the harness.
+// Keep tool and network settings in the harness's own launch spec.
+var wrapperEnvNames = []string{
+	"HOME", "USER", "PATH", "LANG",
+	"XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "XDG_RUNTIME_DIR",
+}
+
+// wrapperEnv is the daemon's values of wrapperEnvNames, those it has.
+func wrapperEnv(lookup func(string) (string, bool)) []string {
+	env := make([]string, 0, len(wrapperEnvNames))
+	for _, k := range wrapperEnvNames {
+		if v, ok := lookup(k); ok {
+			env = append(env, k+"="+v)
+		}
+	}
+	return env
 }
 
 // tuiSessions is the TUI kit's lifecycle. The tmux server is never ended
