@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"log/slog"
 	"os"
@@ -8,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -20,6 +22,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/rpchost"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/rpchost/rpchosttest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/sessionhost"
+	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
@@ -97,4 +100,167 @@ func TestRPCHostExitsAsItsHarness(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, strconv.Itoa(want)+"\n", string(status))
 	}
+}
+
+// restart stops the daemon, has during run what happens while it is away,
+// and starts it again on the same state: the hosted session runs on
+// through it, and the new daemon takes it back.
+func (e *hostedE2E) restart(agent string, during func()) {
+	e.t.Helper()
+	e.stop()
+	assert.Contains(e.t, e.sessions(), rpchost.Session(ident.AgentID(agent)), "the session outlives the daemon")
+	if during != nil {
+		during()
+	}
+	e.e2e.restart()
+	resumed := e.await("agent.resumed", nil)
+	assert.JSONEq(e.t, `{"adopted":true}`, string(resumed.Payload), "taken back, not resumed by id")
+}
+
+// noNewSession says the agent's harness wasn't started again: the
+// conversation went on in the session the old daemon started.
+func (e *hostedE2E) noNewSession() {
+	e.t.Helper()
+	ctx, cancel := context.WithTimeout(e.ctx(), 200*time.Millisecond)
+	defer cancel()
+	_, err := e.ctl.Next(ctx)
+	assert.ErrorIs(e.t, err, context.DeadlineExceeded, "no second session")
+}
+
+// A restart mid-turn leaves the turn running. What the harness does while
+// no daemon reads (here, it asks permission) is heard by the next, once;
+// what the old daemon heard isn't heard again. The agent is told of the
+// restart in the same session, and finishes there.
+func TestARestartedDaemonTakesBackAHostedAgentMidTurn(t *testing.T) {
+	t.Parallel()
+	e := newHostedE2E(t)
+	s, agent := e.working("Add export")
+	_, err := s.Do(e.ctx(), fake.Command{Cmd: fake.CmdPermission, Request: "req-1", Tool: "Bash", Text: `{"command":"ls"}`})
+	require.NoError(t, err)
+	e.await("agent.asked", nil)
+	require.NotEmpty(t, e.h.ok(t, "allow", e.askID()))
+	_, err = s.Expect(e.ctx(), fake.RepPermission)
+	require.NoError(t, err)
+
+	e.restart(agent, func() {
+		_, err := s.Do(e.ctx(), fake.Command{Cmd: fake.CmdPermission, Request: "req-2", Tool: "Bash", Text: `{"command":"make"}`})
+		require.NoError(t, err)
+	})
+	e.await("agent.state", toState("waiting_user"))
+	require.NotEmpty(t, e.h.ok(t, "allow", e.askID()))
+	// The restart's note is steered into the turn, before or after the
+	// answer reaches it.
+	got := map[string]*fake.Report{}
+	for len(got) < 2 {
+		r, err := s.Expect(e.ctx(), fake.RepPermission)
+		require.NotNil(t, r, "%v", err)
+		got[r.Rep] = r
+	}
+	require.Contains(t, got, fake.RepPermission)
+	assert.Equal(t, "req-2", got[fake.RepPermission].ID)
+	require.Contains(t, got, fake.RepUser)
+	assert.Contains(t, got[fake.RepUser].Text, "slop-bot restarted while you worked")
+	assert.Equal(t, 2, e.count("agent.asked", "1"), "each request asked once, across the restart")
+	e.agent(s, "done", "--summary", "Exported.")
+	e.do(s, fake.CmdTurnEnd)
+	e.await("agent.finished", nil)
+	e.noNewSession()
+}
+
+// askID is the one open permission ask's id.
+func (e *hostedE2E) askID() string {
+	e.t.Helper()
+	asks := e.h.ok(e.t, "asks")
+	_, rest, ok := strings.Cut(asks, "asks permission (ask ")
+	require.True(e.t, ok, asks)
+	id, _, _ := strings.Cut(rest, ",")
+	return id
+}
+
+// Between turns, a restart leaves the agent waiting in the same session,
+// which takes the answer when it comes.
+func TestARestartedDaemonTakesBackAHostedAgentBetweenTurns(t *testing.T) {
+	t.Parallel()
+	e := newHostedE2E(t)
+	s, agent := e.working("Add export")
+	e.agent(s, "ask", "CSV or XLSX?")
+	e.do(s, fake.CmdTurnEnd)
+	e.await("agent.state", toState("waiting_user"))
+
+	e.restart(agent, nil)
+	e.h.ok(t, "tell", agent, "CSV")
+	pointer, err := s.Expect(e.ctx(), fake.RepUser)
+	require.NoError(t, err, "the answer reaches the same session")
+	assert.Contains(t, pointer.Text, "CSV")
+	assert.NotContains(t, pointer.Text, "restarted", "nothing was cut short")
+	e.noNewSession()
+}
+
+// A permission ask pending at a restart stays open, and its answer reaches
+// the request it was asked for.
+func TestAPermissionAskSurvivesARestart(t *testing.T) {
+	t.Parallel()
+	e := newHostedE2E(t)
+	s, agent, id := e.asking("touch x")
+
+	e.restart(agent, nil)
+	asks := e.h.ok(t, "asks")
+	assert.Contains(t, asks, agent+" asks permission (ask "+id, "the same ask, still open")
+	assert.Equal(t, 1, strings.Count(asks, "asks permission"), "asked once")
+	assert.Contains(t, e.h.ok(t, "allow", id), "allowed: ask "+id)
+	got, err := s.Expect(e.ctx(), fake.RepPermission)
+	require.NoError(t, err)
+	assert.Equal(t, "req-1", got.ID)
+	assert.True(t, got.Allow)
+	e.await("agent.state", toState("refining"))
+	e.noNewSession()
+}
+
+// A harness that exits while no daemon reads is an exit the next daemon
+// hears: the agent is recovered, resumed by id in a new session.
+func TestAHostedHarnessThatExitsWhileTheDaemonIsAwayIsRecovered(t *testing.T) {
+	t.Parallel()
+	e := newHostedE2E(t)
+	s, agent := e.working("Add export")
+	e.restart(agent, func() {
+		_, err := s.Do(e.ctx(), fake.Command{Cmd: fake.CmdExit, Code: 3})
+		require.NoError(t, err)
+	})
+	again, err := e.ctl.Next(e.ctx())
+	require.NoError(t, err, "resumed in a new session")
+	assert.Equal(t, s.ID, again.ID, "on the same conversation")
+	note, err := again.Expect(e.ctx(), fake.RepUser)
+	require.NoError(t, err)
+	assert.Contains(t, note.Text, "ended unexpectedly")
+}
+
+// `service stop` (paths.StopEndsAgents) ends the hosted sessions a restart
+// would leave running.
+func TestAStopThatEndsAgentsEndsTheHostedSessions(t *testing.T) {
+	t.Parallel()
+	e := newHostedE2E(t)
+	s, agent := e.working("Add export")
+	e.agent(s, "ask", "CSV or XLSX?")
+	e.do(s, fake.CmdTurnEnd)
+	e.await("agent.state", toState("waiting_user"))
+
+	p, err := paths.Resolve(e.h.deps.Env)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(p.StopEndsAgents(), nil, 0o600))
+	e.stop()
+	assert.NotContains(t, e.sessions(), rpchost.Session(ident.AgentID(agent)), "ended with the daemon")
+}
+
+// A hosted agent mid-turn, or waiting on a permission ask, runs on through
+// the restart an upgrade makes: upgrade-build doesn't wait for it.
+func TestUpgradeBuildDoesntWaitForAHostedAgent(t *testing.T) {
+	t.Parallel()
+	e := newHostedE2E(t)
+	u := newUpgradeFixture(t, e.h)
+	u.installed(t)
+	_, agent, _ := e.asking("touch x")
+
+	assert.Equal(t, 0, u.upgrade(t), e.h.err.String())
+	assert.NotContains(t, e.h.err.String(), "would interrupt agent "+agent)
+	u.assertUpgraded(t)
 }

@@ -27,8 +27,10 @@ func (a *app) serviceCmd() *cobra.Command {
 	}
 	cmd.AddCommand(a.serviceInstallCmd(), a.serviceUninstallCmd(), a.serviceStatusCmd(),
 		a.serviceActionCmd("start", "Start the installed service", service.Manager.Start),
-		a.serviceActionCmd("stop", "Stop the service; it starts again at the next boot or login",
-			service.Manager.Stop),
+		a.serviceActionCmd("stop", "Stop the service, ending the agents' sessions; it starts again at the next boot or login",
+			func(m service.Manager, ctx context.Context) error {
+				return endingAgents(a, func() error { return m.Stop(ctx) })
+			}),
 		a.serviceActionCmd("restart", "Restart the service on its unit as installed: stop the daemon, then start it",
 			service.Manager.Restart),
 	)
@@ -169,7 +171,7 @@ func (a *app) serviceUninstallCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			err = m.Uninstall(cmd.Context())
+			err = endingAgents(a, func() error { return m.Uninstall(cmd.Context()) })
 			if errors.Is(err, service.ErrNotInstalled) {
 				_, err = fmt.Fprintf(cmd.OutOrStdout(), "the slop-bot service isn't installed (no %s)\n", m.UnitPath())
 				return err
@@ -181,6 +183,23 @@ func (a *app) serviceUninstallCmd() *cobra.Command {
 			return err
 		},
 	}
+}
+
+// endingAgents runs stop with the daemon told to end the agents' sessions
+// as it stops (paths.StopEndsAgents), rather than leave them for the next
+// daemon as a restart does: a stopped service runs no agents. A daemon
+// that isn't running leaves nothing to end.
+func endingAgents(a *app, stop func() error) error {
+	p, err := a.paths()
+	if err != nil {
+		return stop()
+	}
+	marker := p.StopEndsAgents()
+	if err := os.MkdirAll(filepath.Dir(marker), 0o700); err == nil {
+		_ = os.WriteFile(marker, nil, 0o600)
+	}
+	defer func() { _ = os.Remove(marker) }()
+	return stop()
 }
 
 // serviceActionCmd is start, stop or restart: act takes the method

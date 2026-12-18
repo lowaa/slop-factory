@@ -54,7 +54,7 @@ func (a *app) upgradeCmd() *cobra.Command {
 	cmd.Flags().StringVar(&f.binary, "binary", "",
 		"the slop-bot binary to replace (default: the one the installed service runs, else this one)")
 	cmd.Flags().BoolVar(&f.noRestart, "no-restart", false, "replace the binary but leave the service running the old one")
-	cmd.Flags().BoolVar(&f.now, "now", false, "restart even while agents are in a turn, interrupting them")
+	cmd.Flags().BoolVar(&f.now, "now", false, "restart even while agents whose harness can't outlive a restart are in a turn, interrupting them")
 	cmd.Flags().BoolVar(&f.dryRun, "dry-run", false, "check the tools and say what would be done, changing nothing")
 	return cmd
 }
@@ -194,6 +194,14 @@ var busyStates = map[string]bool{
 	string(state.StateWorking): true, string(state.StateAttached): true,
 }
 
+// outlives is an agent a restart doesn't interrupt: its session runs on
+// through it, mid-turn or asking permission, and the next daemon takes it
+// back. Not one starting (its session may not be there to take back yet),
+// nor one handed over to a person.
+func outlives(ag *api.AgentStatus) bool {
+	return ag.OutlivesRestart && ag.State != string(state.StateStarting) && ag.State != string(state.StateAttached)
+}
+
 // checkIdle refuses a restart while agents are busy, unless --now.
 func (r *upgradeRun) checkIdle(ctx context.Context) error {
 	busy, err := r.busyAgents(ctx)
@@ -238,7 +246,7 @@ func (r *upgradeRun) busyAgents(ctx context.Context) ([]string, error) {
 	}
 	var busy []string
 	for _, ag := range st.Agents {
-		if (busyStates[ag.State] || asking[ag.ID]) && ag.ParkedAt == nil {
+		if (busyStates[ag.State] || asking[ag.ID]) && ag.ParkedAt == nil && !outlives(&ag) {
 			busy = append(busy, fmt.Sprintf("agent %s (ticket %s, %s)", ag.ID, ag.Ticket, ag.State))
 		}
 	}

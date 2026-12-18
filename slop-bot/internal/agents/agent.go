@@ -415,6 +415,11 @@ func (a *agent) letGoLasting(ctx context.Context, s *session) bool {
 		if s.hasExited() {
 			return
 		}
+		if !s.caps.Joinable && a.deps.stopEndsSessions != nil && a.deps.stopEndsSessions() {
+			// A person may be in a joinable one, which no stop ends.
+			s.closeRefused = true
+			return
+		}
 		if err := l.Close(); err != nil && !s.caps.Joinable {
 			a.deps.logger.Warn("agents: couldn't let go of a session to outlive the daemon; stopping it", "agent", a.id, "err", err)
 			s.closeRefused = true

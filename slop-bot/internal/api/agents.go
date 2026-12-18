@@ -174,6 +174,10 @@ type AgentStatus struct {
 	LastTool string `json:"last_tool,omitempty"`
 	// Reviews are its ticket's reviews, one per repo, as last found.
 	Reviews []Review `json:"reviews,omitempty"`
+	// OutlivesRestart says its harness's session runs on through a daemon
+	// restart, mid-turn too, and the next daemon takes it back: a restart
+	// doesn't interrupt it.
+	OutlivesRestart bool `json:"outlives_restart,omitempty"`
 }
 
 // StateLabel is the agent's state as `status` shows it: what it waits on,

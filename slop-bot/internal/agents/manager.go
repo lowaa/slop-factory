@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"sync"
 	"time"
 
@@ -33,6 +34,23 @@ import (
 // Harnesses finds the implementation configured for a harness name.
 type Harnesses interface {
 	Harness(name string) (harness.AIHarness, bool)
+}
+
+// stopEndsSessions says this stop was asked to end the agents' sessions
+// (paths.StopEndsAgents).
+func (m *Manager) stopEndsSessions() bool {
+	if m.opts.Paths == nil {
+		return false
+	}
+	_, err := os.Stat(m.opts.Paths.StopEndsAgents())
+	return err == nil
+}
+
+// OutlivesRestart says the sessions of harness name run on through a
+// daemon restart, for the next daemon to take back.
+func (m *Manager) OutlivesRestart(name string) bool {
+	h, ok := m.opts.Harnesses.Harness(name)
+	return ok && h.Capabilities().OutlivesDaemon && h.Features().Adopt != nil
 }
 
 // Worktrees creates and cleans up a ticket's worktrees.
@@ -256,6 +274,11 @@ func (m *Manager) Start(ctx context.Context) (err error) {
 		}
 	}()
 	m.slots.start()
+	// One left by a stop whose CLI died before removing it would end the
+	// next restart's sessions.
+	if m.opts.Paths != nil {
+		_ = os.Remove(m.opts.Paths.StopEndsAgents())
+	}
 	if err := m.loadLimits(ctx); err != nil {
 		return err
 	}
