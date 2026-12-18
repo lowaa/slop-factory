@@ -59,6 +59,7 @@ type Ticket struct {
 	AutoMerge    bool        `json:"auto_merge"`
 	Urgent       bool        `json:"urgent"`
 	UrgentReason string      `json:"urgent_reason,omitempty"`
+	Background   bool        `json:"background"`
 	CreatedBy    Principal   `json:"created_by"`
 	Parent       string      `json:"parent,omitempty"`
 	Repos        []string    `json:"repos,omitempty"`
@@ -111,6 +112,7 @@ type NewTicket struct {
 	AutoMerge    bool      `json:"auto_merge,omitempty"`
 	Urgent       bool      `json:"urgent,omitempty"`
 	UrgentReason string    `json:"urgent_reason,omitempty"`
+	Background   bool      `json:"background,omitempty"`
 	Repos        []string  `json:"repos,omitempty"`
 	BlockedOn    []string  `json:"blocked_on,omitempty"`
 	// Assign, when true, assigns the ticket to slop-bot's user.
@@ -126,6 +128,7 @@ type TicketChange struct {
 	AutoMerge    *bool            `json:"auto_merge,omitempty"`
 	Urgent       *bool            `json:"urgent,omitempty"`
 	UrgentReason string           `json:"urgent_reason,omitempty"`
+	Background   *bool            `json:"background,omitempty"`
 	Repos        *[]string        `json:"repos,omitempty"`
 }
 
