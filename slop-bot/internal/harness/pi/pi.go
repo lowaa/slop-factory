@@ -86,12 +86,12 @@ func (h *Harness) Driver() string { return Driver }
 // Capabilities implements harness.AIHarness. A steer lands in the running
 // run, after the current tool calls and before the next model call.
 func (h *Harness) Capabilities() harness.Capabilities {
-	return harness.Capabilities{MidTurnSteer: true}
+	return h.SteeringCapabilities()
 }
 
 // Features implements harness.AIHarness.
 func (h *Harness) Features() *harness.Features {
-	return &harness.Features{Transcripts: h.Transcripts}
+	return &harness.Features{Transcripts: h.Transcripts, Adopt: adapter.Adopter(&h.Base, Descriptor, Driver, h.bareCodec)}
 }
 
 // Start implements harness.AIHarness. pi's --session-id opens the session
@@ -117,7 +117,7 @@ func (h *Harness) Start(ctx context.Context, ws *harness.Workspace, resume *harn
 	return rpcdriver.Start(ctx, &rpcdriver.Options{
 		Harness: Name, Driver: Driver,
 		Codec: h.newCodec(id, resume != nil),
-		Spec:  spec, Logger: h.Logger, Clock: h.Clock, Tested: Descriptor.Tested,
+		Spec:  spec, Logger: h.Logger, Clock: h.Clock, Tested: Descriptor.Tested, Launch: h.Launcher(ws.Agent),
 		Attach: func(id string) *harness.LaunchSpec {
 			return &harness.LaunchSpec{Path: bin, Args: append([]string{"--session", id}, flags...), Env: env, Dir: ws.Dir}
 		},
@@ -200,7 +200,15 @@ func (h *Harness) env(ws *harness.Workspace) []string {
 }
 
 func (h *Harness) newCodec(id string, resumed bool) *codec {
-	c := newCodec(id, resumed, h.Logger)
+	c := h.bareCodec()
+	c.id, c.resumed = id, resumed
+	return c
+}
+
+// bareCodec is a codec with the harness's parts of its configuration: a
+// start or a handoff gives it the rest.
+func (h *Harness) bareCodec() *codec {
+	c := newCodec("", false, h.Logger)
 	c.answered = h.answered
 	return c
 }

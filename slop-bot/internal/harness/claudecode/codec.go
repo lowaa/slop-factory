@@ -29,6 +29,8 @@ type codec struct {
 	permissions
 }
 
+var _ rpcdriver.Permissions = (*codec)(nil)
+
 // handshakeID is the initialize request Open waits on.
 const handshakeID = "slop-bot-handshake"
 

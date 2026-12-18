@@ -63,7 +63,7 @@ func ServicePaths(m Manager) (*paths.Paths, error) {
 func installedEnv(set *settings, goos platform.OS, env map[string]string) *paths.Env {
 	return &paths.Env{
 		Lookup: func(k string) (string, bool) { v, ok := env[k]; return v, ok },
-		Home:   set.Home, UID: set.UID, OS: goos,
+		Home:   set.Home, UID: set.UID, RunUser: set.RunUser, OS: goos,
 		// Only reached when the file carries no runtime dir: a unit
 		// written by hand. Never "owned", so it reports rather than
 		// guesses.

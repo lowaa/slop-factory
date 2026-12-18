@@ -35,6 +35,9 @@ type agentDeps struct {
 	handOver  *handOver
 	recovery  *recovery
 	host      agentHost
+	// stopEndsSessions says the daemon's stop is a `service stop`, not a
+	// restart: sessions nobody can join are ended rather than let go of.
+	stopEndsSessions func() bool
 }
 
 // worktreeCreator makes a ticket's worktrees (Worktrees).
@@ -84,6 +87,6 @@ func (m *Manager) newAgentDeps(stores *agentStores) *agentDeps {
 		base:   m.base,
 		stores: stores, worktrees: m.opts.Worktrees, slots: m.slots,
 		deliver: m.deliver, handOver: m.handOver, recovery: m.recovery,
-		host: m,
+		host: m, stopEndsSessions: m.stopEndsSessions,
 	}
 }

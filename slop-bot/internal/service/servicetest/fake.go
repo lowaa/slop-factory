@@ -24,6 +24,9 @@ type Runner struct {
 	// commands whose tail (a path under the test's temp dir) isn't known up
 	// front. An exact answer wins.
 	okPrefixes []string
+	// OnRun, when set, is told each command line as it runs, for a test to
+	// look at what else is so at that moment.
+	OnRun func(cmdline string)
 }
 
 type answer struct {
@@ -97,6 +100,9 @@ func (r *Runner) Run(_ context.Context, c *execx.Command) (*execx.Result, error)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.calls = append(r.calls, cmdline)
+	if r.OnRun != nil {
+		r.OnRun(cmdline)
+	}
 	a, ok := r.answers[cmdline]
 	if !ok && slices.ContainsFunc(r.okPrefixes, func(p string) bool { return strings.HasPrefix(cmdline, p) }) {
 		return &execx.Result{}, nil

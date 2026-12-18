@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"testing"
 
+	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -126,4 +128,53 @@ func TestServiceRoundTrip(t *testing.T) {
 		"systemctl --user daemon-reload",
 	}, runner.Calls())
 	assert.Contains(t, h.out.String(), "uninstalled the slop-bot service")
+}
+
+// A stop or an uninstall has the daemon end the agents' sessions as it
+// stops (paths.StopEndsAgents); a restart leaves them running for the next
+// daemon. The marker lasts only as long as the stop.
+func TestServiceStopTellsTheDaemonToEndTheAgents(t *testing.T) {
+	t.Parallel()
+	h, runner := newServiceHarness(t)
+	require.Equal(t, 0, h.run(t, "service", "install"), h.err.String())
+	shell, err := paths.Resolve(h.deps.Env)
+	require.NoError(t, err)
+	// The service's runtime dir is logind's, not this shell's: the marker
+	// goes where its daemon looks.
+	p := servicePaths(h)
+	require.NotEqual(t, shell.StopEndsAgents(), p.StopEndsAgents())
+	require.NoError(t, os.MkdirAll(p.Runtime.Path, 0o700), "the service's daemon runs there")
+	marked := map[string]bool{}
+	runner.OnRun = func(cmdline string) {
+		_, err := os.Stat(p.StopEndsAgents())
+		marked[cmdline] = err == nil
+	}
+	for _, action := range []string{"stop", "restart", "uninstall"} {
+		require.Equal(t, 0, h.run(t, "service", action), h.err.String())
+		assert.NoFileExists(t, p.StopEndsAgents(), "after %s", action)
+	}
+	assert.True(t, marked["systemctl --user stop slop-bot.service"])
+	assert.False(t, marked["systemctl --user restart slop-bot.service"])
+	assert.True(t, marked["systemctl --user disable --now slop-bot.service"])
+}
+
+// servicePaths are the installed service's: its runtime dir is logind's.
+func servicePaths(h *harness) *paths.Paths {
+	return &paths.Paths{Runtime: paths.Dir{Path: filepath.Join(h.deps.Env.RunUser, strconv.Itoa(h.deps.Env.UID), paths.App)}}
+}
+
+// A stop that can't tell the daemon to end its agents isn't run: it would
+// leave them running unasked.
+func TestServiceStopThatCantEndTheAgentsDoesntStop(t *testing.T) {
+	t.Parallel()
+	h, runner := newServiceHarness(t)
+	require.Equal(t, 0, h.run(t, "service", "install"), h.err.String())
+	p := servicePaths(h)
+	require.NoError(t, os.MkdirAll(p.Runtime.Path, 0o700))
+	require.NoError(t, os.Chmod(p.Runtime.Path, 0o500))
+	t.Cleanup(func() { _ = os.Chmod(p.Runtime.Path, 0o700) })
+	runner.Reset()
+	assert.NotEqual(t, 0, h.run(t, "service", "stop"))
+	assert.Contains(t, h.err.String(), "telling the daemon to end its agents")
+	assert.NotContains(t, runner.Calls(), "systemctl --user stop slop-bot.service")
 }

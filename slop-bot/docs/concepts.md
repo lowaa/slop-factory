@@ -76,12 +76,16 @@ gives up on its agent as above, the ones holding work are kept
 count as work, so a `.env` or local data that the agent or you put in a
 worktree is deleted with it: keep such files outside the worktree.
 
-On a daemon restart, live agents are resumed by their conversation id,
-except those parked to free a process (see [slots](#slots)), which wait for
-work. A TUI agent's (agy's) session outlives the daemon instead, and is
-adopted as it runs, with its token: one caught mid-work is told that its
-slop-bot calls may have failed meanwhile. `slop-bot uninstall` ends those
-sessions. A ticket that is done or cancelled ends its agent, running or not,
+On a daemon restart, live agents' sessions outlive the daemon, and the next
+daemon adopts each as it runs, with its token, mid-turn or between turns:
+agy's (a TUI in tmux), and those of claude-code, codex and pi, which run in
+tmux too ([hosted harness processes](#hosted-harness-processes)). One caught
+mid-work is told that its slop-bot calls may have failed meanwhile. An agent
+whose session can't be adopted is resumed by its conversation id instead,
+and so is every agent of a harness run without tmux; parked agents (see
+[slots](#slots)) wait for work. `slop-bot service stop` and `uninstall` end
+the programmatic harnesses' sessions as the daemon stops (a turn under way
+finishes first, as at any stop); `uninstall` ends agy's too. A ticket that is done or cancelled ends its agent, running or not,
 at restart too. An agent the daemon stopped before it had a conversation is
 released, and its ticket, not parked, gets a new agent.
 
@@ -286,10 +290,12 @@ can't change those checks. slop-bot runs Claude Code with
    without you.
 4. A request that closes unanswered closes its ask with a note saying why:
    the harness withdrew it (an interrupt does), the turn ended, the session
-   stopped (an attach, a daemon stop or an end deny it first, as a graceful
-   stop would otherwise wait on it for ever), or the daemon restarted (the
-   request went with the session: the agent is resumed and told its turn
-   may have been cut short).
+   stopped (an attach, a daemon stop that ends the session or an end deny it
+   first, as a graceful stop would otherwise wait on it for ever), or the
+   daemon restarted and the session couldn't be adopted (the request went
+   with it: the agent is resumed and told its turn may have been cut
+   short). A session adopted after a restart keeps its requests pending: the
+   ask stays open, and its answer reaches the harness as before.
 
 A permission ask is reminded of after `agents.ask_reminder_after`, like any
 ask. Codex and agy don't use this path today: Codex's approvals are
@@ -386,7 +392,8 @@ Two limits bound how many agents run. Both are counted per daemon.
   parking another if need be. A restart leaves a parked agent parked.
   `slop-bot status` shows it as `<state> (parked)` (`parked_at` in
   `--json`). A TUI session is never parked while a person is in it, or once
-  joined, or adopted after a restart: stopping it would end their session. An
+  joined, or adopted after a restart: stopping it would end their session.
+  A programmatic session adopted after a restart is parked like any other. An
   agent in a turn, starting, attached, finishing, `stalled`, or with a
   message waiting for a slot is parked only for a parked agent ahead of it
   in the queue (it keeps its place). When no agent can be parked, the start
@@ -579,6 +586,57 @@ is moved once its turn ends; a person's attach or a finish keeps an agent
 where it is. The user is told of each. How long a hold has lasted is kept
 in the daemon's memory, so a restart starts the count again: a move is
 never made sooner than configured, but may come later.
+
+## Hosted harness processes
+
+The programmatic harnesses (claude-code, codex, pi) speak their protocol
+over stdin and stdout, but their process isn't the daemon's child: it runs
+in a tmux session of its own, `rpc-<agent>`, on slop-bot's server (the
+one agy's sessions use, see [agy](#agy)). tmux only keeps the process; a
+small wrapper, `slop-bot rpc-host`, runs the harness in it:
+
+- **stdin** is a FIFO in the agent's state directory
+  (`agents/<agent>/session/`). The wrapper holds it open itself, so the
+  harness never reads EOF just because no daemon is writing. Ending a
+  session closes the daemon's end and tells the wrapper to let go of its
+  own, and the harness reads EOF.
+- **stdout** goes to files, not a pipe: the wrapper copies it into
+  segments, starting a new one at the next line past 8MiB. The daemon
+  tails them and deletes each one it has read past, so a session keeps
+  about one segment on disk however long it runs. A harness never blocks
+  on a daemon that isn't reading.
+- **stderr**'s last 64KiB and the **exit status** are written when the
+  harness exits. The daemon reports the exit once it has read the output
+  to its end. A session killed under it (the wrapper gone with no status
+  written) is an exit too.
+- The daemon sends the wrapper `term`, `kill` and `eof` on a second FIFO,
+  so it never signals a process id it read from a file. The harness runs
+  in a process group of its own, and the wrapper signals the group.
+- The session and its directory are removed once the harness has exited.
+
+**Across a restart.** A daemon stopping for a restart lets go of each
+session between two lines of its stdout, and writes a handoff into its
+directory: how far into stdout it had dealt with, the driver's turn state,
+and the harness codec's state (its permission requests pending, its
+request ids, the turn it is in). The harness runs on meanwhile, its output
+going to the segments. The next daemon reads the handoff, takes the
+session up at that offset (a line half-written at the stop is read whole),
+and announces what was pending, so each line is handled once. A harness
+that exited meanwhile is read to its end and its exit reported, as if the
+daemon had never gone. A session that can't be carried over is stopped as
+before and resumed by id: one whose turn is held open for messages being
+resent, or whose harness isn't reading its input, or a codex session whose
+command the merge guard is still screening. A session that can't be taken up,
+left with no handoff (its daemon died) or by a wrapper killed meanwhile,
+is ended, and resumed by id. `service stop` and `uninstall` leave a
+marker in the service's runtime directory that has the stop end the
+sessions instead; one that can't leave it doesn't stop the service.
+
+On macOS, launchd ends only the job's process group, so the tmux server
+and these sessions outlive the daemon there too.
+
+Without tmux the harnesses run as the daemon's children, over pipes, and a
+restart resumes them by id.
 
 ## agy
 

@@ -14,7 +14,53 @@ import (
 // codec is the fake's protocol for rpcdriver. pending are its permission
 // requests (rpcdriver.Permissions runs them one at a time with Decode).
 type codec struct {
-	pending []string
+	pending []*harness.PermissionRequest
+}
+
+var (
+	_ rpcdriver.Permissions = (*codec)(nil)
+	_ rpcdriver.Snapshotter = (*codec)(nil)
+)
+
+// snapshot is the codec's state across daemons (rpcdriver.Snapshotter).
+type snapshot struct {
+	Pending []*harness.PermissionRequest `json:"pending"`
+}
+
+// Snapshot implements rpcdriver.Snapshotter.
+func (c *codec) Snapshot() (json.RawMessage, error) {
+	return json.Marshal(&snapshot{Pending: c.pending})
+}
+
+// Restore implements rpcdriver.Snapshotter.
+func (c *codec) Restore(state json.RawMessage) ([]harness.Event, error) {
+	var s snapshot
+	if err := json.Unmarshal(state, &s); err != nil {
+		return nil, err
+	}
+	var evs []harness.Event
+	for _, r := range s.Pending {
+		c.pending = append(c.pending, r)
+		evs = append(evs, c.asked(r))
+	}
+	return evs, nil
+}
+
+// Pending implements rpcdriver.Permissions.
+func (c *codec) Pending() []string {
+	ids := make([]string, len(c.pending))
+	for i, r := range c.pending {
+		ids[i] = r.ID
+	}
+	return ids
+}
+
+func (c *codec) asked(r *harness.PermissionRequest) harness.Event {
+	return harness.Event{Kind: harness.PermissionAsked, Tool: r.Tool, Permission: r, Pending: len(c.pending)}
+}
+
+func (c *codec) index(id string) int {
+	return slices.IndexFunc(c.pending, func(r *harness.PermissionRequest) bool { return r.ID == id })
 }
 
 func (*codec) Open(ctx context.Context, w *rpcdriver.Wire, next func(context.Context) ([]byte, error)) (string, error) {
@@ -60,11 +106,11 @@ func (c *codec) Decode(line []byte, w *rpcdriver.Wire) ([]harness.Event, error) 
 		evs := c.DenyAll(w, "the turn ended")
 		return append(evs, harness.Event{Kind: harness.TurnEnded, Outcome: harness.TurnOutcome(m.Outcome)}), nil
 	case "permission":
-		c.pending = append(c.pending, m.ID)
 		r := &harness.PermissionRequest{ID: m.ID, Tool: m.Tool, Input: json.RawMessage(m.Text), Cwd: "/fake"}
-		return []harness.Event{{Kind: harness.PermissionAsked, Tool: m.Tool, Permission: r, Pending: len(c.pending)}}, nil
+		c.pending = append(c.pending, r)
+		return []harness.Event{c.asked(r)}, nil
 	case "permission_cancel":
-		i := slices.Index(c.pending, m.ID)
+		i := c.index(m.ID)
 		if i < 0 {
 			return nil, nil
 		}
@@ -92,7 +138,7 @@ func (c *codec) Decode(line []byte, w *rpcdriver.Wire) ([]harness.Event, error) 
 
 // Answer implements rpcdriver.Permissions.
 func (c *codec) Answer(w *rpcdriver.Wire, a *harness.PermissionAnswer) ([]harness.Event, error) {
-	i := slices.Index(c.pending, a.ID)
+	i := c.index(a.ID)
 	if i < 0 {
 		return nil, harness.ErrNoRequest
 	}
@@ -106,14 +152,14 @@ func (c *codec) Answer(w *rpcdriver.Wire, a *harness.PermissionAnswer) ([]harnes
 func (c *codec) DenyAll(w *rpcdriver.Wire, reason string) []harness.Event {
 	var evs []harness.Event
 	for len(c.pending) > 0 {
-		_ = rpcdriver.WriteJSON(w, inMsg{Op: "permission", ID: c.pending[0], Text: reason}, nil)
+		_ = rpcdriver.WriteJSON(w, inMsg{Op: "permission", ID: c.pending[0].ID, Text: reason}, nil)
 		evs = append(evs, c.close(0, reason))
 	}
 	return evs
 }
 
 func (c *codec) close(i int, note string) harness.Event {
-	id := c.pending[i]
+	id := c.pending[i].ID
 	c.pending = slices.Delete(c.pending, i, i+1)
 	return harness.Event{Kind: harness.PermissionClosed, Permission: &harness.PermissionRequest{ID: id}, Text: note, Pending: len(c.pending)}
 }

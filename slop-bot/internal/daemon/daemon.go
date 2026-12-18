@@ -99,10 +99,13 @@ type Daemon struct {
 	guard       *toolGuard
 	transcripts *store.Library
 	archive     *store.Archive
-	// host and hub are the TUI harnesses' tmux server and hook hub; nil
-	// when no harness runs under the tui driver.
+	// host and hub are slop-bot's tmux server and the TUI harnesses' hook
+	// hub; nil when no harness runs in it (no tmux, or no harness needs
+	// it).
 	host sessionhost.SessionHost
 	hub  *hookHub
+	// tmuxHost is host, made once for the TUI kit and the rpc host.
+	tmuxHost *sessionhost.Tmux
 }
 
 // New checks the daemon's options; nothing opens or starts until Run.

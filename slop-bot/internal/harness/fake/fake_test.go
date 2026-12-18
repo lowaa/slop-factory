@@ -119,6 +119,13 @@ func TestConformance(t *testing.T) {
 	conformance.Run(t, faketest.RPCSubject)
 }
 
+// Hosted in tmux, as the daemon runs it, the driver keeps the same
+// contract.
+func TestConformanceHosted(t *testing.T) {
+	t.Parallel()
+	conformance.Run(t, faketest.HostedSubject)
+}
+
 // fake/rpc as a harness that can't steer: the suite's cases for a driver
 // without MidTurnSteer run against it.
 func TestConformanceNoSteer(t *testing.T) {

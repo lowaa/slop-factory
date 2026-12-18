@@ -4,6 +4,8 @@
 package adapter
 
 import (
+	"context"
+	"fmt"
 	"log/slog"
 	"maps"
 	"os"
@@ -13,6 +15,9 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/agentproc"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/registry"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness/rpcdriver"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness/rpchost"
+	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
 // Base is embedded by each adapter.
@@ -23,6 +28,72 @@ type Base struct {
 	Environ func() []string
 	Logger  *slog.Logger
 	Clock   clock.Clock
+	// RPC, when set, runs the harness's processes in sessions of their
+	// own (rpchost); nil runs them as the daemon's children.
+	RPC *rpchost.Host
+}
+
+// Launcher is how agent's process is started: in its own session on RPC,
+// or, nil, as a child.
+func (b *Base) Launcher(agent ident.AgentID) rpcdriver.Launcher {
+	if b.RPC == nil {
+		return nil
+	}
+	return func(ctx context.Context, spec *harness.LaunchSpec) (rpcdriver.Process, error) {
+		p, err := b.RPC.Start(ctx, agent, spec)
+		if err != nil {
+			return nil, err
+		}
+		return p, nil
+	}
+}
+
+// Hosted says the harness's sessions outlive the daemon: they run on
+// RPC, and Adopt takes them up (Capabilities.OutlivesDaemon).
+func (b *Base) Hosted() bool { return b.RPC != nil }
+
+// AdoptRPC takes up agent's session on RPC, which another daemon let go of,
+// with opts' bare codec (rpcdriver.Adopt): harness.ErrNoSession when
+// there is none. A session that is there but can't be taken up is ended,
+// and reported as none, so the agent is resumed by id rather than left
+// beside a harness nobody reads.
+func (b *Base) AdoptRPC(ctx context.Context, agent ident.AgentID, opts *rpcdriver.Options) (harness.Conversation, error) {
+	if b.RPC == nil {
+		return nil, harness.ErrNoSession
+	}
+	p, h, err := b.RPC.Adopt(ctx, agent)
+	if err != nil {
+		return nil, err
+	}
+	conv, err := rpcdriver.Adopt(ctx, opts, p, h)
+	if err != nil {
+		p.Kill()
+		p.Release()
+		return nil, fmt.Errorf("%w: %w", harness.ErrNoSession, err)
+	}
+	return conv, nil
+}
+
+// SteeringCapabilities are a structured harness's that can be steered
+// mid-turn: its sessions outlive the daemon when they're Hosted.
+func (b *Base) SteeringCapabilities() harness.Capabilities {
+	return harness.Capabilities{MidTurnSteer: true, OutlivesDaemon: b.Hosted()}
+}
+
+// Adopter is Features' Adopt for the harness d drives with driver: it
+// takes up a session with a codec from bare, which has the harness's own
+// parts of the codec's configuration and gets the rest from the handoff.
+// It is nil when the harness's sessions aren't hosted, so don't outlive
+// the daemon.
+func Adopter[C rpcdriver.Codec](b *Base, d *registry.Descriptor, driver string, bare func() C) func(context.Context, ident.AgentID, string) (harness.Conversation, error) {
+	if !b.Hosted() {
+		return nil
+	}
+	return func(ctx context.Context, agent ident.AgentID, _ string) (harness.Conversation, error) {
+		return b.AdoptRPC(ctx, agent, &rpcdriver.Options{
+			Harness: d.Name, Driver: driver, Codec: bare(), Logger: b.Logger, Clock: b.Clock, Tested: d.Tested,
+		})
+	}
 }
 
 // LookPath is the executable to run for d.

@@ -134,6 +134,7 @@ func (a *app) root() *cobra.Command {
 		a.worktreesCmd(),
 		a.tuiCmd(),
 		a.hookCmd(),
+		a.rpcHostCmd(),
 	)
 	root.AddCommand(a.agentCmds()...)
 	classUsage(root)

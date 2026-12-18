@@ -76,7 +76,7 @@ func TestKillReachesTheWholeGroup(t *testing.T) {
 // the way, so only the Kill can end the child holding stdout.
 func TestKillAfterTheLeaderExitedReachesTheRestOfTheGroup(t *testing.T) {
 	t.Parallel()
-	p, err := start(context.Background(), sh(t, `sleep 1000 2>/dev/null & echo $!; exit 0`), time.Hour)
+	p, err := start(context.Background(), sh(t, `sleep 1000 2>/dev/null & echo $!; exit 0`), &StartOptions{drain: time.Hour})
 	require.NoError(t, err)
 	r := bufio.NewReader(p.Stdout)
 	line, err := r.ReadString('\n')
@@ -184,7 +184,7 @@ func TestOutputWrittenJustBeforeExitIsStillReadable(t *testing.T) {
 func TestAChildHoldingStderrDoesntHideTheExit(t *testing.T) {
 	t.Parallel()
 	// The harness exits, leaving a child that keeps stderr open.
-	p, err := start(context.Background(), sh(t, `sleep 1000 >/dev/null & echo $!; read _; echo bye >&2; exit 4`), time.Millisecond)
+	p, err := start(context.Background(), sh(t, `sleep 1000 >/dev/null & echo $!; read _; echo bye >&2; exit 4`), &StartOptions{drain: time.Millisecond})
 	require.NoError(t, err)
 	readOrphan(t, p, bufio.NewReader(p.Stdout))
 
@@ -205,7 +205,7 @@ func TestAChildHoldingStdoutDoesntHideTheEnd(t *testing.T) {
 	t.Parallel()
 	// The harness exits, leaving a child that keeps stdout open: the reader
 	// must still reach the end, and the child must be gone.
-	p, err := start(context.Background(), sh(t, `sleep 1000 & echo $!; read _; exit 0`), time.Millisecond)
+	p, err := start(context.Background(), sh(t, `sleep 1000 & echo $!; read _; exit 0`), &StartOptions{drain: time.Millisecond})
 	require.NoError(t, err)
 	r := bufio.NewReader(p.Stdout)
 	orphan := readOrphan(t, p, r)
@@ -243,4 +243,26 @@ func readOrphan(t *testing.T, p *Process, r *bufio.Reader) int {
 	_, err = p.Stdin.Write([]byte("go\n"))
 	require.NoError(t, err)
 	return orphan
+}
+
+// A stdin the caller gives (the wrapper's FIFO) is the process's own, and
+// there is no pipe of Process.Stdin.
+func TestAGivenStdin(t *testing.T) {
+	t.Parallel()
+	r, w, err := os.Pipe()
+	require.NoError(t, err)
+	p, err := StartWith(context.Background(), sh(t, `read line; echo "got $line"`), &StartOptions{Stdin: r})
+	require.NoError(t, err)
+	require.NoError(t, r.Close())
+	assert.Nil(t, p.Stdin)
+	_, err = w.WriteString("hello\n")
+	require.NoError(t, err)
+	require.NoError(t, w.Close())
+	line, err := bufio.NewReader(p.Stdout).ReadString('\n')
+	require.NoError(t, err)
+	assert.Equal(t, "got hello\n", line)
+	assert.Equal(t, 0, p.ExitCode())
+
+	_, err = StartWith(context.Background(), &harness.LaunchSpec{Path: "/nonexistent"}, &StartOptions{Stdin: w})
+	assert.Error(t, err)
 }

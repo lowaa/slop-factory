@@ -132,8 +132,8 @@ type agentCtx struct {
 	// before its exit was seen: that exit, when it comes, is still the
 	// joined session's.
 	JoinedGen int
-	// Adopted is a TUI session taken back after a daemon restart: a person
-	// may be in it, so it is never parked.
+	// Adopted is a session taken back after a daemon restart: a person may
+	// be in a joinable one, which is never parked.
 	Adopted bool
 	// ReposAgain is repos added during a worktree sync: its end starts the
 	// next, which makes theirs.

@@ -1,13 +1,20 @@
 package adapter_test
 
 import (
+	"bufio"
+	"context"
+	"os"
+	"os/exec"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/adapter"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/registry"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness/rpchost/rpchosttest"
 )
 
 func TestEnvLayersTheWorkspaceOverTheHarness(t *testing.T) {
@@ -22,4 +29,32 @@ func TestEnvLayersTheWorkspaceOverTheHarness(t *testing.T) {
 	ws.APIKeyOptIn = true
 	assert.Contains(t, b.Env(d, ws, nil), "OPENAI_API_KEY=placeholder")
 	assert.NotEmpty(t, (&adapter.Base{}).Env(d, &harness.Workspace{}, nil), "nil Environ is the process's own environment")
+}
+
+func TestMain(m *testing.M) {
+	rpchosttest.ExecIfWrapper()
+	os.Exit(m.Run())
+}
+
+func TestTheLauncherIsTheHostsWhenThereIsOne(t *testing.T) {
+	t.Parallel()
+	assert.Nil(t, (&adapter.Base{}).Launcher("a1"), "none: rpcdriver runs a child")
+
+	host, _ := rpchosttest.Host(t, &rpchosttest.Options{})
+	launch := (&adapter.Base{RPC: host}).Launcher("a1")
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	sh, err := exec.LookPath("sh")
+	require.NoError(t, err)
+	p, err := launch(ctx, &harness.LaunchSpec{Path: sh, Args: []string{"-c", "echo hosted"}, Dir: t.TempDir()})
+	require.NoError(t, err)
+	line, err := bufio.NewReader(p.Stdout()).ReadString('\n')
+	require.NoError(t, err)
+	assert.Equal(t, "hosted\n", line)
+	assert.Equal(t, 0, p.ExitCode())
+	p.(interface{ Release() }).Release()
+
+	p, err = launch(ctx, &harness.LaunchSpec{Path: "/nonexistent"})
+	assert.Error(t, err)
+	assert.Nil(t, p, "no Process holding a nil pointer")
 }

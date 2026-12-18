@@ -230,6 +230,13 @@ func (c *hookedConversation) AnswerPermission(ctx context.Context, a *harness.Pe
 	return p.AnswerPermission(ctx, a)
 }
 
+func (c *hookedConversation) PendingPermissions() []string {
+	if p, ok := c.Conversation.(harness.Permitter); ok {
+		return p.PendingPermissions()
+	}
+	return nil
+}
+
 func (c *hookedConversation) Undelivered() []*harness.Message {
 	c.mu.Lock()
 	defer c.mu.Unlock()

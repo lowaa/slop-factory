@@ -1,6 +1,9 @@
 package daemon
 
 import (
+	"maps"
+	"slices"
+
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/registry"
 
@@ -44,11 +47,22 @@ func (o *Options) registry() *registry.Registry {
 // buildHarnesses builds the chosen harnesses. The TUI kit, and so tmux, is
 // needed only when one runs under the tui driver: without tmux a
 // configured one is left out (doctor says why), and an injected one fails
-// the start.
+// the start. The programmatic ones run in tmux too where it is, so that
+// they outlive a restart, and as the daemon's children where it isn't.
+// Injected ones (tests) get the host only on a tmux server they name, so
+// that no test reaches the user's own.
 func (d *Daemon) buildHarnesses() (Harnesses, error) {
 	o := d.opts
 	chosen := chosenDrivers(o)
 	deps := &registry.Deps{Logger: o.Logger, Clock: o.Clock, Gate: d.guard}
+	programmatic := slices.ContainsFunc(slices.Collect(maps.Values(chosen)), func(dr *registry.Driver) bool { return !dr.TUI })
+	if programmatic && (o.Harnesses == nil || o.TmuxSocket != "") {
+		var err error
+		if deps.RPC, err = d.rpcHost(); err != nil {
+			o.Logger.Warn("daemon: no tmux, so the programmatic harnesses run as the daemon's children, "+
+				"and a restart interrupts them", "err", err)
+		}
+	}
 	for _, dr := range chosen {
 		if !dr.TUI {
 			continue

@@ -123,6 +123,9 @@ type Options struct {
 	Paths *paths.Paths
 	Home  string
 	UID   int
+	// RunUser is logind's root of per-user runtime dirs, where systemd
+	// puts the service's: /run/user when empty (paths.Env.RunUser).
+	RunUser string
 	// OS picks the implementation: systemd on Linux, launchd on macOS.
 	OS platform.OS
 	// Binary is the absolute path of the slop-bot binary to run.
@@ -145,7 +148,7 @@ func New(opts *Options) (Manager, error) {
 	}
 	p := opts.Paths
 	set := &settings{
-		Home: opts.Home, UID: opts.UID, Binary: opts.Binary, PATH: opts.PATH,
+		Home: opts.Home, UID: opts.UID, RunUser: opts.RunUser, Binary: opts.Binary, PATH: opts.PATH,
 		ConfigFile: opts.ConfigFile, Logger: opts.Logger,
 		Config: p.Config, Data: p.Data, State: p.State, Cache: p.Cache, Runtime: p.Runtime,
 		LogDir: p.LogDir(),
@@ -168,6 +171,7 @@ func New(opts *Options) (Manager, error) {
 type settings struct {
 	Home                                string
 	UID                                 int
+	RunUser                             string
 	Binary, PATH, ConfigFile            string
 	Logger                              *slog.Logger
 	Config, Data, State, Cache, Runtime paths.Dir

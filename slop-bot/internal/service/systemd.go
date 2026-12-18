@@ -41,7 +41,8 @@ func (s *systemd) UnitPath() string {
 // ExpectedRuntimeDir is logind's /run/user/<uid>, which systemd gives the
 // service because the unit doesn't write XDG_RUNTIME_DIR.
 func (s *systemd) ExpectedRuntimeDir() string {
-	return filepath.Join("/run/user", strconv.Itoa(s.set.UID), paths.App)
+	root := (&paths.Env{RunUser: s.set.RunUser}).LogindRoot()
+	return filepath.Join(root, strconv.Itoa(s.set.UID), paths.App)
 }
 
 func (s *systemd) Install(ctx context.Context) (*Installed, error) {

@@ -25,8 +25,18 @@ type Conversation struct {
 	turns *driverkit.Turns
 	// lines carries every stdout line, in order. Open reads the handshake
 	// from it; dispatch reads the rest, so no line can fall between them.
-	lines  chan stdoutLine
+	lines chan stdoutLine
+	// start is stdout's offset where reading began.
+	start  int64
 	exited chan struct{}
+	// pos, detached and ending are guarded by permMu. pos is the end of
+	// the last line dealt with: where a daemon adopting the session reads
+	// on from. detached is a session let go of (Close): the lines read
+	// after it are the next daemon's. ending is the exit being reported,
+	// which leaves nothing to let go of.
+	pos      int64
+	detached bool
+	ending   bool
 
 	// drift, guarded by mu, counts unknown and undecodable lines and checks
 	// the version.
@@ -65,20 +75,7 @@ func Start(ctx context.Context, opts *Options) (*Conversation, error) {
 	if err != nil {
 		return nil, err
 	}
-	c := &Conversation{
-		opts:   opts,
-		proc:   proc,
-		wire:   newQueuedWire(proc.Stdin()),
-		events: driverkit.NewEvents(opts.Logger),
-		turns:  driverkit.NewTurns(),
-		lines:  make(chan stdoutLine, 64),
-		exited: make(chan struct{}),
-		drift: driverkit.NewDrift(&driverkit.DriftOptions{
-			Harness: opts.Harness, Unit: "lines", Tested: opts.Tested, Logger: opts.Logger, Clock: opts.Clock,
-		}),
-	}
-	c.wire.notes = c
-	c.perms, _ = opts.Codec.(Permissions)
+	c := newConversation(opts, proc)
 	go c.read()
 	id, err := opts.Codec.Open(ctx, c.wire, c.nextLine)
 	if err != nil {
@@ -87,7 +84,9 @@ func Start(ctx context.Context, opts *Options) (*Conversation, error) {
 		}
 		c.wire.abort()
 		c.events.Close()
-		return nil, fmt.Errorf("rpcdriver: %s handshake: %w (stderr: %s)", opts.Harness, err, driverkit.LastLine(proc.Stderr()))
+		stderr := proc.Stderr()
+		c.release()
+		return nil, fmt.Errorf("rpcdriver: %s handshake: %w (stderr: %s)", opts.Harness, err, driverkit.LastLine(stderr))
 	}
 	c.mu.Lock()
 	c.id = id
@@ -104,12 +103,27 @@ func (c *Conversation) dispatch() {
 		// Even a line that made nothing may have had the codec hold or
 		// retry a message.
 		c.permMu.Lock()
+		if c.detached {
+			c.permMu.Unlock()
+			continue
+		}
 		resend := c.deliver(c.decode(&line))
 		resend = c.denyStopping() || resend
+		c.pos = line.end
 		c.permMu.Unlock()
+		if cons, ok := c.proc.(consumer); ok {
+			cons.Consumed(line.end)
+		}
 		if resend {
 			c.resend()
 		}
+	}
+	c.permMu.Lock()
+	detached := c.detached
+	c.ending = true
+	c.permMu.Unlock()
+	if detached {
+		return // Close reported it, and the session runs on
 	}
 	c.denyAll(gone)
 	c.wire.abort()
@@ -118,6 +132,9 @@ func (c *Conversation) dispatch() {
 	if code != 0 {
 		exitErr = fmt.Errorf("%s exited with status %d: %s", c.opts.Harness, code, driverkit.LastLine(c.proc.Stderr()))
 	}
+	// Before the exit is reported: a resume then starts a session of the
+	// same name, which must find this one gone.
+	c.release()
 	// An exit ends any turn without a TurnEnded: Exited says it. No Send is
 	// between its check and its codec's return (sendMu), so whatever one
 	// took is recorded by now, for Undelivered.
@@ -130,6 +147,13 @@ func (c *Conversation) dispatch() {
 	c.mu.Unlock()
 	c.events.Close()
 	close(c.exited)
+}
+
+// release cleans up after a process that has gone.
+func (c *Conversation) release() {
+	if r, ok := c.proc.(releaser); ok {
+		r.Release()
+	}
 }
 
 // deliver applies one line's events to the turn state and queues them for
@@ -300,6 +324,9 @@ func (c *Conversation) take(ctx context.Context, msg *harness.Message) (uint64, 
 // Interrupt implements harness.Conversation. Idle, there is nothing to
 // interrupt, and the harness isn't asked.
 func (c *Conversation) Interrupt(ctx context.Context) error {
+	// Shared, as a Send's: a Close lets go of the session between them.
+	c.sendMu.RLock()
+	defer c.sendMu.RUnlock()
 	c.mu.Lock()
 	err := c.turns.Refusal()
 	idle := !c.turns.Running()
@@ -328,6 +355,9 @@ func (c *Conversation) Events() <-chan harness.Event { return c.events.C() }
 // the session"; with force, or when ctx ends first, it kills the group.
 // From its start, Send and Interrupt return harness.ErrStopping.
 func (c *Conversation) Stop(ctx context.Context, force bool) error {
+	if c.letGo() {
+		return nil // the session is the next daemon's
+	}
 	c.mu.Lock()
 	c.turns.BeginStop()
 	c.mu.Unlock()
@@ -394,4 +424,11 @@ func (c *Conversation) AttachPlan(context.Context) (*harness.AttachPlan, error) 
 		return nil, fmt.Errorf("rpcdriver: %s has no TUI to hand over to", c.opts.Harness)
 	}
 	return &harness.AttachPlan{Kind: harness.HandOver, Command: c.opts.Attach(c.Ref().ID)}, nil
+}
+
+// letGo says Close let go of the session.
+func (c *Conversation) letGo() bool {
+	c.permMu.Lock()
+	defer c.permMu.Unlock()
+	return c.detached
 }
