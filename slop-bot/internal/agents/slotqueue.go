@@ -62,11 +62,19 @@ func (p *pool) queuedAt(id ident.AgentID) int {
 }
 
 // ahead reports whether an agent of pl is queued ahead of id, or, for id
-// "", queued at all.
-func (p *pool) ahead(pl state.Pool, id ident.AgentID) bool {
+// "", queued at all, that a turn or start for ticket must let go first. A
+// background agent never holds up a normal one; for background work, a
+// normal agent queued anywhere, even behind it, goes first.
+func (p *pool) ahead(pl state.Pool, id ident.AgentID, ticket ident.TicketID) bool {
+	bg := p.m.background.has(ticket)
+	passed := false
 	for _, w := range p.queue {
 		if w.agent == id {
-			return false
+			if !bg {
+				return false
+			}
+			passed = true
+			continue
 		}
 		// Keep a plan wait's FIFO place through a restart, but let other
 		// harnesses use this pool until the hold clears.
@@ -75,11 +83,31 @@ func (p *pool) ahead(pl state.Pool, id ident.AgentID) bool {
 				continue
 			}
 		}
-		if p.m.slotPool(w.pool) == p.m.slotPool(pl) {
+		if p.m.slotPool(w.pool) != p.m.slotPool(pl) {
+			continue
+		}
+		switch wbg := p.m.background.has(w.ticket); {
+		case !wbg:
+			return true
+		case bg && !passed:
 			return true
 		}
 	}
 	return false
+}
+
+// waits reports whether agent id of ticket, on harness, must wait for its
+// turn: someone goes first (ahead), or it is background work and the
+// harness's week is at its cap.
+func (p *pool) waits(pl state.Pool, id ident.AgentID, ticket ident.TicketID, harness string) bool {
+	if p.ahead(pl, id, ticket) {
+		return true
+	}
+	if !p.m.background.has(ticket) {
+		return false
+	}
+	_, capped := p.m.cappedUntil(harness)
+	return capped
 }
 
 // loadQueue rebuilds the slot queue from state.db, before any agent is

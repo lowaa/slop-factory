@@ -125,7 +125,7 @@ func TestAStartForATicketThatAlreadyHasItsAgentTakesNoSecondPlace(t *testing.T) 
 		track(p, r)
 		p.holdStart(r.ticket, state.PoolNormal)
 
-		ok, victim = p.room("")
+		ok, victim = p.room("", false)
 		has, hasOther = p.hasRunner(r.ticket), p.hasRunner("other")
 	})
 
@@ -145,7 +145,7 @@ func TestAnIdleTieGoesToTheLowerAgentId(t *testing.T) {
 		for i := 9; i >= 0; i-- {
 			track(p, idleAgent(ident.AgentID(fmt.Sprintf("agent-%d", i)), since))
 		}
-		victim = p.victim("")
+		victim = p.victim("", false)
 	})
 
 	require.NotNil(t, victim)
@@ -163,14 +163,14 @@ func TestAnAgentWhoseDeliveryTookASlotIsNotParked(t *testing.T) {
 	m.slots.do(func(p *pool) {
 		track(p, a)
 		p.intents[a.id] = intentClaim
-		victim = p.victim("")
+		victim = p.victim("", false)
 		parked = p.park(a)
 	})
 	assert.Nil(t, victim)
 	assert.False(t, parked)
 
 	assert.True(t, m.slots.answer(a, intentClaim))
-	m.slots.do(func(p *pool) { victim = p.victim("") })
+	m.slots.do(func(p *pool) { victim = p.victim("", false) })
 	assert.Equal(t, a, victim, "once the machine has the delivery's outcome")
 }
 
