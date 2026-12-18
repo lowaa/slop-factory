@@ -76,6 +76,9 @@ type Nudge struct {
 type StopConv struct {
 	Grace time.Duration
 	Force bool
+	// Ending is an end's stop, which nothing refuses: a person in a TUI
+	// session doesn't keep it running, as it would a park.
+	Ending bool
 }
 
 // Shutdown asks for the conversation to be let go of for a daemon stop: a
@@ -91,8 +94,8 @@ type Requeue struct{}
 // WorktreesSynced{Gen}.
 type SyncWorktrees struct{ Gen int }
 
-// Cleanup asks for the agent's worktrees to be cleaned up, as it ends.
-type Cleanup struct{}
+// Cleanup removes the harness's workspace settings. A move keeps the worktrees.
+type Cleanup struct{ KeepWorktrees bool }
 
 // RevokeMerge asks for a merge authorisation to be revoked, as the agent
 // ends.

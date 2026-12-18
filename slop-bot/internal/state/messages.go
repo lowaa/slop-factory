@@ -565,6 +565,40 @@ func (m *Messages) asks(ctx context.Context, from Party) ([]*Ask, error) {
 	return out, nil
 }
 
+// ClosedByEnd returns agent's questions its end closed unanswered, oldest
+// first: what a moved agent left open, for its successor to ask again.
+// Permission asks aren't among them: the tool call they held up went with
+// the agent's turn.
+func (m *Messages) ClosedByEnd(ctx context.Context, agent ident.AgentID) ([]*Ask, error) {
+	q := anyAskSelect(m.db.Reader()).Where("m.sender = ?", string(AgentParty(agent))).
+		Where("a.permission IS NULL").Where("a.answer_message_id IS NULL").
+		Where("a.closed_at = (SELECT ended_at FROM agents WHERE id = ?)", string(agent))
+	out, err := scanAsks(ctx, q)
+	if err != nil {
+		return nil, fmt.Errorf("state: listing the asks agent %s's end closed: %w", agent, err)
+	}
+	return out, nil
+}
+
+// Readdress hands the tells and answers queued for from, and not yet
+// delivered, to to: a moved agent's successor reads what came for it. Its
+// system notices stay: they were about the agent that ended. It returns
+// how many moved.
+func (m *Messages) Readdress(ctx context.Context, from, to ident.AgentID) (int64, error) {
+	var n int64
+	err := m.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
+		res, err := tx.NewUpdate().Table("messages").Set("recipient = ?", string(AgentParty(to))).
+			Where("recipient = ?", string(AgentParty(from))).Where("status = ?", string(StatusQueued)).
+			Where("kind IN (?)", bun.List([]string{string(KindTell), string(KindAnswer)})).Exec(ctx)
+		if err != nil {
+			return fmt.Errorf("state: handing agent %s's messages to %s: %w", from, to, err)
+		}
+		n, err = res.RowsAffected()
+		return err
+	})
+	return n, err
+}
+
 // exec runs one update in a write transaction of its own.
 func (m *Messages) exec(ctx context.Context, update func(tx *sqlitex.Tx) *bun.UpdateQuery) error {
 	return m.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {

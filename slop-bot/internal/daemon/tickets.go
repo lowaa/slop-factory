@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
@@ -31,6 +32,16 @@ type reviewRefresher interface {
 	Refresh(ctx context.Context, ticket ident.TicketID) []state.Review
 }
 
+// mover moves a started ticket to another harness (agents.Manager).
+type mover interface {
+	Move(ctx context.Context, p ident.Principal, req *agents.MoveRequest) (*agents.Moved, error)
+}
+
+// harnessHistory is the agents a ticket has had (state.Agents).
+type harnessHistory interface {
+	ForTicket(ctx context.Context, ticket ident.TicketID) ([]*state.Agent, error)
+}
+
 // debtLinks is what filing and reading a ticket use of debt.Service: the
 // debt items a ticket pays down.
 type debtLinks interface {
@@ -43,6 +54,8 @@ type ticketRoutes struct {
 	svc     ticketService
 	views   *views
 	reviews reviewRefresher
+	mover   mover
+	history harnessHistory
 	debt    debtLinks
 }
 
@@ -56,6 +69,7 @@ func (tr *ticketRoutes) register(s *control.Server) {
 	control.Handle(s, api.AddBlockerRoute, tr.addBlocker)
 	control.Handle(s, api.RemoveBlockerRoute, tr.removeBlocker)
 	control.Handle(s, api.RefreshReviewsRoute, tr.refreshReviews)
+	control.Handle(s, api.MoveTicketRoute, tr.move)
 }
 
 func ticketID(r *control.Request) ident.TicketID { return ident.TicketID(r.PathValue("id")) }
@@ -104,8 +118,11 @@ func (tr *ticketRoutes) get(r *control.Request, _ *api.None) (*api.Ticket, error
 	}
 	out := tr.views.ticket(t)
 	out.Blockers = &api.Blockers{BlockedBy: apiEdges(bs.BlockedBy), Blocks: apiEdges(bs.Blocks)}
-	// Its debt items are extra, as its reviews are: a read that can't have
-	// them still shows the ticket.
+	// Extra, as the reviews are: a read that can't have it still shows the
+	// ticket.
+	if runs, err := tr.history.ForTicket(r.Context(), t.ID); err == nil {
+		out.Harnesses = apiHarnessRuns(runs)
+	}
 	if ds, err := tr.debt.PaidDownBy(r.Context(), t.ID); err == nil && len(ds) > 0 {
 		out.Debt = apiDebts(ds)
 	}
@@ -164,4 +181,14 @@ func (tr *ticketRoutes) refreshReviews(r *control.Request, _ *api.None) (*[]api.
 		out = []api.Review{}
 	}
 	return &out, nil
+}
+
+func (tr *ticketRoutes) move(r *control.Request, in *api.AgentSpec) (*api.MovedTicket, error) {
+	m, err := tr.mover.Move(r.Context(), r.By, &agents.MoveRequest{
+		Ticket: ticketID(r), Spec: tickets.AgentSpec{Harness: in.Harness, Model: in.Model, Effort: in.Effort}, Why: "moved by the user",
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &api.MovedTicket{Agent: string(m.Agent), From: m.From, To: apiSpec(m.To)}, nil
 }

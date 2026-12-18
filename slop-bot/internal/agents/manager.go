@@ -64,6 +64,8 @@ type Worktrees interface {
 	ForceCleanup(ctx context.Context, ticket ident.TicketID, wt *worktree.Worktree) error
 	// Scan lists the ticket worktrees on disk, recorded or not.
 	Scan(ctx context.Context) ([]*worktree.Worktree, error)
+	// Describe is where a worktree's work stands, for a handover.
+	Describe(ctx context.Context, wt *worktree.Worktree) (*worktree.Description, error)
 }
 
 // Config is the config in force, read afresh at each use: a reload or an
@@ -139,10 +141,11 @@ type slotQueueStore interface {
 	Remove(ctx context.Context, ticket ident.TicketID) (bool, error)
 }
 
-// Retainer copies an ended agent's transcript to where slop-bot keeps it
-// (store.Library).
+// Retainer copies an ended agent's transcript to where slop-bot keeps it,
+// and reads it, from the harness or from there (store.Library).
 type Retainer interface {
 	Retain(ctx context.Context, a *state.Agent) error
+	Read(ctx context.Context, a *state.Agent) ([]transcript.Entry, error)
 }
 
 // DefaultStartTimeout is Options.StartTimeout's default: generous, since a

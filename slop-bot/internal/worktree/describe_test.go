@@ -1,0 +1,64 @@
+package worktree
+
+import (
+	"context"
+	"fmt"
+	"path/filepath"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func TestDescribeSaysWhereTheWorkStands(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "a")
+	wt := f.create("1", []string{"a"}, "a")[0]
+	f.commit(wt.Path, "one", "first change")
+	f.commit(wt.Path, "two", "second change")
+	f.write(wt.Path, "README", "edited\n")
+	f.write(wt.Path, "new", "untracked\n")
+
+	d, err := f.m.Describe(context.Background(), wt)
+	require.NoError(t, err)
+	assert.Equal(t, "slop-bot/t1/work", d.Branch)
+	assert.Equal(t, "origin/main", d.Base)
+	require.Len(t, d.Ahead, 2)
+	assert.Contains(t, d.Ahead[0], "second change", "newest first")
+	assert.Contains(t, d.Ahead[1], "first change")
+	assert.Equal(t, 2, d.AheadCount)
+	assert.Equal(t, []string{" M README", "?? new"}, d.Changes)
+	assert.Equal(t, 2, d.ChangeCount)
+}
+
+func TestDescribeCapsWhatItLists(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "a")
+	wt := f.create("1", []string{"a"}, "a")[0]
+	for i := range describeLimit + 3 {
+		f.write(wt.Path, fmt.Sprintf("f%02d", i), "x\n")
+	}
+	d, err := f.m.Describe(context.Background(), wt)
+	require.NoError(t, err)
+	assert.Len(t, d.Changes, describeLimit)
+	assert.Equal(t, describeLimit+3, d.ChangeCount)
+	assert.Empty(t, d.Ahead)
+}
+
+// A repo with no origin has nothing to count commits ahead of.
+func TestDescribeWithoutADefaultBranch(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	repo := filepath.Join(f.root, "repos", "local")
+	f.run(f.root, "init", "-q", repo)
+	f.commit(repo, "README", "init")
+	f.repos["local"] = repo
+	wt := f.create("1", []string{"local"}, "local")[0]
+	f.commit(wt.Path, "one", "work")
+
+	d, err := f.m.Describe(context.Background(), wt)
+	require.NoError(t, err)
+	assert.Empty(t, d.Base)
+	assert.Empty(t, d.Ahead)
+	assert.Equal(t, "slop-bot/t1/work", d.Branch)
+}

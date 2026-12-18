@@ -337,14 +337,20 @@ type ParkChosen struct{ When }
 type DrainBegun struct{ When }
 
 // End is the agent ending for good because its ticket ended (done, by the
-// agent or a person, or cancelled): it ends Done, as the ticket's work is
-// over either way, and Reason says why (it goes with the record). Forced
-// cuts its turn off. An agent slop-bot gives up on ends Released, by GiveUp
-// or a failed resume, not by an End.
+// agent or a person, or cancelled), or moved to another harness: it ends
+// Done, as its work is over either way, and Reason says why (it goes with
+// the record). Forced cuts its turn off. An agent slop-bot gives up on ends
+// Released, by GiveUp or a failed resume, not by an End.
 type End struct {
 	When
 	Forced bool
 	Reason string
+	// Keep leaves the agent's worktrees as they are: a move's, whose
+	// successor works on in them.
+	Keep bool
+	// Grace bounds an unforced stop: the turn under way gets that long to
+	// end before it is cut off. Zero waits for it.
+	Grace time.Duration
 }
 
 // EndWorkDone is the owner's end work (RunEnd) done: the agent's
@@ -471,7 +477,8 @@ type ResumeFailed struct {
 // that never got a conversation going.
 type GiveUp struct {
 	When
-	Why string
+	Keep bool // A failed successor leaves the worktrees for the next attempt.
+	Why  string
 	// LeaveTicket doesn't park the ticket, as a recovery's give-up does: its
 	// owner decides what next (a failed start parks it itself; one cut
 	// short, or never begun, leaves it for a new agent).

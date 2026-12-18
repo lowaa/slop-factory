@@ -61,10 +61,13 @@ type limits struct {
 	toldHeld map[string]time.Time
 	// heldTickets is the hold each held ticket's event was recorded for.
 	heldTickets map[ident.TicketID]time.Time
+	// since is the start of each uninterrupted hold in this daemon.
+	since map[string]time.Time
 }
 
 func newLimits() *limits {
-	return &limits{latest: map[limitKey]state.HarnessLimit{}, toldHeld: map[string]time.Time{}, heldTickets: map[ident.TicketID]time.Time{}}
+	return &limits{latest: map[limitKey]state.HarnessLimit{}, toldHeld: map[string]time.Time{}, heldTickets: map[ident.TicketID]time.Time{},
+		since: map[string]time.Time{}}
 }
 
 // loadLimits restores the limits a previous run recorded, so a restarted
@@ -78,6 +81,9 @@ func (m *Manager) loadLimits(ctx context.Context) error {
 	defer m.limits.mu.Unlock()
 	for _, l := range saved {
 		m.limits.latest[limitKey{l.Harness, l.Window}] = l
+		if !m.holdsUntil(&l).IsZero() {
+			m.limits.since[l.Harness] = m.opts.Clock.Now()
+		}
 	}
 	return nil
 }
@@ -91,6 +97,9 @@ func (m *Manager) reportLimit(ctx context.Context, name string, l *harness.Limit
 	defer m.limits.reports.Unlock()
 	hl := state.HarnessLimit{Harness: name, Window: l.Window, UsedPercent: l.UsedPercent, ResetsAt: l.ResetsAt, ReportedAt: m.opts.Clock.Now(), Weekly: l.Weekly}
 	m.limits.mu.Lock()
+	// Track the transition here. Scheduler passes can coalesce a release
+	// and a fresh hold, or run well after the first report.
+	wasHeld := !m.latestUntilLocked(name, m.holdsUntil).IsZero()
 	key := limitKey{hl.Harness, hl.Window}
 	// Several turns can fail together. A less specific rejection must not
 	// erase an active reset learned from another one.
@@ -100,6 +109,11 @@ func (m *Manager) reportLimit(ctx context.Context, name string, l *harness.Limit
 		hl.ResetsAt = prev.ResetsAt
 	}
 	m.limits.latest[key] = hl
+	if m.latestUntilLocked(name, m.holdsUntil).IsZero() {
+		delete(m.limits.since, name)
+	} else if !wasHeld {
+		m.limits.since[name] = hl.ReportedAt
+	}
 	m.limits.mu.Unlock()
 	if err := m.opts.State.Settings.SetHarnessLimit(ctx, &hl); err != nil {
 		m.opts.Logger.Warn("agents: recording a harness limit", "harness", name, "err", err)
@@ -170,6 +184,11 @@ func (m *Manager) cappedUntil(name string) (time.Time, bool) {
 func (m *Manager) latestUntil(name string, until func(*state.HarnessLimit) time.Time) (time.Time, bool) {
 	m.limits.mu.Lock()
 	defer m.limits.mu.Unlock()
+	last := m.latestUntilLocked(name, until)
+	return last, !last.IsZero()
+}
+
+func (m *Manager) latestUntilLocked(name string, until func(*state.HarnessLimit) time.Time) time.Time {
 	var last time.Time
 	for k, l := range m.limits.latest {
 		if k.harness != name {
@@ -179,7 +198,7 @@ func (m *Manager) latestUntil(name string, until func(*state.HarnessLimit) time.
 			last = u
 		}
 	}
-	return last, !last.IsZero()
+	return last
 }
 
 // Limits is every harness's latest report of each window, by harness and

@@ -68,7 +68,7 @@ type agentHost interface {
 	queueUserNote(ctx context.Context, from ident.AgentID, body string) error
 	reportLimit(ctx context.Context, name string, l *harness.Limit)
 	retain(ctx context.Context, id ident.AgentID)
-	cleanup(ctx context.Context, id ident.AgentID, ticket ident.TicketID)
+	cleanup(ctx context.Context, id ident.AgentID, ticket ident.TicketID, keepWorktrees bool)
 	advanceTo(ctx context.Context, by ident.Principal, id ident.TicketID, target tickets.Status) error
 	afterGiveUp(ctx context.Context, id ident.AgentID, ticket ident.TicketID, why string) error
 	requeue(ctx context.Context, id ident.AgentID, held []*harness.Message)

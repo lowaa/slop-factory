@@ -19,6 +19,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentstore"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/transcript"
 )
 
 // runningAgent is an idle agent of a bare manager over a real state.db,
@@ -169,6 +170,11 @@ func (h *heldRetain) Retain(context.Context, *state.Agent) error {
 	close(h.entered)
 	<-h.release
 	return nil
+}
+
+// Read reads nothing: no test of a held retain starts a handover.
+func (h *heldRetain) Read(context.Context, *state.Agent) ([]transcript.Entry, error) {
+	return nil, transcript.ErrNotFound
 }
 
 // An agent that ends as the daemon stops has its end said, and its actor

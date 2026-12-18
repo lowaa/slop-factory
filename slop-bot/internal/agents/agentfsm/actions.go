@@ -342,19 +342,19 @@ var (
 	})
 
 	endCleanup = do("clean up", func(c *agentCtx, ev Event, o out) {
-		why := c.EndReason
+		why, keep := c.EndReason, c.EndKeeps
 		if e, ok := ev.(End); ok {
-			why = e.Reason
+			why, keep = e.Reason, e.Keep
 		}
 		note(o, why)
-		o.Emit(Cleanup{})
+		o.Emit(Cleanup{KeepWorktrees: keep})
 		o.Emit(Record{Type: api.EventFinished, Why: why})
 	})
 
 	giveUp = doOn("give up", func(c *agentCtx, ev GiveUp, o out) {
 		c.Recovering = false
 		note(o, ev.Why)
-		o.Emit(Cleanup{})
+		o.Emit(Cleanup{KeepWorktrees: ev.Keep})
 		o.Emit(Record{Type: api.EventReleased, Why: ev.Why, LeaveTicket: ev.LeaveTicket})
 	})
 
@@ -683,13 +683,13 @@ var (
 // The Lifecycle region's actions.
 var (
 	ending = doOn("stop for good", func(c *agentCtx, ev End, o out) {
-		c.EndReason = ev.Reason
+		c.EndReason, c.EndKeeps = ev.Reason, ev.Keep
 		o.Emit(RevokeMerge{})
 		if c.Lease {
 			releaseLease(c, o, c.Holder)
 		}
 		if convUp(c) {
-			o.Emit(StopConv{Force: ev.Forced})
+			o.Emit(StopConv{Force: ev.Forced, Grace: ev.Grace, Ending: true})
 		}
 		answer(c, o, &c.Pending.Attach, nil, ErrNotLive)
 		answer(c, o, &c.Pending.HandBack, OutcomeEnded, nil)

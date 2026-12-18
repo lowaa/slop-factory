@@ -60,7 +60,7 @@ harnesses:
   codex: {limit_threshold: 80}
   agy: {driver: tui, permissive: false, model: gemini-x}
   pi:
-agents: {nudges: 5, stall_after: 30m, ask_reminder_after: 2h, attach_lease: 1m}
+agents: {nudges: 5, stall_after: 30m, ask_reminder_after: 2h, attach_lease: 1m, move_grace: 2m, auto_move: {after: 45m, to: [codex, pi]}}
 retention: {transcripts: 72h, events: 48h, state_changes: 12h, messages: 6h, agents: 96h}
 doctor: {require: [gh, shellcheck]}
 `)
@@ -81,6 +81,9 @@ doctor: {require: [gh, shellcheck]}
 	assert.Equal(t, []string{"gh", "shellcheck"}, c.Doctor.Require)
 	assert.Equal(t, 30*time.Minute, c.Agents.StallAfter.D())
 	assert.Equal(t, time.Minute, c.Agents.AttachLease.D())
+	assert.Equal(t, 2*time.Minute, c.Agents.MoveGrace.D())
+	assert.Equal(t, AutoMove{After: Duration(45 * time.Minute), To: []string{"codex", "pi"}}, c.Agents.AutoMove)
+	assert.True(t, c.Agents.AutoMove.On())
 	assert.Equal(t, 48*time.Hour, c.Retention.Events.D())
 	assert.Equal(t, 12*time.Hour, c.Retention.StateChanges.D())
 	assert.Equal(t, 6*time.Hour, c.Retention.Messages.D())
@@ -118,6 +121,11 @@ func TestInvalidConfigsNameTheField(t *testing.T) {
 		"negative changes":      {"retention: {state_changes: -1m}\n", "retention.state_changes: -1m is negative"},
 		"tiny attach lease":     {"agents: {attach_lease: 10ms}\n", "agents.attach_lease: 10ms is below 1s"},
 		"negative stall":        {"agents: {stall_after: -1m}\n", "stall_after and ask_reminder_after must not be negative"},
+		"zero move grace":       {"agents: {move_grace: 0s}\n", "agents.move_grace: must be positive"},
+		"auto move no target":   {"agents: {auto_move: {after: 30m}}\n", "agents.auto_move: after is set but to names no harness"},
+		"auto move no after":    {"agents: {auto_move: {to: [codex]}}\n", "agents.auto_move: to is set but after isn't"},
+		"auto move negative":    {"agents: {auto_move: {after: -1m, to: [codex]}}\n", "agents.auto_move.after: -1m is negative"},
+		"auto move unknown":     {"harnesses: {codex: {}}\nagents: {auto_move: {after: 30m, to: [pi]}}\n", `agents.auto_move.to: "pi" isn't a configured harness`},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {

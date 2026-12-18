@@ -132,13 +132,19 @@ func (d *deliverer) steer(ctx context.Context, r *agent, s *session, msgs []stat
 // the slot its start holds. It goes through the inbox like any message, so
 // a TUI agent that is pointed there finds it.
 func (d *deliverer) kickOff(ctx context.Context, r *agent, s *session, body string) *delivery {
+	// A move can leave the successor instructions from the user. Include
+	// those in its first turn, with the same sender labels as any tell.
+	pending, err := d.messages.Pending(ctx, state.AgentParty(r.id))
+	if err != nil {
+		return &delivery{kind: deliveryNone, err: err}
+	}
 	kick, err := d.messages.Enqueue(ctx, &state.NewMessage{
 		From: state.UserParty, To: state.AgentParty(r.id), Kind: state.KindSystem, Body: body,
 	})
 	if err != nil {
 		return &delivery{kind: deliveryNone, err: err}
 	}
-	out := sendOutcome(d.send(ctx, s, []state.Message{*kick}, state.DeliveryTurn))
+	out := sendOutcome(d.send(ctx, s, append([]state.Message{*kick}, pending...), state.DeliveryTurn))
 	out.turn = out.kind == deliverySent
 	return out
 }

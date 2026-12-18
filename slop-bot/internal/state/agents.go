@@ -102,6 +102,9 @@ type Agent struct {
 	State        AgentState
 	StateSince   time.Time
 	ProgressNote string
+	MovedTo      MoveTarget
+	// HandoverFrom is the predecessor until the first message goes through.
+	HandoverFrom ident.AgentID
 	// Run is what the agent's machine keeps of its run beside its state.
 	Run
 	Worktrees []Worktree
@@ -150,8 +153,9 @@ type NewAgent struct {
 	Reason string
 	// TokenHash is control.HashToken of the agent's token: state.db stores
 	// only the hash, so a leaked file leaks no live credential.
-	TokenHash string
-	Worktrees []Worktree
+	TokenHash    string
+	Worktrees    []Worktree
+	HandoverFrom ident.AgentID
 	// BlockedTold is whether the agent's first message tells it the ticket
 	// is blocked.
 	BlockedTold bool
@@ -230,6 +234,11 @@ type agentRow struct {
 	TokenHash       string `bun:"token_hash"`
 	CreatedAt       int64  `bun:"created_at"`
 	EndedAt         *int64 `bun:"ended_at"`
+	MovedTo         string `bun:"moved_to"`
+	MoveModel       string `bun:"move_model"`
+	MoveEffort      string `bun:"move_effort"`
+	MoveTurning     bool   `bun:"move_turning"`
+	HandoverFrom    string `bun:"handover_from"`
 	// Run is joined by the reads that load whole agents (one, readMany).
 	Run *runRow `bun:"rel:has-one,join:id=agent_id"`
 }
@@ -276,6 +285,8 @@ func (r *agentRow) agent() *Agent {
 		ProgressNote:    r.ProgressNote,
 		CreatedAt:       ms.Decode(r.CreatedAt),
 		EndedAt:         ms.DecodePtr(r.EndedAt),
+		MovedTo:         MoveTarget{Harness: r.MovedTo, Model: r.MoveModel, Effort: r.MoveEffort, Turning: r.MoveTurning},
+		HandoverFrom:    ident.AgentID(r.HandoverFrom),
 	}
 	if r.Run != nil {
 		a.Run = r.Run.run()
@@ -324,7 +335,7 @@ func (a *Agents) Create(ctx context.Context, n *NewAgent) (*Agent, error) {
 	}
 	at := now(a.clock)
 	row := &agentRow{
-		ID: string(n.ID), TicketID: string(n.Ticket),
+		ID: string(n.ID), TicketID: string(n.Ticket), HandoverFrom: string(n.HandoverFrom),
 		Harness: n.Harness, Driver: n.Driver, Model: n.Model, Effort: n.Effort,
 		Mode: string(ModeProgrammatic), TUISession: n.TUISession,
 		Pool: string(n.Pool), State: string(n.State), StateSince: ms.Encode(at),
@@ -409,17 +420,23 @@ func (a *Agents) ReleasedForTicket(ctx context.Context, ticket ident.TicketID) (
 // of every eligible ticket at once, asked in one query rather than two per
 // ticket.
 func (a *Agents) Taken(ctx context.Context, tickets []ident.TicketID) (map[ident.TicketID]bool, error) {
+	return a.ticketsWhere(ctx, "checking %d tickets for agents", tickets, func(q *bun.SelectQuery) *bun.SelectQuery {
+		return q.Where("ended_at IS NULL OR (state = ? AND given_up = 0)", string(StateReleased))
+	})
+}
+
+// ticketsWhere is which of tickets have an agent row where selects, in
+// one query; what names the read in its error, with the count of tickets.
+func (a *Agents) ticketsWhere(ctx context.Context, what string, tickets []ident.TicketID, where func(*bun.SelectQuery) *bun.SelectQuery) (map[ident.TicketID]bool, error) {
 	out := map[ident.TicketID]bool{}
 	if len(tickets) == 0 {
 		return out, nil
 	}
 	var rows []string
-	err := a.db.Reader().NewSelect().Table("agents").Column("ticket_id").Distinct().
-		Where("ticket_id IN (?)", bun.List(tickets)).
-		Where("ended_at IS NULL OR (state = ? AND given_up = 0)", string(StateReleased)).
-		Scan(ctx, &rows)
+	err := a.db.Reader().NewSelect().TableExpr("agents AS a").ColumnExpr("a.ticket_id").Distinct().
+		Where("a.ticket_id IN (?)", bun.List(tickets)).Apply(where).Scan(ctx, &rows)
 	if err != nil {
-		return nil, fmt.Errorf("state: checking %d tickets for agents: %w", len(tickets), err)
+		return nil, fmt.Errorf("state: "+what+": %w", len(tickets), err)
 	}
 	for _, t := range rows {
 		out[ident.TicketID(t)] = true
@@ -433,6 +450,49 @@ func (a *Agents) LatestForTicket(ctx context.Context, ticket ident.TicketID) (*A
 	return a.readOne(ctx, func(q *bun.SelectQuery) *bun.SelectQuery {
 		// rowid breaks a tie between agents created in the same millisecond.
 		return q.Where("ticket_id = ?", string(ticket)).OrderExpr("agent_row.created_at DESC, agent_row.rowid DESC")
+	})
+}
+
+// ForTicket returns every agent the ticket has had, oldest first: its
+// harness history.
+func (a *Agents) ForTicket(ctx context.Context, ticket ident.TicketID) ([]*Agent, error) {
+	return a.readMany(ctx, "listing a ticket's agents", func(q *bun.SelectQuery) *bun.SelectQuery {
+		// rowid breaks a tie between agents created in the same millisecond.
+		return q.Where("ticket_id = ?", string(ticket)).OrderExpr("agent_row.created_at, agent_row.rowid")
+	})
+}
+
+// Moved finds tickets still owed a successor. A failed start leaves the
+// handover pending so a ticket already in progress can be retried.
+func (a *Agents) Moved(ctx context.Context, tickets []ident.TicketID) (map[ident.TicketID]bool, error) {
+	return a.ticketsWhere(ctx, "checking %d tickets for moves", tickets, func(q *bun.SelectQuery) *bun.SelectQuery {
+		return q.Where("(a.moved_to <> '' OR (a.state = ? AND a.handover_from <> ''))", StateReleased).Where("a.ended_at IS NOT NULL").
+			// Newest for its ticket: no agent was created after it.
+			Where("NOT EXISTS (SELECT 1 FROM agents b WHERE b.ticket_id = a.ticket_id AND " +
+				"(b.created_at > a.created_at OR (b.created_at = a.created_at AND b.rowid > a.rowid)))")
+	})
+}
+
+// MoveTarget records the unresolved ticket fields that commit the move,
+// and whether the old agent had a turn to finish.
+type MoveTarget struct {
+	Harness, Model, Effort string
+	Turning                bool
+}
+
+// SetMovedTo marks a live agent before asking it to stop. A zero target
+// clears a move whose ticket update failed.
+func (a *Agents) SetMovedTo(ctx context.Context, id ident.AgentID, dest MoveTarget) error {
+	return a.updateLive(ctx, id, func(q *bun.UpdateQuery) *bun.UpdateQuery {
+		return q.Set("moved_to = ?", dest.Harness).Set("move_model = ?", dest.Model).
+			Set("move_effort = ?", dest.Effort).Set("move_turning = ?", dest.Turning)
+	})
+}
+
+// HandoverComplete prevents a later release from repeating a handover.
+func (a *Agents) HandoverComplete(ctx context.Context, id ident.AgentID) error {
+	return a.updateLive(ctx, id, func(q *bun.UpdateQuery) *bun.UpdateQuery {
+		return q.Set("handover_from = ''")
 	})
 }
 

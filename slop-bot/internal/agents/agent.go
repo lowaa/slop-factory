@@ -47,6 +47,9 @@ type agent struct {
 	actor   *agentActor
 	store   *agentstore.Store
 
+	// A move must exclude an attach from its status check until the end
+	// is posted. Concurrent attaches still arbitrate through the machine.
+	move   sync.RWMutex
 	status atomic.Pointer[agentStatus]
 	// changed is closed and replaced at each publish, for a waiter (await).
 	changedMu sync.Mutex

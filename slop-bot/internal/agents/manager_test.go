@@ -92,6 +92,7 @@ type harnessHooks struct {
 	forceFails func() error
 	// attachPlan, when set, fails every AttachPlan with what it returns.
 	attachPlan func() error
+	adopt      func(context.Context, ident.AgentID, string) (harness.Conversation, error)
 }
 
 func (h *harnessHooks) attachPlanFailing() func() error {
@@ -171,6 +172,16 @@ func (h *harnessHooks) get() (start func(context.Context, *harness.Workspace, *h
 type envHarness struct {
 	*fake.Harness
 	hooks *harnessHooks
+}
+
+func (e *envHarness) Features() *harness.Features {
+	f := e.Harness.Features()
+	if e.hooks != nil {
+		e.hooks.mu.Lock()
+		defer e.hooks.mu.Unlock()
+		f.Adopt = e.hooks.adopt
+	}
+	return f
 }
 
 func (e *envHarness) Capabilities() harness.Capabilities {
@@ -278,6 +289,10 @@ type recordingWorktrees struct {
 	beforeCleanup func()
 	// onDisk is what Scan finds.
 	onDisk []*worktree.Worktree
+}
+
+func (w *recordingWorktrees) Describe(_ context.Context, wt *worktree.Worktree) (*worktree.Description, error) {
+	return &worktree.Description{Branch: "slop-bot/t" + string(wt.Ticket) + "/work", Base: "origin/main"}, nil
 }
 
 func (w *recordingWorktrees) Scan(context.Context) ([]*worktree.Worktree, error) {
@@ -664,8 +679,10 @@ func (r *racingTickets) Update(ctx context.Context, by ident.Principal, id ident
 }
 
 type fixture struct {
-	t     *testing.T
-	ctl   *fake.Controller
+	t   *testing.T
+	ctl *fake.Controller
+	// names are the harnesses the fake runs as, kept across restarts.
+	names []string
 	state *state.State
 	// stateDB is state's database, for a test to make a write fail (failOn).
 	stateDB *sqlitex.DB
@@ -738,7 +755,7 @@ func newFixtureWith(t *testing.T, cfgYAML string, names []string, creds agents.C
 	})
 	require.NoError(t, err)
 	f := &fixture{t: t, self: self, creds: creds, ctl: ctl, state: st, stateDB: stateDB, logs: &logBuffer{}, tickets: ts, racing: &racingTickets{TicketingSystem: ts, done: t.Context().Done()}, clock: clk, cfg: cfg, paths: p,
-		wts: &recordingWorktrees{dir: filepath.Join(dir, "ws")}, hooks: &harnessHooks{}, archive: archive, transcripts: filepath.Join(dir, "fake-transcripts")}
+		wts: &recordingWorktrees{dir: filepath.Join(dir, "ws")}, hooks: &harnessHooks{}, archive: archive, transcripts: filepath.Join(dir, "fake-transcripts"), names: names}
 	require.NoError(t, os.MkdirAll(f.transcripts, 0o700))
 	f.limits, err = liveconfig.Load(ctx, &liveconfig.Options{
 		Config: cfg, Concurrency: st.Concurrency, Defaults: st.Settings, Events: st.Events, Logger: quiet,
@@ -752,7 +769,7 @@ func newFixtureWith(t *testing.T, cfgYAML string, names []string, creds agents.C
 			}
 		}
 	})
-	f.mgr = f.newManager(&fakeHarness{h: f.fakeHarness(), names: names, hooks: f.hooks})
+	f.mgr = f.newManager(&fakeHarness{h: f.fakeHarness(), names: f.names, hooks: f.hooks})
 	require.NoError(t, f.mgr.Start(ctx))
 	stopInCleanup(t, func() *agents.Manager { return f.mgr })
 	closeInCleanup(t, ctl)
@@ -774,7 +791,7 @@ func (f *fixture) restartWith(between func()) *agents.Manager {
 // startAgain starts a new manager over the state f's stopped one left.
 func (f *fixture) startAgain() *agents.Manager {
 	f.t.Helper()
-	m := f.newManager(&fakeHarness{h: f.fakeHarness(), hooks: f.hooks})
+	m := f.newManager(&fakeHarness{h: f.fakeHarness(), names: f.names, hooks: f.hooks})
 	require.NoError(f.t, m.Start(context.Background()))
 	stopInCleanup(f.t, func() *agents.Manager { return m })
 	closeInCleanup(f.t, f.ctl)

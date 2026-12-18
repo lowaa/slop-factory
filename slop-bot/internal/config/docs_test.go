@@ -53,6 +53,7 @@ func TestTheDocsStateTheDefaults(t *testing.T) {
 		"agents.stall_after":                      q(ShortDuration(DefaultStallAfter)),
 		"agents.ask_reminder_after":               q(ShortDuration(DefaultAskReminderAfter)),
 		"agents.attach_lease":                     q(ShortDuration(DefaultAttachLease)),
+		"agents.move_grace":                       q(ShortDuration(DefaultMoveGrace)),
 		"retention.transcripts":                   q(ShortDuration(DefaultRetention)),
 		"retention.events":                        q(ShortDuration(DefaultRetention)),
 		"retention.state_changes":                 q(ShortDuration(DefaultRetention)),

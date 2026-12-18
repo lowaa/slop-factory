@@ -624,6 +624,62 @@ ticket waits: it named its harness, or its conversation lives in one. To
 send new work elsewhere for good, rather than ticket by ticket, switch the
 default (see [the default harness](#the-default-harness-and-reloads)).
 
+`slop-bot ticket move` takes a started one to another harness by hand, and
+`agents.auto_move` does it for you after a hold has lasted long enough: see
+[moving a ticket](#moving-a-ticket-to-another-harness).
+
+## Moving a ticket to another harness
+
+Only the user can run `slop-bot ticket move <id> --harness <name>`.
+For example, `slop-bot ticket move 42 --harness codex --effort high`
+starts a fresh conversation on Codex. Omit `--model` or `--effort` to
+use the target harness's defaults.
+
+1. The daemon records the new settings and asks the current agent to
+   stop. Between turns it stops immediately. If the harness can receive
+   messages mid-turn, slop-bot first asks the agent to commit its work
+   in progress to its branch without pushing. The turn has
+   `agents.move_grace` (5 minutes by default) to finish before slop-bot
+   forces a stop.
+2. The scheduler uses the ticket's usual priority and slot limits to
+   start the successor in the same worktrees, on the same branches.
+   Uncommitted changes stay in place. The new harness gets its usual
+   briefing, permissions and merge guard.
+3. The first prompt includes the ticket, comments, pending discussion,
+   last progress note, recorded reviews, and each worktree's branch,
+   commits ahead of the default branch and uncommitted changes. A short
+   digest of recent assistant messages and tool calls comes directly
+   from the transcript without spending more plan allowance. Queued
+   messages travel with the handover. Unanswered questions reopen under
+   the successor with new ask IDs. Permission requests expire with the
+   old session.
+
+`ticket show` lists the ticket's agents in order, including each harness
+and where it moved. `status` shows the live agent's harness. Moves require
+a live agent. For a ticket without one, use `ticket set --harness`.
+A move is refused during startup, resume, attach or finish, for an
+unavailable or held target, and when the resolved harness, model and
+effort would stay the same.
+
+**Automatic moves** are off by default. Set `agents.auto_move.after` and
+`agents.auto_move.to` to move agents after a continuous plan-limit hold.
+The first configured, available fallback in the list that isn't held
+wins. A running turn can finish first. Attached and finishing agents
+stay put. The user receives a message for each automatic move. If the
+hold clears first, normal plan-limit recovery applies.
+
+A move preserves [background priority](#background-work). A weekly
+background cap alone does not trigger a move. For background tickets,
+manual moves refuse a target at its weekly cap and automatic moves skip
+it. The successor still waits for spare capacity behind normal work.
+
+A daemon restart restores holds and starts the automatic delay again.
+A move already recorded on the ticket continues on restart. If the
+old session survived, slop-bot takes it back and stops it before the
+successor can use its worktrees. If the new harness fails to start or
+cannot take its first message, the worktrees and handover stay available
+when you fix the problem and requeue the ticket.
+
 ## The default harness and reloads
 
 A ticket that leaves its harness blank runs on the default harness:

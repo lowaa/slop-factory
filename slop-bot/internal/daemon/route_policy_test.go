@@ -113,6 +113,7 @@ var routePolicy = map[string]api.Who{
 	"POST /v1/tickets/{id}/blockers":             api.Any,
 	"DELETE /v1/tickets/{id}/blockers/{blocker}": api.Any,
 	"POST /v1/tickets/{id}/reviews/refresh":      api.UserOnly,
+	"POST /v1/tickets/{id}/move":                 api.UserOnly,
 	"POST /v1/debt":                              api.Any,
 	"GET /v1/debt":                               api.Any,
 	"GET /v1/debt/{id}":                          api.Any,
