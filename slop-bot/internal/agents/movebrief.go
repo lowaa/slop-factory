@@ -73,9 +73,9 @@ func (m *Manager) takeOver(ctx context.Context, from *state.Agent, id ident.Agen
 	h := &handover{From: from, Ticket: t}
 	h.Asks = m.askAgain(ctx, from.ID, id)
 	if n, err := m.opts.State.Messages.Readdress(ctx, from.ID, id); err != nil {
-		m.opts.Logger.Warn("agents: handing a moved agent's messages on", "from", from.ID, "to", id, "err", err)
+		m.opts.Logger.Warn("agents: handing a moved agent's messages on", "agent", from.ID, "to", id, "err", err)
 	} else if n > 0 {
-		m.opts.Logger.Info("agents: handed a moved agent's messages on", "from", from.ID, "to", id, "count", n)
+		m.opts.Logger.Info("agents: handed a moved agent's messages on", "agent", from.ID, "to", id, "count", n)
 	}
 	var err error
 	if h.Reviews, err = m.opts.State.Reviews.ForTicket(ctx, t.ID); err != nil {
