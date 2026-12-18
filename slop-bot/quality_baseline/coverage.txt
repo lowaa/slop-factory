@@ -4,16 +4,17 @@
 ./cmd/gencodexproto 84.9
 ./cmd/scripted-model 84.9
 ./cmd/slop-bot 0.0
-./internal/agents 93.9
+./internal/agents 94.0
 ./internal/agents/agentfsm 100.0
 ./internal/agents/agentstore 100.0
 ./internal/agentspec 100.0
 ./internal/api 100.0
 ./internal/briefing 80.0
-./internal/cli 89.3
+./internal/cli 89.7
 ./internal/config 98.9
 ./internal/control 89.7
-./internal/daemon 91.1
+./internal/daemon 91.3
+./internal/debt 100.0
 ./internal/doctor 95.5
 ./internal/doctor/doctortest 100.0
 ./internal/execx 94.9
@@ -61,7 +62,7 @@
 ./internal/shellwords 100.0
 ./internal/sqlitex 95.2
 ./internal/sqlitex/sqlitextest 100.0
-./internal/state 95.3
+./internal/state 95.5
 ./internal/statusview 97.5
 ./internal/testexec 100.0
 ./internal/textfmt 100.0
@@ -76,4 +77,4 @@
 ./internal/upgrade/upgradetest 100.0
 ./internal/version 100.0
 ./internal/worktree 87.6
-total 92.6
+total 92.7

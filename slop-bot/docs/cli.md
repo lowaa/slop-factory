@@ -190,7 +190,7 @@ Ticket ids are as `ticket list` prints them.
 | --- | --- | --- |
 | `ticket create --title <t>` | agent | File a ticket. |
 | `ticket list` | agent | List tickets. |
-| `ticket show <id>` | agent | Show a ticket, its blockers, its reviews (one per repo: URL and state) and its comments. `-o json` carries the reviews as `reviews: [{repo, url, number, state, branch, checked_at}]`, as `ticket list -o json` does. See [reviews](concepts.md#reviews). |
+| `ticket show <id>` | agent | Show a ticket, its blockers, its reviews (one per repo: URL and state), the debt items it pays down and its comments. `-o json` carries the reviews as `reviews: [{repo, url, number, state, branch, checked_at}]`, as `ticket list -o json` does, and the debt items as `debt`, as `debt show -o json` prints each. See [reviews](concepts.md#reviews). |
 | `ticket set <id>` | agent | Change a ticket's fields. |
 | `ticket comment <id> <text>` | agent | Comment: for product decisions, blockers and scope changes. |
 | `ticket block <id> --on <blocker>` | agent | Make a ticket wait on another. |
@@ -215,6 +215,7 @@ Ticket ids are as `ticket list` prints them.
 | `--urgent` | put it in the urgent pool (agents: only for something breaking the pipeline) |
 | `--reason <text>` | why it's urgent (required for agents) |
 | `--auto-merge` | let the agent merge without a person (user only) |
+| `--debt <id>` | a [debt item](concepts.md#the-tech-debt-log) it pays down; repeat. Each must be open and paid down by no other ticket, or nothing is filed. They close when the ticket is done. |
 
 `ticket set` takes the same `--body`, `--body-file`, `--harness`, `--model`,
 `--effort`, `--urgent` (`--urgent=false` clears it), `--reason`,
@@ -236,11 +237,26 @@ Ticket statuses: `preparing`, `discussion`, `open`, `in_progress`,
 `misconfigured`, `done`, `cancelled`. A ticket with open blockers is
 "blocked" whatever its status.
 
+### The tech-debt log
+
+`slop-bot debt` is an **agent** command group: agents and the user use
+it alike. See [the tech-debt log](concepts.md#the-tech-debt-log).
+
+| Command | Meaning |
+| --- | --- |
+| `debt add --repo <name> [--where <path[:line[:column]]>] [--kind <kind>] <text>` | Record debt noticed and not fixed: what it is and why it matters. An agent's item is linked to its ticket. `--repo` must be in the repo lookup; `--where` is repo-relative, `path`, `path:line` or a compiler's `path:line:column` (the column is dropped); `--kind` is one of `design`, `code`, `test`, `docs`, `security`, `perf`, `deps`, `build`. An item that repeats an open one records nothing, and prints the open one (`-o json`: `{debt, duplicate}`). |
+| `debt list [--repo <name>] [--open\|--all]` | The open items, oldest first, or with `--all` the closed ones too. The table's `TICKET` is the recording ticket, `STATE` is `open`, `paydown <ticket>` or `closed`. |
+| `debt show <id>` | One item: where it is, who recorded it, the ticket paying it down, and how it was closed. |
+| `debt close <id> --reason <text> [--ticket <id>]` | Close an item: fixed (`--ticket` names the ticket that fixed it) or not worth fixing, saying why. `--reason` is required; a closed item can't be closed again (`debt_closed`). |
+
+Each command supports `-o json`. Error codes include `debt_invalid`
+(exit 65), `debt_not_found` (66), `debt_closed` and `debt_linked` (1).
+
 ### Watching and talking to agents
 
 | Command | Meaning |
 | --- | --- |
-| `status` | Every agent, as `tui` shows it: ticket, agent, title, ticket status, state with the time in it and the nudges it has had (and `(parked)`), its last activity (how long since its newest conversation event, and its last tool, so a silent agent reads as silent), harness, model and effort, pool, open blockers, the ticket's reviews by number (`#34`, or `repo#34` each when it has reviews in more than one repo; the URLs are too wide for the table, and are in `status -o json`'s `reviews` and in `ticket show`) and note. Above them, the pools' use, autonomy and its budget, and each harness's plan allowance. `--settings` adds the values the daemon runs with and where each came from (the file, a default, derived, or a runtime override). A `default harness:` line shows when `harness default` has switched it from the file's. (Agent, see below.) |
+| `status` | Every agent, as `tui` shows it: ticket, agent, title, ticket status, state with the time in it and the nudges it has had (and `(parked)`), its last activity (how long since its newest conversation event, and its last tool, so a silent agent reads as silent), harness, model and effort, pool, open blockers, the ticket's reviews by number (`#34`, or `repo#34` each when it has reviews in more than one repo; the URLs are too wide for the table, and are in `status -o json`'s `reviews` and in `ticket show`) and note. Above them, the pools' use, autonomy and its budget, and each harness's plan allowance. `--settings` adds the values the daemon runs with and where each came from (the file, a default, derived, or a runtime override). A `default harness:` line shows when `harness default` has switched it from the file's. With `-o json`, `debt` gives open [debt item](concepts.md#the-tech-debt-log) counts by repo. (Agent, see below.) |
 | `watch <agent\|ticket>` | Follow an agent live: every event about the agent and its ticket (its turns, tool calls and text, state changes, nudges, parks, holds, refused merges), each with its detail. |
 | `attach <agent\|ticket>` | Take an agent over in its harness's TUI, in this terminal. Quitting the TUI hands the agent back. See below. |
 | `detach <agent\|ticket>` | Hand an attached agent back from another terminal, which ends its TUI. |
@@ -316,6 +332,7 @@ These are the commands the briefing gives agents. Users may run most too.
 | `tell <agent\|ticket\|user> <text>` | Message an agent (by id, or by its ticket's id) or the user. |
 | `inbox` | Read your messages. |
 | `ticket ...` | The ticket commands above, except `assign` and `refresh-reviews`. |
+| `debt ...` | The [tech-debt log](#the-tech-debt-log) commands above. |
 
 `tell` flags:
 

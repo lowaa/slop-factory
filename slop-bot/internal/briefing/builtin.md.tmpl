@@ -111,6 +111,15 @@ Repos on this machine (the repo lookup):
   {{- end}}
 - You can't set AutoMerge: only the user can.
 
+## Tech debt
+
+Record debt you notice and leave unfixed with
+`{{.CLI}} debt add --repo <name> [--where <path[:line[:column]]>] [--kind <kind>] "what it is and why it matters"`.
+The log links new items to this ticket and returns an existing open item
+if it matches. You can mention the debt in your done note too. When filing
+a ticket to fix it, include `--debt <id>` for each item. Completing that
+ticket closes the linked items.
+
 {{- if .HarnessNotes}}
 
 ## Notes for this harness

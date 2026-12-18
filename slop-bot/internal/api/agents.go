@@ -202,6 +202,8 @@ type Status struct {
 	// Settings are the values the daemon runs with, outside the harness
 	// tables: what its config file said, and what it defaulted or derived.
 	Settings []Setting `json:"settings,omitempty"`
+	// Debt is the debt log's open items per repo, for repos with any.
+	Debt map[string]int `json:"debt,omitempty"`
 	// DefaultHarness is the default harness in force.
 	DefaultHarness *DefaultHarness `json:"default_harness,omitempty"`
 }

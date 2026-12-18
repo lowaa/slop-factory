@@ -52,6 +52,29 @@ func TestDatabaseFailuresAreWrappedWithTheirOperation(t *testing.T) {
 			wantMsg: "state: reading reviews",
 		},
 		{
+			name:    "reading a debt item",
+			call:    func(ctx context.Context, f *fixture) error { _, err := f.Debts.Get(ctx, 1); return err },
+			wantMsg: "state: reading debt item 1",
+		},
+		{
+			name: "listing debt items",
+			call: func(ctx context.Context, f *fixture) error {
+				_, err := f.Debts.List(ctx, &state.DebtQuery{})
+				return err
+			},
+			wantMsg: "state: listing debt items",
+		},
+		{
+			name:    "counting open debt items",
+			call:    func(ctx context.Context, f *fixture) error { _, err := f.Debts.OpenCounts(ctx); return err },
+			wantMsg: "state: counting open debt items",
+		},
+		{
+			name:    "settling a ticket's debt items",
+			call:    func(ctx context.Context, f *fixture) error { return f.Debts.TicketEnded(ctx, "7", true) },
+			wantMsg: "state: settling ticket 7's debt items",
+		},
+		{
 			name:    "reading a merge grant",
 			call:    func(ctx context.Context, f *fixture) error { _, err := f.MergeGrants.Granted(ctx, "7"); return err },
 			wantMsg: "state: reading ticket 7's merge grant",
