@@ -1,0 +1,46 @@
+## Health audit for {{.Repo}}
+
+Leave the code unchanged. Finish with a short comment on this ticket and
+`slop-bot done`. No pull request is needed for the audit.
+
+### Gather evidence
+
+- Run the repo's go-quality `./health.sh` in your worktree. Read
+  `health-report/health.md` and `health-report/health.json`. If a collector
+  fails, use the partial results and name the gaps.
+  If the report is unavailable, say so in the comment and continue with the other evidence.
+  Never treat missing measurements as zero.
+- Read CLAUDE.md, AGENTS.md and the design docs where present. Review the
+  merged changes with `git log --first-parent {{.Base}}..{{.Head}}` and
+  inspect the diffs. {{if .LastAudit.IsZero}}This is the first audit. The range starts when the trigger was enabled.{{else}}The previous audit was filed at {{.LastAudit.UTC}}.{{end}}
+- Read `slop-bot debt list --repo {{.Repo}} --open -o json` ({{.OpenDebt}} open
+  at filing) and `slop-bot ticket list -o json`. Confirm each open item
+  against the code, or use `slop-bot debt close <id> --reason "…"` to explain
+  why it no longer applies. Leave valid deferred items open.
+
+### Judge and rank
+
+Look for the same concept under different names, layering violations,
+packages with too many responsibilities, inconsistent error handling,
+leaky abstractions and drift from the design or conventions. Follow low
+mutation scores to tests that would pass even if the behaviour broke.
+Check the actual assertions and call sites. Drop unsupported findings.
+
+Group duplicate findings, reuse existing debt items and skip work covered
+by open tickets or a live paydown. Rank the rest by impact and strength
+of evidence. Comment with the report's key numbers, score ages, evidence
+gaps, debt decisions and ranked recommendations, including filed ticket IDs.
+
+{{if .MaxPaydownTickets -}}
+File at most {{.MaxPaydownTickets}} paydown ticket{{if ne .MaxPaydownTickets 1}}s{{end}} in rank order, fewer if warranted.
+They wait for user assignment and run in the background.
+For new findings record the debt first with `slop-bot debt add --repo {{.Repo}} --where <path> "what and why"`.
+Use `slop-bot ticket create --repo {{.Repo}} --title "…" --body "…" --debt <id>`,
+repeating --debt for every item paid down. Each ticket must have one
+concrete aim, such as merging two date helpers. Cite files, relevant
+report numbers where available and the cost of leaving it. Preserve
+behaviour and name the covering outer tests or require them to be added
+first. Never lower coverage or mutation baselines.
+{{else -}}
+Report only. Do not file any paydown tickets.
+{{end -}}

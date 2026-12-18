@@ -41,6 +41,7 @@ func TestTheDocsStateTheDefaults(t *testing.T) {
 	q := func(v any) string { return fmt.Sprintf("`%v`", v) }
 	for key, want := range map[string]string{
 		"workspace_dir":                           q(DefaultWorkspaceDir),
+		"repos[].audit.max_paydown_tickets":       q((&Audit{}).Limit()),
 		"default_harness":                         q(registry.Builtin.Default().Name),
 		"ticketing.system":                        q(DefaultTicketing),
 		"log_level":                               q(DefaultLogLevel),

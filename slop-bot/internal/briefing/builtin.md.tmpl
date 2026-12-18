@@ -98,7 +98,7 @@ Repos on this machine (the repo lookup):
 
 - Filing a follow-up or split-out ticket: `{{.CLI}} ticket create`.
   {{- if .Autonomy}} Autonomy is **on**: tickets you file are picked up by
-  agents straight away, so file only what should be worked.
+  agents straight away, except audit paydowns which wait for user assignment.
   {{- else}} Autonomy is **off**: tickets you file wait for the user to
   accept them.{{end}}
 - Blockers: if your ticket needs another done first, `{{.CLI}} ticket block
@@ -119,6 +119,10 @@ The log links new items to this ticket and returns an existing open item
 if it matches. You can mention the debt in your done note too. When filing
 a ticket to fix it, include `--debt <id>` for each item. Completing that
 ticket closes the linked items.
+
+For a paydown ticket, preserve behaviour. Identify the outer tests that
+protect it or add them before refactoring. A paydown merge must never
+lower coverage or mutation baselines. Do not rebaseline to pass a gate.
 
 {{- if .HarnessNotes}}
 

@@ -136,7 +136,7 @@ func newRig(t *testing.T) *rig {
 // userTicket files a ticket as the user.
 func (r *rig) userTicket(t *testing.T, nt *tickets.NewTicket) *tickets.Ticket {
 	t.Helper()
-	got, err := r.svc.Create(context.Background(), ident.UserPrincipal(), nt, false)
+	got, err := r.svc.Create(context.Background(), ident.UserPrincipal(), nt, &ticketsvc.Filing{})
 	require.NoError(t, err)
 	return got
 }
@@ -148,7 +148,7 @@ func agentOf(parent *tickets.Ticket) ident.Principal {
 
 func (r *rig) agentFiles(t *testing.T, parent *tickets.Ticket) (*tickets.Ticket, error) {
 	t.Helper()
-	return r.svc.Create(context.Background(), agentOf(parent), &tickets.NewTicket{Title: "child"}, false)
+	return r.svc.Create(context.Background(), agentOf(parent), &tickets.NewTicket{Title: "child"}, &ticketsvc.Filing{})
 }
 
 func (r *rig) cancel(t *testing.T, id ident.TicketID) {
@@ -190,7 +190,7 @@ func TestTwoFilingsRacingForTheLastBudgetPlaceGetOne(t *testing.T) {
 	r.store.mu.Unlock()
 	first := make(chan error, 1)
 	go func() {
-		_, err := r.svc.Create(context.Background(), agentOf(parent), &tickets.NewTicket{Title: "two"}, false)
+		_, err := r.svc.Create(context.Background(), agentOf(parent), &tickets.NewTicket{Title: "two"}, &ticketsvc.Filing{})
 		first <- err
 	}()
 	<-entered
@@ -211,7 +211,7 @@ func TestAFilingWhoseBudgetCantBeCountedFails(t *testing.T) {
 	parent := r.userTicket(t, &tickets.NewTicket{Title: "parent"})
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	_, err := r.svc.Create(ctx, agentOf(parent), &tickets.NewTicket{Title: "child"}, false)
+	_, err := r.svc.Create(ctx, agentOf(parent), &tickets.NewTicket{Title: "child"}, &ticketsvc.Filing{})
 	require.Error(t, err)
 	assert.NotErrorIs(t, err, ticketsvc.ErrBudget)
 	for range 2 {
@@ -225,7 +225,7 @@ func TestAFailedFilingGivesItsBudgetPlaceBack(t *testing.T) {
 	t.Parallel()
 	r := newRig(t)
 	parent := r.userTicket(t, &tickets.NewTicket{Title: "parent"})
-	_, err := r.svc.Create(context.Background(), agentOf(parent), &tickets.NewTicket{Title: ""}, false)
+	_, err := r.svc.Create(context.Background(), agentOf(parent), &tickets.NewTicket{Title: ""}, &ticketsvc.Filing{})
 	require.Error(t, err, "a ticket needs a title")
 	for range 2 {
 		_, err := r.agentFiles(t, parent)
@@ -291,7 +291,7 @@ func TestAnAgentsFilingIsAssignedToTheUserOnlyWhileAutonomyIsOn(t *testing.T) {
 			r.autonomy.on = tc.autonomous
 			parent := r.userTicket(t, &tickets.NewTicket{Title: "parent"})
 			// The agent asks for an assignee; the bot decides regardless.
-			got, err := r.svc.Create(context.Background(), agentOf(parent), &tickets.NewTicket{Title: "c", Assignee: "someone"}, true)
+			got, err := r.svc.Create(context.Background(), agentOf(parent), &tickets.NewTicket{Title: "c", Assignee: "someone"}, &ticketsvc.Filing{Assign: true})
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, got.AssigneeID)
 		})
@@ -304,11 +304,11 @@ func TestAUsersFilingIsAssignedToThemOnlyWhenAsked(t *testing.T) {
 	r.autonomy.on = true
 	ctx := context.Background()
 
-	plain, err := r.svc.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: "plain"}, false)
+	plain, err := r.svc.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: "plain"}, &ticketsvc.Filing{})
 	require.NoError(t, err)
 	assert.Empty(t, plain.AssigneeID, "autonomy doesn't assign a user's filing")
 
-	assigned, err := r.svc.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: "mine"}, true)
+	assigned, err := r.svc.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: "mine"}, &ticketsvc.Filing{Assign: true})
 	require.NoError(t, err)
 	assert.Equal(t, user, assigned.AssigneeID)
 }
@@ -390,7 +390,7 @@ func TestReposNotInTheConfigOrNamedTwiceAreRefused(t *testing.T) {
 			r := newRig(t)
 			ctx := context.Background()
 
-			_, err := r.svc.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: "t", Repos: repos}, false)
+			_, err := r.svc.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: "t", Repos: repos}, &ticketsvc.Filing{})
 			require.ErrorIs(t, err, tickets.ErrInvalid)
 
 			tk := r.userTicket(t, &tickets.NewTicket{Title: "t", Repos: []string{"a"}})

@@ -16,7 +16,7 @@ import (
 // ticketService is what the ticket routes use of ticketsvc.Service, which
 // owns slop-bot's rules over the ticketing system's.
 type ticketService interface {
-	Create(ctx context.Context, by ident.Principal, nt *tickets.NewTicket, assign bool) (*tickets.Ticket, error)
+	Create(ctx context.Context, by ident.Principal, nt *tickets.NewTicket, filing *ticketsvc.Filing) (*tickets.Ticket, error)
 	List(ctx context.Context, q *tickets.Query) ([]*tickets.Ticket, error)
 	Get(ctx context.Context, id ident.TicketID) (*tickets.Ticket, *tickets.BlockerSet, error)
 	Update(ctx context.Context, by ident.Principal, id ident.TicketID, ch *tickets.TicketChange, spec *ticketsvc.SpecChange) (*tickets.Ticket, error)
@@ -57,6 +57,9 @@ type ticketRoutes struct {
 	mover   mover
 	history harnessHistory
 	debt    debtLinks
+	audits  interface {
+		CheckPaydown(context.Context, ident.TicketID, bool) (bool, error)
+	}
 }
 
 func (tr *ticketRoutes) register(s *control.Server) {
@@ -77,7 +80,18 @@ func ticketID(r *control.Request) ident.TicketID { return ident.TicketID(r.PathV
 // create files the ticket; one naming debt items it pays down is filed
 // through the debt log, which links them.
 func (tr *ticketRoutes) create(r *control.Request, in *api.NewTicket) (*api.Ticket, error) {
-	file := func() (*tickets.Ticket, error) { return tr.svc.Create(r.Context(), r.By, newTicketFrom(in), in.Assign) }
+	file := func() (*tickets.Ticket, error) {
+		// PayDown serialises link validation, the cap check and creation.
+		filing := &ticketsvc.Filing{Assign: in.Assign}
+		if !r.By.IsUser() {
+			var err error
+			filing.AuditPaydown, err = tr.audits.CheckPaydown(r.Context(), r.By.Ticket, len(in.Debt) > 0)
+			if err != nil {
+				return nil, err
+			}
+		}
+		return tr.svc.Create(r.Context(), r.By, newTicketFrom(in), filing)
+	}
 	var t *tickets.Ticket
 	var err error
 	if len(in.Debt) > 0 {

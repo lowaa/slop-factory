@@ -33,6 +33,9 @@ func TestCursorsArePerSystem(t *testing.T) {
 	pos, _, err = f.Cursors.Get(ctx, "another-system")
 	require.NoError(t, err)
 	assert.Equal(t, "abc", pos)
+	positions, err := f.Cursors.Positions(ctx, "another-")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"abc"}, positions)
 }
 
 // Migration 00008 keys the ticket feed's cursor by system: local mode's,

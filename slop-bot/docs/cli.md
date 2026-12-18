@@ -217,7 +217,7 @@ Ticket ids are as `ticket list` prints them.
 | `--reason <text>` | why it's urgent (required for agents) |
 | `--background` | run it only on spare capacity, after other work (see [background work](concepts.md#background-work)); never with `--urgent` |
 | `--auto-merge` | let the agent merge without a person (user only) |
-| `--debt <id>` | implies `--background`. A [debt item](concepts.md#the-tech-debt-log) it pays down; repeat. Each must be open and paid down by no other ticket, or nothing is filed. They close when the ticket is done. |
+| `--debt <id>` | implies `--background`. A [debt item](concepts.md#the-tech-debt-log) it pays down; repeat. Each must be open and paid down by no other ticket, or nothing is filed. They close when the ticket is done. An [audit agent](concepts.md#health-audits) must supply at least one link and stay within its filing cap. |
 
 `ticket set` takes the same `--body`, `--body-file`, `--harness`, `--model`,
 `--effort`, `--urgent` (`--urgent=false` clears it), `--reason`,

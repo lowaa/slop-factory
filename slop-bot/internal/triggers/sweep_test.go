@@ -96,7 +96,7 @@ func TestAuditThresholdsAndGapSurviveRestart(t *testing.T) {
 	assert.Equal(t, []string{"app"}, tk.Repos)
 	assert.Equal(t, tickets.StatusOpen, tk.Status)
 	assert.Contains(t, tk.Body, "2 merged PRs, 9 changed lines")
-	assert.Contains(t, tk.Body, "health")
+	assert.Contains(t, tk.Body, "at most 5 paydown tickets")
 	s = New(o)
 	h.head = "three"
 	h.changes = []Change{{Lines: 10}}
@@ -111,6 +111,10 @@ func TestAuditThresholdsAndGapSurviveRestart(t *testing.T) {
 	p = sweep(t, s)
 	require.NotEmpty(t, p.OpenTicket)
 	assert.NotEqual(t, string(tk.ID), p.OpenTicket)
+	next, err := o.Tickets.Get(ctx, ident.TicketID(p.OpenTicket))
+	require.NoError(t, err)
+	assert.Contains(t, next.Body, "previous audit was filed at")
+	assert.Contains(t, next.Body, "two..three")
 	h.head = "four"
 	clk.Advance(week)
 	assert.Equal(t, p.OpenTicket, sweep(t, s).OpenTicket, "an open audit suppresses the next one")
@@ -145,6 +149,9 @@ func TestCustomTicketRetriesAndKeepsReposIndependent(t *testing.T) {
 	assert.Equal(t, "release notes", tk.Title)
 	assert.False(t, tk.Background)
 	assert.Contains(t, tk.Body, "summarise the work")
+	paydown, err := s.CheckPaydown(t.Context(), tk.ID, false)
+	require.NoError(t, err)
+	assert.False(t, paydown)
 }
 
 // A remote backend can commit a ticket but lose the response.
@@ -166,6 +173,11 @@ func TestFilingSurvivesLostCursorWrite(t *testing.T) {
 	o.Tickets = lostResponse{store}
 	require.ErrorContains(t, s.Sweep(t.Context()), "lost response")
 	o.Tickets = store
+	filed, err := tickets.ListAll(t.Context(), store, nil)
+	require.NoError(t, err)
+	require.Len(t, filed, 1)
+	_, err = New(o).CheckPaydown(t.Context(), filed[0].ID, false)
+	require.ErrorContains(t, err, "requires --debt")
 	h.head = "second"
 	h.changes = []Change{{Lines: 4}}
 	p := sweep(t, New(o))
@@ -175,6 +187,8 @@ func TestFilingSurvivesLostCursorWrite(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, ts, 1)
 	assert.Equal(t, string(ts[0].ID), p.OpenTicket)
+	_, err = New(o).CheckPaydown(t.Context(), ts[0].ID, false)
+	require.ErrorContains(t, err, "requires --debt")
 }
 
 func TestLinkedPaydownDoesNotCountEvenAfterPriorityChanges(t *testing.T) {
@@ -200,4 +214,94 @@ func TestLinkedPaydownDoesNotCountEvenAfterPriorityChanges(t *testing.T) {
 		assert.Equal(t, 1, p.MergedPRs)
 		assert.Equal(t, 4, p.ChangedLines)
 	}
+}
+
+func TestAuditLimitSurvivesRestartAndConfigEdits(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	o, h, _ := fixture(t)
+	repo := &o.Config.Current().Repos[1]
+	repo.Audit.MaxPaydownTickets = new(1)
+	s := New(o)
+	sweep(t, s)
+	h.head, h.changes = "head", []Change{{Lines: 10}}
+	id := ident.TicketID(sweep(t, s).OpenTicket)
+	audit, err := o.Tickets.Get(ctx, id)
+	require.NoError(t, err)
+	assert.Contains(t, audit.Body, "git log --first-parent base..head")
+	assert.Contains(t, audit.Body, "first audit")
+	paydown, err := s.CheckPaydown(ctx, id, true)
+	require.NoError(t, err)
+	assert.True(t, paydown)
+	child, err := o.Tickets.Create(ctx, ident.AgentPrincipal("agent", id), &tickets.NewTicket{Title: "merge helpers"})
+	require.NoError(t, err)
+	_, err = o.Tickets.Update(ctx, ident.UserPrincipal(), child.ID, &tickets.TicketChange{Status: new(tickets.StatusCancelled)})
+	require.NoError(t, err)
+	repo.Triggers = nil
+	repo.Audit.MaxPaydownTickets = new(7)
+	s = New(o)
+	_, err = s.CheckPaydown(ctx, id, true)
+	require.ErrorContains(t, err, "limit of 1")
+	paydown, err = s.CheckPaydown(ctx, child.ID, false)
+	require.NoError(t, err)
+	assert.False(t, paydown)
+}
+
+func TestReportOnlyAuditRefusesPaydowns(t *testing.T) {
+	t.Parallel()
+	o, h, _ := fixture(t)
+	o.Config.Current().Repos[1].Audit.MaxPaydownTickets = new(0)
+	s := New(o)
+	sweep(t, s)
+	h.head, h.changes = "head", []Change{{Lines: 10}}
+	id := ident.TicketID(sweep(t, s).OpenTicket)
+	audit, err := o.Tickets.Get(t.Context(), id)
+	require.NoError(t, err)
+	assert.Contains(t, audit.Body, "Report only")
+	assert.NotContains(t, audit.Body, "ticket create")
+	_, err = s.CheckPaydown(t.Context(), id, true)
+	require.ErrorContains(t, err, "limit of 0")
+}
+
+func TestAuditDoesNotFileWithAnOutdatedCap(t *testing.T) {
+	t.Parallel()
+	o, _, _ := fixture(t)
+	rule := &o.Config.Current().Repos[1].Triggers[0]
+	_, err := New(o).file(t.Context(), rule, &api.TriggerProgress{Repo: "app"}, &position{AuditLimit: new(1)})
+	require.ErrorContains(t, err, "trigger changed")
+}
+
+func TestAuditCheckFailsClosedWithUnreadableState(t *testing.T) {
+	t.Parallel()
+	o, _, _ := fixture(t)
+	s := New(o)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, err := s.CheckPaydown(ctx, "1", true)
+	require.ErrorIs(t, err, context.Canceled)
+	require.NoError(t, o.State.Cursors.Set(t.Context(), s.namespace()+"app/check", "bad position"))
+	_, err = s.CheckPaydown(t.Context(), "1", true)
+	require.ErrorContains(t, err, "invalid character")
+}
+
+func TestOpenAuditFromBeforeTheUpgradeRemainsReportOnly(t *testing.T) {
+	t.Parallel()
+	o, _, _ := fixture(t)
+	ctx := t.Context()
+	s := New(o)
+	tk, err := o.Tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{
+		Title: "Audit", Background: true, Repos: []string{"app"},
+		Body: "Trigger app/check, range old..base\n2 merged PRs, 12 changed lines.\n\nReview this repository’s health. The full audit brief is pending. Report observations only and leave the code unchanged.\n\n<!-- slop-bot trigger abc -->",
+	})
+	require.NoError(t, err)
+	require.NoError(t, o.State.Cursors.Set(ctx, s.namespace()+"app/check", `{"Base":"base","Ticket":"`+string(tk.ID)+`"}`))
+	_, err = s.CheckPaydown(ctx, tk.ID, false)
+	assert.ErrorContains(t, err, "requires --debt")
+	_, err = s.CheckPaydown(ctx, tk.ID, true)
+	assert.ErrorContains(t, err, "limit of 0")
+	sweep(t, s)
+	_, err = o.Tickets.Update(ctx, ident.UserPrincipal(), tk.ID, &tickets.TicketChange{Body: new("edited")})
+	require.NoError(t, err)
+	_, err = New(o).CheckPaydown(ctx, tk.ID, true)
+	assert.ErrorContains(t, err, "limit of 0")
 }

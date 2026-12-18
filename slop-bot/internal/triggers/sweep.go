@@ -82,6 +82,8 @@ type position struct {
 	// A retry must identify our own filing even with an editable remote body.
 	Pending string
 	Token   string
+	// Snapshot the cap with the filing so edits and restarts cannot reset it.
+	AuditLimit *int
 }
 
 func (s *Service) save(ctx context.Context, key string, pos *position) error {
@@ -93,7 +95,7 @@ func (s *Service) save(ctx context.Context, key string, pos *position) error {
 }
 
 func (s *Service) evaluate(ctx context.Context, r *config.Repo, t *config.Trigger, head string, p *api.TriggerProgress) error {
-	key := "trigger/" + s.opts.Config.Current().Ticketing.System + "/" + r.Name + "/" + t.Name
+	key := s.namespace() + r.Name + "/" + t.Name
 	raw, ok, err := s.opts.State.Cursors.Get(ctx, key)
 	if err != nil {
 		return err
@@ -110,7 +112,7 @@ func (s *Service) evaluate(ctx context.Context, r *config.Repo, t *config.Trigge
 			return err
 		}
 	}
-	if err := s.lastTicket(ctx, &pos, t, p); err != nil {
+	if err := s.lastTicket(ctx, key, &pos, t, p); err != nil {
 		return err
 	}
 	changes, err := s.opts.History.Changes(ctx, r, pos.Base, head)
@@ -126,6 +128,10 @@ func (s *Service) evaluate(ctx context.Context, r *config.Repo, t *config.Trigge
 	// Save the intended revision before filing. The next sweep can
 	// recover a successful create even when the final cursor write failed.
 	pos.Pending, pos.Token = head, rand.Text()
+	pos.AuditLimit = nil
+	if t.Ticket.Template == "audit" {
+		pos.AuditLimit = new(r.Audit.Limit())
+	}
 	if err := s.save(ctx, key, &pos); err != nil {
 		return err
 	}
@@ -208,7 +214,7 @@ func addChanges(p *api.TriggerProgress, changes []Change, exclude map[int]bool, 
 	}
 }
 
-func (s *Service) lastTicket(ctx context.Context, pos *position, t *config.Trigger, p *api.TriggerProgress) error {
+func (s *Service) lastTicket(ctx context.Context, key string, pos *position, t *config.Trigger, p *api.TriggerProgress) error {
 	if pos.Ticket == "" {
 		return nil
 	}
@@ -220,6 +226,10 @@ func (s *Service) lastTicket(ctx context.Context, pos *position, t *config.Trigg
 	p.NextAllowedAt = pos.Fired.Add(t.When.MinGap.D())
 	if !last.Status.Terminal() {
 		p.OpenTicket = string(last.ID)
+		if limit := pos.limitFor(last); pos.AuditLimit == nil && limit != nil && pos.Pending == "" {
+			pos.AuditLimit = limit
+			return s.save(ctx, key, pos)
+		}
 	}
 	return nil
 }
@@ -235,7 +245,7 @@ func (s *Service) recoverFiling(ctx context.Context, key string, pos *position, 
 	}
 	for _, tk := range existing {
 		if strings.Contains(tk.Body, pos.marker()) && slices.Contains(tk.Repos, repo) {
-			*pos = position{Base: pos.Pending, Fired: tk.CreatedAt, Ticket: tk.ID}
+			*pos = position{Base: pos.Pending, Fired: tk.CreatedAt, Ticket: tk.ID, AuditLimit: pos.limitFor(tk)}
 			return s.save(ctx, key, pos)
 		}
 	}
@@ -246,10 +256,18 @@ func (s *Service) file(ctx context.Context, t *config.Trigger, p *api.TriggerPro
 	// A config reload may have disabled or changed the trigger during
 	// the git fetch. Never publish a brief for a retired rule.
 	current, ok := s.opts.Config.Current().Repo(p.Repo)
-	if !ok || !slices.Contains(current.Triggers, *t) {
+	if !ok || !slices.Contains(current.Triggers, *t) || (pos.AuditLimit != nil && *pos.AuditLimit != current.Audit.Limit()) {
 		return nil, errors.New("trigger changed during sweep")
 	}
-	body, err := t.Ticket.Body()
+	data := &config.AuditData{Repo: p.Repo, Base: pos.Base, Head: pos.Pending, LastAudit: pos.Fired}
+	if pos.AuditLimit != nil {
+		counts, err := s.opts.State.Debts.OpenCounts(ctx)
+		if err != nil {
+			return nil, err
+		}
+		data.OpenDebt, data.MaxPaydownTickets = counts[p.Repo], *pos.AuditLimit
+	}
+	body, err := t.Ticket.Body(data)
 	if err != nil {
 		return nil, err
 	}
@@ -264,5 +282,5 @@ func (s *Service) file(ctx context.Context, t *config.Trigger, p *api.TriggerPro
 	if err != nil {
 		return nil, err
 	}
-	return &position{Base: pos.Pending, Fired: tk.CreatedAt, Ticket: tk.ID}, nil
+	return &position{Base: pos.Pending, Fired: tk.CreatedAt, Ticket: tk.ID, AuditLimit: pos.AuditLimit}, nil
 }

@@ -326,7 +326,7 @@ func (d *Daemon) routes() {
 	})
 	views := &views{svc: svc, reviews: d.state.Reviews}
 	debts := debt.New(&debt.Options{Store: d.state.Debts, Tickets: ticketStatus{d.tickets}, Config: o.Config})
-	(&ticketRoutes{svc: svc, views: views, reviews: d.reviews, debt: debts, mover: d.agents, history: d.state.Agents}).register(d.server)
+	(&ticketRoutes{svc: svc, views: views, reviews: d.reviews, debt: debts, audits: d.triggers, mover: d.agents, history: d.state.Agents}).register(d.server)
 	(&debtRoutes{log: debts}).register(d.server)
 	(&agentRoutes{
 		agents: d.agents, inbox: d.state.Messages, asks: d.state.Messages, tickets: svc, views: views,

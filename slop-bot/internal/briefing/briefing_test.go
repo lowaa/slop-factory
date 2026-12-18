@@ -34,6 +34,7 @@ func TestBuiltinNamesTheTicketAndTheCLI(t *testing.T) {
 	assert.Contains(t, out, "**app**: `/src/app`")
 	assert.Contains(t, out, "after\n3 nudges")
 	assert.Contains(t, out, "- `slop-bot ask`", "the generated CLI reference is included")
+	assert.Contains(t, out, "A paydown merge must never\nlower coverage or mutation baselines")
 	assert.NotContains(t, out, "The user's briefing", "no user briefing configured")
 }
 

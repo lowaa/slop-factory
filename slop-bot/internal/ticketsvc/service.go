@@ -78,19 +78,24 @@ type Service struct {
 // New makes a Service.
 func New(o *Options) *Service { return &Service{o: o} }
 
-// Create files nt as by. The user's ticket is assigned to them with assign;
+type Filing struct {
+	Assign       bool
+	AuditPaydown bool
+}
+
+// Create files nt as by. The user's ticket is assigned to them with Assign;
 // an agent's follows the autonomous loop's rules (agentFiling).
-func (s *Service) Create(ctx context.Context, by ident.Principal, nt *tickets.NewTicket, assign bool) (*tickets.Ticket, error) {
+func (s *Service) Create(ctx context.Context, by ident.Principal, nt *tickets.NewTicket, filing *Filing) (*tickets.Ticket, error) {
 	if err := errors.Join(s.checkSpec(nt.Agent), s.checkRepos(nt.Repos)); err != nil {
 		return nil, err
 	}
 	if by.IsUser() {
-		if assign {
+		if filing.Assign {
 			nt.Assignee = s.o.User
 		}
 		return s.o.Tickets.Create(ctx, by, nt)
 	}
-	filed, err := s.agentFiling(ctx, nt)
+	filed, err := s.agentFiling(ctx, nt, filing)
 	if err != nil {
 		return nil, err
 	}
@@ -101,14 +106,15 @@ func (s *Service) Create(ctx context.Context, by ident.Principal, nt *tickets.Ne
 // agentFiling applies the autonomous loop's rules to a ticket an agent
 // files: it counts against a budget that scales with the agent slots, and
 // it is assigned (and so worked) only when autonomy is on; otherwise it
-// waits, unassigned, in the review stream for the user.
+// waits, unassigned, in the review stream for the user. Audit paydowns
+// always wait for an explicit assignment.
 //
 // An admitted filing holds its budget place until filed is called, once
 // its create has returned: count and reservation are one step under
 // budgetMu, so filings at once can't overfill the budget. A filing just
 // created is counted twice until then, which can refuse another for that
 // moment, never admit one too many.
-func (s *Service) agentFiling(ctx context.Context, nt *tickets.NewTicket) (filed func(), err error) {
+func (s *Service) agentFiling(ctx context.Context, nt *tickets.NewTicket, filing *Filing) (filed func(), err error) {
 	s.budgetMu.Lock()
 	n, err := s.o.Tickets.CountOutstandingAgentCreated(ctx)
 	if err != nil {
@@ -131,7 +137,7 @@ func (s *Service) agentFiling(ctx context.Context, nt *tickets.NewTicket) (filed
 		return nil, ErrBudget
 	}
 	nt.Assignee = ""
-	if s.o.Autonomy != nil && s.o.Autonomy.Autonomous(ctx) {
+	if !filing.AuditPaydown && s.o.Autonomy != nil && s.o.Autonomy.Autonomous(ctx) {
 		nt.Assignee = s.o.User
 	}
 	return func() {
