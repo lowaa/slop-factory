@@ -121,11 +121,7 @@ func (m *Manager) spawnAgent(ctx context.Context, t *tickets.Ticket, pool state.
 		return err
 	}
 	m.event(ctx, EventSpawned, id, t.ID, &api.SpawnedPayload{Harness: spec.Harness, Driver: h.Driver()})
-	body := kickoff(t)
-	if from != nil {
-		body += "\n\n" + m.takeOver(ctx, from, id, t, wts)
-	}
-	if err := m.kickOff(ctx, a, body); err != nil {
+	if err := m.kickOff(ctx, a, m.kickoffBody(ctx, from, id, t, wts)); err != nil {
 		m.abortStart(ctx, a, t, err)
 		return err
 	}
@@ -462,12 +458,28 @@ func kickoff(t *tickets.Ticket) string {
 			"until slop-bot tells you its blockers are done.", refs(t.BlockedBy))
 	case t.Status == tickets.StatusPreparing:
 		b.WriteString("It is being prepared: refine it first (see your briefing), then do the work.")
-	case t.Status == tickets.StatusInProgress || t.Status == tickets.StatusDiscussion:
+	case t.Status == tickets.StatusDiscussion:
+		b.WriteString("It is in discussion: the user has a decision on it to make. Don't carry on with " +
+			"work that depends on it until they resolve the discussion.")
+	case t.Status == tickets.StatusInProgress && len(t.BlockedBy) > 0:
+		fmt.Fprintf(&b, "It is in progress, and blocked by %s: carry on with what doesn't need them "+
+			"(see your briefing), and the rest once slop-bot tells you they're done.", refs(t.BlockedBy))
+	case t.Status == tickets.StatusInProgress:
 		b.WriteString("It is in progress: carry on with the work (see your briefing).")
 	default:
 		b.WriteString("It is open: do the work (see your briefing).")
 	}
 	return b.String()
+}
+
+// kickoffBody is the kick-off for agent id on t, with the handover from
+// the moved agent from, if t's last agent was one.
+func (m *Manager) kickoffBody(ctx context.Context, from *state.Agent, id ident.AgentID, t *tickets.Ticket, wts []*worktree.Worktree) string {
+	body := kickoff(t)
+	if from != nil {
+		body += "\n\n" + m.takeOver(ctx, from, id, t, wts)
+	}
+	return body
 }
 
 func refs(rs []tickets.TicketRef) string {
@@ -522,6 +534,8 @@ func (m *Manager) resumeAll(ctx context.Context) error {
 		switch {
 		case err == nil && t.Status.Terminal():
 			m.endForTicket(ctx, a, t.Status)
+		case a.MovedTo != "":
+			m.endMoved(ctx, a)
 		case a.ConversationID == "":
 			m.releaseRecord(ctx, a, "it never started a conversation to resume")
 		case a.ParkedAt != nil:

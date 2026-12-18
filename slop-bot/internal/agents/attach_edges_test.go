@@ -18,7 +18,7 @@ import (
 func (f *fixture) restarted() *agents.Manager {
 	f.t.Helper()
 	require.NoError(f.t, f.mgr.Stop(context.Background()))
-	m := f.newManager(&fakeHarness{h: f.fakeHarness()})
+	m := f.newManager(&fakeHarness{h: f.fakeHarness(), names: f.names})
 	require.NoError(f.t, m.Start(context.Background()))
 	stopInCleanup(f.t, func() *agents.Manager { return m })
 	closeInCleanup(f.t, f.ctl)

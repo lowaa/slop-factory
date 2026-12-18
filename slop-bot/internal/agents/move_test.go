@@ -1,6 +1,7 @@
 package agents_test
 
 import (
+	"context"
 	"encoding/json"
 	"runtime"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agentspec"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/ident"
@@ -26,6 +28,8 @@ var bothHarnesses = []string{"claude-code", "codex"}
 // moveTo moves ticket to harness as the user.
 func (f *fixture) moveTo(ticket ident.TicketID, harness string) (*agents.Moved, error) {
 	f.t.Helper()
+	// A move is refused while the agent's start settles.
+	f.mgr.WaitStarts()
 	return f.mgr.Move(f.ctx(), ident.UserPrincipal(), &agents.MoveRequest{Ticket: ticket, Spec: tickets.AgentSpec{Harness: harness}, Why: "the user moved it"})
 }
 
@@ -128,6 +132,7 @@ func TestAMoveMidTurnTellsTheAgentToCommitFirst(t *testing.T) {
 	f := newFixtureFor(t, moveCfg, bothHarnesses)
 	s, tk, agent := f.startedAgent("t", nil)
 	f.do(s, fake.Command{Cmd: fake.CmdTurnStart})
+	f.await(agents.EventState, toState(state.StateRefining))
 
 	_, err := f.moveTo(tk.ID, "codex")
 	require.NoError(t, err)
@@ -149,6 +154,7 @@ func TestAMoveCutsOffATurnPastTheGrace(t *testing.T) {
 	f.hooks.set(func(h *harnessHooks) { h.noSteer = true })
 	s, tk, agent := f.startedAgent("t", nil)
 	f.do(s, fake.Command{Cmd: fake.CmdTurnStart})
+	f.await(agents.EventState, toState(state.StateRefining))
 
 	_, err := f.moveTo(tk.ID, "codex")
 	require.NoError(t, err)
@@ -294,4 +300,45 @@ func TestAnAutoMoveNeedsAHarnessThatIsntHeld(t *testing.T) {
 	f.mgr.Evaluate(f.ctx())
 	assert.Zero(t, f.count(ofType(a.ID, string(api.EventMoved))))
 	assert.Nil(t, f.agentFor(a.Ticket).EndedAt)
+}
+
+// An agent whose kick-off is still being sent is starting: a move then
+// would race the start, whose failure cleans up its worktrees.
+func TestAMoveOfAStartingAgentIsRefused(t *testing.T) {
+	t.Parallel()
+	f := newFixtureFor(t, moveCfg, bothHarnesses)
+	sending, release := make(chan struct{}), make(chan struct{})
+	f.hooks.set(func(h *harnessHooks) {
+		h.send = func(context.Context, ident.AgentID, *harness.Message) error {
+			close(sending)
+			<-release
+			return nil
+		}
+	})
+	tk := f.file("t", nil)
+	<-sending
+	_, err := f.moveTo(tk.ID, "codex")
+	close(release)
+	require.ErrorIs(t, err, agents.ErrNotMovable)
+	assert.ErrorContains(t, err, "is starting")
+}
+
+// A daemon stopped between a move's record and its agent's end finishes
+// the move as it starts again: the ticket already names the new harness.
+func TestAMoveCutShortByARestartIsFinished(t *testing.T) {
+	t.Parallel()
+	f := newFixtureFor(t, moveCfg, bothHarnesses)
+	s, tk, agent := f.startedAgent("t", nil)
+	f.turn(s, func() { f.ask(agent) })
+	f.await(agents.EventState, toState(state.StateWaitingUser))
+	require.NoError(t, f.state.Agents.SetMovedTo(f.ctx(), agent.Agent, "codex"))
+	codex := tickets.AgentSpec{Harness: "codex"}
+	_, err := f.tickets.Update(f.ctx(), ident.UserPrincipal(), tk.ID, &tickets.TicketChange{Agent: &codex})
+	require.NoError(t, err)
+
+	f.restartWith(nil)
+	_, kick := f.awaitMoved(agent.Agent, tk.ID, "codex")
+	assert.Contains(t, kick.Text, "## Handover")
+	assert.Equal(t, "codex", f.agentFor(tk.ID).Harness)
+	assert.NotContains(t, f.wts.cleanups, tk.ID)
 }

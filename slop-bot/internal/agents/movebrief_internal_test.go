@@ -82,3 +82,22 @@ func TestTheExcerptIsTheLastStepsCut(t *testing.T) {
 	assert.Len(t, steps[len(steps)-1].Text, excerptSaidBytes)
 	assert.Positive(t, steps[0].Truncated)
 }
+
+// A moved ticket's next agent is told where the ticket stands, which a
+// fresh one never meets: in progress, blocked mid-work, or in discussion.
+func TestTheKickoffOfAMovedTicketSaysWhereItStands(t *testing.T) {
+	t.Parallel()
+	blockers := []tickets.TicketRef{{ID: "3"}}
+	for _, tc := range []struct {
+		status  tickets.Status
+		blocked []tickets.TicketRef
+		want    string
+	}{
+		{tickets.StatusInProgress, nil, "It is in progress: carry on with the work"},
+		{tickets.StatusInProgress, blockers, "It is in progress, and blocked by 3:"},
+		{tickets.StatusDiscussion, nil, "It is in discussion: the user has a decision on it to make."},
+	} {
+		got := kickoff(&tickets.Ticket{ID: "7", Title: "t", Status: tc.status, BlockedBy: tc.blocked})
+		assert.Contains(t, got, tc.want, tc.status)
+	}
+}

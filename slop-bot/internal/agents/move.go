@@ -107,7 +107,7 @@ func (m *Manager) move(ctx context.Context, req *MoveRequest) (*Moved, error) {
 	if err != nil {
 		return nil, err
 	}
-	r, err := m.movable(a)
+	r, err := m.movable(ctx, a)
 	if err != nil {
 		return nil, err
 	}
@@ -162,11 +162,14 @@ func (m *Manager) moveTarget(a *state.Agent, asked tickets.AgentSpec) (tickets.A
 // movable is a's machine, if it can be moved now: not while a person has
 // it (or is being given it), while it finishes or ends, or before its
 // start or resume has settled.
-func (m *Manager) movable(a *state.Agent) (*agent, error) {
+func (m *Manager) movable(ctx context.Context, a *state.Agent) (*agent, error) {
 	r, ok := m.agentOf(a.ID)
 	if !ok {
 		return nil, fmt.Errorf("%w: agent %s is starting or being resumed; try again in a moment", ErrNotMovable, a.ID)
 	}
+	// Its status as of every event it has been given, so a turn it has
+	// begun is seen as under way.
+	r.handled(ctx)
 	st := r.status.Load()
 	switch {
 	case st.Held || st.Attaching:
@@ -175,8 +178,23 @@ func (m *Manager) movable(a *state.Agent) (*agent, error) {
 		return nil, fmt.Errorf("%w: agent %s is finishing", ErrNotMovable, a.ID)
 	case st.Draining:
 		return nil, errStoppingStart
+	case m.isStarting(a.Ticket) || st.Resuming:
+		// An end now would race the kick-off or resume, whose failure
+		// cleans up the worktrees the move keeps.
+		return nil, fmt.Errorf("%w: agent %s is starting or being resumed; try again in a moment", ErrNotMovable, a.ID)
 	}
 	return r, nil
+}
+
+// endMoved ends rec, which a move marked but the daemon stopped before it
+// ended: its ticket already names the harness it moves to, so it is ended
+// as the move would have, its worktrees kept for its successor. Its
+// conversation went with the daemon, so there is no turn to wait for.
+func (m *Manager) endMoved(ctx context.Context, rec *state.Agent) {
+	m.opts.Logger.Info("agents: finishing a move cut short by a restart", "agent", rec.ID, "to", rec.MovedTo)
+	m.endRestored(ctx, rec, func(at agentfsm.When) agentfsm.Event {
+		return agentfsm.End{When: at, Reason: "moved to " + rec.MovedTo, Keep: true}
+	})
 }
 
 // notMovableIfEnded is SetMovedTo's error, as a move reports it: an agent
