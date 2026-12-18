@@ -33,6 +33,10 @@ func (m *Manager) spawn(ctx context.Context, t *tickets.Ticket, pool state.Pool)
 	if err != nil || !m.wantsAgent(ctx, t) {
 		return
 	}
+	if m.background.note(t) || m.poolFor(t) != pool {
+		// The start reserved a place at a different priority. Re-evaluate it.
+		return
+	}
 	// Claimed before anything is made for it, so two of the user's
 	// machines that both found it eligible don't both work it: the one the
 	// system refuses leaves it.
@@ -125,6 +129,11 @@ func (m *Manager) createAgent(ctx context.Context, t *tickets.Ticket, pool state
 	}
 	if err != nil {
 		return nil, err
+	}
+	if t.Background {
+		if _, capped := m.cappedUntil(spec.Harness); capped {
+			return nil, nil
+		}
 	}
 	h, ok := m.opts.Harnesses.Harness(spec.Harness)
 	if err := agentspec.Validate(spec, m.cfg()); err != nil || !ok {
@@ -585,9 +594,6 @@ func (m *Manager) resumeAll(ctx context.Context) error {
 func (m *Manager) resumeTickets(ctx context.Context, live []*state.Agent) (map[ident.TicketID]*tickets.Ticket, error) {
 	checked := make(map[ident.TicketID]*tickets.Ticket, len(live))
 	for _, a := range live {
-		if a.Mode == state.ModeAttached && !m.opts.RequireAssignment {
-			continue
-		}
 		t, err := m.opts.Tickets.Get(ctx, a.Ticket)
 		if err != nil {
 			if m.opts.RequireAssignment {
@@ -595,6 +601,7 @@ func (m *Manager) resumeTickets(ctx context.Context, live []*state.Agent) (map[i
 			}
 			continue
 		}
+		m.background.note(t)
 		checked[a.Ticket] = t
 	}
 	return checked, nil

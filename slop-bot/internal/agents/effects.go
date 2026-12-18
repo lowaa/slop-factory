@@ -503,9 +503,27 @@ func (a *agent) recordEvent(ctx context.Context, r agentfsm.Record) error {
 	return a.deps.host.appendEvent(ctx, string(r.Type), a.id, a.ticket, payload)
 }
 
+func (a *agent) steer(ctx context.Context, w *agentWork, e agentfsm.Steer) {
+	if !e.Yield {
+		a.deliver(ctx, w, e.Gen, true)
+		return
+	}
+	// A yield is useful only to a turn still running. It must never sit
+	// in the inbox and start another turn after this one has ended.
+	if s, ok := a.currentSession(e.Gen); ok {
+		msg := &harness.Message{From: ident.UserPrincipal(), MidTurnOnly: true,
+			Text: "[slop-bot] Background capacity is needed. Stop at the next safe point and end this turn. Leave the ticket open. Slop-bot will resume you automatically."}
+		if err := s.conv.Send(ctx, msg); err != nil {
+			a.deps.logger.Debug("agents: requesting a background turn to yield", "agent", a.id, "err", err)
+		}
+	}
+}
+
 // noticeText is what a notice from slop-bot says.
 func noticeText(n agentfsm.Notify) string {
 	switch n.Notice {
+	case agentfsm.NoticeContinue:
+		return "Background capacity is available again. Continue where you left off."
 	case agentfsm.NoticeLimitReset:
 		return "The plan limit interrupted your last turn. The hold has cleared. Continue where you left off."
 	case agentfsm.NoticeHandBack:

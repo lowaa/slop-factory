@@ -274,7 +274,7 @@ func activityRestored() []transition {
 // activityDelivery is what a delivery came to, and its retry.
 func activityDelivery() []transition {
 	return []transition{
-		{Name: "a message waits for a slot", From: Live, On: KindDeliveryWaiting, When: notHeldOrQuit, To: Idle},
+		{Name: "a message waits for a slot", From: Live, On: KindDeliveryWaiting, When: notHeldOrQuit, To: Idle, Do: acts(slotGivenBack)},
 		{From: Live, On: KindDeliveryWaiting, Else: true, Type: fsm.Ignore},
 		{Name: "a person is in its session", From: Live, On: KindDeliveryHeld, When: notHeld, To: Idle, Do: acts(heldInSession)},
 		{From: Live, On: KindDeliveryHeld, Else: true, Type: fsm.Ignore},
@@ -453,6 +453,8 @@ func turnMoves() []transition {
 // running turn, or left for the turn's end.
 func turnTells() []transition {
 	return []transition{
+		{Name: "yield", From: Turning, On: KindYieldRequested, When: canYield, Type: fsm.Internal, Do: acts(requestYield)},
+		ignore(Turn, KindYieldRequested)[0],
 		{Name: "interrupt", From: Turning, On: KindTell, When: tellInterrupts, Type: fsm.Internal, Do: acts(interrupt)},
 		{Name: "steer", From: Turning, On: KindTell, When: tellSteers, Type: fsm.Internal, Do: acts(steer)},
 		{Name: "deliver", From: NoTurn, On: KindTell, When: canDeliver, Type: fsm.Internal, Do: acts(deliver)},
@@ -478,7 +480,7 @@ func settlingIgnores() []transition {
 	return append(ignore(Settling,
 		KindLimitCleared, KindReady, KindProgress, KindTurnEnded, KindLimitReport, KindUsageReport, KindWarning, KindEventsClosed,
 		KindPermissionAsked, KindPermissionClosed, KindStallDue, KindRedeliverDue, KindDeclare, KindAttach, KindAttachAbandoned, KindHandBack,
-		KindBlockersChanged, KindBlockersTold, KindReposAdded, KindWake, KindSlotServed, KindParkChosen, KindDrainBegun, KindEnd,
+		KindBlockersChanged, KindBlockersTold, KindReposAdded, KindWake, KindSlotServed, KindYieldRequested, KindParkChosen, KindDrainBegun, KindEnd,
 		KindDelivered, KindDeliveryWaiting, KindDeliveryHeld, KindDeliveryUnsubmitted, KindDeliveryFailed, KindParkRefused,
 		KindHandOverReady, KindHandOverFailed, KindWorktreesSynced, KindResume, KindResumed, KindResumeFailed,
 		KindGiveUp, KindFinished, KindFinishFailed, KindSettle, KindFinishBegun, KindEndWorkDone, KindRestored,

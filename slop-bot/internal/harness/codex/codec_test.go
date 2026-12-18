@@ -275,7 +275,7 @@ func TestARecordedTurn(t *testing.T) {
 	}, kinds(evs))
 	assert.Equal(t, "PONG, ZEBRA-42", evs[1].Text)
 	assert.Equal(t, &harness.Limit{Window: "codex/primary", UsedPercent: 4, ResetsAt: time.Unix(1795844239, 0).UTC()}, evs[2].Limit)
-	assert.Equal(t, &harness.Limit{Window: "codex/secondary", UsedPercent: 1, ResetsAt: time.Unix(1796431039, 0).UTC()}, evs[3].Limit)
+	assert.Equal(t, &harness.Limit{Window: "codex/secondary", UsedPercent: 1, ResetsAt: time.Unix(1796431039, 0).UTC(), Weekly: true}, evs[3].Limit)
 	assert.Equal(t, &harness.Usage{InputTokens: 16110 - 13952, CacheReadTokens: 13952, OutputTokens: 12}, evs[4].Usage)
 	assert.Equal(t, harness.TurnCompleted, evs[5].Outcome)
 }
@@ -593,13 +593,18 @@ func TestEachRateLimitWindowIsReportedApart(t *testing.T) {
 	}
 	assert.Equal(t, []*harness.Limit{
 		{Window: "codex/primary", UsedPercent: 90, ResetsAt: time.Unix(100, 0).UTC()},
-		{Window: "codex/secondary", UsedPercent: 10, ResetsAt: time.Unix(200, 0).UTC()},
+		{Window: "codex/secondary", UsedPercent: 10, ResetsAt: time.Unix(200, 0).UTC(), Weekly: true},
 	}, decode(`{"limitId":"codex","primary":{"usedPercent":90,"resetsAt":100},"secondary":{"usedPercent":10,"resetsAt":200}}`))
-	assert.Equal(t, []*harness.Limit{{Window: "codex/secondary", UsedPercent: 20, ResetsAt: time.Unix(200, 0).UTC()}},
+	assert.Equal(t, []*harness.Limit{{Window: "codex/secondary", UsedPercent: 20, ResetsAt: time.Unix(200, 0).UTC(), Weekly: true}},
 		decode(`{"limitId":"codex","secondary":{"usedPercent":20,"resetsAt":200}}`), "only what the update carries")
 	assert.Equal(t, []*harness.Limit{{Window: "other/primary", UsedPercent: 5}},
 		decode(`{"limitId":"other","primary":{"usedPercent":5}}`), "no reset time: zero, not 1970")
 	assert.Empty(t, decode(`{"limitId":"empty"}`))
+	assert.Equal(t, []*harness.Limit{
+		{Window: "x/primary", UsedPercent: 1, Weekly: true},
+		{Window: "x/secondary", UsedPercent: 2},
+	}, decode(`{"limitId":"x","primary":{"usedPercent":1,"windowDurationMins":10080},"secondary":{"usedPercent":2,"windowDurationMins":300}}`),
+		"a window's stated length decides over its slot")
 }
 
 func TestOtherThreadsAreIgnored(t *testing.T) {
@@ -725,4 +730,21 @@ func TestFailureDetails(t *testing.T) {
 	assert.True(t, time.Date(2026, 12, 23, 15, 0, 0, 0, time.Local).Equal(evs[1].Limit.ResetsAt))
 	ev := decode(`{"method":"turn/completed","params":{"turn":{"status":"failed","error":{"message":"usage limit reached","codexErrorInfo":{"httpConnectionFailed":{}}}}}}`)[0]
 	assert.Empty(t, ev.Cause)
+}
+
+func TestYieldIsDroppedWhenTheTurnEnds(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	f.open()
+	yield := &harness.Message{Text: "yield", MidTurnOnly: true}
+	before := len(f.p.sent)
+	require.NoError(t, f.c.Send(t.Context(), f.w, yield, false))
+	require.Len(t, f.p.sent, before)
+	f.send("first")
+	pl := newPlayer(t, f.p, "turn_completed")
+	pl.decode(f.c, f.w, method(protocol.MethodTurnStarted))
+	require.NoError(t, f.c.Send(t.Context(), f.w, yield, true))
+	f.p.last(protocol.MethodTurnSteer, nil)
+	newPlayer(t, f.p, "steer_refused").decode(f.c, f.w, nil)
+	assert.Empty(t, f.held)
 }

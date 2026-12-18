@@ -94,9 +94,18 @@ Durations are Go duration strings: `15m`, `24h`, `720h`.
 | `repos[].git_remote` | string | none | Accepted and kept, but nothing reads it yet (reserved for multi-machine use). |
 | `repos[].forge` | string | blank: detected from the `origin` remote | Where the repo's reviews (pull requests) are: `github`, or `none` to never look them up. Blank detects `github` from an `origin` on github.com, and none otherwise. Set `github` for a GitHub Enterprise host. See [reviews](concepts.md#reviews). |
 | `repos[].project` | string | blank: the `origin` remote's path | The repo's project on its forge (`owner/name`), when the `origin` remote's path isn't it. |
+| `repos[].triggers[].name` | string | none | Unique within this repo, with the same spelling rules as a repo name. Names the saved baseline. |
+| `repos[].triggers[].when.merged_prs` | integer | 0 | Fire at this many merged PRs. Zero disables this threshold. |
+| `repos[].triggers[].when.changed_lines` | integer | 0 | Fire at this many insertions plus deletions. Set at least one positive threshold. |
+| `repos[].triggers[].when.min_gap` | duration | `0s` | Minimum time between filings. Use `168h` for a week. |
+| `repos[].triggers[].ticket.title` | string | repo name followed by “repository health audit” | Required for custom tickets. |
+| `repos[].triggers[].ticket.template` | string | none | Use `audit` for the built-in placeholder, or supply a body file instead. |
+| `repos[].triggers[].ticket.body_file` | path | none | Trusted plain text read on filing, relative to the config file. With GitHub Issues the entire text is published in the repo's issue. |
+| `repos[].triggers[].ticket.background` | boolean | `false` | Use [spare capacity](concepts.md#background-work). The audit template always runs in the background. |
 | `concurrency.max_active` | int | `4` | Agents in a turn at once, in the normal pool; an attached agent holds a slot too, into its first turn after the hand-back (see [slots](concepts.md#slots)). At least 1. |
 | `concurrency.max_live` | int | derived: the larger of `3 * max_active` and `max_active + urgent.max_active` | Cap on live harness processes, working or waiting. At the cap, a start stops (parks) the longest-waiting idle agent, which is resumed when it next has work; see [slots](concepts.md#slots). Must be at least `max_active + urgent.max_active`. |
 | `concurrency.urgent.max_active` | int | `1` | Agents in a turn at once, in the urgent pool. `0` turns the urgent pool off: urgent tickets then run in the normal pool, and `status` shows no urgent pool. |
+| `concurrency.background.max_weekly_usage` | number | `80` | Percent of a harness's weekly allowance at which no [background work](concepts.md#background-work) starts or takes a turn on it. Above 0, up to 100. |
 | `autonomy.enabled` | bool | `false` | Whether tickets that agents file are worked without a person. `slop-bot autonomy on\|off` overrides it at runtime and persists. |
 | `autonomy.tickets_per_agent` | int | `10` | Budget of outstanding agent-filed tickets, per agent slot (`max_active + urgent.max_active`). At least 1. |
 | `harnesses.<name>.driver` | string | the harness's only driver | One of the drivers below. |
@@ -147,6 +156,11 @@ agents_may_set_urgent: true
 repos:
   - name: slop-factory
     path: ~/src/slop-factory
+    # Optional. Omit triggers to disable automatic filing.
+    triggers:
+      - name: audit
+        when: {merged_prs: 15, changed_lines: 5000, min_gap: 168h}
+        ticket: {template: audit, background: true}
   - name: tools
     path: ~/src/tools
     forge: github           # a GitHub Enterprise origin isn't detected
@@ -160,6 +174,8 @@ concurrency:
   max_live: 12        # live harness processes, including waiting ones
   urgent:
     max_active: 1     # a separate pool, so urgent work never queues behind normal
+  background:
+    max_weekly_usage: 80  # background tickets stop at 80% of the weekly allowance
 
 autonomy:
   enabled: false      # agent-filed tickets wait for you to assign them

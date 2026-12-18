@@ -106,6 +106,10 @@ type textContent struct {
 // absorbs it into the running turn at the next model call (protocol spike),
 // so it steers rather than queueing a new turn.
 func (c *codec) Send(_ context.Context, w *rpcdriver.Wire, msg *harness.Message, _ bool) error {
+	// The harness treats a prompt arriving after the turn as new work.
+	if msg.MidTurnOnly {
+		return nil
+	}
 	return rpcdriver.WriteJSON(w, userRecord{
 		Type:    "user",
 		Message: userMessage{Role: "user", Content: []textContent{{Type: "text", Text: msg.Text}}},
@@ -368,17 +372,21 @@ func limitsFrom(r *record) []*harness.Limit {
 	var out []*harness.Limit
 	for _, name := range names {
 		w := info.UnifiedWindows[name]
-		out = append(out, &harness.Limit{Window: name, UsedPercent: w.Utilization * 100, ResetsAt: unixOrZero(w.ResetsAt)})
+		out = append(out, &harness.Limit{Window: name, UsedPercent: w.Utilization * 100, ResetsAt: unixOrZero(w.ResetsAt), Weekly: weekly(name)})
 	}
 	if info.Status == "rejected" {
 		window := info.RateLimitType
 		if window == "" {
 			window = "rejected"
 		}
-		out = append(out, &harness.Limit{Window: window, UsedPercent: 100, ResetsAt: unixOrZero(info.ResetsAt)})
+		out = append(out, &harness.Limit{Window: window, UsedPercent: 100, ResetsAt: unixOrZero(info.ResetsAt), Weekly: weekly(window)})
 	}
 	return out
 }
+
+// weekly reports whether a window is one of the plan's weekly ones: the
+// whole plan's (seven_day) or a model's (seven_day_opus).
+func weekly(window string) bool { return strings.HasPrefix(window, "seven_day") }
 
 // unixOrZero is a reset time, or zero when the harness gave none.
 func unixOrZero(s int64) time.Time {

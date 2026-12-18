@@ -80,7 +80,7 @@ Agent (parallel)
       give-up dropped: on GiveUp (internal) [else] do drop the recovery
       attached at restart: on Restored -> Attached [a lease held, nothing under way] do take the lease on
       on Restored (ignore) [else]
-      a message waits for a slot: on DeliveryWaiting -> Idle [current, not held or stopping]
+      a message waits for a slot: on DeliveryWaiting -> Idle [current, not held or stopping] do slot given back
       on DeliveryWaiting (ignore) [else]
       a person is in its session: on DeliveryHeld -> Idle [current, not held] do retry later
       on DeliveryHeld (ignore) [else]
@@ -233,6 +233,7 @@ Agent (parallel)
       Over (leaf)
         on EndWorkDone (ignore)
   Turn (composite) initial NoTurn
+    on YieldRequested (ignore)
     on Tell (ignore)
     on TurnStarted (ignore)
     on TurnEnded (ignore)
@@ -256,6 +257,7 @@ Agent (parallel)
       turn ended: on TurnEnded -> Settling [agent's turn] do load the settle facts
       conversation gone: on HarnessExited -> NoTurn [current conversation] do conversation gone
       turn gone with the session: on HandBack -> NoTurn [session gone]
+      yield: on YieldRequested (internal) [steerable background turn] do request a safe stop
       interrupt: on Tell (internal) [interrupt] do interrupt
       steer: on Tell (internal) [steer] do steer
     Settling (leaf)
@@ -283,6 +285,7 @@ Agent (parallel)
       on ReposAdded (ignore)
       on Wake (ignore)
       on SlotServed (ignore)
+      on YieldRequested (ignore)
       on ParkChosen (ignore)
       on DrainBegun (ignore)
       on End (ignore)

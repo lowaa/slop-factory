@@ -68,6 +68,8 @@ func TestARecordedTurn(t *testing.T) {
 	assert.Equal(t, time.Unix(1795840800, 0).UTC(), evs[2].Limit.ResetsAt)
 	assert.Equal(t, "seven_day", evs[3].Limit.Window)
 	assert.InDelta(t, 34.0, evs[3].Limit.UsedPercent, 0.001)
+	assert.False(t, evs[2].Limit.Weekly)
+	assert.True(t, evs[3].Limit.Weekly, "the week's window is marked, for the background cap")
 	assert.Equal(t, int64(79), evs[8].Usage.OutputTokens)
 	assert.InDelta(t, 0.00356304, evs[8].Usage.CostUSD, 1e-9)
 	assert.True(t, evs[8].Usage.CostEstimated, "apiKeySource none: the subscription, so the cost is an estimate")
@@ -88,7 +90,7 @@ func TestARejectedRateLimitIsAFullWindow(t *testing.T) {
 		}
 	}
 	assert.Equal(t, []*harness.Limit{
-		{Window: "seven_day_opus", UsedPercent: 100, ResetsAt: time.Unix(1795840800, 0).UTC()},
+		{Window: "seven_day_opus", UsedPercent: 100, ResetsAt: time.Unix(1795840800, 0).UTC(), Weekly: true},
 		{Window: "five_hour", UsedPercent: 50},
 	}, limits)
 }
@@ -167,6 +169,8 @@ func TestSendAndInterruptEncoding(t *testing.T) {
 	t.Parallel()
 	var buf bytes.Buffer
 	c := &codec{}
+	require.NoError(t, c.Send(t.Context(), wire(&buf), &harness.Message{Text: "yield", MidTurnOnly: true}, true))
+	assert.Empty(t, buf.String())
 	require.NoError(t, c.Send(context.Background(), wire(&buf), &harness.Message{Text: "hello"}, false))
 	require.NoError(t, c.Interrupt(context.Background(), wire(&buf)))
 	require.NoError(t, c.Interrupt(context.Background(), wire(&buf)))

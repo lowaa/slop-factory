@@ -55,6 +55,7 @@ func (s *System) insertTicket(ctx context.Context, tx *sqlitex.Tx, a *actor, nt 
 		AssigneeID: nt.Assignee, Agent: nt.Agent, Repos: tickets.InheritedRepos(a.by, nt, parent),
 		AutoMerge: tickets.InheritedAutoMerge(a.by, nt, parent),
 		Urgent:    nt.Urgent, UrgentReason: tickets.UrgentReason(nt.Urgent, nt.UrgentReason),
+		Background: nt.Background,
 	})
 	if err != nil {
 		return 0, err
@@ -173,7 +174,7 @@ func (s *System) writeChange(ctx context.Context, tx *sqlitex.Tx, a *actor, id i
 	}
 	_, err := tx.NewUpdate().Model(row).
 		Column("title", "body", "status", "assignee", "harness", "model", "effort",
-			"auto_merge", "urgent", "urgent_reason", "repos", "updated_at").
+			"auto_merge", "urgent", "urgent_reason", "background", "repos", "updated_at").
 		Set("version = version + 1").
 		WherePK().Exec(ctx)
 	if err != nil {

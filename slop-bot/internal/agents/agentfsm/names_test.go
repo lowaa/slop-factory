@@ -118,7 +118,7 @@ func TestEveryEventReportsItsOwnKind(t *testing.T) {
 		{BlockersTold{}, KindBlockersTold},
 		{ReposAdded{}, KindReposAdded},
 		{Wake{}, KindWake},
-		{SlotServed{}, KindSlotServed},
+		{SlotServed{}, KindSlotServed}, {YieldRequested{}, KindYieldRequested},
 		{LimitCleared{}, KindLimitCleared},
 		{ParkChosen{}, KindParkChosen},
 		{DrainBegun{}, KindDrainBegun},

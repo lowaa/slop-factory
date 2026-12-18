@@ -47,7 +47,7 @@ func (a *agent) runPostStep(ctx context.Context, w *agentWork) {
 		case agentfsm.Deliver:
 			a.deliver(ctx, w, e.Gen, false)
 		case agentfsm.Steer:
-			a.deliver(ctx, w, e.Gen, true)
+			a.steer(ctx, w, e)
 		case agentfsm.Nudge:
 			a.nudge(ctx, w, e)
 		}

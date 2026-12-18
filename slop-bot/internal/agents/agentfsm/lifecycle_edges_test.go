@@ -312,3 +312,35 @@ func TestAnEndAsksForItsWorkOnceAndIsOverWhenItIsDone(t *testing.T) {
 	assert.True(t, st.Ending, "still an end")
 	assert.Empty(t, r.fire(End{When: now(), Reason: EndCancelled}), "over is final")
 }
+
+func TestQueuedHandBackReleasesItsSlot(t *testing.T) {
+	t.Parallel()
+	r := joined(t)
+	r.fire(HandBack{When: now(), Call: 4, Holder: "h"})
+	require.True(t, r.m.Context().HoldsSlot)
+	effects := r.fire(DeliveryWaiting{Conv: r.conv()})
+	assert.False(t, r.m.Context().HoldsSlot)
+	assert.True(t, has[KickScheduler](effects))
+}
+
+func TestYieldSteersOnceAndResumesWithoutSpendingANudge(t *testing.T) {
+	t.Parallel()
+	r := working(t)
+	e := YieldRequested{When: now()}
+	assert.Empty(t, r.fire(e), "a harness without steer must finish its turn normally")
+	r.m.Context().Caps.MidTurnSteer = true
+	assert.Empty(t, r.fire(e), "a driver whose steer can start a new turn must wait for a boundary")
+	r.m.Context().Caps.TurnScopedSteer = true
+	r.m.Context().Policy.Nudges = 0
+	fx := r.fire(e)
+	assert.Equal(t, []Steer{{Yield: true}}, effectsOf[Steer](fx))
+	assert.Empty(t, r.fire(e))
+	fx = r.endTurn(harness.TurnCompleted, SettleFacts{})
+	assert.Equal(t, []Notify{{Notice: NoticeContinue}}, effectsOf[Notify](fx))
+	assert.True(t, has[Deliver](fx))
+	assert.False(t, has[Nudge](fx))
+	assert.Equal(t, Idle, r.leaf())
+	assert.Empty(t, r.fire(e), "a late request cannot start a turn")
+	r.fire(TurnStarted{Conv: r.conv()})
+	assert.True(t, has[Steer](r.fire(e)))
+}

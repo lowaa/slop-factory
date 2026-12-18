@@ -329,6 +329,8 @@ func TestSendAlwaysPromptsWithSteerAndInterruptAborts(t *testing.T) {
 	var buf bytes.Buffer
 	w := rpcdriver.NewWire(&buf)
 	c := testCodec()
+	require.NoError(t, c.Send(t.Context(), w, &harness.Message{Text: "yield", MidTurnOnly: true}, true))
+	assert.Empty(t, buf.String())
 	require.NoError(t, c.Send(context.Background(), w, &harness.Message{Text: "idle"}, false))
 	require.NoError(t, c.Send(context.Background(), w, &harness.Message{Text: "mid"}, true))
 	require.NoError(t, c.Interrupt(context.Background(), w))

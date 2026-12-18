@@ -143,5 +143,5 @@ func TestCapabilities(t *testing.T) {
 	h := &Harness{}
 	assert.Equal(t, "codex", h.Name())
 	assert.Equal(t, "app-server", h.Driver())
-	assert.Equal(t, harness.Capabilities{MidTurnSteer: true}, h.Capabilities())
+	assert.Equal(t, harness.Capabilities{MidTurnSteer: true, TurnScopedSteer: true}, h.Capabilities())
 }

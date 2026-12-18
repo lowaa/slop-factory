@@ -89,7 +89,7 @@ func TestAnOverrideIsInForceAtOnceAndAfterARestart(t *testing.T) {
 	f := newFixture(t, file)
 	l := f.load()
 	require.NoError(t, l.SetConcurrency(context.Background(), user, map[string]int{config.KeyMaxActive: 4}))
-	want := config.Concurrency{MaxActive: 4, MaxLive: 12, Urgent: config.Pool{MaxActive: 1}}
+	want := config.Concurrency{MaxActive: 4, MaxLive: 12, Urgent: config.Pool{MaxActive: 1}, Background: config.Background{MaxWeeklyUsage: 80}}
 	assert.Equal(t, want, l.ConcurrencyLimits())
 	assert.Equal(t, want, f.load().ConcurrencyLimits(), "kept in state.db")
 	assert.Equal(t, map[string]string{
@@ -111,7 +111,7 @@ func TestResetGoesBackToTheFile(t *testing.T) {
 	ctx := context.Background()
 	require.NoError(t, l.SetConcurrency(ctx, user, map[string]int{config.KeyMaxActive: 3, config.KeyUrgentMaxActive: 2, config.KeyMaxLive: 8}))
 	require.NoError(t, l.ResetConcurrency(ctx, user, []string{config.KeyUrgentMaxActive}))
-	assert.Equal(t, config.Concurrency{MaxActive: 3, MaxLive: 8, Urgent: config.Pool{MaxActive: 1}}, l.ConcurrencyLimits())
+	assert.Equal(t, config.Concurrency{MaxActive: 3, MaxLive: 8, Urgent: config.Pool{MaxActive: 1}, Background: config.Background{MaxWeeklyUsage: 80}}, l.ConcurrencyLimits())
 	require.NoError(t, l.ResetConcurrency(ctx, user, nil))
 	assert.Equal(t, f.cfg.ConcurrencyLimits(), l.ConcurrencyLimits())
 	assert.Equal(t, f.cfg.ConcurrencyLimits(), f.load().ConcurrencyLimits())

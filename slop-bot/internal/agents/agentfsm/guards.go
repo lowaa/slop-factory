@@ -168,6 +168,9 @@ var (
 
 	deliveredTurn = guardOn("took a turn", func(c *agentCtx, ev Delivered, _ view) bool { return ev.Turn && isCurrentConv(c, ev) })
 
+	canYield = when("steerable background turn", func(c *agentCtx, _ Event, in view) bool {
+		return !c.Yielding && !heldBy(c, in) && in.Is(LifeLive) && c.Caps.MidTurnSteer && c.Caps.TurnScopedSteer
+	})
 	tellInterrupts = guardOn("interrupt", func(_ *agentCtx, ev Tell, in view) bool { return !held(in) && ev.Interrupt })
 	tellSteers     = guardOn("steer", func(c *agentCtx, ev Tell, in view) bool {
 		return !held(in) && !ev.Interrupt && c.Caps.MidTurnSteer
@@ -497,7 +500,7 @@ func betweenTurns(c *agentCtx, ev Settle) settleBranch {
 		return settleFailed
 	case ev.Blockers:
 		return settleBlocked
-	case c.Nudges+1 > c.Policy.Nudges:
+	case !c.Yielding && c.Nudges+1 > c.Policy.Nudges:
 		return settleNudgedOut
 	}
 	return settleNudge

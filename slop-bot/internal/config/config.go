@@ -87,7 +87,8 @@ type Repo struct {
 	Forge string `yaml:"forge"`
 	// Project is the repo's path on its forge (owner/name), for an origin
 	// remote that doesn't say it; blank takes the remote's.
-	Project string `yaml:"project"`
+	Project  string    `yaml:"project"`
+	Triggers []Trigger `yaml:"triggers"`
 }
 
 // ForgeSetting is what r's config says of its forge.
@@ -102,8 +103,17 @@ type Concurrency struct {
 	// count.
 	MaxActive int `yaml:"max_active"`
 	// MaxLive caps live harness processes, working or waiting.
-	MaxLive int  `yaml:"max_live"`
-	Urgent  Pool `yaml:"urgent"`
+	MaxLive    int        `yaml:"max_live"`
+	Urgent     Pool       `yaml:"urgent"`
+	Background Background `yaml:"background"`
+}
+
+// Background bounds background tickets, which run only on spare capacity.
+type Background struct {
+	// MaxWeeklyUsage is the percentage of a harness's weekly allowance at
+	// which no background work runs on it: what is left is kept for the
+	// user's own work.
+	MaxWeeklyUsage float64 `yaml:"max_weekly_usage"`
 }
 
 // Pool is a separately limited pool.
@@ -153,6 +163,8 @@ const (
 	DefaultLogLevel        = "info"
 	DefaultMaxActive       = 4
 	DefaultUrgentMaxActive = 1
+	// DefaultMaxWeeklyUsage leaves a fifth of the week for feature work.
+	DefaultMaxWeeklyUsage = 80.0
 	// DefaultLivePerActive is max_live's default as a multiple of
 	// max_active: room for idle agents to wait without being parked.
 	DefaultLivePerActive    = 3
@@ -309,6 +321,7 @@ func (c *Config) applyDefaults() {
 	}
 	orDefault(c, "concurrency.max_active", &c.Concurrency.MaxActive, DefaultMaxActive)
 	orDefault(c, "concurrency.urgent.max_active", &c.Concurrency.Urgent.MaxActive, DefaultUrgentMaxActive)
+	orDefault(c, "concurrency.background.max_weekly_usage", &c.Concurrency.Background.MaxWeeklyUsage, DefaultMaxWeeklyUsage)
 	orDefault(c, "autonomy.tickets_per_agent", &c.Autonomy.TicketsPerAgent, DefaultTicketsPerAgent)
 	c.defaultHarnesses()
 	orDefault(c, "agents.nudges", &c.Agents.Nudges, DefaultNudges)
@@ -396,6 +409,13 @@ func (c *Config) resolvePaths(dir, home string) error {
 		}
 	}
 	for i := range c.Repos {
+		for j := range c.Repos[i].Triggers {
+			t := &c.Repos[i].Triggers[j].Ticket
+			if t.BodyFile != "" {
+				// ExpandPath rejects only the empty string.
+				t.BodyFile, _ = ExpandPath(t.BodyFile, dir, home)
+			}
+		}
 		if c.Repos[i].Path, err = ExpandPath(c.Repos[i].Path, dir, home); err != nil {
 			return fmt.Errorf("config: repos[%d].path: %w", i, err)
 		}
@@ -490,6 +510,7 @@ func (c *Config) validateRepos(v *validation) {
 	seen := map[string]bool{}
 	paths := map[string]int{}
 	for i, r := range c.Repos {
+		r.validateTriggers(v, i)
 		if r.Name == "" {
 			v.add("repos[%d].name: is empty", i)
 		} else if err := CheckRepoName(r.Name); err != nil {
@@ -566,6 +587,9 @@ func (c *Config) validateConcurrency(v *validation) {
 	if c.Concurrency.Urgent.MaxActive < 0 {
 		v.add("concurrency.urgent.max_active: must not be negative (0 turns the urgent pool off)")
 	}
+	if u := c.Concurrency.Background.MaxWeeklyUsage; !(u > 0 && u <= 100) {
+		v.add("concurrency.background.max_weekly_usage: %v isn't a percentage above 0, up to 100", u)
+	}
 	if c.Concurrency.MaxLive < c.Slots() {
 		v.add("concurrency.max_live: %d is below max_active + urgent.max_active (%d)", c.Concurrency.MaxLive, c.Slots())
 	}
@@ -591,6 +615,15 @@ func (c *Config) UrgentPool() bool { return c.Concurrency.Urgent.MaxActive > 0 }
 // agent's spawn. Parse doesn't: install writes the config before the
 // briefing.
 func (c *Config) CheckFiles() error {
+	for _, r := range c.Repos {
+		for _, t := range r.Triggers {
+			if t.Ticket.BodyFile != "" {
+				if err := readableFile(t.Ticket.BodyFile); err != nil {
+					return fmt.Errorf("config: %s trigger %s body_file: %w", r.Name, t.Name, err)
+				}
+			}
+		}
+	}
 	if c.BriefingPath == "" {
 		return nil
 	}

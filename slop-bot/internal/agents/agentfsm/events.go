@@ -50,6 +50,7 @@ const (
 	KindReposAdded
 	KindWake
 	KindSlotServed
+	KindYieldRequested
 	KindLimitCleared
 	KindParkChosen
 	KindDrainBegun
@@ -96,7 +97,7 @@ var kindNames = [...]string{
 	KindRedeliverDue: "RedeliverDue", KindTell: "Tell", KindDeclare: "Declare", KindAttach: "Attach",
 	KindAttachAbandoned: "AttachAbandoned", KindHandBack: "HandBack", KindBlockersChanged: "BlockersChanged",
 	KindBlockersTold: "BlockersTold",
-	KindReposAdded:   "ReposAdded", KindWake: "Wake", KindSlotServed: "SlotServed", KindLimitCleared: "LimitCleared", KindParkChosen: "ParkChosen",
+	KindReposAdded:   "ReposAdded", KindWake: "Wake", KindSlotServed: "SlotServed", KindYieldRequested: "YieldRequested", KindLimitCleared: "LimitCleared", KindParkChosen: "ParkChosen",
 	KindDrainBegun: "DrainBegun", KindEnd: "End", KindSettleFacts: "SettleFacts", KindDelivered: "Delivered",
 	KindDeliveryWaiting: "DeliveryWaiting", KindDeliveryHeld: "DeliveryHeld",
 	KindDeliveryUnsubmitted: "DeliveryUnsubmitted", KindDeliveryFailed: "DeliveryFailed", KindParkRefused: "ParkRefused",
@@ -323,6 +324,9 @@ type LimitCleared struct{ When }
 
 func (LimitCleared) Kind() Kind { return KindLimitCleared }
 
+// YieldRequested asks the running turn to stop at a safe point.
+type YieldRequested struct{ When }
+
 // SlotServed is the agent at the head of its pool's slot queue.
 type SlotServed struct{ When }
 
@@ -531,6 +535,7 @@ func (BlockersChanged) Kind() Kind     { return KindBlockersChanged }
 func (BlockersTold) Kind() Kind        { return KindBlockersTold }
 func (ReposAdded) Kind() Kind          { return KindReposAdded }
 func (Wake) Kind() Kind                { return KindWake }
+func (YieldRequested) Kind() Kind      { return KindYieldRequested }
 func (SlotServed) Kind() Kind          { return KindSlotServed }
 func (ParkChosen) Kind() Kind          { return KindParkChosen }
 func (DrainBegun) Kind() Kind          { return KindDrainBegun }

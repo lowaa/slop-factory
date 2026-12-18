@@ -321,3 +321,15 @@ func TestAttachPlanJoinsTheSession(t *testing.T) {
 	assert.Equal(t, argv[1:], plan.Command.Args)
 	assert.Contains(t, plan.Command.Args, "attach-session")
 }
+
+func TestYieldCannotKeepATurnGoing(t *testing.T) {
+	t.Parallel()
+	r := start(t)
+	request := msg("yield")
+	request.MidTurnOnly = true
+	require.NoError(t, r.conv.Send(r.ctx, request))
+	r.inTurn(t)
+	require.NoError(t, r.conv.Send(r.ctx, request))
+	r.do(t, fake.Command{Cmd: fake.CmdTurnEnd})
+	next(r.ctx, t, r.conv, harness.TurnEnded)
+}

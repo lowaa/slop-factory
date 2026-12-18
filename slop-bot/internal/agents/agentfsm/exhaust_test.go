@@ -23,7 +23,7 @@ func staticEvents() []Event {
 		HandBack{When: w, Call: 2, Holder: seedHolder, Why: "detached"}, HandBack{When: w, Call: 2, Holder: seedHolder, SessionGone: true},
 		HandBack{When: w, Call: 2, Holder: seedHolder, Refining: true}, HandBack{When: w, Call: 3, Holder: "someone else"},
 		BlockersChanged{When: w, Any: true}, BlockersTold{When: w, Any: true},
-		LimitCleared{When: w}, Wake{When: w}, SlotServed{When: w}, ParkChosen{When: w},
+		LimitCleared{When: w}, Wake{When: w}, SlotServed{When: w}, YieldRequested{When: w}, ParkChosen{When: w},
 		DrainBegun{When: w}, End{When: w, Reason: EndMarkedDone}, End{When: w, Forced: true, Reason: EndCancelled},
 		StallDue{When: w}, EndWorkDone{When: w},
 		Restored{When: w}, Restored{When: w, Lease: true, Holder: seedHolder},
