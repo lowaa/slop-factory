@@ -95,8 +95,10 @@ type session struct {
 	gen int
 	// exited is closed once its events have ended, every one posted.
 	exited chan struct{}
-	// letGo lets go of a lasting session once (letGoLasting).
-	letGo sync.Once
+	// letGo lets go of a lasting session once (letGoLasting), and
+	// closeRefused says its Close refused, so it is stopped instead.
+	letGo        sync.Once
+	closeRefused bool
 }
 
 func newSession(s *started, gen int) *session {
@@ -376,7 +378,11 @@ func (a *agent) shutdown(ctx, grace context.Context) error {
 		// until the deadline would force it: a person's session is never
 		// killed by a stop. On a goroutine of its own: a Close that hangs is
 		// what awaitExit's bound is for.
-		go a.letGoLasting(ctx, s)
+		go func() {
+			if _, ok := s.lasting(); ok && !a.letGoLasting(ctx, s) {
+				a.stopSession(ctx, s, false)
+			}
+		}()
 		err = a.awaitExit(ctx, s)
 	}
 	// What the conversation posted as it went (its exit) is the machine's
@@ -397,7 +403,9 @@ func (a *agent) shutdown(ctx, grace context.Context) error {
 
 // letGoLasting lets go of s, once, if it outlives the daemon, and queues
 // again what it held (no exit comes to requeue it). It reports whether s
-// is such a session.
+// was let go of: not when it doesn't outlive the daemon, nor when its
+// Close refused (a programmatic session caught where it can't be carried
+// over), and the caller stops it instead.
 func (a *agent) letGoLasting(ctx context.Context, s *session) bool {
 	l, ok := s.lasting()
 	if !ok {
@@ -407,10 +415,14 @@ func (a *agent) letGoLasting(ctx context.Context, s *session) bool {
 		if s.hasExited() {
 			return
 		}
-		_ = l.Close()
+		if err := l.Close(); err != nil && !s.caps.Joinable {
+			a.deps.logger.Warn("agents: couldn't let go of a session to outlive the daemon; stopping it", "agent", a.id, "err", err)
+			s.closeRefused = true
+			return
+		}
 		a.deps.host.requeue(ctx, a.id, s.conv.Undelivered())
 	})
-	return true
+	return !s.closeRefused
 }
 
 // awaitExit waits for s to exit. Once ctx is done a conversation not yet

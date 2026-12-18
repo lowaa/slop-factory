@@ -19,6 +19,8 @@
 //	           in the whole stream; a segment ends on a line boundary
 //	stderr     the tail of stderr, written once the harness has exited
 //	exit       the exit status, written last
+//	handoff.json  what a daemon that let go of the session left the next
+//	           (Handoff): written at Detach, read and removed by Adopt
 package rpchost
 
 import (
@@ -34,16 +36,18 @@ import (
 	"syscall"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness/rpcdriver"
 )
 
 const (
-	specFile   = "spec.json"
-	stdinFIFO  = "stdin"
-	ctlFIFO    = "ctl"
-	readyFile  = "ready"
-	stderrFile = "stderr"
-	exitFile   = "exit"
-	segPrefix  = "out."
+	specFile    = "spec.json"
+	stdinFIFO   = "stdin"
+	ctlFIFO     = "ctl"
+	readyFile   = "ready"
+	stderrFile  = "stderr"
+	exitFile    = "exit"
+	handoffFile = "handoff.json"
+	segPrefix   = "out."
 )
 
 // The wrapper's commands, one per line on ctl.
@@ -137,6 +141,41 @@ func (l layout) takeSpec() (*harness.LaunchSpec, error) {
 		return nil, fmt.Errorf("rpchost: reading %s: %w", specFile, err)
 	}
 	return &harness.LaunchSpec{Path: s.Path, Args: s.Args, Env: s.Env, Dir: s.Dir}, nil
+}
+
+// Handoff is the rpc driver's, which the host keeps for the next daemon.
+type Handoff = rpcdriver.Handoff
+
+func (l layout) writeHandoff(h *Handoff) error {
+	b, err := json.Marshal(h)
+	if err != nil {
+		return err
+	}
+	return writeFile(l.path(handoffFile), b)
+}
+
+// takeHandoff reads the handoff and removes it, so it is taken once: a
+// daemon that took it and then went without leaving its own has left
+// nothing to adopt from. ok is false when there is none.
+func (l layout) takeHandoff() (h *Handoff, ok bool, err error) {
+	b, err := os.ReadFile(l.path(handoffFile))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	if err := os.Remove(l.path(handoffFile)); err != nil {
+		return nil, false, err
+	}
+	h = &Handoff{}
+	if err := json.Unmarshal(b, h); err != nil {
+		return nil, false, fmt.Errorf("rpchost: reading %s: %w", handoffFile, err)
+	}
+	if h.Offset < 0 {
+		return nil, false, fmt.Errorf("rpchost: %s has a negative offset", handoffFile)
+	}
+	return h, true, nil
 }
 
 // exitStatus is the exit file's status; ok is false while there is none.

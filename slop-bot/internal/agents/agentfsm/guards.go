@@ -63,12 +63,14 @@ func active(c *agentCtx, in view) bool {
 
 // parkable is an agent that may be stopped to free a process: between
 // turns, waiting on a person or its blockers, with nothing under way. Not
-// stalled (it can be set mid-turn), nor a session a person may be in, nor
-// one carrying a slot or retrying a held delivery.
+// stalled (it can be set mid-turn), nor a session a person may be in (one
+// joined, or a joinable one taken back after a restart), nor one carrying
+// a slot or retrying a held delivery.
 func parkable(c *agentCtx, in view) bool {
 	waiting := in.Is(Idle) || in.Is(WaitingUser) || in.Is(Discussion) || in.Is(WaitingMerge)
+	personMayBeIn := c.PersonIn || c.Joined || (c.Adopted && c.Caps.Joinable)
 	return waiting && in.Is(NoTurn) && in.Is(LifeLive) && convUp(c) && !c.Resuming &&
-		!c.PersonIn && !c.Joined && !c.Adopted && !c.HoldsSlot && !c.armed(GenRedeliver)
+		!personMayBeIn && !c.HoldsSlot && !c.armed(GenRedeliver)
 }
 
 // deliverable is an agent a delivery can start a turn for now. A resume in

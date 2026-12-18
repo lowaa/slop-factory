@@ -37,6 +37,8 @@ func (p *permCodec) DenyAll(_ *Wire, reason string) []harness.Event {
 	return nil
 }
 
+func (p *permCodec) Pending() []string { return nil }
+
 func (p *permCodec) denials() []string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -90,6 +92,8 @@ func (s *stopCodec) Decode(line []byte, _ *Wire) ([]harness.Event, error) {
 func (s *stopCodec) Answer(*Wire, *harness.PermissionAnswer) ([]harness.Event, error) {
 	return nil, harness.ErrNoRequest
 }
+
+func (s *stopCodec) Pending() []string { return nil }
 
 func (s *stopCodec) DenyAll(_ *Wire, reason string) []harness.Event {
 	s.denied <- reason

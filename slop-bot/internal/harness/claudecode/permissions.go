@@ -150,6 +150,15 @@ func denial(reason string) string {
 }
 
 // DenyAll implements rpcdriver.Permissions.
+// Pending implements rpcdriver.Permissions.
+func (p *permissions) Pending() []string {
+	ids := make([]string, len(p.pending))
+	for i, r := range p.pending {
+		ids[i] = r.ID
+	}
+	return ids
+}
+
 func (p *permissions) DenyAll(w *rpcdriver.Wire, reason string) []harness.Event {
 	var evs []harness.Event
 	for len(p.pending) > 0 {

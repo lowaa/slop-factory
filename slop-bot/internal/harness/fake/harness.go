@@ -13,6 +13,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/rpcdriver"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/rpchost"
 	"github.com/lowaa/slop-factory/slop-bot/internal/transcript"
+	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
 // Name and Driver of the fake, as tests register it.
@@ -51,12 +52,34 @@ func (h *Harness) Driver() string { return Driver }
 
 // Capabilities implements harness.AIHarness.
 func (h *Harness) Capabilities() harness.Capabilities {
-	return harness.Capabilities{MidTurnSteer: !h.NoSteer}
+	return harness.Capabilities{MidTurnSteer: !h.NoSteer, OutlivesDaemon: h.hosted().Hosted()}
 }
 
 // Features implements harness.AIHarness.
 func (h *Harness) Features() *harness.Features {
-	return &harness.Features{Transcripts: h.Transcripts}
+	f := &harness.Features{Transcripts: h.Transcripts}
+	if h.hosted().Hosted() {
+		f.Adopt = h.adopt
+	}
+	return f
+}
+
+// hosted is the adapter's view of Host: none when InProcess.
+func (h *Harness) hosted() *adapter.Base {
+	if h.InProcess {
+		return &adapter.Base{}
+	}
+	return &adapter.Base{RPC: h.Host}
+}
+
+// adopt is Features' Adopt.
+func (h *Harness) adopt(ctx context.Context, agent ident.AgentID, _ string) (harness.Conversation, error) {
+	return h.hosted().AdoptRPC(ctx, agent, h.options(&codec{}))
+}
+
+// options are a conversation's, but for its process.
+func (h *Harness) options(c *codec) *rpcdriver.Options {
+	return &rpcdriver.Options{Harness: Name, Driver: Driver, Codec: c, Logger: h.Logger, Clock: h.Clock}
 }
 
 // Start implements harness.AIHarness.
@@ -65,22 +88,17 @@ func (h *Harness) Start(ctx context.Context, ws *harness.Workspace, resume *harn
 	if h.NoSteer {
 		spec.Env = append(spec.Env, EnvNoSteer+"=1")
 	}
-	var start rpcdriver.Launcher
-	switch {
-	case h.InProcess:
-		start = launchInProcess
-	case h.Host != nil:
-		start = (&adapter.Base{RPC: h.Host}).Launcher(ws.Agent)
+	opts := h.options(&codec{})
+	opts.Spec, opts.Launch = spec, h.hosted().Launcher(ws.Agent)
+	if h.InProcess {
+		opts.Launch = launchInProcess
 	}
-	return rpcdriver.Start(ctx, &rpcdriver.Options{
-		Harness: Name, Driver: Driver, Codec: &codec{}, Spec: spec, Launch: start,
-		Logger: h.Logger, Clock: h.Clock,
-		// The hand-over: the same fake in its TUI mode, on the same
-		// conversation, as `claude --resume <id>` is Claude Code's.
-		Attach: func(id string) *harness.LaunchSpec {
-			return launch(h.Binary, h.Control, h.TranscriptDir, ws, &harness.ConversationRef{Harness: Name, Driver: Driver, ID: id}, "--tui")
-		},
-	})
+	// The hand-over: the same fake in its TUI mode, on the same
+	// conversation, as `claude --resume <id>` is Claude Code's.
+	opts.Attach = func(id string) *harness.LaunchSpec {
+		return launch(h.Binary, h.Control, h.TranscriptDir, ws, &harness.ConversationRef{Harness: Name, Driver: Driver, ID: id}, "--tui")
+	}
+	return rpcdriver.Start(ctx, opts)
 }
 
 // launch is the fake's command line, in either mode (extra comes first).

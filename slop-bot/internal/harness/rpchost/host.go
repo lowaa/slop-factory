@@ -107,36 +107,48 @@ func (h *Host) Start(ctx context.Context, agent ident.AgentID, spec *harness.Lau
 }
 
 // Adopt takes over agent's session, which outlived the daemon that started
-// it, reading its output from off: harness.ErrNoSession if there is none.
-// A session whose harness exited meanwhile is adopted too: its output is
-// read to the end, and then its exit reported.
-func (h *Host) Adopt(ctx context.Context, agent ident.AgentID, off int64) (*Process, error) {
+// it, reading its output on from where the handoff the last daemon left
+// says: harness.ErrNoSession if there is none to adopt. A session with no
+// handoff (its daemon died rather than let go of it) is ended: what was
+// read of it, and the driver's state, went with that daemon, so it is
+// resumed by id instead. A session whose harness exited meanwhile is
+// adopted too: its output is read to the end, and then its exit reported.
+func (h *Host) Adopt(ctx context.Context, agent ident.AgentID) (*Process, *Handoff, error) {
 	name := Session(agent)
 	if _, err := h.opts.Sessions.Status(ctx, name); err != nil {
 		if isGone(err) {
-			return nil, fmt.Errorf("%w: %s: %w", harness.ErrNoSession, name, err)
+			return nil, nil, fmt.Errorf("%w: %s: %w", harness.ErrNoSession, name, err)
 		}
-		return nil, err
+		return nil, nil, err
 	}
 	run, err := h.opts.Sessions.Tag(ctx, name, dirTag)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	// The tag is the daemon's own, but it names a path: only ever one
 	// directory under the agent's.
 	if run == "" || filepath.Base(run) != run || run == "." || run == ".." {
-		return nil, fmt.Errorf("rpchost: %s names no directory of its own (%q)", name, run)
+		return nil, nil, fmt.Errorf("rpchost: %s names no directory of its own (%q)", name, run)
 	}
 	l := layout{dir: filepath.Join(h.opts.Dir(agent), run)}
 	if !l.exists(readyFile) {
-		return nil, fmt.Errorf("rpchost: %s never started its harness", name)
+		return nil, nil, fmt.Errorf("rpchost: %s never started its harness", name)
 	}
 	p := h.newProcess(name, l)
-	if err := p.attach(off); err != nil {
-		p.Detach()
-		return nil, err
+	off, ok, err := l.takeHandoff()
+	switch {
+	case err != nil:
+		p.Release()
+		return nil, nil, err
+	case !ok:
+		p.Release()
+		return nil, nil, fmt.Errorf("%w: %s was left with no handoff", harness.ErrNoSession, name)
 	}
-	return p, nil
+	if err := p.attach(off.Offset); err != nil {
+		_ = p.Detach(off)
+		return nil, nil, err
+	}
+	return p, off, nil
 }
 
 func (h *Host) newProcess(name string, l layout) *Process {

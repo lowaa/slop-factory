@@ -44,6 +44,7 @@ func (c *Conversation) nextLine(ctx context.Context) ([]byte, error) {
 			if !ok {
 				return nil, errors.New("the harness exited during the handshake")
 			}
+			c.pos = line.end // dispatch isn't running yet
 			if line.oversized {
 				c.opts.Logger.Warn("rpcdriver: dropped an oversized line in the handshake", "harness", c.opts.Harness)
 				continue

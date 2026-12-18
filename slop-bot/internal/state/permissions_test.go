@@ -115,6 +115,26 @@ func TestClosingAnAgentsPermissionAsks(t *testing.T) {
 	assert.Equal(t, "req-3", open[1].Permission.RequestID, "a2's stays")
 }
 
+// A session taken back after a restart keeps the asks for the requests it
+// still has pending; the rest went with the old daemon.
+func TestClosingAnAgentsPermissionAsksKeepsThoseStillPending(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := context.Background()
+	f.askers(t, "a1")
+	for _, id := range []string{"req-1", "req-2", "req-3"} {
+		_, err := f.Messages.Ask(ctx, &state.NewAsk{From: "a1", Question: "may it run?", Permission: permission(id)})
+		require.NoError(t, err)
+	}
+	n, err := f.Messages.ClosePermissionAsksOf(ctx, "a1", "gone", "req-1", "req-3")
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, n)
+	for id, open := range map[string]bool{"req-1": true, "req-2": false, "req-3": true} {
+		_, err := f.Messages.OpenPermissionAsk(ctx, "a1", id)
+		assert.Equal(t, open, err == nil, id)
+	}
+}
+
 func TestAPermissionAskNeedsItsRequestID(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

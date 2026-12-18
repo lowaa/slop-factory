@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/uptrace/bun"
+
 	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 )
@@ -87,16 +89,20 @@ func (m *Messages) ClosePermissionAsk(ctx context.Context, id int64, note string
 }
 
 // ClosePermissionAsksOf closes every permission ask agent has open, as
-// note says: its session went, and their requests with it. It returns how
-// many it closed.
-func (m *Messages) ClosePermissionAsksOf(ctx context.Context, agent ident.AgentID, note string) (int64, error) {
+// note says, but those for the requests keep: its session went, and their
+// requests with it, or (keep) a session taken back has only those still
+// pending. It returns how many it closed.
+func (m *Messages) ClosePermissionAsksOf(ctx context.Context, agent ident.AgentID, note string, keep ...string) (int64, error) {
 	var n int64
 	err := m.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
-		res, err := tx.NewUpdate().Table("asks").
+		q := tx.NewUpdate().Table("asks").
 			Set("closed_at = ?", ms.Encode(m.clock.Now())).Set("closed_note = ?", note).
 			Where("closed_at IS NULL").Where("permission IS NOT NULL").
-			Where("message_id IN (SELECT id FROM messages WHERE sender = ? AND kind = ?)", string(AgentParty(agent)), string(KindAsk)).
-			Exec(ctx)
+			Where("message_id IN (SELECT id FROM messages WHERE sender = ? AND kind = ?)", string(AgentParty(agent)), string(KindAsk))
+		if len(keep) > 0 {
+			q = q.Where("json_extract(permission, '$.request_id') NOT IN (?)", bun.In(keep))
+		}
+		res, err := q.Exec(ctx)
 		if err != nil {
 			return fmt.Errorf("state: closing agent %s's permission asks: %w", agent, err)
 		}

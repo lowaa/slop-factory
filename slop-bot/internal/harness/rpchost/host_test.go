@@ -105,10 +105,11 @@ func TestTheHarnessSeesNoEOFBetweenDaemons(t *testing.T) {
 	out := readLines(t, p)
 	write(t, p, "one")
 	require.Equal(t, "one", out.next())
-	p.Detach()
+	require.NoError(t, p.Detach(&rpchost.Handoff{Offset: int64(len("one\n")), State: []byte(`{"k":1}`)}))
 
-	q, err := h.Adopt(ctx(t), agent, int64(len("one\n")))
+	q, off, err := h.Adopt(ctx(t), agent)
 	require.NoError(t, err)
+	assert.JSONEq(t, `{"k":1}`, string(off.State), "the handoff comes back")
 	t.Cleanup(q.Release)
 	write(t, q, "two")
 	again := readLines(t, q)
@@ -123,7 +124,7 @@ func TestAHarnessThatExitsWhileNoDaemonReadsIsAdoptedToItsEnd(t *testing.T) {
 	h, _ := rpchosttest.Host(t, &rpchosttest.Options{})
 	p, err := h.Start(ctx(t), agent, sh(t, `read -r l; echo "got $l"; echo bye >&2; exit 3`))
 	require.NoError(t, err)
-	p.Detach()
+	require.NoError(t, p.Detach(&rpchost.Handoff{}))
 	// Written by hand, as the daemon is away.
 	fifo, err := os.OpenFile(filepath.Join(p.Dir(), "stdin"), os.O_WRONLY, 0)
 	require.NoError(t, err)
@@ -135,7 +136,7 @@ func TestAHarnessThatExitsWhileNoDaemonReadsIsAdoptedToItsEnd(t *testing.T) {
 		return err == nil
 	}, timeout, 10*time.Millisecond, "the harness exits on its own")
 
-	q, err := h.Adopt(ctx(t), agent, 0)
+	q, _, err := h.Adopt(ctx(t), agent)
 	require.NoError(t, err)
 	t.Cleanup(q.Release)
 	out := readLines(t, q)
@@ -239,7 +240,7 @@ func TestAnOldSessionsLateExitDoesntEndTheNewOne(t *testing.T) {
 	pid, err := strconv.Atoi(readLines(t, old).next())
 	require.NoError(t, err)
 	wrapper := parent(t, pid)
-	old.Detach()
+	require.NoError(t, old.Detach(&rpchost.Handoff{}))
 
 	p, err := h.Start(ctx(t), agent, sh(t, echo))
 	require.NoError(t, err)
@@ -306,20 +307,20 @@ func TestKillEndsTheSessionWhenTheWrapperDoesntAnswer(t *testing.T) {
 func TestAdoptRefusesWhatIsntAHostedSession(t *testing.T) {
 	t.Parallel()
 	h, tmux := rpchosttest.Host(t, &rpchosttest.Options{})
-	_, err := h.Adopt(ctx(t), agent, 0)
+	_, _, err := h.Adopt(ctx(t), agent)
 	assert.ErrorIs(t, err, harness.ErrNoSession)
 
 	// A session of the name, but not one this host started.
 	sleep, err := exec.LookPath("sleep")
 	require.NoError(t, err)
 	require.NoError(t, tmux.Start(ctx(t), &sessionhost.StartSpec{Name: rpchost.Session(agent), Argv: []string{sleep, "1000"}}))
-	_, err = h.Adopt(ctx(t), agent, 0)
+	_, _, err = h.Adopt(ctx(t), agent)
 	assert.ErrorContains(t, err, "names no directory")
 	require.NoError(t, tmux.SetTag(ctx(t), rpchost.Session(agent), "slop-bot-rpc-dir", "../elsewhere"))
-	_, err = h.Adopt(ctx(t), agent, 0)
+	_, _, err = h.Adopt(ctx(t), agent)
 	assert.ErrorContains(t, err, "names no directory", "never a path out of the agent's directory")
 	require.NoError(t, tmux.SetTag(ctx(t), rpchost.Session(agent), "slop-bot-rpc-dir", "run"))
-	_, err = h.Adopt(ctx(t), agent, 0)
+	_, _, err = h.Adopt(ctx(t), agent)
 	assert.ErrorContains(t, err, "never started")
 }
 
@@ -338,4 +339,34 @@ func TestAWrapperThatFailsOrHangsFailsTheStart(t *testing.T) {
 	assert.ErrorIs(t, err, context.DeadlineExceeded)
 	_, err = h.Start(ctx(t), agent, &harness.LaunchSpec{})
 	assert.Error(t, err, "no command")
+}
+
+// A session its daemon died holding, rather than let go of, has no handoff:
+// where its output was read to went with that daemon, so it isn't adopted
+// (a resume by id follows), and it is ended rather than left running
+// beside the resumed one.
+func TestASessionLeftWithNoHandoffIsEndedNotAdopted(t *testing.T) {
+	t.Parallel()
+	h, tmux := rpchosttest.Host(t, &rpchosttest.Options{})
+	p, err := h.Start(ctx(t), agent, sh(t, echo))
+	require.NoError(t, err)
+	dir := p.Dir()
+	require.NoError(t, p.Detach(nil))
+
+	_, _, err = h.Adopt(ctx(t), agent)
+	assert.ErrorIs(t, err, harness.ErrNoSession)
+	names, err := tmux.List(ctx(t))
+	require.NoError(t, err)
+	assert.NotContains(t, names, rpchost.Session(agent))
+	assert.NoDirExists(t, dir)
+
+	// And a handoff is taken once.
+	p, err = h.Start(ctx(t), agent, sh(t, echo))
+	require.NoError(t, err)
+	require.NoError(t, p.Detach(&rpchost.Handoff{}))
+	q, _, err := h.Adopt(ctx(t), agent)
+	require.NoError(t, err)
+	require.NoError(t, q.Detach(nil))
+	_, _, err = h.Adopt(ctx(t), agent)
+	assert.ErrorIs(t, err, harness.ErrNoSession, "a daemon that took the handoff and left none")
 }

@@ -11,6 +11,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness/rpcdriver"
 )
 
 // Process is a harness running in a session of its own, as rpcdriver's
@@ -98,6 +100,11 @@ func (p *Process) Kill() {
 	<-p.done
 }
 
+var (
+	_ rpcdriver.Process  = (*Process)(nil)
+	_ rpcdriver.Detacher = (*Process)(nil)
+)
+
 // Release ends what is left of the session once its harness has gone, or
 // its start failed: the session (a dead pane, kept for its status) and its
 // directory.
@@ -117,12 +124,20 @@ func (p *Process) Release() {
 }
 
 // Detach lets go of the session without ending it: the harness runs on,
-// its stdin held by the wrapper and its output kept, for Host.Adopt.
-func (p *Process) Detach() {
+// its stdin held by the wrapper and its output kept, for Host.Adopt, which
+// takes up from h. With no h, there is nothing to take up from: Adopt
+// ends the session.
+func (p *Process) Detach(h *Handoff) error {
+	err := errors.New("rpchost: the session was let go of already")
 	p.releaseOnce.Do(func() {
 		p.cancel()
 		p.closeFiles()
+		err = nil
+		if h != nil {
+			err = p.l.writeHandoff(h)
+		}
 	})
+	return err
 }
 
 func (p *Process) closeFiles() {

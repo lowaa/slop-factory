@@ -52,6 +52,11 @@ func (a *agent) permissionEvent(ctx context.Context, s *session, ev *harness.Eve
 }
 
 func (a *agent) askPermission(ctx context.Context, r *harness.PermissionRequest) error {
+	// A session taken back after a restart asks again what it still has
+	// pending: the ask the user may be answering is the one it had.
+	if _, err := a.deps.stores.messages.OpenPermissionAsk(ctx, a.id, r.ID); err == nil {
+		return nil
+	}
 	_, err := a.deps.stores.messages.Ask(ctx, &state.NewAsk{
 		From: a.id,
 		Permission: &state.Permission{
@@ -64,6 +69,26 @@ func (a *agent) askPermission(ctx context.Context, r *harness.PermissionRequest)
 	}
 	a.deps.host.event(ctx, EventAsked, a.id, a.ticket, &api.AskedPayload{Question: "permission to run " + r.Tool})
 	return nil
+}
+
+// settleAsks closes the permission asks the agent had open when the
+// daemon stopped that its conversation, brought back, no longer has
+// pending: every one, for a conversation resumed by id, whose requests
+// went with the old session. It reports whether any closed: an agent
+// that was waiting on one had its turn cut short.
+func (a *agent) settleAsks(ctx context.Context, conv harness.Conversation, adopted bool) bool {
+	var keep []string
+	if p, ok := conv.(harness.Permitter); ok && adopted {
+		keep = p.PendingPermissions()
+		if len(keep) == 0 {
+			keep = nil
+		}
+	}
+	n, err := a.deps.stores.messages.ClosePermissionAsksOf(ctx, a.id, restartNote, keep...)
+	if err != nil {
+		a.deps.logger.Warn("agents: closing the permission asks a restart left", "agent", a.id, "err", err)
+	}
+	return n > 0
 }
 
 func (a *agent) denyUnasked(ctx context.Context, s *session, id string) {

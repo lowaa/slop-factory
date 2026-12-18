@@ -57,6 +57,11 @@ type Wire struct {
 	progress chan struct{}
 	// notes is the conversation's; nil for NewWire's.
 	notes notes
+	// detached stops the writer without closing stdin: the session is let
+	// go of, and its input is the next daemon's (detach).
+	detached bool
+	// stopped is closed once the writer has returned.
+	stopped chan struct{}
 }
 
 // HarnessVersion reports the harness's version, as its handshake or first
@@ -142,7 +147,7 @@ func (w *Wire) Observe(o *Observer) *Wire {
 // newQueuedWire writes to wc from a goroutine of its own, until close or
 // abort.
 func newQueuedWire(wc io.WriteCloser) *Wire {
-	w := &Wire{w: wc, c: wc, progress: make(chan struct{})}
+	w := &Wire{w: wc, c: wc, progress: make(chan struct{}), stopped: make(chan struct{})}
 	w.cond = sync.NewCond(&w.mu)
 	go w.write()
 	return w
@@ -247,14 +252,18 @@ func (w *Wire) unwritten() []*harness.Message {
 }
 
 func (w *Wire) write() {
+	defer close(w.stopped)
 	for {
 		w.mu.Lock()
 		for len(w.queue) == 0 && !w.closed {
 			w.cond.Wait()
 		}
 		if len(w.queue) == 0 {
+			detached := w.detached
 			w.mu.Unlock()
-			_ = w.c.Close()
+			if !detached {
+				_ = w.c.Close()
+			}
 			return
 		}
 		line := w.queue[0]
@@ -300,4 +309,23 @@ func (w *Wire) abort() {
 	w.progressed()
 	w.mu.Unlock()
 	_ = w.c.Close()
+}
+
+// detach stops writing once every line queued is written, leaving stdin
+// open for the session's next owner, and reports whether it did: not if
+// ctx ends first, or the Wire has stopped writing already.
+func (w *Wire) detach(ctx context.Context) bool {
+	w.await(ctx, w.mark())
+	w.mu.Lock()
+	if w.c == nil || w.err != nil || w.closed || w.written < w.queued {
+		w.mu.Unlock()
+		return false
+	}
+	w.closed, w.detached = true, true
+	w.cond.Signal()
+	w.mu.Unlock()
+	// Gone before the session is let go of, so nothing of this daemon's
+	// touches stdin after.
+	<-w.stopped
+	return true
 }

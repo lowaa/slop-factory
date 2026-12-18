@@ -5,6 +5,7 @@ package adapter
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"maps"
 	"os"
@@ -32,9 +33,8 @@ type Base struct {
 	RPC *rpchost.Host
 }
 
-// Launcher is how agent's process is started: in its own session on
-// Launcher is how ws's agent's process is started: in its own session on
-// RPC, or, nil, as a child.
+// Launcher is how agent's process is started: in its own session on RPC,
+// or, nil, as a child.
 func (b *Base) Launcher(agent ident.AgentID) rpcdriver.Launcher {
 	if b.RPC == nil {
 		return nil
@@ -46,6 +46,32 @@ func (b *Base) Launcher(agent ident.AgentID) rpcdriver.Launcher {
 		}
 		return p, nil
 	}
+}
+
+// Hosted says the harness's sessions outlive the daemon: they run on
+// RPC, and Adopt takes them up (Capabilities.OutlivesDaemon).
+func (b *Base) Hosted() bool { return b.RPC != nil }
+
+// AdoptRPC takes up agent's session on RPC, which another daemon let go of,
+// with opts' bare codec (rpcdriver.Adopt): harness.ErrNoSession when
+// there is none. A session that is there but can't be taken up is ended,
+// and reported as none, so the agent is resumed by id rather than left
+// beside a harness nobody reads.
+func (b *Base) AdoptRPC(ctx context.Context, agent ident.AgentID, opts *rpcdriver.Options) (harness.Conversation, error) {
+	if b.RPC == nil {
+		return nil, harness.ErrNoSession
+	}
+	p, h, err := b.RPC.Adopt(ctx, agent)
+	if err != nil {
+		return nil, err
+	}
+	conv, err := rpcdriver.Adopt(ctx, opts, p, h)
+	if err != nil {
+		p.Kill()
+		p.Release()
+		return nil, fmt.Errorf("%w: %w", harness.ErrNoSession, err)
+	}
+	return conv, nil
 }
 
 // LookPath is the executable to run for d.

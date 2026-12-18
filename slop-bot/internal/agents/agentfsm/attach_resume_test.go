@@ -60,6 +60,19 @@ func TestAnAdoptedSessionIsntParked(t *testing.T) {
 	assert.False(t, parkable(r.m.Context(), r.m))
 }
 
+// A programmatic session taken back after a restart has nobody in it: it
+// is parked like any other.
+func TestAnAdoptedSessionNobodyCanJoinIsParked(t *testing.T) {
+	t.Parallel()
+	c := newCtx()
+	c.Caps = harness.Capabilities{OutlivesDaemon: true, MidTurnSteer: true}
+	r := restored(t, c, WaitingUser)
+	r.fire(Resume{When: now()})
+	r.fire(Resumed{When: now(), Gen: r.gen(GenConv), Adopted: true})
+	assert.True(t, r.m.Context().Adopted)
+	assert.True(t, parkable(r.m.Context(), r.m))
+}
+
 // The owner gives up only on an agent with nothing running.
 func TestAGiveUpWithAConversationRunningIsDropped(t *testing.T) {
 	t.Parallel()
