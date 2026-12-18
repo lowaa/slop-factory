@@ -48,8 +48,9 @@ type limitKey struct{ harness, window string }
 
 // limits tracks each harness's latest report of each plan window.
 type limits struct {
-	mu     sync.Mutex
-	latest map[limitKey]state.HarnessLimit
+	reports sync.Mutex
+	mu      sync.Mutex
+	latest  map[limitKey]state.HarnessLimit
 	// toldHeld is the hold each harness was last reported to the user for,
 	// by when it ends, so a hold is announced once, not on every pass.
 	toldHeld map[string]time.Time
@@ -79,9 +80,21 @@ func (m *Manager) loadLimits(ctx context.Context) error {
 // reportLimit records a harness's report of a window, and has the scheduler
 // look again: a lower figure may release a hold.
 func (m *Manager) reportLimit(ctx context.Context, name string, l *harness.Limit) {
+	// Keep concurrent reports in the same order in memory and on disk,
+	// without holding the scheduler's read lock across a database write.
+	m.limits.reports.Lock()
+	defer m.limits.reports.Unlock()
 	hl := state.HarnessLimit{Harness: name, Window: l.Window, UsedPercent: l.UsedPercent, ResetsAt: l.ResetsAt, ReportedAt: m.opts.Clock.Now()}
 	m.limits.mu.Lock()
-	m.limits.latest[limitKey{hl.Harness, hl.Window}] = hl
+	key := limitKey{hl.Harness, hl.Window}
+	// Several turns can fail together. A less specific rejection must not
+	// erase an active reset learned from another one.
+	prev := m.limits.latest[key]
+	if hl.UsedPercent == 100 && prev.ResetsAt.After(hl.ReportedAt) &&
+		(hl.ResetsAt.IsZero() || (hl.Window == "turn" && prev.ResetsAt.After(hl.ResetsAt))) {
+		hl.ResetsAt = prev.ResetsAt
+	}
+	m.limits.latest[key] = hl
 	m.limits.mu.Unlock()
 	if err := m.opts.State.Settings.SetHarnessLimit(ctx, &hl); err != nil {
 		m.opts.Logger.Warn("agents: recording a harness limit", "harness", name, "err", err)
@@ -269,4 +282,13 @@ func (m *Manager) wakeAt(t time.Time) {
 	}
 	m.wakeTime = t
 	m.wake = m.opts.Clock.After(t.Sub(m.opts.Clock.Now()))
+}
+
+// A second rejection can renew the hold while the queue is draining.
+func (s *slotScheduler) canRetryLimit(a *agent) (ok bool) {
+	s.do(func(p *pool) {
+		_, held := p.m.heldUntil(a.harness)
+		ok = !held && p.drain == running && !p.ahead(a.pool, a.id) && p.slotFree(a.pool, a.id, a.ticket)
+	})
+	return ok
 }

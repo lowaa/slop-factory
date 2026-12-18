@@ -68,6 +68,13 @@ func (p *pool) ahead(pl state.Pool, id ident.AgentID) bool {
 		if w.agent == id {
 			return false
 		}
+		// Keep a plan wait's FIFO place through a restart, but let other
+		// harnesses use this pool until the hold clears.
+		if a := p.live[w.agent]; a != nil && a.status.Load().LimitWait {
+			if _, held := p.m.heldUntil(a.harness); held {
+				continue
+			}
+		}
 		if p.m.slotPool(w.pool) == p.m.slotPool(pl) {
 			return true
 		}

@@ -302,3 +302,126 @@ func TestAMissingTranscriptIsToldNotRetained(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, idx)
 }
+
+func (f *fixture) failAtLimit(s *fake.Session, a ident.Principal, reset time.Time) {
+	f.t.Helper()
+	cmd := fake.Command{Cmd: fake.CmdTurnEnd, Outcome: "failed", Cause: "limit", Window: "turn"}
+	if !reset.IsZero() {
+		cmd.ResetsAt = reset.Unix()
+	}
+	f.do(s, fake.Command{Cmd: fake.CmdTurnStart}, cmd)
+	e := f.await(agents.EventState, func(e *state.Event) bool {
+		return e.Agent == a.Agent && (toState(state.StateIdle)(e) || toState(state.StateStalled)(e))
+	})
+	require.True(f.t, toState(state.StateIdle)(e), string(e.Payload))
+	rec := f.agentFor(a.Ticket)
+	require.True(f.t, rec.LimitWait)
+	assert.Zero(f.t, rec.Nudges)
+}
+
+func TestLimitWaitResumesOldestWithinMaxActive(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, twoSlots)
+	s1, _, a1 := f.startedAgent("second to fail", nil)
+	s2, _, a2 := f.startedAgent("first to fail", nil)
+	reset := t0.Add(2 * time.Minute)
+	f.failAtLimit(s2, a2, reset)
+	f.clock.Advance(time.Second)
+	f.failAtLimit(s1, a1, reset)
+	f.setLimits(map[string]int{config.KeyMaxActive: 1})
+	held := f.file("new work", nil)
+	f.await(agents.EventHeld, heldFor(held.ID))
+	limits := f.mgr.Limits()
+	require.Len(t, limits, 1)
+	assert.True(t, limits[0].Held)
+	assert.True(t, reset.Equal(limits[0].ResetsAt))
+	f.tell(a1.Agent, "remember this")
+	assert.Equal(t, 1, f.pending(a1.Agent))
+	assert.Zero(t, f.mgr.PoolUsage()[0].Active)
+	f.clock.Advance(reset.Sub(f.clock.Now()))
+	first := f.awaitExcept(agents.EventDelivered, nil, ofType("", agents.EventSpawned))
+	require.Equal(t, a2.Agent, first.Agent)
+	assert.Contains(t, f.user(s2).Text, "plan limit")
+	assert.Equal(t, 1, f.pending(a1.Agent))
+	f.turn(s2, func() { f.ask(a2) })
+	f.awaitExcept(agents.EventDelivered, of(a1.Agent), ofType("", agents.EventSpawned))
+	got := f.user(s1).Text
+	assert.Contains(t, got, "remember this")
+	assert.Contains(t, got, "plan limit")
+	f.turn(s1, func() { f.ask(a1) })
+	f.await(agents.EventSpawned, heldFor(held.ID))
+}
+
+func TestLimitWaitSurvivesRestart(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, oneSlot)
+	s, _, a := f.startedAgent("wait", nil)
+	f.failAtLimit(s, a, time.Time{})
+	f.tell(a.Agent, "queued")
+	f.restartWith(func() {})
+	s = f.session()
+	f.mgr.WaitStarts()
+	require.True(t, f.agentFor(a.Ticket).LimitWait)
+	assert.Equal(t, 1, f.pending(a.Agent))
+	f.clock.Advance(agents.NoResetHold)
+	got := f.user(s).Text
+	assert.Contains(t, got, "plan limit")
+	assert.Contains(t, got, "queued")
+	f.turn(s, func() { f.ask(a) })
+}
+
+func TestOtherTurnFailuresStillStall(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, oneSlot)
+	for _, cause := range []string{"", "context_window"} {
+		s, _, a := f.startedAgent("ordinary failure", nil)
+		f.do(s, fake.Command{Cmd: fake.CmdTurnStart}, fake.Command{Cmd: fake.CmdTurnEnd, Outcome: "failed", Cause: cause})
+		f.awaitExcept(agents.EventState, func(e *state.Event) bool { return e.Agent == a.Agent && toState(state.StateStalled)(e) },
+			func(e *state.Event) bool {
+				return e.Agent == a.Agent && string(e.Type) == agents.EventState && toState(state.StateIdle)(e)
+			})
+		assert.Empty(t, f.mgr.Limits())
+	}
+}
+
+func TestLimitWaitDoesNotBlockAnotherHarness(t *testing.T) {
+	t.Parallel()
+	f := newFixtureFor(t, oneSlot+"harnesses: {claude-code: {}, codex: {}}\n", []string{"claude-code", "codex"})
+	s, _, a := f.startedAgent("limited", nil)
+	f.failAtLimit(s, a, t0.Add(time.Minute))
+	other, _, b := f.startedAgent("other", nil)
+	require.Equal(t, "codex", f.agentFor(b.Ticket).Harness)
+	f.do(other, fake.Command{Cmd: fake.CmdTurnStart})
+	f.clock.Advance(time.Minute)
+	f.ask(b)
+	f.do(other, fake.Command{Cmd: fake.CmdTurnEnd})
+	assert.Contains(t, f.user(s).Text, "plan limit")
+	f.turn(s, func() { f.ask(a) })
+}
+
+func TestASecondFailurePreservesAKnownReset(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, twoSlots)
+	s1, _, a1 := f.startedAgent("known reset", nil)
+	s2, _, a2 := f.startedAgent("unknown reset", nil)
+	reset := t0.Add(time.Hour)
+	f.failAtLimit(s1, a1, reset)
+	f.failAtLimit(s2, a2, time.Time{})
+	limits := f.mgr.Limits()
+	require.Len(t, limits, 1)
+	assert.True(t, reset.Equal(limits[0].ResetsAt), "%+v", limits)
+}
+
+func TestLimitWaitSurvivesHarnessRecovery(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, oneSlot)
+	s, _, a := f.startedAgent("wait", nil)
+	f.failAtLimit(s, a, t0.Add(time.Minute))
+	f.do(s, fake.Command{Cmd: fake.CmdExit, Code: 3})
+	resumed := f.session()
+	f.await(agents.EventResumed, of(a.Agent))
+	require.True(t, f.agentFor(a.Ticket).LimitWait)
+	f.clock.Advance(time.Minute)
+	assert.Contains(t, f.user(resumed).Text, "plan limit")
+	f.turn(resumed, func() { f.ask(a) })
+}

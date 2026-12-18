@@ -353,6 +353,9 @@ func (m *Manager) takeOn(ctx context.Context, a *agent, s *session) error {
 // it ran; nil is none.
 func (m *Manager) restore(rec *state.Agent, sess *started, with func(c *agentfsm.Ctx), extra ...agentfsm.State) (*agent, error) {
 	leaf, ok := agentfsm.FromAgentState(rec.State)
+	if rec.State == state.StateIdle && rec.LimitWait {
+		leaf = agentfsm.LimitWait
+	}
 	if !ok {
 		return nil, fmt.Errorf("agents: agent %s's recorded state %q isn't one it runs in", rec.ID, rec.State)
 	}
@@ -370,7 +373,7 @@ func (m *Manager) restore(rec *state.Agent, sess *started, with func(c *agentfsm
 // persistedOf is what rec persists of its agent's machine.
 func persistedOf(rec *state.Agent) agentfsm.Persisted {
 	p := agentfsm.Persisted{
-		State: rec.State, Decl: agentfsm.Declared(rec.Declared), Summary: rec.DeclaredSummary, HoldsSlot: rec.HoldsSlot,
+		State: rec.State, Decl: agentfsm.Declared(rec.Declared), Summary: rec.DeclaredSummary, HoldsSlot: rec.HoldsSlot, LimitWait: rec.LimitWait,
 		Nudges: rec.Nudges, Recoveries: rec.Recoveries, BlockedTold: rec.BlockedTold,
 	}
 	if rec.ParkedAt != nil {

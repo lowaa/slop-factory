@@ -78,13 +78,13 @@ func TestEveryStateHasItsMoves(t *testing.T) {
 		assert.True(t, known, "%s", s)
 	}
 	// Every recorded state is some leaf's; AwaitingPermission shares
-	// WaitingUser's.
+	// WaitingUser’s, and LimitWait shares Idle’s.
 	values := map[state.AgentState]bool{}
 	for _, a := range persisted {
 		values[a] = true
 	}
 	assert.Len(t, values, len(allStates))
-	assert.Len(t, persisted, len(allStates)+1)
+	assert.Len(t, persisted, len(allStates)+2)
 	_, ok := FromAgentState("nonsense")
 	assert.False(t, ok)
 	for s := State(1); s < stateEnd; s++ {

@@ -326,6 +326,18 @@ func (m *Manager) syncWorktrees(r *agent, a *state.Agent, t *tickets.Ticket) {
 	}
 }
 
+func (m *Manager) serveWaiting(r *agent) {
+	if !r.status.Load().LimitWait {
+		r.post(agentfsm.SlotServed{When: r.now()})
+		return
+	}
+	if until, held := m.heldUntil(r.harness); held {
+		m.wakeAt(until)
+	} else if m.slots.canRetryLimit(r) {
+		r.post(agentfsm.LimitCleared{When: r.now()})
+	}
+}
+
 func (m *Manager) evaluate(ctx context.Context) {
 	if m.slots.draining() {
 		return
@@ -335,7 +347,7 @@ func (m *Manager) evaluate(ctx context.Context) {
 	// too.
 	for _, id := range waiting {
 		if r, ok := m.runner(id); ok {
-			r.post(agentfsm.SlotServed{When: r.now()})
+			m.serveWaiting(r)
 			continue
 		}
 		m.unparkWhenServed(id)

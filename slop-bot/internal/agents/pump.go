@@ -92,6 +92,17 @@ func (a *agent) handle(ctx context.Context, e agentfsm.Event) {
 // conversation: the states say them.
 func (a *agent) harnessEvent(ctx context.Context, gen int, ev *harness.Event) agentfsm.Event {
 	d := a.deps
+	if ev.Kind == harness.TurnEnded && ev.Outcome == harness.TurnFailed && ev.Cause == harness.FailureLimit {
+		l := harness.Limit{Window: "turn"}
+		if ev.Limit != nil {
+			l = *ev.Limit
+		}
+		l.UsedPercent = 100
+		if !l.ResetsAt.After(a.now().At) {
+			l.ResetsAt = time.Time{}
+		}
+		d.host.reportLimit(ctx, a.harness, &l)
+	}
 	if ev.Kind == harness.LimitReport && ev.Limit != nil {
 		d.host.reportLimit(ctx, a.harness, ev.Limit)
 	}
@@ -113,7 +124,7 @@ func (a *agent) machineEvent(ctx context.Context, cv agentfsm.Conv, ev *harness.
 		// ticket is read only then.
 		return agentfsm.Progress{Conv: cv, Refining: a.status.Load().State == state.StateStalled && a.refining(ctx)}
 	case harness.TurnEnded:
-		return agentfsm.TurnEnded{Conv: cv, Outcome: ev.Outcome, Text: ev.Text}
+		return agentfsm.TurnEnded{Conv: cv, Outcome: ev.Outcome, Cause: ev.Cause, Text: ev.Text}
 	case harness.LimitReport:
 		return agentfsm.LimitReport{Conv: cv}
 	case harness.UsageReport:

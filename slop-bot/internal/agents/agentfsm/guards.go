@@ -91,13 +91,16 @@ var (
 	parkStopped = guardOn("a park's stop", func(c *agentCtx, ev HarnessExited, _ view) bool {
 		return c.ParkStopping && isCurrentConv(c, ev)
 	})
-	isParkable = when("parkable", func(c *agentCtx, _ Event, in view) bool { return parkable(c, in) })
+	canRetryLimit = when("ready to retry", func(c *agentCtx, _ Event, in view) bool { return deliverable(c, in) })
+	isParkable    = when("parkable", func(c *agentCtx, _ Event, in view) bool { return parkable(c, in) })
 	// Not while starting: the start's own delivery (a new agent's kick-off,
 	// sent outside the machine, or a hand-back's) is under way, and one
 	// racing it could take its messages from it. What comes meanwhile goes
 	// with the start's outcome: its turn's end, the queue, or its
 	// failure's delivery.
-	canDeliver = when("deliverable", func(c *agentCtx, _ Event, in view) bool { return deliverable(c, in) && !in.Is(Starting) })
+	canDeliver = when("deliverable", func(c *agentCtx, _ Event, in view) bool {
+		return deliverable(c, in) && !in.Is(Starting) && !in.Is(LimitWait)
+	})
 	// A start that found nothing to send: a message that came while it
 	// started is delivered now. One that failed is the owner's to retry,
 	// after its backoff, not again at once.
@@ -146,10 +149,10 @@ var (
 		return c.Gens.Current(GenSettle, ev.Gen)
 	})
 	redeliverCurrent = guardOn("redelivery current", func(c *agentCtx, ev RedeliverDue, in view) bool {
-		return c.Gens.Current(GenRedeliver, ev.Gen) && deliverable(c, in)
+		return c.Gens.Current(GenRedeliver, ev.Gen) && deliverable(c, in) && !in.Is(LimitWait)
 	})
 	redeliverMoot = guardOn("redelivery moot", func(c *agentCtx, ev RedeliverDue, in view) bool {
-		return c.Gens.Current(GenRedeliver, ev.Gen) && !deliverable(c, in)
+		return c.Gens.Current(GenRedeliver, ev.Gen) && (!deliverable(c, in) || in.Is(LimitWait))
 	})
 	reposCurrent = guardOn("repos current", func(c *agentCtx, ev WorktreesSynced, _ view) bool {
 		return c.Gens.Current(GenRepos, ev.Gen)
@@ -202,7 +205,7 @@ var (
 	// attach cut short: the lease was taken, the move not made. Nothing
 	// runs but a person's joined session that outlived the daemon.
 	attachCutShort = guardOn("a lease held, nothing under way", func(c *agentCtx, ev Restored, in view) bool {
-		return ev.Lease && !c.Lease && (!convUp(c) || c.Joined) && !c.HandingOver && c.HandBack == nil &&
+		return ev.Lease && !c.Lease && !c.Resuming && (!convUp(c) || c.Joined) && !c.HandingOver && c.HandBack == nil &&
 			c.Pending.Attach == 0 && c.Pending.HandBack == 0 && in.Is(LifeLive)
 	})
 
@@ -419,6 +422,10 @@ func exitIs(name string, v exitVerdict) guard {
 }
 
 var (
+	exitDuringWait = guardOn("unexpected exit", func(c *agentCtx, ev HarnessExited, in view) bool {
+		v := classifyExit(c, ev, in)
+		return v == exitClean || v == exitCrash
+	})
 	exitEnds      = exitIs("ending", exitEnding)
 	exitAbandons  = exitIs("attach given up", exitAbandonedAttach)
 	exitJoined    = exitIs("joined session quit", exitJoinedQuit)
@@ -434,7 +441,7 @@ var (
 
 // The Settle family: a turn's end, in priority order. What a person or the
 // agent asked for comes first (attached, declared done), then what stops
-// new work (quiet), then what is waiting to be said (pending), then what
+// new work (quiet, a plan limit), then what is waiting to be said, then what
 // the agent waits on (asks, a discussion, a merge), then how the turn ended,
 // and a nudge last. TestSettleTriesItsBranchesInOrder checks the order.
 
@@ -444,6 +451,7 @@ const (
 	settleAttached settleBranch = iota + 1
 	settleFinish
 	settleQuiet
+	settleLimit
 	settleDeliver
 	settleAsked
 	settleDiscussion
@@ -467,6 +475,14 @@ func classifySettle(c *agentCtx, ev Settle, in view) settleBranch {
 	// An exit that won the settle's race leaves nothing to deliver to.
 	case quiet(in) || !convUp(c):
 		return settleQuiet
+	case ev.Outcome == harness.TurnFailed && ev.Cause == harness.FailureLimit:
+		return settleLimit
+	}
+	return betweenTurns(c, ev)
+}
+
+func betweenTurns(c *agentCtx, ev Settle) settleBranch {
+	switch {
 	case ev.Pending:
 		return settleDeliver
 	case ev.OpenAsks:
