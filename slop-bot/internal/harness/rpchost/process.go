@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -115,12 +116,27 @@ func (p *Process) Release() {
 			p.logger.Warn("rpchost: removing the session", "err", err)
 		}
 		p.closeFiles()
-		if err := os.RemoveAll(p.l.dir); err != nil {
-			p.logger.Warn("rpchost: removing the session's files", "err", err)
-		}
+		p.removeFiles()
 		// And the agent's, once no session has any there.
 		_ = os.Remove(filepath.Dir(p.l.dir))
 	})
+}
+
+// removeFiles removes the session's directory. A wrapper ended just now
+// may still be writing its last files there (its stderr, its exit), which
+// would make removing the directory fail as it empties: moved aside first,
+// the directory is out of the wrapper's reach, whose writes then fail.
+func (p *Process) removeFiles() {
+	gone := p.l.dir + ".released"
+	if err := os.Rename(p.l.dir, gone); err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			p.logger.Warn("rpchost: removing the session's files", "err", err)
+		}
+		return
+	}
+	if err := os.RemoveAll(gone); err != nil {
+		p.logger.Warn("rpchost: removing the session's files", "err", err)
+	}
 }
 
 // Detach lets go of the session without ending it: the harness runs on,
