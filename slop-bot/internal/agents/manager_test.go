@@ -788,7 +788,7 @@ func (f *fixture) fakeHarness() *fake.Harness {
 
 func (f *fixture) newManager(h agents.Harnesses) *agents.Manager {
 	m, err := agents.New(&agents.Options{
-		Config: f.limits, Concurrency: f.limits, Paths: f.paths, State: f.state, Tickets: f.racing, CursorKey: cursorKey, Machine: machine, Harnesses: h,
+		RequireAssignment: f.cfg.Ticketing.System == config.TicketingGitHub, Config: f.limits, Concurrency: f.limits, Paths: f.paths, State: f.state, Tickets: f.racing, CursorKey: cursorKey, Machine: machine, Harnesses: h,
 		Worktrees: f.wts, User: "ada", Logger: slog.New(slog.NewTextHandler(io.MultiWriter(testWriter{f.t}, f.logs), nil)), Clock: f.clock, CLI: "/usr/bin/slop-bot",
 		Transcripts: store.NewLibrary(h, f.archive), Credentials: f.creds,
 	})
@@ -1389,4 +1389,22 @@ func toldContaining(text string) func(*state.Event) bool {
 		var p api.UserToldPayload
 		return json.Unmarshal(e.Payload, &p) == nil && strings.Contains(p.Body, text)
 	}
+}
+
+func TestRemoteReassignmentStopsAgentWithoutClosingTicket(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "ticketing: {system: github}")
+	tk := f.file("shared", nil)
+	session := f.session()
+	f.user(session)
+	f.do(session, fake.Command{Cmd: fake.CmdTurnStart})
+	f.await(agents.EventState, toState(state.StateRefining))
+	_, err := f.tickets.Assign(t.Context(), ident.UserPrincipal(), tk.ID, "grace")
+	require.NoError(t, err)
+	f.await(agents.EventFinished, nil)
+	updated, err := f.tickets.Get(t.Context(), tk.ID)
+	require.NoError(t, err)
+	assert.Equal(t, tickets.UserID("grace"), updated.AssigneeID)
+	assert.False(t, updated.Status.Terminal())
+	assert.Empty(t, updated.ClaimedBy)
 }

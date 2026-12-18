@@ -12,7 +12,7 @@ For each ticket, an agent:
 - reviews and opens PRs as your own briefing or the repo's agent instructions say, and merges only when the ticket has `AutoMerge`
 - decides when the ticket is done
 
-Tickets are stored in a local SQLite database ("local mode"). A person drives
+Tickets default to local SQLite storage. [GitHub Issues](docs/github_issues.md) can back the same queue across multiple repositories. A person drives
 everything through the `slop-bot` CLI, typically from a controller AI
 session.
 

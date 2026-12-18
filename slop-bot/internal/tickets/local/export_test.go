@@ -11,7 +11,7 @@ import (
 // but commit when it returns: it holds SQLite's one write lock, so every
 // other write queues behind it. commit lets it commit.
 func HoldComment(ctx context.Context, s *System, ticket ident.TicketID, body string) (commit func() error, err error) {
-	n, err := parseID(ticket)
+	n, err := s.parseID(ticket)
 	if err != nil {
 		return nil, err
 	}

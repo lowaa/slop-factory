@@ -16,13 +16,13 @@ const openBlockerWhere = "t.status <> 'done'"
 
 // Get implements tickets.TicketingSystem.
 func (s *System) Get(ctx context.Context, id ident.TicketID) (*tickets.Ticket, error) {
-	n, err := parseID(id)
+	n, err := s.parseID(id)
 	if err != nil {
 		return nil, err
 	}
 	var t *tickets.Ticket
 	err = s.read(ctx, func(ctx context.Context, tx sqlitex.Q) error {
-		t, err = loadTicket(ctx, tx, n, true)
+		t, err = s.loadTicket(ctx, tx, n, true)
 		return err
 	})
 	if err != nil {
@@ -33,7 +33,7 @@ func (s *System) Get(ctx context.Context, id ident.TicketID) (*tickets.Ticket, e
 
 // loadTicket reads one ticket with its open blockers, and its comments if
 // asked.
-func loadTicket(ctx context.Context, db sqlitex.Q, id int64, withComments bool) (*tickets.Ticket, error) {
+func (s *System) loadTicket(ctx context.Context, db sqlitex.Q, id int64, withComments bool) (*tickets.Ticket, error) {
 	row := &ticketRow{}
 	found, err := sqlitex.ScanOne(ctx, db.NewSelect().Model(row).Where("id = ?", id))
 	if err != nil {
@@ -42,17 +42,17 @@ func loadTicket(ctx context.Context, db sqlitex.Q, id int64, withComments bool) 
 	if !found {
 		return nil, fmt.Errorf("%w: ticket %d", tickets.ErrNotFound, id)
 	}
-	t, err := row.toTicket()
+	t, err := row.toTicket(s)
 	if err != nil {
 		return nil, err
 	}
-	open, err := openBlockers(ctx, db, []int64{id})
+	open, err := s.openBlockers(ctx, db, []int64{id})
 	if err != nil {
 		return nil, err
 	}
 	t.BlockedBy = open[id]
 	if withComments {
-		if t.Comments, err = comments(ctx, db, id); err != nil {
+		if t.Comments, err = s.comments(ctx, db, id); err != nil {
 			return nil, err
 		}
 	}
@@ -60,7 +60,7 @@ func loadTicket(ctx context.Context, db sqlitex.Q, id int64, withComments bool) 
 }
 
 // openBlockers maps each of ids to its open blockers, oldest ticket first.
-func openBlockers(ctx context.Context, db sqlitex.Q, ids []int64) (map[int64][]tickets.TicketRef, error) {
+func (s *System) openBlockers(ctx context.Context, db sqlitex.Q, ids []int64) (map[int64][]tickets.TicketRef, error) {
 	var rows []refRow
 	err := db.NewRaw(`
 		SELECT b.ticket_id AS owner, t.id, t.title, t.status
@@ -72,13 +72,13 @@ func openBlockers(ctx context.Context, db sqlitex.Q, ids []int64) (map[int64][]t
 	}
 	out := make(map[int64][]tickets.TicketRef, len(ids))
 	for i := range rows {
-		out[rows[i].Owner] = append(out[rows[i].Owner], rows[i].toRef())
+		out[rows[i].Owner] = append(out[rows[i].Owner], rows[i].toRef(s))
 	}
 	return out, nil
 }
 
-func comments(ctx context.Context, db sqlitex.Q, ticket int64) ([]tickets.Comment, error) {
-	all, err := commentsOf(ctx, db, []int64{ticket})
+func (s *System) comments(ctx context.Context, db sqlitex.Q, ticket int64) ([]tickets.Comment, error) {
+	all, err := s.commentsOf(ctx, db, []int64{ticket})
 	if err != nil {
 		return nil, err
 	}
@@ -86,14 +86,14 @@ func comments(ctx context.Context, db sqlitex.Q, ticket int64) ([]tickets.Commen
 }
 
 // commentsOf maps each of ids to its comments, oldest first, in one query.
-func commentsOf(ctx context.Context, db sqlitex.Q, ids []int64) (map[int64][]tickets.Comment, error) {
+func (s *System) commentsOf(ctx context.Context, db sqlitex.Q, ids []int64) (map[int64][]tickets.Comment, error) {
 	var rows []commentRow
 	if err := db.NewSelect().Model(&rows).Where("ticket_id IN (?)", bun.List(ids)).Order("id").Scan(ctx); err != nil {
 		return nil, fmt.Errorf("local: reading comments of tickets %v: %w", ids, err)
 	}
 	out := make(map[int64][]tickets.Comment, len(ids))
 	for i := range rows {
-		out[rows[i].TicketID] = append(out[rows[i].TicketID], *rows[i].toComment())
+		out[rows[i].TicketID] = append(out[rows[i].TicketID], *rows[i].toComment(s))
 	}
 	return out, nil
 }
@@ -115,7 +115,7 @@ func (s *System) List(ctx context.Context, q *tickets.Query) (*tickets.TicketPag
 	var page *tickets.TicketPage
 	err = s.read(ctx, func(ctx context.Context, tx sqlitex.Q) error {
 		var err error
-		page, err = list(ctx, tx, q, after)
+		page, err = s.list(ctx, tx, q, after)
 		return err
 	})
 	if err != nil {
@@ -124,10 +124,20 @@ func (s *System) List(ctx context.Context, q *tickets.Query) (*tickets.TicketPag
 	return page, nil
 }
 
-func list(ctx context.Context, db sqlitex.Q, q *tickets.Query, after int64) (*tickets.TicketPage, error) {
+func (s *System) list(ctx context.Context, db sqlitex.Q, q *tickets.Query, after int64) (*tickets.TicketPage, error) {
 	var rows []ticketRow
-	sel := db.NewSelect().Model(&rows).Where("id > ?", after).Order("id")
-	applyQuery(sel, q)
+	sel := db.NewSelect().Model(&rows)
+	if s.remote == nil {
+		sel.Where("id > ?", after).Order("id")
+	} else {
+		// Poll order varies across projects. Page by the same stable pair
+		// used for ordering, even when the next row has a lower local ID.
+		sel.Join("JOIN remote_tickets AS remote ON remote.ticket_id = ticket_row.id").Order("created_at", "remote.external_id")
+		if after != 0 {
+			sel.Where("(created_at, remote.external_id) > (SELECT t.created_at, r.external_id FROM tickets t JOIN remote_tickets r ON r.ticket_id=t.id WHERE t.id=?)", after)
+		}
+	}
+	s.applyQuery(sel, q)
 	if q.Limit > 0 {
 		// One more than the page, to tell whether there is a next one.
 		sel.Limit(int64(q.Limit) + 1)
@@ -147,19 +157,19 @@ func list(ctx context.Context, db sqlitex.Q, q *tickets.Query, after int64) (*ti
 	for i := range rows {
 		ids[i] = rows[i].ID
 	}
-	open, err := openBlockers(ctx, db, ids)
+	open, err := s.openBlockers(ctx, db, ids)
 	if err != nil {
 		return nil, err
 	}
 	var withComments map[int64][]tickets.Comment
 	if q.WithComments {
-		if withComments, err = commentsOf(ctx, db, ids); err != nil {
+		if withComments, err = s.commentsOf(ctx, db, ids); err != nil {
 			return nil, err
 		}
 	}
 	page.Tickets = make([]*tickets.Ticket, len(rows))
 	for i := range rows {
-		if page.Tickets[i], err = rows[i].toTicket(); err != nil {
+		if page.Tickets[i], err = rows[i].toTicket(s); err != nil {
 			return nil, err
 		}
 		page.Tickets[i].BlockedBy = open[rows[i].ID]
@@ -168,13 +178,13 @@ func list(ctx context.Context, db sqlitex.Q, q *tickets.Query, after int64) (*ti
 	return page, nil
 }
 
-func applyQuery(sel *bun.SelectQuery, q *tickets.Query) {
+func (s *System) applyQuery(sel *bun.SelectQuery, q *tickets.Query) {
 	if len(q.IDs) > 0 {
 		// An id that isn't a ticket's is dropped, so a list of nothing but
 		// those is an empty IN, which matches nothing, not everything.
 		ids := []int64{}
 		for _, id := range q.IDs {
-			if n, err := parseID(id); err == nil {
+			if n, err := s.parseID(id); err == nil {
 				ids = append(ids, n)
 			}
 		}
@@ -200,7 +210,8 @@ func applyQuery(sel *bun.SelectQuery, q *tickets.Query) {
 
 // CountOutstandingAgentCreated implements tickets.TicketingSystem.
 func (s *System) CountOutstandingAgentCreated(ctx context.Context) (int, error) {
-	n, err := s.db.Reader().NewSelect().Model((*ticketRow)(nil)).
+	sel := s.db.Reader().NewSelect().Model((*ticketRow)(nil))
+	n, err := sel.
 		Where("created_by_agent IS NOT NULL").
 		Where("status NOT IN (?)", bun.List([]tickets.Status{tickets.StatusDone, tickets.StatusCancelled})).
 		Count(ctx)
@@ -212,21 +223,21 @@ func (s *System) CountOutstandingAgentCreated(ctx context.Context) (int, error) 
 
 // Blockers implements tickets.TicketingSystem.
 func (s *System) Blockers(ctx context.Context, id ident.TicketID) (*tickets.BlockerSet, error) {
-	n, err := parseID(id)
+	n, err := s.parseID(id)
 	if err != nil {
 		return nil, err
 	}
 	var set *tickets.BlockerSet
 	// One read transaction, so both directions are of the same graph.
 	err = s.read(ctx, func(ctx context.Context, tx sqlitex.Q) error {
-		if _, err := loadTicket(ctx, tx, n, false); err != nil {
+		if _, err := s.loadTicket(ctx, tx, n, false); err != nil {
 			return err
 		}
-		by, err := edges(ctx, tx, blockedByQuery, n)
+		by, err := s.edges(ctx, tx, blockedByQuery, n)
 		if err != nil {
 			return err
 		}
-		blocks, err := edges(ctx, tx, blocksQuery, n)
+		blocks, err := s.edges(ctx, tx, blocksQuery, n)
 		set = &tickets.BlockerSet{BlockedBy: by, Blocks: blocks}
 		return err
 	})
@@ -248,11 +259,11 @@ const (
 		 WHERE b.blocker_id = ? ORDER BY t.id`
 )
 
-func edges(ctx context.Context, db sqlitex.Q, query string, id int64) ([]tickets.BlockerEdge, error) {
+func (s *System) edges(ctx context.Context, db sqlitex.Q, query string, id int64) ([]tickets.BlockerEdge, error) {
 	var rows []refRow
 	err := db.NewRaw(query, id).Scan(ctx, &rows)
 	if err != nil {
 		return nil, fmt.Errorf("local: reading blocker edges of %d: %w", id, err)
 	}
-	return sqlitex.MapRows(rows, (*refRow).toEdge), nil
+	return sqlitex.MapRows(rows, func(r *refRow) tickets.BlockerEdge { return r.toEdge(s) }), nil
 }

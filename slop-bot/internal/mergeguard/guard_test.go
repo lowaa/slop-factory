@@ -201,3 +201,12 @@ func TestHookAllowsWhatItCantRead(t *testing.T) {
 	}
 	assert.Empty(t, runHook(t, ask, "not json"))
 }
+
+func TestAssigneeCheckPrecedesBothMergeGrants(t *testing.T) {
+	t.Parallel()
+	ticket := &tickets.Ticket{ID: "7", AutoMerge: true, Status: tickets.StatusInProgress, AssigneeID: "other"}
+	guard := mergeguard.New(&mergeguard.Options{Classifier: mergeguard.NewClassifier(&fakeGit{}), RequiredAssignee: "alice", Tickets: &fakeTickets{t: ticket}, Grants: &fakeGrants{granted: true}, Logger: slog.New(slog.DiscardHandler)})
+	assert.False(t, guard.Check(t.Context(), agent, merge).Allow)
+	ticket.AssigneeID = "alice"
+	assert.True(t, guard.Check(t.Context(), agent, merge).Allow)
+}

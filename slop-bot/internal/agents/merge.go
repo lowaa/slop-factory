@@ -64,7 +64,7 @@ func (m *Manager) AuthoriseMerge(ctx context.Context, p ident.Principal, to stri
 	if err != nil {
 		return err
 	}
-	if t.Status.Terminal() {
+	if m.shouldEnd(t) {
 		// Nothing would clear it before a reopen; the guard ignores it anyway.
 		return fmt.Errorf("%w: ticket %s is %s", ErrTicketEnded, t.ID, t.Status)
 	}
@@ -75,7 +75,7 @@ func (m *Manager) AuthoriseMerge(ctx context.Context, p ident.Principal, to stri
 	// read above has had its revoke already, which this grant would outlive
 	// into a reopen. An end after this read revokes it as usual.
 	t, err = m.opts.Tickets.Get(ctx, a.Ticket)
-	if err != nil || t.Status.Terminal() {
+	if err != nil || m.shouldEnd(t) {
 		m.revokeMerge(context.WithoutCancel(ctx), a.Ticket)
 		if err != nil {
 			return err

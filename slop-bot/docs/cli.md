@@ -132,7 +132,7 @@ workspace modules it requires, read from the checkout's own `go.work` and
 `GOTOOLCHAIN=auto`, fetches the toolchain `go.work` asks for), stamped with
 `git describe --always --dirty`, into a directory beside the binary, and
 checks the new binary answers `version` with that. Only then does it copy
-`state.db` and `tickets.db` (those of the service's daemon, if the service
+`state.db`, `tickets.db` and `github.db` (those of the service's daemon, if the service
 runs the binary; else this shell's) to `<db>.prev` with `VACUUM INTO`, keep
 the binary as `<binary>.prev` and rename the new one over it: on any failure
 before that, the binary is as it was. A symlinked binary keeps its link: the
@@ -180,6 +180,8 @@ from the shell that installed it.
 | `service uninstall` | Stop and disable the service, ending the agents' sessions as `service stop` does, and remove its unit. |
 
 ### Tickets
+
+In [GitHub mode](github_issues.md) use `repo:number` for every ticket ID. On create, the first `--repo` names the project to file in.
 
 `slop-bot ticket` is an **agent** command group, but `assign` and `refresh-reviews` are the user's.
 Ticket ids are as `ticket list` prints them.

@@ -35,9 +35,10 @@ const (
 // and decides on, so the count and the decision are one step; and a
 // resume rotates the agent's token.
 type recovery struct {
-	agents    recoveryRecords
-	tickets   ticketReader
-	harnesses Harnesses
+	agents           recoveryRecords
+	tickets          ticketReader
+	requiredAssignee tickets.UserID
+	harnesses        Harnesses
 	// rotate issues the resumed conversation's token (handOver.rotate).
 	rotate func(ctx context.Context, id ident.AgentID) (string, error)
 	// workspace and worktreesOf make the resumed harness's workspace
@@ -61,7 +62,11 @@ type ticketReader interface {
 }
 
 func (m *Manager) newRecovery(agents *state.Agents) *recovery {
-	return &recovery{
+	var owner tickets.UserID
+	if m.opts.RequireAssignment {
+		owner = m.opts.User
+	}
+	return &recovery{requiredAssignee: owner,
 		agents: agents, tickets: m.opts.Tickets, harnesses: m.opts.Harnesses,
 		rotate:    func(ctx context.Context, id ident.AgentID) (string, error) { return m.handOver.rotate(ctx, id) },
 		workspace: m.workspace, worktreesOf: m.worktreesOf,
@@ -109,7 +114,7 @@ func (v *recovery) verdict(ctx context.Context, id ident.AgentID) *recoverVerdic
 		return &recoverVerdict{kind: recoverNone, agent: a}
 	}
 	t, err := v.tickets.Get(ctx, a.Ticket)
-	if err == nil && t.Status.Terminal() {
+	if err == nil && (t.Status.Terminal() || v.requiredAssignee != "" && t.AssigneeID != v.requiredAssignee) {
 		return &recoverVerdict{kind: recoverEnd, agent: a, why: endReason(t.Status)}
 	}
 	return &recoverVerdict{kind: recoverResume, agent: a, note: recoveredNote}
@@ -137,6 +142,11 @@ func (v *recovery) adoptSession(ctx context.Context, a *state.Agent) (s *started
 	if !found || h.Features().Adopt == nil {
 		return nil, false, nil
 	}
+	if v.requiredAssignee != "" {
+		if _, err := v.resumeTicket(ctx, a); err != nil {
+			return nil, false, err
+		}
+	}
 	conv, err := h.Features().Adopt(ctx, a.ID, a.ConversationID)
 	switch {
 	case errors.Is(err, harness.ErrNoSession):
@@ -148,6 +158,17 @@ func (v *recovery) adoptSession(ctx context.Context, a *state.Agent) (s *started
 	return &started{conv: conv, caps: h.Capabilities(), dir: a.ConversationDir}, true, nil
 }
 
+func (v *recovery) resumeTicket(ctx context.Context, a *state.Agent) (*tickets.Ticket, error) {
+	t, err := v.tickets.Get(ctx, a.Ticket)
+	if err != nil {
+		return nil, err
+	}
+	if v.requiredAssignee != "" && (t.AssigneeID != v.requiredAssignee || t.Status.Terminal()) {
+		return nil, tickets.ErrNotPermitted
+	}
+	return t, nil
+}
+
 // start resumes a's conversation by id, in the directory it started in,
 // with a fresh token: state.db holds only token hashes, so the old one
 // can't be handed on.
@@ -156,7 +177,7 @@ func (v *recovery) start(ctx context.Context, a *state.Agent) (*started, error) 
 	if !ok {
 		return nil, fmt.Errorf("harness %q isn't available", a.Harness)
 	}
-	t, err := v.tickets.Get(ctx, a.Ticket)
+	t, err := v.resumeTicket(ctx, a)
 	if err != nil {
 		return nil, err
 	}

@@ -141,3 +141,16 @@ func TestADefaultHarnessOverride(t *testing.T) {
 	require.ErrorIs(t, err, ErrUnknownHarness)
 	assert.ErrorContains(t, err, `"codex" (configured: claude-code, pi)`)
 }
+
+func TestGitHubSourceChangesRequireRestart(t *testing.T) {
+	t.Parallel()
+	c, err := parse(t, "ticketing: {system: github}\n"+reloadBase)
+	require.NoError(t, err)
+	next, err := parse(t, "ticketing: {system: github}\n"+reloadBase)
+	require.NoError(t, err)
+	_, err = c.Reload(next)
+	require.NoError(t, err)
+	next.Repos[0].Project = "new/owner"
+	_, err = c.Reload(next)
+	require.ErrorIs(t, err, ErrInvalidReload)
+}

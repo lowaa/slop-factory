@@ -197,6 +197,9 @@ func (d *Daemon) open(ctx context.Context) error {
 		return err
 	}
 	d.tickets = d.backend.System
+	if d.backend.User != "" {
+		d.user = d.backend.User
+	}
 	return nil
 }
 
@@ -225,7 +228,7 @@ func (d *Daemon) build() (*lifecycle.Group, error) {
 	}
 	d.guard = &toolGuard{
 		guard: mergeguard.New(&mergeguard.Options{
-			Classifier: mergeguard.NewClassifier(git), Tickets: d.tickets, Grants: d.state.MergeGrants, Logger: o.Logger,
+			RequiredAssignee: d.backend.User, Classifier: mergeguard.NewClassifier(git), Tickets: d.tickets, Grants: d.state.MergeGrants, Logger: o.Logger,
 		}),
 		events: d.state.Events, logger: o.Logger,
 	}
@@ -250,7 +253,7 @@ func (d *Daemon) build() (*lifecycle.Group, error) {
 	})
 	if d.agents, err = agents.New(&agents.Options{
 		Config: d.live, Concurrency: d.live, Paths: o.Paths, State: d.state, Tickets: d.tickets,
-		CursorKey: d.backend.CursorKey, Machine: d.machine, Harnesses: harnesses, Worktrees: wts, User: d.user, Logger: o.Logger,
+		RequireAssignment: d.backend.User != "", CursorKey: d.backend.CursorKey, Machine: d.machine, Harnesses: harnesses, Worktrees: wts, User: d.user, Logger: o.Logger,
 		Clock: o.Clock, CLI: o.CLIPath, CLIReference: o.CLIReference, Transcripts: d.transcripts,
 		Credentials: control.AgentTokens{}, Reviews: d.reviews,
 	}); err != nil {
