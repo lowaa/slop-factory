@@ -25,7 +25,7 @@ type Change struct {
 
 type GitHistory struct{ Git *gitx.Git }
 
-// Ask origin for its actual default branch. Fetching by object ID keeps
+// Head asks origin for its actual default branch. Fetching by object ID keeps
 // FETCH_HEAD, tracking branches and the user's current checkout untouched.
 func (g GitHistory) Head(ctx context.Context, r *config.Repo) (string, error) {
 	out, err := g.Git.Run(ctx, r.Path, "ls-remote", "--exit-code", "origin", "HEAD")

@@ -230,9 +230,7 @@ func (m *Manager) sync(ctx context.Context, ticket ident.TicketID) error {
 		m.endForTicket(ctx, a, t.Status)
 		return nil
 	}
-	if m.background.note(t) {
-		m.Kick()
-	}
+	m.syncPriority(t)
 	r, running := m.runner(a.ID)
 	// An agent being started or recovered is synced once that settles.
 	if !running {
@@ -376,21 +374,11 @@ func (m *Manager) evaluate(ctx context.Context) {
 		}
 		m.serve(id)
 	}
-	var pending []*tickets.Ticket
-	normalWaits := false
-	if m.couldStartNew() {
-		for _, t := range m.eligible(ctx) {
-			if t.Background {
-				pending = append(pending, t)
-				continue
-			}
-			if m.offerStart(ctx, t) && m.poolFor(t) == state.PoolNormal {
-				normalWaits = true
-			}
-		}
-	}
+	turns := m.backgroundTurns()
+	pending, normalWaits := m.offerNormal(ctx, len(turns) > 0)
+	m.requestYields(turns, normalWaits)
 	m.parkBackground()
-	if normalWaits {
+	if normalWaits > 0 {
 		return
 	}
 	for _, id := range background {
@@ -401,6 +389,24 @@ func (m *Manager) evaluate(ctx context.Context) {
 	for _, t := range pending {
 		m.offerStart(ctx, t)
 	}
+}
+
+// Even a full pool needs to know about new work when a background
+// turn could make room for it.
+func (m *Manager) offerNormal(ctx context.Context, canYield bool) (pending []*tickets.Ticket, waits int) {
+	if !canYield && !m.couldStartNew() {
+		return nil, 0
+	}
+	for _, t := range m.eligible(ctx) {
+		if t.Background {
+			pending = append(pending, t)
+			continue
+		}
+		if m.offerStart(ctx, t) && m.poolFor(t) == state.PoolNormal {
+			waits++
+		}
+	}
+	return pending, waits
 }
 
 func (m *Manager) serve(id ident.AgentID) {
@@ -420,12 +426,6 @@ func (m *Manager) offerStart(ctx context.Context, t *tickets.Ticket) (waits bool
 	// Noted before admits, which reads it: a background ticket queues
 	// behind everyone.
 	m.background.note(t)
-	// New work never jumps an agent already queued for a slot, even
-	// when a slot has freed since the queue was served (goStart checks
-	// again, as it claims the place).
-	if !m.slots.admits(pool, t.ID) {
-		return true
-	}
 	spec, err := m.specFor(ctx, t)
 	var hold *errHeld
 	if errors.As(err, &hold) {
@@ -436,6 +436,12 @@ func (m *Manager) offerStart(ctx context.Context, t *tickets.Ticket) (waits bool
 	if err != nil {
 		m.opts.Logger.Warn("agents: resolving the ticket's harness", "ticket", t.ID, "err", err)
 		return false
+	}
+	// New work never jumps an agent already queued for a slot, even
+	// when a slot has freed since the queue was served (goStart checks
+	// again, as it claims the place).
+	if !m.slots.admits(pool, t.ID) {
+		return true
 	}
 	if t.Background {
 		if until, capped := m.cappedUntil(spec.Harness); capped {

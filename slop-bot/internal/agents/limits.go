@@ -324,7 +324,7 @@ func (m *Manager) wakeAt(t time.Time) {
 func (s *slotScheduler) canRetryLimit(a *agent) (ok bool) {
 	s.do(func(p *pool) {
 		_, held := p.m.heldUntil(a.harness)
-		ok = !held && p.drain == running && !p.waits(a.pool, a.id, a.ticket, a.harness) && p.slotFree(a.pool, a.id, a.ticket)
+		ok = !held && p.drain == running && p.canTake(a)
 	})
 	return ok
 }

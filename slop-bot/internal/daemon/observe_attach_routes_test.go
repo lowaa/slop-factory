@@ -131,9 +131,9 @@ func TestWorktreeAndLimitViewsCarryWhatTheyHold(t *testing.T) {
 	resets := time.Date(2026, 11, 28, 10, 0, 0, 0, time.UTC)
 	reported := resets.Add(-time.Hour)
 	assert.Equal(t, api.HarnessLimit{Harness: "codex", Window: "weekly", UsedPercent: 80, ResetsAt: resets, ReportedAt: reported,
-		LapsesAt: resets, Threshold: 90, Held: true},
+		LapsesAt: resets, Threshold: 90, Held: true, Weekly: true, BackgroundHeld: true},
 		apiLimit(&agents.HarnessLimit{Harness: "codex", Window: "weekly", UsedPercent: 80, ResetsAt: resets, ReportedAt: reported,
-			LapsesAt: resets, Threshold: 90, Held: true}))
+			LapsesAt: resets, Threshold: 90, Held: true, Weekly: true, BackgroundHeld: true}))
 
 	wt := apiWorktree(&agents.WorktreeEntry{
 		Agent:    &state.Agent{ID: "a1", Ticket: "1", State: state.StateWorking},

@@ -4,8 +4,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentfsm"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
-
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
@@ -79,7 +79,10 @@ func (m *Manager) canServeBackground(id ident.AgentID) (ok bool) {
 			return
 		}
 		until, _ = m.cappedUntil(a.harness)
-		ok = until.IsZero() && !p.ahead(a.pool, id, a.ticket) && p.slotFree(a.pool, id, a.ticket)
+		if i := p.queuedAt(id); i >= 0 {
+			ok = until.IsZero() && !p.ahead(a.pool, id, a.ticket) && p.slotFree(a.pool, id, a.ticket)
+			p.queue[i].offered = ok
+		}
 	})
 	m.wakeAt(until)
 	return ok
@@ -101,8 +104,67 @@ func (m *Manager) parkBackground() {
 				continue
 			}
 			if p.park(a) {
-				m.starts.Go(func() { m.park(m.base, a); m.Kick() })
+				p.parking++
+				m.starts.Go(func() {
+					m.park(m.base, a)
+					m.slots.do(func(p *pool) { p.parking-- })
+					m.Kick()
+				})
 			}
 		}
 	})
+}
+
+func (m *Manager) syncPriority(t *tickets.Ticket) {
+	if m.background.note(t) {
+		m.Kick()
+	}
+}
+
+// A running turn can take much longer than a slot hand-off. Ask only
+// enough turns to yield for the normal work waiting, plus every capped
+// turn. The machine never interrupts a tool call or a person's session.
+func (m *Manager) backgroundTurns() (turns []*agent) {
+	m.slots.do(func(p *pool) {
+		for _, a := range p.live {
+			if st := a.status.Load(); st.Turning && !st.Held && m.background.has(a.ticket) {
+				turns = append(turns, a)
+			}
+		}
+	})
+	return turns
+}
+
+func (m *Manager) requestYields(turns []*agent, waiting int) {
+	if len(turns) == 0 {
+		return
+	}
+	m.slots.do(func(p *pool) {
+		for _, w := range p.queue {
+			if m.slotPool(w.pool) == state.PoolNormal && !m.background.has(w.ticket) && !p.held(w) {
+				waiting++
+			}
+		}
+		if p.slotFree(state.PoolNormal, "", "") {
+			waiting = 0
+		}
+	})
+	var candidates []*agent
+	for _, a := range turns {
+		if a.status.Load().Yielding {
+			waiting--
+		} else if _, capped := m.cappedUntil(a.harness); capped {
+			a.post(agentfsm.YieldRequested{When: a.now()})
+			waiting--
+		} else if s := a.session(); s != nil && s.caps.MidTurnSteer {
+			candidates = append(candidates, a)
+		}
+	}
+	for _, a := range candidates {
+		if waiting <= 0 {
+			break
+		}
+		a.post(agentfsm.YieldRequested{When: a.now()})
+		waiting--
+	}
 }

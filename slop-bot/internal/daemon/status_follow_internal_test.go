@@ -251,3 +251,20 @@ func TestPlanWaitStatus(t *testing.T) {
 	a := &state.Agent{State: state.StateIdle, Run: state.Run{LimitWait: true}}
 	assert.Equal(t, "limit_wait", apiAgentStatus(a, nil, nil, nil).State)
 }
+
+type fixedTriggers []api.TriggerProgress
+
+func (f fixedTriggers) Progress() []api.TriggerProgress { return f }
+
+func TestStatusIncludesRepoTriggerProgress(t *testing.T) {
+	t.Parallel()
+	p := testPaths(t)
+	d := newDaemon(t, p)
+	run(t, d, p)
+	sr := statusOf(d)
+	progress := fixedTriggers{{Repo: "app", Name: "audit", MergedPRs: 3, MergedPRThreshold: 15, ChangedLines: 350, ChangedLineThreshold: 5000}}
+	sr.triggers = progress
+	st, err := sr.read(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, progress.Progress(), st.Triggers)
+}

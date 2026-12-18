@@ -52,7 +52,7 @@ func (p *pool) admit(pl state.Pool, ticket ident.TicketID) (ok bool, victim *age
 // (bg) parks only background agents: it runs on spare capacity, and an
 // agent parked for it would cost a resume later.
 func (p *pool) room(head ident.AgentID, bg bool) (ok bool, victim *agent) {
-	live := 0
+	live := p.parking
 	for _, a := range p.live {
 		if !p.parked(a) {
 			live++

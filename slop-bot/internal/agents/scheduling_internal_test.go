@@ -440,3 +440,78 @@ func TestTheQueueWritersFlushIsBounded(t *testing.T) {
 	<-closed
 	<-written
 }
+
+func TestBackgroundQueueAndParkingPriority(t *testing.T) {
+	t.Parallel()
+	m := bareManager(t, 2)
+	m.cfg().Concurrency.MaxActive = 1
+	normal, bg := idleAgent("normal", time.Time{}), idleAgent("background", t0Park)
+	tk := &tickets.Ticket{ID: bg.ticket, Background: true}
+	require.True(t, m.background.note(tk))
+	m.slots.do(func(p *pool) {
+		track(p, normal, bg)
+		assert.Same(t, bg, p.victim("", false), "background parks first even when the normal agent has waited longer")
+		p.queue = []slotWait{{agent: bg.id, ticket: bg.ticket, pool: bg.pool}}
+		ok, victim := p.admit(normal.pool, normal.ticket)
+		assert.True(t, ok)
+		assert.Same(t, bg, victim, "a queued background agent must release a needed process")
+		p.queue = append(p.queue, slotWait{agent: normal.id, ticket: normal.ticket, pool: normal.pool})
+		assert.True(t, p.waits(bg.pool, bg.id, bg.ticket, bg.harness))
+		assert.False(t, p.waits(normal.pool, normal.id, normal.ticket, normal.harness))
+		p.queue = nil
+		delete(p.live, bg.id)
+		assert.Nil(t, p.victim("", true), "a background start cannot park a normal agent")
+	})
+	tk.Background = false
+	assert.True(t, m.background.note(tk))
+	assert.False(t, m.background.has(tk.ID))
+}
+
+func TestBackgroundCapIsPerHarnessAndOnlyCountsWeeklyWindows(t *testing.T) {
+	t.Parallel()
+	m := bareManager(t, 1)
+	clk := clock.NewFake(t0Park)
+	m.opts.Clock = clk
+	m.cfg().Concurrency.Background.MaxWeeklyUsage = 65
+	m.opts.State = openState(t, clk)
+	ctx := t.Context()
+	m.reportLimit(ctx, "first", &harness.Limit{Window: "short", UsedPercent: 80})
+	m.reportLimit(ctx, "first", &harness.Limit{Window: "week", Weekly: true, UsedPercent: 64})
+	_, held := m.cappedUntil("first")
+	assert.False(t, held)
+	reset := clk.Now().Add(time.Hour)
+	m.reportLimit(ctx, "first", &harness.Limit{Window: "week", Weekly: true, UsedPercent: 65, ResetsAt: reset})
+	_, held = m.cappedUntil("second")
+	assert.False(t, held)
+	m.limits = newLimits()
+	require.NoError(t, m.loadLimits(ctx))
+	until, held := m.cappedUntil("first")
+	assert.True(t, held)
+	assert.Equal(t, reset, until)
+	clk.Advance(time.Hour)
+	_, held = m.cappedUntil("first")
+	assert.False(t, held)
+}
+
+func TestBackgroundHandBackAndRepeatedDeliveriesWaitForScheduler(t *testing.T) {
+	t.Parallel()
+	m := bareManager(t, 2)
+	m.cfg().Concurrency.MaxActive = 1
+	m.cfg().Concurrency.Background.MaxWeeklyUsage = 80
+	m.opts.State = openState(t, clock.Real{})
+	m.queue = m.opts.State.Queue
+	a := idleAgent("audit", time.Time{})
+	a.status.Store(&agentfsm.Status{State: state.StateIdle, HoldsSlot: true, ConvUp: true})
+	m.background.note(&tickets.Ticket{ID: a.ticket, Background: true})
+	m.slots.do(func(p *pool) { track(p, a) })
+	m.reportLimit(t.Context(), a.harness, &harness.Limit{Window: "week", Weekly: true, UsedPercent: 80})
+	took, _ := m.slots.takeSlot(a)
+	require.False(t, took, "a carried slot cannot bypass the cap")
+	assert.False(t, m.canServeBackground(a.id))
+	m.reportLimit(t.Context(), a.harness, &harness.Limit{Window: "week", Weekly: true, UsedPercent: 79})
+	took, _ = m.slots.takeSlot(a)
+	assert.False(t, took, "another message cannot jump a new normal ticket before evaluation")
+	require.True(t, m.canServeBackground(a.id))
+	took, _ = m.slots.takeSlot(a)
+	assert.True(t, took)
+}

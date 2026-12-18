@@ -137,6 +137,8 @@ const (
 	NoticeUnblocked
 	NoticeRepos
 	NoticeLimitReset
+	NoticeYield
+	NoticeContinue
 )
 
 // Notify asks for a notice to be queued for the agent. Deliveries are

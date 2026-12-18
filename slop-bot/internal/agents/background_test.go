@@ -10,6 +10,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
@@ -55,10 +56,29 @@ func TestBackgroundTurnYieldsBeforeItsNextMessage(t *testing.T) {
 	f.do(s, fake.Command{Cmd: fake.CmdTurnStart})
 	f.await(agents.EventState, toState(state.StateRefining))
 	normal := f.file("feature", nil)
+	yield := f.user(s)
+	assert.True(t, yield.MidTurn)
+	assert.Contains(t, yield.Text, "safe point")
 	f.do(s, fake.Command{Cmd: fake.CmdTurnEnd})
 	next := f.session()
 	assert.Contains(t, f.user(next).Text, "feature")
 	f.await(agents.EventParked, of(p.Agent))
 	assert.True(t, f.mgr.IsParked(p.Agent))
 	assert.Equal(t, normal.ID, f.agentFor(normal.ID).Ticket)
+}
+
+func TestBackgroundStartWaitsForResetWhileNormalStarts(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, oneSlot)
+	f.reportLimits(fake.Command{Cmd: fake.CmdLimit, Window: "week", Weekly: true, Used: 81, ResetsAt: t0.Add(time.Minute).Unix()})
+	bg := f.file("audit", background)
+	normal := f.file("feature", nil)
+	require.Equal(t, normal.ID, f.await(agents.EventSpawned, nil).Ticket)
+	s := f.session()
+	f.user(s)
+	a := f.agentFor(normal.ID)
+	f.turn(s, func() { f.ask(ident.AgentPrincipal(a.ID, a.Ticket)) })
+	f.await(agents.EventState, toState(state.StateWaitingUser))
+	f.clock.Advance(time.Minute)
+	assert.Equal(t, bg.ID, f.await(agents.EventSpawned, nil).Ticket)
 }

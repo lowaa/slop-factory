@@ -174,18 +174,7 @@ func (s *setFlags) change(f *pflag.FlagSet) (*api.TicketChange, error) {
 	if f.Changed("status") {
 		ch.Status = &s.status
 	}
-	if f.Changed("harness") || f.Changed("model") || f.Changed("effort") {
-		ch.Agent = &api.AgentSpecChange{}
-		if f.Changed("harness") {
-			ch.Agent.Harness = &s.spec.harness
-		}
-		if f.Changed("model") {
-			ch.Agent.Model = &s.spec.model
-		}
-		if f.Changed("effort") {
-			ch.Agent.Effort = &s.spec.effort
-		}
-	}
+	ch.Agent = s.spec.change(f)
 	if f.Changed("auto-merge") {
 		ch.AutoMerge = &s.autoMerge
 	}
@@ -199,6 +188,23 @@ func (s *setFlags) change(f *pflag.FlagSet) (*api.TicketChange, error) {
 		ch.Repos = &s.repos
 	}
 	return ch, nil
+}
+
+func (s *specFlags) change(f *pflag.FlagSet) *api.AgentSpecChange {
+	if f.Changed("harness") || f.Changed("model") || f.Changed("effort") {
+		ch := &api.AgentSpecChange{}
+		if f.Changed("harness") {
+			ch.Harness = &s.harness
+		}
+		if f.Changed("model") {
+			ch.Model = &s.model
+		}
+		if f.Changed("effort") {
+			ch.Effort = &s.effort
+		}
+		return ch
+	}
+	return nil
 }
 
 func (a *app) ticketSetCmd() *cobra.Command {

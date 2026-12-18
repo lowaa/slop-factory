@@ -40,8 +40,10 @@ and eligible new normal tickets go first. At the weekly cap (80% by default)
 on any weekly window of the chosen harness, background agents wait until a
 lower report or a reset. A report without a reset expires after 30 minutes.
 Before the first weekly report, the scheduler allows background work.
-An active turn can finish safely. A background agent waiting for capacity
-can park between turns and resume the same conversation with its inbox intact.
+When normal work needs the slot or the weekly cap is reached, the daemon
+asks a running background turn to stop at a safe point if its harness supports
+mid-turn messages. Otherwise it waits for the turn to end. The agent parks
+between turns and resumes the same conversation with its inbox intact.
 A background start never parks a normal agent to get a process.
 
 ## Repo triggers

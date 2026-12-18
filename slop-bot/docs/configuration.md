@@ -100,7 +100,7 @@ Durations are Go duration strings: `15m`, `24h`, `720h`.
 | `repos[].triggers[].when.min_gap` | duration | `0s` | Minimum time between filings. Use `168h` for a week. |
 | `repos[].triggers[].ticket.title` | string | repo name followed by “repository health audit” | Required for custom tickets. |
 | `repos[].triggers[].ticket.template` | string | none | Use `audit` for the built-in placeholder, or supply a body file instead. |
-| `repos[].triggers[].ticket.body_file` | path | none | Plain text to read on filing, resolved relative to the config file. |
+| `repos[].triggers[].ticket.body_file` | path | none | Trusted plain text read on filing, relative to the config file. With GitHub Issues the entire text is published in the repo's issue. |
 | `repos[].triggers[].ticket.background` | boolean | `false` | Use [spare capacity](concepts.md#background-work). The audit template always runs in the background. |
 | `concurrency.max_active` | int | `4` | Agents in a turn at once, in the normal pool; an attached agent holds a slot too, into its first turn after the hand-back (see [slots](concepts.md#slots)). At least 1. |
 | `concurrency.max_live` | int | derived: the larger of `3 * max_active` and `max_active + urgent.max_active` | Cap on live harness processes, working or waiting. At the cap, a start stops (parks) the longest-waiting idle agent, which is resumed when it next has work; see [slots](concepts.md#slots). Must be at least `max_active + urgent.max_active`. |

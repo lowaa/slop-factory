@@ -506,6 +506,10 @@ func (a *agent) recordEvent(ctx context.Context, r agentfsm.Record) error {
 // noticeText is what a notice from slop-bot says.
 func noticeText(n agentfsm.Notify) string {
 	switch n.Notice {
+	case agentfsm.NoticeYield:
+		return "Background capacity is needed. Stop at the next safe point and end this turn. Leave the ticket open. Slop-bot will resume you automatically."
+	case agentfsm.NoticeContinue:
+		return "Background capacity is available again. Continue where you left off."
 	case agentfsm.NoticeLimitReset:
 		return "The plan limit interrupted your last turn. The hold has cleared. Continue where you left off."
 	case agentfsm.NoticeHandBack:

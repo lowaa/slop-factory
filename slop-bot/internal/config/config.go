@@ -412,9 +412,8 @@ func (c *Config) resolvePaths(dir, home string) error {
 		for j := range c.Repos[i].Triggers {
 			t := &c.Repos[i].Triggers[j].Ticket
 			if t.BodyFile != "" {
-				if t.BodyFile, err = ExpandPath(t.BodyFile, dir, home); err != nil {
-					return fmt.Errorf("config: repos[%d].triggers[%d].ticket.body_file: %w", i, j, err)
-				}
+				// ExpandPath rejects only the empty string.
+				t.BodyFile, _ = ExpandPath(t.BodyFile, dir, home)
 			}
 		}
 		if c.Repos[i].Path, err = ExpandPath(c.Repos[i].Path, dir, home); err != nil {

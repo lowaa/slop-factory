@@ -2,6 +2,7 @@ package triggers
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -78,6 +79,9 @@ type position struct {
 	Base   string
 	Fired  time.Time
 	Ticket ident.TicketID
+	// A retry must identify our own filing even with an editable remote body.
+	Pending string
+	Token   string
 }
 
 func (s *Service) save(ctx context.Context, key string, pos *position) error {
@@ -101,16 +105,13 @@ func (s *Service) evaluate(ctx context.Context, r *config.Repo, t *config.Trigge
 	if err = json.Unmarshal([]byte(raw), &pos); err != nil {
 		return err
 	}
-	if pos.Ticket != "" {
-		last, err := s.opts.Tickets.Get(ctx, pos.Ticket)
-		if err != nil {
+	if pos.Pending != "" {
+		if err := s.recoverFiling(ctx, key, &pos, p.Repo); err != nil {
 			return err
 		}
-		p.LastFiredAt = pos.Fired
-		p.NextAllowedAt = pos.Fired.Add(t.When.MinGap.D())
-		if !last.Status.Terminal() {
-			p.OpenTicket = string(last.ID)
-		}
+	}
+	if err := s.lastTicket(ctx, &pos, t, p); err != nil {
+		return err
 	}
 	changes, err := s.opts.History.Changes(ctx, r, pos.Base, head)
 	if err != nil || len(changes) == 0 {
@@ -122,7 +123,13 @@ func (s *Service) evaluate(ctx context.Context, r *config.Repo, t *config.Trigge
 	if !due(p, s.opts.Clock.Now()) {
 		return nil
 	}
-	next, err := s.file(ctx, t, p, pos.Base, head)
+	// Save the intended revision before filing. The next sweep can
+	// recover a successful create even when the final cursor write failed.
+	pos.Pending, pos.Token = head, rand.Text()
+	if err := s.save(ctx, key, &pos); err != nil {
+		return err
+	}
+	next, err := s.file(ctx, t, p, &pos)
 	if err != nil {
 		return err
 	}
@@ -152,7 +159,7 @@ func (s *Service) count(ctx context.Context, changes []Change, p *api.TriggerPro
 	for _, t := range bg {
 		ids = append(ids, t.ID)
 		if slices.Contains(t.Repos, p.Repo) {
-			branches[worktree.TicketBranches(t.ID)] = true
+			branches[ident.PathSafe(t.ID)] = true
 		}
 	}
 	reviews, err := s.opts.State.Reviews.ForTickets(ctx, ids)
@@ -167,10 +174,15 @@ func (s *Service) count(ctx context.Context, changes []Change, p *api.TriggerPro
 			}
 		}
 	}
+	addChanges(p, changes, exclude, branches)
+	return nil
+}
+
+func addChanges(p *api.TriggerProgress, changes []Change, exclude map[int]bool, branches map[string]bool) {
 	for _, c := range changes {
-		prefix, _, _ := strings.Cut(c.Branch, "/")
-		ticket, _, _ := strings.Cut(strings.TrimPrefix(c.Branch, prefix+"/"), "/")
-		if exclude[c.PR] || branches[prefix+"/"+ticket+"/"] {
+		branch, bot := strings.CutPrefix(c.Branch, worktree.BranchPrefix+"t")
+		ticket, _, ok := strings.Cut(branch, "/")
+		if exclude[c.PR] || (bot && ok && branches[ticket]) {
 			continue
 		}
 		if c.PR > 0 || c.Merge {
@@ -178,22 +190,48 @@ func (s *Service) count(ctx context.Context, changes []Change, p *api.TriggerPro
 		}
 		p.ChangedLines += c.Lines
 	}
+}
+
+func (s *Service) lastTicket(ctx context.Context, pos *position, t *config.Trigger, p *api.TriggerProgress) error {
+	if pos.Ticket == "" {
+		return nil
+	}
+	last, err := s.opts.Tickets.Get(ctx, pos.Ticket)
+	if err != nil {
+		return err
+	}
+	p.LastFiredAt = pos.Fired
+	p.NextAllowedAt = pos.Fired.Add(t.When.MinGap.D())
+	if !last.Status.Terminal() {
+		p.OpenTicket = string(last.ID)
+	}
 	return nil
 }
 
-func (s *Service) file(ctx context.Context, t *config.Trigger, p *api.TriggerProgress, base, head string) (*position, error) {
-	// Ticket creation and the cursor write are in separate stores. Recover
-	// a successful create after a crash, even if HEAD has moved since then.
-	marker := fmt.Sprintf("Trigger %s/%s, range %s..", p.Repo, p.Name, base)
+func (pos *position) marker() string { return "<!-- slop-bot trigger " + pos.Token + " -->" }
+
+// The ticketing backend and the cursor store commit independently. Only
+// the locally saved revision may become the next git baseline.
+func (s *Service) recoverFiling(ctx context.Context, key string, pos *position, repo string) error {
 	existing, err := tickets.ListAll(ctx, s.opts.Tickets, &tickets.Query{AgentCreated: new(false)})
 	if err != nil {
-		return nil, err
+		return err
 	}
 	for _, tk := range existing {
-		if rest, ok := strings.CutPrefix(tk.Body, marker); ok && slices.Contains(tk.Repos, p.Repo) {
-			sha, _, _ := strings.Cut(rest, "\n")
-			return &position{Base: sha, Fired: tk.CreatedAt, Ticket: tk.ID}, nil
+		if strings.Contains(tk.Body, pos.marker()) && slices.Contains(tk.Repos, repo) {
+			*pos = position{Base: pos.Pending, Fired: tk.CreatedAt, Ticket: tk.ID}
+			return s.save(ctx, key, pos)
 		}
+	}
+	return nil
+}
+
+func (s *Service) file(ctx context.Context, t *config.Trigger, p *api.TriggerProgress, pos *position) (*position, error) {
+	// A config reload may have disabled or changed the trigger during
+	// the git fetch. Never publish a brief for a retired rule.
+	current, ok := s.opts.Config.Current().Repo(p.Repo)
+	if !ok || !slices.Contains(current.Triggers, *t) {
+		return nil, errors.New("trigger changed during sweep")
 	}
 	body, err := t.Ticket.Body()
 	if err != nil {
@@ -203,11 +241,12 @@ func (s *Service) file(ctx context.Context, t *config.Trigger, p *api.TriggerPro
 	if title == "" {
 		title = p.Repo + ": repository health audit"
 	}
-	nt := &tickets.NewTicket{Title: title, Body: fmt.Sprintf("%s%s\n%d merged PRs, %d changed lines.\n\n%s", marker, head, p.MergedPRs, p.ChangedLines, body),
+	brief := fmt.Sprintf("Trigger %s/%s, range %s..%s\n%d merged PRs, %d changed lines.\n\n%s\n\n%s", p.Repo, p.Name, pos.Base, pos.Pending, p.MergedPRs, p.ChangedLines, body, pos.marker())
+	nt := &tickets.NewTicket{Title: title, Body: brief,
 		Status: tickets.StatusOpen, Assignee: s.opts.User, Repos: []string{p.Repo}, Background: t.Ticket.Background || t.Ticket.Template == "audit"}
 	tk, err := s.opts.Tickets.Create(ctx, ident.UserPrincipal(), nt)
 	if err != nil {
 		return nil, err
 	}
-	return &position{Base: head, Fired: tk.CreatedAt, Ticket: tk.ID}, nil
+	return &position{Base: pos.Pending, Fired: tk.CreatedAt, Ticket: tk.ID}, nil
 }

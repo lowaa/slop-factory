@@ -16,6 +16,9 @@ type slotWait struct {
 	agent  ident.AgentID
 	ticket ident.TicketID
 	pool   state.Pool
+	// Only the scheduler can offer a background turn, after new normal
+	// tickets. A second tell must not treat queue membership as an offer.
+	offered bool
 }
 
 // enqueue puts w at the back of the slot queue unless it is already
@@ -76,29 +79,51 @@ func (p *pool) ahead(pl state.Pool, id ident.AgentID, ticket ident.TicketID) boo
 			passed = true
 			continue
 		}
-		// Keep a plan wait's FIFO place through a restart, but let other
-		// harnesses use this pool until the hold clears.
-		if a := p.live[w.agent]; a != nil && a.status.Load().LimitWait {
-			if _, held := p.m.heldUntil(a.harness); held {
-				continue
-			}
-		}
-		if p.m.slotPool(w.pool) != p.m.slotPool(pl) {
+		if p.m.slotPool(w.pool) != p.m.slotPool(pl) || p.held(w) {
 			continue
 		}
-		switch wbg := p.m.background.has(w.ticket); {
-		case !wbg:
-			return true
-		case bg && !passed:
-			if a := p.live[w.agent]; a != nil {
-				if _, capped := p.m.cappedUntil(a.harness); capped {
-					continue
-				}
-			}
+		if !p.m.background.has(w.ticket) || (bg && !passed) {
 			return true
 		}
 	}
 	return false
+}
+
+// Keep an allowance waiter's FIFO place, but let agents on other
+// harnesses use this pool until the hold clears.
+func (p *pool) held(w slotWait) bool {
+	a := p.live[w.agent]
+	if a == nil {
+		return false
+	}
+	if a.status.Load().LimitWait {
+		if _, held := p.m.heldUntil(a.harness); held {
+			return true
+		}
+	}
+	if !p.m.background.has(w.ticket) {
+		return false
+	}
+	_, held := p.m.cappedUntil(a.harness)
+	return held
+}
+
+func (p *pool) deliveryReady(a *agent, held bool) bool {
+	if !p.m.background.has(a.ticket) {
+		return held || p.canTake(a)
+	}
+	i := p.queuedAt(a.id)
+	if i < 0 {
+		p.m.Kick()
+		return false
+	}
+	offered := p.queue[i].offered
+	p.queue[i].offered = false
+	return offered && p.canTake(a)
+}
+
+func (p *pool) canTake(a *agent) bool {
+	return !p.waits(a.pool, a.id, a.ticket, a.harness) && p.slotFree(a.pool, a.id, a.ticket)
 }
 
 // waits reports whether agent id of ticket, on harness, must wait for its

@@ -81,6 +81,9 @@ type agentCtx struct {
 	// HoldsSlot carries a slot from a hand-back into the next delivery,
 	// so new work can't take it in between. Persisted.
 	HoldsSlot bool
+	// Yielding prevents repeated requests in one turn. A cooperative
+	// stop needs a continuation when capacity returns, even with no nudges.
+	Yielding bool
 	// Nudges counts the nudges in a row: the agent stopped without saying
 	// why. A delivery of anything but nudges ends the run. Persisted.
 	Nudges int
