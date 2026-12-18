@@ -131,8 +131,8 @@ github.com/lowaa/go-server-kit v0.6.0 h1:Vn4XgFjqPBQ1iIZpirnpB3BeGGJCgYciBNrWpX0
 github.com/lowaa/go-server-kit v0.6.0/go.mod h1:1yl022u3kmQSH0JTMaDpNL+wSvZ/4fnOr26xbhOwWCY=
 github.com/lowaa/slop-factory/artifact-store v0.0.0-20261130003044-34dcbde00de3 h1:A848Cd0kZPPSEkDYL2OrpbzUZU8A6N4Tpx7VF3je+6A=
 github.com/lowaa/slop-factory/artifact-store v0.0.0-20261130003044-34dcbde00de3/go.mod h1:8nJckemAcVACwqViU8HFJV308jlMBXcadSfcqNPBrGk=
-github.com/lowaa/slop-factory/slop-review/report v0.0.0-20261215094605-ae4c2e218943 h1:2Fv4ROf83WJ83ktGUSXo37G+t5XY3SgsxuNFUBpgx7s=
-github.com/lowaa/slop-factory/slop-review/report v0.0.0-20261215094605-ae4c2e218943/go.mod h1:o0F90ejqetNDWJbpas2Iblntej2Lk/DSbM5q0WPH+nI=
+github.com/lowaa/slop-factory/slop-review/report v0.0.0-20261218025351-a8389e260c1a h1:6Gf37viMffdauzi6IP+KDXjR5hlC1Q7aEjrWm7o18VM=
+github.com/lowaa/slop-factory/slop-review/report v0.0.0-20261218025351-a8389e260c1a/go.mod h1:tHIu5C2DaeHJRDEplg0PFT42mLeqsZENfzcmH2Z7du8=
 github.com/lufia/plan9stats v0.0.0-20260330125221-c963978e514e h1:Q6MvJtQK/iRcRtzAscm/zF23XxJlbECiGPyRicsX+Ak=
 github.com/lufia/plan9stats v0.0.0-20260330125221-c963978e514e/go.mod h1:autxFIvghDt3jPTLoqZ9OZ7s9qTGNAWmYCjVFWPX/zg=
 github.com/magiconair/properties v1.18.12 h1:sT9zQpvTB3B4gzrX0tmZNTEaGyg8Zw55MFYRE32Mr9I=
