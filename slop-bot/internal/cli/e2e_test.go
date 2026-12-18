@@ -23,6 +23,7 @@ import (
 	sbharness "github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake/faketest"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness/registry"
 )
 
 // The test binary is also the fake harness and, run from it as an agent's
@@ -34,7 +35,9 @@ const (
 )
 
 func TestMain(m *testing.M) {
-	if os.Getenv(cliReexec) == "1" {
+	// The daemon starts rpc-host with only the wrapper's own environment,
+	// so dispatch it by its actual command line.
+	if os.Getenv(cliReexec) == "1" || (len(os.Args) == 3 && os.Args[1] == "rpc-host") {
 		deps, err := FromOS()
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
@@ -117,10 +120,15 @@ func newE2EFrom(t *testing.T, h *harness, cfg string, clk clock.Clock) *e2e {
 		names = []string{"claude-code"}
 	}
 	for _, name := range names {
-		h.builders[name] = fixed(&e2eHarness{
-			Harness: &fake.Harness{Binary: self, Control: ctl.Socket(), TranscriptDir: transcripts, Logger: slog.New(slog.DiscardHandler), Clock: clock.Real{}},
-			h:       h,
-		})
+		h.builders[name] = &registry.Driver{Build: func(d *registry.Deps) sbharness.AIHarness {
+			return &e2eHarness{
+				Harness: &fake.Harness{
+					Binary: self, Control: ctl.Socket(), TranscriptDir: transcripts, Host: d.RPC,
+					Logger: slog.New(slog.DiscardHandler), Clock: clock.Real{},
+				},
+				h: h,
+			}
+		}}
 	}
 	stop := startDaemon(t, h)
 	// Closing the controller first makes the fakes exit, so the daemon's

@@ -186,11 +186,9 @@ func (d *Daemon) rpcHost() (*rpchost.Host, error) {
 	})
 }
 
-// wrapperEnvNames are what `slop-bot rpc-host` itself needs: it resolves
-// slop-bot's paths at start, and the tmux server it runs under has an empty
-// environment by design, so without these it fails before starting the
-// harness ("$HOME is not defined"). The harness's own environment is in its
-// launch spec, not here.
+// tmux starts with an empty environment. The CLI reads HOME before it
+// dispatches rpc-host, and the wrapper may need PATH to find the harness.
+// Keep tool and network settings in the harness's own launch spec.
 var wrapperEnvNames = []string{
 	"HOME", "USER", "PATH", "LANG",
 	"XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "XDG_RUNTIME_DIR",

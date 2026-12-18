@@ -9,15 +9,12 @@ import (
 func TestWrapperEnvCarriesHomeAndPathsTheWrapperNeeds(t *testing.T) {
 	vals := map[string]string{
 		"HOME": "/home/u", "PATH": "/usr/bin", "XDG_CONFIG_HOME": "/home/u/.config",
-		"SECRET_TOKEN": "nope",
+		"SECRET_TOKEN": "nope", "SSH_AUTH_SOCK": "/agent", "HTTPS_PROXY": "http://proxy.invalid", "TMPDIR": "/tmp",
 	}
 	lookup := func(k string) (string, bool) { v, ok := vals[k]; return v, ok }
 
 	env := wrapperEnv(lookup)
 
-	assert.Contains(t, env, "HOME=/home/u", "without HOME the wrapper fails before starting the harness")
-	assert.Contains(t, env, "PATH=/usr/bin")
-	assert.Contains(t, env, "XDG_CONFIG_HOME=/home/u/.config")
-	assert.NotContains(t, env, "SECRET_TOKEN=nope", "only the names the wrapper needs are passed")
-	assert.Len(t, env, 3, "names the daemon doesn't have are left out")
+	assert.ElementsMatch(t, []string{"HOME=/home/u", "PATH=/usr/bin", "XDG_CONFIG_HOME=/home/u/.config"}, env,
+		"only the wrapper's variables that the daemon has are passed")
 }
