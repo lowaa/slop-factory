@@ -80,6 +80,9 @@ func (m *Manager) spawnAgent(ctx context.Context, t *tickets.Ticket, pool state.
 			return m.misconfigure(ctx, t, fmt.Errorf("creating worktrees: %w%s", err, brokenHint(t.ID, err)))
 		}
 	}
+	// Read before this agent is recorded: it is the ticket's newest from
+	// then on.
+	from := m.movedFrom(ctx, t.ID)
 	blocked := len(t.BlockedBy) > 0
 	if _, err := m.opts.State.Agents.Create(ctx, &state.NewAgent{
 		// The configured name, not the implementation's: resume looks the
@@ -118,7 +121,11 @@ func (m *Manager) spawnAgent(ctx context.Context, t *tickets.Ticket, pool state.
 		return err
 	}
 	m.event(ctx, EventSpawned, id, t.ID, &api.SpawnedPayload{Harness: spec.Harness, Driver: h.Driver()})
-	if err := m.kickOff(ctx, a, t); err != nil {
+	body := kickoff(t)
+	if from != nil {
+		body += "\n\n" + m.takeOver(ctx, from, id, t, wts)
+	}
+	if err := m.kickOff(ctx, a, body); err != nil {
 		m.abortStart(ctx, a, t, err)
 		return err
 	}
@@ -133,9 +140,9 @@ func (m *Manager) spawnAgent(ctx context.Context, t *tickets.Ticket, pool state.
 // at once, on the slot the start holds, not one the delivery takes. A
 // person already in the agent's TUI session holds it, as any message, for
 // the next delivery: the machine hears of that as of any delivery.
-func (m *Manager) kickOff(ctx context.Context, a *agent, t *tickets.Ticket) error {
+func (m *Manager) kickOff(ctx context.Context, a *agent, body string) error {
 	s := a.session()
-	out := m.deliver.kickOff(ctx, a, s, kickoff(t))
+	out := m.deliver.kickOff(ctx, a, s, body)
 	if out.kind == deliveryNone {
 		return out.err
 	}
@@ -455,6 +462,8 @@ func kickoff(t *tickets.Ticket) string {
 			"until slop-bot tells you its blockers are done.", refs(t.BlockedBy))
 	case t.Status == tickets.StatusPreparing:
 		b.WriteString("It is being prepared: refine it first (see your briefing), then do the work.")
+	case t.Status == tickets.StatusInProgress || t.Status == tickets.StatusDiscussion:
+		b.WriteString("It is in progress: carry on with the work (see your briefing).")
 	default:
 		b.WriteString("It is open: do the work (see your briefing).")
 	}

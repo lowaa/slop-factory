@@ -35,6 +35,7 @@ var watchGolden = []struct {
 	{api.EventSpawnFailed, `{"error":"claude: not found"}`},
 	{api.EventMisconfigure, `{"error":"no repo for label x"}`},
 	{api.EventHeld, `{"harness":"claude-code","until":"2026-11-28T14:30:00Z"}`},
+	{api.EventMoved, `{"from":"claude-code","to":"codex","why":"claude-code was held by its plan limit for 30m"}`},
 	{api.EventSyncFailed, `{"error":"ticket backend: 503","retry_in":"30s"}`},
 	{api.EventRetained, ``},
 	{api.EventParked, `{"state":"idle"}`},

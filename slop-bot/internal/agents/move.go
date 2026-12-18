@@ -1,0 +1,214 @@
+package agents
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync"
+
+	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentfsm"
+	"github.com/lowaa/slop-factory/slop-bot/internal/agentspec"
+	"github.com/lowaa/slop-factory/slop-bot/internal/api"
+	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/tickets"
+)
+
+// Move errors.
+var (
+	// ErrHarnessHeld is a move to a harness at its plan limit: the agent
+	// would only wait there.
+	ErrHarnessHeld = errors.New("agents: the harness is at its plan limit")
+	// ErrNotMovable is a move of an agent in no state to be moved: a
+	// person has it, it is finishing, or it is already being moved.
+	ErrNotMovable = errors.New("agents: the agent can't be moved now")
+	// ErrSameSpec is a move to the harness, model and effort the agent
+	// already runs.
+	ErrSameSpec = errors.New("agents: the agent already runs that")
+)
+
+// moveNotice is what an agent moved mid-turn reads, if its harness takes a
+// message during a turn: its worktree is kept, but a commit says what the
+// work was, which uncommitted changes don't.
+const moveNotice = "slop-bot is moving your ticket to another harness, where a new agent carries on from your " +
+	"worktrees. Commit your work in progress to your branch now (a WIP commit; don't push), then end your turn."
+
+// MoveRequest is `slop-bot ticket move`, or an automatic move off a held
+// harness.
+type MoveRequest struct {
+	Ticket ident.TicketID
+	// Spec is what the ticket moves to: a harness, and a model and effort
+	// that, blank, resolve as any ticket's do on that harness.
+	Spec tickets.AgentSpec
+	// Why is said in the event: who or what moved it.
+	Why string
+}
+
+// Moved is a move under way: the agent stopping, and the spec its
+// successor starts with.
+type Moved struct {
+	Agent ident.AgentID
+	From  string
+	To    tickets.AgentSpec
+}
+
+// moves are the tickets with a move under way, so two can't both stop the
+// same agent and set its ticket.
+type moves struct {
+	mu   sync.Mutex
+	busy map[ident.TicketID]bool
+}
+
+func (mv *moves) begin(t ident.TicketID) bool {
+	mv.mu.Lock()
+	defer mv.mu.Unlock()
+	if mv.busy[t] {
+		return false
+	}
+	if mv.busy == nil {
+		mv.busy = map[ident.TicketID]bool{}
+	}
+	mv.busy[t] = true
+	return true
+}
+
+func (mv *moves) end(t ident.TicketID) {
+	mv.mu.Lock()
+	defer mv.mu.Unlock()
+	delete(mv.busy, t)
+}
+
+// Move moves a started ticket to another harness, for the user: its agent
+// stops (a turn under way gets agents.move_grace to end, told to commit its
+// work first where its harness can be told mid-turn), its worktrees are
+// kept, and the scheduler starts the next agent on the new harness, briefed
+// with a handover (handover.go). It returns once the stop is asked for.
+func (m *Manager) Move(ctx context.Context, p ident.Principal, req *MoveRequest) (*Moved, error) {
+	if !p.IsUser() {
+		return nil, ErrUserOnly
+	}
+	return m.move(ctx, req)
+}
+
+func (m *Manager) move(ctx context.Context, req *MoveRequest) (*Moved, error) {
+	if !m.moving.begin(req.Ticket) {
+		return nil, fmt.Errorf("%w: ticket %s is already being moved", ErrNotMovable, req.Ticket)
+	}
+	defer m.moving.end(req.Ticket)
+	a, err := m.opts.State.Agents.LiveForTicket(ctx, req.Ticket)
+	if errors.Is(err, state.ErrNotFound) {
+		return nil, fmt.Errorf("%w: nothing to move; `slop-bot ticket set %s --harness ...` picks the harness its agent starts on",
+			ErrNoLiveAgent, req.Ticket)
+	}
+	if err != nil {
+		return nil, err
+	}
+	spec, err := m.moveTarget(a, req.Spec)
+	if err != nil {
+		return nil, err
+	}
+	r, err := m.movable(a)
+	if err != nil {
+		return nil, err
+	}
+	t, err := m.opts.Tickets.Get(ctx, req.Ticket)
+	if err != nil {
+		return nil, err
+	}
+	// Marked before anything else, so whatever ends the agent from here
+	// leaves its successor a handover; cleared if the move goes no further.
+	if err := m.opts.State.Agents.SetMovedTo(ctx, a.ID, spec.Harness); err != nil {
+		return nil, notMovableIfEnded(a.ID, err)
+	}
+	// The spec as asked, its harness named: a blank model or effort stays
+	// the new harness's default, as it would on a ticket filed for it.
+	asked := tickets.AgentSpec{Harness: spec.Harness, Model: req.Spec.Model, Effort: req.Spec.Effort}
+	if _, err := m.opts.Tickets.Update(ctx, ident.UserPrincipal(), t.ID, &tickets.TicketChange{Agent: &asked, IfAgent: &t.Agent}); err != nil {
+		if clearErr := m.opts.State.Agents.SetMovedTo(context.WithoutCancel(ctx), a.ID, ""); clearErr != nil {
+			m.opts.Logger.Warn("agents: clearing a move that didn't go ahead", "agent", a.ID, "err", clearErr)
+		}
+		return nil, err
+	}
+	m.stopForMove(ctx, r, spec.Harness)
+	m.event(ctx, string(api.EventMoved), a.ID, a.Ticket, &api.MovedPayload{
+		From: a.Harness, To: spec.Harness, Model: spec.Model, Effort: spec.Effort, Why: req.Why,
+	})
+	return &Moved{Agent: a.ID, From: a.Harness, To: spec}, nil
+}
+
+// moveTarget is the spec a's ticket moves to, resolved, or why it can't:
+// a harness this machine doesn't run, a spec it refuses, one at its plan
+// limit, or what a already runs.
+func (m *Manager) moveTarget(a *state.Agent, asked tickets.AgentSpec) (tickets.AgentSpec, error) {
+	if asked.Harness == "" {
+		return asked, fmt.Errorf("%w: a move names the harness to move to", agentspec.ErrInvalid)
+	}
+	spec := agentspec.Resolve(asked, m.opts.Config)
+	if err := agentspec.Validate(spec, m.opts.Config); err != nil {
+		return spec, err
+	}
+	if _, ok := m.opts.Harnesses.Harness(spec.Harness); !ok {
+		return spec, fmt.Errorf("%w: harness %q has no implementation in this build", agentspec.ErrInvalid, spec.Harness)
+	}
+	if spec.Harness == a.Harness && spec.Model == a.Model && spec.Effort == a.Effort {
+		return spec, fmt.Errorf("%w: agent %s runs %s already", ErrSameSpec, a.ID, describeSpec(spec))
+	}
+	if until, held := m.heldUntil(spec.Harness); held {
+		return spec, fmt.Errorf("%w: %w", ErrHarnessHeld, &errHeld{harness: spec.Harness, until: until})
+	}
+	return spec, nil
+}
+
+// movable is a's machine, if it can be moved now: not while a person has
+// it (or is being given it), while it finishes or ends, or before its
+// start or resume has settled.
+func (m *Manager) movable(a *state.Agent) (*agent, error) {
+	r, ok := m.agentOf(a.ID)
+	if !ok {
+		return nil, fmt.Errorf("%w: agent %s is starting or being resumed; try again in a moment", ErrNotMovable, a.ID)
+	}
+	st := r.status.Load()
+	switch {
+	case st.Held || st.Attaching:
+		return nil, fmt.Errorf("%w: a person has agent %s (`slop-bot attach`); move it once it's handed back", ErrNotMovable, a.ID)
+	case st.Finishing || st.Ending || st.Ended:
+		return nil, fmt.Errorf("%w: agent %s is finishing", ErrNotMovable, a.ID)
+	case st.Draining:
+		return nil, errStoppingStart
+	}
+	return r, nil
+}
+
+// notMovableIfEnded is SetMovedTo's error, as a move reports it: an agent
+// that ended since it was read has nothing left to move.
+func notMovableIfEnded(id ident.AgentID, err error) error {
+	if errors.Is(err, state.ErrEnded) {
+		return fmt.Errorf("%w: agent %s has ended", ErrNoLiveAgent, id)
+	}
+	return err
+}
+
+// stopForMove ends r, keeping its worktrees. A turn under way is told to
+// commit its work first, if its harness takes a message mid-turn, and gets
+// agents.move_grace to end either way.
+func (m *Manager) stopForMove(ctx context.Context, r *agent, to string) {
+	if s := r.session(); s != nil && s.caps.MidTurnSteer && r.status.Load().Turning {
+		if err := m.deliver.notice(ctx, r.id, moveNotice); err != nil {
+			m.opts.Logger.Warn("agents: telling a moved agent to commit its work", "agent", r.id, "err", err)
+		} else {
+			r.post(agentfsm.Tell{When: r.now()})
+		}
+	}
+	r.post(agentfsm.End{When: r.now(), Reason: "moved to " + to, Keep: true, Grace: m.opts.Config.Agents.MoveGrace.D()})
+}
+
+func describeSpec(s tickets.AgentSpec) string {
+	out := s.Harness
+	if s.Model != "" {
+		out += " " + s.Model
+	}
+	if s.Effort != "" {
+		out += " (" + s.Effort + ")"
+	}
+	return out
+}

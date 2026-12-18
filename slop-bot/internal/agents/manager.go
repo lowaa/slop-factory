@@ -46,6 +46,8 @@ type Worktrees interface {
 	ForceCleanup(ctx context.Context, ticket ident.TicketID, wt *worktree.Worktree) error
 	// Scan lists the ticket worktrees on disk, recorded or not.
 	Scan(ctx context.Context) ([]*worktree.Worktree, error)
+	// Describe is where a worktree's work stands, for a handover.
+	Describe(ctx context.Context, wt *worktree.Worktree) (*worktree.Description, error)
 }
 
 // Options are the Manager's dependencies.
@@ -112,10 +114,11 @@ type slotQueueStore interface {
 	Remove(ctx context.Context, ticket ident.TicketID) (bool, error)
 }
 
-// Retainer copies an ended agent's transcript to where slop-bot keeps it
-// (store.Library).
+// Retainer copies an ended agent's transcript to where slop-bot keeps it,
+// and reads it, from the harness or from there (store.Library).
 type Retainer interface {
 	Retain(ctx context.Context, a *state.Agent) error
+	Read(ctx context.Context, a *state.Agent) ([]transcript.Entry, error)
 }
 
 // DefaultStartTimeout is Options.StartTimeout's default: generous, since a
@@ -154,6 +157,8 @@ type Manager struct {
 	parkChosen func(id ident.AgentID)
 
 	limits *limits
+	// moving are the tickets a move is under way for.
+	moving moves
 	// wake fires when the earliest held harness's window resets, at
 	// wakeTime; only the scheduler goroutine touches them.
 	wake     <-chan time.Time

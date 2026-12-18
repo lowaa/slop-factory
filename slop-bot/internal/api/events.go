@@ -25,6 +25,9 @@ const (
 	EventMisconfigure EventType = "ticket.misconfigured" // ErrorPayload
 	// EventHeld is a ticket waiting for its harness's plan window to reset.
 	EventHeld EventType = "ticket.held" // HeldPayload
+	// EventMoved is a ticket moved to another harness: its agent stops,
+	// and the next starts there with a handover.
+	EventMoved EventType = "ticket.moved" // MovedPayload
 	// EventSyncFailed is a ticket whose agent couldn't be brought in step with
 	// it, to be tried again. Its payload is a SyncFailedPayload.
 	EventSyncFailed EventType = "ticket.sync_failed"
@@ -156,6 +159,16 @@ type ErrorPayload struct {
 
 // HeldPayload is EventHeld's: the ticket waits for Harness's plan window
 // to reset at Until.
+// MovedPayload is EventMoved's: the harness the agent ran on and the spec
+// the ticket moved to, and why (the user, or a plan-limit hold).
+type MovedPayload struct {
+	From   string `json:"from"`
+	To     string `json:"to"`
+	Model  string `json:"model,omitempty"`
+	Effort string `json:"effort,omitempty"`
+	Why    string `json:"why"`
+}
+
 type HeldPayload struct {
 	Harness string    `json:"harness"`
 	Until   time.Time `json:"until"`

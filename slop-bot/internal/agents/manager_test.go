@@ -271,6 +271,21 @@ type recordingWorktrees struct {
 	beforeCleanup func()
 	// onDisk is what Scan finds.
 	onDisk []*worktree.Worktree
+	// described is what Describe says of every worktree; nil describes a
+	// clean one with no commits ahead.
+	described *worktree.Description
+	// describedTickets are the tickets Describe was asked about.
+	describedTickets []ident.TicketID
+}
+
+func (w *recordingWorktrees) Describe(_ context.Context, wt *worktree.Worktree) (*worktree.Description, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.describedTickets = append(w.describedTickets, wt.Ticket)
+	if w.described != nil {
+		return w.described, nil
+	}
+	return &worktree.Description{Branch: "slop-bot/t" + string(wt.Ticket) + "/work", Base: "origin/main"}, nil
 }
 
 func (w *recordingWorktrees) Scan(context.Context) ([]*worktree.Worktree, error) {

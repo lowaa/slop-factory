@@ -372,12 +372,13 @@ func (m *Manager) evaluate(ctx context.Context) {
 }
 
 // eligible is every ticket an agent should be started for, oldest first:
-// assigned to slop-bot's user, being prepared or open, with no live agent.
-// Blockers gate the work, not the refinement: a blocked open ticket waits.
+// assigned to slop-bot's user, being prepared or open, or moved to another
+// harness mid-work, with no live agent. Blockers gate the work, not the
+// refinement: a blocked open ticket waits.
 func (m *Manager) eligible(ctx context.Context) []*tickets.Ticket {
 	user := m.opts.User
 	ts, err := tickets.ListAll(ctx, m.opts.Tickets, &tickets.Query{
-		Statuses: []tickets.Status{tickets.StatusPreparing, tickets.StatusOpen},
+		Statuses: []tickets.Status{tickets.StatusPreparing, tickets.StatusOpen, tickets.StatusInProgress, tickets.StatusDiscussion},
 		Assignee: &user,
 	})
 	if err != nil {
@@ -386,7 +387,11 @@ func (m *Manager) eligible(ctx context.Context) []*tickets.Ticket {
 		}
 		return nil
 	}
-	ts = slices.DeleteFunc(ts, func(t *tickets.Ticket) bool { return !m.workable(t) })
+	moved, err := m.moved(ctx, ts)
+	if err != nil {
+		return nil
+	}
+	ts = slices.DeleteFunc(ts, func(t *tickets.Ticket) bool { return !m.workable(t, moved[t.ID]) })
 	taken, err := m.taken(ctx, ts...)
 	if err != nil {
 		return nil
@@ -397,18 +402,45 @@ func (m *Manager) eligible(ctx context.Context) []*tickets.Ticket {
 // wantsAgent reports whether t, as read, should have an agent started:
 // workable here, with no live agent, and not taken over by a person.
 func (m *Manager) wantsAgent(ctx context.Context, t *tickets.Ticket) bool {
-	if !m.workable(t) {
+	moved, err := m.moved(ctx, []*tickets.Ticket{t})
+	if err != nil || !m.workable(t, moved[t.ID]) {
 		return false
 	}
 	taken, err := m.taken(ctx, t)
 	return err == nil && !taken[t.ID]
 }
 
+// moved is which of ts, in progress or in discussion, were moved to another
+// harness with no agent started there yet: work an agent stopped for its
+// successor to carry on, which no other status change will start. A ticket
+// being prepared or open needs no move to be started, so isn't asked about.
+func (m *Manager) moved(ctx context.Context, ts []*tickets.Ticket) (map[ident.TicketID]bool, error) {
+	var ids []ident.TicketID
+	for _, t := range ts {
+		if t.Status == tickets.StatusInProgress || t.Status == tickets.StatusDiscussion {
+			ids = append(ids, t.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return map[ident.TicketID]bool{}, nil
+	}
+	moved, err := m.opts.State.Agents.Moved(ctx, ids)
+	if err != nil && ctx.Err() == nil {
+		m.opts.Logger.Warn("agents: checking tickets for moves", "err", err)
+	}
+	return moved, err
+}
+
 // workable reports whether t, as read, is work for an agent on this
-// machine: being prepared, or open and unblocked, and not claimed by
-// another of the user's machines.
-func (m *Manager) workable(t *tickets.Ticket) bool {
+// machine: being prepared, open and unblocked, or moved mid-work (a moved
+// ticket's blockers are its new agent's to hear of, as its old one's
+// were), and not claimed by another of the user's machines.
+func (m *Manager) workable(t *tickets.Ticket, moved bool) bool {
 	switch {
+	case t.Status == tickets.StatusInProgress || t.Status == tickets.StatusDiscussion:
+		if !moved {
+			return false
+		}
 	case t.Status != tickets.StatusPreparing && t.Status != tickets.StatusOpen:
 		return false
 	case t.Status == tickets.StatusOpen && len(t.BlockedBy) > 0:
