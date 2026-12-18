@@ -206,6 +206,7 @@ func (m *Manager) sync(ctx context.Context, ticket ident.TicketID) error {
 	case err != nil:
 		return err
 	case m.shouldEnd(t):
+		m.background.forget(t.ID)
 		if err := m.endedTicket(ctx, t); err != nil {
 			return err
 		}
@@ -229,6 +230,7 @@ func (m *Manager) sync(ctx context.Context, ticket ident.TicketID) error {
 		m.endForTicket(ctx, a, t.Status)
 		return nil
 	}
+	m.syncPriority(t)
 	r, running := m.runner(a.ID)
 	// An agent being started or recovered is synced once that settles.
 	if !running {
@@ -365,49 +367,104 @@ func (m *Manager) evaluate(ctx context.Context) {
 		return
 	}
 	m.autoMove(ctx)
-	waiting := m.slots.waiting()
-	// Agents with an answer to act on go ahead of new work, parked ones
-	// too.
-	for _, id := range waiting {
-		if r, ok := m.runner(id); ok {
-			m.serveWaiting(r)
+	var background []ident.AgentID
+	for _, id := range m.slots.waiting() {
+		if a, ok := m.agentOf(id); ok && m.background.has(a.ticket) {
+			background = append(background, id)
 			continue
 		}
-		m.unparkWhenServed(id)
-		m.dropStray(id)
+		m.serve(id)
 	}
-	// No pool could take new work: the eligible list is a round trip to
-	// the ticketing system for nothing.
-	if !m.couldStartNew() {
+	turns, spare := m.backgroundCapacity()
+	pending, normalWaits := m.offerNormal(ctx, len(turns) > 0)
+	m.requestYields(turns, normalWaits)
+	m.parkBackground()
+	// A pass may have listed tickets for the urgent pool while normal
+	// slots were full. A slot freed during that read belongs to a fresh
+	// pass, which will see normal tickets filed in the meantime.
+	if !spare || normalWaits > 0 || len(m.kick) > 0 {
 		return
 	}
-	for _, t := range m.eligible(ctx) {
-		pool := state.PoolNormal
-		if t.Urgent && m.cfg().UrgentPool() {
-			pool = state.PoolUrgent
+	for _, id := range background {
+		if m.canServeBackground(id) {
+			m.serve(id)
 		}
-		// New work never jumps an agent already queued for a slot, even
-		// when a slot has freed since the queue was served (goStart checks
-		// again, as it claims the place).
-		if !m.admits(pool) {
-			continue
-		}
-		_, err := m.specFor(ctx, t)
-		var hold *errHeld
-		if errors.As(err, &hold) {
-			m.wakeAt(hold.until)
-			m.noteHeld(ctx, t, hold)
-			continue
-		}
-		if err != nil {
-			m.opts.Logger.Warn("agents: resolving the ticket's harness", "ticket", t.ID, "err", err)
-			continue
-		}
-		m.unheld(t.ID)
-		// Off the scheduler goroutine: git and a harness's handshake can be
-		// slow, and must not hold up every other ticket's events.
-		m.goStart(t.ID, pool, true, func(ctx context.Context) { m.spawn(ctx, t, pool) })
 	}
+	for _, t := range pending {
+		m.offerStart(ctx, t)
+	}
+}
+
+// Even a full pool needs to know about new work when a background
+// turn could make room for it.
+func (m *Manager) offerNormal(ctx context.Context, canYield bool) (pending []*tickets.Ticket, waits int) {
+	if !canYield && !m.couldStartNew() {
+		return nil, 0
+	}
+	for _, t := range m.eligible(ctx) {
+		if t.Background {
+			pending = append(pending, t)
+			continue
+		}
+		if m.offerStart(ctx, t) && m.poolFor(t) == state.PoolNormal {
+			waits++
+		}
+	}
+	return pending, waits
+}
+
+func (m *Manager) serve(id ident.AgentID) {
+	if r, ok := m.runner(id); ok {
+		m.serveWaiting(r)
+		return
+	}
+	m.unparkWhenServed(id)
+	m.dropStray(id)
+}
+
+// offerStart starts t's agent if its pool has room and its harness isn't
+// held, and reports whether t still waits for a slot: one held by its
+// harness's plan limit doesn't, since a slot wouldn't start it.
+func (m *Manager) offerStart(ctx context.Context, t *tickets.Ticket) (waits bool) {
+	pool := m.poolFor(t)
+	// Noted before admits, which reads it: a background ticket queues
+	// behind everyone.
+	m.background.note(t)
+	spec, err := m.specFor(ctx, t)
+	var hold *errHeld
+	if errors.As(err, &hold) {
+		m.wakeAt(hold.until)
+		m.noteHeld(ctx, t, hold)
+		return false
+	}
+	if err != nil {
+		m.opts.Logger.Warn("agents: resolving the ticket's harness", "ticket", t.ID, "err", err)
+		return false
+	}
+	// New work never jumps an agent already queued for a slot, even
+	// when a slot has freed since the queue was served (goStart checks
+	// again, as it claims the place).
+	if !m.slots.admits(pool, t.ID) {
+		return true
+	}
+	if t.Background {
+		if until, capped := m.cappedUntil(spec.Harness); capped {
+			m.wakeAt(until)
+			return false
+		}
+	}
+	m.unheld(t.ID)
+	// Off the scheduler goroutine: git and a harness's handshake can be
+	// slow, and must not hold up every other ticket's events.
+	return !m.goStart(t.ID, pool, true, func(ctx context.Context) { m.spawn(ctx, t, pool) })
+}
+
+// poolFor is the pool t's agent starts in.
+func (m *Manager) poolFor(t *tickets.Ticket) state.Pool {
+	if t.Urgent && m.cfg().UrgentPool() {
+		return state.PoolUrgent
+	}
+	return state.PoolNormal
 }
 
 // eligible is every ticket an agent should be started for, oldest first:
@@ -502,7 +559,8 @@ func (m *Manager) taken(ctx context.Context, ts ...*tickets.Ticket) (map[ident.T
 	return taken, err
 }
 
-func (m *Manager) admits(pool state.Pool) bool { return m.slots.admits(pool) }
+// admits reports whether new normal work may start in pool now.
+func (m *Manager) admits(pool state.Pool) bool { return m.slots.admits(pool, "") }
 
 // couldStartNew reports whether any pool would admit new work now.
 func (m *Manager) couldStartNew() bool {

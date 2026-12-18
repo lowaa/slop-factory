@@ -58,6 +58,11 @@ var (
 	// ErrUrgentReasonRequired: an agent marking a ticket urgent must say
 	// why, so the user can judge it.
 	ErrUrgentReasonRequired = fmt.Errorf("%w: an agent marking a ticket urgent must give a reason", ErrInvalid)
+	// ErrUrgentAndBackground: the two flags pull opposite ways.
+	ErrUrgentAndBackground = fmt.Errorf("%w: a ticket is either urgent or background, not both", ErrInvalid)
+	// ErrBackgroundUserOnly: only the user may take a ticket out of the
+	// background.
+	ErrBackgroundUserOnly = fmt.Errorf("%w: only the user may clear Background", ErrNotPermitted)
 	// ErrUserOnly covers what only a person decides: assignment, and
 	// reopening a finished ticket.
 	ErrUserOnly = fmt.Errorf("%w: only the user may do this", ErrNotPermitted)
@@ -117,6 +122,9 @@ func CheckNew(by ident.Principal, cfg *Config, nt *NewTicket) error {
 	}
 	if err := checkUrgent(by, cfg, &UrgentChange{Urgent: nt.Urgent, Reason: nt.UrgentReason}, nt.Urgent); err != nil {
 		return err
+	}
+	if nt.Urgent && nt.Background {
+		return ErrUrgentAndBackground
 	}
 	return checkRepos(nt.Repos)
 }
@@ -179,6 +187,9 @@ func CheckChange(by ident.Principal, cfg *Config, cur *Ticket, change *TicketCha
 		if err := checkUrgent(by, cfg, change.Urgent, true); err != nil {
 			return err
 		}
+	}
+	if err := checkBackground(by, cur, change); err != nil {
+		return err
 	}
 	if change.Status != nil {
 		return checkTransition(cur, *change.Status)
@@ -306,6 +317,22 @@ func checkUrgent(by ident.Principal, cfg *Config, u *UrgentChange, touched bool)
 	}
 	if u.Urgent && strings.TrimSpace(u.Reason) == "" {
 		return ErrUrgentReasonRequired
+	}
+	return nil
+}
+
+// checkBackground: an agent may put a ticket it may edit into the
+// background but not take one out, and no change may leave a ticket both
+// urgent and background.
+func checkBackground(by ident.Principal, cur *Ticket, change *TicketChange) error {
+	if change.Background != nil && !*change.Background && cur.Background && !by.IsUser() {
+		return ErrBackgroundUserOnly
+	}
+	if change.Urgent == nil && change.Background == nil {
+		return nil
+	}
+	if next := ApplyChange(cur, change); next.Urgent && next.Background {
+		return ErrUrgentAndBackground
 	}
 	return nil
 }

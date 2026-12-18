@@ -32,23 +32,27 @@ const EventParkRefused = string(api.EventParkRefused)
 // it makes room for.
 const parkGrace = 10 * time.Second
 
-// admit reports whether a start may take a place in pl now: none of the
-// pool's agents is queued for a slot (new work never jumps one), the pool
-// has a free slot, and there is a live place, or an agent that can be
-// parked for one (victim).
-func (p *pool) admit(pl state.Pool) (ok bool, victim *agent) {
-	if p.ahead(pl, "") || !p.slotFree(pl, "", "") {
+// admit reports whether a start for ticket ("" for any normal one) may
+// take a place in pl now: none of the pool's agents that go first is
+// queued for a slot (new work never jumps one), the pool has a free slot,
+// and there is a live place, or an agent that can be parked for one
+// (victim). The background cap is the caller's to check: it depends on
+// the harness the start resolves to.
+func (p *pool) admit(pl state.Pool, ticket ident.TicketID) (ok bool, victim *agent) {
+	if p.ahead(pl, "", ticket) || !p.slotFree(pl, "", "") {
 		return false, nil
 	}
-	return p.room("")
+	return p.room("", p.m.background.has(ticket))
 }
 
 // room reports whether there is a live place for one more process, or an
 // agent to park for one, on behalf of head (a queued agent being served, or
 // "" for new work). A start counts only until its agent is adopted, so an
-// agent being resumed or handed back isn't counted twice.
-func (p *pool) room(head ident.AgentID) (ok bool, victim *agent) {
-	live := 0
+// agent being resumed or handed back isn't counted twice. Background work
+// (bg) parks only background agents: it runs on spare capacity, and an
+// agent parked for it would cost a resume later.
+func (p *pool) room(head ident.AgentID, bg bool) (ok bool, victim *agent) {
+	live := p.parking
 	for _, a := range p.live {
 		if !p.parked(a) {
 			live++
@@ -68,7 +72,7 @@ func (p *pool) room(head ident.AgentID) (ok bool, victim *agent) {
 	if p.parker.over(live) {
 		return false, nil
 	}
-	victim = p.victim(head)
+	victim = p.victim(head, bg)
 	return victim != nil, victim
 }
 
@@ -76,7 +80,7 @@ func (p *pool) room(head ident.AgentID) (ok bool, victim *agent) {
 // for new work), by the park policy, or nil. Not one a start is in flight
 // for (a resume or hand-back still settling), nor one a CLI is streaming
 // from.
-func (p *pool) victim(head ident.AgentID) *agent {
+func (p *pool) victim(head ident.AgentID, bg bool) *agent {
 	headAt := -1
 	if head != "" {
 		headAt = p.queuedAt(head)
@@ -86,7 +90,15 @@ func (p *pool) victim(head ident.AgentID) *agent {
 		if _, starting := p.starting[a.ticket]; starting || p.streams[id] > 0 || !p.parkable(a) {
 			continue
 		}
-		cands = append(cands, parkCandidate{a: a, since: a.since(), queuedAt: p.queuedAt(id)})
+		cand := parkCandidate{a: a, since: a.since(), queuedAt: p.queuedAt(id), background: p.m.background.has(a.ticket)}
+		if !bg && cand.background {
+			// Even a queued background agent gives way to normal work.
+			cand.queuedAt = -1
+		}
+		if bg && !cand.background {
+			continue
+		}
+		cands = append(cands, cand)
 	}
 	return p.parker.victim(headAt, cands)
 }
@@ -202,10 +214,10 @@ func (p *pool) unparkWhenServed(id ident.AgentID) {
 	if !ok || p.drain != running || p.intents[id] == intentPark || !a.status.Load().Parked {
 		return
 	}
-	if _, busy := p.starting[a.ticket]; busy || p.ahead(a.pool, id) || !p.slotFree(a.pool, "", "") {
+	if _, busy := p.starting[a.ticket]; busy || p.waits(a.pool, id, a.ticket, a.harness) || !p.slotFree(a.pool, "", "") {
 		return
 	}
-	room, victim := p.room(id)
+	room, victim := p.room(id, m.background.has(a.ticket))
 	if !room {
 		return
 	}

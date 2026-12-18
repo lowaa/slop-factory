@@ -88,7 +88,7 @@ func (w *Wire) Unknown(kind string) {
 // next Send. Until then it is Undelivered. A codec calls it from Send, or
 // from Decode once the harness refuses a message it was sent.
 func (w *Wire) Hold(msg *harness.Message) {
-	if w != nil && w.notes != nil {
+	if w != nil && w.notes != nil && !msg.MidTurnOnly {
 		w.notes.hold(msg)
 	}
 }

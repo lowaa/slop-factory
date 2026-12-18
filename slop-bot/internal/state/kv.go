@@ -130,6 +130,8 @@ type HarnessLimit struct {
 	UsedPercent float64   `json:"used_percent"`
 	ResetsAt    time.Time `json:"resets_at,omitzero"`
 	ReportedAt  time.Time `json:"reported_at"`
+	// Weekly marks the plan's weekly window (harness.Limit.Weekly).
+	Weekly bool `json:"weekly,omitempty"`
 }
 
 const keyLimitPrefix = "limit."

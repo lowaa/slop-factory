@@ -30,7 +30,7 @@
 ./internal/harness/agy/agytest 86.2
 ./internal/harness/builtin 100.0
 ./internal/harness/claudecode 97.2
-./internal/harness/codex 89.3
+./internal/harness/codex 89.4
 ./internal/harness/conformance 96.7
 ./internal/harness/conformance/scripted 91.0
 ./internal/harness/driverkit 100.0
@@ -44,7 +44,7 @@
 ./internal/harness/rpchost/rpchosttest 91.3
 ./internal/harness/sessionhost 93.6
 ./internal/harness/sessionhost/tmuxtest 98.3
-./internal/harness/tuidriver 90.1
+./internal/harness/tuidriver 90.2
 ./internal/harness/versions 100.0
 ./internal/lifecycle 100.0
 ./internal/liveconfig 93.1
@@ -73,6 +73,7 @@
 ./internal/ticketsvc 96.9
 ./internal/transcript 92.8
 ./internal/transcript/store 85.3
+./internal/triggers 90.4
 ./internal/upgrade 88.6
 ./internal/upgrade/upgradetest 100.0
 ./internal/version 100.0

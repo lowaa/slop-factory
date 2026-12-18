@@ -39,6 +39,11 @@ type HarnessLimit struct {
 	// is at it: no new agent starts on the harness until it resets.
 	Threshold float64
 	Held      bool
+	// Weekly marks the plan's weekly window, and BackgroundHeld says it is
+	// at concurrency.background.max_weekly_usage: no background work runs
+	// on the harness until it resets.
+	Weekly         bool
+	BackgroundHeld bool
 }
 
 // limitKey is one window of one harness. Every agent on a harness draws on
@@ -90,11 +95,11 @@ func (m *Manager) reportLimit(ctx context.Context, name string, l *harness.Limit
 	// without holding the scheduler's read lock across a database write.
 	m.limits.reports.Lock()
 	defer m.limits.reports.Unlock()
-	hl := state.HarnessLimit{Harness: name, Window: l.Window, UsedPercent: l.UsedPercent, ResetsAt: l.ResetsAt, ReportedAt: m.opts.Clock.Now()}
+	hl := state.HarnessLimit{Harness: name, Window: l.Window, UsedPercent: l.UsedPercent, ResetsAt: l.ResetsAt, ReportedAt: m.opts.Clock.Now(), Weekly: l.Weekly}
 	m.limits.mu.Lock()
 	// Track the transition here. Scheduler passes can coalesce a release
 	// and a fresh hold, or run well after the first report.
-	wasHeld := !m.holdEndLocked(name).IsZero()
+	wasHeld := !m.latestUntilLocked(name, m.holdsUntil).IsZero()
 	key := limitKey{hl.Harness, hl.Window}
 	// Several turns can fail together. A less specific rejection must not
 	// erase an active reset learned from another one.
@@ -104,7 +109,7 @@ func (m *Manager) reportLimit(ctx context.Context, name string, l *harness.Limit
 		hl.ResetsAt = prev.ResetsAt
 	}
 	m.limits.latest[key] = hl
-	if m.holdEndLocked(name).IsZero() {
+	if m.latestUntilLocked(name, m.holdsUntil).IsZero() {
 		delete(m.limits.since, name)
 	} else if !wasHeld {
 		m.limits.since[name] = hl.ReportedAt
@@ -133,7 +138,23 @@ func lapsesAt(l *state.HarnessLimit) time.Time {
 
 // holdsUntil is when l stops holding its harness; zero when it doesn't.
 func (m *Manager) holdsUntil(l *state.HarnessLimit) time.Time {
-	if l.UsedPercent < m.threshold(l.Harness) {
+	return m.atUntil(l, m.threshold(l.Harness))
+}
+
+// capsUntil is when l stops holding its harness's background work; zero
+// when it doesn't. Only a weekly window caps it: the 5-hour one comes back
+// within the day, and the plan-limit hold covers it at its threshold.
+func (m *Manager) capsUntil(l *state.HarnessLimit) time.Time {
+	if !l.Weekly {
+		return time.Time{}
+	}
+	return m.atUntil(l, m.concurrency().Background.MaxWeeklyUsage)
+}
+
+// atUntil is when l, at or past percent, lapses; zero when it is below
+// percent or has lapsed already.
+func (m *Manager) atUntil(l *state.HarnessLimit, percent float64) time.Time {
+	if l.UsedPercent < percent {
 		return time.Time{}
 	}
 	until := lapsesAt(l)
@@ -147,23 +168,37 @@ func (m *Manager) holdsUntil(l *state.HarnessLimit) time.Time {
 // the last of those resets: a 5-hour window resetting doesn't free a plan
 // whose weekly window is still full.
 func (m *Manager) heldUntil(name string) (time.Time, bool) {
-	m.limits.mu.Lock()
-	defer m.limits.mu.Unlock()
-	until := m.holdEndLocked(name)
-	return until, !until.IsZero()
+	return m.latestUntil(name, m.holdsUntil)
 }
 
-func (m *Manager) holdEndLocked(name string) time.Time {
-	var until time.Time
+// cappedUntil reports whether name's background work is held by its weekly
+// usage (capsUntil), and until when. A harness that hasn't reported its
+// week isn't: holding on no figure would hold background work until some
+// normal ticket happened to run on the harness.
+func (m *Manager) cappedUntil(name string) (time.Time, bool) {
+	return m.latestUntil(name, m.capsUntil)
+}
+
+// latestUntil is the latest of until over name's windows, and whether any
+// holds.
+func (m *Manager) latestUntil(name string, until func(*state.HarnessLimit) time.Time) (time.Time, bool) {
+	m.limits.mu.Lock()
+	defer m.limits.mu.Unlock()
+	last := m.latestUntilLocked(name, until)
+	return last, !last.IsZero()
+}
+
+func (m *Manager) latestUntilLocked(name string, until func(*state.HarnessLimit) time.Time) time.Time {
+	var last time.Time
 	for k, l := range m.limits.latest {
 		if k.harness != name {
 			continue
 		}
-		if u := m.holdsUntil(&l); u.After(until) {
-			until = u
+		if u := until(&l); u.After(last) {
+			last = u
 		}
 	}
-	return until
+	return last
 }
 
 // Limits is every harness's latest report of each window, by harness and
@@ -174,7 +209,8 @@ func (m *Manager) Limits() []HarnessLimit {
 	out := make([]HarnessLimit, 0, len(m.limits.latest))
 	for _, l := range m.limits.latest {
 		out = append(out, HarnessLimit{Harness: l.Harness, Window: l.Window, UsedPercent: l.UsedPercent, ResetsAt: l.ResetsAt,
-			ReportedAt: l.ReportedAt, LapsesAt: lapsesAt(&l), Threshold: m.threshold(l.Harness), Held: !m.holdsUntil(&l).IsZero()})
+			ReportedAt: l.ReportedAt, LapsesAt: lapsesAt(&l), Threshold: m.threshold(l.Harness), Held: !m.holdsUntil(&l).IsZero(),
+			Weekly: l.Weekly, BackgroundHeld: !m.capsUntil(&l).IsZero()})
 	}
 	slices.SortFunc(out, func(a, b HarnessLimit) int {
 		if a.Harness != b.Harness {
@@ -307,7 +343,7 @@ func (m *Manager) wakeAt(t time.Time) {
 func (s *slotScheduler) canRetryLimit(a *agent) (ok bool) {
 	s.do(func(p *pool) {
 		_, held := p.m.heldUntil(a.harness)
-		ok = !held && p.drain == running && !p.ahead(a.pool, a.id) && p.slotFree(a.pool, a.id, a.ticket)
+		ok = !held && p.drain == running && p.canTake(a)
 	})
 	return ok
 }

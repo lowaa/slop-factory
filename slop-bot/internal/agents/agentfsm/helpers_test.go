@@ -114,7 +114,7 @@ func (r *harnessRun) fire(ev Event) []Effect {
 			f = Nudge{Count: e.Count}
 		case Steer:
 			require.Equal(r.t, r.gen(GenConv), e.Gen, "a steer into the running conversation")
-			f = Steer{}
+			f = Steer{Yield: e.Yield}
 		}
 		out[i] = f
 	}

@@ -37,7 +37,7 @@ func (h *TUIHarness) Driver() string { return tuidriver.Driver }
 
 // Capabilities implements harness.AIHarness: the step hook injects mid-turn.
 func (h *TUIHarness) Capabilities() harness.Capabilities {
-	return harness.Capabilities{MidTurnSteer: true, OutlivesDaemon: true, Joinable: true}
+	return harness.Capabilities{MidTurnSteer: true, TurnScopedSteer: true, OutlivesDaemon: true, Joinable: true}
 }
 
 // Start implements harness.AIHarness.

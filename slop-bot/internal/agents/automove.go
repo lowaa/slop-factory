@@ -16,7 +16,7 @@ import (
 func (m *Manager) holdWindow(name string) (since, until time.Time) {
 	m.limits.mu.Lock()
 	defer m.limits.mu.Unlock()
-	until = m.holdEndLocked(name)
+	until = m.latestUntilLocked(name, m.holdsUntil)
 	if until.IsZero() {
 		delete(m.limits.since, name)
 	} else if _, ok := m.limits.since[name]; !ok {

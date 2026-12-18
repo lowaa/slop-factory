@@ -81,6 +81,15 @@ func TestTicketLifecycleThroughTheCLI(t *testing.T) {
 	assert.True(t, set.AutoMerge)
 	assert.True(t, set.Urgent)
 
+	bg := h.ticket(t, "ticket", "create", "--title", "Pay down lint debt", "--background")
+	assert.True(t, bg.Background)
+	assert.Contains(t, h.ok(t, "ticket", "show", bg.ID), "- background: true")
+	assert.Contains(t, h.ok(t, "ticket", "list"), "background")
+	cleared := h.ticket(t, "ticket", "set", bg.ID, "--background=false")
+	assert.False(t, cleared.Background)
+	assert.Equal(t, exitDataErr, h.run(t, "ticket", "set", first.ID, "--background"))
+	assert.Contains(t, h.err.String(), "either urgent or background")
+
 	h.ok(t, "ticket", "comment", first.ID, "Decided: CSV only, no XLSX")
 	assert.Contains(t, h.ok(t, "ticket", "show", first.ID), "Decided: CSV only, no XLSX")
 

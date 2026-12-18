@@ -215,12 +215,13 @@ Ticket ids are as `ticket list` prints them.
 | `--effort <level>` | effort or thinking level; blank: the harness's own default |
 | `--urgent` | put it in the urgent pool (agents: only for something breaking the pipeline) |
 | `--reason <text>` | why it's urgent (required for agents) |
+| `--background` | run it only on spare capacity, after other work (see [background work](concepts.md#background-work)); never with `--urgent` |
 | `--auto-merge` | let the agent merge without a person (user only) |
-| `--debt <id>` | a [debt item](concepts.md#the-tech-debt-log) it pays down; repeat. Each must be open and paid down by no other ticket, or nothing is filed. They close when the ticket is done. |
+| `--debt <id>` | implies `--background`. A [debt item](concepts.md#the-tech-debt-log) it pays down; repeat. Each must be open and paid down by no other ticket, or nothing is filed. They close when the ticket is done. |
 
 `ticket set` takes the same `--body`, `--body-file`, `--harness`, `--model`,
 `--effort`, `--urgent` (`--urgent=false` clears it), `--reason`,
-and `--auto-merge`, plus `--title <text>`, `--status <s>`, and
+`--background` (`--background=false` clears it, user only) and `--auto-merge`, plus `--title <text>`, `--status <s>`, and
 `--repo <name>` (repeat; it replaces the list, primary first). A ticket's
 agent spec can't be changed while its agent is live: a live agent resumes
 from the spec it started with. Once the agent has ended, it can; `ticket
@@ -258,7 +259,7 @@ Each command supports `-o json`. Error codes include `debt_invalid`
 
 | Command | Meaning |
 | --- | --- |
-| `status` | Every agent, as `tui` shows it: ticket, agent, title, ticket status, state with the time in it and the nudges it has had (and `(parked)`), its last activity (how long since its newest conversation event, and its last tool, so a silent agent reads as silent), harness, model and effort, pool, open blockers, the ticket's reviews by number (`#34`, or `repo#34` each when it has reviews in more than one repo; the URLs are too wide for the table, and are in `status -o json`'s `reviews` and in `ticket show`) and note. Above them, the pools' use, autonomy and its budget, and each harness's plan allowance. `--settings` adds the values the daemon runs with and where each came from (the file, a default, derived, or a runtime override). A `default harness:` line shows when `harness default` has switched it from the file's. With `-o json`, `debt` gives open [debt item](concepts.md#the-tech-debt-log) counts by repo. (Agent, see below.) |
+| `status` | Every agent, as `tui` shows it: ticket, agent, title, ticket status, state with the time in it and the nudges it has had (and `(parked)`), its last activity (how long since its newest conversation event, and its last tool, so a silent agent reads as silent), harness, model and effort, pool, open blockers, the ticket's reviews by number (`#34`, or `repo#34` each when it has reviews in more than one repo; the URLs are too wide for the table, and are in `status -o json`'s `reviews` and in `ticket show`) and note. `status -o json` includes [repo trigger](concepts.md#repo-triggers) progress in `triggers[]` (repo, name, counts, thresholds, last filing, next allowed time, open ticket and failure flag). Weekly plan windows show `weekly` and, at the cap, `background_held`. Above them, the pools' use, autonomy and its budget, and each harness's plan allowance. `--settings` adds the values the daemon runs with and where each came from (the file, a default, derived, or a runtime override). A `default harness:` line shows when `harness default` has switched it from the file's. With `-o json`, `debt` gives open [debt item](concepts.md#the-tech-debt-log) counts by repo. (Agent, see below.) |
 | `watch <agent\|ticket>` | Follow an agent live: every event about the agent and its ticket (its turns, tool calls and text, state changes, nudges, parks, holds, refused merges), each with its detail. |
 | `attach <agent\|ticket>` | Take an agent over in its harness's TUI, in this terminal. Quitting the TUI hands the agent back. See below. |
 | `detach <agent\|ticket>` | Hand an attached agent back from another terminal, which ends its TUI. |

@@ -112,6 +112,8 @@ func TestInvalidConfigsNameTheField(t *testing.T) {
 		"blank required binary": {"doctor: {require: [gh, \"\"]}\n", "doctor.require[1]: is empty"},
 		"limit over 100":        {"harnesses: {claude-code: {limit_threshold: 101}}\n", "harnesses.claude-code.limit_threshold: 101 isn't a percentage"},
 		"negative limit":        {"harnesses: {claude-code: {limit_threshold: -5}}\n", "limit_threshold: -5"},
+		"zero background cap":   {"concurrency: {background: {max_weekly_usage: 0}}\n", "concurrency.background.max_weekly_usage: 0 isn't a percentage"},
+		"background cap over":   {"concurrency: {background: {max_weekly_usage: 120}}\n", "max_weekly_usage: 120"},
 		"pi restricted":         {"default_harness: pi\nharnesses: {pi: {permissive: false}}\n", "harnesses.pi.permissive: pi has no permission prompts"},
 		"negative retention":    {"retention: {transcripts: -1h}\n", "retention.transcripts: -1h is negative"},
 		"negative messages":     {"retention: {messages: -1h}\n", "retention.messages: -1h is negative"},

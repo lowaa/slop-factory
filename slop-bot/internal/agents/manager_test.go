@@ -359,6 +359,7 @@ type racingTickets struct {
 	// before each one.
 	lists   *atomic.Int32
 	listing func()
+	listed  func([]*tickets.Ticket)
 	// claimsMade counts claims (claimElsewhereFirst); elsewhere is the
 	// machine the next claim loses to.
 	claimsMade      *atomic.Int32
@@ -467,7 +468,7 @@ func (r *racingTickets) countLists(before func()) *atomic.Int32 {
 
 func (r *racingTickets) List(ctx context.Context, q *tickets.Query) (*tickets.TicketPage, error) {
 	r.mu.Lock()
-	n, before := r.lists, r.listing
+	n, before, after := r.lists, r.listing, r.listed
 	r.mu.Unlock()
 	if n != nil {
 		n.Add(1)
@@ -475,7 +476,11 @@ func (r *racingTickets) List(ctx context.Context, q *tickets.Query) (*tickets.Ti
 	if before != nil {
 		before()
 	}
-	return r.TicketingSystem.List(ctx, q)
+	page, err := r.TicketingSystem.List(ctx, q)
+	if err == nil && after != nil {
+		after(page.Tickets)
+	}
+	return page, err
 }
 
 // claimElsewhere makes the next claim of ticket lose to machine, as a

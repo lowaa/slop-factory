@@ -185,6 +185,10 @@ type Ticket struct {
 	// is always given when an agent set it.
 	Urgent       bool
 	UrgentReason string
+	// Background marks work that runs only on spare capacity: it starts
+	// after every other waiting ticket, and gives its place up to them. A
+	// ticket is never both Urgent and Background.
+	Background bool
 	// CreatedBy is who filed it. For an agent, CreatedBy.Ticket is the
 	// ticket that agent was working, which is also Parent.
 	CreatedBy ident.Principal
@@ -259,7 +263,9 @@ type NewTicket struct {
 	// also posted as a comment.
 	Urgent       bool
 	UrgentReason string
-	Repos        []string
+	// Background: anyone may file a background ticket.
+	Background bool
+	Repos      []string
 	// BlockedOn are blockers added with the ticket, owned by its creator as
 	// if added with AddBlocker. A missing one files nothing.
 	BlockedOn []ident.TicketID
@@ -275,7 +281,11 @@ type TicketChange struct {
 	// its own ticket and even to the value it has.
 	AutoMerge *bool
 	Urgent    *UrgentChange
-	Repos     *[]string
+	// Background may be cleared only by the user: an agent setting its own
+	// work back to normal priority would take capacity the user kept for
+	// feature work.
+	Background *bool
+	Repos      *[]string
 	// IfStatus makes the change conditional: it applies only while the
 	// ticket still has that status, checked in the same write, and is
 	// refused with ErrStatusChanged otherwise. A caller acting on a status it
@@ -312,6 +322,8 @@ type Query struct {
 	Assignee *UserID
 	// Urgent matches the flag.
 	Urgent *bool
+	// Background matches the flag.
+	Background *bool
 	// AgentCreated matches who filed it: true for agents, false for the user.
 	AgentCreated *bool
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
@@ -42,8 +43,15 @@ func (c *Conversation) Send(ctx context.Context, msg *harness.Message) error {
 		return nil
 	}
 	c.mu.Unlock()
+	if msg.MidTurnOnly {
+		return nil
+	}
 	_, err := c.typePointer(ctx, []*harness.Message{msg})
 	return err
+}
+
+func (c *Conversation) dropExpired() {
+	c.pending = slices.DeleteFunc(c.pending, func(msg *harness.Message) bool { return msg.MidTurnOnly })
 }
 
 // flush types the pointer for the pending messages, if the harness is idle.
@@ -51,6 +59,9 @@ func (c *Conversation) flush(ctx context.Context) {
 	c.keys.Lock()
 	defer c.keys.Unlock()
 	c.mu.Lock()
+	if !c.turns.Running() {
+		c.dropExpired()
+	}
 	msgs := c.pending
 	if c.turns.Running() || c.quitting || len(msgs) == 0 {
 		c.flushing = false

@@ -141,6 +141,9 @@ var (
 type Capabilities struct {
 	// MidTurnSteer means Send during a turn reaches the model in that turn.
 	MidTurnSteer bool
+	// TurnScopedSteer means a steer can expire without starting a new
+	// turn, even when the running turn ends just before it arrives.
+	TurnScopedSteer bool
 	// OutlivesDaemon means the session runs on when the daemon lets go of it
 	// (the conversation is Lasting), for the next daemon to Adopt: a person
 	// may be in it meanwhile.
@@ -160,8 +163,11 @@ type ConversationRef struct {
 // Message is what an agent receives. From is shown to the agent so it can
 // weigh a message by who sent it.
 type Message struct {
-	From ident.Principal
-	Text string
+	// MidTurnOnly is a transient scheduler request. Drop it if the turn
+	// ends before delivery, including when a steer is refused.
+	MidTurnOnly bool
+	From        ident.Principal
+	Text        string
 	// IDs are the inbox messages Text renders. A driver that can't put Text
 	// in front of the model (a TUI, idle) points the agent at its inbox
 	// instead, and says so through the daemon's pointer, which keeps these
@@ -362,4 +368,7 @@ type Limit struct {
 	UsedPercent float64
 	// ResetsAt is zero when the harness didn't say.
 	ResetsAt time.Time
+	// Weekly says the window is the plan's week, which background work is
+	// capped against (concurrency.background.max_weekly_usage).
+	Weekly bool
 }

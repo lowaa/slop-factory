@@ -1,0 +1,203 @@
+package triggers
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/lowaa/go-server-kit/clock"
+	"github.com/lowaa/slop-factory/slop-bot/internal/api"
+	"github.com/lowaa/slop-factory/slop-bot/internal/config"
+	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/memory"
+	"github.com/lowaa/slop-factory/ticketing/tickets"
+)
+
+type history struct {
+	head    string
+	changes []Change
+	from    string
+}
+
+func (h *history) Head(_ context.Context, r *config.Repo) (string, error) {
+	if r.Name != "app" {
+		return "", errors.New("offline")
+	}
+	return h.head, nil
+}
+
+func (h *history) Changes(_ context.Context, _ *config.Repo, from, _ string) ([]Change, error) {
+	h.from = from
+	return h.changes, nil
+}
+
+const week = 7 * 24 * time.Hour
+
+func fixture(t *testing.T) (*Options, *history, *clock.Fake) {
+	t.Helper()
+	clk := clock.NewFake(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	db, err := state.Open(t.Context(), &state.Options{Path: filepath.Join(t.TempDir(), "state.db"), Clock: clk, Logger: slog.New(slog.DiscardHandler)})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	ts := memory.NewStore(&tickets.Config{}, clk.Now).Open()
+	t.Cleanup(func() { require.NoError(t, ts.Stop(context.Background())) })
+	h := &history{head: "base"}
+	rule := config.Trigger{Name: "check", When: config.ChangeThreshold{MergedPRs: 2, ChangedLines: 10, MinGap: config.Duration(week)}, Ticket: config.TicketTemplate{Template: "audit"}}
+	cfg := &config.Config{Repos: []config.Repo{{Name: "disabled"}, {Name: "app", Triggers: []config.Trigger{rule}}}}
+	return &Options{Config: cfg, Clock: clk, State: db, Tickets: ts, User: "worker", History: h}, h, clk
+}
+
+func sweep(t *testing.T, s *Service) api.TriggerProgress {
+	t.Helper()
+	require.NoError(t, s.Sweep(t.Context()))
+	p := s.Progress()
+	require.Len(t, p, 1)
+	return p[0]
+}
+
+func TestAuditThresholdsAndGapSurviveRestart(t *testing.T) {
+	t.Parallel()
+	o, h, clk := fixture(t)
+	ctx := t.Context()
+	paydown, err := o.Tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: "debt", Repos: []string{"app"}, Background: true})
+	require.NoError(t, err)
+	require.NoError(t, o.State.Reviews.Put(ctx, &state.Review{Ticket: paydown.ID, URL: "review", State: "merged", Repo: "app", Number: 3}))
+	require.NoError(t, o.State.Reviews.Put(ctx, &state.Review{Ticket: paydown.ID, URL: "review", State: "merged", Repo: "other", Number: 4}))
+	s := New(o)
+	assert.Equal(t, api.TriggerProgress{Repo: "app", Name: "check", MergedPRThreshold: 2, ChangedLineThreshold: 10}, sweep(t, s))
+	h.head = "one"
+	h.changes = []Change{{PR: 3, Lines: 42}, {PR: 5, Branch: "slop-bot/t1/work", Lines: 50}, {PR: 4, Lines: 7}, {Lines: 2}}
+	p := sweep(t, s)
+	assert.Equal(t, "base", h.from)
+	assert.Equal(t, 1, p.MergedPRs)
+	assert.Equal(t, 9, p.ChangedLines)
+	assert.Empty(t, p.OpenTicket)
+	h.head = "two"
+	h.changes = append(h.changes, Change{PR: 7})
+	p = sweep(t, s)
+	require.NotEmpty(t, p.OpenTicket)
+	assert.Equal(t, clk.Now(), p.LastFiredAt)
+	assert.Equal(t, clk.Now().Add(week), p.NextAllowedAt)
+	assert.Zero(t, p.MergedPRs)
+	tk, err := o.Tickets.Get(ctx, ident.TicketID(p.OpenTicket))
+	require.NoError(t, err)
+	assert.True(t, tk.Background)
+	assert.True(t, tk.CreatedBy.IsUser())
+	assert.False(t, tk.AutoMerge)
+	assert.Equal(t, tickets.UserID("worker"), tk.AssigneeID)
+	assert.Equal(t, []string{"app"}, tk.Repos)
+	assert.Equal(t, tickets.StatusOpen, tk.Status)
+	assert.Contains(t, tk.Body, "2 merged PRs, 9 changed lines")
+	assert.Contains(t, tk.Body, "health")
+	s = New(o)
+	h.head = "three"
+	h.changes = []Change{{Lines: 10}}
+	_, err = o.Tickets.Update(ctx, ident.UserPrincipal(), tk.ID, &tickets.TicketChange{Status: new(tickets.StatusCancelled)})
+	require.NoError(t, err)
+	clk.Advance(week - time.Second)
+	p = sweep(t, s)
+	assert.Equal(t, "two", h.from)
+	assert.Empty(t, p.OpenTicket)
+	assert.Equal(t, 10, p.ChangedLines)
+	clk.Advance(time.Second)
+	p = sweep(t, s)
+	require.NotEmpty(t, p.OpenTicket)
+	assert.NotEqual(t, string(tk.ID), p.OpenTicket)
+	h.head = "four"
+	clk.Advance(week)
+	assert.Equal(t, p.OpenTicket, sweep(t, s).OpenTicket, "an open audit suppresses the next one")
+	assert.Equal(t, "three", h.from)
+}
+
+func TestCustomTicketRetriesAndKeepsReposIndependent(t *testing.T) {
+	t.Parallel()
+	o, h, _ := fixture(t)
+	cfg := o.Config.Current()
+	file := filepath.Join(t.TempDir(), "brief")
+	rule := &cfg.Repos[1].Triggers[0]
+	rule.Ticket = config.TicketTemplate{Title: "release notes", BodyFile: file}
+	rule.When = config.ChangeThreshold{MergedPRs: 1}
+	s := New(o)
+	sweep(t, s)
+	h.head = "later"
+	h.changes = []Change{{Lines: 200}}
+	assert.Empty(t, sweep(t, s).OpenTicket)
+	h.changes = []Change{{Merge: true}}
+	require.ErrorContains(t, s.Sweep(t.Context()), "brief")
+	require.NoError(t, os.WriteFile(file, []byte("summarise the work"), 0o600))
+	cfg.Repos = append(cfg.Repos, config.Repo{Name: "offline", Triggers: []config.Trigger{*rule}})
+	require.ErrorContains(t, s.Sweep(t.Context()), "offline/check")
+	ps := s.Progress()
+	require.Len(t, ps, 2)
+	assert.True(t, ps[1].Failed)
+	assert.False(t, ps[0].Failed)
+	assert.Equal(t, "base", h.from)
+	tk, err := o.Tickets.Get(t.Context(), ident.TicketID(ps[0].OpenTicket))
+	require.NoError(t, err)
+	assert.Equal(t, "release notes", tk.Title)
+	assert.False(t, tk.Background)
+	assert.Contains(t, tk.Body, "summarise the work")
+}
+
+// A remote backend can commit a ticket but lose the response.
+type lostResponse struct{ tickets.TicketingSystem }
+
+func (s lostResponse) Create(ctx context.Context, by ident.Principal, nt *tickets.NewTicket) (*tickets.Ticket, error) {
+	_, err := s.TicketingSystem.Create(ctx, by, nt)
+	return nil, errors.Join(err, errors.New("lost response"))
+}
+
+func TestFilingSurvivesLostCursorWrite(t *testing.T) {
+	t.Parallel()
+	o, h, _ := fixture(t)
+	s := New(o)
+	sweep(t, s)
+	h.head = "first"
+	h.changes = []Change{{Lines: 10}}
+	store := o.Tickets
+	o.Tickets = lostResponse{store}
+	require.ErrorContains(t, s.Sweep(t.Context()), "lost response")
+	o.Tickets = store
+	h.head = "second"
+	h.changes = []Change{{Lines: 4}}
+	p := sweep(t, New(o))
+	assert.Equal(t, "first", h.from)
+	assert.Equal(t, 4, p.ChangedLines)
+	ts, err := tickets.ListAll(t.Context(), o.Tickets, nil)
+	require.NoError(t, err)
+	require.Len(t, ts, 1)
+	assert.Equal(t, string(ts[0].ID), p.OpenTicket)
+}
+
+func TestLinkedPaydownDoesNotCountEvenAfterPriorityChanges(t *testing.T) {
+	t.Parallel()
+	o, h, _ := fixture(t)
+	ctx := t.Context()
+	s := New(o)
+	sweep(t, s)
+	item, _, err := o.State.Debts.Add(ctx, &state.NewDebt{Repo: "app", Body: "remove duplication"}, func(*state.NewDebt, []state.Debt) *state.Debt { return nil })
+	require.NoError(t, err)
+	tk, err := o.Tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: "refactor", Repos: []string{"app"}})
+	require.NoError(t, err)
+	require.NoError(t, o.State.Debts.Link(ctx, []int64{item.ID}, tk.ID))
+	require.NoError(t, o.State.Reviews.Put(ctx, &state.Review{Ticket: tk.ID, URL: "review", State: "merged", Repo: "app", Number: 7}))
+	h.head = "changed"
+	h.changes = []Change{{PR: 7, Lines: 100}, {PR: 8, Lines: 4}}
+	for _, done := range []bool{false, true} {
+		if done {
+			require.NoError(t, o.State.Debts.TicketEnded(ctx, tk.ID, true))
+		}
+		p := sweep(t, s)
+		assert.Empty(t, p.OpenTicket)
+		assert.Equal(t, 1, p.MergedPRs)
+		assert.Equal(t, 4, p.ChangedLines)
+	}
+}
