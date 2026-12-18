@@ -52,24 +52,39 @@ func (s *Service) auditLimit(ctx context.Context, parent ident.TicketID) (*int, 
 		if err := json.Unmarshal([]byte(raw), &pos); err != nil {
 			return nil, err
 		}
-		if pos.AuditLimit == nil {
+		if pos.Pending == "" && pos.Ticket != parent {
 			continue
 		}
-		if pos.Pending == "" {
-			if pos.Ticket == parent {
-				return pos.AuditLimit, nil
-			}
-			continue
-		}
-		// The agent may start before the final cursor write, or even when
-		// Create's response was lost. Use the same marker as recoverFiling.
-		tk, err := s.opts.Tickets.Get(ctx, parent)
-		if err != nil {
-			return nil, err
-		}
-		if tk.CreatedBy.IsUser() && strings.Contains(tk.Body, pos.marker()) {
+		if pos.Pending == "" && pos.AuditLimit != nil {
 			return pos.AuditLimit, nil
+		}
+		limit, err := s.matchFiling(ctx, &pos, parent)
+		if err != nil || limit != nil {
+			return limit, err
 		}
 	}
 	return nil, nil
+}
+
+// An agent can start before the final cursor write or before the first
+// post-upgrade sweep. Match a pending create by the same nonce as recovery.
+func (s *Service) matchFiling(ctx context.Context, pos *position, parent ident.TicketID) (*int, error) {
+	tk, err := s.opts.Tickets.Get(ctx, parent)
+	if err != nil {
+		return nil, err
+	}
+	if !tk.CreatedBy.IsUser() || (pos.Pending != "" && !strings.Contains(tk.Body, pos.marker())) {
+		return nil, nil
+	}
+	return pos.limitFor(tk), nil
+}
+
+// Older cursors didn't distinguish audits from plain-text triggers.
+// The original audit brief explicitly allowed observations only.
+func (pos *position) limitFor(tk *tickets.Ticket) *int {
+	const reportOnly = "Review this repository’s health. The full audit brief is pending. Report observations only and leave the code unchanged."
+	if pos.AuditLimit == nil && strings.Contains(tk.Body, "\n\n"+reportOnly+"\n\n<!-- slop-bot trigger ") {
+		return new(0)
+	}
+	return pos.AuditLimit
 }

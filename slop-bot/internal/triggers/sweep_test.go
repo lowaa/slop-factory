@@ -283,3 +283,25 @@ func TestAuditCheckFailsClosedWithUnreadableState(t *testing.T) {
 	_, err = s.CheckPaydown(t.Context(), "1", true)
 	require.ErrorContains(t, err, "invalid character")
 }
+
+func TestOpenAuditFromBeforeTheUpgradeRemainsReportOnly(t *testing.T) {
+	t.Parallel()
+	o, _, _ := fixture(t)
+	ctx := t.Context()
+	s := New(o)
+	tk, err := o.Tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{
+		Title: "Audit", Background: true, Repos: []string{"app"},
+		Body: "Trigger app/check, range old..base\n2 merged PRs, 12 changed lines.\n\nReview this repository’s health. The full audit brief is pending. Report observations only and leave the code unchanged.\n\n<!-- slop-bot trigger abc -->",
+	})
+	require.NoError(t, err)
+	require.NoError(t, o.State.Cursors.Set(ctx, s.namespace()+"app/check", `{"Base":"base","Ticket":"`+string(tk.ID)+`"}`))
+	_, err = s.CheckPaydown(ctx, tk.ID, false)
+	assert.ErrorContains(t, err, "requires --debt")
+	_, err = s.CheckPaydown(ctx, tk.ID, true)
+	assert.ErrorContains(t, err, "limit of 0")
+	sweep(t, s)
+	_, err = o.Tickets.Update(ctx, ident.UserPrincipal(), tk.ID, &tickets.TicketChange{Body: new("edited")})
+	require.NoError(t, err)
+	_, err = New(o).CheckPaydown(ctx, tk.ID, true)
+	assert.ErrorContains(t, err, "limit of 0")
+}

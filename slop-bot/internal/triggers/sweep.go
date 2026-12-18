@@ -112,7 +112,7 @@ func (s *Service) evaluate(ctx context.Context, r *config.Repo, t *config.Trigge
 			return err
 		}
 	}
-	if err := s.lastTicket(ctx, &pos, t, p); err != nil {
+	if err := s.lastTicket(ctx, key, &pos, t, p); err != nil {
 		return err
 	}
 	changes, err := s.opts.History.Changes(ctx, r, pos.Base, head)
@@ -214,7 +214,7 @@ func addChanges(p *api.TriggerProgress, changes []Change, exclude map[int]bool, 
 	}
 }
 
-func (s *Service) lastTicket(ctx context.Context, pos *position, t *config.Trigger, p *api.TriggerProgress) error {
+func (s *Service) lastTicket(ctx context.Context, key string, pos *position, t *config.Trigger, p *api.TriggerProgress) error {
 	if pos.Ticket == "" {
 		return nil
 	}
@@ -226,6 +226,10 @@ func (s *Service) lastTicket(ctx context.Context, pos *position, t *config.Trigg
 	p.NextAllowedAt = pos.Fired.Add(t.When.MinGap.D())
 	if !last.Status.Terminal() {
 		p.OpenTicket = string(last.ID)
+		if limit := pos.limitFor(last); pos.AuditLimit == nil && limit != nil && pos.Pending == "" {
+			pos.AuditLimit = limit
+			return s.save(ctx, key, pos)
+		}
 	}
 	return nil
 }
@@ -241,7 +245,7 @@ func (s *Service) recoverFiling(ctx context.Context, key string, pos *position, 
 	}
 	for _, tk := range existing {
 		if strings.Contains(tk.Body, pos.marker()) && slices.Contains(tk.Repos, repo) {
-			*pos = position{Base: pos.Pending, Fired: tk.CreatedAt, Ticket: tk.ID, AuditLimit: pos.AuditLimit}
+			*pos = position{Base: pos.Pending, Fired: tk.CreatedAt, Ticket: tk.ID, AuditLimit: pos.limitFor(tk)}
 			return s.save(ctx, key, pos)
 		}
 	}
