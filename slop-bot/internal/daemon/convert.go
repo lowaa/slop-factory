@@ -125,7 +125,7 @@ func newTicketFrom(in *api.NewTicket) *tickets.NewTicket {
 		Title: in.Title, Body: in.Body, Status: tickets.Status(in.Status),
 		Agent:     tickets.AgentSpec{Harness: in.Agent.Harness, Model: in.Agent.Model, Effort: in.Agent.Effort},
 		AutoMerge: in.AutoMerge, Urgent: in.Urgent, UrgentReason: in.UrgentReason, Repos: in.Repos,
-		Background: in.Background,
+		Background: in.Background || len(in.Debt) > 0,
 	}
 	for _, b := range in.BlockedOn {
 		nt.BlockedOn = append(nt.BlockedOn, ident.TicketID(b))

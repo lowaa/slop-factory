@@ -31,7 +31,8 @@ first.
 
 ## Background work
 
-Use `ticket create --background` or `ticket set ID --background` for paydown.
+Tickets filed with `ticket create --debt ID` start in the background.
+Use `ticket create --background` or `ticket set ID --background` for other work.
 Only the user can clear the flag with `--background=false`. A ticket cannot
 be both urgent and background.
 
@@ -62,8 +63,9 @@ toward the next ticket, even while the current one is open.
 The sweep walks first parents. Merge commits and squash subjects ending in
 `(#N)` count toward the PR threshold. Direct commits contribute only lines.
 Each change counts its insertions and deletions against its first parent,
-ignoring binary files. Mark paydown tickets background before merging.
-The sweep excludes background changes by the repo's recorded PR number or
+ignoring binary files. The sweep excludes background tickets and tickets
+linked to open or closed debt, even after a change in priority. It matches
+changes by the repo's recorded PR number or
 the slop-bot ticket branch in a standard GitHub merge subject. A squash
 without a recorded review cannot be attributed and counts as ordinary work.
 If a sweep fails, check the daemon log. A rewritten default branch that

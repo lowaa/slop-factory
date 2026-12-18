@@ -154,8 +154,24 @@ func (s *Service) count(ctx context.Context, changes []Change, p *api.TriggerPro
 	if err != nil {
 		return err
 	}
+	// A user can promote a paydown. Its debt link survives the priority
+	// change, and moves from Paydown to ClosedBy when the ticket finishes.
+	items, err := s.opts.State.Debts.List(ctx, &state.DebtQuery{Repo: p.Repo, All: true})
+	if err != nil {
+		return err
+	}
 	var ids []ident.TicketID
 	branches := map[string]bool{}
+	for _, item := range items {
+		id := item.Paydown
+		if id == "" {
+			id = item.ClosedBy
+		}
+		if id != "" && !branches[ident.PathSafe(id)] {
+			ids = append(ids, id)
+			branches[ident.PathSafe(id)] = true
+		}
+	}
 	for _, t := range bg {
 		ids = append(ids, t.ID)
 		if slices.Contains(t.Repos, p.Repo) {

@@ -176,3 +176,28 @@ func TestFilingSurvivesLostCursorWrite(t *testing.T) {
 	require.Len(t, ts, 1)
 	assert.Equal(t, string(ts[0].ID), p.OpenTicket)
 }
+
+func TestLinkedPaydownDoesNotCountEvenAfterPriorityChanges(t *testing.T) {
+	t.Parallel()
+	o, h, _ := fixture(t)
+	ctx := t.Context()
+	s := New(o)
+	sweep(t, s)
+	item, _, err := o.State.Debts.Add(ctx, &state.NewDebt{Repo: "app", Body: "remove duplication"}, func(*state.NewDebt, []state.Debt) *state.Debt { return nil })
+	require.NoError(t, err)
+	tk, err := o.Tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: "refactor", Repos: []string{"app"}})
+	require.NoError(t, err)
+	require.NoError(t, o.State.Debts.Link(ctx, []int64{item.ID}, tk.ID))
+	require.NoError(t, o.State.Reviews.Put(ctx, &state.Review{Ticket: tk.ID, URL: "review", State: "merged", Repo: "app", Number: 7}))
+	h.head = "changed"
+	h.changes = []Change{{PR: 7, Lines: 100}, {PR: 8, Lines: 4}}
+	for _, done := range []bool{false, true} {
+		if done {
+			require.NoError(t, o.State.Debts.TicketEnded(ctx, tk.ID, true))
+		}
+		p := sweep(t, s)
+		assert.Empty(t, p.OpenTicket)
+		assert.Equal(t, 1, p.MergedPRs)
+		assert.Equal(t, 4, p.ChangedLines)
+	}
+}
