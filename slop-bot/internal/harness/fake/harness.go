@@ -52,7 +52,7 @@ func (h *Harness) Driver() string { return Driver }
 
 // Capabilities implements harness.AIHarness.
 func (h *Harness) Capabilities() harness.Capabilities {
-	return harness.Capabilities{MidTurnSteer: !h.NoSteer, OutlivesDaemon: h.hosted().Hosted()}
+	return harness.Capabilities{MidTurnSteer: !h.NoSteer, TurnScopedSteer: !h.NoSteer, OutlivesDaemon: h.hosted().Hosted()}
 }
 
 // Features implements harness.AIHarness.

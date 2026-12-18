@@ -1,0 +1,268 @@
+package triggers
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/lowaa/go-server-kit/clock"
+	"github.com/lowaa/slop-factory/slop-bot/internal/api"
+	"github.com/lowaa/slop-factory/slop-bot/internal/config"
+	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
+	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/tickets"
+)
+
+type Options struct {
+	Config  interface{ Current() *config.Config }
+	History History
+	State   *state.State
+	Tickets tickets.TicketingSystem
+	User    tickets.UserID
+	Clock   clock.Clock
+}
+
+type Service struct {
+	opts     *Options
+	mu       sync.Mutex
+	progress []api.TriggerProgress
+}
+
+func New(opts *Options) *Service { return &Service{opts: opts} }
+
+// Progress never waits for git or ticketing.
+func (s *Service) Progress() []api.TriggerProgress {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.progress)
+}
+
+func (s *Service) Sweep(ctx context.Context) error {
+	var progress []api.TriggerProgress
+	var errs []error
+	repos := s.opts.Config.Current().Repos
+	for i := range repos {
+		repo := &repos[i]
+		if len(repo.Triggers) == 0 {
+			continue
+		}
+		head, err := s.opts.History.Head(ctx, repo)
+		for j := range repo.Triggers {
+			rule := &repo.Triggers[j]
+			p := api.TriggerProgress{Repo: repo.Name, Name: rule.Name, MergedPRThreshold: rule.When.MergedPRs, ChangedLineThreshold: rule.When.ChangedLines}
+			failure := err
+			if failure == nil {
+				failure = s.evaluate(ctx, repo, rule, head, &p)
+			}
+			if failure != nil {
+				p.Failed = true
+				errs = append(errs, fmt.Errorf("%s/%s: %w", repo.Name, rule.Name, failure))
+			}
+			progress = append(progress, p)
+		}
+	}
+	s.mu.Lock()
+	s.progress = progress
+	s.mu.Unlock()
+	return errors.Join(errs...)
+}
+
+// A position advances only on first enablement or successful filing.
+type position struct {
+	Base   string
+	Fired  time.Time
+	Ticket ident.TicketID
+	// A retry must identify our own filing even with an editable remote body.
+	Pending string
+	Token   string
+}
+
+func (s *Service) save(ctx context.Context, key string, pos *position) error {
+	raw, err := json.Marshal(pos)
+	if err != nil {
+		return err
+	}
+	return s.opts.State.Cursors.Set(ctx, key, string(raw))
+}
+
+func (s *Service) evaluate(ctx context.Context, r *config.Repo, t *config.Trigger, head string, p *api.TriggerProgress) error {
+	key := "trigger/" + s.opts.Config.Current().Ticketing.System + "/" + r.Name + "/" + t.Name
+	raw, ok, err := s.opts.State.Cursors.Get(ctx, key)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return s.save(ctx, key, &position{Base: head})
+	}
+	var pos position
+	if err = json.Unmarshal([]byte(raw), &pos); err != nil {
+		return err
+	}
+	if pos.Pending != "" {
+		if err := s.recoverFiling(ctx, key, &pos, p.Repo); err != nil {
+			return err
+		}
+	}
+	if err := s.lastTicket(ctx, &pos, t, p); err != nil {
+		return err
+	}
+	changes, err := s.opts.History.Changes(ctx, r, pos.Base, head)
+	if err != nil || len(changes) == 0 {
+		return err
+	}
+	if err = s.count(ctx, changes, p); err != nil {
+		return err
+	}
+	if !due(p, s.opts.Clock.Now()) {
+		return nil
+	}
+	// Save the intended revision before filing. The next sweep can
+	// recover a successful create even when the final cursor write failed.
+	pos.Pending, pos.Token = head, rand.Text()
+	if err := s.save(ctx, key, &pos); err != nil {
+		return err
+	}
+	next, err := s.file(ctx, t, p, &pos)
+	if err != nil {
+		return err
+	}
+	if err = s.save(ctx, key, next); err != nil {
+		return err
+	}
+	p.LastFiredAt = next.Fired
+	p.NextAllowedAt = next.Fired.Add(t.When.MinGap.D())
+	p.OpenTicket = string(next.Ticket)
+	p.ChangedLines, p.MergedPRs = 0, 0
+	return nil
+}
+
+func due(p *api.TriggerProgress, now time.Time) bool {
+	prs := p.MergedPRThreshold > 0 && p.MergedPRs >= p.MergedPRThreshold
+	lines := p.ChangedLineThreshold > 0 && p.ChangedLines >= p.ChangedLineThreshold
+	return (prs || lines) && p.OpenTicket == "" && !now.Before(p.NextAllowedAt)
+}
+
+func (s *Service) count(ctx context.Context, changes []Change, p *api.TriggerProgress) error {
+	bg, err := tickets.ListAll(ctx, s.opts.Tickets, &tickets.Query{Background: new(true)})
+	if err != nil {
+		return err
+	}
+	// A user can promote a paydown. Its debt link survives the priority
+	// change, and moves from Paydown to ClosedBy when the ticket finishes.
+	items, err := s.opts.State.Debts.List(ctx, &state.DebtQuery{Repo: p.Repo, All: true})
+	if err != nil {
+		return err
+	}
+	var ids []ident.TicketID
+	branches := map[string]bool{}
+	for _, item := range items {
+		id := item.Paydown
+		if id == "" {
+			id = item.ClosedBy
+		}
+		if id != "" && !branches[ident.PathSafe(id)] {
+			ids = append(ids, id)
+			branches[ident.PathSafe(id)] = true
+		}
+	}
+	for _, t := range bg {
+		ids = append(ids, t.ID)
+		if slices.Contains(t.Repos, p.Repo) {
+			branches[ident.PathSafe(t.ID)] = true
+		}
+	}
+	reviews, err := s.opts.State.Reviews.ForTickets(ctx, ids)
+	if err != nil {
+		return err
+	}
+	exclude := map[int]bool{}
+	for _, rs := range reviews {
+		for _, r := range rs {
+			if r.Repo == p.Repo && r.Number > 0 {
+				exclude[r.Number] = true
+			}
+		}
+	}
+	addChanges(p, changes, exclude, branches)
+	return nil
+}
+
+func addChanges(p *api.TriggerProgress, changes []Change, exclude map[int]bool, branches map[string]bool) {
+	for _, c := range changes {
+		branch, bot := strings.CutPrefix(c.Branch, worktree.BranchPrefix+"t")
+		ticket, _, ok := strings.Cut(branch, "/")
+		if exclude[c.PR] || (bot && ok && branches[ticket]) {
+			continue
+		}
+		if c.PR > 0 || c.Merge {
+			p.MergedPRs++
+		}
+		p.ChangedLines += c.Lines
+	}
+}
+
+func (s *Service) lastTicket(ctx context.Context, pos *position, t *config.Trigger, p *api.TriggerProgress) error {
+	if pos.Ticket == "" {
+		return nil
+	}
+	last, err := s.opts.Tickets.Get(ctx, pos.Ticket)
+	if err != nil {
+		return err
+	}
+	p.LastFiredAt = pos.Fired
+	p.NextAllowedAt = pos.Fired.Add(t.When.MinGap.D())
+	if !last.Status.Terminal() {
+		p.OpenTicket = string(last.ID)
+	}
+	return nil
+}
+
+func (pos *position) marker() string { return "<!-- slop-bot trigger " + pos.Token + " -->" }
+
+// The ticketing backend and the cursor store commit independently. Only
+// the locally saved revision may become the next git baseline.
+func (s *Service) recoverFiling(ctx context.Context, key string, pos *position, repo string) error {
+	existing, err := tickets.ListAll(ctx, s.opts.Tickets, &tickets.Query{AgentCreated: new(false)})
+	if err != nil {
+		return err
+	}
+	for _, tk := range existing {
+		if strings.Contains(tk.Body, pos.marker()) && slices.Contains(tk.Repos, repo) {
+			*pos = position{Base: pos.Pending, Fired: tk.CreatedAt, Ticket: tk.ID}
+			return s.save(ctx, key, pos)
+		}
+	}
+	return nil
+}
+
+func (s *Service) file(ctx context.Context, t *config.Trigger, p *api.TriggerProgress, pos *position) (*position, error) {
+	// A config reload may have disabled or changed the trigger during
+	// the git fetch. Never publish a brief for a retired rule.
+	current, ok := s.opts.Config.Current().Repo(p.Repo)
+	if !ok || !slices.Contains(current.Triggers, *t) {
+		return nil, errors.New("trigger changed during sweep")
+	}
+	body, err := t.Ticket.Body()
+	if err != nil {
+		return nil, err
+	}
+	title := t.Ticket.Title
+	if title == "" {
+		title = p.Repo + ": repository health audit"
+	}
+	brief := fmt.Sprintf("Trigger %s/%s, range %s..%s\n%d merged PRs, %d changed lines.\n\n%s\n\n%s", p.Repo, p.Name, pos.Base, pos.Pending, p.MergedPRs, p.ChangedLines, body, pos.marker())
+	nt := &tickets.NewTicket{Title: title, Body: brief,
+		Status: tickets.StatusOpen, Assignee: s.opts.User, Repos: []string{p.Repo}, Background: t.Ticket.Background || t.Ticket.Template == "audit"}
+	tk, err := s.opts.Tickets.Create(ctx, ident.UserPrincipal(), nt)
+	if err != nil {
+		return nil, err
+	}
+	return &position{Base: pos.Pending, Fired: tk.CreatedAt, Ticket: tk.ID}, nil
+}

@@ -22,8 +22,8 @@ func TestAnOverrideReplacesItsKeyAndADerivedMaxLiveFollowsIt(t *testing.T) {
 	require.NoError(t, err)
 	o, err := c.WithOverrides(map[string]int{KeyMaxActive: 5})
 	require.NoError(t, err)
-	assert.Equal(t, Concurrency{MaxActive: 5, MaxLive: 15, Urgent: Pool{MaxActive: 1}}, o.ConcurrencyLimits())
-	assert.Equal(t, Concurrency{MaxActive: 2, MaxLive: 6, Urgent: Pool{MaxActive: 1}}, c.ConcurrencyLimits(), "the file's is unchanged")
+	assert.Equal(t, Concurrency{MaxActive: 5, MaxLive: 15, Urgent: Pool{MaxActive: 1}, Background: Background{MaxWeeklyUsage: DefaultMaxWeeklyUsage}}, o.ConcurrencyLimits())
+	assert.Equal(t, Concurrency{MaxActive: 2, MaxLive: 6, Urgent: Pool{MaxActive: 1}, Background: Background{MaxWeeklyUsage: DefaultMaxWeeklyUsage}}, c.ConcurrencyLimits(), "the file's is unchanged")
 
 	got := settingsByKey(o)
 	assert.Equal(t, Setting{Key: KeyMaxActive, Value: "5", Source: Override}, got[KeyMaxActive])

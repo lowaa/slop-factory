@@ -60,3 +60,45 @@ func TestAFailedSendUndoesOnlyTheTurnItOpened(t *testing.T) {
 		assert.Equal(t, mid, c.turnOn(), "mid-turn %v", mid)
 	}
 }
+
+func TestExpiredYieldCannotOpenATurn(t *testing.T) {
+	t.Parallel()
+	c := startScript(t, `echo ready; read x`, clock.NewFake(time.Unix(0, 0)))
+	c.opts.Codec = failSendCodec{}
+	require.NoError(t, c.Send(t.Context(), &harness.Message{Text: "yield", MidTurnOnly: true}))
+	assert.False(t, c.turnOn())
+}
+
+type refusingYield struct {
+	readyCodec
+	entered chan struct{}
+	refuse  chan struct{}
+}
+
+func (f *refusingYield) Send(_ context.Context, w *Wire, msg *harness.Message, _ bool) error {
+	close(f.entered)
+	<-f.refuse
+	w.Hold(msg)
+	return nil
+}
+
+func TestTurnEndCannotSplitAYieldCheckAndSendOrRetryIt(t *testing.T) {
+	t.Parallel()
+	c := startScript(t, `echo ready; read x`, clock.NewFake(time.Unix(0, 0)))
+	codec := &refusingYield{entered: make(chan struct{}), refuse: make(chan struct{})}
+	c.opts.Codec = codec
+	c.deliver([]harness.Event{{Kind: harness.TurnStarted}})
+	sent := make(chan error, 1)
+	go func() { sent <- c.Send(t.Context(), &harness.Message{Text: "yield", MidTurnOnly: true}) }()
+	<-codec.entered
+	// dispatch holds permMu from decoding the turn end through publishing it.
+	if c.permMu.TryLock() {
+		c.permMu.Unlock()
+		t.Error("dispatch could end the turn in the middle of the steer")
+	}
+	close(codec.refuse)
+	require.NoError(t, <-sent)
+	assert.False(t, c.deliver([]harness.Event{{Kind: harness.TurnEnded, Outcome: harness.TurnCompleted}}), "nothing to resend")
+	assert.Empty(t, c.Undelivered())
+	assert.False(t, c.turnOn())
+}

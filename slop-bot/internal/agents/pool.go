@@ -54,6 +54,9 @@ type pool struct {
 	// goes ahead of new work. state.db's queue keeps the same order, so a
 	// restart serves it unchanged (slotqueue.go).
 	queue []slotWait
+	// A park without a replacement start still occupies a live place
+	// until the process has actually exited or refused the park.
+	parking int
 	// intents are what the pool has asked of an agent that its machine
 	// hasn't published yet: a slot a delivery took (claim), or a park
 	// chosen (park). Each is dropped once the agent publishes what
@@ -392,9 +395,10 @@ func (s *slotScheduler) isStarting(ticket ident.TicketID) (ok bool) {
 	return ok
 }
 
-// admits reports whether new work may start in pl now (see admit).
-func (s *slotScheduler) admits(pl state.Pool) (ok bool) {
-	s.do(func(p *pool) { ok, _ = p.admit(pl) })
+// admits reports whether new work for ticket ("" for any normal ticket)
+// may start in pl now (see admit).
+func (s *slotScheduler) admits(pl state.Pool, ticket ident.TicketID) (ok bool) {
+	s.do(func(p *pool) { ok, _ = p.admit(pl, ticket) })
 	return ok
 }
 
@@ -450,7 +454,7 @@ func (s *slotScheduler) takeSlot(a *agent) (took, carried bool) {
 		// pool has chosen to park is queued, whatever its machine has heard
 		// yet: its queue place is what resumes it for the message.
 		held := st.HoldsSlot
-		if p.parked(a) || (!held && (p.ahead(a.pool, a.id) || !p.slotFree(a.pool, a.id, a.ticket))) {
+		if p.parked(a) || !p.deliveryReady(a, held) {
 			p.enqueue(w)
 			return
 		}
@@ -538,7 +542,7 @@ func (p *pool) goStart(ticket ident.TicketID, pl state.Pool, admit bool, start f
 		return false
 	}
 	if admit {
-		ok, victim := p.admit(pl)
+		ok, victim := p.admit(pl, ticket)
 		if !ok {
 			return false
 		}

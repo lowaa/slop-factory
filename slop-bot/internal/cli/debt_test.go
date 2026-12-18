@@ -67,6 +67,7 @@ func TestDebtIsRecordedByAnAgentAndPaidDownByATicket(t *testing.T) {
 
 	// The paydown ticket's agent runs; the user marks it done by hand.
 	paydown := h.ticket(t, "ticket", "create", "--title", "merge the retry helpers", "--assign", "--debt", "1")
+	assert.True(t, paydown.Background, "a debt paydown runs on spare capacity")
 	assert.Contains(t, h.ok(t, "ticket", "show", paydown.ID), "- pays down debt 1 (app, open): Retry helper duplicated")
 	linked := h.debt(t, "debt", "show", "1")
 	assert.Equal(t, "paydown "+paydown.ID, debtState(&linked))

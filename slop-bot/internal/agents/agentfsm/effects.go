@@ -53,7 +53,10 @@ type Deliver struct{ Gen int }
 
 // Steer asks for the pending messages to be sent into the running turn of
 // conversation Gen. Its outcomes are a delivery's, stamped with Gen.
-type Steer struct{ Gen int }
+type Steer struct {
+	Gen   int
+	Yield bool
+}
 
 // Interrupt asks for the running turn to be interrupted. The conversation
 // then ends the turn.
@@ -137,6 +140,7 @@ const (
 	NoticeUnblocked
 	NoticeRepos
 	NoticeLimitReset
+	NoticeContinue
 )
 
 // Notify asks for a notice to be queued for the agent. Deliveries are

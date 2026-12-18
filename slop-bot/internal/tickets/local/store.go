@@ -199,6 +199,9 @@ func (s *System) applyQuery(sel *bun.SelectQuery, q *tickets.Query) {
 	if q.Urgent != nil {
 		sel.Where("urgent = ?", *q.Urgent)
 	}
+	if q.Background != nil {
+		sel.Where("background = ?", *q.Background)
+	}
 	if q.AgentCreated != nil {
 		if *q.AgentCreated {
 			sel.Where("created_by_agent IS NOT NULL")

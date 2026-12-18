@@ -26,7 +26,9 @@ type HarnessLimit struct {
 	Threshold float64   `json:"threshold"`
 	// Held means the window is at the threshold: no new agent starts on
 	// the harness until it resets.
-	Held bool `json:"held,omitempty"`
+	Held           bool `json:"held,omitempty"`
+	Weekly         bool `json:"weekly,omitempty"`
+	BackgroundHeld bool `json:"background_held,omitempty"`
 }
 
 // Name is the harness, and the window when it has more than one.
@@ -191,8 +193,9 @@ func (a *AgentStatus) StateLabel() string {
 
 // Status is GET /v1/status.
 type Status struct {
-	Agents   []AgentStatus `json:"agents"`
-	Autonomy bool          `json:"autonomy"`
+	Triggers []TriggerProgress `json:"triggers,omitempty"`
+	Agents   []AgentStatus     `json:"agents"`
+	Autonomy bool              `json:"autonomy"`
 	// Budget and Outstanding are the autonomy budget and its use.
 	Budget      int         `json:"budget"`
 	Outstanding int         `json:"outstanding"`
@@ -328,4 +331,18 @@ type ConcurrencyReset struct {
 // Autonomy is GET and POST /v1/autonomy.
 type Autonomy struct {
 	Enabled bool `json:"enabled"`
+}
+
+// TriggerProgress is the most recent sweep of one configured trigger.
+type TriggerProgress struct {
+	Repo                 string    `json:"repo"`
+	Name                 string    `json:"name"`
+	MergedPRs            int       `json:"merged_prs"`
+	MergedPRThreshold    int       `json:"merged_pr_threshold"`
+	ChangedLines         int       `json:"changed_lines"`
+	ChangedLineThreshold int       `json:"changed_line_threshold"`
+	LastFiredAt          time.Time `json:"last_fired_at,omitzero"`
+	NextAllowedAt        time.Time `json:"next_allowed_at,omitzero"`
+	OpenTicket           string    `json:"open_ticket,omitempty"`
+	Failed               bool      `json:"failed,omitempty"`
 }

@@ -88,7 +88,7 @@ func (c *Config) Reload(next *Config) (*Reload, error) {
 	out.file, out.overrides, out.defaultOverride = nil, nil, false
 	out.DefaultHarness = next.DefaultHarness
 	out.Harnesses = next.Harnesses
-	if base.Ticketing.System == TicketingGitHub && !slices.Equal(base.Repos, next.Repos) {
+	if base.Ticketing.System == TicketingGitHub && !reflect.DeepEqual(base.Repos, next.Repos) {
 		return nil, fmt.Errorf("%w: restart slop-bot to change GitHub ticket repositories", ErrInvalidReload)
 	}
 	out.Repos = next.Repos

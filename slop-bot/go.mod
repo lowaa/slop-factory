@@ -14,7 +14,7 @@ require (
 	github.com/google/uuid v1.6.0
 	github.com/lowaa/go-fsm v0.7.1
 	github.com/lowaa/go-server-kit v0.6.0
-	github.com/lowaa/slop-factory/ticketing v0.0.0-20261214114420-3452a59883cd
+	github.com/lowaa/slop-factory/ticketing v0.0.0-20261218101627-696ab4895316
 	github.com/mattn/go-runewidth v0.0.31
 	github.com/pressly/goose/v3 v3.30.2
 	github.com/spf13/cobra v1.10.2

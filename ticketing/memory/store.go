@@ -231,6 +231,8 @@ func matches(t *tickets.Ticket, q *tickets.Query) bool {
 		return false
 	case q.Urgent != nil && t.Urgent != *q.Urgent:
 		return false
+	case q.Background != nil && t.Background != *q.Background:
+		return false
 	case q.AgentCreated != nil && t.AgentCreated() != *q.AgentCreated:
 		return false
 	}

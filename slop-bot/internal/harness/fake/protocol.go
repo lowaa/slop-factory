@@ -8,7 +8,8 @@ package fake
 
 // Wire messages from slop-bot to the fake, on its stdin.
 type inMsg struct {
-	Op string `json:"op"` // hello | user | interrupt | permission
+	MidTurnOnly bool   `json:"mid_turn_only,omitempty"`
+	Op          string `json:"op"` // hello | user | interrupt | permission
 	// ID and Allow of a permission answer; its Text is the reason.
 	ID    string `json:"id,omitempty"`
 	Allow bool   `json:"allow,omitempty"`
@@ -34,6 +35,7 @@ type outMsg struct {
 	Used     float64 `json:"used,omitempty"`
 	ResetsAt int64   `json:"resets_at,omitempty"`
 	Window   string  `json:"window,omitempty"`
+	Weekly   bool    `json:"weekly,omitempty"`
 }
 
 // Command is what a test tells the fake to do.
@@ -52,6 +54,7 @@ type Command struct {
 	Used     float64 `json:"used,omitempty"`
 	ResetsAt int64   `json:"resets_at,omitempty"`
 	Window   string  `json:"window,omitempty"`
+	Weekly   bool    `json:"weekly,omitempty"`
 	// Argv for run: a command the fake runs, as an agent's tool call would
 	// (e.g. `slop-bot ask ...`), with the fake's own environment.
 	Argv []string `json:"argv,omitempty"`

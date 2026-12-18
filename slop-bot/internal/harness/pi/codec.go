@@ -157,6 +157,10 @@ func (c *codec) checkState(r *record) error {
 // when the compaction ends, at the run's settle, or with the next Send, so
 // a message Send accepted isn't silently dropped while pi runs.
 func (c *codec) Send(_ context.Context, w *rpcdriver.Wire, msg *harness.Message, _ bool) error {
+	// The harness treats a prompt arriving after the turn as new work.
+	if msg.MidTurnOnly {
+		return nil
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	id := c.nextID()

@@ -37,8 +37,9 @@ func (s *Store) Create(_ context.Context, by ident.Principal, nt *tickets.NewTic
 		AssigneeID: nt.Assignee, Agent: nt.Agent, CreatedBy: by,
 		AutoMerge: tickets.InheritedAutoMerge(by, nt, parent),
 		Urgent:    nt.Urgent, UrgentReason: tickets.UrgentReason(nt.Urgent, nt.UrgentReason),
-		Repos:     slices.Clone(tickets.InheritedRepos(by, nt, parent)),
-		CreatedAt: now, UpdatedAt: now,
+		Background: nt.Background,
+		Repos:      slices.Clone(tickets.InheritedRepos(by, nt, parent)),
+		CreatedAt:  now, UpdatedAt: now,
 	}
 	if !by.IsUser() {
 		t.Parent = by.Ticket
@@ -119,6 +120,7 @@ func (s *Store) writeEditable(r *record, next *tickets.Ticket) {
 	t := &r.ticket
 	t.Title, t.Body, t.Status, t.Agent = next.Title, next.Body, next.Status, next.Agent
 	t.AutoMerge, t.Urgent, t.UrgentReason, t.Repos = next.AutoMerge, next.Urgent, next.UrgentReason, next.Repos
+	t.Background = next.Background
 	r.version++
 	t.UpdatedAt = s.now()
 }

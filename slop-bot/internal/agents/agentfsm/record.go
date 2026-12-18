@@ -124,6 +124,7 @@ type Status struct {
 	// stopped to free a process (the guards of the same names).
 	Active, Parkable bool
 	HoldsSlot        bool
+	Yielding         bool
 	LimitWait        bool
 	// BlockedTold is what the agent was last told about its ticket's
 	// blockers.
@@ -149,7 +150,7 @@ type Status struct {
 func StatusOf(v fsm.View[State], c *Ctx) Status {
 	st := Status{
 		Since: c.Since, LimitWait: v.Is(LimitWait), Active: active(c, v), Parkable: parkable(c, v), HoldsSlot: c.HoldsSlot, BlockedTold: c.BlockedTold,
-		Turning: v.Is(Turning), ConvUp: convUp(c), Resuming: c.Resuming,
+		Turning: v.Is(Turning), Yielding: c.Yielding, ConvUp: convUp(c), Resuming: c.Resuming,
 		Attaching: v.Is(Attaching), Finishing: v.Is(Finishing), Parking: v.Is(Parking), Parked: v.Is(Parked),
 		Draining: v.Is(Draining), Ending: v.Is(Ending),
 		Attached: v.Is(Attached), Held: heldBy(c, v), Ended: v.Is(Ended), Over: v.Is(Over), Holder: c.Holder,

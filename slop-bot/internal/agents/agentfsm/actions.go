@@ -215,6 +215,7 @@ var (
 	// end, as does one an exit overtook (it is requeued).
 	turnBegan = do("turn began", func(c *agentCtx, _ Event, _ out) {
 		c.PersonIn, c.HoldsSlot, c.Waiting = false, false, false
+		c.Yielding = false
 	})
 	leaveSettle = do("drop the settle", func(c *agentCtx, _ Event, _ out) { c.Gens.Disarm(GenSettle) })
 	noteWaiting = do("note a message", func(c *agentCtx, _ Event, _ out) { c.Waiting = true })
@@ -231,6 +232,10 @@ var (
 		c.Gens.Disarm(GenConv)
 		c.Waiting, c.HoldsSlot = false, false
 		o.Emit(Requeue{})
+	})
+	requestYield = do("request a safe stop", func(c *agentCtx, _ Event, o out) {
+		c.Yielding = true
+		o.Emit(Steer{Gen: genOrNone(c, GenConv), Yield: true})
 	})
 	interrupt    = emit("interrupt", Interrupt{})
 	steer        = do("steer", func(c *agentCtx, _ Event, o out) { emitSteer(c, o) })
@@ -301,6 +306,11 @@ var (
 	})
 	nudge = do("nudge", func(c *agentCtx, _ Event, o out) {
 		consumeDecl(c)
+		if c.Yielding {
+			o.Emit(Notify{Notice: NoticeContinue})
+			emitDeliver(c, o)
+			return
+		}
 		c.Nudges++
 		o.Emit(Nudge{Gen: genOrNone(c, GenConv), Count: c.Nudges})
 	})

@@ -26,6 +26,7 @@ type ticketRow struct {
 	AutoMerge      bool    `bun:"auto_merge"`
 	Urgent         bool    `bun:"urgent"`
 	UrgentReason   string  `bun:"urgent_reason"`
+	Background     bool    `bun:"background"`
 	CreatedByAgent *string `bun:"created_by_agent"`
 	ParentID       *int64  `bun:"parent_id"`
 	Repos          string  `bun:"repos"`
@@ -134,6 +135,7 @@ func (r *ticketRow) toTicket(s *System) (*tickets.Ticket, error) {
 		AutoMerge:    r.AutoMerge,
 		Urgent:       r.Urgent,
 		UrgentReason: r.UrgentReason,
+		Background:   r.Background,
 		CreatedBy:    s.principalOf(r.CreatedByAgent, r.ParentID),
 		Repos:        repos,
 		Version:      strconv.FormatInt(r.Version, 10),
@@ -160,7 +162,7 @@ func (r *ticketRow) fromTicket(t *tickets.Ticket) error {
 	r.Title, r.Body, r.Status = t.Title, t.Body, string(t.Status)
 	r.Assignee = string(t.AssigneeID)
 	r.Harness, r.Model, r.Effort = t.Agent.Harness, t.Agent.Model, t.Agent.Effort
-	r.AutoMerge, r.Urgent, r.UrgentReason = t.AutoMerge, t.Urgent, t.UrgentReason
+	r.AutoMerge, r.Urgent, r.UrgentReason, r.Background = t.AutoMerge, t.Urgent, t.UrgentReason, t.Background
 	r.Repos = string(raw)
 	return nil
 }

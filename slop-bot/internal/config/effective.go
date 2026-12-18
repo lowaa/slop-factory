@@ -65,6 +65,7 @@ func (c *Config) Effective() []Setting {
 	if c.derivedMaxLive() != DefaultLivePerActive*c.Concurrency.MaxActive {
 		live = "max_active + urgent.max_active"
 	}
+	e.add("concurrency.background.max_weekly_usage", strconv.FormatFloat(c.Concurrency.Background.MaxWeeklyUsage, 'g', -1, 64), "")
 	e.derived("concurrency.max_live", strconv.Itoa(c.Concurrency.MaxLive), live)
 	e.add("autonomy.enabled", strconv.FormatBool(c.Autonomy.Enabled), "")
 	e.add("autonomy.tickets_per_agent", strconv.Itoa(c.Autonomy.TicketsPerAgent), "")

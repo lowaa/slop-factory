@@ -79,11 +79,17 @@ repos: []
 #    project: owner/my-project
 {{- end}}
 
+# Optional under any repo above. Omit triggers to leave them off.
+#    triggers:
+#      - name: audit
+#        when: {merged_prs: 15, changed_lines: 5000, min_gap: 168h}
+#        ticket: {template: audit, background: true}
+
 # The defaults, to change: agents in a turn at once (and in the urgent pool;
 # 0 turns it off), the budget of agent-filed tickets per slot, how often an
 # agent that stops without a reason is nudged, when a quiet turn is stalled
 # and an unanswered ask reminded of (0s turns either off), the daemon's log.
-# concurrency: {max_active: {{.D.MaxActive}}, urgent: {max_active: {{.D.UrgentMaxActive}}}}
+# concurrency: {max_active: {{.D.MaxActive}}, urgent: {max_active: {{.D.UrgentMaxActive}}}, background: {max_weekly_usage: {{.D.MaxWeeklyUsage}}}}
 # autonomy: {enabled: false, tickets_per_agent: {{.D.TicketsPerAgent}}}
 # agents: {nudges: {{.D.Nudges}}, stall_after: {{.D.StallAfter}}, ask_reminder_after: {{.D.AskReminderAfter}}}
 # log_level: {{.D.LogLevel}}
@@ -96,7 +102,8 @@ doctor:
 // templateDefaults are config's own defaults, so the commented settings
 // the template shows are the ones that apply.
 var templateDefaults = map[string]any{
-	"WorkspaceDir": config.DefaultWorkspaceDir, "MaxActive": config.DefaultMaxActive,
+	"MaxWeeklyUsage": config.DefaultMaxWeeklyUsage,
+	"WorkspaceDir":   config.DefaultWorkspaceDir, "MaxActive": config.DefaultMaxActive,
 	"UrgentMaxActive": config.DefaultUrgentMaxActive, "TicketsPerAgent": config.DefaultTicketsPerAgent,
 	"Nudges": config.DefaultNudges, "StallAfter": config.ShortDuration(config.DefaultStallAfter),
 	"AskReminderAfter": config.ShortDuration(config.DefaultAskReminderAfter), "LogLevel": config.DefaultLogLevel,

@@ -115,7 +115,7 @@ stateDiagram-v2
     Dead --> Dead : give-up dropped: GiveUp (internal) [else] / drop the recovery
     Attached --> Starting : an interrupted hand-back: Restored [attached, its lease gone]
     Live --> Attached : attached at restart: Restored [a lease held, nothing under way] / take the lease on
-    Live --> Idle : a message waits for a slot: DeliveryWaiting [current, not held or stopping]
+    Live --> Idle : a message waits for a slot: DeliveryWaiting [current, not held or stopping] / slot given back
     Live --> Idle : a person is in its session: DeliveryHeld [current, not held] / retry later
     Live --> Stalled : its harness didn't take a message: DeliveryUnsubmitted [current, not held] / tell the user it didn't take a message
     Starting --> Idle : nothing to send at its start: DeliveryFailed [nothing to send at its start] / slot given back, deliver
@@ -187,6 +187,7 @@ stateDiagram-v2
     NoTurn --> NoTurn : conversation gone: HarnessExited (internal) [current conversation] / conversation gone
     NoTurn --> NoTurn : slot served: SlotServed (internal) [deliverable] / deliver
     Turning --> NoTurn : turn gone with the session: HandBack [session gone]
+    Turning --> Turning : yield: YieldRequested (internal) [steerable background turn] / request a safe stop
     Turning --> Turning : interrupt: Tell (internal) [interrupt] / interrupt
     Turning --> Turning : steer: Tell (internal) [steer] / steer
     NoTurn --> NoTurn : deliver: Tell (internal) [deliverable] / deliver
