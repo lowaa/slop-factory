@@ -321,7 +321,7 @@ func (d *Daemon) routes() {
 		Live: liveAgents{d.state.Agents}, Autonomy: auto, Teller: d.agents,
 	})
 	views := &views{svc: svc, reviews: d.state.Reviews}
-	debts := debt.New(&debt.Options{Store: d.state.Debts, Tickets: ticketStatus{svc}, Config: o.Config})
+	debts := debt.New(&debt.Options{Store: d.state.Debts, Tickets: ticketStatus{d.tickets}, Config: o.Config})
 	(&ticketRoutes{svc: svc, views: views, reviews: d.reviews, debt: debts}).register(d.server)
 	(&debtRoutes{log: debts}).register(d.server)
 	(&agentRoutes{

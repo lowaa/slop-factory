@@ -50,6 +50,19 @@ func (f *fixture) toDone(id ident.TicketID) {
 
 func unassigned(nt *tickets.NewTicket) { nt.Assignee = "" }
 
+func TestUnassignedGitHubTicketKeepsItsDebtUntilDone(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "ticketing: {system: github}")
+	tk := f.file("pay it down", unassigned)
+	ids := f.debtPaidBy(tk.ID, "the config loader is untested")
+	require.NoError(t, f.mgr.Sync(f.ctx(), tk.ID))
+	assert.Equal(t, tk.ID, f.debtItem(ids[0]).Paydown)
+
+	f.toDone(tk.ID)
+	require.NoError(t, f.mgr.Sync(f.ctx(), tk.ID))
+	assert.Equal(t, tk.ID, f.debtItem(ids[0]).ClosedBy)
+}
+
 func TestADoneTicketClosesTheDebtItPaysDown(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "")

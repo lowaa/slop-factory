@@ -99,11 +99,11 @@ func apiDebts(ds []state.Debt) []api.Debt {
 	return out
 }
 
-// ticketStatus is debt.Tickets over the ticket service.
-type ticketStatus struct{ svc ticketService }
+// Checking a fix needs no separate round trip for the ticket's blocker graph.
+type ticketStatus struct{ system tickets.TicketingSystem }
 
 func (t ticketStatus) Status(ctx context.Context, id ident.TicketID) (tickets.Status, error) {
-	tk, _, err := t.svc.Get(ctx, id)
+	tk, err := t.system.Get(ctx, id)
 	if err != nil {
 		return "", err
 	}
