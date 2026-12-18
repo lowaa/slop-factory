@@ -529,6 +529,56 @@ user is told once per hold, and an event is logged per held ticket.
 A held ticket that left its harness, model and effort blank, and was never
 started, goes to another configured harness that isn't held. Any other
 ticket waits: it named its harness, or its conversation lives in one.
+`slop-bot ticket move` takes a started one to another harness by hand, and
+`agents.auto_move` does it for you after a hold has lasted long enough: see
+[moving a ticket](#moving-a-ticket-to-another-harness).
+
+## Moving a ticket to another harness
+
+`slop-bot ticket move <n> --harness <name> [--model] [--effort]` moves a
+started ticket off its harness mid-work: for a harness at its plan limit,
+or one misbehaving. Only the user can.
+
+1. **The agent stops at a clean point.** Between turns it stops at once.
+   Mid-turn, a harness that takes messages during a turn is first told to
+   commit its work in progress to its branch (a WIP commit, not pushed) and
+   end its turn; either way the turn gets `agents.move_grace` (default 5m)
+   to end before it is cut off. Its open questions close, as at any end.
+2. **Its worktrees and branch are kept**, uncommitted changes and all.
+3. **The ticket's spec becomes the new harness** (a blank model or effort
+   is that harness's default), and the scheduler starts the next agent on
+   it as it starts any, in the same worktrees, whatever the ticket's
+   status: in progress or in discussion too. Its kick-off carries a
+   **handover**: the ticket's comments, a discussion still waiting, the old
+   agent's last progress note, each worktree's branch, commits ahead of the
+   default branch and uncommitted changes, the ticket's reviews, and the old
+   agent's last steps from its transcript (what it said and the tools it
+   ran, each cut short: an excerpt, not a summary, since the harness that
+   would write one may be the one at its limit). The old agent's
+   unanswered questions are asked again from the new one, so the answers
+   reach it, and messages queued for the old one go to it.
+
+The new agent runs under the same briefing, merge guard and permissions as
+any agent on its harness. The move is recorded on the old agent
+(`state.db`), so a daemon that stops between the two still starts the next
+agent with its handover. `ticket show` lists every agent a ticket has had,
+with its harness and whether a move ended it; `status` shows the live
+one's harness.
+
+A move is refused for a harness that isn't configured or built, one at its
+plan limit, the harness, model and effort the agent already runs, an agent
+a person has attached (move it once it's handed back), one finishing, and a
+ticket with no live agent (`ticket set --harness` picks where its next
+agent starts).
+
+**Automatic moves** (`agents.auto_move`, off by default): when a harness
+has been held by its plan limit for `after`, each of its agents that isn't
+mid-turn moves to the first harness in `to` that is configured, built and
+not held, with that harness's default model and effort. An agent mid-turn
+is moved once its turn ends; a person's attach or a finish keeps an agent
+where it is. The user is told of each. How long a hold has lasted is kept
+in the daemon's memory, so a restart starts the count again: a move is
+never made sooner than configured, but may come later.
 
 ## agy
 

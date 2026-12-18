@@ -8,7 +8,7 @@ import "time"
 // Version is the API the CLI and the daemon speak: each refuses the other
 // unless they agree on it. Within a version, changes are additive only;
 // docs/development.md says what that allows and when to bump it.
-const Version = 1
+const Version = 2
 
 // Health answers GET /v1/health. It is the route every version answers, so
 // a CLI can always learn what the daemon runs: its fields are only ever

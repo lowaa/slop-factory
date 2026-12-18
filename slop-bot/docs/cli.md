@@ -181,20 +181,21 @@ from the shell that installed it.
 
 ### Tickets
 
-`slop-bot ticket` is an **agent** command group, but `assign` and `refresh-reviews` are the user's.
+`slop-bot ticket` is an **agent** command group, but `assign`, `refresh-reviews` and `move` are the user's.
 Ticket ids are as `ticket list` prints them.
 
 | Command | Agent | Meaning |
 | --- | --- | --- |
 | `ticket create --title <t>` | agent | File a ticket. |
 | `ticket list` | agent | List tickets. |
-| `ticket show <id>` | agent | Show a ticket, its blockers, its reviews (one per repo: URL and state) and its comments. `-o json` carries the reviews as `reviews: [{repo, url, number, state, branch, checked_at}]`, as `ticket list -o json` does. See [reviews](concepts.md#reviews). |
+| `ticket show <id>` | agent | Show a ticket, its blockers, its reviews (one per repo: URL and state), the harnesses its agents ran on, and its comments. `-o json` carries the reviews as `reviews: [{repo, url, number, state, branch, checked_at}]`, as `ticket list -o json` does, and the agents as `harnesses: [{agent, spec, state, started, ended, moved_to}]`, oldest first. See [reviews](concepts.md#reviews). |
 | `ticket set <id>` | agent | Change a ticket's fields. |
 | `ticket comment <id> <text>` | agent | Comment: for product decisions, blockers and scope changes. |
 | `ticket block <id> --on <blocker>` | agent | Make a ticket wait on another. |
 | `ticket unblock <id> --on <blocker>` | agent | Lift a blocker. An agent may lift only blockers it added. |
 | `ticket cancel <id>` | agent | Cancel a ticket (agents: their own, unless it is in discussion, or one they filed). |
 | `ticket refresh-reviews <id>` | user | Look the ticket's reviews up on its repos' forges now, rather than at its agent's next `status set`, `ready-to-merge` or `done`, and print them. |
+| `ticket move <id> --harness <name> [--model <m>] [--effort <level>]` | user | Move a started ticket to another harness: its agent stops, its worktrees and branch are kept, and a new agent starts on that harness with a handover. A blank model or effort is the new harness's default. Refused for a harness that isn't configured or built, one at its plan limit, the spec the agent already runs, an agent a person has attached, and a ticket with no live agent. See [moving a ticket](concepts.md#moving-a-ticket-to-another-harness). |
 | `ticket assign <id> [<user>\|me]` | user | Assign a ticket, by default to slop-bot's user, so an agent picks it up; with an empty user, unassign it. |
 
 `ticket create` flags:
@@ -219,7 +220,8 @@ Ticket ids are as `ticket list` prints them.
 and `--auto-merge`, plus `--title <text>`, `--status <s>`, and
 `--repo <name>` (repeat; it replaces the list, primary first). A ticket's
 agent spec can't be changed while its agent is live: a live agent resumes
-from the spec it started with. Once the agent has ended, it can.
+from the spec it started with. Once the agent has ended, it can; `ticket
+move` changes it for a live agent, by stopping it and starting the next.
 
 `ticket list` flags: `--status <s>` (repeat), `--assignee <user>` (`""` for
 unassigned), `--mine` (assigned to slop-bot's user). Each prints the
@@ -308,7 +310,7 @@ These are the commands the briefing gives agents. Users may run most too.
 | `status` | Show every agent. |
 | `tell <agent\|ticket\|user> <text>` | Message an agent (by id, or by its ticket's id) or the user. |
 | `inbox` | Read your messages. |
-| `ticket ...` | The ticket commands above, except `assign` and `refresh-reviews`. |
+| `ticket ...` | The ticket commands above, except `assign`, `refresh-reviews` and `move`. |
 
 `tell` flags:
 

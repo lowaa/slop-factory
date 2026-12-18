@@ -142,6 +142,9 @@ harnesses:
 agents:
   nudges: 3
   stall_after: 15m
+  auto_move:            # move started tickets off a harness held this long
+    after: 30m
+    to: [codex, claude-code]
 
 retention:
   transcripts: 720h
