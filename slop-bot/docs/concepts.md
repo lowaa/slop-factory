@@ -71,6 +71,26 @@ without a recorded review cannot be attributed and counts as ordinary work.
 If a sweep fails, check the daemon log. A rewritten default branch that
 lost the baseline needs a new trigger name to start from the new tip.
 
+## Health audits
+
+An `audit` trigger asks a background agent to leave the code unchanged
+and post a short report on the audit ticket. It runs go-quality's
+`./health.sh`, reads the results, and checks the changes against the design,
+repo conventions and open debt. If the script is missing or a collector
+fails, the agent should explain the gaps and use the remaining evidence.
+
+The agent checks open tickets and the debt log before ranking findings.
+Each paydown has one aim, affected files, measurements where available,
+the cost of leaving it and outer tests to protect behaviour. The agent
+links existing debt items or records new ones first. A paydown must never
+lower coverage or mutation baselines.
+
+The daemon enforces the [configured cap](configuration.md#keys) at filing.
+It counts all tickets filed by the audit's agents, even after a restart
+or cancellation of a paydown. Failed filings consume no places. The
+ordinary outstanding ticket budget also applies. Audit paydowns wait for you
+to assign them even with autonomy on. They run in the background once assigned.
+
 ## The agent lifecycle and states
 
 A new agent gets its own worktrees, a rendered briefing and a token, and

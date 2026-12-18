@@ -80,6 +80,7 @@ repos: []
 {{- end}}
 
 # Optional under any repo above. Omit triggers to leave them off.
+#    audit: {max_paydown_tickets: 5} # 0 for a report only
 #    triggers:
 #      - name: audit
 #        when: {merged_prs: 15, changed_lines: 5000, min_gap: 168h}

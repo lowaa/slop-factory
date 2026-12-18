@@ -10,8 +10,8 @@
 ./internal/agentspec 100.0
 ./internal/api 100.0
 ./internal/briefing 80.0
-./internal/cli 89.9
-./internal/config 99.0
+./internal/cli 90.0
+./internal/config 99.1
 ./internal/control 89.7
 ./internal/daemon 91.4
 ./internal/debt 100.0
@@ -62,7 +62,7 @@
 ./internal/shellwords 100.0
 ./internal/sqlitex 95.9
 ./internal/sqlitex/sqlitextest 100.0
-./internal/state 95.5
+./internal/state 95.6
 ./internal/statusview 97.5
 ./internal/testexec 100.0
 ./internal/textfmt 100.0
@@ -73,7 +73,7 @@
 ./internal/ticketsvc 96.9
 ./internal/transcript 92.8
 ./internal/transcript/store 85.3
-./internal/triggers 90.4
+./internal/triggers 91.4
 ./internal/upgrade 88.6
 ./internal/upgrade/upgradetest 100.0
 ./internal/version 100.0

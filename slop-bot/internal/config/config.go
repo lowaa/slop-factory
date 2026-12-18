@@ -88,6 +88,7 @@ type Repo struct {
 	// Project is the repo's path on its forge (owner/name), for an origin
 	// remote that doesn't say it; blank takes the remote's.
 	Project  string    `yaml:"project"`
+	Audit    Audit     `yaml:"audit"`
 	Triggers []Trigger `yaml:"triggers"`
 }
 
@@ -651,19 +652,26 @@ func retained(d Duration) string {
 // it off they share the normal one.
 func (c *Config) UrgentPool() bool { return c.Concurrency.Urgent.MaxActive > 0 }
 
+func (c *Config) checkTriggerFiles() error {
+	for _, r := range c.Repos {
+		for _, t := range r.Triggers {
+			if t.Ticket.BodyFile != "" {
+				if _, err := t.Ticket.Body(&AuditData{Repo: r.Name, MaxPaydownTickets: r.Audit.Limit()}); err != nil {
+					return fmt.Errorf("config: %s trigger %s body_file: %w", r.Name, t.Name, err)
+				}
+			}
+		}
+	}
+	return nil
+}
+
 // CheckFiles checks that the files the config names are there. The daemon
 // runs it at start, so a missing briefing is found then, not at the first
 // agent's spawn. Parse doesn't: install writes the config before the
 // briefing.
 func (c *Config) CheckFiles() error {
-	for _, r := range c.Repos {
-		for _, t := range r.Triggers {
-			if t.Ticket.BodyFile != "" {
-				if err := readableFile(t.Ticket.BodyFile); err != nil {
-					return fmt.Errorf("config: %s trigger %s body_file: %w", r.Name, t.Name, err)
-				}
-			}
-		}
+	if err := c.checkTriggerFiles(); err != nil {
+		return err
 	}
 	if c.BriefingPath == "" {
 		return nil

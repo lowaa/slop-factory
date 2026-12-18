@@ -43,6 +43,14 @@ func (c *Cursors) Get(ctx context.Context, system string) (position string, ok b
 	return row.Position, ok, nil
 }
 
+// Positions returns saved cursors in a namespace, including disabled triggers.
+func (c *Cursors) Positions(ctx context.Context, prefix string) ([]string, error) {
+	var positions []string
+	err := c.db.Reader().NewSelect().Model((*cursorRow)(nil)).Column("position").
+		Where("substr(system, 1, length(?)) = ?", prefix, prefix).Scan(ctx, &positions)
+	return positions, err
+}
+
 // Set records system's position.
 func (c *Cursors) Set(ctx context.Context, system, position string) error {
 	row := &cursorRow{System: system, Position: position, UpdatedAt: ms.Encode(c.clock.Now())}

@@ -107,6 +107,9 @@ func (c *Config) Reload(next *Config) (*Reload, error) {
 	if err := out.validate(); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidReload, err)
 	}
+	if err := out.checkTriggerFiles(); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrInvalidReload, err)
+	}
 	r := &Reload{Running: &out}
 	if base.DefaultHarness != next.DefaultHarness {
 		r.Applied = append(r.Applied, Change{Key: KeyDefaultHarness, What: Changed, Old: base.DefaultHarness, New: next.DefaultHarness})
