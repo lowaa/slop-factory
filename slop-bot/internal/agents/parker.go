@@ -28,6 +28,8 @@ type parkCandidate struct {
 	since time.Time
 	// queuedAt is its place in the slot queue, or -1.
 	queuedAt int
+	// background is a background ticket's agent, parked before any other.
+	background bool
 }
 
 // room reports whether live processes leave a place for one more.
@@ -62,6 +64,12 @@ func (pk *parker) victim(headAt int, cands []parkCandidate) *agent {
 		return nil
 	}
 	return slices.MinFunc(pick, func(a, b parkCandidate) int {
+		if a.background != b.background {
+			if a.background {
+				return -1
+			}
+			return 1
+		}
 		if c := a.since.Compare(b.since); c != 0 {
 			return c
 		}

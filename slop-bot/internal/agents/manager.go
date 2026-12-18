@@ -172,6 +172,8 @@ type Manager struct {
 	parkChosen func(id ident.AgentID)
 
 	limits *limits
+	// background is which tickets run on spare capacity only (background.go).
+	background *backgroundTickets
 	// wake fires when the earliest held harness's window resets, at
 	// wakeTime; only the scheduler goroutine touches them.
 	wake     <-chan time.Time
@@ -228,6 +230,7 @@ func newManager(opts *Options) *Manager {
 	m := &Manager{
 		opts:       opts,
 		limits:     newLimits(),
+		background: newBackgroundTickets(),
 		base:       base,
 		cancelBase: cancel,
 		kick:       make(chan struct{}, 1),

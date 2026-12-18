@@ -346,29 +346,72 @@ func (m *Manager) evaluate(ctx context.Context) {
 	if !m.couldStartNew() {
 		return
 	}
-	for _, t := range m.eligible(ctx) {
-		pool := state.PoolNormal
-		if t.Urgent && m.opts.Config.UrgentPool() {
-			pool = state.PoolUrgent
+	// Background tickets last, and only if every normal one that wanted a
+	// slot got one: a background start must not take the slot a normal
+	// ticket is waiting for.
+	ts := m.eligible(ctx)
+	slices.SortStableFunc(ts, func(a, b *tickets.Ticket) int { return cmpBool(a.Background, b.Background) })
+	normalWaits := false
+	for _, t := range ts {
+		if t.Background && normalWaits {
+			break
 		}
-		// New work never jumps an agent already queued for a slot, even
-		// when a slot has freed since the queue was served (goStart checks
-		// again, as it claims the place).
-		if !m.admits(pool) {
-			continue
+		if m.offerStart(ctx, t) && m.poolFor(t) == state.PoolNormal {
+			normalWaits = true
 		}
-		spec, err := m.specFor(ctx, t)
-		var hold *errHeld
-		if errors.As(err, &hold) {
-			m.wakeAt(hold.until)
-			m.noteHeld(ctx, t, hold)
-			continue
-		}
-		m.unheld(t.ID)
-		// Off the scheduler goroutine: git and a harness's handshake can be
-		// slow, and must not hold up every other ticket's events.
-		m.goStart(t.ID, pool, true, func(ctx context.Context) { m.spawn(ctx, t, pool, spec) })
 	}
+}
+
+// offerStart starts t's agent if its pool has room and its harness isn't
+// held, and reports whether t still waits for a slot: one held by its
+// harness's plan limit doesn't, since a slot wouldn't start it.
+func (m *Manager) offerStart(ctx context.Context, t *tickets.Ticket) (waits bool) {
+	pool := m.poolFor(t)
+	// Noted before admits, which reads it: a background ticket queues
+	// behind everyone.
+	m.background.note(t)
+	// New work never jumps an agent already queued for a slot, even
+	// when a slot has freed since the queue was served (goStart checks
+	// again, as it claims the place).
+	if !m.slots.admits(pool, t.ID) {
+		return true
+	}
+	spec, err := m.specFor(ctx, t)
+	var hold *errHeld
+	if errors.As(err, &hold) {
+		m.wakeAt(hold.until)
+		m.noteHeld(ctx, t, hold)
+		return false
+	}
+	if t.Background {
+		if until, capped := m.cappedUntil(spec.Harness); capped {
+			m.wakeAt(until)
+			return false
+		}
+	}
+	m.unheld(t.ID)
+	// Off the scheduler goroutine: git and a harness's handshake can be
+	// slow, and must not hold up every other ticket's events.
+	return !m.goStart(t.ID, pool, true, func(ctx context.Context) { m.spawn(ctx, t, pool, spec) })
+}
+
+// poolFor is the pool t's agent starts in.
+func (m *Manager) poolFor(t *tickets.Ticket) state.Pool {
+	if t.Urgent && m.opts.Config.UrgentPool() {
+		return state.PoolUrgent
+	}
+	return state.PoolNormal
+}
+
+// cmpBool orders false before true.
+func cmpBool(a, b bool) int {
+	switch {
+	case a == b:
+		return 0
+	case a:
+		return 1
+	}
+	return -1
 }
 
 // eligible is every ticket an agent should be started for, oldest first:
@@ -431,7 +474,8 @@ func (m *Manager) taken(ctx context.Context, ts ...*tickets.Ticket) (map[ident.T
 	return taken, err
 }
 
-func (m *Manager) admits(pool state.Pool) bool { return m.slots.admits(pool) }
+// admits reports whether new normal work may start in pool now.
+func (m *Manager) admits(pool state.Pool) bool { return m.slots.admits(pool, "") }
 
 // couldStartNew reports whether any pool would admit new work now.
 func (m *Manager) couldStartNew() bool {

@@ -351,4 +351,7 @@ type Limit struct {
 	UsedPercent float64
 	// ResetsAt is zero when the harness didn't say.
 	ResetsAt time.Time
+	// Weekly says the window is the plan's week, which background work is
+	// capped against (concurrency.background.max_weekly_usage).
+	Weekly bool
 }
