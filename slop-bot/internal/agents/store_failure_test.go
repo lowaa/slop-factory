@@ -222,7 +222,7 @@ func TestAnAgentThatCantBeRecordedIsNotStarted(t *testing.T) {
 	tk := f.noAgentTicket()
 	f.failOn("BEFORE INSERT ON agents")
 
-	err := f.mgr.SpawnAgent(f.ctx(), tk, state.PoolNormal, tickets.AgentSpec{Harness: "claude-code"})
+	err := f.mgr.SpawnAgent(f.ctx(), tk, state.PoolNormal)
 
 	require.ErrorContains(t, err, "injected failure")
 	_, err = f.state.Agents.LiveForTicket(f.ctx(), tk.ID)

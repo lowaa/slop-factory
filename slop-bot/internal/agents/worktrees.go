@@ -187,11 +187,11 @@ func (m *Manager) withUnrecorded(ctx context.Context, ticket ident.TicketID, hel
 		have[h.wt.Repo] = true
 	}
 	for _, repo := range t.Repos {
-		r, ok := m.opts.Config.Repo(repo)
+		r, ok := m.cfg().Repo(repo)
 		if !ok || have[repo] {
 			continue
 		}
-		path := filepath.Join(m.opts.Config.WorkspaceDir, worktree.DirName(ticket, repo))
+		path := filepath.Join(m.cfg().WorkspaceDir, worktree.DirName(ticket, repo))
 		if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
 			continue
 		} else if err != nil {

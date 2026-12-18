@@ -45,6 +45,9 @@ type harness struct {
 	// test makes it otherwise.
 	stopTimeout time.Duration
 	wantExit    int
+	// fakes are the harness names newE2EFrom runs its fake as; nil is
+	// claude-code alone.
+	fakes []string
 }
 
 // fixed is a builder of one harness made beforehand.

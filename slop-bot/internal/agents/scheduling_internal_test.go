@@ -242,7 +242,7 @@ func TestALastingSessionIsLetGoOfOnceByWhicheverComesFirst(t *testing.T) {
 func TestTwoTakersOfTheLastSlotGetOneBetweenThem(t *testing.T) {
 	t.Parallel()
 	m := bareManager(t, 4)
-	m.opts.Config.Concurrency.MaxActive = 1
+	m.cfg().Concurrency.MaxActive = 1
 	m.opts.State = openState(t, clock.Real{})
 	m.queue = m.opts.State.Queue
 	m.opts.Logger = slog.New(slog.DiscardHandler)
@@ -280,7 +280,7 @@ func TestARequestAfterTheSlotSchedulerEndsIsRefused(t *testing.T) {
 func TestAMessageForAnAgentBeingParkedQueuesIt(t *testing.T) {
 	t.Parallel()
 	m := bareManager(t, 4)
-	m.opts.Config.Concurrency.MaxActive = 1
+	m.cfg().Concurrency.MaxActive = 1
 	m.opts.State = openState(t, clock.Real{})
 	m.queue = m.opts.State.Queue
 	m.opts.Logger = slog.New(slog.DiscardHandler)
@@ -301,7 +301,7 @@ func TestAMessageForAnAgentBeingParkedQueuesIt(t *testing.T) {
 func TestAnAgentThePoolIsParkingQueuesForItsMessage(t *testing.T) {
 	t.Parallel()
 	m := bareManager(t, 4)
-	m.opts.Config.Concurrency.MaxActive = 2 // a slot is free
+	m.cfg().Concurrency.MaxActive = 2 // a slot is free
 	m.opts.State = openState(t, clock.Real{})
 	m.queue = m.opts.State.Queue
 	m.opts.Logger = slog.New(slog.DiscardHandler)
@@ -402,7 +402,7 @@ func (h *heldQueue) PushFront(ctx context.Context, pl state.Pool, ticket ident.T
 func TestASlowQueueWriteHoldsUpNoOtherRequest(t *testing.T) {
 	t.Parallel()
 	m := bareManager(t, 4)
-	m.opts.Config.Concurrency.MaxActive = 1
+	m.cfg().Concurrency.MaxActive = 1
 	m.opts.State = openState(t, clock.Real{})
 	m.opts.Logger = slog.New(slog.DiscardHandler)
 	held := &heldQueue{slotQueueStore: m.opts.State.Queue, entered: make(chan struct{}), release: make(chan struct{})}

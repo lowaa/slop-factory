@@ -23,12 +23,12 @@ import (
 	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
-	"github.com/lowaa/slop-factory/slop-bot/internal/concurrency"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake/faketest"
+	"github.com/lowaa/slop-factory/slop-bot/internal/liveconfig"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths/pathstest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex"
@@ -676,7 +676,7 @@ type fixture struct {
 	cfg    *config.Config
 	// limits are the concurrency limits in force: cfg's, and the
 	// overrides a test sets.
-	limits  *concurrency.Limits
+	limits  *liveconfig.Live
 	paths   *paths.Paths
 	mgr     *agents.Manager
 	cursor  int64
@@ -735,7 +735,9 @@ func newFixtureWith(t *testing.T, cfgYAML string, names []string, creds agents.C
 	f := &fixture{t: t, self: self, creds: creds, ctl: ctl, state: st, stateDB: stateDB, logs: &logBuffer{}, tickets: ts, racing: &racingTickets{TicketingSystem: ts, done: t.Context().Done()}, clock: clk, cfg: cfg, paths: p,
 		wts: &recordingWorktrees{dir: filepath.Join(dir, "ws")}, hooks: &harnessHooks{}, archive: archive, transcripts: filepath.Join(dir, "fake-transcripts")}
 	require.NoError(t, os.MkdirAll(f.transcripts, 0o700))
-	f.limits, err = concurrency.Load(ctx, &concurrency.Options{Config: cfg, Store: st.Concurrency, Logger: quiet})
+	f.limits, err = liveconfig.Load(ctx, &liveconfig.Options{
+		Config: cfg, Concurrency: st.Concurrency, Defaults: st.Settings, Events: st.Events, Logger: quiet,
+	})
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		if t.Failed() {
@@ -786,7 +788,7 @@ func (f *fixture) fakeHarness() *fake.Harness {
 
 func (f *fixture) newManager(h agents.Harnesses) *agents.Manager {
 	m, err := agents.New(&agents.Options{
-		Config: f.cfg, Concurrency: f.limits, Paths: f.paths, State: f.state, Tickets: f.racing, CursorKey: cursorKey, Machine: machine, Harnesses: h,
+		Config: f.limits, Concurrency: f.limits, Paths: f.paths, State: f.state, Tickets: f.racing, CursorKey: cursorKey, Machine: machine, Harnesses: h,
 		Worktrees: f.wts, User: "ada", Logger: slog.New(slog.NewTextHandler(io.MultiWriter(testWriter{f.t}, f.logs), nil)), Clock: f.clock, CLI: "/usr/bin/slop-bot",
 		Transcripts: store.NewLibrary(h, f.archive), Credentials: f.creds,
 	})

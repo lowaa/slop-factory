@@ -54,6 +54,9 @@ type Config struct {
 	// the file's own.
 	overrides map[string]int
 	file      *Config
+	// defaultOverride says DefaultHarness is a runtime override's
+	// (WithDefaultHarness), not the file's.
+	defaultOverride bool
 }
 
 // Doctor is what `slop-bot doctor` checks beyond slop-bot's own needs.

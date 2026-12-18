@@ -20,6 +20,9 @@
 [09:30:05] ask 7: you were reminded of it
 [09:30:05] merge authorised
 [09:30:05] concurrency.max_active: 4 → 2 (override), by user
+[09:30:05] default harness: claude-code → codex (override), by user
+[09:30:05] config reloaded by user: harnesses.codex added, default_harness claude-code → codex; needs a restart: log_level
+[09:30:05] config reloaded by user: nothing applied
 [09:30:05] merge refused (unreviewed): no approving review on the head
 [09:30:05] attaching for ada (interrupting its turn)
 [09:30:05] attached by ada (after its turn)

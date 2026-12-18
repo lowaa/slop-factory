@@ -119,8 +119,8 @@ func (m *Manager) AdvanceTo(ctx context.Context, by ident.Principal, id ident.Ti
 }
 
 // SpawnAgent is spawnAgent.
-func (m *Manager) SpawnAgent(ctx context.Context, t *tickets.Ticket, pool state.Pool, spec tickets.AgentSpec) error {
-	return m.spawnAgent(ctx, t, pool, spec)
+func (m *Manager) SpawnAgent(ctx context.Context, t *tickets.Ticket, pool state.Pool) error {
+	return m.spawnAgent(ctx, t, pool)
 }
 
 // Sync is sync: it keeps the ticket's agent in step with it, now.
@@ -178,4 +178,14 @@ func (m *Manager) ParkStopsBeforeItIsRead() {
 		}
 		_, _ = a.await(m.base, func(st *agentStatus) bool { return st.Parked || !st.Parking })
 	}
+}
+
+// SpawningFenced reports whether a start holds the fence a reconfigure
+// waits on (Reconfigure).
+func (m *Manager) SpawningFenced() bool {
+	if m.spawning.TryLock() {
+		m.spawning.Unlock()
+		return false
+	}
+	return true
 }
