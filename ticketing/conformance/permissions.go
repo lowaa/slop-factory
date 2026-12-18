@@ -20,6 +20,52 @@ var permissionTests = []test{
 	{"Permissions/AgentsMoveOnlyTheirOwnTicketsStatus", testAgentStatusAuthority},
 	{"Permissions/AFilingWithAutoMergeIsTheFilersNoMore", testAutoMergeLocksTheFilingsScope},
 	{"Permissions/OnlyTheUserEndsADiscussion", testOnlyTheUserEndsADiscussion},
+	{"Permissions/BackgroundIsSetByAnyoneClearedByTheUser", testBackground},
+}
+
+// Background lowers a ticket's priority, so anyone who may edit a ticket
+// may set it; taking work out of the background claims capacity the user
+// kept for other work, so only the user may clear it. No ticket is both
+// urgent and background.
+func testBackground(t *testing.T, nb NewBackend) {
+	f := newFixture(t, nb)
+	a := f.agent("auditor-1")
+	normal := f.filedBy(a, "a follow-up")
+	filed := f.create(a, &tickets.NewTicket{Title: "paydown", Background: true})
+	assert.True(t, f.get(filed.ID).Background, "an agent files background work")
+	assert.False(t, normal.Background)
+
+	bg, err := f.list(&tickets.Query{Background: ptr(true)})
+	require.NoError(t, err)
+	assert.Equal(t, []ident.TicketID{filed.ID}, refIDs(bg))
+	fg, err := f.list(&tickets.Query{Background: ptr(false)})
+	require.NoError(t, err)
+	assert.NotContains(t, refIDs(fg), filed.ID)
+
+	marked, err := f.sys.Update(f.ctx, a, normal.ID, &tickets.TicketChange{Background: ptr(true)})
+	require.NoError(t, err, "an agent puts a ticket it may edit into the background")
+	assert.True(t, marked.Background)
+	_, err = f.sys.Update(f.ctx, a, normal.ID, &tickets.TicketChange{Background: ptr(false)})
+	require.ErrorIs(t, err, tickets.ErrBackgroundUserOnly, "but doesn't take it out")
+	_, err = f.sys.Update(f.ctx, a, normal.ID, &tickets.TicketChange{Background: ptr(true)})
+	require.NoError(t, err, "restating it is no change")
+	cleared, err := f.sys.Update(f.ctx, user, normal.ID, &tickets.TicketChange{Background: ptr(false)})
+	require.NoError(t, err)
+	assert.False(t, cleared.Background, "the user takes it out")
+
+	_, err = f.sys.Create(f.ctx, user, &tickets.NewTicket{Title: "both", Urgent: true, Background: true})
+	require.ErrorIs(t, err, tickets.ErrUrgentAndBackground)
+	_, err = f.sys.Update(f.ctx, user, filed.ID, &tickets.TicketChange{Urgent: &tickets.UrgentChange{Urgent: true}})
+	require.ErrorIs(t, err, tickets.ErrUrgentAndBackground, "marking background work urgent")
+	urgent := f.create(user, &tickets.NewTicket{Title: "burning", Urgent: true})
+	_, err = f.sys.Update(f.ctx, user, urgent.ID, &tickets.TicketChange{Background: ptr(true)})
+	require.ErrorIs(t, err, tickets.ErrUrgentAndBackground, "putting urgent work in the background")
+	swapped, err := f.sys.Update(f.ctx, user, urgent.ID, &tickets.TicketChange{
+		Urgent: &tickets.UrgentChange{}, Background: ptr(true),
+	})
+	require.NoError(t, err, "one change may swap them")
+	assert.True(t, swapped.Background)
+	assert.False(t, swapped.Urgent)
 }
 
 // An agent raises a discussion on its own ticket, but only a person ends

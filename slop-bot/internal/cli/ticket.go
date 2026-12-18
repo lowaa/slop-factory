@@ -93,6 +93,7 @@ func (a *app) ticketCreateCmd() *cobra.Command {
 	f.BoolVar(&in.AutoMerge, "auto-merge", false, "let the agent merge without a person (user only)")
 	f.BoolVar(&in.Urgent, "urgent", false, "put it in the urgent pool (agents: only for something breaking the pipeline)")
 	f.StringVar(&in.UrgentReason, "reason", "", "why it's urgent (required for agents)")
+	f.BoolVar(&in.Background, "background", false, "run it only on spare capacity, after other work")
 	f.StringSliceVar(&in.Repos, "repo", nil, "a repo it touches, from the repo lookup; repeat, primary first")
 	f.StringSliceVar(&in.BlockedOn, "blocked-on", nil, "a ticket it waits on; repeat")
 	f.BoolVar(&in.Assign, "assign", false, "assign it to slop-bot's user, so an agent picks it up")
@@ -152,7 +153,7 @@ func (a *app) ticketShowCmd() *cobra.Command {
 // setFlags are `ticket set`'s flags; only those given change the ticket.
 type setFlags struct {
 	title, body, bodyFile, status, reason string
-	autoMerge, urgent                     bool
+	autoMerge, urgent, background         bool
 	repos                                 []string
 	spec                                  specFlags
 }
@@ -191,6 +192,9 @@ func (s *setFlags) change(f *pflag.FlagSet) (*api.TicketChange, error) {
 	if f.Changed("urgent") {
 		ch.Urgent, ch.UrgentReason = &s.urgent, s.reason
 	}
+	if f.Changed("background") {
+		ch.Background = &s.background
+	}
 	if f.Changed("repo") {
 		ch.Repos = &s.repos
 	}
@@ -223,6 +227,7 @@ func (a *app) ticketSetCmd() *cobra.Command {
 	f.BoolVar(&s.autoMerge, "auto-merge", false, "let the agent merge without a person (user only)")
 	f.BoolVar(&s.urgent, "urgent", false, "set or clear urgent (--urgent=false)")
 	f.StringVar(&s.reason, "reason", "", "why it's urgent (required for agents)")
+	f.BoolVar(&s.background, "background", false, "set or clear background (--background=false, user only)")
 	f.StringSliceVar(&s.repos, "repo", nil, "replace the repos it touches; repeat, primary first")
 	s.spec.add(c)
 	return agentCmd(c)
@@ -347,6 +352,9 @@ func flags(t *api.Ticket) string {
 	if t.Urgent {
 		fs = append(fs, "urgent")
 	}
+	if t.Background {
+		fs = append(fs, "background")
+	}
 	if t.AutoMerge {
 		fs = append(fs, "auto-merge")
 	}
@@ -390,6 +398,9 @@ func writeTicket(w io.Writer, t *api.Ticket) error {
 	fmt.Fprintf(&b, "- auto-merge: %v\n- urgent: %v", t.AutoMerge, t.Urgent)
 	if t.UrgentReason != "" {
 		fmt.Fprintf(&b, " (%s)", t.UrgentReason)
+	}
+	if t.Background {
+		b.WriteString("\n- background: true")
 	}
 	fmt.Fprintf(&b, "\n- filed by: %s", who(t.CreatedBy))
 	if t.Parent != "" {

@@ -214,11 +214,12 @@ Ticket ids are as `ticket list` prints them.
 | `--effort <level>` | effort or thinking level; blank: the harness's own default |
 | `--urgent` | put it in the urgent pool (agents: only for something breaking the pipeline) |
 | `--reason <text>` | why it's urgent (required for agents) |
+| `--background` | run it only on spare capacity, after other work (see [background work](concepts.md#background-work)); never with `--urgent` |
 | `--auto-merge` | let the agent merge without a person (user only) |
 
 `ticket set` takes the same `--body`, `--body-file`, `--harness`, `--model`,
 `--effort`, `--urgent` (`--urgent=false` clears it), `--reason`,
-and `--auto-merge`, plus `--title <text>`, `--status <s>`, and
+`--background` (`--background=false` clears it, user only) and `--auto-merge`, plus `--title <text>`, `--status <s>`, and
 `--repo <name>` (repeat; it replaces the list, primary first). A ticket's
 agent spec can't be changed while its agent is live: a live agent resumes
 from the spec it started with. Once the agent has ended, it can.

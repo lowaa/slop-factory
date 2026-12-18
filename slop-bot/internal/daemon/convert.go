@@ -100,7 +100,7 @@ func apiTicket(t *tickets.Ticket) api.Ticket {
 	out := api.Ticket{
 		ID: string(t.ID), Title: t.Title, Body: t.Body, Status: string(t.Status),
 		Assignee: string(t.AssigneeID), Agent: apiSpec(t.Agent), AutoMerge: t.AutoMerge,
-		Urgent: t.Urgent, UrgentReason: t.UrgentReason, CreatedBy: apiPrincipal(t.CreatedBy),
+		Urgent: t.Urgent, UrgentReason: t.UrgentReason, Background: t.Background, CreatedBy: apiPrincipal(t.CreatedBy),
 		Parent: string(t.Parent), Repos: t.Repos, CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt,
 	}
 	for _, b := range t.BlockedBy {
@@ -125,6 +125,7 @@ func newTicketFrom(in *api.NewTicket) *tickets.NewTicket {
 		Title: in.Title, Body: in.Body, Status: tickets.Status(in.Status),
 		Agent:     tickets.AgentSpec{Harness: in.Agent.Harness, Model: in.Agent.Model, Effort: in.Agent.Effort},
 		AutoMerge: in.AutoMerge, Urgent: in.Urgent, UrgentReason: in.UrgentReason, Repos: in.Repos,
+		Background: in.Background,
 	}
 	for _, b := range in.BlockedOn {
 		nt.BlockedOn = append(nt.BlockedOn, ident.TicketID(b))
@@ -133,7 +134,7 @@ func newTicketFrom(in *api.NewTicket) *tickets.NewTicket {
 }
 
 func ticketChangeFrom(in *api.TicketChange) (*tickets.TicketChange, *ticketsvc.SpecChange) {
-	ch := &tickets.TicketChange{Title: in.Title, Body: in.Body, AutoMerge: in.AutoMerge, Repos: in.Repos}
+	ch := &tickets.TicketChange{Title: in.Title, Body: in.Body, AutoMerge: in.AutoMerge, Repos: in.Repos, Background: in.Background}
 	if in.Status != nil {
 		st := tickets.Status(*in.Status)
 		ch.Status = &st
