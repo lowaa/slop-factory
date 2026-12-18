@@ -20,6 +20,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/conformance"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness/rpchost/rpchosttest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/sessionhost"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/sessionhost/tmuxtest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/tuidriver"
@@ -64,6 +65,7 @@ const (
 // Main is a test package's TestMain body.
 func Main(m *testing.M) {
 	ExecIfFake()
+	rpchosttest.ExecIfWrapper()
 	os.Exit(m.Run())
 }
 
@@ -116,6 +118,15 @@ func controller(t *testing.T) *fake.Controller {
 
 // RPCSubject is fake/rpc under the conformance suite.
 func RPCSubject(t *testing.T) *conformance.Subject { return rpcSubject(t, false, false) }
+
+// HostedSubject is fake/rpc in a tmux session of its own (rpchost), as the
+// daemon runs the real harnesses: the contract holds through the wrapper,
+// its FIFOs and its files.
+func HostedSubject(t *testing.T) *conformance.Subject {
+	s := rpcSubject(t, false, false)
+	s.Harness.(*fake.Harness).Host, _ = rpchosttest.Host(t, &rpchosttest.Options{})
+	return s
+}
 
 // RPCNoSteerSubject is fake/rpc as a harness that can't steer: what the
 // suite checks of a driver without MidTurnSteer.

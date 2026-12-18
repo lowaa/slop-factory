@@ -42,7 +42,8 @@ func (a *app) upgradeCmd() *cobra.Command {
 			"<binary>.prev and a copy of each database as <db>.prev, for the rollback it prints. If the " +
 			"service runs that binary and is running, it is stopped for the copy and started on the new " +
 			"build, and upgrade-build waits for the daemon to answer as it. Refuses to restart while an " +
-			"agent is in a turn, unless --now.",
+			"agent the restart would interrupt is in a turn, unless --now: one whose session outlives " +
+			"the daemon runs on through it.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			r := &upgradeRun{a: a, cmd: cmd, f: f, out: &errWriter{w: cmd.OutOrStdout()}}
@@ -54,7 +55,7 @@ func (a *app) upgradeCmd() *cobra.Command {
 	cmd.Flags().StringVar(&f.binary, "binary", "",
 		"the slop-bot binary to replace (default: the one the installed service runs, else this one)")
 	cmd.Flags().BoolVar(&f.noRestart, "no-restart", false, "replace the binary but leave the service running the old one")
-	cmd.Flags().BoolVar(&f.now, "now", false, "restart even while agents are in a turn, interrupting them")
+	cmd.Flags().BoolVar(&f.now, "now", false, "restart even while agents whose harness can't outlive a restart are in a turn, interrupting them")
 	cmd.Flags().BoolVar(&f.dryRun, "dry-run", false, "check the tools and say what would be done, changing nothing")
 	return cmd
 }
@@ -165,7 +166,7 @@ func (r *upgradeRun) plan(ctx context.Context) error {
 			return nil
 		}
 		r.restart = true
-		r.why = "yes: live agents are stopped and resumed by their conversation id"
+		r.why = "yes: agents whose sessions outlive the daemon run on and are taken back; the others are stopped and resumed by their conversation id"
 		return r.checkIdle(ctx)
 	}
 	return nil
@@ -192,6 +193,14 @@ func (r *upgradeRun) planSnapshots() error {
 var busyStates = map[string]bool{
 	string(state.StateStarting): true, string(state.StateRefining): true,
 	string(state.StateWorking): true, string(state.StateAttached): true,
+}
+
+// outlives is an agent a restart doesn't interrupt: its session runs on
+// through it, mid-turn or asking permission, and the next daemon takes it
+// back. Not one starting (its session may not be there to take back yet),
+// nor one handed over to a person.
+func outlives(ag *api.AgentStatus) bool {
+	return ag.OutlivesRestart && ag.State != string(state.StateStarting) && ag.State != string(state.StateAttached)
 }
 
 // checkIdle refuses a restart while agents are busy, unless --now.
@@ -238,7 +247,7 @@ func (r *upgradeRun) busyAgents(ctx context.Context) ([]string, error) {
 	}
 	var busy []string
 	for _, ag := range st.Agents {
-		if (busyStates[ag.State] || asking[ag.ID]) && ag.ParkedAt == nil {
+		if (busyStates[ag.State] || asking[ag.ID]) && ag.ParkedAt == nil && !outlives(&ag) {
 			busy = append(busy, fmt.Sprintf("agent %s (ticket %s, %s)", ag.ID, ag.Ticket, ag.State))
 		}
 	}
@@ -326,7 +335,8 @@ func (r *upgradeRun) printRollback(rb *upgrade.Rollback) {
 // manager down), and swapping binaries under a service that is mid-start
 // would hide the cause. It says how instead.
 func (r *upgradeRun) restartService(ctx context.Context, version string, stage *upgrade.Stage) error {
-	r.out.printf("stopping the service: its agents stop, and are resumed by their conversation id...\n")
+	r.out.printf("stopping the service: agents whose sessions outlive it run on, for the new daemon to take back; " +
+		"the others stop, and are resumed by their conversation id...\n")
 	if err := r.m.Stop(ctx); err != nil {
 		return fmt.Errorf("stopping the service, so %s is unchanged: %w", stage.Target, err)
 	}

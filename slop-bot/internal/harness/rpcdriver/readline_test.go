@@ -23,8 +23,11 @@ func readAll(t *testing.T, in string, max int) (got []string, tooLong int) {
 func readAllPrefixes(t *testing.T, in string, max int) (got, prefixes []string) {
 	t.Helper()
 	r := bufio.NewReaderSize(strings.NewReader(in), 16)
+	consumed := 0
+	t.Cleanup(func() { assert.Equal(t, len(in), consumed, "every byte is counted, once") })
 	for {
-		line, err := readLine(r, max, 8)
+		line, n, err := readLine(r, max, 8)
+		consumed += n
 		if errors.Is(err, errLineTooLong) {
 			prefixes = append(prefixes, string(line))
 			continue

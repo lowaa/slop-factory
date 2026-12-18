@@ -47,12 +47,12 @@ func (h *Harness) Driver() string { return Driver }
 
 // Capabilities implements harness.AIHarness.
 func (h *Harness) Capabilities() harness.Capabilities {
-	return harness.Capabilities{MidTurnSteer: true}
+	return h.SteeringCapabilities()
 }
 
 // Features implements harness.AIHarness.
 func (h *Harness) Features() *harness.Features {
-	return &harness.Features{Transcripts: h.Transcripts}
+	return &harness.Features{Transcripts: h.Transcripts, Adopt: adapter.Adopter(&h.Base, Descriptor, Driver, h.bareCodec)}
 }
 
 // Start implements harness.AIHarness.
@@ -83,7 +83,7 @@ func (h *Harness) Start(ctx context.Context, ws *harness.Workspace, resume *harn
 	spec := &harness.LaunchSpec{Path: bin, Args: args, Env: env, Dir: ws.Dir}
 	return rpcdriver.Start(ctx, &rpcdriver.Options{
 		Harness: Name, Driver: Driver, Codec: h.codec(id, ws), Spec: spec,
-		Logger: h.Logger, Clock: h.Clock, Tested: Descriptor.Tested,
+		Logger: h.Logger, Clock: h.Clock, Tested: Descriptor.Tested, Launch: h.Launcher(ws.Agent),
 		Attach: func(id string) *harness.LaunchSpec {
 			return &harness.LaunchSpec{Path: bin, Args: append([]string{"--resume", id}, common...), Env: env, Dir: ws.Dir}
 		},
@@ -91,10 +91,15 @@ func (h *Harness) Start(ctx context.Context, ws *harness.Workspace, resume *harn
 }
 
 func (h *Harness) codec(id string, ws *harness.Workspace) *codec {
-	return &codec{id: id, permissions: permissions{
-		gate: h.Gate, by: ident.AgentPrincipal(ws.Agent, ws.Ticket), call: Descriptor.Call,
-		cwd: ws.Dir, logger: h.Logger,
-	}}
+	c := h.bareCodec()
+	c.id, c.by, c.cwd = id, ident.AgentPrincipal(ws.Agent, ws.Ticket), ws.Dir
+	return c
+}
+
+// bareCodec is a codec with the harness's parts of its configuration: a
+// start or a handoff gives it the rest.
+func (h *Harness) bareCodec() *codec {
+	return &codec{permissions: permissions{gate: h.Gate, call: Descriptor.Call, logger: h.Logger}}
 }
 
 // common are the flags the programmatic session and its TUI hand-over share,

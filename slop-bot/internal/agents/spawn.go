@@ -504,14 +504,21 @@ func (m *Manager) resumeAll(ctx context.Context) error {
 		return err
 	}
 	for _, a := range live {
-		m.dropLostPermissions(ctx, a)
 		if a.Mode == state.ModeAttached {
+			m.dropLostPermissions(ctx, a)
 			m.adoptAttached(ctx, a)
 			continue
 		}
 		t, err := m.opts.Tickets.Get(ctx, a.Ticket)
+		ending := err == nil && t.Status.Terminal()
+		resumes := !ending && a.ConversationID != "" && a.ParkedAt == nil
+		// A session that outlived the daemon may have its requests pending
+		// still: its resume settles their asks (settleAsks).
+		if !resumes || !m.adoptable(a) {
+			m.dropLostPermissions(ctx, a)
+		}
 		switch {
-		case err == nil && t.Status.Terminal():
+		case ending:
 			m.endForTicket(ctx, a, t.Status)
 		case a.ConversationID == "":
 			m.releaseRecord(ctx, a, "it never started a conversation to resume")
@@ -522,6 +529,13 @@ func (m *Manager) resumeAll(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// adoptable says rec's harness takes back sessions that outlived the
+// daemon.
+func (m *Manager) adoptable(rec *state.Agent) bool {
+	h, ok := m.opts.Harnesses.Harness(rec.Harness)
+	return ok && h.Features().Adopt != nil
 }
 
 // dropLostPermissions closes the permission asks rec had open when the

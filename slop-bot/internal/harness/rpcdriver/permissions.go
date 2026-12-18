@@ -19,6 +19,8 @@ type Permissions interface {
 	// returns their PermissionClosed. A write that fails (the harness has
 	// gone) still closes the request.
 	DenyAll(w *Wire, reason string) []harness.Event
+	// Pending are the ids of the requests awaiting an answer.
+	Pending() []string
 }
 
 // Reasons the driver denies a request nobody answered.
@@ -37,8 +39,11 @@ func (c *Conversation) AnswerPermission(_ context.Context, a *harness.Permission
 	if p == nil {
 		return harness.ErrNoRequest
 	}
-	var err error
+	err := harness.ErrStopping
 	c.permitted(func() []harness.Event {
+		if c.detached {
+			return nil // the next daemon's to answer
+		}
 		var evs []harness.Event
 		evs, err = p.Answer(c.wire, a)
 		return evs
@@ -49,7 +54,12 @@ func (c *Conversation) AnswerPermission(_ context.Context, a *harness.Permission
 // denyAll denies whatever is pending, for reason.
 func (c *Conversation) denyAll(reason string) {
 	if p := c.perms; p != nil {
-		c.permitted(func() []harness.Event { return p.DenyAll(c.wire, reason) })
+		c.permitted(func() []harness.Event {
+			if c.detached {
+				return nil
+			}
+			return p.DenyAll(c.wire, reason)
+		})
 	}
 }
 

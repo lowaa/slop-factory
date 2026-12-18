@@ -281,6 +281,7 @@ type statusReader struct {
 	live interface {
 		Limits() []agents.HarnessLimit
 		PoolUsage() []agents.PoolUsage
+		OutlivesRestart(harness string) bool
 	}
 	tickets interface {
 		List(ctx context.Context, q *tickets.Query) ([]*tickets.Ticket, error)
@@ -324,7 +325,9 @@ func (s *statusReader) read(ctx context.Context) (*api.Status, error) {
 		if v, ok := acts[a.ID]; ok {
 			act = &v
 		}
-		out.Agents = append(out.Agents, apiAgentStatus(a, byID[a.Ticket], act, reviews[a.Ticket]))
+		st := apiAgentStatus(a, byID[a.Ticket], act, reviews[a.Ticket])
+		st.OutlivesRestart = s.live.OutlivesRestart(a.Harness)
+		out.Agents = append(out.Agents, st)
 	}
 	return out, nil
 }

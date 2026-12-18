@@ -81,7 +81,8 @@ func (a *agent) resume(ctx context.Context, w *agentWork, e agentfsm.ResumeConv)
 		was = rec.ConversationID
 	}
 	if e.Adopt {
-		a.resumeNote(ctx, rec.State, adopted, e.Note)
+		lost := a.settleAsks(ctx, s.conv, adopted)
+		a.resumeNote(ctx, rec.State, adopted, e.Note, lost)
 	}
 	a.post(agentfsm.Resumed{When: a.now(), Gen: e.Gen, Adopted: adopted, ConversationWas: was})
 	// In step with whatever its ticket did meanwhile (repos added while a
@@ -112,9 +113,12 @@ func resumeFailure(e agentfsm.ResumeConv, err error) string {
 // resumeNote tells a resumed agent why its last turn may have been cut
 // short: a session taken back as it ran, that whatever it told slop-bot
 // meanwhile was lost; one resumed by id, the note it was resumed with. An
-// unparked agent (no note) was between turns: nothing was cut short.
-func (a *agent) resumeNote(ctx context.Context, was state.AgentState, adopted bool, note string) {
+// unparked agent (no note) was between turns: nothing was cut short. One
+// resumed by id that lost a permission request it waited on (lostAsk) was
+// mid-turn, whatever its record says.
+func (a *agent) resumeNote(ctx context.Context, was state.AgentState, adopted bool, note string, lostAsk bool) {
 	_, cutShort := resumedState(was)
+	cutShort = cutShort || (lostAsk && !adopted)
 	switch {
 	case adopted && cutShort:
 		note = adoptedNote

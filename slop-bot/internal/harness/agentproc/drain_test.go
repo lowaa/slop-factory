@@ -16,7 +16,7 @@ import (
 // so this runs one itself.
 func TestADrainedStdoutIsLeftAlone(t *testing.T) {
 	t.Parallel()
-	p, err := start(context.Background(), sh(t, `echo bye`), time.Hour)
+	p, err := start(context.Background(), sh(t, `echo bye`), &StartOptions{drain: time.Hour})
 	require.NoError(t, err)
 	<-p.Done()
 	out, err := io.ReadAll(p.Stdout)

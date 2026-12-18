@@ -316,6 +316,9 @@ type Permitter interface {
 	// it isn't pending (answered, withdrawn, or never asked), so a late or
 	// repeated answer can't reach another request.
 	AnswerPermission(ctx context.Context, a *PermissionAnswer) error
+	// PendingPermissions are the ids of the requests awaiting an answer:
+	// what a session taken back after a restart still asks.
+	PendingPermissions() []string
 }
 
 // ErrNoRequest means the permission request an answer names isn't pending.

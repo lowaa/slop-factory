@@ -100,7 +100,7 @@ the two differ.
 | Command | Meaning |
 | --- | --- |
 | `install` | Run `doctor`'s checks and stop before writing anything if a required one fails. Otherwise write a commented default config and a stub briefing where there are none, install and (re)start the service, and print where everything is. |
-| `uninstall` | Stop and remove the service. Config, briefing, tickets and state stay. |
+| `uninstall` | Stop and remove the service, ending the agents' sessions. Config, briefing, tickets and state stay. |
 | `upgrade-build` | Build slop-bot from source and replace the binary, keeping the old one as `<binary>.prev` and a copy of each database as `<db>.prev`, then restart the service if it runs that binary and is running. See below. Agents are refused it. |
 | `doctor` | Check the tools, each configured harness (installed, a tested version, signed in, model usable), repos, workspace, service manager, and that the shell and installed service agree on locations. Under "settings" it lists the config values derived from others (`max_live`, `retention.agents`, the autonomy budget) and what each `0` turns off. It warns of an XDG variable set to a relative path, which is ignored. Changes nothing, spends no tokens, and exits 1 when a required check fails. |
 | `paths` | Show where slop-bot keeps its files, and where each came from, with a warning for an XDG variable set to a relative path (ignored, as the XDG spec says). |
@@ -161,7 +161,7 @@ and runs one at a time.
 | `--repo <url>` | the repository: `https://`, `ssh://` (or `user@host:path`) or `file://`, without a password in it. Default `https://github.com/lowaa/slop-factory.git`. |
 | `--binary <path>` | the binary to replace. Default: the one the installed service runs, else this one. |
 | `--no-restart` | replace the binary, but leave the daemon on the old one until `slop-bot service restart`. |
-| `--now` | restart even while an agent is in a turn (`starting`, `refining`, `working`) or attached, interrupting it. Without it, upgrade-build refuses before building, and again just before restarting; that is a check, not a fence, so a turn that starts in the moment between is interrupted too. Restarted agents are resumed by their conversation id. |
+| `--now` | restart even while an agent a restart would interrupt is in a turn (`starting`, `refining`, `working`), waiting on a permission ask, or attached, interrupting it. An agent whose session outlives the daemon (claude-code, codex and pi in tmux, and agy) doesn't count, unless it is `starting` or `attached`: it runs on through the restart, and the new daemon takes it back. Without `--now`, upgrade-build refuses before building, and again just before restarting; that is a check, not a fence, so a turn that starts in the moment between is interrupted too. Interrupted agents are resumed by their conversation id. |
 | `--dry-run` | check git and go and say what would be built, replaced, copied and restarted, changing nothing. |
 
 ### Service
@@ -174,10 +174,10 @@ from the shell that installed it.
 | --- | --- |
 | `service install [--binary <path>]` | Write the unit or plist, then enable and (re)start it. Re-run it after changing `XDG_*` variables or `PATH`. |
 | `service start` | Start the installed service. |
-| `service stop` | Stop it; it starts again at the next boot or login. |
-| `service restart` | Stop the daemon and start it again (or start a stopped one), on the unit as installed. |
+| `service stop` | Stop it, ending the agents' sessions (each finishes its turn first; agy's, which a person may be in, run on); it starts again at the next boot or login, and resumes them by id. |
+| `service restart` | Stop the daemon and start it again (or start a stopped one), on the unit as installed. Agents' sessions run on through it, mid-turn too, and the new daemon takes them back. |
 | `service status` | Whether the service is installed, enabled and running. |
-| `service uninstall` | Stop and disable the service, and remove its unit. |
+| `service uninstall` | Stop and disable the service, ending the agents' sessions as `service stop` does, and remove its unit. |
 
 ### Tickets
 

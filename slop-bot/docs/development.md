@@ -47,9 +47,10 @@ Under `internal/harness`:
 | `adapter` | `Base`, what every adapter embeds: its binary, the environment its agents get, logger and clock |
 | `agentproc` | an `os/exec` child in its own process group, with the harness environment (denylist) and exit capture |
 | `rpcdriver` | the kit behind every programmatic driver |
+| `rpchost` | runs a programmatic harness's process in its own tmux session, under `slop-bot rpc-host`: stdin on a FIFO the wrapper holds open, stdout copied into segment files the daemon tails, the exit recorded in a file, and a handoff left for the next daemon to take the session up from (see [hosted harnesses](concepts.md#hosted-harness-processes)) |
 | `tuidriver` | the kit behind every TUI driver, over `sessionhost` (tmux) |
 | `claudecode`, `codex`, `pi`, `agy` | the real harness adapters. `agy` is a TUI harness: its `Profile` for `tuidriver`, with its hooks and briefing in a sidecar folder (see [agy](concepts.md#agy)) |
-| `sessionhost` | the tmux session host behind `tuidriver`: a tmux server on its own socket (`-L slop-bot`), started in a systemd scope of its own when the daemon runs under a user's systemd manager, so sessions outlive a daemon restart |
+| `sessionhost` | the tmux session host behind `tuidriver` and `rpchost`: a tmux server on its own socket (`-L slop-bot`), started in a systemd scope of its own when the daemon runs under a user's systemd manager, so sessions outlive a daemon restart |
 | `fake` | the fake harness, as `fake/rpc` and `fake/tui`, and its controller |
 | `conformance` | the `Conversation` suite every harness runs; `conformance/scripted` runs it against the real CLIs |
 

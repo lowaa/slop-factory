@@ -2,6 +2,8 @@ package daemon
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -40,7 +42,10 @@ func newDaemon(t *testing.T, p *paths.Paths) *Daemon {
 	cfg, err := config.Parse(nil, p.Config.Path, t.TempDir())
 	require.NoError(t, err)
 	fixed := time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC)
-	d, err := New(&Options{Config: cfg, Paths: p, Logger: slog.New(slog.DiscardHandler), Clock: clock.Func(func() time.Time { return fixed })})
+	d, err := New(&Options{
+		Config: cfg, Paths: p, Logger: slog.New(slog.DiscardHandler), Clock: clock.Func(func() time.Time { return fixed }),
+		TmuxSocket: testSocket(t),
+	})
 	require.NoError(t, err)
 	return d
 }
@@ -137,7 +142,7 @@ func TestADaemonWhoseTicketingWontOpenReleasesItsLocks(t *testing.T) {
 	cfg, err := config.Parse(nil, p.Config.Path, t.TempDir())
 	require.NoError(t, err)
 	cfg.Ticketing.System = "jira"
-	d, err := New(&Options{Config: cfg, Paths: p, Logger: slog.New(slog.DiscardHandler), Clock: clock.Real{}})
+	d, err := New(&Options{Config: cfg, Paths: p, Logger: slog.New(slog.DiscardHandler), Clock: clock.Real{}, TmuxSocket: testSocket(t)})
 	require.NoError(t, err)
 	require.ErrorIs(t, d.Run(context.Background()), backends.ErrUnavailable)
 	// Its locks went with it: a daemon starts on the same paths.
@@ -194,4 +199,14 @@ func TestAnAgentTokenActsAsThatAgentOnTickets(t *testing.T) {
 	c, err := control.Call(ctx, agent, api.CommentRoute, &api.NewComment{Body: "decided"}, control.Params(tk.ID))
 	require.NoError(t, err)
 	assert.Equal(t, api.Principal{Kind: "agent", Agent: "a1", Ticket: tk.ID}, c.Author)
+}
+
+// testSocket names a tmux server of the test's own: a daemon that hosts its
+// harnesses in tmux must never reach the user's.
+func testSocket(t *testing.T) string {
+	t.Helper()
+	b := make([]byte, 6)
+	_, err := rand.Read(b)
+	require.NoError(t, err)
+	return "sbt-" + hex.EncodeToString(b)
 }

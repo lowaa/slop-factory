@@ -67,6 +67,9 @@ func newHarness(t *testing.T) *harness {
 		Env: &paths.Env{
 			Lookup: func(k string) (string, bool) { v, ok := vars[k]; return v, ok },
 			Home:   home, UID: os.Getuid(), OS: "linux",
+			// Never the real logind dir, where the user's own service's
+			// daemon keeps its runtime files.
+			RunUser: filepath.Join(rt, "u"),
 		},
 	}
 	// Never a real harness in tests: tickets these tests assign get a fake

@@ -29,6 +29,10 @@ type Env struct {
 	Home string
 	// UID is the user's numeric id, for the /run/user fallback.
 	UID int
+	// RunUser is logind's root of per-user runtime dirs: /run/user when
+	// empty. Tests point it elsewhere, so they never write under the real
+	// user's daemon.
+	RunUser string
 	// OS picks where the runtime dir falls back to.
 	OS platform.OS
 	// Stat checks a fallback runtime directory; os.Stat in production.
@@ -36,6 +40,14 @@ type Env struct {
 	// OwnedByUser reports whether info belongs to UID; set by the
 	// platform-specific constructor.
 	OwnedByUser func(os.FileInfo) bool
+}
+
+// LogindRoot is RunUser, or /run/user.
+func (e *Env) LogindRoot() string {
+	if e.RunUser != "" {
+		return e.RunUser
+	}
+	return "/run/user"
 }
 
 // Source says where a resolved base directory came from, for `slop-bot
@@ -125,7 +137,7 @@ func runtimeDir(env *Env) (Dir, error) {
 	default:
 		// logind's directory, when the variable was lost (su, some ssh
 		// setups) but the directory is there and really the user's.
-		run := filepath.Join("/run/user", strconv.Itoa(env.UID))
+		run := filepath.Join(env.LogindRoot(), strconv.Itoa(env.UID))
 		if info, err := env.Stat(run); err == nil && info.IsDir() &&
 			info.Mode().Perm() == 0o700 && env.OwnedByUser(info) {
 			return Dir{Path: filepath.Join(run, App), Source: FromFallback, Var: name}, nil
@@ -158,6 +170,11 @@ func (p *Paths) LogDir() string { return filepath.Join(p.State.Path, "logs") }
 
 // Socket is the control socket the CLI talks to the daemon over.
 func (p *Paths) Socket() string { return filepath.Join(p.Runtime.Path, "slop-bot.sock") }
+
+// StopEndsAgents is a marker that, while it exists, has the daemon's next
+// stop end the agents' sessions that would otherwise outlive it: `service
+// stop` and `uninstall` write it, a restart doesn't.
+func (p *Paths) StopEndsAgents() string { return filepath.Join(p.Runtime.Path, "stop-ends-agents") }
 
 // LockFile stops a second daemon starting.
 func (p *Paths) LockFile() string { return filepath.Join(p.Runtime.Path, "daemon.lock") }

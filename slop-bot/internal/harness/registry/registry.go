@@ -19,6 +19,7 @@ import (
 	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/agentproc"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness/rpchost"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/tuidriver"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/versions"
 )
@@ -97,6 +98,9 @@ type Deps struct {
 	// TUI is the tui driver's kit; nil without tmux, when no TUI driver is
 	// built.
 	TUI *tuidriver.Sessions
+	// RPC hosts the programmatic harnesses' processes in slop-bot's tmux
+	// server; nil without tmux, when they run as the daemon's children.
+	RPC *rpchost.Host
 	// Gate is the merge guard, for the harnesses that ask it in-process.
 	Gate harness.ToolGate
 }

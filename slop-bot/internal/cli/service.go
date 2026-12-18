@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -27,8 +28,10 @@ func (a *app) serviceCmd() *cobra.Command {
 	}
 	cmd.AddCommand(a.serviceInstallCmd(), a.serviceUninstallCmd(), a.serviceStatusCmd(),
 		a.serviceActionCmd("start", "Start the installed service", service.Manager.Start),
-		a.serviceActionCmd("stop", "Stop the service; it starts again at the next boot or login",
-			service.Manager.Stop),
+		a.serviceActionCmd("stop", "Stop the service, ending the agents' sessions; it starts again at the next boot or login",
+			func(m service.Manager, ctx context.Context) error {
+				return endingAgents(m, func() error { return m.Stop(ctx) })
+			}),
 		a.serviceActionCmd("restart", "Restart the service on its unit as installed: stop the daemon, then start it",
 			service.Manager.Restart),
 	)
@@ -55,7 +58,7 @@ func (a *app) serviceManager(cmd *cobra.Command, binary string) (service.Manager
 func (a *app) newManager(p *paths.Paths, binary, configFile string, logs io.Writer) (service.Manager, error) {
 	path, _ := a.deps.Env.Lookup("PATH")
 	return service.New(&service.Options{
-		Paths: p, Home: a.deps.Env.Home, UID: a.deps.Env.UID, OS: a.deps.Env.OS,
+		Paths: p, Home: a.deps.Env.Home, UID: a.deps.Env.UID, RunUser: a.deps.Env.RunUser, OS: a.deps.Env.OS,
 		Binary: binary, PATH: path, ConfigFile: configFile,
 		Runner: a.deps.ServiceRunner,
 		Logger: slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelWarn})),
@@ -169,7 +172,7 @@ func (a *app) serviceUninstallCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			err = m.Uninstall(cmd.Context())
+			err = endingAgents(m, func() error { return m.Uninstall(cmd.Context()) })
 			if errors.Is(err, service.ErrNotInstalled) {
 				_, err = fmt.Fprintf(cmd.OutOrStdout(), "the slop-bot service isn't installed (no %s)\n", m.UnitPath())
 				return err
@@ -181,6 +184,32 @@ func (a *app) serviceUninstallCmd() *cobra.Command {
 			return err
 		},
 	}
+}
+
+// endingAgents runs stop with m's daemon told to end the agents' sessions
+// as it stops (paths.StopEndsAgents), rather than leave them for the next
+// daemon as a restart does: a stopped service runs no agents. The marker
+// goes where the service's daemon looks, which this shell's XDG_*
+// variables needn't agree with. With no runtime dir there, no daemon runs
+// to tell; a stop that can't leave the marker otherwise isn't run, as it
+// would leave the agents running unasked.
+func endingAgents(m service.Manager, stop func() error) error {
+	p, err := service.ServicePaths(m)
+	if errors.Is(err, service.ErrNotInstalled) {
+		return stop() // nothing runs to end; stop says so
+	}
+	if err != nil {
+		return fmt.Errorf("finding the service's runtime dir, to end its agents: %w", err)
+	}
+	marker := p.StopEndsAgents()
+	switch err := os.WriteFile(marker, nil, 0o600); {
+	case errors.Is(err, fs.ErrNotExist):
+		return stop()
+	case err != nil:
+		return fmt.Errorf("telling the daemon to end its agents: %w", err)
+	}
+	defer func() { _ = os.Remove(marker) }()
+	return stop()
 }
 
 // serviceActionCmd is start, stop or restart: act takes the method
