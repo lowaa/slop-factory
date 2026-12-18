@@ -28,12 +28,12 @@
 ./internal/harness/agy 89.8
 ./internal/harness/agy/agytest 86.2
 ./internal/harness/builtin 100.0
-./internal/harness/claudecode 96.7
-./internal/harness/codex 88.7
+./internal/harness/claudecode 97.2
+./internal/harness/codex 89.3
 ./internal/harness/conformance 96.7
 ./internal/harness/conformance/scripted 91.0
 ./internal/harness/driverkit 100.0
-./internal/harness/fake 92.9
+./internal/harness/fake 93.0
 ./internal/harness/fake/faketest 94.3
 ./internal/harness/pi 95.3
 ./internal/harness/registry 97.5
@@ -62,7 +62,7 @@
 ./internal/sqlitex 95.2
 ./internal/sqlitex/sqlitextest 100.0
 ./internal/state 95.3
-./internal/statusview 97.4
+./internal/statusview 97.5
 ./internal/testexec 100.0
 ./internal/textfmt 100.0
 ./internal/ticketlock 96.3
@@ -75,4 +75,4 @@
 ./internal/upgrade/upgradetest 100.0
 ./internal/version 100.0
 ./internal/worktree 87.6
-total 92.5
+total 92.6
