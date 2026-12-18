@@ -3,6 +3,7 @@ package rpcdriver_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -17,8 +18,11 @@ import (
 	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/adapter"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness/registry"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/rpcdriver"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness/rpchost"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/rpchost/rpchosttest"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness/sessionhost"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
@@ -85,14 +89,15 @@ done`
 type rig struct {
 	t         *testing.T
 	base      *adapter.Base
+	tmux      *sessionhost.Tmux
 	mark, go_ string
 }
 
 func newRig(t *testing.T) *rig {
 	t.Helper()
-	h, _ := rpchosttest.Host(t, &rpchosttest.Options{})
+	h, tmux := rpchosttest.Host(t, &rpchosttest.Options{})
 	dir := t.TempDir()
-	return &rig{t: t, base: &adapter.Base{RPC: h}, mark: filepath.Join(dir, "mark"), go_: filepath.Join(dir, "go")}
+	return &rig{t: t, tmux: tmux, base: &adapter.Base{RPC: h, Logger: slog.New(slog.DiscardHandler), Clock: clock.Real{}}, mark: filepath.Join(dir, "mark"), go_: filepath.Join(dir, "go")}
 }
 
 func (r *rig) options() *rpcdriver.Options {
@@ -104,9 +109,14 @@ func (r *rig) options() *rpcdriver.Options {
 
 func (r *rig) start() *rpcdriver.Conversation {
 	r.t.Helper()
+	return r.startWith(r.options())
+}
+
+// startWith starts the script with o, but for its process.
+func (r *rig) startWith(o *rpcdriver.Options) *rpcdriver.Conversation {
+	r.t.Helper()
 	sh, err := exec.LookPath("sh")
 	require.NoError(r.t, err)
-	o := r.options()
 	o.Spec = &harness.LaunchSpec{
 		Path: sh, Args: []string{"-c", script}, Dir: r.t.TempDir(),
 		Env: []string{"PATH=" + os.Getenv("PATH"), "MARK=" + r.mark, "GO=" + r.go_},
@@ -119,9 +129,12 @@ func (r *rig) start() *rpcdriver.Conversation {
 	return c
 }
 
+// adopt takes the session up as a harness's Features.Adopt would.
 func (r *rig) adopt() *rpcdriver.Conversation {
 	r.t.Helper()
-	conv, err := r.base.AdoptRPC(ctx(r.t), agent, r.options())
+	adopt := adapter.Adopter(r.base, &registry.Descriptor{Name: "test"}, "test", func() *countingCodec { return &countingCodec{} })
+	require.NotNil(r.t, adopt)
+	conv, err := adopt(ctx(r.t), agent, "")
 	require.NoError(r.t, err)
 	r.t.Cleanup(func() { _ = conv.Stop(context.Background(), true) })
 	return conv.(*rpcdriver.Conversation)
@@ -213,6 +226,7 @@ func TestALetGoSessionIsTakenUpWhereItWasLeft(t *testing.T) {
 
 	d := r.adopt()
 	assert.Equal(t, "conv-1", d.Ref().ID)
+	assert.Empty(t, d.PendingPermissions(), "a codec that asks nothing has nothing pending")
 	nextIs(t, d, "ready")
 	nextIs(t, d, "turn started")
 	nextIs(t, d, "3:b")
@@ -265,4 +279,149 @@ func TestCloseRefusesASessionStopping(t *testing.T) {
 	nextIs(t, c, "ready")
 	require.NoError(t, c.Close())
 	assert.Error(t, c.Close())
+}
+
+// brokenCodec can't carry its state across: its Snapshot or its Restore
+// fails.
+type brokenCodec struct {
+	countingCodec
+	snapshot, restore bool
+}
+
+func (c *brokenCodec) Snapshot() (json.RawMessage, error) {
+	if c.snapshot {
+		return nil, errors.New("no snapshot")
+	}
+	return c.countingCodec.Snapshot()
+}
+
+func (c *brokenCodec) Restore(state json.RawMessage) ([]harness.Event, error) {
+	if c.restore {
+		return nil, errors.New("no restore")
+	}
+	return c.countingCodec.Restore(state)
+}
+
+// A session whose state can't be carried isn't let go of: it runs on as
+// it was, for the caller to stop.
+func TestCloseLeavesASessionItCantCarryRunning(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	o := r.options()
+	o.Codec = &brokenCodec{snapshot: true}
+	c := r.startWith(o)
+	nextIs(t, c, "ready")
+	assert.ErrorContains(t, c.Close(), "no snapshot")
+	say(t, c, "say on")
+	nextIs(t, c, "1:on")
+}
+
+// A session left with state its codec can't restore is ended rather than
+// taken up, so the agent is resumed by id instead.
+func TestASessionThatCantBeRestoredIsEnded(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	c := r.start()
+	nextIs(t, c, "ready")
+	require.NoError(t, c.Close())
+	rest(t, c)
+
+	o := r.options()
+	o.Codec = &brokenCodec{restore: true}
+	_, err := r.base.AdoptRPC(ctx(t), agent, o)
+	require.ErrorIs(t, err, harness.ErrNoSession)
+	assert.ErrorContains(t, err, "no restore")
+	names, err := r.tmux.List(ctx(t))
+	require.NoError(t, err)
+	assert.NotContains(t, names, rpchost.Session(agent), "the session is ended")
+	_, err = r.base.AdoptRPC(ctx(t), agent, r.options())
+	assert.ErrorIs(t, err, harness.ErrNoSession, "the session is gone")
+}
+
+// A harness whose sessions aren't hosted can't have them taken up.
+func TestAnUnhostedHarnessAdoptsNothing(t *testing.T) {
+	t.Parallel()
+	unhosted := &adapter.Base{}
+	assert.Nil(t, adapter.Adopter(unhosted, &registry.Descriptor{Name: "test"}, "test", func() *countingCodec { return nil }))
+	_, err := unhosted.AdoptRPC(ctx(t), agent, &rpcdriver.Options{})
+	assert.ErrorIs(t, err, harness.ErrNoSession)
+	assert.False(t, unhosted.SteeringCapabilities().OutlivesDaemon)
+	assert.True(t, (&adapter.Base{RPC: newRig(t).base.RPC}).SteeringCapabilities().OutlivesDaemon)
+}
+
+// askingCodec is countingCodec with permission requests: the line "ask"
+// asks one, an answer tells the harness to say so, and what is pending
+// is carried across.
+type askingCodec struct {
+	countingCodec
+	pending []string
+}
+
+func (c *askingCodec) Decode(line []byte, w *rpcdriver.Wire) ([]harness.Event, error) {
+	if string(line) != "ask" {
+		return c.countingCodec.Decode(line, w)
+	}
+	c.pending = append(c.pending, "p1")
+	return []harness.Event{{Kind: harness.PermissionAsked, Permission: &harness.PermissionRequest{ID: "p1"}}}, nil
+}
+
+func (c *askingCodec) Answer(w *rpcdriver.Wire, a *harness.PermissionAnswer) ([]harness.Event, error) {
+	if len(c.pending) == 0 || c.pending[0] != a.ID {
+		return nil, harness.ErrNoRequest
+	}
+	c.pending = nil
+	return []harness.Event{{Kind: harness.PermissionClosed, Permission: &harness.PermissionRequest{ID: a.ID}}},
+		w.WriteLine([]byte("say answered"))
+}
+
+func (c *askingCodec) DenyAll(*rpcdriver.Wire, string) []harness.Event { return nil }
+
+func (c *askingCodec) Pending() []string { return c.pending }
+
+func (c *askingCodec) Snapshot() (json.RawMessage, error) { return json.Marshal(c.pending) }
+
+func (c *askingCodec) Restore(state json.RawMessage) ([]harness.Event, error) {
+	if err := json.Unmarshal(state, &c.pending); err != nil {
+		return nil, err
+	}
+	var evs []harness.Event
+	for _, id := range c.pending {
+		evs = append(evs, harness.Event{Kind: harness.PermissionAsked, Permission: &harness.PermissionRequest{ID: id}})
+	}
+	return evs, nil
+}
+
+// A permission request pending at a let-go is the next daemon's to
+// answer: the old conversation can't, and the new one is asked again.
+func TestAPermissionRequestPendingAtALetGoIsTheNextDaemons(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	o := r.options()
+	o.Codec = &askingCodec{}
+	c := r.startWith(o)
+	nextIs(t, c, "ready")
+	say(t, c, "say ask")
+	ev := next(t, c)
+	require.Equal(t, harness.PermissionAsked, ev.Kind)
+	assert.Equal(t, []string{"p1"}, c.PendingPermissions())
+
+	require.NoError(t, c.Close())
+	rest(t, c)
+	assert.ErrorIs(t, c.AnswerPermission(ctx(t), &harness.PermissionAnswer{ID: "p1", Allow: true}), harness.ErrStopping)
+
+	adopt := adapter.Adopter(r.base, &registry.Descriptor{Name: "test"}, "test", func() *askingCodec { return &askingCodec{} })
+	conv, err := adopt(ctx(t), agent, "")
+	require.NoError(t, err)
+	d := conv.(*rpcdriver.Conversation)
+	t.Cleanup(func() { _ = d.Stop(context.Background(), true) })
+	nextIs(t, d, "ready")
+	nextIs(t, d, "turn started") // the Send opened one
+	ev = next(t, d)
+	require.Equal(t, harness.PermissionAsked, ev.Kind, "asked again")
+	assert.Equal(t, "p1", ev.Permission.ID)
+	assert.Equal(t, []string{"p1"}, d.PendingPermissions())
+	require.NoError(t, d.AnswerPermission(ctx(t), &harness.PermissionAnswer{ID: "p1", Allow: true}))
+	assert.Equal(t, harness.PermissionClosed, next(t, d).Kind)
+	assert.Empty(t, d.PendingPermissions())
+	assert.Contains(t, summary(next(t, d)), ":answered", "the answer reached the harness")
 }
