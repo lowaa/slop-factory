@@ -283,6 +283,25 @@ func (c *Conversation) Send(ctx context.Context, msg *harness.Message) error {
 	return nil
 }
 
+// Serialize the check and the codec write with dispatch, including its
+// turn-end handling. A transient request cannot open a turn, drain held
+// prompts, or enter the retry queue. The codec also has to guard against
+// the harness ending its turn before it consumes the write.
+func (c *Conversation) steerOnly(ctx context.Context, msg *harness.Message) (uint64, error) {
+	c.permMu.Lock()
+	defer c.permMu.Unlock()
+	c.mu.Lock()
+	ok := c.turns.Refusal() == nil && c.turns.Announced() && !c.interrupted && c.bridge == nil
+	c.mu.Unlock()
+	if !ok {
+		return 0, nil
+	}
+	if err := c.opts.Codec.Send(ctx, c.wire, msg, true); err != nil {
+		return 0, err
+	}
+	return c.wire.mark(), nil
+}
+
 // take hands msg to the codec, after any messages held, and returns the
 // Wire's mark once it has queued what it writes. If a held message can't
 // be written, msg isn't sent: the error is the caller's.
@@ -293,16 +312,15 @@ func (c *Conversation) take(ctx context.Context, msg *harness.Message) (uint64, 
 	defer c.sendMu.RUnlock()
 	c.sendOrder.Lock()
 	defer c.sendOrder.Unlock()
+	if msg.MidTurnOnly {
+		return c.steerOnly(ctx, msg)
+	}
 	c.mu.Lock()
 	if err := c.turns.Refusal(); err != nil {
 		c.mu.Unlock()
 		return 0, err
 	}
 	mid := c.turns.Running()
-	if msg.MidTurnOnly && (!mid || c.interrupted) {
-		c.mu.Unlock()
-		return 0, nil
-	}
 	c.limitWait = false
 	c.turns.Open()
 	if c.interrupted {

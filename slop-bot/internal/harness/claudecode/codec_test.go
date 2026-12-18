@@ -169,6 +169,8 @@ func TestSendAndInterruptEncoding(t *testing.T) {
 	t.Parallel()
 	var buf bytes.Buffer
 	c := &codec{}
+	require.NoError(t, c.Send(t.Context(), wire(&buf), &harness.Message{Text: "yield", MidTurnOnly: true}, true))
+	assert.Empty(t, buf.String())
 	require.NoError(t, c.Send(context.Background(), wire(&buf), &harness.Message{Text: "hello"}, false))
 	require.NoError(t, c.Interrupt(context.Background(), wire(&buf)))
 	require.NoError(t, c.Interrupt(context.Background(), wire(&buf)))

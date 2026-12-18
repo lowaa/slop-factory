@@ -88,7 +88,9 @@ func (h *Harness) Driver() string { return Driver }
 // Capabilities implements harness.AIHarness: turn/steer reaches the running
 // turn.
 func (h *Harness) Capabilities() harness.Capabilities {
-	return h.SteeringCapabilities()
+	caps := h.SteeringCapabilities()
+	caps.TurnScopedSteer = true
+	return caps
 }
 
 // Features implements harness.AIHarness.

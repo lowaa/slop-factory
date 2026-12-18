@@ -41,8 +41,10 @@ on any weekly window of the chosen harness, background agents wait until a
 lower report or a reset. A report without a reset expires after 30 minutes.
 Before the first weekly report, the scheduler allows background work.
 When normal work needs the slot or the weekly cap is reached, the daemon
-asks a running background turn to stop at a safe point if its harness supports
-mid-turn messages. Otherwise it waits for the turn to end. The agent parks
+asks a running background turn to stop at a safe point on harnesses that
+can target just that turn (Codex and the TUI step hook). On Claude Code
+and Pi, a late message could start another turn, so the daemon waits for
+the current turn to end. The agent parks
 between turns and resumes the same conversation with its inbox intact.
 A background start never parks a normal agent to get a process.
 

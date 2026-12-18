@@ -106,6 +106,10 @@ type textContent struct {
 // absorbs it into the running turn at the next model call (protocol spike),
 // so it steers rather than queueing a new turn.
 func (c *codec) Send(_ context.Context, w *rpcdriver.Wire, msg *harness.Message, _ bool) error {
+	// The harness treats a prompt arriving after the turn as new work.
+	if msg.MidTurnOnly {
+		return nil
+	}
 	return rpcdriver.WriteJSON(w, userRecord{
 		Type:    "user",
 		Message: userMessage{Role: "user", Content: []textContent{{Type: "text", Text: msg.Text}}},

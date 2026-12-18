@@ -86,7 +86,7 @@ func (*codec) Open(ctx context.Context, w *rpcdriver.Wire, next func(context.Con
 }
 
 func (*codec) Send(_ context.Context, w *rpcdriver.Wire, msg *harness.Message, _ bool) error {
-	return rpcdriver.WriteJSON(w, inMsg{Op: "user", Text: msg.Text, From: msg.From.String()}, msg)
+	return rpcdriver.WriteJSON(w, inMsg{Op: "user", Text: msg.Text, From: msg.From.String(), MidTurnOnly: msg.MidTurnOnly}, msg)
 }
 
 func (*codec) Interrupt(_ context.Context, w *rpcdriver.Wire) error {

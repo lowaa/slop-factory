@@ -8,7 +8,8 @@ package fake
 
 // Wire messages from slop-bot to the fake, on its stdin.
 type inMsg struct {
-	Op string `json:"op"` // hello | user | interrupt | permission
+	MidTurnOnly bool   `json:"mid_turn_only,omitempty"`
+	Op          string `json:"op"` // hello | user | interrupt | permission
 	// ID and Allow of a permission answer; its Text is the reason.
 	ID    string `json:"id,omitempty"`
 	Allow bool   `json:"allow,omitempty"`

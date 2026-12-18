@@ -329,6 +329,8 @@ func TestYieldSteersOnceAndResumesWithoutSpendingANudge(t *testing.T) {
 	e := YieldRequested{When: now()}
 	assert.Empty(t, r.fire(e), "a harness without steer must finish its turn normally")
 	r.m.Context().Caps.MidTurnSteer = true
+	assert.Empty(t, r.fire(e), "a driver whose steer can start a new turn must wait for a boundary")
+	r.m.Context().Caps.TurnScopedSteer = true
 	r.m.Context().Policy.Nudges = 0
 	fx := r.fire(e)
 	assert.Equal(t, []Steer{{Yield: true}}, effectsOf[Steer](fx))

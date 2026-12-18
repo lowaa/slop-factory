@@ -141,6 +141,9 @@ var (
 type Capabilities struct {
 	// MidTurnSteer means Send during a turn reaches the model in that turn.
 	MidTurnSteer bool
+	// TurnScopedSteer means a steer can expire without starting a new
+	// turn, even when the running turn ends just before it arrives.
+	TurnScopedSteer bool
 	// OutlivesDaemon means the session runs on when the daemon lets go of it
 	// (the conversation is Lasting), for the next daemon to Adopt: a person
 	// may be in it meanwhile.

@@ -235,6 +235,9 @@ func (f *proc) handle(m *inMsg, autonomous bool) {
 	case "hello":
 		f.write(outMsg{Ev: "hello", ID: f.id})
 	case "user":
+		if m.MidTurnOnly && (!f.inTurn || f.noSteer) {
+			return
+		}
 		if f.noSteer && f.inTurn {
 			f.later = append(f.later, m)
 			return

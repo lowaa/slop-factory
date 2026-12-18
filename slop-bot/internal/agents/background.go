@@ -156,7 +156,7 @@ func (m *Manager) requestYields(turns []*agent, waiting int) {
 		} else if _, capped := m.cappedUntil(a.harness); capped {
 			a.post(agentfsm.YieldRequested{When: a.now()})
 			waiting--
-		} else if s := a.session(); s != nil && s.caps.MidTurnSteer {
+		} else if s := a.session(); s != nil && s.caps.TurnScopedSteer {
 			candidates = append(candidates, a)
 		}
 	}
