@@ -102,9 +102,9 @@ type Agent struct {
 	State        AgentState
 	StateSince   time.Time
 	ProgressNote string
-	// MovedTo is the harness a move took its ticket to; "" if it wasn't
-	// moved.
-	MovedTo string
+	MovedTo      MoveTarget
+	// HandoverFrom is the predecessor until the first message goes through.
+	HandoverFrom ident.AgentID
 	// Run is what the agent's machine keeps of its run beside its state.
 	Run
 	Worktrees []Worktree
@@ -153,8 +153,9 @@ type NewAgent struct {
 	Reason string
 	// TokenHash is control.HashToken of the agent's token: state.db stores
 	// only the hash, so a leaked file leaks no live credential.
-	TokenHash string
-	Worktrees []Worktree
+	TokenHash    string
+	Worktrees    []Worktree
+	HandoverFrom ident.AgentID
 	// BlockedTold is whether the agent's first message tells it the ticket
 	// is blocked.
 	BlockedTold bool
@@ -234,6 +235,10 @@ type agentRow struct {
 	CreatedAt       int64  `bun:"created_at"`
 	EndedAt         *int64 `bun:"ended_at"`
 	MovedTo         string `bun:"moved_to"`
+	MoveModel       string `bun:"move_model"`
+	MoveEffort      string `bun:"move_effort"`
+	MoveTurning     bool   `bun:"move_turning"`
+	HandoverFrom    string `bun:"handover_from"`
 	// Run is joined by the reads that load whole agents (one, readMany).
 	Run *runRow `bun:"rel:has-one,join:id=agent_id"`
 }
@@ -280,7 +285,8 @@ func (r *agentRow) agent() *Agent {
 		ProgressNote:    r.ProgressNote,
 		CreatedAt:       ms.Decode(r.CreatedAt),
 		EndedAt:         ms.DecodePtr(r.EndedAt),
-		MovedTo:         r.MovedTo,
+		MovedTo:         MoveTarget{Harness: r.MovedTo, Model: r.MoveModel, Effort: r.MoveEffort, Turning: r.MoveTurning},
+		HandoverFrom:    ident.AgentID(r.HandoverFrom),
 	}
 	if r.Run != nil {
 		a.Run = r.Run.run()
@@ -329,7 +335,7 @@ func (a *Agents) Create(ctx context.Context, n *NewAgent) (*Agent, error) {
 	}
 	at := now(a.clock)
 	row := &agentRow{
-		ID: string(n.ID), TicketID: string(n.Ticket),
+		ID: string(n.ID), TicketID: string(n.Ticket), HandoverFrom: string(n.HandoverFrom),
 		Harness: n.Harness, Driver: n.Driver, Model: n.Model, Effort: n.Effort,
 		Mode: string(ModeProgrammatic), TUISession: n.TUISession,
 		Pool: string(n.Pool), State: string(n.State), StateSince: ms.Encode(at),
@@ -456,24 +462,37 @@ func (a *Agents) ForTicket(ctx context.Context, ticket ident.TicketID) ([]*Agent
 	})
 }
 
-// Moved is which of tickets were moved to another harness and have no
-// agent since: their newest agent ended with MovedTo set. Each wants an
-// agent on its new harness whatever its status, in one query for all.
+// Moved finds tickets still owed a successor. A failed start leaves the
+// handover pending so a ticket already in progress can be retried.
 func (a *Agents) Moved(ctx context.Context, tickets []ident.TicketID) (map[ident.TicketID]bool, error) {
 	return a.ticketsWhere(ctx, "checking %d tickets for moves", tickets, func(q *bun.SelectQuery) *bun.SelectQuery {
-		return q.Where("a.moved_to <> ''").Where("a.ended_at IS NOT NULL").
+		return q.Where("(a.moved_to <> '' OR (a.state = ? AND a.handover_from <> ''))", StateReleased).Where("a.ended_at IS NOT NULL").
 			// Newest for its ticket: no agent was created after it.
 			Where("NOT EXISTS (SELECT 1 FROM agents b WHERE b.ticket_id = a.ticket_id AND " +
 				"(b.created_at > a.created_at OR (b.created_at = a.created_at AND b.rowid > a.rowid)))")
 	})
 }
 
-// SetMovedTo marks a live agent as being moved to harness, before its end
-// is asked for: whatever ends it then, the ticket's next agent starts with
-// a handover. "" clears a move that didn't go ahead.
-func (a *Agents) SetMovedTo(ctx context.Context, id ident.AgentID, harness string) error {
+// MoveTarget records the unresolved ticket fields that commit the move,
+// and whether the old agent had a turn to finish.
+type MoveTarget struct {
+	Harness, Model, Effort string
+	Turning                bool
+}
+
+// SetMovedTo marks a live agent before asking it to stop. A zero target
+// clears a move whose ticket update failed.
+func (a *Agents) SetMovedTo(ctx context.Context, id ident.AgentID, dest MoveTarget) error {
 	return a.updateLive(ctx, id, func(q *bun.UpdateQuery) *bun.UpdateQuery {
-		return q.Set("moved_to = ?", harness)
+		return q.Set("moved_to = ?", dest.Harness).Set("move_model = ?", dest.Model).
+			Set("move_effort = ?", dest.Effort).Set("move_turning = ?", dest.Turning)
+	})
+}
+
+// HandoverComplete prevents a later release from repeating a handover.
+func (a *Agents) HandoverComplete(ctx context.Context, id ident.AgentID) error {
+	return a.updateLive(ctx, id, func(q *bun.UpdateQuery) *bun.UpdateQuery {
+		return q.Set("handover_from = ''")
 	})
 }
 

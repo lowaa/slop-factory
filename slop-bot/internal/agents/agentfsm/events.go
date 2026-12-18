@@ -473,7 +473,8 @@ type ResumeFailed struct {
 // that never got a conversation going.
 type GiveUp struct {
 	When
-	Why string
+	Keep bool // A failed successor leaves the worktrees for the next attempt.
+	Why  string
 	// LeaveTicket doesn't park the ticket, as a recovery's give-up does: its
 	// owner decides what next (a failed start parks it itself; one cut
 	// short, or never begun, leaves it for a new agent).

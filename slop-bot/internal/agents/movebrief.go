@@ -49,20 +49,33 @@ type handedWorktree struct {
 	Err        error
 }
 
-// movedFrom is t's agent a move ended, if t's newest agent is one: the
-// agent starting now takes over from it.
-func (m *Manager) movedFrom(ctx context.Context, t ident.TicketID) *state.Agent {
+// An unreadable history must not turn a handover into an ordinary start
+// whose failure would clean up the existing worktrees.
+func (m *Manager) movedFrom(ctx context.Context, t ident.TicketID) (*state.Agent, error) {
 	a, err := m.opts.State.Agents.LatestForTicket(ctx, t)
-	switch {
-	case errors.Is(err, state.ErrNotFound):
-		return nil
-	case err != nil:
-		m.opts.Logger.Warn("agents: checking whether a ticket was moved", "ticket", t, "err", err)
-		return nil
-	case a.EndedAt == nil || a.MovedTo == "":
-		return nil
+	if errors.Is(err, state.ErrNotFound) {
+		return nil, nil
 	}
-	return a
+	if err != nil || a.EndedAt == nil {
+		return nil, err
+	}
+	if a.State == state.StateReleased && a.HandoverFrom != "" {
+		// Kick-off may already have taken the queued messages. Put them
+		// back before another attempt, even if that too fails to start.
+		if _, err := m.opts.State.Messages.Readdress(ctx, a.ID, a.HandoverFrom); err != nil {
+			return nil, err
+		}
+		return m.opts.State.Agents.Get(ctx, a.HandoverFrom)
+	}
+	if a.MovedTo.Harness == "" {
+		return nil, nil
+	}
+	// The ended row becomes visible before the old actor has finished
+	// requeueing messages, removing harness trust and saving its transcript.
+	if old, ok := m.agentOf(a.ID); ok {
+		return a, waitCtx(ctx, old.actor.Done())
+	}
+	return a, nil
 }
 
 // takeOver hands what the moved agent from left to the new agent id: its

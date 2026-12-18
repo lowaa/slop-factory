@@ -598,7 +598,9 @@ hold clears first, normal plan-limit recovery applies.
 A daemon restart restores holds and starts the automatic delay again.
 A move already recorded on the ticket continues on restart. If the
 old session survived, slop-bot takes it back and stops it before the
-successor can use its worktrees.
+successor can use its worktrees. If the new harness fails to start or
+cannot take its first message, the worktrees and handover stay available
+when you fix the problem and requeue the ticket.
 
 ## The default harness and reloads
 

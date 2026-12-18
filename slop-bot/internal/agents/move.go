@@ -87,7 +87,7 @@ func (m *Manager) move(ctx context.Context, req *MoveRequest, automatic ident.Ag
 	if automatic != "" && (a.ID != automatic || r.status.Load().Turning || !m.moveDue(a.Harness)) {
 		return nil, ErrNotMovable
 	}
-	if m.shouldEnd(t) || a.MovedTo != "" {
+	if m.shouldEnd(t) || a.MovedTo.Harness != "" {
 		return nil, fmt.Errorf("%w: ticket %s is ending or moving", ErrNotMovable, t.ID)
 	}
 	return m.commitMove(ctx, req, r, a, t)
@@ -102,14 +102,15 @@ func (m *Manager) commitMove(ctx context.Context, req *MoveRequest, r *agent, a 
 	}
 	// Marked before anything else, so whatever ends the agent from here
 	// leaves its successor a handover; cleared if the move goes no further.
-	if err := m.opts.State.Agents.SetMovedTo(ctx, a.ID, spec.Harness); err != nil {
+	dest := state.MoveTarget{Harness: spec.Harness, Model: req.Spec.Model, Effort: req.Spec.Effort, Turning: r.status.Load().Turning}
+	if err := m.opts.State.Agents.SetMovedTo(ctx, a.ID, dest); err != nil {
 		return nil, notMovableIfEnded(a.ID, err)
 	}
 	// The spec as asked, its harness named: a blank model or effort stays
 	// the new harness's default, as it would on a ticket filed for it.
 	asked := tickets.AgentSpec{Harness: spec.Harness, Model: req.Spec.Model, Effort: req.Spec.Effort}
 	if _, err := m.opts.Tickets.Update(ctx, ident.UserPrincipal(), t.ID, &tickets.TicketChange{Agent: &asked, IfAgent: &t.Agent, IfStatus: &t.Status}); err != nil {
-		if clearErr := m.opts.State.Agents.SetMovedTo(context.WithoutCancel(ctx), a.ID, ""); clearErr != nil {
+		if clearErr := m.opts.State.Agents.SetMovedTo(context.WithoutCancel(ctx), a.ID, state.MoveTarget{}); clearErr != nil {
 			m.opts.Logger.Warn("agents: clearing a move that didn't go ahead", "agent", a.ID, "err", clearErr)
 		}
 		return nil, err
@@ -171,7 +172,7 @@ func (m *Manager) movable(ctx context.Context, r *agent) error {
 // session may still be working. Take it back and let the ordinary stop
 // path wait for its exit before releasing the worktrees.
 func (m *Manager) endMoved(ctx context.Context, rec *state.Agent) {
-	m.opts.Logger.Info("agents: finishing a move cut short by a restart", "agent", rec.ID, "to", rec.MovedTo)
+	m.opts.Logger.Info("agents: finishing a move cut short by a restart", "agent", rec.ID, "to", rec.MovedTo.Harness)
 	s, joined, err := m.recovery.adoptSession(ctx, rec)
 	if err != nil {
 		// Without knowing the old writer is gone it isn't safe to start another.
@@ -180,18 +181,22 @@ func (m *Manager) endMoved(ctx context.Context, rec *state.Agent) {
 	}
 	if !joined {
 		m.endRestored(ctx, rec, func(at agentfsm.When) agentfsm.Event {
-			return agentfsm.End{When: at, Reason: "moved to " + rec.MovedTo, Keep: true}
+			return agentfsm.End{When: at, Reason: "moved to " + rec.MovedTo.Harness, Keep: true}
 		})
 		return
 	}
-	a, err := m.restore(rec, s, nil)
+	turn := agentfsm.NoTurn
+	if rec.MovedTo.Turning {
+		turn = agentfsm.Turning
+	}
+	a, err := m.restore(rec, s, nil, turn)
 	if err != nil {
 		m.opts.Logger.Error("agents: restoring a moved agent", "agent", rec.ID, "err", err)
 		_ = stopLate(s.conv, m.opts.Clock)
 		return
 	}
 	// Queue the end before the pump can treat an exit as a crash.
-	m.stopForMove(ctx, a, rec.MovedTo)
+	m.stopForMove(ctx, a, rec.MovedTo.Harness)
 	if err := m.takeOn(ctx, a, a.session()); err != nil {
 		m.opts.Logger.Error("agents: taking back a moved agent", "agent", rec.ID, "err", err)
 	}

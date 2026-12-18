@@ -18,7 +18,7 @@ func TestMovedIsEveryTicketWhoseNewestAgentEndedMoved(t *testing.T) {
 	ctx := context.Background()
 	moved := func(id ident.AgentID) {
 		t.Helper()
-		require.NoError(t, f.Agents.SetMovedTo(ctx, id, "codex"))
+		require.NoError(t, f.Agents.SetMovedTo(ctx, id, state.MoveTarget{Harness: "codex"}))
 		f.setState(t, id, state.StateDone)
 	}
 	// Moved, nothing since: wanted.
@@ -31,14 +31,14 @@ func TestMovedIsEveryTicketWhoseNewestAgentEndedMoved(t *testing.T) {
 	f.createAgent(t, "a3", "2")
 	// Marked, but not ended yet.
 	f.createAgent(t, "a4", "3")
-	require.NoError(t, f.Agents.SetMovedTo(ctx, "a4", "codex"))
+	require.NoError(t, f.Agents.SetMovedTo(ctx, "a4", state.MoveTarget{Harness: "codex"}))
 	// Ended without a move.
 	f.createAgent(t, "a5", "4")
 	f.setState(t, "a5", state.StateDone)
 	// A move cleared before the end.
 	f.createAgent(t, "a6", "5")
-	require.NoError(t, f.Agents.SetMovedTo(ctx, "a6", "codex"))
-	require.NoError(t, f.Agents.SetMovedTo(ctx, "a6", ""))
+	require.NoError(t, f.Agents.SetMovedTo(ctx, "a6", state.MoveTarget{Harness: "codex"}))
+	require.NoError(t, f.Agents.SetMovedTo(ctx, "a6", state.MoveTarget{}))
 	f.setState(t, "a6", state.StateDone)
 
 	got, err := f.Agents.Moved(ctx, []ident.TicketID{"1", "2", "3", "4", "5", "6"})
@@ -50,7 +50,7 @@ func TestMovedIsEveryTicketWhoseNewestAgentEndedMoved(t *testing.T) {
 
 	a, err := f.Agents.Get(ctx, "a1")
 	require.NoError(t, err)
-	assert.Equal(t, "codex", a.MovedTo)
+	assert.Equal(t, "codex", a.MovedTo.Harness)
 }
 
 func TestSetMovedToRefusesAnEndedAgent(t *testing.T) {
@@ -58,7 +58,7 @@ func TestSetMovedToRefusesAnEndedAgent(t *testing.T) {
 	f := newFixture(t)
 	f.createAgent(t, "a1", "1")
 	f.setState(t, "a1", state.StateDone)
-	require.ErrorIs(t, f.Agents.SetMovedTo(context.Background(), "a1", "codex"), state.ErrEnded)
+	require.ErrorIs(t, f.Agents.SetMovedTo(context.Background(), "a1", state.MoveTarget{Harness: "codex"}), state.ErrEnded)
 }
 
 func TestForTicketIsTheHarnessHistoryOldestFirst(t *testing.T) {

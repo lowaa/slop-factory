@@ -97,7 +97,7 @@ func TestAMoveBetweenTurnsHandsTheTicketOver(t *testing.T) {
 	history, err := f.state.Agents.ForTicket(f.ctx(), tk.ID)
 	require.NoError(t, err)
 	require.Len(t, history, 2)
-	assert.Equal(t, "codex", history[0].MovedTo)
+	assert.Equal(t, "codex", history[0].MovedTo.Harness)
 	assert.Empty(t, history[1].MovedTo)
 }
 
@@ -137,6 +137,7 @@ func TestAMoveMidTurnTellsTheAgentToCommitFirst(t *testing.T) {
 	require.NoError(t, err)
 	notice := f.user(s)
 	assert.True(t, notice.MidTurn)
+	assert.True(t, f.agentFor(tk.ID).MovedTo.Turning)
 	assert.Contains(t, notice.Text, "Commit your work in progress to your branch now")
 	assert.Zero(t, f.count(ofType(agent.Agent, agents.EventFinished)), "its turn is let end")
 
@@ -333,7 +334,7 @@ func TestAMoveCutShortByARestartIsFinished(t *testing.T) {
 	s, tk, agent := f.startedAgent("t", nil)
 	f.turn(s, func() { f.ask(agent) })
 	f.await(agents.EventState, toState(state.StateWaitingUser))
-	require.NoError(t, f.state.Agents.SetMovedTo(f.ctx(), agent.Agent, "codex"))
+	require.NoError(t, f.state.Agents.SetMovedTo(f.ctx(), agent.Agent, state.MoveTarget{Harness: "codex"}))
 	codex := tickets.AgentSpec{Harness: "codex"}
 	_, err := f.tickets.Update(f.ctx(), ident.UserPrincipal(), tk.ID, &tickets.TicketChange{Agent: &codex})
 	require.NoError(t, err)
@@ -351,6 +352,7 @@ type survivingMoveSession struct {
 	harness.Conversation
 	events  chan harness.Event
 	stopped chan struct{}
+	notice  string
 }
 
 func (s *survivingMoveSession) Events() <-chan harness.Event { return s.events }
@@ -358,6 +360,10 @@ func (s *survivingMoveSession) Ref() harness.ConversationRef {
 	return harness.ConversationRef{ID: "old"}
 }
 func (s *survivingMoveSession) Undelivered() []*harness.Message { return nil }
+func (s *survivingMoveSession) Send(_ context.Context, msg *harness.Message) error {
+	s.notice = msg.Text
+	return nil
+}
 func (s *survivingMoveSession) Stop(context.Context, bool) error {
 	close(s.stopped)
 	s.events <- harness.Event{Kind: harness.Exited}
@@ -373,7 +379,9 @@ func TestAMoveStopsASessionThatSurvivedARestart(t *testing.T) {
 	f.await(agents.EventState, toState(state.StateWaitingUser))
 	old := &survivingMoveSession{events: make(chan harness.Event, 1), stopped: make(chan struct{})}
 	f.restartWith(func() {
-		require.NoError(t, f.state.Agents.SetMovedTo(f.ctx(), agent.Agent, "codex"))
+		_, changeErr := f.state.Agents.SetState(f.ctx(), &state.Transition{Agent: agent.Agent, To: state.StateWorking})
+		require.NoError(t, changeErr)
+		require.NoError(t, f.state.Agents.SetMovedTo(f.ctx(), agent.Agent, state.MoveTarget{Harness: "codex", Turning: true}))
 		_, err := f.tickets.Update(f.ctx(), ident.UserPrincipal(), tk.ID, &tickets.TicketChange{Agent: &tickets.AgentSpec{Harness: "codex"}})
 		require.NoError(t, err)
 		f.hooks.set(func(h *harnessHooks) {
@@ -381,6 +389,7 @@ func TestAMoveStopsASessionThatSurvivedARestart(t *testing.T) {
 			h.start = func(context.Context, *harness.Workspace, *harness.ConversationRef) error {
 				select {
 				case <-old.stopped:
+					assert.Contains(t, old.notice, "Commit your work in progress to your branch now")
 				default:
 					t.Error("successor started while old session still running")
 				}
@@ -450,11 +459,13 @@ func TestMoveInDiscussionKeepsTheDecisionWithTheUser(t *testing.T) {
 func TestAMoveInterruptedBeforeChangingTheTicketResumesTheOriginalAgent(t *testing.T) {
 	t.Parallel()
 	f := newFixtureFor(t, moveCfg, bothHarnesses)
-	s, tk, a := f.startedAgent("export", nil)
+	s, tk, a := f.startedAgent("export", func(nt *tickets.NewTicket) {
+		nt.Agent = tickets.AgentSpec{Harness: "claude-code", Model: "old-model"}
+	})
 	f.turn(s, func() { f.ask(a) })
 	f.await(agents.EventState, toState(state.StateWaitingUser))
 	f.restartWith(func() {
-		require.NoError(t, f.state.Agents.SetMovedTo(f.ctx(), a.Agent, "codex"))
+		require.NoError(t, f.state.Agents.SetMovedTo(f.ctx(), a.Agent, state.MoveTarget{Harness: "claude-code", Model: "new-model"}))
 	})
 	next := f.session()
 	f.mgr.WaitStarts()
@@ -462,4 +473,76 @@ func TestAMoveInterruptedBeforeChangingTheTicketResumesTheOriginalAgent(t *testi
 	assert.Equal(t, a.Agent, f.agentFor(tk.ID).ID)
 	assert.Empty(t, f.agentFor(tk.ID).MovedTo)
 	assert.Equal(t, 1, f.openAsks(a.Agent))
+}
+
+func TestFailedMoveSuccessorKeepsWorktreesAndHandover(t *testing.T) {
+	t.Parallel()
+	f := newFixtureFor(t, moveCfg, bothHarnesses)
+	s, tk, a := f.startedAgent("export", nil)
+	f.turn(s, func() { f.ask(a) })
+	f.await(agents.EventState, toState(state.StateWaitingUser))
+	_, err := f.state.Messages.Enqueue(f.ctx(), &state.NewMessage{
+		From: state.UserParty, To: state.AgentParty(a.Agent), Kind: state.KindTell, Body: "use the staging files",
+	})
+	require.NoError(t, err)
+	f.hooks.set(func(h *harnessHooks) {
+		h.send = func(context.Context, ident.AgentID, *harness.Message) error { return errBackendAway }
+	})
+	_, err = f.moveTo(tk.ID, "codex")
+	require.NoError(t, err)
+	f.await(agents.EventMisconfigure, heldFor(tk.ID))
+	f.mgr.WaitStarts()
+	_ = f.session()
+	assert.NotContains(t, f.wts.cleanups, tk.ID)
+	pending, err := f.state.Agents.Moved(f.ctx(), []ident.TicketID{tk.ID})
+	require.NoError(t, err)
+	assert.True(t, pending[tk.ID])
+
+	f.hooks.set(func(h *harnessHooks) { h.send = nil })
+	f.setStatus(tk.ID, tickets.StatusPreparing)
+	f.mgr.Kick()
+	kick := f.user(f.session())
+	f.mgr.WaitStarts()
+	assert.Empty(t, f.agentFor(tk.ID).HandoverFrom)
+	assert.Contains(t, kick.Text, "use the staging files")
+	assert.Contains(t, kick.Text, "Agent "+string(a.Agent)+" worked it on claude-code")
+	assert.Equal(t, 1, f.openAsks(f.agentFor(tk.ID).ID))
+}
+
+func TestMoveDoesNotOverwriteAConcurrentSpecChange(t *testing.T) {
+	t.Parallel()
+	f := newFixtureFor(t, moveCfg, bothHarnesses)
+	s, tk, a := f.startedAgent("export", nil)
+	f.turn(s, func() { f.ask(a) })
+	f.await(agents.EventState, toState(state.StateWaitingUser))
+	f.mgr.WaitStarts()
+	edit := tickets.AgentSpec{Harness: "claude-code", Effort: "high"}
+	f.racing.afterGet(tk.ID, func() {
+		_, err := f.tickets.Update(f.ctx(), ident.UserPrincipal(), tk.ID, &tickets.TicketChange{Agent: &edit})
+		assert.NoError(t, err)
+	})
+	_, err := f.moveTo(tk.ID, "codex")
+	require.ErrorIs(t, err, tickets.ErrSpecChanged)
+	assert.Equal(t, edit, f.ticket(tk.ID).Agent)
+	assert.Empty(t, f.agentFor(tk.ID).MovedTo)
+	assert.Equal(t, 1, f.openAsks(a.Agent))
+}
+
+func TestMoveWaitsIfTheSurvivingSessionCannotBeAdopted(t *testing.T) {
+	t.Parallel()
+	f := newFixtureFor(t, moveCfg, bothHarnesses)
+	s, tk, a := f.startedAgent("export", nil)
+	f.turn(s, func() { f.ask(a) })
+	f.await(agents.EventState, toState(state.StateWaitingUser))
+	f.restartWith(func() {
+		require.NoError(t, f.state.Agents.SetMovedTo(f.ctx(), a.Agent, state.MoveTarget{Harness: "codex"}))
+		_, err := f.tickets.Update(f.ctx(), ident.UserPrincipal(), tk.ID, &tickets.TicketChange{Agent: &tickets.AgentSpec{Harness: "codex"}})
+		require.NoError(t, err)
+		f.hooks.set(func(h *harnessHooks) {
+			h.adopt = func(context.Context, ident.AgentID, string) (harness.Conversation, error) { return nil, errBackendAway }
+		})
+	})
+	f.await(agents.EventUserTold, toldContaining("could not take back the old session"))
+	assert.Equal(t, a.Agent, f.agentFor(tk.ID).ID)
+	assert.NotContains(t, f.wts.cleanups, tk.ID)
 }

@@ -344,7 +344,7 @@ var (
 	giveUp = doOn("give up", func(c *agentCtx, ev GiveUp, o out) {
 		c.Recovering = false
 		note(o, ev.Why)
-		o.Emit(Cleanup{})
+		o.Emit(Cleanup{KeepWorktrees: ev.Keep})
 		o.Emit(Record{Type: api.EventReleased, Why: ev.Why, LeaveTicket: ev.LeaveTicket})
 	})
 

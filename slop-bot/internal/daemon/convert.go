@@ -96,7 +96,7 @@ func apiHarnessRuns(as []*state.Agent) []api.HarnessRun {
 	for _, a := range as {
 		out = append(out, api.HarnessRun{
 			Agent: string(a.ID), Spec: api.AgentSpec{Harness: a.Harness, Model: a.Model, Effort: a.Effort},
-			State: string(a.State), Started: a.CreatedAt, Ended: a.EndedAt, MovedTo: a.MovedTo,
+			State: string(a.State), Started: a.CreatedAt, Ended: a.EndedAt, MovedTo: a.MovedTo.Harness,
 		})
 	}
 	return out

@@ -58,18 +58,12 @@ func (m *Manager) spawn(ctx context.Context, t *tickets.Ticket, pool state.Pool)
 
 func (m *Manager) spawnAgent(ctx context.Context, t *tickets.Ticket, pool state.Pool) error {
 	// Read before recording the new agent, which becomes the latest.
-	from := m.movedFrom(ctx, t.ID)
-	// The ended row becomes visible before the old actor has finished
-	// requeueing messages, removing harness trust and saving its transcript.
-	if from != nil {
-		if old, ok := m.agentOf(from.ID); ok {
-			if err := waitCtx(ctx, old.actor.Done()); err != nil {
-				return err
-			}
-		}
+	from, err := m.movedFrom(ctx, t.ID)
+	if err != nil {
+		return err
 	}
 	m.spawning.RLock()
-	c, err := m.createAgent(ctx, t, pool)
+	c, err := m.createAgent(ctx, t, pool, from)
 	m.spawning.RUnlock()
 	if err != nil || c == nil {
 		return err
@@ -105,6 +99,11 @@ func (m *Manager) spawnAgent(ctx context.Context, t *tickets.Ticket, pool state.
 		m.abortStart(ctx, a, t, err)
 		return err
 	}
+	if from != nil {
+		if err := m.storeWrite(func(ctx context.Context) error { return m.opts.State.Agents.HandoverComplete(ctx, id) }); err != nil {
+			m.opts.Logger.Warn("agents: recording a completed handover", "agent", id, "err", err)
+		}
+	}
 	// In step with whatever the ticket did while the agent started, and an
 	// open ticket's work starts now: no event may come to say so.
 	m.syncNow(ctx, t.ID)
@@ -125,7 +124,7 @@ type created struct {
 // side of spawning: a reload takes away no harness or repo it is using
 // meanwhile (Reconfigure). Nil, with no error, is a start that waits: its
 // harness is at its limit.
-func (m *Manager) createAgent(ctx context.Context, t *tickets.Ticket, pool state.Pool) (*created, error) {
+func (m *Manager) createAgent(ctx context.Context, t *tickets.Ticket, pool state.Pool, from *state.Agent) (*created, error) {
 	// A switch or reload since scheduling may have changed the default,
 	// the configured model, or which harnesses are held.
 	spec, err := m.specFor(ctx, t)
@@ -152,19 +151,13 @@ func (m *Manager) createAgent(ctx context.Context, t *tickets.Ticket, pool state
 	if err != nil {
 		return nil, err
 	}
-	var wts []*worktree.Worktree
-	if len(t.Repos) > 0 {
-		if wts, err = m.opts.Worktrees.Create(ctx, t.ID, t.Repos, t.Repos[0]); err != nil {
-			// What Create made before failing is nobody's yet: clean it up
-			// rather than leave it for a cleanup that has no record of it.
-			m.reportCleanup(ctx, "", t.ID, m.opts.Worktrees.Cleanup(context.WithoutCancel(ctx), t.ID, wts))
-			if m.base.Err() != nil {
-				// Cut short by the daemon stopping, not a ticket that can't
-				// run: the next start tries again.
-				return nil, fmt.Errorf("agents: creating worktrees for ticket %s: %w", t.ID, err)
-			}
-			return nil, m.misconfigure(ctx, t, fmt.Errorf("creating worktrees: %w%s", err, brokenHint(t.ID, err)))
-		}
+	var predecessor ident.AgentID
+	if from != nil {
+		predecessor = from.ID
+	}
+	wts, err := m.createWorktrees(ctx, t, from != nil)
+	if err != nil {
+		return nil, err
 	}
 	blocked := len(t.BlockedBy) > 0
 	if _, err := m.opts.State.Agents.Create(ctx, &state.NewAgent{
@@ -172,13 +165,32 @@ func (m *Manager) createAgent(ctx context.Context, t *tickets.Ticket, pool state
 		// harness up by it.
 		ID: id, Ticket: t.ID, Harness: spec.Harness, Driver: h.Driver(), Model: spec.Model, Effort: spec.Effort,
 		Pool: pool, State: state.StateStarting, Reason: "spawned", TokenHash: hash,
-		Worktrees: stateWorktrees(wts),
+		Worktrees: stateWorktrees(wts), HandoverFrom: predecessor,
 		// The kick-off says so.
 		BlockedTold: blocked,
 	}); err != nil {
 		return nil, err
 	}
 	return &created{id: id, h: h, spec: spec, wts: wts, token: token, blocked: blocked}, nil
+}
+
+func (m *Manager) createWorktrees(ctx context.Context, t *tickets.Ticket, handover bool) ([]*worktree.Worktree, error) {
+	if len(t.Repos) == 0 {
+		return nil, nil
+	}
+	wts, err := m.opts.Worktrees.Create(ctx, t.ID, t.Repos, t.Repos[0])
+	if err == nil {
+		return wts, nil
+	}
+	// A partially successful Create may have returned existing worktrees
+	// still holding the predecessor's work.
+	if !handover {
+		m.reportCleanup(ctx, "", t.ID, m.opts.Worktrees.Cleanup(context.WithoutCancel(ctx), t.ID, wts))
+	}
+	if m.base.Err() != nil {
+		return nil, fmt.Errorf("agents: creating worktrees for ticket %s: %w", t.ID, err)
+	}
+	return nil, m.misconfigure(ctx, t, fmt.Errorf("creating worktrees: %w%s", err, brokenHint(t.ID, err)))
 }
 
 // kickOff gives a new agent its ticket. It goes through the inbox like any
@@ -221,9 +233,8 @@ func (m *Manager) misconfigure(ctx context.Context, t *tickets.Ticket, cause err
 	return fmt.Errorf("%w: ticket %s: %w", errMisconfigured, t.ID, cause)
 }
 
-// failStart ends an agent that never got going: it is released and its
-// worktrees cleaned up, so the ticket isn't wedged behind a live agent
-// nothing runs. A harness that won't start is a spec that can't run here,
+// failStart releases an agent that never got going, keeping any worktrees
+// it inherited. A harness that won't start is a spec that can't run here,
 // so the ticket is parked as misconfigured rather than retried in a loop;
 // a start cut short by the daemon stopping is retried on the next start.
 func (m *Manager) failStart(ctx context.Context, id ident.AgentID, t *tickets.Ticket, cause error) {
@@ -270,13 +281,13 @@ func (m *Manager) endRecord(ctx context.Context, rec *state.Agent, reason string
 // it is released, and its ticket left for its caller to decide on.
 func (m *Manager) releaseRecord(ctx context.Context, rec *state.Agent, why string) {
 	m.endRestored(ctx, rec, func(at agentfsm.When) agentfsm.Event {
-		return agentfsm.GiveUp{When: at, Why: why, LeaveTicket: true}
+		return agentfsm.GiveUp{When: at, Why: why, LeaveTicket: true, Keep: rec.HandoverFrom != ""}
 	})
 }
 
 // endRestored restores rec's machine and gives it the event end makes,
 // and returns once the agent's end has run: the caller (a start, the
-// scheduler) goes on with the agent ended, its worktrees gone.
+// scheduler) goes on with the agent ended and cleanup complete.
 func (m *Manager) endRestored(ctx context.Context, rec *state.Agent, end func(agentfsm.When) agentfsm.Event) {
 	ctx = context.WithoutCancel(ctx)
 	a, err := m.restore(rec, nil, nil)
@@ -598,7 +609,7 @@ func (m *Manager) resumeAll(ctx context.Context) error {
 		switch {
 		case ending:
 			m.endForTicket(ctx, a, t.Status)
-		case a.MovedTo != "":
+		case a.MovedTo.Harness != "":
 			m.endMoved(ctx, a)
 		case a.ConversationID == "":
 			m.releaseRecord(ctx, a, "it never started a conversation to resume")
@@ -621,18 +632,20 @@ func (m *Manager) resumeTickets(ctx context.Context, live []*state.Agent) (map[i
 		}
 		t, err := m.opts.Tickets.Get(ctx, a.Ticket)
 		if err != nil {
-			if m.opts.RequireAssignment || a.MovedTo != "" {
+			if m.opts.RequireAssignment || a.MovedTo.Harness != "" {
 				return nil, fmt.Errorf("checking assignment before resuming %s: %w", a.ID, err)
 			}
 			continue
 		}
 		// The ticket update commits a move. A crash after marking the
 		// agent but before that update leaves its original session in charge.
-		if a.MovedTo != "" && a.MovedTo != t.Agent.Harness {
-			if err := m.opts.State.Agents.SetMovedTo(ctx, a.ID, ""); err != nil {
+		dest := a.MovedTo
+		requested := tickets.AgentSpec{Harness: dest.Harness, Model: dest.Model, Effort: dest.Effort}
+		if dest.Harness != "" && requested != t.Agent {
+			if err := m.opts.State.Agents.SetMovedTo(ctx, a.ID, state.MoveTarget{}); err != nil {
 				return nil, err
 			}
-			a.MovedTo = ""
+			a.MovedTo = state.MoveTarget{}
 		}
 		checked[a.Ticket] = t
 	}
