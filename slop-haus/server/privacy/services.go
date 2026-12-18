@@ -21,9 +21,12 @@ type Config struct {
 	Engine engine.Engine
 	// Secret keys the consent cookie's seal, through its own derived key.
 	Secret []byte
-	// SecureCookies is whether the board is served over https.
-	SecureCookies bool
-	Logger        slog.Handler
+	// InsecureCookies leaves the consent cookie's Secure attribute off, for a
+	// board served over plain http (local development, a throwaway stack).
+	// The zero value is Secure, like the kit's, so a caller that forgets it
+	// never sends the cookie in the clear.
+	InsecureCookies bool
+	Logger          slog.Handler
 }
 
 // Services is slop-haus's consent and legal-document handlers, ready to
@@ -63,7 +66,7 @@ func Setup(ctx context.Context, cfg *Config) (*Services, error) {
 	if err != nil {
 		return nil, err
 	}
-	codec, err := consent.NewCookieCodec(&consent.CookieConfig{Name: CookieName, Secret: cfg.Secret, Secure: cfg.SecureCookies})
+	codec, err := consent.NewCookieCodec(&consent.CookieConfig{Name: CookieName, Secret: cfg.Secret, Insecure: cfg.InsecureCookies})
 	if err != nil {
 		return nil, err
 	}

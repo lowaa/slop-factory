@@ -248,3 +248,34 @@ func (h *recordingHandler) has(substr string) bool {
 	}
 	return false
 }
+
+// The consent cookie is Secure unless the board is served over plain http:
+// there a browser on a host other than localhost drops a Secure cookie, and
+// the visitor would be asked again on every visit.
+func TestServe_ConsentCookieIsSecureUnlessServedOverPlainHTTP(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		httpsPublicBase bool
+		secure          bool
+	}{
+		"https public base url": {httpsPublicBase: true, secure: true},
+		"http public base url":  {httpsPublicBase: false, secure: false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			b := boot(t, &bootOptions{httpsPublicBase: tc.httpsPublicBase})
+
+			st, _ := b.consentState(t, nil)
+			body := `{"source":"banner","decisions":[{"purpose":"analytics","granted":false,"document_version":"` +
+				st.Purposes[1].DocumentVersion + `","based_on":0}]}`
+			resp := do(t, &request{method: http.MethodPut, url: b.base + "/api/privacy/consent", body: body,
+				header: map[string]string{"Origin": b.cfg.PublicBaseURL}})
+			require.Equal(t, http.StatusOK, resp.code, resp.body)
+
+			cookie, err := http.ParseSetCookie(resp.header.Get("Set-Cookie"))
+			require.NoError(t, err)
+			assert.Equal(t, privacy.CookieName, cookie.Name)
+			assert.Equal(t, tc.secure, cookie.Secure)
+		})
+	}
+}

@@ -100,6 +100,10 @@ type bootOptions struct {
 	attemptsAddOff bool
 	// replays sets REPLAYS_ENABLED=true; it is off unless set.
 	replays bool
+	// httpsPublicBase gives PUBLIC_BASE_URL an https scheme, as a deployment
+	// behind a TLS-terminating proxy has. The test still reaches the
+	// listener over plain http at base.
+	httpsPublicBase bool
 }
 
 // boot starts serve and waits until /healthz answers. The server is stopped
@@ -111,12 +115,16 @@ func boot(t *testing.T, opts *bootOptions) *booted {
 	bound := map[string]net.Listener{}
 	listen := bindAddr(t, bound)
 	base := "http://" + listen
+	publicBase := base
+	if opts.httpsPublicBase {
+		publicBase = "https://" + listen
+	}
 	args := []string{
 		"--database-url=" + ownerDSN,
 		"--app-db-role=" + role,
 		"--app-db-password=" + password,
 		"--listen-addr=" + listen,
-		"--public-base-url=" + base,
+		"--public-base-url=" + publicBase,
 		"--jwt-secret=" + bootJWTSecret,
 		"--email-backend=log",
 		"--build-tag=" + bootBuildTag,
