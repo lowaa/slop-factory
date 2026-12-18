@@ -25,6 +25,7 @@ type outMsg struct {
 	Ev      string `json:"ev"`
 	ID      string `json:"id,omitempty"`
 	Outcome string `json:"outcome,omitempty"`
+	Cause   string `json:"cause,omitempty"`
 	Tool    string `json:"tool,omitempty"`
 	Text    string `json:"text,omitempty"`
 	Input   int64  `json:"input,omitempty"`
@@ -40,6 +41,7 @@ type Command struct {
 	Cmd string `json:"cmd"`
 	// Outcome for turn_end: completed | interrupted | failed.
 	Outcome string `json:"outcome,omitempty"`
+	Cause   string `json:"cause,omitempty"`
 	// Tool for tool_start and tool_end.
 	Tool string `json:"tool,omitempty"`
 	// Text of text; and for tool_start and tool_end, the input and output

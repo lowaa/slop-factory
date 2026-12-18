@@ -25,6 +25,7 @@ type snapshot struct {
 	Tools          map[string]string          `json:"tools,omitempty"`
 	Usage          *harness.Usage             `json:"usage,omitempty"`
 	LastError      string                     `json:"last_error,omitempty"`
+	LastInfo       any                        `json:"last_info,omitempty"`
 
 	Effort     string         `json:"effort,omitempty"`
 	Permissive bool           `json:"permissive,omitempty"`
@@ -55,7 +56,7 @@ func (c *codec) Snapshot() (json.RawMessage, error) {
 	s := &snapshot{
 		ThreadID: c.threadID, TurnID: c.turnID, NextID: c.nextID,
 		Starting: c.starting, InterruptAsked: c.interruptAsked, Interrupted: c.interrupted,
-		Tools: c.tools, Usage: c.usage, LastError: c.lastError,
+		Tools: c.tools, Usage: c.usage, LastError: c.lastError, LastInfo: c.lastInfo,
 		Effort: c.opts.effort, Permissive: c.opts.permissive, Guarded: c.opts.guard != nil,
 		Agent: c.opts.by.Agent, Ticket: c.opts.by.Ticket,
 		Pending: make(map[int64]*pendingSnapshot, len(c.pending)),
@@ -85,7 +86,7 @@ func (c *codec) Restore(state json.RawMessage) ([]harness.Event, error) {
 	defer c.mu.Unlock()
 	c.threadID, c.turnID, c.nextID = s.ThreadID, s.TurnID, s.NextID
 	c.starting, c.interruptAsked, c.interrupted = s.Starting, s.InterruptAsked, s.Interrupted
-	c.usage, c.lastError = s.Usage, s.LastError
+	c.usage, c.lastError, c.lastInfo = s.Usage, s.LastError, s.LastInfo
 	c.tools = map[string]string{}
 	for id, tool := range s.Tools {
 		c.tools[id] = tool

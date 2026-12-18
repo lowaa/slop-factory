@@ -688,3 +688,41 @@ func TestAThreadWithoutAUsableIDFailsTheHandshake(t *testing.T) {
 	_, err := f.c.Open(context.Background(), f.w, pl.next)
 	assert.ErrorContains(t, err, "usable thread id")
 }
+
+func TestRecordedTurnFailure(t *testing.T) {
+	t.Parallel()
+	for file, cause := range map[string]harness.FailureCause{"turn_limit": harness.FailureLimit, "turn_context": harness.FailureContext} {
+		f := newFixture(t, nil)
+		evs := newPlayer(t, f.p, file).decode(f.c, f.w, nil)
+		require.Equal(t, []harness.EventKind{harness.TurnStarted, harness.TurnEnded}, kinds(evs))
+		assert.Equal(t, harness.TurnFailed, evs[1].Outcome)
+		assert.Equal(t, cause, evs[1].Cause)
+		if cause == harness.FailureLimit {
+			require.NotNil(t, evs[1].Limit)
+			assert.Equal(t, 17, evs[1].Limit.ResetsAt.Local().Hour())
+		}
+	}
+}
+
+func TestFailureDetails(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	decode := func(line string) []harness.Event {
+		evs, err := f.decode([]byte(line))
+		require.NoError(t, err)
+		return evs
+	}
+	for _, retry := range []string{"true", "false"} {
+		decode(`{"method":"turn/started","params":{"turn":{"id":"1"}}}`)
+		decode(`{"method":"error","params":{"turnId":"1","willRetry":` + retry + `,"error":{"message":"no capacity","codexErrorInfo":"rateLimitExceeded"}}}`)
+		ev := decode(`{"method":"turn/completed","params":{"turn":{"id":"1","status":"failed","error":null}}}`)[0]
+		assert.Equal(t, retry == "false", ev.Cause == harness.FailureLimit)
+	}
+	f.open()
+	f.send("first")
+	evs := decode(`{"id":` + string(f.p.ids[protocol.MethodTurnStart]) + `,"error":{"code":-32600,"message":"You've hit your usage limit. Try again at Dec 23rd, 2026 3:00 PM."}}`)
+	require.Equal(t, harness.FailureLimit, evs[1].Cause)
+	assert.True(t, time.Date(2026, 12, 23, 15, 0, 0, 0, time.Local).Equal(evs[1].Limit.ResetsAt))
+	ev := decode(`{"method":"turn/completed","params":{"turn":{"status":"failed","error":{"message":"usage limit reached","codexErrorInfo":{"httpConnectionFailed":{}}}}}}`)[0]
+	assert.Empty(t, ev.Cause)
+}

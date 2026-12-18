@@ -27,6 +27,7 @@ type Persisted struct {
 	Decl        Declared
 	Summary     string
 	HoldsSlot   bool
+	LimitWait   bool
 	Nudges      int
 	Recoveries  int
 	BlockedTold bool
@@ -81,6 +82,7 @@ func MoveOf(def *Definition, c *Commit) (mv *Move, ok bool) {
 		Agent: a.ID, Ticket: a.Ticket,
 		Persisted: PersistedOf(st, a),
 	}
+	mv.LimitWait = leaf == LimitWait
 	if was, _ := def.LeafIn(c.From, Activity); was == leaf {
 		return mv, true
 	}
@@ -122,6 +124,7 @@ type Status struct {
 	// stopped to free a process (the guards of the same names).
 	Active, Parkable bool
 	HoldsSlot        bool
+	LimitWait        bool
 	// BlockedTold is what the agent was last told about its ticket's
 	// blockers.
 	BlockedTold bool
@@ -145,7 +148,7 @@ type Status struct {
 // StatusOf is the machine's status as v and c have it.
 func StatusOf(v fsm.View[State], c *Ctx) Status {
 	st := Status{
-		Since: c.Since, Active: active(c, v), Parkable: parkable(c, v), HoldsSlot: c.HoldsSlot, BlockedTold: c.BlockedTold,
+		Since: c.Since, LimitWait: v.Is(LimitWait), Active: active(c, v), Parkable: parkable(c, v), HoldsSlot: c.HoldsSlot, BlockedTold: c.BlockedTold,
 		Turning: v.Is(Turning), ConvUp: convUp(c), Resuming: c.Resuming,
 		Attaching: v.Is(Attaching), Finishing: v.Is(Finishing), Parking: v.Is(Parking), Parked: v.Is(Parked),
 		Draining: v.Is(Draining), Ending: v.Is(Ending),

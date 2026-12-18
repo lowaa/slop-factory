@@ -5,6 +5,7 @@ Agent (parallel)
     not resumed: stopping: on ResumeFailed (internal) [resume current, stopping] do drop the conversation
     on ResumeFailed (ignore) [else]
     delivered: on Delivered (internal) do count the delivery
+    on LimitCleared (ignore)
     on Ready (ignore)
     on TurnStarted (ignore)
     on Progress (ignore)
@@ -47,6 +48,7 @@ Agent (parallel)
       on PermissionAsked (ignore) [else]
       declared done: on Settle (internal) [done] do finish
       on Settle (ignore) [quiet]
+      plan limit reached: on Settle -> LimitWait [plan limit] do consume the declaration, slot given back, queue for a slot
       messages pending: on Settle (internal) [pending] do deliver
       asked the user: on Settle -> WaitingUser [open asks] do consume the declaration
       raised a discussion: on Settle -> Discussion [in discussion] do consume the declaration
@@ -72,7 +74,7 @@ Agent (parallel)
       resuming: on Resume (internal) [resumable, within its recoveries] do resume the conversation
       resume dropped: on Resume (internal) [else] do drop the recovery
       resumed while stopping: on Resumed (internal) [resume current, stopping] do let go
-      resumed: on Resumed (internal) [resume current, not stopping] do resumed
+      resumed: on Resumed (internal) [resume current, not stopping] do resumed, deliver
       on Resumed (ignore) [else]
       given up: on GiveUp -> Released [no conversation, not held] do give up
       give-up dropped: on GiveUp (internal) [else] do drop the recovery
@@ -120,6 +122,11 @@ Agent (parallel)
         Stalled (leaf)
           active again: on Progress -> BusyChoice [current conversation]
           on Progress (ignore) [else]
+        LimitWait (leaf)
+          plan limit cleared: on LimitCleared -> Idle [ready to retry] do notify of the reset, deliver
+          on LimitCleared (ignore) [else]
+          recover during plan wait: on HarnessExited (internal) [unexpected exit] do tell the user, recover
+          resumed during plan wait: on Resumed (internal) [resume current, not stopping] do resumed, queue for a slot
       Attached (leaf)
         on TurnStarted (ignore)
         on Settle (ignore)
@@ -139,7 +146,7 @@ Agent (parallel)
       died too often: on Resume (internal) [resumable, died too often] do give up
       resuming: on Resume (internal) [resumable, within its recoveries] do resume the conversation
       resume dropped: on Resume (internal) [else] do drop the recovery
-      resumed: on Resumed -> Idle [resume current, not stopping] do resumed
+      resumed: on Resumed -> Idle [resume current, not stopping] do resumed, deliver
       resumed while stopping: on Resumed (internal) [resume current, stopping] do let go
       on Resumed (ignore) [else]
       given up: on GiveUp -> Released [no conversation, not held] do give up
@@ -255,6 +262,7 @@ Agent (parallel)
       turn started: on TurnStarted -> Turning [current conversation] do turn began
       settled: on SettleFacts -> NoTurn [settle current] do settle
       conversation gone: on HarnessExited -> NoTurn [current conversation] do conversation gone
+      on LimitCleared (ignore)
       on Ready (ignore)
       on Progress (ignore)
       on TurnEnded (ignore)

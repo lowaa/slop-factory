@@ -47,7 +47,8 @@ Agent states:
 | `waiting_user` | has an open `ask`, or, mid-turn, its harness is waiting on a [permission ask](#permission-asks) |
 | `discussion` | raised a `discuss` |
 | `waiting_merge` | said `ready-to-merge` |
-| `stalled` | needs a person: too many nudges, a failed turn, or silence mid-turn |
+| `limit_wait` | the plan interrupted a turn. The agent waits for the [hold](#plan-limit-holds) and a free slot |
+| `stalled` | needs a person after too many nudges, another kind of turn failure, or silence mid-turn |
 | `attached` | a person has taken over in the harness's TUI (see [attach](#attach-and-hand-back)) |
 | `released` | handed to a person with `attach --no-resume`, or given up on (see below) |
 | `done` | the ticket's goal is met |
@@ -115,13 +116,13 @@ It has three parallel regions:
 
 | Region | What it is | Leaves |
 | --- | --- | --- |
-| **Activity** | what the agent is doing or waiting on. The only persisted one: its leaf is the state in the table above (`AwaitingPermission` is recorded as `waiting_user`, and restored as `WaitingUser`). | `Starting`; `Refining`, `Working`, `AwaitingPermission`; `Idle`, `WaitingUser`, `Discussion`, `WaitingMerge`, `Stalled`; `Attached`; `Exited`, `Crashed`; `Released`, `Done` |
+| **Activity** | what the agent is doing or waiting on. The only persisted one: its leaf is the state in the table above (`AwaitingPermission` is recorded as `waiting_user`, and restored as `WaitingUser`. A `LimitWait` is stored as `idle` with a flag in `agent_runs`). | `Starting`; `Refining`, `Working`, `AwaitingPermission`; `Idle`, `WaitingUser`, `Discussion`, `WaitingMerge`, `LimitWait`, `Stalled`; `Attached`; `Exited`, `Crashed`; `Released`, `Done` |
 | **Lifecycle** | an attach, a finish, a park, a drain or an end under way. Memory only. | `LifeLive`, `Attaching`, `Finishing`, `Parking`, `Parked`, `Draining`; `EndUnderWay`, `Over` |
 | **Turn** | the conversation's turn, and the fetch of the facts its end settles on. Memory only. | `NoTurn`, `Turning`, `Settling` |
 
 Activity groups its leaves, so a rule is stated once for the group: `Live`
 (everything running: `Busy` is `Refining`, `Working` and `AwaitingPermission`, a turn held up on a
-[permission ask](#permission-asks), `Between` the five
+[permission ask](#permission-asks), `Between` the six
 waiting states), `Dead` (`Exited`, `Crashed`) and `Ended` (`Released`,
 `Done`). Lifecycle's `Ending` is `EndUnderWay` and `Over`: entering `Ended`
 asks the owner for the end's work (`RunEnd`: the worktrees cleaned up, then
@@ -131,10 +132,10 @@ its actor stops once its last writes land. What moves between them:
 - **A turn begins** (`TurnStarted`): any live agent becomes `refining` or
   `working`, by the ticket's status. A person's turn in a joined session
   leaves it `attached`.
-- **A turn ends** (`TurnEnded`): the Turn region goes to `Settling` and asks
-  for the facts the end settles on (open asks, the ticket's status, blockers,
-  pending messages, the nudge count). When they arrive, the settle picks, in
-  order: a declared `done` finishes; pending messages are delivered; then
+- **A turn ends** (`TurnEnded`): the Turn region enters `Settling`. A plan
+  rejection settles immediately, before the harness can exit. Other turns
+  fetch the ticket and message facts first. A declared `done` takes priority,
+  followed by a plan wait. Otherwise the agent handles pending messages, then
   open asks, a discussion, a declared merge, an interruption, a failed turn
   (`stalled`), blockers (`idle`), and last a nudge. That is the order of
   [declarations, nudges and stalls](#declarations-nudges-and-stalls).
@@ -254,7 +255,7 @@ A turn that ends with none of these is **nudged**:
 a message from slop-bot asks it to say why it stopped. After
 `agents.nudges` nudges (default 3; 0 stalls it at the first), the next
 such stop makes it `stalled` and tells the user. A turn that ended because a person interrupted it is
-`idle`, not nudged, and a turn that failed is `stalled` at once. A turn
+`idle`. A plan rejection waits without a nudge. Other failures stall the agent. A turn
 that ends with none of the declarations on a ticket with open blockers
 leaves the agent `idle`, not nudged: it was told to wait, and slop-bot wakes
 it when they are done.
@@ -532,6 +533,17 @@ When any window of a harness reaches `harnesses.<name>.limit_threshold`
 those windows resets. When a harness reports no reset time, the hold lasts
 30 minutes. Agents already running are untouched, so they can finish. The
 user is told once per hold, and an event is logged per held ticket.
+
+A Codex or Claude Code turn that fails at a usage or rate limit puts
+the harness on hold too. The agent keeps its conversation and queue
+position across daemon restarts. `status` shows the last reset it needs,
+using the 30-minute deadline when the harness gave no time. Messages
+wait in its inbox. Agents on other harnesses can use the available slots.
+
+When the last hold clears, waiting agents resume oldest first within
+their pool’s `max_active`. Each gets a short continuation note and any
+queued messages. A context-window failure still stalls the agent. Waiting
+for a plan reset cannot free conversation space.
 
 A held ticket that left its harness, model and effort blank, and was never
 started, goes to another configured harness that isn't held. Any other

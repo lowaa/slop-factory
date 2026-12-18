@@ -264,12 +264,23 @@ const (
 	TurnFailed      TurnOutcome = "failed"
 )
 
+// FailureCause distinguishes failures that need different recovery. The zero
+// value covers other failures, including drivers without structured errors.
+type FailureCause string
+
+const (
+	FailureLimit   FailureCause = "limit"
+	FailureContext FailureCause = "context_window"
+)
+
 // Event is one thing that happened in a conversation.
 type Event struct {
 	Kind EventKind
 	At   time.Time
 	// Outcome is set on TurnEnded.
 	Outcome TurnOutcome
+	// A failed turn can also carry the exhausted window in Limit.
+	Cause FailureCause
 	// Tool is set on ToolStarted and ToolEnded.
 	Tool string
 	// Text is set on Text and Warning, and on TurnEnded when the harness

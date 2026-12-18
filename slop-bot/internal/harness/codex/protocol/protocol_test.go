@@ -16,6 +16,7 @@ import (
 // reads: notifications by method, responses by their fixture marker
 // ("<method>", see ../testdata/README.md).
 var decoders = map[string]func() any{
+	MethodError:                                      func() any { return &ErrorNotification{} },
 	MethodTurnStarted:                                func() any { return &TurnStartedNotification{} },
 	MethodTurnCompleted:                              func() any { return &TurnCompletedNotification{} },
 	MethodItemStarted:                                func() any { return &ItemStartedNotification{} },

@@ -245,3 +245,9 @@ func TestAFollowerRereadsTheTranscriptOnceItSettles(t *testing.T) {
 	require.NoError(t, err)
 	assert.NoError(t, <-done)
 }
+
+func TestPlanWaitStatus(t *testing.T) {
+	t.Parallel()
+	a := &state.Agent{State: state.StateIdle, Run: state.Run{LimitWait: true}}
+	assert.Equal(t, "limit_wait", apiAgentStatus(a, nil, nil, nil).State)
+}

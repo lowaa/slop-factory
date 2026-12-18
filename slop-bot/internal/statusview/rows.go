@@ -26,7 +26,7 @@ func Rows(st *api.Status, now time.Time) [][]string {
 	for i := range agents {
 		a := &agents[i]
 		rows = append(rows, []string{
-			a.Ticket, a.ID, a.Title, textfmt.Dash(a.TicketStatus), stateCell(a, now), lastCell(a, now),
+			a.Ticket, a.ID, a.Title, textfmt.Dash(a.TicketStatus), stateCell(a, st.Limits, now), lastCell(a, now),
 			a.Harness, modelEffort(a), a.Pool, textfmt.Dash(strings.Join(a.Blockers, ",")), reviewCell(a), textfmt.Dash(a.Note),
 		})
 	}
@@ -35,7 +35,19 @@ func Rows(st *api.Status, now time.Time) [][]string {
 
 // stateCell is the state, how long it has held, and the nudges it took to
 // get there: an idle agent nudged twice is close to stalled.
-func stateCell(a *api.AgentStatus, now time.Time) string {
+func stateCell(a *api.AgentStatus, limits []api.HarnessLimit, now time.Time) string {
+	if a.State == "limit_wait" {
+		var until time.Time
+		for _, l := range limits {
+			if l.Harness == a.Harness && l.Held && l.LapsesAt.After(until) {
+				until = l.LapsesAt
+			}
+		}
+		if until.After(now) {
+			return "plan limit until " + until.Local().Format("Jan 2 15:04")
+		}
+		return "plan reset, waiting for slot"
+	}
 	s := a.StateLabel() + " " + textfmt.Duration(now.Sub(a.Since))
 	if a.Nudges > 0 {
 		s += fmt.Sprintf(", nudged %d", a.Nudges)

@@ -8,6 +8,7 @@ strict decode in `protocol/protocol_test.go`.
 | --- | --- |
 | `start.jsonl` | `initialize`, then `thread/start` with `approvalPolicy: never`, `sandbox: danger-full-access` and `developerInstructions` |
 | `turn_completed.jsonl` | an idle `turn/start`, answered with text, through `turn/completed` |
+| `turn_limit.jsonl`, `turn_context.jsonl` | A local Responses endpoint returned HTTP 429 with `error.type=usage_limit_reached` and a reset two hours ahead, or HTTP 400 with `error.code=context_length_exceeded`. Only `turn/started`, `error` and `turn/completed` are kept |
 | `turn_steered.jsonl` | a turn running `timeout 15 tail -f /dev/null`, with a `turn/steer` sent at the command's `item/started` |
 | `steer_refused.jsonl` | `turn/steer` after its turn ended |
 | `turn_interrupted.jsonl` | a turn running `sleep 97`, `turn/interrupt` at the command's `item/started`, then `thread/backgroundTerminals/clean` |
@@ -62,6 +63,6 @@ On a Codex version bump, after `go generate ./internal/harness/codex/protocol`:
 `turn_guarded.jsonl` is recorded against the scripted model (a temp
 `CODEX_HOME`, as tier 2 runs it), with a client that answers each approval
 the way the codec does; the steered text is scrubbed to the guard's
-opening words. The other approval requests and the failed turns in
+opening words. The other approval requests and the synthetic failures in
 `codec_test.go` aren't recorded: an unguarded Codex sends no approvals, and
 a failure needs a failing model. They are written from the schema.

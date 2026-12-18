@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/codex/protocol"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/rpcdriver"
@@ -31,6 +32,7 @@ const noRollout = "no rollout found for thread id"
 // codecOptions are what one conversation's codec sends at the handshake.
 type codecOptions struct {
 	logger *slog.Logger
+	clock  clock.Clock
 	// version is the client version slop-bot reports in initialize.
 	version string
 	start   *protocol.ThreadStartParams
@@ -85,6 +87,7 @@ type codec struct {
 	// lastError is the last unretried error notification, for a turn that
 	// fails without saying why.
 	lastError string
+	lastInfo  protocol.CodexErrorInfo
 	// screening counts the guard checks in flight: each holds an approval
 	// that only its goroutine answers, which a handoff can't carry
 	// (Snapshot).
@@ -128,8 +131,9 @@ type message struct {
 }
 
 type rpcError struct {
-	Code    int    `json:"code"`
-	Message string `json:"message"`
+	Code    int             `json:"code"`
+	Message string          `json:"message"`
+	Data    json.RawMessage `json:"data"`
 }
 
 func (e *rpcError) Error() string { return fmt.Sprintf("%s (%d)", e.Message, e.Code) }
@@ -417,7 +421,7 @@ func (c *codec) turnStarted(w *rpcdriver.Wire, m *message) ([]harness.Event, err
 		// failed turn rather than lost.
 		evs := []harness.Event{
 			{Kind: harness.TurnStarted},
-			{Kind: harness.TurnEnded, Outcome: harness.TurnFailed, Text: m.Error.Message},
+			c.startFailed(m.Error),
 		}
 		return evs, c.flush(w)
 	}
@@ -456,7 +460,7 @@ func (c *codec) notification(w *rpcdriver.Wire, m *message) ([]harness.Event, er
 			return nil, err
 		}
 		c.turnID = n.Turn.ID
-		c.lastError = ""
+		c.lastError, c.lastInfo = "", nil
 		return []harness.Event{{Kind: harness.TurnStarted}}, nil
 	case protocol.MethodTurnCompleted:
 		return c.turnCompleted(w, m.Params)
@@ -473,8 +477,8 @@ func (c *codec) notification(w *rpcdriver.Wire, m *message) ([]harness.Event, er
 		if err := json.Unmarshal(m.Params, &n); err != nil {
 			return nil, err
 		}
-		if !n.WillRetry {
-			c.lastError = n.Error.Message
+		if !n.WillRetry && n.TurnID == c.turnID {
+			c.lastError, c.lastInfo = n.Error.Message, n.Error.CodexErrorInfo
 		}
 	}
 	return nil, nil
@@ -521,14 +525,45 @@ func (c *codec) turnEnded(t *protocol.Turn) harness.Event {
 	case protocol.TurnStatusInterrupted:
 		return harness.Event{Kind: harness.TurnEnded, Outcome: harness.TurnInterrupted}
 	}
-	text := c.lastError
-	if t.Error != nil && t.Error.Message != "" {
-		text = t.Error.Message
+	text, info := c.lastError, c.lastInfo
+	c.lastError, c.lastInfo = "", nil
+	if t.Error != nil {
+		if t.Error.Message != "" {
+			text = t.Error.Message
+		}
+		if t.Error.CodexErrorInfo != nil {
+			info = t.Error.CodexErrorInfo
+		}
 	}
 	if text == "" {
 		text = "the turn ended " + string(t.Status)
 	}
-	return harness.Event{Kind: harness.TurnEnded, Outcome: harness.TurnFailed, Text: text}
+	return c.failed(text, info)
+}
+
+func (c *codec) startFailed(e *rpcError) harness.Event {
+	var detail protocol.TurnError
+	_ = json.Unmarshal(e.Data, &detail)
+	return c.failed(e.Message, detail.CodexErrorInfo)
+}
+
+func (c *codec) failed(text string, info protocol.CodexErrorInfo) harness.Event {
+	ev := harness.Event{Kind: harness.TurnEnded, Outcome: harness.TurnFailed, Text: text}
+	switch info {
+	case protocol.CodexErrorInfoUsageLimitExceeded, protocol.CodexErrorInfoRateLimitExceeded:
+		ev.Cause = harness.FailureLimit
+	case protocol.CodexErrorInfoContextWindowExceeded:
+		ev.Cause = harness.FailureContext
+	case nil:
+		msg := strings.ReplaceAll(strings.ToLower(text), "’", "'")
+		if strings.HasPrefix(msg, "you've hit your usage limit") || strings.HasPrefix(msg, "usage limit reached") {
+			ev.Cause = harness.FailureLimit
+		}
+	}
+	if ev.Cause == harness.FailureLimit {
+		ev.Limit = harness.FailedLimit(text, c.opts.clock)
+	}
+	return ev
 }
 
 type itemNotification struct {

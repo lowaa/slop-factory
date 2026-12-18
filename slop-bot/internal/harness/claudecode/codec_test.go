@@ -380,3 +380,43 @@ func TestAResultResetsTheTurn(t *testing.T) {
 type failingWriter struct{}
 
 func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("stdin closed") }
+
+func TestTurnFailureCause(t *testing.T) {
+	t.Parallel()
+	evs := decodeAll(t, &codec{}, `{"type":"assistant","error":"invalid_request"}`, `{"type":"result","is_error":true,"terminal_reason":"prompt_too_long"}`)
+	assert.Equal(t, harness.FailureContext, evs[len(evs)-1].Cause)
+	for _, tc := range []struct {
+		record, text string
+		cause        harness.FailureCause
+	}{
+		{`{"type":"assistant","error":"rate_limit"}`, "API Error", harness.FailureLimit},
+		{`{"type":"assistant","error":"authentication_failed"}`, "You've hit your limit", ""},
+		{`{"type":"system","subtype":"init"}`, "Prompt is too long", harness.FailureContext},
+		{`{"type":"system","subtype":"init"}`, "You’ve hit your limit · resets 6pm", harness.FailureLimit},
+		{`{"type":"system","subtype":"init"}`, "You've hit your weekly limit", harness.FailureLimit},
+		{`{"type":"system","subtype":"init"}`, "Tool reported a usage limit", ""},
+		{`{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":1795840800,"rateLimitType":"five_hour"}}`, "rejected", harness.FailureLimit},
+	} {
+		c := &codec{}
+		evs := decodeAll(t, c, tc.record, `{"type":"result","subtype":"success","is_error":true,"terminal_reason":"api_error","result":"`+tc.text+`"}`)
+		last := evs[len(evs)-1]
+		assert.Equal(t, tc.cause, last.Cause, tc.text)
+		if tc.text == "rejected" {
+			assert.Equal(t, &harness.Limit{Window: "five_hour", UsedPercent: 100, ResetsAt: time.Unix(1795840800, 0).UTC()}, last.Limit)
+		}
+		evs = decodeAll(t, c, `{"type":"result","subtype":"error_during_execution","is_error":true,"errors":["unrelated"]}`)
+		assert.Empty(t, evs[len(evs)-1].Cause)
+	}
+}
+
+func TestPriorRejectionDoesNotOverrideAnotherFailure(t *testing.T) {
+	t.Parallel()
+	for _, next := range []string{
+		`{"type":"assistant","error":"authentication_failed"}`,
+		`{"type":"rate_limit_event","rate_limit_info":{"status":"allowed"}}`,
+	} {
+		evs := decodeAll(t, &codec{}, `{"type":"rate_limit_event","rate_limit_info":{"status":"rejected"}}`, next,
+			`{"type":"result","subtype":"success","is_error":true,"terminal_reason":"api_error","result":"unrelated"}`)
+		assert.Empty(t, evs[len(evs)-1].Cause, next)
+	}
+}

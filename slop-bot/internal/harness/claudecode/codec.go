@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/rpcdriver"
 )
@@ -20,7 +21,10 @@ type codec struct {
 	id string
 	// inTurn is touched only by Decode, which rpcdriver calls from a single
 	// goroutine.
-	inTurn bool
+	inTurn         bool
+	clock          clock.Clock
+	assistantError string
+	rejected       *harness.Limit
 	// metered is set when system/init says the credential is an API key:
 	// only then is total_cost_usd what is billed. On the subscription login
 	// (the default: agentproc keeps API keys out) it is an estimate.
@@ -68,7 +72,7 @@ func (c *codec) Open(ctx context.Context, w *rpcdriver.Wire, next func(context.C
 			return "", fmt.Errorf("%w: %s", ErrNoSession, c.id)
 		case r.Type == "result":
 			// A start-up failure: no turn ran, so the reason is the error.
-			return "", fmt.Errorf("claude code failed to start: %s", turnEnded(&r).Text)
+			return "", fmt.Errorf("claude code failed to start: %s", c.turnEnded(&r).Text)
 		case r.Type == "control_response" && r.Response.RequestID == handshakeID:
 			if r.Response.Subtype != "success" {
 				return "", fmt.Errorf("initialize: %s", r.Response.Error)
@@ -131,6 +135,7 @@ var knownRecords = map[string]bool{
 type record struct {
 	Type    string `json:"type"`
 	Subtype string `json:"subtype"`
+	Error   string `json:"error"`
 	// system/init
 	APIKeySource string `json:"apiKeySource"`
 	Version      string `json:"claude_code_version"`
@@ -194,11 +199,17 @@ func (c *codec) Decode(line []byte, w *rpcdriver.Wire) ([]harness.Event, error) 
 			}
 		}
 	case "assistant":
+		c.assistantError = r.Error
 		evs = append(evs, assistantEvents(&r)...)
 	case "user":
 		evs = append(evs, toolResultEvents(&r)...)
 	case "rate_limit_event":
-		for _, l := range limitsFrom(&r) {
+		limits := limitsFrom(&r)
+		c.rejected = nil
+		if info := r.RateLimitInfo; info != nil && info.Status == "rejected" {
+			c.rejected = limits[len(limits)-1]
+		}
+		for _, l := range limits {
 			evs = append(evs, harness.Event{Kind: harness.LimitReport, Limit: l})
 		}
 	case "control_request":
@@ -269,6 +280,8 @@ func toolResultEvents(r *record) []harness.Event {
 
 func (c *codec) resultEvents(r *record) []harness.Event {
 	c.inTurn = false
+	ended := c.turnEnded(r)
+	c.assistantError, c.rejected = "", nil
 	return []harness.Event{
 		{Kind: harness.UsageReport, Usage: &harness.Usage{
 			InputTokens:      r.Usage.InputTokens,
@@ -278,11 +291,11 @@ func (c *codec) resultEvents(r *record) []harness.Event {
 			CostUSD:          r.TotalCostUSD,
 			CostEstimated:    !c.metered,
 		}},
-		turnEnded(r),
+		ended,
 	}
 }
 
-func turnEnded(r *record) harness.Event {
+func (c *codec) turnEnded(r *record) harness.Event {
 	switch {
 	case !r.IsError && r.Subtype == "success":
 		return harness.Event{Kind: harness.TurnEnded, Outcome: harness.TurnCompleted}
@@ -293,8 +306,32 @@ func turnEnded(r *record) harness.Event {
 		if text == "" {
 			text = strings.Join(r.Errors, "; ")
 		}
-		return harness.Event{Kind: harness.TurnEnded, Outcome: harness.TurnFailed, Text: text}
+		return c.failed(r, text)
 	}
+}
+
+// A rate-limited result can be subtype success with is_error and the
+// generic terminal_reason api_error. The preceding assistant names it.
+func (c *codec) failed(r *record, text string) harness.Event {
+	ev := harness.Event{Kind: harness.TurnEnded, Outcome: harness.TurnFailed, Text: text}
+	switch {
+	case r.TerminalReason == "prompt_too_long":
+		ev.Cause = harness.FailureContext
+	case c.assistantError == "rate_limit" || (c.assistantError == "" && c.rejected != nil):
+		ev.Cause, ev.Limit = harness.FailureLimit, c.rejected
+	case c.assistantError == "" && (r.TerminalReason == "" || r.TerminalReason == "api_error"):
+		msg := strings.ReplaceAll(strings.ToLower(text), "’", "'")
+		switch {
+		case strings.HasPrefix(msg, "you've hit your limit"), strings.HasPrefix(msg, "you've hit your weekly limit"), strings.HasPrefix(msg, "you've hit your session limit"), strings.HasPrefix(msg, "you've hit your usage limit"):
+			ev.Cause = harness.FailureLimit
+		case strings.HasPrefix(msg, "prompt is too long"):
+			ev.Cause = harness.FailureContext
+		}
+	}
+	if ev.Cause == harness.FailureLimit && ev.Limit == nil {
+		ev.Limit = harness.FailedLimit(text, c.clock)
+	}
+	return ev
 }
 
 // limitsFrom reports each of the plan's windows, sorted by name. A

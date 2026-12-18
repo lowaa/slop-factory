@@ -186,6 +186,9 @@ func apiAgentStatus(a *state.Agent, t *tickets.Ticket, act *state.Activity, revi
 		Harness: a.Harness, Model: a.Model, Effort: a.Effort, Pool: string(a.Pool), Note: a.ProgressNote, Nudges: a.Nudges,
 		ParkedAt: a.ParkedAt, Reviews: apiReviews(reviews),
 	}
+	if a.LimitWait {
+		out.State = "limit_wait"
+	}
 	if act != nil {
 		at := act.LastEventAt
 		out.LastEventAt, out.LastTool = &at, act.LastTool

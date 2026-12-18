@@ -100,7 +100,7 @@ func (h *Harness) Features() *harness.Features {
 // handoff gives it the rest (Restore). Its guard is the harness's gate,
 // which Restore keeps only for an agent that was guarded.
 func (h *Harness) bareCodec() *codec {
-	return newCodec(&codecOptions{logger: h.Logger, version: h.version(), guard: h.Gate})
+	return newCodec(&codecOptions{clock: h.Clock, logger: h.Logger, version: h.version(), guard: h.Gate})
 }
 
 // Start implements harness.AIHarness. A resume of a thread Codex has no
@@ -128,7 +128,7 @@ func (h *Harness) Start(ctx context.Context, ws *harness.Workspace, resume *harn
 // codecOptions are one conversation's. Only a permissive agent is guarded
 // (threadParams says why).
 func (h *Harness) codecOptions(ws *harness.Workspace, resume *harness.ConversationRef) *codecOptions {
-	opts := &codecOptions{logger: h.Logger, version: h.version(), effort: ws.Effort, permissive: ws.Permissive}
+	opts := &codecOptions{clock: h.Clock, logger: h.Logger, version: h.version(), effort: ws.Effort, permissive: ws.Permissive}
 	if h.Gate != nil && ws.Permissive {
 		opts.guard, opts.by = h.Gate, ident.AgentPrincipal(ws.Agent, ws.Ticket)
 	}

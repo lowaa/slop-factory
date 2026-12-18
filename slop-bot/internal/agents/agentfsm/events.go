@@ -50,6 +50,7 @@ const (
 	KindReposAdded
 	KindWake
 	KindSlotServed
+	KindLimitCleared
 	KindParkChosen
 	KindDrainBegun
 	KindEnd
@@ -95,7 +96,7 @@ var kindNames = [...]string{
 	KindRedeliverDue: "RedeliverDue", KindTell: "Tell", KindDeclare: "Declare", KindAttach: "Attach",
 	KindAttachAbandoned: "AttachAbandoned", KindHandBack: "HandBack", KindBlockersChanged: "BlockersChanged",
 	KindBlockersTold: "BlockersTold",
-	KindReposAdded:   "ReposAdded", KindWake: "Wake", KindSlotServed: "SlotServed", KindParkChosen: "ParkChosen",
+	KindReposAdded:   "ReposAdded", KindWake: "Wake", KindSlotServed: "SlotServed", KindLimitCleared: "LimitCleared", KindParkChosen: "ParkChosen",
 	KindDrainBegun: "DrainBegun", KindEnd: "End", KindSettleFacts: "SettleFacts", KindDelivered: "Delivered",
 	KindDeliveryWaiting: "DeliveryWaiting", KindDeliveryHeld: "DeliveryHeld",
 	KindDeliveryUnsubmitted: "DeliveryUnsubmitted", KindDeliveryFailed: "DeliveryFailed", KindParkRefused: "ParkRefused",
@@ -164,6 +165,7 @@ type Progress struct {
 // TurnEnded is the conversation's turn ending.
 type TurnEnded struct {
 	Conv
+	Cause   harness.FailureCause
 	Outcome harness.TurnOutcome
 	Text    string
 }
@@ -316,6 +318,11 @@ type ReposAdded struct{ When }
 // Wake is a parked agent's ticket changing in a way it must hear of.
 type Wake struct{ When }
 
+// LimitCleared is a plan wait the scheduler can serve on a free slot.
+type LimitCleared struct{ When }
+
+func (LimitCleared) Kind() Kind { return KindLimitCleared }
+
 // SlotServed is the agent at the head of its pool's slot queue.
 type SlotServed struct{ When }
 
@@ -355,6 +362,7 @@ type SettleFacts struct {
 	Discussion bool
 	Blockers   bool
 	Pending    bool
+	Cause      harness.FailureCause
 	Outcome    harness.TurnOutcome
 	Text       string
 }

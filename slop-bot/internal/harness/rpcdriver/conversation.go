@@ -41,13 +41,14 @@ type Conversation struct {
 	// drift, guarded by mu, counts unknown and undecodable lines and checks
 	// the version.
 	drift *driverkit.Drift
-	// held, bridge, retrying, interrupted and late are guarded by mu
+	// held, bridge, retrying, limitWait, interrupted and late are guarded by mu
 	// (hold.go). held are the messages the codec handed back (Wire.Hold).
 	// interrupted says Interrupt reached the codec in the running turn, and
 	// late that a Send came after it.
 	held              []*harness.Message
 	bridge            *bridge
 	retrying          bool
+	limitWait         bool
 	interrupted, late bool
 
 	// sendMu keeps a Send and the exit apart: a Send holds it shared from
@@ -199,7 +200,7 @@ func (c *Conversation) deliver(evs []harness.Event) (resend bool) {
 		c.retrying = false
 		resend = resend || len(c.held) > 0
 	}
-	return resend
+	return resend && !c.limitWait
 }
 
 // decode is one line's events, or none for a line the codec can't read.
@@ -298,6 +299,7 @@ func (c *Conversation) take(ctx context.Context, msg *harness.Message) (uint64, 
 		return 0, err
 	}
 	mid := c.turns.Running()
+	c.limitWait = false
 	c.turns.Open()
 	if c.interrupted {
 		c.late = true

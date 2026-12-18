@@ -152,6 +152,9 @@ func TestSettleTriesItsBranchesInOrder(t *testing.T) {
 		{settleAttached, func(*agentCtx, *Settle) {}, LifeLive},
 		{settleFinish, func(*agentCtx, *Settle) {}, LifeLive},
 		{settleQuiet, func(c *agentCtx, _ *Settle) { c.Decl = DeclMerge }, Draining},
+		{settleLimit, func(c *agentCtx, ev *Settle) {
+			c.Decl, ev.Outcome, ev.Cause = DeclNone, harness.TurnFailed, harness.FailureLimit
+		}, LifeLive},
 		{settleDeliver, func(c *agentCtx, _ *Settle) { c.Decl = DeclMerge }, LifeLive},
 		{settleAsked, func(c *agentCtx, ev *Settle) { c.Decl, ev.Pending = DeclMerge, false }, LifeLive},
 		{settleDiscussion, func(c *agentCtx, ev *Settle) { c.Decl, ev.Pending, ev.OpenAsks = DeclMerge, false, false }, LifeLive},
@@ -1025,4 +1028,27 @@ func TestSinceMovesWithTheLeaf(t *testing.T) {
 	effects := r.fire(TurnStarted{Conv: Conv{When: When{At: later}, Gen: r.gen(GenConv)}})
 	assert.Equal(t, later, r.m.Context().Since)
 	assert.Contains(t, effects, Effect(KickScheduler{}), "every move kicks the scheduler")
+}
+
+func TestPlanWaitDefersDeliveryWithoutNudging(t *testing.T) {
+	t.Parallel()
+	r := working(t)
+	r.m.Context().Nudges = testPolicy.Nudges
+	r.m.Context().Waiting = true
+	effects := r.fire(TurnEnded{Conv: r.conv(), Outcome: harness.TurnFailed, Cause: harness.FailureLimit})
+	assert.False(t, has[LoadSettleFacts](effects), "a process exit could overtake the wait")
+	require.Equal(t, LimitWait, r.leaf())
+	assert.True(t, has[QueueForSlot](effects))
+	assert.False(t, has[Deliver](effects) || has[TellUser](effects) || has[Nudge](effects))
+	assert.Equal(t, testPolicy.Nudges, r.m.Context().Nudges)
+	assert.False(t, StatusOf(r.m, r.m.Context()).Active)
+	for _, ev := range []Event{Tell{When: now()}, SlotServed{When: now()}, StallDue{When: now()}} {
+		assert.Empty(t, r.fire(ev))
+		assert.Equal(t, LimitWait, r.leaf())
+	}
+	effects = r.fire(LimitCleared{When: now()})
+	assert.Equal(t, Idle, r.leaf())
+	assert.Contains(t, effects, Effect(Notify{Notice: NoticeLimitReset}))
+	assert.True(t, has[Deliver](effects))
+	assert.Empty(t, r.fire(LimitCleared{When: now()}))
 }

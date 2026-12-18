@@ -128,6 +128,8 @@ type Run struct {
 	// HoldsSlot is whether the agent keeps its slot into its next turn, as a
 	// hand-back from an attach does.
 	HoldsSlot bool
+	// LimitWait distinguishes an idle agent awaiting its plan reset.
+	LimitWait bool
 	// ParkedAt is when the agent was stopped to free a process past
 	// max_live; nil while it has one.
 	ParkedAt *time.Time
@@ -244,13 +246,14 @@ type runRow struct {
 	Declared    string `bun:"declared"`
 	DeclaredSum string `bun:"declared_summary"`
 	HoldsSlot   bool   `bun:"holds_slot"`
+	LimitWait   bool   `bun:"limit_wait"`
 	ParkedAt    *int64 `bun:"parked_at"`
 }
 
 func (r *runRow) run() Run {
 	return Run{
 		Nudges: r.Nudges, Recoveries: r.Recoveries, BlockedTold: r.BlockedTold,
-		Declared: r.Declared, DeclaredSummary: r.DeclaredSum, HoldsSlot: r.HoldsSlot,
+		Declared: r.Declared, DeclaredSummary: r.DeclaredSum, HoldsSlot: r.HoldsSlot, LimitWait: r.LimitWait,
 		ParkedAt: ms.DecodePtr(r.ParkedAt),
 	}
 }
@@ -565,7 +568,7 @@ func (t *Transition) runUpdate(tx *sqlitex.Tx, unpark bool) *bun.UpdateQuery {
 	q := tx.NewUpdate().Table("agent_runs").Where("agent_id = ?", string(t.Agent))
 	if r := t.Run; r != nil {
 		q = q.Set("nudges = ?", r.Nudges).Set("recoveries = ?", r.Recoveries).Set("blocked_told = ?", r.BlockedTold).
-			Set("declared = ?", r.Declared).Set("declared_summary = ?", r.DeclaredSummary).Set("holds_slot = ?", r.HoldsSlot)
+			Set("declared = ?", r.Declared).Set("declared_summary = ?", r.DeclaredSummary).Set("holds_slot = ?", r.HoldsSlot).Set("limit_wait = ?", r.LimitWait)
 		if !unpark {
 			q = q.Set("parked_at = ?", ms.EncodePtr(r.ParkedAt))
 		}

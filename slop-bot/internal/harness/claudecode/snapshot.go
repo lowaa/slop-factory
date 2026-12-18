@@ -16,20 +16,22 @@ var _ rpcdriver.Snapshotter = (*codec)(nil)
 // harness can't make without the workspace (whom the gate screens for,
 // and the cwd).
 type snapshot struct {
-	ID      string                       `json:"id"`
-	InTurn  bool                         `json:"in_turn,omitempty"`
-	Metered bool                         `json:"metered,omitempty"`
-	Request int64                        `json:"request,omitempty"`
-	Agent   ident.AgentID                `json:"agent"`
-	Ticket  ident.TicketID               `json:"ticket"`
-	Cwd     string                       `json:"cwd"`
-	Pending []*harness.PermissionRequest `json:"pending,omitempty"`
+	ID             string                       `json:"id"`
+	AssistantError string                       `json:"assistant_error,omitempty"`
+	Rejected       *harness.Limit               `json:"rejected,omitempty"`
+	InTurn         bool                         `json:"in_turn,omitempty"`
+	Metered        bool                         `json:"metered,omitempty"`
+	Request        int64                        `json:"request,omitempty"`
+	Agent          ident.AgentID                `json:"agent"`
+	Ticket         ident.TicketID               `json:"ticket"`
+	Cwd            string                       `json:"cwd"`
+	Pending        []*harness.PermissionRequest `json:"pending,omitempty"`
 }
 
 // Snapshot implements rpcdriver.Snapshotter.
 func (c *codec) Snapshot() (json.RawMessage, error) {
 	return json.Marshal(&snapshot{
-		ID: c.id, InTurn: c.inTurn, Metered: c.metered, Request: c.request.Load(),
+		ID: c.id, InTurn: c.inTurn, AssistantError: c.assistantError, Rejected: c.rejected, Metered: c.metered, Request: c.request.Load(),
 		Agent: c.by.Agent, Ticket: c.by.Ticket, Cwd: c.cwd, Pending: c.pending,
 	})
 }
@@ -45,6 +47,7 @@ func (c *codec) Restore(state json.RawMessage) ([]harness.Event, error) {
 		return nil, errors.New("claudecode: the handoff names no session")
 	}
 	c.id, c.inTurn, c.metered = s.ID, s.InTurn, s.Metered
+	c.assistantError, c.rejected = s.AssistantError, s.Rejected
 	c.request.Store(s.Request)
 	c.by, c.cwd = ident.AgentPrincipal(s.Agent, s.Ticket), s.Cwd
 	var evs []harness.Event

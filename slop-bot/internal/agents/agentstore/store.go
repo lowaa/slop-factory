@@ -243,7 +243,7 @@ func (s *Store) rewrite(ctx context.Context, w *work) {
 func runOf(p *agentfsm.Persisted) *state.Run {
 	r := &state.Run{
 		Nudges: p.Nudges, Recoveries: p.Recoveries, BlockedTold: p.BlockedTold,
-		Declared: string(p.Decl), DeclaredSummary: p.Summary, HoldsSlot: p.HoldsSlot,
+		Declared: string(p.Decl), DeclaredSummary: p.Summary, HoldsSlot: p.HoldsSlot, LimitWait: p.LimitWait,
 	}
 	if !p.ParkedAt.IsZero() {
 		at := p.ParkedAt
