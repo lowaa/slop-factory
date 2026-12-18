@@ -159,9 +159,9 @@ func (p *Paths) LogDir() string { return filepath.Join(p.State.Path, "logs") }
 // Socket is the control socket the CLI talks to the daemon over.
 func (p *Paths) Socket() string { return filepath.Join(p.Runtime.Path, "slop-bot.sock") }
 
-// StopEndsAgents, while it exists, has the daemon's next stop end the
-// agents' sessions that would otherwise outlive it: `service stop` and
-// `uninstall` write it, a restart doesn't.
+// StopEndsAgents is a marker that, while it exists, has the daemon's next
+// stop end the agents' sessions that would otherwise outlive it: `service
+// stop` and `uninstall` write it, a restart doesn't.
 func (p *Paths) StopEndsAgents() string { return filepath.Join(p.Runtime.Path, "stop-ends-agents") }
 
 // LockFile stops a second daemon starting.

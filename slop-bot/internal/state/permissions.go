@@ -100,7 +100,7 @@ func (m *Messages) ClosePermissionAsksOf(ctx context.Context, agent ident.AgentI
 			Where("closed_at IS NULL").Where("permission IS NOT NULL").
 			Where("message_id IN (SELECT id FROM messages WHERE sender = ? AND kind = ?)", string(AgentParty(agent)), string(KindAsk))
 		if len(keep) > 0 {
-			q = q.Where("json_extract(permission, '$.request_id') NOT IN (?)", bun.In(keep))
+			q = q.Where("json_extract(permission, '$.request_id') NOT IN (?)", bun.List(keep))
 		}
 		res, err := q.Exec(ctx)
 		if err != nil {

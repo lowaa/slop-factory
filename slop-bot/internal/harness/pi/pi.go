@@ -23,7 +23,6 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/adapter"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/rpcdriver"
-	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
 // Name and Driver, as the config and tickets spell them.
@@ -87,24 +86,12 @@ func (h *Harness) Driver() string { return Driver }
 // Capabilities implements harness.AIHarness. A steer lands in the running
 // run, after the current tool calls and before the next model call.
 func (h *Harness) Capabilities() harness.Capabilities {
-	return harness.Capabilities{MidTurnSteer: true, OutlivesDaemon: h.Hosted()}
+	return h.SteeringCapabilities()
 }
 
 // Features implements harness.AIHarness.
 func (h *Harness) Features() *harness.Features {
-	f := &harness.Features{Transcripts: h.Transcripts}
-	if h.Hosted() {
-		f.Adopt = h.adopt
-	}
-	return f
-}
-
-// adopt is Features' Adopt: the session's codec comes back from the
-// handoff, but for the harness's own parts of it.
-func (h *Harness) adopt(ctx context.Context, agent ident.AgentID, _ string) (harness.Conversation, error) {
-	return h.AdoptRPC(ctx, agent, &rpcdriver.Options{
-		Harness: Name, Driver: Driver, Codec: h.bareCodec(), Logger: h.Logger, Clock: h.Clock, Tested: Descriptor.Tested,
-	})
+	return &harness.Features{Transcripts: h.Transcripts, Adopt: adapter.Adopter(&h.Base, Descriptor, Driver, h.bareCodec)}
 }
 
 // Start implements harness.AIHarness. pi's --session-id opens the session

@@ -88,24 +88,12 @@ func (h *Harness) Driver() string { return Driver }
 // Capabilities implements harness.AIHarness: turn/steer reaches the running
 // turn.
 func (h *Harness) Capabilities() harness.Capabilities {
-	return harness.Capabilities{MidTurnSteer: true, OutlivesDaemon: h.Hosted()}
+	return h.SteeringCapabilities()
 }
 
 // Features implements harness.AIHarness.
 func (h *Harness) Features() *harness.Features {
-	f := &harness.Features{Transcripts: h.Transcripts, Forget: h.ForgetWorkspace}
-	if h.Hosted() {
-		f.Adopt = h.adopt
-	}
-	return f
-}
-
-// adopt is Features' Adopt: the session's codec comes back from the
-// handoff, but for the harness's own parts of it.
-func (h *Harness) adopt(ctx context.Context, agent ident.AgentID, _ string) (harness.Conversation, error) {
-	return h.AdoptRPC(ctx, agent, &rpcdriver.Options{
-		Harness: Name, Driver: Driver, Codec: h.bareCodec(), Logger: h.Logger, Clock: h.Clock, Tested: Descriptor.Tested,
-	})
+	return &harness.Features{Transcripts: h.Transcripts, Forget: h.ForgetWorkspace, Adopt: adapter.Adopter(&h.Base, Descriptor, Driver, h.bareCodec)}
 }
 
 // bareCodec is a codec with the harness's parts of its configuration: a
