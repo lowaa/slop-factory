@@ -200,6 +200,17 @@ func (m *Manager) stopForMove(ctx context.Context, r *agent, to string) {
 		}
 	}
 	r.post(agentfsm.End{When: r.now(), Reason: "moved to " + to, Keep: true, Grace: m.opts.Config.Agents.MoveGrace.D()})
+	// The scheduler is kicked as the agent ends, before state.db says so:
+	// it would find the ticket still taken. The actor stops only once its
+	// last record is written, so the scheduler looks again then, and
+	// starts the successor.
+	go func() {
+		select {
+		case <-r.actor.Done():
+			m.Kick()
+		case <-m.base.Done():
+		}
+	}()
 }
 
 func describeSpec(s tickets.AgentSpec) string {
