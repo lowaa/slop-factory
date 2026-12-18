@@ -36,13 +36,20 @@ func (m *Manager) spawn(ctx context.Context, t *tickets.Ticket, pool state.Pool)
 	// Claimed before anything is made for it, so two of the user's
 	// machines that both found it eligible don't both work it: the one the
 	// system refuses leaves it.
-	if _, err := m.opts.Tickets.Claim(ctx, ident.UserPrincipal(), t.ID, m.opts.Machine); err != nil {
+	claimed, err := m.opts.Tickets.Claim(ctx, ident.UserPrincipal(), t.ID, m.opts.Machine)
+	if err != nil {
 		level := slog.LevelWarn
 		if errors.Is(err, tickets.ErrClaimed) {
 			level = slog.LevelInfo
 		}
 		m.opts.Logger.Log(ctx, level, "agents: claiming a ticket", "ticket", t.ID, "err", err)
 		return
+	}
+	if m.opts.RequireAssignment {
+		if !m.wantsAgent(ctx, claimed) {
+			return
+		}
+		t = claimed
 	}
 	if err := m.spawnAgent(ctx, t, pool); err != nil && !errors.Is(err, errMisconfigured) {
 		m.opts.Logger.Warn("agents: spawning", "ticket", t.ID, "err", err)
@@ -541,14 +548,18 @@ func (m *Manager) resumeAll(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	checked, err := m.resumeTickets(ctx, live)
+	if err != nil {
+		return err
+	}
 	for _, a := range live {
-		if a.Mode == state.ModeAttached {
+		t := checked[a.Ticket]
+		ending := t != nil && m.shouldEnd(t)
+		if a.Mode == state.ModeAttached && !ending {
 			m.dropLostPermissions(ctx, a)
 			m.adoptAttached(ctx, a)
 			continue
 		}
-		t, err := m.opts.Tickets.Get(ctx, a.Ticket)
-		ending := err == nil && t.Status.Terminal()
 		resumes := !ending && a.ConversationID != "" && a.ParkedAt == nil
 		// A session that outlived the daemon may have its requests pending
 		// still: its resume settles their asks (settleAsks).
@@ -567,6 +578,26 @@ func (m *Manager) resumeAll(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// Check all remote owners before starting even one conversation. If the
+// backend is offline, Start must not leave a partially resumed daemon.
+func (m *Manager) resumeTickets(ctx context.Context, live []*state.Agent) (map[ident.TicketID]*tickets.Ticket, error) {
+	checked := make(map[ident.TicketID]*tickets.Ticket, len(live))
+	for _, a := range live {
+		if a.Mode == state.ModeAttached && !m.opts.RequireAssignment {
+			continue
+		}
+		t, err := m.opts.Tickets.Get(ctx, a.Ticket)
+		if err != nil {
+			if m.opts.RequireAssignment {
+				return nil, fmt.Errorf("checking assignment before resuming %s: %w", a.ID, err)
+			}
+			continue
+		}
+		checked[a.Ticket] = t
+	}
+	return checked, nil
 }
 
 // adoptable says rec's harness takes back sessions that outlived the

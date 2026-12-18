@@ -63,6 +63,7 @@ type System struct {
 	// pruneChunk is how many events one PruneFeed transaction deletes;
 	// tests make it small.
 	pruneChunk int
+	remote     *remoteIDs
 }
 
 var _ tickets.TicketingSystem = (*System)(nil)
@@ -114,11 +115,11 @@ type actor struct {
 
 // actorFor validates by, and that an agent's ticket exists: an agent is
 // only ever an agent of a real ticket.
-func actorFor(ctx context.Context, tx sqlitex.Q, by ident.Principal) (*actor, error) {
+func (s *System) actorFor(ctx context.Context, tx sqlitex.Q, by ident.Principal) (*actor, error) {
 	if err := tickets.CheckPrincipal(by); err != nil {
 		return nil, err
 	}
-	agent, ticket, err := principalCols(by)
+	agent, ticket, err := s.principalCols(by)
 	if err != nil {
 		return nil, err
 	}

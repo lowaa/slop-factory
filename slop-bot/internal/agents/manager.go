@@ -91,9 +91,11 @@ type Options struct {
 	Harnesses Harnesses
 	Worktrees Worktrees
 	// User is who slop-bot runs for: eligible tickets are assigned to them.
-	User   tickets.UserID
-	Logger *slog.Logger
-	Clock  clock.Clock
+	User tickets.UserID
+	// RequireAssignment stops work when a remote owner takes it back.
+	RequireAssignment bool
+	Logger            *slog.Logger
+	Clock             clock.Clock
 	// CLI is the absolute path agents run slop-bot by.
 	CLI string
 	// CLIReference is the briefing's command list, generated from the CLI's

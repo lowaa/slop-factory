@@ -23,10 +23,11 @@ type Grants interface {
 
 // Options configures a Guard.
 type Options struct {
-	Classifier *Classifier
-	Tickets    Tickets
-	Grants     Grants
-	Logger     *slog.Logger
+	RequiredAssignee tickets.UserID
+	Classifier       *Classifier
+	Tickets          Tickets
+	Grants           Grants
+	Logger           *slog.Logger
 }
 
 // Guard decides, in the daemon, whether an agent's tool call may run.
@@ -70,6 +71,9 @@ func (g *Guard) Check(ctx context.Context, p ident.Principal, call *harness.Call
 	}
 	if t.Status.Terminal() {
 		return deny(fmt.Sprintf("ticket %s is %s", t.ID, t.Status))
+	}
+	if user := g.opts.RequiredAssignee; user != "" && t.AssigneeID != user {
+		return deny(fmt.Sprintf("ticket %s is no longer assigned solely to %s", t.ID, user))
 	}
 	if t.AutoMerge {
 		return &Verdict{Allow: true, Finding: f}

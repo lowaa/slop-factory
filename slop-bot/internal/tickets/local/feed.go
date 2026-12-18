@@ -158,7 +158,7 @@ func (f *feed) follow(ctx context.Context, after int64) {
 				f.onOffer(batch[i].Seq)
 			}
 			select {
-			case f.events <- batch[i].toEvent():
+			case f.events <- batch[i].toEvent(f.s):
 				after = batch[i].Seq
 			case <-ctx.Done():
 				return

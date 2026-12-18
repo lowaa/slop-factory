@@ -48,9 +48,9 @@
 ./internal/lifecycle 100.0
 ./internal/liveconfig 93.1
 ./internal/logx 93.3
-./internal/mergeguard 90.7
+./internal/mergeguard 90.8
 ./internal/msgfmt 100.0
-./internal/paths 93.6
+./internal/paths 93.8
 ./internal/paths/pathstest 100.0
 ./internal/platform 100.0
 ./internal/reviews 97.1
@@ -67,7 +67,8 @@
 ./internal/textfmt 100.0
 ./internal/ticketlock 96.3
 ./internal/tickets/backends 100.0
-./internal/tickets/local 93.0
+./internal/tickets/github 90.7
+./internal/tickets/local 93.4
 ./internal/ticketsvc 96.9
 ./internal/transcript 92.8
 ./internal/transcript/store 85.3

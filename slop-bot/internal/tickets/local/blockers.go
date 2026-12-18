@@ -28,21 +28,21 @@ type edgeEdit func(ctx context.Context, tx *sqlitex.Tx, a *actor, ticket, blocke
 // editBlockers is the frame both edits share: the permission check and the
 // edit in one transaction, and the ticket as the edit left it.
 func (s *System) editBlockers(ctx context.Context, by ident.Principal, ticket, blocker ident.TicketID, edit edgeEdit) (*tickets.BlockerChange, error) {
-	tid, err := parseID(ticket)
+	tid, err := s.parseID(ticket)
 	if err != nil {
 		return nil, err
 	}
-	bid, err := parseID(blocker)
+	bid, err := s.parseID(blocker)
 	if err != nil {
 		return nil, err
 	}
 	change := &tickets.BlockerChange{}
 	err = s.write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
-		a, err := actorFor(ctx, tx, by)
+		a, err := s.actorFor(ctx, tx, by)
 		if err != nil {
 			return err
 		}
-		t, err := loadTicket(ctx, tx, tid, false)
+		t, err := s.loadTicket(ctx, tx, tid, false)
 		if err != nil {
 			return err
 		}
@@ -52,7 +52,7 @@ func (s *System) editBlockers(ctx context.Context, by ident.Principal, ticket, b
 		if change.Changed, err = edit(ctx, tx, a, tid, bid); err != nil {
 			return err
 		}
-		change.Ticket, err = loadTicket(ctx, tx, tid, true)
+		change.Ticket, err = s.loadTicket(ctx, tx, tid, true)
 		return err
 	})
 	if err != nil {
@@ -71,7 +71,7 @@ func (s *System) editBlockers(ctx context.Context, by ident.Principal, ticket, b
 func (s *System) addBlocker(ctx context.Context, tx *sqlitex.Tx, a *actor, ticket, blocker int64) (bool, error) {
 	// Read first so a missing blocker is named on its own: the foreign key
 	// can only say that one of the two ends is missing.
-	b, err := loadTicket(ctx, tx, blocker, false)
+	b, err := s.loadTicket(ctx, tx, blocker, false)
 	if err != nil {
 		return false, err
 	}
@@ -112,13 +112,13 @@ func (s *System) removeBlocker(ctx context.Context, tx *sqlitex.Tx, a *actor, ti
 	if !found {
 		return false, nil
 	}
-	if err := tickets.CheckBlockerRemoval(a.by, principalOf(edge.AddedByAgent, edge.AddedByTicket)); err != nil {
+	if err := tickets.CheckBlockerRemoval(a.by, s.principalOf(edge.AddedByAgent, edge.AddedByTicket)); err != nil {
 		return false, err
 	}
 	if _, err := tx.NewDelete().Model(edge).WherePK().Exec(ctx); err != nil {
 		return false, fmt.Errorf("local: removing blocker: %w", err)
 	}
-	b, err := loadTicket(ctx, tx, blocker, false)
+	b, err := s.loadTicket(ctx, tx, blocker, false)
 	if err != nil {
 		return false, err
 	}
@@ -158,7 +158,7 @@ func (s *System) blockerFinishedOrReopened(ctx context.Context, tx *sqlitex.Tx, 
 // unblockedIfClear sends EventUnblocked for a live ticket with no open
 // blockers left.
 func (s *System) unblockedIfClear(ctx context.Context, tx *sqlitex.Tx, a *actor, ticket int64) error {
-	t, err := loadTicket(ctx, tx, ticket, false)
+	t, err := s.loadTicket(ctx, tx, ticket, false)
 	if err != nil {
 		return err
 	}

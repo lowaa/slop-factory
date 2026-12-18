@@ -156,6 +156,8 @@ func (p *Paths) DefaultBriefing() string { return filepath.Join(p.Config.Path, "
 // TicketsDB is local mode's ticket store: user data, so under XDG_DATA_HOME.
 func (p *Paths) TicketsDB() string { return filepath.Join(p.Data.Path, "tickets.db") }
 
+func (p *Paths) GitHubDB() string { return filepath.Join(p.Data.Path, "github.db") }
+
 // StateDB is slop-bot's operational state.
 func (p *Paths) StateDB() string { return filepath.Join(p.State.Path, "state.db") }
 

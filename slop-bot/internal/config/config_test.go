@@ -95,7 +95,7 @@ func TestInvalidConfigsNameTheField(t *testing.T) {
 		"bad driver":            {"harnesses: {claude-code: {driver: tui}}\n", `harnesses.claude-code.driver: "tui" isn't a driver`},
 		"default not present":   {"default_harness: pi\nharnesses: {codex: {}}\n", `default_harness: "pi" isn't configured`},
 		"unknown ticketing":     {"ticketing: {system: jira}\n", `ticketing.system: "jira"`},
-		"slop-tickets system":   {"ticketing: {system: slop-tickets}\n", `ticketing.system: "slop-tickets" isn't a ticketing system (have: local)`},
+		"slop-tickets system":   {"ticketing: {system: slop-tickets}\n", `ticketing.system: "slop-tickets" isn't a ticketing system (have: local, github)`},
 		"slop-tickets section":  {"ticketing: {slop-tickets: {url: 'https://x'}}\n", "field slop-tickets not found"},
 		"duplicate repo":        {"repos: [{name: a, path: /a}, {name: a, path: /b}]\n", `repos[1].name: "a" is listed twice`},
 		"unnamed repo":          {"repos: [{path: /a}]\n", "repos[0].name: is empty"},

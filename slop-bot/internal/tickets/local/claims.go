@@ -28,16 +28,16 @@ type claimCheck func(by ident.Principal, cur *tickets.Ticket, machine ident.Mach
 // but wakes the feed like any write, which delivers another process's
 // writes to the same file (see the package doc).
 func (s *System) setClaim(ctx context.Context, by ident.Principal, id ident.TicketID, machine ident.MachineID, check claimCheck, to string) (*tickets.Ticket, error) {
-	n, err := parseID(id)
+	n, err := s.parseID(id)
 	if err != nil {
 		return nil, err
 	}
 	var out *tickets.Ticket
 	err = s.write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
-		if _, err := actorFor(ctx, tx, by); err != nil {
+		if _, err := s.actorFor(ctx, tx, by); err != nil {
 			return err
 		}
-		cur, err := loadTicket(ctx, tx, n, false)
+		cur, err := s.loadTicket(ctx, tx, n, false)
 		if err != nil {
 			return err
 		}
@@ -51,7 +51,7 @@ func (s *System) setClaim(ctx context.Context, by ident.Principal, id ident.Tick
 				return fmt.Errorf("local: setting ticket %d's claim: %w", n, err)
 			}
 		}
-		out, err = loadTicket(ctx, tx, n, true)
+		out, err = s.loadTicket(ctx, tx, n, true)
 		return err
 	})
 	if err != nil {

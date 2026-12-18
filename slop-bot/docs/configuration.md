@@ -83,12 +83,12 @@ Durations are Go duration strings: `15m`, `24h`, `720h`.
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `workspace_dir` | path | `~/slop-bot/workspace` | Where ticket worktrees are created, as `t<ticket>-<repo>`. A ticket id is spelt as it is in lowercase letters and digits, any other character (uppercase too) as `_` and two hex digits: `PROJ-1` is `t_50_52_4f_4a_2d1-<repo>`. `uninstall` never deletes it. Must not be inside a repo's checkout. |
-| `user` | string | the OS user name (when blank) | Who slop-bot runs for. Tickets assigned to this id are its agents' to work. No spaces, and not `me`, which `ticket assign` uses to mean this user. |
+| `user` | string | the OS user name in local mode, the signed-in GitHub login in GitHub mode | Who slop-bot runs for. Tickets assigned to this id are its agents' to work. No spaces, and not `me`, which `ticket assign` uses to mean this user. |
 | `briefing_path` | path | none | Your own briefing, appended to slop-bot's built-in one for every agent. Empty means none. See [concepts](concepts.md#the-briefing). `install` writes a stub at `~/.config/slop-bot/briefing.md` (in the config directory) and names it here. |
 | `log_level` | string | `info` | The daemon's log level: `debug`, `info`, `warn` or `error`. The `SLOP_BOT_LOG` environment variable, set to one of those, overrides it for one run of the daemon. |
 | `default_harness` | string | `claude-code` | The harness a ticket with no `--harness` runs on. Must be listed under `harnesses`. `slop-bot harness default <name>` switches it while the daemon runs, without editing this file. |
 | `agents_may_set_urgent` | bool | `true` | Whether an agent may file a ticket as urgent (with a required reason). The user always may. |
-| `ticketing.system` | string | `local` | The ticket store. `local` is the only one so far, and needs no settings of its own. |
+| `ticketing.system` | string | `local` | Use local SQLite or [`github` for GitHub Issues](github_issues.md). |
 | `repos[].name` | string | none | The repo's name in the lookup, and part of its worktree directory name. A letter or digit first, then letters, digits, `.`, `_` or `-`; no `..`; at most 100 characters; unique. |
 | `repos[].path` | path | none | The repo's checkout on this machine. Required, and unique: two names for one checkout are refused. |
 | `repos[].git_remote` | string | none | Accepted and kept, but nothing reads it yet (reserved for multi-machine use). |
@@ -199,7 +199,7 @@ ignores it, and `paths`, `doctor` and the daemon's log warn that it did.
 | What | Default | Variable |
 | --- | --- | --- |
 | Config: `slop-bot-config.yaml`, `briefing.md` | `~/.config/slop-bot/` | `XDG_CONFIG_HOME` |
-| Data: `tickets.db` (the local tickets), `daemon.lock` | `~/.local/share/slop-bot/` | `XDG_DATA_HOME` |
+| Data: `tickets.db` (local tickets), `github.db` (GitHub projection), `daemon.lock` | `~/.local/share/slop-bot/` | `XDG_DATA_HOME` |
 | State: `state.db`, `daemon.lock`, `agents/<id>/` (rendered briefings), `transcripts/`, `logs/` (macOS; under systemd the logs go to the journal, `journalctl --user -u slop-bot.service`) | `~/.local/state/slop-bot/` | `XDG_STATE_HOME` |
 | Cache | `~/.cache/slop-bot/` | `XDG_CACHE_HOME` |
 | Runtime: `slop-bot.sock`, `daemon.lock` | `$XDG_RUNTIME_DIR/slop-bot/` | `XDG_RUNTIME_DIR` |

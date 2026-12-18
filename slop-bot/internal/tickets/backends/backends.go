@@ -15,7 +15,9 @@ import (
 	"github.com/lowaa/go-server-kit/clock"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
+	"github.com/lowaa/slop-factory/slop-bot/internal/execx"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
+	"github.com/lowaa/slop-factory/slop-bot/internal/tickets/github"
 	"github.com/lowaa/slop-factory/slop-bot/internal/tickets/local"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
@@ -33,6 +35,7 @@ type FeedPruner interface {
 // Backend is the open ticketing system. Close it when done.
 type Backend struct {
 	System tickets.TicketingSystem
+	User   tickets.UserID
 	// CursorKey is the system's entry in state.db's cursors. It names the
 	// system, so a config that switches never resumes one feed from
 	// another's cursor.
@@ -58,7 +61,8 @@ type Options struct {
 type opener func(ctx context.Context, o *Options) (*Backend, error)
 
 var openers = map[string]opener{
-	config.TicketingLocal: openLocal,
+	config.TicketingLocal:  openLocal,
+	config.TicketingGitHub: openGitHub,
 }
 
 // Open opens the system the config's ticketing.system names.
@@ -86,4 +90,14 @@ func openLocal(ctx context.Context, o *Options) (*Backend, error) {
 		return nil, err
 	}
 	return &Backend{System: sys, CursorKey: LocalCursorKey, Pruner: sys, closer: sys}, nil
+}
+
+func openGitHub(ctx context.Context, o *Options) (*Backend, error) {
+	sys, err := github.Open(ctx, &github.Options{Config: o.Config, Runner: execx.Exec{Timeout: 30 * time.Second}, Store: local.Options{
+		Path: o.Paths.GitHubDB(), Config: tickets.Config{AgentsMaySetUrgent: *o.Config.AgentsMaySetUrgent}, Logger: o.Logger, Clock: o.Clock,
+	}})
+	if err != nil {
+		return nil, err
+	}
+	return &Backend{System: sys, User: sys.User(), CursorKey: "github.com", Pruner: sys, closer: sys}, nil
 }

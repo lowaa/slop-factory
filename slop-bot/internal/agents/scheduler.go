@@ -199,13 +199,13 @@ func (m *Manager) sync(ctx context.Context, ticket ident.TicketID) error {
 	defer unlock()
 	// One read of the ticket serves every step below: over a remote system
 	// each is a round trip.
-	t, err := m.opts.Tickets.Get(ctx, ticket)
+	t, err := m.syncTicket(ctx, ticket)
 	switch {
 	case errors.Is(err, tickets.ErrNotFound):
 		t = nil
 	case err != nil:
 		return err
-	case t.Status.Terminal():
+	case m.shouldEnd(t):
 		if err := m.endedTicket(ctx, t); err != nil {
 			return err
 		}
@@ -225,7 +225,7 @@ func (m *Manager) sync(ctx context.Context, ticket ident.TicketID) error {
 	if m.leftToItself(a.ID) {
 		return nil
 	}
-	if t.Status.Terminal() {
+	if m.shouldEnd(t) {
 		m.endForTicket(ctx, a, t.Status)
 		return nil
 	}
@@ -280,7 +280,29 @@ func (m *Manager) endForTicket(ctx context.Context, a *state.Agent, st tickets.S
 	}
 }
 
+func (m *Manager) shouldEnd(t *tickets.Ticket) bool {
+	return t.Status.Terminal() || m.lostAssignment(t)
+}
+
+func (m *Manager) lostAssignment(t *tickets.Ticket) bool {
+	return m.opts.RequireAssignment && t.AssigneeID != m.opts.User
+}
+
+// A remote issue scan already wrote a snapshot before emitting the event.
+// Don't turn one page of issues into a request for every issue and comment.
+func (m *Manager) syncTicket(ctx context.Context, id ident.TicketID) (*tickets.Ticket, error) {
+	if src, ok := m.opts.Tickets.(interface {
+		Snapshot(context.Context, ident.TicketID) (*tickets.Ticket, error)
+	}); ok {
+		return src.Snapshot(ctx, id)
+	}
+	return m.opts.Tickets.Get(ctx, id)
+}
+
 func endReason(st tickets.Status) string {
+	if !st.Terminal() {
+		return "the ticket is no longer assigned to this user"
+	}
 	if st == tickets.StatusDone {
 		return agentfsm.EndMarkedDone
 	}
@@ -413,7 +435,7 @@ func (m *Manager) eligible(ctx context.Context) []*tickets.Ticket {
 // wantsAgent reports whether t, as read, should have an agent started:
 // workable here, with no live agent, and not taken over by a person.
 func (m *Manager) wantsAgent(ctx context.Context, t *tickets.Ticket) bool {
-	if !m.workable(t) {
+	if !m.workable(t) || m.lostAssignment(t) {
 		return false
 	}
 	taken, err := m.taken(ctx, t)
