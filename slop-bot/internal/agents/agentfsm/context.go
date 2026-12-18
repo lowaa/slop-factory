@@ -152,6 +152,8 @@ type agentCtx struct {
 	ParkStopping bool
 	// EndReason is why an end under way ends the agent, for its record.
 	EndReason string
+	// EndKeeps is an end under way that keeps the worktrees (End.Keep).
+	EndKeeps bool
 	// HandBack is a hand-back waiting on its finish: if the finish fails
 	// it carries on as a hand-back.
 	HandBack *HandBack

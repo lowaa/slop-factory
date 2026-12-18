@@ -369,8 +369,12 @@ func (a *agent) stopConv(w *agentWork, e agentfsm.StopConv) {
 		return
 	}
 	w.Go(func(ctx context.Context) (agentfsm.Event, bool) {
-		if e.Grace <= 0 {
+		switch {
+		case e.Grace <= 0 || e.Force:
 			untracked(ctx, func() { a.stopSession(ctx, s, e.Force) })
+			return nil, false
+		case e.Ending:
+			untracked(ctx, func() { a.endStop(ctx, s, e.Grace) })
 			return nil, false
 		}
 		return a.parkStop(ctx, s, e.Grace)
@@ -392,6 +396,17 @@ func (a *agent) parkStop(ctx context.Context, s *session, grace time.Duration) (
 		a.stopSession(ctx, s, true)
 	}
 	return nil, false
+}
+
+// endStop stops s for good, letting its turn end within grace: past that,
+// or when a person is in its TUI session, it is killed.
+func (a *agent) endStop(ctx context.Context, s *session, grace time.Duration) {
+	clean, cancel := withTimeout(ctx, a.deps.clock, grace)
+	defer cancel()
+	if err := s.conv.Stop(clean, false); err == nil || s.hasExited() {
+		return
+	}
+	a.stopSession(ctx, s, true)
 }
 
 // stopSession stops s for good. A TUI driver won't type its quit while a

@@ -259,7 +259,7 @@ func TestADoneDeclaredFinishesTheAgent(t *testing.T) {
 	assert.True(t, r.m.Is(Finishing))
 	effects := r.fire(Finished{When: now()})
 	assert.True(t, r.m.Is(Ending))
-	assert.Contains(t, effects, Effect(StopConv{}))
+	assert.Contains(t, effects, Effect(StopConv{Ending: true}))
 	effects = r.fire(HarnessExited{Conv: r.conv()})
 	assert.Equal(t, Done, r.leaf())
 	assert.Contains(t, effects, Effect(Cleanup{}))
@@ -957,7 +957,7 @@ func TestEnds(t *testing.T) {
 		leaf   State
 		effect Effect
 	}{
-		"a running agent is stopped first": {setup: working, leaf: Working, effect: StopConv{Force: true}},
+		"a running agent is stopped first": {setup: working, leaf: Working, effect: StopConv{Force: true, Ending: true}},
 		"a dead one ends at once":          {setup: func(t testing.TB) *harnessRun { return restored(t, newCtx(), Exited) }, leaf: Done, effect: Cleanup{}},
 		"a parked one ends at once":        {setup: parkedRun, leaf: Done, effect: Record{Type: api.EventFinished, Why: EndCancelled}},
 		"a handed-over one ends at once":   {setup: handedOverRun, leaf: Done, effect: Record{Type: api.EventFinished, Why: EndCancelled}},
@@ -970,6 +970,34 @@ func TestEnds(t *testing.T) {
 			assert.Equal(t, c.leaf, r.leaf())
 			assert.Contains(t, effects, Effect(RevokeMerge{}))
 			assert.Contains(t, effects, c.effect, describe(effects))
+		})
+	}
+}
+
+// A move's end keeps the worktrees, its successor's to work on in, and
+// lets the turn under way end within its grace.
+func TestAKeepingEndLeavesTheWorktrees(t *testing.T) {
+	t.Parallel()
+	const why = "moved to codex"
+	r := working(t)
+	effects := r.fire(End{When: now(), Reason: why, Keep: true, Grace: time.Minute})
+	assert.Contains(t, effects, Effect(StopConv{Grace: time.Minute, Ending: true}))
+	effects = r.fire(HarnessExited{Conv: r.conv()})
+	assert.Equal(t, Done, r.leaf())
+	assert.Contains(t, effects, Effect(Record{Type: api.EventFinished, Why: why}))
+	assert.NotContains(t, effects, Effect(Cleanup{}), describe(effects))
+
+	for name, setup := range map[string]func(t testing.TB) *harnessRun{
+		"dead":   func(t testing.TB) *harnessRun { return restored(t, newCtx(), Exited) },
+		"parked": parkedRun,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := setup(t)
+			effects := r.fire(End{When: now(), Reason: why, Keep: true})
+			assert.Equal(t, Done, r.leaf())
+			assert.Contains(t, effects, Effect(Record{Type: api.EventFinished, Why: why}))
+			assert.NotContains(t, effects, Effect(Cleanup{}), describe(effects))
 		})
 	}
 }
