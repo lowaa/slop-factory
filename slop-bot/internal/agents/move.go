@@ -82,7 +82,7 @@ func (mv *moves) end(t ident.TicketID) {
 // stops (a turn under way gets agents.move_grace to end, told to commit its
 // work first where its harness can be told mid-turn), its worktrees are
 // kept, and the scheduler starts the next agent on the new harness, briefed
-// with a handover (handover.go). It returns once the stop is asked for.
+// with a handover (movebrief.go). It returns once the stop is asked for.
 func (m *Manager) Move(ctx context.Context, p ident.Principal, req *MoveRequest) (*Moved, error) {
 	if !p.IsUser() {
 		return nil, ErrUserOnly
