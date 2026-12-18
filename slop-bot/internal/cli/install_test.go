@@ -50,6 +50,7 @@ func newInstallHarness(t *testing.T) *installHarness {
 		vars: map[string]string{"XDG_RUNTIME_DIR": "/run/user/65533", "PATH": "/usr/local/bin:/usr/bin"}}
 	h.deps.Commands = ih.cmds
 	h.deps.Env.UID = installUID
+	h.deps.Env.RunUser = "" // logind's own: the uid has no dir there
 	runner.AnswerHealthy(platform.Linux, installUID)
 	h.deps.Env.Lookup = func(k string) (string, bool) { v, ok := ih.vars[k]; return v, ok }
 	ih.stdin = strings.NewReader("")

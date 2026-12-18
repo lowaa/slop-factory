@@ -304,24 +304,58 @@ func TestKillEndsTheSessionWhenTheWrapperDoesntAnswer(t *testing.T) {
 	assert.NotContains(t, names, rpchost.Session(agent))
 }
 
+// A session of the name that isn't one this host left can't be taken up:
+// it is ended, and reported as none, so the agent is resumed by id.
 func TestAdoptRefusesWhatIsntAHostedSession(t *testing.T) {
 	t.Parallel()
 	h, tmux := rpchosttest.Host(t, &rpchosttest.Options{})
 	_, _, err := h.Adopt(ctx(t), agent)
 	assert.ErrorIs(t, err, harness.ErrNoSession)
 
-	// A session of the name, but not one this host started.
 	sleep, err := exec.LookPath("sleep")
 	require.NoError(t, err)
-	require.NoError(t, tmux.Start(ctx(t), &sessionhost.StartSpec{Name: rpchost.Session(agent), Argv: []string{sleep, "1000"}}))
+	for _, c := range []struct{ tag, why string }{
+		{"", "names no directory"},
+		{"../elsewhere", "names no directory"}, // never a path out of the agent's directory
+		{"run", "never started"},
+	} {
+		require.NoError(t, tmux.Start(ctx(t), &sessionhost.StartSpec{Name: rpchost.Session(agent), Argv: []string{sleep, "1000"}}))
+		if c.tag != "" {
+			require.NoError(t, tmux.SetTag(ctx(t), rpchost.Session(agent), "slop-bot-rpc-dir", c.tag))
+		}
+		_, _, err = h.Adopt(ctx(t), agent)
+		assert.ErrorIs(t, err, harness.ErrNoSession, c.tag)
+		assert.ErrorContains(t, err, c.why, c.tag)
+		names, err := tmux.List(ctx(t))
+		require.NoError(t, err)
+		assert.NotContains(t, names, rpchost.Session(agent), "%s: the session is ended", c.tag)
+	}
+}
+
+// A wrapper killed while no daemon ran (so with no exit recorded) leaves
+// a session that can't be read: it is ended, not adopted. The stand-in
+// holds its FIFOs and says it is ready, like the wrapper, then dies when
+// told to without a word.
+func TestASessionWhoseWrapperDiedIsEndedNotAdopted(t *testing.T) {
+	t.Parallel()
+	shell, err := exec.LookPath("sh")
+	require.NoError(t, err)
+	dies := []string{shell, "-c", `exec 3<>"$0/stdin" 4<>"$0/ctl"; echo $$ >"$0/ready"; while [ ! -p "$0/die" ]; do sleep 0.01; done; read -r _ <"$0/die"`}
+	h, tmux := rpchosttest.Host(t, &rpchosttest.Options{Command: dies})
+	p, err := h.Start(ctx(t), agent, sh(t, echo))
+	require.NoError(t, err)
+	dir := p.Dir()
+	require.NoError(t, syscall.Mkfifo(filepath.Join(dir, "die"), 0o600))
+	require.NoError(t, p.Detach(&rpchost.Handoff{}))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "die"), []byte("now\n"), 0o600))
+	require.NoError(t, tmux.WaitExit(ctx(t), rpchost.Session(agent)))
+
 	_, _, err = h.Adopt(ctx(t), agent)
-	assert.ErrorContains(t, err, "names no directory")
-	require.NoError(t, tmux.SetTag(ctx(t), rpchost.Session(agent), "slop-bot-rpc-dir", "../elsewhere"))
-	_, _, err = h.Adopt(ctx(t), agent)
-	assert.ErrorContains(t, err, "names no directory", "never a path out of the agent's directory")
-	require.NoError(t, tmux.SetTag(ctx(t), rpchost.Session(agent), "slop-bot-rpc-dir", "run"))
-	_, _, err = h.Adopt(ctx(t), agent)
-	assert.ErrorContains(t, err, "never started")
+	assert.ErrorIs(t, err, harness.ErrNoSession)
+	names, err := tmux.List(ctx(t))
+	require.NoError(t, err)
+	assert.NotContains(t, names, rpchost.Session(agent))
+	assert.NoDirExists(t, dir)
 }
 
 func TestAWrapperThatFailsOrHangsFailsTheStart(t *testing.T) {

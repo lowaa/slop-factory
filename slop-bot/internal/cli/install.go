@@ -274,7 +274,7 @@ func (a *app) uninstall(cmd *cobra.Command, purge, yes bool) error {
 			return err
 		}
 	}
-	switch err := endingAgents(a, func() error { return m.Uninstall(cmd.Context()) }); {
+	switch err := endingAgents(m, func() error { return m.Uninstall(cmd.Context()) }); {
 	case errors.Is(err, service.ErrNotInstalled):
 		out.printf("the slop-bot service isn't installed (no %s)\n", m.UnitPath())
 	case err != nil:

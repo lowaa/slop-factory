@@ -42,7 +42,8 @@ func (a *app) upgradeCmd() *cobra.Command {
 			"<binary>.prev and a copy of each database as <db>.prev, for the rollback it prints. If the " +
 			"service runs that binary and is running, it is stopped for the copy and started on the new " +
 			"build, and upgrade-build waits for the daemon to answer as it. Refuses to restart while an " +
-			"agent is in a turn, unless --now.",
+			"agent the restart would interrupt is in a turn, unless --now: one whose session outlives " +
+			"the daemon runs on through it.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			r := &upgradeRun{a: a, cmd: cmd, f: f, out: &errWriter{w: cmd.OutOrStdout()}}
@@ -165,7 +166,7 @@ func (r *upgradeRun) plan(ctx context.Context) error {
 			return nil
 		}
 		r.restart = true
-		r.why = "yes: live agents are stopped and resumed by their conversation id"
+		r.why = "yes: agents whose sessions outlive the daemon run on and are taken back; the others are stopped and resumed by their conversation id"
 		return r.checkIdle(ctx)
 	}
 	return nil
@@ -334,7 +335,8 @@ func (r *upgradeRun) printRollback(rb *upgrade.Rollback) {
 // manager down), and swapping binaries under a service that is mid-start
 // would hide the cause. It says how instead.
 func (r *upgradeRun) restartService(ctx context.Context, version string, stage *upgrade.Stage) error {
-	r.out.printf("stopping the service: its agents stop, and are resumed by their conversation id...\n")
+	r.out.printf("stopping the service: agents whose sessions outlive it run on, for the new daemon to take back; " +
+		"the others stop, and are resumed by their conversation id...\n")
 	if err := r.m.Stop(ctx); err != nil {
 		return fmt.Errorf("stopping the service, so %s is unchanged: %w", stage.Target, err)
 	}

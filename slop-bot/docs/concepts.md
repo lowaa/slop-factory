@@ -576,10 +576,11 @@ that exited meanwhile is read to its end and its exit reported, as if the
 daemon had never gone. A session that can't be carried over is stopped as
 before and resumed by id: one whose turn is held open for messages being
 resent, or whose harness isn't reading its input, or a codex session whose
-command the merge guard is still screening. A session left with no handoff
-(its daemon died) is ended, and resumed by id. `service stop` and
-`uninstall` leave a marker in the runtime directory that has the stop end
-the sessions instead.
+command the merge guard is still screening. A session that can't be taken up,
+left with no handoff (its daemon died) or by a wrapper killed meanwhile,
+is ended, and resumed by id. `service stop` and `uninstall` leave a
+marker in the service's runtime directory that has the stop end the
+sessions instead; one that can't leave it doesn't stop the service.
 
 On macOS, launchd ends only the job's process group, so the tmux server
 and these sessions outlive the daemon there too.

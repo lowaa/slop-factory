@@ -128,27 +128,38 @@ func (h *Host) Adopt(ctx context.Context, agent ident.AgentID) (*Process, *Hando
 	// The tag is the daemon's own, but it names a path: only ever one
 	// directory under the agent's.
 	if run == "" || filepath.Base(run) != run || run == "." || run == ".." {
-		return nil, nil, fmt.Errorf("rpchost: %s names no directory of its own (%q)", name, run)
+		return nil, nil, h.abandon(name, nil, fmt.Errorf("rpchost: %s names no directory of its own (%q)", name, run))
 	}
 	l := layout{dir: filepath.Join(h.opts.Dir(agent), run)}
-	if !l.exists(readyFile) {
-		return nil, nil, fmt.Errorf("rpchost: %s never started its harness", name)
-	}
 	p := h.newProcess(name, l)
+	if !l.exists(readyFile) {
+		return nil, nil, h.abandon(name, p, fmt.Errorf("rpchost: %s never started its harness", name))
+	}
 	off, ok, err := l.takeHandoff()
 	switch {
 	case err != nil:
-		p.Release()
-		return nil, nil, err
+		return nil, nil, h.abandon(name, p, err)
 	case !ok:
-		p.Release()
-		return nil, nil, fmt.Errorf("%w: %s was left with no handoff", harness.ErrNoSession, name)
+		return nil, nil, h.abandon(name, p, fmt.Errorf("rpchost: %s was left with no handoff", name))
 	}
+	// A wrapper gone without recording an exit (killed) leaves FIFOs
+	// nobody reads, and output that may stop short of a line.
 	if err := p.attach(off.Offset); err != nil {
-		_ = p.Detach(off)
-		return nil, nil, err
+		return nil, nil, h.abandon(name, p, err)
 	}
 	return p, off, nil
+}
+
+// abandon ends the session name, which can't be taken up, and its files
+// when p has them, and says there is no session: the agent is resumed by
+// id rather than left beside a session nobody reads, or stuck on it.
+func (h *Host) abandon(name string, p *Process, why error) error {
+	if p != nil {
+		p.Release()
+	} else if err := h.opts.Sessions.Kill(context.Background(), name); err != nil && !isGone(err) {
+		h.opts.Logger.Warn("rpchost: ending a session that can't be adopted", "session", name, "err", err)
+	}
+	return fmt.Errorf("%w: %w", harness.ErrNoSession, why)
 }
 
 func (h *Host) newProcess(name string, l layout) *Process {
