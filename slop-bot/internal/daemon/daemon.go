@@ -16,6 +16,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
+	"github.com/lowaa/slop-factory/slop-bot/internal/debt"
 	"github.com/lowaa/slop-factory/slop-bot/internal/execx"
 	"github.com/lowaa/slop-factory/slop-bot/internal/forge/forges"
 	"github.com/lowaa/slop-factory/slop-bot/internal/gitx"
@@ -320,12 +321,14 @@ func (d *Daemon) routes() {
 		Live: liveAgents{d.state.Agents}, Autonomy: auto, Teller: d.agents,
 	})
 	views := &views{svc: svc, reviews: d.state.Reviews}
-	(&ticketRoutes{svc: svc, views: views, reviews: d.reviews, mover: d.agents, history: d.state.Agents}).register(d.server)
+	debts := debt.New(&debt.Options{Store: d.state.Debts, Tickets: ticketStatus{d.tickets}, Config: o.Config})
+	(&ticketRoutes{svc: svc, views: views, reviews: d.reviews, debt: debts, mover: d.agents, history: d.state.Agents}).register(d.server)
+	(&debtRoutes{log: debts}).register(d.server)
 	(&agentRoutes{
 		agents: d.agents, inbox: d.state.Messages, asks: d.state.Messages, tickets: svc, views: views,
 		events: d.state.Events, autonomy: auto, guard: d.guard,
 		status: &statusReader{agents: d.state.Agents, live: d.agents, tickets: svc, activity: d.state.Events, reviews: d.state.Reviews,
-			autonomy: auto, cfg: o.Config, settings: d.live},
+			debt: debts, autonomy: auto, cfg: o.Config, settings: d.live},
 	}).register(d.server)
 	(&concurrencyRoutes{limits: d.live, scheduler: d.agents}).register(d.server)
 	(&harnessRoutes{live: d.live, harnesses: d.harnesses, agents: d.state.Agents, limits: d.agents, scheduler: d.agents,

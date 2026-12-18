@@ -115,4 +115,11 @@ var (
 	// MoveTicketRoute moves a started ticket's agent to another harness:
 	// it answers once the agent's stop is asked for.
 	MoveTicketRoute = Route[AgentSpec, MovedTicket]{Method: http.MethodPost, Pattern: "/v1/tickets/{id}/move", Who: UserOnly}
+
+	// The tech-debt log, for the user and agents alike. DebtListRoute takes
+	// ?repo=<name> and ?all (closed items too).
+	DebtAddRoute   = Route[NewDebt, DebtAdded]{Method: http.MethodPost, Pattern: "/v1/debt"}
+	DebtListRoute  = Route[None, []Debt]{Method: http.MethodGet, Pattern: "/v1/debt"}
+	DebtGetRoute   = Route[None, Debt]{Method: http.MethodGet, Pattern: "/v1/debt/{id}"}
+	DebtCloseRoute = Route[CloseDebt, Debt]{Method: http.MethodPost, Pattern: "/v1/debt/{id}/close"}
 )

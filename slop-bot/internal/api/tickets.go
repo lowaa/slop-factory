@@ -66,6 +66,9 @@ type Ticket struct {
 	// Reviews are the ticket's reviews, one per repo, on reads of tickets
 	// (show and list).
 	Reviews []Review `json:"reviews,omitempty"`
+	// Debt are the debt log items the ticket pays down, or paid down, on
+	// GET of one ticket only.
+	Debt []Debt `json:"debt,omitempty"`
 	// Blockers are both directions, on GET of one ticket only.
 	Blockers *Blockers `json:"blockers,omitempty"`
 	// Harnesses are the agents the ticket has had, oldest first, on GET of
@@ -138,6 +141,9 @@ type NewTicket struct {
 	BlockedOn    []string  `json:"blocked_on,omitempty"`
 	// Assign, when true, assigns the ticket to slop-bot's user.
 	Assign bool `json:"assign,omitempty"`
+	// Debt are the debt log items the ticket pays down: open, and paid down
+	// by no other ticket. They close when it is done.
+	Debt []int64 `json:"debt,omitempty"`
 }
 
 // TicketChange is PATCH /v1/tickets/{id}; absent fields are left alone.

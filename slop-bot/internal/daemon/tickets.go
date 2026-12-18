@@ -42,6 +42,13 @@ type harnessHistory interface {
 	ForTicket(ctx context.Context, ticket ident.TicketID) ([]*state.Agent, error)
 }
 
+// debtLinks is what filing and reading a ticket use of debt.Service: the
+// debt items a ticket pays down.
+type debtLinks interface {
+	PayDown(ctx context.Context, ids []int64, file func() (*tickets.Ticket, error)) (*tickets.Ticket, error)
+	PaidDownBy(ctx context.Context, ticket ident.TicketID) ([]state.Debt, error)
+}
+
 // ticketRoutes is the ticket API: a thin layer over the service.
 type ticketRoutes struct {
 	svc     ticketService
@@ -49,6 +56,7 @@ type ticketRoutes struct {
 	reviews reviewRefresher
 	mover   mover
 	history harnessHistory
+	debt    debtLinks
 }
 
 func (tr *ticketRoutes) register(s *control.Server) {
@@ -66,8 +74,17 @@ func (tr *ticketRoutes) register(s *control.Server) {
 
 func ticketID(r *control.Request) ident.TicketID { return ident.TicketID(r.PathValue("id")) }
 
+// create files the ticket; one naming debt items it pays down is filed
+// through the debt log, which links them.
 func (tr *ticketRoutes) create(r *control.Request, in *api.NewTicket) (*api.Ticket, error) {
-	t, err := tr.svc.Create(r.Context(), r.By, newTicketFrom(in), in.Assign)
+	file := func() (*tickets.Ticket, error) { return tr.svc.Create(r.Context(), r.By, newTicketFrom(in), in.Assign) }
+	var t *tickets.Ticket
+	var err error
+	if len(in.Debt) > 0 {
+		t, err = tr.debt.PayDown(r.Context(), in.Debt, file)
+	} else {
+		t, err = file()
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -105,6 +122,9 @@ func (tr *ticketRoutes) get(r *control.Request, _ *api.None) (*api.Ticket, error
 	// ticket.
 	if runs, err := tr.history.ForTicket(r.Context(), t.ID); err == nil {
 		out.Harnesses = apiHarnessRuns(runs)
+	}
+	if ds, err := tr.debt.PaidDownBy(r.Context(), t.ID); err == nil && len(ds) > 0 {
+		out.Debt = apiDebts(ds)
 	}
 	one := []api.Ticket{*out}
 	tr.views.withReviews(r.Context(), one)

@@ -347,6 +347,37 @@ than read an agent's note.
 - **`ready-to-merge --pr`** is checked where a forge is known: see
   [CLI](cli.md#agent-commands).
 
+## The tech-debt log
+
+Use `debt add` to record a problem you found but left for later. Include
+the repo, what you noticed and why it matters. A path, line number and kind
+are optional. The log in `state.db` keeps both open and closed items for
+audits. It records the reporting agent's ticket automatically. Items added
+by the user have no reporting ticket.
+
+**Duplicates.** The log compares open items in the same repo at the same
+path. It ignores line numbers because lines move. An item without a path
+can match only another item without a path.
+
+The comparison uses distinct lowercase words of at least three letters
+or digits. Punctuation and whitespace separate words. Divide the number
+of words the two items share by the number of distinct words across both
+items (Jaccard similarity). A score of 0.6 or higher counts as a match.
+If no words qualify, the texts must match apart from case. The command
+returns the closest match unchanged, choosing the oldest on a tie. If the
+debt comes back after closure, add it again to create a new item.
+
+**Paying down debt.** Use `ticket create --debt <id>` for each item the
+ticket will address. All items must be open and available before the
+ticket can be filed. `ticket show` lists the linked items. When the agent
+or user marks the ticket done, the scheduler closes them and records the
+ticket as the fix. Cancelling the ticket frees the items for another
+ticket. You can also close an item directly with `debt close <id> --reason
+<text>`. Include `--ticket <id>` to credit a fix.
+
+`status -o json` gives open counts by repo. Use `debt list` and `debt show`
+for the underlying items.
+
 ## Messages
 
 `tell` queues a message; `inbox` lists what an agent has. Delivery:
@@ -744,6 +775,7 @@ matches the CLI it describes. It covers:
 - the repo lookup
 - filing follow-up tickets, blockers, and the urgent rules, for the current
   autonomy setting
+- recording debt it notices and doesn't fix with `debt add`
 - harness-specific quirks
 - a **CLI reference generated from the command tree**: exactly the commands
   annotated `slop-bot/agent`
