@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -81,6 +82,7 @@ while read -r cmd arg; do
 	say) echo "$arg" ;;
 	half) printf %s "$arg"; : >"$MARK"; await; echo; echo away ;;
 	exitaway) await; echo bye; exit "$arg" ;;
+	deaf) echo deaf; exec sleep 1000 ;;
 	esac
 done`
 
@@ -424,4 +426,87 @@ func TestAPermissionRequestPendingAtALetGoIsTheNextDaemons(t *testing.T) {
 	assert.Equal(t, harness.PermissionClosed, next(t, d).Kind)
 	assert.Empty(t, d.PendingPermissions())
 	assert.Contains(t, summary(next(t, d)), ":answered", "the answer reached the harness")
+}
+
+// plainCodec is countingCodec without Snapshotter: its state can't be
+// carried.
+type plainCodec struct{ c countingCodec }
+
+func (p *plainCodec) Open(ctx context.Context, w *rpcdriver.Wire, next func(context.Context) ([]byte, error)) (string, error) {
+	return p.c.Open(ctx, w, next)
+}
+
+func (p *plainCodec) Send(ctx context.Context, w *rpcdriver.Wire, msg *harness.Message, steer bool) error {
+	return p.c.Send(ctx, w, msg, steer)
+}
+
+func (p *plainCodec) Interrupt(ctx context.Context, w *rpcdriver.Wire) error { return p.c.Interrupt(ctx, w) }
+
+func (p *plainCodec) Decode(line []byte, w *rpcdriver.Wire) ([]harness.Event, error) {
+	return p.c.Decode(line, w)
+}
+
+// garbledCodec snapshots to something that isn't JSON.
+type garbledCodec struct{ countingCodec }
+
+func (*garbledCodec) Snapshot() (json.RawMessage, error) { return json.RawMessage("{"), nil }
+
+// A session whose codec can't carry its state, or whose state can't be
+// written down, is refused, and runs on.
+func TestCloseRefusesStateItCantCarry(t *testing.T) {
+	t.Parallel()
+	for name, codec := range map[string]rpcdriver.Codec{"plain": &plainCodec{}, "garbled": &garbledCodec{}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := newRig(t)
+			o := r.options()
+			o.Codec = codec
+			c := r.startWith(o)
+			nextIs(t, c, "ready")
+			assert.Error(t, c.Close())
+			say(t, c, "say on")
+			nextIs(t, c, "1:on")
+		})
+	}
+}
+
+// Adopt refuses a codec that can't restore, and a handoff that isn't its
+// own, before it touches the process.
+func TestAdoptRefusesWhatItCantRestore(t *testing.T) {
+	t.Parallel()
+	o := &rpcdriver.Options{Harness: "test", Codec: &plainCodec{}, Logger: slog.New(slog.DiscardHandler)}
+	_, err := rpcdriver.Adopt(ctx(t), o, nil, &rpcdriver.Handoff{State: json.RawMessage("{}")})
+	assert.Error(t, err)
+	o.Codec = &countingCodec{}
+	_, err = rpcdriver.Adopt(ctx(t), o, nil, &rpcdriver.Handoff{State: json.RawMessage("[")})
+	assert.ErrorContains(t, err, "reading the handoff")
+}
+
+// A harness that has stopped reading its input can't be let go of with
+// input still queued for it, which would be lost: the session runs on,
+// for the caller to stop.
+func TestCloseRefusesAHarnessNotReadingItsInput(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	fake := clock.NewFake(time.Unix(0, 0))
+	o := r.options()
+	o.Clock = fake
+	c := r.startWith(o)
+	nextIs(t, c, "ready")
+	say(t, c, "deaf")
+	nextIs(t, c, "1:deaf")
+	// More than the FIFO holds, so some stays queued. The Send doesn't
+	// wait to see it written.
+	gone, cancel := context.WithCancel(ctx(t))
+	cancel()
+	require.NoError(t, c.Send(gone, &harness.Message{Text: strings.Repeat("x", 1<<20)}))
+
+	closed := make(chan error, 1)
+	go func() { closed <- c.Close() }()
+	fake.BlockUntil(1) // Close waits on its flush deadline
+	fake.Advance(time.Minute)
+	assert.ErrorContains(t, <-closed, "isn't reading its input")
+	assert.Empty(t, c.PendingPermissions())
+	require.NoError(t, c.Stop(ctx(t), true))
+	assert.Equal(t, []string{"exited"}, rest(t, c), "it ran on, and is stopped")
 }

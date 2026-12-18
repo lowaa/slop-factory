@@ -94,3 +94,26 @@ func TestAnOversizedLineTheCodecCantUseIsDropped(t *testing.T) {
 		})
 	}
 }
+
+// An oversized line before the handshake's is dropped, and the handshake
+// reads on to its own; the position counts it as read.
+func TestAnOversizedLineInTheHandshakeIsSkipped(t *testing.T) {
+	t.Parallel()
+	sh, err := exec.LookPath("sh")
+	require.NoError(t, err)
+	c, err := Start(context.Background(), &Options{
+		Harness: "test", Driver: "test", Codec: rawCodec{}, MaxLine: 100,
+		Spec: &harness.LaunchSpec{Path: sh, Args: []string{"-c",
+			`i=0; while [ $i -lt 50 ]; do printf xxxxxxxx; i=$((i+1)); done; echo; echo ready; exec cat`},
+			Env: []string{"PATH=" + os.Getenv("PATH")}, Dir: t.TempDir()},
+		Logger: slog.New(slog.DiscardHandler), Clock: clock.Real{},
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { c.proc.Kill() })
+	c.permMu.Lock()
+	assert.Equal(t, int64(401+6), c.pos, "both lines read")
+	c.permMu.Unlock()
+
+	_, err = c.AttachPlan(context.Background())
+	assert.ErrorContains(t, err, "no TUI to hand over to")
+}
