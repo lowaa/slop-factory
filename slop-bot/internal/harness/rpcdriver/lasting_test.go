@@ -440,7 +440,9 @@ func (p *plainCodec) Send(ctx context.Context, w *rpcdriver.Wire, msg *harness.M
 	return p.c.Send(ctx, w, msg, steer)
 }
 
-func (p *plainCodec) Interrupt(ctx context.Context, w *rpcdriver.Wire) error { return p.c.Interrupt(ctx, w) }
+func (p *plainCodec) Interrupt(ctx context.Context, w *rpcdriver.Wire) error {
+	return p.c.Interrupt(ctx, w)
+}
 
 func (p *plainCodec) Decode(line []byte, w *rpcdriver.Wire) ([]harness.Event, error) {
 	return p.c.Decode(line, w)
