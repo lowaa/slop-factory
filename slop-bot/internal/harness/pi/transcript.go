@@ -61,6 +61,7 @@ type sessionMessage struct {
 type piBlock struct {
 	Type      string          `json:"type"`
 	Text      string          `json:"text"`
+	Thinking  string          `json:"thinking"`
 	ID        string          `json:"id"`
 	Name      string          `json:"name"`
 	Arguments json.RawMessage `json:"arguments"`
@@ -106,6 +107,10 @@ func assistantEntries(at time.Time, m *sessionMessage, blocks []piBlock) []trans
 		case "text":
 			if strings.TrimSpace(b.Text) != "" {
 				out = append(out, transcript.Entry{At: at, Kind: transcript.Assistant, Text: b.Text})
+			}
+		case "thinking":
+			if strings.TrimSpace(b.Thinking) != "" {
+				out = append(out, transcript.Entry{At: at, Kind: transcript.Thinking, Text: b.Thinking})
 			}
 		case "toolCall":
 			out = append(out, transcript.Entry{At: at, Kind: transcript.ToolCall, Tool: b.Name, CallID: b.ID, Text: transcript.ToolInput(b.Arguments)})

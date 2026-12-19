@@ -514,9 +514,14 @@ func (m *Manager) workspace(args *workspaceArgs) (*harness.Workspace, error) {
 	for _, r := range m.cfg().Repos {
 		data.Repos = append(data.Repos, briefing.Repo{Name: r.Name, Path: r.Path})
 	}
+	env := make(map[string]string, len(m.cfg().Agents.Env)+1)
+	for k, v := range m.cfg().Agents.Env {
+		env[k] = v
+	}
+	env[api.AgentTokenEnv] = token
 	ws := &harness.Workspace{
 		Agent: id, Ticket: t.ID, Dir: dir, Model: spec.Model, Effort: spec.Effort,
-		Env: map[string]string{api.AgentTokenEnv: token},
+		Env: env,
 	}
 	if hc := m.cfg().Harnesses[spec.Harness]; hc != nil {
 		ws.Permissive = *hc.Permissive

@@ -3,6 +3,7 @@ import { humanize, isBlocked } from "../columns";
 import { formatDateTime, principalLabel, repoLabel, timeAgo } from "../format";
 import { githubIssueLink, prLink } from "../links";
 import { markdownElement } from "../markdown";
+import { TranscriptPanel } from "./transcript_panel";
 import type { Comment, Ticket } from "../types";
 import "./ticket_drawer.scss";
 
@@ -30,10 +31,14 @@ export class TicketDrawer {
   private readonly commentInput: HTMLTextAreaElement;
   private readonly commentSubmit: HTMLButtonElement;
   private readonly commentError: HTMLElement;
+  private readonly commentForm: HTMLElement;
   private ticketId: string | null = null;
   private ticket: Ticket | null = null;
   private lastSignature = "";
   private submitting = false;
+  private activeTab: "comments" | "session" = "comments";
+  private transcriptPanel: TranscriptPanel | null = null;
+  private transcriptTicket: string | null = null;
 
   constructor(handlers: DrawerHandlers) {
     this.handlers = handlers;
@@ -80,7 +85,7 @@ export class TicketDrawer {
       { type: "submit", class: "btn btn--primary", "data-testid": "comment-submit", disabled: true },
       "Add comment",
     );
-    const commentForm = h(
+    this.commentForm = h(
       "form",
       {
         class: "comment-form",
@@ -131,7 +136,7 @@ export class TicketDrawer {
         { class: "drawer__body" },
         h("div", { class: "drawer__toolbar" }, this.editBtn, this.deleteBtn),
         this.detailEl,
-        commentForm,
+        this.commentForm,
       ),
     );
 
@@ -163,6 +168,9 @@ export class TicketDrawer {
     if (switching) {
       this.ticket = null;
       this.lastSignature = "";
+      this.activeTab = "comments";
+      this.destroyTranscript();
+      this.commentForm.hidden = false;
       this.commentInput.value = "";
       this.commentError.hidden = true;
       this.commentError.textContent = "";
@@ -180,6 +188,9 @@ export class TicketDrawer {
     this.ticketId = null;
     this.ticket = null;
     this.lastSignature = "";
+    this.activeTab = "comments";
+    this.destroyTranscript();
+    this.commentForm.hidden = false;
     this.el.hidden = true;
     this.detailEl.replaceChildren();
   }
@@ -208,7 +219,11 @@ export class TicketDrawer {
     }
 
     this.renderHeader(detail);
+    const body = this.el.querySelector<HTMLElement>(".drawer__body");
+    const scrollTop = body?.scrollTop ?? 0;
     this.detailEl.replaceChildren(...this.renderDetail(detail));
+    this.commentForm.hidden = this.activeTab === "session";
+    if (body) body.scrollTop = scrollTop;
   }
 
   private renderHeader(ticket: Ticket): void {
@@ -366,27 +381,66 @@ export class TicketDrawer {
       ),
     );
 
-    const comments = ticket.comments ?? [];
-    sections.push(
-      h(
-        "section",
-        { class: "drawer__section" },
-        h(
-          "h3",
-          { class: "drawer__section-title" },
-          `Comments (${comments.length})`,
-        ),
-        h(
-          "div",
-          { class: "comments", "data-testid": "comment-list" },
-          ...(comments.length
-            ? comments.map((comment) => renderComment(comment))
-            : [h("p", { class: "drawer__muted", "data-testid": "comment-empty", text: "No comments yet." })]),
-        ),
-      ),
-    );
-
+    sections.push(this.renderActivity(ticket));
     return sections;
+  }
+
+  private renderActivity(ticket: Ticket): HTMLElement {
+    const comments = ticket.comments ?? [];
+    const tab = (id: "comments" | "session", label: string) =>
+      h(
+        "button",
+        {
+          type: "button",
+          role: "tab",
+          class: `tab${this.activeTab === id ? " tab--active" : ""}`,
+          "aria-selected": this.activeTab === id ? "true" : "false",
+          "data-testid": `tab-${id}`,
+          onclick: () => this.setTab(id),
+        },
+        label,
+      );
+    const content =
+      this.activeTab === "comments"
+        ? h(
+            "div",
+            { class: "comments", "data-testid": "comment-list", role: "tabpanel" },
+            ...(comments.length
+              ? comments.map((comment) => renderComment(comment))
+              : [h("p", { class: "drawer__muted", "data-testid": "comment-empty", text: "No comments yet." })]),
+          )
+        : this.renderSession();
+    return h(
+      "section",
+      { class: "drawer__section drawer__activity" },
+      h("div", { class: "tabs", role: "tablist", "data-testid": "drawer-tabs" }, tab("comments", `Comments (${comments.length})`), tab("session", "Session")),
+      content,
+    );
+  }
+
+  private setTab(tab: "comments" | "session"): void {
+    if (this.activeTab === tab) return;
+    this.activeTab = tab;
+    if (tab === "comments") this.transcriptPanel?.pause();
+    this.lastSignature = "";
+    this.update(this.ticket, null);
+  }
+
+  private renderSession(): HTMLElement {
+    if (!this.ticketId) return h("p", { class: "drawer__muted", text: "No ticket selected." });
+    if (!this.transcriptPanel || this.transcriptTicket !== this.ticketId) {
+      this.transcriptPanel?.destroy();
+      this.transcriptPanel = new TranscriptPanel(this.ticketId, () => this.el.querySelector<HTMLElement>(".drawer__body"));
+      this.transcriptTicket = this.ticketId;
+    }
+    this.transcriptPanel.resume();
+    return this.transcriptPanel.el;
+  }
+
+  private destroyTranscript(): void {
+    this.transcriptPanel?.destroy();
+    this.transcriptPanel = null;
+    this.transcriptTicket = null;
   }
 
   private syncCommentForm(): void {

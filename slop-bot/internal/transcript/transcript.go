@@ -29,6 +29,7 @@ type Kind string
 const (
 	User       Kind = "user"
 	Assistant  Kind = "assistant"
+	Thinking   Kind = "thinking"
 	ToolCall   Kind = "tool_call"
 	ToolResult Kind = "tool_result"
 	UsageKind  Kind = "usage"
@@ -182,7 +183,7 @@ func Cut(s string, limit int) (string, int) {
 func Render(w io.Writer, e *Entry) error {
 	var head, body string
 	switch e.Kind {
-	case User, Assistant:
+	case User, Assistant, Thinking:
 		head, body = string(e.Kind), e.Text
 	case ToolCall:
 		head, body = "tool "+e.Tool, e.Text

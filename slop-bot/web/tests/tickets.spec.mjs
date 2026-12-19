@@ -97,6 +97,63 @@ test.describe("ticket dialogs and drawer", () => {
     await expect(drawer.getByTestId("drawer-status")).toHaveText("Done");
   });
 
+  test("shows the ticket number before the title on a board card", async ({ page }) => {
+    const api = mockApi([ticket({ id: "12", title: "Numbered card" })]);
+    await api.install(page);
+    await page.goto("/");
+    const item = card(page, "12");
+    const num = item.getByTestId("card-id");
+    await expect(num).toHaveText("#12");
+    const numberBox = await num.boundingBox();
+    const titleBox = await item.getByTestId("ticket-title").boundingBox();
+    expect(numberBox.x).toBeLessThan(titleBox.x);
+  });
+
+  test("lazily loads the session tab with folded thinking and tool calls", async ({ page }) => {
+    const transcript = [
+      { pos: 1, at: "2026-01-01T00:00:00.000Z", kind: "user", text: "Please do the thing" },
+      { pos: 2, at: "2026-01-01T00:00:00.000Z", kind: "thinking", text: "Weighing the options" },
+      { pos: 3, at: "2026-01-01T00:00:00.000Z", kind: "assistant", text: "Here is **the plan**" },
+      { pos: 4, at: "2026-01-01T00:00:00.000Z", kind: "tool_call", tool: "bash", text: "ls -la" },
+      { pos: 5, at: "2026-01-01T00:00:00.000Z", kind: "tool_result", tool: "bash", text: "README.md" },
+    ];
+    const api = mockApi([ticket({ id: "1", comments: [comment("c1", { kind: "user" }, "A comment")] })], {
+      transcripts: { "1": transcript },
+    });
+    await api.install(page);
+    await page.goto("/");
+
+    await card(page, "1").click();
+    const drawer = page.getByTestId("ticket-drawer");
+    await expect(drawer.getByTestId("tab-comments")).toHaveAttribute("aria-selected", "true");
+    await expect(drawer.getByTestId("comment-list")).toBeVisible();
+    expect(api.count("GET", "/v1/transcript/1")).toBe(0);
+
+    await drawer.getByTestId("tab-session").click();
+    await expect(drawer.getByTestId("transcript")).toBeVisible();
+    expect(api.count("GET", "/v1/transcript/1")).toBeGreaterThan(0);
+    await expect(drawer.getByTestId("comment-form")).toBeHidden();
+    await expect(drawer.getByTestId("transcript-entry")).toHaveCount(2);
+    await expect(drawer.getByTestId("transcript-entry").nth(1).locator("strong")).toHaveText("the plan");
+
+    const thinking = drawer.getByTestId("transcript-thinking");
+    await expect(thinking).not.toHaveAttribute("open", "");
+    await expect(thinking.locator(".tx-fold__thinking")).toBeHidden();
+    await thinking.locator("summary").click();
+    await expect(thinking.locator(".tx-fold__thinking")).toBeVisible();
+    await expect(thinking.locator(".tx-fold__thinking")).toHaveText("Weighing the options");
+
+    const tool = drawer.getByTestId("transcript-tool-call");
+    await expect(tool).not.toHaveAttribute("open", "");
+    await tool.locator("summary").click();
+    await expect(tool.locator("pre")).toHaveText("ls -la");
+    await expect(drawer.getByTestId("transcript-tool-result").locator("pre")).toBeHidden();
+
+    await drawer.getByTestId("tab-comments").click();
+    await expect(drawer.getByTestId("comment-list")).toBeVisible();
+    await expect(drawer.getByTestId("comment-form")).toBeVisible();
+  });
+
   test("renders markdown in ticket bodies and comments safely", async ({ page }) => {
     const body = [
       "Static page for `slop-hello`.",

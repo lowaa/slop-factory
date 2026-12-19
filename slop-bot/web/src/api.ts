@@ -1,4 +1,4 @@
-import type { Comment, CreateTicketInput, PatchTicketInput, Ticket } from "./types";
+import type { Comment, CreateTicketInput, PatchTicketInput, Ticket, TranscriptEntry } from "./types";
 
 // The daemon serves the UI on its own origin, so /v1 is same-origin. Vite's
 // dev proxy forwards it to the daemon or the mock server.
@@ -86,6 +86,31 @@ async function request<T>(
   return (text ? JSON.parse(text) : undefined) as T;
 }
 
+async function streamRequest<T>(
+  path: string,
+  params: Record<string, string>,
+  allowAuthRetry = true,
+): Promise<T[]> {
+  const headers: Record<string, string> = { Accept: "application/x-ndjson" };
+  const token = getToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const qs = new URLSearchParams(params).toString();
+  const res = await fetch(`/v1${path}${qs ? `?${qs}` : ""}`, { headers });
+  if (res.status === 401 && allowAuthRetry && unauthorizedHandler) {
+    const saved = await unauthorizedHandler();
+    if (!saved) throw new ApiError(401, "not authenticated");
+    return streamRequest<T>(path, params, false);
+  }
+  if (!res.ok) throw new ApiError(res.status, await errorMessage(res));
+  const text = await res.text();
+  const out: T[] = [];
+  for (const line of text.split("\n")) {
+    const trimmed = line.trim();
+    if (trimmed) out.push(JSON.parse(trimmed) as T);
+  }
+  return out;
+}
+
 const ticketPath = (id: string) => `/tickets/${encodeURIComponent(id)}`;
 
 export const api = {
@@ -101,4 +126,15 @@ export const api = {
     request<Ticket>("POST", `${ticketPath(id)}/assign`, { assignee }),
   addComment: (id: string, body: string): Promise<Comment> =>
     request<Comment>("POST", `${ticketPath(id)}/comments`, { body }),
+  transcript: (
+    id: string,
+    opts: { after?: number; before?: number; tail?: number; full?: boolean } = {},
+  ): Promise<TranscriptEntry[]> => {
+    const params: Record<string, string> = {};
+    if (opts.after !== undefined) params.after = String(opts.after);
+    if (opts.before !== undefined) params.before = String(opts.before);
+    if (opts.tail !== undefined) params.tail = String(opts.tail);
+    if (opts.full) params.full = "1";
+    return streamRequest<TranscriptEntry>(`/transcript/${encodeURIComponent(id)}`, params);
+  },
 };

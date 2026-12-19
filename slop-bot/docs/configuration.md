@@ -121,6 +121,7 @@ Durations are Go duration strings: `15m`, `24h`, `720h`.
 | `agents.auto_move.after` | duration | none (off) | How long a harness must be held by its [plan limit](concepts.md#plan-limit-holds) before its agents are moved off it. Set with `agents.auto_move.to`. |
 | `agents.auto_move.to` | list | none (off) | The configured harnesses an automatic move goes to, in order of preference: the first that can run the ticket and isn't held takes it. Background tickets also skip harnesses at their weekly background cap. Set with `agents.auto_move.after`. |
 | `agents.ask_reminder_after` | duration | `24h` | How long an `ask` may go unanswered before you are reminded of it, once per ask, in your inbox. `0s` turns reminders off. Not negative. |
+| `agents.env` | map[string]string | empty | Extra environment variables passed to every agent process, overriding the daemon environment (the per-agent `SLOP_BOT_AGENT_TOKEN` still wins). Useful when the dev wrapper isolates `XDG_CONFIG_HOME` and a tool such as `gh` needs the user’s config. |
 | `retention.transcripts` | duration | `720h` (30 days) | How long a retained transcript is kept after its agent ends. For every `retention.*` key, `0s` keeps them for good; negative is an error. |
 | `retention.events` | duration | `720h` (30 days) | How long the event log keeps events. |
 | `retention.state_changes` | duration | `720h` (30 days) | How long agents' state history is kept. |

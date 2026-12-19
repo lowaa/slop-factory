@@ -49,6 +49,7 @@ export function renderTicketCard(ticket: Ticket, selected: boolean, handlers: Ca
     h(
       "div",
       { class: "ticket-card__top" },
+      h("span", { class: "ticket-card__id", "data-testid": "card-id", text: `#${ticket.id}` }),
       h("h3", { class: "ticket-card__title", "data-testid": "ticket-title", text: ticket.title }),
     ),
     (() => {

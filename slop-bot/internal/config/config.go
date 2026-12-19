@@ -227,6 +227,9 @@ type Agents struct {
 	MoveGrace Duration `yaml:"move_grace"`
 	// AutoMove moves a ticket off a harness held by its plan limit.
 	AutoMove AutoMove `yaml:"auto_move"`
+	// Env is extra environment for every agent process (overrides the
+	// daemon's environment; the agent token still wins).
+	Env map[string]string `yaml:"env"`
 }
 
 // AutoMove moves a started ticket whose harness has been held by its plan

@@ -40,6 +40,7 @@ export function mockApi(initialTickets, options = {}) {
     nextTicketId: Math.max(0, ...initialTickets.map((t) => Number(t.id) || 0)) + 1,
     nextCommentId: 1,
     requests: [],
+    transcripts: clone(options.transcripts || {}),
   };
   const token = options.token || null;
 
@@ -48,6 +49,7 @@ export function mockApi(initialTickets, options = {}) {
     state.requests.push({
       method: request.method(),
       path: url.pathname,
+      query: url.search,
       body,
       authorization: request.headers()["authorization"] || null,
     });
@@ -179,6 +181,25 @@ export function mockApi(initialTickets, options = {}) {
         else target.assignee = raw === "me" ? "maintainer" : raw;
         target.updated_at = new Date().toISOString();
         return respond(200, publicTicket(target));
+      }
+      if ((match = /^\/v1\/transcript\/([^/]+)$/.exec(path)) && method === "GET") {
+        const id = decodeURIComponent(match[1]);
+        let entries = clone(state.transcripts[id] || []);
+        if (url.searchParams.has("after")) {
+          const after = Number(url.searchParams.get("after")) || 0;
+          entries = entries.filter((e) => e.pos > after);
+        }
+        if (url.searchParams.has("before")) {
+          const before = Number(url.searchParams.get("before")) || 0;
+          entries = entries.filter((e) => e.pos < before);
+        }
+        const tail = Number(url.searchParams.get("tail")) || 0;
+        if (tail > 0 && entries.length > tail) entries = entries.slice(-tail);
+        return route.fulfill({
+          status: 200,
+          contentType: "application/x-ndjson",
+          body: entries.map((e) => JSON.stringify(e)).join("\n") + (entries.length ? "\n" : ""),
+        });
       }
       if ((match = /^\/v1\/tickets\/([^/]+)\/comments$/.exec(path)) && method === "POST") {
         const target = find(decodeURIComponent(match[1]));

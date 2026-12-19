@@ -17,6 +17,10 @@ socket.
 | `./dev.sh up` / `down` | start or stop services in `dev/compose.yaml`, if one exists |
 | `./dev.sh clean` | remove the dev root |
 
+`GH_CONFIG_DIR` is pointed at the real `~/.config/gh` when it exists, since
+the dev `XDG_CONFIG_HOME` is isolated and workers inherit the daemon env; add
+more overrides with `agents.env` in the config.
+
 The dev root is `SLOP_DEV_ROOT` or `~/slop-bot/dev`; override it to keep
 several isolated dev installs. Its config is generated on first use at
 `$SLOP_DEV_ROOT/config/slop-bot/slop-bot-config.yaml` (local SQLite

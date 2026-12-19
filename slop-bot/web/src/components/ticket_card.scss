@@ -30,10 +30,25 @@
     border-left-color: var(--danger);
   }
 
+  &__top {
+    display: flex;
+    align-items: baseline;
+    gap: 0.35rem;
+    min-width: 0;
+  }
+
+  &__id {
+    flex: 0 0 auto;
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: var(--ink-muted);
+  }
+
   &__title {
     font-size: 0.92rem;
     font-weight: 600;
     overflow-wrap: anywhere;
+    min-width: 0;
   }
 
   &__badges {

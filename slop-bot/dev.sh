@@ -58,6 +58,11 @@ dev_env() {
   export SLOP_DEV_ROOT="${DEV_ROOT}"
   [[ -z "${GO_BUILD_CACHE}" ]] || export GOCACHE="${GO_BUILD_CACHE}"
   [[ -n "${SLOP_BOT_LOG:-}" ]] || export SLOP_BOT_LOG=debug
+  # The dev XDG_CONFIG_HOME is isolated, so point gh at the real user config
+  # instead of the empty dev one; workers inherit this.
+  if [[ -z "${GH_CONFIG_DIR:-}" && -d "${HOME}/.config/gh" ]]; then
+    export GH_CONFIG_DIR="${HOME}/.config/gh"
+  fi
 }
 
 ensure_config() {

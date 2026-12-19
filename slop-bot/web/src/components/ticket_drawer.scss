@@ -263,3 +263,36 @@
     height: 2.5rem;
   }
 }
+.drawer__activity {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.tabs {
+  display: flex;
+  gap: 0.25rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.tab {
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  padding: 0.35rem 0.6rem;
+  margin-bottom: -1px;
+  color: var(--ink-muted);
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+
+  &:hover {
+    color: var(--ink);
+  }
+
+  &--active {
+    color: var(--ink);
+    border-bottom-color: var(--accent);
+  }
+}

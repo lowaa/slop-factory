@@ -131,3 +131,19 @@ export interface PatchTicketInput {
   // Edit form sends this as its own POST /v1/tickets/{id}/assign call.
   assignee?: string;
 }
+export interface TranscriptEntry {
+  pos: number;
+  at?: string;
+  kind: "user" | "assistant" | "thinking" | "tool_call" | "tool_result" | "usage";
+  text?: string;
+  tool?: string;
+  call_id?: string;
+  is_error?: boolean;
+  truncated?: number;
+  usage?: {
+    input: number;
+    output: number;
+    cache_read?: number;
+    cache_write?: number;
+  };
+}
