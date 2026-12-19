@@ -82,7 +82,7 @@
 ./internal/upgrade/upgradetest 100.0
 ./internal/version 100.0
 ./internal/webapi 98.1
-./internal/webapi/chat 92.5
+./internal/webapi/chat 95.3
 ./internal/webapi/media 86.9
 ./internal/webapi/reads 90.9
 ./internal/worktree 87.6
