@@ -13,6 +13,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/execx"
+	"github.com/lowaa/slop-factory/slop-bot/internal/webapi"
 )
 
 func webURL(addr string) string {
@@ -63,6 +64,9 @@ func (a *app) openWeb(cmd *cobra.Command, _ []string) error {
 }
 
 func (a *app) reportWeb(ctx context.Context, out *errWriter, s *installSummary) {
+	if !s.cfg.Web.Enabled || !webapi.Bundled {
+		return
+	}
 	addr, _ := s.cfg.Web.Address()
 	if !addr.Addr().IsLoopback() {
 		out.printf("WARNING: web listener outside loopback has NO LOGIN. Anyone who can reach it has developer access.\n")

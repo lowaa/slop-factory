@@ -20,6 +20,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/service"
 	"github.com/lowaa/slop-factory/slop-bot/internal/setup"
 	"github.com/lowaa/slop-factory/slop-bot/internal/textfmt"
+	"github.com/lowaa/slop-factory/slop-bot/internal/webapi"
 )
 
 // installFlags shape a first install; a re-run keeps the user's config.
@@ -53,6 +54,9 @@ func (a *app) installCmd() *cobra.Command {
 }
 
 func (a *app) install(cmd *cobra.Command, f *installFlags) error {
+	if f.web && !webapi.Bundled {
+		return errors.New("this CLI-only build omits the web app; install with the bundled build")
+	}
 	out := &errWriter{w: cmd.OutOrStdout()}
 	p, perr := a.paths()
 	lc := a.readConfig(p)
@@ -94,9 +98,7 @@ func (a *app) install(cmd *cobra.Command, f *installFlags) error {
 	sum.runtimeDir = m.ExpectedRuntimeDir()
 	out.printf("\n")
 	sum.write(out, a.deps.Env.OS)
-	if sum.cfg.Web.Enabled {
-		a.reportWeb(cmd.Context(), out, sum)
-	}
+	a.reportWeb(cmd.Context(), out, sum)
 	return out.err
 }
 
