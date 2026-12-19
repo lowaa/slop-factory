@@ -513,7 +513,7 @@ func (a *app) autonomyCmd() *cobra.Command {
 	}
 }
 
-// Generate both lists at startup so agents never need to read the live
+// AgentReference builds both lists at startup so agents never read the live
 // command tree as their briefings change.
 func AgentReference(root *cobra.Command) briefing.Commands {
 	return briefing.Commands{All: agentCommands(root, true), WithoutDebtAdd: agentCommands(root, false)}
