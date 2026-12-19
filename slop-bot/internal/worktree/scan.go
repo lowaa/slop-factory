@@ -70,3 +70,28 @@ func parseDirName(name string) (ident.TicketID, string, bool) {
 	}
 	return ticket, repo, true
 }
+
+// Existing resolves a ticket checkout for a visitor. Never repair or
+// recreate a stale checkout on behalf of someone who doesn't own it.
+func (m *Manager) Existing(ctx context.Context, ticket ident.TicketID, name string) (string, error) {
+	if err := validTicket(ticket); err != nil {
+		return "", err
+	}
+	repo, err := m.repoPath(ctx, name)
+	if err != nil {
+		return "", err
+	}
+	op, err := m.op(ctx, repo)
+	if err != nil {
+		return "", err
+	}
+	path := m.path(ticket, name)
+	reg, err := op.registration(ctx, path)
+	if err != nil {
+		return "", err
+	}
+	if reg == nil {
+		return "", ErrNotOurs
+	}
+	return path, op.checkWorktree(ctx, path)
+}

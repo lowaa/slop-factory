@@ -502,3 +502,68 @@ the database with the other user data.
   recovery. The hold survives a crash. Reads, edits, replayed messages
   and native session changes leave activity unchanged. See
   [retention](concepts.md#transcripts-and-retention) for preview rules.
+
+## Orchestrator runtime
+
+With web enabled the daemon owns one `internal/orchestrator.Runtime`
+and one conversation store. This is an internal service for the future
+chat transport. There is no chat route on either listener yet.
+
+### Authority and workspaces
+
+- Only submit as the developer. The runtime rejects agent principals.
+  Never map a worker request to a user principal. Never accept a native
+  ID, live flag, environment, executable or briefing from a client.
+  Keep raw driver errors on the server, as they can include stderr.
+- Developer mode is the default. Both modes run with the host user's
+  tools and permissions, using the adapter's permissive setting and the
+  configured API key opt-in. **Management is guidance only.** It asks
+  the model to coordinate workers. It cannot prevent edits, commands,
+  network access, developer CLI operations or merges. Neither mode is a
+  sandbox. Show these facts before a user selects a mode.
+- Each conversation has a separate chat identity. It receives no worker
+  token, ticket assignment, inbox, merge grant or worker hook. Worker
+  tokens, rules and scheduling are unchanged. Same-user processes have
+  no OS isolation from one another. The runtime supports direct RPC
+  children. TUI hooks and inbox delivery require worker credentials and
+  are unavailable here. Unexpected permission requests stop the turn.
+- Use an empty directory for the default or an exact absolute root.
+  Global chats default to the workspace root and may select a configured
+  repository. Repository chats use that repository. Ticket chats default
+  to the workspace root and may select a repository on the ticket or
+  its registered ticket worktree. Validation happens on each launch.
+  A checkout is never created, repaired, leased or kept alive by chat.
+  A running worker can still change or remove it. Scope selects context
+  and the initial directory, without restricting later file access.
+
+### Turn contract
+
+Create a conversation for a new chat. Call `Submit` with its ID, a fresh
+request ID and text. Two slots are reserved independently of every worker
+limit. A busy chat or full pool rejects before storing the prompt. Queue
+outside the runtime. A successful submission commits the user message
+and live hold together. The caller's context ends at admission. Keep the
+returned turn handle until `Done` closes and check `Wait` for the outcome.
+A handle controls only that turn. `Started` closes on the driver's turn
+start and may never close on failure. Match it against `Done`.
+
+- `Kind` identifies a new conversation, requested native resume or
+  explicit continuation. A successful handshake saves the native ID
+  before delivery. Assistant text and tool names go to history. Every
+  turn parks on completion by stopping the process, draining its events
+  and releasing its slot. The next prompt resumes on demand.
+- `Steer` is a best-effort user message during a running turn on drivers
+  with turn-scoped steering. It can expire at the boundary. Its history
+  entry records the request, without proof of consumption. Use a normal
+  follow-up for work that must run. `Cancel` stops the turn and leaves
+  its history available. Neither cancellation nor failure undoes tools.
+- Reusing a request ID never delivers twice. Refresh history on
+  `ErrReplay`. Check for partial work before an intentional retry with
+  a new ID. Shutdown cancels active turns. On restart a remaining live
+  hold becomes an interruption notice, without resubmission.
+- Missing native state requires a choice. On `ErrContinuation` offer a
+  separate new chat or set `Continue` on a fresh request to start a new
+  native session with recent history as context. This sends up to 32 KiB
+  of quoted text from the last 100 messages, at most the final 4096
+  characters of each. Changing the harness or directory clears native
+  state. Settings cannot change during a turn.

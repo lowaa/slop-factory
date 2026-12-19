@@ -176,12 +176,23 @@ func (s *Service) Update(ctx context.Context, id int64, c *Change) error {
 		settings = &v
 	}
 	return s.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
+		if settings != nil {
+			var live bool
+			_, err := sqlitex.ScanOne(ctx, tx.NewRaw("SELECT live FROM conversations WHERE id=?", id), &live)
+			if err != nil {
+				return err
+			}
+			if live {
+				return ErrUnavailable
+			}
+		}
 		found, err := sqlitex.ScanOne(ctx, tx.NewRaw(`UPDATE conversations SET
             title=coalesce(?,title), pinned=coalesce(?,pinned), archived=coalesce(?,archived),
             live=coalesce(?,live), settings=coalesce(?,settings),
             native_id=coalesce(?,CASE WHEN json_extract(settings,'$.Harness')<>json_extract(?,'$.Harness')
+                OR json_extract(settings,'$.Directory')<>json_extract(?,'$.Directory')
                 THEN '' ELSE native_id END)
-            WHERE id=? RETURNING id`, c.Title, c.Pinned, c.Archived, c.Live, settings, c.NativeID, settings, id), &id)
+            WHERE id=? RETURNING id`, c.Title, c.Pinned, c.Archived, c.Live, settings, c.NativeID, settings, settings, id), &id)
 		if err == nil && !found {
 			return ErrMissing
 		}

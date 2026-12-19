@@ -19,6 +19,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/briefing"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
+	"github.com/lowaa/slop-factory/slop-bot/internal/conversation"
 	"github.com/lowaa/slop-factory/slop-bot/internal/debt"
 	"github.com/lowaa/slop-factory/slop-bot/internal/execx"
 	"github.com/lowaa/slop-factory/slop-bot/internal/forge/forges"
@@ -29,6 +30,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/lifecycle"
 	"github.com/lowaa/slop-factory/slop-bot/internal/liveconfig"
 	"github.com/lowaa/slop-factory/slop-bot/internal/mergeguard"
+	"github.com/lowaa/slop-factory/slop-bot/internal/orchestrator"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
 	"github.com/lowaa/slop-factory/slop-bot/internal/reviews"
 	"github.com/lowaa/slop-factory/slop-bot/internal/shutdown"
@@ -97,6 +99,8 @@ type Daemon struct {
 
 	// Set by open.
 	web       *webapi.Server
+	history   *conversation.Service
+	chats     *orchestrator.Runtime
 	locks     *lockSet
 	state     *state.State
 	artifacts *artifact.Store
@@ -219,6 +223,11 @@ func (d *Daemon) open(ctx context.Context) error {
 		return err
 	}
 	d.tickets = d.backend.System
+	if o.Config.Web.Enabled {
+		if d.history, err = conversation.Open(ctx, o.Paths, o.Clock, o.Logger); err != nil {
+			return err
+		}
+	}
 	if d.web, err = webapi.Listen(ctx, &o.Config.Web, d.tickets, o.Logger); err != nil {
 		return fmt.Errorf("web.listen: %w", err)
 	}
@@ -234,6 +243,9 @@ func (d *Daemon) close() error {
 	var errs []error
 	if d.web != nil {
 		errs = append(errs, d.web.Close())
+	}
+	if d.history != nil {
+		errs = append(errs, d.history.Close())
 	}
 	if d.backend != nil {
 		errs = append(errs, d.backend.Close())
@@ -293,6 +305,14 @@ func (d *Daemon) build() (*lifecycle.Group, error) {
 	}
 	d.triggers = triggers.New(&triggers.Options{Config: d.live, History: triggers.GitHistory{Git: git}, State: d.state, Tickets: d.tickets, User: d.user, Clock: o.Clock})
 	d.server = control.NewServer(&control.ServerOptions{Logger: o.Logger, Errors: ErrorCodes(), Version: version.String()})
+	var chats lifecycle.Component = &lifecycle.Func{N: "orchestrators"}
+	if d.history != nil {
+		d.chats = orchestrator.New(&orchestrator.Options{
+			History: d.history, Current: d.live.Current, Driver: d.chatDriver, Ticket: d.tickets.Get,
+			Worktrees: wts, Git: git, CLI: o.CLIPath,
+		})
+		chats = d.chats
+	}
 	d.routes()
 	return lifecycle.NewGroup(o.Logger,
 		&lifecycle.Func{
@@ -325,7 +345,7 @@ func (d *Daemon) build() (*lifecycle.Group, error) {
 		&agentsComponent{manager: d.agents},
 		d.orphanedSessions(),
 		&lifecycle.Periodic{N: "repo triggers", Every: time.Hour, Clock: o.Clock, Logger: o.Logger, Run: d.triggers.Sweep},
-		d.web,
+		chats, d.web,
 	).BoundExits(shutdown.ExitWait, o.Clock), nil
 }
 
