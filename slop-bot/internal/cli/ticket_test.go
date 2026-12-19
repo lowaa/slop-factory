@@ -142,6 +142,20 @@ func TestTicketErrorsCarryTheReason(t *testing.T) {
 	assert.Contains(t, h.err.String(), "cycle")
 }
 
+// A fake can receive its first message before the daemon releases the
+// ticket's start slot. Retry only that refusal, as the CLI advises.
+func (e *e2e) moveAfterStart(ticket, harness string) int {
+	e.t.Helper()
+	ctx := e.ctx()
+	for {
+		code := e.h.run(e.t, "ticket", "move", ticket, "--harness", harness)
+		if code == 0 || !strings.Contains(e.h.err.String(), "is starting or being resumed") {
+			return code
+		}
+		require.NoError(e.t, ctx.Err(), e.h.err.String())
+	}
+}
+
 // A move through the CLI and the daemon: the agent stops, the next starts
 // on the other harness with a handover, and `ticket show` lists both.
 func TestMovingATicketThroughTheCLI(t *testing.T) {
@@ -155,8 +169,8 @@ func TestMovingATicketThroughTheCLI(t *testing.T) {
 	e.await("agent.state", toState("waiting_user"))
 
 	assert.Equal(t, exitUsage, e.h.run(t, "ticket", "move", tk.ID), "the harness is required")
-	assert.Contains(t, e.h.ok(t, "ticket", "move", tk.ID, "--harness", "codex"),
-		"moving ticket "+tk.ID+" from claude-code to codex")
+	require.Zero(t, e.moveAfterStart(tk.ID, "codex"), e.h.err.String())
+	assert.Contains(t, e.h.out.String(), "moving ticket "+tk.ID+" from claude-code to codex")
 	next, err := e.ctl.Next(e.ctx())
 	require.NoError(t, err)
 	kick, err := next.Expect(e.ctx(), fake.RepUser)
@@ -169,7 +183,7 @@ func TestMovingATicketThroughTheCLI(t *testing.T) {
 	assert.Contains(t, shown, "- harnesses:\n")
 	assert.Regexp(t, `  - .*: claude-code, \S+ done, moved to codex\n  - .*: codex, \S+ \w+\n`, shown)
 
-	assert.NotEqual(t, 0, e.h.run(t, "ticket", "move", tk.ID, "--harness", "codex"))
+	assert.NotEqual(t, 0, e.moveAfterStart(tk.ID, "codex"))
 	assert.Contains(t, e.h.err.String(), "already runs codex")
 	r := e.agentRun(next, "ticket", "move", tk.ID, "--harness", "claude-code")
 	assert.NotEqual(t, 0, r.Code, "an agent can't move a ticket")

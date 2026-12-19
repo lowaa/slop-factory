@@ -37,10 +37,9 @@ For each package: mutants killed, survived, timed out, not covered, and the
 that makes the tests hang counts as caught, as in PIT and Stryker. Mutants
 in code no test covers ("not covered") are left out of the score: they say
 nothing about the tests' strength, and `quality.sh`'s coverage already gates
-them. A mutant that doesn't compile (a `+` turned into a `-` on strings)
-counts as killed, not as "not viable": gremlins 0.6.0 maps a failed build to
-KILLED, so a package with such mutants scores a little high. The
-total is reported but not ratcheted.
+them. Gremlins counts a mutant that fails to compile (such as changing
+a `+` to a `-` on strings) as killed because `go test` exits with code 1.
+This can inflate the score. The total is reported but not ratcheted.
 
 `--report` (or setting `MUTATION_REPORT_DIR`, as CI does) also writes, per
 project: `summary.txt`, `survivors.txt` (every survivor as
@@ -101,10 +100,9 @@ mutant reruns them.
   score 100% for nothing; without it the run fails at once instead. And a
   cached coverage run replays in milliseconds, which sets every mutant's
   timeout so short that the survivors time out and count as caught.
-- A package whose directory is not named for it (`package main` in `cmd/x`)
-  can't be scored: gremlins looks the package up by its directory name and
-  reports every mutant killed. `mutation.sh` refuses such a package when it
-  is named, and skips it, with a warning, when a `...` pattern finds it.
+- `mutation.sh` only scores packages whose directory matches their package
+  name. It refuses a mismatched package (such as `package main` in `cmd/x`)
+  when named explicitly and skips it with a warning in a `...` pattern.
 
 ## Choice of tool
 
@@ -113,16 +111,12 @@ this module's own `go.sum`, as `dev-tools/quality` builds its CLI:
 
 | Tool | Version | License | Why |
 | --- | --- | --- | --- |
-| [gremlins](https://github.com/go-gremlins/gremlins) | 0.6.0 | Apache-2.0 | chosen: JSON result per mutant (type, line, column, status), coverage-guided (only mutants a test reaches are run), a per-mutant timeout coefficient, a worker count, builds and runs on Go 1.27 |
+| [gremlins](https://github.com/go-gremlins/gremlins) | 0.7.0 | Apache-2.0 | chosen: JSON result per mutant (type, line, column, status), coverage-guided (only mutants a test reaches are run), a per-mutant timeout coefficient, a worker count, builds and runs on Go 1.27 |
 | [avito-tech/go-mutesting](https://github.com/avito-tech/go-mutesting) | untagged (pseudo-version) | MIT | maintained, but no tagged releases to pin, text-only output to scrape, and no coverage guidance: it runs every mutant against its package's tests, covered or not |
 
-Gremlins' last tagged release is December 2025 and its repository was still
-being pushed to in mid-2026. It is a 0.x tool: its operators are few
-(conditional boundary and negation, arithmetic, increment/decrement, sign
-inversion are on by default; the rest are off), which suits a first
-ratchet, and the repo wraps it so far as `mutation.sh` and
-`internal/gremlins` (which reads its JSON, the one interface used) that a
-swap would touch those and nothing else.
+Gremlins enables conditional boundary and negation, arithmetic, increment,
+decrement and sign inversion by default. The integration lives in
+`mutation.sh` and `internal/gremlins`, which reads its JSON output.
 
 Limits to know: it tests each mutant in a copy of the module, so a project
 must build from its own directory with `GOWORK=off` (a dependency resolved

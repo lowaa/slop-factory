@@ -118,12 +118,6 @@ mutation_env() {
 # ./<dir relative to the module> lines, sorted and unique. Run in the
 # project. A pattern that matches nothing is an error: a typo would
 # otherwise quietly measure less.
-#
-# Gremlins 0.6.0 finds the package to test by walking up the directory path
-# until it ends with the package's name; where none does (a `package main`
-# in cmd/x, a directory foo-bar holding package foobar) every mutant "fails"
-# to build and is reported KILLED. Such a package is refused when named, and
-# skipped with a warning when a ... pattern finds it.
 mutation_expand() {
   local root name dir p listed all=""
   root="$(dirname "$(go env GOMOD)")" || return 2
@@ -136,10 +130,10 @@ mutation_expand() {
     while read -r name dir; do
       if [[ "$(basename "${dir}")" != "${name}" ]]; then
         if [[ "${p}" == *... ]]; then
-          echo "mutation.sh: skipping ${dir#"${root}"}: its directory is not named for package ${name}, which gremlins would score wrongly" >&2
+          echo "mutation.sh: skipping ${dir#"${root}"}: its directory is not named for package ${name}" >&2
           continue
         fi
-        echo "mutation.sh: ${p}: the directory is not named for package ${name}, which gremlins would score wrongly" >&2
+        echo "mutation.sh: ${p}: the directory is not named for package ${name}" >&2
         return 2
       fi
       all+=".${dir#"${root}"}"$'\n'

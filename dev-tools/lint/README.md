@@ -66,7 +66,7 @@ less, so `lint.sh` first checks `node_modules` against the lockfile
 | gosec | 2.30.0 | Apache-2.0 | security rules, not tests; not G104 (errcheck's) | `go.sh` |
 | gocognit | 1.3.0 | MIT | cognitive complexity over 20, not tests | `go.sh` |
 | revive | 1.17.1 | MIT | function length, nesting, context first, argument count (`revive.toml`) | `go.sh` |
-| deadcode | x/tools 0.52.0 | BSD-3-Clause | exported code no main reaches, less test support (`testsupport`, below) | `go.sh`, for a module with a `deadcode/` directory |
+| deadcode | x/tools 0.53.0 | BSD-3-Clause | exported code no main reaches, less test support (`testsupport`, below) | `go.sh`, for a module with a `deadcode/` directory |
 | oxlint | 1.91.0 | MIT | `oxlintrc.base.json`, type-aware | `oxlint.sh`, from `js-components/native_test.sh unit` |
 | oxlint-tsgolint | 7.0.2005 | MIT | the type-aware rules, for oxlint | with oxlint |
 | knip | 6.44.1 | ISC | unused files, exports, types, dependencies (`/knip.jsonc`) | `repo.sh` |
