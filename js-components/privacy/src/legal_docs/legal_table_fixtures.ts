@@ -1,6 +1,6 @@
 // Copies of go-server-kit/privacy/inventory/testdata/*.golden.md, the tables
-// fragments.go generates. They are copied by hand: when a kit upgrade's
-// TestKitFixtureCopies -update changes testdata/go-server-kit's goldens,
+// fragments.go generates. If dev-tools/ci/kit_fixtures.sh --update changes
+// the goldens under testdata/go-server-kit after a kit upgrade,
 // legal_table_fixtures.test.ts fails until each constant here is that file's
 // text again (its trailing newline kept, and a cell's `\|` written `\\|`).
 export const cookieTable: string = "| Name | Type | Purpose | Lifetime | First party | What it holds |\n| --- | --- | --- | --- | --- | --- |\n| `notes_session` | Cookie | Keeping you signed in and the site secure | 15m | Yes | Your signed-in session |\n| `notes-demo:draft` | Session storage | Keeping you signed in and the site secure | tab | Yes | An unsaved note, kept if the page reloads |\n| `notes-demo:visit` | Local storage | Understanding how the site is used | 1y | Yes | A random id for counting visits |\n";
