@@ -207,6 +207,14 @@ func TestProxyOrigin(t *testing.T) {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, r)
 		assert.Equal(t, tc.status, w.Code, "%s %s", tc.host, tc.origin)
+		r.Method, r.URL.Path = http.MethodGet, "/terminal/worker"
+		w = httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if tc.status == http.StatusOK {
+			assert.Equal(t, http.StatusNotFound, w.Code, "valid origin reaches the terminal route without a protocol")
+		} else {
+			assert.Equal(t, http.StatusForbidden, w.Code)
+		}
 	}
 	for _, path := range []string{procedure, "/media/attachments"} {
 		r := browserRequest(t, "{}")
@@ -223,5 +231,24 @@ func TestProxyOrigin(t *testing.T) {
 		w = httptest.NewRecorder()
 		h.ServeHTTP(w, r)
 		assert.Equal(t, http.StatusForbidden, w.Code)
+	}
+}
+
+func TestTerminalBrowserGuards(t *testing.T) {
+	t.Parallel()
+	h := handler(&service{}, slog.New(slog.DiscardHandler))
+	for name, change := range map[string]func(*http.Request){
+		"host":          func(r *http.Request) { r.Host = "example.invalid"; r.Header.Set("Origin", "http://"+r.Host) },
+		"origin":        func(r *http.Request) { r.Header.Del("Origin") },
+		"second origin": func(r *http.Request) { r.Header.Add("Origin", "http://example.invalid") },
+		"cross-site":    func(r *http.Request) { r.Header.Set("Sec-Fetch-Site", "cross-site") },
+	} {
+		r := browserRequest(t, "")
+		r.Method = http.MethodGet
+		r.URL.Path = "/terminal/worker"
+		change(r)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, r)
+		assert.Equal(t, http.StatusForbidden, rec.Code, name)
 	}
 }

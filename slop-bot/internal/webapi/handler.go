@@ -17,12 +17,14 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1/webv1connect"
 	"github.com/lowaa/slop-factory/slop-bot/internal/webapi/media"
 	"github.com/lowaa/slop-factory/slop-bot/internal/webapi/reads"
+	"github.com/lowaa/slop-factory/slop-bot/internal/webapi/terminal"
 )
 
 const maxRequestBytes = 64 << 10
 
 type service struct {
 	*reads.Service
+	*terminal.Terminals
 	chats          *chat.Service
 	files          *media.Service
 	feed           Feed
@@ -44,12 +46,19 @@ func handler(s *service, logger *slog.Logger) http.Handler {
 	path, rpc = webv1connect.NewChatServiceHandler(s.chats, connect.WithReadMaxBytes(maxRequestBytes))
 	mux.Handle("/api"+path, http.StripPrefix("/api", protectRPC(rpc)))
 	s.files.Register(mux)
+	mux.Handle("GET /terminal/{agent}", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !browserOrigin(r) {
+			http.Error(w, "same-origin required", http.StatusForbidden)
+			return
+		}
+		s.Terminals.ServeHTTP(w, r)
+	}))
 	safe := middleware.Recover(checkHost(mux, s.externalOrigin), logger.Handler(), middleware.WithPanicSites())
 	return middleware.SecurityHeaders(safe, false)
 }
 
 // Pair each authority with exactly one scheme. Forwarded headers never
-// participate. RPC and media handlers decide when Origin may be absent.
+// participate. Route handlers decide when Origin may be absent.
 func checkHost(next http.Handler, external string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		local, ok := r.Context().Value(http.LocalAddrContextKey).(*net.TCPAddr)
@@ -78,6 +87,10 @@ func allowedHost(host string, local *net.TCPAddr) bool {
 	return host == ip || (local.IP.IsLoopback() && host == name)
 }
 
+func browserOrigin(r *http.Request) bool {
+	return len(r.Header.Values("Origin")) == 1 && sameOrigin(r.Header.Values("Sec-Fetch-Site"))
+}
+
 func protectRPC(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
@@ -85,9 +98,8 @@ func protectRPC(next http.Handler) http.Handler {
 			http.Error(w, "POST required", http.StatusMethodNotAllowed)
 			return
 		}
-		if len(r.Header.Values("Origin")) == 0 ||
-			!slices.Equal(r.Header.Values("Connect-Protocol-Version"), []string{"1"}) ||
-			!sameOrigin(r.Header.Values("Sec-Fetch-Site")) {
+		if !browserOrigin(r) ||
+			!slices.Equal(r.Header.Values("Connect-Protocol-Version"), []string{"1"}) {
 			http.Error(w, "same-origin Connect request required", http.StatusForbidden)
 			return
 		}

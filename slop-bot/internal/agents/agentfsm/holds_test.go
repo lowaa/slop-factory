@@ -69,3 +69,10 @@ func TestAHandBackToAnEndedAgentLetsTheLeaseGo(t *testing.T) {
 	r.fire(DrainBegun{When: now()})
 	assert.Equal(t, []Effect{Reply{Call: 4, Err: ErrStopping}}, r.fire(HandBack{When: now(), Call: 4}))
 }
+
+func TestAttachCannotFollowAReplacedConversation(t *testing.T) {
+	t.Parallel()
+	r := working(t)
+	effects := r.fire(Attach{When: now(), Call: 7, Plan: PlanHandOver, Gen: r.gen(GenConv) + 1})
+	assert.Contains(t, effects, Effect(Reply{Call: 7, Err: ErrNotLive}))
+}

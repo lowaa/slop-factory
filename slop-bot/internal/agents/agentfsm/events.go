@@ -256,6 +256,8 @@ type CallID = fsmactor.CallID
 // nothing stops first: a join the machine refuses lets it go. A hand-over's
 // lease is taken by its HandOver, once the conversation has stopped.
 type Attach struct {
+	WaitForTurn bool
+	Gen         int
 	When
 	Call       CallID
 	Holder     string

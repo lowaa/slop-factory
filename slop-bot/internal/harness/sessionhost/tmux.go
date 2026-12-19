@@ -264,13 +264,21 @@ func (t *Tmux) SendText(ctx context.Context, session, text string) error {
 // asked for bracketed paste, as every TUI harness does), and the buffer is
 // named per paste, so concurrent pastes can't swap texts.
 func (t *Tmux) Paste(ctx context.Context, session, text string) error {
+	return t.paste(ctx, session, strings.NewReader(text), "-p")
+}
+
+func (t *Tmux) Input(ctx context.Context, session string, data []byte) error {
+	return t.paste(ctx, session, bytes.NewReader(data), "-r")
+}
+
+func (t *Tmux) paste(ctx context.Context, session string, input io.Reader, flag string) error {
 	buf := fmt.Sprintf("slop-bot-%d", t.bufSeq.Add(1))
-	if _, err := t.run.do(ctx, &call{stdin: strings.NewReader(text), args: []string{"load-buffer", "-b", buf, "-"}}); err != nil {
+	if _, err := t.run.do(ctx, &call{stdin: input, args: []string{"load-buffer", "-b", buf, "-"}}); err != nil {
 		return err
 	}
-	_, err := t.run.do(ctx, &call{args: []string{"paste-buffer", "-p", "-d", "-b", buf, "-t", pane(session)}})
+	_, err := t.run.do(ctx, &call{args: []string{"paste-buffer", flag, "-d", "-b", buf, "-t", pane(session)}})
 	if err != nil {
-		_, _ = t.run.do(ctx, &call{args: []string{"delete-buffer", "-b", buf}})
+		_, _ = t.run.do(context.WithoutCancel(ctx), &call{args: []string{"delete-buffer", "-b", buf}})
 	}
 	return err
 }

@@ -12,18 +12,20 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/webapi/chat"
 	"github.com/lowaa/slop-factory/slop-bot/internal/webapi/media"
 	"github.com/lowaa/slop-factory/slop-bot/internal/webapi/reads"
+	"github.com/lowaa/slop-factory/slop-bot/internal/webapi/terminal"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
 type Feed interface{ Health() tickets.FeedHealth }
 
 type Server struct {
-	Chat     chat.Service
-	Reads    reads.Service
-	Media    media.Service
-	listener net.Listener
-	http     *http.Server
-	done     chan struct{}
+	Chat      chat.Service
+	Reads     reads.Service
+	Media     media.Service
+	Terminals terminal.Terminals
+	listener  net.Listener
+	http      *http.Server
+	done      chan struct{}
 }
 
 // Listen reserves the port before the daemon resumes agents. Start serves
@@ -65,7 +67,7 @@ func newServer(ctx context.Context, ln net.Listener, feed Feed, exposed bool, ex
 		},
 	}
 	s.http.Handler = handler(&service{
-		Service: &s.Reads, chats: &s.Chat, files: &s.Media, feed: feed,
+		Service: &s.Reads, Terminals: &s.Terminals, chats: &s.Chat, files: &s.Media, feed: feed,
 		exposed: exposed, externalOrigin: externalOrigin,
 	}, logger)
 	return s
@@ -97,6 +99,7 @@ func (s *Server) Stop(ctx context.Context) error {
 	if s.listener == nil {
 		return nil
 	}
+	s.Terminals.Stop()
 	err := s.http.Shutdown(ctx)
 	if err != nil {
 		err = errors.Join(err, s.http.Close())

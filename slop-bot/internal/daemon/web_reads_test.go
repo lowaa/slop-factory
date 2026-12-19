@@ -34,6 +34,11 @@ type browser struct {
 
 func openBrowser(t *testing.T, p *paths.Paths) *browser {
 	t.Helper()
+	return browserWith(t, p, nil)
+}
+
+func browserWith(t *testing.T, p *paths.Paths, configure func(*Daemon, *fake.Controller) *registry.Driver) *browser {
+	t.Helper()
 	d := newDaemon(t, p)
 	ctl, err := fake.NewController()
 	require.NoError(t, err)
@@ -41,6 +46,9 @@ func openBrowser(t *testing.T, p *paths.Paths) *browser {
 	driver := &registry.Driver{Build: func(deps *registry.Deps) harness.AIHarness {
 		return &fake.Harness{InProcess: true, Control: ctl.Socket(), TranscriptDir: dir, Logger: deps.Logger, Clock: deps.Clock}
 	}}
+	if configure != nil {
+		driver = configure(d, ctl)
+	}
 	cfg := d.opts.Config
 	cfg.Web = config.Web{Enabled: true, Listen: "127.0.0.1:0"}
 	cfg.Repos = []config.Repo{{Name: "demo", Path: dir}}

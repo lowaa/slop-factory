@@ -373,6 +373,26 @@ func (c *Conversation) Interrupt(ctx context.Context) error {
 // Events implements harness.Conversation.
 func (c *Conversation) Events() <-chan harness.Event { return c.events.C() }
 
+// WaitForTurn keeps pending and future permission requests answerable
+// while a browser waits for a handover. Stop itself denies them.
+func (c *Conversation) WaitForTurn(ctx context.Context) bool {
+	// A turn can follow the one waited for without a Send (the
+	// messages held, resent), so the turn state is read again.
+	for {
+		c.mu.Lock()
+		running, settled := c.turns.Running(), c.turns.Settled()
+		c.mu.Unlock()
+		if !running {
+			return true
+		}
+		select {
+		case <-settled: // Exit settles the turn too.
+		case <-ctx.Done():
+			return false
+		}
+	}
+}
+
 // Stop implements harness.Conversation. It denies any permission request
 // pending first (permissions.go). Without force it waits for the turn
 // to settle, then closes stdin, which every supported harness takes as "end
@@ -387,22 +407,8 @@ func (c *Conversation) Stop(ctx context.Context, force bool) error {
 	c.mu.Unlock()
 	c.denyAll(stopping)
 	if !force {
-		// A turn can follow the one waited for without a Send (the
-		// messages held, resent), so the turn state is read again.
-		for {
-			c.mu.Lock()
-			running, settled := c.turns.Running(), c.turns.Settled()
-			c.mu.Unlock()
-			if !running {
-				break
-			}
-			select {
-			case <-settled:
-			case <-c.exited:
-				return nil
-			case <-ctx.Done():
-				return c.kill(ctx)
-			}
+		if !c.WaitForTurn(ctx) {
+			return c.kill(ctx)
 		}
 		c.wire.close()
 		select {

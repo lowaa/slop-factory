@@ -407,7 +407,11 @@ func (d *Daemon) routes() {
 	(&harnessRoutes{live: d.live, harnesses: d.harnesses, agents: d.state.Agents, limits: d.agents, scheduler: d.agents,
 		preview: d.previewReload}).register(d.server)
 	(&configRoutes{reload: d.reload}).register(d.server)
+	d.web.Terminals.Agents = d.agents
+	d.web.Terminals.Lease = o.Config.Agents.AttachLease.D()
+	d.web.Terminals.Clock = o.Clock
 	(&attachRoutes{
+		web:    &d.web.Terminals,
 		agents: d.agents, clock: o.Clock, lease: o.Config.Agents.AttachLease.D(), tuiGrace: o.TUIGrace,
 		stopping: d.server.Stopping(), logger: o.Logger,
 	}).register(d.server)

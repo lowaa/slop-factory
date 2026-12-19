@@ -508,7 +508,11 @@ func (c *Conversation) released() error {
 // itself.
 func (c *Conversation) AttachPlan(context.Context) (*harness.AttachPlan, error) {
 	argv := c.host.AttachCommand(c.opts.Session)
-	return &harness.AttachPlan{Kind: harness.Join, Command: &harness.LaunchSpec{Path: argv[0], Args: argv[1:]}}, nil
+	return &harness.AttachPlan{
+		Kind: harness.Join, Command: &harness.LaunchSpec{Path: argv[0], Args: argv[1:]},
+		Display: &harness.LaunchSpec{Path: argv[0], Args: append(argv[1:], "-f", "read-only", "-E")},
+		Input:   func(ctx context.Context, data []byte) error { return c.host.Input(ctx, c.opts.Session, data) },
+	}, nil
 }
 
 // Undelivered implements harness.Conversation: the messages Send took that

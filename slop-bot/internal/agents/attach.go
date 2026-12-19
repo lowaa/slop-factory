@@ -39,6 +39,8 @@ const handBackNote = "A person worked with you directly in your session. Continu
 
 // AttachRequest is `slop-bot attach`.
 type AttachRequest struct {
+	// Terminal restricts a browser request to a previously inspected session.
+	Terminal *Terminal
 	// Target is an agent id, or a ticket id for its live agent.
 	Target string
 	// Holder names the attached CLI: it is who the lease is held by, and
@@ -52,6 +54,8 @@ type AttachRequest struct {
 
 // Attachment is what the attaching person needs.
 type Attachment struct {
+	Input  func(context.Context, []byte) error
+	Exited <-chan struct{}
 	// Agent is the agent as it was before the attach: its state and note.
 	Agent *state.Agent
 	Title string
@@ -119,7 +123,7 @@ func (m *Manager) Record(ctx context.Context, typ string, id ident.AgentID, payl
 // conversation is resumed once it has, so a person's Ctrl-C or a shutdown
 // never waits on a long turn.
 func (m *Manager) Attach(ctx context.Context, req *AttachRequest) (*Attachment, error) {
-	a, err := m.resolveAgent(ctx, req.Target)
+	a, err := m.attachTarget(ctx, req)
 	if err != nil {
 		return nil, err
 	}
@@ -130,7 +134,7 @@ func (m *Manager) Attach(ctx context.Context, req *AttachRequest) (*Attachment, 
 	r, ok := m.runner(a.ID)
 	// A parked agent is resumed for the person, as for a message, but
 	// without one: a tell to an agent with open asks would answer them.
-	if !ok && m.wakeParked(a.ID) {
+	if !ok && req.Terminal == nil && m.wakeParked(a.ID) {
 		return nil, parkedAttachError(a.ID)
 	}
 	if !ok {
@@ -154,7 +158,7 @@ func (m *Manager) Attach(ctx context.Context, req *AttachRequest) (*Attachment, 
 	}
 	done, err := fsmactor.CallAs[agentfsm.AttachDone](ctx, r.actor, func(id agentfsm.CallID) agentfsm.Event {
 		return agentfsm.Attach{When: r.now(), Call: id, Holder: req.Holder, Now: req.Now, NoResume: req.NoResume,
-			Plan: plan.kind, LeaseTaken: join}
+			WaitForTurn: req.Terminal != nil, Plan: plan.kind, Gen: plan.gen, LeaseTaken: join}
 	})
 	if join {
 		m.leaseInStep(ctx, r, req.Holder, err)
@@ -162,16 +166,21 @@ func (m *Manager) Attach(ctx context.Context, req *AttachRequest) (*Attachment, 
 	if err != nil {
 		return nil, m.attachRefused(r, a, err)
 	}
-	return m.attachment(ctx, a, plan.spec, &done)
+	return m.attachment(ctx, a, plan, &done)
 }
+
+type turnWaiter interface{ WaitForTurn(context.Context) bool }
 
 // attachPlan is how the agent's conversation is handed to a person, as the
 // conversation says. A harness with no TUI to hand over to, and a session
 // that can't be joined as asked, are ErrNoHandOver; an agent with nothing
 // running the machine refuses.
 type attachPlan struct {
-	kind agentfsm.Plan
-	spec *harness.LaunchSpec
+	gen    int
+	input  func(context.Context, []byte) error
+	exited <-chan struct{}
+	kind   agentfsm.Plan
+	spec   *harness.LaunchSpec
 }
 
 func (m *Manager) attachPlan(ctx context.Context, r *agent, a *state.Agent, req *AttachRequest) (*attachPlan, error) {
@@ -179,21 +188,46 @@ func (m *Manager) attachPlan(ctx context.Context, r *agent, a *state.Agent, req 
 	if s == nil || s.hasExited() {
 		return &attachPlan{kind: agentfsm.PlanNone}, nil
 	}
+	if req.Terminal != nil && req.Terminal.exited != s.exited {
+		return nil, ErrNoLiveAgent
+	}
 	plan, err := s.conv.AttachPlan(ctx)
-	switch {
-	case err != nil:
+	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrNoHandOver, err)
+	}
+	result, err := s.driverPlan(a, req, plan)
+	if err == nil && req.Terminal != nil && result.kind == agentfsm.PlanHandOver {
+		result.exited = r.actor.Done()
+	}
+	return result, err
+}
+
+func (s *session) driverPlan(a *state.Agent, req *AttachRequest, plan *harness.AttachPlan) (*attachPlan, error) {
+	switch {
 	case plan.Kind == harness.Join && (req.NoResume || plan.Command == nil):
 		return nil, fmt.Errorf("%w: %s's session can't be released to you; attach to work in it, then detach to hand it back",
 			ErrNoHandOver, a.Harness)
 	case plan.Kind == harness.Join && (!s.caps.Joinable || !s.caps.OutlivesDaemon):
 		return nil, fmt.Errorf("%w: %s's session doesn't outlive slop-bot, so it can't be joined", ErrNoHandOver, a.Harness)
 	case plan.Kind == harness.Join:
-		return &attachPlan{kind: agentfsm.PlanJoin, spec: plan.Command}, nil
+		return s.joinPlan(plan, req.Terminal != nil)
 	case plan.Kind != harness.HandOver || plan.Command == nil:
 		return nil, fmt.Errorf("%w: %s has no TUI to hand over to", ErrNoHandOver, a.Harness)
 	}
-	return &attachPlan{kind: agentfsm.PlanHandOver, spec: plan.Command}, nil
+	if _, ok := s.conv.(turnWaiter); req.Terminal != nil && !ok {
+		return nil, ErrNoHandOver
+	}
+	return &attachPlan{kind: agentfsm.PlanHandOver, spec: plan.Command, gen: s.gen}, nil
+}
+
+func (s *session) joinPlan(plan *harness.AttachPlan, browser bool) (*attachPlan, error) {
+	if !browser {
+		return &attachPlan{kind: agentfsm.PlanJoin, spec: plan.Command, gen: s.gen}, nil
+	}
+	if plan.Display == nil || plan.Input == nil {
+		return nil, ErrNoHandOver
+	}
+	return &attachPlan{kind: agentfsm.PlanJoin, spec: plan.Display, input: plan.Input, exited: s.exited, gen: s.gen}, nil
 }
 
 // attachRefused is the error an attach the machine refused, or whose caller
@@ -227,8 +261,9 @@ func parkedAttachError(id ident.AgentID) error {
 
 // attachment is what the person attaching needs, once the machine has
 // handed the conversation over.
-func (m *Manager) attachment(ctx context.Context, a *state.Agent, spec *harness.LaunchSpec, done *agentfsm.AttachDone) (*Attachment, error) {
-	att := &Attachment{Agent: a}
+func (m *Manager) attachment(ctx context.Context, a *state.Agent, plan *attachPlan, done *agentfsm.AttachDone) (*Attachment, error) {
+	spec := plan.spec
+	att := &Attachment{Agent: a, Input: plan.input, Exited: plan.exited}
 	if t, err := m.opts.Tickets.Get(ctx, a.Ticket); err == nil {
 		att.Title = t.Title
 	}
@@ -275,6 +310,12 @@ func (m *Manager) Reattach(ctx context.Context, target, holder string) (*Attachm
 // Heartbeat renews holder's lease on the agent.
 func (m *Manager) Heartbeat(ctx context.Context, id ident.AgentID, holder string) error {
 	return m.handOver.renew(ctx, id, holder)
+}
+
+// AttachOver reports whether a renewal failed because the lease or worker
+// is gone. An open stream can retry other errors on its next heartbeat.
+func AttachOver(err error) bool {
+	return errors.Is(err, ErrNotAttached) || errors.Is(err, state.ErrEnded) || errors.Is(err, state.ErrNotFound)
 }
 
 // StreamOpen marks an attached CLI's stream as open in this daemon until

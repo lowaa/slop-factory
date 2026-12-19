@@ -1,15 +1,19 @@
 package daemon
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"syscall"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
+	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
 type recordedTUI struct{ closed bool }
@@ -31,12 +35,28 @@ func TestAnEndedAttachLetsGoOfItsTUI(t *testing.T) {
 	assert.Nil(t, ar.session("t1-aaaaaa", ""))
 }
 
-// A failed lease renewal ends the attach, killing the person's TUI, only
-// when the attach really is over; a passing failure is retried.
+type renewal struct {
+	attacher
+	err error
+}
+
+func (r *renewal) Heartbeat(context.Context, ident.AgentID, string) error { return r.err }
+
 func TestOnlyAnEndedAttachStopsTheHeartbeat(t *testing.T) {
 	t.Parallel()
-	assert.True(t, attachOver(fmt.Errorf("%w: %w", agents.ErrNotAttached, state.ErrConflict)))
-	assert.True(t, attachOver(state.ErrEnded))
-	assert.True(t, attachOver(state.ErrNotFound))
-	assert.False(t, attachOver(errors.New("database is locked")))
+	for _, lost := range []error{fmt.Errorf("%w: %w", agents.ErrNotAttached, state.ErrConflict), state.ErrEnded, state.ErrNotFound} {
+		r := &renewal{err: errors.New("database is locked")}
+		ar := &attachRoutes{agents: r, logger: slog.New(slog.DiscardHandler)}
+		s := ar.open("worker", "cli")
+		var frames []string
+		send := func(f *api.AttachFrame) { frames = append(frames, f.Type) }
+		assert.True(t, ar.heartbeat(t.Context(), s, "worker", send))
+		assert.Empty(t, frames)
+		r.err = nil
+		assert.True(t, ar.heartbeat(t.Context(), s, "worker", send))
+		r.err = lost
+		assert.False(t, ar.heartbeat(t.Context(), s, "worker", send))
+		assert.Equal(t, agents.Ended, s.outcome)
+		assert.Equal(t, []string{api.FrameHeartbeat, api.FrameEnded}, frames)
+	}
 }

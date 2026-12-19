@@ -51,6 +51,8 @@ const (
 	// WebServiceFollowTranscriptProcedure is the fully-qualified name of the WebService's
 	// FollowTranscript RPC.
 	WebServiceFollowTranscriptProcedure = "/slopbot.web.v1.WebService/FollowTranscript"
+	// WebServiceGetTerminalProcedure is the fully-qualified name of the WebService's GetTerminal RPC.
+	WebServiceGetTerminalProcedure = "/slopbot.web.v1.WebService/GetTerminal"
 )
 
 // WebServiceClient is a client for the slopbot.web.v1.WebService service.
@@ -62,6 +64,7 @@ type WebServiceClient interface {
 	FollowActivity(context.Context, *connect.Request[v1.FollowActivityRequest]) (*connect.ServerStreamForClient[v1.FollowActivityResponse], error)
 	GetTranscript(context.Context, *connect.Request[v1.GetTranscriptRequest]) (*connect.Response[v1.GetTranscriptResponse], error)
 	FollowTranscript(context.Context, *connect.Request[v1.FollowTranscriptRequest]) (*connect.ServerStreamForClient[v1.FollowTranscriptResponse], error)
+	GetTerminal(context.Context, *connect.Request[v1.GetTerminalRequest]) (*connect.Response[v1.GetTerminalResponse], error)
 }
 
 // NewWebServiceClient constructs a client for the slopbot.web.v1.WebService service. By default, it
@@ -117,6 +120,12 @@ func NewWebServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...
 			connect.WithSchema(webServiceMethods.ByName("FollowTranscript")),
 			connect.WithClientOptions(opts...),
 		),
+		getTerminal: connect.NewClient[v1.GetTerminalRequest, v1.GetTerminalResponse](
+			httpClient,
+			baseURL+WebServiceGetTerminalProcedure,
+			connect.WithSchema(webServiceMethods.ByName("GetTerminal")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -129,6 +138,7 @@ type webServiceClient struct {
 	followActivity   *connect.Client[v1.FollowActivityRequest, v1.FollowActivityResponse]
 	getTranscript    *connect.Client[v1.GetTranscriptRequest, v1.GetTranscriptResponse]
 	followTranscript *connect.Client[v1.FollowTranscriptRequest, v1.FollowTranscriptResponse]
+	getTerminal      *connect.Client[v1.GetTerminalRequest, v1.GetTerminalResponse]
 }
 
 // GetCapabilities calls slopbot.web.v1.WebService.GetCapabilities.
@@ -166,6 +176,11 @@ func (c *webServiceClient) FollowTranscript(ctx context.Context, req *connect.Re
 	return c.followTranscript.CallServerStream(ctx, req)
 }
 
+// GetTerminal calls slopbot.web.v1.WebService.GetTerminal.
+func (c *webServiceClient) GetTerminal(ctx context.Context, req *connect.Request[v1.GetTerminalRequest]) (*connect.Response[v1.GetTerminalResponse], error) {
+	return c.getTerminal.CallUnary(ctx, req)
+}
+
 // WebServiceHandler is an implementation of the slopbot.web.v1.WebService service.
 type WebServiceHandler interface {
 	GetCapabilities(context.Context, *connect.Request[v1.GetCapabilitiesRequest]) (*connect.Response[v1.GetCapabilitiesResponse], error)
@@ -175,6 +190,7 @@ type WebServiceHandler interface {
 	FollowActivity(context.Context, *connect.Request[v1.FollowActivityRequest], *connect.ServerStream[v1.FollowActivityResponse]) error
 	GetTranscript(context.Context, *connect.Request[v1.GetTranscriptRequest]) (*connect.Response[v1.GetTranscriptResponse], error)
 	FollowTranscript(context.Context, *connect.Request[v1.FollowTranscriptRequest], *connect.ServerStream[v1.FollowTranscriptResponse]) error
+	GetTerminal(context.Context, *connect.Request[v1.GetTerminalRequest]) (*connect.Response[v1.GetTerminalResponse], error)
 }
 
 // NewWebServiceHandler builds an HTTP handler from the service implementation. It returns the path
@@ -226,6 +242,12 @@ func NewWebServiceHandler(svc WebServiceHandler, opts ...connect.HandlerOption) 
 		connect.WithSchema(webServiceMethods.ByName("FollowTranscript")),
 		connect.WithHandlerOptions(opts...),
 	)
+	webServiceGetTerminalHandler := connect.NewUnaryHandler(
+		WebServiceGetTerminalProcedure,
+		svc.GetTerminal,
+		connect.WithSchema(webServiceMethods.ByName("GetTerminal")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/slopbot.web.v1.WebService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case WebServiceGetCapabilitiesProcedure:
@@ -242,6 +264,8 @@ func NewWebServiceHandler(svc WebServiceHandler, opts ...connect.HandlerOption) 
 			webServiceGetTranscriptHandler.ServeHTTP(w, r)
 		case WebServiceFollowTranscriptProcedure:
 			webServiceFollowTranscriptHandler.ServeHTTP(w, r)
+		case WebServiceGetTerminalProcedure:
+			webServiceGetTerminalHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -277,4 +301,8 @@ func (UnimplementedWebServiceHandler) GetTranscript(context.Context, *connect.Re
 
 func (UnimplementedWebServiceHandler) FollowTranscript(context.Context, *connect.Request[v1.FollowTranscriptRequest], *connect.ServerStream[v1.FollowTranscriptResponse]) error {
 	return connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.web.v1.WebService.FollowTranscript is not implemented"))
+}
+
+func (UnimplementedWebServiceHandler) GetTerminal(context.Context, *connect.Request[v1.GetTerminalRequest]) (*connect.Response[v1.GetTerminalResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.web.v1.WebService.GetTerminal is not implemented"))
 }

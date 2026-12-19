@@ -47,7 +47,13 @@ func TestAttachingAParkedAgentResumesItForTheNextAttach(t *testing.T) {
 	s3 := f.session()
 	f.user(s3)
 
-	_, err := f.mgr.Attach(f.ctx(), &agents.AttachRequest{Target: string(a1.Agent), Holder: holder})
+	target, err := f.mgr.Terminal(f.ctx(), a1.Agent)
+	require.NoError(t, err)
+	assert.Empty(t, target.Mode)
+	_, err = f.mgr.Attach(f.ctx(), &agents.AttachRequest{Terminal: target, Holder: holder})
+	require.ErrorIs(t, err, agents.ErrNoLiveAgent)
+
+	_, err = f.mgr.Attach(f.ctx(), &agents.AttachRequest{Target: string(a1.Agent), Holder: holder})
 	require.ErrorIs(t, err, agents.ErrNoLiveAgent)
 	assert.Contains(t, err.Error(), "parked")
 	// The third waits on the user too, freeing the slot and a process.

@@ -12,6 +12,7 @@ service WebService {
   rpc FollowActivity(FollowActivityRequest) returns (stream FollowActivityResponse);
   rpc GetTranscript(GetTranscriptRequest) returns (GetTranscriptResponse);
   rpc FollowTranscript(FollowTranscriptRequest) returns (stream FollowTranscriptResponse);
+  rpc GetTerminal(GetTerminalRequest) returns (GetTerminalResponse);
 }
 
 message GetCapabilitiesRequest {}
@@ -293,4 +294,17 @@ message FollowTranscriptResponse {
   repeated Entry entries = 1;
   TranscriptCursor cursor = 2;
   bool ended = 3;
+}
+
+message GetTerminalRequest {
+  string agent = 1;
+  // Request a single WebSocket upgrade for this worker.
+  bool prepare = 2;
+}
+
+message GetTerminalResponse {
+  string state = 1;
+  string holder = 2; // cli, web or empty
+  string mode = 3; // join, handover or empty when unavailable
+  string protocol = 4; // One-use WebSocket subprotocol, expires after 30 seconds.
 }

@@ -4,7 +4,7 @@
 ./cmd/gencodexproto 84.9
 ./cmd/scripted-model 84.9
 ./cmd/slop-bot 0.0
-./internal/agents 94.2
+./internal/agents 94.4
 ./internal/agents/agentfsm 100.0
 ./internal/agents/agentstore 100.0
 ./internal/agentspec 100.0
@@ -44,7 +44,7 @@
 ./internal/harness/rpcdriver/rpctest 93.4
 ./internal/harness/rpchost 84.5
 ./internal/harness/rpchost/rpchosttest 91.3
-./internal/harness/sessionhost 93.6
+./internal/harness/sessionhost 93.7
 ./internal/harness/sessionhost/tmuxtest 98.3
 ./internal/harness/tuidriver 90.2
 ./internal/harness/versions 100.0
@@ -85,5 +85,6 @@
 ./internal/webapi/chat 95.3
 ./internal/webapi/media 86.9
 ./internal/webapi/reads 90.9
+./internal/webapi/terminal 90.8
 ./internal/worktree 87.6
 total 92.9

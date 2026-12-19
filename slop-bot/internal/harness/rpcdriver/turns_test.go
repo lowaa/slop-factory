@@ -380,3 +380,15 @@ func TestLimitFailureKeepsHeldMessagesForTheNextSend(t *testing.T) {
 	assert.Empty(t, c.held)
 	assert.False(t, c.limitWait)
 }
+
+func TestCancelledTurnWaitLeavesTheSessionRunning(t *testing.T) {
+	t.Parallel()
+	c := startRaw(t)
+	require.NoError(t, c.Send(t.Context(), &harness.Message{Text: "start"}))
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	require.False(t, c.WaitForTurn(ctx))
+	require.NoError(t, c.Send(t.Context(), &harness.Message{Text: "end+start"}))
+	require.NoError(t, c.Stop(ctx, false))
+	assert.ErrorIs(t, c.Send(t.Context(), &harness.Message{Text: "late"}), harness.ErrExited)
+}

@@ -36,6 +36,8 @@ type SessionHost interface {
 	Kill(ctx context.Context, session string) error
 	// AttachCommand is the argv that joins a person's terminal to session.
 	AttachCommand(session string) []string
+	// Input writes raw terminal bytes straight to the pane, bypassing tmux key bindings.
+	Input(ctx context.Context, session string, data []byte) error
 }
 
 // StartSpec is a session to start.
