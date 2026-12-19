@@ -10,6 +10,8 @@ import (
 	"time"
 )
 
+const Bundled = true
+
 //go:embed dist
 var assets embed.FS
 
@@ -28,6 +30,9 @@ func serveApp(w http.ResponseWriter, r *http.Request, exposed bool) {
 		data = bytes.Replace(data, []byte(`<html `), []byte(`<html data-exposed="true" `), 1)
 	}
 	h := w.Header()
+	if path == "/manifest.webmanifest" {
+		h.Set("Content-Type", "application/manifest+json")
+	}
 	h.Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'none'")
 	// A no-referrer document sends Origin: null on POST.
 	h.Set("Referrer-Policy", "same-origin")
@@ -36,3 +41,5 @@ func serveApp(w http.ResponseWriter, r *http.Request, exposed bool) {
 	}
 	http.ServeContent(w, r, path, time.Time{}, bytes.NewReader(data))
 }
+
+func (s *Server) AppAddr() string { return s.Addr() }

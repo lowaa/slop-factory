@@ -25,6 +25,7 @@ func TestPackagedShell(t *testing.T) {
 		return w
 	}
 	assert.NotContains(t, get("/").Body.String(), "data-exposed")
+	assert.Equal(t, "application/manifest+json", get("/manifest.webmanifest").Header().Get("Content-Type"))
 	h = handler(&feed{}, true, slog.New(slog.DiscardHandler))
 	index := get("/")
 	assert.Contains(t, index.Body.String(), `data-exposed="true"`)
