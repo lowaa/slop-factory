@@ -118,3 +118,10 @@ func (r *Runtime) checkout(ctx context.Context, cfg *config.Config, ticket *tick
 	}
 	return "", ErrWorkspace
 }
+
+// Validate performs the same checks at settings selection and launch.
+// A configuration reload or removed checkout can invalidate a saved choice.
+func (r *Runtime) Validate(ctx context.Context, c *conversation.Conversation) error {
+	_, err := r.prepare(ctx, c)
+	return err
+}

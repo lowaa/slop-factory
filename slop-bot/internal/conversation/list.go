@@ -25,7 +25,7 @@ type Page struct {
 }
 
 func (f Filter) valid(after *Cursor, limit int) bool {
-	if !f.Scope.valid() || !validText(f.Search) || limit < 1 || limit > MaxPage {
+	if !f.Scope.Valid() || !validText(f.Search) || limit < 1 || limit > MaxPage {
 		return false
 	}
 	return after == nil || (after.Filter == f && after.Before > 0 && after.LastMessage >= 0)

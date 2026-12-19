@@ -107,13 +107,21 @@ func (r *Runtime) admit(ctx context.Context, t *Turn, p Prompt) (*launch, error)
 			t.Kind = Fresh
 		}
 	}
-	_, inserted, err := r.opts.History.BeginTurn(ctx, c, p.RequestID, p.Text)
+	action := Send
+	if p.Continue {
+		action = Continue
+	}
+	row, inserted, err := r.opts.History.BeginTurn(ctx, c, &conversation.Send{Role: "user", Action: action, RequestID: p.RequestID, Body: p.Text})
 	if err != nil {
 		return nil, err
 	}
 	if !inserted {
 		return nil, ErrReplay
 	}
+	t.mu.Lock()
+	t.current = row.ID
+	t.mu.Unlock()
+	t.history.Changes.Notify()
 	return l, nil
 }
 
@@ -129,7 +137,7 @@ func (r *Runtime) reserve(id int64) (*Turn, error) {
 		return nil, ErrCapacity
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	t := &Turn{id: id, ctx: ctx, cancel: cancel, history: r.opts.History, done: make(chan struct{}), started: make(chan struct{}), steers: make(chan steer)}
+	t := &Turn{id: id, ctx: ctx, cancel: cancel, history: r.opts.History, done: make(chan struct{}), started: make(chan struct{}), commands: make(chan command)}
 	r.active[id] = t
 	return t, nil
 }

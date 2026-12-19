@@ -19,7 +19,9 @@ var sensitive = regexp.MustCompile(`(?im)` + strings.Join([]string{
 
 const hidden = "[redacted]"
 
-func display(s string) string {
+func display(s string) string { return Display(s) }
+
+func Display(s string) string {
 	if strings.Contains(s, "# Working under slop-bot") || strings.Contains(s, "PRIVATE KEY-----") {
 		return hidden
 	}

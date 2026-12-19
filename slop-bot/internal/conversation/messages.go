@@ -3,6 +3,7 @@ package conversation
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 
@@ -16,6 +17,8 @@ type ArtifactRef struct {
 }
 
 type Send struct {
+	Action    string
+	TurnID    int64
 	RequestID string
 	Role      string
 	Body      string
@@ -40,6 +43,8 @@ func (m *Send) valid() bool {
 }
 
 type Message struct {
+	Action                string
+	TurnID                int64
 	ID, ConversationID    int64
 	RequestID, Role, Body string
 	Artifacts             []ArtifactRef `bun:",type:json"`
@@ -58,16 +63,11 @@ func (s *Service) appendMessage(ctx context.Context, id int64, m *Send, claim *C
 	}
 	var row Message
 	err = s.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
-		found, err := sqlitex.ScanOne(ctx, tx.NewRaw("SELECT * FROM messages WHERE conversation_id=? AND request_id=?", id, m.RequestID), &row)
-		if err != nil {
+		found, err := lookup(ctx, tx, id, m, &row)
+		if err != nil || found {
 			return err
 		}
-		if found {
-			if row.Role != m.Role || row.Body != m.Body || !slices.Equal(row.Artifacts, m.Artifacts) {
-				return ErrConflict
-			}
-			return nil
-		}
+		tx.AfterCommit(s.Changes.Notify)
 		if err := claimTurn(ctx, tx, claim); err != nil {
 			return err
 		}
@@ -84,8 +84,8 @@ func (s *Service) appendMessage(ctx context.Context, id int64, m *Send, claim *C
 		if err != nil {
 			return err
 		}
-		return tx.NewRaw(`INSERT INTO messages(conversation_id,request_id,role,body,artifacts,sent_at)
-             VALUES(?,?,?,?,?,?) RETURNING *`, id, m.RequestID, m.Role, m.Body, string(refs), at).Scan(ctx, &row)
+		return tx.NewRaw(`INSERT INTO messages(conversation_id,request_id,role,body,artifacts,sent_at,action,turn_id)
+             VALUES(?,?,?,?,?,?,?,?) RETURNING *`, id, m.RequestID, m.Role, m.Body, string(refs), at, m.Action, m.TurnID).Scan(ctx, &row)
 	})
 	if err != nil {
 		return nil, false, err
@@ -101,12 +101,83 @@ func (s *Service) History(ctx context.Context, id, before int64, limit int) ([]M
 	if before < 0 || limit < 1 || limit > MaxPage {
 		return nil, ErrInvalid
 	}
+	return history(ctx, s.db.Reader(), id, before, limit)
+}
+
+func history(ctx context.Context, q sqlitex.Q, id, before int64, limit int) ([]Message, error) {
 	rows := []Message{}
-	query := s.db.Reader().NewSelect().Table("messages").Where("conversation_id=?", id)
+	query := q.NewSelect().Table("messages").Where("conversation_id=?", id)
 	if before > 0 {
 		query = query.Where("id < ?", before)
 	}
 	err := query.Order("id DESC").Limit(int64(limit)).Scan(ctx, &rows)
 	slices.Reverse(rows)
 	return rows, err
+}
+
+func lookup(ctx context.Context, q sqlitex.Q, id int64, m *Send, row *Message) (bool, error) {
+	found, err := sqlitex.ScanOne(ctx, q.NewRaw("SELECT * FROM messages WHERE conversation_id=? AND request_id=?", id, m.RequestID), row)
+	if found && (row.Role != m.Role || row.Body != m.Body || row.Action != m.Action || row.TurnID != m.TurnID || !slices.Equal(row.Artifacts, m.Artifacts)) {
+		return false, ErrConflict
+	}
+	return found, err
+}
+
+// Receipt also works while another turn is running or the driver is gone.
+func (s *Service) Receipt(ctx context.Context, id int64, m *Send) (int64, error) {
+	var row Message
+	_, err := lookup(ctx, s.db.Reader(), id, m, &row)
+	return row.ID, err
+}
+
+var ErrCursor = errors.New("conversation: expired cursor")
+
+func checkCursor(ctx context.Context, q sqlitex.Q, id, pos int64) error {
+	if pos == 0 {
+		return nil
+	}
+	var found bool
+	err := q.NewRaw("SELECT EXISTS(SELECT 1 FROM messages WHERE conversation_id=? AND id=?)", id, pos).Scan(ctx, &found)
+	if err == nil && !found {
+		return ErrCursor
+	}
+	return err
+}
+
+const BatchSize = 32
+
+type Snapshot struct {
+	Chat     *Conversation
+	Messages []Message
+	Older    int64
+}
+
+// Snapshot reads the live flag and messages in one transaction. Otherwise
+// a prompt committed between reads could appear in an idle conversation.
+// A zero history limit selects a forward stream batch after the cursor.
+func (s *Service) Snapshot(ctx context.Context, id, pos int64, limit int) (*Snapshot, error) {
+	if limit < 0 || limit > MaxPage {
+		return nil, ErrInvalid
+	}
+	out := &Snapshot{}
+	err := s.db.Read(ctx, func(ctx context.Context, q sqlitex.Q) error {
+		var err error
+		out.Chat, err = get(ctx, q, id)
+		if err != nil {
+			return err
+		}
+		if err = checkCursor(ctx, q, id, pos); err != nil {
+			return err
+		}
+		if limit == 0 {
+			return q.NewRaw("SELECT * FROM messages WHERE conversation_id=? AND id>? ORDER BY id LIMIT ?", id, pos, BatchSize).Scan(ctx, &out.Messages)
+		}
+		out.Messages, err = history(ctx, q, id, pos, limit+1)
+		if len(out.Messages) > limit {
+			out.Messages = out.Messages[1:]
+			out.Older = out.Messages[0].ID
+		}
+		return err
+	})
+	return out, err
 }

@@ -152,12 +152,12 @@ func TestAppendRollback(t *testing.T) {
 		}))
 	}
 	exec("CREATE TRIGGER deny BEFORE UPDATE OF live ON conversations BEGIN SELECT raise(FAIL,'denied'); END")
-	_, _, err := f.BeginTurn(ctx, c, "a", "text")
+	_, _, err := f.BeginTurn(ctx, c, &Send{Role: "user", RequestID: "a", Body: "text"})
 	require.ErrorContains(t, err, "denied")
 	assert.Equal(t, c, f.get(c.ID))
 	exec("DROP TRIGGER deny")
 	exec("CREATE TRIGGER fail AFTER INSERT ON messages BEGIN SELECT raise(FAIL,'rejected'); END")
-	m, _, err := f.BeginTurn(ctx, c, "a", "text")
+	m, _, err := f.BeginTurn(ctx, c, &Send{Role: "user", RequestID: "a", Body: "text"})
 	require.ErrorContains(t, err, "rejected")
 	assert.Nil(t, m)
 	assert.Equal(t, c, f.get(c.ID))
@@ -204,7 +204,7 @@ func TestMigrateExistingHistory(t *testing.T) {
 	assert.Len(t, rows[1].Artifacts, 1)
 	saved, err := s.Get(ctx, 1)
 	require.NoError(t, err)
-	_, ok, err := s.BeginTurn(ctx, saved, "c", "after migration")
+	_, ok, err := s.BeginTurn(ctx, saved, &Send{Role: "user", RequestID: "c", Body: "after migration"})
 	require.NoError(t, err)
 	require.True(t, ok)
 }
@@ -214,11 +214,11 @@ func TestTurnClaimAndRecovery(t *testing.T) {
 	f := setup(t)
 	ctx := t.Context()
 	c := f.create(Scope{Kind: Global}, "chat")
-	m, ok, err := f.BeginTurn(ctx, c, "one", "first")
+	m, ok, err := f.BeginTurn(ctx, c, &Send{Role: "user", RequestID: "one", Body: "first"})
 	require.NoError(t, err)
 	require.True(t, ok)
 	assert.True(t, f.get(c.ID).Live)
-	_, _, err = f.BeginTurn(ctx, c, "two", "second")
+	_, _, err = f.BeginTurn(ctx, c, &Send{Role: "user", RequestID: "two", Body: "second"})
 	require.ErrorIs(t, err, ErrUnavailable)
 	other := c.Settings
 	other.Directory = "elsewhere"
@@ -233,18 +233,18 @@ func TestTurnClaimAndRecovery(t *testing.T) {
 	assert.Equal(t, *m, history[0])
 	assert.Equal(t, "system", history[1].Role)
 	assert.Contains(t, history[1].Body, "Interrupted")
-	_, ok, err = f.BeginTurn(ctx, c, "one", "first")
+	_, ok, err = f.BeginTurn(ctx, c, &Send{Role: "user", RequestID: "one", Body: "first"})
 	require.NoError(t, err)
 	assert.False(t, ok)
 	assert.False(t, f.get(c.ID).Live)
 	require.NoError(t, f.Update(ctx, c.ID, &Change{NativeID: new("original")}))
 	require.NoError(t, f.Update(ctx, c.ID, &Change{Settings: &other}))
 	assert.Empty(t, f.get(c.ID).NativeID)
-	_, _, err = f.BeginTurn(ctx, c, "two", "second")
+	_, _, err = f.BeginTurn(ctx, c, &Send{Role: "user", RequestID: "two", Body: "second"})
 	require.ErrorIs(t, err, ErrUnavailable)
 	require.False(t, f.get(c.ID).Live)
 	require.NoError(t, f.Update(ctx, c.ID, &Change{Archived: new(true)}))
-	_, _, err = f.BeginTurn(ctx, f.get(c.ID), "two", "second")
+	_, _, err = f.BeginTurn(ctx, f.get(c.ID), &Send{Role: "user", RequestID: "two", Body: "second"})
 	require.ErrorIs(t, err, ErrUnavailable)
 }
 
@@ -260,4 +260,28 @@ func TestExcerpt(t *testing.T) {
 	assert.Equal(t, "first", rows[0].Body)
 	assert.Equal(t, "user", rows[1].Role)
 	assert.Equal(t, strings.Repeat("字", 4096), rows[1].Body)
+}
+
+func TestCreationReceiptAndSnapshot(t *testing.T) {
+	t.Parallel()
+	f := setup(t)
+	ctx := t.Context()
+	in := &New{RequestID: "request", Fingerprint: "original", Title: "title", Scope: Scope{Kind: Global}, Settings: Settings{Harness: "fake"}}
+	c, err := f.Create(ctx, in)
+	require.NoError(t, err)
+	again, err := f.Create(ctx, in)
+	require.NoError(t, err)
+	require.Equal(t, c, again)
+	in.Fingerprint = "different"
+	_, err = f.Create(ctx, in)
+	require.ErrorIs(t, err, ErrConflict)
+	_, err = f.Snapshot(ctx, c.ID, 0, MaxPage+1)
+	require.ErrorIs(t, err, ErrInvalid)
+	m, _, err := f.BeginTurn(ctx, c, &Send{Role: "user", RequestID: "prompt", Body: "hello"})
+	require.NoError(t, err)
+	page, err := f.Snapshot(ctx, c.ID, 0, 1)
+	require.NoError(t, err)
+	assert.Zero(t, page.Older)
+	assert.True(t, page.Chat.Live)
+	assert.Equal(t, []Message{*m}, page.Messages)
 }

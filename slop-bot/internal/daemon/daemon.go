@@ -41,6 +41,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/triggers"
 	"github.com/lowaa/slop-factory/slop-bot/internal/version"
 	"github.com/lowaa/slop-factory/slop-bot/internal/webapi"
+	"github.com/lowaa/slop-factory/slop-bot/internal/webapi/chat"
 	"github.com/lowaa/slop-factory/slop-bot/internal/webapi/reads"
 	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
 	"github.com/lowaa/slop-factory/ticketing/ident"
@@ -311,6 +312,7 @@ func (d *Daemon) build() (*lifecycle.Group, error) {
 			History: d.history, Current: d.live.Current, Driver: d.chatDriver, Ticket: d.tickets.Get,
 			Worktrees: wts, Git: git, CLI: o.CLIPath,
 		})
+		d.web.Chat = chat.Service{Runtime: d.chats, History: d.history, Current: d.live.Current, Driver: d.chatDriver}
 		chats = d.chats
 	}
 	d.routes()

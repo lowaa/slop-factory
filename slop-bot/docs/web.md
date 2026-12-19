@@ -370,3 +370,66 @@ Use the exact browser Origin for all transfers. A GET or HEAD without
 Origin needs `Sec-Fetch-Site: same-origin`. Keep URLs free of query
 parameters, names and credentials. Responses are private and must stay
 out of service worker caches.
+
+## Orchestrator conversations
+
+Use the generated `slopbot.web.v1.ChatService` at the same Connect base.
+Anyone with access to this listener can run a model with the developer's
+tools and permissions. **Management mode is guidance only.** Show this
+before mode selection. Scope sets initial context and directory, without
+confining the model to a checkout.
+
+- `GetChatOptions` lists configured harnesses and repositories. A harness
+  is available when its configured driver supports direct RPC sessions.
+  Startup can still fail, for example if the binary or model is missing.
+  Empty efforts mean model-specific or unchecked levels.
+- `CreateChat` needs a request ID, title (1–512 bytes) and scope. Use
+  `global` with no target, `repository` with the configured name, or
+  `ticket` with the canonical ticket ID. Settings default to the configured
+  harness, its model, default effort and `developer` mode. Select
+  `management` for coordination. An empty repository uses the workspace
+  root or the scope's repository. A ticket can select one of its repositories
+  and set `ticketWorktree` to use an existing registered checkout.
+  The server resolves and validates paths at selection and launch.
+- `UpdateChat` patches title, pin and archive independently. Settings,
+  when supplied, replace the selection. Settings and archive changes
+  require an idle session. Switching directory or harness clears native
+  resume. Unarchive to resume. History stays readable even if the
+  workspace or harness disappears.
+- `ListChats` takes an exact scope, archive state, optional pinned filter
+  and literal title or message search (up to 1024 bytes). Pass the opaque
+  next page token with the same filters. Results are newest creation first.
+  `GetChat` returns the newest messages in reading order. Prepend older
+  pages with `before: older` until zero. Both default to 50 and cap at 100.
+- Start `FollowChat` with the chat ID and the newest page's cursor as
+  `after`. Apply messages by ID, then save the batch cursor per chat.
+  Gaps are normal. Checkpoints include current settings, live status,
+  active turn and pending prompt IDs, even when there are no messages.
+  Follow stays open across idle periods. Resume after transport loss or
+  daemon restart. On `out_of_range` replace local state with a fresh
+  snapshot. Leaving the view cancels only the subscription.
+- Choose a fresh request ID (1–128 ASCII letters, digits, underscores or
+  hyphens, preferably a UUID) per creation and per prompt within a chat.
+  Retry the same input after a lost response. A creation returns the
+  current chat, a prompt returns the committed message ID. Different
+  content under the same key returns `already_exists`. A receipt records
+  acceptance. Check the stream for delivery progress and failure notices.
+- `SendPrompt` with action `SEND` starts a new chat turn or resumes its
+  native session. For a nonempty idle history with no `nativeResume`,
+  offer a new chat or explicit `CONTINUE` with a fresh key. This starts a
+  fresh native session with a bounded excerpt of saved history. Never
+  automatically continue a failed turn. Provider-side actions may already
+  have occurred.
+- Supply the observed `turnId` for `STEER`, `QUEUE` and `StopTurn`.
+  A steer is best effort, available only during `canSteer`. It may expire
+  at the boundary. A queued prompt starts in FIFO order after success,
+  with its own message ID as the new turn ID. Replies carry that ID.
+  Stop, failure and daemon restart cancel remaining follow-ups and leave
+  the accepted messages in history. Check for partial work before retrying.
+  Refresh on `failed_precondition`. A full pool or queue returns
+  `resource_exhausted` before acceptance.
+- Treat all display content as untrusted. Only tool names and progress,
+  user-visible text and generic notices are streamed. Native identifiers,
+  executable arguments and environments stay private. Artifact references
+  name an immutable revision ID. Prompt input rejects attachments until
+  the harness delivery path supports them.

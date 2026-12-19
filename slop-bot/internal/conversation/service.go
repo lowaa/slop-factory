@@ -26,8 +26,9 @@ var (
 )
 
 type Service struct {
-	db    *sqlitex.DB
-	clock clock.Clock
+	db      *sqlitex.DB
+	clock   clock.Clock
+	Changes *sqlitex.Notifier
 }
 
 func Open(ctx context.Context, p *paths.Paths, clk clock.Clock, log *slog.Logger) (*Service, error) {
@@ -38,7 +39,7 @@ func Open(ctx context.Context, p *paths.Paths, clk clock.Clock, log *slog.Logger
 	if err != nil {
 		return nil, err
 	}
-	return &Service{db, clk}, nil
+	return &Service{db, clk, sqlitex.NewNotifier()}, nil
 }
 
 func (s *Service) Close() error { return s.db.Close() }
@@ -56,7 +57,7 @@ const (
 	Management = "management"
 )
 
-func (scope Scope) valid() bool {
+func (scope Scope) Valid() bool {
 	switch scope.Kind {
 	case Global:
 		return scope.Target == ""
@@ -102,9 +103,10 @@ func (v Settings) encode() (string, error) {
 }
 
 type New struct {
-	Scope    Scope
-	Title    string
-	Settings Settings
+	RequestID, Fingerprint string
+	Scope                  Scope
+	Title                  string
+	Settings               Settings
 }
 
 type Conversation struct {
@@ -122,8 +124,37 @@ func validTitle(title string) bool {
 	return validText(title) && strings.TrimSpace(title) != "" && !strings.ContainsAny(title, "\r\n")
 }
 
+// Creation checks retries before the caller validates dynamic launch
+// settings. Create repeats the lookup under the writer lock for races.
+func (s *Service) Creation(ctx context.Context, in *New) (*Conversation, error) {
+	var row Conversation
+	found, err := creation(ctx, s.db.Reader(), in, &row)
+	if !found || err != nil {
+		return nil, err
+	}
+	return &row, nil
+}
+
+func creation(ctx context.Context, q sqlitex.Q, in *New, row *Conversation) (bool, error) {
+	if in.RequestID == "" {
+		return false, nil
+	}
+	var receipt struct {
+		ConversationID int64
+		Fingerprint    string
+	}
+	found, err := sqlitex.ScanOne(ctx, q.NewRaw("SELECT conversation_id,fingerprint FROM chat_creations WHERE request_id=?", in.RequestID), &receipt)
+	if !found || err != nil {
+		return false, err
+	}
+	if receipt.Fingerprint != in.Fingerprint {
+		return false, ErrConflict
+	}
+	return true, q.NewRaw("SELECT * FROM conversations WHERE id=?", receipt.ConversationID).Scan(ctx, row)
+}
+
 func (s *Service) Create(ctx context.Context, in *New) (*Conversation, error) {
-	if !in.Scope.valid() || !validTitle(in.Title) {
+	if !in.Scope.Valid() || !validTitle(in.Title) {
 		return nil, ErrInvalid
 	}
 	settings, err := in.Settings.encode()
@@ -132,9 +163,17 @@ func (s *Service) Create(ctx context.Context, in *New) (*Conversation, error) {
 	}
 	var row Conversation
 	err = s.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
+		if found, err := creation(ctx, tx, in, &row); found || err != nil {
+			return err
+		}
 		now := s.clock.Now().UnixNano()
-		return tx.NewRaw(`INSERT INTO conversations(scope,target,title,settings,created_at,activity)
+		err := tx.NewRaw(`INSERT INTO conversations(scope,target,title,settings,created_at,activity)
             VALUES (?,?,?,?,?,?) RETURNING *`, in.Scope.Kind, in.Scope.Target, in.Title, settings, now, now).Scan(ctx, &row)
+		if err != nil || in.RequestID == "" {
+			return err
+		}
+		_, err = tx.NewRaw("INSERT INTO chat_creations(request_id,fingerprint,conversation_id) VALUES(?,?,?)", in.RequestID, in.Fingerprint, row.ID).Exec(ctx)
+		return err
 	})
 	if err != nil {
 		return nil, err
@@ -143,8 +182,12 @@ func (s *Service) Create(ctx context.Context, in *New) (*Conversation, error) {
 }
 
 func (s *Service) Get(ctx context.Context, id int64) (*Conversation, error) {
+	return get(ctx, s.db.Reader(), id)
+}
+
+func get(ctx context.Context, q sqlitex.Q, id int64) (*Conversation, error) {
 	var row Conversation
-	found, err := sqlitex.ScanOne(ctx, s.db.Reader().NewRaw("SELECT * FROM conversations WHERE id=?", id), &row)
+	found, err := sqlitex.ScanOne(ctx, q.NewRaw("SELECT * FROM conversations WHERE id=?", id), &row)
 	if err != nil {
 		return nil, err
 	}
@@ -176,7 +219,8 @@ func (s *Service) Update(ctx context.Context, id int64, c *Change) error {
 		settings = &v
 	}
 	return s.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
-		if settings != nil {
+		tx.AfterCommit(s.Changes.Notify)
+		if settings != nil || c.Archived != nil {
 			var live bool
 			_, err := sqlitex.ScanOne(ctx, tx.NewRaw("SELECT live FROM conversations WHERE id=?", id), &live)
 			if err != nil {

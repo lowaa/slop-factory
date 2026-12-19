@@ -506,8 +506,8 @@ the database with the other user data.
 ## Orchestrator runtime
 
 With web enabled the daemon owns one `internal/orchestrator.Runtime`
-and one conversation store. This is an internal service for the future
-chat transport. There is no chat route on either listener yet.
+and one conversation store behind the [browser chat API](web.md#orchestrator-conversations).
+The CLI socket exposes no chat routes.
 
 ### Authority and workspaces
 
@@ -540,18 +540,21 @@ chat transport. There is no chat route on either listener yet.
 
 Create a conversation for a new chat. Call `Submit` with its ID, a fresh
 request ID and text. Two slots are reserved independently of every worker
-limit. A busy chat or full pool rejects before storing the prompt. Queue
-outside the runtime. A successful submission commits the user message
+limit. A busy chat or full pool rejects before storing the prompt.
+Use `Direct` with the observed prompt ID to queue on a live turn.
+A successful submission commits the user message
 and live hold together. The caller's context ends at admission. Keep the
 returned turn handle until `Done` closes and check `Wait` for the outcome.
-A handle controls only that turn. `Started` closes on the driver's turn
-start and may never close on failure. Match it against `Done`.
+A handle covers its turn and any queued follow-ups. Use `StopTurn`
+with the current prompt ID for browser control. `Started` closes on the
+driver's first turn start and may never close on failure. Match it against `Done`.
 
 - `Kind` identifies a new conversation, requested native resume or
   explicit continuation. A successful handshake saves the native ID
-  before delivery. Assistant text and tool names go to history. Every
-  turn parks on completion by stopping the process, draining its events
-  and releasing its slot. The next prompt resumes on demand.
+  before delivery. Assistant text and tool names go to history. After a
+  successful turn the event loop starts the next queued prompt in the same
+  process. With no pending work or on failure it stops the process, drains
+  its events and releases the slot. The next prompt resumes on demand.
 - `Steer` is a best-effort user message during a running turn on drivers
   with turn-scoped steering. It can expire at the boundary. Its history
   entry records the request, without proof of consumption. Use a normal

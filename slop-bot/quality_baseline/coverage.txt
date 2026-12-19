@@ -14,7 +14,7 @@
 ./internal/cli 90.3
 ./internal/config 99.2
 ./internal/control 89.7
-./internal/conversation 96.2
+./internal/conversation 97.6
 ./internal/daemon 91.8
 ./internal/debt 100.0
 ./internal/doctor 96.1
@@ -53,7 +53,7 @@
 ./internal/logx 93.3
 ./internal/mergeguard 90.8
 ./internal/msgfmt 100.0
-./internal/orchestrator 94.6
+./internal/orchestrator 96.0
 ./internal/paths 94.1
 ./internal/paths/pathstest 100.0
 ./internal/platform 100.0
@@ -82,7 +82,8 @@
 ./internal/upgrade/upgradetest 100.0
 ./internal/version 100.0
 ./internal/webapi 98.1
+./internal/webapi/chat 95.3
 ./internal/webapi/media 86.9
-./internal/webapi/reads 90.8
+./internal/webapi/reads 90.9
 ./internal/worktree 87.6
 total 92.9
