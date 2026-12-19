@@ -12,11 +12,12 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex"
 )
 
-// Preview is advisory. The two databases have independent snapshots,
-// and a ticket can reopen even after both reads have finished.
+// Preview is advisory. The databases have independent snapshots,
+// and a ticket can reopen even after the reads have finished.
 type Preview struct {
 	At             time.Time        `json:"at"`
 	Tickets        []*Group         `json:"tickets"`
+	Standalone     []*Group         `json:"standalone,omitempty"`
 	UnlinkedEvents int64            `json:"unlinked_events"`
 	ExpiredEvents  int64            `json:"expired_unlinked_events"`
 	Unresolved     map[string]int64 `json:"unresolved"`
@@ -57,6 +58,9 @@ func Inspect(ctx context.Context, paths *paths.Paths, cfg *config.Config, now ti
 	if err != nil {
 		return nil, fmt.Errorf("retention: reading state: %w", err)
 	}
+	if err := p.conversations(ctx, paths.ConversationsDB(), cfg.Retention.Default.D()); err != nil {
+		return nil, fmt.Errorf("retention: reading conversations: %w", err)
+	}
 	p.preview.Tickets = p.resolve()
 	return &p.preview, nil
 }
@@ -84,6 +88,13 @@ func (g *Group) window(anchor time.Time, keep time.Duration) {
 	g.Deadline = anchor.Add(keep)
 }
 
+func (g *Group) evaluate(at time.Time) {
+	if at.Before(g.Deadline) {
+		g.protect("within retention")
+	}
+	g.Eligible = g.Hold == ""
+}
+
 func (p *planner) reference(owner, required string) {
 	if owner == required {
 		return
@@ -100,10 +111,7 @@ func (p *planner) resolve() []*Group {
 	for _, id := range slices.Sorted(maps.Keys(p.groups)) {
 		g := p.groups[id]
 		groups = append(groups, g)
-		if p.preview.At.Before(g.Deadline) {
-			g.protect("within retention")
-		}
-		g.Eligible = g.Hold == ""
+		g.evaluate(p.preview.At)
 		if !g.Eligible {
 			queue = append(queue, g)
 		}

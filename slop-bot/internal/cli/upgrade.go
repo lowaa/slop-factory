@@ -184,7 +184,7 @@ func (r *upgradeRun) planSnapshots() error {
 			return fmt.Errorf("finding the service's databases: %w", err)
 		}
 	}
-	r.dbs, err = upgrade.PlanSnapshots([]string{p.StateDB(), p.TicketsDB(), p.GitHubDB(), p.ArtifactsDB()})
+	r.dbs, err = upgrade.PlanSnapshots([]string{p.StateDB(), p.TicketsDB(), p.GitHubDB(), p.ArtifactsDB(), p.ConversationsDB()})
 	return err
 }
 

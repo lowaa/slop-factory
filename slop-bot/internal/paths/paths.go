@@ -158,6 +158,8 @@ func (p *Paths) TicketsDB() string { return filepath.Join(p.Data.Path, "tickets.
 
 func (p *Paths) GitHubDB() string { return filepath.Join(p.Data.Path, "github.db") }
 
+func (p *Paths) ConversationsDB() string { return filepath.Join(p.Data.Path, "conversations.db") }
+
 // StateDB is slop-bot's operational state.
 func (p *Paths) StateDB() string { return filepath.Join(p.State.Path, "state.db") }
 

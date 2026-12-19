@@ -609,9 +609,10 @@ transcript to `$XDG_STATE_HOME/slop-bot/transcripts/`, because harnesses
 prune their own. A later read prefers the harness's copy (it may have more,
 for example after an attach) and falls back to the retained one.
 
-Run `slop-bot retention preview` to see which tickets would expire, what
+Run `slop-bot retention preview` to see which tickets and conversations would expire, what
 each contains and why others stay. Use `--json` for scripts. It reads the
-config file and the existing state and configured ticket databases in
+config file, state and configured ticket databases, and the conversation
+database when present, in
 read-only mode, even with the daemon stopped. Missing databases or an
 incompatible schema can make the preview fail. It never runs migrations,
 contacts a forge, opens transcript files or changes external issues.
@@ -645,6 +646,13 @@ Preview before restarting the daemon to apply the new settings.
   stay protected. So do tickets referenced by the debt log. Retained
   tickets keep their blockers, parents and attribution links. Messages
   between tickets count on both sides and keep both histories together.
+- Ticket conversations share their ticket's window. A pinned or live
+  conversation holds the entire ticket. Global and repository conversations
+  appear separately under `standalone` in JSON. Their window runs from
+  creation or the last new message, whichever is later, using
+  `retention.default`. Pins and live sessions protect these too. Archiving
+  changes visibility only. The preview omits titles, message text, settings
+  and native session IDs.
 - Missing tickets and unresolved links stay protected. External ticket
   projections stay local and are excluded from expiry. Only state events
   with **both** subject fields empty still expire automatically. The
@@ -658,7 +666,7 @@ session's last activity as its window anchor and protect pinned or live
 sessions. For a shared artifact, add a reference from every owner to its
 immutable version and from versions to their stored object. Retention
 propagates through references. A missing owner must keep its references.
-Ticket and state snapshots are independent. A future purge must recheck
+Database snapshots are independent. A future purge must recheck
 eligibility under write coordination, preserve feed cursors and reference
 integrity, and tolerate an interruption between removing a file and
 dropping its index entry. A saved preview cannot authorise deletion.

@@ -14,6 +14,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/lowaa/go-server-kit/clock"
+	"github.com/lowaa/slop-factory/slop-bot/internal/conversation"
 	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/testexec"
@@ -220,4 +222,43 @@ func TestUpgradeBuildThatCannotCopyEveryDatabaseKeepsTheLastCopies(t *testing.T)
 	require.NoError(t, err)
 	assert.True(t, bytes.Equal(last, got), "state.db's last copy is kept")
 	assert.NoFileExists(t, f.state.path+".prev.new")
+}
+
+func TestRollbackRestoresSearchableHistory(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	f := newRollbackFixture(t)
+	p, err := (&app{deps: f.u.h.deps}).paths()
+	require.NoError(t, err)
+	open := func() *conversation.Service {
+		s, err := conversation.Open(ctx, p, clock.Real{}, slog.New(slog.DiscardHandler))
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = s.Close() })
+		return s
+	}
+	s := open()
+	scope := conversation.Scope{Kind: conversation.Global}
+	c, err := s.Create(ctx, &conversation.New{Scope: scope, Title: "saved", Settings: conversation.Settings{Harness: "fake"}})
+	require.NoError(t, err)
+	first, _, err := s.Append(ctx, c.ID, &conversation.Send{RequestID: "1", Role: "user", Body: "before"})
+	require.NoError(t, err)
+	require.NoError(t, s.Close())
+	require.Zero(t, f.u.upgrade(t), f.u.h.err.String())
+	s = open()
+	_, _, err = s.Append(ctx, c.ID, &conversation.Send{RequestID: "2", Role: "user", Body: "after"})
+	require.NoError(t, err)
+	require.NoError(t, s.Update(ctx, c.ID, &conversation.Change{Archived: new(true)}))
+	require.NoError(t, s.Close())
+	f.rollBack(t)
+	s = open()
+	page, err := s.List(ctx, conversation.Filter{Scope: scope, Search: "before"}, nil, 1)
+	require.NoError(t, err)
+	require.Len(t, page.Items, 1)
+	restored, err := s.Get(ctx, page.Items[0].ID)
+	require.NoError(t, err)
+	assert.Equal(t, "saved", restored.Title)
+	history, err := s.History(ctx, restored.ID, 0, 10)
+	require.NoError(t, err)
+	assert.Equal(t, []conversation.Message{*first}, history)
+	assert.FileExists(t, p.ConversationsDB()+".rolled-back")
 }
