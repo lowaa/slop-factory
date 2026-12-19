@@ -112,6 +112,8 @@ func TestTheHarnessSeesNoEOFBetweenDaemons(t *testing.T) {
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"k":1}`, string(off.State), "the handoff comes back")
 	t.Cleanup(q.Release)
+	require.Error(t, p.Signal(syscall.SIGTERM), "the old daemon cannot stop the adopted harness")
+	require.Error(t, q.Signal(syscall.SIGHUP), "only TERM and KILL may be forwarded")
 	write(t, q, "two")
 	again := readLines(t, q)
 	assert.Equal(t, "two", again.next(), "the harness read no EOF meanwhile, and the new daemon reads on from where it was")
@@ -148,6 +150,7 @@ func TestAHarnessThatExitsWhileNoDaemonReadsIsAdoptedToItsEnd(t *testing.T) {
 	assert.Contains(t, q.Stderr(), "bye")
 	_, err = q.Stdin().Write([]byte("late\n"))
 	assert.Error(t, err, "nothing reads a harness that has gone")
+	assert.NoError(t, q.Stdin().Close())
 }
 
 func TestAHarnessThatCantStartSaysWhy(t *testing.T) {

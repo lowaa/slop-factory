@@ -56,6 +56,30 @@ type planConv struct {
 
 func (c *planConv) AttachPlan(context.Context) (*harness.AttachPlan, error) { return c.plan, c.err }
 
+func TestBrowserRefusesCLIOnlyPlans(t *testing.T) {
+	t.Parallel()
+	m := bareManager(t, 4)
+	r := idleAgent("a1", t0Park)
+	a := &state.Agent{ID: "a1"}
+	cmd := &harness.LaunchSpec{Path: "tui"}
+	for _, plan := range []*harness.AttachPlan{
+		{Kind: harness.Join, Command: cmd},
+		{Kind: harness.Join, Command: cmd, Display: cmd},
+		{Kind: harness.HandOver, Command: cmd},
+	} {
+		s := &session{
+			conv: &planConv{plan: plan}, exited: make(chan struct{}),
+			caps: harness.Capabilities{Joinable: true, OutlivesDaemon: true},
+		}
+		r.setSession(s)
+		_, err := m.attachPlan(t.Context(), r, a, &AttachRequest{})
+		require.NoError(t, err)
+		req := &AttachRequest{Terminal: &Terminal{exited: s.exited}}
+		_, err = m.attachPlan(t.Context(), r, a, req)
+		require.ErrorIs(t, err, ErrNoHandOver)
+	}
+}
+
 // What a conversation says of how to hand it over decides the attach's
 // plan, or refuses it before the machine is asked.
 func TestAnAttachPlanIsWhatTheConversationSays(t *testing.T) {

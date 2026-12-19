@@ -42,6 +42,10 @@ func TestALongTurnDoesntCostAPendingAttachItsLease(t *testing.T) {
 	var held *state.LeaseHeldError
 	require.ErrorAs(t, err, &held)
 	assert.Equal(t, holder, held.Holder)
+	target, err := f.mgr.Terminal(f.ctx(), a.ID)
+	require.NoError(t, err)
+	assert.Equal(t, holder, target.Holder)
+	assert.Empty(t, target.Mode)
 
 	f.clock.Advance(time.Hour)
 	f.mgr.SweepLeases(f.ctx())
