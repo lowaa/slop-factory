@@ -139,8 +139,8 @@ On local Chromium, from an already loaded shell, one sample was
 
 | Viewport | Open through first page | Load older | Elements after paging | JS heap increase |
 | --- | ---: | ---: | ---: | ---: |
-| Desktop 1280 × 800, light | 226 ms | 294 ms | 706 | 2.0 MiB |
-| Mobile 360 × 720, dark | 235 ms | 291 ms | 706 | 1.9 MiB |
+| Desktop 1280 × 800, light | 317 ms | 302 ms | 706 | 2.0 MiB |
+| Mobile 360 × 720, dark | 305 ms | 296 ms | 706 | 1.9 MiB |
 
 The interaction target for each read is under 500 ms on loopback.
 Times include the daemon read and Playwright input through row visibility.

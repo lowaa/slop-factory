@@ -105,6 +105,13 @@ await test("Watch pages and resumes an isolated Pi transcript", { timeout: 12000
   const desktop = await browser.newPage({ viewport: { width: 1280, height: 800 }, colorScheme: "light" });
   const path = await seed(desktop, box, daemon.origin);
   const agent = await measure(desktop, daemon.origin, 1280);
+  await desktop.getByRole("link", { name: "Dashboard", exact: true }).click();
+  const worker = desktop.getByRole("link", { name: /^Watch t1-/ });
+  assert.equal(await worker.getAttribute("href"), agent);
+  await worker.click();
+  await row(desktop, 100000).waitFor();
+  await desktop.goBack();
+  await worker.waitFor();
   const phone = await browser.newPage({
     viewport: { width: 360, height: 720 }, colorScheme: "dark", hasTouch: true, isMobile: true,
   });
@@ -118,6 +125,12 @@ await test("Watch pages and resumes an isolated Pi transcript", { timeout: 12000
   stop = resumed.stop;
   await phone.getByText("After restart", { exact: true }).waitFor();
   assert.equal(await row(phone, 100002).count(), 1);
+  const session = await phone.context().newCDPSession(phone);
+  await session.send("Page.setWebLifecycleState", { state: "frozen" });
+  appendFileSync(path, line("While suspended"));
+  await session.send("Page.setWebLifecycleState", { state: "active" });
+  await phone.getByText("While suspended", { exact: true }).waitFor();
+  assert.equal(await row(phone, 100003).count(), 1);
   await phone.context().setOffline(true);
   await phone.locator('[data-status="Offline"]').waitFor();
   writeFileSync(path, line("Replacement") + JSON.stringify({
