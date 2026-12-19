@@ -487,7 +487,7 @@ func (m *Manager) eligible(ctx context.Context) []*tickets.Ticket {
 	if err != nil {
 		return nil
 	}
-	ts = slices.DeleteFunc(ts, func(t *tickets.Ticket) bool { return !m.workable(t, moved[t.ID]) })
+	ts = slices.DeleteFunc(ts, func(t *tickets.Ticket) bool { return !m.isWorkable(ctx, t, moved[t.ID]) })
 	taken, err := m.taken(ctx, ts...)
 	if err != nil {
 		return nil
@@ -499,7 +499,7 @@ func (m *Manager) eligible(ctx context.Context) []*tickets.Ticket {
 // workable here, with no live agent, and not taken over by a person.
 func (m *Manager) wantsAgent(ctx context.Context, t *tickets.Ticket) bool {
 	moved, err := m.moved(ctx, []*tickets.Ticket{t})
-	if err != nil || !m.workable(t, moved[t.ID]) || m.lostAssignment(t) {
+	if err != nil || !m.isWorkable(ctx, t, moved[t.ID]) || m.lostAssignment(t) {
 		return false
 	}
 	taken, err := m.taken(ctx, t)
@@ -513,7 +513,7 @@ func (m *Manager) wantsAgent(ctx context.Context, t *tickets.Ticket) bool {
 func (m *Manager) moved(ctx context.Context, ts []*tickets.Ticket) (map[ident.TicketID]bool, error) {
 	var ids []ident.TicketID
 	for _, t := range ts {
-		if t.Status == tickets.StatusInProgress || t.Status == tickets.StatusDiscussion {
+		if t.Status == tickets.StatusInProgress || t.Status == tickets.StatusDiscussion || t.Status == tickets.StatusOpen {
 			ids = append(ids, t.ID)
 		}
 	}
@@ -530,6 +530,23 @@ func (m *Manager) moved(ctx context.Context, ts []*tickets.Ticket) (map[ident.Ti
 // workable reports whether t, as read, is work for an agent on this
 // machine: being prepared, open and unblocked, or moved mid-work (a moved
 // ticket's blockers are its new agent's to hear of, as its old one's
+// isWorkable is workable plus one workflow exception: a submitted review
+// hand-off may start its reviewer while the ticket is still blocked, because
+// blockers gate the implementation/merge, not a second pair of eyes.
+func (m *Manager) isWorkable(ctx context.Context, t *tickets.Ticket, moved bool) bool {
+	if m.workable(t, moved) {
+		return true
+	}
+	if !moved || !m.cfg().Workflow.Enabled || t.Status != tickets.StatusOpen || len(t.BlockedBy) == 0 {
+		return false
+	}
+	wf, err := m.opts.State.Workflow.Find(ctx, t.ID)
+	if err != nil || wf == nil {
+		return false
+	}
+	return wf.Role == "review" && (wf.Stage == "in_review" || wf.Stage == "reviewing")
+}
+
 // were), and not claimed by another of the user's machines.
 func (m *Manager) workable(t *tickets.Ticket, moved bool) bool {
 	switch {
