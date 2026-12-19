@@ -15,6 +15,8 @@ export default defineConfig({
       this.emitFile({ type: "asset", fileName: ".gitattributes", source: "# npm run package in slop-bot/frontend (Vite)\n* linguist-generated=true\n" });
     },
   }],
+  // Generated clients must use the app runtime even with the generator installed.
+  resolve: { dedupe: ["@bufbuild/protobuf"] },
   server: { host: "127.0.0.1" },
   test: {
     environment: "jsdom",

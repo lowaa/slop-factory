@@ -334,6 +334,26 @@ func TestWebChatControls(t *testing.T) {
 	assert.NotContains(t, b.history(t, a).String(), "independent")
 }
 
+func TestWebChatIdleRequiresReleasedTurn(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	b := openBrowser(t, testPaths(t))
+	id := b.createChat(t, "release", "global", "").Id
+	first := b.prompt(t, id, "before", send, 0)
+	s := b.session(t, ctx, "before")
+	// Hold the interval between the final database commit and runtime release open.
+	require.NoError(t, b.d.history.Update(ctx, id, &conversation.Change{Live: new(false)}))
+	st := b.chatStream(t, id, first)
+	require.True(t, st.Receive())
+	require.True(t, st.Msg().Chat.Live)
+	require.Zero(t, st.Msg().Chat.TurnId)
+	_, err := s.Do(ctx, fake.Command{Cmd: fake.CmdTurnEnd})
+	require.NoError(t, err)
+	readUntil(t, st, idle)
+	require.Zero(t, b.d.chats.Status(id))
+}
+
 func TestWebChatContinuation(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
