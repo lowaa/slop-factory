@@ -31,13 +31,28 @@ func start(spec *harness.LaunchSpec) (*process, error) {
 	}
 	p := &process{cmd: cmd, master: master, exited: make(chan struct{})}
 	go func() { _ = cmd.Wait(); close(p.exited) }()
-	// Fd switches to blocking I/O. Restore pollable I/O so Close can wake
-	// a read or write even if a descendant keeps the slave open.
-	if err := unix.SetNonblock(int(master.Fd()), true); err != nil {
+	pollable, err := pollableMaster(master)
+	if err != nil {
 		p.close()
 		return nil, err
 	}
+	_ = master.Close()
+	p.master = pollable
 	return p, nil
+}
+
+func pollableMaster(master *os.File) (*os.File, error) {
+	// On macOS the PTY library uses os.NewFile on a blocking descriptor.
+	// Go registers it with the poller only if it is nonblocking at creation.
+	fd, err := unix.FcntlInt(master.Fd(), unix.F_DUPFD_CLOEXEC, 0)
+	if err != nil {
+		return nil, err
+	}
+	if err := unix.SetNonblock(fd, true); err != nil {
+		_ = unix.Close(fd)
+		return nil, err
+	}
+	return os.NewFile(uintptr(fd), master.Name()), nil
 }
 
 func (p *process) close() {

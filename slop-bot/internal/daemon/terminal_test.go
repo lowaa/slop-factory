@@ -138,6 +138,16 @@ func (w *worker) handover(protocol string) *websocket.Conn {
 	return c
 }
 
+func (w *worker) awaitTUI(c *websocket.Conn) *fake.Session {
+	w.t.Helper()
+	w.status(c, `{"state":"attached"}`)
+	tui, err := w.ctl.Next(w.ctx)
+	require.NoError(w.t, err)
+	require.True(w.t, tui.TUI)
+	assert.Equal(w.t, w.rpc.ID, tui.ID)
+	return tui
+}
+
 func TestTerminalHandover(t *testing.T) {
 	t.Parallel()
 	b := terminalBrowser(t, testPaths(t), nil)
@@ -159,11 +169,7 @@ func TestTerminalHandover(t *testing.T) {
 	require.NoError(t, err)
 	_, err = w.rpc.Do(ctx, fake.Command{Cmd: fake.CmdTurnEnd})
 	require.NoError(t, err)
-	w.status(c, `{"state":"attached"}`)
-	tui, err := b.ctl.Next(ctx)
-	require.NoError(t, err)
-	require.True(t, tui.TUI)
-	assert.Equal(t, w.rpc.ID, tui.ID)
+	tui := w.awaitTUI(c)
 	assert.Empty(t, w.terminal().Protocol)
 	_, err = control.OpenStream(ctx, b.cli, api.AttachRoute, &api.AttachRequest{Holder: "another"}, control.Params(w.id))
 	require.Error(t, err)
@@ -257,10 +263,25 @@ func TestTerminalDisconnect(t *testing.T) {
 	b := terminalBrowser(t, p, nil)
 	w := startWorker(t, b, b.ctl)
 	c := w.handover(w.terminal().Protocol)
-	w.status(c, `{"state":"attached"}`)
+	w.awaitTUI(c)
 	require.NoError(t, c.CloseNow())
+	w.awaitResume()
+}
+
+func (w *worker) awaitResume() {
+	w.t.Helper()
+	// The event is written before the actor publishes its new status.
+	// Check the durable lease and the worker that received the hand-back.
 	w.event(agents.EventHandedBack)
-	assert.Empty(t, w.terminal().Holder)
+	resumed, err := w.ctl.Next(w.ctx)
+	require.NoError(w.t, err)
+	assert.True(w.t, resumed.Resumed)
+	assert.Equal(w.t, w.rpc.ID, resumed.ID)
+	_, err = resumed.Await(w.ctx, fake.RepUser)
+	require.NoError(w.t, err)
+	a, err := w.d.state.Agents.Get(w.ctx, ident.AgentID(w.id))
+	require.NoError(w.t, err)
+	assert.Nil(w.t, a.Lease)
 }
 
 func TestTerminalRestart(t *testing.T) {
@@ -270,7 +291,7 @@ func TestTerminalRestart(t *testing.T) {
 	b := clockedBrowser(t, p, clk)
 	w := startWorker(t, b, b.ctl)
 	c := w.handover(w.terminal().Protocol)
-	w.status(c, `{"state":"attached"}`)
+	w.awaitTUI(c)
 	require.NoError(t, b.stop())
 	w.status(c, `{"state":"stopping"}`)
 	next := clockedBrowser(t, p, clk)
@@ -281,15 +302,10 @@ func TestTerminalRestart(t *testing.T) {
 	assert.Equal(t, "web", w.terminal().Holder)
 	_, err = control.OpenStream(w.ctx, next.cli, api.AttachRoute, &api.AttachRequest{Reattach: true, Holder: a.Lease.Holder}, control.Params(w.id))
 	require.Error(t, err)
+	_, err = control.Call(w.ctx, next.cli, api.HandBackRoute, &api.HandBack{Holder: a.Lease.Holder}, control.Params(w.id))
+	require.ErrorIs(t, err, agents.ErrNotAttached)
 	clk.Advance(2 * time.Second)
-	w.event(agents.EventHandedBack)
-	resumed, err := next.ctl.Next(w.ctx)
-	require.NoError(t, err)
-	assert.True(t, resumed.Resumed)
-	assert.Equal(t, w.rpc.ID, resumed.ID)
-	a, err = next.d.state.Agents.Get(w.ctx, ident.AgentID(w.id))
-	require.NoError(t, err)
-	assert.Nil(t, a.Lease)
+	w.awaitResume()
 }
 
 func TestTerminalCLIHolder(t *testing.T) {
@@ -333,9 +349,8 @@ func TestTerminalLostBrowser(t *testing.T) {
 	_ = r.Body.Close()
 	assert.Equal(t, http.StatusForbidden, r.StatusCode)
 	c := w.handover(w.terminal().Protocol)
-	w.status(c, `{"state":"attached"}`)
+	w.awaitTUI(c)
 	// No reader to reply to Ping, even though TCP remains open.
 	clk.Advance(time.Second)
-	w.event(agents.EventHandedBack)
-	assert.Empty(t, w.terminal().Holder)
+	w.awaitResume()
 }

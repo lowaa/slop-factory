@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -13,11 +14,32 @@ import (
 	"github.com/creack/pty"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/sys/unix"
 
 	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 )
+
+func TestBlockingMasterSupportsDeadlines(t *testing.T) {
+	t.Parallel()
+	master, slave, err := pty.Open()
+	require.NoError(t, err)
+	defer func() { _ = master.Close(); _ = slave.Close() }()
+
+	// Match a PTY opened as a blocking raw descriptor, as on macOS.
+	fd, err := unix.FcntlInt(master.Fd(), unix.F_DUPFD_CLOEXEC, 0)
+	require.NoError(t, err)
+	blocking := os.NewFile(uintptr(fd), master.Name())
+	defer func() { _ = blocking.Close() }()
+	pollable, err := pollableMaster(blocking)
+	require.NoError(t, err)
+	defer func() { _ = pollable.Close() }()
+	require.NoError(t, pollable.SetWriteDeadline(time.Now().Add(ioTimeout)))
+	require.NoError(t, pollable.SetReadDeadline(time.Unix(1, 0)))
+	_, err = pollable.Read(make([]byte, 1))
+	assert.ErrorIs(t, err, os.ErrDeadlineExceeded)
+}
 
 func TestHeartbeatRetriesTransientErrorsUntilLeaseLoss(t *testing.T) {
 	t.Parallel()
