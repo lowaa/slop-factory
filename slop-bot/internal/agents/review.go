@@ -195,7 +195,15 @@ func (m *Manager) NoticeComment(ctx context.Context, from ident.Principal, id id
 	if err != nil || a == nil {
 		return
 	}
-	msg := fmt.Sprintf("The user commented on ticket %s:\n\n%s", id, body)
+	text := body
+	if SaysMerge(body) {
+		if err := m.AuthoriseMerge(ctx, from, string(a.ID)); err != nil {
+			m.opts.Logger.Warn("agents: authorising a merge from a ticket comment", "ticket", id, "err", err)
+		} else {
+			text = MergeGoAhead
+		}
+	}
+	msg := fmt.Sprintf("The user commented on ticket %s:\n\n%s", id, text)
 	if _, err := m.Tell(ctx, from, string(a.ID), msg, false); err != nil {
 		m.opts.Logger.Warn("agents: delivering a user comment to the agent", "ticket", id, "agent", a.ID, "err", err)
 	}

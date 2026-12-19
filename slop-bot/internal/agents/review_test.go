@@ -121,3 +121,15 @@ func TestReviewHandsFromDevToFreshReviewerAndBackToResumedDev(t *testing.T) {
 	assert.ErrorIs(t, err, state.ErrNotFound, "approval leaves no live agent on the ticket")
 	assert.NotContains(t, f.wts.cleanups, tk.ID, "worktrees stay for the lead's merge")
 }
+
+func TestABareMergeCommentGrantsTheLiveAgentsMerge(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, roleCfg)
+	tk := f.workflowTask("Merge me")
+	f.await(agents.EventSpawned, heldFor(tk.ID))
+	ctx := f.ctx()
+	f.mgr.NoticeComment(ctx, ident.UserPrincipal(), tk.ID, "merge")
+	granted, err := f.state.MergeGrants.Granted(ctx, tk.ID)
+	require.NoError(t, err)
+	assert.True(t, granted, "a bare merge comment from the user grants the live agent's merge")
+}
