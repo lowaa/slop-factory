@@ -1,3 +1,4 @@
+import { WatchLink } from "./watch_link";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { useQuery } from "@tanstack/react-query";
 import Button from "@slop-factory/ui/button";
@@ -43,7 +44,7 @@ function Progress({ data, ticket }: { data: GetTicketResponse; ticket: Ticket })
       {!data.runs.length && !data.agents.length && <p>No runs yet.</p>}
       {data.runs.map(run => (
         <div key={run.agent}>
-          <strong>{run.agent}</strong> · {run.state.replaceAll("_", " ")}
+          <WatchLink agent={run.agent} /> · {run.state.replaceAll("_", " ")}
           <small>{run.spec?.harness} {run.spec?.model} {run.spec?.effort} {run.movedTo && " → " + run.movedTo}</small>
           <small><When at={run.started} />{run.ended && <> – <When at={run.ended} /></>}</small>
           {run.worktrees.map(w => (

@@ -5,6 +5,7 @@ import Button from "@slop-factory/ui/button";
 import { ArrowLeft, Menu, Unplug, X } from "lucide-react";
 import { useAppearance } from "./theme";
 import { Appearance } from "./appearance";
+import { Watch } from "./watch";
 import { Dashboard } from "./dashboard";
 import { TicketDetail } from "./ticket_detail";
 import { Empty } from "./empty";
@@ -30,8 +31,9 @@ function Indicator({ connection }: { connection: Connection }) {
 }
 
 function Content({ connection, preferences }: ShellProps) {
-  const { section } = useRoute();
+  const { section, scope } = useRoute();
   const appearance = useAppearance(preferences);
+  if (scope.agent) return <Watch agent={scope.agent} />;
   if (section.id === "settings") {
     return (
       <div className="settings">
@@ -108,7 +110,7 @@ export function Shell(props: ShellProps) {
   const showMenu = !desktop && menu;
   const { connection } = props;
   const view = section.id;
-  const { root, remember } = usePaneFocus(showMenu, ticket, view);
+  const { root, remember } = usePaneFocus(showMenu, ticket, scope.agent ?? view);
   const positions = useRef(new Map<string, number>());
   // Detach before the mobile menu hides the pane. A hidden pane reads scrollTop as zero.
   const restore = useCallback((node: HTMLDivElement | null) => {

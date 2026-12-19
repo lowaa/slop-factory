@@ -1,3 +1,4 @@
+import { WatchList } from "./watch";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@slop-factory/router";
@@ -185,7 +186,7 @@ function Overview({ data }: { data: Snapshot }) {
   );
 }
 
-const views = { dashboard: Overview, work: Queue, agents: Workers, debt: Debt, history: History, attention: Attention };
+const views = { watch: WatchList, dashboard: Overview, work: Queue, agents: Workers, debt: Debt, history: History, attention: Attention };
 
 export function Dashboard({ data }: { data: Snapshot }) {
   const { section } = useRoute();

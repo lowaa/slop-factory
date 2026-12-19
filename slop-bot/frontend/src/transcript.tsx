@@ -1,0 +1,165 @@
+import { Component, memo, useLayoutEffect, useMemo, useState } from "react";
+import Button from "@slop-factory/ui/button";
+import MarkdownView from "@slop-factory/ui/markdown_view";
+import { ArrowDown, Copy, Pause, Terminal } from "lucide-react";
+import type { Entry } from "../../webapi/gen/slopbot/web/v1/web_pb";
+import { TranscriptReader, type Reading, type TranscriptSource } from "./transcript_reader";
+import "./transcript.scss";
+
+function CopyText({ text }: { text: string }) {
+  const [label, setLabel] = useState("Copy");
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(text);
+      setLabel("Copied");
+    } catch {
+      setLabel("Copy failed");
+    }
+  }
+  return (
+    <Button size="sm" variant="ghost" onClick={() => void copy()}>
+      <Copy size={14} aria-hidden /><span aria-live="polite">{label}</span>
+    </Button>
+  );
+}
+
+const clock = new Intl.DateTimeFormat(undefined, { timeStyle: "medium" });
+const labels: Record<string, string> = {
+  assistant: "Assistant", user: "User", tool_call: "Tool call", tool_result: "Tool output", usage: "Tokens",
+};
+
+const Row = memo(function Row({ entry, pause }: { entry: Entry; pause: () => void }) {
+  const { position, kind, text, tool, isError, truncated, at } = entry;
+  return (
+    <article className="event" data-position={String(position)} data-kind={kind}>
+      <header>
+        {tool && <Terminal size={16} aria-hidden />}
+        <strong>{labels[kind] ?? kind}{tool && ` · ${tool}`}</strong>
+        {isError && <b>Failed</b>}
+        {at && <time dateTime={at} title={at}>{clock.format(new Date(at))}</time>}
+        {text && <CopyText text={text} />}
+      </header>
+      {kind === "usage" && (
+        <div>{String(entry.inputTokens)} in · {String(entry.outputTokens)} out · {String(entry.cacheRead)} cached · {String(entry.cacheWrite)} written</div>
+      )}
+      {kind === "tool_result" ? (
+        <details onToggle={event => { if (event.currentTarget.open) pause(); }}>
+          <summary>Output{truncated && " (truncated)"}</summary>
+          <pre>{text || "No output"}</pre>
+        </details>
+      ) : text && (
+        <>
+          <MarkdownView text={text} />
+          {truncated && <em>Message truncated</em>}
+        </>
+      )}
+    </article>
+  );
+});
+
+function rows({ tail, paused }: Reading) {
+  if (!paused) return tail?.entries ?? [];
+  const [first, second] = paused.pages;
+  // Forward pages include the preceding boundary entry for backscroll.
+  return second ? first.entries.concat(second.entries.filter(e => e.position > first.cursor.position)) : first.entries;
+}
+
+interface ViewportProps {
+  reading: Reading;
+  reader: TranscriptReader;
+}
+
+// Measure before React swaps pages. The reader may have moved or expanded
+// output while the request was in flight.
+class Viewport extends Component<ViewportProps> {
+  private node: HTMLElement | null = null;
+
+  override getSnapshotBeforeUpdate(previous: ViewportProps) {
+    const next = this.props.reading.paused;
+    if (!next || previous.reading.paused === next) return null;
+    const pages = previous.reading.paused?.pages;
+    const position = next.pages[0] === pages?.at(-1)
+      ? next.pages[0].cursor.position
+      : next.pages[1]?.entries[0]?.position;
+    const row = this.node?.querySelector(`[data-position="${position}"]`);
+    return row ? { row, top: row.getBoundingClientRect().top } : null;
+  }
+
+  override componentDidUpdate(_props: ViewportProps, _state: unknown, anchor: { row: Element; top: number } | null) {
+    const node = this.node!;
+    if (anchor) node.scrollTop += anchor.row.getBoundingClientRect().top - anchor.top;
+    else if (!this.props.reading.paused) node.scrollTop = node.scrollHeight;
+  }
+
+  private pause = () => this.props.reader.pause(this.props.reading);
+
+  private scroll = () => {
+    const node = this.node!;
+    if (node.scrollHeight - node.clientHeight - node.scrollTop > 2) this.pause();
+  };
+
+  override render() {
+    const { reading, reader } = this.props;
+    const { paused, tail, paging, status, revision } = reading;
+    const older = (paused?.pages[0] ?? tail)?.older;
+    const newer = paused && paused.pages.at(-1)!.cursor.position < paused.seen.position;
+    const load = (direction: "older" | "newer") => {
+      reader.pause(reading);
+      void reader.load(direction);
+    };
+    return (
+      // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Keyboard users need to scroll the transcript independently.
+      <section className="events" tabIndex={0} aria-label="Transcript" ref={node => { this.node = node; }}
+        onScroll={this.scroll}>
+        <div className="event-list" key={revision}>
+          {older && <Button disabled={!!paging} onClick={() => load("older")}>Load older</Button>}
+          {tail && !tail.entries.length && <p>{status === "Ended" ? "Empty transcript" : "Waiting for output…"}</p>}
+          {rows(reading).map(entry => <Row key={entry.position} entry={entry} pause={this.pause} />)}
+          {newer && <Button disabled={!!paging} onClick={() => load("newer")}>Load newer</Button>}
+        </div>
+      </section>
+    );
+  }
+}
+
+function Controls({ reading, reader }: ViewportProps) {
+  const { status, paused, tail } = reading;
+  const unseen = tail && paused ? tail.cursor.position - paused.seen.position : 0n;
+  return (
+    <div className="transcript-bar">
+      <output data-status={status}>
+        {status === "Live" && paused ? "Follow paused" : status + (paused ? " · Paused" : "")}
+      </output>
+      {(status === "Offline" || status === "Reconnecting" || status === "Worker unavailable") &&
+        <Button variant="ghost" size="sm" onClick={reader.connect}>Retry</Button>}
+      {tail && (paused ? (
+        <Button variant="tonal" size="sm" onClick={() => reader.latest()}>
+          <ArrowDown aria-hidden size={16} />Jump to latest{unseen > 0n && ` (${unseen} new)`}
+        </Button>
+      ) : status !== "Ended" && (
+        <Button variant="ghost" size="sm" onClick={() => reader.pause(reading)}>
+          <Pause aria-hidden size={16} />Pause
+        </Button>
+      ))}
+    </div>
+  );
+}
+
+function View({ source }: { source: TranscriptSource }) {
+  const [reading, setReading] = useState<Reading>({ status: "Loading", revision: 0 });
+  const reader = useMemo(() => new TranscriptReader(source), [source]);
+  useLayoutEffect(() => reader.watch(setReading), [reader]);
+  const { pageError, revision } = reading;
+  return (
+    <div className="transcript">
+      <Controls reading={reading} reader={reader} />
+      {revision > 0 && <small>History changed. Reloaded from the latest page.</small>}
+      {pageError && <small role="alert">Couldn’t load this page. Try again.</small>}
+      <Viewport reading={reading} reader={reader} />
+    </div>
+  );
+}
+
+export function Transcript({ id, source }: { id: string; source: TranscriptSource }) {
+  return <View key={id} source={source} />;
+}

@@ -7,6 +7,7 @@ import "./empty.scss";
 
 const empty = {
   dashboard: ["No work yet", "Workspace activity will appear here."],
+  watch: ["No active workers", "Live workers appear here."],
   agents: ["No agents", "No active or waiting agents."],
   debt: ["No open debt", "Debt will appear here."],
   chat: ["Start a conversation", "Messages in global chat will appear here."],
