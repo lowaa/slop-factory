@@ -9,8 +9,9 @@
 ./internal/agents/agentstore 100.0
 ./internal/agentspec 100.0
 ./internal/api 100.0
+./internal/artifact 86.6
 ./internal/briefing 80.0
-./internal/cli 90.2
+./internal/cli 90.3
 ./internal/config 99.2
 ./internal/control 89.7
 ./internal/daemon 91.5
@@ -51,7 +52,7 @@
 ./internal/logx 93.3
 ./internal/mergeguard 90.8
 ./internal/msgfmt 100.0
-./internal/paths 93.8
+./internal/paths 94.0
 ./internal/paths/pathstest 100.0
 ./internal/platform 100.0
 ./internal/retention 91.9
