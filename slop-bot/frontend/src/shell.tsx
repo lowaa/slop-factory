@@ -6,6 +6,7 @@ import { ArrowLeft, ChevronRight, Menu, Unplug, X } from "lucide-react";
 import { useAppearance } from "./theme";
 import { Appearance } from "./appearance";
 import { Empty } from "./empty";
+import { Watch } from "./watch";
 import type { Connection, Ticket } from "./model";
 import { Navigation } from "./navigation";
 import { screens, useRoute } from "./routes";
@@ -34,8 +35,9 @@ function TicketList({ tickets, selected }: { tickets: readonly Ticket[]; selecte
 }
 
 function Content({ connection, preferences }: ShellProps) {
-  const { section, ticket } = useRoute();
+  const { section, ticket, agent } = useRoute();
   const appearance = useAppearance(preferences);
+  if (section.id === "watch") return <Watch agent={agent} />;
   if (section.id === "settings") {
     return (
       <div className="settings">
@@ -108,14 +110,14 @@ function selectedTicket(connection: Connection, ticket?: string) {
 }
 
 export function Shell(props: ShellProps) {
-  const { section, menu, ticket } = useRoute();
+  const { section, menu, ticket, agent } = useRoute();
   const desktop = !screens.useMatches("mobile", "down");
   const [collapsed, setCollapsed] = useState(false);
   const showMenu = !desktop && menu;
   const { connection } = props;
   const selected = selectedTicket(connection, ticket);
   const view = section.id;
-  const root = usePaneFocus(showMenu, ticket, view);
+  const root = usePaneFocus(showMenu, ticket, agent ?? view);
   const positions = useRef(new Map<string, number>());
   // Detach before the mobile menu hides the pane. A hidden pane reads scrollTop as zero.
   const restore = useCallback((node: HTMLDivElement | null) => {
@@ -138,7 +140,7 @@ export function Shell(props: ShellProps) {
         <main hidden={showMenu || (!desktop && !!ticket)}>
           <header className="bar">
             {!desktop && (
-              <Link to="/" search={{ view, menu: "open" }} className="menu-button" aria-label="Open navigation">
+              <Link to="/" search={{ view, agent, menu: "open" }} className="menu-button" aria-label="Open navigation">
                 <Menu aria-hidden size={21} />
               </Link>
             )}

@@ -1,0 +1,26 @@
+.watch {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.worker-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-1) var(--space-3);
+
+  h2 {
+    font-size: var(--text-md);
+    margin: 0 auto 0 0;
+  }
+
+  a {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    min-height: 44px;
+    font-size: var(--text-sm);
+    color: var(--color-accent-text);
+  }
+}
