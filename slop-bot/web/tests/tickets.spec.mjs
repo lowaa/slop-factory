@@ -100,6 +100,8 @@ test.describe("ticket dialogs and drawer", () => {
   test("renders markdown in ticket bodies and comments safely", async ({ page }) => {
     const body = [
       "Static page for `slop-hello`.",
+      "Soft",
+      "wrap line.",
       "",
       "## Scope",
       "",
@@ -133,6 +135,8 @@ test.describe("ticket dialogs and drawer", () => {
     await expect(bodyEl.locator("strong")).toHaveText("bold");
     await expect(bodyEl.locator("li")).toHaveCount(3);
     await expect(bodyEl.locator("li code")).toHaveText("inline code");
+    await expect(bodyEl.locator("p", { hasText: "Soft wrap line." })).toHaveCount(1);
+    await expect(bodyEl.locator("br")).toHaveCount(0);
     await expect(bodyEl.locator("pre code")).toContainText("const answer = 42;");
     const safe = bodyEl.locator("a", { hasText: "safe link" });
     await expect(safe).toHaveAttribute("href", "https://example.test/docs");

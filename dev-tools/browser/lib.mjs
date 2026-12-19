@@ -102,28 +102,40 @@ async function connectCdp() {
 }
 
 async function launchPlaywright() {
+  const args = [
+    "--disable-dev-shm-usage",
+    "--enable-gpu",
+    "--use-angle=gl",
+    "--ignore-gpu-blocklist",
+  ];
+  // channel "chromium" is the full Chromium in new-headless mode, which keeps
+  // the host GPU via ANGLE/GL; the headless shell falls back to SwiftShader.
+  // Neither opens a visible window or steals focus.
   try {
-    const browser = await chromium.launch({
-      headless: true,
-      args: ["--disable-dev-shm-usage"],
-    });
-    return {
-      browser,
-      backend: "playwright",
-      detail: browser.version(),
-      endpoint: "",
-    };
+    const browser = await chromium.launch({ headless: true, channel: "chromium", args });
+    return { browser, backend: "playwright", detail: browser.version(), endpoint: "" };
   } catch (error) {
-    throw new Error(
-      `Playwright Chromium could not launch (run 'npx playwright install chromium'): ${error.message}`,
-    );
+    try {
+      const browser = await chromium.launch({ headless: true, args });
+      return { browser, backend: "playwright", detail: browser.version(), endpoint: "" };
+    } catch {
+      throw new Error(
+        `Playwright Chromium could not launch (run 'npx playwright install chromium'): ${error.message}`,
+      );
+    }
   }
 }
 
 export async function openBrowser({ log = false } = {}) {
   loadDotEnv();
   const preference = (process.env.BROWSER_BACKEND || "auto").toLowerCase();
-  if (preference !== "playwright") {
+  // Headless Playwright is the default so tests never open windows or steal
+  // focus. Use CDP only when asked: an explicit CHROMIUM_CDP_URL (e.g. the
+  // remote chromium.dev), or BROWSER_BACKEND=cdp (which also allows the
+  // default local 127.0.0.1:9222).
+  const cdpRequested =
+    preference === "cdp" || (preference === "auto" && Boolean(process.env.CHROMIUM_CDP_URL));
+  if (preference !== "playwright" && cdpRequested) {
     try {
       const opened = await connectCdp();
       if (log) console.error(`browser: CDP ${opened.endpoint} (${opened.detail})`);
@@ -138,6 +150,6 @@ export async function openBrowser({ log = false } = {}) {
     }
   }
   const opened = await launchPlaywright();
-  if (log) console.error(`browser: Playwright Chromium (${opened.detail})`);
+  if (log) console.error(`browser: headless Chromium (${opened.detail})`);
   return opened;
 }

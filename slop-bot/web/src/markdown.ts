@@ -3,7 +3,7 @@ import { marked } from "marked";
 import { h, type DomProps } from "./dom";
 import "./markdown.scss";
 
-marked.setOptions({ gfm: true, breaks: true });
+marked.setOptions({ gfm: true, breaks: false });
 
 const SAFE_LINK = /^(https?:|mailto:)/i;
 
@@ -11,7 +11,7 @@ const SAFE_LINK = /^(https?:|mailto:)/i;
 // markdown. Raw HTML is stripped by DOMPurify; only http(s)/mailto links
 // survive, and they open in a new tab with noopener.
 export function renderMarkdown(source: string): DocumentFragment {
-  const raw = marked.parse(source, { async: false, gfm: true, breaks: true }) as string;
+  const raw = marked.parse(source, { async: false, gfm: true, breaks: false }) as string;
   const clean = DOMPurify.sanitize(raw, {
     USE_PROFILES: { html: true },
     FORBID_TAGS: ["img", "iframe", "form", "input", "button", "style", "script"],

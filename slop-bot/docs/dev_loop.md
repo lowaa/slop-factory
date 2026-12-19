@@ -73,11 +73,13 @@ for the full gate.
 
 ## Browser checks
 
-The shared harness lives in `dev-tools/browser/`. It uses a Chrome DevTools
-Protocol endpoint first (`CHROMIUM_CDP_URL` + `CHROMIUM_CDP_TOKEN`, or local
-`http://127.0.0.1:9222`) and falls back to Playwright's Chromium when none
-answers. Put local values in the gitignored repo-root `.env`; set
-`BROWSER_BACKEND=cdp` or `BROWSER_BACKEND=playwright` to force one.
+The shared harness lives in `dev-tools/browser/`. By default it launches
+Playwright's Chromium **headless** in new-headless mode with the host GPU
+(ANGLE/GL): no visible windows, no focus stealing. To use a Chrome DevTools
+Protocol endpoint instead, set `CHROMIUM_CDP_URL` + `CHROMIUM_CDP_TOKEN` (a
+remote headless Chromium, or local `http://127.0.0.1:9222` with
+`BROWSER_BACKEND=cdp`); CDP is only tried when explicitly configured. Put
+local values in the gitignored repo-root `.env`.
 
 ```sh
 ./dev.sh browser check

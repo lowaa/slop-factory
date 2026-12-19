@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 #
-# Browser tooling: prefer Chrome CDP (CHROMIUM_CDP_URL + CHROMIUM_CDP_TOKEN,
-# or local http://127.0.0.1:9222) and fall back to Playwright Chromium.
+# Browser tooling: headless Playwright Chromium by default (no windows, GPU
+# via ANGLE/GL). Set CHROMIUM_CDP_URL (+ CHROMIUM_CDP_TOKEN) to use a remote
+# CDP endpoint instead, or BROWSER_BACKEND=cdp for local http://127.0.0.1:9222.
 #
 #   browser.sh check
 #   browser.sh shot <url> <out.png> [--viewport=desktop|mobile|WxH] [--full-page]
