@@ -17,7 +17,7 @@
 ./internal/conversation 96.1
 ./internal/daemon 91.8
 ./internal/debt 100.0
-./internal/doctor 95.5
+./internal/doctor 96.1
 ./internal/doctor/doctortest 100.0
 ./internal/execx 94.9
 ./internal/forge 98.3
@@ -59,9 +59,9 @@
 ./internal/retention 92.7
 ./internal/reviews 97.1
 ./internal/scriptedmodel 94.5
-./internal/service 87.3
+./internal/service 87.5
 ./internal/service/servicetest 100.0
-./internal/setup 86.1
+./internal/setup 86.2
 ./internal/shellwords 100.0
 ./internal/sqlitex 96.1
 ./internal/sqlitex/sqlitextest 100.0
@@ -80,7 +80,7 @@
 ./internal/upgrade 88.6
 ./internal/upgrade/upgradetest 100.0
 ./internal/version 100.0
-./internal/webapi 97.4
+./internal/webapi 97.6
 ./internal/webapi/reads 90.8
 ./internal/worktree 87.6
 total 92.9
