@@ -83,3 +83,17 @@ func TestTheSocketIsNeverReachableBeforeItIsOwnerOnly(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, os.FileMode(0o600), fi.Mode().Perm())
 }
+
+func TestMalformedCredentialsNeverGrantUserAccess(t *testing.T) {
+	t.Parallel()
+	h := Authenticate(failingResolver{ErrUnknownToken}, quiet, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Error("request with credentials reached a user route")
+	}))
+	for _, values := range [][]string{{""}, {"Bearer "}, {"bearer invalid"}, {"invalid", "Bearer token"}} {
+		req := httptest.NewRequest(http.MethodGet, "/v1/artifacts/id/content", nil)
+		req.Header["Authorization"] = values
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		assert.Equal(t, http.StatusUnauthorized, rec.Code)
+	}
+}

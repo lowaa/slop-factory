@@ -42,6 +42,7 @@ type Config struct {
 	Autonomy           Autonomy                  `yaml:"autonomy"`
 	Harnesses          map[string]*HarnessConfig `yaml:"harnesses"`
 	Agents             Agents                    `yaml:"agents"`
+	Artifacts          ArtifactLimits            `yaml:"artifacts"`
 	Retention          Retention                 `yaml:"retention"`
 	Web                Web                       `yaml:"web"`
 	Doctor             Doctor                    `yaml:"doctor"`
@@ -109,6 +110,11 @@ type Repo struct {
 	Debt     Debt      `yaml:"debt"`
 	Audit    Audit     `yaml:"audit"`
 	Triggers []Trigger `yaml:"triggers"`
+}
+
+type ArtifactLimits struct {
+	MaxBytes   int64 `yaml:"max_bytes"`
+	TotalBytes int64 `yaml:"total_bytes"`
 }
 
 type Debt struct {
@@ -386,6 +392,8 @@ func (c *Config) applyDefaults() {
 	if c.LogLevel == "" {
 		c.LogLevel = DefaultLogLevel
 	}
+	orDefault(c, "artifacts.max_bytes", &c.Artifacts.MaxBytes, 128<<20)
+	orDefault(c, "artifacts.total_bytes", &c.Artifacts.TotalBytes, 10<<30)
 	orDefault(c, "concurrency.max_active", &c.Concurrency.MaxActive, DefaultMaxActive)
 	orDefault(c, "concurrency.urgent.max_active", &c.Concurrency.Urgent.MaxActive, DefaultUrgentMaxActive)
 	orDefault(c, "concurrency.background.max_weekly_usage", &c.Concurrency.Background.MaxWeeklyUsage, DefaultMaxWeeklyUsage)
@@ -625,6 +633,9 @@ func within(path, dir string) bool {
 // refused, never silently replaced by the default.
 func (c *Config) validateLimits(v *validation) {
 	c.validateConcurrency(v)
+	if c.Artifacts.MaxBytes < 1 || c.Artifacts.TotalBytes < 1 {
+		v.add("artifacts.max_bytes and artifacts.total_bytes must be positive")
+	}
 	if c.Autonomy.TicketsPerAgent < 1 {
 		v.add("autonomy.tickets_per_agent: must be at least 1")
 	}

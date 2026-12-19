@@ -133,8 +133,8 @@ workspace modules it requires, read from the checkout's own `go.work` and
 `GOTOOLCHAIN=auto`, fetches the toolchain `go.work` asks for), stamped with
 `git describe --always --dirty`, into a directory beside the binary, and
 checks the new binary answers `version` with that. Only then does it copy
-`state.db`, `tickets.db` and `github.db` (those of the service's daemon, if the service
-runs the binary; else this shell's) to `<db>.prev` with `VACUUM INTO`, keep
+`state.db`, `tickets.db`, `github.db` and `artifacts.db` to `<db>.prev` with
+`VACUUM INTO` (using the service's paths when it runs the binary), keep
 the binary as `<binary>.prev` and rename the new one over it: on any failure
 before that, the binary is as it was. A symlinked binary keeps its link: the
 file it points at is replaced. If the service runs that binary and is
@@ -155,6 +155,11 @@ in `<db>.rolled-back`, which the new build opens, and isn't merged back. A
 database that didn't exist at the upgrade is only moved aside. It needs git
 2.36 or later and Go, refuses a cache directory another user can write to,
 and runs one at a time.
+
+The snapshot covers the artifact index only. Rollback leaves `objects/`
+in place. For files published since the upgrade, the metadata stays in
+`artifacts.db.rolled-back`. Back up the index and payload directory together
+while the daemon is stopped.
 
 | Flag | Meaning |
 | --- | --- |
@@ -240,6 +245,35 @@ value is passed to codex as given.
 Ticket statuses: `preparing`, `discussion`, `open`, `in_progress`,
 `misconfigured`, `done`, `cancelled`. A ticket with open blockers is
 "blocked" whatever its status.
+
+### Ticket artifacts
+
+A worker can publish a regular file from its own machine. Check it for
+secrets first. The source path stays in the CLI.
+
+```sh
+slop-bot artifact add --file results.bin --title "Test results"
+slop-bot artifact list --ticket 42 --json
+slop-bot artifact show "$id"
+slop-bot artifact get "$id" --output saved.bin --json
+```
+
+- Only a worker can `add`. Its token identifies the ticket and publisher.
+  The primary worktree supplies the repo. Use `--repo <name>` for another
+  assigned worktree. A ticket without worktrees has an empty repo.
+- Reusing a title in the same ticket and repo publishes the next revision.
+  Titles are case-sensitive, trimmed and limited to 256 UTF-8 bytes on one
+  line. Save the returned `id` for feedback on exactly that revision.
+  `series` is the first revision's ID. `list` returns every revision in
+  publication order. Workers may list and show only their own ticket's
+  metadata. The user can inspect any ticket.
+- Only the user can `get`. On this command `--output` names a new file
+  in an existing directory. The CLI verifies the length and SHA-256 before
+  making the private file visible. Existing files and symlinks are refused.
+  Use `--json` for a receipt with `id`, `size` and `sha256`.
+
+Worktree cleanup leaves the published files intact. See the
+[storage limits](configuration.md#keys) before uploading large files.
 
 ### The tech-debt log
 

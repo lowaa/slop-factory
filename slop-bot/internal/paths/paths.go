@@ -180,3 +180,6 @@ func (p *Paths) StopEndsAgents() string { return filepath.Join(p.Runtime.Path, "
 
 // LockFile stops a second daemon starting.
 func (p *Paths) LockFile() string { return filepath.Join(p.Runtime.Path, "daemon.lock") }
+
+func (p *Paths) ArtifactsDB() string { return filepath.Join(p.Data.Path, "artifacts.db") }
+func (p *Paths) ObjectsDir() string  { return filepath.Join(p.Data.Path, "objects") }

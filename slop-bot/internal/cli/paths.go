@@ -30,6 +30,8 @@ func (a *app) pathsCmd() *cobra.Command {
 				{"data dir", p.Data.Path, origin(p.Data)},
 				{"local tickets db", p.TicketsDB(), ""},
 				{"GitHub tickets db", p.GitHubDB(), ""},
+				{"artifact index", p.ArtifactsDB(), ""},
+				{"artifact objects", p.ObjectsDir(), ""},
 				{"state dir", p.State.Path, origin(p.State)},
 				{"state db", p.StateDB(), ""},
 				{"service logs", service.LogsAt(a.deps.Env.OS, p.LogDir()), ""},

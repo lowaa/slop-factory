@@ -44,7 +44,7 @@ func WithVersion(v string) ClientOption { return func(c *Client) { c.version = v
 // for the user.
 func NewClient(socket, token string, opts ...ClientOption) *Client {
 	c := &Client{
-		http:   &http.Client{Transport: &http.Transport{DialContext: Dialer(socket)}},
+		http:   &http.Client{Transport: &http.Transport{DialContext: Dialer(socket), ExpectContinueTimeout: time.Second}},
 		socket: socket, token: token, errors: NewErrors(), api: api.Version, timeout: DefaultTimeout,
 	}
 	for _, o := range opts {
@@ -132,7 +132,10 @@ func OpenStream[In, Out any](ctx context.Context, c *Client, route api.Route[In,
 // another API version unless the route is answered by every version.
 func (c *Client) send(ctx context.Context, method, path string, in any, unversioned bool) (*http.Response, error) {
 	var body io.Reader
-	if in != nil && !isNone(in) {
+	upload, binary := in.(*api.Upload)
+	if binary {
+		body = upload.Body
+	} else if in != nil && !isNone(in) {
 		b, err := json.Marshal(in)
 		if err != nil {
 			return nil, err
@@ -144,7 +147,10 @@ func (c *Client) send(ctx context.Context, method, path string, in any, unversio
 	if err != nil {
 		return nil, err
 	}
-	if body != nil {
+	if binary {
+		req.Header.Set("Content-Type", "application/octet-stream")
+		req.Header.Set("Expect", "100-continue")
+	} else if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
 	if c.token != "" {

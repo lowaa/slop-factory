@@ -68,6 +68,10 @@ func rawCall(t *testing.T, socket, token, method, path, body string) int {
 // without a line here, or with another policy, fails the test, so a
 // route's policy changes only on purpose.
 var routePolicy = map[string]api.Who{
+	"POST /v1/artifacts":                         api.AgentOnly,
+	"GET /v1/artifacts":                          api.Any,
+	"GET /v1/artifacts/{id}":                     api.Any,
+	"GET /v1/artifacts/{id}/content":             api.UserOnly,
 	"GET /v1/health":                             api.Any,
 	"POST /v1/tell":                              api.Any,
 	"GET /v1/inbox":                              api.Any,

@@ -25,6 +25,7 @@ func TestEmptyConfigGetsEveryDefault(t *testing.T) {
 	assert.True(t, *c.AgentsMaySetUrgent)
 	assert.Equal(t, "local", c.Ticketing.System)
 	assert.Equal(t, 4, c.Concurrency.MaxActive)
+	assert.Equal(t, ArtifactLimits{MaxBytes: 128 << 20, TotalBytes: 10 << 30}, c.Artifacts)
 	assert.Equal(t, 12, c.Concurrency.MaxLive)
 	assert.Equal(t, 1, c.Concurrency.Urgent.MaxActive)
 	assert.False(t, c.Autonomy.Enabled)
@@ -195,5 +196,13 @@ func TestWebConfig(t *testing.T) {
 	for _, listen := range []string{"unix:/tmp/test.sock", ":7842", "example.org:7842", "[::1]:65536", "[::ffff:127.0.0.1]:80", "[::1%eth0]:80"} {
 		_, err := parse(t, "web: {enabled: true, listen: '"+listen+"'}")
 		assert.ErrorContains(t, err, "web.listen")
+	}
+}
+
+func TestArtifactQuotasMustBePositive(t *testing.T) {
+	t.Parallel()
+	for _, yaml := range []string{"artifacts: {max_bytes: 0}", "artifacts: {total_bytes: -1}"} {
+		_, err := parse(t, yaml)
+		assert.ErrorContains(t, err, "artifacts.max_bytes")
 	}
 }
