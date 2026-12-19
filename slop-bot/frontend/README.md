@@ -54,3 +54,37 @@ synthetic fixture and defines no server endpoint.
 
 The theme selector could move into `js-components/ui` if another host
 needs the same system, light and dark options.
+
+## Speech
+
+The standalone controls in `src/speech` work alongside a host's editable
+text. Create one provider per mounted session and keep the controls visible
+while the microphone can run.
+
+```tsx
+const [provider] = useState(browserSpeech);
+const speech = useSpeech(provider, insertIntoDraft);
+return <SpeechControls speech={speech} text={replyToRead} />;
+```
+
+The host chooses the text to read and what to do with a final transcript.
+Dictation captures one utterance. It never submits the draft or authorises
+an action. Call `speech.stop()` on a target change or key the owner by
+session. Hiding or leaving the page, replacing the provider and unmounting
+the owner cancel pending and active work. No automatic restart occurs.
+Keep one speech owner per window because browser synthesis cancellation
+affects the entire queue.
+
+A `SpeechProvider` can offer either capability independently. Supply the
+disclosure for each, publish initial and updated voices with a cleanup
+function, honour the abort signal immediately, and report start followed
+by a final transcript, playback completion or a user-safe failure. Direct
+provider methods are internal to the hook. Use its guarded `dictate` and
+`read` actions to respect consent, mute and visibility.
+
+Browser recognition can send audio off-device. Consent lasts in memory
+for this session only. The browser owns capture and processing. The app
+receives text events and never requests a raw stream, saves audio or
+controls the provider's retention. Browser synthesis may also send text
+off-device. The Speech stories simulate both capabilities and need no
+microphone, provider account or daemon.
