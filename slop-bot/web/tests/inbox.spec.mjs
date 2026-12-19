@@ -2,42 +2,61 @@ import { test, expect } from "../../../dev-tools/browser/fixture.mjs";
 import { mockApi } from "./helpers.mjs";
 
 test.describe("inbox", () => {
-  test("shows unread count, opens the popover and acknowledges messages", async ({ page }) => {
+  test("groups by conversation, replies, and keeps history", async ({ page }) => {
     const stamp = "2026-01-01T00:00:00.000Z";
     const api = mockApi([], {
       inbox: [
-        { id: 1, from: "t11-ac25e425bc3dad4a", to: "user", kind: "tell", body: "PR merged for **ticket 12**", status: "unread", created_at: stamp },
+        { id: 1, from: "t11-ac25e425bc3dad4a", to: "user", kind: "tell", body: "first from lead", status: "unread", created_at: stamp },
         { id: 2, from: "t12-97e1d7a06a136cd1", to: "user", kind: "tell", body: "Review done", status: "unread", created_at: stamp },
+        { id: 3, from: "t11-ac25e425bc3dad4a", to: "user", kind: "tell", body: "PR merged for **ticket 12**", status: "unread", created_at: stamp },
       ],
     });
     await api.install(page);
     await page.goto("/");
 
-    const count = page.getByTestId("inbox-count");
-    await expect(count).toBeVisible();
-    await expect(count).toHaveText("2");
+    await expect(page.getByTestId("inbox-count")).toHaveText("3");
     await page.getByTestId("inbox-button").click();
     const inbox = page.getByTestId("inbox");
-    await expect(inbox).toBeVisible();
-    await expect(inbox.getByTestId("inbox-item")).toHaveCount(2);
-    await expect(inbox.getByTestId("inbox-item").first()).toContainText("Review done");
-    await expect(inbox.getByTestId("inbox-item").nth(1).locator("strong")).toHaveText("ticket 12");
-    await expect.poll(() => api.count("POST", "/v1/inbox/ack")).toBe(1);
-    expect(api.last("POST", "/v1/inbox/ack").body).toEqual({ ids: [1, 2] });
-    await expect(count).toBeHidden();
+    const rows = inbox.getByTestId("inbox-conversation");
+    await expect(rows).toHaveCount(2);
+    await expect(rows.nth(0)).toHaveAttribute("data-peer", "t11-ac25e425bc3dad4a");
+    await expect(rows.nth(0)).toContainText("PR merged for ticket 12");
+    await expect(rows.nth(0).getByTestId("inbox-unread")).toHaveText("2");
+    await expect(rows.nth(1)).toHaveAttribute("data-peer", "t12-97e1d7a06a136cd1");
+    await expect(rows.nth(1)).toContainText("Review done");
+    await expect(inbox.getByTestId("inbox-reply-input")).toHaveCount(0);
+    expect(api.count("POST", "/v1/inbox/ack")).toBe(0);
 
-    const reply = inbox.getByTestId("inbox-item").nth(1).getByTestId("inbox-reply-input");
+    await rows.nth(1).click();
+    await expect.poll(() => api.count("POST", "/v1/inbox/ack")).toBe(1);
+    expect(api.last("POST", "/v1/inbox/ack").body).toEqual({ ids: [2] });
+    await expect(page.getByTestId("inbox-count")).toHaveText("2");
+    await expect(inbox.getByTestId("inbox-item")).toHaveCount(1);
+    await expect(inbox.getByTestId("inbox-item")).toContainText("Review done");
+    const reply = inbox.getByTestId("inbox-reply-input");
     await reply.fill("on it");
-    await inbox.getByTestId("inbox-item").nth(1).getByTestId("inbox-reply-send").click();
+    await inbox.getByTestId("inbox-reply-send").click();
     await expect.poll(() => api.count("POST", "/v1/tell")).toBe(1);
-    expect(api.last("POST", "/v1/tell").body).toEqual({ to: "t11-ac25e425bc3dad4a", text: "on it" });
+    expect(api.last("POST", "/v1/tell").body).toEqual({ to: "t12-97e1d7a06a136cd1", text: "on it" });
+    await expect(inbox.getByTestId("inbox-item")).toHaveCount(2);
+    await expect(inbox.getByTestId("inbox-item").nth(1)).toContainText("on it");
+
+    await inbox.getByTestId("inbox-back").click();
+    await expect(inbox.getByTestId("inbox-conversation")).toHaveCount(2);
+    await inbox.locator('[data-testid="inbox-conversation"][data-peer="t11-ac25e425bc3dad4a"]').click();
+    await expect.poll(() => api.count("POST", "/v1/inbox/ack")).toBe(2);
+    expect(api.last("POST", "/v1/inbox/ack").body).toEqual({ ids: [1, 3] });
+    await expect(page.getByTestId("inbox-count")).toBeHidden();
+    await expect(inbox.getByTestId("inbox-item")).toHaveCount(2);
+    await expect(inbox.getByTestId("inbox-item").nth(0)).toContainText("first from lead");
+    await expect(inbox.getByTestId("inbox-item").nth(1).locator("strong")).toHaveText("ticket 12");
 
     await inbox.getByTestId("inbox-close").click();
     await expect(inbox).toBeHidden();
     await page.getByTestId("inbox-button").click();
-    await expect(inbox).toBeVisible();
-    await expect(inbox.getByTestId("inbox-item")).toHaveCount(2);
-    expect(api.count("POST", "/v1/inbox/ack")).toBe(1);
+    await expect(inbox.getByTestId("inbox-conversation")).toHaveCount(2);
+    await expect(page.getByTestId("inbox-count")).toBeHidden();
+    expect(api.count("POST", "/v1/inbox/ack")).toBe(2);
   });
 
   test("closes on an outside click", async ({ page }) => {

@@ -184,6 +184,16 @@ export function mockApi(initialTickets, options = {}) {
         return respond(200, publicTicket(target));
       }
       if (path === "/v1/tell" && method === "POST") {
+        const nextId = Math.max(0, ...state.inbox.map((m) => m.id)) + 1;
+        state.inbox.push({
+          id: nextId,
+          from: "user",
+          to: String(body?.to || ""),
+          kind: "tell",
+          body: String(body?.text || ""),
+          status: "read",
+          created_at: new Date().toISOString(),
+        });
         return respond(200, { recipients: 1 });
       }
       if (path === "/v1/inbox" && method === "GET") {

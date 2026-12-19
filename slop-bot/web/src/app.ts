@@ -2,7 +2,7 @@ import { ApiError, api, setUnauthorizedHandler } from "./api";
 import { Board } from "./components/board";
 import { confirmDialog } from "./components/confirm_dialog";
 import { createHeader, type HeaderView } from "./components/header";
-import { InboxPopover } from "./components/inbox_popover";
+import { InboxPopover, inboxPeer } from "./components/inbox_popover";
 import { TicketDrawer } from "./components/ticket_drawer";
 import { openTicketForm } from "./components/ticket_form";
 import { tokenDialog } from "./components/token_dialog";
@@ -73,6 +73,7 @@ export class App {
   private authDismissed = false;
   private pollTimer: number | null = null;
   private inboxMessages: InboxMessage[] = [];
+  private inboxUnread: InboxMessage[] = [];
 
   constructor(root: HTMLElement) {
     this.root = root;
@@ -125,8 +126,10 @@ export class App {
     this.overlayEl = h("div", { id: "overlay-root" });
     this.inboxPopover = new InboxPopover({
       onClose: () => {},
-      onReply: async (message, text) => {
-        await api.tell(message.from, text);
+      onConversationOpened: (peer) => void this.markPeerRead(peer),
+      onReply: async (peer, text) => {
+        await api.tell(peer, text);
+        await this.refreshInbox();
       },
     });
 
@@ -262,15 +265,19 @@ export class App {
     }
     this.inboxPopover.open();
     if (this.inboxMessages.length === 0) this.inboxPopover.setLoading(true);
-    else this.inboxPopover.show(this.inboxMessages);
+    else this.inboxPopover.show(this.inboxMessages, this.inboxUnread);
     void this.refreshInbox();
   }
 
-  private async ackInbox(messages: InboxMessage[]): Promise<void> {
-    if (messages.length === 0) return;
-    this.headerView.setUnread(0);
+  private async markPeerRead(peer: string): Promise<void> {
+    const ids = this.inboxUnread.filter((m) => inboxPeer(m) === peer).map((m) => m.id);
+    if (ids.length === 0) return;
+    const acked = new Set(ids);
+    this.inboxUnread = this.inboxUnread.filter((m) => !acked.has(m.id));
+    this.headerView.setUnread(this.inboxUnread.length);
+    this.inboxPopover.show(this.inboxMessages, this.inboxUnread);
     try {
-      await api.ackInbox(messages.map((m) => m.id));
+      await api.ackInbox(ids);
     } catch {
       // The next poll brings anything still unread back.
     }
@@ -280,17 +287,17 @@ export class App {
     try {
       if (this.inboxPopover.isOpen()) {
         const [unread, log] = await Promise.all([api.inbox(), api.inboxLog()]);
-        const history = log
-          .filter((m) => m.to === "user")
-          .slice(-100)
-          .sort((a, b) => b.id - a.id);
+        const history = log.slice(-200).sort((a, b) => a.id - b.id);
         this.inboxMessages = history;
-        this.inboxPopover.show(history);
+        this.inboxUnread = unread;
+        this.inboxPopover.show(history, unread);
         this.headerView.setUnread(unread.length);
-        await this.ackInbox(unread);
+        const active = this.inboxPopover.activePeer();
+        if (active) await this.markPeerRead(active);
         return;
       }
       const messages = await api.inbox();
+      this.inboxUnread = messages;
       this.headerView.setUnread(messages.length);
     } catch (error) {
       if (this.inboxPopover.isOpen()) this.inboxPopover.setError(errorText(error));
