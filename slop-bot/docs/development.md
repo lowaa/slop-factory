@@ -454,3 +454,45 @@ them: a fifth harness registered in a test is taken up everywhere
 
 Keep generated code marked: a `.gitattributes` in its directory with
 `* linguist-generated=true` (see `internal/doctor/testdata`).
+
+## Orchestrator history
+
+`internal/conversation.Open` opens and migrates `conversations.db` in the
+data directory. Close the service when its owner stops. It stores local
+history independently of any driver, browser or native transcript.
+Existing installations need no conversion of worker records. Back up
+the database with the other user data.
+
+- Create any number of conversations in one immutable scope. Use
+  `global` with an empty target, `repository` with a configured name,
+  or `ticket` with the canonical ticket ID used by the ticket service.
+  The caller resolves the target and validates access, workspace and
+  harness capabilities before starting work. History remains readable
+  when the target, directory or harness becomes unavailable.
+- `Update` changes only supplied fields. Settings replace the whole
+  selection and default to developer mode. Mode records intent and does
+  not enforce permissions. Keep credentials out of settings. Clear
+  `NativeID` with an empty string when resume state disappears. Changing
+  harness clears it unless a replacement is provided. Only offer a
+  continuation with saved context after an explicit user choice.
+- `Append` accepts a user, assistant, tool or system message. Allocate
+  a request ID per logical message within a conversation. An exact retry
+  returns the original message with `inserted=false`. Reusing the key
+  with a different role, text or ordered artifact list returns
+  `ErrConflict`. This deduplicates storage. The runtime owns delivery
+  and crash recovery. Validate access to each immutable artifact revision
+  before attaching it. The store saves the revision ID without opening
+  the object or granting access.
+- IDs determine order, including on a clock tie. Timestamps use UTC Unix
+  nanoseconds. `History` returns up to 100 messages in reading order.
+  Start with `before=0` and use the oldest returned ID to move backwards.
+  `List` walks newest creations first within one exact scope and archive
+  state. Reuse `Next` with the same filter until nil. Search matches
+  literal substrings of titles and bodies with SQLite ASCII case folding.
+  New conversations and replies stay outside a traversal in progress.
+  Refresh after changing a title, archive state or pin to see current
+  membership. Treat cursor data and native IDs as private.
+- Set `Live` while a session needs protection and reconcile it on
+  recovery. The hold survives a crash. Reads, edits, replayed messages
+  and native session changes leave activity unchanged. See
+  [retention](concepts.md#transcripts-and-retention) for preview rules.

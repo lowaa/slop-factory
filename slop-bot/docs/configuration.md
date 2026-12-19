@@ -278,7 +278,7 @@ ignores it, and `paths`, `doctor` and the daemon's log warn that it did.
 | What | Default | Variable |
 | --- | --- | --- |
 | Config: `slop-bot-config.yaml`, `briefing.md` | `~/.config/slop-bot/` | `XDG_CONFIG_HOME` |
-| Data: `tickets.db` (local tickets), `github.db` (GitHub projection), `artifacts.db` and `objects/` (published files), `daemon.lock` | `~/.local/share/slop-bot/` | `XDG_DATA_HOME` |
+| Data: `tickets.db` (local tickets), `github.db` (GitHub projection), `conversations.db` (orchestrator history), `artifacts.db` and `objects/` (published files), `daemon.lock` | `~/.local/share/slop-bot/` | `XDG_DATA_HOME` |
 | State: `state.db`, `daemon.lock`, `agents/<id>/` (rendered briefings), `transcripts/`, `logs/` (macOS; under systemd the logs go to the journal, `journalctl --user -u slop-bot.service`) | `~/.local/state/slop-bot/` | `XDG_STATE_HOME` |
 | Cache | `~/.cache/slop-bot/` | `XDG_CACHE_HOME` |
 | Runtime: `slop-bot.sock`, `daemon.lock` | `$XDG_RUNTIME_DIR/slop-bot/` | `XDG_RUNTIME_DIR` |

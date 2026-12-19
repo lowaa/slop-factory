@@ -133,7 +133,7 @@ workspace modules it requires, read from the checkout's own `go.work` and
 `GOTOOLCHAIN=auto`, fetches the toolchain `go.work` asks for), stamped with
 `git describe --always --dirty`, into a directory beside the binary, and
 checks the new binary answers `version` with that. Only then does it copy
-`state.db`, `tickets.db`, `github.db` and `artifacts.db` to `<db>.prev` with
+`state.db`, `tickets.db`, `github.db`, `conversations.db` and `artifacts.db` to `<db>.prev` with
 `VACUUM INTO` (using the service's paths when it runs the binary), keep
 the binary as `<binary>.prev` and rename the new one over it: on any failure
 before that, the binary is as it was. A symlinked binary keeps its link: the
