@@ -91,3 +91,25 @@ button {
 [tabindex="-1"]:focus {
   outline: none;
 }
+
+// Native picker arrows ignore padding on some mobile browsers. Keep the OS
+// arrow in forced colors, where background images may be suppressed.
+@media (forced-colors: none) {
+  select:not([multiple], [size]:not([size="1"])) {
+    --caret-half: 6px;
+    --caret-inset: var(--space-3);
+    --caret-stroke: transparent 36%, currentcolor 44% 56%, transparent 64%;
+
+    appearance: none;
+    padding-inline: var(--caret-inset) calc(2 * (var(--caret-inset) + var(--caret-half)));
+    text-overflow: ellipsis;
+    background-image: linear-gradient(45deg, var(--caret-stroke)), linear-gradient(-45deg, var(--caret-stroke));
+    background-size: var(--caret-half) var(--caret-half);
+    background-repeat: no-repeat;
+    background-position: right calc(var(--caret-inset) + var(--caret-half)) center, right var(--caret-inset) center;
+
+    [dir="rtl"] &:not([dir="ltr"]), &[dir="rtl"] {
+      background-position: left var(--caret-inset) center, left calc(var(--caret-inset) + var(--caret-half)) center;
+    }
+  }
+}

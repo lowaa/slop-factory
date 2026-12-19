@@ -13,6 +13,15 @@ export default {
 const phone = { viewport: { value: "phone" } };
 const connected = { state: "connected", snapshot: busy } as const;
 
+async function expectInsetCaret(filter: HTMLElement) {
+  const style = getComputedStyle(filter);
+  await expect(style.appearance).toBe("none");
+  await expect(style.backgroundImage).not.toBe("none");
+  await expect(style.backgroundPositionX).toContain(`100% - ${style.paddingInlineStart}`);
+  await expect(new Set(style.backgroundPositionY.split(", "))).toEqual(new Set(["50%"]));
+  await expect(parseFloat(style.paddingInlineEnd)).toBeGreaterThanOrEqual(32);
+}
+
 export const Overview: StoryObj = {
   render: () => <Example path="/?view=dashboard" initial={connected} />,
   play: async ({ canvas }) => {
@@ -32,11 +41,19 @@ export const Stale: StoryObj = {
 export const Queue: StoryObj = {
   render: () => <Example path="/?view=work" initial={connected} />,
   play: async ({ canvas, userEvent }) => {
-    await userEvent.selectOptions(await canvas.findByLabelText("Repository"), "demo");
+    const repository = await canvas.findByLabelText("Repository");
+    await expectInsetCaret(repository);
+    await expectInsetCaret(canvas.getByLabelText("State"));
+    await userEvent.selectOptions(repository, "demo");
     await expect(await canvas.findByText("Queue · 1 of 2")).toBeVisible();
     await userEvent.selectOptions(canvas.getByLabelText("State"), "open");
     await expect(await canvas.findByText("No tickets in this selection.")).toBeVisible();
   },
+};
+export const PhoneQueue: StoryObj = {
+  ...Queue,
+  globals: phone,
+  render: () => <Example dark path="/?view=work" initial={connected} />,
 };
 export const Detail: StoryObj = {
   render: () => <Example dark path="/?view=dashboard&ticket=7" initial={connected} />,
