@@ -178,6 +178,22 @@ func (a *app) callMCPTool(ctx context.Context, name string, raw json.RawMessage)
 	switch {
 	case strings.HasPrefix(name, "ticket_"):
 		return mcpTicketTool(ctx, c, name, args, raw)
+	case name == "tell":
+		var in api.Tell
+		if err := json.Unmarshal(raw, &in); err != nil {
+			return "", fmt.Errorf("invalid arguments: %w", err)
+		}
+		res, err := control.Call(ctx, c, api.TellRoute, &in)
+		if err != nil {
+			return "", err
+		}
+		return prettyJSON(res)
+	case name == "status":
+		res, err := control.Call(ctx, c, api.StatusRoute, nil)
+		if err != nil {
+			return "", err
+		}
+		return prettyJSON(res)
 	case name == "review_submit" || name == "review_approve" || name == "review_request_changes":
 		return mcpReview(ctx, c, name, raw)
 	case name == "wait":
@@ -209,6 +225,8 @@ func mcpTicketTool(ctx context.Context, c *control.Client, name string, args mcp
 		return mcpTicketDelete(ctx, c, args)
 	case "ticket_comment":
 		return mcpTicketComment(ctx, c, args)
+	case "ticket_assign":
+		return mcpTicketAssign(ctx, c, args)
 	case "ticket_block":
 		return mcpTicketBlock(ctx, c, args, true)
 	case "ticket_unblock":
@@ -315,6 +333,25 @@ func mcpTicketComment(ctx context.Context, c *control.Client, args mcpArgs) (str
 	return prettyJSON(res)
 }
 
+func mcpTicketAssign(ctx context.Context, c *control.Client, args mcpArgs) (string, error) {
+	id, err := args.required("id")
+	if err != nil {
+		return "", err
+	}
+	if _, ok := args["assignee"]; !ok {
+		return "", fmt.Errorf("assignee is required (\"me\", a user id, or blank to unassign)")
+	}
+	assignee, err := args.text("assignee")
+	if err != nil {
+		return "", err
+	}
+	res, err := control.Call(ctx, c, api.AssignRoute, &api.Assign{Assignee: assignee}, control.Params(id))
+	if err != nil {
+		return "", err
+	}
+	return prettyJSON(res)
+}
+
 func mcpTicketBlock(ctx context.Context, c *control.Client, args mcpArgs, add bool) (string, error) {
 	id, err := args.required("id")
 	if err != nil {
@@ -375,7 +412,8 @@ func toolSchema(props map[string]any, required ...string) map[string]any {
 
 func mcpTools() []mcpTool {
 	tools := mcpTicketTools()
-	return append(tools, mcpReviewTools()...)
+	tools = append(tools, mcpReviewTools()...)
+	return append(tools, mcpHumanTools()...)
 }
 
 func mcpTicketTools() []mcpTool {
@@ -400,6 +438,9 @@ func mcpTicketTools() []mcpTool {
 			"urgent": prop("boolean", "queue urgently"), "background": prop("boolean", "background priority"),
 			"repos": strListProp("new repos, primary first"),
 		}, "id")},
+		{Name: "ticket_assign", Description: "Assign or unassign a ticket (\"me\", a user id, or blank). Assigned tickets become schedulable.", InputSchema: toolSchema(map[string]any{
+			"id": prop("string", "ticket id"), "assignee": prop("string", "assignee: me, a user id, or blank"),
+		}, "id", "assignee")},
 		{Name: "ticket_delete", Description: "Delete a ticket (human only; local tickets with no live agent).", InputSchema: toolSchema(map[string]any{
 			"id": prop("string", "ticket id"),
 		}, "id")},
@@ -429,5 +470,16 @@ func mcpReviewTools() []mcpTool {
 		{Name: "wait", Description: "Agent role: park between turns waiting for the workflow to wake you.", InputSchema: toolSchema(map[string]any{
 			"note": prop("string", "progress note"),
 		})},
+	}
+}
+
+func mcpHumanTools() []mcpTool {
+	return []mcpTool{
+		{Name: "status", Description: "Show every agent: ticket, state, activity, model and progress note, plus pool use.", InputSchema: toolSchema(map[string]any{})},
+		{Name: "tell", Description: "Message an agent (by id or ticket id), every working agent with all, or the user. Human principal by default; interrupt stops its turn first.", InputSchema: toolSchema(map[string]any{
+			"to": prop("string", "agent id, ticket id, or user"), "text": prop("string", "message text"),
+			"interrupt": prop("boolean", "interrupt the current turn first"), "all": prop("boolean", "every working agent"),
+			"merge": prop("boolean", "authorise merge (user only)"),
+		}, "text")},
 	}
 }

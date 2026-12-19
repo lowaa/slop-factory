@@ -44,8 +44,12 @@ slop-bot wait --note "..."                     # park between turns waiting for 
 Humans and agents can also use the CLI or the stdio MCP server:
 
 ```sh
-slop-bot mcp   # stdio MCP: ticket_list/get/create/update/delete/comment, review_*
+slop-bot mcp   # stdio MCP: ticket_list/get/create/update/delete/comment/assign/block,
+               #            review_*, wait, status, tell
 ```
+
+The MCP and CLI cover the same human/agent operations, except things that
+only make sense at a terminal (`attach`, `detach`, `watch`, `transcript`).
 
 A human comment or ticket edit through the API/UI/CLI is delivered to the
 ticket's live agent as a prompt/steer (`slop-bot tell`); if no agent is live
