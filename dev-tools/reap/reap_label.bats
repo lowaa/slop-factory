@@ -14,10 +14,6 @@ setup() {
 # file|reason. Only an entry that still has an unlabelled command passes
 # (see the last test), so this list can't outlive what it excuses.
 ALLOWED=(
-  # Images only: tagged or by id, no container and no network, so nothing
-  # runs on or holds a network slot. The same tags are rebuilt from cache,
-  # and the daily prune takes the untagged ones.
-  "slop-haus/frontend/version.bats|image builds only"
   # Tests the reaping itself: labels with prefixes of its own, which its
   # teardown removes, and which must not be the real label.
   "dev-tools/reap/reap_lib.bats|exercises the reaper with labels of its own"

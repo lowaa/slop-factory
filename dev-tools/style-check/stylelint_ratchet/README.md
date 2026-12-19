@@ -1,9 +1,7 @@
 # Style guard
 
-stylelint, with the shared `stylelint.config.mjs` at the repo root, run over
-the SCSS of slop-haus (`slop-haus/frontend`) and
-js-components. Each area's `test.sh` runs it (js-components through
-`native_test.sh unit`, inside its image), so CI runs it where lint already runs.
+The js-components unit suite runs stylelint with the root
+`stylelint.config.mjs` through `native_test.sh unit`.
 
 ## Rules
 
@@ -26,9 +24,9 @@ Existing violations are listed per area in `stylelint-baseline.json` as
   not lowered).
 
 ```sh
-node dev-tools/style-check/stylelint_ratchet/ratchet.mjs slop-haus/frontend           # check
-node dev-tools/style-check/stylelint_ratchet/ratchet.mjs --update slop-haus/frontend  # rewrite
-npx stylelint --config stylelint.config.mjs "slop-haus/frontend/src/**/*.scss"       # every violation, with lines
+node dev-tools/style-check/stylelint_ratchet/ratchet.mjs js-components           # check
+node dev-tools/style-check/stylelint_ratchet/ratchet.mjs --update js-components  # rewrite
+npx stylelint --config stylelint.config.mjs "js-components/*/src/**/*.scss"       # every violation, with lines
 ```
 
 ## Fixing a violation

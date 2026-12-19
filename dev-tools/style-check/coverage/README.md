@@ -9,8 +9,7 @@ apply. It removes nothing; deleting is a decision per rule (below).
 dev-tools/style-check/coverage/coverage.sh [--out <dir>] [--site <dir>]... [--e2e <dir>]... [--include <path-prefix>]...
 ```
 
-Needs `npm ci` at the repo root and Playwright's Chromium (the same one the
-visual diff uses). No Docker: pixels do not matter here, so it runs on the
+Needs `npm ci` at the repo root and Playwright's Chromium. It runs on the
 host. A full run takes several minutes. It writes `<out>/report.md` and
 `report.json` (default out: `./css-coverage`) and keeps the raw captures in
 `<out>/captures/`, so a report can be remade with `report.mjs` without
@@ -32,42 +31,12 @@ rendering again.
    while a story is only rendered. When a rule was not used, its selector with
    the user-caused parts taken off (`:hover`, `:focus`, `::before`...) is tried
    with `querySelector`; if that matches, the rule is *reachable*, not unused.
-4. **e2e.** `js-components/e2e-support/src/css_coverage.ts` records the same
-   thing from a Playwright test's page and writes a capture file. The e2e
-   suites run the built app, which has no source map, so those rules are
-   matched to the SCSS ones by at-rule context and selector. A selector the
-   build rewrote does not match, which leaves a rule listed, never hides one.
-   Pass the directory of capture files as `--e2e`.
+4. **Optional captures.** Pass a directory of browser captures with
+   `--e2e`. The report matches rules without source maps by at-rule context
+   and selector. A selector rewritten during a build may remain listed.
 5. **Report.** Each dev-server rule is mapped back to its SCSS line through the
    source map. A rule is listed only if no story used it, no story reached it,
    and no e2e capture used a rule with the same context and selector.
-
-## Recording the e2e suites
-
-Captures are local files and are not committed, so each run records its own.
-The suites run in containers: mount a host directory and point
-`CSS_COVERAGE_DIR` at it through `E2E_RUN_ARGS` (the suite's `test.sh` passes
-it to `compose run`). Unset, nothing is recorded.
-
-```
-COV=$PWD/css-e2e   # an absolute path
-mkdir -p "$COV/slop-haus"
-E2E_RUN_ARGS="-v $COV/slop-haus:/css-cov -e CSS_COVERAGE_DIR=/css-cov" slop-haus/e2e_playwright_ts/test.sh
-dev-tools/style-check/coverage/coverage.sh --e2e "$COV/slop-haus"
-```
-
-The containers run as root, so the files are root's; `chown` them if
-`coverage.sh` cannot read them. A run is slow: the whole e2e suite, then
-every story. `--include slop-haus/` (or `js-components/`) reports
-one package.
-
-Recorded: the `page` fixture and `anonPage`, one
-capture file per test. Not recorded: pages a spec makes itself. In slop-haus
-that is `independentPage` in `tests/support/auth_flow.ts` (15 calls in 6
-specs: admin, auth, invites, sign_in_methods, tenant_settings, ticket_links)
-and one `browser.newContext()` in `conversation_chat.spec.ts` (the
-touch-device test). A rule only those pages apply shows as unused,
-which the triage below catches.
 
 ## Reading the report
 
@@ -89,12 +58,7 @@ Unused in the report is not removable. For each rule:
   can produce it; that also fixes a story gap;
 - **keep** it, with a one-line reason in the PR.
 
-A removal PR shows the visual diff (`../visual_diff.sh`: no change), the CSS
-diff (`../css_diff.sh`: only removals) and the coverage report before and
-after.
-
 ## Tests
 
-`bats/run.sh dev-tools/style-check/coverage`: SCSS compiled with the repo's
-Sass and an embedded source map, rendered in Chromium, reported. It runs in the
-`dev-tools-style-visual` pipeline, which has the browser image.
+Run `bats/run.sh dev-tools/style-check/coverage` with Playwright's Chromium
+installed. The dev-tools CI job runs these tests.

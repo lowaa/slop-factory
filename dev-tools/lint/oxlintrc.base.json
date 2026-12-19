@@ -6,7 +6,6 @@
     "suspicious": "warn",
     "perf": "warn"
   },
-  "ignorePatterns": ["**/api_generated/**"],
   "rules": {
     "react/rules-of-hooks": "error",
     "react/only-export-components": ["warn", { "allowConstantExport": true }],

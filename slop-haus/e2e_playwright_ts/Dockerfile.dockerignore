@@ -1,7 +1,0 @@
-**
-
-!package.json
-!package-lock.json
-!tsconfig.json
-!playwright.config.ts
-!tests

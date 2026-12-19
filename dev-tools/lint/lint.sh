@@ -293,13 +293,12 @@ command_for() {
   )
 }
 
-# The slow ones first, so they are not the last to start: knip, and the
-# server's Go (most of a minute each).
+# Start knip early so it can run alongside the project linters.
 order() {
   local p
   for p in "$@"; do
     case "${p}" in
-      repo | "go slop-haus/server") echo "0 ${p}" ;;
+      repo) echo "0 ${p}" ;;
       *) echo "1 ${p}" ;;
     esac
   done | sort -u | cut -d' ' -f2-

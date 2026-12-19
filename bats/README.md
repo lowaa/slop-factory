@@ -7,9 +7,9 @@ example, `CLAUDE.md` the rule).
 
 ```
 npm ci                                        # once, at the repo root
-bats/run.sh slop-haus/server              # a directory's suites
+bats/run.sh dev-tools/lint              # a directory's suites
 bats/run.sh --recursive dev-tools            # everything under a tree
-bats/run.sh -f promote slop-haus/server   # only tests matching a name
+bats/run.sh -f oxlint dev-tools/lint   # only tests matching a name
 ```
 
 Always go through `bats/run.sh`: it runs the pinned bats and puts the helper

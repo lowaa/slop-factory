@@ -1,6 +1,6 @@
 # Security scans
 
-Each project has a `scan.sh` next to its `test.sh`, built on `scan_lib.sh`.
+Projects can include a `scan.sh` next to its `test.sh`, built on `scan_lib.sh`.
 Scans are report-only: findings never fail a scan; only a scanner that itself
 breaks does. SARIF goes to
 `${SCAN_REPORT_DIR:-<repo>/security-reports}/<tool>-<project-slug>.sarif`
@@ -44,4 +44,4 @@ scan_secrets
 ```
 
 Explicit calls, not detection: a project that leaves a scan out says why in a
-comment (see `slop-haus/supervisor/scan.sh`, Python, so `scan_lockfile`).
+comment.

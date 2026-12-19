@@ -279,8 +279,7 @@ baseline_args() { # baseline_args TOOL: ratchet.sh's baseline and allow-list
 build_tools
 [[ -z "${build_only}" ]] || exit 0
 cd "${MODULE}"
-# Every module resolves through the root workspace, as the apps build:
-# artifact-store has no go.sum of its own, and the apps import siblings.
+# Resolve sibling imports through the same workspace as the build.
 # (LINT_GOWORK: the tests lint scratch modules outside it.)
 export GOWORK="${LINT_GOWORK:-${REPO}/go.work}"
 NESTED="$(find . -mindepth 2 -name go.mod -not -path '*/node_modules/*' | sed -e 's|^\./||' -e 's|[^/]*$||')"

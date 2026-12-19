@@ -31,8 +31,8 @@ mkdir -p "${REPORT_DIR}"
 # to simplify.
 excludes=(
   -x './node_modules/*' -x '*/node_modules/*'
-  -x '*/api_generated/*' -x '*/testdata/*' -x '*_gen.go'
-  -x './.claude/*' -x '*/e2e_support/*' -x '*/dist/*'
+  -x '*/testdata/*' -x '*_gen.go'
+  -x './.claude/*' -x '*/dist/*'
 )
 
 lizard() {

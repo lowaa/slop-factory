@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs the shellspec suite for affected.sh: what CI runs.
+# Run the CI selection and kit fixture specs.
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")"

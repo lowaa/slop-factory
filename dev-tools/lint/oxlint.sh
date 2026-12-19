@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# oxlint over one area (slop-haus/frontend, js-components), type-aware, through
+# oxlint over one area, type-aware, through
 # ratchet.sh against AREA/lint_baseline/oxlint.txt. Each package's
 # .oxlintrc.json extends dev-tools/lint/oxlintrc.base.json; see README.md.
 #
@@ -11,8 +11,8 @@
 # and without them would quietly find less.
 set -euo pipefail
 export LC_ALL=C
-# Inline rather than dev-tools/require_bash.sh: the frontend and js-components
-# images copy this script without it. macOS's /bin/bash 3.2 has no
+# Inline rather than dev-tools/require_bash.sh: the js-components
+# image copies this script without it. macOS's /bin/bash 3.2 has no
 # inherit_errexit.
 if ((BASH_VERSINFO[0] < 5)); then
   echo "oxlint.sh: needs bash >= 5 (this is ${BASH_VERSION}); on macOS \`brew install bash\` and make sure it is first on PATH" >&2
