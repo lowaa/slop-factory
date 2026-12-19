@@ -26,6 +26,7 @@ RUN npm ci
 COPY js-components ./js-components
 COPY slop-bot/frontend ./slop-bot/frontend
 COPY slop-bot/webapi/gen ./slop-bot/webapi/gen
+COPY slop-bot/webapi/fixtures/dashboard.json slop-bot/webapi/fixtures/ticket.json ./slop-bot/webapi/fixtures/
 COPY slop-bot/internal/webapi/dist ./slop-bot/internal/webapi/dist
 # Test data js-components tests share with go-server-kit (copies:
 # testdata/go-server-kit): auth/login's redirect cases and privacy/inventory's
