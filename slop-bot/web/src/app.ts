@@ -1,0 +1,464 @@
+import { ApiError, api, setUnauthorizedHandler } from "./api";
+import { Board } from "./components/board";
+import { confirmDialog } from "./components/confirm_dialog";
+import { createHeader, type HeaderView } from "./components/header";
+import { TicketDrawer } from "./components/ticket_drawer";
+import { openTicketForm } from "./components/ticket_form";
+import { tokenDialog } from "./components/token_dialog";
+import type { ModalHandle } from "./components/modal";
+import { h, clear } from "./dom";
+import type {
+  Comment,
+  CreateTicketInput,
+  PatchTicketInput,
+  Ticket,
+} from "./types";
+
+const POLL_MS = 3000;
+
+interface Banner {
+  kind: "refresh" | "action";
+  text: string;
+}
+
+interface AppState {
+  tickets: Ticket[];
+  loaded: boolean;
+  listError: string | null;
+  selectedId: string | null;
+  detail: Ticket | null;
+  detailError: string | null;
+  banner: Banner | null;
+}
+
+function errorText(error: unknown): string {
+  if (error instanceof ApiError) return error.message;
+  if (error instanceof Error) return error.message;
+  return "Something went wrong";
+}
+
+function isAuthError(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 401;
+}
+
+export class App {
+  private readonly state: AppState = {
+    tickets: [],
+    loaded: false,
+    listError: null,
+    selectedId: null,
+    detail: null,
+    detailError: null,
+    banner: null,
+  };
+
+  private readonly root: HTMLElement;
+  private readonly headerView: HeaderView;
+  private readonly board: Board;
+  private readonly drawer: TicketDrawer;
+  private readonly boardEl: HTMLElement;
+  private readonly stateEl: HTMLElement;
+  private readonly bannerEl: HTMLElement;
+  private readonly bannerText: HTMLElement;
+  private readonly overlayEl: HTMLElement;
+
+  private listSeq = 0;
+  private detailSeq = 0;
+  private refreshing: Promise<void> | null = null;
+  private refreshQueued = false;
+  private tokenPrompt: Promise<boolean> | null = null;
+  private authDismissed = false;
+  private pollTimer: number | null = null;
+
+  constructor(root: HTMLElement) {
+    this.root = root;
+    this.root.replaceChildren();
+
+    const header = createHeader({
+      onRefresh: () => void this.refreshNow(true),
+      onNewTicket: () => this.openCreateDialog(),
+      onOpenSettings: () => void this.openSettings(),
+    });
+    this.headerView = header.view;
+
+    this.bannerText = h("span", { class: "banner__text", "data-testid": "banner-text" });
+    this.bannerEl = h(
+      "div",
+      { class: "banner", "data-testid": "banner", role: "status", hidden: true },
+      this.bannerText,
+      h(
+        "button",
+        {
+          type: "button",
+          class: "btn btn--small banner__dismiss",
+          "data-testid": "banner-dismiss",
+          "aria-label": "Dismiss notice",
+          onclick: () => this.setBanner(null),
+        },
+        "Dismiss",
+      ),
+    );
+
+    this.stateEl = h("div", { class: "state-host" });
+    this.board = new Board({
+      handlers: {
+        onOpen: (id) => this.openTicket(id),
+        findTicket: (id) => this.findTicket(id),
+      },
+    });
+    this.boardEl = this.board.el;
+
+    this.drawer = new TicketDrawer({
+      onClose: () => this.closeTicket(),
+      onEdit: (ticket) => this.openEditDialog(ticket),
+      onDelete: (ticket) => void this.deleteTicket(ticket),
+      onAddComment: (id, body) => this.addComment(id, body),
+      onOpenTicket: (id) => this.openTicket(id),
+      findTicket: (id) => this.findTicket(id),
+    });
+
+    this.overlayEl = h("div", { id: "overlay-root" });
+
+    const main = h("main", { class: "app-main" }, this.stateEl, this.boardEl);
+    const shell = h("div", { class: "app-shell" }, header.el, this.bannerEl, main);
+    this.root.append(shell, this.drawer.el, this.overlayEl);
+
+    setUnauthorizedHandler(() => this.requireToken());
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") this.tick();
+    });
+    document.addEventListener("keydown", (event) => {
+      if (
+        event.key === "Escape" &&
+        this.drawer.isOpen() &&
+        !document.querySelector("dialog[open]")
+      ) {
+        this.closeTicket();
+      }
+    });
+
+    this.renderState();
+    this.renderBanner();
+  }
+
+  start(): void {
+    void this.refreshNow(true);
+    this.pollTimer = window.setInterval(() => this.tick(), POLL_MS);
+  }
+
+  stop(): void {
+    if (this.pollTimer !== null) {
+      window.clearInterval(this.pollTimer);
+      this.pollTimer = null;
+    }
+  }
+
+  // --- refresh -----------------------------------------------------------
+
+  private tick(): void {
+    if (document.visibilityState !== "visible") return;
+    if (this.tokenPrompt || this.authDismissed) return;
+    void this.refreshNow();
+  }
+
+  // Coalesces refreshes: a poll and a post-mutation refresh never overlap,
+  // and a request that arrives mid-refresh runs once more afterwards.
+  private refreshNow(showBusy = false): Promise<void> {
+    if (this.refreshing) {
+      this.refreshQueued = true;
+      return this.refreshing;
+    }
+    this.refreshing = (async () => {
+      try {
+        if (showBusy) this.headerView.setRefreshing(true);
+        await Promise.all([this.refreshList(), this.refreshDetail()]);
+        while (this.refreshQueued) {
+          this.refreshQueued = false;
+          await Promise.all([this.refreshList(), this.refreshDetail()]);
+        }
+      } finally {
+        this.refreshing = null;
+        if (showBusy) this.headerView.setRefreshing(false);
+      }
+    })();
+    return this.refreshing;
+  }
+
+  private async refreshList(): Promise<void> {
+    const seq = ++this.listSeq;
+    try {
+      const tickets = await api.listTickets();
+      if (seq !== this.listSeq) return;
+      this.state.tickets = tickets;
+      this.state.loaded = true;
+      this.state.listError = null;
+      if (this.state.banner?.kind === "refresh") this.state.banner = null;
+      this.renderAll();
+    } catch (error) {
+      if (seq !== this.listSeq) return;
+      const message = errorText(error);
+      if (!this.state.loaded) {
+        this.state.listError = isAuthError(error) ? "Not authenticated. Set an API token to load tickets." : message;
+        this.renderState();
+      } else {
+        this.setBanner({ kind: "refresh", text: `Couldn't refresh tickets: ${message}` });
+      }
+    }
+  }
+
+  private async refreshDetail(): Promise<void> {
+    const id = this.state.selectedId;
+    if (!id) return;
+    const seq = ++this.detailSeq;
+    try {
+      const detail = await api.getTicket(id);
+      if (seq !== this.detailSeq || this.state.selectedId !== id) return;
+      this.state.detail = detail;
+      this.state.detailError = null;
+      this.drawer.update(detail, null);
+    } catch (error) {
+      if (seq !== this.detailSeq || this.state.selectedId !== id) return;
+      if (error instanceof ApiError && error.status === 404) {
+        this.closeTicket();
+        this.setBanner({ kind: "action", text: `Ticket #${id} no longer exists.` });
+        void this.refreshNow();
+        return;
+      }
+      const message = errorText(error);
+      this.state.detailError = message;
+      if (!this.state.detail) this.drawer.update(null, message);
+    }
+  }
+
+  // --- state rendering ---------------------------------------------------
+
+  private renderAll(): void {
+    this.headerView.update(this.state.tickets);
+    this.renderState();
+    this.renderBanner();
+  }
+
+  private renderState(): void {
+    const { loaded, listError, tickets } = this.state;
+
+    if (!loaded && !listError) {
+      this.boardEl.hidden = true;
+      this.renderFeedback(
+        h(
+          "div",
+          { class: "state", "data-testid": "loading" },
+          h("span", { class: "state__title", text: "Loading tickets…" }),
+        ),
+      );
+      return;
+    }
+
+    if (listError && !loaded) {
+      this.boardEl.hidden = true;
+      this.renderFeedback(
+        h(
+          "div",
+          { class: "state", "data-testid": "error", role: "alert" },
+          h("span", { class: "state__title", text: "Couldn't load tickets" }),
+          h("span", { class: "state__message", "data-testid": "error-message", text: listError }),
+          h(
+            "div",
+            { class: "state__actions" },
+            h(
+              "button",
+              {
+                type: "button",
+                class: "btn btn--primary",
+                "data-testid": "retry",
+                onclick: () => void this.refreshNow(true),
+              },
+              "Retry",
+            ),
+            h(
+              "button",
+              {
+                type: "button",
+                class: "btn",
+                "data-testid": "error-token",
+                onclick: () => void this.openSettings(),
+              },
+              "Set token",
+            ),
+          ),
+        ),
+      );
+      return;
+    }
+
+    if (tickets.length === 0) {
+      this.boardEl.hidden = true;
+      this.renderFeedback(
+        h(
+          "div",
+          { class: "state", "data-testid": "empty" },
+          h("span", { class: "state__title", text: "No tickets yet" }),
+          h("span", { class: "state__message", text: "Create a ticket to get the board moving." }),
+          h(
+            "button",
+            {
+              type: "button",
+              class: "btn btn--primary",
+              "data-testid": "empty-new-ticket",
+              onclick: () => this.openCreateDialog(),
+            },
+            "New ticket",
+          ),
+        ),
+      );
+      return;
+    }
+
+    clear(this.stateEl);
+    this.boardEl.hidden = false;
+    this.board.update(tickets, this.state.selectedId);
+  }
+
+  private renderFeedback(node: HTMLElement): void {
+    this.stateEl.replaceChildren(node);
+  }
+
+  private renderBanner(): void {
+    const banner = this.state.banner;
+    if (!banner) {
+      this.bannerEl.hidden = true;
+      return;
+    }
+    this.bannerText.textContent = banner.text;
+    this.bannerEl.hidden = false;
+  }
+
+  private setBanner(banner: Banner | null): void {
+    this.state.banner = banner;
+    this.renderBanner();
+  }
+
+  private findTicket(id: string): Ticket | undefined {
+    return this.state.tickets.find((t) => t.id === id);
+  }
+
+  // --- selection / drawer ------------------------------------------------
+
+  private openTicket(id: string): void {
+    if (this.state.selectedId === id && this.drawer.isOpen()) return;
+    this.state.selectedId = id;
+    this.state.detail = null;
+    this.state.detailError = null;
+    this.drawer.show(id);
+    this.board.update(this.state.tickets, this.state.selectedId);
+    void this.refreshDetail();
+  }
+
+  private closeTicket(): void {
+    if (!this.state.selectedId && !this.drawer.isOpen()) return;
+    this.state.selectedId = null;
+    this.state.detail = null;
+    this.state.detailError = null;
+    this.detailSeq++;
+    this.drawer.close();
+    this.board.update(this.state.tickets, this.state.selectedId);
+  }
+
+  // --- auth --------------------------------------------------------------
+
+  private requireToken(): Promise<boolean> {
+    if (!this.tokenPrompt) {
+      this.tokenPrompt = tokenDialog({
+        reason: "The daemon rejected the request (401). Enter an API token to continue.",
+      })
+        .then((result) => {
+          this.authDismissed = !result.saved;
+          this.headerView.update(this.state.tickets);
+          return result.saved && result.token !== null;
+        })
+        .finally(() => {
+          this.tokenPrompt = null;
+        });
+    }
+    return this.tokenPrompt;
+  }
+
+  private async openSettings(): Promise<void> {
+    if (this.tokenPrompt) return;
+    const result = await tokenDialog();
+    this.authDismissed = !result.saved;
+    this.headerView.update(this.state.tickets);
+    if (result.saved) void this.refreshNow(true);
+  }
+
+  // --- mutations ---------------------------------------------------------
+
+  private async afterMutation(): Promise<void> {
+    await this.refreshNow();
+  }
+
+  private openCreateDialog(): void {
+    openTicketForm({
+      mode: "create",
+      onSubmit: async (payload) => {
+        await api.createTicket(payload as CreateTicketInput);
+        await this.afterMutation();
+      },
+    });
+  }
+
+  private openEditDialog(ticket: Ticket): void {
+    let modal: ModalHandle | null = null;
+    modal = openTicketForm({
+      mode: "edit",
+      ticket,
+      onSubmit: async (payload) => {
+        await api.patchTicket(ticket.id, payload as PatchTicketInput);
+        await this.afterMutation();
+      },
+      onDelete: () => {
+        void this.deleteTicket(ticket, () => modal?.close());
+      },
+    });
+  }
+
+  private async deleteTicket(ticket: Ticket, onDeleted?: () => void): Promise<void> {
+    const confirmed = await confirmDialog({
+      title: "Delete ticket",
+      message: `Delete ticket #${ticket.id} “${ticket.title}”? This cannot be undone.`,
+      confirmLabel: "Delete ticket",
+    });
+    if (!confirmed) return;
+    try {
+      await api.deleteTicket(ticket.id);
+    } catch (error) {
+      this.setBanner({ kind: "action", text: `Couldn't delete ticket #${ticket.id}: ${errorText(error)}` });
+      return;
+    }
+    onDeleted?.();
+    if (this.state.selectedId === ticket.id) this.closeTicket();
+    await this.afterMutation();
+  }
+
+  private async addComment(id: string, body: string): Promise<void> {
+    let comment: Comment;
+    try {
+      comment = await api.addComment(id, body);
+    } catch (error) {
+      throw new Error(errorText(error));
+    }
+    // Merge the new comment straight into what is on screen so the thread
+    // updates before the (slower) list/detail refresh lands.
+    const apply = (ticket: Ticket): Ticket => {
+      const existing = ticket.comments ?? [];
+      if (existing.some((c) => c.id === comment.id)) return ticket;
+      return { ...ticket, comments: [...existing, comment] };
+    };
+    if (this.state.selectedId === id && this.state.detail) {
+      this.state.detail = apply(this.state.detail);
+      this.drawer.update(this.state.detail, null);
+    }
+    this.state.tickets = this.state.tickets.map((t) => (t.id === id ? apply(t) : t));
+    await this.afterMutation();
+  }
+}

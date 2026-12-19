@@ -1,0 +1,131 @@
+// Shapes the daemon's /v1 ticket API returns (see slop-bot/internal/api).
+// Fields the UI does not use are left out; anything optional stays optional.
+
+export type TicketStatus =
+  | "preparing"
+  | "open"
+  | "in_progress"
+  | "discussion"
+  | "misconfigured"
+  | "done"
+  | "cancelled";
+
+// The lead/dev/review workflow the daemon layers on top of the ticket status.
+// Both are optional: tickets filed before it, or by systems that do not set
+// it, carry only `status`.
+export interface Workflow {
+  kind?: "epic" | "task" | "deploy" | (string & {});
+  role?: "lead" | "dev" | "review" | "" | (string & {});
+  stage?:
+    | "lead_intake"
+    | "dev_ready"
+    | "dev_working"
+    | "in_review"
+    | "reviewing"
+    | "changes_requested"
+    | "approved"
+    | "merging"
+    | "done"
+    | "blocked"
+    | (string & {});
+  epic_id?: string;
+  pr?: string;
+}
+
+// A ticket whose title and body belong to a GitHub issue: the daemon refuses
+// edits to them (409), and the UI shows the fields as locked.
+export interface GithubIssue {
+  repo?: string;
+  number?: number;
+  url?: string;
+}
+
+export interface Principal {
+  kind?: "user" | "agent" | (string & {});
+  agent?: string;
+  ticket?: string;
+}
+
+export interface TicketRef {
+  id?: string;
+  title?: string;
+  status?: string;
+}
+
+export interface Review {
+  repo?: string;
+  url?: string;
+  number?: number;
+  state?: string;
+  branch?: string;
+  checked_at?: string;
+}
+
+export interface Comment {
+  id: string;
+  author?: Principal;
+  body: string;
+  created_at?: string;
+}
+
+export interface AgentSpec {
+  harness?: string;
+  model?: string;
+  effort?: string;
+}
+
+export interface HarnessRun {
+  agent?: string;
+  spec?: AgentSpec;
+  state?: string;
+  started?: string;
+  ended?: string;
+  moved_to?: string[];
+}
+
+export interface Ticket {
+  id: string;
+  title: string;
+  body?: string;
+  status: TicketStatus | (string & {});
+  assignee?: string;
+  blocked_by?: TicketRef[];
+  agent?: AgentSpec;
+  auto_merge?: boolean;
+  urgent?: boolean;
+  urgent_reason?: string;
+  background?: boolean;
+  created_by?: Principal;
+  parent?: string;
+  repos?: string[];
+  // Optional on list reads; always present on GET /v1/tickets/{id}.
+  comments?: Comment[];
+  reviews?: Review[];
+  harnesses?: HarnessRun[];
+  workflow?: Workflow;
+  github_issue?: GithubIssue;
+  created_at?: string;
+  updated_at?: string;
+}
+
+// POST /v1/tickets and PATCH /v1/tickets/{id} bodies.
+export interface CreateTicketInput {
+  title: string;
+  body?: string;
+  repos?: string[];
+  assign?: boolean;
+  kind?: "epic" | "task" | "deploy";
+  parent?: string;
+}
+
+export interface PatchTicketInput {
+  title?: string;
+  body?: string;
+  status?: TicketStatus | (string & {});
+  agent?: AgentSpec;
+  auto_merge?: boolean;
+  urgent?: boolean;
+  urgent_reason?: string;
+  background?: boolean;
+  repos?: string[];
+}

@@ -1,0 +1,58 @@
+.app-header {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 1rem;
+  padding: 0.6rem 1rem;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+
+  &__brand {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: 0;
+  }
+
+  &__title {
+    font-size: 1.05rem;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+
+  &__summary {
+    color: var(--ink-muted);
+    font-size: 0.85rem;
+    min-width: 0;
+  }
+
+  &__actions {
+    margin-left: auto;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+
+  &__token--set {
+    border-color: var(--ok-ink);
+    color: var(--ok-ink);
+  }
+}
+
+@media (max-width: 720px) {
+  .app-header {
+    padding: 0.5rem 0.75rem;
+
+    &__summary {
+      order: 3;
+      flex-basis: 100%;
+    }
+
+    &__actions {
+      gap: 0.35rem;
+    }
+  }
+}

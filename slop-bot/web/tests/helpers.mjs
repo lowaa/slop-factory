@@ -1,0 +1,229 @@
+// In-page mock of the daemon's /v1 ticket API for browser tests. It mirrors
+// mock/server.mjs closely enough to exercise the UI over realistic responses,
+// and records every request so tests can assert on what the UI sent.
+
+export const REPO = "lowaa/slop-factory";
+
+const ISO = "2026-01-01T00:00:00.000Z";
+
+export function ticket(overrides = {}) {
+  return {
+    id: "1",
+    title: "Ticket",
+    body: "",
+    status: "open",
+    agent: {},
+    auto_merge: false,
+    urgent: false,
+    background: false,
+    created_by: { kind: "user" },
+    repos: [REPO],
+    comments: [],
+    reviews: [],
+    created_at: ISO,
+    updated_at: ISO,
+    ...overrides,
+  };
+}
+
+export function comment(id, author, body, created_at = ISO) {
+  return { id, author, body, created_at };
+}
+
+function clone(value) {
+  return JSON.parse(JSON.stringify(value));
+}
+
+export function mockApi(initialTickets, options = {}) {
+  const state = {
+    tickets: clone(initialTickets),
+    nextTicketId: Math.max(0, ...initialTickets.map((t) => Number(t.id) || 0)) + 1,
+    nextCommentId: 1,
+    requests: [],
+  };
+  const token = options.token || null;
+
+  const record = (request, body) => {
+    const url = new URL(request.url());
+    state.requests.push({
+      method: request.method(),
+      path: url.pathname,
+      body,
+      authorization: request.headers()["authorization"] || null,
+    });
+  };
+
+  const count = (method, pathPrefix) =>
+    state.requests.filter((r) => r.method === method && r.path.startsWith(pathPrefix)).length;
+
+  const last = (method, pathPrefix) =>
+    [...state.requests].reverse().find((r) => r.method === method && r.path.startsWith(pathPrefix));
+
+  const find = (id) => {
+    const found = state.tickets.find((t) => t.id === id);
+    if (!found) throw new HttpProblem(404, `no ticket ${id}`);
+    return found;
+  };
+
+  const publicTicket = (t, detail = false) => {
+    const out = clone(t);
+    if (!detail) delete out.harnesses;
+    out.comments = out.comments || [];
+    out.reviews = out.reviews || [];
+    return out;
+  };
+
+  const applyPatch = (t, body) => {
+    if (t.github_issue) {
+      const titleChanged = body.title !== undefined && body.title !== t.title;
+      const bodyChanged = body.body !== undefined && body.body !== t.body;
+      if (titleChanged || bodyChanged) {
+        throw new HttpProblem(
+          409,
+          `title and body are locked by the linked GitHub issue #${t.github_issue.number}`,
+        );
+      }
+    }
+    for (const field of ["title", "body", "status", "auto_merge", "urgent", "background", "urgent_reason"]) {
+      if (body[field] !== undefined) t[field] = body[field];
+    }
+    if (body.repos !== undefined) {
+      if (body.repos.length) t.repos = body.repos;
+      else delete t.repos;
+    }
+    t.updated_at = new Date().toISOString();
+  };
+
+  async function handle(route, request) {
+    const url = new URL(request.url());
+    const path = url.pathname;
+    const method = request.method();
+    let body;
+    if (method === "POST" || method === "PATCH") {
+      try {
+        body = request.postDataJSON();
+      } catch {
+        body = undefined;
+      }
+    }
+    record(request, body);
+
+    if (token && path !== "/v1/health" && request.headers()["authorization"] !== `Bearer ${token}`) {
+      return route.fulfill({
+        status: 401,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "unauthorized" }),
+      });
+    }
+
+    try {
+      const respond = (status, payload) =>
+        route.fulfill({
+          status,
+          contentType: "application/json",
+          body: payload === undefined ? "" : JSON.stringify(payload),
+        });
+
+      if (method === "GET" && path === "/v1/tickets") {
+        return respond(200, state.tickets.map((t) => publicTicket(t)));
+      }
+      if (method === "POST" && path === "/v1/tickets") {
+        const now = new Date().toISOString();
+        const kind = body.kind === "epic" ? "epic" : "task";
+        const created = {
+          id: String(state.nextTicketId++),
+          title: body.title,
+          body: body.body ?? "",
+          status: "preparing",
+          workflow: {
+            kind,
+            role: kind === "epic" ? "lead" : "",
+            stage: kind === "epic" ? "lead_intake" : "dev_ready",
+            ...(body.parent ? { epic_id: String(body.parent) } : {}),
+          },
+          ...(body.parent ? { parent: body.parent } : {}),
+          ...(body.assign ? { assignee: "maintainer" } : {}),
+          agent: {},
+          auto_merge: false,
+          urgent: false,
+          background: false,
+          created_by: { kind: "user" },
+          ...(body.repos && body.repos.length ? { repos: body.repos } : {}),
+          comments: [],
+          reviews: [],
+          created_at: now,
+          updated_at: now,
+        };
+        state.tickets.push(created);
+        return respond(201, publicTicket(created));
+      }
+      let match;
+      if ((match = /^\/v1\/tickets\/([^/]+)$/.exec(path))) {
+        const id = decodeURIComponent(match[1]);
+        if (method === "GET") return respond(200, publicTicket(find(id), true));
+        if (method === "PATCH") {
+          const target = find(id);
+          applyPatch(target, body || {});
+          return respond(200, publicTicket(target));
+        }
+        if (method === "DELETE") {
+          find(id);
+          state.tickets = state.tickets.filter((t) => t.id !== id);
+          return respond(204);
+        }
+      }
+      if ((match = /^\/v1\/tickets\/([^/]+)\/comments$/.exec(path)) && method === "POST") {
+        const target = find(decodeURIComponent(match[1]));
+        const created = {
+          id: `c${state.nextCommentId++}`,
+          author: { kind: "user" },
+          body: body.body,
+          created_at: new Date().toISOString(),
+        };
+        target.comments = [...(target.comments || []), created];
+        return respond(201, created);
+      }
+      return respond(404, { error: `no route for ${method} ${path}` });
+    } catch (error) {
+      if (error instanceof HttpProblem) {
+        return route.fulfill({
+          status: error.status,
+          contentType: "application/json",
+          body: JSON.stringify({ error: error.message }),
+        });
+      }
+      throw error;
+    }
+  }
+
+  return {
+    state,
+    count,
+    last,
+    get tickets() {
+      return state.tickets;
+    },
+    setTickets(next) {
+      state.tickets = clone(next);
+    },
+    async install(page) {
+      await page.route("**/v1/**", handle);
+    },
+  };
+}
+
+class HttpProblem extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+// Runs in the page: forces document.visibilityState for polling tests.
+export function setVisibilityInPage(visibility) {
+  Object.defineProperty(document, "visibilityState", {
+    configurable: true,
+    get: () => visibility,
+  });
+  document.dispatchEvent(new Event("visibilitychange"));
+}

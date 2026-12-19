@@ -1,0 +1,294 @@
+import { test, expect } from "../../../dev-tools/browser/fixture.mjs";
+import { mockApi, ticket, comment, REPO } from "./helpers.mjs";
+
+const card = (page, id) => page.locator(`[data-testid="ticket-card"][data-ticket-id="${id}"]`);
+
+// jscpd:ignore-start -- Playwright dialog tests share setup/assert idioms; each covers a distinct flow.
+
+test.describe("ticket dialogs and drawer", () => {
+  test("creates a ticket from the dialog and validates the title", async ({ page }) => {
+    const api = mockApi([ticket({ id: "1", title: "Existing ticket" })]);
+    await api.install(page);
+    await page.goto("/");
+    await expect(card(page, "1")).toBeVisible();
+
+    await page.getByTestId("new-ticket").click();
+    const dialog = page.getByTestId("create-ticket-dialog");
+    await expect(dialog).toBeVisible();
+
+    await dialog.getByTestId("form-submit").click();
+    await expect(dialog.getByTestId("form-error")).toHaveText("Title is required");
+    expect(api.count("POST", "/v1/tickets")).toBe(0);
+
+    await dialog.getByTestId("form-title").fill("New widget");
+    await dialog.getByTestId("form-body").fill("Build a widget");
+    await dialog.getByTestId("form-repos").fill("lowaa/one, lowaa/two");
+    await dialog.getByTestId("form-kind").selectOption("epic");
+    await dialog.getByTestId("form-parent").fill("1");
+    await dialog.getByTestId("form-assign").check();
+    await dialog.getByTestId("form-submit").click();
+
+    await expect(dialog).toBeHidden();
+    const post = api.last("POST", "/v1/tickets");
+    expect(post.body).toEqual({
+      title: "New widget",
+      body: "Build a widget",
+      repos: ["lowaa/one", "lowaa/two"],
+      assign: true,
+      kind: "epic",
+      parent: "1",
+    });
+    const created = card(page, "2");
+    await expect(created).toBeVisible();
+    await expect(created).toContainText("New widget");
+    await expect(page.getByTestId("column-backlog")).toContainText("New widget");
+  });
+
+  test("edits title, body, repos and flags, sending only what changed", async ({ page }) => {
+    const api = mockApi([
+      ticket({
+        id: "2",
+        title: "Board task",
+        body: "Old body",
+        status: "in_progress",
+        repos: [REPO],
+        workflow: { kind: "task", role: "dev", stage: "dev_working" },
+      }),
+    ]);
+    await api.install(page);
+    await page.goto("/");
+
+    await card(page, "2").click();
+    const drawer = page.getByTestId("ticket-drawer");
+    await expect(drawer).toBeVisible();
+    await expect(drawer.getByTestId("drawer-title")).toHaveText("Board task");
+
+    await drawer.getByTestId("ticket-edit").click();
+    const dialog = page.getByTestId("edit-ticket-dialog");
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByTestId("form-title")).toHaveValue("Board task");
+    await expect(dialog.getByTestId("form-body")).toHaveValue("Old body");
+    await expect(dialog.getByTestId("form-status")).toHaveValue("in_progress");
+
+    await dialog.getByTestId("form-title").fill("Renamed task");
+    await dialog.getByTestId("form-body").fill("New body");
+    await dialog.getByTestId("form-repos").fill("lowaa/a, lowaa/b");
+    await dialog.getByTestId("form-status").selectOption("done");
+    await dialog.getByTestId("form-auto-merge").check();
+    await dialog.getByTestId("form-urgent").check();
+    await expect(dialog.getByTestId("form-urgent-reason")).toBeVisible();
+    await dialog.getByTestId("form-urgent-reason").fill("Customer is waiting");
+    await dialog.getByTestId("form-submit").click();
+
+    await expect(dialog).toBeHidden();
+    expect(api.count("PATCH", "/v1/tickets/2")).toBe(1);
+    expect(api.last("PATCH", "/v1/tickets/2").body).toEqual({
+      title: "Renamed task",
+      body: "New body",
+      repos: ["lowaa/a", "lowaa/b"],
+      status: "done",
+      auto_merge: true,
+      urgent: true,
+      urgent_reason: "Customer is waiting",
+    });
+    await expect(card(page, "2").getByTestId("ticket-title")).toHaveText("Renamed task");
+    await expect(drawer.getByTestId("drawer-title")).toHaveText("Renamed task");
+    await expect(drawer.getByTestId("drawer-body")).toHaveText("New body");
+    await expect(drawer.getByTestId("drawer-status")).toHaveText("Done");
+  });
+
+  test("closes the edit dialog without a request when nothing changed", async ({ page }) => {
+    const api = mockApi([ticket({ id: "2", title: "Untouched" })]);
+    await api.install(page);
+    await page.goto("/");
+
+    await card(page, "2").click();
+    await page.getByTestId("ticket-drawer").getByTestId("ticket-edit").click();
+    const dialog = page.getByTestId("edit-ticket-dialog");
+    await expect(dialog).toBeVisible();
+    await dialog.getByTestId("form-submit").click();
+    await expect(dialog).toBeHidden();
+    expect(api.count("PATCH", "/v1/tickets/2")).toBe(0);
+  });
+
+  test("deletes a ticket only after confirmation", async ({ page }) => {
+    const api = mockApi([
+      ticket({ id: "1", title: "Keep me" }),
+      ticket({ id: "2", title: "Delete me" }),
+    ]);
+    await api.install(page);
+    await page.goto("/");
+
+    await card(page, "2").click();
+    const drawer = page.getByTestId("ticket-drawer");
+    await expect(drawer).toBeVisible();
+
+    await drawer.getByTestId("ticket-delete").click();
+    const confirm = page.getByTestId("confirm-dialog");
+    await expect(confirm).toBeVisible();
+    await expect(confirm.getByTestId("confirm-message")).toContainText("Delete ticket #2");
+    await confirm.getByTestId("confirm-cancel").click();
+    await expect(confirm).toHaveCount(0);
+    await expect(drawer).toBeVisible();
+    expect(api.count("DELETE", "/v1/tickets/2")).toBe(0);
+
+    await drawer.getByTestId("ticket-delete").click();
+    await page.getByTestId("confirm-dialog").getByTestId("confirm-accept").click();
+    await expect(drawer).toBeHidden();
+    await expect(card(page, "2")).toHaveCount(0);
+    await expect(card(page, "1")).toBeVisible();
+    expect(api.count("DELETE", "/v1/tickets/2")).toBe(1);
+  });
+
+  test("deletes from the edit dialog and closes it", async ({ page }) => {
+    const api = mockApi([
+      ticket({ id: "1", title: "Keep me" }),
+      ticket({ id: "2", title: "Delete me" }),
+    ]);
+    await api.install(page);
+    await page.goto("/");
+
+    await card(page, "2").click();
+    await page.getByTestId("ticket-drawer").getByTestId("ticket-edit").click();
+    const dialog = page.getByTestId("edit-ticket-dialog");
+    await expect(dialog).toBeVisible();
+    await dialog.getByTestId("form-delete").click();
+    const confirm = page.getByTestId("confirm-dialog");
+    await expect(confirm).toBeVisible();
+    await confirm.getByTestId("confirm-accept").click();
+
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByTestId("ticket-drawer")).toBeHidden();
+    await expect(card(page, "2")).toHaveCount(0);
+    await expect(card(page, "1")).toBeVisible();
+    expect(api.count("DELETE", "/v1/tickets/2")).toBe(1);
+  });
+
+  test("adds a comment and keeps a half-typed draft across a poll refresh", async ({ page }) => {
+    await page.clock.install();
+    const api = mockApi([
+      ticket({
+        id: "2",
+        title: "Has comments",
+        comments: [comment("c1", { kind: "agent", agent: "dev-2" }, "First comment")],
+      }),
+    ]);
+    await api.install(page);
+    await page.goto("/");
+
+    await card(page, "2").click();
+    const drawer = page.getByTestId("ticket-drawer");
+    await expect(drawer).toBeVisible();
+    await expect(drawer.getByTestId("comment")).toHaveCount(1);
+    await expect(drawer.getByTestId("comment").first()).toContainText("First comment");
+    await expect(drawer.getByTestId("comment").first()).toContainText("dev-2");
+    await expect(drawer.getByTestId("comment-submit")).toBeDisabled();
+
+    await drawer.getByTestId("comment-input").fill("A draft comment");
+    await expect(drawer.getByTestId("comment-submit")).toBeEnabled();
+
+    // A poll tick refreshes the list and the selected ticket; the draft stays.
+    const detailBefore = api.count("GET", "/v1/tickets/2");
+    await page.clock.fastForward(3050);
+    await expect.poll(() => api.count("GET", "/v1/tickets/2")).toBeGreaterThan(detailBefore);
+    await expect(drawer.getByTestId("comment-input")).toHaveValue("A draft comment");
+    await expect(drawer).toBeVisible();
+    await expect(card(page, "2").getByTestId("card-comments")).toContainText("1");
+
+    await drawer.getByTestId("comment-submit").click();
+    await expect.poll(() => api.count("POST", "/v1/tickets/2/comments")).toBe(1);
+    expect(api.last("POST", "/v1/tickets/2/comments").body).toEqual({ body: "A draft comment" });
+    await expect(drawer.getByTestId("comment")).toHaveCount(2);
+    await expect(drawer.getByTestId("comment").last()).toContainText("A draft comment");
+    await expect(drawer.getByTestId("comment-input")).toHaveValue("");
+    await expect(card(page, "2").getByTestId("card-comments")).toContainText("2");
+  });
+
+  test("locks title and body when the ticket is linked to a GitHub issue", async ({ page }) => {
+    const issueUrl = `https://github.com/${REPO}/issues/946`;
+    const api = mockApi([
+      ticket({
+        id: "5",
+        title: "Linked title",
+        body: "Body owned by the issue",
+        status: "in_progress",
+        repos: [REPO],
+        workflow: { kind: "task", role: "dev", stage: "dev_working" },
+        github_issue: { repo: REPO, number: 946, url: issueUrl },
+      }),
+    ]);
+    await api.install(page);
+    await page.goto("/");
+
+    await card(page, "5").click();
+    const drawer = page.getByTestId("ticket-drawer");
+    await expect(drawer).toBeVisible();
+    const issueLink = drawer.getByTestId("drawer-issue-link");
+    await expect(issueLink).toHaveText("GitHub issue #946");
+    await expect(issueLink).toHaveAttribute("href", issueUrl);
+
+    await drawer.getByTestId("ticket-edit").click();
+    const dialog = page.getByTestId("edit-ticket-dialog");
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByTestId("form-title")).toBeDisabled();
+    await expect(dialog.getByTestId("form-body")).toBeDisabled();
+    await expect(dialog.getByTestId("form-title")).toHaveValue("Linked title");
+    const hint = dialog.getByTestId("github-lock-hint");
+    await expect(hint).toBeVisible();
+    await expect(hint).toContainText("Locked by GitHub issue #946");
+    await expect(hint.getByRole("link")).toHaveAttribute("href", issueUrl);
+
+    // Other fields still save, and the PATCH never carries the locked fields.
+    await dialog.getByTestId("form-repos").fill("lowaa/other");
+    await dialog.getByTestId("form-status").selectOption("done");
+    await dialog.getByTestId("form-submit").click();
+    await expect(dialog).toBeHidden();
+    expect(api.last("PATCH", "/v1/tickets/5").body).toEqual({
+      repos: ["lowaa/other"],
+      status: "done",
+    });
+    await expect(drawer.getByTestId("drawer-title")).toHaveText("Linked title");
+    await expect(drawer.getByTestId("drawer-body")).toHaveText("Body owned by the issue");
+    await expect(drawer.getByTestId("drawer-status")).toHaveText("Done");
+  });
+
+  test("shows the daemon's 409 error in the form and keeps it open", async ({ page }) => {
+    const api = mockApi([
+      ticket({
+        id: "77",
+        title: "Editable at first",
+        body: "Body",
+        status: "in_progress",
+      }),
+    ]);
+    await api.install(page);
+    await page.route("**/v1/tickets/77", async (route) => {
+      if (route.request().method() === "PATCH") {
+        return route.fulfill({
+          status: 409,
+          contentType: "application/json",
+          body: JSON.stringify({ error: "title and body are locked by the linked GitHub issue #946" }),
+        });
+      }
+      return route.fallback();
+    });
+    await page.goto("/");
+
+    await card(page, "77").click();
+    await page.getByTestId("ticket-drawer").getByTestId("ticket-edit").click();
+    const dialog = page.getByTestId("edit-ticket-dialog");
+    await expect(dialog).toBeVisible();
+    await dialog.getByTestId("form-title").fill("Hijacked title");
+    await dialog.getByTestId("form-submit").click();
+
+    const error = dialog.getByTestId("form-error");
+    await expect(error).toBeVisible();
+    await expect(error).toContainText("locked by the linked GitHub issue #946");
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByTestId("form-submit")).toBeEnabled();
+    await dialog.getByTestId("form-cancel").click();
+    await expect(dialog).toHaveCount(0);
+    await expect(card(page, "77").getByTestId("ticket-title")).toHaveText("Editable at first");
+  });
+});
+// jscpd:ignore-end

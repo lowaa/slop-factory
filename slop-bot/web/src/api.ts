@@ -1,0 +1,102 @@
+import type { Comment, CreateTicketInput, PatchTicketInput, Ticket } from "./types";
+
+// The daemon serves the UI on its own origin, so /v1 is same-origin. Vite's
+// dev proxy forwards it to the daemon or the mock server.
+
+const TOKEN_KEY = "slopToken";
+
+export class ApiError extends Error {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
+export function getToken(): string | null {
+  try {
+    return localStorage.getItem(TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function hasToken(): boolean {
+  return Boolean(getToken());
+}
+
+export function setToken(token: string | null): void {
+  try {
+    if (token) localStorage.setItem(TOKEN_KEY, token);
+    else localStorage.removeItem(TOKEN_KEY);
+  } catch {
+    // Private mode or a full quota: keep going unauthenticated.
+  }
+}
+
+// Set by the app so a 401 can prompt for a token; resolves true when a token
+// was saved, and the failed request is retried once with it.
+type UnauthorizedHandler = () => Promise<boolean>;
+let unauthorizedHandler: UnauthorizedHandler | null = null;
+
+export function setUnauthorizedHandler(handler: UnauthorizedHandler | null): void {
+  unauthorizedHandler = handler;
+}
+
+async function errorMessage(res: Response): Promise<string> {
+  let fallback = res.statusText || `HTTP ${res.status}`;
+  try {
+    const data = (await res.json()) as { error?: unknown; message?: unknown };
+    if (typeof data?.error === "string" && data.error) fallback = data.error;
+    else if (typeof data?.message === "string" && data.message) fallback = data.message;
+  } catch {
+    // Not JSON: keep the status text.
+  }
+  return fallback;
+}
+
+async function request<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+  allowAuthRetry = true,
+): Promise<T> {
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  const token = getToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+
+  const res = await fetch(`/v1${path}`, {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+
+  if (res.status === 401 && allowAuthRetry && unauthorizedHandler) {
+    const saved = await unauthorizedHandler();
+    if (!saved) throw new ApiError(401, "not authenticated");
+    return request<T>(method, path, body, false);
+  }
+
+  if (!res.ok) throw new ApiError(res.status, await errorMessage(res));
+  if (res.status === 204) return undefined as T;
+  const text = await res.text();
+  return (text ? JSON.parse(text) : undefined) as T;
+}
+
+const ticketPath = (id: string) => `/tickets/${encodeURIComponent(id)}`;
+
+export const api = {
+  listTickets: (): Promise<Ticket[]> => request<Ticket[]>("GET", "/tickets"),
+  getTicket: (id: string): Promise<Ticket> => request<Ticket>("GET", ticketPath(id)),
+  createTicket: (input: CreateTicketInput): Promise<Ticket> =>
+    request<Ticket>("POST", "/tickets", input),
+  patchTicket: (id: string, patch: PatchTicketInput): Promise<Ticket> =>
+    request<Ticket>("PATCH", ticketPath(id), patch),
+  deleteTicket: (id: string): Promise<void> =>
+    request<void>("DELETE", ticketPath(id)),
+  addComment: (id: string, body: string): Promise<Comment> =>
+    request<Comment>("POST", `${ticketPath(id)}/comments`, { body }),
+};
