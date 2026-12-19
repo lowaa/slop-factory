@@ -23,6 +23,17 @@ func TestScopedSearchAndArchive(t *testing.T) {
 		f.send(c.ID, "shared", "100%_Found")
 		f.create(scope, "100xxfound")
 	}
+	all := Filter{AllScopes: true, Search: "%_found"}
+	first := f.list(all, nil, 2)
+	require.Len(t, first.Items, 2)
+	require.NotNil(t, first.Next)
+	assert.Len(t, f.list(all, first.Next, 10).Items, len(scopes)-2)
+	all.Scope = scopes[0]
+	_, err := f.List(t.Context(), all, nil, 2)
+	require.ErrorIs(t, err, ErrInvalid)
+	all.AllScopes = false
+	_, err = f.List(t.Context(), all, first.Next, 2)
+	require.ErrorIs(t, err, ErrInvalid)
 	for _, scope := range scopes {
 		filter := Filter{Scope: scope, Search: "%_found"}
 		matches := f.list(filter, nil, 10).Items

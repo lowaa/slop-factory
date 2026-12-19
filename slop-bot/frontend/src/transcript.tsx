@@ -3,7 +3,7 @@ import Button from "@slop-factory/ui/button";
 import MarkdownView from "@slop-factory/ui/markdown_view";
 import { ArrowDown, Copy, Pause, Terminal } from "lucide-react";
 import type { Entry } from "../../webapi/gen/slopbot/web/v1/web_pb";
-import { TranscriptReader, type Reading, type TranscriptSource } from "./transcript_reader";
+import { TranscriptReader, type Bookmark, type Reading, type TranscriptSource } from "./transcript_reader";
 import "./transcript.scss";
 
 function CopyText({ text }: { text: string }) {
@@ -25,7 +25,7 @@ function CopyText({ text }: { text: string }) {
 
 const clock = new Intl.DateTimeFormat(undefined, { timeStyle: "medium" });
 const labels: Record<string, string> = {
-  assistant: "Assistant", user: "User", tool_call: "Tool call", tool_result: "Tool output", usage: "Tokens",
+  tool: "Tool", system: "System", assistant: "Assistant", user: "User", tool_call: "Tool call", tool_result: "Tool output", usage: "Tokens",
 };
 
 const Row = memo(function Row({ entry, pause }: { entry: Entry; pause: () => void }) {
@@ -67,12 +67,35 @@ function rows({ tail, paused }: Reading) {
 interface ViewportProps {
   reading: Reading;
   reader: TranscriptReader;
+  bookmark?: Bookmark;
 }
 
 // Measure before React swaps pages. The reader may have moved or expanded
 // output while the request was in flight.
 class Viewport extends Component<ViewportProps> {
   private node: HTMLElement | null = null;
+
+  private observer?: ResizeObserver;
+
+  override componentDidMount() {
+    if (!this.props.bookmark) return;
+    const node = this.node!;
+    node.scrollTop = this.props.bookmark.top ?? node.scrollHeight;
+    // Returning from a full-screen phone pane makes the viewport measurable again.
+    this.observer = new ResizeObserver(() => {
+      if (node.clientHeight && !this.props.reading.paused) node.scrollTop = node.scrollHeight;
+    });
+    this.observer.observe(node);
+  }
+
+  override componentWillUnmount() {
+    this.observer?.disconnect();
+    const { bookmark, reading } = this.props;
+    if (bookmark) {
+      bookmark.paused = reading.paused;
+      if (this.node?.clientHeight) bookmark.top = this.node.scrollTop;
+    }
+  }
 
   override getSnapshotBeforeUpdate(previous: ViewportProps) {
     const next = this.props.reading.paused;
@@ -95,6 +118,8 @@ class Viewport extends Component<ViewportProps> {
 
   private scroll = () => {
     const node = this.node!;
+    if (!node.clientHeight) return;
+    if (this.props.bookmark) this.props.bookmark.top = node.scrollTop;
     if (node.scrollHeight - node.clientHeight - node.scrollTop > 2) this.pause();
   };
 
@@ -113,7 +138,7 @@ class Viewport extends Component<ViewportProps> {
         onScroll={this.scroll}>
         <div className="event-list" key={revision}>
           {older && <Button disabled={!!paging} onClick={() => load("older")}>Load older</Button>}
-          {tail && !tail.entries.length && <p>{status === "Ended" ? "Empty transcript" : "Waiting for output…"}</p>}
+          {tail && !tail.entries.length && <p>{tail.chat ? "Send a message to begin." : status === "Ended" ? "Empty transcript" : "Waiting for output…"}</p>}
           {rows(reading).map(entry => <Row key={entry.position} entry={entry} pause={this.pause} />)}
           {newer && <Button disabled={!!paging} onClick={() => load("newer")}>Load newer</Button>}
         </div>
@@ -125,16 +150,17 @@ class Viewport extends Component<ViewportProps> {
 function Controls({ reading, reader }: ViewportProps) {
   const { status, paused, tail } = reading;
   const unseen = tail && paused ? tail.cursor.position - paused.seen.position : 0n;
+  const newLabel = tail?.chat ? "New messages" : `${unseen} new`;
   return (
     <div className="transcript-bar">
       <output data-status={status}>
         {status === "Live" && paused ? "Follow paused" : status + (paused ? " · Paused" : "")}
       </output>
-      {(status === "Offline" || status === "Reconnecting" || status === "Worker unavailable") &&
+      {(status === "Offline" || status === "Reconnecting" || status.endsWith("unavailable")) &&
         <Button variant="ghost" size="sm" onClick={reader.connect}>Retry</Button>}
       {tail && (paused ? (
         <Button variant="tonal" size="sm" onClick={() => reader.latest()}>
-          <ArrowDown aria-hidden size={16} />Jump to latest{unseen > 0n && ` (${unseen} new)`}
+          <ArrowDown aria-hidden size={16} />Jump to latest{unseen > 0n && ` (${newLabel})`}
         </Button>
       ) : status !== "Ended" && (
         <Button variant="ghost" size="sm" onClick={() => reader.pause(reading)}>
@@ -145,19 +171,23 @@ function Controls({ reading, reader }: ViewportProps) {
   );
 }
 
-function View({ source }: { source: TranscriptSource }) {
-  const [reading, setReading] = useState<Reading>({ status: "Loading", revision: 0 });
-  const reader = useMemo(() => new TranscriptReader(source), [source]);
-  useLayoutEffect(() => reader.watch(setReading), [reader]);
+export function TranscriptPanel({ reading, reader, bookmark }: ViewportProps) {
   const { pageError, revision } = reading;
   return (
     <div className="transcript">
       <Controls reading={reading} reader={reader} />
       {revision > 0 && <small>History changed. Reloaded from the latest page.</small>}
       {pageError && <small role="alert">Couldn’t load this page. Try again.</small>}
-      <Viewport reading={reading} reader={reader} />
+      <Viewport bookmark={bookmark} reading={reading} reader={reader} />
     </div>
   );
+}
+
+function View({ source }: { source: TranscriptSource }) {
+  const [reading, setReading] = useState<Reading>({ status: "Loading", revision: 0 });
+  const reader = useMemo(() => new TranscriptReader(source), [source]);
+  useLayoutEffect(() => reader.watch(setReading), [reader]);
+  return <TranscriptPanel reading={reading} reader={reader} />;
 }
 
 export function Transcript({ id, source }: { id: string; source: TranscriptSource }) {

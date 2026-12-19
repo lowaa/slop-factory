@@ -6,6 +6,8 @@ import Button from "@slop-factory/ui/button";
 import { ArrowLeft, Menu, Unplug, X } from "lucide-react";
 import { useAppearance } from "./theme";
 import { Appearance } from "./appearance";
+import { ChatWorkspace } from "./chat";
+import { ChatMemory } from "./chat_draft";
 import { Watch } from "./watch";
 import { Dashboard } from "./dashboard";
 import { TicketDetail } from "./ticket_detail";
@@ -33,7 +35,7 @@ function Indicator({ connection }: { connection: Connection }) {
   );
 }
 
-function Content({ connection, preferences }: ShellProps) {
+function Content({ connection, preferences, memory }: ShellProps & { memory: ChatMemory }) {
   const { section, scope } = useRoute();
   const appearance = useAppearance(preferences);
   if (scope.agent) return <Watch agent={scope.agent} />;
@@ -55,6 +57,7 @@ function Content({ connection, preferences }: ShellProps) {
   }
   if (section.id !== "chat" && connection.snapshot) return <Dashboard data={connection.snapshot} />;
   if (section.id === "chat" && connection.chat) return connection.chat;
+  if (connection.snapshot) return <ChatWorkspace memory={memory} tickets={connection.snapshot.queue} />;
   return <Empty connection={connection} section={section} />;
 }
 
@@ -107,14 +110,21 @@ function useReturn(scope: ReturnType<typeof useRoute>["scope"], showMenu: boolea
   return close;
 }
 
+function focusKey(scope: ReturnType<typeof useRoute>["scope"]) {
+  return scope.agent ?? scope.panel ?? scope.chat ?? scope.view;
+}
+
 export function Shell(props: ShellProps) {
-  const { section, menu, ticket, scope } = useRoute();
+  const { section, menu, ticket, scope, title } = useRoute();
   const desktop = !screens.useMatches("mobile", "down");
   const [collapsed, setCollapsed] = useState(false);
   const showMenu = !desktop && menu;
   const { connection } = props;
+  const [memory] = useState(() => new ChatMemory());
+  const [lastChat, select] = useState<string>();
+  if (scope.chat && scope.chat !== lastChat) select(scope.chat);
   const view = section.id;
-  const { root, remember } = usePaneFocus(showMenu, ticket, scope.agent ?? view);
+  const { root, remember } = usePaneFocus(showMenu, ticket, focusKey(scope));
   const positions = useRef(new Map<string, number>());
   // Detach before the mobile menu hides the pane. A hidden pane reads scrollTop as zero.
   const restore = useCallback((node: HTMLDivElement | null) => {
@@ -132,7 +142,7 @@ export function Shell(props: ShellProps) {
         </div>
       )}
       <div className="shell" data-desktop={desktop} ref={root}>
-        <Navigation connection={connection} current={view} hidden={!desktop && !menu} desktop={desktop}
+        <Navigation lastChat={lastChat} connection={connection} current={view} hidden={!desktop && !menu} desktop={desktop}
           collapsed={collapsed} toggle={() => setCollapsed(!collapsed)} close={close} />
         <main onClickCapture={remember} hidden={showMenu || (!desktop && !!ticket)}>
           <header className="bar">
@@ -141,12 +151,12 @@ export function Shell(props: ShellProps) {
                 <Menu aria-hidden size={21} />
               </Link>
             )}
-            <h1 tabIndex={-1}>{section.title}</h1>
+            <h1 tabIndex={-1}>{title}</h1>
             <Indicator connection={connection} />
           </header>
           <CommandProvider>
             <div className="scroll" key={view} ref={showMenu ? null : restore}>
-              <Content {...props} />
+              <Content {...props} memory={memory} />
             </div>
           </CommandProvider>
         </main>

@@ -2,6 +2,7 @@ package orchestrator
 
 import (
 	"context"
+	"errors"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/conversation"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
@@ -94,7 +95,10 @@ func (t *Turn) accept(c harness.Conversation, m *conversation.Send) error {
 		return ErrReplay
 	}
 	if m.Action == Steer {
-		return t.send(c, m.Body, true)
+		if err := t.send(c, m.Body, true); err != nil {
+			return errors.Join(err, t.history.RecordSteerFailure(context.Background(), t.id, m))
+		}
+		return nil
 	}
 	t.mu.Lock()
 	t.queue = append(t.queue, row)

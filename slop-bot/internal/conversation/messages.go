@@ -123,10 +123,31 @@ func lookup(ctx context.Context, q sqlitex.Q, id int64, m *Send, row *Message) (
 	return found, err
 }
 
+// The colon keeps failure notices outside the browser request ID namespace.
+// Keep the original steer immutable so a retry never resends it.
+func steerFailureKey(m *Send) string { return "steer-failed:" + m.RequestID }
+
+func (s *Service) RecordSteerFailure(ctx context.Context, id int64, m *Send) error {
+	_, _, err := s.Append(ctx, id, &Send{
+		RequestID: steerFailureKey(m), Role: "system", TurnID: m.TurnID,
+		Body: "Steer delivery failed. Check the current turn before sending a new request.",
+	})
+	return err
+}
+
 // Receipt also works while another turn is running or the driver is gone.
 func (s *Service) Receipt(ctx context.Context, id int64, m *Send) (int64, error) {
 	var row Message
-	_, err := lookup(ctx, s.db.Reader(), id, m, &row)
+	q := s.db.Reader()
+	found, err := lookup(ctx, q, id, m, &row)
+	if err != nil || !found || m.Action != "steer" {
+		return row.ID, err
+	}
+	var failed bool
+	err = q.NewRaw("SELECT EXISTS(SELECT 1 FROM messages WHERE conversation_id=? AND request_id=?)", id, steerFailureKey(m)).Scan(ctx, &failed)
+	if err == nil && failed {
+		return 0, ErrUnavailable
+	}
 	return row.ID, err
 }
 

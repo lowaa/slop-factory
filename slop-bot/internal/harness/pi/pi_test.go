@@ -54,6 +54,8 @@ func fakePi(args []string) int {
 		}
 		session := fakeSessionFile(flag("--session-id"))
 		switch cmd.Type {
+		case "abort":
+			_ = out.Encode(map[string]any{"type": "agent_settled", "aborted": true})
 		case "get_state":
 			_ = out.Encode(map[string]any{"id": cmd.ID, "type": "response", "command": "get_state", "success": true,
 				"data": map[string]any{"sessionId": flag("--session-id"), "messageCount": fakeMessageCount(session),
@@ -64,6 +66,20 @@ func fakePi(args []string) int {
 			}
 			_ = out.Encode(map[string]any{"id": cmd.ID, "type": "response", "command": "prompt", "success": true, "data": map[string]string{"disposition": "started"}})
 			_ = out.Encode(map[string]any{"type": "agent_start"})
+			switch flag("--model") {
+			case "fixture/hold":
+				continue
+			case "fixture/fail":
+				_ = out.Encode(map[string]any{"type": "message_end", "message": map[string]any{
+					"role": "assistant", "stopReason": "error", "errorMessage": "scripted failure",
+				}})
+				_ = out.Encode(map[string]any{"type": "agent_settled"})
+				continue
+			case "fixture/scroll":
+				for n := range 70 {
+					_ = out.Encode(map[string]any{"type": "tool_execution_start", "toolName": fmt.Sprintf("step-%02d", n)})
+				}
+			}
 			_ = out.Encode(map[string]any{"type": "message_end", "message": map[string]any{
 				"role": "assistant", "stopReason": "stop",
 				"content": []map[string]string{{"type": "text", "text": "echo:" + cmd.Message + ":" + os.Getenv("PI_CODING_AGENT_DIR")}},

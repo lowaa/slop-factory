@@ -107,6 +107,14 @@ func TestWebChatHistory(t *testing.T) {
 		require.NoError(t, err)
 		ids = append(ids, m.ID)
 	}
+	ticket := b.file(t, &api.NewTicket{Title: "help", Repos: []string{"demo"}})
+	other := b.createChat(t, "needle-elsewhere", "ticket", ticket)
+	all, err := b.ListChats(ctx, connect.NewRequest(&pb.ListChatsRequest{Search: "needle"}))
+	require.NoError(t, err)
+	require.Len(t, all.Msg.Chats, 3)
+	assert.Equal(t, other.Id, all.Msg.Chats[0].Id)
+	_, err = b.ListChats(ctx, connect.NewRequest(&pb.ListChatsRequest{Scope: &pb.ChatScope{}}))
+	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
 	q := &pb.ListChatsRequest{Scope: a.Scope, PageSize: 1, Search: "NEEDLE"}
 	page, err := b.ListChats(ctx, connect.NewRequest(q))
 	require.NoError(t, err)

@@ -92,6 +92,7 @@ message UpdateChatResponse {
 }
 
 message ListChatsRequest {
+  // Omit scope to search all conversations. A supplied scope must be exact.
   ChatScope scope = 1;
   bool archived = 2;
   bool pinned_only = 3;

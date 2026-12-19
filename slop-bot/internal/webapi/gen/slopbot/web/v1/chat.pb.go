@@ -785,13 +785,14 @@ func (x *UpdateChatResponse) GetChat() *Chat {
 }
 
 type ListChatsRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Scope         *ChatScope             `protobuf:"bytes,1,opt,name=scope,proto3" json:"scope,omitempty"`
-	Archived      bool                   `protobuf:"varint,2,opt,name=archived,proto3" json:"archived,omitempty"`
-	PinnedOnly    bool                   `protobuf:"varint,3,opt,name=pinned_only,json=pinnedOnly,proto3" json:"pinned_only,omitempty"`
-	Search        string                 `protobuf:"bytes,4,opt,name=search,proto3" json:"search,omitempty"`
-	PageToken     string                 `protobuf:"bytes,5,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
-	PageSize      uint32                 `protobuf:"varint,6,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Omit scope to search all conversations. A supplied scope must be exact.
+	Scope         *ChatScope `protobuf:"bytes,1,opt,name=scope,proto3" json:"scope,omitempty"`
+	Archived      bool       `protobuf:"varint,2,opt,name=archived,proto3" json:"archived,omitempty"`
+	PinnedOnly    bool       `protobuf:"varint,3,opt,name=pinned_only,json=pinnedOnly,proto3" json:"pinned_only,omitempty"`
+	Search        string     `protobuf:"bytes,4,opt,name=search,proto3" json:"search,omitempty"`
+	PageToken     string     `protobuf:"bytes,5,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
+	PageSize      uint32     `protobuf:"varint,6,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }

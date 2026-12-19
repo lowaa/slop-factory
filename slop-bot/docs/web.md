@@ -472,7 +472,7 @@ confining the model to a checkout.
   require an idle session. Switching directory or harness clears native
   resume. Unarchive to resume. History stays readable even if the
   workspace or harness disappears.
-- `ListChats` takes an exact scope, archive state, optional pinned filter
+- `ListChats` accepts an optional exact scope (omit for all scopes), archive state, optional pinned filter
   and literal title or message search (up to 1024 bytes). Pass the opaque
   next page token with the same filters. Results are newest creation first.
   `GetChat` returns the newest messages in reading order. Prepend older
@@ -498,7 +498,9 @@ confining the model to a checkout.
   have occurred.
 - Supply the observed `turnId` for `STEER`, `QUEUE` and `StopTurn`.
   A steer is best effort, available only during `canSteer`. It may expire
-  at the boundary. A queued prompt starts in FIFO order after success,
+  at the boundary. A failed driver handoff leaves the steer and a system
+  notice in history. Retrying the same key checks that receipt and cannot
+  redirect the text to a later turn. A queued prompt starts in FIFO order after success,
   with its own message ID as the new turn ID. Replies carry that ID.
   Stop, failure and daemon restart cancel remaining follow-ups and leave
   the accepted messages in history. Check for partial work before retrying.

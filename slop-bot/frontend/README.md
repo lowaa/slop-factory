@@ -183,3 +183,32 @@ This is browser emulation. It does not verify a real SSH server, VPN
 policy, public certificate chain, phone installation or a working terminal.
 Use the [device checklist](../docs/web.md#real-phone-verification) for
 hardware evidence.
+
+## Conversations
+
+Conversations opens the newest unarchived global chat or offers a global
+creation form. Opening the app never creates a session or sends a prompt.
+Use `/?view=chat&chat=7` to select a conversation. Add `panel=new` or
+`panel=history` for creation and search, or `ticket=7` for optional ticket
+details. The chat history searches all scopes, including unavailable
+workspaces. The sidebar History view still lists completed tickets.
+
+A shell owns one in-memory draft per conversation. Selection survives
+navigation through the rail. An unconfirmed prompt retains its action,
+target turn and request ID for explicit retry. Editing starts a new
+request. Leaving a session cancels its reader and keeps only paused
+pages and their scroll offset for backscroll. Reloading drops drafts and
+bookmarks. Only the selected ID and view appear in navigation.
+
+The [chat API](../docs/web.md#orchestrator-conversations) uses sparse
+message IDs. The transcript treats these as ordered positions, labels
+unseen chat activity without subtracting IDs for a count, and applies
+turn metadata even on empty checkpoints. The active tail owns the controls
+even while older pages are visible.
+
+Pass a `tools` component to `ChatWorkspace` for files or speech. Its
+`ComposerTools` props carry the chat, draft text and edit callback,
+pending state and latest assistant text in the live window. The component
+unmounts on session change. Keep file selection and microphone state
+scoped to that lifetime, respect disabled edits and cancel playback on
+unmount. This slot grants no permission to submit a prompt or upload.
