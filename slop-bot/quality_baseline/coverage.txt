@@ -14,6 +14,7 @@
 ./internal/cli 90.3
 ./internal/config 99.2
 ./internal/control 89.7
+./internal/conversation 96.1
 ./internal/daemon 91.8
 ./internal/debt 100.0
 ./internal/doctor 95.5
@@ -52,10 +53,10 @@
 ./internal/logx 93.3
 ./internal/mergeguard 90.8
 ./internal/msgfmt 100.0
-./internal/paths 94.0
+./internal/paths 94.1
 ./internal/paths/pathstest 100.0
 ./internal/platform 100.0
-./internal/retention 91.9
+./internal/retention 92.7
 ./internal/reviews 97.1
 ./internal/scriptedmodel 94.5
 ./internal/service 87.3
