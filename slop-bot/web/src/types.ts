@@ -44,6 +44,7 @@ export interface Principal {
   kind?: "user" | "agent" | (string & {});
   agent?: string;
   ticket?: string;
+  answerable?: boolean;
 }
 
 export interface TicketRef {
@@ -158,4 +159,5 @@ export interface InboxMessage {
   status: string;
   created_at: string;
   ticket?: string;
+  answerable?: boolean;
 }

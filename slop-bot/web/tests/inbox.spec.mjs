@@ -6,9 +6,9 @@ test.describe("inbox", () => {
     const stamp = "2026-01-01T00:00:00.000Z";
     const api = mockApi([], {
       inbox: [
-        { id: 1, from: "t11-ac25e425bc3dad4a", to: "user", kind: "tell", body: "first from lead", status: "unread", created_at: stamp },
-        { id: 2, from: "t12-97e1d7a06a136cd1", to: "user", kind: "tell", body: "Review done", status: "unread", created_at: stamp },
-        { id: 3, from: "t11-ac25e425bc3dad4a", to: "user", kind: "tell", body: "PR merged for **ticket 12**", status: "unread", created_at: stamp },
+        { id: 1, from: "t11-ac25e425bc3dad4a", to: "user", kind: "tell", body: "first from lead", status: "unread", answerable: true, created_at: stamp },
+        { id: 2, from: "t12-97e1d7a06a136cd1", to: "user", kind: "tell", body: "Review done", status: "unread", answerable: true, created_at: stamp },
+        { id: 3, from: "t11-ac25e425bc3dad4a", to: "user", kind: "tell", body: "PR merged for **ticket 12**", status: "unread", answerable: true, created_at: stamp },
       ],
     });
     await api.install(page);
@@ -63,7 +63,7 @@ test.describe("inbox", () => {
     const peer = "t14-91b20e4afa5dd91f";
     const api = mockApi([ticket({ id: "14", title: "Deployed" })], {
       inbox: [
-        { id: 1, from: peer, to: "user", kind: "tell", body: "Done", ticket: "14", status: "unread", created_at: "2026-01-01T00:00:00.000Z" },
+        { id: 1, from: peer, to: "user", kind: "tell", body: "Done", ticket: "14", status: "unread", answerable: true, created_at: "2026-01-01T00:00:00.000Z" },
       ],
       endedPeers: [peer],
     });
@@ -78,9 +78,40 @@ test.describe("inbox", () => {
     await expect(page.getByTestId("inbox-reply-note")).toContainText("posted your reply as a comment on ticket #14");
   });
 
+  test("hides ended sessions unless show ended is checked", async ({ page }) => {
+    const ended = "t14-91b20e4afa5dd91f";
+    const live = "t11-ac25e425bc3dad4a";
+    const api = mockApi([ticket({ id: "14", title: "Deployed" })], {
+      inbox: [
+        { id: 1, from: live, to: "user", kind: "tell", body: "live message", status: "unread", answerable: true, created_at: "2026-01-01T00:00:00.000Z" },
+        { id: 2, from: ended, to: "user", kind: "tell", body: "old message", ticket: "14", status: "unread", answerable: false, created_at: "2026-01-01T00:00:00.000Z" },
+      ],
+    });
+    await api.install(page);
+    await page.goto("/");
+    await expect(page.getByTestId("inbox-count")).toHaveText("1");
+    await page.getByTestId("inbox-button").click();
+    const inbox = page.getByTestId("inbox");
+    await expect(inbox.getByTestId("inbox-conversation")).toHaveCount(1);
+    await expect(inbox.getByTestId("inbox-conversation")).toHaveAttribute("data-peer", live);
+    const toggle = inbox.getByTestId("inbox-show-ended");
+    await expect(toggle).not.toBeChecked();
+    await toggle.check();
+    await expect(inbox.getByTestId("inbox-conversation")).toHaveCount(2);
+    const row = inbox.locator(`[data-testid="inbox-conversation"][data-peer="${ended}"]`);
+    await expect(row.getByTestId("inbox-ended")).toHaveText("ended");
+    await row.click();
+    await expect(inbox.getByTestId("inbox-reply-input")).toHaveCount(0);
+    await expect(inbox.getByTestId("inbox-ended-note")).toContainText("This session has ended");
+    await inbox.getByTestId("inbox-open-ticket").click();
+    await expect(page.getByTestId("ticket-drawer")).toBeVisible();
+    await expect(page.getByTestId("ticket-drawer")).toContainText("#14");
+    await expect(inbox).toBeHidden();
+  });
+
   test("closes on an outside click", async ({ page }) => {
     const api = mockApi([], {
-      inbox: [{ id: 1, from: "t11", to: "user", kind: "tell", body: "hi", status: "unread", created_at: "2026-01-01T00:00:00.000Z" }],
+      inbox: [{ id: 1, from: "t11", to: "user", kind: "tell", body: "hi", status: "unread", answerable: true, created_at: "2026-01-01T00:00:00.000Z" }],
     });
     await api.install(page);
     await page.goto("/");

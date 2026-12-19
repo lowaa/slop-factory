@@ -14,6 +14,7 @@ export function inboxPeer(message: InboxMessage): string {
 interface Conversation {
   peer: string;
   ticket: string;
+  answerable: boolean;
   messages: InboxMessage[];
   latest: InboxMessage;
 }
@@ -30,7 +31,8 @@ function conversationsOf(messages: InboxMessage[]): Conversation[] {
   for (const [peer, list] of byPeer) {
     const sorted = [...list].sort((a, b) => a.id - b.id);
     const ticket = list.find((m) => m.ticket)?.ticket ?? "";
-    out.push({ peer, ticket, messages: sorted, latest: sorted[sorted.length - 1] });
+    const answerable = list.some((m) => m.answerable !== false);
+    out.push({ peer, ticket, answerable, messages: sorted, latest: sorted[sorted.length - 1] });
   }
   return out.sort((a, b) => b.latest.id - a.latest.id);
 }
@@ -63,6 +65,8 @@ export class InboxPopover {
   private readonly onClose: () => void;
   private readonly onReply: (peer: string, text: string, ticket: string) => Promise<string | void>;
   private readonly onConversationOpened: (peer: string) => void;
+  private readonly onOpenTicket: (ticket: string) => void;
+  private showEnded = false;
   private messages: InboxMessage[] = [];
   private unreadIds = new Set<number>();
   private active: string | null = null;
@@ -77,20 +81,38 @@ export class InboxPopover {
     onClose: () => void;
     onReply: (peer: string, text: string, ticket: string) => Promise<string | void>;
     onConversationOpened: (peer: string) => void;
+    onOpenTicket: (ticket: string) => void;
   }) {
     this.onClose = options.onClose;
     this.onReply = options.onReply;
     this.onConversationOpened = options.onConversationOpened;
+    this.onOpenTicket = options.onOpenTicket;
     this.closeBtn = h(
       "button",
       { type: "button", class: "inbox__close", "data-testid": "inbox-close", "aria-label": "Close inbox", onclick: () => this.close() },
       "×",
     );
     this.listEl = h("div", { class: "inbox__list", "data-testid": "inbox-list" });
+    const filter = h("label", { class: "inbox__filter" },
+      h("input", {
+        type: "checkbox",
+        "data-testid": "inbox-show-ended",
+        onchange: (event: Event) => {
+          this.showEnded = (event.target as HTMLInputElement).checked;
+          if (!this.showEnded && this.active) {
+            const active = conversationsOf(this.messages).find((c) => c.peer === this.active);
+            if (active && !active.answerable) this.active = null;
+          }
+          this.render();
+        },
+      }),
+      "Show ended sessions",
+    );
     this.el = h(
       "aside",
       { class: "inbox", "data-testid": "inbox", hidden: true, "aria-label": "Inbox" },
       h("header", { class: "inbox__head" }, h("strong", { text: "Inbox" }), this.closeBtn),
+      filter,
       this.listEl,
     );
   }
@@ -168,9 +190,10 @@ export class InboxPopover {
       return;
     }
     const conversations = conversationsOf(this.messages);
+    const visible = this.showEnded ? conversations : conversations.filter((c) => c.answerable);
     if (this.active) {
       const conversation = conversations.find((c) => c.peer === this.active);
-      if (!conversation) {
+      if (!conversation || !visible.includes(conversation)) {
         this.active = null;
         this.render();
         return;
@@ -178,13 +201,13 @@ export class InboxPopover {
       this.renderConversation(conversation);
       return;
     }
-    if (conversations.length === 0) {
-      this.listEl.replaceChildren(h("p", { class: "inbox__empty", "data-testid": "inbox-empty", text: "No messages yet." }));
+    if (visible.length === 0) {
+      this.listEl.replaceChildren(
+        h("p", { class: "inbox__empty", "data-testid": "inbox-empty", text: this.messages.length ? "No open sessions." : "No messages yet." }),
+      );
       return;
     }
-    this.listEl.replaceChildren(
-      ...conversations.map((conversation) => this.renderConversationRow(conversation)),
-    );
+    this.listEl.replaceChildren(...visible.map((conversation) => this.renderConversationRow(conversation)));
   }
 
   private renderConversationRow(conversation: Conversation): HTMLElement {
@@ -202,6 +225,7 @@ export class InboxPopover {
         "header",
         { class: "inbox__meta" },
         h("span", { class: "inbox__from", text: conversation.peer }),
+        !conversation.answerable ? h("span", { class: "inbox__ended", "data-testid": "inbox-ended", text: "ended" }) : null,
         unread > 0 ? h("span", { class: "inbox__unread", "data-testid": "inbox-unread", text: String(unread) }) : null,
         h("time", { class: "inbox__time", text: when(conversation.latest.created_at) }),
       ),
@@ -241,7 +265,30 @@ export class InboxPopover {
       ),
     );
     const children: HTMLElement[] = [head, messages];
-    if (conversation.peer !== "slop-bot") children.push(this.composer(conversation));
+    if (!conversation.answerable) {
+      const ended = h(
+        "div",
+        { class: "inbox__ended-note", "data-testid": "inbox-ended-note" },
+        h("span", { text: "This session has ended." }),
+      );
+      if (conversation.ticket) {
+        ended.append(
+          h(
+            "button",
+            {
+              type: "button",
+              class: "btn btn--small",
+              "data-testid": "inbox-open-ticket",
+              onclick: () => this.onOpenTicket(conversation.ticket),
+            },
+            `Open ticket #${conversation.ticket}`,
+          ),
+        );
+      }
+      children.push(ended);
+    } else if (conversation.peer !== "slop-bot") {
+      children.push(this.composer(conversation));
+    }
     this.listEl.replaceChildren(...children);
   }
 

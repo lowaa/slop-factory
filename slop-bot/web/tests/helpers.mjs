@@ -197,6 +197,7 @@ export function mockApi(initialTickets, options = {}) {
           body: String(body?.text || ""),
           status: "read",
           created_at: new Date().toISOString(),
+          answerable: true,
         });
         return respond(200, { recipients: 1 });
       }

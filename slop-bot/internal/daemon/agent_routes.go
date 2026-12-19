@@ -194,32 +194,41 @@ func (ar *agentRoutes) addMessageTickets(ctx context.Context, msgs []state.Messa
 	if ar.history == nil {
 		return
 	}
-	byAgent := map[ident.AgentID]string{}
-	lookup := func(id ident.AgentID) string {
+	type link struct {
+		ticket     string
+		answerable bool
+	}
+	byAgent := map[ident.AgentID]link{}
+	lookup := func(id ident.AgentID) link {
 		if id == "" {
-			return ""
+			return link{}
 		}
-		if ticket, ok := byAgent[id]; ok {
-			return ticket
+		if cached, ok := byAgent[id]; ok {
+			return cached
 		}
-		ticket := ""
+		found := link{}
 		if a, err := ar.history.Get(ctx, id); err == nil && a != nil {
-			ticket = string(a.Ticket)
+			found = link{ticket: string(a.Ticket), answerable: a.EndedAt == nil}
 		}
-		byAgent[id] = ticket
-		return ticket
+		byAgent[id] = found
+		return found
 	}
 	for i, m := range msgs {
 		if i >= len(out) {
 			break
 		}
+		peer := ""
 		if m.From != state.UserParty {
-			out[i].Ticket = lookup(ident.AgentID(m.From))
+			peer = string(m.From)
+		} else if m.To != state.UserParty {
+			peer = string(m.To)
+		}
+		if peer == "" {
 			continue
 		}
-		if m.To != state.UserParty {
-			out[i].Ticket = lookup(ident.AgentID(m.To))
-		}
+		found := lookup(ident.AgentID(peer))
+		out[i].Ticket = found.ticket
+		out[i].Answerable = found.answerable
 	}
 }
 

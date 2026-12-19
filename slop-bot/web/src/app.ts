@@ -127,6 +127,10 @@ export class App {
     this.inboxPopover = new InboxPopover({
       onClose: () => {},
       onConversationOpened: (peer) => void this.markPeerRead(peer),
+      onOpenTicket: (ticket) => {
+        this.inboxPopover.close();
+        this.openTicket(ticket);
+      },
       onReply: async (peer, text, ticket) => {
         try {
           await api.tell(peer, text);
@@ -282,7 +286,7 @@ export class App {
     if (ids.length === 0) return;
     const acked = new Set(ids);
     this.inboxUnread = this.inboxUnread.filter((m) => !acked.has(m.id));
-    this.headerView.setUnread(this.inboxUnread.length);
+    this.headerView.setUnread(this.inboxUnread.filter((m) => m.answerable !== false).length);
     this.inboxPopover.show(this.inboxMessages, this.inboxUnread);
     try {
       await api.ackInbox(ids);
@@ -299,14 +303,14 @@ export class App {
         this.inboxMessages = history;
         this.inboxUnread = unread;
         this.inboxPopover.show(history, unread);
-        this.headerView.setUnread(unread.length);
+        this.headerView.setUnread(unread.filter((m) => m.answerable !== false).length);
         const active = this.inboxPopover.activePeer();
         if (active) await this.markPeerRead(active);
         return;
       }
       const messages = await api.inbox();
       this.inboxUnread = messages;
-      this.headerView.setUnread(messages.length);
+      this.headerView.setUnread(messages.filter((m) => m.answerable !== false).length);
     } catch (error) {
       if (this.inboxPopover.isOpen()) this.inboxPopover.setError(errorText(error));
     }
