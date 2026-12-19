@@ -1,6 +1,6 @@
 import { optionalOneOf, optionalString, useSearch } from "@slop-factory/router";
 import { createBreakpoints } from "@slop-factory/ui/styles";
-import { Bell, Bot, History, Layers, LayoutDashboard, MessagesSquare, Settings, Wrench } from "lucide-react";
+import { Bell, Bot, Eye, History, Layers, LayoutDashboard, MessagesSquare, Settings, Wrench } from "lucide-react";
 
 export const screens = createBreakpoints({ mobile: 959 });
 
@@ -9,6 +9,7 @@ export const sections = [
   { id: "dashboard", label: "Dashboard", title: "Dashboard", icon: LayoutDashboard },
   { id: "attention", label: "Attention", title: "Attention", icon: Bell },
   { id: "work", label: "Work", title: "Work", icon: Layers },
+  { id: "watch", label: "Watch", title: "Watch", icon: Eye },
   { id: "agents", label: "Agents", title: "Agents", icon: Bot },
   { id: "debt", label: "Debt", title: "Technical debt", icon: Wrench },
   { id: "history", label: "History", title: "History", icon: History },
@@ -21,9 +22,10 @@ export function useRoute() {
   const search = useSearch({ strict: false });
   const section = sections.find(item => item.id === optionalString(search, "view")) ?? sections[0];
   const view = section.id;
-  const ticket = view === "chat" || view === "settings" ? undefined : optionalString(search, "ticket");
+  const ticket = view === "chat" || view === "settings" || view === "watch" ? undefined : optionalString(search, "ticket");
   const menu = optionalOneOf(search, "menu", ["open"]) === "open";
   const repo = optionalString(search, "repo");
   const status = optionalString(search, "status");
-  return { section, ticket, menu, scope: { view, repo, status } };
+  const agent = view === "watch" ? optionalString(search, "agent") : undefined;
+  return { section, ticket, menu, scope: { view, repo, status, agent } };
 }

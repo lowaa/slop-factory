@@ -1,3 +1,4 @@
+import { WatchLink } from "./watch_link";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "@slop-factory/router";
 import { ChevronRight } from "lucide-react";
@@ -60,7 +61,7 @@ export function Agents({ items, tickets }: { items: Agent[]; tickets: Ticket[] }
       {items.map(agent => (
         <li key={agent.id}>
           <TicketLink id={agent.ticket}> {names.get(agent.ticket)}</TicketLink>
-          <small>{agent.id} · {agent.spec?.harness} {agent.spec?.model} · {agent.pool}</small>
+          <small><WatchLink agent={agent.id} /> · {agent.spec?.harness} {agent.spec?.model} · {agent.pool}</small>
           <strong>{agent.state.replaceAll("_", " ")}</strong> · <Elapsed key={agent.since + "/" + agent.elapsedSeconds} agent={agent} />
           {agent.parkedAt && " · parked"}
           {agent.note && <p>{agent.note}</p>}

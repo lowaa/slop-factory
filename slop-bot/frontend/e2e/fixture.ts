@@ -39,7 +39,7 @@ export function fixture() {
     run("git", "clone", "-q", "seed", repo);
   }
 
-  async function start(external = false) {
+  async function start(external = false, port = "0") {
     const address = external ? "192.0.2.1" : "127.0.0.1";
     if (external && !networkInterfaces().lo?.some(entry => entry.address === address)) {
       throw new Error("External HTTP test requires the private namespace");
@@ -49,7 +49,7 @@ export function fixture() {
     writeFileSync(join(config, "slop-bot-config.yaml"), [
       "user: fixture", "default_harness: pi", "harnesses: {pi: {}}",
       "workspace_dir: ~/workspace", "repos: [{name: sample, path: ~/sample, forge: none}]",
-      `web: {enabled: true, listen: "${address}:0"}`,
+      `web: {enabled: true, listen: "${address}:${port}"}`,
     ].join("\n"));
     const child = spawn(binary, ["daemon"], { env, cwd: home, stdio: ["ignore", "ignore", "pipe"] });
     const closed = once(child, "close");

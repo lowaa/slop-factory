@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect } from "storybook/test";
+import { expect, within } from "storybook/test";
 import { Example } from "./test/example";
 import { busy } from "./test/fixtures";
 
@@ -40,5 +40,10 @@ export const Queue: StoryObj = {
 };
 export const Detail: StoryObj = {
   render: () => <Example dark path="/?view=dashboard&ticket=7" initial={connected} />,
+  play: async ({ canvas }) => {
+    const detail = within(await canvas.findByRole("complementary"));
+    const link = await detail.findByRole("link", { name: "Watch worker-7" });
+    await expect(link).toHaveAttribute("href", "/?view=watch&agent=worker-7");
+  },
 };
 export const MobileDetail: StoryObj = { ...Detail, globals: phone };
