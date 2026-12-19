@@ -193,8 +193,8 @@ func bodySuffix(body string) string {
 	return ":\n\n" + body
 }
 
-// markMerged moves a workflow ticket to done when its pull request is merged
-// on GitHub: the lead may merge outside the daemon's view (on github.com).
+// markMerged escalates a merged pull request to the ticket's lead: merging is
+// a fact, finishing the ticket is the lead's decision.
 func (d *Daemon) markMerged(ctx context.Context, ev githubhook.Event) {
 	rows, err := d.state.Workflow.List(ctx)
 	if err != nil {
@@ -202,11 +202,11 @@ func (d *Daemon) markMerged(ctx context.Context, ev githubhook.Event) {
 	}
 	for _, wf := range rows {
 		if wf.PR != "" && prMatches(wf.PR, ev) {
-			d.completeMergedTicket(ctx, wf.TicketID, ev.HTMLURL)
+			d.escalateMergedTicket(ctx, wf.TicketID, ev.HTMLURL)
 			continue
 		}
 		if mergedBranchReview(ctx, d, wf.TicketID, ev) {
-			d.completeMergedTicket(ctx, wf.TicketID, ev.HTMLURL)
+			d.escalateMergedTicket(ctx, wf.TicketID, ev.HTMLURL)
 		}
 	}
 }

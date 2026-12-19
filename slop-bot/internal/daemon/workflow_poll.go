@@ -52,10 +52,10 @@ func (d *Daemon) sweepWorkflow(ctx context.Context) error {
 	}
 	for _, wf := range rows {
 		switch wf.Stage {
-		case "in_review", "reviewing", "changes_requested", "approved", "merging":
+		case "in_review", "reviewing", "changes_requested", "approved":
 			reviews := d.reviews.Refresh(ctx, wf.TicketID)
 			if url, merged := mergedReview(reviews); merged {
-				d.completeMergedTicket(ctx, wf.TicketID, url)
+				d.escalateMergedTicket(ctx, wf.TicketID, url)
 			}
 		}
 	}

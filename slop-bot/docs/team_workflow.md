@@ -88,8 +88,11 @@ it stays in the ticket for the next agent.
   The lead agent on the ticket's parent epic is woken with the PR URL.
 - `ticket set --status done|cancelled` moves the workflow row to `done`.
 - When a PR merges, the webhook's `pull_request closed/merged` event or the
-  poll backstop's review refresh also marks the ticket `done` itself
-  (commenting the merge URL and clearing the workflow row), so a lead that
-  merged by hand doesn't have to work around the agent status rules. With no
-  forge, a person marks it done with `ticket set <id> --status done`, the UI
-  edit dialog, or MCP `ticket_update`.
+  poll backstop's review refresh does **not** close the ticket itself. It
+  records stage `merging` and escalates to the epic's lead
+  (`slop-bot ticket set <id> --status done --comment ...`); the lead assesses
+  the merge and either marks the ticket done or files any follow-up/deploy
+  ticket. A parent (lead) agent is allowed to move a child ticket to `done`;
+  if no lead is live the escalation leaves a ticket comment for the person.
+  With no forge, a person marks it done with the UI edit dialog, CLI, or MCP
+  `ticket_update`.

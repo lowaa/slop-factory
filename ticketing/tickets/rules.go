@@ -224,6 +224,9 @@ func checkAgentChange(by ident.Principal, cur *Ticket, change *TicketChange) err
 		if err := checkStatusAuthority(by, cur, *change.Status); err != nil {
 			return err
 		}
+		if *change.Status == StatusDone && cur.Parent == by.Ticket && onlyStatusComment(change) {
+			return nil
+		}
 	}
 	if !AgentMayEdit(by, cur) {
 		return fmt.Errorf("%w (%s is %s)", ErrNotEditable, cur.ID, cur.Status)
@@ -280,10 +283,20 @@ func checkStatusAuthority(by ident.Principal, cur *Ticket, to Status) error {
 	if cur.Status == StatusDiscussion {
 		return fmt.Errorf("%w: taking %s out of discussion", ErrUserOnly, cur.ID)
 	}
-	if by.Ticket != cur.ID && to != StatusCancelled {
-		return fmt.Errorf("%w (%s to %s)", ErrStatusNotPermitted, cur.ID, to)
+	if by.Ticket != cur.ID {
+		if cur.Parent == by.Ticket && to == StatusDone {
+			return nil
+		}
+		if to != StatusCancelled {
+			return fmt.Errorf("%w (%s to %s)", ErrStatusNotPermitted, cur.ID, to)
+		}
 	}
 	return nil
+}
+
+func onlyStatusComment(c *TicketChange) bool {
+	return c.Title == nil && c.Body == nil && c.Agent == nil && c.AutoMerge == nil &&
+		c.Urgent == nil && c.Background == nil && c.Repos == nil
 }
 
 func checkTransition(cur *Ticket, to Status) error {
