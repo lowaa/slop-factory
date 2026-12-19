@@ -14,7 +14,7 @@
 ./internal/cli 90.3
 ./internal/config 99.2
 ./internal/control 89.7
-./internal/daemon 91.5
+./internal/daemon 91.8
 ./internal/debt 100.0
 ./internal/doctor 95.5
 ./internal/doctor/doctortest 100.0
@@ -79,6 +79,7 @@
 ./internal/upgrade 88.6
 ./internal/upgrade/upgradetest 100.0
 ./internal/version 100.0
-./internal/webapi 97.1
+./internal/webapi 97.4
+./internal/webapi/reads 90.8
 ./internal/worktree 87.6
 total 92.9
