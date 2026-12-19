@@ -78,7 +78,7 @@ test.describe("inbox", () => {
     await expect(page.getByTestId("inbox-reply-note")).toContainText("posted your reply as a comment on ticket #14");
   });
 
-  test("hides ended sessions unless show ended is checked", async ({ page }) => {
+  test("hides unanswerable sessions unless show unanswerable is checked", async ({ page }) => {
     const ended = "t14-91b20e4afa5dd91f";
     const live = "t11-ac25e425bc3dad4a";
     const api = mockApi([ticket({ id: "14", title: "Deployed" })], {

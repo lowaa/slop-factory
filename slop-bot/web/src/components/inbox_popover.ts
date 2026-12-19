@@ -106,7 +106,7 @@ export class InboxPopover {
           this.render();
         },
       }),
-      "Show ended sessions",
+      "Show unanswerable",
     );
     this.el = h(
       "aside",
@@ -269,7 +269,7 @@ export class InboxPopover {
       const ended = h(
         "div",
         { class: "inbox__ended-note", "data-testid": "inbox-ended-note" },
-        h("span", { text: "This session has ended." }),
+        h("span", { text: conversation.peer === "slop-bot" ? "This is a notice — no reply." : "This session has ended." }),
       );
       if (conversation.ticket) {
         ended.append(
