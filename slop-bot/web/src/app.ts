@@ -72,7 +72,6 @@ export class App {
   private tokenPrompt: Promise<boolean> | null = null;
   private authDismissed = false;
   private pollTimer: number | null = null;
-  private inboxUnread: InboxMessage[] = [];
   private inboxMessages: InboxMessage[] = [];
 
   constructor(root: HTMLElement) {
@@ -124,7 +123,12 @@ export class App {
     });
 
     this.overlayEl = h("div", { id: "overlay-root" });
-    this.inboxPopover = new InboxPopover({ onClose: () => { this.inboxMessages = []; } });
+    this.inboxPopover = new InboxPopover({
+      onClose: () => {},
+      onReply: async (message, text) => {
+        await api.tell(message.from, text);
+      },
+    });
 
     const main = h("main", { class: "app-main" }, this.stateEl, this.boardEl);
     const shell = h("div", { class: "app-shell" }, header.el, this.bannerEl, main);
@@ -256,16 +260,14 @@ export class App {
       this.inboxPopover.close();
       return;
     }
-    this.inboxMessages = [...this.inboxUnread];
     this.inboxPopover.open();
-    this.inboxPopover.show(this.inboxMessages);
-    void this.ackInbox(this.inboxUnread);
+    if (this.inboxMessages.length === 0) this.inboxPopover.setLoading(true);
+    else this.inboxPopover.show(this.inboxMessages);
     void this.refreshInbox();
   }
 
   private async ackInbox(messages: InboxMessage[]): Promise<void> {
     if (messages.length === 0) return;
-    this.inboxUnread = [];
     this.headerView.setUnread(0);
     try {
       await api.ackInbox(messages.map((m) => m.id));
@@ -276,20 +278,19 @@ export class App {
 
   private async refreshInbox(): Promise<void> {
     try {
-      const messages = await api.inbox();
       if (this.inboxPopover.isOpen()) {
-        const seen = new Set(this.inboxMessages.map((m) => m.id));
-        const fresh = messages.filter((m) => !seen.has(m.id));
-        if (fresh.length > 0) {
-          this.inboxMessages = [...this.inboxMessages, ...fresh].sort((a, b) => a.id - b.id);
-          this.inboxPopover.show(this.inboxMessages);
-        } else if (this.inboxMessages.length === 0) {
-          this.inboxPopover.show([]);
-        }
-        await this.ackInbox(messages);
+        const [unread, log] = await Promise.all([api.inbox(), api.inboxLog()]);
+        const history = log
+          .filter((m) => m.to === "user")
+          .slice(-100)
+          .sort((a, b) => a.id - b.id);
+        this.inboxMessages = history;
+        this.inboxPopover.show(history);
+        this.headerView.setUnread(unread.length);
+        await this.ackInbox(unread);
         return;
       }
-      this.inboxUnread = messages;
+      const messages = await api.inbox();
       this.headerView.setUnread(messages.length);
     } catch (error) {
       if (this.inboxPopover.isOpen()) this.inboxPopover.setError(errorText(error));

@@ -80,6 +80,32 @@
     font-size: 0.85rem;
   }
 
+  &__reply {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem;
+    margin-top: 0.45rem;
+  }
+
+  &__reply-input {
+    flex: 1 1 10rem;
+    min-width: 0;
+    padding: 0.3rem 0.45rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface);
+    color: var(--ink);
+    font: inherit;
+    font-size: 0.8rem;
+  }
+
+  &__reply-error {
+    flex-basis: 100%;
+    color: var(--danger);
+    font-size: 0.72rem;
+  }
+
   &__empty,
   &__error {
     margin: 0.6rem 0.4rem;

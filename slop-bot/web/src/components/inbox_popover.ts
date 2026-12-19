@@ -27,9 +27,16 @@ export class InboxPopover {
   private loading = false;
   private error: string | null = null;
   private readonly onClose: () => void;
+  private readonly onReply: (message: InboxMessage, text: string) => Promise<void>;
+  private readonly drafts = new Map<number, string>();
+  private signature = "";
 
-  constructor(options: { onClose: () => void }) {
+  constructor(options: {
+    onClose: () => void;
+    onReply: (message: InboxMessage, text: string) => Promise<void>;
+  }) {
     this.onClose = options.onClose;
+    this.onReply = options.onReply;
     this.closeBtn = h(
       "button",
       { type: "button", class: "inbox__close", "data-testid": "inbox-close", "aria-label": "Close inbox", onclick: () => this.close() },
@@ -58,13 +65,15 @@ export class InboxPopover {
     if (!this.openFlag) return;
     this.openFlag = false;
     this.el.hidden = true;
-    this.messages = [];
     this.loading = false;
     this.error = null;
     this.onClose();
   }
 
   show(messages: InboxMessage[]): void {
+    const signature = messages.map((m) => `${m.id}:${m.status}`).join("|");
+    if (signature === this.signature && !this.loading && !this.error) return;
+    this.signature = signature;
     this.messages = messages;
     this.loading = false;
     this.error = null;
@@ -80,6 +89,43 @@ export class InboxPopover {
     this.error = error;
     this.loading = false;
     this.render();
+  }
+
+  private replyForm(message: InboxMessage): HTMLElement {
+    const input = h("input", {
+      type: "text",
+      class: "inbox__reply-input",
+      "data-testid": "inbox-reply-input",
+      placeholder: `Reply to ${sender(message)}…`,
+      value: this.drafts.get(message.id) ?? "",
+    });
+    const error = h("span", { class: "inbox__reply-error" });
+    const button = h(
+      "button",
+      { type: "submit", class: "btn btn--small", "data-testid": "inbox-reply-send" },
+      "Send",
+    );
+    const form = h("form", { class: "inbox__reply", "data-testid": "inbox-reply" }, input, button, error);
+    input.addEventListener("input", () => this.drafts.set(message.id, input.value));
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const text = input.value.trim();
+      if (!text) return;
+      button.disabled = true;
+      error.textContent = "";
+      void this.onReply(message, text)
+        .then(() => {
+          this.drafts.delete(message.id);
+          input.value = "";
+          input.placeholder = "Sent";
+          button.textContent = "Sent";
+        })
+        .catch((err: unknown) => {
+          error.textContent = err instanceof Error ? err.message : "Couldn't send";
+          button.disabled = false;
+        });
+    });
+    return form;
   }
 
   private render(): void {
@@ -102,6 +148,7 @@ export class InboxPopover {
               h("time", { class: "inbox__time", text: when(message.created_at) }),
             ),
             markdownElement({ class: "inbox__body markdown" }, message.body),
+            ...(message.kind === "tell" && message.from && message.from !== "user" ? [this.replyForm(message)] : []),
           ),
         );
       }

@@ -127,6 +127,10 @@ export const api = {
   addComment: (id: string, body: string): Promise<Comment> =>
     request<Comment>("POST", `${ticketPath(id)}/comments`, { body }),
   inbox: (): Promise<InboxMessage[]> => request<InboxMessage[]>("GET", "/inbox"),
+  inboxLog: (): Promise<InboxMessage[]> =>
+    request<InboxMessage[]>("GET", "/inbox/log?target=user"),
+  tell: (to: string, text: string): Promise<{ recipients: number }> =>
+    request<{ recipients: number }>("POST", "/tell", { to, text }),
   ackInbox: (ids: number[]): Promise<{ read: number }> =>
     request<{ read: number }>("POST", "/inbox/ack", { ids }),
   transcript: (

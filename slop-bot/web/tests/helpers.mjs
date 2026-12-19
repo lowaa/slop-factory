@@ -183,8 +183,14 @@ export function mockApi(initialTickets, options = {}) {
         target.updated_at = new Date().toISOString();
         return respond(200, publicTicket(target));
       }
+      if (path === "/v1/tell" && method === "POST") {
+        return respond(200, { recipients: 1 });
+      }
       if (path === "/v1/inbox" && method === "GET") {
         return respond(200, clone(state.inbox.filter((m) => m.status !== "read")));
+      }
+      if (path === "/v1/inbox/log" && method === "GET") {
+        return respond(200, clone(state.inbox));
       }
       if (path === "/v1/inbox/ack" && method === "POST") {
         const ids = new Set(Array.isArray(body?.ids) ? body.ids : []);
