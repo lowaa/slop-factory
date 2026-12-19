@@ -107,7 +107,6 @@ describe("OtelLogger on the wire", () => {
         {
           resource: {
             attributes: [{ key: "service.name", value: { stringValue: "wire-frontend" } }],
-            droppedAttributesCount: 0,
           },
           scopeLogs: [
             {
@@ -128,7 +127,6 @@ describe("OtelLogger on the wire", () => {
                     { key: "session.id", value: { stringValue: sessionId } },
                     { key: "privacy.tier", value: { stringValue: "operational" } },
                   ],
-                  droppedAttributesCount: 0,
                 },
               ],
             },

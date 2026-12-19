@@ -15,6 +15,9 @@
       // postcss-scss as stylelint's customSyntax, and jsdom as the vitest
       // environment the js-components packages name.
       "ignoreDependencies": [
+        // Hoisted Storybook and jest-dom resolve their Vitest peers here.
+        "@vitest/browser-playwright",
+        "vitest",
         "bats",
         "bats-assert",
         "bats-support",

@@ -132,7 +132,9 @@ describe("ErrorReportingProvider", () => {
       subscribers++;
       subscribed++;
       announce = listener;
-      return () => void subscribers--;
+      return () => {
+        subscribers--;
+      };
     };
     let seen: ReturnType<typeof useErrorReporter> | undefined;
     function Probe() {

@@ -45,7 +45,7 @@ CMD ["js-components/native_test.sh", "unit"]
 # ships for the locked Playwright version. The tag must equal the npm
 # `playwright` version in package-lock.json: Dependabot does not bump this
 # image, so bump it with the package.
-FROM mcr.microsoft.com/playwright:v1.65.1-noble AS storybook
+FROM mcr.microsoft.com/playwright:v1.65.2-noble AS storybook
 
 ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
 
