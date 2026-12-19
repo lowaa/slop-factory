@@ -371,7 +371,14 @@ func (a *agent) stopConv(w *agentWork, e agentfsm.StopConv) {
 	w.Go(func(ctx context.Context) (agentfsm.Event, bool) {
 		switch {
 		case e.Grace <= 0 || e.Force:
-			untracked(ctx, func() { a.stopSession(ctx, s, e.Force) })
+			untracked(ctx, func() {
+				if e.WaitForTurn {
+					if !s.conv.(turnWaiter).WaitForTurn(ctx) {
+						return
+					}
+				}
+				a.stopSession(ctx, s, e.Force)
+			})
 			return nil, false
 		case e.Ending:
 			untracked(ctx, func() { a.endStop(ctx, s, e.Grace) })

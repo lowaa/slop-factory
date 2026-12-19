@@ -221,8 +221,7 @@ curl --fail-with-body -H "Origin: $base" -H 'Connect-Protocol-Version: 1' \
   returns `healthy` (the CLI's ticket feed health) and `exposed` (the bind
   warning). Protobuf JSON omits false values. Feed errors, process details,
   paths and credentials stay private. No CLI routes are mounted here.
-- `/media/` serves binary HTTP. `/terminal/` is reserved for terminal
-  WebSocket traffic.
+- `/media/` serves binary HTTP and `/terminal/` serves worker terminal WebSockets.
 - Use same-origin POST with `Connect-Protocol-Version: 1`. Host must be the
   destination IP and port, or `localhost` with the same port on loopback.
   Omit the default HTTP port. On loopback, optional `web.external_origin`
@@ -239,6 +238,43 @@ curl --fail-with-body -H "Origin: $base" -H 'Connect-Protocol-Version: 1' \
   deadline and send at most 32 items per batch. Each follower waits for
   the write before reading more events. Disconnects cancel only that read.
   All RPC responses use `Cache-Control: no-store`.
+
+## Worker terminals
+
+Call `GetTerminal({agent})` with a worker ID. A ticket number cannot select a
+worker. The response gives the agent's `state`, a `holder` of `cli`, `web`
+or empty, and the available `mode`. An empty mode means attachment is
+unavailable. A pending handover also excludes other attaches.
+
+1. After the user chooses to attach, repeat the call with `prepare: true`.
+   When available, `protocol` authorises one WebSocket upgrade for that
+   origin, worker and conversation within 30 seconds. Preparation takes
+   no lease. Keep the protocol in memory and out of URLs and logs.
+2. Open `new WebSocket("/terminal/" + encodeURIComponent(agent), protocol)`
+   and set `binaryType = "arraybuffer"`. The same Host, Origin and fetch
+   metadata checks apply. Only this socket controls the resulting lease.
+3. Read text messages as JSON. After `{"state":"attaching"}`, wait for
+   `attached` before sending input. A `join` connects to the running TUI.
+   A `handover` waits for the turn to finish, including any permission
+   decisions, then resumes that conversation in its harness TUI. A stale
+   selection or competing attach can yield `refused`.
+4. Binary frames carry terminal bytes in either direction, up to 16 KiB
+   per message. Send text `{"cols":100,"rows":30}` to resize. Each value
+   must be 1 through 500. The initial size is 80 by 24. Invalid input,
+   more than eight queued input frames, a blocked write (five seconds)
+   or an unanswered WebSocket ping ends the attachment.
+5. Send the literal text `detach`, quit the TUI or use CLI `slop-bot detach`.
+   The final JSON state is `detached` or `failed`, with the hand-back
+   `result` when known (`resumed`, `finished` or `ended`). A lost connection
+   also hands back control. During daemon shutdown (`stopping`), the
+   daemon closes its PTY and the next daemon recovers the worker on lease
+   expiry. Refresh the lookup after a disconnect. Never replay input.
+
+The server selects the launch command and holds the worker credentials.
+A live join uses a read-only tmux client for display and forwards input
+directly to the selected pane. The terminal shows the harness's own
+unfiltered output. Treat it as private, untrusted content. Disable terminal
+clipboard access and automatic link handling. Do not cache or log the bytes.
 
 ## Read and follow
 

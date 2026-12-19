@@ -261,6 +261,9 @@ func classifyAttach(c *agentCtx, ev Attach, in view) attachVerdict {
 	case in.Is(Ending) || !convUp(c) || c.Resuming:
 		return attachNotLive
 	}
+	if ev.Gen != 0 && !c.Gens.Current(GenConv, ev.Gen) {
+		return attachNotLive
+	}
 	return classifyPlan(c, ev)
 }
 

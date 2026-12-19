@@ -2646,6 +2646,127 @@ func (x *FollowTranscriptResponse) GetEnded() bool {
 	return false
 }
 
+type GetTerminalRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Agent string                 `protobuf:"bytes,1,opt,name=agent,proto3" json:"agent,omitempty"`
+	// Request a single WebSocket upgrade for this worker.
+	Prepare       bool `protobuf:"varint,2,opt,name=prepare,proto3" json:"prepare,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetTerminalRequest) Reset() {
+	*x = GetTerminalRequest{}
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[33]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetTerminalRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetTerminalRequest) ProtoMessage() {}
+
+func (x *GetTerminalRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[33]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetTerminalRequest.ProtoReflect.Descriptor instead.
+func (*GetTerminalRequest) Descriptor() ([]byte, []int) {
+	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{33}
+}
+
+func (x *GetTerminalRequest) GetAgent() string {
+	if x != nil {
+		return x.Agent
+	}
+	return ""
+}
+
+func (x *GetTerminalRequest) GetPrepare() bool {
+	if x != nil {
+		return x.Prepare
+	}
+	return false
+}
+
+type GetTerminalResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	State         string                 `protobuf:"bytes,1,opt,name=state,proto3" json:"state,omitempty"`
+	Holder        string                 `protobuf:"bytes,2,opt,name=holder,proto3" json:"holder,omitempty"`     // cli, web or empty
+	Mode          string                 `protobuf:"bytes,3,opt,name=mode,proto3" json:"mode,omitempty"`         // join, handover or empty when unavailable
+	Protocol      string                 `protobuf:"bytes,4,opt,name=protocol,proto3" json:"protocol,omitempty"` // One-use WebSocket subprotocol, expires after 30 seconds.
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetTerminalResponse) Reset() {
+	*x = GetTerminalResponse{}
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[34]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetTerminalResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetTerminalResponse) ProtoMessage() {}
+
+func (x *GetTerminalResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[34]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetTerminalResponse.ProtoReflect.Descriptor instead.
+func (*GetTerminalResponse) Descriptor() ([]byte, []int) {
+	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{34}
+}
+
+func (x *GetTerminalResponse) GetState() string {
+	if x != nil {
+		return x.State
+	}
+	return ""
+}
+
+func (x *GetTerminalResponse) GetHolder() string {
+	if x != nil {
+		return x.Holder
+	}
+	return ""
+}
+
+func (x *GetTerminalResponse) GetMode() string {
+	if x != nil {
+		return x.Mode
+	}
+	return ""
+}
+
+func (x *GetTerminalResponse) GetProtocol() string {
+	if x != nil {
+		return x.Protocol
+	}
+	return ""
+}
+
 var File_slopbot_web_v1_web_proto protoreflect.FileDescriptor
 
 const file_slopbot_web_v1_web_proto_rawDesc = "" +
@@ -2892,7 +3013,15 @@ const file_slopbot_web_v1_web_proto_rawDesc = "" +
 	"\x18FollowTranscriptResponse\x12/\n" +
 	"\aentries\x18\x01 \x03(\v2\x15.slopbot.web.v1.EntryR\aentries\x128\n" +
 	"\x06cursor\x18\x02 \x01(\v2 .slopbot.web.v1.TranscriptCursorR\x06cursor\x12\x14\n" +
-	"\x05ended\x18\x03 \x01(\bR\x05ended2\x9f\x05\n" +
+	"\x05ended\x18\x03 \x01(\bR\x05ended\"D\n" +
+	"\x12GetTerminalRequest\x12\x14\n" +
+	"\x05agent\x18\x01 \x01(\tR\x05agent\x12\x18\n" +
+	"\aprepare\x18\x02 \x01(\bR\aprepare\"s\n" +
+	"\x13GetTerminalResponse\x12\x14\n" +
+	"\x05state\x18\x01 \x01(\tR\x05state\x12\x16\n" +
+	"\x06holder\x18\x02 \x01(\tR\x06holder\x12\x12\n" +
+	"\x04mode\x18\x03 \x01(\tR\x04mode\x12\x1a\n" +
+	"\bprotocol\x18\x04 \x01(\tR\bprotocol2\xf7\x05\n" +
 	"\n" +
 	"WebService\x12b\n" +
 	"\x0fGetCapabilities\x12&.slopbot.web.v1.GetCapabilitiesRequest\x1a'.slopbot.web.v1.GetCapabilitiesResponse\x12Y\n" +
@@ -2901,7 +3030,8 @@ const file_slopbot_web_v1_web_proto_rawDesc = "" +
 	"\tGetTicket\x12 .slopbot.web.v1.GetTicketRequest\x1a!.slopbot.web.v1.GetTicketResponse\x12a\n" +
 	"\x0eFollowActivity\x12%.slopbot.web.v1.FollowActivityRequest\x1a&.slopbot.web.v1.FollowActivityResponse0\x01\x12\\\n" +
 	"\rGetTranscript\x12$.slopbot.web.v1.GetTranscriptRequest\x1a%.slopbot.web.v1.GetTranscriptResponse\x12g\n" +
-	"\x10FollowTranscript\x12'.slopbot.web.v1.FollowTranscriptRequest\x1a(.slopbot.web.v1.FollowTranscriptResponse0\x01BQZOgithub.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1;webv1b\x06proto3"
+	"\x10FollowTranscript\x12'.slopbot.web.v1.FollowTranscriptRequest\x1a(.slopbot.web.v1.FollowTranscriptResponse0\x01\x12V\n" +
+	"\vGetTerminal\x12\".slopbot.web.v1.GetTerminalRequest\x1a#.slopbot.web.v1.GetTerminalResponseBQZOgithub.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1;webv1b\x06proto3"
 
 var (
 	file_slopbot_web_v1_web_proto_rawDescOnce sync.Once
@@ -2915,7 +3045,7 @@ func file_slopbot_web_v1_web_proto_rawDescGZIP() []byte {
 	return file_slopbot_web_v1_web_proto_rawDescData
 }
 
-var file_slopbot_web_v1_web_proto_msgTypes = make([]protoimpl.MessageInfo, 33)
+var file_slopbot_web_v1_web_proto_msgTypes = make([]protoimpl.MessageInfo, 35)
 var file_slopbot_web_v1_web_proto_goTypes = []any{
 	(*GetCapabilitiesRequest)(nil),   // 0: slopbot.web.v1.GetCapabilitiesRequest
 	(*GetCapabilitiesResponse)(nil),  // 1: slopbot.web.v1.GetCapabilitiesResponse
@@ -2950,6 +3080,8 @@ var file_slopbot_web_v1_web_proto_goTypes = []any{
 	(*Entry)(nil),                    // 30: slopbot.web.v1.Entry
 	(*FollowTranscriptRequest)(nil),  // 31: slopbot.web.v1.FollowTranscriptRequest
 	(*FollowTranscriptResponse)(nil), // 32: slopbot.web.v1.FollowTranscriptResponse
+	(*GetTerminalRequest)(nil),       // 33: slopbot.web.v1.GetTerminalRequest
+	(*GetTerminalResponse)(nil),      // 34: slopbot.web.v1.GetTerminalResponse
 }
 var file_slopbot_web_v1_web_proto_depIdxs = []int32{
 	4,  // 0: slopbot.web.v1.GetDashboardResponse.repositories:type_name -> slopbot.web.v1.Repository
@@ -2993,15 +3125,17 @@ var file_slopbot_web_v1_web_proto_depIdxs = []int32{
 	24, // 38: slopbot.web.v1.WebService.FollowActivity:input_type -> slopbot.web.v1.FollowActivityRequest
 	28, // 39: slopbot.web.v1.WebService.GetTranscript:input_type -> slopbot.web.v1.GetTranscriptRequest
 	31, // 40: slopbot.web.v1.WebService.FollowTranscript:input_type -> slopbot.web.v1.FollowTranscriptRequest
-	1,  // 41: slopbot.web.v1.WebService.GetCapabilities:output_type -> slopbot.web.v1.GetCapabilitiesResponse
-	3,  // 42: slopbot.web.v1.WebService.GetDashboard:output_type -> slopbot.web.v1.GetDashboardResponse
-	21, // 43: slopbot.web.v1.WebService.ListTickets:output_type -> slopbot.web.v1.ListTicketsResponse
-	23, // 44: slopbot.web.v1.WebService.GetTicket:output_type -> slopbot.web.v1.GetTicketResponse
-	26, // 45: slopbot.web.v1.WebService.FollowActivity:output_type -> slopbot.web.v1.FollowActivityResponse
-	29, // 46: slopbot.web.v1.WebService.GetTranscript:output_type -> slopbot.web.v1.GetTranscriptResponse
-	32, // 47: slopbot.web.v1.WebService.FollowTranscript:output_type -> slopbot.web.v1.FollowTranscriptResponse
-	41, // [41:48] is the sub-list for method output_type
-	34, // [34:41] is the sub-list for method input_type
+	33, // 41: slopbot.web.v1.WebService.GetTerminal:input_type -> slopbot.web.v1.GetTerminalRequest
+	1,  // 42: slopbot.web.v1.WebService.GetCapabilities:output_type -> slopbot.web.v1.GetCapabilitiesResponse
+	3,  // 43: slopbot.web.v1.WebService.GetDashboard:output_type -> slopbot.web.v1.GetDashboardResponse
+	21, // 44: slopbot.web.v1.WebService.ListTickets:output_type -> slopbot.web.v1.ListTicketsResponse
+	23, // 45: slopbot.web.v1.WebService.GetTicket:output_type -> slopbot.web.v1.GetTicketResponse
+	26, // 46: slopbot.web.v1.WebService.FollowActivity:output_type -> slopbot.web.v1.FollowActivityResponse
+	29, // 47: slopbot.web.v1.WebService.GetTranscript:output_type -> slopbot.web.v1.GetTranscriptResponse
+	32, // 48: slopbot.web.v1.WebService.FollowTranscript:output_type -> slopbot.web.v1.FollowTranscriptResponse
+	34, // 49: slopbot.web.v1.WebService.GetTerminal:output_type -> slopbot.web.v1.GetTerminalResponse
+	42, // [42:50] is the sub-list for method output_type
+	34, // [34:42] is the sub-list for method input_type
 	34, // [34:34] is the sub-list for extension type_name
 	34, // [34:34] is the sub-list for extension extendee
 	0,  // [0:34] is the sub-list for field type_name
@@ -3018,7 +3152,7 @@ func file_slopbot_web_v1_web_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_slopbot_web_v1_web_proto_rawDesc), len(file_slopbot_web_v1_web_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   33,
+			NumMessages:   35,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

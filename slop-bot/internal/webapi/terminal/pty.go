@@ -1,0 +1,82 @@
+package terminal
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"slices"
+	"syscall"
+	"time"
+
+	"github.com/creack/pty"
+	"golang.org/x/sys/unix"
+
+	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
+)
+
+type process struct {
+	cmd    *exec.Cmd
+	master *os.File
+	exited chan struct{}
+}
+
+func start(spec *harness.LaunchSpec) (*process, error) {
+	cmd := exec.Command(spec.Path, spec.Args...) // #nosec G204 G702 -- driver supplies executable and argv, browser can only select an existing worker
+	cmd.Dir = spec.Dir
+	cmd.Env = append(slices.Clone(spec.Env), "TERM=xterm-256color", "COLORTERM=truecolor")
+	master, err := pty.StartWithSize(cmd, &pty.Winsize{Rows: 24, Cols: 80})
+	if err != nil {
+		return nil, err
+	}
+	p := &process{cmd: cmd, master: master, exited: make(chan struct{})}
+	go func() { _ = cmd.Wait(); close(p.exited) }()
+	// Fd switches to blocking I/O. Restore pollable I/O so Close can wake
+	// a read or write even if a descendant keeps the slave open.
+	if err := unix.SetNonblock(int(master.Fd()), true); err != nil {
+		p.close()
+		return nil, err
+	}
+	return p, nil
+}
+
+func (p *process) close() {
+	_ = p.master.Close()
+	_ = p.cmd.Process.Signal(syscall.SIGHUP)
+	select {
+	case <-p.exited:
+	case <-time.After(2 * time.Second):
+		_ = p.cmd.Process.Kill()
+		<-p.exited
+	}
+}
+
+func (p *process) apply(ctx context.Context, att *agents.Attachment, f frame) error {
+	if f.data == nil {
+		return p.resize(f)
+	}
+	if att.Join {
+		ctx, cancel := context.WithTimeout(ctx, ioTimeout)
+		defer cancel()
+		return att.Input(ctx, f.data)
+	}
+	if err := p.master.SetWriteDeadline(time.Now().Add(ioTimeout)); err != nil {
+		return err
+	}
+	_, err := p.master.Write(f.data)
+	return err
+}
+
+func (p *process) resize(f frame) error {
+	raw, err := p.master.SyscallConn()
+	if err != nil {
+		return err
+	}
+	var resizeErr error
+	if err := raw.Control(func(fd uintptr) {
+		resizeErr = unix.IoctlSetWinsize(int(fd), unix.TIOCSWINSZ, &unix.Winsize{Row: f.rows, Col: f.cols})
+	}); err != nil {
+		return err
+	}
+	return resizeErr
+}

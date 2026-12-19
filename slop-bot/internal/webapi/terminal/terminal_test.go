@@ -1,0 +1,66 @@
+package terminal
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/creack/pty"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/lowaa/go-server-kit/clock"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
+)
+
+func TestResize(t *testing.T) {
+	t.Parallel()
+	for _, bad := range []string{`{}`, `{"cols":10,"rows":0}`, `{"cols":501,"rows":1}`, `{"cols":1,"rows":501}`, `{"command":"launch"}`} {
+		_, ok := parseFrame(websocket.MessageText, []byte(bad))
+		assert.False(t, ok)
+	}
+	f, ok := parseFrame(websocket.MessageText, []byte(`{"cols":92,"rows":31}`))
+	require.True(t, ok)
+	p, err := start(&harness.LaunchSpec{Path: "cat"})
+	require.NoError(t, err)
+	defer p.close()
+	require.NoError(t, p.resize(f))
+	rows, cols, err := pty.Getsize(p.master)
+	require.NoError(t, err)
+	assert.Equal(t, 31, rows)
+	assert.Equal(t, 92, cols)
+}
+
+func TestUpgradeLimits(t *testing.T) {
+	t.Parallel()
+	clk := clock.NewFake(time.Now())
+	ts := &Terminals{Clock: clk}
+	for range 128 {
+		require.NotEmpty(t, ts.prepare(&upgrade{}))
+	}
+	assert.Empty(t, ts.prepare(&upgrade{}))
+	clk.Advance(time.Minute)
+	protocol := ts.prepare(&upgrade{id: "a"})
+	require.NotEmpty(t, protocol)
+	req := httptest.NewRequest(http.MethodGet, "/terminal/a", nil)
+	req.SetPathValue("agent", "a")
+	req.Header.Set("Sec-WebSocket-Protocol", protocol)
+	rec := httptest.NewRecorder()
+	ts.ServeHTTP(rec, req)
+	assert.GreaterOrEqual(t, rec.Code, 400, "no WebSocket headers")
+	assert.Empty(t, ts.active)
+	_, _, ok := ts.Detach(t.Context(), "missing")
+	assert.False(t, ok)
+	s := ts.take(req, ts.prepare(&upgrade{id: "a"}))
+	require.NotNil(t, s)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, err, ok := ts.Detach(ctx, s.holder)
+	require.True(t, ok)
+	assert.ErrorIs(t, err, context.Canceled)
+	s.finish()
+	ts.Stop()
+}

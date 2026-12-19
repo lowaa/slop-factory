@@ -215,6 +215,10 @@ const (
 type AttachPlan struct {
 	Kind    AttachKind
 	Command *LaunchSpec
+	// For a browser join, keep the multiplexer read-only and send input
+	// separately to the worker's pane. Both are required.
+	Display *LaunchSpec
+	Input   func(context.Context, []byte) error
 }
 
 // LaunchSpec is a process to run.

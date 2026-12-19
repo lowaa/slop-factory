@@ -14,6 +14,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/webapi/terminal"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
@@ -26,6 +27,7 @@ const DefaultTUIGrace = 5 * time.Second
 // stream is the lease: while it is open the daemon renews the lease, and
 // when it drops without a hand-back, the person's terminal went away.
 type attachRoutes struct {
+	web      *terminal.Terminals
 	agents   attacher
 	clock    clock.Clock
 	lease    time.Duration
@@ -138,7 +140,7 @@ func (ar *attachRoutes) session(id ident.AgentID, holder string) *attachSession 
 }
 
 func (ar *attachRoutes) attach(r *control.Request, in *api.AttachRequest, out *control.Stream[api.AttachFrame]) error {
-	if in.Holder == "" {
+	if in.Holder == "" || terminal.IsBrowser(in.Holder) {
 		return fmt.Errorf("%w: attach needs a holder", control.ErrBadRequest)
 	}
 	var att *agents.Attachment
@@ -310,6 +312,9 @@ func (ar *attachRoutes) launched(r *control.Request, in *api.Launched) (*api.OK,
 }
 
 func (ar *attachRoutes) handBack(r *control.Request, in *api.HandBack) (*api.HandedBack, error) {
+	if terminal.IsBrowser(in.Holder) {
+		return nil, agents.ErrNotAttached
+	}
 	id := ident.AgentID(r.PathValue("agent"))
 	sess := ar.session(id, in.Holder)
 	if sess != nil && !sess.claim() {
@@ -342,7 +347,12 @@ func (ar *attachRoutes) detach(r *control.Request, _ *api.None) (*api.HandedBack
 	if a.Lease == nil {
 		return nil, fmt.Errorf("%w: agent %s isn't attached", agents.ErrNotAttached, a.ID)
 	}
-	if sess := ar.session(a.ID, ""); sess != nil {
+	if terminal.IsBrowser(a.Lease.Holder) {
+		if out, err, ok := ar.web.Detach(r.Context(), a.Lease.Holder); ok {
+			return outcome(out, err)
+		}
+	}
+	if sess := ar.session(a.ID, a.Lease.Holder); sess != nil {
 		sess.detachOnce.Do(func() { close(sess.detach) })
 		select {
 		case <-sess.done:

@@ -74,8 +74,9 @@ type Nudge struct {
 // (none for no bound), or killed when Force. Its exit arrives as a
 // HarnessExited, or a park's refusal as ParkRefused.
 type StopConv struct {
-	Grace time.Duration
-	Force bool
+	WaitForTurn bool
+	Grace       time.Duration
+	Force       bool
 	// Ending is an end's stop, which nothing refuses: a person in a TUI
 	// session doesn't keep it running, as it would a park.
 	Ending bool

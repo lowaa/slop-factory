@@ -564,7 +564,7 @@ var (
 		if ev.Now {
 			o.Emit(Interrupt{})
 		}
-		o.Emit(StopConv{})
+		o.Emit(StopConv{WaitForTurn: ev.WaitForTurn})
 	})
 
 	attachRefuse = doOn("refuse", func(c *agentCtx, ev Attach, o out) {
