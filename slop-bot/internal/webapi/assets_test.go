@@ -15,7 +15,7 @@ import (
 
 func TestPackagedShell(t *testing.T) {
 	t.Parallel()
-	h := handler(&feed{}, false, slog.New(slog.DiscardHandler))
+	h := handler(&service{feed: &feed{}}, slog.New(slog.DiscardHandler))
 	get := func(path string) *httptest.ResponseRecorder {
 		r := browserRequest(t, "")
 		r.Method = http.MethodGet
@@ -26,7 +26,7 @@ func TestPackagedShell(t *testing.T) {
 	}
 	assert.NotContains(t, get("/").Body.String(), "data-exposed")
 	assert.Equal(t, "application/manifest+json", get("/manifest.webmanifest").Header().Get("Content-Type"))
-	h = handler(&feed{}, true, slog.New(slog.DiscardHandler))
+	h = handler(&service{feed: &feed{}, exposed: true}, slog.New(slog.DiscardHandler))
 	index := get("/")
 	assert.Contains(t, index.Body.String(), `data-exposed="true"`)
 	require.Equal(t, http.StatusOK, index.Code)
