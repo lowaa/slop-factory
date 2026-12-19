@@ -22,6 +22,9 @@ func (a *app) healthCmd() *cobra.Command {
 			err = a.emit(cmd, h, func(w io.Writer) error {
 				_, err := fmt.Fprintf(w, "daemon %s running (pid %d) since %s on %s\n",
 					h.Version, h.PID, h.StartedAt.Format("2006-01-02 15:04:05"), h.Socket)
+				if err == nil && h.WebAddr != "" {
+					_, err = fmt.Fprintf(w, "web %s\nconfig %s\n", webURL(h.WebAddr), h.ConfigFile)
+				}
 				return err
 			})
 			if err != nil {

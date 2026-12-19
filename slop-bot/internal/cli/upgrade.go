@@ -381,23 +381,28 @@ func (r *upgradeRun) awaitDaemon(ctx context.Context, version string) (*api.Heal
 	if err != nil {
 		return nil, err
 	}
-	clk := r.a.clock()
 	wait := r.a.deps.healthWait
 	if wait == 0 {
 		wait = defaultHealthWait
 	}
+	return r.a.waitHealth(ctx, c, wait, func(h *api.Health) error {
+		if h.Version != version {
+			return fmt.Errorf("the daemon answers as %s, not %s", h.Version, version)
+		}
+		return nil
+	})
+}
+
+func (a *app) waitHealth(ctx context.Context, c *control.Client, wait time.Duration, check func(*api.Health) error) (*api.Health, error) {
+	clk := a.clock()
 	deadline := clk.Now().Add(wait)
 	every := retryEvery
-	var last error
 	for {
-		h, err := r.healthWithin(ctx, c, deadline.Sub(clk.Now()))
-		switch {
-		case err == nil && h.Version == version:
-			return h, nil
-		case err == nil:
-			last = fmt.Errorf("the daemon answers as %s, not %s", h.Version, version)
-		default:
-			last = err
+		h, last := healthWithin(ctx, c, deadline.Sub(clk.Now()))
+		if last == nil {
+			if last = check(h); last == nil {
+				return h, nil
+			}
 		}
 		if !clk.Now().Before(deadline) {
 			return nil, fmt.Errorf("after %s: %w", wait, last)
@@ -417,7 +422,7 @@ const minHealthCall = time.Second
 
 // healthWithin asks for health, bounded by what is left of the wait rather
 // than the client's own 30 seconds, so a stalled daemon can't stretch it.
-func (r *upgradeRun) healthWithin(ctx context.Context, c *control.Client, left time.Duration) (*api.Health, error) {
+func healthWithin(ctx context.Context, c *control.Client, left time.Duration) (*api.Health, error) {
 	ctx, cancel := context.WithTimeout(ctx, max(left, minHealthCall))
 	defer cancel()
 	return control.Call(ctx, c, api.HealthRoute, nil)

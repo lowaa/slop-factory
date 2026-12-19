@@ -1,5 +1,5 @@
 // Package setup writes the files `slop-bot install` gives a new user: a
-// commented default config and a stub briefing. It never overwrites one,
+// commented default config and a stub briefing. It never replaces one,
 // so a re-run keeps the user's edits.
 package setup
 

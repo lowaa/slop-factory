@@ -61,6 +61,10 @@ agent's conversation. See [concepts](docs/concepts.md#attach-and-hand-back).
 Worktrees that hold work outlive their ticket: `slop-bot worktrees` lists
 them and `slop-bot worktrees clean <ticket>` removes them.
 
+For the optional [web interface](docs/web.md), run `slop-bot install --web`
+and `slop-bot web open`. It defaults to loopback and has no login.
+Anyone who can reach the port has developer access.
+
 ## Upgrading
 
 `slop-bot upgrade-build` builds the latest `main` from source (it needs Go),

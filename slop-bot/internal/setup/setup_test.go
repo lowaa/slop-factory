@@ -123,3 +123,35 @@ func keys[V any](m map[string]V) []string {
 	}
 	return out
 }
+
+func TestEnableWeb(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	_, err := EnableWeb(path, dir)
+	require.Error(t, err)
+	for _, text := range []string{"{}", "workspace_dir: ~/sample\n...\n", "bad: [", "web: {enabled: false, listen: '[::]:7842'}"} {
+		require.NoError(t, os.WriteFile(path, []byte(text), 0o600))
+		cfg, err := EnableWeb(path, dir)
+		if strings.HasPrefix(text, "web:") {
+			require.NoError(t, err)
+		} else {
+			require.Error(t, err)
+		}
+		require.Nil(t, cfg)
+		raw, err := os.ReadFile(path)
+		require.NoError(t, err)
+		assert.Equal(t, text, string(raw))
+	}
+	require.NoError(t, os.WriteFile(path, []byte("# my comment\nuser: ada"), 0o600))
+	cfg, err := EnableWeb(path, dir)
+	require.NoError(t, err)
+	assert.True(t, cfg.Web.Enabled)
+	assert.Equal(t, config.DefaultWebListen, cfg.Web.Listen)
+	assert.Equal(t, "ada", cfg.User)
+	_, err = EnableWeb(path, dir)
+	require.NoError(t, err)
+	got, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, "# my comment\nuser: ada"+WebSection, string(got))
+}

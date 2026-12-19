@@ -1,6 +1,6 @@
-# Browser API
+# Browser interface
 
-The daemon serves an API only when enabled in `slop-bot-config.yaml`.
+The daemon serves the app and its API only when enabled in `slop-bot-config.yaml`.
 Both settings take effect on restart. The CLI continues to use its private
 Unix socket.
 
@@ -25,7 +25,49 @@ the daemon's startup log. A bind failure stops startup. An external IP,
 a startup warning and sets `exposed` even for local clients. Such binds
 require separate network access controls. The listener speaks plain HTTP.
 
-## API-only development
+## Install and upgrade
+
+Run `slop-bot install --web`, then `slop-bot web open`. On a pre-web
+installation run **`slop-bot upgrade-build` first**, before adding any web
+settings. The older builder fetches the Go module, including the generated
+assets. It needs Go and git only. If you used `--no-restart`, restart the
+service after upgrading. Before rolling back to an older version, remove
+the new `web` section so the old config parser can read the file.
+
+Run install from the original XDG environment and repeat any `--config`
+and `--binary` overrides. The existing systemd user unit or launchd agent
+runs the same daemon with its usual login behaviour. The flag adds the
+loopback section to a new config or appends it to a pre-web YAML mapping.
+If the file cannot safely accept an appended section, edit it by hand.
+An existing web section, even one explicitly disabled, is kept. Edit
+`web.enabled` and run `slop-bot service restart` to change it.
+
+Install checks the service's private socket for the bound address. Use
+`slop-bot health` to check again after a slow start. Both health and
+`web open` report the URL and the daemon's config path, including with
+port zero. A wildcard opens on the corresponding loopback address.
+If the daemon has no web listener, open fails without launching a browser.
+On a headless machine use the printed URL with SSH forwarding.
+
+Use the browser's install action on loopback in a supported browser.
+The worker caches only exact build-hashed public asset URLs, never HTML,
+API responses, drafts, transcripts or files. It waits for all old windows
+to close before retiring its previous cache. The app requires a running
+daemon. Plain HTTP on a network address supports the shell and API but
+does not provide a secure context for service workers or installation.
+
+## Distribution
+
+From the repository root, `go build -trimpath -o /path/to/slop-bot
+./slop-bot/cmd/slop-bot` includes the checked-in Vite output in
+`slop-bot/internal/webapi/dist`. Use `-tags cli_only` to omit the shell
+for API-only development. Both builds work without Node. After changing
+the UI, run `npm ci` and `npm run package -w slop-bot/frontend`, then commit
+the generated directory with the source. The frontend suite compares
+a fresh build to this directory. See the [frontend guide](../frontend/README.md)
+for hot reload and the isolated browser and upgrade tests.
+
+## Development without Node
 
 From `slop-bot/`, run a fresh daemon with local SQLite, an empty workspace
 and a separate port. The restricted PATH keeps the normal tmux server and

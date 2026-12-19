@@ -32,6 +32,7 @@ func (s *service) GetCapabilities(context.Context, *connect.Request[webv1.GetCap
 func handler(s *service, logger *slog.Logger) http.Handler {
 	path, rpc := webv1connect.NewWebServiceHandler(s, connect.WithReadMaxBytes(maxRequestBytes))
 	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { serveApp(w, r, s.exposed) })
 	mux.Handle("/api"+path, http.StripPrefix("/api", protectRPC(rpc)))
 	safe := middleware.Recover(checkHost(mux), logger.Handler(), middleware.WithPanicSites())
 	return middleware.SecurityHeaders(safe, false)

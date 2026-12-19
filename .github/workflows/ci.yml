@@ -164,10 +164,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0 # Build the pre-web upgrader from its original source.
       - uses: ./.github/actions/setup
         with:
           go: "true"
+          npm-ci: root
       - run: slop-bot/test.sh
+      - run: go test -tags cli_only ./slop-bot/internal/cli -run TestNoAppInCLIOnlyBuild
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e -w slop-bot/frontend
+      - run: npm run test:upgrade -w slop-bot/frontend
 
   slop-bot-quality:
     needs: changes

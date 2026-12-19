@@ -105,7 +105,8 @@ the two differ.
 | `retention preview` | Show local expiry candidates and holds under the config file. Reads existing databases without a daemon or migrations. See [retention](concepts.md#transcripts-and-retention). |
 | `doctor` | Check the tools, each configured harness (installed, a tested version, signed in, model usable), repos, workspace, service manager, and that the shell and installed service agree on locations. Under "settings" it lists the config values derived from others (`max_live`, `retention.agents`, the autonomy budget) and what each `0` turns off. It warns of an XDG variable set to a relative path, which is ignored. Changes nothing, spends no tokens, and exits 1 when a required check fails. |
 | `paths` | Show where slop-bot keeps its files, and where each came from, with a warning for an XDG variable set to a relative path (ignored, as the XDG spec says). |
-| `health` | Check that the daemon is running and answering. |
+| `health` | Check the daemon and report the web URL and config when enabled. |
+| `web open` | Print the running daemon's URL and config, then launch the local browser using `xdg-open` or macOS `open`. |
 | `version` | Print slop-bot's version. |
 | `daemon` | Run the daemon in the foreground until interrupted. The installed service runs exactly this. It logs to stderr at `log_level` ([configuration](configuration.md)); `SLOP_BOT_LOG=debug` (or `info`, `warn`, `error`) overrides that for one run. |
 | `completion` | Generate a shell autocompletion script (cobra's). |
@@ -115,6 +116,7 @@ the two differ.
 | Flag | Meaning |
 | --- | --- |
 | `--harness <name>` | harnesses for a new config, repeatable (or comma-separated); the first is the default. Default `claude-code`. |
+| `--web` | Enable the [web interface](web.md) on loopback where no web section exists. Keeps existing settings. |
 | `--repo <name=path>` | a repo for a new config, repeatable. |
 | `--binary <path>` | absolute path of the binary the service runs. Default: this one. |
 

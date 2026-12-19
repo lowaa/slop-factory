@@ -1,9 +1,20 @@
 # Slop-bot frontend
 
-From the repository root, install with `npm ci`. Run the app with
-`npm run dev -w slop-bot/frontend` or open the component catalog with
-`npm run storybook:slop-bot`. Both bind to loopback. Neither needs a
-running service, generated files or Go.
+With Go, git and Node 22.18+ installed, run this from the repository root.
+
+```sh
+npm ci && npm run dev -w slop-bot/frontend
+```
+
+Use the printed loopback URL. Ctrl-C stops both servers and removes the
+temporary home. Vite proxies `/api/`, `/media/` and `/terminal/` to a fresh
+daemon with its own SQLite databases, XDG directories, sample repository,
+worktrees and OS-assigned ports. Only the exact development Host and Origin
+are translated, including on WebSocket upgrades. A media GET without Origin
+requires same-origin fetch metadata. The example ticket runs the Pi adapter's
+scripted peer. The daemon PATH contains git, the fixture CLI and that peer.
+
+`npm run storybook:slop-bot` runs independently on loopback.
 
 ## Checks
 
@@ -14,18 +25,30 @@ and desktop Chromium, including accessibility and control styling, then
 runs Playwright against a fresh loopback Vite server. Omit the argument
 for both suites. CI runs these through `js-components/test.sh`.
 
+From `slop-bot/frontend`, run `npm run test:e2e` for the integrated Playwright
+and proxy tests. Run `npm run test:upgrade` from a full clone after committing.
+It builds the pre-web CLI from history and runs its Go-only sparse upgrade
+against local HEAD, then repeats the upgrade. Neither test installs a service.
+
+On Linux with unprivileged user namespaces, run the plain HTTP check after
+the regular suite has populated the Go cache. The isolated namespace contains
+only the loopback device.
+
+```sh
+unshare -Urn sh -ec 'ip link set lo up; ip addr add 192.0.2.1/32 dev lo; node --experimental-strip-types e2e/app.e2e.ts --external'
+```
+
 ## Integration
 
 The app uses the root path. The optional query parameters are `view`
 (chat, work, attention, history or settings), `ticket` (a ticket ID in
 Work), and `menu=open` for mobile navigation. The desktop layout shows
 the same selection beside the list. Scroll positions last for this visit.
-Only the appearance preference is saved locally.
+Only the appearance preference is saved as user data.
 
-`main.tsx` starts disconnected. Supply `Shell` with a `Connection` from
-`src/model.ts` to render chat content and a ticket list or offer a real
-retry operation. The model is for rendering only. Keep network mapping,
-loading and retry ownership in the integration layer. Storybook uses
+`src/connection.ts` calls the generated [Connect API](../docs/web.md)
+and maps capabilities to the shell's rendering model. The warning is
+also present in the server's HTML metadata for an unavailable API. Storybook uses
 memory history and storage. The MSW response in the retry test is a
 synthetic fixture and defines no server endpoint.
 
