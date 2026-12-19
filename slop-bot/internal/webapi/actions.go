@@ -143,7 +143,7 @@ func (s *service) permission(ctx context.Context, agent string, id int64) (*pb.G
 	if ask.Permission == nil || ask.ClosedAt != nil || string(ask.From) != agent {
 		return nil, state.ErrConflict
 	}
-	a, err := s.Agents.Get(ctx, ident.AgentID(agent))
+	a, err := s.Service.Agents.Get(ctx, ident.AgentID(agent))
 	if err != nil {
 		return nil, err
 	}
