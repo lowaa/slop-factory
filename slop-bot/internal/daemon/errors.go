@@ -7,6 +7,7 @@ import (
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agentspec"
+	"github.com/lowaa/slop-factory/slop-bot/internal/artifact"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/debt"
@@ -54,6 +55,11 @@ var ErrorCodes = sync.OnceValue(func() *control.Errors {
 		control.ErrorCode{Err: agentspec.ErrInvalid, Code: "spec_invalid", Status: http.StatusBadRequest},
 		control.ErrorCode{Err: ticketsvc.ErrAgentLive, Code: "agent_live", Status: http.StatusConflict},
 		control.ErrorCode{Err: ticketsvc.ErrBudget, Code: "budget_used_up", Status: http.StatusTooManyRequests},
+
+		control.ErrorCode{Err: artifact.ErrScope, Code: "artifact_scope", Status: http.StatusForbidden},
+		control.ErrorCode{Err: artifact.ErrInvalid, Code: "artifact_invalid", Status: http.StatusBadRequest},
+		control.ErrorCode{Err: artifact.ErrMissing, Code: "artifact_missing", Status: http.StatusNotFound},
+		control.ErrorCode{Err: artifact.ErrQuota, Code: "artifact_quota", Status: http.StatusRequestEntityTooLarge},
 
 		// The tech-debt log. Its state errors wrap state.ErrNotFound and
 		// state.ErrConflict, so they come first.

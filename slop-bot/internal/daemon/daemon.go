@@ -14,6 +14,7 @@ import (
 
 	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
+	"github.com/lowaa/slop-factory/slop-bot/internal/artifact"
 	"github.com/lowaa/slop-factory/slop-bot/internal/briefing"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
@@ -92,12 +93,13 @@ type Daemon struct {
 	ready chan struct{}
 
 	// Set by open.
-	web     *webapi.Server
-	locks   *lockSet
-	state   *state.State
-	backend *backends.Backend
-	tickets tickets.TicketingSystem
-	machine ident.MachineID
+	web       *webapi.Server
+	locks     *lockSet
+	state     *state.State
+	artifacts *artifact.Store
+	backend   *backends.Backend
+	tickets   tickets.TicketingSystem
+	machine   ident.MachineID
 	// live is the config in force: the file's, with the user's runtime
 	// overrides from state.db, and the live keys of every reload since.
 	live *liveconfig.Live
@@ -193,6 +195,11 @@ func (d *Daemon) open(ctx context.Context) error {
 	if d.state, err = state.Open(ctx, &state.Options{Path: o.Paths.StateDB(), Logger: o.Logger, Clock: o.Clock}); err != nil {
 		return err
 	}
+	d.artifacts, err = artifact.Open(ctx, &artifact.Options{Paths: o.Paths, Logger: o.Logger, Clock: o.Clock, Agents: d.state.Agents,
+		MaxBytes: o.Config.Artifacts.MaxBytes, TotalBytes: o.Config.Artifacts.TotalBytes})
+	if err != nil {
+		return err
+	}
 	if d.machine, err = d.state.Settings.MachineID(ctx); err != nil {
 		return err
 	}
@@ -223,6 +230,9 @@ func (d *Daemon) close() error {
 	}
 	if d.backend != nil {
 		errs = append(errs, d.backend.Close())
+	}
+	if d.artifacts != nil {
+		errs = append(errs, d.artifacts.Close())
 	}
 	if d.state != nil {
 		errs = append(errs, d.state.Close())
@@ -340,6 +350,7 @@ func (d *Daemon) routes() {
 	views := &views{svc: svc, reviews: d.state.Reviews}
 	debts := debt.New(&debt.Options{Store: d.state.Debts, Tickets: ticketStatus{d.tickets}, Config: d.live})
 	(&ticketRoutes{svc: svc, views: views, reviews: d.reviews, debt: debts, audits: d.triggers, mover: d.agents, history: d.state.Agents}).register(d.server)
+	(&artifactRoutes{store: d.artifacts}).register(d.server)
 	(&debtRoutes{log: debts}).register(d.server)
 	(&agentRoutes{
 		agents: d.agents, inbox: d.state.Messages, asks: d.state.Messages, tickets: svc, views: views,

@@ -132,6 +132,8 @@ Durations are Go duration strings: `15m`, `24h`, `720h`.
 | `retention.state_changes` | duration | follows `retention.default` (`2160h`) | Legacy agent history window. |
 | `retention.messages` | duration | follows `retention.default` (`2160h`) | Legacy message window. Open questions and queued messages stay protected. |
 | `retention.agents` | duration | longer of `retention.default` (`2160h`) and `retention.transcripts` | Legacy agent window. When both agent and transcript windows are explicit, the agent window must cover the transcript window. |
+| `artifacts.max_bytes` | positive integer | `134217728` (128 MiB) | Maximum bytes in one upload. Restart to change. |
+| `artifacts.total_bytes` | positive integer | `10737418240` (10 GiB) | Combined payload limit including uploads in progress. At most 100,000 objects, including empty files. Lowering the limit preserves existing files. Restart to change. |
 | `doctor.require` | list of strings | empty | Binaries your workflow needs on `PATH` (`gh`, linters). slop-bot doesn't use them, but its agents will; `doctor` fails when one is missing. Entries must not be blank. |
 
 If `harnesses` is empty, it holds just the default harness with all
@@ -276,7 +278,7 @@ ignores it, and `paths`, `doctor` and the daemon's log warn that it did.
 | What | Default | Variable |
 | --- | --- | --- |
 | Config: `slop-bot-config.yaml`, `briefing.md` | `~/.config/slop-bot/` | `XDG_CONFIG_HOME` |
-| Data: `tickets.db` (local tickets), `github.db` (GitHub projection), `daemon.lock` | `~/.local/share/slop-bot/` | `XDG_DATA_HOME` |
+| Data: `tickets.db` (local tickets), `github.db` (GitHub projection), `artifacts.db` and `objects/` (published files), `daemon.lock` | `~/.local/share/slop-bot/` | `XDG_DATA_HOME` |
 | State: `state.db`, `daemon.lock`, `agents/<id>/` (rendered briefings), `transcripts/`, `logs/` (macOS; under systemd the logs go to the journal, `journalctl --user -u slop-bot.service`) | `~/.local/state/slop-bot/` | `XDG_STATE_HOME` |
 | Cache | `~/.cache/slop-bot/` | `XDG_CACHE_HOME` |
 | Runtime: `slop-bot.sock`, `daemon.lock` | `$XDG_RUNTIME_DIR/slop-bot/` | `XDG_RUNTIME_DIR` |

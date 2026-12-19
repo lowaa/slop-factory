@@ -278,6 +278,33 @@ that version still understands each other:
 A bump is one line in `internal/api/api.go`. Its cost is a daemon restart
 after the upgrade, which `upgrade-build` does anyway.
 
+### Artifact transfers
+
+The optional artifact commands use the private control socket. They leave
+existing v2 calls unchanged so older clients can continue to use the daemon.
+An older daemon returns `no_route` for an artifact command. Upgrade and
+restart it to enable transfers.
+
+- `POST /v1/artifacts?title=...&size=...` accepts an optional `repo` and
+  streams an `application/octet-stream` body of exactly `size` bytes.
+  The daemon resolves the live worker and repo. The answer is revision
+  metadata. Transfers have a five-minute deadline.
+- `GET /v1/artifacts?ticket=...` and `GET /v1/artifacts/{id}` return
+  metadata. `GET /v1/artifacts/{id}/content` streams bytes to the user
+  with `Content-Length` and `X-Slop-Bot-SHA256` (lowercase hex).
+
+Back up `artifacts.db` and the dedicated local objectstore directory
+`objects/` together while stopped. SQLite reserves space before streaming.
+A successful write publishes the digest and revision in one transaction.
+The daemon holds the data directory lock when recovering unfinished
+reservations at startup.
+
+Worker publications in `revisions` retain the ticket, repo and agent IDs
+independently of agent history. Conversation feedback should reference
+`revisions.id`. User attachments can add their own owner table referencing
+`objects.id`. Keep a shared object until its final reference expires.
+Put regenerable previews under the XDG cache directory keyed by revision ID.
+
 ## Test patterns
 
 **Hand-written fakes, real stores.** Behaviour the database decides runs

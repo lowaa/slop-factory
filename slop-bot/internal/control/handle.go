@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/ticketing/ident"
@@ -41,6 +42,9 @@ func Handle[In, Out any](s *Server, route api.Route[In, Out], h Handler[In, Out]
 		status = http.StatusOK
 	}
 	s.register(RouteInfo{Method: route.Method, Pattern: route.Pattern, Who: route.Who, Unversioned: route.Unversioned}, func(w http.ResponseWriter, r *Request) {
+		if _, ok := any(new(In)).(*api.Upload); ok {
+			_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(route.Timeout))
+		}
 		in, err := decodeBody[In](r)
 		if err != nil {
 			s.fail(w, r, err)
@@ -87,6 +91,10 @@ func HandleStream[In, Out any](s *Server, route api.Route[In, Out], h StreamHand
 // decodeBody reads the request's body as In; None reads nothing.
 func decodeBody[In any](r *Request) (*In, error) {
 	in := new(In)
+	if upload, ok := any(in).(*api.Upload); ok {
+		upload.Body = r.Body
+		return in, nil
+	}
 	if _, none := any(in).(*api.None); none {
 		return in, nil
 	}

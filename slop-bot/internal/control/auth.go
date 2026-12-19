@@ -78,12 +78,11 @@ func PrincipalFrom(ctx context.Context) ident.Principal {
 // user accepted that risk (design doc, "Control socket").
 func Authenticate(resolver TokenResolver, logger *slog.Logger, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		token, ok := bearer(r)
-		if !ok {
+		if len(r.Header.Values("Authorization")) == 0 {
 			next.ServeHTTP(w, r.WithContext(WithPrincipal(r.Context(), ident.UserPrincipal())))
 			return
 		}
-		p, err := resolver.AgentForTokenHash(r.Context(), HashToken(token))
+		p, err := resolveBearer(r, resolver)
 		switch {
 		case errors.Is(err, ErrUnknownToken) || (err == nil && (!p.Valid() || p.IsUser())):
 			id := newRequestID()
@@ -105,11 +104,13 @@ func Authenticate(resolver TokenResolver, logger *slog.Logger, next http.Handler
 	})
 }
 
-func bearer(r *http.Request) (string, bool) {
-	h := r.Header.Get("Authorization")
-	if h == "" {
-		return "", false
+// Only an absent header identifies the user. A malformed or duplicated
+// worker credential must never grant access to user-only downloads.
+func resolveBearer(r *http.Request, resolver TokenResolver) (ident.Principal, error) {
+	headers := r.Header.Values("Authorization")
+	scheme, token, ok := strings.Cut(r.Header.Get("Authorization"), " ")
+	if len(headers) != 1 || !ok || !strings.EqualFold(scheme, "Bearer") || token == "" {
+		return ident.Principal{}, ErrUnknownToken
 	}
-	token, ok := strings.CutPrefix(h, "Bearer ")
-	return token, ok && token != ""
+	return resolver.AgentForTokenHash(r.Context(), HashToken(token))
 }

@@ -1,0 +1,215 @@
+package artifact
+
+import (
+	"context"
+	"crypto/sha256"
+	"embed"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"log/slog"
+	"os"
+	"regexp"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/google/uuid"
+	"github.com/lowaa/go-server-kit/clock"
+	"github.com/lowaa/go-server-kit/objectstore"
+	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
+	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex"
+	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/ticketing/ident"
+)
+
+//go:embed *.sql
+var migrations embed.FS
+
+var (
+	ErrInvalid = errors.New("artifact: invalid upload")
+	ErrQuota   = errors.New("artifact: storage quota exceeded")
+	ErrScope   = errors.New("artifact: outside calling worker's scope")
+	ErrMissing = errors.New("artifact: revision not found")
+)
+
+type Options struct {
+	Paths                *paths.Paths
+	Agents               *state.Agents
+	Logger               *slog.Logger
+	Clock                clock.Clock
+	MaxBytes, TotalBytes int64
+}
+
+type Store struct {
+	db      *sqlitex.DB
+	objects *objectstore.Local
+	opts    Options
+}
+
+// Open requires the daemon's exclusive data directory lock. Only a
+// previous process can have left reservations behind.
+func Open(ctx context.Context, o *Options) (*Store, error) {
+	if err := os.MkdirAll(o.Paths.ObjectsDir(), 0o700); err != nil {
+		return nil, err
+	}
+	objects, err := objectstore.NewLocal(o.Paths.ObjectsDir())
+	if err != nil {
+		return nil, err
+	}
+	db, err := sqlitex.Open(ctx, &sqlitex.Options{Path: o.Paths.ArtifactsDB(), Logger: o.Logger, Migrations: migrations, Durable: true})
+	if err != nil {
+		_ = objects.Close()
+		return nil, err
+	}
+	s := &Store{db: db, objects: objects, opts: *o}
+	if err = s.recoverUploads(ctx); err != nil {
+		return nil, errors.Join(err, s.Close())
+	}
+	return s, nil
+}
+
+func (s *Store) Close() error { return errors.Join(s.db.Close(), s.objects.Close()) }
+
+type Upload struct {
+	Title, Repo string
+	Size        int64
+	Body        io.Reader
+}
+
+func (s *Store) publisher(ctx context.Context, by ident.Principal, repo string) (string, error) {
+	if !by.Valid() || by.IsUser() {
+		return "", ErrScope
+	}
+	ag, err := s.opts.Agents.Get(ctx, by.Agent)
+	if err != nil {
+		return "", err
+	}
+	if ag.EndedAt != nil || ag.Ticket != by.Ticket {
+		return "", ErrScope
+	}
+	if repo == "" && len(ag.Worktrees) == 0 {
+		return "", nil
+	}
+	for _, wt := range ag.Worktrees {
+		if (repo == "" && wt.Primary) || repo == wt.Repo {
+			return wt.Repo, nil
+		}
+	}
+	return "", ErrScope
+}
+
+func (s *Store) Add(ctx context.Context, by ident.Principal, u *Upload) (*Revision, error) {
+	title := strings.TrimSpace(u.Title)
+	if title == "" || len(title) > 256 || !utf8.ValidString(title) || strings.IndexFunc(title, unicode.IsControl) >= 0 {
+		return nil, fmt.Errorf("%w: give a single-line title of 1 to 256 bytes", ErrInvalid)
+	}
+	if u.Size < 0 || u.Size > s.opts.MaxBytes {
+		return nil, fmt.Errorf("%w: size must be between 0 and %d bytes", ErrInvalid, s.opts.MaxBytes)
+	}
+	repo, err := s.publisher(ctx, by, u.Repo)
+	if err != nil {
+		return nil, err
+	}
+	r := &Revision{ID: uuid.NewString(), Ticket: string(by.Ticket), Agent: string(by.Agent), Repo: repo, Title: title, Size: u.Size}
+	if err = s.reserve(ctx, r); err != nil {
+		return nil, err
+	}
+	hash := sha256.New()
+	err = s.objects.PutIfAbsent(ctx, r.ID, io.TeeReader(u.Body, hash), u.Size)
+	if err != nil {
+		if errors.Is(err, objectstore.ErrSize) || errors.Is(err, io.ErrUnexpectedEOF) {
+			err = fmt.Errorf("%w: body does not match size", ErrInvalid)
+		}
+		// PutIfAbsent never owns an existing key, even on collision.
+		return nil, uploadFailure(err, s.release(context.WithoutCancel(ctx), r.ID))
+	}
+	r.SHA256 = hex.EncodeToString(hash.Sum(nil))
+	if _, err = s.publisher(ctx, by, repo); err == nil {
+		err = s.publish(ctx, r)
+	}
+	if err != nil {
+		return nil, uploadFailure(err, s.discard(context.WithoutCancel(ctx), r.ID))
+	}
+	return r, nil
+}
+
+// A cleanup failure may contain private filesystem or database details.
+// Keep it an internal error even when the upload itself was invalid.
+func uploadFailure(cause, cleanup error) error {
+	if cleanup != nil {
+		return fmt.Errorf("artifact: upload failed (%v), cleanup: %w", cause, cleanup)
+	}
+	return cause
+}
+
+func (s *Store) reserve(ctx context.Context, r *Revision) error {
+	return s.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
+		var used, count int64
+		if err := tx.NewRaw("SELECT coalesce(sum(size),0), count(*) FROM objects").Scan(ctx, &used, &count); err != nil {
+			return err
+		}
+		// Bound metadata as well, including zero-byte uploads.
+		if count >= 100_000 || r.Size > s.opts.TotalBytes-used {
+			return ErrQuota
+		}
+		_, err := tx.NewRaw("INSERT INTO objects (id,size) VALUES (?,?)", r.ID, r.Size).Exec(ctx)
+		return err
+	})
+}
+
+func (s *Store) recoverUploads(ctx context.Context) error {
+	var pending []string
+	if err := s.db.Reader().NewRaw("SELECT id FROM objects WHERE sha256 IS NULL").Scan(ctx, &pending); err != nil {
+		return err
+	}
+	if len(pending) > 0 {
+		if err := removeStaging(ctx, s.opts.Paths.ObjectsDir()); err != nil {
+			return err
+		}
+	}
+	for _, id := range pending {
+		if err := s.discard(ctx, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Store) discard(ctx context.Context, id string) error {
+	if err := s.objects.Delete(ctx, id); err != nil {
+		return err
+	}
+	return s.release(ctx, id)
+}
+
+func (s *Store) release(ctx context.Context, id string) error {
+	return s.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
+		_, err := tx.NewRaw("DELETE FROM objects WHERE id = ? AND sha256 IS NULL", id).Exec(ctx)
+		return err
+	})
+}
+
+// Local v0.7 stages each UUID in a shard before linking the final object.
+// A crash can skip its deferred unlink. List and Delete see only final
+// keys, so match just the kit's staging names under the exclusive lock.
+var stagingPath = regexp.MustCompile(`^[0-9a-f]{2}/\.upload-[A-Z2-7]{26,}$`)
+
+func removeStaging(ctx context.Context, dir string) error {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	return fs.WalkDir(root.FS(), ".", func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.Type().IsRegular() && stagingPath.MatchString(path) {
+			return root.Remove(path)
+		}
+		return ctx.Err()
+	})
+}
