@@ -84,3 +84,12 @@ export const MobileStandalone: StoryObj = { ...Standalone, globals: phone };
 export const MobileSettings: StoryObj = { ...DarkSettings, globals: phone };
 export const MobileTicket: StoryObj = { ...Ticket, globals: phone };
 export const MobileReturnToTicketList: StoryObj = { ...ReturnToTicketList, globals: phone };
+
+export const NetworkListener: StoryObj = {
+  render: () => <Example initial={{ state: "connected", exposed: true }} />,
+};
+
+export const MobileNetworkError: StoryObj = {
+  globals: phone,
+  render: () => <Example dark path="/?menu=open" initial={{ state: "error", exposed: true }} />,
+};

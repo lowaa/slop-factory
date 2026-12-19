@@ -20,5 +20,5 @@
     "erasableSyntaxOnly": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src", "*.config.ts", ".storybook/*.ts"]
+  "include": ["e2e", "src", "*.config.ts", ".storybook/*.ts"]
 }

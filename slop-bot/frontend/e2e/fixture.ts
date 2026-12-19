@@ -1,0 +1,77 @@
+import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { networkInterfaces, tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { createInterface } from "node:readline";
+
+const app = resolve(import.meta.dirname, "../..");
+
+function executable(name: string) {
+  return execFileSync("which", [name], { encoding: "utf8" }).trim();
+}
+
+export function fixture() {
+  const home = mkdtempSync(join(tmpdir(), "sb-"));
+  const bin = join(home, "bin");
+  const binary = join(bin, "slop-bot");
+  const repo = join(home, "sample");
+  const env = {
+    HOME: home, PATH: bin, GIT_CONFIG_NOSYSTEM: "1", GIT_TERMINAL_PROMPT: "0",
+    XDG_CONFIG_HOME: join(home, "config"), XDG_RUNTIME_DIR: join(home, "run"),
+    XDG_STATE_HOME: join(home, "state"), XDG_CACHE_HOME: join(home, "cache"),
+    XDG_DATA_HOME: join(home, "data"), SLOP_BOT_TEST_FAKE_PI: "1",
+  };
+  const run = (command: string, ...args: string[]) =>
+    execFileSync(command, args, { env, cwd: home, encoding: "utf8" }).trim();
+  const cli = (...args: string[]) => run(binary, ...args);
+  function build() {
+    mkdirSync(bin);
+    mkdirSync(env.XDG_RUNTIME_DIR, { mode: 0o700 });
+    symlinkSync(executable("git"), join(bin, "git"));
+    execFileSync("go", ["build", "-trimpath", "-o", binary, "./cmd/slop-bot"], { cwd: app });
+    // Reuse the adapter's scripted RPC peer. No model, Node or tmux in PATH.
+    execFileSync("go", ["test", "-c", "-o", join(bin, "pi"), "./internal/harness/pi"], { cwd: app });
+    run("git", "init", "-q", "-b", "main", "seed");
+    run("git", "-C", "seed", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+      "commit", "-qm", "Fixture", "--allow-empty");
+    run("git", "clone", "-q", "seed", repo);
+  }
+
+  async function start(external = false) {
+    const address = external ? "192.0.2.1" : "127.0.0.1";
+    if (external && !networkInterfaces().lo?.some(entry => entry.address === address)) {
+      throw new Error("External HTTP test requires the private namespace");
+    }
+    const config = join(env.XDG_CONFIG_HOME, "slop-bot");
+    mkdirSync(config, { recursive: true });
+    writeFileSync(join(config, "slop-bot-config.yaml"), [
+      "user: fixture", "default_harness: pi", "harnesses: {pi: {}}",
+      "workspace_dir: ~/workspace", "repos: [{name: sample, path: ~/sample, forge: none}]",
+      `web: {enabled: true, listen: "${address}:0"}`,
+    ].join("\n"));
+    const child = spawn(binary, ["daemon"], { env, cwd: home, stdio: ["ignore", "ignore", "pipe"] });
+    const closed = once(child, "close");
+    const stop = async () => { child.kill(); await closed; };
+    const lines = createInterface({ input: child.stderr });
+    const ready = new Promise<void>((accept, reject) => {
+      let log = "";
+      lines.on("line", line => {
+        log = (log + line + "\n").slice(-4096);
+        if (line.includes("slop-bot daemon running")) accept();
+      });
+      lines.once("close", () => reject(new Error(log)));
+      child.once("error", reject);
+    });
+    try {
+      await ready;
+      const health = JSON.parse(cli("health", "--json"));
+      const origin = "http://" + health.web_addr;
+      return { origin, stop };
+    } catch (error) {
+      await stop();
+      throw error;
+    }
+  }
+  return { build, start, cli, home, binary, env, clean: () => rmSync(home, { recursive: true, force: true }) };
+}

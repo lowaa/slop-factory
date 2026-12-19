@@ -52,7 +52,8 @@ const StopTimeout = shutdown.Drain
 
 // Options are the daemon's inputs.
 type Options struct {
-	Config *config.Config
+	ConfigFile string
+	Config     *config.Config
 	// LoadConfig reads the config file again, as Config was read, for a
 	// reload (`slop-bot config reload`); nil refuses reloads.
 	LoadConfig func() (*config.Config, error)
@@ -387,7 +388,8 @@ func (d *Daemon) routes() {
 	(&observeRoutes{agents: d.state.Agents, events: d.state.Events, transcripts: d.transcripts, clock: o.Clock}).register(d.server)
 	(&hookRoutes{hub: func() *hookHub { _, hub := d.tuiHost(); return hub }}).register(d.server)
 	(&worktreeRoutes{worktrees: d.agents}).register(d.server)
-	(&healthRoutes{startedAt: func() time.Time { return d.startedAt }, socket: o.Paths.Socket(), feed: d.tickets}).register(d.server)
+	(&healthRoutes{webAddr: d.web.Addr(), configFile: o.ConfigFile,
+		startedAt: func() time.Time { return d.startedAt }, socket: o.Paths.Socket(), feed: d.tickets}).register(d.server)
 }
 
 // SweepEvery is how often the retention sweep runs: retention is counted

@@ -1,8 +1,20 @@
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), {
+    name: "slop-bot-worker",
+    apply: "build",
+    generateBundle(_, bundle) {
+      const assets = JSON.stringify(Object.keys(bundle).filter(path => path.startsWith("assets/")).toSorted());
+      const source = readFileSync(new URL("./worker.js", import.meta.url), "utf8").replace("__ASSETS__", assets);
+      const version = createHash("sha256").update(source).digest("hex");
+      this.emitFile({ type: "asset", fileName: "worker.js", source: source.replace("__VERSION__", version) });
+      this.emitFile({ type: "asset", fileName: ".gitattributes", source: "# npm run package in slop-bot/frontend (Vite)\n* linguist-generated=true\n" });
+    },
+  }],
   server: { host: "127.0.0.1" },
   test: {
     environment: "jsdom",

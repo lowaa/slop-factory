@@ -46,3 +46,8 @@
 !slop-bot/frontend/.gitignore
 !slop-bot/frontend/.storybook/**
 !slop-bot/frontend/src/**
+!slop-bot/frontend/worker.js
+!slop-bot/frontend/public/**
+!slop-bot/webapi/gen/**
+!slop-bot/frontend/e2e/**
+!slop-bot/internal/webapi/dist/**

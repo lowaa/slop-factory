@@ -24,6 +24,7 @@ import (
 
 // installFlags shape a first install; a re-run keeps the user's config.
 type installFlags struct {
+	web       bool
 	binary    string
 	repos     []string
 	harnesses []string
@@ -41,6 +42,7 @@ func (a *app) installCmd() *cobra.Command {
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error { return a.install(cmd, f) },
 	}
+	cmd.Flags().BoolVar(&f.web, "web", false, "enable the web interface on loopback (preserves existing web settings)")
 	cmd.Flags().StringVar(&f.binary, "binary", "",
 		"absolute path of the slop-bot binary the service runs (default: this one)")
 	cmd.Flags().StringArrayVar(&f.repos, "repo", nil,
@@ -61,6 +63,9 @@ func (a *app) install(cmd *cobra.Command, f *installFlags) error {
 		if newConfig, err = a.defaultConfig(p, f); err != nil {
 			return err
 		}
+		if f.web {
+			newConfig = append(newConfig, setup.WebSection...)
+		}
 		lc.cfg, lc.err = config.Parse(newConfig, filepath.Dir(lc.path), a.deps.Env.Home)
 	case !lc.missing && len(f.repos)+len(f.harnesses) > 0:
 		out.printf("note: keeping your config at %s; --repo and --harness only shape a new one, so edit it instead\n\n",
@@ -74,18 +79,8 @@ func (a *app) install(cmd *cobra.Command, f *installFlags) error {
 		return fmt.Errorf("install stopped before writing anything: %w", errChecksFailed)
 	}
 	sum := &installSummary{p: p, cfg: lc.cfg, configFile: lc.path, configFlag: a.configPath != ""}
-	var err error
-	if newConfig != nil {
-		if sum.configWritten, err = setup.WriteNew(lc.path, newConfig); err != nil {
-			return fmt.Errorf("writing %s: %w", lc.path, err)
-		}
-	}
-	// Only the default location: a briefing the user pointed elsewhere is
-	// theirs to write, and doctor has already said if it's missing.
-	if lc.cfg.BriefingPath == p.DefaultBriefing() {
-		if sum.briefingWritten, err = setup.WriteNew(lc.cfg.BriefingPath, []byte(setup.BriefingStub)); err != nil {
-			return fmt.Errorf("writing %s: %w", lc.cfg.BriefingPath, err)
-		}
+	if err := a.installFiles(sum, newConfig, f.web, out); err != nil {
+		return err
 	}
 	m, err := a.installService(cmd, p, f.binary, sum)
 	if err != nil {
@@ -99,7 +94,39 @@ func (a *app) install(cmd *cobra.Command, f *installFlags) error {
 	sum.runtimeDir = m.ExpectedRuntimeDir()
 	out.printf("\n")
 	sum.write(out, a.deps.Env.OS)
+	if sum.cfg.Web.Enabled {
+		a.reportWeb(cmd.Context(), out, sum)
+	}
 	return out.err
+}
+
+func (a *app) installFiles(sum *installSummary, newConfig []byte, enable bool, out *errWriter) error {
+	var err error
+	if newConfig != nil {
+		if sum.configWritten, err = setup.WriteNew(sum.configFile, newConfig); err != nil {
+			return fmt.Errorf("writing %s: %w", sum.configFile, err)
+		}
+	}
+	if enable && newConfig == nil && !sum.cfg.Web.Enabled {
+		updated, err := setup.EnableWeb(sum.configFile, a.deps.Env.Home)
+		if err != nil {
+			return err
+		}
+		if updated == nil {
+			out.printf("web remains disabled: edit web.enabled in %s to enable it.\n", sum.configFile)
+		} else {
+			sum.cfg = updated
+			out.printf("added web settings to %s\n", sum.configFile)
+		}
+	}
+	// Only the default location: a briefing the user pointed elsewhere is
+	// theirs to write, and doctor has already said if it's missing.
+	if sum.cfg.BriefingPath == sum.p.DefaultBriefing() {
+		if sum.briefingWritten, err = setup.WriteNew(sum.cfg.BriefingPath, []byte(setup.BriefingStub)); err != nil {
+			return fmt.Errorf("writing %s: %w", sum.cfg.BriefingPath, err)
+		}
+	}
+	return nil
 }
 
 func (a *app) defaultConfig(p *paths.Paths, f *installFlags) ([]byte, error) {

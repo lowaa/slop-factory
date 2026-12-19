@@ -13,6 +13,7 @@ if [[ ${1:-} != storybook ]]; then
   for check in lint typecheck test build; do
     npm run "${check}" -w "${app}"
   done
+  diff -r "${app}/dist" slop-bot/internal/webapi/dist
 fi
 if [[ ${1:-} != unit ]]; then
   npm run test:storybook -w "${app}"

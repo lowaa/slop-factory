@@ -1,7 +1,8 @@
 .shell {
   display: grid;
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
-  height: 100dvh;
+  flex: 1;
+  min-height: 0;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   overflow-wrap: anywhere;
 
@@ -153,4 +154,18 @@
     font-size: var(--text-sm);
     font-variant-numeric: tabular-nums;
   }
+}
+
+.workspace {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+}
+
+.exposure {
+  background: var(--color-danger-bg);
+  color: var(--color-danger);
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--text-sm);
+  text-align: center;
 }

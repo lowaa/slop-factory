@@ -41,7 +41,7 @@ type Deps struct {
 	ServiceRunner execx.Runner
 	// FindBinary is the slop-bot binary the service should run.
 	FindBinary func() (string, error)
-	// Commands runs doctor's probes: each harness's version, sign-in and
+	// Commands runs the browser opener and doctor's probes: each harness's version, sign-in and
 	// model list.
 	Commands execx.Runner
 	// Stdin answers `uninstall --purge`'s confirmation, and is the terminal
@@ -66,8 +66,8 @@ type Deps struct {
 	// upgradeOptions adjusts upgrade-build's builder: in-package tests
 	// point it at a fixture repo and a git of their own.
 	upgradeOptions func(*upgrade.Options)
-	// healthWait bounds upgrade-build's wait for the restarted daemon;
-	// zero is defaultHealthWait.
+	// healthWait bounds the wait for the restarted daemon;
+	// zero selects the production timeout for install or upgrade.
 	healthWait time.Duration
 }
 
@@ -125,6 +125,7 @@ func (a *app) root() *cobra.Command {
 		a.pathsCmd(),
 		a.daemonCmd(),
 		a.healthCmd(),
+		a.webCmd(),
 		a.serviceCmd(),
 		a.doctorCmd(),
 		a.installCmd(),
@@ -234,8 +235,15 @@ func (a *app) daemonCmd() *cobra.Command {
 			if newDaemon == nil {
 				newDaemon = daemon.New
 			}
+			configFile, err := a.serviceConfigFile()
+			if err != nil {
+				return err
+			}
+			if configFile == "" {
+				configFile = p.ConfigFile()
+			}
 			d, err := newDaemon(&daemon.Options{
-				Config: cfg, Paths: p, Logger: logger, Clock: clock.Real{},
+				ConfigFile: configFile, Config: cfg, Paths: p, Logger: logger, Clock: clock.Real{},
 				CLIReference: AgentReference(cmd.Root()),
 				// A reload reads the file the daemon started on, as it did.
 				LoadConfig: func() (*config.Config, error) { return a.loadConfig(p) },

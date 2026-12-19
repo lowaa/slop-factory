@@ -103,13 +103,17 @@ function useReturn(view: string, showMenu: boolean, ticket?: string) {
   return close;
 }
 
+function selectedTicket(connection: Connection, ticket?: string) {
+  return connection.state === "connected" ? connection.tickets?.find(t => t.id === ticket) : undefined;
+}
+
 export function Shell(props: ShellProps) {
   const { section, menu, ticket } = useRoute();
   const desktop = !screens.useMatches("mobile", "down");
   const [collapsed, setCollapsed] = useState(false);
   const showMenu = !desktop && menu;
   const { connection } = props;
-  const selected = connection.state === "connected" ? connection.tickets?.find(t => t.id === ticket) : undefined;
+  const selected = selectedTicket(connection, ticket);
   const view = section.id;
   const root = usePaneFocus(showMenu, ticket, view);
   const positions = useRef(new Map<string, number>());
@@ -122,39 +126,46 @@ export function Shell(props: ShellProps) {
   const close = useReturn(view, showMenu, ticket);
 
   return (
-    <div className="shell" data-desktop={desktop} ref={root}>
-      <Navigation current={view} hidden={!desktop && !menu} desktop={desktop}
-        collapsed={collapsed} toggle={() => setCollapsed(!collapsed)} close={close} />
-      <main hidden={showMenu || (!desktop && !!ticket)}>
-        <header className="bar">
-          {!desktop && (
-            <Link to="/" search={{ view, menu: "open" }} className="menu-button" aria-label="Open navigation">
-              <Menu aria-hidden size={21} />
-            </Link>
-          )}
-          <h1 tabIndex={-1}>{section.title}</h1>
-          <span className="connection" data-state={connection.state}>
-            {connection.state !== "connected" && <Unplug aria-hidden size={14} />}
-            {status[connection.state]}
-          </span>
-        </header>
-        <div className="scroll" key={view} ref={showMenu ? null : restore}>
-          <Content {...props} />
+    <div className="workspace">
+      {connection.exposed && (
+        <div className="exposure" role="alert">
+          <strong>No login.</strong> Anyone who can reach this network listener has developer access.
         </div>
-      </main>
-      {ticket && !showMenu && (
-        <aside aria-label="Ticket details">
-          <header className="bar">
-            <Button variant="ghost" onClick={close} aria-label={desktop ? "Close ticket" : "Back to work"}>
-              {desktop ? <X aria-hidden size={20} /> : <><ArrowLeft aria-hidden size={18} />Back</>}
-            </Button>
-            <h2 tabIndex={-1}>Ticket #{ticket}</h2>
-          </header>
-          <div className="scroll detail" key={ticket}>
-            {selected ? <><h3>{selected.title}</h3>{selected.detail}</> : <p>This ticket is unavailable.</p>}
-          </div>
-        </aside>
       )}
+      <div className="shell" data-desktop={desktop} ref={root}>
+        <Navigation current={view} hidden={!desktop && !menu} desktop={desktop}
+          collapsed={collapsed} toggle={() => setCollapsed(!collapsed)} close={close} />
+        <main hidden={showMenu || (!desktop && !!ticket)}>
+          <header className="bar">
+            {!desktop && (
+              <Link to="/" search={{ view, menu: "open" }} className="menu-button" aria-label="Open navigation">
+                <Menu aria-hidden size={21} />
+              </Link>
+            )}
+            <h1 tabIndex={-1}>{section.title}</h1>
+            <span className="connection" data-state={connection.state}>
+              {connection.state !== "connected" && <Unplug aria-hidden size={14} />}
+              {status[connection.state]}
+            </span>
+          </header>
+          <div className="scroll" key={view} ref={showMenu ? null : restore}>
+            <Content {...props} />
+          </div>
+        </main>
+        {ticket && !showMenu && (
+          <aside aria-label="Ticket details">
+            <header className="bar">
+              <Button variant="ghost" onClick={close} aria-label={desktop ? "Close ticket" : "Back to work"}>
+                {desktop ? <X aria-hidden size={20} /> : <><ArrowLeft aria-hidden size={18} />Back</>}
+              </Button>
+              <h2 tabIndex={-1}>Ticket #{ticket}</h2>
+            </header>
+            <div className="scroll detail" key={ticket}>
+              {selected ? <><h3>{selected.title}</h3>{selected.detail}</> : <p>This ticket is unavailable.</p>}
+            </div>
+          </aside>
+        )}
+      </div>
     </div>
   );
 }
