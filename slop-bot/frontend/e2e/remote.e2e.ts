@@ -3,10 +3,8 @@ import { once } from "node:events";
 import { connect, createServer } from "node:net";
 import { test } from "node:test";
 import { chromium, type Page } from "playwright";
-import { build } from "vite";
 import { fixture } from "./fixture.ts";
 import { gateway, origin } from "./gateway.ts";
-import type * as Activity from "./activity.ts";
 
 // Model an SSH local forward without a login, sshd or a second machine.
 // Map the browser's same-port URL to the relay's ephemeral local socket.
@@ -61,26 +59,20 @@ async function denied(page: Page, backend: string) {
 }
 
 async function streamCheck(page: Page, box: ReturnType<typeof fixture>, drop: () => void) {
-  // Exercise the generated client in the browser independently of which
-  // screens in the packaged UI currently subscribe to activity.
-  const bundle = await build({
-    configFile: false, logLevel: "silent",
-    build: { write: false, lib: { entry: "e2e/activity.ts", name: "activity", formats: ["iife"] } },
-  });
-  assert.ok(Array.isArray(bundle));
-  const client = await page.evaluateHandle<typeof Activity>(bundle[0].output[0].code + "\nactivity");
-  const stream = await client.evaluateHandle(api => api.follow());
+  const snapshot = (max: string) => page.waitForResponse(async response =>
+    response.url().endsWith("/GetDashboard") && response.ok() && (await response.json()).maxLive === max);
+  const live = snapshot("20");
   box.cli("concurrency", "set", "max_live=20");
-  const first = await stream.evaluate(s => s.nextEvent());
-  assert.equal(first.kind, "concurrency.changed");
+  const { cursor } = await (await live).json();
+  assert.ok(BigInt(cursor) > 0n);
+
+  const resumed = page.waitForRequest("**/FollowActivity");
+  const fresh = snapshot("21");
   drop();
-  await assert.rejects(stream.evaluate(s => s.nextEvent()), /network|fetch|terminated|protocol/i);
   box.cli("concurrency", "set", "max_live=21");
-  const resumed = await client.evaluateHandle((api, after) => api.follow(after), first.seq);
-  const second = await resumed.evaluate(s => s.nextEvent());
-  assert.equal(second.kind, first.kind);
-  assert.ok(second.seq > first.seq);
-  await resumed.evaluate(s => s.close());
+  assert.ok((await resumed).postData()?.includes(`"after":"${cursor}"`));
+  assert.ok(BigInt((await (await fresh).json()).cursor) > BigInt(cursor));
+  await page.getByText("Connected", { exact: true }).waitFor();
 }
 
 async function checkUpdate(page: Page) {
@@ -92,7 +84,15 @@ async function checkUpdate(page: Page) {
   await page.close();
   await next.goto(origin);
   await next.waitForFunction(async () => !await caches.has("slop-bot-static-old"));
+  // Wait for the initial checkpoint's refresh before changing the limit.
+  await next.getByText("Connected", { exact: true }).waitFor();
+  let following = false;
+  const refresh = next.waitForResponse(response => {
+    if (response.url().endsWith("/FollowActivity")) following = true;
+    return following && response.url().endsWith("/GetDashboard");
+  });
   await next.reload();
+  await refresh;
   await next.getByText("Connected", { exact: true }).waitFor();
   assert.ok(await next.evaluate(() => Boolean(navigator.serviceWorker.controller)));
   const cdp = await next.context().newCDPSession(next);
