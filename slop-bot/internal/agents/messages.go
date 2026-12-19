@@ -59,7 +59,6 @@ func (m *Manager) tell(ctx context.Context, req *tellReq) (*state.Message, error
 	if req.interrupt && !from.IsUser() {
 		return nil, fmt.Errorf("%w: --interrupt", ErrUserOnly)
 	}
-	sender := state.PartyOf(from)
 	if req.to == "user" {
 		return m.tellTheUser(ctx, from, req.text)
 	}
@@ -71,22 +70,51 @@ func (m *Manager) tell(ctx context.Context, req *tellReq) (*state.Message, error
 	if err != nil {
 		return nil, err
 	}
-	m.event(ctx, EventQueued, a.ID, a.Ticket, &api.QueuedPayload{To: string(a.ID), From: string(sender)})
-	switch r, ok := m.runner(a.ID); {
+	m.notifyMessage(ctx, a.ID, a.Ticket, msg.From, req.interrupt)
+	return msg, nil
+}
+
+// SendMessage sends user text without answering any question or authorising an action.
+func (m *Manager) SendMessage(ctx context.Context, p ident.Principal, req *state.UserMessage) (int64, error) {
+	return m.userMessage(ctx, p, req, 0)
+}
+
+// AnswerQuestion answers only the named ordinary question. A stale target
+// or competing answer returns state.ErrConflict.
+func (m *Manager) AnswerQuestion(ctx context.Context, p ident.Principal, req *state.UserMessage, askID int64) (int64, error) {
+	if askID <= 0 {
+		return 0, fmt.Errorf("%w: invalid question ID", state.ErrConflict)
+	}
+	return m.userMessage(ctx, p, req, askID)
+}
+
+func (m *Manager) userMessage(ctx context.Context, p ident.Principal, req *state.UserMessage, askID int64) (int64, error) {
+	if !p.Valid() || !p.IsUser() {
+		return 0, ErrUserOnly
+	}
+	id, ticket, err := m.opts.State.Messages.QueueUserMessage(ctx, req, askID)
+	if err == nil && ticket != "" {
+		m.notifyMessage(ctx, req.Agent, ticket, state.UserParty, false)
+	}
+	return id, err
+}
+
+func (m *Manager) notifyMessage(ctx context.Context, id ident.AgentID, ticket ident.TicketID, sender state.Party, interrupt bool) {
+	m.event(ctx, EventQueued, id, ticket, &api.QueuedPayload{To: string(id), From: string(sender)})
+	switch r, ok := m.runner(id); {
 	case ok:
 		// Its machine delivers it now, steers it into the running turn, or
 		// leaves it for the turn's end (an interrupt's, or an attach's
 		// hand-back). It is stored, so the tell stands if the caller goes.
 		if _, err := r.actor.Call(ctx, func(agentfsm.CallID) agentfsm.Event {
-			return agentfsm.Tell{When: r.now(), Interrupt: req.interrupt}
+			return agentfsm.Tell{When: r.now(), Interrupt: interrupt}
 		}, fsmactor.Durable()); err != nil && ctx.Err() == nil {
-			m.opts.Logger.Debug("agents: telling an agent's machine of a message", "agent", a.ID, "err", err)
+			m.opts.Logger.Debug("agents: telling an agent's machine of a message", "agent", id, "err", err)
 		}
 	default:
 		// A parked agent is resumed to read it.
-		m.wakeParked(a.ID)
+		m.wakeParked(id)
 	}
-	return msg, nil
 }
 
 // enqueueTell queues the tell for agent: as the answer to its open asks
