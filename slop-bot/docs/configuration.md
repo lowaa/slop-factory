@@ -51,6 +51,7 @@ applies these keys while it runs:
 | `default_harness` | Tickets not yet started that leave their harness blank go to the new one. A `harness default` switch stays over it. |
 | `harnesses` | An added harness is loaded and can take tickets; a removed one is unloaded; a changed one (its driver, model, permissions, API key opt-in or threshold) is rebuilt. Agents already running keep the harness they started on. |
 | `repos` | An added repo can be named by tickets; a removed or changed one is gone, or changed, for the worktrees made from now. |
+| `repo_roots` | The directories scanned for repos; changes apply immediately (and a reload also discovers new repos under unchanged roots). |
 | `doctor.require` | The next `doctor` checks the new list. |
 
 A reload is refused, and nothing of it is applied, when it would:
@@ -89,6 +90,7 @@ Durations are Go duration strings: `15m`, `24h`, `720h`.
 | `default_harness` | string | `claude-code` | The harness a ticket with no `--harness` runs on. Must be listed under `harnesses`. `slop-bot harness default <name>` switches it while the daemon runs, without editing this file. |
 | `agents_may_set_urgent` | bool | `true` | Whether an agent may file a ticket as urgent (with a required reason). The user always may. |
 | `ticketing.system` | string | `local` | Use local SQLite or [`github` for GitHub Issues](github_issues.md). |
+| `repo_roots` | list of paths | empty | Directories scanned at load/reload for immediate subdirectories that are git checkouts; each becomes a repo named after its directory unless that name/path is already in `repos`. Missing roots are skipped. |
 | `repos[].name` | string | none | The repo's name in the lookup, and part of its worktree directory name. A letter or digit first, then letters, digits, `.`, `_` or `-`; no `..`; at most 100 characters; unique. |
 | `repos[].path` | path | none | The repo's checkout on this machine. Required, and unique: two names for one checkout are refused. |
 | `repos[].git_remote` | string | none | Accepted and kept, but nothing reads it yet (reserved for multi-machine use). |

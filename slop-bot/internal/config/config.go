@@ -37,6 +37,7 @@ type Config struct {
 	AgentsMaySetUrgent *bool                     `yaml:"agents_may_set_urgent"`
 	Ticketing          Ticketing                 `yaml:"ticketing"`
 	Repos              []Repo                    `yaml:"repos"`
+	RepoRoots          []string                  `yaml:"repo_roots"`
 	Concurrency        Concurrency               `yaml:"concurrency"`
 	Autonomy           Autonomy                  `yaml:"autonomy"`
 	Harnesses          map[string]*HarnessConfig `yaml:"harnesses"`
@@ -457,6 +458,11 @@ func (c *Config) resolvePaths(dir, home string) error {
 			return fmt.Errorf("config: briefing_path: %w", err)
 		}
 	}
+	for i := range c.RepoRoots {
+		if c.RepoRoots[i], err = ExpandPath(c.RepoRoots[i], dir, home); err != nil {
+			return fmt.Errorf("config: repo_roots[%d]: %w", i, err)
+		}
+	}
 	for i := range c.Repos {
 		for j := range c.Repos[i].Triggers {
 			t := &c.Repos[i].Triggers[j].Ticket
@@ -469,7 +475,50 @@ func (c *Config) resolvePaths(dir, home string) error {
 			return fmt.Errorf("config: repos[%d].path: %w", i, err)
 		}
 	}
+	c.discoverRepos()
 	return nil
+}
+
+// discoverRepos adds git checkouts directly under repo_roots to the repo
+// lookup, so a new repo needs no config edit: explicit repos win, and a name
+// or path already listed is skipped.
+func (c *Config) discoverRepos() {
+	if len(c.RepoRoots) == 0 {
+		return
+	}
+	names := map[string]bool{}
+	paths := map[string]bool{}
+	for i := range c.Repos {
+		names[c.Repos[i].Name] = true
+		paths[filepath.Clean(c.Repos[i].Path)] = true
+	}
+	add := func(path string) {
+		name := filepath.Base(path)
+		if CheckRepoName(name) != nil || names[name] || paths[filepath.Clean(path)] {
+			return
+		}
+		if _, err := os.Stat(filepath.Join(path, ".git")); err != nil {
+			return
+		}
+		names[name], paths[filepath.Clean(path)] = true, true
+		c.Repos = append(c.Repos, Repo{Name: name, Path: filepath.Clean(path)})
+	}
+	for _, root := range c.RepoRoots {
+		if _, err := os.Stat(filepath.Join(root, ".git")); err == nil {
+			add(root)
+			continue
+		}
+		entries, err := os.ReadDir(root)
+		if err != nil {
+			continue
+		}
+		for _, entry := range entries {
+			path := filepath.Join(root, entry.Name())
+			if st, err := os.Stat(path); err == nil && st.IsDir() {
+				add(path)
+			}
+		}
+	}
 }
 
 // ExpandPath is how the config reads a path: "~" and "~/" are home, and a

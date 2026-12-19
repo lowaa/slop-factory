@@ -15,11 +15,12 @@ const (
 	KeyDefaultHarness = "default_harness"
 	KeyHarnesses      = "harnesses"
 	KeyRepos          = "repos"
+	KeyRepoRoots      = "repo_roots"
 	KeyDoctorRequire  = "doctor.require"
 )
 
 // LiveKeys are the keys a reload applies, in the order it reports them.
-var LiveKeys = []string{KeyDefaultHarness, KeyHarnesses, KeyRepos, KeyDoctorRequire}
+var LiveKeys = []string{KeyDefaultHarness, KeyHarnesses, KeyRepos, KeyRepoRoots, KeyDoctorRequire}
 
 // ErrInvalidReload is a reload whose result wouldn't validate: the new
 // file's live keys against the settings that wait for a restart.
@@ -91,7 +92,7 @@ func (c *Config) Reload(next *Config) (*Reload, error) {
 	if base.Ticketing.System == TicketingGitHub && !reflect.DeepEqual(base.Repos, next.Repos) {
 		return nil, fmt.Errorf("%w: restart slop-bot to change GitHub ticket repositories", ErrInvalidReload)
 	}
-	out.Repos = next.Repos
+	out.Repos, out.RepoRoots = next.Repos, next.RepoRoots
 	out.Doctor = next.Doctor
 	out.set = map[string]bool{}
 	for k := range base.set {
@@ -116,6 +117,9 @@ func (c *Config) Reload(next *Config) (*Reload, error) {
 	}
 	r.Applied = append(r.Applied, diff(KeyHarnesses, base.Harnesses, next.Harnesses)...)
 	r.Applied = append(r.Applied, diff(KeyRepos, repoMap(base.Repos), repoMap(next.Repos))...)
+	if !slices.Equal(base.RepoRoots, next.RepoRoots) {
+		r.Applied = append(r.Applied, Change{Key: KeyRepoRoots, What: Changed})
+	}
 	if !slices.Equal(base.Doctor.Require, next.Doctor.Require) {
 		r.Applied = append(r.Applied, Change{Key: KeyDoctorRequire, What: Changed})
 	}
