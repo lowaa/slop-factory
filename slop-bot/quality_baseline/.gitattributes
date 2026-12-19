@@ -1,0 +1,2 @@
+# Written by slop-bot/quality.sh --prune --only=coverage.
+coverage.txt linguist-generated=true
