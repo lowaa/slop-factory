@@ -106,7 +106,7 @@ func (t *Terminals) take(r *http.Request, protocol string) *session {
 func (t *Terminals) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	protocols := r.Header.Values("Sec-WebSocket-Protocol")
 	if len(protocols) != 1 || r.URL.RawQuery != "" || r.ContentLength != 0 {
-		http.Error(w, "invalid terminal request", http.StatusBadRequest)
+		http.NotFound(w, r)
 		return
 	}
 	s := t.take(r, protocols[0])
