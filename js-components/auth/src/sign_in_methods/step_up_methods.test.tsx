@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { renderHook, waitFor } from "@testing-library/react";
 import { stepUpMethodsOf, useStepUpMethods } from "./step_up_methods";
 import type { SignInMethods } from "./types";
@@ -33,6 +33,16 @@ describe("stepUpMethodsOf", () => {
 });
 
 describe("useStepUpMethods", () => {
+  it("keeps the initial load when the caller supplies a new callback", async () => {
+    const load = vi.fn(async () => ({ withPassword: true, providers: [] }));
+    const replacement = vi.fn(async () => ({ withPassword: false, providers: [] }));
+    const { result, rerender } = renderHook((loader) => useStepUpMethods(loader), { initialProps: load });
+    await waitFor(() => expect(result.current.status).toBe("loaded"));
+    rerender(replacement);
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(replacement).not.toHaveBeenCalled();
+  });
+
   it("loads, then reports what was loaded", async () => {
     const { result } = renderHook(() => useStepUpMethods(async () => ({ withPassword: true, providers: [configured[0]] })));
     expect(result.current.status).toBe("loading");

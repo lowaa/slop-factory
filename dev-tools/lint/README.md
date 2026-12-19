@@ -46,8 +46,10 @@ needed the root's full `npm ci` in every job and run knip a dozen times.
 
 **oxlint's `vite-plus` peer.** oxlint lists `vite-plus` as an optional peer,
 and npm still resolves it when the lockfile is regenerated. Each release
-peers one `@vitest/browser-playwright` (1.7.0 wants 5.1.0, the version the
-workspaces pin), so it tracks vitest. If a regeneration fails on it, the
+peers one `@vitest/browser-playwright`, so it tracks vitest. Keep the root
+and workspace pins for Vitest and its Playwright provider in sync. Storybook
+and jest-dom resolve Vitest from the root when npm hoists them there.
+If a regeneration fails on the `vite-plus` peer, the
 vitest bump it is asking for is the fix; an `overrides` entry pinning an
 older `vite-plus` only defers it.
 

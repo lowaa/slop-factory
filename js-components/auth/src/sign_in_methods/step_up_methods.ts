@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { LoginProvider } from "../config";
 import type { SignInMethods } from "./types";
 
@@ -28,17 +28,17 @@ export type StepUpMethodsState =
 // load, which an app backs with its own endpoint (and may build with
 // stepUpMethodsOf). load is read once per mount.
 export function useStepUpMethods(load: () => Promise<StepUpMethods>): StepUpMethodsState {
+  const initialLoad = useRef(load);
   const [state, setState] = useState<StepUpMethodsState>({ status: "loading" });
   useEffect(() => {
     let cancelled = false;
-    load().then(
+    initialLoad.current().then(
       (m) => !cancelled && setState({ status: "loaded", ...m }),
       () => !cancelled && setState({ status: "error" }),
     );
     return () => {
       cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return state;
 }
