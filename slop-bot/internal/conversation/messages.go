@@ -10,7 +10,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex"
 )
 
-// RevisionID identifies one immutable artifact.Revision, never its series.
+// ArtifactRef identifies one immutable artifact.Revision by ID.
 type ArtifactRef struct {
 	RevisionID string `json:"revision_id"`
 }
