@@ -56,6 +56,39 @@ type planConv struct {
 
 func (c *planConv) AttachPlan(context.Context) (*harness.AttachPlan, error) { return c.plan, c.err }
 
+func TestBrowserSelectionCannotFollowAMoveOrWakeAGoneWorker(t *testing.T) {
+	t.Parallel()
+	a := storedAgent(t)
+	m := a.mgr()
+	m.slots.do(func(p *pool) { track(p, a) })
+	a.setSession(nil)
+	unavailable, err := m.Terminal(t.Context(), a.id)
+	require.NoError(t, err)
+	assert.Empty(t, unavailable.Mode)
+
+	cmd := &harness.LaunchSpec{Path: "tui"}
+	plan := &harness.AttachPlan{Kind: harness.Join, Command: cmd, Display: cmd,
+		Input: func(context.Context, []byte) error { return nil }}
+	a.setSession(&session{
+		conv: &planConv{plan: plan}, exited: make(chan struct{}),
+		caps: harness.Capabilities{Joinable: true, OutlivesDaemon: true},
+	})
+	target, err := m.Terminal(t.Context(), a.id)
+	require.NoError(t, err)
+	require.Equal(t, "join", target.Mode)
+	req := &AttachRequest{Terminal: target, Holder: "browser"}
+	a.move.Lock()
+	_, err = m.Attach(t.Context(), req)
+	a.move.Unlock()
+	require.ErrorIs(t, err, ErrNoLiveAgent)
+	assert.ErrorContains(t, err, "moving")
+
+	m.slots.forget(a.id)
+	_, err = m.Attach(t.Context(), req)
+	require.ErrorIs(t, err, ErrNoLiveAgent)
+	assert.Nil(t, leaseOf(t, a))
+}
+
 func TestBrowserRefusesCLIOnlyPlans(t *testing.T) {
 	t.Parallel()
 	m := bareManager(t, 4)

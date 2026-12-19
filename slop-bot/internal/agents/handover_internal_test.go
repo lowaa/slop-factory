@@ -15,6 +15,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
 // These test the hand-over's lease and token writes at their own seam,
@@ -111,6 +112,48 @@ func TestARotatedTokenRetiresTheOldOne(t *testing.T) {
 	require.ErrorIs(t, err, errNoTokens)
 	_, err = agents.AgentForTokenHash(ctx, control.HashToken(token))
 	assert.NoError(t, err, "still the agent's")
+}
+
+func TestCancelledHandoverPreservesTheLeaseAndCredentials(t *testing.T) {
+	t.Parallel()
+	h, a := handingOver(t)
+	var logs bytes.Buffer
+	h.logger = slog.New(slog.NewTextHandler(&logs, nil))
+	const holder = "private-holder"
+	require.NoError(t, h.take(t.Context(), a.id, holder))
+	before := leaseOf(t, a)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	token, err := h.rotate(ctx, a.id)
+	require.ErrorIs(t, err, context.Canceled)
+	assert.Empty(t, token)
+	require.ErrorIs(t, h.renew(ctx, a.id, holder), context.Canceled)
+	h.release(ctx, a.id, holder)
+	assert.Contains(t, logs.String(), "releasing an attach lease")
+	assert.NotContains(t, logs.String(), holder)
+	assert.Equal(t, before, leaseOf(t, a))
+	principal, err := a.mgr().opts.State.Agents.AgentForTokenHash(t.Context(), control.HashToken("token"))
+	require.NoError(t, err)
+	assert.Equal(t, a.id, principal.Agent)
+}
+
+func TestHandBackCannotClaimAResumeDuringShutdown(t *testing.T) {
+	t.Parallel()
+	a := storedAgent(t)
+	m := a.mgr()
+	_, done, err := m.claimStart(t.Context(), a.ticket, a.pool)
+	require.NoError(t, err)
+	defer done()
+
+	// Shutdown can start while a hand-back is waiting for the original
+	// spawn to settle, or before it even asks for the ticket's place.
+	m.startBusy = func(ident.TicketID) { m.cancelBase() }
+	_, _, err = m.claimStart(t.Context(), a.ticket, a.pool)
+	require.ErrorIs(t, err, ErrStopping)
+	require.True(t, m.slots.beginDrain())
+	_, _, err = m.claimStart(t.Context(), a.ticket, a.pool)
+	require.ErrorIs(t, err, ErrStopping)
 }
 
 var errNoTokens = errors.New("no tokens today")
