@@ -1,7 +1,8 @@
 .markdown {
   overflow-wrap: anywhere;
   font-size: 0.9rem;
-  line-height: 1.38;
+  line-height: 1.35;
+  white-space: normal;
 
   > :first-child {
     margin-top: 0;
@@ -12,7 +13,7 @@
   }
 
   p {
-    margin: 0.3rem 0;
+    margin: 0.25rem 0;
     white-space: normal;
   }
 
@@ -22,7 +23,7 @@
   h4,
   h5,
   h6 {
-    margin: 0.55rem 0 0.25rem;
+    margin: 0.5rem 0 0.2rem;
     font-weight: 700;
     line-height: 1.25;
   }
@@ -44,16 +45,16 @@
 
   ul,
   ol {
-    margin: 0.25rem 0;
+    margin: 0.2rem 0;
     padding-left: 1.35rem;
   }
 
   li {
-    margin: 0.08rem 0;
+    margin: 0.05rem 0;
   }
 
   li > p {
-    margin: 0.1rem 0;
+    margin: 0.08rem 0;
   }
 
   li > ul,

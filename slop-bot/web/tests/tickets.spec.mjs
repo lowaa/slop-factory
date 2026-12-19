@@ -129,6 +129,7 @@ test.describe("ticket dialogs and drawer", () => {
     const drawer = page.getByTestId("ticket-drawer");
     const bodyEl = drawer.getByTestId("drawer-body");
     await expect(bodyEl.locator("h2")).toHaveText("Scope");
+    expect(await bodyEl.locator("li").first().evaluate((el) => getComputedStyle(el).whiteSpace)).toBe("normal");
     await expect(bodyEl.locator("strong")).toHaveText("bold");
     await expect(bodyEl.locator("li")).toHaveCount(3);
     await expect(bodyEl.locator("li code")).toHaveText("inline code");
