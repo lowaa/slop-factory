@@ -12,10 +12,7 @@ export default defineConfig({
       provider: playwright({ contextOptions: { hasTouch: true } }),
       enabled: true,
       headless: true,
-      instances: [
-        { name: "desktop", browser: "chromium", viewport: { width: 1280, height: 800 } },
-        { name: "mobile", browser: "chromium", viewport: { width: 375, height: 740 } },
-      ],
+      instances: [{ browser: "chromium" }],
     },
   },
 });

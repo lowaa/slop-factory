@@ -113,6 +113,7 @@ export function Shell(props: ShellProps) {
   const view = section.id;
   const root = usePaneFocus(showMenu, ticket, view);
   const positions = useRef(new Map<string, number>());
+  // Detach before the mobile menu hides the pane. A hidden pane reads scrollTop as zero.
   const restore = useCallback((node: HTMLDivElement | null) => {
     if (!node) return undefined;
     node.scrollTop = positions.current.get(view) ?? 0;
@@ -137,7 +138,7 @@ export function Shell(props: ShellProps) {
             {status[connection.state]}
           </span>
         </header>
-        <div className="scroll" key={view} ref={restore}>
+        <div className="scroll" key={view} ref={showMenu ? null : restore}>
           <Content {...props} />
         </div>
       </main>

@@ -567,6 +567,8 @@ slop-bot'
     NOT_IN_CI=(
       # Run by the dev-tools job, which is gated on dev-tools.
       dev-tools/ci
+      # Both modes run from js-components/native_test.sh in the js-components job.
+      slop-bot/frontend
     )
     covered_names() { # what some job is gated on, or a library list names
       gated_names
