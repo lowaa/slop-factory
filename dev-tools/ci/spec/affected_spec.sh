@@ -498,10 +498,18 @@ Describe 'the real repo'
     End
   End
 
-  It 'selects the dependants of a changed npm workspace'
-    When run real_affected js-components/ui/spec_probe.txt js-components slop-bot
-    The status should be success
-    The output should eq 'js-components'
+  Describe 'the frontend and its shared UI'
+    Parameters
+      js-components/ui/spec_probe.txt
+      slop-bot/frontend/src/spec_probe.ts
+    End
+
+    It "selects the workspace test image and the consuming service for $1"
+      When run real_affected "$1" js-components slop-bot slop-review
+      The status should be success
+      The output should eq 'js-components
+slop-bot'
+    End
   End
 
   # A job gated on a name the changes job never asks about would never run:

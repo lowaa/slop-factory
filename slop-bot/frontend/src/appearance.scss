@@ -1,0 +1,54 @@
+.appearance {
+  display: flex;
+  gap: var(--space-2);
+  margin: 0;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+
+  legend {
+    padding: 0 0 var(--space-3);
+    font-weight: 650;
+  }
+
+  label {
+    flex: 1;
+    display: grid;
+    place-items: center;
+    gap: var(--space-2);
+    padding: var(--space-4) 0;
+    border-radius: var(--radius);
+    border: 1px solid var(--color-border-strong);
+    cursor: pointer;
+    font-size: var(--text-md);
+    position: relative;
+  }
+
+  input {
+    position: absolute;
+    opacity: 0;
+    inset: 0;
+    margin: 0;
+    width: 100%;
+    height: 100%;
+    cursor: pointer;
+    accent-color: var(--color-accent);
+  }
+
+  label:hover {
+    background: var(--color-bg-sunken);
+  }
+
+  label:has(:checked) {
+    border-color: var(--color-accent);
+    background: var(--color-accent-dim);
+    color: var(--color-accent-text);
+    box-shadow: inset 0 0 0 1px currentcolor;
+    font-weight: 650;
+  }
+
+  label:has(:focus-visible) {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 3px;
+  }
+}

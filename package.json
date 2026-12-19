@@ -12,12 +12,14 @@
     "js-components/router",
     "js-components/privacy",
     "js-components/storage",
-    "js-components/storybook-kit"
+    "js-components/storybook-kit",
+    "slop-bot/frontend"
   ],
   "scripts": {
     "storybook:ui": "npm run storybook -w js-components/ui",
     "storybook:auth": "npm run storybook -w js-components/auth",
-    "storybook:privacy": "npm run storybook -w js-components/privacy"
+    "storybook:privacy": "npm run storybook -w js-components/privacy",
+    "storybook:slop-bot": "npm run storybook -w slop-bot/frontend"
   },
   "devDependencies": {
     "@vitest/browser-playwright": "5.1.2",

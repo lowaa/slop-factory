@@ -11,3 +11,4 @@ go slop-review
 go slop-review/report
 go ticketing
 oxlint js-components
+oxlint slop-bot/frontend
