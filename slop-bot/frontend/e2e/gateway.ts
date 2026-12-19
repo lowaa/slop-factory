@@ -6,13 +6,14 @@ import { readFileSync } from "node:fs";
 import { createServer, request, type ServerResponse } from "node:http";
 import { createServer as tlsServer } from "node:https";
 import { join } from "node:path";
+import { executable } from "./fixture.ts";
 
 const host = "desk.example.test";
 export const origin = "https://" + host;
 
 function certificate(home: string) {
   const keyFile = join(home, "key.pem");
-  const cert = execFileSync("openssl", [
+  const cert = execFileSync(executable("openssl"), [
     "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes",
     "-days", "1", "-subj", "/CN=" + host, "-addext", "subjectAltName=DNS:" + host, "-keyout", keyFile,
   ]);
