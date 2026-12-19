@@ -6,6 +6,12 @@ option go_package = "github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/
 
 service WebService {
   rpc GetCapabilities(GetCapabilitiesRequest) returns (GetCapabilitiesResponse);
+  rpc GetDashboard(GetDashboardRequest) returns (GetDashboardResponse);
+  rpc ListTickets(ListTicketsRequest) returns (ListTicketsResponse);
+  rpc GetTicket(GetTicketRequest) returns (GetTicketResponse);
+  rpc FollowActivity(FollowActivityRequest) returns (stream FollowActivityResponse);
+  rpc GetTranscript(GetTranscriptRequest) returns (GetTranscriptResponse);
+  rpc FollowTranscript(FollowTranscriptRequest) returns (stream FollowTranscriptResponse);
 }
 
 message GetCapabilitiesRequest {}
@@ -15,4 +21,276 @@ message GetCapabilitiesResponse {
   bool healthy = 1;
   // True for every non-loopback bind, regardless of the requesting client.
   bool exposed = 2;
+}
+
+// Times are UTC RFC3339 strings. An absent time is unknown.
+message GetDashboardRequest {}
+
+message GetDashboardResponse {
+  int64 cursor = 1;
+  string as_of = 2;
+  repeated Repository repositories = 3;
+  repeated Agent agents = 4;
+  repeated Pool pools = 5;
+  int64 max_live = 6;
+  repeated Harness harnesses = 7;
+  repeated PlanLimit limits = 8;
+  repeated Question questions = 9;
+  repeated Ticket queue = 10;
+  repeated Ticket recent_completions = 11;
+  repeated Debt debt = 12;
+  repeated Audit audits = 13;
+  repeated Message unread = 14;
+  bool autonomy = 15;
+  int64 budget = 16;
+  int64 outstanding = 17;
+}
+
+message Repository {
+  string name = 1;
+  bool debt_enabled = 2;
+  int64 open_debt = 3;
+}
+
+message Agent {
+  string id = 1;
+  string ticket = 2;
+  string state = 3;
+  string since = 4;
+  int64 elapsed_seconds = 5;
+  Spec spec = 6;
+  string pool = 7;
+  string note = 8;
+  string last_event_at = 9;
+  string last_tool = 10;
+  string parked_at = 11;
+  bool outlives_restart = 12;
+}
+
+message Pool {
+  string name = 1;
+  int64 active = 2;
+  int64 max = 3;
+}
+
+message Harness {
+  string name = 1;
+  string model = 2;
+  bool loaded = 3;
+  bool is_default = 4;
+}
+
+message PlanLimit {
+  string harness = 1;
+  string window = 2;
+  double used_percent = 3;
+  double threshold = 4;
+  bool held = 5;
+  bool weekly = 6;
+  bool background_held = 7;
+  string reported_at = 8;
+  string resets_at = 9;
+  string lapses_at = 10;
+}
+
+message Question {
+  int64 id = 1;
+  string agent = 2;
+  string question = 3;
+  repeated string options = 4;
+  string recommend = 5;
+  bool permission = 6;
+  string created_at = 7;
+}
+
+message Message {
+  int64 id = 1;
+  string sender = 2;
+  string kind = 3;
+  string body = 4;
+  string created_at = 5;
+}
+
+message Audit {
+  string repo = 1;
+  string name = 2;
+  int64 merged_prs = 3;
+  int64 merged_pr_threshold = 4;
+  int64 changed_lines = 5;
+  int64 changed_line_threshold = 6;
+  string last_fired_at = 7;
+  string next_allowed_at = 8;
+  string open_ticket = 9;
+  bool failed = 10;
+}
+
+message Debt {
+  int64 id = 1;
+  string repo = 2;
+  string path = 3;
+  int64 line = 4;
+  string kind = 5;
+  string body = 6;
+  string recorded_by = 7;
+  string created_at = 8;
+  string paydown = 9;
+  bool open = 10;
+  string closed_at = 11;
+  string closed_by = 12;
+  string close_reason = 13;
+}
+
+message Spec {
+  string harness = 1;
+  string model = 2;
+  string effort = 3;
+}
+
+message Run {
+  string agent = 1;
+  Spec spec = 2;
+  string state = 3;
+  string started = 4;
+  string ended = 5;
+  string moved_to = 6;
+  repeated Worktree worktrees = 7;
+}
+
+message Worktree {
+  string repo = 1;
+  string branch = 2;
+  bool primary = 3;
+}
+
+message Review {
+  string repo = 1;
+  string url = 2;
+  int64 number = 3;
+  string state = 4;
+  string branch = 5;
+  string checked_at = 6;
+}
+
+message TicketRef {
+  string id = 1;
+  string title = 2;
+  string status = 3;
+}
+
+message Ticket {
+  string id = 1;
+  string title = 2;
+  string status = 3;
+  string assignee = 4;
+  repeated string repos = 5;
+  Spec spec = 6;
+  bool invalid_spec = 7;
+  bool auto_merge = 8;
+  bool urgent = 9;
+  string urgent_reason = 10;
+  bool background = 11;
+  string parent = 12;
+  string created_at = 13;
+  string updated_at = 14;
+  repeated TicketRef blocked_by = 15;
+  repeated Review reviews = 16;
+}
+
+message Comment {
+  string id = 1;
+  string author = 2;
+  string body = 3;
+  string created_at = 4;
+}
+
+message ListTicketsRequest {
+  string page_token = 1;
+  uint32 page_size = 2;
+  repeated string statuses = 3;
+}
+
+message ListTicketsResponse {
+  repeated Ticket tickets = 1;
+  string next_page_token = 2;
+}
+
+message GetTicketRequest {
+  string id = 1;
+}
+
+message GetTicketResponse {
+  int64 cursor = 1;
+  Ticket ticket = 2;
+  string body = 3;
+  repeated Comment comments = 4;
+  repeated TicketRef blocks = 5;
+  repeated TicketRef all_blockers = 6;
+  repeated Run runs = 7;
+  repeated Debt debt = 8;
+  repeated Question questions = 9;
+  repeated Agent agents = 10;
+}
+
+message FollowActivityRequest {
+  int64 after = 1;
+}
+
+message Activity {
+  int64 seq = 1;
+  string at = 2;
+  string kind = 3;
+  string agent = 4;
+  string ticket = 5;
+  string state = 6;
+  string tool = 7;
+}
+
+message FollowActivityResponse {
+  int64 cursor = 1;
+  // Empty batches are checkpoints. Refresh snapshots even when idle.
+  repeated Activity events = 2;
+}
+
+message TranscriptCursor {
+  string agent = 1;
+  int64 position = 2;
+  string fingerprint = 3;
+}
+
+message GetTranscriptRequest {
+  string agent = 1;
+  uint32 page_size = 2;
+  // Omit for the newest page. Pass the previous page's older for history.
+  TranscriptCursor before = 3;
+}
+
+message GetTranscriptResponse {
+  repeated Entry entries = 1;
+  TranscriptCursor cursor = 2;
+  TranscriptCursor older = 3;
+  bool ended = 4;
+}
+
+message Entry {
+  int64 position = 1;
+  string at = 2;
+  string kind = 3;
+  string text = 4;
+  string tool = 5;
+  bool is_error = 6;
+  bool truncated = 7;
+  int64 input_tokens = 8;
+  int64 output_tokens = 9;
+  int64 cache_read = 10;
+  int64 cache_write = 11;
+}
+
+message FollowTranscriptRequest {
+  TranscriptCursor after = 1;
+}
+
+message FollowTranscriptResponse {
+  repeated Entry entries = 1;
+  TranscriptCursor cursor = 2;
+  bool ended = 3;
 }

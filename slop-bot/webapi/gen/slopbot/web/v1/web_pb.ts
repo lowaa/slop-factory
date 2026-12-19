@@ -4,18 +4,18 @@
 
 import type { GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
 import { fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
-import type { Message } from "@bufbuild/protobuf";
+import type { Message as Message$1 } from "@bufbuild/protobuf";
 
 /**
  * Describes the file slopbot/web/v1/web.proto.
  */
 export const file_slopbot_web_v1_web: GenFile = /*@__PURE__*/
-  fileDesc("ChhzbG9wYm90L3dlYi92MS93ZWIucHJvdG8SDnNsb3Bib3Qud2ViLnYxIhgKFkdldENhcGFiaWxpdGllc1JlcXVlc3QiOwoXR2V0Q2FwYWJpbGl0aWVzUmVzcG9uc2USDwoHaGVhbHRoeRgBIAEoCBIPCgdleHBvc2VkGAIgASgIMnAKCldlYlNlcnZpY2USYgoPR2V0Q2FwYWJpbGl0aWVzEiYuc2xvcGJvdC53ZWIudjEuR2V0Q2FwYWJpbGl0aWVzUmVxdWVzdBonLnNsb3Bib3Qud2ViLnYxLkdldENhcGFiaWxpdGllc1Jlc3BvbnNlQlFaT2dpdGh1Yi5jb20vbG93YWEvc2xvcC1mYWN0b3J5L3Nsb3AtYm90L2ludGVybmFsL3dlYmFwaS9nZW4vc2xvcGJvdC93ZWIvdjE7d2VidjFiBnByb3RvMw");
+  fileDesc("ChhzbG9wYm90L3dlYi92MS93ZWIucHJvdG8SDnNsb3Bib3Qud2ViLnYxIhgKFkdldENhcGFiaWxpdGllc1JlcXVlc3QiOwoXR2V0Q2FwYWJpbGl0aWVzUmVzcG9uc2USDwoHaGVhbHRoeRgBIAEoCBIPCgdleHBvc2VkGAIgASgIIhUKE0dldERhc2hib2FyZFJlcXVlc3QizwQKFEdldERhc2hib2FyZFJlc3BvbnNlEg4KBmN1cnNvchgBIAEoAxINCgVhc19vZhgCIAEoCRIwCgxyZXBvc2l0b3JpZXMYAyADKAsyGi5zbG9wYm90LndlYi52MS5SZXBvc2l0b3J5EiUKBmFnZW50cxgEIAMoCzIVLnNsb3Bib3Qud2ViLnYxLkFnZW50EiMKBXBvb2xzGAUgAygLMhQuc2xvcGJvdC53ZWIudjEuUG9vbBIQCghtYXhfbGl2ZRgGIAEoAxIqCgloYXJuZXNzZXMYByADKAsyFy5zbG9wYm90LndlYi52MS5IYXJuZXNzEikKBmxpbWl0cxgIIAMoCzIZLnNsb3Bib3Qud2ViLnYxLlBsYW5MaW1pdBIrCglxdWVzdGlvbnMYCSADKAsyGC5zbG9wYm90LndlYi52MS5RdWVzdGlvbhIlCgVxdWV1ZRgKIAMoCzIWLnNsb3Bib3Qud2ViLnYxLlRpY2tldBIyChJyZWNlbnRfY29tcGxldGlvbnMYCyADKAsyFi5zbG9wYm90LndlYi52MS5UaWNrZXQSIgoEZGVidBgMIAMoCzIULnNsb3Bib3Qud2ViLnYxLkRlYnQSJQoGYXVkaXRzGA0gAygLMhUuc2xvcGJvdC53ZWIudjEuQXVkaXQSJwoGdW5yZWFkGA4gAygLMhcuc2xvcGJvdC53ZWIudjEuTWVzc2FnZRIQCghhdXRvbm9teRgPIAEoCBIOCgZidWRnZXQYECABKAMSEwoLb3V0c3RhbmRpbmcYESABKAMiQwoKUmVwb3NpdG9yeRIMCgRuYW1lGAEgASgJEhQKDGRlYnRfZW5hYmxlZBgCIAEoCBIRCglvcGVuX2RlYnQYAyABKAMi8QEKBUFnZW50EgoKAmlkGAEgASgJEg4KBnRpY2tldBgCIAEoCRINCgVzdGF0ZRgDIAEoCRINCgVzaW5jZRgEIAEoCRIXCg9lbGFwc2VkX3NlY29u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bhgKIAEoCRISCgpiYWNrZ3JvdW5kGAsgASgIEg4KBnBhcmVudBgMIAEoCRISCgpjcmVhdGVkX2F0GA0gASgJEhIKCnVwZGF0ZWRfYXQYDiABKAkSLQoKYmxvY2tlZF9ieRgPIAMoCzIZLnNsb3Bib3Qud2ViLnYxLlRpY2tldFJlZhInCgdyZXZpZXdzGBAgAygLMhYuc2xvcGJvdC53ZWIudjEuUmV2aWV3IkcKB0NvbW1lbnQSCgoCaWQYASABKAkSDgoGYXV0aG9yGAIgASgJEgwKBGJvZHkYAyABKAkSEgoKY3JlYXRlZF9hdBgEIAEoCSJNChJMaXN0VGlja2V0c1JlcXVlc3QSEgoKcGFnZV90b2tlbhgBIAEoCRIRCglwYWdlX3NpemUYAiABKA0SEAoIc3RhdHVzZXMYAyADKAkiVwoTTGlzdFRpY2tldHNSZXNwb25zZRInCgd0aWNrZXRzGAEgAygLMhYuc2xvcGJvdC53ZWIudjEuVGlja2V0EhcKD25leHRfcGFnZV90b2tlbhgCIAEoCSIeChBHZXRUaWNrZXRSZXF1ZXN0EgoKAmlkGAEgASgJIvsCChFHZXRUaWNrZXRSZXNwb25zZRIOCgZjdXJzb3IYASABKAMSJgoGdGlja2V0GAIgASgLMhYuc2xvcGJvdC53ZWIudjEuVGlja2V0EgwKBGJvZHkYAyABKAkSKQoIY29tbWVudHMYBCADKAsyFy5zbG9wYm90LndlYi52MS5Db21tZW50EikKBmJsb2NrcxgFIAMoCzIZLnNsb3Bib3Qud2ViLnYxLlRpY2tldFJlZhIvCgxhbGxfYmxvY2tlcnMYBiADKAsyGS5zbG9wYm90LndlYi52MS5UaWNrZXRSZWYSIQoEcnVucxgHIAMoCzITLnNsb3Bib3Qud2ViLnYxLlJ1bhIiCgRkZWJ0GAggAygLMhQuc2xvcGJvdC53ZWIudjEuRGVidBIrCglxdWVzdGlvbnMYCSADKAsyGC5zbG9wYm90LndlYi52MS5RdWVzdGlvbhIlCgZhZ2VudHMYCiADKAsyFS5zbG9wYm90LndlYi52MS5BZ2VudCImChVGb2xsb3dBY3Rpdml0eVJlcXVlc3QSDQoFYWZ0ZXIYASABKAMibQoIQWN0aXZpdHkSCwoDc2VxGAEgASgDEgoKAmF0GAIgASgJEgwKBGtpbmQYAyABKAkSDQoFYWdlbnQYBCABKAkSDgoGdGlja2V0GAUgASgJEg0KBXN0YXRlGAYgASgJEgwKBHRvb2wYByABKAkiUgoWRm9sbG93QWN0aXZpdHlSZXNwb25zZRIOCgZjdXJzb3IYASABKAMSKAoGZXZlbnRzGAIgAygLMhguc2xvcGJvdC53ZWIudjEuQWN0aXZpdHkiSAoQVHJhbnNjcmlwdEN1cnNvchINCgVhZ2VudBgBIAEoCRIQCghwb3NpdGlvbhgCIAEoAxITCgtmaW5nZXJwcmludBgDIAEoCSJqChRHZXRUcmFuc2NyaXB0UmVxdWVzdBINCgVhZ2VudBgBIAEoCRIRCglwYWdlX3NpemUYAiABKA0SMAoGYmVmb3JlGAMgASgLMiAuc2xvcGJvdC53ZWIudjEuVHJhbnNjcmlwdEN1cnNvciKxAQoVR2V0VHJhbnNjcmlwdFJlc3BvbnNlEiYKB2VudHJpZXMYASADKAsyFS5zbG9wYm90LndlYi52MS5FbnRyeRIwCgZjdXJzb3IYAiABKAsyIC5zbG9wYm90LndlYi52MS5UcmFuc2NyaXB0Q3Vyc29yEi8KBW9sZGVyGAMgASgLMiAuc2xvcGJvdC53ZWIudjEuVHJhbnNjcmlwdEN1cnNvchINCgVlbmRlZBgEIAEoCCLKAQoFRW50cnkSEAoIcG9zaXRpb24YASABKAMSCgoCYXQYAiABKAkSDAoEa2luZBgDIAEoCRIMCgR0ZXh0GAQgASgJEgwKBHRvb2wYBSABKAkSEAoIaXNfZXJyb3IYBiABKAgSEQoJdHJ1bmNhdGVkGAcgASgIEhQKDGlucHV0X3Rva2VucxgIIAEoAxIVCg1vdXRwdXRfdG9rZW5zGAkgASgDEhIKCmNhY2hlX3JlYWQYCiABKAMSEwoLY2FjaGVfd3JpdGUYCyABKAMiSgoXRm9sbG93VHJhbnNjcmlwdFJlcXVlc3QSLwoFYWZ0ZXIYASABKAsyIC5zbG9wYm90LndlYi52MS5UcmFuc2NyaXB0Q3Vyc29yIoMBChhGb2xsb3dUcmFuc2NyaXB0UmVzcG9uc2USJgoHZW50cmllcxgBIAMoCzIVLnNsb3Bib3Qud2ViLnYxLkVudHJ5EjAKBmN1cnNvchgCIAEoCzIgLnNsb3Bib3Qud2ViLnYxLlRyYW5zY3JpcHRDdXJzb3ISDQoFZW5kZWQYAyABKAgynwUKCldlYlNlcnZpY2USYgoPR2V0Q2FwYWJpbGl0aWVzEiYuc2xvcGJvdC53ZWIudjEuR2V0Q2FwYWJpbGl0aWVzUmVxdWVzdBonLnNsb3Bib3Qud2ViLnYxLkdldENhcGFiaWxpdGllc1Jlc3BvbnNlElkKDEdldERhc2hib2FyZBIjLnNsb3Bib3Qud2ViLnYxLkdldERhc2hib2FyZFJlcXVlc3QaJC5zbG9wYm90LndlYi52MS5HZXREYXNoYm9hcmRSZXNwb25zZRJWCgtMaXN0VGlja2V0cxIiLnNsb3Bib3Qud2ViLnYxLkxpc3RUaWNrZXRzUmVxdWVzdBojLnNsb3Bib3Qud2ViLnYxLkxpc3RUaWNrZXRzUmVzcG9uc2USUAoJR2V0VGlja2V0EiAuc2xvcGJvdC53ZWIudjEuR2V0VGlja2V0UmVxdWVzdBohLnNsb3Bib3Qud2ViLnYxLkdldFRpY2tldFJlc3BvbnNlEmEKDkZvbGxvd0FjdGl2aXR5EiUuc2xvcGJvdC53ZWIudjEuRm9sbG93QWN0aXZpdHlSZXF1ZXN0GiYuc2xvcGJvdC53ZWIudjEuRm9sbG93QWN0aXZpdHlSZXNwb25zZTABElwKDUdldFRyYW5zY3JpcHQSJC5zbG9wYm90LndlYi52MS5HZXRUcmFuc2NyaXB0UmVxdWVzdBolLnNsb3Bib3Qud2ViLnYxLkdldFRyYW5zY3JpcHRSZXNwb25zZRJnChBGb2xsb3dUcmFuc2NyaXB0Eicuc2xvcGJvdC53ZWIudjEuRm9sbG93VHJhbnNjcmlwdFJlcXVlc3QaKC5zbG9wYm90LndlYi52MS5Gb2xsb3dUcmFuc2NyaXB0UmVzcG9uc2UwAUJRWk9naXRodWIuY29tL2xvd2FhL3Nsb3AtZmFjdG9yeS9zbG9wLWJvdC9pbnRlcm5hbC93ZWJhcGkvZ2VuL3Nsb3Bib3Qvd2ViL3YxO3dlYnYxYgZwcm90bzM");
 
 /**
  * @generated from message slopbot.web.v1.GetCapabilitiesRequest
  */
-export type GetCapabilitiesRequest = Message<"slopbot.web.v1.GetCapabilitiesRequest"> & {
+export type GetCapabilitiesRequest = Message$1<"slopbot.web.v1.GetCapabilitiesRequest"> & {
 };
 
 /**
@@ -28,7 +28,7 @@ export const GetCapabilitiesRequestSchema: GenMessage<GetCapabilitiesRequest> = 
 /**
  * @generated from message slopbot.web.v1.GetCapabilitiesResponse
  */
-export type GetCapabilitiesResponse = Message<"slopbot.web.v1.GetCapabilitiesResponse"> & {
+export type GetCapabilitiesResponse = Message$1<"slopbot.web.v1.GetCapabilitiesResponse"> & {
   /**
    * False if the ticket feed has a problem. Details stay on the CLI.
    *
@@ -52,6 +52,1270 @@ export const GetCapabilitiesResponseSchema: GenMessage<GetCapabilitiesResponse> 
   messageDesc(file_slopbot_web_v1_web, 1);
 
 /**
+ * Times are UTC RFC3339 strings. An absent time is unknown.
+ *
+ * @generated from message slopbot.web.v1.GetDashboardRequest
+ */
+export type GetDashboardRequest = Message$1<"slopbot.web.v1.GetDashboardRequest"> & {
+};
+
+/**
+ * Describes the message slopbot.web.v1.GetDashboardRequest.
+ * Use `create(GetDashboardRequestSchema)` to create a new message.
+ */
+export const GetDashboardRequestSchema: GenMessage<GetDashboardRequest> = /*@__PURE__*/
+  messageDesc(file_slopbot_web_v1_web, 2);
+
+/**
+ * @generated from message slopbot.web.v1.GetDashboardResponse
+ */
+export type GetDashboardResponse = Message$1<"slopbot.web.v1.GetDashboardResponse"> & {
+  /**
+   * @generated from field: int64 cursor = 1;
+   */
+  cursor: bigint;
+
+  /**
+   * @generated from field: string as_of = 2;
+   */
+  asOf: string;
+
+  /**
+   * @generated from field: repeated slopbot.web.v1.Repository repositories = 3;
+   */
+  repositories: Repository[];
+
+  /**
+   * @generated from field: repeated slopbot.web.v1.Agent agents = 4;
+   */
+  agents: Agent[];
+
+  /**
+   * @generated from field: repeated slopbot.web.v1.Pool pools = 5;
+   */
+  pools: Pool[];
+
+  /**
+   * @generated from field: int64 max_live = 6;
+   */
+  maxLive: bigint;
+
+  /**
+   * @generated from field: repeated slopbot.web.v1.Harness harnesses = 7;
+   */
+  harnesses: Harness[];
+
+  /**
+   * @generated from field: repeated slopbot.web.v1.PlanLimit limits = 8;
+   */
+  limits: PlanLimit[];
+
+  /**
+   * @generated from field: repeated slopbot.web.v1.Question questions = 9;
+   */
+  questions: Question[];
+
+  /**
+   * @generated from field: repeated slopbot.web.v1.Ticket queue = 10;
+   */
+  queue: Ticket[];
+
+  /**
+   * @generated from field: repeated slopbot.web.v1.Ticket recent_completions = 11;
+   */
+  recentCompletions: Ticket[];
+
+  /**
+   * @generated from field: repeated slopbot.web.v1.Debt debt = 12;
+   */
+  debt: Debt[];
+
+  /**
+   * @generated from field: repeated slopbot.web.v1.Audit audits = 13;
+   */
+  audits: Audit[];
+
+  /**
+   * @generated from field: repeated slopbot.web.v1.Message unread = 14;
+   */
+  unread: Message[];
+
+  /**
+   * @generated from field: bool autonomy = 15;
+   */
+  autonomy: boolean;
+
+  /**
+   * @generated from field: int64 budget = 16;
+   */
+  budget: bigint;
+
+  /**
+   * @generated from field: int64 outstanding = 17;
+   */
+  outstanding: bigint;
+};
+
+/**
+ * Describes the message slopbot.web.v1.GetDashboardResponse.
+ * Use `create(GetDashboardResponseSchema)` to create a new message.
+ */
+export const GetDashboardResponseSchema: GenMessage<GetDashboardResponse> = /*@__PURE__*/
+  messageDesc(file_slopbot_web_v1_web, 3);
+
+/**
+ * @generated from message slopbot.web.v1.Repository
+ */
+export type Repository = Message$1<"slopbot.web.v1.Repository"> & {
+  /**
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * @generated from field: bool debt_enabled = 2;
+   */
+  debtEnabled: boolean;
+
+  /**
+   * @generated from field: int64 open_debt = 3;
+   */
+  openDebt: bigint;
+};
+
+/**
+ * Describes the message slopbot.web.v1.Repository.
+ * Use `create(RepositorySchema)` to create a new message.
+ */
+export const RepositorySchema: GenMessage<Repository> = /*@__PURE__*/
+  messageDesc(file_slopbot_web_v1_web, 4);
+
+/**
+ * @generated from message slopbot.web.v1.Agent
+ */
+export type Agent = Message$1<"slopbot.web.v1.Agent"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: string ticket = 2;
+   */
+  ticket: string;
+
+  /**
+   * @generated from field: string state = 3;
+   */
+  state: string;
+
+  /**
+   * @generated from field: string since = 4;
+   */
+  since: string;
+
+  /**
+   * @generated from field: int64 elapsed_seconds = 5;
+   */
+  elapsedSeconds: bigint;
+
+  /**
+   * @generated from field: slopbot.web.v1.Spec spec = 6;
+   */
+  spec?: Spec | undefined;
+
+  /**
+   * @generated from field: string pool = 7;
+   */
+  pool: string;
+
+  /**
+   * @generated from field: string note = 8;
+   */
+  note: string;
+
+  /**
+   * @generated from field: string last_event_at = 9;
+   */
+  lastEventAt: string;
+
+  /**
+   * @generated from field: string last_tool = 10;
+   */
+  lastTool: string;
+
+  /**
+   * @generated from field: string parked_at = 11;
+   */
+  parkedAt: string;
+
+  /**
+   * @generated from field: bool outlives_restart = 12;
+   */
+  outlivesRestart: boolean;
+};
+
+/**
+ * Describes the message slopbot.web.v1.Agent.
+ * Use `create(AgentSchema)` to create a new message.
+ */
+export const AgentSchema: GenMessage<Agent> = /*@__PURE__*/
+  messageDesc(file_slopbot_web_v1_web, 5);
+
+/**
+ * @generated from message slopbot.web.v1.Pool
+ */
+export type Pool = Message$1<"slopbot.web.v1.Pool"> & {
+  /**
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * @generated from field: int64 active = 2;
+   */
+  active: bigint;
+
+  /**
+   * @generated from field: int64 max = 3;
+   */
+  max: bigint;
+};
+
+/**
+ * Describes the message slopbot.web.v1.Pool.
+ * Use `create(PoolSchema)` to create a new message.
+ */
+export const PoolSchema: GenMessage<Pool> = /*@__PURE__*/
+  messageDesc(file_slopbot_web_v1_web, 6);
+
+/**
+ * @generated from message slopbot.web.v1.Harness
+ */
+export type Harness = Message$1<"slopbot.web.v1.Harness"> & {
+  /**
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * @generated from field: string model = 2;
+   */
+  model: string;
+
+  /**
+   * @generated from field: bool loaded = 3;
+   */
+  loaded: boolean;
+
+  /**
+   * @generated from field: bool is_default = 4;
+   */
+  isDefault: boolean;
+};
+
+/**
+ * Describes the message slopbot.web.v1.Harness.
+ * Use `create(HarnessSchema)` to create a new message.
+ */
+export const HarnessSchema: GenMessage<Harness> = /*@__PURE__*/
+  messageDesc(file_slopbot_web_v1_web, 7);
+
+/**
+ * @generated from message slopbot.web.v1.PlanLimit
+ */
+export type PlanLimit = Message$1<"slopbot.web.v1.PlanLimit"> & {
+  /**
+   * @generated from field: string harness = 1;
+   */
+  harness: string;
+
+  /**
+   * @generated from field: string window = 2;
+   */
+  window: string;
+
+  /**
+   * @generated from field: double used_percent = 3;
+   */
+  usedPercent: number;
+
+  /**
+   * @generated from field: double threshold = 4;
+   */
+  threshold: number;
+
+  /**
+   * @generated from field: bool held = 5;
+   */
+  held: boolean;
+
+  /**
+   * @generated from field: bool weekly = 6;
+   */
+  weekly: boolean;
+
+  /**
+   * @generated from field: bool background_held = 7;
+   */
+  backgroundHeld: boolean;
+
+  /**
+   * @generated from field: string reported_at = 8;
+   */
+  reportedAt: string;
+
+  /**
+   * @generated from field: string resets_at = 9;
+   */
+  resetsAt: string;
+
+  /**
+   * @generated from field: string lapses_at = 10;
+   */
+  lapsesAt: string;
+};
+
+/**
+ * Describes the message slopbot.web.v1.PlanLimit.
+ * Use `create(PlanLimitSchema)` to create a new message.
+ */
+export const PlanLimitSchema: GenMessage<PlanLimit> = /*@__PURE__*/
+  messageDesc(file_slopbot_web_v1_web, 8);
+
+/**
+ * @generated from message slopbot.web.v1.Question
+ */
+export type Question = Message$1<"slopbot.web.v1.Question"> & {
+  /**
+   * @generated from field: int64 id = 1;
+   */
+  id: bigint;
+
+  /**
+   * @generated from field: string agent = 2;
+   */
+  agent: string;
+
+  /**
+   * @generated from field: string question = 3;
+   */
+  question: string;
+
+  /**
+   * @generated from field: repeated string options = 4;
+   */
+  options: string[];
+
+  /**
+   * @generated from field: string recommend = 5;
+   */
+  recommend: string;
+
+  /**
+   * @generated from field: bool permission = 6;
+   */
+  permission: boolean;
+
+  /**
+   * @generated from field: string created_at = 7;
+   */
+  createdAt: string;
+};
+
+/**
+ * Describes the message slopbot.web.v1.Question.
+ * Use `create(QuestionSchema)` to create a new message.
+ */
+export const QuestionSchema: GenMessage<Question> = /*@__PURE__*/
+  messageDesc(file_slopbot_web_v1_web, 9);
+
+/**
+ * @generated from message slopbot.web.v1.Message
+ */
+export type Message = Message$1<"slopbot.web.v1.Message"> & {
+  /**
+   * @generated from field: int64 id = 1;
+   */
+  id: bigint;
+
+  /**
+   * @generated from field: string sender = 2;
+   */
+  sender: string;
+
+  /**
+   * @generated from field: string kind = 3;
+   */
+  kind: string;
+
+  /**
+   * @generated from field: string body = 4;
+   */
+  body: string;
+
+  /**
+   * @generated from field: string created_at = 5;
+   */
+  createdAt: string;
+};
+
+/**
+ * Describes the message slopbot.web.v1.Message.
+ * Use `create(MessageSchema)` to create a new message.
+ */
+export const MessageSchema: GenMessage<Message> = /*@__PURE__*/
+  messageDesc(file_slopbot_web_v1_web, 10);
+
+/**
+ * @generated from message slopbot.web.v1.Audit
+ */
+export type Audit = Message$1<"slopbot.web.v1.Audit"> & {
+  /**
+   * @generated from field: string repo = 1;
+   */
+  repo: string;
+
+  /**
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * @generated from field: int64 merged_prs = 3;
+   */
+  mergedPrs: bigint;
+
+  /**
+   * @generated from field: int64 merged_pr_threshold = 4;
+   */
+  mergedPrThreshold: bigint;
+
+  /**
+   * @generated from field: int64 changed_lines = 5;
+   */
+  changedLines: bigint;
+
+  /**
+   * @generated from field: int64 changed_line_threshold = 6;
+   */
+  changedLineThreshold: bigint;
+
+  /**
+   * @generated from field: string last_fired_at = 7;
+   */
+  lastFiredAt: string;
+
+  /**
+   * @generated from field: string next_allowed_at = 8;
+   */
+  nextAllowedAt: string;
+
+  /**
+   * @generated from field: string open_ticket = 9;
+   */
+  openTicket: string;
+
+  /**
+   * @generated from field: bool failed = 10;
+   */
+  failed: boolean;
+};
+
+/**
+ * Describes the message slopbot.web.v1.Audit.
+ * Use `create(AuditSchema)` to create a new message.
+ */
+export const AuditSchema: GenMessage<Audit> = /*@__PURE__*/
+  messageDesc(file_slopbot_web_v1_web, 11);
+
+/**
+ * @generated from message slopbot.web.v1.Debt
+ */
+export type Debt = Message$1<"slopbot.web.v1.Debt"> & {
+  /**
+   * @generated from field: int64 id = 1;
+   */
+  id: bigint;
+
+  /**
+   * @generated from field: string repo = 2;
+   */
+  repo: string;
+
+  /**
+   * @generated from field: string path = 3;
+   */
+  path: string;
+
+  /**
+   * @generated from field: int64 line = 4;
+   */
+  line: bigint;
+
+  /**
+   * @generated from field: string kind = 5;
+   */
+  kind: string;
+
+  /**
+   * @generated from field: string body = 6;
+   */
+  body: string;
+
+  /**
+   * @generated from field: string recorded_by = 7;
+   */
+  recordedBy: string;
+
+  /**
+   * @generated from field: string created_at = 8;
+   */
+  createdAt: string;
+
+  /**
+   * @generated from field: string paydown = 9;
+   */
+  paydown: string;
+
+  /**
+   * @generated from field: bool open = 10;
+   */
+  open: boolean;
+
+  /**
+   * @generated from field: string closed_at = 11;
+   */
+  closedAt: string;
+
+  /**
+   * @generated from field: string closed_by = 12;
+   */
+  closedBy: string;
+
+  /**
+   * @generated from field: string close_reason = 13;
+   */
+  closeReason: string;
+};
+
+/**
+ * Describes the message slopbot.web.v1.Debt.
+ * Use `create(DebtSchema)` to create a new message.
+ */
+export const DebtSchema: GenMessage<Debt> = /*@__PURE__*/
+  messageDesc(file_slopbot_web_v1_web, 12);
+
+/**
+ * @generated from message slopbot.web.v1.Spec
+ */
+export type Spec = Message$1<"slopbot.web.v1.Spec"> & {
+  /**
+   * @generated from field: string harness = 1;
+   */
+  harness: string;
+
+  /**
+   * @generated from field: string model = 2;
+   */
+  model: string;
+
+  /**
+   * @generated from field: string effort = 3;
+   */
+  effort: string;
+};
+
+/**
+ * Describes the message slopbot.web.v1.Spec.
+ * Use `create(SpecSchema)` to create a new message.
+ */
+export const SpecSchema: GenMessage<Spec> = /*@__PURE__*/
+  messageDesc(file_slopbot_web_v1_web, 13);
+
+/**
+ * @generated from message slopbot.web.v1.Run
+ */
+export type Run = Message$1<"slopbot.web.v1.Run"> & {
+  /**
+   * @generated from field: string agent = 1;
+   */
+  agent: string;
+
+  /**
+   * @generated from field: slopbot.web.v1.Spec spec = 2;
+   */
+  spec?: Spec | undefined;
+
+  /**
+   * @generated from field: string state = 3;
+   */
+  state: string;
+
+  /**
+   * @generated from field: string started = 4;
+   */
+  started: string;
+
+  /**
+   * @generated from field: string ended = 5;
+   */
+  ended: string;
+
+  /**
+   * @generated from field: string moved_to = 6;
+   */
+  movedTo: string;
+
+  /**
+   * @generated from field: repeated slopbot.web.v1.Worktree worktrees = 7;
+   */
+  worktrees: Worktree[];
+};
+
+/**
+ * Describes the message slopbot.web.v1.Run.
+ * Use `create(RunSchema)` to create a new message.
+ */
+export const RunSchema: GenMessage<Run> = /*@__PURE__*/
+  messageDesc(file_slopbot_web_v1_web, 14);
+
+/**
+ * @generated from message slopbot.web.v1.Worktree
+ */
+export type Worktree = Message$1<"slopbot.web.v1.Worktree"> & {
+  /**
+   * @generated from field: string repo = 1;
+   */
+  repo: string;
+
+  /**
+   * @generated from field: string branch = 2;
+   */
+  branch: string;
+
+  /**
+   * @generated from field: bool primary = 3;
+   */
+  primary: boolean;
+};
+
+/**
+ * Describes the message slopbot.web.v1.Worktree.
+ * Use `create(WorktreeSchema)` to create a new message.
+ */
+export const WorktreeSchema: GenMessage<Worktree> = /*@__PURE__*/
+  messageDesc(file_slopbot_web_v1_web, 15);
+
+/**
+ * @generated from message slopbot.web.v1.Review
+ */
+export type Review = Message$1<"slopbot.web.v1.Review"> & {
+  /**
+   * @generated from field: string repo = 1;
+   */
+  repo: string;
+
+  /**
+   * @generated from field: string url = 2;
+   */
+  url: string;
+
+  /**
+   * @generated from field: int64 number = 3;
+   */
+  number: bigint;
+
+  /**
+   * @generated from field: string state = 4;
+   */
+  state: string;
+
+  /**
+   * @generated from field: string branch = 5;
+   */
+  branch: string;
+
+  /**
+   * @generated from field: string checked_at = 6;
+   */
+  checkedAt: string;
+};
+
+/**
+ * Describes the message slopbot.web.v1.Review.
+ * Use `create(ReviewSchema)` to create a new message.
+ */
+export const ReviewSchema: GenMessage<Review> = /*@__PURE__*/
+  messageDesc(file_slopbot_web_v1_web, 16);
+
+/**
+ * @generated from message slopbot.web.v1.TicketRef
+ */
+export type TicketRef = Message$1<"slopbot.web.v1.TicketRef"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: string title = 2;
+   */
+  title: string;
+
+  /**
+   * @generated from field: string status = 3;
+   */
+  status: string;
+};
+
+/**
+ * Describes the message slopbot.web.v1.TicketRef.
+ * Use `create(TicketRefSchema)` to create a new message.
+ */
+export const TicketRefSchema: GenMessage<TicketRef> = /*@__PURE__*/
+  messageDesc(file_slopbot_web_v1_web, 17);
+
+/**
+ * @generated from message slopbot.web.v1.Ticket
+ */
+export type Ticket = Message$1<"slopbot.web.v1.Ticket"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: string title = 2;
+   */
+  title: string;
+
+  /**
+   * @generated from field: string status = 3;
+   */
+  status: string;
+
+  /**
+   * @generated from field: string assignee = 4;
+   */
+  assignee: string;
+
+  /**
+   * @generated from field: repeated string repos = 5;
+   */
+  repos: string[];
+
+  /**
+   * @generated from field: slopbot.web.v1.Spec spec = 6;
+   */
+  spec?: Spec | undefined;
+
+  /**
+   * @generated from field: bool invalid_spec = 7;
+   */
+  invalidSpec: boolean;
+
+  /**
+   * @generated from field: bool auto_merge = 8;
+   */
+  autoMerge: boolean;
+
+  /**
+   * @generated from field: bool urgent = 9;
+   */
+  urgent: boolean;
+
+  /**
+   * @generated from field: string urgent_reason = 10;
+   */
+  urgentReason: string;
+
+  /**
+   * @generated from field: bool background = 11;
+   */
+  background: boolean;
+
+  /**
+   * @generated from field: string parent = 12;
+   */
+  parent: string;
+
+  /**
+   * @generated from field: string created_at = 13;
+   */
+  createdAt: string;
+
+  /**
+   * @generated from field: string updated_at = 14;
+   */
+  updatedAt: string;
+
+  /**
+   * @generated from field: repeated slopbot.web.v1.TicketRef blocked_by = 15;
+   */
+  blockedBy: TicketRef[];
+
+  /**
+   * @generated from field: repeated slopbot.web.v1.Review reviews = 16;
+   */
+  reviews: Review[];
+};
+
+/**
+ * Describes the message slopbot.web.v1.Ticket.
+ * Use `create(TicketSchema)` to create a new message.
+ */
+export const TicketSchema: GenMessage<Ticket> = /*@__PURE__*/
+  messageDesc(file_slopbot_web_v1_web, 18);
+
+/**
+ * @generated from message slopbot.web.v1.Comment
+ */
+export type Comment = Message$1<"slopbot.web.v1.Comment"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: string author = 2;
+   */
+  author: string;
+
+  /**
+   * @generated from field: string body = 3;
+   */
+  body: string;
+
+  /**
+   * @generated from field: string created_at = 4;
+   */
+  createdAt: string;
+};
+
+/**
+ * Describes the message slopbot.web.v1.Comment.
+ * Use `create(CommentSchema)` to create a new message.
+ */
+export const CommentSchema: GenMessage<Comment> = /*@__PURE__*/
+  messageDesc(file_slopbot_web_v1_web, 19);
+
+/**
+ * @generated from message slopbot.web.v1.ListTicketsRequest
+ */
+export type ListTicketsRequest = Message$1<"slopbot.web.v1.ListTicketsRequest"> & {
+  /**
+   * @generated from field: string page_token = 1;
+   */
+  pageToken: string;
+
+  /**
+   * @generated from field: uint32 page_size = 2;
+   */
+  pageSize: number;
+
+  /**
+   * @generated from field: repeated string statuses = 3;
+   */
+  statuses: string[];
+};
+
+/**
+ * Describes the message slopbot.web.v1.ListTicketsRequest.
+ * Use `create(ListTicketsRequestSchema)` to create a new message.
+ */
+export const ListTicketsRequestSchema: GenMessage<ListTicketsRequest> = /*@__PURE__*/
+  messageDesc(file_slopbot_web_v1_web, 20);
+
+/**
+ * @generated from message slopbot.web.v1.ListTicketsResponse
+ */
+export type ListTicketsResponse = Message$1<"slopbot.web.v1.ListTicketsResponse"> & {
+  /**
+   * @generated from field: repeated slopbot.web.v1.Ticket tickets = 1;
+   */
+  tickets: Ticket[];
+
+  /**
+   * @generated from field: string next_page_token = 2;
+   */
+  nextPageToken: string;
+};
+
+/**
+ * Describes the message slopbot.web.v1.ListTicketsResponse.
+ * Use `create(ListTicketsResponseSchema)` to create a new message.
+ */
+export const ListTicketsResponseSchema: GenMessage<ListTicketsResponse> = /*@__PURE__*/
+  messageDesc(file_slopbot_web_v1_web, 21);
+
+/**
+ * @generated from message slopbot.web.v1.GetTicketRequest
+ */
+export type GetTicketRequest = Message$1<"slopbot.web.v1.GetTicketRequest"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+};
+
+/**
+ * Describes the message slopbot.web.v1.GetTicketRequest.
+ * Use `create(GetTicketRequestSchema)` to create a new message.
+ */
+export const GetTicketRequestSchema: GenMessage<GetTicketRequest> = /*@__PURE__*/
+  messageDesc(file_slopbot_web_v1_web, 22);
+
+/**
+ * @generated from message slopbot.web.v1.GetTicketResponse
+ */
+export type GetTicketResponse = Message$1<"slopbot.web.v1.GetTicketResponse"> & {
+  /**
+   * @generated from field: int64 cursor = 1;
+   */
+  cursor: bigint;
+
+  /**
+   * @generated from field: slopbot.web.v1.Ticket ticket = 2;
+   */
+  ticket?: Ticket | undefined;
+
+  /**
+   * @generated from field: string body = 3;
+   */
+  body: string;
+
+  /**
+   * @generated from field: repeated slopbot.web.v1.Comment comments = 4;
+   */
+  comments: Comment[];
+
+  /**
+   * @generated from field: repeated slopbot.web.v1.TicketRef blocks = 5;
+   */
+  blocks: TicketRef[];
+
+  /**
+   * @generated from field: repeated slopbot.web.v1.TicketRef all_blockers = 6;
+   */
+  allBlockers: TicketRef[];
+
+  /**
+   * @generated from field: repeated slopbot.web.v1.Run runs = 7;
+   */
+  runs: Run[];
+
+  /**
+   * @generated from field: repeated slopbot.web.v1.Debt debt = 8;
+   */
+  debt: Debt[];
+
+  /**
+   * @generated from field: repeated slopbot.web.v1.Question questions = 9;
+   */
+  questions: Question[];
+
+  /**
+   * @generated from field: repeated slopbot.web.v1.Agent agents = 10;
+   */
+  agents: Agent[];
+};
+
+/**
+ * Describes the message slopbot.web.v1.GetTicketResponse.
+ * Use `create(GetTicketResponseSchema)` to create a new message.
+ */
+export const GetTicketResponseSchema: GenMessage<GetTicketResponse> = /*@__PURE__*/
+  messageDesc(file_slopbot_web_v1_web, 23);
+
+/**
+ * @generated from message slopbot.web.v1.FollowActivityRequest
+ */
+export type FollowActivityRequest = Message$1<"slopbot.web.v1.FollowActivityRequest"> & {
+  /**
+   * @generated from field: int64 after = 1;
+   */
+  after: bigint;
+};
+
+/**
+ * Describes the message slopbot.web.v1.FollowActivityRequest.
+ * Use `create(FollowActivityRequestSchema)` to create a new message.
+ */
+export const FollowActivityRequestSchema: GenMessage<FollowActivityRequest> = /*@__PURE__*/
+  messageDesc(file_slopbot_web_v1_web, 24);
+
+/**
+ * @generated from message slopbot.web.v1.Activity
+ */
+export type Activity = Message$1<"slopbot.web.v1.Activity"> & {
+  /**
+   * @generated from field: int64 seq = 1;
+   */
+  seq: bigint;
+
+  /**
+   * @generated from field: string at = 2;
+   */
+  at: string;
+
+  /**
+   * @generated from field: string kind = 3;
+   */
+  kind: string;
+
+  /**
+   * @generated from field: string agent = 4;
+   */
+  agent: string;
+
+  /**
+   * @generated from field: string ticket = 5;
+   */
+  ticket: string;
+
+  /**
+   * @generated from field: string state = 6;
+   */
+  state: string;
+
+  /**
+   * @generated from field: string tool = 7;
+   */
+  tool: string;
+};
+
+/**
+ * Describes the message slopbot.web.v1.Activity.
+ * Use `create(ActivitySchema)` to create a new message.
+ */
+export const ActivitySchema: GenMessage<Activity> = /*@__PURE__*/
+  messageDesc(file_slopbot_web_v1_web, 25);
+
+/**
+ * @generated from message slopbot.web.v1.FollowActivityResponse
+ */
+export type FollowActivityResponse = Message$1<"slopbot.web.v1.FollowActivityResponse"> & {
+  /**
+   * @generated from field: int64 cursor = 1;
+   */
+  cursor: bigint;
+
+  /**
+   * Empty batches are checkpoints. Refresh snapshots even when idle.
+   *
+   * @generated from field: repeated slopbot.web.v1.Activity events = 2;
+   */
+  events: Activity[];
+};
+
+/**
+ * Describes the message slopbot.web.v1.FollowActivityResponse.
+ * Use `create(FollowActivityResponseSchema)` to create a new message.
+ */
+export const FollowActivityResponseSchema: GenMessage<FollowActivityResponse> = /*@__PURE__*/
+  messageDesc(file_slopbot_web_v1_web, 26);
+
+/**
+ * @generated from message slopbot.web.v1.TranscriptCursor
+ */
+export type TranscriptCursor = Message$1<"slopbot.web.v1.TranscriptCursor"> & {
+  /**
+   * @generated from field: string agent = 1;
+   */
+  agent: string;
+
+  /**
+   * @generated from field: int64 position = 2;
+   */
+  position: bigint;
+
+  /**
+   * @generated from field: string fingerprint = 3;
+   */
+  fingerprint: string;
+};
+
+/**
+ * Describes the message slopbot.web.v1.TranscriptCursor.
+ * Use `create(TranscriptCursorSchema)` to create a new message.
+ */
+export const TranscriptCursorSchema: GenMessage<TranscriptCursor> = /*@__PURE__*/
+  messageDesc(file_slopbot_web_v1_web, 27);
+
+/**
+ * @generated from message slopbot.web.v1.GetTranscriptRequest
+ */
+export type GetTranscriptRequest = Message$1<"slopbot.web.v1.GetTranscriptRequest"> & {
+  /**
+   * @generated from field: string agent = 1;
+   */
+  agent: string;
+
+  /**
+   * @generated from field: uint32 page_size = 2;
+   */
+  pageSize: number;
+
+  /**
+   * Omit for the newest page. Pass the previous page's older for history.
+   *
+   * @generated from field: slopbot.web.v1.TranscriptCursor before = 3;
+   */
+  before?: TranscriptCursor | undefined;
+};
+
+/**
+ * Describes the message slopbot.web.v1.GetTranscriptRequest.
+ * Use `create(GetTranscriptRequestSchema)` to create a new message.
+ */
+export const GetTranscriptRequestSchema: GenMessage<GetTranscriptRequest> = /*@__PURE__*/
+  messageDesc(file_slopbot_web_v1_web, 28);
+
+/**
+ * @generated from message slopbot.web.v1.GetTranscriptResponse
+ */
+export type GetTranscriptResponse = Message$1<"slopbot.web.v1.GetTranscriptResponse"> & {
+  /**
+   * @generated from field: repeated slopbot.web.v1.Entry entries = 1;
+   */
+  entries: Entry[];
+
+  /**
+   * @generated from field: slopbot.web.v1.TranscriptCursor cursor = 2;
+   */
+  cursor?: TranscriptCursor | undefined;
+
+  /**
+   * @generated from field: slopbot.web.v1.TranscriptCursor older = 3;
+   */
+  older?: TranscriptCursor | undefined;
+
+  /**
+   * @generated from field: bool ended = 4;
+   */
+  ended: boolean;
+};
+
+/**
+ * Describes the message slopbot.web.v1.GetTranscriptResponse.
+ * Use `create(GetTranscriptResponseSchema)` to create a new message.
+ */
+export const GetTranscriptResponseSchema: GenMessage<GetTranscriptResponse> = /*@__PURE__*/
+  messageDesc(file_slopbot_web_v1_web, 29);
+
+/**
+ * @generated from message slopbot.web.v1.Entry
+ */
+export type Entry = Message$1<"slopbot.web.v1.Entry"> & {
+  /**
+   * @generated from field: int64 position = 1;
+   */
+  position: bigint;
+
+  /**
+   * @generated from field: string at = 2;
+   */
+  at: string;
+
+  /**
+   * @generated from field: string kind = 3;
+   */
+  kind: string;
+
+  /**
+   * @generated from field: string text = 4;
+   */
+  text: string;
+
+  /**
+   * @generated from field: string tool = 5;
+   */
+  tool: string;
+
+  /**
+   * @generated from field: bool is_error = 6;
+   */
+  isError: boolean;
+
+  /**
+   * @generated from field: bool truncated = 7;
+   */
+  truncated: boolean;
+
+  /**
+   * @generated from field: int64 input_tokens = 8;
+   */
+  inputTokens: bigint;
+
+  /**
+   * @generated from field: int64 output_tokens = 9;
+   */
+  outputTokens: bigint;
+
+  /**
+   * @generated from field: int64 cache_read = 10;
+   */
+  cacheRead: bigint;
+
+  /**
+   * @generated from field: int64 cache_write = 11;
+   */
+  cacheWrite: bigint;
+};
+
+/**
+ * Describes the message slopbot.web.v1.Entry.
+ * Use `create(EntrySchema)` to create a new message.
+ */
+export const EntrySchema: GenMessage<Entry> = /*@__PURE__*/
+  messageDesc(file_slopbot_web_v1_web, 30);
+
+/**
+ * @generated from message slopbot.web.v1.FollowTranscriptRequest
+ */
+export type FollowTranscriptRequest = Message$1<"slopbot.web.v1.FollowTranscriptRequest"> & {
+  /**
+   * @generated from field: slopbot.web.v1.TranscriptCursor after = 1;
+   */
+  after?: TranscriptCursor | undefined;
+};
+
+/**
+ * Describes the message slopbot.web.v1.FollowTranscriptRequest.
+ * Use `create(FollowTranscriptRequestSchema)` to create a new message.
+ */
+export const FollowTranscriptRequestSchema: GenMessage<FollowTranscriptRequest> = /*@__PURE__*/
+  messageDesc(file_slopbot_web_v1_web, 31);
+
+/**
+ * @generated from message slopbot.web.v1.FollowTranscriptResponse
+ */
+export type FollowTranscriptResponse = Message$1<"slopbot.web.v1.FollowTranscriptResponse"> & {
+  /**
+   * @generated from field: repeated slopbot.web.v1.Entry entries = 1;
+   */
+  entries: Entry[];
+
+  /**
+   * @generated from field: slopbot.web.v1.TranscriptCursor cursor = 2;
+   */
+  cursor?: TranscriptCursor | undefined;
+
+  /**
+   * @generated from field: bool ended = 3;
+   */
+  ended: boolean;
+};
+
+/**
+ * Describes the message slopbot.web.v1.FollowTranscriptResponse.
+ * Use `create(FollowTranscriptResponseSchema)` to create a new message.
+ */
+export const FollowTranscriptResponseSchema: GenMessage<FollowTranscriptResponse> = /*@__PURE__*/
+  messageDesc(file_slopbot_web_v1_web, 32);
+
+/**
  * @generated from service slopbot.web.v1.WebService
  */
 export const WebService: GenService<{
@@ -62,6 +1326,54 @@ export const WebService: GenService<{
     methodKind: "unary";
     input: typeof GetCapabilitiesRequestSchema;
     output: typeof GetCapabilitiesResponseSchema;
+  },
+  /**
+   * @generated from rpc slopbot.web.v1.WebService.GetDashboard
+   */
+  getDashboard: {
+    methodKind: "unary";
+    input: typeof GetDashboardRequestSchema;
+    output: typeof GetDashboardResponseSchema;
+  },
+  /**
+   * @generated from rpc slopbot.web.v1.WebService.ListTickets
+   */
+  listTickets: {
+    methodKind: "unary";
+    input: typeof ListTicketsRequestSchema;
+    output: typeof ListTicketsResponseSchema;
+  },
+  /**
+   * @generated from rpc slopbot.web.v1.WebService.GetTicket
+   */
+  getTicket: {
+    methodKind: "unary";
+    input: typeof GetTicketRequestSchema;
+    output: typeof GetTicketResponseSchema;
+  },
+  /**
+   * @generated from rpc slopbot.web.v1.WebService.FollowActivity
+   */
+  followActivity: {
+    methodKind: "server_streaming";
+    input: typeof FollowActivityRequestSchema;
+    output: typeof FollowActivityResponseSchema;
+  },
+  /**
+   * @generated from rpc slopbot.web.v1.WebService.GetTranscript
+   */
+  getTranscript: {
+    methodKind: "unary";
+    input: typeof GetTranscriptRequestSchema;
+    output: typeof GetTranscriptResponseSchema;
+  },
+  /**
+   * @generated from rpc slopbot.web.v1.WebService.FollowTranscript
+   */
+  followTranscript: {
+    methodKind: "server_streaming";
+    input: typeof FollowTranscriptRequestSchema;
+    output: typeof FollowTranscriptResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_slopbot_web_v1_web, 0);

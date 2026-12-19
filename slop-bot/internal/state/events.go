@@ -186,12 +186,16 @@ func (e *Events) Activity(ctx context.Context, agents []ident.AgentID) (map[iden
 // deleted an event after after; an after of 0, a follower that has seen
 // nothing yet, reads whatever is kept.
 func (e *Events) ReadAfter(ctx context.Context, after int64, limit int) ([]Event, error) {
+	return e.readAfter(ctx, after, limit, after > 0)
+}
+
+func (e *Events) readAfter(ctx context.Context, after int64, limit int, checkPruned bool) ([]Event, error) {
 	if limit <= 0 {
 		limit = DefaultEventLimit
 	}
 	var rows []eventRow
 	err := e.db.Read(ctx, func(ctx context.Context, q sqlitex.Q) error {
-		if after > 0 {
+		if checkPruned {
 			var through int64
 			if _, err := sqlitex.ScanOne(ctx, q.NewRaw("SELECT through_seq FROM events_pruned"), &through); err != nil {
 				return err
@@ -226,6 +230,16 @@ func (e *Events) Retained(ctx context.Context, after, through int64, limit int) 
 // one event past after. A follower resumes from the last Seq it saw. It
 // returns ctx's error when ctx ends, and ErrClosed once Close is called.
 func (e *Events) Follow(ctx context.Context, after int64, limit int) ([]Event, error) {
+	return e.follow(ctx, after, limit, after > 0)
+}
+
+// Resume follows a snapshot cursor. Even zero means a specific point
+// (an empty log), so pruning the first event must force a new snapshot.
+func (e *Events) Resume(ctx context.Context, after int64, limit int) ([]Event, error) {
+	return e.follow(ctx, after, limit, true)
+}
+
+func (e *Events) follow(ctx context.Context, after int64, limit int, checkPruned bool) ([]Event, error) {
 	for {
 		select {
 		case <-e.closed:
@@ -237,7 +251,7 @@ func (e *Events) Follow(ctx context.Context, after int64, limit int) ([]Event, e
 		if e.beforeRead != nil {
 			e.beforeRead()
 		}
-		evs, err := e.ReadAfter(ctx, after, limit)
+		evs, err := e.readAfter(ctx, after, limit, checkPruned)
 		if err != nil {
 			// State.Close closes the database just after waking followers,
 			// so a read in flight then fails with the driver's error.

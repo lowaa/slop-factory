@@ -1,0 +1,4 @@
+{
+  "entries": [{ "position": "2", "kind": "assistant", "text": "Testing Unicode support." }],
+  "cursor": { "agent": "worker-7", "position": "2", "fingerprint": "fixture-next" }
+}

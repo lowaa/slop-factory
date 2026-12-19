@@ -1,0 +1,4 @@
+{
+  "cursor": "32",
+  "events": [{ "seq": "32", "kind": "harness.text", "agent": "worker-7", "ticket": "7" }]
+}

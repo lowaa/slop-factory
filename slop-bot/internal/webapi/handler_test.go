@@ -45,7 +45,7 @@ func browserRequest(t *testing.T, body string) *http.Request {
 func TestBrowserGuards(t *testing.T) {
 	t.Parallel()
 	f := &feed{}
-	h := handler(f, false, slog.New(slog.DiscardHandler))
+	h := handler(&service{feed: f}, slog.New(slog.DiscardHandler))
 	local := browserRequest(t, "{}")
 	sectest.AssertSecurityHeaders(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r.Host = local.Host
@@ -106,7 +106,7 @@ func TestRequestLimits(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, z.Close())
 	f := &feed{}
-	h := handler(f, false, slog.New(slog.DiscardHandler))
+	h := handler(&service{feed: f}, slog.New(slog.DiscardHandler))
 	for _, req := range []*http.Request{browserRequest(t, payload), browserRequest(t, buf.String())} {
 		if req.ContentLength < maxRequestBytes {
 			req.Header.Set("Content-Encoding", "gzip")
@@ -161,4 +161,16 @@ func TestHostMatchesDestination(t *testing.T) {
 	assert.True(t, allowedHost("192.0.2.1:7842", local))
 	assert.False(t, allowedHost("localhost:7842", local))
 	assert.False(t, allowedHost("127.0.0.1:7842", local))
+}
+
+// Middleware that strips deadline support must not silently turn a slow
+// stream into an unbounded write.
+func TestStreamRequiresWriteDeadline(t *testing.T) {
+	t.Parallel()
+	recorder := httptest.NewRecorder()
+	w := streamWriter{recorder}
+	n, err := w.Write([]byte("data"))
+	require.ErrorIs(t, err, http.ErrNotSupported)
+	assert.Zero(t, n)
+	assert.Empty(t, recorder.Body.Bytes())
 }
