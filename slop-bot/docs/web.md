@@ -1,7 +1,7 @@
 # Browser interface
 
 The daemon serves the app and its API only when enabled in `slop-bot-config.yaml`.
-Both settings take effect on restart. The CLI continues to use its private
+Web settings take effect on restart. The CLI continues to use its private
 Unix socket.
 
 ```yaml
@@ -56,6 +56,128 @@ to close before retiring its previous cache. The app requires a running
 daemon. Plain HTTP on a network address supports the shell and API but
 does not provide a secure context for service workers or installation.
 
+## Remote access
+
+**Anyone who can reach the backend can act as the developer.** HTTPS
+encrypts traffic and authenticates the server. An ordinary server
+certificate alone places no restriction on who connects. The exposure
+warning reports the daemon's bind address only. A loopback listener behind
+a public proxy can grant developer access without showing that warning.
+
+Keep the CLI control socket, credentials and runtime directory private.
+Never forward them or give a browser a CLI token. The web listener is TCP
+only. A restricted web Unix socket is deferred. Use the packaged daemon
+for deployment and keep Vite and Storybook local.
+
+### Personal workstation or SSH
+
+Use the default configuration above on a machine where you trust every
+local account. Open `http://127.0.0.1:7842/`. For a trusted single-user
+server, leave the same config there and run this on your computer.
+
+```sh
+ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:7842:127.0.0.1:7842 dev.example.test
+```
+
+Replace the example name with your SSH destination. Verify its host key.
+After the forward succeeds, open the same loopback URL on your computer.
+Keep both port numbers equal so browser Host and Origin match the server.
+Other accounts on either machine may connect. Stop SSH to close the
+forward. A phone's localhost points to the phone.
+
+### Phone over a private VPN
+
+Restrict access to the developer's approved devices first. Check for wider
+grants, including other VPN members, LAN peers and IPv6 routes. Prefer
+trusted HTTPS on a dedicated name. Keep the backend private on loopback.
+
+For [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve),
+enable tailnet HTTPS certificates and restrict TCP 443 on the target to
+the approved devices. Use the node's full HTTPS name in place of the
+fictitious name below.
+
+```yaml
+web:
+  enabled: true
+  listen: 127.0.0.1:7842
+  external_origin: https://desk.example.test
+```
+
+Restart the daemon. On the same host, use
+[`tailscale serve http://127.0.0.1:7842`](https://tailscale.com/docs/reference/tailscale-cli/serve)
+for a foreground HTTPS proxy at the root. Check the displayed URL matches
+the configured origin and open that URL on the phone. Stop the foreground
+command after testing. Keep Funnel disabled. Never publish the backend
+port. Serve still requires a trusted host because local processes can
+connect directly.
+
+For **direct VPN IP** access without a proxy, restrict the backend port
+to approved devices on the VPN interface before binding. Replace the
+documentation address in `web.listen: 192.0.2.1:7842` with the machine's
+own VPN IP, leave `web.external_origin` unset and restart. Open
+`http://192.0.2.1:7842/` with the same substitution. Expect a developer
+access warning. The shell and Connect API can work, but a VPN does not
+turn HTTP on a network IP into a
+[secure context](https://developer.mozilla.org/en-US/docs/Web/Security/Defenses/Secure_Contexts).
+Expect no service worker, [PWA installation](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Guides/Making_PWAs_installable)
+or [microphone capture](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia).
+Browsers can also omit fetch metadata needed for media reads.
+
+### Authenticated gateway
+
+On shared infrastructure, put the daemon and gateway in a dedicated VM
+with no other untrusted accounts. Use the loopback configuration above
+with the gateway's HTTPS name. Allow inbound traffic only to the gateway.
+Other users on a shared host can bypass a proxy if the backend listens on
+that host's loopback. Check direct access from a separate account as well
+as from the network. Never expose an unauthenticated backend to the internet.
+
+- Authenticate and authorise the developer before forwarding **every**
+  request, including HTML, assets, manifest, worker, API, media and
+  WebSocket upgrades. Check session expiry and revocation. Keep gateway
+  credentials at the edge and out of request logs and URLs.
+- Serve at `/` with a trusted certificate. Preserve the exact browser Host
+  (HTTP/2 authority), Origin and fetch metadata. Strip client-supplied
+  proxy identity headers. A 403 on valid calls often means the proxy
+  replaced Host with the backend address or dropped Origin.
+- Preserve Connect headers and request bodies. Disable response buffering
+  for streams, allow idle gaps longer than the five-second checkpoints
+  and pass upgrades through. Preserve Content-Length on uploads and Range
+  and 206 responses for seeking. Respect no-store and avoid caching private
+  data or pinning HTML and `/worker.js` across upgrades.
+
+### Real-phone verification
+
+Use an isolated installation with synthetic data and scripted workers.
+Record build, device, OS, browser, deployment and pass/fail per step.
+Mark unavailable features untested for integrated acceptance. Keep these
+results separate from [browser emulation](../frontend/README.md#remote-browser-tests).
+
+- [ ] On an approved phone check the full HTTPS name, certificate chain and
+      expiry with no warning or exception. Confirm **Connected** and a
+      fresh dashboard. Verify the access policy again from outside the VPN.
+- [ ] Install from the browser menu or use Safari's
+      [Add to Home Screen](https://support.apple.com/guide/iphone/iph42ab2f3a7/ios)
+      with Open as Web App. Launch from the icon, authenticate if required,
+      and check navigation and readable light and dark layouts.
+- [ ] Start a live worker. Check incremental updates. Switch networks,
+      background the app, then restore access and reopen. Verify the worker
+      continued, updates resume without gaps or duplicates and retry works.
+- [ ] Review speech processing disclosure. Deny the microphone once, then
+      allow it. Dictate a synthetic draft, verify it was not sent, play
+      back a response and interrupt it. Confirm capture stops on exit.
+- [ ] Attach to a scripted terminal, type and resize. Drop the connection
+      and verify lease recovery and continued work after reconnect.
+- [ ] Upload a test clip, preview, seek and download it. Check the content
+      matches. Upgrade the test build, close all windows and relaunch.
+      Verify the new version and only hashed assets in the worker cache.
+- [ ] From an unauthorised device and a signed-out session try the shell,
+      worker, a Connect POST, a known file URL and terminal upgrade. Expect
+      network denial or a gateway challenge with no app data or upgrade.
+      Try the backend port directly over each reachable address. It must
+      be unreachable behind a gateway. A backend 403 still means it is
+      reachable. Stop exposure if any denial fails.
+
 ## Distribution
 
 From the repository root, `go build -trimpath -o /path/to/slop-bot
@@ -103,7 +225,11 @@ curl --fail-with-body -H "Origin: $base" -H 'Connect-Protocol-Version: 1' \
   WebSocket traffic.
 - Use same-origin POST with `Connect-Protocol-Version: 1`. Host must be the
   destination IP and port, or `localhost` with the same port on loopback.
-  Omit the default HTTP port. Origin must exactly match that HTTP origin.
+  Omit the default HTTP port. On loopback, optional `web.external_origin`
+  adds one HTTPS origin with a lowercase ASCII DNS name and optional
+  non-default port. Omit `:443`, paths, trailing slash and credentials.
+  The proxy must preserve that authority. Each Host accepts only its
+  matching Origin, including scheme and port. Local HTTP still works.
   If sent, `Sec-Fetch-Site` must be `same-origin`. There is no CORS or
   forwarded-header trust. A development proxy must validate its own Host
   and Origin before translating both to the backend origin.

@@ -155,3 +155,23 @@ one notification, the last entry and a usable backscroll boundary.
 The live window has a 96-row budget (one page, up to one batch of
 overshoot and the rows before the next trim). A paused window holds
 at most 128 rows including an adjacent history page.
+
+## Remote browser tests
+
+After the setup above, run `npm run test:e2e` here with OpenSSL 3 on PATH.
+For just the remote suite, run
+`node --experimental-strip-types --test e2e/remote.e2e.ts`. Run the
+private namespace check above separately for direct IP HTTP.
+
+The suite uses a fresh packaged daemon and loopback sockets. A TCP relay
+models SSH forwarding. A Chromium proxy limits the simulated network to
+one fictitious HTTPS target. A temporary key is pinned for that browser
+process only. The suite checks device denial, direct backend isolation,
+gateway session enforcement, the mobile shell, installability, worker
+replacement, media ranges and retry. A generated Connect client in the
+page follows activity and resumes from its cursor after a dropped stream.
+
+This is browser emulation. It does not verify a real SSH server, VPN
+policy, public certificate chain, phone installation or a working terminal.
+Use the [device checklist](../docs/web.md#real-phone-verification) for
+hardware evidence.

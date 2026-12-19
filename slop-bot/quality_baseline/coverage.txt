@@ -81,7 +81,7 @@
 ./internal/upgrade 88.6
 ./internal/upgrade/upgradetest 100.0
 ./internal/version 100.0
-./internal/webapi 97.6
+./internal/webapi 98.1
 ./internal/webapi/media 86.9
 ./internal/webapi/reads 90.8
 ./internal/worktree 87.6
