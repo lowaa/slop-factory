@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/lowaa/go-server-kit/clock"
@@ -476,24 +477,28 @@ func (m *Manager) workspace(args *workspaceArgs) (*harness.Workspace, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
+	cfg := m.cfg()
 	data := &briefing.Data{
 		Ticket: briefing.Ticket{
 			ID: string(t.ID), Title: t.Title, AutoMerge: t.AutoMerge, Branches: worktree.TicketBranches(t.ID),
 		},
 		CLI:                m.opts.CLI,
-		Nudges:             m.cfg().Agents.Nudges,
+		Nudges:             cfg.Agents.Nudges,
 		Autonomy:           m.autonomy(context.Background()),
-		AgentsMaySetUrgent: *m.cfg().AgentsMaySetUrgent,
+		AgentsMaySetUrgent: *cfg.AgentsMaySetUrgent,
 		CLIReference:       m.opts.CLIReference,
 	}
-	for _, r := range m.cfg().Repos {
+	for _, r := range cfg.Repos {
 		data.Repos = append(data.Repos, briefing.Repo{Name: r.Name, Path: r.Path})
+		if (len(t.Repos) == 0 || slices.Contains(t.Repos, r.Name)) && cfg.DebtEnabled(&r) {
+			data.DebtRepos = append(data.DebtRepos, r.Name)
+		}
 	}
 	ws := &harness.Workspace{
 		Agent: id, Ticket: t.ID, Dir: dir, Model: spec.Model, Effort: spec.Effort,
 		Env: map[string]string{api.AgentTokenEnv: token},
 	}
-	if hc := m.cfg().Harnesses[spec.Harness]; hc != nil {
+	if hc := cfg.Harnesses[spec.Harness]; hc != nil {
 		ws.Permissive = *hc.Permissive
 		ws.APIKeyOptIn = hc.APIKeyOptIn
 	}
@@ -511,7 +516,7 @@ func (m *Manager) workspace(args *workspaceArgs) (*harness.Workspace, error) {
 		// started, with that worktree as another directory.
 		ws.Dir = args.cwd
 	}
-	path, text, err := briefing.Write(dir, data, m.cfg().BriefingPath)
+	path, text, err := briefing.Write(dir, data, cfg.BriefingPath)
 	if err != nil {
 		return nil, err
 	}

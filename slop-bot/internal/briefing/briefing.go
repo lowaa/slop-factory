@@ -40,6 +40,10 @@ type Repo struct {
 	Name, Path string
 }
 
+type Commands struct {
+	All, WithoutDebtAdd string
+}
+
 // Data is everything the built-in briefing is rendered from.
 type Data struct {
 	Ticket    Ticket
@@ -55,7 +59,8 @@ type Data struct {
 	// Codex refuses rm -rf).
 	HarnessNotes []string
 	// CLIReference is generated from the CLI's command tree.
-	CLIReference string
+	CLIReference Commands
+	DebtRepos    []string
 }
 
 // ErrUserBriefing means the configured user briefing couldn't be read. It is

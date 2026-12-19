@@ -6,6 +6,7 @@ import (
 	"maps"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -15,11 +16,12 @@ const (
 	KeyDefaultHarness = "default_harness"
 	KeyHarnesses      = "harnesses"
 	KeyRepos          = "repos"
+	KeyDebtEnabled    = "debt.enabled"
 	KeyDoctorRequire  = "doctor.require"
 )
 
 // LiveKeys are the keys a reload applies, in the order it reports them.
-var LiveKeys = []string{KeyDefaultHarness, KeyHarnesses, KeyRepos, KeyDoctorRequire}
+var LiveKeys = []string{KeyDefaultHarness, KeyHarnesses, KeyRepos, KeyDebtEnabled, KeyDoctorRequire}
 
 // ErrInvalidReload is a reload whose result wouldn't validate: the new
 // file's live keys against the settings that wait for a restart.
@@ -37,7 +39,7 @@ type Change struct {
 	// What is "added", "removed" or "changed".
 	What string
 	// Old and New are the value's, for a key with one value
-	// (default_harness).
+	// (default_harness or debt.enabled).
 	Old, New string
 }
 
@@ -92,6 +94,7 @@ func (c *Config) Reload(next *Config) (*Reload, error) {
 		return nil, fmt.Errorf("%w: restart slop-bot to change GitHub ticket repositories", ErrInvalidReload)
 	}
 	out.Repos = next.Repos
+	out.Debt = next.Debt
 	out.Doctor = next.Doctor
 	out.set = map[string]bool{}
 	for k := range base.set {
@@ -116,6 +119,10 @@ func (c *Config) Reload(next *Config) (*Reload, error) {
 	}
 	r.Applied = append(r.Applied, diff(KeyHarnesses, base.Harnesses, next.Harnesses)...)
 	r.Applied = append(r.Applied, diff(KeyRepos, repoMap(base.Repos), repoMap(next.Repos))...)
+	if *base.Debt.Enabled != *next.Debt.Enabled {
+		r.Applied = append(r.Applied, Change{Key: KeyDebtEnabled, What: Changed,
+			Old: strconv.FormatBool(*base.Debt.Enabled), New: strconv.FormatBool(*next.Debt.Enabled)})
+	}
 	if !slices.Equal(base.Doctor.Require, next.Doctor.Require) {
 		r.Applied = append(r.Applied, Change{Key: KeyDoctorRequire, What: Changed})
 	}

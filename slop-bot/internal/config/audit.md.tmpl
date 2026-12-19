@@ -34,7 +34,11 @@ gaps, debt decisions and ranked recommendations, including filed ticket IDs.
 {{if .MaxPaydownTickets -}}
 File at most {{.MaxPaydownTickets}} paydown ticket{{if ne .MaxPaydownTickets 1}}s{{end}} in rank order, fewer if warranted.
 They wait for user assignment and run in the background.
+{{if .DebtEnabled -}}
 For new findings record the debt first with `slop-bot debt add --repo {{.Repo}} --where <path> "what and why"`.
+{{else -}}
+File paydowns only for existing debt items. Include new findings in the report.
+{{end -}}
 Use `slop-bot ticket create --repo {{.Repo}} --title "…" --body "…" --debt <id>`,
 repeating --debt for every item paid down. Each ticket must have one
 concrete aim, such as merging two date helpers. Cite files, relevant

@@ -20,7 +20,8 @@ func data() *Data {
 		CLI:                "/usr/local/bin/slop-bot",
 		Nudges:             3,
 		AgentsMaySetUrgent: true,
-		CLIReference:       "- `slop-bot ask`",
+		CLIReference:       Commands{All: "- `slop-bot ask`"},
+		DebtRepos:          []string{"app"},
 	}
 }
 

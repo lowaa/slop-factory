@@ -82,8 +82,10 @@ fails, the agent should explain the gaps and use the remaining evidence.
 The agent checks open tickets and the debt log before ranking findings.
 Each paydown has one aim, affected files, measurements where available,
 the cost of leaving it and outer tests to protect behaviour. The agent
-links existing debt items or records new ones first. A paydown must never
-lower coverage or mutation baselines.
+links existing debt items or records new ones first. When
+[agent recording is disabled](configuration.md#agent-debt-recording),
+the audit reports new findings and can file paydowns only for existing
+items. A paydown must never lower coverage or mutation baselines.
 
 The daemon enforces the [configured cap](configuration.md#keys) at filing.
 It counts all tickets filed by the audit's agents, even after a restart
@@ -853,10 +855,11 @@ matches the CLI it describes. It covers:
 - the repo lookup
 - filing follow-up tickets, blockers, and the urgent rules, for the current
   autonomy setting
-- recording debt it notices and doesn't fix with `debt add`
+- recording debt it notices and doesn't fix with `debt add` where enabled
 - harness-specific quirks
-- a **CLI reference generated from the command tree**: exactly the commands
-  annotated `slop-bot/agent`
+- a **CLI reference generated from the command tree** using the
+  `slop-bot/agent` annotation. It omits `debt add` when recording is
+  disabled for every repo in the briefing's scope.
 
 `briefing_path` names your own briefing, which follows a `---` separator
 under the heading "The user's briefing", and wins on workflow choices

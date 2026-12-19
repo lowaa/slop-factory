@@ -80,11 +80,15 @@ repos: []
 {{- end}}
 
 # Optional under any repo above. Omit triggers to leave them off.
+#    debt: {enabled: false} # override the global setting for this repo
 #    audit: {max_paydown_tickets: 5} # 0 for a report only
 #    triggers:
 #      - name: audit
 #        when: {merged_prs: 15, changed_lines: 5000, min_gap: 168h}
 #        ticket: {template: audit, background: true}
+
+# Allow agents to record new debt. You can always add items yourself.
+# debt: {enabled: true}
 
 # The defaults, to change: agents in a turn at once (and in the urgent pool;
 # 0 turns it off), the budget of agent-filed tickets per slot, how often an

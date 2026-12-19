@@ -305,3 +305,26 @@ func TestOpenAuditFromBeforeTheUpgradeRemainsReportOnly(t *testing.T) {
 	_, err = New(o).CheckPaydown(ctx, tk.ID, true)
 	assert.ErrorContains(t, err, "limit of 0")
 }
+
+func TestAuditUsesTheRepositoryDebtOverride(t *testing.T) {
+	t.Parallel()
+	for _, enabled := range []bool{false, true} {
+		o, h, _ := fixture(t)
+		cfg := o.Config.Current()
+		cfg.Debt.Enabled = new(!enabled)
+		cfg.Repos[1].Debt.Enabled = new(enabled)
+		s := New(o)
+		sweep(t, s)
+		h.head, h.changes = "head", []Change{{Lines: 10}}
+		id := ident.TicketID(sweep(t, s).OpenTicket)
+		audit, err := o.Tickets.Get(t.Context(), id)
+		require.NoError(t, err)
+		assert.Contains(t, audit.Body, "debt list --repo app")
+		assert.Contains(t, audit.Body, "at most 5 paydown tickets")
+		if enabled {
+			assert.Contains(t, audit.Body, "debt add --repo app")
+		} else {
+			assert.NotContains(t, audit.Body, "debt add")
+		}
+	}
+}

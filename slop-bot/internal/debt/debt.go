@@ -24,6 +24,8 @@ import (
 // ErrInvalid refuses an item, or a change to one, that breaks the rules.
 var ErrInvalid = errors.New("invalid debt item")
 
+var ErrDisabled = errors.New("agent debt recording is disabled")
+
 // Kinds are what an item may be, so audits can group items without
 // spelling drift. An item may leave its kind out.
 var Kinds = []string{"design", "code", "test", "docs", "security", "perf", "deps", "build"}
@@ -62,7 +64,7 @@ type Tickets interface {
 type Options struct {
 	Store   Store
 	Tickets Tickets
-	Config  *config.Config
+	Config  interface{ Current() *config.Config }
 }
 
 // Service applies the log's rules over its store.
@@ -90,7 +92,15 @@ type NewItem struct {
 // repeats an open one (Like) records nothing, and that one is returned
 // with added false.
 func (s *Service) Add(ctx context.Context, by ident.Principal, n *NewItem) (d *state.Debt, added bool, err error) {
-	nd, err := s.newDebt(n)
+	cfg := s.o.Config.Current()
+	repo, ok := cfg.Repo(n.Repo)
+	if !ok {
+		return nil, false, fmt.Errorf("%w: repo %q isn't in this machine's config", ErrInvalid, n.Repo)
+	}
+	if !by.IsUser() && !cfg.DebtEnabled(repo) {
+		return nil, false, fmt.Errorf("%w for repo %q", ErrDisabled, n.Repo)
+	}
+	nd, err := newDebt(n)
 	if err != nil {
 		return nil, false, err
 	}
@@ -100,7 +110,7 @@ func (s *Service) Add(ctx context.Context, by ident.Principal, n *NewItem) (d *s
 	return s.o.Store.Add(ctx, nd, Like)
 }
 
-func (s *Service) newDebt(n *NewItem) (*state.NewDebt, error) {
+func newDebt(n *NewItem) (*state.NewDebt, error) {
 	body := strings.TrimSpace(n.Body)
 	switch {
 	case body == "":
@@ -109,9 +119,6 @@ func (s *Service) newDebt(n *NewItem) (*state.NewDebt, error) {
 		return nil, fmt.Errorf("%w: the text is %d bytes, over the %d the log takes", ErrInvalid, len(body), MaxBody)
 	case n.Kind != "" && !slices.Contains(Kinds, n.Kind):
 		return nil, fmt.Errorf("%w: kind %q isn't one of %s", ErrInvalid, n.Kind, strings.Join(Kinds, ", "))
-	}
-	if _, ok := s.o.Config.Repo(n.Repo); !ok {
-		return nil, fmt.Errorf("%w: repo %q isn't in this machine's config", ErrInvalid, n.Repo)
 	}
 	p, line, err := ParseWhere(n.Where)
 	if err != nil {

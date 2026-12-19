@@ -4,13 +4,13 @@
 ./cmd/gencodexproto 84.9
 ./cmd/scripted-model 84.9
 ./cmd/slop-bot 0.0
-./internal/agents 94.0
+./internal/agents 94.1
 ./internal/agents/agentfsm 100.0
 ./internal/agents/agentstore 100.0
 ./internal/agentspec 100.0
 ./internal/api 100.0
 ./internal/briefing 80.0
-./internal/cli 90.1
+./internal/cli 90.2
 ./internal/config 99.1
 ./internal/control 89.7
 ./internal/daemon 91.4

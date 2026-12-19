@@ -13,6 +13,7 @@ import (
 
 	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
+	"github.com/lowaa/slop-factory/slop-bot/internal/briefing"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/msgfmt"
@@ -512,15 +513,21 @@ func (a *app) autonomyCmd() *cobra.Command {
 	}
 }
 
-// AgentReference lists the commands agents may run, generated from the
-// command tree: the briefing can't name a command that doesn't exist, or
-// leave one out.
-func AgentReference(root *cobra.Command) string {
+// AgentReference builds both lists at startup so agents never read the live
+// command tree as their briefings change.
+func AgentReference(root *cobra.Command) briefing.Commands {
+	return briefing.Commands{All: agentCommands(root, true), WithoutDebtAdd: agentCommands(root, false)}
+}
+
+func agentCommands(root *cobra.Command, debtEnabled bool) string {
 	var b strings.Builder
 	var walk func(c *cobra.Command)
 	walk = func(c *cobra.Command) {
 		for _, sub := range c.Commands() {
 			if sub.Annotations[agentAnnotation] != "yes" || sub.Hidden {
+				continue
+			}
+			if !debtEnabled && sub.Name() == "add" && c.Name() == "debt" {
 				continue
 			}
 			if sub.Runnable() {
