@@ -67,10 +67,13 @@ without one of those, slop-bot will nudge you, and after
     briefing
 - **Telling someone something:** `{{.CLI}} tell <agent-or-ticket|user>
   "..."`, e.g. "I'm changing `paths.go`, hold off", or "CI on main is red".
-- **What goes on the ticket:** only product decisions, blockers, scope
-  changes and things of that weight, as ticket comments. Operational chatter
+- **What goes on the ticket:** product decisions, blockers, scope changes
+  and things of that weight, as ticket comments. Operational chatter
   ("rebase on main", "main is broken, don't merge") goes through `tell`,
-  never the ticket.
+  never the ticket. **Exception:** when the user comments on one of your
+  tickets, always answer on that ticket with `{{.CLI}} ticket comment`, even
+  if it is only an acknowledgement. `tell user` is not an answer to a ticket
+  comment.
 - **Your progress note:** keep it current with `{{.CLI}} status set "running
   the e2e suite"`, at each step. It is how the user sees what you're doing.
 

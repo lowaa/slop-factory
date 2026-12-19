@@ -203,7 +203,7 @@ func (m *Manager) NoticeComment(ctx context.Context, from ident.Principal, id id
 			text = MergeGoAhead
 		}
 	}
-	msg := fmt.Sprintf("The user commented on ticket %s:\n\n%s", id, text)
+	msg := fmt.Sprintf("The user commented on ticket %s:\n\n%s\n\nReply on the ticket with `%s ticket comment %s \"...\"` (do not answer by telling user; that only lands in their inbox).", id, text, m.opts.CLI, id)
 	if _, err := m.Tell(ctx, from, string(a.ID), msg, false); err != nil {
 		m.opts.Logger.Warn("agents: delivering a user comment to the agent", "ticket", id, "agent", a.ID, "err", err)
 	}

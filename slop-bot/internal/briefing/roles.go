@@ -45,7 +45,7 @@ func RoleBrief(role, cli, id, extra string) string {
 	default:
 		return ""
 	}
-	body += fmt.Sprintf("\n\nWhen the user comments on one of your tickets, reply on the ticket with `%s ticket comment <ticket-id> \"...\"` so it shows there; `%s tell user \"...\"` only reaches the user's inbox.", cli, cli)
+	body += fmt.Sprintf("\n\nWhen the user comments on one of your tickets, ALWAYS answer on that ticket with `%s ticket comment <ticket-id> \"...\"`, even if it is just an acknowledgement or banter — do not use `%s tell user` for that reply; `tell user` only lands in the user's inbox and leaves the ticket comment unanswered.", cli, cli)
 	if extra != "" {
 		body += "\n\n" + extra
 	}
