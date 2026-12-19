@@ -227,3 +227,41 @@ func TestRetentionLeavesReadableHistoryAcrossPrunedGaps(t *testing.T) {
 	_, err = fromCursor(ctx, d.state.Events, "1")
 	assert.ErrorIs(t, err, state.ErrCursorPruned)
 }
+
+func TestEventTailFollowsFromPrunedEndAndReportsInterruptedReads(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	p := testPaths(t)
+	d := newDaemon(t, p)
+	run(t, d, p)
+	log := d.state.Events
+	_, err := log.Append(ctx, &state.NewEvent{Type: "ticket", Ticket: "1"})
+	require.NoError(t, err)
+	last, err := log.Append(ctx, &state.NewEvent{Type: "unlinked"})
+	require.NoError(t, err)
+	_, err = d.state.Pruner.Prune(ctx, &state.PruneCutoffs{Events: d.opts.Clock.Now().Add(time.Hour)})
+	require.NoError(t, err)
+
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	stop := func([]state.Event) error { return context.Canceled }
+	assert.ErrorIs(t, eventTail(cancelled, log, 0, false, stop), context.Canceled)
+	assert.ErrorIs(t, retainedHistory(cancelled, log, last, stop), context.Canceled)
+	assert.ErrorIs(t, eventTail(ctx, log, 0, true, stop), context.Canceled)
+	assert.ErrorIs(t, eventTail(ctx, log, 1, false, stop), state.ErrCursorPruned)
+
+	// Append during the initial read. Following from the last visible
+	// row would resume behind the prune watermark and lose this event.
+	var seen []int64
+	err = eventTail(ctx, log, 0, true, func(page []state.Event) error {
+		require.Len(t, page, 1)
+		seen = append(seen, page[0].Seq)
+		if len(seen) == 1 {
+			_, err := log.Append(ctx, &state.NewEvent{Type: "new"})
+			return err
+		}
+		return context.Canceled
+	})
+	assert.ErrorIs(t, err, context.Canceled)
+	assert.Equal(t, []int64{last - 1, last + 1}, seen)
+}
