@@ -24,9 +24,9 @@ const maxRequestBytes = 64 << 10
 
 type service struct {
 	*reads.Service
-	files *media.Service
 	*terminal.Terminals
 	chats          *chat.Service
+	files          *media.Service
 	feed           Feed
 	exposed        bool
 	externalOrigin string
@@ -88,7 +88,7 @@ func allowedHost(host string, local *net.TCPAddr) bool {
 }
 
 func browserOrigin(r *http.Request) bool {
-	return slices.Equal(r.Header.Values("Origin"), []string{"http://" + r.Host}) && sameOrigin(r.Header.Values("Sec-Fetch-Site"))
+	return len(r.Header.Values("Origin")) == 1 && sameOrigin(r.Header.Values("Sec-Fetch-Site"))
 }
 
 func protectRPC(next http.Handler) http.Handler {
