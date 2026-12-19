@@ -312,6 +312,12 @@ func (m *Manager) Heartbeat(ctx context.Context, id ident.AgentID, holder string
 	return m.handOver.renew(ctx, id, holder)
 }
 
+// AttachOver reports whether a renewal failed because the lease or worker
+// is gone. An open stream can retry other errors on its next heartbeat.
+func AttachOver(err error) bool {
+	return errors.Is(err, ErrNotAttached) || errors.Is(err, state.ErrEnded) || errors.Is(err, state.ErrNotFound)
+}
+
 // StreamOpen marks an attached CLI's stream as open in this daemon until
 // the returned func is called: the expiry sweep leaves such an agent
 // alone, since its heartbeat (late after a suspend, say) is still coming.

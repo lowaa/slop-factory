@@ -2,7 +2,6 @@ package daemon
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"sync"
@@ -214,7 +213,7 @@ func (ar *attachRoutes) heartbeat(ctx context.Context, sess *attachSession, id i
 		return true
 	case ctx.Err() != nil:
 		return true // the stream's end handles it
-	case !attachOver(err):
+	case !agents.AttachOver(err):
 		// A busy database, say: the next tick retries, and the lease
 		// outlasts a few missed renewals. Ending here would kill the
 		// person's TUI and leave the agent attached until the lease ran out.
@@ -229,12 +228,6 @@ func (ar *attachRoutes) heartbeat(ctx context.Context, sess *attachSession, id i
 	send(&api.AttachFrame{Type: api.FrameEnded, Reason: err.Error()})
 	sess.finish(agents.Ended, nil)
 	return false
-}
-
-// attachOver reports whether a failed renewal means the attach is over:
-// it was handed back, or the agent has ended. Anything else is retried.
-func attachOver(err error) bool {
-	return errors.Is(err, agents.ErrNotAttached) || errors.Is(err, state.ErrEnded) || errors.Is(err, state.ErrNotFound)
 }
 
 // hungUp hands back an attach whose CLI went away without a word.

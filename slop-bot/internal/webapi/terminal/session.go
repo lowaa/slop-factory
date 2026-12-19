@@ -65,13 +65,14 @@ func (s *session) write(kind websocket.MessageType, data []byte) error {
 }
 
 func (s *session) run() {
+	m := s.owner.Agents
+	renew := func(ctx context.Context) error { return m.Heartbeat(ctx, s.id, s.holder) }
 	s.conn.SetReadLimit(maxFrame)
 	s.workers.Go(s.read)
-	s.workers.Go(s.keepAlive)
+	s.workers.Go(func() { s.keepAlive(renew) })
 	if s.send("attaching") != nil {
 		return
 	}
-	m := s.owner.Agents
 	att, err := m.Attach(s.ctx, &agents.AttachRequest{Terminal: s.target, Holder: s.holder})
 	if err != nil {
 		_ = s.send("refused")
@@ -80,7 +81,7 @@ func (s *session) run() {
 	// Keep the sweeper out until the PTY can no longer write the conversation.
 	defer m.StreamOpen(s.id)()
 	state := "detached"
-	if s.ctx.Err() == nil && m.Heartbeat(s.ctx, s.id, s.holder) == nil {
+	if s.ctx.Err() == nil && renew(s.ctx) == nil {
 		s.ready.Store(true)
 		if !s.play(att) {
 			state = "failed"
@@ -105,7 +106,7 @@ func (s *session) run() {
 }
 
 // Require a responsive browser even while waiting for a turn boundary.
-func (s *session) keepAlive() {
+func (s *session) keepAlive(renew func(context.Context) error) {
 	defer s.cancel()
 	interval := min(s.owner.Lease/3, 10*time.Second)
 	tick := s.owner.Clock.NewTicker(interval)
@@ -116,12 +117,12 @@ func (s *session) keepAlive() {
 			return
 		case <-tick.C():
 			ctx, cancel := context.WithTimeout(s.ctx, min(interval, ioTimeout))
-			err := s.conn.Ping(ctx)
-			if err == nil && s.ready.Load() {
-				err = s.owner.Agents.Heartbeat(ctx, s.id, s.holder)
+			alive := s.conn.Ping(ctx) == nil
+			if alive && s.ready.Load() {
+				alive = !agents.AttachOver(renew(ctx))
 			}
 			cancel()
-			if err != nil {
+			if !alive {
 				return
 			}
 		}

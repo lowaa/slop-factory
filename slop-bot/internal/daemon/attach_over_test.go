@@ -35,8 +35,8 @@ func TestAnEndedAttachLetsGoOfItsTUI(t *testing.T) {
 // when the attach really is over; a passing failure is retried.
 func TestOnlyAnEndedAttachStopsTheHeartbeat(t *testing.T) {
 	t.Parallel()
-	assert.True(t, attachOver(fmt.Errorf("%w: %w", agents.ErrNotAttached, state.ErrConflict)))
-	assert.True(t, attachOver(state.ErrEnded))
-	assert.True(t, attachOver(state.ErrNotFound))
-	assert.False(t, attachOver(errors.New("database is locked")))
+	assert.True(t, agents.AttachOver(fmt.Errorf("%w: %w", agents.ErrNotAttached, state.ErrConflict)))
+	assert.True(t, agents.AttachOver(state.ErrEnded))
+	assert.True(t, agents.AttachOver(state.ErrNotFound))
+	assert.False(t, agents.AttachOver(errors.New("database is locked")))
 }

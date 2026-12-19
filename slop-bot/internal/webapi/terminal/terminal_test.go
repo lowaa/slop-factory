@@ -2,8 +2,10 @@ package terminal
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,8 +15,51 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/go-server-kit/clock"
+	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 )
+
+func TestHeartbeatRetriesTransientErrorsUntilLeaseLoss(t *testing.T) {
+	t.Parallel()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c, err := websocket.Accept(w, r, nil)
+		if !assert.NoError(t, err) {
+			return
+		}
+		defer func() { _ = c.CloseNow() }()
+		<-c.CloseRead(r.Context()).Done()
+	}))
+	defer server.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	c, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(server.URL, "http"), nil)
+	require.NoError(t, err)
+	defer func() { _ = c.CloseNow() }()
+	c.CloseRead(ctx)
+	clk := clock.NewFake(time.Now())
+	s := &session{ctx: ctx, cancel: cancel, conn: c, owner: &Terminals{Clock: clk, Lease: 30 * time.Second}}
+	s.ready.Store(true)
+	results := make(chan error)
+	go s.keepAlive(func(ctx context.Context) error {
+		select {
+		case err := <-results:
+			return err
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	})
+	clk.BlockUntil(1)
+	for _, result := range []error{errors.New("database busy"), nil, agents.ErrNotAttached} {
+		clk.Advance(10 * time.Second)
+		select {
+		case results <- result:
+		case <-ctx.Done():
+			t.Fatalf("heartbeat stopped before the next renewal: %v", ctx.Err())
+		}
+	}
+	<-ctx.Done()
+	assert.ErrorIs(t, ctx.Err(), context.Canceled)
+}
 
 func TestResize(t *testing.T) {
 	t.Parallel()
