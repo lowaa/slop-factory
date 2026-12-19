@@ -391,7 +391,8 @@ func mcpTicketTools() []mcpTool {
 			"repos": strListProp("repo names, primary first"), "assign": prop("boolean", "assign to the bot's user"),
 			"status": prop("string", "initial status"), "auto_merge": prop("boolean", "allow auto merge"),
 			"urgent": prop("boolean", "queue urgently"), "background": prop("boolean", "background priority"),
-			"blocked_on": strListProp("tickets this waits on"),
+			"blocked_on": strListProp("tickets this waits on"), "kind": prop("string", "workflow kind: epic or task"),
+			"parent": prop("string", "parent epic ticket id"),
 		}, "title")},
 		{Name: "ticket_update", Description: "Edit a ticket's fields or status (title/body are locked when a GitHub issue owns them).", InputSchema: toolSchema(map[string]any{
 			"id": prop("string", "ticket id"), "title": prop("string", "new title"), "body": prop("string", "new body"),

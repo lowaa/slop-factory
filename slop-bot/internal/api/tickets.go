@@ -169,6 +169,11 @@ type NewTicket struct {
 	// Debt are the debt log items the ticket pays down: open, and paid down
 	// by no other ticket. They close when it is done.
 	Debt []int64 `json:"debt,omitempty"`
+	// Kind and Parent are team-workflow hints for a human-filed ticket:
+	// epic (lead intake, the default) or task (dev-ready, optionally under
+	// a parent epic ticket).
+	Kind   string `json:"kind,omitempty"`
+	Parent string `json:"parent,omitempty"`
 }
 
 // TicketChange is PATCH /v1/tickets/{id}; absent fields are left alone.

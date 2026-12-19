@@ -96,6 +96,9 @@ func ticketID(r *control.Request) ident.TicketID { return ident.TicketID(r.PathV
 // create files the ticket; one naming debt items it pays down is filed
 // through the debt log, which links them.
 func (tr *ticketRoutes) create(r *control.Request, in *api.NewTicket) (*api.Ticket, error) {
+	if in.Kind == "task" && in.Status == "" {
+		in.Status = "open"
+	}
 	file := func() (*tickets.Ticket, error) {
 		// PayDown serialises link validation, the cap check and creation.
 		filing := &ticketsvc.Filing{Assign: in.Assign}
@@ -118,7 +121,7 @@ func (tr *ticketRoutes) create(r *control.Request, in *api.NewTicket) (*api.Tick
 	if err != nil {
 		return nil, err
 	}
-	tr.ensureWorkflow(r, t)
+	tr.ensureWorkflow(r, t, in.Kind, in.Parent)
 	out := tr.views.ticket(t)
 	one := []api.Ticket{*out}
 	tr.views.withWorkflow(r.Context(), one)
@@ -128,13 +131,21 @@ func (tr *ticketRoutes) create(r *control.Request, in *api.NewTicket) (*api.Tick
 // ensureWorkflow files a ticket's team-workflow row when the workflow is on.
 // A human's ticket is a lead intake epic; an agent's filing is a dev task
 // under the agent's ticket (its parent, set by the ticketing system).
-func (tr *ticketRoutes) ensureWorkflow(r *control.Request, t *tickets.Ticket) {
+func (tr *ticketRoutes) ensureWorkflow(r *control.Request, t *tickets.Ticket, kind, parent string) {
 	if tr.workflow == nil || tr.cfg == nil || !tr.cfg.Current().Workflow.Enabled {
 		return
 	}
-	wf := &state.Workflow{TicketID: t.ID, Kind: "epic", Role: briefing.RoleLead, Stage: "lead_intake"}
-	if !r.By.IsUser() {
-		wf.Kind, wf.Role, wf.Stage = "task", briefing.RoleDev, "dev_ready"
+	if kind == "" {
+		kind = "epic"
+		if !r.By.IsUser() {
+			kind = "task"
+		}
+	}
+	wf := &state.Workflow{TicketID: t.ID, Kind: kind, Parent: ident.TicketID(parent), EpicID: ident.TicketID(parent)}
+	if kind == "task" {
+		wf.Role, wf.Stage = briefing.RoleDev, "dev_ready"
+	} else {
+		wf.Role, wf.Stage = briefing.RoleLead, "lead_intake"
 	}
 	if t.Parent != "" {
 		wf.EpicID, wf.Parent = t.Parent, t.Parent
