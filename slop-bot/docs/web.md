@@ -87,3 +87,27 @@ pins both Go plugins. Commit the generated Go messages and Connect handlers
 in `internal/webapi/gen/` and the TypeScript messages and service descriptor
 in `webapi/gen/`. A Connect-ES client uses the generated `WebService`
 descriptor with base URL `/api`. Go builds and tests use the checked-in files.
+
+## Inbox commands
+
+The browser adapter should call the following Go methods with a valid user
+principal and a `state.UserMessage` containing the exact agent ID, nonblank
+body and a fresh request ID for each user action. These methods add no routes.
+
+- `Manager.SendMessage(ctx, user, message)` sends text. Even "merge" or
+  "allow" is just text. Use the separate permission, discussion and merge
+  operations for those decisions.
+- `Manager.AnswerQuestion(ctx, user, message, askID)` closes one ordinary
+  open question from that agent. The reply identifies the question for
+  the worker. CLI `tell` still answers all ordinary open questions.
+
+Both return the queued message ID. Reuse the same request ID and identical
+input after a lost response, including across a restart. SQLite commits the
+receipt, message and any question closure together. A retry returns the
+same ID without another delivery notification. Receipts expire when the
+delivered message is pruned. A changed request under the same key, stale
+target, permission ask or competing answer returns `state.ErrConflict`.
+Refresh the inbox before acting again.
+
+Delivery uses the normal steer or next turn. After that turn the worker
+waits again if other asks are still open.
