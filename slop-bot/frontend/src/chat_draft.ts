@@ -1,6 +1,7 @@
+import { newRequestId } from "./request_id";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { PromptAction } from "../../webapi/gen/slopbot/web/v1/chat_pb";
-import { chats, problem, requestId, timeoutMs } from "./chat_api";
+import { chats, problem, timeoutMs } from "./chat_api";
 import type { Bookmark } from "./transcript_reader";
 
 interface Attempt {
@@ -48,7 +49,7 @@ export class Draft {
   async send(action: PromptAction, turnId: bigint, refresh: () => void) {
     const { text, busy, retry } = this.state;
     if (busy || !text.trim()) return;
-    const attempt = retry ?? { id: this.id, text, turnId, action, requestId: requestId() };
+    const attempt = retry ?? { id: this.id, text, turnId, action, requestId: newRequestId() };
     this.update({ text, busy: true });
     try {
       await chats.sendPrompt(attempt, { timeoutMs });

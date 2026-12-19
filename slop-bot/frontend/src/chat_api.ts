@@ -1,12 +1,12 @@
 import { create } from "@bufbuild/protobuf";
-import { Code, ConnectError, createClient } from "@connectrpc/connect";
-import { createConnectTransport } from "@connectrpc/connect-web";
+import { Code, ConnectError } from "@connectrpc/connect";
+import { chats } from "./queries";
 import { queryOptions } from "@tanstack/react-query";
-import { ChatService, PromptAction, type ChatMessage, type GetChatResponse, type FollowChatResponse } from "../../webapi/gen/slopbot/web/v1/chat_pb";
+import { PromptAction, type ChatMessage, type GetChatResponse, type FollowChatResponse } from "../../webapi/gen/slopbot/web/v1/chat_pb";
 import { EntrySchema, TranscriptCursorSchema } from "../../webapi/gen/slopbot/web/v1/web_pb";
 import { pageSize, type TranscriptSource } from "./transcript_reader";
 
-export const chats = createClient(ChatService, createConnectTransport({ baseUrl: "/api" }));
+export { chats };
 export const timeoutMs = 15000;
 export const chatOptions = queryOptions({
   queryKey: ["chat-options"],
@@ -16,11 +16,6 @@ export const chatOptions = queryOptions({
 export function formText(data: FormData, name: string) {
   const value = data.get(name);
   return typeof value === "string" ? value.trim() : "";
-}
-
-export function requestId() {
-  // getRandomValues also works on explicitly configured HTTP listeners.
-  return Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, "0")).join("");
 }
 
 export function problem(error: unknown) {

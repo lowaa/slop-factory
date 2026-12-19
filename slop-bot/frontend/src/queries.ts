@@ -2,11 +2,13 @@ import { createContext } from "react";
 import { createClient } from "@connectrpc/connect";
 import { createConnectTransport } from "@connectrpc/connect-web";
 import { QueryClient, queryOptions } from "@tanstack/react-query";
+import { ChatService } from "../../webapi/gen/slopbot/web/v1/chat_pb";
 import { WebService } from "../../webapi/gen/slopbot/web/v1/web_pb";
 import { ManagementService, TicketContextService, SchedulingService, CapacityService } from "../../webapi/gen/slopbot/web/v1/management_pb";
 
 export const Connected = createContext(false);
 const transport = createConnectTransport({ baseUrl: "/api" });
+export const chats = createClient(ChatService, transport);
 export const client = createClient(WebService, transport);
 const commands = createConnectTransport({ baseUrl: "/api", defaultTimeoutMs: 15000 });
 export const management = {

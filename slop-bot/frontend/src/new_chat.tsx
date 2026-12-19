@@ -1,9 +1,10 @@
+import { newRequestId } from "./request_id";
 import { useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "@slop-factory/router";
 import Button from "@slop-factory/ui/button";
 import type { GetChatOptionsResponse, ChatHarness } from "../../webapi/gen/slopbot/web/v1/chat_pb";
 import type { Ticket } from "../../webapi/gen/slopbot/web/v1/web_pb";
-import { chats, formText, problem, requestId, timeoutMs } from "./chat_api";
+import { chats, formText, problem, timeoutMs } from "./chat_api";
 
 type Options = GetChatOptionsResponse;
 
@@ -95,7 +96,7 @@ function useCreate() {
     if (busy) return;
     const values = creation(event.currentTarget);
     const input = JSON.stringify(values);
-    if (attempt.current.input !== input) attempt.current = { input, key: requestId() };
+    if (attempt.current.input !== input) attempt.current = { input, key: newRequestId() };
     setBusy(true);
     try {
       const result = await chats.createChat({ ...values, requestId: attempt.current.key }, { timeoutMs });
