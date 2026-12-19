@@ -60,8 +60,10 @@ Watch outside this key and pass their own cancellation signal. The shell
 mounts `TicketDetail` by ID even for tickets outside the visible queue.
 The Attention view groups open questions, permissions, discussions,
 merge waits and unread messages. Its ticket links retain an opaque item
-identifier. CommandProvider keeps drafts and pending retries across view
-changes without writing private content to browser storage. No dashboard or detail read starts a turn or acknowledges work.
+identifier. CommandProvider keeps inbox drafts and retries across view
+changes. Ticket forms keep drafts and retry keys in the tab’s query cache
+outside `workKey`. Neither writes private content to browser storage.
+No dashboard or detail read starts a turn or acknowledges work.
 
 `useConnection` owns the single activity follower used by the sidebar and
 mounted work views. It coalesces notifications, including idle checkpoints,

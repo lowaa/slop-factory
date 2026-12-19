@@ -9,6 +9,7 @@ import type { GetDashboardResponse as Snapshot } from "../../webapi/gen/slopbot/
 import { historyPage } from "./queries";
 import { useRoute } from "./routes";
 import { Agents, Debts, Questions, TicketLink, Tickets, When } from "./work";
+import { TicketForm } from "./ticket_form";
 import "./dashboard.scss";
 
 function Queue({ data }: { data: Snapshot }) {
@@ -198,6 +199,7 @@ export function Dashboard({ data }: { data: Snapshot }) {
   return (
     <div className="work">
       <small>Workspace · {data.repositories.length} {data.repositories.length === 1 ? "repository" : "repositories"} · Updated <When at={data.asOf} /></small>
+      {(section.id === "dashboard" || section.id === "work") && <TicketForm data={data} />}
       <View data={data} />
     </div>
   );

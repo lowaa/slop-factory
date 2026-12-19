@@ -53,6 +53,7 @@ message GetDashboardResponse {
   bool autonomy = 15;
   int64 budget = 16;
   int64 outstanding = 17;
+  repeated ConcurrencySetting concurrency = 18;
 }
 
 message Repository {
@@ -89,6 +90,7 @@ message Harness {
   string model = 2;
   bool loaded = 3;
   bool is_default = 4;
+  repeated string efforts = 5;
 }
 
 message PlanLimit {
@@ -243,6 +245,7 @@ message GetTicketResponse {
   repeated Debt debt = 8;
   repeated Question questions = 9;
   repeated Agent agents = 10;
+  repeated string transitions = 11;
 }
 
 message FollowActivityRequest {
@@ -381,3 +384,9 @@ message ApproveMergeRequest {
 }
 
 message ApproveMergeResponse {}
+
+message ConcurrencySetting {
+  string key = 1;
+  string value = 2;
+  string source = 3;
+}

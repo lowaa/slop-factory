@@ -15,6 +15,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/webapi/chat"
 	webv1 "github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1"
 	"github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1/webv1connect"
+	"github.com/lowaa/slop-factory/slop-bot/internal/webapi/management"
 	"github.com/lowaa/slop-factory/slop-bot/internal/webapi/media"
 	"github.com/lowaa/slop-factory/slop-bot/internal/webapi/reads"
 	"github.com/lowaa/slop-factory/slop-bot/internal/webapi/terminal"
@@ -31,6 +32,7 @@ type service struct {
 	feed           Feed
 	exposed        bool
 	externalOrigin string
+	commands       *management.Service
 }
 
 func (s *service) GetCapabilities(context.Context, *connect.Request[webv1.GetCapabilitiesRequest]) (*connect.Response[webv1.GetCapabilitiesResponse], error) {
@@ -38,14 +40,19 @@ func (s *service) GetCapabilities(context.Context, *connect.Request[webv1.GetCap
 }
 
 func handler(s *service, logger *slog.Logger) http.Handler {
-	path, rpc := webv1connect.NewWebServiceHandler(s, connect.WithReadMaxBytes(maxRequestBytes))
+	limit := connect.WithReadMaxBytes(maxRequestBytes)
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { serveApp(w, r, s.exposed) })
-	mux.Handle("/api"+path, http.StripPrefix("/api", protectRPC(rpc)))
-	path, rpc = webv1connect.NewMediaServiceHandler(s.files, connect.WithReadMaxBytes(maxRequestBytes))
-	mux.Handle("/api"+path, http.StripPrefix("/api", protectRPC(rpc)))
-	path, rpc = webv1connect.NewChatServiceHandler(s.chats, connect.WithReadMaxBytes(maxRequestBytes))
-	mux.Handle("/api"+path, http.StripPrefix("/api", protectRPC(rpc)))
+	register := func(path string, rpc http.Handler) {
+		mux.Handle("/api"+path, http.StripPrefix("/api", protectRPC(rpc)))
+	}
+	register(webv1connect.NewWebServiceHandler(s, limit))
+	register(webv1connect.NewManagementServiceHandler(s.commands, limit))
+	register(webv1connect.NewTicketContextServiceHandler(s.commands, limit))
+	register(webv1connect.NewSchedulingServiceHandler(s.commands, limit))
+	register(webv1connect.NewCapacityServiceHandler(s.commands, limit))
+	register(webv1connect.NewMediaServiceHandler(s.files, limit))
+	register(webv1connect.NewChatServiceHandler(s.chats, limit))
 	s.files.Register(mux)
 	mux.Handle("GET /terminal/{agent}", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !browserOrigin(r) {

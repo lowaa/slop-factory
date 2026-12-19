@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { chromium, type Page } from "playwright";
 import { fixture } from "./fixture.ts";
 import { desktopWork, mobileWork, seedWork } from "./dashboard.ts";
+import { createAndRetry, phoneComment } from "./management.ts";
 import { startVite } from "./proxy.ts";
 
 const rpc = "/api/slopbot.web.v1.WebService/GetCapabilities";
@@ -96,6 +97,7 @@ await test("Go distribution and Vite both connect to the isolated daemon", { tim
   await connected(page, daemon.origin);
   await checkCaches(page);
   await desktopWork(page, box);
+  const id = await createAndRetry(page, box);
   const phone = await browser.newPage({ hasTouch: true, viewport: { width: 360, height: 720 }, colorScheme: "dark" });
   const hmr = phone.waitForEvent("websocket");
   await connected(phone, vite.origin);
@@ -103,6 +105,7 @@ await test("Go distribution and Vite both connect to the isolated daemon", { tim
   await phone.getByRole("link", { name: "Open navigation" }).press("Enter");
   await phone.getByRole("link", { name: "Settings" }).press("Enter");
   await phone.getByLabel("System").waitFor();
+  await phoneComment(phone, box, id);
   await decisions(page, phone, box, { origin: daemon.origin, async restart() {
     await daemon.stop();
     const resumed = await box.start(false, new URL(daemon.origin).port);

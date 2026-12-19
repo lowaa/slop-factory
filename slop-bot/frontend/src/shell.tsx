@@ -13,6 +13,8 @@ import { Empty } from "./empty";
 import type { Connection } from "./model";
 import { Navigation } from "./navigation";
 import { screens, useRoute } from "./routes";
+import { Connected } from "./queries";
+import { Concurrency } from "./concurrency";
 import "./shell.scss";
 
 interface ShellProps {
@@ -39,6 +41,7 @@ function Content({ connection, preferences }: ShellProps) {
     return (
       <div className="settings">
         <Appearance {...appearance} />
+        {connection.snapshot && <Concurrency data={connection.snapshot} />}
         <h2>Connection</h2>
         <p>{status[connection.state]}</p>
         {connection.state !== "connected" && (connection.retry ? (
@@ -122,7 +125,7 @@ export function Shell(props: ShellProps) {
   const close = useReturn(scope, showMenu, ticket);
 
   return (
-    <div className="workspace">
+    <Connected value={connection.state === "connected"}><div className="workspace">
       {connection.exposed && (
         <div className="exposure" role="alert">
           <strong>No login.</strong> Anyone who can reach this network listener has developer access.
@@ -157,11 +160,11 @@ export function Shell(props: ShellProps) {
               <Indicator connection={connection} />
             </header>
             <div className="scroll detail" key={ticket}>
-              <TicketDetail id={ticket} />
+              <TicketDetail id={ticket} snapshot={connection.snapshot} />
             </div>
           </aside>
         )}
       </div>
-    </div>
+    </div></Connected>
   );
 }

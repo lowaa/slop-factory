@@ -1,0 +1,104 @@
+syntax = "proto3";
+
+package slopbot.web.v1;
+
+import "slopbot/web/v1/web.proto";
+
+option go_package = "github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1;webv1";
+
+service ManagementService {
+  rpc CreateTicket(CreateTicketRequest) returns (CreateTicketResponse);
+  rpc EditTicket(EditTicketRequest) returns (EditTicketResponse);
+}
+
+service TicketContextService {
+  rpc CommentTicket(CommentTicketRequest) returns (CommentTicketResponse);
+  rpc ChangeBlocker(ChangeBlockerRequest) returns (ChangeBlockerResponse);
+}
+
+service SchedulingService {
+  rpc AssignTicket(AssignTicketRequest) returns (AssignTicketResponse);
+  rpc MoveTicket(MoveTicketRequest) returns (MoveTicketResponse);
+}
+
+service CapacityService {
+  rpc ChangeConcurrency(ChangeConcurrencyRequest) returns (ChangeConcurrencyResponse);
+}
+
+message CreateTicketRequest {
+  string request_id = 1;
+  string title = 2;
+  string body = 3;
+  string status = 4;
+  repeated string repos = 5;
+  Spec spec = 6;
+  bool auto_merge = 7;
+  bool background = 8;
+  bool assign = 9;
+  repeated string blocked_on = 10;
+}
+
+message CreateTicketResponse {
+  string id = 1;
+}
+
+message Repositories {
+  repeated string names = 1;
+}
+
+message EditTicketRequest {
+  string id = 1;
+  string version = 2;
+  optional string title = 3;
+  optional string body = 4;
+  optional string status = 5;
+  Repositories repos = 6;
+  Spec spec = 7;
+  optional bool auto_merge = 8;
+  optional bool background = 9;
+}
+
+message EditTicketResponse {}
+
+message AssignTicketRequest {
+  string id = 1;
+  string version = 2;
+  string assignee = 3;
+}
+
+message AssignTicketResponse {}
+
+message CommentTicketRequest {
+  string request_id = 1;
+  string id = 2;
+  string body = 3;
+}
+
+message CommentTicketResponse {
+  string id = 1;
+}
+
+message ChangeBlockerRequest {
+  string id = 1;
+  string blocker = 2;
+  bool remove = 3;
+}
+
+message ChangeBlockerResponse {}
+
+message MoveTicketRequest {
+  string id = 1;
+  string version = 2;
+  string agent = 3;
+  Spec spec = 4;
+}
+
+message MoveTicketResponse {}
+
+message ChangeConcurrencyRequest {
+  ConcurrencySetting expected = 1;
+  // Omit to reset the override.
+  optional int32 value = 2;
+}
+
+message ChangeConcurrencyResponse {}

@@ -67,6 +67,7 @@ type Options struct {
 // State is every store over one state.db.
 type State struct {
 	Agents      *Agents
+	Receipts    *TicketReceipts
 	Messages    *Messages
 	Events      *Events
 	Queue       *Queue
@@ -103,6 +104,7 @@ func Open(ctx context.Context, opts *Options) (*State, error) {
 func New(db *sqlitex.DB, clk clock.Clock) *State {
 	events := newEvents(db, clk)
 	return &State{
+		Receipts:    &TicketReceipts{db: db},
 		Agents:      &Agents{db: db, clock: clk, events: events},
 		Messages:    &Messages{db: db, clock: clk},
 		Events:      events,

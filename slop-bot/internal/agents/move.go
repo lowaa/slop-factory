@@ -36,6 +36,9 @@ const moveNotice = "slop-bot is moving your ticket to another harness, where a n
 // harness.
 type MoveRequest struct {
 	Ticket ident.TicketID
+	// Browser handovers apply only to the run and ticket the user saw.
+	IfAgent   ident.AgentID
+	IfVersion *string
 	// Spec is what the ticket moves to: a harness, and a model and effort
 	// that, blank, resolve as any ticket's do on that harness.
 	Spec tickets.AgentSpec
@@ -71,6 +74,9 @@ func (m *Manager) move(ctx context.Context, req *MoveRequest, automatic ident.Ag
 	}
 	if err != nil {
 		return nil, err
+	}
+	if req.IfAgent != "" && req.IfAgent != a.ID {
+		return nil, ErrNotMovable
 	}
 	r, ok := m.agentOf(a.ID)
 	if !ok || !r.move.TryLock() {
@@ -109,7 +115,7 @@ func (m *Manager) commitMove(ctx context.Context, req *MoveRequest, r *agent, a 
 	// The spec as asked, its harness named: a blank model or effort stays
 	// the new harness's default, as it would on a ticket filed for it.
 	asked := tickets.AgentSpec{Harness: spec.Harness, Model: req.Spec.Model, Effort: req.Spec.Effort}
-	if _, err := m.opts.Tickets.Update(ctx, ident.UserPrincipal(), t.ID, &tickets.TicketChange{Agent: &asked, IfAgent: &t.Agent, IfStatus: &t.Status}); err != nil {
+	if _, err := m.opts.Tickets.Update(ctx, ident.UserPrincipal(), t.ID, &tickets.TicketChange{Agent: &asked, IfAgent: &t.Agent, IfStatus: &t.Status, IfVersion: req.IfVersion}); err != nil {
 		if clearErr := m.opts.State.Agents.SetMovedTo(context.WithoutCancel(ctx), a.ID, state.MoveTarget{}); clearErr != nil {
 			m.opts.Logger.Warn("agents: clearing a move that didn't go ahead", "agent", a.ID, "err", clearErr)
 		}

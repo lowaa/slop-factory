@@ -1,0 +1,102 @@
+.command {
+  margin-block: var(--space-2);
+
+  form {
+    margin-block: var(--space-2) var(--space-4);
+    padding: var(--space-3);
+    border-radius: var(--radius);
+    border: 1px solid var(--color-border);
+    background: var(--color-rail);
+    max-width: 42rem;
+    font-size: var(--text-sm);
+  }
+
+  fieldset {
+    min-width: 0;
+    padding: 0;
+    margin: 0;
+    border: 0;
+  }
+
+  label, legend {
+    display: block;
+    color: var(--color-text);
+    font-weight: 550;
+  }
+
+  label + label, fieldset + label, label + fieldset {
+    margin-top: var(--space-2);
+  }
+
+  label:has(input[type="checkbox"]) {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: 44px;
+    cursor: pointer;
+  }
+
+  input[type="checkbox"] {
+    margin: 0;
+    width: 20px;
+    height: 20px;
+    flex-shrink: 0;
+    accent-color: var(--color-accent);
+  }
+
+  input:not([type="checkbox"]), textarea, select {
+    display: block;
+    min-height: 44px;
+    padding: var(--space-2);
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-sm);
+    width: 100%;
+    min-width: 0;
+    margin-top: var(--space-1);
+    color: var(--color-text);
+    background: var(--color-bg-raised);
+    font: 400 1rem/1.4 system-ui, sans-serif;
+  }
+
+  textarea {
+    resize: vertical;
+  }
+
+  .buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin-top: var(--space-3);
+  }
+
+  [role="alert"] {
+    padding: var(--space-2);
+    background: var(--color-danger-bg);
+    color: var(--color-danger);
+  }
+}
+
+.detail .command > button {
+  width: 100%;
+  justify-content: flex-start;
+}
+
+.ticket-fields {
+  container-type: inline-size;
+}
+
+@container (min-width: 32rem) {
+  .ticket-fields .agent-fields {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-2);
+
+    label {
+      margin-top: 0;
+    }
+
+    small {
+      grid-column: 1 / -1;
+    }
+  }
+}

@@ -26,6 +26,8 @@ import (
 // opener for.
 var ErrUnavailable = errors.New("not available in this build")
 
+var ErrPartialWrite = github.ErrPartialWrite
+
 // FeedPruner prunes a feed's log that lives on this machine; see
 // local.System.PruneFeed.
 type FeedPruner interface {

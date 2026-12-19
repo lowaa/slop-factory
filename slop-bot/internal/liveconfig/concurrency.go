@@ -38,7 +38,7 @@ func (l *Live) SetConcurrency(ctx context.Context, by ident.Principal, values ma
 	if len(values) == 0 {
 		return fmt.Errorf("%w: nothing to set", config.ErrInvalidOverride)
 	}
-	return l.changeConcurrency(ctx, by, &state.ConcurrencyChange{Set: values})
+	return l.changeConcurrency(ctx, by, &state.ConcurrencyChange{Set: values}, nil)
 }
 
 // ResetConcurrency drops keys' overrides, for by: every one when keys is
@@ -52,12 +52,30 @@ func (l *Live) ResetConcurrency(ctx context.Context, by ident.Principal, keys []
 	if len(keys) == 0 {
 		keys = config.ConcurrencyKeys
 	}
-	return l.changeConcurrency(ctx, by, &state.ConcurrencyChange{Reset: keys})
+	return l.changeConcurrency(ctx, by, &state.ConcurrencyChange{Reset: keys}, nil)
 }
 
-func (l *Live) changeConcurrency(ctx context.Context, by ident.Principal, ch *state.ConcurrencyChange) error {
+func (l *Live) OverrideConcurrency(ctx context.Context, by ident.Principal, expected *config.Setting, value *int32) error {
+	if !slices.Contains(config.ConcurrencyKeys, expected.Key) {
+		return config.ErrInvalidOverride
+	}
+	ch := &state.ConcurrencyChange{Reset: []string{expected.Key}}
+	if value != nil {
+		ch = &state.ConcurrencyChange{Set: map[string]int{expected.Key: int(*value)}}
+	}
+	return l.changeConcurrency(ctx, by, ch, expected)
+}
+
+func (l *Live) changeConcurrency(ctx context.Context, by ident.Principal, ch *state.ConcurrencyChange, expected *config.Setting) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if expected != nil {
+		for _, s := range l.Effective() {
+			if s.Key == expected.Key && (s.Value != expected.Value || s.Source != expected.Source) {
+				return state.ErrConflict
+			}
+		}
+	}
 	var next *config.Config
 	var overrides map[string]int
 	ch.Check = func(before, after map[string]int) ([]*state.NewEvent, error) {

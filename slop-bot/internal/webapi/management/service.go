@@ -1,0 +1,149 @@
+package management
+
+import (
+	"context"
+	"crypto/sha256"
+	"strings"
+	"time"
+
+	"connectrpc.com/connect"
+	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
+	"github.com/lowaa/slop-factory/slop-bot/internal/config"
+	"github.com/lowaa/slop-factory/slop-bot/internal/liveconfig"
+	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/ticketsvc"
+	pb "github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1"
+	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/tickets"
+	"google.golang.org/protobuf/proto"
+)
+
+type Service struct {
+	Tickets  *ticketsvc.Service
+	Agents   *agents.Manager
+	Live     *liveconfig.Live
+	Loaded   func(string) bool
+	Receipts *state.TicketReceipts
+	Backend  string
+}
+
+// Bind retries to the backend, operation and exact fields. Finish an
+// accepted submission even if the browser loses the HTTP response.
+func (s *Service) submit(ctx context.Context, key string, msg proto.Message, write func(context.Context) (string, error)) (string, error) {
+	if strings.TrimSpace(key) == "" || len(key) > 128 {
+		return "", tickets.ErrInvalid
+	}
+	wire, err := proto.MarshalOptions{Deterministic: true}.Marshal(msg)
+	if err != nil {
+		return "", err
+	}
+	scope := s.Backend + "\x00" + string(msg.ProtoReflect().Descriptor().FullName()) + "\x00"
+	hash := sha256.Sum256(append([]byte(scope), wire...))
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+	defer cancel()
+	return s.Receipts.Once(ctx, key, hash[:], func() (string, error) { return write(ctx) })
+}
+
+func spec(in *pb.Spec) tickets.AgentSpec {
+	return tickets.AgentSpec{Harness: in.GetHarness(), Model: in.GetModel(), Effort: in.GetEffort()}
+}
+
+func (s *Service) available(name string) bool {
+	if name == "" {
+		name = s.Live.Current().DefaultHarness
+	}
+	return s.Loaded(name)
+}
+
+func (s *Service) CreateTicket(ctx context.Context, r *connect.Request[pb.CreateTicketRequest]) (*connect.Response[pb.CreateTicketResponse], error) {
+	in := r.Msg
+	id, err := s.submit(ctx, in.RequestId, in, func(ctx context.Context) (string, error) {
+		if !s.available(in.Spec.GetHarness()) {
+			return "", liveconfig.ErrNotLoaded
+		}
+		nt := &tickets.NewTicket{Title: in.Title, Body: in.Body, Status: tickets.Status(in.Status), Repos: in.Repos, Agent: spec(in.Spec), AutoMerge: in.AutoMerge, Background: in.Background}
+		for _, id := range in.BlockedOn {
+			nt.BlockedOn = append(nt.BlockedOn, ident.TicketID(id))
+		}
+		t, err := s.Tickets.Create(ctx, ident.UserPrincipal(), nt, &ticketsvc.Filing{Assign: in.Assign})
+		if err != nil {
+			return "", err
+		}
+		return string(t.ID), nil
+	})
+	return result(&pb.CreateTicketResponse{Id: id}, err)
+}
+
+func (s *Service) CommentTicket(ctx context.Context, r *connect.Request[pb.CommentTicketRequest]) (*connect.Response[pb.CommentTicketResponse], error) {
+	in := r.Msg
+	id, err := s.submit(ctx, in.RequestId, in, func(ctx context.Context) (string, error) {
+		comment, err := s.Tickets.Comment(ctx, ident.UserPrincipal(), ident.TicketID(in.Id), in.Body)
+		if err != nil {
+			return "", err
+		}
+		return comment.ID, nil
+	})
+	return result(&pb.CommentTicketResponse{Id: id}, err)
+}
+
+func (s *Service) EditTicket(ctx context.Context, r *connect.Request[pb.EditTicketRequest]) (*connect.Response[pb.EditTicketResponse], error) {
+	in := r.Msg
+	ch := &tickets.TicketChange{Title: in.Title, Body: in.Body, AutoMerge: in.AutoMerge, Background: in.Background, IfVersion: &in.Version}
+	if in.Repos != nil {
+		ch.Repos = &in.Repos.Names
+	}
+	if in.Status != nil {
+		cur, err := s.Tickets.Ticket(ctx, ident.TicketID(in.Id))
+		if err != nil {
+			return nil, rpcError(err)
+		}
+		to := tickets.Status(*in.Status)
+		if cur.Status == tickets.StatusDiscussion || (to != tickets.StatusPreparing && to != tickets.StatusOpen && to != tickets.StatusCancelled) {
+			return nil, rpcError(tickets.ErrNotPermitted)
+		}
+		ch.Status = &to
+	}
+	var change *ticketsvc.SpecChange
+	if a := in.Spec; a != nil {
+		if !s.available(a.Harness) {
+			return nil, rpcError(liveconfig.ErrNotLoaded)
+		}
+		change = &ticketsvc.SpecChange{Harness: &a.Harness, Model: &a.Model, Effort: &a.Effort}
+	}
+	_, err := s.Tickets.Update(ctx, ident.UserPrincipal(), ident.TicketID(in.Id), ch, change)
+	return result(&pb.EditTicketResponse{}, err)
+}
+
+func (s *Service) AssignTicket(ctx context.Context, r *connect.Request[pb.AssignTicketRequest]) (*connect.Response[pb.AssignTicketResponse], error) {
+	in := r.Msg
+	err := s.Tickets.AssignVersion(ctx, ident.UserPrincipal(), ident.TicketID(in.Id), in.Assignee, in.Version)
+	return result(&pb.AssignTicketResponse{}, err)
+}
+
+func (s *Service) ChangeBlocker(ctx context.Context, r *connect.Request[pb.ChangeBlockerRequest]) (*connect.Response[pb.ChangeBlockerResponse], error) {
+	change := s.Tickets.AddBlocker
+	if r.Msg.Remove {
+		change = s.Tickets.RemoveBlocker
+	}
+	_, err := change(ctx, ident.UserPrincipal(), ident.TicketID(r.Msg.Id), ident.TicketID(r.Msg.Blocker))
+	return result(&pb.ChangeBlockerResponse{}, err)
+}
+
+func (s *Service) MoveTicket(ctx context.Context, r *connect.Request[pb.MoveTicketRequest]) (*connect.Response[pb.MoveTicketResponse], error) {
+	in := r.Msg
+	if in.Agent == "" || in.Version == "" {
+		return nil, rpcError(tickets.ErrInvalid)
+	}
+	_, err := s.Agents.Move(ctx, ident.UserPrincipal(), &agents.MoveRequest{Ticket: ident.TicketID(in.Id), IfAgent: ident.AgentID(in.Agent), IfVersion: &in.Version, Spec: spec(in.Spec), Why: "moved by the user"})
+	return result(&pb.MoveTicketResponse{}, err)
+}
+
+func (s *Service) ChangeConcurrency(ctx context.Context, r *connect.Request[pb.ChangeConcurrencyRequest]) (*connect.Response[pb.ChangeConcurrencyResponse], error) {
+	v := r.Msg.Expected
+	expected := &config.Setting{Key: v.GetKey(), Value: v.GetValue(), Source: config.Source(v.GetSource())}
+	err := s.Live.OverrideConcurrency(ctx, ident.UserPrincipal(), expected, r.Msg.Value)
+	if err == nil {
+		s.Agents.Kick()
+	}
+	return result(&pb.ChangeConcurrencyResponse{}, err)
+}

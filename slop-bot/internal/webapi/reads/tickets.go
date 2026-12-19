@@ -47,6 +47,12 @@ func (s *Service) GetTicket(ctx context.Context, r *connect.Request[pb.GetTicket
 		return nil, rpcError(err)
 	}
 	out := detail(t)
+	from := tickets.Status(t.Status)
+	for _, to := range []tickets.Status{tickets.StatusPreparing, tickets.StatusOpen, tickets.StatusCancelled} {
+		if from != tickets.StatusDiscussion && from != to && tickets.CanTransition(from, to) {
+			out.Transitions = append(out.Transitions, string(to))
+		}
+	}
 	out.Cursor = seq
 	runs, err := s.Agents.ForTicket(ctx, ident.TicketID(t.ID))
 	if err != nil {

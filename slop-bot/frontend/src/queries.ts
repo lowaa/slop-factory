@@ -1,14 +1,28 @@
+import { createContext } from "react";
 import { createClient } from "@connectrpc/connect";
 import { createConnectTransport } from "@connectrpc/connect-web";
 import { QueryClient, queryOptions } from "@tanstack/react-query";
 import { WebService } from "../../webapi/gen/slopbot/web/v1/web_pb";
+import { ManagementService, TicketContextService, SchedulingService, CapacityService } from "../../webapi/gen/slopbot/web/v1/management_pb";
 
-export const client = createClient(WebService, createConnectTransport({ baseUrl: "/api" }));
+export const Connected = createContext(false);
+const transport = createConnectTransport({ baseUrl: "/api" });
+export const client = createClient(WebService, transport);
+const commands = createConnectTransport({ baseUrl: "/api", defaultTimeoutMs: 15000 });
+export const management = {
+  ...createClient(ManagementService, commands),
+  ...createClient(TicketContextService, commands),
+  ...createClient(SchedulingService, commands),
+  ...createClient(CapacityService, commands),
+};
 
 export function createCache() {
-  return new QueryClient({ defaultOptions: { queries: {
+  const cache = new QueryClient({ defaultOptions: { queries: {
     retry: false, networkMode: "always", refetchOnWindowFocus: false,
   } } });
+  // Drafts include retry IDs. Only discard or a confirmed save should remove them.
+  cache.setQueryDefaults(["draft"], { gcTime: Infinity });
+  return cache;
 }
 
 const request = (signal: AbortSignal) => ({ signal, timeoutMs: 10000 });

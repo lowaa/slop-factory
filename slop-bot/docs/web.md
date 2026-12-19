@@ -509,3 +509,43 @@ confining the model to a checkout.
   executable arguments and environments stay private. Artifact references
   name an immutable revision ID. Prompt input rejects attachments until
   the harness delivery path supports them.
+
+## Ticket management
+
+Use **New ticket** in Dashboard or Work. Preparing requests refinement.
+Open skips refinement and waits for unresolved dependencies before work
+starts. Assignment to `me` schedules the ticket. Leave the assignee empty
+to keep it off the scheduler. Repository order matters on GitHub, where
+the first repository owns the issue. A cancelled blocker still blocks.
+Use **Hand over agent** to change a live run. The daemon checks plan
+limits, stops the outgoing worker and keeps its worktrees for the successor.
+**Settings** shows effective concurrency limits and their sources. A reset
+removes a runtime override. Raising a limit can start work immediately.
+
+The generated management clients use the same protected Connect transport
+as reads. `ManagementService` creates and edits tickets. `TicketContextService`
+handles comments and blockers. `SchedulingService` handles assignment and
+handovers. `CapacityService` changes concurrency. Commands run as the user.
+These services omit agent credentials, raw settings, config reload,
+permission replies and discussion resolutions. The CLI continues to use the private control socket.
+
+- Use a fresh request ID per create or comment. Retry an interrupted
+  submission with the same ID and identical fields. The daemon saves a
+  fingerprint and the resulting ID in state.db across restarts. Reusing
+  a key with different fields or across ticket and inbox commands conflicts.
+  If the daemon stopped between reserving the key and saving the result,
+  it refuses to repeat the write.
+  Check the queue and any external issue before starting a new submission.
+- Start edits from GetTicket and send only changed fields. Omitted fields
+  stay unchanged, including masked text. A supplied spec or repository
+  list replaces the whole group. Use the returned status transitions.
+  EditTicket, AssignTicket and MoveTicket require the original ticket
+  version. MoveTicket also requires the live agent ID. An aborted command
+  requires a fresh read and review of the draft. ChangeBlocker acts on
+  one edge, leaving other edges alone.
+- ChangeConcurrency takes one of the dashboard's concurrency entries as
+  the expected value and source. Omit the new value to reset it. The
+  daemon validates the resulting limits together and wakes the scheduler.
+- Refresh work views after a command. A successful response confirms the
+  write, while the scheduler determines when work starts. Drafts and retry
+  IDs stay in memory in the current tab and are lost on reload.

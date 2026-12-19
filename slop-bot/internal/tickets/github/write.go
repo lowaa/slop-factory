@@ -2,6 +2,7 @@ package github
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -10,6 +11,10 @@ import (
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
+
+// ErrPartialWrite marks a successful POST followed by a failed import or dependency
+// update. Even a validation error at that point is unsafe to resubmit.
+var ErrPartialWrite = errors.New("remote write already accepted")
 
 func assignees(user tickets.UserID) []string {
 	if user == "" {
@@ -68,11 +73,11 @@ func (s *System) Create(ctx context.Context, by ident.Principal, in *tickets.New
 		return nil, err
 	}
 	if err := i.check(r, 0); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: %w", ErrPartialWrite, err)
 	}
 	t, err := s.finishFiling(ctx, by, &nt, r, &i)
 	if err != nil {
-		return nil, fmt.Errorf("github: created %s, finishing the filing failed: %w", r.id(i.Number), err)
+		return nil, fmt.Errorf("github: created %s, finishing the filing failed: %w: %w", r.id(i.Number), ErrPartialWrite, err)
 	}
 	return t, nil
 }
@@ -117,6 +122,10 @@ func (s *System) assign(ctx context.Context, r *repo, i *issue, user tickets.Use
 }
 
 func (s *System) Assign(ctx context.Context, by ident.Principal, id ident.TicketID, user tickets.UserID) (*tickets.Ticket, error) {
+	return s.AssignVersion(ctx, by, id, user, "")
+}
+
+func (s *System) AssignVersion(ctx context.Context, by ident.Principal, id ident.TicketID, user tickets.UserID, version string) (*tickets.Ticket, error) {
 	if err := tickets.CheckAssign(by); err != nil {
 		return nil, err
 	}
@@ -125,6 +134,9 @@ func (s *System) Assign(ctx context.Context, by ident.Principal, id ident.Ticket
 		return nil, err
 	}
 	defer c.unlock()
+	if version != "" && c.ticket.Version != version {
+		return nil, tickets.ErrVersionChanged
+	}
 	if err := s.assign(ctx, c.repo, c.issue, user); err != nil {
 		return nil, err
 	}
@@ -286,7 +298,7 @@ func (s *System) Comment(ctx context.Context, by ident.Principal, id ident.Ticke
 		return nil, err
 	}
 	if err := s.NoteComment(ctx, by, id, posted.ID); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: %w", ErrPartialWrite, err)
 	}
 	return posted, nil
 }
