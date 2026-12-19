@@ -49,5 +49,7 @@
 !slop-bot/frontend/worker.js
 !slop-bot/frontend/public/**
 !slop-bot/webapi/gen/**
+!slop-bot/webapi/fixtures/dashboard.json
+!slop-bot/webapi/fixtures/ticket.json
 !slop-bot/frontend/e2e/**
 !slop-bot/internal/webapi/dist/**

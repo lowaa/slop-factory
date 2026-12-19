@@ -1,12 +1,10 @@
 import type { ReactNode } from "react";
+import type { GetDashboardResponse } from "../../webapi/gen/slopbot/web/v1/web_pb";
 
-export type Connection = { exposed?: boolean } & (
-  | { state: "disconnected" | "error"; retry?: () => void }
-  | { state: "connected"; chat?: ReactNode; tickets?: readonly Ticket[] }
-);
-
-export interface Ticket {
-  id: string;
-  title: string;
-  detail: ReactNode;
+export interface Connection {
+  exposed?: boolean;
+  state: "pending" | "disconnected" | "error" | "connected";
+  retry?: () => void;
+  chat?: ReactNode;
+  snapshot?: GetDashboardResponse;
 }
