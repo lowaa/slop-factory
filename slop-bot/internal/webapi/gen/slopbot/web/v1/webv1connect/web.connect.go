@@ -45,6 +45,17 @@ const (
 	// WebServiceFollowActivityProcedure is the fully-qualified name of the WebService's FollowActivity
 	// RPC.
 	WebServiceFollowActivityProcedure = "/slopbot.web.v1.WebService/FollowActivity"
+	// WebServiceSendMessageProcedure is the fully-qualified name of the WebService's SendMessage RPC.
+	WebServiceSendMessageProcedure = "/slopbot.web.v1.WebService/SendMessage"
+	// WebServiceAnswerQuestionProcedure is the fully-qualified name of the WebService's AnswerQuestion
+	// RPC.
+	WebServiceAnswerQuestionProcedure = "/slopbot.web.v1.WebService/AnswerQuestion"
+	// WebServiceGetPermissionProcedure is the fully-qualified name of the WebService's GetPermission
+	// RPC.
+	WebServiceGetPermissionProcedure = "/slopbot.web.v1.WebService/GetPermission"
+	// WebServiceDecidePermissionProcedure is the fully-qualified name of the WebService's
+	// DecidePermission RPC.
+	WebServiceDecidePermissionProcedure = "/slopbot.web.v1.WebService/DecidePermission"
 	// WebServiceGetTranscriptProcedure is the fully-qualified name of the WebService's GetTranscript
 	// RPC.
 	WebServiceGetTranscriptProcedure = "/slopbot.web.v1.WebService/GetTranscript"
@@ -53,6 +64,11 @@ const (
 	WebServiceFollowTranscriptProcedure = "/slopbot.web.v1.WebService/FollowTranscript"
 	// WebServiceGetTerminalProcedure is the fully-qualified name of the WebService's GetTerminal RPC.
 	WebServiceGetTerminalProcedure = "/slopbot.web.v1.WebService/GetTerminal"
+	// WebServiceResolveDiscussionProcedure is the fully-qualified name of the WebService's
+	// ResolveDiscussion RPC.
+	WebServiceResolveDiscussionProcedure = "/slopbot.web.v1.WebService/ResolveDiscussion"
+	// WebServiceApproveMergeProcedure is the fully-qualified name of the WebService's ApproveMerge RPC.
+	WebServiceApproveMergeProcedure = "/slopbot.web.v1.WebService/ApproveMerge"
 )
 
 // WebServiceClient is a client for the slopbot.web.v1.WebService service.
@@ -62,9 +78,15 @@ type WebServiceClient interface {
 	ListTickets(context.Context, *connect.Request[v1.ListTicketsRequest]) (*connect.Response[v1.ListTicketsResponse], error)
 	GetTicket(context.Context, *connect.Request[v1.GetTicketRequest]) (*connect.Response[v1.GetTicketResponse], error)
 	FollowActivity(context.Context, *connect.Request[v1.FollowActivityRequest]) (*connect.ServerStreamForClient[v1.FollowActivityResponse], error)
+	SendMessage(context.Context, *connect.Request[v1.SendMessageRequest]) (*connect.Response[v1.SendMessageResponse], error)
+	AnswerQuestion(context.Context, *connect.Request[v1.AnswerQuestionRequest]) (*connect.Response[v1.AnswerQuestionResponse], error)
+	GetPermission(context.Context, *connect.Request[v1.GetPermissionRequest]) (*connect.Response[v1.GetPermissionResponse], error)
+	DecidePermission(context.Context, *connect.Request[v1.DecidePermissionRequest]) (*connect.Response[v1.DecidePermissionResponse], error)
 	GetTranscript(context.Context, *connect.Request[v1.GetTranscriptRequest]) (*connect.Response[v1.GetTranscriptResponse], error)
 	FollowTranscript(context.Context, *connect.Request[v1.FollowTranscriptRequest]) (*connect.ServerStreamForClient[v1.FollowTranscriptResponse], error)
 	GetTerminal(context.Context, *connect.Request[v1.GetTerminalRequest]) (*connect.Response[v1.GetTerminalResponse], error)
+	ResolveDiscussion(context.Context, *connect.Request[v1.ResolveDiscussionRequest]) (*connect.Response[v1.ResolveDiscussionResponse], error)
+	ApproveMerge(context.Context, *connect.Request[v1.ApproveMergeRequest]) (*connect.Response[v1.ApproveMergeResponse], error)
 }
 
 // NewWebServiceClient constructs a client for the slopbot.web.v1.WebService service. By default, it
@@ -108,6 +130,30 @@ func NewWebServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...
 			connect.WithSchema(webServiceMethods.ByName("FollowActivity")),
 			connect.WithClientOptions(opts...),
 		),
+		sendMessage: connect.NewClient[v1.SendMessageRequest, v1.SendMessageResponse](
+			httpClient,
+			baseURL+WebServiceSendMessageProcedure,
+			connect.WithSchema(webServiceMethods.ByName("SendMessage")),
+			connect.WithClientOptions(opts...),
+		),
+		answerQuestion: connect.NewClient[v1.AnswerQuestionRequest, v1.AnswerQuestionResponse](
+			httpClient,
+			baseURL+WebServiceAnswerQuestionProcedure,
+			connect.WithSchema(webServiceMethods.ByName("AnswerQuestion")),
+			connect.WithClientOptions(opts...),
+		),
+		getPermission: connect.NewClient[v1.GetPermissionRequest, v1.GetPermissionResponse](
+			httpClient,
+			baseURL+WebServiceGetPermissionProcedure,
+			connect.WithSchema(webServiceMethods.ByName("GetPermission")),
+			connect.WithClientOptions(opts...),
+		),
+		decidePermission: connect.NewClient[v1.DecidePermissionRequest, v1.DecidePermissionResponse](
+			httpClient,
+			baseURL+WebServiceDecidePermissionProcedure,
+			connect.WithSchema(webServiceMethods.ByName("DecidePermission")),
+			connect.WithClientOptions(opts...),
+		),
 		getTranscript: connect.NewClient[v1.GetTranscriptRequest, v1.GetTranscriptResponse](
 			httpClient,
 			baseURL+WebServiceGetTranscriptProcedure,
@@ -126,19 +172,37 @@ func NewWebServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...
 			connect.WithSchema(webServiceMethods.ByName("GetTerminal")),
 			connect.WithClientOptions(opts...),
 		),
+		resolveDiscussion: connect.NewClient[v1.ResolveDiscussionRequest, v1.ResolveDiscussionResponse](
+			httpClient,
+			baseURL+WebServiceResolveDiscussionProcedure,
+			connect.WithSchema(webServiceMethods.ByName("ResolveDiscussion")),
+			connect.WithClientOptions(opts...),
+		),
+		approveMerge: connect.NewClient[v1.ApproveMergeRequest, v1.ApproveMergeResponse](
+			httpClient,
+			baseURL+WebServiceApproveMergeProcedure,
+			connect.WithSchema(webServiceMethods.ByName("ApproveMerge")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // webServiceClient implements WebServiceClient.
 type webServiceClient struct {
-	getCapabilities  *connect.Client[v1.GetCapabilitiesRequest, v1.GetCapabilitiesResponse]
-	getDashboard     *connect.Client[v1.GetDashboardRequest, v1.GetDashboardResponse]
-	listTickets      *connect.Client[v1.ListTicketsRequest, v1.ListTicketsResponse]
-	getTicket        *connect.Client[v1.GetTicketRequest, v1.GetTicketResponse]
-	followActivity   *connect.Client[v1.FollowActivityRequest, v1.FollowActivityResponse]
-	getTranscript    *connect.Client[v1.GetTranscriptRequest, v1.GetTranscriptResponse]
-	followTranscript *connect.Client[v1.FollowTranscriptRequest, v1.FollowTranscriptResponse]
-	getTerminal      *connect.Client[v1.GetTerminalRequest, v1.GetTerminalResponse]
+	getCapabilities   *connect.Client[v1.GetCapabilitiesRequest, v1.GetCapabilitiesResponse]
+	getDashboard      *connect.Client[v1.GetDashboardRequest, v1.GetDashboardResponse]
+	listTickets       *connect.Client[v1.ListTicketsRequest, v1.ListTicketsResponse]
+	getTicket         *connect.Client[v1.GetTicketRequest, v1.GetTicketResponse]
+	followActivity    *connect.Client[v1.FollowActivityRequest, v1.FollowActivityResponse]
+	sendMessage       *connect.Client[v1.SendMessageRequest, v1.SendMessageResponse]
+	answerQuestion    *connect.Client[v1.AnswerQuestionRequest, v1.AnswerQuestionResponse]
+	getPermission     *connect.Client[v1.GetPermissionRequest, v1.GetPermissionResponse]
+	decidePermission  *connect.Client[v1.DecidePermissionRequest, v1.DecidePermissionResponse]
+	getTranscript     *connect.Client[v1.GetTranscriptRequest, v1.GetTranscriptResponse]
+	followTranscript  *connect.Client[v1.FollowTranscriptRequest, v1.FollowTranscriptResponse]
+	getTerminal       *connect.Client[v1.GetTerminalRequest, v1.GetTerminalResponse]
+	resolveDiscussion *connect.Client[v1.ResolveDiscussionRequest, v1.ResolveDiscussionResponse]
+	approveMerge      *connect.Client[v1.ApproveMergeRequest, v1.ApproveMergeResponse]
 }
 
 // GetCapabilities calls slopbot.web.v1.WebService.GetCapabilities.
@@ -166,6 +230,26 @@ func (c *webServiceClient) FollowActivity(ctx context.Context, req *connect.Requ
 	return c.followActivity.CallServerStream(ctx, req)
 }
 
+// SendMessage calls slopbot.web.v1.WebService.SendMessage.
+func (c *webServiceClient) SendMessage(ctx context.Context, req *connect.Request[v1.SendMessageRequest]) (*connect.Response[v1.SendMessageResponse], error) {
+	return c.sendMessage.CallUnary(ctx, req)
+}
+
+// AnswerQuestion calls slopbot.web.v1.WebService.AnswerQuestion.
+func (c *webServiceClient) AnswerQuestion(ctx context.Context, req *connect.Request[v1.AnswerQuestionRequest]) (*connect.Response[v1.AnswerQuestionResponse], error) {
+	return c.answerQuestion.CallUnary(ctx, req)
+}
+
+// GetPermission calls slopbot.web.v1.WebService.GetPermission.
+func (c *webServiceClient) GetPermission(ctx context.Context, req *connect.Request[v1.GetPermissionRequest]) (*connect.Response[v1.GetPermissionResponse], error) {
+	return c.getPermission.CallUnary(ctx, req)
+}
+
+// DecidePermission calls slopbot.web.v1.WebService.DecidePermission.
+func (c *webServiceClient) DecidePermission(ctx context.Context, req *connect.Request[v1.DecidePermissionRequest]) (*connect.Response[v1.DecidePermissionResponse], error) {
+	return c.decidePermission.CallUnary(ctx, req)
+}
+
 // GetTranscript calls slopbot.web.v1.WebService.GetTranscript.
 func (c *webServiceClient) GetTranscript(ctx context.Context, req *connect.Request[v1.GetTranscriptRequest]) (*connect.Response[v1.GetTranscriptResponse], error) {
 	return c.getTranscript.CallUnary(ctx, req)
@@ -181,6 +265,16 @@ func (c *webServiceClient) GetTerminal(ctx context.Context, req *connect.Request
 	return c.getTerminal.CallUnary(ctx, req)
 }
 
+// ResolveDiscussion calls slopbot.web.v1.WebService.ResolveDiscussion.
+func (c *webServiceClient) ResolveDiscussion(ctx context.Context, req *connect.Request[v1.ResolveDiscussionRequest]) (*connect.Response[v1.ResolveDiscussionResponse], error) {
+	return c.resolveDiscussion.CallUnary(ctx, req)
+}
+
+// ApproveMerge calls slopbot.web.v1.WebService.ApproveMerge.
+func (c *webServiceClient) ApproveMerge(ctx context.Context, req *connect.Request[v1.ApproveMergeRequest]) (*connect.Response[v1.ApproveMergeResponse], error) {
+	return c.approveMerge.CallUnary(ctx, req)
+}
+
 // WebServiceHandler is an implementation of the slopbot.web.v1.WebService service.
 type WebServiceHandler interface {
 	GetCapabilities(context.Context, *connect.Request[v1.GetCapabilitiesRequest]) (*connect.Response[v1.GetCapabilitiesResponse], error)
@@ -188,9 +282,15 @@ type WebServiceHandler interface {
 	ListTickets(context.Context, *connect.Request[v1.ListTicketsRequest]) (*connect.Response[v1.ListTicketsResponse], error)
 	GetTicket(context.Context, *connect.Request[v1.GetTicketRequest]) (*connect.Response[v1.GetTicketResponse], error)
 	FollowActivity(context.Context, *connect.Request[v1.FollowActivityRequest], *connect.ServerStream[v1.FollowActivityResponse]) error
+	SendMessage(context.Context, *connect.Request[v1.SendMessageRequest]) (*connect.Response[v1.SendMessageResponse], error)
+	AnswerQuestion(context.Context, *connect.Request[v1.AnswerQuestionRequest]) (*connect.Response[v1.AnswerQuestionResponse], error)
+	GetPermission(context.Context, *connect.Request[v1.GetPermissionRequest]) (*connect.Response[v1.GetPermissionResponse], error)
+	DecidePermission(context.Context, *connect.Request[v1.DecidePermissionRequest]) (*connect.Response[v1.DecidePermissionResponse], error)
 	GetTranscript(context.Context, *connect.Request[v1.GetTranscriptRequest]) (*connect.Response[v1.GetTranscriptResponse], error)
 	FollowTranscript(context.Context, *connect.Request[v1.FollowTranscriptRequest], *connect.ServerStream[v1.FollowTranscriptResponse]) error
 	GetTerminal(context.Context, *connect.Request[v1.GetTerminalRequest]) (*connect.Response[v1.GetTerminalResponse], error)
+	ResolveDiscussion(context.Context, *connect.Request[v1.ResolveDiscussionRequest]) (*connect.Response[v1.ResolveDiscussionResponse], error)
+	ApproveMerge(context.Context, *connect.Request[v1.ApproveMergeRequest]) (*connect.Response[v1.ApproveMergeResponse], error)
 }
 
 // NewWebServiceHandler builds an HTTP handler from the service implementation. It returns the path
@@ -230,6 +330,30 @@ func NewWebServiceHandler(svc WebServiceHandler, opts ...connect.HandlerOption) 
 		connect.WithSchema(webServiceMethods.ByName("FollowActivity")),
 		connect.WithHandlerOptions(opts...),
 	)
+	webServiceSendMessageHandler := connect.NewUnaryHandler(
+		WebServiceSendMessageProcedure,
+		svc.SendMessage,
+		connect.WithSchema(webServiceMethods.ByName("SendMessage")),
+		connect.WithHandlerOptions(opts...),
+	)
+	webServiceAnswerQuestionHandler := connect.NewUnaryHandler(
+		WebServiceAnswerQuestionProcedure,
+		svc.AnswerQuestion,
+		connect.WithSchema(webServiceMethods.ByName("AnswerQuestion")),
+		connect.WithHandlerOptions(opts...),
+	)
+	webServiceGetPermissionHandler := connect.NewUnaryHandler(
+		WebServiceGetPermissionProcedure,
+		svc.GetPermission,
+		connect.WithSchema(webServiceMethods.ByName("GetPermission")),
+		connect.WithHandlerOptions(opts...),
+	)
+	webServiceDecidePermissionHandler := connect.NewUnaryHandler(
+		WebServiceDecidePermissionProcedure,
+		svc.DecidePermission,
+		connect.WithSchema(webServiceMethods.ByName("DecidePermission")),
+		connect.WithHandlerOptions(opts...),
+	)
 	webServiceGetTranscriptHandler := connect.NewUnaryHandler(
 		WebServiceGetTranscriptProcedure,
 		svc.GetTranscript,
@@ -248,6 +372,18 @@ func NewWebServiceHandler(svc WebServiceHandler, opts ...connect.HandlerOption) 
 		connect.WithSchema(webServiceMethods.ByName("GetTerminal")),
 		connect.WithHandlerOptions(opts...),
 	)
+	webServiceResolveDiscussionHandler := connect.NewUnaryHandler(
+		WebServiceResolveDiscussionProcedure,
+		svc.ResolveDiscussion,
+		connect.WithSchema(webServiceMethods.ByName("ResolveDiscussion")),
+		connect.WithHandlerOptions(opts...),
+	)
+	webServiceApproveMergeHandler := connect.NewUnaryHandler(
+		WebServiceApproveMergeProcedure,
+		svc.ApproveMerge,
+		connect.WithSchema(webServiceMethods.ByName("ApproveMerge")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/slopbot.web.v1.WebService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case WebServiceGetCapabilitiesProcedure:
@@ -260,12 +396,24 @@ func NewWebServiceHandler(svc WebServiceHandler, opts ...connect.HandlerOption) 
 			webServiceGetTicketHandler.ServeHTTP(w, r)
 		case WebServiceFollowActivityProcedure:
 			webServiceFollowActivityHandler.ServeHTTP(w, r)
+		case WebServiceSendMessageProcedure:
+			webServiceSendMessageHandler.ServeHTTP(w, r)
+		case WebServiceAnswerQuestionProcedure:
+			webServiceAnswerQuestionHandler.ServeHTTP(w, r)
+		case WebServiceGetPermissionProcedure:
+			webServiceGetPermissionHandler.ServeHTTP(w, r)
+		case WebServiceDecidePermissionProcedure:
+			webServiceDecidePermissionHandler.ServeHTTP(w, r)
 		case WebServiceGetTranscriptProcedure:
 			webServiceGetTranscriptHandler.ServeHTTP(w, r)
 		case WebServiceFollowTranscriptProcedure:
 			webServiceFollowTranscriptHandler.ServeHTTP(w, r)
 		case WebServiceGetTerminalProcedure:
 			webServiceGetTerminalHandler.ServeHTTP(w, r)
+		case WebServiceResolveDiscussionProcedure:
+			webServiceResolveDiscussionHandler.ServeHTTP(w, r)
+		case WebServiceApproveMergeProcedure:
+			webServiceApproveMergeHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -295,6 +443,22 @@ func (UnimplementedWebServiceHandler) FollowActivity(context.Context, *connect.R
 	return connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.web.v1.WebService.FollowActivity is not implemented"))
 }
 
+func (UnimplementedWebServiceHandler) SendMessage(context.Context, *connect.Request[v1.SendMessageRequest]) (*connect.Response[v1.SendMessageResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.web.v1.WebService.SendMessage is not implemented"))
+}
+
+func (UnimplementedWebServiceHandler) AnswerQuestion(context.Context, *connect.Request[v1.AnswerQuestionRequest]) (*connect.Response[v1.AnswerQuestionResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.web.v1.WebService.AnswerQuestion is not implemented"))
+}
+
+func (UnimplementedWebServiceHandler) GetPermission(context.Context, *connect.Request[v1.GetPermissionRequest]) (*connect.Response[v1.GetPermissionResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.web.v1.WebService.GetPermission is not implemented"))
+}
+
+func (UnimplementedWebServiceHandler) DecidePermission(context.Context, *connect.Request[v1.DecidePermissionRequest]) (*connect.Response[v1.DecidePermissionResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.web.v1.WebService.DecidePermission is not implemented"))
+}
+
 func (UnimplementedWebServiceHandler) GetTranscript(context.Context, *connect.Request[v1.GetTranscriptRequest]) (*connect.Response[v1.GetTranscriptResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.web.v1.WebService.GetTranscript is not implemented"))
 }
@@ -305,4 +469,12 @@ func (UnimplementedWebServiceHandler) FollowTranscript(context.Context, *connect
 
 func (UnimplementedWebServiceHandler) GetTerminal(context.Context, *connect.Request[v1.GetTerminalRequest]) (*connect.Response[v1.GetTerminalResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.web.v1.WebService.GetTerminal is not implemented"))
+}
+
+func (UnimplementedWebServiceHandler) ResolveDiscussion(context.Context, *connect.Request[v1.ResolveDiscussionRequest]) (*connect.Response[v1.ResolveDiscussionResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.web.v1.WebService.ResolveDiscussion is not implemented"))
+}
+
+func (UnimplementedWebServiceHandler) ApproveMerge(context.Context, *connect.Request[v1.ApproveMergeRequest]) (*connect.Response[v1.ApproveMergeResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.web.v1.WebService.ApproveMerge is not implemented"))
 }

@@ -95,6 +95,7 @@ func ref(t api.TicketRef) *pb.TicketRef {
 
 func summary(t *api.Ticket) *pb.Ticket {
 	out := &pb.Ticket{
+		Version: t.Version, Discussion: display(t.Discussion),
 		Id: t.ID, Title: display(t.Title), Status: t.Status, Assignee: display(t.Assignee),
 		Repos: labels(t.Repos), Spec: spec(t.Agent), InvalidSpec: t.SpecError != "",
 		AutoMerge: t.AutoMerge, Urgent: t.Urgent, UrgentReason: display(t.UrgentReason),

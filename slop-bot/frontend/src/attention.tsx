@@ -1,0 +1,175 @@
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import Button from "@slop-factory/ui/button";
+import { type Agent, type GetDashboardResponse as Snapshot, type Question, type Ticket } from "../../webapi/gen/slopbot/web/v1/web_pb";
+import { client, ticketDetail } from "./queries";
+import { CommandFeedback } from "./commands";
+import { useAction } from "./use_action";
+import { TicketLink, When } from "./work";
+import { attentionCount, merges } from "./attention_items";
+import "./attention.scss";
+
+function Target({ ticket, agent, item }: { ticket?: Ticket; agent?: string; item: string }) {
+  return (
+    <>
+      {ticket && <TicketLink id={ticket.id} item={item}>{ticket.title}</TicketLink>}
+      <small>{agent ?? "No live agent"} · {ticket?.repos.join(", ")}</small>
+    </>
+  );
+}
+
+const timeout = { timeoutMs: 15000 };
+
+function Reply({ label, action, send }: {
+  label: string;
+  action: ReturnType<typeof useAction>;
+  send: () => void;
+}) {
+  return (
+    <>
+      <label>{label}
+        <textarea rows={2} value={action.text} disabled={action.disabled} maxLength={12000}
+          onChange={e => action.edit(e.target.value)} />
+      </label>
+      <Button variant="tonal" disabled={action.disabled || !action.text.trim()} onClick={send}>{label}</Button>
+    </>
+  );
+}
+
+function Permission({ q }: { q: Question }) {
+  const action = useAction("permission-" + q.id);
+  const { agent, id: askId } = q;
+  const detail = useQuery({
+    queryKey: ["permission", agent, String(askId)], gcTime: 0,
+    queryFn: ({ signal }) => client.getPermission({ agent, askId }, { signal, ...timeout }),
+  });
+  function decide(allow: boolean) {
+    const verb = allow ? "Allowed" : "Denied";
+    action.submit(verb + " call #" + askId + " · " + agent,
+      requestId => client.decidePermission({ requestId, agent, askId, allow }, timeout));
+  }
+  if (detail.isPending) return <output>Checking call…</output>;
+  if (detail.isError) return <p role="alert">Call unavailable. <Button onClick={() => void detail.refetch()}>Check again</Button></p>;
+  return (
+    <>
+      {detail.data.canAllow ? <pre>{detail.data.call}</pre>
+        : <p>Cannot show the complete call safely. Review it in the CLI to allow it.</p>}
+      <p>This answers only this tool call. The waiting turn can continue.</p>
+      <div className="choices">
+        <Button disabled={action.disabled} onClick={() => decide(false)}>Deny</Button>
+        {detail.data.canAllow &&
+          <Button variant="tonal" disabled={action.disabled} onClick={() => decide(true)}>Allow once</Button>}
+      </div>
+    </>
+  );
+}
+
+function Ask({ q, ticket }: { q: Question; ticket?: Ticket }) {
+  const key = "ask-" + q.id;
+  const action = useAction(key);
+  const { id: askId, agent } = q;
+  return (
+    <section>
+      <h3>{q.permission ? "Permission" : "Question"} #{q.id}</h3>
+      <Target ticket={ticket} agent={agent} item={key} />
+      <small><When at={q.createdAt} /></small>
+      <p><strong>{q.question}</strong></p>
+      {q.recommend && <p>Recommended · {q.recommend}</p>}
+      {q.permission ? <Permission q={q} /> : <>
+        <div className="choices">
+          {[...new Set(q.options)].map(option => (
+            <Button key={option} disabled={action.disabled} onClick={() => action.edit(option)}>{option}</Button>
+          ))}
+        </div>
+        <p>Only this question will close. The agent receives your answer.</p>
+        <Reply label="Send answer" action={action} send={() => action.submit("Answer queued for #" + askId + " · " + agent,
+          requestId => client.answerQuestion({ requestId, agent, askId, text: action.text }, timeout))} />
+      </>}
+    </section>
+  );
+}
+
+function Discussion({ ticket, agent }: { ticket: Ticket; agent?: Agent }) {
+  const { id, version } = ticket;
+  const detail = useQuery(ticketDetail(id));
+  const key = "discussion-" + id + "-" + version;
+  const current = detail.data?.ticket;
+  const action = useAction(key);
+  return (
+    <section>
+      <h3>Discussion</h3>
+      <Target ticket={ticket} agent={agent?.id} item={key} />
+      {detail.isPending ? <output>Loading discussion…</output>
+        : detail.isError || current?.version !== version || current.status !== "discussion" ?
+          <p role="alert">Discussion unavailable or changed. <Button onClick={() => void detail.refetch()}>Retry</Button></p> : <>
+      <p>{current.discussion || "Open the ticket to review the discussion."}</p>
+      <p>Your resolution will be posted on the ticket and work can resume.</p>
+      <Reply label="Resolve discussion" action={action} send={() => action.submit("Discussion resolved on #" + id,
+        requestId => client.resolveDiscussion({ requestId, ticket: id, version, resolution: action.text }, timeout))} />
+      </>}
+    </section>
+  );
+}
+
+function Merge({ ticket, agent }: { ticket: Ticket; agent: Agent }) {
+  const [confirm, setConfirm] = useState(false);
+  const action = useAction("merge-" + agent.id);
+  return (
+    <section>
+      <h3>Merge approval</h3>
+      <Target ticket={ticket} agent={agent.id} item={"merge-" + agent.id} />
+      {ticket.reviews.map(r => <p key={r.repo + r.number}>{r.repo} #{r.number} · {r.branch} · {r.state}</p>)}
+      <p>Authorise merging all work on this ticket until it ends, including by a replacement agent.
+        This sends the go-ahead to {agent.id}.</p>
+      {confirm ? <div className="choices">
+        <Button onClick={() => setConfirm(false)}>Cancel</Button>
+        <Button variant="danger" disabled={action.disabled} onClick={() => action.submit("Merge authorised for #" + ticket.id,
+          requestId => client.approveMerge({ requestId, ticket: ticket.id, version: ticket.version,
+            agent: agent.id, waitingSince: agent.since, waitId: agent.waitId }, timeout))}>Confirm merge approval</Button>
+      </div> : <Button disabled={action.disabled} onClick={() => setConfirm(true)}>Approve merge…</Button>}
+    </section>
+  );
+}
+
+function Message({ agent, ticket }: { agent: Agent; ticket?: Ticket }) {
+  const key = "message-" + agent.id;
+  const action = useAction(key);
+  return (
+    <section>
+      <Target ticket={ticket} agent={agent.id} item={key} />
+      <p>Steer the current turn or queue text for the next one. Questions stay open. No permissions or merge rights change.</p>
+      <Reply label="Send message" action={action} send={() => action.submit("Message queued for " + agent.id,
+        requestId => client.sendMessage({ requestId, agent: agent.id, text: action.text }, timeout))} />
+    </section>
+  );
+}
+
+export function Attention({ data }: { data: Snapshot }) {
+  const tickets = new Map(data.queue.map(t => [t.id, t]));
+  const count = attentionCount(data);
+  return (
+    <div className="attention">
+      <CommandFeedback />
+      <h2>Needs attention · {count}</h2>
+      {!count && <p>You’re all caught up</p>}
+      {data.questions.map(q => <Ask key={q.id} q={q} ticket={tickets.get(data.agents.find(a => a.id === q.agent)?.ticket ?? "")} />)}
+      {data.queue.filter(t => t.status === "discussion").map(t => (
+        <Discussion key={t.id} ticket={t} agent={data.agents.find(a => a.ticket === t.id)} />
+      ))}
+      {merges(data).map(a => {
+        const ticket = tickets.get(a.ticket)!;
+        return <Merge key={a.id + a.since + a.waitId + ticket.version} ticket={ticket} agent={a} />;
+      })}
+      {data.unread.map(m => (
+        <section key={m.id}>
+          <h3>Message from {m.sender}</h3>
+          {m.ticket && <TicketLink id={m.ticket} item={"notice-" + m.id}>{tickets.get(m.ticket)?.title}</TicketLink>}
+          <small><When at={m.createdAt} /></small>
+          <p>{m.body}</p>
+        </section>
+      ))}
+      {!!data.agents.length && <h2>Message an agent</h2>}
+      {data.agents.map(a => <Message key={a.id} agent={a} ticket={tickets.get(a.ticket)} />)}
+    </div>
+  );
+}

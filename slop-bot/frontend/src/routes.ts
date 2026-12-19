@@ -27,5 +27,5 @@ export function useRoute() {
   const repo = optionalString(search, "repo");
   const status = optionalString(search, "status");
   const agent = view === "watch" ? optionalString(search, "agent") : undefined;
-  return { section, ticket, menu, scope: { view, repo, status, agent } };
+  return { section, ticket, menu, scope: { view, repo, status, agent, item: optionalString(search, "item") } };
 }

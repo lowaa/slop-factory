@@ -49,6 +49,9 @@ type BlockerEdge struct {
 
 // Ticket is a ticket as the CLI sees it.
 type Ticket struct {
+	// Browser projections only. The CLI wire format stays unchanged.
+	Version      string      `json:"-"`
+	Discussion   string      `json:"-"`
 	ID           string      `json:"id"`
 	Title        string      `json:"title"`
 	Body         string      `json:"body,omitempty"`

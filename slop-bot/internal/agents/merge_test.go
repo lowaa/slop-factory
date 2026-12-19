@@ -140,3 +140,46 @@ func TestOnlyAnAgentWaitingToMergeTakesMergeAsTheGoAhead(t *testing.T) {
 	assert.False(t, f.mgr.IsMergeGoAhead(ctx, string(askingAgent.Agent), "merge"), "an answer to the open question")
 	assert.False(t, f.mgr.IsMergeGoAhead(ctx, "nobody", "merge"))
 }
+
+func TestWaitingApprovalRollsBackIfTicketChanges(t *testing.T) {
+	for _, scenario := range []string{"edit", "read failure"} {
+		t.Run(scenario, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t, "")
+			ctx := f.ctx()
+			s, tk, by := f.startedAgent("ready", nil)
+			f.turn(s, func() { require.NoError(t, f.mgr.ReadyToMerge(ctx, by, "")) })
+			f.await(agents.EventState, toState(state.StateWaitingMerge))
+			f.mgr.WaitStarts()
+			a, err := f.state.Agents.Get(ctx, by.Agent)
+			require.NoError(t, err)
+			move, err := f.state.Agents.LatestMove(ctx, by.Agent)
+			require.NoError(t, err)
+			ticket, err := f.tickets.Get(ctx, tk.ID)
+			require.NoError(t, err)
+			receipt := &state.Decision{RequestID: "approve", Digest: []byte("same approval")}
+			_, err = f.state.Messages.BeginDecision(ctx, receipt)
+			require.NoError(t, err)
+			req := &state.MergeApproval{Agent: a.ID, Ticket: tk.ID, Since: a.StateSince, WaitID: move, Receipt: receipt}
+			require.ErrorIs(t, f.mgr.ApproveWaitingMerge(ctx, by, req, ticket.Version), agents.ErrUserOnly)
+			f.racing.afterGet(tk.ID, func() {
+				if scenario == "read failure" {
+					f.racing.failGet(tk.ID, errBackendAway)
+					return
+				}
+				_, err := f.tickets.Update(ctx, ident.UserPrincipal(), tk.ID, &tickets.TicketChange{Title: new("changed")})
+				require.NoError(t, err)
+			})
+			err = f.mgr.ApproveWaitingMerge(ctx, ident.UserPrincipal(), req, ticket.Version)
+			assert.Error(t, err)
+			f.racing.healGet(tk.ID)
+			assert.False(t, f.mergeGranted(tk.ID))
+			replay, err := f.state.Messages.BeginDecision(ctx, receipt)
+			assert.False(t, replay)
+			assert.ErrorIs(t, err, state.ErrUnconfirmed)
+			msgs, err := f.state.Messages.Pending(ctx, state.AgentParty(by.Agent))
+			require.NoError(t, err)
+			assert.Empty(t, msgs)
+		})
+	}
+}

@@ -90,3 +90,21 @@ func TestUIFixtures(t *testing.T) {
 		require.NoError(t, protojson.Unmarshal(data, msg), name)
 	}
 }
+
+func TestPermissionPreview(t *testing.T) {
+	t.Parallel()
+	p := &state.Permission{Tool: "Bash", Cwd: "/home/example/repo", Input: []byte(`{"command":"echo example"}`)}
+	trees := []state.Worktree{{Repo: "example", Path: p.Cwd, Branch: "review"}}
+	assert.False(t, Permission(p, nil).CanAllow)
+	call := Permission(p, trees)
+	assert.True(t, call.CanAllow)
+	assert.Contains(t, call.Call, "worktree example (review)")
+	assert.NotContains(t, call.Call, p.Cwd)
+	p.Reason = "fine\nDirectory · misleading"
+	assert.False(t, Permission(p, trees).CanAllow)
+	p.Reason = ""
+	for _, raw := range []string{`{"id":1234567890123456789012345678901234567890123456789}`, `{"command":"echo \u202emasked"}`, `{"command":"echo","environ":{"A":"B"}}`, `{"command":"echo pa\u0073sword=abc"}`, strings.Repeat("x", 16385)} {
+		p.Input = []byte(raw)
+		assert.Empty(t, Permission(p, trees).Call)
+	}
+}

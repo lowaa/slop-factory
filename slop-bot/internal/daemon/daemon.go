@@ -389,6 +389,7 @@ func (d *Daemon) routes() {
 			debt: debts, autonomy: auto, cfg: o.Config, settings: d.live, triggers: d.triggers},
 	}
 	ar.register(d.server)
+	d.web.Actions.Manager = d.agents
 	d.web.Reads = reads.Service{
 		Status: ar.status.read, Detail: tr.detail, Tickets: d.tickets,
 		Summaries: func(ctx context.Context, ts []*tickets.Ticket) []api.Ticket {
@@ -401,7 +402,7 @@ func (d *Daemon) routes() {
 			return apiDebts(ds), err
 		},
 		Current: d.live.Current, Loaded: d.harnesses.Loaded, Now: o.Clock.Now,
-		Events: d.state.Events, Messages: d.state.Messages, Agents: d.state.Agents, Transcripts: d.transcripts,
+		Events: d.state.Events, Messages: d.state.Messages, Agents: d.state.Agents, Grants: d.state.MergeGrants, Transcripts: d.transcripts,
 	}
 	(&concurrencyRoutes{limits: d.live, scheduler: d.agents}).register(d.server)
 	(&harnessRoutes{live: d.live, harnesses: d.harnesses, agents: d.state.Agents, limits: d.agents, scheduler: d.agents,

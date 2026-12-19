@@ -322,7 +322,7 @@ response schema for each method. Fixture cursors are for mocked streams.
 
 The browser gets event metadata, selected state and tool names, and up to
 16 KiB per transcript message or tool result. Launch specifications, tool
-arguments, permission inputs, process environments, local worktree paths
+arguments, process environments, local worktree paths
 and raw error details stay server-side. Credential patterns in display
 text are masked. Free-form conversation content can still be private and
 filtering cannot identify arbitrary secrets. Treat text as untrusted and
@@ -350,7 +350,7 @@ descriptor with base URL `/api`. Go builds and tests use the checked-in files.
 
 ## Inbox commands
 
-The browser adapter should call the following Go methods with a valid user
+The browser adapter calls the following Go methods with a valid user
 principal and a `state.UserMessage` containing the exact agent ID, nonblank
 body and a fresh request ID for each user action. These methods add no routes.
 
@@ -371,6 +371,46 @@ Refresh the inbox before acting again.
 
 Delivery uses the normal steer or next turn. After that turn the worker
 waits again if other asks are still open.
+
+## Needs attention
+
+The Attention view uses developer-only commands on the generated WebService.
+They require the same origin checks as reads. The server supplies the user
+identity. No command accepts a principal or delegates a decision to a model.
+
+- SendMessage takes an exact agent ID and text. AnswerQuestion additionally
+  takes an open ordinary ask ID. Both return the durable message ID. A queue
+  receipt confirms submission, not that a worker has read the message.
+- GetPermission takes the ask ID and agent ID. This on-demand preview is the
+  sole browser view of a permission call. A matching worktree substitutes
+  its repository and branch for the local directory. Sensitive, oversized or
+  unsafe calls have no preview. DecidePermission requires the same IDs and
+  an explicit allow boolean. Only denial is available without a safe preview.
+  The harness must still hold the individual request.
+- GetTicket supplies the discussion text. ResolveDiscussion posts the
+  resolution and reopens the ticket conditional on its discussion status
+  and version. Ordinary questions remain open.
+- ApproveMerge requires the ticket ID and version, agent ID, and the exact
+  waiting_merge snapshot (since and waitId). The receipt, grant and
+  go-ahead message commit together. As with CLI approval, the grant covers
+  the ticket until it ends, including a change of worker.
+
+Give every command a fresh requestId of at most 128 bytes. Retry an
+unconfirmed submission with the same ID and identical payload. A confirmed
+retry works after daemon restart without repeating the effect. For
+failed_precondition refresh the dashboard and ticket before acting again.
+Permission and ticket backends cannot share a transaction with state.db.
+A crash after reserving the ID but before confirming an external result
+leaves the outcome unknown. Check the current state before making another
+decision. A retry cannot reissue that external action.
+Decision receipts retain a payload digest, target IDs, timestamp and outcome.
+They currently have no expiry. The ticket and agent IDs support future
+retention previews and cleanup alongside the related records.
+
+The browser holds drafts and retries in memory for the lifetime of the tab.
+Opening a ticket preserves the attention item in the item query parameter
+for a later conversation link. It carries identifiers only. Never use
+navigation parameters to grant permission or as proof of a decision.
 
 ## Attachments and artifacts
 

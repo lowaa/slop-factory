@@ -1,3 +1,4 @@
+import { CommandProvider } from "./commands";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useRouter } from "@slop-factory/router";
 import type { KeyValueStore } from "@slop-factory/storage";
@@ -140,9 +141,11 @@ export function Shell(props: ShellProps) {
             <h1 tabIndex={-1}>{section.title}</h1>
             <Indicator connection={connection} />
           </header>
-          <div className="scroll" key={view} ref={showMenu ? null : restore}>
-            <Content {...props} />
-          </div>
+          <CommandProvider>
+            <div className="scroll" key={view} ref={showMenu ? null : restore}>
+              <Content {...props} />
+            </div>
+          </CommandProvider>
         </main>
         {ticket && !showMenu && (
           <aside aria-label="Ticket details">

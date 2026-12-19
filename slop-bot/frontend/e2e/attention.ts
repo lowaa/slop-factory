@@ -1,0 +1,106 @@
+import assert from "node:assert/strict";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import type { Page } from "playwright";
+import type { fixture } from "./fixture.ts";
+
+const question = (tab: Page) => tab.locator("section").filter({ has: tab.getByText("Which colour?", { exact: true }) });
+
+export async function decisions(page: Page, phone: Page, box: ReturnType<typeof fixture>, daemon: { origin: string; restart: () => Promise<void> }) {
+  const db = new DatabaseSync(join(box.env.XDG_STATE_HOME, "slop-bot", "state.db"));
+  try {
+    db.exec("PRAGMA busy_timeout=5000");
+    const agent = db.prepare("SELECT id FROM agents WHERE ended_at IS NULL").get()?.id;
+    assert.equal(typeof agent, "string");
+    const add = db.prepare("INSERT INTO messages(sender,recipient,kind,body,created_at) VALUES(?, 'user','ask',?,?)");
+    const ask = (text: string, permission: string | null = null) => {
+      const id = add.run(String(agent), text, Date.now()).lastInsertRowid;
+      db.prepare("INSERT INTO asks(message_id,recommendation,permission) VALUES(?, 'Blue', ?)").run(id, permission);
+      return id;
+    };
+    const first = ask("Which colour?");
+    ask("Which size?");
+    const stale = ask("Tool", JSON.stringify({
+      request_id: "withdrawn", tool: "Shell", input: { command: "echo sample" }, cwd: "/sample",
+    }));
+    const open = () => db.prepare("SELECT message_id FROM asks WHERE closed_at IS NULL").all().length;
+    await Promise.all([page, phone].map(tab => tab.goto(daemon.origin + "/?view=attention")));
+    await question(phone).getByLabel("Send answer").fill("Blue");
+    await question(phone).getByRole("link").tap();
+    assert.equal(new URL(phone.url()).searchParams.get("item"), "ask-" + first);
+    await phone.getByRole("button", { name: "Back to work" }).tap();
+    assert.equal(await question(phone).getByLabel("Send answer").inputValue(), "Blue");
+    assert.ok(await phone.locator("main .scroll").evaluate(el => el.scrollWidth <= el.clientWidth));
+
+    await page.getByLabel("Send message").fill("merge");
+    let committed = false;
+    await page.route("**/SendMessage", async route => {
+      const result = await route.fetch();
+      committed = result.ok();
+      await route.abort();
+    }, { times: 1 });
+    await page.getByRole("button", { name: "Send message" }).dblclick();
+    await page.getByText(/Outcome unknown/).waitFor();
+    assert.ok(committed);
+    await page.getByRole("button", { name: "Retry same request" }).click();
+    await page.getByText("Message queued for " + agent, { exact: true }).waitFor();
+    assert.equal(open(), 3);
+    assert.equal(db.prepare("SELECT count(*) AS n FROM messages WHERE body='merge'").get()?.n, 1);
+    assert.equal(db.prepare("SELECT * FROM merge_grants").get(), undefined);
+
+    await compete(page, phone, db);
+    await stalePermission(page, db, stale);
+    assert.equal(open(), 1);
+    await retryAfterRestart(phone, daemon.restart, String(agent));
+    assert.equal(db.prepare("SELECT count(*) AS n FROM messages WHERE body='Review the sample'").get()?.n, 1);
+  } finally {
+    db.close();
+  }
+}
+
+async function compete(page: Page, phone: Page, db: DatabaseSync) {
+  // Hold a real submission until the other tab has committed its answer.
+  const held = page.waitForRequest(r => r.url().endsWith("/AnswerQuestion"));
+  let release!: () => void;
+  const waiting = new Promise<void>(resolve => { release = resolve; });
+  await page.route("**/AnswerQuestion", async route => {
+    await waiting;
+    await route.continue();
+  }, { times: 1 });
+  await question(page).getByLabel("Send answer").fill("Red");
+  await question(page).getByRole("button", { name: "Send answer" }).press("Enter");
+  await held;
+  await question(phone).getByRole("button", { name: "Send answer" }).tap();
+  await phone.getByText(/Answer queued for/).waitFor();
+  release();
+  await page.getByText(/already handled/).waitFor();
+  await question(page).waitFor({ state: "detached" });
+  await page.getByText("Which size?", { exact: true }).waitFor();
+  assert.equal(db.prepare("SELECT count(*) AS n FROM messages WHERE kind='answer'").get()?.n, 1);
+  assert.match(String(db.prepare("SELECT body FROM messages WHERE kind='answer'").get()?.body), /Blue$/);
+}
+
+async function stalePermission(page: Page, db: DatabaseSync, stale: number | bigint) {
+  await page.getByText(/echo sample/).waitFor();
+  await page.route("**/DecidePermission", async route => {
+    db.prepare("UPDATE asks SET closed_at=2 WHERE message_id=?").run(stale);
+    await route.continue();
+  }, { times: 1 });
+  const rejected = page.waitForResponse(r => r.url().endsWith("/DecidePermission"));
+  await page.getByRole("button", { name: "Allow once" }).click();
+  assert.equal((await rejected).status(), 400);
+  await page.getByText(/echo sample/).waitFor({ state: "detached" });
+}
+
+async function retryAfterRestart(phone: Page, restart: () => Promise<void>, agent: string) {
+  await phone.getByLabel("Send message").fill("Review the sample");
+  await phone.route("**/SendMessage", async route => {
+    assert.ok((await route.fetch()).ok());
+    await route.abort();
+  }, { times: 1 });
+  await phone.getByRole("button", { name: "Send message" }).tap();
+  await phone.getByText(/Outcome unknown/).waitFor();
+  await restart();
+  await phone.getByRole("button", { name: "Retry same request" }).tap();
+  await phone.getByText("Message queued for " + agent, { exact: true }).waitFor();
+}

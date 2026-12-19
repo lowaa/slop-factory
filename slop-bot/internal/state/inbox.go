@@ -45,6 +45,9 @@ func (m *Messages) QueueUserMessage(ctx context.Context, req *UserMessage, askID
 		if err != nil || replayed {
 			return err
 		}
+		if err := unusedKey(ctx, tx, "decision_receipts", req.RequestID); err != nil {
+			return err
+		}
 		var agent agentRow
 		found, err := sqlitex.ScanOne(ctx, tx.NewSelect().Model(&agent).Column("ticket_id").
 			Where("id = ? AND ended_at IS NULL", receipt.AgentID))

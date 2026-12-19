@@ -1,6 +1,7 @@
 package state_test
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -104,4 +105,77 @@ func TestAnswerAndReceiptRollBackTogether(t *testing.T) {
 	got, err := f.Messages.GetAsk(ctx, ask.ID)
 	require.NoError(t, err)
 	assert.Equal(t, id, got.AnswerID)
+}
+
+func TestUnconfirmedDecisionDoesNotReplayAfterRestart(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	opts := &state.Options{Path: t.TempDir() + "/state.db", Logger: discardLogger(), Clock: newFakeClock()}
+	s, err := state.Open(ctx, opts)
+	require.NoError(t, err)
+	defer func() { _ = s.Close() }()
+	d := &state.Decision{RequestID: "call", Digest: []byte("input")}
+	replay, err := s.Messages.BeginDecision(ctx, d)
+	require.NoError(t, err)
+	assert.False(t, replay)
+	require.NoError(t, s.Close())
+	reopened, err := state.Open(ctx, opts)
+	require.NoError(t, err)
+	defer func() { _ = reopened.Close() }()
+	_, err = reopened.Messages.BeginDecision(ctx, d)
+	require.ErrorIs(t, err, state.ErrUnconfirmed)
+	require.NoError(t, reopened.Messages.FinishDecision(ctx, d, true))
+	require.ErrorIs(t, reopened.Messages.FinishDecision(ctx, d, false), state.ErrConflict)
+	_, err = reopened.Agents.Create(ctx, newAgent("a1", "1"))
+	require.NoError(t, err)
+	_, _, err = reopened.Messages.QueueUserMessage(ctx, &state.UserMessage{RequestID: "msg", Agent: "a1", Body: "hi"}, 0)
+	require.NoError(t, err)
+	d.RequestID = "msg"
+	_, err = reopened.Messages.BeginDecision(ctx, d)
+	require.ErrorIs(t, err, state.ErrConflict)
+}
+
+func TestApprovalRollsBackOnWriteFailure(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	f := newFixture(t)
+	f.createAgent(t, "a1", "7")
+	f.setState(t, "a1", state.StateWaitingMerge)
+	move, err := f.Agents.LatestMove(ctx, "a1")
+	require.NoError(t, err)
+	d := &state.Decision{RequestID: "approval", Digest: []byte("input"), AgentID: "a1"}
+	_, err = f.Messages.BeginDecision(ctx, d)
+	require.NoError(t, err)
+	assert.Equal(t, "7", d.TicketID)
+	a := &state.MergeApproval{Agent: "a1", Ticket: "7", Since: t0, WaitID: move, Receipt: d}
+	for _, op := range []string{"INSERT ON merge_grants", "INSERT ON messages", "UPDATE ON decision_receipts"} {
+		require.NoError(t, f.exec(t, "CREATE TRIGGER refuse BEFORE "+op+" BEGIN SELECT RAISE(ABORT, 'write failed'); END"))
+		err = f.Messages.ApproveMerge(ctx, a, "go ahead", func(context.Context) error { return nil })
+		require.ErrorContains(t, err, "write failed")
+		assert.Zero(t, f.count(t, "merge_grants"))
+		assert.Zero(t, f.count(t, "messages"))
+		_, err = f.Messages.BeginDecision(ctx, d)
+		assert.ErrorIs(t, err, state.ErrUnconfirmed)
+		require.NoError(t, f.exec(t, "DROP TRIGGER refuse"))
+	}
+}
+
+func TestUnavailableDecisionStateBlocksWrites(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	f := newFixture(t)
+	d := &state.Decision{RequestID: "call", Digest: []byte("input"), AgentID: "a1"}
+	require.NoError(t, f.exec(t, "DROP TABLE agents"))
+	_, err := f.Messages.BeginDecision(ctx, d)
+	require.ErrorContains(t, err, "no such table")
+	assert.Zero(t, f.count(t, "decision_receipts"))
+	err = f.Messages.ApproveMerge(ctx, &state.MergeApproval{Agent: "a1", Ticket: "7", Receipt: d}, "go ahead", nil)
+	require.ErrorContains(t, err, "no such table")
+	assert.Zero(t, f.count(t, "merge_grants"))
+	require.NoError(t, f.exec(t, "DROP TABLE decision_receipts"))
+	_, err = f.Messages.BeginDecision(ctx, d)
+	require.ErrorContains(t, err, "no such table")
+	_, _, err = f.Messages.QueueUserMessage(ctx, &state.UserMessage{RequestID: "call", Agent: "a1", Body: "hello"}, 0)
+	require.ErrorContains(t, err, "decision_receipts")
+	assert.Zero(t, f.count(t, "messages"))
 }

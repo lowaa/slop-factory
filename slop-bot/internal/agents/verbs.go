@@ -61,7 +61,7 @@ func (m *Manager) Discuss(ctx context.Context, p ident.Principal, decision strin
 // ResolveDiscussion is `slop-bot discussions resolve`, the user's answer.
 // The ticket goes back to being refined or worked, and the agent is told.
 func (m *Manager) ResolveDiscussion(ctx context.Context, p ident.Principal, ticket ident.TicketID, resolution string) error {
-	return m.verbs.resolveDiscussion(ctx, p, ticket, resolution)
+	return m.verbs.resolveDiscussion(ctx, p, ticket, resolution, "")
 }
 
 // ReadyToMerge is `slop-bot ready-to-merge`, for a ticket without AutoMerge.
@@ -240,13 +240,24 @@ func (v *agentVerbs) discuss(ctx context.Context, p ident.Principal, decision st
 	return nil
 }
 
-func (v *agentVerbs) resolveDiscussion(ctx context.Context, p ident.Principal, ticket ident.TicketID, resolution string) error {
+func (m *Manager) ResolveCurrentDiscussion(ctx context.Context, p ident.Principal, ticket ident.TicketID, version, resolution string) error {
+	if version == "" || !p.Valid() {
+		return state.ErrConflict
+	}
+	return m.verbs.resolveDiscussion(ctx, p, ticket, resolution, version)
+}
+
+func (v *agentVerbs) resolveDiscussion(ctx context.Context, p ident.Principal, ticket ident.TicketID, resolution, version string) error {
 	if !p.IsUser() {
 		return ErrUserOnly
 	}
 	t, err := v.tickets.Get(ctx, ticket)
 	if err != nil {
 		return err
+	}
+	var expected *string
+	if version != "" {
+		expected = &version
 	}
 	if t.Status != tickets.StatusDiscussion {
 		return fmt.Errorf("%w: ticket %s is %s", ErrNotInDiscussion, ticket, t.Status)
@@ -255,7 +266,7 @@ func (v *agentVerbs) resolveDiscussion(ctx context.Context, p ident.Principal, t
 	// write: a ticket that left the discussion meanwhile (cancelled, say)
 	// mustn't be reopened by a resolution for it.
 	back, inDiscussion, comment := tickets.StatusOpen, tickets.StatusDiscussion, "**Discussion resolved:** "+resolution
-	if _, err := v.tickets.Update(ctx, p, ticket, &tickets.TicketChange{Status: &back, IfStatus: &inDiscussion, Comment: &comment}); err != nil {
+	if _, err := v.tickets.Update(ctx, p, ticket, &tickets.TicketChange{Status: &back, IfStatus: &inDiscussion, IfVersion: expected, Comment: &comment}); err != nil {
 		return err
 	}
 	a, err := v.agents.LiveForTicket(ctx, ticket)

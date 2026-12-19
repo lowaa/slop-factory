@@ -1,4 +1,6 @@
 import { WatchList } from "./watch";
+import { Attention } from "./attention";
+import { attentionCount } from "./attention_items";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@slop-factory/router";
@@ -107,11 +109,12 @@ function Audits({ data }: { data: Snapshot }) {
   );
 }
 
-function Attention({ data }: { data: Snapshot }) {
+function Preview({ data }: { data: Snapshot }) {
   return (
     <section>
-      <h2>Needs attention · {data.questions.length + data.unread.length}</h2>
-      {!data.questions.length && !data.unread.length && <p>You’re all caught up</p>}
+      <h2>Needs attention · {attentionCount(data)}</h2>
+      {!attentionCount(data) && <p>You’re all caught up</p>}
+      <Link to="/" search={{ view: "attention" }}>Review decisions and message agents</Link>
       <Questions items={data.questions} agents={data.agents} />
       {data.unread.map(m => (
         <div key={m.id}>
@@ -160,7 +163,7 @@ function Overview({ data }: { data: Snapshot }) {
       <div className="summary">
         {[
           ["work", "In queue", data.queue.length], ["agents", "Agents", data.agents.length],
-          ["attention", "Attention", data.questions.length + data.unread.length], ["debt", "Open debt", data.debt.length],
+          ["attention", "Attention", attentionCount(data)], ["debt", "Open debt", data.debt.length],
         ].map(([view, label, count]) => (
           <Link key={view} to="/" search={{ view }}><strong>{count}</strong>{label}</Link>
         ))}
@@ -168,7 +171,7 @@ function Overview({ data }: { data: Snapshot }) {
       <div className="panels">
         <Workers data={data} />
         <Capacity data={data} />
-        <Attention data={data} />
+        <Preview data={data} />
         <section>
           <h2>Queue · {data.queue.length}</h2>
           {data.queue.length ? <Tickets items={data.queue.slice(0, 6)} /> : <p>No tickets in the queue.</p>}

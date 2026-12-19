@@ -12,9 +12,15 @@ import (
 	"strings"
 	"testing"
 
+	"connectrpc.com/connect"
+	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/go-server-kit/sectest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
+	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex/sqlitextest"
+	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	pb "github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1"
 	"github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1/webv1connect"
+	"github.com/lowaa/slop-factory/slop-bot/internal/webapi/reads"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -251,4 +257,39 @@ func TestTerminalBrowserGuards(t *testing.T) {
 		h.ServeHTTP(rec, r)
 		assert.Equal(t, http.StatusForbidden, rec.Code, name)
 	}
+}
+
+func TestActionFailuresArePrivate(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(actionError(tickets.ErrInvalid)))
+	err := actionError(errors.New("private path"))
+	assert.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
+	assert.NotContains(t, err.Error(), "private path")
+	s := &service{}
+	_, err = s.ResolveDiscussion(t.Context(), connect.NewRequest(&pb.ResolveDiscussionRequest{
+		RequestId: "request", Resolution: "\xff", Ticket: "ticket", Version: "1",
+	}))
+	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+}
+
+func TestFailedDecisionRecordingDoesNotRepeatCommand(t *testing.T) {
+	t.Parallel()
+	db := sqlitextest.Open(t, state.Migrations())
+	st := state.New(db, clock.Real{})
+	defer func() { _ = st.Close() }()
+	s := &service{Service: &reads.Service{Messages: st.Messages}}
+	require.NoError(t, sqlitextest.Exec(t, db, `CREATE TRIGGER refuse BEFORE UPDATE ON decision_receipts
+		BEGIN SELECT RAISE(ABORT, 'private error'); END`))
+	calls := 0
+	run := func(context.Context, *state.Decision) error {
+		calls++
+		return state.ErrConflict
+	}
+	req := &pb.ResolveDiscussionRequest{RequestId: "attempt", Ticket: "7", Version: "1", Resolution: "continue"}
+	for range 2 {
+		err := s.decide(t.Context(), req, run)
+		require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
+		assert.NotContains(t, err.Error(), "private error")
+	}
+	assert.Equal(t, 1, calls)
 }
