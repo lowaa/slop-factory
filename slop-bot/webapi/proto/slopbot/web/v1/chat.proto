@@ -1,0 +1,175 @@
+syntax = "proto3";
+
+package slopbot.web.v1;
+
+option go_package = "github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1;webv1";
+
+service ChatService {
+  rpc GetChatOptions(GetChatOptionsRequest) returns (GetChatOptionsResponse);
+  rpc CreateChat(CreateChatRequest) returns (CreateChatResponse);
+  rpc UpdateChat(UpdateChatRequest) returns (UpdateChatResponse);
+  rpc ListChats(ListChatsRequest) returns (ListChatsResponse);
+  rpc GetChat(GetChatRequest) returns (GetChatResponse);
+  rpc SendPrompt(SendPromptRequest) returns (SendPromptResponse);
+  rpc StopTurn(StopTurnRequest) returns (StopTurnResponse);
+  rpc FollowChat(FollowChatRequest) returns (stream FollowChatResponse);
+}
+
+message ChatScope {
+  // global, repository or ticket. Only global has an empty target.
+  string kind = 1;
+  string target = 2;
+}
+
+message ChatSettings {
+  string harness = 1;
+  string model = 2;
+  string effort = 3;
+  // developer (default) or management. Both have full developer access.
+  string mode = 4;
+  // Empty uses the scope default. Never a path.
+  string repository = 5;
+  bool ticket_worktree = 6;
+}
+
+message ChatHarness {
+  string name = 1;
+  string default_model = 2;
+  repeated string efforts = 3;
+  bool available = 4;
+  bool turn_scoped_steer = 5;
+}
+
+message GetChatOptionsRequest {}
+
+message GetChatOptionsResponse {
+  string default_harness = 1;
+  repeated ChatHarness harnesses = 2;
+  repeated string repositories = 3;
+  uint32 capacity = 4;
+  uint32 queue_limit = 5;
+}
+
+message Chat {
+  int64 id = 1;
+  ChatScope scope = 2;
+  ChatSettings settings = 3;
+  string title = 4;
+  bool pinned = 5;
+  bool archived = 6;
+  string created_at = 7;
+  string activity = 8;
+  bool live = 9;
+  bool native_resume = 10;
+  // Message ID of the current prompt, including during startup.
+  int64 turn_id = 11;
+  bool can_steer = 12;
+  repeated int64 queued = 13;
+  bool workspace_unavailable = 14;
+}
+
+message CreateChatRequest {
+  string request_id = 1;
+  ChatScope scope = 2;
+  string title = 3;
+  ChatSettings settings = 4;
+}
+
+message CreateChatResponse {
+  Chat chat = 1;
+}
+
+message UpdateChatRequest {
+  int64 id = 1;
+  optional string title = 2;
+  optional bool pinned = 3;
+  optional bool archived = 4;
+  ChatSettings settings = 5;
+}
+
+message UpdateChatResponse {
+  Chat chat = 1;
+}
+
+message ListChatsRequest {
+  ChatScope scope = 1;
+  bool archived = 2;
+  bool pinned_only = 3;
+  string search = 4;
+  string page_token = 5;
+  uint32 page_size = 6;
+}
+
+message ListChatsResponse {
+  repeated Chat chats = 1;
+  string next_page_token = 2;
+}
+
+message ArtifactRef {
+  string revision_id = 1;
+}
+
+enum PromptAction {
+  PROMPT_ACTION_UNSPECIFIED = 0;
+  PROMPT_ACTION_SEND = 1;
+  PROMPT_ACTION_CONTINUE = 2;
+  PROMPT_ACTION_STEER = 3;
+  PROMPT_ACTION_QUEUE = 4;
+}
+
+message ChatMessage {
+  int64 id = 1;
+  string role = 2;
+  string body = 3;
+  string sent_at = 4;
+  repeated ArtifactRef artifacts = 5;
+  string request_id = 6;
+  PromptAction action = 7;
+  // For queue and steer, the targeted turn. For replies, the source turn.
+  int64 turn_id = 8;
+}
+
+message GetChatRequest {
+  int64 id = 1;
+  int64 before = 2;
+  uint32 page_size = 3;
+}
+
+message GetChatResponse {
+  Chat chat = 1;
+  repeated ChatMessage messages = 2;
+  int64 cursor = 3;
+  int64 older = 4;
+}
+
+message SendPromptRequest {
+  int64 id = 1;
+  string request_id = 2;
+  string text = 3;
+  PromptAction action = 4;
+  // Required for queue and steer, zero otherwise.
+  int64 turn_id = 5;
+  repeated ArtifactRef artifacts = 6;
+}
+
+message SendPromptResponse {
+  int64 message_id = 1;
+}
+
+message StopTurnRequest {
+  int64 id = 1;
+  int64 turn_id = 2;
+}
+
+message StopTurnResponse {}
+
+message FollowChatRequest {
+  int64 id = 1;
+  int64 after = 2;
+}
+
+message FollowChatResponse {
+  Chat chat = 1;
+  repeated ChatMessage messages = 2;
+  int64 cursor = 3;
+}

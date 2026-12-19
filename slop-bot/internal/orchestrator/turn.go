@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -38,8 +39,14 @@ type Turn struct {
 	ctx           context.Context
 	cancel        context.CancelFunc
 	started, done chan struct{}
-	steers        chan steer
-	err           error
+	commands      chan command
+	// The event loop owns these fields. Lock when publishing changes
+	// to status readers and callers of StopTurn.
+	mu       sync.Mutex
+	current  int64
+	canSteer bool
+	queue    []*conversation.Message
+	err      error
 }
 
 func (t *Turn) Started() <-chan struct{} { return t.started }
@@ -47,21 +54,28 @@ func (t *Turn) Done() <-chan struct{}    { return t.done }
 func (t *Turn) Wait() error              { <-t.done; return t.err }
 func (t *Turn) Cancel()                  { t.cancel() }
 
-type steer struct {
-	key, text string
-	result    chan error
+type command struct {
+	message *conversation.Send
+	result  chan error
 }
 
 // Steer is best effort and expires with this turn. The adapter may
 // drop it if the model has already finished. Never start a follow-up.
 func (t *Turn) Steer(ctx context.Context, key, text string) error {
-	s := steer{key, text, make(chan error, 1)}
+	t.mu.Lock()
+	id := t.current
+	t.mu.Unlock()
+	return t.direct(ctx, &conversation.Send{Role: "user", Action: Steer, RequestID: key, Body: text, TurnID: id})
+}
+
+func (t *Turn) direct(ctx context.Context, m *conversation.Send) error {
+	s := command{m, make(chan error, 1)}
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
 	case <-t.ctx.Done():
 		return harness.ErrExited
-	case t.steers <- s:
+	case t.commands <- s:
 	}
 	select {
 	case err := <-s.result:
@@ -105,10 +119,20 @@ func (t *Turn) run(l *launch) (err error) {
 			return err
 		}
 	}
-	if err = t.send(conv, l.text, false); err != nil {
-		return err
+	text := l.text
+	for {
+		if err = t.send(conv, text, false); err != nil {
+			return err
+		}
+		if err = t.follow(conv, l.h.Capabilities().TurnScopedSteer); err != nil {
+			return err
+		}
+		next := t.advance()
+		if next == nil {
+			return nil
+		}
+		text = next.Body
 	}
-	return t.follow(conv, l.h.Capabilities().TurnScopedSteer)
 }
 
 func (t *Turn) send(c harness.Conversation, text string, mid bool) error {
@@ -119,42 +143,26 @@ func (t *Turn) send(c harness.Conversation, text string, mid bool) error {
 }
 
 func (t *Turn) follow(c harness.Conversation, canSteer bool) error {
-	running := false
+
 	for {
 		select {
 		case <-t.ctx.Done():
 			_ = c.Interrupt(t.ctx)
 			return t.ctx.Err()
-		case s := <-t.steers:
-			if !running || !canSteer {
-				s.result <- ErrSteer
-				continue
-			}
-			s.result <- t.steer(c, s)
+		case s := <-t.commands:
+			s.result <- t.accept(c, s.message)
 		case ev, ok := <-c.Events():
 			if !ok {
 				return harness.ErrExited
 			}
 			if ev.Kind == harness.TurnStarted {
-				running = true
-				close(t.started)
+				t.running(canSteer)
 			}
 			if err := t.record(&ev); err != nil || ev.Kind == harness.TurnEnded {
 				return err
 			}
 		}
 	}
-}
-
-func (t *Turn) steer(c harness.Conversation, s steer) error {
-	_, inserted, err := t.history.Append(t.ctx, t.id, &conversation.Send{Role: "user", RequestID: s.key, Body: s.text})
-	if err != nil {
-		return err
-	}
-	if !inserted {
-		return ErrReplay
-	}
-	return t.send(c, s.text, true)
 }
 
 func (t *Turn) record(ev *harness.Event) error {
@@ -184,7 +192,7 @@ func (t *Turn) record(ev *harness.Event) error {
 }
 
 func (t *Turn) note(role, text string) error {
-	_, _, err := t.history.Append(context.Background(), t.id, &conversation.Send{Role: role, RequestID: uuid.NewString(), Body: text})
+	_, _, err := t.history.Append(context.Background(), t.id, &conversation.Send{Role: role, TurnID: t.current, RequestID: uuid.NewString(), Body: text})
 	return err
 }
 
@@ -195,9 +203,9 @@ func (t *Turn) finish(err error) error {
 		change.NativeID = new("")
 		err = errors.Join(err, t.note("system", "Native session unavailable. Choose whether to continue from saved history."))
 	case errors.Is(err, context.Canceled):
-		err = errors.Join(err, t.note("system", "Turn cancelled. Check for partial work before retrying."))
+		err = errors.Join(err, t.note("system", "Turn cancelled. Pending follow-ups cancelled. Check for partial work before retrying."))
 	case err != nil:
-		err = errors.Join(err, t.note("system", "Turn failed. Check for partial work before retrying."))
+		err = errors.Join(err, t.note("system", "Turn failed. Pending follow-ups cancelled. Check for partial work before retrying."))
 	}
 	return errors.Join(err, t.history.Update(context.Background(), t.id, change))
 }

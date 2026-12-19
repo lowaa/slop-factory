@@ -3,6 +3,7 @@ package conversation
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 
@@ -16,6 +17,8 @@ type ArtifactRef struct {
 }
 
 type Send struct {
+	Action    string
+	TurnID    int64
 	RequestID string
 	Role      string
 	Body      string
@@ -40,6 +43,8 @@ func (m *Send) valid() bool {
 }
 
 type Message struct {
+	Action                string
+	TurnID                int64
 	ID, ConversationID    int64
 	RequestID, Role, Body string
 	Artifacts             []ArtifactRef `bun:",type:json"`
@@ -58,16 +63,11 @@ func (s *Service) appendMessage(ctx context.Context, id int64, m *Send, claim *C
 	}
 	var row Message
 	err = s.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
-		found, err := sqlitex.ScanOne(ctx, tx.NewRaw("SELECT * FROM messages WHERE conversation_id=? AND request_id=?", id, m.RequestID), &row)
-		if err != nil {
+		found, err := lookup(ctx, tx, id, m, &row)
+		if err != nil || found {
 			return err
 		}
-		if found {
-			if row.Role != m.Role || row.Body != m.Body || !slices.Equal(row.Artifacts, m.Artifacts) {
-				return ErrConflict
-			}
-			return nil
-		}
+		tx.AfterCommit(s.Changes.Notify)
 		if err := claimTurn(ctx, tx, claim); err != nil {
 			return err
 		}
@@ -84,8 +84,8 @@ func (s *Service) appendMessage(ctx context.Context, id int64, m *Send, claim *C
 		if err != nil {
 			return err
 		}
-		return tx.NewRaw(`INSERT INTO messages(conversation_id,request_id,role,body,artifacts,sent_at)
-             VALUES(?,?,?,?,?,?) RETURNING *`, id, m.RequestID, m.Role, m.Body, string(refs), at).Scan(ctx, &row)
+		return tx.NewRaw(`INSERT INTO messages(conversation_id,request_id,role,body,artifacts,sent_at,action,turn_id)
+             VALUES(?,?,?,?,?,?,?,?) RETURNING *`, id, m.RequestID, m.Role, m.Body, string(refs), at, m.Action, m.TurnID).Scan(ctx, &row)
 	})
 	if err != nil {
 		return nil, false, err
@@ -108,5 +108,40 @@ func (s *Service) History(ctx context.Context, id, before int64, limit int) ([]M
 	}
 	err := query.Order("id DESC").Limit(int64(limit)).Scan(ctx, &rows)
 	slices.Reverse(rows)
+	return rows, err
+}
+
+func lookup(ctx context.Context, q sqlitex.Q, id int64, m *Send, row *Message) (bool, error) {
+	found, err := sqlitex.ScanOne(ctx, q.NewRaw("SELECT * FROM messages WHERE conversation_id=? AND request_id=?", id, m.RequestID), row)
+	if found && (row.Role != m.Role || row.Body != m.Body || row.Action != m.Action || row.TurnID != m.TurnID || !slices.Equal(row.Artifacts, m.Artifacts)) {
+		return false, ErrConflict
+	}
+	return found, err
+}
+
+// Receipt also works while another turn is running or the driver is gone.
+func (s *Service) Receipt(ctx context.Context, id int64, m *Send) (int64, error) {
+	var row Message
+	_, err := lookup(ctx, s.db.Reader(), id, m, &row)
+	return row.ID, err
+}
+
+var ErrCursor = errors.New("conversation: expired cursor")
+
+func (s *Service) CheckCursor(ctx context.Context, id, pos int64) error {
+	if pos == 0 {
+		return nil
+	}
+	var found bool
+	err := s.db.Reader().NewRaw("SELECT EXISTS(SELECT 1 FROM messages WHERE conversation_id=? AND id=?)", id, pos).Scan(ctx, &found)
+	if err == nil && !found {
+		return ErrCursor
+	}
+	return err
+}
+
+func (s *Service) After(ctx context.Context, id, pos int64) ([]Message, error) {
+	var rows []Message
+	err := s.db.Reader().NewRaw("SELECT * FROM messages WHERE conversation_id=? AND id>? ORDER BY id LIMIT 32", id, pos).Scan(ctx, &rows)
 	return rows, err
 }

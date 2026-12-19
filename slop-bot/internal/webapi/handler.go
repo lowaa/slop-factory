@@ -12,6 +12,7 @@ import (
 
 	"connectrpc.com/connect"
 	"github.com/lowaa/go-server-kit/web/middleware"
+	"github.com/lowaa/slop-factory/slop-bot/internal/webapi/chat"
 	webv1 "github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1"
 	"github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1/webv1connect"
 	"github.com/lowaa/slop-factory/slop-bot/internal/webapi/media"
@@ -22,6 +23,7 @@ const maxRequestBytes = 64 << 10
 
 type service struct {
 	*reads.Service
+	chats          *chat.Service
 	files          *media.Service
 	feed           Feed
 	exposed        bool
@@ -38,6 +40,8 @@ func handler(s *service, logger *slog.Logger) http.Handler {
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { serveApp(w, r, s.exposed) })
 	mux.Handle("/api"+path, http.StripPrefix("/api", protectRPC(rpc)))
 	path, rpc = webv1connect.NewMediaServiceHandler(s.files, connect.WithReadMaxBytes(maxRequestBytes))
+	mux.Handle("/api"+path, http.StripPrefix("/api", protectRPC(rpc)))
+	path, rpc = webv1connect.NewChatServiceHandler(s.chats, connect.WithReadMaxBytes(maxRequestBytes))
 	mux.Handle("/api"+path, http.StripPrefix("/api", protectRPC(rpc)))
 	s.files.Register(mux)
 	safe := middleware.Recover(checkHost(mux, s.externalOrigin), logger.Handler(), middleware.WithPanicSites())
@@ -89,7 +93,7 @@ func protectRPC(next http.Handler) http.Handler {
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		switch r.URL.Path {
-		case webv1connect.WebServiceFollowActivityProcedure, webv1connect.WebServiceFollowTranscriptProcedure:
+		case webv1connect.WebServiceFollowActivityProcedure, webv1connect.WebServiceFollowTranscriptProcedure, webv1connect.ChatServiceFollowChatProcedure:
 			w = streamWriter{w}
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, maxRequestBytes)

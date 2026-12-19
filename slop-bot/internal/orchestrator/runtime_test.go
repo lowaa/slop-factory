@@ -3,6 +3,7 @@ package orchestrator
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -378,4 +379,32 @@ func TestConfiguredSymlinks(t *testing.T) {
 	c.Settings.Directory = dir
 	_, err = f.prepare(f.ctx, c)
 	require.ErrorIs(t, err, ErrWorkspace)
+}
+
+func TestControlBoundaries(t *testing.T) {
+	t.Parallel()
+	f := setup(t)
+	agent := ident.AgentPrincipal("a", "1")
+	user := ident.UserPrincipal()
+	id := f.chat()
+	m := &conversation.Send{Role: "user", Action: Queue, TurnID: 1, Body: "later"}
+	require.ErrorIs(t, f.Direct(f.ctx, agent, id, m), tickets.ErrNotPermitted)
+	require.ErrorIs(t, f.Direct(f.ctx, user, id, &conversation.Send{}), conversation.ErrInvalid)
+	require.ErrorIs(t, f.Direct(f.ctx, user, id, m), conversation.ErrUnavailable)
+	require.ErrorIs(t, f.StopTurn(agent, id, 1), tickets.ErrNotPermitted)
+	require.ErrorIs(t, f.StopTurn(user, id, 1), conversation.ErrUnavailable)
+	assert.Zero(t, f.Status(id))
+	turn := f.submit(Prompt{ConversationID: id, RequestID: "start", Text: "start"})
+	s, _ := f.session(turn)
+	for i := range QueueLimit {
+		m.RequestID = fmt.Sprint(i)
+		require.NoError(t, f.Direct(f.ctx, user, id, m))
+	}
+	m.RequestID = "extra"
+	require.ErrorIs(t, f.Direct(f.ctx, user, id, m), ErrCapacity)
+	_, err := s.Do(f.ctx, fake.Command{Cmd: fake.CmdTurnEnd, Outcome: "failed"})
+	require.NoError(t, err)
+	require.ErrorIs(t, turn.Wait(), ErrFailed)
+	assert.Zero(t, f.Status(id))
+	assert.Len(t, f.rows(id), QueueLimit+2)
 }

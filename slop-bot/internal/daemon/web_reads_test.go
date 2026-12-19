@@ -24,6 +24,7 @@ import (
 )
 
 type browser struct {
+	webv1connect.ChatServiceClient
 	webv1connect.WebServiceClient
 	d    *Daemon
 	cli  *control.Client
@@ -57,7 +58,7 @@ func openBrowser(t *testing.T, p *paths.Paths) *browser {
 			return next(ctx, r)
 		}
 	}))
-	return &browser{WebServiceClient: webv1connect.NewWebServiceClient(client, base+"/api", origin), d: d, cli: userClient(p), stop: stop, ctl: ctl}
+	return &browser{ChatServiceClient: webv1connect.NewChatServiceClient(client, base+"/api", origin), WebServiceClient: webv1connect.NewWebServiceClient(client, base+"/api", origin), d: d, cli: userClient(p), stop: stop, ctl: ctl}
 }
 
 func streamRequest[T any](b *browser, m *T) *connect.Request[T] {
