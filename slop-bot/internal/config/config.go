@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -64,8 +65,9 @@ type Config struct {
 }
 
 type Web struct {
-	Enabled bool   `yaml:"enabled"`
-	Listen  string `yaml:"listen"`
+	Enabled        bool   `yaml:"enabled"`
+	Listen         string `yaml:"listen"`
+	ExternalOrigin string `yaml:"external_origin"`
 }
 
 // Address requires an explicit IP so DNS and an omitted host cannot turn
@@ -75,7 +77,37 @@ func (w *Web) Address() (netip.AddrPort, error) {
 	if err != nil || addr.Addr().Zone() != "" || addr.Addr().Is4In6() {
 		return netip.AddrPort{}, errors.New("web.listen: expected IPv4:port or [IPv6]:port")
 	}
+	if w.ExternalOrigin != "" && (!addr.Addr().IsLoopback() || !validExternalOrigin(w.ExternalOrigin)) {
+		return netip.AddrPort{}, errors.New("web.external_origin: expected https://name[:port] with a loopback listener")
+	}
 	return addr, nil
+}
+
+var dnsLabel = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+
+// Browsers interpret numeric final labels as IPv4, even in shortened
+// or hexadecimal forms. Such a Host would not round-trip as configured.
+var numericSuffix = regexp.MustCompile(`(^|\.)([0-9]+|0x[0-9a-f]*)$`)
+
+func validExternalOrigin(origin string) bool {
+	authority, ok := strings.CutPrefix(origin, "https://")
+	host, port, explicit := strings.Cut(authority, ":")
+	if !ok || len(host) > 253 || host == "localhost" {
+		return false
+	}
+	for label := range strings.SplitSeq(host, ".") {
+		if !dnsLabel.MatchString(label) {
+			return false
+		}
+	}
+	if numericSuffix.MatchString(host) {
+		return false
+	}
+	if !explicit {
+		return true
+	}
+	n, err := strconv.ParseUint(port, 10, 16)
+	return err == nil && n != 0 && n != 443 && port[0] != '0'
 }
 
 // Doctor is what `slop-bot doctor` checks beyond slop-bot's own needs.

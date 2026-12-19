@@ -87,6 +87,7 @@ Durations are Go duration strings: `15m`, `24h`, `720h`.
 | `user` | string | the OS user name in local mode, the signed-in GitHub login in GitHub mode | Who slop-bot runs for. Tickets assigned to this id are its agents' to work. No spaces, and not `me`, which `ticket assign` uses to mean this user. |
 | `briefing_path` | path | none | Your own briefing, appended to slop-bot's built-in one for every agent. Empty means none. See [concepts](concepts.md#the-briefing). `install` writes a stub at `~/.config/slop-bot/briefing.md` (in the config directory) and names it here. |
 | `web.enabled` | bool | `false` | Start the [browser API](web.md) on TCP. No login. Requires a restart. |
+| `web.external_origin` | string | empty | One [HTTPS proxy origin](web.md#remote-access) with a loopback listener. Requires a restart. |
 | `web.listen` | string | `127.0.0.1:7842` | Literal IPv4 or bracketed IPv6 address and port. Anyone who can reach it has developer access. Requires a restart. |
 | `log_level` | string | `info` | The daemon's log level: `debug`, `info`, `warn` or `error`. The `SLOP_BOT_LOG` environment variable, set to one of those, overrides it for one run of the daemon. |
 | `default_harness` | string | `claude-code` | The harness a ticket with no `--harness` runs on. Must be listed under `harnesses`. `slop-bot harness default <name>` switches it while the daemon runs, without editing this file. |
