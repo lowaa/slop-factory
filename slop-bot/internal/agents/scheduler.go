@@ -513,7 +513,11 @@ func (m *Manager) wantsAgent(ctx context.Context, t *tickets.Ticket) bool {
 func (m *Manager) moved(ctx context.Context, ts []*tickets.Ticket) (map[ident.TicketID]bool, error) {
 	var ids []ident.TicketID
 	for _, t := range ts {
-		if t.Status == tickets.StatusInProgress || t.Status == tickets.StatusDiscussion || t.Status == tickets.StatusOpen {
+		if t.Status == tickets.StatusInProgress || t.Status == tickets.StatusDiscussion {
+			ids = append(ids, t.ID)
+			continue
+		}
+		if t.Status == tickets.StatusOpen && m.opts.State != nil && m.cfg().Workflow.Enabled {
 			ids = append(ids, t.ID)
 		}
 	}

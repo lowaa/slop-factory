@@ -59,7 +59,7 @@ func (d *Daemon) githubEventTickets(ctx context.Context, ev githubhook.Event) []
 		return ids
 	}
 	for _, wf := range rows {
-		if wf.PR != "" && prMatches(wf.PR, ev) {
+		if (wf.PR != "" && prMatches(wf.PR, ev)) || mergedBranchReview(ctx, d, wf.TicketID, ev) {
 			add(wf.TicketID)
 		}
 	}
@@ -77,6 +77,25 @@ func (d *Daemon) githubRepoName(project string) string {
 		}
 	}
 	return ""
+}
+
+// mergedBranchReview matches a PR whose URL wasn't recorded in the workflow
+// row (the lead opened it after approval) by its head branch in the ticket's
+// stored reviews.
+func mergedBranchReview(ctx context.Context, d *Daemon, id ident.TicketID, ev githubhook.Event) bool {
+	if ev.Branch == "" {
+		return false
+	}
+	reviews, err := d.state.Reviews.ForTicket(ctx, id)
+	if err != nil {
+		return false
+	}
+	for _, r := range reviews {
+		if r.Branch == ev.Branch && (ev.Repo == "" || d.githubRepoName(ev.Repo) == r.Repo) {
+			return true
+		}
+	}
+	return false
 }
 
 func prMatches(pr string, ev githubhook.Event) bool {
@@ -182,12 +201,12 @@ func (d *Daemon) markMerged(ctx context.Context, ev githubhook.Event) {
 		return
 	}
 	for _, wf := range rows {
-		if wf.PR == "" || !prMatches(wf.PR, ev) {
+		if wf.PR != "" && prMatches(wf.PR, ev) {
+			d.completeMergedTicket(ctx, wf.TicketID, ev.HTMLURL)
 			continue
 		}
-		wf.Stage, wf.Role = "done", ""
-		if err := d.state.Workflow.Upsert(ctx, wf); err != nil {
-			d.opts.Logger.Warn("github: marking a merged workflow ticket done", "ticket", wf.TicketID, "err", err)
+		if mergedBranchReview(ctx, d, wf.TicketID, ev) {
+			d.completeMergedTicket(ctx, wf.TicketID, ev.HTMLURL)
 		}
 	}
 }

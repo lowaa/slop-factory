@@ -87,3 +87,9 @@ it stays in the ticket for the next agent.
 - `approve`: `role="", stage=approved`; the reviewer ends with no successor.
   The lead agent on the ticket's parent epic is woken with the PR URL.
 - `ticket set --status done|cancelled` moves the workflow row to `done`.
+- When a PR merges, the webhook's `pull_request closed/merged` event or the
+  poll backstop's review refresh also marks the ticket `done` itself
+  (commenting the merge URL and clearing the workflow row), so a lead that
+  merged by hand doesn't have to work around the agent status rules. With no
+  forge, a person marks it done with `ticket set <id> --status done`, the UI
+  edit dialog, or MCP `ticket_update`.
