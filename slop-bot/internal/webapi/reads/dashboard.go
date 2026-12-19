@@ -9,6 +9,8 @@ import (
 
 	"connectrpc.com/connect"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
+	"github.com/lowaa/slop-factory/slop-bot/internal/config"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness/registry"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	pb "github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1"
 	"github.com/lowaa/slop-factory/ticketing/ident"
@@ -57,6 +59,11 @@ func (s *Service) GetDashboard(ctx context.Context, _ *connect.Request[pb.GetDas
 
 func (s *Service) capacity(out *pb.GetDashboardResponse, st *api.Status) {
 	cfg := s.Current()
+	for _, v := range st.Settings {
+		if slices.Contains(config.ConcurrencyKeys, v.Key) {
+			out.Concurrency = append(out.Concurrency, &pb.ConcurrencySetting{Key: v.Key, Value: v.Value, Source: v.Source})
+		}
+	}
 	out.MaxLive = int64(cfg.Concurrency.MaxLive)
 	for i := range cfg.Repos {
 		r := &cfg.Repos[i]
@@ -65,7 +72,11 @@ func (s *Service) capacity(out *pb.GetDashboardResponse, st *api.Status) {
 		})
 	}
 	for _, name := range slices.Sorted(maps.Keys(cfg.Harnesses)) {
-		out.Harnesses = append(out.Harnesses, &pb.Harness{
+		var efforts []string
+		if d, ok := registry.Builtin.Lookup(name); ok {
+			efforts = d.Efforts
+		}
+		out.Harnesses = append(out.Harnesses, &pb.Harness{Efforts: efforts,
 			Name: display(name), Model: display(cfg.Harnesses[name].Model), Loaded: s.Loaded(name),
 			IsDefault: name == cfg.DefaultHarness,
 		})

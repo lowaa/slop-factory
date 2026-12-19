@@ -89,6 +89,7 @@ func TestRefusedAndPartialFilings(t *testing.T) {
 	f.reply("POST "+left, a)
 	_, err = s.Create(ctx, u, nt)
 	require.ErrorContains(t, err, "created alpha:42")
+	require.ErrorIs(t, err, ErrPartialWrite)
 	nt.BlockedOn = []ident.TicketID{"beta:42"}
 	f.reply("GET "+right+"/42", errors.New("missing (HTTP 404)"))
 	_, err = s.Create(ctx, u, nt)
@@ -98,6 +99,12 @@ func TestRefusedAndPartialFilings(t *testing.T) {
 	f.reply("POST "+left+"/42"+blockedBy, errors.New("cannot block"))
 	_, err = s.Create(ctx, u, nt)
 	require.ErrorContains(t, err, "cannot block")
+	f.reply("GET "+right+"/42", example("two/app", 222))
+	f.reply("POST "+left, a)
+	f.reply("POST "+left+"/42"+blockedBy, errors.New("missing (HTTP 404)"))
+	_, err = s.Create(ctx, u, nt)
+	require.ErrorIs(t, err, tickets.ErrNotFound)
+	require.ErrorIs(t, err, ErrPartialWrite)
 	assert.NotContains(t, strings.Join(f.writes[3:], " "), "assignees")
 }
 
@@ -129,6 +136,9 @@ func TestWriteFailuresLeaveCachedTicketIntact(t *testing.T) {
 	require.NoError(t, err)
 	f.reply(get, a)
 	_, err = s.Update(ctx, u, "alpha:42", &tickets.TicketChange{IfVersion: &tk.Version, Title: new("stale")})
+	require.ErrorIs(t, err, tickets.ErrVersionChanged)
+	f.reply(get, a)
+	_, err = s.AssignVersion(ctx, u, "alpha:42", "bob", tk.Version)
 	require.ErrorIs(t, err, tickets.ErrVersionChanged)
 	for _, res := range []any{errors.New("refused"), example("two/app", 222), example("one/app", 333)} {
 		f.reply(get, a)

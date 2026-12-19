@@ -45,7 +45,7 @@ func (m *Messages) QueueUserMessage(ctx context.Context, req *UserMessage, askID
 		if err != nil || replayed {
 			return err
 		}
-		if err := unusedKey(ctx, tx, "decision_receipts", req.RequestID); err != nil {
+		if err := unusedKey(ctx, tx, "message_receipts", req.RequestID); err != nil {
 			return err
 		}
 		var agent agentRow

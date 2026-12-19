@@ -167,6 +167,7 @@ type GetDashboardResponse struct {
 	Autonomy          bool                   `protobuf:"varint,15,opt,name=autonomy,proto3" json:"autonomy,omitempty"`
 	Budget            int64                  `protobuf:"varint,16,opt,name=budget,proto3" json:"budget,omitempty"`
 	Outstanding       int64                  `protobuf:"varint,17,opt,name=outstanding,proto3" json:"outstanding,omitempty"`
+	Concurrency       []*ConcurrencySetting  `protobuf:"bytes,18,rep,name=concurrency,proto3" json:"concurrency,omitempty"`
 	unknownFields     protoimpl.UnknownFields
 	sizeCache         protoimpl.SizeCache
 }
@@ -318,6 +319,13 @@ func (x *GetDashboardResponse) GetOutstanding() int64 {
 		return x.Outstanding
 	}
 	return 0
+}
+
+func (x *GetDashboardResponse) GetConcurrency() []*ConcurrencySetting {
+	if x != nil {
+		return x.Concurrency
+	}
+	return nil
 }
 
 type Repository struct {
@@ -594,6 +602,7 @@ type Harness struct {
 	Model         string                 `protobuf:"bytes,2,opt,name=model,proto3" json:"model,omitempty"`
 	Loaded        bool                   `protobuf:"varint,3,opt,name=loaded,proto3" json:"loaded,omitempty"`
 	IsDefault     bool                   `protobuf:"varint,4,opt,name=is_default,json=isDefault,proto3" json:"is_default,omitempty"`
+	Efforts       []string               `protobuf:"bytes,5,rep,name=efforts,proto3" json:"efforts,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -654,6 +663,13 @@ func (x *Harness) GetIsDefault() bool {
 		return x.IsDefault
 	}
 	return false
+}
+
+func (x *Harness) GetEfforts() []string {
+	if x != nil {
+		return x.Efforts
+	}
+	return nil
 }
 
 type PlanLimit struct {
@@ -1976,6 +1992,7 @@ type GetTicketResponse struct {
 	Debt          []*Debt                `protobuf:"bytes,8,rep,name=debt,proto3" json:"debt,omitempty"`
 	Questions     []*Question            `protobuf:"bytes,9,rep,name=questions,proto3" json:"questions,omitempty"`
 	Agents        []*Agent               `protobuf:"bytes,10,rep,name=agents,proto3" json:"agents,omitempty"`
+	Transitions   []string               `protobuf:"bytes,11,rep,name=transitions,proto3" json:"transitions,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2076,6 +2093,13 @@ func (x *GetTicketResponse) GetQuestions() []*Question {
 func (x *GetTicketResponse) GetAgents() []*Agent {
 	if x != nil {
 		return x.Agents
+	}
+	return nil
+}
+
+func (x *GetTicketResponse) GetTransitions() []string {
+	if x != nil {
+		return x.Transitions
 	}
 	return nil
 }
@@ -3455,6 +3479,66 @@ func (*ApproveMergeResponse) Descriptor() ([]byte, []int) {
 	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{46}
 }
 
+type ConcurrencySetting struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Key           string                 `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	Value         string                 `protobuf:"bytes,2,opt,name=value,proto3" json:"value,omitempty"`
+	Source        string                 `protobuf:"bytes,3,opt,name=source,proto3" json:"source,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ConcurrencySetting) Reset() {
+	*x = ConcurrencySetting{}
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[47]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ConcurrencySetting) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ConcurrencySetting) ProtoMessage() {}
+
+func (x *ConcurrencySetting) ProtoReflect() protoreflect.Message {
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[47]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ConcurrencySetting.ProtoReflect.Descriptor instead.
+func (*ConcurrencySetting) Descriptor() ([]byte, []int) {
+	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{47}
+}
+
+func (x *ConcurrencySetting) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
+func (x *ConcurrencySetting) GetValue() string {
+	if x != nil {
+		return x.Value
+	}
+	return ""
+}
+
+func (x *ConcurrencySetting) GetSource() string {
+	if x != nil {
+		return x.Source
+	}
+	return ""
+}
+
 var File_slopbot_web_v1_web_proto protoreflect.FileDescriptor
 
 const file_slopbot_web_v1_web_proto_rawDesc = "" +
@@ -3464,7 +3548,7 @@ const file_slopbot_web_v1_web_proto_rawDesc = "" +
 	"\x17GetCapabilitiesResponse\x12\x18\n" +
 	"\ahealthy\x18\x01 \x01(\bR\ahealthy\x12\x18\n" +
 	"\aexposed\x18\x02 \x01(\bR\aexposed\"\x15\n" +
-	"\x13GetDashboardRequest\"\xf0\x05\n" +
+	"\x13GetDashboardRequest\"\xb6\x06\n" +
 	"\x14GetDashboardResponse\x12\x16\n" +
 	"\x06cursor\x18\x01 \x01(\x03R\x06cursor\x12\x13\n" +
 	"\x05as_of\x18\x02 \x01(\tR\x04asOf\x12>\n" +
@@ -3483,7 +3567,8 @@ const file_slopbot_web_v1_web_proto_rawDesc = "" +
 	"\x06unread\x18\x0e \x03(\v2\x17.slopbot.web.v1.MessageR\x06unread\x12\x1a\n" +
 	"\bautonomy\x18\x0f \x01(\bR\bautonomy\x12\x16\n" +
 	"\x06budget\x18\x10 \x01(\x03R\x06budget\x12 \n" +
-	"\voutstanding\x18\x11 \x01(\x03R\voutstanding\"`\n" +
+	"\voutstanding\x18\x11 \x01(\x03R\voutstanding\x12D\n" +
+	"\vconcurrency\x18\x12 \x03(\v2\".slopbot.web.v1.ConcurrencySettingR\vconcurrency\"`\n" +
 	"\n" +
 	"Repository\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12!\n" +
@@ -3508,13 +3593,14 @@ const file_slopbot_web_v1_web_proto_rawDesc = "" +
 	"\x04Pool\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x16\n" +
 	"\x06active\x18\x02 \x01(\x03R\x06active\x12\x10\n" +
-	"\x03max\x18\x03 \x01(\x03R\x03max\"j\n" +
+	"\x03max\x18\x03 \x01(\x03R\x03max\"\x84\x01\n" +
 	"\aHarness\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05model\x18\x02 \x01(\tR\x05model\x12\x16\n" +
 	"\x06loaded\x18\x03 \x01(\bR\x06loaded\x12\x1d\n" +
 	"\n" +
-	"is_default\x18\x04 \x01(\bR\tisDefault\"\xae\x02\n" +
+	"is_default\x18\x04 \x01(\bR\tisDefault\x12\x18\n" +
+	"\aefforts\x18\x05 \x03(\tR\aefforts\"\xae\x02\n" +
 	"\tPlanLimit\x12\x18\n" +
 	"\aharness\x18\x01 \x01(\tR\aharness\x12\x16\n" +
 	"\x06window\x18\x02 \x01(\tR\x06window\x12!\n" +
@@ -3649,7 +3735,7 @@ const file_slopbot_web_v1_web_proto_rawDesc = "" +
 	"\atickets\x18\x01 \x03(\v2\x16.slopbot.web.v1.TicketR\atickets\x12&\n" +
 	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\"\n" +
 	"\x10GetTicketRequest\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\"\xcf\x03\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\"\xf1\x03\n" +
 	"\x11GetTicketResponse\x12\x16\n" +
 	"\x06cursor\x18\x01 \x01(\x03R\x06cursor\x12.\n" +
 	"\x06ticket\x18\x02 \x01(\v2\x16.slopbot.web.v1.TicketR\x06ticket\x12\x12\n" +
@@ -3661,7 +3747,8 @@ const file_slopbot_web_v1_web_proto_rawDesc = "" +
 	"\x04debt\x18\b \x03(\v2\x14.slopbot.web.v1.DebtR\x04debt\x126\n" +
 	"\tquestions\x18\t \x03(\v2\x18.slopbot.web.v1.QuestionR\tquestions\x12-\n" +
 	"\x06agents\x18\n" +
-	" \x03(\v2\x15.slopbot.web.v1.AgentR\x06agents\"-\n" +
+	" \x03(\v2\x15.slopbot.web.v1.AgentR\x06agents\x12 \n" +
+	"\vtransitions\x18\v \x03(\tR\vtransitions\"-\n" +
 	"\x15FollowActivityRequest\x12\x14\n" +
 	"\x05after\x18\x01 \x01(\x03R\x05after\"\x98\x01\n" +
 	"\bActivity\x12\x10\n" +
@@ -3765,7 +3852,11 @@ const file_slopbot_web_v1_web_proto_rawDesc = "" +
 	"\x05agent\x18\x04 \x01(\tR\x05agent\x12#\n" +
 	"\rwaiting_since\x18\x05 \x01(\tR\fwaitingSince\x12\x17\n" +
 	"\await_id\x18\x06 \x01(\x03R\x06waitId\"\x16\n" +
-	"\x14ApproveMergeResponse2\xba\n" +
+	"\x14ApproveMergeResponse\"T\n" +
+	"\x12ConcurrencySetting\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value\x12\x16\n" +
+	"\x06source\x18\x03 \x01(\tR\x06source2\xba\n" +
 	"\n" +
 	"\n" +
 	"WebService\x12b\n" +
@@ -3796,7 +3887,7 @@ func file_slopbot_web_v1_web_proto_rawDescGZIP() []byte {
 	return file_slopbot_web_v1_web_proto_rawDescData
 }
 
-var file_slopbot_web_v1_web_proto_msgTypes = make([]protoimpl.MessageInfo, 47)
+var file_slopbot_web_v1_web_proto_msgTypes = make([]protoimpl.MessageInfo, 48)
 var file_slopbot_web_v1_web_proto_goTypes = []any{
 	(*GetCapabilitiesRequest)(nil),    // 0: slopbot.web.v1.GetCapabilitiesRequest
 	(*GetCapabilitiesResponse)(nil),   // 1: slopbot.web.v1.GetCapabilitiesResponse
@@ -3845,6 +3936,7 @@ var file_slopbot_web_v1_web_proto_goTypes = []any{
 	(*ResolveDiscussionResponse)(nil), // 44: slopbot.web.v1.ResolveDiscussionResponse
 	(*ApproveMergeRequest)(nil),       // 45: slopbot.web.v1.ApproveMergeRequest
 	(*ApproveMergeResponse)(nil),      // 46: slopbot.web.v1.ApproveMergeResponse
+	(*ConcurrencySetting)(nil),        // 47: slopbot.web.v1.ConcurrencySetting
 }
 var file_slopbot_web_v1_web_proto_depIdxs = []int32{
 	4,  // 0: slopbot.web.v1.GetDashboardResponse.repositories:type_name -> slopbot.web.v1.Repository
@@ -3858,62 +3950,63 @@ var file_slopbot_web_v1_web_proto_depIdxs = []int32{
 	12, // 8: slopbot.web.v1.GetDashboardResponse.debt:type_name -> slopbot.web.v1.Debt
 	11, // 9: slopbot.web.v1.GetDashboardResponse.audits:type_name -> slopbot.web.v1.Audit
 	10, // 10: slopbot.web.v1.GetDashboardResponse.unread:type_name -> slopbot.web.v1.Message
-	13, // 11: slopbot.web.v1.Agent.spec:type_name -> slopbot.web.v1.Spec
-	13, // 12: slopbot.web.v1.Run.spec:type_name -> slopbot.web.v1.Spec
-	15, // 13: slopbot.web.v1.Run.worktrees:type_name -> slopbot.web.v1.Worktree
-	13, // 14: slopbot.web.v1.Ticket.spec:type_name -> slopbot.web.v1.Spec
-	17, // 15: slopbot.web.v1.Ticket.blocked_by:type_name -> slopbot.web.v1.TicketRef
-	16, // 16: slopbot.web.v1.Ticket.reviews:type_name -> slopbot.web.v1.Review
-	18, // 17: slopbot.web.v1.ListTicketsResponse.tickets:type_name -> slopbot.web.v1.Ticket
-	18, // 18: slopbot.web.v1.GetTicketResponse.ticket:type_name -> slopbot.web.v1.Ticket
-	19, // 19: slopbot.web.v1.GetTicketResponse.comments:type_name -> slopbot.web.v1.Comment
-	17, // 20: slopbot.web.v1.GetTicketResponse.blocks:type_name -> slopbot.web.v1.TicketRef
-	17, // 21: slopbot.web.v1.GetTicketResponse.all_blockers:type_name -> slopbot.web.v1.TicketRef
-	14, // 22: slopbot.web.v1.GetTicketResponse.runs:type_name -> slopbot.web.v1.Run
-	12, // 23: slopbot.web.v1.GetTicketResponse.debt:type_name -> slopbot.web.v1.Debt
-	9,  // 24: slopbot.web.v1.GetTicketResponse.questions:type_name -> slopbot.web.v1.Question
-	5,  // 25: slopbot.web.v1.GetTicketResponse.agents:type_name -> slopbot.web.v1.Agent
-	25, // 26: slopbot.web.v1.FollowActivityResponse.events:type_name -> slopbot.web.v1.Activity
-	27, // 27: slopbot.web.v1.GetTranscriptRequest.before:type_name -> slopbot.web.v1.TranscriptCursor
-	30, // 28: slopbot.web.v1.GetTranscriptResponse.entries:type_name -> slopbot.web.v1.Entry
-	27, // 29: slopbot.web.v1.GetTranscriptResponse.cursor:type_name -> slopbot.web.v1.TranscriptCursor
-	27, // 30: slopbot.web.v1.GetTranscriptResponse.older:type_name -> slopbot.web.v1.TranscriptCursor
-	27, // 31: slopbot.web.v1.FollowTranscriptRequest.after:type_name -> slopbot.web.v1.TranscriptCursor
-	30, // 32: slopbot.web.v1.FollowTranscriptResponse.entries:type_name -> slopbot.web.v1.Entry
-	27, // 33: slopbot.web.v1.FollowTranscriptResponse.cursor:type_name -> slopbot.web.v1.TranscriptCursor
-	0,  // 34: slopbot.web.v1.WebService.GetCapabilities:input_type -> slopbot.web.v1.GetCapabilitiesRequest
-	2,  // 35: slopbot.web.v1.WebService.GetDashboard:input_type -> slopbot.web.v1.GetDashboardRequest
-	20, // 36: slopbot.web.v1.WebService.ListTickets:input_type -> slopbot.web.v1.ListTicketsRequest
-	22, // 37: slopbot.web.v1.WebService.GetTicket:input_type -> slopbot.web.v1.GetTicketRequest
-	24, // 38: slopbot.web.v1.WebService.FollowActivity:input_type -> slopbot.web.v1.FollowActivityRequest
-	35, // 39: slopbot.web.v1.WebService.SendMessage:input_type -> slopbot.web.v1.SendMessageRequest
-	37, // 40: slopbot.web.v1.WebService.AnswerQuestion:input_type -> slopbot.web.v1.AnswerQuestionRequest
-	39, // 41: slopbot.web.v1.WebService.GetPermission:input_type -> slopbot.web.v1.GetPermissionRequest
-	41, // 42: slopbot.web.v1.WebService.DecidePermission:input_type -> slopbot.web.v1.DecidePermissionRequest
-	28, // 43: slopbot.web.v1.WebService.GetTranscript:input_type -> slopbot.web.v1.GetTranscriptRequest
-	31, // 44: slopbot.web.v1.WebService.FollowTranscript:input_type -> slopbot.web.v1.FollowTranscriptRequest
-	33, // 45: slopbot.web.v1.WebService.GetTerminal:input_type -> slopbot.web.v1.GetTerminalRequest
-	43, // 46: slopbot.web.v1.WebService.ResolveDiscussion:input_type -> slopbot.web.v1.ResolveDiscussionRequest
-	45, // 47: slopbot.web.v1.WebService.ApproveMerge:input_type -> slopbot.web.v1.ApproveMergeRequest
-	1,  // 48: slopbot.web.v1.WebService.GetCapabilities:output_type -> slopbot.web.v1.GetCapabilitiesResponse
-	3,  // 49: slopbot.web.v1.WebService.GetDashboard:output_type -> slopbot.web.v1.GetDashboardResponse
-	21, // 50: slopbot.web.v1.WebService.ListTickets:output_type -> slopbot.web.v1.ListTicketsResponse
-	23, // 51: slopbot.web.v1.WebService.GetTicket:output_type -> slopbot.web.v1.GetTicketResponse
-	26, // 52: slopbot.web.v1.WebService.FollowActivity:output_type -> slopbot.web.v1.FollowActivityResponse
-	36, // 53: slopbot.web.v1.WebService.SendMessage:output_type -> slopbot.web.v1.SendMessageResponse
-	38, // 54: slopbot.web.v1.WebService.AnswerQuestion:output_type -> slopbot.web.v1.AnswerQuestionResponse
-	40, // 55: slopbot.web.v1.WebService.GetPermission:output_type -> slopbot.web.v1.GetPermissionResponse
-	42, // 56: slopbot.web.v1.WebService.DecidePermission:output_type -> slopbot.web.v1.DecidePermissionResponse
-	29, // 57: slopbot.web.v1.WebService.GetTranscript:output_type -> slopbot.web.v1.GetTranscriptResponse
-	32, // 58: slopbot.web.v1.WebService.FollowTranscript:output_type -> slopbot.web.v1.FollowTranscriptResponse
-	34, // 59: slopbot.web.v1.WebService.GetTerminal:output_type -> slopbot.web.v1.GetTerminalResponse
-	44, // 60: slopbot.web.v1.WebService.ResolveDiscussion:output_type -> slopbot.web.v1.ResolveDiscussionResponse
-	46, // 61: slopbot.web.v1.WebService.ApproveMerge:output_type -> slopbot.web.v1.ApproveMergeResponse
-	48, // [48:62] is the sub-list for method output_type
-	34, // [34:48] is the sub-list for method input_type
-	34, // [34:34] is the sub-list for extension type_name
-	34, // [34:34] is the sub-list for extension extendee
-	0,  // [0:34] is the sub-list for field type_name
+	47, // 11: slopbot.web.v1.GetDashboardResponse.concurrency:type_name -> slopbot.web.v1.ConcurrencySetting
+	13, // 12: slopbot.web.v1.Agent.spec:type_name -> slopbot.web.v1.Spec
+	13, // 13: slopbot.web.v1.Run.spec:type_name -> slopbot.web.v1.Spec
+	15, // 14: slopbot.web.v1.Run.worktrees:type_name -> slopbot.web.v1.Worktree
+	13, // 15: slopbot.web.v1.Ticket.spec:type_name -> slopbot.web.v1.Spec
+	17, // 16: slopbot.web.v1.Ticket.blocked_by:type_name -> slopbot.web.v1.TicketRef
+	16, // 17: slopbot.web.v1.Ticket.reviews:type_name -> slopbot.web.v1.Review
+	18, // 18: slopbot.web.v1.ListTicketsResponse.tickets:type_name -> slopbot.web.v1.Ticket
+	18, // 19: slopbot.web.v1.GetTicketResponse.ticket:type_name -> slopbot.web.v1.Ticket
+	19, // 20: slopbot.web.v1.GetTicketResponse.comments:type_name -> slopbot.web.v1.Comment
+	17, // 21: slopbot.web.v1.GetTicketResponse.blocks:type_name -> slopbot.web.v1.TicketRef
+	17, // 22: slopbot.web.v1.GetTicketResponse.all_blockers:type_name -> slopbot.web.v1.TicketRef
+	14, // 23: slopbot.web.v1.GetTicketResponse.runs:type_name -> slopbot.web.v1.Run
+	12, // 24: slopbot.web.v1.GetTicketResponse.debt:type_name -> slopbot.web.v1.Debt
+	9,  // 25: slopbot.web.v1.GetTicketResponse.questions:type_name -> slopbot.web.v1.Question
+	5,  // 26: slopbot.web.v1.GetTicketResponse.agents:type_name -> slopbot.web.v1.Agent
+	25, // 27: slopbot.web.v1.FollowActivityResponse.events:type_name -> slopbot.web.v1.Activity
+	27, // 28: slopbot.web.v1.GetTranscriptRequest.before:type_name -> slopbot.web.v1.TranscriptCursor
+	30, // 29: slopbot.web.v1.GetTranscriptResponse.entries:type_name -> slopbot.web.v1.Entry
+	27, // 30: slopbot.web.v1.GetTranscriptResponse.cursor:type_name -> slopbot.web.v1.TranscriptCursor
+	27, // 31: slopbot.web.v1.GetTranscriptResponse.older:type_name -> slopbot.web.v1.TranscriptCursor
+	27, // 32: slopbot.web.v1.FollowTranscriptRequest.after:type_name -> slopbot.web.v1.TranscriptCursor
+	30, // 33: slopbot.web.v1.FollowTranscriptResponse.entries:type_name -> slopbot.web.v1.Entry
+	27, // 34: slopbot.web.v1.FollowTranscriptResponse.cursor:type_name -> slopbot.web.v1.TranscriptCursor
+	0,  // 35: slopbot.web.v1.WebService.GetCapabilities:input_type -> slopbot.web.v1.GetCapabilitiesRequest
+	2,  // 36: slopbot.web.v1.WebService.GetDashboard:input_type -> slopbot.web.v1.GetDashboardRequest
+	20, // 37: slopbot.web.v1.WebService.ListTickets:input_type -> slopbot.web.v1.ListTicketsRequest
+	22, // 38: slopbot.web.v1.WebService.GetTicket:input_type -> slopbot.web.v1.GetTicketRequest
+	24, // 39: slopbot.web.v1.WebService.FollowActivity:input_type -> slopbot.web.v1.FollowActivityRequest
+	35, // 40: slopbot.web.v1.WebService.SendMessage:input_type -> slopbot.web.v1.SendMessageRequest
+	37, // 41: slopbot.web.v1.WebService.AnswerQuestion:input_type -> slopbot.web.v1.AnswerQuestionRequest
+	39, // 42: slopbot.web.v1.WebService.GetPermission:input_type -> slopbot.web.v1.GetPermissionRequest
+	41, // 43: slopbot.web.v1.WebService.DecidePermission:input_type -> slopbot.web.v1.DecidePermissionRequest
+	28, // 44: slopbot.web.v1.WebService.GetTranscript:input_type -> slopbot.web.v1.GetTranscriptRequest
+	31, // 45: slopbot.web.v1.WebService.FollowTranscript:input_type -> slopbot.web.v1.FollowTranscriptRequest
+	33, // 46: slopbot.web.v1.WebService.GetTerminal:input_type -> slopbot.web.v1.GetTerminalRequest
+	43, // 47: slopbot.web.v1.WebService.ResolveDiscussion:input_type -> slopbot.web.v1.ResolveDiscussionRequest
+	45, // 48: slopbot.web.v1.WebService.ApproveMerge:input_type -> slopbot.web.v1.ApproveMergeRequest
+	1,  // 49: slopbot.web.v1.WebService.GetCapabilities:output_type -> slopbot.web.v1.GetCapabilitiesResponse
+	3,  // 50: slopbot.web.v1.WebService.GetDashboard:output_type -> slopbot.web.v1.GetDashboardResponse
+	21, // 51: slopbot.web.v1.WebService.ListTickets:output_type -> slopbot.web.v1.ListTicketsResponse
+	23, // 52: slopbot.web.v1.WebService.GetTicket:output_type -> slopbot.web.v1.GetTicketResponse
+	26, // 53: slopbot.web.v1.WebService.FollowActivity:output_type -> slopbot.web.v1.FollowActivityResponse
+	36, // 54: slopbot.web.v1.WebService.SendMessage:output_type -> slopbot.web.v1.SendMessageResponse
+	38, // 55: slopbot.web.v1.WebService.AnswerQuestion:output_type -> slopbot.web.v1.AnswerQuestionResponse
+	40, // 56: slopbot.web.v1.WebService.GetPermission:output_type -> slopbot.web.v1.GetPermissionResponse
+	42, // 57: slopbot.web.v1.WebService.DecidePermission:output_type -> slopbot.web.v1.DecidePermissionResponse
+	29, // 58: slopbot.web.v1.WebService.GetTranscript:output_type -> slopbot.web.v1.GetTranscriptResponse
+	32, // 59: slopbot.web.v1.WebService.FollowTranscript:output_type -> slopbot.web.v1.FollowTranscriptResponse
+	34, // 60: slopbot.web.v1.WebService.GetTerminal:output_type -> slopbot.web.v1.GetTerminalResponse
+	44, // 61: slopbot.web.v1.WebService.ResolveDiscussion:output_type -> slopbot.web.v1.ResolveDiscussionResponse
+	46, // 62: slopbot.web.v1.WebService.ApproveMerge:output_type -> slopbot.web.v1.ApproveMergeResponse
+	49, // [49:63] is the sub-list for method output_type
+	35, // [35:49] is the sub-list for method input_type
+	35, // [35:35] is the sub-list for extension type_name
+	35, // [35:35] is the sub-list for extension extendee
+	0,  // [0:35] is the sub-list for field type_name
 }
 
 func init() { file_slopbot_web_v1_web_proto_init() }
@@ -3928,7 +4021,7 @@ func file_slopbot_web_v1_web_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_slopbot_web_v1_web_proto_rawDesc), len(file_slopbot_web_v1_web_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   47,
+			NumMessages:   48,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

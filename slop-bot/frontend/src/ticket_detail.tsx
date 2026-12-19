@@ -2,8 +2,9 @@ import { WatchLink } from "./watch_link";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { useQuery } from "@tanstack/react-query";
 import Button from "@slop-factory/ui/button";
-import type { GetTicketResponse, Ticket, TicketRef } from "../../webapi/gen/slopbot/web/v1/web_pb";
+import type { GetDashboardResponse, GetTicketResponse, Ticket, TicketRef } from "../../webapi/gen/slopbot/web/v1/web_pb";
 import { ticketDetail } from "./queries";
+import { TicketActions } from "./ticket_form";
 import { Agents, Debts, Questions, TicketLink, When } from "./work";
 
 function Dependencies({ title, items }: { title: string; items: TicketRef[] }) {
@@ -68,7 +69,7 @@ function Summary({ t }: { t: Ticket }) {
   );
 }
 
-export function TicketDetail({ id }: { id: string }) {
+export function TicketDetail({ id, snapshot }: { id: string; snapshot?: GetDashboardResponse }) {
   const query = useQuery(ticketDetail(id));
   if (query.isPending) return <output>Loading ticket…</output>;
   if (query.error instanceof ConnectError && query.error.code === Code.NotFound) {
@@ -84,6 +85,7 @@ export function TicketDetail({ id }: { id: string }) {
           <small>Checked <When at={new Date(query.dataUpdatedAt).toISOString()} /></small>
           <Summary t={t} />
           <p>{data.body}</p>
+          {snapshot && !query.isError && <TicketActions data={snapshot} detail={data} ticket={t} />}
           <Dependencies title="Blocked by" items={t.blockedBy} />
           <Dependencies title="Resolved dependencies" items={data.allBlockers.filter(b => !t.blockedBy.some(open => open.id === b.id))} />
           <Dependencies title="Blocks" items={data.blocks} />

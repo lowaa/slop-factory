@@ -293,3 +293,24 @@ func TestFailedDecisionRecordingDoesNotRepeatCommand(t *testing.T) {
 	}
 	assert.Equal(t, 1, calls)
 }
+
+func TestManagementRequiresOrigin(t *testing.T) {
+	t.Parallel()
+	h := handler(&service{}, slog.New(slog.DiscardHandler))
+	for _, path := range []string{
+		webv1connect.ManagementServiceCreateTicketProcedure,
+		webv1connect.ManagementServiceEditTicketProcedure,
+		webv1connect.TicketContextServiceCommentTicketProcedure,
+		webv1connect.TicketContextServiceChangeBlockerProcedure,
+		webv1connect.SchedulingServiceAssignTicketProcedure,
+		webv1connect.SchedulingServiceMoveTicketProcedure,
+		webv1connect.CapacityServiceChangeConcurrencyProcedure,
+	} {
+		r := browserRequest(t, "{}")
+		r.URL.Path = "/api" + path
+		r.Header.Del("Origin")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		assert.Equal(t, http.StatusForbidden, w.Code, path)
+	}
+}

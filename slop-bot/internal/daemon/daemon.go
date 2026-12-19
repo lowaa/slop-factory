@@ -42,6 +42,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/version"
 	"github.com/lowaa/slop-factory/slop-bot/internal/webapi"
 	"github.com/lowaa/slop-factory/slop-bot/internal/webapi/chat"
+	"github.com/lowaa/slop-factory/slop-bot/internal/webapi/management"
 	"github.com/lowaa/slop-factory/slop-bot/internal/webapi/reads"
 	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
 	"github.com/lowaa/slop-factory/ticketing/ident"
@@ -390,6 +391,10 @@ func (d *Daemon) routes() {
 	}
 	ar.register(d.server)
 	d.web.Actions.Manager = d.agents
+	d.web.Management = management.Service{
+		Tickets: svc, Agents: d.agents, Live: d.live, Loaded: d.harnesses.Loaded,
+		Receipts: d.state.Receipts, Backend: d.backend.CursorKey,
+	}
 	d.web.Reads = reads.Service{
 		Status: ar.status.read, Detail: tr.detail, Tickets: d.tickets,
 		Summaries: func(ctx context.Context, ts []*tickets.Ticket) []api.Ticket {

@@ -26,6 +26,10 @@ import (
 type browser struct {
 	webv1connect.ChatServiceClient
 	webv1connect.WebServiceClient
+	webv1connect.ManagementServiceClient
+	webv1connect.TicketContextServiceClient
+	webv1connect.SchedulingServiceClient
+	webv1connect.CapacityServiceClient
 	d    *Daemon
 	cli  *control.Client
 	stop func() error
@@ -66,7 +70,15 @@ func browserWith(t *testing.T, p *paths.Paths, configure func(*Daemon, *fake.Con
 			return next(ctx, r)
 		}
 	}))
-	return &browser{ChatServiceClient: webv1connect.NewChatServiceClient(client, base+"/api", origin), WebServiceClient: webv1connect.NewWebServiceClient(client, base+"/api", origin), d: d, cli: userClient(p), stop: stop, ctl: ctl}
+	return &browser{
+		ChatServiceClient:          webv1connect.NewChatServiceClient(client, base+"/api", origin),
+		TicketContextServiceClient: webv1connect.NewTicketContextServiceClient(client, base+"/api", origin),
+		SchedulingServiceClient:    webv1connect.NewSchedulingServiceClient(client, base+"/api", origin),
+		CapacityServiceClient:      webv1connect.NewCapacityServiceClient(client, base+"/api", origin),
+		ManagementServiceClient:    webv1connect.NewManagementServiceClient(client, base+"/api", origin),
+		WebServiceClient:           webv1connect.NewWebServiceClient(client, base+"/api", origin),
+		d:                          d, cli: userClient(p), stop: stop, ctl: ctl,
+	}
 }
 
 func streamRequest[T any](b *browser, m *T) *connect.Request[T] {

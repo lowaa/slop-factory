@@ -1,0 +1,37 @@
+import type { Meta, StoryObj } from "@storybook/react-vite";
+import { expect } from "storybook/test";
+import { Example } from "./test/example";
+import { busy } from "./test/fixtures";
+
+export default {
+  title: "Workspace/Ticket forms",
+  parameters: { viewport: { options: { phone: { name: "Phone", styles: { width: "320px", height: "720px" } } } } },
+} satisfies Meta;
+
+const connected = { state: "connected", snapshot: busy } as const;
+
+export const Create: StoryObj = {
+  render: () => <Example path="/?view=work" initial={connected} />,
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole("button", { name: "New ticket" }));
+    await userEvent.tab();
+    await expect(canvas.getByLabelText("Title")).toHaveFocus();
+    await userEvent.type(canvas.getByLabelText("Title"), "Check mobile styles");
+    await userEvent.click(canvas.getByLabelText("demo"));
+    await expect(canvas.getByLabelText("demo · primary")).toBeChecked();
+    await expect(canvas.getByText(/scripted · Plan hold/)).toBeVisible();
+  },
+};
+
+export const Phone: StoryObj = {
+  ...Create, globals: { viewport: { value: "phone" } },
+  render: () => <Example dark path="/?view=work" initial={connected} />,
+};
+
+export const Edit: StoryObj = {
+  render: () => <Example dark path="/?view=work&ticket=2" initial={connected} />,
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole("button", { name: "Edit ticket" }));
+    await expect(canvas.getByLabelText("Title")).toHaveValue("Review sample component 2");
+  },
+};

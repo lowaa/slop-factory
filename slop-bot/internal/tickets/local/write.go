@@ -200,6 +200,10 @@ func (s *System) writeChange(ctx context.Context, tx *sqlitex.Tx, a *actor, id i
 
 // Assign implements tickets.TicketingSystem.
 func (s *System) Assign(ctx context.Context, by ident.Principal, id ident.TicketID, assignee tickets.UserID) (*tickets.Ticket, error) {
+	return s.AssignVersion(ctx, by, id, assignee, "")
+}
+
+func (s *System) AssignVersion(ctx context.Context, by ident.Principal, id ident.TicketID, assignee tickets.UserID, version string) (*tickets.Ticket, error) {
 	if err := tickets.CheckAssign(by); err != nil {
 		return nil, err
 	}
@@ -213,7 +217,13 @@ func (s *System) Assign(ctx context.Context, by ident.Principal, id ident.Ticket
 		if err != nil {
 			return err
 		}
-		if assigned, err = s.loadTicket(ctx, tx, n, true); err != nil || assigned.AssigneeID == assignee {
+		if assigned, err = s.loadTicket(ctx, tx, n, true); err != nil {
+			return err
+		}
+		if version != "" && assigned.Version != version {
+			return tickets.ErrVersionChanged
+		}
+		if assigned.AssigneeID == assignee {
 			return err
 		}
 		_, err = tx.NewUpdate().Model((*ticketRow)(nil)).

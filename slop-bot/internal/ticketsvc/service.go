@@ -260,6 +260,18 @@ func (s *Service) Assign(ctx context.Context, by ident.Principal, id ident.Ticke
 	return s.o.Tickets.Assign(ctx, by, id, s.User(assignee))
 }
 
+// AssignVersion checks the form revision inside the backend write lock.
+func (s *Service) AssignVersion(ctx context.Context, by ident.Principal, id ident.TicketID, assignee, version string) error {
+	store, ok := s.o.Tickets.(interface {
+		AssignVersion(context.Context, ident.Principal, ident.TicketID, tickets.UserID, string) (*tickets.Ticket, error)
+	})
+	if !ok || version == "" {
+		return tickets.ErrInvalid
+	}
+	_, err := store.AssignVersion(ctx, by, id, s.User(assignee), version)
+	return err
+}
+
 // Comment comments on ticket id as by.
 func (s *Service) Comment(ctx context.Context, by ident.Principal, id ident.TicketID, body string) (*tickets.Comment, error) {
 	return s.o.Tickets.Comment(ctx, by, id, body)

@@ -61,12 +61,15 @@ func TestCapacityAndActivity(t *testing.T) {
 	t.Parallel()
 	now := time.Unix(120, 0)
 	st := &api.Status{
+		Settings: []api.Setting{{Key: config.KeyMaxLive, Value: "4", Source: "derived", Note: "canary"}, {Key: "workspace_dir", Value: "canary"}},
 		Limits:   []api.HarnessLimit{{Harness: "scripted", UsedPercent: 95, Held: true, Weekly: true, BackgroundHeld: true}},
 		Triggers: []api.TriggerProgress{{Repo: "demo", MergedPRs: 10, MergedPRThreshold: 12, Failed: true}},
 	}
 	svc := &Service{Current: func() *config.Config { return &config.Config{} }}
 	out := &pb.GetDashboardResponse{}
 	svc.capacity(out, st)
+	require.Len(t, out.Concurrency, 1)
+	assert.NotContains(t, out.String(), "canary")
 	assert.True(t, out.Limits[0].Held)
 	assert.True(t, out.Limits[0].BackgroundHeld)
 	assert.Equal(t, int64(12), out.Audits[0].MergedPrThreshold)

@@ -41,7 +41,7 @@ func (m *Messages) BeginDecision(ctx context.Context, d *Decision) (bool, error)
 			}
 			return nil
 		}
-		if err := unusedKey(ctx, tx, "message_receipts", d.RequestID); err != nil {
+		if err := unusedKey(ctx, tx, "decision_receipts", d.RequestID); err != nil {
 			return err
 		}
 		d.Outcome = "pending"
@@ -57,12 +57,22 @@ func (m *Messages) BeginDecision(ctx context.Context, d *Decision) (bool, error)
 	return prior.Outcome == "confirmed", err
 }
 
-func unusedKey(ctx context.Context, tx *sqlitex.Tx, table, key string) error {
-	n, err := tx.NewSelect().Table(table).Where("request_id = ?", key).Count(ctx)
-	if err == nil && n > 0 {
-		return ErrConflict
+// Ticket and inbox actions share request IDs. The caller handles replays in
+// its own table and reserves a new ID in this same write transaction.
+func unusedKey(ctx context.Context, tx *sqlitex.Tx, own, key string) error {
+	for _, table := range []string{"decision_receipts", "message_receipts", "ticket_receipts"} {
+		if table == own {
+			continue
+		}
+		n, err := tx.NewSelect().Table(table).Where("request_id = ?", key).Count(ctx)
+		if err != nil {
+			return err
+		}
+		if n > 0 {
+			return ErrConflict
+		}
 	}
-	return err
+	return nil
 }
 
 func (m *Messages) FinishDecision(ctx context.Context, d *Decision, accepted bool) error {
