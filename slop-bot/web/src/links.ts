@@ -19,24 +19,39 @@ export function githubIssueLink(ticket: Ticket): LinkInfo | null {
   return { href, label };
 }
 
+function prRepoLabel(value: string | undefined): string {
+  if (!value) return "";
+  return value.replace(/\/+$/, "").split("/").pop() ?? "";
+}
+
+function prLabel(repo: string, number: number | string | undefined): string {
+  if (number === undefined || number === null || number === "") return "PR";
+  return repo ? `${repo} #${number}` : `PR #${number}`;
+}
+
+export function prLabelFromUrl(url: string, fallbackNumber?: number): string {
+  const match = /github\.com\/[^/]+\/([^/]+)\/pull\/(\d+)/i.exec(url);
+  if (match) return prLabel(match[1], match[2]);
+  return fallbackNumber ? `PR #${fallbackNumber}` : "PR";
+}
+
 export function prLink(ticket: Ticket): LinkInfo | null {
   const fromReview = (ticket.reviews ?? []).find((r) => r.url);
   const pr = ticket.workflow?.pr;
   if (pr !== undefined && pr !== null && pr !== "") {
     if (typeof pr === "string" && /^https?:\/\//.test(pr)) {
-      const num = pr.match(/\/pull\/(\d+)/)?.[1];
-      return { href: pr, label: num ? `PR #${num}` : "PR" };
+      return { href: pr, label: prLabelFromUrl(pr) };
     }
     const num = typeof pr === "number" ? pr : Number(pr);
     const repo = ticket.repos?.[0] ?? ticket.github_issue?.repo;
     if (Number.isFinite(num) && num > 0 && repo) {
-      return { href: `https://github.com/${repo}/pull/${num}`, label: `PR #${num}` };
+      return { href: `https://github.com/${repo}/pull/${num}`, label: prLabel(prRepoLabel(repo), num) };
     }
-    if (fromReview?.url) return { href: fromReview.url, label: fromReview.number ? `PR #${fromReview.number}` : "PR" };
+    if (fromReview?.url) return { href: fromReview.url, label: prLabelFromUrl(fromReview.url, fromReview.number) };
     return null;
   }
   if (fromReview?.url) {
-    return { href: fromReview.url, label: fromReview.number ? `PR #${fromReview.number}` : "PR" };
+    return { href: fromReview.url, label: prLabelFromUrl(fromReview.url, fromReview.number) };
   }
   return null;
 }

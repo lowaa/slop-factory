@@ -1,7 +1,7 @@
 import { h } from "../dom";
 import { humanize, isBlocked } from "../columns";
 import { formatDateTime, principalLabel, repoLabel, timeAgo } from "../format";
-import { githubIssueLink, prLink } from "../links";
+import { githubIssueLink, prLabelFromUrl, prLink } from "../links";
 import { markdownElement } from "../markdown";
 import { TranscriptPanel } from "./transcript_panel";
 import type { Comment, Ticket } from "../types";
@@ -346,8 +346,13 @@ export class TicketDrawer {
             "li",
             {},
             review.url
-              ? h("a", { href: review.url, target: "_blank", rel: "noopener noreferrer", text: `PR #${review.number ?? "?"}` })
-              : `PR #${review.number ?? "?"}`,
+              ? h("a", {
+                  href: review.url,
+                  target: "_blank",
+                  rel: "noopener noreferrer",
+                  text: prLabelFromUrl(review.url, review.number),
+                })
+              : prLabelFromUrl("", review.number),
             review.state ? ` · ${review.state}` : "",
             review.branch ? ` · ${review.branch}` : "",
             review.checked_at ? ` · ${timeAgo(review.checked_at)}` : "",

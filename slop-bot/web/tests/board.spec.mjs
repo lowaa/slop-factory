@@ -90,12 +90,28 @@ test.describe("kanban board", () => {
     await expect(card.getByTestId("card-assignee")).toHaveText("maintainer");
     await expect(card).toContainText("slop-factory");
     await expect(card).toContainText("go-server-kit");
-    await expect(card.getByTestId("card-pr-link")).toHaveText("PR #42");
+    await expect(card.getByTestId("card-pr-link")).toHaveText("slop-factory #42");
     await expect(card.getByTestId("card-pr-link")).toHaveAttribute(
       "href",
       `https://github.com/${REPO}/pull/42`,
     );
     await expect(card.getByTestId("card-comments")).toContainText("2");
+  });
+
+  test("qualifies PR links with the repository from the URL", async ({ page }) => {
+    const api = mockApi([
+      ticket({
+        id: "4",
+        title: "Home ops change",
+        repos: ["lowaa/slop-hello"],
+        workflow: { kind: "task", role: "dev", stage: "in_review", pr: "https://github.com/initialed85/home-ops/pull/4" },
+      }),
+    ]);
+    await api.install(page);
+    await page.goto("/");
+    const link = page.locator('[data-testid="ticket-card"][data-ticket-id="4"]').getByTestId("card-pr-link");
+    await expect(link).toHaveText("home-ops #4");
+    await expect(link).toHaveAttribute("href", "https://github.com/initialed85/home-ops/pull/4");
   });
 
   test("shows a loading state while the first fetch is pending", async ({ page }) => {
