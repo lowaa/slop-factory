@@ -207,10 +207,7 @@ const (
 	DefaultAskReminderAfter = 24 * time.Hour
 	DefaultAttachLease      = 30 * time.Second
 	DefaultMoveGrace        = 5 * time.Minute
-	// DefaultRetention is every retention.* but agents.
-	DefaultRetention = 30 * 24 * time.Hour
-	// DefaultAgentRetention is retention.agents' floor when it is derived.
-	DefaultAgentRetention = 90 * 24 * time.Hour
+	DefaultRetention        = 90 * 24 * time.Hour
 )
 
 // ReservedUser is how `ticket assign` names slop-bot's own user, so it
@@ -249,6 +246,7 @@ func (a *AutoMove) On() bool { return a.After > 0 && len(a.To) > 0 }
 
 // Retention is how long finished records are kept.
 type Retention struct {
+	Default     Duration `yaml:"default"`
 	Transcripts Duration `yaml:"transcripts"`
 	Events      Duration `yaml:"events"`
 	// StateChanges is how long agents' state history is kept.
@@ -259,6 +257,19 @@ type Retention struct {
 	// Agents is how long an ended agent's record is kept. One released to
 	// a person is kept for good: it keeps new agents off their ticket.
 	Agents Duration `yaml:"agents"`
+}
+
+// Linked keeps the whole group until every legacy window has elapsed.
+// A zero anywhere is a promise to keep the group indefinitely.
+func (r *Retention) Linked() time.Duration {
+	var keep Duration
+	for _, d := range []Duration{r.Default, r.Transcripts, r.Events, r.StateChanges, r.Messages, r.Agents} {
+		if d == 0 {
+			return 0
+		}
+		keep = max(keep, d)
+	}
+	return keep.D()
 }
 
 // Duration is a time.Duration written as "15m", "24h".
@@ -385,9 +396,10 @@ func (c *Config) applyDefaults() {
 	orDefault(c, "agents.ask_reminder_after", &c.Agents.AskReminderAfter, Duration(DefaultAskReminderAfter))
 	orDefault(c, "agents.attach_lease", &c.Agents.AttachLease, Duration(DefaultAttachLease))
 	orDefault(c, "agents.move_grace", &c.Agents.MoveGrace, Duration(DefaultMoveGrace))
+	orDefault(c, "retention.default", &c.Retention.Default, Duration(DefaultRetention))
 	for _, r := range c.retentions() {
-		if r.name != "agents" {
-			orDefault(c, "retention."+r.name, r.d, Duration(DefaultRetention))
+		if r.name != "agents" && r.name != "default" {
+			orDefault(c, "retention."+r.name, r.d, c.Retention.Default)
 		}
 	}
 }
@@ -414,10 +426,10 @@ func (c *Config) derivedMaxLive() int {
 // can still be found by its ticket's id (LatestForTicket); transcripts
 // kept for good keep their agents for good.
 func (c *Config) derivedAgentRetention() Duration {
-	if c.Retention.Transcripts == 0 {
+	if c.Retention.Default == 0 || c.Retention.Transcripts == 0 {
 		return 0
 	}
-	return max(Duration(DefaultAgentRetention), c.Retention.Transcripts)
+	return max(c.Retention.Default, c.Retention.Transcripts)
 }
 
 // retention is one retention.* key and its value.
@@ -429,6 +441,7 @@ type retention struct {
 func (c *Config) retentions() []retention {
 	r := &c.Retention
 	return []retention{
+		{"default", &r.Default},
 		{"transcripts", &r.Transcripts}, {"events", &r.Events}, {"state_changes", &r.StateChanges},
 		{"messages", &r.Messages}, {"agents", &r.Agents},
 	}
@@ -620,7 +633,9 @@ func (c *Config) validateLimits(v *validation) {
 			v.add("retention.%s: %s is negative (0 keeps them for good)", r.name, ShortDuration(r.d.D()))
 		}
 	}
-	if !outlasts(c.Retention.Agents, c.Retention.Transcripts) {
+	// An explicit agent window could outlast the former default but
+	// fall short of the new one. The linked window protects both.
+	if c.set["retention.transcripts"] && !outlasts(c.Retention.Agents, c.Retention.Transcripts) {
 		v.add("retention.agents: %s is shorter than retention.transcripts (%s): a retained transcript is found through its agent's record",
 			retained(c.Retention.Agents), retained(c.Retention.Transcripts))
 	}

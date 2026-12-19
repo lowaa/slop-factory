@@ -365,9 +365,8 @@ func (d *Daemon) routes() {
 // in days, so an hour late is nothing.
 const SweepEvery = time.Hour
 
-// retentionSweep deletes what is past its retention, on the clock:
-// retained transcripts; the event log and delivered messages, which hold
-// some of what agents said; agents' state history; and ended agents.
+// The feed, messages, history, agents and archives can all carry
+// ticket links. Only unlinked events may expire independently.
 func (d *Daemon) retentionSweep() lifecycle.Component {
 	return &lifecycle.Periodic{
 		N: "retention sweep", Every: SweepEvery, Clock: d.opts.Clock, Logger: d.opts.Logger,
@@ -378,16 +377,9 @@ func (d *Daemon) retentionSweep() lifecycle.Component {
 func (d *Daemon) sweep(ctx context.Context) error {
 	now, r := d.opts.Clock.Now(), &d.opts.Config.Retention
 	_, err := d.state.Pruner.Prune(ctx, &state.PruneCutoffs{
-		Events:            cutoff(now, r.Events),
-		StateChanges:      cutoff(now, r.StateChanges),
-		DeliveredMessages: cutoff(now, r.Messages),
-		EndedAgents:       cutoff(now, r.Agents),
+		Events: cutoff(now, r.Events),
 	})
-	errs := []error{d.archive.Sweep(ctx), err}
-	if r.Events != 0 {
-		errs = append(errs, d.pruneFeed(ctx, cutoff(now, r.Events)))
-	}
-	return errors.Join(errs...)
+	return err
 }
 
 // cutoff is what a retention prunes before: the zero time, which prunes
@@ -397,18 +389,6 @@ func cutoff(now time.Time, keep config.Duration) time.Time {
 		return time.Time{}
 	}
 	return now.Add(-keep.D())
-}
-
-// pruneFeed prunes the ticket feed's log, an event log too, kept as long
-// as slop-bot's, and never past the cursor the scheduler stored: a restart
-// resumes from it, so what follows must still be there.
-func (d *Daemon) pruneFeed(ctx context.Context, before time.Time) error {
-	handled, _, err := d.state.Cursors.Get(ctx, d.backend.CursorKey)
-	if err != nil {
-		return err
-	}
-	_, err = d.backend.Pruner.PruneFeed(ctx, before, tickets.Cursor(handled))
-	return err
 }
 
 // startFeed resumes the ticket feed from the cursor the scheduler saved. A

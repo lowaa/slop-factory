@@ -133,6 +133,27 @@ func TestEffectiveNamesWhatIsOff(t *testing.T) {
 	assert.Equal(t, "urgent pool off: urgent tickets share the normal pool", got["concurrency.urgent.max_active"].Note)
 	assert.Equal(t, "reminders off", got["agents.ask_reminder_after"].Note)
 	assert.Equal(t, "kept for good", got["retention.events"].Note)
-	assert.Equal(t, "720h", got["retention.messages"].Value, "as the config would write it")
+	assert.Equal(t, "2160h", got["retention.messages"].Value, "as the config would write it")
 	assert.Equal(t, 15*time.Minute, c.Agents.StallAfter.D())
+}
+
+func TestRetentionDefaultAndLegacyOverrides(t *testing.T) {
+	t.Parallel()
+	c, err := parse(t, "retention: {default: 12h, events: 1h, messages: 48h}\n")
+	require.NoError(t, err)
+	assert.Equal(t, 12*time.Hour, c.Retention.Transcripts.D())
+	assert.Equal(t, 12*time.Hour, c.Retention.Agents.D())
+	assert.Equal(t, time.Hour, c.Retention.Events.D())
+	assert.Equal(t, 48*time.Hour, c.Retention.Linked())
+	for _, key := range []string{"default", "transcripts", "events", "state_changes", "messages", "agents"} {
+		c, err = parse(t, "retention: {"+key+": 0}\n")
+		require.NoError(t, err)
+		assert.Zero(t, c.Retention.Linked(), key)
+	}
+	c, err = parse(t, "retention: {agents: 720h}\n")
+	require.NoError(t, err, "valid before the transcript default increased")
+	assert.Equal(t, 720*time.Hour, c.Retention.Agents.D())
+	assert.Equal(t, 90*24*time.Hour, c.Retention.Linked())
+	_, err = parse(t, "retention: {default: -1h}\n")
+	assert.ErrorContains(t, err, "retention.default")
 }

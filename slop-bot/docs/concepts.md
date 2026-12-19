@@ -609,24 +609,59 @@ transcript to `$XDG_STATE_HOME/slop-bot/transcripts/`, because harnesses
 prune their own. A later read prefers the harness's copy (it may have more,
 for example after an attach) and falls back to the retained one.
 
-Retention sweeps run on a timer:
+Run `slop-bot retention preview` to see which tickets would expire, what
+each contains and why others stay. Use `--json` for scripts. It reads the
+config file and the existing state and configured ticket databases in
+read-only mode, even with the daemon stopped. Missing databases or an
+incompatible schema can make the preview fail. It never runs migrations,
+contacts a forge, opens transcript files or changes external issues.
+Harness providers control their own copies.
 
-- retained transcripts are deleted `retention.transcripts` after their agent
-  ends (default 30 days)
-- events older than `retention.events` are deleted (default 30 days)
-- agents' state history older than `retention.state_changes` (default 30
-  days)
-- messages delivered or read more than `retention.messages` ago (default
-  30 days); queued messages are kept
-- ended agents, with their history, `retention.agents` after they ended
-  (default the larger of 90 days and `retention.transcripts`, and never
-  shorter than it)
+### Upgrading
 
-A retention of `0s` keeps those records for good.
+The default is now `retention.default: 2160h` (90 days). The old defaults
+were 30 days for most records and at least 90 days for agents. No config
+is rewritten. Explicit legacy settings survive, including an agent window
+that covered the old implicit transcript default. For linked work the
+longest of the default and the five legacy windows wins. Any zero keeps
+the entire group indefinitely. A stored transcript deadline can extend
+that window. Previously removed data cannot be restored.
 
-An open `ask` is never pruned, and neither is an agent that still has
-worktrees recorded, nor one released to a person with `attach --no-resume`:
-its record is what keeps a new agent off the ticket the person took over.
+To consolidate overrides, set `retention.default` to the longest desired
+window (use `0s` to keep everything), then remove the individual keys.
+An explicit `retention.events` still controls unlinked events independently.
+Preview before restarting the daemon to apply the new settings.
+
+### What stays together
+
+- A local ticket, comments, ticket feed, agents and state history,
+  messages, questions, decisions, reviews, events and transcript copies
+  share a window starting at completion or cancellation. The database
+  records the last ticket field update, so a later edit can extend this
+  deadline. Reopening stops the clock. Closing again starts a full window.
+  Eligibility begins at the deadline.
+- Active and blocked work, live or handed-over agents, pending moves,
+  recorded worktrees, queued work or messages and unanswered questions
+  stay protected. So do tickets referenced by the debt log. Retained
+  tickets keep their blockers, parents and attribution links. Messages
+  between tickets count on both sides and keep both histories together.
+- Missing tickets and unresolved links stay protected. External ticket
+  projections stay local and are excluded from expiry. Only state events
+  with **both** subject fields empty still expire automatically. The
+  hourly sweep removes those strictly older than their window. Linked
+  eligibility is a preview only, so disk usage can grow.
+
+### Integration contract
+
+The planner in `internal/retention` takes metadata only. Use a standalone
+session's last activity as its window anchor and protect pinned or live
+sessions. For a shared artifact, add a reference from every owner to its
+immutable version and from versions to their stored object. Retention
+propagates through references. A missing owner must keep its references.
+Ticket and state snapshots are independent. A future purge must recheck
+eligibility under write coordination, preserve feed cursors and reference
+integrity, and tolerate an interruption between removing a file and
+dropping its index entry. A saved preview cannot authorise deletion.
 
 ## Plan-limit holds
 

@@ -13,6 +13,7 @@ import (
 
 // eventLog is the event log the streams read.
 type eventLog interface {
+	Retained(ctx context.Context, after, through int64, limit int) ([]state.Event, error)
 	ReadAfter(ctx context.Context, after int64, limit int) ([]state.Event, error)
 	Follow(ctx context.Context, after int64, limit int) ([]state.Event, error)
 	Latest(ctx context.Context) (int64, error)
@@ -26,6 +27,16 @@ const eventPage = 500
 // Every stream of the log (events, watch, a followed transcript) reads it
 // this way.
 func eventTail(ctx context.Context, log eventLog, after int64, follow bool, each func([]state.Event) error) error {
+	if after == 0 {
+		last, err := log.Latest(ctx)
+		if err != nil {
+			return err
+		}
+		if err := retainedHistory(ctx, log, last, each); err != nil || !follow {
+			return err
+		}
+		after = last
+	}
 	read := log.ReadAfter
 	if follow {
 		read = log.Follow
@@ -45,6 +56,23 @@ func eventTail(ctx context.Context, log eventLog, after int64, follow bool, each
 			return nil
 		}
 	}
+}
+
+func retainedHistory(ctx context.Context, log eventLog, last int64, each func([]state.Event) error) error {
+	for after := int64(0); after < last; {
+		page, err := log.Retained(ctx, after, last, eventPage)
+		if err != nil {
+			return err
+		}
+		if len(page) == 0 {
+			break
+		}
+		if err := each(page); err != nil {
+			return err
+		}
+		after = page[len(page)-1].Seq
+	}
+	return nil
 }
 
 // parseAfter reads an ?after=: a seq, "now" for the log's latest, or

@@ -51,6 +51,13 @@ func snapshot(ctx context.Context, src, dst string) error {
 }
 
 func vacuumInto(ctx context.Context, src, dst string) error {
+	return withExisting(src, func(db *sql.DB) error {
+		_, err := db.ExecContext(ctx, "VACUUM INTO ?", dst)
+		return err
+	})
+}
+
+func withExisting(src string, read func(*sql.DB) error) error {
 	// Read-only, and none of Open's pragmas or migrations: the snapshot is
 	// of the file as it is, whichever binary's schema it holds.
 	q := url.Values{}
@@ -61,6 +68,5 @@ func vacuumInto(ctx context.Context, src, dst string) error {
 	if err != nil {
 		return err
 	}
-	_, err = db.ExecContext(ctx, "VACUUM INTO ?", dst)
-	return errors.Join(err, db.Close())
+	return errors.Join(read(db), db.Close())
 }

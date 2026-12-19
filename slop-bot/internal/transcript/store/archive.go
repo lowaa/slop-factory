@@ -36,9 +36,8 @@ type ArchiveOptions struct {
 	Clock  clock.Clock
 }
 
-// Archive keeps normalised transcripts after their agents end, and deletes
-// each once its retention is over, when Sweep is run (the daemon's
-// retention sweep runs it on the clock).
+// Archive keeps normalised transcripts after their agents end. Its
+// file deadlines are lower bounds on linked retention.
 type Archive struct {
 	opts *ArchiveOptions
 }
