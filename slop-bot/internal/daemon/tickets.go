@@ -96,7 +96,8 @@ func ticketID(r *control.Request) ident.TicketID { return ident.TicketID(r.PathV
 // create files the ticket; one naming debt items it pays down is filed
 // through the debt log, which links them.
 func (tr *ticketRoutes) create(r *control.Request, in *api.NewTicket) (*api.Ticket, error) {
-	if in.Kind == "task" && in.Status == "" {
+	if in.Status == "" && ((in.Kind == "task") || (!r.By.IsUser() && in.Kind == "")) &&
+		tr.workflow != nil && tr.cfg != nil && tr.cfg.Current().Workflow.Enabled {
 		in.Status = "open"
 	}
 	file := func() (*tickets.Ticket, error) {

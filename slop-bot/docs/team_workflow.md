@@ -71,6 +71,11 @@ it stays in the ticket for the next agent.
 
 ## State machine details
 
+- In the team workflow, child task tickets default to status `open` (the
+  agent's ticket create without a status). A task that is still blocked stays
+  unstarted — no agent is spawned for it — until its blockers are done, so a
+  blocked ticket doesn't hold a worker slot; the lead's ticket carries the
+  plan instead.
 - A dev submits with `review submit`: the workflow row becomes
   `role=review, stage=in_review`, `PR` is recorded, and the dev agent ends
   with its worktrees kept (`moved_to` marks the successor). The scheduler
