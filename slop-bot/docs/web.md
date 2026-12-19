@@ -176,6 +176,10 @@ npm --prefix webapi run generate
 git diff -- internal/webapi/gen webapi/gen
 ```
 
+Before packaging the frontend, move the standalone `webapi/node_modules`
+out of the worktree. Otherwise Vite resolves a second Protobuf runtime
+from the generated bindings and the bundle differs from a clean build.
+
 The standalone lockfile pins Buf and protoc-gen-es. `webapi/buf.gen.yaml`
 pins both Go plugins. Commit the generated Go messages and Connect handlers
 in `internal/webapi/gen/` and the TypeScript messages and service descriptor
