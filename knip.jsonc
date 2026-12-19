@@ -29,6 +29,10 @@
         "typescript-native"
       ]
     },
+    "slop-bot/frontend": {
+      "entry": ["src/main.tsx"],
+      "project": ["src/**/*.{ts,tsx}", ".storybook/*.{ts,tsx}", "*.config.ts"]
+    },
     "js-components/*": {
       "project": ["src/**/*.{ts,tsx}", ".storybook/*.{ts,tsx}", "*.config.ts"]
     }

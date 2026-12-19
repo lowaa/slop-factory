@@ -79,6 +79,8 @@ fi
 # A move of the packages would otherwise pass by running nothing.
 ((packages)) || failed+=("no js-components/*/package.json found")
 
+slop-bot/frontend/test.sh "$@" || failed+=("slop-bot/frontend")
+
 if ((${#failed[@]})); then
   printf 'native_test.sh: failed: %s\n' "${failed[@]}" >&2
   exit 1

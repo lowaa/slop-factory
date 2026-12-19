@@ -20,9 +20,11 @@ COPY js-components/router/package.json ./js-components/router/package.json
 COPY js-components/storage/package.json ./js-components/storage/package.json
 COPY js-components/storybook-kit/package.json ./js-components/storybook-kit/package.json
 COPY js-components/ui/package.json ./js-components/ui/package.json
+COPY slop-bot/frontend/package.json ./slop-bot/frontend/package.json
 RUN npm ci
 
 COPY js-components ./js-components
+COPY slop-bot/frontend ./slop-bot/frontend
 # Test data js-components tests share with go-server-kit (copies:
 # testdata/go-server-kit): auth/login's redirect cases and privacy/inventory's
 # legal tables. The dockerignore whitelists just these.

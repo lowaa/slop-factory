@@ -59,6 +59,9 @@ run_mode() {
         mounts+=(-v "${pkg}/${dir}:/srv/js-components/${pkg##*/}/${dir}")
       done
     done
+    for dir in src .storybook; do
+      mounts+=(-v "${ROOT}/slop-bot/frontend/${dir}:/srv/slop-bot/frontend/${dir}")
+    done
     # exec replaces this shell, so the EXIT trap won't clean up after it.
     rm -f "${IIDFILE}"
     exec docker run --rm -it "${mounts[@]}" "${image}" bash

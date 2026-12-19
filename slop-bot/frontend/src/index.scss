@@ -1,0 +1,93 @@
+@use "@slop-factory/ui/styles/z_index";
+
+:root {
+  color-scheme: light;
+
+  --color-text: #202036;
+  --color-text-muted: #55576c;
+  --color-text-subtle: #686979;
+  --color-bg-raised: #fff;
+  --color-bg-sunken: #eeedf6;
+  --color-rail: #f7f7fb;
+  --color-border: #e6e6ef;
+  --color-border-strong: #87879a;
+  --color-accent: #5a43d8;
+  --color-accent-hover: #4831bf;
+  --color-accent-on: #fff;
+  --color-accent-text: #5037c5;
+  --color-accent-dim: #ebe8ff;
+  --color-danger: #a2213d;
+  --color-danger-bg: #fff0f3;
+  --shadow-sm: 0 1px 3px rgb(20 18 50 / 8%);
+  --shadow-lg: 0 10px 32px rgb(20 18 50 / 16%);
+  --glow-accent: 0 0 0 2px var(--color-bg-raised), 0 0 0 4px var(--color-accent);
+  --glow-soft: 0 0 0 1px var(--color-border);
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --radius-sm: 8px;
+  --radius: 12px;
+  --text-xs: 0.8125rem;
+  --text-sm: 0.875rem;
+  --text-md: 0.9375rem;
+  --text-lg: 1.125rem;
+  --text-xl: 1.5rem;
+  --bar-height: 68px;
+}
+
+@mixin dark {
+  color-scheme: dark;
+
+  --color-text: #f1f1fa;
+  --color-text-muted: #bcbdcf;
+  --color-text-subtle: #aaaabd;
+  --color-bg-raised: #191922;
+  --color-bg-sunken: #292936;
+  --color-rail: #14141d;
+  --color-border: #343440;
+  --color-border-strong: #79798b;
+  --color-accent: #b5a7ff;
+  --color-accent-hover: #c9bfff;
+  --color-accent-on: #231e42;
+  --color-accent-text: #c3b9ff;
+  --color-accent-dim: #343052;
+  --color-danger: #ff9eaf;
+  --color-danger-bg: #401f2a;
+}
+
+:root[data-theme="dark"] {
+  @include dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    @include dark;
+  }
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--color-bg-raised);
+  color: var(--color-text);
+  font: 400 1rem/1.55 system-ui, sans-serif;
+}
+
+button {
+  font-family: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+[tabindex="-1"]:focus {
+  outline: none;
+}

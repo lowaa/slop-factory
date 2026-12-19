@@ -36,3 +36,13 @@
 !testdata/go-server-kit/auth/login/testdata/local_redirect_cases.json
 # The legal tables privacy's legal_table_fixtures.test.ts holds its fixtures to.
 !testdata/go-server-kit/privacy/inventory/testdata
+
+!slop-bot/frontend/package.json
+!slop-bot/frontend/index.html
+!slop-bot/frontend/test.sh
+!slop-bot/frontend/tsconfig.json
+!slop-bot/frontend/*.config.ts
+!slop-bot/frontend/.oxlintrc.json
+!slop-bot/frontend/.gitignore
+!slop-bot/frontend/.storybook/**
+!slop-bot/frontend/src/**

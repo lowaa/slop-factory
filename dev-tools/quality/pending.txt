@@ -4,5 +4,6 @@
 # (spec/every_project_spec.sh). quality_lib.sh measures only Go so far, so
 # other projects stay listed until it can measure them.
 js-components
+slop-bot/frontend
 slop-review
 slop-review/report
