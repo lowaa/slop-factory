@@ -24,7 +24,7 @@ function Indicator({ connection }: { connection: Connection }) {
   return (
     <output className="connection" data-state={connection.state}>
       {connection.state !== "connected" && <Unplug aria-hidden size={14} />}
-      {connection.snapshot && connection.state !== "connected" ? "Stale" : status[connection.state]}
+      {connection.snapshot && (connection.state === "error" || connection.state === "disconnected") ? "Stale" : status[connection.state]}
     </output>
   );
 }
@@ -54,6 +54,7 @@ function Content({ connection, preferences }: ShellProps) {
 
 function usePaneFocus(menu: boolean, ticket: string | undefined, view: string) {
   const root = useRef<HTMLDivElement>(null);
+  const origin = useRef<HTMLAnchorElement | null>(null);
   const previous = useRef({ menu, ticket, view });
   useLayoutEffect(() => {
     const last = previous.current;
@@ -61,9 +62,11 @@ function usePaneFocus(menu: boolean, ticket: string | undefined, view: string) {
     let target = "h1";
     if (menu) target = "nav [aria-current]";
     else if (ticket) target = "aside h2";
-    else if (last.ticket && last.view === view) {
-      const links = root.current?.querySelectorAll<HTMLAnchorElement>("[data-ticket]");
-      const trigger = Array.from(links ?? []).find(link => link.dataset.ticket === last.ticket);
+    else if (last.ticket && last.view === view && root.current) {
+      const links = root.current.querySelectorAll<HTMLAnchorElement>("[data-ticket]");
+      const trigger = origin.current?.isConnected ? origin.current
+        : Array.from(links).find(link => link.dataset.ticket === last.ticket);
+      origin.current = null;
       if (trigger) {
         trigger.focus({ preventScroll: true });
         return;
@@ -72,7 +75,10 @@ function usePaneFocus(menu: boolean, ticket: string | undefined, view: string) {
     const element = root.current?.querySelector<HTMLElement>(target) ?? root.current?.querySelector("h1");
     element?.focus({ preventScroll: true });
   }, [menu, ticket, view]);
-  return root;
+  function remember(event: React.MouseEvent) {
+    if (event.target instanceof Element) origin.current = event.target.closest("a[data-ticket]");
+  }
+  return { root, remember };
 }
 
 function useReturn(scope: ReturnType<typeof useRoute>["scope"], showMenu: boolean, ticket?: string) {
@@ -102,7 +108,7 @@ export function Shell(props: ShellProps) {
   const showMenu = !desktop && menu;
   const { connection } = props;
   const view = section.id;
-  const root = usePaneFocus(showMenu, ticket, view);
+  const { root, remember } = usePaneFocus(showMenu, ticket, view);
   const positions = useRef(new Map<string, number>());
   // Detach before the mobile menu hides the pane. A hidden pane reads scrollTop as zero.
   const restore = useCallback((node: HTMLDivElement | null) => {
@@ -122,7 +128,7 @@ export function Shell(props: ShellProps) {
       <div className="shell" data-desktop={desktop} ref={root}>
         <Navigation connection={connection} current={view} hidden={!desktop && !menu} desktop={desktop}
           collapsed={collapsed} toggle={() => setCollapsed(!collapsed)} close={close} />
-        <main hidden={showMenu || (!desktop && !!ticket)}>
+        <main onClickCapture={remember} hidden={showMenu || (!desktop && !!ticket)}>
           <header className="bar">
             {!desktop && (
               <Link to="/" search={{ ...scope, menu: "open" }} className="menu-button" aria-label="Open navigation">

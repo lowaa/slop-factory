@@ -2,6 +2,13 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import type { QueryClient } from "@tanstack/react-query";
 import { capabilities, client, dashboard, workKey } from "./queries";
 
+async function refreshWorkspace(cache: QueryClient) {
+  await Promise.all([
+    cache.invalidateQueries({ queryKey: capabilities.queryKey }),
+    cache.invalidateQueries({ queryKey: workKey }),
+  ]);
+}
+
 // Only the stream owns the resume position. A later snapshot can already
 // include events the follower hasn't delivered yet.
 export function followWork(cache: QueryClient, live: (connected: boolean) => void) {
@@ -23,6 +30,7 @@ export function followWork(cache: QueryClient, live: (connected: boolean) => voi
   async function connect() {
     clearTimeout(retry);
     clearTimeout(deadline);
+    const reconnect = !!stream;
     stream?.abort();
     const controller = new AbortController();
     stream = controller;
@@ -47,10 +55,12 @@ export function followWork(cache: QueryClient, live: (connected: boolean) => voi
         if (signal.aborted) return;
         arm();
         if (first) {
-          live(true);
           first = false;
-        }
-        invalidate();
+          if (reconnect) await refreshWorkspace(cache);
+          else invalidate();
+          if (signal.aborted) return;
+          live(true);
+        } else invalidate();
         after = batch.cursor;
       }
     } catch (error) {
@@ -65,8 +75,7 @@ export function followWork(cache: QueryClient, live: (connected: boolean) => voi
 
   function resume() {
     if (document.hidden) return;
-    void cache.invalidateQueries({ queryKey: capabilities.queryKey });
-    invalidate();
+    live(false);
     void connect();
   }
 

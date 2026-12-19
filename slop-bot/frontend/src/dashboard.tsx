@@ -124,11 +124,12 @@ function Attention({ data }: { data: Snapshot }) {
 }
 
 const group = (state: string) =>
-    ["starting", "refining", "working", "attached"].includes(state) ? "Active" : "Waiting";
+  ["starting", "refining", "working", "attached"].includes(state) ? "Active" : "Waiting";
 
 function Workers({ data }: { data: Snapshot }) {
   return (
     <section>
+      {!data.agents.length && <p>No active or waiting agents.</p>}
       {["Active", "Waiting"].map(name => {
         const agents = data.agents.filter(a => group(a.state) === name);
         return (
@@ -147,7 +148,7 @@ function Debt({ data }: { data: Snapshot }) {
     <section>
       <h2>Open debt · {data.debt.length}</h2>
       <small>{data.repositories.map(r => r.name + " " + (r.debtEnabled ? r.openDebt : "disabled")).join(" · ")}</small>
-      <Debts items={data.debt} />
+      {data.debt.length ? <Debts items={data.debt} /> : <p>No open debt.</p>}
     </section>
   );
 }
@@ -169,12 +170,12 @@ function Overview({ data }: { data: Snapshot }) {
         <Attention data={data} />
         <section>
           <h2>Queue · {data.queue.length}</h2>
-          <Tickets items={data.queue.slice(0, 6)} />
+          {data.queue.length ? <Tickets items={data.queue.slice(0, 6)} /> : <p>No tickets in the queue.</p>}
           <Link to="/" search={{ view: "work" }}>Browse queue by state and repository</Link>
         </section>
         <section>
           <h2>Recently completed · {data.recentCompletions.length}</h2>
-          <Tickets items={data.recentCompletions} />
+          {data.recentCompletions.length ? <Tickets items={data.recentCompletions} /> : <p>No recent completions.</p>}
           <Link to="/" search={{ view: "history" }}>Browse history</Link>
         </section>
         <Audits data={data} />

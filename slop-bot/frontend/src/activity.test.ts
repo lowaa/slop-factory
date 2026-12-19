@@ -57,13 +57,16 @@ it("refreshes on idle checkpoints, watchdog expiry and foreground return, and ca
   const invalidate = vi.spyOn(cache, "invalidateQueries");
   const follow = vi.spyOn(client, "followActivity").mockImplementation(async function* (_, options) {
     yield checkpoint(4n);
+    yield checkpoint(4n);
     await new Promise(resolve => options?.signal?.addEventListener("abort", resolve, { once: true }));
   });
   const live = vi.fn();
   const stop = followWork(cache, live);
   try {
-    await vi.advanceTimersByTimeAsync(15100);
+    await vi.advanceTimersByTimeAsync(300);
     expect(invalidate).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(14800);
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: workKey });
     expect(follow.mock.calls[0][1]?.signal?.aborted).toBe(true);
     expect(live.mock.calls).toEqual([[true], [false], [true]]);
     document.dispatchEvent(new Event("visibilitychange"));
@@ -74,4 +77,30 @@ it("refreshes on idle checkpoints, watchdog expiry and foreground return, and ca
   document.dispatchEvent(new Event("visibilitychange"));
   expect(follow).toHaveBeenCalledTimes(3);
   expect(follow.mock.calls[2][1]?.signal?.aborted).toBe(true);
+});
+
+it("keeps stale data marked until foreground reads finish", async () => {
+  vi.useFakeTimers();
+  const cache = createCache();
+  cache.setQueryData(dashboard.queryKey, snapshot(4n));
+  vi.spyOn(client, "followActivity").mockImplementation(async function* (_, options) {
+    yield checkpoint(4n);
+    await new Promise(resolve => options?.signal?.addEventListener("abort", resolve, { once: true }));
+  });
+  const live = vi.fn();
+  const stop = followWork(cache, live);
+  try {
+    await vi.advanceTimersByTimeAsync(300);
+    let complete!: () => void;
+    const pending = new Promise<void>(resolve => { complete = resolve; });
+    vi.spyOn(cache, "invalidateQueries").mockReturnValue(pending);
+    document.dispatchEvent(new Event("visibilitychange"));
+    await vi.advanceTimersByTimeAsync(300);
+    expect(live).toHaveBeenLastCalledWith(false);
+    complete();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(live).toHaveBeenLastCalledWith(true);
+  } finally {
+    stop();
+  }
 });

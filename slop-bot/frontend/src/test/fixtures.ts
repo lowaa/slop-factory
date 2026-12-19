@@ -13,11 +13,7 @@ export const snapshot = create(GetDashboardResponseSchema, { queue: tickets });
 export const busy = fromJsonString(GetDashboardResponseSchema, dashboard);
 busy.limits[0].held = true;
 busy.limits[0].backgroundHeld = true;
-busy.agents.push(createFromWaiting());
-
-function createFromWaiting() {
-  return { ...busy.agents[0], id: "worker-8", ticket: "8", state: "waiting_user", note: "Checking scope" };
-}
+busy.agents.push({ ...busy.agents[0], id: "worker-8", ticket: "8", state: "waiting_user", note: "Checking scope" });
 
 export function fixtureCache() {
   const cache = createCache();

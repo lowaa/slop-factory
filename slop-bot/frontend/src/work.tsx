@@ -42,13 +42,15 @@ export function Tickets({ items }: { items: Ticket[] }) {
 }
 
 function Elapsed({ agent }: { agent: Agent }) {
-  const [now, setNow] = useState(Date.now);
+  // Measure from the server's elapsed time, independent of device clock skew.
+  const [extra, setExtra] = useState(0);
   useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000);
+    const start = Date.now();
+    const timer = setInterval(() => setExtra(Math.floor((Date.now() - start) / 1000)), 1000);
     return () => clearInterval(timer);
   }, []);
-  const seconds = agent.since ? Math.max(0, Math.floor((now - Date.parse(agent.since)) / 1000)) : Number(agent.elapsedSeconds);
-  return <span>{Math.floor(seconds / 60)}m {seconds % 60}s</span>;
+  const seconds = Number(agent.elapsedSeconds) + extra;
+  return <span>{seconds >= 3600 && Math.floor(seconds / 3600) + "h "}{Math.floor(seconds / 60) % 60}m {seconds % 60}s</span>;
 }
 
 export function Agents({ items, tickets }: { items: Agent[]; tickets: Ticket[] }) {
@@ -59,7 +61,7 @@ export function Agents({ items, tickets }: { items: Agent[]; tickets: Ticket[] }
         <li key={agent.id}>
           <TicketLink id={agent.ticket}> {names.get(agent.ticket)}</TicketLink>
           <small>{agent.id} · {agent.spec?.harness} {agent.spec?.model} · {agent.pool}</small>
-          <strong>{agent.state.replaceAll("_", " ")}</strong> · <Elapsed agent={agent} />
+          <strong>{agent.state.replaceAll("_", " ")}</strong> · <Elapsed key={agent.since + "/" + agent.elapsedSeconds} agent={agent} />
           {agent.parkedAt && " · parked"}
           {agent.note && <p>{agent.note}</p>}
           {agent.lastEventAt && <small>Last event {agent.lastTool} <When at={agent.lastEventAt} /></small>}

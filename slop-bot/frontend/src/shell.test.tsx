@@ -9,7 +9,7 @@ import { setupServer } from "msw/node";
 import type { Connection } from "./model";
 import { Shell } from "./shell";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { fixtureCache, snapshot, tickets } from "./test/fixtures";
+import { busy, fixtureCache, snapshot, tickets } from "./test/fixtures";
 
 const link = (name: string) => screen.getByRole("link", { name });
 const fixture = "https://fixture.invalid/workspace";
@@ -93,4 +93,30 @@ it.each(["pending", "disconnected"] as const)("shows %s without claiming the que
     { initialPath: "/?view=work" });
   expect(screen.getByText(state === "pending" ? "Loading workspace…" : "Slop-bot is disconnected")).toBeDefined();
   expect(screen.queryByText("No tickets yet")).toBeNull();
+});
+
+it("explains empty successful snapshots on the dashboard and linked views", async () => {
+  const user = userEvent.setup();
+  await renderWithRouter(<Shell preferences={new MemoryStore()}
+    connection={{ state: "connected", snapshot: { ...snapshot, queue: [] } }} />, { initialPath: "/?view=dashboard" });
+  expect(screen.getByText("No active or waiting agents.")).toBeDefined();
+  expect(screen.getByText("No open debt.")).toBeDefined();
+  expect(screen.getByText("No tickets in the queue.")).toBeDefined();
+  expect(screen.getByText("No recent completions.")).toBeDefined();
+  await user.click(link("Debt"));
+  expect(await screen.findByText("No open debt.")).toBeDefined();
+  await user.click(link("Agents"));
+  expect(await screen.findByText("No active or waiting agents.")).toBeDefined();
+});
+
+it("restores focus to the originating link when the agent and queue share a ticket", async () => {
+  const user = userEvent.setup();
+  await renderWithRouter(<QueryClientProvider client={fixtureCache()}>
+    <Shell preferences={new MemoryStore()} connection={{ state: "connected", snapshot: busy }} />
+  </QueryClientProvider>, { initialPath: "/?view=dashboard" });
+  const queueLink = screen.getByRole("link", { name: /Export notes in progress/ });
+  await user.click(queueLink);
+  await screen.findByRole("heading", { name: "Ticket #7" });
+  await user.keyboard("{Escape}");
+  expect(document.activeElement).toBe(queueLink);
 });
