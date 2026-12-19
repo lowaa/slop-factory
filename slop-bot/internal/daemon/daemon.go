@@ -36,6 +36,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/transcript/store"
 	"github.com/lowaa/slop-factory/slop-bot/internal/triggers"
 	"github.com/lowaa/slop-factory/slop-bot/internal/version"
+	"github.com/lowaa/slop-factory/slop-bot/internal/webapi"
 	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
@@ -91,6 +92,7 @@ type Daemon struct {
 	ready chan struct{}
 
 	// Set by open.
+	web     *webapi.Server
 	locks   *lockSet
 	state   *state.State
 	backend *backends.Backend
@@ -162,6 +164,9 @@ func (d *Daemon) Run(ctx context.Context) (err error) {
 	if err := group.Start(ctx); err != nil {
 		return err
 	}
+	if addr := d.web.Addr(); addr != "" {
+		d.opts.Logger.Info("web API listening", "target", addr)
+	}
 	d.opts.Logger.Info("slop-bot daemon running", "socket", d.opts.Paths.Socket(), "version", version.String())
 	close(d.ready)
 	<-ctx.Done()
@@ -201,6 +206,9 @@ func (d *Daemon) open(ctx context.Context) error {
 		return err
 	}
 	d.tickets = d.backend.System
+	if d.web, err = webapi.Listen(ctx, &o.Config.Web, d.tickets, o.Logger); err != nil {
+		return fmt.Errorf("web.listen: %w", err)
+	}
 	if d.backend.User != "" {
 		d.user = d.backend.User
 	}
@@ -210,6 +218,9 @@ func (d *Daemon) open(ctx context.Context) error {
 // close closes what open opened, in reverse.
 func (d *Daemon) close() error {
 	var errs []error
+	if d.web != nil {
+		errs = append(errs, d.web.Close())
+	}
 	if d.backend != nil {
 		errs = append(errs, d.backend.Close())
 	}
@@ -297,6 +308,7 @@ func (d *Daemon) build() (*lifecycle.Group, error) {
 		&agentsComponent{manager: d.agents},
 		d.orphanedSessions(),
 		&lifecycle.Periodic{N: "repo triggers", Every: time.Hour, Clock: o.Clock, Logger: o.Logger, Run: d.triggers.Sweep},
+		d.web,
 	).BoundExits(shutdown.ExitWait, o.Clock), nil
 }
 

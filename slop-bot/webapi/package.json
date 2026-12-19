@@ -1,0 +1,11 @@
+{
+  "name": "slop-bot-webapi",
+  "private": true,
+  "scripts": {
+    "generate": "buf lint && buf generate"
+  },
+  "devDependencies": {
+    "@bufbuild/buf": "1.76.0",
+    "@bufbuild/protoc-gen-es": "2.17.0"
+  }
+}

@@ -21,6 +21,7 @@ repo's `go.work`. Tests use go-server-kit's `clock` package's fake clock, never
 | `internal/config`, `internal/paths` | the config file and XDG locations |
 | `internal/daemon` | the daemon's components and HTTP routes, started and stopped in order |
 | `internal/control` | the unix-socket transport, peer-uid check and agent tokens |
+| `internal/webapi`, `webapi/` | [Opt-in browser API](web.md), schema and generated bindings |
 | `internal/api` | the request and response types shared by CLI and daemon |
 | `internal/agents` | the manager: scheduler, agents (each a machine run by an actor), verbs, messages, plan limits |
 | `internal/agentspec` | validates a ticket's harness, model and effort |

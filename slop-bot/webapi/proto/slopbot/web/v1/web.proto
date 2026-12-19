@@ -1,0 +1,18 @@
+syntax = "proto3";
+
+package slopbot.web.v1;
+
+option go_package = "github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1;webv1";
+
+service WebService {
+  rpc GetCapabilities(GetCapabilitiesRequest) returns (GetCapabilitiesResponse);
+}
+
+message GetCapabilitiesRequest {}
+
+message GetCapabilitiesResponse {
+  // False if the ticket feed has a problem. Details stay on the CLI.
+  bool healthy = 1;
+  // True for every non-loopback bind, regardless of the requesting client.
+  bool exposed = 2;
+}

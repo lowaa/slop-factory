@@ -1,0 +1,164 @@
+package webapi
+
+import (
+	"bytes"
+	"compress/gzip"
+	"context"
+	"errors"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/lowaa/go-server-kit/sectest"
+	"github.com/lowaa/slop-factory/slop-bot/internal/config"
+	"github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1/webv1connect"
+	"github.com/lowaa/slop-factory/ticketing/tickets"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+const procedure = "/api" + webv1connect.WebServiceGetCapabilitiesProcedure
+
+type feed struct {
+	status tickets.FeedHealth
+	calls  int
+}
+
+func (f *feed) Health() tickets.FeedHealth { f.calls++; return f.status }
+
+func browserRequest(t *testing.T, body string) *http.Request {
+	t.Helper()
+	local := &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 7842}
+	ctx := context.WithValue(t.Context(), http.LocalAddrContextKey, local)
+	origin := "http://" + local.String()
+	r := httptest.NewRequestWithContext(ctx, http.MethodPost, origin+procedure, strings.NewReader(body))
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Origin", origin)
+	r.Header.Set("Sec-Fetch-Site", "same-origin")
+	r.Header.Set("Connect-Protocol-Version", "1")
+	return r
+}
+
+func TestBrowserGuards(t *testing.T) {
+	t.Parallel()
+	f := &feed{}
+	h := handler(f, false, slog.New(slog.DiscardHandler))
+	local := browserRequest(t, "{}")
+	sectest.AssertSecurityHeaders(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Host = local.Host
+		h.ServeHTTP(w, r.WithContext(local.Context()))
+	}), &sectest.HeaderOptions{Paths: []string{procedure}})
+	for name, change := range map[string]func(*http.Request){
+		"rebinding":  func(r *http.Request) { r.Host = "attacker.invalid"; r.Header.Set("Origin", "http://"+r.Host) },
+		"wrong port": func(r *http.Request) { r.Host = "127.0.0.1:1234"; r.Header.Set("Origin", "http://"+r.Host) },
+		"foreign IP": func(r *http.Request) { r.Host = "192.0.2.1:7842"; r.Header.Set("Origin", "http://"+r.Host) },
+		"foreign origin": func(r *http.Request) {
+			r.Header.Set("Origin", "http://attacker.invalid")
+			r.Header.Set("X-Forwarded-Host", "attacker.invalid")
+		},
+		"scheme":         func(r *http.Request) { r.Header.Set("Origin", "https://"+r.Host) },
+		"missing origin": func(r *http.Request) { r.Header.Del("Origin") },
+		"null":           func(r *http.Request) { r.Header.Set("Origin", "null") },
+		"multiple":       func(r *http.Request) { r.Header.Add("Origin", "http://attacker.invalid") },
+		"cross site":     func(r *http.Request) { r.Header.Set("Sec-Fetch-Site", "cross-site") },
+		"same site":      func(r *http.Request) { r.Header.Set("Sec-Fetch-Site", "same-site") },
+		"missing header": func(r *http.Request) { r.Header.Del("Connect-Protocol-Version") },
+		"form": func(r *http.Request) {
+			r.Header.Set("Content-Type", "text/plain")
+			r.Header.Del("Connect-Protocol-Version")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			req := browserRequest(t, "{}")
+			change(req)
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, req)
+			assert.Equal(t, http.StatusForbidden, w.Code)
+			assert.Empty(t, w.Header().Get("Access-Control-Allow-Origin"))
+		})
+	}
+	for _, method := range []string{http.MethodGet, http.MethodOptions} {
+		req := browserRequest(t, "{}")
+		req.Method = method
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		assert.Equal(t, http.StatusMethodNotAllowed, w.Code)
+		assert.Empty(t, w.Header().Get("Access-Control-Allow-Origin"))
+	}
+	assert.Zero(t, f.calls)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, browserRequest(t, "{}"))
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Equal(t, 1, f.calls)
+	assert.Equal(t, "no-store", w.Header().Get("Cache-Control"))
+	assert.JSONEq(t, `{"healthy":true}`, w.Body.String())
+}
+
+func TestRequestLimits(t *testing.T) {
+	t.Parallel()
+	payload := strings.Repeat(" ", maxRequestBytes) + "{}"
+	var buf bytes.Buffer
+	z := gzip.NewWriter(&buf)
+	_, err := z.Write([]byte(payload))
+	require.NoError(t, err)
+	require.NoError(t, z.Close())
+	f := &feed{}
+	h := handler(f, false, slog.New(slog.DiscardHandler))
+	for _, req := range []*http.Request{browserRequest(t, payload), browserRequest(t, buf.String())} {
+		if req.ContentLength < maxRequestBytes {
+			req.Header.Set("Content-Encoding", "gzip")
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		assert.GreaterOrEqual(t, w.Code, 400)
+		assert.Less(t, w.Code, 500)
+	}
+	assert.Zero(t, f.calls)
+}
+
+func TestExposureAndPrivateFeedErrors(t *testing.T) {
+	t.Parallel()
+	for listen, exposed := range map[string]bool{"127.0.0.1:0": false, "[::1]:0": false, "0.0.0.0:0": true, "[::]:0": true} {
+		t.Run(listen, func(t *testing.T) {
+			var logs bytes.Buffer
+			logger := slog.New(slog.NewTextHandler(&logs, nil))
+			const secret = "synthetic-secret"
+			f := &feed{status: tickets.FeedHealth{Err: errors.New(secret)}}
+			// Reserve the ephemeral address but never serve on a wildcard.
+			server, err := Listen(t.Context(), &config.Web{Enabled: true, Listen: listen}, f, logger)
+			require.NoError(t, err)
+			require.NoError(t, server.Close())
+			assert.Equal(t, exposed, strings.Contains(logs.String(), "NO LOGIN"))
+			req := browserRequest(t, "{}")
+			req.Header.Set("Authorization", "Bearer "+secret)
+			req.Header.Set("Cookie", "id="+secret)
+			w := httptest.NewRecorder()
+			server.http.Handler.ServeHTTP(w, req)
+			assert.Equal(t, http.StatusOK, w.Code)
+			want := "{}"
+			if exposed {
+				want = `{"exposed":true}`
+			}
+			assert.JSONEq(t, want, w.Body.String())
+			assert.Empty(t, w.Header().Values("Set-Cookie"))
+			assert.NotContains(t, logs.String(), secret)
+		})
+	}
+}
+
+func TestHostMatchesDestination(t *testing.T) {
+	t.Parallel()
+	local := &net.TCPAddr{IP: net.IPv6loopback, Port: 80}
+	assert.True(t, allowedHost("[::1]", local))
+	assert.True(t, allowedHost("localhost", local))
+	local.Port = 7842
+	assert.True(t, allowedHost("[::1]:7842", local))
+	assert.True(t, allowedHost("localhost:7842", local))
+	local.IP = net.IPv4(192, 0, 2, 1)
+	assert.True(t, allowedHost("192.0.2.1:7842", local))
+	assert.False(t, allowedHost("localhost:7842", local))
+	assert.False(t, allowedHost("127.0.0.1:7842", local))
+}
