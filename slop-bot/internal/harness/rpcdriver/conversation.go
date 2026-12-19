@@ -386,9 +386,7 @@ func (c *Conversation) WaitForTurn(ctx context.Context) bool {
 			return true
 		}
 		select {
-		case <-settled:
-		case <-c.exited:
-			return false
+		case <-settled: // Exit settles the turn too.
 		case <-ctx.Done():
 			return false
 		}
@@ -410,10 +408,7 @@ func (c *Conversation) Stop(ctx context.Context, force bool) error {
 	c.denyAll(stopping)
 	if !force {
 		if !c.WaitForTurn(ctx) {
-			if ctx.Err() != nil {
-				return c.kill(ctx)
-			}
-			return nil
+			return c.kill(ctx)
 		}
 		c.wire.close()
 		select {

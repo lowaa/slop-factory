@@ -88,6 +88,7 @@ func TestAHostedHarnessTalksAndEndsAtEOF(t *testing.T) {
 	_, err = out.r.ReadString('\n')
 	assert.ErrorIs(t, err, io.EOF)
 	assert.Equal(t, 0, p.ExitCode())
+	assert.NoError(t, p.Signal(syscall.SIGTERM), "a late stop after the turn ended cannot reach another session")
 
 	p.Release()
 	names, err := tmux.List(ctx(t))
