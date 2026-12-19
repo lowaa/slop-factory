@@ -48,7 +48,11 @@ type Message struct {
 
 // Append returns the original committed message on retry. Only a new
 // insert advances activity, even if the caller lost the first response.
-func (s *Service) Append(ctx context.Context, id int64, m *Send) (message *Message, inserted bool, err error) {
+func (s *Service) Append(ctx context.Context, id int64, m *Send) (*Message, bool, error) {
+	return s.appendMessage(ctx, id, m, nil)
+}
+
+func (s *Service) appendMessage(ctx context.Context, id int64, m *Send, claim *Conversation) (message *Message, inserted bool, err error) {
 	if !m.valid() {
 		return nil, false, ErrInvalid
 	}
@@ -63,6 +67,9 @@ func (s *Service) Append(ctx context.Context, id int64, m *Send) (message *Messa
 				return ErrConflict
 			}
 			return nil
+		}
+		if err := claimTurn(ctx, tx, claim); err != nil {
+			return err
 		}
 		inserted = true
 		at := s.clock.Now().UnixNano()

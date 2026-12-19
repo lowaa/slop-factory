@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -150,14 +151,22 @@ func TestAppendRollback(t *testing.T) {
 			return err
 		}))
 	}
+	exec("CREATE TRIGGER deny BEFORE UPDATE OF live ON conversations BEGIN SELECT raise(FAIL,'denied'); END")
+	_, _, err := f.BeginTurn(ctx, c, "a", "text")
+	require.ErrorContains(t, err, "denied")
+	assert.Equal(t, c, f.get(c.ID))
+	exec("DROP TRIGGER deny")
 	exec("CREATE TRIGGER fail AFTER INSERT ON messages BEGIN SELECT raise(FAIL,'rejected'); END")
-	m, _, err := f.Append(ctx, c.ID, &Send{RequestID: "a", Role: "user", Body: "text"})
+	m, _, err := f.BeginTurn(ctx, c, "a", "text")
 	require.ErrorContains(t, err, "rejected")
 	assert.Nil(t, m)
 	assert.Equal(t, c, f.get(c.ID))
 	history, err := f.History(ctx, c.ID, 0, 10)
 	require.NoError(t, err)
 	assert.Empty(t, history)
+	require.NoError(t, f.Update(ctx, c.ID, &Change{Live: new(true)}))
+	require.ErrorContains(t, f.RecoverTurns(ctx), "rejected")
+	assert.True(t, f.get(c.ID).Live)
 	exec("DROP TRIGGER fail")
 	assert.Equal(t, f.clk.Now().UnixNano(), f.send(c.ID, "a", "text").SentAt)
 }
@@ -193,4 +202,62 @@ func TestMigrateExistingHistory(t *testing.T) {
 	require.Len(t, rows, 2)
 	assert.Equal(t, "before", rows[0].Body)
 	assert.Len(t, rows[1].Artifacts, 1)
+	saved, err := s.Get(ctx, 1)
+	require.NoError(t, err)
+	_, ok, err := s.BeginTurn(ctx, saved, "c", "after migration")
+	require.NoError(t, err)
+	require.True(t, ok)
+}
+
+func TestTurnClaimAndRecovery(t *testing.T) {
+	t.Parallel()
+	f := setup(t)
+	ctx := t.Context()
+	c := f.create(Scope{Kind: Global}, "chat")
+	m, ok, err := f.BeginTurn(ctx, c, "one", "first")
+	require.NoError(t, err)
+	require.True(t, ok)
+	assert.True(t, f.get(c.ID).Live)
+	_, _, err = f.BeginTurn(ctx, c, "two", "second")
+	require.ErrorIs(t, err, ErrUnavailable)
+	other := c.Settings
+	other.Directory = "elsewhere"
+	require.ErrorIs(t, f.Update(ctx, c.ID, &Change{Settings: &other}), ErrUnavailable)
+	require.NoError(t, f.Close())
+	f.open()
+	require.NoError(t, f.RecoverTurns(ctx))
+	require.NoError(t, f.RecoverTurns(ctx))
+	history, err := f.History(ctx, c.ID, 0, 10)
+	require.NoError(t, err)
+	require.Len(t, history, 2)
+	assert.Equal(t, *m, history[0])
+	assert.Equal(t, "system", history[1].Role)
+	assert.Contains(t, history[1].Body, "Interrupted")
+	_, ok, err = f.BeginTurn(ctx, c, "one", "first")
+	require.NoError(t, err)
+	assert.False(t, ok)
+	assert.False(t, f.get(c.ID).Live)
+	require.NoError(t, f.Update(ctx, c.ID, &Change{NativeID: new("original")}))
+	require.NoError(t, f.Update(ctx, c.ID, &Change{Settings: &other}))
+	assert.Empty(t, f.get(c.ID).NativeID)
+	_, _, err = f.BeginTurn(ctx, c, "two", "second")
+	require.ErrorIs(t, err, ErrUnavailable)
+	require.False(t, f.get(c.ID).Live)
+	require.NoError(t, f.Update(ctx, c.ID, &Change{Archived: new(true)}))
+	_, _, err = f.BeginTurn(ctx, f.get(c.ID), "two", "second")
+	require.ErrorIs(t, err, ErrUnavailable)
+}
+
+func TestExcerpt(t *testing.T) {
+	t.Parallel()
+	f := setup(t)
+	c := f.create(Scope{Kind: Global}, "chat")
+	f.send(c.ID, "a", "first")
+	f.send(c.ID, "b", "prefix"+strings.Repeat("字", 4096))
+	rows, err := f.Excerpt(t.Context(), c.ID)
+	require.NoError(t, err)
+	require.Len(t, rows, 2)
+	assert.Equal(t, "first", rows[0].Body)
+	assert.Equal(t, "user", rows[1].Role)
+	assert.Equal(t, strings.Repeat("字", 4096), rows[1].Body)
 }

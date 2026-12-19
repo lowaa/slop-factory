@@ -262,3 +262,23 @@ func TestNewManagerValidates(t *testing.T) {
 	_, err = NewManager(&Options{WorkspaceDir: f.ws, Repos: f.repos, Logger: f.m.logger})
 	require.ErrorContains(t, err, "required")
 }
+
+func TestExistingRequiresRegisteredCheckout(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "a")
+	ctx := t.Context()
+	_, err := f.m.Existing(ctx, "", "a")
+	require.ErrorIs(t, err, ErrInvalidName)
+	_, err = f.m.Existing(ctx, "1", "missing")
+	require.ErrorIs(t, err, ErrUnknownRepo)
+	_, err = f.m.Existing(ctx, "1", "a")
+	require.ErrorIs(t, err, ErrNotOurs)
+	wt := f.create("1", []string{"a"}, "a")[0]
+	got, err := f.m.Existing(ctx, "1", "a")
+	require.NoError(t, err)
+	assert.Equal(t, wt.Path, got)
+	require.NoError(t, os.RemoveAll(wt.Path))
+	_, err = f.m.Existing(ctx, "1", "a")
+	require.Error(t, err)
+	assert.NoDirExists(t, wt.Path)
+}

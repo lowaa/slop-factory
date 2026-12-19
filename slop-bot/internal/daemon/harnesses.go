@@ -153,3 +153,13 @@ func (d *Daemon) buildEach(hcs map[string]*config.HarnessConfig, names []string)
 	}
 	return built, skipped, nil
 }
+
+// Developer sessions use direct children. Worker hooks, the merge
+// gate and the worker session host all assume a ticket identity.
+func (d *Daemon) chatDriver(name string, hc *config.HarnessConfig) harness.AIHarness {
+	dr, ok := d.driver(name, hc)
+	if !ok || dr.TUI {
+		return nil
+	}
+	return dr.Build(&registry.Deps{Logger: d.opts.Logger, Clock: d.opts.Clock})
+}
