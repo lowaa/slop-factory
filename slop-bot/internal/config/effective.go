@@ -55,6 +55,8 @@ func (c *Config) Effective() []Setting {
 	e.add("agents_may_set_urgent", strconv.FormatBool(*c.AgentsMaySetUrgent), "")
 	e.add(KeyDebtEnabled, strconv.FormatBool(*c.Debt.Enabled), "")
 	e.add("ticketing.system", c.Ticketing.System, "")
+	e.add("web.enabled", strconv.FormatBool(c.Web.Enabled), "")
+	e.add("web.listen", c.Web.Listen, "")
 	e.add("log_level", c.LogLevel, "")
 	e.add("concurrency.max_active", strconv.Itoa(c.Concurrency.MaxActive), "")
 	urgent := ""

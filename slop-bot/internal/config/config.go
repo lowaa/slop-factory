@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -42,6 +43,7 @@ type Config struct {
 	Harnesses          map[string]*HarnessConfig `yaml:"harnesses"`
 	Agents             Agents                    `yaml:"agents"`
 	Retention          Retention                 `yaml:"retention"`
+	Web                Web                       `yaml:"web"`
 	Doctor             Doctor                    `yaml:"doctor"`
 	// LogLevel is the daemon's: debug, info, warn or error. SLOP_BOT_LOG
 	// overrides it for one run.
@@ -58,6 +60,21 @@ type Config struct {
 	// defaultOverride says DefaultHarness is a runtime override's
 	// (WithDefaultHarness), not the file's.
 	defaultOverride bool
+}
+
+type Web struct {
+	Enabled bool   `yaml:"enabled"`
+	Listen  string `yaml:"listen"`
+}
+
+// Address requires an explicit IP so DNS and an omitted host cannot turn
+// a local listener into a network listener.
+func (w *Web) Address() (netip.AddrPort, error) {
+	addr, err := netip.ParseAddrPort(w.Listen)
+	if err != nil || addr.Addr().Zone() != "" || addr.Addr().Is4In6() {
+		return netip.AddrPort{}, errors.New("web.listen: expected IPv4:port or [IPv6]:port")
+	}
+	return addr, nil
 }
 
 // Doctor is what `slop-bot doctor` checks beyond slop-bot's own needs.
@@ -175,6 +192,7 @@ const DefaultLimitThreshold = 95
 const (
 	DefaultWorkspaceDir    = "~/slop-bot/workspace"
 	DefaultTicketing       = TicketingLocal
+	DefaultWebListen       = "127.0.0.1:7842"
 	DefaultLogLevel        = "info"
 	DefaultMaxActive       = 4
 	DefaultUrgentMaxActive = 1
@@ -351,6 +369,9 @@ func (c *Config) applyDefaults() {
 	if c.Ticketing.System == "" {
 		c.Ticketing.System = DefaultTicketing
 	}
+	if c.Web.Listen == "" {
+		c.Web.Listen = DefaultWebListen
+	}
 	if c.LogLevel == "" {
 		c.LogLevel = DefaultLogLevel
 	}
@@ -479,6 +500,9 @@ func ExpandPath(p, dir, home string) (string, error) {
 
 func (c *Config) validate() error {
 	v := &validation{}
+	if _, err := c.Web.Address(); err != nil {
+		v.add("%v", err)
+	}
 	c.validateUser(v)
 	c.validateHarnesses(v)
 	c.validateTicketing(v)

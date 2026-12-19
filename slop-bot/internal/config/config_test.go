@@ -183,3 +183,17 @@ func TestARelativeConfigPathGivesAbsolutePaths(t *testing.T) {
 	assert.Equal(t, filepath.Join(dir, "ws"), c.WorkspaceDir)
 	assert.Equal(t, filepath.Join(dir, "repos", "a"), c.Repos[0].Path)
 }
+
+func TestWebConfig(t *testing.T) {
+	t.Parallel()
+	for _, yml := range []string{"", "web: {enabled: true}"} {
+		cfg, err := parse(t, yml)
+		require.NoError(t, err)
+		assert.Equal(t, yml != "", cfg.Web.Enabled)
+		assert.Equal(t, "127.0.0.1:7842", cfg.Web.Listen)
+	}
+	for _, listen := range []string{"unix:/tmp/test.sock", ":7842", "example.org:7842", "[::1]:65536", "[::ffff:127.0.0.1]:80", "[::1%eth0]:80"} {
+		_, err := parse(t, "web: {enabled: true, listen: '"+listen+"'}")
+		assert.ErrorContains(t, err, "web.listen")
+	}
+}

@@ -13,7 +13,7 @@
 ./internal/cli 90.2
 ./internal/config 99.1
 ./internal/control 89.7
-./internal/daemon 91.4
+./internal/daemon 91.5
 ./internal/debt 100.0
 ./internal/doctor 95.5
 ./internal/doctor/doctortest 100.0
@@ -62,7 +62,7 @@
 ./internal/shellwords 100.0
 ./internal/sqlitex 95.9
 ./internal/sqlitex/sqlitextest 100.0
-./internal/state 95.6
+./internal/state 95.7
 ./internal/statusview 97.5
 ./internal/testexec 100.0
 ./internal/textfmt 100.0
@@ -77,5 +77,6 @@
 ./internal/upgrade 88.6
 ./internal/upgrade/upgradetest 100.0
 ./internal/version 100.0
+./internal/webapi 97.1
 ./internal/worktree 87.6
 total 92.8

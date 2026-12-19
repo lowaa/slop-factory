@@ -1,0 +1,107 @@
+package webapi
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net"
+	"net/http"
+	"time"
+
+	"github.com/lowaa/slop-factory/slop-bot/internal/config"
+	"github.com/lowaa/slop-factory/ticketing/tickets"
+)
+
+type Feed interface{ Health() tickets.FeedHealth }
+
+type Server struct {
+	listener net.Listener
+	http     *http.Server
+	done     chan struct{}
+}
+
+// Listen reserves the port before the daemon resumes agents. Start serves
+// only once the services behind the API are running.
+func Listen(ctx context.Context, cfg *config.Web, feed Feed, logger *slog.Logger) (*Server, error) {
+	if !cfg.Enabled {
+		return &Server{}, nil
+	}
+	addr, err := cfg.Address()
+	if err != nil {
+		return nil, err
+	}
+	network := "tcp4"
+	if addr.Addr().Is6() {
+		network = "tcp6"
+	}
+	ln, err := (&net.ListenConfig{}).Listen(ctx, network, addr.String())
+	if err != nil {
+		return nil, err
+	}
+	return newServer(ctx, ln, feed, !addr.Addr().IsLoopback(), logger), nil
+}
+
+func newServer(ctx context.Context, ln net.Listener, feed Feed, exposed bool, logger *slog.Logger) *Server {
+	if exposed {
+		logger.Error("WARNING: web listener outside loopback has NO LOGIN. Anyone who can reach it has developer access.", "target", ln.Addr().String())
+	}
+	return &Server{
+		listener: ln,
+		done:     make(chan struct{}),
+		http: &http.Server{
+			Handler:           handler(feed, exposed, logger),
+			ReadHeaderTimeout: 5 * time.Second,
+			ReadTimeout:       10 * time.Second,
+			WriteTimeout:      15 * time.Second,
+			IdleTimeout:       time.Minute,
+			MaxHeaderBytes:    16 << 10,
+			ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelError),
+			BaseContext:       func(net.Listener) context.Context { return ctx },
+		},
+	}
+}
+
+func (s *Server) Addr() string {
+	if s.listener == nil {
+		return ""
+	}
+	return s.listener.Addr().String()
+}
+
+func (s *Server) Name() string { return "web API" }
+
+func (s *Server) Start(context.Context) error {
+	if s.listener == nil {
+		return nil
+	}
+	go func() {
+		defer close(s.done)
+		if err := s.http.Serve(s.listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			s.http.ErrorLog.Printf("web API stopped: %v", err)
+		}
+	}()
+	return nil
+}
+
+func (s *Server) Stop(ctx context.Context) error {
+	if s.listener == nil {
+		return nil
+	}
+	err := s.http.Shutdown(ctx)
+	if err != nil {
+		err = errors.Join(err, s.http.Close())
+	}
+	<-s.done
+	return err
+}
+
+// Close also releases the port if another component failed before Start.
+func (s *Server) Close() error {
+	if s.listener == nil {
+		return nil
+	}
+	if err := s.listener.Close(); !errors.Is(err, net.ErrClosed) {
+		return err
+	}
+	return nil
+}
