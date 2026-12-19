@@ -9,7 +9,7 @@
 ./internal/agents/agentstore 100.0
 ./internal/agentspec 100.0
 ./internal/api 100.0
-./internal/artifact 86.6
+./internal/artifact 89.5
 ./internal/briefing 80.0
 ./internal/cli 90.3
 ./internal/config 99.2
@@ -81,6 +81,7 @@
 ./internal/upgrade/upgradetest 100.0
 ./internal/version 100.0
 ./internal/webapi 97.6
+./internal/webapi/media 86.9
 ./internal/webapi/reads 90.8
 ./internal/worktree 87.6
 total 92.9
