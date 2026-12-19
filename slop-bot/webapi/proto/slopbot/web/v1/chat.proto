@@ -6,13 +6,13 @@ option go_package = "github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/
 
 service ChatService {
   rpc GetChatOptions(GetChatOptionsRequest) returns (GetChatOptionsResponse);
-  rpc CreateChat(CreateChatRequest) returns (CreateChatResponse);
-  rpc UpdateChat(UpdateChatRequest) returns (UpdateChatResponse);
   rpc ListChats(ListChatsRequest) returns (ListChatsResponse);
+  rpc CreateChat(CreateChatRequest) returns (CreateChatResponse);
   rpc GetChat(GetChatRequest) returns (GetChatResponse);
+  rpc FollowChat(FollowChatRequest) returns (stream FollowChatResponse);
+  rpc UpdateChat(UpdateChatRequest) returns (UpdateChatResponse);
   rpc SendPrompt(SendPromptRequest) returns (SendPromptResponse);
   rpc StopTurn(StopTurnRequest) returns (StopTurnResponse);
-  rpc FollowChat(FollowChatRequest) returns (stream FollowChatResponse);
 }
 
 message ChatScope {

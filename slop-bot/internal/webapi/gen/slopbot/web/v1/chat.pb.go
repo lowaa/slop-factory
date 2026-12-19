@@ -1652,18 +1652,18 @@ const file_slopbot_web_v1_chat_proto_rawDesc = "" +
 	"\x13PROMPT_ACTION_STEER\x10\x03\x12\x17\n" +
 	"\x13PROMPT_ACTION_QUEUE\x10\x042\xb1\x05\n" +
 	"\vChatService\x12_\n" +
-	"\x0eGetChatOptions\x12%.slopbot.web.v1.GetChatOptionsRequest\x1a&.slopbot.web.v1.GetChatOptionsResponse\x12S\n" +
+	"\x0eGetChatOptions\x12%.slopbot.web.v1.GetChatOptionsRequest\x1a&.slopbot.web.v1.GetChatOptionsResponse\x12P\n" +
+	"\tListChats\x12 .slopbot.web.v1.ListChatsRequest\x1a!.slopbot.web.v1.ListChatsResponse\x12S\n" +
 	"\n" +
-	"CreateChat\x12!.slopbot.web.v1.CreateChatRequest\x1a\".slopbot.web.v1.CreateChatResponse\x12S\n" +
+	"CreateChat\x12!.slopbot.web.v1.CreateChatRequest\x1a\".slopbot.web.v1.CreateChatResponse\x12J\n" +
+	"\aGetChat\x12\x1e.slopbot.web.v1.GetChatRequest\x1a\x1f.slopbot.web.v1.GetChatResponse\x12U\n" +
 	"\n" +
-	"UpdateChat\x12!.slopbot.web.v1.UpdateChatRequest\x1a\".slopbot.web.v1.UpdateChatResponse\x12P\n" +
-	"\tListChats\x12 .slopbot.web.v1.ListChatsRequest\x1a!.slopbot.web.v1.ListChatsResponse\x12J\n" +
-	"\aGetChat\x12\x1e.slopbot.web.v1.GetChatRequest\x1a\x1f.slopbot.web.v1.GetChatResponse\x12S\n" +
+	"FollowChat\x12!.slopbot.web.v1.FollowChatRequest\x1a\".slopbot.web.v1.FollowChatResponse0\x01\x12S\n" +
+	"\n" +
+	"UpdateChat\x12!.slopbot.web.v1.UpdateChatRequest\x1a\".slopbot.web.v1.UpdateChatResponse\x12S\n" +
 	"\n" +
 	"SendPrompt\x12!.slopbot.web.v1.SendPromptRequest\x1a\".slopbot.web.v1.SendPromptResponse\x12M\n" +
-	"\bStopTurn\x12\x1f.slopbot.web.v1.StopTurnRequest\x1a .slopbot.web.v1.StopTurnResponse\x12U\n" +
-	"\n" +
-	"FollowChat\x12!.slopbot.web.v1.FollowChatRequest\x1a\".slopbot.web.v1.FollowChatResponse0\x01BQZOgithub.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1;webv1b\x06proto3"
+	"\bStopTurn\x12\x1f.slopbot.web.v1.StopTurnRequest\x1a .slopbot.web.v1.StopTurnResponseBQZOgithub.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1;webv1b\x06proto3"
 
 var (
 	file_slopbot_web_v1_chat_proto_rawDescOnce sync.Once
@@ -1724,21 +1724,21 @@ var file_slopbot_web_v1_chat_proto_depIdxs = []int32{
 	6,  // 16: slopbot.web.v1.FollowChatResponse.chat:type_name -> slopbot.web.v1.Chat
 	14, // 17: slopbot.web.v1.FollowChatResponse.messages:type_name -> slopbot.web.v1.ChatMessage
 	4,  // 18: slopbot.web.v1.ChatService.GetChatOptions:input_type -> slopbot.web.v1.GetChatOptionsRequest
-	7,  // 19: slopbot.web.v1.ChatService.CreateChat:input_type -> slopbot.web.v1.CreateChatRequest
-	9,  // 20: slopbot.web.v1.ChatService.UpdateChat:input_type -> slopbot.web.v1.UpdateChatRequest
-	11, // 21: slopbot.web.v1.ChatService.ListChats:input_type -> slopbot.web.v1.ListChatsRequest
-	15, // 22: slopbot.web.v1.ChatService.GetChat:input_type -> slopbot.web.v1.GetChatRequest
-	17, // 23: slopbot.web.v1.ChatService.SendPrompt:input_type -> slopbot.web.v1.SendPromptRequest
-	19, // 24: slopbot.web.v1.ChatService.StopTurn:input_type -> slopbot.web.v1.StopTurnRequest
-	21, // 25: slopbot.web.v1.ChatService.FollowChat:input_type -> slopbot.web.v1.FollowChatRequest
+	11, // 19: slopbot.web.v1.ChatService.ListChats:input_type -> slopbot.web.v1.ListChatsRequest
+	7,  // 20: slopbot.web.v1.ChatService.CreateChat:input_type -> slopbot.web.v1.CreateChatRequest
+	15, // 21: slopbot.web.v1.ChatService.GetChat:input_type -> slopbot.web.v1.GetChatRequest
+	21, // 22: slopbot.web.v1.ChatService.FollowChat:input_type -> slopbot.web.v1.FollowChatRequest
+	9,  // 23: slopbot.web.v1.ChatService.UpdateChat:input_type -> slopbot.web.v1.UpdateChatRequest
+	17, // 24: slopbot.web.v1.ChatService.SendPrompt:input_type -> slopbot.web.v1.SendPromptRequest
+	19, // 25: slopbot.web.v1.ChatService.StopTurn:input_type -> slopbot.web.v1.StopTurnRequest
 	5,  // 26: slopbot.web.v1.ChatService.GetChatOptions:output_type -> slopbot.web.v1.GetChatOptionsResponse
-	8,  // 27: slopbot.web.v1.ChatService.CreateChat:output_type -> slopbot.web.v1.CreateChatResponse
-	10, // 28: slopbot.web.v1.ChatService.UpdateChat:output_type -> slopbot.web.v1.UpdateChatResponse
-	12, // 29: slopbot.web.v1.ChatService.ListChats:output_type -> slopbot.web.v1.ListChatsResponse
-	16, // 30: slopbot.web.v1.ChatService.GetChat:output_type -> slopbot.web.v1.GetChatResponse
-	18, // 31: slopbot.web.v1.ChatService.SendPrompt:output_type -> slopbot.web.v1.SendPromptResponse
-	20, // 32: slopbot.web.v1.ChatService.StopTurn:output_type -> slopbot.web.v1.StopTurnResponse
-	22, // 33: slopbot.web.v1.ChatService.FollowChat:output_type -> slopbot.web.v1.FollowChatResponse
+	12, // 27: slopbot.web.v1.ChatService.ListChats:output_type -> slopbot.web.v1.ListChatsResponse
+	8,  // 28: slopbot.web.v1.ChatService.CreateChat:output_type -> slopbot.web.v1.CreateChatResponse
+	16, // 29: slopbot.web.v1.ChatService.GetChat:output_type -> slopbot.web.v1.GetChatResponse
+	22, // 30: slopbot.web.v1.ChatService.FollowChat:output_type -> slopbot.web.v1.FollowChatResponse
+	10, // 31: slopbot.web.v1.ChatService.UpdateChat:output_type -> slopbot.web.v1.UpdateChatResponse
+	18, // 32: slopbot.web.v1.ChatService.SendPrompt:output_type -> slopbot.web.v1.SendPromptResponse
+	20, // 33: slopbot.web.v1.ChatService.StopTurn:output_type -> slopbot.web.v1.StopTurnResponse
 	26, // [26:34] is the sub-list for method output_type
 	18, // [18:26] is the sub-list for method input_type
 	18, // [18:18] is the sub-list for extension type_name

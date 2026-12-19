@@ -36,32 +36,32 @@ const (
 	// ChatServiceGetChatOptionsProcedure is the fully-qualified name of the ChatService's
 	// GetChatOptions RPC.
 	ChatServiceGetChatOptionsProcedure = "/slopbot.web.v1.ChatService/GetChatOptions"
-	// ChatServiceCreateChatProcedure is the fully-qualified name of the ChatService's CreateChat RPC.
-	ChatServiceCreateChatProcedure = "/slopbot.web.v1.ChatService/CreateChat"
-	// ChatServiceUpdateChatProcedure is the fully-qualified name of the ChatService's UpdateChat RPC.
-	ChatServiceUpdateChatProcedure = "/slopbot.web.v1.ChatService/UpdateChat"
 	// ChatServiceListChatsProcedure is the fully-qualified name of the ChatService's ListChats RPC.
 	ChatServiceListChatsProcedure = "/slopbot.web.v1.ChatService/ListChats"
+	// ChatServiceCreateChatProcedure is the fully-qualified name of the ChatService's CreateChat RPC.
+	ChatServiceCreateChatProcedure = "/slopbot.web.v1.ChatService/CreateChat"
 	// ChatServiceGetChatProcedure is the fully-qualified name of the ChatService's GetChat RPC.
 	ChatServiceGetChatProcedure = "/slopbot.web.v1.ChatService/GetChat"
+	// ChatServiceFollowChatProcedure is the fully-qualified name of the ChatService's FollowChat RPC.
+	ChatServiceFollowChatProcedure = "/slopbot.web.v1.ChatService/FollowChat"
+	// ChatServiceUpdateChatProcedure is the fully-qualified name of the ChatService's UpdateChat RPC.
+	ChatServiceUpdateChatProcedure = "/slopbot.web.v1.ChatService/UpdateChat"
 	// ChatServiceSendPromptProcedure is the fully-qualified name of the ChatService's SendPrompt RPC.
 	ChatServiceSendPromptProcedure = "/slopbot.web.v1.ChatService/SendPrompt"
 	// ChatServiceStopTurnProcedure is the fully-qualified name of the ChatService's StopTurn RPC.
 	ChatServiceStopTurnProcedure = "/slopbot.web.v1.ChatService/StopTurn"
-	// ChatServiceFollowChatProcedure is the fully-qualified name of the ChatService's FollowChat RPC.
-	ChatServiceFollowChatProcedure = "/slopbot.web.v1.ChatService/FollowChat"
 )
 
 // ChatServiceClient is a client for the slopbot.web.v1.ChatService service.
 type ChatServiceClient interface {
 	GetChatOptions(context.Context, *connect.Request[v1.GetChatOptionsRequest]) (*connect.Response[v1.GetChatOptionsResponse], error)
-	CreateChat(context.Context, *connect.Request[v1.CreateChatRequest]) (*connect.Response[v1.CreateChatResponse], error)
-	UpdateChat(context.Context, *connect.Request[v1.UpdateChatRequest]) (*connect.Response[v1.UpdateChatResponse], error)
 	ListChats(context.Context, *connect.Request[v1.ListChatsRequest]) (*connect.Response[v1.ListChatsResponse], error)
+	CreateChat(context.Context, *connect.Request[v1.CreateChatRequest]) (*connect.Response[v1.CreateChatResponse], error)
 	GetChat(context.Context, *connect.Request[v1.GetChatRequest]) (*connect.Response[v1.GetChatResponse], error)
+	FollowChat(context.Context, *connect.Request[v1.FollowChatRequest]) (*connect.ServerStreamForClient[v1.FollowChatResponse], error)
+	UpdateChat(context.Context, *connect.Request[v1.UpdateChatRequest]) (*connect.Response[v1.UpdateChatResponse], error)
 	SendPrompt(context.Context, *connect.Request[v1.SendPromptRequest]) (*connect.Response[v1.SendPromptResponse], error)
 	StopTurn(context.Context, *connect.Request[v1.StopTurnRequest]) (*connect.Response[v1.StopTurnResponse], error)
-	FollowChat(context.Context, *connect.Request[v1.FollowChatRequest]) (*connect.ServerStreamForClient[v1.FollowChatResponse], error)
 }
 
 // NewChatServiceClient constructs a client for the slopbot.web.v1.ChatService service. By default,
@@ -81,28 +81,34 @@ func NewChatServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			connect.WithSchema(chatServiceMethods.ByName("GetChatOptions")),
 			connect.WithClientOptions(opts...),
 		),
-		createChat: connect.NewClient[v1.CreateChatRequest, v1.CreateChatResponse](
-			httpClient,
-			baseURL+ChatServiceCreateChatProcedure,
-			connect.WithSchema(chatServiceMethods.ByName("CreateChat")),
-			connect.WithClientOptions(opts...),
-		),
-		updateChat: connect.NewClient[v1.UpdateChatRequest, v1.UpdateChatResponse](
-			httpClient,
-			baseURL+ChatServiceUpdateChatProcedure,
-			connect.WithSchema(chatServiceMethods.ByName("UpdateChat")),
-			connect.WithClientOptions(opts...),
-		),
 		listChats: connect.NewClient[v1.ListChatsRequest, v1.ListChatsResponse](
 			httpClient,
 			baseURL+ChatServiceListChatsProcedure,
 			connect.WithSchema(chatServiceMethods.ByName("ListChats")),
 			connect.WithClientOptions(opts...),
 		),
+		createChat: connect.NewClient[v1.CreateChatRequest, v1.CreateChatResponse](
+			httpClient,
+			baseURL+ChatServiceCreateChatProcedure,
+			connect.WithSchema(chatServiceMethods.ByName("CreateChat")),
+			connect.WithClientOptions(opts...),
+		),
 		getChat: connect.NewClient[v1.GetChatRequest, v1.GetChatResponse](
 			httpClient,
 			baseURL+ChatServiceGetChatProcedure,
 			connect.WithSchema(chatServiceMethods.ByName("GetChat")),
+			connect.WithClientOptions(opts...),
+		),
+		followChat: connect.NewClient[v1.FollowChatRequest, v1.FollowChatResponse](
+			httpClient,
+			baseURL+ChatServiceFollowChatProcedure,
+			connect.WithSchema(chatServiceMethods.ByName("FollowChat")),
+			connect.WithClientOptions(opts...),
+		),
+		updateChat: connect.NewClient[v1.UpdateChatRequest, v1.UpdateChatResponse](
+			httpClient,
+			baseURL+ChatServiceUpdateChatProcedure,
+			connect.WithSchema(chatServiceMethods.ByName("UpdateChat")),
 			connect.WithClientOptions(opts...),
 		),
 		sendPrompt: connect.NewClient[v1.SendPromptRequest, v1.SendPromptResponse](
@@ -117,25 +123,19 @@ func NewChatServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			connect.WithSchema(chatServiceMethods.ByName("StopTurn")),
 			connect.WithClientOptions(opts...),
 		),
-		followChat: connect.NewClient[v1.FollowChatRequest, v1.FollowChatResponse](
-			httpClient,
-			baseURL+ChatServiceFollowChatProcedure,
-			connect.WithSchema(chatServiceMethods.ByName("FollowChat")),
-			connect.WithClientOptions(opts...),
-		),
 	}
 }
 
 // chatServiceClient implements ChatServiceClient.
 type chatServiceClient struct {
 	getChatOptions *connect.Client[v1.GetChatOptionsRequest, v1.GetChatOptionsResponse]
-	createChat     *connect.Client[v1.CreateChatRequest, v1.CreateChatResponse]
-	updateChat     *connect.Client[v1.UpdateChatRequest, v1.UpdateChatResponse]
 	listChats      *connect.Client[v1.ListChatsRequest, v1.ListChatsResponse]
+	createChat     *connect.Client[v1.CreateChatRequest, v1.CreateChatResponse]
 	getChat        *connect.Client[v1.GetChatRequest, v1.GetChatResponse]
+	followChat     *connect.Client[v1.FollowChatRequest, v1.FollowChatResponse]
+	updateChat     *connect.Client[v1.UpdateChatRequest, v1.UpdateChatResponse]
 	sendPrompt     *connect.Client[v1.SendPromptRequest, v1.SendPromptResponse]
 	stopTurn       *connect.Client[v1.StopTurnRequest, v1.StopTurnResponse]
-	followChat     *connect.Client[v1.FollowChatRequest, v1.FollowChatResponse]
 }
 
 // GetChatOptions calls slopbot.web.v1.ChatService.GetChatOptions.
@@ -143,24 +143,29 @@ func (c *chatServiceClient) GetChatOptions(ctx context.Context, req *connect.Req
 	return c.getChatOptions.CallUnary(ctx, req)
 }
 
-// CreateChat calls slopbot.web.v1.ChatService.CreateChat.
-func (c *chatServiceClient) CreateChat(ctx context.Context, req *connect.Request[v1.CreateChatRequest]) (*connect.Response[v1.CreateChatResponse], error) {
-	return c.createChat.CallUnary(ctx, req)
-}
-
-// UpdateChat calls slopbot.web.v1.ChatService.UpdateChat.
-func (c *chatServiceClient) UpdateChat(ctx context.Context, req *connect.Request[v1.UpdateChatRequest]) (*connect.Response[v1.UpdateChatResponse], error) {
-	return c.updateChat.CallUnary(ctx, req)
-}
-
 // ListChats calls slopbot.web.v1.ChatService.ListChats.
 func (c *chatServiceClient) ListChats(ctx context.Context, req *connect.Request[v1.ListChatsRequest]) (*connect.Response[v1.ListChatsResponse], error) {
 	return c.listChats.CallUnary(ctx, req)
 }
 
+// CreateChat calls slopbot.web.v1.ChatService.CreateChat.
+func (c *chatServiceClient) CreateChat(ctx context.Context, req *connect.Request[v1.CreateChatRequest]) (*connect.Response[v1.CreateChatResponse], error) {
+	return c.createChat.CallUnary(ctx, req)
+}
+
 // GetChat calls slopbot.web.v1.ChatService.GetChat.
 func (c *chatServiceClient) GetChat(ctx context.Context, req *connect.Request[v1.GetChatRequest]) (*connect.Response[v1.GetChatResponse], error) {
 	return c.getChat.CallUnary(ctx, req)
+}
+
+// FollowChat calls slopbot.web.v1.ChatService.FollowChat.
+func (c *chatServiceClient) FollowChat(ctx context.Context, req *connect.Request[v1.FollowChatRequest]) (*connect.ServerStreamForClient[v1.FollowChatResponse], error) {
+	return c.followChat.CallServerStream(ctx, req)
+}
+
+// UpdateChat calls slopbot.web.v1.ChatService.UpdateChat.
+func (c *chatServiceClient) UpdateChat(ctx context.Context, req *connect.Request[v1.UpdateChatRequest]) (*connect.Response[v1.UpdateChatResponse], error) {
+	return c.updateChat.CallUnary(ctx, req)
 }
 
 // SendPrompt calls slopbot.web.v1.ChatService.SendPrompt.
@@ -173,21 +178,16 @@ func (c *chatServiceClient) StopTurn(ctx context.Context, req *connect.Request[v
 	return c.stopTurn.CallUnary(ctx, req)
 }
 
-// FollowChat calls slopbot.web.v1.ChatService.FollowChat.
-func (c *chatServiceClient) FollowChat(ctx context.Context, req *connect.Request[v1.FollowChatRequest]) (*connect.ServerStreamForClient[v1.FollowChatResponse], error) {
-	return c.followChat.CallServerStream(ctx, req)
-}
-
 // ChatServiceHandler is an implementation of the slopbot.web.v1.ChatService service.
 type ChatServiceHandler interface {
 	GetChatOptions(context.Context, *connect.Request[v1.GetChatOptionsRequest]) (*connect.Response[v1.GetChatOptionsResponse], error)
-	CreateChat(context.Context, *connect.Request[v1.CreateChatRequest]) (*connect.Response[v1.CreateChatResponse], error)
-	UpdateChat(context.Context, *connect.Request[v1.UpdateChatRequest]) (*connect.Response[v1.UpdateChatResponse], error)
 	ListChats(context.Context, *connect.Request[v1.ListChatsRequest]) (*connect.Response[v1.ListChatsResponse], error)
+	CreateChat(context.Context, *connect.Request[v1.CreateChatRequest]) (*connect.Response[v1.CreateChatResponse], error)
 	GetChat(context.Context, *connect.Request[v1.GetChatRequest]) (*connect.Response[v1.GetChatResponse], error)
+	FollowChat(context.Context, *connect.Request[v1.FollowChatRequest], *connect.ServerStream[v1.FollowChatResponse]) error
+	UpdateChat(context.Context, *connect.Request[v1.UpdateChatRequest]) (*connect.Response[v1.UpdateChatResponse], error)
 	SendPrompt(context.Context, *connect.Request[v1.SendPromptRequest]) (*connect.Response[v1.SendPromptResponse], error)
 	StopTurn(context.Context, *connect.Request[v1.StopTurnRequest]) (*connect.Response[v1.StopTurnResponse], error)
-	FollowChat(context.Context, *connect.Request[v1.FollowChatRequest], *connect.ServerStream[v1.FollowChatResponse]) error
 }
 
 // NewChatServiceHandler builds an HTTP handler from the service implementation. It returns the path
@@ -203,28 +203,34 @@ func NewChatServiceHandler(svc ChatServiceHandler, opts ...connect.HandlerOption
 		connect.WithSchema(chatServiceMethods.ByName("GetChatOptions")),
 		connect.WithHandlerOptions(opts...),
 	)
-	chatServiceCreateChatHandler := connect.NewUnaryHandler(
-		ChatServiceCreateChatProcedure,
-		svc.CreateChat,
-		connect.WithSchema(chatServiceMethods.ByName("CreateChat")),
-		connect.WithHandlerOptions(opts...),
-	)
-	chatServiceUpdateChatHandler := connect.NewUnaryHandler(
-		ChatServiceUpdateChatProcedure,
-		svc.UpdateChat,
-		connect.WithSchema(chatServiceMethods.ByName("UpdateChat")),
-		connect.WithHandlerOptions(opts...),
-	)
 	chatServiceListChatsHandler := connect.NewUnaryHandler(
 		ChatServiceListChatsProcedure,
 		svc.ListChats,
 		connect.WithSchema(chatServiceMethods.ByName("ListChats")),
 		connect.WithHandlerOptions(opts...),
 	)
+	chatServiceCreateChatHandler := connect.NewUnaryHandler(
+		ChatServiceCreateChatProcedure,
+		svc.CreateChat,
+		connect.WithSchema(chatServiceMethods.ByName("CreateChat")),
+		connect.WithHandlerOptions(opts...),
+	)
 	chatServiceGetChatHandler := connect.NewUnaryHandler(
 		ChatServiceGetChatProcedure,
 		svc.GetChat,
 		connect.WithSchema(chatServiceMethods.ByName("GetChat")),
+		connect.WithHandlerOptions(opts...),
+	)
+	chatServiceFollowChatHandler := connect.NewServerStreamHandler(
+		ChatServiceFollowChatProcedure,
+		svc.FollowChat,
+		connect.WithSchema(chatServiceMethods.ByName("FollowChat")),
+		connect.WithHandlerOptions(opts...),
+	)
+	chatServiceUpdateChatHandler := connect.NewUnaryHandler(
+		ChatServiceUpdateChatProcedure,
+		svc.UpdateChat,
+		connect.WithSchema(chatServiceMethods.ByName("UpdateChat")),
 		connect.WithHandlerOptions(opts...),
 	)
 	chatServiceSendPromptHandler := connect.NewUnaryHandler(
@@ -239,30 +245,24 @@ func NewChatServiceHandler(svc ChatServiceHandler, opts ...connect.HandlerOption
 		connect.WithSchema(chatServiceMethods.ByName("StopTurn")),
 		connect.WithHandlerOptions(opts...),
 	)
-	chatServiceFollowChatHandler := connect.NewServerStreamHandler(
-		ChatServiceFollowChatProcedure,
-		svc.FollowChat,
-		connect.WithSchema(chatServiceMethods.ByName("FollowChat")),
-		connect.WithHandlerOptions(opts...),
-	)
 	return "/slopbot.web.v1.ChatService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case ChatServiceGetChatOptionsProcedure:
 			chatServiceGetChatOptionsHandler.ServeHTTP(w, r)
-		case ChatServiceCreateChatProcedure:
-			chatServiceCreateChatHandler.ServeHTTP(w, r)
-		case ChatServiceUpdateChatProcedure:
-			chatServiceUpdateChatHandler.ServeHTTP(w, r)
 		case ChatServiceListChatsProcedure:
 			chatServiceListChatsHandler.ServeHTTP(w, r)
+		case ChatServiceCreateChatProcedure:
+			chatServiceCreateChatHandler.ServeHTTP(w, r)
 		case ChatServiceGetChatProcedure:
 			chatServiceGetChatHandler.ServeHTTP(w, r)
+		case ChatServiceFollowChatProcedure:
+			chatServiceFollowChatHandler.ServeHTTP(w, r)
+		case ChatServiceUpdateChatProcedure:
+			chatServiceUpdateChatHandler.ServeHTTP(w, r)
 		case ChatServiceSendPromptProcedure:
 			chatServiceSendPromptHandler.ServeHTTP(w, r)
 		case ChatServiceStopTurnProcedure:
 			chatServiceStopTurnHandler.ServeHTTP(w, r)
-		case ChatServiceFollowChatProcedure:
-			chatServiceFollowChatHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -276,20 +276,24 @@ func (UnimplementedChatServiceHandler) GetChatOptions(context.Context, *connect.
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.web.v1.ChatService.GetChatOptions is not implemented"))
 }
 
-func (UnimplementedChatServiceHandler) CreateChat(context.Context, *connect.Request[v1.CreateChatRequest]) (*connect.Response[v1.CreateChatResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.web.v1.ChatService.CreateChat is not implemented"))
-}
-
-func (UnimplementedChatServiceHandler) UpdateChat(context.Context, *connect.Request[v1.UpdateChatRequest]) (*connect.Response[v1.UpdateChatResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.web.v1.ChatService.UpdateChat is not implemented"))
-}
-
 func (UnimplementedChatServiceHandler) ListChats(context.Context, *connect.Request[v1.ListChatsRequest]) (*connect.Response[v1.ListChatsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.web.v1.ChatService.ListChats is not implemented"))
 }
 
+func (UnimplementedChatServiceHandler) CreateChat(context.Context, *connect.Request[v1.CreateChatRequest]) (*connect.Response[v1.CreateChatResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.web.v1.ChatService.CreateChat is not implemented"))
+}
+
 func (UnimplementedChatServiceHandler) GetChat(context.Context, *connect.Request[v1.GetChatRequest]) (*connect.Response[v1.GetChatResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.web.v1.ChatService.GetChat is not implemented"))
+}
+
+func (UnimplementedChatServiceHandler) FollowChat(context.Context, *connect.Request[v1.FollowChatRequest], *connect.ServerStream[v1.FollowChatResponse]) error {
+	return connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.web.v1.ChatService.FollowChat is not implemented"))
+}
+
+func (UnimplementedChatServiceHandler) UpdateChat(context.Context, *connect.Request[v1.UpdateChatRequest]) (*connect.Response[v1.UpdateChatResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.web.v1.ChatService.UpdateChat is not implemented"))
 }
 
 func (UnimplementedChatServiceHandler) SendPrompt(context.Context, *connect.Request[v1.SendPromptRequest]) (*connect.Response[v1.SendPromptResponse], error) {
@@ -298,8 +302,4 @@ func (UnimplementedChatServiceHandler) SendPrompt(context.Context, *connect.Requ
 
 func (UnimplementedChatServiceHandler) StopTurn(context.Context, *connect.Request[v1.StopTurnRequest]) (*connect.Response[v1.StopTurnResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.web.v1.ChatService.StopTurn is not implemented"))
-}
-
-func (UnimplementedChatServiceHandler) FollowChat(context.Context, *connect.Request[v1.FollowChatRequest], *connect.ServerStream[v1.FollowChatResponse]) error {
-	return connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.web.v1.ChatService.FollowChat is not implemented"))
 }
