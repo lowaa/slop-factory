@@ -301,8 +301,9 @@ reservations at startup.
 
 Worker publications in `revisions` retain the ticket, repo and agent IDs
 independently of agent history. The developer owns inputs in `attachments`.
-Each table references `objects.id`. For chat and feedback, store an
-`artifact.Reference` with the immutable object ID and original ticket
+Each table references `objects.id`. Store this UUID as
+`conversation.ArtifactRef.RevisionID` for chat and feedback. Build an
+`artifact.Reference` from that ID and the expected publication ticket
 (empty for a private attachment). Recheck it with `Store.Resolve` or
 `Store.OpenReference` at use time. A conversation link must separately
 record the session and any explicit delivery grant. Receiving a UUID alone
