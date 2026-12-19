@@ -199,6 +199,26 @@ func TestWebConfig(t *testing.T) {
 	}
 }
 
+func TestExternalOrigin(t *testing.T) {
+	t.Parallel()
+	for _, origin := range []string{"https://desk.example.test", "https://dev-1.test:8443"} {
+		cfg, err := parse(t, "web: {external_origin: '"+origin+"'}")
+		require.NoError(t, err)
+		assert.Equal(t, origin, cfg.Web.ExternalOrigin)
+	}
+	for _, origin := range []string{
+		"http://desk.test", "https://Desk.test", "https://*.test", "https://desk.test/",
+		"https://a@desk.test", "https://desk.test?x", "https://desk.test#x", "https://desk.test.",
+		"https://desk.test:443", "https://desk.test:080", "https://desk.test:65536", "https://desk.test:0",
+		"https://127.0.0.1", "https://127.1", "https://0x7f000001", "https://localhost", "https://a.test,https://b.test",
+	} {
+		_, err := parse(t, "web: {external_origin: '"+origin+"'}")
+		assert.ErrorContains(t, err, "web.external_origin", origin)
+	}
+	_, err := parse(t, "web: {listen: '0.0.0.0:7842', external_origin: 'https://desk.test'}")
+	assert.ErrorContains(t, err, "web.external_origin")
+}
+
 func TestArtifactQuotasMustBePositive(t *testing.T) {
 	t.Parallel()
 	for _, yaml := range []string{"artifacts: {max_bytes: 0}", "artifacts: {total_bytes: -1}"} {

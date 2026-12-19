@@ -22,9 +22,10 @@ const maxRequestBytes = 64 << 10
 
 type service struct {
 	*reads.Service
-	files   *media.Service
-	feed    Feed
-	exposed bool
+	files          *media.Service
+	feed           Feed
+	exposed        bool
+	externalOrigin string
 }
 
 func (s *service) GetCapabilities(context.Context, *connect.Request[webv1.GetCapabilitiesRequest]) (*connect.Response[webv1.GetCapabilitiesResponse], error) {
@@ -39,17 +40,24 @@ func handler(s *service, logger *slog.Logger) http.Handler {
 	path, rpc = webv1connect.NewMediaServiceHandler(s.files, connect.WithReadMaxBytes(maxRequestBytes))
 	mux.Handle("/api"+path, http.StripPrefix("/api", protectRPC(rpc)))
 	s.files.Register(mux)
-	safe := middleware.Recover(checkHost(mux), logger.Handler(), middleware.WithPanicSites())
+	safe := middleware.Recover(checkHost(mux, s.externalOrigin), logger.Handler(), middleware.WithPanicSites())
 	return middleware.SecurityHeaders(safe, false)
 }
 
-// Even on wildcard binds, only accept the destination of this connection.
-// Never trust a DNS name or proxy headers to establish the browser origin.
-func checkHost(next http.Handler) http.Handler {
+// Pair each authority with exactly one scheme. Forwarded headers never
+// participate. RPC and media handlers decide when Origin may be absent.
+func checkHost(next http.Handler, external string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		local, ok := r.Context().Value(http.LocalAddrContextKey).(*net.TCPAddr)
-		if !ok || !allowedHost(r.Host, local) {
+		expected := "http://" + r.Host
+		if "https://"+r.Host == external {
+			expected = external
+		} else if !ok || !allowedHost(r.Host, local) {
 			http.Error(w, "invalid host", http.StatusForbidden)
+			return
+		}
+		if origins := r.Header.Values("Origin"); len(origins) > 0 && !slices.Equal(origins, []string{expected}) {
+			http.Error(w, "invalid origin", http.StatusForbidden)
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -73,7 +81,7 @@ func protectRPC(next http.Handler) http.Handler {
 			http.Error(w, "POST required", http.StatusMethodNotAllowed)
 			return
 		}
-		if !slices.Equal(r.Header.Values("Origin"), []string{"http://" + r.Host}) ||
+		if len(r.Header.Values("Origin")) == 0 ||
 			!slices.Equal(r.Header.Values("Connect-Protocol-Version"), []string{"1"}) ||
 			!sameOrigin(r.Header.Values("Sec-Fetch-Site")) {
 			http.Error(w, "same-origin Connect request required", http.StatusForbidden)
