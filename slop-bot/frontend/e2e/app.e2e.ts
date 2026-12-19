@@ -29,6 +29,9 @@ async function checkCaches(page: Page) {
       element => element instanceof HTMLScriptElement ? element.src : element.href);
   });
   await page.evaluate(async () => { await navigator.serviceWorker.ready; });
+  const session = await page.context().newCDPSession(page);
+  const { installabilityErrors } = await session.send("Page.getInstallabilityErrors");
+  assert.deepEqual(installabilityErrors, []);
   await page.reload();
   await page.getByText("Connected", { exact: true }).waitFor();
   const cached = await page.evaluate(async () => {
@@ -64,8 +67,16 @@ await test("Go distribution and Vite both connect to the isolated daemon", { tim
     const remote = await browser.newPage({ viewport: { width: 360, height: 720 } });
     await connected(remote, daemon.origin);
     assert.equal(await remote.evaluate(() => window.isSecureContext), false);
-    const alert = remote.getByRole("alert");
+    const alert = remote.getByRole("alert").filter({ hasText: "No login" });
     assert.match(await alert.innerText(), /developer access/);
+    await remote.route("**/GetCapabilities", route => route.abort());
+    await remote.reload();
+    const retry = remote.getByRole("button", { name: "Try again" });
+    await retry.waitFor();
+    assert.equal(await alert.isVisible(), true);
+    await remote.unroute("**/GetCapabilities");
+    await retry.click();
+    await remote.getByText("Connected", { exact: true }).waitFor();
     await remote.getByRole("link", { name: "Open navigation" }).click();
     assert.equal(await alert.isVisible(), true);
     return;
