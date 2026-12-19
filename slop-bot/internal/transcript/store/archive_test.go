@@ -136,3 +136,17 @@ func TestTheLibraryFallsBackToTheRetainedCopy(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, entries, got, "then the retained one")
 }
+
+func TestSweepRetriesAfterFileRemovalAtDeadline(t *testing.T) {
+	t.Parallel()
+	f := newArchive(t)
+	ctx := t.Context()
+	require.NoError(t, f.archive.Keep(ctx, "t1-aaaaaa", "1", entries))
+	f.clock.Advance(24 * time.Hour)
+	// Simulate an interruption between unlink and index removal.
+	require.NoError(t, os.Remove(filepath.Join(f.dir, "t1-aaaaaa.jsonl")))
+	require.NoError(t, f.archive.Sweep(ctx))
+	rows, err := f.state.Transcripts.ForAgent(ctx, "t1-aaaaaa")
+	require.NoError(t, err)
+	assert.Empty(t, rows)
+}

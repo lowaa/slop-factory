@@ -93,7 +93,10 @@ func (c *Config) Effective() []Setting {
 		if r.name == "agents" {
 			note := "at least retention.transcripts"
 			if *r.d == 0 {
-				note = "kept for good, as transcripts are"
+				note = "kept for good"
+				if c.Retention.Transcripts == 0 {
+					note += ", as transcripts are"
+				}
 			}
 			e.derived(key, ShortDuration(r.d.D()), note)
 			continue

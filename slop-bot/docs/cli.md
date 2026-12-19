@@ -102,6 +102,7 @@ the two differ.
 | `install` | Run `doctor`'s checks and stop before writing anything if a required one fails. Otherwise write a commented default config and a stub briefing where there are none, install and (re)start the service, and print where everything is. |
 | `uninstall` | Stop and remove the service, ending the agents' sessions. Config, briefing, tickets and state stay. |
 | `upgrade-build` | Build slop-bot from source and replace the binary, keeping the old one as `<binary>.prev` and a copy of each database as `<db>.prev`, then restart the service if it runs that binary and is running. See below. Agents are refused it. |
+| `retention preview` | Show local expiry candidates and holds under the config file. Reads existing databases without a daemon or migrations. See [retention](concepts.md#transcripts-and-retention). |
 | `doctor` | Check the tools, each configured harness (installed, a tested version, signed in, model usable), repos, workspace, service manager, and that the shell and installed service agree on locations. Under "settings" it lists the config values derived from others (`max_live`, `retention.agents`, the autonomy budget) and what each `0` turns off. It warns of an XDG variable set to a relative path, which is ignored. Changes nothing, spends no tokens, and exits 1 when a required check fails. |
 | `paths` | Show where slop-bot keeps its files, and where each came from, with a warning for an XDG variable set to a relative path (ignored, as the XDG spec says). |
 | `health` | Check that the daemon is running and answering. |

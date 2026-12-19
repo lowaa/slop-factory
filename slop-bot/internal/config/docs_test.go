@@ -57,11 +57,12 @@ func TestTheDocsStateTheDefaults(t *testing.T) {
 		"agents.ask_reminder_after":               q(ShortDuration(DefaultAskReminderAfter)),
 		"agents.attach_lease":                     q(ShortDuration(DefaultAttachLease)),
 		"agents.move_grace":                       q(ShortDuration(DefaultMoveGrace)),
+		"retention.default":                       q(ShortDuration(DefaultRetention)),
 		"retention.transcripts":                   q(ShortDuration(DefaultRetention)),
 		"retention.events":                        q(ShortDuration(DefaultRetention)),
 		"retention.state_changes":                 q(ShortDuration(DefaultRetention)),
 		"retention.messages":                      q(ShortDuration(DefaultRetention)),
-		"retention.agents":                        q(ShortDuration(DefaultAgentRetention)),
+		"retention.agents":                        q(ShortDuration(DefaultRetention)),
 		"harnesses.<name>.limit_threshold":        q(DefaultLimitThreshold),
 	} {
 		require.Contains(t, docs, key, "the key table lists %s", key)

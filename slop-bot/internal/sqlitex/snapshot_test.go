@@ -114,3 +114,16 @@ func TestSnapshotToAnUnwritablePlaceFails(t *testing.T) {
 	assert.Equal(t, 0, widgets(t, src))
 	assert.DirExists(t, filepath.Join(inUse, "child"))
 }
+
+func TestReadFileRefusesWrites(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "existing.db")
+	db, err := open(t, path, migrations(t))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+	err = sqlitex.ReadFile(t.Context(), path, func(ctx context.Context, q sqlitex.Q) error {
+		_, err := q.NewRaw("DROP TABLE widgets").Exec(ctx)
+		return err
+	})
+	require.ErrorContains(t, err, "readonly")
+}

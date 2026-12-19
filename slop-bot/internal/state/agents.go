@@ -462,14 +462,17 @@ func (a *Agents) ForTicket(ctx context.Context, ticket ident.TicketID) ([]*Agent
 	})
 }
 
+// PendingMove selects the newest agent on a ticket when a handover
+// still needs a successor. Scheduling and retention must agree.
+const PendingMove = `(a.moved_to <> '' OR (a.state = 'released' AND a.handover_from <> '')) AND a.ended_at IS NOT NULL
+	AND NOT EXISTS (SELECT 1 FROM agents b WHERE b.ticket_id = a.ticket_id AND
+	(b.created_at > a.created_at OR (b.created_at = a.created_at AND b.rowid > a.rowid)))`
+
 // Moved finds tickets still owed a successor. A failed start leaves the
 // handover pending so a ticket already in progress can be retried.
 func (a *Agents) Moved(ctx context.Context, tickets []ident.TicketID) (map[ident.TicketID]bool, error) {
 	return a.ticketsWhere(ctx, "checking %d tickets for moves", tickets, func(q *bun.SelectQuery) *bun.SelectQuery {
-		return q.Where("(a.moved_to <> '' OR (a.state = ? AND a.handover_from <> ''))", StateReleased).Where("a.ended_at IS NOT NULL").
-			// Newest for its ticket: no agent was created after it.
-			Where("NOT EXISTS (SELECT 1 FROM agents b WHERE b.ticket_id = a.ticket_id AND " +
-				"(b.created_at > a.created_at OR (b.created_at = a.created_at AND b.rowid > a.rowid)))")
+		return q.Where(PendingMove)
 	})
 }
 

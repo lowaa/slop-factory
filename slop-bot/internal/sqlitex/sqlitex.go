@@ -276,3 +276,14 @@ func latestVersion(p *goose.Provider) int64 {
 	}
 	return latest
 }
+
+// ReadFile inspects one existing database without creating or migrating it.
+func ReadFile(ctx context.Context, path string, fn func(context.Context, Q) error) error {
+	raw, err := openExisting(path)
+	if err != nil {
+		return err
+	}
+	db := bun.NewDB(raw, sqlitedialect.New())
+	defer func() { _ = db.Close() }()
+	return db.RunInTx(ctx, &sql.TxOptions{ReadOnly: true}, func(ctx context.Context, tx bun.Tx) error { return fn(ctx, tx) })
+}

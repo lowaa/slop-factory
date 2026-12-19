@@ -13,7 +13,7 @@ import (
 // cutoff leaves that table alone. The sweep computes them from the
 // configured retention and its clock.
 type PruneCutoffs struct {
-	// Events deletes events appended before it.
+	// Events deletes unlinked events appended before it.
 	Events time.Time
 	// StateChanges deletes agent state history recorded before it.
 	StateChanges time.Time
@@ -71,7 +71,7 @@ type pruneStep struct {
 func (p *Pruner) Prune(ctx context.Context, c *PruneCutoffs) (*PruneResult, error) {
 	var r PruneResult
 	steps := []pruneStep{
-		{"events", c.Events, &r.Events, "events", "at < ?"},
+		{"events", c.Events, &r.Events, "events", "at < ? AND ticket_id = '' AND agent_id = ''"},
 		{"agent state changes", c.StateChanges, &r.StateChanges, "agent_state_changes", "at < ?"},
 		{"delivered messages", c.DeliveredMessages, &r.Messages, "messages", `status <> 'queued' AND coalesce(read_at, delivered_at) < ?
 			AND id NOT IN (SELECT message_id FROM asks WHERE closed_at IS NULL)`},

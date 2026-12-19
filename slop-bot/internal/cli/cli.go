@@ -135,6 +135,7 @@ func (a *app) root() *cobra.Command {
 		a.worktreesCmd(),
 		a.harnessCmd(),
 		a.configCmd(),
+		a.retentionCmd(),
 		a.tuiCmd(),
 		a.hookCmd(),
 		a.rpcHostCmd(),

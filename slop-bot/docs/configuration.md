@@ -126,11 +126,12 @@ Durations are Go duration strings: `15m`, `24h`, `720h`.
 | `agents.auto_move.after` | duration | none (off) | How long a harness must be held by its [plan limit](concepts.md#plan-limit-holds) before its agents are moved off it. Set with `agents.auto_move.to`. |
 | `agents.auto_move.to` | list | none (off) | The configured harnesses an automatic move goes to, in order of preference: the first that can run the ticket and isn't held takes it. Background tickets also skip harnesses at their weekly background cap. Set with `agents.auto_move.after`. |
 | `agents.ask_reminder_after` | duration | `24h` | How long an `ask` may go unanswered before you are reminded of it, once per ask, in your inbox. `0s` turns reminders off. Not negative. |
-| `retention.transcripts` | duration | `720h` (30 days) | How long a retained transcript is kept after its agent ends. For every `retention.*` key, `0s` keeps them for good; negative is an error. |
-| `retention.events` | duration | `720h` (30 days) | How long the event log keeps events. |
-| `retention.state_changes` | duration | `720h` (30 days) | How long agents' state history is kept. |
-| `retention.messages` | duration | `720h` (30 days) | How long a message is kept once delivered or read. Queued messages, and open asks, are kept however old. |
-| `retention.agents` | duration | derived: the larger of `2160h` (90 days) and `retention.transcripts` (for good when transcripts are) | How long an ended agent's record is kept, with its worktree list and history. Must be at least `retention.transcripts` (an error otherwise), so a retained transcript can still be found by its ticket's id. An agent released to a person (`attach --no-resume`) is kept for good: its record keeps new agents off the ticket. So is one whose worktrees couldn't be cleaned up: slop-bot's own cleanup forgets each worktree it removes, but one you remove by hand stays recorded, and keeps its agent for good. |
+| `retention.default` | duration | `2160h` (90 days) | Local retention window. For all retention settings, `0s` means indefinite and negative values are invalid. See [linked retention](concepts.md#transcripts-and-retention). |
+| `retention.transcripts` | duration | follows `retention.default` (`2160h`) | Legacy window for retained copies. Existing file deadlines are also respected. |
+| `retention.events` | duration | follows `retention.default` (`2160h`) | Legacy event window. Applies directly to events without an agent or ticket. |
+| `retention.state_changes` | duration | follows `retention.default` (`2160h`) | Legacy agent history window. |
+| `retention.messages` | duration | follows `retention.default` (`2160h`) | Legacy message window. Open questions and queued messages stay protected. |
+| `retention.agents` | duration | longer of `retention.default` (`2160h`) and `retention.transcripts` | Legacy agent window. When both agent and transcript windows are explicit, the agent window must cover the transcript window. |
 | `doctor.require` | list of strings | empty | Binaries your workflow needs on `PATH` (`gh`, linters). slop-bot doesn't use them, but its agents will; `doctor` fails when one is missing. Entries must not be blank. |
 
 If `harnesses` is empty, it holds just the default harness with all
@@ -208,11 +209,7 @@ agents:
     to: [codex, claude-code]
 
 retention:
-  transcripts: 720h
-  events: 720h
-  state_changes: 720h
-  messages: 720h
-  agents: 2160h
+  default: 2160h
 
 doctor:
   require: [gh]

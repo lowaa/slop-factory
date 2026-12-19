@@ -211,6 +211,17 @@ func (e *Events) ReadAfter(ctx context.Context, after int64, limit int) ([]Event
 	return sqlitex.MapRows(rows, (*eventRow).event), nil
 }
 
+// Retained pages a fresh history read up to the initial high-water mark.
+// Unlike resuming a cursor, this may cross gaps left by unlinked events.
+func (e *Events) Retained(ctx context.Context, after, through int64, limit int) ([]Event, error) {
+	var rows []eventRow
+	err := e.db.Reader().NewSelect().Model(&rows).Where("seq > ? AND seq <= ?", after, through).Order("seq").Limit(int64(limit)).Scan(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("state: reading retained events: %w", err)
+	}
+	return sqlitex.MapRows(rows, (*eventRow).event), nil
+}
+
 // Follow is ReadAfter that waits: it returns as soon as there is at least
 // one event past after. A follower resumes from the last Seq it saw. It
 // returns ctx's error when ctx ends, and ErrClosed once Close is called.
