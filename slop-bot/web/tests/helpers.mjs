@@ -41,6 +41,7 @@ export function mockApi(initialTickets, options = {}) {
     nextCommentId: 1,
     requests: [],
     transcripts: clone(options.transcripts || {}),
+    inbox: clone(options.inbox || []),
   };
   const token = options.token || null;
 
@@ -181,6 +182,20 @@ export function mockApi(initialTickets, options = {}) {
         else target.assignee = raw === "me" ? "maintainer" : raw;
         target.updated_at = new Date().toISOString();
         return respond(200, publicTicket(target));
+      }
+      if (path === "/v1/inbox" && method === "GET") {
+        return respond(200, clone(state.inbox.filter((m) => m.status !== "read")));
+      }
+      if (path === "/v1/inbox/ack" && method === "POST") {
+        const ids = new Set(Array.isArray(body?.ids) ? body.ids : []);
+        let read = 0;
+        for (const message of state.inbox) {
+          if (ids.has(message.id)) {
+            message.status = "read";
+            read++;
+          }
+        }
+        return respond(200, { read });
       }
       if ((match = /^\/v1\/transcript\/([^/]+)$/.exec(path)) && method === "GET") {
         const id = decodeURIComponent(match[1]);

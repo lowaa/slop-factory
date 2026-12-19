@@ -7,15 +7,34 @@ export interface HeaderHandlers {
   onRefresh: () => void;
   onNewTicket: () => void;
   onOpenSettings: () => void;
+  onInbox: () => void;
 }
 
 export interface HeaderView {
   update(tickets: Ticket[]): void;
   setRefreshing(refreshing: boolean): void;
+  setUnread(count: number): void;
 }
 
 export function createHeader(handlers: HeaderHandlers): { el: HTMLElement; view: HeaderView } {
   const summary = h("div", { class: "app-header__summary", "data-testid": "summary" });
+  const inboxBadge = h("span", {
+    class: "app-header__badge",
+    "data-testid": "inbox-count",
+    hidden: true,
+  });
+  const inboxBtn = h(
+    "button",
+    {
+      type: "button",
+      class: "btn",
+      "data-testid": "inbox-button",
+      title: "Inbox",
+      onclick: handlers.onInbox,
+    },
+    "Inbox",
+    inboxBadge,
+  );
   const refreshBtn = h(
     "button",
     {
@@ -58,7 +77,7 @@ export function createHeader(handlers: HeaderHandlers): { el: HTMLElement; view:
       h("span", { class: "app-header__title", text: "slop-bot kanban" }),
     ),
     summary,
-    h("div", { class: "app-header__actions" }, refreshBtn, tokenBtn, newBtn),
+    h("div", { class: "app-header__actions" }, inboxBtn, refreshBtn, tokenBtn, newBtn),
   );
 
   const view: HeaderView = {
@@ -76,6 +95,10 @@ export function createHeader(handlers: HeaderHandlers): { el: HTMLElement; view:
     setRefreshing(refreshing) {
       refreshBtn.disabled = refreshing;
       refreshBtn.textContent = refreshing ? "Refreshing…" : "Refresh";
+    },
+    setUnread(count) {
+      inboxBadge.textContent = count > 0 ? String(count) : "";
+      inboxBadge.hidden = count <= 0;
     },
   };
 

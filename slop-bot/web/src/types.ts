@@ -148,3 +148,13 @@ export interface TranscriptEntry {
     cache_write?: number;
   };
 }
+
+export interface InboxMessage {
+  id: number;
+  from: string;
+  to: string;
+  kind: string;
+  body: string;
+  status: string;
+  created_at: string;
+}

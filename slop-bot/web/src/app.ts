@@ -2,6 +2,7 @@ import { ApiError, api, setUnauthorizedHandler } from "./api";
 import { Board } from "./components/board";
 import { confirmDialog } from "./components/confirm_dialog";
 import { createHeader, type HeaderView } from "./components/header";
+import { InboxPopover } from "./components/inbox_popover";
 import { TicketDrawer } from "./components/ticket_drawer";
 import { openTicketForm } from "./components/ticket_form";
 import { tokenDialog } from "./components/token_dialog";
@@ -10,6 +11,7 @@ import { h, clear } from "./dom";
 import type {
   Comment,
   CreateTicketInput,
+  InboxMessage,
   PatchTicketInput,
   Ticket,
 } from "./types";
@@ -56,6 +58,7 @@ export class App {
   private readonly headerView: HeaderView;
   private readonly board: Board;
   private readonly drawer: TicketDrawer;
+  private readonly inboxPopover: InboxPopover;
   private readonly boardEl: HTMLElement;
   private readonly stateEl: HTMLElement;
   private readonly bannerEl: HTMLElement;
@@ -69,6 +72,8 @@ export class App {
   private tokenPrompt: Promise<boolean> | null = null;
   private authDismissed = false;
   private pollTimer: number | null = null;
+  private inboxUnread: InboxMessage[] = [];
+  private inboxMessages: InboxMessage[] = [];
 
   constructor(root: HTMLElement) {
     this.root = root;
@@ -78,6 +83,7 @@ export class App {
       onRefresh: () => void this.refreshNow(true),
       onNewTicket: () => this.openCreateDialog(),
       onOpenSettings: () => void this.openSettings(),
+      onInbox: () => void this.openInbox(),
     });
     this.headerView = header.view;
 
@@ -118,10 +124,11 @@ export class App {
     });
 
     this.overlayEl = h("div", { id: "overlay-root" });
+    this.inboxPopover = new InboxPopover({ onClose: () => { this.inboxMessages = []; } });
 
     const main = h("main", { class: "app-main" }, this.stateEl, this.boardEl);
     const shell = h("div", { class: "app-shell" }, header.el, this.bannerEl, main);
-    this.root.append(shell, this.drawer.el, this.overlayEl);
+    this.root.append(shell, this.drawer.el, this.inboxPopover.el, this.overlayEl);
 
     setUnauthorizedHandler(() => this.requireToken());
 
@@ -129,13 +136,19 @@ export class App {
       if (document.visibilityState === "visible") this.tick();
     });
     document.addEventListener("keydown", (event) => {
-      if (
-        event.key === "Escape" &&
-        this.drawer.isOpen() &&
-        !document.querySelector("dialog[open]")
-      ) {
-        this.closeTicket();
+      if (event.key !== "Escape" || document.querySelector("dialog[open]")) return;
+      if (this.inboxPopover.isOpen()) {
+        this.inboxPopover.close();
+        return;
       }
+      if (this.drawer.isOpen()) this.closeTicket();
+    });
+    document.addEventListener("pointerdown", (event) => {
+      if (!this.inboxPopover.isOpen()) return;
+      const target = event.target;
+      if (!(target instanceof Element) || this.inboxPopover.el.contains(target)) return;
+      if (target.closest('[data-testid="inbox-button"]')) return;
+      this.inboxPopover.close();
     });
     document.addEventListener("pointerdown", (event) => {
       if (!this.drawer.isOpen()) return;
@@ -179,10 +192,10 @@ export class App {
     this.refreshing = (async () => {
       try {
         if (showBusy) this.headerView.setRefreshing(true);
-        await Promise.all([this.refreshList(), this.refreshDetail()]);
+        await Promise.all([this.refreshList(), this.refreshDetail(), this.refreshInbox()]);
         while (this.refreshQueued) {
           this.refreshQueued = false;
-          await Promise.all([this.refreshList(), this.refreshDetail()]);
+          await Promise.all([this.refreshList(), this.refreshDetail(), this.refreshInbox()]);
         }
       } finally {
         this.refreshing = null;
@@ -235,6 +248,51 @@ export class App {
       const message = errorText(error);
       this.state.detailError = message;
       if (!this.state.detail) this.drawer.update(null, message);
+    }
+  }
+
+  private async openInbox(): Promise<void> {
+    if (this.inboxPopover.isOpen()) {
+      this.inboxPopover.close();
+      return;
+    }
+    this.inboxMessages = [...this.inboxUnread];
+    this.inboxPopover.open();
+    this.inboxPopover.show(this.inboxMessages);
+    void this.ackInbox(this.inboxUnread);
+    void this.refreshInbox();
+  }
+
+  private async ackInbox(messages: InboxMessage[]): Promise<void> {
+    if (messages.length === 0) return;
+    this.inboxUnread = [];
+    this.headerView.setUnread(0);
+    try {
+      await api.ackInbox(messages.map((m) => m.id));
+    } catch {
+      // The next poll brings anything still unread back.
+    }
+  }
+
+  private async refreshInbox(): Promise<void> {
+    try {
+      const messages = await api.inbox();
+      if (this.inboxPopover.isOpen()) {
+        const seen = new Set(this.inboxMessages.map((m) => m.id));
+        const fresh = messages.filter((m) => !seen.has(m.id));
+        if (fresh.length > 0) {
+          this.inboxMessages = [...this.inboxMessages, ...fresh].sort((a, b) => a.id - b.id);
+          this.inboxPopover.show(this.inboxMessages);
+        } else if (this.inboxMessages.length === 0) {
+          this.inboxPopover.show([]);
+        }
+        await this.ackInbox(messages);
+        return;
+      }
+      this.inboxUnread = messages;
+      this.headerView.setUnread(messages.length);
+    } catch (error) {
+      if (this.inboxPopover.isOpen()) this.inboxPopover.setError(errorText(error));
     }
   }
 

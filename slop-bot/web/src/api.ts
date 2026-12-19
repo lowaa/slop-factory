@@ -1,4 +1,4 @@
-import type { Comment, CreateTicketInput, PatchTicketInput, Ticket, TranscriptEntry } from "./types";
+import type { Comment, CreateTicketInput, InboxMessage, PatchTicketInput, Ticket, TranscriptEntry } from "./types";
 
 // The daemon serves the UI on its own origin, so /v1 is same-origin. Vite's
 // dev proxy forwards it to the daemon or the mock server.
@@ -126,6 +126,9 @@ export const api = {
     request<Ticket>("POST", `${ticketPath(id)}/assign`, { assignee }),
   addComment: (id: string, body: string): Promise<Comment> =>
     request<Comment>("POST", `${ticketPath(id)}/comments`, { body }),
+  inbox: (): Promise<InboxMessage[]> => request<InboxMessage[]>("GET", "/inbox"),
+  ackInbox: (ids: number[]): Promise<{ read: number }> =>
+    request<{ read: number }>("POST", "/inbox/ack", { ids }),
   transcript: (
     id: string,
     opts: { after?: number; before?: number; tail?: number; full?: boolean } = {},
