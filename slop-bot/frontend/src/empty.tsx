@@ -8,6 +8,7 @@ import "./empty.scss";
 const empty = {
   chat: ["Start a conversation", "Messages in global chat will appear here."],
   work: ["No tickets yet", "Tickets will appear here when work is assigned."],
+  watch: ["No active workers", "Live workers appear here."],
   attention: ["You’re all caught up", "Questions and decisions that need you will appear here."],
   history: ["No history yet", "Past conversations will appear here."],
 };
