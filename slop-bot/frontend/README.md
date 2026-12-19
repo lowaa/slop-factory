@@ -26,7 +26,11 @@ runs Playwright against a fresh loopback Vite server. Omit the argument
 for both suites. CI runs these through `js-components/test.sh`.
 
 From `slop-bot/frontend`, run `npm run test:e2e` for the integrated Playwright
-and proxy tests. Run `npm run test:upgrade` from a full clone after committing.
+and proxy tests. Run the files serially so the isolated daemon fixtures
+can reuse the first Go build on a cold cache. Each browser test keeps
+its own timeout and temporary home.
+
+Run `npm run test:upgrade` from a full clone after committing.
 It builds the pre-web CLI from history and runs its Go-only sparse upgrade
 against local HEAD, then repeats the upgrade. Neither test installs a service.
 
