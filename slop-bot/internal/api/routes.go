@@ -33,6 +33,8 @@ var (
 	ReadyToMergeRoute = Route[ReadyToMerge, OK]{Method: http.MethodPost, Pattern: "/v1/ready-to-merge", Who: AgentOnly, Timeout: asksAForge}
 	DoneRoute         = Route[Done, OK]{Method: http.MethodPost, Pattern: "/v1/done", Who: AgentOnly, Timeout: asksAForge}
 	NoteRoute         = Route[Note, OK]{Method: http.MethodPost, Pattern: "/v1/status/note", Who: AgentOnly}
+	ReviewRoute       = Route[ReviewCommand, OK]{Method: http.MethodPost, Pattern: "/v1/review", Who: AgentOnly}
+	WaitRoute         = Route[Note, OK]{Method: http.MethodPost, Pattern: "/v1/wait", Who: AgentOnly}
 
 	// The user's review streams: what agents ask, and the tickets waiting on
 	// a decision. Agents' questions are theirs and the user's.
@@ -105,6 +107,7 @@ var (
 	ListTicketsRoute   = Route[None, []Ticket]{Method: http.MethodGet, Pattern: "/v1/tickets"}
 	GetTicketRoute     = Route[None, Ticket]{Method: http.MethodGet, Pattern: "/v1/tickets/{id}"}
 	UpdateTicketRoute  = Route[TicketChange, Ticket]{Method: http.MethodPatch, Pattern: "/v1/tickets/{id}"}
+	DeleteTicketRoute  = Route[None, OK]{Method: http.MethodDelete, Pattern: "/v1/tickets/{id}", Who: UserOnly}
 	AssignRoute        = Route[Assign, Ticket]{Method: http.MethodPost, Pattern: "/v1/tickets/{id}/assign"}
 	CommentRoute       = Route[NewComment, Comment]{Method: http.MethodPost, Pattern: "/v1/tickets/{id}/comments", Status: http.StatusCreated}
 	AddBlockerRoute    = Route[NewBlocker, BlockerChange]{Method: http.MethodPost, Pattern: "/v1/tickets/{id}/blockers"}

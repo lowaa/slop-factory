@@ -35,8 +35,17 @@ tokens as the daemon:
 ./dev.sh env slop-bot ticket list
 ```
 
-The dev socket is printed by `./dev.sh env slop-bot paths`. Stop the
-`dev.sh daemon` process to stop both the daemon and its `entr` watch.
+The dev socket is printed by `./dev.sh env slop-bot paths`. The generated
+dev config also turns on the team workflow (`workflow.enabled: true`) and
+serves the optional HTTP API/UI on `0.0.0.0:8787` (`web.listen`); open
+`http://<this-host>:8787/v1/health` from another device to check it. The
+kanban UI lives in `web/`; build it once with `cd web && npm ci && npm run
+build` and the daemon serves it at `http://<this-host>:8787/` (`web.ui_dir`).
+For live UI development run `npm run dev` in `web/` (Vite on
+`0.0.0.0:5173`, proxying `/v1` to the daemon) and poke
+`http://<this-host>:5173/`. Change `web.token` in the generated config if
+you want the listener to require a bearer token. Stop the `dev.sh daemon`
+process to stop both the daemon and its `entr` watch.
 
 ## External services
 

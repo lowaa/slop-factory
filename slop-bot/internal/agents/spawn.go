@@ -66,43 +66,21 @@ func (m *Manager) spawnAgent(ctx context.Context, t *tickets.Ticket, pool state.
 	if err != nil {
 		return err
 	}
+	ar, err := m.prepareRole(ctx, t)
+	if err != nil {
+		return err
+	}
 	m.spawning.RLock()
 	c, err := m.createAgent(ctx, t, pool, from)
 	m.spawning.RUnlock()
 	if err != nil || c == nil {
 		return err
 	}
-	id, h, spec, wts, token, blocked := c.id, c.h, c.spec, c.wts, c.token, c.blocked
-	ws, err := m.workspace(&workspaceArgs{id: id, ticket: t, spec: spec, wts: wts, token: token})
+	_, err = m.launchAgent(ctx, t, pool, from, c, ar)
 	if err != nil {
-		m.failStart(ctx, id, t, err)
 		return err
 	}
-	conv, err := h.Start(ctx, ws, nil)
-	if err != nil {
-		m.failStart(ctx, id, t, err)
-		return fmt.Errorf("agents: starting %s for ticket %s: %w", h.Name(), t.ID, err)
-	}
-	a, err := m.adopt(ctx, &agentArgs{id: id, ticket: t.ID, harness: spec.Harness, pool: pool, caps: h.Capabilities(),
-		recorded: agentfsm.Persisted{State: state.StateStarting, BlockedTold: blocked}, sess: &started{conv: conv, caps: h.Capabilities(), dir: ws.Dir}})
-	if err != nil {
-		// Turned away by the drain's fence (adopt stopped the conversation):
-		// a start cut short by the stop, so released and cleaned up without
-		// parking the ticket, which a live record left behind would block.
-		// One whose harness wouldn't stop keeps its record and worktrees:
-		// cleaning up under it would delete what it is working in. adopt
-		// recorded its conversation, so the next start resumes it, or adopts
-		// its session where the harness's outlive the daemon.
-		if !errors.Is(err, errStillRunning) {
-			m.failStart(ctx, id, t, err)
-		}
-		return err
-	}
-	m.event(ctx, EventSpawned, id, t.ID, &api.SpawnedPayload{Harness: spec.Harness, Driver: h.Driver()})
-	if err := m.kickOff(ctx, a, m.kickoffBody(ctx, from, id, t, wts)); err != nil {
-		m.abortStart(ctx, a, t, err)
-		return err
-	}
+	id := c.id
 	if from != nil {
 		if err := m.storeWrite(func(ctx context.Context) error { return m.opts.State.Agents.HandoverComplete(ctx, id) }); err != nil {
 			m.opts.Logger.Warn("agents: recording a completed handover", "agent", id, "err", err)
@@ -112,6 +90,49 @@ func (m *Manager) spawnAgent(ctx context.Context, t *tickets.Ticket, pool state.
 	// open ticket's work starts now: no event may come to say so.
 	m.syncNow(ctx, t.ID)
 	return nil
+}
+
+// launchAgent starts c's harness with its workspace and briefing, adopts the
+// live agent, announces it and sends the kick-off. It returns the live agent.
+func (m *Manager) launchAgent(ctx context.Context, t *tickets.Ticket, pool state.Pool, from *state.Agent, c *created, ar *agentRole) (*agent, error) {
+	id, h, spec, wts, token, blocked := c.id, c.h, c.spec, c.wts, c.token, c.blocked
+	ws, err := m.workspace(&workspaceArgs{id: id, ticket: t, spec: spec, wts: wts, token: token, role: ar.role, roleBrief: ar.brief, cwd: ar.cwd})
+	if err != nil {
+		m.failStart(ctx, id, t, err)
+		return nil, err
+	}
+	var ref *harness.ConversationRef
+	if r := ar.resume; r != nil && r.Harness == spec.Harness && r.ConversationID != "" {
+		ref = &harness.ConversationRef{Harness: r.Harness, Driver: r.Driver, ID: r.ConversationID}
+	}
+	conv, err := h.Start(ctx, ws, ref)
+	if err != nil {
+		m.failStart(ctx, id, t, err)
+		return nil, fmt.Errorf("agents: starting %s for ticket %s: %w", h.Name(), t.ID, err)
+	}
+	a, err := m.adopt(ctx, &agentArgs{id: id, ticket: t.ID, harness: spec.Harness, pool: pool, caps: h.Capabilities(),
+		recorded: agentfsm.Persisted{State: state.StateStarting, BlockedTold: blocked}, sess: &started{conv: conv, caps: h.Capabilities(), dir: ws.Dir}})
+	if err != nil {
+		// Turned away by the drain's fence (adopt stopped the conversation):
+		// a start cut short by the stop, so released and cleaned up without
+		// parking the ticket, which a live record left behind would block.
+		// One whose harness wouldn't stop keeps its record and worktrees:
+		// cleaning up under it would delete what it is working in.
+		if !errors.Is(err, errStillRunning) {
+			m.failStart(ctx, id, t, err)
+		}
+		return nil, err
+	}
+	m.event(ctx, EventSpawned, id, t.ID, &api.SpawnedPayload{Harness: spec.Harness, Driver: h.Driver()})
+	pr := ""
+	if ar.wf != nil {
+		pr = ar.wf.PR
+	}
+	if err := m.kickOff(ctx, a, m.kickoffBodyRole(ctx, from, id, t, wts, roleKickInfo{role: ar.role, pr: pr})); err != nil {
+		m.abortStart(ctx, a, t, err)
+		return nil, err
+	}
+	return a, nil
 }
 
 // created is an agent createAgent recorded, for spawnAgent to start.
@@ -457,11 +478,13 @@ type started struct {
 
 // workspaceArgs are what a workspace is made from.
 type workspaceArgs struct {
-	id     ident.AgentID
-	ticket *tickets.Ticket
-	spec   tickets.AgentSpec
-	wts    []*worktree.Worktree
-	token  string
+	id        ident.AgentID
+	ticket    *tickets.Ticket
+	spec      tickets.AgentSpec
+	wts       []*worktree.Worktree
+	token     string
+	role      string
+	roleBrief string
 	// cwd is where the conversation started, for a resume; "" starts it in
 	// the primary worktree, or the agent's own directory without one.
 	cwd string
@@ -480,6 +503,8 @@ func (m *Manager) workspace(args *workspaceArgs) (*harness.Workspace, error) {
 		Ticket: briefing.Ticket{
 			ID: string(t.ID), Title: t.Title, AutoMerge: t.AutoMerge, Branches: worktree.TicketBranches(t.ID),
 		},
+		Role:               args.role,
+		RoleBrief:          args.roleBrief,
 		CLI:                m.opts.CLI,
 		Nudges:             m.cfg().Agents.Nudges,
 		Autonomy:           m.autonomy(context.Background()),
@@ -547,10 +572,18 @@ func kickoff(t *tickets.Ticket) string {
 
 // kickoffBody is the kick-off for agent id on t, with the handover from
 // the moved agent from, if t's last agent was one.
-func (m *Manager) kickoffBody(ctx context.Context, from *state.Agent, id ident.AgentID, t *tickets.Ticket, wts []*worktree.Worktree) string {
+type roleKickInfo struct {
+	role string
+	pr   string
+}
+
+func (m *Manager) kickoffBodyRole(ctx context.Context, from *state.Agent, id ident.AgentID, t *tickets.Ticket, wts []*worktree.Worktree, k roleKickInfo) string {
 	body := kickoff(t)
+	if k.role != "" {
+		body = roleKickoff(k.role, t, k.pr)
+	}
 	if from != nil {
-		body += "\n\n" + m.takeOver(ctx, from, id, t, wts)
+		body += "\n\n" + m.takeOverRole(ctx, from, id, t, wts, k.role)
 	}
 	return body
 }
@@ -761,5 +794,54 @@ func (m *Manager) adoptAttached(ctx context.Context, rec *state.Agent) {
 	}
 	if !m.slots.keep(a, true) {
 		m.opts.Logger.Warn("agents: not taking on an attached agent: the daemon is stopping", "agent", rec.ID)
+	}
+}
+
+// agentRole is what the team workflow decides about a new agent before it
+// is created: its role briefing, a dev conversation to resume and where
+// that conversation started.
+type agentRole struct {
+	wf     *state.Workflow
+	role   string
+	brief  string
+	cwd    string
+	resume *state.Agent
+}
+
+func (m *Manager) prepareRole(ctx context.Context, t *tickets.Ticket) (*agentRole, error) {
+	wf, role, err := m.workflowFor(ctx, t)
+	if err != nil {
+		return nil, err
+	}
+	ar := &agentRole{wf: wf, role: role}
+	if role == "" {
+		return ar, nil
+	}
+	ar.brief = briefing.RoleBrief(role, m.opts.CLI, string(t.ID), m.roleInstructions(role))
+	m.markRoleStage(ctx, wf, role)
+	if role == briefing.RoleDev && wf != nil && wf.ResumeAgent != "" {
+		prev, gErr := m.opts.State.Agents.Get(ctx, wf.ResumeAgent)
+		if gErr == nil && prev.ConversationID != "" {
+			ar.resume, ar.cwd = prev, prev.ConversationDir
+		}
+	}
+	return ar, nil
+}
+
+func (m *Manager) markRoleStage(ctx context.Context, wf *state.Workflow, role string) {
+	if wf == nil {
+		return
+	}
+	switch role {
+	case briefing.RoleDev:
+		if wf.Stage == "dev_ready" || wf.Stage == "changes_requested" {
+			wf.Stage = "dev_working"
+			_ = m.opts.State.Workflow.Upsert(ctx, wf)
+		}
+	case briefing.RoleReview:
+		if wf.Stage == "in_review" {
+			wf.Stage = "reviewing"
+			_ = m.opts.State.Workflow.Upsert(ctx, wf)
+		}
 	}
 }

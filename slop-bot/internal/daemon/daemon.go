@@ -102,6 +102,7 @@ type Daemon struct {
 	// Set by build.
 	startedAt   time.Time
 	server      *control.Server
+	web         *webServer
 	agents      *agents.Manager
 	reviews     *reviews.Service
 	triggers    *triggers.Service
@@ -265,6 +266,7 @@ func (d *Daemon) build() (*lifecycle.Group, error) {
 	d.triggers = triggers.New(&triggers.Options{Config: d.live, History: triggers.GitHistory{Git: git}, State: d.state, Tickets: d.tickets, User: d.user, Clock: o.Clock})
 	d.server = control.NewServer(&control.ServerOptions{Logger: o.Logger, Errors: ErrorCodes(), Version: version.String()})
 	d.routes()
+	d.web = d.buildWeb()
 	return lifecycle.NewGroup(o.Logger,
 		&lifecycle.Func{
 			N:         "ticket feed",
@@ -288,6 +290,8 @@ func (d *Daemon) build() (*lifecycle.Group, error) {
 			// socket file.
 			StopFunc: func(ctx context.Context) error { return d.server.Stop(ctx) },
 		},
+		// The optional TCP web server: kanban API/UI and GitHub webhooks.
+		&lifecycle.Func{N: "web server", StartFunc: func(context.Context) error { return d.web.start() }, StopFunc: func(ctx context.Context) error { return d.web.stop(ctx) }},
 		// Stopped after the agents, which let go of their sessions first;
 		// started after them, once they have taken their sessions back.
 		d.tuiSessions(),
@@ -296,6 +300,7 @@ func (d *Daemon) build() (*lifecycle.Group, error) {
 		&agentsComponent{manager: d.agents},
 		d.orphanedSessions(),
 		&lifecycle.Periodic{N: "repo triggers", Every: time.Hour, Clock: o.Clock, Logger: o.Logger, Run: d.triggers.Sweep},
+		d.workflowPoll(),
 	).BoundExits(shutdown.ExitWait, o.Clock), nil
 }
 
@@ -324,9 +329,16 @@ func (d *Daemon) routes() {
 		Tickets: d.tickets, Config: d.live, User: d.user,
 		Live: liveAgents{d.state.Agents}, Autonomy: auto, Teller: d.agents,
 	})
-	views := &views{svc: svc, reviews: d.state.Reviews}
+	var githubProjects map[string]string
+	if o.Config.Ticketing.System == "github" {
+		githubProjects = map[string]string{}
+		for _, r := range o.Config.Repos {
+			githubProjects[r.Name] = r.Project
+		}
+	}
+	views := &views{svc: svc, reviews: d.state.Reviews, workflow: d.state.Workflow, githubProjects: githubProjects}
 	debts := debt.New(&debt.Options{Store: d.state.Debts, Tickets: ticketStatus{d.tickets}, Config: o.Config})
-	(&ticketRoutes{svc: svc, views: views, reviews: d.reviews, debt: debts, audits: d.triggers, mover: d.agents, history: d.state.Agents}).register(d.server)
+	(&ticketRoutes{svc: svc, views: views, reviews: d.reviews, debt: debts, audits: d.triggers, mover: d.agents, history: d.state.Agents, workflow: d.state.Workflow, cfg: d.live, notify: d.agents, logger: o.Logger}).register(d.server)
 	(&debtRoutes{log: debts}).register(d.server)
 	(&agentRoutes{
 		agents: d.agents, inbox: d.state.Messages, asks: d.state.Messages, tickets: svc, views: views,

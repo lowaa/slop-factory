@@ -95,6 +95,13 @@ repos: []
 # agents: {nudges: {{.D.Nudges}}, stall_after: {{.D.StallAfter}}, ask_reminder_after: {{.D.AskReminderAfter}}}
 # log_level: {{.D.LogLevel}}
 
+# Opt-in team workflow and optional HTTP server (kanban/API, GitHub webhooks).
+# workflow:
+#   enabled: true
+# web:
+#   listen: 0.0.0.0:8787
+#   token: change-me
+
 # Binaries your workflow needs, for ` + "`slop-bot doctor`" + ` to check, e.g. [gh].
 doctor:
   require: []

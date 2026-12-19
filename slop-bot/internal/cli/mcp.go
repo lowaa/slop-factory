@@ -1,0 +1,423 @@
+package cli
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/url"
+	"strings"
+
+	"github.com/spf13/cobra"
+
+	"github.com/lowaa/slop-factory/slop-bot/internal/api"
+	"github.com/lowaa/slop-factory/slop-bot/internal/control"
+	"github.com/lowaa/slop-factory/slop-bot/internal/version"
+)
+
+// mcpCmd runs a stdio MCP server exposing the daemon's ticket and review
+// routes as tools. It talks to the daemon as whoever invokes it: a human
+// with no token, or an agent with its SLOP_BOT_AGENT_TOKEN.
+func (a *app) mcpCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "mcp",
+		Short: "Serve slop-bot ticket/review tools over stdio MCP",
+		Args:  cobra.NoArgs,
+		RunE:  a.serveMCP,
+	}
+}
+
+type mcpRequest struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id,omitempty"`
+	Method  string          `json:"method"`
+	Params  json.RawMessage `json:"params,omitempty"`
+}
+
+type mcpResponse struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id,omitempty"`
+	Result  any             `json:"result,omitempty"`
+	Error   *mcpError       `json:"error,omitempty"`
+}
+
+type mcpError struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+}
+
+type mcpTool struct {
+	Name        string         `json:"name"`
+	Description string         `json:"description"`
+	InputSchema map[string]any `json:"inputSchema"`
+}
+
+type mcpContent struct {
+	Type string `json:"type"`
+	Text string `json:"text"`
+}
+
+type mcpToolResult struct {
+	Content []mcpContent `json:"content"`
+	IsError bool         `json:"isError,omitempty"`
+}
+
+func (a *app) serveMCP(cmd *cobra.Command, _ []string) error {
+	sc := bufio.NewScanner(cmd.InOrStdin())
+	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
+	enc := json.NewEncoder(cmd.OutOrStdout())
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" {
+			continue
+		}
+		var req mcpRequest
+		if err := json.Unmarshal([]byte(line), &req); err != nil {
+			_ = enc.Encode(mcpResponse{JSONRPC: "2.0", Error: &mcpError{Code: -32700, Message: "parse error"}})
+			continue
+		}
+		if resp, ok := a.handleMCP(cmd.Context(), &req); ok {
+			_ = enc.Encode(resp)
+		}
+	}
+	return sc.Err()
+}
+
+// handleMCP answers one JSON-RPC request; ok is false for notifications.
+func (a *app) handleMCP(ctx context.Context, req *mcpRequest) (mcpResponse, bool) {
+	respond := func(result any) (mcpResponse, bool) {
+		return mcpResponse{JSONRPC: "2.0", ID: req.ID, Result: result}, len(req.ID) > 0
+	}
+	if len(req.ID) == 0 {
+		return mcpResponse{}, false
+	}
+	switch req.Method {
+	case "initialize":
+		return respond(map[string]any{
+			"protocolVersion": protocolVersion(req.Params),
+			"capabilities":    map[string]any{"tools": map[string]any{}},
+			"serverInfo":      map[string]any{"name": "slop-bot", "version": version.String()},
+		})
+	case "ping":
+		return respond(map[string]any{})
+	case "tools/list":
+		return respond(map[string]any{"tools": mcpTools()})
+	case "tools/call":
+		return a.mcpToolCall(ctx, req)
+	default:
+		return mcpResponse{JSONRPC: "2.0", ID: req.ID, Error: &mcpError{Code: -32601, Message: "method not found"}}, true
+	}
+}
+
+func protocolVersion(params json.RawMessage) string {
+	var p struct {
+		ProtocolVersion string `json:"protocolVersion"`
+	}
+	_ = json.Unmarshal(params, &p)
+	if p.ProtocolVersion == "" {
+		return "2024-11-05"
+	}
+	return p.ProtocolVersion
+}
+
+func (a *app) mcpToolCall(ctx context.Context, req *mcpRequest) (mcpResponse, bool) {
+	var p struct {
+		Name      string          `json:"name"`
+		Arguments json.RawMessage `json:"arguments"`
+	}
+	if err := json.Unmarshal(req.Params, &p); err != nil {
+		return mcpResponse{JSONRPC: "2.0", ID: req.ID, Error: &mcpError{Code: -32602, Message: "invalid params"}}, true
+	}
+	text, err := a.callMCPTool(ctx, p.Name, p.Arguments)
+	res := mcpToolResult{Content: []mcpContent{{Type: "text", Text: text}}}
+	if err != nil {
+		res.Content[0].Text, res.IsError = err.Error(), true
+	}
+	return mcpResponse{JSONRPC: "2.0", ID: req.ID, Result: res}, true
+}
+
+// mcpArgs are a tool call's JSON arguments, with required-field helpers.
+type mcpArgs map[string]json.RawMessage
+
+func (a mcpArgs) decode(key string, v any) error {
+	b, ok := a[key]
+	if !ok || string(b) == "null" {
+		return nil
+	}
+	return json.Unmarshal(b, v)
+}
+
+func (a mcpArgs) text(key string) (string, error) {
+	var s string
+	err := a.decode(key, &s)
+	return s, err
+}
+
+func (a mcpArgs) required(key string) (string, error) {
+	s, err := a.text(key)
+	if err != nil {
+		return "", err
+	}
+	if s == "" {
+		return "", fmt.Errorf("%s is required", key)
+	}
+	return s, nil
+}
+
+func (a *app) callMCPTool(ctx context.Context, name string, raw json.RawMessage) (string, error) {
+	c, err := a.client()
+	if err != nil {
+		return "", err
+	}
+	args := mcpArgs{}
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &args); err != nil {
+			return "", fmt.Errorf("invalid arguments: %w", err)
+		}
+	}
+	switch name {
+	case "ticket_list":
+		return mcpTicketList(ctx, c, args)
+	case "ticket_get":
+		return mcpTicketGet(ctx, c, args)
+	case "ticket_create":
+		return mcpTicketCreate(ctx, c, raw)
+	case "ticket_update":
+		return mcpTicketUpdate(ctx, c, args, raw)
+	case "ticket_delete":
+		return mcpTicketDelete(ctx, c, args)
+	case "ticket_comment":
+		return mcpTicketComment(ctx, c, args)
+	case "ticket_block":
+		return mcpTicketBlock(ctx, c, args, true)
+	case "ticket_unblock":
+		return mcpTicketBlock(ctx, c, args, false)
+	case "review_submit", "review_approve", "review_request_changes":
+		return mcpReview(ctx, c, name, raw)
+	case "wait":
+		var in api.Note
+		if err := json.Unmarshal(raw, &in); err != nil {
+			return "", fmt.Errorf("invalid arguments: %w", err)
+		}
+		res, err := control.Call(ctx, c, api.WaitRoute, &in)
+		if err != nil {
+			return "", err
+		}
+		return prettyJSON(res)
+	default:
+		return "", fmt.Errorf("unknown tool %q", name)
+	}
+}
+
+func mcpTicketList(ctx context.Context, c *control.Client, args mcpArgs) (string, error) {
+	var status, assignee string
+	if err := args.decode("status", &status); err != nil {
+		return "", err
+	}
+	if err := args.decode("assignee", &assignee); err != nil {
+		return "", err
+	}
+	q := url.Values{}
+	if status != "" {
+		q.Set("status", status)
+	}
+	if assignee != "" {
+		q.Set("assignee", assignee)
+	}
+	var opts []control.CallOption
+	if len(q) > 0 {
+		opts = append(opts, control.Query(q))
+	}
+	res, err := control.Call(ctx, c, api.ListTicketsRoute, nil, opts...)
+	if err != nil {
+		return "", err
+	}
+	return prettyJSON(res)
+}
+
+func mcpTicketGet(ctx context.Context, c *control.Client, args mcpArgs) (string, error) {
+	id, err := args.required("id")
+	if err != nil {
+		return "", err
+	}
+	res, err := control.Call(ctx, c, api.GetTicketRoute, nil, control.Params(id))
+	if err != nil {
+		return "", err
+	}
+	return prettyJSON(res)
+}
+
+func mcpTicketCreate(ctx context.Context, c *control.Client, raw json.RawMessage) (string, error) {
+	var in api.NewTicket
+	if err := json.Unmarshal(raw, &in); err != nil {
+		return "", fmt.Errorf("invalid arguments: %w", err)
+	}
+	if in.Title == "" {
+		return "", fmt.Errorf("title is required")
+	}
+	res, err := control.Call(ctx, c, api.CreateTicketRoute, &in)
+	if err != nil {
+		return "", err
+	}
+	return prettyJSON(res)
+}
+
+func mcpTicketUpdate(ctx context.Context, c *control.Client, args mcpArgs, raw json.RawMessage) (string, error) {
+	id, err := args.required("id")
+	if err != nil {
+		return "", err
+	}
+	var change api.TicketChange
+	if err := json.Unmarshal(raw, &change); err != nil {
+		return "", fmt.Errorf("invalid arguments: %w", err)
+	}
+	res, err := control.Call(ctx, c, api.UpdateTicketRoute, &change, control.Params(id))
+	if err != nil {
+		return "", err
+	}
+	return prettyJSON(res)
+}
+
+func mcpTicketDelete(ctx context.Context, c *control.Client, args mcpArgs) (string, error) {
+	id, err := args.required("id")
+	if err != nil {
+		return "", err
+	}
+	res, err := control.Call(ctx, c, api.DeleteTicketRoute, nil, control.Params(id))
+	if err != nil {
+		return "", err
+	}
+	return prettyJSON(res)
+}
+
+func mcpTicketComment(ctx context.Context, c *control.Client, args mcpArgs) (string, error) {
+	id, err := args.required("id")
+	if err != nil {
+		return "", err
+	}
+	body, err := args.required("body")
+	if err != nil {
+		return "", err
+	}
+	res, err := control.Call(ctx, c, api.CommentRoute, &api.NewComment{Body: body}, control.Params(id))
+	if err != nil {
+		return "", err
+	}
+	return prettyJSON(res)
+}
+
+func mcpTicketBlock(ctx context.Context, c *control.Client, args mcpArgs, add bool) (string, error) {
+	id, err := args.required("id")
+	if err != nil {
+		return "", err
+	}
+	on, err := args.required("on")
+	if err != nil {
+		return "", err
+	}
+	if add {
+		res, err := control.Call(ctx, c, api.AddBlockerRoute, &api.NewBlocker{On: on}, control.Params(id))
+		if err != nil {
+			return "", err
+		}
+		return prettyJSON(res)
+	}
+	res, err := control.Call(ctx, c, api.RemoveBlockerRoute, nil, control.Params(id, on))
+	if err != nil {
+		return "", err
+	}
+	return prettyJSON(res)
+}
+
+func mcpReview(ctx context.Context, c *control.Client, name string, raw json.RawMessage) (string, error) {
+	actions := map[string]string{"review_submit": "submit", "review_approve": "approve", "review_request_changes": "request-changes"}
+	var in api.ReviewCommand
+	if err := json.Unmarshal(raw, &in); err != nil {
+		return "", fmt.Errorf("invalid arguments: %w", err)
+	}
+	in.Action = actions[name]
+	res, err := control.Call(ctx, c, api.ReviewRoute, &in)
+	if err != nil {
+		return "", err
+	}
+	return prettyJSON(res)
+}
+
+func prettyJSON(v any) (string, error) {
+	b, err := json.MarshalIndent(v, "", "  ")
+	return string(b), err
+}
+
+func prop(kind, desc string) map[string]any {
+	return map[string]any{"type": kind, "description": desc}
+}
+
+func strListProp(desc string) map[string]any {
+	return map[string]any{"type": "array", "description": desc, "items": map[string]any{"type": "string"}}
+}
+
+func toolSchema(props map[string]any, required ...string) map[string]any {
+	s := map[string]any{"type": "object", "properties": props, "additionalProperties": false}
+	if len(required) > 0 {
+		s["required"] = required
+	}
+	return s
+}
+
+func mcpTools() []mcpTool {
+	tools := mcpTicketTools()
+	return append(tools, mcpReviewTools()...)
+}
+
+func mcpTicketTools() []mcpTool {
+	return []mcpTool{
+		{Name: "ticket_list", Description: "List slop-bot tickets, optionally filtered by status or assignee.", InputSchema: toolSchema(map[string]any{
+			"status": prop("string", "ticket status filter"), "assignee": prop("string", "assignee filter"),
+		})},
+		{Name: "ticket_get", Description: "Read one ticket with comments, reviews and workflow state.", InputSchema: toolSchema(map[string]any{
+			"id": prop("string", "ticket id"),
+		}, "id")},
+		{Name: "ticket_create", Description: "File a ticket. A human's ticket becomes a lead intake epic in the team workflow.", InputSchema: toolSchema(map[string]any{
+			"title": prop("string", "ticket title"), "body": prop("string", "ticket body"),
+			"repos": strListProp("repo names, primary first"), "assign": prop("boolean", "assign to the bot's user"),
+			"status": prop("string", "initial status"), "auto_merge": prop("boolean", "allow auto merge"),
+			"urgent": prop("boolean", "queue urgently"), "background": prop("boolean", "background priority"),
+			"blocked_on": strListProp("tickets this waits on"),
+		}, "title")},
+		{Name: "ticket_update", Description: "Edit a ticket's fields or status (title/body are locked when a GitHub issue owns them).", InputSchema: toolSchema(map[string]any{
+			"id": prop("string", "ticket id"), "title": prop("string", "new title"), "body": prop("string", "new body"),
+			"status": prop("string", "new status"), "auto_merge": prop("boolean", "allow auto merge"),
+			"urgent": prop("boolean", "queue urgently"), "background": prop("boolean", "background priority"),
+			"repos": strListProp("new repos, primary first"),
+		}, "id")},
+		{Name: "ticket_delete", Description: "Delete a ticket (human only; local tickets with no live agent).", InputSchema: toolSchema(map[string]any{
+			"id": prop("string", "ticket id"),
+		}, "id")},
+		{Name: "ticket_comment", Description: "Comment on a ticket; a human's comment is delivered to the live agent as a prompt/steer.", InputSchema: toolSchema(map[string]any{
+			"id": prop("string", "ticket id"), "body": prop("string", "comment body"),
+		}, "id", "body")},
+		{Name: "ticket_block", Description: "Mark a ticket blocked on another ticket.", InputSchema: toolSchema(map[string]any{
+			"id": prop("string", "blocked ticket id"), "on": prop("string", "ticket it waits on"),
+		}, "id", "on")},
+		{Name: "ticket_unblock", Description: "Remove a blocker edge from a ticket.", InputSchema: toolSchema(map[string]any{
+			"id": prop("string", "ticket id"), "on": prop("string", "blocker ticket id"),
+		}, "id", "on")},
+	}
+}
+
+func mcpReviewTools() []mcpTool {
+	return []mcpTool{
+		{Name: "review_submit", Description: "Dev role: hand the ticket to a fresh reviewer with the PR URL.", InputSchema: toolSchema(map[string]any{
+			"pr": prop("string", "pull request URL"), "note": prop("string", "note for the ticket"),
+		})},
+		{Name: "review_approve", Description: "Reviewer role: approve the PR and wake the lead to merge.", InputSchema: toolSchema(map[string]any{
+			"note": prop("string", "note for the ticket"),
+		})},
+		{Name: "review_request_changes", Description: "Reviewer role: request changes; the dev's context is resumed for fixes.", InputSchema: toolSchema(map[string]any{
+			"note": prop("string", "note for the ticket"),
+		})},
+		{Name: "wait", Description: "Agent role: park between turns waiting for the workflow to wake you.", InputSchema: toolSchema(map[string]any{
+			"note": prop("string", "progress note"),
+		})},
+	}
+}

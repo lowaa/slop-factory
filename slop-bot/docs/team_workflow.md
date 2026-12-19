@@ -1,0 +1,80 @@
+# Team workflow: lead / dev / reviewer
+
+The opt-in team workflow (`workflow.enabled: true`) adds role hand-offs over
+the existing ticket and agent machinery. It is stored in `state.db`
+(`workflow_tickets`), so it works with local and GitHub ticketing alike; with
+the workflow off (the default) slop-bot keeps its single-agent briefing.
+
+## Roles and stages
+
+| Kind | Role | What it does |
+| --- | --- | --- |
+| `epic` | `lead` | Takes a human request, breaks it into child dev tickets (with blockers for ordering), wakes when a child PR is ready to merge, merges it and marks the child done; may file a deploy ticket. |
+| `task` | `dev` | Implements one ticket in its worktrees, tests locally, opens/updates the PR, then runs `slop-bot review submit --pr <url>`. It is released after submitting and its conversation is kept for a fix round. |
+| `task` | `review` | A fresh agent context (no dev transcript) reviews the PR, runs checks, comments with `gh`, then runs `slop-bot review approve` or `slop-bot review request-changes --note ...`. It never merges. |
+
+Stages shown in the API/UI: `lead_intake`, `dev_ready`, `dev_working`,
+`in_review`, `reviewing`, `changes_requested`, `approved`, `merging`, `done`,
+`blocked`.
+
+```
+human request -> epic/lead
+lead -> child dev tickets (task/dev, blocked-on edges)
+dev --review submit--> fresh reviewer (task/review, dev context kept)
+reviewer --request-changes--> dev resumed in its old conversation (worktrees kept)
+dev --review submit--> fresh reviewer
+reviewer --approve--> approved (lead woken to merge); lead merges, marks child done
+```
+
+Role instructions are built into the briefing; add site-specific notes with
+`workflow.lead_instructions`, `workflow.dev_instructions` and
+`workflow.review_instructions` in the config.
+
+## Commands
+
+Rules are enforced by the daemon (the agent's token names its ticket):
+
+```sh
+slop-bot review submit --pr https://github.com/OWNER/REPO/pull/N [--note ...]
+slop-bot review approve [--note ...]
+slop-bot review request-changes --note "..."   # itemised feedback
+slop-bot wait --note "..."                     # park between turns waiting for the workflow
+```
+
+Humans and agents can also use the CLI or the stdio MCP server:
+
+```sh
+slop-bot mcp   # stdio MCP: ticket_list/get/create/update/delete/comment, review_*
+```
+
+A human comment or ticket edit through the API/UI/CLI is delivered to the
+ticket's live agent as a prompt/steer (`slop-bot tell`); if no agent is live
+it stays in the ticket for the next agent.
+
+## GitHub
+
+- Incoming webhooks: `web.listen` + `web.github_webhook_secret`, served at
+  `web.github_webhook_path` (default `/hooks/github`). The poll backstop
+  (`web.poll_interval`, default 2m) refreshes PR reviews for tickets in the
+  review half of the workflow, and the GitHub ticketing backend keeps its own
+  issue/comment poll.
+- With the GitHub ticketing backend, every ticket is backed by a GitHub
+  issue: its title and description come from GitHub and local `PATCH` calls
+  for those two fields are refused, and comments sync both ways through the
+  GitHub projection. Local tickets remain local-only in this pass.
+- Webhook events are normalised by `internal/githubhook`; see
+  [github_webhooks.md](github_webhooks.md).
+
+## State machine details
+
+- A dev submits with `review submit`: the workflow row becomes
+  `role=review, stage=in_review`, `PR` is recorded, and the dev agent ends
+  with its worktrees kept (`moved_to` marks the successor). The scheduler
+  starts a fresh reviewer agent on the same ticket.
+- `request-changes`: `role=dev, stage=changes_requested`; the reviewer ends,
+  the scheduler starts a dev agent that resumes the previous dev's harness
+  conversation in the same worktrees (with the review feedback in its
+  handover brief).
+- `approve`: `role="", stage=approved`; the reviewer ends with no successor.
+  The lead agent on the ticket's parent epic is woken with the PR URL.
+- `ticket set --status done|cancelled` moves the workflow row to `done`.

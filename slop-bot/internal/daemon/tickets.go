@@ -2,10 +2,14 @@ package daemon
 
 import (
 	"context"
+	"fmt"
+	"log/slog"
 	"strings"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
+	"github.com/lowaa/slop-factory/slop-bot/internal/briefing"
+	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ticketsvc"
@@ -22,6 +26,7 @@ type ticketService interface {
 	Update(ctx context.Context, by ident.Principal, id ident.TicketID, ch *tickets.TicketChange, spec *ticketsvc.SpecChange) (*tickets.Ticket, error)
 	Assign(ctx context.Context, by ident.Principal, id ident.TicketID, assignee string) (*tickets.Ticket, error)
 	Comment(ctx context.Context, by ident.Principal, id ident.TicketID, body string) (*tickets.Comment, error)
+	Delete(ctx context.Context, by ident.Principal, id ident.TicketID) error
 	AddBlocker(ctx context.Context, by ident.Principal, ticket, blocker ident.TicketID) (*tickets.BlockerChange, error)
 	RemoveBlocker(ctx context.Context, by ident.Principal, ticket, blocker ident.TicketID) (*tickets.BlockerChange, error)
 	User(id string) tickets.UserID
@@ -49,15 +54,25 @@ type debtLinks interface {
 	PaidDownBy(ctx context.Context, ticket ident.TicketID) ([]state.Debt, error)
 }
 
+// ticketNotifier passes human comments/edits on to the ticket's live agent.
+type ticketNotifier interface {
+	NoticeComment(ctx context.Context, from ident.Principal, id ident.TicketID, body string)
+	NoticeChange(ctx context.Context, from ident.Principal, id ident.TicketID, what string)
+}
+
 // ticketRoutes is the ticket API: a thin layer over the service.
 type ticketRoutes struct {
-	svc     ticketService
-	views   *views
-	reviews reviewRefresher
-	mover   mover
-	history harnessHistory
-	debt    debtLinks
-	audits  interface {
+	svc      ticketService
+	views    *views
+	reviews  reviewRefresher
+	mover    mover
+	history  harnessHistory
+	debt     debtLinks
+	workflow *state.WorkflowTickets
+	cfg      interface{ Current() *config.Config }
+	notify   ticketNotifier
+	logger   *slog.Logger
+	audits   interface {
 		CheckPaydown(context.Context, ident.TicketID, bool) (bool, error)
 	}
 }
@@ -67,6 +82,7 @@ func (tr *ticketRoutes) register(s *control.Server) {
 	control.Handle(s, api.ListTicketsRoute, tr.list)
 	control.Handle(s, api.GetTicketRoute, tr.get)
 	control.Handle(s, api.UpdateTicketRoute, tr.update)
+	control.Handle(s, api.DeleteTicketRoute, tr.delete)
 	control.Handle(s, api.AssignRoute, tr.assign)
 	control.Handle(s, api.CommentRoute, tr.comment)
 	control.Handle(s, api.AddBlockerRoute, tr.addBlocker)
@@ -102,7 +118,32 @@ func (tr *ticketRoutes) create(r *control.Request, in *api.NewTicket) (*api.Tick
 	if err != nil {
 		return nil, err
 	}
-	return tr.views.ticket(t), nil
+	tr.ensureWorkflow(r, t)
+	out := tr.views.ticket(t)
+	one := []api.Ticket{*out}
+	tr.views.withWorkflow(r.Context(), one)
+	return &one[0], nil
+}
+
+// ensureWorkflow files a ticket's team-workflow row when the workflow is on.
+// A human's ticket is a lead intake epic; an agent's filing is a dev task
+// under the agent's ticket (its parent, set by the ticketing system).
+func (tr *ticketRoutes) ensureWorkflow(r *control.Request, t *tickets.Ticket) {
+	if tr.workflow == nil || tr.cfg == nil || !tr.cfg.Current().Workflow.Enabled {
+		return
+	}
+	wf := &state.Workflow{TicketID: t.ID, Kind: "epic", Role: briefing.RoleLead, Stage: "lead_intake"}
+	if !r.By.IsUser() {
+		wf.Kind, wf.Role, wf.Stage = "task", briefing.RoleDev, "dev_ready"
+	}
+	if t.Parent != "" {
+		wf.EpicID, wf.Parent = t.Parent, t.Parent
+	} else if !r.By.IsUser() && r.By.Ticket != "" {
+		wf.EpicID = r.By.Ticket
+	}
+	if _, err := tr.workflow.Ensure(r.Context(), wf); err != nil && tr.logger != nil {
+		tr.logger.Warn("tickets: filing a workflow row", "ticket", t.ID, "err", err)
+	}
 }
 
 func (tr *ticketRoutes) list(r *control.Request, _ *api.None) (*[]api.Ticket, error) {
@@ -122,6 +163,7 @@ func (tr *ticketRoutes) list(r *control.Request, _ *api.None) (*[]api.Ticket, er
 	}
 	out := tr.views.tickets(ts)
 	tr.views.withReviews(r.Context(), *out)
+	tr.views.withWorkflow(r.Context(), *out)
 	return out, nil
 }
 
@@ -142,16 +184,43 @@ func (tr *ticketRoutes) get(r *control.Request, _ *api.None) (*api.Ticket, error
 	}
 	one := []api.Ticket{*out}
 	tr.views.withReviews(r.Context(), one)
+	tr.views.withWorkflow(r.Context(), one)
 	return &one[0], nil
 }
 
 func (tr *ticketRoutes) update(r *control.Request, in *api.TicketChange) (*api.Ticket, error) {
+	if tr.cfg != nil && tr.cfg.Current().Ticketing.System == "github" && (in.Title != nil || in.Body != nil) {
+		return nil, fmt.Errorf("%w: a ticket linked to a GitHub issue takes its title and description from GitHub; edit the issue there", tickets.ErrInvalid)
+	}
 	ch, spec := ticketChangeFrom(in)
 	t, err := tr.svc.Update(r.Context(), r.By, ticketID(r), ch, spec)
 	if err != nil {
 		return nil, err
 	}
-	return tr.views.ticket(t), nil
+	if tr.workflow != nil && ch.Status != nil && (*ch.Status == tickets.StatusDone || *ch.Status == tickets.StatusCancelled) {
+		if wf, gErr := tr.workflow.Find(r.Context(), t.ID); gErr == nil && wf != nil {
+			wf.Stage, wf.Role = "done", ""
+			_ = tr.workflow.Upsert(r.Context(), wf)
+		}
+	}
+	if tr.notify != nil && r.By.IsUser() {
+		tr.notify.NoticeChange(r.Context(), r.By, t.ID, changeSummary(ch))
+	}
+	out := tr.views.ticket(t)
+	one := []api.Ticket{*out}
+	tr.views.withWorkflow(r.Context(), one)
+	return &one[0], nil
+}
+
+func (tr *ticketRoutes) delete(r *control.Request, _ *api.None) (*api.OK, error) {
+	id := ticketID(r)
+	if err := tr.svc.Delete(r.Context(), r.By, id); err != nil {
+		return nil, err
+	}
+	if tr.workflow != nil {
+		_ = tr.workflow.Delete(r.Context(), id)
+	}
+	return ok, nil
 }
 
 func (tr *ticketRoutes) assign(r *control.Request, in *api.Assign) (*api.Ticket, error) {
@@ -166,6 +235,9 @@ func (tr *ticketRoutes) comment(r *control.Request, in *api.NewComment) (*api.Co
 	c, err := tr.svc.Comment(r.Context(), r.By, ticketID(r), in.Body)
 	if err != nil {
 		return nil, err
+	}
+	if tr.notify != nil {
+		tr.notify.NoticeComment(r.Context(), r.By, ticketID(r), in.Body)
 	}
 	return apiComment(c), nil
 }
@@ -205,4 +277,21 @@ func (tr *ticketRoutes) move(r *control.Request, in *api.AgentSpec) (*api.MovedT
 		return nil, err
 	}
 	return &api.MovedTicket{Agent: string(m.Agent), From: m.From, To: apiSpec(m.To)}, nil
+}
+
+func changeSummary(ch *tickets.TicketChange) string {
+	var what []string
+	if ch.Title != nil {
+		what = append(what, "title")
+	}
+	if ch.Body != nil {
+		what = append(what, "body")
+	}
+	if ch.Status != nil {
+		what = append(what, "status -> "+string(*ch.Status))
+	}
+	if len(what) == 0 {
+		return ""
+	}
+	return strings.Join(what, ", ")
 }

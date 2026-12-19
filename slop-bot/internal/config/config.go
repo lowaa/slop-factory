@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -40,6 +41,8 @@ type Config struct {
 	Autonomy           Autonomy                  `yaml:"autonomy"`
 	Harnesses          map[string]*HarnessConfig `yaml:"harnesses"`
 	Agents             Agents                    `yaml:"agents"`
+	Workflow           Workflow                  `yaml:"workflow"`
+	Web                Web                       `yaml:"web"`
 	Retention          Retention                 `yaml:"retention"`
 	Doctor             Doctor                    `yaml:"doctor"`
 	// LogLevel is the daemon's: debug, info, warn or error. SLOP_BOT_LOG
@@ -132,6 +135,26 @@ type Autonomy struct {
 	TicketsPerAgent int `yaml:"tickets_per_agent"`
 }
 
+// Workflow turns on the lead/dev/reviewer team workflow. Off by default:
+// an installation that never opts in keeps the single-agent-per-ticket flow.
+type Workflow struct {
+	Enabled            bool   `yaml:"enabled"`
+	LeadInstructions   string `yaml:"lead_instructions"`
+	DevInstructions    string `yaml:"dev_instructions"`
+	ReviewInstructions string `yaml:"review_instructions"`
+}
+
+// Web is the optional TCP HTTP server: the kanban/API listener and GitHub
+// webhook receiver. Empty Listen leaves it off.
+type Web struct {
+	Listen              string   `yaml:"listen"`
+	UIDir               string   `yaml:"ui_dir"`
+	Token               string   `yaml:"token"`
+	GitHubWebhookSecret string   `yaml:"github_webhook_secret"`
+	GitHubWebhookPath   string   `yaml:"github_webhook_path"`
+	PollInterval        Duration `yaml:"poll_interval"`
+}
+
 // HarnessConfig is one harness as this machine runs it.
 type HarnessConfig struct {
 	Driver string `yaml:"driver"`
@@ -168,13 +191,15 @@ const (
 	DefaultMaxWeeklyUsage = 80.0
 	// DefaultLivePerActive is max_live's default as a multiple of
 	// max_active: room for idle agents to wait without being parked.
-	DefaultLivePerActive    = 3
-	DefaultTicketsPerAgent  = 10
-	DefaultNudges           = 3
-	DefaultStallAfter       = 15 * time.Minute
-	DefaultAskReminderAfter = 24 * time.Hour
-	DefaultAttachLease      = 30 * time.Second
-	DefaultMoveGrace        = 5 * time.Minute
+	DefaultLivePerActive     = 3
+	DefaultTicketsPerAgent   = 10
+	DefaultNudges            = 3
+	DefaultStallAfter        = 15 * time.Minute
+	DefaultAskReminderAfter  = 24 * time.Hour
+	DefaultAttachLease       = 30 * time.Second
+	DefaultMoveGrace         = 5 * time.Minute
+	DefaultGitHubWebhookPath = "/hooks/github"
+	DefaultPollInterval      = 2 * time.Minute
 	// DefaultRetention is every retention.* but agents.
 	DefaultRetention = 30 * 24 * time.Hour
 	// DefaultAgentRetention is retention.agents' floor when it is derived.
@@ -347,6 +372,8 @@ func (c *Config) applyDefaults() {
 	orDefault(c, "agents.ask_reminder_after", &c.Agents.AskReminderAfter, Duration(DefaultAskReminderAfter))
 	orDefault(c, "agents.attach_lease", &c.Agents.AttachLease, Duration(DefaultAttachLease))
 	orDefault(c, "agents.move_grace", &c.Agents.MoveGrace, Duration(DefaultMoveGrace))
+	orDefault(c, "web.github_webhook_path", &c.Web.GitHubWebhookPath, DefaultGitHubWebhookPath)
+	orDefault(c, "web.poll_interval", &c.Web.PollInterval, Duration(DefaultPollInterval))
 	for _, r := range c.retentions() {
 		if r.name != "agents" {
 			orDefault(c, "retention."+r.name, r.d, Duration(DefaultRetention))
@@ -466,6 +493,7 @@ func (c *Config) validate() error {
 	c.validateHarnesses(v)
 	c.validateTicketing(v)
 	c.validateRepos(v)
+	c.validateWeb(v)
 	c.validateLimits(v)
 	if _, err := logx.ParseLevel(c.LogLevel); err != nil {
 		v.add("log_level: %v", err)
@@ -512,6 +540,20 @@ func (c *Config) validateHarnesses(v *validation) {
 func (c *Config) validateTicketing(v *validation) {
 	if c.Ticketing.System != TicketingLocal && c.Ticketing.System != TicketingGitHub {
 		v.add("ticketing.system: %q isn't a ticketing system (have: local, github)", c.Ticketing.System)
+	}
+}
+
+func (c *Config) validateWeb(v *validation) {
+	if c.Web.Listen != "" {
+		if _, _, err := net.SplitHostPort(c.Web.Listen); err != nil {
+			v.add("web.listen: %q isn't host:port: %v", c.Web.Listen, err)
+		}
+	}
+	if !strings.HasPrefix(c.Web.GitHubWebhookPath, "/") {
+		v.add("web.github_webhook_path: %q must start with /", c.Web.GitHubWebhookPath)
+	}
+	if c.Web.PollInterval < 0 {
+		v.add("web.poll_interval: must not be negative")
 	}
 }
 

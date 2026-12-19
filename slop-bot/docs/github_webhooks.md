@@ -9,7 +9,7 @@ backstop for deliveries that never arrive.
 ```yaml
 web:
   github_webhook_secret: "..."   # shared secret set on the GitHub hook
-  github_webhook_path: /webhooks/github
+  github_webhook_path: /hooks/github   # the default
 ```
 
 - `web.github_webhook_secret` — the HMAC-SHA256 secret configured on the
@@ -18,8 +18,9 @@ web:
   Keep it in a secret, not the committed config.
 - `web.github_webhook_path` — path the handler is mounted on. Point the GitHub
   webhook's Payload URL at `https://<host><path>`.
-- Only repos listed under `repos:` are dispatched; deliveries for other repos
-  are acknowledged and dropped.
+- When `repos:` has projects configured, only those repos are dispatched;
+  deliveries for other repos are acknowledged and dropped. With no projects
+  configured, any correctly signed delivery is dispatched.
 
 The handler verifies `X-Hub-Signature-256` over the raw body in constant time
 before parsing anything, and reads at most 2 MiB.
@@ -66,7 +67,7 @@ with `sha256=`:
 ```sh
 body='{"action":"opened","issue":{"number":1},"repository":{"full_name":"lowaa/slop-factory"},"sender":{"login":"you"}}'
 sig="sha256=$(printf '%s' "$body" | openssl dgst -sha256 -hmac "$SECRET" | awk '{print $NF}')"
-curl -i -X POST "https://<host>/webhooks/github" \
+curl -i -X POST "https://<host>/hooks/github" \
   -H "Content-Type: application/json" \
   -H "X-GitHub-Event: issues" \
   -H "X-GitHub-Delivery: local-test-1" \

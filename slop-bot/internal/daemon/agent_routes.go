@@ -29,6 +29,8 @@ type agentVerbs interface {
 	ReadyToMerge(ctx context.Context, p ident.Principal, pr string) error
 	Done(ctx context.Context, p ident.Principal, summary string) error
 	SetNote(ctx context.Context, p ident.Principal, note string) error
+	Review(ctx context.Context, p ident.Principal, action, pr, note string) error
+	Wait(ctx context.Context, p ident.Principal, note string) error
 }
 
 // inboxStore is the messages the inbox routes read and mark.
@@ -83,6 +85,8 @@ func (ar *agentRoutes) register(s *control.Server) {
 	control.Handle(s, api.ReadyToMergeRoute, ar.readyToMerge)
 	control.Handle(s, api.PreToolRoute, ar.guard.preTool)
 	control.Handle(s, api.DoneRoute, ar.done)
+	control.Handle(s, api.ReviewRoute, ar.review)
+	control.Handle(s, api.WaitRoute, ar.wait)
 	control.Handle(s, api.NoteRoute, ar.note)
 	control.Handle(s, api.StatusRoute, func(r *control.Request, _ *api.None) (*api.Status, error) { return ar.status.read(r.Context()) })
 	control.HandleStream(s, api.EventsRoute, ar.streamEvents)
@@ -227,6 +231,20 @@ func (ar *agentRoutes) resolve(r *control.Request, in *api.Resolve) (*api.OK, er
 
 func (ar *agentRoutes) readyToMerge(r *control.Request, in *api.ReadyToMerge) (*api.OK, error) {
 	return ok, ar.agents.ReadyToMerge(r.Context(), r.By, in.PR)
+}
+
+func (ar *agentRoutes) wait(r *control.Request, in *api.Note) (*api.OK, error) {
+	if err := ar.agents.Wait(r.Context(), r.By, in.Note); err != nil {
+		return nil, err
+	}
+	return ok, nil
+}
+
+func (ar *agentRoutes) review(r *control.Request, in *api.ReviewCommand) (*api.OK, error) {
+	if err := ar.agents.Review(r.Context(), r.By, in.Action, in.PR, in.Note); err != nil {
+		return nil, err
+	}
+	return ok, nil
 }
 
 func (ar *agentRoutes) done(r *control.Request, in *api.Done) (*api.OK, error) {

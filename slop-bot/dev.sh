@@ -69,6 +69,12 @@ workspace_dir: ${WORKSPACE_DIR}
 log_level: debug
 ticketing:
   system: local
+workflow:
+  enabled: true
+web:
+  listen: 0.0.0.0:8787
+  ui_dir: ${ROOT}/web/dist
+  token: ""
 EOF
   echo "dev.sh: wrote ${CONFIG_FILE}" >&2
 }

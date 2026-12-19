@@ -75,11 +75,34 @@ type Ticket struct {
 	// Harnesses are the agents the ticket has had, oldest first, on GET of
 	// one ticket only: where it ran, and where a move took it.
 	Harnesses []HarnessRun `json:"harnesses,omitempty"`
+	// Workflow is set when the opt-in team workflow has a record for the
+	// ticket: its kind, current role and stage, epic link and PR.
+	Workflow *Workflow `json:"workflow,omitempty"`
+	// GitHubIssue is set when the ticket is linked to a GitHub issue:
+	// title and body belong to GitHub and can't be edited here.
+	GitHubIssue *GitHubIssue `json:"github_issue,omitempty"`
 	// SpecError is set when the agent spec doesn't validate on this
 	// machine: the ticket won't be scheduled until it's fixed.
 	SpecError string    `json:"spec_error,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// Workflow is a ticket's place in the lead/dev/reviewer workflow.
+type Workflow struct {
+	Kind   string `json:"kind"`
+	Role   string `json:"role"`
+	Stage  string `json:"stage"`
+	EpicID string `json:"epic_id,omitempty"`
+	Parent string `json:"parent,omitempty"`
+	PR     string `json:"pr,omitempty"`
+}
+
+// GitHubIssue links a ticket to a GitHub issue.
+type GitHubIssue struct {
+	Repo   string `json:"repo"`
+	Number int    `json:"number"`
+	URL    string `json:"url"`
 }
 
 // HarnessRun is one agent a ticket had.

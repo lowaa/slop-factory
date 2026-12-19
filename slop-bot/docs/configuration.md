@@ -127,6 +127,16 @@ Durations are Go duration strings: `15m`, `24h`, `720h`.
 | `retention.messages` | duration | `720h` (30 days) | How long a message is kept once delivered or read. Queued messages, and open asks, are kept however old. |
 | `retention.agents` | duration | derived: the larger of `2160h` (90 days) and `retention.transcripts` (for good when transcripts are) | How long an ended agent's record is kept, with its worktree list and history. Must be at least `retention.transcripts` (an error otherwise), so a retained transcript can still be found by its ticket's id. An agent released to a person (`attach --no-resume`) is kept for good: its record keeps new agents off the ticket. So is one whose worktrees couldn't be cleaned up: slop-bot's own cleanup forgets each worktree it removes, but one you remove by hand stays recorded, and keeps its agent for good. |
 | `doctor.require` | list of strings | empty | Binaries your workflow needs on `PATH` (`gh`, linters). slop-bot doesn't use them, but its agents will; `doctor` fails when one is missing. Entries must not be blank. |
+| `workflow.enabled` | bool | `false` | Turn on the opt-in lead/dev/reviewer team workflow, with role hand-offs and ticket workflow stages recorded in `state.db`. |
+| `workflow.lead_instructions` | string | blank: built-in | Extra instructions appended to the lead role's briefing. |
+| `workflow.dev_instructions` | string | blank: built-in | Extra instructions appended to the dev role's briefing. |
+| `workflow.review_instructions` | string | blank: built-in | Extra instructions appended to the reviewer role's briefing. |
+| `web.listen` | string | empty (off) | TCP `host:port` for the optional HTTP server (kanban API/UI and GitHub webhook receiver), e.g. `0.0.0.0:8787`. Empty leaves it off. |
+| `web.ui_dir` | string | empty | Directory of built kanban UI files served at `/` by the optional HTTP server. Empty serves a placeholder status page. |
+| `web.token` | string | empty (no auth) | Optional shared bearer token for the web API. Empty means no token check; only use that on a trusted LAN. |
+| `web.github_webhook_secret` | string | empty (webhook off) | HMAC secret for GitHub's `X-Hub-Signature-256` webhook deliveries. Empty disables the webhook route. |
+| `web.github_webhook_path` | string | `/hooks/github` | Path the optional HTTP server serves GitHub webhooks on. |
+| `web.poll_interval` | duration | `2m` | Poll backstop interval for GitHub projects/events; `0s` turns polling off. |
 
 If `harnesses` is empty, it holds just the default harness with all
 defaults. A harness name can appear with no body (`codex:`) to take its

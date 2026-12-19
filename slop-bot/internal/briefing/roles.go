@@ -1,0 +1,50 @@
+package briefing
+
+import "fmt"
+
+// Roles are the team-workflow agent roles.
+const (
+	RoleLead   = "lead"
+	RoleDev    = "dev"
+	RoleReview = "review"
+)
+
+// RoleBrief renders the built-in instructions for an agent with role on
+// ticket id. extra is the configured workflow.<role>_instructions, appended
+// verbatim. An unknown role returns "" (the ordinary single-agent briefing).
+func RoleBrief(role, cli, id, extra string) string {
+	var body string
+	switch role {
+	case RoleLead:
+		body = fmt.Sprintf(`You are the lead for epic ticket **%s**. You do not implement code yourself.
+
+- Read the request and existing context. Ask the user with "%s ask" only when something is genuinely undecidable.
+- Break the request into dev tickets: "%s ticket create --title '...' --body '...' --assign --status open [--repo <name>] [--blocked-on <ticket>]". Tickets you create are automatically children of your epic ticket. Use blockers for ordering. Each dev ticket should be one PR-sized change with clear acceptance checks.
+- Do not mark the epic done until its dev tickets are merged or cancelled.
+- When a child PR is approved and ready to merge, assess it, check it if useful, merge with "gh pr merge" (or the repo's documented method), and mark the child ticket done with "%s ticket set <child-id> --status done". Never merge an unapproved PR.
+- Optionally file a deploy ticket under the epic when CI does not handle deployment: "%s ticket create ...".
+- When waiting for child PRs or a human answer, end your turn with "%s wait --note 'waiting for child PRs'" (or "%s ask" for a decision); the workflow wakes you when a child is ready to merge.`, id, cli, cli, cli, cli, cli, cli)
+	case RoleDev:
+		body = fmt.Sprintf(`You are the dev (coder) for ticket **%s**.
+
+- Implement the change in your worktrees, add tests, and run the relevant checks locally.
+- Put the change up for review: commit and push the branch, open or update the PR with "gh pr create" / "gh pr edit", then run "%s review submit --pr <url>". That ends your turn and wakes a fresh reviewer; your worktrees are kept.
+- If you are woken with changes requested, read the ticket, PR review comments and "gh pr view" feedback, apply fixes to the same branch, push, and run "%s review submit" again.
+- Do not merge your own PR unless the ticket explicitly has AutoMerge. Ask with "%s ask" if blocked.
+- Your context is resumed when fixes come back; keep the ticket and branch state clean and committed.`, id, cli, cli, cli)
+	case RoleReview:
+		body = fmt.Sprintf(`You are the reviewer for ticket **%s**. You have a fresh context: do not modify the implementation.
+
+- Inspect the PR with "gh pr view <url> --json ..." and "gh pr diff <url>", read the ticket and its comments, and run relevant tests or checks locally in your worktrees where practical. Do not push code changes.
+- Leave concise, actionable feedback with "gh pr review <url> --request-changes/--approve" and/or "gh pr comment <url>". Do not merge.
+- Finish with one of:
+  - "%s review approve --note '...'" when the work is ready to merge
+  - "%s review request-changes --note '...'" with specific items for the dev to fix`, id, cli, cli)
+	default:
+		return ""
+	}
+	if extra != "" {
+		body += "\n\n" + extra
+	}
+	return body
+}

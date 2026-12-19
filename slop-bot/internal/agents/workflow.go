@@ -1,0 +1,64 @@
+package agents
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/lowaa/slop-factory/slop-bot/internal/briefing"
+	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/ticketing/tickets"
+)
+
+// workflowFor returns the ticket's workflow row when the team workflow is
+// enabled, creating the default lead-intake row for a ticket that predates
+// the workflow or was filed without one. It returns nil when the workflow is
+// off, so an ordinary installation keeps the single-agent briefing.
+func (m *Manager) workflowFor(ctx context.Context, t *tickets.Ticket) (*state.Workflow, string, error) {
+	if !m.cfg().Workflow.Enabled {
+		return nil, "", nil
+	}
+	wf, err := m.opts.State.Workflow.Find(ctx, t.ID)
+	if err != nil {
+		return nil, "", err
+	}
+	if wf == nil {
+		wf, err = m.opts.State.Workflow.Ensure(ctx, &state.Workflow{
+			TicketID: t.ID, Kind: "epic", Role: briefing.RoleLead, Stage: "lead_intake",
+		})
+		if err != nil {
+			return nil, "", err
+		}
+	}
+	return wf, wf.Role, nil
+}
+
+func (m *Manager) roleInstructions(role string) string {
+	w := m.cfg().Workflow
+	switch role {
+	case briefing.RoleLead:
+		return w.LeadInstructions
+	case briefing.RoleDev:
+		return w.DevInstructions
+	case briefing.RoleReview:
+		return w.ReviewInstructions
+	default:
+		return ""
+	}
+}
+
+func roleKickoff(role string, t *tickets.Ticket, pr string) string {
+	switch role {
+	case briefing.RoleLead:
+		return fmt.Sprintf("You are the lead for epic ticket %s: %q.\n\nRead the request and break it into dev tickets (see your briefing).", t.ID, t.Title)
+	case briefing.RoleReview:
+		msg := fmt.Sprintf("Review ticket %s: %q.\n\n", t.ID, t.Title)
+		if pr != "" {
+			msg += "Pull request: " + pr + "\n\n"
+		}
+		return msg + "Review the change, run relevant checks and leave feedback (see your briefing)."
+	case briefing.RoleDev:
+		return fmt.Sprintf("You are the dev for ticket %s: %q.\n\n", t.ID, t.Title) + kickoff(t)
+	default:
+		return kickoff(t)
+	}
+}

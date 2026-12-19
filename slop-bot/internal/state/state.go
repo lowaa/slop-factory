@@ -77,6 +77,7 @@ type State struct {
 	MergeGrants *MergeGrants
 	Reviews     *Reviews
 	Debts       *Debts
+	Workflow    *WorkflowTickets
 	Pruner      *Pruner
 
 	// db is set only when State opened it, and so owns it.
@@ -114,6 +115,7 @@ func New(db *sqlitex.DB, clk clock.Clock) *State {
 		MergeGrants: &MergeGrants{db: db, clock: clk},
 		Reviews:     &Reviews{db: db, clock: clk},
 		Debts:       &Debts{db: db, clock: clk},
+		Workflow:    &WorkflowTickets{db: db, clock: clk},
 		Pruner:      &Pruner{db: db, chunk: pruneChunk},
 	}
 }

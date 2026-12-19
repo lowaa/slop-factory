@@ -2,6 +2,9 @@ package daemon
 
 import (
 	"context"
+	"fmt"
+	"strconv"
+	"strings"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
@@ -24,6 +27,16 @@ type views struct {
 	svc *ticketsvc.Service
 	// reviews are tickets' stored reviews, nil for none.
 	reviews reviewStore
+	// workflow is the opt-in team-workflow store, nil when not wired.
+	workflow workflowStore
+	// githubProjects maps a ticket's repo prefix to owner/repo when the
+	// GitHub ticketing backend is active.
+	githubProjects map[string]string
+}
+
+// workflowStore is the workflow rows a ticket read shows.
+type workflowStore interface {
+	Find(ctx context.Context, id ident.TicketID) (*state.Workflow, error)
 }
 
 // reviewStore is the reviews a ticket read shows (state.Reviews).
@@ -59,6 +72,43 @@ func apiReviews(rs []state.Review) []api.Review {
 		out = append(out, api.Review{Repo: r.Repo, URL: r.URL, Number: r.Number, State: r.State, Branch: r.Branch, CheckedAt: r.CheckedAt})
 	}
 	return out
+}
+
+// withWorkflow adds each ticket's workflow row, when there is one. Extra,
+// as the reviews are: a read that can't have it still shows the tickets.
+func (v *views) withWorkflow(ctx context.Context, ts []api.Ticket) {
+	if v.workflow == nil {
+		return
+	}
+	for i := range ts {
+		wf, err := v.workflow.Find(ctx, ident.TicketID(ts[i].ID))
+		if err != nil || wf == nil {
+			continue
+		}
+		ts[i].Workflow = &api.Workflow{
+			Kind: wf.Kind, Role: wf.Role, Stage: wf.Stage,
+			EpicID: string(wf.EpicID), Parent: string(wf.Parent), PR: wf.PR,
+		}
+	}
+	if len(v.githubProjects) > 0 {
+		for i := range ts {
+			repo, num, ok := strings.Cut(ts[i].ID, ":")
+			if !ok {
+				continue
+			}
+			n, err := strconv.Atoi(num)
+			if err != nil {
+				continue
+			}
+			project := v.githubProjects[repo]
+			issue := &api.GitHubIssue{Repo: repo, Number: n}
+			if project != "" {
+				issue.Repo = project
+				issue.URL = fmt.Sprintf("https://github.com/%s/issues/%d", project, n)
+			}
+			ts[i].GitHubIssue = issue
+		}
+	}
 }
 
 func (v *views) ticket(t *tickets.Ticket) *api.Ticket {
