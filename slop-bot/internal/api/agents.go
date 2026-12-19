@@ -89,6 +89,8 @@ type Message struct {
 	Body      string    `json:"body"`
 	Status    string    `json:"status"`
 	CreatedAt time.Time `json:"created_at"`
+	// Ticket is the ticket the sending/receiving agent belongs to, when known.
+	Ticket string `json:"ticket,omitempty"`
 }
 
 // Ask is POST /v1/ask, and an entry of GET /v1/asks.

@@ -157,4 +157,5 @@ export interface InboxMessage {
   body: string;
   status: string;
   created_at: string;
+  ticket?: string;
 }

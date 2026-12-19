@@ -1,5 +1,5 @@
 import { test, expect } from "../../../dev-tools/browser/fixture.mjs";
-import { mockApi } from "./helpers.mjs";
+import { mockApi, ticket } from "./helpers.mjs";
 
 test.describe("inbox", () => {
   test("groups by conversation, replies, and keeps history", async ({ page }) => {
@@ -57,6 +57,25 @@ test.describe("inbox", () => {
     await expect(inbox.getByTestId("inbox-conversation")).toHaveCount(2);
     await expect(page.getByTestId("inbox-count")).toBeHidden();
     expect(api.count("POST", "/v1/inbox/ack")).toBe(2);
+  });
+
+  test("falls back to a ticket comment when the peer agent has finished", async ({ page }) => {
+    const peer = "t14-91b20e4afa5dd91f";
+    const api = mockApi([ticket({ id: "14", title: "Deployed" })], {
+      inbox: [
+        { id: 1, from: peer, to: "user", kind: "tell", body: "Done", ticket: "14", status: "unread", created_at: "2026-01-01T00:00:00.000Z" },
+      ],
+      endedPeers: [peer],
+    });
+    await api.install(page);
+    await page.goto("/");
+    await page.getByTestId("inbox-button").click();
+    await page.getByTestId("inbox-conversation").click();
+    await page.getByTestId("inbox-reply-input").fill("mark the epic done");
+    await page.getByTestId("inbox-reply-send").click();
+    await expect.poll(() => api.count("POST", "/v1/tickets/14/comments")).toBe(1);
+    expect(api.last("POST", "/v1/tickets/14/comments").body).toEqual({ body: "mark the epic done" });
+    await expect(page.getByTestId("inbox-reply-note")).toContainText("posted your reply as a comment on ticket #14");
   });
 
   test("closes on an outside click", async ({ page }) => {

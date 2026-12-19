@@ -59,8 +59,13 @@ type preTooler interface {
 }
 
 // agentRoutes is the agents' verbs, messaging, status and the event log.
+type agentAssetStore interface {
+	Get(ctx context.Context, id ident.AgentID) (*state.Agent, error)
+}
+
 type agentRoutes struct {
 	agents   agentVerbs
+	history  agentAssetStore
 	inbox    inboxStore
 	asks     askStore
 	tickets  discussionReader
@@ -154,6 +159,7 @@ func (ar *agentRoutes) readInbox(r *control.Request, _ *api.None) (*[]api.Messag
 		return nil, err
 	}
 	out := apiMessages(msgs)
+	ar.addMessageTickets(r.Context(), msgs, out)
 	return &out, nil
 }
 
@@ -178,7 +184,43 @@ func (ar *agentRoutes) inboxLog(r *control.Request, _ *api.None) (*[]api.Message
 		return nil, err
 	}
 	out := apiMessages(log)
+	ar.addMessageTickets(r.Context(), log, out)
 	return &out, nil
+}
+
+// addMessageTickets resolves each message's agent peer to its ticket so a
+// reply to a finished session can fall back to a ticket comment.
+func (ar *agentRoutes) addMessageTickets(ctx context.Context, msgs []state.Message, out []api.Message) {
+	if ar.history == nil {
+		return
+	}
+	byAgent := map[ident.AgentID]string{}
+	lookup := func(id ident.AgentID) string {
+		if id == "" {
+			return ""
+		}
+		if ticket, ok := byAgent[id]; ok {
+			return ticket
+		}
+		ticket := ""
+		if a, err := ar.history.Get(ctx, id); err == nil && a != nil {
+			ticket = string(a.Ticket)
+		}
+		byAgent[id] = ticket
+		return ticket
+	}
+	for i, m := range msgs {
+		if i >= len(out) {
+			break
+		}
+		if m.From != state.UserParty {
+			out[i].Ticket = lookup(ident.AgentID(m.From))
+			continue
+		}
+		if m.To != state.UserParty {
+			out[i].Ticket = lookup(ident.AgentID(m.To))
+		}
+	}
 }
 
 func (ar *agentRoutes) ask(r *control.Request, in *api.Ask) (*api.Ask, error) {

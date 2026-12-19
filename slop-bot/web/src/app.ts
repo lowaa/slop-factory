@@ -127,8 +127,16 @@ export class App {
     this.inboxPopover = new InboxPopover({
       onClose: () => {},
       onConversationOpened: (peer) => void this.markPeerRead(peer),
-      onReply: async (peer, text) => {
-        await api.tell(peer, text);
+      onReply: async (peer, text, ticket) => {
+        try {
+          await api.tell(peer, text);
+        } catch (error) {
+          const message = errorText(error);
+          if (!ticket || !/no such agent|no live agent/i.test(message)) throw error;
+          await api.addComment(ticket, text);
+          await this.refreshInbox();
+          return `That agent has finished — posted your reply as a comment on ticket #${ticket}.`;
+        }
         await this.refreshInbox();
       },
     });

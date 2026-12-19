@@ -42,6 +42,7 @@ export function mockApi(initialTickets, options = {}) {
     requests: [],
     transcripts: clone(options.transcripts || {}),
     inbox: clone(options.inbox || []),
+    endedPeers: new Set(options.endedPeers || []),
   };
   const token = options.token || null;
 
@@ -184,6 +185,9 @@ export function mockApi(initialTickets, options = {}) {
         return respond(200, publicTicket(target));
       }
       if (path === "/v1/tell" && method === "POST") {
+        if (state.endedPeers.has(String(body?.to || ""))) {
+          return respond(404, { error: `agents: no such agent, ticket with a live agent, or user: "${body?.to}"` });
+        }
         const nextId = Math.max(0, ...state.inbox.map((m) => m.id)) + 1;
         state.inbox.push({
           id: nextId,

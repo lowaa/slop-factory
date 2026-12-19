@@ -341,7 +341,7 @@ func (d *Daemon) routes() {
 	(&ticketRoutes{svc: svc, views: views, reviews: d.reviews, debt: debts, audits: d.triggers, mover: d.agents, history: d.state.Agents, workflow: d.state.Workflow, workflowSessions: d.state.WorkflowSessions, cfg: d.live, notify: d.agents, logger: o.Logger}).register(d.server)
 	(&debtRoutes{log: debts}).register(d.server)
 	(&agentRoutes{
-		agents: d.agents, inbox: d.state.Messages, asks: d.state.Messages, tickets: svc, views: views,
+		agents: d.agents, history: d.state.Agents, inbox: d.state.Messages, asks: d.state.Messages, tickets: svc, views: views,
 		events: d.state.Events, autonomy: auto, guard: d.guard,
 		status: &statusReader{agents: d.state.Agents, live: d.agents, tickets: svc, activity: d.state.Events, reviews: d.state.Reviews,
 			debt: debts, autonomy: auto, cfg: o.Config, settings: d.live, triggers: d.triggers},

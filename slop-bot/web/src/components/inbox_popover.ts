@@ -13,6 +13,7 @@ export function inboxPeer(message: InboxMessage): string {
 
 interface Conversation {
   peer: string;
+  ticket: string;
   messages: InboxMessage[];
   latest: InboxMessage;
 }
@@ -28,7 +29,8 @@ function conversationsOf(messages: InboxMessage[]): Conversation[] {
   const out: Conversation[] = [];
   for (const [peer, list] of byPeer) {
     const sorted = [...list].sort((a, b) => a.id - b.id);
-    out.push({ peer, messages: sorted, latest: sorted[sorted.length - 1] });
+    const ticket = list.find((m) => m.ticket)?.ticket ?? "";
+    out.push({ peer, ticket, messages: sorted, latest: sorted[sorted.length - 1] });
   }
   return out.sort((a, b) => b.latest.id - a.latest.id);
 }
@@ -59,7 +61,7 @@ export class InboxPopover {
   private readonly listEl: HTMLElement;
   private readonly closeBtn: HTMLButtonElement;
   private readonly onClose: () => void;
-  private readonly onReply: (peer: string, text: string) => Promise<void>;
+  private readonly onReply: (peer: string, text: string, ticket: string) => Promise<string | void>;
   private readonly onConversationOpened: (peer: string) => void;
   private messages: InboxMessage[] = [];
   private unreadIds = new Set<number>();
@@ -67,12 +69,13 @@ export class InboxPopover {
   private openFlag = false;
   private loading = false;
   private error: string | null = null;
+  private notice = "";
   private signature = "";
   private readonly drafts = new Map<string, string>();
 
   constructor(options: {
     onClose: () => void;
-    onReply: (peer: string, text: string) => Promise<void>;
+    onReply: (peer: string, text: string, ticket: string) => Promise<string | void>;
     onConversationOpened: (peer: string) => void;
   }) {
     this.onClose = options.onClose;
@@ -140,6 +143,7 @@ export class InboxPopover {
 
   private openConversation(peer: string): void {
     this.active = peer;
+    this.notice = "";
     this.onConversationOpened(peer);
     this.render();
     const history = this.listEl.querySelector<HTMLElement>(".inbox__messages");
@@ -150,6 +154,7 @@ export class InboxPopover {
 
   private backToList(): void {
     this.active = null;
+    this.notice = "";
     this.render();
   }
 
@@ -236,11 +241,12 @@ export class InboxPopover {
       ),
     );
     const children: HTMLElement[] = [head, messages];
-    if (conversation.peer !== "slop-bot") children.push(this.composer(conversation.peer));
+    if (conversation.peer !== "slop-bot") children.push(this.composer(conversation));
     this.listEl.replaceChildren(...children);
   }
 
-  private composer(peer: string): HTMLElement {
+  private composer(conversation: Conversation): HTMLElement {
+    const peer = conversation.peer;
     const input = h("input", {
       type: "text",
       class: "inbox__reply-input",
@@ -249,12 +255,17 @@ export class InboxPopover {
       value: this.drafts.get(peer) ?? "",
     });
     const error = h("span", { class: "inbox__reply-error" });
+    const note = h("span", {
+      class: "inbox__reply-note",
+      "data-testid": "inbox-reply-note",
+      text: this.notice,
+    });
     const button = h(
       "button",
       { type: "submit", class: "btn btn--small", "data-testid": "inbox-reply-send" },
       "Send",
     );
-    const form = h("form", { class: "inbox__reply inbox__reply--bottom", "data-testid": "inbox-reply" }, input, button, error);
+    const form = h("form", { class: "inbox__reply inbox__reply--bottom", "data-testid": "inbox-reply" }, input, button, error, note);
     input.addEventListener("input", () => this.drafts.set(peer, input.value));
     form.addEventListener("submit", (event) => {
       event.preventDefault();
@@ -262,11 +273,16 @@ export class InboxPopover {
       if (!text) return;
       button.disabled = true;
       error.textContent = "";
-      void this.onReply(peer, text)
-        .then(() => {
+      note.textContent = "";
+      this.notice = "";
+      void this.onReply(peer, text, conversation.ticket)
+        .then((notice) => {
           this.drafts.delete(peer);
           input.value = "";
           button.disabled = false;
+          this.notice = typeof notice === "string" ? notice : "";
+          if (this.notice) this.render();
+          else note.textContent = "";
         })
         .catch((err: unknown) => {
           error.textContent = err instanceof Error ? err.message : "Couldn't send";

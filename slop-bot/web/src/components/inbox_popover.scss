@@ -183,6 +183,12 @@
     font-size: 0.72rem;
   }
 
+  &__reply-note {
+    flex-basis: 100%;
+    color: var(--ink-muted);
+    font-size: 0.72rem;
+  }
+
   &__empty,
   &__error {
     margin: 0.6rem 0.4rem;
