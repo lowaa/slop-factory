@@ -203,6 +203,14 @@ func (tr *ticketRoutes) get(r *control.Request, _ *api.None) (*api.Ticket, error
 		fallback := ""
 		if tr.views.workflow != nil {
 			if wf, wErr := tr.views.workflow.Find(r.Context(), t.ID); wErr == nil && wf != nil {
+				known := map[ident.AgentID]string{
+					wf.DevAgent: "dev", wf.ResumeAgent: "dev", wf.ReviewAgent: "review",
+				}
+				for id, role := range known {
+					if id != "" && roles[id] == "" {
+						roles[id] = role
+					}
+				}
 				fallback = wf.Role
 				if fallback == "" && wf.Kind == "epic" {
 					fallback = "lead"
