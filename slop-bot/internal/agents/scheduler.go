@@ -18,7 +18,6 @@ import (
 // waiting agents their slots, starts agents for eligible tickets, and keeps
 // tickets' statuses in step with their agents.
 func (m *Manager) schedule() {
-	defer close(m.done)
 	ctx := m.base
 	feed := m.opts.Tickets.Events()
 	reconcile := m.opts.Clock.NewTicker(ReconcileEvery)

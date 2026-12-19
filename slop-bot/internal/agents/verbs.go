@@ -183,6 +183,7 @@ type askStore interface {
 
 // verbAgents is the agent state the verbs touch (state.Agents).
 type verbAgents interface {
+	WatchReviews(ctx context.Context, id ident.AgentID, urls []string) error
 	SetProgressNote(ctx context.Context, id ident.AgentID, note string) error
 	LiveForTicket(ctx context.Context, ticket ident.TicketID) (*state.Agent, error)
 }
@@ -294,6 +295,15 @@ func (v *agentVerbs) readyToMerge(ctx context.Context, p ident.Principal, pr str
 		note += " " + strings.Join(links, " ")
 	}
 	if _, err := v.tickets.Comment(ctx, p, r.ticket, note); err != nil {
+		return err
+	}
+	watch := links
+	// A declaration made again after a notice must not start an endless
+	// loop for a review the agent already knows is closed.
+	if checked != nil && checked.State != string(forge.StateOpen) {
+		watch = nil
+	}
+	if err := v.agents.WatchReviews(ctx, r.id, watch); err != nil {
 		return err
 	}
 	if err := v.declare(ctx, r, agentfsm.DeclMerge, ""); err != nil {

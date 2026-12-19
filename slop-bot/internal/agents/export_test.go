@@ -189,3 +189,6 @@ func (m *Manager) SpawningFenced() bool {
 	}
 	return true
 }
+
+// CheckWaitingReviews completes one poll, including any inbox writes.
+func (m *Manager) CheckWaitingReviews(ctx context.Context) { m.checkWaitingReviews(ctx) }

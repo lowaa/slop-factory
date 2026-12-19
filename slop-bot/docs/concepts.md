@@ -400,6 +400,17 @@ than read an agent's note.
   agent says `ready-to-merge` or `done`, and in the background when it sets
   its progress note (at most once a minute per ticket).
   `ticket refresh-reviews <id>` looks now. A status read never asks a forge.
+- **While waiting for a merge.** Every five minutes the daemon checks the
+  PR links from `ready-to-merge` for agents in `waiting_merge`, including
+  parked agents. It checks each URL against the ticket's projects and
+  branches. A manual refresh can't consume the notification. An unavailable
+  forge is tried again on the next pass.
+- **When a PR merges or closes.** The daemon queues a system message once
+  for that watch. The agent resumes when its pool has a slot. It verifies
+  what landed and checks any remaining PRs, CI or deployment work before
+  declaring `done`. A closed PR might have been squash-merged locally or
+  abandoned. The notice grants no merge permission. Dependants still wait
+  for the ticket to finish.
 - **Which review.** A branch's open review, or else its most recent. A
   branch with none (one just cut) leaves the repo's last review in place: a
   ticket that opens a second review in a repo shows it once it exists.
