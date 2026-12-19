@@ -323,7 +323,7 @@ func (m *Manager) Start(ctx context.Context) (err error) {
 	if err := m.resumeAll(ctx); err != nil {
 		return err
 	}
-	go m.schedule()                                                                  // #nosec G118 -- the scheduler outlives Start's ctx; Stop ends it
+	go m.runSchedulers(m.opts.Clock.NewTicker(ReconcileEvery))                       // #nosec G118 -- the scheduler outlives Start's ctx; Stop ends it
 	go m.sweep.run(m.base, m.opts.Clock.NewTicker(m.sweep.every()), m.stop, m.swept) // #nosec G118 -- like the scheduler, it runs until Stop
 	m.Kick()
 	return nil

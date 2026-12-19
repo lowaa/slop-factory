@@ -679,8 +679,9 @@ func (r *racingTickets) Update(ctx context.Context, by ident.Principal, id ident
 }
 
 type fixture struct {
-	t   *testing.T
-	ctl *fake.Controller
+	reviews agents.Reviews
+	t       *testing.T
+	ctl     *fake.Controller
 	// names are the harnesses the fake runs as, kept across restarts.
 	names []string
 	state *state.State
@@ -812,7 +813,7 @@ func (f *fixture) newManager(h agents.Harnesses) *agents.Manager {
 	m, err := agents.New(&agents.Options{
 		RequireAssignment: f.cfg.Ticketing.System == config.TicketingGitHub, Config: f.limits, Concurrency: f.limits, Paths: f.paths, State: f.state, Tickets: f.racing, CursorKey: cursorKey, Machine: machine, Harnesses: h,
 		Worktrees: f.wts, User: "ada", Logger: slog.New(slog.NewTextHandler(io.MultiWriter(testWriter{f.t}, f.logs), nil)), Clock: f.clock, CLI: "/usr/bin/slop-bot",
-		Transcripts: store.NewLibrary(h, f.archive), Credentials: f.creds,
+		Transcripts: store.NewLibrary(h, f.archive), Credentials: f.creds, Reviews: f.reviews,
 	})
 	require.NoError(f.t, err)
 	return m

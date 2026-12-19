@@ -196,7 +196,7 @@ Ticket ids are as `ticket list` prints them.
 | `ticket block <id> --on <blocker>` | agent | Make a ticket wait on another. |
 | `ticket unblock <id> --on <blocker>` | agent | Lift a blocker. An agent may lift only blockers it added. |
 | `ticket cancel <id>` | agent | Cancel a ticket (agents: their own, unless it is in discussion, or one they filed). |
-| `ticket refresh-reviews <id>` | user | Look the ticket's reviews up on its repos' forges now, rather than at its agent's next `status set`, `ready-to-merge` or `done`, and print them. |
+| `ticket refresh-reviews <id>` | user | Look the ticket's reviews up on its repos' forges now and print them. This updates the cache. The [periodic check](concepts.md#reviews) wakes the agent. |
 | `ticket move <id> --harness <name> [--model <m>] [--effort <level>]` | user | Move a started ticket to another harness: its agent stops, its worktrees and branch are kept, and a new agent starts on that harness with a handover. A blank model or effort is the new harness's default. Refused for a harness that isn't configured or built, one at its plan limit, the spec the agent already runs, an agent a person has attached, and a ticket with no live agent. See [moving a ticket](concepts.md#moving-a-ticket-to-another-harness). |
 | `ticket assign <id> [<user>\|me]` | user | Assign a ticket, by default to slop-bot's user, so an agent picks it up; with an empty user, unassign it. |
 
@@ -328,7 +328,7 @@ These are the commands the briefing gives agents. Users may run most too.
 | --- | --- |
 | `ask <question> [--option <o>]... [--recommend <o>]` | Ask the user a question. Returns at once; the answer arrives as a message. End the turn afterwards. |
 | `discuss <decision> [--option <o>]... [--recommend <o>]` | Raise a risky, costly-to-undo decision for human review, then end the turn. The ticket goes into `discussion`. |
-| `ready-to-merge [--pr <url>]` | Say the work is ready to merge (tickets without `AutoMerge`), then end the turn. Refused on a ticket with `AutoMerge`. slop-bot looks the ticket's reviews up first, and the comment and the message to the user link the review `--pr` names, or else the ticket's open ones. Where a repo's forge is known, `--pr` must be a review of one of the ticket's repos whose branch is one of the ticket's (`slop-bot/t<id>/...`): another is refused (`review_mismatch`). Where none is, where the forge can't be asked, or where the URL is on none of the known projects and one of the ticket's repos has no known forge (it may be that repo's), `--pr` is taken as given. |
+| `ready-to-merge [--pr <url>]` | Say the work is ready to merge (tickets without `AutoMerge`), then end the turn. Refused on a ticket with `AutoMerge`. slop-bot looks the ticket's reviews up first, and the comment and the message to the user link the review `--pr` names, or else the ticket's open ones. Where a repo's forge is known, `--pr` must be a review of one of the ticket's repos whose branch is one of the ticket's (`slop-bot/t<id>/...`): another is refused (`review_mismatch`). Where none is, where the forge can't be asked, or where the URL is on none of the known projects and one of the ticket's repos has no known forge (it may be that repo's), `--pr` is taken as given. The daemon [checks linked reviews](concepts.md#reviews) while the agent waits. |
 | `done --summary <text>` | Say the ticket's goal is met. It finishes when the turn ends; the summary goes on the ticket. `--summary` is required. |
 | `status set <note>` | Set your one-line progress note. |
 | `status` | Show every agent. |
