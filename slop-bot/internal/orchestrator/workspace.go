@@ -85,11 +85,13 @@ func (r *Runtime) directory(ctx context.Context, c *conversation.Conversation, c
 	if !filepath.IsAbs(dir) || filepath.Clean(dir) != dir {
 		return "", ErrWorkspace
 	}
-	info, err := os.Lstat(dir)
-	if err != nil || !info.IsDir() {
-		return "", ErrWorkspace
-	}
 	if dir == cfg.WorkspaceDir && c.Scope != conversation.Repository {
+		// Configured roots may be symlinks. Existing separately rejects
+		// a symlink substituted for an individual ticket checkout.
+		info, err := os.Stat(dir)
+		if err != nil || !info.IsDir() {
+			return "", ErrWorkspace
+		}
 		return dir, nil
 	}
 	return r.checkout(ctx, cfg, ticket, dir)

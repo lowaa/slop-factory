@@ -52,7 +52,7 @@ type steer struct {
 	result    chan error
 }
 
-// A steer is best effort and expires with this turn. The adapter may
+// Steer is best effort and expires with this turn. The adapter may
 // drop it if the model has already finished. Never start a follow-up.
 func (t *Turn) Steer(ctx context.Context, key, text string) error {
 	s := steer{key, text, make(chan error, 1)}

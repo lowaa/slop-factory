@@ -324,6 +324,9 @@ func TestWorkspace(t *testing.T) {
 	assert.Equal(t, wts[0].Path, l.ws.Dir)
 	require.NoError(t, os.Remove(filepath.Join(wts[0].Path, ".git")))
 	check(ErrWorkspace)
+	require.NoError(t, os.Remove(wts[0].Path))
+	require.NoError(t, os.Symlink(dir, wts[0].Path))
+	check(ErrWorkspace)
 	c.Settings.Directory = dir
 	ticket.Repos = nil
 	check(ErrWorkspace)
@@ -348,4 +351,31 @@ func TestContinuationKeepsRecentContext(t *testing.T) {
 	assert.NotContains(t, got, "older")
 	assert.Contains(t, got, "latest")
 	assert.Less(t, len(got), 33<<10)
+}
+
+func TestConfiguredSymlinks(t *testing.T) {
+	t.Parallel()
+	f := setup(t)
+	parent := t.TempDir()
+	link := filepath.Join(parent, "root")
+	require.NoError(t, os.Symlink(f.cfg.WorkspaceDir, link))
+	f.cfg.WorkspaceDir = link
+	c := &conversation.Conversation{Scope: conversation.Global, Settings: conversation.Settings{Harness: "fake"}}
+	_, err := f.prepare(f.ctx, c)
+	assert.NoError(t, err)
+	require.NoError(t, os.Remove(link))
+	_, err = f.prepare(f.ctx, c)
+	require.ErrorIs(t, err, ErrWorkspace)
+	dir := t.TempDir()
+	_, err = f.opts.Git.Run(f.ctx, dir, "init")
+	require.NoError(t, err)
+	repo := filepath.Join(parent, "repo")
+	require.NoError(t, os.Symlink(dir, repo))
+	f.cfg.Repos = []config.Repo{{Name: "demo", Path: repo}}
+	c.Scope, c.Target = conversation.Repository, "demo"
+	_, err = f.prepare(f.ctx, c)
+	assert.NoError(t, err)
+	c.Settings.Directory = dir
+	_, err = f.prepare(f.ctx, c)
+	require.ErrorIs(t, err, ErrWorkspace)
 }
