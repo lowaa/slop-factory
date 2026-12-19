@@ -7,7 +7,7 @@ import { createInterface } from "node:readline";
 
 const app = resolve(import.meta.dirname, "../..");
 
-function executable(name: string) {
+export function executable(name: string) {
   return execFileSync("which", [name], { encoding: "utf8" }).trim();
 }
 
