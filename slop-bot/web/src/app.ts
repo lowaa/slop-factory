@@ -283,7 +283,7 @@ export class App {
         const history = log
           .filter((m) => m.to === "user")
           .slice(-100)
-          .sort((a, b) => a.id - b.id);
+          .sort((a, b) => b.id - a.id);
         this.inboxMessages = history;
         this.inboxPopover.show(history);
         this.headerView.setUnread(unread.length);

@@ -20,15 +20,15 @@ test.describe("inbox", () => {
     const inbox = page.getByTestId("inbox");
     await expect(inbox).toBeVisible();
     await expect(inbox.getByTestId("inbox-item")).toHaveCount(2);
-    await expect(inbox.getByTestId("inbox-item").first().locator("strong")).toHaveText("ticket 12");
-    await expect(inbox.getByTestId("inbox-item").nth(1)).toContainText("Review done");
+    await expect(inbox.getByTestId("inbox-item").first()).toContainText("Review done");
+    await expect(inbox.getByTestId("inbox-item").nth(1).locator("strong")).toHaveText("ticket 12");
     await expect.poll(() => api.count("POST", "/v1/inbox/ack")).toBe(1);
     expect(api.last("POST", "/v1/inbox/ack").body).toEqual({ ids: [1, 2] });
     await expect(count).toBeHidden();
 
-    const reply = inbox.getByTestId("inbox-item").first().getByTestId("inbox-reply-input");
+    const reply = inbox.getByTestId("inbox-item").nth(1).getByTestId("inbox-reply-input");
     await reply.fill("on it");
-    await inbox.getByTestId("inbox-item").first().getByTestId("inbox-reply-send").click();
+    await inbox.getByTestId("inbox-item").nth(1).getByTestId("inbox-reply-send").click();
     await expect.poll(() => api.count("POST", "/v1/tell")).toBe(1);
     expect(api.last("POST", "/v1/tell").body).toEqual({ to: "t11-ac25e425bc3dad4a", text: "on it" });
 
