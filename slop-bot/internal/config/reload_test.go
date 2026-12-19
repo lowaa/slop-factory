@@ -154,3 +154,38 @@ func TestGitHubSourceChangesRequireRestart(t *testing.T) {
 	_, err = c.Reload(next)
 	require.ErrorIs(t, err, ErrInvalidReload)
 }
+
+func TestDebtEnabledInheritsAndReloads(t *testing.T) {
+	t.Parallel()
+	const repos = `repos:
+  - {name: app, path: /src/app}
+  - {name: lib, path: /src/lib, debt: {enabled: true}}
+  - {name: web, path: /src/web, debt: {enabled: false}}
+`
+	check := func(c *Config, global bool, source Source) {
+		t.Helper()
+		assert.Equal(t, source, settingsByKey(c)[KeyDebtEnabled].Source)
+		assert.Equal(t, global, c.DebtEnabled(&c.Repos[0]))
+		assert.True(t, c.DebtEnabled(&c.Repos[1]))
+		assert.False(t, c.DebtEnabled(&c.Repos[2]))
+	}
+	c, err := parse(t, repos)
+	require.NoError(t, err)
+	check(c, true, FromDefault)
+	off, err := parse(t, "debt: {enabled: false}\n"+repos)
+	require.NoError(t, err)
+	r, err := c.Reload(off)
+	require.NoError(t, err)
+	assert.Equal(t, []Change{{Key: KeyDebtEnabled, What: Changed, Old: "true", New: "false"}}, r.Applied)
+	assert.Empty(t, r.Pending)
+	check(r.Running, false, FromFile)
+	on, err := parse(t, "debt: {enabled: true}\n"+repos)
+	require.NoError(t, err)
+	r, err = r.Running.Reload(on)
+	require.NoError(t, err)
+	check(r.Running, true, FromFile)
+	for _, bad := range []string{"debt: {enable: false}", "debt: {enabled: wrong}", "repos: [{name: app, path: src, debt: {enabled: 1}}]"} {
+		_, err = parse(t, bad)
+		require.Error(t, err)
+	}
+}

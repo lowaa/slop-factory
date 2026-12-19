@@ -57,6 +57,7 @@ var ErrorCodes = sync.OnceValue(func() *control.Errors {
 
 		// The tech-debt log. Its state errors wrap state.ErrNotFound and
 		// state.ErrConflict, so they come first.
+		control.ErrorCode{Err: debt.ErrDisabled, Code: "debt_disabled", Status: http.StatusForbidden},
 		control.ErrorCode{Err: debt.ErrInvalid, Code: "debt_invalid", Status: http.StatusBadRequest},
 		control.ErrorCode{Err: state.ErrNoDebt, Code: "debt_not_found", Status: http.StatusNotFound},
 		control.ErrorCode{Err: state.ErrDebtClosed, Code: "debt_closed", Status: http.StatusConflict},

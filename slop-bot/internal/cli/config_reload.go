@@ -17,9 +17,9 @@ func (a *app) configCmd() *cobra.Command {
 	}
 	c.AddCommand(&cobra.Command{
 		Use:   "reload",
-		Short: "Apply the config file's harnesses, default_harness, repos and doctor.require without a restart",
+		Short: "Apply the config file's harnesses, default_harness, repos, debt.enabled and doctor.require without a restart",
 		Long: "Read the config file the daemon started on again, and apply its live keys: harnesses (added, removed " +
-			"or changed), default_harness, repos and doctor.require. Every other key it finds changed is listed, and " +
+			"or changed), default_harness, repos, debt.enabled and doctor.require. Every other key it finds changed is listed, and " +
 			"waits for a restart. A reload that removes or changes a harness with agents that haven't ended, or a " +
 			"repo agents have worktrees of, or drops the harness `harness default` switched to, is refused, and " +
 			"nothing of it is applied. Running agents are never moved. Each reload is logged in `events`.",

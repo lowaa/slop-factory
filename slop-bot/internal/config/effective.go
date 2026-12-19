@@ -53,6 +53,7 @@ func (c *Config) Effective() []Setting {
 	}
 	e.add(KeyDefaultHarness, c.DefaultHarness, def)
 	e.add("agents_may_set_urgent", strconv.FormatBool(*c.AgentsMaySetUrgent), "")
+	e.add(KeyDebtEnabled, strconv.FormatBool(*c.Debt.Enabled), "")
 	e.add("ticketing.system", c.Ticketing.System, "")
 	e.add("log_level", c.LogLevel, "")
 	e.add("concurrency.max_active", strconv.Itoa(c.Concurrency.MaxActive), "")

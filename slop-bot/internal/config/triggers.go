@@ -25,6 +25,7 @@ func (a *Audit) Limit() int {
 }
 
 type AuditData struct {
+	DebtEnabled                 bool
 	Repo, Base, Head            string
 	LastAudit                   time.Time
 	OpenDebt, MaxPaydownTickets int

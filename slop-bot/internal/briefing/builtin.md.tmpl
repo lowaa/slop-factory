@@ -113,12 +113,15 @@ Repos on this machine (the repo lookup):
 
 ## Tech debt
 
-Record debt you notice and leave unfixed with
-`{{.CLI}} debt add --repo <name> [--where <path[:line[:column]]>] [--kind <kind>] "what it is and why it matters"`.
+{{if .DebtRepos -}}
+Record debt you notice and leave unfixed only in{{range $i, $name := .DebtRepos}}{{if $i}},{{end}} `{{$name}}`{{end}}.
+Use `{{.CLI}} debt add --repo <name> [--where <path[:line[:column]]>] [--kind <kind>] "what it is and why it matters"`.
 The log links new items to this ticket and returns an existing open item
-if it matches. You can mention the debt in your done note too. When filing
-a ticket to fix it, include `--debt <id>` for each item. Completing that
-ticket closes the linked items.
+if it matches. You can mention the debt in your done note too.
+
+{{end -}}
+When filing a ticket to fix existing debt, include `--debt <id>` for each
+item. Completing that ticket closes the linked items.
 
 For a paydown ticket, preserve behaviour. Identify the outer tests that
 protect it or add them before refactoring. A paydown merge must never
@@ -134,4 +137,4 @@ lower coverage or mutation baselines. Do not rebaseline to pass a gate.
 
 ## slop-bot commands you may use
 
-{{.CLIReference}}
+{{if .DebtRepos}}{{.CLIReference.All}}{{else}}{{.CLIReference.WithoutDebtAdd}}{{end}}

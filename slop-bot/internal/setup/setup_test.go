@@ -57,7 +57,7 @@ func TestTheCommentedSettingsAreTheDefaults(t *testing.T) {
 	require.NoError(t, err)
 	var lines []string
 	for _, l := range strings.Split(string(raw), "\n") {
-		for _, key := range []string{"concurrency", "autonomy", "agents", "log_level"} {
+		for _, key := range []string{"debt", "concurrency", "autonomy", "agents", "log_level"} {
 			if strings.HasPrefix(l, "# "+key+":") {
 				l = strings.TrimPrefix(l, "# ")
 			}
@@ -65,11 +65,12 @@ func TestTheCommentedSettingsAreTheDefaults(t *testing.T) {
 		lines = append(lines, l)
 	}
 	uncommented := strings.Join(lines, "\n")
-	for _, key := range []string{"concurrency", "autonomy", "agents", "log_level"} {
+	for _, key := range []string{"debt", "concurrency", "autonomy", "agents", "log_level"} {
 		require.Contains(t, uncommented, "\n"+key+":", "the template shows %s", key)
 	}
 	c, err := config.Parse([]byte(uncommented), "/b", "/h")
 	require.NoError(t, err)
+	assert.True(t, *c.Debt.Enabled)
 	assert.Equal(t, config.DefaultMaxActive, c.Concurrency.MaxActive)
 	assert.Equal(t, config.DefaultUrgentMaxActive, c.Concurrency.Urgent.MaxActive)
 	assert.Equal(t, config.DefaultTicketsPerAgent, c.Autonomy.TicketsPerAgent)

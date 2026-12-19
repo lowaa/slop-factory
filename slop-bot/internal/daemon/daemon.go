@@ -14,6 +14,7 @@ import (
 
 	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
+	"github.com/lowaa/slop-factory/slop-bot/internal/briefing"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/debt"
@@ -56,7 +57,7 @@ type Options struct {
 	Clock      clock.Clock
 	// CLIReference is the briefing's command list, generated from the CLI's
 	// command tree (which imports this package, so it hands it in).
-	CLIReference string
+	CLIReference briefing.Commands
 	// CLIPath is how agents run slop-bot; "" means this binary.
 	CLIPath string
 	// Harnesses replaces the registry's drivers for the configured
@@ -325,7 +326,7 @@ func (d *Daemon) routes() {
 		Live: liveAgents{d.state.Agents}, Autonomy: auto, Teller: d.agents,
 	})
 	views := &views{svc: svc, reviews: d.state.Reviews}
-	debts := debt.New(&debt.Options{Store: d.state.Debts, Tickets: ticketStatus{d.tickets}, Config: o.Config})
+	debts := debt.New(&debt.Options{Store: d.state.Debts, Tickets: ticketStatus{d.tickets}, Config: d.live})
 	(&ticketRoutes{svc: svc, views: views, reviews: d.reviews, debt: debts, audits: d.triggers, mover: d.agents, history: d.state.Agents}).register(d.server)
 	(&debtRoutes{log: debts}).register(d.server)
 	(&agentRoutes{

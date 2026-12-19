@@ -37,6 +37,7 @@ type Config struct {
 	Ticketing          Ticketing                 `yaml:"ticketing"`
 	Repos              []Repo                    `yaml:"repos"`
 	Concurrency        Concurrency               `yaml:"concurrency"`
+	Debt               Debt                      `yaml:"debt"`
 	Autonomy           Autonomy                  `yaml:"autonomy"`
 	Harnesses          map[string]*HarnessConfig `yaml:"harnesses"`
 	Agents             Agents                    `yaml:"agents"`
@@ -88,8 +89,21 @@ type Repo struct {
 	// Project is the repo's path on its forge (owner/name), for an origin
 	// remote that doesn't say it; blank takes the remote's.
 	Project  string    `yaml:"project"`
+	Debt     Debt      `yaml:"debt"`
 	Audit    Audit     `yaml:"audit"`
 	Triggers []Trigger `yaml:"triggers"`
+}
+
+type Debt struct {
+	Enabled *bool `yaml:"enabled"`
+}
+
+// DebtEnabled reports whether agents can record new debt in repo.
+func (c *Config) DebtEnabled(repo *Repo) bool {
+	if repo.Debt.Enabled != nil {
+		return *repo.Debt.Enabled
+	}
+	return c.Debt.Enabled == nil || *c.Debt.Enabled
 }
 
 // ForgeSetting is what r's config says of its forge.
@@ -327,6 +341,9 @@ func (c *Config) applyDefaults() {
 	}
 	if d := registry.Builtin.Default(); c.DefaultHarness == "" && d != nil {
 		c.DefaultHarness = d.Name
+	}
+	if c.Debt.Enabled == nil {
+		c.Debt.Enabled = ptr(true)
 	}
 	if c.AgentsMaySetUrgent == nil {
 		c.AgentsMaySetUrgent = ptr(true)
@@ -656,7 +673,7 @@ func (c *Config) checkTriggerFiles() error {
 	for _, r := range c.Repos {
 		for _, t := range r.Triggers {
 			if t.Ticket.BodyFile != "" {
-				if _, err := t.Ticket.Body(&AuditData{Repo: r.Name, MaxPaydownTickets: r.Audit.Limit()}); err != nil {
+				if _, err := t.Ticket.Body(&AuditData{Repo: r.Name, DebtEnabled: c.DebtEnabled(&r), MaxPaydownTickets: r.Audit.Limit()}); err != nil {
 					return fmt.Errorf("config: %s trigger %s body_file: %w", r.Name, t.Name, err)
 				}
 			}

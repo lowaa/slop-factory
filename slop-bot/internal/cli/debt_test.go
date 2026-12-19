@@ -78,6 +78,9 @@ func TestDebtIsRecordedByAnAgentAndPaidDownByATicket(t *testing.T) {
 	require.NoError(t, err)
 	_, err = ps.Expect(e.ctx(), fake.RepUser)
 	require.NoError(t, err)
+	// Disabling new items leaves settlement of linked items in force.
+	require.NoError(t, os.WriteFile(h.config, []byte(readFile(t, h.config)+"debt: {enabled: false}\n"), 0o600))
+	h.ok(t, "config", "reload")
 	for _, st := range []string{"open", "in_progress", "done"} {
 		if cur := h.ticket(t, "ticket", "show", paydown.ID).Status; cur != st {
 			h.ok(t, "ticket", "set", paydown.ID, "--status", st)
@@ -143,4 +146,77 @@ func TestADebtItemShowsItsWholeStory(t *testing.T) {
 	assert.Equal(t, "# debt 4 (closed)\n\n- repo: app\n- where: a.go:3\n- kind: test\n- recorded by: ticket 7, 2026-12-18 03:04\n"+
 		"- closed: 2026-12-18 03:04, fixed by ticket 9: covered\n\nuntested\n", b.String())
 	assert.Equal(t, strings.Repeat("x", summaryMax-1)+"…", summary(strings.Repeat("x", summaryMax+5)+"\nmore"))
+}
+
+func TestDebtRecordingFollowsTheTargetRepoAcrossReloads(t *testing.T) {
+	t.Parallel()
+	cfg := "user: ada\nrepos: [{name: app, path: " + t.TempDir() + "}, {name: lib, path: " + t.TempDir() + "}]\n"
+	e := newE2EWithConfig(t, cfg)
+	h := e.h
+	s, tk := e.started()
+	e.agent(s, "debt", "add", "--repo", "app", "Original issue")
+	paydown := h.ticket(t, "ticket", "create", "--title", "Fix original", "--debt", "1")
+	original := h.debt(t, "debt", "show", "1")
+	require.Equal(t, paydown.ID, original.Paydown)
+	require.Equal(t, tk.ID, original.RecordedBy)
+
+	reload := func(body string) string {
+		t.Helper()
+		require.NoError(t, os.WriteFile(h.config, []byte(body), 0o600))
+		return h.ok(t, "config", "reload")
+	}
+	off := "debt: {enabled: false}\n" + strings.Replace(cfg, "name: lib", "name: lib, debt: {enabled: true}", 1)
+	out := reload(off)
+	assert.Contains(t, out, "debt.enabled")
+	assert.Contains(t, out, "repos.lib")
+	for _, body := range []string{"New issue", "Original issue"} {
+		r := e.agentRun(s, "debt", "add", "--repo", "app", body)
+		assert.Equal(t, exitNoPerm, r.Code)
+		assert.Contains(t, r.Stderr, `agent debt recording is disabled for repo "app"`)
+	}
+	assert.Equal(t, []api.Debt{original}, h.debts(t, "--all"))
+	e.agent(s, "debt", "add", "--repo", "lib", "Missing docs")
+	assert.Equal(t, tk.ID, h.debt(t, "debt", "show", "2").RecordedBy)
+	h.ok(t, "debt", "add", "--repo", "app", "Manual issue")
+	assert.Empty(t, h.debt(t, "debt", "show", "3").RecordedBy)
+	closed := h.debt(t, "debt", "close", "3", "--reason", "obsolete")
+	assert.Equal(t, "obsolete", closed.CloseReason)
+	assert.Len(t, h.debts(t, "--repo", "app"), 1)
+	assert.Equal(t, original, h.debt(t, "debt", "show", "1"))
+
+	reload(cfg)
+	assert.Equal(t, closed, h.debt(t, "debt", "show", "3"))
+	assert.Equal(t, original, h.debt(t, "debt", "show", "1"))
+	e.agent(s, "debt", "add", "--repo", "app", "New issue")
+	assert.Len(t, h.debts(t, "--all"), 4)
+}
+
+func (e *e2e) agentBriefing(ticket string) string {
+	e.t.Helper()
+	ev := e.await(api.EventSpawned, func(ev *api.Event) bool { return ev.Ticket == ticket })
+	p, err := (&app{deps: e.h.deps}).paths()
+	require.NoError(e.t, err)
+	return readFile(e.t, filepath.Join(p.AgentDir(ev.Agent), "briefing.md"))
+}
+
+func TestDebtBriefingsFollowTheTicketRepos(t *testing.T) {
+	t.Parallel()
+	appRepo, libRepo := t.TempDir(), t.TempDir()
+	gitRepo(t, appRepo)
+	gitRepo(t, libRepo)
+	e := newE2EWithConfig(t, "user: ada\nrepos: [{name: app, debt: {enabled: false}, path: "+appRepo+"}, {name: lib, path: "+libRepo+"}]\n")
+	s, appTicket := e.started("--repo", "app")
+	disabled := e.agentBriefing(appTicket.ID)
+	assert.NotContains(t, disabled, "debt add")
+	assert.NotContains(t, disabled, "Record debt")
+	assert.Contains(t, disabled, "debt close")
+	assert.Contains(t, disabled, "--debt <id>")
+	assert.Equal(t, exitNoPerm, e.agentRun(s, "debt", "add", "--repo", "app", "issue").Code)
+
+	for _, args := range [][]string{{"--repo", "lib"}, {"--repo", "app", "--repo", "lib"}, {}} {
+		_, tk := e.started(args...)
+		brief := e.agentBriefing(tk.ID)
+		assert.Contains(t, brief, "only in `lib`.")
+		assert.Contains(t, brief, "debt add --repo")
+	}
 }

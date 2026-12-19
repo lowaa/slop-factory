@@ -242,8 +242,10 @@ Ticket statuses: `preparing`, `discussion`, `open`, `in_progress`,
 
 ### The tech-debt log
 
-`slop-bot debt` is an **agent** command group: agents and the user use
-it alike. See [the tech-debt log](concepts.md#the-tech-debt-log).
+`slop-bot debt` is available to agents and the user. If [agent recording is
+disabled](configuration.md#agent-debt-recording) for the target repo,
+an agent's `debt add` fails with `debt_disabled` (exit 77) without writing.
+Users retain all commands. See [the tech-debt log](concepts.md#the-tech-debt-log).
 
 | Command | Meaning |
 | --- | --- |
@@ -279,7 +281,7 @@ Each command supports `-o json`. Error codes include `debt_invalid`
 | `harness default` | The default harness, and where it comes from: the config file, slop-bot's default, or a switch. |
 | `harness default <name>` | Switch the default while the daemon runs: tickets not yet started that leave their harness blank go to it. Running agents, tickets that named a harness and started tickets stay where they are. The harness must be configured (exit 65 otherwise) and loaded (exit 1). Kept in `state.db` across restarts; the config file isn't edited. Logged in `events` (`default_harness.changed`). See [the default harness](concepts.md#the-default-harness-and-reloads). |
 | `harness default --reset` | Go back to the config file's `default_harness`. |
-| `config reload` | Read the config file again and apply `harnesses`, `default_harness`, `repos` and `doctor.require` without a restart; list every other changed key under "not applied, needs a restart". Refused (exit 1), with nothing applied, while agents use a harness or repo it removes or changes, or when it drops the harness `harness default` switched to; a file that doesn't load or validate is exit 65. Logged in `events` (`config.reloaded`). See [reloading](configuration.md#reloading-without-a-restart). |
+| `config reload` | Read the config file again and apply `harnesses`, `default_harness`, `repos`, `debt.enabled` and `doctor.require` without a restart; list every other changed key under "not applied, needs a restart". Refused (exit 1), with nothing applied, while agents use a harness or repo it removes or changes, or when it drops the harness `harness default` switched to; a file that doesn't load or validate is exit 65. Logged in `events` (`config.reloaded`). See [reloading](configuration.md#reloading-without-a-restart). |
 
 `transcript` flags:
 

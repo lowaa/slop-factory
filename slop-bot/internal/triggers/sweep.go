@@ -255,7 +255,8 @@ func (s *Service) recoverFiling(ctx context.Context, key string, pos *position, 
 func (s *Service) file(ctx context.Context, t *config.Trigger, p *api.TriggerProgress, pos *position) (*position, error) {
 	// A config reload may have disabled or changed the trigger during
 	// the git fetch. Never publish a brief for a retired rule.
-	current, ok := s.opts.Config.Current().Repo(p.Repo)
+	cfg := s.opts.Config.Current()
+	current, ok := cfg.Repo(p.Repo)
 	if !ok || !slices.Contains(current.Triggers, *t) || (pos.AuditLimit != nil && *pos.AuditLimit != current.Audit.Limit()) {
 		return nil, errors.New("trigger changed during sweep")
 	}
@@ -265,6 +266,7 @@ func (s *Service) file(ctx context.Context, t *config.Trigger, p *api.TriggerPro
 		if err != nil {
 			return nil, err
 		}
+		data.DebtEnabled = cfg.DebtEnabled(current)
 		data.OpenDebt, data.MaxPaydownTickets = counts[p.Repo], *pos.AuditLimit
 	}
 	body, err := t.Ticket.Body(data)

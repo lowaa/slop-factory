@@ -37,11 +37,12 @@ func (c *auditClock) After(d time.Duration) <-chan time.Time {
 
 func TestAuditFilesLinkedPaydownsThroughTheCLI(t *testing.T) {
 	t.Parallel()
-	t.Run("missing report", func(t *testing.T) { runAudit(t, false) })
-	t.Run("with report and autonomy enabled", func(t *testing.T) { runAudit(t, true) })
+	t.Run("missing report", func(t *testing.T) { runAudit(t, false, false) })
+	t.Run("with report and autonomy enabled", func(t *testing.T) { runAudit(t, true, false) })
+	t.Run("agent recording disabled", func(t *testing.T) { runAudit(t, true, true) })
 }
 
-func runAudit(t *testing.T, withReport bool) {
+func runAudit(t *testing.T, withReport, disabled bool) {
 	t.Helper()
 	git := gitxtest.New(t)
 	remote, repo := t.TempDir(), t.TempDir()
@@ -60,7 +61,11 @@ echo '1 duplicate pair in date.go and parse.go' >health-report/health.md
 	_, err := git.Run(t.Context(), repo, "clone", remote, ".")
 	require.NoError(t, err)
 	clk := &auditClock{waiting: make(chan chan time.Time, 2)}
-	e := newE2EOn(t, "user: ada\nharnesses: {claude-code: {}}\nrepos:\n - name: app\n   path: "+repo+`
+	policy := ""
+	if disabled {
+		policy = "debt: {enabled: false}\n"
+	}
+	e := newE2EOn(t, policy+"user: ada\nharnesses: {claude-code: {}}\nrepos:\n - name: app\n   path: "+repo+`
    audit: {max_paydown_tickets: 1}
    triggers:
     - name: weekly
@@ -98,9 +103,17 @@ echo '1 duplicate pair in date.go and parse.go' >health-report/health.md
 	require.Zero(t, result.Code, result.Stderr)
 	e.agent(s, "ticket", "list", "--json")
 	e.agent(s, "debt", "list", "--repo", "app", "--open", "--json")
-	duplicate := e.agent(s, "debt", "add", "--repo", "app", "--where", "date.go:42", "Duplicate date parsers drift on invalid input")
-	assert.Contains(t, duplicate.Stdout, "item 1 already")
-	e.agent(s, "debt", "add", "--repo", "app", "Unused retry helper")
+	if disabled {
+		assert.NotContains(t, kick.Text, "debt add")
+		assert.Contains(t, kick.Text, "only for existing debt items")
+		assert.Equal(t, exitNoPerm, e.agentRun(s, "debt", "add", "--repo", "app", "Unused retry helper").Code)
+		e.h.ok(t, "debt", "add", "--repo", "app", "Unused retry helper")
+	} else {
+		assert.Contains(t, kick.Text, "debt add --repo app")
+		duplicate := e.agent(s, "debt", "add", "--repo", "app", "--where", "date.go:42", "Duplicate date parsers drift on invalid input")
+		assert.Contains(t, duplicate.Stdout, "item 1 already")
+		e.agent(s, "debt", "add", "--repo", "app", "Unused retry helper")
+	}
 	unlinked := e.agentRun(s, "ticket", "create", "--title", "unlinked")
 	assert.Contains(t, unlinked.Stderr, "requires --debt")
 	create := []string{"ticket", "create", "--repo", "app", "--title", "Merge the date parsers", "--body", "date.go and parse.go diverge on invalid input. Preserve TestParse behaviour.", "--json", "--debt", "1"}

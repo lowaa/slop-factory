@@ -4,7 +4,7 @@ slop-bot reads one YAML file, `slop-bot-config.yaml`. `slop-bot install`
 writes a commented default where there is none, and never overwrites it.
 `--config <path>` on any command points at another file. The file `install` writes sets only
 `workspace_dir`, `briefing_path`, `default_harness`, `harnesses`, `repos` and
-`doctor`, and lists `user`, `concurrency`, `autonomy`, `agents` and
+`doctor`, and lists `user`, `debt`, `concurrency`, `autonomy`, `agents` and
 `log_level` as comments to uncomment, showing their defaults. Run `slop-bot doctor` after an edit, then
 `slop-bot config reload` to apply what can change while the daemon runs (see
 [reloading](#reloading-without-a-restart)); the rest needs a restart of the
@@ -51,6 +51,7 @@ applies these keys while it runs:
 | `default_harness` | Tickets not yet started that leave their harness blank go to the new one. A `harness default` switch stays over it. |
 | `harnesses` | An added harness is loaded and can take tickets; a removed one is unloaded; a changed one (its driver, model, permissions, API key opt-in or threshold) is rebuilt. Agents already running keep the harness they started on. |
 | `repos` | An added repo can be named by tickets; a removed or changed one is gone, or changed, for the worktrees made from now. |
+| `debt.enabled` | The daemon checks the new default on the next agent add, even for running agents. |
 | `doctor.require` | The next `doctor` checks the new list. |
 
 A reload is refused, and nothing of it is applied, when it would:
@@ -94,6 +95,8 @@ Durations are Go duration strings: `15m`, `24h`, `720h`.
 | `repos[].git_remote` | string | none | Accepted and kept, but nothing reads it yet (reserved for multi-machine use). |
 | `repos[].forge` | string | blank: detected from the `origin` remote | Where the repo's reviews (pull requests) are: `github`, or `none` to never look them up. Blank detects `github` from an `origin` on github.com, and none otherwise. Set `github` for a GitHub Enterprise host. See [reviews](concepts.md#reviews). |
 | `repos[].project` | string | blank: the `origin` remote's path | The repo's project on its forge (`owner/name`), when the `origin` remote's path isn't it. |
+| `debt.enabled` | bool | `true` | Allow agents to [record new debt](#agent-debt-recording) by default. |
+| `repos[].debt.enabled` | bool | inherits `debt.enabled` | Allow or refuse agent adds for this repo. |
 | `repos[].audit.max_paydown_tickets` | integer | `5` | Maximum new tickets per [health audit](concepts.md#health-audits). Zero means report only. Negative values are refused. |
 | `repos[].triggers[].name` | string | none | Unique within this repo, with the same spelling rules as a repo name. Names the saved baseline. |
 | `repos[].triggers[].when.merged_prs` | integer | 0 | Fire at this many merged PRs. Zero disables this threshold. |
@@ -213,6 +216,41 @@ doctor:
   require: [gh]
 ```
 
+## Agent debt recording
+
+By default agents can add items to the [tech-debt log](concepts.md#the-tech-debt-log).
+A repo inherits the global setting unless it sets its own `debt.enabled`.
+Either value overrides the global one. For example, to allow agent adds
+only in `app`, use the following settings.
+
+```yaml
+debt: {enabled: false}
+repos:
+  - name: app
+    path: ~/src/app
+    debt: {enabled: true}
+  - name: tools
+    path: ~/src/tools
+```
+
+To disable agent adds only in `app`, omit the global setting and put
+`debt: {enabled: false}` under `app`. On a mixed ticket the built-in briefing
+names only enabled repos for recording. With no repos on the ticket it
+uses the enabled repos in the lookup.
+
+Run `slop-bot config reload` after editing. Repo overrides follow the
+[usual repo reload rules](#reloading-without-a-restart). Worktrees can
+block a repo change, and GitHub ticketing requires a restart for repo
+changes. After a successful reload the daemon checks every agent add
+against the target repo, even if the agent has an older briefing.
+New briefings and newly filed audits reflect the change. Existing ticket
+text and your own briefing and templates are left intact.
+
+You can always add, list, inspect and close items. Agents can still list,
+inspect, close and link existing items. Ticket completion still settles
+linked debt. Re-enabling adds needs no recovery. Audit triggers, reports,
+paydown limits and autonomy keep their own settings.
+
 ## Audit overrides
 
 To replace the standard brief for one repo, set its trigger's ticket to
@@ -224,7 +262,8 @@ The trigger still adds the change range and counts and enforces the cap.
 
 The template receives `{{.Repo}}`, the commit IDs `{{.Base}}` and `{{.Head}}`,
 the previous filing time `{{.LastAudit}}` (test `{{if .LastAudit.IsZero}}`
-for the first audit), the open item count `{{.OpenDebt}}` and the cap
+for the first audit), the open item count `{{.OpenDebt}}`, whether agents can
+record debt (`{{.DebtEnabled}}`) and the cap
 `{{.MaxPaydownTickets}}`. For example, a monorepo can direct the agent to
 run `services/app/health.sh` and review `git log {{.Base}}..{{.Head}}`.
 

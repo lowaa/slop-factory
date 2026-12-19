@@ -19,6 +19,7 @@ import (
 
 	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
+	"github.com/lowaa/slop-factory/slop-bot/internal/briefing"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
@@ -102,7 +103,7 @@ type Options struct {
 	CLI string
 	// CLIReference is the briefing's command list, generated from the CLI's
 	// command tree so it can't drift from it.
-	CLIReference string
+	CLIReference briefing.Commands
 	// StartTimeout bounds starting or resuming one agent, git and the
 	// harness's handshake included; zero means DefaultStartTimeout.
 	StartTimeout time.Duration
