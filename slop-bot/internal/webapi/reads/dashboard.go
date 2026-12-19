@@ -1,0 +1,150 @@
+package reads
+
+import (
+	"context"
+	"maps"
+	"slices"
+	"time"
+
+	"connectrpc.com/connect"
+	"github.com/lowaa/slop-factory/slop-bot/internal/api"
+	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	pb "github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1"
+	"github.com/lowaa/slop-factory/ticketing/tickets"
+)
+
+func (s *Service) GetDashboard(ctx context.Context, _ *connect.Request[pb.GetDashboardRequest]) (*connect.Response[pb.GetDashboardResponse], error) {
+	// Take the watermark first. A concurrent commit may already be visible
+	// here and invalidate this snapshot again, but can never fall in a gap.
+	seq, err := s.Events.Latest(ctx)
+	if err != nil {
+		return nil, rpcError(err)
+	}
+	st, err := s.Status(ctx)
+	if err != nil {
+		return nil, rpcError(err)
+	}
+	now := s.Now()
+	out := &pb.GetDashboardResponse{
+		Cursor: seq, AsOf: stamp(now), Autonomy: st.Autonomy, Budget: int64(st.Budget),
+		Outstanding: int64(st.Outstanding),
+	}
+	s.capacity(out, st)
+	for i := range st.Agents {
+		out.Agents = append(out.Agents, agent(&st.Agents[i], now))
+	}
+	if err := s.work(ctx, out); err != nil {
+		return nil, rpcError(err)
+	}
+	if err := s.attention(ctx, out); err != nil {
+		return nil, rpcError(err)
+	}
+	return connect.NewResponse(out), nil
+}
+
+func (s *Service) capacity(out *pb.GetDashboardResponse, st *api.Status) {
+	cfg := s.Current()
+	out.MaxLive = int64(cfg.Concurrency.MaxLive)
+	for i := range cfg.Repos {
+		r := &cfg.Repos[i]
+		out.Repositories = append(out.Repositories, &pb.Repository{
+			Name: display(r.Name), DebtEnabled: cfg.DebtEnabled(r), OpenDebt: int64(st.Debt[r.Name]),
+		})
+	}
+	for _, name := range slices.Sorted(maps.Keys(cfg.Harnesses)) {
+		out.Harnesses = append(out.Harnesses, &pb.Harness{
+			Name: display(name), Model: display(cfg.Harnesses[name].Model), Loaded: s.Loaded(name),
+			IsDefault: name == cfg.DefaultHarness,
+		})
+	}
+	for _, p := range st.Pools {
+		out.Pools = append(out.Pools, &pb.Pool{Name: p.Pool, Active: int64(p.Active), Max: int64(p.Max)})
+	}
+	for _, l := range st.Limits {
+		out.Limits = append(out.Limits, &pb.PlanLimit{
+			Harness: display(l.Harness), Window: display(l.Window), UsedPercent: l.UsedPercent,
+			Threshold: l.Threshold, Held: l.Held, Weekly: l.Weekly, BackgroundHeld: l.BackgroundHeld,
+			ReportedAt: stamp(l.ReportedAt), ResetsAt: stamp(l.ResetsAt), LapsesAt: stamp(l.LapsesAt),
+		})
+	}
+	for _, a := range st.Triggers {
+		out.Audits = append(out.Audits, &pb.Audit{
+			Repo: display(a.Repo), Name: display(a.Name), MergedPrs: int64(a.MergedPRs),
+			MergedPrThreshold: int64(a.MergedPRThreshold), ChangedLines: int64(a.ChangedLines),
+			ChangedLineThreshold: int64(a.ChangedLineThreshold), LastFiredAt: stamp(a.LastFiredAt),
+			NextAllowedAt: stamp(a.NextAllowedAt), OpenTicket: a.OpenTicket, Failed: a.Failed,
+		})
+	}
+}
+
+func (s *Service) work(ctx context.Context, out *pb.GetDashboardResponse) error {
+	// The ticket store pages by creation, so the most recently completed
+	// work may be on any page. Keep only the current page and ten candidates.
+	var queue, recent []*tickets.Ticket
+	q := &tickets.Query{Limit: 200}
+	for {
+		page, err := s.Tickets.List(ctx, q)
+		if err != nil {
+			return err
+		}
+		for _, t := range page.Tickets {
+			if !t.Status.Terminal() {
+				queue = append(queue, t)
+			} else if t.Status == tickets.StatusDone {
+				recent = append(recent, t)
+			}
+		}
+		slices.SortStableFunc(recent, func(a, b *tickets.Ticket) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
+		recent = slices.Delete(recent, min(10, len(recent)), len(recent))
+		if page.Next == "" {
+			break
+		}
+		q.After = page.Next
+	}
+	out.Queue = s.summaries(ctx, queue)
+	out.RecentCompletions = s.summaries(ctx, recent)
+	ds, err := s.Debt(ctx)
+	out.Debt = debts(ds)
+	return err
+}
+
+func (s *Service) attention(ctx context.Context, out *pb.GetDashboardResponse) error {
+	asks, err := s.Messages.OpenAsks(ctx)
+	if err != nil {
+		return err
+	}
+	for _, a := range asks {
+		out.Questions = append(out.Questions, question(a))
+	}
+	msgs, err := s.Messages.Unread(ctx, state.UserParty)
+	if err != nil {
+		return err
+	}
+	for _, m := range msgs {
+		// Rendered permission asks include the full command and cwd.
+		if m.Kind == state.KindAsk {
+			continue
+		}
+		out.Unread = append(out.Unread, &pb.Message{
+			Id: m.ID, Sender: string(m.From), Kind: string(m.Kind), Body: display(m.Body),
+			CreatedAt: stamp(m.CreatedAt),
+		})
+	}
+	return nil
+}
+
+func question(a *state.Ask) *pb.Question {
+	q := &pb.Question{Id: a.ID, Agent: string(a.From), CreatedAt: stamp(a.CreatedAt)}
+	if a.Permission != nil {
+		q.Permission = true
+		q.Question = "Permission to run " + display(a.Permission.Tool)
+	} else {
+		q.Question, q.Options, q.Recommend = display(a.Body), labels(a.Options), display(a.Recommendation)
+	}
+	return q
+}
+
+func agent(a *api.AgentStatus, now time.Time) *pb.Agent {
+	return &pb.Agent{Id: a.ID, Ticket: a.Ticket, State: a.State, Since: stamp(a.Since), ElapsedSeconds: max(0, int64(now.Sub(a.Since)/time.Second)),
+		Spec: spec(api.AgentSpec{Harness: a.Harness, Model: a.Model, Effort: a.Effort}), Pool: a.Pool, Note: display(a.Note), LastEventAt: optional(a.LastEventAt), LastTool: display(a.LastTool), ParkedAt: optional(a.ParkedAt), OutlivesRestart: a.OutlivesRestart}
+}

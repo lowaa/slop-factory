@@ -9,12 +9,14 @@ import (
 	"time"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
+	"github.com/lowaa/slop-factory/slop-bot/internal/webapi/reads"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
 type Feed interface{ Health() tickets.FeedHealth }
 
 type Server struct {
+	Reads    reads.Service
 	listener net.Listener
 	http     *http.Server
 	done     chan struct{}
@@ -45,11 +47,10 @@ func newServer(ctx context.Context, ln net.Listener, feed Feed, exposed bool, lo
 	if exposed {
 		logger.Error("WARNING: web listener outside loopback has NO LOGIN. Anyone who can reach it has developer access.", "target", ln.Addr().String())
 	}
-	return &Server{
+	s := &Server{
 		listener: ln,
 		done:     make(chan struct{}),
 		http: &http.Server{
-			Handler:           handler(feed, exposed, logger),
 			ReadHeaderTimeout: 5 * time.Second,
 			ReadTimeout:       10 * time.Second,
 			WriteTimeout:      15 * time.Second,
@@ -59,6 +60,8 @@ func newServer(ctx context.Context, ln net.Listener, feed Feed, exposed bool, lo
 			BaseContext:       func(net.Listener) context.Context { return ctx },
 		},
 	}
+	s.http.Handler = handler(&service{Service: &s.Reads, feed: feed, exposed: exposed}, logger)
+	return s
 }
 
 func (s *Server) Addr() string {

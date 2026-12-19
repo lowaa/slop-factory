@@ -1,0 +1,11 @@
+{
+  "cursor": "31",
+  "ticket": {
+    "id": "7", "title": "Export notes", "status": "in_progress", "repos": ["demo"],
+    "reviews": [{ "repo": "demo", "number": "3", "state": "open", "url": "https://example.invalid/demo/pull/3" }]
+  },
+  "body": "Support plain text.",
+  "comments": [{ "id": "1", "author": "user", "body": "Use UTF-8." }],
+  "blocks": [{ "id": "8", "title": "Publish notes", "status": "open" }],
+  "runs": [{ "agent": "worker-7", "state": "working", "spec": { "harness": "scripted" } }]
+}

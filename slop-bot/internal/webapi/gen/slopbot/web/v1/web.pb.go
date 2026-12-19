@@ -111,6 +111,2541 @@ func (x *GetCapabilitiesResponse) GetExposed() bool {
 	return false
 }
 
+// Times are UTC RFC3339 strings. An absent time is unknown.
+type GetDashboardRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetDashboardRequest) Reset() {
+	*x = GetDashboardRequest{}
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetDashboardRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetDashboardRequest) ProtoMessage() {}
+
+func (x *GetDashboardRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetDashboardRequest.ProtoReflect.Descriptor instead.
+func (*GetDashboardRequest) Descriptor() ([]byte, []int) {
+	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{2}
+}
+
+type GetDashboardResponse struct {
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	Cursor            int64                  `protobuf:"varint,1,opt,name=cursor,proto3" json:"cursor,omitempty"`
+	AsOf              string                 `protobuf:"bytes,2,opt,name=as_of,json=asOf,proto3" json:"as_of,omitempty"`
+	Repositories      []*Repository          `protobuf:"bytes,3,rep,name=repositories,proto3" json:"repositories,omitempty"`
+	Agents            []*Agent               `protobuf:"bytes,4,rep,name=agents,proto3" json:"agents,omitempty"`
+	Pools             []*Pool                `protobuf:"bytes,5,rep,name=pools,proto3" json:"pools,omitempty"`
+	MaxLive           int64                  `protobuf:"varint,6,opt,name=max_live,json=maxLive,proto3" json:"max_live,omitempty"`
+	Harnesses         []*Harness             `protobuf:"bytes,7,rep,name=harnesses,proto3" json:"harnesses,omitempty"`
+	Limits            []*PlanLimit           `protobuf:"bytes,8,rep,name=limits,proto3" json:"limits,omitempty"`
+	Questions         []*Question            `protobuf:"bytes,9,rep,name=questions,proto3" json:"questions,omitempty"`
+	Queue             []*Ticket              `protobuf:"bytes,10,rep,name=queue,proto3" json:"queue,omitempty"`
+	RecentCompletions []*Ticket              `protobuf:"bytes,11,rep,name=recent_completions,json=recentCompletions,proto3" json:"recent_completions,omitempty"`
+	Debt              []*Debt                `protobuf:"bytes,12,rep,name=debt,proto3" json:"debt,omitempty"`
+	Audits            []*Audit               `protobuf:"bytes,13,rep,name=audits,proto3" json:"audits,omitempty"`
+	Unread            []*Message             `protobuf:"bytes,14,rep,name=unread,proto3" json:"unread,omitempty"`
+	Autonomy          bool                   `protobuf:"varint,15,opt,name=autonomy,proto3" json:"autonomy,omitempty"`
+	Budget            int64                  `protobuf:"varint,16,opt,name=budget,proto3" json:"budget,omitempty"`
+	Outstanding       int64                  `protobuf:"varint,17,opt,name=outstanding,proto3" json:"outstanding,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *GetDashboardResponse) Reset() {
+	*x = GetDashboardResponse{}
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetDashboardResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetDashboardResponse) ProtoMessage() {}
+
+func (x *GetDashboardResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetDashboardResponse.ProtoReflect.Descriptor instead.
+func (*GetDashboardResponse) Descriptor() ([]byte, []int) {
+	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *GetDashboardResponse) GetCursor() int64 {
+	if x != nil {
+		return x.Cursor
+	}
+	return 0
+}
+
+func (x *GetDashboardResponse) GetAsOf() string {
+	if x != nil {
+		return x.AsOf
+	}
+	return ""
+}
+
+func (x *GetDashboardResponse) GetRepositories() []*Repository {
+	if x != nil {
+		return x.Repositories
+	}
+	return nil
+}
+
+func (x *GetDashboardResponse) GetAgents() []*Agent {
+	if x != nil {
+		return x.Agents
+	}
+	return nil
+}
+
+func (x *GetDashboardResponse) GetPools() []*Pool {
+	if x != nil {
+		return x.Pools
+	}
+	return nil
+}
+
+func (x *GetDashboardResponse) GetMaxLive() int64 {
+	if x != nil {
+		return x.MaxLive
+	}
+	return 0
+}
+
+func (x *GetDashboardResponse) GetHarnesses() []*Harness {
+	if x != nil {
+		return x.Harnesses
+	}
+	return nil
+}
+
+func (x *GetDashboardResponse) GetLimits() []*PlanLimit {
+	if x != nil {
+		return x.Limits
+	}
+	return nil
+}
+
+func (x *GetDashboardResponse) GetQuestions() []*Question {
+	if x != nil {
+		return x.Questions
+	}
+	return nil
+}
+
+func (x *GetDashboardResponse) GetQueue() []*Ticket {
+	if x != nil {
+		return x.Queue
+	}
+	return nil
+}
+
+func (x *GetDashboardResponse) GetRecentCompletions() []*Ticket {
+	if x != nil {
+		return x.RecentCompletions
+	}
+	return nil
+}
+
+func (x *GetDashboardResponse) GetDebt() []*Debt {
+	if x != nil {
+		return x.Debt
+	}
+	return nil
+}
+
+func (x *GetDashboardResponse) GetAudits() []*Audit {
+	if x != nil {
+		return x.Audits
+	}
+	return nil
+}
+
+func (x *GetDashboardResponse) GetUnread() []*Message {
+	if x != nil {
+		return x.Unread
+	}
+	return nil
+}
+
+func (x *GetDashboardResponse) GetAutonomy() bool {
+	if x != nil {
+		return x.Autonomy
+	}
+	return false
+}
+
+func (x *GetDashboardResponse) GetBudget() int64 {
+	if x != nil {
+		return x.Budget
+	}
+	return 0
+}
+
+func (x *GetDashboardResponse) GetOutstanding() int64 {
+	if x != nil {
+		return x.Outstanding
+	}
+	return 0
+}
+
+type Repository struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	DebtEnabled   bool                   `protobuf:"varint,2,opt,name=debt_enabled,json=debtEnabled,proto3" json:"debt_enabled,omitempty"`
+	OpenDebt      int64                  `protobuf:"varint,3,opt,name=open_debt,json=openDebt,proto3" json:"open_debt,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Repository) Reset() {
+	*x = Repository{}
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Repository) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Repository) ProtoMessage() {}
+
+func (x *Repository) ProtoReflect() protoreflect.Message {
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Repository.ProtoReflect.Descriptor instead.
+func (*Repository) Descriptor() ([]byte, []int) {
+	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *Repository) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *Repository) GetDebtEnabled() bool {
+	if x != nil {
+		return x.DebtEnabled
+	}
+	return false
+}
+
+func (x *Repository) GetOpenDebt() int64 {
+	if x != nil {
+		return x.OpenDebt
+	}
+	return 0
+}
+
+type Agent struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	Id              string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Ticket          string                 `protobuf:"bytes,2,opt,name=ticket,proto3" json:"ticket,omitempty"`
+	State           string                 `protobuf:"bytes,3,opt,name=state,proto3" json:"state,omitempty"`
+	Since           string                 `protobuf:"bytes,4,opt,name=since,proto3" json:"since,omitempty"`
+	ElapsedSeconds  int64                  `protobuf:"varint,5,opt,name=elapsed_seconds,json=elapsedSeconds,proto3" json:"elapsed_seconds,omitempty"`
+	Spec            *Spec                  `protobuf:"bytes,6,opt,name=spec,proto3" json:"spec,omitempty"`
+	Pool            string                 `protobuf:"bytes,7,opt,name=pool,proto3" json:"pool,omitempty"`
+	Note            string                 `protobuf:"bytes,8,opt,name=note,proto3" json:"note,omitempty"`
+	LastEventAt     string                 `protobuf:"bytes,9,opt,name=last_event_at,json=lastEventAt,proto3" json:"last_event_at,omitempty"`
+	LastTool        string                 `protobuf:"bytes,10,opt,name=last_tool,json=lastTool,proto3" json:"last_tool,omitempty"`
+	ParkedAt        string                 `protobuf:"bytes,11,opt,name=parked_at,json=parkedAt,proto3" json:"parked_at,omitempty"`
+	OutlivesRestart bool                   `protobuf:"varint,12,opt,name=outlives_restart,json=outlivesRestart,proto3" json:"outlives_restart,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *Agent) Reset() {
+	*x = Agent{}
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Agent) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Agent) ProtoMessage() {}
+
+func (x *Agent) ProtoReflect() protoreflect.Message {
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Agent.ProtoReflect.Descriptor instead.
+func (*Agent) Descriptor() ([]byte, []int) {
+	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *Agent) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *Agent) GetTicket() string {
+	if x != nil {
+		return x.Ticket
+	}
+	return ""
+}
+
+func (x *Agent) GetState() string {
+	if x != nil {
+		return x.State
+	}
+	return ""
+}
+
+func (x *Agent) GetSince() string {
+	if x != nil {
+		return x.Since
+	}
+	return ""
+}
+
+func (x *Agent) GetElapsedSeconds() int64 {
+	if x != nil {
+		return x.ElapsedSeconds
+	}
+	return 0
+}
+
+func (x *Agent) GetSpec() *Spec {
+	if x != nil {
+		return x.Spec
+	}
+	return nil
+}
+
+func (x *Agent) GetPool() string {
+	if x != nil {
+		return x.Pool
+	}
+	return ""
+}
+
+func (x *Agent) GetNote() string {
+	if x != nil {
+		return x.Note
+	}
+	return ""
+}
+
+func (x *Agent) GetLastEventAt() string {
+	if x != nil {
+		return x.LastEventAt
+	}
+	return ""
+}
+
+func (x *Agent) GetLastTool() string {
+	if x != nil {
+		return x.LastTool
+	}
+	return ""
+}
+
+func (x *Agent) GetParkedAt() string {
+	if x != nil {
+		return x.ParkedAt
+	}
+	return ""
+}
+
+func (x *Agent) GetOutlivesRestart() bool {
+	if x != nil {
+		return x.OutlivesRestart
+	}
+	return false
+}
+
+type Pool struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Active        int64                  `protobuf:"varint,2,opt,name=active,proto3" json:"active,omitempty"`
+	Max           int64                  `protobuf:"varint,3,opt,name=max,proto3" json:"max,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Pool) Reset() {
+	*x = Pool{}
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Pool) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Pool) ProtoMessage() {}
+
+func (x *Pool) ProtoReflect() protoreflect.Message {
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Pool.ProtoReflect.Descriptor instead.
+func (*Pool) Descriptor() ([]byte, []int) {
+	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *Pool) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *Pool) GetActive() int64 {
+	if x != nil {
+		return x.Active
+	}
+	return 0
+}
+
+func (x *Pool) GetMax() int64 {
+	if x != nil {
+		return x.Max
+	}
+	return 0
+}
+
+type Harness struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Model         string                 `protobuf:"bytes,2,opt,name=model,proto3" json:"model,omitempty"`
+	Loaded        bool                   `protobuf:"varint,3,opt,name=loaded,proto3" json:"loaded,omitempty"`
+	IsDefault     bool                   `protobuf:"varint,4,opt,name=is_default,json=isDefault,proto3" json:"is_default,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Harness) Reset() {
+	*x = Harness{}
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Harness) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Harness) ProtoMessage() {}
+
+func (x *Harness) ProtoReflect() protoreflect.Message {
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Harness.ProtoReflect.Descriptor instead.
+func (*Harness) Descriptor() ([]byte, []int) {
+	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *Harness) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *Harness) GetModel() string {
+	if x != nil {
+		return x.Model
+	}
+	return ""
+}
+
+func (x *Harness) GetLoaded() bool {
+	if x != nil {
+		return x.Loaded
+	}
+	return false
+}
+
+func (x *Harness) GetIsDefault() bool {
+	if x != nil {
+		return x.IsDefault
+	}
+	return false
+}
+
+type PlanLimit struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	Harness        string                 `protobuf:"bytes,1,opt,name=harness,proto3" json:"harness,omitempty"`
+	Window         string                 `protobuf:"bytes,2,opt,name=window,proto3" json:"window,omitempty"`
+	UsedPercent    float64                `protobuf:"fixed64,3,opt,name=used_percent,json=usedPercent,proto3" json:"used_percent,omitempty"`
+	Threshold      float64                `protobuf:"fixed64,4,opt,name=threshold,proto3" json:"threshold,omitempty"`
+	Held           bool                   `protobuf:"varint,5,opt,name=held,proto3" json:"held,omitempty"`
+	Weekly         bool                   `protobuf:"varint,6,opt,name=weekly,proto3" json:"weekly,omitempty"`
+	BackgroundHeld bool                   `protobuf:"varint,7,opt,name=background_held,json=backgroundHeld,proto3" json:"background_held,omitempty"`
+	ReportedAt     string                 `protobuf:"bytes,8,opt,name=reported_at,json=reportedAt,proto3" json:"reported_at,omitempty"`
+	ResetsAt       string                 `protobuf:"bytes,9,opt,name=resets_at,json=resetsAt,proto3" json:"resets_at,omitempty"`
+	LapsesAt       string                 `protobuf:"bytes,10,opt,name=lapses_at,json=lapsesAt,proto3" json:"lapses_at,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *PlanLimit) Reset() {
+	*x = PlanLimit{}
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PlanLimit) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PlanLimit) ProtoMessage() {}
+
+func (x *PlanLimit) ProtoReflect() protoreflect.Message {
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PlanLimit.ProtoReflect.Descriptor instead.
+func (*PlanLimit) Descriptor() ([]byte, []int) {
+	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *PlanLimit) GetHarness() string {
+	if x != nil {
+		return x.Harness
+	}
+	return ""
+}
+
+func (x *PlanLimit) GetWindow() string {
+	if x != nil {
+		return x.Window
+	}
+	return ""
+}
+
+func (x *PlanLimit) GetUsedPercent() float64 {
+	if x != nil {
+		return x.UsedPercent
+	}
+	return 0
+}
+
+func (x *PlanLimit) GetThreshold() float64 {
+	if x != nil {
+		return x.Threshold
+	}
+	return 0
+}
+
+func (x *PlanLimit) GetHeld() bool {
+	if x != nil {
+		return x.Held
+	}
+	return false
+}
+
+func (x *PlanLimit) GetWeekly() bool {
+	if x != nil {
+		return x.Weekly
+	}
+	return false
+}
+
+func (x *PlanLimit) GetBackgroundHeld() bool {
+	if x != nil {
+		return x.BackgroundHeld
+	}
+	return false
+}
+
+func (x *PlanLimit) GetReportedAt() string {
+	if x != nil {
+		return x.ReportedAt
+	}
+	return ""
+}
+
+func (x *PlanLimit) GetResetsAt() string {
+	if x != nil {
+		return x.ResetsAt
+	}
+	return ""
+}
+
+func (x *PlanLimit) GetLapsesAt() string {
+	if x != nil {
+		return x.LapsesAt
+	}
+	return ""
+}
+
+type Question struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            int64                  `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
+	Agent         string                 `protobuf:"bytes,2,opt,name=agent,proto3" json:"agent,omitempty"`
+	Question      string                 `protobuf:"bytes,3,opt,name=question,proto3" json:"question,omitempty"`
+	Options       []string               `protobuf:"bytes,4,rep,name=options,proto3" json:"options,omitempty"`
+	Recommend     string                 `protobuf:"bytes,5,opt,name=recommend,proto3" json:"recommend,omitempty"`
+	Permission    bool                   `protobuf:"varint,6,opt,name=permission,proto3" json:"permission,omitempty"`
+	CreatedAt     string                 `protobuf:"bytes,7,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Question) Reset() {
+	*x = Question{}
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Question) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Question) ProtoMessage() {}
+
+func (x *Question) ProtoReflect() protoreflect.Message {
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Question.ProtoReflect.Descriptor instead.
+func (*Question) Descriptor() ([]byte, []int) {
+	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *Question) GetId() int64 {
+	if x != nil {
+		return x.Id
+	}
+	return 0
+}
+
+func (x *Question) GetAgent() string {
+	if x != nil {
+		return x.Agent
+	}
+	return ""
+}
+
+func (x *Question) GetQuestion() string {
+	if x != nil {
+		return x.Question
+	}
+	return ""
+}
+
+func (x *Question) GetOptions() []string {
+	if x != nil {
+		return x.Options
+	}
+	return nil
+}
+
+func (x *Question) GetRecommend() string {
+	if x != nil {
+		return x.Recommend
+	}
+	return ""
+}
+
+func (x *Question) GetPermission() bool {
+	if x != nil {
+		return x.Permission
+	}
+	return false
+}
+
+func (x *Question) GetCreatedAt() string {
+	if x != nil {
+		return x.CreatedAt
+	}
+	return ""
+}
+
+type Message struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            int64                  `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
+	Sender        string                 `protobuf:"bytes,2,opt,name=sender,proto3" json:"sender,omitempty"`
+	Kind          string                 `protobuf:"bytes,3,opt,name=kind,proto3" json:"kind,omitempty"`
+	Body          string                 `protobuf:"bytes,4,opt,name=body,proto3" json:"body,omitempty"`
+	CreatedAt     string                 `protobuf:"bytes,5,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Message) Reset() {
+	*x = Message{}
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Message) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Message) ProtoMessage() {}
+
+func (x *Message) ProtoReflect() protoreflect.Message {
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Message.ProtoReflect.Descriptor instead.
+func (*Message) Descriptor() ([]byte, []int) {
+	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *Message) GetId() int64 {
+	if x != nil {
+		return x.Id
+	}
+	return 0
+}
+
+func (x *Message) GetSender() string {
+	if x != nil {
+		return x.Sender
+	}
+	return ""
+}
+
+func (x *Message) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *Message) GetBody() string {
+	if x != nil {
+		return x.Body
+	}
+	return ""
+}
+
+func (x *Message) GetCreatedAt() string {
+	if x != nil {
+		return x.CreatedAt
+	}
+	return ""
+}
+
+type Audit struct {
+	state                protoimpl.MessageState `protogen:"open.v1"`
+	Repo                 string                 `protobuf:"bytes,1,opt,name=repo,proto3" json:"repo,omitempty"`
+	Name                 string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	MergedPrs            int64                  `protobuf:"varint,3,opt,name=merged_prs,json=mergedPrs,proto3" json:"merged_prs,omitempty"`
+	MergedPrThreshold    int64                  `protobuf:"varint,4,opt,name=merged_pr_threshold,json=mergedPrThreshold,proto3" json:"merged_pr_threshold,omitempty"`
+	ChangedLines         int64                  `protobuf:"varint,5,opt,name=changed_lines,json=changedLines,proto3" json:"changed_lines,omitempty"`
+	ChangedLineThreshold int64                  `protobuf:"varint,6,opt,name=changed_line_threshold,json=changedLineThreshold,proto3" json:"changed_line_threshold,omitempty"`
+	LastFiredAt          string                 `protobuf:"bytes,7,opt,name=last_fired_at,json=lastFiredAt,proto3" json:"last_fired_at,omitempty"`
+	NextAllowedAt        string                 `protobuf:"bytes,8,opt,name=next_allowed_at,json=nextAllowedAt,proto3" json:"next_allowed_at,omitempty"`
+	OpenTicket           string                 `protobuf:"bytes,9,opt,name=open_ticket,json=openTicket,proto3" json:"open_ticket,omitempty"`
+	Failed               bool                   `protobuf:"varint,10,opt,name=failed,proto3" json:"failed,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
+}
+
+func (x *Audit) Reset() {
+	*x = Audit{}
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Audit) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Audit) ProtoMessage() {}
+
+func (x *Audit) ProtoReflect() protoreflect.Message {
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Audit.ProtoReflect.Descriptor instead.
+func (*Audit) Descriptor() ([]byte, []int) {
+	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *Audit) GetRepo() string {
+	if x != nil {
+		return x.Repo
+	}
+	return ""
+}
+
+func (x *Audit) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *Audit) GetMergedPrs() int64 {
+	if x != nil {
+		return x.MergedPrs
+	}
+	return 0
+}
+
+func (x *Audit) GetMergedPrThreshold() int64 {
+	if x != nil {
+		return x.MergedPrThreshold
+	}
+	return 0
+}
+
+func (x *Audit) GetChangedLines() int64 {
+	if x != nil {
+		return x.ChangedLines
+	}
+	return 0
+}
+
+func (x *Audit) GetChangedLineThreshold() int64 {
+	if x != nil {
+		return x.ChangedLineThreshold
+	}
+	return 0
+}
+
+func (x *Audit) GetLastFiredAt() string {
+	if x != nil {
+		return x.LastFiredAt
+	}
+	return ""
+}
+
+func (x *Audit) GetNextAllowedAt() string {
+	if x != nil {
+		return x.NextAllowedAt
+	}
+	return ""
+}
+
+func (x *Audit) GetOpenTicket() string {
+	if x != nil {
+		return x.OpenTicket
+	}
+	return ""
+}
+
+func (x *Audit) GetFailed() bool {
+	if x != nil {
+		return x.Failed
+	}
+	return false
+}
+
+type Debt struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            int64                  `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
+	Repo          string                 `protobuf:"bytes,2,opt,name=repo,proto3" json:"repo,omitempty"`
+	Path          string                 `protobuf:"bytes,3,opt,name=path,proto3" json:"path,omitempty"`
+	Line          int64                  `protobuf:"varint,4,opt,name=line,proto3" json:"line,omitempty"`
+	Kind          string                 `protobuf:"bytes,5,opt,name=kind,proto3" json:"kind,omitempty"`
+	Body          string                 `protobuf:"bytes,6,opt,name=body,proto3" json:"body,omitempty"`
+	RecordedBy    string                 `protobuf:"bytes,7,opt,name=recorded_by,json=recordedBy,proto3" json:"recorded_by,omitempty"`
+	CreatedAt     string                 `protobuf:"bytes,8,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	Paydown       string                 `protobuf:"bytes,9,opt,name=paydown,proto3" json:"paydown,omitempty"`
+	Open          bool                   `protobuf:"varint,10,opt,name=open,proto3" json:"open,omitempty"`
+	ClosedAt      string                 `protobuf:"bytes,11,opt,name=closed_at,json=closedAt,proto3" json:"closed_at,omitempty"`
+	ClosedBy      string                 `protobuf:"bytes,12,opt,name=closed_by,json=closedBy,proto3" json:"closed_by,omitempty"`
+	CloseReason   string                 `protobuf:"bytes,13,opt,name=close_reason,json=closeReason,proto3" json:"close_reason,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Debt) Reset() {
+	*x = Debt{}
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Debt) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Debt) ProtoMessage() {}
+
+func (x *Debt) ProtoReflect() protoreflect.Message {
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Debt.ProtoReflect.Descriptor instead.
+func (*Debt) Descriptor() ([]byte, []int) {
+	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *Debt) GetId() int64 {
+	if x != nil {
+		return x.Id
+	}
+	return 0
+}
+
+func (x *Debt) GetRepo() string {
+	if x != nil {
+		return x.Repo
+	}
+	return ""
+}
+
+func (x *Debt) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *Debt) GetLine() int64 {
+	if x != nil {
+		return x.Line
+	}
+	return 0
+}
+
+func (x *Debt) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *Debt) GetBody() string {
+	if x != nil {
+		return x.Body
+	}
+	return ""
+}
+
+func (x *Debt) GetRecordedBy() string {
+	if x != nil {
+		return x.RecordedBy
+	}
+	return ""
+}
+
+func (x *Debt) GetCreatedAt() string {
+	if x != nil {
+		return x.CreatedAt
+	}
+	return ""
+}
+
+func (x *Debt) GetPaydown() string {
+	if x != nil {
+		return x.Paydown
+	}
+	return ""
+}
+
+func (x *Debt) GetOpen() bool {
+	if x != nil {
+		return x.Open
+	}
+	return false
+}
+
+func (x *Debt) GetClosedAt() string {
+	if x != nil {
+		return x.ClosedAt
+	}
+	return ""
+}
+
+func (x *Debt) GetClosedBy() string {
+	if x != nil {
+		return x.ClosedBy
+	}
+	return ""
+}
+
+func (x *Debt) GetCloseReason() string {
+	if x != nil {
+		return x.CloseReason
+	}
+	return ""
+}
+
+type Spec struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Harness       string                 `protobuf:"bytes,1,opt,name=harness,proto3" json:"harness,omitempty"`
+	Model         string                 `protobuf:"bytes,2,opt,name=model,proto3" json:"model,omitempty"`
+	Effort        string                 `protobuf:"bytes,3,opt,name=effort,proto3" json:"effort,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Spec) Reset() {
+	*x = Spec{}
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Spec) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Spec) ProtoMessage() {}
+
+func (x *Spec) ProtoReflect() protoreflect.Message {
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Spec.ProtoReflect.Descriptor instead.
+func (*Spec) Descriptor() ([]byte, []int) {
+	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *Spec) GetHarness() string {
+	if x != nil {
+		return x.Harness
+	}
+	return ""
+}
+
+func (x *Spec) GetModel() string {
+	if x != nil {
+		return x.Model
+	}
+	return ""
+}
+
+func (x *Spec) GetEffort() string {
+	if x != nil {
+		return x.Effort
+	}
+	return ""
+}
+
+type Run struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Agent         string                 `protobuf:"bytes,1,opt,name=agent,proto3" json:"agent,omitempty"`
+	Spec          *Spec                  `protobuf:"bytes,2,opt,name=spec,proto3" json:"spec,omitempty"`
+	State         string                 `protobuf:"bytes,3,opt,name=state,proto3" json:"state,omitempty"`
+	Started       string                 `protobuf:"bytes,4,opt,name=started,proto3" json:"started,omitempty"`
+	Ended         string                 `protobuf:"bytes,5,opt,name=ended,proto3" json:"ended,omitempty"`
+	MovedTo       string                 `protobuf:"bytes,6,opt,name=moved_to,json=movedTo,proto3" json:"moved_to,omitempty"`
+	Worktrees     []*Worktree            `protobuf:"bytes,7,rep,name=worktrees,proto3" json:"worktrees,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Run) Reset() {
+	*x = Run{}
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Run) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Run) ProtoMessage() {}
+
+func (x *Run) ProtoReflect() protoreflect.Message {
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Run.ProtoReflect.Descriptor instead.
+func (*Run) Descriptor() ([]byte, []int) {
+	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *Run) GetAgent() string {
+	if x != nil {
+		return x.Agent
+	}
+	return ""
+}
+
+func (x *Run) GetSpec() *Spec {
+	if x != nil {
+		return x.Spec
+	}
+	return nil
+}
+
+func (x *Run) GetState() string {
+	if x != nil {
+		return x.State
+	}
+	return ""
+}
+
+func (x *Run) GetStarted() string {
+	if x != nil {
+		return x.Started
+	}
+	return ""
+}
+
+func (x *Run) GetEnded() string {
+	if x != nil {
+		return x.Ended
+	}
+	return ""
+}
+
+func (x *Run) GetMovedTo() string {
+	if x != nil {
+		return x.MovedTo
+	}
+	return ""
+}
+
+func (x *Run) GetWorktrees() []*Worktree {
+	if x != nil {
+		return x.Worktrees
+	}
+	return nil
+}
+
+type Worktree struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Repo          string                 `protobuf:"bytes,1,opt,name=repo,proto3" json:"repo,omitempty"`
+	Branch        string                 `protobuf:"bytes,2,opt,name=branch,proto3" json:"branch,omitempty"`
+	Primary       bool                   `protobuf:"varint,3,opt,name=primary,proto3" json:"primary,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Worktree) Reset() {
+	*x = Worktree{}
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Worktree) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Worktree) ProtoMessage() {}
+
+func (x *Worktree) ProtoReflect() protoreflect.Message {
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Worktree.ProtoReflect.Descriptor instead.
+func (*Worktree) Descriptor() ([]byte, []int) {
+	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *Worktree) GetRepo() string {
+	if x != nil {
+		return x.Repo
+	}
+	return ""
+}
+
+func (x *Worktree) GetBranch() string {
+	if x != nil {
+		return x.Branch
+	}
+	return ""
+}
+
+func (x *Worktree) GetPrimary() bool {
+	if x != nil {
+		return x.Primary
+	}
+	return false
+}
+
+type Review struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Repo          string                 `protobuf:"bytes,1,opt,name=repo,proto3" json:"repo,omitempty"`
+	Url           string                 `protobuf:"bytes,2,opt,name=url,proto3" json:"url,omitempty"`
+	Number        int64                  `protobuf:"varint,3,opt,name=number,proto3" json:"number,omitempty"`
+	State         string                 `protobuf:"bytes,4,opt,name=state,proto3" json:"state,omitempty"`
+	Branch        string                 `protobuf:"bytes,5,opt,name=branch,proto3" json:"branch,omitempty"`
+	CheckedAt     string                 `protobuf:"bytes,6,opt,name=checked_at,json=checkedAt,proto3" json:"checked_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Review) Reset() {
+	*x = Review{}
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Review) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Review) ProtoMessage() {}
+
+func (x *Review) ProtoReflect() protoreflect.Message {
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Review.ProtoReflect.Descriptor instead.
+func (*Review) Descriptor() ([]byte, []int) {
+	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *Review) GetRepo() string {
+	if x != nil {
+		return x.Repo
+	}
+	return ""
+}
+
+func (x *Review) GetUrl() string {
+	if x != nil {
+		return x.Url
+	}
+	return ""
+}
+
+func (x *Review) GetNumber() int64 {
+	if x != nil {
+		return x.Number
+	}
+	return 0
+}
+
+func (x *Review) GetState() string {
+	if x != nil {
+		return x.State
+	}
+	return ""
+}
+
+func (x *Review) GetBranch() string {
+	if x != nil {
+		return x.Branch
+	}
+	return ""
+}
+
+func (x *Review) GetCheckedAt() string {
+	if x != nil {
+		return x.CheckedAt
+	}
+	return ""
+}
+
+type TicketRef struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Title         string                 `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	Status        string                 `protobuf:"bytes,3,opt,name=status,proto3" json:"status,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TicketRef) Reset() {
+	*x = TicketRef{}
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TicketRef) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TicketRef) ProtoMessage() {}
+
+func (x *TicketRef) ProtoReflect() protoreflect.Message {
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TicketRef.ProtoReflect.Descriptor instead.
+func (*TicketRef) Descriptor() ([]byte, []int) {
+	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *TicketRef) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *TicketRef) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *TicketRef) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+type Ticket struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Title         string                 `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	Status        string                 `protobuf:"bytes,3,opt,name=status,proto3" json:"status,omitempty"`
+	Assignee      string                 `protobuf:"bytes,4,opt,name=assignee,proto3" json:"assignee,omitempty"`
+	Repos         []string               `protobuf:"bytes,5,rep,name=repos,proto3" json:"repos,omitempty"`
+	Spec          *Spec                  `protobuf:"bytes,6,opt,name=spec,proto3" json:"spec,omitempty"`
+	InvalidSpec   bool                   `protobuf:"varint,7,opt,name=invalid_spec,json=invalidSpec,proto3" json:"invalid_spec,omitempty"`
+	AutoMerge     bool                   `protobuf:"varint,8,opt,name=auto_merge,json=autoMerge,proto3" json:"auto_merge,omitempty"`
+	Urgent        bool                   `protobuf:"varint,9,opt,name=urgent,proto3" json:"urgent,omitempty"`
+	UrgentReason  string                 `protobuf:"bytes,10,opt,name=urgent_reason,json=urgentReason,proto3" json:"urgent_reason,omitempty"`
+	Background    bool                   `protobuf:"varint,11,opt,name=background,proto3" json:"background,omitempty"`
+	Parent        string                 `protobuf:"bytes,12,opt,name=parent,proto3" json:"parent,omitempty"`
+	CreatedAt     string                 `protobuf:"bytes,13,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	UpdatedAt     string                 `protobuf:"bytes,14,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	BlockedBy     []*TicketRef           `protobuf:"bytes,15,rep,name=blocked_by,json=blockedBy,proto3" json:"blocked_by,omitempty"`
+	Reviews       []*Review              `protobuf:"bytes,16,rep,name=reviews,proto3" json:"reviews,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Ticket) Reset() {
+	*x = Ticket{}
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Ticket) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Ticket) ProtoMessage() {}
+
+func (x *Ticket) ProtoReflect() protoreflect.Message {
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Ticket.ProtoReflect.Descriptor instead.
+func (*Ticket) Descriptor() ([]byte, []int) {
+	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *Ticket) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *Ticket) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *Ticket) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+func (x *Ticket) GetAssignee() string {
+	if x != nil {
+		return x.Assignee
+	}
+	return ""
+}
+
+func (x *Ticket) GetRepos() []string {
+	if x != nil {
+		return x.Repos
+	}
+	return nil
+}
+
+func (x *Ticket) GetSpec() *Spec {
+	if x != nil {
+		return x.Spec
+	}
+	return nil
+}
+
+func (x *Ticket) GetInvalidSpec() bool {
+	if x != nil {
+		return x.InvalidSpec
+	}
+	return false
+}
+
+func (x *Ticket) GetAutoMerge() bool {
+	if x != nil {
+		return x.AutoMerge
+	}
+	return false
+}
+
+func (x *Ticket) GetUrgent() bool {
+	if x != nil {
+		return x.Urgent
+	}
+	return false
+}
+
+func (x *Ticket) GetUrgentReason() string {
+	if x != nil {
+		return x.UrgentReason
+	}
+	return ""
+}
+
+func (x *Ticket) GetBackground() bool {
+	if x != nil {
+		return x.Background
+	}
+	return false
+}
+
+func (x *Ticket) GetParent() string {
+	if x != nil {
+		return x.Parent
+	}
+	return ""
+}
+
+func (x *Ticket) GetCreatedAt() string {
+	if x != nil {
+		return x.CreatedAt
+	}
+	return ""
+}
+
+func (x *Ticket) GetUpdatedAt() string {
+	if x != nil {
+		return x.UpdatedAt
+	}
+	return ""
+}
+
+func (x *Ticket) GetBlockedBy() []*TicketRef {
+	if x != nil {
+		return x.BlockedBy
+	}
+	return nil
+}
+
+func (x *Ticket) GetReviews() []*Review {
+	if x != nil {
+		return x.Reviews
+	}
+	return nil
+}
+
+type Comment struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Author        string                 `protobuf:"bytes,2,opt,name=author,proto3" json:"author,omitempty"`
+	Body          string                 `protobuf:"bytes,3,opt,name=body,proto3" json:"body,omitempty"`
+	CreatedAt     string                 `protobuf:"bytes,4,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Comment) Reset() {
+	*x = Comment{}
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Comment) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Comment) ProtoMessage() {}
+
+func (x *Comment) ProtoReflect() protoreflect.Message {
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Comment.ProtoReflect.Descriptor instead.
+func (*Comment) Descriptor() ([]byte, []int) {
+	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *Comment) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *Comment) GetAuthor() string {
+	if x != nil {
+		return x.Author
+	}
+	return ""
+}
+
+func (x *Comment) GetBody() string {
+	if x != nil {
+		return x.Body
+	}
+	return ""
+}
+
+func (x *Comment) GetCreatedAt() string {
+	if x != nil {
+		return x.CreatedAt
+	}
+	return ""
+}
+
+type ListTicketsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	PageToken     string                 `protobuf:"bytes,1,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
+	PageSize      uint32                 `protobuf:"varint,2,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
+	Statuses      []string               `protobuf:"bytes,3,rep,name=statuses,proto3" json:"statuses,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListTicketsRequest) Reset() {
+	*x = ListTicketsRequest{}
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListTicketsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListTicketsRequest) ProtoMessage() {}
+
+func (x *ListTicketsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListTicketsRequest.ProtoReflect.Descriptor instead.
+func (*ListTicketsRequest) Descriptor() ([]byte, []int) {
+	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *ListTicketsRequest) GetPageToken() string {
+	if x != nil {
+		return x.PageToken
+	}
+	return ""
+}
+
+func (x *ListTicketsRequest) GetPageSize() uint32 {
+	if x != nil {
+		return x.PageSize
+	}
+	return 0
+}
+
+func (x *ListTicketsRequest) GetStatuses() []string {
+	if x != nil {
+		return x.Statuses
+	}
+	return nil
+}
+
+type ListTicketsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Tickets       []*Ticket              `protobuf:"bytes,1,rep,name=tickets,proto3" json:"tickets,omitempty"`
+	NextPageToken string                 `protobuf:"bytes,2,opt,name=next_page_token,json=nextPageToken,proto3" json:"next_page_token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListTicketsResponse) Reset() {
+	*x = ListTicketsResponse{}
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListTicketsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListTicketsResponse) ProtoMessage() {}
+
+func (x *ListTicketsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListTicketsResponse.ProtoReflect.Descriptor instead.
+func (*ListTicketsResponse) Descriptor() ([]byte, []int) {
+	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *ListTicketsResponse) GetTickets() []*Ticket {
+	if x != nil {
+		return x.Tickets
+	}
+	return nil
+}
+
+func (x *ListTicketsResponse) GetNextPageToken() string {
+	if x != nil {
+		return x.NextPageToken
+	}
+	return ""
+}
+
+type GetTicketRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetTicketRequest) Reset() {
+	*x = GetTicketRequest{}
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetTicketRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetTicketRequest) ProtoMessage() {}
+
+func (x *GetTicketRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetTicketRequest.ProtoReflect.Descriptor instead.
+func (*GetTicketRequest) Descriptor() ([]byte, []int) {
+	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *GetTicketRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+type GetTicketResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Cursor        int64                  `protobuf:"varint,1,opt,name=cursor,proto3" json:"cursor,omitempty"`
+	Ticket        *Ticket                `protobuf:"bytes,2,opt,name=ticket,proto3" json:"ticket,omitempty"`
+	Body          string                 `protobuf:"bytes,3,opt,name=body,proto3" json:"body,omitempty"`
+	Comments      []*Comment             `protobuf:"bytes,4,rep,name=comments,proto3" json:"comments,omitempty"`
+	Blocks        []*TicketRef           `protobuf:"bytes,5,rep,name=blocks,proto3" json:"blocks,omitempty"`
+	AllBlockers   []*TicketRef           `protobuf:"bytes,6,rep,name=all_blockers,json=allBlockers,proto3" json:"all_blockers,omitempty"`
+	Runs          []*Run                 `protobuf:"bytes,7,rep,name=runs,proto3" json:"runs,omitempty"`
+	Debt          []*Debt                `protobuf:"bytes,8,rep,name=debt,proto3" json:"debt,omitempty"`
+	Questions     []*Question            `protobuf:"bytes,9,rep,name=questions,proto3" json:"questions,omitempty"`
+	Agents        []*Agent               `protobuf:"bytes,10,rep,name=agents,proto3" json:"agents,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetTicketResponse) Reset() {
+	*x = GetTicketResponse{}
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetTicketResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetTicketResponse) ProtoMessage() {}
+
+func (x *GetTicketResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetTicketResponse.ProtoReflect.Descriptor instead.
+func (*GetTicketResponse) Descriptor() ([]byte, []int) {
+	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *GetTicketResponse) GetCursor() int64 {
+	if x != nil {
+		return x.Cursor
+	}
+	return 0
+}
+
+func (x *GetTicketResponse) GetTicket() *Ticket {
+	if x != nil {
+		return x.Ticket
+	}
+	return nil
+}
+
+func (x *GetTicketResponse) GetBody() string {
+	if x != nil {
+		return x.Body
+	}
+	return ""
+}
+
+func (x *GetTicketResponse) GetComments() []*Comment {
+	if x != nil {
+		return x.Comments
+	}
+	return nil
+}
+
+func (x *GetTicketResponse) GetBlocks() []*TicketRef {
+	if x != nil {
+		return x.Blocks
+	}
+	return nil
+}
+
+func (x *GetTicketResponse) GetAllBlockers() []*TicketRef {
+	if x != nil {
+		return x.AllBlockers
+	}
+	return nil
+}
+
+func (x *GetTicketResponse) GetRuns() []*Run {
+	if x != nil {
+		return x.Runs
+	}
+	return nil
+}
+
+func (x *GetTicketResponse) GetDebt() []*Debt {
+	if x != nil {
+		return x.Debt
+	}
+	return nil
+}
+
+func (x *GetTicketResponse) GetQuestions() []*Question {
+	if x != nil {
+		return x.Questions
+	}
+	return nil
+}
+
+func (x *GetTicketResponse) GetAgents() []*Agent {
+	if x != nil {
+		return x.Agents
+	}
+	return nil
+}
+
+type FollowActivityRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	After         int64                  `protobuf:"varint,1,opt,name=after,proto3" json:"after,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FollowActivityRequest) Reset() {
+	*x = FollowActivityRequest{}
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FollowActivityRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FollowActivityRequest) ProtoMessage() {}
+
+func (x *FollowActivityRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FollowActivityRequest.ProtoReflect.Descriptor instead.
+func (*FollowActivityRequest) Descriptor() ([]byte, []int) {
+	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *FollowActivityRequest) GetAfter() int64 {
+	if x != nil {
+		return x.After
+	}
+	return 0
+}
+
+type Activity struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Seq           int64                  `protobuf:"varint,1,opt,name=seq,proto3" json:"seq,omitempty"`
+	At            string                 `protobuf:"bytes,2,opt,name=at,proto3" json:"at,omitempty"`
+	Kind          string                 `protobuf:"bytes,3,opt,name=kind,proto3" json:"kind,omitempty"`
+	Agent         string                 `protobuf:"bytes,4,opt,name=agent,proto3" json:"agent,omitempty"`
+	Ticket        string                 `protobuf:"bytes,5,opt,name=ticket,proto3" json:"ticket,omitempty"`
+	State         string                 `protobuf:"bytes,6,opt,name=state,proto3" json:"state,omitempty"`
+	Tool          string                 `protobuf:"bytes,7,opt,name=tool,proto3" json:"tool,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Activity) Reset() {
+	*x = Activity{}
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Activity) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Activity) ProtoMessage() {}
+
+func (x *Activity) ProtoReflect() protoreflect.Message {
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Activity.ProtoReflect.Descriptor instead.
+func (*Activity) Descriptor() ([]byte, []int) {
+	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *Activity) GetSeq() int64 {
+	if x != nil {
+		return x.Seq
+	}
+	return 0
+}
+
+func (x *Activity) GetAt() string {
+	if x != nil {
+		return x.At
+	}
+	return ""
+}
+
+func (x *Activity) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *Activity) GetAgent() string {
+	if x != nil {
+		return x.Agent
+	}
+	return ""
+}
+
+func (x *Activity) GetTicket() string {
+	if x != nil {
+		return x.Ticket
+	}
+	return ""
+}
+
+func (x *Activity) GetState() string {
+	if x != nil {
+		return x.State
+	}
+	return ""
+}
+
+func (x *Activity) GetTool() string {
+	if x != nil {
+		return x.Tool
+	}
+	return ""
+}
+
+type FollowActivityResponse struct {
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Cursor int64                  `protobuf:"varint,1,opt,name=cursor,proto3" json:"cursor,omitempty"`
+	// Empty batches are checkpoints. Refresh snapshots even when idle.
+	Events        []*Activity `protobuf:"bytes,2,rep,name=events,proto3" json:"events,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FollowActivityResponse) Reset() {
+	*x = FollowActivityResponse{}
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FollowActivityResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FollowActivityResponse) ProtoMessage() {}
+
+func (x *FollowActivityResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FollowActivityResponse.ProtoReflect.Descriptor instead.
+func (*FollowActivityResponse) Descriptor() ([]byte, []int) {
+	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *FollowActivityResponse) GetCursor() int64 {
+	if x != nil {
+		return x.Cursor
+	}
+	return 0
+}
+
+func (x *FollowActivityResponse) GetEvents() []*Activity {
+	if x != nil {
+		return x.Events
+	}
+	return nil
+}
+
+type TranscriptCursor struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Agent         string                 `protobuf:"bytes,1,opt,name=agent,proto3" json:"agent,omitempty"`
+	Position      int64                  `protobuf:"varint,2,opt,name=position,proto3" json:"position,omitempty"`
+	Fingerprint   string                 `protobuf:"bytes,3,opt,name=fingerprint,proto3" json:"fingerprint,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TranscriptCursor) Reset() {
+	*x = TranscriptCursor{}
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TranscriptCursor) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TranscriptCursor) ProtoMessage() {}
+
+func (x *TranscriptCursor) ProtoReflect() protoreflect.Message {
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TranscriptCursor.ProtoReflect.Descriptor instead.
+func (*TranscriptCursor) Descriptor() ([]byte, []int) {
+	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *TranscriptCursor) GetAgent() string {
+	if x != nil {
+		return x.Agent
+	}
+	return ""
+}
+
+func (x *TranscriptCursor) GetPosition() int64 {
+	if x != nil {
+		return x.Position
+	}
+	return 0
+}
+
+func (x *TranscriptCursor) GetFingerprint() string {
+	if x != nil {
+		return x.Fingerprint
+	}
+	return ""
+}
+
+type GetTranscriptRequest struct {
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Agent    string                 `protobuf:"bytes,1,opt,name=agent,proto3" json:"agent,omitempty"`
+	PageSize uint32                 `protobuf:"varint,2,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
+	// Omit for the newest page. Pass the previous page's older for history.
+	Before        *TranscriptCursor `protobuf:"bytes,3,opt,name=before,proto3" json:"before,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetTranscriptRequest) Reset() {
+	*x = GetTranscriptRequest{}
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetTranscriptRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetTranscriptRequest) ProtoMessage() {}
+
+func (x *GetTranscriptRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetTranscriptRequest.ProtoReflect.Descriptor instead.
+func (*GetTranscriptRequest) Descriptor() ([]byte, []int) {
+	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{28}
+}
+
+func (x *GetTranscriptRequest) GetAgent() string {
+	if x != nil {
+		return x.Agent
+	}
+	return ""
+}
+
+func (x *GetTranscriptRequest) GetPageSize() uint32 {
+	if x != nil {
+		return x.PageSize
+	}
+	return 0
+}
+
+func (x *GetTranscriptRequest) GetBefore() *TranscriptCursor {
+	if x != nil {
+		return x.Before
+	}
+	return nil
+}
+
+type GetTranscriptResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Entries       []*Entry               `protobuf:"bytes,1,rep,name=entries,proto3" json:"entries,omitempty"`
+	Cursor        *TranscriptCursor      `protobuf:"bytes,2,opt,name=cursor,proto3" json:"cursor,omitempty"`
+	Older         *TranscriptCursor      `protobuf:"bytes,3,opt,name=older,proto3" json:"older,omitempty"`
+	Ended         bool                   `protobuf:"varint,4,opt,name=ended,proto3" json:"ended,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetTranscriptResponse) Reset() {
+	*x = GetTranscriptResponse{}
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetTranscriptResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetTranscriptResponse) ProtoMessage() {}
+
+func (x *GetTranscriptResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetTranscriptResponse.ProtoReflect.Descriptor instead.
+func (*GetTranscriptResponse) Descriptor() ([]byte, []int) {
+	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{29}
+}
+
+func (x *GetTranscriptResponse) GetEntries() []*Entry {
+	if x != nil {
+		return x.Entries
+	}
+	return nil
+}
+
+func (x *GetTranscriptResponse) GetCursor() *TranscriptCursor {
+	if x != nil {
+		return x.Cursor
+	}
+	return nil
+}
+
+func (x *GetTranscriptResponse) GetOlder() *TranscriptCursor {
+	if x != nil {
+		return x.Older
+	}
+	return nil
+}
+
+func (x *GetTranscriptResponse) GetEnded() bool {
+	if x != nil {
+		return x.Ended
+	}
+	return false
+}
+
+type Entry struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Position      int64                  `protobuf:"varint,1,opt,name=position,proto3" json:"position,omitempty"`
+	At            string                 `protobuf:"bytes,2,opt,name=at,proto3" json:"at,omitempty"`
+	Kind          string                 `protobuf:"bytes,3,opt,name=kind,proto3" json:"kind,omitempty"`
+	Text          string                 `protobuf:"bytes,4,opt,name=text,proto3" json:"text,omitempty"`
+	Tool          string                 `protobuf:"bytes,5,opt,name=tool,proto3" json:"tool,omitempty"`
+	IsError       bool                   `protobuf:"varint,6,opt,name=is_error,json=isError,proto3" json:"is_error,omitempty"`
+	Truncated     bool                   `protobuf:"varint,7,opt,name=truncated,proto3" json:"truncated,omitempty"`
+	InputTokens   int64                  `protobuf:"varint,8,opt,name=input_tokens,json=inputTokens,proto3" json:"input_tokens,omitempty"`
+	OutputTokens  int64                  `protobuf:"varint,9,opt,name=output_tokens,json=outputTokens,proto3" json:"output_tokens,omitempty"`
+	CacheRead     int64                  `protobuf:"varint,10,opt,name=cache_read,json=cacheRead,proto3" json:"cache_read,omitempty"`
+	CacheWrite    int64                  `protobuf:"varint,11,opt,name=cache_write,json=cacheWrite,proto3" json:"cache_write,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Entry) Reset() {
+	*x = Entry{}
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[30]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Entry) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Entry) ProtoMessage() {}
+
+func (x *Entry) ProtoReflect() protoreflect.Message {
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[30]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Entry.ProtoReflect.Descriptor instead.
+func (*Entry) Descriptor() ([]byte, []int) {
+	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{30}
+}
+
+func (x *Entry) GetPosition() int64 {
+	if x != nil {
+		return x.Position
+	}
+	return 0
+}
+
+func (x *Entry) GetAt() string {
+	if x != nil {
+		return x.At
+	}
+	return ""
+}
+
+func (x *Entry) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *Entry) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
+func (x *Entry) GetTool() string {
+	if x != nil {
+		return x.Tool
+	}
+	return ""
+}
+
+func (x *Entry) GetIsError() bool {
+	if x != nil {
+		return x.IsError
+	}
+	return false
+}
+
+func (x *Entry) GetTruncated() bool {
+	if x != nil {
+		return x.Truncated
+	}
+	return false
+}
+
+func (x *Entry) GetInputTokens() int64 {
+	if x != nil {
+		return x.InputTokens
+	}
+	return 0
+}
+
+func (x *Entry) GetOutputTokens() int64 {
+	if x != nil {
+		return x.OutputTokens
+	}
+	return 0
+}
+
+func (x *Entry) GetCacheRead() int64 {
+	if x != nil {
+		return x.CacheRead
+	}
+	return 0
+}
+
+func (x *Entry) GetCacheWrite() int64 {
+	if x != nil {
+		return x.CacheWrite
+	}
+	return 0
+}
+
+type FollowTranscriptRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	After         *TranscriptCursor      `protobuf:"bytes,1,opt,name=after,proto3" json:"after,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FollowTranscriptRequest) Reset() {
+	*x = FollowTranscriptRequest{}
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[31]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FollowTranscriptRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FollowTranscriptRequest) ProtoMessage() {}
+
+func (x *FollowTranscriptRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[31]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FollowTranscriptRequest.ProtoReflect.Descriptor instead.
+func (*FollowTranscriptRequest) Descriptor() ([]byte, []int) {
+	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{31}
+}
+
+func (x *FollowTranscriptRequest) GetAfter() *TranscriptCursor {
+	if x != nil {
+		return x.After
+	}
+	return nil
+}
+
+type FollowTranscriptResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Entries       []*Entry               `protobuf:"bytes,1,rep,name=entries,proto3" json:"entries,omitempty"`
+	Cursor        *TranscriptCursor      `protobuf:"bytes,2,opt,name=cursor,proto3" json:"cursor,omitempty"`
+	Ended         bool                   `protobuf:"varint,3,opt,name=ended,proto3" json:"ended,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FollowTranscriptResponse) Reset() {
+	*x = FollowTranscriptResponse{}
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[32]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FollowTranscriptResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FollowTranscriptResponse) ProtoMessage() {}
+
+func (x *FollowTranscriptResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_slopbot_web_v1_web_proto_msgTypes[32]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FollowTranscriptResponse.ProtoReflect.Descriptor instead.
+func (*FollowTranscriptResponse) Descriptor() ([]byte, []int) {
+	return file_slopbot_web_v1_web_proto_rawDescGZIP(), []int{32}
+}
+
+func (x *FollowTranscriptResponse) GetEntries() []*Entry {
+	if x != nil {
+		return x.Entries
+	}
+	return nil
+}
+
+func (x *FollowTranscriptResponse) GetCursor() *TranscriptCursor {
+	if x != nil {
+		return x.Cursor
+	}
+	return nil
+}
+
+func (x *FollowTranscriptResponse) GetEnded() bool {
+	if x != nil {
+		return x.Ended
+	}
+	return false
+}
+
 var File_slopbot_web_v1_web_proto protoreflect.FileDescriptor
 
 const file_slopbot_web_v1_web_proto_rawDesc = "" +
@@ -119,10 +2654,254 @@ const file_slopbot_web_v1_web_proto_rawDesc = "" +
 	"\x16GetCapabilitiesRequest\"M\n" +
 	"\x17GetCapabilitiesResponse\x12\x18\n" +
 	"\ahealthy\x18\x01 \x01(\bR\ahealthy\x12\x18\n" +
-	"\aexposed\x18\x02 \x01(\bR\aexposed2p\n" +
+	"\aexposed\x18\x02 \x01(\bR\aexposed\"\x15\n" +
+	"\x13GetDashboardRequest\"\xf0\x05\n" +
+	"\x14GetDashboardResponse\x12\x16\n" +
+	"\x06cursor\x18\x01 \x01(\x03R\x06cursor\x12\x13\n" +
+	"\x05as_of\x18\x02 \x01(\tR\x04asOf\x12>\n" +
+	"\frepositories\x18\x03 \x03(\v2\x1a.slopbot.web.v1.RepositoryR\frepositories\x12-\n" +
+	"\x06agents\x18\x04 \x03(\v2\x15.slopbot.web.v1.AgentR\x06agents\x12*\n" +
+	"\x05pools\x18\x05 \x03(\v2\x14.slopbot.web.v1.PoolR\x05pools\x12\x19\n" +
+	"\bmax_live\x18\x06 \x01(\x03R\amaxLive\x125\n" +
+	"\tharnesses\x18\a \x03(\v2\x17.slopbot.web.v1.HarnessR\tharnesses\x121\n" +
+	"\x06limits\x18\b \x03(\v2\x19.slopbot.web.v1.PlanLimitR\x06limits\x126\n" +
+	"\tquestions\x18\t \x03(\v2\x18.slopbot.web.v1.QuestionR\tquestions\x12,\n" +
+	"\x05queue\x18\n" +
+	" \x03(\v2\x16.slopbot.web.v1.TicketR\x05queue\x12E\n" +
+	"\x12recent_completions\x18\v \x03(\v2\x16.slopbot.web.v1.TicketR\x11recentCompletions\x12(\n" +
+	"\x04debt\x18\f \x03(\v2\x14.slopbot.web.v1.DebtR\x04debt\x12-\n" +
+	"\x06audits\x18\r \x03(\v2\x15.slopbot.web.v1.AuditR\x06audits\x12/\n" +
+	"\x06unread\x18\x0e \x03(\v2\x17.slopbot.web.v1.MessageR\x06unread\x12\x1a\n" +
+	"\bautonomy\x18\x0f \x01(\bR\bautonomy\x12\x16\n" +
+	"\x06budget\x18\x10 \x01(\x03R\x06budget\x12 \n" +
+	"\voutstanding\x18\x11 \x01(\x03R\voutstanding\"`\n" +
+	"\n" +
+	"Repository\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12!\n" +
+	"\fdebt_enabled\x18\x02 \x01(\bR\vdebtEnabled\x12\x1b\n" +
+	"\topen_debt\x18\x03 \x01(\x03R\bopenDebt\"\xdf\x02\n" +
+	"\x05Agent\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
+	"\x06ticket\x18\x02 \x01(\tR\x06ticket\x12\x14\n" +
+	"\x05state\x18\x03 \x01(\tR\x05state\x12\x14\n" +
+	"\x05since\x18\x04 \x01(\tR\x05since\x12'\n" +
+	"\x0felapsed_seconds\x18\x05 \x01(\x03R\x0eelapsedSeconds\x12(\n" +
+	"\x04spec\x18\x06 \x01(\v2\x14.slopbot.web.v1.SpecR\x04spec\x12\x12\n" +
+	"\x04pool\x18\a \x01(\tR\x04pool\x12\x12\n" +
+	"\x04note\x18\b \x01(\tR\x04note\x12\"\n" +
+	"\rlast_event_at\x18\t \x01(\tR\vlastEventAt\x12\x1b\n" +
+	"\tlast_tool\x18\n" +
+	" \x01(\tR\blastTool\x12\x1b\n" +
+	"\tparked_at\x18\v \x01(\tR\bparkedAt\x12)\n" +
+	"\x10outlives_restart\x18\f \x01(\bR\x0foutlivesRestart\"D\n" +
+	"\x04Pool\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x16\n" +
+	"\x06active\x18\x02 \x01(\x03R\x06active\x12\x10\n" +
+	"\x03max\x18\x03 \x01(\x03R\x03max\"j\n" +
+	"\aHarness\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
+	"\x05model\x18\x02 \x01(\tR\x05model\x12\x16\n" +
+	"\x06loaded\x18\x03 \x01(\bR\x06loaded\x12\x1d\n" +
+	"\n" +
+	"is_default\x18\x04 \x01(\bR\tisDefault\"\xae\x02\n" +
+	"\tPlanLimit\x12\x18\n" +
+	"\aharness\x18\x01 \x01(\tR\aharness\x12\x16\n" +
+	"\x06window\x18\x02 \x01(\tR\x06window\x12!\n" +
+	"\fused_percent\x18\x03 \x01(\x01R\vusedPercent\x12\x1c\n" +
+	"\tthreshold\x18\x04 \x01(\x01R\tthreshold\x12\x12\n" +
+	"\x04held\x18\x05 \x01(\bR\x04held\x12\x16\n" +
+	"\x06weekly\x18\x06 \x01(\bR\x06weekly\x12'\n" +
+	"\x0fbackground_held\x18\a \x01(\bR\x0ebackgroundHeld\x12\x1f\n" +
+	"\vreported_at\x18\b \x01(\tR\n" +
+	"reportedAt\x12\x1b\n" +
+	"\tresets_at\x18\t \x01(\tR\bresetsAt\x12\x1b\n" +
+	"\tlapses_at\x18\n" +
+	" \x01(\tR\blapsesAt\"\xc3\x01\n" +
+	"\bQuestion\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x14\n" +
+	"\x05agent\x18\x02 \x01(\tR\x05agent\x12\x1a\n" +
+	"\bquestion\x18\x03 \x01(\tR\bquestion\x12\x18\n" +
+	"\aoptions\x18\x04 \x03(\tR\aoptions\x12\x1c\n" +
+	"\trecommend\x18\x05 \x01(\tR\trecommend\x12\x1e\n" +
+	"\n" +
+	"permission\x18\x06 \x01(\bR\n" +
+	"permission\x12\x1d\n" +
+	"\n" +
+	"created_at\x18\a \x01(\tR\tcreatedAt\"x\n" +
+	"\aMessage\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x16\n" +
+	"\x06sender\x18\x02 \x01(\tR\x06sender\x12\x12\n" +
+	"\x04kind\x18\x03 \x01(\tR\x04kind\x12\x12\n" +
+	"\x04body\x18\x04 \x01(\tR\x04body\x12\x1d\n" +
+	"\n" +
+	"created_at\x18\x05 \x01(\tR\tcreatedAt\"\xde\x02\n" +
+	"\x05Audit\x12\x12\n" +
+	"\x04repo\x18\x01 \x01(\tR\x04repo\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1d\n" +
+	"\n" +
+	"merged_prs\x18\x03 \x01(\x03R\tmergedPrs\x12.\n" +
+	"\x13merged_pr_threshold\x18\x04 \x01(\x03R\x11mergedPrThreshold\x12#\n" +
+	"\rchanged_lines\x18\x05 \x01(\x03R\fchangedLines\x124\n" +
+	"\x16changed_line_threshold\x18\x06 \x01(\x03R\x14changedLineThreshold\x12\"\n" +
+	"\rlast_fired_at\x18\a \x01(\tR\vlastFiredAt\x12&\n" +
+	"\x0fnext_allowed_at\x18\b \x01(\tR\rnextAllowedAt\x12\x1f\n" +
+	"\vopen_ticket\x18\t \x01(\tR\n" +
+	"openTicket\x12\x16\n" +
+	"\x06failed\x18\n" +
+	" \x01(\bR\x06failed\"\xc5\x02\n" +
+	"\x04Debt\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x12\n" +
+	"\x04repo\x18\x02 \x01(\tR\x04repo\x12\x12\n" +
+	"\x04path\x18\x03 \x01(\tR\x04path\x12\x12\n" +
+	"\x04line\x18\x04 \x01(\x03R\x04line\x12\x12\n" +
+	"\x04kind\x18\x05 \x01(\tR\x04kind\x12\x12\n" +
+	"\x04body\x18\x06 \x01(\tR\x04body\x12\x1f\n" +
+	"\vrecorded_by\x18\a \x01(\tR\n" +
+	"recordedBy\x12\x1d\n" +
+	"\n" +
+	"created_at\x18\b \x01(\tR\tcreatedAt\x12\x18\n" +
+	"\apaydown\x18\t \x01(\tR\apaydown\x12\x12\n" +
+	"\x04open\x18\n" +
+	" \x01(\bR\x04open\x12\x1b\n" +
+	"\tclosed_at\x18\v \x01(\tR\bclosedAt\x12\x1b\n" +
+	"\tclosed_by\x18\f \x01(\tR\bclosedBy\x12!\n" +
+	"\fclose_reason\x18\r \x01(\tR\vcloseReason\"N\n" +
+	"\x04Spec\x12\x18\n" +
+	"\aharness\x18\x01 \x01(\tR\aharness\x12\x14\n" +
+	"\x05model\x18\x02 \x01(\tR\x05model\x12\x16\n" +
+	"\x06effort\x18\x03 \x01(\tR\x06effort\"\xde\x01\n" +
+	"\x03Run\x12\x14\n" +
+	"\x05agent\x18\x01 \x01(\tR\x05agent\x12(\n" +
+	"\x04spec\x18\x02 \x01(\v2\x14.slopbot.web.v1.SpecR\x04spec\x12\x14\n" +
+	"\x05state\x18\x03 \x01(\tR\x05state\x12\x18\n" +
+	"\astarted\x18\x04 \x01(\tR\astarted\x12\x14\n" +
+	"\x05ended\x18\x05 \x01(\tR\x05ended\x12\x19\n" +
+	"\bmoved_to\x18\x06 \x01(\tR\amovedTo\x126\n" +
+	"\tworktrees\x18\a \x03(\v2\x18.slopbot.web.v1.WorktreeR\tworktrees\"P\n" +
+	"\bWorktree\x12\x12\n" +
+	"\x04repo\x18\x01 \x01(\tR\x04repo\x12\x16\n" +
+	"\x06branch\x18\x02 \x01(\tR\x06branch\x12\x18\n" +
+	"\aprimary\x18\x03 \x01(\bR\aprimary\"\x93\x01\n" +
+	"\x06Review\x12\x12\n" +
+	"\x04repo\x18\x01 \x01(\tR\x04repo\x12\x10\n" +
+	"\x03url\x18\x02 \x01(\tR\x03url\x12\x16\n" +
+	"\x06number\x18\x03 \x01(\x03R\x06number\x12\x14\n" +
+	"\x05state\x18\x04 \x01(\tR\x05state\x12\x16\n" +
+	"\x06branch\x18\x05 \x01(\tR\x06branch\x12\x1d\n" +
+	"\n" +
+	"checked_at\x18\x06 \x01(\tR\tcheckedAt\"I\n" +
+	"\tTicketRef\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
+	"\x05title\x18\x02 \x01(\tR\x05title\x12\x16\n" +
+	"\x06status\x18\x03 \x01(\tR\x06status\"\x83\x04\n" +
+	"\x06Ticket\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
+	"\x05title\x18\x02 \x01(\tR\x05title\x12\x16\n" +
+	"\x06status\x18\x03 \x01(\tR\x06status\x12\x1a\n" +
+	"\bassignee\x18\x04 \x01(\tR\bassignee\x12\x14\n" +
+	"\x05repos\x18\x05 \x03(\tR\x05repos\x12(\n" +
+	"\x04spec\x18\x06 \x01(\v2\x14.slopbot.web.v1.SpecR\x04spec\x12!\n" +
+	"\finvalid_spec\x18\a \x01(\bR\vinvalidSpec\x12\x1d\n" +
+	"\n" +
+	"auto_merge\x18\b \x01(\bR\tautoMerge\x12\x16\n" +
+	"\x06urgent\x18\t \x01(\bR\x06urgent\x12#\n" +
+	"\rurgent_reason\x18\n" +
+	" \x01(\tR\furgentReason\x12\x1e\n" +
+	"\n" +
+	"background\x18\v \x01(\bR\n" +
+	"background\x12\x16\n" +
+	"\x06parent\x18\f \x01(\tR\x06parent\x12\x1d\n" +
+	"\n" +
+	"created_at\x18\r \x01(\tR\tcreatedAt\x12\x1d\n" +
+	"\n" +
+	"updated_at\x18\x0e \x01(\tR\tupdatedAt\x128\n" +
+	"\n" +
+	"blocked_by\x18\x0f \x03(\v2\x19.slopbot.web.v1.TicketRefR\tblockedBy\x120\n" +
+	"\areviews\x18\x10 \x03(\v2\x16.slopbot.web.v1.ReviewR\areviews\"d\n" +
+	"\aComment\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
+	"\x06author\x18\x02 \x01(\tR\x06author\x12\x12\n" +
+	"\x04body\x18\x03 \x01(\tR\x04body\x12\x1d\n" +
+	"\n" +
+	"created_at\x18\x04 \x01(\tR\tcreatedAt\"l\n" +
+	"\x12ListTicketsRequest\x12\x1d\n" +
+	"\n" +
+	"page_token\x18\x01 \x01(\tR\tpageToken\x12\x1b\n" +
+	"\tpage_size\x18\x02 \x01(\rR\bpageSize\x12\x1a\n" +
+	"\bstatuses\x18\x03 \x03(\tR\bstatuses\"o\n" +
+	"\x13ListTicketsResponse\x120\n" +
+	"\atickets\x18\x01 \x03(\v2\x16.slopbot.web.v1.TicketR\atickets\x12&\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\"\n" +
+	"\x10GetTicketRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\"\xcf\x03\n" +
+	"\x11GetTicketResponse\x12\x16\n" +
+	"\x06cursor\x18\x01 \x01(\x03R\x06cursor\x12.\n" +
+	"\x06ticket\x18\x02 \x01(\v2\x16.slopbot.web.v1.TicketR\x06ticket\x12\x12\n" +
+	"\x04body\x18\x03 \x01(\tR\x04body\x123\n" +
+	"\bcomments\x18\x04 \x03(\v2\x17.slopbot.web.v1.CommentR\bcomments\x121\n" +
+	"\x06blocks\x18\x05 \x03(\v2\x19.slopbot.web.v1.TicketRefR\x06blocks\x12<\n" +
+	"\fall_blockers\x18\x06 \x03(\v2\x19.slopbot.web.v1.TicketRefR\vallBlockers\x12'\n" +
+	"\x04runs\x18\a \x03(\v2\x13.slopbot.web.v1.RunR\x04runs\x12(\n" +
+	"\x04debt\x18\b \x03(\v2\x14.slopbot.web.v1.DebtR\x04debt\x126\n" +
+	"\tquestions\x18\t \x03(\v2\x18.slopbot.web.v1.QuestionR\tquestions\x12-\n" +
+	"\x06agents\x18\n" +
+	" \x03(\v2\x15.slopbot.web.v1.AgentR\x06agents\"-\n" +
+	"\x15FollowActivityRequest\x12\x14\n" +
+	"\x05after\x18\x01 \x01(\x03R\x05after\"\x98\x01\n" +
+	"\bActivity\x12\x10\n" +
+	"\x03seq\x18\x01 \x01(\x03R\x03seq\x12\x0e\n" +
+	"\x02at\x18\x02 \x01(\tR\x02at\x12\x12\n" +
+	"\x04kind\x18\x03 \x01(\tR\x04kind\x12\x14\n" +
+	"\x05agent\x18\x04 \x01(\tR\x05agent\x12\x16\n" +
+	"\x06ticket\x18\x05 \x01(\tR\x06ticket\x12\x14\n" +
+	"\x05state\x18\x06 \x01(\tR\x05state\x12\x12\n" +
+	"\x04tool\x18\a \x01(\tR\x04tool\"b\n" +
+	"\x16FollowActivityResponse\x12\x16\n" +
+	"\x06cursor\x18\x01 \x01(\x03R\x06cursor\x120\n" +
+	"\x06events\x18\x02 \x03(\v2\x18.slopbot.web.v1.ActivityR\x06events\"f\n" +
+	"\x10TranscriptCursor\x12\x14\n" +
+	"\x05agent\x18\x01 \x01(\tR\x05agent\x12\x1a\n" +
+	"\bposition\x18\x02 \x01(\x03R\bposition\x12 \n" +
+	"\vfingerprint\x18\x03 \x01(\tR\vfingerprint\"\x83\x01\n" +
+	"\x14GetTranscriptRequest\x12\x14\n" +
+	"\x05agent\x18\x01 \x01(\tR\x05agent\x12\x1b\n" +
+	"\tpage_size\x18\x02 \x01(\rR\bpageSize\x128\n" +
+	"\x06before\x18\x03 \x01(\v2 .slopbot.web.v1.TranscriptCursorR\x06before\"\xd0\x01\n" +
+	"\x15GetTranscriptResponse\x12/\n" +
+	"\aentries\x18\x01 \x03(\v2\x15.slopbot.web.v1.EntryR\aentries\x128\n" +
+	"\x06cursor\x18\x02 \x01(\v2 .slopbot.web.v1.TranscriptCursorR\x06cursor\x126\n" +
+	"\x05older\x18\x03 \x01(\v2 .slopbot.web.v1.TranscriptCursorR\x05older\x12\x14\n" +
+	"\x05ended\x18\x04 \x01(\bR\x05ended\"\xb0\x02\n" +
+	"\x05Entry\x12\x1a\n" +
+	"\bposition\x18\x01 \x01(\x03R\bposition\x12\x0e\n" +
+	"\x02at\x18\x02 \x01(\tR\x02at\x12\x12\n" +
+	"\x04kind\x18\x03 \x01(\tR\x04kind\x12\x12\n" +
+	"\x04text\x18\x04 \x01(\tR\x04text\x12\x12\n" +
+	"\x04tool\x18\x05 \x01(\tR\x04tool\x12\x19\n" +
+	"\bis_error\x18\x06 \x01(\bR\aisError\x12\x1c\n" +
+	"\ttruncated\x18\a \x01(\bR\ttruncated\x12!\n" +
+	"\finput_tokens\x18\b \x01(\x03R\vinputTokens\x12#\n" +
+	"\routput_tokens\x18\t \x01(\x03R\foutputTokens\x12\x1d\n" +
+	"\n" +
+	"cache_read\x18\n" +
+	" \x01(\x03R\tcacheRead\x12\x1f\n" +
+	"\vcache_write\x18\v \x01(\x03R\n" +
+	"cacheWrite\"Q\n" +
+	"\x17FollowTranscriptRequest\x126\n" +
+	"\x05after\x18\x01 \x01(\v2 .slopbot.web.v1.TranscriptCursorR\x05after\"\x9b\x01\n" +
+	"\x18FollowTranscriptResponse\x12/\n" +
+	"\aentries\x18\x01 \x03(\v2\x15.slopbot.web.v1.EntryR\aentries\x128\n" +
+	"\x06cursor\x18\x02 \x01(\v2 .slopbot.web.v1.TranscriptCursorR\x06cursor\x12\x14\n" +
+	"\x05ended\x18\x03 \x01(\bR\x05ended2\x9f\x05\n" +
 	"\n" +
 	"WebService\x12b\n" +
-	"\x0fGetCapabilities\x12&.slopbot.web.v1.GetCapabilitiesRequest\x1a'.slopbot.web.v1.GetCapabilitiesResponseBQZOgithub.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1;webv1b\x06proto3"
+	"\x0fGetCapabilities\x12&.slopbot.web.v1.GetCapabilitiesRequest\x1a'.slopbot.web.v1.GetCapabilitiesResponse\x12Y\n" +
+	"\fGetDashboard\x12#.slopbot.web.v1.GetDashboardRequest\x1a$.slopbot.web.v1.GetDashboardResponse\x12V\n" +
+	"\vListTickets\x12\".slopbot.web.v1.ListTicketsRequest\x1a#.slopbot.web.v1.ListTicketsResponse\x12P\n" +
+	"\tGetTicket\x12 .slopbot.web.v1.GetTicketRequest\x1a!.slopbot.web.v1.GetTicketResponse\x12a\n" +
+	"\x0eFollowActivity\x12%.slopbot.web.v1.FollowActivityRequest\x1a&.slopbot.web.v1.FollowActivityResponse0\x01\x12\\\n" +
+	"\rGetTranscript\x12$.slopbot.web.v1.GetTranscriptRequest\x1a%.slopbot.web.v1.GetTranscriptResponse\x12g\n" +
+	"\x10FollowTranscript\x12'.slopbot.web.v1.FollowTranscriptRequest\x1a(.slopbot.web.v1.FollowTranscriptResponse0\x01BQZOgithub.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1;webv1b\x06proto3"
 
 var (
 	file_slopbot_web_v1_web_proto_rawDescOnce sync.Once
@@ -136,19 +2915,96 @@ func file_slopbot_web_v1_web_proto_rawDescGZIP() []byte {
 	return file_slopbot_web_v1_web_proto_rawDescData
 }
 
-var file_slopbot_web_v1_web_proto_msgTypes = make([]protoimpl.MessageInfo, 2)
+var file_slopbot_web_v1_web_proto_msgTypes = make([]protoimpl.MessageInfo, 33)
 var file_slopbot_web_v1_web_proto_goTypes = []any{
-	(*GetCapabilitiesRequest)(nil),  // 0: slopbot.web.v1.GetCapabilitiesRequest
-	(*GetCapabilitiesResponse)(nil), // 1: slopbot.web.v1.GetCapabilitiesResponse
+	(*GetCapabilitiesRequest)(nil),   // 0: slopbot.web.v1.GetCapabilitiesRequest
+	(*GetCapabilitiesResponse)(nil),  // 1: slopbot.web.v1.GetCapabilitiesResponse
+	(*GetDashboardRequest)(nil),      // 2: slopbot.web.v1.GetDashboardRequest
+	(*GetDashboardResponse)(nil),     // 3: slopbot.web.v1.GetDashboardResponse
+	(*Repository)(nil),               // 4: slopbot.web.v1.Repository
+	(*Agent)(nil),                    // 5: slopbot.web.v1.Agent
+	(*Pool)(nil),                     // 6: slopbot.web.v1.Pool
+	(*Harness)(nil),                  // 7: slopbot.web.v1.Harness
+	(*PlanLimit)(nil),                // 8: slopbot.web.v1.PlanLimit
+	(*Question)(nil),                 // 9: slopbot.web.v1.Question
+	(*Message)(nil),                  // 10: slopbot.web.v1.Message
+	(*Audit)(nil),                    // 11: slopbot.web.v1.Audit
+	(*Debt)(nil),                     // 12: slopbot.web.v1.Debt
+	(*Spec)(nil),                     // 13: slopbot.web.v1.Spec
+	(*Run)(nil),                      // 14: slopbot.web.v1.Run
+	(*Worktree)(nil),                 // 15: slopbot.web.v1.Worktree
+	(*Review)(nil),                   // 16: slopbot.web.v1.Review
+	(*TicketRef)(nil),                // 17: slopbot.web.v1.TicketRef
+	(*Ticket)(nil),                   // 18: slopbot.web.v1.Ticket
+	(*Comment)(nil),                  // 19: slopbot.web.v1.Comment
+	(*ListTicketsRequest)(nil),       // 20: slopbot.web.v1.ListTicketsRequest
+	(*ListTicketsResponse)(nil),      // 21: slopbot.web.v1.ListTicketsResponse
+	(*GetTicketRequest)(nil),         // 22: slopbot.web.v1.GetTicketRequest
+	(*GetTicketResponse)(nil),        // 23: slopbot.web.v1.GetTicketResponse
+	(*FollowActivityRequest)(nil),    // 24: slopbot.web.v1.FollowActivityRequest
+	(*Activity)(nil),                 // 25: slopbot.web.v1.Activity
+	(*FollowActivityResponse)(nil),   // 26: slopbot.web.v1.FollowActivityResponse
+	(*TranscriptCursor)(nil),         // 27: slopbot.web.v1.TranscriptCursor
+	(*GetTranscriptRequest)(nil),     // 28: slopbot.web.v1.GetTranscriptRequest
+	(*GetTranscriptResponse)(nil),    // 29: slopbot.web.v1.GetTranscriptResponse
+	(*Entry)(nil),                    // 30: slopbot.web.v1.Entry
+	(*FollowTranscriptRequest)(nil),  // 31: slopbot.web.v1.FollowTranscriptRequest
+	(*FollowTranscriptResponse)(nil), // 32: slopbot.web.v1.FollowTranscriptResponse
 }
 var file_slopbot_web_v1_web_proto_depIdxs = []int32{
-	0, // 0: slopbot.web.v1.WebService.GetCapabilities:input_type -> slopbot.web.v1.GetCapabilitiesRequest
-	1, // 1: slopbot.web.v1.WebService.GetCapabilities:output_type -> slopbot.web.v1.GetCapabilitiesResponse
-	1, // [1:2] is the sub-list for method output_type
-	0, // [0:1] is the sub-list for method input_type
-	0, // [0:0] is the sub-list for extension type_name
-	0, // [0:0] is the sub-list for extension extendee
-	0, // [0:0] is the sub-list for field type_name
+	4,  // 0: slopbot.web.v1.GetDashboardResponse.repositories:type_name -> slopbot.web.v1.Repository
+	5,  // 1: slopbot.web.v1.GetDashboardResponse.agents:type_name -> slopbot.web.v1.Agent
+	6,  // 2: slopbot.web.v1.GetDashboardResponse.pools:type_name -> slopbot.web.v1.Pool
+	7,  // 3: slopbot.web.v1.GetDashboardResponse.harnesses:type_name -> slopbot.web.v1.Harness
+	8,  // 4: slopbot.web.v1.GetDashboardResponse.limits:type_name -> slopbot.web.v1.PlanLimit
+	9,  // 5: slopbot.web.v1.GetDashboardResponse.questions:type_name -> slopbot.web.v1.Question
+	18, // 6: slopbot.web.v1.GetDashboardResponse.queue:type_name -> slopbot.web.v1.Ticket
+	18, // 7: slopbot.web.v1.GetDashboardResponse.recent_completions:type_name -> slopbot.web.v1.Ticket
+	12, // 8: slopbot.web.v1.GetDashboardResponse.debt:type_name -> slopbot.web.v1.Debt
+	11, // 9: slopbot.web.v1.GetDashboardResponse.audits:type_name -> slopbot.web.v1.Audit
+	10, // 10: slopbot.web.v1.GetDashboardResponse.unread:type_name -> slopbot.web.v1.Message
+	13, // 11: slopbot.web.v1.Agent.spec:type_name -> slopbot.web.v1.Spec
+	13, // 12: slopbot.web.v1.Run.spec:type_name -> slopbot.web.v1.Spec
+	15, // 13: slopbot.web.v1.Run.worktrees:type_name -> slopbot.web.v1.Worktree
+	13, // 14: slopbot.web.v1.Ticket.spec:type_name -> slopbot.web.v1.Spec
+	17, // 15: slopbot.web.v1.Ticket.blocked_by:type_name -> slopbot.web.v1.TicketRef
+	16, // 16: slopbot.web.v1.Ticket.reviews:type_name -> slopbot.web.v1.Review
+	18, // 17: slopbot.web.v1.ListTicketsResponse.tickets:type_name -> slopbot.web.v1.Ticket
+	18, // 18: slopbot.web.v1.GetTicketResponse.ticket:type_name -> slopbot.web.v1.Ticket
+	19, // 19: slopbot.web.v1.GetTicketResponse.comments:type_name -> slopbot.web.v1.Comment
+	17, // 20: slopbot.web.v1.GetTicketResponse.blocks:type_name -> slopbot.web.v1.TicketRef
+	17, // 21: slopbot.web.v1.GetTicketResponse.all_blockers:type_name -> slopbot.web.v1.TicketRef
+	14, // 22: slopbot.web.v1.GetTicketResponse.runs:type_name -> slopbot.web.v1.Run
+	12, // 23: slopbot.web.v1.GetTicketResponse.debt:type_name -> slopbot.web.v1.Debt
+	9,  // 24: slopbot.web.v1.GetTicketResponse.questions:type_name -> slopbot.web.v1.Question
+	5,  // 25: slopbot.web.v1.GetTicketResponse.agents:type_name -> slopbot.web.v1.Agent
+	25, // 26: slopbot.web.v1.FollowActivityResponse.events:type_name -> slopbot.web.v1.Activity
+	27, // 27: slopbot.web.v1.GetTranscriptRequest.before:type_name -> slopbot.web.v1.TranscriptCursor
+	30, // 28: slopbot.web.v1.GetTranscriptResponse.entries:type_name -> slopbot.web.v1.Entry
+	27, // 29: slopbot.web.v1.GetTranscriptResponse.cursor:type_name -> slopbot.web.v1.TranscriptCursor
+	27, // 30: slopbot.web.v1.GetTranscriptResponse.older:type_name -> slopbot.web.v1.TranscriptCursor
+	27, // 31: slopbot.web.v1.FollowTranscriptRequest.after:type_name -> slopbot.web.v1.TranscriptCursor
+	30, // 32: slopbot.web.v1.FollowTranscriptResponse.entries:type_name -> slopbot.web.v1.Entry
+	27, // 33: slopbot.web.v1.FollowTranscriptResponse.cursor:type_name -> slopbot.web.v1.TranscriptCursor
+	0,  // 34: slopbot.web.v1.WebService.GetCapabilities:input_type -> slopbot.web.v1.GetCapabilitiesRequest
+	2,  // 35: slopbot.web.v1.WebService.GetDashboard:input_type -> slopbot.web.v1.GetDashboardRequest
+	20, // 36: slopbot.web.v1.WebService.ListTickets:input_type -> slopbot.web.v1.ListTicketsRequest
+	22, // 37: slopbot.web.v1.WebService.GetTicket:input_type -> slopbot.web.v1.GetTicketRequest
+	24, // 38: slopbot.web.v1.WebService.FollowActivity:input_type -> slopbot.web.v1.FollowActivityRequest
+	28, // 39: slopbot.web.v1.WebService.GetTranscript:input_type -> slopbot.web.v1.GetTranscriptRequest
+	31, // 40: slopbot.web.v1.WebService.FollowTranscript:input_type -> slopbot.web.v1.FollowTranscriptRequest
+	1,  // 41: slopbot.web.v1.WebService.GetCapabilities:output_type -> slopbot.web.v1.GetCapabilitiesResponse
+	3,  // 42: slopbot.web.v1.WebService.GetDashboard:output_type -> slopbot.web.v1.GetDashboardResponse
+	21, // 43: slopbot.web.v1.WebService.ListTickets:output_type -> slopbot.web.v1.ListTicketsResponse
+	23, // 44: slopbot.web.v1.WebService.GetTicket:output_type -> slopbot.web.v1.GetTicketResponse
+	26, // 45: slopbot.web.v1.WebService.FollowActivity:output_type -> slopbot.web.v1.FollowActivityResponse
+	29, // 46: slopbot.web.v1.WebService.GetTranscript:output_type -> slopbot.web.v1.GetTranscriptResponse
+	32, // 47: slopbot.web.v1.WebService.FollowTranscript:output_type -> slopbot.web.v1.FollowTranscriptResponse
+	41, // [41:48] is the sub-list for method output_type
+	34, // [34:41] is the sub-list for method input_type
+	34, // [34:34] is the sub-list for extension type_name
+	34, // [34:34] is the sub-list for extension extendee
+	0,  // [0:34] is the sub-list for field type_name
 }
 
 func init() { file_slopbot_web_v1_web_proto_init() }
@@ -162,7 +3018,7 @@ func file_slopbot_web_v1_web_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_slopbot_web_v1_web_proto_rawDesc), len(file_slopbot_web_v1_web_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   2,
+			NumMessages:   33,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

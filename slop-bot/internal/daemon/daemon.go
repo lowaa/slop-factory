@@ -14,6 +14,7 @@ import (
 
 	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
+	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/artifact"
 	"github.com/lowaa/slop-factory/slop-bot/internal/briefing"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
@@ -38,6 +39,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/triggers"
 	"github.com/lowaa/slop-factory/slop-bot/internal/version"
 	"github.com/lowaa/slop-factory/slop-bot/internal/webapi"
+	"github.com/lowaa/slop-factory/slop-bot/internal/webapi/reads"
 	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
@@ -349,15 +351,31 @@ func (d *Daemon) routes() {
 	})
 	views := &views{svc: svc, reviews: d.state.Reviews}
 	debts := debt.New(&debt.Options{Store: d.state.Debts, Tickets: ticketStatus{d.tickets}, Config: d.live})
-	(&ticketRoutes{svc: svc, views: views, reviews: d.reviews, debt: debts, audits: d.triggers, mover: d.agents, history: d.state.Agents}).register(d.server)
+	tr := &ticketRoutes{svc: svc, views: views, reviews: d.reviews, debt: debts, audits: d.triggers, mover: d.agents, history: d.state.Agents}
+	tr.register(d.server)
 	(&artifactRoutes{store: d.artifacts}).register(d.server)
 	(&debtRoutes{log: debts}).register(d.server)
-	(&agentRoutes{
+	ar := &agentRoutes{
 		agents: d.agents, inbox: d.state.Messages, asks: d.state.Messages, tickets: svc, views: views,
 		events: d.state.Events, autonomy: auto, guard: d.guard,
 		status: &statusReader{agents: d.state.Agents, live: d.agents, tickets: svc, activity: d.state.Events, reviews: d.state.Reviews,
 			debt: debts, autonomy: auto, cfg: o.Config, settings: d.live, triggers: d.triggers},
-	}).register(d.server)
+	}
+	ar.register(d.server)
+	d.web.Reads = reads.Service{
+		Status: ar.status.read, Detail: tr.detail, Tickets: d.tickets,
+		Summaries: func(ctx context.Context, ts []*tickets.Ticket) []api.Ticket {
+			out := views.tickets(ts)
+			views.withReviews(ctx, *out)
+			return *out
+		},
+		Debt: func(ctx context.Context) ([]api.Debt, error) {
+			ds, err := debts.List(ctx, &state.DebtQuery{})
+			return apiDebts(ds), err
+		},
+		Current: d.live.Current, Loaded: d.harnesses.Loaded, Now: o.Clock.Now,
+		Events: d.state.Events, Messages: d.state.Messages, Agents: d.state.Agents, Transcripts: d.transcripts,
+	}
 	(&concurrencyRoutes{limits: d.live, scheduler: d.agents}).register(d.server)
 	(&harnessRoutes{live: d.live, harnesses: d.harnesses, agents: d.state.Agents, limits: d.agents, scheduler: d.agents,
 		preview: d.previewReload}).register(d.server)

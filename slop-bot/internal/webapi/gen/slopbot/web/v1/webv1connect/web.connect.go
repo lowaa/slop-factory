@@ -36,11 +36,32 @@ const (
 	// WebServiceGetCapabilitiesProcedure is the fully-qualified name of the WebService's
 	// GetCapabilities RPC.
 	WebServiceGetCapabilitiesProcedure = "/slopbot.web.v1.WebService/GetCapabilities"
+	// WebServiceGetDashboardProcedure is the fully-qualified name of the WebService's GetDashboard RPC.
+	WebServiceGetDashboardProcedure = "/slopbot.web.v1.WebService/GetDashboard"
+	// WebServiceListTicketsProcedure is the fully-qualified name of the WebService's ListTickets RPC.
+	WebServiceListTicketsProcedure = "/slopbot.web.v1.WebService/ListTickets"
+	// WebServiceGetTicketProcedure is the fully-qualified name of the WebService's GetTicket RPC.
+	WebServiceGetTicketProcedure = "/slopbot.web.v1.WebService/GetTicket"
+	// WebServiceFollowActivityProcedure is the fully-qualified name of the WebService's FollowActivity
+	// RPC.
+	WebServiceFollowActivityProcedure = "/slopbot.web.v1.WebService/FollowActivity"
+	// WebServiceGetTranscriptProcedure is the fully-qualified name of the WebService's GetTranscript
+	// RPC.
+	WebServiceGetTranscriptProcedure = "/slopbot.web.v1.WebService/GetTranscript"
+	// WebServiceFollowTranscriptProcedure is the fully-qualified name of the WebService's
+	// FollowTranscript RPC.
+	WebServiceFollowTranscriptProcedure = "/slopbot.web.v1.WebService/FollowTranscript"
 )
 
 // WebServiceClient is a client for the slopbot.web.v1.WebService service.
 type WebServiceClient interface {
 	GetCapabilities(context.Context, *connect.Request[v1.GetCapabilitiesRequest]) (*connect.Response[v1.GetCapabilitiesResponse], error)
+	GetDashboard(context.Context, *connect.Request[v1.GetDashboardRequest]) (*connect.Response[v1.GetDashboardResponse], error)
+	ListTickets(context.Context, *connect.Request[v1.ListTicketsRequest]) (*connect.Response[v1.ListTicketsResponse], error)
+	GetTicket(context.Context, *connect.Request[v1.GetTicketRequest]) (*connect.Response[v1.GetTicketResponse], error)
+	FollowActivity(context.Context, *connect.Request[v1.FollowActivityRequest]) (*connect.ServerStreamForClient[v1.FollowActivityResponse], error)
+	GetTranscript(context.Context, *connect.Request[v1.GetTranscriptRequest]) (*connect.Response[v1.GetTranscriptResponse], error)
+	FollowTranscript(context.Context, *connect.Request[v1.FollowTranscriptRequest]) (*connect.ServerStreamForClient[v1.FollowTranscriptResponse], error)
 }
 
 // NewWebServiceClient constructs a client for the slopbot.web.v1.WebService service. By default, it
@@ -60,12 +81,54 @@ func NewWebServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...
 			connect.WithSchema(webServiceMethods.ByName("GetCapabilities")),
 			connect.WithClientOptions(opts...),
 		),
+		getDashboard: connect.NewClient[v1.GetDashboardRequest, v1.GetDashboardResponse](
+			httpClient,
+			baseURL+WebServiceGetDashboardProcedure,
+			connect.WithSchema(webServiceMethods.ByName("GetDashboard")),
+			connect.WithClientOptions(opts...),
+		),
+		listTickets: connect.NewClient[v1.ListTicketsRequest, v1.ListTicketsResponse](
+			httpClient,
+			baseURL+WebServiceListTicketsProcedure,
+			connect.WithSchema(webServiceMethods.ByName("ListTickets")),
+			connect.WithClientOptions(opts...),
+		),
+		getTicket: connect.NewClient[v1.GetTicketRequest, v1.GetTicketResponse](
+			httpClient,
+			baseURL+WebServiceGetTicketProcedure,
+			connect.WithSchema(webServiceMethods.ByName("GetTicket")),
+			connect.WithClientOptions(opts...),
+		),
+		followActivity: connect.NewClient[v1.FollowActivityRequest, v1.FollowActivityResponse](
+			httpClient,
+			baseURL+WebServiceFollowActivityProcedure,
+			connect.WithSchema(webServiceMethods.ByName("FollowActivity")),
+			connect.WithClientOptions(opts...),
+		),
+		getTranscript: connect.NewClient[v1.GetTranscriptRequest, v1.GetTranscriptResponse](
+			httpClient,
+			baseURL+WebServiceGetTranscriptProcedure,
+			connect.WithSchema(webServiceMethods.ByName("GetTranscript")),
+			connect.WithClientOptions(opts...),
+		),
+		followTranscript: connect.NewClient[v1.FollowTranscriptRequest, v1.FollowTranscriptResponse](
+			httpClient,
+			baseURL+WebServiceFollowTranscriptProcedure,
+			connect.WithSchema(webServiceMethods.ByName("FollowTranscript")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // webServiceClient implements WebServiceClient.
 type webServiceClient struct {
-	getCapabilities *connect.Client[v1.GetCapabilitiesRequest, v1.GetCapabilitiesResponse]
+	getCapabilities  *connect.Client[v1.GetCapabilitiesRequest, v1.GetCapabilitiesResponse]
+	getDashboard     *connect.Client[v1.GetDashboardRequest, v1.GetDashboardResponse]
+	listTickets      *connect.Client[v1.ListTicketsRequest, v1.ListTicketsResponse]
+	getTicket        *connect.Client[v1.GetTicketRequest, v1.GetTicketResponse]
+	followActivity   *connect.Client[v1.FollowActivityRequest, v1.FollowActivityResponse]
+	getTranscript    *connect.Client[v1.GetTranscriptRequest, v1.GetTranscriptResponse]
+	followTranscript *connect.Client[v1.FollowTranscriptRequest, v1.FollowTranscriptResponse]
 }
 
 // GetCapabilities calls slopbot.web.v1.WebService.GetCapabilities.
@@ -73,9 +136,45 @@ func (c *webServiceClient) GetCapabilities(ctx context.Context, req *connect.Req
 	return c.getCapabilities.CallUnary(ctx, req)
 }
 
+// GetDashboard calls slopbot.web.v1.WebService.GetDashboard.
+func (c *webServiceClient) GetDashboard(ctx context.Context, req *connect.Request[v1.GetDashboardRequest]) (*connect.Response[v1.GetDashboardResponse], error) {
+	return c.getDashboard.CallUnary(ctx, req)
+}
+
+// ListTickets calls slopbot.web.v1.WebService.ListTickets.
+func (c *webServiceClient) ListTickets(ctx context.Context, req *connect.Request[v1.ListTicketsRequest]) (*connect.Response[v1.ListTicketsResponse], error) {
+	return c.listTickets.CallUnary(ctx, req)
+}
+
+// GetTicket calls slopbot.web.v1.WebService.GetTicket.
+func (c *webServiceClient) GetTicket(ctx context.Context, req *connect.Request[v1.GetTicketRequest]) (*connect.Response[v1.GetTicketResponse], error) {
+	return c.getTicket.CallUnary(ctx, req)
+}
+
+// FollowActivity calls slopbot.web.v1.WebService.FollowActivity.
+func (c *webServiceClient) FollowActivity(ctx context.Context, req *connect.Request[v1.FollowActivityRequest]) (*connect.ServerStreamForClient[v1.FollowActivityResponse], error) {
+	return c.followActivity.CallServerStream(ctx, req)
+}
+
+// GetTranscript calls slopbot.web.v1.WebService.GetTranscript.
+func (c *webServiceClient) GetTranscript(ctx context.Context, req *connect.Request[v1.GetTranscriptRequest]) (*connect.Response[v1.GetTranscriptResponse], error) {
+	return c.getTranscript.CallUnary(ctx, req)
+}
+
+// FollowTranscript calls slopbot.web.v1.WebService.FollowTranscript.
+func (c *webServiceClient) FollowTranscript(ctx context.Context, req *connect.Request[v1.FollowTranscriptRequest]) (*connect.ServerStreamForClient[v1.FollowTranscriptResponse], error) {
+	return c.followTranscript.CallServerStream(ctx, req)
+}
+
 // WebServiceHandler is an implementation of the slopbot.web.v1.WebService service.
 type WebServiceHandler interface {
 	GetCapabilities(context.Context, *connect.Request[v1.GetCapabilitiesRequest]) (*connect.Response[v1.GetCapabilitiesResponse], error)
+	GetDashboard(context.Context, *connect.Request[v1.GetDashboardRequest]) (*connect.Response[v1.GetDashboardResponse], error)
+	ListTickets(context.Context, *connect.Request[v1.ListTicketsRequest]) (*connect.Response[v1.ListTicketsResponse], error)
+	GetTicket(context.Context, *connect.Request[v1.GetTicketRequest]) (*connect.Response[v1.GetTicketResponse], error)
+	FollowActivity(context.Context, *connect.Request[v1.FollowActivityRequest], *connect.ServerStream[v1.FollowActivityResponse]) error
+	GetTranscript(context.Context, *connect.Request[v1.GetTranscriptRequest]) (*connect.Response[v1.GetTranscriptResponse], error)
+	FollowTranscript(context.Context, *connect.Request[v1.FollowTranscriptRequest], *connect.ServerStream[v1.FollowTranscriptResponse]) error
 }
 
 // NewWebServiceHandler builds an HTTP handler from the service implementation. It returns the path
@@ -91,10 +190,58 @@ func NewWebServiceHandler(svc WebServiceHandler, opts ...connect.HandlerOption) 
 		connect.WithSchema(webServiceMethods.ByName("GetCapabilities")),
 		connect.WithHandlerOptions(opts...),
 	)
+	webServiceGetDashboardHandler := connect.NewUnaryHandler(
+		WebServiceGetDashboardProcedure,
+		svc.GetDashboard,
+		connect.WithSchema(webServiceMethods.ByName("GetDashboard")),
+		connect.WithHandlerOptions(opts...),
+	)
+	webServiceListTicketsHandler := connect.NewUnaryHandler(
+		WebServiceListTicketsProcedure,
+		svc.ListTickets,
+		connect.WithSchema(webServiceMethods.ByName("ListTickets")),
+		connect.WithHandlerOptions(opts...),
+	)
+	webServiceGetTicketHandler := connect.NewUnaryHandler(
+		WebServiceGetTicketProcedure,
+		svc.GetTicket,
+		connect.WithSchema(webServiceMethods.ByName("GetTicket")),
+		connect.WithHandlerOptions(opts...),
+	)
+	webServiceFollowActivityHandler := connect.NewServerStreamHandler(
+		WebServiceFollowActivityProcedure,
+		svc.FollowActivity,
+		connect.WithSchema(webServiceMethods.ByName("FollowActivity")),
+		connect.WithHandlerOptions(opts...),
+	)
+	webServiceGetTranscriptHandler := connect.NewUnaryHandler(
+		WebServiceGetTranscriptProcedure,
+		svc.GetTranscript,
+		connect.WithSchema(webServiceMethods.ByName("GetTranscript")),
+		connect.WithHandlerOptions(opts...),
+	)
+	webServiceFollowTranscriptHandler := connect.NewServerStreamHandler(
+		WebServiceFollowTranscriptProcedure,
+		svc.FollowTranscript,
+		connect.WithSchema(webServiceMethods.ByName("FollowTranscript")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/slopbot.web.v1.WebService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case WebServiceGetCapabilitiesProcedure:
 			webServiceGetCapabilitiesHandler.ServeHTTP(w, r)
+		case WebServiceGetDashboardProcedure:
+			webServiceGetDashboardHandler.ServeHTTP(w, r)
+		case WebServiceListTicketsProcedure:
+			webServiceListTicketsHandler.ServeHTTP(w, r)
+		case WebServiceGetTicketProcedure:
+			webServiceGetTicketHandler.ServeHTTP(w, r)
+		case WebServiceFollowActivityProcedure:
+			webServiceFollowActivityHandler.ServeHTTP(w, r)
+		case WebServiceGetTranscriptProcedure:
+			webServiceGetTranscriptHandler.ServeHTTP(w, r)
+		case WebServiceFollowTranscriptProcedure:
+			webServiceFollowTranscriptHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -106,4 +253,28 @@ type UnimplementedWebServiceHandler struct{}
 
 func (UnimplementedWebServiceHandler) GetCapabilities(context.Context, *connect.Request[v1.GetCapabilitiesRequest]) (*connect.Response[v1.GetCapabilitiesResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.web.v1.WebService.GetCapabilities is not implemented"))
+}
+
+func (UnimplementedWebServiceHandler) GetDashboard(context.Context, *connect.Request[v1.GetDashboardRequest]) (*connect.Response[v1.GetDashboardResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.web.v1.WebService.GetDashboard is not implemented"))
+}
+
+func (UnimplementedWebServiceHandler) ListTickets(context.Context, *connect.Request[v1.ListTicketsRequest]) (*connect.Response[v1.ListTicketsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.web.v1.WebService.ListTickets is not implemented"))
+}
+
+func (UnimplementedWebServiceHandler) GetTicket(context.Context, *connect.Request[v1.GetTicketRequest]) (*connect.Response[v1.GetTicketResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.web.v1.WebService.GetTicket is not implemented"))
+}
+
+func (UnimplementedWebServiceHandler) FollowActivity(context.Context, *connect.Request[v1.FollowActivityRequest], *connect.ServerStream[v1.FollowActivityResponse]) error {
+	return connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.web.v1.WebService.FollowActivity is not implemented"))
+}
+
+func (UnimplementedWebServiceHandler) GetTranscript(context.Context, *connect.Request[v1.GetTranscriptRequest]) (*connect.Response[v1.GetTranscriptResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.web.v1.WebService.GetTranscript is not implemented"))
+}
+
+func (UnimplementedWebServiceHandler) FollowTranscript(context.Context, *connect.Request[v1.FollowTranscriptRequest], *connect.ServerStream[v1.FollowTranscriptResponse]) error {
+	return connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.web.v1.WebService.FollowTranscript is not implemented"))
 }

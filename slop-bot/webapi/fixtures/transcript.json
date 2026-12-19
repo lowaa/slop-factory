@@ -1,0 +1,4 @@
+{
+  "entries": [{ "position": "1", "kind": "user", "text": "Export notes" }],
+  "cursor": { "agent": "worker-7", "position": "1", "fingerprint": "fixture-first" }
+}

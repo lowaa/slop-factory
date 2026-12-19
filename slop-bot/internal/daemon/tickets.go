@@ -126,7 +126,18 @@ func (tr *ticketRoutes) list(r *control.Request, _ *api.None) (*[]api.Ticket, er
 }
 
 func (tr *ticketRoutes) get(r *control.Request, _ *api.None) (*api.Ticket, error) {
-	t, bs, err := tr.svc.Get(r.Context(), ticketID(r))
+	out, err := tr.detail(r.Context(), ticketID(r))
+	if err != nil {
+		return nil, err
+	}
+	if runs, err := tr.history.ForTicket(r.Context(), ident.TicketID(out.ID)); err == nil {
+		out.Harnesses = apiHarnessRuns(runs)
+	}
+	return out, nil
+}
+
+func (tr *ticketRoutes) detail(ctx context.Context, id ident.TicketID) (*api.Ticket, error) {
+	t, bs, err := tr.svc.Get(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -134,14 +145,11 @@ func (tr *ticketRoutes) get(r *control.Request, _ *api.None) (*api.Ticket, error
 	out.Blockers = &api.Blockers{BlockedBy: apiEdges(bs.BlockedBy), Blocks: apiEdges(bs.Blocks)}
 	// Extra, as the reviews are: a read that can't have it still shows the
 	// ticket.
-	if runs, err := tr.history.ForTicket(r.Context(), t.ID); err == nil {
-		out.Harnesses = apiHarnessRuns(runs)
-	}
-	if ds, err := tr.debt.PaidDownBy(r.Context(), t.ID); err == nil && len(ds) > 0 {
+	if ds, err := tr.debt.PaidDownBy(ctx, t.ID); err == nil && len(ds) > 0 {
 		out.Debt = apiDebts(ds)
 	}
 	one := []api.Ticket{*out}
-	tr.views.withReviews(r.Context(), one)
+	tr.views.withReviews(ctx, one)
 	return &one[0], nil
 }
 

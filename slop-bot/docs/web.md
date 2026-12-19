@@ -67,10 +67,62 @@ curl --fail-with-body -H "Origin: $base" -H 'Connect-Protocol-Version: 1' \
   and Origin before translating both to the backend origin.
 - RPCs have a 64 KiB request limit on the wire and after decompression.
   The server allows 5 seconds for headers, 10 for the request, 15 for the
-  response and 60 between requests. Future streams should renew the write
-  deadline per flush via `http.ResponseController`, stop on request or
-  daemon cancellation and resume from a cursor. Keep agent lifetimes
-  independent of a browser disconnect.
+  response and 60 between requests. Streams renew the 15 second write
+  deadline and send at most 32 items per batch. Each follower waits for
+  the write before reading more events. Disconnects cancel only that read.
+  All RPC responses use `Cache-Control: no-store`.
+
+## Read and follow
+
+Use the generated `WebService` with Connect transport at `/api`. Times are
+UTC RFC 3339, with an empty string for unknown times. Keep 64-bit IDs,
+positions and sequences as bigint in TypeScript. Protobuf JSON encodes
+them as strings. The synthetic JSON in `webapi/fixtures/` works with
+`fromJson(GetDashboardResponseSchema, fixture)` and the corresponding
+response schema for each method. Fixture cursors are for mocked streams.
+
+- `GetDashboard({})` lists live agents, every nonterminal ticket in
+  creation order, the ten most recently updated done tickets, open debt,
+  audits, harnesses and capacity. Tick elapsed times from `asOf` locally.
+  Join agents to tickets by ID. Open questions have stable IDs and a
+  permission flag. Unread messages exclude asks, which appear separately.
+  No read acknowledges messages, answers questions or refreshes a forge.
+- `ListTickets({statuses, pageSize, pageToken})` pages forward in creation
+  order. Empty statuses include all tickets. Pass `nextPageToken` with the
+  same filters until empty. Ticket and transcript pages default to 50
+  items and accept up to 100.
+- `GetTicket({id})` adds body, comments, dependencies both ways, linked
+  debt, run history with recorded branch names, live progress and questions.
+  The summary's `blockedBy` contains open blockers. `allBlockers` includes
+  resolved dependencies too.
+- Start `FollowActivity({after: snapshot.cursor})` from either snapshot.
+  The cursor is sampled **before** reading the views. A concurrent event
+  may already be reflected in a snapshot. Use batches to invalidate and
+  refetch views, coalescing refreshes on busy streams. The first checkpoint
+  confirms the starting sequence. Subsequent idle checkpoints (five
+  seconds) also invalidate the views since queue edits and limit changes
+  can happen outside the log. Save the cursor after applying a batch,
+  deduplicate activity by sequence and resume strictly after that cursor.
+  Keep it separate from cursors on subsequent snapshot refreshes.
+- `GetTranscript({agent})` returns the newest page in ascending position
+  order. Use a run's agent ID, even after the ticket moves. Prepend pages
+  by passing `older` as `before` until absent. Keep the newest page's
+  cursor for `FollowTranscript({after: cursor})`. Save each batch's cursor
+  after rendering, ignoring duplicate positions for that agent. Empty
+  checkpoints do not add lines. An ended agent sends a final batch with
+  `ended` set. An absent transcript starts empty.
+- Reconnect with the last applied cursor after transport loss or daemon
+  restart. On `out_of_range` discard stale state and restart from a new
+  snapshot. A missing ticket or agent returns `not_found`. Cancel the
+  stream when leaving a view.
+
+The browser gets event metadata, selected state and tool names, and up to
+16 KiB per transcript message or tool result. Launch specifications, tool
+arguments, permission inputs, process environments, local worktree paths
+and raw error details stay server-side. Credential patterns in display
+text are masked. Free-form conversation content can still be private and
+filtering cannot identify arbitrary secrets. Treat text as untrusted and
+keep the whole API behind the developer access boundary.
 
 ## Regenerate bindings
 

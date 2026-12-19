@@ -8,16 +8,19 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"connectrpc.com/connect"
 	"github.com/lowaa/go-server-kit/web/middleware"
 	webv1 "github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1"
 	"github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1/webv1connect"
+	"github.com/lowaa/slop-factory/slop-bot/internal/webapi/reads"
 )
 
 const maxRequestBytes = 64 << 10
 
 type service struct {
+	*reads.Service
 	feed    Feed
 	exposed bool
 }
@@ -26,8 +29,8 @@ func (s *service) GetCapabilities(context.Context, *connect.Request[webv1.GetCap
 	return connect.NewResponse(&webv1.GetCapabilitiesResponse{Healthy: s.feed.Health().Healthy(), Exposed: s.exposed}), nil
 }
 
-func handler(feed Feed, exposed bool, logger *slog.Logger) http.Handler {
-	path, rpc := webv1connect.NewWebServiceHandler(&service{feed: feed, exposed: exposed}, connect.WithReadMaxBytes(maxRequestBytes))
+func handler(s *service, logger *slog.Logger) http.Handler {
+	path, rpc := webv1connect.NewWebServiceHandler(s, connect.WithReadMaxBytes(maxRequestBytes))
 	mux := http.NewServeMux()
 	mux.Handle("/api"+path, http.StripPrefix("/api", protectRPC(rpc)))
 	safe := middleware.Recover(checkHost(mux), logger.Handler(), middleware.WithPanicSites())
@@ -70,6 +73,11 @@ func protectRPC(next http.Handler) http.Handler {
 			http.Error(w, "same-origin Connect request required", http.StatusForbidden)
 			return
 		}
+		w.Header().Set("Cache-Control", "no-store")
+		switch r.URL.Path {
+		case webv1connect.WebServiceFollowActivityProcedure, webv1connect.WebServiceFollowTranscriptProcedure:
+			w = streamWriter{w}
+		}
 		r.Body = http.MaxBytesReader(w, r.Body, maxRequestBytes)
 		next.ServeHTTP(w, r)
 	})
@@ -78,3 +86,16 @@ func protectRPC(next http.Handler) http.Handler {
 func sameOrigin(site []string) bool {
 	return len(site) == 0 || slices.Equal(site, []string{"same-origin"})
 }
+
+// A healthy stream can outlive the server's unary write deadline.
+// Each write still has a finite budget, including a blocked flush.
+type streamWriter struct{ http.ResponseWriter }
+
+func (w streamWriter) Write(b []byte) (int, error) {
+	if err := http.NewResponseController(w.ResponseWriter).SetWriteDeadline(time.Now().Add(15 * time.Second)); err != nil {
+		return 0, err
+	}
+	return w.ResponseWriter.Write(b)
+}
+
+func (w streamWriter) Flush() { _ = http.NewResponseController(w.ResponseWriter).Flush() }
