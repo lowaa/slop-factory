@@ -101,8 +101,12 @@ func (s *Service) History(ctx context.Context, id, before int64, limit int) ([]M
 	if before < 0 || limit < 1 || limit > MaxPage {
 		return nil, ErrInvalid
 	}
+	return history(ctx, s.db.Reader(), id, before, limit)
+}
+
+func history(ctx context.Context, q sqlitex.Q, id, before int64, limit int) ([]Message, error) {
 	rows := []Message{}
-	query := s.db.Reader().NewSelect().Table("messages").Where("conversation_id=?", id)
+	query := q.NewSelect().Table("messages").Where("conversation_id=?", id)
 	if before > 0 {
 		query = query.Where("id < ?", before)
 	}
@@ -128,20 +132,52 @@ func (s *Service) Receipt(ctx context.Context, id int64, m *Send) (int64, error)
 
 var ErrCursor = errors.New("conversation: expired cursor")
 
-func (s *Service) CheckCursor(ctx context.Context, id, pos int64) error {
+func checkCursor(ctx context.Context, q sqlitex.Q, id, pos int64) error {
 	if pos == 0 {
 		return nil
 	}
 	var found bool
-	err := s.db.Reader().NewRaw("SELECT EXISTS(SELECT 1 FROM messages WHERE conversation_id=? AND id=?)", id, pos).Scan(ctx, &found)
+	err := q.NewRaw("SELECT EXISTS(SELECT 1 FROM messages WHERE conversation_id=? AND id=?)", id, pos).Scan(ctx, &found)
 	if err == nil && !found {
 		return ErrCursor
 	}
 	return err
 }
 
-func (s *Service) After(ctx context.Context, id, pos int64) ([]Message, error) {
-	var rows []Message
-	err := s.db.Reader().NewRaw("SELECT * FROM messages WHERE conversation_id=? AND id>? ORDER BY id LIMIT 32", id, pos).Scan(ctx, &rows)
-	return rows, err
+const BatchSize = 32
+
+type Snapshot struct {
+	Chat     *Conversation
+	Messages []Message
+	Older    int64
+}
+
+// Snapshot reads the live flag and messages in one transaction. Otherwise
+// a prompt committed between reads could appear in an idle conversation.
+// A zero history limit selects a forward stream batch after the cursor.
+func (s *Service) Snapshot(ctx context.Context, id, pos int64, limit int) (*Snapshot, error) {
+	if limit < 0 || limit > MaxPage {
+		return nil, ErrInvalid
+	}
+	out := &Snapshot{}
+	err := s.db.Read(ctx, func(ctx context.Context, q sqlitex.Q) error {
+		var err error
+		out.Chat, err = get(ctx, q, id)
+		if err != nil {
+			return err
+		}
+		if err = checkCursor(ctx, q, id, pos); err != nil {
+			return err
+		}
+		if limit == 0 {
+			return q.NewRaw("SELECT * FROM messages WHERE conversation_id=? AND id>? ORDER BY id LIMIT ?", id, pos, BatchSize).Scan(ctx, &out.Messages)
+		}
+		out.Messages, err = history(ctx, q, id, pos, limit+1)
+		if len(out.Messages) > limit {
+			out.Messages = out.Messages[1:]
+			out.Older = out.Messages[0].ID
+		}
+		return err
+	})
+	return out, err
 }

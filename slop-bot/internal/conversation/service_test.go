@@ -261,3 +261,27 @@ func TestExcerpt(t *testing.T) {
 	assert.Equal(t, "user", rows[1].Role)
 	assert.Equal(t, strings.Repeat("字", 4096), rows[1].Body)
 }
+
+func TestCreationReceiptAndSnapshot(t *testing.T) {
+	t.Parallel()
+	f := setup(t)
+	ctx := t.Context()
+	in := &New{RequestID: "request", Fingerprint: "original", Title: "title", Scope: Scope{Kind: Global}, Settings: Settings{Harness: "fake"}}
+	c, err := f.Create(ctx, in)
+	require.NoError(t, err)
+	again, err := f.Create(ctx, in)
+	require.NoError(t, err)
+	require.Equal(t, c, again)
+	in.Fingerprint = "different"
+	_, err = f.Create(ctx, in)
+	require.ErrorIs(t, err, ErrConflict)
+	_, err = f.Snapshot(ctx, c.ID, 0, MaxPage+1)
+	require.ErrorIs(t, err, ErrInvalid)
+	m, _, err := f.BeginTurn(ctx, c, &Send{Role: "user", RequestID: "prompt", Body: "hello"})
+	require.NoError(t, err)
+	page, err := f.Snapshot(ctx, c.ID, 0, 1)
+	require.NoError(t, err)
+	assert.Zero(t, page.Older)
+	assert.True(t, page.Chat.Live)
+	assert.Equal(t, []Message{*m}, page.Messages)
+}

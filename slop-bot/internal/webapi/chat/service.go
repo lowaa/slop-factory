@@ -64,17 +64,25 @@ func (s *Service) CreateChat(ctx context.Context, r *connect.Request[pb.CreateCh
 	if !scope.Valid() || !requestID.MatchString(m.RequestId) || len(m.Title) > 512 {
 		return nil, rpcError(conversation.ErrInvalid)
 	}
-	settings, err := s.settings(ctx, scope, m.Settings)
-	if err != nil {
-		return nil, rpcError(err)
-	}
 	data, err := proto.MarshalOptions{Deterministic: true}.Marshal(m)
 	if err != nil {
 		return nil, rpcError(conversation.ErrInvalid)
 	}
-	row, err := s.History.Create(ctx, &conversation.New{RequestID: m.RequestId, Fingerprint: fmt.Sprintf("%x", sha256.Sum256(data)), Scope: scope, Title: m.Title, Settings: *settings})
+	in := &conversation.New{RequestID: m.RequestId, Fingerprint: fmt.Sprintf("%x", sha256.Sum256(data)), Scope: scope, Title: m.Title}
+	row, err := s.History.Creation(ctx, in)
 	if err != nil {
 		return nil, rpcError(err)
+	}
+	if row == nil {
+		settings, err := s.settings(ctx, scope, m.Settings)
+		if err != nil {
+			return nil, rpcError(err)
+		}
+		in.Settings = *settings
+		row, err = s.History.Create(ctx, in)
+		if err != nil {
+			return nil, rpcError(err)
+		}
 	}
 	return connect.NewResponse(&pb.CreateChatResponse{Chat: s.view(row)}), nil
 }

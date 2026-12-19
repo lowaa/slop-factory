@@ -124,6 +124,35 @@ func validTitle(title string) bool {
 	return validText(title) && strings.TrimSpace(title) != "" && !strings.ContainsAny(title, "\r\n")
 }
 
+// Creation checks retries before the caller validates dynamic launch
+// settings. Create repeats the lookup under the writer lock for races.
+func (s *Service) Creation(ctx context.Context, in *New) (*Conversation, error) {
+	var row Conversation
+	found, err := creation(ctx, s.db.Reader(), in, &row)
+	if !found || err != nil {
+		return nil, err
+	}
+	return &row, nil
+}
+
+func creation(ctx context.Context, q sqlitex.Q, in *New, row *Conversation) (bool, error) {
+	if in.RequestID == "" {
+		return false, nil
+	}
+	var receipt struct {
+		ConversationID int64
+		Fingerprint    string
+	}
+	found, err := sqlitex.ScanOne(ctx, q.NewRaw("SELECT conversation_id,fingerprint FROM chat_creations WHERE request_id=?", in.RequestID), &receipt)
+	if !found || err != nil {
+		return false, err
+	}
+	if receipt.Fingerprint != in.Fingerprint {
+		return false, ErrConflict
+	}
+	return true, q.NewRaw("SELECT * FROM conversations WHERE id=?", receipt.ConversationID).Scan(ctx, row)
+}
+
 func (s *Service) Create(ctx context.Context, in *New) (*Conversation, error) {
 	if !in.Scope.Valid() || !validTitle(in.Title) {
 		return nil, ErrInvalid
@@ -134,21 +163,8 @@ func (s *Service) Create(ctx context.Context, in *New) (*Conversation, error) {
 	}
 	var row Conversation
 	err = s.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
-		if in.RequestID != "" {
-			var receipt struct {
-				ConversationID int64
-				Fingerprint    string
-			}
-			found, err := sqlitex.ScanOne(ctx, tx.NewRaw("SELECT conversation_id,fingerprint FROM chat_creations WHERE request_id=?", in.RequestID), &receipt)
-			if err != nil {
-				return err
-			}
-			if found {
-				if receipt.Fingerprint != in.Fingerprint {
-					return ErrConflict
-				}
-				return tx.NewRaw("SELECT * FROM conversations WHERE id=?", receipt.ConversationID).Scan(ctx, &row)
-			}
+		if found, err := creation(ctx, tx, in, &row); found || err != nil {
+			return err
 		}
 		now := s.clock.Now().UnixNano()
 		err := tx.NewRaw(`INSERT INTO conversations(scope,target,title,settings,created_at,activity)
@@ -166,8 +182,12 @@ func (s *Service) Create(ctx context.Context, in *New) (*Conversation, error) {
 }
 
 func (s *Service) Get(ctx context.Context, id int64) (*Conversation, error) {
+	return get(ctx, s.db.Reader(), id)
+}
+
+func get(ctx context.Context, q sqlitex.Q, id int64) (*Conversation, error) {
 	var row Conversation
-	found, err := sqlitex.ScanOne(ctx, s.db.Reader().NewRaw("SELECT * FROM conversations WHERE id=?", id), &row)
+	found, err := sqlitex.ScanOne(ctx, q.NewRaw("SELECT * FROM conversations WHERE id=?", id), &row)
 	if err != nil {
 		return nil, err
 	}

@@ -143,7 +143,6 @@ func (t *Turn) send(c harness.Conversation, text string, mid bool) error {
 }
 
 func (t *Turn) follow(c harness.Conversation, canSteer bool) error {
-
 	for {
 		select {
 		case <-t.ctx.Done():

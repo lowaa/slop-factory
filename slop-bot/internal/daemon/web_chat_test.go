@@ -3,6 +3,8 @@ package daemon
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -367,4 +369,18 @@ func TestWebChatBadRequests(t *testing.T) {
 	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
 	_, err = b.GetChat(ctx, connect.NewRequest(&pb.GetChatRequest{Id: 1}))
 	assert.Equal(t, connect.CodeNotFound, connect.CodeOf(err))
+}
+
+func TestWebChatRetryAfterCheckoutDisappears(t *testing.T) {
+	t.Parallel()
+	b := openBrowser(t, testPaths(t))
+	ctx := t.Context()
+	dir := b.d.live.Current().Repos[0].Path
+	_, err := gitxtest.New(t).Run(ctx, dir, "init")
+	require.NoError(t, err)
+	original := b.createChat(t, "retry", "repository", "demo")
+	require.NoError(t, os.Rename(filepath.Join(dir, ".git"), filepath.Join(dir, ".offline")))
+	_, err = b.CreateChat(ctx, connect.NewRequest(&pb.CreateChatRequest{RequestId: "fresh", Scope: original.Scope, Title: "fresh"}))
+	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
+	assert.Equal(t, original.Id, b.createChat(t, "retry", "repository", "demo").Id)
 }

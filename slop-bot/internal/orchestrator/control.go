@@ -2,6 +2,7 @@ package orchestrator
 
 import (
 	"context"
+
 	"github.com/lowaa/slop-factory/slop-bot/internal/conversation"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/ticketing/ident"

@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"time"
 
+	"google.golang.org/protobuf/proto"
+
 	"connectrpc.com/connect"
 	"github.com/lowaa/slop-factory/slop-bot/internal/conversation"
 	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex"
@@ -14,6 +16,7 @@ import (
 )
 
 func stamp(n int64) string { return sqlitex.Nanos.Decode(n).Format(time.RFC3339Nano) }
+
 func size(n uint32) int {
 	if n == 0 {
 		return 50
@@ -71,24 +74,13 @@ func (s *Service) GetChat(ctx context.Context, r *connect.Request[pb.GetChatRequ
 	if m.Id <= 0 || m.Before < 0 {
 		return nil, rpcError(conversation.ErrInvalid)
 	}
-	row, err := s.History.Get(ctx, m.Id)
+	page, err := s.History.Snapshot(ctx, m.Id, m.Before, size(m.PageSize))
 	if err != nil {
 		return nil, rpcError(err)
 	}
-	if err = s.History.CheckCursor(ctx, m.Id, m.Before); err != nil {
-		return nil, rpcError(err)
-	}
-	limit := size(m.PageSize)
-	rows, err := s.History.History(ctx, m.Id, m.Before, limit)
-	if err != nil {
-		return nil, rpcError(err)
-	}
-	out := &pb.GetChatResponse{Chat: s.view(row), Messages: sqlitex.MapRows(rows, message)}
-	if len(rows) > 0 {
-		out.Cursor = rows[len(rows)-1].ID
-	}
-	if len(rows) == limit {
-		out.Older = rows[0].ID
+	out := &pb.GetChatResponse{Chat: s.view(page.Chat), Messages: sqlitex.MapRows(page.Messages, message), Older: page.Older}
+	if n := len(page.Messages); n > 0 {
+		out.Cursor = page.Messages[n-1].ID
 	}
 	return connect.NewResponse(out), nil
 }
@@ -98,33 +90,37 @@ func (s *Service) FollowChat(ctx context.Context, r *connect.Request[pb.FollowCh
 	if id <= 0 || after < 0 {
 		return rpcError(conversation.ErrInvalid)
 	}
-	if err := s.History.CheckCursor(ctx, id, after); err != nil {
-		return rpcError(err)
-	}
+	var previous *pb.Chat
+	heartbeat := time.NewTicker(5 * time.Second)
+	defer heartbeat.Stop()
 	for {
 		wake := s.History.Changes.Wait()
-		row, err := s.History.Get(ctx, id)
+		page, err := s.History.Snapshot(ctx, id, after, 0)
 		if err != nil {
 			return rpcError(err)
 		}
-		rows, err := s.History.After(ctx, id, after)
-		if err != nil {
-			return rpcError(err)
+		view := s.view(page.Chat)
+		if n := len(page.Messages); n != 0 {
+			after = page.Messages[n-1].ID
 		}
-		if len(rows) > 0 {
-			after = rows[len(rows)-1].ID
+		// The database notifier is shared. Don't send a checkpoint for
+		// every change in a different chat.
+		if len(page.Messages) > 0 || !proto.Equal(view, previous) {
+			batch := &pb.FollowChatResponse{Chat: view, Messages: sqlitex.MapRows(page.Messages, message), Cursor: after}
+			if err := stream.Send(batch); err != nil {
+				return err
+			}
+			previous = view
 		}
-		if err := stream.Send(&pb.FollowChatResponse{Chat: s.view(row), Messages: sqlitex.MapRows(rows, message), Cursor: after}); err != nil {
-			return err
-		}
-		if len(rows) == 32 {
+		if len(page.Messages) == conversation.BatchSize {
 			continue
 		}
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-wake:
-		case <-time.After(5 * time.Second):
+		case <-heartbeat.C:
+			previous = nil
 		}
 	}
 }
