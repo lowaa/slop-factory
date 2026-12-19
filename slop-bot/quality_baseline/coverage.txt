@@ -11,7 +11,7 @@
 ./internal/api 100.0
 ./internal/briefing 80.0
 ./internal/cli 90.2
-./internal/config 99.1
+./internal/config 99.2
 ./internal/control 89.7
 ./internal/daemon 91.5
 ./internal/debt 100.0
@@ -54,13 +54,14 @@
 ./internal/paths 93.8
 ./internal/paths/pathstest 100.0
 ./internal/platform 100.0
+./internal/retention 91.9
 ./internal/reviews 97.1
 ./internal/scriptedmodel 94.5
 ./internal/service 87.3
 ./internal/service/servicetest 100.0
 ./internal/setup 86.1
 ./internal/shellwords 100.0
-./internal/sqlitex 95.9
+./internal/sqlitex 96.1
 ./internal/sqlitex/sqlitextest 100.0
 ./internal/state 95.7
 ./internal/statusview 97.5
@@ -72,7 +73,7 @@
 ./internal/tickets/local 94.1
 ./internal/ticketsvc 96.9
 ./internal/transcript 92.8
-./internal/transcript/store 85.3
+./internal/transcript/store 86.0
 ./internal/triggers 91.8
 ./internal/upgrade 88.6
 ./internal/upgrade/upgradetest 100.0
