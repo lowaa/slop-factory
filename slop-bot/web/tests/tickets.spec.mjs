@@ -97,6 +97,55 @@ test.describe("ticket dialogs and drawer", () => {
     await expect(drawer.getByTestId("drawer-status")).toHaveText("Done");
   });
 
+  test("renders markdown in ticket bodies and comments safely", async ({ page }) => {
+    const body = [
+      "Static page for `slop-hello`.",
+      "",
+      "## Scope",
+      "",
+      "- **bold** item with `inline code`",
+      "- [safe link](https://example.test/docs)",
+      "- [bad link](javascript:alert(1))",
+      "",
+      "```js",
+      "const answer = 42;",
+      "```",
+      "",
+      "<script>window.__pwned = true</script>",
+      "<img src=x onerror=\"window.__pwned = true\">",
+    ].join("\n");
+    const api = mockApi([
+      ticket({
+        id: "2",
+        title: "Markdown ticket",
+        body,
+        comments: [comment("c1", { kind: "user" }, "A **bold** comment with `code`")],
+      }),
+    ]);
+    await api.install(page);
+    await page.goto("/");
+
+    await card(page, "2").click();
+    const drawer = page.getByTestId("ticket-drawer");
+    const bodyEl = drawer.getByTestId("drawer-body");
+    await expect(bodyEl.locator("h2")).toHaveText("Scope");
+    await expect(bodyEl.locator("strong")).toHaveText("bold");
+    await expect(bodyEl.locator("li")).toHaveCount(3);
+    await expect(bodyEl.locator("li code")).toHaveText("inline code");
+    await expect(bodyEl.locator("pre code")).toContainText("const answer = 42;");
+    const safe = bodyEl.locator("a", { hasText: "safe link" });
+    await expect(safe).toHaveAttribute("href", "https://example.test/docs");
+    await expect(safe).toHaveAttribute("target", "_blank");
+    await expect(safe).toHaveAttribute("rel", "noopener noreferrer");
+    const bad = bodyEl.locator("a", { hasText: "bad link" });
+    await expect(bad).not.toHaveAttribute("href", /javascript/i);
+    await expect(bodyEl.locator("script")).toHaveCount(0);
+    await expect(bodyEl.locator("img")).toHaveCount(0);
+    expect(await page.evaluate(() => window.__pwned)).toBeUndefined();
+    await expect(drawer.getByTestId("comment-body").locator("strong")).toHaveText("bold");
+    await expect(drawer.getByTestId("comment-body").locator("code")).toHaveText("code");
+  });
+
   test("closes the edit dialog without a request when nothing changed", async ({ page }) => {
     const api = mockApi([ticket({ id: "2", title: "Untouched" })]);
     await api.install(page);

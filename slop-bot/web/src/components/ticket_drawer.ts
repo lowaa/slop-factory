@@ -2,6 +2,7 @@ import { h } from "../dom";
 import { humanize, isBlocked } from "../columns";
 import { formatDateTime, principalLabel, repoLabel, timeAgo } from "../format";
 import { githubIssueLink, prLink } from "../links";
+import { markdownElement } from "../markdown";
 import type { Comment, Ticket } from "../types";
 import "./ticket_drawer.scss";
 
@@ -360,7 +361,7 @@ export class TicketDrawer {
         { class: "drawer__section" },
         h("h3", { class: "drawer__section-title", text: "Description" }),
         ticket.body
-          ? h("div", { class: "drawer__text", "data-testid": "drawer-body", text: ticket.body })
+          ? markdownElement({ class: "drawer__text markdown", "data-testid": "drawer-body" }, ticket.body)
           : h("p", { class: "drawer__muted", "data-testid": "drawer-body", text: "No description." }),
       ),
     );
@@ -431,6 +432,6 @@ function renderComment(comment: Comment): HTMLElement {
         text: timeAgo(comment.created_at),
       }),
     ),
-    h("div", { class: "comment__body", text: comment.body }),
+    markdownElement({ class: "comment__body markdown", "data-testid": "comment-body" }, comment.body),
   );
 }
