@@ -169,7 +169,7 @@ func (d *Daemon) Run(ctx context.Context) (err error) {
 	if err := group.Start(ctx); err != nil {
 		return err
 	}
-	if addr := d.web.Addr(); addr != "" {
+	if addr := d.WebAddr(); addr != "" {
 		d.opts.Logger.Info("web API listening", "target", addr)
 	}
 	d.opts.Logger.Info("slop-bot daemon running", "socket", d.opts.Paths.Socket(), "version", version.String())
@@ -187,6 +187,9 @@ func (d *Daemon) Run(ctx context.Context) (err error) {
 
 // Ready is closed once every component has started and the socket serves.
 func (d *Daemon) Ready() <-chan struct{} { return d.ready }
+
+// WebAddr returns the bound listener after Ready, or empty when disabled.
+func (d *Daemon) WebAddr() string { return d.web.Addr() }
 
 // open takes the instance locks and opens the databases.
 func (d *Daemon) open(ctx context.Context) error {
@@ -219,6 +222,7 @@ func (d *Daemon) open(ctx context.Context) error {
 	if d.web, err = webapi.Listen(ctx, &o.Config.Web, d.tickets, o.Logger); err != nil {
 		return fmt.Errorf("web.listen: %w", err)
 	}
+	d.web.Media.Store = d.artifacts
 	if d.backend.User != "" {
 		d.user = d.backend.User
 	}

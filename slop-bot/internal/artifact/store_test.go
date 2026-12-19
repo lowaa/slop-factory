@@ -197,3 +197,42 @@ func TestFailedReservationCleanupIsInternal(t *testing.T) {
 	require.ErrorContains(t, err, "cannot release")
 	assert.NotErrorIs(t, err, ErrInvalid)
 }
+
+func TestPrivateAttachmentsAndPages(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	o, agent := fixture(t)
+	s := openStore(t, o)
+	user := ident.UserPrincipal()
+	u := &Upload{Title: "name", Body: strings.NewReader("")}
+	_, err := s.Attach(ctx, agent, u)
+	assert.ErrorIs(t, err, ErrScope)
+	_, _, err = s.Page(ctx, agent, "", "")
+	assert.ErrorIs(t, err, ErrScope)
+	var ids []string
+	for range 51 {
+		r, err := s.Attach(ctx, user, u)
+		require.NoError(t, err)
+		require.Equal(t, r.ID, r.Series)
+		ids = append(ids, r.ID)
+	}
+	rows, next, err := s.Page(ctx, user, "", "")
+	require.NoError(t, err)
+	assert.Len(t, rows, 50)
+	assert.Equal(t, ids[49], next)
+	rows, next, err = s.Page(ctx, user, "", next)
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	assert.Equal(t, ids[50], rows[0].ID)
+	assert.Empty(t, next)
+	_, err = s.Show(ctx, agent, ids[0])
+	assert.ErrorIs(t, err, ErrMissing)
+	r, err := s.Add(ctx, agent, u)
+	require.NoError(t, err)
+	rows, _, err = s.Page(ctx, user, r.Ticket, ids[0])
+	require.NoError(t, err)
+	assert.Empty(t, rows)
+	rows, _, err = s.Page(ctx, user, "", r.ID)
+	require.NoError(t, err)
+	assert.Empty(t, rows)
+}

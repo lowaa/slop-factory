@@ -300,10 +300,15 @@ The daemon holds the data directory lock when recovering unfinished
 reservations at startup.
 
 Worker publications in `revisions` retain the ticket, repo and agent IDs
-independently of agent history. Conversation feedback should reference
-`revisions.id`. User attachments can add their own owner table referencing
-`objects.id`. Keep a shared object until its final reference expires.
-Put regenerable previews under the XDG cache directory keyed by revision ID.
+independently of agent history. The developer owns inputs in `attachments`.
+Each table references `objects.id`. For chat and feedback, store an
+`artifact.Reference` with the immutable object ID and original ticket
+(empty for a private attachment). Recheck it with `Store.Resolve` or
+`Store.OpenReference` at use time. A conversation link must separately
+record the session and any explicit delivery grant. Receiving a UUID alone
+grants no worker access. Keep a shared object until its final reference
+expires. Put regenerable previews under the XDG cache directory keyed by
+object ID. See [browser transfers](web.md#attachments-and-artifacts).
 
 ## Test patterns
 

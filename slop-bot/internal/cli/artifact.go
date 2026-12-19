@@ -120,6 +120,10 @@ func (a *app) emitArtifact(cmd *cobra.Command, r *api.Artifact) error {
 }
 
 func writeArtifact(w io.Writer, r *api.Artifact) error {
+	if r.Agent == "" {
+		_, err := fmt.Fprintf(w, "%s  private attachment %q (%d bytes)\n", r.ID, r.Title, r.Size)
+		return err
+	}
 	_, err := fmt.Fprintf(w, "%s  v%d  %q (%d bytes)  ticket %s  repo %q  by %s\n", r.ID, r.Revision, r.Title, r.Size, r.Ticket, r.Repo, r.Agent)
 	return err
 }

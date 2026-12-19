@@ -14,6 +14,7 @@ import (
 	"github.com/lowaa/go-server-kit/web/middleware"
 	webv1 "github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1"
 	"github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1/webv1connect"
+	"github.com/lowaa/slop-factory/slop-bot/internal/webapi/media"
 	"github.com/lowaa/slop-factory/slop-bot/internal/webapi/reads"
 )
 
@@ -21,6 +22,7 @@ const maxRequestBytes = 64 << 10
 
 type service struct {
 	*reads.Service
+	files   *media.Service
 	feed    Feed
 	exposed bool
 }
@@ -34,6 +36,9 @@ func handler(s *service, logger *slog.Logger) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { serveApp(w, r, s.exposed) })
 	mux.Handle("/api"+path, http.StripPrefix("/api", protectRPC(rpc)))
+	path, rpc = webv1connect.NewMediaServiceHandler(s.files, connect.WithReadMaxBytes(maxRequestBytes))
+	mux.Handle("/api"+path, http.StripPrefix("/api", protectRPC(rpc)))
+	s.files.Register(mux)
 	safe := middleware.Recover(checkHost(mux), logger.Handler(), middleware.WithPanicSites())
 	return middleware.SecurityHeaders(safe, false)
 }
