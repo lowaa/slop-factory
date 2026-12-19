@@ -409,7 +409,7 @@ export class TicketDrawer {
               ? comments.map((comment) => renderComment(comment))
               : [h("p", { class: "drawer__muted", "data-testid": "comment-empty", text: "No comments yet." })]),
           )
-        : this.renderSession();
+        : this.renderSession(ticket);
     return h(
       "section",
       { class: "drawer__section drawer__activity" },
@@ -426,12 +426,23 @@ export class TicketDrawer {
     this.update(this.ticket, null);
   }
 
-  private renderSession(): HTMLElement {
+  private renderSession(ticket: Ticket): HTMLElement {
     if (!this.ticketId) return h("p", { class: "drawer__muted", text: "No ticket selected." });
+    const sessions = (ticket.harnesses ?? [])
+      .filter((run) => Boolean(run.agent))
+      .map((run) => ({
+        agent: run.agent as string,
+        role: run.role,
+        state: run.state,
+        started: run.started,
+        ended: run.ended,
+      }));
     if (!this.transcriptPanel || this.transcriptTicket !== this.ticketId) {
       this.transcriptPanel?.destroy();
-      this.transcriptPanel = new TranscriptPanel(this.ticketId, () => this.el.querySelector<HTMLElement>(".drawer__body"));
+      this.transcriptPanel = new TranscriptPanel(sessions, () => this.el.querySelector<HTMLElement>(".drawer__body"));
       this.transcriptTicket = this.ticketId;
+    } else {
+      this.transcriptPanel.setSessions(sessions);
     }
     this.transcriptPanel.resume();
     return this.transcriptPanel.el;

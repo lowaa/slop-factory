@@ -76,6 +76,11 @@ func (m *Manager) spawnAgent(ctx context.Context, t *tickets.Ticket, pool state.
 	if err != nil || c == nil {
 		return err
 	}
+	if ar.role != "" {
+		if rErr := m.opts.State.WorkflowSessions.Add(ctx, c.id, t.ID, ar.role); rErr != nil {
+			m.opts.Logger.Warn("agents: recording workflow session role", "agent", c.id, "ticket", t.ID, "err", rErr)
+		}
+	}
 	_, err = m.launchAgent(ctx, t, pool, from, c, ar)
 	if err != nil {
 		return err

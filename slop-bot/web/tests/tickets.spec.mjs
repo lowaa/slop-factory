@@ -109,17 +109,31 @@ test.describe("ticket dialogs and drawer", () => {
     expect(numberBox.x).toBeLessThan(titleBox.x);
   });
 
-  test("lazily loads the session tab with folded thinking and tool calls", async ({ page }) => {
-    const transcript = [
-      { pos: 1, at: "2026-01-01T00:00:00.000Z", kind: "user", text: "Please do the thing" },
-      { pos: 2, at: "2026-01-01T00:00:00.000Z", kind: "thinking", text: "Weighing the options" },
-      { pos: 3, at: "2026-01-01T00:00:00.000Z", kind: "assistant", text: "Here is **the plan**" },
-      { pos: 4, at: "2026-01-01T00:00:00.000Z", kind: "tool_call", tool: "bash", text: "ls -la" },
-      { pos: 5, at: "2026-01-01T00:00:00.000Z", kind: "tool_result", tool: "bash", text: "README.md" },
+  test("lazily loads each role's session with a bold break header", async ({ page }) => {
+    const stamp = "2026-01-01T00:00:00.000Z";
+    const devTranscript = [
+      { pos: 1, at: stamp, kind: "user", text: "Please do the thing" },
+      { pos: 2, at: stamp, kind: "assistant", text: "Implemented it" },
     ];
-    const api = mockApi([ticket({ id: "1", comments: [comment("c1", { kind: "user" }, "A comment")] })], {
-      transcripts: { "1": transcript },
-    });
+    const reviewTranscript = [
+      { pos: 1, at: stamp, kind: "thinking", text: "Weighing the options" },
+      { pos: 2, at: stamp, kind: "assistant", text: "Here is **the plan**" },
+      { pos: 3, at: stamp, kind: "tool_call", tool: "bash", text: "ls -la" },
+      { pos: 4, at: stamp, kind: "tool_result", tool: "bash", text: "README.md" },
+    ];
+    const api = mockApi(
+      [
+        ticket({
+          id: "1",
+          comments: [comment("c1", { kind: "user" }, "A comment")],
+          harnesses: [
+            { agent: "a1", role: "dev", state: "done", started: stamp, ended: stamp },
+            { agent: "a2", role: "review", state: "working", started: stamp },
+          ],
+        }),
+      ],
+      { transcripts: { a1: devTranscript, a2: reviewTranscript } },
+    );
     await api.install(page);
     await page.goto("/");
 
@@ -127,27 +141,35 @@ test.describe("ticket dialogs and drawer", () => {
     const drawer = page.getByTestId("ticket-drawer");
     await expect(drawer.getByTestId("tab-comments")).toHaveAttribute("aria-selected", "true");
     await expect(drawer.getByTestId("comment-list")).toBeVisible();
-    expect(api.count("GET", "/v1/transcript/1")).toBe(0);
+    expect(api.count("GET", "/v1/transcript/a1")).toBe(0);
+    expect(api.count("GET", "/v1/transcript/a2")).toBe(0);
 
     await drawer.getByTestId("tab-session").click();
-    await expect(drawer.getByTestId("transcript")).toBeVisible();
-    expect(api.count("GET", "/v1/transcript/1")).toBeGreaterThan(0);
+    const blocks = drawer.getByTestId("session-block");
+    await expect(blocks).toHaveCount(2);
+    await expect(blocks.nth(0).getByTestId("session-header")).toContainText("DEV");
+    await expect(blocks.nth(1).getByTestId("session-header")).toContainText("REVIEW");
+    await expect(blocks.nth(0)).not.toHaveAttribute("open", "");
+    await expect(blocks.nth(1)).toHaveAttribute("open", "");
+    expect(api.count("GET", "/v1/transcript/a2")).toBeGreaterThan(0);
+    expect(api.count("GET", "/v1/transcript/a1")).toBe(0);
     await expect(drawer.getByTestId("comment-form")).toBeHidden();
-    await expect(drawer.getByTestId("transcript-entry")).toHaveCount(2);
-    await expect(drawer.getByTestId("transcript-entry").nth(1).locator("strong")).toHaveText("the plan");
+    await expect(blocks.nth(1).locator("strong")).toHaveText("the plan");
 
-    const thinking = drawer.getByTestId("transcript-thinking");
+    const thinking = blocks.nth(1).getByTestId("transcript-thinking");
     await expect(thinking).not.toHaveAttribute("open", "");
-    await expect(thinking.locator(".tx-fold__thinking")).toBeHidden();
     await thinking.locator("summary").click();
-    await expect(thinking.locator(".tx-fold__thinking")).toBeVisible();
     await expect(thinking.locator(".tx-fold__thinking")).toHaveText("Weighing the options");
 
-    const tool = drawer.getByTestId("transcript-tool-call");
-    await expect(tool).not.toHaveAttribute("open", "");
+    const tool = blocks.nth(1).getByTestId("transcript-tool-call");
     await tool.locator("summary").click();
     await expect(tool.locator("pre")).toHaveText("ls -la");
-    await expect(drawer.getByTestId("transcript-tool-result").locator("pre")).toBeHidden();
+    await expect(blocks.nth(1).getByTestId("transcript-tool-result").locator("pre")).toBeHidden();
+
+    await blocks.nth(0).getByTestId("session-header").click();
+    await expect(blocks.nth(0)).toHaveAttribute("open", "");
+    await expect.poll(() => api.count("GET", "/v1/transcript/a1")).toBeGreaterThan(0);
+    await expect(blocks.nth(0).getByTestId("transcript-entry").first()).toContainText("Please do the thing");
 
     await drawer.getByTestId("tab-comments").click();
     await expect(drawer.getByTestId("comment-list")).toBeVisible();

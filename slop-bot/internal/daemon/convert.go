@@ -138,14 +138,18 @@ func apiRef(r tickets.TicketRef) api.TicketRef {
 	return api.TicketRef{ID: string(r.ID), Title: r.Title, Status: string(r.Status)}
 }
 
-func apiHarnessRuns(as []*state.Agent) []api.HarnessRun {
+func apiHarnessRuns(as []*state.Agent, roles map[ident.AgentID]string, fallbackRole string) []api.HarnessRun {
 	if len(as) == 0 {
 		return nil
 	}
 	out := make([]api.HarnessRun, 0, len(as))
 	for _, a := range as {
+		role := roles[a.ID]
+		if role == "" {
+			role = fallbackRole
+		}
 		out = append(out, api.HarnessRun{
-			Agent: string(a.ID), Spec: api.AgentSpec{Harness: a.Harness, Model: a.Model, Effort: a.Effort},
+			Agent: string(a.ID), Role: role, Spec: api.AgentSpec{Harness: a.Harness, Model: a.Model, Effort: a.Effort},
 			State: string(a.State), Started: a.CreatedAt, Ended: a.EndedAt, MovedTo: a.MovedTo.Harness,
 		})
 	}

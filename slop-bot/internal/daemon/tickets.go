@@ -54,6 +54,10 @@ type debtLinks interface {
 	PaidDownBy(ctx context.Context, ticket ident.TicketID) ([]state.Debt, error)
 }
 
+type workflowSessionStore interface {
+	ForTicket(ctx context.Context, ticket ident.TicketID) (map[ident.AgentID]string, error)
+}
+
 // ticketNotifier passes human comments/edits on to the ticket's live agent.
 type ticketNotifier interface {
 	NoticeComment(ctx context.Context, from ident.Principal, id ident.TicketID, body string)
@@ -62,17 +66,18 @@ type ticketNotifier interface {
 
 // ticketRoutes is the ticket API: a thin layer over the service.
 type ticketRoutes struct {
-	svc      ticketService
-	views    *views
-	reviews  reviewRefresher
-	mover    mover
-	history  harnessHistory
-	debt     debtLinks
-	workflow *state.WorkflowTickets
-	cfg      interface{ Current() *config.Config }
-	notify   ticketNotifier
-	logger   *slog.Logger
-	audits   interface {
+	svc              ticketService
+	views            *views
+	reviews          reviewRefresher
+	mover            mover
+	history          harnessHistory
+	debt             debtLinks
+	workflow         *state.WorkflowTickets
+	workflowSessions workflowSessionStore
+	cfg              interface{ Current() *config.Config }
+	notify           ticketNotifier
+	logger           *slog.Logger
+	audits           interface {
 		CheckPaydown(context.Context, ident.TicketID, bool) (bool, error)
 	}
 }
@@ -189,7 +194,22 @@ func (tr *ticketRoutes) get(r *control.Request, _ *api.None) (*api.Ticket, error
 	// Extra, as the reviews are: a read that can't have it still shows the
 	// ticket.
 	if runs, err := tr.history.ForTicket(r.Context(), t.ID); err == nil {
-		out.Harnesses = apiHarnessRuns(runs)
+		roles := map[ident.AgentID]string{}
+		if tr.workflowSessions != nil {
+			if got, sErr := tr.workflowSessions.ForTicket(r.Context(), t.ID); sErr == nil {
+				roles = got
+			}
+		}
+		fallback := ""
+		if tr.views.workflow != nil {
+			if wf, wErr := tr.views.workflow.Find(r.Context(), t.ID); wErr == nil && wf != nil {
+				fallback = wf.Role
+				if fallback == "" && wf.Kind == "epic" {
+					fallback = "lead"
+				}
+			}
+		}
+		out.Harnesses = apiHarnessRuns(runs, roles, fallback)
 	}
 	if ds, err := tr.debt.PaidDownBy(r.Context(), t.ID); err == nil && len(ds) > 0 {
 		out.Debt = apiDebts(ds)

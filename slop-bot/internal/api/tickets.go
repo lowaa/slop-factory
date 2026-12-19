@@ -107,8 +107,11 @@ type GitHubIssue struct {
 
 // HarnessRun is one agent a ticket had.
 type HarnessRun struct {
-	Agent string    `json:"agent"`
-	Spec  AgentSpec `json:"spec"`
+	Agent string `json:"agent"`
+	// Role is the team-workflow role this session ran as (lead/dev/review),
+	// when known.
+	Role string    `json:"role,omitempty"`
+	Spec AgentSpec `json:"spec"`
 	// State is the agent's; Ended is set once it has ended.
 	State   string     `json:"state"`
 	Started time.Time  `json:"started"`

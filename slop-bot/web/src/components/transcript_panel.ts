@@ -7,6 +7,14 @@ import "./transcript_panel.scss";
 const PAGE = 120;
 const POLL_MS = 2000;
 
+export interface SessionRef {
+  agent: string;
+  role?: string;
+  state?: string;
+  started?: string;
+  ended?: string;
+}
+
 function clock(at?: string): string {
   if (!at) return "";
   const d = new Date(at);
@@ -18,13 +26,135 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : "Couldn't load the session";
 }
 
-// The Session tab: the ticket's latest harness transcript (Pi/Claude JSONL
-// normalised by the daemon), loaded lazily, paged backwards and polled for
-// new entries while the tab is visible.
+// A ticket's sessions as the ticket traverses lead/dev/review: one folded
+// block per agent, newest open, with a bold break header between role
+// boundaries. Each block lazy-loads its own transcript, pages backwards and
+// polls while live.
 export class TranscriptPanel {
   readonly el: HTMLElement;
-  private readonly ticketId: string;
   private readonly scrollHost: () => HTMLElement | null;
+  private sessions: SessionRef[] = [];
+  private blocks = new Map<string, SessionTranscript>();
+  private opened = new Set<string>();
+  private newest = "";
+  private active = false;
+
+  constructor(sessions: SessionRef[], scrollHost: () => HTMLElement | null) {
+    this.scrollHost = scrollHost;
+    this.el = h("div", { class: "session-list", "data-testid": "transcript" });
+    this.setSessions(sessions);
+  }
+
+  setSessions(sessions: SessionRef[]): void {
+    this.sessions = sessions.filter((s) => s.agent);
+    const ids = new Set(this.sessions.map((s) => s.agent));
+    for (const [agent, transcript] of this.blocks) {
+      if (!ids.has(agent)) {
+        transcript.destroy();
+        this.blocks.delete(agent);
+        this.opened.delete(agent);
+      }
+    }
+    const newest = this.sessions.length ? this.sessions[this.sessions.length - 1].agent : "";
+    if (newest && newest !== this.newest) {
+      this.newest = newest;
+      this.opened.add(newest);
+    }
+    for (const session of this.sessions) {
+      const existing = this.blocks.get(session.agent);
+      const ended = Boolean(session.ended) || session.state === "done" || session.state === "ended";
+      if (existing) existing.setEnded(ended);
+      else this.blocks.set(session.agent, new SessionTranscript(session.agent, this.scrollHost, ended));
+    }
+    this.renderPreservingScroll();
+    this.syncActive();
+  }
+
+  resume(): void {
+    this.active = true;
+    this.syncActive();
+  }
+
+  pause(): void {
+    this.active = false;
+    for (const transcript of this.blocks.values()) transcript.pause();
+  }
+
+  destroy(): void {
+    this.pause();
+    for (const transcript of this.blocks.values()) transcript.destroy();
+    this.blocks.clear();
+  }
+
+  private syncActive(): void {
+    for (const session of this.sessions) {
+      const transcript = this.blocks.get(session.agent);
+      if (!transcript) continue;
+      if (this.active && this.opened.has(session.agent)) transcript.resume();
+      else transcript.pause();
+    }
+  }
+
+  private renderPreservingScroll(): void {
+    const host = this.scrollHost();
+    const top = host?.scrollTop ?? 0;
+    this.render();
+    if (host) host.scrollTop = top;
+  }
+
+  private render(): void {
+    if (this.sessions.length === 0) {
+      this.el.replaceChildren(
+        h("p", { class: "drawer__muted", "data-testid": "transcript-empty", text: "No agent sessions yet." }),
+      );
+      return;
+    }
+    const nodes: HTMLElement[] = [];
+    this.sessions.forEach((session, index) => {
+      const role = (session.role || "agent").toUpperCase();
+      const transcript = this.blocks.get(session.agent);
+      const open = this.opened.has(session.agent);
+      const meta = [
+        `session ${index + 1}`,
+        session.state || "unknown",
+        session.started ? `started ${clock(session.started)}` : "",
+        session.ended ? `ended ${clock(session.ended)}` : "",
+      ].filter(Boolean);
+      const details = h(
+        "details",
+        {
+          class: `session-block${role === "AGENT" ? "" : ` session-block--${role.toLowerCase()}`}`,
+          "data-testid": "session-block",
+          "data-agent": session.agent,
+          "data-role": (session.role || "").toLowerCase(),
+          open,
+        },
+        h(
+          "summary",
+          { class: "session-break", "data-testid": "session-header" },
+          h("span", { class: "session-break__role", text: role }),
+          h("span", { class: "session-break__meta", text: meta.join(" · ") }),
+        ),
+      );
+      details.addEventListener("toggle", () => {
+        if (details.open) this.opened.add(session.agent);
+        else this.opened.delete(session.agent);
+        this.syncActive();
+      });
+      if (transcript) details.append(h("div", { class: "session-block__body" }, transcript.el));
+      nodes.push(details);
+    });
+    this.el.replaceChildren(...nodes);
+  }
+}
+
+// One agent's transcript: loaded lazily when its block opens, paged
+// backwards and polled for new entries while the agent is still live.
+class SessionTranscript {
+  readonly el: HTMLElement;
+  private readonly agentId: string;
+  private readonly scrollHost: () => HTMLElement | null;
+  private ended: boolean;
   private entries: TranscriptEntry[] = [];
   private oldest = 0;
   private newest = 0;
@@ -38,10 +168,16 @@ export class TranscriptPanel {
   private timer: number | null = null;
   private active = false;
 
-  constructor(ticketId: string, scrollHost: () => HTMLElement | null) {
-    this.ticketId = ticketId;
+  constructor(agentId: string, scrollHost: () => HTMLElement | null, ended: boolean) {
+    this.agentId = agentId;
     this.scrollHost = scrollHost;
-    this.el = h("div", { class: "transcript", "data-testid": "transcript" });
+    this.ended = ended;
+    this.el = h("div", { class: "transcript" });
+    this.render();
+  }
+
+  setEnded(ended: boolean): void {
+    this.ended = ended;
   }
 
   resume(): void {
@@ -69,7 +205,7 @@ export class TranscriptPanel {
   }
 
   private schedule(): void {
-    if (!this.active || this.timer !== null) return;
+    if (!this.active || this.ended || this.timer !== null) return;
     this.timer = window.setTimeout(() => {
       this.timer = null;
       void this.poll().finally(() => this.schedule());
@@ -93,7 +229,7 @@ export class TranscriptPanel {
     this.error = null;
     this.render();
     try {
-      const entries = await api.transcript(this.ticketId, { tail: PAGE });
+      const entries = await api.transcript(this.agentId, { tail: PAGE });
       if (gen !== this.generation) return;
       this.entries = entries;
       this.loaded = true;
@@ -130,17 +266,17 @@ export class TranscriptPanel {
   }
 
   private async poll(): Promise<void> {
-    if (!this.active || !this.loaded || this.loading || this.loadingEarlier) return;
+    if (!this.active || this.ended || !this.loaded || this.loading || this.loadingEarlier) return;
     const gen = this.generation;
     try {
       const entries =
         this.newest > 0
-          ? await api.transcript(this.ticketId, { after: this.newest })
-          : await api.transcript(this.ticketId, { tail: PAGE });
+          ? await api.transcript(this.agentId, { after: this.newest })
+          : await api.transcript(this.agentId, { tail: PAGE });
       if (gen !== this.generation) return;
       if (this.append(entries)) this.renderPreservingScroll();
     } catch {
-      // Keep what we have; the next poll or the Retry button tries again.
+      // Keep what we have; the next poll tries again.
     }
   }
 
@@ -153,7 +289,7 @@ export class TranscriptPanel {
     this.error = null;
     this.render();
     try {
-      const entries = await api.transcript(this.ticketId, { before: this.oldest, tail: PAGE });
+      const entries = await api.transcript(this.agentId, { before: this.oldest, tail: PAGE });
       if (gen !== this.generation) return;
       const have = new Set(this.entries.map((entry) => entry.pos));
       const earlier = entries.filter((entry) => !have.has(entry.pos));
@@ -196,7 +332,7 @@ export class TranscriptPanel {
         ),
       );
     } else if (this.loaded && this.entries.length === 0) {
-      nodes.push(h("p", { class: "drawer__muted", "data-testid": "transcript-empty", text: "No session transcript yet." }));
+      nodes.push(h("p", { class: "drawer__muted", "data-testid": "transcript-empty", text: "No transcript entries." }));
     } else if (this.entries.length > 0) {
       if (this.oldest > 1 && !this.reachedStart) {
         nodes.push(

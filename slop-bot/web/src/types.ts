@@ -76,6 +76,7 @@ export interface AgentSpec {
 
 export interface HarnessRun {
   agent?: string;
+  role?: string;
   spec?: AgentSpec;
   state?: string;
   started?: string;
