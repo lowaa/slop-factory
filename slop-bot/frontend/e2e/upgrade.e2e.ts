@@ -20,11 +20,11 @@ await test("first and subsequent source upgrades include the shell without Node"
   mkdirSync(old);
   execFileSync("git", ["archive", "--output", archived, beforeWeb], { cwd: root });
   execFileSync("tar", ["-xf", archived, "-C", old]);
-  execFileSync("go", ["build", "-trimpath", "-o", box.binary, "./cmd/slop-bot"], { cwd: join(old, "slop-bot") });
+  execFileSync(box.go, ["build", "-trimpath", "-o", box.binary, "./cmd/slop-bot"], { cwd: join(old, "slop-bot") });
   const tools = join(box.home, "tools");
   mkdirSync(tools);
-  symlinkSync(execFileSync("which", ["go"], { encoding: "utf8" }).trim(), join(tools, "go"));
-  const caches = JSON.parse(execFileSync("go", ["env", "-json", "GOMODCACHE", "GOCACHE"], { encoding: "utf8" }));
+  symlinkSync(box.go, join(tools, "go"));
+  const caches = JSON.parse(execFileSync(box.go, ["env", "-json", "GOMODCACHE", "GOCACHE"], { encoding: "utf8" }));
   const ref = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
   const upgrade = () => execFileSync(box.binary, [
     "upgrade-build", "--repo", pathToFileURL(root).href, "--ref", ref, "--no-restart", "--binary", box.binary,

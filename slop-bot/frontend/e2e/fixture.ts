@@ -12,6 +12,7 @@ function executable(name: string) {
 }
 
 export function fixture() {
+  const go = executable("go");
   const home = mkdtempSync(join(tmpdir(), "sb-"));
   const bin = join(home, "bin");
   const binary = join(bin, "slop-bot");
@@ -29,9 +30,9 @@ export function fixture() {
     mkdirSync(bin);
     mkdirSync(env.XDG_RUNTIME_DIR, { mode: 0o700 });
     symlinkSync(executable("git"), join(bin, "git"));
-    execFileSync("go", ["build", "-trimpath", "-o", binary, "./cmd/slop-bot"], { cwd: app });
+    execFileSync(go, ["build", "-trimpath", "-o", binary, "./cmd/slop-bot"], { cwd: app });
     // Reuse the adapter's scripted RPC peer. No model, Node or tmux in PATH.
-    execFileSync("go", ["test", "-c", "-o", join(bin, "pi"), "./internal/harness/pi"], { cwd: app });
+    execFileSync(go, ["test", "-c", "-o", join(bin, "pi"), "./internal/harness/pi"], { cwd: app });
     run("git", "init", "-q", "-b", "main", "seed");
     run("git", "-C", "seed", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
       "commit", "-qm", "Fixture", "--allow-empty");
@@ -73,5 +74,5 @@ export function fixture() {
       throw error;
     }
   }
-  return { build, start, cli, home, binary, env, clean: () => rmSync(home, { recursive: true, force: true }) };
+  return { build, start, cli, home, binary, env, go, clean: () => rmSync(home, { recursive: true, force: true }) };
 }
