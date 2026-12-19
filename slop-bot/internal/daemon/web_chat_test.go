@@ -15,6 +15,8 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/gitx/gitxtest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
 	pb "github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1"
+	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
+	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -383,4 +385,33 @@ func TestWebChatRetryAfterCheckoutDisappears(t *testing.T) {
 	_, err = b.CreateChat(ctx, connect.NewRequest(&pb.CreateChatRequest{RequestId: "fresh", Scope: original.Scope, Title: "fresh"}))
 	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
 	assert.Equal(t, original.Id, b.createChat(t, "retry", "repository", "demo").Id)
+}
+
+func TestWebChatSavedWorkspace(t *testing.T) {
+	t.Parallel()
+	b := openBrowser(t, testPaths(t))
+	ctx := t.Context()
+	ticket := b.file(t, &api.NewTicket{Title: "saved", Repos: []string{"demo"}})
+	root := b.d.live.Current().WorkspaceDir
+	dir := filepath.Join(root, worktree.DirName(ident.TicketID(ticket), "demo"))
+	c, err := b.d.history.Create(ctx, &conversation.New{
+		Title: "old", Scope: conversation.Scope{Kind: conversation.Ticket, Target: ticket},
+		Settings: conversation.Settings{Harness: "retired", Directory: dir},
+	})
+	require.NoError(t, err)
+	_, _, err = b.d.history.Append(ctx, c.ID, &conversation.Send{Role: "assistant", Body: "saved reply", RequestID: "old"})
+	require.NoError(t, err)
+	page := b.history(t, c.ID)
+	assert.NotContains(t, page.String(), root)
+	assert.Equal(t, "demo", page.Chat.Settings.Repository)
+	assert.True(t, page.Chat.Settings.TicketWorktree)
+	assert.Equal(t, "retired", page.Chat.Settings.Harness)
+	require.Len(t, page.Messages, 1)
+	assert.Equal(t, "saved reply", page.Messages[0].Body)
+	// An unmapped absolute directory cannot be offered to the browser.
+	require.NoError(t, b.d.history.Update(ctx, c.ID, &conversation.Change{Settings: &conversation.Settings{Harness: "retired", Directory: filepath.Join(root, "unmapped")}}))
+	page = b.history(t, c.ID)
+	assert.True(t, page.Chat.WorkspaceUnavailable)
+	assert.Empty(t, page.Chat.Settings.Repository)
+	assert.NotContains(t, page.String(), root)
 }
