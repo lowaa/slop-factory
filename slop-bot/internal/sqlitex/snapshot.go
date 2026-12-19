@@ -51,20 +51,22 @@ func snapshot(ctx context.Context, src, dst string) error {
 }
 
 func vacuumInto(ctx context.Context, src, dst string) error {
-	db, err := openExisting(src)
-	if err != nil {
+	return withExisting(src, func(db *sql.DB) error {
+		_, err := db.ExecContext(ctx, "VACUUM INTO ?", dst)
 		return err
-	}
-	_, err = db.ExecContext(ctx, "VACUUM INTO ?", dst)
-	return errors.Join(err, db.Close())
+	})
 }
 
-func openExisting(src string) (*sql.DB, error) {
+func withExisting(src string, read func(*sql.DB) error) error {
 	// Read-only, and none of Open's pragmas or migrations: the snapshot is
 	// of the file as it is, whichever binary's schema it holds.
 	q := url.Values{}
 	q.Set("mode", "ro")
 	q.Add("_pragma", fmt.Sprintf("busy_timeout(%d)", busyTimeoutMillis))
 	u := url.URL{Scheme: "file", Path: src, RawQuery: q.Encode()}
-	return sql.Open("sqlite", u.String())
+	db, err := sql.Open("sqlite", u.String())
+	if err != nil {
+		return err
+	}
+	return errors.Join(read(db), db.Close())
 }
