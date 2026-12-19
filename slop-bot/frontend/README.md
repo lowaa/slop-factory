@@ -92,7 +92,7 @@ microphone, provider account or daemon.
 ## Watch
 
 Open Watch to choose a worker. Link directly with `<WatchLink agent={run.agent} />`
-from `src/watch.tsx` or `/?view=watch&agent=<run ID>`. Keep the run ID even
+from `src/watch_link.tsx` or `/?view=watch&agent=<run ID>`. Keep the run ID even
 when its ticket moves to a new worker. The route works for past runs too.
 
 A chat host can mount `<Transcript id={sessionId} source={source} />` inside

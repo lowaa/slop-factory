@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "@slop-factory/router";
 import Button from "@slop-factory/ui/button";
 import { ArrowLeft, ChevronRight } from "lucide-react";
@@ -6,6 +6,7 @@ import type { Agent } from "../../webapi/gen/slopbot/web/v1/web_pb";
 import { client } from "./connection";
 import { Transcript } from "./transcript";
 import { pageSize, type TranscriptSource } from "./transcript_reader";
+import { WatchLink } from "./watch_link";
 import "./watch.scss";
 
 function workerSource(agent: string): TranscriptSource {
@@ -22,10 +23,6 @@ function workerSource(agent: string): TranscriptSource {
       }
     },
   };
-}
-
-export function WatchLink({ agent, children }: { agent: string; children?: ReactNode }) {
-  return <Link to="/" search={{ view: "watch", agent }}>{children ?? `Watch ${agent}`}</Link>;
 }
 
 function Workers() {
