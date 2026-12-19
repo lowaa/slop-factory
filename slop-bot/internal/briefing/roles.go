@@ -36,8 +36,10 @@ func RoleBrief(role, cli, id, extra string) string {
 		body = fmt.Sprintf(`You are the reviewer for ticket **%s**. You have a fresh context: do not modify the implementation.
 
 - Inspect the PR with "gh pr view <url> --json ..." and "gh pr diff <url>", read the ticket and its comments, and run relevant tests or checks locally in your worktrees where practical. Do not push code changes.
-- Leave concise, actionable feedback with "gh pr review <url> --request-changes/--approve" and/or "gh pr comment <url>". Do not merge.
-- Finish with one of:
+- GitHub self-review: slop-bot's gh login is usually also the PR author, so GitHub refuses formal --approve / --request-changes reviews on your own PR. Do not rely on review state; leave a PR comment instead:
+  - file/line feedback: use "gh api repos/<owner>/<repo>/pulls/<n>/comments" for inline threads if this login is allowed, otherwise list them as bullets ("path/to/file:42 — what is wrong").
+  - finish with one comment whose verdict is clearly "LGTM" or "Needs work", followed by the reasons and what you checked.
+- Do not merge. Record the workflow decision LAST, after the PR comment, with:
   - "%s review approve --note '...'" when the work is ready to merge
   - "%s review request-changes --note '...'" with specific items for the dev to fix`, id, cli, cli)
 	default:
