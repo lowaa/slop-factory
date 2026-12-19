@@ -10,9 +10,17 @@ service WebService {
   rpc ListTickets(ListTicketsRequest) returns (ListTicketsResponse);
   rpc GetTicket(GetTicketRequest) returns (GetTicketResponse);
   rpc FollowActivity(FollowActivityRequest) returns (stream FollowActivityResponse);
+
+  rpc SendMessage(SendMessageRequest) returns (SendMessageResponse);
+  rpc AnswerQuestion(AnswerQuestionRequest) returns (AnswerQuestionResponse);
+  rpc GetPermission(GetPermissionRequest) returns (GetPermissionResponse);
+  rpc DecidePermission(DecidePermissionRequest) returns (DecidePermissionResponse);
   rpc GetTranscript(GetTranscriptRequest) returns (GetTranscriptResponse);
   rpc FollowTranscript(FollowTranscriptRequest) returns (stream FollowTranscriptResponse);
   rpc GetTerminal(GetTerminalRequest) returns (GetTerminalResponse);
+
+  rpc ResolveDiscussion(ResolveDiscussionRequest) returns (ResolveDiscussionResponse);
+  rpc ApproveMerge(ApproveMergeRequest) returns (ApproveMergeResponse);
 }
 
 message GetCapabilitiesRequest {}
@@ -66,6 +74,8 @@ message Agent {
   string last_tool = 10;
   string parked_at = 11;
   bool outlives_restart = 12;
+  int64 wait_id = 13;
+  bool merge_granted = 14;
 }
 
 message Pool {
@@ -110,6 +120,7 @@ message Message {
   string kind = 3;
   string body = 4;
   string created_at = 5;
+  string ticket = 6;
 }
 
 message Audit {
@@ -195,6 +206,8 @@ message Ticket {
   string updated_at = 14;
   repeated TicketRef blocked_by = 15;
   repeated Review reviews = 16;
+  string version = 17;
+  string discussion = 18;
 }
 
 message Comment {
@@ -308,3 +321,63 @@ message GetTerminalResponse {
   string mode = 3; // join, handover or empty when unavailable
   string protocol = 4; // One-use WebSocket subprotocol, expires after 30 seconds.
 }
+
+message SendMessageRequest {
+  string request_id = 1;
+  string agent = 2;
+  string text = 3;
+}
+
+message SendMessageResponse {
+  int64 message_id = 1;
+}
+
+message AnswerQuestionRequest {
+  string request_id = 1;
+  string agent = 2;
+  int64 ask_id = 3;
+  string text = 4;
+}
+
+message AnswerQuestionResponse {
+  int64 message_id = 1;
+}
+
+message GetPermissionRequest {
+  string agent = 1;
+  int64 ask_id = 2;
+}
+
+message GetPermissionResponse {
+  string call = 1;
+  bool can_allow = 2;
+}
+
+message DecidePermissionRequest {
+  string request_id = 1;
+  string agent = 2;
+  int64 ask_id = 3;
+  optional bool allow = 4;
+}
+
+message DecidePermissionResponse {}
+
+message ResolveDiscussionRequest {
+  string request_id = 1;
+  string ticket = 2;
+  string version = 3;
+  string resolution = 4;
+}
+
+message ResolveDiscussionResponse {}
+
+message ApproveMergeRequest {
+  string request_id = 1;
+  string ticket = 2;
+  string version = 3;
+  string agent = 4;
+  string waiting_since = 5;
+  int64 wait_id = 6;
+}
+
+message ApproveMergeResponse {}

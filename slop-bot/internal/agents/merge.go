@@ -120,3 +120,43 @@ func (m *Manager) endedTicket(ctx context.Context, t *tickets.Ticket) error {
 // ErrTicketEnded refuses a merge go-ahead for a ticket that is done or
 // cancelled.
 var ErrTicketEnded = errors.New("agents: the ticket has ended")
+
+// ApproveWaitingMerge only accepts the wait the user actually saw.
+// The live machine can be ahead of its database record. Check both.
+func (m *Manager) ApproveWaitingMerge(ctx context.Context, p ident.Principal, a *state.MergeApproval, version string) error {
+	if !p.Valid() || !p.IsUser() {
+		return ErrUserOnly
+	}
+	t, err := m.opts.Tickets.Get(ctx, a.Ticket)
+	if err != nil {
+		return err
+	}
+	valid := func(t *tickets.Ticket) bool {
+		return !m.shouldEnd(t) && t.Status != tickets.StatusDiscussion && !t.AutoMerge && t.Version == version
+	}
+	if !valid(t) {
+		return state.ErrConflict
+	}
+	runner, live := m.agentOf(a.Agent)
+	// Refresh remote tickets before taking the SQLite writer. Check the
+	// local projection again before publishing any of the three writes.
+	check := func(ctx context.Context) error {
+		current, err := m.syncTicket(ctx, a.Ticket)
+		if err != nil {
+			return err
+		}
+		if !valid(current) {
+			return state.ErrConflict
+		}
+		if live && runner.status.Load().State != state.StateWaitingMerge {
+			return state.ErrConflict
+		}
+		return nil
+	}
+	if err = m.opts.State.Messages.ApproveMerge(ctx, a, MergeGoAhead, check); err != nil {
+		return err
+	}
+	m.event(ctx, EventMergeAuthorised, a.Agent, a.Ticket, nil)
+	m.notifyMessage(ctx, a.Agent, a.Ticket, state.UserParty, false)
+	return nil
+}

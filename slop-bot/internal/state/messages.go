@@ -390,6 +390,30 @@ func (m *Messages) Unread(ctx context.Context, to Party) ([]Message, error) {
 	})
 }
 
+type Notice struct {
+	Message
+	Ticket ident.TicketID
+}
+
+// UnreadNotices includes the original worker's ticket even after a handover.
+// Keep messages from senders whose agent records have since been pruned.
+func (m *Messages) UnreadNotices(ctx context.Context) ([]Notice, error) {
+	type row struct {
+		messageCols
+		Ticket string
+	}
+	var rows []row
+	err := m.db.Reader().NewSelect().TableExpr("messages AS m").
+		ColumnExpr("m.*, coalesce(a.ticket_id, '') AS ticket").
+		Join("LEFT JOIN agents AS a ON a.id = m.sender").
+		Where("m.recipient = ? AND m.status <> ? AND m.kind <> ?", string(UserParty), string(StatusRead), string(KindAsk)).
+		Order("m.id").Scan(ctx, &rows)
+	if err != nil {
+		return nil, err
+	}
+	return sqlitex.MapRows(rows, func(r *row) Notice { return Notice{Message: r.message(), Ticket: ident.TicketID(r.Ticket)} }), nil
+}
+
 // MarkDelivered records that a queued message reached its recipient by
 // path. A message already delivered or read is ErrConflict, so two
 // delivery paths can't both claim it. One a pointer was typed for keeps

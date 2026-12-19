@@ -42,7 +42,7 @@ unshare -Urn sh -ec 'ip link set lo up; ip addr add 192.0.2.1/32 dev lo; node --
 
 The app uses the root path and defaults to global chat. Set `view` to
 `chat`, `dashboard`, `attention`, `work`, `watch`, `agents`, `debt`, `history` or
-`settings`. The read-only work views accept an opaque `ticket` ID.
+`settings`. The work views accept an opaque `ticket` ID.
 For example, `/?view=work&repo=demo&status=open&ticket=7` keeps the queue
 filters while opening ticket 7. Use `useRoute` and `TicketLink` to preserve
 the originating view. The same detail pane becomes full screen on mobile.
@@ -54,8 +54,10 @@ owns snapshots. Mount other readers under its provider. Invalidate
 `workKey` after a successful command. Keep independent streams such as
 Watch outside this key and pass their own cancellation signal. The shell
 mounts `TicketDetail` by ID even for tickets outside the visible queue.
-The Attention view is read-only and groups open questions and unread
-messages. No dashboard or detail read starts a turn or acknowledges work.
+The Attention view groups open questions, permissions, discussions,
+merge waits and unread messages. Its ticket links retain an opaque item
+identifier. CommandProvider keeps drafts and pending retries across view
+changes without writing private content to browser storage. No dashboard or detail read starts a turn or acknowledges work.
 
 `useConnection` owns the single activity follower used by the sidebar and
 mounted work views. It coalesces notifications, including idle checkpoints,

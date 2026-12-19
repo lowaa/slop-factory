@@ -11,10 +11,10 @@ export function When({ at }: { at: string }) {
   return <time dateTime={at}>{new Date(at).toLocaleString()}</time>;
 }
 
-export function TicketLink({ id, children }: { id: string; children?: ReactNode }) {
+export function TicketLink({ id, children, item }: { id: string; item?: string; children?: ReactNode }) {
   const { scope, ticket } = useRoute();
   return (
-    <Link to="/" search={{ ...scope, ticket: id }} replace={!!ticket}
+    <Link to="/" search={{ ...scope, ticket: id, item: item ?? scope.item }} replace={!!ticket}
       data-ticket={id} aria-current={ticket === id ? "true" : undefined}>
       <span>#{id}</span>{children}
     </Link>

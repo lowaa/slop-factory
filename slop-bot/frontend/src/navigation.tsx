@@ -1,3 +1,4 @@
+import { attentionCount } from "./attention_items";
 import { Link } from "@slop-factory/router";
 import Button from "@slop-factory/ui/button";
 import { ArrowLeft, Bot, PanelLeftClose, PanelLeftOpen } from "lucide-react";
@@ -19,7 +20,7 @@ export function Navigation({ connection, current, hidden, desktop, collapsed, to
   const data = connection.snapshot;
   const counts: Partial<Record<Section, number>> = data ? {
     work: data.queue.length, agents: data.agents.length, debt: data.debt.length,
-    attention: data.questions.length + data.unread.length,
+    attention: attentionCount(data),
   } : {};
   const compact = desktop && collapsed;
   const Toggle = compact ? PanelLeftOpen : PanelLeftClose;

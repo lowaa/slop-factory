@@ -1,3 +1,4 @@
+import { decisions } from "./attention.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { chromium, type Page } from "playwright";
@@ -95,11 +96,16 @@ await test("Go distribution and Vite both connect to the isolated daemon", { tim
   await connected(page, daemon.origin);
   await checkCaches(page);
   await desktopWork(page, box);
-  const phone = await browser.newPage({ viewport: { width: 360, height: 720 }, colorScheme: "dark" });
+  const phone = await browser.newPage({ hasTouch: true, viewport: { width: 360, height: 720 }, colorScheme: "dark" });
   const hmr = phone.waitForEvent("websocket");
   await connected(phone, vite.origin);
   assert.ok((await hmr).url().startsWith(vite.origin.replace("http:", "ws:")));
   await phone.getByRole("link", { name: "Open navigation" }).press("Enter");
   await phone.getByRole("link", { name: "Settings" }).press("Enter");
   await phone.getByLabel("System").waitFor();
+  await decisions(page, phone, box, { origin: daemon.origin, async restart() {
+    await daemon.stop();
+    const resumed = await box.start(false, new URL(daemon.origin).port);
+    stop = resumed.stop;
+  } });
 });

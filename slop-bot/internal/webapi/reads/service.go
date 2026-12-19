@@ -25,6 +25,7 @@ type Service struct {
 	Tickets     tickets.Lister
 	Messages    *state.Messages
 	Agents      *state.Agents
+	Grants      *state.MergeGrants
 	Events      *state.Events
 	Transcripts *store.Library
 }

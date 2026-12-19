@@ -112,10 +112,14 @@ func apiComment(c *tickets.Comment) *api.Comment {
 
 func apiTicket(t *tickets.Ticket) api.Ticket {
 	out := api.Ticket{
-		ID: string(t.ID), Title: t.Title, Body: t.Body, Status: string(t.Status),
+		Version: t.Version,
+		ID:      string(t.ID), Title: t.Title, Body: t.Body, Status: string(t.Status),
 		Assignee: string(t.AssigneeID), Agent: apiSpec(t.Agent), AutoMerge: t.AutoMerge,
 		Urgent: t.Urgent, UrgentReason: t.UrgentReason, Background: t.Background, CreatedBy: apiPrincipal(t.CreatedBy),
 		Parent: string(t.Parent), Repos: t.Repos, CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt,
+	}
+	if t.Status == tickets.StatusDiscussion {
+		out.Discussion = agents.DiscussionDecision(t.Comments)
 	}
 	for _, b := range t.BlockedBy {
 		out.BlockedBy = append(out.BlockedBy, apiRef(b))

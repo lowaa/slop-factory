@@ -26,6 +26,7 @@ type service struct {
 	*reads.Service
 	*terminal.Terminals
 	chats          *chat.Service
+	actions        *Actions
 	files          *media.Service
 	feed           Feed
 	exposed        bool

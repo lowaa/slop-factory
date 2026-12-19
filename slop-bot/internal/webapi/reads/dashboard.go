@@ -4,12 +4,14 @@ import (
 	"context"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	"connectrpc.com/connect"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	pb "github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1"
+	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
@@ -31,7 +33,18 @@ func (s *Service) GetDashboard(ctx context.Context, _ *connect.Request[pb.GetDas
 	}
 	s.capacity(out, st)
 	for i := range st.Agents {
-		out.Agents = append(out.Agents, agent(&st.Agents[i], now))
+		a := agent(&st.Agents[i], now)
+		if a.State == string(state.StateWaitingMerge) {
+			a.MergeGranted, err = s.Grants.Granted(ctx, ident.TicketID(a.Ticket))
+			if err != nil {
+				return nil, rpcError(err)
+			}
+			a.WaitId, err = s.Agents.LatestMove(ctx, ident.AgentID(a.Id))
+			if err != nil {
+				return nil, rpcError(err)
+			}
+		}
+		out.Agents = append(out.Agents, a)
 	}
 	if err := s.work(ctx, out); err != nil {
 		return nil, rpcError(err)
@@ -116,17 +129,17 @@ func (s *Service) attention(ctx context.Context, out *pb.GetDashboardResponse) e
 	for _, a := range asks {
 		out.Questions = append(out.Questions, question(a))
 	}
-	msgs, err := s.Messages.Unread(ctx, state.UserParty)
+	msgs, err := s.Messages.UnreadNotices(ctx)
 	if err != nil {
 		return err
 	}
 	for _, m := range msgs {
-		// Rendered permission asks include the full command and cwd.
-		if m.Kind == state.KindAsk {
-			continue
+		// CLI reminders quote the entire ask, including permission inputs.
+		if m.Kind == state.KindSystem && strings.HasPrefix(m.Body, "Reminder: agent ") {
+			m.Body, _, _ = strings.Cut(m.Body, "\n")
 		}
 		out.Unread = append(out.Unread, &pb.Message{
-			Id: m.ID, Sender: string(m.From), Kind: string(m.Kind), Body: display(m.Body),
+			Ticket: string(m.Ticket), Id: m.ID, Sender: string(m.From), Kind: string(m.Kind), Body: display(m.Body),
 			CreatedAt: stamp(m.CreatedAt),
 		})
 	}
@@ -137,7 +150,10 @@ func question(a *state.Ask) *pb.Question {
 	q := &pb.Question{Id: a.ID, Agent: string(a.From), CreatedAt: stamp(a.CreatedAt)}
 	if a.Permission != nil {
 		q.Permission = true
-		q.Question = "Permission to run " + display(a.Permission.Tool)
+		q.Question = "Tool permission"
+		if safeMetadata(a.Permission.Tool) {
+			q.Question = "Permission to run " + a.Permission.Tool
+		}
 	} else {
 		q.Question, q.Options, q.Recommend = display(a.Body), labels(a.Options), display(a.Recommendation)
 	}
