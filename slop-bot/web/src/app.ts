@@ -137,6 +137,13 @@ export class App {
         this.closeTicket();
       }
     });
+    document.addEventListener("pointerdown", (event) => {
+      if (!this.drawer.isOpen()) return;
+      const target = event.target;
+      if (!(target instanceof Element) || this.drawer.el.contains(target)) return;
+      if (target.closest("dialog") || target.closest('[data-testid="ticket-card"]')) return;
+      this.closeTicket();
+    });
 
     this.renderState();
     this.renderBanner();
@@ -413,7 +420,9 @@ export class App {
       mode: "edit",
       ticket,
       onSubmit: async (payload) => {
-        await api.patchTicket(ticket.id, payload as PatchTicketInput);
+        const { assignee, ...patch } = payload as PatchTicketInput;
+        if (Object.keys(patch).length > 0) await api.patchTicket(ticket.id, patch);
+        if (assignee !== undefined) await api.assignTicket(ticket.id, assignee);
         await this.afterMutation();
       },
       onDelete: () => {

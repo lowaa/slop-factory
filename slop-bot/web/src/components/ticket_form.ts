@@ -131,6 +131,7 @@ export function openTicketForm(options: TicketFormOptions): ModalHandle {
 
   // Edit-only controls.
   let statusSelect: HTMLSelectElement | null = null;
+  let editAssignInput: HTMLInputElement | null = null;
   let autoMergeInput: HTMLInputElement | null = null;
   let urgentInput: HTMLInputElement | null = null;
   let urgentReasonInput: HTMLInputElement | null = null;
@@ -150,6 +151,12 @@ export function openTicketForm(options: TicketFormOptions): ModalHandle {
       ),
     );
 
+    editAssignInput = h("input", {
+      type: "checkbox",
+      id: `${formId}-assign`,
+      "data-testid": "form-assign",
+      checked: Boolean(current.assignee),
+    });
     autoMergeInput = h("input", {
       type: "checkbox",
       id: `${formId}-auto-merge`,
@@ -185,6 +192,7 @@ export function openTicketForm(options: TicketFormOptions): ModalHandle {
       h(
         "div",
         { class: "field ticket-form__checks" },
+        h("label", { class: "checkbox", for: `${formId}-assign` }, editAssignInput, "Assign to me"),
         h("label", { class: "checkbox", for: `${formId}-auto-merge` }, autoMergeInput, "Auto-merge"),
         h("label", { class: "checkbox", for: `${formId}-urgent` }, urgentInput, "Urgent"),
       ),
@@ -280,6 +288,8 @@ export function openTicketForm(options: TicketFormOptions): ModalHandle {
     const repos = parseRepos(reposInput.value);
     if (JSON.stringify(repos) !== JSON.stringify(editingTicket.repos ?? [])) patch.repos = repos;
     if (statusSelect && statusSelect.value !== editingTicket.status) patch.status = statusSelect.value;
+    const assigned = Boolean(editAssignInput?.checked);
+    if (assigned !== Boolean(editingTicket.assignee)) patch.assignee = assigned ? "me" : "";
     const autoMerge = Boolean(autoMergeInput?.checked);
     if (autoMerge !== Boolean(editingTicket.auto_merge)) patch.auto_merge = autoMerge;
     const urgent = Boolean(urgentInput?.checked);

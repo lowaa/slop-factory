@@ -128,4 +128,6 @@ export interface PatchTicketInput {
   urgent_reason?: string;
   background?: boolean;
   repos?: string[];
+  // Edit form sends this as its own POST /v1/tickets/{id}/assign call.
+  assignee?: string;
 }

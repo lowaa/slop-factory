@@ -172,6 +172,14 @@ export function mockApi(initialTickets, options = {}) {
           return respond(204);
         }
       }
+      if ((match = /^\/v1\/tickets\/([^/]+)\/assign$/.exec(path)) && method === "POST") {
+        const target = find(decodeURIComponent(match[1]));
+        const raw = body && typeof body.assignee === "string" ? body.assignee.trim() : "";
+        if (raw === "") delete target.assignee;
+        else target.assignee = raw === "me" ? "maintainer" : raw;
+        target.updated_at = new Date().toISOString();
+        return respond(200, publicTicket(target));
+      }
       if ((match = /^\/v1\/tickets\/([^/]+)\/comments$/.exec(path)) && method === "POST") {
         const target = find(decodeURIComponent(match[1]));
         const created = {

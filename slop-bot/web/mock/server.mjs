@@ -167,6 +167,15 @@ function patchTicket(id, body) {
   return { status: 200, body: publicTicket(ticket) };
 }
 
+function assignTicket(id, body) {
+  const ticket = findTicket(id);
+  const raw = typeof body.assignee === "string" ? body.assignee.trim() : "";
+  if (raw === "") delete ticket.assignee;
+  else ticket.assignee = raw === "me" ? "maintainer" : raw;
+  ticket.updated_at = new Date().toISOString();
+  return { status: 200, body: publicTicket(ticket) };
+}
+
 function deleteTicket(id) {
   const ticket = findTicket(id);
   state.tickets = state.tickets.filter((t) => t !== ticket);
@@ -231,6 +240,11 @@ const routes = [
     method: "DELETE",
     pattern: /^\/v1\/tickets\/(?<id>[^/]+)$/,
     handle: (ctx) => deleteTicket(ctx.params.id),
+  },
+  {
+    method: "POST",
+    pattern: /^\/v1\/tickets\/(?<id>[^/]+)\/assign$/,
+    handle: (ctx) => assignTicket(ctx.params.id, ctx.body),
   },
   {
     method: "POST",

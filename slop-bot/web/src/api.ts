@@ -97,6 +97,8 @@ export const api = {
     request<Ticket>("PATCH", ticketPath(id), patch),
   deleteTicket: (id: string): Promise<void> =>
     request<void>("DELETE", ticketPath(id)),
+  assignTicket: (id: string, assignee: string): Promise<Ticket> =>
+    request<Ticket>("POST", `${ticketPath(id)}/assign`, { assignee }),
   addComment: (id: string, body: string): Promise<Comment> =>
     request<Comment>("POST", `${ticketPath(id)}/comments`, { body }),
 };

@@ -301,6 +301,50 @@ test.describe("ticket dialogs and drawer", () => {
     await expect(drawer.getByTestId("drawer-status")).toHaveText("Done");
   });
 
+  test("assigns and unassigns the ticket from the edit dialog", async ({ page }) => {
+    const api = mockApi([ticket({ id: "1", title: "Unassigned task" })]);
+    await api.install(page);
+    await page.goto("/");
+
+    await card(page, "1").click();
+    const drawer = page.getByTestId("ticket-drawer");
+    await drawer.getByTestId("ticket-edit").click();
+    let dialog = page.getByTestId("edit-ticket-dialog");
+    await dialog.getByTestId("form-assign").check();
+    await dialog.getByTestId("form-submit").click();
+    await expect(dialog).toBeHidden();
+    expect(api.last("POST", "/v1/tickets/1/assign").body).toEqual({ assignee: "me" });
+    expect(api.count("PATCH", "/v1/tickets/1")).toBe(0);
+    await expect(drawer.getByTestId("drawer-assignee")).toHaveText("maintainer");
+
+    await drawer.getByTestId("ticket-edit").click();
+    dialog = page.getByTestId("edit-ticket-dialog");
+    await expect(dialog.getByTestId("form-assign")).toBeChecked();
+    await dialog.getByTestId("form-assign").uncheck();
+    await dialog.getByTestId("form-submit").click();
+    await expect(dialog).toBeHidden();
+    expect(api.last("POST", "/v1/tickets/1/assign").body).toEqual({ assignee: "" });
+    await expect(drawer.getByTestId("drawer-assignee")).toHaveCount(0);
+  });
+
+  test("is half the desktop viewport wide and closes when clicking the board", async ({ page }) => {
+    const api = mockApi([ticket({ id: "1", title: "Board task" })]);
+    await api.install(page);
+    await page.goto("/");
+
+    await card(page, "1").click();
+    const drawer = page.getByTestId("ticket-drawer");
+    await expect(drawer).toBeVisible();
+    const viewport = page.viewportSize();
+    const box = await drawer.boundingBox();
+    if (viewport.width > 720) {
+      expect(Math.abs(box.width - viewport.width / 2)).toBeLessThanOrEqual(1);
+    }
+
+    await page.locator(".app-header").click({ position: { x: 10, y: 10 } });
+    await expect(drawer).toBeHidden();
+  });
+
   test("shows the daemon's 409 error in the form and keeps it open", async ({ page }) => {
     const api = mockApi([
       ticket({
