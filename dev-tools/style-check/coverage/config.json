@@ -10,17 +10,6 @@
     }
   },
   "sites": {
-    "slop-haus/frontend": {
-      "schemes": [
-        "dark"
-      ],
-      "watch": [
-        "slop-haus/frontend/",
-        "js-components/",
-        "package.json",
-        "package-lock.json"
-      ]
-    },
     "js-components/ui": {
       "schemes": [
         "light",

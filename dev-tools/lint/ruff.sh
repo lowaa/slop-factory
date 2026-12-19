@@ -7,7 +7,7 @@
 #   dev-tools/lint/ruff.sh [--prune|--rebaseline] PROJECT_DIR
 #
 # The files are the project's *.py, tracked or untracked, less those marked
-# linguist-generated (the vendored slop_haus_token.py copies) and those of a
+# linguist-generated and those of a
 # project nested below it, which has a pyproject.toml of its own and is
 # linted on its own. ruff is pinned by ruff/uv.lock and run through uv, as
 # the Python projects run their own tools.
@@ -38,9 +38,7 @@ PROJECT_REL="${PROJECT#"${REPO}"/}"
 cd "${PROJECT}"
 
 # The Python the project declares it runs on, so a rule that depends on the
-# version judges the code by it; a project without a pyproject.toml (the
-# harness suite, the workspace scripts) runs on whatever python3 a machine
-# has, so on the oldest the repo supports, slop_haus_token.py's 3.9.
+# version judges the code by it. Fall back to 3.9 without a declaration.
 target=py39
 if [[ -f pyproject.toml ]]; then
   minor="$(sed -nE 's/^requires-python *= *">= *3\.([0-9]+).*/\1/p' pyproject.toml)"

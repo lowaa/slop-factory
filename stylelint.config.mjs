@@ -1,6 +1,5 @@
-// Shared by slop-haus and js-components; each runs it through
-// dev-tools/style-check/stylelint_ratchet from its own test.sh, against its
-// own stylelint-baseline.json. See dev-tools/style-check/stylelint_ratchet/README.md.
+// js-components/native_test.sh runs the stylelint ratchet in unit mode.
+// See dev-tools/style-check/stylelint_ratchet/README.md.
 
 const COLOUR_FUNCTIONS = ["rgb", "rgba", "hsl", "hsla", "hwb", "lab", "lch", "oklab", "oklch"];
 const SIZE_MEDIA_FEATURES = [

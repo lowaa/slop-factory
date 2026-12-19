@@ -189,7 +189,7 @@ load_registry() {
 }
 
 # A Dockerfile's COPY sources, when it builds from the repo root: what CI's
-# test.sh images do. One that builds from its own directory (slop-haus/_dev_env/otel's) copies
+# test.sh images do. One that builds from its own directory copies
 # only from there, which is in its project already. Told apart by the
 # sources: from the root, at least one is a path into a directory that
 # exists there.

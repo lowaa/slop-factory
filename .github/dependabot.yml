@@ -20,12 +20,10 @@ updates:
   # moves in the same pull request (dev-tools/lint/README.md).
   - package-ecosystem: gomod
     directories:
-      - /artifact-store
       - /dev-tools/lint
       - /dev-tools/mutation
       - /dev-tools/quality
       - /slop-bot
-      - /slop-haus/server
       - /slop-review
       - /slop-review/report
       - /ticketing
@@ -54,7 +52,7 @@ updates:
       # a newer major describes APIs that Node does not have.
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
-      # typescript 7's package has no JS compiler API, which openapi-typescript,
+      # typescript 7's package has no JS compiler API, which
       # Storybook's docgen and our own AST tools need: 7 type-checks through
       # the typescript-native alias instead (the "//" note in package.json).
       - dependency-name: "typescript"

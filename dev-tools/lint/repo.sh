@@ -4,7 +4,7 @@
 # through ratchet.sh against dev-tools/lint/baseline/<tool>.txt:
 #
 #   knip   unused files, exports, types and dependencies across the npm
-#          workspaces and the e2e suite (knip.jsonc)
+#          workspaces (knip.jsonc)
 #   jscpd  duplicated code across Go and TypeScript (.jscpd.json), counted
 #          per pair of files
 #   gopins in-repo Go modules' pins on each other that GOWORK=off builds

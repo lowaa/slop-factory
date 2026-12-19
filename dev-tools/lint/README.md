@@ -32,12 +32,7 @@ knip, jscpd, gopins, shellcheck and shfmt run every time.
 | `--dry-run` | the commands, not run |
 
 It exits non-zero if any runner failed, naming each, and prints a time per
-runner. Warm (tools built, images pulled), on an idle 20-core machine: a
-change to one Python or TypeScript project takes about 3s (shellcheck over
-every script is most of it, knip 2s cold and 0.5s from its cache), one to
-the server's Go about 22s (its runner alone), and everything about 25s
-(19s with `-j 8`). The first run builds the Go tools and pulls the images,
-a few minutes.
+runner. The first run builds the Go tools and pulls the images.
 
 **Local = CI.** CI runs the `test.sh` of every project a change affects
 (`dev-tools/ci/affected.sh`: the changed projects and what depends on them,
@@ -56,11 +51,8 @@ workspaces pin), so it tracks vitest. If a regeneration fails on it, the
 vitest bump it is asking for is the fix; an `overrides` entry pinning an
 older `vite-plus` only defers it.
 
-**oxlint on the host.** In CI it runs inside the frontend and js-components
-test images, whose `npm ci` is the root's, of every workspace. `lint.sh`
-runs it on the host instead, where it finds the same with the same install:
-both areas pass their ratchet, written by the images, run on the host, and
-the ratchet is an exact multiset. With less (`npm ci --workspaces=false`, or
+**oxlint on the host.** The js-components image and the host both need
+a full `npm ci` for the type-aware rules. With less (`npm ci --workspaces=false`, or
 a lockfile changed since the install) the type-aware rules quietly find
 less, so `lint.sh` first checks `node_modules` against the lockfile
 (`npm_complete.mjs`) and fails oxlint and knip, saying why, if it differs.
@@ -75,12 +67,12 @@ less, so `lint.sh` first checks `node_modules` against the lockfile
 | gocognit | 1.3.0 | MIT | cognitive complexity over 20, not tests | `go.sh` |
 | revive | 1.17.1 | MIT | function length, nesting, context first, argument count (`revive.toml`) | `go.sh` |
 | deadcode | x/tools 0.52.0 | BSD-3-Clause | exported code no main reaches, less test support (`testsupport`, below) | `go.sh`, for a module with a `deadcode/` directory |
-| oxlint | 1.91.0 | MIT | `oxlintrc.base.json`, type-aware | `oxlint.sh`, from `slop-haus/frontend/native_test.sh` and `js-components/native_test.sh unit` |
+| oxlint | 1.91.0 | MIT | `oxlintrc.base.json`, type-aware | `oxlint.sh`, from `js-components/native_test.sh unit` |
 | oxlint-tsgolint | 7.0.2005 | MIT | the type-aware rules, for oxlint | with oxlint |
 | knip | 6.44.1 | ISC | unused files, exports, types, dependencies (`/knip.jsonc`) | `repo.sh` |
 | jscpd | 5.4.2 | MIT | duplicated Go and TypeScript (`/.jscpd.json`) | `repo.sh` |
 | gopins | in-repo | | in-repo Go modules' pins on each other, below | `repo.sh` |
-| ruff | 0.17.3 | MIT | `ruff.toml`: pyflakes, pycodestyle errors, bugbear, complexity, dead code | `ruff.sh`, from the supervisor's, token's and harness suite's `test.sh`, and the server's lint suite (the workspace scripts) |
+| ruff | 0.17.3 | MIT | `ruff.toml`: pyflakes, pycodestyle errors, bugbear, complexity, dead code | `ruff.sh`, exercised by `ruff.bats` on scratch projects |
 | shellcheck | 0.11.0 | GPL-3.0: approved as a dev-only tool, run from its image and never shipped | every check, following `source` (`-x`) | `shell.sh` |
 | shfmt | 3.14.1 | BSD-3-Clause | check-only (`-d`), `-i 2 -ci -sr`; not shellspec specs (`*_spec.sh`) | `shell.sh` |
 | lizard | 1.25.0 | MIT | complexity report, not a gate | `complexity_report.sh`, by hand |
@@ -110,16 +102,16 @@ architecture, and docker is already what most suites need. shellcheck runs
 in eight containers at once (`SHELLCHECK_JOBS`), which halves its time.
 
 **ruff, per project.** `ruff.sh` lints a project's `*.py`, tracked or
-untracked, less the linguist-generated copies of `slop_haus_token.py` and
+untracked, less linguist-generated files and
 any project nested below it, with `ruff.toml` for all (a project's own
 `[tool.ruff]` does not apply). The target Python is the project's
-`requires-python`, or 3.9, the oldest the workspace scripts run on, for a
+`requires-python`, or 3.9 for a
 project without a `pyproject.toml`. Lint only: it never formats, and
 pyright stays the type checker.
 
 **shell, repo-wide.** `shell.sh` lints every `*.sh`, `*.bash`, `*.bats`
 and extensionless file with a sh/bash shebang, tracked or untracked, less
-linguist-generated ones (the golden scripts under `testdata/golden`) and
+linguist-generated ones and
 symbolic links. The repo was formatted with shfmt once, so its baseline is
 empty and a script off the style fails. shfmt skips shellspec specs
 (`*_spec.sh`): their `Describe`/`It`/`End` blocks are plain commands to it,
@@ -130,20 +122,12 @@ parses it, which is not always as bash runs it; two lessons from that pass:
   the array is one: `[X-Frame-Options]=` becomes `[X - Frame - Options]=`.
   Quote them: `["X-Frame-Options"]=`.
 - It splits `main "$@"; exit $?` onto two lines, and a script that is
-  rewritten while it runs (the workspace's `update.sh`) then reads its next
+  rewritten while it runs then reads its next
   line from the new file. Wrap the two in `{ ...; }`, which bash reads whole
   before running.
 
-**Go on the host, not in the test containers.** Linting needs Go and no
-database, and every CI job that runs a Go module's `test.sh` already has Go
-on the host (`.github/actions/setup`). The modules lint through the root
-`go.work`, as the apps build. The server's `test.sh` runs it as a fourth
-suite beside the containerised ones (`SUITE=lint`).
-
-**oxlint in the test images**, inside `native_test.sh`: the type-aware rules
-need every package's types, which only the full `npm ci` the images make
-has. On a CI host with only the root tools installed they would quietly
-find less.
+**Go on the host.** Each Go module's `test.sh` runs its linters through the
+root `go.work` with the Go toolchain installed by `.github/actions/setup`.
 
 ## The Go thresholds
 
@@ -177,14 +161,10 @@ One line, no line numbers, so an edit elsewhere in the file does not churn
 the baseline:
 
 ```
-internal/landing/ciwait.go gocognit (*ciWait).awaitChecks
-cmd/api/board.go function-length
 src/app.tsx eslint(complexity)
-src/slop_haus_supervisor/cli.py C901 main
-slop-haus/agent_workspace.sh SC2012
-slop-haus/dev_env.sh shfmt
-slop-haus/frontend/src/lib/layout.ts exports breakpoints
-slop-haus/server/internal/agentmsg/handler.go clone slop-haus/server/internal/evalset/handler.go
+dev-tools/lint/go.sh SC2001
+js-components/ui/src/dropdown/placement.ts exports PANEL_MAX_HEIGHT
+js-components/auth/vitest.storybook.config.ts clone js-components/ui/vitest.storybook.config.ts
 ```
 
 errcheck's symbol is the dropped call's source text (`defer f.Close()`), so
@@ -199,8 +179,8 @@ which moves whenever code is added anywhere.
 | Baseline | Holds |
 | --- | --- |
 | `<module>/lint_baseline/<tool>.txt` | a Go module's findings, paths relative to it |
-| `<app>/deadcode/baseline.txt`, `allowlist.txt` | deadcode's (`slop-haus/server`, `slop-review`, `slop-bot`) |
-| `slop-haus/frontend/lint_baseline/oxlint.txt`, `js-components/lint_baseline/oxlint.txt` | oxlint's per area |
+| `<app>/deadcode/baseline.txt`, `allowlist.txt` | deadcode's (`slop-review`, `slop-bot`) |
+| `js-components/lint_baseline/oxlint.txt` | oxlint's per area |
 | `<project>/lint_baseline/ruff.txt` | a Python project's, paths relative to it |
 | `dev-tools/lint/baseline/knip.txt`, `jscpd.txt`, `gopins.txt`, `shellcheck.txt`, `shfmt.txt` | the repo-wide ones, paths from the root |
 
@@ -217,14 +197,12 @@ only they reach still shows: that is code waiting to be wired.
 ## Running one tool
 
 ```sh
-dev-tools/lint/go.sh slop-haus/server                       # every Go tool, one module
+dev-tools/lint/go.sh slop-bot                               # every Go tool, one module
 dev-tools/lint/go.sh --only=gosec,errcheck ticketing        # some of them
-dev-tools/lint/oxlint.sh slop-haus/frontend                 # oxlint, one area (needs npm ci)
+dev-tools/lint/oxlint.sh js-components                      # oxlint, one area (needs npm ci)
 dev-tools/lint/repo.sh --only=knip                          # knip or jscpd (needs npm ci)
 dev-tools/lint/repo.sh --only=gopins                        # the in-repo Go pins (needs go)
-dev-tools/lint/ruff.sh slop-haus/supervisor                 # ruff, one project (needs uv)
 dev-tools/lint/shell.sh --only=shellcheck                   # shellcheck or shfmt (needs docker)
-slop-haus/server/deadcode/check.sh                          # deadcode, the server
 dev-tools/lint/complexity_report.sh [path...]               # lizard -> security-reports/lizard-*.{csv,txt}
 ```
 
@@ -233,7 +211,7 @@ flags `go.sh` gives it, e.g.
 `cd ticketing && "$(ls -d ~/.cache/slop-factory/lint-go-*/ | head -1)"staticcheck -checks all ./...`
 (which also shows ST1000 for `internal/` packages, which `go.sh` leaves out),
 `node_modules/.bin/knip`, `cd js-components && ../node_modules/.bin/oxlint --type-aware .`, or
-`uv run --project dev-tools/lint/ruff ruff check --config dev-tools/lint/ruff.toml slop-haus/token`.
+`uv run --project dev-tools/lint/ruff ruff check --config dev-tools/lint/ruff.toml <project>`.
 To format a script: `docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/mnt" -w /mnt mvdan/shfmt:v3.14.1 -w -i 2 -ci -sr <file>`.
 
 ## Updating a baseline
@@ -280,7 +258,6 @@ dev-tools/lint/oxlint.sh --rebaseline <area>
 dev-tools/lint/repo.sh --rebaseline --only=<knip|jscpd>
 dev-tools/lint/ruff.sh --rebaseline <project>
 dev-tools/lint/shell.sh --rebaseline --only=<shellcheck|shfmt>
-slop-haus/server/deadcode/check.sh baseline
 ```
 
 Review the diff before committing it: a rebaseline that adds lines is

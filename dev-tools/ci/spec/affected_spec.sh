@@ -477,12 +477,25 @@ Describe 'the real repo'
     AFFECTED_ROOT="${CLONE_DIR}/repo" "${AFFECTED_SH}" --base=HEAD~1 "$@"
   }
 
-  It 'selects the dependants of a changed Go library, not its dependencies'
-    When run real_affected ticketing/spec_probe.txt slop-bot artifact-store ticketing
+  It 'selects ticketing and slop-bot and skips the unrelated review service'
+    When run real_affected ticketing/spec_probe.txt slop-bot slop-review ticketing
     The status should be success
     The output should include 'slop-bot'
     The output should include 'ticketing'
-    The output should not include 'artifact-store'
+    The output should not include 'slop-review'
+  End
+
+  Describe 'shared kit fixtures'
+    Parameters
+      testdata/go-server-kit/auth/login/testdata/local_redirect_cases.json
+      testdata/go-server-kit/privacy/inventory/testdata/cookie_table.golden.md
+    End
+
+    It "selects js-components for $1"
+      When run real_affected "$1" js-components slop-bot
+      The status should be success
+      The output should eq 'js-components'
+    End
   End
 
   It 'selects the dependants of a changed npm workspace'
@@ -544,16 +557,6 @@ Describe 'the real repo'
     # not run by that project's job just for being there.
     # GO_WORK and REPO are overridable for the negative runs.
     NOT_IN_CI=(
-      # slop-haus is defunct, replaced by slop-bot: CI no longer runs its
-      # suites (CONTRIBUTING.md); their test.sh still run locally.
-      slop-haus/server
-      slop-haus/frontend
-      slop-haus/supervisor
-      slop-haus/token
-      slop-haus/harness_e2e
-      slop-haus/e2e_playwright_ts
-      # slop-haus's deployment examples, defunct with it.
-      deployment_example
       # Run by the dev-tools job, which is gated on dev-tools.
       dev-tools/ci
     )

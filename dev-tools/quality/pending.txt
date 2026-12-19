@@ -3,12 +3,6 @@
 # it lands, and one that gets one leaves the list
 # (spec/every_project_spec.sh). quality_lib.sh measures only Go so far, so
 # other projects stay listed until it can measure them.
-artifact-store
 js-components
-slop-haus/frontend
-slop-haus/harness_e2e
-slop-haus/server
-slop-haus/supervisor
-slop-haus/token
 slop-review
 slop-review/report

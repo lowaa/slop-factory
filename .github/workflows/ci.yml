@@ -22,9 +22,6 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# slop-haus is defunct, replaced by slop-bot: its suites (server, frontend,
-# api-client, the Python supervisor and token, e2e, harness-e2e, the
-# deployment examples) and its image publishing no longer run here.
 jobs:
   # What the pull request affects (dev-tools/ci/affected.sh). Each job below
   # asks for a name from one of these lists: a name in none would never run,
@@ -46,10 +43,10 @@ jobs:
       - id: affected
         env:
           PROJECTS: dev-tools dev-tools/mutation dev-tools/quality js-components slop-bot slop-review slop-review/report
-          GO_LIBRARIES: artifact-store ticketing
+          GO_LIBRARIES: ticketing
           # The Go libraries whose tests need no database: macOS runners have
           # no Docker to run Postgres in.
-          MACOS_GO_LIBRARIES: artifact-store ticketing
+          MACOS_GO_LIBRARIES: ticketing
         run: |
           affected() { dev-tools/ci/affected.sh --merge --json "$@"; }
           read -ra projects <<< "${PROJECTS}"
@@ -97,6 +94,7 @@ jobs:
           go-lint-tools: "false"
           npm-ci: root
       - run: dev-tools/lint/lint.sh --repo-only
+      - run: dev-tools/ci/kit_fixtures.sh
 
   js-components:
     needs: changes
@@ -309,8 +307,7 @@ jobs:
   # not a matrix, so each skips on its own: a matrix's entries can't, and
   # the macOS runners are the scarcest. Five run at once per account, so a
   # suite gets its own runner only when it would otherwise be the critical
-  # path: the two slop-review modules serially were, and go-libraries' six
-  # aren't.
+  # path when run together, as the two slop-review modules were.
   macos-slop-review:
     name: macos (slop-review)
     needs: changes
