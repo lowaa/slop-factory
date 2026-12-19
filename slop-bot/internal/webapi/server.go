@@ -42,10 +42,10 @@ func Listen(ctx context.Context, cfg *config.Web, feed Feed, logger *slog.Logger
 	if err != nil {
 		return nil, err
 	}
-	return newServer(ctx, ln, feed, !addr.Addr().IsLoopback(), logger), nil
+	return newServer(ctx, ln, feed, !addr.Addr().IsLoopback(), cfg.ExternalOrigin, logger), nil
 }
 
-func newServer(ctx context.Context, ln net.Listener, feed Feed, exposed bool, logger *slog.Logger) *Server {
+func newServer(ctx context.Context, ln net.Listener, feed Feed, exposed bool, externalOrigin string, logger *slog.Logger) *Server {
 	if exposed {
 		logger.Error("WARNING: web listener outside loopback has NO LOGIN. Anyone who can reach it has developer access.", "target", ln.Addr().String())
 	}
@@ -62,7 +62,10 @@ func newServer(ctx context.Context, ln net.Listener, feed Feed, exposed bool, lo
 			BaseContext:       func(net.Listener) context.Context { return ctx },
 		},
 	}
-	s.http.Handler = handler(&service{Service: &s.Reads, files: &s.Media, feed: feed, exposed: exposed}, logger)
+	s.http.Handler = handler(&service{
+		Service: &s.Reads, files: &s.Media, feed: feed,
+		exposed: exposed, externalOrigin: externalOrigin,
+	}, logger)
 	return s
 }
 

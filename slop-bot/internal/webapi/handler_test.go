@@ -174,3 +174,54 @@ func TestStreamRequiresWriteDeadline(t *testing.T) {
 	assert.Zero(t, n)
 	assert.Empty(t, recorder.Body.Bytes())
 }
+
+func TestProxyOrigin(t *testing.T) {
+	t.Parallel()
+	const host = "desk.example.test:8443"
+	const origin = "https://" + host
+	const local = "127.0.0.1:7842"
+	logger := slog.New(slog.DiscardHandler)
+	h := handler(&service{feed: &feed{}, externalOrigin: origin}, logger)
+	for _, tc := range []struct {
+		host, origin string
+		status       int
+	}{
+		{host, origin, 200},
+		{local, "http://" + local, 200},
+		{"localhost:7842", "http://localhost:7842", 200},
+		{host, "http://" + host, 403},
+		{host, "http://" + local, 403},
+		{local, origin, 403},
+		{host, origin + "/", 403},
+		{host, "https://desk.example.test", 403},
+		{"desk.example.test", origin, 403},
+		{"desk.example.test.bad.test:8443", origin, 403},
+		{"foreign.test", "https://foreign.test", 403},
+	} {
+		r := browserRequest(t, "{}")
+		r.Host = tc.host
+		r.Header.Set("Origin", tc.origin)
+		r.Header.Set("Forwarded", "host="+host+";proto=https")
+		r.Header.Set("X-Forwarded-Host", host)
+		r.Header.Set("X-Forwarded-Proto", "https")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		assert.Equal(t, tc.status, w.Code, "%s %s", tc.host, tc.origin)
+	}
+	for _, path := range []string{procedure, "/media/attachments"} {
+		r := browserRequest(t, "{}")
+		r.Host, r.URL.Path = host, path
+		r.Header.Set("Origin", origin)
+		w := httptest.NewRecorder()
+		handler(&service{feed: &feed{}}, logger).ServeHTTP(w, r)
+		assert.Equal(t, http.StatusForbidden, w.Code)
+		r.Header.Add("Origin", origin)
+		w = httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		assert.Equal(t, http.StatusForbidden, w.Code)
+		r.Header.Del("Origin")
+		w = httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		assert.Equal(t, http.StatusForbidden, w.Code)
+	}
+}

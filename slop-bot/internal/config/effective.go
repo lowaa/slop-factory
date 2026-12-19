@@ -57,6 +57,7 @@ func (c *Config) Effective() []Setting {
 	e.add("ticketing.system", c.Ticketing.System, "")
 	e.add("web.enabled", strconv.FormatBool(c.Web.Enabled), "")
 	e.add("web.listen", c.Web.Listen, "")
+	e.add("web.external_origin", c.Web.ExternalOrigin, "")
 	e.add("artifacts.max_bytes", strconv.FormatInt(c.Artifacts.MaxBytes, 10), "")
 	e.add("artifacts.total_bytes", strconv.FormatInt(c.Artifacts.TotalBytes, 10), "")
 	e.add("log_level", c.LogLevel, "")

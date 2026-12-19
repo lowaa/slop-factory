@@ -33,7 +33,7 @@ func allowed(r *http.Request) bool {
 	if len(origin) == 0 {
 		return r.Method != http.MethodPost && same
 	}
-	return slices.Equal(origin, []string{"http://" + r.Host}) && (len(site) == 0 || same)
+	return len(site) == 0 || same
 }
 
 func begin(w http.ResponseWriter, r *http.Request) bool {
