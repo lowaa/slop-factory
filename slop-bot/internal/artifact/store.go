@@ -102,6 +102,21 @@ func (s *Store) publisher(ctx context.Context, by ident.Principal, repo string) 
 }
 
 func (s *Store) Add(ctx context.Context, by ident.Principal, u *Upload) (*Revision, error) {
+	repo, err := s.publisher(ctx, by, u.Repo)
+	if err != nil {
+		return nil, err
+	}
+	return s.upload(ctx, by, &Revision{Ticket: string(by.Ticket), Agent: string(by.Agent), Repo: repo}, u)
+}
+
+func (s *Store) Attach(ctx context.Context, by ident.Principal, u *Upload) (*Revision, error) {
+	if !by.Valid() || !by.IsUser() || u.Repo != "" {
+		return nil, ErrScope
+	}
+	return s.upload(ctx, by, &Revision{}, u)
+}
+
+func (s *Store) upload(ctx context.Context, by ident.Principal, r *Revision, u *Upload) (*Revision, error) {
 	title := strings.TrimSpace(u.Title)
 	if title == "" || len(title) > 256 || !utf8.ValidString(title) || strings.IndexFunc(title, unicode.IsControl) >= 0 {
 		return nil, fmt.Errorf("%w: give a single-line title of 1 to 256 bytes", ErrInvalid)
@@ -109,16 +124,12 @@ func (s *Store) Add(ctx context.Context, by ident.Principal, u *Upload) (*Revisi
 	if u.Size < 0 || u.Size > s.opts.MaxBytes {
 		return nil, fmt.Errorf("%w: size must be between 0 and %d bytes", ErrInvalid, s.opts.MaxBytes)
 	}
-	repo, err := s.publisher(ctx, by, u.Repo)
-	if err != nil {
-		return nil, err
-	}
-	r := &Revision{ID: uuid.NewString(), Ticket: string(by.Ticket), Agent: string(by.Agent), Repo: repo, Title: title, Size: u.Size}
-	if err = s.reserve(ctx, r); err != nil {
+	r.ID, r.Title, r.Size = uuid.NewString(), title, u.Size
+	if err := s.reserve(ctx, r); err != nil {
 		return nil, err
 	}
 	hash := sha256.New()
-	err = s.objects.PutIfAbsent(ctx, r.ID, io.TeeReader(u.Body, hash), u.Size)
+	err := s.objects.PutIfAbsent(ctx, r.ID, io.TeeReader(u.Body, hash), u.Size)
 	if err != nil {
 		if errors.Is(err, objectstore.ErrSize) || errors.Is(err, io.ErrUnexpectedEOF) {
 			err = fmt.Errorf("%w: body does not match size", ErrInvalid)
@@ -127,7 +138,10 @@ func (s *Store) Add(ctx context.Context, by ident.Principal, u *Upload) (*Revisi
 		return nil, uploadFailure(err, s.release(context.WithoutCancel(ctx), r.ID))
 	}
 	r.SHA256 = hex.EncodeToString(hash.Sum(nil))
-	if _, err = s.publisher(ctx, by, repo); err == nil {
+	if !by.IsUser() {
+		_, err = s.publisher(ctx, by, r.Repo)
+	}
+	if err == nil {
 		err = s.publish(ctx, r)
 	}
 	if err != nil {

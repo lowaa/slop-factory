@@ -268,7 +268,9 @@ slop-bot artifact get "$id" --output saved.bin --json
   line. Save the returned `id` for feedback on exactly that revision.
   `series` is the first revision's ID. `list` returns every revision in
   publication order. Workers may list and show only their own ticket's
-  metadata. The user can inspect any ticket.
+  metadata. The user can inspect any ticket. The user can also `show`
+  and `get` a [private web attachment](web.md#attachments-and-artifacts)
+  by ID. These inputs do not appear in a ticket's publication list.
 - Only the user can `get`. On this command `--output` names a new file
   in an existing directory. The CLI verifies the length and SHA-256 before
   making the private file visible. Existing files and symlinks are refused.

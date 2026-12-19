@@ -99,8 +99,8 @@ curl --fail-with-body -H "Origin: $base" -H 'Connect-Protocol-Version: 1' \
   returns `healthy` (the CLI's ticket feed health) and `exposed` (the bind
   warning). Protobuf JSON omits false values. Feed errors, process details,
   paths and credentials stay private. No CLI routes are mounted here.
-- `/media/` and `/terminal/` are reserved for binary HTTP and terminal
-  WebSocket traffic. Neither is served yet.
+- `/media/` serves binary HTTP. `/terminal/` is reserved for terminal
+  WebSocket traffic.
 - Use same-origin POST with `Connect-Protocol-Version: 1`. Host must be the
   destination IP and port, or `localhost` with the same port on loopback.
   Omit the default HTTP port. Origin must exactly match that HTTP origin.
@@ -168,13 +168,17 @@ keep the whole API behind the developer access boundary.
 
 ## Regenerate bindings
 
-From `slop-bot/`, edit `webapi/proto/slopbot/web/v1/web.proto`, then run
+From `slop-bot/`, edit the protos in `webapi/proto/slopbot/web/v1/`, then run
 
 ```sh
 npm --prefix webapi ci --ignore-scripts
 npm --prefix webapi run generate
 git diff -- internal/webapi/gen webapi/gen
 ```
+
+Before packaging the frontend, move the standalone `webapi/node_modules`
+out of the worktree. Otherwise Vite resolves a second Protobuf runtime
+from the generated bindings and the bundle differs from a clean build.
 
 The standalone lockfile pins Buf and protoc-gen-es. `webapi/buf.gen.yaml`
 pins both Go plugins. Commit the generated Go messages and Connect handlers
@@ -205,3 +209,38 @@ Refresh the inbox before acting again.
 
 Delivery uses the normal steer or next turn. After that turn the worker
 waits again if other asks are still open.
+
+## Attachments and artifacts
+
+Use the generated `slopbot.web.v1.MediaService` with the same Connect
+transport and origin rules as `WebService`. `ListMedia` returns up to 50
+items in publication order. Pass `nextAfterId` as `afterId` until empty.
+`GetMedia` takes the exact revision UUID. Both take a `ticket` field.
+Leave it empty for the developer's private attachments. Supply the exact
+ticket for worker publications. A mismatched scope looks like a missing
+item. Keep the ID and ticket together for feedback, even when a newer
+revision of the same series appears.
+
+POST a File or Blob to `/media/attachments` as `application/octet-stream`
+with `X-File-Name: <encodeURIComponent(name)>` (1–256 UTF-8 bytes before
+encoding). Let the browser set Content-Length. Chunked requests are refused.
+HTTP 201 returns a protobuf JSON `Media` with a safe display name. Each
+upload gets a new ID, even for identical names. Check the list after an
+ambiguous disconnect before retrying. HTTP 413 covers both the per-file
+limit and the shared storage quota. Transfers have a five-minute deadline.
+The developer can also use CLI `artifact show` and `artifact get` by ID.
+
+GET or HEAD either `/media/attachments/{id}/content` or
+`/media/tickets/{ticket}/{id}/content`. Escape each path segment. Single
+byte ranges support seeking. The local store streams sequentially, so a
+late range reads and discards the prefix on the server. Replace `content`
+with `download` to force a binary attachment. Only recognized raster image,
+audio and video signatures are eligible for inline playback. Other bytes,
+including HTML, SVG and Markdown, always use a binary attachment. Fetch
+text as data for a safe renderer. Never insert raw markup or navigate to an
+active blob URL on this origin. No preview files are required.
+
+Use the exact browser Origin for all transfers. A GET or HEAD without
+Origin needs `Sec-Fetch-Site: same-origin`. Keep URLs free of query
+parameters, names and credentials. Responses are private and must stay
+out of service worker caches.

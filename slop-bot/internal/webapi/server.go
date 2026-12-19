@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
+	"github.com/lowaa/slop-factory/slop-bot/internal/webapi/media"
 	"github.com/lowaa/slop-factory/slop-bot/internal/webapi/reads"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
@@ -17,6 +18,7 @@ type Feed interface{ Health() tickets.FeedHealth }
 
 type Server struct {
 	Reads    reads.Service
+	Media    media.Service
 	listener net.Listener
 	http     *http.Server
 	done     chan struct{}
@@ -60,7 +62,7 @@ func newServer(ctx context.Context, ln net.Listener, feed Feed, exposed bool, lo
 			BaseContext:       func(net.Listener) context.Context { return ctx },
 		},
 	}
-	s.http.Handler = handler(&service{Service: &s.Reads, feed: feed, exposed: exposed}, logger)
+	s.http.Handler = handler(&service{Service: &s.Reads, files: &s.Media, feed: feed, exposed: exposed}, logger)
 	return s
 }
 
