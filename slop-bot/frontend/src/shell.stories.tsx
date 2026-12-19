@@ -1,26 +1,7 @@
-import { useState } from "react";
-import { TestRouterProvider } from "@slop-factory/router/testing/provider";
-import { MemoryStore } from "@slop-factory/storage";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect } from "storybook/test";
-import type { Connection } from "./model";
-import { Shell } from "./shell";
-import { tickets } from "./test/fixtures";
-
-function Example({ path = "/", initial, dark }: { path?: string; initial: Connection; dark?: boolean }) {
-  const [store] = useState(() => {
-    const preferences = new MemoryStore();
-    if (dark) preferences.set("slop-bot.theme", "dark");
-    return preferences;
-  });
-  const [connection, setConnection] = useState<Connection>(initial);
-  const recover = () => setConnection({ state: "connected", tickets });
-  return (
-    <TestRouterProvider initialPath={path}>
-      <Shell preferences={store} connection={connection.state === "error" ? { ...connection, retry: recover } : connection} />
-    </TestRouterProvider>
-  );
-}
+import { Example } from "./test/example";
+import { snapshot } from "./test/fixtures";
 
 export default {
   title: "Workspace/Shell",
@@ -48,13 +29,13 @@ export const DarkSettings: StoryObj = {
 };
 
 export const Ticket: StoryObj = {
-  render: () => <Example dark path="/?view=work&ticket=2" initial={{ state: "connected", tickets }} />,
+  render: () => <Example dark path="/?view=work&ticket=2" initial={{ state: "connected", snapshot }} />,
 };
 
 export const ReturnToTicketList: StoryObj = {
-  render: () => <Example path="/?view=work" initial={{ state: "connected", tickets }} />,
+  render: () => <Example path="/?view=work" initial={{ state: "connected", snapshot }} />,
   play: async ({ canvas, userEvent, globals }) => {
-    const item = await canvas.findByRole("link", { name: /component 40$/ });
+    const item = await canvas.findByRole("link", { name: /component 40 / });
     item.scrollIntoView({ block: "center" });
     const position = item.getBoundingClientRect().top;
     await expect(position).toBeGreaterThan(0);
@@ -65,7 +46,7 @@ export const ReturnToTicketList: StoryObj = {
     await expect(canvas.queryByRole("main") === null).toBe(narrow);
     const button = canvas.getByRole("button", { name: narrow ? "Back to work" : "Close ticket" });
     await userEvent.click(button);
-    await expect(await canvas.findByRole("link", { name: /component 40$/ })).toHaveFocus();
+    await expect(await canvas.findByRole("link", { name: /component 40 / })).toHaveFocus();
     await expect(item.getBoundingClientRect().top).toBe(position);
 
     const visit = async (name: string) => {
@@ -75,7 +56,7 @@ export const ReturnToTicketList: StoryObj = {
     };
     await visit("Settings");
     await visit("Work");
-    const restored = await canvas.findByRole("link", { name: /component 40$/ });
+    const restored = await canvas.findByRole("link", { name: /component 40 / });
     await expect(restored.getBoundingClientRect().top).toBe(position);
   },
 };

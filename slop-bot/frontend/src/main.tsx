@@ -1,3 +1,5 @@
+import { QueryClientProvider } from "@tanstack/react-query";
+import { createCache } from "./queries";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { createAppRouter, createRootRouteWithContext, RouterProvider } from "@slop-factory/router";
@@ -6,6 +8,7 @@ import "./index.scss";
 import { Shell } from "./shell";
 import { useConnection } from "./connection";
 
+const cache = createCache();
 const preferences = browserLocalStore();
 const router = createAppRouter({
   context: {},
@@ -18,7 +21,7 @@ const router = createAppRouter({
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <RouterProvider router={router} />
+    <QueryClientProvider client={cache}><RouterProvider router={router} /></QueryClientProvider>
   </StrictMode>,
 );
 

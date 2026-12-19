@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { chromium, type Page } from "playwright";
 import { fixture } from "./fixture.ts";
+import { desktopWork, mobileWork, seedWork } from "./dashboard.ts";
 import { startVite } from "./proxy.ts";
 
 const rpc = "/api/slopbot.web.v1.WebService/GetCapabilities";
@@ -61,10 +62,11 @@ await test("Go distribution and Vite both connect to the isolated daemon", { tim
   const external = process.argv.includes("--external");
   const daemon = await box.start(external);
   stop = daemon.stop;
+  seedWork(box);
   const browser = await chromium.launch();
   t.after(() => browser.close());
   if (external) {
-    const remote = await browser.newPage({ viewport: { width: 360, height: 720 } });
+    const remote = await browser.newPage({ hasTouch: true, isMobile: true, viewport: { width: 360, height: 720 } });
     await connected(remote, daemon.origin);
     assert.equal(await remote.evaluate(() => window.isSecureContext), false);
     const alert = remote.getByRole("alert").filter({ hasText: "No login" });
@@ -79,6 +81,7 @@ await test("Go distribution and Vite both connect to the isolated daemon", { tim
     await remote.getByText("Connected", { exact: true }).waitFor();
     await remote.getByRole("link", { name: "Open navigation" }).click();
     assert.equal(await alert.isVisible(), true);
+    await mobileWork(remote, box);
     return;
   }
   const vite = await startVite(daemon.origin);
@@ -91,6 +94,7 @@ await test("Go distribution and Vite both connect to the isolated daemon", { tim
   });
   await connected(page, daemon.origin);
   await checkCaches(page);
+  await desktopWork(page, box);
   const phone = await browser.newPage({ viewport: { width: 360, height: 720 }, colorScheme: "dark" });
   const hmr = phone.waitForEvent("websocket");
   await connected(phone, vite.origin);

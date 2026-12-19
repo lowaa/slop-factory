@@ -65,3 +65,24 @@
     padding: 0;
   }
 }
+
+.rail .badge {
+  margin-left: auto;
+  background: var(--color-bg-raised);
+  padding: 1px 8px;
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  border-radius: 1em;
+}
+
+.rail.compact a {
+  flex-direction: column;
+  justify-content: center;
+  padding: var(--space-1);
+  gap: var(--space-1);
+
+  .badge {
+    margin: 0;
+    padding: 0 3px;
+  }
+}

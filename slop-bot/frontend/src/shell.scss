@@ -124,37 +124,6 @@
   }
 }
 
-.tickets {
-  margin: 0;
-  list-style: none;
-  padding: var(--space-3);
-
-  a {
-    display: grid;
-    grid-template-columns: auto 1fr auto;
-    gap: var(--space-3);
-    align-items: center;
-    padding: var(--space-4);
-    border-radius: var(--radius);
-    text-decoration: none;
-    color: var(--color-text);
-
-    &:hover {
-      background: var(--color-rail);
-    }
-
-    &[aria-current] {
-      background: var(--color-accent-dim);
-      color: var(--color-accent-text);
-    }
-  }
-
-  span {
-    color: var(--color-text-muted);
-    font-size: var(--text-sm);
-    font-variant-numeric: tabular-nums;
-  }
-}
 
 .workspace {
   display: flex;

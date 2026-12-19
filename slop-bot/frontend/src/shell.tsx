@@ -2,11 +2,13 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { Link, useRouter } from "@slop-factory/router";
 import type { KeyValueStore } from "@slop-factory/storage";
 import Button from "@slop-factory/ui/button";
-import { ArrowLeft, ChevronRight, Menu, Unplug, X } from "lucide-react";
+import { ArrowLeft, Menu, Unplug, X } from "lucide-react";
 import { useAppearance } from "./theme";
 import { Appearance } from "./appearance";
+import { Dashboard } from "./dashboard";
+import { TicketDetail } from "./ticket_detail";
 import { Empty } from "./empty";
-import type { Connection, Ticket } from "./model";
+import type { Connection } from "./model";
 import { Navigation } from "./navigation";
 import { screens, useRoute } from "./routes";
 import "./shell.scss";
@@ -16,25 +18,19 @@ interface ShellProps {
   preferences: KeyValueStore;
 }
 
-const status = { connected: "Connected", disconnected: "Disconnected", error: "Connection error" };
+const status = { pending: "Connecting…", connected: "Connected", disconnected: "Disconnected", error: "Connection error" };
 
-function TicketList({ tickets, selected }: { tickets: readonly Ticket[]; selected?: string }) {
+function Indicator({ connection }: { connection: Connection }) {
   return (
-    <ul className="tickets">
-      {tickets.map(({ id, title }) => (
-        <li key={id}>
-          <Link to="/" search={{ view: "work", ticket: id }} replace={!!selected}
-            data-ticket={id} aria-current={selected === id ? "true" : undefined}>
-            <span>#{id}</span>{title}<ChevronRight aria-hidden size={18} />
-          </Link>
-        </li>
-      ))}
-    </ul>
+    <output className="connection" data-state={connection.state}>
+      {connection.state !== "connected" && <Unplug aria-hidden size={14} />}
+      {connection.snapshot && connection.state !== "connected" ? "Stale" : status[connection.state]}
+    </output>
   );
 }
 
 function Content({ connection, preferences }: ShellProps) {
-  const { section, ticket } = useRoute();
+  const { section } = useRoute();
   const appearance = useAppearance(preferences);
   if (section.id === "settings") {
     return (
@@ -51,12 +47,8 @@ function Content({ connection, preferences }: ShellProps) {
       </div>
     );
   }
-  if (connection.state === "connected") {
-    if (section.id === "chat" && connection.chat) return connection.chat;
-    if (section.id === "work" && connection.tickets?.length) {
-      return <TicketList tickets={connection.tickets} selected={ticket} />;
-    }
-  }
+  if (section.id !== "chat" && connection.snapshot) return <Dashboard data={connection.snapshot} />;
+  if (section.id === "chat" && connection.chat) return connection.chat;
   return <Empty connection={connection} section={section} />;
 }
 
@@ -83,13 +75,13 @@ function usePaneFocus(menu: boolean, ticket: string | undefined, view: string) {
   return root;
 }
 
-function useReturn(view: string, showMenu: boolean, ticket?: string) {
+function useReturn(scope: ReturnType<typeof useRoute>["scope"], showMenu: boolean, ticket?: string) {
   const router = useRouter();
   const close = useCallback(() => {
     // A direct link has no parent entry in this app's history.
     if (router.history.canGoBack()) router.history.back();
-    else void router.navigate({ to: "/", search: { view, ticket: showMenu ? ticket : undefined }, replace: true });
-  }, [router, view, showMenu, ticket]);
+    else void router.navigate({ to: "/", search: { ...scope, ticket: showMenu ? ticket : undefined }, replace: true });
+  }, [router, scope, showMenu, ticket]);
 
   useEffect(() => {
     if (!showMenu && !ticket) return undefined;
@@ -103,17 +95,12 @@ function useReturn(view: string, showMenu: boolean, ticket?: string) {
   return close;
 }
 
-function selectedTicket(connection: Connection, ticket?: string) {
-  return connection.state === "connected" ? connection.tickets?.find(t => t.id === ticket) : undefined;
-}
-
 export function Shell(props: ShellProps) {
-  const { section, menu, ticket } = useRoute();
+  const { section, menu, ticket, scope } = useRoute();
   const desktop = !screens.useMatches("mobile", "down");
   const [collapsed, setCollapsed] = useState(false);
   const showMenu = !desktop && menu;
   const { connection } = props;
-  const selected = selectedTicket(connection, ticket);
   const view = section.id;
   const root = usePaneFocus(showMenu, ticket, view);
   const positions = useRef(new Map<string, number>());
@@ -123,7 +110,7 @@ export function Shell(props: ShellProps) {
     node.scrollTop = positions.current.get(view) ?? 0;
     return () => { positions.current.set(view, node.scrollTop); };
   }, [view]);
-  const close = useReturn(view, showMenu, ticket);
+  const close = useReturn(scope, showMenu, ticket);
 
   return (
     <div className="workspace">
@@ -133,20 +120,17 @@ export function Shell(props: ShellProps) {
         </div>
       )}
       <div className="shell" data-desktop={desktop} ref={root}>
-        <Navigation current={view} hidden={!desktop && !menu} desktop={desktop}
+        <Navigation connection={connection} current={view} hidden={!desktop && !menu} desktop={desktop}
           collapsed={collapsed} toggle={() => setCollapsed(!collapsed)} close={close} />
         <main hidden={showMenu || (!desktop && !!ticket)}>
           <header className="bar">
             {!desktop && (
-              <Link to="/" search={{ view, menu: "open" }} className="menu-button" aria-label="Open navigation">
+              <Link to="/" search={{ ...scope, menu: "open" }} className="menu-button" aria-label="Open navigation">
                 <Menu aria-hidden size={21} />
               </Link>
             )}
             <h1 tabIndex={-1}>{section.title}</h1>
-            <span className="connection" data-state={connection.state}>
-              {connection.state !== "connected" && <Unplug aria-hidden size={14} />}
-              {status[connection.state]}
-            </span>
+            <Indicator connection={connection} />
           </header>
           <div className="scroll" key={view} ref={showMenu ? null : restore}>
             <Content {...props} />
@@ -159,9 +143,10 @@ export function Shell(props: ShellProps) {
                 {desktop ? <X aria-hidden size={20} /> : <><ArrowLeft aria-hidden size={18} />Back</>}
               </Button>
               <h2 tabIndex={-1}>Ticket #{ticket}</h2>
+              <Indicator connection={connection} />
             </header>
             <div className="scroll detail" key={ticket}>
-              {selected ? <><h3>{selected.title}</h3>{selected.detail}</> : <p>This ticket is unavailable.</p>}
+              <TicketDetail id={ticket} />
             </div>
           </aside>
         )}

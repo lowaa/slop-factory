@@ -1,10 +1,12 @@
 import { Link } from "@slop-factory/router";
 import Button from "@slop-factory/ui/button";
 import { ArrowLeft, Bot, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import type { Connection } from "./model";
 import { sections, type Section } from "./routes";
 import "./navigation.scss";
 
 interface NavigationProps {
+  connection: Connection;
   current: Section;
   hidden: boolean;
   desktop: boolean;
@@ -13,7 +15,12 @@ interface NavigationProps {
   close: () => void;
 }
 
-export function Navigation({ current, hidden, desktop, collapsed, toggle, close }: NavigationProps) {
+export function Navigation({ connection, current, hidden, desktop, collapsed, toggle, close }: NavigationProps) {
+  const data = connection.snapshot;
+  const counts: Partial<Record<Section, number>> = data ? {
+    work: data.queue.length, agents: data.agents.length, debt: data.debt.length,
+    attention: data.questions.length + data.unread.length,
+  } : {};
   const compact = desktop && collapsed;
   const Toggle = compact ? PanelLeftOpen : PanelLeftClose;
   const label = compact ? "Expand navigation" : "Collapse navigation";
@@ -38,10 +45,12 @@ export function Navigation({ current, hidden, desktop, collapsed, toggle, close 
           activeOptions={{ exact: true }}
           aria-current={current === id ? "page" : undefined}
           aria-label={name}
+          aria-description={counts[id] === undefined ? undefined : String(counts[id])}
           title={compact ? name : undefined}
         >
           <Icon aria-hidden size={20} />
           {!compact && name}
+          {counts[id] !== undefined && <span className="badge">{counts[id]}</span>}
         </Link>
       ))}
     </nav>

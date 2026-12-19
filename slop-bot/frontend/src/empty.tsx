@@ -6,6 +6,9 @@ import { sections } from "./routes";
 import "./empty.scss";
 
 const empty = {
+  dashboard: ["No work yet", "Workspace activity will appear here."],
+  agents: ["No agents", "No active or waiting agents."],
+  debt: ["No open debt", "Debt will appear here."],
   chat: ["Start a conversation", "Messages in global chat will appear here."],
   work: ["No tickets yet", "Tickets will appear here when work is assigned."],
   attention: ["You’re all caught up", "Questions and decisions that need you will appear here."],
@@ -37,6 +40,7 @@ export function Empty({ connection, section }: {
   section: typeof sections[number];
 }) {
   const { state } = connection;
+  if (state === "pending") return <output className="empty">Loading workspace…</output>;
   const error = state === "error";
   const [title, description] = state === "connected" && section.id !== "settings"
     ? empty[section.id]

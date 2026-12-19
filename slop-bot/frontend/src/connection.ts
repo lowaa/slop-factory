@@ -1,27 +1,38 @@
 import { useEffect, useState } from "react";
-import { createClient } from "@connectrpc/connect";
-import { createConnectTransport } from "@connectrpc/connect-web";
-import { WebService } from "../../webapi/gen/slopbot/web/v1/web_pb";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { followWork } from "./activity";
 import type { Connection } from "./model";
-
-const client = createClient(WebService, createConnectTransport({ baseUrl: "/api", defaultTimeoutMs: 10000 }));
+import { capabilities, dashboard } from "./queries";
 
 export function useConnection(): Connection {
-  const [attempt, setAttempt] = useState(0);
-  const [connection, setConnection] = useState<Connection>({
-    state: "disconnected", exposed: document.documentElement.dataset.exposed === "true",
+  const cache = useQueryClient();
+  const health = useQuery({
+    ...capabilities,
+    refetchInterval: query => query.state.data?.healthy && !query.state.error ? false : 5000,
   });
+  const enabled = !!health.data?.healthy;
+  const work = useQuery({ ...dashboard, enabled, refetchInterval: query => query.state.error ? 5000 : false });
+  const [live, setLive] = useState<boolean>();
+  const ready = enabled && !!work.data;
   useEffect(() => {
-    const controller = new AbortController();
-    const { signal } = controller;
-    const retry = () => setAttempt(attempt + 1);
-    void client.getCapabilities({}, { signal }).then(({ healthy, exposed }) => {
-      if (!signal.aborted) setConnection(healthy ? { state: "connected", exposed } : { state: "error", exposed, retry });
-    }, () => {
-      // An outage is no evidence the listener is local again.
-      if (!signal.aborted) setConnection(previous => ({ state: "error", exposed: previous.exposed, retry }));
-    });
-    return () => controller.abort();
-  }, [attempt]);
-  return connection;
+    if (!ready) return undefined;
+    return followWork(cache, setLive);
+  }, [cache, ready]);
+
+  function state() {
+    if (health.isPending) return "pending";
+    if (health.isError || !enabled || work.isError) return "error";
+    if (!ready || live === undefined) return "pending";
+    return live ? "connected" : "disconnected";
+  }
+
+  return {
+    state: state(),
+    snapshot: work.data,
+    exposed: health.data?.exposed ?? document.documentElement.dataset.exposed === "true",
+    retry: () => {
+      void health.refetch();
+      if (enabled) void work.refetch();
+    },
+  };
 }

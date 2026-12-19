@@ -40,17 +40,36 @@ unshare -Urn sh -ec 'ip link set lo up; ip addr add 192.0.2.1/32 dev lo; node --
 
 ## Integration
 
-The app uses the root path. The optional query parameters are `view`
-(chat, work, attention, history or settings), `ticket` (a ticket ID in
-Work), and `menu=open` for mobile navigation. The desktop layout shows
-the same selection beside the list. Scroll positions last for this visit.
-Only the appearance preference is saved as user data.
+The app uses the root path and defaults to global chat. Set `view` to
+`chat`, `dashboard`, `attention`, `work`, `agents`, `debt`, `history` or
+`settings`. The read-only work views accept an opaque `ticket` ID.
+For example, `/?view=work&repo=demo&status=open&ticket=7` keeps the queue
+filters while opening ticket 7. Use `useRoute` and `TicketLink` to preserve
+the originating view. The same detail pane becomes full screen on mobile.
+`menu=open` opens mobile navigation. Only appearance persists locally.
 
-`src/connection.ts` calls the generated [Connect API](../docs/web.md)
-and maps capabilities to the shell's rendering model. The warning is
-also present in the server's HTML metadata for an unavailable API. Storybook uses
-memory history and storage. The MSW response in the retry test is a
-synthetic fixture and defines no server endpoint.
+`src/queries.ts` exports the generated [Connect client](../docs/web.md),
+query options and the shared work key. One in-memory QueryClient per app
+owns snapshots. Mount other readers under its provider. Invalidate
+`workKey` after a successful command. Keep independent streams such as
+Watch outside this key and pass their own cancellation signal. The shell
+mounts `TicketDetail` by ID even for tickets outside the visible queue.
+The Attention view is read-only and groups open questions and unread
+messages. No dashboard or detail read starts a turn or acknowledges work.
+
+`useConnection` owns the single activity follower used by the sidebar and
+mounted work views. It coalesces notifications, including idle checkpoints,
+and resumes after the last batch cursor. An expired cursor requires a fresh
+snapshot. Returning to the foreground refreshes the current views and
+reopens the stream. History requests 40 terminal tickets per page and
+discards inactive pages. The dashboard includes all nonterminal tickets
+and at most 10 recent completions. The underlying daemon still scans ticket
+pages to select these completions.
+
+The insecure HTTP Playwright check above uses a non-loopback address
+inside the private namespace. Both integrated runs seed the disposable
+SQLite database with 10,000 completed tickets. Storybook uses generated
+messages, a private query cache, memory history and memory preferences.
 
 The theme selector could move into `js-components/ui` if another host
 needs the same system, light and dark options.
