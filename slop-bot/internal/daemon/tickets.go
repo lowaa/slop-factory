@@ -194,29 +194,7 @@ func (tr *ticketRoutes) get(r *control.Request, _ *api.None) (*api.Ticket, error
 	// Extra, as the reviews are: a read that can't have it still shows the
 	// ticket.
 	if runs, err := tr.history.ForTicket(r.Context(), t.ID); err == nil {
-		roles := map[ident.AgentID]string{}
-		if tr.workflowSessions != nil {
-			if got, sErr := tr.workflowSessions.ForTicket(r.Context(), t.ID); sErr == nil {
-				roles = got
-			}
-		}
-		fallback := ""
-		if tr.views.workflow != nil {
-			if wf, wErr := tr.views.workflow.Find(r.Context(), t.ID); wErr == nil && wf != nil {
-				known := map[ident.AgentID]string{
-					wf.DevAgent: "dev", wf.ResumeAgent: "dev", wf.ReviewAgent: "review",
-				}
-				for id, role := range known {
-					if id != "" && roles[id] == "" {
-						roles[id] = role
-					}
-				}
-				fallback = wf.Role
-				if fallback == "" && wf.Kind == "epic" {
-					fallback = "lead"
-				}
-			}
-		}
+		roles, fallback := tr.harnessRoles(r.Context(), t.ID)
 		out.Harnesses = apiHarnessRuns(runs, roles, fallback)
 	}
 	if ds, err := tr.debt.PaidDownBy(r.Context(), t.ID); err == nil && len(ds) > 0 {
@@ -334,4 +312,33 @@ func changeSummary(ch *tickets.TicketChange) string {
 		return ""
 	}
 	return strings.Join(what, ", ")
+}
+
+// harnessRoles resolves each agent's workflow role from the session table,
+// with the workflow row's dev/review agent ids and current role as a
+// fallback for sessions spawned before roles were recorded.
+func (tr *ticketRoutes) harnessRoles(ctx context.Context, id ident.TicketID) (map[ident.AgentID]string, string) {
+	roles := map[ident.AgentID]string{}
+	if tr.workflowSessions != nil {
+		if got, err := tr.workflowSessions.ForTicket(ctx, id); err == nil {
+			roles = got
+		}
+	}
+	if tr.views.workflow == nil {
+		return roles, ""
+	}
+	wf, err := tr.views.workflow.Find(ctx, id)
+	if err != nil || wf == nil {
+		return roles, ""
+	}
+	for agent, role := range map[ident.AgentID]string{wf.DevAgent: "dev", wf.ResumeAgent: "dev", wf.ReviewAgent: "review"} {
+		if agent != "" && roles[agent] == "" {
+			roles[agent] = role
+		}
+	}
+	fallback := wf.Role
+	if fallback == "" && wf.Kind == "epic" {
+		fallback = "lead"
+	}
+	return roles, fallback
 }
