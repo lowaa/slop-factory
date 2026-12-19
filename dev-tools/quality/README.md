@@ -146,12 +146,12 @@ until it gains a `quality_<language>`. CI fetches `main` for that and sets
 
 | Tool | Version | License | Used for |
 | --- | --- | --- | --- |
-| golang.org/x/tools/cover | x/tools 0.52.0 | BSD-3-Clause | reading cover profiles |
+| golang.org/x/tools/cover | x/tools 0.53.0 | BSD-3-Clause | reading cover profiles |
 | `go tool covdata` | the Go toolchain's | BSD-3-Clause | converting a `GOCOVERDIR` |
 | gocyclo | 0.6.0 | BSD-3-Clause | cyclomatic complexity, as a library |
 | gocognit | 1.3.0 | MIT | cognitive complexity, as a library (lint runs the same version's CLI) |
 | golang.org/x/mod | 0.43.0 | BSD-3-Clause | reading `go.mod`'s module path |
-| golang.org/x/tools/go/{packages,ssa,callgraph/rta} | x/tools 0.52.0 | BSD-3-Clause | `cmd/testsupport`'s call graphs |
+| golang.org/x/tools/go/{packages,ssa,callgraph/rta} | x/tools 0.53.0 | BSD-3-Clause | `cmd/testsupport`'s call graphs |
 | testify | 1.12.1 | MIT | the Go tests |
 | shellspec | 0.28.1 | MIT | the shell tests (`spec/`) |
 

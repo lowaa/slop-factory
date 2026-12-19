@@ -137,7 +137,7 @@ ${STUB_PROJECT}/internal/y"
 ./internal/y'
     End
 
-    It 'skips, with a warning, a package a ... pattern finds that gremlins would mis-score'
+    It 'warns and skips a directory with a different package name in a ... pattern'
       STUB_GO_NAME=main
       When call mutation_expand './cmd/...'
       The status should be success
@@ -145,7 +145,7 @@ ${STUB_PROJECT}/internal/y"
       The stderr should include 'skipping /internal/x: its directory is not named for package main'
     End
 
-    It 'refuses a package named outright that gremlins would mis-score'
+    It 'refuses an explicit directory with a different package name'
       STUB_GO_NAME=main
       When call mutation_expand ./cmd/tool
       The status should eq 2
