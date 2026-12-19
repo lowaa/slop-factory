@@ -42,3 +42,10 @@ quality-reports/
 
 # mutation.sh --report (dev-tools/mutation)
 mutation-reports/
+
+# ed's Pi has a pattern for storing local state in here; we don't want that to leak in
+.pi
+
+# Playwright browser test output
+test-results/
+playwright-report/

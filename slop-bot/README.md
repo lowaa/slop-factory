@@ -86,6 +86,8 @@ beside them as `<db>.rolled-back`. See [CLI](docs/cli.md#setup-and-health).
   briefing, and the trust model
 - [Merge guard](docs/merge_guard.md): what it refuses, and how each harness
   enforces it
+- [Dev loop](docs/dev_loop.md): native hot reload, isolated dev daemon and
+  fast test commands
 - [Development](docs/development.md): repo layout, the test scripts and
   tiers, mutation testing, the fake harness, and how to add a harness
 - [Prerequisites](docs/dev_setup.md): what a machine needs, per OS
