@@ -167,6 +167,11 @@ class SessionTranscript {
   private generation = 0;
   private timer: number | null = null;
   private active = false;
+  private host: HTMLElement | null = null;
+  private follow = true;
+  private readonly onScroll = () => {
+    if (this.active) this.follow = this.isAtBottom();
+  };
 
   constructor(agentId: string, scrollHost: () => HTMLElement | null, ended: boolean) {
     this.agentId = agentId;
@@ -183,6 +188,7 @@ class SessionTranscript {
   resume(): void {
     if (this.active) return;
     this.active = true;
+    this.bindHost();
     if (!this.loaded && !this.loading) {
       void this.loadInitial();
       return;
@@ -193,6 +199,7 @@ class SessionTranscript {
 
   pause(): void {
     this.active = false;
+    this.unbindHost();
     if (this.timer !== null) {
       window.clearTimeout(this.timer);
       this.timer = null;
@@ -202,6 +209,31 @@ class SessionTranscript {
   destroy(): void {
     this.pause();
     this.generation++;
+  }
+
+  private bindHost(): void {
+    const host = this.scrollHost();
+    if (this.host === host) return;
+    this.unbindHost();
+    this.host = host;
+    this.host?.addEventListener("scroll", this.onScroll, { passive: true });
+  }
+
+  private unbindHost(): void {
+    if (!this.host) return;
+    this.host.removeEventListener("scroll", this.onScroll);
+    this.host = null;
+  }
+
+  private isAtBottom(): boolean {
+    const host = this.host;
+    if (!host) return true;
+    return host.scrollHeight - host.scrollTop - host.clientHeight <= 32;
+  }
+
+  private scrollToBottom(): void {
+    const host = this.host ?? this.scrollHost();
+    if (host) host.scrollTop = host.scrollHeight;
   }
 
   private schedule(): void {
@@ -247,6 +279,8 @@ class SessionTranscript {
       if (gen === this.generation) {
         this.loading = false;
         this.render();
+        this.bindHost();
+        if (this.follow) this.scrollToBottom();
         this.schedule();
       }
     }
@@ -312,10 +346,17 @@ class SessionTranscript {
   }
 
   private renderPreservingScroll(): void {
-    const host = this.scrollHost();
+    const host = this.host ?? this.scrollHost();
+    const shouldFollow = this.follow || this.isAtBottom();
     const top = host?.scrollTop ?? 0;
     this.render();
-    if (host) host.scrollTop = top;
+    if (!host) return;
+    if (shouldFollow) {
+      this.follow = true;
+      host.scrollTop = host.scrollHeight;
+    } else {
+      host.scrollTop = top;
+    }
   }
 
   private render(): void {

@@ -176,6 +176,50 @@ test.describe("ticket dialogs and drawer", () => {
     await expect(drawer.getByTestId("comment-form")).toBeVisible();
   });
 
+  test("session scroll follows new entries only while at the bottom", async ({ page }) => {
+    await page.clock.install();
+    const stamp = "2026-01-01T00:00:00.000Z";
+    const entries = Array.from({ length: 30 }, (_, i) => ({
+      pos: i + 1,
+      at: stamp,
+      kind: "assistant",
+      text: `entry ${i + 1}`,
+    }));
+    const api = mockApi(
+      [ticket({ id: "1", harnesses: [{ agent: "a1", role: "dev", state: "working", started: stamp }] })],
+      { transcripts: { a1: entries } },
+    );
+    await api.install(page);
+    await page.goto("/");
+    await card(page, "1").click();
+    const drawer = page.getByTestId("ticket-drawer");
+    await drawer.getByTestId("tab-session").click();
+    await expect(drawer.getByTestId("transcript-entry")).toHaveCount(30);
+
+    const body = drawer.locator(".drawer__body");
+    const atBottom = () =>
+      body.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight <= 32);
+    await expect.poll(atBottom).toBe(true);
+
+    await body.evaluate((el) => {
+      el.scrollTop = 0;
+      el.dispatchEvent(new Event("scroll"));
+    });
+    api.state.transcripts.a1.push({ pos: 31, at: stamp, kind: "assistant", text: "entry 31" });
+    await page.clock.fastForward(2050);
+    await expect(drawer.getByTestId("transcript-entry")).toHaveCount(31);
+    expect(await body.evaluate((el) => el.scrollTop)).toBeLessThan(50);
+
+    await body.evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+      el.dispatchEvent(new Event("scroll"));
+    });
+    api.state.transcripts.a1.push({ pos: 32, at: stamp, kind: "assistant", text: "entry 32" });
+    await page.clock.fastForward(2050);
+    await expect(drawer.getByTestId("transcript-entry")).toHaveCount(32);
+    await expect.poll(atBottom).toBe(true);
+  });
+
   test("renders markdown in ticket bodies and comments safely", async ({ page }) => {
     const body = [
       "Static page for `slop-hello`.",
