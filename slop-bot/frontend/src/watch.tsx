@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { Link } from "@slop-factory/router";
 import { ArrowLeft, ChevronRight } from "lucide-react";
 import type { GetDashboardResponse } from "../../webapi/gen/slopbot/web/v1/web_pb";
@@ -6,6 +6,10 @@ import { client } from "./queries";
 import { Transcript } from "./transcript";
 import { pageSize, type TranscriptSource } from "./transcript_reader";
 import { WatchLink } from "./watch_link";
+import { WorkerMessage } from "./attention";
+import { CommandFeedback } from "./commands";
+import Button from "@slop-factory/ui/button";
+import { WorkerControl } from "./worker_control";
 import "./watch.scss";
 
 function workerSource(agent: string): TranscriptSource {
@@ -42,14 +46,21 @@ export function WatchList({ data }: { data: GetDashboardResponse }) {
   );
 }
 
-export function Watch({ agent }: { agent: string }) {
+export function Watch({ agent, active }: { agent: string; active: boolean }) {
+  const [message, showMessage] = useState(false);
   const source = useMemo(() => workerSource(agent), [agent]);
   return (
     <div className="watch">
       <div className="worker-bar">
         <Link to="/" replace search={{ view: "watch" }}><ArrowLeft size={18} aria-hidden />Workers</Link>
         <h2>{agent}</h2>
+        {active && <Button aria-expanded={message} onClick={() => showMessage(!message)}>Message</Button>}
       </div>
+      {active && message && <div className="attention worker-message">
+        <CommandFeedback />
+        <WorkerMessage agent={agent} />
+      </div>}
+      <WorkerControl agent={agent} />
       <Transcript id={agent} source={source} />
     </div>
   );

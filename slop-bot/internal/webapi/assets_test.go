@@ -31,6 +31,10 @@ func TestPackagedShell(t *testing.T) {
 	assert.Contains(t, index.Body.String(), `data-exposed="true"`)
 	require.Equal(t, http.StatusOK, index.Code)
 	assert.Contains(t, index.Header().Get("Content-Security-Policy"), "frame-ancestors 'none'")
+	nonce := regexp.MustCompile(`<meta name="terminal-style" nonce="([A-Z2-7]+)">`).FindStringSubmatch(index.Body.String())
+	require.Len(t, nonce, 2)
+	assert.Contains(t, index.Header().Get("Content-Security-Policy"), "style-src 'self' 'nonce-"+nonce[1]+"'")
+	assert.NotContains(t, get("/index.html").Body.String(), nonce[1])
 	assets := regexp.MustCompile(`/assets/[^"]+`).FindAllString(index.Body.String(), -1)
 	require.GreaterOrEqual(t, len(assets), 2)
 	for _, path := range assets {
