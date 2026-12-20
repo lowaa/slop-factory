@@ -176,6 +176,71 @@ test.describe("ticket dialogs and drawer", () => {
     await expect(drawer.getByTestId("comment-form")).toBeVisible();
   });
 
+  test("session scroll follows new entries only while at the bottom", async ({ page }) => {
+    await page.clock.install();
+    const stamp = "2026-01-01T00:00:00.000Z";
+    const entries = Array.from({ length: 30 }, (_, i) => ({
+      pos: i + 1,
+      at: stamp,
+      kind: "assistant",
+      text: `entry ${i + 1}`,
+    }));
+    const api = mockApi(
+      [ticket({ id: "1", harnesses: [{ agent: "a1", role: "dev", state: "working", started: stamp }] })],
+      { transcripts: { a1: entries } },
+    );
+    await api.install(page);
+    await page.goto("/");
+    await card(page, "1").click();
+    const drawer = page.getByTestId("ticket-drawer");
+    await drawer.getByTestId("tab-session").click();
+    await expect(drawer.getByTestId("transcript-entry")).toHaveCount(30);
+
+    const body = drawer.locator(".drawer__body");
+    const atBottom = () =>
+      body.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight <= 32);
+    await expect.poll(atBottom).toBe(true);
+
+    await body.evaluate((el) => {
+      el.scrollTop = 0;
+      el.dispatchEvent(new Event("scroll"));
+    });
+    api.state.transcripts.a1.push({ pos: 31, at: stamp, kind: "assistant", text: "entry 31" });
+    await page.clock.fastForward(2050);
+    await expect(drawer.getByTestId("transcript-entry")).toHaveCount(31);
+    expect(await body.evaluate((el) => el.scrollTop)).toBeLessThan(50);
+
+    await body.evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+      el.dispatchEvent(new Event("scroll"));
+    });
+    api.state.transcripts.a1.push({ pos: 32, at: stamp, kind: "assistant", text: "entry 32" });
+    await page.clock.fastForward(2050);
+    await expect(drawer.getByTestId("transcript-entry")).toHaveCount(32);
+    await expect.poll(atBottom).toBe(true);
+  });
+
+  test("pastes/drops an image into a comment and renders it", async ({ page }) => {
+    const api = mockApi([ticket({ id: "1", title: "Image ticket" })]);
+    await api.install(page);
+    await page.goto("/");
+    await card(page, "1").click();
+    const drawer = page.getByTestId("ticket-drawer");
+    const input = drawer.getByTestId("comment-input");
+    await input.evaluate((el) => {
+      const data = new DataTransfer();
+      data.items.add(new File(["png"], "screen.png", { type: "image/png" }));
+      el.dispatchEvent(new DragEvent("drop", { dataTransfer: data, bubbles: true, cancelable: true }));
+    });
+    await expect(input).toHaveValue("![screen.png](/v1/attachments/a1b2c3d4e5f60718.png)");
+    expect(api.last("POST", "/v1/attachments").body.content_type).toBe("image/png");
+    await drawer.getByTestId("comment-submit").click();
+    await expect(drawer.locator('[data-testid="comment"] img')).toHaveAttribute(
+      "src",
+      "/v1/attachments/a1b2c3d4e5f60718.png",
+    );
+  });
+
   test("renders markdown in ticket bodies and comments safely", async ({ page }) => {
     const body = [
       "Static page for `slop-hello`.",

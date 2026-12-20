@@ -103,6 +103,15 @@
     color: var(--accent);
   }
 
+  img {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    margin: 0.35rem 0;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+  }
+
   table {
     display: block;
     max-width: 100%;

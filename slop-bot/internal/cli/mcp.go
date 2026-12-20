@@ -3,9 +3,14 @@ package cli
 import (
 	"bufio"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"mime"
+	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -180,6 +185,8 @@ func (a *app) callMCPTool(ctx context.Context, name string, raw json.RawMessage)
 		return mcpTicketTool(ctx, c, name, args, raw)
 	case name == "tell":
 		return mcpDecodedCall[api.Tell](ctx, c, api.TellRoute, raw)
+	case name == "attachment_upload":
+		return mcpAttachmentUpload(ctx, c, raw)
 	case name == "status":
 		res, err := control.Call(ctx, c, api.StatusRoute, nil)
 		if err != nil {
@@ -375,6 +382,38 @@ func mcpTicketBlock(ctx context.Context, c *control.Client, args mcpArgs, add bo
 	return prettyJSON(res)
 }
 
+func mcpAttachmentUpload(ctx context.Context, c *control.Client, raw json.RawMessage) (string, error) {
+	var in struct {
+		Path        string `json:"path"`
+		ContentType string `json:"content_type,omitempty"`
+	}
+	if err := json.Unmarshal(raw, &in); err != nil {
+		return "", fmt.Errorf("invalid arguments: %w", err)
+	}
+	if in.Path == "" {
+		return "", fmt.Errorf("path is required")
+	}
+	rawBytes, err := os.ReadFile(in.Path)
+	if err != nil {
+		return "", err
+	}
+	ctype := in.ContentType
+	if ctype == "" {
+		ctype = mime.TypeByExtension(filepath.Ext(in.Path))
+		if ctype == "" {
+			ctype = http.DetectContentType(rawBytes)
+		}
+	}
+	ctype = strings.TrimSpace(strings.Split(ctype, ";")[0])
+	out, err := control.Call(ctx, c, api.UploadAttachmentRoute, &api.NewImage{
+		Filename: filepath.Base(in.Path), ContentType: ctype, Data: base64.StdEncoding.EncodeToString(rawBytes),
+	})
+	if err != nil {
+		return "", err
+	}
+	return prettyJSON(out)
+}
+
 func mcpReview(ctx context.Context, c *control.Client, name string, raw json.RawMessage) (string, error) {
 	actions := map[string]string{"review_submit": "submit", "review_approve": "approve", "review_request_changes": "request-changes"}
 	var in api.ReviewCommand
@@ -475,6 +514,9 @@ func mcpReviewTools() []mcpTool {
 
 func mcpHumanTools() []mcpTool {
 	return []mcpTool{
+		{Name: "attachment_upload", Description: "Upload an image file and get back its URL and markdown image snippet for a ticket comment or message.", InputSchema: toolSchema(map[string]any{
+			"path": prop("string", "local path to an image file"), "content_type": prop("string", "optional MIME type"),
+		}, "path")},
 		{Name: "status", Description: "Show every agent: ticket, state, activity, model and progress note, plus pool use.", InputSchema: toolSchema(map[string]any{})},
 		{Name: "tell", Description: "Message an agent (by id or ticket id), every working agent with all, or the user. Human principal by default; interrupt stops its turn first.", InputSchema: toolSchema(map[string]any{
 			"to": prop("string", "agent id, ticket id, or user"), "text": prop("string", "message text"),

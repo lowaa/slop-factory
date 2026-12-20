@@ -132,6 +132,7 @@ func (a *app) root() *cobra.Command {
 		a.upgradeCmd(),
 		a.ticketCmd(),
 		a.mcpCmd(),
+		a.attachmentCmd(),
 		a.debtCmd(),
 		a.worktreesCmd(),
 		a.harnessCmd(),

@@ -29,31 +29,34 @@ import (
 // socket, with a shared bearer token (or none on a trusted LAN), and the
 // built web UI from web.ui_dir when present.
 type webServer struct {
-	logger      *slog.Logger
-	listen      string
-	uiDir       string
-	token       string
-	webhookPath string
-	api         http.Handler
-	webhooks    http.Handler
-	srv         *http.Server
-	ln          net.Listener
+	logger         *slog.Logger
+	listen         string
+	uiDir          string
+	token          string
+	webhookPath    string
+	api            http.Handler
+	webhooks       http.Handler
+	attachmentsDir string
+	srv            *http.Server
+	ln             net.Listener
 }
 
 type webOptions struct {
-	Logger      *slog.Logger
-	Listen      string
-	UIDir       string
-	Token       string
-	API         http.Handler
-	Webhooks    http.Handler
-	WebhookPath string
+	Logger         *slog.Logger
+	Listen         string
+	UIDir          string
+	Token          string
+	API            http.Handler
+	Webhooks       http.Handler
+	WebhookPath    string
+	AttachmentsDir string
 }
 
 func newWebServer(o *webOptions) *webServer {
 	w := &webServer{
 		logger: o.Logger, listen: o.Listen, uiDir: o.UIDir, token: o.Token,
 		api: o.API, webhooks: o.Webhooks, webhookPath: o.WebhookPath,
+		attachmentsDir: o.AttachmentsDir,
 	}
 	return w
 }
@@ -137,6 +140,18 @@ func (w *webServer) handler() http.Handler {
 			path = "/hooks/github"
 		}
 		mux.Handle(path, w.webhooks)
+	}
+	if w.attachmentsDir != "" {
+		mux.Handle("/v1/attachments/", serveAttachment(w.attachmentsDir))
+		// ServeMux redirects /v1/attachments to the subtree pattern; POST
+		// there is the control API's upload route, not a redirect.
+		mux.Handle("/v1/attachments", http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodPost {
+				w.api.ServeHTTP(rw, r)
+				return
+			}
+			http.NotFound(rw, r)
+		}))
 	}
 	mux.Handle("/v1/", w.api)
 	mux.Handle("/", w.uiHandler())
@@ -249,6 +264,6 @@ func (d *Daemon) buildWeb() *webServer {
 	return newWebServer(&webOptions{
 		Logger: d.opts.Logger, Listen: cfg.Web.Listen, UIDir: cfg.Web.UIDir,
 		Token: cfg.Web.Token, API: d.webAPIHandler(), Webhooks: hooks,
-		WebhookPath: cfg.Web.GitHubWebhookPath,
+		WebhookPath: cfg.Web.GitHubWebhookPath, AttachmentsDir: d.attachmentsDir,
 	})
 }

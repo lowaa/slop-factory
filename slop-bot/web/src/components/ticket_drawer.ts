@@ -1,3 +1,4 @@
+import { wireImageInput } from "../attachments";
 import { h } from "../dom";
 import { humanize, isBlocked } from "../columns";
 import { formatDateTime, principalLabel, repoLabel, timeAgo } from "../format";
@@ -148,6 +149,22 @@ export class TicketDrawer {
         void this.submitComment();
       }
     });
+    wireImageInput(
+      this.commentInput,
+      (markdown) => {
+        const start = this.commentInput.selectionStart ?? this.commentInput.value.length;
+        const end = this.commentInput.selectionEnd ?? start;
+        const before = this.commentInput.value.slice(0, start);
+        const after = this.commentInput.value.slice(end);
+        const separator = before && !before.endsWith("\n") ? "\n" : "";
+        this.commentInput.value = `${before}${separator}${markdown}${after}`;
+        this.commentInput.dispatchEvent(new Event("input", { bubbles: true }));
+      },
+      (message) => {
+        this.commentError.textContent = message;
+        this.commentError.hidden = false;
+      },
+    );
   }
 
   isOpen(): boolean {

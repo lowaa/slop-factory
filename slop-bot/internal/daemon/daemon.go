@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	osuser "os/user"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -100,16 +101,17 @@ type Daemon struct {
 	live *liveconfig.Live
 
 	// Set by build.
-	startedAt   time.Time
-	server      *control.Server
-	web         *webServer
-	agents      *agents.Manager
-	reviews     *reviews.Service
-	triggers    *triggers.Service
-	guard       *toolGuard
-	transcripts *store.Library
-	archive     *store.Archive
-	harnesses   *Harnesses
+	startedAt      time.Time
+	server         *control.Server
+	web            *webServer
+	attachmentsDir string
+	agents         *agents.Manager
+	reviews        *reviews.Service
+	triggers       *triggers.Service
+	guard          *toolGuard
+	transcripts    *store.Library
+	archive        *store.Archive
+	harnesses      *Harnesses
 	// A reload can create the shared tmux server for either driver,
 	// and the hook hub when the first TUI harness is added.
 	tmuxHost *sessionhost.Tmux
@@ -264,6 +266,7 @@ func (d *Daemon) build() (*lifecycle.Group, error) {
 		return nil, err
 	}
 	d.triggers = triggers.New(&triggers.Options{Config: d.live, History: triggers.GitHistory{Git: git}, State: d.state, Tickets: d.tickets, User: d.user, Clock: o.Clock})
+	d.attachmentsDir = filepath.Join(o.Paths.Data.Path, "attachments")
 	d.server = control.NewServer(&control.ServerOptions{Logger: o.Logger, Errors: ErrorCodes(), Version: version.String()})
 	d.routes()
 	d.web = d.buildWeb()
@@ -301,6 +304,7 @@ func (d *Daemon) build() (*lifecycle.Group, error) {
 		d.orphanedSessions(),
 		&lifecycle.Periodic{N: "repo triggers", Every: time.Hour, Clock: o.Clock, Logger: o.Logger, Run: d.triggers.Sweep},
 		d.workflowPoll(),
+		d.leadSweep(),
 	).BoundExits(shutdown.ExitWait, o.Clock), nil
 }
 
@@ -357,6 +361,7 @@ func (d *Daemon) routes() {
 	(&observeRoutes{agents: d.state.Agents, events: d.state.Events, transcripts: d.transcripts, clock: o.Clock}).register(d.server)
 	(&hookRoutes{hub: func() *hookHub { _, hub := d.tuiHost(); return hub }}).register(d.server)
 	(&worktreeRoutes{worktrees: d.agents}).register(d.server)
+	(&attachmentRoutes{dir: d.attachmentsDir, logger: o.Logger}).register(d.server)
 	(&healthRoutes{startedAt: func() time.Time { return d.startedAt }, socket: o.Paths.Socket(), feed: d.tickets}).register(d.server)
 }
 
