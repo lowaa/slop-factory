@@ -225,3 +225,41 @@ func TestHumanRequestChangesOnATaskGoesToItsDevOwner(t *testing.T) {
 	s3 := f.session()
 	assert.Contains(t, f.user(s3).Text, "cover the empty case")
 }
+
+func TestCommentOnAnApprovedTaskRevivesTheDevOwner(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, roleCfg)
+	ctx := context.Background()
+	tk := f.workflowTask("Add export")
+	f.await(agents.EventSpawned, heldFor(tk.ID))
+	f.mgr.WaitStarts()
+	s1 := f.session()
+	f.user(s1)
+	dev := f.agentFor(tk.ID)
+	f.roleTurn(s1, func() {
+		require.NoError(t, f.mgr.Review(ctx, ident.AgentPrincipal(dev.ID, tk.ID), "submit", "https://example.test/pr/1", "ready"))
+	})
+	f.await(agents.EventFinished, of(dev.ID))
+	f.await(agents.EventSpawned, heldFor(tk.ID))
+	f.mgr.WaitStarts()
+	s2 := f.session()
+	f.user(s2)
+	reviewer := f.agentFor(tk.ID)
+	require.Equal(t, state.PoolReview, reviewer.Pool)
+	f.roleTurn(s2, func() {
+		require.NoError(t, f.mgr.Review(ctx, ident.AgentPrincipal(reviewer.ID, tk.ID), "approve", "", "looks good"))
+	})
+	f.await(agents.EventFinished, of(reviewer.ID))
+
+	f.mgr.NoticeComment(ctx, ident.UserPrincipal(), tk.ID, "one more thing")
+	f.await(agents.EventSpawned, heldFor(tk.ID))
+	f.mgr.WaitStarts()
+	revived := f.agentFor(tk.ID)
+	assert.Equal(t, state.PoolDev, revived.Pool, "the revived owner is a dev, never the reviewer")
+	assert.NotEqual(t, reviewer.ID, revived.ID)
+	wf, err := f.state.Workflow.Get(ctx, tk.ID)
+	require.NoError(t, err)
+	assert.Equal(t, briefing.RoleDev, wf.Role)
+	s3 := f.session()
+	assert.Contains(t, f.user(s3).Text, "one more thing")
+}

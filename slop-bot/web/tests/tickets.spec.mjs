@@ -431,6 +431,7 @@ test.describe("ticket dialogs and drawer", () => {
       comment: "Split the API work",
     });
     await expect(drawer.getByTestId("drawer-workflow")).toContainText("Changes Requested");
+    await drawer.getByTestId("drawer-close").click();
 
     await card(page, "5").click();
     await expect(drawer.getByTestId("review-approve")).toBeVisible();
