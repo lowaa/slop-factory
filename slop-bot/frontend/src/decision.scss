@@ -1,0 +1,22 @@
+.evidence {
+  background: var(--color-rail);
+  padding-inline: var(--space-3);
+
+  summary {
+    cursor: pointer;
+    min-height: 44px;
+    padding-block: var(--space-3);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  p {
+    white-space: pre-wrap;
+  }
+}
+
+.answer-review {
+  width: min(100%, 44rem);
+  padding: var(--space-3);
+}

@@ -35,3 +35,22 @@ export const PhoneDecisions: StoryObj = {
   ...Decisions, globals: phone,
   render: () => <Example dark path="/?view=attention" initial={{ ...connected, snapshot: attention }} />,
 };
+
+export const Discuss: StoryObj = {
+  render: () => <Example path="/?view=attention" initial={{ ...connected, snapshot: attention }} />,
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole("button", { name: "Discuss with orchestrator" }));
+    await expect(await canvas.findByText("Conversations for ticket #7")).toBeVisible();
+    await expect(canvas.getByRole("link", { name: /Review component/ })).toHaveAttribute("href", expect.stringContaining("ask=5"));
+    await userEvent.click(canvas.getByText(/Question #5 · Include drafts/));
+    await expect(canvas.getByText("Worker recommendation · Yes")).toBeVisible();
+    await userEvent.click(canvas.getByRole("link", { name: "New ticket chat" }));
+    await expect(await canvas.findByLabelText("Ticket ID")).toHaveAttribute("readonly");
+    await expect(canvas.queryByLabelText("Send answer")).toBeNull();
+  },
+};
+
+export const PhoneDiscussion: StoryObj = {
+  ...Discuss, globals: phone,
+  render: () => <Example dark path="/?view=attention" initial={{ ...connected, snapshot: attention }} />,
+};

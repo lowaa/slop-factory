@@ -57,33 +57,49 @@ function Content({ connection, preferences, memory }: ShellProps & { memory: Cha
   }
   if (section.id !== "chat" && connection.snapshot) return <Dashboard data={connection.snapshot} />;
   if (section.id === "chat" && connection.chat) return connection.chat;
-  if (connection.snapshot) return <ChatWorkspace memory={memory} tickets={connection.snapshot.queue} />;
+  if (connection.snapshot) return <ChatWorkspace memory={memory} data={connection.snapshot} />;
   return <Empty connection={connection} section={section} />;
 }
 
-function usePaneFocus(menu: boolean, ticket: string | undefined, view: string) {
+function ticketTrigger(root: HTMLElement, origin: HTMLAnchorElement | null, ticket: string) {
+  const links = root.querySelectorAll<HTMLAnchorElement>("[data-ticket]");
+  return origin?.isConnected ? origin : Array.from(links).find(link => link.dataset.ticket === ticket);
+}
+
+function focusPane(root: HTMLElement | null, view: string, item: string | undefined, fallback: string) {
+  const target = view === "attention" && item?.startsWith("ask-") && document.getElementById(item);
+  if (target && root?.contains(target)) {
+    target.focus();
+    target.scrollIntoView?.({ block: "start" });
+    return;
+  }
+  const element = root?.querySelector<HTMLElement>(fallback) ?? root?.querySelector("h1");
+  element?.focus({ preventScroll: true });
+}
+
+function usePaneFocus(menu: boolean, view: string, item?: string) {
+  const { ticket, part } = useRoute();
   const root = useRef<HTMLDivElement>(null);
   const origin = useRef<HTMLAnchorElement | null>(null);
   const previous = useRef({ menu, ticket, view });
   useLayoutEffect(() => {
     const last = previous.current;
     previous.current = { menu, ticket, view };
-    let target = "h1";
-    if (menu) target = "nav [aria-current]";
-    else if (ticket) target = "aside h2";
-    else if (last.ticket && last.view === view && root.current) {
-      const links = root.current.querySelectorAll<HTMLAnchorElement>("[data-ticket]");
-      const trigger = origin.current?.isConnected ? origin.current
-        : Array.from(links).find(link => link.dataset.ticket === last.ticket);
+    if (menu) return focusPane(root.current, view, undefined, "nav [aria-current]");
+    if (ticket) {
+      if (!part) focusPane(root.current, view, undefined, "aside h2");
+      return;
+    }
+    if (last.ticket && last.view === view && root.current) {
+      const trigger = ticketTrigger(root.current, origin.current, last.ticket);
       origin.current = null;
       if (trigger) {
         trigger.focus({ preventScroll: true });
         return;
       }
-    } else if (last.menu && last.view === view) target = ".menu-button";
-    const element = root.current?.querySelector<HTMLElement>(target) ?? root.current?.querySelector("h1");
-    element?.focus({ preventScroll: true });
-  }, [menu, ticket, view]);
+    }
+    focusPane(root.current, view, item, last.menu && last.view === view ? ".menu-button" : "h1");
+  }, [menu, ticket, view, part, item]);
   function remember(event: React.MouseEvent) {
     if (event.target instanceof Element) origin.current = event.target.closest("a[data-ticket]");
   }
@@ -114,6 +130,15 @@ function focusKey(scope: ReturnType<typeof useRoute>["scope"]) {
   return scope.agent ?? scope.panel ?? scope.chat ?? scope.view;
 }
 
+function useLastChat(scope: ReturnType<typeof useRoute>["scope"]) {
+  const [lastChat, select] = useState<Pick<typeof scope, "chat" | "ask" | "subject">>();
+  const { chat, ask, subject } = scope;
+  if (chat && (chat !== lastChat?.chat || ask !== lastChat.ask || subject !== lastChat.subject)) {
+    select({ chat, ask, subject });
+  }
+  return lastChat;
+}
+
 export function Shell(props: ShellProps) {
   const { section, menu, ticket, scope, title } = useRoute();
   const desktop = !screens.useMatches("mobile", "down");
@@ -121,10 +146,9 @@ export function Shell(props: ShellProps) {
   const showMenu = !desktop && menu;
   const { connection } = props;
   const [memory] = useState(() => new ChatMemory());
-  const [lastChat, select] = useState<string>();
-  if (scope.chat && scope.chat !== lastChat) select(scope.chat);
+  const lastChat = useLastChat(scope);
   const view = section.id;
-  const { root, remember } = usePaneFocus(showMenu, ticket, focusKey(scope));
+  const { root, remember } = usePaneFocus(showMenu, focusKey(scope), connection.snapshot && scope.item);
   const positions = useRef(new Map<string, number>());
   // Detach before the mobile menu hides the pane. A hidden pane reads scrollTop as zero.
   const restore = useCallback((node: HTMLDivElement | null) => {

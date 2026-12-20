@@ -46,10 +46,10 @@ export class Draft {
     if (!this.state.busy) this.update({ text });
   };
 
-  async send(action: PromptAction, turnId: bigint, refresh: () => void) {
+  async send(action: PromptAction, turnId: bigint, refresh: () => void, context = "") {
     const { text, busy, retry } = this.state;
     if (busy || !text.trim()) return;
-    const attempt = retry ?? { id: this.id, text, turnId, action, requestId: newRequestId() };
+    const attempt = retry ?? { id: this.id, text: context + text, turnId, action, requestId: newRequestId() };
     this.update({ text, busy: true });
     try {
       await chats.sendPrompt(attempt, { timeoutMs });
@@ -66,13 +66,14 @@ export class Draft {
 }
 
 export class ChatMemory {
-  private drafts = new Map<bigint, Draft>();
+  private drafts = new Map<string, Draft>();
 
-  forChat(id: bigint) {
-    let draft = this.drafts.get(id);
+  forChat(id: bigint, ask = "") {
+    const key = id + "/" + ask;
+    let draft = this.drafts.get(key);
     if (!draft) {
       draft = new Draft(id);
-      this.drafts.set(id, draft);
+      this.drafts.set(key, draft);
     }
     return draft;
   }

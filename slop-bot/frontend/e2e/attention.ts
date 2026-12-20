@@ -6,18 +6,23 @@ import type { fixture } from "./fixture.ts";
 
 const question = (tab: Page) => tab.locator("section").filter({ has: tab.getByText("Which colour?", { exact: true }) });
 
+export function questions(db: DatabaseSync) {
+  db.exec("PRAGMA busy_timeout=5000");
+  const agent = db.prepare("SELECT id FROM agents WHERE ended_at IS NULL").get()?.id;
+  assert.equal(typeof agent, "string");
+  const add = db.prepare("INSERT INTO messages(sender,recipient,kind,body,created_at) VALUES(?, 'user','ask',?,?)");
+  const ask = (text: string, permission: string | null = null) => {
+    const id = add.run(String(agent), text, Date.now()).lastInsertRowid;
+    db.prepare("INSERT INTO asks(message_id,recommendation,permission) VALUES(?, 'Blue', ?)").run(id, permission);
+    return id;
+  };
+  return { ask, agent };
+}
+
 export async function decisions(page: Page, phone: Page, box: ReturnType<typeof fixture>, daemon: { origin: string; restart: () => Promise<void> }) {
   const db = new DatabaseSync(join(box.env.XDG_STATE_HOME, "slop-bot", "state.db"));
   try {
-    db.exec("PRAGMA busy_timeout=5000");
-    const agent = db.prepare("SELECT id FROM agents WHERE ended_at IS NULL").get()?.id;
-    assert.equal(typeof agent, "string");
-    const add = db.prepare("INSERT INTO messages(sender,recipient,kind,body,created_at) VALUES(?, 'user','ask',?,?)");
-    const ask = (text: string, permission: string | null = null) => {
-      const id = add.run(String(agent), text, Date.now()).lastInsertRowid;
-      db.prepare("INSERT INTO asks(message_id,recommendation,permission) VALUES(?, 'Blue', ?)").run(id, permission);
-      return id;
-    };
+    const { ask, agent } = questions(db);
     const first = ask("Which colour?");
     ask("Which size?");
     const stale = ask("Tool", JSON.stringify({

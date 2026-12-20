@@ -9,7 +9,7 @@ import "./navigation.scss";
 interface NavigationProps {
   connection: Connection;
   current: Section;
-  lastChat?: string;
+  lastChat?: { chat?: string; ask?: string; subject?: string };
   hidden: boolean;
   desktop: boolean;
   collapsed: boolean;
@@ -42,7 +42,7 @@ export function Navigation({ lastChat, connection, current, hidden, desktop, col
         <Link
           key={id}
           to="/"
-          search={{ view: id, chat: id === "chat" ? lastChat : undefined }}
+          search={{ view: id, ...(id === "chat" ? lastChat : {}) }}
           replace={!desktop}
           activeOptions={{ exact: true }}
           aria-current={current === id ? "page" : undefined}

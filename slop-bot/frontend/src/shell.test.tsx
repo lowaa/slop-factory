@@ -120,3 +120,19 @@ it("restores focus to the originating link when the agent and queue share a tick
   await user.keyboard("{Escape}");
   expect(document.activeElement).toBe(queueLink);
 });
+
+function PendingQuestion() {
+  const [store] = useState(() => new MemoryStore());
+  const [connection, setConnection] = useState<Connection>({ state: "error", retry() {
+    setConnection({ state: "connected", snapshot: busy });
+  } });
+  return <Shell preferences={store} connection={connection} />;
+}
+
+it.each(["5", "99"])("focuses the exact question or its stale notice after initial load for #%s", async id => {
+  await renderWithRouter(<QueryClientProvider client={fixtureCache()}><PendingQuestion /></QueryClientProvider>,
+    { initialPath: "/?view=attention&item=ask-" + id });
+  await userEvent.setup().click(screen.getByRole("button", { name: "Try again" }));
+  const target = id === "5" ? "Question #5" : "Question #99 is no longer pending.";
+  expect(await screen.findByText(target)).toBe(document.activeElement);
+});

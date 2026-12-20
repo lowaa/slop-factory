@@ -23,7 +23,8 @@ export function fixtureCache() {
   cache.setQueryDefaults(["chat-history"], { enabled: false });
   cache.setQueryDefaults(["chat-home"], { enabled: false });
   cache.setQueryData(["chat-options"], options);
-  cache.setQueryData(["chat-history", "", false, false], { pages: [{ chats: [running] }], pageParams: [""] });
+  cache.setQueryData(["chat-history", "", false, false, undefined], { pages: [{ chats: [running] }], pageParams: [""] });
+  cache.setQueryData(["chat-history", "", false, false, "7"], { pages: [{ chats: [running] }], pageParams: [""] });
   for (const ticket of tickets) {
     cache.setQueryData(ticketDetail(ticket.id).queryKey, create(GetTicketResponseSchema, {
       ticket, body: "Check the keyboard order and contrast of the navigation links.",

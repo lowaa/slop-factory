@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { useNavigate } from "@slop-factory/router";
+import { useRoute, validId } from "./routes";
 import { useQuery } from "@tanstack/react-query";
 import Button from "@slop-factory/ui/button";
 import { type Agent, type GetDashboardResponse as Snapshot, type Question, type Ticket } from "../../webapi/gen/slopbot/web/v1/web_pb";
@@ -64,18 +66,24 @@ function Permission({ q }: { q: Question }) {
   );
 }
 
-function Ask({ q, ticket }: { q: Question; ticket?: Ticket }) {
+export function Ask({ q, ticket, reviewing }: { q: Question; ticket?: Ticket; reviewing?: boolean }) {
+  const navigate = useNavigate();
   const key = "ask-" + q.id;
   const action = useAction(key);
   const { id: askId, agent } = q;
   return (
     <section>
-      <h3>{q.permission ? "Permission" : "Question"} #{q.id}</h3>
+      <h3 tabIndex={-1} id={key}>{q.permission ? "Permission" : "Question"} #{q.id}</h3>
       <Target ticket={ticket} agent={agent} item={key} />
       <small><When at={q.createdAt} /></small>
       <p><strong>{q.question}</strong></p>
       {q.recommend && <p>Recommended · {q.recommend}</p>}
       {q.permission ? <Permission q={q} /> : <>
+        {ticket && !reviewing && (
+          <Button onClick={() => void navigate({ to: "/", search: { view: "chat", ask: String(q.id), subject: ticket.id } })}>
+            Discuss with orchestrator
+          </Button>
+        )}
         <div className="choices">
           {[...new Set(q.options)].map(option => (
             <Button key={option} disabled={action.disabled} onClick={() => action.edit(option)}>{option}</Button>
@@ -145,12 +153,16 @@ function Message({ agent, ticket }: { agent: Agent; ticket?: Ticket }) {
 }
 
 export function Attention({ data }: { data: Snapshot }) {
+  const { scope: { item } } = useRoute();
+  const ask = item?.startsWith("ask-") && item.slice(4);
   const tickets = new Map(data.queue.map(t => [t.id, t]));
   const count = attentionCount(data);
   return (
     <div className="attention">
       <CommandFeedback />
       <h2>Needs attention · {count}</h2>
+      {ask && validId(ask) && !data.questions.some(q => String(q.id) === ask) &&
+        <p id={item} tabIndex={-1}>Question #{ask} is no longer pending.</p>}
       {!count && <p>You’re all caught up</p>}
       {data.questions.map(q => <Ask key={q.id} q={q} ticket={tickets.get(data.agents.find(a => a.id === q.agent)?.ticket ?? "")} />)}
       {data.queue.filter(t => t.status === "discussion").map(t => (

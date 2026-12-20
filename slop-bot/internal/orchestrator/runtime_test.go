@@ -134,6 +134,8 @@ func TestTurnAndPark(t *testing.T) {
 	assert.Equal(t, ident.AgentID("chat-1"), ws.Agent)
 	assert.Equal(t, "fallback", ws.Model)
 	assert.Contains(t, ws.Briefing, "developer orchestrator")
+	assert.Contains(t, ws.Briefing, "[reviews](review:ID)")
+	assert.Contains(t, ws.Briefing, "give advice only")
 	assert.Equal(t, map[string]string{api.AgentTokenEnv: ""}, ws.Env)
 	require.NoError(t, turn.Steer(f.ctx, "2", "focus"))
 	rep, err := s.Await(f.ctx, fake.RepUser)

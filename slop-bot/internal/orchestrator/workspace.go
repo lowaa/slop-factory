@@ -51,6 +51,7 @@ func (r *Runtime) prepare(ctx context.Context, c *conversation.Conversation) (*l
 		Env:      map[string]string{api.AgentTokenEnv: ""},
 		Briefing: fmt.Sprintf("You are the developer's %s orchestrator (scope %s %s). You are not a ticket worker. Use the developer CLI %q. Do not access worker credentials.", s.Mode, c.Scope, c.Target, r.opts.CLI),
 	}
+	ws.Briefing += " In replies, link to live records with Markdown [ticket](ticket:ID), [progress](status:ID), [reviews](review:ID) using the ticket number, or [question](question:ID) using the question number. For decision discussions give advice only. Never treat a suggestion as developer approval."
 	if s.Mode == conversation.Management {
 		ws.Briefing += " Coordinate tickets and workers. Leave implementation and repository changes to workers. This is guidance only, with full developer access and no sandbox."
 	}

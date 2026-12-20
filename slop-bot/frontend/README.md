@@ -212,3 +212,32 @@ pending state and latest assistant text in the live window. The component
 unmounts on session change. Keep file selection and microphone state
 scoped to that lifetime, respect disabled edits and cancel playback on
 unmount. This slot grants no permission to submit a prompt or upload.
+
+### Discussing a question
+
+Open a question from a ticket, the dashboard or **Needs attention**. Use
+**Discuss with orchestrator** to choose a conversation scoped to that
+ticket or create one with a fixed ticket ID. Opening the picker or chat
+spends no model turn. Expand the question to inspect the worker context
+included with each prompt. Orchestrators retain full developer access.
+The request for advice is guidance only.
+
+The discussion route uses `view=chat&ask=5&subject=7` for question 5 on
+ticket 7. The optional `chat` selects the session. The independent
+`ticket` and `part` parameters open evidence without changing the subject.
+Drafts and bookmarks are separate for each conversation and question pair.
+**Open chat** switches to that conversation's ordinary draft.
+
+**Review answer** (`panel=answer`) checks the latest dashboard before
+showing the developer's answer draft. Only **Send answer** submits it.
+**Back to attention** targets `item=ask-5` while the question is open,
+then the first remaining question or the inbox. An unavailable question
+never inherits a different question's controls. Permissions, merge
+approvals and ticket resolutions stay in their own cards.
+
+Orchestrator replies can use Markdown destinations `ticket:7`, `status:7`
+and `review:7` for the ticket, its progress and its pull requests, or
+`question:5` for an Attention card. The UI builds labels and read-only
+navigation from these kinds and positive decimal IDs. No model-supplied
+URL or label controls an application action. External links retain the
+shared Markdown viewer's scheme and new-tab rules.

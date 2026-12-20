@@ -18,17 +18,24 @@ export const sections = [
 
 export type Section = typeof sections[number]["id"];
 
+export function validId(value: string) {
+  return /^[1-9]\d{0,18}$/.test(value) && BigInt(value) <= 9223372036854775807n;
+}
+
 export function useRoute() {
   const search = useSearch({ strict: false });
   const section = sections.find(item => item.id === optionalString(search, "view")) ?? sections[0];
   const view = section.id;
   const chat = view === "chat" ? optionalString(search, "chat") : undefined;
-  const panel = view === "chat" ? optionalOneOf(search, "panel", ["new", "history"]) : undefined;
+  const panel = view === "chat" ? optionalOneOf(search, "panel", ["new", "history", "answer"]) : undefined;
   const ticket = view === "settings" || view === "watch" ? undefined : optionalString(search, "ticket");
   const menu = optionalOneOf(search, "menu", ["open"]) === "open";
   const repo = optionalString(search, "repo");
   const status = optionalString(search, "status");
   const agent = view === "watch" ? optionalString(search, "agent") : undefined;
-  const title = chat || panel ? "Conversations" : section.title;
-  return { section, title, ticket, menu, scope: { view, repo, status, agent, chat, panel, item: optionalString(search, "item") } };
+  const part = ticket ? optionalOneOf(search, "part", ["status", "review"]) : undefined;
+  const ask = view === "chat" ? optionalString(search, "ask") : undefined;
+  const subject = ask ? optionalString(search, "subject") : undefined;
+  const title = chat || panel || ask ? "Conversations" : section.title;
+  return { section, title, ticket, part, menu, scope: { ask, subject, view, repo, status, agent, chat, panel, item: optionalString(search, "item") } };
 }
