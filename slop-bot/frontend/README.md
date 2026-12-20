@@ -266,3 +266,24 @@ Use a .md, .markdown, .csv or .json title for structured previews. The
 current app cannot safely embed PDFs under its content security policy.
 Download them to open in a separate viewer. The bounded CSV preview is a
 candidate for the shared UI library if another project needs it.
+
+## Worker control
+
+Watch polls the [terminal lookup](../docs/web.md#worker-terminals) while
+visible. Only an explicit action imports xterm.js and FitAddon (both MIT),
+prepares a socket and attempts to acquire the lease. The service worker
+precaches the entry script and its CSS. The terminal chunk loads online.
+The packaged page supplies a fresh style nonce for xterm’s runtime styles.
+The adapter grants it synchronously during open, before writing any output.
+
+Keep terminal data outside the query cache and the command retry path.
+Forward keyboard events and reviewed text only. The emulator’s general
+data stream includes replies elicited by untrusted terminal escape sequences.
+The terminal has no link or clipboard add-ons. Native paste opens the
+same review field as the mobile controls.
+
+Run `node --experimental-strip-types --test e2e/terminal.e2e.ts` after
+packaging. The fixture uses the Pi RPC peer, a scripted TUI on a real
+PTY, a short lease and a daemon restart. Chromium emulates touch and a
+shrinking viewport. Use the device checklist for physical keyboards and
+mobile browser behaviour.

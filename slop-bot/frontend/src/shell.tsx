@@ -38,7 +38,7 @@ function Indicator({ connection }: { connection: Connection }) {
 function Content({ connection, preferences, memory }: ShellProps & { memory: ChatMemory }) {
   const { section, scope } = useRoute();
   const appearance = useAppearance(preferences);
-  if (scope.agent) return <Watch agent={scope.agent} />;
+  if (scope.agent) return <Watch key={scope.agent} agent={scope.agent} active={!!connection.snapshot?.agents.some(a => a.id === scope.agent)} />;
   if (section.id === "settings") {
     return (
       <div className="settings">

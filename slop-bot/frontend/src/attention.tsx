@@ -139,16 +139,14 @@ function Merge({ ticket, agent }: { ticket: Ticket; agent: Agent }) {
   );
 }
 
-function Message({ agent, ticket }: { agent: Agent; ticket?: Ticket }) {
-  const key = "message-" + agent.id;
-  const action = useAction(key);
+export function WorkerMessage({ agent }: { agent: string }) {
+  const action = useAction("message-" + agent);
   return (
-    <section>
-      <Target ticket={ticket} agent={agent.id} item={key} />
+    <>
       <p>Steer the current turn or queue text for the next one. Questions stay open. No permissions or merge rights change.</p>
-      <Reply label="Send message" action={action} send={() => action.submit("Message queued for " + agent.id,
-        requestId => client.sendMessage({ requestId, agent: agent.id, text: action.text }, timeout))} />
-    </section>
+      <Reply label="Send message" action={action} send={() => action.submit("Message queued for " + agent,
+        requestId => client.sendMessage({ requestId, agent, text: action.text }, timeout))} />
+    </>
   );
 }
 
@@ -181,7 +179,12 @@ export function Attention({ data }: { data: Snapshot }) {
         </section>
       ))}
       {!!data.agents.length && <h2>Message an agent</h2>}
-      {data.agents.map(a => <Message key={a.id} agent={a} ticket={tickets.get(a.ticket)} />)}
+      {data.agents.map(a => (
+        <section key={a.id}>
+          <Target ticket={tickets.get(a.ticket)} agent={a.id} item={"message-" + a.id} />
+          <WorkerMessage agent={a.id} />
+        </section>
+      ))}
     </div>
   );
 }

@@ -8,7 +8,10 @@ export default defineConfig({
     name: "slop-bot-worker",
     apply: "build",
     generateBundle(_, bundle) {
-      const assets = JSON.stringify(Object.keys(bundle).filter(path => path.startsWith("assets/")).toSorted());
+      // Keep lazy terminal code and styles out of the install download.
+      const assets = JSON.stringify(Object.values(bundle).flatMap(item =>
+        item.type === "chunk" && item.isEntry ? [item.fileName].concat(Array.from(item.viteMetadata!.importedCss)) : [],
+      ).toSorted());
       const source = readFileSync(new URL("./worker.js", import.meta.url), "utf8").replace("__ASSETS__", assets);
       const version = createHash("sha256").update(source).digest("hex");
       this.emitFile({ type: "asset", fileName: "worker.js", source: source.replace("__VERSION__", version) });

@@ -241,6 +241,24 @@ curl --fail-with-body -H "Origin: $base" -H 'Connect-Protocol-Version: 1' \
 
 ## Worker terminals
 
+Open **Watch** and choose a worker. Watching and closing the transcript
+do not take control. **Message** shares the draft and ordinary delivery
+action with Needs attention. Use **Join live** for a running terminal or
+**Take control** for a handover after the current turn. You can cancel
+while waiting. Another tab or CLI can hold control, including while a
+handover is pending. Drivers without a usable terminal still support Watch.
+
+In the terminal, **Keyboard** focuses the screen. Tab moves between
+controls. Use the **Tab** button to send a tab. For mobile keyboards,
+composed text or paste, use **Type or paste**. Review a single line of
+up to 16 KiB before sending. Control characters and directional overrides
+are rejected. Even without Enter, individual keys can trigger actions.
+**Detach and hand back** closes the terminal and reports the outcome.
+After a disconnect, check who holds control and choose **Reconnect** to
+start a fresh attachment. Input and unsent terminal text are discarded.
+
+### Browser transport
+
 Call `GetTerminal({agent})` with a worker ID. A ticket number cannot select a
 worker. The response gives the agent's `state`, a `holder` of `cli`, `web`
 or empty, and the available `mode`. An empty mode means attachment is
