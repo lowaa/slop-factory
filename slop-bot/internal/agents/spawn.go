@@ -33,7 +33,7 @@ func (m *Manager) spawn(ctx context.Context, t *tickets.Ticket, pool state.Pool)
 	if err != nil || !m.wantsAgent(ctx, t) {
 		return
 	}
-	if m.background.note(t) || m.poolFor(t) != pool {
+	if m.background.note(t) || m.poolFor(ctx, t) != pool {
 		// The start reserved a place at a different priority. Re-evaluate it.
 		return
 	}

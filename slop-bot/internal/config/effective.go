@@ -61,9 +61,20 @@ func (c *Config) Effective() []Setting {
 		urgent = "urgent pool off: urgent tickets share the normal pool"
 	}
 	e.add("concurrency.urgent.max_active", strconv.Itoa(c.Concurrency.Urgent.MaxActive), urgent)
+	roleNote := ""
+	if !c.Workflow.Enabled {
+		roleNote = "workflow off: role pools not used"
+	}
+	e.add("concurrency.leads.max_active", strconv.Itoa(c.Concurrency.Leads.MaxActive), roleNote)
+	e.add("concurrency.devs.max_active", strconv.Itoa(c.Concurrency.Devs.MaxActive), roleNote)
+	e.add("concurrency.reviewers.max_active", strconv.Itoa(c.Concurrency.Reviewers.MaxActive), roleNote)
 	live := fmt.Sprintf("%d × max_active", DefaultLivePerActive)
 	if c.derivedMaxLive() != DefaultLivePerActive*c.Concurrency.MaxActive {
-		live = "max_active + urgent.max_active"
+		if c.Workflow.Enabled {
+			live = "the slot total"
+		} else {
+			live = "max_active + urgent.max_active"
+		}
 	}
 	e.add("concurrency.background.max_weekly_usage", strconv.FormatFloat(c.Concurrency.Background.MaxWeeklyUsage, 'g', -1, 64), "")
 	e.derived("concurrency.max_live", strconv.Itoa(c.Concurrency.MaxLive), live)

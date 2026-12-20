@@ -20,6 +20,13 @@ func (m *Manager) PoolUsage() []PoolUsage {
 	if m.cfg().UrgentPool() {
 		out = append(out, PoolUsage{Pool: state.PoolUrgent, Max: limits.Urgent.MaxActive})
 	}
+	if m.cfg().Workflow.Enabled {
+		out = append(out,
+			PoolUsage{Pool: state.PoolLead, Max: limits.Leads.MaxActive},
+			PoolUsage{Pool: state.PoolDev, Max: limits.Devs.MaxActive},
+			PoolUsage{Pool: state.PoolReview, Max: limits.Reviewers.MaxActive},
+		)
+	}
 	m.slots.usage(out)
 	return out
 }

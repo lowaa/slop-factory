@@ -14,11 +14,14 @@ const (
 	KeyMaxActive       = "concurrency.max_active"
 	KeyUrgentMaxActive = "concurrency.urgent.max_active"
 	KeyMaxLive         = "concurrency.max_live"
+	KeyLeadsMaxActive  = "concurrency.leads.max_active"
+	KeyDevsMaxActive   = "concurrency.devs.max_active"
+	KeyReviewMaxActive = "concurrency.reviewers.max_active"
 )
 
 // ConcurrencyKeys is every key an override may change, in Effective's
 // order.
-var ConcurrencyKeys = []string{KeyMaxActive, KeyUrgentMaxActive, KeyMaxLive}
+var ConcurrencyKeys = []string{KeyMaxActive, KeyUrgentMaxActive, KeyLeadsMaxActive, KeyDevsMaxActive, KeyReviewMaxActive, KeyMaxLive}
 
 // MaxOverride bounds an override far above any machine's agents, so the
 // arithmetic deriving max_live and summing the slots can't wrap round and
@@ -66,6 +69,12 @@ func (c *Config) WithOverrides(overrides map[string]int) (*Config, error) {
 				v.add("%s: the urgent pool is off in the config file (0); turn it on there", key)
 			}
 			out.Concurrency.Urgent.MaxActive = n
+		case KeyLeadsMaxActive:
+			out.Concurrency.Leads.MaxActive = n
+		case KeyDevsMaxActive:
+			out.Concurrency.Devs.MaxActive = n
+		case KeyReviewMaxActive:
+			out.Concurrency.Reviewers.MaxActive = n
 		case KeyMaxLive:
 			out.Concurrency.MaxLive = n
 		default:

@@ -406,7 +406,7 @@ func (m *Manager) offerNormal(ctx context.Context, canYield bool) (pending []*ti
 			pending = append(pending, t)
 			continue
 		}
-		if m.offerStart(ctx, t) && m.poolFor(t) == state.PoolNormal {
+		if m.offerStart(ctx, t) {
 			waits++
 		}
 	}
@@ -426,7 +426,7 @@ func (m *Manager) serve(id ident.AgentID) {
 // held, and reports whether t still waits for a slot: one held by its
 // harness's plan limit doesn't, since a slot wouldn't start it.
 func (m *Manager) offerStart(ctx context.Context, t *tickets.Ticket) (waits bool) {
-	pool := m.poolFor(t)
+	pool := m.poolFor(ctx, t)
 	// Noted before admits, which reads it: a background ticket queues
 	// behind everyone.
 	m.background.note(t)
@@ -459,8 +459,26 @@ func (m *Manager) offerStart(ctx context.Context, t *tickets.Ticket) (waits bool
 	return !m.goStart(t.ID, pool, true, func(ctx context.Context) { m.spawn(ctx, t, pool) })
 }
 
-// poolFor is the pool t's agent starts in.
-func (m *Manager) poolFor(t *tickets.Ticket) state.Pool {
+// poolFor is the pool t's agent starts in. With the team workflow on,
+// lead, dev and reviewer agents each have their own pool; without it the
+// ordinary urgent and normal pools are unchanged.
+func (m *Manager) poolFor(ctx context.Context, t *tickets.Ticket) state.Pool {
+	if m.cfg().Workflow.Enabled {
+		wf, err := m.opts.State.Workflow.Find(ctx, t.ID)
+		if err == nil {
+			if wf == nil {
+				return state.PoolLead
+			}
+			switch wf.Role {
+			case "lead":
+				return state.PoolLead
+			case "dev":
+				return state.PoolDev
+			case "review":
+				return state.PoolReview
+			}
+		}
+	}
 	if t.Urgent && m.cfg().UrgentPool() {
 		return state.PoolUrgent
 	}
@@ -585,7 +603,40 @@ func (m *Manager) admits(pool state.Pool) bool { return m.slots.admits(pool, "")
 
 // couldStartNew reports whether any pool would admit new work now.
 func (m *Manager) couldStartNew() bool {
-	return m.admits(state.PoolNormal) || (m.cfg().UrgentPool() && m.admits(state.PoolUrgent))
+	if m.admits(state.PoolNormal) || (m.cfg().UrgentPool() && m.admits(state.PoolUrgent)) {
+		return true
+	}
+	for _, p := range m.rolePools() {
+		if m.admits(p) {
+			return true
+		}
+	}
+	return false
+}
+
+// rolePools are the team workflow's pools while it is enabled.
+func (m *Manager) rolePools() []state.Pool {
+	if !m.cfg().Workflow.Enabled {
+		return nil
+	}
+	return []state.Pool{state.PoolLead, state.PoolDev, state.PoolReview}
+}
+
+// poolLimit is pool's max_active from the limits in force.
+func (m *Manager) poolLimit(pool state.Pool) int {
+	limits := m.concurrency()
+	switch pool {
+	case state.PoolUrgent:
+		return limits.Urgent.MaxActive
+	case state.PoolLead:
+		return limits.Leads.MaxActive
+	case state.PoolDev:
+		return limits.Devs.MaxActive
+	case state.PoolReview:
+		return limits.Reviewers.MaxActive
+	default:
+		return limits.MaxActive
+	}
 }
 
 // slotPool is the pool whose slots an agent of pool takes. With the urgent
@@ -594,6 +645,9 @@ func (m *Manager) couldStartNew() bool {
 // wait for a slot that can never free.
 func (m *Manager) slotPool(pool state.Pool) state.Pool {
 	if pool == state.PoolUrgent && !m.cfg().UrgentPool() {
+		return state.PoolNormal
+	}
+	if !m.cfg().Workflow.Enabled && (pool == state.PoolLead || pool == state.PoolDev || pool == state.PoolReview) {
 		return state.PoolNormal
 	}
 	return pool

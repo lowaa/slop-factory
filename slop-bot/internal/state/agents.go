@@ -64,6 +64,9 @@ type Pool string
 const (
 	PoolNormal Pool = "normal"
 	PoolUrgent Pool = "urgent"
+	PoolLead   Pool = "lead"
+	PoolDev    Pool = "dev"
+	PoolReview Pool = "review"
 )
 
 // Worktree is one of an agent's git worktrees.

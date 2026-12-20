@@ -30,7 +30,7 @@ The loader is strict:
 "settings"; `slop-bot status --settings` prints every value the running
 daemon uses, and where it came from (the file, a default, derived, or a
 runtime override). `slop-bot concurrency set` overrides `max_active`,
-`urgent.max_active` and `max_live` without a restart; an override is kept in
+`urgent.max_active`, `lead`, `dev`, `review` and `max_live` without a restart; an override is kept in
 `state.db`, checked as this file is, and leaves the file alone. The autonomy
 budget stays on the file's slots. An override the file was since edited out
 from under (it no longer validates) is ignored at start, with a warning, and
@@ -106,8 +106,11 @@ Durations are Go duration strings: `15m`, `24h`, `720h`.
 | `repos[].triggers[].ticket.body_file` | path | none | Trusted file relative to the config file. With `template: audit` this [overrides the audit brief](#audit-overrides). Otherwise the text is used literally. With GitHub Issues the entire text is published in the repo's issue. |
 | `repos[].triggers[].ticket.background` | boolean | `false` | Use [spare capacity](concepts.md#background-work). The audit template always runs in the background. |
 | `concurrency.max_active` | int | `4` | Agents in a turn at once, in the normal pool; an attached agent holds a slot too, into its first turn after the hand-back (see [slots](concepts.md#slots)). At least 1. |
-| `concurrency.max_live` | int | derived: the larger of `3 * max_active` and `max_active + urgent.max_active` | Cap on live harness processes, working or waiting. At the cap, a start stops (parks) the longest-waiting idle agent, which is resumed when it next has work; see [slots](concepts.md#slots). Must be at least `max_active + urgent.max_active`. |
+| `concurrency.max_live` | int | derived: the larger of `3 * max_active` and the slot total | Cap on live harness processes, working or waiting. At the cap, a start stops (parks) the longest-waiting idle agent, which is resumed when it next has work; see [slots](concepts.md#slots). Must be at least the slot total: `max_active + urgent.max_active`, plus the three role pools while `workflow.enabled` is on. |
 | `concurrency.urgent.max_active` | int | `1` | Agents in a turn at once, in the urgent pool. `0` turns the urgent pool off: urgent tickets then run in the normal pool, and `status` shows no urgent pool. |
+| `concurrency.leads.max_active` | int | `4` | Agents in a turn at once in the team workflow lead pool (one lead per epic); only used while `workflow.enabled` is on. At least 1. |
+| `concurrency.devs.max_active` | int | `4` | Agents in a turn at once in the team workflow dev pool; only used while `workflow.enabled` is on. At least 1. |
+| `concurrency.reviewers.max_active` | int | `4` | Agents in a turn at once in the team workflow reviewer pool; only used while `workflow.enabled` is on. At least 1. |
 | `concurrency.background.max_weekly_usage` | number | `80` | Percent of a harness's weekly allowance at which no [background work](concepts.md#background-work) starts or takes a turn on it. Above 0, up to 100. |
 | `autonomy.enabled` | bool | `false` | Whether tickets that agents file are worked without a person. `slop-bot autonomy on\|off` overrides it at runtime and persists. |
 | `autonomy.tickets_per_agent` | int | `10` | Budget of outstanding agent-filed tickets, per agent slot (`max_active + urgent.max_active`). At least 1. |

@@ -111,6 +111,11 @@ type Concurrency struct {
 	MaxLive    int        `yaml:"max_live"`
 	Urgent     Pool       `yaml:"urgent"`
 	Background Background `yaml:"background"`
+	// Leads, Devs and Reviewers are the team workflow's per-role pools;
+	// they only apply while workflow.enabled is on.
+	Leads     Pool `yaml:"leads"`
+	Devs      Pool `yaml:"devs"`
+	Reviewers Pool `yaml:"reviewers"`
 }
 
 // Background bounds background tickets, which run only on spare capacity.
@@ -188,6 +193,7 @@ const (
 	DefaultLogLevel        = "info"
 	DefaultMaxActive       = 4
 	DefaultUrgentMaxActive = 1
+	DefaultRoleMaxActive   = 4
 	// DefaultMaxWeeklyUsage leaves a fifth of the week for feature work.
 	DefaultMaxWeeklyUsage = 80.0
 	// DefaultLivePerActive is max_live's default as a multiple of
@@ -368,6 +374,9 @@ func (c *Config) applyDefaults() {
 	}
 	orDefault(c, "concurrency.max_active", &c.Concurrency.MaxActive, DefaultMaxActive)
 	orDefault(c, "concurrency.urgent.max_active", &c.Concurrency.Urgent.MaxActive, DefaultUrgentMaxActive)
+	orDefault(c, "concurrency.leads.max_active", &c.Concurrency.Leads.MaxActive, DefaultRoleMaxActive)
+	orDefault(c, "concurrency.devs.max_active", &c.Concurrency.Devs.MaxActive, DefaultRoleMaxActive)
+	orDefault(c, "concurrency.reviewers.max_active", &c.Concurrency.Reviewers.MaxActive, DefaultRoleMaxActive)
 	orDefault(c, "concurrency.background.max_weekly_usage", &c.Concurrency.Background.MaxWeeklyUsage, DefaultMaxWeeklyUsage)
 	orDefault(c, "autonomy.tickets_per_agent", &c.Autonomy.TicketsPerAgent, DefaultTicketsPerAgent)
 	c.defaultHarnesses()
@@ -723,11 +732,24 @@ func (c *Config) validateConcurrency(v *validation) {
 	if c.Concurrency.Urgent.MaxActive < 0 {
 		v.add("concurrency.urgent.max_active: must not be negative (0 turns the urgent pool off)")
 	}
+	for key, n := range map[string]int{
+		"concurrency.leads.max_active":     c.Concurrency.Leads.MaxActive,
+		"concurrency.devs.max_active":      c.Concurrency.Devs.MaxActive,
+		"concurrency.reviewers.max_active": c.Concurrency.Reviewers.MaxActive,
+	} {
+		if n < 1 {
+			v.add("%s: must be at least 1", key)
+		}
+	}
 	if u := c.Concurrency.Background.MaxWeeklyUsage; !(u > 0 && u <= 100) {
 		v.add("concurrency.background.max_weekly_usage: %v isn't a percentage above 0, up to 100", u)
 	}
 	if c.Concurrency.MaxLive < c.Slots() {
-		v.add("concurrency.max_live: %d is below max_active + urgent.max_active (%d)", c.Concurrency.MaxLive, c.Slots())
+		if c.Workflow.Enabled {
+			v.add("concurrency.max_live: %d is below the slot total (%d)", c.Concurrency.MaxLive, c.Slots())
+		} else {
+			v.add("concurrency.max_live: %d is below max_active + urgent.max_active (%d)", c.Concurrency.MaxLive, c.Slots())
+		}
 	}
 }
 
