@@ -32,6 +32,16 @@ done | pi-peer "$@"
 `, { mode: 0o700 });
 }
 
+async function workerStatus(page: Page, field: "state" | "note", expected: string) {
+  await page.waitForFunction(async condition => {
+    const response = await fetch("/api/slopbot.web.v1.WebService/GetDashboard", {
+      method: "POST", headers: { "Connect-Protocol-Version": "1", "Content-Type": "application/json" }, body: "{}",
+    });
+    const dashboard = await response.json();
+    return dashboard.agents?.[0]?.[condition.field] === condition.expected;
+  }, { field, expected });
+}
+
 async function upload(page: Page) {
   const picker = page.getByLabel("Choose files");
   await page.context().setOffline(true);
@@ -117,12 +127,7 @@ await test("files survive restart and feedback targets the reviewed publication"
   desktop.setDefaultTimeout(10000);
   await desktop.goto(daemon.origin);
   await button(desktop, "Create conversation").click();
-  await desktop.waitForFunction(async () => {
-    const result = await fetch("/api/slopbot.web.v1.WebService/GetDashboard", {
-      method: "POST", headers: { "Connect-Protocol-Version": "1", "Content-Type": "application/json" }, body: "{}",
-    });
-    return (await result.json()).agents?.[0]?.state === "stalled";
-  });
+  await workerStatus(desktop, "state", "stalled");
   await upload(desktop);
   await desktop.waitForFunction(async () => {
     const result = await fetch("/api/slopbot.web.v1.MediaService/ListMedia", {
@@ -141,12 +146,7 @@ await test("files survive restart and feedback targets the reviewed publication"
   phone.setDefaultTimeout(10000);
   await phone.goto(daemon.origin + "/?view=chat&chat=1&ticket=1");
   await review(phone, first.id, first.agent);
-  await phone.waitForFunction(async () => {
-    const result = await fetch("/api/slopbot.web.v1.WebService/GetDashboard", {
-      method: "POST", headers: { "Connect-Protocol-Version": "1", "Content-Type": "application/json" }, body: "{}",
-    });
-    return (await result.json()).agents?.[0]?.note === "Received feedback";
-  });
+  await workerStatus(phone, "note", "Received feedback");
   const received = readFileSync(join(box.home, "workspace", "t1-sample", "received"), "utf8");
   assert.ok(received.includes(first.id));
   assert.ok(!received.includes(second.id));
