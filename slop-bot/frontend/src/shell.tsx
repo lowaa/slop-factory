@@ -117,7 +117,7 @@ function useReturn(scope: ReturnType<typeof useRoute>["scope"], showMenu: boolea
   useEffect(() => {
     if (!showMenu && !ticket) return undefined;
     const escape = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !event.defaultPrevented) close();
+      if (event.key === "Escape" && !event.defaultPrevented && !document.querySelector("dialog:modal")) close();
     };
     window.addEventListener("keydown", escape);
     return () => window.removeEventListener("keydown", escape);

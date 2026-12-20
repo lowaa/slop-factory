@@ -206,10 +206,10 @@ unseen chat activity without subtracting IDs for a count, and applies
 turn metadata even on empty checkpoints. The active tail owns the controls
 even while older pages are visible.
 
-Pass a `tools` component to `ChatWorkspace` for files or speech. Its
+Pass a `tools` component to `ChatWorkspace` for speech or other text tools. Its
 `ComposerTools` props carry the chat, draft text and edit callback,
 pending state and latest assistant text in the live window. The component
-unmounts on session change. Keep file selection and microphone state
+unmounts on session change. Keep microphone state
 scoped to that lifetime, respect disabled edits and cancel playback on
 unmount. This slot grants no permission to submit a prompt or upload.
 
@@ -241,3 +241,28 @@ and `review:7` for the ticket, its progress and its pull requests, or
 navigation from these kinds and positive decimal IDs. No model-supplied
 URL or label controls an application action. External links retain the
 shared Markdown viewer's scheme and new-tab rules.
+
+## Files
+
+Choose the paperclip to upload files or use the device picker for photos
+and videos. Touch devices also offer a camera shortcut. Paste or drop files
+into the composer. The draft holds up to eight ordered inputs, including
+transfers in progress. Leaving the conversation preserves transfers in
+the tab. Removing an input only removes it from the draft. After a lost
+upload response, check **Files → My uploads** before uploading again.
+
+**Review or share** opens a draft input. Choose a worker for a private
+upload and send it separately. **Files** also lists publications for the
+chat ticket or lets you select an active or recently completed ticket in
+global and repository chats. For older tickets use **Results** in ticket
+details. **Give feedback** targets the publishing worker with the displayed
+revision, even if another version appears. Delivery receipts report the
+[route at acceptance](../docs/web.md#file-inputs).
+
+The browser requests media metadata before playing the original URL with
+native controls. It reads at most 128 KiB for text files. Markdown over
+32,768 characters and CSV beyond 100 rows or 40 columns use plain text.
+Use a .md, .markdown, .csv or .json title for structured previews. The
+current app cannot safely embed PDFs under its content security policy.
+Download them to open in a separate viewer. The bounded CSV preview is a
+candidate for the shared UI library if another project needs it.

@@ -1,9 +1,11 @@
-import { useRef, useState, useSyncExternalStore, type ComponentType, type KeyboardEvent } from "react";
+import { useRef, useState, useSyncExternalStore, type HTMLAttributes, type ComponentType, type KeyboardEvent } from "react";
 import Button from "@slop-factory/ui/button";
 import { ArrowUp, ListPlus, Square } from "lucide-react";
-import { PromptAction, type Chat } from "../../webapi/gen/slopbot/web/v1/chat_pb";
+import { PromptAction, type Chat, type ChatHarness } from "../../webapi/gen/slopbot/web/v1/chat_pb";
 import { chats, timeoutMs } from "./chat_api";
 import type { Draft } from "./chat_draft";
+import { Capability } from "./capability";
+import { Inputs, Picker } from "./file_picker";
 import "./composer.scss";
 
 export interface ComposerTools {
@@ -18,6 +20,7 @@ interface Props {
   chat: Chat;
   draft: Draft;
   context?: string;
+  harness?: ChatHarness;
   connected: boolean;
   continuation: boolean;
   refresh: () => void;
@@ -61,12 +64,28 @@ function actionLabel(busy: boolean | undefined, retry: boolean, label: string) {
   return retry ? "Retry" : label;
 }
 
+function fileEvents(draft: Draft): HTMLAttributes<HTMLDivElement> {
+  return {
+    onDragOver: event => { if (event.dataTransfer.types.includes("Files")) event.preventDefault(); },
+    onDrop: event => {
+      if (!(event.target instanceof Node && event.currentTarget.contains(event.target)) || !event.dataTransfer.files.length) return;
+      event.preventDefault();
+      draft.add(event.dataTransfer.files);
+    },
+    onPaste: event => {
+      if (!(event.target instanceof Node && event.currentTarget.contains(event.target)) || !event.clipboardData.files.length) return;
+      event.preventDefault();
+      draft.add(event.clipboardData.files);
+    },
+  };
+}
+
 export function Composer(props: Props) {
   const { chat, draft, connected, continuation, refresh, queueLimit, tools: Tools, reply = "" } = props;
-  const { text, busy, error, retry } = useSyncExternalStore(draft.subscribe, draft.snapshot);
+  const { text, busy, error, retry, inputs } = useSyncExternalStore(draft.subscribe, draft.snapshot);
   const composing = useRef(false);
   const { action, label, blocked } = delivery(props);
-  const disabled = !!busy || !connected || !text.trim();
+  const disabled = !connected || !draft.ready();
   const cannotSend = disabled || (!retry && blocked);
   function send() {
     if (!cannotSend) void draft.send(action, chat.live ? chat.turnId : 0n, refresh, props.context);
@@ -79,7 +98,11 @@ export function Composer(props: Props) {
   }
 
   return (
-    <div className="composer">
+    <div className="composer" {...fileEvents(draft)}>
+      {!!inputs.length && <>
+        <Inputs draft={draft} inputs={inputs} disabled={!!busy} />
+        <Capability harness={props.harness} />
+      </>}
       {continuation && <output>Provider session unavailable. Continue starts a new session with a limited excerpt of saved history. Check for partial work first.</output>}
       {error && <p role="alert">{error}</p>}
       <textarea aria-label="Message" placeholder="Message the orchestrator" rows={2} value={text}
@@ -87,6 +110,7 @@ export function Composer(props: Props) {
         onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }} />
       {Tools && <Tools chat={chat} text={text} edit={draft.edit} disabled={!!busy} reply={reply} />}
       <div className="composer-actions">
+        <Picker draft={draft} disabled={!!busy} />
         {chat.live ? (
           <>
             <output>Working · {chat.queued.length}/{queueLimit} queued</output>

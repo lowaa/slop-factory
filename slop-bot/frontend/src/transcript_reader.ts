@@ -1,10 +1,12 @@
 import { Code, ConnectError } from "@connectrpc/connect";
-import type { Chat } from "../../webapi/gen/slopbot/web/v1/chat_pb";
+import type { ArtifactRef, Chat } from "../../webapi/gen/slopbot/web/v1/chat_pb";
 import type { Entry, TranscriptCursor } from "../../webapi/gen/slopbot/web/v1/web_pb";
+
+export type TranscriptEntry = Entry & { artifacts?: ArtifactRef[] };
 
 interface Page {
   chat?: Chat;
-  entries: Entry[];
+  entries: TranscriptEntry[];
   cursor: TranscriptCursor;
   older?: TranscriptCursor;
 }

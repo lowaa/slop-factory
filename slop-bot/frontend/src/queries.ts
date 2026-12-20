@@ -1,3 +1,4 @@
+import { MediaService } from "../../webapi/gen/slopbot/web/v1/media_pb";
 import { createContext } from "react";
 import { createClient } from "@connectrpc/connect";
 import { createConnectTransport } from "@connectrpc/connect-web";
@@ -11,6 +12,7 @@ const transport = createConnectTransport({ baseUrl: "/api" });
 export const chats = createClient(ChatService, transport);
 export const client = createClient(WebService, transport);
 const commands = createConnectTransport({ baseUrl: "/api", defaultTimeoutMs: 15000 });
+export const media = createClient(MediaService, commands);
 export const management = {
   ...createClient(ManagementService, commands),
   ...createClient(TicketContextService, commands),

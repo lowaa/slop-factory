@@ -2,8 +2,8 @@ import { Component, memo, useLayoutEffect, useMemo, useState } from "react";
 import Button from "@slop-factory/ui/button";
 import MarkdownView from "@slop-factory/ui/markdown_view";
 import { ArrowDown, Copy, Pause, Terminal } from "lucide-react";
-import type { Entry } from "../../webapi/gen/slopbot/web/v1/web_pb";
-import { TranscriptReader, type Bookmark, type Reading, type TranscriptSource } from "./transcript_reader";
+import { Gallery } from "./gallery";
+import { TranscriptReader, type Bookmark, type TranscriptEntry, type Reading, type TranscriptSource } from "./transcript_reader";
 import { chatLink } from "./chat_link";
 import "./transcript.scss";
 
@@ -33,7 +33,7 @@ function roleLabel(suggestion: boolean, kind: string) {
   return suggestion ? "Assistant suggestion" : labels[kind] ?? kind;
 }
 
-const Row = memo(function Row({ entry, pause, chat }: { entry: Entry; chat: boolean; pause: () => void }) {
+const Row = memo(function Row({ entry, pause, chat }: { entry: TranscriptEntry; chat: boolean; pause: () => void }) {
   const { position, kind, text, tool, isError, truncated, at } = entry;
   const suggestion = chat && kind === "assistant";
   return (
@@ -59,6 +59,8 @@ const Row = memo(function Row({ entry, pause, chat }: { entry: Entry; chat: bool
           {truncated && <em>Message truncated</em>}
         </>
       )}
+      {/* oxlint-disable-next-line react/no-array-index-key -- Ordered immutable inputs may repeat a revision. */}
+      {entry.artifacts?.map((ref, index) => <Gallery key={ref.revisionId + "-" + index} artifact={ref} />)}
     </article>
   );
 });

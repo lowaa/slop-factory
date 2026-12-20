@@ -1,4 +1,5 @@
 import { useContext, useLayoutEffect, useState, type ComponentType } from "react";
+import { Gallery } from "./gallery";
 import { Link, useRouter } from "@slop-factory/router";
 import { useQuery } from "@tanstack/react-query";
 import Button from "@slop-factory/ui/button";
@@ -42,7 +43,7 @@ function Context({ chat, options }: { chat: Chat; options?: Options }) {
   );
 }
 
-export function ChatContext({ chat, options }: { chat: Chat; options?: Options }) {
+export function ChatContext({ chat, options, draft }: { draft?: Draft; chat: Chat; options?: Options }) {
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const settings = chat.settings!;
@@ -80,6 +81,7 @@ export function ChatContext({ chat, options }: { chat: Chat; options?: Options }
           {error && <p role="alert">{error}</p>}
         </div>
       </details>
+      <Gallery chat={chat} draft={readOnly(chat, options) ? undefined : draft} />
       {chat.scope?.kind === "ticket" && <TicketLink id={chat.scope.target}> Details</TicketLink>}
     </div>
   );
@@ -104,17 +106,18 @@ function Session({ draft, options, tools, decision }: SessionProps) {
   useLayoutEffect(() => reader.watch(setReading), [reader]);
   const { tail } = reading;
   const chat = tail?.chat;
+  const available = !ask || !!decision;
   if (ask && chat) {
     if (chat.scope?.kind !== "ticket" || chat.scope.target !== subject) return <p role="alert">Conversation scope does not match this ticket.</p>;
     if (panel === "answer") return <ReviewAnswer ask={ask} subject={subject} />;
   }
   return (
     <>
-      {chat && <ChatContext chat={chat} options={options} />}
+      {chat && <ChatContext chat={chat} options={options} draft={available ? draft : undefined} />}
       {decision && <Evidence decision={decision} />}
-      {ask && !decision && <Unavailable ask={ask} />}
+      {!available && <Unavailable ask={ask} />}
       <TranscriptPanel reading={reading} reader={reader} bookmark={draft.bookmark} />
-      {chat && (!ask || decision) &&
+      {chat && available &&
         <SessionComposer chat={chat} reading={reading} reader={reader} draft={draft} decision={decision} options={options} tools={tools} />}
     </>
   );
@@ -129,7 +132,8 @@ function SessionComposer({ chat, reading, reader, draft, decision, options, tool
     return <p className="chat-notice">{chat.archived ? "Archived. Unarchive in conversation details to resume." : "Read only. Workspace or harness unavailable."}</p>;
   }
   return (
-    <Composer chat={chat} context={decision && discussionContext(decision)} connected={reading.status === "Live" && (!decision || connected)}
+    <Composer chat={chat} harness={options?.harnesses.find(h => h.name === chat.settings?.harness)}
+      context={decision && discussionContext(decision)} connected={reading.status === "Live" && (!decision || connected)}
       draft={draft} refresh={reader.connect} continuation={!chat.live && !chat.nativeResume && !!tail.cursor.position}
       queueLimit={options?.queueLimit ?? 0} tools={tools} reply={tail.entries.findLast(entry => entry.kind === "assistant")?.text} />
   );
