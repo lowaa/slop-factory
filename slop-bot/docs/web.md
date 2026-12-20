@@ -351,10 +351,10 @@ descriptor with base URL `/api`. Go builds and tests use the checked-in files.
 ## Inbox commands
 
 The browser adapter calls the following Go methods with a valid user
-principal and a `state.UserMessage` containing the exact agent ID, nonblank
-body and a fresh request ID for each user action. These methods add no routes.
+principal and a `state.UserMessage` containing the exact agent ID, text or
+files and a fresh request ID for each user action. These methods add no routes.
 
-- `Manager.SendMessage(ctx, user, message)` sends text. Even "merge" or
+- `Manager.SendMessage(ctx, user, message)` sends text or files. Even "merge" or
   "allow" is just text. Use the separate permission, discussion and merge
   operations for those decisions.
 - `Manager.AnswerQuestion(ctx, user, message, askID)` closes one ordinary
@@ -378,7 +378,7 @@ The Attention view uses developer-only commands on the generated WebService.
 They require the same origin checks as reads. The server supplies the user
 identity. No command accepts a principal or delegates a decision to a model.
 
-- SendMessage takes an exact agent ID and text. AnswerQuestion additionally
+- SendMessage takes an exact agent ID and text or files. AnswerQuestion also
   takes an open ordinary ask ID. Both return the durable message ID. A queue
   receipt confirms submission, not that a worker has read the message.
 - GetPermission takes the ask ID and agent ID. This on-demand preview is the
@@ -447,6 +447,53 @@ Origin needs `Sec-Fetch-Site: same-origin`. Keep URLs free of query
 parameters, names and credentials. Responses are private and must stay
 out of service worker caches.
 
+## File inputs
+
+Pass up to eight ordered `artifacts` to `SendPrompt`, `SendMessage` or
+`AnswerQuestion`. Each entry has `revisionId` (the exact Media ID) and
+`ticket` (empty for private uploads). A file alone is enough. Retry with
+the same text, ordered IDs, tickets, request ID and target. Use a new
+request ID to give the same input to a selected worker. Sharing with one
+worker does not make a private upload available through the agent CLI.
+
+A global chat accepts any explicitly selected developer input. A repository
+chat accepts worker publications only from that repository. A ticket chat
+or worker accepts publications only from its ticket. Mismatches look like
+missing versions. Delivery rechecks the scope and reads only the object
+store. Never pass filenames, paths or URLs as references.
+
+`GetChatOptions` reports `nativeImages` and `toolFiles` per adapter.
+Chat history and worker receipts include the server-selected `delivery`
+for each input at acceptance. The driver can change on handover, so the
+daemon selects the route again at delivery. A receipt does not guarantee
+the model understood the file.
+
+- `native` sends detected PNG, JPEG or WebP up to 4 MiB as typed images
+  to Codex, Claude Code or pi over RPC.
+- `staged` gives a tool-capable driver a read-only copy, including for
+  video and unknown formats. A tool and its permissions are still needed.
+- `unsupported` reports the limitation and sends no file content. TUI
+  drivers with inbox pointers use this route.
+
+Copies live under daemon state, outside ticket checkouts. Each chat run
+releases its copies after stopping. Workers keep theirs through parking,
+terminal hand-back and daemon restart until the worker ends. Startup
+clears abandoned copies under the instance lock. File modes protect
+against accidental edits. Developer tools still have host permissions.
+
+On resume or continuation, new inputs come first. Earlier distinct files
+fill the remaining slots up to eight. Unavailable history is marked in
+the prompt. Worker moves carry the eight most recent distinct references.
+Worker batches preserve message order and leave excess inputs queued.
+Cancelled chat follow-ups stay in history without becoming future inputs.
+Queued worker messages move intact to a same-ticket successor.
+
+For retention, both conversations.db and state.db expose a
+`file_references` view over retained messages, keyed by `revision_id`.
+Check both before collecting an object, including queued messages. The chat view names the conversation and the worker view records
+the recipient, original request agent and destination ticket separately
+from the publication ticket.
+
 ## Orchestrator conversations
 
 Use the generated `slopbot.web.v1.ChatService` at the same Connect base.
@@ -508,9 +555,8 @@ confining the model to a checkout.
   `resource_exhausted` before acceptance.
 - Treat all display content as untrusted. Only tool names and progress,
   user-visible text and generic notices are streamed. Native identifiers,
-  executable arguments and environments stay private. Artifact references
-  name an immutable revision ID. Prompt input rejects attachments until
-  the harness delivery path supports them.
+  executable arguments and environments stay private. See [File inputs](#file-inputs)
+  for the scope and delivery fields in history.
 
 ## Ticket management
 

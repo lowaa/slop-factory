@@ -2836,6 +2836,7 @@ type SendMessageRequest struct {
 	RequestId     string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
 	Agent         string                 `protobuf:"bytes,2,opt,name=agent,proto3" json:"agent,omitempty"`
 	Text          string                 `protobuf:"bytes,3,opt,name=text,proto3" json:"text,omitempty"`
+	Artifacts     []*ArtifactRef         `protobuf:"bytes,4,rep,name=artifacts,proto3" json:"artifacts,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2891,9 +2892,17 @@ func (x *SendMessageRequest) GetText() string {
 	return ""
 }
 
+func (x *SendMessageRequest) GetArtifacts() []*ArtifactRef {
+	if x != nil {
+		return x.Artifacts
+	}
+	return nil
+}
+
 type SendMessageResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	MessageId     int64                  `protobuf:"varint,1,opt,name=message_id,json=messageId,proto3" json:"message_id,omitempty"`
+	Artifacts     []*ArtifactRef         `protobuf:"bytes,2,rep,name=artifacts,proto3" json:"artifacts,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2935,12 +2944,20 @@ func (x *SendMessageResponse) GetMessageId() int64 {
 	return 0
 }
 
+func (x *SendMessageResponse) GetArtifacts() []*ArtifactRef {
+	if x != nil {
+		return x.Artifacts
+	}
+	return nil
+}
+
 type AnswerQuestionRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	RequestId     string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
 	Agent         string                 `protobuf:"bytes,2,opt,name=agent,proto3" json:"agent,omitempty"`
 	AskId         int64                  `protobuf:"varint,3,opt,name=ask_id,json=askId,proto3" json:"ask_id,omitempty"`
 	Text          string                 `protobuf:"bytes,4,opt,name=text,proto3" json:"text,omitempty"`
+	Artifacts     []*ArtifactRef         `protobuf:"bytes,5,rep,name=artifacts,proto3" json:"artifacts,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3003,9 +3020,17 @@ func (x *AnswerQuestionRequest) GetText() string {
 	return ""
 }
 
+func (x *AnswerQuestionRequest) GetArtifacts() []*ArtifactRef {
+	if x != nil {
+		return x.Artifacts
+	}
+	return nil
+}
+
 type AnswerQuestionResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	MessageId     int64                  `protobuf:"varint,1,opt,name=message_id,json=messageId,proto3" json:"message_id,omitempty"`
+	Artifacts     []*ArtifactRef         `protobuf:"bytes,2,rep,name=artifacts,proto3" json:"artifacts,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3045,6 +3070,13 @@ func (x *AnswerQuestionResponse) GetMessageId() int64 {
 		return x.MessageId
 	}
 	return 0
+}
+
+func (x *AnswerQuestionResponse) GetArtifacts() []*ArtifactRef {
+	if x != nil {
+		return x.Artifacts
+	}
+	return nil
 }
 
 type GetPermissionRequest struct {
@@ -3543,7 +3575,7 @@ var File_slopbot_web_v1_web_proto protoreflect.FileDescriptor
 
 const file_slopbot_web_v1_web_proto_rawDesc = "" +
 	"\n" +
-	"\x18slopbot/web/v1/web.proto\x12\x0eslopbot.web.v1\"\x18\n" +
+	"\x18slopbot/web/v1/web.proto\x12\x0eslopbot.web.v1\x1a\x19slopbot/web/v1/chat.proto\"\x18\n" +
 	"\x16GetCapabilitiesRequest\"M\n" +
 	"\x17GetCapabilitiesResponse\x12\x18\n" +
 	"\ahealthy\x18\x01 \x01(\bR\ahealthy\x12\x18\n" +
@@ -3803,24 +3835,28 @@ const file_slopbot_web_v1_web_proto_rawDesc = "" +
 	"\x05state\x18\x01 \x01(\tR\x05state\x12\x16\n" +
 	"\x06holder\x18\x02 \x01(\tR\x06holder\x12\x12\n" +
 	"\x04mode\x18\x03 \x01(\tR\x04mode\x12\x1a\n" +
-	"\bprotocol\x18\x04 \x01(\tR\bprotocol\"]\n" +
+	"\bprotocol\x18\x04 \x01(\tR\bprotocol\"\x98\x01\n" +
 	"\x12SendMessageRequest\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12\x14\n" +
 	"\x05agent\x18\x02 \x01(\tR\x05agent\x12\x12\n" +
-	"\x04text\x18\x03 \x01(\tR\x04text\"4\n" +
+	"\x04text\x18\x03 \x01(\tR\x04text\x129\n" +
+	"\tartifacts\x18\x04 \x03(\v2\x1b.slopbot.web.v1.ArtifactRefR\tartifacts\"o\n" +
 	"\x13SendMessageResponse\x12\x1d\n" +
 	"\n" +
-	"message_id\x18\x01 \x01(\x03R\tmessageId\"w\n" +
+	"message_id\x18\x01 \x01(\x03R\tmessageId\x129\n" +
+	"\tartifacts\x18\x02 \x03(\v2\x1b.slopbot.web.v1.ArtifactRefR\tartifacts\"\xb2\x01\n" +
 	"\x15AnswerQuestionRequest\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12\x14\n" +
 	"\x05agent\x18\x02 \x01(\tR\x05agent\x12\x15\n" +
 	"\x06ask_id\x18\x03 \x01(\x03R\x05askId\x12\x12\n" +
-	"\x04text\x18\x04 \x01(\tR\x04text\"7\n" +
+	"\x04text\x18\x04 \x01(\tR\x04text\x129\n" +
+	"\tartifacts\x18\x05 \x03(\v2\x1b.slopbot.web.v1.ArtifactRefR\tartifacts\"r\n" +
 	"\x16AnswerQuestionResponse\x12\x1d\n" +
 	"\n" +
-	"message_id\x18\x01 \x01(\x03R\tmessageId\"C\n" +
+	"message_id\x18\x01 \x01(\x03R\tmessageId\x129\n" +
+	"\tartifacts\x18\x02 \x03(\v2\x1b.slopbot.web.v1.ArtifactRefR\tartifacts\"C\n" +
 	"\x14GetPermissionRequest\x12\x14\n" +
 	"\x05agent\x18\x01 \x01(\tR\x05agent\x12\x15\n" +
 	"\x06ask_id\x18\x02 \x01(\x03R\x05askId\"H\n" +
@@ -3937,6 +3973,7 @@ var file_slopbot_web_v1_web_proto_goTypes = []any{
 	(*ApproveMergeRequest)(nil),       // 45: slopbot.web.v1.ApproveMergeRequest
 	(*ApproveMergeResponse)(nil),      // 46: slopbot.web.v1.ApproveMergeResponse
 	(*ConcurrencySetting)(nil),        // 47: slopbot.web.v1.ConcurrencySetting
+	(*ArtifactRef)(nil),               // 48: slopbot.web.v1.ArtifactRef
 }
 var file_slopbot_web_v1_web_proto_depIdxs = []int32{
 	4,  // 0: slopbot.web.v1.GetDashboardResponse.repositories:type_name -> slopbot.web.v1.Repository
@@ -3974,39 +4011,43 @@ var file_slopbot_web_v1_web_proto_depIdxs = []int32{
 	27, // 32: slopbot.web.v1.FollowTranscriptRequest.after:type_name -> slopbot.web.v1.TranscriptCursor
 	30, // 33: slopbot.web.v1.FollowTranscriptResponse.entries:type_name -> slopbot.web.v1.Entry
 	27, // 34: slopbot.web.v1.FollowTranscriptResponse.cursor:type_name -> slopbot.web.v1.TranscriptCursor
-	0,  // 35: slopbot.web.v1.WebService.GetCapabilities:input_type -> slopbot.web.v1.GetCapabilitiesRequest
-	2,  // 36: slopbot.web.v1.WebService.GetDashboard:input_type -> slopbot.web.v1.GetDashboardRequest
-	20, // 37: slopbot.web.v1.WebService.ListTickets:input_type -> slopbot.web.v1.ListTicketsRequest
-	22, // 38: slopbot.web.v1.WebService.GetTicket:input_type -> slopbot.web.v1.GetTicketRequest
-	24, // 39: slopbot.web.v1.WebService.FollowActivity:input_type -> slopbot.web.v1.FollowActivityRequest
-	35, // 40: slopbot.web.v1.WebService.SendMessage:input_type -> slopbot.web.v1.SendMessageRequest
-	37, // 41: slopbot.web.v1.WebService.AnswerQuestion:input_type -> slopbot.web.v1.AnswerQuestionRequest
-	39, // 42: slopbot.web.v1.WebService.GetPermission:input_type -> slopbot.web.v1.GetPermissionRequest
-	41, // 43: slopbot.web.v1.WebService.DecidePermission:input_type -> slopbot.web.v1.DecidePermissionRequest
-	28, // 44: slopbot.web.v1.WebService.GetTranscript:input_type -> slopbot.web.v1.GetTranscriptRequest
-	31, // 45: slopbot.web.v1.WebService.FollowTranscript:input_type -> slopbot.web.v1.FollowTranscriptRequest
-	33, // 46: slopbot.web.v1.WebService.GetTerminal:input_type -> slopbot.web.v1.GetTerminalRequest
-	43, // 47: slopbot.web.v1.WebService.ResolveDiscussion:input_type -> slopbot.web.v1.ResolveDiscussionRequest
-	45, // 48: slopbot.web.v1.WebService.ApproveMerge:input_type -> slopbot.web.v1.ApproveMergeRequest
-	1,  // 49: slopbot.web.v1.WebService.GetCapabilities:output_type -> slopbot.web.v1.GetCapabilitiesResponse
-	3,  // 50: slopbot.web.v1.WebService.GetDashboard:output_type -> slopbot.web.v1.GetDashboardResponse
-	21, // 51: slopbot.web.v1.WebService.ListTickets:output_type -> slopbot.web.v1.ListTicketsResponse
-	23, // 52: slopbot.web.v1.WebService.GetTicket:output_type -> slopbot.web.v1.GetTicketResponse
-	26, // 53: slopbot.web.v1.WebService.FollowActivity:output_type -> slopbot.web.v1.FollowActivityResponse
-	36, // 54: slopbot.web.v1.WebService.SendMessage:output_type -> slopbot.web.v1.SendMessageResponse
-	38, // 55: slopbot.web.v1.WebService.AnswerQuestion:output_type -> slopbot.web.v1.AnswerQuestionResponse
-	40, // 56: slopbot.web.v1.WebService.GetPermission:output_type -> slopbot.web.v1.GetPermissionResponse
-	42, // 57: slopbot.web.v1.WebService.DecidePermission:output_type -> slopbot.web.v1.DecidePermissionResponse
-	29, // 58: slopbot.web.v1.WebService.GetTranscript:output_type -> slopbot.web.v1.GetTranscriptResponse
-	32, // 59: slopbot.web.v1.WebService.FollowTranscript:output_type -> slopbot.web.v1.FollowTranscriptResponse
-	34, // 60: slopbot.web.v1.WebService.GetTerminal:output_type -> slopbot.web.v1.GetTerminalResponse
-	44, // 61: slopbot.web.v1.WebService.ResolveDiscussion:output_type -> slopbot.web.v1.ResolveDiscussionResponse
-	46, // 62: slopbot.web.v1.WebService.ApproveMerge:output_type -> slopbot.web.v1.ApproveMergeResponse
-	49, // [49:63] is the sub-list for method output_type
-	35, // [35:49] is the sub-list for method input_type
-	35, // [35:35] is the sub-list for extension type_name
-	35, // [35:35] is the sub-list for extension extendee
-	0,  // [0:35] is the sub-list for field type_name
+	48, // 35: slopbot.web.v1.SendMessageRequest.artifacts:type_name -> slopbot.web.v1.ArtifactRef
+	48, // 36: slopbot.web.v1.SendMessageResponse.artifacts:type_name -> slopbot.web.v1.ArtifactRef
+	48, // 37: slopbot.web.v1.AnswerQuestionRequest.artifacts:type_name -> slopbot.web.v1.ArtifactRef
+	48, // 38: slopbot.web.v1.AnswerQuestionResponse.artifacts:type_name -> slopbot.web.v1.ArtifactRef
+	0,  // 39: slopbot.web.v1.WebService.GetCapabilities:input_type -> slopbot.web.v1.GetCapabilitiesRequest
+	2,  // 40: slopbot.web.v1.WebService.GetDashboard:input_type -> slopbot.web.v1.GetDashboardRequest
+	20, // 41: slopbot.web.v1.WebService.ListTickets:input_type -> slopbot.web.v1.ListTicketsRequest
+	22, // 42: slopbot.web.v1.WebService.GetTicket:input_type -> slopbot.web.v1.GetTicketRequest
+	24, // 43: slopbot.web.v1.WebService.FollowActivity:input_type -> slopbot.web.v1.FollowActivityRequest
+	35, // 44: slopbot.web.v1.WebService.SendMessage:input_type -> slopbot.web.v1.SendMessageRequest
+	37, // 45: slopbot.web.v1.WebService.AnswerQuestion:input_type -> slopbot.web.v1.AnswerQuestionRequest
+	39, // 46: slopbot.web.v1.WebService.GetPermission:input_type -> slopbot.web.v1.GetPermissionRequest
+	41, // 47: slopbot.web.v1.WebService.DecidePermission:input_type -> slopbot.web.v1.DecidePermissionRequest
+	28, // 48: slopbot.web.v1.WebService.GetTranscript:input_type -> slopbot.web.v1.GetTranscriptRequest
+	31, // 49: slopbot.web.v1.WebService.FollowTranscript:input_type -> slopbot.web.v1.FollowTranscriptRequest
+	33, // 50: slopbot.web.v1.WebService.GetTerminal:input_type -> slopbot.web.v1.GetTerminalRequest
+	43, // 51: slopbot.web.v1.WebService.ResolveDiscussion:input_type -> slopbot.web.v1.ResolveDiscussionRequest
+	45, // 52: slopbot.web.v1.WebService.ApproveMerge:input_type -> slopbot.web.v1.ApproveMergeRequest
+	1,  // 53: slopbot.web.v1.WebService.GetCapabilities:output_type -> slopbot.web.v1.GetCapabilitiesResponse
+	3,  // 54: slopbot.web.v1.WebService.GetDashboard:output_type -> slopbot.web.v1.GetDashboardResponse
+	21, // 55: slopbot.web.v1.WebService.ListTickets:output_type -> slopbot.web.v1.ListTicketsResponse
+	23, // 56: slopbot.web.v1.WebService.GetTicket:output_type -> slopbot.web.v1.GetTicketResponse
+	26, // 57: slopbot.web.v1.WebService.FollowActivity:output_type -> slopbot.web.v1.FollowActivityResponse
+	36, // 58: slopbot.web.v1.WebService.SendMessage:output_type -> slopbot.web.v1.SendMessageResponse
+	38, // 59: slopbot.web.v1.WebService.AnswerQuestion:output_type -> slopbot.web.v1.AnswerQuestionResponse
+	40, // 60: slopbot.web.v1.WebService.GetPermission:output_type -> slopbot.web.v1.GetPermissionResponse
+	42, // 61: slopbot.web.v1.WebService.DecidePermission:output_type -> slopbot.web.v1.DecidePermissionResponse
+	29, // 62: slopbot.web.v1.WebService.GetTranscript:output_type -> slopbot.web.v1.GetTranscriptResponse
+	32, // 63: slopbot.web.v1.WebService.FollowTranscript:output_type -> slopbot.web.v1.FollowTranscriptResponse
+	34, // 64: slopbot.web.v1.WebService.GetTerminal:output_type -> slopbot.web.v1.GetTerminalResponse
+	44, // 65: slopbot.web.v1.WebService.ResolveDiscussion:output_type -> slopbot.web.v1.ResolveDiscussionResponse
+	46, // 66: slopbot.web.v1.WebService.ApproveMerge:output_type -> slopbot.web.v1.ApproveMergeResponse
+	53, // [53:67] is the sub-list for method output_type
+	39, // [39:53] is the sub-list for method input_type
+	39, // [39:39] is the sub-list for extension type_name
+	39, // [39:39] is the sub-list for extension extendee
+	0,  // [0:39] is the sub-list for field type_name
 }
 
 func init() { file_slopbot_web_v1_web_proto_init() }
@@ -4014,6 +4055,7 @@ func file_slopbot_web_v1_web_proto_init() {
 	if File_slopbot_web_v1_web_proto != nil {
 		return
 	}
+	file_slopbot_web_v1_chat_proto_init()
 	file_slopbot_web_v1_web_proto_msgTypes[41].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{

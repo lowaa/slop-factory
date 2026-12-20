@@ -34,9 +34,7 @@ func message(m *conversation.Message) *pb.ChatMessage {
 			}
 		}
 	}
-	for _, a := range m.Artifacts {
-		out.Artifacts = append(out.Artifacts, &pb.ArtifactRef{RevisionId: a.RevisionID})
-	}
+	out.Artifacts = Artifacts(m.Artifacts)
 	return out
 }
 

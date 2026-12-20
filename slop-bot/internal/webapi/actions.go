@@ -11,7 +11,9 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
+	"github.com/lowaa/slop-factory/slop-bot/internal/artifact"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/webapi/chat"
 	pb "github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1"
 	"github.com/lowaa/slop-factory/slop-bot/internal/webapi/reads"
 	"github.com/lowaa/slop-factory/ticketing/ident"
@@ -26,7 +28,9 @@ func actionError(err error) error {
 	switch {
 	case err == nil:
 		return nil
-	case errors.Is(err, tickets.ErrInvalid):
+	case errors.Is(err, artifact.ErrMissing):
+		return connect.NewError(connect.CodeNotFound, artifact.ErrMissing)
+	case errors.Is(err, tickets.ErrInvalid), errors.Is(err, artifact.ErrInvalid):
 		return invalidAction()
 	case errors.Is(err, state.ErrConflict), errors.Is(err, state.ErrNoAsk), errors.Is(err, agents.ErrNotPending),
 		errors.Is(err, agents.ErrTicketEnded), errors.Is(err, agents.ErrNotInDiscussion), errors.Is(err, tickets.ErrNotFound),
@@ -41,26 +45,48 @@ func validRequest(id string) bool { return len(id) <= 128 && strings.TrimSpace(i
 
 func (s *service) SendMessage(ctx context.Context, r *connect.Request[pb.SendMessageRequest]) (*connect.Response[pb.SendMessageResponse], error) {
 	m := r.Msg
-	if !validRequest(m.RequestId) || m.Agent == "" || strings.TrimSpace(m.Text) == "" {
-		return nil, invalidAction()
-	}
-	id, err := s.actions.Manager.SendMessage(ctx, ident.UserPrincipal(), &state.UserMessage{RequestID: m.RequestId, Agent: ident.AgentID(m.Agent), Body: m.Text})
+	id, files, err := s.workerMessage(ctx, m, 0)
 	if err != nil {
-		return nil, actionError(err)
+		return nil, err
 	}
-	return connect.NewResponse(&pb.SendMessageResponse{MessageId: id}), nil
+	return connect.NewResponse(&pb.SendMessageResponse{MessageId: id, Artifacts: files}), nil
 }
 
 func (s *service) AnswerQuestion(ctx context.Context, r *connect.Request[pb.AnswerQuestionRequest]) (*connect.Response[pb.AnswerQuestionResponse], error) {
 	m := r.Msg
-	if !validRequest(m.RequestId) || m.Agent == "" || m.AskId <= 0 || strings.TrimSpace(m.Text) == "" {
+	if m.AskId <= 0 {
 		return nil, invalidAction()
 	}
-	id, err := s.actions.Manager.AnswerQuestion(ctx, ident.UserPrincipal(), &state.UserMessage{RequestID: m.RequestId, Agent: ident.AgentID(m.Agent), Body: m.Text}, m.AskId)
+	id, files, err := s.workerMessage(ctx, m, m.AskId)
 	if err != nil {
-		return nil, actionError(err)
+		return nil, err
 	}
-	return connect.NewResponse(&pb.AnswerQuestionResponse{MessageId: id}), nil
+	return connect.NewResponse(&pb.AnswerQuestionResponse{MessageId: id, Artifacts: files}), nil
+}
+
+type workerMessage interface {
+	GetRequestId() string
+	GetAgent() string
+	GetText() string
+	GetArtifacts() []*pb.ArtifactRef
+}
+
+func (s *service) workerMessage(ctx context.Context, m workerMessage, askID int64) (int64, []*pb.ArtifactRef, error) {
+	refs, err := chat.References(m.GetArtifacts())
+	if err != nil || !validRequest(m.GetRequestId()) || m.GetAgent() == "" || (strings.TrimSpace(m.GetText()) == "" && len(refs) == 0) {
+		return 0, nil, invalidAction()
+	}
+	req := &state.UserMessage{RequestID: m.GetRequestId(), Agent: ident.AgentID(m.GetAgent()), Body: m.GetText(), Files: refs}
+	var id int64
+	if askID == 0 {
+		id, err = s.actions.Manager.SendMessage(ctx, ident.UserPrincipal(), req)
+	} else {
+		id, err = s.actions.Manager.AnswerQuestion(ctx, ident.UserPrincipal(), req, askID)
+	}
+	if err == nil && len(refs) > 0 {
+		refs, err = s.Messages.Files(ctx, id)
+	}
+	return id, chat.Artifacts(refs), actionError(err)
 }
 
 type Actions struct{ Manager *agents.Manager }

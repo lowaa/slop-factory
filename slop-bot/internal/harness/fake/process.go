@@ -243,7 +243,7 @@ func (f *proc) handle(m *inMsg, autonomous bool) {
 			return
 		}
 		f.record(transcript.Entry{Kind: transcript.User, Text: m.Text})
-		f.rep.report(Report{Rep: RepUser, Text: m.Text, From: m.From, MidTurn: f.inTurn})
+		f.rep.report(Report{Rep: RepUser, Files: m.Files, Text: m.Text, From: m.From, MidTurn: f.inTurn})
 		if autonomous {
 			f.write(outMsg{Ev: "turn_start"})
 			f.record(transcript.Entry{Kind: transcript.Assistant, Text: "echo: " + m.Text})

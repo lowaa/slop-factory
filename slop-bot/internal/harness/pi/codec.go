@@ -64,11 +64,18 @@ func newCodec(id string, resumed bool, log *slog.Logger) *codec {
 
 func (c *codec) nextID() string { return "slop-bot-" + strconv.FormatInt(c.request.Add(1), 10) }
 
+type imageInput struct {
+	Type      string `json:"type"`
+	MediaType string `json:"mimeType"`
+	Data      []byte `json:"data"`
+}
+
 type command struct {
-	ID                string `json:"id,omitempty"`
-	Type              string `json:"type"`
-	Message           string `json:"message,omitempty"`
-	StreamingBehavior string `json:"streamingBehavior,omitempty"`
+	Images            []imageInput `json:"images,omitempty"`
+	ID                string       `json:"id,omitempty"`
+	Type              string       `json:"type"`
+	Message           string       `json:"message,omitempty"`
+	StreamingBehavior string       `json:"streamingBehavior,omitempty"`
 }
 
 type stateData struct {
@@ -165,7 +172,13 @@ func (c *codec) Send(_ context.Context, w *rpcdriver.Wire, msg *harness.Message,
 	defer c.mu.Unlock()
 	id := c.nextID()
 	c.prompts[id] = msg
-	if err := rpcdriver.WriteJSON(w, command{ID: id, Type: "prompt", Message: msg.Text, StreamingBehavior: "steer"}, msg); err != nil {
+	var images []imageInput
+	for _, f := range msg.Files {
+		if f.Delivery == harness.Native {
+			images = append(images, imageInput{Type: "image", MediaType: f.MediaType, Data: f.Data})
+		}
+	}
+	if err := rpcdriver.WriteJSON(w, command{Images: images, ID: id, Type: "prompt", Message: msg.Text, StreamingBehavior: "steer"}, msg); err != nil {
 		delete(c.prompts, id)
 		return err
 	}

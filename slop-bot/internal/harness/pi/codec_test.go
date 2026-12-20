@@ -439,3 +439,17 @@ func TestAFailedSendLeavesNoPromptWaiting(t *testing.T) {
 	require.Error(t, c.Send(context.Background(), rpcdriver.NewWire(brokenPipe{}), &harness.Message{Text: "hi"}, false))
 	assert.Empty(t, c.prompts)
 }
+
+func TestNativeImageInput(t *testing.T) {
+	t.Parallel()
+	var buf bytes.Buffer
+	c := testCodec()
+	msg := &harness.Message{Text: "check", Files: []harness.File{
+		{FileRef: harness.FileRef{Delivery: harness.Native}, MediaType: "image/png", Data: []byte("pixels")},
+		{FileRef: harness.FileRef{Delivery: harness.Staged}, Path: "ignored"},
+	}}
+	require.NoError(t, c.Send(t.Context(), rpcdriver.NewWire(&buf), msg, true))
+	require.Contains(t, buf.String(), "cGl4ZWxz")
+	require.Contains(t, buf.String(), "image/png")
+	require.NotContains(t, buf.String(), "ignored")
+}

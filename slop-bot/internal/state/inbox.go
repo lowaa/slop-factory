@@ -8,14 +8,15 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/uptrace/bun"
-
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex"
 	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/uptrace/bun"
 )
 
 // UserMessage targets one agent, never whichever agent now owns a ticket.
 type UserMessage struct {
+	Files     []harness.FileRef
 	RequestID string
 	Agent     ident.AgentID
 	Body      string
@@ -34,11 +35,10 @@ type receiptRow struct {
 // A retry returns the original ID with no ticket to wake, even if the
 // agent has since ended. A different use of that key conflicts.
 func (m *Messages) QueueUserMessage(ctx context.Context, req *UserMessage, askID int64) (int64, ident.TicketID, error) {
-	if strings.TrimSpace(req.RequestID) == "" || strings.TrimSpace(req.Body) == "" {
+	if strings.TrimSpace(req.RequestID) == "" || (len(req.Files) == 0 && strings.TrimSpace(req.Body) == "") {
 		return 0, "", errors.New("state: a message needs a request ID and text")
 	}
-	hash := sha256.Sum256([]byte(req.Body))
-	receipt := &receiptRow{RequestID: req.RequestID, AgentID: string(req.Agent), AskID: askID, BodyHash: hash[:]}
+	receipt := req.receipt(askID)
 	var ticket ident.TicketID
 	err := m.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
 		replayed, err := receipt.replay(ctx, tx)
@@ -58,7 +58,7 @@ func (m *Messages) QueueUserMessage(ctx context.Context, req *UserMessage, askID
 			return fmt.Errorf("%w: no live agent %s", ErrConflict, req.Agent)
 		}
 		ticket = ident.TicketID(agent.TicketID)
-		n := &NewMessage{From: UserParty, To: AgentParty(req.Agent), Body: req.Body, Kind: KindTell}
+		n := req.message(ticket)
 		if askID != 0 {
 			if err := prepareAnswer(ctx, tx, n, askID); err != nil {
 				return err
@@ -88,7 +88,38 @@ func (r *receiptRow) record(ctx context.Context, tx *sqlitex.Tx, msg *Message) e
 	return err
 }
 
-func (r *receiptRow) replay(ctx context.Context, tx *sqlitex.Tx) (bool, error) {
+func (req *UserMessage) message(ticket ident.TicketID) *NewMessage {
+	n := &NewMessage{From: UserParty, To: AgentParty(req.Agent), Body: req.Body, Kind: KindTell}
+	if len(req.Files) > 0 {
+		n.Files = &MessageFiles{Ticket: ticket, Refs: req.Files}
+	}
+	return n
+}
+
+func (req *UserMessage) receipt(askID int64) *receiptRow {
+	hash := sha256.Sum256([]byte(req.Body))
+	digest := hash[:]
+	if len(req.Files) > 0 {
+		// Preserve the existing digest for text-only requests. The second
+		// digest binds ordered, scoped IDs independently of driver selection.
+		h := sha256.New()
+		for _, ref := range req.Files {
+			_, _ = fmt.Fprintf(h, "%q %q\n", ref.Ticket, ref.RevisionID)
+		}
+		digest = h.Sum(digest)
+	}
+	return &receiptRow{RequestID: req.RequestID, AgentID: string(req.Agent), AskID: askID, BodyHash: digest}
+}
+
+// FileReceipt lets the manager replay without reopening an expired file
+// or depending on a worker that may have been replaced since delivery.
+func (m *Messages) FileReceipt(ctx context.Context, req *UserMessage, askID int64) (int64, error) {
+	r := req.receipt(askID)
+	_, err := r.replay(ctx, m.db.Reader())
+	return r.MessageID, err
+}
+
+func (r *receiptRow) replay(ctx context.Context, tx sqlitex.Q) (bool, error) {
 	var prev receiptRow
 	found, err := sqlitex.ScanOne(ctx, tx.NewSelect().Model(&prev).Where("request_id = ?", r.RequestID))
 	if err != nil || !found {
@@ -118,4 +149,23 @@ func prepareAnswer(ctx context.Context, tx *sqlitex.Tx, n *NewMessage, askID int
 	n.Kind = KindAnswer
 	n.Body = fmt.Sprintf("Answer to your question #%d (%q):\n%s", askID, question, n.Body)
 	return nil
+}
+
+func (m *Messages) Files(ctx context.Context, id int64) ([]harness.FileRef, error) {
+	var row messageRow
+	err := m.db.Reader().NewSelect().Model(&row).Column("files").Where("id = ?", id).Scan(ctx)
+	if err != nil || row.Files == nil {
+		return nil, err
+	}
+	return row.Files.Refs, nil
+}
+
+// HandoverFiles excludes queued messages. Those move intact, including
+// their original receipt and the exact references in the request.
+func (m *Messages) HandoverFiles(ctx context.Context, agent ident.AgentID, ticket ident.TicketID, limit int) ([]harness.FileRef, error) {
+	var refs []harness.FileRef
+	err := m.db.Reader().NewRaw(`SELECT revision_id,ticket FROM file_references f JOIN messages m ON m.id=f.message_id
+ WHERE f.agent_id=? AND f.ticket_id=? AND m.status <> 'queued'
+ GROUP BY revision_id,ticket ORDER BY max(m.id) DESC, position LIMIT ?`, string(agent), string(ticket), limit).Scan(ctx, &refs)
+	return refs, err
 }

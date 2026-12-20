@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/lowaa/slop-factory/slop-bot/internal/fileinput"
 	"github.com/lowaa/slop-factory/slop-bot/internal/msgfmt"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/transcript"
@@ -86,6 +87,9 @@ func (m *Manager) movedFrom(ctx context.Context, t ident.TicketID) (*state.Agent
 func (m *Manager) takeOver(ctx context.Context, from *state.Agent, id ident.AgentID, t *tickets.Ticket, wts []*worktree.Worktree) string {
 	h := &handover{From: from, Ticket: t}
 	h.Asks = m.askAgain(ctx, from.ID, id)
+	if err := m.handoverFiles(ctx, from, id); err != nil {
+		m.opts.Logger.Warn("agents: handing files to successor", "err", err)
+	}
 	if n, err := m.opts.State.Messages.Readdress(ctx, from.ID, id); err != nil {
 		m.opts.Logger.Warn("agents: handing a moved agent's messages on", "agent", from.ID, "to", id, "err", err)
 	} else if n > 0 {
@@ -302,3 +306,17 @@ func (h *handover) writeSteps(b *strings.Builder) {
 // indentAfterFirst indents a multi-line message's lines after the first,
 // so it stays one list item.
 func indentAfterFirst(s string) string { return strings.ReplaceAll(s, "\n", "\n  ") }
+
+func (m *Manager) handoverFiles(ctx context.Context, from *state.Agent, to ident.AgentID) error {
+	msgs := m.opts.State.Messages
+	refs, err := msgs.HandoverFiles(ctx, from.ID, from.Ticket, fileinput.Limit)
+	if err != nil || len(refs) == 0 {
+		return err
+	}
+	_, err = msgs.Enqueue(ctx, &state.NewMessage{
+		From: state.UserParty, To: state.AgentParty(to), Kind: state.KindSystem,
+		Body:  "Files from the previous worker are context only.",
+		Files: &state.MessageFiles{Ticket: from.Ticket, Refs: refs},
+	})
+	return err
+}

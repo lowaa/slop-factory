@@ -6,10 +6,13 @@
 // assert on slop-bot's behaviour, not a model's.
 package fake
 
+import "github.com/lowaa/slop-factory/slop-bot/internal/harness"
+
 // Wire messages from slop-bot to the fake, on its stdin.
 type inMsg struct {
-	MidTurnOnly bool   `json:"mid_turn_only,omitempty"`
-	Op          string `json:"op"` // hello | user | interrupt | permission
+	Files       []harness.File `json:"files,omitempty"`
+	MidTurnOnly bool           `json:"mid_turn_only,omitempty"`
+	Op          string         `json:"op"` // hello | user | interrupt | permission
 	// ID and Allow of a permission answer; its Text is the reason.
 	ID    string `json:"id,omitempty"`
 	Allow bool   `json:"allow,omitempty"`
@@ -115,7 +118,8 @@ const (
 
 // Report is what the fake tells the test.
 type Report struct {
-	Rep string `json:"rep"`
+	Files []harness.File `json:"files,omitempty"`
+	Rep   string         `json:"rep"`
 	// ID is the conversation id, on started.
 	ID string `json:"id,omitempty"`
 	// Resumed is set on started when the fake was asked to resume ID.

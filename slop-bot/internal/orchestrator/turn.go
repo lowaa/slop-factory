@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/lowaa/slop-factory/slop-bot/internal/conversation"
+	"github.com/lowaa/slop-factory/slop-bot/internal/fileinput"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 )
@@ -26,13 +27,14 @@ var (
 )
 
 type launch struct {
+	first  *conversation.Message
 	h      harness.AIHarness
 	ws     *harness.Workspace
 	resume *harness.ConversationRef
-	text   string
 }
 
 type Turn struct {
+	files         fileinput.Target
 	Kind          string
 	id            int64
 	history       *conversation.Service
@@ -86,6 +88,7 @@ func (t *Turn) direct(ctx context.Context, m *conversation.Send) error {
 }
 
 func (t *Turn) run(l *launch) (err error) {
+	defer t.files.Copies.Release(t.files.Owner)
 	if err = t.ctx.Err(); err != nil {
 		return err
 	}
@@ -119,27 +122,46 @@ func (t *Turn) run(l *launch) (err error) {
 			return err
 		}
 	}
-	text := l.text
-	for {
-		if err = t.send(conv, text, false); err != nil {
-			return err
-		}
-		if err = t.follow(conv, l.h.Capabilities().TurnScopedSteer); err != nil {
-			return err
-		}
-		next := t.advance()
-		if next == nil {
-			return nil
-		}
-		text = next.Body
-	}
+	return t.prompts(conv, l)
 }
 
-func (t *Turn) send(c harness.Conversation, text string, mid bool) error {
+func (t *Turn) prompts(conv harness.Conversation, l *launch) error {
+	var prior []conversation.ArtifactRef
+	if t.Kind != Fresh {
+		var err error
+		prior, err = t.history.RecentFiles(t.ctx, t.id, fileinput.Limit)
+		if err != nil {
+			return err
+		}
+	}
+	for m := l.first; m != nil; m = t.advance() {
+		if err := t.send(conv, m, prior); err != nil {
+			return err
+		}
+		prior = nil
+		if err := t.follow(conv, l.h.Capabilities().TurnScopedSteer); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (t *Turn) send(c harness.Conversation, m *conversation.Message, prior []conversation.ArtifactRef) error {
 	if err := t.ctx.Err(); err != nil {
 		return err
 	}
-	return c.Send(t.ctx, &harness.Message{From: ident.UserPrincipal(), Text: text, MidTurnOnly: mid})
+	msg := &harness.Message{From: ident.UserPrincipal(), Text: m.Body, MidTurnOnly: m.Action == Steer}
+	if err := t.files.Add(t.ctx, msg, m.Artifacts); err != nil {
+		return err
+	}
+	t.files.AddContext(t.ctx, msg, prior)
+	if err := c.Send(t.ctx, msg); err != nil {
+		return err
+	}
+	if len(m.Artifacts) > 0 {
+		return t.history.FilesSent(t.ctx, m.ID)
+	}
+	return nil
 }
 
 func (t *Turn) follow(c harness.Conversation, canSteer bool) error {

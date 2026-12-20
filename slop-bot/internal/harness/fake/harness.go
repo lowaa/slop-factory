@@ -24,6 +24,7 @@ const (
 
 // Harness runs the fakeharness binary as an rpc-driven harness.
 type Harness struct {
+	Files harness.FileCapabilities
 	// Binary is the built fakeharness: the hand-over's TUI, and unless
 	// InProcess, each conversation.
 	Binary string
@@ -52,7 +53,7 @@ func (h *Harness) Driver() string { return Driver }
 
 // Capabilities implements harness.AIHarness.
 func (h *Harness) Capabilities() harness.Capabilities {
-	return harness.Capabilities{MidTurnSteer: !h.NoSteer, TurnScopedSteer: !h.NoSteer, OutlivesDaemon: h.hosted().Hosted()}
+	return harness.Capabilities{Files: h.Files, MidTurnSteer: !h.NoSteer, TurnScopedSteer: !h.NoSteer, OutlivesDaemon: h.hosted().Hosted()}
 }
 
 // Features implements harness.AIHarness.

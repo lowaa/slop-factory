@@ -65,7 +65,7 @@ func (r *Runtime) Direct(ctx context.Context, by ident.Principal, id int64, m *c
 	if by != ident.UserPrincipal() {
 		return tickets.ErrNotPermitted
 	}
-	if m.TurnID <= 0 || m.Role != "user" || (m.Action != Queue && m.Action != Steer) || len(m.Artifacts) != 0 {
+	if m.TurnID <= 0 || m.Role != "user" || (m.Action != Queue && m.Action != Steer) {
 		return conversation.ErrInvalid
 	}
 	t := r.activeTurn(id)
@@ -87,7 +87,13 @@ func (t *Turn) accept(c harness.Conversation, m *conversation.Send) error {
 	if m.Action == Queue && len(t.queue) >= QueueLimit {
 		return ErrCapacity
 	}
-	row, inserted, err := t.history.Append(t.ctx, t.id, m)
+	refs, err := t.files.Plan(t.ctx, m.Artifacts)
+	if err != nil {
+		return err
+	}
+	request := *m
+	request.Artifacts = refs
+	row, inserted, err := t.history.Append(t.ctx, t.id, &request)
 	if err != nil {
 		return err
 	}
@@ -95,7 +101,7 @@ func (t *Turn) accept(c harness.Conversation, m *conversation.Send) error {
 		return ErrReplay
 	}
 	if m.Action == Steer {
-		if err := t.send(c, m.Body, true); err != nil {
+		if err := t.send(c, row, nil); err != nil {
 			return errors.Join(err, t.history.RecordSteerFailure(context.Background(), t.id, m))
 		}
 		return nil

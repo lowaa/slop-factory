@@ -2,6 +2,7 @@ package codex
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -246,6 +247,16 @@ func textInput(text string) []protocol.UserInput {
 	return []protocol.UserInput{{Type: protocol.UserInputTypeText, Text: text}}
 }
 
+func userInput(msg *harness.Message) []protocol.UserInput {
+	input := textInput(msg.Text)
+	for _, f := range msg.Files {
+		if f.Delivery == harness.Native {
+			input = append(input, protocol.UserInput{Type: protocol.UserInputTypeImage, URL: "data:" + f.MediaType + ";base64," + base64.StdEncoding.EncodeToString(f.Data)})
+		}
+	}
+	return input
+}
+
 // Send starts a turn when idle and steers the running one otherwise
 // (turn/steer, which lands in the same turn: protocol spike). rpcdriver's
 // midTurn is not used: only the codec knows the turn's id, and whether a
@@ -266,7 +277,7 @@ func (c *codec) Send(_ context.Context, w *rpcdriver.Wire, msg *harness.Message,
 		return nil
 	case c.turnID != "":
 		_, err := c.request(w, &request{kind: reqSteer, msg: msg, turn: c.turnID}, protocol.MethodTurnSteer, &protocol.TurnSteerParams{
-			ThreadID: c.threadID, ExpectedTurnID: c.turnID, Input: textInput(msg.Text),
+			ThreadID: c.threadID, ExpectedTurnID: c.turnID, Input: userInput(msg),
 		})
 		return err
 	}
@@ -276,7 +287,7 @@ func (c *codec) Send(_ context.Context, w *rpcdriver.Wire, msg *harness.Message,
 func (c *codec) startTurn(w *rpcdriver.Wire, msg *harness.Message) error {
 	c.starting = true
 	_, err := c.request(w, &request{kind: reqTurn, msg: msg}, protocol.MethodTurnStart, &protocol.TurnStartParams{
-		ThreadID: c.threadID, Input: textInput(msg.Text), Effort: protocol.ReasoningEffort(c.opts.effort),
+		ThreadID: c.threadID, Input: userInput(msg), Effort: protocol.ReasoningEffort(c.opts.effort),
 	})
 	if err != nil {
 		c.starting = false

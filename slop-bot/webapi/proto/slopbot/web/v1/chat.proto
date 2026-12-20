@@ -38,6 +38,8 @@ message ChatHarness {
   repeated string efforts = 3;
   bool available = 4;
   bool turn_scoped_steer = 5;
+  bool native_images = 6;
+  bool tool_files = 7;
 }
 
 message GetChatOptionsRequest {}
@@ -108,6 +110,9 @@ message ListChatsResponse {
 
 message ArtifactRef {
   string revision_id = 1;
+  string ticket = 2;
+  // Output only. The selected route is native, staged or unsupported.
+  string delivery = 3;
 }
 
 enum PromptAction {

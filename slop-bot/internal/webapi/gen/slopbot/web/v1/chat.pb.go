@@ -222,6 +222,8 @@ type ChatHarness struct {
 	Efforts         []string               `protobuf:"bytes,3,rep,name=efforts,proto3" json:"efforts,omitempty"`
 	Available       bool                   `protobuf:"varint,4,opt,name=available,proto3" json:"available,omitempty"`
 	TurnScopedSteer bool                   `protobuf:"varint,5,opt,name=turn_scoped_steer,json=turnScopedSteer,proto3" json:"turn_scoped_steer,omitempty"`
+	NativeImages    bool                   `protobuf:"varint,6,opt,name=native_images,json=nativeImages,proto3" json:"native_images,omitempty"`
+	ToolFiles       bool                   `protobuf:"varint,7,opt,name=tool_files,json=toolFiles,proto3" json:"tool_files,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -287,6 +289,20 @@ func (x *ChatHarness) GetAvailable() bool {
 func (x *ChatHarness) GetTurnScopedSteer() bool {
 	if x != nil {
 		return x.TurnScopedSteer
+	}
+	return false
+}
+
+func (x *ChatHarness) GetNativeImages() bool {
+	if x != nil {
+		return x.NativeImages
+	}
+	return false
+}
+
+func (x *ChatHarness) GetToolFiles() bool {
+	if x != nil {
+		return x.ToolFiles
 	}
 	return false
 }
@@ -922,8 +938,11 @@ func (x *ListChatsResponse) GetNextPageToken() string {
 }
 
 type ArtifactRef struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	RevisionId    string                 `protobuf:"bytes,1,opt,name=revision_id,json=revisionId,proto3" json:"revision_id,omitempty"`
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	RevisionId string                 `protobuf:"bytes,1,opt,name=revision_id,json=revisionId,proto3" json:"revision_id,omitempty"`
+	Ticket     string                 `protobuf:"bytes,2,opt,name=ticket,proto3" json:"ticket,omitempty"`
+	// Output only. The selected route is native, staged or unsupported.
+	Delivery      string `protobuf:"bytes,3,opt,name=delivery,proto3" json:"delivery,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -961,6 +980,20 @@ func (*ArtifactRef) Descriptor() ([]byte, []int) {
 func (x *ArtifactRef) GetRevisionId() string {
 	if x != nil {
 		return x.RevisionId
+	}
+	return ""
+}
+
+func (x *ArtifactRef) GetTicket() string {
+	if x != nil {
+		return x.Ticket
+	}
+	return ""
+}
+
+func (x *ArtifactRef) GetDelivery() string {
+	if x != nil {
+		return x.Delivery
 	}
 	return ""
 }
@@ -1539,13 +1572,16 @@ const file_slopbot_web_v1_chat_proto_rawDesc = "" +
 	"\n" +
 	"repository\x18\x05 \x01(\tR\n" +
 	"repository\x12'\n" +
-	"\x0fticket_worktree\x18\x06 \x01(\bR\x0eticketWorktree\"\xaa\x01\n" +
+	"\x0fticket_worktree\x18\x06 \x01(\bR\x0eticketWorktree\"\xee\x01\n" +
 	"\vChatHarness\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12#\n" +
 	"\rdefault_model\x18\x02 \x01(\tR\fdefaultModel\x12\x18\n" +
 	"\aefforts\x18\x03 \x03(\tR\aefforts\x12\x1c\n" +
 	"\tavailable\x18\x04 \x01(\bR\tavailable\x12*\n" +
-	"\x11turn_scoped_steer\x18\x05 \x01(\bR\x0fturnScopedSteer\"\x17\n" +
+	"\x11turn_scoped_steer\x18\x05 \x01(\bR\x0fturnScopedSteer\x12#\n" +
+	"\rnative_images\x18\x06 \x01(\bR\fnativeImages\x12\x1d\n" +
+	"\n" +
+	"tool_files\x18\a \x01(\bR\ttoolFiles\"\x17\n" +
 	"\x15GetChatOptionsRequest\"\xdd\x01\n" +
 	"\x16GetChatOptionsResponse\x12'\n" +
 	"\x0fdefault_harness\x18\x01 \x01(\tR\x0edefaultHarness\x129\n" +
@@ -1601,10 +1637,12 @@ const file_slopbot_web_v1_chat_proto_rawDesc = "" +
 	"\tpage_size\x18\x06 \x01(\rR\bpageSize\"g\n" +
 	"\x11ListChatsResponse\x12*\n" +
 	"\x05chats\x18\x01 \x03(\v2\x14.slopbot.web.v1.ChatR\x05chats\x12&\n" +
-	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\".\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"b\n" +
 	"\vArtifactRef\x12\x1f\n" +
 	"\vrevision_id\x18\x01 \x01(\tR\n" +
-	"revisionId\"\x87\x02\n" +
+	"revisionId\x12\x16\n" +
+	"\x06ticket\x18\x02 \x01(\tR\x06ticket\x12\x1a\n" +
+	"\bdelivery\x18\x03 \x01(\tR\bdelivery\"\x87\x02\n" +
 	"\vChatMessage\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x12\n" +
 	"\x04role\x18\x02 \x01(\tR\x04role\x12\x12\n" +
