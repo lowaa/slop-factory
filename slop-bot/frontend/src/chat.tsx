@@ -14,6 +14,7 @@ import { NewChat } from "./new_chat";
 import { currentDecision, discussionContext, type Decision } from "./decision_context";
 import { Evidence, ReturnToAttention, ReviewAnswer, Unavailable } from "./decision";
 import { attentionCount } from "./attention_items";
+import { decisionText, statusText } from "./speech/readout";
 import { Connected } from "./queries";
 import { useRoute, validId } from "./routes";
 import { TranscriptPanel } from "./transcript";
@@ -93,13 +94,14 @@ function readOnly(chat: Chat, options?: Options) {
 }
 
 interface SessionProps {
+  data: GetDashboardResponse;
   draft: Draft;
   options?: Options;
   tools?: WorkspaceProps["tools"];
   decision?: Decision;
 }
 
-function Session({ draft, options, tools, decision }: SessionProps) {
+function Session({ data, draft, options, tools, decision }: SessionProps) {
   const { scope: { ask, subject, panel } } = useRoute();
   const [reader] = useState(() => new TranscriptReader(chatSource(draft.id), draft.bookmark));
   const [reading, setReading] = useState<Reading>({ status: "Loading", revision: 0, paused: draft.bookmark.paused });
@@ -118,15 +120,23 @@ function Session({ draft, options, tools, decision }: SessionProps) {
       {!available && <Unavailable ask={ask} />}
       <TranscriptPanel reading={reading} reader={reader} bookmark={draft.bookmark} />
       {chat && available &&
-        <SessionComposer chat={chat} reading={reading} reader={reader} draft={draft} decision={decision} options={options} tools={tools} />}
+        <SessionComposer data={data} chat={chat} reading={reading} reader={reader} draft={draft} decision={decision} options={options} tools={tools} />}
     </>
   );
 }
 
-function SessionComposer({ chat, reading, reader, draft, decision, options, tools }: SessionProps & {
+function voiceContext(data: GetDashboardResponse, chat: Chat, decision?: Decision) {
+  return {
+    attention: attentionCount(data), status: statusText(chat, data),
+    decision: decision && decisionText(decision), ask: decision?.q.id,
+  };
+}
+
+function SessionComposer({ data, chat, reading, reader, draft, decision, options, tools }: SessionProps & {
   chat: Chat; reading: Reading; reader: TranscriptReader;
 }) {
   const connected = useContext(Connected);
+  const { menu, ticket } = useRoute();
   const tail = reading.tail!;
   if (readOnly(chat, options)) {
     return <p className="chat-notice">{chat.archived ? "Archived. Unarchive in conversation details to resume." : "Read only. Workspace or harness unavailable."}</p>;
@@ -135,7 +145,8 @@ function SessionComposer({ chat, reading, reader, draft, decision, options, tool
     <Composer chat={chat} harness={options?.harnesses.find(h => h.name === chat.settings?.harness)}
       context={decision && discussionContext(decision)} connected={reading.status === "Live" && (!decision || connected)}
       draft={draft} refresh={reader.connect} continuation={!chat.live && !chat.nativeResume && !!tail.cursor.position}
-      queueLimit={options?.queueLimit ?? 0} tools={tools} reply={tail.entries.findLast(entry => entry.kind === "assistant")?.text} />
+      queueLimit={options?.queueLimit ?? 0} tools={tools} reply={tail.entries.findLast(entry => entry.kind === "assistant")}
+      voice={connected && !menu && !ticket ? voiceContext(data, chat, decision) : undefined} />
   );
 }
 
@@ -186,7 +197,7 @@ export function ChatWorkspace({ data, memory, tools }: WorkspaceProps) {
     if (panel === "new") return options.data && <NewChat tickets={tickets} options={options.data} ask={ask} subject={subject} />;
     if (!chat) return <Home tickets={tickets} options={options.data} />;
     if (!validId(chat)) return <p role="alert">Invalid conversation ID.</p>;
-    return <Session key={chat + "/" + ask} decision={decision} options={options.data} draft={memory.forChat(BigInt(chat), ask)} tools={tools} />;
+    return <Session data={data} key={chat + "/" + ask} decision={decision} options={options.data} draft={memory.forChat(BigInt(chat), ask)} tools={tools} />;
   }
   return (
     <div className="chat">

@@ -576,6 +576,42 @@ confining the model to a checkout.
   executable arguments and environments stay private. See [File inputs](#file-inputs)
   for the scope and delivery fields in history.
 
+## Speech in conversations
+
+Typing works with speech closed. In global, repository or ticket chat, open
+**Speech** and check the browser processing disclosures. The browser may
+send audio and playback text off device. Slop-bot receives text and keeps
+no recordings. For private work, leave speech closed. Filtering skips tool
+entries, code blocks and likely credentials, but cannot identify every
+sensitive phrase. Full replies keep the same filters. Automatic playback
+and announcements of increases in the attention count are optional.
+
+- **Dictate** appends one utterance. Edit the draft and choose **Review
+  message**. Enter and steering are unavailable for a dictated draft.
+  Clear it to start again with ordinary text.
+- **Hands-free** alternates listening and playback. Say “status” for a
+  local summary, “read reply” for the latest assistant response, or
+  “read decision” in a question discussion. With a blank draft, say
+  “message” followed by a prompt. Confirming it enables automatic reply
+  playback. Use **Interrupt and listen** during playback. Say “cancel”
+  while listening or use **Stop hands-free**. Closing speech, switching
+  conversations, losing connectivity or leaving the page ends the cycle.
+  Stopping speech leaves the worker and chat turn running.
+- To answer an ordinary question, open **Review answer** in the discussion.
+  Open speech there and dictate, or say “answer” followed by the response
+  in hands-free mode. Bare letters, “hey” and “confirm” cannot choose an
+  option. Review checks the question again. Cancelling the readback
+  leaves the draft editable. Leaving answer review discards the spoken
+  overlay and keeps any prior typed draft.
+
+Both harness modes have full developer access. A spoken draft always needs
+an explicit on-screen confirmation for its target and action. Playback
+must finish first when enabled. Muted, unsupported or filtered readbacks
+require reading the exact proposal on screen. To recover from playback
+failure, cancel review and mute before reviewing again. Editing or changing
+the target invalidates the review. Voice cannot grant permission, approve
+a merge or resolve a discussion.
+
 ## Ticket management
 
 Use **New ticket** in Dashboard or Work. Preparing requests refinement.

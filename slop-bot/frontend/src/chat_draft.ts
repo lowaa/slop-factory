@@ -17,6 +17,7 @@ interface Attempt {
 
 interface State {
   inputs: Input[];
+  dictated?: boolean;
   text: string;
   busy?: boolean;
   retry?: Attempt;
@@ -42,9 +43,13 @@ export class Draft {
   };
 
   private update(state: State) {
-    this.state = state;
+    this.state = { dictated: !!state.text && this.state.dictated, ...state };
     for (const notify of this.listeners) notify();
   }
+
+  dictate = (text: string) => {
+    if (!this.state.busy) this.update({ text, dictated: true, inputs: this.state.inputs });
+  };
 
   edit = (text: string) => {
     if (!this.state.busy) this.update({ text, inputs: this.state.inputs });

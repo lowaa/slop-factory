@@ -2,6 +2,9 @@ import { useRef, useState, useSyncExternalStore, type HTMLAttributes, type Compo
 import Button from "@slop-factory/ui/button";
 import { ArrowUp, ListPlus, Square } from "lucide-react";
 import { PromptAction, type Chat, type ChatHarness } from "../../webapi/gen/slopbot/web/v1/chat_pb";
+import type { Entry } from "../../webapi/gen/slopbot/web/v1/web_pb";
+import { ConversationSpeech } from "./speech/conversation";
+import { chatTarget } from "./speech/readout";
 import { chats, timeoutMs } from "./chat_api";
 import type { Draft } from "./chat_draft";
 import { Capability } from "./capability";
@@ -26,7 +29,8 @@ interface Props {
   refresh: () => void;
   queueLimit: number;
   tools?: ComponentType<ComposerTools>;
-  reply?: string;
+  reply?: Entry;
+  voice?: { attention: number; status: string; decision?: string; ask?: bigint };
 }
 
 function Stop({ chat, refresh }: Pick<Props, "chat" | "refresh">) {
@@ -80,9 +84,18 @@ function fileEvents(draft: Draft): HTMLAttributes<HTMLDivElement> {
   };
 }
 
+function promptTarget({ chat, draft, voice }: Props, label: string) {
+  const { retry, inputs } = draft.snapshot();
+  const action = retry ? "Retry " + Object.entries(PromptAction).find(([, id]) => id === retry.action)?.[0] : label;
+  const turn = retry?.turnId ?? chat.turnId;
+  const context = voice?.ask ? " with context for question " + voice.ask : "";
+  const files = inputs.length ? ". Include " + inputs.length + " attached " + (inputs.length === 1 ? "file" : "files") : "";
+  return action + " to " + chatTarget(chat) + (turn ? " turn " + turn : "") + context + " with full developer access" + files;
+}
+
 export function Composer(props: Props) {
-  const { chat, draft, connected, continuation, refresh, queueLimit, tools: Tools, reply = "" } = props;
-  const { text, busy, error, retry, inputs } = useSyncExternalStore(draft.subscribe, draft.snapshot);
+  const { chat, draft, connected, continuation, refresh, tools: Tools, reply, voice } = props;
+  const { text, busy, error, retry, inputs, dictated } = useSyncExternalStore(draft.subscribe, draft.snapshot);
   const composing = useRef(false);
   const { action, label, blocked } = delivery(props);
   const disabled = !connected || !draft.ready();
@@ -94,7 +107,7 @@ export function Composer(props: Props) {
     if (event.key !== "Enter" || event.shiftKey || composing.current || event.nativeEvent.isComposing || event.keyCode === 229) return;
     event.preventDefault();
     // A session restart or an uncertain delivery always needs a deliberate choice.
-    if (!event.repeat && !continuation && !retry) send();
+    if (!dictated && !event.repeat && !continuation && !retry) send();
   }
 
   return (
@@ -108,23 +121,39 @@ export function Composer(props: Props) {
       <textarea aria-label="Message" placeholder="Message the orchestrator" rows={2} value={text}
         readOnly={busy} onChange={event => draft.edit(event.target.value)} onKeyDown={key}
         onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }} />
-      {Tools && <Tools chat={chat} text={text} edit={draft.edit} disabled={!!busy} reply={reply} />}
-      <div className="composer-actions">
-        <Picker draft={draft} disabled={!!busy} />
-        {chat.live ? (
-          <>
-            <output>Working · {chat.queued.length}/{queueLimit} queued</output>
-            <Stop key={chat.turnId} chat={chat} refresh={refresh} />
-            {chat.canSteer && !retry && (
-              <Button disabled={disabled} onClick={() => void draft.send(PromptAction.STEER, chat.turnId, refresh, props.context)}>Steer</Button>
-            )}
-          </>
-        ) : <small>{continuation || retry ? "Review before sending" : "Shift + Enter for a new line"}</small>}
-        <Button variant="primary" disabled={cannotSend} onClick={send}>
-          {chat.live ? <ListPlus size={18} aria-hidden /> : <ArrowUp size={18} aria-hidden />}
-          {actionLabel(busy, !!retry, label)}
-        </Button>
-      </div>
+      {Tools && <Tools chat={chat} text={text} edit={draft.edit} disabled={!!busy} reply={reply?.text ?? ""} />}
+      {voice && connected && <ConversationSpeech kind="message" {...voice} reply={reply}
+        inputs={inputs}
+        target={promptTarget(props, label)} text={text} dictated={dictated} disabled={cannotSend} busy={!!busy}
+        dictate={draft.dictate} confirm={send} />}
+      {dictated && (!voice || !connected) && <p>Return to a connected chat to review the dictated message.</p>}
+      <Actions props={props} disabled={disabled} cannotSend={cannotSend} send={send} />
+    </div>
+  );
+}
+
+function Actions({ props, disabled, cannotSend, send }: {
+  props: Props; disabled: boolean; cannotSend: boolean; send: () => void;
+}) {
+  const { chat, draft, queueLimit, refresh, continuation } = props;
+  const { busy, retry, dictated } = draft.snapshot();
+  const { label } = delivery(props);
+  return (
+    <div className="composer-actions">
+      <Picker draft={draft} disabled={!!busy} />
+      {chat.live ? (
+        <>
+          <output>Working · {chat.queued.length}/{queueLimit} queued</output>
+          <Stop key={chat.turnId} chat={chat} refresh={refresh} />
+          {chat.canSteer && !dictated && !retry && (
+            <Button disabled={disabled} onClick={() => void draft.send(PromptAction.STEER, chat.turnId, refresh, props.context)}>Steer</Button>
+          )}
+        </>
+      ) : <small>{continuation || retry ? "Review before sending" : "Shift + Enter for a new line"}</small>}
+      {!dictated && <Button variant="primary" disabled={cannotSend} onClick={send}>
+        {chat.live ? <ListPlus size={18} aria-hidden /> : <ArrowUp size={18} aria-hidden />}
+        {actionLabel(busy, !!retry, label)}
+      </Button>}
     </div>
   );
 }
