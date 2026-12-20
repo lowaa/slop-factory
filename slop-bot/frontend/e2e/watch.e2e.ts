@@ -65,12 +65,16 @@ async function measure(page: Page, origin: string, width: number) {
   await row(page, 100000).waitFor();
   const nodes = await page.locator(".events *").count();
   const heapDelta = await heap() - baseline;
-  console.log({ width, initialMs, olderMs, nodes, heapDelta });
   assert.ok(nodes < 1500);
   assert.ok(heapDelta < 32 * 1024 * 1024);
   await page.getByRole("button", { name: /Jump to latest/ }).click();
   await page.goBack();
   await link.waitFor();
+  assert.equal(await page.locator(".events").count(), 0);
+  const afterCloseDelta = await heap() - baseline;
+  console.log({ width, initialMs, olderMs, nodes, heapDelta, afterCloseDelta });
+  assert.ok(afterCloseDelta < 32 * 1024 * 1024);
+  await session.detach();
   return agent;
 }
 

@@ -1,23 +1,8 @@
 import assert from "node:assert/strict";
-import { renameSync, symlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { terminalPeer } from "./terminal.ts";
 import { test } from "node:test";
 import { chromium, type Page } from "playwright";
-import { executable, fixture } from "./fixture.ts";
-
-function script(box: ReturnType<typeof fixture>) {
-  const pi = join(box.home, "bin", "pi");
-  symlinkSync(executable("stty"), join(box.home, "bin", "stty"));
-  renameSync(pi, pi + "-rpc");
-  writeFileSync(pi, `#!/bin/sh
-if [ "$1" != "--session" ]; then exec "$0-rpc" "$@"; fi
-[ -t 0 ] || exit 1
-printf '\\033]52;c;d3Jvbmc=\\007\\033]8;;https://example.invalid\\007label\\033]8;;\\007\\033[6nReady\\n'
-while IFS= read -r line; do
-  printf 'Read %s (%s)\\n' "$line" "$(stty size)"
-done
-`, { mode: 0o700 });
-}
+import { fixture } from "./fixture.ts";
 
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 const control = (page: Page) => page.getByText("This tab has control");
@@ -78,7 +63,7 @@ async function mobile(page: Page) {
 await test("Watch, message, and hand over an isolated Pi session", { timeout: 120000 }, async t => {
   const box = fixture({ attachLease: "2s" });
   box.build();
-  script(box);
+  terminalPeer(box);
   let daemon = await box.start();
   t.after(async () => { await daemon.stop(); box.clean(); });
   const browser = await chromium.launch();

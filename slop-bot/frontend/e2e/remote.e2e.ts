@@ -3,6 +3,8 @@ import { once } from "node:events";
 import { connect, createServer } from "node:net";
 import { test } from "node:test";
 import { chromium, type Page } from "playwright";
+import { audio } from "./speech.ts";
+import { terminalPeer } from "./terminal.ts";
 import { fixture } from "./fixture.ts";
 import { gateway, origin } from "./gateway.ts";
 
@@ -40,22 +42,33 @@ async function forwarded(backend: string) {
   }
 }
 
-async function denied(page: Page, backend: string) {
-  const paths = ["/", "/worker.js", "/api/slopbot.web.v1.WebService/GetCapabilities",
-    "/media/attachments/file/content", "/terminal/session"];
-  await Promise.all(paths.map(async path => {
-    const probe = await page.context().newPage();
-    assert.equal(await (await probe.goto(backend + path))?.text(), "network denied");
-    assert.equal(await (await probe.goto(origin + path))?.text(), "gateway denied");
-    await probe.close();
-  }));
-  await page.goto(origin);
-  assert.equal(await page.evaluate(async () => (await fetch("/api/slopbot.web.v1.WebService/GetCapabilities", {
-    method: "POST", headers: { "Connect-Protocol-Version": "1", "Content-Type": "application/json" }, body: "{}",
-  })).status), 403);
-  await page.evaluate(() => new Promise<void>(resolve => {
-    new WebSocket("wss://" + location.host + "/terminal/session").addEventListener("error", () => resolve());
-  }));
+async function denied(page: Page, base: string, reason: string, { paths, terminal }: { paths: string[]; terminal: string }) {
+  await page.goto(base);
+  const results = await page.evaluate(async urls => {
+    const rpc = "/api/slopbot.web.v1.WebService/";
+    const requests = [
+      ...urls.map(url => fetch(url)),
+      ...["GetCapabilities", "GetTerminal", "FollowActivity"].map(method => fetch(rpc + method, {
+        method: "POST", headers: { "Connect-Protocol-Version": "1", "Content-Type": "application/json" }, body: "{}",
+      })),
+      fetch("/media/attachments", {
+        method: "POST", body: "sample", headers: { "Content-Type": "application/octet-stream", "X-File-Name": "sample.txt" },
+      }),
+    ];
+    return Promise.all(requests.map(async request => {
+      const response = await request;
+      return { path: new URL(response.url).pathname, status: response.status, body: await response.text() };
+    }));
+  }, paths);
+  for (const result of results) {
+    assert.equal(result.status, 403, result.path);
+    assert.equal(result.body, reason, result.path);
+  }
+  await page.evaluate(path => new Promise<void>((resolve, reject) => {
+    const ws = new WebSocket(path);
+    ws.addEventListener("open", () => { ws.close(); reject(new Error("Guest terminal opened")); });
+    ws.addEventListener("error", () => resolve());
+  }), terminal);
 }
 
 async function streamCheck(page: Page, box: ReturnType<typeof fixture>, drop: () => void) {
@@ -108,9 +121,41 @@ async function checkMedia(page: Page) {
     if (upload.status !== 201) throw new Error("Upload failed: " + upload.status);
     const { id } = await upload.json();
     const file = await fetch("/media/attachments/" + id + "/content", { headers: { Range: "bytes=1-3" } });
-    return [file.status, await file.text()];
+    return { status: file.status, body: await file.text(), id };
   });
-  assert.deepEqual(result, [206, "amp"]);
+  assert.equal(result.status, 206);
+  assert.equal(result.body, "amp");
+  return "/media/attachments/" + result.id + "/content";
+}
+
+async function handBack(page: Page, box: ReturnType<typeof fixture>) {
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  box.cli("ticket", "create", "--title", "Remote worker", "--repo", "sample", "--assign", "--status", "open");
+  await page.goto(origin + "/?view=watch");
+  await page.getByRole("link", { name: /#1 · stalled/ }).tap();
+  const upgrade = page.waitForEvent("websocket");
+  await button("Take control").tap();
+  const terminal = new URL((await upgrade).url());
+  assert.equal(terminal.protocol, "wss:");
+  await page.getByText("This tab has control").waitFor();
+  await button("Keyboard").tap();
+  await page.keyboard.type("remote");
+  await page.keyboard.press("Enter");
+  await page.locator(".xterm-rows").getByText(/Read remote/).waitFor();
+  await button("Detach and hand back").tap();
+  await page.getByText("Control returned. Worker resumed.").waitFor();
+  return terminal.pathname;
+}
+
+async function dictate(page: Page) {
+  const mic = await audio(page);
+  await page.goto(origin);
+  await mic.button("Create conversation").tap();
+  await mic.open();
+  await mic.button("Dictate").tap();
+  await mic.recording();
+  await mic.say("Remote draft");
+  assert.equal(await page.getByLabel("Message", { exact: true }).inputValue(), "Remote draft");
 }
 
 await test("remote browser through an isolated HTTPS gateway", { timeout: 120000 }, async t => {
@@ -118,6 +163,7 @@ await test("remote browser through an isolated HTTPS gateway", { timeout: 120000
   let stop: (() => Promise<void>) | undefined;
   t.after(async () => { await stop?.(); box.clean(); });
   box.build();
+  terminalPeer(box);
   const daemon = await box.start(false, "0", origin);
   stop = daemon.stop;
   await forwarded(daemon.origin);
@@ -128,12 +174,10 @@ await test("remote browser through an isolated HTTPS gateway", { timeout: 120000
   const guest = await (await browser.newContext()).newPage();
   await assert.rejects(guest.goto(origin), /ERR_TUNNEL_CONNECTION_FAILED/);
   proxy.state.admitted = true;
-  await denied(guest, daemon.origin);
-  assert.equal(proxy.state.upgradesDenied, 1);
-  const context = await browser.newContext({ viewport: { width: 360, height: 720 }, isMobile: true, colorScheme: "dark" });
+  const context = await browser.newContext({ viewport: { width: 360, height: 720 }, isMobile: true, hasTouch: true, colorScheme: "dark" });
+  context.setDefaultTimeout(10000);
   await context.addCookies([proxy.cookie]);
   const page = await context.newPage();
-  page.setDefaultTimeout(10000);
   await page.goto(origin);
   await page.getByText("Connected", { exact: true }).waitFor();
   assert.ok(await page.evaluate(() => isSecureContext));
@@ -143,7 +187,7 @@ await test("remote browser through an isolated HTTPS gateway", { timeout: 120000
   proxy.state.oldWorker = false;
   const updated = await checkUpdate(page);
   await streamCheck(updated, box, () => proxy.disconnect());
-  await checkMedia(updated);
+  const file = await checkMedia(updated);
   proxy.state.offline = true;
   await updated.reload();
   const retry = updated.getByRole("button", { name: "Try again" });
@@ -151,4 +195,11 @@ await test("remote browser through an isolated HTTPS gateway", { timeout: 120000
   proxy.state.offline = false;
   await retry.press("Enter");
   await updated.getByText("Connected", { exact: true }).waitFor();
+  await dictate(updated);
+  const terminal = await handBack(updated, box);
+  const asset = await updated.locator("script[src]").first().evaluate(el => new URL((el as HTMLScriptElement).src).pathname);
+  const paths = ["/", "/worker.js", "/manifest.webmanifest", asset, file, file.replace(/content$/, "download"), terminal];
+  await denied(guest, daemon.origin, "network denied", { paths, terminal });
+  await denied(guest, origin, "gateway denied", { paths, terminal });
+  assert.equal(proxy.state.upgradesDenied, 1);
 });

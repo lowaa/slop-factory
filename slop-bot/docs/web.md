@@ -56,6 +56,49 @@ to close before retiring its previous cache. The app requires a running
 daemon. Plain HTTP on a network address supports the shell and API but
 does not provide a secure context for service workers or installation.
 
+## Operating an upgraded installation
+
+Before upgrading, check `slop-bot service status`, `slop-bot health` and
+`slop-bot status`. Let active turns finish and hand terminals back. Save
+drafts outside the browser if you need them after a reload. Back up the
+config, data and state directories together with the daemon stopped.
+Include the object payloads and transcript files. Keep backups private.
+
+After the [source upgrade](cli.md#setup-and-health), check health
+again, open the reported URL and compare the active tickets with the CLI.
+Open an existing conversation and retrieve a known revision with
+`slop-bot artifact get <id> --output <new-file>`. The worker can be gone
+and newer versions can exist. Use the revision ID from the review.
+Close old app windows before checking the upgraded shell.
+
+Review `slop-bot retention preview` and **Settings → Local data retention**
+before enabling automatic cleanup. The default is 90 days. Explicit
+legacy windows can extend it and zero keeps linked records indefinitely.
+See [migration and holds](concepts.md#upgrading). Preview again after
+restart. Disabling web access leaves an enabled cleanup schedule running.
+
+### Troubleshooting
+
+| Symptom | What to check |
+| --- | --- |
+| CLI works but the browser cannot connect | Read the active config path and bound port from health. Check that the binary includes the shell. Run `slop-bot doctor` from the original service environment. For a bind failure free the port or choose a different loopback port. |
+| UI loads but commands or files fail | Check the gateway session, external origin and forwarded headers on API **and** media requests. Verify that a requested revision belongs to the ticket and survived retention. |
+| Updates arrive in bursts or stop | Check stream buffering and idle timeouts. Return the tab to the foreground. Compare with `slop-bot status` before retrying a decision with an unknown outcome. |
+| Watch works but control fails | Check driver support and the current lease holder. Check that the gateway passes the upgrade and WebSocket subprotocol. Reconnect from the UI for a fresh offer. Avoid repeating unconfirmed keystrokes. |
+| Install or speech controls are unavailable | Verify the secure context, browser support, microphone permission and speech consent. Keep keyboard input available. |
+
+### Rollback
+
+For a browser-only problem, turn off `web.enabled`, restart the service
+and verify the CLI still reports the expected tickets and no web address.
+To revert the build, stop new work and preserve a current backup. Restore
+the previous compatible config and use the rollback command printed by
+`upgrade-build`. Restore the binary **and** its matching database snapshots.
+Later database writes stay in the rolled-back files. The snapshots omit
+object bytes, so recover missing payloads from the matching backup before
+resuming work. Verify health and ticket history again. A second upgrade
+can replace the previous snapshots.
+
 ## Remote access
 
 **Anyone who can reach the backend can act as the developer.** HTTPS
