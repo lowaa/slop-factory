@@ -20,7 +20,7 @@ export const COLUMNS: readonly ColumnDef[] = [
   { id: "in_review", title: "In Review", stages: ["in_review", "reviewing"] },
   // A discussion waits on a person's decision, like review feedback does.
   { id: "changes_requested", title: "Changes Requested", stages: ["changes_requested", "discussion"] },
-  { id: "ready_to_merge", title: "Ready to Merge", stages: ["approved", "merging"] },
+  { id: "approved", title: "Approved", stages: ["approved", "merging"] },
   { id: "done", title: "Done", stages: ["done", "cancelled"] },
 ];
 

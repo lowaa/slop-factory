@@ -36,7 +36,7 @@ test.describe("kanban board", () => {
     await expect(page.getByTestId("column-in_progress")).toContainText("In Progress");
     await expect(page.getByTestId("column-in_review")).toContainText("In Review");
     await expect(page.getByTestId("column-changes_requested")).toContainText("Changes Requested");
-    await expect(page.getByTestId("column-ready_to_merge")).toContainText("Ready to Merge");
+    await expect(page.getByTestId("column-approved")).toContainText("Approved");
     await expect(page.getByTestId("column-done")).toContainText("Done");
 
     const expected = {
@@ -44,7 +44,7 @@ test.describe("kanban board", () => {
       in_progress: ["3", "10"],
       in_review: ["4", "5"],
       changes_requested: ["6", "11"],
-      ready_to_merge: ["7", "8"],
+      approved: ["7", "8"],
       done: ["9", "12"],
     };
     for (const [column, ids] of Object.entries(expected)) {
