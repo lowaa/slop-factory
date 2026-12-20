@@ -206,6 +206,20 @@ func (s *slotScheduler) do(f func(p *pool)) bool {
 	return true
 }
 
+// RetentionHolds includes workers whose final state has already committed.
+// Their actors can still be archiving transcripts and flushing events.
+func (m *Manager) RetentionHolds() (ids []string) {
+	m.slots.do(func(p *pool) {
+		for _, a := range p.agents {
+			ids = append(ids, string(a.ticket))
+		}
+		for id := range p.starting {
+			ids = append(ids, string(id))
+		}
+	})
+	return ids
+}
+
 // runner is the running agent id: live and not parked.
 func (s *slotScheduler) runner(id ident.AgentID) (a *agent, ok bool) {
 	s.do(func(p *pool) { a, ok = p.running(id) })

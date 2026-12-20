@@ -197,7 +197,7 @@ export function ChatWorkspace({ data, memory, tools }: WorkspaceProps) {
     if (panel === "new") return options.data && <NewChat tickets={tickets} options={options.data} ask={ask} subject={subject} />;
     if (!chat) return <Home tickets={tickets} options={options.data} />;
     if (!validId(chat)) return <p role="alert">Invalid conversation ID.</p>;
-    return <Session data={data} key={chat + "/" + ask} decision={decision} options={options.data} draft={memory.forChat(BigInt(chat), ask)} tools={tools} />;
+    return <Session data={data} key={chat + "/" + ask + "/" + data.retentionGeneration} decision={decision} options={options.data} draft={memory.forChat(BigInt(chat), ask, data.retentionGeneration)} tools={tools} />;
   }
   return (
     <div className="chat">

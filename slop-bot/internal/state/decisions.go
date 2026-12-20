@@ -60,6 +60,13 @@ func (m *Messages) BeginDecision(ctx context.Context, d *Decision) (bool, error)
 // Ticket and inbox actions share request IDs. The caller handles replays in
 // its own table and reserves a new ID in this same write transaction.
 func unusedKey(ctx context.Context, tx *sqlitex.Tx, own, key string) error {
+	var retired bool
+	if err := tx.NewRaw("SELECT EXISTS(SELECT 1 FROM retired_requests WHERE id=?)", key).Scan(ctx, &retired); err != nil {
+		return err
+	}
+	if retired {
+		return ErrConflict
+	}
 	for _, table := range []string{"decision_receipts", "message_receipts", "ticket_receipts"} {
 		if table == own {
 			continue

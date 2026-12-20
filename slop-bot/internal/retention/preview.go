@@ -2,14 +2,13 @@ package retention
 
 import (
 	"context"
-	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
-	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex"
 )
 
 // Preview is advisory. The databases have independent snapshots,
@@ -18,12 +17,18 @@ type Preview struct {
 	At             time.Time        `json:"at"`
 	Tickets        []*Group         `json:"tickets"`
 	Standalone     []*Group         `json:"standalone,omitempty"`
+	Uploads        []*Group         `json:"uploads,omitempty"`
 	UnlinkedEvents int64            `json:"unlinked_events"`
 	ExpiredEvents  int64            `json:"expired_unlinked_events"`
 	Unresolved     map[string]int64 `json:"unresolved"`
 }
 
 type Group struct {
+	anchor   time.Time
+	ticket   *ticketTarget
+	chats    []chatTarget
+	objects  []string
+	Early    bool             `json:"early,omitempty"`
 	ID       string           `json:"id"`
 	Status   string           `json:"status"`
 	Records  map[string]int64 `json:"records"`
@@ -33,36 +38,28 @@ type Group struct {
 }
 
 type planner struct {
-	preview Preview
-	groups  map[string]*Group
+	preview     Preview
+	scope       Scope
+	files       map[string][]string
+	chatOwners  map[int64]string
+	handled     int64
+	enforceFeed bool
+	groups      map[string]*Group
 	// A retained owner keeps everything it needs, transitively.
 	refs map[string][]string
 	keep time.Duration
 }
 
 func Inspect(ctx context.Context, paths *paths.Paths, cfg *config.Config, now time.Time) (*Preview, error) {
-	p := &planner{
-		preview: Preview{At: now.UTC(), Unresolved: map[string]int64{}},
-		groups:  map[string]*Group{}, refs: map[string][]string{}, keep: cfg.Retention.Linked(),
-	}
-	path := paths.TicketsDB()
-	if cfg.Ticketing.System == config.TicketingGitHub {
-		path = paths.GitHubDB()
-	}
-	if err := sqlitex.ReadFile(ctx, path, p.tickets); err != nil {
-		return nil, fmt.Errorf("retention: reading tickets: %w", err)
-	}
-	err := sqlitex.ReadFile(ctx, paths.StateDB(), func(ctx context.Context, q sqlitex.Q) error {
-		return p.state(ctx, q, cfg.Retention.Events.D())
+	var preview *Preview
+	err := access(ctx, paths, cfg, false, func(db *stores) error {
+		p, err := db.plan(ctx, cfg, now, Scope{Kind: Expired}, false)
+		if err == nil {
+			preview = &p.preview
+		}
+		return err
 	})
-	if err != nil {
-		return nil, fmt.Errorf("retention: reading state: %w", err)
-	}
-	if err := p.conversations(ctx, paths.ConversationsDB(), cfg.Retention.Default.D()); err != nil {
-		return nil, fmt.Errorf("retention: reading conversations: %w", err)
-	}
-	p.preview.Tickets = p.resolve()
-	return &p.preview, nil
+	return preview, err
 }
 
 func (p *planner) group(id string) *Group {
@@ -81,6 +78,7 @@ func (g *Group) protect(reason string) {
 // For a standalone conversation the anchor is its last activity. Pins
 // and live leases are holds, independent of the age of the group.
 func (g *Group) window(anchor time.Time, keep time.Duration) {
+	g.anchor = anchor
 	if keep == 0 {
 		g.protect("indefinite")
 		return
@@ -88,11 +86,41 @@ func (g *Group) window(anchor time.Time, keep time.Duration) {
 	g.Deadline = anchor.Add(keep)
 }
 
-func (g *Group) evaluate(at time.Time) {
-	if at.Before(g.Deadline) {
-		g.protect("within retention")
+func (p *planner) evaluate(g *Group) {
+	at := p.preview.At
+	switch p.scope.Kind {
+	case Ticket, Chat:
+		if g.ID != p.scope.key() && !(g.Status == "attachment" && slices.Contains(p.refs[p.scope.key()], g.ID)) {
+			g.protect("outside selection")
+		}
+	case Age:
+		if g.anchor.After(at.Add(-time.Duration(p.scope.Days) * 24 * time.Hour)) {
+			g.protect("younger than selection")
+		}
+	default:
+		if at.Before(g.Deadline) {
+			g.protect("within retention")
+		}
 	}
 	g.Eligible = g.Hold == ""
+}
+
+// A slash cannot occur in a ticket ID. Keep chat and upload keys distinct
+// from namespaced forge tickets until references have been resolved.
+func (p *planner) finish() {
+	for _, g := range p.resolve() {
+		g.Early = g.Eligible && p.preview.At.Before(g.Deadline)
+		switch {
+		case strings.HasPrefix(g.ID, "conversation/"):
+			g.ID = strings.Replace(g.ID, "/", ":", 1)
+			p.preview.Standalone = append(p.preview.Standalone, g)
+		case strings.HasPrefix(g.ID, "upload/"):
+			g.ID = strings.Replace(g.ID, "/", ":", 1)
+			p.preview.Uploads = append(p.preview.Uploads, g)
+		default:
+			p.preview.Tickets = append(p.preview.Tickets, g)
+		}
+	}
 }
 
 func (p *planner) reference(owner, required string) {
@@ -111,7 +139,7 @@ func (p *planner) resolve() []*Group {
 	for _, id := range slices.Sorted(maps.Keys(p.groups)) {
 		g := p.groups[id]
 		groups = append(groups, g)
-		g.evaluate(p.preview.At)
+		p.evaluate(g)
 		if !g.Eligible {
 			queue = append(queue, g)
 		}

@@ -236,3 +236,14 @@ func TestPrivateAttachmentsAndPages(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, rows)
 }
+
+func TestCollectCannotRemovePublishedBytes(t *testing.T) {
+	t.Parallel()
+	o, by := fixture(t)
+	s := openStore(t, o)
+	ctx := t.Context()
+	item, err := s.Add(ctx, by, &Upload{Title: "live", Body: strings.NewReader("live"), Size: 4})
+	require.NoError(t, err)
+	require.NoError(t, s.Collect(ctx, item.ID))
+	assert.Equal(t, []string{item.ID}, keys(t, s))
+}

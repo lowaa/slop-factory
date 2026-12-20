@@ -1,3 +1,4 @@
+import { Retention } from "./retention";
 import { CommandProvider } from "./commands";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useRouter } from "@slop-factory/router";
@@ -38,12 +39,13 @@ function Indicator({ connection }: { connection: Connection }) {
 function Content({ connection, preferences, memory }: ShellProps & { memory: ChatMemory }) {
   const { section, scope } = useRoute();
   const appearance = useAppearance(preferences);
-  if (scope.agent) return <Watch key={scope.agent} agent={scope.agent} active={!!connection.snapshot?.agents.some(a => a.id === scope.agent)} />;
+  if (scope.agent) return <Watch key={scope.agent} generation={connection.snapshot?.retentionGeneration} agent={scope.agent} active={!!connection.snapshot?.agents.some(a => a.id === scope.agent)} />;
   if (section.id === "settings") {
     return (
       <div className="settings">
         <Appearance {...appearance} />
         {connection.snapshot && <Concurrency data={connection.snapshot} />}
+        {connection.snapshot && <Retention />}
         <h2>Connection</h2>
         <p>{status[connection.state]}</p>
         {connection.state !== "connected" && (connection.retry ? (

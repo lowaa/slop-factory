@@ -33,6 +33,9 @@ func (s *Service) GetDashboard(ctx context.Context, _ *connect.Request[pb.GetDas
 		Cursor: seq, AsOf: stamp(now), Autonomy: st.Autonomy, Budget: int64(st.Budget),
 		Outstanding: int64(st.Outstanding),
 	}
+	if s.Generation != nil {
+		out.RetentionGeneration = s.Generation()
+	}
 	s.capacity(out, st)
 	for i := range st.Agents {
 		a := agent(&st.Agents[i], now)

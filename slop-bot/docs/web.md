@@ -422,8 +422,8 @@ A crash after reserving the ID but before confirming an external result
 leaves the outcome unknown. Check the current state before making another
 decision. A retry cannot reissue that external action.
 Decision receipts retain a payload digest, target IDs, timestamp and outcome.
-They currently have no expiry. The ticket and agent IDs support future
-retention previews and cleanup alongside the related records.
+Confirmed and stale decisions expire with their linked history. Pending
+decisions hold the ticket. Opaque request keys prevent replay after expiry.
 
 The browser holds drafts and retries in memory for the lifetime of the tab.
 Opening a ticket preserves the attention item in the item query parameter
@@ -651,3 +651,26 @@ permission replies and discussion resolutions. The CLI continues to use the priv
 - Refresh work views after a command. A successful response confirms the
   write, while the scheduler determines when work starts. Drafts and retry
   IDs stay in memory in the current tab and are lost on reload.
+
+## Local data retention
+
+The generated `RetentionService` uses the same developer-only Connect
+transport and browser protections as other commands. See the
+[retention rules](concepts.md#transcripts-and-retention) for the effects
+of each selection. These operations never contact a forge or a provider.
+
+- `PreviewRetention` takes a kind of `expired`, `ticket`, `conversation` or
+  `age`. Send a positive decimal `id` for either single selection, or a
+  positive `days` for age. The response includes the effective windows,
+  automatic cleanup status, group metadata and a single-use token. A
+  nonempty hold excludes that group. The daemon keeps up to 32 previews
+  for ten minutes. Restart invalidates all tokens.
+- `ConfirmRetention` takes the token and an action of `purge`, `enable`
+  or `disable`. Only an expired preview can change automatic cleanup.
+  Enabling schedules future sweeps. A one-off purge leaves that setting
+  unchanged. If any selected group is early, obtain explicit acknowledgement
+  of irreversible early deletion before setting `confirmEarly`. Refresh
+  the preview after a stale or ambiguous response.
+- The dashboard's `retentionGeneration` changes after deletion or daemon
+  restart. Invalidate stale ticket, chat, transcript and media views when
+  it changes. Preserve unsent drafts and terminal controls.

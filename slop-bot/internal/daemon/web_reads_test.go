@@ -25,6 +25,7 @@ import (
 
 type browser struct {
 	webv1connect.ChatServiceClient
+	webv1connect.RetentionServiceClient
 	webv1connect.WebServiceClient
 	webv1connect.ManagementServiceClient
 	webv1connect.TicketContextServiceClient
@@ -72,6 +73,7 @@ func browserWith(t *testing.T, p *paths.Paths, configure func(*Daemon, *fake.Con
 	}))
 	return &browser{
 		ChatServiceClient:          webv1connect.NewChatServiceClient(client, base+"/api", origin),
+		RetentionServiceClient:     webv1connect.NewRetentionServiceClient(client, base+"/api", origin),
 		TicketContextServiceClient: webv1connect.NewTicketContextServiceClient(client, base+"/api", origin),
 		SchedulingServiceClient:    webv1connect.NewSchedulingServiceClient(client, base+"/api", origin),
 		CapacityServiceClient:      webv1connect.NewCapacityServiceClient(client, base+"/api", origin),

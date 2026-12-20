@@ -64,9 +64,5 @@ func withExisting(src string, read func(*sql.DB) error) error {
 	q.Set("mode", "ro")
 	q.Add("_pragma", fmt.Sprintf("busy_timeout(%d)", busyTimeoutMillis))
 	u := url.URL{Scheme: "file", Path: src, RawQuery: q.Encode()}
-	db, err := sql.Open("sqlite", u.String())
-	if err != nil {
-		return err
-	}
-	return errors.Join(read(db), db.Close())
+	return withFile(u.String(), read)
 }

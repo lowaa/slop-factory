@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { followWork } from "./activity";
 import type { Connection } from "./model";
@@ -12,6 +12,17 @@ export function useConnection(): Connection {
   });
   const enabled = !!health.data?.healthy;
   const work = useQuery({ ...dashboard, enabled, refetchInterval: query => query.state.error ? 5000 : false });
+  const generation = work.data?.retentionGeneration;
+  const previous = useRef<string | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (!generation) return;
+    if (previous.current && previous.current !== generation) {
+      void cache.resetQueries({ predicate: ({ queryKey: [kind, name] }) =>
+        (kind === "work" && name !== "dashboard") ||
+        ["media", "media-item", "preview", "chat-home", "chat-history"].includes(String(kind)) });
+    }
+    previous.current = generation;
+  }, [cache, generation]);
   const [live, setLive] = useState<boolean>();
   const ready = enabled && !!work.data;
   useEffect(() => {
