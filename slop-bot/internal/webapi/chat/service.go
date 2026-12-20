@@ -10,6 +10,7 @@ import (
 
 	"connectrpc.com/connect"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agentspec"
+	"github.com/lowaa/slop-factory/slop-bot/internal/artifact"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/conversation"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
@@ -29,9 +30,9 @@ type Service struct {
 
 func rpcError(err error) error {
 	switch {
-	case errors.Is(err, conversation.ErrInvalid), errors.Is(err, agentspec.ErrInvalid), errors.Is(err, tickets.ErrInvalid):
+	case errors.Is(err, artifact.ErrInvalid), errors.Is(err, conversation.ErrInvalid), errors.Is(err, agentspec.ErrInvalid), errors.Is(err, tickets.ErrInvalid):
 		return connect.NewError(connect.CodeInvalidArgument, conversation.ErrInvalid)
-	case errors.Is(err, conversation.ErrMissing), errors.Is(err, tickets.ErrNotFound):
+	case errors.Is(err, artifact.ErrMissing), errors.Is(err, conversation.ErrMissing), errors.Is(err, tickets.ErrNotFound):
 		return connect.NewError(connect.CodeNotFound, conversation.ErrMissing)
 	case errors.Is(err, conversation.ErrConflict):
 		return connect.NewError(connect.CodeAlreadyExists, conversation.ErrConflict)

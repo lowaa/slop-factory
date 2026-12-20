@@ -22,6 +22,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/conversation"
 	"github.com/lowaa/slop-factory/slop-bot/internal/debt"
 	"github.com/lowaa/slop-factory/slop-bot/internal/execx"
+	"github.com/lowaa/slop-factory/slop-bot/internal/fileinput"
 	"github.com/lowaa/slop-factory/slop-bot/internal/forge/forges"
 	"github.com/lowaa/slop-factory/slop-bot/internal/gitx"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/registry"
@@ -106,6 +107,7 @@ type Daemon struct {
 	locks     *lockSet
 	state     *state.State
 	artifacts *artifact.Store
+	copies    *fileinput.Copies
 	backend   *backends.Backend
 	tickets   tickets.TicketingSystem
 	machine   ident.MachineID
@@ -167,7 +169,7 @@ func (d *Daemon) Run(ctx context.Context) (err error) {
 		return errors.Join(err, d.close())
 	}
 	defer func() { err = errors.Join(err, d.close()) }()
-	group, err := d.build()
+	group, err := d.build(ctx)
 	if err != nil {
 		return err
 	}
@@ -252,6 +254,9 @@ func (d *Daemon) close() error {
 	if d.backend != nil {
 		errs = append(errs, d.backend.Close())
 	}
+	if d.copies != nil {
+		errs = append(errs, d.copies.Close())
+	}
 	if d.artifacts != nil {
 		errs = append(errs, d.artifacts.Close())
 	}
@@ -266,7 +271,7 @@ func (d *Daemon) close() error {
 
 // build makes every component on what open opened, and returns them as the
 // group Run starts, in order.
-func (d *Daemon) build() (*lifecycle.Group, error) {
+func (d *Daemon) build(ctx context.Context) (*lifecycle.Group, error) {
 	o := d.opts
 	git, err := gitx.New(&gitx.Options{Bin: "git", Logger: o.Logger})
 	if err != nil {
@@ -297,7 +302,17 @@ func (d *Daemon) build() (*lifecycle.Group, error) {
 		Store: d.state.Reviews, Agents: d.state.Agents, Repos: d.live, Git: git,
 		Forges: forges.New(execx.Exec{Timeout: reviews.DefaultTimeout}), Logger: o.Logger, Clock: o.Clock,
 	})
+	live, err := d.state.Agents.ListLive(ctx)
+	if err != nil {
+		return nil, err
+	}
+	d.copies, err = fileinput.Recover(o.Paths, o.Logger, live)
+	if err != nil {
+		return nil, err
+	}
+	files := fileinput.Target{Store: d.artifacts, Copies: d.copies}
 	if d.agents, err = agents.New(&agents.Options{
+		Files:  files,
 		Config: d.live, Concurrency: d.live, Paths: o.Paths, State: d.state, Tickets: d.tickets,
 		RequireAssignment: d.backend.User != "", CursorKey: d.backend.CursorKey, Machine: d.machine, Harnesses: harnesses, Worktrees: wts, User: d.user, Logger: o.Logger,
 		Clock: o.Clock, CLI: o.CLIPath, CLIReference: o.CLIReference, Transcripts: d.transcripts,
@@ -310,7 +325,7 @@ func (d *Daemon) build() (*lifecycle.Group, error) {
 	var chats lifecycle.Component = &lifecycle.Func{N: "orchestrators"}
 	if d.history != nil {
 		d.chats = orchestrator.New(&orchestrator.Options{
-			History: d.history, Current: d.live.Current, Driver: d.chatDriver, Ticket: d.tickets.Get,
+			Files: files, History: d.history, Current: d.live.Current, Driver: d.chatDriver, Ticket: d.tickets.Get,
 			Worktrees: wts, Git: git, CLI: o.CLIPath,
 		})
 		d.web.Chat = chat.Service{Runtime: d.chats, History: d.history, Current: d.live.Current, Driver: d.chatDriver}

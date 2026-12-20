@@ -11,6 +11,7 @@ import (
 	"github.com/uptrace/bun"
 
 	clock "github.com/lowaa/go-server-kit/clock"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 )
@@ -80,6 +81,7 @@ const (
 
 // Message is one inbox message.
 type Message struct {
+	Files        *MessageFiles
 	ID           int64
 	From         Party
 	To           Party
@@ -94,10 +96,11 @@ type Message struct {
 
 // NewMessage is what Enqueue and Answer need.
 type NewMessage struct {
-	From Party
-	To   Party
-	Kind MessageKind
-	Body string
+	Files *MessageFiles
+	From  Party
+	To    Party
+	Kind  MessageKind
+	Body  string
 }
 
 // NewAsk is an agent's question to the user.
@@ -142,22 +145,28 @@ type LogQuery struct {
 // DefaultLogLimit is a Log page when LogQuery.Limit is 0.
 const DefaultLogLimit = 100
 
+type MessageFiles struct {
+	Ticket ident.TicketID    `json:"ticket"`
+	Refs   []harness.FileRef `json:"refs"`
+}
+
 type messageCols struct {
-	ID           int64  `bun:"id,pk,autoincrement"`
-	Sender       string `bun:"sender"`
-	Recipient    string `bun:"recipient"`
-	Kind         string `bun:"kind"`
-	Body         string `bun:"body"`
-	CreatedAt    int64  `bun:"created_at"`
-	Status       string `bun:"status"`
-	DeliveryPath string `bun:"delivery_path"`
-	DeliveredAt  *int64 `bun:"delivered_at"`
-	ReadAt       *int64 `bun:"read_at"`
+	Files        *MessageFiles `bun:"files,type:json"`
+	ID           int64         `bun:"id,pk,autoincrement"`
+	Sender       string        `bun:"sender"`
+	Recipient    string        `bun:"recipient"`
+	Kind         string        `bun:"kind"`
+	Body         string        `bun:"body"`
+	CreatedAt    int64         `bun:"created_at"`
+	Status       string        `bun:"status"`
+	DeliveryPath string        `bun:"delivery_path"`
+	DeliveredAt  *int64        `bun:"delivered_at"`
+	ReadAt       *int64        `bun:"read_at"`
 }
 
 func (r *messageCols) message() Message {
 	return Message{
-		ID: r.ID, From: Party(r.Sender), To: Party(r.Recipient), Kind: MessageKind(r.Kind), Body: r.Body,
+		Files: r.Files, ID: r.ID, From: Party(r.Sender), To: Party(r.Recipient), Kind: MessageKind(r.Kind), Body: r.Body,
 		CreatedAt: ms.Decode(r.CreatedAt), Status: MessageStatus(r.Status), DeliveryPath: DeliveryPath(r.DeliveryPath),
 		DeliveredAt: ms.DecodePtr(r.DeliveredAt), ReadAt: ms.DecodePtr(r.ReadAt),
 	}
@@ -340,7 +349,8 @@ func (m *Messages) AgentInbox(ctx context.Context, agent ident.AgentID) ([]Messa
 	return m.list(ctx, func(q *bun.SelectQuery) *bun.SelectQuery {
 		return q.Where("recipient = ?", string(AgentParty(agent))).
 			WhereGroup(" AND ", func(q *bun.SelectQuery) *bun.SelectQuery {
-				return q.Where("status = ?", string(StatusQueued)).
+				// A CLI poll cannot consume a queued native input before its driver does.
+				return q.Where("status = ? AND files IS NULL", string(StatusQueued)).
 					WhereOr("status = ? AND delivery_path = ?", string(StatusDelivered), string(DeliveryPointer))
 			}).Order("id")
 	})
@@ -613,6 +623,7 @@ func (m *Messages) Readdress(ctx context.Context, from, to ident.AgentID) (int64
 	err := m.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
 		res, err := tx.NewUpdate().Table("messages").Set("recipient = ?", string(AgentParty(to))).
 			Where("recipient = ?", string(AgentParty(from))).Where("status = ?", string(StatusQueued)).
+			Where("files IS NULL OR json_extract(files, '$.ticket') = (SELECT ticket_id FROM agents WHERE id=?)", string(to)).
 			Where("kind IN (?)", bun.List([]string{string(KindTell), string(KindAnswer)})).Exec(ctx)
 		if err != nil {
 			return fmt.Errorf("state: handing agent %s's messages to %s: %w", from, to, err)
@@ -633,7 +644,7 @@ func (m *Messages) exec(ctx context.Context, update func(tx *sqlitex.Tx) *bun.Up
 
 func (m *Messages) insert(ctx context.Context, tx *sqlitex.Tx, n *NewMessage) (*Message, error) {
 	row := &messageRow{messageCols: messageCols{
-		Sender: string(n.From), Recipient: string(n.To), Kind: string(n.Kind), Body: n.Body,
+		Files: n.Files, Sender: string(n.From), Recipient: string(n.To), Kind: string(n.Kind), Body: n.Body,
 		CreatedAt: ms.Encode(m.clock.Now()), Status: string(StatusQueued),
 	}}
 	if _, err := tx.NewInsert().Model(row).Exec(ctx); err != nil {

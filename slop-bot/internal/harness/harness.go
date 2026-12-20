@@ -139,6 +139,7 @@ var (
 // Capabilities are what a harness's driver can do, so the core picks the best
 // path per harness instead of special-casing names.
 type Capabilities struct {
+	Files FileCapabilities
 	// MidTurnSteer means Send during a turn reaches the model in that turn.
 	MidTurnSteer bool
 	// TurnScopedSteer means a steer can expire without starting a new
@@ -163,6 +164,7 @@ type ConversationRef struct {
 // Message is what an agent receives. From is shown to the agent so it can
 // weigh a message by who sent it.
 type Message struct {
+	Files []File
 	// MidTurnOnly is a transient scheduler request. Drop it if the turn
 	// ends before delivery, including when a steer is refused.
 	MidTurnOnly bool

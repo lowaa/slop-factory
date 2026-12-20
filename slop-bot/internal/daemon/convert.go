@@ -169,6 +169,11 @@ func ticketChangeFrom(in *api.TicketChange) (*tickets.TicketChange, *ticketsvc.S
 func apiMessages(msgs []state.Message) []api.Message {
 	out := make([]api.Message, 0, len(msgs))
 	for _, m := range msgs {
+		if m.Files != nil {
+			for _, ref := range m.Files.Refs {
+				m.Body += "\n[slop-bot] File " + ref.RevisionID + " (binary input unsupported in CLI inbox)"
+			}
+		}
 		out = append(out, api.Message{ID: m.ID, From: string(m.From), To: string(m.To), Kind: string(m.Kind),
 			Body: m.Body, Status: string(m.Status), CreatedAt: m.CreatedAt})
 	}

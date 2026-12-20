@@ -264,6 +264,6 @@ func TestCapabilities(t *testing.T) {
 	h := &Harness{}
 	assert.Equal(t, "pi", h.Name())
 	assert.Equal(t, "rpc", h.Driver())
-	assert.Equal(t, harness.Capabilities{MidTurnSteer: true}, h.Capabilities(), "a steer lands in the running run")
+	assert.Equal(t, harness.Capabilities{Files: harness.FileCapabilities{NativeImages: true, ToolFiles: true}, MidTurnSteer: true}, h.Capabilities(), "a steer lands in the running run")
 	assert.NotNil(t, h.Features().Transcripts, "pi's sessions can be read back")
 }

@@ -679,6 +679,7 @@ func (a *agent) ending(w *agentWork) {
 		case <-said:
 		case <-ctx.Done():
 		}
+		d.deliver.files.Copies.Release(string(a.id))
 		close(a.endDone)
 		// Its step takes up what the end handed the outbox (afterEvent),
 		// and the actor stops once the last of it is written (maybeStop).

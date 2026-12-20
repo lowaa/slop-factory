@@ -92,6 +92,28 @@ func (m *Manager) userMessage(ctx context.Context, p ident.Principal, req *state
 	if !p.Valid() || !p.IsUser() {
 		return 0, ErrUserOnly
 	}
+	if len(req.Files) > 0 {
+		if id, err := m.opts.State.Messages.FileReceipt(ctx, req, askID); id != 0 || err != nil {
+			return id, err
+		}
+		a, err := m.opts.State.Agents.Get(ctx, req.Agent)
+		if err != nil {
+			return 0, state.ErrConflict
+		}
+		h, ok := m.opts.Harnesses.Harness(a.Harness)
+		if !ok {
+			return 0, state.ErrConflict
+		}
+		target := m.opts.Files
+		target.Caps = h.Capabilities().Files
+		target.Ticket = string(a.Ticket)
+		planned := *req
+		planned.Files, err = target.Plan(ctx, req.Files)
+		if err != nil {
+			return 0, err
+		}
+		req = &planned
+	}
 	id, ticket, err := m.opts.State.Messages.QueueUserMessage(ctx, req, askID)
 	if err == nil && ticket != "" {
 		m.notifyMessage(ctx, req.Agent, ticket, state.UserParty, false)

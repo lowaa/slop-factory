@@ -246,3 +246,39 @@ func TestAPointerMarksWhatItPointsAt(t *testing.T) {
 	assert.Len(t, inbox, 2, "kept in the inbox the pointer sends it to")
 	assert.Contains(t, x.d.pointer([]*harness.Message{{IDs: []int64{msgs[0].ID}}}), "a new message: run `/bin/slop-bot inbox` to read it,")
 }
+
+func TestDeliveryBoundsFileBatchBeforeClaim(t *testing.T) {
+	t.Parallel()
+	x := newDelivering(t, nil)
+	store := x.r.mgr().opts.State.Messages
+	for _, count := range []int{8, 1} {
+		_, err := store.Enqueue(t.Context(), &state.NewMessage{
+			From: state.UserParty, To: state.AgentParty(x.r.id), Kind: state.KindTell,
+			Files: &state.MessageFiles{Ticket: "different", Refs: make([]harness.FileRef, count)},
+		})
+		require.NoError(t, err)
+	}
+	batch := x.pending(t)
+	require.Len(t, batch, 1)
+	out := x.d.deliver(t.Context(), x.r, x.r.session(), batch)
+	require.ErrorIs(t, out.err, ErrNotYourTicket)
+	assert.Empty(t, x.conv.sent)
+	pending, err := store.Pending(t.Context(), state.AgentParty(x.r.id))
+	require.NoError(t, err)
+	require.Len(t, pending, 2)
+	assert.Nil(t, pending[0].DeliveredAt)
+}
+
+func TestMissingWorkerFileLeavesMessageQueued(t *testing.T) {
+	t.Parallel()
+	x := newDelivering(t, nil)
+	_, err := x.r.mgr().opts.State.Messages.Enqueue(t.Context(), &state.NewMessage{
+		From: state.UserParty, To: state.AgentParty(x.r.id), Kind: state.KindTell,
+		Files: &state.MessageFiles{Ticket: x.r.ticket, Refs: []harness.FileRef{{RevisionID: "11d0cf35-7388-4cbc-8ba4-84874791a006"}}},
+	})
+	require.NoError(t, err)
+	out := x.d.deliver(t.Context(), x.r, x.r.session(), x.pending(t))
+	require.Error(t, out.err)
+	assert.Empty(t, x.conv.sent)
+	assert.Len(t, x.pending(t), 1)
+}

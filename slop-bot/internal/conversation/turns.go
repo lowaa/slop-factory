@@ -59,3 +59,17 @@ func (s *Service) Excerpt(ctx context.Context, id int64) ([]Message, error) {
 	slices.Reverse(rows)
 	return rows, err
 }
+
+func (s *Service) FilesSent(ctx context.Context, messageID int64) error {
+	return s.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
+		_, err := tx.NewRaw("INSERT INTO file_sends(message_id) VALUES (?)", messageID).Exec(ctx)
+		return err
+	})
+}
+
+func (s *Service) RecentFiles(ctx context.Context, id int64, limit int) ([]ArtifactRef, error) {
+	var refs []ArtifactRef
+	err := s.db.Reader().NewRaw(`SELECT revision_id, ticket FROM file_references JOIN file_sends USING(message_id)
+ WHERE conversation_id=? GROUP BY revision_id,ticket ORDER BY max(message_id) DESC, position LIMIT ?`, id, limit).Scan(ctx, &refs)
+	return refs, err
+}

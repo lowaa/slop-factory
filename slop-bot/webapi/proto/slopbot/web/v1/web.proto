@@ -2,6 +2,8 @@ syntax = "proto3";
 
 package slopbot.web.v1;
 
+import "slopbot/web/v1/chat.proto";
+
 option go_package = "github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1;webv1";
 
 service WebService {
@@ -329,10 +331,12 @@ message SendMessageRequest {
   string request_id = 1;
   string agent = 2;
   string text = 3;
+  repeated ArtifactRef artifacts = 4;
 }
 
 message SendMessageResponse {
   int64 message_id = 1;
+  repeated ArtifactRef artifacts = 2;
 }
 
 message AnswerQuestionRequest {
@@ -340,10 +344,12 @@ message AnswerQuestionRequest {
   string agent = 2;
   int64 ask_id = 3;
   string text = 4;
+  repeated ArtifactRef artifacts = 5;
 }
 
 message AnswerQuestionResponse {
   int64 message_id = 1;
+  repeated ArtifactRef artifacts = 2;
 }
 
 message GetPermissionRequest {

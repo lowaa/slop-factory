@@ -8,13 +8,12 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex"
 )
 
 // ArtifactRef identifies one immutable artifact.Revision by ID.
-type ArtifactRef struct {
-	RevisionID string `json:"revision_id"`
-}
+type ArtifactRef = harness.FileRef
 
 type Send struct {
 	Action    string
@@ -117,7 +116,7 @@ func history(ctx context.Context, q sqlitex.Q, id, before int64, limit int) ([]M
 
 func lookup(ctx context.Context, q sqlitex.Q, id int64, m *Send, row *Message) (bool, error) {
 	found, err := sqlitex.ScanOne(ctx, q.NewRaw("SELECT * FROM messages WHERE conversation_id=? AND request_id=?", id, m.RequestID), row)
-	if found && (row.Role != m.Role || row.Body != m.Body || row.Action != m.Action || row.TurnID != m.TurnID || !slices.Equal(row.Artifacts, m.Artifacts)) {
+	if found && (row.Role != m.Role || row.Body != m.Body || row.Action != m.Action || row.TurnID != m.TurnID || !slices.EqualFunc(row.Artifacts, m.Artifacts, sameFile)) {
 		return false, ErrConflict
 	}
 	return found, err
@@ -202,3 +201,6 @@ func (s *Service) Snapshot(ctx context.Context, id, pos int64, limit int) (*Snap
 	})
 	return out, err
 }
+
+// A retry may reach a different driver. Only the scoped ID is caller input.
+func sameFile(x, y ArtifactRef) bool { return x.Ticket == y.Ticket && x.RevisionID == y.RevisionID }

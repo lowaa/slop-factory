@@ -748,3 +748,17 @@ func TestYieldIsDroppedWhenTheTurnEnds(t *testing.T) {
 	newPlayer(t, f.p, "steer_refused").decode(f.c, f.w, nil)
 	assert.Empty(t, f.held)
 }
+
+func TestNativeImageInput(t *testing.T) {
+	t.Parallel()
+	var buf bytes.Buffer
+	c := &codec{turnID: "turn", pending: make(map[int64]*request)}
+	msg := &harness.Message{Text: "check", Files: []harness.File{
+		{FileRef: harness.FileRef{Delivery: harness.Native}, MediaType: "image/png", Data: []byte("pixels")},
+		{FileRef: harness.FileRef{Delivery: harness.Staged}, Path: "ignored"},
+	}}
+	require.NoError(t, c.Send(t.Context(), rpcdriver.NewWire(&buf), msg, true))
+	require.Contains(t, buf.String(), "cGl4ZWxz")
+	require.Contains(t, buf.String(), "image/png")
+	require.NotContains(t, buf.String(), "ignored")
+}

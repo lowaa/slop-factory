@@ -77,7 +77,7 @@ func (b *Base) AdoptRPC(ctx context.Context, agent ident.AgentID, opts *rpcdrive
 // SteeringCapabilities are a structured harness's that can be steered
 // mid-turn: its sessions outlive the daemon when they're Hosted.
 func (b *Base) SteeringCapabilities() harness.Capabilities {
-	return harness.Capabilities{MidTurnSteer: true, OutlivesDaemon: b.Hosted()}
+	return harness.Capabilities{Files: harness.FileCapabilities{NativeImages: true, ToolFiles: true}, MidTurnSteer: true, OutlivesDaemon: b.Hosted()}
 }
 
 // Adopter is Features' Adopt for the harness d drives with driver: it

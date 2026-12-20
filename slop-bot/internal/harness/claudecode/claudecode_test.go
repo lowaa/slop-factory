@@ -143,7 +143,7 @@ func TestIdentity(t *testing.T) {
 	h := &Harness{}
 	assert.Equal(t, "claude-code", h.Name())
 	assert.Equal(t, "stream-json", h.Driver())
-	assert.Equal(t, harness.Capabilities{MidTurnSteer: true}, h.Capabilities())
+	assert.Equal(t, harness.Capabilities{Files: harness.FileCapabilities{NativeImages: true, ToolFiles: true}, MidTurnSteer: true}, h.Capabilities())
 }
 
 func TestStartChoosesASessionIDAndPassesTheFlags(t *testing.T) {

@@ -93,13 +93,20 @@ type userRecord struct {
 }
 
 type userMessage struct {
-	Role    string        `json:"role"`
-	Content []textContent `json:"content"`
+	Role    string       `json:"role"`
+	Content []inputBlock `json:"content"`
 }
 
-type textContent struct {
-	Type string `json:"type"`
-	Text string `json:"text"`
+type inputBlock struct {
+	Type   string       `json:"type"`
+	Text   string       `json:"text,omitempty"`
+	Source *imageSource `json:"source,omitempty"`
+}
+
+type imageSource struct {
+	Type      string `json:"type"`
+	MediaType string `json:"media_type"`
+	Data      []byte `json:"data"`
 }
 
 // Send writes a user record. Mid-turn it is the same record: Claude Code
@@ -110,9 +117,15 @@ func (c *codec) Send(_ context.Context, w *rpcdriver.Wire, msg *harness.Message,
 	if msg.MidTurnOnly {
 		return nil
 	}
+	content := []inputBlock{{Type: "text", Text: msg.Text}}
+	for _, f := range msg.Files {
+		if f.Delivery == harness.Native {
+			content = append(content, inputBlock{Type: "image", Source: &imageSource{Type: "base64", MediaType: f.MediaType, Data: f.Data}})
+		}
+	}
 	return rpcdriver.WriteJSON(w, userRecord{
 		Type:    "user",
-		Message: userMessage{Role: "user", Content: []textContent{{Type: "text", Text: msg.Text}}},
+		Message: userMessage{Role: "user", Content: content},
 	}, msg)
 }
 

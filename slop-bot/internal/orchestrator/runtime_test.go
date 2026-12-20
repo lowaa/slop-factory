@@ -294,6 +294,10 @@ func TestWorkspace(t *testing.T) {
 		require.ErrorIs(t, err, want)
 	}
 	check(ErrWorkspace)
+	id := f.create(conversation.Scope{Kind: conversation.Repository, Target: "demo"}, conversation.Settings{})
+	_, err := f.Submit(f.ctx, ident.UserPrincipal(), Prompt{ConversationID: id, RequestID: "missing", Text: "inspect"})
+	require.ErrorIs(t, err, ErrWorkspace)
+	assert.Empty(t, f.rows(id))
 	for _, args := range [][]string{{"init"}, {"commit", "--allow-empty", "-m", "base"}} {
 		_, err := f.opts.Git.Run(f.ctx, dir, args...)
 		require.NoError(t, err)
@@ -301,6 +305,7 @@ func TestWorkspace(t *testing.T) {
 	l, err := f.prepare(f.ctx, c)
 	require.NoError(t, err)
 	assert.Equal(t, dir, l.ws.Dir)
+	assert.Equal(t, "demo", f.fileTarget(c, l).Repo)
 	c.Settings.Directory = f.cfg.WorkspaceDir
 	check(ErrWorkspace)
 	c.Target = "unknown"

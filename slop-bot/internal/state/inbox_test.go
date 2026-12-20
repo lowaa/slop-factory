@@ -8,6 +8,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/google/uuid"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 )
 
@@ -178,4 +180,40 @@ func TestUnavailableDecisionStateBlocksWrites(t *testing.T) {
 	_, _, err = f.Messages.QueueUserMessage(ctx, &state.UserMessage{RequestID: "call", Agent: "a1", Body: "hello"}, 0)
 	require.ErrorContains(t, err, "decision_receipts")
 	assert.Zero(t, f.count(t, "messages"))
+}
+
+func TestWorkerFileOwnership(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := t.Context()
+	f.createAgent(t, "from", "1")
+	f.createAgent(t, "other", "2")
+	req := &state.UserMessage{RequestID: "files", Agent: "from", Files: []harness.FileRef{{RevisionID: uuid.NewString(), Delivery: harness.Native}}}
+	id, _, err := f.Messages.QueueUserMessage(ctx, req, 0)
+	require.NoError(t, err)
+	refs, err := f.Messages.Files(ctx, id)
+	require.NoError(t, err)
+	assert.Equal(t, req.Files, refs)
+	inbox, err := f.Messages.AgentInbox(ctx, "from")
+	require.NoError(t, err)
+	assert.Empty(t, inbox)
+	f.setState(t, "from", state.StateDone)
+	f.createAgent(t, "next", "1")
+	moved, err := f.Messages.Readdress(ctx, "from", "other")
+	require.NoError(t, err)
+	assert.Zero(t, moved)
+	moved, err = f.Messages.Readdress(ctx, "from", "next")
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, moved)
+	pending, err := f.Messages.Pending(ctx, "next")
+	require.NoError(t, err)
+	require.Len(t, pending, 1)
+	assert.Equal(t, refs, pending[0].Files.Refs)
+	assert.EqualValues(t, "1", pending[0].Files.Ticket)
+	retry, err := f.Messages.FileReceipt(ctx, req, 0)
+	require.NoError(t, err)
+	assert.Equal(t, id, retry)
+	req.Files[0].Ticket = "1"
+	_, err = f.Messages.FileReceipt(ctx, req, 0)
+	require.ErrorIs(t, err, state.ErrConflict)
 }

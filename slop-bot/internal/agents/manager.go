@@ -21,6 +21,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/briefing"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
+	"github.com/lowaa/slop-factory/slop-bot/internal/fileinput"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
 	"github.com/lowaa/slop-factory/slop-bot/internal/shutdown"
@@ -78,6 +79,7 @@ type Config interface {
 
 // Options are the Manager's dependencies.
 type Options struct {
+	Files  fileinput.Target
 	Config Config
 	// Concurrency is the limits the pools admit by, read at every
 	// admission: the file's (Config itself), or with the user's runtime

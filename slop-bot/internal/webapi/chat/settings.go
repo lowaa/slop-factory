@@ -35,7 +35,10 @@ func (s *Service) GetChatOptions(context.Context, *connect.Request[pb.GetChatOpt
 		}
 		if dr := s.Driver(name, hc); dr != nil && !dr.Capabilities().OutlivesDaemon {
 			h.Available = true
-			h.TurnScopedSteer = dr.Capabilities().TurnScopedSteer
+			caps := dr.Capabilities()
+			h.TurnScopedSteer = caps.TurnScopedSteer
+			h.NativeImages = caps.Files.NativeImages
+			h.ToolFiles = caps.Files.ToolFiles
 		}
 		out.Harnesses = append(out.Harnesses, h)
 	}

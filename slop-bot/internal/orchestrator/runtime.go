@@ -7,6 +7,7 @@ import (
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/conversation"
+	"github.com/lowaa/slop-factory/slop-bot/internal/fileinput"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
 	"github.com/lowaa/slop-factory/ticketing/ident"
@@ -23,6 +24,7 @@ var (
 )
 
 type Options struct {
+	Files     fileinput.Target
 	History   *conversation.Service
 	Current   func() *config.Config
 	Driver    func(string, *config.HarnessConfig) harness.AIHarness
@@ -45,6 +47,7 @@ func New(opts *Options) *Runtime {
 }
 
 type Prompt struct {
+	Artifacts       []conversation.ArtifactRef
 	ConversationID  int64
 	RequestID, Text string
 	Continue        bool
@@ -86,7 +89,12 @@ func (r *Runtime) admit(ctx context.Context, t *Turn, p Prompt) (*launch, error)
 	if err != nil {
 		return nil, err
 	}
-	l.text = p.Text
+	t.files = r.fileTarget(c, l)
+	refs, err := t.files.Plan(ctx, p.Artifacts)
+	if err != nil {
+		return nil, err
+	}
+	text := p.Text
 	if c.NativeID != "" && !p.Continue {
 		t.Kind = Resumed
 		l.resume = &harness.ConversationRef{ID: c.NativeID, Harness: l.h.Name(), Driver: l.h.Driver()}
@@ -98,7 +106,7 @@ func (r *Runtime) admit(ctx context.Context, t *Turn, p Prompt) (*launch, error)
 		switch {
 		case p.Continue && len(prior) > 0:
 			t.Kind = Continued
-			l.text = continuation(prior, p.Text)
+			text = continuation(prior, p.Text)
 		case p.Continue:
 			return nil, conversation.ErrInvalid
 		case len(prior) > 0:
@@ -111,7 +119,7 @@ func (r *Runtime) admit(ctx context.Context, t *Turn, p Prompt) (*launch, error)
 	if p.Continue {
 		action = Continue
 	}
-	row, inserted, err := r.opts.History.BeginTurn(ctx, c, &conversation.Send{Role: "user", Action: action, RequestID: p.RequestID, Body: p.Text})
+	row, inserted, err := r.opts.History.BeginTurn(ctx, c, &conversation.Send{Role: "user", Action: action, RequestID: p.RequestID, Body: p.Text, Artifacts: refs})
 	if err != nil {
 		return nil, err
 	}
@@ -120,9 +128,24 @@ func (r *Runtime) admit(ctx context.Context, t *Turn, p Prompt) (*launch, error)
 	}
 	t.mu.Lock()
 	t.current = row.ID
+	l.first = row
+	l.first.Body = text
 	t.mu.Unlock()
 	t.history.Changes.Notify()
 	return l, nil
+}
+
+func (r *Runtime) fileTarget(c *conversation.Conversation, l *launch) fileinput.Target {
+	target := r.opts.Files
+	target.Caps = l.h.Capabilities().Files
+	target.Owner = string(l.ws.Agent)
+	switch c.Scope {
+	case conversation.Ticket:
+		target.Ticket = c.Target
+	case conversation.Repository:
+		target.Repo = c.Target
+	}
+	return target
 }
 
 func (r *Runtime) reserve(id int64) (*Turn, error) {

@@ -24,10 +24,14 @@ func prompt(m *pb.SendPromptRequest) (*conversation.Send, error) {
 	if a == "" || m.Id <= 0 || m.TurnId < 0 || targeted != (m.TurnId > 0) || !requestID.MatchString(m.RequestId) {
 		return nil, conversation.ErrInvalid
 	}
-	if len(m.Artifacts) != 0 || strings.TrimSpace(m.Text) == "" || strings.ContainsRune(m.Text, 0) {
+	if (len(m.Artifacts) == 0 && strings.TrimSpace(m.Text) == "") || strings.ContainsRune(m.Text, 0) {
 		return nil, conversation.ErrInvalid
 	}
-	return &conversation.Send{RequestID: m.RequestId, Role: "user", Body: m.Text, Action: a, TurnID: m.TurnId}, nil
+	refs, err := References(m.Artifacts)
+	if err != nil {
+		return nil, err
+	}
+	return &conversation.Send{Artifacts: refs, RequestID: m.RequestId, Role: "user", Body: m.Text, Action: a, TurnID: m.TurnId}, nil
 }
 
 func (s *Service) SendPrompt(ctx context.Context, r *connect.Request[pb.SendPromptRequest]) (*connect.Response[pb.SendPromptResponse], error) {
@@ -71,7 +75,7 @@ func (s *Service) deliver(ctx context.Context, id int64, m *conversation.Send) (
 	if m.TurnID != 0 {
 		err = s.Runtime.Direct(ctx, ident.UserPrincipal(), id, m)
 	} else {
-		_, err = s.Runtime.Submit(ctx, ident.UserPrincipal(), orchestrator.Prompt{ConversationID: id, RequestID: m.RequestID, Text: m.Body, Continue: m.Action == orchestrator.Continue})
+		_, err = s.Runtime.Submit(ctx, ident.UserPrincipal(), orchestrator.Prompt{ConversationID: id, RequestID: m.RequestID, Text: m.Body, Artifacts: m.Artifacts, Continue: m.Action == orchestrator.Continue})
 	}
 	if err != nil {
 		return 0, err
