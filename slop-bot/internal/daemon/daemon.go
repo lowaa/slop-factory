@@ -304,6 +304,7 @@ func (d *Daemon) build() (*lifecycle.Group, error) {
 		d.orphanedSessions(),
 		&lifecycle.Periodic{N: "repo triggers", Every: time.Hour, Clock: o.Clock, Logger: o.Logger, Run: d.triggers.Sweep},
 		d.workflowPoll(),
+		d.leadSweep(),
 	).BoundExits(shutdown.ExitWait, o.Clock), nil
 }
 
