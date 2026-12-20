@@ -197,7 +197,7 @@ await test("remote browser through an isolated HTTPS gateway", { timeout: 120000
   await updated.getByText("Connected", { exact: true }).waitFor();
   await dictate(updated);
   const terminal = await handBack(updated, box);
-  const asset = await updated.locator("script[src]").first().evaluate(el => new URL((el as HTMLScriptElement).src).pathname);
+  const asset = await updated.evaluate(() => new URL(document.querySelector<HTMLScriptElement>("script[src]")!.src).pathname);
   const paths = ["/", "/worker.js", "/manifest.webmanifest", asset, file, file.replace(/content$/, "download"), terminal];
   await denied(guest, daemon.origin, "network denied", { paths, terminal });
   await denied(guest, origin, "gateway denied", { paths, terminal });
