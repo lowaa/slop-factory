@@ -1,24 +1,10 @@
+import { simulated } from "../test/speech";
 import { useLayoutEffect, useState } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect } from "storybook/test";
 import type { SpeechProvider } from "./provider";
 import { SpeechControls } from "./speech_controls";
 import { useSpeech } from "./use_speech";
-
-const simulated: SpeechProvider = {
-  dictation: {
-    disclosure: "Allow the browser to send microphone audio to its speech service for dictation.",
-    listen: ({ started }) => started(),
-  },
-  playback: {
-    disclosure: "Your browser may send this text to a speech service to read it aloud.",
-    watchVoices(update) {
-      update([{ id: "sample", label: "Sample English voice (en) · Local" }]);
-      return () => {};
-    },
-    speak: ({ started }) => started(),
-  },
-};
 
 function Example({ provider = simulated, dark = false }: { provider?: SpeechProvider; dark?: boolean }) {
   const [draft, setDraft] = useState("Two tasks are ready for review.");

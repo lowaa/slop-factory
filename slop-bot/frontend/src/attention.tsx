@@ -9,6 +9,8 @@ import { CommandFeedback } from "./commands";
 import { useAction } from "./use_action";
 import { TicketLink, When } from "./work";
 import { attentionCount, merges } from "./attention_items";
+import { ConversationSpeech } from "./speech/conversation";
+import { decisionText } from "./speech/readout";
 import "./attention.scss";
 
 function Target({ ticket, agent, item }: { ticket?: Ticket; agent?: string; item: string }) {
@@ -66,15 +68,47 @@ function Permission({ q }: { q: Question }) {
   );
 }
 
+function Answer({ q, ticket, reviewing }: { q: Question; ticket?: Ticket; reviewing?: boolean }) {
+  const action = useAction("ask-" + q.id);
+  const [spoken, setSpoken] = useState<string>();
+  const { menu, ticket: detail } = useRoute();
+  const { id: askId, agent } = q;
+  function send(text: string) {
+    setSpoken(undefined);
+    action.submit("Answer queued for #" + askId + " · " + agent,
+      requestId => client.answerQuestion({ requestId, agent, askId, text }, timeout));
+  }
+  function edit(text: string) {
+    if (spoken === undefined) action.edit(text);
+    else setSpoken(text || undefined);
+  }
+  return <>
+    <div className="choices">
+      {[...new Set(q.options)].map(option => (
+        <Button key={option} disabled={action.disabled} onClick={() => edit(option)}>{option}</Button>
+      ))}
+    </div>
+    <p>Only this question will close. The agent receives your answer.</p>
+    {spoken === undefined ? <Reply label="Send answer" action={action} send={() => send(action.text)} /> :
+      <label>Answer draft
+        <textarea rows={2} value={spoken} disabled={action.disabled} maxLength={12000} onChange={e => edit(e.target.value)} />
+      </label>}
+    {reviewing && ticket && !menu && !detail &&
+      <ConversationSpeech kind="answer" decision={decisionText({ q, ticket })}
+        target={`Send answer to worker ${agent} for ticket ${ticket.id}, question ${askId}`}
+        text={spoken ?? action.text} dictated={spoken !== undefined} busy={action.disabled}
+        disabled={action.disabled || !spoken?.trim() || spoken.length > 12000}
+        dictate={setSpoken} confirm={() => { if (spoken) send(spoken); }} />}
+  </>;
+}
+
 export function Ask({ q, ticket, reviewing }: { q: Question; ticket?: Ticket; reviewing?: boolean }) {
   const navigate = useNavigate();
   const key = "ask-" + q.id;
-  const action = useAction(key);
-  const { id: askId, agent } = q;
   return (
     <section>
       <h3 tabIndex={-1} id={key}>{q.permission ? "Permission" : "Question"} #{q.id}</h3>
-      <Target ticket={ticket} agent={agent} item={key} />
+      <Target ticket={ticket} agent={q.agent} item={key} />
       <small><When at={q.createdAt} /></small>
       <p><strong>{q.question}</strong></p>
       {q.recommend && <p>Recommended · {q.recommend}</p>}
@@ -84,14 +118,7 @@ export function Ask({ q, ticket, reviewing }: { q: Question; ticket?: Ticket; re
             Discuss with orchestrator
           </Button>
         )}
-        <div className="choices">
-          {[...new Set(q.options)].map(option => (
-            <Button key={option} disabled={action.disabled} onClick={() => action.edit(option)}>{option}</Button>
-          ))}
-        </div>
-        <p>Only this question will close. The agent receives your answer.</p>
-        <Reply label="Send answer" action={action} send={() => action.submit("Answer queued for #" + askId + " · " + agent,
-          requestId => client.answerQuestion({ requestId, agent, askId, text: action.text }, timeout))} />
+        <Answer key={q.id} q={q} ticket={ticket} reviewing={reviewing} />
       </>}
     </section>
   );

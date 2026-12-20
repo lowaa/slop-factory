@@ -32,7 +32,7 @@ function useOperation(provider: SpeechProvider) {
     };
   }, [provider, stop]);
 
-  function start(kind: Kind, run: (op: Operation & { ended: () => void }) => void) {
+  function start(kind: Kind, run: (op: Operation & { ended: (resume?: () => void) => void }) => void) {
     if (mounted.current !== provider || document.hidden) return;
     stop();
     setError("");
@@ -50,10 +50,11 @@ function useOperation(provider: SpeechProvider) {
         signal: session.signal,
         started: () => { if (current()) setActivity(kind); },
         failed,
-        ended: () => {
+        ended: resume => {
           if (!current()) return;
           active.current = null;
           setActivity("idle");
+          resume?.();
         },
       });
     } catch (cause) {
@@ -71,6 +72,8 @@ function useOperation(provider: SpeechProvider) {
 }
 
 export function useSpeech(provider: SpeechProvider, onTranscript: (text: string) => void) {
+  const transcript = useRef(onTranscript);
+  useLayoutEffect(() => { transcript.current = onTranscript; });
   const { dictation, playback } = provider;
   const { activity, error, start, stop, stopIf } = useOperation(provider);
   // Retained callbacks must observe revocation even before the next render.
@@ -105,14 +108,14 @@ export function useSpeech(provider: SpeechProvider, onTranscript: (text: string)
       final(text) {
         if (op.signal.aborted) return;
         stop();
-        if (text) onTranscript(text);
+        if (text) transcript.current(text);
       },
     }));
   }
 
-  function read(text: string) {
+  function read(text: string, resume?: () => void) {
     if (!playback || permission.current.muted || !text.trim()) return;
-    start("speaking", op => playback.speak({ ...op, text, voice, rate }));
+    start("speaking", op => playback.speak({ ...op, text, voice, rate, ended: () => op.ended(resume) }));
   }
 
   return {

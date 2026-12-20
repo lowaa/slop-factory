@@ -1,3 +1,4 @@
+import { MediaSchema } from "../../webapi/gen/slopbot/web/v1/media_pb";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
@@ -73,4 +74,38 @@ it("requires explicit continuation and preserves the draft when a turn is refuse
   expect(send.mock.calls[0][0]).toMatchObject({ action: PromptAction.CONTINUE, turnId: 0n });
   expect(field().value).toBe("continue here");
   expect(props.refresh).toHaveBeenCalledOnce();
+});
+
+it("keeps a dictated draft under review through edits and navigation, including in a steerable turn", () => {
+  const send = vi.spyOn(chats, "sendPrompt").mockResolvedValue(accepted);
+  const draft = new ChatMemory().forChat(7n);
+  draft.dictate("Check progress");
+  draft.edit("Check again");
+  render(<Composer {...props} draft={draft} voice={{ attention: 0, status: "Working" }} />);
+  enter();
+  expect(send).not.toHaveBeenCalled();
+  expect(screen.queryByText("Steer")).toBeNull();
+  expect(screen.queryByText("Queue")).toBeNull();
+  fireEvent.change(field(), { target: { value: "" } });
+  fireEvent.change(field(), { target: { value: "Typed" } });
+  expect(screen.getByText("Queue")).toBeDefined();
+});
+
+it("preserves files during dictation and invalidates review when a revision is replaced", () => {
+  const draft = new ChatMemory().forChat(7n);
+  const item = create(MediaSchema, { id: "first", displayName: "notes" });
+  draft.attach(item);
+  draft.dictate("Summarize this");
+  render(<Composer {...props} draft={draft} voice={{ attention: 0, status: "Working" }} />);
+  fireEvent.click(screen.getByText("Speech"));
+  fireEvent.click(screen.getByText("Review message"));
+  expect(screen.getByText(/Include 1 attached file/)).toBeDefined();
+  expect(screen.getByText("Confirm message")).toBeDefined();
+  act(() => {
+    draft.remove(item.id);
+    draft.attach({ ...item, id: "second" });
+  });
+  expect(screen.queryByText("Confirm message")).toBeNull();
+  expect(screen.getByText("Review message")).toBeDefined();
+  expect(screen.queryByText("Queue")).toBeNull();
 });

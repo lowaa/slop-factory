@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect } from "react";
+import { type ReactNode, useId, useLayoutEffect } from "react";
 import { Mic, Square, Volume2, VolumeX } from "lucide-react";
 import { Button } from "@slop-factory/ui";
 import type { useSpeech } from "./use_speech";
@@ -14,26 +14,28 @@ const status = {
 
 type Speech = ReturnType<typeof useSpeech>;
 
-function Playback({ speech, text }: { speech: Speech; text: string }) {
-  const note = useId();
+function Playback({ speech, text, note, options }: { speech: Speech; text: string; note: string; options?: ReactNode }) {
   const { playback } = speech.provider;
   if (!playback) return <p>Read aloud isn’t available in this browser.</p>;
   return (
     <div className="speech__playback">
-      <div className="speech__options">
-        <label>Voice
-          <select value={speech.voice} onChange={event => speech.setVoice(event.target.value)} disabled={speech.reading}>
-            <option value="">Browser default</option>
-            {speech.voices.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
-          </select>
-        </label>
-        <label>Speed
-          <select value={speech.rate} onChange={event => speech.setRate(Number(event.target.value))} disabled={speech.reading}>
-            {[0.75, 1, 1.25, 1.5, 2].map(rate => <option key={rate} value={rate}>{rate}×</option>)}
-          </select>
-        </label>
-      </div>
-      <p id={note}>{playback.disclosure}</p>
+      <details open={!options}>
+        <summary>Playback settings</summary>
+        {options}
+        <div className="speech__options">
+          <label>Voice
+            <select value={speech.voice} onChange={event => speech.setVoice(event.target.value)} disabled={speech.reading}>
+              <option value="">Browser default</option>
+              {speech.voices.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+            </select>
+          </label>
+          <label>Speed
+            <select value={speech.rate} onChange={event => speech.setRate(Number(event.target.value))} disabled={speech.reading}>
+              {[0.75, 1, 1.25, 1.5, 2].map(rate => <option key={rate} value={rate}>{rate}×</option>)}
+            </select>
+          </label>
+        </div>
+      </details>
       <div className="speech__actions">
         <Button
           variant={speech.reading ? "danger" : "tonal"}
@@ -51,7 +53,10 @@ function Playback({ speech, text }: { speech: Speech; text: string }) {
   );
 }
 
-export function SpeechControls({ speech, text }: { speech: Speech; text: string }) {
+export function SpeechControls({ speech, text, busy, handsFree, children, options }: {
+  speech: Speech; text: string; busy?: boolean; handsFree?: boolean; children?: ReactNode; options?: ReactNode;
+}) {
+  const note = useId();
   const { dictation, playback, unavailableReason } = speech.provider;
   useLayoutEffect(() => speech.stop, [speech.stop]);
   if (!dictation && !playback) {
@@ -60,28 +65,30 @@ export function SpeechControls({ speech, text }: { speech: Speech; text: string 
   return (
     <fieldset className="speech">
       <legend>Speech</legend>
+      {playback && <p id={note}>{playback.disclosure}</p>}
       {dictation ? (
         <>
           <label className="speech__consent">
             <input type="checkbox" checked={speech.allowed} onChange={event => speech.allow(event.target.checked)} />
             {dictation.disclosure}
           </label>
-          <div className="speech__actions">
+          {!handsFree && <div className="speech__actions">
             <Button
               variant={speech.listening ? "danger" : "tonal"}
-              disabled={!speech.allowed}
+              disabled={!speech.allowed || busy}
               onClick={speech.listening ? speech.stop : speech.dictate}
             >
               {speech.listening ? <><Square aria-hidden size={18} /> Stop dictation</> : <><Mic aria-hidden size={18} /> Dictate</>}
             </Button>
             {speech.reading && <span>Dictating stops playback</span>}
-          </div>
+          </div>}
         </>
       ) : <p>Dictation isn’t available in this browser.</p>}
       <output className="speech__status" data-listening={speech.listening}>
         {speech.error || status[speech.activity]}
       </output>
-      <Playback speech={speech} text={text} />
+      {children}
+      <Playback speech={speech} text={text} note={note} options={options} />
     </fieldset>
   );
 }

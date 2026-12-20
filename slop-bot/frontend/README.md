@@ -84,6 +84,20 @@ needs the same system, light and dark options.
 
 ## Speech
 
+The [conversation controls](../docs/web.md#speech-in-conversations) live in
+`src/speech/conversation.tsx`. Only the current session owns playback and
+recognition. A final transcript can edit a draft or run a local read command.
+Only an explicit button activation in the current review can dispatch that
+draft. Chat memory keeps its dictated flag through edits and retries. An
+answer overlay stays local to the refreshed question review so it cannot
+appear in the ordinary Attention send path. Reuse the existing request ID
+and turn or question guards for delivery.
+
+Run the integrated case after packaging with
+`node --experimental-strip-types --test --test-name-pattern=speech e2e/chat.e2e.ts`.
+The browser fixture supplies final results, denial and playback events.
+The daemon, SQLite database and scripted harness are isolated.
+
 The standalone controls in `src/speech` work alongside a host's editable
 text. Create one provider per mounted session and keep the controls visible
 while the microphone can run.
@@ -98,7 +112,8 @@ The host chooses the text to read and what to do with a final transcript.
 Dictation captures one utterance. It never submits the draft or authorises
 an action. Call `speech.stop()` on a target change or key the owner by
 session. Hiding or leaving the page, replacing the provider and unmounting
-the owner cancel pending and active work. No automatic restart occurs.
+the owner cancel pending and active work. Only an uninterrupted playback
+completion can resume a hands-free listening cycle.
 Keep one speech owner per window because browser synthesis cancellation
 affects the entire queue.
 
@@ -206,7 +221,7 @@ unseen chat activity without subtracting IDs for a count, and applies
 turn metadata even on empty checkpoints. The active tail owns the controls
 even while older pages are visible.
 
-Pass a `tools` component to `ChatWorkspace` for speech or other text tools. Its
+Pass a `tools` component to `ChatWorkspace` for other draft tools. Its
 `ComposerTools` props carry the chat, draft text and edit callback,
 pending state and latest assistant text in the live window. The component
 unmounts on session change. Keep microphone state
