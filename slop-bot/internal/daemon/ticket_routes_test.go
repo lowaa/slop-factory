@@ -157,3 +157,28 @@ func TestAReviewDecisionOverTheSocketUpdatesTheWorkflow(t *testing.T) {
 	_, err = control.Call(ctx, user, api.ReviewDecisionRoute, &api.ReviewDecision{Action: "approve"}, control.Params("999"))
 	assert.Equal(t, http.StatusNotFound, errStatus(t, err))
 }
+
+func TestCreatingAHumanTaskFilesADevReadyRowUnderItsParent(t *testing.T) {
+	t.Parallel()
+	p := testPaths(t)
+	d := newDaemonWithConfig(t, p, []byte("user: ada\nharnesses: {claude-code: {}}\nworkflow: {enabled: true}\n"))
+	run(t, d, p)
+	ctx := context.Background()
+	user := userClient(p)
+
+	epic, err := control.Call(ctx, user, api.CreateTicketRoute, &api.NewTicket{Title: "epic", Status: "open", Kind: "epic"})
+	require.NoError(t, err)
+	task, err := control.Call(ctx, user, api.CreateTicketRoute, &api.NewTicket{Title: "task", Kind: "task", Parent: epic.ID})
+	require.NoError(t, err)
+	assert.Equal(t, "open", task.Status, "a human task starts open even without an explicit status")
+	require.NotNil(t, task.Workflow)
+	assert.Equal(t, "task", task.Workflow.Kind)
+
+	wf, err := d.state.Workflow.Get(ctx, ident.TicketID(task.ID))
+	require.NoError(t, err)
+	assert.Equal(t, "task", wf.Kind)
+	assert.Equal(t, "dev", wf.Role)
+	assert.Equal(t, "dev_ready", wf.Stage)
+	assert.Equal(t, ident.TicketID(epic.ID), wf.Parent)
+	assert.Equal(t, ident.TicketID(epic.ID), wf.EpicID)
+}

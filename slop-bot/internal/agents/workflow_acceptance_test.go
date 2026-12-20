@@ -263,3 +263,61 @@ func TestCommentOnAnApprovedTaskRevivesTheDevOwner(t *testing.T) {
 	s3 := f.session()
 	assert.Contains(t, f.user(s3).Text, "one more thing")
 }
+
+func TestHumanApprovalOfATaskEndsTheReviewerAndRecordsTheDecision(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, roleCfg)
+	ctx := context.Background()
+	tk := f.workflowTask("Add export")
+	f.await(agents.EventSpawned, heldFor(tk.ID))
+	f.mgr.WaitStarts()
+	s1 := f.session()
+	f.user(s1)
+	dev := f.agentFor(tk.ID)
+	f.roleTurn(s1, func() {
+		require.NoError(t, f.mgr.Review(ctx, ident.AgentPrincipal(dev.ID, tk.ID), "submit", "https://example.test/pr/1", "ready"))
+	})
+	f.await(agents.EventFinished, of(dev.ID))
+	f.await(agents.EventSpawned, heldFor(tk.ID))
+	f.mgr.WaitStarts()
+	s2 := f.session()
+	f.user(s2)
+	reviewer := f.agentFor(tk.ID)
+	require.Equal(t, state.PoolReview, reviewer.Pool)
+
+	f.roleTurn(s2, func() {
+		require.NoError(t, f.mgr.Decide(ctx, ident.UserPrincipal(), tk.ID, "approve", "ship it"))
+	})
+	f.await(agents.EventFinished, of(reviewer.ID))
+	wf, err := f.state.Workflow.Get(ctx, tk.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "approved", wf.Stage)
+	assert.Equal(t, "", wf.Role)
+	assert.Equal(t, reviewer.ID, wf.ReviewAgent)
+
+	_, err = f.state.Agents.LiveForTicket(ctx, tk.ID)
+	assert.ErrorIs(t, err, state.ErrNotFound, "human approval ends the reviewer")
+	got, err := f.tickets.Get(ctx, tk.ID)
+	require.NoError(t, err)
+	require.NotEmpty(t, got.Comments)
+	assert.Equal(t, "ship it", got.Comments[len(got.Comments)-1].Body)
+}
+
+func TestDecideRefusesBadPrincipalWorkflowAndStage(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, roleCfg)
+	ctx := context.Background()
+	tk, err := f.tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: "plain", Status: tickets.StatusOpen})
+	require.NoError(t, err)
+
+	assert.ErrorIs(t, f.mgr.Decide(ctx, ident.AgentPrincipal("a1", tk.ID), tk.ID, "approve", ""), agents.ErrUserOnly)
+	assert.ErrorIs(t, f.mgr.Decide(ctx, ident.UserPrincipal(), tk.ID, "approve", ""), agents.ErrNoWorkflow)
+
+	_, err = f.state.Workflow.Ensure(ctx, &state.Workflow{TicketID: tk.ID, Kind: "task", Role: briefing.RoleDev, Stage: "dev_ready"})
+	require.NoError(t, err)
+	assert.ErrorIs(t, f.mgr.Decide(ctx, ident.UserPrincipal(), tk.ID, "approve", ""), agents.ErrNotInReview)
+	assert.ErrorIs(t, f.mgr.Decide(ctx, ident.UserPrincipal(), tk.ID, "reject", ""), agents.ErrUnknownAction)
+
+	off := newFixture(t, "harnesses: {claude-code: {}}\n")
+	assert.ErrorIs(t, off.mgr.Decide(ctx, ident.UserPrincipal(), tk.ID, "approve", ""), agents.ErrWorkflowOff)
+}
