@@ -1,3 +1,4 @@
+import { retention } from "./retention.ts";
 import { decisions } from "./attention.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -111,4 +112,6 @@ await test("Go distribution and Vite both connect to the isolated daemon", { tim
     const resumed = await box.start(false, new URL(daemon.origin).port);
     stop = resumed.stop;
   } });
+  await retention(page, box, true);
+  await retention(phone, box, false);
 });

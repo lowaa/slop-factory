@@ -13,6 +13,8 @@ import (
 const records = `
 SELECT ticket_id, 'agents' AS kind, count(*) AS n FROM agents GROUP BY ticket_id
 UNION ALL SELECT a.ticket_id, 'history', count(*) FROM agent_state_changes h JOIN agents a ON a.id=h.agent_id GROUP BY a.ticket_id
+UNION ALL SELECT ticket_id, 'decisions', count(*) FROM decision_receipts WHERE ticket_id<>'' GROUP BY ticket_id
+UNION ALL SELECT ticket_id, 'pending decision', count(*) FROM decision_receipts WHERE outcome='pending' AND ticket_id<>'' GROUP BY ticket_id
 UNION ALL SELECT ticket_id, 'reviews', count(*) FROM reviews GROUP BY ticket_id
 UNION ALL SELECT ticket_id, 'merge_grants', count(*) FROM merge_grants GROUP BY ticket_id
 UNION ALL SELECT ticket_id, 'queued', 1 FROM queue
@@ -20,6 +22,8 @@ UNION ALL SELECT ticket_id, 'live', 1 FROM agents WHERE ended_at IS NULL
 UNION ALL SELECT a.ticket_id, 'pending move', 1 FROM agents a WHERE ` + state.PendingMove + `
 UNION ALL SELECT ticket_id, 'handed over', count(*) FROM agents WHERE state='released' AND given_up=0 GROUP BY ticket_id
 UNION ALL SELECT a.ticket_id, 'worktrees', count(*) FROM agent_worktrees w JOIN agents a ON a.id=w.agent_id GROUP BY a.ticket_id
+UNION ALL SELECT json_extract(position,'$.Ticket'), 'trigger', count(*) FROM cursors
+ WHERE system LIKE 'trigger/%' AND json_valid(position) AND json_extract(position,'$.Ticket')<>'' GROUP BY 1
 UNION ALL SELECT recorded_by, 'debt', count(*) FROM debt WHERE recorded_by<>'' GROUP BY recorded_by
 UNION ALL SELECT paydown_ticket, 'debt', count(*) FROM debt WHERE paydown_ticket<>'' GROUP BY paydown_ticket
 UNION ALL SELECT closed_by_ticket, 'debt', count(*) FROM debt WHERE closed_by_ticket<>'' GROUP BY closed_by_ticket`
@@ -36,7 +40,7 @@ func (p *planner) state(ctx context.Context, q sqlitex.Q, events time.Duration) 
 		g := p.group(r.TicketID)
 		g.Records[r.Kind] += r.N
 		switch r.Kind {
-		case "pending move", "live", "handed over", "worktrees", "debt", "queued":
+		case "trigger", "pending decision", "pending move", "live", "handed over", "worktrees", "debt", "queued":
 			g.protect(r.Kind)
 		}
 	}
@@ -132,12 +136,21 @@ func (p *planner) subjects(ctx context.Context, q sqlitex.Q) error {
 				g.protect("conflicting ticket links")
 			}
 			if r.Kind == "transcripts" {
-				until := sqlitex.Millis.Decode(r.Until)
-				if until.After(g.Deadline) {
-					g.Deadline = until
-				}
+				g.extend(sqlitex.Millis.Decode(r.Until))
 			}
 		}
 	}
 	return nil
+}
+
+// A copy archived with zero retention keeps its original forever sentinel
+// even after the current configuration returns to a finite window.
+func (g *Group) extend(until time.Time) {
+	if until.Year() >= 9999 {
+		g.protect("indefinite")
+		return
+	}
+	if until.After(g.Deadline) {
+		g.Deadline = until
+	}
 }

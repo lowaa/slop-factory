@@ -87,7 +87,7 @@ func (s *System) Start(ctx context.Context, after tickets.Cursor) error {
 	// A cursor past the end came from another database. Following it would
 	// silently skip that many events here.
 	var last int64
-	if err := s.db.Reader().NewRaw("SELECT coalesce(max(seq), 0) FROM events").Scan(ctx, &last); err != nil {
+	if err := s.db.Reader().NewRaw("SELECT coalesce(max(seq), 0) FROM sqlite_sequence WHERE name='events'").Scan(ctx, &last); err != nil {
 		return fmt.Errorf("local: reading the feed's end: %w", err)
 	}
 	if seq > last {

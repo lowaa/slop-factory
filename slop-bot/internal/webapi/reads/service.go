@@ -15,6 +15,7 @@ import (
 )
 
 type Service struct {
+	Generation  func() string
 	Status      func(context.Context) (*api.Status, error)
 	Detail      func(context.Context, ident.TicketID) (*api.Ticket, error)
 	Summaries   func(context.Context, []*tickets.Ticket) []api.Ticket

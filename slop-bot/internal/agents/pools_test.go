@@ -19,6 +19,7 @@ func TestPoolUsageCountsAgentsInATurnOnly(t *testing.T) {
 	s := f.session()
 	f.user(s)
 	a := f.agentFor(tk.ID)
+	assert.Contains(t, f.mgr.RetentionHolds(), string(tk.ID))
 
 	f.do(s, fake.Command{Cmd: fake.CmdTurnStart})
 	assert.Equal(t, 1, f.mgr.PoolUsage()[0].Active, "in a turn")

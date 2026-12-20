@@ -27,6 +27,7 @@ type service struct {
 	*reads.Service
 	*terminal.Terminals
 	chats          *chat.Service
+	retention      *Retention
 	actions        *Actions
 	files          *media.Service
 	feed           Feed
@@ -53,6 +54,7 @@ func handler(s *service, logger *slog.Logger) http.Handler {
 	register(webv1connect.NewCapacityServiceHandler(s.commands, limit))
 	register(webv1connect.NewMediaServiceHandler(s.files, limit))
 	register(webv1connect.NewChatServiceHandler(s.chats, limit))
+	register(webv1connect.NewRetentionServiceHandler(s.retention, limit))
 	s.files.Register(mux)
 	mux.Handle("GET /terminal/{agent}", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !browserOrigin(r) {

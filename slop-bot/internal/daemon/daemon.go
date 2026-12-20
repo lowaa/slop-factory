@@ -10,8 +10,10 @@ import (
 	"os"
 	osuser "os/user"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
@@ -33,6 +35,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/mergeguard"
 	"github.com/lowaa/slop-factory/slop-bot/internal/orchestrator"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
+	"github.com/lowaa/slop-factory/slop-bot/internal/retention"
 	"github.com/lowaa/slop-factory/slop-bot/internal/reviews"
 	"github.com/lowaa/slop-factory/slop-bot/internal/shutdown"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
@@ -101,16 +104,18 @@ type Daemon struct {
 	ready chan struct{}
 
 	// Set by open.
-	web       *webapi.Server
-	history   *conversation.Service
-	chats     *orchestrator.Runtime
-	locks     *lockSet
-	state     *state.State
-	artifacts *artifact.Store
-	copies    *fileinput.Copies
-	backend   *backends.Backend
-	tickets   tickets.TicketingSystem
-	machine   ident.MachineID
+	web        *webapi.Server
+	history    *conversation.Service
+	cleanup    *retention.Service
+	generation atomic.Pointer[string]
+	chats      *orchestrator.Runtime
+	locks      *lockSet
+	state      *state.State
+	artifacts  *artifact.Store
+	copies     *fileinput.Copies
+	backend    *backends.Backend
+	tickets    tickets.TicketingSystem
+	machine    ident.MachineID
 	// live is the config in force: the file's, with the user's runtime
 	// overrides from state.db, and the live keys of every reload since.
 	live *liveconfig.Live
@@ -227,7 +232,8 @@ func (d *Daemon) open(ctx context.Context) error {
 		return err
 	}
 	d.tickets = d.backend.System
-	if o.Config.Web.Enabled {
+	_, historyErr := os.Stat(o.Paths.ConversationsDB())
+	if o.Config.Web.Enabled || !errors.Is(historyErr, os.ErrNotExist) {
 		if d.history, err = conversation.Open(ctx, o.Paths, o.Clock, o.Logger); err != nil {
 			return err
 		}
@@ -236,6 +242,17 @@ func (d *Daemon) open(ctx context.Context) error {
 		return fmt.Errorf("web.listen: %w", err)
 	}
 	d.web.Media.Store = d.artifacts
+	d.generation.Store(new(uuid.NewString()))
+	if d.history != nil {
+		d.cleanup = &retention.Service{Paths: o.Paths, Config: o.Config, Clock: o.Clock, Media: d.artifacts, Changed: func() {
+			d.generation.Store(new(uuid.NewString()))
+			d.history.Changes.Notify()
+		}}
+		if err := d.cleanup.Recover(ctx); err != nil {
+			return err
+		}
+		d.web.Retention.Service = d.cleanup
+	}
 	if d.backend.User != "" {
 		d.user = d.backend.User
 	}
@@ -320,10 +337,13 @@ func (d *Daemon) build(ctx context.Context) (*lifecycle.Group, error) {
 	}); err != nil {
 		return nil, err
 	}
+	if d.cleanup != nil {
+		d.cleanup.ActiveTickets = d.agents.RetentionHolds
+	}
 	d.triggers = triggers.New(&triggers.Options{Config: d.live, History: triggers.GitHistory{Git: git}, State: d.state, Tickets: d.tickets, User: d.user, Clock: o.Clock})
 	d.server = control.NewServer(&control.ServerOptions{Logger: o.Logger, Errors: ErrorCodes(), Version: version.String()})
 	var chats lifecycle.Component = &lifecycle.Func{N: "orchestrators"}
-	if d.history != nil {
+	if o.Config.Web.Enabled {
 		d.chats = orchestrator.New(&orchestrator.Options{
 			Files: files, History: d.history, Current: d.live.Current, Driver: d.chatDriver, Ticket: d.tickets.Get,
 			Worktrees: wts, Git: git, CLI: o.CLIPath,
@@ -411,7 +431,8 @@ func (d *Daemon) routes() {
 		Receipts: d.state.Receipts, Backend: d.backend.CursorKey,
 	}
 	d.web.Reads = reads.Service{
-		Status: ar.status.read, Detail: tr.detail, Tickets: d.tickets,
+		Generation: func() string { return *d.generation.Load() },
+		Status:     ar.status.read, Detail: tr.detail, Tickets: d.tickets,
 		Summaries: func(ctx context.Context, ts []*tickets.Ticket) []api.Ticket {
 			out := views.tickets(ts)
 			views.withReviews(ctx, *out)
@@ -461,6 +482,9 @@ func (d *Daemon) sweep(ctx context.Context) error {
 	_, err := d.state.Pruner.Prune(ctx, &state.PruneCutoffs{
 		Events: cutoff(now, r.Events),
 	})
+	if err == nil && d.cleanup != nil {
+		return d.cleanup.Sweep(ctx)
+	}
 	return err
 }
 

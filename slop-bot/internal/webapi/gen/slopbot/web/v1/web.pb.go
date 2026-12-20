@@ -149,27 +149,28 @@ func (*GetDashboardRequest) Descriptor() ([]byte, []int) {
 }
 
 type GetDashboardResponse struct {
-	state             protoimpl.MessageState `protogen:"open.v1"`
-	Cursor            int64                  `protobuf:"varint,1,opt,name=cursor,proto3" json:"cursor,omitempty"`
-	AsOf              string                 `protobuf:"bytes,2,opt,name=as_of,json=asOf,proto3" json:"as_of,omitempty"`
-	Repositories      []*Repository          `protobuf:"bytes,3,rep,name=repositories,proto3" json:"repositories,omitempty"`
-	Agents            []*Agent               `protobuf:"bytes,4,rep,name=agents,proto3" json:"agents,omitempty"`
-	Pools             []*Pool                `protobuf:"bytes,5,rep,name=pools,proto3" json:"pools,omitempty"`
-	MaxLive           int64                  `protobuf:"varint,6,opt,name=max_live,json=maxLive,proto3" json:"max_live,omitempty"`
-	Harnesses         []*Harness             `protobuf:"bytes,7,rep,name=harnesses,proto3" json:"harnesses,omitempty"`
-	Limits            []*PlanLimit           `protobuf:"bytes,8,rep,name=limits,proto3" json:"limits,omitempty"`
-	Questions         []*Question            `protobuf:"bytes,9,rep,name=questions,proto3" json:"questions,omitempty"`
-	Queue             []*Ticket              `protobuf:"bytes,10,rep,name=queue,proto3" json:"queue,omitempty"`
-	RecentCompletions []*Ticket              `protobuf:"bytes,11,rep,name=recent_completions,json=recentCompletions,proto3" json:"recent_completions,omitempty"`
-	Debt              []*Debt                `protobuf:"bytes,12,rep,name=debt,proto3" json:"debt,omitempty"`
-	Audits            []*Audit               `protobuf:"bytes,13,rep,name=audits,proto3" json:"audits,omitempty"`
-	Unread            []*Message             `protobuf:"bytes,14,rep,name=unread,proto3" json:"unread,omitempty"`
-	Autonomy          bool                   `protobuf:"varint,15,opt,name=autonomy,proto3" json:"autonomy,omitempty"`
-	Budget            int64                  `protobuf:"varint,16,opt,name=budget,proto3" json:"budget,omitempty"`
-	Outstanding       int64                  `protobuf:"varint,17,opt,name=outstanding,proto3" json:"outstanding,omitempty"`
-	Concurrency       []*ConcurrencySetting  `protobuf:"bytes,18,rep,name=concurrency,proto3" json:"concurrency,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	state               protoimpl.MessageState `protogen:"open.v1"`
+	Cursor              int64                  `protobuf:"varint,1,opt,name=cursor,proto3" json:"cursor,omitempty"`
+	AsOf                string                 `protobuf:"bytes,2,opt,name=as_of,json=asOf,proto3" json:"as_of,omitempty"`
+	Repositories        []*Repository          `protobuf:"bytes,3,rep,name=repositories,proto3" json:"repositories,omitempty"`
+	Agents              []*Agent               `protobuf:"bytes,4,rep,name=agents,proto3" json:"agents,omitempty"`
+	Pools               []*Pool                `protobuf:"bytes,5,rep,name=pools,proto3" json:"pools,omitempty"`
+	MaxLive             int64                  `protobuf:"varint,6,opt,name=max_live,json=maxLive,proto3" json:"max_live,omitempty"`
+	Harnesses           []*Harness             `protobuf:"bytes,7,rep,name=harnesses,proto3" json:"harnesses,omitempty"`
+	Limits              []*PlanLimit           `protobuf:"bytes,8,rep,name=limits,proto3" json:"limits,omitempty"`
+	Questions           []*Question            `protobuf:"bytes,9,rep,name=questions,proto3" json:"questions,omitempty"`
+	Queue               []*Ticket              `protobuf:"bytes,10,rep,name=queue,proto3" json:"queue,omitempty"`
+	RecentCompletions   []*Ticket              `protobuf:"bytes,11,rep,name=recent_completions,json=recentCompletions,proto3" json:"recent_completions,omitempty"`
+	Debt                []*Debt                `protobuf:"bytes,12,rep,name=debt,proto3" json:"debt,omitempty"`
+	Audits              []*Audit               `protobuf:"bytes,13,rep,name=audits,proto3" json:"audits,omitempty"`
+	Unread              []*Message             `protobuf:"bytes,14,rep,name=unread,proto3" json:"unread,omitempty"`
+	Autonomy            bool                   `protobuf:"varint,15,opt,name=autonomy,proto3" json:"autonomy,omitempty"`
+	Budget              int64                  `protobuf:"varint,16,opt,name=budget,proto3" json:"budget,omitempty"`
+	Outstanding         int64                  `protobuf:"varint,17,opt,name=outstanding,proto3" json:"outstanding,omitempty"`
+	Concurrency         []*ConcurrencySetting  `protobuf:"bytes,18,rep,name=concurrency,proto3" json:"concurrency,omitempty"`
+	RetentionGeneration string                 `protobuf:"bytes,19,opt,name=retention_generation,json=retentionGeneration,proto3" json:"retention_generation,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *GetDashboardResponse) Reset() {
@@ -326,6 +327,13 @@ func (x *GetDashboardResponse) GetConcurrency() []*ConcurrencySetting {
 		return x.Concurrency
 	}
 	return nil
+}
+
+func (x *GetDashboardResponse) GetRetentionGeneration() string {
+	if x != nil {
+		return x.RetentionGeneration
+	}
+	return ""
 }
 
 type Repository struct {
@@ -3580,7 +3588,7 @@ const file_slopbot_web_v1_web_proto_rawDesc = "" +
 	"\x17GetCapabilitiesResponse\x12\x18\n" +
 	"\ahealthy\x18\x01 \x01(\bR\ahealthy\x12\x18\n" +
 	"\aexposed\x18\x02 \x01(\bR\aexposed\"\x15\n" +
-	"\x13GetDashboardRequest\"\xb6\x06\n" +
+	"\x13GetDashboardRequest\"\xe9\x06\n" +
 	"\x14GetDashboardResponse\x12\x16\n" +
 	"\x06cursor\x18\x01 \x01(\x03R\x06cursor\x12\x13\n" +
 	"\x05as_of\x18\x02 \x01(\tR\x04asOf\x12>\n" +
@@ -3600,7 +3608,8 @@ const file_slopbot_web_v1_web_proto_rawDesc = "" +
 	"\bautonomy\x18\x0f \x01(\bR\bautonomy\x12\x16\n" +
 	"\x06budget\x18\x10 \x01(\x03R\x06budget\x12 \n" +
 	"\voutstanding\x18\x11 \x01(\x03R\voutstanding\x12D\n" +
-	"\vconcurrency\x18\x12 \x03(\v2\".slopbot.web.v1.ConcurrencySettingR\vconcurrency\"`\n" +
+	"\vconcurrency\x18\x12 \x03(\v2\".slopbot.web.v1.ConcurrencySettingR\vconcurrency\x121\n" +
+	"\x14retention_generation\x18\x13 \x01(\tR\x13retentionGeneration\"`\n" +
 	"\n" +
 	"Repository\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12!\n" +

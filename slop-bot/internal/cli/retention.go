@@ -35,7 +35,7 @@ func (a *app) retentionPreview(cmd *cobra.Command, _ []string) error {
 	return a.emit(cmd, plan, func(w io.Writer) error {
 		out := &errWriter{w: w}
 		out.printf("Retention preview at %s (config file, no changes)\n", plan.At.Format(time.RFC3339))
-		for _, g := range append(plan.Tickets, plan.Standalone...) {
+		for _, g := range append(append(plan.Tickets, plan.Standalone...), plan.Uploads...) {
 			reason := g.Hold
 			if g.Eligible {
 				reason = "eligible"

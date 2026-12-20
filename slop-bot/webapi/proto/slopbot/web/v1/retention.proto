@@ -1,0 +1,43 @@
+syntax = "proto3";
+
+package slopbot.web.v1;
+
+option go_package = "github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1;webv1";
+
+service RetentionService {
+  rpc PreviewRetention(PreviewRetentionRequest) returns (PreviewRetentionResponse);
+  rpc ConfirmRetention(ConfirmRetentionRequest) returns (ConfirmRetentionResponse);
+}
+
+message PreviewRetentionRequest {
+  // expired, ticket, conversation or age. IDs and ages are mutually exclusive.
+  string kind = 1;
+  string id = 2;
+  uint32 days = 3;
+}
+
+message RetentionGroup {
+  string id = 1;
+  string status = 2;
+  map<string, int64> records = 3;
+  string deadline = 4;
+  string hold = 5;
+  bool early = 6;
+}
+
+message PreviewRetentionResponse {
+  string token = 1;
+  bool automatic = 2;
+  string default_window = 3;
+  string linked_window = 4;
+  repeated RetentionGroup groups = 5;
+}
+
+message ConfirmRetentionRequest {
+  string token = 1;
+  // purge, enable or disable. Policy changes require an expired preview.
+  string action = 2;
+  bool confirm_early = 3;
+}
+
+message ConfirmRetentionResponse {}

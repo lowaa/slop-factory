@@ -143,11 +143,11 @@ func creation(ctx context.Context, q sqlitex.Q, in *New, row *Conversation) (boo
 		ConversationID int64
 		Fingerprint    string
 	}
-	found, err := sqlitex.ScanOne(ctx, q.NewRaw("SELECT conversation_id,fingerprint FROM chat_creations WHERE request_id=?", in.RequestID), &receipt)
+	found, err := sqlitex.ScanOne(ctx, q.NewRaw("SELECT conversation_id,fingerprint FROM chat_creations WHERE request_id=? UNION ALL SELECT 0,'' FROM retired_creations WHERE request_id=?", in.RequestID, in.RequestID), &receipt)
 	if !found || err != nil {
 		return false, err
 	}
-	if receipt.Fingerprint != in.Fingerprint {
+	if receipt.ConversationID == 0 || receipt.Fingerprint != in.Fingerprint {
 		return false, ErrConflict
 	}
 	return true, q.NewRaw("SELECT * FROM conversations WHERE id=?", receipt.ConversationID).Scan(ctx, row)

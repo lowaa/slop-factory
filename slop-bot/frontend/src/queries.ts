@@ -1,3 +1,4 @@
+import { RetentionService } from "../../webapi/gen/slopbot/web/v1/retention_pb";
 import { MediaService } from "../../webapi/gen/slopbot/web/v1/media_pb";
 import { createContext } from "react";
 import { createClient } from "@connectrpc/connect";
@@ -13,6 +14,7 @@ export const chats = createClient(ChatService, transport);
 export const client = createClient(WebService, transport);
 const commands = createConnectTransport({ baseUrl: "/api", defaultTimeoutMs: 15000 });
 export const media = createClient(MediaService, commands);
+export const retention = createClient(RetentionService, commands);
 export const management = {
   ...createClient(ManagementService, commands),
   ...createClient(TicketContextService, commands),

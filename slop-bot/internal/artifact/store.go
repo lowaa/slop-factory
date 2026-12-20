@@ -227,3 +227,13 @@ func removeStaging(ctx context.Context, dir string) error {
 		return ctx.Err()
 	})
 }
+
+// Collect releases only unpublished objects retired by the sweep. A crash
+// before release leaves the same marker as an interrupted upload.
+func (s *Store) Collect(ctx context.Context, id string) error {
+	var pending bool
+	if err := s.db.Reader().NewRaw("SELECT EXISTS(SELECT 1 FROM objects WHERE id=? AND sha256 IS NULL)", id).Scan(ctx, &pending); err != nil || !pending {
+		return err
+	}
+	return s.discard(ctx, id)
+}

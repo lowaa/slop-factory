@@ -284,3 +284,21 @@ func ReadFile(ctx context.Context, path string, fn func(context.Context, Q) erro
 		return db.RunInTx(ctx, &sql.TxOptions{ReadOnly: true}, func(ctx context.Context, tx bun.Tx) error { return fn(ctx, tx) })
 	})
 }
+
+// WriteFile takes an immediate, durable transaction on an existing file.
+// Maintenance spanning multiple stores must take their locks in a fixed
+// order and journal progress. Each file commits independently in WAL mode.
+func WriteFile(ctx context.Context, path string, fn func(context.Context, Q) error) error {
+	return withFile(dsn(path, true, false)+"&mode=rw", func(raw *sql.DB) error {
+		db := bun.NewDB(raw, sqlitedialect.New())
+		return db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error { return fn(ctx, tx) })
+	})
+}
+
+func withFile(uri string, fn func(*sql.DB) error) error {
+	db, err := sql.Open("sqlite", uri)
+	if err != nil {
+		return err
+	}
+	return errors.Join(fn(db), db.Close())
+}

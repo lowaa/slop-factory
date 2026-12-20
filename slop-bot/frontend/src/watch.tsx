@@ -46,7 +46,7 @@ export function WatchList({ data }: { data: GetDashboardResponse }) {
   );
 }
 
-export function Watch({ agent, active }: { agent: string; active: boolean }) {
+export function Watch({ agent, active, generation }: { agent: string; active: boolean; generation?: string }) {
   const [message, showMessage] = useState(false);
   const source = useMemo(() => workerSource(agent), [agent]);
   return (
@@ -61,7 +61,7 @@ export function Watch({ agent, active }: { agent: string; active: boolean }) {
         <WorkerMessage agent={agent} />
       </div>}
       <WorkerControl agent={agent} />
-      <Transcript id={agent} source={source} />
+      <Transcript key={generation} id={agent} source={source} />
     </div>
   );
 }

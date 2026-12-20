@@ -22,6 +22,7 @@ type Feed interface{ Health() tickets.FeedHealth }
 type Server struct {
 	Actions    Actions
 	Chat       chat.Service
+	Retention  Retention
 	Management management.Service
 	Reads      reads.Service
 	Media      media.Service
@@ -70,7 +71,7 @@ func newServer(ctx context.Context, ln net.Listener, feed Feed, exposed bool, ex
 		},
 	}
 	s.http.Handler = handler(&service{
-		Service: &s.Reads, Terminals: &s.Terminals, chats: &s.Chat, commands: &s.Management,
+		Service: &s.Reads, Terminals: &s.Terminals, chats: &s.Chat, retention: &s.Retention, commands: &s.Management,
 		actions: &s.Actions, files: &s.Media, feed: feed,
 		exposed: exposed, externalOrigin: externalOrigin,
 	}, logger)

@@ -127,3 +127,19 @@ func TestReadFileRefusesWrites(t *testing.T) {
 	})
 	require.ErrorContains(t, err, "readonly")
 }
+
+func TestWriteFileNeverCreatesOrPartiallyCommits(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "other?#.db")
+	change := func(ctx context.Context, q sqlitex.Q) error {
+		_, err := q.NewRaw("INSERT INTO widgets(name) VALUES ('pending')").Exec(ctx)
+		require.NoError(t, err)
+		_, err = q.NewRaw("INSERT INTO parts(widget_id) VALUES (999)").Exec(ctx)
+		return err
+	}
+	require.Error(t, sqlitex.WriteFile(t.Context(), path, change))
+	assert.NoFileExists(t, path)
+	assert.Zero(t, widgets(t, path))
+	require.ErrorContains(t, sqlitex.WriteFile(t.Context(), path, change), "FOREIGN KEY")
+	assert.Zero(t, widgets(t, path))
+}

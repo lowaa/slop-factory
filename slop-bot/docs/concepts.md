@@ -609,11 +609,11 @@ transcript to `$XDG_STATE_HOME/slop-bot/transcripts/`, because harnesses
 prune their own. A later read prefers the harness's copy (it may have more,
 for example after an attach) and falls back to the retained one.
 
-Run `slop-bot retention preview` to see which tickets and conversations would expire, what
-each contains and why others stay. Use `--json` for scripts. It reads the
-config file, state and configured ticket databases, and the conversation
-database when present, in
-read-only mode, even with the daemon stopped. Missing databases or an
+Run `slop-bot retention preview` to see which tickets and conversations
+would expire, what each contains and why others stay. Use `--json` for
+scripts. It reads the config file and opens the state and ticket databases
+in read-only mode, even with the daemon stopped. It also reads the
+conversation and media databases when present. Missing databases or an
 incompatible schema can make the preview fail. It never runs migrations,
 contacts a forge, opens transcript files or changes external issues.
 Harness providers control their own copies.
@@ -641,7 +641,7 @@ Preview before restarting the daemon to apply the new settings.
   records the last ticket field update, so a later edit can extend this
   deadline. Reopening stops the clock. Closing again starts a full window.
   Eligibility begins at the deadline.
-- Active and blocked work, live or handed-over agents, pending moves,
+- Active and blocked work, live, finishing or handed-over agents, pending moves,
   recorded worktrees, queued work or messages and unanswered questions
   stay protected. So do tickets referenced by the debt log. Retained
   tickets keep their blockers, parents and attribution links. Messages
@@ -654,22 +654,54 @@ Preview before restarting the daemon to apply the new settings.
   changes visibility only. The preview omits titles, message text, settings
   and native session IDs.
 - Missing tickets and unresolved links stay protected. External ticket
-  projections stay local and are excluded from expiry. Only state events
-  with **both** subject fields empty still expire automatically. The
-  hourly sweep removes those strictly older than their window. Linked
-  eligibility is a preview only, so disk usage can grow.
+  projections stay local and are excluded from expiry. A pending decision,
+  a trigger cursor or a ticket feed entry the scheduler has yet to process
+  can also delay removal. The offline CLI preview omits the scheduler check.
+- A published revision belongs to its ticket. A retained chat or worker
+  message referencing that revision holds its ticket. Private uploads
+  use the default window from upload time and stay while any message
+  references them. Purging a single owner also selects its private uploads
+  if nothing else needs them. Review these files in the preview.
+- Events with neither a ticket nor an agent continue to expire independently.
+  The hourly sweep removes those strictly older than their event window.
+
+### Preview and cleanup
+
+In **Settings → Local data retention**, choose **Configured expiry** and
+**Preview retention**. The preview lists existing history, expiry dates,
+record counts and reasons for keeping records. The new linked sweep is
+off until you review this preview and explicitly enable automatic cleanup.
+It then runs hourly, including after a daemon restart or disabling the
+web listener. A different data directory, backend or effective retention
+window requires matching approval. Use the same preview to pause cleanup.
+
+To delete once, preview configured expiry, a ticket ID, a conversation ID
+or a minimum age in whole 24-hour days. A conversation selection removes
+just that chat and any eligible private uploads. A ticket selection includes
+its chats. Age uses the same clocks as expiry and also covers unlinked
+events. Review the selected records across all pages, then confirm.
+Deleting before a finite deadline requires a separate acknowledgement.
+You cannot override a pin, an indefinite window or another protection.
+Cancel makes no change. If the selection changes, preview again.
+
+Deletion removes Slop-bot's local records and retained file copies. It
+does not erase provider sessions, forge issues, repository files, live
+worktrees or independent backups. This is logical deletion, with no
+guarantee of secure erasure. Minimal identifiers remain to reject stale
+writes and duplicate requests. Restoring a backup can restore old history.
 
 ### Integration contract
 
-The planner in `internal/retention` takes metadata only. Use a standalone
-session's last activity as its window anchor and protect pinned or live
-sessions. For a shared artifact, add a reference from every owner to its
-immutable version and from versions to their stored object. Retention
-propagates through references. A missing owner must keep its references.
-Database snapshots are independent. A future purge must recheck
-eligibility under write coordination, preserve feed cursors and reference
-integrity, and tolerate an interruption between removing a file and
-dropping its index entry. A saved preview cannot authorise deletion.
+The daemon recomputes the reference graph under immediate SQLite writer
+locks in media, ticket, conversation and state order. Each database has a
+separate WAL. State commits first with the exact pending targets. Recovery
+resumes the remaining commits before serving requests. Conversation and
+ticket changes are checked before replay. The media commit retires the
+object after message removal. File cleanup retries missing files safely,
+and quota is released after removal. The pending record is cleared last.
+Retired IDs prevent delayed callbacks and uploads from recreating links.
+The ticket feed checks its durable sequence even when its last row is gone.
+State event readers use the prune watermark to detect gaps.
 
 ## Plan-limit holds
 

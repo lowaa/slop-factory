@@ -117,7 +117,13 @@ export class Draft {
 export class ChatMemory {
   private drafts = new Map<string, Draft>();
 
-  forChat(id: bigint, ask = "") {
+  private generation?: string;
+
+  forChat(id: bigint, ask = "", generation?: string) {
+    if (this.generation !== generation) {
+      for (const draft of this.drafts.values()) draft.bookmark.paused = undefined;
+      this.generation = generation;
+    }
     const key = id + "/" + ask;
     let draft = this.drafts.get(key);
     if (!draft) {
