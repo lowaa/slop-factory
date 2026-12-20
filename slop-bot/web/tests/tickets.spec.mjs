@@ -337,6 +337,44 @@ test.describe("ticket dialogs and drawer", () => {
     await expect(card(page, "2").getByTestId("card-comments")).toContainText("2");
   });
 
+  test("approves or requests changes on a ticket in review with an optional comment", async ({ page }) => {
+    const api = mockApi([
+      ticket({
+        id: "4",
+        title: "Epic ready for review",
+        status: "in_progress",
+        workflow: { kind: "epic", role: "lead", stage: "in_review" },
+      }),
+      ticket({
+        id: "5",
+        title: "Task reviewing",
+        status: "in_progress",
+        workflow: { kind: "task", role: "review", stage: "reviewing" },
+      }),
+    ]);
+    await api.install(page);
+    await page.goto("/");
+
+    await card(page, "4").click();
+    const drawer = page.getByTestId("ticket-drawer");
+    await expect(drawer.getByTestId("review-decision")).toBeVisible();
+    await drawer.getByTestId("comment-input").fill("Split the API work");
+    await drawer.getByTestId("review-request-changes").click();
+    await expect.poll(() => api.count("POST", "/v1/tickets/4/decision")).toBe(1);
+    expect(api.last("POST", "/v1/tickets/4/decision").body).toEqual({
+      action: "request-changes",
+      comment: "Split the API work",
+    });
+    await expect(drawer.getByTestId("drawer-workflow")).toContainText("Changes Requested");
+
+    await card(page, "5").click();
+    await expect(drawer.getByTestId("review-approve")).toBeVisible();
+    await drawer.getByTestId("review-approve").click();
+    await expect.poll(() => api.count("POST", "/v1/tickets/5/decision")).toBe(1);
+    expect(api.last("POST", "/v1/tickets/5/decision").body).toEqual({ action: "approve", comment: "" });
+    await expect(drawer.getByTestId("drawer-workflow")).toContainText("Approved");
+  });
+
   test("locks title and body when the ticket is linked to a GitHub issue", async ({ page }) => {
     const issueUrl = `https://github.com/${REPO}/issues/946`;
     const api = mockApi([

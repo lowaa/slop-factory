@@ -38,3 +38,20 @@ func TestATicketShowsItsReviews(t *testing.T) {
 	assert.Contains(t, b.String(), "- review (app): https://forge.example/o/app/pull/34, open\n"+
 		"- review (lib): https://forge.example/o/lib/pull/3, merged\n")
 }
+
+func TestTicketDecisionCommandsReportTheDaemonsRefusal(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	require.NoError(t, os.WriteFile(h.config, []byte("user: ada\nharnesses: {claude-code: {}}\n"), 0o600))
+	startDaemon(t, h)
+	tk := h.ticket(t, "ticket", "create", "--title", "t")
+
+	for _, args := range [][]string{
+		{"ticket", "approve", tk.ID, "--comment", "yes"},
+		{"ticket", "request-changes", tk.ID},
+		{"ticket", "approve", "999"},
+	} {
+		assert.Equal(t, 1, h.run(t, args...))
+		assert.Contains(t, h.err.String(), "the team workflow is not enabled")
+	}
+}

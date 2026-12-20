@@ -516,6 +516,13 @@ func (m *Manager) eligible(ctx context.Context) []*tickets.Ticket {
 // wantsAgent reports whether t, as read, should have an agent started:
 // workable here, with no live agent, and not taken over by a person.
 func (m *Manager) wantsAgent(ctx context.Context, t *tickets.Ticket) bool {
+	if m.cfg().Workflow.Enabled {
+		if wf, err := m.opts.State.Workflow.Find(ctx, t.ID); err == nil && wf != nil && wf.Role == "" {
+			// A workflow row with no role is waiting on a person or the
+			// lead (approved/done), not on another agent.
+			return false
+		}
+	}
 	moved, err := m.moved(ctx, []*tickets.Ticket{t})
 	if err != nil || !m.isWorkable(ctx, t, moved[t.ID]) || m.lostAssignment(t) {
 		return false

@@ -237,6 +237,31 @@ export function mockApi(initialTickets, options = {}) {
           body: entries.map((e) => JSON.stringify(e)).join("\n") + (entries.length ? "\n" : ""),
         });
       }
+      if ((match = /^\/v1\/tickets\/([^/]+)\/decision$/.exec(path)) && method === "POST") {
+        const target = find(decodeURIComponent(match[1]));
+        const action = body?.action;
+        if (action !== "approve" && action !== "request-changes") {
+          return respond(400, { error: "action must be approve or request-changes" });
+        }
+        target.workflow = {
+          ...(target.workflow || {}),
+          stage: action === "approve" ? "approved" : "changes_requested",
+          role: target.workflow?.kind === "epic" ? "lead" : action === "approve" ? "" : "dev",
+        };
+        if (body?.comment) {
+          target.comments = [
+            ...(target.comments || []),
+            {
+              id: `c${state.nextCommentId++}`,
+              author: { kind: "user" },
+              body: body.comment,
+              created_at: new Date().toISOString(),
+            },
+          ];
+        }
+        target.updated_at = new Date().toISOString();
+        return respond(200, publicTicket(target));
+      }
       if ((match = /^\/v1\/tickets\/([^/]+)\/comments$/.exec(path)) && method === "POST") {
         const target = find(decodeURIComponent(match[1]));
         const created = {

@@ -119,6 +119,7 @@ export class App {
       onEdit: (ticket) => this.openEditDialog(ticket),
       onDelete: (ticket) => void this.deleteTicket(ticket),
       onAddComment: (id, body) => this.addComment(id, body),
+      onDecision: (id, action, comment) => this.decideTicket(id, action, comment),
       onOpenTicket: (id) => this.openTicket(id),
       findTicket: (id) => this.findTicket(id),
     });
@@ -524,6 +525,15 @@ export class App {
     }
     onDeleted?.();
     if (this.state.selectedId === ticket.id) this.closeTicket();
+    await this.afterMutation();
+  }
+
+  private async decideTicket(id: string, action: "approve" | "request-changes", comment: string): Promise<void> {
+    try {
+      await api.decideTicket(id, action, comment);
+    } catch (error) {
+      throw new Error(errorText(error));
+    }
     await this.afterMutation();
   }
 

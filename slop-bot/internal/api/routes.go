@@ -103,15 +103,18 @@ var (
 
 	// Tickets: the ticket rules tell the user and agents apart themselves.
 	// ListTicketsRoute takes ?status=a,b and ?assignee=<id|me>.
-	CreateTicketRoute  = Route[NewTicket, Ticket]{Method: http.MethodPost, Pattern: "/v1/tickets", Status: http.StatusCreated}
-	ListTicketsRoute   = Route[None, []Ticket]{Method: http.MethodGet, Pattern: "/v1/tickets"}
-	GetTicketRoute     = Route[None, Ticket]{Method: http.MethodGet, Pattern: "/v1/tickets/{id}"}
-	UpdateTicketRoute  = Route[TicketChange, Ticket]{Method: http.MethodPatch, Pattern: "/v1/tickets/{id}"}
-	DeleteTicketRoute  = Route[None, OK]{Method: http.MethodDelete, Pattern: "/v1/tickets/{id}", Who: UserOnly}
-	AssignRoute        = Route[Assign, Ticket]{Method: http.MethodPost, Pattern: "/v1/tickets/{id}/assign"}
-	CommentRoute       = Route[NewComment, Comment]{Method: http.MethodPost, Pattern: "/v1/tickets/{id}/comments", Status: http.StatusCreated}
-	AddBlockerRoute    = Route[NewBlocker, BlockerChange]{Method: http.MethodPost, Pattern: "/v1/tickets/{id}/blockers"}
-	RemoveBlockerRoute = Route[None, BlockerChange]{Method: http.MethodDelete, Pattern: "/v1/tickets/{id}/blockers/{blocker}"}
+	CreateTicketRoute = Route[NewTicket, Ticket]{Method: http.MethodPost, Pattern: "/v1/tickets", Status: http.StatusCreated}
+	ListTicketsRoute  = Route[None, []Ticket]{Method: http.MethodGet, Pattern: "/v1/tickets"}
+	GetTicketRoute    = Route[None, Ticket]{Method: http.MethodGet, Pattern: "/v1/tickets/{id}"}
+	UpdateTicketRoute = Route[TicketChange, Ticket]{Method: http.MethodPatch, Pattern: "/v1/tickets/{id}"}
+	DeleteTicketRoute = Route[None, OK]{Method: http.MethodDelete, Pattern: "/v1/tickets/{id}", Who: UserOnly}
+	AssignRoute       = Route[Assign, Ticket]{Method: http.MethodPost, Pattern: "/v1/tickets/{id}/assign"}
+	CommentRoute      = Route[NewComment, Comment]{Method: http.MethodPost, Pattern: "/v1/tickets/{id}/comments", Status: http.StatusCreated}
+	// ReviewDecisionRoute is a person's Approve or Request Changes on a
+	// workflow ticket waiting for review, with an optional comment.
+	ReviewDecisionRoute = Route[ReviewDecision, Ticket]{Method: http.MethodPost, Pattern: "/v1/tickets/{id}/decision", Who: UserOnly}
+	AddBlockerRoute     = Route[NewBlocker, BlockerChange]{Method: http.MethodPost, Pattern: "/v1/tickets/{id}/blockers"}
+	RemoveBlockerRoute  = Route[None, BlockerChange]{Method: http.MethodDelete, Pattern: "/v1/tickets/{id}/blockers/{blocker}"}
 	// RefreshReviewsRoute looks the ticket's reviews up on its repos'
 	// forges now, rather than at its agent's next verb.
 	RefreshReviewsRoute = Route[None, []Review]{Method: http.MethodPost, Pattern: "/v1/tickets/{id}/reviews/refresh", Who: UserOnly, Timeout: asksAForge}

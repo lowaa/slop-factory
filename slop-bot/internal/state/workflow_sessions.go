@@ -67,3 +67,19 @@ func (s *WorkflowSessions) ForTicket(ctx context.Context, ticket ident.TicketID)
 	}
 	return out, nil
 }
+
+// LatestForRole returns the most recently created agent that ran as role on
+// ticket, or "" if none has.
+func (s *WorkflowSessions) LatestForRole(ctx context.Context, ticket ident.TicketID, role string) (ident.AgentID, error) {
+	var rows []workflowSessionRow
+	err := s.db.Reader().NewSelect().Model(&rows).
+		Where("ticket_id = ? AND role = ?", string(ticket), role).
+		OrderExpr("created_at DESC, rowid DESC").Limit(1).Scan(ctx)
+	if err != nil {
+		return "", fmt.Errorf("state: finding the latest %s session for ticket %s: %w", role, ticket, err)
+	}
+	if len(rows) == 0 {
+		return "", nil
+	}
+	return ident.AgentID(rows[0].AgentID), nil
+}

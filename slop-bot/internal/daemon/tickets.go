@@ -64,6 +64,11 @@ type ticketNotifier interface {
 	NoticeChange(ctx context.Context, from ident.Principal, id ident.TicketID, what string)
 }
 
+// ticketDecider applies a person's review decision to the workflow.
+type ticketDecider interface {
+	Decide(ctx context.Context, by ident.Principal, id ident.TicketID, action, comment string) error
+}
+
 // ticketRoutes is the ticket API: a thin layer over the service.
 type ticketRoutes struct {
 	svc              ticketService
@@ -76,6 +81,7 @@ type ticketRoutes struct {
 	workflowSessions workflowSessionStore
 	cfg              interface{ Current() *config.Config }
 	notify           ticketNotifier
+	decider          ticketDecider
 	logger           *slog.Logger
 	audits           interface {
 		CheckPaydown(context.Context, ident.TicketID, bool) (bool, error)
@@ -90,6 +96,7 @@ func (tr *ticketRoutes) register(s *control.Server) {
 	control.Handle(s, api.DeleteTicketRoute, tr.delete)
 	control.Handle(s, api.AssignRoute, tr.assign)
 	control.Handle(s, api.CommentRoute, tr.comment)
+	control.Handle(s, api.ReviewDecisionRoute, tr.decide)
 	control.Handle(s, api.AddBlockerRoute, tr.addBlocker)
 	control.Handle(s, api.RemoveBlockerRoute, tr.removeBlocker)
 	control.Handle(s, api.RefreshReviewsRoute, tr.refreshReviews)
@@ -258,6 +265,24 @@ func (tr *ticketRoutes) comment(r *control.Request, in *api.NewComment) (*api.Co
 		tr.notify.NoticeComment(r.Context(), r.By, ticketID(r), in.Body)
 	}
 	return apiComment(c), nil
+}
+
+func (tr *ticketRoutes) decide(r *control.Request, in *api.ReviewDecision) (*api.Ticket, error) {
+	if tr.decider == nil {
+		return nil, fmt.Errorf("%w: workflow decisions are unavailable", tickets.ErrInvalid)
+	}
+	id := ticketID(r)
+	if err := tr.decider.Decide(r.Context(), r.By, id, in.Action, in.Comment); err != nil {
+		return nil, err
+	}
+	t, _, err := tr.svc.Get(r.Context(), id)
+	if err != nil {
+		return nil, err
+	}
+	out := tr.views.ticket(t)
+	one := []api.Ticket{*out}
+	tr.views.withWorkflow(r.Context(), one)
+	return &one[0], nil
 }
 
 func (tr *ticketRoutes) addBlocker(r *control.Request, in *api.NewBlocker) (*api.BlockerChange, error) {

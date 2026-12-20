@@ -9,8 +9,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
+	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
@@ -122,4 +124,36 @@ func TestTheTicketRoutesAnswerWhatTheRulesRefuse(t *testing.T) {
 	assert.ErrorIs(t, err, tickets.ErrInvalid)
 	_, err = control.Call(ctx, user, api.UpdateTicketRoute, &api.TicketChange{Status: new("done")}, control.Params(tk.ID))
 	assert.ErrorIs(t, err, tickets.ErrInvalidTransition, "open can't go straight to done")
+}
+
+func TestAReviewDecisionOverTheSocketUpdatesTheWorkflow(t *testing.T) {
+	t.Parallel()
+	p := testPaths(t)
+	d := newDaemonWithConfig(t, p, []byte("user: ada\nharnesses: {claude-code: {}}\nworkflow: {enabled: true}\n"))
+	run(t, d, p)
+	ctx := context.Background()
+	user := userClient(p)
+
+	tk, err := control.Call(ctx, user, api.CreateTicketRoute, &api.NewTicket{Title: "epic", Status: "open"})
+	require.NoError(t, err)
+	wf, err := d.state.Workflow.Get(ctx, ident.TicketID(tk.ID))
+	require.NoError(t, err)
+	wf.Stage, wf.Role = "in_review", "lead"
+	require.NoError(t, d.state.Workflow.Upsert(ctx, wf))
+
+	approved, err := control.Call(ctx, user, api.ReviewDecisionRoute, &api.ReviewDecision{Action: "approve", Comment: "looks good"}, control.Params(tk.ID))
+	require.NoError(t, err)
+	require.NotNil(t, approved.Workflow)
+	assert.Equal(t, "approved", approved.Workflow.Stage)
+	shown, err := control.Call(ctx, user, api.GetTicketRoute, nil, control.Params(tk.ID))
+	require.NoError(t, err)
+	require.Len(t, shown.Comments, 1)
+	assert.Equal(t, "looks good", shown.Comments[0].Body)
+
+	_, err = control.Call(ctx, user, api.ReviewDecisionRoute, &api.ReviewDecision{Action: "request-changes"}, control.Params(tk.ID))
+	assert.Equal(t, http.StatusConflict, errStatus(t, err), "already approved, not in review")
+	_, err = control.Call(ctx, user, api.ReviewDecisionRoute, &api.ReviewDecision{Action: "reject"}, control.Params(tk.ID))
+	assert.ErrorIs(t, err, agents.ErrUnknownAction)
+	_, err = control.Call(ctx, user, api.ReviewDecisionRoute, &api.ReviewDecision{Action: "approve"}, control.Params("999"))
+	assert.Equal(t, http.StatusNotFound, errStatus(t, err))
 }

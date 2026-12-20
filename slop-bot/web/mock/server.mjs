@@ -195,6 +195,32 @@ function addComment(id, body) {
   return { status: 201, body: comment };
 }
 
+function decideTicket(id, body) {
+  const ticket = findTicket(id);
+  const action = body.action;
+  if (action !== "approve" && action !== "request-changes") {
+    throw new HttpError(400, "action must be approve or request-changes");
+  }
+  ticket.workflow = {
+    ...(ticket.workflow || {}),
+    stage: action === "approve" ? "approved" : "changes_requested",
+    role: ticket.workflow?.kind === "epic" ? "lead" : action === "approve" ? "" : "dev",
+  };
+  if (typeof body.comment === "string" && body.comment.trim()) {
+    ticket.comments = [
+      ...(ticket.comments || []),
+      {
+        id: `c${state.nextCommentId++}`,
+        author: { kind: "user" },
+        body: body.comment,
+        created_at: new Date().toISOString(),
+      },
+    ];
+  }
+  ticket.updated_at = new Date().toISOString();
+  return { status: 200, body: publicTicket(ticket) };
+}
+
 function listTickets(query) {
   let tickets = state.tickets;
   const statusFilter = (query.get("status") || "")
@@ -245,6 +271,11 @@ const routes = [
     method: "POST",
     pattern: /^\/v1\/tickets\/(?<id>[^/]+)\/assign$/,
     handle: (ctx) => assignTicket(ctx.params.id, ctx.body),
+  },
+  {
+    method: "POST",
+    pattern: /^\/v1\/tickets\/(?<id>[^/]+)\/decision$/,
+    handle: (ctx) => decideTicket(ctx.params.id, ctx.body),
   },
   {
     method: "POST",

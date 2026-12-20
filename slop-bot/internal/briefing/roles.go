@@ -23,7 +23,9 @@ func RoleBrief(role, cli, id, extra string) string {
 - Do not mark the epic done until its dev tickets are merged or cancelled.
 - When a child PR is approved and ready to merge, assess it, check it if useful, merge with "gh pr merge" (or the repo's documented method), and mark the child ticket done with "%s ticket set <child-id> --status done". Never merge an unapproved PR.
 - Optionally file a deploy ticket under the epic when CI does not handle deployment: "%s ticket create ...".
-- When waiting for child PRs or a human answer, end your turn with "%s wait --note 'waiting for child PRs'" (or "%s ask" for a decision); the workflow wakes you when a child is ready to merge.`, id, cli, cli, cli, cli, cli, cli)
+- When the epic is ready for a person to accept it, submit it for human review with "%s review submit --note '...'". You stay live and parked while it is in review; a person will approve it or request changes.
+- If the user approves the epic, close it done with "%s done '...'". If the user requests changes, act on their comment and resubmit for human review.
+- When waiting for child PRs or a human answer, end your turn with "%s wait --note 'waiting for child PRs'" (or "%s ask" for a decision); the workflow wakes you when a child is ready to merge.`, id, cli, cli, cli, cli, cli, cli, cli, cli)
 	case RoleDev:
 		body = fmt.Sprintf(`You are the dev (coder) for ticket **%s**.
 

@@ -835,6 +835,13 @@ func (m *Manager) prepareRole(ctx context.Context, t *tickets.Ticket) (*agentRol
 			ar.resume, ar.cwd = prev, prev.ConversationDir
 		}
 	}
+	if role == briefing.RoleLead && wf != nil {
+		if prevID, gErr := m.opts.State.WorkflowSessions.LatestForRole(ctx, t.ID, briefing.RoleLead); gErr == nil && prevID != "" {
+			if prev, pErr := m.opts.State.Agents.Get(ctx, prevID); pErr == nil && prev.ConversationID != "" {
+				ar.resume, ar.cwd = prev, prev.ConversationDir
+			}
+		}
+	}
 	return ar, nil
 }
 
@@ -846,6 +853,11 @@ func (m *Manager) markRoleStage(ctx context.Context, wf *state.Workflow, role st
 	case briefing.RoleDev:
 		if wf.Stage == "dev_ready" || wf.Stage == "changes_requested" {
 			wf.Stage = "dev_working"
+			_ = m.opts.State.Workflow.Upsert(ctx, wf)
+		}
+	case briefing.RoleLead:
+		if wf.Stage == "lead_intake" || wf.Stage == "changes_requested" {
+			wf.Stage = "lead_working"
 			_ = m.opts.State.Workflow.Upsert(ctx, wf)
 		}
 	case briefing.RoleReview:

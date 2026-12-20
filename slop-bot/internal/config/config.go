@@ -829,9 +829,16 @@ func ShortDuration(d time.Duration) string {
 	return s
 }
 
-// Slots is every agent slot, normal and urgent: what the autonomy budget
-// scales with.
-func (c *Config) Slots() int { return c.Concurrency.MaxActive + c.Concurrency.Urgent.MaxActive }
+// Slots is every agent slot: normal and urgent, plus the team workflow's
+// role pools while it is on. What the autonomy budget scales with and
+// max_live must cover.
+func (c *Config) Slots() int {
+	slots := c.Concurrency.MaxActive + c.Concurrency.Urgent.MaxActive
+	if c.Workflow.Enabled {
+		slots += c.Concurrency.Leads.MaxActive + c.Concurrency.Devs.MaxActive + c.Concurrency.Reviewers.MaxActive
+	}
+	return slots
+}
 
 // AutonomyBudget is the most outstanding agent-created tickets allowed.
 func (c *Config) AutonomyBudget() int { return c.Autonomy.TicketsPerAgent * c.Slots() }

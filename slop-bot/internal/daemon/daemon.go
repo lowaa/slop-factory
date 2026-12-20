@@ -338,7 +338,7 @@ func (d *Daemon) routes() {
 	}
 	views := &views{svc: svc, reviews: d.state.Reviews, workflow: d.state.Workflow, githubProjects: githubProjects}
 	debts := debt.New(&debt.Options{Store: d.state.Debts, Tickets: ticketStatus{d.tickets}, Config: o.Config})
-	(&ticketRoutes{svc: svc, views: views, reviews: d.reviews, debt: debts, audits: d.triggers, mover: d.agents, history: d.state.Agents, workflow: d.state.Workflow, workflowSessions: d.state.WorkflowSessions, cfg: d.live, notify: d.agents, logger: o.Logger}).register(d.server)
+	(&ticketRoutes{svc: svc, views: views, reviews: d.reviews, debt: debts, audits: d.triggers, mover: d.agents, history: d.state.Agents, workflow: d.state.Workflow, workflowSessions: d.state.WorkflowSessions, cfg: d.live, notify: d.agents, decider: d.agents, logger: o.Logger}).register(d.server)
 	(&debtRoutes{log: debts}).register(d.server)
 	(&agentRoutes{
 		agents: d.agents, history: d.state.Agents, inbox: d.state.Messages, asks: d.state.Messages, tickets: svc, views: views,

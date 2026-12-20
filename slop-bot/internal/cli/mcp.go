@@ -179,15 +179,7 @@ func (a *app) callMCPTool(ctx context.Context, name string, raw json.RawMessage)
 	case strings.HasPrefix(name, "ticket_"):
 		return mcpTicketTool(ctx, c, name, args, raw)
 	case name == "tell":
-		var in api.Tell
-		if err := json.Unmarshal(raw, &in); err != nil {
-			return "", fmt.Errorf("invalid arguments: %w", err)
-		}
-		res, err := control.Call(ctx, c, api.TellRoute, &in)
-		if err != nil {
-			return "", err
-		}
-		return prettyJSON(res)
+		return mcpDecodedCall[api.Tell](ctx, c, api.TellRoute, raw)
 	case name == "status":
 		res, err := control.Call(ctx, c, api.StatusRoute, nil)
 		if err != nil {
@@ -197,18 +189,26 @@ func (a *app) callMCPTool(ctx context.Context, name string, raw json.RawMessage)
 	case name == "review_submit" || name == "review_approve" || name == "review_request_changes":
 		return mcpReview(ctx, c, name, raw)
 	case name == "wait":
-		var in api.Note
-		if err := json.Unmarshal(raw, &in); err != nil {
-			return "", fmt.Errorf("invalid arguments: %w", err)
-		}
-		res, err := control.Call(ctx, c, api.WaitRoute, &in)
-		if err != nil {
-			return "", err
-		}
-		return prettyJSON(res)
+		return mcpDecodedCall[api.Note](ctx, c, api.WaitRoute, raw)
 	default:
 		return "", fmt.Errorf("unknown tool %q", name)
 	}
+}
+
+func mcpDecodedCall[T, R any](ctx context.Context, c *control.Client, route api.Route[T, R], raw json.RawMessage) (string, error) {
+	var in T
+	if err := json.Unmarshal(raw, &in); err != nil {
+		return "", fmt.Errorf("invalid arguments: %w", err)
+	}
+	return mcpCall(ctx, c, route, &in)
+}
+
+func mcpCall[Req, Res any](ctx context.Context, c *control.Client, route api.Route[Req, Res], in *Req) (string, error) {
+	res, err := control.Call(ctx, c, route, in)
+	if err != nil {
+		return "", err
+	}
+	return prettyJSON(res)
 }
 
 func mcpTicketTool(ctx context.Context, c *control.Client, name string, args mcpArgs, raw json.RawMessage) (string, error) {

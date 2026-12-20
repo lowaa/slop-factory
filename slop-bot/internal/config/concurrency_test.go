@@ -65,3 +65,44 @@ func TestAnOverrideIsValidatedAsTheFileIs(t *testing.T) {
 		assert.ErrorContains(t, err, tc.want, name)
 	}
 }
+
+func TestRolePoolDefaultsSlotsAndOverrides(t *testing.T) {
+	t.Parallel()
+	c, err := parse(t, "workflow: {enabled: true}\nconcurrency: {max_active: 2, urgent: {max_active: 1}, leads: {max_active: 2}, devs: {max_active: 3}, reviewers: {max_active: 4}}\n")
+	require.NoError(t, err)
+	limits := c.ConcurrencyLimits()
+	assert.Equal(t, 2, limits.Leads.MaxActive)
+	assert.Equal(t, 3, limits.Devs.MaxActive)
+	assert.Equal(t, 4, limits.Reviewers.MaxActive)
+	assert.Equal(t, 2+1+2+3+4, c.Slots())
+	assert.Equal(t, c.Slots(), limits.MaxLive, "the workflow's derived max_live covers all the pools")
+
+	o, err := c.WithOverrides(map[string]int{KeyLeadsMaxActive: 5, KeyDevsMaxActive: 6, KeyReviewMaxActive: 7})
+	require.NoError(t, err)
+	assert.Equal(t, 5, o.ConcurrencyLimits().Leads.MaxActive)
+	assert.Equal(t, 6, o.ConcurrencyLimits().Devs.MaxActive)
+	assert.Equal(t, 7, o.ConcurrencyLimits().Reviewers.MaxActive)
+	got := settingsByKey(o)
+	assert.Equal(t, Setting{Key: KeyLeadsMaxActive, Value: "5", Source: Override}, got[KeyLeadsMaxActive])
+	assert.Equal(t, Setting{Key: KeyDevsMaxActive, Value: "6", Source: Override}, got[KeyDevsMaxActive])
+	assert.Equal(t, Setting{Key: KeyReviewMaxActive, Value: "7", Source: Override}, got[KeyReviewMaxActive])
+
+	off, err := parse(t, "concurrency: {max_active: 2, urgent: {max_active: 1}}\n")
+	require.NoError(t, err)
+	assert.Equal(t, 2+1, off.Slots(), "role pools don't count while the workflow is off")
+	assert.Equal(t, "workflow off: role pools not used", settingsByKey(off)[KeyLeadsMaxActive].Note)
+}
+
+func TestRolePoolConfigIsValidated(t *testing.T) {
+	t.Parallel()
+	for _, tc := range map[string]struct{ yaml, want string }{
+		"zero lead":    {"concurrency: {leads: {max_active: 0}}\n", "concurrency.leads.max_active: must be at least 1"},
+		"zero dev":     {"concurrency: {devs: {max_active: 0}}\n", "concurrency.devs.max_active: must be at least 1"},
+		"zero review":  {"concurrency: {reviewers: {max_active: 0}}\n", "concurrency.reviewers.max_active: must be at least 1"},
+		"max_live low": {"workflow: {enabled: true}\nconcurrency: {max_active: 1, urgent: {max_active: 0}, max_live: 5}\n", "concurrency.max_live: 5 is below the slot total (13)"},
+	} {
+		_, err := parse(t, tc.yaml)
+		require.Error(t, err, tc.yaml)
+		assert.ErrorContains(t, err, tc.want, tc.yaml)
+	}
+}

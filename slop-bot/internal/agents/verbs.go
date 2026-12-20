@@ -448,6 +448,9 @@ func (m *Manager) advanceTo(ctx context.Context, by ident.Principal, id ident.Ti
 		from := slices.Index(forward, t.Status)
 		switch {
 		case t.Status == target || (from >= 0 && from > to):
+			if target == tickets.StatusDone {
+				m.markWorkflowDone(ctx, id)
+			}
 			return nil
 		case from < 0:
 			return fmt.Errorf("%w: %s is %s", ErrCantFinish, id, t.Status)
@@ -456,6 +459,9 @@ func (m *Manager) advanceTo(ctx context.Context, by ident.Principal, id ident.Ti
 		_, err = m.opts.Tickets.Update(ctx, by, id, &tickets.TicketChange{Status: &st, IfStatus: &seen})
 		if err != nil && !errors.Is(err, tickets.ErrStatusChanged) {
 			return fmt.Errorf("moving ticket %s to %s: %w", id, st, err)
+		}
+		if err == nil && st == tickets.StatusDone {
+			m.markWorkflowDone(ctx, id)
 		}
 	}
 	return fmt.Errorf("agents: ticket %s keeps moving; it didn't reach %s", id, target)

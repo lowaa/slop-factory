@@ -492,6 +492,33 @@ func (a *Agents) SetMovedTo(ctx context.Context, id ident.AgentID, dest MoveTarg
 	})
 }
 
+// ArmRevival gives an ended agent a handover target so the scheduler starts
+// its successor, using the ended agent as the source of the handover. It is
+// how a comment or decision revives an owner that had already ended.
+func (a *Agents) ArmRevival(ctx context.Context, id ident.AgentID, dest MoveTarget) error {
+	err := a.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
+		var cur agentRow
+		if err := tx.NewSelect().Model(&cur).Column("ended_at", "moved_to").Where("id = ?", string(id)).Scan(ctx); err != nil {
+			return notFound(err, "agent %s", id)
+		}
+		if cur.EndedAt == nil {
+			return fmt.Errorf("%w: agent %s is live", ErrConflict, id)
+		}
+		if cur.MovedTo != "" {
+			return nil
+		}
+		_, err := tx.NewUpdate().Table("agents").
+			Set("moved_to = ?", dest.Harness).Set("move_model = ?", dest.Model).
+			Set("move_effort = ?", dest.Effort).Set("move_turning = ?", dest.Turning).
+			Where("id = ?", string(id)).Exec(ctx)
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("state: arming agent %s for revival: %w", id, err)
+	}
+	return nil
+}
+
 // HandoverComplete prevents a later release from repeating a handover.
 func (a *Agents) HandoverComplete(ctx context.Context, id ident.AgentID) error {
 	return a.updateLive(ctx, id, func(q *bun.UpdateQuery) *bun.UpdateQuery {

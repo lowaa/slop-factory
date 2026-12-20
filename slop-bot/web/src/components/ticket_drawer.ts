@@ -12,6 +12,7 @@ export interface DrawerHandlers {
   onEdit: (ticket: Ticket) => void;
   onDelete: (ticket: Ticket) => void;
   onAddComment: (id: string, body: string) => Promise<void>;
+  onDecision: (id: string, action: "approve" | "request-changes", comment: string) => Promise<void>;
   onOpenTicket: (id: string) => void;
   findTicket: (id: string) => Ticket | undefined;
 }
@@ -36,6 +37,7 @@ export class TicketDrawer {
   private ticket: Ticket | null = null;
   private lastSignature = "";
   private submitting = false;
+  private deciding = false;
   private activeTab: "comments" | "session" = "comments";
   private transcriptPanel: TranscriptPanel | null = null;
   private transcriptTicket: string | null = null;
@@ -337,6 +339,33 @@ export class TicketDrawer {
 
     sections.push(h("section", { class: "drawer__section" }, meta));
 
+    const stage = ticket.workflow?.stage;
+    if (stage === "in_review" || stage === "reviewing") {
+      const decide = (action: "approve" | "request-changes") => () => void this.submitDecision(action);
+      sections.push(
+        h(
+          "section",
+          { class: "drawer__section", "data-testid": "review-decision" },
+          h("h3", { class: "drawer__section-title", text: "Human review" }),
+          h("p", { class: "drawer__muted", text: "Approve or request changes. Any text in the comment box below is sent with the decision." }),
+          h(
+            "div",
+            { class: "drawer__actions" },
+            h(
+              "button",
+              { type: "button", class: "btn btn--primary", "data-testid": "review-approve", disabled: this.deciding, onclick: decide("approve") },
+              "Approve",
+            ),
+            h(
+              "button",
+              { type: "button", class: "btn", "data-testid": "review-request-changes", disabled: this.deciding, onclick: decide("request-changes") },
+              "Request Changes",
+            ),
+          ),
+        ),
+      );
+    }
+
     if (ticket.reviews?.length) {
       const reviews = h(
         "ul",
@@ -464,6 +493,29 @@ export class TicketDrawer {
     this.commentSubmit.disabled = this.submitting || empty;
     this.commentSubmit.textContent = this.submitting ? "Adding…" : "Add comment";
     this.commentInput.disabled = this.submitting;
+  }
+
+  private async submitDecision(action: "approve" | "request-changes"): Promise<void> {
+    const id = this.ticketId;
+    if (!id || this.deciding) return;
+    const comment = this.commentInput.value.trim();
+    this.deciding = true;
+    this.commentError.hidden = true;
+    this.commentError.textContent = "";
+    this.lastSignature = "";
+    this.update(this.ticket, null);
+    try {
+      await this.handlers.onDecision(id, action, comment);
+      this.commentInput.value = "";
+      this.syncCommentForm();
+    } catch (error) {
+      this.commentError.textContent = error instanceof Error ? error.message : "Couldn't record the decision";
+      this.commentError.hidden = false;
+    } finally {
+      this.deciding = false;
+      this.lastSignature = "";
+      this.update(this.ticket, null);
+    }
   }
 
   private async submitComment(): Promise<void> {

@@ -16,7 +16,7 @@ export const COLUMNS: readonly ColumnDef[] = [
     title: "Backlog / Ready",
     stages: ["lead_intake", "dev_ready", "preparing", "open"],
   },
-  { id: "in_progress", title: "In Progress", stages: ["dev_working", "in_progress"] },
+  { id: "in_progress", title: "In Progress", stages: ["lead_working", "dev_working", "in_progress"] },
   { id: "in_review", title: "In Review", stages: ["in_review", "reviewing"] },
   // A discussion waits on a person's decision, like review feedback does.
   { id: "changes_requested", title: "Changes Requested", stages: ["changes_requested", "discussion"] },

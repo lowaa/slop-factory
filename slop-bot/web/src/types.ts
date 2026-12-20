@@ -18,6 +18,7 @@ export interface Workflow {
   role?: "lead" | "dev" | "review" | "" | (string & {});
   stage?:
     | "lead_intake"
+    | "lead_working"
     | "dev_ready"
     | "dev_working"
     | "in_review"

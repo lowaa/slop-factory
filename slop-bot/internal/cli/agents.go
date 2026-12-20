@@ -419,7 +419,7 @@ func (a *app) reviewCmd() *cobra.Command {
 	var pr, note string
 	submit := &cobra.Command{
 		Use:   "submit",
-		Short: "Dev: hand the ticket to a fresh reviewer (keeps your worktrees and context for fixes)",
+		Short: "Dev: hand the ticket to a fresh reviewer; Lead: submit the epic for human review",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if _, err := call(a, cmd, api.ReviewRoute, &api.ReviewCommand{Action: "submit", PR: pr, Note: note}); err != nil {

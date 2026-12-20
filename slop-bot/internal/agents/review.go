@@ -57,8 +57,12 @@ func (m *Manager) Review(ctx context.Context, p ident.Principal, action, pr, not
 	if err != nil {
 		return err
 	}
-	if err := m.movable(ctx, r); err != nil {
-		return err
+	// Submitting an epic leaves the lead in place (parked, not moved), so it
+	// doesn't depend on the move checks the role hand-offs need.
+	if !(action == "submit" && wf.Kind == "epic" && wf.Role == briefing.RoleLead) {
+		if err := m.movable(ctx, r); err != nil {
+			return err
+		}
 	}
 	call := &reviewCall{ctx: ctx, r: r, a: a, t: t, wf: wf, principal: p, pr: pr, note: note}
 	switch action {
@@ -74,6 +78,19 @@ func (m *Manager) Review(ctx context.Context, p ident.Principal, action, pr, not
 }
 
 func (m *Manager) reviewSubmit(c *reviewCall) error {
+	if c.wf.Kind == "epic" {
+		if c.wf.Role != briefing.RoleLead {
+			return fmt.Errorf("%w: only the lead submits an epic for review (this agent is %q)", ErrNotYourRole, c.wf.Role)
+		}
+		c.wf.Stage, c.wf.Role = "in_review", briefing.RoleLead
+		if err := m.opts.State.Workflow.Upsert(c.ctx, c.wf); err != nil {
+			return err
+		}
+		m.reviewComment(c.ctx, ident.AgentPrincipal(c.a.ID, c.t.ID), c.a.Ticket, c.note)
+		// The lead stays live and parked until a person approves or asks
+		// for changes: rescinding the slot would lose its context.
+		return m.verbs.declare(c.ctx, c.r, agentfsm.DeclMerge, c.note)
+	}
 	if c.wf.Role != briefing.RoleDev {
 		return fmt.Errorf("%w: only the dev submits a ticket for review (this agent is %q)", ErrNotYourRole, c.wf.Role)
 	}
@@ -163,17 +180,22 @@ func (m *Manager) wakeLeadForMerge(ctx context.Context, wf *state.Workflow, t *t
 	if epic == "" {
 		return
 	}
-	a, err := m.opts.State.Agents.LiveForTicket(ctx, epic)
-	if err != nil {
-		m.opts.Logger.Info("agents: no live lead to wake for merge", "ticket", t.ID, "epic", epic)
-		return
-	}
 	pr := wf.PR
 	if pr == "" {
 		pr = "(PR url not recorded)"
 	}
 	msg := fmt.Sprintf("Ticket %s (%s) is approved and ready to merge: %s\n\nAssess the change, merge the PR with `gh pr merge` (or the repo's documented method), then mark ticket %s done.", t.ID, t.Title, pr, t.ID)
-	if _, err := m.Tell(ctx, ident.UserPrincipal(), string(a.ID), msg, false); err != nil {
+	et, err := m.opts.Tickets.Get(ctx, epic)
+	if err != nil {
+		m.opts.Logger.Info("agents: no epic ticket to wake for merge", "ticket", t.ID, "epic", epic, "err", err)
+		return
+	}
+	ewf, err := m.opts.State.Workflow.Find(ctx, epic)
+	if err != nil || ewf == nil {
+		m.opts.Logger.Info("agents: no epic workflow to wake for merge", "ticket", t.ID, "epic", epic, "err", err)
+		return
+	}
+	if err := m.notifyOwner(ctx, ident.UserPrincipal(), et, ewf, briefing.RoleLead, msg); err != nil {
 		m.opts.Logger.Warn("agents: waking the lead for a merge", "ticket", t.ID, "epic", epic, "err", err)
 	}
 }
@@ -184,44 +206,39 @@ func (m *Manager) WorkflowStage(ctx context.Context, id ident.TicketID) (*state.
 	return m.opts.State.Workflow.Find(ctx, id)
 }
 
-// NoticeComment delivers a human's ticket comment to the ticket's live agent
-// as a tell (steering it mid-turn, or waking it when parked/idle). A ticket
-// with no live agent keeps the comment in the ticket for the next agent.
+// NoticeComment delivers a human's ticket comment to its owner — the
+// epic's lead or the task's dev, never the reviewer — waking it when parked
+// and reviving it when it had ended. A ticket with no owner or agent keeps
+// the comment in the ticket for the next agent.
 func (m *Manager) NoticeComment(ctx context.Context, from ident.Principal, id ident.TicketID, body string) {
 	if !from.IsUser() {
 		return
 	}
-	a, err := m.opts.State.Agents.LiveForTicket(ctx, id)
-	if err != nil || a == nil {
-		return
-	}
 	text := body
 	if SaysMerge(body) {
-		if err := m.AuthoriseMerge(ctx, from, string(a.ID)); err != nil {
-			m.opts.Logger.Warn("agents: authorising a merge from a ticket comment", "ticket", id, "err", err)
-		} else {
-			text = MergeGoAhead
+		if a, err := m.opts.State.Agents.LiveForTicket(ctx, id); err == nil && a != nil {
+			if err := m.AuthoriseMerge(ctx, from, string(a.ID)); err != nil {
+				m.opts.Logger.Warn("agents: authorising a merge from a ticket comment", "ticket", id, "err", err)
+			} else {
+				text = MergeGoAhead
+			}
 		}
 	}
 	msg := fmt.Sprintf("The user commented on ticket %s:\n\n%s\n\nReply on the ticket with `%s ticket comment %s \"...\"` (do not answer by telling user; that only lands in their inbox).", id, text, m.opts.CLI, id)
-	if _, err := m.Tell(ctx, from, string(a.ID), msg, false); err != nil {
-		m.opts.Logger.Warn("agents: delivering a user comment to the agent", "ticket", id, "agent", a.ID, "err", err)
+	if err := m.notifyTicketOwner(ctx, from, id, msg); err != nil {
+		m.opts.Logger.Warn("agents: delivering a user comment to the owner", "ticket", id, "err", err)
 	}
 }
 
-// NoticeChange delivers a human's ticket edit (title/body/status) to the
-// ticket's live agent, if it has one.
+// NoticeChange delivers a human's ticket edit (title/body/status) to its
+// owner, waking or reviving it as a comment does.
 func (m *Manager) NoticeChange(ctx context.Context, from ident.Principal, id ident.TicketID, what string) {
 	if !from.IsUser() || what == "" {
 		return
 	}
-	a, err := m.opts.State.Agents.LiveForTicket(ctx, id)
-	if err != nil || a == nil {
-		return
-	}
 	msg := fmt.Sprintf("The user changed ticket %s: %s", id, what)
-	if _, err := m.Tell(ctx, from, string(a.ID), msg, false); err != nil {
-		m.opts.Logger.Warn("agents: delivering a user ticket change to the agent", "ticket", id, "agent", a.ID, "err", err)
+	if err := m.notifyTicketOwner(ctx, from, id, msg); err != nil {
+		m.opts.Logger.Warn("agents: delivering a user ticket change to the owner", "ticket", id, "err", err)
 	}
 }
 

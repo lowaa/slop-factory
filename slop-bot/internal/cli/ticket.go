@@ -33,6 +33,7 @@ func (a *app) ticketCmd() *cobra.Command {
 		a.ticketCreateCmd(), a.ticketListCmd(), a.ticketShowCmd(), a.ticketSetCmd(),
 		a.ticketAssignCmd(), a.ticketCommentCmd(), a.ticketBlockCmd(true), a.ticketBlockCmd(false),
 		a.ticketCancelCmd(), a.ticketRefreshReviewsCmd(), a.ticketMoveCmd(),
+		a.ticketDecisionCmd("approve"), a.ticketDecisionCmd("request-changes"),
 	)
 	return agentCmd(c)
 }
@@ -327,6 +328,30 @@ func (a *app) ticketCancelCmd() *cobra.Command {
 			return err
 		},
 	})
+}
+
+func (a *app) ticketDecisionCmd(action string) *cobra.Command {
+	var comment string
+	use := map[string]string{"approve": "approve", "request-changes": "request-changes"}[action]
+	short := map[string]string{
+		"approve":         "Approve a ticket waiting for human review",
+		"request-changes": "Request changes on a ticket waiting for human review",
+	}[action]
+	c := &cobra.Command{
+		Use:   use + " <id>",
+		Short: short,
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			t, err := call(a, cmd, api.ReviewDecisionRoute, &api.ReviewDecision{Action: action, Comment: comment}, control.Params(args[0]))
+			if err != nil {
+				return err
+			}
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s: %s\n", t.ID, map[string]string{"approve": "approved", "request-changes": "changes requested"}[action])
+			return err
+		},
+	}
+	c.Flags().StringVar(&comment, "comment", "", "optional comment for the ticket")
+	return agentCmd(c)
 }
 
 func (a *app) ticketRefreshReviewsCmd() *cobra.Command {

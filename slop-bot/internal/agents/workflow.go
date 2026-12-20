@@ -49,7 +49,7 @@ func (m *Manager) roleInstructions(role string) string {
 func roleKickoff(role string, t *tickets.Ticket, pr string) string {
 	switch role {
 	case briefing.RoleLead:
-		return fmt.Sprintf("You are the lead for epic ticket %s: %q.\n\nRead the request and break it into dev tickets (see your briefing).", t.ID, t.Title)
+		return fmt.Sprintf("You are the lead for epic ticket %s: %q.\n\nRead the request, break it into dev tickets (see your briefing), and submit the epic for human review with `slop-bot review submit \"...\"` when it is ready. Once a person approves it, close the epic done with `slop-bot done \"...\"`.", t.ID, t.Title)
 	case briefing.RoleReview:
 		msg := fmt.Sprintf("Review ticket %s: %q.\n\n", t.ID, t.Title)
 		if pr != "" {

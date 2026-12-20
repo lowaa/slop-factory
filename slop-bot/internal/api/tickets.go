@@ -203,6 +203,13 @@ type NewComment struct {
 	Body string `json:"body"`
 }
 
+// ReviewDecision is POST /v1/tickets/{id}/decision: a person's review
+// decision on an epic or task waiting for one.
+type ReviewDecision struct {
+	Action  string `json:"action"`
+	Comment string `json:"comment,omitempty"`
+}
+
 // NewBlocker is POST /v1/tickets/{id}/blockers.
 type NewBlocker struct {
 	On string `json:"on"`

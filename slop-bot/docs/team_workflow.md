@@ -9,13 +9,23 @@ the workflow off (the default) slop-bot keeps its single-agent briefing.
 
 | Kind | Role | What it does |
 | --- | --- | --- |
-| `epic` | `lead` | Takes a human request, breaks it into child dev tickets (with blockers for ordering), wakes when a child PR is ready to merge, merges it and marks the child done; may file a deploy ticket. |
+| `epic` | `lead` | Takes a human request, breaks it into child dev tickets (with blockers for ordering), wakes when a child PR is ready to merge, merges it and marks the child done; may file a deploy ticket. Submits the epic for human review (`slop-bot review submit`) and closes it done once approved. |
 | `task` | `dev` | Implements one ticket in its worktrees, tests locally, opens/updates the PR, then runs `slop-bot review submit --pr <url>`. It is released after submitting and its conversation is kept for a fix round. |
 | `task` | `review` | A fresh agent context (no dev transcript) reviews the PR, runs checks, comments with `gh`, then runs `slop-bot review approve` or `slop-bot review request-changes --note ...`. It never merges. |
 
-Stages shown in the API/UI: `lead_intake`, `dev_ready`, `dev_working`,
-`in_review`, `reviewing`, `changes_requested`, `approved`, `merging`, `done`,
-`blocked`.
+Stages shown in the API/UI: `lead_intake`, `lead_working`, `dev_ready`,
+`dev_working`, `in_review`, `reviewing`, `changes_requested`, `approved`,
+`merging`, `done`, `blocked`.
+
+Epic lifecycle:
+
+```
+human request -> epic/lead (lead_intake)
+lead starts work -> lead_working
+lead --review submit--> in_review (lead stays live/parked)
+human --approve--> approved -> lead woken, closes epic done
+human --request-changes--> changes_requested -> lead woken to act and resubmit
+```
 
 ```
 human request -> epic/lead
@@ -41,6 +51,17 @@ slop-bot review request-changes --note "..."   # itemised feedback
 slop-bot wait --note "..."                     # park between turns waiting for the workflow
 ```
 
+A person accepts or sends back a ticket in review (epic or task) from the UI
+drawer's **Human review** buttons, or:
+
+```sh
+slop-bot ticket approve <id> [--comment "..."]
+slop-bot ticket request-changes <id> [--comment "..."]
+```
+
+The API equivalent is `POST /v1/tickets/{id}/decision` with
+`{"action": "approve" | "request-changes", "comment": "..."}`.
+
 Humans and agents can also use the CLI or the stdio MCP server:
 
 ```sh
@@ -52,8 +73,11 @@ The MCP and CLI cover the same human/agent operations, except things that
 only make sense at a terminal (`attach`, `detach`, `watch`, `transcript`).
 
 A human comment or ticket edit through the API/UI/CLI is delivered to the
-ticket's live agent as a prompt/steer (`slop-bot tell`); if no agent is live
-it stays in the ticket for the next agent.
+ticket's owner: the lead for an epic, the dev for a task — never the
+reviewer. If the owner is parked or idle it is woken with `slop-bot tell`;
+if it has ended it is revived (a successor resumes its conversation) and the
+comment is handed to it. Comments on a finished ticket revive the owner and
+reopen the ticket so it can act on them.
 
 ## GitHub
 
@@ -86,6 +110,13 @@ it stays in the ticket for the next agent.
   handover brief).
 - `approve`: `role="", stage=approved`; the reviewer ends with no successor.
   The lead agent on the ticket's parent epic is woken with the PR URL.
+- A person's approve/request-changes on a task applies the same transitions;
+  on an epic it moves `in_review` to `approved` or `changes_requested` and
+  wakes (or revives) the epic's live lead, which acts and resubmits or, once
+  approved, marks the epic done.
+- The lead stays live and parked across `in_review`; one lead serves each
+  epic until it closes, and leads, devs and reviewers each run in their own
+  concurrency pool (`concurrency.leads/devs/reviewers.max_active`).
 - `ticket set --status done|cancelled` moves the workflow row to `done`.
 - When a PR merges, the webhook's `pull_request closed/merged` event or the
   poll backstop's review refresh does **not** close the ticket itself. It

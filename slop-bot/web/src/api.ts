@@ -126,6 +126,8 @@ export const api = {
     request<Ticket>("POST", `${ticketPath(id)}/assign`, { assignee }),
   addComment: (id: string, body: string): Promise<Comment> =>
     request<Comment>("POST", `${ticketPath(id)}/comments`, { body }),
+  decideTicket: (id: string, action: "approve" | "request-changes", comment: string): Promise<Ticket> =>
+    request<Ticket>("POST", `${ticketPath(id)}/decision`, { action, comment }),
   inbox: (): Promise<InboxMessage[]> => request<InboxMessage[]>("GET", "/inbox"),
   inboxLog: (): Promise<InboxMessage[]> =>
     request<InboxMessage[]>("GET", "/inbox/log?target=user"),

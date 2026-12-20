@@ -57,3 +57,41 @@ func TestWorkflowUpsertEnsureAndFind(t *testing.T) {
 	require.NoError(t, err)
 	assert.Nil(t, nilWF)
 }
+
+func TestWorkflowSessionsLatestForRoleAndArmRevival(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := context.Background()
+	f.createAgent(t, "a1", "1")
+	f.createAgent(t, "a2", "2")
+	f.setState(t, "a1", state.StateDone)
+	f.createAgent(t, "a3", "1")
+	require.NoError(t, f.WorkflowSessions.Add(ctx, "a1", "1", "lead"))
+	f.clock.Advance(time.Second)
+	require.NoError(t, f.WorkflowSessions.Add(ctx, "a3", "1", "dev"))
+	f.clock.Advance(time.Second)
+	require.NoError(t, f.WorkflowSessions.Add(ctx, "a1", "1", "lead"))
+
+	got, err := f.WorkflowSessions.LatestForRole(ctx, "1", "lead")
+	require.NoError(t, err)
+	assert.Equal(t, ident.AgentID("a1"), got)
+	got, err = f.WorkflowSessions.LatestForRole(ctx, "1", "dev")
+	require.NoError(t, err)
+	assert.Equal(t, ident.AgentID("a3"), got)
+	got, err = f.WorkflowSessions.LatestForRole(ctx, "1", "review")
+	require.NoError(t, err)
+	assert.Empty(t, got)
+	got, err = f.WorkflowSessions.LatestForRole(ctx, "2", "lead")
+	require.NoError(t, err)
+	assert.Empty(t, got)
+
+	// ArmRevival only works on ended agents and leaves an existing move alone.
+	require.ErrorIs(t, f.Agents.ArmRevival(ctx, "a2", state.MoveTarget{Harness: "claude-code"}), state.ErrConflict)
+	require.NoError(t, f.Agents.ArmRevival(ctx, "a1", state.MoveTarget{Harness: "claude-code"}))
+	f.setState(t, "a2", state.StateDone)
+	require.NoError(t, f.Agents.ArmRevival(ctx, "a2", state.MoveTarget{Harness: "pi"}))
+	require.NoError(t, f.Agents.ArmRevival(ctx, "a2", state.MoveTarget{Harness: "codex"}), "an existing move is kept")
+	rec, err := f.Agents.Get(ctx, "a2")
+	require.NoError(t, err)
+	assert.Equal(t, "pi", rec.MovedTo.Harness)
+}
