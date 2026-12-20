@@ -1,3 +1,4 @@
+import { wireImageInput } from "../attachments";
 import { h } from "../dom";
 import { markdownElement } from "../markdown";
 import type { InboxMessage } from "../types";
@@ -314,6 +315,17 @@ export class InboxPopover {
     );
     const form = h("form", { class: "inbox__reply inbox__reply--bottom", "data-testid": "inbox-reply" }, input, button, error, note);
     input.addEventListener("input", () => this.drafts.set(peer, input.value));
+    wireImageInput(
+      input,
+      (markdown) => {
+        const pos = input.selectionStart ?? input.value.length;
+        input.value = `${input.value.slice(0, pos)}${pos && !input.value.endsWith(" ") ? " " : ""}${markdown}${input.value.slice(pos)}`;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      },
+      (message) => {
+        error.textContent = message;
+      },
+    );
     form.addEventListener("submit", (event) => {
       event.preventDefault();
       const text = input.value.trim();

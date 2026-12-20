@@ -126,6 +126,13 @@ export const api = {
     request<Ticket>("POST", `${ticketPath(id)}/assign`, { assignee }),
   addComment: (id: string, body: string): Promise<Comment> =>
     request<Comment>("POST", `${ticketPath(id)}/comments`, { body }),
+  uploadAttachment: (input: { filename: string; content_type: string; data: string }): Promise<{
+    id: string;
+    url: string;
+    name: string;
+    content_type: string;
+    size: number;
+  }> => request("POST", "/attachments", input),
   inbox: (): Promise<InboxMessage[]> => request<InboxMessage[]>("GET", "/inbox"),
   inboxLog: (): Promise<InboxMessage[]> =>
     request<InboxMessage[]>("GET", "/inbox/log?target=user"),

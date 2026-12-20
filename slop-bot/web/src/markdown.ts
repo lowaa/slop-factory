@@ -14,10 +14,18 @@ export function renderMarkdown(source: string): DocumentFragment {
   const raw = marked.parse(source, { async: false, gfm: true, breaks: false }) as string;
   const clean = DOMPurify.sanitize(raw, {
     USE_PROFILES: { html: true },
-    FORBID_TAGS: ["img", "iframe", "form", "input", "button", "style", "script"],
+    FORBID_TAGS: ["iframe", "form", "input", "button", "style", "script"],
   });
   const tpl = document.createElement("template");
   tpl.innerHTML = clean;
+  for (const image of tpl.content.querySelectorAll("img")) {
+    const src = image.getAttribute("src") ?? "";
+    if (!/^(\/v1\/attachments\/|https?:\/\/)/i.test(src)) {
+      image.remove();
+      continue;
+    }
+    image.setAttribute("loading", "lazy");
+  }
   for (const link of tpl.content.querySelectorAll("a")) {
     const href = link.getAttribute("href") ?? "";
     if (!SAFE_LINK.test(href)) {

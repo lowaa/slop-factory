@@ -28,13 +28,14 @@ var (
 	InboxLogRoute = Route[None, []Message]{Method: http.MethodGet, Pattern: "/v1/inbox/log", Who: UserOnly}
 
 	// The agents' verbs: each acts on the calling agent's own ticket.
-	AskRoute          = Route[Ask, Ask]{Method: http.MethodPost, Pattern: "/v1/ask", Who: AgentOnly}
-	DiscussRoute      = Route[Discuss, OK]{Method: http.MethodPost, Pattern: "/v1/discuss", Who: AgentOnly}
-	ReadyToMergeRoute = Route[ReadyToMerge, OK]{Method: http.MethodPost, Pattern: "/v1/ready-to-merge", Who: AgentOnly, Timeout: asksAForge}
-	DoneRoute         = Route[Done, OK]{Method: http.MethodPost, Pattern: "/v1/done", Who: AgentOnly, Timeout: asksAForge}
-	NoteRoute         = Route[Note, OK]{Method: http.MethodPost, Pattern: "/v1/status/note", Who: AgentOnly}
-	ReviewRoute       = Route[ReviewCommand, OK]{Method: http.MethodPost, Pattern: "/v1/review", Who: AgentOnly}
-	WaitRoute         = Route[Note, OK]{Method: http.MethodPost, Pattern: "/v1/wait", Who: AgentOnly}
+	AskRoute              = Route[Ask, Ask]{Method: http.MethodPost, Pattern: "/v1/ask", Who: AgentOnly}
+	DiscussRoute          = Route[Discuss, OK]{Method: http.MethodPost, Pattern: "/v1/discuss", Who: AgentOnly}
+	ReadyToMergeRoute     = Route[ReadyToMerge, OK]{Method: http.MethodPost, Pattern: "/v1/ready-to-merge", Who: AgentOnly, Timeout: asksAForge}
+	DoneRoute             = Route[Done, OK]{Method: http.MethodPost, Pattern: "/v1/done", Who: AgentOnly, Timeout: asksAForge}
+	NoteRoute             = Route[Note, OK]{Method: http.MethodPost, Pattern: "/v1/status/note", Who: AgentOnly}
+	ReviewRoute           = Route[ReviewCommand, OK]{Method: http.MethodPost, Pattern: "/v1/review", Who: AgentOnly}
+	UploadAttachmentRoute = Route[NewImage, Image]{Method: http.MethodPost, Pattern: "/v1/attachments"}
+	WaitRoute             = Route[Note, OK]{Method: http.MethodPost, Pattern: "/v1/wait", Who: AgentOnly}
 
 	// The user's review streams: what agents ask, and the tickets waiting on
 	// a decision. Agents' questions are theirs and the user's.

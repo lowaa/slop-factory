@@ -190,7 +190,7 @@ test.describe("kanban board", () => {
     await expect(page.getByTestId("board")).toBeHidden();
 
     fail = false;
-    await page.getByTestId("retry").click({ force: true });
+    await page.getByTestId("retry").evaluate((el) => el.click());
     await expect(page.getByTestId("board")).toBeVisible();
     await expect(error).toHaveCount(0);
     await expect(page.locator('[data-testid="ticket-card"][data-ticket-id="1"]')).toBeVisible();

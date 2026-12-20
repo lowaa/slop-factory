@@ -220,6 +220,27 @@ test.describe("ticket dialogs and drawer", () => {
     await expect.poll(atBottom).toBe(true);
   });
 
+  test("pastes/drops an image into a comment and renders it", async ({ page }) => {
+    const api = mockApi([ticket({ id: "1", title: "Image ticket" })]);
+    await api.install(page);
+    await page.goto("/");
+    await card(page, "1").click();
+    const drawer = page.getByTestId("ticket-drawer");
+    const input = drawer.getByTestId("comment-input");
+    await input.evaluate((el) => {
+      const data = new DataTransfer();
+      data.items.add(new File(["png"], "screen.png", { type: "image/png" }));
+      el.dispatchEvent(new DragEvent("drop", { dataTransfer: data, bubbles: true, cancelable: true }));
+    });
+    await expect(input).toHaveValue("![screen.png](/v1/attachments/a1b2c3d4e5f60718.png)");
+    expect(api.last("POST", "/v1/attachments").body.content_type).toBe("image/png");
+    await drawer.getByTestId("comment-submit").click();
+    await expect(drawer.locator('[data-testid="comment"] img')).toHaveAttribute(
+      "src",
+      "/v1/attachments/a1b2c3d4e5f60718.png",
+    );
+  });
+
   test("renders markdown in ticket bodies and comments safely", async ({ page }) => {
     const body = [
       "Static page for `slop-hello`.",

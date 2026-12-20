@@ -82,6 +82,7 @@ var routePolicy = map[string]api.Who{
 	"POST /v1/ready-to-merge":                    api.AgentOnly,
 	"POST /v1/done":                              api.AgentOnly,
 	"POST /v1/review":                            api.AgentOnly,
+	"POST /v1/attachments":                       api.Any,
 	"POST /v1/wait":                              api.AgentOnly,
 	"POST /v1/status/note":                       api.AgentOnly,
 	"GET /v1/status":                             api.Any,

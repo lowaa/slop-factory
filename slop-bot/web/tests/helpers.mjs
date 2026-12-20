@@ -184,6 +184,19 @@ export function mockApi(initialTickets, options = {}) {
         target.updated_at = new Date().toISOString();
         return respond(200, publicTicket(target));
       }
+      if (path === "/v1/attachments" && method === "POST") {
+        const bodyJSON = body || {};
+        const name = String(bodyJSON.filename || "image");
+        const contentType = String(bodyJSON.content_type || "image/png");
+        const id = "a1b2c3d4e5f60718.png";
+        return respond(200, {
+          id,
+          url: `/v1/attachments/${id}`,
+          name,
+          content_type: contentType,
+          size: 4,
+        });
+      }
       if (path === "/v1/tell" && method === "POST") {
         if (state.endedPeers.has(String(body?.to || ""))) {
           return respond(404, { error: `agents: no such agent, ticket with a live agent, or user: "${body?.to}"` });
