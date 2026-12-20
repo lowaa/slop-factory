@@ -13,20 +13,22 @@ export function ChatScope({ chat }: { chat: Chat }) {
   return <>{kind === "ticket" ? "Ticket #" : "Repository · "}{target}</>;
 }
 
-export function ChatHistory({ selected }: { selected?: string }) {
+export function ChatHistory({ selected, ask, subject }: { selected?: string; ask?: string; subject?: string }) {
   const [search, setSearch] = useState("");
   const [archived, setArchived] = useState(false);
   const [pinnedOnly, setPinned] = useState(false);
   const result = useInfiniteQuery({
-    queryKey: ["chat-history", search, archived, pinnedOnly],
+    queryKey: ["chat-history", search, archived, pinnedOnly, subject],
     initialPageParam: "",
-    queryFn: ({ signal, pageParam }) => chats.listChats({ search, archived, pinnedOnly, pageToken: pageParam }, { signal, timeoutMs }),
+    queryFn: ({ signal, pageParam }) => chats.listChats({
+      scope: subject ? { kind: "ticket", target: subject } : undefined, search, archived, pinnedOnly, pageToken: pageParam,
+    }, { signal, timeoutMs }),
     getNextPageParam: page => page.nextPageToken || undefined,
     gcTime: 0,
   });
   return (
     <div className="chat-form">
-      <h2>Conversation history</h2>
+      <h2>{subject ? "Conversations for ticket #" + subject : "Conversation history"}</h2>
       <label>Search titles and messages
         <input type="search" value={search} maxLength={1024} onChange={event => setSearch(event.target.value)} />
       </label>
@@ -38,7 +40,7 @@ export function ChatHistory({ selected }: { selected?: string }) {
       {result.isPending && <output>Searching…</output>}
       {result.data?.pages[0].chats.length === 0 && <p>No conversations found.</p>}
       {result.data?.pages.flatMap(page => page.chats).map(chat => (
-        <Link key={chat.id} to="/" search={{ view: "chat", chat: String(chat.id) }}
+        <Link key={chat.id} to="/" search={{ view: "chat", ask, subject, chat: String(chat.id) }}
           aria-current={selected === String(chat.id) ? "true" : undefined}>
           <strong>{chat.pinned && <Pin size={16} aria-label="Pinned" />}{chat.title}</strong>
           <small><ChatScope chat={chat} /> · {chat.settings?.harness} · <When at={chat.activity} />{chat.live && " · Working"}</small>

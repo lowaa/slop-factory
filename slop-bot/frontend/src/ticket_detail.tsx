@@ -1,3 +1,5 @@
+import { useLayoutEffect, useRef } from "react";
+import { useRoute } from "./routes";
 import { WatchLink } from "./watch_link";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { useQuery } from "@tanstack/react-query";
@@ -19,10 +21,22 @@ function Dependencies({ title, items }: { title: string; items: TicketRef[] }) {
   );
 }
 
+function SectionHeading({ part, title }: { part: string; title: string }) {
+  const route = useRoute();
+  const heading = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => {
+    if (route.part === part) {
+      heading.current?.focus();
+      heading.current?.scrollIntoView?.({ block: "start" });
+    }
+  }, [part, route.part]);
+  return <h4 ref={heading} tabIndex={-1}>{title}</h4>;
+}
+
 function Reviews({ ticket }: { ticket: Ticket }) {
   return (
     <section>
-      <h4>Pull requests · {ticket.reviews.length}</h4>
+      <SectionHeading part="review" title={"Pull requests · " + ticket.reviews.length} />
       {ticket.reviews.map(r => {
         const label = r.repo + " #" + r.number;
         return (
@@ -39,7 +53,7 @@ function Reviews({ ticket }: { ticket: Ticket }) {
 function Progress({ data, ticket }: { data: GetTicketResponse; ticket: Ticket }) {
   return (
     <section>
-      <h4>Progress</h4>
+      <SectionHeading part="status" title="Progress" />
       <Agents items={data.agents} tickets={[ticket]} />
       <Questions items={data.questions} agents={data.agents} />
       {!data.runs.length && !data.agents.length && <p>No runs yet.</p>}

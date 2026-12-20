@@ -1,3 +1,5 @@
+import { DatabaseSync } from "node:sqlite";
+import { questions } from "./attention.ts";
 import assert from "node:assert/strict";
 import { readdirSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
@@ -166,4 +168,95 @@ await test("isolated orchestration survives busy workers, scope changes, provide
   await desktop.getByText(/Turn failed/).waitFor();
   assert.equal(await desktop.getByText(/ticket prompt/).count(), 0);
   assert.deepEqual(errors, []);
+});
+
+async function inspectReply(phone: Page, id: string) {
+  const suggestion = phone.locator('article[data-kind="assistant"]');
+  await suggestion.getByText("Assistant suggestion").waitFor();
+  assert.match(await suggestion.innerText(), new RegExp("Discuss question #" + id + " on ticket #1"));
+  assert.match(await suggestion.innerText(), /Which colour\?/);
+  assert.doesNotMatch(await suggestion.innerText(), /Which size/);
+  await message(phone).fill("follow up");
+  async function visit(label: string, heading: string) {
+    await link(phone, "#1 " + label).tap();
+    await phone.getByRole("complementary").getByRole("heading", { name: heading, exact: true }).waitFor();
+    assert.equal(await phone.getByRole("main").count(), 0);
+    await phone.goBack();
+    assert.equal(await message(phone).inputValue(), "follow up");
+  }
+  await visit("Reviews", "Pull requests · 0");
+  await visit("Progress", "Progress");
+  await visit("Ticket", "Ticket #1");
+  assert.equal(await suggestion.getByRole("link").count(), 3);
+  assert.ok(await phone.locator("main .scroll").evaluate(el => el.scrollWidth <= el.clientWidth));
+}
+
+async function discussNew(phone: Page, id: string) {
+  const card = phone.locator("section").filter({ hasText: "Which colour?" });
+  await card.getByLabel("Send answer").fill("My draft");
+  await card.getByRole("button", { name: "Discuss with orchestrator" }).tap();
+  await link(phone, "New ticket chat").tap();
+  assert.equal(await phone.getByLabel("Ticket ID").isEditable(), false);
+  await button(phone, "Create conversation").tap();
+  await phone.locator('[data-status="Live"]').waitFor();
+  await send(phone, "Consider [see](ticket:1) [here](status:1) [approve](review:1) [bad](ticket:1?view=settings) [bad](javascript:alert) safely");
+  await inspectReply(phone, id);
+  await link(phone, "Review answer #" + id).tap();
+  await phone.getByRole("heading", { name: "Your decision" }).waitFor();
+  assert.equal(await phone.getByLabel("Send answer").inputValue(), "My draft");
+  await phone.goBack();
+  await message(phone).waitFor();
+  await phone.goForward();
+  await phone.getByLabel("Send answer").fill("Blue");
+}
+
+await test("discuss one ask, confirm separately and reject a competing answer in an existing chat", { timeout: 120000 }, async t => {
+  const box = fixture();
+  box.build();
+  const daemon = await box.start();
+  t.after(async () => { await daemon.stop(); box.clean(); });
+  box.cli("ticket", "create", "--title", "Choose palette", "--repo", "sample", "--assign", "--status", "open", "--model", "fixture/hold");
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const desktop = await browser.newPage({ colorScheme: "light" });
+  const phone = await browser.newPage({ colorScheme: "dark", isMobile: true, hasTouch: true, viewport: { width: 320, height: 680 } });
+  phone.setDefaultTimeout(10000);
+  desktop.setDefaultTimeout(10000);
+  await desktop.goto(daemon.origin + "/?view=agents");
+  await desktop.getByText("working", { exact: true }).waitFor();
+  const db = new DatabaseSync(join(box.env.XDG_STATE_HOME, "slop-bot", "state.db"));
+  t.after(() => db.close());
+  const { ask } = questions(db);
+  const colour = String(ask("Which colour?"));
+  const size = String(ask("Which size?"));
+  const answers = () => db.prepare("SELECT body FROM messages WHERE kind='answer' ORDER BY id").all().map(row => row.body);
+  await phone.goto(daemon.origin);
+  await link(phone, "Needs attention · 2").tap();
+  await discussNew(phone, colour);
+  assert.deepEqual(answers(), []);
+  await button(phone, "Send answer").tap();
+  await phone.getByText(/Answer queued for/).waitFor();
+  await phone.getByText(/no longer available/).waitFor();
+  await link(phone, "Back to attention").tap();
+  await phone.getByText("Which size?", { exact: true }).waitFor();
+  assert.equal(await phone.evaluate(() => document.activeElement?.id), "ask-" + size);
+  assert.equal(await phone.getByLabel("Send answer").count(), 1);
+  assert.equal(answers().length, 1);
+  assert.match(String(answers()[0]), /Blue$/);
+  await desktop.goto(daemon.origin + "/?view=work&ticket=1");
+  await link(desktop, "Review question #" + size).press("Enter");
+  await button(desktop, "Discuss with orchestrator").press("Enter");
+  await desktop.getByRole("link", { name: /Ticket #1/ }).press("Enter");
+  await desktop.locator('[data-status="Live"]').waitFor();
+  await send(desktop, "Any advice?");
+  await desktop.locator('article[data-kind="assistant"]').filter({ hasText: "Discuss question #" + size }).waitFor();
+  await phone.getByLabel("Send answer").fill("Small");
+  await button(phone, "Send answer").tap();
+  await phone.getByText("You’re all caught up").waitFor();
+  await link(desktop, "Review answer #" + size).press("Enter");
+  await desktop.getByText(/no longer available/).waitFor();
+  assert.equal(await desktop.getByLabel("Send answer").count(), 0);
+  assert.equal(answers().length, 2);
+  assert.match(String(answers()[1]), /Small$/);
+  box.cli("ticket", "cancel", "1");
 });

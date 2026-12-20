@@ -4,6 +4,7 @@ import MarkdownView from "@slop-factory/ui/markdown_view";
 import { ArrowDown, Copy, Pause, Terminal } from "lucide-react";
 import type { Entry } from "../../webapi/gen/slopbot/web/v1/web_pb";
 import { TranscriptReader, type Bookmark, type Reading, type TranscriptSource } from "./transcript_reader";
+import { chatLink } from "./chat_link";
 import "./transcript.scss";
 
 function CopyText({ text }: { text: string }) {
@@ -28,13 +29,18 @@ const labels: Record<string, string> = {
   tool: "Tool", system: "System", assistant: "Assistant", user: "User", tool_call: "Tool call", tool_result: "Tool output", usage: "Tokens",
 };
 
-const Row = memo(function Row({ entry, pause }: { entry: Entry; pause: () => void }) {
+function roleLabel(suggestion: boolean, kind: string) {
+  return suggestion ? "Assistant suggestion" : labels[kind] ?? kind;
+}
+
+const Row = memo(function Row({ entry, pause, chat }: { entry: Entry; chat: boolean; pause: () => void }) {
   const { position, kind, text, tool, isError, truncated, at } = entry;
+  const suggestion = chat && kind === "assistant";
   return (
     <article className="event" data-position={String(position)} data-kind={kind}>
       <header>
         {tool && <Terminal size={16} aria-hidden />}
-        <strong>{labels[kind] ?? kind}{tool && ` · ${tool}`}</strong>
+        <strong>{roleLabel(suggestion, kind)}{tool && ` · ${tool}`}</strong>
         {isError && <b>Failed</b>}
         {at && <time dateTime={at} title={at}>{clock.format(new Date(at))}</time>}
         {text && <CopyText text={text} />}
@@ -49,7 +55,7 @@ const Row = memo(function Row({ entry, pause }: { entry: Entry; pause: () => voi
         </details>
       ) : text && (
         <>
-          <MarkdownView text={text} />
+          <MarkdownView text={text} renderLink={suggestion ? chatLink : undefined} />
           {truncated && <em>Message truncated</em>}
         </>
       )}
@@ -139,7 +145,7 @@ class Viewport extends Component<ViewportProps> {
         <div className="event-list" key={revision}>
           {older && <Button disabled={!!paging} onClick={() => load("older")}>Load older</Button>}
           {tail && !tail.entries.length && <p>{tail.chat ? "Send a message to begin." : status === "Ended" ? "Empty transcript" : "Waiting for output…"}</p>}
-          {rows(reading).map(entry => <Row key={entry.position} entry={entry} pause={this.pause} />)}
+          {rows(reading).map(entry => <Row chat={!!tail?.chat} key={entry.position} entry={entry} pause={this.pause} />)}
           {newer && <Button disabled={!!paging} onClick={() => load("newer")}>Load newer</Button>}
         </div>
       </section>

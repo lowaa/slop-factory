@@ -17,6 +17,7 @@ export interface ComposerTools {
 interface Props {
   chat: Chat;
   draft: Draft;
+  context?: string;
   connected: boolean;
   continuation: boolean;
   refresh: () => void;
@@ -68,7 +69,7 @@ export function Composer(props: Props) {
   const disabled = !!busy || !connected || !text.trim();
   const cannotSend = disabled || (!retry && blocked);
   function send() {
-    if (!cannotSend) void draft.send(action, chat.live ? chat.turnId : 0n, refresh);
+    if (!cannotSend) void draft.send(action, chat.live ? chat.turnId : 0n, refresh, props.context);
   }
   function key(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.key !== "Enter" || event.shiftKey || composing.current || event.nativeEvent.isComposing || event.keyCode === 229) return;
@@ -91,7 +92,7 @@ export function Composer(props: Props) {
             <output>Working · {chat.queued.length}/{queueLimit} queued</output>
             <Stop key={chat.turnId} chat={chat} refresh={refresh} />
             {chat.canSteer && !retry && (
-              <Button disabled={disabled} onClick={() => void draft.send(PromptAction.STEER, chat.turnId, refresh)}>Steer</Button>
+              <Button disabled={disabled} onClick={() => void draft.send(PromptAction.STEER, chat.turnId, refresh, props.context)}>Steer</Button>
             )}
           </>
         ) : <small>{continuation || retry ? "Review before sending" : "Shift + Enter for a new line"}</small>}

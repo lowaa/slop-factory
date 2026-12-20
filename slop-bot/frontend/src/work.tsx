@@ -11,10 +11,10 @@ export function When({ at }: { at: string }) {
   return <time dateTime={at}>{new Date(at).toLocaleString()}</time>;
 }
 
-export function TicketLink({ id, children, item }: { id: string; item?: string; children?: ReactNode }) {
+export function TicketLink({ id, children, item, part }: { id: string; part?: string; item?: string; children?: ReactNode }) {
   const { scope, ticket } = useRoute();
   return (
-    <Link to="/" search={{ ...scope, ticket: id, item: item ?? scope.item }} replace={!!ticket}
+    <Link to="/" search={{ ...scope, part, ticket: id, item: item ?? scope.item }} replace={!!ticket}
       data-ticket={id} aria-current={ticket === id ? "true" : undefined}>
       <span>#{id}</span>{children}
     </Link>
@@ -81,6 +81,7 @@ export function Questions({ items, agents }: { items: Question[]; agents: Agent[
           <li key={q.id}>
             {agent && <TicketLink id={agent.ticket} />} {q.permission ? "Permission" : "Question"} · {q.agent}
             <p>{q.question}</p>
+            <Link to="/" search={{ view: "attention", item: "ask-" + q.id }}>Review {q.permission ? "permission" : "question"} #{q.id}</Link>
             {q.options.join(" / ")} {q.recommend && <small>Recommended · {q.recommend}</small>}
             <small><When at={q.createdAt} /></small>
           </li>

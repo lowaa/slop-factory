@@ -8,26 +8,33 @@ import { chats, formText, problem, timeoutMs } from "./chat_api";
 
 type Options = GetChatOptionsResponse;
 
-function ScopeFields({ options, tickets }: { options: Options; tickets: Ticket[] }) {
-  const [kind, select] = useState("global");
-  const [target, setTarget] = useState("");
+interface NewChatProps {
+  options: Options;
+  tickets: Ticket[];
+  subject?: string;
+  ask?: string;
+}
+
+function ScopeFields({ options, tickets, subject }: NewChatProps) {
+  const [kind, select] = useState(subject ? "ticket" : "global");
+  const [target, setTarget] = useState(subject ?? "");
   const [repo, setRepo] = useState("");
   const ticket = tickets.find(t => t.id === target);
   const repos = options.repositories.filter(name => !ticket || ticket.repos.includes(name));
   return (
     <>
-      <label>Scope
+      {subject ? <input type="hidden" name="kind" value="ticket" /> : <label>Scope
         <select name="kind" value={kind} onChange={event => { select(event.target.value); setTarget(""); setRepo(""); }}>
           <option value="global">Global</option>
           <option value="repository">Repository</option>
           <option value="ticket">Ticket</option>
         </select>
-      </label>
+      </label>}
       {kind === "ticket" && (
         <label>Ticket ID
-          <input name="ticket" list="chat-tickets" required value={target}
+          <input name="ticket" readOnly={!!subject} list={subject ? undefined : "chat-tickets"} required value={target}
             onChange={event => { setTarget(event.target.value); setRepo(""); }} />
-          <datalist id="chat-tickets">{tickets.map(t => <option value={t.id} key={t.id}>{t.title}</option>)}</datalist>
+          {!subject && <datalist id="chat-tickets">{tickets.map(t => <option value={t.id} key={t.id}>{t.title}</option>)}</datalist>}
         </label>
       )}
       <label>{kind === "repository" ? "Repository" : "Working directory"}
@@ -81,7 +88,7 @@ function creation(form: HTMLFormElement) {
   };
 }
 
-function useCreate() {
+function useCreate(ask?: string, subject?: string) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -101,7 +108,7 @@ function useCreate() {
     try {
       const result = await chats.createChat({ ...values, requestId: attempt.current.key }, { timeoutMs });
       if (mounted.current && result.chat) {
-        await router.navigate({ to: "/", search: { view: "chat", chat: String(result.chat.id) }, replace: true });
+        await router.navigate({ to: "/", search: { view: "chat", ask, subject, chat: String(result.chat.id) }, replace: true });
       }
     } catch (reason) {
       setError(problem(reason));
@@ -112,17 +119,17 @@ function useCreate() {
   return { busy, error, submit };
 }
 
-export function NewChat({ options, tickets }: { options: Options; tickets: Ticket[] }) {
+export function NewChat({ options, tickets, subject, ask }: NewChatProps) {
   const [name, choose] = useState(options.defaultHarness);
   const current = options.harnesses.find(h => h.name === name);
-  const { busy, error, submit } = useCreate();
+  const { busy, error, submit } = useCreate(ask, subject);
   return (
     <form className="chat-form" onSubmit={event => void submit(event)}>
       <h2>New conversation</h2>
       <p>Both modes have full developer access. Management asks the model to coordinate work. Scope and mode don’t restrict tools or files.</p>
       <fieldset disabled={busy}>
         <label>Title<input name="title" placeholder="Use scope name" maxLength={512} /></label>
-        <ScopeFields options={options} tickets={tickets} />
+        <ScopeFields options={options} tickets={tickets} subject={subject} />
         <label>Mode
           <select name="mode">
             <option value="developer">Developer</option>
