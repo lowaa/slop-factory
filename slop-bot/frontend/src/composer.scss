@@ -43,3 +43,32 @@
     font-size: var(--text-xs);
   }
 }
+
+.composer {
+  .inputs {
+    max-height: 22dvh;
+    overflow-y: auto;
+    margin: 0;
+    padding: 0;
+  }
+
+  li {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+    overflow-wrap: anywhere;
+    padding-block: var(--space-1);
+    border-bottom: 1px solid var(--color-border);
+  }
+
+  li span:first-child {
+    margin-right: auto;
+  }
+
+  @media (pointer: fine) {
+    .camera {
+      display: none;
+    }
+  }
+}

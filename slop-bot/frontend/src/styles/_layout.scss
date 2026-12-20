@@ -1,0 +1,5 @@
+@mixin phone {
+  @media (width < 38rem) {
+    @content;
+  }
+}

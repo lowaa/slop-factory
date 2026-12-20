@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from "react";
 import { useRoute } from "./routes";
+import { Gallery } from "./gallery";
 import { WatchLink } from "./watch_link";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { useQuery } from "@tanstack/react-query";
@@ -98,6 +99,7 @@ export function TicketDetail({ id, snapshot }: { id: string; snapshot?: GetDashb
         <>
           <small>Checked <When at={new Date(query.dataUpdatedAt).toISOString()} /></small>
           <Summary t={t} />
+          <Gallery ticket={t.id} />
           <p>{data.body}</p>
           {snapshot && !query.isError && <TicketActions data={snapshot} detail={data} ticket={t} />}
           <Dependencies title="Blocked by" items={t.blockedBy} />

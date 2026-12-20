@@ -32,7 +32,7 @@ function entry(message: ChatMessage) {
   const { id, role, body, sentAt, action } = message;
   const kind = action === PromptAction.STEER ? "Steer" : action === PromptAction.QUEUE ? "Follow-up" : role;
   const text = role === "tool" ? body.replace(/^tool_started /, "Started ").replace(/^tool_ended /, "Finished ") : body;
-  return create(EntrySchema, { position: id, kind, text, at: sentAt });
+  return { ...create(EntrySchema, { position: id, kind, text, at: sentAt }), artifacts: message.artifacts };
 }
 
 export function chatSource(id: bigint): TranscriptSource {

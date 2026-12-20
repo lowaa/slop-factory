@@ -19,6 +19,8 @@ busy.agents.push({ ...busy.agents[0], id: "worker-8", ticket: "8", state: "waiti
 export function fixtureCache() {
   const cache = createCache();
   cache.setQueryDefaults(["work"], { enabled: false });
+  cache.setQueryDefaults(["media"], { enabled: false });
+  cache.setQueryDefaults(["preview"], { enabled: false });
   cache.setQueryDefaults(["chat-options"], { enabled: false });
   cache.setQueryDefaults(["chat-history"], { enabled: false });
   cache.setQueryDefaults(["chat-home"], { enabled: false });
