@@ -148,6 +148,7 @@ func (r *Runtime) release(t *Turn, err error) {
 	t.cancel()
 	t.err = err
 	delete(r.active, t.id)
+	t.history.Changes.Notify()
 	close(t.done)
 	if r.stopped && len(r.active) == 0 {
 		close(r.exited)

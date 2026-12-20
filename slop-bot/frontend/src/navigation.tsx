@@ -9,6 +9,7 @@ import "./navigation.scss";
 interface NavigationProps {
   connection: Connection;
   current: Section;
+  lastChat?: string;
   hidden: boolean;
   desktop: boolean;
   collapsed: boolean;
@@ -16,7 +17,7 @@ interface NavigationProps {
   close: () => void;
 }
 
-export function Navigation({ connection, current, hidden, desktop, collapsed, toggle, close }: NavigationProps) {
+export function Navigation({ lastChat, connection, current, hidden, desktop, collapsed, toggle, close }: NavigationProps) {
   const data = connection.snapshot;
   const counts: Partial<Record<Section, number>> = data ? {
     work: data.queue.length, agents: data.agents.length, debt: data.debt.length,
@@ -41,7 +42,7 @@ export function Navigation({ connection, current, hidden, desktop, collapsed, to
         <Link
           key={id}
           to="/"
-          search={{ view: id }}
+          search={{ view: id, chat: id === "chat" ? lastChat : undefined }}
           replace={!desktop}
           activeOptions={{ exact: true }}
           aria-current={current === id ? "page" : undefined}

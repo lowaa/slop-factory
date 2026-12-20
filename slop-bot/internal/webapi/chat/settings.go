@@ -81,11 +81,14 @@ func (s *Service) view(row *conversation.Conversation) *pb.Chat {
 	out := &pb.Chat{Id: row.ID, Scope: &pb.ChatScope{Kind: row.Scope, Target: row.Target}, Settings: v,
 		Title: reads.Display(row.Title), Pinned: row.Pinned, Archived: row.Archived, Live: row.Live,
 		NativeResume: row.NativeID != "", CreatedAt: stamp(row.CreatedAt), Activity: stamp(row.Activity)}
+	status := s.Runtime.Status(row.ID)
 	if row.Live {
-		status := s.Runtime.Status(row.ID)
 		out.TurnId = status.TurnID
 		out.CanSteer = status.CanSteer
 		out.Queued = status.Queued
+	} else {
+		// The idle commit precedes release. Don't offer a new turn until it can start.
+		out.Live = status.TurnID != 0
 	}
 	cfg := s.Current()
 	if row.Scope == conversation.Repository {

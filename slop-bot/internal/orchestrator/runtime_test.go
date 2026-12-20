@@ -408,3 +408,24 @@ func TestControlBoundaries(t *testing.T) {
 	assert.Zero(t, f.Status(id))
 	assert.Len(t, f.rows(id), QueueLimit+2)
 }
+
+type exitedHarness struct{ harness.Conversation }
+
+func (exitedHarness) Send(context.Context, *harness.Message) error { return harness.ErrExited }
+
+func TestSteerExitAfterPersistence(t *testing.T) {
+	t.Parallel()
+	f := setup(t)
+	id := f.chat()
+	turn := &Turn{id: id, history: f.opts.History, current: 12, canSteer: true, ctx: f.ctx}
+	m := &conversation.Send{Role: "user", TurnID: 12, Action: Steer, Body: "hold", RequestID: "steer"}
+	require.ErrorIs(t, turn.accept(exitedHarness{}, m), harness.ErrExited)
+	_, err := turn.history.Receipt(f.ctx, id, m)
+	require.ErrorIs(t, err, conversation.ErrUnavailable)
+	require.ErrorIs(t, turn.accept(exitedHarness{}, m), ErrReplay)
+	rows := f.rows(id)
+	require.Len(t, rows, 2)
+	assert.Equal(t, "system", rows[1].Role)
+	assert.Equal(t, m.TurnID, rows[1].TurnID)
+	assert.Contains(t, rows[1].Body, "Steer delivery failed")
+}

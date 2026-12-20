@@ -1,7 +1,9 @@
 import { Code, ConnectError } from "@connectrpc/connect";
+import type { Chat } from "../../webapi/gen/slopbot/web/v1/chat_pb";
 import type { Entry, TranscriptCursor } from "../../webapi/gen/slopbot/web/v1/web_pb";
 
 interface Page {
+  chat?: Chat;
   entries: Entry[];
   cursor: TranscriptCursor;
   older?: TranscriptCursor;
@@ -10,6 +12,7 @@ interface Page {
 type Batch = Omit<Page, "older"> & { ended: boolean };
 
 export interface TranscriptSource {
+  unavailable?: "Chat unavailable";
   page(signal: AbortSignal, before?: TranscriptCursor): Promise<Page & { ended: boolean }>;
   follow(signal: AbortSignal, after: TranscriptCursor): AsyncIterable<Batch>;
 }
@@ -23,17 +26,18 @@ interface Tail extends Page {
 // The API accepts only server-issued cursors. Keep a batch boundary *in*
 // the window so that evicted rows are still reachable via 'before'.
 function append(tail: Tail, batch: Batch): Tail {
-  const { cursor } = batch;
-  if (cursor.position <= tail.cursor.position) return tail;
+  const { cursor, chat } = batch;
+  // Chat checkpoints carry turn changes even when no rows were appended.
+  if (cursor.position <= tail.cursor.position) return chat ? { ...tail, chat } : tail;
   const entries = tail.entries.concat(batch.entries.filter(e => e.position > tail.cursor.position));
   const boundary = tail.boundary ?? (entries.length >= pageSize ? cursor : undefined);
   if (boundary && cursor.position - boundary.position >= pageSize) {
-    return { entries: entries.filter(e => e.position >= boundary.position), older: boundary, cursor, boundary: cursor };
+    return { chat, entries: entries.filter(e => e.position >= boundary.position), older: boundary, cursor, boundary: cursor };
   }
-  return { entries, older: tail.older, boundary, cursor };
+  return { chat, entries, older: tail.older, boundary, cursor };
 }
 
-type Status = "Loading" | "Live" | "Ended" | "Offline" | "Reconnecting" | "Worker unavailable";
+type Status = "Loading" | "Live" | "Ended" | "Offline" | "Reconnecting" | "Worker unavailable" | "Chat unavailable";
 
 export interface Reading {
   status: Status;
@@ -42,6 +46,11 @@ export interface Reading {
   paging?: "older" | "newer";
   pageError?: boolean;
   revision: number;
+}
+
+export interface Bookmark {
+  paused?: Reading["paused"];
+  top?: number;
 }
 
 export class TranscriptReader {
@@ -54,7 +63,8 @@ export class TranscriptReader {
   private frame?: number;
   private notify?: (reading: Reading) => void;
 
-  constructor(source: TranscriptSource) {
+  constructor(source: TranscriptSource, bookmark?: Bookmark) {
+    this.state.paused = bookmark?.paused;
     this.source = source;
   }
 
@@ -97,7 +107,7 @@ export class TranscriptReader {
 
   connect = () => {
     this.stop();
-    if (document.hidden || this.state.status === "Ended") return;
+    if (!this.notify || document.hidden || this.state.status === "Ended") return;
     if (!navigator.onLine) {
       this.update({ status: "Offline" });
       return;
@@ -117,6 +127,11 @@ export class TranscriptReader {
     // Checkpoints arrive every five seconds even when the worker is idle.
     clearTimeout(this.timer);
     this.timer = window.setTimeout(this.connect, 15000);
+  }
+
+  private unavailable() {
+    if (this.source.unavailable) this.update({ status: this.source.unavailable, paused: undefined, tail: undefined });
+    else this.update({ status: "Worker unavailable" });
   }
 
   private async read(signal: AbortSignal) {
@@ -146,10 +161,7 @@ export class TranscriptReader {
       clearTimeout(this.timer);
       const { code } = ConnectError.from(error);
       if (code === Code.OutOfRange) return this.reset();
-      if (code === Code.NotFound) {
-        this.update({ status: "Worker unavailable" });
-        return;
-      }
+      if (code === Code.NotFound) return this.unavailable();
     }
     if (!signal.aborted) {
       this.update({ status: "Reconnecting" });

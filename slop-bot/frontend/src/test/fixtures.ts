@@ -1,3 +1,4 @@
+import { options, running } from "./chat";
 import { create, fromJsonString } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { GetDashboardResponseSchema, GetTicketResponseSchema, ListTicketsResponseSchema, TicketSchema } from "../../../webapi/gen/slopbot/web/v1/web_pb";
@@ -18,6 +19,11 @@ busy.agents.push({ ...busy.agents[0], id: "worker-8", ticket: "8", state: "waiti
 export function fixtureCache() {
   const cache = createCache();
   cache.setQueryDefaults(["work"], { enabled: false });
+  cache.setQueryDefaults(["chat-options"], { enabled: false });
+  cache.setQueryDefaults(["chat-history"], { enabled: false });
+  cache.setQueryDefaults(["chat-home"], { enabled: false });
+  cache.setQueryData(["chat-options"], options);
+  cache.setQueryData(["chat-history", "", false, false], { pages: [{ chats: [running] }], pageParams: [""] });
   for (const ticket of tickets) {
     cache.setQueryData(ticketDetail(ticket.id).queryKey, create(GetTicketResponseSchema, {
       ticket, body: "Check the keyboard order and contrast of the navigation links.",

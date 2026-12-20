@@ -1,3 +1,4 @@
+import { newRequestId } from "./request_id";
 import { useContext, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { useQueryClient } from "@tanstack/react-query";
@@ -24,11 +25,6 @@ interface Props<T> {
   children: (value: T, update: (change: Partial<T>) => void) => ReactNode;
   repeatable?: boolean;
   primary?: boolean;
-}
-
-function key() {
-  // randomUUID needs a secure context. The opt-in HTTP listener may lack one.
-  return Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
 }
 
 export function Command<T>(props: Props<T>) {
@@ -71,7 +67,7 @@ function Editor<T>({ name, revision, initial, children, submit, run, repeatable,
   }
   async function send() {
     if (!connected || stale || draft.unconfirmed || cache.getQueryData<Draft<T>>(queryKey)?.pending) return;
-    const requestId = draft.requestId ?? key();
+    const requestId = draft.requestId ?? newRequestId();
     save({ ...draft, pending: true, requestId, error: undefined });
     try {
       await run(draft.value, requestId);

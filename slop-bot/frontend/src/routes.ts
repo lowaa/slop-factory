@@ -22,10 +22,13 @@ export function useRoute() {
   const search = useSearch({ strict: false });
   const section = sections.find(item => item.id === optionalString(search, "view")) ?? sections[0];
   const view = section.id;
-  const ticket = view === "chat" || view === "settings" || view === "watch" ? undefined : optionalString(search, "ticket");
+  const chat = view === "chat" ? optionalString(search, "chat") : undefined;
+  const panel = view === "chat" ? optionalOneOf(search, "panel", ["new", "history"]) : undefined;
+  const ticket = view === "settings" || view === "watch" ? undefined : optionalString(search, "ticket");
   const menu = optionalOneOf(search, "menu", ["open"]) === "open";
   const repo = optionalString(search, "repo");
   const status = optionalString(search, "status");
   const agent = view === "watch" ? optionalString(search, "agent") : undefined;
-  return { section, ticket, menu, scope: { view, repo, status, agent, item: optionalString(search, "item") } };
+  const title = chat || panel ? "Conversations" : section.title;
+  return { section, title, ticket, menu, scope: { view, repo, status, agent, chat, panel, item: optionalString(search, "item") } };
 }

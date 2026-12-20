@@ -107,6 +107,14 @@ func TestWebChatHistory(t *testing.T) {
 		require.NoError(t, err)
 		ids = append(ids, m.ID)
 	}
+	ticket := b.file(t, &api.NewTicket{Title: "help", Repos: []string{"demo"}})
+	other := b.createChat(t, "needle-elsewhere", "ticket", ticket)
+	all, err := b.ListChats(ctx, connect.NewRequest(&pb.ListChatsRequest{Search: "needle"}))
+	require.NoError(t, err)
+	require.Len(t, all.Msg.Chats, 3)
+	assert.Equal(t, other.Id, all.Msg.Chats[0].Id)
+	_, err = b.ListChats(ctx, connect.NewRequest(&pb.ListChatsRequest{Scope: &pb.ChatScope{}}))
+	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
 	q := &pb.ListChatsRequest{Scope: a.Scope, PageSize: 1, Search: "NEEDLE"}
 	page, err := b.ListChats(ctx, connect.NewRequest(q))
 	require.NoError(t, err)
@@ -324,6 +332,26 @@ func TestWebChatControls(t *testing.T) {
 	assert.Equal(t, "independent", msgs[0].Body)
 	assert.Contains(t, msgs[1].Body, "failed")
 	assert.NotContains(t, b.history(t, a).String(), "independent")
+}
+
+func TestWebChatIdleRequiresReleasedTurn(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	b := openBrowser(t, testPaths(t))
+	id := b.createChat(t, "release", "global", "").Id
+	first := b.prompt(t, id, "before", send, 0)
+	s := b.session(t, ctx, "before")
+	// Hold the interval between the final database commit and runtime release open.
+	require.NoError(t, b.d.history.Update(ctx, id, &conversation.Change{Live: new(false)}))
+	st := b.chatStream(t, id, first)
+	require.True(t, st.Receive())
+	require.True(t, st.Msg().Chat.Live)
+	require.Zero(t, st.Msg().Chat.TurnId)
+	_, err := s.Do(ctx, fake.Command{Cmd: fake.CmdTurnEnd})
+	require.NoError(t, err)
+	readUntil(t, st, idle)
+	require.Zero(t, b.d.chats.Status(id))
 }
 
 func TestWebChatContinuation(t *testing.T) {

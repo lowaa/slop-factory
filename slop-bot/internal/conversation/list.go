@@ -8,6 +8,7 @@ import (
 
 type Filter struct {
 	Scope      Scope
+	AllScopes  bool
 	Archived   bool
 	PinnedOnly bool
 	Search     string
@@ -25,7 +26,7 @@ type Page struct {
 }
 
 func (f Filter) valid(after *Cursor, limit int) bool {
-	if !f.Scope.Valid() || !validText(f.Search) || limit < 1 || limit > MaxPage {
+	if (f.AllScopes && f.Scope != (Scope{})) || (!f.AllScopes && !f.Scope.Valid()) || !validText(f.Search) || limit < 1 || limit > MaxPage {
 		return false
 	}
 	return after == nil || (after.Filter == f && after.Before > 0 && after.LastMessage >= 0)
@@ -39,7 +40,10 @@ func (s *Service) List(ctx context.Context, f Filter, after *Cursor, limit int) 
 	}
 	page := &Page{Items: []Conversation{}}
 	err := s.db.Read(ctx, func(ctx context.Context, q sqlitex.Q) error {
-		query := q.NewSelect().Table("conversations").Where("scope=? AND target=? AND archived=?", f.Scope.Kind, f.Scope.Target, f.Archived)
+		query := q.NewSelect().Table("conversations").Where("archived=?", f.Archived)
+		if !f.AllScopes {
+			query = query.Where("scope=? AND target=?", f.Scope.Kind, f.Scope.Target)
+		}
 		if f.PinnedOnly {
 			query = query.Where("pinned=1")
 		}
