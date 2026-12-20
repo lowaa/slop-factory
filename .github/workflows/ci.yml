@@ -266,6 +266,16 @@ jobs:
             fi
           } >> "${GITHUB_STEP_SUMMARY}"
           exit "${status}"
+      - uses: ./.github/actions/setup
+        with:
+          npm-ci: root
+      - run: npx playwright install chromium
+      - name: Packaged web journey
+        working-directory: slop-bot/frontend
+        # Keep the Unix socket within Darwin's path limit.
+        env:
+          TMPDIR: /private/tmp
+        run: node --experimental-strip-types --test e2e/release.e2e.ts
 
   dev-tools-quality:
     needs: changes

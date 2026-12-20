@@ -34,6 +34,43 @@ Run `npm run test:upgrade` from a full clone after committing.
 It builds the pre-web CLI from history and runs its Go-only sparse upgrade
 against local HEAD, then repeats the upgrade. Neither test installs a service.
 
+### Packaged acceptance
+
+From the repository root run `npm ci`, then `slop-bot/frontend/test.sh`
+to compare the fresh Vite output with the distribution and exercise the
+desktop and phone stories. Run the following against the same commit.
+
+```sh
+cd slop-bot
+go test ./internal/cli -run 'TestInstallWeb|TestWebOpen|TestInstallTwiceKeepsTheUsersConfigAndBriefing'
+go test -tags cli_only ./internal/cli -run TestNoAppInCLIOnlyBuild
+cd frontend
+npm run test:e2e
+npm run test:upgrade
+```
+
+The install tests write temporary units and plists with simulated service
+managers. Playwright builds a Go binary with the embedded app and starts
+foreground daemons in disposable homes. The release journey starts without
+a web section. A CLI-created ticket survives opt-in on an ephemeral loopback
+port. From global chat the developer discusses a real scripted worker ask,
+answers it, then approves the specific merge wait in a second tab. The
+worker publishes evidence on receipt of the go-ahead. No git merge runs.
+A touch browser sends feedback, checks the revision produced in response
+and retrieves the original after restart. A linked purge must invalidate
+the open preview and download while preserving global chat.
+
+For just this journey run
+`node --experimental-strip-types --test e2e/release.e2e.ts` here. Set
+`SLOP_BOT_SCREENSHOTS` to a private scratch directory for the light desktop
+discussion and dark mobile revision. Review both for readable controls,
+focus and clipping. Linux CI runs the full suite. The advisory macOS job
+runs the same release journey after its Go tests. Check the individual
+steps for failures. Record the build, platform, browser, viewport, Watch
+measurements and linked preview and purge times. The latter are diagnostics
+for one ticket and two small revisions. Record [physical phone results](../docs/web.md#real-phone-verification)
+separately.
+
 On Linux with unprivileged user namespaces, run the plain HTTP check after
 the regular suite has populated the Go cache. The isolated namespace contains
 only the loopback device.
@@ -169,7 +206,8 @@ The interaction target for each read is under 500 ms on loopback.
 Times include the daemon read and Playwright input through row visibility.
 They are diagnostic only. After two pages back and one forward, the test
 checks fewer than 1,500 transcript elements and less than 32 MiB additional
-post-GC JS heap versus the worker list. These budgets cover this fixture
+post-GC JS heap versus the worker list. On return to the list it checks
+that the transcript is gone and measures the same heap budget again. These budgets cover this fixture
 in a desktop browser with mobile emulation. They exclude daemon memory,
 where the current snapshot API reads the full file.
 
@@ -191,11 +229,13 @@ models SSH forwarding. A Chromium proxy limits the simulated network to
 one fictitious HTTPS target. A temporary key is pinned for that browser
 process only. The suite checks device denial, direct backend isolation,
 gateway session enforcement, the mobile shell, installability, worker
-replacement, media ranges and retry. A generated Connect client in the
+replacement, media ranges, retry, scripted dictation and interactive WSS
+terminal hand-back. Signed-out and direct requests use the actual asset,
+upload and terminal paths from the authorised run. A generated Connect client in the
 page follows activity and resumes from its cursor after a dropped stream.
 
 This is browser emulation. It does not verify a real SSH server, VPN
-policy, public certificate chain, phone installation or a working terminal.
+policy, public certificate chain, phone installation, hardware keyboard or microphone.
 Use the [device checklist](../docs/web.md#real-phone-verification) for
 hardware evidence.
 

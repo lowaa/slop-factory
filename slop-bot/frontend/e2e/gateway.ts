@@ -3,8 +3,9 @@ import { execFileSync } from "node:child_process";
 import { createHash, createPublicKey, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { readFileSync } from "node:fs";
-import { createServer, request, type ServerResponse } from "node:http";
+import { createServer, request, type ClientRequest, type IncomingMessage, type ServerResponse } from "node:http";
 import { createServer as tlsServer } from "node:https";
+import type { Duplex } from "node:stream";
 import { join } from "node:path";
 import { executable } from "./fixture.ts";
 
@@ -22,13 +23,42 @@ function certificate(home: string) {
   return { key, cert, pin: createHash("sha256").update(spki).digest("base64") };
 }
 
+function tunnel(upstream: ClientRequest, socket: Duplex, head: Buffer) {
+  socket.on("error", () => socket.destroy());
+  socket.on("close", () => upstream.destroy());
+  upstream.on("error", () => socket.destroy());
+  upstream.on("response", response => { response.destroy(); socket.destroy(); });
+  upstream.on("upgrade", (response, peer, extra) => {
+    peer.on("error", () => socket.destroy());
+    peer.on("close", () => socket.destroy());
+    socket.on("close", () => peer.destroy());
+    socket.write("HTTP/1.1 101 Switching Protocols\r\n");
+    for (const [name, value] of Object.entries(response.headers)) socket.write(name + ": " + value + "\r\n");
+    socket.write("\r\n");
+    if (extra.length) socket.write(extra);
+    if (head.length) peer.write(head);
+    peer.pipe(socket).pipe(peer);
+  });
+  upstream.end();
+}
+
 export async function gateway(home: string, backend: string) {
   const { key, cert, pin } = certificate(home);
   const session = randomUUID();
   const streams = new Set<ServerResponse>();
   const state = { admitted: false, oldWorker: true, offline: false, upgradesDenied: 0 };
+  function admitted(req: IncomingMessage) {
+    return req.headers.host === host && req.headers.cookie === "session=" + session;
+  }
+  function forward(req: IncomingMessage) {
+    // Keep Host and Origin intact. Never pass gateway credentials upstream.
+    const headers = { ...req.headers };
+    delete headers.cookie;
+    delete headers.authorization;
+    return request(backend, { method: req.method, path: req.url, headers });
+  }
   const tls = tlsServer({ key, cert }, (req, res) => {
-    if (req.headers.host !== host || req.headers.cookie !== "session=" + session) {
+    if (!admitted(req)) {
       res.writeHead(403).end("gateway denied");
       return;
     }
@@ -41,11 +71,8 @@ export async function gateway(home: string, backend: string) {
         .end('self.oninstall = e => e.waitUntil(caches.open("slop-bot-static-old"));');
       return;
     }
-    // Keep Host and Origin intact. Never pass gateway credentials upstream.
-    const headers = { ...req.headers };
-    delete headers.cookie;
-    delete headers.authorization;
-    const upstream = request(backend, { method: req.method, path: req.url, headers }, response => {
+    const upstream = forward(req);
+    upstream.on("response", response => {
       if (req.url?.endsWith("/FollowActivity")) streams.add(res);
       res.writeHead(response.statusCode!, response.headers);
       response.pipe(res);
@@ -55,9 +82,13 @@ export async function gateway(home: string, backend: string) {
     res.on("close", () => { streams.delete(res); upstream.destroy(); });
     req.pipe(upstream);
   });
-  tls.on("upgrade", (req, socket) => {
-    if (req.headers.cookie !== "session=" + session) state.upgradesDenied++;
-    socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
+  tls.on("upgrade", (req, socket, head) => {
+    if (!admitted(req)) {
+      state.upgradesDenied++;
+      socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
+      return;
+    }
+    tunnel(forward(req), socket, head);
   });
 
   // Chromium's entire network is one CONNECT target. Even literal loopback

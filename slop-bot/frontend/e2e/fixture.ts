@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node
 import { networkInterfaces, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
+import type { Page } from "playwright";
 
 const app = resolve(import.meta.dirname, "../..");
 
@@ -39,7 +40,7 @@ export function fixture(options: { attachLease?: string } = {}) {
     run("git", "clone", "-q", "seed", repo);
   }
 
-  async function start(external = false, port = "0", externalOrigin = "") {
+  async function start(external = false, port: string | null = "0", externalOrigin = "") {
     const address = external ? "192.0.2.1" : "127.0.0.1";
     if (external && !networkInterfaces().lo?.some(entry => entry.address === address)) {
       throw new Error("External HTTP test requires the private namespace");
@@ -50,7 +51,7 @@ export function fixture(options: { attachLease?: string } = {}) {
       "user: fixture", "default_harness: pi", "harnesses: {pi: {}}",
       `agents: {attach_lease: ${options.attachLease ?? "30s"}}`,
       "workspace_dir: ~/workspace", "repos: [{name: sample, path: ~/sample, forge: none}]",
-      `web: {enabled: true, listen: "${address}:${port}", external_origin: ${JSON.stringify(externalOrigin)}}`,
+      port === null ? "" : `web: {enabled: true, listen: "${address}:${port}", external_origin: ${JSON.stringify(externalOrigin)}}`,
     ].join("\n"));
     const child = spawn(binary, ["daemon"], { env, cwd: home, stdio: ["ignore", "ignore", "pipe"] });
     const closed = once(child, "close");
@@ -68,7 +69,7 @@ export function fixture(options: { attachLease?: string } = {}) {
     try {
       await ready;
       const health = JSON.parse(cli("health", "--json"));
-      const origin = "http://" + health.web_addr;
+      const origin = health.web_addr ? "http://" + health.web_addr : "";
       return { origin, stop };
     } catch (error) {
       await stop();
@@ -76,4 +77,14 @@ export function fixture(options: { attachLease?: string } = {}) {
     }
   }
   return { build, start, cli, home, binary, env, go, clean: () => rmSync(home, { recursive: true, force: true }) };
+}
+
+export async function workerStatus(page: Page, field: "state" | "note", expected: string) {
+  await page.waitForFunction(async condition => {
+    const response = await fetch("/api/slopbot.web.v1.WebService/GetDashboard", {
+      method: "POST", headers: { "Connect-Protocol-Version": "1", "Content-Type": "application/json" }, body: "{}",
+    });
+    const dashboard = await response.json();
+    return dashboard.agents?.[0]?.[condition.field] === condition.expected;
+  }, { field, expected });
 }

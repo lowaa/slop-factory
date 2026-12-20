@@ -3,7 +3,7 @@ import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { chromium, type Page } from "playwright";
-import { fixture } from "./fixture.ts";
+import { fixture, workerStatus } from "./fixture.ts";
 
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 
@@ -30,16 +30,6 @@ while IFS= read -r line; do
   printf '%s\\n' "$line"
 done | pi-peer "$@"
 `, { mode: 0o700 });
-}
-
-async function workerStatus(page: Page, field: "state" | "note", expected: string) {
-  await page.waitForFunction(async condition => {
-    const response = await fetch("/api/slopbot.web.v1.WebService/GetDashboard", {
-      method: "POST", headers: { "Connect-Protocol-Version": "1", "Content-Type": "application/json" }, body: "{}",
-    });
-    const dashboard = await response.json();
-    return dashboard.agents?.[0]?.[condition.field] === condition.expected;
-  }, { field, expected });
 }
 
 async function upload(page: Page) {
