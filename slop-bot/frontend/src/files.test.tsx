@@ -4,7 +4,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, expect, it, vi } from "vitest";
 import { SendPromptResponseSchema } from "../../webapi/gen/slopbot/web/v1/chat_pb";
 import { MediaSchema } from "../../webapi/gen/slopbot/web/v1/media_pb";
-import { Draft } from "./chat_draft";
+import { ChatMemory, Draft } from "./chat_draft";
 import { Composer } from "./composer";
 import { Preview } from "./preview";
 import { csvRows } from "./preview_data";
@@ -47,6 +47,18 @@ it("tracks pasted and dropped files in selection order through cancellation and 
   await act(async () => { fireEvent.click(screen.getByText("Retry")); });
   expect(send.mock.calls[1][0]).toEqual(send.mock.calls[0][0]);
   expect(draft.snapshot().inputs).toEqual([]);
+});
+
+it("keeps ticket evidence attached only to the discussion prompt that selected it", async () => {
+  const memory = new ChatMemory();
+  const draft = memory.forChat(7n, "5");
+  draft.attach(create(MediaSchema, { ticket: "7", id: "first", revision: 1n }));
+  expect(memory.forChat(7n).snapshot().inputs).toEqual([]);
+  expect(memory.forChat(7n, "6").snapshot().inputs).toEqual([]);
+  const send = vi.spyOn(chats, "sendPrompt").mockResolvedValue(create(SendPromptResponseSchema));
+  render(<Composer draft={draft} chat={running} connected context="Question 5" continuation={false} queueLimit={4} refresh={vi.fn()} />);
+  await act(async () => { fireEvent.click(screen.getByText("Queue")); });
+  expect(send.mock.calls[0][0]).toMatchObject({ text: "Question 5", artifacts: [{ revisionId: "first", ticket: "7" }] });
 });
 
 it("decodes quoted CSV cells, bounds table size and leaves malformed data as text", () => {

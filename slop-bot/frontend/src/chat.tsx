@@ -81,7 +81,7 @@ export function ChatContext({ chat, options, draft }: { draft?: Draft; chat: Cha
           {error && <p role="alert">{error}</p>}
         </div>
       </details>
-      <Gallery chat={chat} draft={draft} />
+      <Gallery chat={chat} draft={readOnly(chat, options) ? undefined : draft} />
       {chat.scope?.kind === "ticket" && <TicketLink id={chat.scope.target}> Details</TicketLink>}
     </div>
   );
@@ -106,17 +106,18 @@ function Session({ draft, options, tools, decision }: SessionProps) {
   useLayoutEffect(() => reader.watch(setReading), [reader]);
   const { tail } = reading;
   const chat = tail?.chat;
+  const available = !ask || !!decision;
   if (ask && chat) {
     if (chat.scope?.kind !== "ticket" || chat.scope.target !== subject) return <p role="alert">Conversation scope does not match this ticket.</p>;
     if (panel === "answer") return <ReviewAnswer ask={ask} subject={subject} />;
   }
   return (
     <>
-      {chat && <ChatContext chat={chat} options={options} draft={readOnly(chat, options) || (ask && !decision) ? undefined : draft} />}
+      {chat && <ChatContext chat={chat} options={options} draft={available ? draft : undefined} />}
       {decision && <Evidence decision={decision} />}
-      {ask && !decision && <Unavailable ask={ask} />}
+      {!available && <Unavailable ask={ask} />}
       <TranscriptPanel reading={reading} reader={reader} bookmark={draft.bookmark} />
-      {chat && (!ask || decision) &&
+      {chat && available &&
         <SessionComposer chat={chat} reading={reading} reader={reader} draft={draft} decision={decision} options={options} tools={tools} />}
     </>
   );
