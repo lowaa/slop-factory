@@ -411,7 +411,7 @@ test.describe("ticket dialogs and drawer", () => {
     await expect(card(page, "2").getByTestId("card-comments")).toContainText("2");
   });
 
-  test("approves or requests changes on a ticket in review with an optional comment", async ({ page }) => {
+  test("offers human decisions only for an epic, not a task's agent review", async ({ page }) => {
     const api = mockApi([
       ticket({
         id: "4",
@@ -444,11 +444,9 @@ test.describe("ticket dialogs and drawer", () => {
     await drawer.getByTestId("drawer-close").click();
 
     await card(page, "5").click();
-    await expect(drawer.getByTestId("review-approve")).toBeVisible();
-    await drawer.getByTestId("review-approve").click();
-    await expect.poll(() => api.count("POST", "/v1/tickets/5/decision")).toBe(1);
-    expect(api.last("POST", "/v1/tickets/5/decision").body).toEqual({ action: "approve", comment: "" });
-    await expect(drawer.getByTestId("drawer-status")).toHaveText("Approved");
+    await expect(drawer.getByTestId("review-decision")).toHaveCount(0);
+    await expect(drawer.getByTestId("review-approve")).toHaveCount(0);
+    await expect(drawer.getByTestId("review-waiting")).toContainText("A reviewer agent is reviewing this ticket");
   });
 
   test("locks title and body when the ticket is linked to a GitHub issue", async ({ page }) => {

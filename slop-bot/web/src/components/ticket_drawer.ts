@@ -365,29 +365,46 @@ export class TicketDrawer {
 
     const stage = ticket.workflow?.stage;
     if (stage === "in_review" || stage === "reviewing") {
-      const decide = (action: "approve" | "request-changes") => () => void this.submitDecision(action);
-      sections.push(
-        h(
-          "section",
-          { class: "drawer__section", "data-testid": "review-decision" },
-          h("h3", { class: "drawer__section-title", text: "Human review" }),
-          h("p", { class: "drawer__muted", text: "Approve or request changes. Any text in the comment box below is sent with the decision." }),
+      if (ticket.workflow?.kind !== "epic") {
+        sections.push(
           h(
-            "div",
-            { class: "drawer__actions" },
+            "section",
+            { class: "drawer__section", "data-testid": "review-waiting" },
+            h("h3", { class: "drawer__section-title", text: "Agent review" }),
+            h("p", {
+              class: "drawer__muted",
+              text:
+                stage === "reviewing"
+                  ? "A reviewer agent is reviewing this ticket. No human approval is needed."
+                  : "Waiting for a reviewer agent. No human approval is needed.",
+            }),
+          ),
+        );
+      } else {
+        const decide = (action: "approve" | "request-changes") => () => void this.submitDecision(action);
+        sections.push(
+          h(
+            "section",
+            { class: "drawer__section", "data-testid": "review-decision" },
+            h("h3", { class: "drawer__section-title", text: "Human review" }),
+            h("p", { class: "drawer__muted", text: "Approve or request changes. Any text in the comment box below is sent with the decision." }),
             h(
-              "button",
-              { type: "button", class: "btn btn--primary", "data-testid": "review-approve", disabled: this.deciding, onclick: decide("approve") },
-              "Approve",
-            ),
-            h(
-              "button",
-              { type: "button", class: "btn", "data-testid": "review-request-changes", disabled: this.deciding, onclick: decide("request-changes") },
-              "Request Changes",
+              "div",
+              { class: "drawer__actions" },
+              h(
+                "button",
+                { type: "button", class: "btn btn--primary", "data-testid": "review-approve", disabled: this.deciding, onclick: decide("approve") },
+                "Approve",
+              ),
+              h(
+                "button",
+                { type: "button", class: "btn", "data-testid": "review-request-changes", disabled: this.deciding, onclick: decide("request-changes") },
+                "Request Changes",
+              ),
             ),
           ),
-        ),
-      );
+        );
+      }
     }
 
     if (ticket.reviews?.length) {
