@@ -24,7 +24,7 @@ type Debt struct {
 	ClosedBy    string     `json:"closed_by,omitempty"`
 }
 
-// NewDebt is POST /v1/debt.
+// NewDebt is an AddDebt request.
 type NewDebt struct {
 	Repo string `json:"repo"`
 	// Where is "path", "path:line" or "path:line:column", repo-relative;
@@ -41,7 +41,7 @@ type DebtAdded struct {
 	Duplicate bool `json:"duplicate"`
 }
 
-// CloseDebt is POST /v1/debt/{id}/close.
+// CloseDebt is a CloseDebt request.
 type CloseDebt struct {
 	Reason string `json:"reason"`
 	// Ticket is the ticket that fixed it, if one did.

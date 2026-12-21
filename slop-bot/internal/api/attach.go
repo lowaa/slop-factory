@@ -1,6 +1,6 @@
 package api
 
-// AttachRequest is POST /v1/agents/{agent}/attach.
+// AttachRequest is an Attach request.
 type AttachRequest struct {
 	// Holder names the attaching CLI; it holds the lease.
 	Holder string `json:"holder"`
@@ -55,14 +55,14 @@ type Command struct {
 	Dir string   `json:"dir"`
 }
 
-// Launched is POST /v1/agents/{agent}/attach/launched: the TUI's pid, so a
+// Launched is a ReportLaunched request: the TUI's pid, so a
 // hang-up can make sure it's gone before the conversation resumes.
 type Launched struct {
 	Holder string `json:"holder"`
 	PID    int    `json:"pid"`
 }
 
-// HandBack is POST /v1/agents/{agent}/handback.
+// HandBack is a HandBack request.
 type HandBack struct {
 	Holder string `json:"holder"`
 }

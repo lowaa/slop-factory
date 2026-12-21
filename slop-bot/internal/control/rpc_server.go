@@ -26,8 +26,7 @@ var rpcPackage = string(pb.File_slopbot_v1_options_proto.Package())
 // rpcErrors writes a refusal made before its RPC's handler is reached.
 var rpcErrors = connect.NewErrorWriter()
 
-// isRPC reports whether r calls an RPC, served or not: the old routes are all
-// under /v1/.
+// isRPC reports whether r calls an RPC, served or not.
 func isRPC(r *http.Request) bool { return strings.HasPrefix(r.URL.Path, "/slopbot.") }
 
 // binding is a route's RPC as the server serves it.
@@ -77,7 +76,7 @@ func whoMayCall(md protoreflect.MethodDescriptor) (api.Who, error) {
 
 // shapeOf is what route's request and answer are made of.
 func shapeOf[In, Out any](route api.Route[In, Out]) *wire.Shape {
-	s := &wire.Shape{Out: reflect.TypeFor[Out](), Path: route.Wildcards(), Query: route.Query, Stream: route.Stream,
+	s := &wire.Shape{Out: reflect.TypeFor[Out](), Query: route.Query, Stream: route.Stream,
 		Request:  route.RPC.NewRequest().ProtoReflect().Descriptor(),
 		Response: route.RPC.NewResponse().ProtoReflect().Descriptor()}
 	switch any(new(In)).(type) {
@@ -111,11 +110,11 @@ func callFrom(ctx context.Context) *servedCall {
 	return ctx.Value(rpcCallKey{}).(*servedCall)
 }
 
-// request is the call as its handler reads it, with ctx, its path and its
+// request is the call as its handler reads it, with ctx, its parameters and its
 // query.
-func (c *servedCall) request(ctx context.Context, path map[string]string, query url.Values) *Request {
+func (c *servedCall) request(ctx context.Context, params map[string]string, query url.Values) *Request {
 	r := (&http.Request{Method: http.MethodPost, URL: &url.URL{Path: c.info.Procedure, RawQuery: query.Encode()}, Header: http.Header{}}).WithContext(ctx)
-	for name, v := range path {
+	for name, v := range params {
 		r.SetPathValue(name, v)
 	}
 	out := *c.Request
@@ -244,7 +243,7 @@ func readCall[In any](ctx context.Context, b *binding, m proto.Message) (*Reques
 	}
 	in := new(In)
 	r := b.wire.DecodeRequest(m, in)
-	return call.request(ctx, r.Path, r.Query), in, nil
+	return call.request(ctx, r.Params, r.Query), in, nil
 }
 
 // streamEnded is how a stream that had begun ended, when not by finishing.
@@ -258,7 +257,7 @@ func handleRPCStream[In, Out any](s *Server, info RouteInfo, b *binding, h Strea
 		if err != nil {
 			return err
 		}
-		out := &Stream[Out]{to: &messageSink{b: b, out: send}}
+		out := &Stream[Out]{to: &sink{b: b, out: send}}
 		err = h(r, in, out)
 		switch {
 		case err != nil && !out.started:
@@ -281,19 +280,19 @@ func (s *Server) lost(ctx context.Context, r *Request, err error) error {
 	return &streamEnded{connect.NewError(connect.CodeInternal, errors.New("the stream failed: the daemon's log has the detail under request "+r.ID))}
 }
 
-// messageSink writes a stream as its RPC's messages, each sent on at once.
-type messageSink struct {
+// sink writes a stream as its RPC's messages, each sent on at once.
+type sink struct {
 	b   *binding
 	out func(proto.Message) error
 }
 
-func (s *messageSink) open() error {
+func (s *sink) open() error {
 	m := s.b.method.NewResponse()
 	s.b.wire.Open(m)
 	return s.out(m)
 }
 
-func (s *messageSink) send(v any) error {
+func (s *sink) send(v any) error {
 	m, err := s.b.answer(v)
 	if err != nil {
 		return err
@@ -301,4 +300,11 @@ func (s *messageSink) send(v any) error {
 	return s.out(m)
 }
 
-func (s *messageSink) flush() {}
+// unreadable is a request the daemon can't read: version skew from a CLI of
+// another build, else the caller's mistake.
+func (r *Request) unreadable(err error) error {
+	if cli := clientVersion(r.Context()); cli != "" && cli != r.daemonVersion {
+		return skewError(cli, r.daemonVersion, err)
+	}
+	return fmt.Errorf("%w: %v", ErrBadRequest, err)
+}

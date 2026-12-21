@@ -8,7 +8,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -52,17 +51,6 @@ func TestATokenLookupFailureIsUnavailableNotUnauthorised(t *testing.T) {
 	}
 }
 
-func TestDecodeJSONRefusesTrailingData(t *testing.T) {
-	t.Parallel()
-	var v struct {
-		A int `json:"a"`
-	}
-	req := httptest.NewRequest(http.MethodPost, "/x", strings.NewReader(`{"a":1}{"a":2}`))
-	assert.Error(t, DecodeJSON(req, &v))
-	req = httptest.NewRequest(http.MethodPost, "/x", strings.NewReader("{\"a\":1}\n"))
-	assert.NoError(t, DecodeJSON(req, &v), "a trailing newline is no second value")
-}
-
 // The socket never exists at its path with the process's umask applied:
 // it is bound out of reach and only moved into place once it is 0600.
 func TestTheSocketIsNeverReachableBeforeItIsOwnerOnly(t *testing.T) {
@@ -90,7 +78,7 @@ func TestMalformedCredentialsNeverGrantUserAccess(t *testing.T) {
 		t.Error("request with credentials reached a user route")
 	}))
 	for _, values := range [][]string{{""}, {"Bearer "}, {"bearer invalid"}, {"invalid", "Bearer token"}} {
-		req := httptest.NewRequest(http.MethodGet, "/v1/artifacts/id/content", nil)
+		req := httptest.NewRequest(http.MethodGet, "/x", nil)
 		req.Header["Authorization"] = values
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req)

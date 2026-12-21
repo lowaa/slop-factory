@@ -1,6 +1,6 @@
 package api
 
-// Worktree statuses in GET /v1/worktrees.
+// Worktree statuses in ListWorktrees.
 const (
 	// WorktreeInUse is a live agent's: it is cleaned up when the ticket ends.
 	WorktreeInUse = "in_use"
@@ -24,7 +24,7 @@ type WorktreeReason struct {
 	Detail string `json:"detail"`
 }
 
-// Worktree is one recorded worktree in GET /v1/worktrees.
+// Worktree is one recorded worktree in ListWorktrees.
 type Worktree struct {
 	Ticket     string           `json:"ticket"`
 	Agent      string           `json:"agent"`
@@ -37,7 +37,7 @@ type Worktree struct {
 	Error      string           `json:"error,omitempty"`
 }
 
-// CleanWorktrees is POST /v1/worktrees/{ticket}/clean.
+// CleanWorktrees is a CleanWorktrees request.
 type CleanWorktrees struct {
 	// Force discards what the worktrees hold: the CLI confirms it first.
 	Force bool `json:"force,omitempty"`

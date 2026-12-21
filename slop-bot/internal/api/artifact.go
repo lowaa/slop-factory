@@ -2,7 +2,6 @@ package api
 
 import (
 	"io"
-	"net/http"
 	"time"
 
 	pb "github.com/lowaa/slop-factory/slop-bot/internal/api/gen/slopbot/v1"
@@ -35,12 +34,12 @@ type Download struct {
 const TransferTimeout = 5 * time.Minute
 
 var (
-	ArtifactAddRoute = Route[Upload, Artifact]{Method: http.MethodPost, Pattern: "/v1/artifacts", Timeout: TransferTimeout, Query: []string{"title", "repo", "size"},
+	ArtifactAddRoute = Route[Upload, Artifact]{Timeout: TransferTimeout, Query: []string{"title", "repo", "size"},
 		RPC: rpc.Of[pb.UploadArtifactRequest, pb.UploadArtifactResponse](pbconnect.ArtifactServiceUploadArtifactProcedure)}
-	ArtifactListRoute = Route[None, []Artifact]{Method: http.MethodGet, Pattern: "/v1/artifacts", Query: []string{"ticket"},
+	ArtifactListRoute = Route[None, []Artifact]{Query: []string{"ticket"},
 		RPC: rpc.Of[pb.ListArtifactsRequest, pb.ListArtifactsResponse](pbconnect.ArtifactServiceListArtifactsProcedure)}
-	ArtifactShowRoute = Route[None, Artifact]{Method: http.MethodGet, Pattern: "/v1/artifacts/{id}",
+	ArtifactShowRoute = Route[None, Artifact]{
 		RPC: rpc.Of[pb.GetArtifactRequest, pb.GetArtifactResponse](pbconnect.ArtifactServiceGetArtifactProcedure)}
-	ArtifactGetRoute = Route[None, Download]{Method: http.MethodGet, Pattern: "/v1/artifacts/{id}/content", Timeout: TransferTimeout,
+	ArtifactGetRoute = Route[None, Download]{Timeout: TransferTimeout,
 		RPC: rpc.Of[pb.DownloadArtifactRequest, pb.DownloadArtifactResponse](pbconnect.ArtifactServiceDownloadArtifactProcedure)}
 )

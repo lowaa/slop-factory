@@ -15,9 +15,9 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/api/wire"
 )
 
-// MaxStreamLine bounds one item of a stream: a transcript entry read with
+// maxStreamItem bounds one item of a stream: a transcript entry read with
 // --full carries a tool's whole output.
-const MaxStreamLine = 64 << 20
+const maxStreamItem = 64 << 20
 
 // ErrStreamLost is a stream that ended without the daemon ending it: the
 // daemon restarted or died, and the stream is worth resuming.
@@ -25,22 +25,29 @@ var ErrStreamLost = errors.New("control: lost the daemon's stream")
 
 // StreamReader reads a streaming route's answer, one value at a time.
 type StreamReader[T any] struct {
-	from streamSource[T]
-	line []byte
-}
-
-// streamSource is the stream as the daemon sends it: next is the next value
-// and its JSON, io.EOF once the daemon has finished the stream, and
-// ErrStreamLost when it ended any other way.
-type streamSource[T any] interface {
-	next() (*T, []byte, error)
-	close() error
+	stream rpc.ServerStream
+	w      *wire.Route
+	line   []byte
 }
 
 // Next is the stream's next value. It is io.EOF once the daemon has ended
 // the stream, and ErrStreamLost when the stream ended any other way.
 func (s *StreamReader[T]) Next() (*T, error) {
-	v, line, err := s.from.next()
+	s.line = nil
+	v := new(T)
+	for {
+		if !s.stream.Receive() {
+			if err := s.stream.Err(); err != nil {
+				return nil, fmt.Errorf("%w: %v", ErrStreamLost, err)
+			}
+			return nil, io.EOF
+		}
+		// A message that holds no item is one a newer daemon added.
+		if s.w.DecodeAnswer(s.stream.Message(), v) {
+			break
+		}
+	}
+	line, err := json.Marshal(v)
 	s.line = line
 	return v, err
 }
@@ -49,33 +56,7 @@ func (s *StreamReader[T]) Next() (*T, error) {
 func (s *StreamReader[T]) Line() []byte { return s.line }
 
 // Close ends the stream.
-func (s *StreamReader[T]) Close() error { return s.from.close() }
-
-// messageReader reads a stream of an RPC's messages.
-type messageReader[T any] struct {
-	stream rpc.ServerStream
-	w      *wire.Route
-}
-
-func (s *messageReader[T]) next() (*T, []byte, error) {
-	v := new(T)
-	for {
-		if !s.stream.Receive() {
-			if err := s.stream.Err(); err != nil {
-				return nil, nil, fmt.Errorf("%w: %v", ErrStreamLost, err)
-			}
-			return nil, nil, io.EOF
-		}
-		// A message that holds no item is one a newer daemon added.
-		if s.w.DecodeAnswer(s.stream.Message(), v) {
-			break
-		}
-	}
-	line, err := json.Marshal(v)
-	return v, line, err
-}
-
-func (s *messageReader[T]) close() error { return s.stream.Close() }
+func (s *StreamReader[T]) Close() error { return s.stream.Close() }
 
 // FollowOptions are a Follow's inputs.
 type FollowOptions[T any] struct {

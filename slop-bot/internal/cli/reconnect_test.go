@@ -2,13 +2,11 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
+	"errors"
 	"io"
-	"net"
 	"net/http"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -23,27 +21,24 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 )
 
-// serveUnix answers every request with handler on a fresh socket, as a
-// daemon of this CLI's API version from before the RPCs.
-func serveUnix(t *testing.T, handler http.HandlerFunc) string {
+// Refusals a daemon answers with, by their status alone: the CLI's client
+// here knows neither code.
+var (
+	errBusy   = errors.New("database is locked")
+	errGone   = errors.New("no such attach")
+	attachErr = control.NewErrors(control.ErrorCode{Err: errBusy, Code: "busy", Status: http.StatusServiceUnavailable},
+		control.ErrorCode{Err: errGone, Code: "gone", Status: http.StatusNotFound})
+)
+
+// serveUnix serves what register gives it on a fresh socket.
+func serveUnix(t *testing.T, register func(*control.Server)) string {
 	t.Helper()
 	// Socket paths have a length limit that t.TempDir can exceed.
 	dir, err := os.MkdirTemp("", "sbc")
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	sock := filepath.Join(dir, "s.sock")
-	l, err := net.Listen("unix", sock)
-	require.NoError(t, err)
-	srv := &http.Server{ReadHeaderTimeout: time.Minute, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set(control.APIVersionHeader, strconv.Itoa(api.Version))
-		if !strings.HasPrefix(r.URL.Path, "/v1/") {
-			w.WriteHeader(http.StatusNotFound)
-			return
-		}
-		handler(w, r)
-	})}
-	go func() { _ = srv.Serve(l) }()
-	t.Cleanup(func() { _ = srv.Close() })
+	serveOn(t, sock, &control.ServerOptions{Errors: attachErr}, register)
 	return sock
 }
 
@@ -54,15 +49,13 @@ func serveUnix(t *testing.T, handler http.HandlerFunc) string {
 func TestReconnectKeepsRetryingThroughRepeatedFailuresUntilRefused(t *testing.T) {
 	t.Parallel()
 	var attempts atomic.Int32
-	sock := serveUnix(t, func(w http.ResponseWriter, _ *http.Request) {
-		status := http.StatusServiceUnavailable
-		if attempts.Add(1) == 3 {
-			status = http.StatusNotFound
-		}
-		// A daemon of the time answered with a bare error body, no code.
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(status)
-		_ = json.NewEncoder(w).Encode(control.ErrorBody{Error: assert.AnError.Error()})
+	sock := serveUnix(t, func(s *control.Server) {
+		control.HandleStream(s, api.AttachRoute, func(*control.Request, *api.AttachRequest, *control.Stream[api.AttachFrame]) error {
+			if attempts.Add(1) == 3 {
+				return errGone
+			}
+			return errBusy
+		})
 	})
 	clk := clock.NewFake(time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC))
 	at := &attachRun{client: control.NewClient(sock, ""), agent: "a1", holder: "h", clock: clk}
@@ -86,11 +79,11 @@ func TestReconnectKeepsRetryingThroughRepeatedFailuresUntilRefused(t *testing.T)
 func TestHandBackRetriesOnTheClockThenGivesUp(t *testing.T) {
 	t.Parallel()
 	var attempts atomic.Int32
-	sock := serveUnix(t, func(w http.ResponseWriter, _ *http.Request) {
-		attempts.Add(1)
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusServiceUnavailable)
-		_ = json.NewEncoder(w).Encode(control.ErrorBody{Error: "stopping"})
+	sock := serveUnix(t, func(s *control.Server) {
+		control.Handle(s, api.HandBackRoute, func(*control.Request, *api.HandBack) (*api.HandedBack, error) {
+			attempts.Add(1)
+			return nil, errBusy
+		})
 	})
 	clk := clock.NewFake(time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC))
 	var said strings.Builder
@@ -125,16 +118,17 @@ func driveClock(t *testing.T, clk *clock.Fake, done <-chan struct{}) int {
 	}
 }
 
-// The daemon's answer to an attach: the attached frame, then more frames,
-// as the lines of one stream.
+// serveAttachFrames answers an attach with frames, and then the connection is
+// cut, as a daemon dying would.
 func serveAttachFrames(t *testing.T, frames ...api.AttachFrame) *attachRun {
 	t.Helper()
-	sock := serveUnix(t, func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/x-ndjson")
-		enc := json.NewEncoder(w)
-		for i := range frames {
-			_ = enc.Encode(&frames[i])
-		}
+	sock := serveUnix(t, func(s *control.Server) {
+		control.HandleStream(s, api.AttachRoute, func(_ *control.Request, _ *api.AttachRequest, out *control.Stream[api.AttachFrame]) error {
+			for i := range frames {
+				_ = out.Send(&frames[i])
+			}
+			panic(http.ErrAbortHandler)
+		})
 	})
 	return &attachRun{client: control.NewClient(sock, ""), agent: "a1", holder: "h", stderr: io.Discard}
 }

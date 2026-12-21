@@ -15,7 +15,7 @@
 ./internal/briefing 80.0
 ./internal/cli 90.3
 ./internal/config 99.2
-./internal/control 91.0
+./internal/control 91.4
 ./internal/conversation 97.8
 ./internal/daemon 92.1
 ./internal/debt 100.0
