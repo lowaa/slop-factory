@@ -14,7 +14,7 @@ import (
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
-// Run runs one of the machine's effects (fsmactor.Runner), on the actor. A
+// Run runs one of the machine's effects (chartactor.Runner), on the actor. A
 // quick one runs here; slow work goes through the Step's Work, so the actor
 // tracks it, and its outcome comes back as an event.
 //

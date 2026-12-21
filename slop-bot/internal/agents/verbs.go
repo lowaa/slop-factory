@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/lowaa/go-fsm/fsmactor"
+	"github.com/lowaa/go-statechart/chartactor"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentfsm"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
@@ -362,7 +362,7 @@ func (v *agentVerbs) setNote(ctx context.Context, p ident.Principal, note string
 // written, and a declaration withdrawn as its caller goes would leave one
 // made before it (done) to settle the turn.
 func (m *Manager) declare(ctx context.Context, a *agent, d agentfsm.Declared, summary string) error {
-	return a.fire(ctx, agentfsm.Declare{When: a.now(), Decl: d, Summary: summary}, fsmactor.Durable())
+	return a.fire(ctx, agentfsm.Declare{When: a.now(), Decl: d, Summary: summary}, chartactor.Durable())
 }
 
 // removalAdvice is how to remove a worktree Cleanup kept, once the person

@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lowaa/go-fsm"
 	"github.com/lowaa/go-server-kit/clock"
+	"github.com/lowaa/go-statechart"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -53,7 +53,7 @@ func runningAgent(t *testing.T) (*agent, *clock.Fake) {
 func (a *agent) onActor(t *testing.T, f func(ctx context.Context, w *agentWork)) {
 	t.Helper()
 	ran := make(chan struct{})
-	require.NoError(t, a.actor.Inspect(context.Background(), func(fsm.View[agentfsm.State], *agentfsm.Ctx) {
+	require.NoError(t, a.actor.Inspect(context.Background(), func(statechart.View[agentfsm.State], *agentfsm.Ctx) {
 		a.onPostStep = func(ctx context.Context, w *agentWork) {
 			defer close(ran)
 			f(ctx, w)
@@ -67,7 +67,7 @@ func (a *agent) onActor(t *testing.T, f func(ctx context.Context, w *agentWork))
 func (a *agent) owesNow(t *testing.T) bool {
 	t.Helper()
 	var owes bool
-	require.NoError(t, a.actor.Inspect(context.Background(), func(fsm.View[agentfsm.State], *agentfsm.Ctx) { owes = a.owes() }))
+	require.NoError(t, a.actor.Inspect(context.Background(), func(statechart.View[agentfsm.State], *agentfsm.Ctx) { owes = a.owes() }))
 	return owes
 }
 

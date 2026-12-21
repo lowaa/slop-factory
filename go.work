@@ -8,7 +8,7 @@
 // a pinned commit's copy of the module isn't the repo's: after changing a
 // module, push the change, then `GOWORK=off go get <module>@<commit>` in
 // each consumer.
-go 1.27.4
+go 1.27.5
 
 use (
 	./dev-tools/mutation

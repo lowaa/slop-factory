@@ -1,6 +1,6 @@
 module github.com/lowaa/slop-factory/slop-bot
 
-go 1.27.4
+go 1.27.5
 
 require (
 	charm.land/bubbles/v2 v2.2.2
@@ -14,8 +14,8 @@ require (
 	github.com/coder/websocket v1.8.15
 	github.com/creack/pty v1.1.24
 	github.com/google/uuid v1.6.0
-	github.com/lowaa/go-fsm v0.7.1
 	github.com/lowaa/go-server-kit v0.7.0
+	github.com/lowaa/go-statechart v0.8.0
 	github.com/lowaa/slop-factory/ticketing v0.0.0-20261218101627-696ab4895316
 	github.com/mattn/go-runewidth v0.0.31
 	github.com/pressly/goose/v3 v3.30.2

@@ -173,7 +173,7 @@ one step. A request's work is quick and never asks the `slotScheduler` for
 anything itself. The drain is a phase of the pool (running, draining,
 fenced), not a flag each caller reads.
 
-Each agent is its machine (`agentfsm`) run by an `fsmactor` actor
+Each agent is its machine (`agentfsm`) run by a `chartactor` actor
 (`agent.go`): everything that happens to it is an event on its mailbox, one
 at a time, and what the machine decides comes back as effects
 (`effects.go`), quick ones run on the actor, slow ones as work it tracks,

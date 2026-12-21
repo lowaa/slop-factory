@@ -157,9 +157,9 @@ released, and its ticket, not parked, gets a new agent.
 ### The agent machine
 
 Each agent is one state machine (`internal/agents/agentfsm`, built on
-[go-fsm](https://github.com/lowaa/go-fsm)), run by an `fsmactor` actor for as
-long as the agent lives in the daemon: across its conversations, attaches and
-parks. Everything that happens to an agent is an event posted to its actor
+[go-statechart](https://github.com/lowaa/go-statechart)), run by a
+`chartactor` actor for as long as the agent lives in the daemon: across its
+conversations, attaches and parks. Everything that happens to an agent is an event posted to its actor
 (a harness event, a timer, a CLI call, a ticket change, the scheduler), taken
 one at a time. The machine is pure: it decides, and what it decides comes
 back as **effects** (do I/O, queue a notice, tell the user), which the daemon

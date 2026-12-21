@@ -6,13 +6,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lowaa/go-fsm"
+	"github.com/lowaa/go-statechart"
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 )
 
-type machine = fsm.Machine[State, Kind, Event, *agentCtx, Effect]
+type machine = statechart.Machine[State, Kind, Event, *agentCtx, Effect]
 
 var t0 = time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
 
@@ -59,7 +59,7 @@ type harnessRun struct {
 	onEffects func([]Effect)
 }
 
-func (r *harnessRun) hook(_ context.Context, c *fsm.Commit[State, Event, *agentCtx]) error {
+func (r *harnessRun) hook(_ context.Context, c *statechart.Commit[State, Event, *agentCtx]) error {
 	from, _ := r.def.LeafIn(c.From, Activity)
 	to, _ := r.def.LeafIn(c.To, Activity)
 	mv, _ := MoveOf(r.def, c)
@@ -88,7 +88,7 @@ func started(t testing.TB) (*harnessRun, []Effect) {
 func restored(t testing.TB, c *agentCtx, leaves ...State) *harnessRun {
 	t.Helper()
 	r := &harnessRun{t: t, def: mustDefinition(t)}
-	snap, err := r.def.Complete(&fsm.Snapshot[State]{Leaves: leaves})
+	snap, err := r.def.Complete(&statechart.Snapshot[State]{Leaves: leaves})
 	require.NoError(t, err)
 	r.m, err = r.def.Restore(c, snap, nil)
 	require.NoError(t, err)

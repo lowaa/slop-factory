@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lowaa/go-fsm"
-	"github.com/lowaa/go-fsm/fsmactor"
 	clock "github.com/lowaa/go-server-kit/clock"
+	"github.com/lowaa/go-statechart"
+	"github.com/lowaa/go-statechart/chartactor"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -40,7 +40,7 @@ func now() agentfsm.When { return agentfsm.When{At: t0} }
 // testBackoff is short to cap, so a test sees the cap after a few tries.
 var testBackoff = agentstore.Backoff{First: time.Second, Max: 4 * time.Second}
 
-type actor = fsmactor.Actor[agentfsm.State, agentfsm.Kind, agentfsm.Event, *agentfsm.Ctx, agentfsm.Effect]
+type actor = chartactor.Actor[agentfsm.State, agentfsm.Kind, agentfsm.Event, *agentfsm.Ctx, agentfsm.Effect]
 
 // fixture is one agent's machine run by an actor with the store as its
 // commit hook, over a real state.db. The actor has no runner: the effects
@@ -102,13 +102,13 @@ func newFixtureWith(t *testing.T, recorded state.AgentState, with func(c *agentf
 	} else {
 		leaf, ok := agentfsm.FromAgentState(recorded)
 		require.True(t, ok)
-		snap, err := def.Complete(&fsm.Snapshot[agentfsm.State]{Leaves: []agentfsm.State{leaf}})
+		snap, err := def.Complete(&statechart.Snapshot[agentfsm.State]{Leaves: []agentfsm.State{leaf}})
 		require.NoError(t, err)
 		m, err = def.Restore(c, snap, nil)
 		require.NoError(t, err)
 	}
 	m.OnCommit(f.store.Commit)
-	f.actor = fsmactor.New(&fsmactor.Config[agentfsm.State, agentfsm.Kind, agentfsm.Event, *agentfsm.Ctx, agentfsm.Effect]{
+	f.actor = chartactor.New(&chartactor.Config[agentfsm.State, agentfsm.Kind, agentfsm.Event, *agentfsm.Ctx, agentfsm.Effect]{
 		Machine: m, Start: agentfsm.Spawned{When: now()}, Clock: f.timers, AfterEvent: f.store.AfterEvent,
 	})
 	go func() { f.ran <- f.actor.Run(context.Background()) }()
@@ -128,7 +128,7 @@ func (f *fixture) close() {
 // queued, to be handled: the actor takes them in order.
 func (f *fixture) sync() {
 	f.t.Helper()
-	require.NoError(f.t, f.actor.Inspect(context.Background(), func(fsm.View[agentfsm.State], *agentfsm.Ctx) {}))
+	require.NoError(f.t, f.actor.Inspect(context.Background(), func(statechart.View[agentfsm.State], *agentfsm.Ctx) {}))
 }
 
 // fire posts ev and waits for it to be handled.
@@ -142,7 +142,7 @@ func (f *fixture) fire(ev agentfsm.Event) {
 func (f *fixture) conv() agentfsm.Conv {
 	f.t.Helper()
 	gen := 0
-	require.NoError(f.t, f.actor.Inspect(context.Background(), func(_ fsm.View[agentfsm.State], c *agentfsm.Ctx) {
+	require.NoError(f.t, f.actor.Inspect(context.Background(), func(_ statechart.View[agentfsm.State], c *agentfsm.Ctx) {
 		gen, _ = c.Gens.Gen(agentfsm.GenConv)
 	}))
 	return agentfsm.Conv{When: now(), Gen: gen}
@@ -152,7 +152,7 @@ func (f *fixture) conv() agentfsm.Conv {
 func (f *fixture) leaf() agentfsm.State {
 	f.t.Helper()
 	var leaf agentfsm.State
-	require.NoError(f.t, f.actor.Inspect(context.Background(), func(v fsm.View[agentfsm.State], _ *agentfsm.Ctx) {
+	require.NoError(f.t, f.actor.Inspect(context.Background(), func(v statechart.View[agentfsm.State], _ *agentfsm.Ctx) {
 		for _, s := range v.Configuration() {
 			if _, ok := agentfsm.ToAgentState(s); ok {
 				leaf = s
@@ -230,7 +230,7 @@ type timer struct {
 	f func()
 }
 
-func (c *timers) AfterFunc(d time.Duration, f func()) fsmactor.Timer {
+func (c *timers) AfterFunc(d time.Duration, f func()) chartactor.Timer {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	t := &timer{c: c, d: d, f: f}
@@ -468,7 +468,7 @@ func TestAnEventIsLoggedExactlyWhenTheRecordMoves(t *testing.T) {
 func (f *fixture) settleGen() int {
 	f.t.Helper()
 	gen := 0
-	require.NoError(f.t, f.actor.Inspect(context.Background(), func(_ fsm.View[agentfsm.State], c *agentfsm.Ctx) {
+	require.NoError(f.t, f.actor.Inspect(context.Background(), func(_ statechart.View[agentfsm.State], c *agentfsm.Ctx) {
 		gen, _ = c.Gens.Gen(agentfsm.GenSettle)
 	}))
 	return gen
@@ -549,7 +549,7 @@ func TestARewriteDueAsTheRecordIsWrittenDoesNothing(t *testing.T) {
 	// Hold the actor, so the exit is queued before the rewrite fires.
 	held, release, inspected := make(chan struct{}), make(chan struct{}), make(chan error, 1)
 	go func() {
-		inspected <- f.actor.Inspect(context.Background(), func(fsm.View[agentfsm.State], *agentfsm.Ctx) {
+		inspected <- f.actor.Inspect(context.Background(), func(statechart.View[agentfsm.State], *agentfsm.Ctx) {
 			close(held)
 			<-release
 		})
@@ -684,7 +684,7 @@ func doneCommit(t *testing.T, holds bool) *agentfsm.Commit {
 	t.Helper()
 	def, err := agentfsm.NewDefinition()
 	require.NoError(t, err)
-	snap, err := def.Complete(&fsm.Snapshot[agentfsm.State]{Leaves: []agentfsm.State{agentfsm.Done}})
+	snap, err := def.Complete(&statechart.Snapshot[agentfsm.State]{Leaves: []agentfsm.State{agentfsm.Done}})
 	require.NoError(t, err)
 	return &agentfsm.Commit{To: snap, After: &agentfsm.Ctx{ID: agentID, Ticket: ticketID, HoldsSlot: holds}}
 }
@@ -695,7 +695,7 @@ func TestACommitWithNoActivityLeafIsLogged(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, state.StateStarting, nil)
 
-	err := f.store.Commit(context.Background(), &agentfsm.Commit{To: &fsm.Snapshot[agentfsm.State]{}, After: &agentfsm.Ctx{ID: agentID}})
+	err := f.store.Commit(context.Background(), &agentfsm.Commit{To: &statechart.Snapshot[agentfsm.State]{}, After: &agentfsm.Ctx{ID: agentID}})
 
 	require.NoError(t, err)
 	assert.Contains(t, f.logs.String(), "level=ERROR")

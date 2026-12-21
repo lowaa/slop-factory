@@ -1,6 +1,6 @@
-// Package agentfsm is an agent's state machine as a go-fsm definition: three
-// parallel regions, their events, guards and effects. Activity is what the
-// agent does or waits on, and is what state.db records; Lifecycle is an
+// Package agentfsm is an agent's state machine as a go-statechart definition:
+// three parallel regions, their events, guards and effects. Activity is what
+// the agent does or waits on, and is what state.db records; Lifecycle is an
 // attach, a finish, a park, a drain or an end under way; Turn is the
 // conversation's turn, and the fetch of the facts its end settles on. It is
 // pure: the owner runs the effects and posts their outcomes back as events.
@@ -12,7 +12,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 )
 
-// State is one of the machine's states. It starts at 1: go-fsm reads the
+// State is one of the machine's states. It starts at 1: go-statechart reads the
 // zero value as "no parent".
 type State int
 

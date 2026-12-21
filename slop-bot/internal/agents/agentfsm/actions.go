@@ -7,15 +7,15 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/lowaa/go-fsm"
+	"github.com/lowaa/go-statechart"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 )
 
 type (
-	action = fsm.Action[State, Event, *agentCtx, Effect]
-	out    = fsm.Out[State, Event, Effect]
+	action = statechart.Action[State, Event, *agentCtx, Effect]
+	out    = statechart.Out[State, Event, Effect]
 )
 
 // AttachDone is what an attach that went ahead is answered with.

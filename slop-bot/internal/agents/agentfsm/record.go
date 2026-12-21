@@ -4,7 +4,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lowaa/go-fsm"
+	"github.com/lowaa/go-statechart"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 
@@ -16,8 +16,8 @@ import (
 type (
 	// Ctx is the machine's context. The owner reads it, never changes it.
 	Ctx     = agentCtx
-	Machine = fsm.Machine[State, Kind, Event, *Ctx, Effect]
-	Commit  = fsm.Commit[State, Event, *Ctx]
+	Machine = statechart.Machine[State, Kind, Event, *Ctx, Effect]
+	Commit  = statechart.Commit[State, Event, *Ctx]
 )
 
 // Persisted is what state.db keeps of the machine, in one row: the Activity
@@ -147,7 +147,7 @@ type Status struct {
 }
 
 // StatusOf is the machine's status as v and c have it.
-func StatusOf(v fsm.View[State], c *Ctx) Status {
+func StatusOf(v statechart.View[State], c *Ctx) Status {
 	st := Status{
 		Since: c.Since, LimitWait: v.Is(LimitWait), Active: active(c, v), Parkable: parkable(c, v), HoldsSlot: c.HoldsSlot, BlockedTold: c.BlockedTold,
 		Turning: v.Is(Turning), Yielding: c.Yielding, ConvUp: convUp(c), Resuming: c.Resuming,

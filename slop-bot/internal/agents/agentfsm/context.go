@@ -4,7 +4,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/lowaa/go-fsm"
+	"github.com/lowaa/go-statechart"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 
@@ -170,13 +170,13 @@ type agentCtx struct {
 	// Recovering is a Recover gone out: the owner's recovery owes a Resume
 	// or a GiveUp.
 	Recovering bool
-	Gens       fsm.Generations[GenName]
+	Gens       statechart.Generations[GenName]
 	// left is the Activity leaf a microstep is leaving, so the leaf it
 	// enters can tell a move from a return to the same leaf.
 	left State
 }
 
-// Clone implements fsm.Cloner, deeply.
+// Clone implements statechart.Cloner, deeply.
 func (c *agentCtx) Clone() *agentCtx {
 	d := *c
 	d.Gens = c.Gens.Clone()
