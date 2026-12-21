@@ -177,13 +177,12 @@ func (l *landings) changesNothing(ctx context.Context, oid, base string) (bool, 
 // directly, but needs git 2.40; these are dangling commits, which git prunes.
 func (l *landings) onBase(ctx context.Context, base, oid string) (ours, theirs string, err error) {
 	root, err := l.commitTree(ctx, base, "")
-	if err != nil {
-		return "", "", err
+	if err == nil {
+		ours, err = l.commitTree(ctx, l.intoOID, root)
 	}
-	if ours, err = l.commitTree(ctx, l.intoOID, root); err != nil {
-		return "", "", err
+	if err == nil {
+		theirs, err = l.commitTree(ctx, oid, root)
 	}
-	theirs, err = l.commitTree(ctx, oid, root)
 	return ours, theirs, err
 }
 

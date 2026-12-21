@@ -176,6 +176,26 @@ func TestCleanupTellsLandedWorkFromLeftovers(t *testing.T) {
 				"1234567890123456789012345678901234567890, a commit this repo doesn't have, so they couldn't be compared (" + prURL + ")"},
 		},
 		{
+			name: "a merged PR whose head isn't a commit id is kept",
+			arrange: func(f *fixture, wt *Worktree) {
+				f.twoCommits(wt)
+				f.review(workBranch, forge.StateMerged, "--not-an-id")
+			},
+			kept: []string{"branch " + workBranch + " has 2 commits on no remote, not in origin/main: its merged PR #5 ends at --not-an-id, " +
+				"a commit this repo doesn't have"},
+		},
+		{
+			// git can't be told to override it, so nothing is compared.
+			name: "a merge driver whose name can't be overridden keeps the work",
+			arrange: func(f *fixture, wt *Worktree) {
+				f.twoCommits(wt)
+				f.squash(wt, workBranch)
+				f.run(wt.RepoPath, "config", "merge.a=b.driver", "true")
+			},
+			kept: []string{"branch " + workBranch + " has 2 commits on no remote, couldn't compare it with origin/main: " +
+				`worktree: can't override the merge driver "merge.a=b.driver"`},
+		},
+		{
 			name: "merged into another branch is kept",
 			arrange: func(f *fixture, wt *Worktree) {
 				f.review(workBranch, forge.StateMerged, f.twoCommits(wt)).Base = "stack"
