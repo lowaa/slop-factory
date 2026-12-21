@@ -145,15 +145,19 @@ func (l *landings) inHead(ctx context.Context, oid, head string) (in, known bool
 // merged. A conflict is a no. The merge touches no ref, index or checkout; it
 // leaves loose objects, which git prunes.
 func (l *landings) changesNothing(ctx context.Context, oid, base string) (bool, error) {
+	ours, theirs := l.intoOID, oid
+	if base != "" {
+		var err error
+		if ours, theirs, err = l.onBase(ctx, base, oid); err != nil {
+			return false, err
+		}
+	}
 	args, err := l.plainMerge(ctx)
 	if err != nil {
 		return false, err
 	}
-	args = append(args, "merge-tree", "--write-tree", "--no-messages")
-	if base != "" {
-		args = append(args, "--merge-base="+base)
-	}
-	out, err := l.m.git.Run(ctx, l.repoPath, append(args, l.intoOID, oid)...)
+	args = append(args, "merge-tree", "--write-tree", "--no-messages", ours, theirs)
+	out, err := l.m.git.Run(ctx, l.repoPath, args...)
 	if gitx.IsExit(err, 1) {
 		return false, nil
 	}
@@ -165,6 +169,34 @@ func (l *landings) changesNothing(ctx context.Context, oid, base string) (bool, 
 		return false, err
 	}
 	return strings.TrimSpace(out) == strings.TrimSpace(tree), nil
+}
+
+// onBase is two commits whose only common ancestor has base's files: one with
+// the default branch's, one with oid's. Merged, they apply what base..oid
+// changed to the default branch. `merge-tree --merge-base` would say it
+// directly, but needs git 2.40; these are dangling commits, which git prunes.
+func (l *landings) onBase(ctx context.Context, base, oid string) (ours, theirs string, err error) {
+	root, err := l.commitTree(ctx, base, "")
+	if err != nil {
+		return "", "", err
+	}
+	if ours, err = l.commitTree(ctx, l.intoOID, root); err != nil {
+		return "", "", err
+	}
+	theirs, err = l.commitTree(ctx, oid, root)
+	return ours, theirs, err
+}
+
+// commitTree is a new commit with commit's files, on parent if not "".
+func (l *landings) commitTree(ctx context.Context, commit, parent string) (string, error) {
+	// A fixed identity: the user's may be unset, and these are never seen.
+	args := []string{"-c", "user.name=slop-bot", "-c", "user.email=slop-bot@localhost",
+		"commit-tree", "-m", "slop-bot: landed check", commit + "^{tree}"}
+	if parent != "" {
+		args = append(args, "-p", parent)
+	}
+	out, err := l.m.git.Run(ctx, l.repoPath, args...)
+	return strings.TrimSpace(out), err
 }
 
 // plainMerge is the git options that keep the user's merge config from
