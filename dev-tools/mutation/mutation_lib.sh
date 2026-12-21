@@ -7,7 +7,7 @@
 #   MUTATION_TIMEOUT_COEFFICIENT  gremlins' per-mutant timeout, as a multiple of
 #                                 the package's own test time (default 10)
 #   MUTATION_PACKAGE_TIMEOUT      wall-clock seconds one package may take
-#                                 (default 1500); a longer run is an error
+#                                 (default 7200); a longer run is an error
 #   MUTATION_WORKERS              mutants tested in parallel (default min(4, cores))
 #   MUTATION_BIN                  a mutation CLI to run instead of building this one
 #   MUTATION_GREMLINS_BIN         a gremlins to run instead of building the pinned one
@@ -16,6 +16,8 @@ MUTATION_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=SCRIPTDIR/../require_bash.sh
 . "${MUTATION_LIB_DIR}/../require_bash.sh"
 MUTATION_ROOT="$(cd "${MUTATION_LIB_DIR}/../.." && pwd)"
+# shellcheck source=SCRIPTDIR/session_lib.sh
+. "${MUTATION_LIB_DIR}/session_lib.sh"
 
 mutation_usage() {
   cat >&2 << 'EOF'
@@ -155,20 +157,29 @@ mutation_workers() {
   echo $((n < 4 ? n : 4))
 }
 
-# mutation_capped SECONDS COMMAND...: COMMAND, killed after SECONDS. macOS has
-# no timeout(1) unless coreutils is installed; the run is then uncapped, with
-# a note, rather than refused.
-mutation_capped() {
-  local secs="$1" t
-  shift
+# How long gremlins gets, after the cap's SIGTERM, before SIGKILL. On TERM it
+# waits for the mutants in flight, each of which may take its whole timeout.
+MUTATION_KILL_GRACE=30
+
+# mutation_cap SECONDS: the timeout(1) command line (one word a line) that
+# caps a command at SECONDS, then kills it MUTATION_KILL_GRACE later. macOS
+# has no timeout(1) unless coreutils is installed; the run is then uncapped,
+# with a note, rather than refused, and this prints nothing.
+mutation_cap() {
+  local t
   for t in timeout gtimeout; do
     if command -v "${t}" > /dev/null; then
-      "${t}" "${secs}" "$@"
+      printf '%s\n' "${t}" -k "${MUTATION_KILL_GRACE}" "$1"
       return
     fi
   done
-  echo "mutation.sh: no timeout(1): the ${secs}s cap on a package is not enforced" >&2
-  "$@"
+  echo "mutation.sh: no timeout(1): the $1s cap on a package is not enforced" >&2
+}
+
+# mutation_now_us: the wall clock in microseconds. EPOCHREALTIME's separator
+# follows the locale.
+mutation_now_us() {
+  echo "${EPOCHREALTIME/[.,]/}"
 }
 
 # mutation_build NAME DIR PACKAGE: builds PACKAGE of this module into DIR
@@ -182,28 +193,51 @@ mutation_build() {
   echo "$2/$1"
 }
 
-# mutation_run_package GREMLINS PKG OUT: one gremlins run, on PKG alone: its
-# tests are the ones that must catch its mutants, and --coverpkg keeps the
-# coverage run to it. Run in the project.
+# mutation_run_package GREMLINS PKG OUT TMP: one gremlins run, on PKG
+# alone: its tests are the ones that must catch its mutants, and --coverpkg
+# keeps the coverage to it. Run in the project. Returns 124 when the cap cut
+# it off.
+#
+# The coverage run is this script's, not gremlins': gremlins runs and times
+# the tests of the whole directory tree, subpackages too, and sets every
+# mutant's timeout from that. A subpackage with a slow suite (agentfsm's
+# exploration under slop-bot's internal/agents) then gave each mutant of
+# the parent ten minutes for a suite that takes five seconds.
 #
 # GOWORK=off: gremlins runs the mutants in a copy of the module that has no
 # go.work, so a coverage run that used one would pass where every mutant
 # then fails to build, and a failed build counts as KILLED. Off, such a
-# project fails loudly at once. -count=1: gremlins sets each mutant's timeout
-# from its coverage run's time, and a cached run replays in milliseconds,
-# which times out the mutants that survive and so counts them caught.
+# project fails loudly at once. -count=1: each mutant's timeout comes from
+# the coverage run's time, and a cached run replays in milliseconds, which
+# times out the mutants that survive and so counts them caught. TMPDIR: what
+# a killed test leaves behind (gremlins' own copies of the module, a test's
+# TempDir) goes with this script's scratch directory.
 mutation_run_package() {
-  local gremlins="$1" pkg="$2" out="$3"
-  GOWORK=off GOFLAGS="${GOFLAGS:+${GOFLAGS} }-count=1" mutation_capped "${MUTATION_PACKAGE_TIMEOUT:-1500}" "${gremlins}" unleash \
+  local gremlins="$1" pkg="$2" out="$3" tmp="$4" log="${3%.json}.log" profile="${3%.json}.cover"
+  local cap start elapsed rc=0
+  mapfile -t cap < <(mutation_cap "${MUTATION_PACKAGE_TIMEOUT:-7200}")
+  mkdir -p "${tmp}/t"
+  local run=(env GOWORK=off "GOFLAGS=${GOFLAGS:+${GOFLAGS} }-count=1" "TMPDIR=${tmp}/t" "${cap[@]}")
+  start="$(mutation_now_us)"
+  mutation_session "${log}" "${run[@]}" go test -coverpkg "${pkg}" -coverprofile "${profile}" "${pkg}" || rc=$?
+  ((rc == 0)) || {
+    ((rc == 124 || rc == 137)) || echo "mutation.sh: the tests of ${pkg} failed before any mutant was run" >&2
+    return "${rc}"
+  }
+  elapsed="$(($(mutation_now_us) - start))us"
+  mutation_session "${log}" "${run[@]}" "${gremlins}" unleash \
     --workers "$(mutation_workers)" \
     --timeout-coefficient "${MUTATION_TIMEOUT_COEFFICIENT:-10}" \
-    --coverpkg "${pkg}" -o "${out}" "${pkg}" > "${out%.json}.log" 2>&1
+    --coverage-profile "${profile}" --coverage-elapsed "${elapsed}" \
+    --coverpkg "${pkg}" -o "${out}" "${pkg}"
 }
 
-# mutation_go PROJECT ARGS...: mutation.sh for a Go module. A subshell, so
-# its cd and trap stay its own. Each step checks its own status: set -e does
-# nothing in a function called from an `if` or `||`.
-mutation_go() (
+# mutation_go PROJECT ARGS...: mutation.sh for a Go module; it exits. Not a
+# subshell: a signal to mutation.sh's pid (timeout(1), kill) must reach the
+# shell whose traps kill the run's session, and a subshell's parent would
+# die of it alone, leaving the run going. Each step checks its own status:
+# set -e does nothing in a function called from an `if` or `||`.
+mutation_go() {
   mutation_parse_args "$@" || exit
   report_base="$(mutation_abs "${MUTATION_REPORT_DIR:-${MUTATION_ROOT}/mutation-reports}")"
   project="$(cd "${MUTATION_PROJECT}" 2> /dev/null && pwd -P)" || {
@@ -222,43 +256,83 @@ mutation_go() (
   mapfile -t pkgs <<< "${pkgs}"
 
   tmp="$(mktemp -d)" || exit 2
-  trap 'rm -rf "${tmp}"' EXIT
+  trap 'mutation_session_kill; rm -rf "${tmp}"' EXIT
+  mutation_session_signals exit
   gremlins="${MUTATION_GREMLINS_BIN:-}"
   [[ -n "${gremlins}" ]] || gremlins="$(mutation_build gremlins "${tmp}" github.com/go-gremlins/gremlins/cmd/gremlins)" || exit 2
   bin="${MUTATION_BIN:-}"
   [[ -n "${bin}" ]] || bin="$(mutation_build mutation "${tmp}" ./cmd/mutation)" || exit 2
 
-  results=()
+  report_dir=""
+  # Set explicitly, MUTATION_REPORT_DIR also gets the report from a check
+  # (CI uploads it); otherwise only --report writes one.
+  if [[ "${MUTATION_MODE}" == report || -n "${MUTATION_REPORT_DIR:-}" ]]; then
+    report_dir="${report_base}/$(mutation_slug "${project}")"
+  fi
+
+  # A package that can't be measured doesn't stop the others: one slow
+  # package once hid every other package's score for weeks. The run still
+  # fails (2) at the end.
+  results=() failed=()
   n=0
   for pkg in "${pkgs[@]}"; do
     n=$((n + 1))
     out="${tmp}/pkg${n}.json"
     echo "== gremlins ${pkg}" >&2
-    mutation_run_package "${gremlins}" "${pkg}" "${out}" || {
-      echo "mutation.sh: gremlins failed on ${pkg}; its output:" >&2
-      tail -n 20 "${out%.json}.log" >&2 || true
-      exit 2
-    }
-    if [[ ! -s "${out}" ]]; then
-      # With nothing to mutate gremlins exits 0 and writes no file.
-      grep -q "No results to report" "${out%.json}.log" || {
-        echo "mutation.sh: gremlins wrote no report for ${pkg}" >&2
-        exit 2
-      }
-      echo '{"files":[]}' > "${out}"
+    if ! mutation_package "${gremlins}" "${pkg}" "${out}" "${tmp}" "${report_dir}"; then
+      failed+=("${pkg}")
+      continue
     fi
     results+=(--result "${pkg}=${out}")
   done
 
-  args=(summarize --project "${project}" --mode "${MUTATION_MODE}"
-    --prune-cmd "$(mutation_prune_cmd "${project}")")
-  # Set explicitly, MUTATION_REPORT_DIR also gets the report from a check
-  # (CI uploads it); otherwise only --report writes one.
-  if [[ "${MUTATION_MODE}" == report || -n "${MUTATION_REPORT_DIR:-}" ]]; then
-    args+=(--report-dir "${report_base}/$(mutation_slug "${project}")")
+  rc=0
+  if ((${#results[@]})); then
+    args=(summarize --project "${project}" --mode "${MUTATION_MODE}"
+      --prune-cmd "$(mutation_prune_cmd "${project}")")
+    [[ -z "${report_dir}" ]] || args+=(--report-dir "${report_dir}")
+    "${bin}" "${args[@]}" "${results[@]}" || rc=$?
   fi
-  "${bin}" "${args[@]}" "${results[@]}"
-)
+  if ((${#failed[@]})); then
+    echo "mutation.sh: not measured: ${failed[*]}" >&2
+    exit 2
+  fi
+  exit "${rc}"
+}
+
+# mutation_package GREMLINS PKG OUT TMP REPORT_DIR: mutation_run_package,
+# with what went wrong said, and the log kept in REPORT_DIR (when set) for
+# the CI artifact. Fails when PKG has no report to score.
+mutation_package() {
+  local pkg="$2" out="$3" report_dir="$5" log="${3%.json}.log" rc=0
+  mutation_run_package "$1" "${pkg}" "${out}" "$4" || rc=$?
+  if [[ -n "${report_dir}" ]]; then
+    mkdir -p "${report_dir}/logs"
+    cp "${log}" "${report_dir}/logs/$(tr '/.' '__' <<< "${pkg}").log" 2> /dev/null || true
+  fi
+  if ((rc != 0)); then
+    if ((rc == 124 || rc == 137)); then
+      echo "mutation.sh: ${pkg} was cut off at ${MUTATION_PACKAGE_TIMEOUT:-7200}s (MUTATION_PACKAGE_TIMEOUT), $(mutation_decided "${log}") mutants decided; its output:" >&2
+    else
+      echo "mutation.sh: gremlins failed on ${pkg}; its output:" >&2
+    fi
+    tail -n 20 "${log}" >&2 || true
+    return 1
+  fi
+  if [[ ! -s "${out}" ]]; then
+    # With nothing to mutate gremlins exits 0 and writes no file.
+    grep -q "No results to report" "${log}" || {
+      echo "mutation.sh: gremlins wrote no report for ${pkg}" >&2
+      return 1
+    }
+    echo '{"files":[]}' > "${out}"
+  fi
+}
+
+# mutation_decided LOG: how many mutants gremlins' log gives a verdict.
+mutation_decided() {
+  grep -cE '^ *(KILLED|LIVED|TIMED OUT) ' "$1" || true
+}
 
 # mutation_rel PROJECT_ABS: the project's path from the repo root, or its
 # base name for a checkout elsewhere (a worktree of another branch).
