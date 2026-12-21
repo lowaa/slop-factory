@@ -400,7 +400,9 @@ func (a *app) statusCmd() *cobra.Command {
 	c := &cobra.Command{
 		Use:   "status",
 		Short: "Show every agent: its ticket, state, last activity, and progress note",
-		Long: "Show every agent: its ticket and the ticket's status, its state and how long it has held it, " +
+		Long: "First, what needs you: open questions and permission asks, discussions, merges waiting for your go-ahead " +
+			"and unread messages, each kind with its count and the command that acts on it (an agent's status has none of it). " +
+			"Then every agent: its ticket and the ticket's status, its state and how long it has held it, " +
 			"when it last did anything and its last tool, harness, model and effort, pool, open blockers and " +
 			"note; and above them the pools' use, autonomy and its budget, and each harness's plan allowance. " +
 			"With --settings, the values the daemon runs with too, and where each came from.",
@@ -432,6 +434,9 @@ func (a *app) statusCmd() *cobra.Command {
 // each plan window in full.
 func writeStatus(w io.Writer, st *api.Status, now time.Time, settings bool) error {
 	out := &errWriter{w: w}
+	if st.Attention != nil {
+		out.printf("%s\n", statusview.Attention(st.Attention))
+	}
 	out.printf("%s\n", statusview.Summary(st))
 	if d := st.DefaultHarness; d != nil && (d.Source == string(config.Override) || d.Ignored != "") {
 		out.printf("default harness: %s\n", describeDefault(d))

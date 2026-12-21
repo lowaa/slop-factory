@@ -351,6 +351,10 @@ response schema for each method. Fixture cursors are for mocked streams.
   audits, harnesses and capacity. Tick elapsed times from `asOf` locally.
   Join agents to tickets by ID. Open questions have stable IDs and a
   permission flag. Unread messages exclude asks, which appear separately.
+  `attention` is what needs the user, the daemon's own list and count,
+  which `slop-bot status` shows too. Render its items, rather than counting
+  the lists: each names its details by ID (a question by `ask`, a ticket in
+  the queue, an agent, unread messages by `messageIds`).
   No read acknowledges messages, answers questions or refreshes a forge.
 - `ListTickets({statuses, pageSize, pageToken})` pages forward in creation
   order. Empty statuses include all tickets. Pass `nextPageToken` with the

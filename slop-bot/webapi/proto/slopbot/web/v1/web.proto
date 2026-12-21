@@ -57,6 +57,30 @@ message GetDashboardResponse {
   int64 outstanding = 17;
   repeated ConcurrencySetting concurrency = 18;
   string retention_generation = 19;
+  // What needs the user, as `slop-bot status` has it: render these, rather
+  // than counting the lists above.
+  Attention attention = 20;
+}
+
+// Attention is what needs the user; count is the items' counts summed.
+message Attention {
+  int64 count = 1;
+  repeated AttentionItem items = 2;
+}
+
+// AttentionItem is one thing that needs the user, or count repeats of it.
+// Its details are in the dashboard's lists, by id: questions by ask, the
+// queue by ticket, agents by agent, unread by message_ids. A stalled
+// agent's message_ids are its stall notices, which it counts as one.
+message AttentionItem {
+  // question, permission, discussion, merge, stalled, unassigned (an
+  // agent-filed ticket no one has taken) or message.
+  string kind = 1;
+  int64 count = 2;
+  string agent = 3;
+  string ticket = 4;
+  int64 ask = 5;
+  repeated int64 message_ids = 6;
 }
 
 message Repository {

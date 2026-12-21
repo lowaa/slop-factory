@@ -29,7 +29,10 @@ export async function decisions(page: Page, phone: Page, box: ReturnType<typeof 
       request_id: "withdrawn", tool: "Shell", input: { command: "echo sample" }, cwd: "/sample",
     }));
     const open = () => db.prepare("SELECT message_id FROM asks WHERE closed_at IS NULL").all().length;
+    const notice = db.prepare("INSERT INTO messages(sender,recipient,kind,body,created_at) VALUES(?, 'user','system',?,?)");
+    for (let i = 0; i < 2; i++) notice.run(String(agent), "Sample notice told twice", Date.now());
     await Promise.all([page, phone].map(tab => tab.goto(daemon.origin + "/?view=attention")));
+    await sameAttention(page, box, 4);
     await question(phone).getByLabel("Send answer").fill("Blue");
     await question(phone).getByRole("link").tap();
     assert.equal(new URL(phone.url()).searchParams.get("item"), "ask-" + first);
@@ -61,6 +64,24 @@ export async function decisions(page: Page, phone: Page, box: ReturnType<typeof 
   } finally {
     db.close();
   }
+}
+
+// The page shows what `slop-bot status` says needs attention, item for item.
+async function sameAttention(page: Page, box: ReturnType<typeof fixture>, items: number) {
+  await page.getByRole("heading", { name: "Message from " }).filter({ hasText: "2 times" }).waitFor();
+  const cli = JSON.parse(box.cli("status", "-o", "json")).attention;
+  const web = await page.evaluate(async () => {
+    const response = await fetch("/api/slopbot.web.v1.WebService/GetDashboard", {
+      method: "POST", headers: { "Connect-Protocol-Version": "1", "Content-Type": "application/json" }, body: "{}",
+    });
+    return (await response.json()).attention;
+  });
+  type Item = { kind: string; count: number | string; agent?: string; ticket?: string; ask?: number | string; messages?: number[]; messageIds?: string[] };
+  const key = (i: Item) => [i.kind, String(i.count), i.agent ?? "", i.ticket ?? "", String(i.ask ?? 0), (i.messages ?? i.messageIds ?? []).join(",")].join("/");
+  assert.equal(cli.items.length, items);
+  assert.deepEqual(web.items.map(key), cli.items.map(key));
+  assert.equal(Number(web.count), cli.count);
+  await page.getByRole("heading", { name: "Needs attention · " + cli.count }).waitFor();
 }
 
 async function compete(page: Page, phone: Page, db: DatabaseSync) {

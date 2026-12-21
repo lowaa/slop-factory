@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentfsm"
@@ -574,21 +575,50 @@ func noticeText(n agentfsm.Notify) string {
 	return n.Detail
 }
 
+// The notices that go with an agent's move to stalled, after its
+// noticeHead. IsStallNotice knows them by these, so they are written once.
+const (
+	quietNotice       = " has gone quiet for "
+	failedNotice      = ": its turn failed: "
+	nudgedOutNotice   = " keeps stopping without saying why"
+	unsubmittedNotice = " didn't take the pointer to its inbox"
+)
+
+func noticeHead(id ident.AgentID, ticket ident.TicketID) string {
+	return fmt.Sprintf("agent %s (ticket %s)", id, ticket)
+}
+
+// IsStallNotice reports whether body is the notice slop-bot told the user
+// as agent id, on ticket, stalled: what needs the user counts the stall,
+// not each notice of it.
+func IsStallNotice(id ident.AgentID, ticket ident.TicketID, body string) bool {
+	rest, ok := strings.CutPrefix(body, noticeHead(id, ticket))
+	if !ok {
+		return false
+	}
+	for _, n := range []string{quietNotice, failedNotice, nudgedOutNotice, unsubmittedNotice} {
+		if strings.HasPrefix(rest, n) {
+			return true
+		}
+	}
+	return false
+}
+
 // userText is what the user is told of the agent.
 func (a *agent) userText(t agentfsm.TellUser) string {
 	id, tk := a.id, a.ticket
 	switch t.Note {
 	case agentfsm.UserStalled:
-		return fmt.Sprintf("agent %s (ticket %s) has gone quiet for %s mid-turn: `slop-bot events` shows its last activity, "+
-			"and `slop-bot tell --interrupt %s ...` stops the turn and steers it.", id, tk, t.Detail, id)
+		return fmt.Sprintf("%s%s%s mid-turn: `slop-bot events` shows its last activity, "+
+			"and `slop-bot tell --interrupt %s ...` stops the turn and steers it.", noticeHead(id, tk), quietNotice, t.Detail, id)
 	case agentfsm.UserTurnFailed:
-		return fmt.Sprintf("agent %s (ticket %s): its turn failed: %s", id, tk, t.Detail)
+		return fmt.Sprintf("%s%s%s", noticeHead(id, tk), failedNotice, t.Detail)
 	case agentfsm.UserNudgedOut:
-		return fmt.Sprintf("agent %s (ticket %s) keeps stopping without saying why: it's stalled. "+
-			"`slop-bot tell %s ...` to steer it.", id, tk, id)
+		return fmt.Sprintf("%s%s: it's stalled. "+
+			"`slop-bot tell %s ...` to steer it.", noticeHead(id, tk), nudgedOutNotice, id)
 	case agentfsm.UserUnsubmitted:
-		return fmt.Sprintf("agent %s (ticket %s) didn't take the pointer to its inbox (%s): "+
-			"`slop-bot attach %s` to look, and submit it or type what it should do.", id, tk, t.Detail, id)
+		return fmt.Sprintf("%s%s (%s): "+
+			"`slop-bot attach %s` to look, and submit it or type what it should do.", noticeHead(id, tk), unsubmittedNotice, t.Detail, id)
 	case agentfsm.UserExited:
 		return fmt.Sprintf("agent %s (ticket %s) exited with status %s; slop-bot is resuming it", id, tk, t.Detail)
 	case agentfsm.UserResumeFailed:

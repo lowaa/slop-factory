@@ -144,6 +144,16 @@ func TestWebDashboardAndTicket(t *testing.T) {
 	assert.Equal(t, ask.ID, dash.Questions[0].Id)
 	assert.True(t, dash.Questions[1].Permission)
 	assert.NotContains(t, dash.String(), "canary")
+	status, err := control.Call(ctx, b.cli, api.StatusRoute, nil)
+	require.NoError(t, err)
+	require.Equal(t, int64(4), dash.Attention.GetCount(), "two questions and two messages")
+	assert.Equal(t, int64(status.Attention.Count), dash.Attention.Count)
+	require.Len(t, dash.Attention.Items, len(status.Attention.Items))
+	for i, it := range status.Attention.Items {
+		got := dash.Attention.Items[i]
+		assert.Equal(t, []any{it.Kind, int64(it.Count), it.Agent, it.Ticket, it.Ask, it.Messages},
+			[]any{got.Kind, got.Count, got.Agent, got.Ticket, got.Ask, got.MessageIds}, "the page's item %d is status's", i)
+	}
 	detail, err := b.GetTicket(ctx, connect.NewRequest(&pb.GetTicketRequest{Id: id}))
 	require.NoError(t, err)
 	assert.Len(t, detail.Msg.Questions, 2)

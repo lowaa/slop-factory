@@ -67,6 +67,32 @@ message Status {
   // The debt log's open items by repo, for repos with any.
   map<string, int64> debt = 9;
   DefaultHarness default_harness = 10;
+  // What needs the user. Only the user is given it: an agent's status has
+  // none.
+  Attention attention = 11;
+}
+
+// Attention is what needs the user; count is the items' counts summed.
+message Attention {
+  int64 count = 1;
+  repeated AttentionItem items = 2;
+}
+
+// AttentionItem is one thing that needs the user, or count repeats of it.
+message AttentionItem {
+  // question, permission, discussion, merge, stalled, unassigned (an
+  // agent-filed ticket no one has taken) or message.
+  string kind = 1;
+  int64 count = 2;
+  string agent = 3;
+  string ticket = 4;
+  string text = 5;
+  // A question's or permission's id.
+  int64 ask = 6;
+  // The unread messages a message item stands for, or a stalled agent's
+  // stall notices, which it counts as one.
+  repeated int64 messages = 7;
+  google.protobuf.Timestamp since = 8;
 }
 
 // AgentStatus is one live agent.

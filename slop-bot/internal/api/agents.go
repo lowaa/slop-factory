@@ -216,6 +216,34 @@ type Status struct {
 	Debt map[string]int `json:"debt,omitempty"`
 	// DefaultHarness is the default harness in force.
 	DefaultHarness *DefaultHarness `json:"default_harness,omitempty"`
+	// Attention is what needs the user. Only the user is given it: it is
+	// absent from an agent's status, and from an older daemon's.
+	Attention *Attention `json:"attention,omitempty"`
+}
+
+// Attention is what needs the user: Count is the items' counts summed.
+type Attention struct {
+	Count int             `json:"count"`
+	Items []AttentionItem `json:"items"`
+}
+
+// AttentionItem is one thing that needs the user, or Count repeats of it.
+type AttentionItem struct {
+	// Kind is question, permission, discussion, merge, stalled,
+	// unassigned (an agent-filed ticket no one has taken) or message.
+	Kind   string `json:"kind"`
+	Count  int    `json:"count"`
+	Agent  string `json:"agent,omitempty"`
+	Ticket string `json:"ticket,omitempty"`
+	// Text is what it is about: the question, the ticket's title, the
+	// message's first line.
+	Text string `json:"text"`
+	// Ask is a question's or permission's id.
+	Ask int64 `json:"ask,omitempty"`
+	// Messages are the unread messages a message item stands for, or a
+	// stalled agent's stall notices, which it counts as one.
+	Messages []int64   `json:"messages,omitempty"`
+	Since    time.Time `json:"since,omitzero"`
 }
 
 // DefaultHarness is the harness a ticket that leaves its harness blank
