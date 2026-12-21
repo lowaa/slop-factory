@@ -49,7 +49,8 @@ Agents are refused, even on an agent command, from:
 Every route of the daemon's API declares who may call it: the user only, an
 agent only (the verbs that act on the calling agent's ticket: `ask`,
 `discuss`, `ready-to-merge`, `done`, `status set`, and `hook tui`), or either
-(`api.Route.Who`). `asks`, `allow`, `deny`, `discussions` and `discussions resolve` are the
+(the `caller` option on its method in the
+schema, `webapi/proto/slopbot/v1`). `asks`, `allow`, `deny`, `discussions` and `discussions resolve` are the
 user's, as are `attach`, `detach`, `transcript`, `watch`, `worktrees` and
 `autonomy on|off`. An agent following `events` (as `inbox --follow` does)
 sees its own events whole, other agents' lifecycle events without their

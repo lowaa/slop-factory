@@ -208,6 +208,9 @@ func (p *policy) refuse(ctx context.Context, err error) error {
 		return ended.err
 	}
 	call := callFrom(ctx)
+	if unreadable := (*rpc.UnreadableError)(nil); errors.As(err, &unreadable) {
+		err = call.unreadable(unreadable)
+	}
 	ec, msg := p.s.refusal(call.Request, err)
 	return rpcError(ec, msg, call.ID)
 }

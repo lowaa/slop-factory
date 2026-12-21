@@ -38,9 +38,9 @@ func TestDescribeRefusesWhatIsntInTheSchema(t *testing.T) {
 func TestACodecCarriesMessagesInAndOutOfEnvelopes(t *testing.T) {
 	t.Parallel()
 	into := (&testpb.EchoRequest{}).ProtoReflect().Type()
-	c := &codec{name: "proto", into: into, marshal: proto.Marshal, unmarshal: proto.Unmarshal}
+	c := binaryOf(into)
 	want := &testpb.EchoRequest{Text: "hi"}
-	inEnvelope, err := c.Marshal(&envelope{want})
+	inEnvelope, err := c.Marshal(&envelope{m: want})
 	require.NoError(t, err)
 	bare, err := c.Marshal(want)
 	require.NoError(t, err)
@@ -52,6 +52,11 @@ func TestACodecCarriesMessagesInAndOutOfEnvelopes(t *testing.T) {
 	got := &testpb.EchoRequest{}
 	require.NoError(t, c.Unmarshal(bare, got))
 	assert.True(t, proto.Equal(want, got))
+
+	assert.Error(t, c.Unmarshal([]byte("\xff"), &e), "an answer that can't be read is an error at once")
+	require.NoError(t, binaryOf(into).ofRequests().Unmarshal([]byte("\xff"), &e))
+	var unreadable *UnreadableError
+	assert.ErrorAs(t, e.unreadable, &unreadable, "a request's is the handler's")
 
 	_, err = c.Marshal("text")
 	assert.Error(t, err)

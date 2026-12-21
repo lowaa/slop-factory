@@ -82,7 +82,19 @@ type (
 // type for all of them, rather than each method's own, keeps the compiler
 // from building Connect's client and handlers once per method, which made
 // every start of the CLI slower.
-type envelope struct{ m proto.Message }
+type envelope struct {
+	m proto.Message
+	// unreadable is why a request's bytes aren't its message.
+	unreadable error
+}
+
+// UnreadableError is a request that isn't its method's message. The handler
+// is given it, not Connect, which would answer before any interceptor ran:
+// the caller's policy is checked, and the refusal logged, as for any call.
+type UnreadableError struct{ Err error }
+
+func (e *UnreadableError) Error() string { return e.Err.Error() }
+func (e *UnreadableError) Unwrap() error { return e.Err }
 
 // codec reads and writes envelopes as Connect's own codecs do messages.
 type codec struct {
@@ -91,16 +103,23 @@ type codec struct {
 	into      protoreflect.MessageType
 	marshal   func(proto.Message) ([]byte, error)
 	unmarshal func([]byte, proto.Message) error
+	// requests has what can't be read kept in its envelope for the handler.
+	requests bool
 }
 
-func binaryOf(into protoreflect.MessageType) connect.Option {
-	return connect.WithCodec(&codec{name: "proto", into: into, marshal: proto.Marshal, unmarshal: proto.Unmarshal})
+func binaryOf(into protoreflect.MessageType) *codec {
+	return &codec{name: "proto", into: into, marshal: proto.Marshal, unmarshal: proto.Unmarshal}
 }
 
 // jsonOf refuses a field it doesn't know, which JSON has no way to keep for
 // the server to refuse.
-func jsonOf(into protoreflect.MessageType) connect.Option {
-	return connect.WithCodec(&codec{name: "json", into: into, marshal: protojson.Marshal, unmarshal: protojson.Unmarshal})
+func jsonOf(into protoreflect.MessageType) *codec {
+	return &codec{name: "json", into: into, marshal: protojson.Marshal, unmarshal: protojson.Unmarshal}
+}
+
+func (c *codec) ofRequests() *codec {
+	c.requests = true
+	return c
 }
 
 func (c *codec) Name() string { return c.name }
@@ -119,7 +138,11 @@ func (c *codec) Unmarshal(b []byte, v any) error {
 	switch v := v.(type) {
 	case *envelope:
 		v.m = c.into.New().Interface()
-		return c.unmarshal(b, v.m)
+		err := c.unmarshal(b, v.m)
+		if err != nil && c.requests {
+			v.unreadable, err = &UnreadableError{err}, nil
+		}
+		return err
 	case proto.Message:
 		return c.unmarshal(b, v)
 	}
@@ -135,11 +158,11 @@ func messageOf(e *envelope, t protoreflect.MessageType) proto.Message {
 }
 
 func (m *Method) client(c *Conn) *connect.Client[envelope, envelope] {
-	return connect.NewClient[envelope, envelope](c.HTTP, c.URL+m.procedure, append([]connect.ClientOption{binaryOf(m.out)}, c.Options...)...)
+	return connect.NewClient[envelope, envelope](c.HTTP, c.URL+m.procedure, append([]connect.ClientOption{connect.WithCodec(binaryOf(m.out))}, c.Options...)...)
 }
 
 func (m *Method) CallUnary(ctx context.Context, c *Conn, in proto.Message) (proto.Message, error) {
-	out, err := m.client(c).CallUnary(ctx, connect.NewRequest(&envelope{in}))
+	out, err := m.client(c).CallUnary(ctx, connect.NewRequest(&envelope{m: in}))
 	if err != nil {
 		return nil, err
 	}
@@ -147,7 +170,7 @@ func (m *Method) CallUnary(ctx context.Context, c *Conn, in proto.Message) (prot
 }
 
 func (m *Method) CallServerStream(ctx context.Context, c *Conn, in proto.Message) (ServerStream, error) {
-	s, err := m.client(c).CallServerStream(ctx, connect.NewRequest(&envelope{in}))
+	s, err := m.client(c).CallServerStream(ctx, connect.NewRequest(&envelope{m: in}))
 	if err != nil {
 		return nil, err
 	}
@@ -159,18 +182,26 @@ func (m *Method) CallClientStream(ctx context.Context, c *Conn) ClientStream {
 }
 
 func (m *Method) handlerOptions(opts []connect.HandlerOption) []connect.HandlerOption {
-	return append([]connect.HandlerOption{binaryOf(m.in), jsonOf(m.in)}, opts...)
+	return append([]connect.HandlerOption{
+		connect.WithCodec(binaryOf(m.in).ofRequests()), connect.WithCodec(jsonOf(m.in).ofRequests()),
+	}, opts...)
 }
 
 func (m *Method) HandleUnary(h UnaryHandler, opts ...connect.HandlerOption) http.Handler {
 	return connect.NewUnaryHandler(m.procedure, func(ctx context.Context, in *connect.Request[envelope]) (*connect.Response[envelope], error) {
+		if in.Msg.unreadable != nil {
+			return nil, in.Msg.unreadable
+		}
 		return m.response(h(ctx, messageOf(in.Msg, m.in)))
 	}, m.handlerOptions(opts)...)
 }
 
 func (m *Method) HandleServerStream(h ServerStreamHandler, opts ...connect.HandlerOption) http.Handler {
 	return connect.NewServerStreamHandler(m.procedure, func(ctx context.Context, in *connect.Request[envelope], out *connect.ServerStream[envelope]) error {
-		return h(ctx, messageOf(in.Msg, m.in), func(v proto.Message) error { return out.Send(&envelope{v}) })
+		if in.Msg.unreadable != nil {
+			return in.Msg.unreadable
+		}
+		return h(ctx, messageOf(in.Msg, m.in), func(v proto.Message) error { return out.Send(&envelope{m: v}) })
 	}, m.handlerOptions(opts)...)
 }
 
@@ -184,7 +215,7 @@ func (m *Method) response(out proto.Message, err error) (*connect.Response[envel
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&envelope{out}), nil
+	return connect.NewResponse(&envelope{m: out}), nil
 }
 
 type serverStream struct {
@@ -201,6 +232,15 @@ type received struct {
 
 func (r received) Message() proto.Message { return messageOf(r.Msg(), r.m.in) }
 
+func (r received) Receive() bool { return r.ClientStream.Receive() && r.Msg().unreadable == nil }
+
+func (r received) Err() error {
+	if err := r.ClientStream.Err(); err != nil || r.Msg() == nil {
+		return err
+	}
+	return r.Msg().unreadable
+}
+
 type clientStream struct {
 	s *connect.ClientStreamForClient[envelope, envelope]
 	m *Method
@@ -208,7 +248,7 @@ type clientStream struct {
 
 func (s clientStream) Header() http.Header { return s.s.RequestHeader() }
 
-func (s clientStream) Send(m proto.Message) error { return s.s.Send(&envelope{m}) }
+func (s clientStream) Send(m proto.Message) error { return s.s.Send(&envelope{m: m}) }
 
 func (s clientStream) CloseAndReceive() (proto.Message, error) {
 	out, err := s.s.CloseAndReceive()

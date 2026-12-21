@@ -262,7 +262,8 @@ and `--json` prints. `internal/control` serves and calls them.
   The daemon checks the whole mapping as it starts, so a field on one side
   only fails there.
 - **Errors** are Connect errors with an `ErrorDetail`: the code from the
-  daemon's registry, and the request id its log has.
+  daemon's registry, and the request id its log has. Only a request too big to
+  read is refused without one, by Connect itself.
 - **A stream's first message** is always `opened`. A stream that ends without
   an error was finished by the daemon; any other end is a lost one, which
   follows resume.

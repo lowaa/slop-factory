@@ -18,6 +18,7 @@ import (
 	pb "github.com/lowaa/slop-factory/slop-bot/internal/api/gen/slopbot/controltest/v1"
 	pbconnect "github.com/lowaa/slop-factory/slop-bot/internal/api/gen/slopbot/controltest/v1/controltestv1connect"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api/rpc"
+	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
 // wireTap counts the calls a client makes on each wire.
@@ -129,6 +130,45 @@ func TestTheRPCsAnswerJSON(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, got.status)
 	assert.Contains(t, got.body, "extra")
 	assert.Equal(t, int32(1), ts.echoed.Load())
+}
+
+// A request that isn't its message is held to the policy and logged, as one
+// that is: only who may call a method learns more than that they may not.
+func TestAnUnreadableRequestIsRefusedAsAnyCall(t *testing.T) {
+	t.Parallel()
+	ts := serve(t, "rpc", tokens{"tok": ident.AgentPrincipal("a1", "7")})
+	h := func(token string) http.Header {
+		h := http.Header{APIVersionHeader: {"2"}, VersionHeader: {"v1"}}
+		if token != "" {
+			h.Set("Authorization", "Bearer "+token)
+		}
+		return h
+	}
+	got := ts.post(t, mineRoute.RPC.Procedure(), h("tok"), `{"not`)
+	assert.Equal(t, http.StatusForbidden, got.status, got.body)
+
+	got = ts.post(t, mineRoute.RPC.Procedure(), h(""), `{"not`)
+	assert.Equal(t, http.StatusBadRequest, got.status, got.body)
+	assert.Contains(t, got.body, `"details"`)
+	assert.Contains(t, ts.logs.String(), "code=bad_request")
+	assert.Contains(t, ts.logs.String(), "request_id="+got.header.Get(RequestIDHeader))
+}
+
+// A part a newer daemon added to a transfer is passed over, and the end
+// still comes.
+func TestAPartWithNoBytesIsSkipped(t *testing.T) {
+	t.Parallel()
+	parts := [][]byte{nil, []byte("ab"), nil, nil, []byte("c")}
+	b, err := io.ReadAll(&chunks{next: func() ([]byte, error) {
+		if len(parts) == 0 {
+			return nil, io.EOF
+		}
+		p := parts[0]
+		parts = parts[1:]
+		return p, nil
+	}})
+	require.NoError(t, err)
+	assert.Equal(t, "abc", string(b))
 }
 
 // A code from a newer daemon's registry keeps the meaning of the Connect
