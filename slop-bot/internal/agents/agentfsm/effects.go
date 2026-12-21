@@ -228,20 +228,20 @@ const (
 )
 
 // Reply answers Call with Value or Err. The actor routes it to the caller
-// (fsmactor.Replier).
+// (chartactor.Replier).
 type Reply struct {
 	Call  CallID
 	Value any
 	Err   error
 }
 
-// Reply implements fsmactor.Replier.
+// Reply implements chartactor.Replier.
 func (r Reply) Reply() (CallID, any, error) { return r.Call, r.Value, r.Err }
 
-// Defer says Call is answered by a later Reply (fsmactor.Deferrer).
+// Defer says Call is answered by a later Reply (chartactor.Deferrer).
 type Defer struct{ Call CallID }
 
-// Defer implements fsmactor.Deferrer.
+// Defer implements chartactor.Deferrer.
 func (d Defer) Defer() CallID { return d.Call }
 
 // The errors a Reply carries.

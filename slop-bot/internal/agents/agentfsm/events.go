@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/lowaa/go-fsm/fsmactor"
+	"github.com/lowaa/go-statechart/chartactor"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 )
@@ -115,7 +115,7 @@ func (k Kind) String() string {
 }
 
 // Event is anything the machine reacts to. Every event carries the time it
-// happened (go-fsm's time recipe: actions have no clock).
+// happened (go-statechart's time recipe: actions have no clock).
 type Event interface {
 	Kind() Kind
 	at() time.Time
@@ -249,7 +249,7 @@ const (
 )
 
 // CallID names an API call waiting for its answer: the actor's.
-type CallID = fsmactor.CallID
+type CallID = chartactor.CallID
 
 // Attach is a person asking for the agent's conversation. For a join the
 // owner takes Holder's lease before it posts the Attach (LeaseTaken), as

@@ -3,17 +3,17 @@ package agentfsm
 import (
 	"sync"
 
-	"github.com/lowaa/go-fsm"
+	"github.com/lowaa/go-statechart"
 )
 
 type (
 	// Definition is the agent machine, ready to make instances from.
-	Definition = fsm.Definition[State, Kind, Event, *agentCtx, Effect]
+	Definition = statechart.Definition[State, Kind, Event, *agentCtx, Effect]
 
-	spec       = fsm.Spec[State, Kind, Event, *agentCtx, Effect]
-	stateSpec  = fsm.StateSpec[State, Event, *agentCtx, Effect]
-	transition = fsm.TransitionSpec[State, Kind, Event, *agentCtx, Effect]
-	branch     = fsm.BranchSpec[State, Event, *agentCtx, Effect]
+	spec       = statechart.Spec[State, Kind, Event, *agentCtx, Effect]
+	stateSpec  = statechart.StateSpec[State, Event, *agentCtx, Effect]
+	transition = statechart.TransitionSpec[State, Kind, Event, *agentCtx, Effect]
+	branch     = statechart.BranchSpec[State, Event, *agentCtx, Effect]
 )
 
 // Spawned starts a new agent's machine. It is never matched against a
@@ -23,7 +23,7 @@ type Spawned struct{ When }
 // Kind implements Event.
 func (Spawned) Kind() Kind { return KindSpawned }
 
-var definition = sync.OnceValues(func() (*Definition, error) { return fsm.Define(newSpec()) })
+var definition = sync.OnceValues(func() (*Definition, error) { return statechart.Define(newSpec()) })
 
 // NewDefinition returns the agent machine's definition, or why it is
 // invalid, which only a change to this package can cause.
@@ -42,20 +42,20 @@ func activityLeaf(id, parent State) stateSpec {
 
 func states() []stateSpec {
 	return []stateSpec{
-		{ID: Agent, Type: fsm.Parallel, Entry: []action{spawned}},
+		{ID: Agent, Type: statechart.Parallel, Entry: []action{spawned}},
 
-		{ID: Activity, Parent: Agent, Type: fsm.Composite, Initial: Live},
-		{ID: Live, Parent: Activity, Type: fsm.Composite, Initial: Starting, Exit: []action{leaveLive}},
+		{ID: Activity, Parent: Agent, Type: statechart.Composite, Initial: Live},
+		{ID: Live, Parent: Activity, Type: statechart.Composite, Initial: Starting, Exit: []action{leaveLive}},
 		activityLeaf(Starting, Live),
-		{ID: Busy, Parent: Live, Type: fsm.Composite, Initial: Working},
+		{ID: Busy, Parent: Live, Type: statechart.Composite, Initial: Working},
 		activityLeaf(Refining, Busy),
 		activityLeaf(Working, Busy),
 		activityLeaf(AwaitingPermission, Busy),
-		{ID: BusyChoice, Parent: Live, Type: fsm.Choice, Branches: []branch{
+		{ID: BusyChoice, Parent: Live, Type: statechart.Choice, Branches: []branch{
 			{When: ticketRefining, To: Refining},
 			{To: Working},
 		}},
-		{ID: Between, Parent: Live, Type: fsm.Composite, Initial: Idle},
+		{ID: Between, Parent: Live, Type: statechart.Composite, Initial: Idle},
 		activityLeaf(Idle, Between),
 		activityLeaf(WaitingUser, Between),
 		activityLeaf(Discussion, Between),
@@ -63,26 +63,26 @@ func states() []stateSpec {
 		activityLeaf(Stalled, Between),
 		activityLeaf(LimitWait, Between),
 		activityLeaf(Attached, Live),
-		{ID: Dead, Parent: Activity, Type: fsm.Composite, Initial: Exited},
+		{ID: Dead, Parent: Activity, Type: statechart.Composite, Initial: Exited},
 		activityLeaf(Exited, Dead),
 		activityLeaf(Crashed, Dead),
-		{ID: Ended, Parent: Activity, Type: fsm.Composite, Initial: Released, Entry: []action{nothingOwed, runEnd}},
+		{ID: Ended, Parent: Activity, Type: statechart.Composite, Initial: Released, Entry: []action{nothingOwed, runEnd}},
 		activityLeaf(Released, Ended),
 		activityLeaf(Done, Ended),
 
-		{ID: Lifecycle, Parent: Agent, Type: fsm.Composite, Initial: Overridable},
-		{ID: Overridable, Parent: Lifecycle, Type: fsm.Composite, Initial: LifeLive},
+		{ID: Lifecycle, Parent: Agent, Type: statechart.Composite, Initial: Overridable},
+		{ID: Overridable, Parent: Lifecycle, Type: statechart.Composite, Initial: LifeLive},
 		{ID: LifeLive, Parent: Overridable},
 		{ID: Attaching, Parent: Overridable},
 		{ID: Finishing, Parent: Overridable},
 		{ID: Parking, Parent: Overridable},
 		{ID: Parked, Parent: Overridable},
 		{ID: Draining, Parent: Lifecycle},
-		{ID: Ending, Parent: Lifecycle, Type: fsm.Composite, Initial: EndUnderWay},
+		{ID: Ending, Parent: Lifecycle, Type: statechart.Composite, Initial: EndUnderWay},
 		{ID: EndUnderWay, Parent: Ending},
 		{ID: Over, Parent: Ending},
 
-		{ID: Turn, Parent: Agent, Type: fsm.Composite, Initial: NoTurn},
+		{ID: Turn, Parent: Agent, Type: statechart.Composite, Initial: NoTurn},
 		{ID: NoTurn, Parent: Turn, Entry: []action{kick}},
 		{ID: Turning, Parent: Turn},
 		{ID: Settling, Parent: Turn, Exit: []action{leaveSettle}},
@@ -115,7 +115,7 @@ func acts(a ...action) []action { return a }
 func ignore(from State, kinds ...Kind) []transition {
 	out := make([]transition, len(kinds))
 	for i, k := range kinds {
-		out[i] = transition{From: from, On: k, Type: fsm.Ignore}
+		out[i] = transition{From: from, On: k, Type: statechart.Ignore}
 	}
 	return out
 }
@@ -125,13 +125,13 @@ func ignore(from State, kinds ...Kind) []transition {
 func activityTurns() []transition {
 	return []transition{
 		// A person's turn in a joined session leaves the agent attached.
-		{From: Attached, On: KindTurnStarted, Type: fsm.Ignore},
+		{From: Attached, On: KindTurnStarted, Type: statechart.Ignore},
 		{Name: "turn started", From: Live, On: KindTurnStarted, When: currentConv, To: BusyChoice},
-		{From: Live, On: KindTurnStarted, Else: true, Type: fsm.Ignore},
+		{From: Live, On: KindTurnStarted, Else: true, Type: statechart.Ignore},
 		{Name: "active again", From: Stalled, On: KindProgress, When: currentConv, To: BusyChoice},
-		{From: Stalled, On: KindProgress, Else: true, Type: fsm.Ignore},
+		{From: Stalled, On: KindProgress, Else: true, Type: statechart.Ignore},
 		{Name: "no activity", From: Live, On: KindStallDue, When: stallable, To: Stalled, Do: acts(stallTell)},
-		{From: Live, On: KindStallDue, Else: true, Type: fsm.Ignore},
+		{From: Live, On: KindStallDue, Else: true, Type: statechart.Ignore},
 	}
 }
 
@@ -142,11 +142,11 @@ func activityTurns() []transition {
 // turn's end or the exit.
 func activityPermissions() []transition {
 	return []transition{
-		{From: AwaitingPermission, On: KindPermissionAsked, Type: fsm.Ignore},
+		{From: AwaitingPermission, On: KindPermissionAsked, Type: statechart.Ignore},
 		{Name: "asked the user for permission", From: Live, On: KindPermissionAsked, When: permissionInTurn, To: AwaitingPermission},
-		{From: Live, On: KindPermissionAsked, Else: true, Type: fsm.Ignore},
+		{From: Live, On: KindPermissionAsked, Else: true, Type: statechart.Ignore},
 		{Name: "permission request closed", From: AwaitingPermission, On: KindPermissionClosed, When: nonePending, To: BusyChoice},
-		{From: AwaitingPermission, On: KindPermissionClosed, Else: true, Type: fsm.Ignore},
+		{From: AwaitingPermission, On: KindPermissionClosed, Else: true, Type: statechart.Ignore},
 	}
 }
 
@@ -155,14 +155,14 @@ func activityPermissions() []transition {
 func activitySettle() []transition {
 	return []transition{
 		// Attached, the person's TUI owns the conversation.
-		{From: Attached, On: KindSettle, Type: fsm.Ignore},
-		{Name: "declared done", From: Live, On: KindSettle, When: settleIs("done", settleFinish), Type: fsm.Internal, Do: acts(finishBegun)},
+		{From: Attached, On: KindSettle, Type: statechart.Ignore},
+		{Name: "declared done", From: Live, On: KindSettle, When: settleIs("done", settleFinish), Type: statechart.Internal, Do: acts(finishBegun)},
 		// Quiet, an attach, a park, a drain or an end is under way.
-		{From: Live, On: KindSettle, When: settleIs("quiet", settleQuiet), Type: fsm.Ignore},
+		{From: Live, On: KindSettle, When: settleIs("quiet", settleQuiet), Type: statechart.Ignore},
 		{Name: "plan limit reached", From: Live, On: KindSettle, When: settleIs("plan limit", settleLimit), To: LimitWait, Do: acts(consume, slotGivenBack, queueForSlot)},
 		{Name: "plan limit cleared", From: LimitWait, On: KindLimitCleared, When: canRetryLimit, To: Idle, Do: acts(limitReset, deliver)},
-		{From: LimitWait, On: KindLimitCleared, Else: true, Type: fsm.Ignore},
-		{Name: "messages pending", From: Live, On: KindSettle, When: settleIs("pending", settleDeliver), Type: fsm.Internal, Do: acts(deliver)},
+		{From: LimitWait, On: KindLimitCleared, Else: true, Type: statechart.Ignore},
+		{Name: "messages pending", From: Live, On: KindSettle, When: settleIs("pending", settleDeliver), Type: statechart.Internal, Do: acts(deliver)},
 		{Name: "asked the user", From: Live, On: KindSettle, When: settleIs("open asks", settleAsked), To: WaitingUser, Do: acts(consume)},
 		{Name: "raised a discussion", From: Live, On: KindSettle, When: settleIs("in discussion", settleDiscussion), To: Discussion, Do: acts(consume)},
 		{Name: "ready to merge", From: Live, On: KindSettle, When: settleIs("declared merge", settleMerge), To: WaitingMerge, Do: acts(consume)},
@@ -180,12 +180,12 @@ func activityExits() []transition {
 	return []transition{
 		{Name: nameEnded, From: Live, On: KindHarnessExited, When: exitEnds, To: Done, Do: acts(endCleanup)},
 		{Name: "attach abandoned", From: Live, On: KindHarnessExited, When: exitAbandons, To: Attached, Do: acts(handBackAbandoned)},
-		{Name: "joined exit", From: Live, On: KindHarnessExited, When: exitJoined, Type: fsm.Internal, Do: acts(joinedQuit)},
-		{Name: "recover during plan wait", From: LimitWait, On: KindHarnessExited, When: exitDuringWait, Type: fsm.Internal, Do: acts(exited)},
+		{Name: "joined exit", From: Live, On: KindHarnessExited, When: exitJoined, Type: statechart.Internal, Do: acts(joinedQuit)},
+		{Name: "recover during plan wait", From: LimitWait, On: KindHarnessExited, When: exitDuringWait, Type: statechart.Internal, Do: acts(exited)},
 		{Name: "exit 0", From: Live, On: KindHarnessExited, When: exitIsClean, To: Exited, Do: acts(exited)},
 		{Name: "exit non-zero", From: Live, On: KindHarnessExited, When: exitIsCrash, To: Crashed, Do: acts(exited)},
 		// Stale, or expected: an attach, a park, a drain.
-		{From: Live, On: KindHarnessExited, Else: true, Type: fsm.Ignore},
+		{From: Live, On: KindHarnessExited, Else: true, Type: statechart.Ignore},
 	}
 }
 
@@ -196,20 +196,20 @@ func activityAttach() []transition {
 		{Name: "attached", From: Live, On: KindAttach, When: attachJoins, To: Attached, Do: acts(attachJoin)},
 		{Name: "attached", From: Live, On: KindHandOverReady, When: handOverKeeps, To: Attached, Do: acts(attachedRecord)},
 		{Name: "released", From: Live, On: KindHandOverReady, When: handOverReleases, To: Released, Do: acts(released)},
-		{From: Live, On: KindHandOverReady, Else: true, Type: fsm.Ignore},
+		{From: Live, On: KindHandOverReady, Else: true, Type: statechart.Ignore},
 		{Name: "attach abandoned", From: Live, On: KindHandOverFailed, When: handOverFailsLive, To: Attached, Do: acts(handBackFailed)},
-		{From: Live, On: KindHandOverFailed, Else: true, Type: fsm.Ignore},
+		{From: Live, On: KindHandOverFailed, Else: true, Type: statechart.Ignore},
 	}
 }
 
 // activityHandBack is an attach ending.
 func activityHandBack() []transition {
 	return []transition{
-		{Name: "hand-back refused", From: Activity, On: KindHandBack, When: handBackRefused, Type: fsm.Internal, Do: acts(handBackRefuse)},
-		{Name: "declared done", From: Attached, On: KindHandBack, When: handBackDone, Type: fsm.Internal, Do: acts(handBackFinish)},
+		{Name: "hand-back refused", From: Activity, On: KindHandBack, When: handBackRefused, Type: statechart.Internal, Do: acts(handBackRefuse)},
+		{Name: "declared done", From: Attached, On: KindHandBack, When: handBackDone, Type: statechart.Internal, Do: acts(handBackFinish)},
 		{Name: "handed back", From: Attached, On: KindHandBack, When: handBackInTurn, To: BusyChoice, Do: acts(rejoin)},
 		{Name: "handed back", From: Attached, On: KindHandBack, When: handBackBetween, To: Idle, Do: acts(rejoin)},
-		{Name: "resuming", From: Attached, On: KindHandBack, When: handBackResumes, Type: fsm.Internal, Do: acts(resumeHandBack)},
+		{Name: "resuming", From: Attached, On: KindHandBack, When: handBackResumes, Type: statechart.Internal, Do: acts(resumeHandBack)},
 	}
 }
 
@@ -217,43 +217,43 @@ func activityHandBack() []transition {
 // an unpark or a restart.
 func activityResume() []transition {
 	return []transition{
-		{Name: "died too often", From: Dead, On: KindResume, When: recoveredOut, Type: fsm.Internal, Do: acts(giveUpRecovery)},
-		{Name: "resuming", From: Dead, On: KindResume, When: resumes, Type: fsm.Internal, Do: acts(resume)},
-		{Name: "resume dropped", From: Dead, On: KindResume, Else: true, Type: fsm.Internal, Do: acts(dropRecovery)},
-		{Name: "died too often", From: Live, On: KindResume, When: recoveredOut, Type: fsm.Internal, Do: acts(giveUpRecovery)},
-		{Name: "resuming", From: Live, On: KindResume, When: resumes, Type: fsm.Internal, Do: acts(resume)},
-		{Name: "resume dropped", From: Live, On: KindResume, Else: true, Type: fsm.Internal, Do: acts(dropRecovery)},
+		{Name: "died too often", From: Dead, On: KindResume, When: recoveredOut, Type: statechart.Internal, Do: acts(giveUpRecovery)},
+		{Name: "resuming", From: Dead, On: KindResume, When: resumes, Type: statechart.Internal, Do: acts(resume)},
+		{Name: "resume dropped", From: Dead, On: KindResume, Else: true, Type: statechart.Internal, Do: acts(dropRecovery)},
+		{Name: "died too often", From: Live, On: KindResume, When: recoveredOut, Type: statechart.Internal, Do: acts(giveUpRecovery)},
+		{Name: "resuming", From: Live, On: KindResume, When: resumes, Type: statechart.Internal, Do: acts(resume)},
+		{Name: "resume dropped", From: Live, On: KindResume, Else: true, Type: statechart.Internal, Do: acts(dropRecovery)},
 
 		// A resume that lands once a drain or an end has begun is let go of
 		// (or stopped) at once: nothing runs on into the stop. (An end that
 		// comes during a resume ends the agent at once, so its resume lands
 		// in Ended, which stops it too.)
 		{Name: "resumed", From: Dead, On: KindResumed, When: resumeRuns, To: Idle, Do: acts(resumedLive, deliver)},
-		{Name: "resumed while stopping", From: Dead, On: KindResumed, When: resumeLandsStopping, Type: fsm.Internal, Do: acts(letGo)},
-		{From: Dead, On: KindResumed, Else: true, Type: fsm.Ignore},
+		{Name: "resumed while stopping", From: Dead, On: KindResumed, When: resumeLandsStopping, Type: statechart.Internal, Do: acts(letGo)},
+		{From: Dead, On: KindResumed, Else: true, Type: statechart.Ignore},
 		{Name: "handed back", From: Attached, On: KindResumed, When: resumeRuns, To: Starting, Do: acts(resumedHandBack)},
-		{Name: "resumed while stopping", From: Attached, On: KindResumed, When: resumeLandsStopping, Type: fsm.Internal, Do: acts(letGo)},
-		{From: Attached, On: KindResumed, Else: true, Type: fsm.Ignore},
-		{Name: "resumed during plan wait", From: LimitWait, On: KindResumed, When: resumeRuns, Type: fsm.Internal, Do: acts(resumedLive, queueForSlot)},
-		{Name: "resumed while stopping", From: Live, On: KindResumed, When: resumeLandsStopping, Type: fsm.Internal, Do: acts(letGo)},
-		{Name: "resumed", From: Live, On: KindResumed, When: resumeRuns, Type: fsm.Internal, Do: acts(resumedLive, deliver)},
-		{From: Live, On: KindResumed, Else: true, Type: fsm.Ignore},
+		{Name: "resumed while stopping", From: Attached, On: KindResumed, When: resumeLandsStopping, Type: statechart.Internal, Do: acts(letGo)},
+		{From: Attached, On: KindResumed, Else: true, Type: statechart.Ignore},
+		{Name: "resumed during plan wait", From: LimitWait, On: KindResumed, When: resumeRuns, Type: statechart.Internal, Do: acts(resumedLive, queueForSlot)},
+		{Name: "resumed while stopping", From: Live, On: KindResumed, When: resumeLandsStopping, Type: statechart.Internal, Do: acts(letGo)},
+		{Name: "resumed", From: Live, On: KindResumed, When: resumeRuns, Type: statechart.Internal, Do: acts(resumedLive, deliver)},
+		{From: Live, On: KindResumed, Else: true, Type: statechart.Ignore},
 
 		{Name: "couldn't resume after an attach", From: Attached, On: KindResumeFailed, When: resumeGivesUp, To: Crashed, Do: acts(resumeFailedAttached)},
 		// A daemon stopping refuses the hand-back's caller; the agent waits,
 		// attached (the lease went with the hand-back), for the next daemon
 		// to resume it.
-		{Name: "not resumed: stopping", From: Attached, On: KindResumeFailed, When: resumeFailsStopping, Type: fsm.Internal, Do: acts(resumeStopped)},
-		{From: Attached, On: KindResumeFailed, Else: true, Type: fsm.Ignore},
+		{Name: "not resumed: stopping", From: Attached, On: KindResumeFailed, When: resumeFailsStopping, Type: statechart.Internal, Do: acts(resumeStopped)},
+		{From: Attached, On: KindResumeFailed, Else: true, Type: statechart.Ignore},
 		{Name: nameNotResumed, From: Activity, On: KindResumeFailed, When: resumeGivesUp, To: Released, Do: acts(resumeFailed)},
-		{Name: "not resumed: stopping", From: Activity, On: KindResumeFailed, When: resumeFailsStopping, Type: fsm.Internal, Do: acts(dropConv)},
-		{From: Activity, On: KindResumeFailed, Else: true, Type: fsm.Ignore},
-		{From: Ended, On: KindResumeFailed, Else: true, Type: fsm.Ignore},
+		{Name: "not resumed: stopping", From: Activity, On: KindResumeFailed, When: resumeFailsStopping, Type: statechart.Internal, Do: acts(dropConv)},
+		{From: Activity, On: KindResumeFailed, Else: true, Type: statechart.Ignore},
+		{From: Ended, On: KindResumeFailed, Else: true, Type: statechart.Ignore},
 
 		{Name: nameGivenUp, From: Live, On: KindGiveUp, When: givable, To: Released, Do: acts(giveUp)},
-		{Name: "give-up dropped", From: Live, On: KindGiveUp, Else: true, Type: fsm.Internal, Do: acts(dropRecovery)},
+		{Name: "give-up dropped", From: Live, On: KindGiveUp, Else: true, Type: statechart.Internal, Do: acts(dropRecovery)},
 		{Name: nameGivenUp, From: Dead, On: KindGiveUp, When: givable, To: Released, Do: acts(giveUp)},
-		{Name: "give-up dropped", From: Dead, On: KindGiveUp, Else: true, Type: fsm.Internal, Do: acts(dropRecovery)},
+		{Name: "give-up dropped", From: Dead, On: KindGiveUp, Else: true, Type: statechart.Internal, Do: acts(dropRecovery)},
 	}
 }
 
@@ -265,9 +265,9 @@ func activityRestored() []transition {
 	return []transition{
 		// It resumes like any agent cut off mid-work.
 		{Name: "an interrupted hand-back", From: Attached, On: KindRestored, When: handBackCutShort, To: Starting},
-		{From: Attached, On: KindRestored, Else: true, Type: fsm.Ignore},
+		{From: Attached, On: KindRestored, Else: true, Type: statechart.Ignore},
 		{Name: "attached at restart", From: Live, On: KindRestored, When: attachCutShort, To: Attached, Do: acts(attachedAtRestart)},
-		{From: Live, On: KindRestored, Else: true, Type: fsm.Ignore},
+		{From: Live, On: KindRestored, Else: true, Type: statechart.Ignore},
 	}
 }
 
@@ -275,11 +275,11 @@ func activityRestored() []transition {
 func activityDelivery() []transition {
 	return []transition{
 		{Name: "a message waits for a slot", From: Live, On: KindDeliveryWaiting, When: notHeldOrQuit, To: Idle, Do: acts(slotGivenBack)},
-		{From: Live, On: KindDeliveryWaiting, Else: true, Type: fsm.Ignore},
+		{From: Live, On: KindDeliveryWaiting, Else: true, Type: statechart.Ignore},
 		{Name: "a person is in its session", From: Live, On: KindDeliveryHeld, When: notHeld, To: Idle, Do: acts(heldInSession)},
-		{From: Live, On: KindDeliveryHeld, Else: true, Type: fsm.Ignore},
+		{From: Live, On: KindDeliveryHeld, Else: true, Type: statechart.Ignore},
 		{Name: "its harness didn't take a message", From: Live, On: KindDeliveryUnsubmitted, When: notHeld, To: Stalled, Do: acts(unsubmitted)},
-		{From: Live, On: KindDeliveryUnsubmitted, Else: true, Type: fsm.Ignore},
+		{From: Live, On: KindDeliveryUnsubmitted, Else: true, Type: statechart.Ignore},
 		// Nothing went: a slot a hand-back carried for it is given back, as
 		// no turn will spend it. A start (a new agent's, a hand-back's) whose
 		// first delivery sent nothing is idle: starting, it would hold its
@@ -288,25 +288,25 @@ func activityDelivery() []transition {
 		// failed send's retry, the owner's, delivers it otherwise.
 		{Name: "nothing to send at its start", From: Starting, On: KindDeliveryFailed, When: startFoundNothing, To: Idle, Do: acts(slotGivenBack, deliver)},
 		{Name: "nothing went at its start", From: Starting, On: KindDeliveryFailed, When: startSendFailed, To: Idle, Do: acts(slotGivenBack)},
-		{Name: "delivery failed", From: Live, On: KindDeliveryFailed, When: currentConv, Type: fsm.Internal, Do: acts(slotGivenBack)},
-		{From: Live, On: KindDeliveryFailed, Else: true, Type: fsm.Ignore},
-		{Name: "delivered", From: Activity, On: KindDelivered, Type: fsm.Internal, Do: acts(delivered)},
-		{Name: "redeliver", From: Live, On: KindRedeliverDue, When: redeliverCurrent, Type: fsm.Internal, Do: acts(redeliver)},
-		{Name: "redelivery moot", From: Live, On: KindRedeliverDue, When: redeliverMoot, Type: fsm.Internal, Do: acts(dropRedeliver)},
+		{Name: "delivery failed", From: Live, On: KindDeliveryFailed, When: currentConv, Type: statechart.Internal, Do: acts(slotGivenBack)},
+		{From: Live, On: KindDeliveryFailed, Else: true, Type: statechart.Ignore},
+		{Name: "delivered", From: Activity, On: KindDelivered, Type: statechart.Internal, Do: acts(delivered)},
+		{Name: "redeliver", From: Live, On: KindRedeliverDue, When: redeliverCurrent, Type: statechart.Internal, Do: acts(redeliver)},
+		{Name: "redelivery moot", From: Live, On: KindRedeliverDue, When: redeliverMoot, Type: statechart.Internal, Do: acts(dropRedeliver)},
 	}
 }
 
 // activityTicket is what the agent declares, and changes to its ticket.
 func activityTicket() []transition {
 	return []transition{
-		{Name: "declared", From: Live, On: KindDeclare, Type: fsm.Internal, Do: acts(declare)},
-		{Name: "blockers changed", From: Live, On: KindBlockersChanged, Type: fsm.Internal, Do: acts(blockers)},
-		{Name: "blockers changed", From: Dead, On: KindBlockersChanged, Type: fsm.Internal, Do: acts(blockersQueued)},
-		{Name: "blockers told", From: Live, On: KindBlockersTold, Type: fsm.Internal, Do: acts(blockersTold)},
-		{Name: "blockers told", From: Dead, On: KindBlockersTold, Type: fsm.Internal, Do: acts(blockersTold)},
-		{Name: "repos added", From: Live, On: KindReposAdded, When: reposWanted, Type: fsm.Internal, Do: acts(syncRepos)},
-		{Name: "repos added during a sync", From: Live, On: KindReposAdded, When: reposDuringSync, Type: fsm.Internal, Do: acts(reposAgain)},
-		{Name: "worktrees made", From: Live, On: KindWorktreesSynced, When: reposCurrent, Type: fsm.Internal, Do: acts(reposSynced)},
+		{Name: "declared", From: Live, On: KindDeclare, Type: statechart.Internal, Do: acts(declare)},
+		{Name: "blockers changed", From: Live, On: KindBlockersChanged, Type: statechart.Internal, Do: acts(blockers)},
+		{Name: "blockers changed", From: Dead, On: KindBlockersChanged, Type: statechart.Internal, Do: acts(blockersQueued)},
+		{Name: "blockers told", From: Live, On: KindBlockersTold, Type: statechart.Internal, Do: acts(blockersTold)},
+		{Name: "blockers told", From: Dead, On: KindBlockersTold, Type: statechart.Internal, Do: acts(blockersTold)},
+		{Name: "repos added", From: Live, On: KindReposAdded, When: reposWanted, Type: statechart.Internal, Do: acts(syncRepos)},
+		{Name: "repos added during a sync", From: Live, On: KindReposAdded, When: reposDuringSync, Type: statechart.Internal, Do: acts(reposAgain)},
+		{Name: "worktrees made", From: Live, On: KindWorktreesSynced, When: reposCurrent, Type: statechart.Internal, Do: acts(reposSynced)},
 	}
 }
 
@@ -315,19 +315,19 @@ func activityEnd() []transition {
 	return []transition{
 		{Name: nameEnded, From: Live, On: KindEnd, When: hasNoConv, To: Done, Do: acts(endCleanup)},
 		// The conversation is stopped, and its exit ends the agent.
-		{From: Live, On: KindEnd, Else: true, Type: fsm.Ignore},
+		{From: Live, On: KindEnd, Else: true, Type: statechart.Ignore},
 		{Name: nameEnded, From: Dead, On: KindEnd, When: hasNoConv, To: Done, Do: acts(endCleanup)},
 		// A resume is under way: it is stopped as it lands, and its exit
 		// ends the agent.
-		{From: Dead, On: KindEnd, Else: true, Type: fsm.Ignore},
+		{From: Dead, On: KindEnd, Else: true, Type: statechart.Ignore},
 		{Name: nameEnded, From: Dead, On: KindHarnessExited, When: exitEnds, To: Done, Do: acts(endCleanup)},
-		{Name: "resumed after its end", From: Ended, On: KindResumed, When: resumeCurrent, Type: fsm.Internal, Do: acts(stopLanded)},
-		{Name: "resume over", From: Ended, On: KindResumeFailed, When: resumeCurrent, Type: fsm.Internal, Do: acts(dropConv)},
-		{Name: "finished", From: Live, On: KindFinished, Type: fsm.Internal, Do: acts(finished)},
-		{Name: "finished", From: Dead, On: KindFinished, Type: fsm.Internal, Do: acts(finished)},
-		{Name: "done didn't go through", From: Live, On: KindFinishFailed, When: inHandBack, Type: fsm.Internal, Do: acts(finishFailedHandBack)},
-		{Name: "done didn't go through", From: Live, On: KindFinishFailed, When: notInHandBack, Type: fsm.Internal, Do: acts(finishFailed)},
-		{Name: "done didn't go through", From: Dead, On: KindFinishFailed, Type: fsm.Internal, Do: acts(finishOver, recoverAgain)},
+		{Name: "resumed after its end", From: Ended, On: KindResumed, When: resumeCurrent, Type: statechart.Internal, Do: acts(stopLanded)},
+		{Name: "resume over", From: Ended, On: KindResumeFailed, When: resumeCurrent, Type: statechart.Internal, Do: acts(dropConv)},
+		{Name: "finished", From: Live, On: KindFinished, Type: statechart.Internal, Do: acts(finished)},
+		{Name: "finished", From: Dead, On: KindFinished, Type: statechart.Internal, Do: acts(finished)},
+		{Name: "done didn't go through", From: Live, On: KindFinishFailed, When: inHandBack, Type: statechart.Internal, Do: acts(finishFailedHandBack)},
+		{Name: "done didn't go through", From: Live, On: KindFinishFailed, When: notInHandBack, Type: statechart.Internal, Do: acts(finishFailed)},
+		{Name: "done didn't go through", From: Dead, On: KindFinishFailed, Type: statechart.Internal, Do: acts(finishOver, recoverAgain)},
 	}
 }
 
@@ -347,21 +347,21 @@ func activityIgnores() []transition {
 // hand-over stops the conversation, takes the lease and rotates the token.
 func lifecycleAttach() []transition {
 	return []transition{
-		{Name: "attach refused", From: Lifecycle, On: KindAttach, When: attachRefused, Type: fsm.Internal, Do: acts(attachRefuse)},
+		{Name: "attach refused", From: Lifecycle, On: KindAttach, When: attachRefused, Type: statechart.Internal, Do: acts(attachRefuse)},
 		{Name: "attaching", From: LifeLive, On: KindAttach, When: attachHandsOff, To: Attaching, Do: acts(attachBegin)},
-		{Name: "attach given up", From: Attaching, On: KindAttachAbandoned, When: abandonable, Type: fsm.Internal, Do: acts(attachGivenUp)},
-		{From: Attaching, On: KindAttachAbandoned, Else: true, Type: fsm.Ignore},
-		{Name: "stopped for the attach", From: Attaching, On: KindHarnessExited, When: exitForAttach, Type: fsm.Internal, Do: acts(handOver)},
+		{Name: "attach given up", From: Attaching, On: KindAttachAbandoned, When: abandonable, Type: statechart.Internal, Do: acts(attachGivenUp)},
+		{From: Attaching, On: KindAttachAbandoned, Else: true, Type: statechart.Ignore},
+		{Name: "stopped for the attach", From: Attaching, On: KindHarnessExited, When: exitForAttach, Type: statechart.Internal, Do: acts(handOver)},
 		{Name: "attach given up", From: Attaching, On: KindHarnessExited, When: exitGivesUpAttach, To: LifeLive, Do: acts(dropAttach)},
-		{From: Attaching, On: KindHarnessExited, Else: true, Type: fsm.Ignore},
+		{From: Attaching, On: KindHarnessExited, Else: true, Type: statechart.Ignore},
 		{Name: "handed over", From: Attaching, On: KindHandOverReady, When: handOverKeeps, To: LifeLive, Do: acts(handedOver)},
 		{Name: "released", From: Attaching, On: KindHandOverReady, When: handOverReleases, To: Ending, Do: acts(handedOver)},
-		{From: Attaching, On: KindHandOverReady, Else: true, Type: fsm.Ignore},
+		{From: Attaching, On: KindHandOverReady, Else: true, Type: statechart.Ignore},
 		{Name: "attach failed", From: Attaching, On: KindHandOverFailed, When: handOverCurrent, To: LifeLive, Do: acts(handOverFailed)},
-		{From: Attaching, On: KindHandOverFailed, Else: true, Type: fsm.Ignore},
+		{From: Attaching, On: KindHandOverFailed, Else: true, Type: statechart.Ignore},
 		// The attach outlives a done in the turn it waited for: if the
 		// finish goes through, the end refuses it; if not, it goes on.
-		{From: Attaching, On: KindFinishBegun, Type: fsm.Ignore},
+		{From: Attaching, On: KindFinishBegun, Type: statechart.Ignore},
 	}
 }
 
@@ -375,44 +375,44 @@ func lifecycleMoves() []transition {
 		{Name: "park refused", From: Parking, On: KindParkRefused, To: LifeLive, Do: acts(parkRefused)},
 		// A drain overtook the park: the agent stays live for the next
 		// daemon, so it mustn't be left marked parked.
-		{Name: "park refused", From: Draining, On: KindParkRefused, Type: fsm.Internal, Do: acts(unmarkParked, parkOver)},
-		{Name: "parked", From: Draining, On: KindHarnessExited, When: parkStopped, Type: fsm.Internal, Do: acts(parked)},
+		{Name: "park refused", From: Draining, On: KindParkRefused, Type: statechart.Internal, Do: acts(unmarkParked, parkOver)},
+		{Name: "parked", From: Draining, On: KindHarnessExited, When: parkStopped, Type: statechart.Internal, Do: acts(parked)},
 		{Name: "parked", From: Parking, On: KindHarnessExited, When: currentConv, To: Parked, Do: acts(parked)},
-		{From: Parking, On: KindHarnessExited, Else: true, Type: fsm.Ignore},
+		{From: Parking, On: KindHarnessExited, Else: true, Type: statechart.Ignore},
 		// Something for a parked agent wakes it: it is queued for a slot,
 		// and resumed when it gets one.
-		{Name: "wake", From: Parking, On: KindTell, Type: fsm.Internal, Do: acts(queueForSlot)},
-		{Name: "wake", From: Parked, On: KindTell, Type: fsm.Internal, Do: acts(queueForSlot)},
-		{Name: "wake", From: Parking, On: KindWake, Type: fsm.Internal, Do: acts(queueForSlot)},
-		{Name: "wake", From: Parked, On: KindWake, Type: fsm.Internal, Do: acts(queueForSlot)},
-		{Name: "wake", From: Parking, On: KindReposAdded, Type: fsm.Internal, Do: acts(queueForSlot)},
-		{Name: "wake", From: Parked, On: KindReposAdded, Type: fsm.Internal, Do: acts(queueForSlot)},
-		{Name: "unparking", From: Parked, On: KindSlotServed, When: unparkable, Type: fsm.Internal, Do: acts(unpark)},
-		{From: Parked, On: KindSlotServed, Else: true, Type: fsm.Ignore},
+		{Name: "wake", From: Parking, On: KindTell, Type: statechart.Internal, Do: acts(queueForSlot)},
+		{Name: "wake", From: Parked, On: KindTell, Type: statechart.Internal, Do: acts(queueForSlot)},
+		{Name: "wake", From: Parking, On: KindWake, Type: statechart.Internal, Do: acts(queueForSlot)},
+		{Name: "wake", From: Parked, On: KindWake, Type: statechart.Internal, Do: acts(queueForSlot)},
+		{Name: "wake", From: Parking, On: KindReposAdded, Type: statechart.Internal, Do: acts(queueForSlot)},
+		{Name: "wake", From: Parked, On: KindReposAdded, Type: statechart.Internal, Do: acts(queueForSlot)},
+		{Name: "unparking", From: Parked, On: KindSlotServed, When: unparkable, Type: statechart.Internal, Do: acts(unpark)},
+		{From: Parked, On: KindSlotServed, Else: true, Type: statechart.Ignore},
 		{Name: "unparked", From: Parked, On: KindResumed, When: resumeCurrent, To: LifeLive, Do: acts(unparked)},
 		{Name: "not unparked", From: Parked, On: KindResumeFailed, When: resumeGivesUp, To: Ending},
-		{From: Parked, On: KindResumeFailed, Else: true, Type: fsm.Ignore},
+		{From: Parked, On: KindResumeFailed, Else: true, Type: statechart.Ignore},
 		{Name: "given up", From: Parked, On: KindGiveUp, To: Ending},
-		{From: Parked, On: KindResumed, Else: true, Type: fsm.Ignore},
+		{From: Parked, On: KindResumed, Else: true, Type: statechart.Ignore},
 
-		{Name: "handed over", From: Draining, On: KindHandOverReady, When: handOverCurrent, Type: fsm.Internal, Do: acts(handedOver)},
-		{Name: "attach failed", From: Draining, On: KindHandOverFailed, When: handOverCurrent, Type: fsm.Internal, Do: acts(handOverFailed)},
+		{Name: "handed over", From: Draining, On: KindHandOverReady, When: handOverCurrent, Type: statechart.Internal, Do: acts(handedOver)},
+		{Name: "attach failed", From: Draining, On: KindHandOverFailed, When: handOverCurrent, Type: statechart.Internal, Do: acts(handOverFailed)},
 
 		// A daemon stop keeps its queue place, in state.db, for the next.
-		{Name: "queued for the next start", From: Draining, On: KindTell, When: inNoTurn, Type: fsm.Internal, Do: acts(queueForSlot)},
-		{From: Draining, On: KindTell, Else: true, Type: fsm.Ignore},
+		{Name: "queued for the next start", From: Draining, On: KindTell, When: inNoTurn, Type: statechart.Internal, Do: acts(queueForSlot)},
+		{From: Draining, On: KindTell, Else: true, Type: statechart.Ignore},
 
 		// A drain overtakes anything but an end, and an end overtakes
 		// anything.
 		{Name: "draining", From: Overridable, On: KindDrainBegun, To: Draining, Do: acts(draining)},
 		{Name: "ending", From: Lifecycle, On: KindEnd, To: Ending, Do: acts(ending)},
-		{From: Ending, On: KindEnd, Type: fsm.Ignore},
+		{From: Ending, On: KindEnd, Type: statechart.Ignore},
 		// The owner's end work is done only once the agent has ended, so
 		// this is the agent's last move.
-		{From: Over, On: KindEndWorkDone, Type: fsm.Ignore},
+		{From: Over, On: KindEndWorkDone, Type: statechart.Ignore},
 		{Name: "over", From: Lifecycle, On: KindEndWorkDone, When: hasEnded, To: Over},
-		{From: Lifecycle, On: KindEndWorkDone, Else: true, Type: fsm.Ignore},
-		{Name: "a hand-over after the end", From: Ending, On: KindHandOverReady, Type: fsm.Internal, Do: acts(staleHandOver)},
+		{From: Lifecycle, On: KindEndWorkDone, Else: true, Type: statechart.Ignore},
+		{Name: "a hand-over after the end", From: Ending, On: KindHandOverReady, Type: statechart.Internal, Do: acts(staleHandOver)},
 	}
 }
 
@@ -429,7 +429,7 @@ func lifecycleIgnores() []transition {
 func turnMoves() []transition {
 	return []transition{
 		{Name: "turn started", From: NoTurn, On: KindTurnStarted, When: currentConv, To: Turning, Do: acts(turnBegan)},
-		{Name: "turn started", From: Turning, On: KindTurnStarted, When: currentConv, Type: fsm.Internal, Do: acts(turnBegan)},
+		{Name: "turn started", From: Turning, On: KindTurnStarted, When: currentConv, Type: statechart.Internal, Do: acts(turnBegan)},
 		{Name: "turn started", From: Settling, On: KindTurnStarted, When: currentConv, To: Turning, Do: acts(turnBegan)},
 		{Name: "slot taken", From: NoTurn, On: KindDelivered, When: deliveredTurn, To: Turning, Do: acts(slotTaken)},
 
@@ -440,9 +440,9 @@ func turnMoves() []transition {
 
 		{Name: "conversation gone", From: Turning, On: KindHarnessExited, When: currentConv, To: NoTurn, Do: acts(convGone)},
 		{Name: "conversation gone", From: Settling, On: KindHarnessExited, When: currentConv, To: NoTurn, Do: acts(convGone)},
-		{Name: "conversation gone", From: NoTurn, On: KindHarnessExited, When: currentConv, Type: fsm.Internal, Do: acts(convGone)},
+		{Name: "conversation gone", From: NoTurn, On: KindHarnessExited, When: currentConv, Type: statechart.Internal, Do: acts(convGone)},
 
-		{Name: "slot served", From: NoTurn, On: KindSlotServed, When: canDeliver, Type: fsm.Internal, Do: acts(deliver)},
+		{Name: "slot served", From: NoTurn, On: KindSlotServed, When: canDeliver, Type: statechart.Internal, Do: acts(deliver)},
 		// A joined session that went mid-turn is replaced by the resume: its
 		// turn went with it.
 		{Name: "turn gone with the session", From: Turning, On: KindHandBack, When: handBackResumes, To: NoTurn},
@@ -453,11 +453,11 @@ func turnMoves() []transition {
 // running turn, or left for the turn's end.
 func turnTells() []transition {
 	return []transition{
-		{Name: "yield", From: Turning, On: KindYieldRequested, When: canYield, Type: fsm.Internal, Do: acts(requestYield)},
+		{Name: "yield", From: Turning, On: KindYieldRequested, When: canYield, Type: statechart.Internal, Do: acts(requestYield)},
 		ignore(Turn, KindYieldRequested)[0],
-		{Name: "interrupt", From: Turning, On: KindTell, When: tellInterrupts, Type: fsm.Internal, Do: acts(interrupt)},
-		{Name: "steer", From: Turning, On: KindTell, When: tellSteers, Type: fsm.Internal, Do: acts(steer)},
-		{Name: "deliver", From: NoTurn, On: KindTell, When: canDeliver, Type: fsm.Internal, Do: acts(deliver)},
+		{Name: "interrupt", From: Turning, On: KindTell, When: tellInterrupts, Type: statechart.Internal, Do: acts(interrupt)},
+		{Name: "steer", From: Turning, On: KindTell, When: tellSteers, Type: statechart.Internal, Do: acts(steer)},
+		{Name: "deliver", From: NoTurn, On: KindTell, When: canDeliver, Type: statechart.Internal, Do: acts(deliver)},
 		ignore(Turn, KindTell)[0],
 		// Stale or person's events, and those the other regions take.
 		ignore(Turn, KindTurnStarted)[0],
@@ -485,11 +485,11 @@ func settlingIgnores() []transition {
 		KindHandOverReady, KindHandOverFailed, KindWorktreesSynced, KindResume, KindResumed, KindResumeFailed,
 		KindGiveUp, KindFinished, KindFinishFailed, KindSettle, KindFinishBegun, KindEndWorkDone, KindRestored,
 	),
-		transition{From: Settling, On: KindTurnStarted, Else: true, Type: fsm.Ignore},
-		transition{From: Settling, On: KindSettleFacts, Else: true, Type: fsm.Ignore},
-		transition{From: Settling, On: KindHarnessExited, Else: true, Type: fsm.Ignore},
+		transition{From: Settling, On: KindTurnStarted, Else: true, Type: statechart.Ignore},
+		transition{From: Settling, On: KindSettleFacts, Else: true, Type: statechart.Ignore},
+		transition{From: Settling, On: KindHarnessExited, Else: true, Type: statechart.Ignore},
 		// A message that comes now may have missed the facts' read: the
 		// settle delivers it.
-		transition{Name: "message while settling", From: Settling, On: KindTell, Type: fsm.Internal, Do: acts(noteWaiting)},
+		transition{Name: "message while settling", From: Settling, On: KindTell, Type: statechart.Internal, Do: acts(noteWaiting)},
 	)
 }

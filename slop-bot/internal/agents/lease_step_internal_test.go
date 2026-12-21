@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lowaa/go-fsm/fsmactor"
 	"github.com/lowaa/go-server-kit/clock"
+	"github.com/lowaa/go-statechart/chartactor"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -223,8 +223,8 @@ func (noTickets) Get(context.Context, ident.TicketID) (*tickets.Ticket, error) {
 // had is its transitions' to settle.
 func TestALeaseAgreesWithTheMachineWhateverCameOfItsCall(t *testing.T) {
 	t.Parallel()
-	withdrawn := fmt.Errorf("%w: %w", fsmactor.ErrWithdrawn, context.Canceled)
-	abandoned := fmt.Errorf("%w: %w", fsmactor.ErrAbandoned, context.Canceled)
+	withdrawn := fmt.Errorf("%w: %w", chartactor.ErrWithdrawn, context.Canceled)
+	abandoned := fmt.Errorf("%w: %w", chartactor.ErrAbandoned, context.Canceled)
 	for name, c := range map[string]struct {
 		err error
 		// held is whether the lease is held after.
@@ -234,8 +234,8 @@ func TestALeaseAgreesWithTheMachineWhateverCameOfItsCall(t *testing.T) {
 		"a join the machine refused": {err: agentfsm.ErrNotLive, held: true},
 		"a join withdrawn":           {err: withdrawn},
 		"a join cancelled, unqueued": {err: context.Canceled},
-		"a join its actor closed on": {err: fsmactor.ErrClosed},
-		"a join dropped at close":    {err: fsmactor.ErrDropped},
+		"a join its actor closed on": {err: chartactor.ErrClosed},
+		"a join dropped at close":    {err: chartactor.ErrDropped},
 		"a join given up as it ran":  {err: abandoned},
 	} {
 		t.Run(name, func(t *testing.T) {

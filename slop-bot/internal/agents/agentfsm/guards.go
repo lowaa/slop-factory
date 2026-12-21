@@ -1,14 +1,14 @@
 package agentfsm
 
 import (
-	"github.com/lowaa/go-fsm"
+	"github.com/lowaa/go-statechart"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 )
 
 type (
-	guard = fsm.Guard[State, Event, *agentCtx]
-	view  = fsm.View[State]
+	guard = statechart.Guard[State, Event, *agentCtx]
+	view  = statechart.View[State]
 )
 
 // when names a guard over any event.

@@ -12,9 +12,9 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/lowaa/go-fsm"
-	"github.com/lowaa/go-fsm/fsmactor"
 	"github.com/lowaa/go-server-kit/clock"
+	"github.com/lowaa/go-statechart"
+	"github.com/lowaa/go-statechart/chartactor"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentfsm"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
@@ -23,8 +23,8 @@ import (
 
 type (
 	// Handled is what the actor gives AfterEvent.
-	Handled = fsmactor.Handled[agentfsm.State, agentfsm.Event, *agentfsm.Ctx]
-	work    = fsmactor.Work[agentfsm.State, agentfsm.Event, *agentfsm.Ctx]
+	Handled = chartactor.Handled[agentfsm.State, agentfsm.Event, *agentfsm.Ctx]
+	work    = chartactor.Work[agentfsm.State, agentfsm.Event, *agentfsm.Ctx]
 )
 
 // Writer is the store a Store writes through: state.Agents.
@@ -82,7 +82,7 @@ type Store struct {
 	// one scheduled for a record since cleaned, whose timer had fired when
 	// it was stopped.
 	wait    time.Duration
-	pending *fsmactor.Pending
+	pending *chartactor.Pending
 	round   int
 }
 
@@ -121,7 +121,7 @@ func (s *Store) Commit(ctx context.Context, c *agentfsm.Commit) error {
 func (s *Store) AfterEvent(_ context.Context, h *Handled) { s.arm(h.Work) }
 
 // Flush writes a record that failed once more, as the daemon stops, and
-// logs one it can't. Call it once the actor is done (fsmactor's Done),
+// logs one it can't. Call it once the actor is done (chartactor's Done),
 // whose timers no longer run; ctx bounds the try.
 func (s *Store) Flush(ctx context.Context) error {
 	if s.dirty == nil {
@@ -220,7 +220,7 @@ func (s *Store) arm(w *work) {
 	}
 	s.wait = min(max(2*s.wait, s.opts.Backoff.First), s.opts.Backoff.Max)
 	round := s.round
-	s.pending = w.Later(s.wait, func(ctx context.Context, _ fsm.View[agentfsm.State], _ *agentfsm.Ctx, w *work) {
+	s.pending = w.Later(s.wait, func(ctx context.Context, _ statechart.View[agentfsm.State], _ *agentfsm.Ctx, w *work) {
 		if round == s.round {
 			s.rewrite(ctx, w)
 		}

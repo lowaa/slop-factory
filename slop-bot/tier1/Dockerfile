@@ -5,7 +5,7 @@
 #
 # Build context is the repo root: slop-bot depends on ticketing through
 # go.work, not a tagged release, so its source has to be in the context.
-FROM golang:1.27.4-bookworm AS test
+FROM golang:1.27.5-bookworm AS test
 
 # gcc comes with the golang image (for -race); procps because tests signal
 # and inspect processes.
