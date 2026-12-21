@@ -19,9 +19,12 @@ const attention = {
   ...busy,
   agents: busy.agents.map(a => a.ticket === "8" ? { ...a, state: "waiting_merge" } : a),
   questions: [{ ...busy.questions[0], recommend: "Yes" }],
-  unread: [1n, 2n].map(id => create(MessageSchema, { id, sender: "worker-8", kind: "system", ticket: "8", body: "worker-8 keeps stopping without saying why" })),
+  unread: [
+    ...[1n, 2n].map(id => create(MessageSchema, { id, sender: "worker-8", kind: "system", ticket: "8", body: "worker-8 keeps stopping without saying why" })),
+    create(MessageSchema, { id: 3n, sender: "worker-7", kind: "system", ticket: "7", body: "worker-7 has gone quiet for 15m mid-turn." }),
+  ],
   attention: create(AttentionSchema, { count: 6n, items: [...busy.attention!.items, { kind: "merge", count: 1n, agent: "worker-8", ticket: "8" },
-    { kind: "stalled", count: 1n, agent: "worker-7", ticket: "7" }, { kind: "unassigned", count: 1n, ticket: "8" },
+    { kind: "stalled", count: 1n, agent: "worker-7", ticket: "7", messageIds: [3n] }, { kind: "unassigned", count: 1n, ticket: "8" },
     { kind: "message", count: 2n, agent: "worker-8", ticket: "8", messageIds: [1n, 2n] }] }),
 };
 
@@ -31,6 +34,7 @@ export const Decisions: StoryObj = {
     await expect(await canvas.findByText("Recommended · Yes")).toBeVisible();
     await expect(canvas.getByRole("heading", { name: "Needs attention · 6" })).toBeVisible();
     await expect(canvas.getByRole("heading", { name: "Stalled worker" })).toBeVisible();
+    await expect(canvas.getByText(/worker-7 has gone quiet for 15m mid-turn\. Steer it/)).toBeVisible();
     await expect(canvas.getByRole("heading", { name: "Agent-filed ticket" })).toBeVisible();
     await expect(canvas.getByRole("heading", { name: "Message from worker-8 · 2 times" })).toBeVisible();
     await expect(canvas.getAllByText("worker-8 keeps stopping without saying why")).toHaveLength(1);

@@ -208,12 +208,15 @@ function MessageItem({ item, data, tickets }: ItemProps) {
   );
 }
 
-function StalledItem({ item, tickets }: ItemProps) {
+// Its stall notices are its own: show the latest, not each as a message.
+function StalledItem({ item, data, tickets }: ItemProps) {
+  const notice = data.unread.findLast(message => item.messageIds.includes(message.id));
   return (
     <section>
       <h3>Stalled worker</h3>
       <Target ticket={tickets.get(item.ticket)} agent={item.agent} item={"stalled-" + item.agent} />
-      <p>It stopped without saying why. Steer it with a message below.</p>
+      {notice && <small><When at={notice.createdAt} /></small>}
+      <p>{notice?.body ?? "It stopped without saying why."} Steer it with a message below.</p>
     </section>
   );
 }
