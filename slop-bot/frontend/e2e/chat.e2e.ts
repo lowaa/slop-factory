@@ -6,7 +6,7 @@ import { readdirSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { chromium, type Page } from "playwright";
-import { fixture } from "./fixture.ts";
+import { fixture, workerStatus } from "./fixture.ts";
 
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 const message = (page: Page) => page.getByRole("textbox", { name: "Message", exact: true });
@@ -146,12 +146,7 @@ await test("isolated orchestration survives busy workers, scope changes, provide
   }
   await desktop.goto(daemon.origin);
   await button(desktop, "Create conversation").click();
-  await desktop.waitForFunction(async () => {
-    const result = await fetch("/api/slopbot.web.v1.WebService/GetDashboard", {
-      method: "POST", headers: { "Connect-Protocol-Version": "1", "Content-Type": "application/json" }, body: "{}",
-    });
-    return (await result.json()).agents?.[0]?.state === "working";
-  });
+  await workerStatus(desktop, "state", "working");
   assert.match(box.cli("status"), /pool 1\/1/);
   await send(desktop, "global prompt");
   await desktop.getByText(/echo:global prompt/).waitFor();

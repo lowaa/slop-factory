@@ -3,7 +3,7 @@ import { appendFileSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { chromium, type Page } from "playwright";
-import { fixture } from "./fixture.ts";
+import { fixture, workerStatus } from "./fixture.ts";
 
 function line(content: string) {
   return JSON.stringify({ type: "message", message: { role: "assistant", content } }) + "\n";
@@ -12,12 +12,7 @@ function line(content: string) {
 async function seed(page: Page, box: ReturnType<typeof fixture>, origin: string) {
   box.cli("ticket", "create", "--title", "Watch example", "--repo", "sample", "--assign", "--status", "open");
   await page.goto(origin);
-  await page.waitForFunction(async () => {
-    const result = await fetch("/api/slopbot.web.v1.WebService/GetDashboard", {
-      method: "POST", headers: { "Connect-Protocol-Version": "1", "Content-Type": "application/json" }, body: "{}",
-    });
-    return (await result.json()).agents?.[0]?.state === "stalled";
-  });
+  await workerStatus(page, "state", "stalled");
   const prefix = ".fake-pi-session-";
   const file = readdirSync(join(box.home, "workspace", "t1-sample")).find(name => name.startsWith(prefix));
   assert.ok(file);
@@ -99,11 +94,11 @@ async function reconnect(page: Page, file: string) {
 
 await test("Watch pages and resumes an isolated Pi transcript", { timeout: 120000 }, async t => {
   const box = fixture();
-  t.after(box.clean);
+  let stop: (() => Promise<void>) | undefined;
+  t.after(async () => { await stop?.(); box.clean(); });
   box.build();
   const daemon = await box.start();
-  let stop = daemon.stop;
-  t.after(() => stop());
+  stop = daemon.stop;
   const browser = await chromium.launch();
   t.after(() => browser.close());
   const desktop = await browser.newPage({ viewport: { width: 1280, height: 800 }, colorScheme: "light" });
