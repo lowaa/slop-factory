@@ -1,11 +1,22 @@
 import { h } from "../dom";
 import { humanize } from "../columns";
 import { timeAgo } from "../format";
-import type { AgentStatus } from "../types";
+import type { AgentStatus, Ticket } from "../types";
 import { SessionTranscript } from "./transcript_panel";
 import "./agents_panel.scss";
 
-function stateLabel(agent: AgentStatus): string {
+/**
+ * Agent state is the internal FSM leaf. `waiting_merge` is also what
+ * `slop-bot wait` parks on, so a lead waiting between child sweeps shows
+ * waiting_merge while its epic is still lead_working: name the ticket's
+ * workflow context rather than calling every parked lead "Waiting Merge".
+ */
+function stateLabel(agent: AgentStatus, stage?: string): string {
+  if (agent.state === "waiting_merge") {
+    if (stage === "in_review" || stage === "reviewing") return "Waiting for review";
+    if (stage === "approved" || stage === "merging") return "Waiting to merge";
+    return "Waiting";
+  }
   return agent.parked_at ? `${humanize(agent.state)} (parked)` : humanize(agent.state);
 }
 
@@ -32,6 +43,7 @@ export class AgentsPanel {
   private loading = false;
   private error: string | null = null;
   private agents: AgentStatus[] = [];
+  private stages = new Map<string, string>();
   private activeId: string | null = null;
   private activeMeta: AgentStatus | null = null;
   private activeEnded = false;
@@ -90,9 +102,15 @@ export class AgentsPanel {
     this.onClose();
   }
 
-  show(agents: AgentStatus[]): void {
+  show(agents: AgentStatus[], tickets: Ticket[] = []): void {
     if (!this.openFlag) return;
     this.agents = agents;
+    const stages = new Map<string, string>();
+    for (const ticket of tickets) {
+      const stage = ticket.workflow?.stage || ticket.status;
+      if (stage) stages.set(ticket.id, stage);
+    }
+    this.stages = stages;
     this.loading = false;
     this.error = null;
     if (this.activeId) {
@@ -158,6 +176,7 @@ export class AgentsPanel {
       loading: this.loading,
       error: this.error,
       agents: this.agents,
+      stages: Object.fromEntries(this.stages),
     });
     if (signature === this.signature) return;
     this.signature = signature;
@@ -182,6 +201,7 @@ export class AgentsPanel {
           agent.last_tool ? `tool ${agent.last_tool}` : "",
           agent.since ? `in state ${timeAgo(agent.since)}` : "",
         ].filter(Boolean);
+        const stage = this.stages.get(agent.ticket);
         return h(
           "button",
           {
@@ -194,7 +214,7 @@ export class AgentsPanel {
           h(
             "div",
             { class: "agents__row-head" },
-            h("span", { class: `agents__state agents__state--${agent.state}`, "data-testid": "agent-row-state", text: stateLabel(agent) }),
+            h("span", { class: `agents__state agents__state--${agent.state}`, "data-testid": "agent-row-state", text: stateLabel(agent, stage) }),
             h("span", { class: "agents__id", text: agent.id }),
           ),
           h(
@@ -273,7 +293,7 @@ export class AgentsPanel {
     const view = this.detail;
     if (!view) return;
     view.stateEl.className = `agents__state agents__state--${agent.state}`;
-    view.stateEl.textContent = stateLabel(agent);
+    view.stateEl.textContent = stateLabel(agent, this.stages.get(agent.ticket));
     view.idEl.textContent = agent.id;
     view.endedEl.hidden = !this.activeEnded;
 
