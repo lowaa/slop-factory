@@ -282,6 +282,12 @@ cd "${MODULE}"
 # Resolve sibling imports through the same workspace as the build.
 # (LINT_GOWORK: the tests lint scratch modules outside it.)
 export GOWORK="${LINT_GOWORK:-${REPO}/go.work}"
+# The toolchain the workspace selects, ahead of an older installed Go. The go
+# command switches to it by itself, but deadcode runs go outside the workspace,
+# where the installed one answers and its version rejects the newer standard
+# library.
+GOROOT_BIN="$(go env GOROOT)/bin"
+export PATH="${GOROOT_BIN}:${PATH}"
 NESTED="$(find . -mindepth 2 -name go.mod -not -path '*/node_modules/*' | sed -e 's|^\./||' -e 's|[^/]*$||')"
 
 failed=()

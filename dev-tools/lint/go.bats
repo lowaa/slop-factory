@@ -10,7 +10,9 @@ setup() {
   require_command go
   MOD="${BATS_TEST_TMPDIR}/m"
   mkdir -p "${MOD}/cmd/m"
-  printf 'module example.com/m\n\ngo 1.27.4\n' > "${MOD}/go.mod"
+  # The repo's version, so these fetch no toolchain the repo doesn't use.
+  GO_LINE="$(grep '^go ' "${BATS_TEST_DIRNAME}/../../go.work")"
+  printf 'module example.com/m\n\n%s\n' "${GO_LINE}" > "${MOD}/go.mod"
   # Outside the repo's go.work, so linted on its own.
   export LINT_GOWORK=off
   write a.go 'package m
@@ -84,11 +86,17 @@ lib/l.go ST1000"
 @test "a go list that fails stops the run instead of skipping the package doc check" {
   local real shim="${BATS_TEST_TMPDIR}/shim"
   real="$(command -v go)"
-  mkdir -p "${shim}"
-  # Fails only go.sh's own listing, so staticcheck itself still runs.
-  printf '#!/usr/bin/env bash\n[[ "$*" == *"{{.ImportPath}} {{.Name}}"* ]] && exit 1\nexec %q "$@"\n' "${real}" > "${shim}/go"
-  chmod +x "${shim}/go"
-  PATH="${shim}:${PATH}" run lint --only=staticcheck --rebaseline
+  mkdir -p "${shim}/bin"
+  # Fails only go.sh's own listing, so staticcheck itself still runs. It
+  # names itself as the GOROOT, whose bin go.sh puts first on PATH.
+  cat > "${shim}/bin/go" << EOF
+#!/usr/bin/env bash
+[[ "\$*" == "env GOROOT" ]] && { echo "${shim}"; exit; }
+[[ "\$*" == *"{{.ImportPath}} {{.Name}}"* ]] && exit 1
+exec "${real}" "\$@"
+EOF
+  chmod +x "${shim}/bin/go"
+  PATH="${shim}/bin:${PATH}" run lint --only=staticcheck --rebaseline
   assert_failure
   assert_output --partial "could not list the packages for ST1000"
   [ ! -e "${MOD}/lint_baseline/staticcheck.txt" ]
@@ -148,9 +156,9 @@ ${body}
 func busyInTest(n int) int {
 ${body}
 }"
-  write nested/go.mod 'module example.com/nested
+  write nested/go.mod "module example.com/nested
 
-go 1.27.4'
+${GO_LINE}"
   write nested/f.go "package nested
 
 func Busy(n int) int {
@@ -186,6 +194,24 @@ func Unwired() {}'
   printf 'h.go Unwired #42\n' > "${MOD}/deadcode/allowlist.txt"
   run lint --only=deadcode
   assert_success
+}
+
+@test "the tools run the selected toolchain's go, not an older one on PATH" {
+  local real old="${BATS_TEST_TMPDIR}/old"
+  real="$(command -v go)"
+  mkdir -p "${old}" "${MOD}/deadcode"
+  # An installed Go that is too old: it can find the selected toolchain and
+  # build the tools with it, and nothing else.
+  cat > "${old}/go" << EOF
+#!/usr/bin/env bash
+[[ "\$1" == env || "\$1" == build ]] && exec "${real}" "\$@"
+echo "the old go ran: \$*" >&2
+exit 1
+EOF
+  chmod +x "${old}/go"
+  PATH="${old}:${PATH}" run lint --only=deadcode
+  assert_success
+  refute_output --partial "the old go ran"
 }
 
 @test "an unknown tool is a usage error" {
