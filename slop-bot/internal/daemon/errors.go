@@ -75,6 +75,7 @@ var ErrorCodes = sync.OnceValue(func() *control.Errors {
 		control.ErrorCode{Err: agents.ErrTicketEnded, Code: "ticket_ended", Status: http.StatusConflict},
 		control.ErrorCode{Err: agents.ErrNotInDiscussion, Code: "not_in_discussion", Status: http.StatusConflict},
 		control.ErrorCode{Err: agents.ErrNotInReview, Code: "not_in_review", Status: http.StatusConflict},
+		control.ErrorCode{Err: agents.ErrNotYourRole, Code: "not_your_role", Status: http.StatusConflict},
 		control.ErrorCode{Err: agents.ErrWorkflowOff, Code: "workflow_off", Status: http.StatusConflict},
 		control.ErrorCode{Err: agents.ErrNoWorkflow, Code: "no_workflow", Status: http.StatusConflict},
 		control.ErrorCode{Err: agents.ErrUnknownAction, Code: "unknown_review_action", Status: http.StatusBadRequest},

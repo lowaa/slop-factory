@@ -27,6 +27,11 @@ func ownTicket(status tickets.Status) *tickets.Ticket {
 }
 
 // filedBy1 is a ticket (id 9) that agent1 filed from ticket 1.
+func blockedBy(t *tickets.Ticket) *tickets.Ticket {
+	t.BlockedBy = []tickets.TicketRef{{ID: "2", Title: "blocker", Status: open}}
+	return t
+}
+
 func filedBy1(status tickets.Status) *tickets.Ticket {
 	return &tickets.Ticket{ID: "9", Status: status, CreatedBy: agent1, Parent: "1"}
 }
@@ -279,7 +284,7 @@ func TestCheckChange(t *testing.T) {
 		"user into in_progress, free":        {user, urgentOff, ownTicket(open), tickets.TicketChange{Status: ptr(inProgress)}, nil},
 		"discussion to in_progress, blocked": {user, urgentOff, blocked(discussion), tickets.TicketChange{Status: ptr(inProgress)}, tickets.ErrBlocked},
 		"in_progress edit, blocked":          {user, urgentOff, blocked(inProgress), tickets.TicketChange{Status: ptr(inProgress), Title: ptr("t")}, nil},
-		"blocked ticket to done":             {user, urgentOff, blocked(inProgress), tickets.TicketChange{Status: ptr(done)}, nil},
+		"blocked ticket to done":             {user, urgentOff, blocked(inProgress), tickets.TicketChange{Status: ptr(done)}, tickets.ErrBlocked},
 		"blocked ticket to discussion":       {user, urgentOff, blocked(open), tickets.TicketChange{Status: ptr(discussion)}, nil},
 
 		// agent on its own ticket
@@ -316,6 +321,9 @@ func TestCheckChange(t *testing.T) {
 		"agent cancels filed open":                     {agent1, urgentOff, filedBy1(open), tickets.TicketChange{Status: ptr(cancelled)}, nil},
 		"agent cancels filed preparing":                {agent1, urgentOff, filedBy1(preparing), tickets.TicketChange{Status: ptr(cancelled)}, nil},
 		"parent agent marks child in_progress done":    {agent1, urgentOff, filedBy1(inProgress), tickets.TicketChange{Status: ptr(done)}, nil},
+		"parent agent marks child preparing done":      {agent1, urgentOff, filedBy1(preparing), tickets.TicketChange{Status: ptr(done), Comment: ptr("merged")}, nil},
+		"parent agent marks child open done":           {agent1, urgentOff, filedBy1(open), tickets.TicketChange{Status: ptr(done), Comment: ptr("merged")}, nil},
+		"parent agent blocked child to done":           {agent1, urgentOff, blockedBy(filedBy1(preparing)), tickets.TicketChange{Status: ptr(done), Comment: ptr("merged")}, tickets.ErrBlocked},
 		"parent agent cannot edit child while closing": {agent1, urgentOff, filedBy1(inProgress), tickets.TicketChange{Status: ptr(done), Title: ptr("t")}, tickets.ErrNotEditable},
 		"non-parent agent cannot mark child done":      {agent2, urgentOff, filedBy1(inProgress), tickets.TicketChange{Status: ptr(done)}, tickets.ErrStatusNotPermitted},
 		"agent opens filed preparing":                  {agent1, urgentOff, filedBy1(preparing), tickets.TicketChange{Status: ptr(open)}, tickets.ErrStatusNotPermitted},

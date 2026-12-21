@@ -321,3 +321,53 @@ func TestDecideRefusesBadPrincipalWorkflowAndStage(t *testing.T) {
 	off := newFixture(t, "harnesses: {claude-code: {}}\n")
 	assert.ErrorIs(t, off.mgr.Decide(ctx, ident.UserPrincipal(), tk.ID, "approve", ""), agents.ErrWorkflowOff)
 }
+
+func TestWorkflowDevStartAdvancesPreparingTaskToInProgress(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, roleCfg)
+	ctx := f.ctx()
+	tk, err := f.tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{
+		Title: "Agent task", Assignee: "ada", Repos: []string{"app"}, Status: tickets.StatusPreparing,
+	})
+	require.NoError(t, err)
+	_, err = f.state.Workflow.Ensure(ctx, &state.Workflow{
+		TicketID: tk.ID, Kind: "task", Role: briefing.RoleDev, Stage: "dev_ready",
+	})
+	require.NoError(t, err)
+	f.mgr.Kick()
+	f.await(agents.EventSpawned, heldFor(tk.ID))
+	f.mgr.WaitStarts()
+	assert.Equal(t, tickets.StatusInProgress, f.ticket(tk.ID).Status)
+	wf, err := f.state.Workflow.Get(ctx, tk.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "dev_working", wf.Stage)
+}
+
+func TestBlockedWorkflowTaskDoesNotSpawnOrAdvance(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, roleCfg)
+	ctx := f.ctx()
+	blocker, err := f.tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: "blocker", Assignee: "", Repos: []string{"app"}})
+	require.NoError(t, err)
+	tk, err := f.tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{
+		Title: "Blocked task", Assignee: "ada", Repos: []string{"app"}, Status: tickets.StatusPreparing,
+		BlockedOn: []ident.TicketID{blocker.ID},
+	})
+	require.NoError(t, err)
+	_, err = f.state.Workflow.Ensure(ctx, &state.Workflow{
+		TicketID: tk.ID, Kind: "task", Role: briefing.RoleDev, Stage: "dev_ready",
+	})
+	require.NoError(t, err)
+	f.mgr.Kick()
+	f.mgr.WaitStarts()
+	_, err = f.state.Agents.LiveForTicket(ctx, tk.ID)
+	assert.ErrorIs(t, err, state.ErrNotFound, "a blocked preparing task starts no agent")
+	assert.Equal(t, tickets.StatusPreparing, f.ticket(tk.ID).Status, "and holds no slot or advance")
+	// Unblocking starts it and advances the ticket.
+	_, err = f.tickets.RemoveBlocker(ctx, ident.UserPrincipal(), tk.ID, blocker.ID)
+	require.NoError(t, err)
+	f.mgr.Kick()
+	f.await(agents.EventSpawned, heldFor(tk.ID))
+	f.mgr.WaitStarts()
+	assert.Equal(t, tickets.StatusInProgress, f.ticket(tk.ID).Status)
+}

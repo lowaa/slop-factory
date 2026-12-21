@@ -108,6 +108,19 @@ func (m *Manager) reviewSubmit(c *reviewCall) error {
 
 func (m *Manager) reviewApprove(c *reviewCall) error {
 	if c.wf.Role != briefing.RoleReview {
+		// The PR may have merged while this reviewer was still running: the
+		// merge escalation moves the workflow to merging and clears Role.
+		// Accept the reviewer's approval, record its verdict, stop it
+		// cleanly and leave the stage in merging for the lead to close.
+		if c.wf.Stage == "merging" && (c.a.Pool == state.PoolReview || c.wf.ReviewAgent == c.a.ID) {
+			c.wf.ReviewAgent = c.a.ID
+			if err := m.opts.State.Workflow.Upsert(c.ctx, c.wf); err != nil {
+				return err
+			}
+			m.reviewComment(c.ctx, c.principal, c.a.Ticket, c.note)
+			m.stopKeeping(c.ctx, c.r, "review approved after merge")
+			return nil
+		}
 		return fmt.Errorf("%w: only the reviewer approves (this agent is %q)", ErrNotYourRole, c.wf.Role)
 	}
 	c.wf.Stage, c.wf.Role, c.wf.ReviewAgent = "approved", "", c.a.ID

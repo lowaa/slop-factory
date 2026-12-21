@@ -133,3 +133,44 @@ func TestABareMergeCommentGrantsTheLiveAgentsMerge(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, granted, "a bare merge comment from the user grants the live agent's merge")
 }
+
+func TestReviewerApprovesAfterThePRHasMerged(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, roleCfg)
+	ctx := f.ctx()
+	tk := f.workflowTask("Merged before approve")
+	f.await(agents.EventSpawned, heldFor(tk.ID))
+	s1 := f.session()
+	_ = f.user(s1)
+	dev := f.agentFor(tk.ID)
+	f.roleTurn(s1, func() {
+		inProgress := tickets.StatusInProgress
+		_, err := f.tickets.Update(ctx, ident.UserPrincipal(), tk.ID, &tickets.TicketChange{Status: &inProgress})
+		require.NoError(t, err)
+		require.NoError(t, f.mgr.Review(ctx, ident.AgentPrincipal(dev.ID, tk.ID), "submit", "https://example.test/pr/5", "ready"))
+	})
+	f.await(agents.EventFinished, nil)
+	f.await(agents.EventSpawned, heldFor(tk.ID))
+	s2 := f.session()
+	_ = f.user(s2)
+	reviewer := f.agentFor(tk.ID)
+	wf, err := f.state.Workflow.Get(ctx, tk.ID)
+	require.NoError(t, err)
+	wf.Stage, wf.Role = "merging", ""
+	require.NoError(t, f.state.Workflow.Upsert(ctx, wf))
+
+	f.roleTurn(s2, func() {
+		require.NoError(t, f.mgr.Review(ctx, ident.AgentPrincipal(reviewer.ID, tk.ID), "approve", "", "approved after merge"))
+	})
+	f.await(agents.EventFinished, nil)
+	wf, err = f.state.Workflow.Get(ctx, tk.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "merging", wf.Stage, "the merge stage and the lead's escalation stay")
+	assert.Equal(t, "", wf.Role)
+	assert.Equal(t, reviewer.ID, wf.ReviewAgent, "the reviewer's verdict is recorded")
+	got, err := f.tickets.Get(ctx, tk.ID)
+	require.NoError(t, err)
+	assert.Equal(t, tickets.StatusInProgress, got.Status)
+	require.NotEmpty(t, got.Comments)
+	assert.Equal(t, "approved after merge", got.Comments[len(got.Comments)-1].Body)
+}

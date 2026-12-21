@@ -62,3 +62,15 @@ func roleKickoff(role string, t *tickets.Ticket, pr string) string {
 		return kickoff(t)
 	}
 }
+
+// workflowRoleWorking reports whether wf's role has actually started its
+// working stage. Starting a role is what lets its ticket move out of
+// preparing into in_progress; a ticket still waiting in preparing has not
+// started work yet.
+func workflowRoleWorking(wf *state.Workflow) bool {
+	if wf == nil {
+		return false
+	}
+	trig, ok := workflowRoleStarts[wf.Role]
+	return ok && wf.Stage == trig.to
+}

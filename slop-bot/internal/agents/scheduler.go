@@ -239,12 +239,29 @@ func (m *Manager) sync(ctx context.Context, ticket ident.TicketID) error {
 	}
 	m.syncBlocked(r, t)
 	m.syncWorktrees(r, a, t)
-	if t.Status == tickets.StatusOpen && len(t.BlockedBy) == 0 {
+	if m.ticketStartedWork(ctx, t) {
 		if err := m.advanceTo(ctx, ident.AgentPrincipal(a.ID, a.Ticket), t.ID, tickets.StatusInProgress); err != nil {
 			m.opts.Logger.Debug("agents: starting a ticket's work", "ticket", t.ID, "err", err)
 		}
 	}
 	return nil
+}
+
+// ticketStartedWork reports whether a live agent's ticket should move to
+// in_progress: an unblocked open ticket, or a workflow ticket in preparing
+// whose role has started its working stage.
+func (m *Manager) ticketStartedWork(ctx context.Context, t *tickets.Ticket) bool {
+	if len(t.BlockedBy) > 0 {
+		return false
+	}
+	if t.Status == tickets.StatusOpen {
+		return true
+	}
+	if t.Status != tickets.StatusPreparing || !m.cfg().Workflow.Enabled {
+		return false
+	}
+	wf, err := m.opts.State.Workflow.Find(ctx, t.ID)
+	return err == nil && workflowRoleWorking(wf)
 }
 
 // leftToItself reports whether agent id is finishing (its own done
@@ -562,7 +579,20 @@ func (m *Manager) moved(ctx context.Context, ts []*tickets.Ticket) (map[ident.Ti
 // isWorkable is workable plus one workflow exception: a submitted review
 // hand-off may start its reviewer while the ticket is still blocked, because
 // blockers gate the implementation/merge, not a second pair of eyes.
+// blockedWorkflowTask reports whether t is a workflow task waiting in
+// preparing on a blocker: it must not start an agent or hold a worker slot.
+func (m *Manager) blockedWorkflowTask(ctx context.Context, t *tickets.Ticket) bool {
+	if !m.cfg().Workflow.Enabled || t.Status != tickets.StatusPreparing || len(t.BlockedBy) == 0 {
+		return false
+	}
+	wf, err := m.opts.State.Workflow.Find(ctx, t.ID)
+	return err == nil && wf != nil && wf.Kind == "task"
+}
+
 func (m *Manager) isWorkable(ctx context.Context, t *tickets.Ticket, moved bool) bool {
+	if m.blockedWorkflowTask(ctx, t) {
+		return false
+	}
 	if m.workable(t, moved) {
 		return true
 	}

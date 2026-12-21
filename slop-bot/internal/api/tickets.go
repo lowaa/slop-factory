@@ -190,6 +190,7 @@ type TicketChange struct {
 	UrgentReason string           `json:"urgent_reason,omitempty"`
 	Background   *bool            `json:"background,omitempty"`
 	Repos        *[]string        `json:"repos,omitempty"`
+	Comment      *string          `json:"comment,omitempty"`
 }
 
 // Assign is POST /v1/tickets/{id}/assign. A blank Assignee unassigns; "me"

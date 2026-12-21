@@ -202,7 +202,7 @@ func newTicketFrom(in *api.NewTicket) *tickets.NewTicket {
 }
 
 func ticketChangeFrom(in *api.TicketChange) (*tickets.TicketChange, *ticketsvc.SpecChange) {
-	ch := &tickets.TicketChange{Title: in.Title, Body: in.Body, AutoMerge: in.AutoMerge, Repos: in.Repos, Background: in.Background}
+	ch := &tickets.TicketChange{Title: in.Title, Body: in.Body, AutoMerge: in.AutoMerge, Repos: in.Repos, Background: in.Background, Comment: in.Comment}
 	if in.Status != nil {
 		st := tickets.Status(*in.Status)
 		ch.Status = &st

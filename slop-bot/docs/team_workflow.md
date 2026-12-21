@@ -95,11 +95,14 @@ reopen the ticket so it can act on them.
 
 ## State machine details
 
-- In the team workflow, child task tickets default to status `open` (the
-  agent's ticket create without a status). A task that is still blocked stays
-  unstarted — no agent is spawned for it — until its blockers are done, so a
-  blocked ticket doesn't hold a worker slot; the lead's ticket carries the
-  plan instead.
+- In the team workflow, a human `ticket create --kind task` starts status
+  `open`; an agent-filed workflow task starts `preparing` (ticketing still
+  allows an agent to file only preparing) and moves to `in_progress` when its
+  dev role starts. A task that is still blocked stays unstarted — no agent is
+  spawned for it and its status is not advanced — until its blockers are
+  done, so a blocked ticket doesn't hold a worker slot; the lead's ticket
+  carries the plan instead. See [state_machine.md](state_machine.md) for the
+  full trigger table.
 - A periodic backstop (`leadSweep`, every 10 minutes) nudges the live lead of
   each open epic that still has active tickets to check for anything stuck
   (waiting on a human, an unmerged PR, a failed step). It does not wake a
@@ -121,13 +124,19 @@ reopen the ticket so it can act on them.
 - The lead stays live and parked across `in_review`; one lead serves each
   epic until it closes, and leads, devs and reviewers each run in their own
   concurrency pool (`concurrency.leads/devs/reviewers.max_active`).
-- `ticket set --status done|cancelled` moves the workflow row to `done`.
+- `ticket set --status done|cancelled` (optionally with `--comment`) moves
+  the workflow row to `done`. A parent lead may close a merged child from
+  `preparing`, `open` or `in_progress` with status+comment only; blockers and
+  other agents are still refused.
 - When a PR merges, the webhook's `pull_request closed/merged` event or the
   poll backstop's review refresh does **not** close the ticket itself. It
-  records stage `merging` and escalates to the epic's lead
+  records stage `merging` (role cleared) and escalates to the epic's lead
   (`slop-bot ticket set <id> --status done --comment ...`); the lead assesses
   the merge and either marks the ticket done or files any follow-up/deploy
   ticket. A parent (lead) agent is allowed to move a child ticket to `done`;
   if no lead is live the escalation leaves a ticket comment for the person.
+  A reviewer still running after the merge may `review approve`: its verdict
+  and comment are recorded, the reviewer ends cleanly, and the workflow stays
+  in `merging` for the lead's close.
   With no forge, a person marks it done with the UI edit dialog, CLI, or MCP
   `ticket_update`.

@@ -111,6 +111,9 @@ func (m *Manager) Done(ctx context.Context, p ident.Principal, summary string) e
 func canFinish(t *tickets.Ticket) error {
 	switch t.Status {
 	case tickets.StatusInProgress:
+		if len(t.BlockedBy) > 0 {
+			return fmt.Errorf("%w: %s is blocked by %s; unblock it before finishing", ErrCantFinish, t.ID, refs(t.BlockedBy))
+		}
 		return nil
 	case tickets.StatusPreparing, tickets.StatusOpen:
 		if len(t.BlockedBy) > 0 {
@@ -428,6 +431,16 @@ func (m *Manager) reportCleanup(ctx context.Context, id ident.AgentID, ticket id
 // forward is the order advanceTo walks a ticket in.
 var forward = []tickets.Status{tickets.StatusPreparing, tickets.StatusOpen, tickets.StatusInProgress, tickets.StatusDone}
 
+func blockedBeforeTarget(t *tickets.Ticket, target tickets.Status) error {
+	if len(t.BlockedBy) == 0 || t.Status == target {
+		return nil
+	}
+	if target != tickets.StatusInProgress && target != tickets.StatusDone {
+		return nil
+	}
+	return fmt.Errorf("%w: %s waits on %d open blocker(s)", tickets.ErrBlocked, t.ID, len(t.BlockedBy))
+}
+
 // advanceTo walks a ticket forward to target (preparing, open, in_progress,
 // done), as the ticket's agent, and never back: from in_progress to done is
 // one step, not a detour through open, and a ticket off that path (in
@@ -443,6 +456,9 @@ func (m *Manager) advanceTo(ctx context.Context, by ident.Principal, id ident.Ti
 	for range 2 * len(forward) {
 		t, err := m.opts.Tickets.Get(ctx, id)
 		if err != nil {
+			return err
+		}
+		if err := blockedBeforeTarget(t, target); err != nil {
 			return err
 		}
 		from := slices.Index(forward, t.Status)

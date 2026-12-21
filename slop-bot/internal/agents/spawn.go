@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/lowaa/go-server-kit/clock"
@@ -845,25 +846,27 @@ func (m *Manager) prepareRole(ctx context.Context, t *tickets.Ticket) (*agentRol
 	return ar, nil
 }
 
+// workflowRoleStarts is the trigger table for an agent role starting: the
+// stages it may start from and the working stage it moves to. A role that
+// starts outside these stages (a resumed agent already working) leaves the
+// stage alone.
+var workflowRoleStarts = map[string]struct {
+	from []string
+	to   string
+}{
+	briefing.RoleDev:    {from: []string{"dev_ready", "changes_requested"}, to: "dev_working"},
+	briefing.RoleLead:   {from: []string{"lead_intake", "changes_requested"}, to: "lead_working"},
+	briefing.RoleReview: {from: []string{"in_review"}, to: "reviewing"},
+}
+
 func (m *Manager) markRoleStage(ctx context.Context, wf *state.Workflow, role string) {
 	if wf == nil {
 		return
 	}
-	switch role {
-	case briefing.RoleDev:
-		if wf.Stage == "dev_ready" || wf.Stage == "changes_requested" {
-			wf.Stage = "dev_working"
-			_ = m.opts.State.Workflow.Upsert(ctx, wf)
-		}
-	case briefing.RoleLead:
-		if wf.Stage == "lead_intake" || wf.Stage == "changes_requested" {
-			wf.Stage = "lead_working"
-			_ = m.opts.State.Workflow.Upsert(ctx, wf)
-		}
-	case briefing.RoleReview:
-		if wf.Stage == "in_review" {
-			wf.Stage = "reviewing"
-			_ = m.opts.State.Workflow.Upsert(ctx, wf)
-		}
+	trig, ok := workflowRoleStarts[role]
+	if !ok || !slices.Contains(trig.from, wf.Stage) {
+		return
 	}
+	wf.Stage = trig.to
+	_ = m.opts.State.Workflow.Upsert(ctx, wf)
 }

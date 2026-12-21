@@ -108,7 +108,10 @@ func ticketID(r *control.Request) ident.TicketID { return ident.TicketID(r.PathV
 // create files the ticket; one naming debt items it pays down is filed
 // through the debt log, which links them.
 func (tr *ticketRoutes) create(r *control.Request, in *api.NewTicket) (*api.Ticket, error) {
-	if in.Status == "" && ((in.Kind == "task") || (!r.By.IsUser() && in.Kind == "")) &&
+	// A human task starts dev-ready (open); an agent-filed workflow task stays
+	// preparing (the ticketing rules require it) and is advanced to in_progress
+	// when its dev role starts.
+	if in.Status == "" && in.Kind == "task" && r.By.IsUser() &&
 		tr.workflow != nil && tr.cfg != nil && tr.cfg.Current().Workflow.Enabled {
 		in.Status = "open"
 	}
@@ -139,6 +142,38 @@ func (tr *ticketRoutes) create(r *control.Request, in *api.NewTicket) (*api.Tick
 	one := []api.Ticket{*out}
 	tr.views.withWorkflow(r.Context(), one)
 	return &one[0], nil
+}
+
+// parentCloseTicket lets a parent lead close its workflow child by supplying
+// the workflow's parent relation to the narrow ticketing parent-close rule,
+// for children (human-filed tasks) whose ticket has no Parent of its own.
+func (tr *ticketRoutes) parentCloseTicket(r *control.Request, id ident.TicketID, ch *tickets.TicketChange) {
+	if r.By.IsUser() || tr.workflow == nil || !statusOnlyDone(ch) || !noFieldEdits(ch) {
+		return
+	}
+	wf, err := tr.workflow.Find(r.Context(), id)
+	if err != nil || wf == nil {
+		return
+	}
+	if workflowParent(wf) == r.By.Ticket {
+		ch.ParentTicket = r.By.Ticket
+	}
+}
+
+func statusOnlyDone(ch *tickets.TicketChange) bool {
+	return ch.Status != nil && *ch.Status == tickets.StatusDone
+}
+
+func noFieldEdits(ch *tickets.TicketChange) bool {
+	return ch.Title == nil && ch.Body == nil && ch.Agent == nil && ch.AutoMerge == nil &&
+		ch.Urgent == nil && ch.Background == nil && ch.Repos == nil
+}
+
+func workflowParent(wf *state.Workflow) ident.TicketID {
+	if wf.Parent != "" {
+		return wf.Parent
+	}
+	return wf.EpicID
 }
 
 // ensureWorkflow files a ticket's team-workflow row when the workflow is on.
@@ -218,7 +253,9 @@ func (tr *ticketRoutes) update(r *control.Request, in *api.TicketChange) (*api.T
 		return nil, fmt.Errorf("%w: a ticket linked to a GitHub issue takes its title and description from GitHub; edit the issue there", tickets.ErrInvalid)
 	}
 	ch, spec := ticketChangeFrom(in)
-	t, err := tr.svc.Update(r.Context(), r.By, ticketID(r), ch, spec)
+	id := ticketID(r)
+	tr.parentCloseTicket(r, id, ch)
+	t, err := tr.svc.Update(r.Context(), r.By, id, ch, spec)
 	if err != nil {
 		return nil, err
 	}

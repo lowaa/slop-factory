@@ -473,8 +473,9 @@ func mcpTicketTools() []mcpTool {
 		}, "title")},
 		{Name: "ticket_update", Description: "Edit a ticket's fields or status (title/body are locked when a GitHub issue owns them).", InputSchema: toolSchema(map[string]any{
 			"id": prop("string", "ticket id"), "title": prop("string", "new title"), "body": prop("string", "new body"),
-			"status": prop("string", "new status"), "auto_merge": prop("boolean", "allow auto merge"),
-			"urgent": prop("boolean", "queue urgently"), "background": prop("boolean", "background priority"),
+			"status": prop("string", "new status"), "comment": prop("string", "comment to post with the change"),
+			"auto_merge": prop("boolean", "allow auto merge"),
+			"urgent":     prop("boolean", "queue urgently"), "background": prop("boolean", "background priority"),
 			"repos": strListProp("new repos, primary first"),
 		}, "id")},
 		{Name: "ticket_assign", Description: "Assign or unassign a ticket (\"me\", a user id, or blank). Assigned tickets become schedulable.", InputSchema: toolSchema(map[string]any{

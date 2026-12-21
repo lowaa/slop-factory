@@ -182,3 +182,53 @@ func TestCreatingAHumanTaskFilesADevReadyRowUnderItsParent(t *testing.T) {
 	assert.Equal(t, ident.TicketID(epic.ID), wf.Parent)
 	assert.Equal(t, ident.TicketID(epic.ID), wf.EpicID)
 }
+
+func TestAnAgentFiledWorkflowTaskStartsPreparing(t *testing.T) {
+	t.Parallel()
+	p := testPaths(t)
+	d := newDaemonWithConfig(t, p, []byte("user: ada\nharnesses: {claude-code: {}}\nworkflow: {enabled: true}\n"))
+	run(t, d, p)
+	ctx := context.Background()
+	user := userClient(p)
+
+	epic, err := control.Call(ctx, user, api.CreateTicketRoute, &api.NewTicket{Title: "epic", Kind: "epic"})
+	require.NoError(t, err)
+	agent := liveAgent(t, d, p, epic.ID)
+	task, err := control.Call(ctx, agent, api.CreateTicketRoute, &api.NewTicket{Title: "child task", Kind: "task", Parent: epic.ID})
+	require.NoError(t, err)
+	assert.Equal(t, "preparing", task.Status)
+	require.NotNil(t, task.Workflow)
+	assert.Equal(t, "task", task.Workflow.Kind)
+	assert.Equal(t, "dev", task.Workflow.Role)
+	assert.Equal(t, "dev_ready", task.Workflow.Stage)
+}
+
+func TestLeadClosesMergedWorkflowChildFromPreparing(t *testing.T) {
+	t.Parallel()
+	p := testPaths(t)
+	d := newDaemonWithConfig(t, p, []byte("user: ada\nharnesses: {claude-code: {}}\nworkflow: {enabled: true}\n"))
+	run(t, d, p)
+	ctx := context.Background()
+	user := userClient(p)
+
+	epic, err := control.Call(ctx, user, api.CreateTicketRoute, &api.NewTicket{Title: "epic", Kind: "epic"})
+	require.NoError(t, err)
+	child, err := control.Call(ctx, user, api.CreateTicketRoute, &api.NewTicket{Title: "child", Kind: "task", Parent: epic.ID, Status: "preparing"})
+	require.NoError(t, err)
+	wf, err := d.state.Workflow.Get(ctx, ident.TicketID(child.ID))
+	require.NoError(t, err)
+	wf.Stage, wf.Role = "merging", ""
+	require.NoError(t, d.state.Workflow.Upsert(ctx, wf))
+
+	lead := liveAgent(t, d, p, epic.ID)
+	closed, err := control.Call(ctx, lead, api.UpdateTicketRoute, &api.TicketChange{Status: new("done"), Comment: new("merged and verified")}, control.Params(child.ID))
+	require.NoError(t, err)
+	assert.Equal(t, "done", closed.Status)
+	require.NotNil(t, closed.Workflow)
+	assert.Equal(t, "done", closed.Workflow.Stage)
+	assert.Equal(t, "", closed.Workflow.Role)
+	shown, err := control.Call(ctx, user, api.GetTicketRoute, nil, control.Params(child.ID))
+	require.NoError(t, err)
+	require.Len(t, shown.Comments, 1)
+	assert.Equal(t, "merged and verified", shown.Comments[0].Body)
+}
