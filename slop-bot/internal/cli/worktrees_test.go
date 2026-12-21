@@ -58,7 +58,7 @@ func TestKeptWorktreesAreListedAndCleanedThroughTheCLI(t *testing.T) {
 	// Nor an agent's to see.
 	r := e.agentRun(s, "worktrees")
 	assert.NotEqual(t, 0, r.Code)
-	assert.Contains(t, r.Stderr, "only the user may call this: GET /v1/worktrees")
+	assert.Contains(t, r.Stderr, "only the user may call this: /slopbot.v1.WorktreeService/ListWorktrees")
 
 	e.agent(s, "done", "--summary", "Done.")
 	e.do(s, fake.CmdTurnEnd)

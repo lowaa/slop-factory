@@ -1,0 +1,796 @@
+$ slop-bot health
+{
+  "config_file": "HOME/slop-bot-config.yaml",
+  "version": "dev",
+  "api_version": 2,
+  "pid": 1,
+  "started_at": "2026-11-28T12:00:00.123456789Z",
+  "socket": "RUNTIME/slop-bot/slop-bot.sock"
+}
+
+$ slop-bot status
+{
+  "agents": [],
+  "autonomy": false,
+  "budget": 50,
+  "outstanding": 0,
+  "pools": [
+    {
+      "pool": "normal",
+      "active": 0,
+      "max": 4
+    },
+    {
+      "pool": "urgent",
+      "active": 0,
+      "max": 1
+    }
+  ],
+  "limits": [],
+  "settings": [
+    {
+      "key": "workspace_dir",
+      "value": "HOME/slop-bot/workspace",
+      "source": "default"
+    },
+    {
+      "key": "user",
+      "value": "ada",
+      "source": "file"
+    },
+    {
+      "key": "briefing_path",
+      "value": "",
+      "source": "default",
+      "note": "none"
+    },
+    {
+      "key": "default_harness",
+      "value": "claude-code",
+      "source": "default"
+    },
+    {
+      "key": "agents_may_set_urgent",
+      "value": "true",
+      "source": "default"
+    },
+    {
+      "key": "debt.enabled",
+      "value": "true",
+      "source": "default"
+    },
+    {
+      "key": "ticketing.system",
+      "value": "local",
+      "source": "default"
+    },
+    {
+      "key": "web.enabled",
+      "value": "false",
+      "source": "default"
+    },
+    {
+      "key": "web.listen",
+      "value": "127.0.0.1:7842",
+      "source": "default"
+    },
+    {
+      "key": "web.external_origin",
+      "value": "",
+      "source": "default"
+    },
+    {
+      "key": "artifacts.max_bytes",
+      "value": "134217728",
+      "source": "default"
+    },
+    {
+      "key": "artifacts.total_bytes",
+      "value": "10737418240",
+      "source": "default"
+    },
+    {
+      "key": "log_level",
+      "value": "info",
+      "source": "default"
+    },
+    {
+      "key": "concurrency.max_active",
+      "value": "4",
+      "source": "default"
+    },
+    {
+      "key": "concurrency.urgent.max_active",
+      "value": "1",
+      "source": "default"
+    },
+    {
+      "key": "concurrency.background.max_weekly_usage",
+      "value": "80",
+      "source": "default"
+    },
+    {
+      "key": "concurrency.max_live",
+      "value": "12",
+      "source": "derived",
+      "note": "3 × max_active"
+    },
+    {
+      "key": "autonomy.enabled",
+      "value": "false",
+      "source": "default"
+    },
+    {
+      "key": "autonomy.tickets_per_agent",
+      "value": "10",
+      "source": "default"
+    },
+    {
+      "key": "autonomy.budget",
+      "value": "50",
+      "source": "derived",
+      "note": "tickets_per_agent × 5 slots"
+    },
+    {
+      "key": "agents.nudges",
+      "value": "3",
+      "source": "default"
+    },
+    {
+      "key": "agents.stall_after",
+      "value": "15m",
+      "source": "default"
+    },
+    {
+      "key": "agents.ask_reminder_after",
+      "value": "24h",
+      "source": "default"
+    },
+    {
+      "key": "agents.attach_lease",
+      "value": "30s",
+      "source": "default"
+    },
+    {
+      "key": "retention.default",
+      "value": "2160h",
+      "source": "default"
+    },
+    {
+      "key": "retention.transcripts",
+      "value": "2160h",
+      "source": "default"
+    },
+    {
+      "key": "retention.events",
+      "value": "2160h",
+      "source": "default"
+    },
+    {
+      "key": "retention.state_changes",
+      "value": "2160h",
+      "source": "default"
+    },
+    {
+      "key": "retention.messages",
+      "value": "2160h",
+      "source": "default"
+    },
+    {
+      "key": "retention.agents",
+      "value": "2160h",
+      "source": "derived",
+      "note": "at least retention.transcripts"
+    }
+  ],
+  "default_harness": {
+    "name": "claude-code",
+    "source": "default",
+    "file": "claude-code"
+  }
+}
+
+$ slop-bot inbox
+[]
+
+$ slop-bot inbox --log
+[]
+
+$ slop-bot asks
+[]
+
+$ slop-bot discussions
+[]
+
+$ slop-bot autonomy
+{
+  "enabled": false
+}
+
+$ slop-bot concurrency show
+{
+  "settings": [
+    {
+      "key": "concurrency.max_active",
+      "value": "4",
+      "source": "default"
+    },
+    {
+      "key": "concurrency.urgent.max_active",
+      "value": "1",
+      "source": "default"
+    },
+    {
+      "key": "concurrency.max_live",
+      "value": "12",
+      "source": "derived",
+      "note": "3 × max_active"
+    }
+  ]
+}
+
+$ slop-bot harness default
+{
+  "name": "claude-code",
+  "source": "default",
+  "file": "claude-code"
+}
+
+$ slop-bot worktrees
+[]
+
+$ slop-bot ticket list
+[]
+
+$ slop-bot debt list
+[]
+
+$ slop-bot config reload
+{
+  "applied": [],
+  "pending": []
+}
+
+$ slop-bot autonomy on
+{
+  "enabled": true
+}
+
+$ slop-bot concurrency set max_active=3
+{
+  "settings": [
+    {
+      "key": "concurrency.max_active",
+      "value": "3",
+      "source": "override"
+    },
+    {
+      "key": "concurrency.urgent.max_active",
+      "value": "1",
+      "source": "default"
+    },
+    {
+      "key": "concurrency.max_live",
+      "value": "9",
+      "source": "derived",
+      "note": "3 × max_active"
+    }
+  ]
+}
+
+$ slop-bot concurrency reset
+{
+  "settings": [
+    {
+      "key": "concurrency.max_active",
+      "value": "4",
+      "source": "default"
+    },
+    {
+      "key": "concurrency.urgent.max_active",
+      "value": "1",
+      "source": "default"
+    },
+    {
+      "key": "concurrency.max_live",
+      "value": "12",
+      "source": "derived",
+      "note": "3 × max_active"
+    }
+  ]
+}
+
+$ slop-bot debt add --repo app --where a.go:7:2 --kind code tidy <this> & that
+{
+  "debt": {
+    "id": 1,
+    "repo": "app",
+    "path": "a.go",
+    "line": 7,
+    "kind": "code",
+    "body": "tidy \u003cthis\u003e \u0026 that",
+    "created_at": "2026-11-28T12:00:00.123Z",
+    "open": true
+  },
+  "duplicate": false
+}
+
+$ slop-bot debt add --repo app --where a.go:7:2 --kind code tidy <this> & that
+{
+  "debt": {
+    "id": 1,
+    "repo": "app",
+    "path": "a.go",
+    "line": 7,
+    "kind": "code",
+    "body": "tidy \u003cthis\u003e \u0026 that",
+    "created_at": "2026-11-28T12:00:00.123Z",
+    "open": true
+  },
+  "duplicate": true
+}
+
+$ slop-bot ticket create --title first --body line one
+line two	  é 🙂 --status preparing --debt 1
+{
+  "id": "1",
+  "title": "first",
+  "body": "line one\nline two\t\u2028 é 🙂",
+  "status": "preparing",
+  "agent": {},
+  "auto_merge": false,
+  "urgent": false,
+  "background": true,
+  "created_by": {
+    "kind": "user"
+  },
+  "created_at": "2026-11-28T12:00:00.123456789Z",
+  "updated_at": "2026-11-28T12:00:00.123456789Z"
+}
+
+$ slop-bot ticket create --title second --blocked-on 1 --auto-merge --background
+{
+  "id": "2",
+  "title": "second",
+  "status": "preparing",
+  "blocked_by": [
+    {
+      "id": "1",
+      "title": "first",
+      "status": "preparing"
+    }
+  ],
+  "agent": {},
+  "auto_merge": true,
+  "urgent": false,
+  "background": true,
+  "created_by": {
+    "kind": "user"
+  },
+  "comments": [
+    {
+      "id": "1",
+      "author": {
+        "kind": "user"
+      },
+      "body": "Blocked on #1: first",
+      "created_at": "2026-11-28T12:00:00.123456789Z"
+    }
+  ],
+  "created_at": "2026-11-28T12:00:00.123456789Z",
+  "updated_at": "2026-11-28T12:00:00.123456789Z"
+}
+
+$ slop-bot ticket comment 2 noted
+commented on 2
+
+$ slop-bot ticket set 2 --title renamed --auto-merge=false
+{
+  "id": "2",
+  "title": "renamed",
+  "status": "preparing",
+  "blocked_by": [
+    {
+      "id": "1",
+      "title": "first",
+      "status": "preparing"
+    }
+  ],
+  "agent": {},
+  "auto_merge": false,
+  "urgent": false,
+  "background": true,
+  "created_by": {
+    "kind": "user"
+  },
+  "comments": [
+    {
+      "id": "1",
+      "author": {
+        "kind": "user"
+      },
+      "body": "Blocked on #1: first",
+      "created_at": "2026-11-28T12:00:00.123456789Z"
+    },
+    {
+      "id": "2",
+      "author": {
+        "kind": "user"
+      },
+      "body": "noted",
+      "created_at": "2026-11-28T12:00:00.123456789Z"
+    }
+  ],
+  "created_at": "2026-11-28T12:00:00.123456789Z",
+  "updated_at": "2026-11-28T12:00:00.123456789Z"
+}
+
+$ slop-bot ticket show 1
+{
+  "id": "1",
+  "title": "first",
+  "body": "line one\nline two\t\u2028 é 🙂",
+  "status": "preparing",
+  "agent": {},
+  "auto_merge": false,
+  "urgent": false,
+  "background": true,
+  "created_by": {
+    "kind": "user"
+  },
+  "debt": [
+    {
+      "id": 1,
+      "repo": "app",
+      "path": "a.go",
+      "line": 7,
+      "kind": "code",
+      "body": "tidy \u003cthis\u003e \u0026 that",
+      "created_at": "2026-11-28T12:00:00.123Z",
+      "paydown": "1",
+      "open": true
+    }
+  ],
+  "blockers": {
+    "blocked_by": [],
+    "blocks": [
+      {
+        "ticket": {
+          "id": "2",
+          "title": "renamed",
+          "status": "preparing"
+        },
+        "added_by": {
+          "kind": "user"
+        }
+      }
+    ]
+  },
+  "created_at": "2026-11-28T12:00:00.123456789Z",
+  "updated_at": "2026-11-28T12:00:00.123456789Z"
+}
+
+$ slop-bot ticket show 2
+{
+  "id": "2",
+  "title": "renamed",
+  "status": "preparing",
+  "blocked_by": [
+    {
+      "id": "1",
+      "title": "first",
+      "status": "preparing"
+    }
+  ],
+  "agent": {},
+  "auto_merge": false,
+  "urgent": false,
+  "background": true,
+  "created_by": {
+    "kind": "user"
+  },
+  "comments": [
+    {
+      "id": "1",
+      "author": {
+        "kind": "user"
+      },
+      "body": "Blocked on #1: first",
+      "created_at": "2026-11-28T12:00:00.123456789Z"
+    },
+    {
+      "id": "2",
+      "author": {
+        "kind": "user"
+      },
+      "body": "noted",
+      "created_at": "2026-11-28T12:00:00.123456789Z"
+    }
+  ],
+  "blockers": {
+    "blocked_by": [
+      {
+        "ticket": {
+          "id": "1",
+          "title": "first",
+          "status": "preparing"
+        },
+        "added_by": {
+          "kind": "user"
+        }
+      }
+    ],
+    "blocks": []
+  },
+  "created_at": "2026-11-28T12:00:00.123456789Z",
+  "updated_at": "2026-11-28T12:00:00.123456789Z"
+}
+
+$ slop-bot ticket list
+[
+  {
+    "id": "1",
+    "title": "first",
+    "body": "line one\nline two\t\u2028 é 🙂",
+    "status": "preparing",
+    "agent": {},
+    "auto_merge": false,
+    "urgent": false,
+    "background": true,
+    "created_by": {
+      "kind": "user"
+    },
+    "created_at": "2026-11-28T12:00:00.123456789Z",
+    "updated_at": "2026-11-28T12:00:00.123456789Z"
+  },
+  {
+    "id": "2",
+    "title": "renamed",
+    "status": "preparing",
+    "blocked_by": [
+      {
+        "id": "1",
+        "title": "first",
+        "status": "preparing"
+      }
+    ],
+    "agent": {},
+    "auto_merge": false,
+    "urgent": false,
+    "background": true,
+    "created_by": {
+      "kind": "user"
+    },
+    "created_at": "2026-11-28T12:00:00.123456789Z",
+    "updated_at": "2026-11-28T12:00:00.123456789Z"
+  }
+]
+
+$ slop-bot ticket refresh-reviews 1
+[]
+
+$ slop-bot ticket unblock 2 --on 1
+2 no longer waits on 1
+
+$ slop-bot ticket unblock 2 --on 1
+2 wasn't waiting on 1
+
+$ slop-bot debt close 1 --reason gone
+{
+  "id": 1,
+  "repo": "app",
+  "path": "a.go",
+  "line": 7,
+  "kind": "code",
+  "body": "tidy \u003cthis\u003e \u0026 that",
+  "created_at": "2026-11-28T12:00:00.123Z",
+  "open": false,
+  "closed_at": "2026-11-28T12:00:00.123Z",
+  "close_reason": "gone"
+}
+
+$ slop-bot debt list --all
+[
+  {
+    "id": 1,
+    "repo": "app",
+    "path": "a.go",
+    "line": 7,
+    "kind": "code",
+    "body": "tidy \u003cthis\u003e \u0026 that",
+    "created_at": "2026-11-28T12:00:00.123Z",
+    "open": false,
+    "closed_at": "2026-11-28T12:00:00.123Z",
+    "close_reason": "gone"
+  }
+]
+
+$ slop-bot status
+{
+  "agents": [],
+  "autonomy": true,
+  "budget": 50,
+  "outstanding": 0,
+  "pools": [
+    {
+      "pool": "normal",
+      "active": 0,
+      "max": 4
+    },
+    {
+      "pool": "urgent",
+      "active": 0,
+      "max": 1
+    }
+  ],
+  "limits": [],
+  "settings": [
+    {
+      "key": "workspace_dir",
+      "value": "HOME/slop-bot/workspace",
+      "source": "default"
+    },
+    {
+      "key": "user",
+      "value": "ada",
+      "source": "file"
+    },
+    {
+      "key": "briefing_path",
+      "value": "",
+      "source": "default",
+      "note": "none"
+    },
+    {
+      "key": "default_harness",
+      "value": "claude-code",
+      "source": "default"
+    },
+    {
+      "key": "agents_may_set_urgent",
+      "value": "true",
+      "source": "default"
+    },
+    {
+      "key": "debt.enabled",
+      "value": "true",
+      "source": "default"
+    },
+    {
+      "key": "ticketing.system",
+      "value": "local",
+      "source": "default"
+    },
+    {
+      "key": "web.enabled",
+      "value": "false",
+      "source": "default"
+    },
+    {
+      "key": "web.listen",
+      "value": "127.0.0.1:7842",
+      "source": "default"
+    },
+    {
+      "key": "web.external_origin",
+      "value": "",
+      "source": "default"
+    },
+    {
+      "key": "artifacts.max_bytes",
+      "value": "134217728",
+      "source": "default"
+    },
+    {
+      "key": "artifacts.total_bytes",
+      "value": "10737418240",
+      "source": "default"
+    },
+    {
+      "key": "log_level",
+      "value": "info",
+      "source": "default"
+    },
+    {
+      "key": "concurrency.max_active",
+      "value": "4",
+      "source": "default"
+    },
+    {
+      "key": "concurrency.urgent.max_active",
+      "value": "1",
+      "source": "default"
+    },
+    {
+      "key": "concurrency.background.max_weekly_usage",
+      "value": "80",
+      "source": "default"
+    },
+    {
+      "key": "concurrency.max_live",
+      "value": "12",
+      "source": "derived",
+      "note": "3 × max_active"
+    },
+    {
+      "key": "autonomy.enabled",
+      "value": "false",
+      "source": "default"
+    },
+    {
+      "key": "autonomy.tickets_per_agent",
+      "value": "10",
+      "source": "default"
+    },
+    {
+      "key": "autonomy.budget",
+      "value": "50",
+      "source": "derived",
+      "note": "tickets_per_agent × 5 slots"
+    },
+    {
+      "key": "agents.nudges",
+      "value": "3",
+      "source": "default"
+    },
+    {
+      "key": "agents.stall_after",
+      "value": "15m",
+      "source": "default"
+    },
+    {
+      "key": "agents.ask_reminder_after",
+      "value": "24h",
+      "source": "default"
+    },
+    {
+      "key": "agents.attach_lease",
+      "value": "30s",
+      "source": "default"
+    },
+    {
+      "key": "retention.default",
+      "value": "2160h",
+      "source": "default"
+    },
+    {
+      "key": "retention.transcripts",
+      "value": "2160h",
+      "source": "default"
+    },
+    {
+      "key": "retention.events",
+      "value": "2160h",
+      "source": "default"
+    },
+    {
+      "key": "retention.state_changes",
+      "value": "2160h",
+      "source": "default"
+    },
+    {
+      "key": "retention.messages",
+      "value": "2160h",
+      "source": "default"
+    },
+    {
+      "key": "retention.agents",
+      "value": "2160h",
+      "source": "derived",
+      "note": "at least retention.transcripts"
+    }
+  ],
+  "default_harness": {
+    "name": "claude-code",
+    "source": "default",
+    "file": "claude-code"
+  }
+}
+
+$ slop-bot events
+{"seq":1,"at":"2026-11-28T12:00:00.123Z","type":"config.reloaded","payload":{"by":"user","applied":[]}}
+{"seq":2,"at":"2026-11-28T12:00:00.123Z","type":"concurrency.changed","payload":{"by":"user","key":"concurrency.max_active","old":4,"new":3,"source":"override"}}
+{"seq":3,"at":"2026-11-28T12:00:00.123Z","type":"concurrency.changed","payload":{"by":"user","key":"concurrency.max_live","old":12,"new":9,"source":"derived"}}
+{"seq":4,"at":"2026-11-28T12:00:00.123Z","type":"concurrency.changed","payload":{"by":"user","key":"concurrency.max_active","old":3,"new":4,"source":"default"}}
+{"seq":5,"at":"2026-11-28T12:00:00.123Z","type":"concurrency.changed","payload":{"by":"user","key":"concurrency.max_live","old":9,"new":12,"source":"derived"}}
+

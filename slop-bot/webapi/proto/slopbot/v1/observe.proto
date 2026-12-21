@@ -1,0 +1,80 @@
+syntax = "proto3";
+
+package slopbot.v1;
+
+import "google/protobuf/timestamp.proto";
+import "slopbot/v1/common.proto";
+import "slopbot/v1/options.proto";
+
+option go_package = "github.com/lowaa/slop-factory/slop-bot/internal/api/gen/slopbot/v1;slopbotv1";
+
+// ObserveService is the user's view of what an agent is doing. Transcripts
+// hold whatever the agent saw, secrets included. A target is an agent id, or
+// a ticket id for its latest agent.
+service ObserveService {
+  rpc StreamTranscript(StreamTranscriptRequest) returns (stream StreamTranscriptResponse) {
+    option (caller) = CALLER_USER_ONLY;
+  }
+  // WatchAgent is every event about an agent and its ticket until it ends;
+  // the first is always "watch.started".
+  rpc WatchAgent(WatchAgentRequest) returns (stream WatchAgentResponse) {
+    option (caller) = CALLER_USER_ONLY;
+  }
+}
+
+message StreamTranscriptRequest {
+  string target = 1;
+  // Only the last this many entries; 0 for all.
+  int64 tail = 2;
+  google.protobuf.Timestamp since = 3;
+  // Leave long tool input and output whole.
+  bool full = 4;
+  // Keep the stream open as the transcript grows.
+  bool follow = 5;
+  // Resume after this position.
+  int64 after = 6;
+}
+
+message StreamTranscriptResponse {
+  oneof item {
+    StreamOpened opened = 1;
+    TranscriptEntry entry = 2;
+  }
+}
+
+message TranscriptEntry {
+  // Its position in the whole transcript, from 1.
+  int64 pos = 1;
+  google.protobuf.Timestamp at = 2;
+  // "user", "assistant", "tool_call", "tool_result" or "usage".
+  string kind = 3;
+  string text = 4;
+  string tool = 5;
+  // Pairs a tool call with its result.
+  string call_id = 6;
+  bool is_error = 7;
+  Usage usage = 8;
+  // How many bytes of text were cut.
+  int64 truncated = 9;
+}
+
+// Usage is the tokens one model call used; input excludes the cached parts.
+message Usage {
+  int64 input = 1;
+  int64 output = 2;
+  int64 cache_read = 3;
+  int64 cache_write = 4;
+}
+
+message WatchAgentRequest {
+  string target = 1;
+  // The event sequence number to resume after; empty for now.
+  string after = 2;
+}
+
+message WatchAgentResponse {
+  oneof item {
+    StreamOpened opened = 1;
+    Event event = 2;
+  }
+}

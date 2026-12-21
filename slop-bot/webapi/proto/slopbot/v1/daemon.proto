@@ -1,0 +1,130 @@
+syntax = "proto3";
+
+package slopbot.v1;
+
+import "google/protobuf/timestamp.proto";
+import "slopbot/v1/common.proto";
+import "slopbot/v1/options.proto";
+
+option go_package = "github.com/lowaa/slop-factory/slop-bot/internal/api/gen/slopbot/v1;slopbotv1";
+
+// DaemonService is the daemon as a whole: what it runs and what it does.
+service DaemonService {
+  rpc GetHealth(GetHealthRequest) returns (GetHealthResponse) {
+    option (caller) = CALLER_ANY;
+  }
+  rpc GetStatus(GetStatusRequest) returns (GetStatusResponse) {
+    option (caller) = CALLER_ANY;
+  }
+  // StreamEvents is the event log. An agent sees other agents' events
+  // redacted.
+  rpc StreamEvents(StreamEventsRequest) returns (stream StreamEventsResponse) {
+    option (caller) = CALLER_ANY;
+  }
+}
+
+message GetHealthRequest {}
+
+message GetHealthResponse {
+  Health health = 1;
+}
+
+// Health is what the daemon runs. Fields are only ever added to it: a CLI of
+// any version reads it.
+message Health {
+  string web_addr = 1;
+  string config_file = 2;
+  string version = 3;
+  int64 api_version = 4;
+  int64 pid = 5;
+  google.protobuf.Timestamp started_at = 6;
+  string socket = 7;
+  // Set while the ticket feed can't read its system.
+  FeedProblem ticket_feed = 8;
+}
+
+message FeedProblem {
+  string error = 1;
+  google.protobuf.Timestamp since = 2;
+}
+
+message GetStatusRequest {}
+
+message GetStatusResponse {
+  Status status = 1;
+}
+
+message Status {
+  repeated TriggerProgress triggers = 1;
+  repeated AgentStatus agents = 2;
+  bool autonomy = 3;
+  // The autonomy budget, and its use.
+  int64 budget = 4;
+  int64 outstanding = 5;
+  repeated PoolUsage pools = 6;
+  repeated HarnessLimit limits = 7;
+  repeated Setting settings = 8;
+  // The debt log's open items by repo, for repos with any.
+  map<string, int64> debt = 9;
+  DefaultHarness default_harness = 10;
+}
+
+// AgentStatus is one live agent.
+message AgentStatus {
+  string id = 1;
+  string ticket = 2;
+  string title = 3;
+  string ticket_status = 4;
+  // The ticket's blockers that aren't done.
+  repeated string blockers = 5;
+  string state = 6;
+  google.protobuf.Timestamp since = 7;
+  string harness = 8;
+  string model = 9;
+  string effort = 10;
+  string pool = 11;
+  string note = 12;
+  int64 nudges = 13;
+  // When it was stopped to free a process; unset while it has one.
+  google.protobuf.Timestamp parked_at = 14;
+  // Its newest harness event; unset before it has one.
+  google.protobuf.Timestamp last_event_at = 15;
+  string last_tool = 16;
+  repeated Review reviews = 17;
+  // Its session runs on through a daemon restart.
+  bool outlives_restart = 18;
+}
+
+message PoolUsage {
+  string pool = 1;
+  int64 active = 2;
+  int64 max = 3;
+}
+
+// TriggerProgress is the most recent sweep of one configured trigger.
+message TriggerProgress {
+  string repo = 1;
+  string name = 2;
+  int64 merged_prs = 3;
+  int64 merged_pr_threshold = 4;
+  int64 changed_lines = 5;
+  int64 changed_line_threshold = 6;
+  google.protobuf.Timestamp last_fired_at = 7;
+  google.protobuf.Timestamp next_allowed_at = 8;
+  string open_ticket = 9;
+  bool failed = 10;
+}
+
+message StreamEventsRequest {
+  // The sequence number to stream after, "now", or empty for the whole log.
+  string after = 1;
+  // Keep the stream open for new events.
+  bool follow = 2;
+}
+
+message StreamEventsResponse {
+  oneof item {
+    StreamOpened opened = 1;
+    Event event = 2;
+  }
+}

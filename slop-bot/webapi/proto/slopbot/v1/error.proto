@@ -1,0 +1,14 @@
+syntax = "proto3";
+
+package slopbot.v1;
+
+option go_package = "github.com/lowaa/slop-factory/slop-bot/internal/api/gen/slopbot/v1;slopbotv1";
+
+// ErrorDetail accompanies every error the daemon answers with.
+message ErrorDetail {
+  // The refusal's stable name, e.g. "ticket_not_found": finer than the
+  // Connect code, and what a client matches on.
+  string code = 1;
+  // Names the request in the daemon's log.
+  string request_id = 2;
+}

@@ -1,7 +1,6 @@
 package control
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,9 +11,11 @@ import (
 	"time"
 
 	"github.com/lowaa/go-server-kit/clock"
+	"github.com/lowaa/slop-factory/slop-bot/internal/api/rpc"
+	"github.com/lowaa/slop-factory/slop-bot/internal/api/wire"
 )
 
-// MaxStreamLine bounds one line of a stream: a transcript entry read with
+// MaxStreamLine bounds one item of a stream: a transcript entry read with
 // --full carries a tool's whole output.
 const MaxStreamLine = 64 << 20
 
@@ -22,47 +23,59 @@ const MaxStreamLine = 64 << 20
 // daemon restarted or died, and the stream is worth resuming.
 var ErrStreamLost = errors.New("control: lost the daemon's stream")
 
-// StreamReader reads a streaming route's answer, one value per line.
+// StreamReader reads a streaming route's answer, one value at a time.
 type StreamReader[T any] struct {
-	resp *http.Response
-	sc   *bufio.Scanner
-	c    *Client
-	what string
+	from streamSource[T]
+	line []byte
 }
 
-func newStreamReader[T any](resp *http.Response, c *Client, what string) *StreamReader[T] {
-	sc := bufio.NewScanner(resp.Body)
-	sc.Buffer(make([]byte, 0, 64<<10), MaxStreamLine)
-	return &StreamReader[T]{resp: resp, sc: sc, c: c, what: what}
+// streamSource is the stream as the daemon sends it: next is the next value
+// and its JSON, io.EOF once the daemon has finished the stream, and
+// ErrStreamLost when it ended any other way.
+type streamSource[T any] interface {
+	next() (*T, []byte, error)
+	close() error
 }
 
 // Next is the stream's next value. It is io.EOF once the daemon has ended
 // the stream, and ErrStreamLost when the stream ended any other way.
 func (s *StreamReader[T]) Next() (*T, error) {
-	if !s.sc.Scan() {
-		err := s.sc.Err()
-		// The trailer is read with the body's end, and only a daemon that
-		// finished the stream on purpose sets it.
-		if err == nil && s.resp.Trailer.Get(StreamEndTrailer) != "" {
-			return nil, io.EOF
-		}
-		if err == nil {
-			err = io.ErrUnexpectedEOF
-		}
-		return nil, fmt.Errorf("%w: %v", ErrStreamLost, err)
-	}
-	v := new(T)
-	if err := json.Unmarshal(s.sc.Bytes(), v); err != nil {
-		return nil, s.c.decodeError(s.resp, s.what, err)
-	}
-	return v, nil
+	v, line, err := s.from.next()
+	s.line = line
+	return v, err
 }
 
-// Line is the raw line Next last decoded.
-func (s *StreamReader[T]) Line() []byte { return s.sc.Bytes() }
+// Line is the value Next last returned, as one line of JSON.
+func (s *StreamReader[T]) Line() []byte { return s.line }
 
 // Close ends the stream.
-func (s *StreamReader[T]) Close() error { return s.resp.Body.Close() }
+func (s *StreamReader[T]) Close() error { return s.from.close() }
+
+// messageReader reads a stream of an RPC's messages.
+type messageReader[T any] struct {
+	stream rpc.ServerStream
+	w      *wire.Route
+}
+
+func (s *messageReader[T]) next() (*T, []byte, error) {
+	v := new(T)
+	for {
+		if !s.stream.Receive() {
+			if err := s.stream.Err(); err != nil {
+				return nil, nil, fmt.Errorf("%w: %v", ErrStreamLost, err)
+			}
+			return nil, nil, io.EOF
+		}
+		// A message that holds no item is one a newer daemon added.
+		if s.w.DecodeAnswer(s.stream.Message(), v) {
+			break
+		}
+	}
+	line, err := json.Marshal(v)
+	return v, line, err
+}
+
+func (s *messageReader[T]) close() error { return s.stream.Close() }
 
 // FollowOptions are a Follow's inputs.
 type FollowOptions[T any] struct {

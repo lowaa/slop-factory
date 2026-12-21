@@ -10,6 +10,7 @@
     "**/uv.lock",
     "**/testdata/**",
     "**/dist/**",
+    "slop-bot/internal/api/gen/**",
     "**/*_test.go",
     "**/*.test.ts",
     "**/*.test.tsx",

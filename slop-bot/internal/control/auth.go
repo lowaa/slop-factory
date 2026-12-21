@@ -89,7 +89,7 @@ func Authenticate(resolver TokenResolver, logger *slog.Logger, next http.Handler
 			w.Header().Set(RequestIDHeader, id)
 			logger.Info("control: request refused", logx.Route, r.Method+" "+r.URL.Path, logx.RequestID, id,
 				logx.Status, unknownTokenCode.Status, logx.Code, unknownTokenCode.Code)
-			writeError(w, &unknownTokenCode, ErrUnknownToken.Error(), id)
+			writeRefusal(w, r, &unknownTokenCode, ErrUnknownToken.Error(), id)
 			return
 		case err != nil:
 			// Not the token's fault: a 401 would have the merge guard's hooks
@@ -97,7 +97,7 @@ func Authenticate(resolver TokenResolver, logger *slog.Logger, next http.Handler
 			id := newRequestID()
 			w.Header().Set(RequestIDHeader, id)
 			logger.Warn("control: looking up an agent token", logx.RequestID, id, logx.Err, err)
-			writeError(w, &lookupFailedCode, errLookupFailed.Error(), id)
+			writeRefusal(w, r, &lookupFailedCode, errLookupFailed.Error(), id)
 			return
 		}
 		next.ServeHTTP(w, r.WithContext(WithPrincipal(r.Context(), p)))

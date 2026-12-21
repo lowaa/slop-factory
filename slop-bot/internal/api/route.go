@@ -5,9 +5,11 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/lowaa/slop-factory/slop-bot/internal/api/rpc"
 )
 
-// Who may call a route. The server refuses anyone else before the handler
+// Who may call a route, as its RPC's caller option says. The server refuses anyone else before the handler
 // runs; the domain rules behind it still check, as defence in depth.
 type Who int
 
@@ -21,17 +23,24 @@ const (
 	AgentOnly
 )
 
-// Route is one API route, declared once for the daemon and the CLI: In is
-// its request body (None for none) and Out its answer, or one line of it on
-// a stream.
+// Route is one API call, declared once for the daemon and the CLI: In is
+// its request (None for none) and Out its answer, or one item of it on a
+// stream. RPC is how it is called. Method, Pattern and Status are the
+// HTTP/JSON route it was before that, which the daemon still serves for a CLI
+// from before (docs/development.md, "The API version").
+//
+// The RPC's request has a field for each of In's, by its JSON name, each of
+// the Pattern's {wildcards} and each name in Query.
 type Route[In, Out any] struct {
+	RPC     *rpc.Method
 	Method  string
 	Pattern string
-	Who     Who
+	// Query are the names control.Query may give the call.
+	Query []string
 	// Status is the success status; 0 is 200.
 	Status int
-	// Stream: the answer is newline-delimited Out values for as long as the
-	// daemon keeps it open.
+	// Stream: the answer is Out values for as long as the daemon keeps it
+	// open.
 	Stream bool
 	// Timeout replaces the client's default bound on a call that waits on
 	// an agent: a hand-back resumes one, and a start may take minutes.
@@ -42,6 +51,17 @@ type Route[In, Out any] struct {
 }
 
 func (r Route[In, Out]) String() string { return r.Method + " " + r.Pattern }
+
+// Wildcards are the names of the pattern's {wildcards}, in order.
+func (r Route[In, Out]) Wildcards() []string {
+	var names []string
+	for _, part := range strings.Split(r.Pattern, "/") {
+		if strings.HasPrefix(part, "{") && strings.HasSuffix(part, "}") {
+			names = append(names, part[1:len(part)-1])
+		}
+	}
+	return names
+}
 
 // Path is the route's pattern with its {wildcards} filled in, in order,
 // each escaped. A count that doesn't match the pattern's is a programming

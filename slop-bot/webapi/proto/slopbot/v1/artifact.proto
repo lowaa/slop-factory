@@ -1,0 +1,93 @@
+syntax = "proto3";
+
+package slopbot.v1;
+
+import "google/protobuf/timestamp.proto";
+import "slopbot/v1/options.proto";
+
+option go_package = "github.com/lowaa/slop-factory/slop-bot/internal/api/gen/slopbot/v1;slopbotv1";
+
+// ArtifactService is the evidence agents publish on their tickets. A transfer
+// is its description, then its bytes in chunks; file paths never cross it.
+service ArtifactService {
+  rpc UploadArtifact(stream UploadArtifactRequest) returns (UploadArtifactResponse) {
+    option (caller) = CALLER_AGENT_ONLY;
+  }
+  rpc ListArtifacts(ListArtifactsRequest) returns (ListArtifactsResponse) {
+    option (caller) = CALLER_ANY;
+  }
+  rpc GetArtifact(GetArtifactRequest) returns (GetArtifactResponse) {
+    option (caller) = CALLER_ANY;
+  }
+  rpc DownloadArtifact(DownloadArtifactRequest) returns (stream DownloadArtifactResponse) {
+    option (caller) = CALLER_USER_ONLY;
+  }
+}
+
+// Artifact is one immutable revision.
+message Artifact {
+  string id = 1;
+  string series = 2;
+  int64 revision = 3;
+  string ticket = 4;
+  string agent = 5;
+  string repo = 6;
+  string title = 7;
+  int64 size = 8;
+  // Lowercase hex.
+  string sha256 = 9;
+  google.protobuf.Timestamp created_at = 10;
+}
+
+message UploadArtifactRequest {
+  oneof part {
+    // First, and once.
+    UploadStart start = 1;
+    bytes chunk = 2;
+  }
+}
+
+message UploadStart {
+  string title = 1;
+  // Empty for the ticket's primary repo.
+  string repo = 2;
+  // Exactly how many bytes follow; required.
+  optional int64 size = 3;
+}
+
+message UploadArtifactResponse {
+  Artifact artifact = 1;
+}
+
+message ListArtifactsRequest {
+  string ticket = 1;
+}
+
+message ListArtifactsResponse {
+  repeated Artifact artifacts = 1;
+}
+
+message GetArtifactRequest {
+  string id = 1;
+}
+
+message GetArtifactResponse {
+  Artifact artifact = 1;
+}
+
+message DownloadArtifactRequest {
+  string id = 1;
+}
+
+message DownloadArtifactResponse {
+  oneof part {
+    // First, and once.
+    DownloadStart start = 1;
+    bytes chunk = 2;
+  }
+}
+
+message DownloadStart {
+  int64 size = 1;
+  string sha256 = 2;
+}

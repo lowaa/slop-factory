@@ -21,7 +21,7 @@ var actions = map[pb.PromptAction]string{
 func prompt(m *pb.SendPromptRequest) (*conversation.Send, error) {
 	a := actions[m.Action]
 	targeted := a == orchestrator.Queue || a == orchestrator.Steer
-	if a == "" || m.Id <= 0 || m.TurnId < 0 || targeted != (m.TurnId > 0) || !requestID.MatchString(m.RequestId) {
+	if a == "" || m.Id <= 0 || m.TurnId < 0 || targeted != (m.TurnId > 0) || !requestID(m.RequestId) {
 		return nil, conversation.ErrInvalid
 	}
 	if (len(m.Artifacts) == 0 && strings.TrimSpace(m.Text) == "") || strings.ContainsRune(m.Text, 0) {

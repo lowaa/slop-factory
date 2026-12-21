@@ -4,7 +4,6 @@ import (
 	"context"
 	"maps"
 	"path/filepath"
-	"regexp"
 	"slices"
 
 	"connectrpc.com/connect"
@@ -45,8 +44,8 @@ func (s *Service) GetChatOptions(context.Context, *connect.Request[pb.GetChatOpt
 	return connect.NewResponse(out), nil
 }
 
-var modelName = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_./:@+\[\]-]{0,255}$`)
-var effortName = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,31}$`)
+var modelName = lazyPattern(`^[a-zA-Z0-9_][a-zA-Z0-9_./:@+\[\]-]{0,255}$`)
+var effortName = lazyPattern(`^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,31}$`)
 
 func (s *Service) settings(ctx context.Context, scope conversation.Scope, v *pb.ChatSettings) (*conversation.Settings, error) {
 	cfg := s.Current()
@@ -54,7 +53,7 @@ func (s *Service) settings(ctx context.Context, scope conversation.Scope, v *pb.
 	if a.Harness == "" {
 		a.Harness = cfg.DefaultHarness
 	}
-	if (a.Model != "" && !modelName.MatchString(a.Model)) || (a.Effort != "" && !effortName.MatchString(a.Effort)) {
+	if (a.Model != "" && !modelName(a.Model)) || (a.Effort != "" && !effortName(a.Effort)) {
 		return nil, conversation.ErrInvalid
 	}
 	if v.GetTicketWorktree() && (scope.Kind != conversation.Ticket || v.GetRepository() == "") {

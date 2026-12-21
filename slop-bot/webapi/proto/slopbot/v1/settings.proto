@@ -1,0 +1,144 @@
+syntax = "proto3";
+
+package slopbot.v1;
+
+import "google/protobuf/timestamp.proto";
+import "slopbot/v1/common.proto";
+import "slopbot/v1/options.proto";
+
+option go_package = "github.com/lowaa/slop-factory/slop-bot/internal/api/gen/slopbot/v1;slopbotv1";
+
+// SettingsService is what the user changes while the daemon runs. A change
+// touches no running agent.
+service SettingsService {
+  rpc GetAutonomy(GetAutonomyRequest) returns (GetAutonomyResponse) {
+    option (caller) = CALLER_ANY;
+  }
+  rpc SetAutonomy(SetAutonomyRequest) returns (SetAutonomyResponse) {
+    option (caller) = CALLER_USER_ONLY;
+  }
+  rpc GetConcurrency(GetConcurrencyRequest) returns (GetConcurrencyResponse) {
+    option (caller) = CALLER_ANY;
+  }
+  rpc SetConcurrency(SetConcurrencyRequest) returns (SetConcurrencyResponse) {
+    option (caller) = CALLER_USER_ONLY;
+  }
+  rpc ResetConcurrency(ResetConcurrencyRequest) returns (ResetConcurrencyResponse) {
+    option (caller) = CALLER_USER_ONLY;
+  }
+  rpc ListHarnesses(ListHarnessesRequest) returns (ListHarnessesResponse) {
+    option (caller) = CALLER_ANY;
+  }
+  rpc GetDefaultHarness(GetDefaultHarnessRequest) returns (GetDefaultHarnessResponse) {
+    option (caller) = CALLER_USER_ONLY;
+  }
+  rpc SetDefaultHarness(SetDefaultHarnessRequest) returns (SetDefaultHarnessResponse) {
+    option (caller) = CALLER_USER_ONLY;
+  }
+  rpc ResetDefaultHarness(ResetDefaultHarnessRequest) returns (ResetDefaultHarnessResponse) {
+    option (caller) = CALLER_USER_ONLY;
+  }
+  // ReloadConfig reads the config file again and applies its live keys.
+  rpc ReloadConfig(ReloadConfigRequest) returns (ReloadConfigResponse) {
+    option (caller) = CALLER_USER_ONLY;
+  }
+}
+
+message GetAutonomyRequest {}
+
+message GetAutonomyResponse {
+  bool enabled = 1;
+}
+
+message SetAutonomyRequest {
+  bool enabled = 1;
+}
+
+message SetAutonomyResponse {
+  bool enabled = 1;
+}
+
+message GetConcurrencyRequest {}
+
+message GetConcurrencyResponse {
+  repeated Setting settings = 1;
+}
+
+message SetConcurrencyRequest {
+  // New limits by the config file's key, e.g. "concurrency.max_active".
+  map<string, int64> set = 1;
+}
+
+message SetConcurrencyResponse {
+  repeated Setting settings = 1;
+}
+
+message ResetConcurrencyRequest {
+  // The keys whose override is dropped, or none for every one.
+  repeated string keys = 1;
+}
+
+message ResetConcurrencyResponse {
+  repeated Setting settings = 1;
+}
+
+message ListHarnessesRequest {}
+
+message ListHarnessesResponse {
+  DefaultHarness default = 1;
+  repeated Harness harnesses = 2;
+  // Why the config file couldn't be read to compare.
+  string file_error = 3;
+}
+
+// Harness is one configured harness as the daemon runs it.
+message Harness {
+  string name = 1;
+  string driver = 2;
+  string model = 3;
+  bool api_key_opt_in = 4;
+  // Agents can start on it; not_loaded says why not.
+  bool loaded = 5;
+  string not_loaded = 6;
+  bool default = 7;
+  int64 live_agents = 8;
+  google.protobuf.Timestamp held_until = 9;
+  repeated HarnessLimit limits = 10;
+  // How the config file differs from what runs: "added", "removed" or
+  // "changed".
+  string file = 11;
+}
+
+message GetDefaultHarnessRequest {}
+
+message GetDefaultHarnessResponse {
+  DefaultHarness default_harness = 1;
+}
+
+message SetDefaultHarnessRequest {
+  string name = 1;
+}
+
+message SetDefaultHarnessResponse {
+  DefaultHarness default_harness = 1;
+}
+
+message ResetDefaultHarnessRequest {}
+
+message ResetDefaultHarnessResponse {
+  DefaultHarness default_harness = 1;
+}
+
+message ReloadConfigRequest {}
+
+message ReloadConfigResponse {
+  repeated string applied = 1;
+  // The changed keys that wait for a restart.
+  repeated PendingSetting pending = 2;
+}
+
+message PendingSetting {
+  string key = 1;
+  string running = 2;
+  string file = 3;
+}

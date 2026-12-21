@@ -91,7 +91,14 @@ type Message struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
-// Ask is POST /v1/ask, and an entry of GET /v1/asks.
+// NewAsk is a question an agent asks.
+type NewAsk struct {
+	Question  string   `json:"question"`
+	Options   []string `json:"options,omitempty"`
+	Recommend string   `json:"recommend,omitempty"`
+}
+
+// Ask is an agent's question once asked.
 type Ask struct {
 	ID        int64     `json:"id,omitempty"`
 	Agent     string    `json:"agent,omitempty"`

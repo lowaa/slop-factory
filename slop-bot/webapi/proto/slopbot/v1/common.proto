@@ -1,0 +1,101 @@
+syntax = "proto3";
+
+package slopbot.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/lowaa/slop-factory/slop-bot/internal/api/gen/slopbot/v1;slopbotv1";
+
+// StreamOpened is the first message of a stream, sent once its starting
+// point is fixed: a reader that has it misses nothing that comes after, even
+// if nothing does for a while.
+message StreamOpened {}
+
+// Principal is who did something.
+message Principal {
+  // "user" or "agent".
+  string kind = 1;
+  string agent = 2;
+  string ticket = 3;
+}
+
+// AgentSpec is a ticket's harness, model and effort; an empty one is the
+// configured default.
+message AgentSpec {
+  string harness = 1;
+  string model = 2;
+  string effort = 3;
+}
+
+// Review is a ticket's review (pull request, merge request) in one repo, as
+// last found on the repo's forge.
+message Review {
+  string repo = 1;
+  string url = 2;
+  int64 number = 3;
+  // "open", "merged" or "closed".
+  string state = 4;
+  string branch = 5;
+  google.protobuf.Timestamp checked_at = 6;
+}
+
+// Setting is one of the daemon's effective config values.
+message Setting {
+  string key = 1;
+  string value = 2;
+  // "file", "default", "derived" or "override".
+  string source = 3;
+  // What the value means, when that isn't plain.
+  string note = 4;
+}
+
+// HarnessLimit is one of a harness's plan windows.
+message HarnessLimit {
+  string harness = 1;
+  // Which of the plan's windows; empty for a harness with one.
+  string window = 2;
+  double used_percent = 3;
+  google.protobuf.Timestamp resets_at = 4;
+  google.protobuf.Timestamp reported_at = 5;
+  // When the report stops describing the window.
+  google.protobuf.Timestamp lapses_at = 6;
+  double threshold = 7;
+  // No new agent starts on the harness until the window resets.
+  bool held = 8;
+  bool weekly = 9;
+  bool background_held = 10;
+}
+
+// DefaultHarness is the harness a ticket that leaves its harness blank goes
+// to, and where that comes from.
+message DefaultHarness {
+  string name = 1;
+  // "override", or the config file's own source ("file" or "default").
+  string source = 2;
+  // The config file's default_harness.
+  string file = 3;
+  // An override the config file didn't configure when the daemon started.
+  string ignored = 4;
+}
+
+// Message is one inbox message.
+message Message {
+  int64 id = 1;
+  string from = 2;
+  string to = 3;
+  string kind = 4;
+  string body = 5;
+  string status = 6;
+  google.protobuf.Timestamp created_at = 7;
+}
+
+// Event is one entry of the event log.
+message Event {
+  int64 seq = 1;
+  google.protobuf.Timestamp at = 2;
+  string type = 3;
+  string agent = 4;
+  string ticket = 5;
+  // JSON, as it was logged; its shape goes by type.
+  bytes payload = 6;
+}

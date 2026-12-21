@@ -2,7 +2,7 @@
   "name": "slop-bot-webapi",
   "private": true,
   "scripts": {
-    "generate": "buf lint && buf generate"
+    "generate": "buf lint && buf generate --path proto/slopbot/web"
   },
   "devDependencies": {
     "@bufbuild/buf": "1.76.0",

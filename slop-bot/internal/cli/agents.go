@@ -203,7 +203,7 @@ func (a *app) followInbox(cmd *cobra.Command) error {
 }
 
 func (a *app) askCmd() *cobra.Command {
-	var in api.Ask
+	var in api.NewAsk
 	c := &cobra.Command{
 		Use:   "ask <question>",
 		Short: "Ask the user a question; returns at once, the answer arrives as a message",

@@ -15,6 +15,10 @@ const (
 	// APIVersionHeader carries each side's api.Version: the daemon refuses
 	// a request that doesn't carry its own, and the CLI an answer.
 	APIVersionHeader = "X-Slop-Bot-API"
+	// RPCHeader is on every answer from a daemon that serves the RPCs: a
+	// client whose RPC is answered without it repeats the call on its old
+	// route. Such a daemon has no RPC to have run, so nothing runs twice.
+	RPCHeader = "X-Slop-Bot-RPC"
 	// RequestIDHeader names a request in the daemon's log.
 	RequestIDHeader = "X-Request-Id"
 	// StreamEndTrailer is set on a stream the daemon ended on purpose: one
@@ -36,6 +40,15 @@ func WriteJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
+}
+
+// writeRefusal answers r with a refusal, as the kind of call r is expects.
+func writeRefusal(w http.ResponseWriter, r *http.Request, ec *ErrorCode, message, requestID string) {
+	if isRPC(r) {
+		_ = rpcErrors.Write(w, r, rpcError(ec, message, requestID))
+		return
+	}
+	writeError(w, ec, message, requestID)
 }
 
 func writeError(w http.ResponseWriter, ec *ErrorCode, message, requestID string) {
