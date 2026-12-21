@@ -89,6 +89,7 @@ Durations are Go duration strings: `15m`, `24h`, `720h`.
 | `log_level` | string | `info` | The daemon's log level: `debug`, `info`, `warn` or `error`. The `SLOP_BOT_LOG` environment variable, set to one of those, overrides it for one run of the daemon. |
 | `default_harness` | string | `claude-code` | The harness a ticket with no `--harness` runs on. Must be listed under `harnesses`. `slop-bot harness default <name>` switches it while the daemon runs, without editing this file. |
 | `agents_may_set_urgent` | bool | `true` | Whether an agent may file a ticket as urgent (with a required reason). The user always may. |
+| `auto_merge_default` | bool | `false` | Default `AutoMerge` for new tickets the user files; their children inherit it. An explicit `--auto-merge=false` / `"auto_merge": false` still overrides it. This is per-installation config, not a global service default. |
 | `ticketing.system` | string | `local` | Use local SQLite or [`github` for GitHub Issues](github_issues.md). |
 | `repo_roots` | list of paths | empty | Directories scanned at load/reload for immediate subdirectories that are git checkouts; each becomes a repo named after its directory unless that name/path is already in `repos`. Missing roots are skipped. |
 | `repos[].name` | string | none | The repo's name in the lookup, and part of its worktree directory name. A letter or digit first, then letters, digits, `.`, `_` or `-`; no `..`; at most 100 characters; unique. |

@@ -189,10 +189,14 @@ func apiEdges(edges []tickets.BlockerEdge) []api.BlockerEdge {
 }
 
 func newTicketFrom(in *api.NewTicket) *tickets.NewTicket {
+	autoMerge := false
+	if in.AutoMerge != nil {
+		autoMerge = *in.AutoMerge
+	}
 	nt := &tickets.NewTicket{
 		Title: in.Title, Body: in.Body, Status: tickets.Status(in.Status),
 		Agent:     tickets.AgentSpec{Harness: in.Agent.Harness, Model: in.Agent.Model, Effort: in.Agent.Effort},
-		AutoMerge: in.AutoMerge, Urgent: in.Urgent, UrgentReason: in.UrgentReason, Repos: in.Repos,
+		AutoMerge: autoMerge, Urgent: in.Urgent, UrgentReason: in.UrgentReason, Repos: in.Repos,
 		Background: in.Background || len(in.Debt) > 0,
 	}
 	for _, b := range in.BlockedOn {
