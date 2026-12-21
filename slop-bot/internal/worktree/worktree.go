@@ -77,7 +77,10 @@ type Options struct {
 	WorkspaceDir string
 	Repos        Repos
 	Git          *gitx.Git
-	Logger       *slog.Logger
+	// Reviews tells work that landed squashed or rebased from work that
+	// would be lost.
+	Reviews Reviews
+	Logger  *slog.Logger
 }
 
 // Manager creates, branches and cleans up ticket worktrees.
@@ -85,6 +88,7 @@ type Manager struct {
 	workspace string
 	repos     Repos
 	git       *gitx.Git
+	reviews   Reviews
 	logger    *slog.Logger
 	// locks holds a repoLock per repo, keyed on its common git dir.
 	locks sync.Map
@@ -98,8 +102,8 @@ func NewManager(opts *Options) (*Manager, error) {
 	if !filepath.IsAbs(opts.WorkspaceDir) {
 		return nil, fmt.Errorf("worktree: workspace dir %q isn't absolute", opts.WorkspaceDir)
 	}
-	if opts.Repos == nil || opts.Git == nil || opts.Logger == nil {
-		return nil, errors.New("worktree: Repos, Git and Logger are required")
+	if opts.Repos == nil || opts.Git == nil || opts.Reviews == nil || opts.Logger == nil {
+		return nil, errors.New("worktree: Repos, Git, Reviews and Logger are required")
 	}
 	if err := os.MkdirAll(opts.WorkspaceDir, 0o750); err != nil {
 		return nil, fmt.Errorf("worktree: workspace dir: %w", err)
@@ -110,7 +114,7 @@ func NewManager(opts *Options) (*Manager, error) {
 	if err != nil {
 		return nil, fmt.Errorf("worktree: workspace dir: %w", err)
 	}
-	return &Manager{workspace: ws, repos: opts.Repos, git: opts.Git, logger: opts.Logger}, nil
+	return &Manager{workspace: ws, repos: opts.Repos, git: opts.Git, reviews: opts.Reviews, logger: opts.Logger}, nil
 }
 
 type repoRef struct {

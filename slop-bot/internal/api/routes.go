@@ -12,8 +12,8 @@ import (
 // resume is a start, which the daemon itself allows two minutes.
 const waitsOnAnAgent = 5 * time.Minute
 
-// asksAForge bounds the calls that look a ticket's reviews up on its
-// repos' forges, a lookup and a check each bounded by the daemon.
+// asksAForge bounds the calls that look tickets' reviews up on their
+// repos' forges, each lookup bounded by the daemon.
 const asksAForge = 2 * time.Minute
 
 // The daemon's routes. Each is declared once here: the daemon serves it with
@@ -133,8 +133,8 @@ var (
 		RPC: rpc.Of[pb.DetachRequest, pb.DetachResponse](pbconnect.AttachServiceDetachProcedure)}
 
 	// Worktrees: listing them, and cleaning up one ticket's (which runs git
-	// in each).
-	WorktreesRoute = Route[None, []Worktree]{
+	// in each). Both may ask a forge about each worktree.
+	WorktreesRoute = Route[None, []Worktree]{Timeout: asksAForge,
 		RPC: rpc.Of[pb.ListWorktreesRequest, pb.ListWorktreesResponse](pbconnect.WorktreeServiceListWorktreesProcedure)}
 	CleanWorktreesRoute = Route[CleanWorktrees, []CleanedWorktree]{Timeout: waitsOnAnAgent,
 		RPC: rpc.Of[pb.CleanWorktreesRequest, pb.CleanWorktreesResponse](pbconnect.WorktreeServiceCleanWorktreesProcedure)}

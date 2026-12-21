@@ -276,6 +276,8 @@ func (c *hookedConversation) Stop(ctx context.Context, force bool) error {
 // recordingWorktrees stands in for git: worktree behaviour is tested
 // against real git in its own package.
 type recordingWorktrees struct {
+	// landed is what Check finds landed.
+	landed []worktree.Landing
 	mu       sync.Mutex
 	created  []ident.TicketID
 	cleanups []ident.TicketID

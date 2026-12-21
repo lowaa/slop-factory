@@ -16,6 +16,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/conversation"
+	"github.com/lowaa/slop-factory/slop-bot/internal/forge"
 	"github.com/lowaa/slop-factory/slop-bot/internal/gitx/gitxtest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
@@ -63,7 +64,7 @@ func setup(t *testing.T) *fixture {
 	h := &scripted{Harness: &fake.Harness{InProcess: true, Control: ctl.Socket(), Clock: clock.Real{}, Logger: log}}
 	cfg := &config.Config{WorkspaceDir: t.TempDir(), Harnesses: map[string]*config.HarnessConfig{"fake": {Model: "fallback"}}}
 	git := gitxtest.New(t)
-	wts, err := worktree.NewManager(&worktree.Options{WorkspaceDir: cfg.WorkspaceDir, Repos: cfg, Git: git, Logger: log})
+	wts, err := worktree.NewManager(&worktree.Options{WorkspaceDir: cfg.WorkspaceDir, Repos: cfg, Git: git, Reviews: noReviews{}, Logger: log})
 	require.NoError(t, err)
 	r := New(&Options{History: history, Current: func() *config.Config { return cfg }, Driver: func(string, *config.HarnessConfig) harness.AIHarness { return h },
 		Git: git, Worktrees: wts, CLI: "slop-bot"})
@@ -435,4 +436,11 @@ func TestSteerExitAfterPersistence(t *testing.T) {
 	assert.Equal(t, "system", rows[1].Role)
 	assert.Equal(t, m.TurnID, rows[1].TurnID)
 	assert.Contains(t, rows[1].Body, "Steer delivery failed")
+}
+
+// noReviews is a forge with no review of any branch.
+type noReviews struct{}
+
+func (noReviews) BranchReviews(context.Context, string, []string) (map[string]*forge.Review, error) {
+	return nil, nil
 }

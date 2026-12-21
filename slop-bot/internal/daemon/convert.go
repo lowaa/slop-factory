@@ -248,11 +248,19 @@ func apiReasons(rs []worktree.Reason) []api.WorktreeReason {
 	return out
 }
 
+func apiLanded(ls []worktree.Landing) []api.WorktreeLanding {
+	var out []api.WorktreeLanding
+	for _, l := range ls {
+		out = append(out, api.WorktreeLanding{Commit: l.Commit, Detail: l.Detail})
+	}
+	return out
+}
+
 func apiWorktree(e *agents.WorktreeEntry) api.Worktree {
 	wt := api.Worktree{
 		Ticket: string(e.Agent.Ticket), Agent: string(e.Agent.ID), AgentState: string(e.Agent.State),
 		Repo: e.Worktree.Repo, Path: e.Worktree.Path, Branch: e.Worktree.Branch,
-		Status: string(e.Status), Reasons: apiReasons(e.Reasons),
+		Status: string(e.Status), Reasons: apiReasons(e.Reasons), Landed: apiLanded(e.Landed),
 	}
 	if e.Err != nil {
 		wt.Error = e.Err.Error()
@@ -261,7 +269,7 @@ func apiWorktree(e *agents.WorktreeEntry) api.Worktree {
 }
 
 func apiCleaned(res *worktree.CleanupResult) api.CleanedWorktree {
-	c := api.CleanedWorktree{Repo: res.Worktree.Repo, Path: res.Worktree.Path, Removed: res.Removed, Reasons: apiReasons(res.Reasons)}
+	c := api.CleanedWorktree{Repo: res.Worktree.Repo, Path: res.Worktree.Path, Removed: res.Removed, Reasons: apiReasons(res.Reasons), Landed: apiLanded(res.Landed)}
 	if res.Err != nil {
 		c.Error = res.Err.Error()
 	}
