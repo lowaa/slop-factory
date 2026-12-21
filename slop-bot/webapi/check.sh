@@ -25,7 +25,12 @@ git rev-parse --verify --quiet origin/main > /dev/null ||
 # A branch behind main lacks what main has since added, which isn't a break.
 base="$(git merge-base origin/main HEAD 2> /dev/null || echo origin/main)"
 mkdir "${tmp}/base"
-git archive "${base}:./" | tar -x -C "${tmp}/base"
+git archive "${base}" . | tar -x -C "${tmp}/base"
+# Always there: without it the archive is empty, and nothing would be compared.
+[[ -f "${tmp}/base/buf.yaml" ]] || {
+  echo "webapi/check.sh: no schema at ${base} to compare with" >&2
+  exit 1
+}
 if [[ -d "${tmp}/base/proto/slopbot/v1" ]]; then
-  ./buf.sh breaking --against "${tmp}/base" --path proto/slopbot/v1
+  ./buf.sh breaking --against "${tmp}/base"
 fi

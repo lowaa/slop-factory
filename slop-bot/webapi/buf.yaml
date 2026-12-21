@@ -4,3 +4,12 @@ modules:
 lint:
   use:
     - STANDARD
+# The control API is held to this by check.sh: an agent may call an older or
+# newer build's daemon. The browser's schema ships with its server, and the
+# test schema with its tests.
+breaking:
+  use:
+    - FILE
+  ignore:
+    - proto/slopbot/web
+    - proto/slopbot/controltest
