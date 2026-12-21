@@ -224,7 +224,7 @@ func (l *landings) unlanded(ctx context.Context, t *tip, own *forge.Review) (str
 func (l *landings) keep(ctx context.Context, t *tip, n int, why string) *Reason {
 	detail := fmt.Sprintf("%s has %s on no remote, %s", t.what, plural(n, "commit"), why)
 	if in, err := l.newestIn(ctx, t.oid); err != nil {
-		l.m.logger.Debug("worktree: looking for a commit's changes in the default branch", "commit", t.oid, "err", err)
+		l.m.logger.Debug("worktree: looking for a commit's changes in the default branch", "head", t.oid, "err", err)
 	} else if in {
 		detail += "; its newest commit's changes are already in " + shortRef(l.into)
 	}
