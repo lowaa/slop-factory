@@ -386,6 +386,7 @@ func (c *codec) handle(w *rpcdriver.Wire, m *message, s *screened) ([]harness.Ev
 		// requests are put to the user too.
 		return c.resolved(m.Params)
 	case m.Method != "":
+		c.noteChanges(m)
 		return c.notification(w, m)
 	case m.ID != nil:
 		return c.response(w, m)
@@ -618,9 +619,6 @@ func (c *codec) itemStarted(params json.RawMessage) ([]harness.Event, error) {
 		return nil, nil
 	}
 	c.tools[n.Item.ID] = tool
-	if len(n.Item.Changes) > 0 && !c.opts.permissive {
-		c.changes[n.Item.ID] = n.Item.Changes
-	}
 	return []harness.Event{{Kind: harness.ToolStarted, Tool: tool}}, nil
 }
 

@@ -3,6 +3,7 @@ package codex
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -264,4 +265,19 @@ func TestPendingRequestsCarryOverToTheNextDaemon(t *testing.T) {
 	_, err = q.c.Answer(q.w, &harness.PermissionAnswer{ID: "3:i3", Allow: true})
 	require.NoError(t, err)
 	assert.Equal(t, map[string]string{"3": `{"decision":"accept"}`}, q.answers())
+}
+
+// A sub-agent's items aren't this conversation's, but what one would write
+// is still shown when its approval is asked for.
+func TestASubAgentsFileChangeIsAskedWithWhatItWrites(t *testing.T) {
+	t.Parallel()
+	f := sandboxedFixture(t, nil)
+	assert.Empty(t, f.lines(strings.Replace(fileItem, thread, otherThread, 1)), "no tool of this conversation's")
+	evs := f.lines(strings.Replace(serverRequest("4", protocol.MethodItemFileChangeRequestApproval, ""), thread, otherThread, 1))
+	require.Equal(t, []harness.EventKind{harness.PermissionAsked}, kinds(evs))
+	assert.Contains(t, string(evs[0].Permission.Input), `"path":"/etc/x"`)
+	_, err := f.c.Answer(f.w, &harness.PermissionAnswer{ID: "4:i4", Reason: "no"})
+	require.NoError(t, err)
+	assert.Equal(t, `{"decision":"decline"}`, f.answers()["4"])
+	assert.NotContains(t, f.p.methods(), protocol.MethodTurnSteer, "the reason isn't given to an agent that didn't ask")
 }

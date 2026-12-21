@@ -147,6 +147,18 @@ func (c *codec) askOf(m *message) (*ask, error) {
 	return &ask{Msg: m, Thread: cmp.Or(p.ThreadID, p.ConversationID), Turn: p.TurnID, Request: r}, nil
 }
 
+// noteChanges keeps what a file change starting would write, any thread's,
+// for the approval request that only names it. mu is held.
+func (c *codec) noteChanges(m *message) {
+	if c.opts.permissive || m.Method != protocol.MethodItemStarted {
+		return
+	}
+	var n itemNotification
+	if json.Unmarshal(m.Params, &n) == nil && len(n.Item.Changes) > 0 {
+		c.changes[n.Item.ID] = n.Item.Changes
+	}
+}
+
 // patchTool is Codex's file-editing tool.
 const patchTool = "apply_patch"
 
