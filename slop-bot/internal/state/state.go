@@ -66,19 +66,21 @@ type Options struct {
 
 // State is every store over one state.db.
 type State struct {
-	Agents      *Agents
-	Receipts    *TicketReceipts
-	Messages    *Messages
-	Events      *Events
-	Queue       *Queue
-	Cursors     *Cursors
-	Transcripts *Transcripts
-	Settings    *Settings
-	Concurrency *Concurrency
-	MergeGrants *MergeGrants
-	Reviews     *Reviews
-	Debts       *Debts
-	Pruner      *Pruner
+	Agents           *Agents
+	Receipts         *TicketReceipts
+	Messages         *Messages
+	Events           *Events
+	Queue            *Queue
+	Cursors          *Cursors
+	Transcripts      *Transcripts
+	Settings         *Settings
+	Concurrency      *Concurrency
+	MergeGrants      *MergeGrants
+	Reviews          *Reviews
+	Debts            *Debts
+	Workflow         *WorkflowTickets
+	WorkflowSessions *WorkflowSessions
+	Pruner           *Pruner
 
 	// db is set only when State opened it, and so owns it.
 	db *sqlitex.DB
@@ -104,19 +106,21 @@ func Open(ctx context.Context, opts *Options) (*State, error) {
 func New(db *sqlitex.DB, clk clock.Clock) *State {
 	events := newEvents(db, clk)
 	return &State{
-		Receipts:    &TicketReceipts{db: db},
-		Agents:      &Agents{db: db, clock: clk, events: events},
-		Messages:    &Messages{db: db, clock: clk},
-		Events:      events,
-		Queue:       &Queue{db: db, clock: clk},
-		Cursors:     &Cursors{db: db, clock: clk},
-		Transcripts: &Transcripts{db: db, clock: clk},
-		Settings:    &Settings{db: db, clock: clk, events: events},
-		Concurrency: &Concurrency{db: db, clock: clk, events: events},
-		MergeGrants: &MergeGrants{db: db, clock: clk},
-		Reviews:     &Reviews{db: db, clock: clk},
-		Debts:       &Debts{db: db, clock: clk},
-		Pruner:      &Pruner{db: db, chunk: pruneChunk},
+		Receipts:         &TicketReceipts{db: db},
+		Agents:           &Agents{db: db, clock: clk, events: events},
+		Messages:         &Messages{db: db, clock: clk},
+		Events:           events,
+		Queue:            &Queue{db: db, clock: clk},
+		Cursors:          &Cursors{db: db, clock: clk},
+		Transcripts:      &Transcripts{db: db, clock: clk},
+		Settings:         &Settings{db: db, clock: clk, events: events},
+		Concurrency:      &Concurrency{db: db, clock: clk, events: events},
+		MergeGrants:      &MergeGrants{db: db, clock: clk},
+		Reviews:          &Reviews{db: db, clock: clk},
+		Debts:            &Debts{db: db, clock: clk},
+		Workflow:         &WorkflowTickets{db: db, clock: clk},
+		WorkflowSessions: &WorkflowSessions{db: db, clock: clk},
+		Pruner:           &Pruner{db: db, chunk: pruneChunk},
 	}
 }
 

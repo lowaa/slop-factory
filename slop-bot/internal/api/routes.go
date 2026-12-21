@@ -48,6 +48,12 @@ var (
 		RPC: rpc.Of[pb.DoneRequest, pb.DoneResponse](pbconnect.AgentServiceDoneProcedure)}
 	NoteRoute = Route[Note, OK]{Method: http.MethodPost, Pattern: "/v1/status/note",
 		RPC: rpc.Of[pb.SetNoteRequest, pb.SetNoteResponse](pbconnect.AgentServiceSetNoteProcedure)}
+	ReviewRoute = Route[ReviewCommand, OK]{Method: http.MethodPost, Pattern: "/v1/review",
+		RPC: rpc.Of[pb.ReviewRequest, pb.ReviewResponse](pbconnect.AgentServiceReviewProcedure)}
+	WaitRoute = Route[Note, OK]{Method: http.MethodPost, Pattern: "/v1/wait",
+		RPC: rpc.Of[pb.WaitRequest, pb.WaitResponse](pbconnect.AgentServiceWaitProcedure)}
+	UploadAttachmentRoute = Route[NewImage, Image]{Method: http.MethodPost, Pattern: "/v1/attachments",
+		RPC: rpc.Of[pb.UploadAttachmentRequest, pb.UploadAttachmentResponse](pbconnect.AttachmentServiceUploadAttachmentProcedure)}
 
 	// The user's review streams: what agents ask, and the tickets waiting on
 	// a decision. Agents' questions are theirs and the user's.
@@ -150,10 +156,16 @@ var (
 		RPC: rpc.Of[pb.GetTicketRequest, pb.GetTicketResponse](pbconnect.TicketServiceGetTicketProcedure)}
 	UpdateTicketRoute = Route[TicketChange, Ticket]{Method: http.MethodPatch, Pattern: "/v1/tickets/{id}",
 		RPC: rpc.Of[pb.UpdateTicketRequest, pb.UpdateTicketResponse](pbconnect.TicketServiceUpdateTicketProcedure)}
+	DeleteTicketRoute = Route[None, OK]{Method: http.MethodDelete, Pattern: "/v1/tickets/{id}",
+		RPC: rpc.Of[pb.DeleteTicketRequest, pb.DeleteTicketResponse](pbconnect.TicketServiceDeleteTicketProcedure)}
 	AssignRoute = Route[Assign, Ticket]{Method: http.MethodPost, Pattern: "/v1/tickets/{id}/assign",
 		RPC: rpc.Of[pb.AssignTicketRequest, pb.AssignTicketResponse](pbconnect.TicketServiceAssignTicketProcedure)}
 	CommentRoute = Route[NewComment, Comment]{Method: http.MethodPost, Pattern: "/v1/tickets/{id}/comments", Status: http.StatusCreated,
 		RPC: rpc.Of[pb.CommentOnTicketRequest, pb.CommentOnTicketResponse](pbconnect.TicketServiceCommentOnTicketProcedure)}
+	// ReviewDecisionRoute is a person's Approve or Request Changes on a
+	// workflow ticket waiting for review, with an optional comment.
+	ReviewDecisionRoute = Route[ReviewDecision, Ticket]{Method: http.MethodPost, Pattern: "/v1/tickets/{id}/decision",
+		RPC: rpc.Of[pb.ReviewDecisionRequest, pb.ReviewDecisionResponse](pbconnect.TicketServiceReviewDecisionProcedure)}
 	AddBlockerRoute = Route[NewBlocker, BlockerChange]{Method: http.MethodPost, Pattern: "/v1/tickets/{id}/blockers",
 		RPC: rpc.Of[pb.AddBlockerRequest, pb.AddBlockerResponse](pbconnect.TicketServiceAddBlockerProcedure)}
 	RemoveBlockerRoute = Route[None, BlockerChange]{Method: http.MethodDelete, Pattern: "/v1/tickets/{id}/blockers/{blocker}",

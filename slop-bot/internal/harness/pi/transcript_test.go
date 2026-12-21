@@ -59,3 +59,13 @@ func TestLocateFindsTheSessionByID(t *testing.T) {
 	_, err = fromField.Locate("a8128ffa")
 	require.ErrorIs(t, err, transcript.ErrNotFound, "an exact id, not a prefix")
 }
+
+func TestThinkingBlocksStayInTheTranscript(t *testing.T) {
+	t.Parallel()
+	raw := []byte(`{"type":"message","timestamp":"2026-01-02T03:04:05.000Z","message":{"role":"assistant","content":[{"type":"thinking","thinking":"weigh options"},{"type":"text","text":"done"}]}}`)
+	got := sessionEntries(raw)
+	require.Len(t, got, 2)
+	assert.Equal(t, transcript.Thinking, got[0].Kind)
+	assert.Equal(t, "weigh options", got[0].Text)
+	assert.Equal(t, transcript.Assistant, got[1].Kind)
+}

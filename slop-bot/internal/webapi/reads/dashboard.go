@@ -63,7 +63,7 @@ func (s *Service) GetDashboard(ctx context.Context, _ *connect.Request[pb.GetDas
 func (s *Service) capacity(out *pb.GetDashboardResponse, st *api.Status) {
 	cfg := s.Current()
 	for _, v := range st.Settings {
-		if slices.Contains(config.ConcurrencyKeys, v.Key) {
+		if slices.Contains([]string{config.KeyMaxActive, config.KeyUrgentMaxActive, config.KeyMaxLive}, v.Key) {
 			out.Concurrency = append(out.Concurrency, &pb.ConcurrencySetting{Key: v.Key, Value: v.Value, Source: v.Source})
 		}
 	}

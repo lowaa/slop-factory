@@ -310,19 +310,16 @@ func TestAHungStartHoldsUpNeitherOtherTicketsNorStop(t *testing.T) {
 	f.noLiveAgent(hung.ID)
 }
 
-func TestDoneMovesAnInProgressTicketStraightToDone(t *testing.T) {
+func TestDoneRefusesABlockedInProgressTicket(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "")
 	blocker := f.file("blocker", func(nt *tickets.NewTicket) { nt.Assignee = "" })
 	s, tk, agent := f.openAndStarted("t")
-	// Blocked mid-work, by a follow-up it filed, say: in_progress to done
-	// is still a legal move, and must not detour through open.
 	_, err := f.tickets.AddBlocker(context.Background(), ident.UserPrincipal(), tk.ID, blocker.ID)
 	require.NoError(t, err)
 	f.user(s) // the blocker notice
-	f.turn(s, func() { require.NoError(t, f.mgr.Done(f.ctx(), agent, "shipped")) })
-	f.await(agents.EventFinished, nil)
-	assert.Equal(t, tickets.StatusDone, f.ticket(tk.ID).Status)
+	f.turn(s, func() { require.ErrorIs(t, f.mgr.Done(f.ctx(), agent, "shipped"), agents.ErrCantFinish) })
+	assert.Equal(t, tickets.StatusInProgress, f.ticket(tk.ID).Status)
 }
 
 func TestDoneIsRefusedForATicketThatCantGetThere(t *testing.T) {

@@ -24,7 +24,7 @@ import (
 func (a *app) agentCmds() []*cobra.Command {
 	return []*cobra.Command{
 		a.tellCmd(), a.inboxCmd(), a.askCmd(), a.asksCmd(), a.permitCmd(true), a.permitCmd(false), a.discussCmd(), a.discussionsCmd(),
-		a.readyToMergeCmd(), a.doneCmd(), a.statusCmd(), a.eventsCmd(), a.autonomyCmd(), a.concurrencyCmd(), a.transcriptCmd(), a.watchCmd(),
+		a.readyToMergeCmd(), a.doneCmd(), a.reviewCmd(), a.waitCmd(), a.statusCmd(), a.eventsCmd(), a.autonomyCmd(), a.concurrencyCmd(), a.transcriptCmd(), a.watchCmd(),
 		a.attachCmd(), a.detachCmd(),
 	}
 }
@@ -392,6 +392,70 @@ func (a *app) doneCmd() *cobra.Command {
 	}
 	c.Flags().StringVar(&summary, "summary", "", "what was done, for the ticket (required)")
 	_ = c.MarkFlagRequired("summary")
+	return agentCmd(c)
+}
+
+func (a *app) waitCmd() *cobra.Command {
+	var note string
+	c := &cobra.Command{
+		Use:   "wait",
+		Short: "Park between turns, waiting for the workflow to wake you (leads wait for child PRs)",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if _, err := call(a, cmd, api.WaitRoute, &api.Note{Note: note}); err != nil {
+				return err
+			}
+			return a.printOK(cmd, "noted: waiting. End your turn.")
+		},
+	}
+	c.Flags().StringVar(&note, "note", "", "progress note shown in status")
+	return agentCmd(c)
+}
+
+func (a *app) reviewCmd() *cobra.Command {
+	c := &cobra.Command{
+		Use:   "review",
+		Short: "Team-workflow hand-off: submit, approve or request-changes",
+	}
+	var pr, note string
+	submit := &cobra.Command{
+		Use:   "submit",
+		Short: "Dev: hand the ticket to a fresh reviewer; Lead: submit the epic for human review",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if _, err := call(a, cmd, api.ReviewRoute, &api.ReviewCommand{Action: "submit", PR: pr, Note: note}); err != nil {
+				return err
+			}
+			return a.printOK(cmd, "noted: handing this ticket to review. End your turn.")
+		},
+	}
+	submit.Flags().StringVar(&pr, "pr", "", "pull request URL")
+	submit.Flags().StringVar(&note, "note", "", "note to record on the ticket")
+	approve := &cobra.Command{
+		Use:   "approve",
+		Short: "Reviewer: approve the PR and wake the lead to merge",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if _, err := call(a, cmd, api.ReviewRoute, &api.ReviewCommand{Action: "approve", Note: note}); err != nil {
+				return err
+			}
+			return a.printOK(cmd, "noted: approved. The lead will merge. End your turn.")
+		},
+	}
+	approve.Flags().StringVar(&note, "note", "", "note to record on the ticket")
+	request := &cobra.Command{
+		Use:   "request-changes",
+		Short: "Reviewer: send the ticket back to the dev (their context is resumed) for fixes",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if _, err := call(a, cmd, api.ReviewRoute, &api.ReviewCommand{Action: "request-changes", Note: note}); err != nil {
+				return err
+			}
+			return a.printOK(cmd, "noted: changes requested. End your turn.")
+		},
+	}
+	request.Flags().StringVar(&note, "note", "", "note to record on the ticket")
+	c.AddCommand(submit, approve, request)
 	return agentCmd(c)
 }
 

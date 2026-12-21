@@ -49,6 +49,9 @@ func TestTheDocsStateTheDefaults(t *testing.T) {
 		"log_level":                               q(DefaultLogLevel),
 		"concurrency.max_active":                  q(DefaultMaxActive),
 		"concurrency.urgent.max_active":           q(DefaultUrgentMaxActive),
+		"concurrency.leads.max_active":            q(DefaultRoleMaxActive),
+		"concurrency.devs.max_active":             q(DefaultRoleMaxActive),
+		"concurrency.reviewers.max_active":        q(DefaultRoleMaxActive),
 		"concurrency.background.max_weekly_usage": q(DefaultMaxWeeklyUsage),
 		"concurrency.max_live":                    fmt.Sprintf("`%d * max_active`", DefaultLivePerActive),
 		"autonomy.tickets_per_agent":              q(DefaultTicketsPerAgent),
@@ -104,7 +107,11 @@ func yamlKeys(t reflect.Type, prefix string) []string {
 			for elem.Kind() == reflect.Pointer {
 				elem = elem.Elem()
 			}
-			out = append(out, yamlKeys(elem, key+".<name>.")...)
+			if elem.Kind() == reflect.Struct {
+				out = append(out, yamlKeys(elem, key+".<name>.")...)
+			} else {
+				out = append(out, key)
+			}
 		case ft.Kind() == reflect.Slice && ft.Elem().Kind() == reflect.Struct:
 			out = append(out, yamlKeys(ft.Elem(), key+"[].")...)
 		case ft.Kind() == reflect.Struct && ft != reflect.TypeFor[Duration]():

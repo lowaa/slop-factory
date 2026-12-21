@@ -105,6 +105,24 @@ $ slop-bot status
       "source": "default"
     },
     {
+      "key": "concurrency.leads.max_active",
+      "value": "4",
+      "source": "default",
+      "note": "workflow off: role pools not used"
+    },
+    {
+      "key": "concurrency.devs.max_active",
+      "value": "4",
+      "source": "default",
+      "note": "workflow off: role pools not used"
+    },
+    {
+      "key": "concurrency.reviewers.max_active",
+      "value": "4",
+      "source": "default",
+      "note": "workflow off: role pools not used"
+    },
+    {
       "key": "concurrency.background.max_weekly_usage",
       "value": "80",
       "source": "default"
@@ -221,6 +239,24 @@ $ slop-bot concurrency show
       "source": "default"
     },
     {
+      "key": "concurrency.leads.max_active",
+      "value": "4",
+      "source": "default",
+      "note": "workflow off: role pools not used"
+    },
+    {
+      "key": "concurrency.devs.max_active",
+      "value": "4",
+      "source": "default",
+      "note": "workflow off: role pools not used"
+    },
+    {
+      "key": "concurrency.reviewers.max_active",
+      "value": "4",
+      "source": "default",
+      "note": "workflow off: role pools not used"
+    },
+    {
       "key": "concurrency.max_live",
       "value": "12",
       "source": "derived",
@@ -270,6 +306,24 @@ $ slop-bot concurrency set max_active=3
       "source": "default"
     },
     {
+      "key": "concurrency.leads.max_active",
+      "value": "4",
+      "source": "default",
+      "note": "workflow off: role pools not used"
+    },
+    {
+      "key": "concurrency.devs.max_active",
+      "value": "4",
+      "source": "default",
+      "note": "workflow off: role pools not used"
+    },
+    {
+      "key": "concurrency.reviewers.max_active",
+      "value": "4",
+      "source": "default",
+      "note": "workflow off: role pools not used"
+    },
+    {
       "key": "concurrency.max_live",
       "value": "9",
       "source": "derived",
@@ -290,6 +344,24 @@ $ slop-bot concurrency reset
       "key": "concurrency.urgent.max_active",
       "value": "1",
       "source": "default"
+    },
+    {
+      "key": "concurrency.leads.max_active",
+      "value": "4",
+      "source": "default",
+      "note": "workflow off: role pools not used"
+    },
+    {
+      "key": "concurrency.devs.max_active",
+      "value": "4",
+      "source": "default",
+      "note": "workflow off: role pools not used"
+    },
+    {
+      "key": "concurrency.reviewers.max_active",
+      "value": "4",
+      "source": "default",
+      "note": "workflow off: role pools not used"
     },
     {
       "key": "concurrency.max_live",
@@ -700,6 +772,24 @@ $ slop-bot status
       "key": "concurrency.urgent.max_active",
       "value": "1",
       "source": "default"
+    },
+    {
+      "key": "concurrency.leads.max_active",
+      "value": "4",
+      "source": "default",
+      "note": "workflow off: role pools not used"
+    },
+    {
+      "key": "concurrency.devs.max_active",
+      "value": "4",
+      "source": "default",
+      "note": "workflow off: role pools not used"
+    },
+    {
+      "key": "concurrency.reviewers.max_active",
+      "value": "4",
+      "source": "default",
+      "note": "workflow off: role pools not used"
     },
     {
       "key": "concurrency.background.max_weekly_usage",

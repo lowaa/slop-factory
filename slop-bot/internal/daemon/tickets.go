@@ -2,10 +2,14 @@ package daemon
 
 import (
 	"context"
+	"fmt"
+	"log/slog"
 	"strings"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
+	"github.com/lowaa/slop-factory/slop-bot/internal/briefing"
+	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ticketsvc"
@@ -22,6 +26,7 @@ type ticketService interface {
 	Update(ctx context.Context, by ident.Principal, id ident.TicketID, ch *tickets.TicketChange, spec *ticketsvc.SpecChange) (*tickets.Ticket, error)
 	Assign(ctx context.Context, by ident.Principal, id ident.TicketID, assignee string) (*tickets.Ticket, error)
 	Comment(ctx context.Context, by ident.Principal, id ident.TicketID, body string) (*tickets.Comment, error)
+	Delete(ctx context.Context, by ident.Principal, id ident.TicketID) error
 	AddBlocker(ctx context.Context, by ident.Principal, ticket, blocker ident.TicketID) (*tickets.BlockerChange, error)
 	RemoveBlocker(ctx context.Context, by ident.Principal, ticket, blocker ident.TicketID) (*tickets.BlockerChange, error)
 	User(id string) tickets.UserID
@@ -49,15 +54,36 @@ type debtLinks interface {
 	PaidDownBy(ctx context.Context, ticket ident.TicketID) ([]state.Debt, error)
 }
 
+type workflowSessionStore interface {
+	ForTicket(ctx context.Context, ticket ident.TicketID) (map[ident.AgentID]string, error)
+}
+
+// ticketNotifier passes human comments/edits on to the ticket's live agent.
+type ticketNotifier interface {
+	NoticeComment(ctx context.Context, from ident.Principal, id ident.TicketID, body string)
+	NoticeChange(ctx context.Context, from ident.Principal, id ident.TicketID, what string)
+}
+
+// ticketDecider applies a person's review decision to the workflow.
+type ticketDecider interface {
+	Decide(ctx context.Context, by ident.Principal, id ident.TicketID, action, comment string) error
+}
+
 // ticketRoutes is the ticket API: a thin layer over the service.
 type ticketRoutes struct {
-	svc     ticketService
-	views   *views
-	reviews reviewRefresher
-	mover   mover
-	history harnessHistory
-	debt    debtLinks
-	audits  interface {
+	svc              ticketService
+	views            *views
+	reviews          reviewRefresher
+	mover            mover
+	history          harnessHistory
+	debt             debtLinks
+	workflow         *state.WorkflowTickets
+	workflowSessions workflowSessionStore
+	cfg              interface{ Current() *config.Config }
+	notify           ticketNotifier
+	decider          ticketDecider
+	logger           *slog.Logger
+	audits           interface {
 		CheckPaydown(context.Context, ident.TicketID, bool) (bool, error)
 	}
 }
@@ -67,8 +93,10 @@ func (tr *ticketRoutes) register(s *control.Server) {
 	control.Handle(s, api.ListTicketsRoute, tr.list)
 	control.Handle(s, api.GetTicketRoute, tr.get)
 	control.Handle(s, api.UpdateTicketRoute, tr.update)
+	control.Handle(s, api.DeleteTicketRoute, tr.delete)
 	control.Handle(s, api.AssignRoute, tr.assign)
 	control.Handle(s, api.CommentRoute, tr.comment)
+	control.Handle(s, api.ReviewDecisionRoute, tr.decide)
 	control.Handle(s, api.AddBlockerRoute, tr.addBlocker)
 	control.Handle(s, api.RemoveBlockerRoute, tr.removeBlocker)
 	control.Handle(s, api.RefreshReviewsRoute, tr.refreshReviews)
@@ -80,6 +108,13 @@ func ticketID(r *control.Request) ident.TicketID { return ident.TicketID(r.PathV
 // create files the ticket; one naming debt items it pays down is filed
 // through the debt log, which links them.
 func (tr *ticketRoutes) create(r *control.Request, in *api.NewTicket) (*api.Ticket, error) {
+	// A human task starts dev-ready (open); an agent-filed workflow task stays
+	// preparing (the ticketing rules require it) and is advanced to in_progress
+	// when its dev role starts.
+	if in.Status == "" && in.Kind == "task" && r.By.IsUser() &&
+		tr.workflow != nil && tr.cfg != nil && tr.cfg.Current().Workflow.Enabled {
+		in.Status = "open"
+	}
 	file := func() (*tickets.Ticket, error) {
 		// PayDown serialises link validation, the cap check and creation.
 		filing := &ticketsvc.Filing{Assign: in.Assign}
@@ -102,7 +137,72 @@ func (tr *ticketRoutes) create(r *control.Request, in *api.NewTicket) (*api.Tick
 	if err != nil {
 		return nil, err
 	}
-	return tr.views.ticket(t), nil
+	tr.ensureWorkflow(r, t, in.Kind, in.Parent)
+	out := tr.views.ticket(t)
+	one := []api.Ticket{*out}
+	tr.views.withWorkflow(r.Context(), one)
+	return &one[0], nil
+}
+
+// parentCloseTicket lets a parent lead close its workflow child by supplying
+// the workflow's parent relation to the narrow ticketing parent-close rule,
+// for children (human-filed tasks) whose ticket has no Parent of its own.
+func (tr *ticketRoutes) parentCloseTicket(r *control.Request, id ident.TicketID, ch *tickets.TicketChange) {
+	if r.By.IsUser() || tr.workflow == nil || !statusOnlyDone(ch) || !noFieldEdits(ch) {
+		return
+	}
+	wf, err := tr.workflow.Find(r.Context(), id)
+	if err != nil || wf == nil {
+		return
+	}
+	if workflowParent(wf) == r.By.Ticket {
+		ch.ParentTicket = r.By.Ticket
+	}
+}
+
+func statusOnlyDone(ch *tickets.TicketChange) bool {
+	return ch.Status != nil && *ch.Status == tickets.StatusDone
+}
+
+func noFieldEdits(ch *tickets.TicketChange) bool {
+	return ch.Title == nil && ch.Body == nil && ch.Agent == nil && ch.AutoMerge == nil &&
+		ch.Urgent == nil && ch.Background == nil && ch.Repos == nil
+}
+
+func workflowParent(wf *state.Workflow) ident.TicketID {
+	if wf.Parent != "" {
+		return wf.Parent
+	}
+	return wf.EpicID
+}
+
+// ensureWorkflow files a ticket's team-workflow row when the workflow is on.
+// A human's ticket is a lead intake epic; an agent's filing is a dev task
+// under the agent's ticket (its parent, set by the ticketing system).
+func (tr *ticketRoutes) ensureWorkflow(r *control.Request, t *tickets.Ticket, kind, parent string) {
+	if tr.workflow == nil || tr.cfg == nil || !tr.cfg.Current().Workflow.Enabled {
+		return
+	}
+	if kind == "" {
+		kind = "epic"
+		if !r.By.IsUser() {
+			kind = "task"
+		}
+	}
+	wf := &state.Workflow{TicketID: t.ID, Kind: kind, Parent: ident.TicketID(parent), EpicID: ident.TicketID(parent)}
+	if kind == "task" {
+		wf.Role, wf.Stage = briefing.RoleDev, "dev_ready"
+	} else {
+		wf.Role, wf.Stage = briefing.RoleLead, "lead_intake"
+	}
+	if t.Parent != "" {
+		wf.EpicID, wf.Parent = t.Parent, t.Parent
+	} else if !r.By.IsUser() && r.By.Ticket != "" {
+		wf.EpicID = r.By.Ticket
+	}
+	if _, err := tr.workflow.Ensure(r.Context(), wf); err != nil && tr.logger != nil {
+		tr.logger.Warn("tickets: filing a workflow row", "ticket", t.ID, "err", err)
+	}
 }
 
 func (tr *ticketRoutes) list(r *control.Request, _ *api.None) (*[]api.Ticket, error) {
@@ -122,6 +222,7 @@ func (tr *ticketRoutes) list(r *control.Request, _ *api.None) (*[]api.Ticket, er
 	}
 	out := tr.views.tickets(ts)
 	tr.views.withReviews(r.Context(), *out)
+	tr.views.withWorkflow(r.Context(), *out)
 	return out, nil
 }
 
@@ -131,7 +232,8 @@ func (tr *ticketRoutes) get(r *control.Request, _ *api.None) (*api.Ticket, error
 		return nil, err
 	}
 	if runs, err := tr.history.ForTicket(r.Context(), ident.TicketID(out.ID)); err == nil {
-		out.Harnesses = apiHarnessRuns(runs)
+		roles, fallback := tr.harnessRoles(r.Context(), ident.TicketID(out.ID))
+		out.Harnesses = apiHarnessRuns(runs, roles, fallback)
 	}
 	return out, nil
 }
@@ -145,21 +247,54 @@ func (tr *ticketRoutes) detail(ctx context.Context, id ident.TicketID) (*api.Tic
 	out.Blockers = &api.Blockers{BlockedBy: apiEdges(bs.BlockedBy), Blocks: apiEdges(bs.Blocks)}
 	// Extra, as the reviews are: a read that can't have it still shows the
 	// ticket.
+	if runs, err := tr.history.ForTicket(ctx, t.ID); err == nil {
+		roles, fallback := tr.harnessRoles(ctx, t.ID)
+		out.Harnesses = apiHarnessRuns(runs, roles, fallback)
+	}
 	if ds, err := tr.debt.PaidDownBy(ctx, t.ID); err == nil && len(ds) > 0 {
 		out.Debt = apiDebts(ds)
 	}
 	one := []api.Ticket{*out}
 	tr.views.withReviews(ctx, one)
+	tr.views.withWorkflow(ctx, one)
 	return &one[0], nil
 }
 
 func (tr *ticketRoutes) update(r *control.Request, in *api.TicketChange) (*api.Ticket, error) {
+	if tr.cfg != nil && tr.cfg.Current().Ticketing.System == "github" && (in.Title != nil || in.Body != nil) {
+		return nil, fmt.Errorf("%w: a ticket linked to a GitHub issue takes its title and description from GitHub; edit the issue there", tickets.ErrInvalid)
+	}
 	ch, spec := ticketChangeFrom(in)
-	t, err := tr.svc.Update(r.Context(), r.By, ticketID(r), ch, spec)
+	id := ticketID(r)
+	tr.parentCloseTicket(r, id, ch)
+	t, err := tr.svc.Update(r.Context(), r.By, id, ch, spec)
 	if err != nil {
 		return nil, err
 	}
-	return tr.views.ticket(t), nil
+	if tr.workflow != nil && ch.Status != nil && (*ch.Status == tickets.StatusDone || *ch.Status == tickets.StatusCancelled) {
+		if wf, gErr := tr.workflow.Find(r.Context(), t.ID); gErr == nil && wf != nil {
+			wf.Stage, wf.Role = "done", ""
+			_ = tr.workflow.Upsert(r.Context(), wf)
+		}
+	}
+	if tr.notify != nil && r.By.IsUser() {
+		tr.notify.NoticeChange(r.Context(), r.By, t.ID, changeSummary(ch))
+	}
+	out := tr.views.ticket(t)
+	one := []api.Ticket{*out}
+	tr.views.withWorkflow(r.Context(), one)
+	return &one[0], nil
+}
+
+func (tr *ticketRoutes) delete(r *control.Request, _ *api.None) (*api.OK, error) {
+	id := ticketID(r)
+	if err := tr.svc.Delete(r.Context(), r.By, id); err != nil {
+		return nil, err
+	}
+	if tr.workflow != nil {
+		_ = tr.workflow.Delete(r.Context(), id)
+	}
+	return ok, nil
 }
 
 func (tr *ticketRoutes) assign(r *control.Request, in *api.Assign) (*api.Ticket, error) {
@@ -175,7 +310,28 @@ func (tr *ticketRoutes) comment(r *control.Request, in *api.NewComment) (*api.Co
 	if err != nil {
 		return nil, err
 	}
+	if tr.notify != nil {
+		tr.notify.NoticeComment(r.Context(), r.By, ticketID(r), in.Body)
+	}
 	return apiComment(c), nil
+}
+
+func (tr *ticketRoutes) decide(r *control.Request, in *api.ReviewDecision) (*api.Ticket, error) {
+	if tr.decider == nil {
+		return nil, fmt.Errorf("%w: workflow decisions are unavailable", tickets.ErrInvalid)
+	}
+	id := ticketID(r)
+	if err := tr.decider.Decide(r.Context(), r.By, id, in.Action, in.Comment); err != nil {
+		return nil, err
+	}
+	t, _, err := tr.svc.Get(r.Context(), id)
+	if err != nil {
+		return nil, err
+	}
+	out := tr.views.ticket(t)
+	one := []api.Ticket{*out}
+	tr.views.withWorkflow(r.Context(), one)
+	return &one[0], nil
 }
 
 func (tr *ticketRoutes) addBlocker(r *control.Request, in *api.NewBlocker) (*api.BlockerChange, error) {
@@ -213,4 +369,50 @@ func (tr *ticketRoutes) move(r *control.Request, in *api.AgentSpec) (*api.MovedT
 		return nil, err
 	}
 	return &api.MovedTicket{Agent: string(m.Agent), From: m.From, To: apiSpec(m.To)}, nil
+}
+
+func changeSummary(ch *tickets.TicketChange) string {
+	var what []string
+	if ch.Title != nil {
+		what = append(what, "title")
+	}
+	if ch.Body != nil {
+		what = append(what, "body")
+	}
+	if ch.Status != nil {
+		what = append(what, "status -> "+string(*ch.Status))
+	}
+	if len(what) == 0 {
+		return ""
+	}
+	return strings.Join(what, ", ")
+}
+
+// harnessRoles resolves each agent's workflow role from the session table,
+// with the workflow row's dev/review agent ids and current role as a
+// fallback for sessions spawned before roles were recorded.
+func (tr *ticketRoutes) harnessRoles(ctx context.Context, id ident.TicketID) (map[ident.AgentID]string, string) {
+	roles := map[ident.AgentID]string{}
+	if tr.workflowSessions != nil {
+		if got, err := tr.workflowSessions.ForTicket(ctx, id); err == nil {
+			roles = got
+		}
+	}
+	if tr.views.workflow == nil {
+		return roles, ""
+	}
+	wf, err := tr.views.workflow.Find(ctx, id)
+	if err != nil || wf == nil {
+		return roles, ""
+	}
+	for agent, role := range map[ident.AgentID]string{wf.DevAgent: "dev", wf.ResumeAgent: "dev", wf.ReviewAgent: "review"} {
+		if agent != "" && roles[agent] == "" {
+			roles[agent] = role
+		}
+	}
+	fallback := wf.Role
+	if fallback == "" && wf.Kind == "epic" {
+		fallback = "lead"
+	}
+	return roles, fallback
 }

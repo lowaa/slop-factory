@@ -138,6 +138,17 @@ func (s *Server) streamFailed(r *Request, err error) {
 	s.logger.Warn("control: a stream failed", logx.Route, r.route, logx.RequestID, r.ID, logx.Err, err)
 }
 
+// Handler returns the registered routes as an http.Handler, versioned and
+// ready for another listener (the optional TCP web listener). auth wraps the
+// routes to set the request principal; nil leaves every request as it comes.
+func (s *Server) Handler(auth func(http.Handler) http.Handler) http.Handler {
+	h := http.Handler(s.mux)
+	if auth != nil {
+		h = auth(h)
+	}
+	return s.versioned(h)
+}
+
 // Start serves on l, authenticating every request with resolver.
 func (s *Server) Start(l *Listener, resolver TokenResolver) {
 	base, cancel := context.WithCancel(context.Background())

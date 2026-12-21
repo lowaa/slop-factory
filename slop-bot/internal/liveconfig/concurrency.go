@@ -128,6 +128,12 @@ func limit(c *config.Config, key string) int {
 		return cc.MaxActive
 	case config.KeyUrgentMaxActive:
 		return cc.Urgent.MaxActive
+	case config.KeyLeadsMaxActive:
+		return cc.Leads.MaxActive
+	case config.KeyDevsMaxActive:
+		return cc.Devs.MaxActive
+	case config.KeyReviewMaxActive:
+		return cc.Reviewers.MaxActive
 	case config.KeyMaxLive:
 		return cc.MaxLive
 	}

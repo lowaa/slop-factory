@@ -94,10 +94,19 @@ repos: []
 # 0 turns it off), the budget of agent-filed tickets per slot, how often an
 # agent that stops without a reason is nudged, when a quiet turn is stalled
 # and an unanswered ask reminded of (0s turns either off), the daemon's log.
-# concurrency: {max_active: {{.D.MaxActive}}, urgent: {max_active: {{.D.UrgentMaxActive}}}, background: {max_weekly_usage: {{.D.MaxWeeklyUsage}}}}
+# concurrency: {max_active: {{.D.MaxActive}}, urgent: {max_active: {{.D.UrgentMaxActive}}}, leads: {max_active: {{.D.RoleMaxActive}}}, devs: {max_active: {{.D.RoleMaxActive}}}, reviewers: {max_active: {{.D.RoleMaxActive}}}, background: {max_weekly_usage: {{.D.MaxWeeklyUsage}}}}
 # autonomy: {enabled: false, tickets_per_agent: {{.D.TicketsPerAgent}}}
 # agents: {nudges: {{.D.Nudges}}, stall_after: {{.D.StallAfter}}, ask_reminder_after: {{.D.AskReminderAfter}}}
 # log_level: {{.D.LogLevel}}
+
+# Opt-in team workflow and optional web server (web app at /, kanban at
+# /kanban/, GitHub webhooks).
+# workflow:
+#   enabled: true
+# web:
+#   enabled: true
+#   listen: 127.0.0.1:7842
+#   token: change-me
 
 # Binaries your workflow needs, for ` + "`slop-bot doctor`" + ` to check, e.g. [gh].
 doctor:
@@ -109,7 +118,7 @@ doctor:
 var templateDefaults = map[string]any{
 	"MaxWeeklyUsage": config.DefaultMaxWeeklyUsage,
 	"WorkspaceDir":   config.DefaultWorkspaceDir, "MaxActive": config.DefaultMaxActive,
-	"UrgentMaxActive": config.DefaultUrgentMaxActive, "TicketsPerAgent": config.DefaultTicketsPerAgent,
+	"UrgentMaxActive": config.DefaultUrgentMaxActive, "RoleMaxActive": config.DefaultRoleMaxActive, "TicketsPerAgent": config.DefaultTicketsPerAgent,
 	"Nudges": config.DefaultNudges, "StallAfter": config.ShortDuration(config.DefaultStallAfter),
 	"AskReminderAfter": config.ShortDuration(config.DefaultAskReminderAfter), "LogLevel": config.DefaultLogLevel,
 }

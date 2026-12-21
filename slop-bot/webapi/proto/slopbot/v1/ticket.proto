@@ -24,6 +24,13 @@ service TicketService {
   rpc UpdateTicket(UpdateTicketRequest) returns (UpdateTicketResponse) {
     option (caller) = CALLER_ANY;
   }
+  rpc DeleteTicket(DeleteTicketRequest) returns (DeleteTicketResponse) {
+    option (caller) = CALLER_USER_ONLY;
+  }
+  // ReviewDecision records a person's decision on a workflow ticket.
+  rpc ReviewDecision(ReviewDecisionRequest) returns (ReviewDecisionResponse) {
+    option (caller) = CALLER_USER_ONLY;
+  }
   rpc AssignTicket(AssignTicketRequest) returns (AssignTicketResponse) {
     option (caller) = CALLER_ANY;
   }
@@ -75,6 +82,25 @@ message Ticket {
   string spec_error = 20;
   google.protobuf.Timestamp created_at = 21;
   google.protobuf.Timestamp updated_at = 22;
+  Workflow workflow = 23;
+  GitHubIssue github_issue = 24;
+}
+
+// Workflow is a ticket's place in the lead/dev/reviewer workflow.
+message Workflow {
+  string kind = 1;
+  string role = 2;
+  string stage = 3;
+  string epic_id = 4;
+  string parent = 5;
+  string pr = 6;
+}
+
+// GitHubIssue links a ticket to a GitHub issue.
+message GitHubIssue {
+  string repo = 1;
+  int64 number = 2;
+  string url = 3;
 }
 
 // TicketRef is the other end of a blocker.
@@ -111,6 +137,8 @@ message HarnessRun {
   google.protobuf.Timestamp ended = 5;
   // The harness a move took the ticket to from this agent.
   string moved_to = 6;
+  // The team-workflow role this session ran as, when known.
+  string role = 7;
 }
 
 message CreateTicketRequest {
@@ -128,6 +156,9 @@ message CreateTicketRequest {
   bool assign = 11;
   // The debt log items it pays down.
   repeated int64 debt = 12;
+  // Team-workflow hints: epic or task, and an optional parent epic.
+  string kind = 13;
+  string parent = 14;
 }
 
 message CreateTicketResponse {
@@ -165,6 +196,7 @@ message UpdateTicketRequest {
   string urgent_reason = 8;
   optional bool background = 9;
   RepoList repos = 10;
+  optional string comment = 11;
 }
 
 // AgentSpecChange changes the fields that are set; an empty one goes back to
@@ -180,6 +212,22 @@ message RepoList {
 }
 
 message UpdateTicketResponse {
+  Ticket ticket = 1;
+}
+
+message DeleteTicketRequest {
+  string id = 1;
+}
+
+message DeleteTicketResponse {}
+
+message ReviewDecisionRequest {
+  string id = 1;
+  string action = 2;
+  string comment = 3;
+}
+
+message ReviewDecisionResponse {
   Ticket ticket = 1;
 }
 

@@ -29,6 +29,8 @@ type agentVerbs interface {
 	ReadyToMerge(ctx context.Context, p ident.Principal, pr string) error
 	Done(ctx context.Context, p ident.Principal, summary string) error
 	SetNote(ctx context.Context, p ident.Principal, note string) error
+	Review(ctx context.Context, p ident.Principal, action, pr, note string) error
+	Wait(ctx context.Context, p ident.Principal, note string) error
 }
 
 // inboxStore is the messages the inbox routes read and mark.
@@ -57,8 +59,13 @@ type preTooler interface {
 }
 
 // agentRoutes is the agents' verbs, messaging, status and the event log.
+type agentAssetStore interface {
+	Get(ctx context.Context, id ident.AgentID) (*state.Agent, error)
+}
+
 type agentRoutes struct {
 	agents   agentVerbs
+	history  agentAssetStore
 	inbox    inboxStore
 	asks     askStore
 	tickets  discussionReader
@@ -83,6 +90,8 @@ func (ar *agentRoutes) register(s *control.Server) {
 	control.Handle(s, api.ReadyToMergeRoute, ar.readyToMerge)
 	control.Handle(s, api.PreToolRoute, ar.guard.preTool)
 	control.Handle(s, api.DoneRoute, ar.done)
+	control.Handle(s, api.ReviewRoute, ar.review)
+	control.Handle(s, api.WaitRoute, ar.wait)
 	control.Handle(s, api.NoteRoute, ar.note)
 	control.Handle(s, api.StatusRoute, func(r *control.Request, _ *api.None) (*api.Status, error) { return ar.status.read(r.Context()) })
 	control.HandleStream(s, api.EventsRoute, ar.streamEvents)
@@ -150,6 +159,7 @@ func (ar *agentRoutes) readInbox(r *control.Request, _ *api.None) (*[]api.Messag
 		return nil, err
 	}
 	out := apiMessages(msgs)
+	ar.addMessageTickets(r.Context(), msgs, out)
 	return &out, nil
 }
 
@@ -174,7 +184,52 @@ func (ar *agentRoutes) inboxLog(r *control.Request, _ *api.None) (*[]api.Message
 		return nil, err
 	}
 	out := apiMessages(log)
+	ar.addMessageTickets(r.Context(), log, out)
 	return &out, nil
+}
+
+// addMessageTickets resolves each message's agent peer to its ticket so a
+// reply to a finished session can fall back to a ticket comment.
+func (ar *agentRoutes) addMessageTickets(ctx context.Context, msgs []state.Message, out []api.Message) {
+	if ar.history == nil {
+		return
+	}
+	type link struct {
+		ticket     string
+		answerable bool
+	}
+	byAgent := map[ident.AgentID]link{}
+	lookup := func(id ident.AgentID) link {
+		if id == "" {
+			return link{}
+		}
+		if cached, ok := byAgent[id]; ok {
+			return cached
+		}
+		found := link{}
+		if a, err := ar.history.Get(ctx, id); err == nil && a != nil {
+			found = link{ticket: string(a.Ticket), answerable: a.EndedAt == nil}
+		}
+		byAgent[id] = found
+		return found
+	}
+	for i, m := range msgs {
+		if i >= len(out) {
+			break
+		}
+		peer := ""
+		if m.From != state.UserParty {
+			peer = string(m.From)
+		} else if m.To != state.UserParty {
+			peer = string(m.To)
+		}
+		if peer == "" {
+			continue
+		}
+		found := lookup(ident.AgentID(peer))
+		out[i].Ticket = found.ticket
+		out[i].Answerable = found.answerable
+	}
 }
 
 func (ar *agentRoutes) ask(r *control.Request, in *api.NewAsk) (*api.Ask, error) {
@@ -227,6 +282,20 @@ func (ar *agentRoutes) resolve(r *control.Request, in *api.Resolve) (*api.OK, er
 
 func (ar *agentRoutes) readyToMerge(r *control.Request, in *api.ReadyToMerge) (*api.OK, error) {
 	return ok, ar.agents.ReadyToMerge(r.Context(), r.By, in.PR)
+}
+
+func (ar *agentRoutes) wait(r *control.Request, in *api.Note) (*api.OK, error) {
+	if err := ar.agents.Wait(r.Context(), r.By, in.Note); err != nil {
+		return nil, err
+	}
+	return ok, nil
+}
+
+func (ar *agentRoutes) review(r *control.Request, in *api.ReviewCommand) (*api.OK, error) {
+	if err := ar.agents.Review(r.Context(), r.By, in.Action, in.PR, in.Note); err != nil {
+		return nil, err
+	}
+	return ok, nil
 }
 
 func (ar *agentRoutes) done(r *control.Request, in *api.Done) (*api.OK, error) {

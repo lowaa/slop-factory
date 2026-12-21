@@ -34,6 +34,7 @@ type service struct {
 	exposed        bool
 	externalOrigin string
 	commands       *management.Service
+	legacy         func() func(http.ResponseWriter, *http.Request) bool
 }
 
 func (s *service) GetCapabilities(context.Context, *connect.Request[webv1.GetCapabilitiesRequest]) (*connect.Response[webv1.GetCapabilitiesResponse], error) {
@@ -43,7 +44,14 @@ func (s *service) GetCapabilities(context.Context, *connect.Request[webv1.GetCap
 func handler(s *service, logger *slog.Logger) http.Handler {
 	limit := connect.WithReadMaxBytes(maxRequestBytes)
 	mux := http.NewServeMux()
-	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { serveApp(w, r, s.exposed) })
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if s.legacy != nil {
+			if legacy := s.legacy(); legacy != nil && legacy(w, r) {
+				return
+			}
+		}
+		serveApp(w, r, s.exposed)
+	})
 	register := func(path string, rpc http.Handler) {
 		mux.Handle("/api"+path, http.StripPrefix("/api", protectRPC(rpc)))
 	}

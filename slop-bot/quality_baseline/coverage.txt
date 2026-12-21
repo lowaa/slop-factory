@@ -26,6 +26,7 @@
 ./internal/forge 98.3
 ./internal/forge/forges 100.0
 ./internal/forge/github 95.3
+./internal/githubhook 94.8
 ./internal/gitx 97.1
 ./internal/gitx/gitxtest 100.0
 ./internal/harness 100.0

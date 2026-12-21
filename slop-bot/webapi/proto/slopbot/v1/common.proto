@@ -87,6 +87,8 @@ message Message {
   string body = 5;
   string status = 6;
   google.protobuf.Timestamp created_at = 7;
+  string ticket = 8;
+  bool answerable = 9;
 }
 
 // Event is one entry of the event log.

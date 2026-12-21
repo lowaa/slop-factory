@@ -27,9 +27,11 @@ type Server struct {
 	Reads      reads.Service
 	Media      media.Service
 	Terminals  terminal.Terminals
-	listener   net.Listener
-	http       *http.Server
-	done       chan struct{}
+	// Legacy claims extra paths (kanban API/UI, webhooks) before the web app.
+	Legacy   func(http.ResponseWriter, *http.Request) bool
+	listener net.Listener
+	http     *http.Server
+	done     chan struct{}
 }
 
 // Listen reserves the port before the daemon resumes agents. Start serves
@@ -74,6 +76,7 @@ func newServer(ctx context.Context, ln net.Listener, feed Feed, exposed bool, ex
 		Service: &s.Reads, Terminals: &s.Terminals, chats: &s.Chat, retention: &s.Retention, commands: &s.Management,
 		actions: &s.Actions, files: &s.Media, feed: feed,
 		exposed: exposed, externalOrigin: externalOrigin,
+		legacy: func() func(http.ResponseWriter, *http.Request) bool { return s.Legacy },
 	}, logger)
 	return s
 }

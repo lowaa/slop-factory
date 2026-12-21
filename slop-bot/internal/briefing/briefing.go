@@ -46,7 +46,11 @@ type Commands struct {
 
 // Data is everything the built-in briefing is rendered from.
 type Data struct {
-	Ticket    Ticket
+	Ticket Ticket
+	// Role and RoleBrief switch the briefing to the team workflow role
+	// instructions; empty Role keeps the ordinary single-agent briefing.
+	Role      string
+	RoleBrief string
 	Worktrees []Worktree
 	Repos     []Repo
 	// CLI is how the agent invokes slop-bot: an absolute path, so the agent

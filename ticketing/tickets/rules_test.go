@@ -27,6 +27,11 @@ func ownTicket(status tickets.Status) *tickets.Ticket {
 }
 
 // filedBy1 is a ticket (id 9) that agent1 filed from ticket 1.
+func blockedBy(t *tickets.Ticket) *tickets.Ticket {
+	t.BlockedBy = []tickets.TicketRef{{ID: "2", Title: "blocker", Status: open}}
+	return t
+}
+
 func filedBy1(status tickets.Status) *tickets.Ticket {
 	return &tickets.Ticket{ID: "9", Status: status, CreatedBy: agent1, Parent: "1"}
 }
@@ -279,7 +284,7 @@ func TestCheckChange(t *testing.T) {
 		"user into in_progress, free":        {user, urgentOff, ownTicket(open), tickets.TicketChange{Status: ptr(inProgress)}, nil},
 		"discussion to in_progress, blocked": {user, urgentOff, blocked(discussion), tickets.TicketChange{Status: ptr(inProgress)}, tickets.ErrBlocked},
 		"in_progress edit, blocked":          {user, urgentOff, blocked(inProgress), tickets.TicketChange{Status: ptr(inProgress), Title: ptr("t")}, nil},
-		"blocked ticket to done":             {user, urgentOff, blocked(inProgress), tickets.TicketChange{Status: ptr(done)}, nil},
+		"blocked ticket to done":             {user, urgentOff, blocked(inProgress), tickets.TicketChange{Status: ptr(done)}, tickets.ErrBlocked},
 		"blocked ticket to discussion":       {user, urgentOff, blocked(open), tickets.TicketChange{Status: ptr(discussion)}, nil},
 
 		// agent on its own ticket
@@ -304,25 +309,31 @@ func TestCheckChange(t *testing.T) {
 		"agent blank repo":               {agent1, urgentOff, ownTicket(open), tickets.TicketChange{Repos: ptr([]string{" "})}, tickets.ErrInvalid},
 
 		// agent on tickets it filed, or others'
-		"agent edits filed preparing":         {agent1, urgentOff, filedBy1(preparing), tickets.TicketChange{Title: ptr("t")}, nil},
-		"agent edits filed open":              {agent1, urgentOff, filedBy1(open), tickets.TicketChange{Title: ptr("t")}, nil},
-		"agent edits filed discussion":        {agent1, urgentOff, filedBy1(discussion), tickets.TicketChange{Title: ptr("t")}, tickets.ErrNotEditable},
-		"agent edits filed in_progress":       {agent1, urgentOff, filedBy1(inProgress), tickets.TicketChange{Title: ptr("t")}, tickets.ErrNotEditable},
-		"agent edits filed done":              {agent1, urgentOff, filedBy1(done), tickets.TicketChange{Title: ptr("t")}, tickets.ErrNotEditable},
-		"agent edits filed misconfigured":     {agent1, urgentOff, filedBy1(misconfigured), tickets.TicketChange{Title: ptr("t")}, tickets.ErrNotEditable},
-		"agent edits user's ticket":           {agent1, urgentOff, usersTicket(open), tickets.TicketChange{Title: ptr("t")}, tickets.ErrNotEditable},
-		"agent edits another agent's":         {agent1, urgentOff, agent2Filed, tickets.TicketChange{Title: ptr("t")}, tickets.ErrNotEditable},
-		"agent edits ticket filed by its id":  {agent1, urgentOff, sameAgentOtherTicket, tickets.TicketChange{Title: ptr("t")}, nil},
-		"agent cancels filed open":            {agent1, urgentOff, filedBy1(open), tickets.TicketChange{Status: ptr(cancelled)}, nil},
-		"agent cancels filed preparing":       {agent1, urgentOff, filedBy1(preparing), tickets.TicketChange{Status: ptr(cancelled)}, nil},
-		"agent opens filed preparing":         {agent1, urgentOff, filedBy1(preparing), tickets.TicketChange{Status: ptr(open)}, tickets.ErrStatusNotPermitted},
-		"agent starts filed open":             {agent1, urgentOff, filedBy1(open), tickets.TicketChange{Status: ptr(inProgress)}, tickets.ErrStatusNotPermitted},
-		"agent cancels filed in_progress":     {agent1, urgentOff, filedBy1(inProgress), tickets.TicketChange{Status: ptr(cancelled)}, tickets.ErrNotEditable},
-		"agent reopens filed done":            {agent1, urgentOff, filedBy1(done), tickets.TicketChange{Status: ptr(open)}, tickets.ErrUserOnly},
-		"agent takes filed out of discussion": {agent1, urgentOff, filedBy1(discussion), tickets.TicketChange{Status: ptr(open)}, tickets.ErrUserOnly},
-		"agent cancels another's ticket":      {agent1, urgentOff, agent2Filed, tickets.TicketChange{Status: ptr(cancelled)}, tickets.ErrNotEditable},
-		"agent starts another's ticket":       {agent1, urgentOff, agent2Filed, tickets.TicketChange{Status: ptr(inProgress)}, tickets.ErrStatusNotPermitted},
-		"agent sets AutoMerge on filed":       {agent1, urgentOff, filedBy1(open), tickets.TicketChange{AutoMerge: ptr(true)}, tickets.ErrAutoMergeUserOnly},
+		"agent edits filed preparing":                  {agent1, urgentOff, filedBy1(preparing), tickets.TicketChange{Title: ptr("t")}, nil},
+		"agent edits filed open":                       {agent1, urgentOff, filedBy1(open), tickets.TicketChange{Title: ptr("t")}, nil},
+		"agent edits filed discussion":                 {agent1, urgentOff, filedBy1(discussion), tickets.TicketChange{Title: ptr("t")}, tickets.ErrNotEditable},
+		"agent edits filed in_progress":                {agent1, urgentOff, filedBy1(inProgress), tickets.TicketChange{Title: ptr("t")}, tickets.ErrNotEditable},
+		"agent edits filed done":                       {agent1, urgentOff, filedBy1(done), tickets.TicketChange{Title: ptr("t")}, tickets.ErrNotEditable},
+		"agent edits filed misconfigured":              {agent1, urgentOff, filedBy1(misconfigured), tickets.TicketChange{Title: ptr("t")}, tickets.ErrNotEditable},
+		"agent edits user's ticket":                    {agent1, urgentOff, usersTicket(open), tickets.TicketChange{Title: ptr("t")}, tickets.ErrNotEditable},
+		"agent edits another agent's":                  {agent1, urgentOff, agent2Filed, tickets.TicketChange{Title: ptr("t")}, tickets.ErrNotEditable},
+		"agent edits ticket filed by its id":           {agent1, urgentOff, sameAgentOtherTicket, tickets.TicketChange{Title: ptr("t")}, nil},
+		"agent cancels filed open":                     {agent1, urgentOff, filedBy1(open), tickets.TicketChange{Status: ptr(cancelled)}, nil},
+		"agent cancels filed preparing":                {agent1, urgentOff, filedBy1(preparing), tickets.TicketChange{Status: ptr(cancelled)}, nil},
+		"parent agent marks child in_progress done":    {agent1, urgentOff, filedBy1(inProgress), tickets.TicketChange{Status: ptr(done)}, nil},
+		"parent agent marks child preparing done":      {agent1, urgentOff, filedBy1(preparing), tickets.TicketChange{Status: ptr(done), Comment: ptr("merged")}, nil},
+		"parent agent marks child open done":           {agent1, urgentOff, filedBy1(open), tickets.TicketChange{Status: ptr(done), Comment: ptr("merged")}, nil},
+		"parent agent blocked child to done":           {agent1, urgentOff, blockedBy(filedBy1(preparing)), tickets.TicketChange{Status: ptr(done), Comment: ptr("merged")}, tickets.ErrBlocked},
+		"parent agent cannot edit child while closing": {agent1, urgentOff, filedBy1(inProgress), tickets.TicketChange{Status: ptr(done), Title: ptr("t")}, tickets.ErrNotEditable},
+		"non-parent agent cannot mark child done":      {agent2, urgentOff, filedBy1(inProgress), tickets.TicketChange{Status: ptr(done)}, tickets.ErrStatusNotPermitted},
+		"agent opens filed preparing":                  {agent1, urgentOff, filedBy1(preparing), tickets.TicketChange{Status: ptr(open)}, tickets.ErrStatusNotPermitted},
+		"agent starts filed open":                      {agent1, urgentOff, filedBy1(open), tickets.TicketChange{Status: ptr(inProgress)}, tickets.ErrStatusNotPermitted},
+		"agent cancels filed in_progress":              {agent1, urgentOff, filedBy1(inProgress), tickets.TicketChange{Status: ptr(cancelled)}, tickets.ErrNotEditable},
+		"agent reopens filed done":                     {agent1, urgentOff, filedBy1(done), tickets.TicketChange{Status: ptr(open)}, tickets.ErrUserOnly},
+		"agent takes filed out of discussion":          {agent1, urgentOff, filedBy1(discussion), tickets.TicketChange{Status: ptr(open)}, tickets.ErrUserOnly},
+		"agent cancels another's ticket":               {agent1, urgentOff, agent2Filed, tickets.TicketChange{Status: ptr(cancelled)}, tickets.ErrNotEditable},
+		"agent starts another's ticket":                {agent1, urgentOff, agent2Filed, tickets.TicketChange{Status: ptr(inProgress)}, tickets.ErrStatusNotPermitted},
+		"agent sets AutoMerge on filed":                {agent1, urgentOff, filedBy1(open), tickets.TicketChange{AutoMerge: ptr(true)}, tickets.ErrAutoMergeUserOnly},
 
 		// AutoMerge scope lock
 		"agent retitles filed AutoMerge":      {agent1, urgentOff, autoMerged, tickets.TicketChange{Title: ptr("t")}, tickets.ErrAutoMergeScopeLocked},

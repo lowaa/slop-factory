@@ -44,6 +44,10 @@ const (
 	AgentServiceDoneProcedure = "/slopbot.v1.AgentService/Done"
 	// AgentServiceSetNoteProcedure is the fully-qualified name of the AgentService's SetNote RPC.
 	AgentServiceSetNoteProcedure = "/slopbot.v1.AgentService/SetNote"
+	// AgentServiceReviewProcedure is the fully-qualified name of the AgentService's Review RPC.
+	AgentServiceReviewProcedure = "/slopbot.v1.AgentService/Review"
+	// AgentServiceWaitProcedure is the fully-qualified name of the AgentService's Wait RPC.
+	AgentServiceWaitProcedure = "/slopbot.v1.AgentService/Wait"
 )
 
 // AgentServiceClient is a client for the slopbot.v1.AgentService service.
@@ -53,6 +57,8 @@ type AgentServiceClient interface {
 	ReadyToMerge(context.Context, *connect.Request[v1.ReadyToMergeRequest]) (*connect.Response[v1.ReadyToMergeResponse], error)
 	Done(context.Context, *connect.Request[v1.DoneRequest]) (*connect.Response[v1.DoneResponse], error)
 	SetNote(context.Context, *connect.Request[v1.SetNoteRequest]) (*connect.Response[v1.SetNoteResponse], error)
+	Review(context.Context, *connect.Request[v1.ReviewRequest]) (*connect.Response[v1.ReviewResponse], error)
+	Wait(context.Context, *connect.Request[v1.WaitRequest]) (*connect.Response[v1.WaitResponse], error)
 }
 
 // NewAgentServiceClient constructs a client for the slopbot.v1.AgentService service. By default, it
@@ -96,6 +102,18 @@ func NewAgentServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			connect.WithSchema(agentServiceMethods.ByName("SetNote")),
 			connect.WithClientOptions(opts...),
 		),
+		review: connect.NewClient[v1.ReviewRequest, v1.ReviewResponse](
+			httpClient,
+			baseURL+AgentServiceReviewProcedure,
+			connect.WithSchema(agentServiceMethods.ByName("Review")),
+			connect.WithClientOptions(opts...),
+		),
+		wait: connect.NewClient[v1.WaitRequest, v1.WaitResponse](
+			httpClient,
+			baseURL+AgentServiceWaitProcedure,
+			connect.WithSchema(agentServiceMethods.ByName("Wait")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -106,6 +124,8 @@ type agentServiceClient struct {
 	readyToMerge *connect.Client[v1.ReadyToMergeRequest, v1.ReadyToMergeResponse]
 	done         *connect.Client[v1.DoneRequest, v1.DoneResponse]
 	setNote      *connect.Client[v1.SetNoteRequest, v1.SetNoteResponse]
+	review       *connect.Client[v1.ReviewRequest, v1.ReviewResponse]
+	wait         *connect.Client[v1.WaitRequest, v1.WaitResponse]
 }
 
 // Ask calls slopbot.v1.AgentService.Ask.
@@ -133,6 +153,16 @@ func (c *agentServiceClient) SetNote(ctx context.Context, req *connect.Request[v
 	return c.setNote.CallUnary(ctx, req)
 }
 
+// Review calls slopbot.v1.AgentService.Review.
+func (c *agentServiceClient) Review(ctx context.Context, req *connect.Request[v1.ReviewRequest]) (*connect.Response[v1.ReviewResponse], error) {
+	return c.review.CallUnary(ctx, req)
+}
+
+// Wait calls slopbot.v1.AgentService.Wait.
+func (c *agentServiceClient) Wait(ctx context.Context, req *connect.Request[v1.WaitRequest]) (*connect.Response[v1.WaitResponse], error) {
+	return c.wait.CallUnary(ctx, req)
+}
+
 // AgentServiceHandler is an implementation of the slopbot.v1.AgentService service.
 type AgentServiceHandler interface {
 	Ask(context.Context, *connect.Request[v1.AskRequest]) (*connect.Response[v1.AskResponse], error)
@@ -140,6 +170,8 @@ type AgentServiceHandler interface {
 	ReadyToMerge(context.Context, *connect.Request[v1.ReadyToMergeRequest]) (*connect.Response[v1.ReadyToMergeResponse], error)
 	Done(context.Context, *connect.Request[v1.DoneRequest]) (*connect.Response[v1.DoneResponse], error)
 	SetNote(context.Context, *connect.Request[v1.SetNoteRequest]) (*connect.Response[v1.SetNoteResponse], error)
+	Review(context.Context, *connect.Request[v1.ReviewRequest]) (*connect.Response[v1.ReviewResponse], error)
+	Wait(context.Context, *connect.Request[v1.WaitRequest]) (*connect.Response[v1.WaitResponse], error)
 }
 
 // NewAgentServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -179,6 +211,18 @@ func NewAgentServiceHandler(svc AgentServiceHandler, opts ...connect.HandlerOpti
 		connect.WithSchema(agentServiceMethods.ByName("SetNote")),
 		connect.WithHandlerOptions(opts...),
 	)
+	agentServiceReviewHandler := connect.NewUnaryHandler(
+		AgentServiceReviewProcedure,
+		svc.Review,
+		connect.WithSchema(agentServiceMethods.ByName("Review")),
+		connect.WithHandlerOptions(opts...),
+	)
+	agentServiceWaitHandler := connect.NewUnaryHandler(
+		AgentServiceWaitProcedure,
+		svc.Wait,
+		connect.WithSchema(agentServiceMethods.ByName("Wait")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/slopbot.v1.AgentService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case AgentServiceAskProcedure:
@@ -191,6 +235,10 @@ func NewAgentServiceHandler(svc AgentServiceHandler, opts ...connect.HandlerOpti
 			agentServiceDoneHandler.ServeHTTP(w, r)
 		case AgentServiceSetNoteProcedure:
 			agentServiceSetNoteHandler.ServeHTTP(w, r)
+		case AgentServiceReviewProcedure:
+			agentServiceReviewHandler.ServeHTTP(w, r)
+		case AgentServiceWaitProcedure:
+			agentServiceWaitHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -218,4 +266,12 @@ func (UnimplementedAgentServiceHandler) Done(context.Context, *connect.Request[v
 
 func (UnimplementedAgentServiceHandler) SetNote(context.Context, *connect.Request[v1.SetNoteRequest]) (*connect.Response[v1.SetNoteResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.v1.AgentService.SetNote is not implemented"))
+}
+
+func (UnimplementedAgentServiceHandler) Review(context.Context, *connect.Request[v1.ReviewRequest]) (*connect.Response[v1.ReviewResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.v1.AgentService.Review is not implemented"))
+}
+
+func (UnimplementedAgentServiceHandler) Wait(context.Context, *connect.Request[v1.WaitRequest]) (*connect.Response[v1.WaitResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.v1.AgentService.Wait is not implemented"))
 }

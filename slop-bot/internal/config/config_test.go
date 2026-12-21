@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -225,4 +226,24 @@ func TestArtifactQuotasMustBePositive(t *testing.T) {
 		_, err := parse(t, yaml)
 		assert.ErrorContains(t, err, "artifacts.max_bytes")
 	}
+}
+
+func TestRepoRootsDiscoversImmediateGitCheckouts(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	root := filepath.Join(dir, "src")
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "alpha", ".git"), 0o755))
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "beta", ".git"), 0o755))
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "not-a-repo"), 0o755))
+	raw := fmt.Sprintf("workspace_dir: %s\nrepo_roots: [%s]\n", filepath.Join(dir, "ws"), root)
+	c, err := Parse([]byte(raw), dir, "/home/ada")
+	require.NoError(t, err)
+	r, ok := c.Repo("alpha")
+	require.True(t, ok)
+	assert.Equal(t, filepath.Join(root, "alpha"), r.Path)
+	r, ok = c.Repo("beta")
+	require.True(t, ok)
+	assert.Equal(t, filepath.Join(root, "beta"), r.Path)
+	_, ok = c.Repo("not-a-repo")
+	assert.False(t, ok)
 }

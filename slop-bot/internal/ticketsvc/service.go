@@ -326,3 +326,27 @@ func (s *Service) repoNames() string {
 	}
 	return strings.Join(names, ", ")
 }
+
+// ErrDeleteUnsupported says the active ticketing system can't delete tickets
+// here (for example a GitHub projection): cancel the ticket instead.
+var ErrDeleteUnsupported = errors.New("tickets: this ticketing system doesn't support deleting tickets; cancel it instead")
+
+// deleter is a TicketingSystem that can remove a ticket outright.
+type deleter interface {
+	Delete(ctx context.Context, by ident.Principal, id ident.TicketID) error
+}
+
+// Delete removes a ticket, user-only and only when no agent is live on it.
+func (s *Service) Delete(ctx context.Context, by ident.Principal, id ident.TicketID) error {
+	if !by.IsUser() {
+		return tickets.ErrUserOnly
+	}
+	if s.o.Live != nil && s.o.Live.HasLiveAgent(ctx, id) {
+		return fmt.Errorf("%w: ticket %s has a live agent; stop it first", ErrAgentLive, id)
+	}
+	d, ok := s.o.Tickets.(deleter)
+	if !ok {
+		return ErrDeleteUnsupported
+	}
+	return d.Delete(ctx, by, id)
+}

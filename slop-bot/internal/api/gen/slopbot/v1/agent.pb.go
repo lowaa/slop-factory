@@ -461,6 +461,182 @@ func (*SetNoteResponse) Descriptor() ([]byte, []int) {
 	return file_slopbot_v1_agent_proto_rawDescGZIP(), []int{9}
 }
 
+type ReviewRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Action        string                 `protobuf:"bytes,1,opt,name=action,proto3" json:"action,omitempty"`
+	Pr            string                 `protobuf:"bytes,2,opt,name=pr,proto3" json:"pr,omitempty"`
+	Note          string                 `protobuf:"bytes,3,opt,name=note,proto3" json:"note,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReviewRequest) Reset() {
+	*x = ReviewRequest{}
+	mi := &file_slopbot_v1_agent_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReviewRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReviewRequest) ProtoMessage() {}
+
+func (x *ReviewRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_slopbot_v1_agent_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReviewRequest.ProtoReflect.Descriptor instead.
+func (*ReviewRequest) Descriptor() ([]byte, []int) {
+	return file_slopbot_v1_agent_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *ReviewRequest) GetAction() string {
+	if x != nil {
+		return x.Action
+	}
+	return ""
+}
+
+func (x *ReviewRequest) GetPr() string {
+	if x != nil {
+		return x.Pr
+	}
+	return ""
+}
+
+func (x *ReviewRequest) GetNote() string {
+	if x != nil {
+		return x.Note
+	}
+	return ""
+}
+
+type ReviewResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReviewResponse) Reset() {
+	*x = ReviewResponse{}
+	mi := &file_slopbot_v1_agent_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReviewResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReviewResponse) ProtoMessage() {}
+
+func (x *ReviewResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_slopbot_v1_agent_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReviewResponse.ProtoReflect.Descriptor instead.
+func (*ReviewResponse) Descriptor() ([]byte, []int) {
+	return file_slopbot_v1_agent_proto_rawDescGZIP(), []int{11}
+}
+
+type WaitRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Note          string                 `protobuf:"bytes,1,opt,name=note,proto3" json:"note,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WaitRequest) Reset() {
+	*x = WaitRequest{}
+	mi := &file_slopbot_v1_agent_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WaitRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WaitRequest) ProtoMessage() {}
+
+func (x *WaitRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_slopbot_v1_agent_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WaitRequest.ProtoReflect.Descriptor instead.
+func (*WaitRequest) Descriptor() ([]byte, []int) {
+	return file_slopbot_v1_agent_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *WaitRequest) GetNote() string {
+	if x != nil {
+		return x.Note
+	}
+	return ""
+}
+
+type WaitResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WaitResponse) Reset() {
+	*x = WaitResponse{}
+	mi := &file_slopbot_v1_agent_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WaitResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WaitResponse) ProtoMessage() {}
+
+func (x *WaitResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_slopbot_v1_agent_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WaitResponse.ProtoReflect.Descriptor instead.
+func (*WaitResponse) Descriptor() ([]byte, []int) {
+	return file_slopbot_v1_agent_proto_rawDescGZIP(), []int{13}
+}
+
 var File_slopbot_v1_agent_proto protoreflect.FileDescriptor
 
 const file_slopbot_v1_agent_proto_rawDesc = "" +
@@ -487,13 +663,23 @@ const file_slopbot_v1_agent_proto_rawDesc = "" +
 	"\fDoneResponse\"$\n" +
 	"\x0eSetNoteRequest\x12\x12\n" +
 	"\x04note\x18\x01 \x01(\tR\x04note\"\x11\n" +
-	"\x0fSetNoteResponse2\xfa\x02\n" +
+	"\x0fSetNoteResponse\"K\n" +
+	"\rReviewRequest\x12\x16\n" +
+	"\x06action\x18\x01 \x01(\tR\x06action\x12\x0e\n" +
+	"\x02pr\x18\x02 \x01(\tR\x02pr\x12\x12\n" +
+	"\x04note\x18\x03 \x01(\tR\x04note\"\x10\n" +
+	"\x0eReviewResponse\"!\n" +
+	"\vWaitRequest\x12\x12\n" +
+	"\x04note\x18\x01 \x01(\tR\x04note\"\x0e\n" +
+	"\fWaitResponse2\x82\x04\n" +
 	"\fAgentService\x12<\n" +
 	"\x03Ask\x12\x16.slopbot.v1.AskRequest\x1a\x17.slopbot.v1.AskResponse\"\x04м\x18\x03\x12H\n" +
 	"\aDiscuss\x12\x1a.slopbot.v1.DiscussRequest\x1a\x1b.slopbot.v1.DiscussResponse\"\x04м\x18\x03\x12W\n" +
 	"\fReadyToMerge\x12\x1f.slopbot.v1.ReadyToMergeRequest\x1a .slopbot.v1.ReadyToMergeResponse\"\x04м\x18\x03\x12?\n" +
 	"\x04Done\x12\x17.slopbot.v1.DoneRequest\x1a\x18.slopbot.v1.DoneResponse\"\x04м\x18\x03\x12H\n" +
-	"\aSetNote\x12\x1a.slopbot.v1.SetNoteRequest\x1a\x1b.slopbot.v1.SetNoteResponse\"\x04м\x18\x03BNZLgithub.com/lowaa/slop-factory/slop-bot/internal/api/gen/slopbot/v1;slopbotv1b\x06proto3"
+	"\aSetNote\x12\x1a.slopbot.v1.SetNoteRequest\x1a\x1b.slopbot.v1.SetNoteResponse\"\x04м\x18\x03\x12E\n" +
+	"\x06Review\x12\x19.slopbot.v1.ReviewRequest\x1a\x1a.slopbot.v1.ReviewResponse\"\x04м\x18\x03\x12?\n" +
+	"\x04Wait\x12\x17.slopbot.v1.WaitRequest\x1a\x18.slopbot.v1.WaitResponse\"\x04м\x18\x03BNZLgithub.com/lowaa/slop-factory/slop-bot/internal/api/gen/slopbot/v1;slopbotv1b\x06proto3"
 
 var (
 	file_slopbot_v1_agent_proto_rawDescOnce sync.Once
@@ -507,7 +693,7 @@ func file_slopbot_v1_agent_proto_rawDescGZIP() []byte {
 	return file_slopbot_v1_agent_proto_rawDescData
 }
 
-var file_slopbot_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
+var file_slopbot_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
 var file_slopbot_v1_agent_proto_goTypes = []any{
 	(*AskRequest)(nil),           // 0: slopbot.v1.AskRequest
 	(*AskResponse)(nil),          // 1: slopbot.v1.AskResponse
@@ -519,22 +705,30 @@ var file_slopbot_v1_agent_proto_goTypes = []any{
 	(*DoneResponse)(nil),         // 7: slopbot.v1.DoneResponse
 	(*SetNoteRequest)(nil),       // 8: slopbot.v1.SetNoteRequest
 	(*SetNoteResponse)(nil),      // 9: slopbot.v1.SetNoteResponse
-	(*Ask)(nil),                  // 10: slopbot.v1.Ask
+	(*ReviewRequest)(nil),        // 10: slopbot.v1.ReviewRequest
+	(*ReviewResponse)(nil),       // 11: slopbot.v1.ReviewResponse
+	(*WaitRequest)(nil),          // 12: slopbot.v1.WaitRequest
+	(*WaitResponse)(nil),         // 13: slopbot.v1.WaitResponse
+	(*Ask)(nil),                  // 14: slopbot.v1.Ask
 }
 var file_slopbot_v1_agent_proto_depIdxs = []int32{
-	10, // 0: slopbot.v1.AskResponse.ask:type_name -> slopbot.v1.Ask
+	14, // 0: slopbot.v1.AskResponse.ask:type_name -> slopbot.v1.Ask
 	0,  // 1: slopbot.v1.AgentService.Ask:input_type -> slopbot.v1.AskRequest
 	2,  // 2: slopbot.v1.AgentService.Discuss:input_type -> slopbot.v1.DiscussRequest
 	4,  // 3: slopbot.v1.AgentService.ReadyToMerge:input_type -> slopbot.v1.ReadyToMergeRequest
 	6,  // 4: slopbot.v1.AgentService.Done:input_type -> slopbot.v1.DoneRequest
 	8,  // 5: slopbot.v1.AgentService.SetNote:input_type -> slopbot.v1.SetNoteRequest
-	1,  // 6: slopbot.v1.AgentService.Ask:output_type -> slopbot.v1.AskResponse
-	3,  // 7: slopbot.v1.AgentService.Discuss:output_type -> slopbot.v1.DiscussResponse
-	5,  // 8: slopbot.v1.AgentService.ReadyToMerge:output_type -> slopbot.v1.ReadyToMergeResponse
-	7,  // 9: slopbot.v1.AgentService.Done:output_type -> slopbot.v1.DoneResponse
-	9,  // 10: slopbot.v1.AgentService.SetNote:output_type -> slopbot.v1.SetNoteResponse
-	6,  // [6:11] is the sub-list for method output_type
-	1,  // [1:6] is the sub-list for method input_type
+	10, // 6: slopbot.v1.AgentService.Review:input_type -> slopbot.v1.ReviewRequest
+	12, // 7: slopbot.v1.AgentService.Wait:input_type -> slopbot.v1.WaitRequest
+	1,  // 8: slopbot.v1.AgentService.Ask:output_type -> slopbot.v1.AskResponse
+	3,  // 9: slopbot.v1.AgentService.Discuss:output_type -> slopbot.v1.DiscussResponse
+	5,  // 10: slopbot.v1.AgentService.ReadyToMerge:output_type -> slopbot.v1.ReadyToMergeResponse
+	7,  // 11: slopbot.v1.AgentService.Done:output_type -> slopbot.v1.DoneResponse
+	9,  // 12: slopbot.v1.AgentService.SetNote:output_type -> slopbot.v1.SetNoteResponse
+	11, // 13: slopbot.v1.AgentService.Review:output_type -> slopbot.v1.ReviewResponse
+	13, // 14: slopbot.v1.AgentService.Wait:output_type -> slopbot.v1.WaitResponse
+	8,  // [8:15] is the sub-list for method output_type
+	1,  // [1:8] is the sub-list for method input_type
 	1,  // [1:1] is the sub-list for extension type_name
 	1,  // [1:1] is the sub-list for extension extendee
 	0,  // [0:1] is the sub-list for field type_name
@@ -553,7 +747,7 @@ func file_slopbot_v1_agent_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_slopbot_v1_agent_proto_rawDesc), len(file_slopbot_v1_agent_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   10,
+			NumMessages:   14,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

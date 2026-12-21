@@ -1,0 +1,286 @@
+package agents
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentfsm"
+	"github.com/lowaa/slop-factory/slop-bot/internal/briefing"
+	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/tickets"
+)
+
+// Errors the review workflow returns.
+var (
+	ErrWorkflowOff   = errors.New("agents: the team workflow is not enabled (set workflow.enabled)")
+	ErrNoWorkflow    = errors.New("agents: the ticket has no workflow record")
+	ErrNotYourRole   = errors.New("agents: that review action doesn't belong to your role")
+	ErrUnknownAction = errors.New("agents: unknown review action")
+)
+
+// reviewCall groups what the three review actions share.
+type reviewCall struct {
+	ctx       context.Context
+	r         *agent
+	a         *state.Agent
+	t         *tickets.Ticket
+	wf        *state.Workflow
+	principal ident.Principal
+	pr        string
+	note      string
+}
+
+// Review is the dev/reviewer hand-off: submit for review, approve, or
+// request changes. Action is "submit", "approve" or "request-changes".
+func (m *Manager) Review(ctx context.Context, p ident.Principal, action, pr, note string) error {
+	if !m.cfg().Workflow.Enabled {
+		return ErrWorkflowOff
+	}
+	r, err := m.own(p)
+	if err != nil {
+		return err
+	}
+	a, err := m.opts.State.Agents.Get(ctx, p.Agent)
+	if err != nil {
+		return err
+	}
+	t, err := m.opts.Tickets.Get(ctx, a.Ticket)
+	if err != nil {
+		return err
+	}
+	wf, err := m.opts.State.Workflow.Get(ctx, a.Ticket)
+	if errors.Is(err, state.ErrNotFound) {
+		return fmt.Errorf("%w: ticket %s (was it filed outside the workflow?)", ErrNoWorkflow, a.Ticket)
+	}
+	if err != nil {
+		return err
+	}
+	// Submitting an epic leaves the lead in place (parked, not moved), so it
+	// doesn't depend on the move checks the role hand-offs need.
+	if !(action == "submit" && wf.Kind == "epic" && wf.Role == briefing.RoleLead) {
+		if err := m.movable(ctx, r); err != nil {
+			return err
+		}
+	}
+	call := &reviewCall{ctx: ctx, r: r, a: a, t: t, wf: wf, principal: p, pr: pr, note: note}
+	switch action {
+	case "submit":
+		return m.reviewSubmit(call)
+	case "approve":
+		return m.reviewApprove(call)
+	case "request-changes":
+		return m.reviewRequestChanges(call)
+	default:
+		return fmt.Errorf("%w: %q", ErrUnknownAction, action)
+	}
+}
+
+func (m *Manager) reviewSubmit(c *reviewCall) error {
+	if c.wf.Kind == "epic" {
+		if c.wf.Role != briefing.RoleLead {
+			return fmt.Errorf("%w: only the lead submits an epic for review (this agent is %q)", ErrNotYourRole, c.wf.Role)
+		}
+		c.wf.Stage, c.wf.Role = "in_review", briefing.RoleLead
+		if err := m.opts.State.Workflow.Upsert(c.ctx, c.wf); err != nil {
+			return err
+		}
+		m.reviewComment(c.ctx, ident.AgentPrincipal(c.a.ID, c.t.ID), c.a.Ticket, c.note)
+		// The lead stays live and parked until a person approves or asks
+		// for changes: rescinding the slot would lose its context.
+		return m.verbs.declare(c.ctx, c.r, agentfsm.DeclMerge, c.note)
+	}
+	if c.wf.Role != briefing.RoleDev {
+		return fmt.Errorf("%w: only the dev submits a ticket for review (this agent is %q)", ErrNotYourRole, c.wf.Role)
+	}
+	if c.pr != "" {
+		c.wf.PR = c.pr
+	}
+	c.wf.Stage, c.wf.Role = "in_review", briefing.RoleReview
+	c.wf.DevAgent, c.wf.ResumeAgent, c.wf.ReviewAgent = c.a.ID, c.a.ID, ""
+	if err := m.opts.State.Workflow.Upsert(c.ctx, c.wf); err != nil {
+		return err
+	}
+	m.reviewComment(c.ctx, ident.AgentPrincipal(c.a.ID, c.t.ID), c.a.Ticket, c.note)
+	return m.handoffRole(c.ctx, c.r, c.a, briefing.RoleReview)
+}
+
+func (m *Manager) reviewApprove(c *reviewCall) error {
+	if c.wf.Role != briefing.RoleReview {
+		// The PR may have merged while this reviewer was still running: the
+		// merge escalation moves the workflow to merging and clears Role.
+		// Accept the reviewer's approval, record its verdict, stop it
+		// cleanly and leave the stage in merging for the lead to close.
+		if c.wf.Stage == "merging" && (c.a.Pool == state.PoolReview || c.wf.ReviewAgent == c.a.ID) {
+			c.wf.ReviewAgent = c.a.ID
+			if err := m.opts.State.Workflow.Upsert(c.ctx, c.wf); err != nil {
+				return err
+			}
+			m.reviewComment(c.ctx, c.principal, c.a.Ticket, c.note)
+			m.stopKeeping(c.ctx, c.r, "review approved after merge")
+			return nil
+		}
+		return fmt.Errorf("%w: only the reviewer approves (this agent is %q)", ErrNotYourRole, c.wf.Role)
+	}
+	c.wf.Stage, c.wf.Role, c.wf.ReviewAgent = "approved", "", c.a.ID
+	if err := m.opts.State.Workflow.Upsert(c.ctx, c.wf); err != nil {
+		return err
+	}
+	m.reviewComment(c.ctx, c.principal, c.a.Ticket, c.note)
+	m.stopKeeping(c.ctx, c.r, "review approved")
+	m.wakeLeadForMerge(c.ctx, c.wf, c.t)
+	return nil
+}
+
+func (m *Manager) reviewRequestChanges(c *reviewCall) error {
+	if c.wf.Role != briefing.RoleReview {
+		return fmt.Errorf("%w: only the reviewer requests changes (this agent is %q)", ErrNotYourRole, c.wf.Role)
+	}
+	c.wf.Stage, c.wf.Role, c.wf.ReviewAgent = "changes_requested", briefing.RoleDev, c.a.ID
+	if c.wf.ResumeAgent == "" {
+		c.wf.ResumeAgent = c.wf.DevAgent
+	}
+	if err := m.opts.State.Workflow.Upsert(c.ctx, c.wf); err != nil {
+		return err
+	}
+	m.reviewComment(c.ctx, c.principal, c.a.Ticket, c.note)
+	return m.handoffRole(c.ctx, c.r, c.a, briefing.RoleDev)
+}
+
+func (m *Manager) reviewComment(ctx context.Context, p ident.Principal, id ident.TicketID, note string) {
+	if note == "" {
+		return
+	}
+	if _, err := m.opts.Tickets.Comment(ctx, p, id, note); err != nil {
+		m.opts.Logger.Warn("agents: recording a review note on the ticket", "ticket", id, "err", err)
+	}
+}
+
+// handoffRole stops the current agent keeping its worktrees and marks it
+// moved so the scheduler starts the next role on the same ticket. The
+// workflow row already names the next role.
+func (m *Manager) handoffRole(ctx context.Context, r *agent, a *state.Agent, role string) error {
+	if a.MovedTo.Harness != "" {
+		return fmt.Errorf("%w: ticket %s is already moving", ErrNotMovable, a.Ticket)
+	}
+	dest := state.MoveTarget{Harness: a.Harness, Model: a.Model, Effort: a.Effort, Turning: r.status.Load().Turning}
+	if err := m.opts.State.Agents.SetMovedTo(ctx, a.ID, dest); err != nil {
+		return notMovableIfEnded(a.ID, err)
+	}
+	m.stopKeeping(ctx, r, "handing ticket to "+role)
+	return nil
+}
+
+// stopKeeping ends r with its worktrees kept. With a move target set the
+// scheduler starts a successor; without one it simply stops (approval).
+func (m *Manager) stopKeeping(ctx context.Context, r *agent, reason string) {
+	r.post(agentfsm.End{When: r.now(), Reason: reason, Keep: true, Grace: m.cfg().Agents.MoveGrace.D()})
+	go func() {
+		select {
+		case <-r.actor.Done():
+			m.Kick()
+		case <-m.base.Done():
+		}
+	}()
+}
+
+func (m *Manager) wakeLeadForMerge(ctx context.Context, wf *state.Workflow, t *tickets.Ticket) {
+	epic := wf.EpicID
+	if epic == "" {
+		epic = t.Parent
+	}
+	if epic == "" {
+		return
+	}
+	pr := wf.PR
+	if pr == "" {
+		pr = "(PR url not recorded)"
+	}
+	msg := fmt.Sprintf("Ticket %s (%s) is approved and ready to merge: %s\n\nAssess the change, merge the PR with `gh pr merge` (or the repo's documented method), then mark ticket %s done.", t.ID, t.Title, pr, t.ID)
+	et, err := m.opts.Tickets.Get(ctx, epic)
+	if err != nil {
+		m.opts.Logger.Info("agents: no epic ticket to wake for merge", "ticket", t.ID, "epic", epic, "err", err)
+		return
+	}
+	ewf, err := m.opts.State.Workflow.Find(ctx, epic)
+	if err != nil || ewf == nil {
+		m.opts.Logger.Info("agents: no epic workflow to wake for merge", "ticket", t.ID, "epic", epic, "err", err)
+		return
+	}
+	if err := m.notifyOwner(ctx, ident.UserPrincipal(), et, ewf, briefing.RoleLead, msg); err != nil {
+		m.opts.Logger.Warn("agents: waking the lead for a merge", "ticket", t.ID, "epic", epic, "err", err)
+	}
+}
+
+// WorkflowStage returns a ticket's workflow row, or nil when it has none:
+// used by the API views.
+func (m *Manager) WorkflowStage(ctx context.Context, id ident.TicketID) (*state.Workflow, error) {
+	return m.opts.State.Workflow.Find(ctx, id)
+}
+
+// NoticeComment delivers a human's ticket comment to its owner — the
+// epic's lead or the task's dev, never the reviewer — waking it when parked
+// and reviving it when it had ended. A ticket with no owner or agent keeps
+// the comment in the ticket for the next agent.
+func (m *Manager) NoticeComment(ctx context.Context, from ident.Principal, id ident.TicketID, body string) {
+	if !from.IsUser() {
+		return
+	}
+	text := body
+	if SaysMerge(body) {
+		if a, err := m.opts.State.Agents.LiveForTicket(ctx, id); err == nil && a != nil {
+			if err := m.AuthoriseMerge(ctx, from, string(a.ID)); err != nil {
+				m.opts.Logger.Warn("agents: authorising a merge from a ticket comment", "ticket", id, "err", err)
+			} else {
+				text = MergeGoAhead
+			}
+		}
+	}
+	msg := fmt.Sprintf("The user commented on ticket %s:\n\n%s\n\nReply on the ticket with `%s ticket comment %s \"...\"` (do not answer by telling user; that only lands in their inbox).", id, text, m.opts.CLI, id)
+	if err := m.notifyTicketOwner(ctx, from, id, msg); err != nil {
+		m.opts.Logger.Warn("agents: delivering a user comment to the owner", "ticket", id, "err", err)
+	}
+}
+
+// NoticeChange delivers a human's ticket edit (title/body/status) to its
+// owner, waking or reviving it as a comment does.
+func (m *Manager) NoticeChange(ctx context.Context, from ident.Principal, id ident.TicketID, what string) {
+	if !from.IsUser() || what == "" {
+		return
+	}
+	msg := fmt.Sprintf("The user changed ticket %s: %s", id, what)
+	if err := m.notifyTicketOwner(ctx, from, id, msg); err != nil {
+		m.opts.Logger.Warn("agents: delivering a user ticket change to the owner", "ticket", id, "err", err)
+	}
+}
+
+// NoticeExternal delivers a forge/GitHub event to the ticket's live agent,
+// waking it if parked. The dispatcher skips events the ticket's own bot
+// actor caused, so this is for things the agent has not already seen.
+func (m *Manager) NoticeExternal(ctx context.Context, id ident.TicketID, msg string) {
+	a, err := m.opts.State.Agents.LiveForTicket(ctx, id)
+	if err != nil || a == nil {
+		return
+	}
+	if _, err := m.Tell(ctx, ident.UserPrincipal(), string(a.ID), msg, false); err != nil {
+		m.opts.Logger.Warn("agents: delivering a forge event to the agent", "ticket", id, "agent", a.ID, "err", err)
+	}
+}
+
+// Wait is `slop-bot wait`: park the agent between turns waiting for the
+// workflow (a lead waiting for child PRs, say) without finishing or asking a
+// question. It uses the waiting merge activity state, which is wakeable by a
+// message and parkable while a slot is needed.
+func (m *Manager) Wait(ctx context.Context, p ident.Principal, note string) error {
+	r, err := m.own(p)
+	if err != nil {
+		return err
+	}
+	if note != "" {
+		if err := m.opts.State.Agents.SetProgressNote(ctx, r.id, note); err != nil {
+			return err
+		}
+	}
+	return m.verbs.declare(ctx, r, agentfsm.DeclMerge, note)
+}

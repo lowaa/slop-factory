@@ -1,0 +1,192 @@
+// Shapes the daemon's /v1 ticket API returns (see slop-bot/internal/api).
+// Fields the UI does not use are left out; anything optional stays optional.
+
+export type TicketStatus =
+  | "preparing"
+  | "open"
+  | "in_progress"
+  | "discussion"
+  | "misconfigured"
+  | "done"
+  | "cancelled";
+
+// The lead/dev/review workflow the daemon layers on top of the ticket status.
+// Both are optional: tickets filed before it, or by systems that do not set
+// it, carry only `status`.
+export interface Workflow {
+  kind?: "epic" | "task" | "deploy" | (string & {});
+  role?: "lead" | "dev" | "review" | "" | (string & {});
+  stage?:
+    | "lead_intake"
+    | "lead_working"
+    | "dev_ready"
+    | "dev_working"
+    | "in_review"
+    | "reviewing"
+    | "changes_requested"
+    | "approved"
+    | "merging"
+    | "done"
+    | "blocked"
+    | (string & {});
+  epic_id?: string;
+  pr?: string;
+}
+
+// A ticket whose title and body belong to a GitHub issue: the daemon refuses
+// edits to them (409), and the UI shows the fields as locked.
+export interface GithubIssue {
+  repo?: string;
+  number?: number;
+  url?: string;
+}
+
+export interface Principal {
+  kind?: "user" | "agent" | (string & {});
+  agent?: string;
+  ticket?: string;
+  answerable?: boolean;
+}
+
+export interface TicketRef {
+  id?: string;
+  title?: string;
+  status?: string;
+}
+
+export interface Review {
+  repo?: string;
+  url?: string;
+  number?: number;
+  state?: string;
+  branch?: string;
+  checked_at?: string;
+}
+
+export interface Comment {
+  id: string;
+  author?: Principal;
+  body: string;
+  created_at?: string;
+}
+
+export interface AgentSpec {
+  harness?: string;
+  model?: string;
+  effort?: string;
+}
+
+export interface HarnessRun {
+  agent?: string;
+  role?: string;
+  spec?: AgentSpec;
+  state?: string;
+  started?: string;
+  ended?: string;
+  moved_to?: string[];
+}
+
+export interface Ticket {
+  id: string;
+  title: string;
+  body?: string;
+  status: TicketStatus | (string & {});
+  assignee?: string;
+  blocked_by?: TicketRef[];
+  agent?: AgentSpec;
+  auto_merge?: boolean;
+  urgent?: boolean;
+  urgent_reason?: string;
+  background?: boolean;
+  created_by?: Principal;
+  parent?: string;
+  repos?: string[];
+  // Optional on list reads; always present on GET /v1/tickets/{id}.
+  comments?: Comment[];
+  reviews?: Review[];
+  harnesses?: HarnessRun[];
+  workflow?: Workflow;
+  github_issue?: GithubIssue;
+  created_at?: string;
+  updated_at?: string;
+}
+
+// POST /v1/tickets and PATCH /v1/tickets/{id} bodies.
+export interface CreateTicketInput {
+  title: string;
+  body?: string;
+  repos?: string[];
+  assign?: boolean;
+  kind?: "epic" | "task" | "deploy";
+  parent?: string;
+}
+
+export interface PatchTicketInput {
+  title?: string;
+  body?: string;
+  status?: TicketStatus | (string & {});
+  agent?: AgentSpec;
+  auto_merge?: boolean;
+  urgent?: boolean;
+  urgent_reason?: string;
+  background?: boolean;
+  repos?: string[];
+  // Edit form sends this as its own POST /v1/tickets/{id}/assign call.
+  assignee?: string;
+}
+export interface TranscriptEntry {
+  pos: number;
+  at?: string;
+  kind: "user" | "assistant" | "thinking" | "tool_call" | "tool_result" | "usage";
+  text?: string;
+  tool?: string;
+  call_id?: string;
+  is_error?: boolean;
+  truncated?: number;
+  usage?: {
+    input: number;
+    output: number;
+    cache_read?: number;
+    cache_write?: number;
+  };
+}
+
+export interface InboxMessage {
+  id: number;
+  from: string;
+  to: string;
+  kind: string;
+  body: string;
+  status: string;
+  created_at: string;
+  ticket?: string;
+  answerable?: boolean;
+}
+
+export interface AgentStatus {
+  id: string;
+  ticket: string;
+  title?: string;
+  ticket_status?: string;
+  blockers?: string[];
+  state: string;
+  since?: string;
+  harness?: string;
+  model?: string;
+  effort?: string;
+  pool?: string;
+  note?: string;
+  nudges?: number;
+  parked_at?: string | null;
+  last_event_at?: string | null;
+  last_tool?: string;
+  outlives_restart?: boolean;
+}
+
+export interface Status {
+  agents: AgentStatus[];
+  autonomy?: boolean;
+  budget?: number;
+  outstanding?: number;
+}
+
