@@ -151,6 +151,7 @@ func printCleaned(out *errWriter, ticket string, force bool, results []api.Clean
 			}
 			out.printf("kept %s, which holds work: %s. Once you've looked, %s\n",
 				r.Path, strings.Join(why, "; "), discardAdvice(ticket, r.Reasons))
+			printLanded(out, r.Landed)
 		}
 	}
 	return failed

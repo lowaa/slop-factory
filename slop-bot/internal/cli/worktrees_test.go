@@ -150,4 +150,11 @@ func TestLandedWorkIsShownWithItsCommit(t *testing.T) {
 	failed := printCleaned(&errWriter{w: &cleaned}, "9", false, []api.CleanedWorktree{{Path: "/ws/t9-app", Removed: true, Landed: landed}})
 	assert.Zero(t, failed)
 	assert.Equal(t, "removed /ws/t9-app\n"+line, cleaned.String())
+
+	// Kept for something else, what landed is still shown.
+	var kept strings.Builder
+	printCleaned(&errWriter{w: &kept}, "9", false, []api.CleanedWorktree{{Path: "/ws/t9-app", Landed: landed,
+		Reasons: []api.WorktreeReason{{Kind: "untracked", Detail: "1 untracked file"}}}})
+	assert.Contains(t, kept.String(), "kept /ws/t9-app, which holds work")
+	assert.Contains(t, kept.String(), line)
 }

@@ -109,7 +109,7 @@ func (m *Manager) Cleanup(ctx context.Context, ticket ident.TicketID, worktrees 
 		case res.Err != nil:
 			m.logger.Warn("worktree cleanup failed", "ticket", ticket, "path", wt.Path, "removed", res.Removed, "landed", res.Landed, "err", res.Err)
 		case !res.Removed:
-			m.logger.Info("worktree kept: it has work", "ticket", ticket, "path", wt.Path, "reasons", res.Reasons)
+			m.logger.Info("worktree kept: it has work", "ticket", ticket, "path", wt.Path, "reasons", res.Reasons, "landed", res.Landed)
 		default:
 			m.logger.Info("worktree removed", "ticket", ticket, "path", wt.Path, "landed", res.Landed)
 		}
