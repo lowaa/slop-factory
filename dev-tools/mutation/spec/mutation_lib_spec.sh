@@ -262,7 +262,7 @@ ${STUB_PROJECT}/internal/y"
       The status should be success
       The stderr should include 'gremlins'
       The result of function timeout_calls should eq 'timeout -k 30 7200
-timeout -k 30 7200'
+timeout -k 30 7199'
     End
 
     It 'caps each package run as overridden'
@@ -272,7 +272,7 @@ timeout -k 30 7200'
       The status should be success
       The stderr should include 'gremlins'
       The result of function timeout_calls should eq 'timeout -k 30 42
-timeout -k 30 42'
+timeout -k 30 41'
     End
 
     It 'gives gremlins what the coverage run left of the cap'
@@ -283,7 +283,17 @@ timeout -k 30 42'
       The status should be success
       The stderr should include 'gremlins'
       The result of function timeout_calls should eq 'timeout -k 30 42
-timeout -k 30 40'
+timeout -k 30 39'
+    End
+
+    It 'counts a package whose coverage run used the whole cap as cut off'
+      MUTATION_PACKAGE_TIMEOUT=1
+      STUB_GO_TEST_SLEEP=1.2
+      STUB_GO_DIRS="$(project)/internal/x"
+      When run mutation_go "$(project)" --packages=./internal/x
+      The status should eq 2
+      The stderr should include './internal/x was cut off at 1s'
+      The result of function gremlins_calls should eq ''
     End
 
     It 'says when the cap cut a package off, and how far it got'

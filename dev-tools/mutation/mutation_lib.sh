@@ -214,7 +214,7 @@ mutation_build() {
 # TempDir) goes with this script's scratch directory.
 mutation_run_package() {
   local gremlins="$1" pkg="$2" out="$3" tmp="$4" log="${3%.json}.log" profile="${3%.json}.cover"
-  local limit="${MUTATION_PACKAGE_TIMEOUT:-7200}" cap start us rc=0
+  local limit="${MUTATION_PACKAGE_TIMEOUT:-7200}" cap start us left rc=0
   mkdir -p "${tmp}/t"
   local run=(env GOWORK=off "GOFLAGS=${GOFLAGS:+${GOFLAGS} }-count=1" "TMPDIR=${tmp}/t")
   mapfile -t cap < <(mutation_cap "${limit}")
@@ -225,8 +225,11 @@ mutation_run_package() {
     return "${rc}"
   }
   us=$(($(mutation_now_us) - start))
-  # The cap is on the package in all: gremlins gets what the coverage run left.
-  mapfile -t cap < <(mutation_cap "$((limit - us / 1000000 > 1 ? limit - us / 1000000 : 1))" 2> /dev/null)
+  # The cap is on the package in all: gremlins gets what the coverage run
+  # left, in whole seconds, rounded down.
+  left=$(((limit * 1000000 - us) / 1000000))
+  ((left > 0)) || return 124
+  mapfile -t cap < <(mutation_cap "${left}" 2> /dev/null)
   mutation_session "${log}" "${run[@]}" "${cap[@]}" "${gremlins}" unleash \
     --workers "$(mutation_workers)" \
     --timeout-coefficient "${MUTATION_TIMEOUT_COEFFICIENT:-10}" \

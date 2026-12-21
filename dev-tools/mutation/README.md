@@ -123,9 +123,11 @@ mutant reruns them.
 - `MUTATION_WORKERS` mutants are tested at once (default `min(4, cores)`):
   each worker copies the module and runs its tests, and contention
   turns into spurious timeouts.
-- Each package is its own gremlins run, with `--coverpkg` limited to it.
-  Gremlins runs the tests of the package and of its subdirectories for the
-  coverage, and then each mutant against the package's own tests only.
+- Each package is its own gremlins run, with `--coverpkg` limited to it,
+  and its coverage is its own tests' alone (`mutation.sh`'s coverage run),
+  as each mutant is then tested against the package's own tests only. A
+  line that only another package's tests reach is "not covered", not a
+  survivor no test here could kill.
 - It runs with `GOWORK=off` and `GOFLAGS=-count=1`. Gremlins tests its
   mutants in a copy of the module that has no `go.work`, and counts a failed
   build as killed, so a project that needs the workspace to build would
@@ -156,12 +158,11 @@ only by the root `go.work` fails the run); and it walks the directory it is give
 `mutation.sh` keeps only the files directly in each package, which each
 subdirectory's own run covers. Tests that live in another package (a shared
 conformance suite, as `ticketing/conformance`, which `slop-bot`'s
-`internal/tickets/local` runs) don't
-kill the mutants of the package they exercise: the coverage run sees those
-lines as covered, then each mutant is tested against the package's own
-tests, and survives. Such a package scores low (the rules in
-`ticketing/tickets` scored 5.5% on their first run), and its survivors say
-what its own tests don't check.
+`internal/tickets/local` runs) don't kill the mutants of the package they
+exercise. A suite the package's own tests call (local's) counts; one only
+another package runs leaves those lines "not covered", and the package's
+score says only what its own tests check. Coverage, which `quality.sh`
+gates, still counts them.
 
 ## Tests
 
