@@ -19,8 +19,9 @@ func (a *app) worktreesCmd() *cobra.Command {
 		Short: "List every ticket's worktrees: whether each is kept, and why",
 		Long: "List the worktrees slop-bot made for tickets, as recorded in its state: a live agent's are in " +
 			"use; an ended agent's are kept when removing them would lose work (uncommitted or untracked files, " +
-			"commits on no remote, an operation in progress, a lock, a worktree inside it), and otherwise " +
-			"removable. `slop-bot worktrees clean <ticket>` removes them.",
+			"commits on no remote that haven't landed, an operation in progress, a lock, a worktree inside it), and " +
+			"otherwise removable. Commits on no remote have landed when the forge says a PR merged them, or merging " +
+			"them would change nothing; those are listed as landed. `slop-bot worktrees clean <ticket>` removes them.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			got, err := call(a, cmd, api.WorktreesRoute, nil)
@@ -55,6 +56,7 @@ func printWorktree(out *errWriter, w *api.Worktree) {
 	for _, r := range w.Reasons {
 		out.printf("  %s: %s\n", r.Kind, r.Detail)
 	}
+	printLanded(out, w.Landed)
 	if w.Error != "" {
 		out.printf("  couldn't check it: %s\n", w.Error)
 	}
@@ -65,6 +67,14 @@ func printWorktree(out *errWriter, w *api.Worktree) {
 		out.printf("  once you've looked, %s\n", discardAdvice(w.Ticket, w.Reasons))
 	}
 	out.printf("\n")
+}
+
+// printLanded lists what landed, with the commit each branch is at: once
+// the branch is deleted, `git branch <name> <commit>` brings it back.
+func printLanded(out *errWriter, landed []api.WorktreeLanding) {
+	for _, l := range landed {
+		out.printf("  landed: %s; its tip is %s\n", l.Detail, l.Commit)
+	}
 }
 
 // discardAdvice is how to discard a kept worktree. --force refuses one
@@ -125,6 +135,7 @@ func printCleaned(out *errWriter, ticket string, force bool, results []api.Clean
 		case r.Error != "":
 			failed++
 			out.printf("couldn't clean up %s: %s\n", r.Path, r.Error)
+			printLanded(out, r.Landed)
 			if !force {
 				// git can't remove some worktrees that hold nothing at
 				// risk (initialised submodules).
@@ -132,6 +143,7 @@ func printCleaned(out *errWriter, ticket string, force bool, results []api.Clean
 			}
 		case r.Removed:
 			out.printf("removed %s\n", r.Path)
+			printLanded(out, r.Landed)
 		default:
 			why := make([]string, 0, len(r.Reasons))
 			for _, reason := range r.Reasons {
@@ -139,6 +151,7 @@ func printCleaned(out *errWriter, ticket string, force bool, results []api.Clean
 			}
 			out.printf("kept %s, which holds work: %s. Once you've looked, %s\n",
 				r.Path, strings.Join(why, "; "), discardAdvice(ticket, r.Reasons))
+			printLanded(out, r.Landed)
 		}
 	}
 	return failed

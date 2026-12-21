@@ -95,7 +95,7 @@ only one of those names, or only the primary repo's.
   `{{.Ticket.Branches}}<name>`. slop-bot deletes those branches with the
   worktrees once their work is pushed, and tells the user about any other.
 - Don't create worktrees elsewhere. slop-bot cleans these up when the ticket
-  ends, and keeps any with uncommitted or unpushed work.
+  ends, and keeps any with uncommitted work, or unpushed work that hasn't landed.
 
 Repos on this machine (the repo lookup):
 {{range .Repos}}

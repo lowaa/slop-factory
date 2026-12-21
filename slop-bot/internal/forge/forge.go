@@ -46,6 +46,11 @@ type Review struct {
 	// isn't the project's branch, and is qualified so it matches none of
 	// them.
 	Branch string
+	// Head is the id of the last commit on it, as the forge has it; for a
+	// merged review, the last one merged.
+	Head string
+	// Base is the branch it merges into.
+	Base string
 }
 
 // Project is a repository on a forge.

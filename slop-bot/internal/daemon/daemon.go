@@ -311,14 +311,14 @@ func (d *Daemon) build(ctx context.Context) (*lifecycle.Group, error) {
 		return nil, err
 	}
 	d.transcripts = store.NewLibrary(harnesses, d.archive)
-	wts, err := worktree.NewManager(&worktree.Options{WorkspaceDir: o.Config.WorkspaceDir, Repos: d.live, Git: git, Logger: o.Logger})
-	if err != nil {
-		return nil, err
-	}
 	d.reviews = reviews.New(&reviews.Options{
 		Store: d.state.Reviews, Agents: d.state.Agents, Repos: d.live, Git: git,
 		Forges: forges.New(execx.Exec{Timeout: reviews.DefaultTimeout}), Logger: o.Logger, Clock: o.Clock,
 	})
+	wts, err := worktree.NewManager(&worktree.Options{WorkspaceDir: o.Config.WorkspaceDir, Repos: d.live, Git: git, Reviews: d.reviews, Logger: o.Logger})
+	if err != nil {
+		return nil, err
+	}
 	live, err := d.state.Agents.ListLive(ctx)
 	if err != nil {
 		return nil, err

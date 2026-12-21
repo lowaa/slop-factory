@@ -206,6 +206,30 @@ func (s *Service) Check(ctx context.Context, ticket ident.TicketID, url string) 
 	return nil, fmt.Errorf("%w: %s isn't a review of ticket %s's repos (%s)", ErrMismatch, url, ticket, strings.Join(projects, ", "))
 }
 
+// BranchReviews is the review of each of branches in the repo named name that
+// has one, by branch, looked up now and not stored: what a branch's review is
+// said to be here decides whether its commits are deleted (worktree.Reviews),
+// so what can't be looked up is an error, never a missing review.
+func (s *Service) BranchReviews(ctx context.Context, name string, branches []string) (map[string]*forge.Review, error) {
+	ctx, cancel := context.WithTimeout(ctx, s.o.Timeout)
+	defer cancel()
+	f, p, err := s.forge(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]*forge.Review, len(branches))
+	for _, b := range branches {
+		rv, err := f.FindReview(ctx, p, b)
+		if err != nil {
+			return nil, err
+		}
+		if rv != nil {
+			out[b] = rv
+		}
+	}
+	return out, nil
+}
+
 func (s *Service) refresh(ctx context.Context, ticket ident.TicketID) {
 	unlock, err := s.lookups.Lock(ctx, ticket)
 	if err != nil {
@@ -257,12 +281,7 @@ func (s *Service) repos(ctx context.Context, ticket ident.TicketID) (out []repo,
 		return nil, 0
 	}
 	for _, w := range a.Worktrees {
-		cfg, ok := s.o.Repos.Repo(w.Repo)
-		if !ok {
-			forgeless++
-			continue
-		}
-		f, p, err := s.o.Forges.Resolve(s.remote(ctx, cfg), cfg.ForgeSetting())
+		f, p, err := s.forge(ctx, w.Repo)
 		if err != nil {
 			s.o.Logger.Debug("reviews: the repo has no forge", "repo", w.Repo, "err", err)
 			forgeless++
@@ -271,6 +290,15 @@ func (s *Service) repos(ctx context.Context, ticket ident.TicketID) (out []repo,
 		out = append(out, repo{name: w.Repo, branch: s.branch(ctx, ticket, &w), forge: f, project: p})
 	}
 	return out, forgeless
+}
+
+// forge is the forge and project of the repo named name.
+func (s *Service) forge(ctx context.Context, name string) (forge.Forge, *forge.Project, error) {
+	cfg, ok := s.o.Repos.Repo(name)
+	if !ok {
+		return nil, nil, fmt.Errorf("reviews: %s isn't in the config's repos", name)
+	}
+	return s.o.Forges.Resolve(s.remote(ctx, cfg), cfg.ForgeSetting())
 }
 
 // remote is the repo's origin URL, "" when it has none.

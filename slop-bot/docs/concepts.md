@@ -137,7 +137,9 @@ conversation started in, with any worktree gained since added.
 
 Whenever a ticket's worktrees are cleaned up, at its end or when slop-bot
 gives up on its agent as above, the ones holding work are kept
-([`worktrees`](cli.md#worktrees) lists what counts). Gitignored files don't
+([`worktrees`](cli.md#worktrees) lists what counts). A squash-merged branch
+doesn't count: slop-bot asks the forge, and git, whether its work
+[landed](cli.md#landed-work). Gitignored files don't
 count as work, so a `.env` or local data that the agent or you put in a
 worktree is deleted with it: keep such files outside the worktree.
 

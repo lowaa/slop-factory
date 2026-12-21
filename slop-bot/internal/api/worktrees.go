@@ -24,17 +24,26 @@ type WorktreeReason struct {
 	Detail string `json:"detail"`
 }
 
+// WorktreeLanding is work in a worktree that is on no remote, yet isn't lost
+// with it: it landed on the default branch squashed or rebased.
+type WorktreeLanding struct {
+	// Commit is its tip, the way back to it once its branch is deleted.
+	Commit string `json:"commit"`
+	Detail string `json:"detail"`
+}
+
 // Worktree is one recorded worktree in ListWorktrees.
 type Worktree struct {
-	Ticket     string           `json:"ticket"`
-	Agent      string           `json:"agent"`
-	AgentState string           `json:"agent_state"`
-	Repo       string           `json:"repo"`
-	Path       string           `json:"path"`
-	Branch     string           `json:"branch,omitempty"`
-	Status     string           `json:"status"`
-	Reasons    []WorktreeReason `json:"reasons,omitempty"`
-	Error      string           `json:"error,omitempty"`
+	Ticket     string            `json:"ticket"`
+	Agent      string            `json:"agent"`
+	AgentState string            `json:"agent_state"`
+	Repo       string            `json:"repo"`
+	Path       string            `json:"path"`
+	Branch     string            `json:"branch,omitempty"`
+	Status     string            `json:"status"`
+	Reasons    []WorktreeReason  `json:"reasons,omitempty"`
+	Landed     []WorktreeLanding `json:"landed,omitempty"`
+	Error      string            `json:"error,omitempty"`
 }
 
 // CleanWorktrees is a CleanWorktrees request.
@@ -45,9 +54,10 @@ type CleanWorktrees struct {
 
 // CleanedWorktree is what a clean did with one worktree.
 type CleanedWorktree struct {
-	Repo    string           `json:"repo"`
-	Path    string           `json:"path"`
-	Removed bool             `json:"removed"`
-	Reasons []WorktreeReason `json:"reasons,omitempty"`
-	Error   string           `json:"error,omitempty"`
+	Repo    string            `json:"repo"`
+	Path    string            `json:"path"`
+	Removed bool              `json:"removed"`
+	Reasons []WorktreeReason  `json:"reasons,omitempty"`
+	Landed  []WorktreeLanding `json:"landed,omitempty"`
+	Error   string            `json:"error,omitempty"`
 }

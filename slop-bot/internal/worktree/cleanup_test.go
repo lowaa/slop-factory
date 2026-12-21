@@ -168,9 +168,9 @@ func TestCleanupSafeguards(t *testing.T) {
 			checked, err := f.m.Check(context.Background(), "9", wt)
 			require.NoError(t, err)
 			if tc.kept == nil {
-				assert.Empty(t, checked)
+				assert.Empty(t, checked.Reasons)
 			} else {
-				assert.Equal(t, tc.kept, kinds(checked))
+				assert.Equal(t, tc.kept, kinds(checked.Reasons))
 			}
 			assert.True(t, onDisk(t, wt.Path))
 
@@ -213,7 +213,7 @@ func TestCleanupReasonDetails(t *testing.T) {
 	assert.Equal(t, []Reason{
 		{Kind: Uncommitted, Detail: "1 file with uncommitted changes"},
 		{Kind: Untracked, Detail: "2 untracked files"},
-		{Kind: Unpushed, Detail: "branch slop-bot/t9/work has 2 commits on no remote, not merged into refs/remotes/origin/main"},
+		{Kind: Unpushed, Detail: "branch slop-bot/t9/work has 2 commits on no remote, not in origin/main, and no merged PR"},
 	}, r.Reasons)
 }
 
