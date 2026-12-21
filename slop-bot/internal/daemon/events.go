@@ -15,6 +15,7 @@ import (
 type eventLog interface {
 	ReadAfter(ctx context.Context, after int64, limit int) ([]state.Event, error)
 	Follow(ctx context.Context, after int64, limit int) ([]state.Event, error)
+	Recent(ctx context.Context, limit int) ([]state.Event, error)
 	Latest(ctx context.Context) (int64, error)
 }
 

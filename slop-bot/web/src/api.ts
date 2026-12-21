@@ -1,4 +1,4 @@
-import type { Comment, CreateTicketInput, InboxMessage, PatchTicketInput, Status, Ticket, TranscriptEntry } from "./types";
+import type { ActivityEvent, Comment, CreateTicketInput, InboxMessage, PatchTicketInput, Status, Ticket, TranscriptEntry } from "./types";
 
 // The daemon serves the UI on its own origin, so /v1 is same-origin. Vite's
 // dev proxy forwards it to the daemon or the mock server.
@@ -116,6 +116,8 @@ const ticketPath = (id: string) => `/tickets/${encodeURIComponent(id)}`;
 export const api = {
   listTickets: (): Promise<Ticket[]> => request<Ticket[]>("GET", "/tickets"),
   status: (): Promise<Status> => request<Status>("GET", "/status"),
+  activity: (limit = 150): Promise<ActivityEvent[]> =>
+    request<ActivityEvent[]>("GET", `/activity?limit=${encodeURIComponent(String(limit))}`),
   getTicket: (id: string): Promise<Ticket> => request<Ticket>("GET", ticketPath(id)),
   createTicket: (input: CreateTicketInput): Promise<Ticket> =>
     request<Ticket>("POST", "/tickets", input),

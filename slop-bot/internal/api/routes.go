@@ -72,6 +72,9 @@ var (
 	// with ?follow keeps it open. An agent sees other agents' events
 	// redacted.
 	EventsRoute = Route[None, Event]{Method: http.MethodGet, Pattern: "/v1/events", Stream: true}
+	// ActivityRoute lists recent ticket and agent activity, newest first,
+	// for the kanban Activity panel.
+	ActivityRoute = Route[None, []Event]{Method: http.MethodGet, Pattern: "/v1/activity", Who: UserOnly}
 
 	// TranscriptRoute streams an agent's transcript: ?tail=N, ?since=<RFC
 	// 3339>, ?full (untruncated), ?follow, and ?after=<pos> to resume a

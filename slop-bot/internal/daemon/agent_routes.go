@@ -95,6 +95,7 @@ func (ar *agentRoutes) register(s *control.Server) {
 	control.Handle(s, api.NoteRoute, ar.note)
 	control.Handle(s, api.StatusRoute, func(r *control.Request, _ *api.None) (*api.Status, error) { return ar.status.read(r.Context()) })
 	control.HandleStream(s, api.EventsRoute, ar.streamEvents)
+	control.Handle(s, api.ActivityRoute, ar.activity)
 	control.Handle(s, api.AutonomyRoute, ar.getAutonomy)
 	control.Handle(s, api.SetAutonomyRoute, ar.setAutonomy)
 }
@@ -329,6 +330,47 @@ func (ar *agentRoutes) streamEvents(r *control.Request, _ *api.None, out *contro
 		out.Flush()
 		return nil
 	})
+}
+
+// activity returns recent ticket and agent events, newest first. Harness
+// conversation events are excluded by the store; the rest of the daemon's
+// log is filtered here to what explains ticket movement.
+func (ar *agentRoutes) activity(r *control.Request, _ *api.None) (*[]api.Event, error) {
+	limit := 150
+	if v := r.URL.Query().Get("limit"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 {
+			return nil, fmt.Errorf("%w: limit: %q isn't a positive count", control.ErrBadRequest, v)
+		}
+		limit = min(n, 500)
+	}
+	evs, err := ar.events.Recent(r.Context(), max(limit, 500))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]api.Event, 0, limit)
+	for i := len(evs) - 1; i >= 0 && len(out) < limit; i-- {
+		e := &evs[i]
+		if !isActivityEvent(api.EventType(e.Type)) {
+			continue
+		}
+		out = append(out, *apiEvent(e))
+	}
+	return &out, nil
+}
+
+func isActivityEvent(t api.EventType) bool {
+	switch t {
+	case api.EventSpawned, api.EventResumed, api.EventState, api.EventNudged, api.EventAsked,
+		api.EventFinished, api.EventReleased, api.EventSpawnFailed, api.EventMisconfigure,
+		api.EventHeld, api.EventMoved, api.EventParked, api.EventParkRefused,
+		api.EventMergeAuthorised, api.EventMergeRefused, api.EventAttached, api.EventHandedBack,
+		api.EventTicketCreated, api.EventTicketUpdated, api.EventTicketAssigned, api.EventTicketCommented,
+		api.EventTicketBlockersChanged, api.EventTicketUnblocked:
+		return true
+	default:
+		return false
+	}
 }
 
 func (ar *agentRoutes) getAutonomy(r *control.Request, _ *api.None) (*api.Autonomy, error) {

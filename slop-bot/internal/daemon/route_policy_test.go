@@ -87,6 +87,7 @@ var routePolicy = map[string]api.Who{
 	"POST /v1/status/note":                       api.AgentOnly,
 	"GET /v1/status":                             api.Any,
 	"GET /v1/events":                             api.Any,
+	"GET /v1/activity":                           api.UserOnly,
 	"GET /v1/autonomy":                           api.Any,
 	"POST /v1/autonomy":                          api.UserOnly,
 	"GET /v1/concurrency":                        api.Any,

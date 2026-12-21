@@ -11,6 +11,7 @@ export interface HeaderHandlers {
   onOpenSettings: () => void;
   onInbox: () => void;
   onAgents: () => void;
+  onActivity: () => void;
   onViewChange: (view: ViewMode) => void;
 }
 
@@ -75,6 +76,17 @@ export function createHeader(handlers: HeaderHandlers): { el: HTMLElement; view:
     h("label", { class: "view-toggle__option" }, boardInput, h("span", { text: "Board" })),
     h("label", { class: "view-toggle__option" }, graphInput, h("span", { text: "Graph" })),
   );
+  const activityBtn = h(
+    "button",
+    {
+      type: "button",
+      class: "btn",
+      "data-testid": "activity-button",
+      title: "Recent ticket activity",
+      onclick: handlers.onActivity,
+    },
+    "Activity",
+  );
   const refreshBtn = h(
     "button",
     {
@@ -122,6 +134,7 @@ export function createHeader(handlers: HeaderHandlers): { el: HTMLElement; view:
       { class: "app-header__actions" },
       agentsBtn,
       inboxBtn,
+      activityBtn,
       viewToggle,
       refreshBtn,
       tokenBtn,

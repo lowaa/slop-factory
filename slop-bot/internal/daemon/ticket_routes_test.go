@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -252,4 +253,31 @@ func TestUserTicketsUseTheConfiguredAutoMergeDefault(t *testing.T) {
 	explicit, err := control.Call(ctx, user, api.CreateTicketRoute, &api.NewTicket{Title: "explicit on", Status: "open", AutoMerge: &on})
 	require.NoError(t, err)
 	assert.True(t, explicit.AutoMerge)
+}
+
+func TestActivityListsRecentTicketEventsNewestFirst(t *testing.T) {
+	t.Parallel()
+	p := testPaths(t)
+	run(t, newDaemon(t, p), p)
+	ctx := context.Background()
+	user := userClient(p)
+
+	tk, err := control.Call(ctx, user, api.CreateTicketRoute, &api.NewTicket{Title: "activity ticket", Status: "open"})
+	require.NoError(t, err)
+	title := "renamed activity ticket"
+	_, err = control.Call(ctx, user, api.UpdateTicketRoute, &api.TicketChange{Title: &title}, control.Params(tk.ID))
+	require.NoError(t, err)
+	assert.Eventually(t, func() bool {
+		events, err := control.Call(ctx, user, api.ActivityRoute, nil)
+		if err != nil {
+			return false
+		}
+		var types []api.EventType
+		for _, ev := range *events {
+			if ev.Ticket == tk.ID {
+				types = append(types, ev.Type)
+			}
+		}
+		return len(types) >= 2 && types[0] == api.EventTicketUpdated && types[1] == api.EventTicketCreated
+	}, 5*time.Second, 20*time.Millisecond)
 }
