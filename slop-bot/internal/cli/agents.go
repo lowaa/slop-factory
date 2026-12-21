@@ -400,8 +400,8 @@ func (a *app) statusCmd() *cobra.Command {
 	c := &cobra.Command{
 		Use:   "status",
 		Short: "Show every agent: its ticket, state, last activity, and progress note",
-		Long: "First, what needs you: open questions and permission asks, discussions, merges waiting for your go-ahead " +
-			"and unread messages, each kind with its count and the command that acts on it (an agent's status has none of it). " +
+		Long: "First, what needs you: open questions and permission asks, discussions, merges waiting for your go-ahead, " +
+			"stalled agents, agent-filed tickets no one has taken and unread messages, each kind with its count and the command that acts on it (an agent's status has none of it). " +
 			"Then every agent: its ticket and the ticket's status, its state and how long it has held it, " +
 			"when it last did anything and its last tool, harness, model and effort, pool, open blockers and " +
 			"note; and above them the pools' use, autonomy and its budget, and each harness's plan allowance. " +
