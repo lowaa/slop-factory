@@ -344,8 +344,8 @@ func (a *app) ticketDecisionCmd(action string) *cobra.Command {
 	var comment string
 	use := map[string]string{"approve": "approve", "request-changes": "request-changes"}[action]
 	short := map[string]string{
-		"approve":         "Approve a ticket waiting for human review",
-		"request-changes": "Request changes on a ticket waiting for human review",
+		"approve":         "Approve a ticket waiting for review (an epic human review, or a task human override; tasks review automatically)",
+		"request-changes": "Request changes on a ticket waiting for review (epic human review, or a task human override)",
 	}[action]
 	c := &cobra.Command{
 		Use:   use + " <id>",

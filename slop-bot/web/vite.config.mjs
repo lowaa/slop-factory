@@ -3,10 +3,17 @@ import { defineConfig } from "vite";
 // The daemon serves the built UI on its own origin, so /v1 is same-origin in
 // production and needs no proxy. In dev, forward /v1 to a running daemon or
 // to the mock server; VITE_API_PROXY overrides the target.
-const apiProxy = process.env.VITE_API_PROXY || "http://127.0.0.1:8787";
+const customProxy = process.env.VITE_API_PROXY;
+const apiProxy = customProxy || "http://127.0.0.1:8787";
 
 const proxy = {
-  "/v1": { target: apiProxy, changeOrigin: true },
+  "/v1": {
+    target: apiProxy,
+    changeOrigin: true,
+    // The daemon mounts the kanban REST API under /kanban/v1/; a mock
+    // server set through VITE_API_PROXY keeps its own /v1 paths.
+    ...(customProxy ? {} : { rewrite: (path) => path.replace(/^\/v1/, "/kanban/v1") }),
+  },
 };
 
 export default defineConfig({

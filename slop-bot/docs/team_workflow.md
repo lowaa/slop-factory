@@ -117,10 +117,12 @@ reopen the ticket so it can act on them.
   handover brief).
 - `approve`: `role="", stage=approved`; the reviewer ends with no successor.
   The lead agent on the ticket's parent epic is woken with the PR URL.
-- A person's approve/request-changes on a task applies the same transitions;
-  on an epic it moves `in_review` to `approved` or `changes_requested` and
-  wakes (or revives) the epic's live lead, which acts and resubmits or, once
-  approved, marks the epic done.
+- Tasks are reviewed automatically by the fresh reviewer agent; the UI only
+  offers Approve / Request Changes for an epic's human review. The API/CLI
+  still accept a person's approve/request-changes on a task as an explicit
+  override applying the same transitions. On an epic it moves `in_review` to
+  `approved` or `changes_requested` and wakes (or revives) the epic's live
+  lead, which acts and resubmits or, once approved, marks the epic done.
 - The lead stays live and parked across `in_review`; one lead serves each
   epic until it closes, and leads, devs and reviewers each run in their own
   concurrency pool (`concurrency.leads/devs/reviewers.max_active`).
