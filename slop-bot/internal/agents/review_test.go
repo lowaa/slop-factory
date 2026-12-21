@@ -174,3 +174,24 @@ func TestReviewerApprovesAfterThePRHasMerged(t *testing.T) {
 	require.NotEmpty(t, got.Comments)
 	assert.Equal(t, "approved after merge", got.Comments[len(got.Comments)-1].Body)
 }
+
+func TestReviewerApprovalAfterMergeRefusesANonReviewer(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, roleCfg)
+	ctx := f.ctx()
+	tk := f.workflowTask("Merged before approve, wrong agent")
+	f.await(agents.EventSpawned, heldFor(tk.ID))
+	f.mgr.WaitStarts()
+	s1 := f.session()
+	_ = f.user(s1)
+	dev := f.agentFor(tk.ID)
+	wf, err := f.state.Workflow.Get(ctx, tk.ID)
+	require.NoError(t, err)
+	wf.Stage, wf.Role = "merging", ""
+	require.NoError(t, f.state.Workflow.Upsert(ctx, wf))
+
+	f.roleTurn(s1, func() {
+		err := f.mgr.Review(ctx, ident.AgentPrincipal(dev.ID, tk.ID), "approve", "", "not a reviewer")
+		require.ErrorIs(t, err, agents.ErrNotYourRole)
+	})
+}
