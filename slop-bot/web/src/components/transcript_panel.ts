@@ -217,6 +217,7 @@ export class SessionTranscript {
     this.unbindHost();
     this.host = host;
     this.host?.addEventListener("scroll", this.onScroll, { passive: true });
+    if (this.loaded && this.follow) this.scrollToBottom();
   }
 
   private unbindHost(): void {
