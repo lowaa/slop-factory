@@ -44,11 +44,13 @@ type codecOptions struct {
 	// effort is the reasoning effort each turn/start asks for.
 	effort string
 	// permissive approves the server requests Codex sends (every command,
-	// when guarded; any that slip through, when not); without it they are
-	// declined (approvals.go).
+	// when guarded; any that slip through, when not: approvals.go); without
+	// it the approvals are put to the user (permissions.go).
 	permissive bool
+	// cwd is the session's, for a request that names none.
+	cwd string
 	// guard, when set, is asked about each command Codex asks to run, as
-	// by, the agent (approvals.go). Only a permissive agent has one.
+	// by, the agent, before anything else decides (approvals.go).
 	guard harness.ToolGate
 	by    ident.Principal
 }
@@ -93,7 +95,16 @@ type codec struct {
 	// that only its goroutine answers, which a handoff can't carry
 	// (Snapshot).
 	screening int
+	// asks are the requests put to the user and not yet answered, and
+	// changes what each open file-change item would write, by item id: its
+	// approval request doesn't say (permissions.go).
+	asks    []*ask
+	changes map[string][]protocol.FileUpdateChange
 }
+
+// methodServerRequestResolved is the notification that a server request
+// needs no answer any more.
+const methodServerRequestResolved = "serverRequest/resolved"
 
 type requestKind int
 
@@ -112,13 +123,14 @@ type request struct {
 	// turn a steer named, for when the steer is refused.
 	msg  *harness.Message
 	turn string
-	// decline is the command approval a guard's refusal answers once this
-	// steer, its reason, has been taken (answer).
-	decline json.RawMessage
+	// decline is the approval a refusal answers once this steer, its
+	// reason, has been taken (answer), and declineMethod its method.
+	decline       json.RawMessage
+	declineMethod string
 }
 
 func newCodec(opts *codecOptions) *codec {
-	return &codec{opts: opts, pending: map[int64]*request{}, tools: map[string]string{}}
+	return &codec{opts: opts, pending: map[int64]*request{}, tools: map[string]string{}, changes: map[string][]protocol.FileUpdateChange{}}
 }
 
 // message is any JSON-RPC message: a request or notification has Method, a
@@ -324,6 +336,9 @@ func (c *codec) Decode(line []byte, w *rpcdriver.Wire) ([]harness.Event, error) 
 	if err := json.Unmarshal(line, &m); err != nil {
 		return nil, err
 	}
+	if c.asksUser(&m) {
+		return c.putToUser(w, &m)
+	}
 	if c.guarded(&m) {
 		// Off this goroutine: the guard may run git and read state.db, and
 		// neither Codex's other output nor a Send need wait for that. Codex
@@ -366,7 +381,12 @@ func (c *codec) handle(w *rpcdriver.Wire, m *message, s *screened) ([]harness.Ev
 	switch {
 	case m.Method != "" && m.ID != nil:
 		return nil, c.answer(w, m, s)
+	case m.Method == methodServerRequestResolved:
+		// Any thread's, where notification drops the others: a sub-agent's
+		// requests are put to the user too.
+		return c.resolved(m.Params)
 	case m.Method != "":
+		c.noteChanges(m)
 		return c.notification(w, m)
 	case m.ID != nil:
 		return c.response(w, m)
@@ -392,7 +412,7 @@ func (c *codec) response(w *rpcdriver.Wire, m *message) ([]harness.Event, error)
 			if m.Error != nil {
 				c.opts.logger.Info("codex refused a refusal's reason", "err", m.Error.Message)
 			}
-			return nil, c.decline(w, r.decline)
+			return nil, c.refuse(w, &message{ID: r.decline, Method: r.declineMethod}, "")
 		}
 		if m.Error != nil {
 			c.steerRefused(w, r, m.Error)
@@ -519,6 +539,9 @@ func (c *codec) turnCompleted(w *rpcdriver.Wire, params json.RawMessage) ([]harn
 		evs = append(evs, harness.Event{Kind: harness.UsageReport, Usage: c.usage})
 		c.usage = nil
 	}
+	// Declined as well as closed: a sub-agent's may still be waiting.
+	evs = append(evs, c.denyAll(w, turnEnded)...)
+	clear(c.changes)
 	// What waits for the next turn, rpcdriver starts it with.
 	evs = append(evs, c.turnEnded(&n.Turn))
 	if c.interrupted {
@@ -614,6 +637,7 @@ func (c *codec) itemCompleted(params json.RawMessage) ([]harness.Event, error) {
 		return nil, nil
 	}
 	delete(c.tools, n.Item.ID)
+	delete(c.changes, n.Item.ID)
 	return []harness.Event{{Kind: harness.ToolEnded, Tool: tool}}, nil
 }
 
