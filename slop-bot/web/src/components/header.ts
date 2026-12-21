@@ -3,21 +3,44 @@ import { hasToken } from "../api";
 import type { Ticket } from "../types";
 import "./header.scss";
 
+export type ViewMode = "board" | "graph";
+
 export interface HeaderHandlers {
   onRefresh: () => void;
   onNewTicket: () => void;
   onOpenSettings: () => void;
   onInbox: () => void;
+  onAgents: () => void;
+  onViewChange: (view: ViewMode) => void;
 }
 
 export interface HeaderView {
   update(tickets: Ticket[]): void;
   setRefreshing(refreshing: boolean): void;
   setUnread(count: number): void;
+  setAgents(count: number): void;
+  setView(view: ViewMode): void;
 }
 
 export function createHeader(handlers: HeaderHandlers): { el: HTMLElement; view: HeaderView } {
   const summary = h("div", { class: "app-header__summary", "data-testid": "summary" });
+  const agentsBadge = h("span", {
+    class: "app-header__badge",
+    "data-testid": "agents-count",
+    hidden: true,
+  });
+  const agentsBtn = h(
+    "button",
+    {
+      type: "button",
+      class: "btn",
+      "data-testid": "agents-button",
+      title: "Live agents",
+      onclick: handlers.onAgents,
+    },
+    "Agents",
+    agentsBadge,
+  );
   const inboxBadge = h("span", {
     class: "app-header__badge",
     "data-testid": "inbox-count",
@@ -34,6 +57,23 @@ export function createHeader(handlers: HeaderHandlers): { el: HTMLElement; view:
     },
     "Inbox",
     inboxBadge,
+  );
+  const viewInput = (value: ViewMode, testId: string) =>
+    h("input", {
+      type: "radio",
+      name: "view-mode",
+      value,
+      "data-testid": testId,
+      onchange: () => handlers.onViewChange(value),
+    });
+  const boardInput = viewInput("board", "view-board") as HTMLInputElement;
+  const graphInput = viewInput("graph", "view-graph") as HTMLInputElement;
+  boardInput.checked = true;
+  const viewToggle = h(
+    "div",
+    { class: "view-toggle", role: "radiogroup", "aria-label": "View" },
+    h("label", { class: "view-toggle__option" }, boardInput, h("span", { text: "Board" })),
+    h("label", { class: "view-toggle__option" }, graphInput, h("span", { text: "Graph" })),
   );
   const refreshBtn = h(
     "button",
@@ -77,14 +117,26 @@ export function createHeader(handlers: HeaderHandlers): { el: HTMLElement; view:
       h("span", { class: "app-header__title", text: "slop-bot kanban" }),
     ),
     summary,
-    h("div", { class: "app-header__actions" }, inboxBtn, refreshBtn, tokenBtn, newBtn),
+    h(
+      "div",
+      { class: "app-header__actions" },
+      agentsBtn,
+      inboxBtn,
+      viewToggle,
+      refreshBtn,
+      tokenBtn,
+      newBtn,
+    ),
   );
 
   const view: HeaderView = {
     update(tickets) {
       const total = tickets.length;
       const inProgress = tickets.filter(
-        (t) => t.workflow?.stage === "dev_working" || t.status === "in_progress",
+        (t) =>
+          t.workflow?.stage === "dev_working" ||
+          t.workflow?.stage === "lead_working" ||
+          t.status === "in_progress",
       ).length;
       const urgent = tickets.filter((t) => t.urgent).length;
       const parts = [`${total} ticket${total === 1 ? "" : "s"}`, `${inProgress} in progress`];
@@ -99,6 +151,14 @@ export function createHeader(handlers: HeaderHandlers): { el: HTMLElement; view:
     setUnread(count) {
       inboxBadge.textContent = count > 0 ? String(count) : "";
       inboxBadge.hidden = count <= 0;
+    },
+    setAgents(count) {
+      agentsBadge.textContent = count > 0 ? String(count) : "";
+      agentsBadge.hidden = count <= 0;
+    },
+    setView(mode) {
+      boardInput.checked = mode === "board";
+      graphInput.checked = mode === "graph";
     },
   };
 

@@ -43,6 +43,7 @@ export function mockApi(initialTickets, options = {}) {
     transcripts: clone(options.transcripts || {}),
     inbox: clone(options.inbox || []),
     endedPeers: new Set(options.endedPeers || []),
+    agents: clone(options.agents || []),
   };
   const token = options.token || null;
 
@@ -130,6 +131,9 @@ export function mockApi(initialTickets, options = {}) {
 
       if (method === "GET" && path === "/v1/tickets") {
         return respond(200, state.tickets.map((t) => publicTicket(t)));
+      }
+      if (method === "GET" && path === "/v1/status") {
+        return respond(200, { agents: clone(state.agents), autonomy: true, budget: 170, outstanding: 0 });
       }
       if (method === "POST" && path === "/v1/tickets") {
         const now = new Date().toISOString();
@@ -308,6 +312,12 @@ export function mockApi(initialTickets, options = {}) {
     },
     setTickets(next) {
       state.tickets = clone(next);
+    },
+    get agents() {
+      return state.agents;
+    },
+    setAgents(next) {
+      state.agents = clone(next);
     },
     async install(page) {
       await page.route("**/v1/**", handle);

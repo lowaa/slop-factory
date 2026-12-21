@@ -58,6 +58,42 @@
   }
 }
 
+.view-toggle {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  overflow: hidden;
+
+  &__option {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.35rem 0.55rem;
+    font-size: 0.82rem;
+    font-weight: 600;
+    cursor: pointer;
+    user-select: none;
+
+    & + & {
+      border-left: 1px solid var(--line);
+    }
+
+    &:has(input:checked) {
+      background: var(--accent);
+      color: var(--accent-ink);
+    }
+
+    input {
+      width: 0.85rem;
+      height: 0.85rem;
+      margin: 0;
+      accent-color: currentcolor;
+    }
+  }
+}
+
 @media (max-width: 720px) {
   .app-header {
     padding: 0.5rem 0.75rem;

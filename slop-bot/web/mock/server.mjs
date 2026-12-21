@@ -250,6 +250,11 @@ const routes = [
       },
     }),
   },
+  {
+    method: "GET",
+    pattern: /^\/v1\/status$/,
+    handle: () => ({ status: 200, body: { agents: [], autonomy: true, budget: 170, outstanding: 0 } }),
+  },
   { method: "GET", pattern: /^\/v1\/tickets$/, handle: (ctx) => listTickets(ctx.query) },
   { method: "POST", pattern: /^\/v1\/tickets$/, handle: (ctx) => createTicket(ctx.body) },
   {

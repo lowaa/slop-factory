@@ -1,7 +1,9 @@
 import { ApiError, api, setUnauthorizedHandler } from "./api";
+import { AgentsPanel } from "./components/agents_panel";
 import { Board } from "./components/board";
 import { confirmDialog } from "./components/confirm_dialog";
-import { createHeader, type HeaderView } from "./components/header";
+import { Graph } from "./components/graph";
+import { createHeader, type HeaderView, type ViewMode } from "./components/header";
 import { InboxPopover, inboxPeer } from "./components/inbox_popover";
 import { TicketDrawer } from "./components/ticket_drawer";
 import { openTicketForm } from "./components/ticket_form";
@@ -31,6 +33,7 @@ interface AppState {
   detail: Ticket | null;
   detailError: string | null;
   banner: Banner | null;
+  view: ViewMode;
 }
 
 function errorText(error: unknown): string {
@@ -52,13 +55,16 @@ export class App {
     detail: null,
     detailError: null,
     banner: null,
+    view: "board",
   };
 
   private readonly root: HTMLElement;
   private readonly headerView: HeaderView;
   private readonly board: Board;
+  private readonly graph: Graph;
   private readonly drawer: TicketDrawer;
   private readonly inboxPopover: InboxPopover;
+  private readonly agentsPanel: AgentsPanel;
   private readonly boardEl: HTMLElement;
   private readonly stateEl: HTMLElement;
   private readonly bannerEl: HTMLElement;
@@ -84,6 +90,8 @@ export class App {
       onNewTicket: () => this.openCreateDialog(),
       onOpenSettings: () => void this.openSettings(),
       onInbox: () => void this.openInbox(),
+      onAgents: () => void this.openAgents(),
+      onViewChange: (view) => this.setView(view),
     });
     this.headerView = header.view;
 
@@ -113,6 +121,12 @@ export class App {
       },
     });
     this.boardEl = this.board.el;
+    this.graph = new Graph({
+      handlers: {
+        onOpen: (id) => this.openTicket(id),
+        findTicket: (id) => this.findTicket(id),
+      },
+    });
 
     this.drawer = new TicketDrawer({
       onClose: () => this.closeTicket(),
@@ -146,9 +160,14 @@ export class App {
       },
     });
 
-    const main = h("main", { class: "app-main" }, this.stateEl, this.boardEl);
+    this.agentsPanel = new AgentsPanel({
+      onClose: () => {},
+      onOpenTicket: (ticket) => this.openTicket(ticket),
+    });
+
+    const main = h("main", { class: "app-main" }, this.stateEl, this.boardEl, this.graph.el);
     const shell = h("div", { class: "app-shell" }, header.el, this.bannerEl, main);
-    this.root.append(shell, this.drawer.el, this.inboxPopover.el, this.overlayEl);
+    this.root.append(shell, this.drawer.el, this.inboxPopover.el, this.agentsPanel.el, this.overlayEl);
 
     setUnauthorizedHandler(() => this.requireToken());
 
@@ -161,6 +180,10 @@ export class App {
         this.inboxPopover.close();
         return;
       }
+      if (this.agentsPanel.isOpen()) {
+        this.agentsPanel.close();
+        return;
+      }
       if (this.drawer.isOpen()) this.closeTicket();
     });
     document.addEventListener("pointerdown", (event) => {
@@ -169,6 +192,13 @@ export class App {
       if (!(target instanceof Element) || this.inboxPopover.el.contains(target)) return;
       if (target.closest('[data-testid="inbox-button"]')) return;
       this.inboxPopover.close();
+    });
+    document.addEventListener("pointerdown", (event) => {
+      if (!this.agentsPanel.isOpen()) return;
+      const target = event.target;
+      if (!(target instanceof Element) || this.agentsPanel.el.contains(target)) return;
+      if (target.closest('[data-testid="agents-button"]')) return;
+      this.agentsPanel.close();
     });
     document.addEventListener("pointerdown", (event) => {
       if (!this.drawer.isOpen()) return;
@@ -212,10 +242,10 @@ export class App {
     this.refreshing = (async () => {
       try {
         if (showBusy) this.headerView.setRefreshing(true);
-        await Promise.all([this.refreshList(), this.refreshDetail(), this.refreshInbox()]);
+        await Promise.all([this.refreshList(), this.refreshDetail(), this.refreshInbox(), this.refreshStatus()]);
         while (this.refreshQueued) {
           this.refreshQueued = false;
-          await Promise.all([this.refreshList(), this.refreshDetail(), this.refreshInbox()]);
+          await Promise.all([this.refreshList(), this.refreshDetail(), this.refreshInbox(), this.refreshStatus()]);
         }
       } finally {
         this.refreshing = null;
@@ -268,6 +298,42 @@ export class App {
       const message = errorText(error);
       this.state.detailError = message;
       if (!this.state.detail) this.drawer.update(null, message);
+    }
+  }
+
+  private async refreshStatus(): Promise<void> {
+    try {
+      const status = await api.status();
+      const agents = status.agents ?? [];
+      this.headerView.setAgents(agents.length);
+      if (this.agentsPanel.isOpen()) this.agentsPanel.show(agents);
+    } catch (error) {
+      if (this.agentsPanel.isOpen()) this.agentsPanel.setError(errorText(error));
+    }
+  }
+
+  private async openAgents(): Promise<void> {
+    if (this.agentsPanel.isOpen()) {
+      this.agentsPanel.close();
+      return;
+    }
+    if (this.inboxPopover.isOpen()) this.inboxPopover.close();
+    this.agentsPanel.open();
+    void this.refreshStatus();
+  }
+
+  private setView(view: ViewMode): void {
+    if (this.state.view === view) return;
+    this.state.view = view;
+    this.headerView.setView(view);
+    this.renderState();
+  }
+
+  private updateViews(): void {
+    if (this.state.view === "graph") {
+      this.graph.update(this.state.tickets, this.state.selectedId);
+    } else {
+      this.board.update(this.state.tickets, this.state.selectedId);
     }
   }
 
@@ -330,6 +396,7 @@ export class App {
 
     if (!loaded && !listError) {
       this.boardEl.hidden = true;
+      this.graph.el.hidden = true;
       this.renderFeedback(
         h(
           "div",
@@ -342,6 +409,7 @@ export class App {
 
     if (listError && !loaded) {
       this.boardEl.hidden = true;
+      this.graph.el.hidden = true;
       this.renderFeedback(
         h(
           "div",
@@ -379,6 +447,7 @@ export class App {
 
     if (tickets.length === 0) {
       this.boardEl.hidden = true;
+      this.graph.el.hidden = true;
       this.renderFeedback(
         h(
           "div",
@@ -401,8 +470,11 @@ export class App {
     }
 
     clear(this.stateEl);
-    this.boardEl.hidden = false;
-    this.board.update(tickets, this.state.selectedId);
+    const graph = this.state.view === "graph";
+    this.boardEl.hidden = graph;
+    this.graph.el.hidden = !graph;
+    if (graph) this.graph.update(tickets, this.state.selectedId);
+    else this.board.update(tickets, this.state.selectedId);
   }
 
   private renderFeedback(node: HTMLElement): void {
@@ -436,7 +508,7 @@ export class App {
     this.state.detail = null;
     this.state.detailError = null;
     this.drawer.show(id);
-    this.board.update(this.state.tickets, this.state.selectedId);
+    this.updateViews();
     void this.refreshDetail();
   }
 
@@ -447,7 +519,7 @@ export class App {
     this.state.detailError = null;
     this.detailSeq++;
     this.drawer.close();
-    this.board.update(this.state.tickets, this.state.selectedId);
+    this.updateViews();
   }
 
   // --- auth --------------------------------------------------------------

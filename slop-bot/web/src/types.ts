@@ -162,3 +162,31 @@ export interface InboxMessage {
   ticket?: string;
   answerable?: boolean;
 }
+
+export interface AgentStatus {
+  id: string;
+  ticket: string;
+  title?: string;
+  ticket_status?: string;
+  blockers?: string[];
+  state: string;
+  since?: string;
+  harness?: string;
+  model?: string;
+  effort?: string;
+  pool?: string;
+  note?: string;
+  nudges?: number;
+  parked_at?: string | null;
+  last_event_at?: string | null;
+  last_tool?: string;
+  outlives_restart?: boolean;
+}
+
+export interface Status {
+  agents: AgentStatus[];
+  autonomy?: boolean;
+  budget?: number;
+  outstanding?: number;
+}
+

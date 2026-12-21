@@ -150,7 +150,7 @@ export class TranscriptPanel {
 
 // One agent's transcript: loaded lazily when its block opens, paged
 // backwards and polled for new entries while the agent is still live.
-class SessionTranscript {
+export class SessionTranscript {
   readonly el: HTMLElement;
   private readonly agentId: string;
   private readonly scrollHost: () => HTMLElement | null;
