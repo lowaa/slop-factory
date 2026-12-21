@@ -273,7 +273,7 @@ func (ar *agentRoutes) setAutonomy(r *control.Request, in *api.Autonomy) (*api.A
 	return in, nil
 }
 
-// statusReader composes GET /v1/status: every live agent with its ticket,
+// statusReader composes GetStatus: every live agent with its ticket,
 // the slots, the plan limits and the autonomy budget.
 type statusReader struct {
 	triggers interface{ Progress() []api.TriggerProgress }

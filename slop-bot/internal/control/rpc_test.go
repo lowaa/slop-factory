@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -14,10 +15,12 @@ import (
 	"connectrpc.com/connect"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/encoding/protowire"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	pb "github.com/lowaa/slop-factory/slop-bot/internal/api/gen/slopbot/controltest/v1"
 	pbconnect "github.com/lowaa/slop-factory/slop-bot/internal/api/gen/slopbot/controltest/v1/controltestv1connect"
+	apipb "github.com/lowaa/slop-factory/slop-bot/internal/api/gen/slopbot/v1"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api/rpc"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 )
@@ -202,6 +205,52 @@ func TestATokenLookupFailureIsTheDaemonFailing(t *testing.T) {
 	_, err = OpenStream(context.Background(), ts.client("tok"), countRoute, nil)
 	require.ErrorAs(t, err, &apiErr)
 	assert.Equal(t, http.StatusServiceUnavailable, apiErr.Status)
+}
+
+// An upload is what it is, once, and then its bytes: anything else is a bad
+// request, and none of it is taken for a file.
+func TestAnUploadOutOfOrderIsABadRequest(t *testing.T) {
+	t.Parallel()
+	sock := filepath.Join(shortDir(t), "run", "s.sock")
+	l, err := Listen(sock, quiet)
+	require.NoError(t, err)
+	s := NewServer(&ServerOptions{Logger: quiet, Version: "v1"})
+	Handle(s, api.ArtifactAddRoute, func(_ *Request, in *api.Upload) (*api.Artifact, error) {
+		n, err := io.Copy(io.Discard, in.Body)
+		return &api.Artifact{Size: n}, err
+	})
+	s.Start(l, tokens{"tok": ident.AgentPrincipal("a1", "7")})
+	t.Cleanup(func() { _ = s.Stop(context.Background()) })
+
+	start := &apipb.UploadArtifactRequest{Part: &apipb.UploadArtifactRequest_Start{Start: &apipb.UploadStart{Title: "t"}}}
+	chunk := &apipb.UploadArtifactRequest{Part: &apipb.UploadArtifactRequest_Chunk{Chunk: []byte("ab")}}
+	newer := &apipb.UploadArtifactRequest{Part: start.GetPart()}
+	newer.ProtoReflect().SetUnknown(protowire.AppendVarint(protowire.AppendTag(nil, 99, protowire.VarintType), 1))
+	for _, tc := range []struct {
+		name  string
+		parts []*apipb.UploadArtifactRequest
+		want  error
+	}{
+		{"in order", []*apipb.UploadArtifactRequest{start, chunk, chunk}, nil},
+		{"nothing", nil, ErrBadRequest},
+		{"bytes first", []*apipb.UploadArtifactRequest{chunk, start}, ErrBadRequest},
+		{"started twice", []*apipb.UploadArtifactRequest{start, chunk, start}, ErrBadRequest},
+		{"a field the daemon doesn't know", []*apipb.UploadArtifactRequest{newer, chunk}, ErrBadRequest},
+	} {
+		c := NewClient(sock, "tok", WithVersion("v1"))
+		call := c.rpc(api.ArtifactAddRoute.RPC, false)
+		stream := call.method.CallClientStream(context.Background(), call.conn())
+		for _, p := range tc.parts {
+			// The daemon may have refused it already: its answer says so.
+			_ = stream.Send(p)
+		}
+		_, err := stream.CloseAndReceive()
+		if tc.want == nil {
+			assert.NoError(t, err, tc.name)
+			continue
+		}
+		assert.ErrorIs(t, call.failure(err), tc.want, tc.name)
+	}
 }
 
 // wholeBody answers nothing until it has read a request to its end.
