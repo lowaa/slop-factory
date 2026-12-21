@@ -124,6 +124,58 @@ test.describe("agents panel", () => {
     await expect.poll(() => scroll.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThan(40);
   });
 
+  test("labels a parked lead by its workflow stage, not Waiting Merge", async ({ page }) => {
+    const api = mockApi(
+      [
+        ticket({
+          id: "1",
+          title: "Epic in progress",
+          status: "in_progress",
+          workflow: { kind: "epic", role: "lead", stage: "lead_working" },
+        }),
+        ticket({
+          id: "2",
+          title: "Task awaiting merge",
+          status: "in_progress",
+          workflow: { kind: "task", role: "dev", stage: "approved" },
+        }),
+      ],
+      {
+        agents: [
+          {
+            id: "t1-lead",
+            ticket: "1",
+            title: "Epic in progress",
+            state: "waiting_merge",
+            since: ISO,
+            harness: "pi",
+            pool: "lead",
+          },
+          {
+            id: "t2-dev",
+            ticket: "2",
+            title: "Task awaiting merge",
+            state: "waiting_merge",
+            since: ISO,
+            harness: "pi",
+            pool: "dev",
+          },
+        ],
+      },
+    );
+    await api.install(page);
+    await page.goto("/");
+    await page.getByTestId("agents-button").click();
+    await expect(
+      page.locator('[data-testid="agent-row"][data-agent="t1-lead"]').getByTestId("agent-row-state"),
+    ).toHaveText("Waiting");
+    await expect(
+      page.locator('[data-testid="agent-row"][data-agent="t2-dev"]').getByTestId("agent-row-state"),
+    ).toHaveText("Waiting to merge");
+    await page.locator('[data-testid="agent-row"][data-agent="t1-lead"]').click();
+    await expect(page.getByTestId("agent-detail-state")).toHaveText("Waiting");
+  });
+
   test("shows an empty state when nobody is awake", async ({ page }) => {
     const api = mockApi([ticket({ id: "1" })]);
     await api.install(page);

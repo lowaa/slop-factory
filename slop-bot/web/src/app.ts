@@ -306,7 +306,7 @@ export class App {
       const status = await api.status();
       const agents = status.agents ?? [];
       this.headerView.setAgents(agents.length);
-      if (this.agentsPanel.isOpen()) this.agentsPanel.show(agents);
+      if (this.agentsPanel.isOpen()) this.agentsPanel.show(agents, this.state.tickets);
     } catch (error) {
       if (this.agentsPanel.isOpen()) this.agentsPanel.setError(errorText(error));
     }
