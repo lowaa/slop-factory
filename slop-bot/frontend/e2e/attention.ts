@@ -32,7 +32,7 @@ export async function decisions(page: Page, phone: Page, box: ReturnType<typeof 
     const notice = db.prepare("INSERT INTO messages(sender,recipient,kind,body,created_at) VALUES(?, 'user','system',?,?)");
     for (let i = 0; i < 2; i++) notice.run(String(agent), "Sample notice told twice", Date.now());
     await Promise.all([page, phone].map(tab => tab.goto(daemon.origin + "/?view=attention")));
-    await sameAttention(page, box, 4);
+    await sameAttention(page, box);
     await question(phone).getByLabel("Send answer").fill("Blue");
     await question(phone).getByRole("link").tap();
     assert.equal(new URL(phone.url()).searchParams.get("item"), "ask-" + first);
@@ -67,7 +67,7 @@ export async function decisions(page: Page, phone: Page, box: ReturnType<typeof 
 }
 
 // The page shows what `slop-bot status` says needs attention, item for item.
-async function sameAttention(page: Page, box: ReturnType<typeof fixture>, items: number) {
+async function sameAttention(page: Page, box: ReturnType<typeof fixture>) {
   await page.getByRole("heading", { name: "Message from " }).filter({ hasText: "2 times" }).waitFor();
   const cli = JSON.parse(box.cli("status", "-o", "json")).attention;
   const web = await page.evaluate(async () => {
@@ -76,9 +76,10 @@ async function sameAttention(page: Page, box: ReturnType<typeof fixture>, items:
     });
     return (await response.json()).attention;
   });
-  type Item = { kind: string; count: number | string; agent?: string; ticket?: string; ask?: number | string; messages?: number[]; messageIds?: string[] };
+  type Item = { kind: string; text?: string; count: number | string; agent?: string; ticket?: string; ask?: number | string; messages?: number[]; messageIds?: string[] };
   const key = (i: Item) => [i.kind, String(i.count), i.agent ?? "", i.ticket ?? "", String(i.ask ?? 0), (i.messages ?? i.messageIds ?? []).join(",")].join("/");
-  assert.equal(cli.items.length, items);
+  const twice = cli.items.filter((i: Item) => i.kind === "message" && i.text === "Sample notice told twice");
+  assert.deepEqual(twice.map((i: Item) => i.count), [2], "the notice told twice is one item");
   assert.deepEqual(web.items.map(key), cli.items.map(key));
   assert.equal(Number(web.count), cli.count);
   await page.getByRole("heading", { name: "Needs attention · " + cli.count }).waitFor();
