@@ -30,6 +30,7 @@ func TestEmptyConfigGetsEveryDefault(t *testing.T) {
 	assert.Equal(t, 12, c.Concurrency.MaxLive)
 	assert.Equal(t, 1, c.Concurrency.Urgent.MaxActive)
 	assert.False(t, c.Autonomy.Enabled)
+	assert.False(t, c.AutoMergeDefault)
 	assert.Equal(t, 50, c.AutonomyBudget())
 	assert.Equal(t, 3, c.Agents.Nudges)
 	assert.Equal(t, 15*time.Minute, c.Agents.StallAfter.D())
@@ -52,6 +53,7 @@ workspace_dir: ~/ws
 briefing_path: briefing.md
 default_harness: codex
 agents_may_set_urgent: false
+auto_merge_default: true
 ticketing: {system: local}
 repos:
   - {name: slop-factory, path: /src/slop-factory}
@@ -70,6 +72,7 @@ doctor: {require: [gh, shellcheck]}
 	assert.Equal(t, "/home/u/ws", c.WorkspaceDir)
 	assert.Equal(t, "/etc/sb/briefing.md", c.BriefingPath, "relative to the config file's directory")
 	assert.False(t, *c.AgentsMaySetUrgent)
+	assert.True(t, c.AutoMergeDefault)
 	r, ok := c.Repo("rel")
 	require.True(t, ok)
 	assert.Equal(t, "/etc/rel", r.Path)

@@ -115,6 +115,16 @@ func (tr *ticketRoutes) create(r *control.Request, in *api.NewTicket) (*api.Tick
 		tr.workflow != nil && tr.cfg != nil && tr.cfg.Current().Workflow.Enabled {
 		in.Status = "open"
 	}
+	// A person's ticket takes the installation's AutoMerge default when the
+	// request leaves it unset; an explicit true/false wins and agent filings
+	// keep inheriting their parent's value.
+	if in.AutoMerge == nil && r.By.IsUser() {
+		autoMerge := false
+		if tr.cfg != nil {
+			autoMerge = tr.cfg.Current().AutoMergeDefault
+		}
+		in.AutoMerge = &autoMerge
+	}
 	file := func() (*tickets.Ticket, error) {
 		// PayDown serialises link validation, the cap check and creation.
 		filing := &ticketsvc.Filing{Assign: in.Assign}

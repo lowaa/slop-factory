@@ -232,3 +232,24 @@ func TestLeadClosesMergedWorkflowChildFromPreparing(t *testing.T) {
 	require.Len(t, shown.Comments, 1)
 	assert.Equal(t, "merged and verified", shown.Comments[0].Body)
 }
+
+func TestUserTicketsUseTheConfiguredAutoMergeDefault(t *testing.T) {
+	t.Parallel()
+	p := testPaths(t)
+	d := newDaemonWithConfig(t, p, []byte("user: ada\nharnesses: {claude-code: {}}\nauto_merge_default: true\n"))
+	run(t, d, p)
+	ctx := context.Background()
+	user := userClient(p)
+
+	defaulted, err := control.Call(ctx, user, api.CreateTicketRoute, &api.NewTicket{Title: "defaulted", Status: "open"})
+	require.NoError(t, err)
+	assert.True(t, defaulted.AutoMerge, "an omitted auto_merge takes the config default")
+	off := false
+	overridden, err := control.Call(ctx, user, api.CreateTicketRoute, &api.NewTicket{Title: "explicit off", Status: "open", AutoMerge: &off})
+	require.NoError(t, err)
+	assert.False(t, overridden.AutoMerge, "an explicit false overrides the config default")
+	on := true
+	explicit, err := control.Call(ctx, user, api.CreateTicketRoute, &api.NewTicket{Title: "explicit on", Status: "open", AutoMerge: &on})
+	require.NoError(t, err)
+	assert.True(t, explicit.AutoMerge)
+}

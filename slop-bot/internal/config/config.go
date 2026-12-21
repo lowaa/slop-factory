@@ -36,7 +36,10 @@ type Config struct {
 	BriefingPath       string                    `yaml:"briefing_path"`
 	DefaultHarness     string                    `yaml:"default_harness"`
 	AgentsMaySetUrgent *bool                     `yaml:"agents_may_set_urgent"`
-	Ticketing          Ticketing                 `yaml:"ticketing"`
+	// AutoMergeDefault lets this installation's user-filed tickets start with
+	// AutoMerge on; children inherit it. Explicit per-ticket values still win.
+	AutoMergeDefault bool      `yaml:"auto_merge_default"`
+	Ticketing        Ticketing `yaml:"ticketing"`
 	Repos              []Repo                    `yaml:"repos"`
 	RepoRoots          []string                  `yaml:"repo_roots"`
 	Concurrency        Concurrency               `yaml:"concurrency"`

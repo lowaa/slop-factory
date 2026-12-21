@@ -164,7 +164,9 @@ type NewTicket struct {
 	Body         string    `json:"body,omitempty"`
 	Status       string    `json:"status,omitempty"`
 	Agent        AgentSpec `json:"agent"`
-	AutoMerge    bool      `json:"auto_merge,omitempty"`
+	// AutoMerge is a pointer so an omitted value can take config's
+	// auto_merge_default while an explicit false still overrides it.
+	AutoMerge    *bool     `json:"auto_merge,omitempty"`
 	Urgent       bool      `json:"urgent,omitempty"`
 	UrgentReason string    `json:"urgent_reason,omitempty"`
 	Background   bool      `json:"background,omitempty"`
