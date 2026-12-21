@@ -893,6 +893,19 @@ func (f *fixture) awaitExcept(typ string, match, unexpected func(*state.Event) b
 	}
 }
 
+// inAnyOrder runs each of waits from the same place in the event log: agents
+// let go together log what they do in no set order.
+func (f *fixture) inAnyOrder(waits ...func()) {
+	f.t.Helper()
+	from, last := f.cursor, f.cursor
+	for _, wait := range waits {
+		f.cursor = from
+		wait()
+		last = max(last, f.cursor)
+	}
+	f.cursor = last
+}
+
 // published waits, for a move of an agent's state, until the agent has
 // published it: the move is logged first, and what the manager decides by
 // (whether it can be parked, or moved) is what the agent published.
