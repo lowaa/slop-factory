@@ -17,7 +17,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/api/rpc"
 )
 
-// That every real route's values arrive is TestEveryRouteCarriesWhatJSONDid,
+// That every real route's values arrive is TestEveryRouteCarriesWhatJSONWould,
 // in internal/control; here is what a mapping refuses.
 
 func descriptor(m proto.Message) protoreflect.MessageDescriptor { return m.ProtoReflect().Descriptor() }
@@ -57,10 +57,12 @@ func TestAMappingThatDoesntFitIsRefused(t *testing.T) {
 		{"a list of one", "can't be", func(s *Shape) { s.Out = reflect.TypeFor[list]() }},
 		{"a list answer", "can't be", func(s *Shape) { s.Out = reflect.TypeFor[[]echo]() }},
 		{"an answer that is no struct", "can't be", func(s *Shape) { s.Out, s.Response = reflect.TypeFor[string](), descriptor(&testpb.WhoAmIResponse{}) }},
-		{"a path value the schema lacks", `"id"`, func(s *Shape) { s.Path = []string{"id"} }},
+		{"a query value the schema lacks", `"id"`, func(s *Shape) { s.Query = []string{"id"} }},
 		{"a query value the body has too", `"text"`, func(s *Shape) { s.Query = []string{"text"} }},
-		{"a path value that isn't text", "is a string", func(s *Shape) {
-			s.In, s.Request, s.Path = nil, descriptor(&testpb.WhoAmIResponse{}), []string{"kind", "agent", "ticket", "pid"}
+		{"a parameter that isn't text", "kind is nothing the route takes", func(s *Shape) { s.In, s.Request = nil, descriptor(&testpb.WhoAmIResponse{}) }},
+		{"a parameter that can be left out", "assignee is nothing the route takes", func(s *Shape) {
+			s.In, s.Request = nil, descriptor(&pb.ListTicketsRequest{})
+			s.Query = []string{"status"}
 		}},
 		{"a stream whose message has no opening", "opened", func(s *Shape) { s.Stream = true }},
 	} {
@@ -71,24 +73,24 @@ func TestAMappingThatDoesntFitIsRefused(t *testing.T) {
 	}
 }
 
-func routeOf(t *testing.T, out reflect.Type, path, query []string, m *rpc.Method) *Route {
+func routeOf(t *testing.T, out reflect.Type, query []string, m *rpc.Method) *Route {
 	t.Helper()
-	r, err := NewRoute(&Shape{Out: out, Path: path, Query: query, Stream: true,
+	r, err := NewRoute(&Shape{Out: out, Query: query, Stream: true,
 		Request: descriptor(m.NewRequest()), Response: descriptor(m.NewResponse())})
 	require.NoError(t, err)
 	return r
 }
 
-func TestAPathAndQueryArriveAsTheirHandlerReadsThem(t *testing.T) {
+func TestParametersAndAQueryArriveAsTheirHandlerReadsThem(t *testing.T) {
 	t.Parallel()
 	route := api.TranscriptRoute
-	r := routeOf(t, reflect.TypeFor[api.TranscriptEntry](), route.Wildcards(), route.Query, route.RPC)
+	r := routeOf(t, reflect.TypeFor[api.TranscriptEntry](), route.Query, route.RPC)
 	q := url.Values{"tail": {"20"}, "since": {"2026-12-21T01:02:03.5Z"}, "full": {""}, "after": {"7"}}
 	m := route.RPC.NewRequest()
 	require.NoError(t, r.EncodeRequest([]string{"t1\xff"}, q, nil, m))
 	got := r.DecodeRequest(m, nil)
 	assert.Equal(t, q, got.Query)
-	assert.Equal(t, map[string]string{"target": "t1\uFFFD"}, got.Path)
+	assert.Equal(t, map[string]string{"target": "t1\uFFFD"}, got.Params)
 
 	m = route.RPC.NewRequest()
 	require.NoError(t, r.EncodeRequest([]string{"t1"}, url.Values{"tail": {""}, "since": {""}}, nil, m))
@@ -97,7 +99,19 @@ func TestAPathAndQueryArriveAsTheirHandlerReadsThem(t *testing.T) {
 	for _, bad := range []url.Values{{"after": {"x"}}, {"after": {"1", "2"}}, {"since": {"yesterday"}}, {"unknown": {"1"}}} {
 		assert.ErrorIs(t, r.EncodeRequest([]string{"t1"}, bad, nil, route.RPC.NewRequest()), ErrValue, "%v", bad)
 	}
-	assert.Error(t, r.EncodeRequest(nil, nil, nil, route.RPC.NewRequest()), "a path value short")
+	assert.Error(t, r.EncodeRequest(nil, nil, nil, route.RPC.NewRequest()), "a parameter short")
+}
+
+// Two parameters are told apart by the order the message declares them in.
+func TestParametersAreInTheSchemasOrder(t *testing.T) {
+	t.Parallel()
+	route := api.RemoveBlockerRoute
+	r, err := NewRoute(&Shape{Out: reflect.TypeFor[api.BlockerChange](),
+		Request: descriptor(route.RPC.NewRequest()), Response: descriptor(route.RPC.NewResponse())})
+	require.NoError(t, err)
+	m := route.RPC.NewRequest()
+	require.NoError(t, r.EncodeRequest([]string{"7", "9"}, nil, nil, m))
+	assert.Equal(t, map[string]string{"id": "7", "blocker": "9"}, r.DecodeRequest(m, nil).Params)
 }
 
 func TestARepeatedQueryValueArrivesWhole(t *testing.T) {
@@ -114,7 +128,7 @@ func TestARepeatedQueryValueArrivesWhole(t *testing.T) {
 
 func TestAStreamsOpeningIsNoItem(t *testing.T) {
 	t.Parallel()
-	r := routeOf(t, reflect.TypeFor[api.Event](), nil, api.EventsRoute.Query, api.EventsRoute.RPC)
+	r := routeOf(t, reflect.TypeFor[api.Event](), api.EventsRoute.Query, api.EventsRoute.RPC)
 	m := api.EventsRoute.RPC.NewResponse()
 	r.Open(m)
 	assert.True(t, r.Opened(m))

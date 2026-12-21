@@ -52,14 +52,12 @@ type Server struct {
 	stopErr  error
 }
 
-// RouteInfo is a registered route, as Routes lists it: its RPC, and the
-// method and pattern of its old route.
+// RouteInfo is a registered route, as Routes lists it.
 type RouteInfo struct {
-	Procedure       string
-	Method, Pattern string
-	Who             api.Who
-	Stream          bool
-	Unversioned     bool
+	Procedure   string
+	Who         api.Who
+	Stream      bool
+	Unversioned bool
 }
 
 // NewServer makes a server whose routes are added with Handle and

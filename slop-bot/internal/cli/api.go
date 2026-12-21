@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -47,7 +48,7 @@ func follow[T any](a *app, cmd *cobra.Command, o *control.FollowOptions[T]) erro
 
 // skewNote warns when the daemon at the other end is another build than
 // this CLI: after an upgrade, until the daemon restarts. "" when they match
-// or no daemon answers.
+// or no daemon answers. A daemon too old to answer even health is the skew too.
 func (a *app) skewNote(ctx context.Context) string {
 	c, err := a.client()
 	if err != nil {
@@ -56,6 +57,9 @@ func (a *app) skewNote(ctx context.Context) string {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	h, err := control.Call(ctx, c, api.HealthRoute, nil)
+	if errors.Is(err, control.ErrVersionSkew) {
+		return err.Error()
+	}
 	if err != nil {
 		return ""
 	}

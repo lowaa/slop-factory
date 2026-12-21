@@ -1,7 +1,6 @@
 package api
 
 import (
-	"net/http"
 	"time"
 
 	pb "github.com/lowaa/slop-factory/slop-bot/internal/api/gen/slopbot/v1"
@@ -18,163 +17,163 @@ const waitsOnAnAgent = 5 * time.Minute
 const asksAForge = 2 * time.Minute
 
 // The daemon's routes. Each is declared once here: the daemon serves it with
-// control.Handle and the CLI calls it with control.Call, so its RPC, body
-// types and old path can't drift apart. Who may call it is the schema's to
+// control.Handle and the CLI calls it with control.Call, so its RPC
+// and body types can't drift apart. Who may call it is the schema's to
 // say (the caller option on the RPC, in webapi/proto/slopbot/v1).
 var (
-	HealthRoute = Route[None, Health]{Method: http.MethodGet, Pattern: "/v1/health", Unversioned: true,
+	HealthRoute = Route[None, Health]{Unversioned: true,
 		RPC: rpc.Of[pb.GetHealthRequest, pb.GetHealthResponse](pbconnect.DaemonServiceGetHealthProcedure)}
 
 	// Messaging. The inbox is read, then acknowledged: a reader that loses
 	// the answer reads the same messages again rather than losing them.
-	TellRoute = Route[Tell, Told]{Method: http.MethodPost, Pattern: "/v1/tell",
+	TellRoute = Route[Tell, Told]{
 		RPC: rpc.Of[pb.TellRequest, pb.TellResponse](pbconnect.MessageServiceTellProcedure)}
-	InboxRoute = Route[None, []Message]{Method: http.MethodGet, Pattern: "/v1/inbox",
+	InboxRoute = Route[None, []Message]{
 		RPC: rpc.Of[pb.GetInboxRequest, pb.GetInboxResponse](pbconnect.MessageServiceGetInboxProcedure)}
-	InboxAckRoute = Route[InboxAck, InboxAcked]{Method: http.MethodPost, Pattern: "/v1/inbox/ack",
+	InboxAckRoute = Route[InboxAck, InboxAcked]{
 		RPC: rpc.Of[pb.AckInboxRequest, pb.AckInboxResponse](pbconnect.MessageServiceAckInboxProcedure)}
 	// InboxLogRoute is the message history: ?target=<agent> narrows it.
-	InboxLogRoute = Route[None, []Message]{Method: http.MethodGet, Pattern: "/v1/inbox/log", Query: []string{"target"},
+	InboxLogRoute = Route[None, []Message]{Query: []string{"target"},
 		RPC: rpc.Of[pb.GetInboxLogRequest, pb.GetInboxLogResponse](pbconnect.MessageServiceGetInboxLogProcedure)}
 
 	// The agents' verbs: each acts on the calling agent's own ticket.
-	AskRoute = Route[NewAsk, Ask]{Method: http.MethodPost, Pattern: "/v1/ask",
+	AskRoute = Route[NewAsk, Ask]{
 		RPC: rpc.Of[pb.AskRequest, pb.AskResponse](pbconnect.AgentServiceAskProcedure)}
-	DiscussRoute = Route[Discuss, OK]{Method: http.MethodPost, Pattern: "/v1/discuss",
+	DiscussRoute = Route[Discuss, OK]{
 		RPC: rpc.Of[pb.DiscussRequest, pb.DiscussResponse](pbconnect.AgentServiceDiscussProcedure)}
-	ReadyToMergeRoute = Route[ReadyToMerge, OK]{Method: http.MethodPost, Pattern: "/v1/ready-to-merge", Timeout: asksAForge,
+	ReadyToMergeRoute = Route[ReadyToMerge, OK]{Timeout: asksAForge,
 		RPC: rpc.Of[pb.ReadyToMergeRequest, pb.ReadyToMergeResponse](pbconnect.AgentServiceReadyToMergeProcedure)}
-	DoneRoute = Route[Done, OK]{Method: http.MethodPost, Pattern: "/v1/done", Timeout: asksAForge,
+	DoneRoute = Route[Done, OK]{Timeout: asksAForge,
 		RPC: rpc.Of[pb.DoneRequest, pb.DoneResponse](pbconnect.AgentServiceDoneProcedure)}
-	NoteRoute = Route[Note, OK]{Method: http.MethodPost, Pattern: "/v1/status/note",
+	NoteRoute = Route[Note, OK]{
 		RPC: rpc.Of[pb.SetNoteRequest, pb.SetNoteResponse](pbconnect.AgentServiceSetNoteProcedure)}
 
 	// The user's review streams: what agents ask, and the tickets waiting on
 	// a decision. Agents' questions are theirs and the user's.
-	AsksRoute = Route[None, []Ask]{Method: http.MethodGet, Pattern: "/v1/asks",
+	AsksRoute = Route[None, []Ask]{
 		RPC: rpc.Of[pb.ListAsksRequest, pb.ListAsksResponse](pbconnect.DecisionServiceListAsksProcedure)}
-	DiscussionsRoute = Route[None, []Discussion]{Method: http.MethodGet, Pattern: "/v1/discussions",
+	DiscussionsRoute = Route[None, []Discussion]{
 		RPC: rpc.Of[pb.ListDiscussionsRequest, pb.ListDiscussionsResponse](pbconnect.DecisionServiceListDiscussionsProcedure)}
-	ResolveRoute = Route[Resolve, OK]{Method: http.MethodPost, Pattern: "/v1/discussions/{ticket}/resolve",
+	ResolveRoute = Route[Resolve, OK]{
 		RPC: rpc.Of[pb.ResolveDiscussionRequest, pb.ResolveDiscussionResponse](pbconnect.DecisionServiceResolveDiscussionProcedure)}
 	// PermitRoute is the user's answer to a permission ask: allow or deny
 	// the one request it was asked for.
-	PermitRoute = Route[Permit, OK]{Method: http.MethodPost, Pattern: "/v1/asks/{ask}/permit",
+	PermitRoute = Route[Permit, OK]{
 		RPC: rpc.Of[pb.AnswerPermissionRequest, pb.AnswerPermissionResponse](pbconnect.DecisionServiceAnswerPermissionProcedure)}
 
-	StatusRoute = Route[None, Status]{Method: http.MethodGet, Pattern: "/v1/status",
+	StatusRoute = Route[None, Status]{
 		RPC: rpc.Of[pb.GetStatusRequest, pb.GetStatusResponse](pbconnect.DaemonServiceGetStatusProcedure)}
-	AutonomyRoute = Route[None, Autonomy]{Method: http.MethodGet, Pattern: "/v1/autonomy",
+	AutonomyRoute = Route[None, Autonomy]{
 		RPC: rpc.Of[pb.GetAutonomyRequest, pb.GetAutonomyResponse](pbconnect.SettingsServiceGetAutonomyProcedure)}
-	SetAutonomyRoute = Route[Autonomy, Autonomy]{Method: http.MethodPost, Pattern: "/v1/autonomy",
+	SetAutonomyRoute = Route[Autonomy, Autonomy]{
 		RPC: rpc.Of[pb.SetAutonomyRequest, pb.SetAutonomyResponse](pbconnect.SettingsServiceSetAutonomyProcedure)}
 
 	// The concurrency limits the pools admit by, and the user's runtime
 	// overrides of them. A change gates only new admissions: no agent is
 	// stopped for it.
-	ConcurrencyRoute = Route[None, Concurrency]{Method: http.MethodGet, Pattern: "/v1/concurrency",
+	ConcurrencyRoute = Route[None, Concurrency]{
 		RPC: rpc.Of[pb.GetConcurrencyRequest, pb.GetConcurrencyResponse](pbconnect.SettingsServiceGetConcurrencyProcedure)}
-	SetConcurrencyRoute = Route[ConcurrencySet, Concurrency]{Method: http.MethodPost, Pattern: "/v1/concurrency",
+	SetConcurrencyRoute = Route[ConcurrencySet, Concurrency]{
 		RPC: rpc.Of[pb.SetConcurrencyRequest, pb.SetConcurrencyResponse](pbconnect.SettingsServiceSetConcurrencyProcedure)}
-	ResetConcurrencyRoute = Route[ConcurrencyReset, Concurrency]{Method: http.MethodPost, Pattern: "/v1/concurrency/reset",
+	ResetConcurrencyRoute = Route[ConcurrencyReset, Concurrency]{
 		RPC: rpc.Of[pb.ResetConcurrencyRequest, pb.ResetConcurrencyResponse](pbconnect.SettingsServiceResetConcurrencyProcedure)}
 
 	// The harnesses the daemon runs, and the default a ticket that leaves
 	// its harness blank goes to. Switching the default touches no running
 	// agent, and no ticket that named a harness.
-	HarnessesRoute = Route[None, Harnesses]{Method: http.MethodGet, Pattern: "/v1/harnesses",
+	HarnessesRoute = Route[None, Harnesses]{
 		RPC: rpc.Of[pb.ListHarnessesRequest, pb.ListHarnessesResponse](pbconnect.SettingsServiceListHarnessesProcedure)}
-	DefaultHarnessRoute = Route[None, DefaultHarness]{Method: http.MethodGet, Pattern: "/v1/harnesses/default",
+	DefaultHarnessRoute = Route[None, DefaultHarness]{
 		RPC: rpc.Of[pb.GetDefaultHarnessRequest, pb.GetDefaultHarnessResponse](pbconnect.SettingsServiceGetDefaultHarnessProcedure)}
-	SetDefaultHarnessRoute = Route[DefaultHarnessSet, DefaultHarness]{Method: http.MethodPost, Pattern: "/v1/harnesses/default",
+	SetDefaultHarnessRoute = Route[DefaultHarnessSet, DefaultHarness]{
 		RPC: rpc.Of[pb.SetDefaultHarnessRequest, pb.SetDefaultHarnessResponse](pbconnect.SettingsServiceSetDefaultHarnessProcedure)}
-	ResetDefaultHarnessRoute = Route[None, DefaultHarness]{Method: http.MethodPost, Pattern: "/v1/harnesses/default/reset",
+	ResetDefaultHarnessRoute = Route[None, DefaultHarness]{
 		RPC: rpc.Of[pb.ResetDefaultHarnessRequest, pb.ResetDefaultHarnessResponse](pbconnect.SettingsServiceResetDefaultHarnessProcedure)}
 	// ReloadConfigRoute reads the config file again and applies its live
 	// keys; the rest wait for a restart.
-	ReloadConfigRoute = Route[None, ConfigReload]{Method: http.MethodPost, Pattern: "/v1/config/reload",
+	ReloadConfigRoute = Route[None, ConfigReload]{
 		RPC: rpc.Of[pb.ReloadConfigRequest, pb.ReloadConfigResponse](pbconnect.SettingsServiceReloadConfigProcedure)}
 
 	// EventsRoute streams the event log from ?after=<seq> (or "now"), and
 	// with ?follow keeps it open. An agent sees other agents' events
 	// redacted.
-	EventsRoute = Route[None, Event]{Method: http.MethodGet, Pattern: "/v1/events", Stream: true, Query: []string{"after", "follow"},
+	EventsRoute = Route[None, Event]{Stream: true, Query: []string{"after", "follow"},
 		RPC: rpc.Of[pb.StreamEventsRequest, pb.StreamEventsResponse](pbconnect.DaemonServiceStreamEventsProcedure)}
 
 	// TranscriptRoute streams an agent's transcript: ?tail=N, ?since=<RFC
 	// 3339>, ?full (untruncated), ?follow, and ?after=<pos> to resume a
 	// follow. The target is an agent id, or a ticket id for its latest agent.
-	TranscriptRoute = Route[None, TranscriptEntry]{Method: http.MethodGet, Pattern: "/v1/transcript/{target}", Stream: true, Query: []string{"tail", "since", "full", "follow", "after"},
+	TranscriptRoute = Route[None, TranscriptEntry]{Stream: true, Query: []string{"tail", "since", "full", "follow", "after"},
 		RPC: rpc.Of[pb.StreamTranscriptRequest, pb.StreamTranscriptResponse](pbconnect.ObserveServiceStreamTranscriptProcedure)}
 	// WatchRoute streams every event about an agent, and every agent-less
 	// event about its ticket (held, misconfigured, sync failures), from now,
 	// or from ?after=<seq> to resume; the first is always WatchStarted.
-	WatchRoute = Route[None, Event]{Method: http.MethodGet, Pattern: "/v1/watch/{target}", Stream: true, Query: []string{"after"},
+	WatchRoute = Route[None, Event]{Stream: true, Query: []string{"after"},
 		RPC: rpc.Of[pb.WatchAgentRequest, pb.WatchAgentResponse](pbconnect.ObserveServiceWatchAgentProcedure)}
 
 	// PreToolRoute is the merge guard's verdict on one of the calling
 	// agent's tool calls, asked by `slop-bot hook pre-tool`.
-	PreToolRoute = Route[PreTool, PreToolVerdict]{Method: http.MethodPost, Pattern: "/v1/guard/pre-tool",
+	PreToolRoute = Route[PreTool, PreToolVerdict]{
 		RPC: rpc.Of[pb.CheckToolRequest, pb.CheckToolResponse](pbconnect.HookServiceCheckToolProcedure)}
 	// HookTUIRoute is one hook a TUI harness ran in an agent's session,
 	// relayed by `slop-bot hook tui` with the agent's token.
-	HookTUIRoute = Route[HookTUI, HookTUIReply]{Method: http.MethodPost, Pattern: "/v1/hooks/tui",
+	HookTUIRoute = Route[HookTUI, HookTUIReply]{
 		RPC: rpc.Of[pb.RelayTuiHookRequest, pb.RelayTuiHookResponse](pbconnect.HookServiceRelayTuiHookProcedure)}
 
 	// Attach. {agent} is an agent id, or a ticket id for its live agent.
 	// AttachRoute streams frames for as long as the attach lasts: the open
 	// connection is the lease.
-	AttachRoute = Route[AttachRequest, AttachFrame]{Method: http.MethodPost, Pattern: "/v1/agents/{agent}/attach", Stream: true,
+	AttachRoute = Route[AttachRequest, AttachFrame]{Stream: true,
 		RPC: rpc.Of[pb.AttachRequest, pb.AttachResponse](pbconnect.AttachServiceAttachProcedure)}
-	LaunchedRoute = Route[Launched, OK]{Method: http.MethodPost, Pattern: "/v1/agents/{agent}/attach/launched",
+	LaunchedRoute = Route[Launched, OK]{
 		RPC: rpc.Of[pb.ReportLaunchedRequest, pb.ReportLaunchedResponse](pbconnect.AttachServiceReportLaunchedProcedure)}
-	HandBackRoute = Route[HandBack, HandedBack]{Method: http.MethodPost, Pattern: "/v1/agents/{agent}/handback", Timeout: waitsOnAnAgent,
+	HandBackRoute = Route[HandBack, HandedBack]{Timeout: waitsOnAnAgent,
 		RPC: rpc.Of[pb.HandBackRequest, pb.HandBackResponse](pbconnect.AttachServiceHandBackProcedure)}
-	DetachRoute = Route[None, HandedBack]{Method: http.MethodPost, Pattern: "/v1/agents/{agent}/detach", Timeout: waitsOnAnAgent,
+	DetachRoute = Route[None, HandedBack]{Timeout: waitsOnAnAgent,
 		RPC: rpc.Of[pb.DetachRequest, pb.DetachResponse](pbconnect.AttachServiceDetachProcedure)}
 
 	// Worktrees: listing them, and cleaning up one ticket's (which runs git
 	// in each).
-	WorktreesRoute = Route[None, []Worktree]{Method: http.MethodGet, Pattern: "/v1/worktrees",
+	WorktreesRoute = Route[None, []Worktree]{
 		RPC: rpc.Of[pb.ListWorktreesRequest, pb.ListWorktreesResponse](pbconnect.WorktreeServiceListWorktreesProcedure)}
-	CleanWorktreesRoute = Route[CleanWorktrees, []CleanedWorktree]{Method: http.MethodPost, Pattern: "/v1/worktrees/{ticket}/clean", Timeout: waitsOnAnAgent,
+	CleanWorktreesRoute = Route[CleanWorktrees, []CleanedWorktree]{Timeout: waitsOnAnAgent,
 		RPC: rpc.Of[pb.CleanWorktreesRequest, pb.CleanWorktreesResponse](pbconnect.WorktreeServiceCleanWorktreesProcedure)}
 
 	// Tickets: the ticket rules tell the user and agents apart themselves.
 	// ListTicketsRoute takes ?status=a,b and ?assignee=<id|me>.
-	CreateTicketRoute = Route[NewTicket, Ticket]{Method: http.MethodPost, Pattern: "/v1/tickets", Status: http.StatusCreated,
+	CreateTicketRoute = Route[NewTicket, Ticket]{
 		RPC: rpc.Of[pb.CreateTicketRequest, pb.CreateTicketResponse](pbconnect.TicketServiceCreateTicketProcedure)}
-	ListTicketsRoute = Route[None, []Ticket]{Method: http.MethodGet, Pattern: "/v1/tickets", Query: []string{"status", "assignee"},
+	ListTicketsRoute = Route[None, []Ticket]{Query: []string{"status", "assignee"},
 		RPC: rpc.Of[pb.ListTicketsRequest, pb.ListTicketsResponse](pbconnect.TicketServiceListTicketsProcedure)}
-	GetTicketRoute = Route[None, Ticket]{Method: http.MethodGet, Pattern: "/v1/tickets/{id}",
+	GetTicketRoute = Route[None, Ticket]{
 		RPC: rpc.Of[pb.GetTicketRequest, pb.GetTicketResponse](pbconnect.TicketServiceGetTicketProcedure)}
-	UpdateTicketRoute = Route[TicketChange, Ticket]{Method: http.MethodPatch, Pattern: "/v1/tickets/{id}",
+	UpdateTicketRoute = Route[TicketChange, Ticket]{
 		RPC: rpc.Of[pb.UpdateTicketRequest, pb.UpdateTicketResponse](pbconnect.TicketServiceUpdateTicketProcedure)}
-	AssignRoute = Route[Assign, Ticket]{Method: http.MethodPost, Pattern: "/v1/tickets/{id}/assign",
+	AssignRoute = Route[Assign, Ticket]{
 		RPC: rpc.Of[pb.AssignTicketRequest, pb.AssignTicketResponse](pbconnect.TicketServiceAssignTicketProcedure)}
-	CommentRoute = Route[NewComment, Comment]{Method: http.MethodPost, Pattern: "/v1/tickets/{id}/comments", Status: http.StatusCreated,
+	CommentRoute = Route[NewComment, Comment]{
 		RPC: rpc.Of[pb.CommentOnTicketRequest, pb.CommentOnTicketResponse](pbconnect.TicketServiceCommentOnTicketProcedure)}
-	AddBlockerRoute = Route[NewBlocker, BlockerChange]{Method: http.MethodPost, Pattern: "/v1/tickets/{id}/blockers",
+	AddBlockerRoute = Route[NewBlocker, BlockerChange]{
 		RPC: rpc.Of[pb.AddBlockerRequest, pb.AddBlockerResponse](pbconnect.TicketServiceAddBlockerProcedure)}
-	RemoveBlockerRoute = Route[None, BlockerChange]{Method: http.MethodDelete, Pattern: "/v1/tickets/{id}/blockers/{blocker}",
+	RemoveBlockerRoute = Route[None, BlockerChange]{
 		RPC: rpc.Of[pb.RemoveBlockerRequest, pb.RemoveBlockerResponse](pbconnect.TicketServiceRemoveBlockerProcedure)}
 	// RefreshReviewsRoute looks the ticket's reviews up on its repos'
 	// forges now, rather than at its agent's next verb.
-	RefreshReviewsRoute = Route[None, []Review]{Method: http.MethodPost, Pattern: "/v1/tickets/{id}/reviews/refresh", Timeout: asksAForge,
+	RefreshReviewsRoute = Route[None, []Review]{Timeout: asksAForge,
 		RPC: rpc.Of[pb.RefreshReviewsRequest, pb.RefreshReviewsResponse](pbconnect.TicketServiceRefreshReviewsProcedure)}
 	// MoveTicketRoute moves a started ticket's agent to another harness:
 	// it answers once the agent's stop is asked for.
-	MoveTicketRoute = Route[AgentSpec, MovedTicket]{Method: http.MethodPost, Pattern: "/v1/tickets/{id}/move",
+	MoveTicketRoute = Route[AgentSpec, MovedTicket]{
 		RPC: rpc.Of[pb.MoveTicketRequest, pb.MoveTicketResponse](pbconnect.TicketServiceMoveTicketProcedure)}
 
 	// The tech-debt log, for the user and agents alike. DebtListRoute takes
 	// ?repo=<name> and ?all (closed items too).
-	DebtAddRoute = Route[NewDebt, DebtAdded]{Method: http.MethodPost, Pattern: "/v1/debt",
+	DebtAddRoute = Route[NewDebt, DebtAdded]{
 		RPC: rpc.Of[pb.AddDebtRequest, pb.AddDebtResponse](pbconnect.DebtServiceAddDebtProcedure)}
-	DebtListRoute = Route[None, []Debt]{Method: http.MethodGet, Pattern: "/v1/debt", Query: []string{"repo", "all"},
+	DebtListRoute = Route[None, []Debt]{Query: []string{"repo", "all"},
 		RPC: rpc.Of[pb.ListDebtRequest, pb.ListDebtResponse](pbconnect.DebtServiceListDebtProcedure)}
-	DebtGetRoute = Route[None, Debt]{Method: http.MethodGet, Pattern: "/v1/debt/{id}",
+	DebtGetRoute = Route[None, Debt]{
 		RPC: rpc.Of[pb.GetDebtRequest, pb.GetDebtResponse](pbconnect.DebtServiceGetDebtProcedure)}
-	DebtCloseRoute = Route[CloseDebt, Debt]{Method: http.MethodPost, Pattern: "/v1/debt/{id}/close",
+	DebtCloseRoute = Route[CloseDebt, Debt]{
 		RPC: rpc.Of[pb.CloseDebtRequest, pb.CloseDebtResponse](pbconnect.DebtServiceCloseDebtProcedure)}
 )

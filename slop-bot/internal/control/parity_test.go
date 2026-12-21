@@ -12,14 +12,16 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
+	"github.com/lowaa/slop-factory/slop-bot/internal/api/rpc"
+	"github.com/lowaa/slop-factory/slop-bot/internal/api/wire"
 )
 
-// Every route's request and answer arrive over its RPC as they did as JSON,
-// whatever they hold: each field, a list that is empty or absent, text that
-// isn't UTF-8. One thing differs, so isn't tried: a nil list, null as JSON, is
-// [] over an RPC, which has only the one. The daemon's answers hold none
+// Every route's request and answer arrive as they would as JSON, which --json
+// prints, whatever they hold: each field, a list that is empty or absent, text
+// that isn't UTF-8. One thing differs, so isn't tried: a nil list, null as
+// JSON, is [] over an RPC, which has only the one. The daemon's answers hold none
 // (TestJSONOutputGolden).
-func TestEveryRouteCarriesWhatJSONDid(t *testing.T) {
+func TestEveryRouteCarriesWhatJSONWould(t *testing.T) {
 	t.Parallel()
 	parity(t, api.HealthRoute)
 	parity(t, api.TellRoute)
@@ -85,7 +87,7 @@ func parity[In, Out any](t *testing.T, route api.Route[In, Out]) {
 		for range 50 {
 			in, viaRPC := new(In), new(In)
 			f.fill(reflect.ValueOf(in).Elem(), 0)
-			m, err := encodeCall(w, route, in, []CallOption{Params(make([]string, len(route.Wildcards()))...)})
+			m, err := encodeCall(w, route, in, []CallOption{Params(make([]string, paramsOf(t, w, route.RPC))...)})
 			require.NoError(t, err)
 			w.DecodeRequest(sent(t, m, route.RPC.NewRequest()), viaRPC)
 			assertArrivesAlike(t, in, viaRPC)
@@ -103,6 +105,12 @@ func parity[In, Out any](t *testing.T, route api.Route[In, Out]) {
 	})
 }
 
+// paramsOf is how many parameters m's request takes.
+func paramsOf(t *testing.T, w *wire.Route, m *rpc.Method) int {
+	t.Helper()
+	return len(w.DecodeRequest(m.NewRequest(), nil).Params)
+}
+
 func sent(t *testing.T, m, into proto.Message) proto.Message {
 	t.Helper()
 	b, err := proto.Marshal(m)
@@ -112,7 +120,7 @@ func sent(t *testing.T, m, into proto.Message) proto.Message {
 }
 
 // assertArrivesAlike checks that v's copy off the RPC is, as JSON, its copy
-// off the old wire.
+// off JSON itself.
 func assertArrivesAlike[T any](t *testing.T, v, viaRPC *T) {
 	t.Helper()
 	b, err := json.Marshal(v)

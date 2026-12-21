@@ -2,8 +2,6 @@ package control
 
 import (
 	"encoding/json"
-	"errors"
-	"io"
 	"net/http"
 )
 
@@ -15,22 +13,20 @@ const (
 	// APIVersionHeader carries each side's api.Version: the daemon refuses
 	// a request that doesn't carry its own, and the CLI an answer.
 	APIVersionHeader = "X-Slop-Bot-API"
-	// RPCHeader is on every answer from a daemon that serves the RPCs: a
-	// client whose RPC is answered without it repeats the call on its old
-	// route. Such a daemon has no RPC to have run, so nothing runs twice.
+	// RPCHeader is on every answer from a daemon that serves the RPCs. An
+	// answer without it is from one that predates them, which a client
+	// reports as version skew.
 	RPCHeader = "X-Slop-Bot-RPC"
 	// RequestIDHeader names a request in the daemon's log.
 	RequestIDHeader = "X-Request-Id"
-	// StreamEndTrailer is set on a stream the daemon ended on purpose: one
-	// that ends without it was lost (a restart), and is worth resuming.
-	StreamEndTrailer = "X-Slop-Bot-Stream-End"
 )
 
-// ErrorBody is every error response's shape.
+// ErrorBody is a refusal. As JSON it answers a request for anything but an
+// RPC: a CLI from before them reads it, and says the builds differ.
 type ErrorBody struct {
 	Error string `json:"error"`
-	// Code is the refusal's stable name (Errors); "" from a daemon that
-	// predates codes.
+	// Code is the refusal's stable name (Errors); "" when Connect refused the
+	// call itself.
 	Code      string `json:"code,omitempty"`
 	RequestID string `json:"request_id,omitempty"`
 }
@@ -58,19 +54,3 @@ func writeError(w http.ResponseWriter, ec *ErrorCode, message, requestID string)
 // maxBody bounds a request body: the largest, a TUI hook's payload, is far
 // below it.
 const maxBody = 1 << 20
-
-// DecodeJSON reads r's body into v, refusing unknown fields: a client
-// sending a field the daemon doesn't know is a version mismatch worth
-// hearing about.
-func DecodeJSON(r *http.Request, v any) error {
-	dec := json.NewDecoder(http.MaxBytesReader(nil, r.Body, maxBody))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(v); err != nil {
-		return err
-	}
-	// A second value is a malformed request, not one to half-read.
-	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-		return errors.New("the request body holds more than one JSON value")
-	}
-	return nil
-}

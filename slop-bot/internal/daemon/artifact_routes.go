@@ -23,7 +23,7 @@ func (a *artifactRoutes) register(s *control.Server) {
 
 func (a *artifactRoutes) add(r *control.Request, in *api.Upload) (*api.Artifact, error) {
 	q, err := url.ParseQuery(r.URL.RawQuery)
-	if err != nil || r.Header.Get("Content-Type") != "application/octet-stream" {
+	if err != nil {
 		return nil, control.ErrBadRequest
 	}
 	for key, values := range q {

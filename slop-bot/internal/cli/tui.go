@@ -55,7 +55,7 @@ func (a *app) tuiCmd() *cobra.Command {
 const snapshotWindow = 250 * time.Millisecond
 
 // statusFeed turns the daemon's event log into status snapshots. It never
-// polls: an event that can change what GET /v1/status shows arms a
+// polls: an event that can change what GetStatus shows arms a
 // snapshot, taken once snapshotWindow has passed, which the TUI then shows.
 // The time-in-state column only moves on those snapshots, so it can read
 // stale until the next event.
@@ -65,7 +65,7 @@ type statusFeed struct {
 	// inject their own.
 	clock  clock.Clock
 	window time.Duration
-	// fetch defaults to reading GET /v1/status; tests replace it.
+	// fetch defaults to reading GetStatus; tests replace it.
 	fetch func(ctx context.Context) (*api.Status, error)
 
 	mu      sync.Mutex
@@ -96,7 +96,7 @@ func (f *statusFeed) Run(ctx context.Context, send func(tea.Msg)) error {
 	return errors.New("the daemon closed the event stream")
 }
 
-// changesStatus reports whether an event can change what /v1/status shows.
+// changesStatus reports whether an event can change what GetStatus shows.
 // An agent's conversation can't, and a chatty one would make the TUI hammer
 // the daemon, except harness.limit: it updates the plan limits in the header.
 func changesStatus(t api.EventType) bool {

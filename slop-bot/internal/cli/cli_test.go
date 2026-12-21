@@ -48,9 +48,6 @@ type harness struct {
 	// fakes are the harness names newE2EFrom runs its fake as; nil is
 	// claude-code alone.
 	fakes []string
-	// beforeRPCs has the daemon startDaemon runs seen, by the CLI and by
-	// agents, as one from before the RPCs.
-	beforeRPCs bool
 }
 
 // fixed is a builder of one harness made beforehand.
@@ -165,10 +162,6 @@ func startDaemon(t *testing.T, h *harness) (stop func()) {
 	t.Helper()
 	ready := make(chan *daemon.Daemon, 1)
 	daemonDeps := *h.deps
-	closeFront := func() {}
-	if h.beforeRPCs {
-		daemonDeps.Env, closeFront = behindOldWire(t, h)
-	}
 	daemonDeps.newDaemon = func(o *daemon.Options) (*daemon.Daemon, error) {
 		o.Harnesses, o.TUIGrace, o.TmuxSocket, o.StopTimeout = h.builders, h.tuiGrace, h.tmuxSocket, h.stopTimeout
 		if h.clock != nil {
@@ -204,7 +197,6 @@ func startDaemon(t *testing.T, h *harness) (stop func()) {
 		once.Do(func() {
 			cancel()
 			assert.Equal(t, want, <-done, "daemon: %s", daemonDeps.Stderr)
-			closeFront()
 		})
 	}
 	t.Cleanup(stop)

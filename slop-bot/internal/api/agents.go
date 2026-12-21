@@ -12,7 +12,7 @@ import (
 // daemon sets it, the CLI reads it.
 const AgentTokenEnv = "SLOP_BOT_AGENT_TOKEN" // #nosec G101 -- the variable's name, not a credential
 
-// HarnessLimit is one of a harness's plan windows in GET /v1/status.
+// HarnessLimit is one of a harness's plan windows in GetStatus.
 type HarnessLimit struct {
 	Harness string `json:"harness"`
 	// Window is which of the plan's windows; "" for a harness with one.
@@ -45,7 +45,7 @@ func (l *HarnessLimit) Lapsed(now time.Time) bool {
 	return !l.LapsesAt.IsZero() && !now.Before(l.LapsesAt)
 }
 
-// Tell is POST /v1/tell.
+// Tell is a Tell request.
 type Tell struct {
 	// To is "user", an agent id, or a ticket id; ignored with All.
 	To        string `json:"to,omitempty"`
@@ -57,12 +57,12 @@ type Tell struct {
 	Merge bool `json:"merge,omitempty"`
 }
 
-// Told answers POST /v1/tell.
+// Told answers Tell.
 type Told struct {
 	Recipients int `json:"recipients"`
 }
 
-// InboxAck is POST /v1/inbox/ack: the messages the reader has shown, by
+// InboxAck is an AckInbox request: the messages the reader has shown, by
 // id. Ids that aren't the caller's are skipped.
 type InboxAck struct {
 	IDs []int64 `json:"ids"`
@@ -121,41 +121,41 @@ type Permission struct {
 	Reason string          `json:"reason,omitempty"`
 }
 
-// Permit is POST /v1/asks/{ask}/permit. Reason is what a denied agent is
+// Permit is an AnswerPermission request. Reason is what a denied agent is
 // told.
 type Permit struct {
 	Allow  bool   `json:"allow"`
 	Reason string `json:"reason,omitempty"`
 }
 
-// Discuss is POST /v1/discuss.
+// Discuss is a Discuss request.
 type Discuss struct {
 	Decision  string   `json:"decision"`
 	Options   []string `json:"options,omitempty"`
 	Recommend string   `json:"recommend,omitempty"`
 }
 
-// Resolve is POST /v1/discussions/{ticket}/resolve.
+// Resolve is a ResolveDiscussion request.
 type Resolve struct {
 	Resolution string `json:"resolution"`
 }
 
-// ReadyToMerge is POST /v1/ready-to-merge.
+// ReadyToMerge is a ReadyToMerge request.
 type ReadyToMerge struct {
 	PR string `json:"pr,omitempty"`
 }
 
-// Done is POST /v1/done.
+// Done is a Done request.
 type Done struct {
 	Summary string `json:"summary"`
 }
 
-// Note is POST /v1/status/note.
+// Note is a SetNote request.
 type Note struct {
 	Note string `json:"note"`
 }
 
-// AgentStatus is one agent in GET /v1/status.
+// AgentStatus is one agent in GetStatus.
 type AgentStatus struct {
 	ID     string `json:"id"`
 	Ticket string `json:"ticket"`
@@ -198,7 +198,7 @@ func (a *AgentStatus) StateLabel() string {
 	return a.State
 }
 
-// Status is GET /v1/status.
+// Status answers GetStatus.
 type Status struct {
 	Triggers []TriggerProgress `json:"triggers,omitempty"`
 	Agents   []AgentStatus     `json:"agents"`
@@ -232,12 +232,12 @@ type DefaultHarness struct {
 	Ignored string `json:"ignored,omitempty"`
 }
 
-// DefaultHarnessSet is POST /v1/harnesses/default.
+// DefaultHarnessSet is a SetDefaultHarness request.
 type DefaultHarnessSet struct {
 	Name string `json:"name"`
 }
 
-// Harnesses is GET /v1/harnesses: every harness the daemon runs or is
+// Harnesses answers ListHarnesses: every harness the daemon runs or is
 // configured with, by name.
 type Harnesses struct {
 	Default   DefaultHarness `json:"default"`
@@ -272,7 +272,7 @@ type Harness struct {
 	File string `json:"file,omitempty"`
 }
 
-// ConfigReload is POST /v1/config/reload: what the reload changed, and the
+// ConfigReload answers ReloadConfig: what the reload changed, and the
 // changed keys that wait for a restart.
 type ConfigReload struct {
 	// Applied are the live keys' changes, e.g. "harnesses.codex added".
@@ -306,7 +306,7 @@ type PoolUsage struct {
 	Max    int    `json:"max"`
 }
 
-// Event is one entry of GET /v1/events.
+// Event is one entry of StreamEvents.
 type Event struct {
 	Seq     int64           `json:"seq"`
 	At      time.Time       `json:"at"`
@@ -322,20 +322,20 @@ type Concurrency struct {
 	Settings []Setting `json:"settings"`
 }
 
-// ConcurrencySet is POST /v1/concurrency: new values by the config file's
+// ConcurrencySet is a SetConcurrency request: new values by the config file's
 // key (concurrency.max_active, concurrency.urgent.max_active,
 // concurrency.max_live).
 type ConcurrencySet struct {
 	Set map[string]int `json:"set"`
 }
 
-// ConcurrencyReset is POST /v1/concurrency/reset: the keys whose override
+// ConcurrencyReset is a ResetConcurrency request: the keys whose override
 // is dropped, or none for every one.
 type ConcurrencyReset struct {
 	Keys []string `json:"keys,omitempty"`
 }
 
-// Autonomy is GET and POST /v1/autonomy.
+// Autonomy answers GetAutonomy, and is a SetAutonomy request and its answer.
 type Autonomy struct {
 	Enabled bool `json:"enabled"`
 }

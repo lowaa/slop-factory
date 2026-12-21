@@ -13,7 +13,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 )
 
-// SnapshotMsg carries a fresh GET /v1/status into the program.
+// SnapshotMsg carries a fresh GetStatus into the program.
 type SnapshotMsg struct{ Status *api.Status }
 
 // lapseMsg is a plan window's LapsesAt arriving. The feed only snapshots on

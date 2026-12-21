@@ -132,7 +132,7 @@ type Blockers struct {
 	Blocks    []BlockerEdge `json:"blocks"`
 }
 
-// NewTicket is POST /v1/tickets.
+// NewTicket is a CreateTicket request.
 type NewTicket struct {
 	Title        string    `json:"title"`
 	Body         string    `json:"body,omitempty"`
@@ -151,7 +151,7 @@ type NewTicket struct {
 	Debt []int64 `json:"debt,omitempty"`
 }
 
-// TicketChange is PATCH /v1/tickets/{id}; absent fields are left alone.
+// TicketChange is an UpdateTicket request; absent fields are left alone.
 type TicketChange struct {
 	Title        *string          `json:"title,omitempty"`
 	Body         *string          `json:"body,omitempty"`
@@ -164,18 +164,18 @@ type TicketChange struct {
 	Repos        *[]string        `json:"repos,omitempty"`
 }
 
-// Assign is POST /v1/tickets/{id}/assign. A blank Assignee unassigns; "me"
+// Assign is an AssignTicket request. A blank Assignee unassigns; "me"
 // is slop-bot's user.
 type Assign struct {
 	Assignee string `json:"assignee"`
 }
 
-// NewComment is POST /v1/tickets/{id}/comments.
+// NewComment is a CommentOnTicket request.
 type NewComment struct {
 	Body string `json:"body"`
 }
 
-// NewBlocker is POST /v1/tickets/{id}/blockers.
+// NewBlocker is an AddBlocker request.
 type NewBlocker struct {
 	On string `json:"on"`
 }

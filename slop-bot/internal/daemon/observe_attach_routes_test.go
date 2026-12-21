@@ -22,7 +22,7 @@ func TestTranscriptQueriesAreParsedOrRefused(t *testing.T) {
 	t.Parallel()
 	at := time.Date(2026, 11, 28, 9, 0, 0, 123, time.UTC)
 	parse := func(rawQuery string) (*transcriptQuery, error) {
-		return parseTranscriptQuery(&control.Request{Request: httptest.NewRequest(http.MethodGet, "/v1/transcript/x?"+rawQuery, nil)})
+		return parseTranscriptQuery(&control.Request{Request: httptest.NewRequest(http.MethodGet, "/?"+rawQuery, nil)})
 	}
 
 	got, err := parse(url.Values{"tail": {"5"}, "after": {"2"}, "since": {at.Format(time.RFC3339Nano)}, "full": {""}, "follow": {""}}.Encode())

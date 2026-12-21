@@ -10,7 +10,7 @@ import "time"
 // docs/development.md says what that allows and when to bump it.
 const Version = 2
 
-// Health answers GET /v1/health. It is the route every version answers, so
+// Health answers GetHealth. It is the call every version answers, so
 // a CLI can always learn what the daemon runs: its fields are only ever
 // added.
 type Health struct {

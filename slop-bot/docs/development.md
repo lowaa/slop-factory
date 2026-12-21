@@ -260,7 +260,8 @@ and `--json` prints. `internal/control` serves and calls them.
   without the option stops the daemon (and every daemon test) from starting.
 - **The Go types map to the messages by JSON field name** (`internal/api/wire`).
   The daemon checks the whole mapping as it starts, so a field on one side
-  only fails there.
+  only fails there. Values that say what a call acts on (`control.Params`) are
+  the request's first fields, in order.
 - **Errors** are Connect errors with an `ErrorDetail`: the code from the
   daemon's registry, and the request id its log has. Only a request too big to
   read is refused without one, by Connect itself.
@@ -285,26 +286,23 @@ and `connectrpc.com/connect` in `go.mod`.
 
 An agent's CLI and the daemon can be different builds: while `upgrade-build`
 has replaced the binary and not yet restarted the daemon, and after a rollback
-to `<binary>.prev`. No call may fail for it.
-
-- **An older daemon**, from before the RPCs, answers one without the
-  `X-Slop-Bot-RPC` header. It has no such method, so it ran nothing, and the
-  CLI makes the call on its old HTTP/JSON route (`legacy_client.go`).
-- **An older CLI** calls the old `/v1` routes, which the daemon serves beside
-  the RPCs (`legacy_server.go`), with the same handlers and policy.
-
-The `/v1` routes and the fallback stay for one release after the one that
-added the RPCs, then both `legacy_*.go` files go. Until then a new route needs
-its `/v1` pattern too.
+to `<binary>.prev`. No call may fail for it while both have the RPCs and speak
+the same API version.
 
 `api.Version` is the API's version, sent on every request and answer (the
-`X-Slop-Bot-API` header) on both. The daemon refuses a request carrying any
+`X-Slop-Bot-API` header). The daemon refuses a request carrying any
 other version before its handler runs, and the CLI refuses an answer carrying
 any other. Either way the CLI says which versions disagree, and to restart the
 daemon (`slop-bot service restart`). `GetHealth` is the one call answered
 whatever the version (`Unversioned` on the route): it reports the daemon's
 `api_version`, and `upgrade-build`, which runs the old binary, waits on it for
 the new daemon.
+
+A build from before the RPCs shares no call with this one. The CLI takes an
+answer without the `X-Slop-Bot-RPC` header, health's too, for such a daemon's,
+and reports it as version skew in the same way. The daemon answers a path that
+is no RPC with a JSON `no_route` refusal, from which an older CLI tells the
+skew itself.
 
 - **May change within a version:** what `buf breaking` allows. A new field in
   an answer must mean "unknown" when it's zero, as an older daemon leaves it.
@@ -323,19 +321,16 @@ after the upgrade, which `upgrade-build` does anyway.
 
 ### Artifact transfers
 
-The optional artifact commands use the private control socket. They leave
-existing v2 calls unchanged so older clients can continue to use the daemon.
-An older daemon returns `no_route` for an artifact command. Upgrade and
-restart it to enable transfers. `ArtifactService` streams the bytes in chunks,
-after a first message with what the old routes put in the query and headers:
+The optional artifact commands use the private control socket, on
+`ArtifactService`. A transfer is a stream: a first message says what it is,
+then the bytes come in chunks. Each has a five-minute deadline.
 
-- `POST /v1/artifacts?title=...&size=...` accepts an optional `repo` and
-  streams an `application/octet-stream` body of exactly `size` bytes.
-  The daemon resolves the live worker and repo. The answer is revision
-  metadata. Transfers have a five-minute deadline.
-- `GET /v1/artifacts?ticket=...` and `GET /v1/artifacts/{id}` return
-  metadata. `GET /v1/artifacts/{id}/content` streams bytes to the user
-  with `Content-Length` and `X-Slop-Bot-SHA256` (lowercase hex).
+- `UploadArtifact` starts with a title, the exact size in bytes and an
+  optional repo. The daemon resolves the live worker and repo. The answer is
+  revision metadata.
+- `ListArtifacts` (of a ticket) and `GetArtifact` return metadata.
+  `DownloadArtifact`, the user's alone, starts with the size and the SHA-256
+  (lowercase hex).
 
 Back up `artifacts.db` and the dedicated local objectstore directory
 `objects/` together while stopped. SQLite reserves space before streaming.

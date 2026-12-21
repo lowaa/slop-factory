@@ -11,8 +11,8 @@ import (
 )
 
 // Request is what a handler is given: the HTTP request, who is calling, and
-// the id the request is logged under. An RPC's has the path and query the
-// same call has on its old route, so a handler reads either alike.
+// the id the request is logged under. The call's parameters are its path
+// values, and the rest that isn't its body is its query.
 type Request struct {
 	*http.Request
 	By ident.Principal
@@ -30,16 +30,14 @@ type Handler[In, Out any] func(r *Request, in *In) (*Out, error)
 // after it, it is logged, and the client sees the stream lost.
 type StreamHandler[In, Out any] func(r *Request, in *In, out *Stream[Out]) error
 
-// Handle serves route with h, as its RPC and on its old path: the route's
-// policy is enforced, the request decoded, h's error mapped to its code, and
-// its answer encoded.
+// Handle serves route with h: the route's policy is enforced, the request
+// decoded, h's error mapped to its code, and its answer encoded.
 func Handle[In, Out any](s *Server, route api.Route[In, Out], h Handler[In, Out]) {
 	if route.Stream {
-		panic("control: " + route.String() + " is a stream: HandleStream serves it")
+		panic("control: " + route.RPC.Procedure() + " is a stream: HandleStream serves it")
 	}
 	b := s.bind(route.RPC, shapeOf(route))
 	info := infoOf(route, b)
-	handleLegacy(s, info, route, h)
 	if _, upload := any(new(In)).(*api.Upload); upload {
 		handleUpload(s, info, b, route, h)
 		return
@@ -50,17 +48,15 @@ func Handle[In, Out any](s *Server, route api.Route[In, Out], h Handler[In, Out]
 // HandleStream serves a streaming route with h, as Handle does.
 func HandleStream[In, Out any](s *Server, route api.Route[In, Out], h StreamHandler[In, Out]) {
 	if !route.Stream {
-		panic("control: " + route.String() + " isn't a stream: Handle serves it")
+		panic("control: " + route.RPC.Procedure() + " isn't a stream: Handle serves it")
 	}
 	b := s.bind(route.RPC, shapeOf(route))
 	info := infoOf(route, b)
-	handleLegacyStream(s, info, h)
 	handleRPCStream(s, info, b, h)
 }
 
 func infoOf[In, Out any](route api.Route[In, Out], b *binding) RouteInfo {
-	return RouteInfo{Procedure: route.RPC.Procedure(), Method: route.Method, Pattern: route.Pattern, Who: b.who,
-		Stream: route.Stream, Unversioned: route.Unversioned}
+	return RouteInfo{Procedure: route.RPC.Procedure(), Who: b.who, Stream: route.Stream, Unversioned: route.Unversioned}
 }
 
 func skewError(cli, daemon string, cause error) error {
@@ -73,16 +69,8 @@ const RestartHint = "restart it: `slop-bot service restart` (or, if the daemon r
 
 // Stream is a streaming route's answer, one item at a time.
 type Stream[T any] struct {
-	to      sink
+	to      *sink
 	started bool
-}
-
-// sink is where a Stream's items go.
-type sink interface {
-	// open commits the stream, with nothing in it yet.
-	open() error
-	send(v any) error
-	flush()
 }
 
 func (s *Stream[T]) start() error {
@@ -93,7 +81,7 @@ func (s *Stream[T]) start() error {
 	return s.to.open()
 }
 
-// Send writes one item; Flush sends it on.
+// Send sends one item.
 func (s *Stream[T]) Send(v *T) error {
 	if err := s.start(); err != nil {
 		return err
@@ -101,13 +89,9 @@ func (s *Stream[T]) Send(v *T) error {
 	return s.to.send(v)
 }
 
-// Flush sends what was written, committing the stream if nothing was: a
-// follower that sees it open knows its starting point is fixed.
-func (s *Stream[T]) Flush() {
-	if s.start() == nil {
-		s.to.flush()
-	}
-}
+// Flush opens the stream, if nothing sent has yet: a follower that sees it
+// open knows its starting point is fixed.
+func (s *Stream[T]) Flush() { _ = s.start() }
 
 func newRequestID() string {
 	b := make([]byte, 6)

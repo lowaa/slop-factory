@@ -28,12 +28,16 @@ func headerAPIVersion(h http.Header) int {
 // too old to say it itself, the CLI to a daemon it won't believe, and
 // `health` and `doctor` as their warning.
 func APISkewError(s *APISides) error {
-	builds := ""
-	if s.CLIBuild != "" && s.DaemonBuild != "" {
-		builds = fmt.Sprintf(" (daemon build %s, CLI build %s)", s.DaemonBuild, s.CLIBuild)
-	}
 	return fmt.Errorf("%w: the daemon runs %s and this CLI %s%s; %s",
-		ErrVersionSkew, describeAPI(s.Daemon), describeAPI(s.CLI), builds, RestartHint)
+		ErrVersionSkew, describeAPI(s.Daemon), describeAPI(s.CLI), describeBuilds(s.DaemonBuild, s.CLIBuild), RestartHint)
+}
+
+// describeBuilds is "" unless both builds are known.
+func describeBuilds(daemon, cli string) string {
+	if daemon == "" || cli == "" {
+		return ""
+	}
+	return fmt.Sprintf(" (daemon build %s, CLI build %s)", daemon, cli)
 }
 
 func describeAPI(n int) string {

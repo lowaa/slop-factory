@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/iotest"
@@ -21,63 +22,64 @@ import (
 	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
-// wireTap counts the calls a client makes on each wire.
-type wireTap struct {
-	to       http.RoundTripper
-	rpcs, v1 int
+// noRPCs is a daemon from before the RPCs: it answers each as a path it
+// doesn't have, once it has read some of the body.
+type noRPCs struct {
+	t     *testing.T
+	reads int64
+	calls int
 }
 
-func (w *wireTap) RoundTrip(r *http.Request) (*http.Response, error) {
-	if isRPC(r) {
-		w.rpcs++
-	} else {
-		w.v1++
-	}
-	return w.to.RoundTrip(r)
+func (d *noRPCs) RoundTrip(r *http.Request) (*http.Response, error) {
+	d.calls++
+	_, err := io.CopyN(io.Discard, r.Body, d.reads)
+	require.NoError(d.t, err)
+	_ = r.Body.Close()
+	h := http.Header{}
+	h.Set(APIVersionHeader, strconv.Itoa(api.Version))
+	h.Set(VersionHeader, "old")
+	return &http.Response{StatusCode: http.StatusNotFound, Header: h, Request: r, Body: io.NopCloser(strings.NewReader(`{"code":"no_route"}`))}, nil
 }
 
-// A call goes on its old route only when the daemon has no RPCs, and then
-// it runs once: the daemon that answers a call is never asked again.
-func TestAnOldRouteIsCalledOnlyWhenTheDaemonHasNoRPCs(t *testing.T) {
+// A daemon with no RPCs is a skew the CLI names, with how to end it, whatever
+// the kind of call: health too, which every daemon since answers.
+func TestADaemonWithNoRPCsIsVersionSkew(t *testing.T) {
 	t.Parallel()
+	upload := func(c *Client) error {
+		_, err := Call(context.Background(), c, api.ArtifactAddRoute, &api.Upload{Body: strings.NewReader(strings.Repeat("x", 2*transferChunk))},
+			Query(url.Values{"title": {"t"}, "size": {"1"}}))
+		return err
+	}
 	for _, tc := range []struct {
-		wire     wireName
-		rpcs, v1 int
-	}{{"rpc", 1, 0}, {"v1", 1, 1}} {
-		t.Run(string(tc.wire), func(t *testing.T) {
-			t.Parallel()
-			ts := serve(t, tc.wire, tokens{})
-			c := ts.client("")
-			tap := &wireTap{to: c.http.Transport}
-			c.http.Transport = tap
+		name  string
+		reads int64
+		call  func(*Client) error
+	}{
+		{"a call", 0, func(c *Client) error {
 			_, err := Call(context.Background(), c, echoRoute, &echo{Text: "hi"})
-			require.NoError(t, err)
-			assert.Equal(t, []int{tc.rpcs, tc.v1}, []int{tap.rpcs, tap.v1})
-			assert.Equal(t, int32(1), ts.echoed.Load())
-
-			s, err := OpenStream(context.Background(), c, countRoute, nil)
-			require.NoError(t, err)
-			require.NoError(t, s.Close())
-			assert.Equal(t, []int{2 * tc.rpcs, 2 * tc.v1}, []int{tap.rpcs, tap.v1})
+			return err
+		}},
+		{"an unversioned call", 0, func(c *Client) error { _, err := Call(context.Background(), c, helloRoute, nil); return err }},
+		{"a stream", 0, func(c *Client) error { _, err := OpenStream(context.Background(), c, countRoute, nil); return err }},
+		{"a download", 0, func(c *Client) error {
+			_, err := Download(context.Background(), c, api.ArtifactGetRoute, Params("1"))
+			return err
+		}},
+		{"an upload", 0, upload},
+		{"an upload that has begun", transferChunk / 2, upload},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			d := &noRPCs{t: t, reads: tc.reads}
+			c := NewClient("unused", "", WithVersion("new"))
+			c.http.Transport = d
+			err := tc.call(c)
+			require.ErrorIs(t, err, ErrVersionSkew)
+			assert.EqualError(t, err, "the slop-bot CLI and daemon are different versions: the daemon has no RPCs (it predates them), "+
+				"and this CLI calls nothing else (daemon build old, CLI build new); "+RestartHint)
+			assert.True(t, Refused(err), "a skew is a refusal, not worth a follow's retry")
+			assert.Equal(t, 1, d.calls)
 		})
-	}
-}
-
-// A refusal, or a failure, from a daemon with the RPCs is its answer: on the
-// old route the call would run again.
-func TestARefusedRPCIsntRepeatedOnTheOldRoute(t *testing.T) {
-	t.Parallel()
-	ts := serve(t, "rpc", tokens{})
-	for _, token := range []string{"", "made-up"} {
-		c := ts.client(token)
-		tap := &wireTap{to: c.http.Transport}
-		c.http.Transport = tap
-		_, err := Call(context.Background(), c, failRoute, nil, Params("other"))
-		require.Error(t, err)
-		_, err = Call(context.Background(), c, newRoute, nil)
-		require.Error(t, err)
-		assert.Equal(t, 2, tap.rpcs)
-		assert.Zero(t, tap.v1)
 	}
 }
 
@@ -87,12 +89,12 @@ func TestAMethodWithNoCallerCantBeServed(t *testing.T) {
 	t.Parallel()
 	s := NewServer(&ServerOptions{Logger: quiet})
 	ok := func(*Request, *api.None) (*api.OK, error) { return &api.OK{OK: true}, nil }
-	unlabelled := api.Route[api.None, api.OK]{Method: http.MethodGet, Pattern: "/v1/unlabelled",
+	unlabelled := api.Route[api.None, api.OK]{
 		RPC: rpc.Of[pb.UnlabelledRequest, pb.UnlabelledResponse](pbconnect.ControlTestServiceUnlabelledProcedure)}
 	assert.PanicsWithValue(t, "control: slopbot.controltest.v1.ControlTestService.Unlabelled doesn't say who may call it: give it the caller option",
 		func() { Handle(s, unlabelled, ok) })
 	assert.Panics(t, func() { Handle(s, newRoute, ok) }, "a method the schema lacks")
-	assert.Panics(t, func() { Handle(s, api.Route[api.None, api.OK]{Pattern: "/v1/x"}, ok) }, "no RPC at all")
+	assert.Panics(t, func() { Handle(s, api.Route[api.None, api.OK]{}, ok) }, "no RPC at all")
 	swapped := mineRoute
 	swapped.RPC = rpc.Of[pb.TheirsRequest, pb.TheirsResponse](pbconnect.ControlTestServiceMineProcedure)
 	assert.Panics(t, func() { Handle(s, swapped, ok) }, "another method's messages")
@@ -106,7 +108,7 @@ func TestAMethodWithNoCallerCantBeServed(t *testing.T) {
 // that reached it unlabelled is refused, not open.
 func TestTheInterceptorRefusesAnUnlabelledMethod(t *testing.T) {
 	t.Parallel()
-	ts := serve(t, "rpc", tokens{})
+	ts := serve(t, tokens{})
 	m := rpc.Of[pb.UnlabelledRequest, pb.UnlabelledResponse](pbconnect.ControlTestServiceUnlabelledProcedure)
 	md, err := rpc.Describe(m)
 	require.NoError(t, err)
@@ -120,7 +122,7 @@ func TestTheInterceptorRefusesAnUnlabelledMethod(t *testing.T) {
 // rules, a field the daemon doesn't know among them.
 func TestTheRPCsAnswerJSON(t *testing.T) {
 	t.Parallel()
-	ts := serve(t, "rpc", tokens{})
+	ts := serve(t, tokens{})
 	h := func() http.Header { return http.Header{APIVersionHeader: {"2"}} }
 	got := ts.post(t, echoRoute.RPC.Procedure(), h(), `{"text":"hi"}`)
 	assert.Equal(t, http.StatusOK, got.status)
@@ -136,7 +138,7 @@ func TestTheRPCsAnswerJSON(t *testing.T) {
 // that is: only who may call a method learns more than that they may not.
 func TestAnUnreadableRequestIsRefusedAsAnyCall(t *testing.T) {
 	t.Parallel()
-	ts := serve(t, "rpc", tokens{"tok": ident.AgentPrincipal("a1", "7")})
+	ts := serve(t, tokens{"tok": ident.AgentPrincipal("a1", "7")})
 	h := func(token string) http.Header {
 		h := http.Header{APIVersionHeader: {"2"}, VersionHeader: {"v1"}}
 		if token != "" {
@@ -187,53 +189,19 @@ func TestAnUnknownCodeTakesItsStatusFromTheConnectCode(t *testing.T) {
 	assert.Equal(t, connect.CodeUnimplemented, connectCode(NewErrors().For(ErrNoRoute)))
 }
 
-// A token the daemon can't look up is it failing, on the RPCs as on the old
-// routes, and a hook or a follow tells the two apart by it.
-func TestATokenLookupFailureCrossesEachWire(t *testing.T) {
+// A token the daemon can't look up is it failing, not a refusal, and a hook or a follow tells the two apart by it.
+func TestATokenLookupFailureIsTheDaemonFailing(t *testing.T) {
 	t.Parallel()
-	onEachWire(t, func(t *testing.T, w wireName) {
-		ts := serve(t, w, failingResolver{errors.New("database is locked")})
-		_, err := Call(context.Background(), ts.client("tok"), whoamiRoute, nil)
-		var apiErr *APIError
-		require.ErrorAs(t, err, &apiErr)
-		assert.Equal(t, http.StatusServiceUnavailable, apiErr.Status)
-		assert.NotEmpty(t, apiErr.RequestID)
-		assert.False(t, Refused(err))
-		_, err = OpenStream(context.Background(), ts.client("tok"), countRoute, nil)
-		require.ErrorAs(t, err, &apiErr)
-		assert.Equal(t, http.StatusServiceUnavailable, apiErr.Status)
-	})
-}
-
-// slowOldDaemon is one from before the RPCs that answers an upload only once
-// some of its body has come.
-type slowOldDaemon struct {
-	t     *testing.T
-	after int64
-	v1    int
-}
-
-func (d *slowOldDaemon) RoundTrip(r *http.Request) (*http.Response, error) {
-	if !isRPC(r) {
-		d.v1++
-	}
-	_, err := io.CopyN(io.Discard, r.Body, d.after)
-	require.NoError(d.t, err)
-	_ = r.Body.Close()
-	return &http.Response{StatusCode: http.StatusNotFound, Header: http.Header{}, Request: r, Body: http.NoBody}, nil
-}
-
-// An upload whose body an old daemon had begun to take isn't repeated on the
-// old route: what is left of it isn't the file.
-func TestAnUploadThatHasBegunIsntRepeated(t *testing.T) {
-	t.Parallel()
-	d := &slowOldDaemon{t: t, after: transferChunk / 2}
-	c := NewClient("unused", "")
-	c.http.Transport = d
-	_, err := Call(context.Background(), c, api.ArtifactAddRoute, &api.Upload{Body: strings.NewReader(strings.Repeat("x", 2*transferChunk))},
-		Query(url.Values{"title": {"t"}, "size": {"1"}}))
-	assert.ErrorContains(t, err, "after the upload began: try again")
-	assert.Zero(t, d.v1)
+	ts := serve(t, failingResolver{errors.New("database is locked")})
+	_, err := Call(context.Background(), ts.client("tok"), whoamiRoute, nil)
+	var apiErr *APIError
+	require.ErrorAs(t, err, &apiErr)
+	assert.Equal(t, http.StatusServiceUnavailable, apiErr.Status)
+	assert.NotEmpty(t, apiErr.RequestID)
+	assert.False(t, Refused(err))
+	_, err = OpenStream(context.Background(), ts.client("tok"), countRoute, nil)
+	require.ErrorAs(t, err, &apiErr)
+	assert.Equal(t, http.StatusServiceUnavailable, apiErr.Status)
 }
 
 // wholeBody answers nothing until it has read a request to its end.
