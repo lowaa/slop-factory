@@ -9,6 +9,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -55,31 +56,37 @@ func Start(t *testing.T, opts *rpcdriver.Options, handshake func(*Peer)) (*rpcdr
 	require.NoError(t, syscall.Mkfifo(out, 0o600))
 	o := relayed(t, opts, dir, in, out)
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	t.Cleanup(cancel)
-	type started struct {
-		c   *rpcdriver.Conversation
-		err error
-	}
-	done := make(chan started, 1)
+	var p *Peer
+	s := &started{done: make(chan struct{})}
 	go func() {
-		c, err := rpcdriver.Start(ctx, o)
-		done <- started{c, err}
+		defer close(s.done)
+		s.c, s.err = rpcdriver.Start(ctx, o)
 	}()
-	p := openPeer(ctx, t, in, out)
+	// However far the start gets: a test that fails before it is done leaves
+	// no conversation behind either.
+	t.Cleanup(func() {
+		cancel()
+		<-s.done
+		if s.c != nil {
+			_ = s.c.Stop(context.Background(), true)
+		}
+		if p != nil {
+			p.Exit()
+		}
+	})
+	r, w, err := openFIFOs(ctx, s, in, out)
+	require.NoError(t, err)
+	p = &Peer{t: t, ctx: ctx, lines: make(chan []byte, 64), out: w}
+	go p.read(r)
 	if handshake != nil {
 		handshake(p)
 	}
-	var s started
 	select {
-	case s = <-done:
+	case <-s.done:
 	case <-ctx.Done():
 		require.FailNow(t, "the handshake never finished")
 	}
 	require.NoError(t, s.err)
-	t.Cleanup(func() {
-		_ = s.c.Stop(context.Background(), true)
-		p.Exit()
-	})
 	return s.c, p
 }
 
@@ -106,17 +113,61 @@ func relayed(t *testing.T, opts *rpcdriver.Options, dir, in, out string) *rpcdri
 	return &o
 }
 
-// openPeer opens the test's ends of the fifos; each open waits for the
-// relay's end.
-func openPeer(ctx context.Context, t *testing.T, in, out string) *Peer {
-	t.Helper()
-	r, err := os.OpenFile(in, os.O_RDONLY, 0) // #nosec G304 -- the test's own fifo
-	require.NoError(t, err)
-	w, err := os.OpenFile(out, os.O_WRONLY, 0) // #nosec G304 -- the test's own fifo
-	require.NoError(t, err)
-	p := &Peer{t: t, ctx: ctx, lines: make(chan []byte, 64), out: w}
-	go p.read(r)
-	return p
+// started is a conversation's start under way: c and err are its outcome,
+// once done is closed.
+type started struct {
+	done chan struct{}
+	c    *rpcdriver.Conversation
+	err  error
+}
+
+// openFIFOs opens the test's ends of the fifos.
+func openFIFOs(ctx context.Context, s *started, in, out string) (r, w *os.File, err error) {
+	if r, err = openFIFO(ctx, s, in, os.O_RDONLY); err != nil {
+		return nil, nil, err
+	}
+	if w, err = openFIFO(ctx, s, out, os.O_WRONLY); err != nil {
+		_ = r.Close()
+		return nil, nil, err
+	}
+	return r, w, nil
+}
+
+// openFIFO opens one of the fifos, waiting for the relay's end of it: until
+// ctx ends, or the start fails, after which no relay will come. The open
+// itself can't be cancelled, and would otherwise hang the test binary until
+// its own timeout, saying nothing of why.
+func openFIFO(ctx context.Context, s *started, path string, flag int) (*os.File, error) {
+	type opened struct {
+		f   *os.File
+		err error
+	}
+	got := make(chan opened, 1)
+	go func() {
+		f, err := os.OpenFile(path, flag, 0) // #nosec G304 -- the test's own fifo
+		got <- opened{f, err}
+	}()
+	var why error
+	for done := s.done; why == nil; {
+		select {
+		case o := <-got:
+			return o.f, o.err
+		case <-done:
+			// A start that went well may be ahead of its relay's opens.
+			done, why = nil, s.err
+		case <-ctx.Done():
+			why = ctx.Err()
+		}
+	}
+	// Both ends at once, which never waits, lets the open above return.
+	both, err := os.OpenFile(path, os.O_RDWR, 0) // #nosec G304 -- the test's own fifo
+	if err == nil {
+		if o := <-got; o.f != nil {
+			_ = o.f.Close()
+		}
+		_ = both.Close()
+	}
+	return nil, fmt.Errorf("rpctest: the relay never opened its %s: %w", filepath.Base(path), why)
 }
 
 func (p *Peer) read(r *os.File) {

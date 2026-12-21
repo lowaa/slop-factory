@@ -159,17 +159,25 @@ func TestExecReportsCancellationAsAnError(t *testing.T) {
 	require.NoError(t, syscall.Mkfifo(fifo, 0o600))
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	ran := make(chan struct{})
 	go func() {
+		defer cancel()
 		f, err := os.Open(fifo) // #nosec G304 -- the test's own fifo
-		if err == nil {
-			_, _ = f.Read(make([]byte, 1))
-			_ = f.Close()
+		if !assert.NoError(t, err) {
+			return
 		}
+		_, _ = f.Read(make([]byte, 1))
 		cancel()
+		// Open until the command has gone: a reader that closes before the
+		// shell has written ends it by SIGPIPE, an exit of its own and no
+		// cancellation.
+		<-ran
+		_ = f.Close()
 	}()
 	_, err := execx.Exec{Timeout: testTimeout}.Run(ctx, &execx.Command{
 		Path: "sh", Args: []string{"-c", `echo x > "$0"; exec sleep 1000`, fifo},
 	})
+	close(ran)
 	require.ErrorIs(t, err, context.Canceled)
 }
 

@@ -14,10 +14,16 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/gitx"
 )
 
+// No automatic maintenance: git detaches it from the command that sets it
+// off, and it would still be writing to .git as the test removes it.
 const globalConfig = `[init]
 	defaultBranch = main
 [advice]
 	detachedHead = false
+[gc]
+	auto = 0
+[maintenance]
+	auto = false
 `
 
 // Env is an environment with only PATH from the real one, a temp HOME, empty
