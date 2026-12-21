@@ -187,6 +187,10 @@ $ slop-bot status
     "name": "claude-code",
     "source": "default",
     "file": "claude-code"
+  },
+  "attention": {
+    "count": 0,
+    "items": []
   }
 }
 
@@ -784,6 +788,10 @@ $ slop-bot status
     "name": "claude-code",
     "source": "default",
     "file": "claude-code"
+  },
+  "attention": {
+    "count": 0,
+    "items": []
   }
 }
 

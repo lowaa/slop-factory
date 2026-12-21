@@ -82,3 +82,18 @@ func TestAHarnessEventIsTheMachinesOwn(t *testing.T) {
 		})
 	}
 }
+
+// The notices of an agent's move to stalled are known for what they are, and
+// only those, and only as that agent's: attention counts the stall once.
+func TestStallNoticesAreKnownByTheirText(t *testing.T) {
+	t.Parallel()
+	a := &agent{id: "a1", ticket: "t-a1"}
+	for note, stall := range map[agentfsm.UserNote]bool{
+		agentfsm.UserStalled: true, agentfsm.UserTurnFailed: true, agentfsm.UserNudgedOut: true, agentfsm.UserUnsubmitted: true,
+		agentfsm.UserExited: false, agentfsm.UserResumeFailed: false, agentfsm.UserNote(99): false,
+	} {
+		body := a.userText(agentfsm.TellUser{Note: note, Detail: "15m"})
+		assert.Equal(t, stall, IsStallNotice("a1", "t-a1", body), "note %d: %s", note, body)
+		assert.False(t, IsStallNotice("a2", "t-a1", body), "another agent's")
+	}
+}

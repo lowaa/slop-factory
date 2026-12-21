@@ -37,6 +37,7 @@ func (s *Service) GetDashboard(ctx context.Context, _ *connect.Request[pb.GetDas
 		out.RetentionGeneration = s.Generation()
 	}
 	s.capacity(out, st)
+	out.Attention = attention(st.Attention)
 	for i := range st.Agents {
 		a := agent(&st.Agents[i], now)
 		if a.State == string(state.StateWaitingMerge) {
@@ -54,7 +55,7 @@ func (s *Service) GetDashboard(ctx context.Context, _ *connect.Request[pb.GetDas
 	if err := s.work(ctx, out); err != nil {
 		return nil, rpcError(err)
 	}
-	if err := s.attention(ctx, out); err != nil {
+	if err := s.details(ctx, out); err != nil {
 		return nil, rpcError(err)
 	}
 	return connect.NewResponse(out), nil
@@ -135,7 +136,22 @@ func (s *Service) work(ctx context.Context, out *pb.GetDashboardResponse) error 
 	return err
 }
 
-func (s *Service) attention(ctx context.Context, out *pb.GetDashboardResponse) error {
+// attention is the daemon's own list, by id only: the page shows each
+// item's details from the lists it already has, redacted as they are.
+func attention(a *api.Attention) *pb.Attention {
+	if a == nil {
+		return nil
+	}
+	out := &pb.Attention{Count: int64(a.Count)}
+	for i := range a.Items {
+		it := &a.Items[i]
+		out.Items = append(out.Items, &pb.AttentionItem{Kind: it.Kind, Count: int64(it.Count), Agent: it.Agent, Ticket: it.Ticket,
+			Ask: it.Ask, MessageIds: it.Messages})
+	}
+	return out
+}
+
+func (s *Service) details(ctx context.Context, out *pb.GetDashboardResponse) error {
 	asks, err := s.Messages.OpenAsks(ctx)
 	if err != nil {
 		return err

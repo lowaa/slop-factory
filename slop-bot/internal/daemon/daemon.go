@@ -18,6 +18,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/artifact"
+	"github.com/lowaa/slop-factory/slop-bot/internal/attention"
 	"github.com/lowaa/slop-factory/slop-bot/internal/briefing"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
@@ -422,7 +423,9 @@ func (d *Daemon) routes() {
 		agents: d.agents, inbox: d.state.Messages, asks: d.state.Messages, tickets: svc, views: views,
 		events: d.state.Events, autonomy: auto, guard: d.guard,
 		status: &statusReader{agents: d.state.Agents, live: d.agents, tickets: svc, activity: d.state.Events, reviews: d.state.Reviews,
-			debt: debts, autonomy: auto, cfg: o.Config, settings: d.live, triggers: d.triggers},
+			debt: debts, autonomy: auto, cfg: o.Config, settings: d.live, triggers: d.triggers,
+			attention: attention.New(&attention.Sources{Asks: d.state.Messages, Notices: d.state.Messages, Agents: d.state.Agents,
+				Grants: d.state.MergeGrants, Tickets: svc})},
 	}
 	ar.register(d.server)
 	d.web.Actions.Manager = d.agents
@@ -432,7 +435,9 @@ func (d *Daemon) routes() {
 	}
 	d.web.Reads = reads.Service{
 		Generation: func() string { return *d.generation.Load() },
-		Status:     ar.status.read, Detail: tr.detail, Tickets: d.tickets,
+		// The web page is the user's.
+		Status: func(ctx context.Context) (*api.Status, error) { return ar.status.read(ctx, ident.UserPrincipal()) },
+		Detail: tr.detail, Tickets: d.tickets,
 		Summaries: func(ctx context.Context, ts []*tickets.Ticket) []api.Ticket {
 			out := views.tickets(ts)
 			views.withReviews(ctx, *out)

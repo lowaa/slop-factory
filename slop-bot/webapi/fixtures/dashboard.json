@@ -13,6 +13,7 @@
   "harnesses": [{ "name": "scripted", "isDefault": true, "loaded": true }],
   "limits": [{ "harness": "scripted", "window": "weekly", "weekly": true, "usedPercent": 64, "threshold": 95 }],
   "questions": [{ "id": "5", "agent": "worker-7", "question": "Include drafts?", "options": ["Yes", "No"] }],
+  "attention": { "count": "1", "items": [{ "kind": "question", "count": "1", "agent": "worker-7", "ticket": "7", "ask": "5" }] },
   "queue": [
     { "id": "7", "title": "Export notes", "status": "in_progress", "repos": ["demo"] },
     { "id": "8", "title": "Publish notes", "status": "open", "blockedBy": [{ "id": "7", "title": "Export notes", "status": "in_progress" }] }

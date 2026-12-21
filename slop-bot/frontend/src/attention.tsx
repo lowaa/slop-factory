@@ -1,14 +1,14 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useNavigate } from "@slop-factory/router";
 import { useRoute, validId } from "./routes";
 import { useQuery } from "@tanstack/react-query";
 import Button from "@slop-factory/ui/button";
-import { type Agent, type GetDashboardResponse as Snapshot, type Question, type Ticket } from "../../webapi/gen/slopbot/web/v1/web_pb";
+import { type Agent, type AttentionItem, type GetDashboardResponse as Snapshot, type Question, type Ticket } from "../../webapi/gen/slopbot/web/v1/web_pb";
 import { client, ticketDetail } from "./queries";
 import { CommandFeedback } from "./commands";
 import { useAction } from "./use_action";
 import { TicketLink, When } from "./work";
-import { attentionCount, merges } from "./attention_items";
+import { attentionCount } from "./attention_items";
 import { ConversationSpeech } from "./speech/conversation";
 import { decisionText } from "./speech/readout";
 import "./attention.scss";
@@ -177,6 +177,71 @@ export function WorkerMessage({ agent }: { agent: string }) {
   );
 }
 
+interface ItemProps { item: AttentionItem; data: Snapshot; tickets: Map<string, Ticket> }
+
+function AskItem({ item, data, tickets }: ItemProps) {
+  const q = data.questions.find(question => question.id === item.ask);
+  return q && <Ask q={q} ticket={tickets.get(data.agents.find(a => a.id === q.agent)?.ticket ?? "")} />;
+}
+
+function DiscussionItem({ item, data, tickets }: ItemProps) {
+  const ticket = tickets.get(item.ticket);
+  return ticket && <Discussion ticket={ticket} agent={data.agents.find(a => a.ticket === ticket.id)} />;
+}
+
+function MergeItem({ item, data, tickets }: ItemProps) {
+  const ticket = tickets.get(item.ticket);
+  const agent = data.agents.find(a => a.id === item.agent);
+  return ticket && agent && <Merge key={agent.id + agent.since + agent.waitId + ticket.version} ticket={ticket} agent={agent} />;
+}
+
+// A notice told many times is one item: show its latest copy and how often.
+function MessageItem({ item, data, tickets }: ItemProps) {
+  const m = data.unread.findLast(message => item.messageIds.includes(message.id));
+  return m && (
+    <section>
+      <h3>Message from {m.sender}{item.count > 1n && <> · {String(item.count)} times</>}</h3>
+      {m.ticket && <TicketLink id={m.ticket} item={"notice-" + m.id}>{tickets.get(m.ticket)?.title}</TicketLink>}
+      <small><When at={m.createdAt} /></small>
+      <p>{m.body}</p>
+    </section>
+  );
+}
+
+// Its stall notices are its own: show the latest, not each as a message.
+function StalledItem({ item, data, tickets }: ItemProps) {
+  const notice = data.unread.findLast(message => item.messageIds.includes(message.id));
+  return (
+    <section>
+      <h3>Stalled worker</h3>
+      <Target ticket={tickets.get(item.ticket)} agent={item.agent} item={"stalled-" + item.agent} />
+      {notice && <small><When at={notice.createdAt} /></small>}
+      <p>{notice?.body ?? "It stopped without saying why."} Steer it with a message below.</p>
+    </section>
+  );
+}
+
+function UnassignedItem({ item, tickets }: ItemProps) {
+  const ticket = tickets.get(item.ticket);
+  return ticket && (
+    <section>
+      <h3>Agent-filed ticket</h3>
+      <TicketLink id={ticket.id} item={"unassigned-" + ticket.id}>{ticket.title}</TicketLink>
+      <p>No one has taken it. Assign it to start work, or cancel it.</p>
+    </section>
+  );
+}
+
+const items: Record<string, (props: ItemProps) => ReactNode> = {
+  question: AskItem, permission: AskItem, discussion: DiscussionItem, merge: MergeItem,
+  stalled: StalledItem, unassigned: UnassignedItem, message: MessageItem,
+};
+
+function Item(props: ItemProps) {
+  const Kind = items[props.item.kind];
+  return Kind && <Kind {...props} />;
+}
+
 export function Attention({ data }: { data: Snapshot }) {
   const { scope: { item } } = useRoute();
   const ask = item?.startsWith("ask-") && item.slice(4);
@@ -189,21 +254,8 @@ export function Attention({ data }: { data: Snapshot }) {
       {ask && validId(ask) && !data.questions.some(q => String(q.id) === ask) &&
         <p id={item} tabIndex={-1}>Question #{ask} is no longer pending.</p>}
       {!count && <p>You’re all caught up</p>}
-      {data.questions.map(q => <Ask key={q.id} q={q} ticket={tickets.get(data.agents.find(a => a.id === q.agent)?.ticket ?? "")} />)}
-      {data.queue.filter(t => t.status === "discussion").map(t => (
-        <Discussion key={t.id} ticket={t} agent={data.agents.find(a => a.ticket === t.id)} />
-      ))}
-      {merges(data).map(a => {
-        const ticket = tickets.get(a.ticket)!;
-        return <Merge key={a.id + a.since + a.waitId + ticket.version} ticket={ticket} agent={a} />;
-      })}
-      {data.unread.map(m => (
-        <section key={m.id}>
-          <h3>Message from {m.sender}</h3>
-          {m.ticket && <TicketLink id={m.ticket} item={"notice-" + m.id}>{tickets.get(m.ticket)?.title}</TicketLink>}
-          <small><When at={m.createdAt} /></small>
-          <p>{m.body}</p>
-        </section>
+      {data.attention?.items.map(i => (
+        <Item key={[i.kind, i.ask, i.ticket, i.agent, i.messageIds.at(-1)].join("/")} item={i} data={data} tickets={tickets} />
       ))}
       {!!data.agents.length && <h2>Message an agent</h2>}
       {data.agents.map(a => (

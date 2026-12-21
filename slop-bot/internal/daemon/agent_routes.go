@@ -8,6 +8,7 @@ import (
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
+	"github.com/lowaa/slop-factory/slop-bot/internal/attention"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/liveconfig"
@@ -84,7 +85,7 @@ func (ar *agentRoutes) register(s *control.Server) {
 	control.Handle(s, api.PreToolRoute, ar.guard.preTool)
 	control.Handle(s, api.DoneRoute, ar.done)
 	control.Handle(s, api.NoteRoute, ar.note)
-	control.Handle(s, api.StatusRoute, func(r *control.Request, _ *api.None) (*api.Status, error) { return ar.status.read(r.Context()) })
+	control.Handle(s, api.StatusRoute, func(r *control.Request, _ *api.None) (*api.Status, error) { return ar.status.read(r.Context(), r.By) })
 	control.HandleStream(s, api.EventsRoute, ar.streamEvents)
 	control.Handle(s, api.AutonomyRoute, ar.getAutonomy)
 	control.Handle(s, api.SetAutonomyRoute, ar.setAutonomy)
@@ -274,7 +275,8 @@ func (ar *agentRoutes) setAutonomy(r *control.Request, in *api.Autonomy) (*api.A
 }
 
 // statusReader composes GetStatus: every live agent with its ticket,
-// the slots, the plan limits and the autonomy budget.
+// the slots, the plan limits and the autonomy budget; and, for the user
+// alone, what needs them.
 type statusReader struct {
 	triggers interface{ Progress() []api.TriggerProgress }
 	agents   interface {
@@ -307,9 +309,13 @@ type statusReader struct {
 		Effective() []config.Setting
 		Default() *liveconfig.Default
 	}
+	// attention is what needs the user; nil leaves it out.
+	attention *attention.Collector
 }
 
-func (s *statusReader) read(ctx context.Context) (*api.Status, error) {
+// read is the status as by may see it: what needs the user is theirs
+// (their questions and their unread messages), so an agent's has none.
+func (s *statusReader) read(ctx context.Context, by ident.Principal) (*api.Status, error) {
 	live, err := s.agents.ListLive(ctx)
 	if err != nil {
 		return nil, err
@@ -344,6 +350,11 @@ func (s *statusReader) read(ctx context.Context) (*api.Status, error) {
 	}
 	if out.Debt, err = s.debtCounts(ctx); err != nil {
 		return nil, err
+	}
+	if by.IsUser() && s.attention != nil {
+		if out.Attention, err = s.attention.Collect(ctx); err != nil {
+			return nil, err
+		}
 	}
 	return out, nil
 }
