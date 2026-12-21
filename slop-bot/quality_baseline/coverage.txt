@@ -35,7 +35,7 @@
 ./internal/harness/agy/agytest 86.2
 ./internal/harness/builtin 100.0
 ./internal/harness/claudecode 97.2
-./internal/harness/codex 90.5
+./internal/harness/codex 90.6
 ./internal/harness/conformance 96.7
 ./internal/harness/conformance/scripted 91.0
 ./internal/harness/driverkit 100.0
@@ -43,9 +43,9 @@
 ./internal/harness/fake/faketest 94.3
 ./internal/harness/pi 95.4
 ./internal/harness/registry 97.5
-./internal/harness/rpcdriver 98.3
-./internal/harness/rpcdriver/rpctest 93.4
-./internal/harness/rpchost 84.7
+./internal/harness/rpcdriver 98.7
+./internal/harness/rpcdriver/rpctest 94.6
+./internal/harness/rpchost 86.2
 ./internal/harness/rpchost/rpchosttest 91.3
 ./internal/harness/sessionhost 93.7
 ./internal/harness/sessionhost/tmuxtest 98.3
@@ -61,7 +61,7 @@
 ./internal/paths/pathstest 100.0
 ./internal/platform 100.0
 ./internal/retention 94.9
-./internal/reviews 97.1
+./internal/reviews 99.1
 ./internal/scriptedmodel 94.5
 ./internal/service 87.5
 ./internal/service/servicetest 100.0
@@ -89,6 +89,6 @@
 ./internal/webapi/management 92.6
 ./internal/webapi/media 86.9
 ./internal/webapi/reads 91.5
-./internal/webapi/terminal 90.9
-./internal/worktree 87.6
-total 93.1
+./internal/webapi/terminal 91.8
+./internal/worktree 88.0
+total 93.2
