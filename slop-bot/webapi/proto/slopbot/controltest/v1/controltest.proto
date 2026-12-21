@@ -1,0 +1,151 @@
+syntax = "proto3";
+
+// A schema for internal/control's own tests: a method of each kind the
+// control layer serves. The daemon doesn't serve it.
+package slopbot.controltest.v1;
+
+import "slopbot/v1/common.proto";
+import "slopbot/v1/options.proto";
+
+option go_package = "github.com/lowaa/slop-factory/slop-bot/internal/api/gen/slopbot/controltest/v1;controltestv1";
+
+service ControlTestService {
+  rpc WhoAmI(WhoAmIRequest) returns (WhoAmIResponse) {
+    option (slopbot.v1.caller) = CALLER_ANY;
+  }
+  rpc Mine(MineRequest) returns (MineResponse) {
+    option (slopbot.v1.caller) = CALLER_USER_ONLY;
+  }
+  rpc Theirs(TheirsRequest) returns (TheirsResponse) {
+    option (slopbot.v1.caller) = CALLER_AGENT_ONLY;
+  }
+  rpc Fail(FailRequest) returns (FailResponse) {
+    option (slopbot.v1.caller) = CALLER_ANY;
+  }
+  rpc Echo(EchoRequest) returns (EchoResponse) {
+    option (slopbot.v1.caller) = CALLER_ANY;
+  }
+  rpc Hang(HangRequest) returns (HangResponse) {
+    option (slopbot.v1.caller) = CALLER_ANY;
+  }
+  rpc Hello(HelloRequest) returns (HelloResponse) {
+    option (slopbot.v1.caller) = CALLER_ANY;
+  }
+  rpc Count(CountRequest) returns (stream CountResponse) {
+    option (slopbot.v1.caller) = CALLER_ANY;
+  }
+  rpc MyCount(MyCountRequest) returns (stream MyCountResponse) {
+    option (slopbot.v1.caller) = CALLER_USER_ONLY;
+  }
+  rpc Forever(ForeverRequest) returns (stream ForeverResponse) {
+    option (slopbot.v1.caller) = CALLER_ANY;
+  }
+  rpc Cut(CutRequest) returns (stream CutResponse) {
+    option (slopbot.v1.caller) = CALLER_ANY;
+  }
+  rpc Broken(BrokenRequest) returns (stream BrokenResponse) {
+    option (slopbot.v1.caller) = CALLER_ANY;
+  }
+  // Unlabelled has no caller: nothing may serve it.
+  rpc Unlabelled(UnlabelledRequest) returns (UnlabelledResponse);
+}
+
+message WhoAmIRequest {}
+
+message WhoAmIResponse {
+  int64 kind = 1;
+  string agent = 2;
+  string ticket = 3;
+  int64 pid = 4;
+}
+
+message MineRequest {}
+
+message MineResponse {}
+
+message TheirsRequest {}
+
+message TheirsResponse {}
+
+message FailRequest {
+  string what = 1;
+}
+
+message FailResponse {}
+
+message EchoRequest {
+  string text = 1;
+}
+
+// EchoRequestNewer is EchoRequest as a newer build knows it.
+message EchoRequestNewer {
+  string text = 1;
+  string extra = 2;
+}
+
+message EchoResponse {
+  string text = 1;
+}
+
+message HangRequest {}
+
+message HangResponse {}
+
+message HelloRequest {}
+
+message HelloResponse {
+  string text = 1;
+}
+
+message Line {
+  string text = 1;
+}
+
+message CountRequest {}
+
+message CountResponse {
+  oneof item {
+    slopbot.v1.StreamOpened opened = 1;
+    Line line = 2;
+  }
+}
+
+message MyCountRequest {}
+
+message MyCountResponse {
+  oneof item {
+    slopbot.v1.StreamOpened opened = 1;
+    Line line = 2;
+  }
+}
+
+message ForeverRequest {}
+
+message ForeverResponse {
+  oneof item {
+    slopbot.v1.StreamOpened opened = 1;
+    Line line = 2;
+  }
+}
+
+message CutRequest {}
+
+message CutResponse {
+  oneof item {
+    slopbot.v1.StreamOpened opened = 1;
+    Line line = 2;
+  }
+}
+
+message BrokenRequest {}
+
+message BrokenResponse {
+  oneof item {
+    slopbot.v1.StreamOpened opened = 1;
+    Line line = 2;
+  }
+}
+
+message UnlabelledRequest {}
+
+message UnlabelledResponse {}

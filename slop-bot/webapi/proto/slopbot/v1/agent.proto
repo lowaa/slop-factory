@@ -1,0 +1,64 @@
+syntax = "proto3";
+
+package slopbot.v1;
+
+import "slopbot/v1/decision.proto";
+import "slopbot/v1/options.proto";
+
+option go_package = "github.com/lowaa/slop-factory/slop-bot/internal/api/gen/slopbot/v1;slopbotv1";
+
+// AgentService is the agents' own verbs: each acts on the calling agent's
+// ticket. A proxy that speaks for the user never forwards it.
+service AgentService {
+  rpc Ask(AskRequest) returns (AskResponse) {
+    option (caller) = CALLER_AGENT_ONLY;
+  }
+  rpc Discuss(DiscussRequest) returns (DiscussResponse) {
+    option (caller) = CALLER_AGENT_ONLY;
+  }
+  rpc ReadyToMerge(ReadyToMergeRequest) returns (ReadyToMergeResponse) {
+    option (caller) = CALLER_AGENT_ONLY;
+  }
+  rpc Done(DoneRequest) returns (DoneResponse) {
+    option (caller) = CALLER_AGENT_ONLY;
+  }
+  rpc SetNote(SetNoteRequest) returns (SetNoteResponse) {
+    option (caller) = CALLER_AGENT_ONLY;
+  }
+}
+
+message AskRequest {
+  string question = 1;
+  repeated string options = 2;
+  string recommend = 3;
+}
+
+message AskResponse {
+  Ask ask = 1;
+}
+
+message DiscussRequest {
+  string decision = 1;
+  repeated string options = 2;
+  string recommend = 3;
+}
+
+message DiscussResponse {}
+
+message ReadyToMergeRequest {
+  string pr = 1;
+}
+
+message ReadyToMergeResponse {}
+
+message DoneRequest {
+  string summary = 1;
+}
+
+message DoneResponse {}
+
+message SetNoteRequest {
+  string note = 1;
+}
+
+message SetNoteResponse {}

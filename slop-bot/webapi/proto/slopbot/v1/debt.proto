@@ -1,0 +1,87 @@
+syntax = "proto3";
+
+package slopbot.v1;
+
+import "google/protobuf/timestamp.proto";
+import "slopbot/v1/options.proto";
+
+option go_package = "github.com/lowaa/slop-factory/slop-bot/internal/api/gen/slopbot/v1;slopbotv1";
+
+// DebtService is the tech-debt log.
+service DebtService {
+  rpc AddDebt(AddDebtRequest) returns (AddDebtResponse) {
+    option (caller) = CALLER_ANY;
+  }
+  rpc ListDebt(ListDebtRequest) returns (ListDebtResponse) {
+    option (caller) = CALLER_ANY;
+  }
+  rpc GetDebt(GetDebtRequest) returns (GetDebtResponse) {
+    option (caller) = CALLER_ANY;
+  }
+  rpc CloseDebt(CloseDebtRequest) returns (CloseDebtResponse) {
+    option (caller) = CALLER_ANY;
+  }
+}
+
+message Debt {
+  int64 id = 1;
+  string repo = 2;
+  // Repo-relative; empty for the repo as a whole.
+  string path = 3;
+  int64 line = 4;
+  string kind = 5;
+  string body = 6;
+  // The ticket whose agent recorded it; empty for the user.
+  string recorded_by = 7;
+  google.protobuf.Timestamp created_at = 8;
+  // The live ticket filed to pay it down.
+  string paydown = 9;
+  bool open = 10;
+  google.protobuf.Timestamp closed_at = 11;
+  string close_reason = 12;
+  // The ticket that fixed it, if one did.
+  string closed_by = 13;
+}
+
+message AddDebtRequest {
+  string repo = 1;
+  // "path", "path:line" or "path:line:column", repo-relative.
+  string where = 2;
+  string kind = 3;
+  string body = 4;
+}
+
+message AddDebtResponse {
+  Debt debt = 1;
+  // An open item already said it: debt is that one, unchanged.
+  bool duplicate = 2;
+}
+
+message ListDebtRequest {
+  string repo = 1;
+  // Closed items too.
+  bool all = 2;
+}
+
+message ListDebtResponse {
+  repeated Debt debt = 1;
+}
+
+message GetDebtRequest {
+  string id = 1;
+}
+
+message GetDebtResponse {
+  Debt debt = 1;
+}
+
+message CloseDebtRequest {
+  string id = 1;
+  string reason = 2;
+  // The ticket that fixed it, if one did.
+  string ticket = 3;
+}
+
+message CloseDebtResponse {
+  Debt debt = 1;
+}

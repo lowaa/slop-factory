@@ -1,0 +1,26 @@
+syntax = "proto3";
+
+package slopbot.v1;
+
+import "google/protobuf/descriptor.proto";
+
+option go_package = "github.com/lowaa/slop-factory/slop-bot/internal/api/gen/slopbot/v1;slopbotv1";
+
+// Caller is who may call a method. The daemon refuses anyone else before
+// the method's handler runs, and a proxy reads it to tell the methods it may
+// forward for the user from the agents' own.
+enum Caller {
+  // A method that doesn't say is refused to everyone.
+  CALLER_UNSPECIFIED = 0;
+  // The user or an agent: the handler's rules decide what each may do.
+  CALLER_ANY = 1;
+  // An agent's token is refused.
+  CALLER_USER_ONLY = 2;
+  // The user is refused: the method acts on the calling agent.
+  CALLER_AGENT_ONLY = 3;
+}
+
+extend google.protobuf.MethodOptions {
+  // Every method sets it.
+  Caller caller = 50122;
+}

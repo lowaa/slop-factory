@@ -1,0 +1,248 @@
+syntax = "proto3";
+
+package slopbot.v1;
+
+import "google/protobuf/timestamp.proto";
+import "slopbot/v1/common.proto";
+import "slopbot/v1/debt.proto";
+import "slopbot/v1/options.proto";
+
+option go_package = "github.com/lowaa/slop-factory/slop-bot/internal/api/gen/slopbot/v1;slopbotv1";
+
+// TicketService is the tickets. Its own rules tell the user and the agents
+// apart where the methods don't.
+service TicketService {
+  rpc CreateTicket(CreateTicketRequest) returns (CreateTicketResponse) {
+    option (caller) = CALLER_ANY;
+  }
+  rpc ListTickets(ListTicketsRequest) returns (ListTicketsResponse) {
+    option (caller) = CALLER_ANY;
+  }
+  rpc GetTicket(GetTicketRequest) returns (GetTicketResponse) {
+    option (caller) = CALLER_ANY;
+  }
+  rpc UpdateTicket(UpdateTicketRequest) returns (UpdateTicketResponse) {
+    option (caller) = CALLER_ANY;
+  }
+  rpc AssignTicket(AssignTicketRequest) returns (AssignTicketResponse) {
+    option (caller) = CALLER_ANY;
+  }
+  rpc CommentOnTicket(CommentOnTicketRequest) returns (CommentOnTicketResponse) {
+    option (caller) = CALLER_ANY;
+  }
+  rpc AddBlocker(AddBlockerRequest) returns (AddBlockerResponse) {
+    option (caller) = CALLER_ANY;
+  }
+  rpc RemoveBlocker(RemoveBlockerRequest) returns (RemoveBlockerResponse) {
+    option (caller) = CALLER_ANY;
+  }
+  // RefreshReviews looks the ticket's reviews up on its repos' forges now.
+  rpc RefreshReviews(RefreshReviewsRequest) returns (RefreshReviewsResponse) {
+    option (caller) = CALLER_USER_ONLY;
+  }
+  // MoveTicket moves a started ticket's agent to another harness. It answers
+  // once the agent's stop is asked for.
+  rpc MoveTicket(MoveTicketRequest) returns (MoveTicketResponse) {
+    option (caller) = CALLER_USER_ONLY;
+  }
+}
+
+message Ticket {
+  string id = 1;
+  string title = 2;
+  string body = 3;
+  string status = 4;
+  string assignee = 5;
+  repeated TicketRef blocked_by = 6;
+  AgentSpec agent = 7;
+  bool auto_merge = 8;
+  bool urgent = 9;
+  string urgent_reason = 10;
+  bool background = 11;
+  Principal created_by = 12;
+  string parent = 13;
+  repeated string repos = 14;
+  repeated Comment comments = 15;
+  // On ListTickets and GetTicket.
+  repeated Review reviews = 16;
+  // The debt log items it pays down, on GetTicket.
+  repeated Debt debt = 17;
+  // Both directions, on GetTicket.
+  Blockers blockers = 18;
+  // The agents it has had, oldest first, on GetTicket.
+  repeated HarnessRun harnesses = 19;
+  // Why its agent spec can't run on this machine, when it can't.
+  string spec_error = 20;
+  google.protobuf.Timestamp created_at = 21;
+  google.protobuf.Timestamp updated_at = 22;
+}
+
+// TicketRef is the other end of a blocker.
+message TicketRef {
+  string id = 1;
+  string title = 2;
+  string status = 3;
+}
+
+message Comment {
+  string id = 1;
+  Principal author = 2;
+  string body = 3;
+  google.protobuf.Timestamp created_at = 4;
+}
+
+message Blockers {
+  repeated BlockerEdge blocked_by = 1;
+  repeated BlockerEdge blocks = 2;
+}
+
+message BlockerEdge {
+  TicketRef ticket = 1;
+  Principal added_by = 2;
+}
+
+// HarnessRun is one agent a ticket had.
+message HarnessRun {
+  string agent = 1;
+  AgentSpec spec = 2;
+  string state = 3;
+  google.protobuf.Timestamp started = 4;
+  // Unset until it has ended.
+  google.protobuf.Timestamp ended = 5;
+  // The harness a move took the ticket to from this agent.
+  string moved_to = 6;
+}
+
+message CreateTicketRequest {
+  string title = 1;
+  string body = 2;
+  string status = 3;
+  AgentSpec agent = 4;
+  bool auto_merge = 5;
+  bool urgent = 6;
+  string urgent_reason = 7;
+  bool background = 8;
+  repeated string repos = 9;
+  repeated string blocked_on = 10;
+  // Assign it to slop-bot's user.
+  bool assign = 11;
+  // The debt log items it pays down.
+  repeated int64 debt = 12;
+}
+
+message CreateTicketResponse {
+  Ticket ticket = 1;
+}
+
+message ListTicketsRequest {
+  // Any of these statuses; none for all.
+  repeated string status = 1;
+  // A user id, or "me"; set but empty for unassigned tickets.
+  optional string assignee = 2;
+}
+
+message ListTicketsResponse {
+  repeated Ticket tickets = 1;
+}
+
+message GetTicketRequest {
+  string id = 1;
+}
+
+message GetTicketResponse {
+  Ticket ticket = 1;
+}
+
+// UpdateTicketRequest changes the fields that are set.
+message UpdateTicketRequest {
+  string id = 1;
+  optional string title = 2;
+  optional string body = 3;
+  optional string status = 4;
+  AgentSpecChange agent = 5;
+  optional bool auto_merge = 6;
+  optional bool urgent = 7;
+  string urgent_reason = 8;
+  optional bool background = 9;
+  RepoList repos = 10;
+}
+
+// AgentSpecChange changes the fields that are set; an empty one goes back to
+// the configured default.
+message AgentSpecChange {
+  optional string harness = 1;
+  optional string model = 2;
+  optional string effort = 3;
+}
+
+message RepoList {
+  repeated string repos = 1;
+}
+
+message UpdateTicketResponse {
+  Ticket ticket = 1;
+}
+
+message AssignTicketRequest {
+  string id = 1;
+  // Empty unassigns; "me" is slop-bot's user.
+  string assignee = 2;
+}
+
+message AssignTicketResponse {
+  Ticket ticket = 1;
+}
+
+message CommentOnTicketRequest {
+  string id = 1;
+  string body = 2;
+}
+
+message CommentOnTicketResponse {
+  Comment comment = 1;
+}
+
+message AddBlockerRequest {
+  string id = 1;
+  // The ticket it waits on.
+  string on = 2;
+}
+
+message AddBlockerResponse {
+  Ticket ticket = 1;
+  bool changed = 2;
+}
+
+message RemoveBlockerRequest {
+  string id = 1;
+  string blocker = 2;
+}
+
+message RemoveBlockerResponse {
+  Ticket ticket = 1;
+  bool changed = 2;
+}
+
+message RefreshReviewsRequest {
+  string id = 1;
+}
+
+message RefreshReviewsResponse {
+  repeated Review reviews = 1;
+}
+
+message MoveTicketRequest {
+  string id = 1;
+  string harness = 2;
+  string model = 3;
+  string effort = 4;
+}
+
+message MoveTicketResponse {
+  // The agent stopping.
+  string agent = 1;
+  // The harness it ran on.
+  string from = 2;
+  // What the ticket's next agent starts with.
+  AgentSpec to = 3;
+}

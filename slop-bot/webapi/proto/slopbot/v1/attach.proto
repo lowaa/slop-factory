@@ -1,0 +1,110 @@
+syntax = "proto3";
+
+package slopbot.v1;
+
+import "slopbot/v1/common.proto";
+import "slopbot/v1/options.proto";
+
+option go_package = "github.com/lowaa/slop-factory/slop-bot/internal/api/gen/slopbot/v1;slopbotv1";
+
+// AttachService hands an agent to a person in its harness's own TUI. It only
+// makes sense on the daemon's machine: the caller runs a local command and
+// reports its pid, which must be the calling process's child. A proxy refuses
+// the whole service.
+service AttachService {
+  // Attach holds the agent for as long as the stream is open: the open
+  // stream is the lease.
+  rpc Attach(AttachRequest) returns (stream AttachResponse) {
+    option (caller) = CALLER_USER_ONLY;
+  }
+  // ReportLaunched is the TUI's pid, so that a hang-up can make sure it is
+  // gone before the conversation resumes.
+  rpc ReportLaunched(ReportLaunchedRequest) returns (ReportLaunchedResponse) {
+    option (caller) = CALLER_USER_ONLY;
+  }
+  rpc HandBack(HandBackRequest) returns (HandBackResponse) {
+    option (caller) = CALLER_USER_ONLY;
+  }
+  // Detach hands back an agent attached from another terminal.
+  rpc Detach(DetachRequest) returns (DetachResponse) {
+    option (caller) = CALLER_USER_ONLY;
+  }
+}
+
+message AttachRequest {
+  // An agent id, or a ticket id for its live agent.
+  string agent = 1;
+  // Names the attaching CLI, which holds the lease.
+  string holder = 2;
+  // Interrupt the agent's turn instead of waiting for it.
+  bool now = 3;
+  // Release the agent to the person for good.
+  bool no_resume = 4;
+  // The holder reconnecting after a daemon restart.
+  bool reattach = 5;
+}
+
+message AttachResponse {
+  oneof item {
+    StreamOpened opened = 1;
+    AttachFrame frame = 2;
+  }
+}
+
+message AttachFrame {
+  // "attached", "heartbeat", "detach" or "ended".
+  string type = 1;
+  Attachment attach = 2;
+  string reason = 3;
+}
+
+// Attachment is the attached agent, as the CLI shows and runs it.
+message Attachment {
+  string agent = 1;
+  string ticket = 2;
+  string title = 3;
+  string state = 4;
+  string note = 5;
+  repeated Message held = 6;
+  // The harness's TUI on the conversation; unset on a reattach.
+  Command command = 7;
+  // slop-bot no longer runs the agent, and nothing hands it back.
+  bool released = 8;
+  // The command joins the agent's running session, and detaching from it
+  // hands the agent back.
+  bool join = 9;
+}
+
+message Command {
+  string path = 1;
+  repeated string args = 2;
+  // The whole environment, the agent's token included.
+  repeated string env = 3;
+  string dir = 4;
+}
+
+message ReportLaunchedRequest {
+  string agent = 1;
+  string holder = 2;
+  int64 pid = 3;
+}
+
+message ReportLaunchedResponse {}
+
+message HandBackRequest {
+  string agent = 1;
+  string holder = 2;
+}
+
+message HandBackResponse {
+  // "resumed", "finished" or "ended".
+  string outcome = 1;
+}
+
+message DetachRequest {
+  string agent = 1;
+}
+
+message DetachResponse {
+  string outcome = 1;
+}

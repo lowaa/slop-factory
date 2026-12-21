@@ -1,0 +1,48 @@
+syntax = "proto3";
+
+package slopbot.v1;
+
+import "slopbot/v1/options.proto";
+
+option go_package = "github.com/lowaa/slop-factory/slop-bot/internal/api/gen/slopbot/v1;slopbotv1";
+
+// HookService is what harnesses call from their hooks, through the CLI. A
+// proxy that speaks for the user never forwards it.
+service HookService {
+  // CheckTool is the merge guard's verdict on a tool call about to run.
+  rpc CheckTool(CheckToolRequest) returns (CheckToolResponse) {
+    option (caller) = CALLER_ANY;
+  }
+  // RelayTuiHook is one hook a TUI harness ran in the agent's session.
+  rpc RelayTuiHook(RelayTuiHookRequest) returns (RelayTuiHookResponse) {
+    option (caller) = CALLER_AGENT_ONLY;
+  }
+}
+
+message CheckToolRequest {
+  // "shell", "mcp" or "other"; empty when tool is the harness's own name.
+  string kind = 1;
+  string server = 2;
+  string tool = 3;
+  string command = 4;
+  string cwd = 5;
+}
+
+message CheckToolResponse {
+  bool allow = 1;
+  // What merge the call was found to be, when it is one.
+  string merge = 2;
+  string reason = 3;
+}
+
+message RelayTuiHookRequest {
+  string session = 1;
+  string event = 2;
+  // What the harness passed on stdin.
+  bytes payload = 3;
+}
+
+message RelayTuiHookResponse {
+  // What the harness reads back on the hook's stdout.
+  bytes reply = 1;
+}

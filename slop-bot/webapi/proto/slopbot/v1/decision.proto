@@ -1,0 +1,84 @@
+syntax = "proto3";
+
+package slopbot.v1;
+
+import "google/protobuf/timestamp.proto";
+import "slopbot/v1/options.proto";
+import "slopbot/v1/ticket.proto";
+
+option go_package = "github.com/lowaa/slop-factory/slop-bot/internal/api/gen/slopbot/v1;slopbotv1";
+
+// DecisionService is what waits on the user: agents' questions and permission
+// asks, and the tickets in discussion.
+service DecisionService {
+  rpc ListAsks(ListAsksRequest) returns (ListAsksResponse) {
+    option (caller) = CALLER_USER_ONLY;
+  }
+  // AnswerPermission allows or denies the one tool call it was asked for.
+  rpc AnswerPermission(AnswerPermissionRequest) returns (AnswerPermissionResponse) {
+    option (caller) = CALLER_USER_ONLY;
+  }
+  rpc ListDiscussions(ListDiscussionsRequest) returns (ListDiscussionsResponse) {
+    option (caller) = CALLER_USER_ONLY;
+  }
+  rpc ResolveDiscussion(ResolveDiscussionRequest) returns (ResolveDiscussionResponse) {
+    option (caller) = CALLER_USER_ONLY;
+  }
+}
+
+// Ask is an agent's open question.
+message Ask {
+  int64 id = 1;
+  string agent = 2;
+  string question = 3;
+  repeated string options = 4;
+  string recommend = 5;
+  google.protobuf.Timestamp created_at = 6;
+  // Set on a permission ask, which only AnswerPermission answers.
+  Permission permission = 7;
+}
+
+// Permission is the tool call a permission ask is for.
+message Permission {
+  string tool = 1;
+  // JSON: the whole input, as the harness sent it.
+  bytes input = 2;
+  string cwd = 3;
+  string reason = 4;
+}
+
+message ListAsksRequest {}
+
+message ListAsksResponse {
+  repeated Ask asks = 1;
+}
+
+message AnswerPermissionRequest {
+  // The ask's id.
+  string ask = 1;
+  bool allow = 2;
+  // What a denied agent is told.
+  string reason = 3;
+}
+
+message AnswerPermissionResponse {}
+
+message ListDiscussionsRequest {}
+
+message ListDiscussionsResponse {
+  repeated Discussion discussions = 1;
+}
+
+// Discussion is a ticket in discussion, with the decision it waits on.
+message Discussion {
+  Ticket ticket = 1;
+  // The agent's request as it was written on the ticket; empty if none.
+  string decision = 2;
+}
+
+message ResolveDiscussionRequest {
+  string ticket = 1;
+  string resolution = 2;
+}
+
+message ResolveDiscussionResponse {}

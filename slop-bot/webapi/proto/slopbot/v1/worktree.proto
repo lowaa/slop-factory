@@ -1,0 +1,63 @@
+syntax = "proto3";
+
+package slopbot.v1;
+
+import "slopbot/v1/options.proto";
+
+option go_package = "github.com/lowaa/slop-factory/slop-bot/internal/api/gen/slopbot/v1;slopbotv1";
+
+// WorktreeService is the worktrees tickets have on the daemon's machine.
+service WorktreeService {
+  rpc ListWorktrees(ListWorktreesRequest) returns (ListWorktreesResponse) {
+    option (caller) = CALLER_USER_ONLY;
+  }
+  // CleanWorktrees removes one ticket's.
+  rpc CleanWorktrees(CleanWorktreesRequest) returns (CleanWorktreesResponse) {
+    option (caller) = CALLER_USER_ONLY;
+  }
+}
+
+message ListWorktreesRequest {}
+
+message ListWorktreesResponse {
+  repeated Worktree worktrees = 1;
+}
+
+message Worktree {
+  string ticket = 1;
+  string agent = 2;
+  string agent_state = 3;
+  string repo = 4;
+  string path = 5;
+  string branch = 6;
+  // "in_use", "kept", "released", "removable" or "unchecked".
+  string status = 7;
+  // What removing it would lose.
+  repeated WorktreeReason reasons = 8;
+  string error = 9;
+}
+
+message WorktreeReason {
+  // "uncommitted", "untracked", "unpushed", "locked", "nested" or
+  // "in_progress".
+  string kind = 1;
+  string detail = 2;
+}
+
+message CleanWorktreesRequest {
+  string ticket = 1;
+  // Discard what the worktrees hold.
+  bool force = 2;
+}
+
+message CleanWorktreesResponse {
+  repeated CleanedWorktree worktrees = 1;
+}
+
+message CleanedWorktree {
+  string repo = 1;
+  string path = 2;
+  bool removed = 3;
+  repeated WorktreeReason reasons = 4;
+  string error = 5;
+}

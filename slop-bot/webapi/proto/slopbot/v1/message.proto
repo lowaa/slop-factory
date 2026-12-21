@@ -1,0 +1,66 @@
+syntax = "proto3";
+
+package slopbot.v1;
+
+import "slopbot/v1/common.proto";
+import "slopbot/v1/options.proto";
+
+option go_package = "github.com/lowaa/slop-factory/slop-bot/internal/api/gen/slopbot/v1;slopbotv1";
+
+// MessageService is messages between the user and the agents. An inbox is
+// read, then acknowledged: a reader that loses the answer reads the same
+// messages again rather than losing them.
+service MessageService {
+  rpc Tell(TellRequest) returns (TellResponse) {
+    option (caller) = CALLER_ANY;
+  }
+  // GetInbox is the caller's unread messages.
+  rpc GetInbox(GetInboxRequest) returns (GetInboxResponse) {
+    option (caller) = CALLER_ANY;
+  }
+  rpc AckInbox(AckInboxRequest) returns (AckInboxResponse) {
+    option (caller) = CALLER_ANY;
+  }
+  // GetInboxLog is the message history.
+  rpc GetInboxLog(GetInboxLogRequest) returns (GetInboxLogResponse) {
+    option (caller) = CALLER_USER_ONLY;
+  }
+}
+
+message TellRequest {
+  // "user", an agent id, or a ticket id; ignored with all.
+  string to = 1;
+  string text = 2;
+  bool all = 3;
+  bool interrupt = 4;
+  // Authorises the agent to merge its ticket's work (user only).
+  bool merge = 5;
+}
+
+message TellResponse {
+  int64 recipients = 1;
+}
+
+message GetInboxRequest {}
+
+message GetInboxResponse {
+  repeated Message messages = 1;
+}
+
+message AckInboxRequest {
+  // The messages shown; ids that aren't the caller's are skipped.
+  repeated int64 ids = 1;
+}
+
+message AckInboxResponse {
+  int64 read = 1;
+}
+
+message GetInboxLogRequest {
+  // An agent id, to see only its messages.
+  string target = 1;
+}
+
+message GetInboxLogResponse {
+  repeated Message messages = 1;
+}
