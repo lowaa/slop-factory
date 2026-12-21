@@ -1,24 +1,10 @@
 import { h } from "../dom";
-import { humanize } from "../columns";
+import { agentStateLabel } from "../agent_state";
 import { timeAgo } from "../format";
 import type { AgentStatus, Ticket } from "../types";
 import { SessionTranscript } from "./transcript_panel";
 import "./agents_panel.scss";
 
-/**
- * Agent state is the internal FSM leaf. `waiting_merge` is also what
- * `slop-bot wait` parks on, so a lead waiting between child sweeps shows
- * waiting_merge while its epic is still lead_working: name the ticket's
- * workflow context rather than calling every parked lead "Waiting Merge".
- */
-function stateLabel(agent: AgentStatus, stage?: string): string {
-  if (agent.state === "waiting_merge") {
-    if (stage === "in_review" || stage === "reviewing") return "Waiting for review";
-    if (stage === "approved" || stage === "merging") return "Waiting to merge";
-    return "Waiting";
-  }
-  return agent.parked_at ? `${humanize(agent.state)} (parked)` : humanize(agent.state);
-}
 
 interface DetailView {
   stateEl: HTMLElement;
@@ -214,7 +200,7 @@ export class AgentsPanel {
           h(
             "div",
             { class: "agents__row-head" },
-            h("span", { class: `agents__state agents__state--${agent.state}`, "data-testid": "agent-row-state", text: stateLabel(agent, stage) }),
+            h("span", { class: `agents__state agents__state--${agent.state}`, "data-testid": "agent-row-state", text: agentStateLabel(agent.state, stage, Boolean(agent.parked_at)) }),
             h("span", { class: "agents__id", text: agent.id }),
           ),
           h(
@@ -293,7 +279,7 @@ export class AgentsPanel {
     const view = this.detail;
     if (!view) return;
     view.stateEl.className = `agents__state agents__state--${agent.state}`;
-    view.stateEl.textContent = stateLabel(agent, this.stages.get(agent.ticket));
+    view.stateEl.textContent = agentStateLabel(agent.state, this.stages.get(agent.ticket), Boolean(agent.parked_at));
     view.idEl.textContent = agent.id;
     view.endedEl.hidden = !this.activeEnded;
 

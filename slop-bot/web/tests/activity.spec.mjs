@@ -45,7 +45,7 @@ test.describe("activity dropdown", () => {
     await expect(rows.nth(1).getByTestId("activity-detail")).toContainText("agent t4-dev");
     await expect(rows.nth(1).getByTestId("activity-detail")).toContainText("was Idle");
     await expect(rows.nth(2).getByTestId("activity-type")).toHaveText("Agent state");
-    await expect(rows.nth(2).getByTestId("activity-detail")).toContainText("Working → Waiting Merge");
+    await expect(rows.nth(2).getByTestId("activity-detail")).toContainText("Working → Waiting");
     await expect(rows.nth(3).getByTestId("activity-detail")).toContainText("by agent t1-lead (ticket #1)");
     await expect(rows.nth(4).getByTestId("activity-detail")).toContainText("by you");
 
