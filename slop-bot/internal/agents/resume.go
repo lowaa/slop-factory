@@ -302,7 +302,7 @@ func (a *agent) syncWorktrees(ctx context.Context, gen int) (agentfsm.Event, boo
 		added = append(added, w)
 	}
 	if err != nil {
-		a.hand(a.userNoteOp(fmt.Sprintf("couldn't make the worktrees for ticket %s's new repos: %v", t.ID, err)))
+		a.hand(a.userNoteOp(fmt.Sprintf("couldn't make the worktrees for ticket %s's new repos: %v", t.ID, err), false))
 	}
 	if len(added) == 0 {
 		return done, true // over, with nothing to say

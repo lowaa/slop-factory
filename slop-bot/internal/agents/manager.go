@@ -580,18 +580,43 @@ func (m *Manager) tellUser(ctx context.Context, from ident.AgentID, body string)
 	}
 }
 
+// tellUserOnce is tellUser for a notice that may repeat while nothing has
+// changed (state.Messages.EnqueueOnce).
+func (m *Manager) tellUserOnce(ctx context.Context, from ident.AgentID, body string) {
+	if err := m.queueUserNoteOnce(ctx, from, body); err != nil {
+		m.opts.Logger.Warn("agents: telling the user", "err", err)
+	}
+}
+
 // queueUserNote is tellUser, giving back a failure to queue the message:
 // one not queued isn't logged as told.
 func (m *Manager) queueUserNote(ctx context.Context, from ident.AgentID, body string) error {
-	sender := state.UserParty
-	if from != "" {
-		sender = state.AgentParty(from)
-	}
-	if _, err := m.opts.State.Messages.Enqueue(ctx, &state.NewMessage{From: sender, To: state.UserParty, Kind: state.KindSystem, Body: body}); err != nil {
+	if _, err := m.opts.State.Messages.Enqueue(ctx, userNote(from, body)); err != nil {
 		return err
 	}
 	m.event(ctx, EventUserTold, from, "", &api.UserToldPayload{Body: body})
 	return nil
+}
+
+// queueUserNoteOnce is tellUserOnce, giving back a failure to queue the
+// message. One that already stands isn't logged as told again.
+func (m *Manager) queueUserNoteOnce(ctx context.Context, from ident.AgentID, body string) error {
+	queued, err := m.opts.State.Messages.EnqueueOnce(ctx, userNote(from, body))
+	if err != nil || !queued {
+		return err
+	}
+	m.event(ctx, EventUserTold, from, "", &api.UserToldPayload{Body: body})
+	return nil
+}
+
+// userNote is a system message to the user about agent from, or from
+// slop-bot itself when that is empty.
+func userNote(from ident.AgentID, body string) *state.NewMessage {
+	sender := state.UserParty
+	if from != "" {
+		sender = state.AgentParty(from)
+	}
+	return &state.NewMessage{From: sender, To: state.UserParty, Kind: state.KindSystem, Body: body}
 }
 
 // newAgentID is t<ticket>-<64 random bits>: unique across every machine

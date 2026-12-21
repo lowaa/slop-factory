@@ -47,7 +47,7 @@ func withReviews(t *testing.T, rv *fakeReviews) (*declaring, *[]string) {
 	x := newDeclaring(t, tickets.StatusInProgress)
 	x.v.reviews = rv
 	var told []string
-	x.v.tellUser = func(_ context.Context, _ ident.AgentID, body string) { told = append(told, body) }
+	x.v.tellUserOnce = func(_ context.Context, _ ident.AgentID, body string) { told = append(told, body) }
 	return x, &told
 }
 

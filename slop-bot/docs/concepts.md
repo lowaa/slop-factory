@@ -486,6 +486,12 @@ instruction. A loop guard stops ping-pong and flooding: at most 30
 messages a minute from one sender, and 20 between one pair in ten minutes,
 after which the user is told.
 
+A notice to you that can repeat with nothing changed (an agent stalled again,
+the same turn failure, ready to merge, needs a decision, a kept worktree, a
+harness's warning) isn't sent again while the earlier one is unread. Once
+anything but a nudge has been sent to the agent, or you have read the notice,
+the next one is new.
+
 ## Slots
 
 Two limits bound how many agents run. Both are counted per daemon.
