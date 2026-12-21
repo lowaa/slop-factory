@@ -18,8 +18,7 @@ func TestASuccessfulDoneSendsNoFailureNotice(t *testing.T) {
 	f := newFixture(t, "")
 	tk := f.file("t", func(nt *tickets.NewTicket) { nt.Status = tickets.StatusOpen })
 	s := f.session()
-	f.user(s)
-	a := f.agentFor(tk.ID)
+	a := f.kickedOff(s, tk.ID)
 	f.turn(s, func() {
 		require.NoError(t, f.mgr.Done(f.ctx(), ident.AgentPrincipal(a.ID, tk.ID), "Exported as CSV."))
 	})

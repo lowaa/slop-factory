@@ -75,7 +75,9 @@ type harnessHooks struct {
 	// error fails it.
 	start func(ctx context.Context, ws *harness.Workspace, resume *harness.ConversationRef) error
 	// send runs before each Send; an error fails it, nothing sent.
-	send    func(ctx context.Context, agent ident.AgentID, msg *harness.Message) error
+	send func(ctx context.Context, agent ident.AgentID, msg *harness.Message) error
+	// sent runs after each Send the harness took, before Send returns.
+	sent    func(agent ident.AgentID)
 	noSteer bool
 	// stop runs before each Stop.
 	stop func(agent ident.AgentID)
@@ -141,6 +143,18 @@ func (h *harnessHooks) onStop(agent ident.AgentID) {
 	h.mu.Unlock()
 	if stop != nil {
 		stop(agent)
+	}
+}
+
+func (h *harnessHooks) onSent(agent ident.AgentID) {
+	if h == nil {
+		return
+	}
+	h.mu.Lock()
+	sent := h.sent
+	h.mu.Unlock()
+	if sent != nil {
+		sent(agent)
 	}
 }
 
@@ -231,7 +245,11 @@ func (c *hookedConversation) Send(ctx context.Context, msg *harness.Message) err
 		c.held = append(c.held, msg)
 		return nil
 	}
-	return c.Conversation.Send(ctx, msg)
+	if err := c.Conversation.Send(ctx, msg); err != nil {
+		return err
+	}
+	c.hooks.onSent(c.agent)
+	return nil
 }
 
 func (c *hookedConversation) AnswerPermission(ctx context.Context, a *harness.PermissionAnswer) error {
@@ -865,6 +883,7 @@ func (f *fixture) awaitExcept(typ string, match, unexpected func(*state.Event) b
 			f.cursor = evs[i].Seq
 			e := &evs[i]
 			if string(e.Type) == typ && (match == nil || match(e)) {
+				f.published(e)
 				return e
 			}
 			if unexpected != nil && unexpected(e) {
@@ -874,7 +893,16 @@ func (f *fixture) awaitExcept(typ string, match, unexpected func(*state.Event) b
 	}
 }
 
-// ofType matches an event of any of typs, for agent when it isn't "".
+// published waits, for a move of an agent's state, until the agent has
+// published it: the move is logged first, and what the manager decides by
+// (whether it can be parked, or moved) is what the agent published.
+func (f *fixture) published(e *state.Event) {
+	f.t.Helper()
+	if string(e.Type) == agents.EventState && e.Agent != "" {
+		f.mgr.Handled(f.ctx(), e.Agent)
+	}
+}
+
 // count is how many events logged so far match.
 func (f *fixture) count(match func(*state.Event) bool) int {
 	f.t.Helper()
@@ -889,6 +917,7 @@ func (f *fixture) count(match func(*state.Event) bool) int {
 	return n
 }
 
+// ofType matches an event of any of typs, for agent when it isn't "".
 func ofType(agent ident.AgentID, typs ...string) func(*state.Event) bool {
 	return func(e *state.Event) bool {
 		return (agent == "" || e.Agent == agent) && slices.Contains(typs, string(e.Type))
@@ -933,6 +962,26 @@ func (f *fixture) user(s *fake.Session) *fake.Report {
 	r, err := s.Expect(f.ctx(), fake.RepUser)
 	require.NoError(f.t, err)
 	return r
+}
+
+// startSettled waits until the start of ticket's agent has settled, and the
+// agent has handled every event it was given before that: what it was
+// kicked off with reaches the harness while its start still holds a place,
+// its delivery still unheard of by its machine.
+func (f *fixture) startSettled(ticket ident.TicketID) *state.Agent {
+	f.t.Helper()
+	require.NoError(f.t, f.mgr.WaitStart(f.ctx(), ticket), "ticket %s's start never settled", ticket)
+	a := f.agentFor(ticket)
+	f.mgr.Handled(f.ctx(), a.ID)
+	return a
+}
+
+// kickedOff reads the kick-off of ticket's new agent from s, and waits for
+// its start to settle.
+func (f *fixture) kickedOff(s *fake.Session, ticket ident.TicketID) *state.Agent {
+	f.t.Helper()
+	f.user(s)
+	return f.startSettled(ticket)
 }
 
 // turn plays one turn: the fake starts it, runs mid, and ends it.
@@ -986,7 +1035,7 @@ func TestAnAgentThatStopsWithoutSayingWhyIsNudgedThenStalled(t *testing.T) {
 	f := newFixture(t, oneSlot)
 	tk := f.file("t", nil)
 	s := f.session()
-	f.user(s)
+	f.kickedOff(s, tk.ID)
 	f.turn(s, nil)
 	nudge := f.user(s)
 	assert.Contains(t, nudge.Text, "without saying why")
@@ -997,13 +1046,43 @@ func TestAnAgentThatStopsWithoutSayingWhyIsNudgedThenStalled(t *testing.T) {
 	f.await(agents.EventUserTold, func(e *state.Event) bool { return e.Agent == f.agentFor(tk.ID).ID })
 }
 
+// The kick-off is sent off the agent's actor, so its turn can begin, end
+// and be nudged before the machine hears the kick-off went. Hearing it then
+// mustn't end the run of nudges, nor count a turn that is over as begun.
+func TestAKickOffHeardOfAfterItsTurnDoesntEndTheRunOfNudges(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, oneSlot)
+	release := make(chan struct{})
+	var kickOff sync.Once
+	f.hooks.set(func(h *harnessHooks) {
+		h.sent = func(ident.AgentID) { kickOff.Do(func() { <-release }) }
+	})
+	tk := f.file("t", nil)
+	s := f.session()
+	f.user(s)
+	f.turn(s, nil)
+	f.user(s) // the first nudge
+	close(release)
+	f.startSettled(tk.ID)
+
+	f.turn(s, nil)
+	f.user(s) // the second, and last
+	f.turn(s, nil)
+	nudges := 0
+	f.awaitExcept(agents.EventState, toState(state.StateStalled), func(e *state.Event) bool {
+		if string(e.Type) == agents.EventNudged {
+			nudges++
+		}
+		return nudges > 2
+	})
+}
+
 func TestAskWaitsForTheUserAndTellAnswersIt(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "")
 	tk := f.file("t", nil)
 	s := f.session()
-	f.user(s)
-	a := f.agentFor(tk.ID)
+	a := f.kickedOff(s, tk.ID)
 	f.turn(s, func() {
 		_, err := f.mgr.Ask(f.ctx(), ident.AgentPrincipal(a.ID, tk.ID), "CSV or XLSX?", []string{"CSV", "XLSX"}, "CSV")
 		require.NoError(t, err)
@@ -1028,8 +1107,7 @@ func TestDoneFinishesTheTicketAndCleansUp(t *testing.T) {
 	f := newFixture(t, "")
 	tk := f.file("t", func(nt *tickets.NewTicket) { nt.Status = tickets.StatusOpen })
 	s := f.session()
-	f.user(s)
-	a := f.agentFor(tk.ID)
+	a := f.kickedOff(s, tk.ID)
 	f.turn(s, func() {
 		require.NoError(t, f.mgr.Done(f.ctx(), ident.AgentPrincipal(a.ID, tk.ID), "Exported as CSV."))
 	})
@@ -1056,8 +1134,7 @@ func TestACleanupThatRemovedButFailedTellsTheUser(t *testing.T) {
 	f.wts.mu.Unlock()
 	tk := f.file("t", func(nt *tickets.NewTicket) { nt.Status = tickets.StatusOpen })
 	s := f.session()
-	f.user(s)
-	a := f.agentFor(tk.ID)
+	a := f.kickedOff(s, tk.ID)
 	f.turn(s, func() {
 		require.NoError(t, f.mgr.Done(f.ctx(), ident.AgentPrincipal(a.ID, tk.ID), "Exported as CSV."))
 	})
@@ -1101,8 +1178,7 @@ func TestAnAnsweredAgentWaitsForASlotAheadOfNewWork(t *testing.T) {
 	f := newFixture(t, oneSlot)
 	first := f.file("first", nil)
 	s1 := f.session()
-	f.user(s1)
-	a1 := f.agentFor(first.ID)
+	a1 := f.kickedOff(s1, first.ID)
 	f.turn(s1, func() {
 		_, err := f.mgr.Ask(f.ctx(), ident.AgentPrincipal(a1.ID, first.ID), "?", nil, "")
 		require.NoError(t, err)
@@ -1135,8 +1211,7 @@ func TestAMidTurnTellSteers(t *testing.T) {
 	f := newFixture(t, "")
 	tk := f.file("t", nil)
 	s := f.session()
-	f.user(s)
-	a := f.agentFor(tk.ID)
+	a := f.kickedOff(s, tk.ID)
 	f.do(s, fake.Command{Cmd: fake.CmdTurnStart})
 	f.await(agents.EventState, toState(state.StateRefining))
 	_, err := f.mgr.Tell(f.ctx(), ident.UserPrincipal(), string(tk.ID), "main is red", false)
@@ -1155,8 +1230,7 @@ func TestAnotherAgentsMessageIsMarkedAsInformation(t *testing.T) {
 	f.user(s1)
 	two := f.file("two", nil)
 	s2 := f.session()
-	f.user(s2)
-	a1 := f.agentFor(one.ID)
+	a1 := f.kickedOff(s2, one.ID)
 	_, err := f.mgr.Tell(f.ctx(), ident.AgentPrincipal(a1.ID, one.ID), string(two.ID), "I'm changing paths.go", false)
 	require.NoError(t, err)
 	got := f.user(s2)

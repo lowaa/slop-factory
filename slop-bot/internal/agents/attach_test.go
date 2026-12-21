@@ -26,7 +26,7 @@ func (f *fixture) working(title string) (*fake.Session, *state.Agent) {
 	f.t.Helper()
 	tk := f.file(title, nil)
 	s := f.session()
-	f.user(s)
+	f.kickedOff(s, tk.ID)
 	f.do(s, fake.Command{Cmd: fake.CmdTurnStart})
 	f.await(agents.EventState, toState(state.StateRefining))
 	return s, f.agentFor(tk.ID)

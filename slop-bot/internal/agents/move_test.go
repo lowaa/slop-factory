@@ -216,8 +216,7 @@ func TestAMoveToAHeldHarnessIsRefused(t *testing.T) {
 	f := newFixtureFor(t, moveCfg, bothHarnesses)
 	reporter := f.file("reporter", func(nt *tickets.NewTicket) { nt.Agent.Harness = "codex" })
 	rs := f.session()
-	f.user(rs)
-	ra := f.agentFor(reporter.ID)
+	ra := f.kickedOff(rs, reporter.ID)
 	f.turn(rs, func() {
 		f.do(rs, fake.Command{Cmd: fake.CmdLimit, Used: 99, ResetsAt: t0.Add(time.Hour).Unix()})
 		f.ask(ident.AgentPrincipal(ra.ID, reporter.ID))
