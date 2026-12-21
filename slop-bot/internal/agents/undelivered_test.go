@@ -19,9 +19,8 @@ func TestAMessageTheSessionHeldReachesTheResumedOne(t *testing.T) {
 	f := newFixture(t, "")
 	tk := f.file("t", nil)
 	s := f.session()
-	f.user(s)
+	agent := f.kickedOff(s, tk.ID).ID
 	f.do(s, fake.Command{Cmd: fake.CmdTurnStart})
-	agent := f.agentFor(tk.ID).ID
 
 	f.hooks.set(func(h *harnessHooks) { h.hold = true })
 	_, err := f.mgr.Tell(f.ctx(), ident.UserPrincipal(), string(agent), "keep this", false)
