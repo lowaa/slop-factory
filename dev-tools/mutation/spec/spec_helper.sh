@@ -16,6 +16,7 @@
 #   STUB_READY           with STUB_GREMLINS_ORPHAN, a fifo gremlins says
 #                        "ready" on, then waits rather than exits
 #   STUB_GO_TEST_EXIT    what `go test` (the coverage run) exits with (default 0)
+#   STUB_GO_TEST_SLEEP   seconds `go test` takes (default 0)
 #   STUB_TIMEOUT_EXIT    timeout(1) exits with this instead of gremlins'
 #                        status, as when it cut gremlins off (default: none)
 #   STUB_MUTATION_EXIT   what the mutation CLI exits with (default 0)
@@ -26,7 +27,7 @@ stub_setup() {
   STUB_LOG="${SCRATCH}/log"
   : > "${STUB_LOG}"
   export STUB_LOG STUB_GO_LIST_EXIT=0 STUB_GO_BUILD_EXIT=0 STUB_GREMLINS_EXIT=0 \
-    STUB_GREMLINS_WRITE=1 STUB_GREMLINS_ORPHAN=0 STUB_GO_TEST_EXIT=0 STUB_TIMEOUT_EXIT='' STUB_GREMLINS_SAY='' STUB_GO_NAME='' STUB_MUTATION_EXIT=0 STUB_PROJECT="${SCRATCH}/repo/proj"
+    STUB_GREMLINS_WRITE=1 STUB_GREMLINS_ORPHAN=0 STUB_GO_TEST_EXIT=0 STUB_GO_TEST_SLEEP=0 STUB_TIMEOUT_EXIT='' STUB_GREMLINS_SAY='' STUB_GO_NAME='' STUB_MUTATION_EXIT=0 STUB_PROJECT="${SCRATCH}/repo/proj"
   STUB_GO_DIRS="${STUB_PROJECT}/internal/x
 ${STUB_PROJECT}/internal/y"
   export STUB_GO_DIRS
@@ -42,7 +43,10 @@ case "$1" in
       echo "${STUB_GO_NAME:-$(basename "${d}")} ${d}"
     done <<< "${STUB_GO_DIRS}"
     ;;
-  test) exit "${STUB_GO_TEST_EXIT}" ;;
+  test)
+    sleep "${STUB_GO_TEST_SLEEP:-0}"
+    exit "${STUB_GO_TEST_EXIT}"
+    ;;
   build)
     echo "GOWORK=${GOWORK-unset}" >> "${STUB_LOG}"
     ((STUB_GO_BUILD_EXIT == 0)) || exit "${STUB_GO_BUILD_EXIT}"

@@ -214,21 +214,23 @@ mutation_build() {
 # TempDir) goes with this script's scratch directory.
 mutation_run_package() {
   local gremlins="$1" pkg="$2" out="$3" tmp="$4" log="${3%.json}.log" profile="${3%.json}.cover"
-  local cap start elapsed rc=0
-  mapfile -t cap < <(mutation_cap "${MUTATION_PACKAGE_TIMEOUT:-7200}")
+  local limit="${MUTATION_PACKAGE_TIMEOUT:-7200}" cap start us rc=0
   mkdir -p "${tmp}/t"
-  local run=(env GOWORK=off "GOFLAGS=${GOFLAGS:+${GOFLAGS} }-count=1" "TMPDIR=${tmp}/t" "${cap[@]}")
+  local run=(env GOWORK=off "GOFLAGS=${GOFLAGS:+${GOFLAGS} }-count=1" "TMPDIR=${tmp}/t")
+  mapfile -t cap < <(mutation_cap "${limit}")
   start="$(mutation_now_us)"
-  mutation_session "${log}" "${run[@]}" go test -coverpkg "${pkg}" -coverprofile "${profile}" "${pkg}" || rc=$?
+  mutation_session "${log}" "${run[@]}" "${cap[@]}" go test -coverpkg "${pkg}" -coverprofile "${profile}" "${pkg}" || rc=$?
   ((rc == 0)) || {
     ((rc == 124 || rc == 137)) || echo "mutation.sh: the tests of ${pkg} failed before any mutant was run" >&2
     return "${rc}"
   }
-  elapsed="$(($(mutation_now_us) - start))us"
-  mutation_session "${log}" "${run[@]}" "${gremlins}" unleash \
+  us=$(($(mutation_now_us) - start))
+  # The cap is on the package in all: gremlins gets what the coverage run left.
+  mapfile -t cap < <(mutation_cap "$((limit - us / 1000000 > 1 ? limit - us / 1000000 : 1))" 2> /dev/null)
+  mutation_session "${log}" "${run[@]}" "${cap[@]}" "${gremlins}" unleash \
     --workers "$(mutation_workers)" \
     --timeout-coefficient "${MUTATION_TIMEOUT_COEFFICIENT:-10}" \
-    --coverage-profile "${profile}" --coverage-elapsed "${elapsed}" \
+    --coverage-profile "${profile}" --coverage-elapsed "${us}us" \
     --coverpkg "${pkg}" -o "${out}" "${pkg}"
 }
 
@@ -314,7 +316,7 @@ mutation_package() {
     if ((rc == 124 || rc == 137)); then
       echo "mutation.sh: ${pkg} was cut off at ${MUTATION_PACKAGE_TIMEOUT:-7200}s (MUTATION_PACKAGE_TIMEOUT), $(mutation_decided "${log}") mutants decided; its output:" >&2
     else
-      echo "mutation.sh: gremlins failed on ${pkg}; its output:" >&2
+      echo "mutation.sh: ${pkg} couldn't be measured; its output:" >&2
     fi
     tail -n 20 "${log}" >&2 || true
     return 1

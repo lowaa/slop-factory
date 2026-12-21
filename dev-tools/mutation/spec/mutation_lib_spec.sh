@@ -275,6 +275,17 @@ timeout -k 30 7200'
 timeout -k 30 42'
     End
 
+    It 'gives gremlins what the coverage run left of the cap'
+      MUTATION_PACKAGE_TIMEOUT=42
+      STUB_GO_TEST_SLEEP=2
+      STUB_GO_DIRS="$(project)/internal/x"
+      When run mutation_go "$(project)" --packages=./internal/x
+      The status should be success
+      The stderr should include 'gremlins'
+      The result of function timeout_calls should eq 'timeout -k 30 42
+timeout -k 30 40'
+    End
+
     It 'says when the cap cut a package off, and how far it got'
       MUTATION_PACKAGE_TIMEOUT=42
       STUB_TIMEOUT_EXIT=124
@@ -343,7 +354,7 @@ timeout -k 30 42'
       STUB_GREMLINS_EXIT=1
       When run mutation_go "$(project)" --packages=./internal/x
       The status should eq 2
-      The stderr should include 'gremlins failed on ./internal/x'
+      The stderr should include './internal/x couldn'"'"'t be measured'
       The stderr should include 'gremlins output for the log'
       The result of function mutation_calls should eq ''
     End
@@ -362,7 +373,7 @@ EOF
       export MUTATION_GREMLINS_REAL="${MUTATION_GREMLINS_BIN}" MUTATION_GREMLINS_BIN="${SCRATCH}/bin/gremlins_x"
       When run mutation_go "$(project)" --packages=./internal/x,./internal/y
       The status should eq 2
-      The stderr should include 'gremlins failed on ./internal/x'
+      The stderr should include './internal/x couldn'"'"'t be measured'
       The stderr should include '== gremlins ./internal/y'
       The stderr should include 'not measured: ./internal/x'
       The result of function mutation_calls should include '--result ./internal/y='
@@ -382,7 +393,7 @@ EOF
       STUB_GREMLINS_EXIT=1
       When run mutation_go "$(project)" --packages=./internal/x
       The status should eq 2
-      The stderr should include 'gremlins failed'
+      The stderr should include "couldn't be measured"
       The contents of file "${SCRATCH}/reports/proj/logs/__internal_x.log" should include 'gremlins output for the log'
     End
 
