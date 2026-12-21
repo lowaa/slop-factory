@@ -600,6 +600,18 @@ func (m *Manager) isWorkable(ctx context.Context, t *tickets.Ticket, moved bool)
 	if m.workable(t, moved) {
 		return true
 	}
+	// A task review whose reviewer ended without recording a verdict leaves
+	// the ticket in progress with no live agent and no pending move, which
+	// the checks above would strand. Make it workable again so the scheduler
+	// starts a fresh reviewer; the taken check keeps it from doubling up
+	// while one is live. An epic waiting on a human is role=lead, so it is
+	// untouched here.
+	if m.cfg().Workflow.Enabled && t.Status == tickets.StatusInProgress {
+		wf, err := m.opts.State.Workflow.Find(ctx, t.ID)
+		if err == nil && wf != nil && wf.Role == "review" && (wf.Stage == "in_review" || wf.Stage == "reviewing") {
+			return true
+		}
+	}
 	if !moved || !m.cfg().Workflow.Enabled || t.Status != tickets.StatusOpen || len(t.BlockedBy) == 0 {
 		return false
 	}

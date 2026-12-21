@@ -41,9 +41,11 @@ func RoleBrief(role, cli, id, extra string) string {
 - GitHub self-review: slop-bot's gh login is usually also the PR author, so GitHub refuses formal --approve / --request-changes reviews on your own PR. Do not rely on review state; leave a PR comment instead:
   - file/line feedback: use "gh api repos/<owner>/<repo>/pulls/<n>/comments" for inline threads if this login is allowed, otherwise list them as bullets ("path/to/file:42 — what is wrong").
   - finish with one comment whose verdict is clearly "LGTM" or "Needs work", followed by the reasons and what you checked.
-- Do not merge. Record the workflow decision LAST, after the PR comment, with:
+- Your verdict must be recorded in the workflow, not only on the PR. Do not merge. After the PR comment, run exactly one of these, and do not end your turn until one of them has run:
   - "%s review approve --note '...'" when the work is ready to merge
-  - "%s review request-changes --note '...'" with specific items for the dev to fix`, id, cli, cli)
+  - "%s review request-changes --note '...'" with specific items for the dev to fix
+  A PR comment alone records nothing: the workflow will not advance, the ticket stalls with no reviewer on it, and slop-bot starts a fresh reviewer over. If you genuinely cannot decide, "%s ask" rather than ending silently.
+- If you were started fresh and the PR already carries a verdict comment but no workflow decision was recorded, do not repost the comment — record the verdict that is already there with the matching command above.`, id, cli, cli, cli)
 	default:
 		return ""
 	}
