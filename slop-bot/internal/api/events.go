@@ -28,6 +28,13 @@ const (
 	// EventMoved is a ticket moved to another harness: its agent stops,
 	// and the next starts there with a handover.
 	EventMoved EventType = "ticket.moved" // MovedPayload
+	// The ticket feed's changes, recorded for the activity view.
+	EventTicketCreated          EventType = "ticket.created"           // TicketFeedPayload
+	EventTicketUpdated          EventType = "ticket.updated"           // TicketFeedPayload
+	EventTicketAssigned         EventType = "ticket.assigned"          // TicketFeedPayload
+	EventTicketCommented        EventType = "ticket.commented"         // TicketFeedPayload
+	EventTicketBlockersChanged  EventType = "ticket.blockers_changed" // TicketFeedPayload
+	EventTicketUnblocked        EventType = "ticket.unblocked"         // TicketFeedPayload
 	// EventSyncFailed is a ticket whose agent couldn't be brought in step with
 	// it, to be tried again. Its payload is a SyncFailedPayload.
 	EventSyncFailed EventType = "ticket.sync_failed"
@@ -161,6 +168,12 @@ type EndedPayload struct {
 // ErrorPayload is EventSpawnFailed's and EventMisconfigure's.
 type ErrorPayload struct {
 	Error string `json:"error"`
+}
+
+// TicketFeedPayload is a ticket-feed change recorded as an activity event.
+type TicketFeedPayload struct {
+	Kind string    `json:"kind"`
+	By   Principal `json:"by"`
 }
 
 // MovedPayload is EventMoved's: the harness the agent ran on and the spec

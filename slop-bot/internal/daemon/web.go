@@ -26,6 +26,10 @@ import (
 func (d *Daemon) webAPIHandler() http.Handler {
 	apiHandler := d.server.Handler(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/v1/activity" {
+				d.serveWebAPI(http.HandlerFunc(d.serveActivity), rw, r)
+				return
+			}
 			d.serveWebAPI(next, rw, r)
 		})
 	})

@@ -2,8 +2,10 @@ package agents
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 
+	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/briefing"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
@@ -117,4 +119,47 @@ func withRoleDefaults(asked, defaults tickets.AgentSpec) tickets.AgentSpec {
 		asked.Effort = defaults.Effort
 	}
 	return asked
+}
+
+// recordTicketEvent mirrors a ticketing feed event into the daemon's event
+// log so the Activity view can list ticket changes alongside agent activity.
+func (m *Manager) recordTicketEvent(ctx context.Context, ev tickets.TicketEvent) {
+	typ, ok := ticketEventType(ev.Kind)
+	if !ok {
+		return
+	}
+	by := api.Principal{Kind: "user"}
+	var agent ident.AgentID
+	if !ev.By.IsUser() {
+		by = api.Principal{Kind: "agent", Agent: string(ev.By.Agent), Ticket: string(ev.By.Ticket)}
+		agent = ev.By.Agent
+	}
+	payload, err := json.Marshal(api.TicketFeedPayload{Kind: string(ev.Kind), By: by})
+	if err != nil {
+		return
+	}
+	if _, err := m.opts.State.Events.Append(ctx, &state.NewEvent{
+		Type: state.EventType(typ), Agent: agent, Ticket: ev.Ticket, Payload: payload,
+	}); err != nil && ctx.Err() == nil {
+		m.opts.Logger.Warn("agents: recording ticket activity", "ticket", ev.Ticket, "kind", ev.Kind, "err", err)
+	}
+}
+
+func ticketEventType(kind tickets.EventKind) (api.EventType, bool) {
+	switch kind {
+	case tickets.EventCreated:
+		return api.EventTicketCreated, true
+	case tickets.EventUpdated:
+		return api.EventTicketUpdated, true
+	case tickets.EventAssigned:
+		return api.EventTicketAssigned, true
+	case tickets.EventCommented:
+		return api.EventTicketCommented, true
+	case tickets.EventBlockersChanged:
+		return api.EventTicketBlockersChanged, true
+	case tickets.EventUnblocked:
+		return api.EventTicketUnblocked, true
+	default:
+		return "", false
+	}
 }

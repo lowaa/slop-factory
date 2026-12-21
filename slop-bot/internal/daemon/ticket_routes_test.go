@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -30,7 +31,8 @@ func ids(ts *[]api.Ticket) []string {
 func TestTheTicketRoutesRoundTrip(t *testing.T) {
 	t.Parallel()
 	p := testPaths(t)
-	run(t, newDaemon(t, p), p)
+	d := newDaemon(t, p)
+	run(t, d, p)
 	ctx := context.Background()
 	user := userClient(p)
 
@@ -104,7 +106,8 @@ func TestTheTicketRoutesRoundTrip(t *testing.T) {
 func TestTheTicketRoutesAnswerWhatTheRulesRefuse(t *testing.T) {
 	t.Parallel()
 	p := testPaths(t)
-	run(t, newDaemon(t, p), p)
+	d := newDaemon(t, p)
+	run(t, d, p)
 	ctx := context.Background()
 	user := userClient(p)
 	tk, err := control.Call(ctx, user, api.CreateTicketRoute, &api.NewTicket{Title: "t", Status: "open"})
@@ -252,4 +255,32 @@ func TestUserTicketsUseTheConfiguredAutoMergeDefault(t *testing.T) {
 	explicit, err := control.Call(ctx, user, api.CreateTicketRoute, &api.NewTicket{Title: "explicit on", Status: "open", AutoMerge: &on})
 	require.NoError(t, err)
 	assert.True(t, explicit.AutoMerge)
+}
+
+func TestActivityListsRecentTicketEventsNewestFirst(t *testing.T) {
+	t.Parallel()
+	p := testPaths(t)
+	d := newDaemon(t, p)
+	run(t, d, p)
+	ctx := context.Background()
+	user := userClient(p)
+
+	tk, err := control.Call(ctx, user, api.CreateTicketRoute, &api.NewTicket{Title: "activity ticket", Status: "open"})
+	require.NoError(t, err)
+	title := "renamed activity ticket"
+	_, err = control.Call(ctx, user, api.UpdateTicketRoute, &api.TicketChange{Title: &title}, control.Params(tk.ID))
+	require.NoError(t, err)
+	assert.Eventually(t, func() bool {
+		events, err := d.state.Events.Recent(ctx, 100)
+		if err != nil {
+			return false
+		}
+		var types []api.EventType
+		for _, ev := range events {
+			if string(ev.Ticket) == string(tk.ID) {
+				types = append(types, api.EventType(ev.Type))
+			}
+		}
+		return len(types) >= 2 && types[0] == api.EventTicketCreated && types[1] == api.EventTicketUpdated
+	}, 5*time.Second, 20*time.Millisecond)
 }

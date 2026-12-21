@@ -1,4 +1,5 @@
 import { ApiError, api, setUnauthorizedHandler } from "./api";
+import { ActivityPopover } from "./components/activity_popover";
 import { AgentsPanel } from "./components/agents_panel";
 import { Board } from "./components/board";
 import { confirmDialog } from "./components/confirm_dialog";
@@ -11,6 +12,7 @@ import { tokenDialog } from "./components/token_dialog";
 import type { ModalHandle } from "./components/modal";
 import { h, clear } from "./dom";
 import type {
+  ActivityEvent,
   Comment,
   CreateTicketInput,
   InboxMessage,
@@ -64,6 +66,7 @@ export class App {
   private readonly graph: Graph;
   private readonly drawer: TicketDrawer;
   private readonly inboxPopover: InboxPopover;
+  private readonly activityPopover: ActivityPopover;
   private readonly agentsPanel: AgentsPanel;
   private readonly boardEl: HTMLElement;
   private readonly stateEl: HTMLElement;
@@ -80,6 +83,7 @@ export class App {
   private pollTimer: number | null = null;
   private inboxMessages: InboxMessage[] = [];
   private inboxUnread: InboxMessage[] = [];
+  private activityEvents: ActivityEvent[] = [];
 
   constructor(root: HTMLElement) {
     this.root = root;
@@ -91,6 +95,7 @@ export class App {
       onOpenSettings: () => void this.openSettings(),
       onInbox: () => void this.openInbox(),
       onAgents: () => void this.openAgents(),
+      onActivity: () => void this.openActivity(),
       onViewChange: (view) => this.setView(view),
     });
     this.headerView = header.view;
@@ -160,6 +165,11 @@ export class App {
       },
     });
 
+    this.activityPopover = new ActivityPopover({
+      onClose: () => {},
+      onOpenTicket: (ticket) => this.openTicket(ticket),
+    });
+
     this.agentsPanel = new AgentsPanel({
       onClose: () => {},
       onOpenTicket: (ticket) => this.openTicket(ticket),
@@ -167,7 +177,7 @@ export class App {
 
     const main = h("main", { class: "app-main" }, this.stateEl, this.boardEl, this.graph.el);
     const shell = h("div", { class: "app-shell" }, header.el, this.bannerEl, main);
-    this.root.append(shell, this.drawer.el, this.inboxPopover.el, this.agentsPanel.el, this.overlayEl);
+    this.root.append(shell, this.drawer.el, this.inboxPopover.el, this.activityPopover.el, this.agentsPanel.el, this.overlayEl);
 
     setUnauthorizedHandler(() => this.requireToken());
 
@@ -178,6 +188,10 @@ export class App {
       if (event.key !== "Escape" || document.querySelector("dialog[open]")) return;
       if (this.inboxPopover.isOpen()) {
         this.inboxPopover.close();
+        return;
+      }
+      if (this.activityPopover.isOpen()) {
+        this.activityPopover.close();
         return;
       }
       if (this.agentsPanel.isOpen()) {
@@ -192,6 +206,13 @@ export class App {
       if (!(target instanceof Element) || this.inboxPopover.el.contains(target)) return;
       if (target.closest('[data-testid="inbox-button"]')) return;
       this.inboxPopover.close();
+    });
+    document.addEventListener("pointerdown", (event) => {
+      if (!this.activityPopover.isOpen()) return;
+      const target = event.target;
+      if (!(target instanceof Element) || this.activityPopover.el.contains(target)) return;
+      if (target.closest('[data-testid="activity-button"]')) return;
+      this.activityPopover.close();
     });
     document.addEventListener("pointerdown", (event) => {
       if (!this.agentsPanel.isOpen()) return;
@@ -242,10 +263,10 @@ export class App {
     this.refreshing = (async () => {
       try {
         if (showBusy) this.headerView.setRefreshing(true);
-        await Promise.all([this.refreshList(), this.refreshDetail(), this.refreshInbox(), this.refreshStatus()]);
+        await Promise.all([this.refreshList(), this.refreshDetail(), this.refreshInbox(), this.refreshStatus(), this.refreshActivity()]);
         while (this.refreshQueued) {
           this.refreshQueued = false;
-          await Promise.all([this.refreshList(), this.refreshDetail(), this.refreshInbox(), this.refreshStatus()]);
+          await Promise.all([this.refreshList(), this.refreshDetail(), this.refreshInbox(), this.refreshStatus(), this.refreshActivity()]);
         }
       } finally {
         this.refreshing = null;
@@ -312,12 +333,34 @@ export class App {
     }
   }
 
+  private async refreshActivity(): Promise<void> {
+    if (!this.activityPopover.isOpen()) return;
+    try {
+      this.activityEvents = await api.activity();
+      this.activityPopover.show(this.activityEvents, this.state.tickets);
+    } catch (error) {
+      this.activityPopover.setError(errorText(error));
+    }
+  }
+
+  private async openActivity(): Promise<void> {
+    if (this.activityPopover.isOpen()) {
+      this.activityPopover.close();
+      return;
+    }
+    if (this.inboxPopover.isOpen()) this.inboxPopover.close();
+    if (this.agentsPanel.isOpen()) this.agentsPanel.close();
+    this.activityPopover.open();
+    void this.refreshActivity();
+  }
+
   private async openAgents(): Promise<void> {
     if (this.agentsPanel.isOpen()) {
       this.agentsPanel.close();
       return;
     }
     if (this.inboxPopover.isOpen()) this.inboxPopover.close();
+    if (this.activityPopover.isOpen()) this.activityPopover.close();
     this.agentsPanel.open();
     void this.refreshStatus();
   }
@@ -342,6 +385,8 @@ export class App {
       this.inboxPopover.close();
       return;
     }
+    if (this.activityPopover.isOpen()) this.activityPopover.close();
+    if (this.agentsPanel.isOpen()) this.agentsPanel.close();
     this.inboxPopover.open();
     if (this.inboxMessages.length === 0) this.inboxPopover.setLoading(true);
     else this.inboxPopover.show(this.inboxMessages, this.inboxUnread);

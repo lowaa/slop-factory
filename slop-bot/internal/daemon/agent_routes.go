@@ -331,6 +331,20 @@ func (ar *agentRoutes) streamEvents(r *control.Request, _ *api.None, out *contro
 	})
 }
 
+func isActivityEvent(t api.EventType) bool {
+	switch t {
+	case api.EventSpawned, api.EventResumed, api.EventState, api.EventNudged, api.EventAsked,
+		api.EventFinished, api.EventReleased, api.EventSpawnFailed, api.EventMisconfigure,
+		api.EventHeld, api.EventMoved, api.EventParked, api.EventParkRefused,
+		api.EventMergeAuthorised, api.EventMergeRefused, api.EventAttached, api.EventHandedBack,
+		api.EventTicketCreated, api.EventTicketUpdated, api.EventTicketAssigned, api.EventTicketCommented,
+		api.EventTicketBlockersChanged, api.EventTicketUnblocked:
+		return true
+	default:
+		return false
+	}
+}
+
 func (ar *agentRoutes) getAutonomy(r *control.Request, _ *api.None) (*api.Autonomy, error) {
 	return &api.Autonomy{Enabled: ar.autonomy.Autonomous(r.Context())}, nil
 }

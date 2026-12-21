@@ -44,6 +44,7 @@ export function mockApi(initialTickets, options = {}) {
     inbox: clone(options.inbox || []),
     endedPeers: new Set(options.endedPeers || []),
     agents: clone(options.agents || []),
+    activity: clone(options.activity || []),
   };
   const token = options.token || null;
 
@@ -134,6 +135,9 @@ export function mockApi(initialTickets, options = {}) {
       }
       if (method === "GET" && path === "/v1/status") {
         return respond(200, { agents: clone(state.agents), autonomy: true, budget: 170, outstanding: 0 });
+      }
+      if (method === "GET" && path === "/v1/activity") {
+        return respond(200, clone(state.activity));
       }
       if (method === "POST" && path === "/v1/tickets") {
         const now = new Date().toISOString();

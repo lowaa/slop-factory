@@ -41,12 +41,13 @@ func (m *Manager) schedule() {
 				feed = nil
 				continue
 			}
+			m.recordTicketEvent(ctx, ev)
 			syncs.add(ev)
 			// Whatever else the feed has ready joins this pass: a burst of
 			// events about a few tickets is one sync each and one
 			// evaluation, not one per event, which over a remote system
 			// would be a round trip each.
-			if !syncs.drain(feed) {
+			if !syncs.drain(feed, func(ev tickets.TicketEvent) { m.recordTicketEvent(ctx, ev) }) {
 				feed = nil
 			}
 			m.syncPending(ctx, syncs)
@@ -99,8 +100,9 @@ func (s *syncState) add(ev tickets.TicketEvent) {
 }
 
 // drain adds what the feed has ready, up to feedDrainMax, without waiting,
-// and reports whether the feed is still open.
-func (s *syncState) drain(feed <-chan tickets.TicketEvent) bool {
+// and reports whether the feed is still open. each, when given, sees every
+// drained event too.
+func (s *syncState) drain(feed <-chan tickets.TicketEvent, each ...func(tickets.TicketEvent)) bool {
 	for range feedDrainMax {
 		select {
 		case ev, ok := <-feed:
@@ -108,6 +110,9 @@ func (s *syncState) drain(feed <-chan tickets.TicketEvent) bool {
 				return false
 			}
 			s.add(ev)
+			for _, fn := range each {
+				fn(ev)
+			}
 		default:
 			return true
 		}

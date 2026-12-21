@@ -190,3 +190,12 @@ export interface Status {
   outstanding?: number;
 }
 
+
+export interface ActivityEvent {
+  seq: number;
+  at: string;
+  type: string;
+  agent?: string;
+  ticket?: string;
+  payload?: Record<string, unknown>;
+}
