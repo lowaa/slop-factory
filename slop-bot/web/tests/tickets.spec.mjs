@@ -120,6 +120,8 @@ test.describe("ticket dialogs and drawer", () => {
       { pos: 2, at: stamp, kind: "assistant", text: "Here is **the plan**" },
       { pos: 3, at: stamp, kind: "tool_call", tool: "bash", text: "ls -la" },
       { pos: 4, at: stamp, kind: "tool_result", tool: "bash", text: "README.md" },
+      { pos: 5, at: stamp, kind: "tool_call", tool: "team_room", text: '{"action":"pulse"}' },
+      { pos: 6, at: stamp, kind: "tool_result", tool: "team_room", text: "Team pulse (machine-wide)" },
     ];
     const api = mockApi(
       [
@@ -156,15 +158,22 @@ test.describe("ticket dialogs and drawer", () => {
     await expect(drawer.getByTestId("comment-form")).toBeHidden();
     await expect(blocks.nth(1).locator("strong")).toHaveText("the plan");
 
+    // Thinking and tool traffic starts unfolded, including team_room calls.
     const thinking = blocks.nth(1).getByTestId("transcript-thinking");
+    await expect(thinking).toHaveAttribute("open", "");
+    await expect(thinking.locator(".tx-fold__thinking")).toHaveText("Weighing the options");
+    await thinking.locator("summary").click();
     await expect(thinking).not.toHaveAttribute("open", "");
     await thinking.locator("summary").click();
-    await expect(thinking.locator(".tx-fold__thinking")).toHaveText("Weighing the options");
+    await expect(thinking).toHaveAttribute("open", "");
 
-    const tool = blocks.nth(1).getByTestId("transcript-tool-call");
-    await tool.locator("summary").click();
+    const tool = blocks.nth(1).getByTestId("transcript-tool-call").first();
+    await expect(tool).toHaveAttribute("open", "");
     await expect(tool.locator("pre")).toHaveText("ls -la");
-    await expect(blocks.nth(1).getByTestId("transcript-tool-result").locator("pre")).toBeHidden();
+    const teamRoom = blocks.nth(1).locator('[data-testid="transcript-tool-call"][data-tool="team_room"]');
+    await expect(teamRoom).toHaveAttribute("open", "");
+    await expect(teamRoom.locator("pre")).toContainText('"action":"pulse"');
+    await expect(blocks.nth(1).getByTestId("transcript-tool-result").first().locator("pre")).toHaveText("README.md");
 
     await blocks.nth(0).getByTestId("session-header").click();
     await expect(blocks.nth(0)).toHaveAttribute("open", "");
