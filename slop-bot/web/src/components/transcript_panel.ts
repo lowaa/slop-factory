@@ -163,7 +163,7 @@ export class SessionTranscript {
   private loadingEarlier = false;
   private reachedStart = false;
   private error: string | null = null;
-  private expanded = new Set<number>();
+  private collapsed = new Set<number>();
   private generation = 0;
   private timer: number | null = null;
   private active = false;
@@ -461,10 +461,16 @@ export class SessionTranscript {
     stamp: HTMLElement | null,
     testId: string,
   ): HTMLElement {
-    const open = this.expanded.has(entry.pos);
+    const open = !this.collapsed.has(entry.pos);
     const details = h(
       "details",
-      { class: `tx tx-fold tx-fold--${variant}`, "data-testid": testId, "data-pos": String(entry.pos), open },
+      {
+        class: `tx tx-fold tx-fold--${variant}`,
+        "data-testid": testId,
+        "data-pos": String(entry.pos),
+        "data-tool": entry.tool,
+        open,
+      },
       h("summary", { class: "tx-fold__summary" }, h("span", { class: "tx__kind", text: label }), stamp),
       variant === "thinking"
         ? h("div", { class: "tx-fold__thinking", text: body })
@@ -474,8 +480,8 @@ export class SessionTranscript {
       details.append(h("p", { class: "tx__truncated", text: `… ${entry.truncated} bytes cut` }));
     }
     details.addEventListener("toggle", () => {
-      if (details.open) this.expanded.add(entry.pos);
-      else this.expanded.delete(entry.pos);
+      if (details.open) this.collapsed.delete(entry.pos);
+      else this.collapsed.add(entry.pos);
     });
     return details;
   }
