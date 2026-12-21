@@ -58,7 +58,7 @@ func genEvents(c *agentCtx) []Event {
 			LimitReport{cv}, UsageReport{cv}, Warning{cv},
 			PermissionAsked{cv}, PermissionClosed{Conv: cv}, PermissionClosed{Conv: cv, Refining: true},
 			PermissionClosed{Conv: cv, Pending: 1},
-			Delivered{Conv: cv, Turn: true}, Delivered{Conv: cv}, DeliveryWaiting{cv},
+			Delivered{Conv: cv, Turn: true}, Delivered{Conv: cv, Turn: true, KickOff: true}, Delivered{Conv: cv}, DeliveryWaiting{cv},
 			DeliveryUnsubmitted{Conv: cv, Err: "never submitted"}, DeliveryFailed{Conv: cv}, DeliveryFailed{Conv: cv, Empty: true},
 		)
 	}
