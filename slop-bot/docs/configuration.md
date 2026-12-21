@@ -147,6 +147,15 @@ Durations are Go duration strings: `15m`, `24h`, `720h`.
 | `workflow.lead_instructions` | string | blank: built-in | Extra instructions appended to the lead role's briefing. |
 | `workflow.dev_instructions` | string | blank: built-in | Extra instructions appended to the dev role's briefing. |
 | `workflow.review_instructions` | string | blank: built-in | Extra instructions appended to the reviewer role's briefing. |
+| `workflow.roles.lead.harness` | string | blank: `default_harness` | Harness default for lead agents whose ticket names none. |
+| `workflow.roles.lead.model` | string | blank: `harnesses.<harness>.model` | Model default for lead agents whose ticket names none. Set e.g. `openrouter/anthropic/claude-sonnet-5` to give the lead a stronger cloud model. |
+| `workflow.roles.lead.effort` | string | blank: harness default | Effort default for lead agents whose ticket names none. |
+| `workflow.roles.dev.harness` | string | blank: `default_harness` | Harness default for dev agents whose ticket names none. |
+| `workflow.roles.dev.model` | string | blank: `harnesses.<harness>.model` | Model default for dev agents whose ticket names none. |
+| `workflow.roles.dev.effort` | string | blank: harness default | Effort default for dev agents whose ticket names none. |
+| `workflow.roles.review.harness` | string | blank: `default_harness` | Harness default for reviewer agents whose ticket names none. |
+| `workflow.roles.review.model` | string | blank: `harnesses.<harness>.model` | Model default for reviewer agents whose ticket names none. |
+| `workflow.roles.review.effort` | string | blank: harness default | Effort default for reviewer agents whose ticket names none. |
 | `web.ui_dir` | string | empty | Directory of the built kanban UI, served by the optional HTTP server at `/kanban/`. Empty serves the embedded placeholder. |
 | `web.token` | string | empty (no auth) | Optional shared bearer token for the kanban REST API. Empty leaves the API open to loopback clients. |
 | `web.github_webhook_secret` | string | empty (webhook off) | HMAC secret for GitHub's `X-Hub-Signature-256` webhook deliveries. Empty disables the webhook route. |

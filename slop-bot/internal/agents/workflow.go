@@ -5,7 +5,9 @@ import (
 	"fmt"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/briefing"
+	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
@@ -73,4 +75,46 @@ func workflowRoleWorking(wf *state.Workflow) bool {
 	}
 	trig, ok := workflowRoleStarts[wf.Role]
 	return ok && wf.Stage == trig.to
+}
+
+// roleDefaults are the configured agent spec defaults for t's current
+// workflow role; fields left blank fall through to the ticket's own spec and
+// the harness config.
+func (m *Manager) roleDefaults(ctx context.Context, id ident.TicketID) tickets.AgentSpec {
+	if !m.cfg().Workflow.Enabled {
+		return tickets.AgentSpec{}
+	}
+	wf, err := m.opts.State.Workflow.Find(ctx, id)
+	if err != nil || wf == nil {
+		return tickets.AgentSpec{}
+	}
+	return roleSpecFor(m.cfg().Workflow, wf.Role)
+}
+
+func roleSpecFor(w config.Workflow, role string) tickets.AgentSpec {
+	var r config.RoleSpec
+	switch role {
+	case briefing.RoleLead:
+		r = w.Roles.Lead
+	case briefing.RoleDev:
+		r = w.Roles.Dev
+	case briefing.RoleReview:
+		r = w.Roles.Review
+	default:
+		return tickets.AgentSpec{}
+	}
+	return tickets.AgentSpec{Harness: r.Harness, Model: r.Model, Effort: r.Effort}
+}
+
+func withRoleDefaults(asked, defaults tickets.AgentSpec) tickets.AgentSpec {
+	if asked.Harness == "" {
+		asked.Harness = defaults.Harness
+	}
+	if asked.Model == "" {
+		asked.Model = defaults.Model
+	}
+	if asked.Effort == "" {
+		asked.Effort = defaults.Effort
+	}
+	return asked
 }

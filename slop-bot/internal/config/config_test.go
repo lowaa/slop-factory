@@ -65,6 +65,7 @@ harnesses:
   agy: {driver: tui, permissive: false, model: gemini-x}
   pi:
 agents: {nudges: 5, stall_after: 30m, ask_reminder_after: 2h, attach_lease: 1m, move_grace: 2m, auto_move: {after: 45m, to: [codex, pi]}}
+workflow: {roles: {lead: {harness: codex, model: lead-model, effort: high}, dev: {model: dev-model}, review: {model: review-model}}}
 retention: {transcripts: 72h, events: 48h, state_changes: 12h, messages: 6h, agents: 96h}
 doctor: {require: [gh, shellcheck]}
 `)
@@ -83,6 +84,11 @@ doctor: {require: [gh, shellcheck]}
 	assert.False(t, *c.Harnesses["agy"].Permissive)
 	assert.Equal(t, "gemini-x", c.Harnesses["agy"].Model)
 	assert.Empty(t, c.Harnesses["pi"].Model)
+	assert.Equal(t, "codex", c.Workflow.Roles.Lead.Harness)
+	assert.Equal(t, "lead-model", c.Workflow.Roles.Lead.Model)
+	assert.Equal(t, "high", c.Workflow.Roles.Lead.Effort)
+	assert.Equal(t, "dev-model", c.Workflow.Roles.Dev.Model)
+	assert.Equal(t, "review-model", c.Workflow.Roles.Review.Model)
 	assert.Equal(t, []string{"gh", "shellcheck"}, c.Doctor.Require)
 	assert.Equal(t, 30*time.Minute, c.Agents.StallAfter.D())
 	assert.Equal(t, time.Minute, c.Agents.AttachLease.D())

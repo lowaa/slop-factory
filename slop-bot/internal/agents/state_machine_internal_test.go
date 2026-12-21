@@ -6,6 +6,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
@@ -45,4 +46,18 @@ func TestBlockedBeforeTargetBlocksOnlyStartingAndFinishing(t *testing.T) {
 
 	assert.NoError(t, blockedBeforeTarget(&tickets.Ticket{ID: "2", Status: tickets.StatusOpen, BlockedBy: blocker}, tickets.StatusOpen))
 	assert.NoError(t, blockedBeforeTarget(&tickets.Ticket{ID: "2", Status: tickets.StatusInProgress, BlockedBy: blocker}, tickets.StatusInProgress))
+}
+
+func TestRoleSpecOverridesOnlyBlankFields(t *testing.T) {
+	t.Parallel()
+	workflow := config.Workflow{Roles: config.WorkflowRoles{
+		Lead:   config.RoleSpec{Harness: "pi", Model: "lead-model", Effort: "high"},
+		Dev:    config.RoleSpec{Model: "dev-model"},
+		Review: config.RoleSpec{Model: "review-model"},
+	}}
+	assert.Equal(t, tickets.AgentSpec{Harness: "pi", Model: "lead-model", Effort: "high"}, roleSpecFor(workflow, "lead"))
+	assert.Equal(t, tickets.AgentSpec{Model: "dev-model"}, roleSpecFor(workflow, "dev"))
+	assert.Equal(t, tickets.AgentSpec{}, roleSpecFor(workflow, "unknown"))
+	asked := withRoleDefaults(tickets.AgentSpec{Harness: "codex", Model: "explicit"}, roleSpecFor(workflow, "lead"))
+	assert.Equal(t, tickets.AgentSpec{Harness: "codex", Model: "explicit", Effort: "high"}, asked)
 }
