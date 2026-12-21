@@ -20,9 +20,9 @@ repo's `go.work`. Tests use go-server-kit's `clock` package's fake clock, never
 | `internal/cli` | every cobra command, and the generated agent CLI reference |
 | `internal/config`, `internal/paths` | the config file and XDG locations |
 | `internal/daemon` | the daemon's components and HTTP routes, started and stopped in order |
-| `internal/control` | the unix-socket transport, peer-uid check and agent tokens |
-| `internal/webapi`, `webapi/` | [Opt-in browser API](web.md), schema and generated bindings |
-| `internal/api` | the request and response types shared by CLI and daemon |
+| `internal/control` | [the CLI–daemon API](#the-clidaemon-api)'s server and client: the unix-socket transport, peer-uid check, agent tokens and caller policy |
+| `internal/webapi`, `webapi/` | [Opt-in browser API](web.md), schema and generated bindings; `webapi/proto/slopbot/v1` is the CLI–daemon API's schema |
+| `internal/api` | the CLI–daemon API's calls and their Go types; `gen` (generated), `rpc` and `wire` bind them to its schema |
 | `internal/agents` | the manager: scheduler, agents (each a machine run by an actor), verbs, messages, plan limits |
 | `internal/agentspec` | validates a ticket's harness, model and effort |
 | `internal/briefing` | the built-in briefing template and its renderer |
@@ -249,31 +249,73 @@ broken code to watch it fail, as for any test. A new state also changes what
 
 ## The CLI–daemon API
 
-The CLI and the daemon speak the API in `internal/api`, versioned by one
-integer, `api.Version`. The CLI sends its version on every request (the
-`X-Slop-Bot-API` header), and the daemon refuses a request carrying any
-other version before its route reads it, so nothing is acted on. The daemon
-answers with its own version, and the CLI refuses an answer carrying any
-other. Either way the CLI says which versions disagree, and to restart the
-daemon (`slop-bot service restart`). `GET /v1/health` is the one route
-answered whatever the version (`Unversioned` on the route): it reports the
-daemon's `api_version`, and `upgrade-build`, which runs the old binary,
-waits on it for the new daemon.
+The CLI and the daemon speak [Connect](https://connectrpc.com) RPCs over the
+daemon's unix socket. The schema is `slopbot.v1`, in
+`webapi/proto/slopbot/v1`; `internal/api` declares each call once
+(`routes.go`), binding its RPC to the Go types that commands and handlers use
+and `--json` prints. `internal/control` serves and calls them.
 
-Within a version, changes are additive only, and only where every build of
-that version still understands each other:
+- **Who may call a method** is its `caller` option in the schema. One
+  interceptor holds every call to it before the handler runs. A method
+  without the option stops the daemon (and every daemon test) from starting.
+- **The Go types map to the messages by JSON field name** (`internal/api/wire`).
+  The daemon checks the whole mapping as it starts, so a field on one side
+  only fails there.
+- **Errors** are Connect errors with an `ErrorDetail`: the code from the
+  daemon's registry, and the request id its log has.
+- **A stream's first message** is always `opened`. A stream that ends without
+  an error was finished by the daemon; any other end is a lost one, which
+  follows resume.
+- Services are split so that a proxy could forward or refuse a whole one by
+  name. Only the peer-uid check is the socket's own.
 
-- **May change within a version:** a new field in an answer. The CLI decodes
-  answers leniently, so an older CLI ignores it; a newer CLI reading an older
-  daemon of the same version gets the zero value, so the field must mean
-  "unknown" when it's zero.
-- **Bumps `api.Version`:** a new field in a request (the daemon refuses
-  fields it doesn't know, so an older daemon of the same version would refuse
-  the call), a new route (an older daemon would answer 404), and any field or
-  route removed, renamed, or given another type or meaning.
-- **Never:** a breaking change to `GET /v1/health` or `api.Health`. Fields
-  are only ever added to it, and it stays `Unversioned`, so that a CLI of any
-  version can learn what the daemon runs.
+To add a call: add its method, with a `caller`, and its messages to the
+schema, run `webapi/generate.sh`, declare the route in `internal/api/routes.go`,
+and serve it with `control.Handle`. `webapi/check.sh`, which `quality.sh` runs,
+lints the schema, checks that the committed Go is what it generates, and
+refuses a change that breaks a client built from `main` (`buf breaking`).
+
+The tools are pinned: buf (Apache-2.0) in `webapi/package-lock.json`, and
+`protoc-gen-go` (BSD-3-Clause) and `protoc-gen-connect-go` (Apache-2.0) in
+`webapi/buf.gen.control.yaml`, at the versions of `google.golang.org/protobuf`
+and `connectrpc.com/connect` in `go.mod`.
+
+### Builds that differ
+
+An agent's CLI and the daemon can be different builds: while `upgrade-build`
+has replaced the binary and not yet restarted the daemon, and after a rollback
+to `<binary>.prev`. No call may fail for it.
+
+- **An older daemon**, from before the RPCs, answers one without the
+  `X-Slop-Bot-RPC` header. It has no such method, so it ran nothing, and the
+  CLI makes the call on its old HTTP/JSON route (`legacy_client.go`).
+- **An older CLI** calls the old `/v1` routes, which the daemon serves beside
+  the RPCs (`legacy_server.go`), with the same handlers and policy.
+
+The `/v1` routes and the fallback stay for one release after the one that
+added the RPCs, then both `legacy_*.go` files go. Until then a new route needs
+its `/v1` pattern too.
+
+`api.Version` is the API's version, sent on every request and answer (the
+`X-Slop-Bot-API` header) on both. The daemon refuses a request carrying any
+other version before its handler runs, and the CLI refuses an answer carrying
+any other. Either way the CLI says which versions disagree, and to restart the
+daemon (`slop-bot service restart`). `GetHealth` is the one call answered
+whatever the version (`Unversioned` on the route): it reports the daemon's
+`api_version`, and `upgrade-build`, which runs the old binary, waits on it for
+the new daemon.
+
+- **May change within a version:** what `buf breaking` allows. A new field in
+  an answer must mean "unknown" when it's zero, as an older daemon leaves it.
+  A daemon refuses a request with a field or a method it doesn't know, as
+  version skew, rather than half-read it; so agents' own calls and the hooks
+  must not start to need one in the release that adds it.
+- **Bumps `api.Version`:** giving a field or method another meaning, or
+  removing one. It refuses every call from the other build, so it fails
+  agents' calls in the upgrade window.
+- **Never:** a breaking change to `GetHealth` or `api.Health`. Fields are only
+  ever added to it, and it stays `Unversioned`, so that a CLI of any version
+  can learn what the daemon runs.
 
 A bump is one line in `internal/api/api.go`. Its cost is a daemon restart
 after the upgrade, which `upgrade-build` does anyway.
@@ -283,7 +325,8 @@ after the upgrade, which `upgrade-build` does anyway.
 The optional artifact commands use the private control socket. They leave
 existing v2 calls unchanged so older clients can continue to use the daemon.
 An older daemon returns `no_route` for an artifact command. Upgrade and
-restart it to enable transfers.
+restart it to enable transfers. `ArtifactService` streams the bytes in chunks,
+after a first message with what the old routes put in the query and headers:
 
 - `POST /v1/artifacts?title=...&size=...` accepts an optional `repo` and
   streams an `application/octet-stream` body of exactly `size` bytes.

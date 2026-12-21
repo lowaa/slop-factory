@@ -20,7 +20,7 @@ guarded; see [Per harness](#per-harness) for what each leaves open.
    names. (agy's hook runs `slop-bot hook tui` instead, which reaches the
    same guard through the TUI kit; Codex's approvals are put to it
    in-process. See the table below.)
-2. The hook asks the daemon (`POST /v1/guard/pre-tool`) with the agent's
+2. The hook asks the daemon (`slopbot.v1.HookService/CheckTool`) with the agent's
    token. The daemon classifies the command (`internal/mergeguard`). A merge
    is allowed only when the ticket has `AutoMerge` or the user has authorised
    one. Otherwise the hook answers `permissionDecision: deny`, with a reason
