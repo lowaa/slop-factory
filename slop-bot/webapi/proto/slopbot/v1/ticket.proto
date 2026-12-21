@@ -146,7 +146,7 @@ message CreateTicketRequest {
   string body = 2;
   string status = 3;
   AgentSpec agent = 4;
-  bool auto_merge = 5;
+  optional bool auto_merge = 5;
   bool urgent = 6;
   string urgent_reason = 7;
   bool background = 8;

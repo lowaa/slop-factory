@@ -736,7 +736,7 @@ type CreateTicketRequest struct {
 	Body         string                 `protobuf:"bytes,2,opt,name=body,proto3" json:"body,omitempty"`
 	Status       string                 `protobuf:"bytes,3,opt,name=status,proto3" json:"status,omitempty"`
 	Agent        *AgentSpec             `protobuf:"bytes,4,opt,name=agent,proto3" json:"agent,omitempty"`
-	AutoMerge    bool                   `protobuf:"varint,5,opt,name=auto_merge,json=autoMerge,proto3" json:"auto_merge,omitempty"`
+	AutoMerge    *bool                  `protobuf:"varint,5,opt,name=auto_merge,json=autoMerge,proto3,oneof" json:"auto_merge,omitempty"`
 	Urgent       bool                   `protobuf:"varint,6,opt,name=urgent,proto3" json:"urgent,omitempty"`
 	UrgentReason string                 `protobuf:"bytes,7,opt,name=urgent_reason,json=urgentReason,proto3" json:"urgent_reason,omitempty"`
 	Background   bool                   `protobuf:"varint,8,opt,name=background,proto3" json:"background,omitempty"`
@@ -812,8 +812,8 @@ func (x *CreateTicketRequest) GetAgent() *AgentSpec {
 }
 
 func (x *CreateTicketRequest) GetAutoMerge() bool {
-	if x != nil {
-		return x.AutoMerge
+	if x != nil && x.AutoMerge != nil {
+		return *x.AutoMerge
 	}
 	return false
 }
@@ -2267,14 +2267,14 @@ const file_slopbot_v1_ticket_proto_rawDesc = "" +
 	"\astarted\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\astarted\x120\n" +
 	"\x05ended\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\x05ended\x12\x19\n" +
 	"\bmoved_to\x18\x06 \x01(\tR\amovedTo\x12\x12\n" +
-	"\x04role\x18\a \x01(\tR\x04role\"\x8d\x03\n" +
+	"\x04role\x18\a \x01(\tR\x04role\"\xa1\x03\n" +
 	"\x13CreateTicketRequest\x12\x14\n" +
 	"\x05title\x18\x01 \x01(\tR\x05title\x12\x12\n" +
 	"\x04body\x18\x02 \x01(\tR\x04body\x12\x16\n" +
 	"\x06status\x18\x03 \x01(\tR\x06status\x12+\n" +
-	"\x05agent\x18\x04 \x01(\v2\x15.slopbot.v1.AgentSpecR\x05agent\x12\x1d\n" +
+	"\x05agent\x18\x04 \x01(\v2\x15.slopbot.v1.AgentSpecR\x05agent\x12\"\n" +
 	"\n" +
-	"auto_merge\x18\x05 \x01(\bR\tautoMerge\x12\x16\n" +
+	"auto_merge\x18\x05 \x01(\bH\x00R\tautoMerge\x88\x01\x01\x12\x16\n" +
 	"\x06urgent\x18\x06 \x01(\bR\x06urgent\x12#\n" +
 	"\rurgent_reason\x18\a \x01(\tR\furgentReason\x12\x1e\n" +
 	"\n" +
@@ -2287,7 +2287,8 @@ const file_slopbot_v1_ticket_proto_rawDesc = "" +
 	"\x06assign\x18\v \x01(\bR\x06assign\x12\x12\n" +
 	"\x04debt\x18\f \x03(\x03R\x04debt\x12\x12\n" +
 	"\x04kind\x18\r \x01(\tR\x04kind\x12\x16\n" +
-	"\x06parent\x18\x0e \x01(\tR\x06parent\"B\n" +
+	"\x06parent\x18\x0e \x01(\tR\x06parentB\r\n" +
+	"\v_auto_merge\"B\n" +
 	"\x14CreateTicketResponse\x12*\n" +
 	"\x06ticket\x18\x01 \x01(\v2\x12.slopbot.v1.TicketR\x06ticket\"Z\n" +
 	"\x12ListTicketsRequest\x12\x16\n" +
@@ -2525,6 +2526,7 @@ func file_slopbot_v1_ticket_proto_init() {
 	file_slopbot_v1_common_proto_init()
 	file_slopbot_v1_debt_proto_init()
 	file_slopbot_v1_options_proto_init()
+	file_slopbot_v1_ticket_proto_msgTypes[8].OneofWrappers = []any{}
 	file_slopbot_v1_ticket_proto_msgTypes[10].OneofWrappers = []any{}
 	file_slopbot_v1_ticket_proto_msgTypes[14].OneofWrappers = []any{}
 	file_slopbot_v1_ticket_proto_msgTypes[15].OneofWrappers = []any{}
