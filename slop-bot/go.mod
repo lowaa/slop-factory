@@ -15,7 +15,7 @@ require (
 	github.com/creack/pty v1.1.24
 	github.com/google/uuid v1.6.0
 	github.com/lowaa/go-server-kit v0.7.0
-	github.com/lowaa/go-statechart v0.7.3-0.20261221124222-03ae926e910c
+	github.com/lowaa/go-statechart v0.8.0
 	github.com/lowaa/slop-factory/ticketing v0.0.0-20261218101627-696ab4895316
 	github.com/mattn/go-runewidth v0.0.31
 	github.com/pressly/goose/v3 v3.30.2
