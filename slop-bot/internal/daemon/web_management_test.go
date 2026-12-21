@@ -174,7 +174,9 @@ func TestWebConcurrency(t *testing.T) {
 
 func TestWebHandover(t *testing.T) {
 	t.Parallel()
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	// Only a guard against a hang: it spans two daemon starts and a session,
+	// which a loaded CI runner can take over 10s to get through.
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	p := testPaths(t)
 	b := openBrowser(t, p)
