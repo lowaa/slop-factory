@@ -371,3 +371,32 @@ func TestBlockedWorkflowTaskDoesNotSpawnOrAdvance(t *testing.T) {
 	f.mgr.WaitStarts()
 	assert.Equal(t, tickets.StatusInProgress, f.ticket(tk.ID).Status)
 }
+
+func TestWorkflowRolesUseTheirConfiguredModels(t *testing.T) {
+	t.Parallel()
+	cfg := "harnesses: {claude-code: {}}\nagents: {move_grace: 1m}\nworkflow: {enabled: true, roles: {lead: {model: lead-model}, dev: {model: dev-model}, review: {model: review-model}}}\n"
+	f := newFixture(t, cfg)
+	ctx := context.Background()
+	epic := f.workflowEpic("Configured models")
+	f.await(agents.EventSpawned, heldFor(epic.ID))
+	f.mgr.WaitStarts()
+	lead := f.agentFor(epic.ID)
+	assert.Equal(t, "lead-model", lead.Model)
+	_ = f.session() // the lead's fake session; left idle
+
+	tk := f.workflowTask("Dev role model")
+	f.await(agents.EventSpawned, heldFor(tk.ID))
+	f.mgr.WaitStarts()
+	dev := f.agentFor(tk.ID)
+	assert.Equal(t, "dev-model", dev.Model)
+	s := f.session()
+	_ = f.user(s)
+	f.roleTurn(s, func() {
+		require.NoError(t, f.mgr.Review(ctx, ident.AgentPrincipal(dev.ID, tk.ID), "submit", "https://example.test/pr/1", "ready"))
+	})
+	f.await(agents.EventFinished, of(dev.ID))
+	f.await(agents.EventSpawned, heldFor(tk.ID))
+	f.mgr.WaitStarts()
+	reviewer := f.agentFor(tk.ID)
+	assert.Equal(t, "review-model", reviewer.Model)
+}

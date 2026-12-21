@@ -147,10 +147,26 @@ type Autonomy struct {
 // Workflow turns on the lead/dev/reviewer team workflow. Off by default:
 // an installation that never opts in keeps the single-agent-per-ticket flow.
 type Workflow struct {
-	Enabled            bool   `yaml:"enabled"`
-	LeadInstructions   string `yaml:"lead_instructions"`
-	DevInstructions    string `yaml:"dev_instructions"`
-	ReviewInstructions string `yaml:"review_instructions"`
+	Enabled            bool          `yaml:"enabled"`
+	LeadInstructions   string        `yaml:"lead_instructions"`
+	DevInstructions    string        `yaml:"dev_instructions"`
+	ReviewInstructions string        `yaml:"review_instructions"`
+	Roles              WorkflowRoles `yaml:"roles"`
+}
+
+// WorkflowRoles overrides the agent spec for each team-workflow role when
+// the ticket itself leaves that field blank. Per-ticket values still win.
+type WorkflowRoles struct {
+	Lead   RoleSpec `yaml:"lead"`
+	Dev    RoleSpec `yaml:"dev"`
+	Review RoleSpec `yaml:"review"`
+}
+
+// RoleSpec is a role's default harness, model and effort.
+type RoleSpec struct {
+	Harness string `yaml:"harness"`
+	Model   string `yaml:"model"`
+	Effort  string `yaml:"effort"`
 }
 
 // Web is the optional TCP HTTP server: the kanban/API listener and GitHub
