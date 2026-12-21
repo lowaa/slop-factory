@@ -143,7 +143,7 @@ func OpenStream[In, Out any](ctx context.Context, c *Client, route api.Route[In,
 	if err != nil {
 		return nil, err
 	}
-	stream, err := route.RPC.CallServerStream(ctx, call.conn(), m)
+	stream, err := route.RPC.CallServerStream(ctx, call.conn(connect.WithReadMaxBytes(MaxStreamLine)), m)
 	// The first message says the stream is open: a refusal comes in its
 	// place.
 	if err == nil && !stream.Receive() {
@@ -223,10 +223,9 @@ func (c *Client) rpc(m *rpc.Method, unversioned bool) *rpcCall {
 }
 
 // conn has no compression: both ends are on this machine.
-func (r *rpcCall) conn() *rpc.Conn {
-	return &rpc.Conn{HTTP: &http.Client{Transport: r}, URL: rpcHost, Options: []connect.ClientOption{
-		connect.WithAcceptCompression("gzip", nil, nil), connect.WithReadMaxBytes(MaxStreamLine),
-	}}
+func (r *rpcCall) conn(opts ...connect.ClientOption) *rpc.Conn {
+	return &rpc.Conn{HTTP: &http.Client{Transport: r}, URL: rpcHost,
+		Options: append(opts, connect.WithAcceptCompression("gzip", nil, nil))}
 }
 
 // rpcHost is ignored: the transport always dials the socket.

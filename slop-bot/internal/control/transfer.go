@@ -161,37 +161,49 @@ func upload(ctx context.Context, c *rpcCall, q url.Values, in *api.Upload) (prot
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	body := &uploadBody{Reader: in.Body}
 	stream := c.method.CallClientStream(ctx, c.conn())
 	// A daemon that refuses the upload does so before its bytes are sent.
 	stream.Header().Set("Expect", "100-continue")
 	err = stream.Send(&pb.UploadArtifactRequest{Part: &pb.UploadArtifactRequest_Start{Start: start}})
 	if err == nil {
-		var read error
-		err = eachChunk(readErr{in.Body, &read}, -1, func(b []byte) error {
+		err = eachChunk(body, -1, func(b []byte) error {
 			return stream.Send(&pb.UploadArtifactRequest{Part: &pb.UploadArtifactRequest_Chunk{Chunk: b}})
 		})
-		if read != nil {
+		if body.err != nil {
 			// Closing the stream would say the upload was whole.
-			return nil, read
+			return nil, body.err
 		}
 	}
 	if err != nil && !errors.Is(err, io.EOF) {
-		return nil, err
+		return nil, begun(err, body)
 	}
-	return stream.CloseAndReceive()
+	out, err := stream.CloseAndReceive()
+	return out, begun(err, body)
 }
 
-// readErr keeps the error reading a body ended with, to tell it from the
-// stream's.
-type readErr struct {
+// begun is an upload's error. A daemon with no RPCs that was slow to say so
+// may have been sent some of the body, and what is left isn't the file.
+func begun(err error, body *uploadBody) error {
+	if body.n > 0 && errors.Is(err, errOldDaemon) {
+		return errors.New("control: the daemon has no RPCs, and answered after the upload began: try again")
+	}
+	return err
+}
+
+// uploadBody notes how much of a body was read, and the error it ended with,
+// to tell it from the stream's.
+type uploadBody struct {
 	io.Reader
-	err *error
+	n   int64
+	err error
 }
 
-func (r readErr) Read(p []byte) (int, error) {
+func (r *uploadBody) Read(p []byte) (int, error) {
 	n, err := r.Reader.Read(p)
+	r.n += int64(n)
 	if err != nil && !errors.Is(err, io.EOF) {
-		*r.err = err
+		r.err = err
 	}
 	return n, err
 }

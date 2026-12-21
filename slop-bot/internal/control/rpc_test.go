@@ -3,8 +3,12 @@ package control
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
+	"net/url"
+	"strings"
 	"testing"
+	"testing/iotest"
 
 	"connectrpc.com/connect"
 	"github.com/stretchr/testify/assert"
@@ -159,4 +163,62 @@ func TestATokenLookupFailureCrossesEachWire(t *testing.T) {
 		require.ErrorAs(t, err, &apiErr)
 		assert.Equal(t, http.StatusServiceUnavailable, apiErr.Status)
 	})
+}
+
+// slowOldDaemon is one from before the RPCs that answers an upload only once
+// some of its body has come.
+type slowOldDaemon struct {
+	t     *testing.T
+	after int64
+	v1    int
+}
+
+func (d *slowOldDaemon) RoundTrip(r *http.Request) (*http.Response, error) {
+	if !isRPC(r) {
+		d.v1++
+	}
+	_, err := io.CopyN(io.Discard, r.Body, d.after)
+	require.NoError(d.t, err)
+	_ = r.Body.Close()
+	return &http.Response{StatusCode: http.StatusNotFound, Header: http.Header{}, Request: r, Body: http.NoBody}, nil
+}
+
+// An upload whose body an old daemon had begun to take isn't repeated on the
+// old route: what is left of it isn't the file.
+func TestAnUploadThatHasBegunIsntRepeated(t *testing.T) {
+	t.Parallel()
+	d := &slowOldDaemon{t: t, after: transferChunk / 2}
+	c := NewClient("unused", "")
+	c.http.Transport = d
+	_, err := Call(context.Background(), c, api.ArtifactAddRoute, &api.Upload{Body: strings.NewReader(strings.Repeat("x", 2*transferChunk))},
+		Query(url.Values{"title": {"t"}, "size": {"1"}}))
+	assert.ErrorContains(t, err, "after the upload began: try again")
+	assert.Zero(t, d.v1)
+}
+
+// wholeBody answers nothing until it has read a request to its end.
+type wholeBody struct{}
+
+func (wholeBody) RoundTrip(r *http.Request) (*http.Response, error) {
+	defer func() { _ = r.Body.Close() }()
+	if _, err := io.Copy(io.Discard, r.Body); err != nil {
+		return nil, err
+	}
+	return nil, errors.New("the upload was taken for whole")
+}
+
+// A file that can't be read to its end fails its upload, which the daemon
+// must not take for a whole one; a query an upload can't carry is refused.
+func TestAnUploadThatCantBeSentWholeIsAnError(t *testing.T) {
+	t.Parallel()
+	c := NewClient("unused", "")
+	c.http.Transport = wholeBody{}
+	broken := io.MultiReader(strings.NewReader("half"), iotest.ErrReader(errors.New("disk I/O error")))
+	_, err := Call(context.Background(), c, api.ArtifactAddRoute, &api.Upload{Body: broken}, Query(url.Values{"title": {"t"}}))
+	assert.ErrorContains(t, err, "disk I/O error")
+
+	for _, q := range []url.Values{{"title": {"a", "b"}}, {"size": {"big"}}, {"other": {"x"}}} {
+		_, err := Call(context.Background(), c, api.ArtifactAddRoute, &api.Upload{Body: strings.NewReader("x")}, Query(q))
+		assert.ErrorIs(t, err, ErrBadRequest, "%v", q)
+	}
 }

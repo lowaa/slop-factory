@@ -236,6 +236,54 @@ func rpcRefusal(t *testing.T, socket, token, procedure string, apiVersion int) s
 	return v.(*pb.ErrorDetail).GetCode()
 }
 
+// A CLI from before the RPCs may send a query this build's refuses before
+// sending, or can't express: the old routes still say it is a bad one.
+func TestTheOldRoutesRefuseAQueryTheyCantRead(t *testing.T) {
+	t.Parallel()
+	p := testPaths(t)
+	d := newDaemon(t, p)
+	run(t, d, p)
+	token, err := control.NewToken()
+	require.NoError(t, err)
+	_, err = d.state.Agents.Create(context.Background(), &state.NewAgent{
+		ID: "t1-aaaaaa", Ticket: "1", Harness: "claude-code", Driver: "stream-json",
+		Pool: state.PoolNormal, State: state.StateStarting, TokenHash: control.HashToken(token),
+	})
+	require.NoError(t, err)
+	for _, tc := range []rawReq{
+		{method: http.MethodGet, path: "/v1/transcript/t1-aaaaaa?tail=many"},
+		{method: http.MethodGet, path: "/v1/transcript/t1-aaaaaa?since=yesterday"},
+		{method: http.MethodGet, path: "/v1/transcript/t1-aaaaaa?after=x"},
+		{method: http.MethodGet, path: "/v1/events?after=x"},
+		{method: http.MethodGet, path: "/v1/watch/t1-aaaaaa?after=x"},
+		{method: http.MethodGet, path: "/v1/artifacts"},
+		{method: http.MethodPost, path: "/v1/artifacts?title=t&size=1", token: token},
+	} {
+		tc.api = api.Version
+		resp := rawRequest(t, p.Socket(), &tc)
+		_ = resp.Body.Close()
+		assert.Equal(t, http.StatusBadRequest, resp.StatusCode, tc.path)
+	}
+	for _, q := range []string{"title=t&size=big", "title=t&title=u&size=1", "title=t&size=1&other=x"} {
+		assert.Equal(t, http.StatusBadRequest, uploadStatus(t, p.Socket(), token, q), q)
+	}
+}
+
+// uploadStatus is the old upload route's answer to a byte sent with query q.
+func uploadStatus(t *testing.T, socket, token, q string) int {
+	t.Helper()
+	hc := &http.Client{Transport: &http.Transport{DialContext: control.Dialer(socket), DisableKeepAlives: true}}
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "http://slop-bot/v1/artifacts?"+q, strings.NewReader("x"))
+	require.NoError(t, err)
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Content-Type", "application/octet-stream")
+	req.Header.Set(control.APIVersionHeader, strconv.Itoa(api.Version))
+	resp, err := hc.Do(req)
+	require.NoError(t, err)
+	_ = resp.Body.Close()
+	return resp.StatusCode
+}
+
 // Every method of the schema says who may call it, and the daemon serves
 // every one: a method is in slopbot.v1 because a route is it.
 func TestEveryMethodOfTheSchemaHasACallerAndIsServed(t *testing.T) {
