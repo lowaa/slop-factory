@@ -33,25 +33,25 @@ type Config struct {
 	// agents' to work. Blank means the OS user name.
 	User string `yaml:"user"`
 	// BriefingPath is the user's own briefing. Empty means none.
-	BriefingPath       string                    `yaml:"briefing_path"`
-	DefaultHarness     string                    `yaml:"default_harness"`
-	AgentsMaySetUrgent *bool                     `yaml:"agents_may_set_urgent"`
+	BriefingPath       string `yaml:"briefing_path"`
+	DefaultHarness     string `yaml:"default_harness"`
+	AgentsMaySetUrgent *bool  `yaml:"agents_may_set_urgent"`
 	// AutoMergeDefault lets this installation's user-filed tickets start with
 	// AutoMerge on; children inherit it. Explicit per-ticket values still win.
-	AutoMergeDefault bool      `yaml:"auto_merge_default"`
-	Ticketing        Ticketing `yaml:"ticketing"`
-	Repos              []Repo                    `yaml:"repos"`
-	RepoRoots          []string                  `yaml:"repo_roots"`
-	Concurrency        Concurrency               `yaml:"concurrency"`
-	Debt               Debt                      `yaml:"debt"`
-	Autonomy           Autonomy                  `yaml:"autonomy"`
-	Harnesses          map[string]*HarnessConfig `yaml:"harnesses"`
-	Agents             Agents                    `yaml:"agents"`
-	Artifacts          ArtifactLimits            `yaml:"artifacts"`
-	Workflow           Workflow                  `yaml:"workflow"`
-	Retention          Retention                 `yaml:"retention"`
-	Web                Web                       `yaml:"web"`
-	Doctor             Doctor                    `yaml:"doctor"`
+	AutoMergeDefault bool                      `yaml:"auto_merge_default"`
+	Ticketing        Ticketing                 `yaml:"ticketing"`
+	Repos            []Repo                    `yaml:"repos"`
+	RepoRoots        []string                  `yaml:"repo_roots"`
+	Concurrency      Concurrency               `yaml:"concurrency"`
+	Debt             Debt                      `yaml:"debt"`
+	Autonomy         Autonomy                  `yaml:"autonomy"`
+	Harnesses        map[string]*HarnessConfig `yaml:"harnesses"`
+	Agents           Agents                    `yaml:"agents"`
+	Artifacts        ArtifactLimits            `yaml:"artifacts"`
+	Workflow         Workflow                  `yaml:"workflow"`
+	Retention        Retention                 `yaml:"retention"`
+	Web              Web                       `yaml:"web"`
+	Doctor           Doctor                    `yaml:"doctor"`
 	// LogLevel is the daemon's: debug, info, warn or error. SLOP_BOT_LOG
 	// overrides it for one run.
 	LogLevel string `yaml:"log_level"`
@@ -975,12 +975,34 @@ func CheckRepoName(name string) error {
 	return nil
 }
 
-// Repo looks a repo up by name.
+// Repo looks a repo up by name. A name the list doesn't have is resolved
+// greedily under repo_roots, so a checkout cloned since the config loaded is
+// found without a reload; a name that resolves to no real git checkout there
+// is still unknown.
 func (c *Config) Repo(name string) (*Repo, bool) {
 	for i := range c.Repos {
 		if c.Repos[i].Name == name {
 			return &c.Repos[i], true
 		}
+	}
+	return c.greedyRepo(name)
+}
+
+// greedyRepo resolves name under repo_roots without adding it to the list:
+// <root>/<name> when that directory holds a git checkout. It mutates nothing,
+// so it is safe to call concurrently, and the scan only runs for a name the
+// list doesn't have, which is rare in normal use (discoverRepos adds the
+// roots' checkouts at load).
+func (c *Config) greedyRepo(name string) (*Repo, bool) {
+	if CheckRepoName(name) != nil || len(c.RepoRoots) == 0 {
+		return nil, false
+	}
+	for _, root := range c.RepoRoots {
+		path := filepath.Join(root, name)
+		if _, err := os.Stat(filepath.Join(path, ".git")); err != nil {
+			continue
+		}
+		return &Repo{Name: name, Path: path}, true
 	}
 	return nil, false
 }

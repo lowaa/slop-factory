@@ -256,3 +256,31 @@ func TestRepoRootsDiscoversImmediateGitCheckouts(t *testing.T) {
 	_, ok = c.Repo("not-a-repo")
 	assert.False(t, ok)
 }
+
+// A checkout cloned after the config loaded is not in the discovered list,
+// but Repo resolves it greedily under repo_roots so filing and worktrees find
+// it without a reload. A name with no real git checkout there stays unknown,
+// and the greedy lookup adds nothing to the list.
+func TestRepoGreedyResolvesCheckoutsClonedAfterLoad(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	root := filepath.Join(dir, "src")
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "alpha", ".git"), 0o755))
+	raw := fmt.Sprintf("workspace_dir: %s\nrepo_roots: [%s]\n", filepath.Join(dir, "ws"), root)
+	c, err := Parse([]byte(raw), dir, "/home/ada")
+	require.NoError(t, err)
+	require.Len(t, c.Repos, 1) // only alpha, discovered at load
+
+	// beta appears after load; not-a-repo has no git checkout.
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "beta", ".git"), 0o755))
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "not-a-repo"), 0o755))
+
+	r, ok := c.Repo("beta")
+	require.True(t, ok, "a checkout cloned after load resolves greedily")
+	assert.Equal(t, filepath.Join(root, "beta"), r.Path)
+	_, ok = c.Repo("not-a-repo")
+	assert.False(t, ok, "a directory with no git checkout is still unknown")
+	_, ok = c.Repo("gamma")
+	assert.False(t, ok, "a name with nothing on disk is still unknown")
+	assert.Len(t, c.Repos, 1, "the greedy lookup mutates nothing")
+}
