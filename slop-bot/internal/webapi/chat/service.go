@@ -53,7 +53,14 @@ func rpcError(err error) error {
 	}
 }
 
-var requestID = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,128}$`)
+// The patterns here are compiled when first used: every CLI call links this
+// package, and a bounded repeat takes long enough to compile to slow a hook.
+var requestID = lazyPattern(`^[a-zA-Z0-9_-]{1,128}$`)
+
+func lazyPattern(expr string) func(string) bool {
+	re := sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(expr) })
+	return func(s string) bool { return re().MatchString(s) }
+}
 
 func scopeOf(scope *pb.ChatScope) conversation.Scope {
 	return conversation.Scope{Kind: scope.GetKind(), Target: scope.GetTarget()}
@@ -62,7 +69,7 @@ func scopeOf(scope *pb.ChatScope) conversation.Scope {
 func (s *Service) CreateChat(ctx context.Context, r *connect.Request[pb.CreateChatRequest]) (*connect.Response[pb.CreateChatResponse], error) {
 	m := r.Msg
 	scope := scopeOf(m.Scope)
-	if !scope.Valid() || !requestID.MatchString(m.RequestId) || len(m.Title) > 512 {
+	if !scope.Valid() || !requestID(m.RequestId) || len(m.Title) > 512 {
 		return nil, rpcError(conversation.ErrInvalid)
 	}
 	data, err := proto.MarshalOptions{Deterministic: true}.Marshal(m)
