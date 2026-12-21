@@ -113,7 +113,7 @@ func TestAgentVerbsAreRefusedWhileTheAgentIsNotRunning(t *testing.T) {
 	ctx := context.Background()
 	calls := map[string]func() error{
 		"ask": func() error {
-			_, err := control.Call(ctx, s.agent, api.AskRoute, &api.Ask{Question: "q?"})
+			_, err := control.Call(ctx, s.agent, api.AskRoute, &api.NewAsk{Question: "q?"})
 			return err
 		},
 		"discuss": func() error {

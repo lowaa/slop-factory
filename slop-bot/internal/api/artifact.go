@@ -4,6 +4,10 @@ import (
 	"io"
 	"net/http"
 	"time"
+
+	pb "github.com/lowaa/slop-factory/slop-bot/internal/api/gen/slopbot/v1"
+	pbconnect "github.com/lowaa/slop-factory/slop-bot/internal/api/gen/slopbot/v1/slopbotv1connect"
+	"github.com/lowaa/slop-factory/slop-bot/internal/api/rpc"
 )
 
 type Artifact struct {
@@ -31,8 +35,12 @@ type Download struct {
 const TransferTimeout = 5 * time.Minute
 
 var (
-	ArtifactAddRoute  = Route[Upload, Artifact]{Method: http.MethodPost, Pattern: "/v1/artifacts", Who: AgentOnly, Timeout: TransferTimeout}
-	ArtifactListRoute = Route[None, []Artifact]{Method: http.MethodGet, Pattern: "/v1/artifacts"}
-	ArtifactShowRoute = Route[None, Artifact]{Method: http.MethodGet, Pattern: "/v1/artifacts/{id}"}
-	ArtifactGetRoute  = Route[None, Download]{Method: http.MethodGet, Pattern: "/v1/artifacts/{id}/content", Who: UserOnly, Timeout: TransferTimeout}
+	ArtifactAddRoute = Route[Upload, Artifact]{Method: http.MethodPost, Pattern: "/v1/artifacts", Timeout: TransferTimeout, Query: []string{"title", "repo", "size"},
+		RPC: rpc.Of[pb.UploadArtifactRequest, pb.UploadArtifactResponse](pbconnect.ArtifactServiceUploadArtifactProcedure)}
+	ArtifactListRoute = Route[None, []Artifact]{Method: http.MethodGet, Pattern: "/v1/artifacts", Query: []string{"ticket"},
+		RPC: rpc.Of[pb.ListArtifactsRequest, pb.ListArtifactsResponse](pbconnect.ArtifactServiceListArtifactsProcedure)}
+	ArtifactShowRoute = Route[None, Artifact]{Method: http.MethodGet, Pattern: "/v1/artifacts/{id}",
+		RPC: rpc.Of[pb.GetArtifactRequest, pb.GetArtifactResponse](pbconnect.ArtifactServiceGetArtifactProcedure)}
+	ArtifactGetRoute = Route[None, Download]{Method: http.MethodGet, Pattern: "/v1/artifacts/{id}/content", Timeout: TransferTimeout,
+		RPC: rpc.Of[pb.DownloadArtifactRequest, pb.DownloadArtifactResponse](pbconnect.ArtifactServiceDownloadArtifactProcedure)}
 )

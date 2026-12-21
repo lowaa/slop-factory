@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+
+	"connectrpc.com/connect"
 )
 
 // The control layer's own refusals, which every registry has.
@@ -100,4 +102,56 @@ func (e *Errors) Sentinel(code string) error {
 		return c.Err
 	}
 	return nil
+}
+
+// connectCodes are the Connect codes of the registry's statuses.
+var connectCodes = map[int]connect.Code{
+	http.StatusBadRequest:            connect.CodeInvalidArgument,
+	http.StatusUnauthorized:          connect.CodeUnauthenticated,
+	http.StatusForbidden:             connect.CodePermissionDenied,
+	http.StatusNotFound:              connect.CodeNotFound,
+	http.StatusConflict:              connect.CodeFailedPrecondition,
+	http.StatusGone:                  connect.CodeOutOfRange,
+	http.StatusRequestEntityTooLarge: connect.CodeResourceExhausted,
+	http.StatusTooManyRequests:       connect.CodeResourceExhausted,
+	http.StatusInternalServerError:   connect.CodeInternal,
+	http.StatusNotImplemented:        connect.CodeUnimplemented,
+	http.StatusServiceUnavailable:    connect.CodeUnavailable,
+}
+
+func connectCode(ec *ErrorCode) connect.Code {
+	if ec.Err == ErrNoRoute {
+		// What Connect itself answers for a method a server doesn't have.
+		return connect.CodeUnimplemented
+	}
+	if c, ok := connectCodes[ec.Status]; ok {
+		return c
+	}
+	return connect.CodeUnknown
+}
+
+// status is an answer's HTTP status: its registry entry's, or for a code this
+// build doesn't know, the nearest to the Connect code it came with.
+func (e *Errors) status(code string, c connect.Code) int {
+	if ec, ok := e.byCode[code]; ok {
+		return ec.Status
+	}
+	switch c {
+	case connect.CodeInvalidArgument:
+		return http.StatusBadRequest
+	case connect.CodeUnauthenticated:
+		return http.StatusUnauthorized
+	case connect.CodePermissionDenied:
+		return http.StatusForbidden
+	case connect.CodeNotFound:
+		return http.StatusNotFound
+	case connect.CodeUnimplemented:
+		return http.StatusNotImplemented
+	case connect.CodeUnavailable:
+		return http.StatusServiceUnavailable
+	case connect.CodeInternal, connect.CodeUnknown, connect.CodeDataLoss, connect.CodeDeadlineExceeded:
+		return http.StatusInternalServerError
+	}
+	// A refusal of some kind: never retried, as a 5xx would be.
+	return http.StatusConflict
 }

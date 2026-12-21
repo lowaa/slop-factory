@@ -52,8 +52,10 @@ type Server struct {
 	stopErr  error
 }
 
-// RouteInfo is a registered route, as Routes lists it.
+// RouteInfo is a registered route, as Routes lists it: its RPC, and the
+// method and pattern of its old route.
 type RouteInfo struct {
+	Procedure       string
 	Method, Pattern string
 	Who             api.Who
 	Stream          bool
@@ -76,7 +78,9 @@ func NewServer(o *ServerOptions) *Server {
 	// A route this daemon doesn't have is coded too, so a newer CLI can
 	// tell an older daemon from a bad request.
 	s.mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		s.fail(w, &Request{Request: r, ID: newRequestID(), route: "unrouted"}, fmt.Errorf("%w: %s %s", ErrNoRoute, r.Method, r.URL.Path))
+		req := s.request(r, "unrouted")
+		ec, msg := s.refusal(req, fmt.Errorf("%w: %s %s", ErrNoRoute, r.Method, r.URL.Path))
+		writeRefusal(w, r, ec, msg, req.ID)
 	})
 	return s
 }
@@ -89,52 +93,49 @@ func (s *Server) Routes() []RouteInfo {
 	return append([]RouteInfo(nil), s.routes...)
 }
 
-// register adds a route behind its policy: a caller speaking another API
-// version, or one Who refuses, never reaches h.
-func (s *Server) register(info RouteInfo, h func(http.ResponseWriter, *Request)) {
-	s.routesMu.Lock()
-	s.routes = append(s.routes, info)
-	s.routesMu.Unlock()
-	s.mux.HandleFunc(info.Method+" "+info.Pattern, func(w http.ResponseWriter, r *http.Request) {
-		req := &Request{Request: r, By: PrincipalFrom(r.Context()), ID: newRequestID(),
-			route: info.Method + " " + info.Pattern, daemonVersion: s.version}
-		w.Header().Set(RequestIDHeader, req.ID)
-		switch cli := headerAPIVersion(r.Header); {
-		case !info.Unversioned && cli != s.api:
-			// Before the body is read: a request from another version may
-			// mean something else, so none of it is acted on.
-			cliBuild, _ := r.Context().Value(clientVersionKey{}).(string)
-			s.fail(w, req, APISkewError(&APISides{CLI: cli, Daemon: s.api, CLIBuild: cliBuild, DaemonBuild: s.version}))
-			return
-		case info.Who == api.UserOnly && !req.By.IsUser():
-			s.fail(w, req, fmt.Errorf("%w: %s", ErrUserOnlyRoute, req.route))
-			return
-		case info.Who == api.AgentOnly && (req.By.IsUser() || !req.By.Valid()):
-			s.fail(w, req, fmt.Errorf("%w: %s", ErrAgentOnlyRoute, req.route))
-			return
-		}
-		h(w, req)
-	})
+// request is an HTTP request as a handler is given it.
+func (s *Server) request(r *http.Request, route string) *Request {
+	return &Request{Request: r, By: PrincipalFrom(r.Context()), ID: newRequestID(), route: route, daemonVersion: s.version}
 }
 
-// fail answers err with its code. An error the registry doesn't know is
-// logged here, with the request id the client is given in its place: its
-// text may be a database's or a file system's, which isn't the client's to
-// read.
+// admit is a call's policy, checked before its handler: it refuses a caller
+// speaking another API version, and one who doesn't allow.
+func (s *Server) admit(req *Request, h http.Header, who api.Who, unversioned bool) error {
+	switch cli := headerAPIVersion(h); {
+	case !unversioned && cli != s.api:
+		// A request from another version may mean something else, so none of
+		// it is acted on.
+		return APISkewError(&APISides{CLI: cli, Daemon: s.api, CLIBuild: clientVersion(req.Context()), DaemonBuild: s.version})
+	case who == api.UserOnly && !req.By.IsUser():
+		return fmt.Errorf("%w: %s", ErrUserOnlyRoute, req.route)
+	case who == api.AgentOnly && (req.By.IsUser() || !req.By.Valid()):
+		return fmt.Errorf("%w: %s", ErrAgentOnlyRoute, req.route)
+	}
+	return nil
+}
+
+// refusal is the code and message err is answered with. An error the
+// registry doesn't know is logged here, with the request id the client is
+// given in its place: its text may be a database's or a file system's, which
+// isn't the client's to read.
 //
 // A refusal is logged too, at info: the client printed it, but the log is
 // where "why was that refused" is answered afterwards, by its request id.
-func (s *Server) fail(w http.ResponseWriter, req *Request, err error) {
+func (s *Server) refusal(req *Request, err error) (*ErrorCode, string) {
 	ec := s.errors.For(err)
-	msg := err.Error()
 	attrs := []any{logx.Route, req.route, logx.RequestID, req.ID, logx.Status, ec.Status, logx.Code, ec.Code, logx.Err, err}
 	if ec.Err == ErrInternal {
 		s.logger.Error("control: request failed", attrs...)
-		msg = "internal error: the daemon's log has the detail under request " + req.ID
-	} else {
-		s.logger.Info("control: request refused", attrs...)
+		return ec, "internal error: the daemon's log has the detail under request " + req.ID
 	}
-	writeError(w, ec, msg, req.ID)
+	s.logger.Info("control: request refused", attrs...)
+	return ec, err.Error()
+}
+
+// streamFailed logs a stream that failed once it had begun: too late to
+// answer with the error, so the client sees the stream lost.
+func (s *Server) streamFailed(r *Request, err error) {
+	s.logger.Warn("control: a stream failed", logx.Route, r.route, logx.RequestID, r.ID, logx.Err, err)
 }
 
 // Start serves on l, authenticating every request with resolver.
@@ -160,6 +161,12 @@ func (s *Server) Start(l *Listener, resolver TokenResolver) {
 
 type clientVersionKey struct{}
 
+// clientVersion is the calling CLI's build, or "".
+func clientVersion(ctx context.Context) string {
+	v, _ := ctx.Value(clientVersionKey{}).(string)
+	return v
+}
+
 // versioned tells every client the daemon's build and API version, and
 // notes the client's build, so a body the daemon can't read can be blamed
 // on skew.
@@ -167,6 +174,7 @@ func (s *Server) versioned(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set(VersionHeader, s.version)
 		w.Header().Set(APIVersionHeader, strconv.Itoa(s.api))
+		w.Header().Set(RPCHeader, rpcPackage)
 		ctx := context.WithValue(r.Context(), clientVersionKey{}, r.Header.Get(VersionHeader))
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})

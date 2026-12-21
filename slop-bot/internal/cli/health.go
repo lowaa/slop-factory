@@ -19,6 +19,11 @@ func (a *app) healthCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			// Times are sent in UTC; this one is the user's to read.
+			h.StartedAt = h.StartedAt.Local()
+			if h.TicketFeed != nil {
+				h.TicketFeed.Since = h.TicketFeed.Since.Local()
+			}
 			err = a.emit(cmd, h, func(w io.Writer) error {
 				_, err := fmt.Fprintf(w, "daemon %s running (pid %d) since %s on %s\n",
 					h.Version, h.PID, h.StartedAt.Format("2006-01-02 15:04:05"), h.Socket)

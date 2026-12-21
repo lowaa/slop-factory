@@ -70,7 +70,8 @@ func TestJSONOutputGolden(t *testing.T) {
 	show("events")
 
 	// Where the test runs, not what the daemon answers.
-	out := strings.NewReplacer(h.home, "HOME", h.runtime, "RUNTIME").Replace(b.String())
+	out := strings.NewReplacer(h.home, "HOME", h.runtime, "RUNTIME",
+		at.Local().Format(time.RFC3339Nano), at.Format(time.RFC3339Nano)).Replace(b.String())
 	out = regexp.MustCompile(`"pid": \d+`).ReplaceAllString(out, `"pid": 1`)
 	golden(t, "json_output", out)
 }

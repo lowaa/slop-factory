@@ -1,18 +1,24 @@
 package control
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"reflect"
 	"strconv"
+	"sync"
 	"time"
 
+	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
+
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
+	pb "github.com/lowaa/slop-factory/slop-bot/internal/api/gen/slopbot/v1"
+	"github.com/lowaa/slop-factory/slop-bot/internal/api/rpc"
+	"github.com/lowaa/slop-factory/slop-bot/internal/api/wire"
 )
 
 // DefaultTimeout bounds a call that isn't a stream, unless its route says
@@ -53,7 +59,7 @@ func NewClient(socket, token string, opts ...ClientOption) *Client {
 	return c
 }
 
-// APIError is a non-2xx answer from the daemon. It unwraps to the sentinel
+// APIError is the daemon refusing a call, or failing it. It unwraps to the sentinel
 // its code stands for, so errors.Is works as it would in the daemon.
 type APIError struct {
 	Status    int
@@ -70,6 +76,14 @@ func (e *APIError) Unwrap() error { return e.err }
 // CallOption fills in a call's path and query.
 type CallOption func(*callSpec)
 
+func specOf(opts []CallOption) *callSpec {
+	var s callSpec
+	for _, o := range opts {
+		o(&s)
+	}
+	return &s
+}
+
 type callSpec struct {
 	params []string
 	query  url.Values
@@ -81,19 +95,11 @@ func Params(p ...string) CallOption { return func(s *callSpec) { s.params = p } 
 // Query is the call's query string.
 func Query(q url.Values) CallOption { return func(s *callSpec) { s.query = q } }
 
-func target[In, Out any](route api.Route[In, Out], opts []CallOption) string {
-	var s callSpec
-	for _, o := range opts {
-		o(&s)
-	}
-	path := route.Path(s.params...)
-	if len(s.query) > 0 {
-		path += "?" + s.query.Encode()
-	}
-	return path
-}
+// errOldDaemon is a daemon from before the RPCs: the call goes on its old
+// route instead.
+var errOldDaemon = errors.New("control: the daemon has no RPCs")
 
-// Call sends in (nil for none) to route and decodes its answer.
+// Call sends in (nil for none) to route and returns its answer.
 func Call[In, Out any](ctx context.Context, c *Client, route api.Route[In, Out], in *In, opts ...CallOption) (*Out, error) {
 	if route.Stream {
 		panic("control: " + route.String() + " is a stream: OpenStream calls it")
@@ -104,15 +110,26 @@ func Call[In, Out any](ctx context.Context, c *Client, route api.Route[In, Out],
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	resp, err := c.send(ctx, route.Method, target(route, opts), bodyOf(in), route.Unversioned)
-	if err != nil {
-		return nil, err
+	call, w := c.rpc(route.RPC, route.Unversioned), wireOf(route)
+	var answer proto.Message
+	var err error
+	if body, ok := any(in).(*api.Upload); ok {
+		answer, err = upload(ctx, call, specOf(opts).query, body)
+	} else {
+		var m proto.Message
+		if m, err = encodeCall(w, route, in, opts); err != nil {
+			return nil, err
+		}
+		answer, err = route.RPC.CallUnary(ctx, call.conn(), m)
 	}
-	defer func() { _ = resp.Body.Close() }()
+	switch {
+	case errors.Is(err, errOldDaemon):
+		return legacyCall(ctx, c, route, in, opts)
+	case err != nil:
+		return nil, call.failure(err)
+	}
 	out := new(Out)
-	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
-		return nil, c.decodeError(resp, route.String(), err)
-	}
+	w.DecodeAnswer(answer, out)
 	return out, nil
 }
 
@@ -121,60 +138,166 @@ func OpenStream[In, Out any](ctx context.Context, c *Client, route api.Route[In,
 	if !route.Stream {
 		panic("control: " + route.String() + " isn't a stream: Call calls it")
 	}
-	resp, err := c.send(ctx, route.Method, target(route, opts), bodyOf(in), route.Unversioned)
+	call, w := c.rpc(route.RPC, route.Unversioned), wireOf(route)
+	m, err := encodeCall(w, route, in, opts)
 	if err != nil {
 		return nil, err
 	}
-	return newStreamReader[Out](resp, c, route.String()), nil
+	stream, err := route.RPC.CallServerStream(ctx, call.conn(), m)
+	// The first message says the stream is open: a refusal comes in its
+	// place.
+	if err == nil && !stream.Receive() {
+		err = stream.Err()
+		_ = stream.Close()
+		if err == nil {
+			err = io.ErrUnexpectedEOF
+		}
+	}
+	switch {
+	case errors.Is(err, errOldDaemon):
+		return legacyOpenStream(ctx, c, route, in, opts)
+	case err != nil:
+		return nil, call.failure(err)
+	case !w.Opened(stream.Message()):
+		_ = stream.Close()
+		return nil, fmt.Errorf("control: %s began with something other than its opening", route.RPC.Procedure())
+	}
+	return &StreamReader[Out]{from: &messageReader[Out]{stream: stream, w: w}}, nil
 }
 
-// send makes the request, and refuses an answer from a daemon speaking
-// another API version unless the route is answered by every version.
-func (c *Client) send(ctx context.Context, method, path string, in any, unversioned bool) (*http.Response, error) {
-	var body io.Reader
-	upload, binary := in.(*api.Upload)
-	if binary {
-		body = upload.Body
-	} else if in != nil && !isNone(in) {
-		b, err := json.Marshal(in)
-		if err != nil {
-			return nil, err
-		}
-		body = bytes.NewReader(b)
+// wires are the clients' mappings, each route's built at its first call.
+var wires sync.Map
+
+type wireKey struct {
+	procedure string
+	in, out   reflect.Type
+}
+
+// wireOf is route's mapping. One that can't be made is a programming error,
+// which the daemon would have met too as it started.
+func wireOf[In, Out any](route api.Route[In, Out]) *wire.Route {
+	key := wireKey{route.RPC.Procedure(), reflect.TypeFor[In](), reflect.TypeFor[Out]()}
+	if w, ok := wires.Load(key); ok {
+		return w.(*wire.Route)
 	}
-	// The host is ignored: the transport always dials the socket.
-	req, err := http.NewRequestWithContext(ctx, method, "http://slop-bot"+path, body)
+	w, err := wire.NewRoute(shapeOf(route))
+	if err != nil {
+		panic("control: " + key.procedure + ": " + err.Error())
+	}
+	wires.Store(key, w)
+	return w
+}
+
+func encodeCall[In, Out any](w *wire.Route, route api.Route[In, Out], in *In, opts []CallOption) (proto.Message, error) {
+	spec, m := specOf(opts), route.RPC.NewRequest()
+	var body any
+	if in != nil && !isNone(in) {
+		body = in
+	}
+	err := w.EncodeRequest(spec.params, spec.query, body, m)
+	if errors.Is(err, wire.ErrValue) {
+		return nil, badCall("%v", err)
+	}
+	return m, err
+}
+
+// badCall refuses, as the daemon would, a call that can't be put as its
+// request.
+func badCall(format string, args ...any) *APIError {
+	return &APIError{Status: http.StatusBadRequest, Code: "bad_request", err: ErrBadRequest,
+		Message: ErrBadRequest.Error() + ": " + fmt.Sprintf(format, args...)}
+}
+
+// rpcCall is one RPC a client makes: the transport it goes over, which speaks
+// for the client and checks which daemon answered.
+type rpcCall struct {
+	c           *Client
+	method      *rpc.Method
+	unversioned bool
+	// build is the daemon's, once it has answered.
+	build string
+}
+
+func (c *Client) rpc(m *rpc.Method, unversioned bool) *rpcCall {
+	return &rpcCall{c: c, method: m, unversioned: unversioned}
+}
+
+// conn has no compression: both ends are on this machine.
+func (r *rpcCall) conn() *rpc.Conn {
+	return &rpc.Conn{HTTP: &http.Client{Transport: r}, URL: rpcHost, Options: []connect.ClientOption{
+		connect.WithAcceptCompression("gzip", nil, nil), connect.WithReadMaxBytes(MaxStreamLine),
+	}}
+}
+
+// rpcHost is ignored: the transport always dials the socket.
+const rpcHost = "http://slop-bot"
+
+// RoundTrip implements http.RoundTripper.
+func (r *rpcCall) RoundTrip(req *http.Request) (*http.Response, error) {
+	req = req.Clone(req.Context())
+	r.c.identify(req.Header)
+	// The client gives up by closing the connection, which ends the daemon's
+	// side too. Told the deadline as well, the daemon could reach it first
+	// and answer a call that timed out as one that failed.
+	req.Header.Del("Connect-Timeout-Ms")
+	resp, err := r.c.http.Transport.RoundTrip(req)
 	if err != nil {
 		return nil, err
 	}
-	if binary {
-		req.Header.Set("Content-Type", "application/octet-stream")
-		req.Header.Set("Expect", "100-continue")
-	} else if body != nil {
-		req.Header.Set("Content-Type", "application/json")
+	if resp.Header.Get(RPCHeader) == "" {
+		_ = resp.Body.Close()
+		return nil, errOldDaemon
 	}
-	if c.token != "" {
-		req.Header.Set("Authorization", "Bearer "+c.token)
-	}
-	if c.version != "" {
-		req.Header.Set(VersionHeader, c.version)
-	}
-	req.Header.Set(APIVersionHeader, strconv.Itoa(c.api))
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	if daemon := headerAPIVersion(resp.Header); !unversioned && daemon != c.api {
+	if daemon := headerAPIVersion(resp.Header); !r.unversioned && daemon != r.c.api {
 		// Its refusal, or an answer this CLI may misread: either way the
 		// versions are what to report.
 		_ = resp.Body.Close()
-		return nil, c.apiSkew(resp, daemon)
+		return nil, r.c.apiSkew(resp, daemon)
 	}
-	if resp.StatusCode/100 != 2 {
-		defer func() { _ = resp.Body.Close() }()
-		return nil, c.apiError(resp)
-	}
+	r.build = resp.Header.Get(VersionHeader)
 	return resp, nil
+}
+
+// identify says who is calling, and with what.
+func (c *Client) identify(h http.Header) {
+	if c.token != "" {
+		h.Set("Authorization", "Bearer "+c.token)
+	}
+	if c.version != "" {
+		h.Set(VersionHeader, c.version)
+	}
+	h.Set(APIVersionHeader, strconv.Itoa(c.api))
+}
+
+// failure is err as callers match it: the daemon's answer as an APIError, and
+// anything else as it was before Connect wrapped it.
+func (r *rpcCall) failure(err error) error {
+	var known *APIError
+	var ce *connect.Error
+	switch {
+	case errors.As(err, &known):
+		return known
+	case !errors.As(err, &ce):
+		return err
+	case !connect.IsWireError(err):
+		return ce.Unwrap()
+	}
+	body := ErrorBody{Error: ce.Message()}
+	for _, d := range ce.Details() {
+		if v, err := d.Value(); err == nil {
+			if detail, ok := v.(*pb.ErrorDetail); ok {
+				body.Code, body.RequestID = detail.GetCode(), detail.GetRequestId()
+			}
+		}
+	}
+	if body.Code == "" {
+		// Connect refused the message before the daemon saw it.
+		switch ce.Code() {
+		case connect.CodeInvalidArgument, connect.CodeResourceExhausted:
+			body.Code = "bad_request"
+		}
+	}
+	return r.c.refused(r.c.errors.status(body.Code, ce.Code()), &body, r.build)
 }
 
 func (c *Client) apiSkew(resp *http.Response, daemon int) *APIError {
@@ -185,49 +308,25 @@ func (c *Client) apiSkew(resp *http.Response, daemon int) *APIError {
 		RequestID: resp.Header.Get(RequestIDHeader), err: ErrVersionSkew}
 }
 
-// bodyOf is in as send takes it: a nil *In must be no body, not a typed nil
-// in an interface.
-func bodyOf[In any](in *In) any {
-	if in == nil {
-		return nil
-	}
-	return in
-}
-
 func isNone(in any) bool {
 	_, ok := in.(*api.None)
 	return ok
 }
 
-func (c *Client) apiError(resp *http.Response) *APIError {
-	var eb ErrorBody
-	if json.NewDecoder(resp.Body).Decode(&eb) != nil || eb.Error == "" {
-		eb = ErrorBody{Error: resp.Status}
-	}
-	e := &APIError{Status: resp.StatusCode, Code: eb.Code, Message: eb.Error, RequestID: eb.RequestID, err: c.errors.Sentinel(eb.Code)}
-	if daemon := c.skewedFrom(resp); daemon != "" && e.err != ErrVersionSkew && (e.Code == "" || e.Code == "no_route" || e.Code == "bad_request") {
+// refused is an answer from a daemon of the given build that isn't the
+// call's.
+func (c *Client) refused(status int, eb *ErrorBody, build string) *APIError {
+	e := &APIError{Status: status, Code: eb.Code, Message: eb.Error, RequestID: eb.RequestID, err: c.errors.Sentinel(eb.Code)}
+	if c.skewed(build) && e.err != ErrVersionSkew && (e.Code == "" || e.Code == "no_route" || e.Code == "bad_request") {
 		// An older daemon refusing what it can't know is the skew, not the
 		// request.
-		e.err = skewError(c.version, daemon, errors.New(e.Message))
+		e.err = skewError(c.version, build, errors.New(e.Message))
 		e.Message = e.err.Error()
 	}
 	return e
 }
 
-// skewedFrom is the daemon's version when it isn't this client's, or "".
-func (c *Client) skewedFrom(resp *http.Response) string {
-	daemon := resp.Header.Get(VersionHeader)
-	if daemon == "" || c.version == "" || daemon == c.version {
-		return ""
-	}
-	return daemon
-}
-
-// decodeError is an answer this client can't read: from a skewed daemon,
-// the skew.
-func (c *Client) decodeError(resp *http.Response, what string, err error) error {
-	if daemon := c.skewedFrom(resp); daemon != "" {
-		return skewError(c.version, daemon, err)
-	}
-	return fmt.Errorf("control: decoding the answer to %s: %w", what, err)
+// skewed reports whether a daemon of the given build isn't this client's.
+func (c *Client) skewed(build string) bool {
+	return build != "" && c.version != "" && build != c.version
 }

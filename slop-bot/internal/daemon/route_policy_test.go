@@ -8,10 +8,16 @@ import (
 	"strings"
 	"testing"
 
+	"connectrpc.com/connect"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/reflect/protoregistry"
+	"google.golang.org/protobuf/types/known/emptypb"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
+	pb "github.com/lowaa/slop-factory/slop-bot/internal/api/gen/slopbot/v1"
+	"github.com/lowaa/slop-factory/slop-bot/internal/api/rpc"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/ident"
@@ -161,6 +167,7 @@ func TestEveryRouteHoldsItsPolicy(t *testing.T) {
 			status, gotCode := rawCallCode(t, p.Socket(), "", r.Method, concrete(r.Pattern), 0)
 			assert.Equal(t, http.StatusBadRequest, status, key)
 			assert.Equal(t, "version_skew", gotCode, "%s answers a CLI from before API versions", key)
+			assert.Equal(t, "version_skew", rpcRefusal(t, p.Socket(), "", r.Procedure, 0), r.Procedure)
 		}
 		var refused, code string
 		switch r.Who {
@@ -174,10 +181,86 @@ func TestEveryRouteHoldsItsPolicy(t *testing.T) {
 		status, gotCode := rawCallCode(t, p.Socket(), refused, r.Method, concrete(r.Pattern), api.Version)
 		assert.Equal(t, http.StatusForbidden, status, key)
 		assert.Equal(t, code, gotCode, key)
+		assert.Equal(t, code, rpcRefusal(t, p.Socket(), refused, r.Procedure, api.Version), r.Procedure)
 	}
 	for key := range routePolicy {
 		assert.True(t, registered[key], "%s is in routePolicy but not served", key)
 	}
+}
+
+// rpcRefusal calls procedure as token ("" for the user), speaking
+// apiVersion, with an empty request, and returns the error code it is
+// refused with. It knows the method from the schema alone, as a proxy
+// would.
+func rpcRefusal(t *testing.T, socket, token, procedure string, apiVersion int) string {
+	t.Helper()
+	d, err := protoregistry.GlobalFiles.FindDescriptorByName(protoreflect.FullName(strings.ReplaceAll(procedure[1:], "/", ".")))
+	require.NoError(t, err)
+	md := d.(protoreflect.MethodDescriptor)
+	hc := &http.Client{Transport: &http.Transport{DialContext: control.Dialer(socket), DisableKeepAlives: true}}
+	c := connect.NewClient[emptypb.Empty, emptypb.Empty](hc, "http://slop-bot"+procedure)
+	set := func(h http.Header) {
+		if token != "" {
+			h.Set("Authorization", "Bearer "+token)
+		}
+		if apiVersion != 0 {
+			h.Set(control.APIVersionHeader, strconv.Itoa(apiVersion))
+		}
+	}
+	ctx := context.Background()
+	switch {
+	case md.IsStreamingClient():
+		s := c.CallClientStream(ctx)
+		set(s.RequestHeader())
+		_, err = s.CloseAndReceive()
+	case md.IsStreamingServer():
+		req := connect.NewRequest(&emptypb.Empty{})
+		set(req.Header())
+		var s *connect.ServerStreamForClient[emptypb.Empty]
+		if s, err = c.CallServerStream(ctx, req); err == nil {
+			assert.False(t, s.Receive(), "%s sent something", procedure)
+			err = s.Err()
+			_ = s.Close()
+		}
+	default:
+		req := connect.NewRequest(&emptypb.Empty{})
+		set(req.Header())
+		_, err = c.CallUnary(ctx, req)
+	}
+	var ce *connect.Error
+	if !assert.ErrorAs(t, err, &ce, procedure) || !assert.Len(t, ce.Details(), 1, "%s: %v", procedure, err) {
+		return ""
+	}
+	v, err := ce.Details()[0].Value()
+	require.NoError(t, err)
+	return v.(*pb.ErrorDetail).GetCode()
+}
+
+// Every method of the schema says who may call it, and the daemon serves
+// every one: a method is in slopbot.v1 because a route is it.
+func TestEveryMethodOfTheSchemaHasACallerAndIsServed(t *testing.T) {
+	t.Parallel()
+	p := testPaths(t)
+	d := newDaemon(t, p)
+	run(t, d, p)
+	served := map[string]bool{}
+	for _, r := range d.server.Routes() {
+		assert.False(t, served[r.Procedure], "%s is two routes'", r.Procedure)
+		served[r.Procedure] = true
+	}
+	protoregistry.GlobalFiles.RangeFilesByPackage("slopbot.v1", func(f protoreflect.FileDescriptor) bool {
+		for i := range f.Services().Len() {
+			for j := range f.Services().Get(i).Methods().Len() {
+				md := f.Services().Get(i).Methods().Get(j)
+				procedure := "/" + string(md.Parent().FullName()) + "/" + string(md.Name())
+				assert.NotEqual(t, pb.Caller_CALLER_UNSPECIFIED, rpc.CallerOf(md), "%s doesn't say who may call it", procedure)
+				assert.True(t, served[procedure], "%s isn't served", procedure)
+				delete(served, procedure)
+			}
+		}
+		return true
+	})
+	assert.Empty(t, served, "served, and not in the schema")
 }
 
 func TestTheHookRelayRefusesTheUserAndAnotherAgentsSession(t *testing.T) {

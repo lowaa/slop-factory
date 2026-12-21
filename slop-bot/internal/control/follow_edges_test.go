@@ -35,7 +35,7 @@ func TestFollowEndsOnAFailedFirstOpen(t *testing.T) {
 // lost stream to open again.
 func TestFollowEndsWhenEachFails(t *testing.T) {
 	t.Parallel()
-	ts := serve(t, tokens{})
+	ts := serve(t, "rpc", tokens{})
 	c := ts.client("")
 	stop := errors.New("enough")
 	opens := 0

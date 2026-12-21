@@ -24,7 +24,7 @@ import (
 )
 
 // serveUnix answers every request with handler on a fresh socket, as a
-// daemon of this CLI's API version.
+// daemon of this CLI's API version from before the RPCs.
 func serveUnix(t *testing.T, handler http.HandlerFunc) string {
 	t.Helper()
 	// Socket paths have a length limit that t.TempDir can exceed.
@@ -36,6 +36,10 @@ func serveUnix(t *testing.T, handler http.HandlerFunc) string {
 	require.NoError(t, err)
 	srv := &http.Server{ReadHeaderTimeout: time.Minute, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set(control.APIVersionHeader, strconv.Itoa(api.Version))
+		if !strings.HasPrefix(r.URL.Path, "/v1/") {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
 		handler(w, r)
 	})}
 	go func() { _ = srv.Serve(l) }()

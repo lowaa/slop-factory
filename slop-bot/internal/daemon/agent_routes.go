@@ -177,7 +177,7 @@ func (ar *agentRoutes) inboxLog(r *control.Request, _ *api.None) (*[]api.Message
 	return &out, nil
 }
 
-func (ar *agentRoutes) ask(r *control.Request, in *api.Ask) (*api.Ask, error) {
+func (ar *agentRoutes) ask(r *control.Request, in *api.NewAsk) (*api.Ask, error) {
 	a, err := ar.agents.Ask(r.Context(), r.By, in.Question, in.Options, in.Recommend)
 	if err != nil {
 		return nil, err
