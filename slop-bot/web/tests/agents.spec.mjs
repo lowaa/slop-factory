@@ -94,6 +94,25 @@ test.describe("agents panel", () => {
     await expect(page.getByTestId("transcript-entry")).toHaveCount(25);
     await expect.poll(() => scroll.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThan(40);
 
+    // Status metadata changing must update in place without replacing the
+    // transcript scroll container (which would reset scrollTop to the top).
+    api.setAgents([
+      {
+        id: "t1-live",
+        ticket: "1",
+        title: "Live agent",
+        state: "working",
+        since: ISO,
+        harness: "pi",
+        pool: "dev",
+        note: "updated while following",
+        last_event_at: ISO,
+        last_tool: "bash",
+      },
+    ]);
+    await expect(page.getByTestId("agent-detail-note")).toContainText("updated while following", { timeout: 5000 });
+    await expect.poll(() => scroll.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThan(40);
+
     api.state.transcripts["t1-live"].push({
       pos: 26,
       at: ISO,

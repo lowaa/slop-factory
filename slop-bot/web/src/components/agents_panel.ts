@@ -9,6 +9,17 @@ function stateLabel(agent: AgentStatus): string {
   return agent.parked_at ? `${humanize(agent.state)} (parked)` : humanize(agent.state);
 }
 
+interface DetailView {
+  stateEl: HTMLElement;
+  idEl: HTMLElement;
+  endedEl: HTMLElement;
+  ticketEl: HTMLElement;
+  metaEl: HTMLElement;
+  noteEl: HTMLElement;
+  activityEl: HTMLElement;
+  scrollEl: HTMLElement;
+}
+
 // The live-agents panel: who is awake, what state they are in, and a
 // drill-down into any agent's transcript with the same auto-follow behaviour
 // as the ticket drawer's session tab.
@@ -26,6 +37,8 @@ export class AgentsPanel {
   private activeEnded = false;
   private transcript: SessionTranscript | null = null;
   private signature = "";
+  private detailAgentId: string | null = null;
+  private detail: DetailView | null = null;
 
   constructor(options: { onClose: () => void; onOpenTicket: (ticket: string) => void }) {
     this.onClose = options.onClose;
@@ -59,6 +72,7 @@ export class AgentsPanel {
     this.el.hidden = false;
     this.loading = true;
     this.error = null;
+    this.signature = "";
     this.render();
   }
 
@@ -72,6 +86,7 @@ export class AgentsPanel {
     this.el.hidden = true;
     this.loading = false;
     this.error = null;
+    this.signature = "";
     this.onClose();
   }
 
@@ -97,6 +112,7 @@ export class AgentsPanel {
     if (!this.openFlag) return;
     this.loading = false;
     this.error = error;
+    this.signature = "";
     this.render();
   }
 
@@ -104,6 +120,9 @@ export class AgentsPanel {
     this.activeId = agent.id;
     this.activeMeta = agent;
     this.activeEnded = false;
+    this.signature = "";
+    this.detail = null;
+    this.detailAgentId = null;
     this.destroyTranscript();
     this.transcript = new SessionTranscript(
       agent.id,
@@ -118,6 +137,9 @@ export class AgentsPanel {
     this.activeId = null;
     this.activeMeta = null;
     this.activeEnded = false;
+    this.signature = "";
+    this.detail = null;
+    this.detailAgentId = null;
     this.destroyTranscript();
     this.render();
   }
@@ -128,21 +150,18 @@ export class AgentsPanel {
   }
 
   private render(): void {
+    if (this.activeId && this.activeMeta) {
+      this.renderDetail(this.activeMeta);
+      return;
+    }
     const signature = JSON.stringify({
       loading: this.loading,
       error: this.error,
       agents: this.agents,
-      activeId: this.activeId,
-      activeMeta: this.activeMeta,
-      activeEnded: this.activeEnded,
     });
     if (signature === this.signature) return;
     this.signature = signature;
 
-    if (this.activeId && this.activeMeta) {
-      this.renderDetail();
-      return;
-    }
     if (this.loading) {
       this.bodyEl.replaceChildren(h("p", { class: "agents__empty", "data-testid": "agents-loading", text: "Loading…" }));
       return;
@@ -191,10 +210,22 @@ export class AgentsPanel {
     );
   }
 
-  private renderDetail(): void {
-    const agent = this.activeMeta;
-    if (!agent) return;
-    const meta = [agent.pool, agent.harness, agent.model, agent.effort].filter(Boolean).join(" · ");
+  // The detail DOM is built once per agent and its text nodes updated in
+  // place: replacing the scroll container on every status poll would reset
+  // its scrollTop and break transcript auto-follow.
+  private renderDetail(agent: AgentStatus): void {
+    if (this.detailAgentId !== agent.id || !this.detail) {
+      this.buildDetail(agent);
+      this.detailAgentId = agent.id;
+    }
+    this.updateDetail(agent);
+    this.transcript?.resume();
+  }
+
+  private buildDetail(agent: AgentStatus): void {
+    const stateEl = h("span", { class: "agents__state", "data-testid": "agent-detail-state" });
+    const idEl = h("strong", { class: "agents__id", "data-testid": "agent-detail-id" });
+    const endedEl = h("span", { class: "agents__ended", "data-testid": "agent-ended", text: "ended", hidden: true });
     const backBtn = h(
       "button",
       {
@@ -205,7 +236,8 @@ export class AgentsPanel {
       },
       "← Agents",
     );
-    const ticketBtn = agent.ticket
+    const ticket = agent.ticket;
+    const ticketBtn = ticket
       ? h(
           "button",
           {
@@ -213,48 +245,55 @@ export class AgentsPanel {
             class: "btn btn--small",
             "data-testid": "agent-open-ticket",
             onclick: () => {
-              const ticket = agent.ticket;
               this.close();
               this.onOpenTicket(ticket);
             },
           },
-          `Open ticket #${agent.ticket}`,
+          `Open ticket #${ticket}`,
         )
       : null;
     const header = h(
       "div",
       { class: "agents__detail-head" },
-      h(
-        "div",
-        { class: "agents__detail-title" },
-        h("span", { class: `agents__state agents__state--${agent.state}`, "data-testid": "agent-detail-state", text: stateLabel(agent) }),
-        h("strong", { class: "agents__id", "data-testid": "agent-detail-id", text: agent.id }),
-        this.activeEnded ? h("span", { class: "agents__ended", "data-testid": "agent-ended", text: "ended" }) : null,
-      ),
+      h("div", { class: "agents__detail-title" }, stateEl, idEl, endedEl),
       h("div", { class: "agents__detail-actions" }, backBtn, ticketBtn),
     );
-    const summary = h(
-      "div",
-      { class: "agents__detail-meta" },
-      agent.ticket
-        ? h("div", { "data-testid": "agent-detail-ticket" }, `Ticket #${agent.ticket}${agent.title ? ` · ${agent.title}` : ""}`)
-        : null,
-      meta ? h("div", { text: meta }) : null,
-      agent.note ? h("div", { class: "agents__note", "data-testid": "agent-detail-note", text: agent.note }) : null,
-      h("div", {
-        class: "agents__activity",
-        text: [
-          agent.since ? `in state ${timeAgo(agent.since)}` : "",
-          agent.last_event_at ? `last event ${timeAgo(agent.last_event_at)}` : "",
-          agent.last_tool ? `last tool ${agent.last_tool}` : "",
-        ]
-          .filter(Boolean)
-          .join(" · "),
-      }),
-    );
-    const scroll = h("div", { class: "agents__scroll", "data-testid": "agent-transcript" });
-    if (this.transcript) scroll.append(this.transcript.el);
-    this.bodyEl.replaceChildren(header, summary, scroll);
-    this.transcript?.resume();
+    const ticketEl = h("div", { "data-testid": "agent-detail-ticket" });
+    const metaEl = h("div");
+    const noteEl = h("div", { class: "agents__note", "data-testid": "agent-detail-note" });
+    const activityEl = h("div", { class: "agents__activity" });
+    const summary = h("div", { class: "agents__detail-meta" }, ticketEl, metaEl, noteEl, activityEl);
+    const scrollEl = h("div", { class: "agents__scroll", "data-testid": "agent-transcript" });
+    if (this.transcript) scrollEl.append(this.transcript.el);
+    this.bodyEl.replaceChildren(header, summary, scrollEl);
+    this.detail = { stateEl, idEl, endedEl, ticketEl, metaEl, noteEl, activityEl, scrollEl };
+  }
+
+  private updateDetail(agent: AgentStatus): void {
+    const view = this.detail;
+    if (!view) return;
+    view.stateEl.className = `agents__state agents__state--${agent.state}`;
+    view.stateEl.textContent = stateLabel(agent);
+    view.idEl.textContent = agent.id;
+    view.endedEl.hidden = !this.activeEnded;
+
+    const ticket = agent.ticket ? `Ticket #${agent.ticket}${agent.title ? ` · ${agent.title}` : ""}` : agent.title || "";
+    view.ticketEl.textContent = ticket;
+    view.ticketEl.hidden = !ticket;
+
+    const meta = [agent.pool, agent.harness, agent.model, agent.effort].filter(Boolean).join(" · ");
+    view.metaEl.textContent = meta;
+    view.metaEl.hidden = !meta;
+
+    view.noteEl.textContent = agent.note || "";
+    view.noteEl.hidden = !agent.note;
+
+    view.activityEl.textContent = [
+      agent.since ? `in state ${timeAgo(agent.since)}` : "",
+      agent.last_event_at ? `last event ${timeAgo(agent.last_event_at)}` : "",
+      agent.last_tool ? `last tool ${agent.last_tool}` : "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
   }
 }
