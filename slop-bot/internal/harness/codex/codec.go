@@ -381,6 +381,10 @@ func (c *codec) handle(w *rpcdriver.Wire, m *message, s *screened) ([]harness.Ev
 	switch {
 	case m.Method != "" && m.ID != nil:
 		return nil, c.answer(w, m, s)
+	case m.Method == methodServerRequestResolved:
+		// Any thread's, where notification drops the others: a sub-agent's
+		// requests are put to the user too.
+		return c.resolved(m.Params)
 	case m.Method != "":
 		return c.notification(w, m)
 	case m.ID != nil:
@@ -475,10 +479,6 @@ func (c *codec) flush(w *rpcdriver.Wire) error {
 }
 
 func (c *codec) notification(w *rpcdriver.Wire, m *message) ([]harness.Event, error) {
-	if m.Method == methodServerRequestResolved {
-		// Any thread's: a sub-agent's requests are put to the user too.
-		return c.resolved(m.Params)
-	}
 	var scope struct {
 		ThreadID string `json:"threadId"`
 	}
