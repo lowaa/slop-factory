@@ -796,6 +796,15 @@ func newFixtureWith(t *testing.T, cfgYAML string, names []string, creds agents.C
 	require.NoError(t, f.mgr.Start(ctx))
 	stopInCleanup(t, func() *agents.Manager { return f.mgr })
 	closeInCleanup(t, ctl)
+	if mutating() {
+		// Registered last, so it runs first: the drains above would wait on
+		// what the broken run left open.
+		t.Cleanup(func() {
+			if t.Failed() {
+				os.Exit(1)
+			}
+		})
+	}
 	return f
 }
 
@@ -846,9 +855,28 @@ func (f *fixture) newManager(h agents.Harnesses) *agents.Manager {
 // suite under -race and -coverpkg on a loaded machine, where one step
 // (thirty Tells, say) has outrun twenty seconds.
 func (f *fixture) ctx() context.Context {
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), stepTimeout())
 	f.t.Cleanup(cancel)
 	return ctx
+}
+
+// mutationEnv marks a mutation run (mutation_baseline/env). A mutant that
+// breaks a step leaves its awaits waiting out their safety net, and
+// -failfast stops no test already started: every test here is parallel, so
+// one mutant cost a minute or more, of hundreds. Under it, a step's net is
+// shorter, and a fixture's first failure ends the test binary, as its
+// verdict (killed) is all a mutant's run needs.
+const mutationEnv = "SLOP_BOT_MUTATION"
+
+func mutating() bool { return os.Getenv(mutationEnv) == "1" }
+
+// stepTimeout is ctx's safety net. Ten seconds is still far past any step
+// with four mutants' builds and tests sharing a runner's cores.
+func stepTimeout() time.Duration {
+	if mutating() {
+		return 10 * time.Second
+	}
+	return time.Minute
 }
 
 // file creates a ticket as the user.
