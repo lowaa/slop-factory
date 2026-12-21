@@ -363,10 +363,24 @@ can't change those checks. slop-bot runs Claude Code with
    ask stays open, and its answer reaches the harness as before.
 
 A permission ask is reminded of after `agents.ask_reminder_after`, like any
-ask. Codex and agy don't use this path today: Codex's approvals are
-answered by the daemon (a permissive agent's are approved once the merge
-guard has screened them), and agy's hook answers `allow` in a permissive
-workspace.
+ask.
+
+What the other harnesses do depends on `harnesses.<name>.permissive`:
+
+- **Codex, permissive** (the default): never asks you. The daemon approves
+  its commands once the merge guard has screened them.
+- **Codex, not permissive**: runs in Codex's sandbox, and what the sandbox
+  allows runs unasked. A request to go beyond it becomes a permission ask in
+  the same way: a command to run outside the sandbox, a file change it
+  doesn't allow, or more permissions. **A command you allow runs outside the
+  sandbox, as you**, that once. More permissions hold for the rest of the
+  turn, and the ask says so. A request for the whole session, or one
+  slop-bot can't show you in full, is declined without asking, as are an MCP
+  server's confirmations.
+- **agy**: permissive, its hook answers `allow` and it never asks. Not
+  permissive, agy asks at its own prompt, which only someone attached can
+  answer: its hook can refuse a call but not grant one (agy 1.5.30), so
+  slop-bot can't answer for you.
 
 ## Blockers
 
@@ -972,8 +986,9 @@ and the risk is accepted**. It stops mistakes, not malice.
   obvious merges (`gh pr merge`, a push to the default branch) on a ticket
   without `AutoMerge` until you run `slop-bot tell <agent> --merge`. Claude
   Code, pi and agy have the guard through a pre-tool hook. Codex has it
-  through its command approvals, but only in permissive mode (the default),
-  and not in the TUI after `attach`. The guard is advisory: an agent with a
+  through its command approvals: every command in permissive mode (the
+  default), otherwise only those that ask to leave the sandbox. It has none
+  in the TUI after `attach`. The guard is advisory: an agent with a
   shell can get round it. See [merge_guard.md](merge_guard.md).
 - `agy` runs on a Google sign-in whose consumer terms may forbid driving it
   from another program. `doctor` says so once; whether to proceed is your

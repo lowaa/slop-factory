@@ -41,9 +41,10 @@ type Harness struct {
 	// for this session only (Codex's `-c`).
 	Config []string
 	// Gate, when set, is the merge guard, asked before each command a
-	// permissive agent runs (approvals.go). It is asked in-process, through
-	// Codex's approvals, because Codex's own hooks don't run under
-	// app-server (docs/merge_guard.md). Nil runs Codex unguarded.
+	// permissive agent runs, and each one another agent asks to run outside
+	// its sandbox (approvals.go). It is asked in-process, through Codex's
+	// approvals, because Codex's own hooks don't run under app-server
+	// (docs/merge_guard.md). Nil runs Codex unguarded.
 	Gate harness.ToolGate
 }
 
@@ -127,11 +128,10 @@ func (h *Harness) Start(ctx context.Context, ws *harness.Workspace, resume *harn
 	})
 }
 
-// codecOptions are one conversation's. Only a permissive agent is guarded
-// (threadParams says why).
+// codecOptions are one conversation's.
 func (h *Harness) codecOptions(ws *harness.Workspace, resume *harness.ConversationRef) *codecOptions {
-	opts := &codecOptions{clock: h.Clock, logger: h.Logger, version: h.version(), effort: ws.Effort, permissive: ws.Permissive}
-	if h.Gate != nil && ws.Permissive {
+	opts := &codecOptions{clock: h.Clock, logger: h.Logger, version: h.version(), effort: ws.Effort, permissive: ws.Permissive, cwd: ws.Dir}
+	if h.Gate != nil {
 		opts.guard, opts.by = h.Gate, ident.AgentPrincipal(ws.Agent, ws.Ticket)
 	}
 	opts.start, opts.resumeParams = threadParams(ws, opts.guard != nil)
@@ -145,23 +145,26 @@ func (h *Harness) codecOptions(ws *harness.Workspace, resume *harness.Conversati
 // threadParams are thread/start's and thread/resume's: the same settings,
 // so a resumed thread runs as it started.
 //
-// Nobody is at a terminal to answer an approval, so an unguarded Codex
-// never asks, permissive or not; Permissive also lifts the sandbox. Without
-// it the sandbox is whatever the user's config says.
+// Permissive lifts the sandbox, and unguarded, such a Codex never asks.
+// Without it the sandbox is whatever the user's config says, and Codex runs
+// "on-request": what the sandbox allows runs unasked, and going beyond it is
+// asked for, which the codec puts to the user (permissions.go).
 //
-// A guarded agent is asked about instead: "untrusted" is the only policy
+// A guarded permissive agent is asked about: "untrusted" is the only policy
 // under which Codex sends the client every command it runs, `ls` included
 // ("on-request" and granular ones sent none under danger-full-access: the
 // guard spike, docs/merge_guard.md). The codec answers each at once, so the
-// agent stays permissive. It is never used for a sandboxed agent: an
-// approved command runs outside the sandbox (a read-only one let an
-// approved `touch` write), so every answer would escalate it. The reviewer
+// agent stays permissive. It isn't used for a sandboxed agent: it would ask
+// about every command, `ls` included. The reviewer
 // is pinned to the client, so a user's `approvals_reviewer` can't hand the
 // verdicts to Codex's own reviewer, which would never ask slop-bot.
 func threadParams(ws *harness.Workspace, guarded bool) (*protocol.ThreadStartParams, *protocol.ThreadResumeParams) {
 	policy := any(protocol.AskForApprovalNever)
 	var reviewer protocol.ApprovalsReviewer
-	if guarded && ws.Permissive {
+	switch {
+	case !ws.Permissive:
+		policy, reviewer = protocol.AskForApprovalOnRequest, protocol.ApprovalsReviewerUser
+	case guarded:
 		policy, reviewer = protocol.AskForApprovalUntrusted, protocol.ApprovalsReviewerUser
 	}
 	start := &protocol.ThreadStartParams{

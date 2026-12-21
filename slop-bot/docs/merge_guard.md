@@ -46,11 +46,12 @@ call, so the classifier knows nothing of harnesses.
 
 An allow writes nothing, so the harness's own permission rules still apply.
 The hook never approves anything those rules would have asked about. When
-those rules do ask (Claude Code's `can_use_tool`), the guard comes first
+those rules do ask (Claude Code's `can_use_tool`, a non-permissive Codex's
+approvals), the guard comes first
 again: the request is put to the guard before it becomes a [permission
 ask](concepts.md#permission-asks), and a merge it refuses is denied with its
 reason, never put to the user, so an `allow` can't pass a merge the hook
-missed. (Codex
+missed. (A permissive Codex
 is the exception: there slop-bot is the one asked, and it approves whatever
 isn't a merge.)
 
@@ -158,7 +159,7 @@ a shell can always reach a merge that the classifier can't see:
 | --- | --- | --- |
 | claude-code/stream-json | yes | A session-only `PreToolUse` hook (matcher `Bash\|mcp__.*`), passed as JSON to `--settings`. It adds to the user's settings and writes nothing. The TUI hand-over (`attach`) gets the same flags. A `deny` holds under `--dangerously-skip-permissions` (tier 2: `TestClaudeCodeMergeGuard`). Its permission requests (`--permission-prompt-tool stdio`) are screened by the same guard, in-process, before they are put to the user (`TestTheMergeGuardDeniesARefusedCallWithoutAnAsk`). |
 | pi/rpc | yes | slop-bot's extension `merge-guard.ts`, loaded with `--extension`, which project trust doesn't gate. It is written beside the agent's briefing file, never in the worktree. Its `tool_call` handler runs the hook for `bash` and `mcp*` tools and returns `{block: true, reason}` on a deny. pi runs nested (codemode) calls through the same handler. If the hook can't run at all, the extension refuses a call that mentions merge or push. Tier 2: `TestPiMergeGuard`. |
-| codex/app-server | yes, when permissive (the default) | Its hooks don't run under app-server, so the daemon answers Codex's command approvals in-process: `approvalPolicy: untrusted`, a merge declined and the reason steered into the turn. A non-permissive agent and the TUI hand-over aren't guarded. See below. Tier 2: `TestCodexMergeGuard`. |
+| codex/app-server | yes; when not permissive, only commands that ask to leave the sandbox | Its hooks don't run under app-server, so the daemon answers Codex's command approvals in-process: `approvalPolicy: untrusted`, a merge declined and the reason steered into the turn. A non-permissive agent runs under `on-request`, and each command it asks to run outside its sandbox is screened before the user is asked. The TUI hand-over isn't guarded. See below. Tier 2: `TestCodexMergeGuard`, `TestCodexAsksToLeaveItsSandbox`. |
 | agy/tui | yes | Its session-only `PreToolUse` hook (in the sidecar's `.agents/hooks.json`) runs `slop-bot hook tui`, which relays the call to the daemon; the TUI kit puts `run_command` calls (and MCP tools) to the same guard (`harness.ToolGate`) as `hook pre-tool`, as the relayed hook's agent, and a refused merge is answered `{"decision":"deny","reason":...}`. Otherwise the answer is unchanged: `allow`, or `ask` in a non-permissive workspace, which still passes a deny on. With the daemon away, `hook tui` answers itself with the offline classifier (merges refused, the rest allowed); only if slop-bot can't run at all does the hook's shell fallback allow, unclassified. Tier 1: `TestTheMergeGuardRefusesATUIAgentsMergeUntilAuthorised`, `TestATUIHookAnswersForTheDaemonWhenItsAway`; live: `TestLiveAgyWorksATicketThroughTheDaemon`. |
 
 ### Codex: approvals, not hooks
@@ -235,13 +236,19 @@ request, the steered reason. What was measured:
 - **Not for a sandboxed agent.** With `untrusted` and a `read-only` sandbox,
   an approved `touch made.txt` succeeded, while the same command under `never`
   failed with `Read-only file system`. An approved command runs outside the
-  sandbox, so answering a non-permissive agent's approvals would escalate
-  every command. A non-permissive Codex agent keeps `never` and is not
-  guarded: it relies on the briefing and its sandbox, whose default
-  (`workspace-write`) has no network.
+  sandbox, so approving a non-permissive agent's commands would escalate
+  every one. It runs under `on-request` instead (0.172.0 and 0.179.0): a
+  command runs in the sandbox unasked, and Codex asks only when the model
+  requests to run one outside it. The guard screens that request, and the
+  user decides the rest ([permission asks](concepts.md#permission-asks)).
 
 **What isn't guarded on Codex** (beyond the bypasses above):
 
+- **A non-permissive agent's commands inside its sandbox.** Codex runs them
+  unasked, so the guard never sees them. The sandbox has no network by
+  default. One the user's config gives network, or turns off
+  (`danger-full-access`), lets a merge through, and so does a network
+  permission the user grants for a turn.
 - **Input typed into a running terminal.** An approved `bash` (with a tty),
   then `write_stdin` with `gh pr merge 77\n`, ran the merge with no approval
   request (spike). The guard classifies a `writeStdin` approval when Codex
