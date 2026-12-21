@@ -1,5 +1,6 @@
 import { h } from "../dom";
 import { humanize } from "../columns";
+import { agentStateLabel } from "../agent_state";
 import { formatDateTime, timeAgo } from "../format";
 import type { ActivityEvent, Ticket } from "../types";
 import "./activity_popover.scss";
@@ -56,7 +57,7 @@ function byLine(payload: Record<string, unknown>): string {
   return by.kind ? `by ${by.kind}` : "";
 }
 
-export function describeActivity(event: ActivityEvent): string {
+export function describeActivity(event: ActivityEvent, stage?: string): string {
   const payload = payloadOf(event);
   const by = byLine(payload);
   switch (event.type) {
@@ -64,7 +65,16 @@ export function describeActivity(event: ActivityEvent): string {
       const from = stringField(payload, "from");
       const to = stringField(payload, "to");
       const reason = stringField(payload, "reason");
-      return [from && to ? `${humanize(from)} → ${humanize(to)}` : to ? humanize(to) : "", reason].filter(Boolean).join(" · ");
+      return [
+        from && to
+          ? `${agentStateLabel(from, stage)} → ${agentStateLabel(to, stage)}`
+          : to
+            ? agentStateLabel(to, stage)
+            : "",
+        reason,
+      ]
+        .filter(Boolean)
+        .join(" · ");
     }
     case "agent.spawned": {
       const harness = stringField(payload, "harness");
@@ -110,6 +120,7 @@ export class ActivityPopover {
   private error: string | null = null;
   private events: ActivityEvent[] = [];
   private titles = new Map<string, string>();
+  private stages = new Map<string, string>();
   private signature = "";
 
   constructor(options: { onClose: () => void; onOpenTicket: (ticket: string) => void }) {
@@ -164,6 +175,7 @@ export class ActivityPopover {
     if (!this.openFlag) return;
     this.events = events;
     this.titles = new Map(tickets.map((ticket) => [ticket.id, ticket.title]));
+    this.stages = new Map(tickets.map((ticket) => [ticket.id, ticket.workflow?.stage || ticket.status]));
     this.loading = false;
     this.error = null;
     this.render();
@@ -181,7 +193,13 @@ export class ActivityPopover {
       const at = Date.parse(b.at) - Date.parse(a.at);
       return at !== 0 ? at : b.seq - a.seq;
     });
-    const signature = JSON.stringify({ loading: this.loading, error: this.error, sorted, titles: Object.fromEntries(this.titles) });
+    const signature = JSON.stringify({
+      loading: this.loading,
+      error: this.error,
+      sorted,
+      titles: Object.fromEntries(this.titles),
+      stages: Object.fromEntries(this.stages),
+    });
     if (signature === this.signature) return;
     this.signature = signature;
 
@@ -203,7 +221,7 @@ export class ActivityPopover {
   private renderRow(event: ActivityEvent): HTMLElement {
     const ticket = event.ticket || "";
     const title = ticket ? this.titles.get(ticket) ?? "" : "";
-    const detail = describeActivity(event);
+    const detail = describeActivity(event, ticket ? this.stages.get(ticket) : undefined);
     const meta = [event.agent ? `agent ${event.agent}` : "", detail].filter(Boolean).join(" · ");
     const row = h(
       "button",

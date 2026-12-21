@@ -439,7 +439,8 @@ test.describe("ticket dialogs and drawer", () => {
       action: "request-changes",
       comment: "Split the API work",
     });
-    await expect(drawer.getByTestId("drawer-workflow")).toContainText("Changes Requested");
+    await expect(drawer.getByTestId("drawer-status")).toHaveText("Changes Requested");
+    await expect(drawer.getByTestId("drawer-workflow")).toContainText("Epic · Lead");
     await drawer.getByTestId("drawer-close").click();
 
     await card(page, "5").click();
@@ -447,7 +448,7 @@ test.describe("ticket dialogs and drawer", () => {
     await drawer.getByTestId("review-approve").click();
     await expect.poll(() => api.count("POST", "/v1/tickets/5/decision")).toBe(1);
     expect(api.last("POST", "/v1/tickets/5/decision").body).toEqual({ action: "approve", comment: "" });
-    await expect(drawer.getByTestId("drawer-workflow")).toContainText("Approved");
+    await expect(drawer.getByTestId("drawer-status")).toHaveText("Approved");
   });
 
   test("locks title and body when the ticket is linked to a GitHub issue", async ({ page }) => {
@@ -582,3 +583,23 @@ test.describe("ticket dialogs and drawer", () => {
   });
 });
 // jscpd:ignore-end
+
+test("shows one coherent status on a blocked workflow ticket", async ({ page }) => {
+  const api = mockApi([
+    ticket({
+      id: "8",
+      title: "Blocked dev task",
+      status: "in_progress",
+      workflow: { kind: "task", role: "dev", stage: "dev_working" },
+      blocked_by: [{ id: "4", title: "Blocker task", status: "in_progress" }],
+    }),
+    ticket({ id: "4", title: "Blocker task", status: "in_progress" }),
+  ]);
+  await api.install(page);
+  await page.goto("/");
+  await card(page, "8").click();
+  const drawer = page.getByTestId("ticket-drawer");
+  await expect(drawer.getByTestId("drawer-status")).toHaveText("Blocked");
+  await expect(drawer.getByTestId("drawer-workflow")).toHaveText("Task · Dev");
+  await expect(drawer.getByTestId("drawer-blocked-by")).toContainText("#4");
+});

@@ -289,10 +289,17 @@ export class TicketDrawer {
       return ref ? `#${id} · ${ref.title}` : `#${id}`;
     };
 
-    item("Status", h("span", { "data-testid": "drawer-status", text: humanize(ticket.status) }));
     const wf = ticket.workflow;
-    if (wf && (wf.kind || wf.role || wf.stage)) {
-      const parts = [wf.kind, wf.role, wf.stage].filter(Boolean).map((v) => humanize(String(v)));
+    const derivedState = (() => {
+      if (ticket.status === "done") return "Done";
+      if (ticket.status === "cancelled") return "Cancelled";
+      if (isBlocked(ticket)) return "Blocked";
+      if (wf?.stage) return humanize(wf.stage);
+      return humanize(ticket.status);
+    })();
+    item("Status", h("span", { "data-testid": "drawer-status", text: derivedState }));
+    if (wf && (wf.kind || wf.role)) {
+      const parts = [wf.kind, wf.role].filter(Boolean).map((v) => humanize(String(v)));
       item("Workflow", h("span", { "data-testid": "drawer-workflow", text: parts.join(" · ") }));
     }
     if (epicId) {
