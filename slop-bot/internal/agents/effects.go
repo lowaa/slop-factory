@@ -287,7 +287,7 @@ func (a *agent) owedBy(f agentfsm.Effect) []*owed {
 		}
 		return []*owed{op}
 	case agentfsm.TellUser:
-		return []*owed{a.userNoteOp(a.userText(e))}
+		return []*owed{a.userNoteOp(a.userText(e), mayRepeat(e.Note))}
 	case agentfsm.Record:
 		return []*owed{a.recordOp(e)}
 	case agentfsm.Requeue:
@@ -336,11 +336,28 @@ func (a *agent) noticeOp(text string) *owed {
 	}, then: a.tellNow}
 }
 
-// userNoteOp tells the user of the agent.
-func (a *agent) userNoteOp(body string) *owed {
+// userNoteOp tells the user of the agent: with once, not again while the
+// same note stands (state.Messages.EnqueueOnce).
+func (a *agent) userNoteOp(body string, once bool) *owed {
+	queue := a.deps.host.queueUserNote
+	if once {
+		queue = a.deps.host.queueUserNoteOnce
+	}
 	return &owed{what: "telling the user", do: func(ctx context.Context) error {
-		return a.deps.host.queueUserNote(ctx, a.id, body)
+		return queue(ctx, a.id, body)
 	}}
+}
+
+// mayRepeat is a note the agent can bring about again without having
+// recovered: a harness's background tasks wake a stalled agent for turns
+// that end as the last one did. The others each follow a recovery: an
+// agent goes quiet in a turn that was going, and exits once resumed.
+func mayRepeat(n agentfsm.UserNote) bool {
+	switch n {
+	case agentfsm.UserNudgedOut, agentfsm.UserTurnFailed, agentfsm.UserUnsubmitted:
+		return true
+	}
+	return false
 }
 
 // recordOp logs one of the machine's records.

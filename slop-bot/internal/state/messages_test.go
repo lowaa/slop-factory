@@ -72,6 +72,114 @@ func TestEnqueueRefusesAsksAndAnswers(t *testing.T) {
 	assert.EqualValues(t, 0, f.count(t, "messages"))
 }
 
+func notice(from state.Party, body string) *state.NewMessage {
+	return &state.NewMessage{From: from, To: state.UserParty, Kind: state.KindSystem, Body: body}
+}
+
+func TestEnqueueOnceSkipsANoticeThatStands(t *testing.T) {
+	t.Parallel()
+	const stalled = "it's stalled"
+	for name, c := range map[string]struct {
+		// first is the standing notice; a1's when unset.
+		first *state.NewMessage
+		// between happens after it, before a1's notice comes again.
+		between func(t *testing.T, f *fixture, first *state.Message)
+		again   *state.NewMessage
+		queued  bool
+	}{
+		"the same again": {},
+		"a nudge since": {between: func(t *testing.T, f *fixture, _ *state.Message) {
+			f.enqueue(t, &state.NewMessage{From: state.UserParty, To: "a1", Kind: state.KindNudge, Body: "why?"})
+		}},
+		"the agent wrote since": {between: func(t *testing.T, f *fixture, _ *state.Message) {
+			f.enqueue(t, tell("a1", state.UserParty, "waiting for a lock"))
+		}},
+		"another agent was told something since": {between: func(t *testing.T, f *fixture, _ *state.Message) {
+			f.enqueue(t, tell(state.UserParty, "a2", "carry on"))
+		}},
+		"delivered but not read": {between: func(t *testing.T, f *fixture, first *state.Message) {
+			require.NoError(t, f.Messages.MarkDelivered(context.Background(), first.ID, state.DeliveryInbox))
+		}},
+		"the agent was told something since": {queued: true, between: func(t *testing.T, f *fixture, _ *state.Message) {
+			f.enqueue(t, tell(state.UserParty, "a1", "carry on"))
+		}},
+		"read since": {queued: true, between: func(t *testing.T, f *fixture, first *state.Message) {
+			n, err := f.Messages.MarkRead(context.Background(), state.UserParty, []int64{first.ID})
+			require.NoError(t, err)
+			require.EqualValues(t, 1, n)
+		}},
+		"another text":        {again: notice("a1", "its turn failed"), queued: true},
+		"another agent":       {again: notice("a2", stalled), queued: true},
+		"not a notice before": {first: tell("a1", state.UserParty, stalled), queued: true},
+		// Every message to the user since is one to its sender too.
+		"slop-bot's own": {
+			first: notice(state.UserParty, "kept /w"), again: notice(state.UserParty, "kept /w"),
+			between: func(t *testing.T, f *fixture, _ *state.Message) {
+				f.enqueue(t, tell("a1", state.UserParty, "hello"))
+			},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			ctx := context.Background()
+			if c.first == nil {
+				c.first = notice("a1", stalled)
+			}
+			if c.again == nil {
+				c.again = notice("a1", stalled)
+			}
+			first := f.enqueue(t, c.first)
+			f.clock.Advance(time.Minute)
+			if c.between != nil {
+				c.between(t, f, first)
+			}
+			before := f.count(t, "messages")
+
+			queued, err := f.Messages.EnqueueOnce(ctx, c.again)
+			require.NoError(t, err)
+			assert.Equal(t, c.queued, queued)
+			want := before
+			if c.queued {
+				want++
+			}
+			assert.EqualValues(t, want, f.count(t, "messages"))
+		})
+	}
+}
+
+func TestEnqueueOnceQueuesOneOfConcurrentRepeats(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			_, err := f.Messages.EnqueueOnce(context.Background(), notice("a1", "it's stalled"))
+			assert.NoError(t, err)
+		})
+	}
+	wg.Wait()
+	assert.EqualValues(t, 1, f.count(t, "messages"))
+}
+
+func TestEnqueueOnceIsForNoticesOnly(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	_, err := f.Messages.EnqueueOnce(context.Background(), tell("a1", state.UserParty, "hi"))
+	require.Error(t, err)
+	assert.EqualValues(t, 0, f.count(t, "messages"))
+}
+
+func TestEnqueueOnceReportsAFailedWrite(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	require.NoError(t, f.exec(t, `CREATE TRIGGER no_messages BEFORE INSERT ON messages
+		BEGIN SELECT RAISE(ABORT, 'messages refused'); END`))
+	queued, err := f.Messages.EnqueueOnce(context.Background(), notice("a1", "it's stalled"))
+	assert.ErrorContains(t, err, "messages refused")
+	assert.False(t, queued)
+}
+
 func TestMarkDeliveredClaimsAQueuedMessageOnce(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
