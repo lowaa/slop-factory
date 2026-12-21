@@ -518,7 +518,7 @@ func TestTheDaemonEndingAStreamIsEOF(t *testing.T) {
 }
 
 // A stopping daemon ends its streams cleanly as far as HTTP goes; without
-// the end marker, the reader knows the stream was lost, not finished.
+// the daemon's own end, the reader knows the stream was lost, not finished.
 func TestAStreamCutByAStopIsLost(t *testing.T) {
 	t.Parallel()
 	ts := serve(t, tokens{})
