@@ -138,6 +138,10 @@ func TestADrainsTimeoutCutsTheTurnShort(t *testing.T) {
 	for name, meanwhile := range map[string]func(r *harnessRun){
 		"the process goes first": func(*harnessRun) {},
 		"the turn ends first":    func(r *harnessRun) { r.endTurn(harness.TurnInterrupted, SettleFacts{Pending: true}) },
+		"the turn ends first, with nothing waiting": func(r *harnessRun) {
+			r.endTurn(harness.TurnInterrupted, SettleFacts{})
+			require.True(t, r.m.Is(Parking))
+		},
 		"it had gone quiet": func(r *harnessRun) {
 			r.fire(ParkRefused{When: now()})
 			r.fire(StallDue{When: now()})
@@ -243,6 +247,27 @@ func TestADrainPausesAnAgentWithNoProcess(t *testing.T) {
 			assert.True(t, r.m.Is(LifeLive))
 		})
 	}
+}
+
+// A death past the recovery limit doesn't give the agent up while its host
+// drains, which would lose its ticket: it is paused, and the next death once
+// it runs again decides.
+func TestADrainPausesAnAgentPastTheRecoveryLimit(t *testing.T) {
+	t.Parallel()
+	c := newCtx()
+	c.Recoveries = testPolicy.Recoveries
+	r := restored(t, c, Crashed)
+	require.True(t, has[ResumeConv](r.fire(Resume{When: now(), Recovery: true, AdoptOnly: true})))
+	r.fire(ResumeFailed{When: now(), Gen: r.gen(GenConv), NoSession: true})
+	assert.Equal(t, Idle, r.leaf())
+	require.True(t, r.m.Is(Parked))
+
+	r.fire(SlotServed{When: now()})
+	r.fire(Resumed{When: now(), Gen: r.gen(GenConv)})
+	require.True(t, r.m.Is(LifeLive))
+	r.fire(HarnessExited{Conv: r.conv(), Code: 1})
+	r.fire(Resume{When: now(), Recovery: true})
+	assert.Equal(t, Released, r.leaf())
 }
 
 // Only a missing session pauses it: one that is there and can't be taken

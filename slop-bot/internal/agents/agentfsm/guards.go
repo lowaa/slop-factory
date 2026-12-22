@@ -542,9 +542,10 @@ func betweenTurns(c *agentCtx, ev Settle) settleBranch {
 }
 
 // diedTooOften is a recovery that would be one more in a row than the
-// policy allows.
+// policy allows. A draining host gives no agent up: it is paused, its claim
+// kept, and its next death once the host is back decides.
 func diedTooOften(c *agentCtx, ev Resume) bool {
-	return ev.Recovery && c.Recoveries+1 > c.Policy.Recoveries
+	return ev.Recovery && !ev.AdoptOnly && c.Recoveries+1 > c.Policy.Recoveries
 }
 
 func settleIs(name string, b settleBranch) guard {

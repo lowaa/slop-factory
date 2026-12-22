@@ -92,7 +92,7 @@ var (
 	theRun  *run
 )
 
-// exploreEnv turns the shared exploration on. It takes about a minute under
+// exploreEnv turns the shared exploration on. It takes a few minutes under
 // -race, so the default suite skips it and CI runs it as its own job
 // (slop-bot-explore), as does the mutation run (mutation_baseline/env),
 // whose agentfsm score rests on it.

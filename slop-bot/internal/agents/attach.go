@@ -132,16 +132,8 @@ func (m *Manager) Attach(ctx context.Context, req *AttachRequest) (*Attachment, 
 		return nil, &state.LeaseHeldError{Holder: a.Lease.Holder, ExpiresAt: a.Lease.ExpiresAt}
 	}
 	r, ok := m.runner(a.ID)
-	if !ok && m.isParked(a.ID) && m.slots.hostDraining() {
-		return nil, fmt.Errorf("%w: %w, and agent %s is paused until it is back in service (slop-bot uncordon)", ErrNoLiveAgent, ErrHostDraining, a.ID)
-	}
-	// A parked agent is resumed for the person, as for a message, but
-	// without one: a tell to an agent with open asks would answer them.
-	if !ok && req.Terminal == nil && m.wakeParked(a.ID) {
-		return nil, parkedAttachError(a.ID)
-	}
 	if !ok {
-		return nil, fmt.Errorf("%w: agent %s isn't running", ErrNoLiveAgent, a.ID)
+		return nil, m.notRunningError(a.ID, req)
 	}
 	if !r.move.TryRLock() {
 		return nil, fmt.Errorf("%w: agent %s is moving", ErrNoLiveAgent, a.ID)
@@ -170,6 +162,20 @@ func (m *Manager) Attach(ctx context.Context, req *AttachRequest) (*Attachment, 
 		return nil, m.attachRefused(r, a, err)
 	}
 	return m.attachment(ctx, a, plan, &done)
+}
+
+// notRunningError refuses an attach to agent id, which has no conversation
+// running. A parked agent is resumed for the person, as for a message, but
+// without one: a tell to an agent with open asks would answer them. A drain
+// resumes nothing until its host is back in service.
+func (m *Manager) notRunningError(id ident.AgentID, req *AttachRequest) error {
+	if m.isParked(id) && m.slots.hostDraining() {
+		return fmt.Errorf("%w: %w, and agent %s is paused until it is back in service (slop-bot uncordon)", ErrNoLiveAgent, ErrHostDraining, id)
+	}
+	if req.Terminal == nil && m.wakeParked(id) {
+		return parkedAttachError(id)
+	}
+	return fmt.Errorf("%w: agent %s isn't running", ErrNoLiveAgent, id)
 }
 
 type turnWaiter interface{ WaitForTurn(context.Context) bool }

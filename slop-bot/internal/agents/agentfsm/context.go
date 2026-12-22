@@ -179,7 +179,7 @@ type agentCtx struct {
 	// or the agent is handed back.
 	Lease bool
 	// Recovering is a Recover gone out: the owner's recovery owes a Resume
-	// or a GiveUp.
+	// or a GiveUp, unless the conversation comes up first.
 	Recovering bool
 	Gens       statechart.Generations[GenName]
 	// left is the Activity leaf a microstep is leaving, so the leaf it

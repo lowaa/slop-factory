@@ -622,6 +622,10 @@ take slots within the usual limits, ahead of new tickets. A `cordon` on a host
 being drained leaves the drain in place. `slop-bot status`, `tui`, `health` and
 the web page show the state first, while there is one.
 
+The web page's [global chat](web.md#orchestrator-conversations) isn't an agent,
+and a drain leaves it alone: let an answer you are waiting for finish before
+switching off.
+
 The tickets stay with this host while it is drained: another host doesn't pick
 them up.
 

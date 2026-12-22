@@ -68,7 +68,7 @@ separate jobs, `tier2.sh` in its own workflow, and an advisory macOS job;
 
 The agent machine's exhaustive exploration (`internal/agents/agentfsm`'s
 `explore_test.go`: every event in every reachable configuration, checked
-against the invariants) takes about a minute under `-race`, so it is opt-in
+against the invariants) takes a few minutes under `-race`, so it is opt-in
 (`SLOP_BOT_EXPLORE=1`): `test.sh` and `quality.sh` skip it, the
 `slop-bot-explore` CI job runs it on every slop-bot change, and the mutation
 run turns it on (`mutation_baseline/env`). Run it after changing the machine's definition:
@@ -238,7 +238,7 @@ To add a state or event:
 5. **Run the explorer.** It fires every event in every configuration the agent
    can reach, and checks the invariants, that no two guards pass together, that
    no two regions conflict, and that every state is reached. It is opt-in
-   because it takes about a minute:
+   because it takes a few minutes:
    `SLOP_BOT_EXPLORE=1 ./test.sh -count=1 ./internal/agents/agentfsm`.
 6. **Regenerate the diagram:** `go generate ./internal/agents/agentfsm` (or
    `go test -run TestGolden -update ./internal/agents/agentfsm`). It rewrites

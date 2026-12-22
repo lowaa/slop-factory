@@ -382,8 +382,10 @@ var (
 		o.Emit(ResumeConv{Gen: c.Gens.Arm(GenConv), Note: ev.Note, Adopt: true, AdoptOnly: ev.AdoptOnly})
 	})
 
+	// A conversation that comes up pays for a death before it: the owner's
+	// recovery, if still to come, finds the agent running and is dropped.
 	resumedLive = do("resumed", func(c *agentCtx, ev Event, o out) {
-		c.Resuming, c.AdoptOnly = false, false
+		c.Resuming, c.AdoptOnly, c.Recovering = false, false, false
 		// The new conversation's session is its own: a person may be in it
 		// only if it was taken back as it ran, and nobody joined it yet.
 		adopted := false
@@ -408,7 +410,7 @@ var (
 	})
 
 	resumedHandBack = do("resumed for the hand-back", func(c *agentCtx, ev Event, o out) {
-		c.Resuming, c.AdoptOnly = false, false
+		c.Resuming, c.AdoptOnly, c.Recovering = false, false, false
 		c.HoldsSlot, c.Holder, c.Joined, c.Adopted, c.SessionGone = true, "", false, false, false
 		was := ""
 		if e, ok := ev.(Resumed); ok {
@@ -710,7 +712,7 @@ var (
 		answer(c, o, &c.Pending.Attach, nil, ErrNotLive)
 		answer(c, o, &c.Pending.HandBack, OutcomeEnded, nil)
 		endAttach(c)
-		c.HandBack, c.HoldsSlot = nil, false
+		c.HandBack, c.HoldsSlot, c.ParkStopping = nil, false, false
 	})
 
 	// A daemon stop gives up an attach still waiting for its conversation to

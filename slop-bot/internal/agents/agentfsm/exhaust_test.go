@@ -66,7 +66,7 @@ func genEvents(c *agentCtx) []Event {
 	// The owner's recovery acts on an agent with nothing running; an
 	// attach's caller gives up on an attach under way.
 	if !convUp(c) {
-		out = append(out, Resume{When: w, Note: "recovered"}, Resume{When: w, Note: "recovered", AdoptOnly: true}, GiveUp{When: w, Why: "too many"})
+		out = append(out, Resume{When: w, Note: "recovered"}, GiveUp{When: w, Why: "too many"})
 	}
 	// A finish's outcome comes only for a Finish owed.
 	if c.FinishOwed {
@@ -109,12 +109,13 @@ func genEvents(c *agentCtx) []Event {
 	return out
 }
 
-// The side features are four that set context only one guard reads
-// together (parkable, as "any of them") and no transition of another
-// changes: a person found in the session, an adopted session, a held
-// delivery's retry, and the worktrees for added repos. Each is set in every
+// The side features are five that set context few guards read and no
+// transition of another changes: a person found in the session, an adopted
+// session, a held delivery's retry (parkable reads the three together, as
+// "any of them"), the worktrees for added repos, and a draining host's
+// resume, which only its own failure reads. Each is set in every
 // configuration, but only where none of the others is: their every
-// combination, a 16-fold multiple of the exploration, would find nothing
+// combination, a 32-fold multiple of the exploration, would find nothing
 // one at a time doesn't. The key still tells them all apart.
 type sideFeature struct {
 	set func(c *agentCtx) bool
@@ -135,6 +136,12 @@ var sideFeatures = []sideFeature{
 			return nil
 		}
 		return []Event{DeliveryHeld{Conv: Conv{When: now(), Gen: genOf(c, GenConv)}}}
+	}},
+	{set: func(c *agentCtx) bool { return c.AdoptOnly }, ev: func(c *agentCtx) []Event {
+		if convUp(c) {
+			return nil
+		}
+		return []Event{Resume{When: now(), Note: "recovered", AdoptOnly: true}}
 	}},
 	{set: func(c *agentCtx) bool { return c.armed(GenRepos) }, ev: func(*agentCtx) []Event { return []Event{ReposAdded{When: now()}} }},
 }

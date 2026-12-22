@@ -442,6 +442,27 @@ func TestATicketCancelledOrDoneDuringADrainEndsAsNormal(t *testing.T) {
 	assert.True(t, f.host().Drained())
 }
 
+// Once drained, a host doesn't go back to draining for a cleanup: nothing
+// would say when that was over.
+func TestADrainedHostStaysDrainedWhileAnEndedAgentIsCleanedUp(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, oneSlot)
+	_, a := f.waitingAgent("t", nil)
+	f.drain(0)
+	f.await(hostDrained, nil)
+	cleaning, release := make(chan struct{}), make(chan struct{})
+	f.wts.beforeCleanup = func() { close(cleaning); <-release }
+	cancelled := tickets.StatusCancelled
+	_, err := f.tickets.Update(f.ctx(), ident.UserPrincipal(), a.Ticket, &tickets.TicketChange{Status: &cancelled})
+	require.NoError(t, err)
+	<-cleaning
+	r := f.host()
+	close(release)
+	assert.True(t, r.Drained())
+	assert.Len(t, r.Left, 1)
+	f.await(agents.EventFinished, of(a.Agent))
+}
+
 func TestAttachingAPausedAgentIsRefusedWhileTheHostDrains(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneSlot)

@@ -42,8 +42,10 @@ type HostReport struct {
 	Paused []ident.AgentID
 }
 
-// Drained reports whether the host is safe to switch off.
-func (r *HostReport) Drained() bool { return !r.DrainedAt.IsZero() && len(r.Left) == 0 }
+// Drained reports whether the host is safe to switch off. It stays so while
+// a paused agent whose ticket has ended is cleaned up: no process of its
+// runs, and a cleanup cut short is done by the next start.
+func (r *HostReport) Drained() bool { return !r.DrainedAt.IsZero() }
 
 // HostAgent is one agent a drain waits for.
 type HostAgent struct {
