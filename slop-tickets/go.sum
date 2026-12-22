@@ -21,6 +21,8 @@ github.com/lowaa/slop-factory/ticketing v0.0.0-20261222085610-6bac49c628ea h1:Xa
 github.com/lowaa/slop-factory/ticketing v0.0.0-20261222085610-6bac49c628ea/go.mod h1:L89bg20LiHz1sGocepTth5USgmFXIQxmbO8QqmkYw3w=
 github.com/lowaa/slop-factory/ticketing v0.0.0-20261222142516-7fe2c330d029 h1:GJeSzTaC8GUN8Dd0xUtgc6FHxUWuNUJaVPpuKjR0rjU=
 github.com/lowaa/slop-factory/ticketing v0.0.0-20261222142516-7fe2c330d029/go.mod h1:L89bg20LiHz1sGocepTth5USgmFXIQxmbO8QqmkYw3w=
+github.com/lowaa/slop-factory/ticketing v0.0.0-20261222152950-0f89ee059b58 h1:Oj5t8LEz0ktFfRWhgiHx+UM6PCH9v3AZCsoNkTd6Q38=
+github.com/lowaa/slop-factory/ticketing v0.0.0-20261222152950-0f89ee059b58/go.mod h1:L89bg20LiHz1sGocepTth5USgmFXIQxmbO8QqmkYw3w=
 github.com/mattn/go-isatty v0.0.24 h1:tGZZoVgT/KiqK1c8ocVLeDS8BSWMRd47J3Lbz7vsReI=
 github.com/mattn/go-isatty v0.0.24/go.mod h1:nMCL3Zebbrt45jsMDgnfIwz6ydEQApk5oEI3HqDio6A=
 github.com/mfridman/interpolate v0.2.0 h1:HM9ID8p6CUxoMJX+fECOtGQ2Mu7TW/GIMPyu48nnvUg=
