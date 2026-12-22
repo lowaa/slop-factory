@@ -168,7 +168,14 @@ func (w legacyUI) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 	w.servePlaceholder(rw)
 }
 
+// kanbanUIPolicy keeps the web API's frame-ancestors/base-uri lockdown but
+// lets the bundled Vite app load its own scripts, styles, fonts and images.
+const kanbanUIPolicy = "default-src 'self'; connect-src 'self'; img-src 'self' data: blob:; " +
+	"style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'; " +
+	"object-src 'none'; form-action 'none'"
+
 func serveLegacyFile(rw http.ResponseWriter, r *http.Request, name string) {
+	rw.Header().Set("Content-Security-Policy", kanbanUIPolicy)
 	f, err := os.Open(name) // #nosec G304 G703 -- name is resolved under uiDir with a path guard, or the fixed index.html
 	if err != nil {
 		http.NotFound(rw, r)
@@ -187,6 +194,7 @@ func serveLegacyFile(rw http.ResponseWriter, r *http.Request, name string) {
 }
 
 func (w legacyUI) servePlaceholder(rw http.ResponseWriter) {
+	rw.Header().Set("Content-Security-Policy", kanbanUIPolicy)
 	rw.Header().Set("Content-Type", "text/html; charset=utf-8")
 	rw.WriteHeader(http.StatusOK)
 	_, _ = io.WriteString(rw, `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>slop-bot</title><body style="font-family:system-ui;margin:2rem">`+
