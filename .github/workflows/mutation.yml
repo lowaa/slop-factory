@@ -23,7 +23,8 @@ permissions:
 jobs:
   mutation:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    # slop-bot's internal/agents alone, 857 mutants, takes about an hour.
+    timeout-minutes: 240
     env:
       # Passed through the environment, not interpolated into the script.
       PROJECT: ${{ inputs.project || 'slop-bot' }}
@@ -48,3 +49,26 @@ jobs:
           path: ${{ runner.temp }}/mutation-reports
           if-no-files-found: warn
           retention-days: 90
+
+  # Keeps one issue in step with the scheduled run on main: opened (or
+  # commented on) when it fails, closed when it is green again. Its own job,
+  # so the token that can write issues never meets the code under test.
+  issue:
+    needs: mutation
+    if: always() && github.event_name == 'schedule' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: dev-tools/ci
+      - run: dev-tools/ci/mutation_issue.sh "${RESULT}"
+        env:
+          RESULT: ${{ needs.mutation.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

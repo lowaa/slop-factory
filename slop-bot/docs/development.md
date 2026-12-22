@@ -73,6 +73,9 @@ against the invariants) takes about a minute under `-race`, so it is opt-in
 `slop-bot-explore` CI job runs it on every slop-bot change, and the mutation
 run turns it on (`mutation_baseline/env`). Run it after changing the machine's definition:
 `SLOP_BOT_EXPLORE=1 ./test.sh -count=1 ./internal/agents/agentfsm`.
+The mutation run also sets `SLOP_BOT_MUTATION=1`, under which
+`internal/agents`' fixture fails fast (a 10s step timeout, and the test
+binary ends at the first failure); it is not for ordinary runs.
 
 | Script | What it runs |
 | --- | --- |

@@ -1,3 +1,6 @@
 # agentfsm's score rests on its exhaustive exploration, which the default
 # suite skips (docs/development.md).
 SLOP_BOT_EXPLORE=1
+# internal/agents' tests fail fast under a mutant: a shorter safety net on
+# each step, and the first failure ends the run (manager_test.go).
+SLOP_BOT_MUTATION=1

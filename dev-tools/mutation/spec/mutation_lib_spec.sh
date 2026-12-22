@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # Parameters rows read as commands to shellcheck, and the stubs read the
 # STUB_ variables an example sets.
-# shellcheck disable=SC2215,SC2034
+# shellcheck disable=SC2215,SC2034,SC2329 # SC2329: shellspec calls helpers by name (The result of function ...)
 
 Describe 'mutation_lib.sh'
   Include ./mutation_lib.sh
@@ -174,14 +174,23 @@ ${STUB_PROJECT}/internal/y"
     End
   End
 
-  Describe 'mutation_capped'
+  Describe 'mutation_cap'
     BeforeEach stub_setup
     AfterEach stub_cleanup
 
-    It 'runs the command under timeout with the cap, and passes its status through'
-      When call mutation_capped 99 bash -c 'exit 3'
-      The status should eq 3
-      The result of function timeout_calls should eq 'timeout 99'
+    It 'is timeout(1) with the cap, and a kill after the grace'
+      When call mutation_cap 99
+      The output should eq "timeout
+-k
+30
+99"
+    End
+  End
+
+  Describe 'mutation_now_us'
+    It 'is the wall clock in microseconds'
+      When call mutation_now_us
+      The output should match pattern '1[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]'
     End
   End
 
@@ -212,6 +221,7 @@ ${STUB_PROJECT}/internal/y"
     project() { echo "${STUB_PROJECT}"; }
     gremlins_calls() { calls 'gremlins '; }
     go_build_calls() { calls 'go build'; }
+    go_test_calls() { calls 'go test'; }
     mutation_calls() { calls 'mutation '; }
     env_calls() { calls 'gremlins-env '; }
     all_calls() { cat "${STUB_LOG}"; }
@@ -219,11 +229,11 @@ ${STUB_PROJECT}/internal/y"
 
     It 'runs gremlins on each package alone, with bounded timeouts, then summarises'
       MUTATION_WORKERS=2
-      When call mutation_go "$(project)" --packages=./internal/x,./internal/y
+      When run mutation_go "$(project)" --packages=./internal/x,./internal/y
       The status should be success
       The stderr should include '== gremlins ./internal/x'
       The result of function gremlins_calls should match pattern \
-        '*gremlins unleash --workers 2 --timeout-coefficient 10 --coverpkg ./internal/x -o *.json ./internal/x*'
+        '*gremlins unleash --workers 2 --timeout-coefficient 10 --coverage-profile *.cover --coverage-elapsed *us --coverpkg ./internal/x -o *.json ./internal/x*'
       The result of function gremlins_calls should match pattern \
         '*--coverpkg ./internal/y -o *.json ./internal/y'
       The result of function mutation_calls should match pattern \
@@ -232,24 +242,77 @@ ${STUB_PROJECT}/internal/y"
 
     It 'runs gremlins with the project env file exported'
       printf '%s\n' 'MUTATION_SPEC_SWITCH=1' > "$(project)/mutation_baseline/env"
-      When call mutation_go "$(project)" --packages=./internal/x
+      When run mutation_go "$(project)" --packages=./internal/x
       The status should be success
       The stderr should include 'gremlins'
       The result of function env_calls should include 'MUTATION_SPEC_SWITCH=1'
     End
 
-    It 'caps each package run, by default and as overridden'
-      MUTATION_PACKAGE_TIMEOUT=42
+    It 'times the package'"'"'s own tests alone, for gremlins to scale each mutant'"'"'s timeout from'
       STUB_GO_DIRS="$(project)/internal/x"
-      When call mutation_go "$(project)" --packages=./internal/x
+      When run mutation_go "$(project)" --packages=./internal/x
       The status should be success
       The stderr should include 'gremlins'
-      The result of function timeout_calls should eq 'timeout 42'
+      The result of function go_test_calls should match pattern 'go test -coverpkg ./internal/x -coverprofile *.cover ./internal/x'
+    End
+
+    It 'caps the coverage run and gremlins, at 2h by default'
+      STUB_GO_DIRS="$(project)/internal/x"
+      When run mutation_go "$(project)" --packages=./internal/x
+      The status should be success
+      The stderr should include 'gremlins'
+      The result of function timeout_calls should eq 'timeout -k 30 7200
+timeout -k 30 7199'
+    End
+
+    It 'caps each package run as overridden'
+      MUTATION_PACKAGE_TIMEOUT=42
+      STUB_GO_DIRS="$(project)/internal/x"
+      When run mutation_go "$(project)" --packages=./internal/x
+      The status should be success
+      The stderr should include 'gremlins'
+      The result of function timeout_calls should eq 'timeout -k 30 42
+timeout -k 30 41'
+    End
+
+    It 'gives gremlins what the coverage run left of the cap'
+      MUTATION_PACKAGE_TIMEOUT=42
+      STUB_GO_TEST_SLEEP=2
+      STUB_GO_DIRS="$(project)/internal/x"
+      When run mutation_go "$(project)" --packages=./internal/x
+      The status should be success
+      The stderr should include 'gremlins'
+      The result of function timeout_calls should eq 'timeout -k 30 42
+timeout -k 30 39'
+    End
+
+    It 'counts a package whose coverage run used the whole cap as cut off'
+      MUTATION_PACKAGE_TIMEOUT=1
+      STUB_GO_TEST_SLEEP=1.2
+      STUB_GO_DIRS="$(project)/internal/x"
+      When run mutation_go "$(project)" --packages=./internal/x
+      The status should eq 2
+      The stderr should include './internal/x was cut off at 1s'
+      The result of function gremlins_calls should eq ''
+    End
+
+    It 'says when the cap cut a package off, and how far it got'
+      MUTATION_PACKAGE_TIMEOUT=42
+      STUB_TIMEOUT_EXIT=124
+      STUB_GREMLINS_SAY='
+      KILLED CONDITIONALS_NEGATION at a.go:1:2
+       LIVED CONDITIONALS_NEGATION at a.go:3:4
+ NOT COVERED CONDITIONALS_NEGATION at a.go:5:6'
+      STUB_GO_DIRS="$(project)/internal/x"
+      When run mutation_go "$(project)" --packages=./internal/x
+      The status should eq 2
+      The stderr should include './internal/x was cut off at 42s (MUTATION_PACKAGE_TIMEOUT), 2 mutants decided'
+      The stderr should include 'not measured: ./internal/x'
     End
 
     It 'overrides the timeout coefficient'
       MUTATION_TIMEOUT_COEFFICIENT=4
-      When call mutation_go "$(project)" --packages=./internal/x
+      When run mutation_go "$(project)" --packages=./internal/x
       The status should be success
       The stderr should include 'gremlins'
       The result of function gremlins_calls should include '--timeout-coefficient 4'
@@ -258,7 +321,7 @@ ${STUB_PROJECT}/internal/y"
     It 'takes the default packages from the project'
       printf '%s\n' './internal/x' > "$(project)/mutation_baseline/packages.txt"
       STUB_GO_DIRS="$(project)/internal/x"
-      When call mutation_go "$(project)"
+      When run mutation_go "$(project)"
       The status should be success
       The stderr should include '== gremlins ./internal/x'
       The result of function gremlins_calls should match pattern '*unleash*./internal/x'
@@ -266,14 +329,14 @@ ${STUB_PROJECT}/internal/y"
 
     It 'passes the mode through, and the CLIs exit status'
       STUB_MUTATION_EXIT=1
-      When call mutation_go "$(project)" --prune --packages=./internal/x
+      When run mutation_go "$(project)" --prune --packages=./internal/x
       The status should eq 1
       The stderr should include 'gremlins'
       The result of function mutation_calls should include '--mode prune'
     End
 
     It 'writes no report unless asked'
-      When call mutation_go "$(project)" --packages=./internal/x
+      When run mutation_go "$(project)" --packages=./internal/x
       The status should be success
       The stderr should include 'gremlins'
       The result of function mutation_calls should not include '--report-dir'
@@ -281,7 +344,7 @@ ${STUB_PROJECT}/internal/y"
 
     It 'writes the report to a directory per project for --report'
       MUTATION_REPORT_DIR="${SCRATCH}/reports"
-      When call mutation_go "$(project)" --report --packages=./internal/x
+      When run mutation_go "$(project)" --report --packages=./internal/x
       The status should be success
       The stderr should include 'gremlins'
       The result of function mutation_calls should include "--mode report"
@@ -290,26 +353,94 @@ ${STUB_PROJECT}/internal/y"
 
     It 'also writes it from a check when the directory is set explicitly'
       MUTATION_REPORT_DIR="${SCRATCH}/reports"
-      When call mutation_go "$(project)" --packages=./internal/x
+      When run mutation_go "$(project)" --packages=./internal/x
       The status should be success
       The stderr should include 'gremlins'
       The result of function mutation_calls should include "--mode check"
       The result of function mutation_calls should include "--report-dir ${SCRATCH}/reports/proj"
     End
 
-    It 'stops at a failing gremlins, showing its output, without summarising'
+    It 'fails at a failing gremlins, showing its output, with nothing to summarise'
       STUB_GREMLINS_EXIT=1
-      When call mutation_go "$(project)" --packages=./internal/x
+      When run mutation_go "$(project)" --packages=./internal/x
       The status should eq 2
-      The stderr should include 'gremlins failed on ./internal/x'
+      The stderr should include './internal/x couldn'"'"'t be measured'
       The stderr should include 'gremlins output for the log'
       The result of function mutation_calls should eq ''
+    End
+
+    It 'carries on past a package it cannot measure, summarises the rest, and still fails'
+      STUB_GO_DIRS="$(project)/internal/x
+$(project)/internal/y"
+      # The stub can't tell packages apart, so x fails by its own stub.
+      cat > "${SCRATCH}/bin/gremlins_x" << 'EOF'
+#!/usr/bin/env bash
+for a in "$@"; do last="$a"; done
+[[ "${last}" != ./internal/x ]] || { echo "x broke"; exit 1; }
+exec "${MUTATION_GREMLINS_REAL}" "$@"
+EOF
+      chmod +x "${SCRATCH}/bin/gremlins_x"
+      export MUTATION_GREMLINS_REAL="${MUTATION_GREMLINS_BIN}" MUTATION_GREMLINS_BIN="${SCRATCH}/bin/gremlins_x"
+      When run mutation_go "$(project)" --packages=./internal/x,./internal/y
+      The status should eq 2
+      The stderr should include './internal/x couldn'"'"'t be measured'
+      The stderr should include '== gremlins ./internal/y'
+      The stderr should include 'not measured: ./internal/x'
+      The result of function mutation_calls should include '--result ./internal/y='
+      The result of function mutation_calls should not include '--result ./internal/x='
+    End
+
+    It 'runs no mutant of a package whose tests fail'
+      STUB_GO_TEST_EXIT=1
+      When run mutation_go "$(project)" --packages=./internal/x
+      The status should eq 2
+      The stderr should include 'the tests of ./internal/x failed before any mutant was run'
+      The result of function gremlins_calls should eq ''
+    End
+
+    It 'keeps each package'"'"'s log in the report directory'
+      MUTATION_REPORT_DIR="${SCRATCH}/reports"
+      STUB_GREMLINS_EXIT=1
+      When run mutation_go "$(project)" --packages=./internal/x
+      The status should eq 2
+      The stderr should include "couldn't be measured"
+      The contents of file "${SCRATCH}/reports/proj/logs/__internal_x.log" should include 'gremlins output for the log'
+    End
+
+    It 'kills what gremlins leaves behind, and passes it no lock'
+      STUB_GREMLINS_ORPHAN=1
+      orphan_alive() { kill -0 "$(cat "${STUB_LOG}.orphan")" 2> /dev/null && echo alive || echo gone; }
+      exec {lockfd}> "${SCRATCH}/lock"
+      When run mutation_go "$(project)" --packages=./internal/x
+      The status should be success
+      The stderr should include 'gremlins'
+      The result of function orphan_alive should eq gone
+      The contents of file "${STUB_LOG}.fds" should not include "${SCRATCH}/lock"
+    End
+
+    It 'kills what gremlins leaves behind when mutation.sh is terminated mid-run'
+      STUB_GREMLINS_ORPHAN=1
+      export STUB_READY="${SCRATCH}/ready"
+      mkfifo "${STUB_READY}"
+      orphan_alive() { kill -0 "$(cat "${STUB_LOG}.orphan")" 2> /dev/null && echo alive || echo gone; }
+      # The script's own pid alone, as timeout(1) signals it.
+      terminated() {
+        bash ./mutation.sh "$(project)" --packages=./internal/x 2> /dev/null &
+        local pid=$! rc=0
+        read -r < "${STUB_READY}"
+        kill -TERM "${pid}"
+        wait "${pid}" || rc=$?
+        echo "${rc}"
+      }
+      When call terminated
+      The output should eq 143
+      The result of function orphan_alive should eq gone
     End
 
     It 'treats gremlins finding no mutants as an empty report'
       STUB_GREMLINS_WRITE=0
       STUB_GREMLINS_SAY='No results to report'
-      When call mutation_go "$(project)" --packages=./internal/x
+      When run mutation_go "$(project)" --packages=./internal/x
       The status should be success
       The stderr should include 'gremlins'
       The result of function mutation_calls should include '--result ./internal/x='
@@ -317,22 +448,23 @@ ${STUB_PROJECT}/internal/y"
 
     It 'runs gremlins without go.work and without the test cache'
       GOFLAGS=-v
-      When call mutation_go "$(project)" --packages=./internal/x
+      When run mutation_go "$(project)" --packages=./internal/x
       The status should be success
       The stderr should include 'gremlins'
       The result of function env_calls should include 'GOWORK=off GOFLAGS=-v -count=1'
+      The result of function env_calls should match pattern "*TMPDIR=*/t"
     End
 
     It 'stops when gremlins writes no report'
       STUB_GREMLINS_WRITE=0
-      When call mutation_go "$(project)" --packages=./internal/x
+      When run mutation_go "$(project)" --packages=./internal/x
       The status should eq 2
       The stderr should include 'wrote no report for ./internal/x'
       The result of function mutation_calls should eq ''
     End
 
     It 'refuses a missing project directory before running anything'
-      When call mutation_go "${SCRATCH}/nope" --packages=./internal/x
+      When run mutation_go "${SCRATCH}/nope" --packages=./internal/x
       The status should eq 2
       The stderr should include 'no project directory'
       The result of function all_calls should eq ''
@@ -340,14 +472,14 @@ ${STUB_PROJECT}/internal/y"
 
     It 'refuses a directory that is not a Go module'
       rm "$(project)/go.mod"
-      When call mutation_go "$(project)" --packages=./internal/x
+      When run mutation_go "$(project)" --packages=./internal/x
       The status should eq 2
       The stderr should include 'has no go.mod'
       The result of function all_calls should eq ''
     End
 
     It 'refuses a bad argument before running anything'
-      When call mutation_go "$(project)" --prune --report
+      When run mutation_go "$(project)" --prune --report
       The status should eq 2
       The stderr should include 'exclusive'
       The result of function all_calls should eq ''
@@ -356,7 +488,7 @@ ${STUB_PROJECT}/internal/y"
     It 'builds the pinned gremlins and its CLI against its own go.sum when none is given'
       unset MUTATION_BIN MUTATION_GREMLINS_BIN
       unset GOWORK
-      When call mutation_go "$(project)" --packages=./internal/x
+      When run mutation_go "$(project)" --packages=./internal/x
       The status should be success
       The stderr should include 'gremlins'
       The result of function go_build_calls should match pattern '*go build -o */gremlins github.com/go-gremlins/gremlins/cmd/gremlins*'
@@ -368,14 +500,14 @@ GOWORK=off'
     It 'stops when a tool does not build'
       unset MUTATION_BIN MUTATION_GREMLINS_BIN
       STUB_GO_BUILD_EXIT=1
-      When call mutation_go "$(project)" --packages=./internal/x
+      When run mutation_go "$(project)" --packages=./internal/x
       The status should eq 2
       The stderr should include 'building gremlins failed'
       The result of function gremlins_calls should eq ''
     End
 
     It 'removes its scratch directory'
-      When call mutation_go "$(project)" --packages=./internal/x
+      When run mutation_go "$(project)" --packages=./internal/x
       The status should be success
       The stderr should include 'gremlins'
       The path "$(calls 'mutation summarize' | sed -E 's/.*--result [^=]+=(.*)\/[^/]+\.json.*/\1/')" should not be exist

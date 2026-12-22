@@ -11,6 +11,14 @@
 #   STUB_GO_BUILD_EXIT   what `go build` exits with (default 0)
 #   STUB_GREMLINS_EXIT   what gremlins exits with (default 0)
 #   STUB_GREMLINS_WRITE  0: gremlins writes no report file (default 1)
+#   STUB_GREMLINS_ORPHAN 1: gremlins leaves a process behind that ignores
+#                        SIGTERM, its pid in $STUB_LOG.orphan (default 0)
+#   STUB_READY           with STUB_GREMLINS_ORPHAN, a fifo gremlins says
+#                        "ready" on, then waits rather than exits
+#   STUB_GO_TEST_EXIT    what `go test` (the coverage run) exits with (default 0)
+#   STUB_GO_TEST_SLEEP   seconds `go test` takes (default 0)
+#   STUB_TIMEOUT_EXIT    timeout(1) exits with this instead of gremlins'
+#                        status, as when it cut gremlins off (default: none)
 #   STUB_MUTATION_EXIT   what the mutation CLI exits with (default 0)
 stub_setup() {
   SCRATCH="$(cd "$(mktemp -d)" && pwd -P)"
@@ -19,7 +27,7 @@ stub_setup() {
   STUB_LOG="${SCRATCH}/log"
   : > "${STUB_LOG}"
   export STUB_LOG STUB_GO_LIST_EXIT=0 STUB_GO_BUILD_EXIT=0 STUB_GREMLINS_EXIT=0 \
-    STUB_GREMLINS_WRITE=1 STUB_GREMLINS_SAY='' STUB_GO_NAME='' STUB_MUTATION_EXIT=0 STUB_PROJECT="${SCRATCH}/repo/proj"
+    STUB_GREMLINS_WRITE=1 STUB_GREMLINS_ORPHAN=0 STUB_GO_TEST_EXIT=0 STUB_GO_TEST_SLEEP=0 STUB_TIMEOUT_EXIT='' STUB_GREMLINS_SAY='' STUB_GO_NAME='' STUB_MUTATION_EXIT=0 STUB_PROJECT="${SCRATCH}/repo/proj"
   STUB_GO_DIRS="${STUB_PROJECT}/internal/x
 ${STUB_PROJECT}/internal/y"
   export STUB_GO_DIRS
@@ -34,6 +42,10 @@ case "$1" in
     while IFS= read -r d; do
       echo "${STUB_GO_NAME:-$(basename "${d}")} ${d}"
     done <<< "${STUB_GO_DIRS}"
+    ;;
+  test)
+    sleep "${STUB_GO_TEST_SLEEP:-0}"
+    exit "${STUB_GO_TEST_EXIT}"
     ;;
   build)
     echo "GOWORK=${GOWORK-unset}" >> "${STUB_LOG}"
@@ -53,8 +65,18 @@ EOF
   cat > "${SCRATCH}/bin/gremlins_stub" << 'EOF'
 #!/usr/bin/env bash
 echo "gremlins $*" >> "${STUB_LOG}"
-echo "gremlins-env GOWORK=${GOWORK-unset} GOFLAGS=${GOFLAGS-unset} MUTATION_SPEC_SWITCH=${MUTATION_SPEC_SWITCH-unset}" >> "${STUB_LOG}"
+echo "gremlins-env GOWORK=${GOWORK-unset} GOFLAGS=${GOFLAGS-unset} MUTATION_SPEC_SWITCH=${MUTATION_SPEC_SWITCH-unset} TMPDIR=${TMPDIR-unset}" >> "${STUB_LOG}"
 echo "gremlins output for the log ${STUB_GREMLINS_SAY:-}"
+ls -l /proc/self/fd/ > "${STUB_LOG}.fds" 2> /dev/null || true
+if [[ "${STUB_GREMLINS_ORPHAN}" == 1 ]]; then
+  bash -c 'trap "" HUP INT TERM; exec sleep 600' &
+  echo $! > "${STUB_LOG}.orphan"
+  # With STUB_READY, a fifo, say so there and wait to be killed.
+  if [[ -n "${STUB_READY:-}" ]]; then
+    echo ready > "${STUB_READY}"
+    wait
+  fi
+fi
 while (($#)); do
   [[ "$1" != -o ]] || { [[ "${STUB_GREMLINS_WRITE}" == 0 ]] || echo '{"files":[]}' > "$2"; }
   shift
@@ -68,8 +90,13 @@ exit "${STUB_MUTATION_EXIT}"
 EOF
   cat > "${SCRATCH}/bin/timeout" << 'EOF'
 #!/usr/bin/env bash
-echo "timeout $1" >> "${STUB_LOG}"
-shift
+echo "timeout $1 $2 $3" >> "${STUB_LOG}"
+shift 3
+# Only gremlins is cut off: the coverage run before it finishes.
+if [[ -n "${STUB_TIMEOUT_EXIT}" && "$1" == *gremlins* ]]; then
+  "$@"
+  exit "${STUB_TIMEOUT_EXIT}"
+fi
 exec "$@"
 EOF
   chmod +x "${SCRATCH}"/bin/*
@@ -82,6 +109,8 @@ EOF
 }
 
 stub_cleanup() {
+  # A failed example must not leave the stub's orphan running.
+  [[ ! -s "${STUB_LOG}.orphan" ]] || kill -KILL "$(cat "${STUB_LOG}.orphan")" 2> /dev/null || true
   rm -rf "${SCRATCH}"
 }
 

@@ -210,11 +210,12 @@ func TestSettle(t *testing.T) {
 		"an interrupt waits for the person": {outcome: harness.TurnInterrupted, leaf: Idle, reason: "interrupted"},
 		"a failed turn stalls, and says so": {outcome: harness.TurnFailed, leaf: Stalled, reason: "turn failed",
 			effect: TellUser{Note: UserTurnFailed, Detail: "bad"}},
-		"blockers wait":            {facts: SettleFacts{Blockers: true}, leaf: Idle, reason: "waiting on its ticket's blockers"},
-		"no reason is nudged":      {leaf: Idle, reason: "nudged", effect: Nudge{Count: 1}},
-		"too many nudges stall":    {nudges: testPolicy.Nudges, leaf: Stalled, reason: "stopped too many times without saying why", effect: TellUser{Note: UserNudgedOut}},
-		"pending messages go next": {facts: SettleFacts{Pending: true, OpenAsks: true}, leaf: Working, reason: "messages pending", effect: Deliver{}},
-		"a done declared finishes": {decl: DeclDone, facts: SettleFacts{OpenAsks: true}, leaf: Working, reason: "declared done", effect: Finish{Summary: "sum"}},
+		"blockers wait":                       {facts: SettleFacts{Blockers: true}, leaf: Idle, reason: "waiting on its ticket's blockers"},
+		"no reason is nudged":                 {leaf: Idle, reason: "nudged", effect: Nudge{Count: 1}},
+		"the last nudge allowed still nudges": {nudges: testPolicy.Nudges - 1, leaf: Idle, reason: "nudged", effect: Nudge{Count: testPolicy.Nudges}},
+		"too many nudges stall":               {nudges: testPolicy.Nudges, leaf: Stalled, reason: "stopped too many times without saying why", effect: TellUser{Note: UserNudgedOut}},
+		"pending messages go next":            {facts: SettleFacts{Pending: true, OpenAsks: true}, leaf: Working, reason: "messages pending", effect: Deliver{}},
+		"a done declared finishes":            {decl: DeclDone, facts: SettleFacts{OpenAsks: true}, leaf: Working, reason: "declared done", effect: Finish{Summary: "sum"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -1095,4 +1096,20 @@ func TestAPlanWaitCannotRestoreAnAttachDuringRecovery(t *testing.T) {
 	r.fire(Restored{When: now(), Lease: true, Holder: seedHolder})
 	assert.False(t, r.m.Context().Lease)
 	assert.Equal(t, LimitWait, r.leaf())
+}
+
+func TestAnExitDuringAPlanWaitIsRecoveredWhateverItsCode(t *testing.T) {
+	t.Parallel()
+	for name, code := range map[string]int{"clean": 0, "crash": 1} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := working(t)
+			r.fire(TurnEnded{Conv: r.conv(), Outcome: harness.TurnFailed, Cause: harness.FailureLimit})
+			require.Equal(t, LimitWait, r.leaf())
+			r.names()
+			r.fire(HarnessExited{Conv: r.conv(), Code: code})
+			assert.Equal(t, "recover during plan wait", r.names()[0])
+			assert.Equal(t, LimitWait, r.leaf())
+		})
+	}
 }
