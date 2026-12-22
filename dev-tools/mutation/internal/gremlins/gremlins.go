@@ -103,17 +103,24 @@ func Parse(r io.Reader) (*Report, error) {
 	if err := json.NewDecoder(r).Decode(&rep); err != nil {
 		return nil, fmt.Errorf("reading the gremlins report: %w", err)
 	}
-	if rep.SchemaVersion != schemaVersion {
-		return nil, fmt.Errorf("the gremlins report has schema_version %d, want %d", rep.SchemaVersion, schemaVersion)
+	if err := rep.validate(); err != nil {
+		return nil, fmt.Errorf("the gremlins report has %w", err)
 	}
-	for _, f := range rep.Files {
+	return &rep, nil
+}
+
+func (r *Report) validate() error {
+	if r.SchemaVersion != schemaVersion {
+		return fmt.Errorf("schema_version %d, want %d", r.SchemaVersion, schemaVersion)
+	}
+	for _, f := range r.Files {
 		for _, m := range f.Mutations {
 			if !(&Counts{}).count(m.Status) {
-				return nil, fmt.Errorf("the gremlins report has an unknown status %q (%s:%d:%d)", m.Status, f.Name, m.Line, m.Column)
+				return fmt.Errorf("an unknown status %q (%s:%d:%d)", m.Status, f.Name, m.Line, m.Column)
 			}
 		}
 	}
-	return &rep, nil
+	return nil
 }
 
 // ReadFile reads the report at path.
