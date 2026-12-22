@@ -482,7 +482,7 @@ func (a *agent) letGo(w *agentWork) {
 
 // untracked runs a harness's stop, which may not honour its ctx, on a
 // goroutine of its own, and returns once it has or ctx is done: the actor's
-// close is bounded, and the stop forces a stop that hangs (awaitExit).
+// close is bounded, and the daemon's stop forces one that hangs (awaitExit).
 func untracked(ctx context.Context, stop func()) {
 	done := make(chan struct{})
 	go func() {

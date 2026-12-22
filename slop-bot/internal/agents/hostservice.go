@@ -306,38 +306,39 @@ func (s *slotScheduler) pauseAgents() (next time.Time) {
 		if p.stop != running || !p.hostDraining() {
 			return
 		}
-		at := func(t time.Time) {
-			if next.IsZero() || t.Before(next) {
-				next = t
-			}
-		}
-		now, deadline := p.m.opts.Clock.Now(), p.host.Deadline
-		for id, a := range p.live {
-			st := a.status.Load()
-			_, asked := p.intents[id]
-			// A start in flight (a resume, still delivering) settles first.
-			if asked || p.starting[a.ticket] != nil || !(st.Pausable || st.Cuttable) {
-				continue
-			}
-			if !st.Pausable {
-				if deadline.IsZero() {
-					continue
-				}
-				if now.Before(deadline) {
-					at(deadline)
-					continue
-				}
-			}
-			if again := st.RefusedAt.Add(heldRetry); !st.RefusedAt.IsZero() && now.Before(again) {
-				at(again)
-				continue
-			}
-			if st.Pausable {
-				p.goPark(a, agentfsm.PauseChosen{When: a.now()})
-			} else {
-				p.goPark(a, agentfsm.PauseCut{When: a.now()})
+		for _, a := range p.live {
+			if at := p.pause(a); !at.IsZero() && (next.IsZero() || at.Before(next)) {
+				next = at
 			}
 		}
 	})
 	return next
+}
+
+// pause asks a to park if a drain may stop it now; if it may only later, it
+// reports when, and if only once something changes, zero.
+func (p *pool) pause(a *agent) (later time.Time) {
+	st := a.status.Load()
+	_, asked := p.intents[a.id]
+	// A start in flight (a resume, still delivering) settles first.
+	if asked || p.starting[a.ticket] != nil {
+		return time.Time{}
+	}
+	var from time.Time
+	var ev agentfsm.Event = agentfsm.PauseChosen{When: a.now()}
+	switch {
+	case st.Pausable:
+	case st.Cuttable && !p.host.Deadline.IsZero():
+		from, ev = p.host.Deadline, agentfsm.PauseCut{When: a.now()}
+	default:
+		return time.Time{}
+	}
+	if again := st.RefusedAt.Add(heldRetry); !st.RefusedAt.IsZero() && again.After(from) {
+		from = again
+	}
+	if p.m.opts.Clock.Now().Before(from) {
+		return from
+	}
+	p.goPark(a, ev)
+	return time.Time{}
 }

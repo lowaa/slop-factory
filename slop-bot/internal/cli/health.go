@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"io"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -20,25 +21,8 @@ func (a *app) healthCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			// Times are sent in UTC; this one is the user's to read.
-			h.StartedAt = h.StartedAt.Local()
-			if h.TicketFeed != nil {
-				h.TicketFeed.Since = h.TicketFeed.Since.Local()
-			}
-			if h.Host != nil {
-				localHost(h.Host)
-			}
-			err = a.emit(cmd, h, func(w io.Writer) error {
-				_, err := fmt.Fprintf(w, "daemon %s running (pid %d) since %s on %s\n",
-					h.Version, h.PID, h.StartedAt.Format("2006-01-02 15:04:05"), h.Socket)
-				if err == nil && h.WebAddr != "" {
-					_, err = fmt.Fprintf(w, "web %s\nconfig %s\n", webURL(h.WebAddr), h.ConfigFile)
-				}
-				if host := statusview.Host(h.Host, a.clock().Now()); err == nil && host != "" {
-					_, err = fmt.Fprintln(w, "host "+host)
-				}
-				return err
-			})
+			localHealth(h)
+			err = a.emit(cmd, h, func(w io.Writer) error { return writeHealth(w, h, a.clock().Now()) })
 			if err != nil {
 				return err
 			}
@@ -55,4 +39,27 @@ func (a *app) healthCmd() *cobra.Command {
 			return err
 		},
 	}
+}
+
+// localHealth puts h's times, sent in UTC, in the user's zone.
+func localHealth(h *api.Health) {
+	h.StartedAt = h.StartedAt.Local()
+	if h.TicketFeed != nil {
+		h.TicketFeed.Since = h.TicketFeed.Since.Local()
+	}
+	if h.Host != nil {
+		localHost(h.Host)
+	}
+}
+
+func writeHealth(w io.Writer, h *api.Health, now time.Time) error {
+	o := &errWriter{w: w}
+	o.printf("daemon %s running (pid %d) since %s on %s\n", h.Version, h.PID, h.StartedAt.Format("2006-01-02 15:04:05"), h.Socket)
+	if h.WebAddr != "" {
+		o.printf("web %s\nconfig %s\n", webURL(h.WebAddr), h.ConfigFile)
+	}
+	if host := statusview.Host(h.Host, now); host != "" {
+		o.printf("host %s\n", host)
+	}
+	return o.err
 }

@@ -89,8 +89,9 @@ func (a *agent) resume(ctx context.Context, w *agentWork, e agentfsm.ResumeConv)
 		lost := a.settleAsks(ctx, s.conv, adopted)
 		_ = a.resumeNote(ctx, rec.State, adopted, e.Note, lost)
 	}
-	midTurn := adopted && inTurn(s.conv)
-	a.post(agentfsm.Resumed{When: a.now(), Gen: e.Gen, Adopted: adopted, InTurn: midTurn, Refining: midTurn && a.refining(ctx), ConversationWas: was})
+	ev := agentfsm.Resumed{When: a.now(), Gen: e.Gen, Adopted: adopted, ConversationWas: was}
+	ev.InTurn, ev.Refining = a.takenBackInTurn(ctx, s.conv, adopted)
+	a.post(ev)
 	// In step with whatever its ticket did meanwhile (repos added while a
 	// person had it, say, which its machine couldn't take with nothing
 	// running): after Resumed, which its machine must have first, a dead
@@ -112,10 +113,14 @@ func (a *agent) pausedDead(ctx context.Context, rec *state.Agent, e agentfsm.Res
 	}
 }
 
-// inTurn reports whether conv, a session taken back as it ran, is mid-turn.
-func inTurn(conv harness.Conversation) bool {
+// takenBackInTurn reports whether conv is a session taken back as it ran,
+// mid-turn, and whether that turn refines the ticket.
+func (a *agent) takenBackInTurn(ctx context.Context, conv harness.Conversation, adopted bool) (inTurn, refining bool) {
 	t, ok := conv.(harness.TurnTeller)
-	return ok && t.InTurn()
+	if !adopted || !ok || !t.InTurn() {
+		return false, false
+	}
+	return true, a.refining(ctx)
 }
 
 // resumeFailure is why a resume failed, as the machine records it. A
