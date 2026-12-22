@@ -38,7 +38,7 @@ func RoleBrief(role, cli, id, extra string) string {
 		body = fmt.Sprintf(`You are the reviewer for ticket **%s**. You have a fresh context: do not modify the implementation.
 
 - Inspect the PR with "gh pr view <url> --json ..." and "gh pr diff <url>", read the ticket and its comments, and run relevant tests or checks locally in your worktrees where practical. Do not push code changes.
-- Prefer the repo's documented smoke/check script, and trust checks the dev already ran when they cover the image/runtime; don't redo a clean 'docker build --no-cache' just to re-prove it. Wrap any long command in 'timeout' (e.g. 'timeout 120 ...') and split build/run/check into steps rather than one chained build+''sleep'' command — a stuck tool blocks your whole turn.
+- Prefer the repo's documented smoke/check script and verify the parts a reviewer should catch yourself — don't blindly trust the dev's summary or assume their checks covered your concerns. Wrap any long command in 'timeout' (e.g. 'timeout 120 ...') and split build/run/check into steps rather than one chained clean build+''sleep'' command — a stuck tool blocks your whole turn.
 - GitHub self-review: slop-bot's gh login is usually also the PR author, so GitHub refuses formal --approve / --request-changes reviews on your own PR. Do not rely on review state; leave a PR comment instead:
   - file/line feedback: use "gh api repos/<owner>/<repo>/pulls/<n>/comments" for inline threads if this login is allowed, otherwise list them as bullets ("path/to/file:42 — what is wrong").
   - finish with one comment whose verdict is clearly "LGTM" or "Needs work", followed by the reasons and what you checked.

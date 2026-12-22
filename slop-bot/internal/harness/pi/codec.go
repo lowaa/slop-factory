@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 
@@ -219,7 +220,8 @@ type record struct {
 	// for a string.
 	Message json.RawMessage `json:"message"`
 	// tool_execution_*
-	ToolName string `json:"toolName"`
+	ToolName string          `json:"toolName"`
+	Args     json.RawMessage `json:"args"`
 	// agent_settled
 	Aborted bool `json:"aborted"`
 	// auto_retry_end
@@ -278,7 +280,9 @@ func (c *codec) Decode(line []byte, w *rpcdriver.Wire) ([]harness.Event, error) 
 	case "agent_settled":
 		return c.settle(&r), nil
 	case "tool_execution_start":
-		return []harness.Event{{Kind: harness.ToolStarted, Tool: r.ToolName}}, nil
+		return []harness.Event{{Kind: harness.ToolStarted, Tool: r.ToolName, Text: toolCommand(r.Args)}}, nil
+	case "tool_execution_update":
+		return []harness.Event{{Kind: harness.ToolProgress, Tool: r.ToolName}}, nil
 	case "tool_execution_end":
 		return []harness.Event{{Kind: harness.ToolEnded, Tool: r.ToolName}}, nil
 	case "message_end":
@@ -297,6 +301,30 @@ func (c *codec) Decode(line []byte, w *rpcdriver.Wire) ([]harness.Event, error) 
 		c.log.Warn("pi: extension error", "event", r.Event, "err", r.Error)
 	}
 	return nil, nil
+}
+
+// toolCommand is the human-readable bit of a tool call's args: the shell
+// command for bash, or the path/pattern other tools use, so a stall report
+// can say what was running.
+func toolCommand(raw json.RawMessage) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	var a struct {
+		Command  string `json:"command"`
+		Path     string `json:"path"`
+		FilePath string `json:"file_path"`
+		Pattern  string `json:"pattern"`
+	}
+	if json.Unmarshal(raw, &a) != nil {
+		return ""
+	}
+	for _, s := range []string{a.Command, a.Path, a.FilePath, a.Pattern} {
+		if strings.TrimSpace(s) != "" {
+			return s
+		}
+	}
+	return ""
 }
 
 func (c *codec) agentStart() []harness.Event {

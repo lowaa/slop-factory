@@ -60,21 +60,24 @@ func TestARecordedTurnWithATool(t *testing.T) {
 	require.Equal(t, []harness.EventKind{
 		harness.TurnStarted,
 		harness.ToolStarted,
+		harness.ToolProgress,
+		harness.ToolProgress,
 		harness.ToolEnded,
 		harness.Text,
 		harness.UsageReport,
 		harness.TurnEnded,
 	}, kinds(evs), "one turn for the whole run: two pi turns and agent_end inside it")
 	assert.Equal(t, "bash", evs[1].Tool)
-	assert.Equal(t, "bash", evs[2].Tool)
-	assert.Equal(t, "DONE", evs[3].Text)
-	u := evs[4].Usage
+	assert.Equal(t, "echo hi", evs[1].Text, "the tool command is carried for stall reports")
+	assert.Equal(t, "bash", evs[4].Tool)
+	assert.Equal(t, "DONE", evs[5].Text)
+	u := evs[6].Usage
 	assert.Equal(t, int64(1329+341), u.InputTokens, "summed over both model requests")
 	assert.Equal(t, int64(23+5), u.OutputTokens)
 	assert.Equal(t, int64(1024), u.CacheReadTokens)
 	assert.InDelta(t, 0.002888+0.0008344, u.CostUSD, 1e-9)
 	assert.True(t, u.CostEstimated, "pi's cost is a list-price estimate")
-	assert.Equal(t, harness.TurnCompleted, evs[5].Outcome)
+	assert.Equal(t, harness.TurnCompleted, evs[7].Outcome)
 }
 
 func TestARecordedSteerStaysInTheSameTurn(t *testing.T) {
@@ -83,13 +86,14 @@ func TestARecordedSteerStaysInTheSameTurn(t *testing.T) {
 	require.Equal(t, []harness.EventKind{
 		harness.TurnStarted,
 		harness.ToolStarted,
+		harness.ToolProgress,
 		harness.ToolEnded,
 		harness.Text,
 		harness.UsageReport,
 		harness.TurnEnded,
 	}, kinds(evs))
-	assert.Equal(t, "OK\nSTEER-SEEN", evs[3].Text)
-	assert.Equal(t, harness.TurnCompleted, evs[5].Outcome)
+	assert.Equal(t, "OK\nSTEER-SEEN", evs[4].Text)
+	assert.Equal(t, harness.TurnCompleted, evs[6].Outcome)
 }
 
 func TestARecordedAbortIsAnInterruptNotAFailure(t *testing.T) {
@@ -98,12 +102,14 @@ func TestARecordedAbortIsAnInterruptNotAFailure(t *testing.T) {
 	require.Equal(t, []harness.EventKind{
 		harness.TurnStarted,
 		harness.ToolStarted,
+		harness.ToolProgress,
 		harness.ToolEnded,
 		harness.UsageReport,
 		harness.TurnEnded,
 	}, kinds(evs))
-	assert.Equal(t, harness.TurnInterrupted, evs[4].Outcome, "the aborted request's stopReason error must not win")
-	assert.Empty(t, evs[4].Text)
+	assert.Equal(t, "sleep 60", evs[1].Text)
+	assert.Equal(t, harness.TurnInterrupted, evs[5].Outcome, "the aborted request's stopReason error must not win")
+	assert.Empty(t, evs[5].Text)
 }
 
 const (

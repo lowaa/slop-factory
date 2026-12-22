@@ -242,9 +242,11 @@ const (
 	// TurnStarted and TurnEnded bracket a turn.
 	TurnStarted EventKind = "turn_started"
 	TurnEnded   EventKind = "turn_ended"
-	// ToolStarted and ToolEnded bracket a tool call.
-	ToolStarted EventKind = "tool_started"
-	ToolEnded   EventKind = "tool_ended"
+	// ToolStarted and ToolEnded bracket a tool call; ToolProgress means it is
+	// still running and produced output (a liveness heartbeat, not a result).
+	ToolStarted  EventKind = "tool_started"
+	ToolProgress EventKind = "tool_progress"
+	ToolEnded    EventKind = "tool_ended"
 	// Text is the agent's own output.
 	Text EventKind = "text"
 	// UsageReport carries token usage and, where the harness says, cost.
@@ -293,10 +295,10 @@ type Event struct {
 	Outcome TurnOutcome
 	// A failed turn can also carry the exhausted window in Limit.
 	Cause FailureCause
-	// Tool is set on ToolStarted and ToolEnded.
+	// Tool is set on ToolStarted, ToolProgress and ToolEnded.
 	Tool string
-	// Text is set on Text and Warning, and on TurnEnded when the harness
-	// reports an error.
+	// Text is set on Text and Warning, on ToolStarted as the command detail,
+	// and on TurnEnded when the harness reports an error.
 	Text  string
 	Usage *Usage
 	Limit *Limit
