@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { test } from "node:test";
 import { chromium, type Page } from "playwright";
-import { eventually, fixture, workerStatus } from "./fixture.ts";
+import { eventually, scenario, stepTimeout, workerStatus } from "./fixture.ts";
 
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 
@@ -106,17 +105,15 @@ async function seek(page: Page, recording: string) {
   assert.deepEqual(range, [true, 206, "no-store", "end"]);
 }
 
-await test("files survive restart and feedback targets the reviewed publication", { timeout: 120000 }, async t => {
-  const box = fixture();
-  box.build();
+await scenario("files survive restart and feedback targets the reviewed publication", async (t, box) => {
   publisher(box.home);
   let daemon = await box.start();
-  t.after(async () => { await daemon.stop(); box.clean(); });
+  t.after(async () => { await daemon.stop(); });
   box.cli("ticket", "create", "--title", "Publish", "--repo", "sample", "--assign", "--status", "open");
   const browser = await chromium.launch();
   t.after(() => browser.close());
   const desktop = await browser.newPage({ colorScheme: "light", recordVideo: { dir: box.home } });
-  desktop.setDefaultTimeout(10000);
+  desktop.setDefaultTimeout(stepTimeout);
   await desktop.goto(daemon.origin);
   await button(desktop, "Create conversation").click();
   await workerStatus(desktop, "state", "stalled");
@@ -135,7 +132,7 @@ await test("files survive restart and feedback targets the reviewed publication"
   assert.equal(second.revision, 2);
   assert.notEqual(first.id, second.id);
   const phone = await browser.newPage({ colorScheme: "dark", isMobile: true, hasTouch: true, viewport: { width: 360, height: 720 } });
-  phone.setDefaultTimeout(10000);
+  phone.setDefaultTimeout(stepTimeout);
   await phone.goto(daemon.origin + "/?view=chat&chat=1&ticket=1");
   await review(phone, first.id, first.agent);
   await workerStatus(phone, "note", "Received feedback");

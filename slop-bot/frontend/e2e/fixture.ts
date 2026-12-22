@@ -5,10 +5,16 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node
 import { networkInterfaces, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
+import { test, type TestContext } from "node:test";
 import { setTimeout } from "node:timers/promises";
 import type { Page } from "playwright";
 
 const app = resolve(import.meta.dirname, "../..");
+
+// Both only stop a hang, and a passing test on a loaded machine stays far
+// from them. A step's comes first, as its error names what it waited for.
+export const stepTimeout = 60000;
+const scenarioTimeout = 600000;
 
 export function executable(name: string) {
   return execFileSync("which", [name], { encoding: "utf8" }).trim();
@@ -82,11 +88,25 @@ export function fixture(options: { attachLease?: string; require?: string } = {}
   return { build, start, cli, home, binary, env, go, clean: () => rmSync(home, { recursive: true, force: true }) };
 }
 
+export type Fixture = ReturnType<typeof fixture>;
+
+// A test of the built daemon. The builds are done before its time starts:
+// with a cold cache and a loaded machine they take minutes.
+export async function scenario(name: string, body: (t: TestContext, box: Fixture) => Promise<void>, options?: Parameters<typeof fixture>[0]) {
+  const box = fixture(options);
+  try {
+    box.build();
+    await test(name, { timeout: scenarioTimeout }, t => body(t, box));
+  } finally {
+    box.clean();
+  }
+}
+
 // Playwright's waitForFunction tests what its predicate returns without
 // awaiting it, so an async one passes at once, on its promise. Read an
 // asynchronous condition through this instead.
 export async function eventually(read: () => Promise<unknown>, expected: unknown) {
-  const deadline = performance.now() + 30000;
+  const deadline = performance.now() + stepTimeout;
   let actual = await read();
   while (actual !== expected && performance.now() < deadline) {
     await setTimeout(20); // oxlint-disable-line no-await-in-loop -- each read follows the last

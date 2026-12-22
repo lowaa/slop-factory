@@ -1,15 +1,14 @@
 import assert from "node:assert/strict";
 import { appendFileSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { test } from "node:test";
 import { chromium, type Page } from "playwright";
-import { fixture, workerStatus } from "./fixture.ts";
+import { scenario, stepTimeout, workerStatus, type Fixture } from "./fixture.ts";
 
 function line(content: string) {
   return JSON.stringify({ type: "message", message: { role: "assistant", content } }) + "\n";
 }
 
-async function seed(page: Page, box: ReturnType<typeof fixture>, origin: string) {
+async function seed(page: Page, box: Fixture, origin: string) {
   box.cli("ticket", "create", "--title", "Watch example", "--repo", "sample", "--assign", "--status", "open");
   await page.goto(origin);
   await workerStatus(page, "state", "stalled");
@@ -92,16 +91,15 @@ async function reconnect(page: Page, file: string) {
   assert.equal(await page.getByText("Two", { exact: true }).count(), 1);
 }
 
-await test("Watch pages and resumes an isolated Pi transcript", { timeout: 120000 }, async t => {
-  const box = fixture();
+await scenario("Watch pages and resumes an isolated Pi transcript", async (t, box) => {
   let stop: (() => Promise<void>) | undefined;
-  t.after(async () => { await stop?.(); box.clean(); });
-  box.build();
+  t.after(async () => { await stop?.(); });
   const daemon = await box.start();
   stop = daemon.stop;
   const browser = await chromium.launch();
   t.after(() => browser.close());
   const desktop = await browser.newPage({ viewport: { width: 1280, height: 800 }, colorScheme: "light" });
+  desktop.setDefaultTimeout(stepTimeout);
   const path = await seed(desktop, box, daemon.origin);
   const agent = await measure(desktop, daemon.origin, 1280);
   await desktop.getByRole("link", { name: "Dashboard", exact: true }).click();
@@ -114,6 +112,7 @@ await test("Watch pages and resumes an isolated Pi transcript", { timeout: 12000
   const phone = await browser.newPage({
     viewport: { width: 360, height: 720 }, colorScheme: "dark", hasTouch: true, isMobile: true,
   });
+  phone.setDefaultTimeout(stepTimeout);
   assert.equal(await measure(phone, daemon.origin, 360), agent);
   await reconnect(phone, path);
   assert.match(box.cli("status"), /stalled/);

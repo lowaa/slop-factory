@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { chromium } from "playwright";
-import { fixture } from "./fixture.ts";
+import { fixture, stepTimeout } from "./fixture.ts";
 
 // The parent of the browser listener change has the Go-only sparse builder.
 const beforeWeb = "0229ee4e9c90b770f510bfae9d936e7ecdb846ae";
@@ -38,7 +38,7 @@ await test("first and subsequent source upgrades include the shell without Node"
     try {
       const page = await browser.newPage();
       await page.goto(daemon.origin);
-      await page.getByText("Connected", { exact: true }).waitFor({ timeout: 10000 });
+      await page.getByText("Connected", { exact: true }).waitFor({ timeout: stepTimeout });
       await page.close();
     } finally {
       await daemon.stop();
