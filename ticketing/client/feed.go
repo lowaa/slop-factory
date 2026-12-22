@@ -12,6 +12,7 @@ import (
 
 	"github.com/lowaa/slop-factory/ticketing/api"
 	pb "github.com/lowaa/slop-factory/ticketing/api/gen/sloptickets/v1"
+	"github.com/lowaa/slop-factory/ticketing/internal/feedrun"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
@@ -31,26 +32,20 @@ var errSilent = errors.New("client: the feed went silent")
 // feed keeps a stream of the server's events open, and hands them on one at
 // a time, blocking on the consumer (see tickets.TicketingSystem).
 type feed struct {
-	c      *Client
-	clock  clock.Clock
-	events chan tickets.TicketEvent
-
-	mu      sync.Mutex
-	started bool
-	stopped bool
-	cancel  context.CancelFunc
-	done    chan struct{}
+	c     *Client
+	clock clock.Clock
+	run   *feedrun.Runner
 
 	healthMu sync.Mutex
 	health   tickets.FeedHealth
 }
 
 func newFeed(c *Client, clk clock.Clock) *feed {
-	return &feed{c: c, clock: clk, events: make(chan tickets.TicketEvent), done: make(chan struct{})}
+	return &feed{c: c, clock: clk, run: feedrun.New()}
 }
 
 // Events implements tickets.TicketingSystem.
-func (c *Client) Events() <-chan tickets.TicketEvent { return c.feed.events }
+func (c *Client) Events() <-chan tickets.TicketEvent { return c.feed.run.Events }
 
 // Health implements tickets.TicketingSystem.
 func (c *Client) Health() tickets.FeedHealth {
@@ -78,60 +73,41 @@ func (f *feed) report(err error) {
 // replays from the start, which its consumer must allow for anyway.
 func (c *Client) Start(ctx context.Context, after tickets.Cursor) error {
 	f := c.feed
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.stopped {
-		return tickets.ErrStopped
-	}
-	if f.started {
-		return tickets.ErrAlreadyStarted
-	}
-	// Not Start's ctx: that bounds the setup, and the feed runs until Stop.
-	runCtx, cancel := context.WithCancel(context.Background())
-	setup := context.AfterFunc(ctx, cancel)
-	s, err := f.open(runCtx, after)
-	if !setup() && err == nil {
-		// ctx ended as the stream opened, and took it along.
-		s.close()
-		err = ctx.Err()
-	}
-	if err != nil && (ctx.Err() != nil || !errors.Is(err, tickets.ErrUnreachable)) {
-		cancel()
-		return err
-	}
-	f.report(err)
-	f.started, f.cancel = true, cancel
-	go f.follow(runCtx, s, after)
-	return nil
+	return f.run.Start(func(running context.Context) (func(), error) {
+		// ctx bounds the setup alone.
+		opening, cancel := context.WithCancel(running)
+		setup := context.AfterFunc(ctx, cancel)
+		s, err := f.open(opening, after)
+		if !setup() && err == nil {
+			// ctx ended as the stream opened, and took it along.
+			s.close()
+			err = ctx.Err()
+		}
+		if err != nil {
+			cancel()
+			if ctx.Err() != nil || !errors.Is(err, tickets.ErrUnreachable) {
+				return nil, err
+			}
+		}
+		f.report(err)
+		return func() {
+			defer cancel()
+			f.follow(running, s, after)
+		}, nil
+	})
 }
 
 // Stop implements tickets.TicketingSystem.
 func (c *Client) Stop(ctx context.Context) error {
-	f := c.feed
-	f.mu.Lock()
-	if !f.stopped {
-		f.stopped = true
-		if f.started {
-			f.cancel()
-		} else {
-			close(f.events)
-			close(f.done)
-		}
+	if err := c.feed.run.Stop(ctx); err != nil {
+		return fmt.Errorf("client: %w", err)
 	}
-	f.mu.Unlock()
-	select {
-	case <-f.done:
-		return nil
-	case <-ctx.Done():
-		return fmt.Errorf("client: waiting for the feed to stop: %w", ctx.Err())
-	}
+	return nil
 }
 
 // follow hands on s's events, and those of the streams it opens after it. s
 // is nil when the first didn't open.
 func (f *feed) follow(ctx context.Context, s *stream, after tickets.Cursor) {
-	defer close(f.done)
-	defer close(f.events)
 	wait := retryFirst
 	for {
 		if s != nil {
@@ -179,7 +155,7 @@ func (f *feed) drain(ctx context.Context, s *stream, after *tickets.Cursor) erro
 		}
 		ev := api.DecodeEvent(m.GetEvent())
 		select {
-		case f.events <- *ev:
+		case f.run.Events <- *ev:
 			*after = ev.Cursor
 		case <-ctx.Done():
 			return ctx.Err()

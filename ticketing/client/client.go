@@ -26,7 +26,6 @@ import (
 
 	"github.com/lowaa/slop-factory/ticketing/api"
 	pb "github.com/lowaa/slop-factory/ticketing/api/gen/sloptickets/v1"
-	"github.com/lowaa/slop-factory/ticketing/api/gen/sloptickets/v1/slopticketsv1connect"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
@@ -55,7 +54,7 @@ type Options struct {
 
 // Client is the remote system. Close it when done.
 type Client struct {
-	rpc  slopticketsv1connect.TicketingServiceClient
+	rpc  pb.TicketingServiceClient
 	http *http.Transport
 	log  *slog.Logger
 	feed *feed
@@ -89,7 +88,7 @@ func New(o *Options) (*Client, error) {
 		IdleConnTimeout: 90 * time.Second, MaxIdleConnsPerHost: 4,
 	}
 	c := &Client{http: transport, log: o.Logger}
-	c.rpc = slopticketsv1connect.NewTicketingServiceClient(&http.Client{
+	c.rpc = pb.NewTicketingServiceClient(&http.Client{
 		Transport: &authorized{next: transport, token: o.Token},
 		// A redirect would take the token elsewhere.
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },

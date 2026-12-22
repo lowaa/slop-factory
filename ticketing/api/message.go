@@ -2,6 +2,8 @@ package api
 
 import (
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protopath"
+	"google.golang.org/protobuf/reflect/protorange"
 	"google.golang.org/protobuf/reflect/protoreflect"
 
 	pb "github.com/lowaa/slop-factory/ticketing/api/gen/sloptickets/v1"
@@ -19,19 +21,15 @@ func AccessOf(md protoreflect.MethodDescriptor) pb.Access {
 // UnknownField names a message in m that has a field this build doesn't
 // know, or is blank. What such a field asked for would be ignored, so a
 // server refuses it: the caller is newer.
-func UnknownField(m proto.Message) string { return unknownIn(m.ProtoReflect()) }
-
-func unknownIn(m protoreflect.Message) string {
-	if len(m.GetUnknown()) > 0 {
-		return string(m.Descriptor().FullName())
-	}
+func UnknownField(m proto.Message) string {
 	found := ""
-	m.Range(func(fd protoreflect.FieldDescriptor, v protoreflect.Value) bool {
-		// No request has a list or a map of messages.
-		if fd.Kind() == protoreflect.MessageKind && !fd.IsList() && !fd.IsMap() {
-			found = unknownIn(v.Message())
+	// Only this function's own error can come back.
+	_ = protorange.Range(m.ProtoReflect(), func(p protopath.Values) error {
+		if at, ok := p.Index(-1).Value.Interface().(protoreflect.Message); ok && len(at.GetUnknown()) > 0 {
+			found = string(at.Descriptor().FullName())
+			return protorange.Terminate
 		}
-		return found == ""
+		return nil
 	})
 	return found
 }

@@ -1,5 +1,6 @@
 syntax = "proto3";
 
+// Package slopticketsv1 is slop-tickets' API: ticketing/api/proto as Go.
 package sloptickets.v1;
 
 import "google/protobuf/timestamp.proto";

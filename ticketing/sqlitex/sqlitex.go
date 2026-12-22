@@ -220,8 +220,8 @@ func Open(ctx context.Context, opts *Options) (*DB, error) {
 		onQueued: opts.OnWriteQueued,
 	}
 	if opts.QueryHook != nil {
-		db.write.AddQueryHook(opts.QueryHook)
-		db.read.AddQueryHook(opts.QueryHook)
+		db.write = db.write.WithQueryHook(opts.QueryHook)
+		db.read = db.read.WithQueryHook(opts.QueryHook)
 	}
 	return db, nil
 }

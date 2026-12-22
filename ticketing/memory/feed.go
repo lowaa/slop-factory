@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 	"strconv"
-	"sync"
 
+	"github.com/lowaa/slop-factory/ticketing/internal/feedrun"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
@@ -33,24 +33,13 @@ func (s *Store) Open() *System {
 // the consumer (see tickets.TicketingSystem for why it blocks).
 type feed struct {
 	store *Store
-	// events is unbuffered, so the follower's position is exactly what the
-	// consumer has taken.
-	events chan tickets.TicketEvent
-
-	mu      sync.Mutex
-	started bool
-	stopped bool
-	stop    chan struct{}
-	// done is closed once the follower has exited and closed events.
-	done chan struct{}
+	run   *feedrun.Runner
 }
 
-func newFeed(s *Store) *feed {
-	return &feed{store: s, events: make(chan tickets.TicketEvent), stop: make(chan struct{}), done: make(chan struct{})}
-}
+func newFeed(s *Store) *feed { return &feed{store: s, run: feedrun.New()} }
 
 // Events implements tickets.TicketingSystem.
-func (s *System) Events() <-chan tickets.TicketEvent { return s.feed.events }
+func (s *System) Events() <-chan tickets.TicketEvent { return s.feed.run.Events }
 
 // Health implements tickets.TicketingSystem. Nothing here can fail to read
 // the log.
@@ -58,43 +47,18 @@ func (s *System) Health() tickets.FeedHealth { return tickets.FeedHealth{} }
 
 // Start implements tickets.TicketingSystem.
 func (s *System) Start(_ context.Context, after tickets.Cursor) error {
-	f := s.feed
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.stopped {
-		return tickets.ErrStopped
-	}
-	if f.started {
-		return tickets.ErrAlreadyStarted
-	}
-	pos, err := f.store.position(after)
-	if err != nil {
-		return err
-	}
-	f.started = true
-	go f.follow(pos)
-	return nil
+	return s.feed.run.Start(func(ctx context.Context) (func(), error) {
+		pos, err := s.position(after)
+		return func() { s.feed.follow(ctx, pos) }, err
+	})
 }
 
 // Stop implements tickets.TicketingSystem.
 func (s *System) Stop(ctx context.Context) error {
-	f := s.feed
-	f.mu.Lock()
-	if !f.stopped {
-		f.stopped = true
-		close(f.stop)
-		if !f.started {
-			close(f.events)
-			close(f.done)
-		}
+	if err := s.feed.run.Stop(ctx); err != nil {
+		return fmt.Errorf("memory: %w", err)
 	}
-	f.mu.Unlock()
-	select {
-	case <-f.done:
-		return nil
-	case <-ctx.Done():
-		return fmt.Errorf("memory: waiting for the feed to stop: %w", ctx.Err())
-	}
+	return nil
 }
 
 // position is the log position a cursor names, and refuses one that isn't
@@ -122,16 +86,14 @@ func (s *Store) eventsAfter(pos, max int) ([]tickets.TicketEvent, <-chan struct{
 	return append([]tickets.TicketEvent(nil), s.log[pos:end]...), s.wake
 }
 
-func (f *feed) follow(pos int) {
-	defer close(f.done)
-	defer close(f.events)
+func (f *feed) follow(ctx context.Context, pos int) {
 	for {
 		batch, wake := f.store.eventsAfter(pos, feedBatch)
 		for _, ev := range batch {
 			select {
-			case f.events <- ev:
+			case f.run.Events <- ev:
 				pos++
-			case <-f.stop:
+			case <-ctx.Done():
 				return
 			}
 		}
@@ -140,7 +102,7 @@ func (f *feed) follow(pos int) {
 		}
 		select {
 		case <-wake:
-		case <-f.stop:
+		case <-ctx.Done():
 			return
 		}
 	}

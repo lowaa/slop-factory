@@ -4,6 +4,8 @@
 // 	protoc        (unknown)
 // source: sloptickets/v1/tickets.proto
 
+// Package slopticketsv1 is slop-tickets' API: ticketing/api/proto as Go.
+
 package slopticketsv1
 
 import (

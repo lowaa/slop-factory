@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/lowaa/slop-factory/ticketing/internal/feedrun"
 	"github.com/lowaa/slop-factory/ticketing/sqlitex"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
@@ -23,15 +24,8 @@ const feedRetry = time.Second
 // feed follows the events table and sends each row on events, blocking on
 // the consumer (see tickets.TicketingSystem for why it blocks).
 type feed struct {
-	s      *System
-	events chan tickets.TicketEvent
-
-	mu      sync.Mutex
-	started bool
-	stopped bool
-	cancel  context.CancelFunc
-	// done is closed once the follower has exited and closed events.
-	done chan struct{}
+	s   *System
+	run *feedrun.Runner
 	// offering is the seq of the event being offered to the consumer, or
 	// one past the cursor the feed started from: every event before it has
 	// been taken (the channel is unbuffered), so PruneFeed keeps it and
@@ -73,11 +67,11 @@ func (f *feed) read(err error) {
 func newFeed(s *System) *feed {
 	// Unbuffered: the follower's position is exactly what the consumer has
 	// taken, which keeps "blocked on the consumer" literal.
-	return &feed{s: s, events: make(chan tickets.TicketEvent), done: make(chan struct{})}
+	return &feed{s: s, run: feedrun.New()}
 }
 
 // Events implements tickets.TicketingSystem.
-func (s *System) Events() <-chan tickets.TicketEvent { return s.feed.events }
+func (s *System) Events() <-chan tickets.TicketEvent { return s.feed.run.Events }
 
 // Start implements tickets.TicketingSystem.
 func (s *System) Start(ctx context.Context, after tickets.Cursor) error {
@@ -94,21 +88,10 @@ func (s *System) Start(ctx context.Context, after tickets.Cursor) error {
 	if seq > last {
 		return fmt.Errorf("%w: %s is past this feed's end", tickets.ErrInvalidCursor, after)
 	}
-	f := s.feed
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.stopped {
-		return tickets.ErrStopped
-	}
-	if f.started {
-		return tickets.ErrAlreadyStarted
-	}
-	// Not Start's ctx: that bounds the setup, and the feed runs until Stop.
-	runCtx, cancel := context.WithCancel(context.Background())
-	f.started, f.cancel = true, cancel
-	f.offering.Store(seq + 1)
-	go f.follow(runCtx, seq)
-	return nil
+	return s.feed.run.Start(func(ctx context.Context) (func(), error) {
+		s.feed.offering.Store(seq + 1)
+		return func() { s.feed.follow(ctx, seq) }, nil
+	})
 }
 
 // feedEnd is the seq of the last event ever recorded, pruned or not.
@@ -122,29 +105,13 @@ func feedEnd(ctx context.Context, q sqlitex.Q) (int64, error) {
 
 // Stop implements tickets.TicketingSystem.
 func (s *System) Stop(ctx context.Context) error {
-	f := s.feed
-	f.mu.Lock()
-	if !f.stopped {
-		f.stopped = true
-		if f.started {
-			f.cancel()
-		} else {
-			close(f.events)
-			close(f.done)
-		}
+	if err := s.feed.run.Stop(ctx); err != nil {
+		return fmt.Errorf("local: %w", err)
 	}
-	f.mu.Unlock()
-	select {
-	case <-f.done:
-		return nil
-	case <-ctx.Done():
-		return fmt.Errorf("local: waiting for the feed to stop: %w", ctx.Err())
-	}
+	return nil
 }
 
 func (f *feed) follow(ctx context.Context, after int64) {
-	defer close(f.done)
-	defer close(f.events)
 	for {
 		// Taken before the read, so a write committing after the read
 		// still wakes this loop.
@@ -168,7 +135,7 @@ func (f *feed) follow(ctx context.Context, after int64) {
 				f.onOffer(batch[i].Seq)
 			}
 			select {
-			case f.events <- batch[i].toEvent(f.s):
+			case f.run.Events <- batch[i].toEvent(f.s):
 				after = batch[i].Seq
 			case <-ctx.Done():
 				return

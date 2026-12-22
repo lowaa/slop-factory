@@ -14,7 +14,6 @@ import (
 
 	"github.com/lowaa/slop-factory/ticketing/api"
 	pb "github.com/lowaa/slop-factory/ticketing/api/gen/sloptickets/v1"
-	"github.com/lowaa/slop-factory/ticketing/api/gen/sloptickets/v1/slopticketsv1connect"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
@@ -36,7 +35,7 @@ func (c *conn) event(cursor string) {
 }
 
 type byHand struct {
-	slopticketsv1connect.UnimplementedTicketingServiceHandler
+	pb.UnimplementedTicketingServiceHandler
 	conns chan *conn
 }
 
@@ -61,7 +60,7 @@ func byHandServer(t *testing.T) (*byHand, string) {
 	t.Helper()
 	b := &byHand{conns: make(chan *conn)}
 	mux := http.NewServeMux()
-	mux.Handle(slopticketsv1connect.NewTicketingServiceHandler(b))
+	mux.Handle(pb.NewTicketingServiceHandler(b))
 	s := httptest.NewServer(mux)
 	t.Cleanup(func() {
 		s.CloseClientConnections()
