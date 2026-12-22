@@ -6,7 +6,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex"
+	"github.com/lowaa/slop-factory/ticketing/sqlitex"
 )
 
 // PruneCutoffs says what Prune deletes: rows older than each cutoff. A zero

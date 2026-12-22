@@ -2,6 +2,9 @@
 # quality.sh; see dev-tools/quality/README.md.
 ./conformance 99.4
 ./ident 100.0
+./local 94.3
 ./memory 97.9
+./sqlitex 96.2
+./sqlitex/sqlitextest 100.0
 ./tickets 100.0
 total 99.2

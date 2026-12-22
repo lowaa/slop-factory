@@ -26,9 +26,8 @@ repo's `go.work`. Tests use go-server-kit's `clock` package's fake clock, never
 | `internal/agents` | the manager: scheduler, agents (each a machine run by an actor), verbs, messages, plan limits |
 | `internal/agentspec` | validates a ticket's harness, model and effort |
 | `internal/briefing` | the built-in briefing template and its renderer |
-| `internal/tickets` | the ticketing backends: `local` (SQLite), [`github` (GitHub Issues)](github_issues.md) and the factory (`backends`) that picks one from the config. The `TicketingSystem` interface, the rules, the event policy and the `conformance` suite are the repo-level `ticketing` module |
+| `internal/tickets` | the ticketing backends: [`github` (GitHub Issues)](github_issues.md) and the factory (`backends`) that picks one from the config. The `TicketingSystem` interface, the rules, the event policy, the `conformance` suite and `local` (the SQLite store) are the repo-level `ticketing` module |
 | `internal/state` | `state.db`: agents, messages, events, cursors, transcripts index, pruning (goose migrations in `migrations/`) |
-| `internal/sqlitex` | the SQLite helper (WAL, busy timeout, migrations), with `sqlitextest` giving each test its own file |
 | `internal/harness` | the `AIHarness` and `Conversation` interfaces, and the kits and implementations below |
 | `internal/worktree`, `internal/gitx` | per-ticket worktrees and the git command runner |
 | `internal/transcript` | the common transcript model, a library over the harnesses' readers, and the retained-copy archive |
@@ -149,8 +148,8 @@ that Codex's protocol was generated from the pinned version
 Coverage says the tests ran a line; mutation testing says whether they would
 notice it being wrong. `dev-tools/mutation/mutation.sh slop-bot` mutates
 `mutation_baseline/packages.txt`'s packages (`internal/agents` with the
-packages under it, `agentfsm` and `agentstore` among them, `internal/state`
-and `tickets/local`) and ratchets each
+packages under it, `agentfsm` and `agentstore` among them, and
+`internal/state`) and ratchets each
 package's score against `mutation_baseline/score.txt`: a drop of more than 2
 points fails, and a new package must reach 80%. It is slow, so it runs weekly
 and on demand (`.github/workflows/mutation.yml`), never on a pull request.

@@ -7,8 +7,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex"
 	"github.com/lowaa/slop-factory/slop-bot/internal/transcript"
+	"github.com/lowaa/slop-factory/ticketing/sqlitex"
 )
 
 type ticketTarget struct {

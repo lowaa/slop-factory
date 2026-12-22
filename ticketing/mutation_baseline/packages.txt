@@ -1,0 +1,2 @@
+# Packages mutation.sh tests by default; see dev-tools/mutation/README.md.
+./local

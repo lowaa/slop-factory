@@ -16,10 +16,10 @@ import (
 
 	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/conversation"
-	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/testexec"
-	"github.com/lowaa/slop-factory/slop-bot/internal/tickets/local"
+	"github.com/lowaa/slop-factory/ticketing/local"
+	"github.com/lowaa/slop-factory/ticketing/sqlitex"
 )
 
 // schema is one of slop-bot's databases, as the old binary and the new one

@@ -9,9 +9,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex"
-	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex/sqlitextest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/ticketing/sqlitex"
+	"github.com/lowaa/slop-factory/ticketing/sqlitex/sqlitextest"
 )
 
 // A transition's event commits with the change it records, and only then:

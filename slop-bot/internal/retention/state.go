@@ -4,8 +4,8 @@ import (
 	"context"
 	"time"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/ticketing/sqlitex"
 )
 
 // Aggregate before leaving SQLite. In particular the event log can be

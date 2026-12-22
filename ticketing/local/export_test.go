@@ -3,8 +3,8 @@ package local
 import (
 	"context"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex"
 	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/sqlitex"
 )
 
 // HoldComment starts a Comment by the user whose write has done everything

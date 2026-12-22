@@ -8,8 +8,8 @@ import (
 	"github.com/uptrace/bun"
 
 	clock "github.com/lowaa/go-server-kit/clock"
-	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex"
 	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/sqlitex"
 )
 
 // Review is a ticket's review in one repo, as last found on its forge.

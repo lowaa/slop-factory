@@ -11,6 +11,10 @@ system that implements it: slop-bot's local mode, and slop-tickets.
   namespaces with their path-safe spelling.
 - `conformance`: the suite every system runs. `Run` is the contract;
   `RunTotalOrder` adds what only a one-writer system keeps.
+- `local`: the SQLite system: slop-bot's local mode, its projection of a
+  remote system (GitHub Issues), and slop-tickets' store.
+- `sqlitex`: the SQLite helper under it and slop-bot's `state.db` (WAL, one
+  writer, migrations, snapshots), with `sqlitextest` for tests.
 - `memory`: an in-memory system that passes the whole suite, for this
   module's own tests and as a fast fake.
 

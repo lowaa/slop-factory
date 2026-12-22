@@ -1,4 +1,4 @@
-// Package sqlitex is slop-bot's wrapper over SQLite: it opens a database
+// Package sqlitex is the repo's wrapper over SQLite: it opens a database
 // file with the pragmas every slop-bot database needs, runs that database's
 // embedded goose migrations, and gives its stores two ways in: Write, the
 // one path every write takes, and the read-only Reader and Read. state.db

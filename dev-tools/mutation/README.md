@@ -78,8 +78,7 @@ ratcheted.
 
 All of a module takes hours, so `packages.txt` names a core subset whose
 tests are fast and whose logic is worth protecting. For `slop-bot`:
-`internal/tickets`, `internal/tickets/local`, `internal/state` and
-`internal/agents`. Add a package to the list and `--rebaseline
+`internal/state` and `internal/agents`; for `ticketing`, `local`. Add a package to the list and `--rebaseline
 --packages=<it>` to start ratcheting it. A package whose tests need
 Docker, a network or a long-running daemon makes a poor candidate: each
 mutant reruns them.
@@ -157,8 +156,8 @@ must build from its own directory with `GOWORK=off` (a dependency resolved
 only by the root `go.work` fails the run); and it walks the directory it is given, subdirectories too, so
 `mutation.sh` keeps only the files directly in each package, which each
 subdirectory's own run covers. Tests that live in another package (a shared
-conformance suite, as `ticketing/conformance`, which `slop-bot`'s
-`internal/tickets/local` runs) don't kill the mutants of the package they
+conformance suite, as `ticketing/conformance`, which `ticketing/local`
+runs) don't kill the mutants of the package they
 exercise. A suite the package's own tests call (local's) counts; one only
 another package runs leaves those lines "not covered", and the package's
 score says only what its own tests check. Coverage, which `quality.sh`

@@ -8,8 +8,8 @@ import (
 	"github.com/uptrace/bun"
 
 	clock "github.com/lowaa/go-server-kit/clock"
-	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex"
 	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/sqlitex"
 )
 
 // QueuedTicket is a ticket waiting for a slot in its pool.
