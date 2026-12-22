@@ -4,7 +4,7 @@ package api
 func CodedErrors() []error {
 	out := make([]error, len(codes))
 	for i := range codes {
-		out[i] = codes[i].err
+		out[i] = codes[i].Err
 	}
 	return out
 }
