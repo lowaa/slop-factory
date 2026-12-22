@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"runtime"
 	"strconv"
 	"syscall"
 	"testing"
@@ -73,6 +74,11 @@ func TestAServerOutlivesNoKilledSession(t *testing.T) {
 		select {} // until the session is killed
 	}
 	t.Parallel()
+	// The kill is procps' pkill -s; BSD pkill reads -s otherwise. Runners
+	// that kill a whole session (setsid, ps -s, pkill -s) are Linux ones.
+	if runtime.GOOS != "linux" {
+		t.Skip("killing a whole session this way needs procps (Linux)")
+	}
 	for _, tool := range []string{"tmux", "pkill"} {
 		if _, err := exec.LookPath(tool); err != nil {
 			t.Skip(tool + " is not installed")
