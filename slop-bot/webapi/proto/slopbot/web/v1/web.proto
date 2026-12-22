@@ -60,6 +60,31 @@ message GetDashboardResponse {
   // What needs the user, as `slop-bot status` has it: render these, rather
   // than counting the lists above.
   Attention attention = 20;
+  // Set while the user has the host cordoned or drained.
+  Host host = 21;
+}
+
+// Host is a host the user has taken out of service.
+message Host {
+  // "cordoned", "draining" or "drained".
+  string state = 1;
+  string since = 2;
+  // When a drain cuts short the turns still running; empty when it waits.
+  string deadline = 3;
+  // How many agents a draining host has, paused ones included.
+  int64 agents = 4;
+  // Those the drain still waits for.
+  repeated HostAgent left = 5;
+}
+
+// HostAgent is an agent a drain waits for.
+message HostAgent {
+  // Empty for a ticket whose agent is still being made.
+  string agent = 1;
+  string ticket = 2;
+  // "in_turn", "starting", "attached", "person_in_session", "ending" or
+  // "pausing".
+  string doing = 3;
 }
 
 // Attention is what needs the user; count is the items' counts summed.
@@ -109,6 +134,9 @@ message Agent {
   bool outlives_restart = 12;
   int64 wait_id = 13;
   bool merge_granted = 14;
+  // On a draining host: "paused", or what the drain waits for it to end
+  // (HostAgent.doing).
+  string drain = 15;
 }
 
 message Pool {

@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, within } from "storybook/test";
 import { Example } from "./test/example";
-import { busy } from "./test/fixtures";
+import { busy, draining } from "./test/fixtures";
 
 export default {
   title: "Workspace/Dashboard",
@@ -35,6 +35,23 @@ export const Overview: StoryObj = {
 };
 
 export const Phone: StoryObj = { ...Overview, globals: phone };
+export const Draining: StoryObj = {
+  render: () => <Example path="/?view=dashboard" initial={{ state: "connected", snapshot: draining }} />,
+  play: async ({ canvas }) => {
+    const banner = within(await canvas.findByRole("region", { name: "Host out of service" }));
+    await expect(banner.getByText("Host draining")).toBeVisible();
+    await expect(banner.getByText(/Waiting for 1 of 2 agents/)).toBeVisible();
+    await expect(banner.getByText("#7 worker-7 · in a turn")).toBeVisible();
+    await expect(banner.getByText("slop-bot uncordon")).toBeVisible();
+    await expect(canvas.getByText(/finishing its turn/)).toBeVisible();
+    await expect(canvas.getByText(/paused by the drain/)).toBeVisible();
+  },
+};
+export const PhoneDraining: StoryObj = {
+  ...Draining,
+  globals: phone,
+  render: () => <Example dark path="/?view=dashboard" initial={{ state: "connected", snapshot: draining }} />,
+};
 export const Stale: StoryObj = {
   render: () => <Example dark path="/?view=dashboard" initial={{ state: "disconnected", snapshot: busy }} />,
 };

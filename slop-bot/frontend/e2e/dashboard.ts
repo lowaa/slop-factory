@@ -51,6 +51,12 @@ export async function desktopWork(page: Page, box: Box) {
   });
   await page.getByRole("link", { name: "Dashboard" }).press("Enter");
   await page.getByText("Recently completed · 10").waitFor();
+  const banner = page.getByRole("region", { name: "Host out of service" });
+  assert.equal(await banner.count(), 0);
+  box.cli("cordon");
+  await banner.getByText("Host cordoned").waitFor();
+  box.cli("uncordon");
+  await banner.waitFor({ state: "detached" });
   assert.equal(await page.getByText(/^Archive entry /).count(), 10);
   assert.deepEqual(sizes, []);
   await page.getByRole("link", { name: "History", exact: true }).click();

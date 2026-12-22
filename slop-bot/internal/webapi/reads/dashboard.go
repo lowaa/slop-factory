@@ -38,6 +38,7 @@ func (s *Service) GetDashboard(ctx context.Context, _ *connect.Request[pb.GetDas
 	}
 	s.capacity(out, st)
 	out.Attention = attention(st.Attention)
+	out.Host = host(st.Host)
 	for i := range st.Agents {
 		a := agent(&st.Agents[i], now)
 		if a.State == string(state.StateWaitingMerge) {
@@ -122,6 +123,17 @@ func (s *Service) work(ctx context.Context, out *pb.GetDashboardResponse) error 
 	return err
 }
 
+func host(h *api.Host) *pb.Host {
+	if h == nil {
+		return nil
+	}
+	out := &pb.Host{State: h.State, Since: stamp(h.Since), Deadline: stamp(h.Deadline), Agents: int64(h.Agents)}
+	for _, a := range h.Left {
+		out.Left = append(out.Left, &pb.HostAgent{Agent: a.Agent, Ticket: a.Ticket, Doing: a.Doing})
+	}
+	return out
+}
+
 // attention is the daemon's own list, by id: the page shows each item's
 // details from the lists it already has, redacted as they are. A failing
 // check is in none of them, so its item carries its own.
@@ -183,5 +195,5 @@ func question(a *state.Ask) *pb.Question {
 
 func agent(a *api.AgentStatus, now time.Time) *pb.Agent {
 	return &pb.Agent{Id: a.ID, Ticket: a.Ticket, State: a.State, Since: stamp(a.Since), ElapsedSeconds: max(0, int64(now.Sub(a.Since)/time.Second)),
-		Spec: spec(api.AgentSpec{Harness: a.Harness, Model: a.Model, Effort: a.Effort}), Pool: a.Pool, Note: display(a.Note), LastEventAt: optional(a.LastEventAt), LastTool: display(a.LastTool), ParkedAt: optional(a.ParkedAt), OutlivesRestart: a.OutlivesRestart}
+		Spec: spec(api.AgentSpec{Harness: a.Harness, Model: a.Model, Effort: a.Effort}), Pool: a.Pool, Note: display(a.Note), LastEventAt: optional(a.LastEventAt), LastTool: display(a.LastTool), ParkedAt: optional(a.ParkedAt), OutlivesRestart: a.OutlivesRestart, Drain: a.Drain}
 }

@@ -169,11 +169,12 @@ summary, and no linters or Docker suites.
 ## Concurrency in `internal/agents`
 
 The pool (agents, the slot queue, parked agents, starts in flight,
-attached CLIs' streams, and whether the manager is draining) belongs to one
+attached CLIs' streams, and whether the manager is stopping or
+the host is cordoned or drained) belongs to one
 goroutine, the `slotScheduler` (`pool.go`). Everything else asks it: a
 request runs on its goroutine and replies, so a check and the act on it are
 one step. A request's work is quick and never asks the `slotScheduler` for
-anything itself. The drain is a phase of the pool (running, draining,
+anything itself. The stop is a phase of the pool (running, stopping,
 fenced), not a flag each caller reads.
 
 Each agent is its machine (`agentfsm`) run by a `chartactor` actor
