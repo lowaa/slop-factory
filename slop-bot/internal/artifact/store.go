@@ -8,10 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"log/slog"
 	"os"
-	"regexp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -180,7 +178,8 @@ func (s *Store) recoverUploads(ctx context.Context) error {
 		return err
 	}
 	if len(pending) > 0 {
-		if err := removeStaging(ctx, s.opts.Paths.ObjectsDir()); err != nil {
+		// The data directory lock that Open requires means no upload is running.
+		if err := s.objects.RemoveStaging(ctx); err != nil {
 			return err
 		}
 	}
@@ -203,28 +202,6 @@ func (s *Store) release(ctx context.Context, id string) error {
 	return s.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
 		_, err := tx.NewRaw("DELETE FROM objects WHERE id = ? AND sha256 IS NULL", id).Exec(ctx)
 		return err
-	})
-}
-
-// Local v0.7 stages each UUID in a shard before linking the final object.
-// A crash can skip its deferred unlink. List and Delete see only final
-// keys, so match just the kit's staging names under the exclusive lock.
-var stagingPath = regexp.MustCompile(`^[0-9a-f]{2}/\.upload-[A-Z2-7]{26,}$`)
-
-func removeStaging(ctx context.Context, dir string) error {
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = root.Close() }()
-	return fs.WalkDir(root.FS(), ".", func(path string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if entry.Type().IsRegular() && stagingPath.MatchString(path) {
-			return root.Remove(path)
-		}
-		return ctx.Err()
 	})
 }
 

@@ -1,8 +1,8 @@
 package media
 
 import (
-	"bufio"
 	"errors"
+	"fmt"
 	"io"
 	"mime"
 	"net/http"
@@ -108,10 +108,9 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request) {
 	serveBody(w, r, item, body)
 }
 
-func serveBody(w http.ResponseWriter, r *http.Request, item *artifact.Revision, body io.Reader) {
-	reader := bufio.NewReader(body)
-	prefix, err := reader.Peek(512)
-	if err != nil && !errors.Is(err, io.EOF) {
+func serveBody(w http.ResponseWriter, r *http.Request, item *artifact.Revision, body io.ReadSeeker) {
+	prefix, err := sniff(body, item.Size)
+	if err != nil {
 		http.Error(w, "content unavailable", http.StatusInternalServerError)
 		return
 	}
@@ -122,8 +121,24 @@ func serveBody(w http.ResponseWriter, r *http.Request, item *artifact.Revision, 
 	w.Header().Set("Content-Type", kind)
 	w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'; frame-ancestors 'none'")
 	w.Header().Set("Content-Disposition", mime.FormatMediaType(disposition, map[string]string{"filename": displayName(item.Title)}))
-	content := io.NewSectionReader(&forwardReader{reader: reader}, 0, item.Size)
-	http.ServeContent(privateWriter{w}, r, "", time.Time{}, content)
+	http.ServeContent(privateWriter{w}, r, "", time.Time{}, body)
+}
+
+// sniff returns the bytes that decide the content type. ServeContent takes
+// the length from the body, so a damaged object would pass for a complete
+// one if its size weren't checked against the published size here.
+func sniff(body io.ReadSeeker, size int64) ([]byte, error) {
+	stored, err := body.Seek(0, io.SeekEnd)
+	if err != nil {
+		return nil, err
+	}
+	if stored != size {
+		return nil, fmt.Errorf("media: object has %d bytes, published with %d", stored, size)
+	}
+	if _, err := body.Seek(0, io.SeekStart); err != nil {
+		return nil, err
+	}
+	return io.ReadAll(io.LimitReader(body, 512))
 }
 
 func passive(kind string) bool {
@@ -141,23 +156,4 @@ type privateWriter struct{ http.ResponseWriter }
 func (w privateWriter) WriteHeader(status int) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.ResponseWriter.WriteHeader(status)
-}
-
-// The kit exposes sequential, context-aware reads. A single HTTP range
-// needs only a forward skip after ServeContent's size probes.
-type forwardReader struct {
-	reader io.Reader
-	pos    int64
-}
-
-func (f *forwardReader) ReadAt(p []byte, offset int64) (int, error) {
-	if offset < f.pos {
-		return 0, errors.New("backward read")
-	}
-	if _, err := io.CopyN(io.Discard, f.reader, offset-f.pos); err != nil {
-		return 0, err
-	}
-	n, err := io.ReadFull(f.reader, p)
-	f.pos = offset + int64(n)
-	return n, err
 }

@@ -9,6 +9,8 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -26,10 +28,11 @@ import (
 )
 
 type mediaClient struct {
-	t      *testing.T
-	base   string
-	client *http.Client
-	rpc    webv1connect.MediaServiceClient
+	t       *testing.T
+	base    string
+	objects string
+	client  *http.Client
+	rpc     webv1connect.MediaServiceClient
 }
 
 func mediaBrowser(t *testing.T, limit int64) *mediaClient {
@@ -42,7 +45,7 @@ func mediaBrowser(t *testing.T, limit int64) *mediaClient {
 	client := &http.Client{Transport: &http.Transport{}, Timeout: testwait.Limit}
 	t.Cleanup(client.CloseIdleConnections)
 	base := "http://" + d.WebAddr()
-	return &mediaClient{t: t, base: base, client: client, rpc: webv1connect.NewMediaServiceClient(client, base+"/api")}
+	return &mediaClient{t: t, base: base, objects: p.ObjectsDir(), client: client, rpc: webv1connect.NewMediaServiceClient(client, base+"/api")}
 }
 
 func (b *mediaClient) request(method, path, data string) *http.Request {
@@ -138,6 +141,19 @@ func TestMediaSeek(t *testing.T) {
 		req := b.request(http.MethodGet, path, "")
 		req.Header.Set("Range", "bytes="+span)
 		b.do(req, http.StatusRequestedRangeNotSatisfiable)
+	}
+}
+
+func TestMediaDamagedObject(t *testing.T) {
+	t.Parallel()
+	b := mediaBrowser(t, 8)
+	item := b.upload("clip", "complete")
+	files, err := filepath.Glob(filepath.Join(b.objects, "*", "*.obj"))
+	require.NoError(t, err)
+	require.Len(t, files, 1)
+	for _, size := range []int64{4, 9} {
+		require.NoError(t, os.Truncate(files[0], size))
+		b.do(b.request(http.MethodGet, "/"+item.Id+"/content", ""), http.StatusInternalServerError)
 	}
 }
 
