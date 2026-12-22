@@ -61,9 +61,7 @@ func (m *Manager) decideEpic(ctx context.Context, p ident.Principal, t *tickets.
 	if err := m.opts.State.Workflow.Upsert(ctx, wf); err != nil {
 		return err
 	}
-	if err := m.recordDecisionComment(ctx, p, t.ID, comment); err != nil {
-		return err
-	}
+	m.recordDecisionComment(ctx, p, t.ID, comment)
 	return m.notifyOwner(ctx, p, t, wf, briefing.RoleLead, msg)
 }
 
@@ -84,9 +82,7 @@ func (m *Manager) approveTask(ctx context.Context, p ident.Principal, t *tickets
 	if err := m.opts.State.Workflow.Upsert(ctx, wf); err != nil {
 		return err
 	}
-	if err := m.recordDecisionComment(ctx, p, t.ID, comment); err != nil {
-		return err
-	}
+	m.recordDecisionComment(ctx, p, t.ID, comment)
 	if live, err := m.opts.State.Agents.LiveForTicket(ctx, t.ID); err == nil && live != nil {
 		if r, ok := m.agentOf(live.ID); ok {
 			m.stopKeeping(ctx, r, "human approved the ticket")
@@ -104,9 +100,7 @@ func (m *Manager) requestTaskChanges(ctx context.Context, p ident.Principal, t *
 	if err := m.opts.State.Workflow.Upsert(ctx, wf); err != nil {
 		return err
 	}
-	if err := m.recordDecisionComment(ctx, p, t.ID, comment); err != nil {
-		return err
-	}
+	m.recordDecisionComment(ctx, p, t.ID, comment)
 	msg := fmt.Sprintf("The user requested changes on ticket %s (%s).%s\n\nAddress the feedback and resubmit with `%s review submit \"...\"`.", t.ID, t.Title, noteSuffix(comment), m.opts.CLI)
 	live, _ := m.opts.State.Agents.LiveForTicket(ctx, t.ID)
 	if live != nil && (live.Pool == state.PoolDev || live.Pool == state.PoolLead) {
@@ -132,13 +126,16 @@ func (m *Manager) handoffLiveToDev(ctx context.Context, p ident.Principal, live 
 }
 
 // recordDecisionComment runs after the workflow transition is committed so a
-// failed Upsert can't leave a decision comment on a stage that never moved.
-func (m *Manager) recordDecisionComment(ctx context.Context, p ident.Principal, id ident.TicketID, comment string) error {
+// failed Upsert can't leave a decision comment on a stage that never moved. It
+// is best-effort: the decision is already applied, so a comment write failure
+// must not skip the owner notification/handoff/merge wake that follows.
+func (m *Manager) recordDecisionComment(ctx context.Context, p ident.Principal, id ident.TicketID, comment string) {
 	if comment == "" {
-		return nil
+		return
 	}
-	_, err := m.opts.Tickets.Comment(ctx, p, id, comment)
-	return err
+	if _, err := m.opts.Tickets.Comment(ctx, p, id, comment); err != nil {
+		m.opts.Logger.Warn("agents: recording human decision comment", "ticket", id, "err", err)
+	}
 }
 
 func noteSuffix(comment string) string {
