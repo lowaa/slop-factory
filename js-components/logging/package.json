@@ -33,7 +33,7 @@
   },
   "devDependencies": {
     "@slop-factory/storybook-kit": "*",
-    "oxlint": "^1.96.0",
+    "oxlint": "^1.97.0",
     "typescript": "~6.0.2",
     "vitest": "5.1.2",
     "react": "^19.3.1",
