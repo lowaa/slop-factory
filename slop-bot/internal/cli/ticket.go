@@ -439,6 +439,9 @@ func flags(t *api.Ticket) string {
 	if t.UnmetNeeds != "" {
 		fs = append(fs, "not-here")
 	}
+	if t.WorkedOn != "" {
+		fs = append(fs, "on:"+t.WorkedOn)
+	}
 	if t.SpecError != "" {
 		fs = append(fs, "bad-spec")
 	}
@@ -499,6 +502,9 @@ func writeTicket(w io.Writer, t *api.Ticket) error {
 	}
 	if t.UnmetNeeds != "" {
 		fmt.Fprintf(&b, "- **won't start here:** %s\n", t.UnmetNeeds)
+	}
+	if t.WorkedOn != "" {
+		fmt.Fprintf(&b, "- **worked on:** %s, where its agent is\n", t.WorkedOn)
 	}
 	if t.Blockers != nil {
 		for _, e := range t.Blockers.BlockedBy {

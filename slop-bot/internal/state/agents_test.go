@@ -426,6 +426,14 @@ func TestAgentFieldUpdates(t *testing.T) {
 	assert.Equal(t, "/agents/a1", got.ConversationDir)
 	assert.Equal(t, "running the e2e suite", got.ProgressNote)
 
+	assert.False(t, got.Discussing)
+	for _, on := range []bool{true, false} {
+		require.NoError(t, f.Agents.SetDiscussing(ctx, "a1", on))
+		live, err := f.Agents.LiveForTicket(ctx, "1")
+		require.NoError(t, err)
+		assert.Equal(t, on, live.Discussing)
+	}
+
 	assert.ErrorIs(t, f.Agents.SetProgressNote(ctx, "nope", "x"), state.ErrNotFound)
 	_, err = f.Agents.Get(ctx, "nope")
 	assert.ErrorIs(t, err, state.ErrNotFound)

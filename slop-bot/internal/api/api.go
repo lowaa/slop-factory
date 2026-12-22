@@ -27,6 +27,9 @@ type Health struct {
 	TicketFeed *FeedProblem `json:"ticket_feed,omitempty"`
 	// Host is set while the user has the host cordoned or drained.
 	Host *Host `json:"host,omitempty"`
+	// Machine is this machine's id to its tickets: a slop-tickets server
+	// makes its token for it.
+	Machine string `json:"machine,omitempty"`
 }
 
 // FeedProblem is why the ticket feed is failing, and since when.

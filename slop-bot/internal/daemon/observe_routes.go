@@ -42,6 +42,9 @@ type observeRoutes struct {
 	events      eventLog
 	transcripts transcriptReader
 	clock       clock.Clock
+	// elsewhere is why a ticket with no agent here has none, when another
+	// host works it.
+	elsewhere func(ctx context.Context, ticket ident.TicketID) error
 }
 
 func (o *observeRoutes) register(s *control.Server) {
@@ -57,6 +60,9 @@ func (o *observeRoutes) target(ctx context.Context, id string) (*state.Agent, er
 	}
 	if a, err := o.agents.LatestForTicket(ctx, ident.TicketID(id)); err == nil {
 		return a, nil
+	}
+	if err := o.elsewhere(ctx, ident.TicketID(id)); err != nil {
+		return nil, err
 	}
 	return nil, fmt.Errorf("%w: %q", errNoAgent, id)
 }
@@ -328,7 +334,7 @@ func aboutAgent(a *state.Agent, e *state.Event) bool {
 }
 
 // endsAgent reports whether e is its agent ending. A release slop-bot
-// makes from the record (endRecord) logs agent.released, with no
+// makes from the record (releaseRecord) logs agent.released, with no
 // agent.state.
 func endsAgent(e *state.Event) bool {
 	switch api.EventType(e.Type) {

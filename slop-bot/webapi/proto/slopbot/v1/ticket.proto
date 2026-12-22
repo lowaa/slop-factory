@@ -79,6 +79,8 @@ message Ticket {
   repeated string needs = 23;
   // Why this host can't start it, when it lacks some of them.
   string unmet_needs = 24;
+  // The other host that works it, where hosts share the tickets.
+  string worked_on = 25;
 }
 
 // TicketRef is the other end of a blocker.

@@ -144,6 +144,10 @@ type agentVerbs struct {
 	event        func(ctx context.Context, typ string, agent ident.AgentID, ticket ident.TicketID, payload any)
 	tell         func(ctx context.Context, req *tellReq) (*state.Message, error)
 	reviews      Reviews
+	// startDiscussion, shared and syncNow are the Manager's.
+	startDiscussion func(ctx context.Context, by ident.Principal, ticket ident.TicketID, comment string) error
+	shared          func() bool
+	syncNow         func(ctx context.Context, ticket ident.TicketID)
 }
 
 // Reviews finds and keeps tickets' reviews on their forges
@@ -192,7 +196,7 @@ func (m *Manager) newAgentVerbs(agents *state.Agents, messages *state.Messages) 
 	return &agentVerbs{
 		tickets: m.opts.Tickets, messages: messages, agents: agents,
 		own: m.own, declare: m.declare, tellUserOnce: m.tellUserOnce, event: m.event, tell: m.tell,
-		reviews: m.opts.Reviews,
+		reviews: m.opts.Reviews, startDiscussion: m.startDiscussion, shared: m.shared, syncNow: m.syncNow,
 	}
 }
 
@@ -229,8 +233,7 @@ func (v *agentVerbs) discuss(ctx context.Context, p ident.Principal, decision st
 	}
 	// One write: a discussion without its decision would wait on a person
 	// who can't see what to decide.
-	st, comment := tickets.StatusDiscussion, b.String()
-	if _, err := v.tickets.Update(ctx, p, r.ticket, &tickets.TicketChange{Status: &st, Comment: &comment}); err != nil {
+	if err := v.startDiscussion(ctx, p, r.ticket, b.String()); err != nil {
 		return err
 	}
 	// The ticket's discussion is what its settle reads: what was declared
@@ -265,9 +268,14 @@ func (v *agentVerbs) resolveDiscussion(ctx context.Context, p ident.Principal, t
 	// Conditional on the discussion read above, with its comment in the same
 	// write: a ticket that left the discussion meanwhile (cancelled, say)
 	// mustn't be reopened by a resolution for it.
-	back, inDiscussion, comment := tickets.StatusOpen, tickets.StatusDiscussion, "**Discussion resolved:** "+resolution
+	back, inDiscussion, comment := tickets.StatusOpen, tickets.StatusDiscussion, resolutionHeader+resolution
 	if _, err := v.tickets.Update(ctx, p, ticket, &tickets.TicketChange{Status: &back, IfStatus: &inDiscussion, IfVersion: expected, Comment: &comment}); err != nil {
 		return err
+	}
+	if v.shared() {
+		// Its agent may be another host's: each host tells its own.
+		v.syncNow(ctx, ticket)
+		return nil
 	}
 	a, err := v.agents.LiveForTicket(ctx, ticket)
 	if err != nil {
@@ -275,7 +283,7 @@ func (v *agentVerbs) resolveDiscussion(ctx context.Context, p ident.Principal, t
 	}
 	// The user's word, but on the discussion only: it mustn't close an
 	// unrelated question the agent is waiting on.
-	_, err = v.tell(ctx, &tellReq{from: p, to: string(a.ID), text: "Your discussion is resolved: " + resolution})
+	_, err = v.tell(ctx, &tellReq{from: p, to: string(a.ID), text: resolvedNote + resolution})
 	return err
 }
 
@@ -454,7 +462,11 @@ var forward = []tickets.Status{tickets.StatusPreparing, tickets.StatusOpen, tick
 // one step, not a detour through open, and a ticket off that path (in
 // discussion, say) isn't moved at all. It reports why the ticket didn't get
 // there; one already at or past target is no error.
-func (m *Manager) advanceTo(ctx context.Context, by ident.Principal, id ident.TicketID, target tickets.Status) error {
+//
+// A comment, when given, goes with the last step, in the one write. said is
+// whether it is on the ticket: not when there was no step to take, unless an
+// earlier call took it and never heard.
+func (m *Manager) advanceTo(ctx context.Context, by ident.Principal, id ident.TicketID, target tickets.Status, comment string) (said bool, err error) {
 	to := slices.Index(forward, target)
 	// Each step is conditional on the status this walk read, so it can't
 	// undo a move made since (the agent parking the ticket in discussion,
@@ -464,20 +476,27 @@ func (m *Manager) advanceTo(ctx context.Context, by ident.Principal, id ident.Ti
 	for range 2 * len(forward) {
 		t, err := m.opts.Tickets.Get(ctx, id)
 		if err != nil {
-			return err
+			return false, err
 		}
 		from := slices.Index(forward, t.Status)
 		switch {
 		case t.Status == target || (from >= 0 && from > to):
-			return nil
+			return comment != "" && slices.ContainsFunc(t.Comments, func(c tickets.Comment) bool { return c.Author == by && c.Body == comment }), nil
 		case from < 0:
-			return fmt.Errorf("%w: %s is %s", ErrCantFinish, id, t.Status)
+			return false, fmt.Errorf("%w: %s is %s", ErrCantFinish, id, t.Status)
 		}
 		st, seen := forward[from+1], t.Status
-		_, err = m.opts.Tickets.Update(ctx, by, id, &tickets.TicketChange{Status: &st, IfStatus: &seen})
+		ch := &tickets.TicketChange{Status: &st, IfStatus: &seen}
+		if st == target && comment != "" {
+			ch.Comment = &comment
+		}
+		_, err = m.opts.Tickets.Update(ctx, by, id, ch)
+		if err == nil && st == target {
+			return comment != "", nil
+		}
 		if err != nil && !errors.Is(err, tickets.ErrStatusChanged) {
-			return fmt.Errorf("moving ticket %s to %s: %w", id, st, err)
+			return false, fmt.Errorf("moving ticket %s to %s: %w", id, st, err)
 		}
 	}
-	return fmt.Errorf("agents: ticket %s keeps moving; it didn't reach %s", id, target)
+	return false, fmt.Errorf("agents: ticket %s keeps moving; it didn't reach %s", id, target)
 }

@@ -27,8 +27,8 @@ func (a *app) healthCmd() *cobra.Command {
 				return err
 			}
 			if h.TicketFeed != nil {
-				if _, err := fmt.Fprintf(cmd.ErrOrStderr(), "slop-bot: warning: the ticket feed can't read its system since %s, "+
-					"so no ticket change reaches the agents until it can (it keeps retrying): %s\n",
+				if _, err := fmt.Fprintf(cmd.ErrOrStderr(), "slop-bot: warning: the tickets can't be read since %s, "+
+					"so no new ticket starts and no change to one reaches its agent until they can (it keeps retrying): %s\n",
 					h.TicketFeed.Since.Format("2006-01-02 15:04:05"), h.TicketFeed.Error); err != nil {
 					return err
 				}
@@ -44,9 +44,7 @@ func (a *app) healthCmd() *cobra.Command {
 // localHealth puts h's times, sent in UTC, in the user's zone.
 func localHealth(h *api.Health) {
 	h.StartedAt = h.StartedAt.Local()
-	if h.TicketFeed != nil {
-		h.TicketFeed.Since = h.TicketFeed.Since.Local()
-	}
+	localFeed(h.TicketFeed)
 	if h.Host != nil {
 		localHost(h.Host)
 	}
@@ -58,8 +56,18 @@ func writeHealth(w io.Writer, h *api.Health, now time.Time) error {
 	if h.WebAddr != "" {
 		o.printf("web %s\nconfig %s\n", webURL(h.WebAddr), h.ConfigFile)
 	}
+	if h.Machine != "" {
+		o.printf("machine %s\n", h.Machine)
+	}
 	if host := statusview.Host(h.Host, now); host != "" {
 		o.printf("host %s\n", host)
 	}
 	return o.err
+}
+
+// localFeed puts a feed problem's time, sent in UTC, as the user reads it.
+func localFeed(p *api.FeedProblem) {
+	if p != nil {
+		p.Since = p.Since.Local()
+	}
 }

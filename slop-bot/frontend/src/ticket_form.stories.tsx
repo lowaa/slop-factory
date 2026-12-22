@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect } from "storybook/test";
 import { Example } from "./test/example";
-import { busy } from "./test/fixtures";
+import { busy, snapshot } from "./test/fixtures";
 
 export default {
   title: "Workspace/Ticket forms",
@@ -29,6 +29,14 @@ export const WaitsForAnotherHost: StoryObj = {
     await expect(await canvas.findByText("Won’t start here: needs gpu; this host provides host:den.")).toBeVisible();
     await userEvent.click(canvas.getByRole("button", { name: "Edit ticket" }));
     await expect(canvas.getByLabelText(/^Needs/)).toHaveValue("gpu");
+  },
+};
+
+export const WorkedOnAnotherHost: StoryObj = {
+  render: () => <Example path="/?view=work&ticket=3" initial={{ state: "connected", snapshot }} />,
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByText("Worked on den. Its agent is there, not on this host.")).toBeVisible();
+    if (window.innerWidth >= 960) await expect(canvas.getByRole("link", { name: /component 3 .*worked on den/ })).toBeVisible();
   },
 };
 

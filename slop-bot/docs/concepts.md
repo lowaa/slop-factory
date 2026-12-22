@@ -59,6 +59,9 @@ An agent may say which capabilities its own ticket, or one it filed that
 hasn't started, needs. Only you can pin a ticket to a host or lift a pin. A
 ticket an agent files inherits none of its parent's needs.
 
+With tickets on [a slop-tickets server](slop_tickets.md), a host also leaves a
+ticket whose repos or harness it doesn't have to one that does.
+
 ## Background work
 
 Tickets filed with `ticket create --debt ID` start in the background.

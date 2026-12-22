@@ -69,8 +69,8 @@ func TestReviewWatchesMigrateExistingWaiters(t *testing.T) {
 	clk := newFakeClock()
 	old := state.New(db, clk)
 	f := &fixture{State: old, db: db, clock: clk}
-	f.createAgent(t, "a", "1")
-	f.createAgent(t, "b", "2")
+	insertOldAgent(t, db, "a", "1")
+	insertOldAgent(t, db, "b", "2")
 	put := func(r *state.Review) {
 		t.Helper()
 		require.NoError(t, old.Reviews.Put(ctx, r))

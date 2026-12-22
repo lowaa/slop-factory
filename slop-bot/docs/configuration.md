@@ -95,7 +95,9 @@ Durations are Go duration strings: `15m`, `24h`, `720h`.
 | `log_level` | string | `info` | The daemon's log level: `debug`, `info`, `warn` or `error`. The `SLOP_BOT_LOG` environment variable, set to one of those, overrides it for one run of the daemon. |
 | `default_harness` | string | `claude-code` | The harness a ticket with no `--harness` runs on. Must be listed under `harnesses`. `slop-bot harness default <name>` switches it while the daemon runs, without editing this file. |
 | `agents_may_set_urgent` | bool | `true` | Whether an agent may file a ticket as urgent (with a required reason). The user always may. |
-| `ticketing.system` | string | `local` | Use local SQLite or [`github` for GitHub Issues](github_issues.md). |
+| `ticketing.system` | string | `local` | Use local SQLite, [`github` for GitHub Issues](github_issues.md), or [`slop-tickets` for a server that several machines share](slop_tickets.md). |
+| `ticketing.url` | string | none | The slop-tickets server: `http://<ip>:<port>` on this machine or over Tailscale, or `https://<name>`. Required for `slop-tickets`, refused for the others. |
+| `ticketing.token_file` | path | `slop-tickets.token` beside the config file | The file with this machine's token for the server, which only you may read (`chmod 600`). The config names that file and never holds the token itself. Only for `slop-tickets`. |
 | `repos[].name` | string | none | The repo's name in the lookup, and part of its worktree directory name. A letter or digit first, then letters, digits, `.`, `_` or `-`; no `..`; at most 100 characters; unique. |
 | `repos[].path` | path | none | The repo's checkout on this machine. Required, and unique: two names for one checkout are refused. |
 | `repos[].git_remote` | string | none | Accepted and kept, but nothing reads it yet (reserved for multi-machine use). |

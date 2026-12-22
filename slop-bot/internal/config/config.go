@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"io"
 	"net/netip"
+	"net/url"
 	"os"
+	osuser "os/user"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -119,15 +121,28 @@ type Doctor struct {
 }
 
 const (
-	TicketingLocal  = "local"
-	TicketingGitHub = "github"
+	TicketingLocal       = "local"
+	TicketingGitHub      = "github"
+	TicketingSlopTickets = "slop-tickets"
 )
+
+// DefaultTokenFile is where this machine's token for a slop-tickets server
+// is, beside the config.
+const DefaultTokenFile = "slop-tickets.token"
 
 // Ticketing picks the TicketingSystem. It's edited by hand for now. Local
 // mode needs no settings.
 type Ticketing struct {
 	System string `yaml:"system"`
+	// URL is the slop-tickets server's.
+	URL string `yaml:"url"`
+	// TokenFile holds this machine's token for that server. The token isn't
+	// in the config itself, which gets shown, copied and backed up.
+	TokenFile string `yaml:"token_file"`
 }
+
+// Shared reports whether other machines may work the same tickets.
+func (t *Ticketing) Shared() bool { return t.System == TicketingSlopTickets }
 
 // Repo is one entry of this machine's repo lookup.
 type Repo struct {
@@ -248,6 +263,20 @@ const (
 	DefaultMoveGrace        = 5 * time.Minute
 	DefaultRetention        = 90 * 24 * time.Hour
 )
+
+// UserName is who slop-bot runs for: the config's user, or the OS user.
+func (c *Config) UserName() (string, error) { return c.userName(osuser.Current) }
+
+func (c *Config) userName(current func() (*osuser.User, error)) (string, error) {
+	if c.User != "" {
+		return c.User, nil
+	}
+	u, err := current()
+	if err != nil {
+		return "", fmt.Errorf("the config has no user:, and the OS user is unknown: %w", err)
+	}
+	return u.Username, nil
+}
 
 // ReservedUser is how `ticket assign` names slop-bot's own user, so it
 // can't be a user's id.
@@ -419,6 +448,9 @@ func (c *Config) applyDefaults() {
 	if c.Ticketing.System == "" {
 		c.Ticketing.System = DefaultTicketing
 	}
+	if c.Ticketing.Shared() && c.Ticketing.TokenFile == "" {
+		c.Ticketing.TokenFile = DefaultTokenFile
+	}
 	if c.Web.Listen == "" {
 		c.Web.Listen = DefaultWebListen
 	}
@@ -511,12 +543,12 @@ func (c *Config) defaultHarnesses() {
 
 func (c *Config) resolvePaths(dir, home string) error {
 	var err error
-	if c.WorkspaceDir, err = ExpandPath(c.WorkspaceDir, dir, home); err != nil {
-		return fmt.Errorf("config: workspace_dir: %w", err)
-	}
-	if c.BriefingPath != "" {
-		if c.BriefingPath, err = ExpandPath(c.BriefingPath, dir, home); err != nil {
-			return fmt.Errorf("config: briefing_path: %w", err)
+	for name, path := range map[string]*string{"workspace_dir": &c.WorkspaceDir, "briefing_path": &c.BriefingPath, "ticketing.token_file": &c.Ticketing.TokenFile} {
+		if *path == "" {
+			continue
+		}
+		if *path, err = ExpandPath(*path, dir, home); err != nil {
+			return fmt.Errorf("config: %s: %w", name, err)
 		}
 	}
 	for i := range c.Repos {
@@ -606,8 +638,20 @@ func (c *Config) validateHarnesses(v *validation) {
 
 // validateTicketing checks the system named.
 func (c *Config) validateTicketing(v *validation) {
-	if c.Ticketing.System != TicketingLocal && c.Ticketing.System != TicketingGitHub {
-		v.add("ticketing.system: %q isn't a ticketing system (have: local, github)", c.Ticketing.System)
+	t := &c.Ticketing
+	switch t.System {
+	case TicketingSlopTickets:
+		u, err := url.Parse(t.URL)
+		if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil {
+			// Not echoed: a URL given with a password in it would be logged.
+			v.add("ticketing.url: want the slop-tickets server's address, http://<ip>:<port> or https://<name>")
+		}
+	case TicketingLocal, TicketingGitHub:
+		if t.URL != "" || c.set["ticketing.token_file"] {
+			v.add("ticketing.url and ticketing.token_file are for system: slop-tickets, not %s", t.System)
+		}
+	default:
+		v.add("ticketing.system: %q isn't a ticketing system (have: local, github, slop-tickets)", t.System)
 	}
 }
 

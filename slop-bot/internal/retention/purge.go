@@ -175,7 +175,7 @@ func (b *batch) removeChats(ctx context.Context, q sqlitex.Q) error {
 }
 
 func (b *batch) removeTickets(ctx context.Context, q sqlitex.Q) error {
-	if len(b.Tickets) == 0 {
+	if len(b.Tickets) == 0 || q == nil { // nil: the tickets have moved to a server
 		return nil
 	}
 	if err := b.targets(ctx, q); err != nil {

@@ -280,6 +280,10 @@ func (s *Service) file(ctx context.Context, t *config.Trigger, p *api.TriggerPro
 	brief := fmt.Sprintf("Trigger %s/%s, range %s..%s\n%d merged PRs, %d changed lines.\n\n%s\n\n%s", p.Repo, p.Name, pos.Base, pos.Pending, p.MergedPRs, p.ChangedLines, body, pos.marker())
 	nt := &tickets.NewTicket{Title: title, Body: brief,
 		Status: tickets.StatusOpen, Assignee: s.opts.User, Repos: []string{p.Repo}, Background: t.Ticket.Background || t.Ticket.Template == "audit"}
+	if name := cfg.Host.EffectiveName(); cfg.Ticketing.Shared() && name != "" {
+		// Its counts, debt log and allowance are this host's.
+		nt.Needs = []string{tickets.HostLabel(name)}
+	}
 	tk, err := s.opts.Tickets.Create(ctx, ident.UserPrincipal(), nt)
 	if err != nil {
 		return nil, err
