@@ -43,11 +43,6 @@ func (m *Manager) Decide(ctx context.Context, p ident.Principal, id ident.Ticket
 	if wf.Stage != "in_review" && wf.Stage != "reviewing" {
 		return fmt.Errorf("%w: ticket %s is at stage %q", ErrNotInReview, id, wf.Stage)
 	}
-	if comment != "" {
-		if _, err := m.opts.Tickets.Comment(ctx, p, id, comment); err != nil {
-			return err
-		}
-	}
 	if wf.Kind == "epic" {
 		return m.decideEpic(ctx, p, t, wf, action, comment)
 	}
@@ -66,17 +61,20 @@ func (m *Manager) decideEpic(ctx context.Context, p ident.Principal, t *tickets.
 	if err := m.opts.State.Workflow.Upsert(ctx, wf); err != nil {
 		return err
 	}
+	if err := m.recordDecisionComment(ctx, p, t.ID, comment); err != nil {
+		return err
+	}
 	return m.notifyOwner(ctx, p, t, wf, briefing.RoleLead, msg)
 }
 
 func (m *Manager) decideTask(ctx context.Context, p ident.Principal, t *tickets.Ticket, wf *state.Workflow, action, comment string) error {
 	if action == "approve" {
-		return m.approveTask(ctx, t, wf)
+		return m.approveTask(ctx, p, t, wf, comment)
 	}
 	return m.requestTaskChanges(ctx, p, t, wf, comment)
 }
 
-func (m *Manager) approveTask(ctx context.Context, t *tickets.Ticket, wf *state.Workflow) error {
+func (m *Manager) approveTask(ctx context.Context, p ident.Principal, t *tickets.Ticket, wf *state.Workflow, comment string) error {
 	if live, err := m.opts.State.Agents.LiveForTicket(ctx, t.ID); err == nil && live != nil && wf.ReviewAgent == "" {
 		if live.Pool == state.PoolReview {
 			wf.ReviewAgent = live.ID
@@ -84,6 +82,9 @@ func (m *Manager) approveTask(ctx context.Context, t *tickets.Ticket, wf *state.
 	}
 	wf.Stage, wf.Role = "approved", ""
 	if err := m.opts.State.Workflow.Upsert(ctx, wf); err != nil {
+		return err
+	}
+	if err := m.recordDecisionComment(ctx, p, t.ID, comment); err != nil {
 		return err
 	}
 	if live, err := m.opts.State.Agents.LiveForTicket(ctx, t.ID); err == nil && live != nil {
@@ -101,6 +102,9 @@ func (m *Manager) requestTaskChanges(ctx context.Context, p ident.Principal, t *
 		wf.ResumeAgent = wf.DevAgent
 	}
 	if err := m.opts.State.Workflow.Upsert(ctx, wf); err != nil {
+		return err
+	}
+	if err := m.recordDecisionComment(ctx, p, t.ID, comment); err != nil {
 		return err
 	}
 	msg := fmt.Sprintf("The user requested changes on ticket %s (%s).%s\n\nAddress the feedback and resubmit with `%s review submit \"...\"`.", t.ID, t.Title, noteSuffix(comment), m.opts.CLI)
@@ -125,6 +129,16 @@ func (m *Manager) handoffLiveToDev(ctx context.Context, p ident.Principal, live 
 		return err
 	}
 	return m.handoffRole(ctx, r, live, briefing.RoleDev)
+}
+
+// recordDecisionComment runs after the workflow transition is committed so a
+// failed Upsert can't leave a decision comment on a stage that never moved.
+func (m *Manager) recordDecisionComment(ctx context.Context, p ident.Principal, id ident.TicketID, comment string) error {
+	if comment == "" {
+		return nil
+	}
+	_, err := m.opts.Tickets.Comment(ctx, p, id, comment)
+	return err
 }
 
 func noteSuffix(comment string) string {
