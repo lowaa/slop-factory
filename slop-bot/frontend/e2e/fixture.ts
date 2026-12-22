@@ -1,9 +1,11 @@
+import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { networkInterfaces, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
+import { setTimeout } from "node:timers/promises";
 import type { Page } from "playwright";
 
 const app = resolve(import.meta.dirname, "../..");
@@ -79,12 +81,25 @@ export function fixture(options: { attachLease?: string } = {}) {
   return { build, start, cli, home, binary, env, go, clean: () => rmSync(home, { recursive: true, force: true }) };
 }
 
-export async function workerStatus(page: Page, field: "state" | "note", expected: string) {
-  await page.waitForFunction(async condition => {
+// Playwright's waitForFunction tests what its predicate returns without
+// awaiting it, so an async one passes at once, on its promise. Read an
+// asynchronous condition through this instead.
+export async function eventually(read: () => Promise<unknown>, expected: unknown) {
+  const deadline = performance.now() + 30000;
+  let actual = await read();
+  while (actual !== expected && performance.now() < deadline) {
+    await setTimeout(20); // oxlint-disable-line no-await-in-loop -- each read follows the last
+    actual = await read(); // oxlint-disable-line no-await-in-loop -- each read follows the last
+  }
+  assert.equal(actual, expected);
+}
+
+export function workerStatus(page: Page, field: "state" | "note", expected: string) {
+  return eventually(() => page.evaluate(async key => {
     const response = await fetch("/api/slopbot.web.v1.WebService/GetDashboard", {
       method: "POST", headers: { "Connect-Protocol-Version": "1", "Content-Type": "application/json" }, body: "{}",
     });
     const dashboard = await response.json();
-    return dashboard.agents?.[0]?.[condition.field] === condition.expected;
-  }, { field, expected });
+    return dashboard.agents?.[0]?.[key];
+  }, field), expected);
 }
