@@ -146,3 +146,129 @@ func TestRecentlyDoneOrdersARemotesTiesAsListDoes(t *testing.T) {
 	assert.Equal(t, ident.TicketID("repo:4"), got[0].ID)
 	assert.Equal(t, ident.TicketID("repo:2"), got[1].ID)
 }
+
+func importedWith(t *testing.T, p *local.Projection, nt *tickets.NewTicket) *tickets.Ticket {
+	t.Helper()
+	tk, err := p.Import(t.Context(), ident.UserPrincipal(), nt, local.Link{ExternalID: "repo:1", Source: "example/repo", RemoteKey: "1"})
+	require.NoError(t, err)
+	return tk
+}
+
+// Each operand of the revocation decides alone: a remote edit must not leave
+// a merge grant standing that the user gave to different content.
+func TestRemoteEditRevokesAutoMergeOnlyWhenTheContentOrOwnerChanged(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name      string
+		assignee  tickets.UserID
+		snap      local.Snapshot
+		autoMerge bool
+	}{
+		{name: "nothing changed", assignee: "alice", snap: local.Snapshot{Title: "t", Body: "b", Assignee: "alice"}, autoMerge: true},
+		{name: "title only", assignee: "alice", snap: local.Snapshot{Title: "t2", Body: "b", Assignee: "alice"}},
+		{name: "body only", assignee: "alice", snap: local.Snapshot{Title: "t", Body: "b2", Assignee: "alice"}},
+		{name: "reassigned", assignee: "alice", snap: local.Snapshot{Title: "t", Body: "b", Assignee: "bob"}},
+		{name: "unassigned", assignee: "alice", snap: local.Snapshot{Title: "t", Body: "b"}},
+		{name: "assigned from nobody", snap: local.Snapshot{Title: "t", Body: "b", Assignee: "bob"}, autoMerge: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			p := projection(t)
+			tk := importedWith(t, p, &tickets.NewTicket{Title: "t", Body: "b", Assignee: tc.assignee, AutoMerge: true})
+			require.True(t, tk.AutoMerge)
+			tc.snap.ID = tk.ID
+			require.NoError(t, p.Reconcile(t.Context(), &tc.snap))
+			got, err := p.Get(t.Context(), tk.ID)
+			require.NoError(t, err)
+			assert.Equal(t, tc.autoMerge, got.AutoMerge)
+		})
+	}
+}
+
+func TestRemoteReopenRevokesAutoMergeButStayingClosedDoesNot(t *testing.T) {
+	t.Parallel()
+	p := projection(t)
+	ctx := t.Context()
+	tk := importedWith(t, p, &tickets.NewTicket{Title: "t", Body: "b", AutoMerge: true})
+	same := local.Snapshot{ID: tk.ID, Title: "t", Body: "b", Closed: tickets.StatusDone}
+	require.NoError(t, p.Reconcile(ctx, &same))
+	got, err := p.Get(ctx, tk.ID)
+	require.NoError(t, err)
+	require.Equal(t, tickets.StatusDone, got.Status)
+	assert.True(t, got.AutoMerge)
+
+	require.NoError(t, p.Reconcile(ctx, &same))
+	got, err = p.Get(ctx, tk.ID)
+	require.NoError(t, err)
+	assert.True(t, got.AutoMerge)
+
+	reopened := local.Snapshot{ID: tk.ID, Title: "t", Body: "b"}
+	require.NoError(t, p.Reconcile(ctx, &reopened))
+	got, err = p.Get(ctx, tk.ID)
+	require.NoError(t, err)
+	assert.False(t, got.AutoMerge)
+	assert.Equal(t, tickets.StatusPreparing, got.Status)
+}
+
+// A reassignment sends the ticket back to preparing; the same assignee leaves
+// its status alone.
+func TestRemoteReassignmentRestartsPreparingOnly(t *testing.T) {
+	t.Parallel()
+	p := projection(t)
+	ctx := t.Context()
+	tk := importedWith(t, p, &tickets.NewTicket{Title: "t", Assignee: "alice", Status: tickets.StatusOpen})
+	require.Equal(t, tickets.StatusOpen, tk.Status)
+
+	require.NoError(t, p.Reconcile(ctx, &local.Snapshot{ID: tk.ID, Title: "t", Assignee: "alice"}))
+	got, err := p.Get(ctx, tk.ID)
+	require.NoError(t, err)
+	assert.Equal(t, tickets.StatusOpen, got.Status)
+	assert.Equal(t, tk.Version, got.Version)
+
+	require.NoError(t, p.Reconcile(ctx, &local.Snapshot{ID: tk.ID, Title: "t", Assignee: "bob"}))
+	got, err = p.Get(ctx, tk.ID)
+	require.NoError(t, err)
+	assert.Equal(t, tickets.StatusPreparing, got.Status)
+	assert.Equal(t, tickets.UserID("bob"), got.AssigneeID)
+}
+
+// An assignee change alone is a write even when every other editable field,
+// status included, already matches; an identical snapshot is not.
+func TestRemoteAssigneeOnlyChangeIsStoredAndNoChangeIsNot(t *testing.T) {
+	t.Parallel()
+	p := projection(t)
+	ctx := t.Context()
+	tk := importedWith(t, p, &tickets.NewTicket{Title: "t", Assignee: "alice"})
+	require.Equal(t, tickets.StatusPreparing, tk.Status)
+
+	require.NoError(t, p.Reconcile(ctx, &local.Snapshot{ID: tk.ID, Title: "t", Assignee: "alice"}))
+	got, err := p.Get(ctx, tk.ID)
+	require.NoError(t, err)
+	assert.Equal(t, tk.Version, got.Version)
+
+	require.NoError(t, p.Reconcile(ctx, &local.Snapshot{ID: tk.ID, Title: "t", Assignee: "bob"}))
+	got, err = p.Get(ctx, tk.ID)
+	require.NoError(t, err)
+	assert.Equal(t, tickets.UserID("bob"), got.AssigneeID)
+	assert.NotEqual(t, tk.Version, got.Version)
+}
+
+func TestBindSourcesRefusesAConflictingBinding(t *testing.T) {
+	t.Parallel()
+	p := projection(t)
+	ctx := t.Context()
+	require.NoError(t, p.BindSources(ctx, "alice", map[string]string{"repo": "example/repo"}))
+	require.ErrorContains(t, p.BindSources(ctx, "alice", map[string]string{"repo": "example/other"}), "conflicts")
+	require.ErrorContains(t, p.BindSources(ctx, "bob", map[string]string{"repo": "example/repo"}), "conflicts")
+}
+
+func TestBindSourcesKeepsTheRepositoryOfExistingTickets(t *testing.T) {
+	t.Parallel()
+	p := projection(t)
+	ctx := t.Context()
+	importedWith(t, p, &tickets.NewTicket{Title: "t"})
+	err := p.BindSources(ctx, "alice", map[string]string{"other": "example/other"})
+	require.ErrorContains(t, err, "restore repository")
+	require.ErrorContains(t, p.BindSources(ctx, "alice", map[string]string{"repo": "example/moved"}), "conflicts")
+	require.NoError(t, p.BindSources(ctx, "alice", map[string]string{"repo": "example/repo", "other": "example/other"}))
+}

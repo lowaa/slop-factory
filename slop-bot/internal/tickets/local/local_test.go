@@ -223,3 +223,49 @@ func TestStartAcceptsTheZeroPaddedZeroCursor(t *testing.T) {
 	ev := <-s.Events()
 	assert.Equal(t, tickets.EventCreated, ev.Kind)
 }
+
+// The id check refuses "0" itself rather than leaving it to the row lookup.
+func TestZeroIDIsRefusedBeforeAnyLookup(t *testing.T) {
+	t.Parallel()
+	s := newBackend(t, &tickets.Config{}).open(t)
+	_, err := s.Get(t.Context(), "0")
+	require.ErrorIs(t, err, tickets.ErrNotFound)
+	assert.ErrorContains(t, err, `ticket "0"`)
+}
+
+func TestListPageTokens(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := newBackend(t, &tickets.Config{}).open(t)
+	for _, title := range []string{"a", "b"} {
+		_, err := s.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: title})
+		require.NoError(t, err)
+	}
+	_, err := s.List(ctx, &tickets.Query{After: "0"})
+	assert.ErrorIs(t, err, tickets.ErrInvalid)
+
+	page, err := s.List(ctx, &tickets.Query{Limit: 2})
+	require.NoError(t, err)
+	assert.Len(t, page.Tickets, 2)
+	assert.Empty(t, page.Next)
+
+	page, err = s.List(ctx, &tickets.Query{Limit: 1})
+	require.NoError(t, err)
+	assert.Len(t, page.Tickets, 1)
+	assert.NotEmpty(t, page.Next)
+}
+
+func TestAssignVersionChecksTheVersion(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := newBackend(t, &tickets.Config{}).open(t)
+	u := ident.UserPrincipal()
+	tk, err := s.Create(ctx, u, &tickets.NewTicket{Title: "a"})
+	require.NoError(t, err)
+
+	_, err = s.AssignVersion(ctx, u, tk.ID, "bob", tk.Version+"x")
+	require.ErrorIs(t, err, tickets.ErrVersionChanged)
+	got, err := s.AssignVersion(ctx, u, tk.ID, "bob", tk.Version)
+	require.NoError(t, err)
+	assert.Equal(t, tickets.UserID("bob"), got.AssigneeID)
+}
