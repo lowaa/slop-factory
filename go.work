@@ -16,5 +16,6 @@ use (
 	./slop-bot
 	./slop-review
 	./slop-review/report
+	./slop-tickets
 	./ticketing
 )

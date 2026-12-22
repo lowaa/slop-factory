@@ -16,19 +16,16 @@ require (
 	github.com/google/uuid v1.6.0
 	github.com/lowaa/go-server-kit v0.7.0
 	github.com/lowaa/go-statechart v0.8.0
-	github.com/lowaa/slop-factory/ticketing v0.0.0-20261222031842-80b78f1d026f
+	github.com/lowaa/slop-factory/ticketing v0.0.0-20261222082310-5170daf5f168
 	github.com/mattn/go-runewidth v0.0.31
-	github.com/pressly/goose/v3 v3.30.2
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.1.0
 	github.com/stretchr/testify v1.12.1
 	github.com/uptrace/bun v1.3.0
-	github.com/uptrace/bun/dialect/sqlitedialect v1.3.0
 	go.yaml.in/yaml/v3 v3.0.6
 	golang.org/x/sys v0.51.0
 	golang.org/x/term v0.48.0
 	google.golang.org/protobuf v1.36.12
-	modernc.org/sqlite v1.64.0
 	mvdan.cc/sh/v3 v3.15.0
 )
 
@@ -61,10 +58,12 @@ require (
 	github.com/mfridman/interpolate v0.2.0 // indirect
 	github.com/muesli/cancelreader v0.2.2 // indirect
 	github.com/ncruces/go-strftime v1.1.0 // indirect
+	github.com/pressly/goose/v3 v3.30.2 // indirect
 	github.com/puzpuzpuz/xsync/v3 v3.5.1 // indirect
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
 	github.com/rivo/uniseg v0.4.8-0.20261110175422-3a370411ca06 // indirect
 	github.com/tmthrgd/go-hex v0.0.0-20190904060850-447a3041c3bc // indirect
+	github.com/uptrace/bun/dialect/sqlitedialect v1.3.0 // indirect
 	github.com/vmihailenco/msgpack/v5 v5.4.1 // indirect
 	github.com/vmihailenco/tagparser/v2 v2.0.0 // indirect
 	github.com/xo/terminfo v1.0.0 // indirect
@@ -73,4 +72,5 @@ require (
 	modernc.org/libc v1.80.2 // indirect
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.12.1 // indirect
+	modernc.org/sqlite v1.64.0 // indirect
 )

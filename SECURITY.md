@@ -18,6 +18,6 @@ patches.
 
 ## Scope
 
-This policy covers slop-bot, slop-review, ticketing, and the libraries and
+This policy covers slop-bot, slop-tickets, slop-review, ticketing, and the libraries and
 tools maintained in this repository. Report vulnerabilities in third-party
 coding agents to their maintainers.

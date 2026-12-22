@@ -11,6 +11,7 @@
     "**/testdata/**",
     "**/dist/**",
     "slop-bot/internal/api/gen/**",
+    "ticketing/api/gen/**",
     "**/*_test.go",
     "**/*.test.ts",
     "**/*.test.tsx",
