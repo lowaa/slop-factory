@@ -109,3 +109,33 @@ func TestADeliverysClaimIsAnsweredAfterItsOutcomeIsPublished(t *testing.T) {
 
 	assert.True(t, <-s.published)
 }
+
+// An outcome of an earlier delivery, one that took no slot, can reach the
+// machine after a later delivery has claimed one. The claim stands until its
+// own delivery's outcome: dropped early, the pool would look free, and
+// start a new agent on the slot.
+func TestADeliveryThatTookNoSlotLeavesALaterOnesClaim(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	for name, stale := range map[string]func(cv agentfsm.Conv) agentfsm.Event{
+		"waited for a slot": func(cv agentfsm.Conv) agentfsm.Event { return agentfsm.DeliveryWaiting{Conv: cv} },
+		"nothing to send":   func(cv agentfsm.Conv) agentfsm.Event { return agentfsm.DeliveryFailed{Conv: cv, Empty: true} },
+		"steered":           func(cv agentfsm.Conv) agentfsm.Event { return agentfsm.Delivered{Conv: cv} },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			a, _ := runningAgent(t)
+			slots := a.mgr().slots
+			slots.do(func(p *pool) { p.intents[a.id] = intentClaim })
+			cv := agentfsm.Conv{When: a.now()}
+
+			a.post(stale(cv))
+			a.handled(ctx)
+			assert.True(t, slots.claimed(a.id))
+
+			a.post(agentfsm.Delivered{Conv: cv, Turn: true})
+			a.handled(ctx)
+			assert.False(t, slots.claimed(a.id), "its own outcome answers it")
+		})
+	}
+}

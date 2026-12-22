@@ -295,18 +295,31 @@ func (a *agent) afterEvent(ctx context.Context, h *agentHandled) {
 		a.afterPublish.add(agentfsm.KickScheduler{})
 	}
 	a.publish(&st)
-	switch h.Event.(type) {
-	case agentfsm.Delivered, agentfsm.DeliveryWaiting, agentfsm.DeliveryHeld, agentfsm.DeliveryUnsubmitted, agentfsm.DeliveryFailed:
-		// The machine has the delivery's outcome, published: a turn it took
-		// is the machine's to count now, and a slot it gave back is free.
-		if a.deps.slots.answer(a, intentClaim) {
-			a.afterPublish.add(agentfsm.KickScheduler{})
-		}
+	// The machine has the delivery's outcome, published: a turn it took is
+	// the machine's to count now, and a slot it gave back is free.
+	if answersClaim(h.Event) && a.deps.slots.answer(a, intentClaim) {
+		a.afterPublish.add(agentfsm.KickScheduler{})
 	}
 	a.runPostStep(ctx, h.Work)
 	if st.Ended {
 		a.maybeStop()
 	}
+}
+
+// answersClaim reports whether ev is the outcome of a delivery that took a
+// slot. One that took none (it waited for a slot, found nothing to send, or
+// steered) can be heard of after a later delivery has claimed one: were it
+// to drop that claim, the slot would look free, and go to a new agent too.
+func answersClaim(ev agentfsm.Event) bool {
+	switch e := ev.(type) {
+	case agentfsm.Delivered:
+		return e.Turn
+	case agentfsm.DeliveryFailed:
+		return !e.Empty
+	case agentfsm.DeliveryHeld, agentfsm.DeliveryUnsubmitted:
+		return true
+	}
+	return false
 }
 
 // pumped reports whether the machine's start already pumped the session (a

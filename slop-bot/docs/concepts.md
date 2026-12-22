@@ -573,7 +573,9 @@ there is room: turns end under a lowered `max_active`, and under a lowered
 `max_live` agents end, since a start still parks at most one agent, and so
 waits while more are live than the limit. A restart resumes every agent that
 was running, whatever the limit, as it does after the file is edited: they
-are running agents, not new admissions.
+are running agents, not new admissions. One that was in a turn keeps its slot
+through the restart, so nothing new starts in it while the daemon takes the
+agent's session back.
 
 An agent that has an answer or message to act on is served before new
 tickets, parked or not, first come first served per pool. New work never
