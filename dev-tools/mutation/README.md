@@ -109,7 +109,8 @@ mutant reruns them.
   as covered, and its mutants as survivors.
 - Each mutant runs only the tests that execute its line (`--test-selection`),
   or the whole suite when gremlins can't tell which do. It first runs every
-  test alone to find out, afresh each run. On `slop-bot` this took a v0.9.2 run
+  test alone to find out, afresh each run, and adds what it learns to the
+  coverage; it gets no `--coverpkg`, or a subpackage's tests would count too. On `slop-bot` this took a v0.9.2 run
   from 2h53m to 1h59m, and cost no kill we could reproduce.
 - A mutant that breaks a step usually leaves a test waiting out its safety
   net, and `-failfast` stops no test already started, which in a suite of

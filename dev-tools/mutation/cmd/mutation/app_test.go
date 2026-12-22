@@ -222,7 +222,7 @@ func TestAPackageThatLostAllItsCoverageRegresses(t *testing.T) {
 	f.pkg("./a", 0, 0)
 	f.baseline("./a 98.4\n")
 	assert.Equal(t, exitRegression, f.run("check"))
-	assert.Contains(t, f.out.String(), "no mutant is covered")
+	assert.Contains(t, f.out.String(), "decide no mutants any more")
 	assert.Equal(t, exitOK, f.run("rebaseline"))
 	assert.NotContains(t, f.readBaseline(), "./a 98.4")
 }

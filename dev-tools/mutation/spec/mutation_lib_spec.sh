@@ -266,9 +266,9 @@ ${STUB_PROJECT}/internal/y"
       The status should be success
       The stderr should include '== gremlins ./internal/x'
       The result of function gremlins_calls should match pattern \
-        '*gremlins unleash --workers 2 --timeout-coefficient 10 --timeout-min 60s --confirm-kills=0 * --coverage-profile *.cover --coverage-elapsed 2.500s --coverpkg ./internal/x -o *.json ./internal/x*'
+        '*gremlins unleash --workers 2 --timeout-coefficient 10 --timeout-min 60s --confirm-kills=0 * --coverage-profile *.cover --coverage-elapsed 2.500s -o *.json ./internal/x*'
       The result of function gremlins_calls should match pattern \
-        '*--coverpkg ./internal/y -o *.json ./internal/y'
+        '*--coverage-elapsed 2.500s -o *.json ./internal/y'
       The result of function mutation_calls should match pattern \
         "mutation summarize --project $(project) --mode check --prune-cmd dev-tools/mutation/mutation.sh proj --prune --result ./internal/x=*.json --result ./internal/y=*.json"
     End

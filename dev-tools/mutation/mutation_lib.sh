@@ -220,8 +220,8 @@ mutation_test_time() {
 }
 
 # mutation_run_package GREMLINS PKG OUT TMP: one gremlins run, on PKG
-# alone: its tests are the ones that must catch its mutants, and --coverpkg
-# keeps the coverage to it. Run in the project. Returns 124 when the cap cut
+# alone: its tests are the ones that must catch its mutants, so only what
+# they reach counts as covered. Run in the project. Returns 124 when the cap cut
 # it off.
 #
 # The coverage run is this script's, not gremlins': gremlins runs the tests
@@ -242,7 +242,10 @@ mutation_test_time() {
 # --test-selection: a mutant runs only the tests that execute its line, or
 # the whole suite when the map names none. Gremlins finds them by running
 # each test alone first; GREMLINS_CACHE_DIR keeps that map in the scratch
-# directory, so a run never rests on an earlier one's.
+# directory, so a run never rests on an earlier one's. The map takes in the
+# subpackages and adds to the coverage, so gremlins gets no --coverpkg: with
+# it, a subpackage's tests would count for this package after all. Without
+# it, each test's coverage is of its own package.
 #
 # GOWORK=off: the module is measured as it builds alone, from its own
 # go.mod, whether or not the checkout has a go.work. -count=1: a cached
@@ -273,7 +276,7 @@ mutation_run_package() {
     --timeout-coefficient "${MUTATION_TIMEOUT_COEFFICIENT:-10}" --timeout-min 60s --confirm-kills=0 \
     "${MUTATION_MUTATORS[@]}" --test-selection \
     --coverage-profile "${profile}" --coverage-elapsed "${test_time}" \
-    --coverpkg "${pkg}" -o "${out}" "${pkg}"
+    -o "${out}" "${pkg}"
 }
 
 # mutation_go PROJECT ARGS...: mutation.sh for a Go module; it exits. Not a

@@ -41,6 +41,19 @@ Describe 'mutation.sh with the real gremlins'
     The stderr should include '== gremlins ./calc'
   End
 
+  It 'counts a line only a subpackage tests as not covered, not as a survivor'
+    mkdir -p "${FIXTURE}/mod/calc/sub"
+    printf 'package calc\n\nfunc Over(a int) bool { return a > 5 }\n' > "${FIXTURE}/mod/calc/over.go"
+    printf 'package sub\n\nimport "example.com/mod/calc"\n\nfunc Over() bool { return calc.Over(5) }\n' > "${FIXTURE}/mod/calc/sub/sub.go"
+    printf 'package sub\n\nimport "testing"\n\nfunc TestOver(t *testing.T) { Over() }\n' > "${FIXTURE}/mod/calc/sub/sub_test.go"
+    When run ./mutation.sh "${FIXTURE}/mod" --packages=./calc --report
+    The status should be success
+    The output should include './calc'
+    The stderr should include '== gremlins ./calc'
+    The result of function survivors should include './calc/calc.go'
+    The result of function survivors should not include './calc/over.go'
+  End
+
   It 'skips package main rather than scoring it 100%'
     When run ./mutation.sh "${FIXTURE}/mod" --packages=./cmd/...,./calc --report
     The status should be success
