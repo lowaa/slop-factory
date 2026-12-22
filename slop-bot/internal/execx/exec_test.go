@@ -152,7 +152,8 @@ func TestExecRunsWithTheGivenEnvironment(t *testing.T) {
 
 // A command killed by cancellation mid-run exits -1, which must not come
 // back as a Result a caller would read as a state. The fifo tells the test
-// the command is running before it cancels.
+// the command is running before it cancels. The command keeps it open: on
+// macOS, a reader woken only after the writer has closed can wait for ever.
 func TestExecReportsCancellationAsAnError(t *testing.T) {
 	t.Parallel()
 	fifo := filepath.Join(t.TempDir(), "started")
@@ -175,7 +176,7 @@ func TestExecReportsCancellationAsAnError(t *testing.T) {
 		_ = f.Close()
 	}()
 	_, err := execx.Exec{Timeout: testTimeout}.Run(ctx, &execx.Command{
-		Path: "sh", Args: []string{"-c", `echo x > "$0"; exec sleep 1000`, fifo},
+		Path: "sh", Args: []string{"-c", `exec 3> "$0"; echo x >&3; exec sleep 1000`, fifo},
 	})
 	close(ran)
 	require.ErrorIs(t, err, context.Canceled)
