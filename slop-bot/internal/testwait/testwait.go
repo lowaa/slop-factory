@@ -125,7 +125,8 @@ func (e *gaveUpError) Timeout() bool   { return true }
 func (e *gaveUpError) Temporary() bool { return true }
 
 // Until waits for cond to hold, for what no event tells of (a process gone,
-// a file another process writes, a terminal's screen).
+// a file another process writes, a terminal's screen). cond mustn't block:
+// give what it calls a Step.
 func Until(t testing.TB, what string, cond func() bool) {
 	t.Helper()
 	bound := limit(t)

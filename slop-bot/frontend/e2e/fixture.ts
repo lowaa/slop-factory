@@ -91,15 +91,15 @@ export function fixture(options: { attachLease?: string; require?: string } = {}
 export type Fixture = ReturnType<typeof fixture>;
 
 // A test of the built daemon. The builds are done before its time starts:
-// with a cold cache and a loaded machine they take minutes.
-export async function scenario(name: string, body: (t: TestContext, box: Fixture) => Promise<void>, options?: Parameters<typeof fixture>[0]) {
-  const box = fixture(options);
-  try {
+// with a cold cache and a loaded machine they take minutes. They are inside
+// the outer test, so that a run filtered by name builds only what it runs.
+export function scenario(name: string, body: (t: TestContext, box: Fixture) => Promise<void>, options?: Parameters<typeof fixture>[0]) {
+  return test(name, async outer => {
+    const box = fixture(options);
+    outer.after(box.clean);
     box.build();
-    await test(name, { timeout: scenarioTimeout }, t => body(t, box));
-  } finally {
-    box.clean();
-  }
+    await outer.test("on the built daemon", { timeout: scenarioTimeout }, t => body(t, box));
+  });
 }
 
 // Playwright's waitForFunction tests what its predicate returns without

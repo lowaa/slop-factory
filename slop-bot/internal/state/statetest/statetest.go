@@ -22,13 +22,19 @@ import (
 func Seed(t testing.TB, p *paths.Paths) {
 	t.Helper()
 	SeedState(t, p.StateDB())
-	seed(t, p.TicketsDB(), local.Migrations())
+	SeedTickets(t, p.TicketsDB())
 }
 
 // SeedState is Seed for a state.db alone, at path.
 func SeedState(t testing.TB, path string) {
 	t.Helper()
 	seed(t, path, state.Migrations())
+}
+
+// SeedTickets is Seed for a tickets.db alone, at path.
+func SeedTickets(t testing.TB, path string) {
+	t.Helper()
+	seed(t, path, local.Migrations())
 }
 
 func seed(t testing.TB, path string, migrations fs.FS) {

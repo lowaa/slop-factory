@@ -85,7 +85,7 @@ type e2e struct {
 	stop func()
 	// transcripts is where the fakes keep theirs.
 	transcripts string
-	// timeout bounds each step; 0 is 20s, for a fake.
+	// timeout bounds each step, for a real harness; 0 is testwait's limit.
 	timeout time.Duration
 	// terms are the attach terminals the test opened, which a failed step
 	// shows: the TUI it scripts runs in one of them.
