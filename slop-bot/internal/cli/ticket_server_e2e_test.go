@@ -17,6 +17,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/state/statetest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/tickets/ticketservertest"
 )
 
@@ -63,6 +64,7 @@ func machineID(t *testing.T, h *harness) string {
 	t.Helper()
 	path := filepath.Join(h.home, ".local", "state", "slop-bot", "state.db")
 	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+	statetest.SeedState(t, path)
 	st, err := state.Open(t.Context(), &state.Options{Path: path, Logger: slog.New(slog.DiscardHandler), Clock: clock.Real{}})
 	require.NoError(t, err)
 	id, err := st.Settings.MachineID(t.Context())
