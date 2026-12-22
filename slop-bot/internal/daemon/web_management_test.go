@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"strings"
 	"sync"
 	"testing"
 
@@ -195,7 +196,14 @@ func TestWebHandover(t *testing.T) {
 	_, err = b.MoveTicket(ctx, connect.NewRequest(move))
 	require.ErrorContains(t, err, "cannot hand over")
 	move.Agent = d.Agents[0].Id
-	_, err = b.MoveTicket(ctx, connect.NewRequest(move))
+	// The session has its brief before the agent's start settles, and until
+	// then a move is refused.
+	for {
+		_, err = b.MoveTicket(ctx, connect.NewRequest(move))
+		if err == nil || !strings.Contains(err.Error(), "cannot hand over") {
+			break
+		}
+	}
 	require.ErrorContains(t, err, "Plan limits")
 	move.Spec = &pb.Spec{Harness: "claude-code", Model: "replacement"}
 	move.Version = "stale"
