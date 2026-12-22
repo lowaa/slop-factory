@@ -126,7 +126,7 @@ func (a *App) summarize(m *summarizeArgs) (failed bool, err error) {
 	cur := score.Scores(rows)
 	for _, r := range rows {
 		if _, ok := cur[r.Package]; !ok {
-			_, _ = fmt.Fprintf(a.Out, "note: %s decided no mutants (none covered by its tests), so it has no score\n", r.Package)
+			_, _ = fmt.Fprintf(a.Out, "note: %s: its tests decided no mutants, so it has no score\n", r.Package)
 		}
 	}
 	gone := func(pkg string) bool {
@@ -160,11 +160,11 @@ func (a *App) summarize(m *summarizeArgs) (failed bool, err error) {
 		return false, fmt.Errorf("no baseline at %s: create it with --rebaseline", path)
 	}
 	res := score.Compare(base, cur, gone)
-	// A package that had a score and now has no covered mutants lost its
-	// tests' reach: that is a drop, not an absence.
+	// A package that had a score and now decides no mutants is a drop, not an
+	// absence.
 	for _, pkg := range score.Undecided(rows) {
 		if _, had := base[pkg]; had {
-			res.Regressions = append(res.Regressions, pkg+": no mutant is covered by its tests any more, but the baseline has a score")
+			res.Regressions = append(res.Regressions, pkg+": its tests decide no mutants any more, but the baseline has a score")
 		}
 	}
 	failed = a.printResult(m, res)

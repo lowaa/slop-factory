@@ -16,6 +16,7 @@
 #   STUB_READY           with STUB_GREMLINS_ORPHAN, a fifo gremlins says
 #                        "ready" on, then waits rather than exits
 #   STUB_GO_TEST_EXIT    what `go test` (the coverage run) exits with (default 0)
+#   STUB_GO_TEST_SAY     what `go test` prints (default: ok, in 2.5s)
 #   STUB_GO_TEST_SLEEP   seconds `go test` takes (default 0)
 #   STUB_TIMEOUT_EXIT    timeout(1) exits with this instead of gremlins'
 #                        status, as when it cut gremlins off (default: none)
@@ -27,7 +28,7 @@ stub_setup() {
   STUB_LOG="${SCRATCH}/log"
   : > "${STUB_LOG}"
   export STUB_LOG STUB_GO_LIST_EXIT=0 STUB_GO_BUILD_EXIT=0 STUB_GREMLINS_EXIT=0 \
-    STUB_GREMLINS_WRITE=1 STUB_GREMLINS_ORPHAN=0 STUB_GO_TEST_EXIT=0 STUB_GO_TEST_SLEEP=0 STUB_TIMEOUT_EXIT='' STUB_GREMLINS_SAY='' STUB_GO_NAME='' STUB_MUTATION_EXIT=0 STUB_PROJECT="${SCRATCH}/repo/proj"
+    STUB_GREMLINS_WRITE=1 STUB_GREMLINS_ORPHAN=0 STUB_GO_TEST_EXIT=0 STUB_GO_TEST_SLEEP=0 STUB_GO_TEST_SAY='ok  \tm/internal/x\t2.500s\tcoverage: 80.0% of statements in ./internal/x' STUB_TIMEOUT_EXIT='' STUB_GREMLINS_SAY='' STUB_GO_NAME='' STUB_MUTATION_EXIT=0 STUB_PROJECT="${SCRATCH}/repo/proj"
   STUB_GO_DIRS="${STUB_PROJECT}/internal/x
 ${STUB_PROJECT}/internal/y"
   export STUB_GO_DIRS
@@ -45,6 +46,7 @@ case "$1" in
     ;;
   test)
     sleep "${STUB_GO_TEST_SLEEP:-0}"
+    printf '%b\n' "${STUB_GO_TEST_SAY}"
     exit "${STUB_GO_TEST_EXIT}"
     ;;
   build)
@@ -65,7 +67,7 @@ EOF
   cat > "${SCRATCH}/bin/gremlins_stub" << 'EOF'
 #!/usr/bin/env bash
 echo "gremlins $*" >> "${STUB_LOG}"
-echo "gremlins-env GOWORK=${GOWORK-unset} GOFLAGS=${GOFLAGS-unset} MUTATION_SPEC_SWITCH=${MUTATION_SPEC_SWITCH-unset} TMPDIR=${TMPDIR-unset}" >> "${STUB_LOG}"
+echo "gremlins-env GOWORK=${GOWORK-unset} GOFLAGS=${GOFLAGS-unset} MUTATION_SPEC_SWITCH=${MUTATION_SPEC_SWITCH-unset} TMPDIR=${TMPDIR-unset} GREMLINS_CACHE_DIR=${GREMLINS_CACHE_DIR-unset}" >> "${STUB_LOG}"
 echo "gremlins output for the log ${STUB_GREMLINS_SAY:-}"
 ls -l /proc/self/fd/ > "${STUB_LOG}.fds" 2> /dev/null || true
 if [[ "${STUB_GREMLINS_ORPHAN}" == 1 ]]; then
@@ -78,7 +80,7 @@ if [[ "${STUB_GREMLINS_ORPHAN}" == 1 ]]; then
   fi
 fi
 while (($#)); do
-  [[ "$1" != -o ]] || { [[ "${STUB_GREMLINS_WRITE}" == 0 ]] || echo '{"files":[]}' > "$2"; }
+  [[ "$1" != -o ]] || { [[ "${STUB_GREMLINS_WRITE}" == 0 ]] || echo '{"schema_version":1,"files":[]}' > "$2"; }
   shift
 done
 exit "${STUB_GREMLINS_EXIT}"
