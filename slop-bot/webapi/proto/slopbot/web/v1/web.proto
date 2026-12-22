@@ -74,13 +74,17 @@ message Attention {
 // agent's message_ids are its stall notices, which it counts as one.
 message AttentionItem {
   // question, permission, discussion, merge, stalled, unassigned (an
-  // agent-filed ticket no one has taken) or message.
+  // agent-filed ticket no one has taken), doctor (a failing check of the
+  // machine) or message.
   string kind = 1;
   int64 count = 2;
   string agent = 3;
   string ticket = 4;
   int64 ask = 5;
   repeated int64 message_ids = 6;
+  // A doctor item's failing check and what is wrong, which no list has.
+  string check = 7;
+  string text = 8;
 }
 
 message Repository {

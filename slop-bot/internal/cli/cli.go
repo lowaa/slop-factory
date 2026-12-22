@@ -244,7 +244,7 @@ func (a *app) daemonCmd() *cobra.Command {
 			}
 			d, err := newDaemon(&daemon.Options{
 				ConfigFile: configFile, Config: cfg, Paths: p, Logger: logger, Clock: clock.Real{},
-				CLIReference: AgentReference(cmd.Root()),
+				CLIReference: AgentReference(cmd.Root()), Doctor: a.daemonDoctor(p),
 				// A reload reads the file the daemon started on, as it did.
 				LoadConfig: func() (*config.Config, error) { return a.loadConfig(p) },
 			})

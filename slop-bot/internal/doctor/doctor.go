@@ -181,6 +181,9 @@ type Options struct {
 	// Installing is set by `slop-bot install`, which is about to write the
 	// default briefing and (re)install the service: neither is missing yet.
 	Installing bool
+	// InDaemon is set by the running daemon, which leaves out the platform
+	// checks: it has its socket and its service, or it wouldn't be running.
+	InDaemon bool
 	// Implemented reports whether this build runs a harness under a
 	// driver; nil is the registry's. Tests stand in a harness still to
 	// come (agy's tui driver).
@@ -220,7 +223,9 @@ func (d *Doctor) Run(ctx context.Context) *Report {
 		}
 		d.checkRepos(ctx, cfg)
 	}
-	d.checkPlatform(ctx)
+	if !d.opts.InDaemon {
+		d.checkPlatform(ctx)
+	}
 	return d.report
 }
 

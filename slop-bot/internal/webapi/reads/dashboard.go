@@ -122,8 +122,9 @@ func (s *Service) work(ctx context.Context, out *pb.GetDashboardResponse) error 
 	return err
 }
 
-// attention is the daemon's own list, by id only: the page shows each
-// item's details from the lists it already has, redacted as they are.
+// attention is the daemon's own list, by id: the page shows each item's
+// details from the lists it already has, redacted as they are. A failing
+// check is in none of them, so its item carries its own.
 func attention(a *api.Attention) *pb.Attention {
 	if a == nil {
 		return nil
@@ -131,8 +132,12 @@ func attention(a *api.Attention) *pb.Attention {
 	out := &pb.Attention{Count: int64(a.Count)}
 	for i := range a.Items {
 		it := &a.Items[i]
-		out.Items = append(out.Items, &pb.AttentionItem{Kind: it.Kind, Count: int64(it.Count), Agent: it.Agent, Ticket: it.Ticket,
-			Ask: it.Ask, MessageIds: it.Messages})
+		item := &pb.AttentionItem{Kind: it.Kind, Count: int64(it.Count), Agent: it.Agent, Ticket: it.Ticket,
+			Ask: it.Ask, MessageIds: it.Messages}
+		if it.Check != "" {
+			item.Check, item.Text = display(it.Check), display(it.Text)
+		}
+		out.Items = append(out.Items, item)
 	}
 	return out
 }

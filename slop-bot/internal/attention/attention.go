@@ -9,6 +9,7 @@ import (
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
+	"github.com/lowaa/slop-factory/slop-bot/internal/doctor"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
@@ -22,10 +23,11 @@ const (
 	KindMerge      = "merge"
 	KindStalled    = "stalled"
 	KindUnassigned = "unassigned"
+	KindDoctor     = "doctor"
 	KindMessage    = "message"
 )
 
-// Sources are the stores Collector reads. It only reads: in particular it
+// Sources are what Collector reads. It only reads: in particular it
 // never marks a message read.
 type Sources struct {
 	Asks interface {
@@ -42,6 +44,10 @@ type Sources struct {
 	}
 	Tickets interface {
 		List(ctx context.Context, q *tickets.Query) ([]*tickets.Ticket, error)
+	}
+	// Checks are the machine's failing checks; nil when none are run.
+	Checks interface {
+		Failures() []doctor.Failure
 	}
 }
 
@@ -62,7 +68,7 @@ func (c *Collector) Collect(ctx context.Context) (*api.Attention, error) {
 		return nil, fmt.Errorf("attention: %w", err)
 	}
 	r := &run{out: &api.Attention{Items: []api.AttentionItem{}}, live: live, stalled: map[ident.AgentID]int{}}
-	steps := []func(context.Context, *run) error{c.asks, c.discussions, c.merges, c.stalls, c.unassigned, c.messages}
+	steps := []func(context.Context, *run) error{c.asks, c.discussions, c.merges, c.stalls, c.unassigned, c.checks, c.messages}
 	for _, step := range steps {
 		if err := step(ctx, r); err != nil {
 			return nil, fmt.Errorf("attention: %w", err)
@@ -182,6 +188,19 @@ func (c *Collector) unassigned(ctx context.Context, r *run) error {
 		if t.AgentCreated() && !t.Status.Terminal() && t.Status != tickets.StatusDiscussion {
 			r.add(&api.AttentionItem{Kind: KindUnassigned, Count: 1, Ticket: string(t.ID), Text: t.Title, Since: t.CreatedAt})
 		}
+	}
+	return nil
+}
+
+// checks are what would stop agents working: a harness signed out, a tool
+// gone. Doctor's warnings aren't: some last for good (a CLI newer than the
+// tested range), and would keep the count from ever reaching nothing.
+func (c *Collector) checks(_ context.Context, r *run) error {
+	if c.src.Checks == nil {
+		return nil
+	}
+	for _, f := range c.src.Checks.Failures() {
+		r.add(&api.AttentionItem{Kind: KindDoctor, Count: 1, Check: f.Group + ", " + f.Name, Text: f.Detail, Since: f.Since})
 	}
 	return nil
 }

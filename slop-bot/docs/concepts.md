@@ -877,6 +877,24 @@ so an agent can't start on a harness while it is being removed.
 why not, driver, model, default, agents, plan-limit hold) beside doctor's
 checks of it, and marks what the file changes until the next reload.
 
+## Checks of the machine
+
+The daemon runs `slop-bot doctor`'s checks when it starts and every hour
+after: the config file and briefing, git, tmux and `doctor.require`, each
+harness (installed, signed in, its model usable), the repos and
+`workspace_dir`. It leaves out the platform checks, which a running daemon
+has already passed. They spend no model tokens, and they run in the
+daemon's own environment, which its agents get, so they can find what
+`doctor` in your shell doesn't.
+
+Each failing check is one item under "Needs attention", in `status` and on
+the web page, until it passes. `slop-bot doctor` says how to fix it. While
+anything fails the daemon checks again every 5 minutes, so a fix clears the
+item without a restart. The log has each check that starts or stops
+failing. Warnings, such as a CLI newer than its tested range, are only in
+`doctor`'s own report. The last result is kept in memory: a restart checks
+again.
+
 ## Hosted harness processes
 
 The programmatic harnesses (claude-code, codex, pi) speak their protocol

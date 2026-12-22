@@ -84,7 +84,8 @@ message Attention {
 // AttentionItem is one thing that needs the user, or count repeats of it.
 message AttentionItem {
   // question, permission, discussion, merge, stalled, unassigned (an
-  // agent-filed ticket no one has taken) or message.
+  // agent-filed ticket no one has taken), doctor (a failing check of the
+  // machine) or message.
   string kind = 1;
   int64 count = 2;
   string agent = 3;
@@ -96,6 +97,8 @@ message AttentionItem {
   // stall notices, which it counts as one.
   repeated int64 messages = 7;
   google.protobuf.Timestamp since = 8;
+  // The failing check a doctor item is about.
+  string check = 9;
 }
 
 // UnstartableTicket is a ticket this host can't start, and why.

@@ -18,12 +18,12 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/artifact"
-	"github.com/lowaa/slop-factory/slop-bot/internal/attention"
 	"github.com/lowaa/slop-factory/slop-bot/internal/briefing"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/conversation"
 	"github.com/lowaa/slop-factory/slop-bot/internal/debt"
+	"github.com/lowaa/slop-factory/slop-bot/internal/doctor"
 	"github.com/lowaa/slop-factory/slop-bot/internal/execx"
 	"github.com/lowaa/slop-factory/slop-bot/internal/fileinput"
 	"github.com/lowaa/slop-factory/slop-bot/internal/forge/forges"
@@ -69,6 +69,9 @@ type Options struct {
 	Paths      *paths.Paths
 	Logger     *slog.Logger
 	Clock      clock.Clock
+	// Doctor runs doctor's checks as the daemon sees the machine, for
+	// "Needs attention"; nil runs none.
+	Doctor func(context.Context) *doctor.Report
 	// CLIReference is the briefing's command list, generated from the CLI's
 	// command tree (which imports this package, so it hands it in).
 	CLIReference briefing.Commands
@@ -127,6 +130,7 @@ type Daemon struct {
 	agents      *agents.Manager
 	reviews     *reviews.Service
 	triggers    *triggers.Service
+	checks      *doctor.Monitor
 	guard       *toolGuard
 	transcripts *store.Library
 	archive     *store.Archive
@@ -352,6 +356,7 @@ func (d *Daemon) build(ctx context.Context) (*lifecycle.Group, error) {
 		d.web.Chat = chat.Service{Runtime: d.chats, History: d.history, Current: d.live.Current, Driver: d.chatDriver}
 		chats = d.chats
 	}
+	checks := d.machineChecks()
 	d.routes()
 	return lifecycle.NewGroup(o.Logger,
 		&lifecycle.Func{
@@ -384,6 +389,7 @@ func (d *Daemon) build(ctx context.Context) (*lifecycle.Group, error) {
 		&agentsComponent{manager: d.agents},
 		d.orphanedSessions(),
 		&lifecycle.Periodic{N: "repo triggers", Every: time.Hour, Clock: o.Clock, Logger: o.Logger, Run: d.triggers.Sweep},
+		checks,
 		chats, d.web,
 	).BoundExits(shutdown.ExitWait, o.Clock), nil
 }
@@ -424,8 +430,7 @@ func (d *Daemon) routes() {
 		events: d.state.Events, autonomy: auto, guard: d.guard,
 		status: &statusReader{agents: d.state.Agents, live: d.agents, tickets: svc, activity: d.state.Events, reviews: d.state.Reviews,
 			debt: debts, autonomy: auto, cfg: o.Config, settings: d.live, triggers: d.triggers,
-			attention: attention.New(&attention.Sources{Asks: d.state.Messages, Notices: d.state.Messages, Agents: d.state.Agents,
-				Grants: d.state.MergeGrants, Tickets: svc})},
+			attention: d.attention(svc)},
 	}
 	ar.register(d.server)
 	d.web.Actions.Manager = d.agents

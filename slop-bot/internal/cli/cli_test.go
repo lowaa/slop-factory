@@ -164,6 +164,9 @@ func startDaemon(t *testing.T, h *harness) (stop func()) {
 	daemonDeps := *h.deps
 	daemonDeps.newDaemon = func(o *daemon.Options) (*daemon.Daemon, error) {
 		o.Harnesses, o.TUIGrace, o.TmuxSocket, o.StopTimeout = h.builders, h.tuiGrace, h.tmuxSocket, h.stopTimeout
+		if h.deps.Commands == nil {
+			o.Doctor = nil // nothing to check a machine with
+		}
 		if h.clock != nil {
 			o.Clock = h.clock
 		}

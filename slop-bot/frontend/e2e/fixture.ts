@@ -14,7 +14,7 @@ export function executable(name: string) {
   return execFileSync("which", [name], { encoding: "utf8" }).trim();
 }
 
-export function fixture(options: { attachLease?: string } = {}) {
+export function fixture(options: { attachLease?: string; require?: string } = {}) {
   const go = executable("go");
   const home = mkdtempSync(join(tmpdir(), "sb-"));
   const bin = join(home, "bin");
@@ -52,6 +52,7 @@ export function fixture(options: { attachLease?: string } = {}) {
     writeFileSync(join(config, "slop-bot-config.yaml"), [
       "user: fixture", "default_harness: pi", "harnesses: {pi: {}}",
       `agents: {attach_lease: ${options.attachLease ?? "30s"}}`,
+      `doctor: {require: [${options.require ?? ""}]}`,
       "workspace_dir: ~/workspace", "repos: [{name: sample, path: ~/sample, forge: none}]",
       port === null ? "" : `web: {enabled: true, listen: "${address}:${port}", external_origin: ${JSON.stringify(externalOrigin)}}`,
     ].join("\n"));

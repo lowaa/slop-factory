@@ -4,6 +4,8 @@ import { DatabaseSync } from "node:sqlite";
 import type { Page } from "playwright";
 import type { fixture } from "./fixture.ts";
 
+export const missingTool = "sample-tool";
+
 const question = (tab: Page) => tab.locator("section").filter({ has: tab.getByText("Which colour?", { exact: true }) });
 
 export function questions(db: DatabaseSync) {
@@ -76,12 +78,16 @@ async function sameAttention(page: Page, box: ReturnType<typeof fixture>) {
     });
     return (await response.json()).attention;
   });
-  type Item = { kind: string; text?: string; count: number | string; agent?: string; ticket?: string; ask?: number | string; messages?: number[]; messageIds?: string[] };
-  const key = (i: Item) => [i.kind, String(i.count), i.agent ?? "", i.ticket ?? "", String(i.ask ?? 0), (i.messages ?? i.messageIds ?? []).join(",")].join("/");
+  type Item = { kind: string; check?: string; text?: string; count: number | string; agent?: string; ticket?: string; ask?: number | string; messages?: number[]; messageIds?: string[] };
+  const key = (i: Item) => [i.kind, String(i.count), i.agent ?? "", i.ticket ?? "", String(i.ask ?? 0), i.check ?? "", (i.messages ?? i.messageIds ?? []).join(",")].join("/");
   const twice = cli.items.filter((i: Item) => i.kind === "message" && i.text === "Sample notice told twice");
   assert.deepEqual(twice.map((i: Item) => i.count), [2], "the notice told twice is one item");
   assert.deepEqual(web.items.map(key), cli.items.map(key));
   assert.equal(Number(web.count), cli.count);
+  // The daemon ran doctor itself, and the fixture requires a tool that isn't there.
+  assert.deepEqual(cli.items.filter((i: Item) => i.kind === "doctor").map((i: Item) => i.check), ["prerequisites, " + missingTool]);
+  await page.getByRole("heading", { name: "Failing check" }).waitFor();
+  await page.getByText("prerequisites, " + missingTool, { exact: true }).waitFor();
   await page.getByRole("heading", { name: "Needs attention · " + cli.count }).waitFor();
 }
 
