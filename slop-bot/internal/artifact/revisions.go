@@ -118,15 +118,15 @@ func (s *Store) Resolve(ctx context.Context, by ident.Principal, ref Reference) 
 	return s.lookup(ctx, by, ref.ID, &ref.Ticket)
 }
 
-func (s *Store) OpenReference(ctx context.Context, by ident.Principal, ref Reference) (*Revision, io.ReadCloser, error) {
+func (s *Store) OpenReference(ctx context.Context, by ident.Principal, ref Reference) (*Revision, io.ReadSeekCloser, error) {
 	return s.open(ctx, by, ref.ID, &ref.Ticket)
 }
 
-func (s *Store) Get(ctx context.Context, by ident.Principal, id string) (*Revision, io.ReadCloser, error) {
+func (s *Store) Get(ctx context.Context, by ident.Principal, id string) (*Revision, io.ReadSeekCloser, error) {
 	return s.open(ctx, by, id, nil)
 }
 
-func (s *Store) open(ctx context.Context, by ident.Principal, id string, ticket *string) (*Revision, io.ReadCloser, error) {
+func (s *Store) open(ctx context.Context, by ident.Principal, id string, ticket *string) (*Revision, io.ReadSeekCloser, error) {
 	if !by.IsUser() || !by.Valid() {
 		return nil, nil, ErrScope
 	}
@@ -134,6 +134,6 @@ func (s *Store) open(ctx context.Context, by ident.Principal, id string, ticket 
 	if err != nil {
 		return nil, nil, err
 	}
-	body, err := s.objects.Get(ctx, r.ID)
+	body, err := s.objects.Open(ctx, r.ID)
 	return r, body, err
 }
