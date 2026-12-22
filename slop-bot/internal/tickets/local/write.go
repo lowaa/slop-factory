@@ -3,6 +3,7 @@ package local
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex"
 	"github.com/lowaa/slop-factory/ticketing/ident"
@@ -306,16 +307,20 @@ func (s *System) Delete(ctx context.Context, by ident.Principal, id ident.Ticket
 		if children > 0 {
 			return fmt.Errorf("%w: ticket %s has %d child ticket(s); delete them first", tickets.ErrInvalid, id, children)
 		}
+		// Comments and events written on other tickets reference this one
+		// through author_ticket/by_ticket, so delete those too or the
+		// foreign keys block removing a ticket that ever commented on its
+		// parent.
 		for _, q := range []string{
-			"DELETE FROM remote_comments WHERE ticket_id = ?",
+			"DELETE FROM remote_comments WHERE ticket_id = ? OR author_ticket = ?",
 			"DELETE FROM remote_tickets WHERE ticket_id = ?",
-			"DELETE FROM comments WHERE ticket_id = ?",
+			"DELETE FROM comments WHERE ticket_id = ? OR author_ticket = ?",
 			"DELETE FROM blockers WHERE ticket_id = ? OR blocker_id = ?",
 			"DELETE FROM events WHERE ticket_id = ? OR by_ticket = ?",
 			"DELETE FROM tickets WHERE id = ?",
 		} {
 			args := []any{n}
-			if q == "DELETE FROM blockers WHERE ticket_id = ? OR blocker_id = ?" || q == "DELETE FROM events WHERE ticket_id = ? OR by_ticket = ?" {
+			if strings.Contains(q, " OR ") {
 				args = []any{n, n}
 			}
 			if _, err := tx.NewRaw(q, args...).Exec(ctx); err != nil {
