@@ -91,16 +91,24 @@ func (a *Archive) Keep(ctx context.Context, agent ident.AgentID, ticket ident.Ti
 // reaches it, and it still sorts and compares as a time.
 var keptForGood = time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)
 
+// locate is agent's retained file, or ErrNotFound.
+func (a *Archive) locate(ctx context.Context, agent ident.AgentID) (string, error) {
+	kept, err := a.opts.Index.ForAgent(ctx, agent)
+	if err != nil {
+		return "", err
+	}
+	if len(kept) == 0 {
+		return "", fmt.Errorf("%w: nothing retained for agent %s", transcript.ErrNotFound, agent)
+	}
+	return kept[len(kept)-1].Path, nil
+}
+
 // Load is agent's retained transcript, or ErrNotFound.
 func (a *Archive) Load(ctx context.Context, agent ident.AgentID) ([]transcript.Entry, error) {
-	kept, err := a.opts.Index.ForAgent(ctx, agent)
+	path, err := a.locate(ctx, agent)
 	if err != nil {
 		return nil, err
 	}
-	if len(kept) == 0 {
-		return nil, fmt.Errorf("%w: nothing retained for agent %s", transcript.ErrNotFound, agent)
-	}
-	path := kept[len(kept)-1].Path
 	data, err := os.ReadFile(path) // #nosec G304 -- a path the Archive wrote and indexed
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, fmt.Errorf("%w: %s is gone", transcript.ErrNotFound, path)

@@ -91,3 +91,44 @@ func TestLocateDefaultsToTheHomesClaudeDir(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, filepath.Join(dir, "abc.jsonl"), got)
 }
+
+// A fork carries what came before it, and neither side sees what the other
+// reads next.
+func TestTheSessionParserForks(t *testing.T) {
+	t.Parallel()
+	call := func(id, name string) []byte {
+		return []byte(`{"type":"assistant","message":{"id":"m-` + id + `","content":[{"type":"tool_use","id":"` + id + `","name":"` + name + `"}],"usage":{"input_tokens":1}}}`)
+	}
+	tool := func(p transcript.LineParser, id string) string {
+		es := p.Line([]byte(`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"` + id + `","content":"ok"}]}}`))
+		require.Len(t, es, 1)
+		return es[0].Tool
+	}
+	p := (&TranscriptReader{}).NewParser()
+	require.Len(t, p.Line(call("a", "Read")), 2, "the call and its usage")
+	first := p.Fork()
+	p.Line(call("b", "Bash"))
+	second := p.Fork()
+	first.Line(call("b", "Edit"))
+	p.Line(call("a", "Write"))
+
+	assert.Equal(t, []string{"Write", "Bash"}, []string{tool(p, "a"), tool(p, "b")})
+	assert.Equal(t, []string{"Read", "Edit"}, []string{tool(first, "a"), tool(first, "b")})
+	assert.Equal(t, []string{"Read", "Bash"}, []string{tool(second, "a"), tool(second, "b")})
+	assert.Len(t, second.Line(call("a", "Read")), 1, "its usage was counted before the fork")
+	assert.Empty(t, tool(second.Fork(), "unknown"))
+}
+
+// Forks taken many reads on still share nothing that either writes.
+func TestALaterForkIsStillItsOwn(t *testing.T) {
+	t.Parallel()
+	var h history[int]
+	for i := range 20 {
+		h.set("k", i)
+		f := h.fork()
+		f.set("k", -i)
+		h.set("own", i)
+		deeper, own := f.fork(), h.fork()
+		assert.Equal(t, []int{-i, i, i}, []int{deeper.get("k"), own.get("k"), own.get("own")})
+	}
+}

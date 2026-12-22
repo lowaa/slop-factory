@@ -34,6 +34,12 @@ type FeedPruner interface {
 	PruneFeed(ctx context.Context, before time.Time, handled tickets.Cursor) (int64, error)
 }
 
+// Completions lists the done tickets that changed last, newest first; see
+// local.System.RecentlyDone.
+type Completions interface {
+	RecentlyDone(ctx context.Context, n int) ([]*tickets.Ticket, error)
+}
+
 // Backend is the open ticketing system. Close it when done.
 type Backend struct {
 	System tickets.TicketingSystem
@@ -44,6 +50,8 @@ type Backend struct {
 	CursorKey string
 	// Pruner prunes the feed's log, which is kept on this machine.
 	Pruner FeedPruner
+	// Completions reads this machine's copy of the tickets.
+	Completions Completions
 
 	closer io.Closer
 }
@@ -91,7 +99,7 @@ func openLocal(ctx context.Context, o *Options) (*Backend, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Backend{System: sys, CursorKey: LocalCursorKey, Pruner: sys, closer: sys}, nil
+	return &Backend{System: sys, CursorKey: LocalCursorKey, Pruner: sys, Completions: sys, closer: sys}, nil
 }
 
 func openGitHub(ctx context.Context, o *Options) (*Backend, error) {
@@ -101,5 +109,5 @@ func openGitHub(ctx context.Context, o *Options) (*Backend, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Backend{System: sys, User: sys.User(), CursorKey: "github.com", Pruner: sys, closer: sys}, nil
+	return &Backend{System: sys, User: sys.User(), CursorKey: "github.com", Pruner: sys, Completions: sys, closer: sys}, nil
 }

@@ -50,6 +50,14 @@ func TestDatabaseFailuresAreWrappedWithTheirStep(t *testing.T) {
 			"local: reading comments of tickets [1]",
 		},
 		{
+			"listing done tickets", `DROP INDEX tickets_done`,
+			func(ctx context.Context, s tickets.TicketingSystem) error {
+				_, err := s.(*local.System).RecentlyDone(ctx, 1)
+				return err
+			},
+			"local: listing done tickets",
+		},
+		{
 			"pruning the feed", `DROP TABLE events`,
 			func(ctx context.Context, s tickets.TicketingSystem) error {
 				_, err := s.(*local.System).PruneFeed(ctx, t0, "")

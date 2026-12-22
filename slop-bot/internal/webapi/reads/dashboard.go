@@ -106,28 +106,14 @@ func (s *Service) capacity(out *pb.GetDashboardResponse, st *api.Status) {
 }
 
 func (s *Service) work(ctx context.Context, out *pb.GetDashboardResponse) error {
-	// The ticket store pages by creation, so the most recently completed
-	// work may be on any page. Keep only the current page and ten candidates.
-	var queue, recent []*tickets.Ticket
-	q := &tickets.Query{Limit: 200}
-	for {
-		page, err := s.Tickets.List(ctx, q)
-		if err != nil {
-			return err
-		}
-		for _, t := range page.Tickets {
-			if !t.Status.Terminal() {
-				queue = append(queue, t)
-			} else if t.Status == tickets.StatusDone {
-				recent = append(recent, t)
-			}
-		}
-		slices.SortStableFunc(recent, func(a, b *tickets.Ticket) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
-		recent = slices.Delete(recent, min(10, len(recent)), len(recent))
-		if page.Next == "" {
-			break
-		}
-		q.After = page.Next
+	unfinished := slices.DeleteFunc(tickets.Statuses(), tickets.Status.Terminal)
+	queue, err := tickets.ListAll(ctx, s.Tickets, &tickets.Query{Statuses: unfinished})
+	if err != nil {
+		return err
+	}
+	recent, err := s.Completions.RecentlyDone(ctx, 10)
+	if err != nil {
+		return err
 	}
 	out.Queue = s.summaries(ctx, queue)
 	out.RecentCompletions = s.summaries(ctx, recent)

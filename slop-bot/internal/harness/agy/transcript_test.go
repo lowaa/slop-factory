@@ -140,6 +140,25 @@ func TestTheStepLogStreams(t *testing.T) {
 	}, got)
 }
 
+// A fork carries the calls still waiting for their results, and neither
+// side takes the other's.
+func TestTheStepParserForks(t *testing.T) {
+	t.Parallel()
+	result := []byte(`{"type":"GENERIC","source":"MODEL","content":"ok"}`)
+	p := (&TranscriptReader{}).NewParser()
+	p.Line([]byte(`{"type":"PLANNER_RESPONSE","tool_calls":[{"name":"one","args":{}},{"name":"two","args":{}}]}`))
+	f := p.Fork()
+	for _, side := range []transcript.LineParser{p, f} {
+		for _, want := range []string{"one", "two"} {
+			es := side.Line(result)
+			require.Len(t, es, 1)
+			assert.Equal(t, want, es[0].Tool)
+		}
+	}
+	boot := []byte(`{"type":"USER_INPUT","content":"<USER_REQUEST>\n` + bootPrompt + `\n</USER_REQUEST>"}`)
+	assert.Len(t, f.Fork().Line(boot), 1, "no longer the first thing said")
+}
+
 func TestParseKeepsAHalfWrittenLineForLater(t *testing.T) {
 	t.Parallel()
 	entries, err := (&TranscriptReader{}).Parse([]byte(`{"type":"PLANNER_RESPONSE","content":"done"}` + "\n" + `{"type":"PLANNER_RES`))
