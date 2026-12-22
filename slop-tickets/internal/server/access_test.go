@@ -20,7 +20,6 @@ import (
 	"github.com/lowaa/slop-factory/slop-tickets/internal/server"
 	"github.com/lowaa/slop-factory/ticketing/api"
 	pb "github.com/lowaa/slop-factory/ticketing/api/gen/sloptickets/v1"
-	"github.com/lowaa/slop-factory/ticketing/api/gen/sloptickets/v1/slopticketsv1connect"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
@@ -29,11 +28,11 @@ var user = ident.UserPrincipal()
 
 // raw is the generated client, sending just what it is told to.
 type raw struct {
-	slopticketsv1connect.TicketingServiceClient
+	pb.TicketingServiceClient
 }
 
 func (r *rig) raw(secret ...string) raw {
-	return raw{slopticketsv1connect.NewTicketingServiceClient(http.DefaultClient, r.url,
+	return raw{pb.NewTicketingServiceClient(http.DefaultClient, r.url,
 		connect.WithInterceptors(headers{"Authorization": secret}))}
 }
 
@@ -343,7 +342,7 @@ func TestAnUnknownFieldIsRefused(t *testing.T) {
 	decoded, _ = api.DecodeError(s.Err())
 	require.ErrorIs(t, decoded, api.ErrUnsupported)
 
-	json := slopticketsv1connect.NewTicketingServiceClient(http.DefaultClient, r.url, connect.WithProtoJSON())
+	json := pb.NewTicketingServiceClient(http.DefaultClient, r.url, connect.WithProtoJSON())
 	_, err = json.WhoAmI(t.Context(), connect.NewRequest(&pb.WhoAmIRequest{}))
 	require.Error(t, err, "JSON would drop such a field unseen")
 }

@@ -16,7 +16,7 @@ import (
 	"github.com/lowaa/go-server-kit/clock"
 
 	"github.com/lowaa/slop-factory/ticketing/api"
-	"github.com/lowaa/slop-factory/ticketing/api/gen/sloptickets/v1/slopticketsv1connect"
+	pb "github.com/lowaa/slop-factory/ticketing/api/gen/sloptickets/v1"
 	"github.com/lowaa/slop-factory/ticketing/local"
 )
 
@@ -62,7 +62,7 @@ func New(o *Options) (*Server, error) {
 	}
 	s := &Server{store: o.Store, log: o.Logger, clock: o.Clock}
 	s.stopping, s.stop = context.WithCancel(context.Background())
-	path, rpc := slopticketsv1connect.NewTicketingServiceHandler(&service{s},
+	path, rpc := pb.NewTicketingServiceHandler(&service{s},
 		connect.WithInterceptors(&policy{s}), connect.WithReadMaxBytes(maxRequest), connect.WithCompression("gzip", nil, nil))
 	mux := http.NewServeMux()
 	mux.Handle(path, bounded(rpc))
