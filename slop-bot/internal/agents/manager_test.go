@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
@@ -392,6 +393,10 @@ type racingTickets struct {
 	// getErr and updateErr, when set, fail the reads and status updates of
 	// the tickets they name, with the error they return.
 	getErr, updateErr, commentErr map[ident.TicketID]error
+	// updateFailed, when set, hears of each status update failed so.
+	updateFailed chan struct{}
+	// handled, when set, hears of each cursor the feed is handled up to.
+	handled chan tickets.Cursor
 	// onGet runs once, just after the next Get of its ticket has read it.
 	onGet       func()
 	onGetTicket ident.TicketID
@@ -604,6 +609,40 @@ func (r *racingTickets) failUpdate(id ident.TicketID, err error) {
 	r.updateErr[id] = err
 }
 
+// updatesAway fails ticket's status updates as an outage would, until heal.
+// failed hears of the first.
+func (r *racingTickets) updatesAway(id ident.TicketID) (failed <-chan struct{}, heal func()) {
+	ch := make(chan struct{}, 1)
+	r.failUpdate(id, fmt.Errorf("%w: refused", tickets.ErrUnreachable))
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.updateFailed = ch
+	return ch, func() {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		delete(r.updateErr, id)
+	}
+}
+
+// hearHandled reports the cursors the server is told are handled.
+func (r *racingTickets) hearHandled() <-chan tickets.Cursor {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.handled = make(chan tickets.Cursor, 1)
+	return r.handled
+}
+
+// Handled is what a ticket server has beyond the contract.
+func (r *racingTickets) Handled(_ context.Context, upTo tickets.Cursor) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	select {
+	case r.handled <- upTo:
+	default:
+	}
+	return nil
+}
+
 func (r *racingTickets) Get(ctx context.Context, id ident.TicketID) (*tickets.Ticket, error) {
 	r.mu.Lock()
 	injected := r.getErr[id]
@@ -684,9 +723,13 @@ func (r *racingTickets) Update(ctx context.Context, by ident.Principal, id ident
 	} else {
 		before, result = nil, nil
 	}
-	fail := r.updateErr[id]
+	fail, failed := r.updateErr[id], r.updateFailed
 	r.mu.Unlock()
 	if fail != nil && change.Status != nil {
+		select {
+		case failed <- struct{}{}:
+		default:
+		}
 		return nil, fail
 	}
 	if before != nil {

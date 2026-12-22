@@ -11,6 +11,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/debt"
+	"github.com/lowaa/slop-factory/slop-bot/internal/hosts"
 	"github.com/lowaa/slop-factory/slop-bot/internal/liveconfig"
 	"github.com/lowaa/slop-factory/slop-bot/internal/reviews"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
@@ -42,6 +43,12 @@ var (
 // wrapping another comes before it: the first match is the code.
 var ErrorCodes = sync.OnceValue(func() *control.Errors {
 	return control.NewErrors(
+		// The ticket server. A 5xx: it is nothing the caller did.
+		control.ErrorCode{Err: tickets.ErrOutcomeUnknown, Code: "ticket_outcome_unknown", Status: http.StatusServiceUnavailable},
+		control.ErrorCode{Err: tickets.ErrUnreachable, Code: "tickets_unreachable", Status: http.StatusServiceUnavailable},
+		control.ErrorCode{Err: tickets.ErrNotOnMachine, Code: "ticket_not_on_machine", Status: http.StatusConflict},
+		control.ErrorCode{Err: hosts.ErrElsewhere, Code: "ticket_elsewhere", Status: http.StatusConflict},
+
 		// The ticket rules. ErrUserOnly wraps ErrNotPermitted.
 		control.ErrorCode{Err: tickets.ErrUserOnly, Code: "ticket_user_only", Status: http.StatusForbidden},
 		control.ErrorCode{Err: tickets.ErrNotPermitted, Code: "ticket_not_permitted", Status: http.StatusForbidden},

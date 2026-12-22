@@ -16,6 +16,7 @@ import (
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agentspec"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
+	"github.com/lowaa/slop-factory/slop-bot/internal/hosts"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
@@ -55,9 +56,14 @@ type Config interface {
 
 // Options are a Service's inputs.
 type Options struct {
-	Tickets  tickets.TicketingSystem
-	Config   Config
-	User     tickets.UserID
+	Tickets tickets.TicketingSystem
+	Config  Config
+	User    tickets.UserID
+	// Machine is this host, where others share its tickets.
+	Machine ident.MachineID
+	// Loaded reports whether a configured harness can start agents; nil
+	// takes them all to.
+	Loaded   func(harness string) bool
 	Live     LiveAgents
 	Autonomy Autonomy
 	// Teller is told, once per filling-up, that agents hit the budget.
@@ -76,7 +82,13 @@ type Service struct {
 }
 
 // New makes a Service.
-func New(o *Options) *Service { return &Service{o: o} }
+func New(o *Options) *Service {
+	opts := *o
+	if opts.Loaded == nil {
+		opts.Loaded = func(string) bool { return true }
+	}
+	return &Service{o: &opts}
+}
 
 type Filing struct {
 	Assign       bool
@@ -86,8 +98,9 @@ type Filing struct {
 // Create files nt as by. The user's ticket is assigned to them with Assign;
 // an agent's follows the autonomous loop's rules (agentFiling).
 func (s *Service) Create(ctx context.Context, by ident.Principal, nt *tickets.NewTicket, filing *Filing) (*tickets.Ticket, error) {
-	if err := errors.Join(s.checkSpec(nt.Agent), s.checkRepos(nt.Repos)); err != nil {
-		return nil, err
+	check := errors.Join(s.checkSpec(nt.Agent), s.checkRepos(nt.Repos))
+	if check != nil && !s.forAnother(nt.Needs) {
+		return nil, check
 	}
 	if by.IsUser() {
 		if filing.Assign {
@@ -101,6 +114,13 @@ func (s *Service) Create(ctx context.Context, by ident.Principal, nt *tickets.Ne
 	}
 	defer filed()
 	return s.o.Tickets.Create(ctx, by, nt)
+}
+
+// forAnother reports whether what needs those labels is another host's to
+// work, which has a config of its own to be judged by.
+func (s *Service) forAnother(needs []string) bool {
+	cfg := s.o.Config.Current()
+	return cfg.Ticketing.Shared() && len(tickets.Unmet(needs, cfg.Host.Labels())) > 0
 }
 
 // agentFiling applies the autonomous loop's rules to a ticket an agent
@@ -207,7 +227,9 @@ const specEditAttempts = 5
 func (s *Service) Update(ctx context.Context, by ident.Principal, id ident.TicketID, ch *tickets.TicketChange, spec *SpecChange) (*tickets.Ticket, error) {
 	if ch.Repos != nil {
 		if err := s.checkRepos(*ch.Repos); err != nil {
-			return nil, err
+			if theirs, readErr := s.othersToWork(ctx, id, ch.Needs); readErr != nil || !theirs {
+				return nil, errors.Join(err, readErr)
+			}
 		}
 	}
 	if spec == nil {
@@ -227,6 +249,22 @@ func (s *Service) Update(ctx context.Context, by ident.Principal, id ident.Ticke
 	return nil, err
 }
 
+// othersToWork reports whether another host works ticket id, or will: its
+// needs, as they will be, are not for this one.
+func (s *Service) othersToWork(ctx context.Context, id ident.TicketID, needs *[]string) (bool, error) {
+	if !s.o.Config.Current().Ticketing.Shared() {
+		return false, nil
+	}
+	t, err := s.o.Tickets.Get(ctx, id)
+	if err != nil {
+		return false, err
+	}
+	if needs == nil {
+		needs = &t.Needs
+	}
+	return s.WorkedOn(t) != "" || s.forAnother(*needs), nil
+}
+
 // mergedSpec applies the given fields onto the ticket's current spec, which
 // it also returns: the store replaces a spec outright, so a partial edit
 // must be completed here.
@@ -240,6 +278,11 @@ func (s *Service) mergedSpec(ctx context.Context, id ident.TicketID, in *SpecCha
 	if s.o.Live != nil && s.o.Live.HasLiveAgent(ctx, id) {
 		return nil, nil, ErrAgentLive
 	}
+	if s.o.Config.Current().Ticketing.Shared() {
+		if err := hosts.Elsewhere(cur, s.o.Machine); err != nil {
+			return nil, nil, err
+		}
+	}
 	spec := cur.Agent
 	for _, f := range []struct {
 		to   *string
@@ -249,7 +292,7 @@ func (s *Service) mergedSpec(ctx context.Context, id ident.TicketID, in *SpecCha
 			*f.to = *f.from
 		}
 	}
-	if err := s.checkSpec(spec); err != nil {
+	if err := s.checkSpec(spec); err != nil && !s.forAnother(cur.Needs) {
 		return nil, nil, err
 	}
 	return &spec, &cur.Agent, nil
@@ -288,27 +331,32 @@ func (s *Service) RemoveBlocker(ctx context.Context, by ident.Principal, ticket,
 }
 
 // SpecError says why t's agent spec can't run on this machine, or nil: the
-// ticket won't be scheduled until it's fixed.
-func (s *Service) SpecError(t *tickets.Ticket) error { return s.checkSpec(t.Agent) }
+// ticket won't be scheduled until it's fixed. One that another host works,
+// or may, isn't this one's to judge.
+func (s *Service) SpecError(t *tickets.Ticket) error {
+	if s.WorkedOn(t) != "" || (s.o.Config.Current().Ticketing.Shared() && s.UnmetNeeds(t) != "") {
+		return nil
+	}
+	return s.checkSpec(t.Agent)
+}
+
+// WorkedOn is the name of the other host that works t; "" when none does.
+func (s *Service) WorkedOn(t *tickets.Ticket) string {
+	if !s.o.Config.Current().Ticketing.Shared() || t.Status.Terminal() {
+		return ""
+	}
+	return hosts.Other(t, s.o.Machine)
+}
 
 // UnmetNeeds says why t won't start on this host: it needs what the host
-// doesn't provide. Blank when it can, or when it isn't waiting for a host:
+// doesn't have (hosts.Lacks). Blank when it can, or when it isn't waiting for a host:
 // it has ended, or a machine (this one, before its needs changed, or
 // another) already works it.
 func (s *Service) UnmetNeeds(t *tickets.Ticket) string {
 	if t.Status.Terminal() || t.ClaimedBy != "" {
 		return ""
 	}
-	provides := s.o.Config.Current().Host.Labels()
-	unmet := tickets.Unmet(t.Needs, provides)
-	if len(unmet) == 0 {
-		return ""
-	}
-	has := "nothing"
-	if len(provides) > 0 {
-		has = strings.Join(provides, ", ")
-	}
-	return fmt.Sprintf("needs %s; this host provides %s", strings.Join(unmet, ", "), has)
+	return hosts.Lacks(t, s.o.Config.Current(), s.o.Loaded)
 }
 
 // Unstartable is a ticket this host can't start, and why (UnmetNeeds).

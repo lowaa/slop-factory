@@ -328,3 +328,30 @@ func TestAuditUsesTheRepositoryDebtOverride(t *testing.T) {
 		}
 	}
 }
+
+// Where hosts share tickets, the ticket a trigger files is for the host
+// whose counts and debt log it is about.
+func TestASharedTriggersTicketIsPinnedToItsHost(t *testing.T) {
+	t.Parallel()
+	unnamed := (&config.Host{}).Labels()
+	for name, tc := range map[string]struct {
+		host, system string
+		want         []string
+	}{
+		"its own tickets": {"den", config.TicketingLocal, nil},
+		"shared":          {"den", config.TicketingSlopTickets, []string{"host:den"}},
+		"shared, no name": {"", config.TicketingSlopTickets, unnamed},
+	} {
+		o, h, _ := fixture(t)
+		cfg := o.Config.(*config.Config)
+		cfg.Host.Name, cfg.Ticketing.System = tc.host, tc.system
+		s := New(o)
+		sweep(t, s)
+		h.head, h.changes = "next", []Change{{Lines: 10}, {Lines: 10}}
+		sweep(t, s)
+		filed, err := tickets.ListAll(t.Context(), o.Tickets, nil)
+		require.NoError(t, err)
+		require.Len(t, filed, 1, name)
+		assert.ElementsMatch(t, tc.want, filed[0].Needs, name)
+	}
+}

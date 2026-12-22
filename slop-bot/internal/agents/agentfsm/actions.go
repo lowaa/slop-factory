@@ -465,7 +465,7 @@ var (
 		c.Resuming, c.AdoptOnly = false, false
 		c.Gens.Disarm(GenConv)
 		note(o, ev.Err)
-		o.Emit(Cleanup{})
+		o.Emit(Cleanup{KeepWorktrees: ev.Keep})
 		o.Emit(Record{Type: api.EventReleased, Why: ev.Err})
 	})
 

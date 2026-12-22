@@ -78,6 +78,7 @@ func TestJSONOutputGolden(t *testing.T) {
 	out := strings.NewReplacer(h.home, "HOME", h.runtime, "RUNTIME",
 		at.Local().Format(time.RFC3339Nano), at.Format(time.RFC3339Nano)).Replace(b.String())
 	out = regexp.MustCompile(`"pid": \d+`).ReplaceAllString(out, `"pid": 1`)
+	out = regexp.MustCompile(`"machine": "[0-9a-f]{32}"`).ReplaceAllString(out, `"machine": "MACHINE"`)
 	golden(t, "json_output", out)
 }
 

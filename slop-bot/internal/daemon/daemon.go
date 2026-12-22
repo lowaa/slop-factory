@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	osuser "os/user"
 	"path/filepath"
 	"sync"
 	"sync/atomic"
@@ -235,7 +234,8 @@ func (d *Daemon) open(ctx context.Context) error {
 	}); err != nil {
 		return err
 	}
-	if d.backend, err = backends.Open(ctx, &backends.Options{Config: o.Config, Paths: o.Paths, Logger: o.Logger, Clock: o.Clock}); err != nil {
+	if d.backend, err = backends.Open(ctx, &backends.Options{Config: o.Config, Paths: o.Paths, Logger: o.Logger, Clock: o.Clock,
+		User: d.user, Machine: d.machine, Writes: d.state.Writes}); err != nil {
 		return err
 	}
 	d.tickets = d.backend.System
@@ -303,7 +303,7 @@ func (d *Daemon) build(ctx context.Context) (*lifecycle.Group, error) {
 	}
 	d.guard = &toolGuard{
 		guard: mergeguard.New(&mergeguard.Options{
-			RequiredAssignee: d.backend.User, Classifier: mergeguard.NewClassifier(git), Tickets: d.tickets, Grants: d.state.MergeGrants, Logger: o.Logger,
+			RequiredAssignee: d.backend.User, Machine: d.machine, Classifier: mergeguard.NewClassifier(git), Tickets: d.tickets, Grants: d.state.MergeGrants, Logger: o.Logger,
 		}),
 		events: d.state.Events, logger: o.Logger,
 	}
@@ -426,7 +426,7 @@ func (d *Daemon) routes() {
 	o := d.opts
 	auto := &autonomy{settings: d.state.Settings, cfg: o.Config}
 	svc := ticketsvc.New(&ticketsvc.Options{
-		Tickets: d.tickets, Config: d.live, User: d.user,
+		Tickets: d.tickets, Config: d.live, User: d.user, Machine: d.machine, Loaded: d.loaded,
 		Live: liveAgents{d.state.Agents}, Autonomy: auto, Teller: d.agents,
 	})
 	var githubProjects map[string]string
@@ -449,6 +449,7 @@ func (d *Daemon) routes() {
 		agents: d.agents, history: d.state.Agents, inbox: d.state.Messages, asks: d.state.Messages, tickets: svc, views: views,
 		events: d.state.Events, autonomy: auto, guard: d.guard,
 		status: &statusReader{agents: d.state.Agents, live: d.agents, tickets: svc, activity: d.state.Events, reviews: d.state.Reviews,
+			feed: d.tickets, now: o.Clock.Now,
 			debt: debts, autonomy: auto, cfg: o.Config, settings: d.live, triggers: d.triggers,
 			attention: d.attention(svc)},
 	}
@@ -488,11 +489,11 @@ func (d *Daemon) routes() {
 		agents: d.agents, clock: o.Clock, lease: o.Config.Agents.AttachLease.D(), tuiGrace: o.TUIGrace,
 		stopping: d.server.Stopping(), logger: o.Logger,
 	}).register(d.server)
-	(&observeRoutes{agents: d.state.Agents, events: d.state.Events, transcripts: d.transcripts, clock: o.Clock}).register(d.server)
+	(&observeRoutes{elsewhere: d.agents.Elsewhere, agents: d.state.Agents, events: d.state.Events, transcripts: d.transcripts, clock: o.Clock}).register(d.server)
 	(&hookRoutes{hub: func() *hookHub { _, hub := d.tuiHost(); return hub }}).register(d.server)
 	(&worktreeRoutes{worktrees: d.agents}).register(d.server)
 	(&healthRoutes{webAddr: d.web.AppAddr(), configFile: o.ConfigFile,
-		startedAt: func() time.Time { return d.startedAt }, socket: o.Paths.Socket(), feed: d.tickets, host: d.agents}).register(d.server)
+		startedAt: func() time.Time { return d.startedAt }, socket: o.Paths.Socket(), feed: d.tickets, host: d.agents, machine: d.machine}).register(d.server)
 }
 
 // SweepEvery is how often the retention sweep runs: retention is counted
@@ -550,14 +551,8 @@ func (d *Daemon) loaded(name string) bool {
 	return d.harnesses == nil || d.harnesses.Loaded(name)
 }
 
-// userID is who this slop-bot runs for: the config's user, or the OS user.
+// userID is who this slop-bot runs for.
 func userID(cfg *config.Config) (tickets.UserID, error) {
-	if cfg.User != "" {
-		return tickets.UserID(cfg.User), nil
-	}
-	u, err := osuser.Current()
-	if err != nil {
-		return "", fmt.Errorf("daemon: no user configured and the OS user is unknown: %w", err)
-	}
-	return tickets.UserID(u.Username), nil
+	name, err := cfg.UserName()
+	return tickets.UserID(name), err
 }

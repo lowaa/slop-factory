@@ -7,6 +7,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agentspec"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
+	"github.com/lowaa/slop-factory/slop-bot/internal/hosts"
 	"github.com/lowaa/slop-factory/slop-bot/internal/liveconfig"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/tickets/backends"
@@ -29,6 +30,10 @@ func rpcError(err error) error {
 		message string
 	}{
 		{backends.ErrPartialWrite, connect.CodeAlreadyExists, "Remote write accepted but incomplete. Check the issue before submitting again."},
+		{tickets.ErrOutcomeUnknown, connect.CodeAlreadyExists, "The ticket server didn't answer, so this may have been saved. Check before submitting again."},
+		{tickets.ErrUnreachable, connect.CodeUnavailable, "The ticket server can't be reached. Nothing was saved. Try again once it is back."},
+		{hosts.ErrElsewhere, connect.CodeFailedPrecondition, "Another host works this ticket. Do this there."},
+		{tickets.ErrClaimed, connect.CodeFailedPrecondition, "Another host works this ticket. Do this there."},
 		{tickets.ErrCycle, connect.CodeFailedPrecondition, "This dependency would create a cycle."},
 		{tickets.ErrNotFound, connect.CodeNotFound, "Ticket or blocker not found."},
 		{tickets.ErrNotPermitted, connect.CodePermissionDenied, "Action not permitted. Resolve discussions in the inbox."},

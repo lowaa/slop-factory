@@ -477,6 +477,7 @@ func (a *app) statusCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			localFeed(st.TicketFeed)
 			return a.emit(cmd, st, func(w io.Writer) error { return writeStatus(w, st, a.clock().Now(), settings) })
 		},
 	}
@@ -501,6 +502,9 @@ func writeStatus(w io.Writer, st *api.Status, now time.Time, settings bool) erro
 	out := &errWriter{w: w}
 	if host := statusview.Host(st.Host, now); host != "" {
 		out.printf("%s\n", host)
+	}
+	if away := statusview.TicketsAway(st, now); away != "" {
+		out.printf("%s\n", away)
 	}
 	if st.Attention != nil {
 		out.printf("%s\n", statusview.Attention(st.Attention))

@@ -234,6 +234,9 @@ func (m *Manager) resolveAgent(ctx context.Context, to string) (*state.Agent, er
 	case !errors.Is(err, state.ErrNotFound):
 		return nil, err
 	}
+	if err := m.Elsewhere(ctx, ident.TicketID(to)); err != nil {
+		return nil, err
+	}
 	return nil, fmt.Errorf("%w: %q", ErrUnknownTarget, to)
 }
 

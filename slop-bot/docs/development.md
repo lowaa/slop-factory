@@ -27,7 +27,9 @@ repo's `go.work`. Tests use go-server-kit's `clock` package's fake clock, never
 | `internal/agents` | the manager: scheduler, agents (each a machine run by an actor), verbs, messages, plan limits |
 | `internal/agentspec` | validates a ticket's harness, model and effort |
 | `internal/briefing` | the built-in briefing template and its renderer |
-| `internal/tickets` | the ticketing backends: [`github` (GitHub Issues)](github_issues.md) and the factory (`backends`) that picks one from the config. The `TicketingSystem` interface, the rules, the event policy, the `conformance` suite and `local` (the SQLite store) are the repo-level `ticketing` module |
+| `internal/tickets` | the ticketing backends: [`github` (GitHub Issues)](github_issues.md), `remote` ([a slop-tickets server](slop_tickets.md)) and the factory (`backends`) that picks one from the config. The `TicketingSystem` interface, the rules, the event policy, the `conformance` suite and `local` (the SQLite store) are the repo-level `ticketing` module |
+| `internal/hosts` | what one of several hosts makes of a ticket: whether it can work it, and which other does |
+| `internal/ticketmove` | `ticketing check`'s comparison of two ticket stores |
 | `internal/state` | `state.db`: agents, messages, events, cursors, transcripts index, pruning (goose migrations in `migrations/`) |
 | `internal/harness` | the `AIHarness` and `Conversation` interfaces, and the kits and implementations below |
 | `internal/worktree`, `internal/gitx` | per-ticket worktrees and the git command runner |
@@ -367,6 +369,10 @@ received and decides nothing. It registers as `fake/rpc` and `fake/tui` (the
 latter in a per-test tmux server), so the manager and conformance tests run
 without a real harness. `faketest` has the per-test rigs
 (`faketest.RPCSubject`, `faketest.TUISubject`).
+
+**The ticket server.** `internal/tickets/ticketservertest` builds the real
+slop-tickets once per test binary and runs it as another host would. A package
+that uses it calls `ticketservertest.Remove` at the end of its `TestMain`.
 
 **The re-exec pattern.** A test that needs a child process makes the test
 binary itself the child, so there is no build step and nothing to go stale.

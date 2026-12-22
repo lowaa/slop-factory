@@ -1,4 +1,4 @@
-import type { Host } from "../../webapi/gen/slopbot/web/v1/web_pb";
+import type { GetDashboardResponse, Host, TicketsAway } from "../../webapi/gen/slopbot/web/v1/web_pb";
 import { When } from "./work";
 import "./host_banner.scss";
 
@@ -19,7 +19,7 @@ const meaning: Record<string, string> = {
 
 // HostBanner says the user has taken this host out of service, wherever they
 // are in the app: nothing else on the page explains why no work starts.
-export function HostBanner({ host }: { host: Host }) {
+function HostBanner({ host }: { host: Host }) {
   return (
     <section className="host-banner" aria-label="Host out of service">
       <p><strong>Host {host.state}</strong> since <When at={host.since} />. {meaning[host.state]}</p>
@@ -38,5 +38,24 @@ export function HostBanner({ host }: { host: Host }) {
       )}
       <p>To put it back in service, run <code>slop-bot uncordon</code>.</p>
     </section>
+  );
+}
+
+// TicketsBanner says why the work lists are empty: the tickets can't be read.
+function TicketsBanner({ away }: { away: TicketsAway }) {
+  return (
+    <section className="host-banner" aria-label="Tickets unreachable">
+      <p><strong>Tickets can’t be read</strong> since <When at={away.since} />. The agents carry on. No new tickets start, and none are listed here until they can be.</p>
+      <p>{away.error}</p>
+    </section>
+  );
+}
+
+export function Banners({ snapshot }: { snapshot?: GetDashboardResponse }) {
+  return (
+    <>
+      {snapshot?.host && <HostBanner host={snapshot.host} />}
+      {snapshot?.ticketsAway && <TicketsBanner away={snapshot.ticketsAway} />}
+    </>
   );
 }

@@ -86,8 +86,10 @@ message Ticket {
   repeated string needs = 23;
   // Why this host can't start it, when it lacks some of them.
   string unmet_needs = 24;
-  Workflow workflow = 25;
-  GitHubIssue github_issue = 26;
+  // The other host that works it, where hosts share the tickets.
+  string worked_on = 25;
+  Workflow workflow = 26;
+  GitHubIssue github_issue = 27;
 }
 
 // Workflow is a ticket's place in the lead/dev/reviewer workflow.

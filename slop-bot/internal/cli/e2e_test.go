@@ -24,6 +24,8 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake/faketest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/registry"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness/rpchost/rpchosttest"
+	"github.com/lowaa/slop-factory/slop-bot/internal/tickets/ticketservertest"
 )
 
 // The test binary is also the fake harness and, run from it as an agent's
@@ -45,7 +47,11 @@ func TestMain(m *testing.M) {
 		}
 		os.Exit(Execute(context.Background(), deps, os.Args[1:]))
 	}
-	faketest.Main(m)
+	faketest.ExecIfFake()
+	rpchosttest.ExecIfWrapper()
+	code := m.Run()
+	ticketservertest.Remove()
+	os.Exit(code)
 }
 
 // e2eEnv is what an agent's process gets: the fake, and the test's home and

@@ -497,6 +497,9 @@ type ResumeFailed struct {
 	// NoSession is an AdoptOnly resume that found no session to take back:
 	// the agent is paused, not given up on.
 	NoSession bool
+	// Keep leaves the agent's worktrees if it is given up on: only they have
+	// the work of one whose ticket went to another host.
+	Keep bool
 }
 
 // GiveUp is the owner giving up on the agent: its recovery, or a start

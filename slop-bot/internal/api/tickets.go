@@ -67,11 +67,14 @@ type Ticket struct {
 	Needs []string `json:"needs,omitempty"`
 	// UnmetNeeds is set when this host lacks some and no machine works the
 	// ticket: why it won't start here.
-	UnmetNeeds string    `json:"unmet_needs,omitempty"`
-	CreatedBy  Principal `json:"created_by"`
-	Parent     string    `json:"parent,omitempty"`
-	Repos      []string  `json:"repos,omitempty"`
-	Comments   []Comment `json:"comments,omitempty"`
+	UnmetNeeds string `json:"unmet_needs,omitempty"`
+	// WorkedOn is the other host that works the ticket, where hosts share
+	// them: its agent is there.
+	WorkedOn  string    `json:"worked_on,omitempty"`
+	CreatedBy Principal `json:"created_by"`
+	Parent    string    `json:"parent,omitempty"`
+	Repos     []string  `json:"repos,omitempty"`
+	Comments  []Comment `json:"comments,omitempty"`
 	// Reviews are the ticket's reviews, one per repo, on reads of tickets
 	// (show and list).
 	Reviews []Review `json:"reviews,omitempty"`

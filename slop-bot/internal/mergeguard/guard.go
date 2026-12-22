@@ -2,10 +2,12 @@ package mergeguard
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
+	"github.com/lowaa/slop-factory/slop-bot/internal/hosts"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
@@ -24,10 +26,12 @@ type Grants interface {
 // Options configures a Guard.
 type Options struct {
 	RequiredAssignee tickets.UserID
-	Classifier       *Classifier
-	Tickets          Tickets
-	Grants           Grants
-	Logger           *slog.Logger
+	// Machine is this host: a ticket another works isn't merged from here.
+	Machine    ident.MachineID
+	Classifier *Classifier
+	Tickets    Tickets
+	Grants     Grants
+	Logger     *slog.Logger
 }
 
 // Guard decides, in the daemon, whether an agent's tool call may run.
@@ -66,11 +70,20 @@ func (g *Guard) Check(ctx context.Context, p ident.Principal, call *harness.Call
 		return &Verdict{Finding: f, Reason: refusal(p, f, why)}
 	}
 	t, err := g.opts.Tickets.Get(ctx, p.Ticket)
+	if errors.Is(err, tickets.ErrUnreachable) {
+		g.opts.Logger.Info("mergeguard: refused a merge", "agent", p.Agent, "ticket", p.Ticket, "kind", f.Kind, "detail", f.Detail, "err", err)
+		return &Verdict{Finding: f, Reason: fmt.Sprintf("slop-bot's merge guard refused this for now: it looks like a merge (%s), "+
+			"and the ticket server can't be asked whether ticket %s may merge (%v). Nothing is wrong with the merge itself: "+
+			"try again once the server is back, which `slop-bot health` says.", f.Detail, p.Ticket, err)}
+	}
 	if err != nil {
 		return deny(fmt.Sprintf("slop-bot couldn't read ticket %s (%v)", p.Ticket, err))
 	}
 	if t.Status.Terminal() {
 		return deny(fmt.Sprintf("ticket %s is %s", t.ID, t.Status))
+	}
+	if host := hosts.Other(t, g.opts.Machine); g.opts.Machine != "" && host != "" {
+		return deny(fmt.Sprintf("ticket %s is worked on %s now", t.ID, host))
 	}
 	if user := g.opts.RequiredAssignee; user != "" && t.AssigneeID != user {
 		return deny(fmt.Sprintf("ticket %s is no longer assigned solely to %s", t.ID, user))

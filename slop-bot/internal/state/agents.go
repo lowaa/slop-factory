@@ -108,6 +108,10 @@ type Agent struct {
 	MovedTo      MoveTarget
 	// HandoverFrom is the predecessor until the first message goes through.
 	HandoverFrom ident.AgentID
+	// Discussing is whether the agent is still to hear how its ticket's
+	// discussion was resolved. Only kept where several hosts share the
+	// tickets, as the user may resolve it on another.
+	Discussing bool
 	// Run is what the agent's machine keeps of its run beside its state.
 	Run
 	Worktrees []Worktree
@@ -242,6 +246,7 @@ type agentRow struct {
 	MoveEffort      string `bun:"move_effort"`
 	MoveTurning     bool   `bun:"move_turning"`
 	HandoverFrom    string `bun:"handover_from"`
+	Discussing      bool   `bun:"discussing"`
 	// Run is joined by the reads that load whole agents (one, readMany).
 	Run *runRow `bun:"rel:has-one,join:id=agent_id"`
 }
@@ -290,6 +295,7 @@ func (r *agentRow) agent() *Agent {
 		EndedAt:         ms.DecodePtr(r.EndedAt),
 		MovedTo:         MoveTarget{Harness: r.MovedTo, Model: r.MoveModel, Effort: r.MoveEffort, Turning: r.MoveTurning},
 		HandoverFrom:    ident.AgentID(r.HandoverFrom),
+		Discussing:      r.Discussing,
 	}
 	if r.Run != nil {
 		a.Run = r.Run.run()
@@ -710,6 +716,14 @@ func (a *Agents) RotateTokenHash(ctx context.Context, id ident.AgentID, hash str
 func (a *Agents) SetProgressNote(ctx context.Context, id ident.AgentID, note string) error {
 	return a.updateLive(ctx, id, func(q *bun.UpdateQuery) *bun.UpdateQuery {
 		return q.Set("progress_note = ?", note)
+	})
+}
+
+// SetDiscussing records whether a live agent is to hear how its ticket's
+// discussion was resolved.
+func (a *Agents) SetDiscussing(ctx context.Context, id ident.AgentID, on bool) error {
+	return a.updateLive(ctx, id, func(q *bun.UpdateQuery) *bun.UpdateQuery {
+		return q.Set("discussing = ?", on)
 	})
 }
 

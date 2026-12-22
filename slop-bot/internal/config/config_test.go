@@ -109,7 +109,11 @@ func TestInvalidConfigsNameTheField(t *testing.T) {
 		"bad driver":            {"harnesses: {claude-code: {driver: tui}}\n", `harnesses.claude-code.driver: "tui" isn't a driver`},
 		"default not present":   {"default_harness: pi\nharnesses: {codex: {}}\n", `default_harness: "pi" isn't configured`},
 		"unknown ticketing":     {"ticketing: {system: jira}\n", `ticketing.system: "jira"`},
-		"slop-tickets system":   {"ticketing: {system: slop-tickets}\n", `ticketing.system: "slop-tickets" isn't a ticketing system (have: local, github)`},
+		"slop-tickets no url":   {"ticketing: {system: slop-tickets}\n", "ticketing.url: want the slop-tickets server's address"},
+		"slop-tickets bad url":  {"ticketing: {system: slop-tickets, url: 'tickets:7420'}\n", "ticketing.url: want the slop-tickets server's address"},
+		"url with a password":   {"ticketing: {system: slop-tickets, url: 'https://me:secret@x'}\n", "ticketing.url: want the slop-tickets server's address"},
+		"url of another system": {"ticketing: {url: 'https://x'}\n", "ticketing.url and ticketing.token_file are for"},
+		"token of another":      {"ticketing: {system: github, token_file: t}\n", "ticketing.url and ticketing.token_file are for"},
 		"slop-tickets section":  {"ticketing: {slop-tickets: {url: 'https://x'}}\n", "field slop-tickets not found"},
 		"duplicate repo":        {"repos: [{name: a, path: /a}, {name: a, path: /b}]\n", `repos[1].name: "a" is listed twice`},
 		"unnamed repo":          {"repos: [{path: /a}]\n", "repos[0].name: is empty"},
@@ -145,6 +149,24 @@ func TestInvalidConfigsNameTheField(t *testing.T) {
 			assert.ErrorContains(t, err, tc.want)
 		})
 	}
+}
+
+func TestTheSlopTicketsServerIsNamedByItsURLAndATokenFile(t *testing.T) {
+	t.Parallel()
+	c, err := parse(t, "ticketing: {system: slop-tickets, url: 'http://127.0.0.1:7420'}\n")
+	require.NoError(t, err)
+	assert.True(t, c.Ticketing.Shared())
+	assert.Equal(t, "/etc/sb/slop-tickets.token", c.Ticketing.TokenFile, "beside the config, by default")
+	c, err = parse(t, "ticketing: {system: slop-tickets, url: 'https://tickets', token_file: ~/t}\n")
+	require.NoError(t, err)
+	assert.Equal(t, "/home/u/t", c.Ticketing.TokenFile)
+	_, err = parse(t, "ticketing: {system: slop-tickets, url: 'https://me:secret@x'}\n")
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), "secret")
+	c, err = parse(t, "")
+	require.NoError(t, err)
+	assert.False(t, c.Ticketing.Shared())
+	assert.Empty(t, c.Ticketing.TokenFile)
 }
 
 // An agent's record outlives its retained transcript by default, so the

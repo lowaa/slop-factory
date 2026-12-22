@@ -1,15 +1,15 @@
 {
-  "functions": 3535,
+  "functions": 3670,
   "cyclomatic": {
     "threshold": 15,
-    "mean": 3.6,
+    "mean": 3.63,
     "p90": 8,
     "max": 15,
     "over_threshold": 0
   },
   "cognitive": {
     "threshold": 20,
-    "mean": 2.99,
+    "mean": 3.01,
     "p90": 9,
     "max": 20,
     "over_threshold": 0
@@ -18,23 +18,23 @@
     {
       "file": "internal/daemon/daemon.go",
       "function": "(*Daemon).build",
-      "lines": 98,
+      "lines": 100,
       "cyclomatic": 11,
       "cognitive": 11
     },
     {
-      "file": "internal/config/effective.go",
-      "function": "(*Config).Effective",
-      "lines": 74,
-      "cyclomatic": 12,
-      "cognitive": 17
-    },
-    {
       "file": "internal/agents/resume.go",
       "function": "(*agent).resume",
-      "lines": 71,
-      "cyclomatic": 14,
-      "cognitive": 18
+      "lines": 82,
+      "cyclomatic": 15,
+      "cognitive": 19
+    },
+    {
+      "file": "internal/config/effective.go",
+      "function": "(*Config).Effective",
+      "lines": 75,
+      "cyclomatic": 12,
+      "cognitive": 17
     },
     {
       "file": "internal/agents/agent.go",
@@ -51,6 +51,13 @@
       "cognitive": 18
     },
     {
+      "file": "internal/daemon/daemon.go",
+      "function": "(*Daemon).routes",
+      "lines": 63,
+      "cyclomatic": 1,
+      "cognitive": 0
+    },
+    {
       "file": "internal/harness/agy/profile.go",
       "function": "(*Harness).command",
       "lines": 59,
@@ -58,11 +65,11 @@
       "cognitive": 13
     },
     {
-      "file": "internal/daemon/daemon.go",
-      "function": "(*Daemon).routes",
-      "lines": 58,
-      "cyclomatic": 1,
-      "cognitive": 0
+      "file": "internal/agents/effects.go",
+      "function": "(*agent).ending",
+      "lines": 57,
+      "cyclomatic": 9,
+      "cognitive": 12
     },
     {
       "file": "internal/retention/media.go",
@@ -70,13 +77,6 @@
       "lines": 57,
       "cyclomatic": 12,
       "cognitive": 18
-    },
-    {
-      "file": "internal/agents/effects.go",
-      "function": "(*agent).ending",
-      "lines": 56,
-      "cyclomatic": 9,
-      "cognitive": 12
     },
     {
       "file": "internal/upgrade/source.go",

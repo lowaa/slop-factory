@@ -100,3 +100,13 @@ func clockTime(t, now time.Time) string {
 	}
 	return t.Format("Jan 2 15:04")
 }
+
+// TicketsAway says on one line that the tickets can't be read, since when
+// and what that means; "" when they can.
+func TicketsAway(st *api.Status, now time.Time) string {
+	if st.TicketFeed == nil {
+		return ""
+	}
+	why, _, _ := strings.Cut(st.TicketFeed.Error, "\n")
+	return fmt.Sprintf("tickets unreachable since %s: agents carry on, no new tickets start (%s)", clockTime(st.TicketFeed.Since, now), why)
+}

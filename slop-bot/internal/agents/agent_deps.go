@@ -73,7 +73,9 @@ type agentHost interface {
 	reportLimit(ctx context.Context, name string, l *harness.Limit)
 	retain(ctx context.Context, id ident.AgentID)
 	cleanup(ctx context.Context, id ident.AgentID, ticket ident.TicketID, keepWorktrees bool)
-	advanceTo(ctx context.Context, by ident.Principal, id ident.TicketID, target tickets.Status) error
+	advanceTo(ctx context.Context, by ident.Principal, id ident.TicketID, target tickets.Status, comment string) (said bool, err error)
+	commentsApart() bool
+	shared() bool
 	afterGiveUp(ctx context.Context, id ident.AgentID, ticket ident.TicketID, why string) error
 	requeue(ctx context.Context, id ident.AgentID, held []*harness.Message)
 	requeueHeld(ctx context.Context, held []*harness.Message) error

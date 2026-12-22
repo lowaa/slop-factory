@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
+	"github.com/lowaa/slop-factory/slop-bot/internal/hosts"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ticketsvc"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/local"
@@ -490,4 +491,97 @@ func TestDiscussionsReadTheirCommentsInOneList(t *testing.T) {
 	assert.Len(t, got, 3)
 	assert.Equal(t, gets, r.store.gets.Load(), "no ticket is read on its own")
 	assert.Equal(t, lists+1, r.store.lists.Load())
+}
+
+const sharedYAML = baseYAML + "ticketing: {system: slop-tickets, url: 'http://127.0.0.1:1', token_file: /token}\n"
+
+// newSharedRig is newRig for a host, m-den, whose tickets others work too.
+func newSharedRig(t *testing.T) *rig {
+	t.Helper()
+	r := newRig(t)
+	cfg, err := config.Parse([]byte(sharedYAML), "/c", "/h")
+	require.NoError(t, err)
+	r.svc = ticketsvc.New(&ticketsvc.Options{
+		Tickets: r.store, Config: cfg, User: user, Machine: "m-den", Live: r.live, Autonomy: r.autonomy, Teller: r.teller,
+	})
+	return r
+}
+
+func (r *rig) claim(t *testing.T, id ident.TicketID, by *tickets.Machine) *tickets.Ticket {
+	t.Helper()
+	tk, err := r.store.Claim(t.Context(), ident.UserPrincipal(), id, by)
+	require.NoError(t, err)
+	return tk
+}
+
+func TestATicketSaysWhichOtherHostWorksIt(t *testing.T) {
+	t.Parallel()
+	r := newSharedRig(t)
+	theirs := r.userTicket(t, &tickets.NewTicket{Title: "theirs"})
+	assert.Empty(t, r.svc.WorkedOn(theirs), "nobody does")
+	theirs = r.claim(t, theirs.ID, &tickets.Machine{ID: "m-attic", Provides: []string{"host:attic"}})
+	assert.Equal(t, "attic", r.svc.WorkedOn(theirs))
+	mine := r.userTicket(t, &tickets.NewTicket{Title: "mine"})
+	assert.Empty(t, r.svc.WorkedOn(r.claim(t, mine.ID, &tickets.Machine{ID: "m-den"})))
+	ended := *theirs
+	ended.Status = tickets.StatusCancelled
+	assert.Empty(t, r.svc.WorkedOn(&ended))
+	assert.Empty(t, newRig(t).svc.WorkedOn(theirs), "with tickets of its own, a host is alone")
+}
+
+// What another host is to run is judged by that host's config, not this
+// one's; what may run here is still checked here.
+func TestATicketForAnotherHostMayNameWhatThisOneLacks(t *testing.T) {
+	t.Parallel()
+	r := newSharedRig(t)
+	nt := func(needs ...string) *tickets.NewTicket {
+		return &tickets.NewTicket{Title: "t", Repos: []string{"elsewhere"}, Agent: tickets.AgentSpec{Harness: "pi"}, Needs: needs}
+	}
+	_, err := r.svc.Create(t.Context(), ident.UserPrincipal(), nt(), &ticketsvc.Filing{})
+	require.Error(t, err)
+	_, err = r.svc.Create(t.Context(), ident.UserPrincipal(), nt("host:den"), &ticketsvc.Filing{})
+	require.Error(t, err)
+	filed, err := r.svc.Create(t.Context(), ident.UserPrincipal(), nt("host:attic"), &ticketsvc.Filing{})
+	require.NoError(t, err)
+	require.NoError(t, r.svc.SpecError(filed))
+	assert.Contains(t, r.svc.UnmetNeeds(filed), "this host doesn't have elsewhere")
+	assert.Contains(t, r.svc.UnmetNeeds(filed), "this host doesn't run pi")
+	_, err = newRig(t).svc.Create(t.Context(), ident.UserPrincipal(), nt("host:attic"), &ticketsvc.Filing{})
+	require.Error(t, err, "no other host shares these")
+}
+
+func TestASpecChangeOfATicketWorkedElsewhereIsRefused(t *testing.T) {
+	t.Parallel()
+	r := newSharedRig(t)
+	tk := r.userTicket(t, &tickets.NewTicket{Title: "theirs"})
+	r.claim(t, tk.ID, &tickets.Machine{ID: "m-attic", Provides: []string{"host:attic"}})
+	model := "other"
+	_, err := r.svc.Update(t.Context(), ident.UserPrincipal(), tk.ID, &tickets.TicketChange{}, &ticketsvc.SpecChange{Model: &model})
+	require.ErrorIs(t, err, hosts.ErrElsewhere)
+	assert.ErrorContains(t, err, "is on attic")
+}
+
+// The repos of a ticket another host works, or will, are that host's to
+// know.
+func TestReposThisHostLacksMayBeSetOnlyOnAnothersTicket(t *testing.T) {
+	t.Parallel()
+	r := newSharedRig(t)
+	repos := []string{"elsewhere"}
+	set := func(id ident.TicketID, needs *[]string) error {
+		_, err := r.svc.Update(t.Context(), ident.UserPrincipal(), id, &tickets.TicketChange{Repos: &repos, Needs: needs}, nil)
+		return err
+	}
+	anyones := r.userTicket(t, &tickets.NewTicket{Title: "anyone's"})
+	require.Error(t, set(anyones.ID, nil))
+	require.Error(t, set(anyones.ID, &[]string{"host:den"}))
+	require.NoError(t, set(anyones.ID, &[]string{"host:attic"}), "as it will be")
+	theirs := r.userTicket(t, &tickets.NewTicket{Title: "theirs"})
+	r.claim(t, theirs.ID, &tickets.Machine{ID: "m-attic", Provides: []string{"host:attic"}})
+	require.NoError(t, set(theirs.ID, nil))
+	require.ErrorIs(t, set("999", nil), tickets.ErrNotFound)
+
+	alone := newRig(t)
+	own := alone.userTicket(t, &tickets.NewTicket{Title: "own"})
+	_, err := alone.svc.Update(t.Context(), ident.UserPrincipal(), own.ID, &tickets.TicketChange{Repos: &repos}, nil)
+	require.Error(t, err)
 }

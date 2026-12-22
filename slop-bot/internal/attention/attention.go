@@ -4,6 +4,7 @@ package attention
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -70,7 +71,13 @@ func (c *Collector) Collect(ctx context.Context) (*api.Attention, error) {
 	r := &run{out: &api.Attention{Items: []api.AttentionItem{}}, live: live, stalled: map[ident.AgentID]int{}}
 	steps := []func(context.Context, *run) error{c.asks, c.discussions, c.merges, c.stalls, c.unassigned, c.checks, c.messages}
 	for _, step := range steps {
-		if err := step(ctx, r); err != nil {
+		err := step(ctx, r)
+		if errors.Is(err, tickets.ErrUnreachable) {
+			// An item, so that the list can't be taken for the whole of it.
+			r.away(err)
+			continue
+		}
+		if err != nil {
 			return nil, fmt.Errorf("attention: %w", err)
 		}
 	}
@@ -86,6 +93,18 @@ type run struct {
 	live []*state.Agent
 	// stalled is each stalled agent's item, by index.
 	stalled map[ident.AgentID]int
+}
+
+// away adds that what is in the tickets can't be told, once.
+func (r *run) away(err error) {
+	const check = "tickets, server"
+	for i := range r.out.Items {
+		if r.out.Items[i].Check == check {
+			return
+		}
+	}
+	r.add(&api.AttentionItem{Kind: KindDoctor, Count: 1, Check: check,
+		Text: "discussions, merges and unassigned tickets can't be told: " + err.Error()})
 }
 
 func (r *run) add(it *api.AttentionItem) { r.out.Items = append(r.out.Items, *it) }

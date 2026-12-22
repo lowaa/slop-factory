@@ -2,6 +2,7 @@ package statusview
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -119,18 +120,18 @@ const chrome = 3
 
 func (m *Model) pageSize() int {
 	lines := chrome
-	if m.hostLine() != "" {
-		lines++
-	}
+	lines += len(m.banners())
 	return max(m.height-lines, 1)
 }
 
-// hostLine is the host's state, above the header while it is out of service.
-func (m *Model) hostLine() string {
+// banners are the lines above the header: the host's state while it is out
+// of service, and the tickets while they can't be read.
+func (m *Model) banners() []string {
 	if m.status == nil {
-		return ""
+		return nil
 	}
-	return Host(m.status.Host, m.clock.Now())
+	now := m.clock.Now()
+	return slices.DeleteFunc([]string{Host(m.status.Host, now), TicketsAway(m.status, now)}, func(s string) bool { return s == "" })
 }
 
 func (m *Model) pages() int {
@@ -175,10 +176,7 @@ func (m *Model) View() tea.View {
 	t := table.New(table.WithColumns(tcols), table.WithRows(trows), table.WithStyles(styles),
 		table.WithWidth(sum(cols)+2*len(cols)), table.WithHeight(m.pageSize()+1), table.WithFocused(false))
 	footer := fmt.Sprintf("page %d/%d  ←/→ page  q quit", m.page+1, m.pages())
-	lines := []string{m.headerLine(), t.View(), footer}
-	if host := m.hostLine(); host != "" {
-		lines = append([]string{host}, lines...)
-	}
+	lines := append(m.banners(), m.headerLine(), t.View(), footer)
 	v := tea.NewView(strings.Join(lines, "\n"))
 	v.AltScreen = true
 	return v

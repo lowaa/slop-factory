@@ -8,6 +8,7 @@ import (
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/briefing"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
+	"github.com/lowaa/slop-factory/slop-bot/internal/hosts"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
 	"github.com/lowaa/slop-factory/ticketing/ident"
@@ -39,7 +40,10 @@ type recovery struct {
 	agents           recoveryRecords
 	tickets          ticketReader
 	requiredAssignee tickets.UserID
-	harnesses        Harnesses
+	// machine, where hosts share the tickets, is this one's: another's
+	// tickets have their agents there.
+	machine   ident.MachineID
+	harnesses Harnesses
 	// rotate issues the resumed conversation's token (handOver.rotate).
 	rotate func(ctx context.Context, id ident.AgentID) (string, error)
 	// workspace and worktreesOf make the resumed harness's workspace
@@ -72,11 +76,15 @@ func (m *Manager) newRecovery(agents *state.Agents) *recovery {
 	if m.opts.RequireAssignment {
 		owner = m.opts.User
 	}
+	var machine ident.MachineID
+	if m.shared() {
+		machine = m.opts.Machine
+	}
 	var workflow func(ctx context.Context, id ident.TicketID) (*state.Workflow, error)
 	if m.opts.State != nil {
 		workflow = m.opts.State.Workflow.Find
 	}
-	return &recovery{requiredAssignee: owner,
+	return &recovery{requiredAssignee: owner, machine: machine,
 		agents: agents, tickets: m.opts.Tickets, harnesses: m.opts.Harnesses,
 		rotate:    func(ctx context.Context, id ident.AgentID) (string, error) { return m.handOver.rotate(ctx, id) },
 		workspace: m.workspace, worktreesOf: m.worktreesOf,
@@ -180,6 +188,11 @@ func (v *recovery) resumeTicket(ctx context.Context, a *state.Agent) (*tickets.T
 	}
 	if v.requiredAssignee != "" && (t.AssigneeID != v.requiredAssignee || t.Status.Terminal()) {
 		return nil, tickets.ErrNotPermitted
+	}
+	if v.machine != "" {
+		if err := hosts.Elsewhere(t, v.machine); err != nil {
+			return nil, err
+		}
 	}
 	return t, nil
 }

@@ -70,6 +70,7 @@ CREATE TABLE agents_new (
   move_effort TEXT NOT NULL DEFAULT '',
   move_turning INTEGER NOT NULL DEFAULT 0 CHECK (move_turning IN (0, 1)),
   handover_from TEXT NOT NULL DEFAULT '',
+  discussing INTEGER NOT NULL DEFAULT 0,
   CHECK (
     (mode = 'attached' AND lease_holder <> '' AND lease_expires_at IS NOT NULL)
     OR (mode = 'programmatic' AND lease_holder = '' AND lease_expires_at IS NULL)
@@ -81,12 +82,12 @@ CREATE TABLE agents_new (
 INSERT INTO agents_new (
   id, ticket_id, harness, driver, model, effort, conversation_id, mode, lease_holder, lease_expires_at,
   tui_session, pool, state, state_since, progress_note, token_hash, created_at, ended_at, given_up,
-  conversation_dir, moved_to, move_model, move_effort, move_turning, handover_from
+  conversation_dir, moved_to, move_model, move_effort, move_turning, handover_from, discussing
 )
 SELECT
   id, ticket_id, harness, driver, model, effort, conversation_id, mode, lease_holder, lease_expires_at,
   tui_session, pool, state, state_since, progress_note, token_hash, created_at, ended_at, given_up,
-  conversation_dir, moved_to, move_model, move_effort, move_turning, handover_from
+  conversation_dir, moved_to, move_model, move_effort, move_turning, handover_from, discussing
 FROM agents;
 
 DROP TABLE agents;
@@ -205,6 +206,7 @@ CREATE TABLE agents_old (
   move_effort TEXT NOT NULL DEFAULT '',
   move_turning INTEGER NOT NULL DEFAULT 0 CHECK (move_turning IN (0, 1)),
   handover_from TEXT NOT NULL DEFAULT '',
+  discussing INTEGER NOT NULL DEFAULT 0,
   CHECK (
     (mode = 'attached' AND lease_holder <> '' AND lease_expires_at IS NOT NULL)
     OR (mode = 'programmatic' AND lease_holder = '' AND lease_expires_at IS NULL)
@@ -215,13 +217,13 @@ CREATE TABLE agents_old (
 INSERT INTO agents_old (
   id, ticket_id, harness, driver, model, effort, conversation_id, mode, lease_holder, lease_expires_at,
   tui_session, pool, state, state_since, progress_note, token_hash, created_at, ended_at, given_up,
-  conversation_dir, moved_to, move_model, move_effort, move_turning, handover_from
+  conversation_dir, moved_to, move_model, move_effort, move_turning, handover_from, discussing
 )
 SELECT
   id, ticket_id, harness, driver, model, effort, conversation_id, mode, lease_holder, lease_expires_at,
   tui_session, CASE WHEN pool IN ('normal', 'urgent') THEN pool ELSE 'normal' END,
   state, state_since, progress_note, token_hash, created_at, ended_at, given_up, conversation_dir,
-  moved_to, move_model, move_effort, move_turning, handover_from
+  moved_to, move_model, move_effort, move_turning, handover_from, discussing
 FROM agents;
 DROP TABLE agents;
 ALTER TABLE agents_old RENAME TO agents;

@@ -54,9 +54,11 @@ type Ticket struct {
 	// The labels a host must provide to work it.
 	Needs []string `protobuf:"bytes,23,rep,name=needs,proto3" json:"needs,omitempty"`
 	// Why this host can't start it, when it lacks some of them.
-	UnmetNeeds    string       `protobuf:"bytes,24,opt,name=unmet_needs,json=unmetNeeds,proto3" json:"unmet_needs,omitempty"`
-	Workflow      *Workflow    `protobuf:"bytes,25,opt,name=workflow,proto3" json:"workflow,omitempty"`
-	GithubIssue   *GitHubIssue `protobuf:"bytes,26,opt,name=github_issue,json=githubIssue,proto3" json:"github_issue,omitempty"`
+	UnmetNeeds string `protobuf:"bytes,24,opt,name=unmet_needs,json=unmetNeeds,proto3" json:"unmet_needs,omitempty"`
+	// The other host that works it, where hosts share the tickets.
+	WorkedOn      string       `protobuf:"bytes,25,opt,name=worked_on,json=workedOn,proto3" json:"worked_on,omitempty"`
+	Workflow      *Workflow    `protobuf:"bytes,26,opt,name=workflow,proto3" json:"workflow,omitempty"`
+	GithubIssue   *GitHubIssue `protobuf:"bytes,27,opt,name=github_issue,json=githubIssue,proto3" json:"github_issue,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -255,6 +257,13 @@ func (x *Ticket) GetNeeds() []string {
 func (x *Ticket) GetUnmetNeeds() string {
 	if x != nil {
 		return x.UnmetNeeds
+	}
+	return ""
+}
+
+func (x *Ticket) GetWorkedOn() string {
+	if x != nil {
+		return x.WorkedOn
 	}
 	return ""
 }
@@ -2275,7 +2284,7 @@ var File_slopbot_v1_ticket_proto protoreflect.FileDescriptor
 const file_slopbot_v1_ticket_proto_rawDesc = "" +
 	"\n" +
 	"\x17slopbot/v1/ticket.proto\x12\n" +
-	"slopbot.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x17slopbot/v1/common.proto\x1a\x15slopbot/v1/debt.proto\x1a\x18slopbot/v1/options.proto\"\xe0\a\n" +
+	"slopbot.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x17slopbot/v1/common.proto\x1a\x15slopbot/v1/debt.proto\x1a\x18slopbot/v1/options.proto\"\xfd\a\n" +
 	"\x06Ticket\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x12\n" +
@@ -2310,9 +2319,10 @@ const file_slopbot_v1_ticket_proto_rawDesc = "" +
 	"updated_at\x18\x16 \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\x12\x14\n" +
 	"\x05needs\x18\x17 \x03(\tR\x05needs\x12\x1f\n" +
 	"\vunmet_needs\x18\x18 \x01(\tR\n" +
-	"unmetNeeds\x120\n" +
-	"\bworkflow\x18\x19 \x01(\v2\x14.slopbot.v1.WorkflowR\bworkflow\x12:\n" +
-	"\fgithub_issue\x18\x1a \x01(\v2\x17.slopbot.v1.GitHubIssueR\vgithubIssue\"\x89\x01\n" +
+	"unmetNeeds\x12\x1b\n" +
+	"\tworked_on\x18\x19 \x01(\tR\bworkedOn\x120\n" +
+	"\bworkflow\x18\x1a \x01(\v2\x14.slopbot.v1.WorkflowR\bworkflow\x12:\n" +
+	"\fgithub_issue\x18\x1b \x01(\v2\x17.slopbot.v1.GitHubIssueR\vgithubIssue\"\x89\x01\n" +
 	"\bWorkflow\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x12\n" +
 	"\x04role\x18\x02 \x01(\tR\x04role\x12\x14\n" +

@@ -116,7 +116,7 @@ func (v *views) ticket(t *tickets.Ticket) *api.Ticket {
 	if err := v.svc.SpecError(t); err != nil {
 		out.SpecError = err.Error()
 	}
-	out.UnmetNeeds = v.svc.UnmetNeeds(t)
+	out.UnmetNeeds, out.WorkedOn = v.svc.UnmetNeeds(t), v.svc.WorkedOn(t)
 	return &out
 }
 

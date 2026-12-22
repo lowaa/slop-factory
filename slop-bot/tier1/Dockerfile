@@ -31,16 +31,21 @@ WORKDIR /srv
 
 COPY --chown=bot:bot ticketing/go.mod ticketing/go.sum ./ticketing/
 COPY --chown=bot:bot slop-bot/go.mod slop-bot/go.sum ./slop-bot/
+COPY --chown=bot:bot slop-tickets/go.mod slop-tickets/go.sum ./slop-tickets/
 # A workspace of just the modules slop-bot uses, rather than the repo-level
-# go.work, whose other entries aren't in this context.
-RUN go work init ./slop-bot ./ticketing && test -f go.work && cd slop-bot && go mod download
+# go.work, whose other entries aren't in this context. slop-tickets is apart:
+# slop-bot's tests run it, and slop-bot isn't built with it.
+RUN go work init ./slop-bot ./ticketing && go work use ./slop-tickets && test -f go.work \
+  && (cd slop-bot && go mod download) && (cd slop-tickets && go mod download)
 
 COPY --chown=bot:bot ticketing ./ticketing
+COPY --chown=bot:bot slop-tickets ./slop-tickets
 COPY --chown=bot:bot slop-bot ./slop-bot
 WORKDIR /srv/slop-bot
 
 # Compiled while there is a network, so the run, which has none, only links.
 RUN go test -race -count=1 -run '^$' ./... \
+  && go build -o /dev/null ../slop-tickets/cmd/slop-tickets \
   && chmod -R a+rwX /gopath /gocache
 
 # GOPROXY=off: a module the build somehow lacks fails at once in the

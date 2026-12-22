@@ -156,7 +156,9 @@ func (a *agent) timerDue(e agentfsm.StartTimer) <-chan time.Time {
 // settleFacts reads what a turn's end settles on, trying again, with a
 // backoff, until every read answers: a read that failed taken as nothing
 // there would settle a turn wrongly (nudge an agent waiting on the user,
-// idle one in discussion). A ticket gone is an answer: nothing to say.
+// idle one in discussion). A ticket gone is an answer: nothing to say. While
+// the ticketing system is away the turn waits to settle, unless a question
+// asked or a message come meanwhile settles it whatever the ticket says.
 func (a *agent) settleFacts(ctx context.Context, e agentfsm.LoadSettleFacts) (agentfsm.Event, bool) {
 	var wait time.Duration
 	for {
@@ -185,14 +187,27 @@ func (a *agent) readSettleFacts(ctx context.Context, e agentfsm.LoadSettleFacts)
 	switch {
 	case err == nil:
 		f.Discussion, f.Blockers = t.Status == tickets.StatusDiscussion, len(t.BlockedBy) > 0
-	case !errors.Is(err, tickets.ErrNotFound):
+	case !errors.Is(err, tickets.ErrNotFound) && !errors.Is(err, tickets.ErrUnreachable):
 		return f, err
 	}
-	pending, err := a.deps.stores.messages.Pending(ctx, state.AgentParty(a.id))
-	if err != nil {
-		return f, err
+	if a.deps.host.shared() {
+		// Resolved already, on another host, and the agent not told yet:
+		// that is still what it waits for. Read before what is pending,
+		// which is where the resolution goes.
+		rec, err := a.deps.stores.records.Get(ctx, a.id)
+		if err != nil {
+			return f, err
+		}
+		f.Discussion = f.Discussion || rec.Discussing
+	}
+	pending, pendErr := a.deps.stores.messages.Pending(ctx, state.AgentParty(a.id))
+	if pendErr != nil {
+		return f, pendErr
 	}
 	f.Pending = len(pending) > 0
+	if errors.Is(err, tickets.ErrUnreachable) && !f.OpenAsks && !f.Pending {
+		return f, err
+	}
 	return f, nil
 }
 
@@ -524,12 +539,27 @@ func (a *agent) handOver(ctx context.Context, e agentfsm.HandOver) agentfsm.Even
 func (a *agent) finish(ctx context.Context, summary string) agentfsm.Event {
 	d := a.deps
 	by := ident.AgentPrincipal(a.id, a.ticket)
-	if err := d.host.advanceTo(ctx, by, a.ticket, tickets.StatusDone); err != nil {
-		return agentfsm.FinishFailed{When: a.now(), Err: err.Error()}
-	}
+	body, with := "", ""
 	if summary != "" {
+		body = "**Done.** " + summary
+		if !d.host.commentsApart() {
+			with = body
+		}
+	}
+	var said bool
+	var err error
+	for wait := time.Duration(0); ; {
+		if said, err = d.host.advanceTo(ctx, by, a.ticket, tickets.StatusDone, with); err == nil {
+			break
+		}
+		// Done was accepted: the agent isn't told otherwise for an outage.
+		if !errors.Is(err, tickets.ErrUnreachable) || !a.whenReachable(ctx, &wait) {
+			return agentfsm.FinishFailed{When: a.now(), Err: err.Error()}
+		}
+	}
+	if body != "" && !said {
 		op := &owed{what: "posting the summary", do: func(ctx context.Context) error {
-			_, err := a.deps.stores.tickets.Comment(ctx, by, a.ticket, "**Done.** "+summary)
+			_, err := a.deps.stores.tickets.Comment(ctx, by, a.ticket, body)
 			return err
 		}}
 		if !a.pay(ctx, op) {

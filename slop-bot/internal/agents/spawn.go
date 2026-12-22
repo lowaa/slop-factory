@@ -257,6 +257,10 @@ func (m *Manager) misconfigure(ctx context.Context, t *tickets.Ticket, cause err
 	case errors.Is(err, tickets.ErrStatusChanged):
 		m.tellUser(ctx, "", fmt.Sprintf("ticket %s's agent couldn't run: %v. The ticket changed meanwhile, so it wasn't parked as misconfigured.", t.ID, cause))
 		return fmt.Errorf("%w: ticket %s: %w", errMisconfigured, t.ID, cause)
+	case errors.Is(err, tickets.ErrUnreachable):
+		// Not parked, so tried again once the system is back.
+		m.opts.Logger.Warn("agents: a ticket's agent couldn't run, and its ticket can't be marked so now", "ticket", t.ID, "err", errors.Join(cause, err))
+		return fmt.Errorf("%w: ticket %s: %w", errMisconfigured, t.ID, cause)
 	case err != nil:
 		m.opts.Logger.Warn("agents: marking a ticket misconfigured", "ticket", t.ID, "err", err)
 	}
@@ -307,15 +311,9 @@ func (m *Manager) abortStart(ctx context.Context, a *agent, t *tickets.Ticket, c
 	m.failStart(ctx, a.id, t, cause)
 }
 
-// endRecord ends an agent this daemon runs no machine for, from its
-// record, as done: its machine is restored and ended, and its own end
-// (agentfsm.RunEnd) cleans up and records it.
-func (m *Manager) endRecord(ctx context.Context, rec *state.Agent, reason string) {
-	m.endRestored(ctx, rec, func(at agentfsm.When) agentfsm.Event { return agentfsm.End{When: at, Reason: reason} })
-}
-
-// releaseRecord is endRecord for an agent given up on before it got going:
-// it is released, and its ticket left for its caller to decide on.
+// releaseRecord ends an agent this daemon runs no machine for, from its
+// record, given up on before it got going: it is released, and its ticket
+// left for its caller to decide on.
 func (m *Manager) releaseRecord(ctx context.Context, rec *state.Agent, why string) {
 	m.endRestored(ctx, rec, func(at agentfsm.When) agentfsm.Event {
 		return agentfsm.GiveUp{When: at, Why: why, LeaveTicket: true, Keep: rec.HandoverFrom != ""}
@@ -655,33 +653,69 @@ func (m *Manager) resumeAll(ctx context.Context) error {
 		return err
 	}
 	for _, a := range live {
-		t := checked[a.Ticket]
-		ending := t != nil && m.shouldEnd(t)
-		if a.Mode == state.ModeAttached && !ending {
-			m.dropLostPermissions(ctx, a)
-			m.adoptAttached(ctx, a)
+		if t := checked[a.Ticket]; t != nil || a.MovedTo.Harness == "" {
+			m.resumeOne(ctx, a, t)
 			continue
 		}
-		resumes := !ending && a.ConversationID != "" && a.ParkedAt == nil
-		// A session that outlived the daemon may have its requests pending
-		// still: its resume settles their asks (settleAsks).
-		if !resumes || !m.adoptable(a) {
-			m.dropLostPermissions(ctx, a)
-		}
-		switch {
-		case ending:
-			m.endForTicket(ctx, a, t.Status)
-		case a.MovedTo.Harness != "":
-			m.endMoved(ctx, a)
-		case a.ConversationID == "":
-			m.releaseRecord(ctx, a, "it never started a conversation to resume")
-		case a.ParkedAt != nil:
-			m.adoptParked(ctx, a)
-		default:
-			m.resumeRecorded(ctx, a)
-		}
+		m.starts.Go(func() { m.resumeMoved(a) })
 	}
 	return nil
+}
+
+// resumeOne brings one agent back, as resumeAll says. t is its ticket; nil
+// when it couldn't be read.
+func (m *Manager) resumeOne(ctx context.Context, a *state.Agent, t *tickets.Ticket) {
+	ending := t != nil && m.shouldEnd(t)
+	if !ending && m.workedElsewhere(t) {
+		m.dropLostPermissions(ctx, a)
+		m.endTaken(ctx, a, t)
+		return
+	}
+	if a.Mode == state.ModeAttached && !ending {
+		m.dropLostPermissions(ctx, a)
+		m.adoptAttached(ctx, a)
+		return
+	}
+	resumes := !ending && a.ConversationID != "" && a.ParkedAt == nil
+	// A session that outlived the daemon may have its requests pending
+	// still: its resume settles their asks (settleAsks).
+	if !resumes || !m.adoptable(a) {
+		m.dropLostPermissions(ctx, a)
+	}
+	switch {
+	case ending:
+		m.endForTicket(ctx, a, t.Status)
+	case a.MovedTo.Harness != "":
+		m.endMoved(ctx, a)
+	case a.ConversationID == "":
+		m.releaseRecord(ctx, a, "it never started a conversation to resume")
+	case a.ParkedAt != nil:
+		m.adoptParked(ctx, a)
+	default:
+		m.resumeRecorded(ctx, a)
+	}
+}
+
+// resumeMoved is resumeOne for an agent marked as moving whose ticket can't
+// be read yet: only the ticket says whether the move went ahead, and so
+// whether the agent goes on or makes way for its successor.
+func (m *Manager) resumeMoved(a *state.Agent) {
+	for {
+		select {
+		case <-m.opts.Clock.After(unreachableRetry):
+		case <-m.base.Done():
+			return
+		}
+		checked, err := m.resumeTickets(m.base, []*state.Agent{a})
+		if err != nil {
+			m.opts.Logger.Warn("agents: finishing a move cut short by a restart", "agent", a.ID, "err", err)
+			continue
+		}
+		if t := checked[a.Ticket]; t != nil {
+			m.resumeOne(m.base, a, t)
+			return
+		}
+	}
 }
 
 // Check all remote owners before starting even one conversation. If the
@@ -691,7 +725,7 @@ func (m *Manager) resumeTickets(ctx context.Context, live []*state.Agent) (map[i
 	for _, a := range live {
 		t, err := m.opts.Tickets.Get(ctx, a.Ticket)
 		if err != nil {
-			if m.opts.RequireAssignment || a.MovedTo.Harness != "" {
+			if m.opts.RequireAssignment || (a.MovedTo.Harness != "" && !errors.Is(err, tickets.ErrUnreachable)) {
 				return nil, fmt.Errorf("checking assignment before resuming %s: %w", a.ID, err)
 			}
 			continue

@@ -62,6 +62,14 @@ message GetDashboardResponse {
   Attention attention = 20;
   // Set while the user has the host cordoned or drained.
   Host host = 21;
+  // Set while the tickets can't be read: the lists of them are then empty.
+  TicketsAway tickets_away = 22;
+}
+
+// TicketsAway is why the tickets can't be read, and since when.
+message TicketsAway {
+  string error = 1;
+  string since = 2;
 }
 
 // Host is a host the user has taken out of service.
@@ -273,6 +281,8 @@ message Ticket {
   repeated string needs = 19;
   // Why this host can't start it, when it lacks some of them.
   string unmet_needs = 20;
+  // The other host that works it, where hosts share the tickets.
+  string worked_on = 21;
 }
 
 message Comment {

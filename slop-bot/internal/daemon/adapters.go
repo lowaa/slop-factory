@@ -71,6 +71,7 @@ type healthRoutes struct {
 	socket              string
 	feed                interface{ Health() tickets.FeedHealth }
 	host                hostReader
+	machine             ident.MachineID
 }
 
 func (h *healthRoutes) register(s *control.Server) {
@@ -78,7 +79,7 @@ func (h *healthRoutes) register(s *control.Server) {
 		out := &api.Health{
 			WebAddr: h.webAddr, ConfigFile: h.configFile,
 			Version: version.String(), APIVersion: api.Version, PID: os.Getpid(), StartedAt: h.startedAt(), Socket: h.socket,
-			TicketFeed: feedProblem(h.feed.Health()),
+			TicketFeed: feedProblem(h.feed.Health()), Machine: string(h.machine),
 		}
 		// A state.db that can't be read mustn't fail the one call that says
 		// the daemon is up.

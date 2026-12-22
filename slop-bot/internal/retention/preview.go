@@ -44,7 +44,9 @@ type planner struct {
 	chatOwners  map[int64]string
 	handled     int64
 	enforceFeed bool
-	groups      map[string]*Group
+	// shared is stores.shared.
+	shared bool
+	groups map[string]*Group
 	// A retained owner keeps everything it needs, transitively.
 	refs map[string][]string
 	keep time.Duration
@@ -65,6 +67,9 @@ func Inspect(ctx context.Context, paths *paths.Paths, cfg *config.Config, now ti
 func (p *planner) group(id string) *Group {
 	if p.groups[id] == nil {
 		p.groups[id] = &Group{ID: id, Records: map[string]int64{}, Hold: "missing ticket"}
+		if p.shared {
+			p.groups[id].Hold = "its ticket is on the ticket server"
+		}
 	}
 	return p.groups[id]
 }

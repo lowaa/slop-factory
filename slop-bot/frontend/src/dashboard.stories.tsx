@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, within } from "storybook/test";
 import { Example } from "./test/example";
-import { busy, draining } from "./test/fixtures";
+import { busy, draining, ticketsAway } from "./test/fixtures";
 
 export default {
   title: "Workspace/Dashboard",
@@ -81,3 +81,18 @@ export const Detail: StoryObj = {
   },
 };
 export const MobileDetail: StoryObj = { ...Detail, globals: phone };
+
+export const TicketsAway: StoryObj = {
+  render: () => <Example path="/?view=dashboard" initial={{ state: "connected", snapshot: ticketsAway }} />,
+  play: async ({ canvas }) => {
+    const banner = within(await canvas.findByRole("region", { name: "Tickets unreachable" }));
+    await expect(banner.getByText(/The agents carry on/)).toBeVisible();
+    await expect(banner.getByText(/connection refused/)).toBeVisible();
+    await expect(canvas.getAllByText("#7")[0]).toBeVisible();
+  },
+};
+
+export const TicketsAwayOnAPhone: StoryObj = {
+  ...TicketsAway, globals: { viewport: { value: "phone" } },
+  render: () => <Example dark path="/?view=dashboard" initial={{ state: "connected", snapshot: ticketsAway }} />,
+};

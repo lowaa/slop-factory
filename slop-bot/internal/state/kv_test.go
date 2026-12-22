@@ -3,6 +3,7 @@ package state_test
 import (
 	"context"
 	"errors"
+	"os"
 	"testing"
 	"time"
 
@@ -296,4 +297,35 @@ func TestUnreadableHarnessSettingsAreNotTreatedAsUnset(t *testing.T) {
 		return nil, nil
 	}})
 	require.ErrorContains(t, err, "reading setting harness.default")
+}
+
+func TestReadMachineIDReadsTheFileAsItIs(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	path := t.TempDir() + "/state.db"
+	_, ok, err := state.ReadMachineID(ctx, path)
+	require.NoError(t, err)
+	assert.False(t, ok)
+	assert.NoFileExists(t, path)
+
+	s, err := state.Open(ctx, &state.Options{Path: path, Logger: discardLogger(), Clock: newFakeClock()})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = s.Close() })
+	_, ok, err = state.ReadMachineID(ctx, path)
+	require.NoError(t, err)
+	assert.False(t, ok, "reading makes none")
+	made, err := s.Settings.MachineID(ctx)
+	require.NoError(t, err)
+	got, ok, err := state.ReadMachineID(ctx, path)
+	require.NoError(t, err)
+	assert.True(t, ok)
+	assert.Equal(t, made, got)
+}
+
+func TestReadMachineIDOfAFileThatIsNoDatabase(t *testing.T) {
+	t.Parallel()
+	path := t.TempDir() + "/state.db"
+	require.NoError(t, os.WriteFile(path, []byte("not a database, and longer than its header would be"), 0o600))
+	_, _, err := state.ReadMachineID(context.Background(), path)
+	require.ErrorContains(t, err, "reading the machine id")
 }

@@ -2,6 +2,7 @@ package reads
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"slices"
 	"strings"
@@ -39,6 +40,9 @@ func (s *Service) GetDashboard(ctx context.Context, _ *connect.Request[pb.GetDas
 	s.capacity(out, st)
 	out.Attention = attention(st.Attention)
 	out.Host = host(st.Host)
+	if p := st.TicketFeed; p != nil {
+		out.TicketsAway = &pb.TicketsAway{Error: display(p.Error), Since: stamp(p.Since)}
+	}
 	for i := range st.Agents {
 		a := agent(&st.Agents[i], now)
 		if a.State == string(state.StateWaitingMerge) {
@@ -53,7 +57,12 @@ func (s *Service) GetDashboard(ctx context.Context, _ *connect.Request[pb.GetDas
 		}
 		out.Agents = append(out.Agents, a)
 	}
-	if err := s.work(ctx, out); err != nil {
+	// The agents are still there to see, and to steer, without the tickets.
+	if err := s.work(ctx, out); errors.Is(err, tickets.ErrUnreachable) {
+		if out.TicketsAway == nil {
+			out.TicketsAway = &pb.TicketsAway{Error: display(err.Error()), Since: stamp(now)}
+		}
+	} else if err != nil {
 		return nil, rpcError(err)
 	}
 	if err := s.details(ctx, out); err != nil {
@@ -108,6 +117,11 @@ func (s *Service) capacity(out *pb.GetDashboardResponse, st *api.Status) {
 
 func (s *Service) work(ctx context.Context, out *pb.GetDashboardResponse) error {
 	unfinished := slices.DeleteFunc(tickets.Statuses(), tickets.Status.Terminal)
+	ds, err := s.Debt(ctx)
+	if err != nil {
+		return err
+	}
+	out.Debt = debts(ds)
 	queue, err := tickets.ListAll(ctx, s.Tickets, &tickets.Query{Statuses: unfinished})
 	if err != nil {
 		return err
@@ -118,9 +132,7 @@ func (s *Service) work(ctx context.Context, out *pb.GetDashboardResponse) error 
 	}
 	out.Queue = s.summaries(ctx, queue)
 	out.RecentCompletions = s.summaries(ctx, recent)
-	ds, err := s.Debt(ctx)
-	out.Debt = debts(ds)
-	return err
+	return nil
 }
 
 func host(h *api.Host) *pb.Host {

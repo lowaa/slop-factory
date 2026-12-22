@@ -2,11 +2,14 @@ package agents
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentfsm"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
+	"github.com/lowaa/slop-factory/slop-bot/internal/hosts"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
 	"github.com/lowaa/slop-factory/ticketing/ident"
@@ -32,11 +35,13 @@ func (a *agent) resume(ctx context.Context, w *agentWork, e agentfsm.ResumeConv)
 			// come, and leaves the agent for the next start.
 			a.post(agentfsm.StopBegun{When: a.now()})
 		}
-		return agentfsm.ResumeFailed{When: a.now(), Gen: e.Gen, Err: resumeFailure(e, err)}, true
+		return agentfsm.ResumeFailed{When: a.now(), Gen: e.Gen, Err: resumeFailure(e, err), Keep: errors.Is(err, hosts.ErrElsewhere)}, true
 	}
-	ctx, cancel := withTimeout(ctx, d.clock, d.startTimeout)
-	defer cancel()
-	defer context.AfterFunc(d.base, cancel)()
+	unbounded, end := context.WithCancel(ctx)
+	defer end()
+	defer context.AfterFunc(d.base, end)()
+	ctx, cancel := withTimeout(unbounded, d.clock, d.startTimeout)
+	defer func() { cancel() }()
 	if !e.Adopt {
 		// The start's own bound, from when its place was had: waiting out
 		// a start in flight doesn't spend the resume's.
@@ -63,7 +68,10 @@ func (a *agent) resume(ctx context.Context, w *agentWork, e agentfsm.ResumeConv)
 		adopted bool
 	)
 	if e.Adopt {
-		s, adopted, err = d.recovery.resumeConv(ctx, rec, e.AdoptOnly)
+		s, adopted, err = a.adoptConv(unbounded, rec, e.AdoptOnly)
+		// It may have waited past the bound: what is left has one of its own.
+		cancel()
+		ctx, cancel = withTimeout(unbounded, d.clock, d.startTimeout)
 	} else {
 		s, err = d.recovery.start(ctx, rec)
 	}
@@ -99,6 +107,24 @@ func (a *agent) resume(ctx context.Context, w *agentWork, e agentfsm.ResumeConv)
 	d.host.syncNow(ctx, a.ticket)
 	a.pump(w, sess, e.Gen)
 	return nil, false
+}
+
+// adoptConv takes the agent's session back, or starts one that resumes its
+// conversation. A ticket that can't be read says nothing of the agent: it
+// waits, for as long as that takes, and isn't given up on. Each try has a
+// start's time.
+func (a *agent) adoptConv(ctx context.Context, rec *state.Agent, adoptOnly bool) (s *started, adopted bool, err error) {
+	try := func() (*started, bool, error) {
+		ctx, cancel := withTimeout(ctx, a.deps.clock, a.deps.startTimeout)
+		defer cancel()
+		return a.deps.recovery.resumeConv(ctx, rec, adoptOnly)
+	}
+	for wait := time.Duration(0); ; {
+		s, adopted, err = try()
+		if !errors.Is(err, tickets.ErrUnreachable) || !a.whenReachable(ctx, &wait) {
+			return s, adopted, err
+		}
+	}
 }
 
 // pausedDead leaves an agent with no process as it is, its host draining:
@@ -273,6 +299,11 @@ func (m *Manager) afterGiveUp(ctx context.Context, id ident.AgentID, ticket iden
 	t, err := m.opts.Tickets.Get(ctx, ticket)
 	if err != nil {
 		return err
+	}
+	if m.workedElsewhere(t) {
+		m.tellUser(ctx, id, fmt.Sprintf("agent %s was released: %s. Ticket %s is worked on %s. "+
+			"`slop-bot worktrees` lists what it left here.", id, why, t.ID, hosts.Other(t, m.opts.Machine)))
+		return nil
 	}
 	if t.Status == tickets.StatusPreparing || t.Status == tickets.StatusOpen {
 		_ = m.misconfigure(ctx, t, fmt.Errorf("its agent %s was released: %s", id, why))
