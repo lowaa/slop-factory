@@ -132,6 +132,9 @@ func (m *Manager) Attach(ctx context.Context, req *AttachRequest) (*Attachment, 
 		return nil, &state.LeaseHeldError{Holder: a.Lease.Holder, ExpiresAt: a.Lease.ExpiresAt}
 	}
 	r, ok := m.runner(a.ID)
+	if !ok && m.isParked(a.ID) && m.slots.hostDraining() {
+		return nil, fmt.Errorf("%w: %w, and agent %s is paused until it is back in service (slop-bot uncordon)", ErrNoLiveAgent, ErrHostDraining, a.ID)
+	}
 	// A parked agent is resumed for the person, as for a message, but
 	// without one: a tell to an agent with open asks would answer them.
 	if !ok && req.Terminal == nil && m.wakeParked(a.ID) {

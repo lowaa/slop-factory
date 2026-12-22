@@ -55,6 +55,11 @@ const (
 	// EventDefaultHarnessChanged is the default harness switched, or reset,
 	// at run time.
 	EventDefaultHarnessChanged EventType = "default_harness.changed" // DefaultHarnessChangedPayload
+	// The host cordoned, draining, drained, and back in service (HostPayload).
+	EventHostCordoned   EventType = "host.cordoned"
+	EventHostDraining   EventType = "host.draining"
+	EventHostDrained    EventType = "host.drained"
+	EventHostUncordoned EventType = "host.uncordoned"
 	// EventConfigReloaded is the config file reloaded into the running
 	// daemon.
 	EventConfigReloaded EventType = "config.reloaded" // ConfigReloadedPayload
@@ -97,6 +102,12 @@ type StatePayload struct {
 	From   string `json:"from"`
 	To     string `json:"to"`
 	Reason string `json:"reason,omitempty"`
+}
+
+// HostPayload is the host events'.
+type HostPayload struct {
+	// Deadline is when a drain cuts short the turns still running.
+	Deadline time.Time `json:"deadline,omitzero"`
 }
 
 // QueuedPayload is EventQueued's.

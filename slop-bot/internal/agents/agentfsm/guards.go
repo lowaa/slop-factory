@@ -29,7 +29,7 @@ func guardOn[E Event](name string, fn func(c *agentCtx, ev E, in view) bool) gua
 // quiet is a Lifecycle in which a turn's end starts nothing new, and the
 // conversation's exit is expected.
 func quiet(in view) bool {
-	return in.Is(Attaching) || in.Is(Parking) || in.Is(Parked) || in.Is(Draining) || in.Is(Ending)
+	return in.Is(Attaching) || in.Is(Parking) || in.Is(Parked) || in.Is(Stopping) || in.Is(Ending)
 }
 
 // hasEnded is an agent whose activity has ended: only then has its owner
@@ -40,7 +40,7 @@ var hasEnded = when("ended", func(_ *agentCtx, _ Event, in view) bool { return i
 // for the hand-back.
 func held(in view) bool { return in.Is(Attached) || in.Is(Attaching) }
 
-// heldBy is held, or a hand-over under way that a drain overtook: the
+// heldBy is held, or a hand-over under way that a daemon stop overtook: the
 // person's lease is being taken, so the agent is theirs as much as when
 // Attaching.
 func heldBy(c *agentCtx, in view) bool { return held(in) || c.HandingOver }
@@ -73,6 +73,21 @@ func parkable(c *agentCtx, in view) bool {
 		!personMayBeIn && !c.HoldsSlot && !c.armed(GenRedeliver)
 }
 
+// pausable is an agent that a drain of its host may stop: between turns,
+// whatever it waits on, with nothing under way. Unlike parkable, one a
+// person may be in the session of is asked too: only its harness knows, and
+// refuses the stop if they are.
+func pausable(c *agentCtx, in view) bool {
+	return in.Is(Live) && !in.Is(Starting) && !in.Is(Attached) && in.Is(NoTurn) &&
+		in.Is(LifeLive) && convUp(c) && !c.Resuming && !c.FinishOwed
+}
+
+// cuttable is an agent whose turn a drain's timeout may cut short: in one,
+// or starting one, with no person in it.
+func cuttable(c *agentCtx, in view) bool {
+	return (in.Is(Turning) || in.Is(Starting)) && in.Is(LifeLive) && !heldBy(c, in) && convUp(c) && !c.Resuming && !c.FinishOwed
+}
+
 // deliverable is an agent a delivery can start a turn for now. A resume in
 // flight has armed the conversation it starts, but drops that conversation's
 // delivery outcomes until its Resumed, which delivers itself.
@@ -93,6 +108,8 @@ var (
 	})
 	canRetryLimit = when("ready to retry", func(c *agentCtx, _ Event, in view) bool { return deliverable(c, in) })
 	isParkable    = when("parkable", func(c *agentCtx, _ Event, in view) bool { return parkable(c, in) })
+	isPausable    = when("pausable", func(c *agentCtx, _ Event, in view) bool { return pausable(c, in) })
+	isCuttable    = when("in a turn of its own", func(c *agentCtx, _ Event, in view) bool { return cuttable(c, in) })
 	// Not while starting: the start's own delivery (a new agent's kick-off,
 	// sent outside the machine, or a hand-back's) is under way, and one
 	// racing it could take its messages from it. What comes meanwhile goes
@@ -120,7 +137,7 @@ var (
 		return isCurrentConv(c, ev) && !heldBy(c, in)
 	})
 	notHeldOrQuit = when("current, not held or stopping", func(c *agentCtx, ev Event, in view) bool {
-		return isCurrentConv(c, ev) && !heldBy(c, in) && !in.Is(Draining) && !in.Is(Parking) && !in.Is(Ending)
+		return isCurrentConv(c, ev) && !heldBy(c, in) && !in.Is(Stopping) && !in.Is(Parking) && !in.Is(Ending)
 	})
 
 	// Not while the user is asked for permission: the harness waits on
@@ -184,12 +201,12 @@ var (
 		return convUp(c) && ev.Call == c.Pending.Attach
 	})
 
-	// Nothing starts once a drain or an end has begun (the next daemon
+	// Nothing starts once a daemon stop or an end has begun (the next daemon
 	// resumes it), nor under a person, a park or a finish. A restart that
 	// finds an attach with no lease (the daemon stopped mid hand-back)
 	// restores Starting, so Attached is always a person's.
 	resumable = when("no conversation, nothing under way", func(c *agentCtx, _ Event, in view) bool {
-		return !convUp(c) && !heldBy(c, in) && !in.Is(Draining) && !in.Is(Ending) &&
+		return !convUp(c) && !heldBy(c, in) && !in.Is(Stopping) && !in.Is(Ending) &&
 			!in.Is(Parking) && !in.Is(Parked) && !in.Is(Finishing)
 	})
 	// A recovery past the limit gives the agent up rather than resume it.
@@ -201,7 +218,7 @@ var (
 	})
 	// A parked agent ended or given up meanwhile is not resumed.
 	unparkable = when("parked, live, no conversation", func(c *agentCtx, _ Event, in view) bool {
-		return in.Is(Live) && !convUp(c) && !in.Is(Draining) && !in.Is(Ending)
+		return in.Is(Live) && !convUp(c) && !in.Is(Stopping) && !in.Is(Ending)
 	})
 	// A restored agent attached with no lease, and nothing under way, had
 	// its hand-back cut short: the lease went, the resume didn't.
@@ -259,7 +276,7 @@ func classifyAttach(c *agentCtx, ev Attach, in view) attachVerdict {
 		return attachParked
 	case in.Is(Finishing):
 		return attachFinishing
-	case in.Is(Draining):
+	case in.Is(Stopping):
 		return attachStopping
 	// No conversation runs yet if one is being resumed.
 	case in.Is(Ending) || !convUp(c) || c.Resuming:
@@ -355,7 +372,7 @@ func refuseHandBack(c *agentCtx, ev HandBack, in view) handBackVerdict {
 	// first's answer.
 	case (!ev.Raised && ev.Holder != c.Holder) || c.Pending.HandBack != 0 || c.Resuming:
 		return handBackNotYours
-	case in.Is(Draining):
+	case in.Is(Stopping):
 		return handBackStopping
 	case !in.Is(LifeLive):
 		return handBackEnded
@@ -391,6 +408,7 @@ const (
 	exitStale exitVerdict = iota + 1
 	exitEnding
 	exitAbandonedAttach
+	exitCutTurn
 	exitExpected
 	exitJoinedQuit
 	exitClean
@@ -407,6 +425,8 @@ func classifyExit(c *agentCtx, ev HarnessExited, in view) exitVerdict {
 		return exitEnding
 	case in.Is(Attaching) && c.AttachAbandoned:
 		return exitAbandonedAttach
+	case stoppedMidTurn(c, in):
+		return exitCutTurn
 	case quiet(in):
 		return exitExpected
 	case in.Is(Attached):
@@ -417,6 +437,13 @@ func classifyExit(c *agentCtx, ev HarnessExited, in view) exitVerdict {
 		return exitClean
 	}
 	return exitCrash
+}
+
+// stoppedMidTurn is an agent stopped to park with a turn unfinished, which
+// it picks up when it next gets a slot: a drain cut the turn short, or
+// stopped the agent before it had settled where it waits.
+func stoppedMidTurn(c *agentCtx, in view) bool {
+	return c.ParkStopping && (in.Is(Busy) || in.Is(Starting) || in.Is(Turning) || in.Is(Settling))
 }
 
 // joinedExitOvertaken is the exit of a joined session whose hand-back the
@@ -438,6 +465,7 @@ var (
 	})
 	exitEnds      = exitIs("ending", exitEnding)
 	exitAbandons  = exitIs("attach given up", exitAbandonedAttach)
+	exitCuts      = exitIs("stopped mid-turn", exitCutTurn)
 	exitJoined    = exitIs("joined session quit", exitJoinedQuit)
 	exitIsClean   = exitIs("exit 0", exitClean)
 	exitIsCrash   = exitIs("exit non-zero", exitCrash)
@@ -538,20 +566,41 @@ func resumeOutcomeCurrent(c *agentCtx, ev Event) bool {
 	return false
 }
 
+// foundNoSession is an AdoptOnly resume with no session to take back.
+func foundNoSession(c *agentCtx, ev Event) bool {
+	e, ok := ev.(ResumeFailed)
+	return ok && e.NoSession && c.AdoptOnly
+}
+
+// lostTurn is an agent whose process went with a turn unfinished: it has
+// that to pick up, where one that waits on something only goes on waiting.
+func lostTurn(in view) bool {
+	return in.Is(Dead) || in.Is(Starting) || in.Is(Busy) || in.Is(Stalled)
+}
+
 var (
 	resumeCurrent = when("resume current", func(c *agentCtx, ev Event, _ view) bool { return resumeOutcomeCurrent(c, ev) })
 	resumeRuns    = when("resume current, not stopping", func(c *agentCtx, ev Event, in view) bool {
-		return resumeOutcomeCurrent(c, ev) && !in.Is(Draining) && !in.Is(Ending)
+		return resumeOutcomeCurrent(c, ev) && !in.Is(Stopping) && !in.Is(Ending)
 	})
 	resumeLandsStopping = when("resume current, stopping", func(c *agentCtx, ev Event, in view) bool {
 		_, ok := ev.(Resumed)
-		return ok && resumeOutcomeCurrent(c, ev) && (in.Is(Draining) || in.Is(Ending))
+		return ok && resumeOutcomeCurrent(c, ev) && (in.Is(Stopping) || in.Is(Ending))
 	})
 	resumeFailsStopping = guardOn("resume current, stopping", func(c *agentCtx, ev ResumeFailed, in view) bool {
-		return resumeOutcomeCurrent(c, ev) && in.Is(Draining)
+		return resumeOutcomeCurrent(c, ev) && in.Is(Stopping)
 	})
 	resumeGivesUp = when("resume current, not stopping", func(c *agentCtx, ev Event, in view) bool {
-		return resumeOutcomeCurrent(c, ev) && !in.Is(Draining) && !in.Is(Ending)
+		return resumeOutcomeCurrent(c, ev) && !in.Is(Stopping) && !in.Is(Ending) && !foundNoSession(c, ev)
+	})
+	resumePauses = when("nothing to take back, draining", func(c *agentCtx, ev Event, in view) bool {
+		return resumeOutcomeCurrent(c, ev) && !in.Is(Stopping) && !in.Is(Ending) && foundNoSession(c, ev)
+	})
+	resumePausesMidTurn = when("nothing to take back, draining, mid-turn", func(c *agentCtx, ev Event, in view) bool {
+		return resumePauses.Fn(c, ev, in) && lostTurn(in)
+	})
+	resumePausesWaiting = when("nothing to take back, draining, waiting", func(c *agentCtx, ev Event, in view) bool {
+		return resumePauses.Fn(c, ev, in) && !lostTurn(in)
 	})
 
 	handOverCurrent = when("hand-over current", func(c *agentCtx, ev Event, _ view) bool {
@@ -564,7 +613,7 @@ var (
 		return false
 	})
 	handOverFailsLive = when("hand-over current, not stopping", func(c *agentCtx, ev Event, in view) bool {
-		return handOverCurrent.Fn(c, ev, in) && !in.Is(Draining)
+		return handOverCurrent.Fn(c, ev, in) && !in.Is(Stopping)
 	})
 	handOverKeeps = when("hand-over current, resuming", func(c *agentCtx, ev Event, in view) bool {
 		return handOverCurrent.Fn(c, ev, in) && !c.NoResume

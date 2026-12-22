@@ -24,7 +24,8 @@ func staticEvents() []Event {
 		HandBack{When: w, Call: 2, Holder: seedHolder, Refining: true}, HandBack{When: w, Call: 3, Holder: "someone else"},
 		BlockersChanged{When: w, Any: true}, BlockersTold{When: w, Any: true},
 		LimitCleared{When: w}, Wake{When: w}, SlotServed{When: w}, YieldRequested{When: w}, ParkChosen{When: w},
-		DrainBegun{When: w}, End{When: w, Reason: EndMarkedDone}, End{When: w, Forced: true, Reason: EndCancelled},
+		PauseChosen{When: w}, PauseCut{When: w},
+		StopBegun{When: w}, End{When: w, Reason: EndMarkedDone}, End{When: w, Forced: true, Reason: EndCancelled},
 		StallDue{When: w}, EndWorkDone{When: w},
 		Restored{When: w}, Restored{When: w, Lease: true, Holder: seedHolder},
 	}
@@ -65,7 +66,7 @@ func genEvents(c *agentCtx) []Event {
 	// The owner's recovery acts on an agent with nothing running; an
 	// attach's caller gives up on an attach under way.
 	if !convUp(c) {
-		out = append(out, Resume{When: w, Note: "recovered"}, GiveUp{When: w, Why: "too many"})
+		out = append(out, Resume{When: w, Note: "recovered"}, Resume{When: w, Note: "recovered", AdoptOnly: true}, GiveUp{When: w, Why: "too many"})
 	}
 	// A finish's outcome comes only for a Finish owed.
 	if c.FinishOwed {
@@ -78,6 +79,9 @@ func genEvents(c *agentCtx) []Event {
 	if c.Resuming {
 		out = append(out, Resumed{When: w, Gen: cv.Gen},
 			ResumeFailed{When: w, Gen: cv.Gen, Err: "gone"})
+		if c.AdoptOnly {
+			out = append(out, ResumeFailed{When: w, Gen: cv.Gen, NoSession: true})
+		}
 	}
 	// The joined session a hand-back's resume replaced exits after it.
 	if c.JoinedGen != 0 {
@@ -123,7 +127,8 @@ var sideFeatures = []sideFeature{
 		if !c.Resuming {
 			return nil
 		}
-		return []Event{Resumed{When: now(), Gen: genOf(c, GenConv), Adopted: true}}
+		gen := genOf(c, GenConv)
+		return []Event{Resumed{When: now(), Gen: gen, Adopted: true}, Resumed{When: now(), Gen: gen, Adopted: true, InTurn: true}}
 	}},
 	{set: func(c *agentCtx) bool { return c.armed(GenRedeliver) }, ev: func(c *agentCtx) []Event {
 		if !convUp(c) || c.Resuming {
@@ -162,6 +167,7 @@ func ctxKey(c *agentCtx) string {
 		c.AttachAbandoned, c.HandingOver, c.HoldsSlot, c.PersonIn, c.Adopted, c.Waiting, c.EndReason != "", c.Resuming, c.FinishOwed, c.ParkStopping,
 		c.HandBack != nil, c.Pending.Attach != 0, c.Pending.HandBack != 0, c.Holder != "",
 		c.Lease, c.Recovering, len(c.Deferred) > 0, c.Caps.MidTurnSteer, c.JoinedGen != 0,
+		c.AdoptOnly,
 		c.armed(GenConv), c.armed(GenSettle), c.armed(GenAttach), c.armed(GenRedeliver), c.armed(GenRepos),
 	} {
 		if b {

@@ -63,6 +63,13 @@ var (
 
 	StatusRoute = Route[None, Status]{
 		RPC: rpc.Of[pb.GetStatusRequest, pb.GetStatusResponse](pbconnect.DaemonServiceGetStatusProcedure)}
+	// Taking the host out of service, and back.
+	CordonRoute = Route[None, HostChange]{
+		RPC: rpc.Of[pb.CordonHostRequest, pb.CordonHostResponse](pbconnect.DaemonServiceCordonHostProcedure)}
+	DrainRoute = Route[HostDrain, HostChange]{
+		RPC: rpc.Of[pb.DrainHostRequest, pb.DrainHostResponse](pbconnect.DaemonServiceDrainHostProcedure)}
+	UncordonRoute = Route[None, HostChange]{
+		RPC: rpc.Of[pb.UncordonHostRequest, pb.UncordonHostResponse](pbconnect.DaemonServiceUncordonHostProcedure)}
 	AutonomyRoute = Route[None, Autonomy]{
 		RPC: rpc.Of[pb.GetAutonomyRequest, pb.GetAutonomyResponse](pbconnect.SettingsServiceGetAutonomyProcedure)}
 	SetAutonomyRoute = Route[Autonomy, Autonomy]{

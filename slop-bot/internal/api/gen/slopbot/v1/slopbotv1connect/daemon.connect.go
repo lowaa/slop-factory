@@ -37,6 +37,14 @@ const (
 	DaemonServiceGetHealthProcedure = "/slopbot.v1.DaemonService/GetHealth"
 	// DaemonServiceGetStatusProcedure is the fully-qualified name of the DaemonService's GetStatus RPC.
 	DaemonServiceGetStatusProcedure = "/slopbot.v1.DaemonService/GetStatus"
+	// DaemonServiceCordonHostProcedure is the fully-qualified name of the DaemonService's CordonHost
+	// RPC.
+	DaemonServiceCordonHostProcedure = "/slopbot.v1.DaemonService/CordonHost"
+	// DaemonServiceDrainHostProcedure is the fully-qualified name of the DaemonService's DrainHost RPC.
+	DaemonServiceDrainHostProcedure = "/slopbot.v1.DaemonService/DrainHost"
+	// DaemonServiceUncordonHostProcedure is the fully-qualified name of the DaemonService's
+	// UncordonHost RPC.
+	DaemonServiceUncordonHostProcedure = "/slopbot.v1.DaemonService/UncordonHost"
 	// DaemonServiceStreamEventsProcedure is the fully-qualified name of the DaemonService's
 	// StreamEvents RPC.
 	DaemonServiceStreamEventsProcedure = "/slopbot.v1.DaemonService/StreamEvents"
@@ -46,6 +54,14 @@ const (
 type DaemonServiceClient interface {
 	GetHealth(context.Context, *connect.Request[v1.GetHealthRequest]) (*connect.Response[v1.GetHealthResponse], error)
 	GetStatus(context.Context, *connect.Request[v1.GetStatusRequest]) (*connect.Response[v1.GetStatusResponse], error)
+	// CordonHost has the host start no new tickets; the agents it has carry
+	// on. A draining host stays so.
+	CordonHost(context.Context, *connect.Request[v1.CordonHostRequest]) (*connect.Response[v1.CordonHostResponse], error)
+	// DrainHost has the host start nothing, and pause each agent when its turn
+	// ends. It answers at once: GetStatus says when the host is drained.
+	DrainHost(context.Context, *connect.Request[v1.DrainHostRequest]) (*connect.Response[v1.DrainHostResponse], error)
+	// UncordonHost lifts a cordon or a drain.
+	UncordonHost(context.Context, *connect.Request[v1.UncordonHostRequest]) (*connect.Response[v1.UncordonHostResponse], error)
 	// StreamEvents is the event log. An agent sees other agents' events
 	// redacted.
 	StreamEvents(context.Context, *connect.Request[v1.StreamEventsRequest]) (*connect.ServerStreamForClient[v1.StreamEventsResponse], error)
@@ -74,6 +90,24 @@ func NewDaemonServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 			connect.WithSchema(daemonServiceMethods.ByName("GetStatus")),
 			connect.WithClientOptions(opts...),
 		),
+		cordonHost: connect.NewClient[v1.CordonHostRequest, v1.CordonHostResponse](
+			httpClient,
+			baseURL+DaemonServiceCordonHostProcedure,
+			connect.WithSchema(daemonServiceMethods.ByName("CordonHost")),
+			connect.WithClientOptions(opts...),
+		),
+		drainHost: connect.NewClient[v1.DrainHostRequest, v1.DrainHostResponse](
+			httpClient,
+			baseURL+DaemonServiceDrainHostProcedure,
+			connect.WithSchema(daemonServiceMethods.ByName("DrainHost")),
+			connect.WithClientOptions(opts...),
+		),
+		uncordonHost: connect.NewClient[v1.UncordonHostRequest, v1.UncordonHostResponse](
+			httpClient,
+			baseURL+DaemonServiceUncordonHostProcedure,
+			connect.WithSchema(daemonServiceMethods.ByName("UncordonHost")),
+			connect.WithClientOptions(opts...),
+		),
 		streamEvents: connect.NewClient[v1.StreamEventsRequest, v1.StreamEventsResponse](
 			httpClient,
 			baseURL+DaemonServiceStreamEventsProcedure,
@@ -87,6 +121,9 @@ func NewDaemonServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 type daemonServiceClient struct {
 	getHealth    *connect.Client[v1.GetHealthRequest, v1.GetHealthResponse]
 	getStatus    *connect.Client[v1.GetStatusRequest, v1.GetStatusResponse]
+	cordonHost   *connect.Client[v1.CordonHostRequest, v1.CordonHostResponse]
+	drainHost    *connect.Client[v1.DrainHostRequest, v1.DrainHostResponse]
+	uncordonHost *connect.Client[v1.UncordonHostRequest, v1.UncordonHostResponse]
 	streamEvents *connect.Client[v1.StreamEventsRequest, v1.StreamEventsResponse]
 }
 
@@ -100,6 +137,21 @@ func (c *daemonServiceClient) GetStatus(ctx context.Context, req *connect.Reques
 	return c.getStatus.CallUnary(ctx, req)
 }
 
+// CordonHost calls slopbot.v1.DaemonService.CordonHost.
+func (c *daemonServiceClient) CordonHost(ctx context.Context, req *connect.Request[v1.CordonHostRequest]) (*connect.Response[v1.CordonHostResponse], error) {
+	return c.cordonHost.CallUnary(ctx, req)
+}
+
+// DrainHost calls slopbot.v1.DaemonService.DrainHost.
+func (c *daemonServiceClient) DrainHost(ctx context.Context, req *connect.Request[v1.DrainHostRequest]) (*connect.Response[v1.DrainHostResponse], error) {
+	return c.drainHost.CallUnary(ctx, req)
+}
+
+// UncordonHost calls slopbot.v1.DaemonService.UncordonHost.
+func (c *daemonServiceClient) UncordonHost(ctx context.Context, req *connect.Request[v1.UncordonHostRequest]) (*connect.Response[v1.UncordonHostResponse], error) {
+	return c.uncordonHost.CallUnary(ctx, req)
+}
+
 // StreamEvents calls slopbot.v1.DaemonService.StreamEvents.
 func (c *daemonServiceClient) StreamEvents(ctx context.Context, req *connect.Request[v1.StreamEventsRequest]) (*connect.ServerStreamForClient[v1.StreamEventsResponse], error) {
 	return c.streamEvents.CallServerStream(ctx, req)
@@ -109,6 +161,14 @@ func (c *daemonServiceClient) StreamEvents(ctx context.Context, req *connect.Req
 type DaemonServiceHandler interface {
 	GetHealth(context.Context, *connect.Request[v1.GetHealthRequest]) (*connect.Response[v1.GetHealthResponse], error)
 	GetStatus(context.Context, *connect.Request[v1.GetStatusRequest]) (*connect.Response[v1.GetStatusResponse], error)
+	// CordonHost has the host start no new tickets; the agents it has carry
+	// on. A draining host stays so.
+	CordonHost(context.Context, *connect.Request[v1.CordonHostRequest]) (*connect.Response[v1.CordonHostResponse], error)
+	// DrainHost has the host start nothing, and pause each agent when its turn
+	// ends. It answers at once: GetStatus says when the host is drained.
+	DrainHost(context.Context, *connect.Request[v1.DrainHostRequest]) (*connect.Response[v1.DrainHostResponse], error)
+	// UncordonHost lifts a cordon or a drain.
+	UncordonHost(context.Context, *connect.Request[v1.UncordonHostRequest]) (*connect.Response[v1.UncordonHostResponse], error)
 	// StreamEvents is the event log. An agent sees other agents' events
 	// redacted.
 	StreamEvents(context.Context, *connect.Request[v1.StreamEventsRequest], *connect.ServerStream[v1.StreamEventsResponse]) error
@@ -133,6 +193,24 @@ func NewDaemonServiceHandler(svc DaemonServiceHandler, opts ...connect.HandlerOp
 		connect.WithSchema(daemonServiceMethods.ByName("GetStatus")),
 		connect.WithHandlerOptions(opts...),
 	)
+	daemonServiceCordonHostHandler := connect.NewUnaryHandler(
+		DaemonServiceCordonHostProcedure,
+		svc.CordonHost,
+		connect.WithSchema(daemonServiceMethods.ByName("CordonHost")),
+		connect.WithHandlerOptions(opts...),
+	)
+	daemonServiceDrainHostHandler := connect.NewUnaryHandler(
+		DaemonServiceDrainHostProcedure,
+		svc.DrainHost,
+		connect.WithSchema(daemonServiceMethods.ByName("DrainHost")),
+		connect.WithHandlerOptions(opts...),
+	)
+	daemonServiceUncordonHostHandler := connect.NewUnaryHandler(
+		DaemonServiceUncordonHostProcedure,
+		svc.UncordonHost,
+		connect.WithSchema(daemonServiceMethods.ByName("UncordonHost")),
+		connect.WithHandlerOptions(opts...),
+	)
 	daemonServiceStreamEventsHandler := connect.NewServerStreamHandler(
 		DaemonServiceStreamEventsProcedure,
 		svc.StreamEvents,
@@ -145,6 +223,12 @@ func NewDaemonServiceHandler(svc DaemonServiceHandler, opts ...connect.HandlerOp
 			daemonServiceGetHealthHandler.ServeHTTP(w, r)
 		case DaemonServiceGetStatusProcedure:
 			daemonServiceGetStatusHandler.ServeHTTP(w, r)
+		case DaemonServiceCordonHostProcedure:
+			daemonServiceCordonHostHandler.ServeHTTP(w, r)
+		case DaemonServiceDrainHostProcedure:
+			daemonServiceDrainHostHandler.ServeHTTP(w, r)
+		case DaemonServiceUncordonHostProcedure:
+			daemonServiceUncordonHostHandler.ServeHTTP(w, r)
 		case DaemonServiceStreamEventsProcedure:
 			daemonServiceStreamEventsHandler.ServeHTTP(w, r)
 		default:
@@ -162,6 +246,18 @@ func (UnimplementedDaemonServiceHandler) GetHealth(context.Context, *connect.Req
 
 func (UnimplementedDaemonServiceHandler) GetStatus(context.Context, *connect.Request[v1.GetStatusRequest]) (*connect.Response[v1.GetStatusResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.v1.DaemonService.GetStatus is not implemented"))
+}
+
+func (UnimplementedDaemonServiceHandler) CordonHost(context.Context, *connect.Request[v1.CordonHostRequest]) (*connect.Response[v1.CordonHostResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.v1.DaemonService.CordonHost is not implemented"))
+}
+
+func (UnimplementedDaemonServiceHandler) DrainHost(context.Context, *connect.Request[v1.DrainHostRequest]) (*connect.Response[v1.DrainHostResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.v1.DaemonService.DrainHost is not implemented"))
+}
+
+func (UnimplementedDaemonServiceHandler) UncordonHost(context.Context, *connect.Request[v1.UncordonHostRequest]) (*connect.Response[v1.UncordonHostResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.v1.DaemonService.UncordonHost is not implemented"))
 }
 
 func (UnimplementedDaemonServiceHandler) StreamEvents(context.Context, *connect.Request[v1.StreamEventsRequest], *connect.ServerStream[v1.StreamEventsResponse]) error {

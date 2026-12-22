@@ -130,7 +130,7 @@ func TestAHandBacksLeaseIsTheMachinesDecision(t *testing.T) {
 			leaves: []agentfsm.State{agentfsm.Attached}, err: ErrNotAttached,
 			with: func(c *agentfsm.Ctx) { c.Resuming = true },
 		},
-		"meeting a drain": {leaves: []agentfsm.State{agentfsm.Attached, agentfsm.Draining}, err: errStoppingStart},
+		"meeting a drain": {leaves: []agentfsm.State{agentfsm.Attached, agentfsm.Stopping}, err: errStoppingStart},
 		"its caller gone": {leaves: []agentfsm.State{agentfsm.Attached}, cancelled: true, err: context.Canceled},
 		"a sweep a heartbeat beat": {
 			leaves: []agentfsm.State{agentfsm.Attached}, renewed: true, err: errLeaseRenewed,

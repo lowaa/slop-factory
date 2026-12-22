@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentfsm"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
 	"github.com/lowaa/slop-factory/ticketing/ident"
@@ -27,9 +28,9 @@ func (a *agent) resume(ctx context.Context, w *agentWork, e agentfsm.ResumeConv)
 	failed := func(err error) (agentfsm.Event, bool) {
 		if d.base.Err() != nil {
 			// Cut short by the daemon stopping, not a failure of the agent's:
-			// the machine hears so ahead of it, if the drain's own word hasn't
+			// the machine hears so ahead of it, if the stop's own word hasn't
 			// come, and leaves the agent for the next start.
-			a.post(agentfsm.DrainBegun{When: a.now()})
+			a.post(agentfsm.StopBegun{When: a.now()})
 		}
 		return agentfsm.ResumeFailed{When: a.now(), Gen: e.Gen, Err: resumeFailure(e, err)}, true
 	}
@@ -62,12 +63,16 @@ func (a *agent) resume(ctx context.Context, w *agentWork, e agentfsm.ResumeConv)
 		adopted bool
 	)
 	if e.Adopt {
-		s, adopted, err = d.recovery.resumeConv(ctx, rec)
+		s, adopted, err = d.recovery.resumeConv(ctx, rec, e.AdoptOnly)
 	} else {
 		s, err = d.recovery.start(ctx, rec)
 	}
 	if err != nil {
 		return failed(err)
+	}
+	if s == nil {
+		a.pausedDead(ctx, rec, e)
+		return agentfsm.ResumeFailed{When: a.now(), Gen: e.Gen, NoSession: true}, true
 	}
 	sess := newSession(s, e.Gen)
 	if err := d.host.takeOn(ctx, a, sess); err != nil {
@@ -82,9 +87,10 @@ func (a *agent) resume(ctx context.Context, w *agentWork, e agentfsm.ResumeConv)
 	}
 	if e.Adopt {
 		lost := a.settleAsks(ctx, s.conv, adopted)
-		a.resumeNote(ctx, rec.State, adopted, e.Note, lost)
+		_ = a.resumeNote(ctx, rec.State, adopted, e.Note, lost)
 	}
-	a.post(agentfsm.Resumed{When: a.now(), Gen: e.Gen, Adopted: adopted, ConversationWas: was})
+	midTurn := adopted && inTurn(s.conv)
+	a.post(agentfsm.Resumed{When: a.now(), Gen: e.Gen, Adopted: adopted, InTurn: midTurn, Refining: midTurn && a.refining(ctx), ConversationWas: was})
 	// In step with whatever its ticket did meanwhile (repos added while a
 	// person had it, say, which its machine couldn't take with nothing
 	// running): after Resumed, which its machine must have first, a dead
@@ -92,6 +98,24 @@ func (a *agent) resume(ctx context.Context, w *agentWork, e agentfsm.ResumeConv)
 	d.host.syncNow(ctx, a.ticket)
 	a.pump(w, sess, e.Gen)
 	return nil, false
+}
+
+// pausedDead leaves an agent with no process as it is, its host draining:
+// what its resume would have told it waits for the resume it gets later, and
+// queues it for that. A dead agent restored for its recovery takes its live
+// place here, as its adopted conversation would have.
+func (a *agent) pausedDead(ctx context.Context, rec *state.Agent, e agentfsm.ResumeConv) {
+	lost := a.settleAsks(ctx, nil, false)
+	a.deps.slots.keep(a, true)
+	if a.resumeNote(ctx, rec.State, false, e.Note, lost) {
+		a.deps.slots.enqueue(a)
+	}
+}
+
+// inTurn reports whether conv, a session taken back as it ran, is mid-turn.
+func inTurn(conv harness.Conversation) bool {
+	t, ok := conv.(harness.TurnTeller)
+	return ok && t.InTurn()
 }
 
 // resumeFailure is why a resume failed, as the machine records it. A
@@ -115,8 +139,8 @@ func resumeFailure(e agentfsm.ResumeConv, err error) string {
 // meanwhile was lost; one resumed by id, the note it was resumed with. An
 // unparked agent (no note) was between turns: nothing was cut short. One
 // resumed by id that lost a permission request it waited on (lostAsk) was
-// mid-turn, whatever its record says.
-func (a *agent) resumeNote(ctx context.Context, was state.AgentState, adopted bool, note string, lostAsk bool) {
+// mid-turn, whatever its record says. It reports whether it told it.
+func (a *agent) resumeNote(ctx context.Context, was state.AgentState, adopted bool, note string, lostAsk bool) (told bool) {
 	_, cutShort := resumedState(was)
 	cutShort = cutShort || (lostAsk && !adopted)
 	switch {
@@ -124,13 +148,14 @@ func (a *agent) resumeNote(ctx context.Context, was state.AgentState, adopted bo
 		note = adoptedNote
 	case !adopted && note != "" && (cutShort || note == recoveredNote):
 	default:
-		return
+		return false
 	}
 	// Queued before the resume says it has landed, whose delivery takes
 	// it; one that can't be is the outbox's.
 	if op := a.noticeOp(note); !a.pay(ctx, op) {
 		a.hand(op)
 	}
+	return true
 }
 
 // resumedState is the state a resumed agent starts in, and whether its
@@ -158,7 +183,7 @@ func (a *agent) resumeAndWait(ctx context.Context, ev agentfsm.Event) (*agentSta
 	}
 	// Waited for past ctx's own bound, as the start must hold the ticket's
 	// place until the resume has settled (the resume's bound starts after
-	// the start's), but not past Stop: the drain then waits on the agent
+	// the start's), but not past Stop: the stop then waits on the agent
 	// itself, which its fence shuts down, not on the start too, which
 	// would spend its grace twice over.
 	wait, cancel := context.WithCancel(context.WithoutCancel(ctx))
@@ -210,7 +235,7 @@ func (m *Manager) recover(ctx context.Context, id ident.AgentID) {
 	case recoverEnd:
 		a.fireToEnd(ctx, agentfsm.End{When: a.now(), Reason: v.why})
 	case recoverResume:
-		_, _ = a.resumeAndWait(ctx, agentfsm.Resume{When: a.now(), Note: v.note, Recovery: true})
+		_, _ = a.resumeAndWait(ctx, agentfsm.Resume{When: a.now(), Note: v.note, Recovery: true, AdoptOnly: m.slots.hostDraining()})
 	}
 }
 

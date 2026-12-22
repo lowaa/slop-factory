@@ -66,7 +66,7 @@ func TestAHandBackToAnEndedAgentLetsTheLeaseGo(t *testing.T) {
 	assert.Equal(t, []Effect{ReleaseLease{Holder: "h"}, Reply{Call: 4, Value: OutcomeEnded}}, effects)
 
 	r = handedOverRun(t)
-	r.fire(DrainBegun{When: now()})
+	r.fire(StopBegun{When: now()})
 	assert.Equal(t, []Effect{Reply{Call: 4, Err: ErrStopping}}, r.fire(HandBack{When: now(), Call: 4}))
 }
 

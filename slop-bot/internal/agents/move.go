@@ -167,7 +167,7 @@ func (m *Manager) movable(ctx context.Context, r *agent) error {
 		return fmt.Errorf("%w: a person has agent %s (`slop-bot attach`); move it once it's handed back", ErrNotMovable, r.id)
 	case st.Finishing || st.Ending || st.Ended:
 		return fmt.Errorf("%w: agent %s is finishing", ErrNotMovable, r.id)
-	case st.Draining:
+	case st.Stopping:
 		return errStoppingStart
 	case m.isStarting(r.ticket) || st.Resuming:
 		// An end now would race the kick-off or resume, whose failure

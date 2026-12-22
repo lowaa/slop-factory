@@ -189,7 +189,7 @@ func TestAnAttachTheHarnessCantPlanLeavesTheAgentRunning(t *testing.T) {
 	assert.False(t, errors.As(err, &held), "a second attach isn't told one is pending")
 }
 
-// Draining for a daemon stop, a turn's end starts no new turn: the message
+// Stopping for a daemon stop, a turn's end starts no new turn: the message
 // that arrived during it waits, queued, for the next start.
 func TestATurnEndingDuringTheDrainDeliversNothing(t *testing.T) {
 	t.Parallel()

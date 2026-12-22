@@ -70,15 +70,22 @@ type healthRoutes struct {
 	startedAt           func() time.Time
 	socket              string
 	feed                interface{ Health() tickets.FeedHealth }
+	host                hostReader
 }
 
 func (h *healthRoutes) register(s *control.Server) {
-	control.Handle(s, api.HealthRoute, func(*control.Request, *api.None) (*api.Health, error) {
-		return &api.Health{
+	control.Handle(s, api.HealthRoute, func(r *control.Request, _ *api.None) (*api.Health, error) {
+		out := &api.Health{
 			WebAddr: h.webAddr, ConfigFile: h.configFile,
 			Version: version.String(), APIVersion: api.Version, PID: os.Getpid(), StartedAt: h.startedAt(), Socket: h.socket,
 			TicketFeed: feedProblem(h.feed.Health()),
-		}, nil
+		}
+		// A state.db that can't be read mustn't fail the one call that says
+		// the daemon is up.
+		if host, err := h.host.Host(r.Context()); err == nil {
+			out.Host = outOfService(host)
+		}
+		return out, nil
 	})
 }
 

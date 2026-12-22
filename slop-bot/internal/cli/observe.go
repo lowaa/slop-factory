@@ -344,6 +344,15 @@ var loggedRenderers = map[api.EventType]renderer{
 	api.EventConcurrencyChanged: typed(func(p *api.ConcurrencyChangedPayload, _ *api.Event, _ *time.Location) string {
 		return fmt.Sprintf("%s: %d → %d (%s), by %s", p.Key, p.Old, p.New, p.Source, p.By)
 	}),
+	api.EventHostCordoned: plain("host cordoned: no new tickets start"),
+	api.EventHostDraining: typed(func(p *api.HostPayload, _ *api.Event, loc *time.Location) string {
+		if p.Deadline.IsZero() {
+			return "host draining: agents pause as their turns end"
+		}
+		return "host draining: agents pause as their turns end, cut short at " + p.Deadline.In(loc).Format("Jan 2 15:04")
+	}),
+	api.EventHostDrained:    plain("host drained: safe to switch off"),
+	api.EventHostUncordoned: plain("host back in service"),
 	api.EventDefaultHarnessChanged: typed(func(p *api.DefaultHarnessChangedPayload, _ *api.Event, _ *time.Location) string {
 		return fmt.Sprintf("default harness: %s → %s (%s), by %s", p.Old, p.New, p.Source, p.By)
 	}),

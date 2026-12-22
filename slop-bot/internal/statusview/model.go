@@ -117,7 +117,21 @@ func (m *Model) Rows() [][]string {
 // table's column header and the footer.
 const chrome = 3
 
-func (m *Model) pageSize() int { return max(m.height-chrome, 1) }
+func (m *Model) pageSize() int {
+	lines := chrome
+	if m.hostLine() != "" {
+		lines++
+	}
+	return max(m.height-lines, 1)
+}
+
+// hostLine is the host's state, above the header while it is out of service.
+func (m *Model) hostLine() string {
+	if m.status == nil {
+		return ""
+	}
+	return Host(m.status.Host, m.clock.Now())
+}
 
 func (m *Model) pages() int {
 	n := 0
@@ -161,7 +175,11 @@ func (m *Model) View() tea.View {
 	t := table.New(table.WithColumns(tcols), table.WithRows(trows), table.WithStyles(styles),
 		table.WithWidth(sum(cols)+2*len(cols)), table.WithHeight(m.pageSize()+1), table.WithFocused(false))
 	footer := fmt.Sprintf("page %d/%d  ←/→ page  q quit", m.page+1, m.pages())
-	v := tea.NewView(strings.Join([]string{m.headerLine(), t.View(), footer}, "\n"))
+	lines := []string{m.headerLine(), t.View(), footer}
+	if host := m.hostLine(); host != "" {
+		lines = append([]string{host}, lines...)
+	}
+	v := tea.NewView(strings.Join(lines, "\n"))
 	v.AltScreen = true
 	return v
 }

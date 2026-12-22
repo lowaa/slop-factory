@@ -77,14 +77,14 @@ func states() []stateSpec {
 		{ID: Finishing, Parent: Overridable},
 		{ID: Parking, Parent: Overridable},
 		{ID: Parked, Parent: Overridable},
-		{ID: Draining, Parent: Lifecycle},
+		{ID: Stopping, Parent: Lifecycle},
 		{ID: Ending, Parent: Lifecycle, Type: statechart.Composite, Initial: EndUnderWay},
 		{ID: EndUnderWay, Parent: Ending},
 		{ID: Over, Parent: Ending},
 
 		{ID: Turn, Parent: Agent, Type: statechart.Composite, Initial: NoTurn},
 		{ID: NoTurn, Parent: Turn, Entry: []action{kick}},
-		{ID: Turning, Parent: Turn},
+		{ID: Turning, Parent: Turn, Entry: []action{turnSince}},
 		{ID: Settling, Parent: Turn, Exit: []action{leaveSettle}},
 	}
 }
@@ -129,6 +129,10 @@ func activityTurns() []transition {
 		{Name: "turn started", From: Live, On: KindTurnStarted, When: currentConv, To: BusyChoice},
 		{From: Live, On: KindTurnStarted, Else: true, Type: statechart.Ignore},
 		{Name: "active again", From: Stalled, On: KindProgress, When: currentConv, To: BusyChoice},
+		// Quiet in a turn a drain cuts short, it has that turn to pick up, so
+		// it isn't left waiting on the user.
+		{Name: "its turn cut short", From: Stalled, On: KindPauseCut, When: isCuttable, To: BusyChoice},
+		{From: Stalled, On: KindPauseCut, Else: true, Type: statechart.Ignore},
 		{From: Stalled, On: KindProgress, Else: true, Type: statechart.Ignore},
 		{Name: "no activity", From: Live, On: KindStallDue, When: stallable, To: Stalled, Do: acts(stallTell)},
 		{From: Live, On: KindStallDue, Else: true, Type: statechart.Ignore},
@@ -157,7 +161,7 @@ func activitySettle() []transition {
 		// Attached, the person's TUI owns the conversation.
 		{From: Attached, On: KindSettle, Type: statechart.Ignore},
 		{Name: "declared done", From: Live, On: KindSettle, When: settleIs("done", settleFinish), Type: statechart.Internal, Do: acts(finishBegun)},
-		// Quiet, an attach, a park, a drain or an end is under way.
+		// Quiet, an attach, a park, a daemon stop or an end is under way.
 		{From: Live, On: KindSettle, When: settleIs("quiet", settleQuiet), Type: statechart.Ignore},
 		{Name: "plan limit reached", From: Live, On: KindSettle, When: settleIs("plan limit", settleLimit), To: LimitWait, Do: acts(consume, slotGivenBack, queueForSlot)},
 		{Name: "plan limit cleared", From: LimitWait, On: KindLimitCleared, When: canRetryLimit, To: Idle, Do: acts(limitReset, deliver)},
@@ -180,11 +184,12 @@ func activityExits() []transition {
 	return []transition{
 		{Name: nameEnded, From: Live, On: KindHarnessExited, When: exitEnds, To: Done, Do: acts(endCleanup)},
 		{Name: "attach abandoned", From: Live, On: KindHarnessExited, When: exitAbandons, To: Attached, Do: acts(handBackAbandoned)},
+		{Name: "turn cut short", From: Live, On: KindHarnessExited, When: exitCuts, To: Idle, Do: acts(turnCut)},
 		{Name: "joined exit", From: Live, On: KindHarnessExited, When: exitJoined, Type: statechart.Internal, Do: acts(joinedQuit)},
 		{Name: "recover during plan wait", From: LimitWait, On: KindHarnessExited, When: exitDuringWait, Type: statechart.Internal, Do: acts(exited)},
 		{Name: "exit 0", From: Live, On: KindHarnessExited, When: exitIsClean, To: Exited, Do: acts(exited)},
 		{Name: "exit non-zero", From: Live, On: KindHarnessExited, When: exitIsCrash, To: Crashed, Do: acts(exited)},
-		// Stale, or expected: an attach, a park, a drain.
+		// Stale, or expected: an attach, a park, a daemon stop.
 		{From: Live, On: KindHarnessExited, Else: true, Type: statechart.Ignore},
 	}
 }
@@ -224,11 +229,11 @@ func activityResume() []transition {
 		{Name: "resuming", From: Live, On: KindResume, When: resumes, Type: statechart.Internal, Do: acts(resume)},
 		{Name: "resume dropped", From: Live, On: KindResume, Else: true, Type: statechart.Internal, Do: acts(dropRecovery)},
 
-		// A resume that lands once a drain or an end has begun is let go of
+		// A resume that lands once a daemon stop or an end has begun is let go of
 		// (or stopped) at once: nothing runs on into the stop. (An end that
 		// comes during a resume ends the agent at once, so its resume lands
 		// in Ended, which stops it too.)
-		{Name: "resumed", From: Dead, On: KindResumed, When: resumeRuns, To: Idle, Do: acts(resumedLive, deliver)},
+		{Name: "resumed", From: Dead, On: KindResumed, When: resumeRuns, To: Idle, Do: acts(resumedLive, deliverResumed)},
 		{Name: "resumed while stopping", From: Dead, On: KindResumed, When: resumeLandsStopping, Type: statechart.Internal, Do: acts(letGo)},
 		{From: Dead, On: KindResumed, Else: true, Type: statechart.Ignore},
 		{Name: "handed back", From: Attached, On: KindResumed, When: resumeRuns, To: Starting, Do: acts(resumedHandBack)},
@@ -236,7 +241,7 @@ func activityResume() []transition {
 		{From: Attached, On: KindResumed, Else: true, Type: statechart.Ignore},
 		{Name: "resumed during plan wait", From: LimitWait, On: KindResumed, When: resumeRuns, Type: statechart.Internal, Do: acts(resumedLive, queueForSlot)},
 		{Name: "resumed while stopping", From: Live, On: KindResumed, When: resumeLandsStopping, Type: statechart.Internal, Do: acts(letGo)},
-		{Name: "resumed", From: Live, On: KindResumed, When: resumeRuns, Type: statechart.Internal, Do: acts(resumedLive, deliver)},
+		{Name: "resumed", From: Live, On: KindResumed, When: resumeRuns, Type: statechart.Internal, Do: acts(resumedLive, deliverResumed)},
 		{From: Live, On: KindResumed, Else: true, Type: statechart.Ignore},
 
 		{Name: "couldn't resume after an attach", From: Attached, On: KindResumeFailed, When: resumeGivesUp, To: Crashed, Do: acts(resumeFailedAttached)},
@@ -245,6 +250,10 @@ func activityResume() []transition {
 		// to resume it.
 		{Name: "not resumed: stopping", From: Attached, On: KindResumeFailed, When: resumeFailsStopping, Type: statechart.Internal, Do: acts(resumeStopped)},
 		{From: Attached, On: KindResumeFailed, Else: true, Type: statechart.Ignore},
+		// Its host is draining, and no session of its outlived its harness or
+		// the daemon: it is paused as it is, to be resumed later.
+		{Name: "paused, its turn to pick up", From: Activity, On: KindResumeFailed, When: resumePausesMidTurn, To: Idle, Do: acts(dropConv, queueForSlot)},
+		{Name: "paused", From: Activity, On: KindResumeFailed, When: resumePausesWaiting, Type: statechart.Internal, Do: acts(dropConv)},
 		{Name: nameNotResumed, From: Activity, On: KindResumeFailed, When: resumeGivesUp, To: Released, Do: acts(resumeFailed)},
 		{Name: "not resumed: stopping", From: Activity, On: KindResumeFailed, When: resumeFailsStopping, Type: statechart.Internal, Do: acts(dropConv)},
 		{From: Activity, On: KindResumeFailed, Else: true, Type: statechart.Ignore},
@@ -339,7 +348,7 @@ func activityIgnores() []transition {
 		KindHarnessExited, KindEventsClosed, KindPermissionAsked, KindPermissionClosed, KindStallDue, KindRedeliverDue, KindDeclare, KindBlockersChanged, KindBlockersTold,
 		KindReposAdded, KindWorktreesSynced, KindDeliveryWaiting, KindDeliveryHeld, KindDeliveryUnsubmitted,
 		KindDeliveryFailed, KindHandOverReady, KindHandOverFailed, KindResume, KindResumed, KindGiveUp, KindFinished, KindFinishFailed,
-		KindSettle, KindEnd, KindEndWorkDone, KindRestored,
+		KindSettle, KindEnd, KindEndWorkDone, KindRestored, KindPauseCut,
 	)
 }
 
@@ -365,18 +374,23 @@ func lifecycleAttach() []transition {
 	}
 }
 
-// lifecycleMoves is finishing, parking, draining and ending.
+// lifecycleMoves is finishing, parking, stopping with the daemon and ending.
 func lifecycleMoves() []transition {
 	return []transition{
 		{Name: "finishing", From: LifeLive, On: KindFinishBegun, To: Finishing},
 		{Name: "done didn't go through", From: Finishing, On: KindFinishFailed, To: LifeLive},
 
 		{Name: "parking", From: LifeLive, On: KindParkChosen, When: isParkable, To: Parking, Do: acts(parking)},
+		// The host is draining: the agent is stopped wherever it waits, or,
+		// past the drain's timeout, in its turn.
+		{Name: "pausing", From: LifeLive, On: KindPauseChosen, When: isPausable, To: Parking, Do: acts(parking)},
+		{Name: "cutting its turn short", From: LifeLive, On: KindPauseCut, When: isCuttable, To: Parking, Do: acts(cutTurn)},
+		{Name: "paused", From: LifeLive, On: KindResumeFailed, When: resumePauses, To: Parked, Do: acts(pausedDead)},
 		{Name: "park refused", From: Parking, On: KindParkRefused, To: LifeLive, Do: acts(parkRefused)},
-		// A drain overtook the park: the agent stays live for the next
+		// A daemon stop overtook the park: the agent stays live for the next
 		// daemon, so it mustn't be left marked parked.
-		{Name: "park refused", From: Draining, On: KindParkRefused, Type: statechart.Internal, Do: acts(unmarkParked, parkOver)},
-		{Name: "parked", From: Draining, On: KindHarnessExited, When: parkStopped, Type: statechart.Internal, Do: acts(parked)},
+		{Name: "park refused", From: Stopping, On: KindParkRefused, Type: statechart.Internal, Do: acts(unmarkParked, parkOver)},
+		{Name: "parked", From: Stopping, On: KindHarnessExited, When: parkStopped, Type: statechart.Internal, Do: acts(parked)},
 		{Name: "parked", From: Parking, On: KindHarnessExited, When: currentConv, To: Parked, Do: acts(parked)},
 		{From: Parking, On: KindHarnessExited, Else: true, Type: statechart.Ignore},
 		// Something for a parked agent wakes it: it is queued for a slot,
@@ -395,16 +409,16 @@ func lifecycleMoves() []transition {
 		{Name: "given up", From: Parked, On: KindGiveUp, To: Ending},
 		{From: Parked, On: KindResumed, Else: true, Type: statechart.Ignore},
 
-		{Name: "handed over", From: Draining, On: KindHandOverReady, When: handOverCurrent, Type: statechart.Internal, Do: acts(handedOver)},
-		{Name: "attach failed", From: Draining, On: KindHandOverFailed, When: handOverCurrent, Type: statechart.Internal, Do: acts(handOverFailed)},
+		{Name: "handed over", From: Stopping, On: KindHandOverReady, When: handOverCurrent, Type: statechart.Internal, Do: acts(handedOver)},
+		{Name: "attach failed", From: Stopping, On: KindHandOverFailed, When: handOverCurrent, Type: statechart.Internal, Do: acts(handOverFailed)},
 
 		// A daemon stop keeps its queue place, in state.db, for the next.
-		{Name: "queued for the next start", From: Draining, On: KindTell, When: inNoTurn, Type: statechart.Internal, Do: acts(queueForSlot)},
-		{From: Draining, On: KindTell, Else: true, Type: statechart.Ignore},
+		{Name: "queued for the next start", From: Stopping, On: KindTell, When: inNoTurn, Type: statechart.Internal, Do: acts(queueForSlot)},
+		{From: Stopping, On: KindTell, Else: true, Type: statechart.Ignore},
 
-		// A drain overtakes anything but an end, and an end overtakes
+		// A daemon stop overtakes anything but an end, and an end overtakes
 		// anything.
-		{Name: "draining", From: Overridable, On: KindDrainBegun, To: Draining, Do: acts(draining)},
+		{Name: "stopping", From: Overridable, On: KindStopBegun, To: Stopping, Do: acts(stopping)},
 		{Name: "ending", From: Lifecycle, On: KindEnd, To: Ending, Do: acts(ending)},
 		{From: Ending, On: KindEnd, Type: statechart.Ignore},
 		// The owner's end work is done only once the agent has ended, so
@@ -420,7 +434,7 @@ func lifecycleMoves() []transition {
 // above don't take it.
 func lifecycleIgnores() []transition {
 	return ignore(Lifecycle,
-		KindAttachAbandoned, KindParkChosen, KindParkRefused, KindDrainBegun, KindFinishBegun, KindWake,
+		KindAttachAbandoned, KindParkChosen, KindPauseChosen, KindPauseCut, KindParkRefused, KindStopBegun, KindFinishBegun, KindWake,
 		KindTell, KindSlotServed, KindReposAdded, KindRestored,
 	)
 }
@@ -480,7 +494,7 @@ func settlingIgnores() []transition {
 	return append(ignore(Settling,
 		KindLimitCleared, KindReady, KindProgress, KindTurnEnded, KindLimitReport, KindUsageReport, KindWarning, KindEventsClosed,
 		KindPermissionAsked, KindPermissionClosed, KindStallDue, KindRedeliverDue, KindDeclare, KindAttach, KindAttachAbandoned, KindHandBack,
-		KindBlockersChanged, KindBlockersTold, KindReposAdded, KindWake, KindSlotServed, KindYieldRequested, KindParkChosen, KindDrainBegun, KindEnd,
+		KindBlockersChanged, KindBlockersTold, KindReposAdded, KindWake, KindSlotServed, KindYieldRequested, KindParkChosen, KindPauseChosen, KindPauseCut, KindStopBegun, KindEnd,
 		KindDelivered, KindDeliveryWaiting, KindDeliveryHeld, KindDeliveryUnsubmitted, KindDeliveryFailed, KindParkRefused,
 		KindHandOverReady, KindHandOverFailed, KindWorktreesSynced, KindResume, KindResumed, KindResumeFailed,
 		KindGiveUp, KindFinished, KindFinishFailed, KindSettle, KindFinishBegun, KindEndWorkDone, KindRestored,

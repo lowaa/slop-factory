@@ -123,10 +123,11 @@ func (v *recovery) verdict(ctx context.Context, id ident.AgentID) *recoverVerdic
 // resumeConv brings a's conversation back: a session that outlived the
 // daemon is taken back as it runs (adopted), anything else is resumed by
 // id. A session that is there but can't be adopted is an error: a resume
-// would start a second one under the same name.
-func (v *recovery) resumeConv(ctx context.Context, a *state.Agent) (s *started, adopted bool, err error) {
+// would start a second one under the same name. With adoptOnly nothing is
+// started: no session to take back is no conversation, and no error.
+func (v *recovery) resumeConv(ctx context.Context, a *state.Agent, adoptOnly bool) (s *started, adopted bool, err error) {
 	s, adopted, err = v.adoptSession(ctx, a)
-	if err != nil || adopted {
+	if err != nil || adopted || adoptOnly {
 		return s, adopted, err
 	}
 	s, err = v.start(ctx, a)

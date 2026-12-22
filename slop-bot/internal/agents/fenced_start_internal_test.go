@@ -74,7 +74,7 @@ func TestNoAgentIsStartedOnceTheDrainIsFenced(t *testing.T) {
 			}
 			rec, err := m.opts.State.Agents.Get(ctx, id)
 			require.NoError(t, err)
-			require.True(t, m.slots.beginDrain())
+			require.True(t, m.slots.beginStop())
 			require.Empty(t, m.slots.fence())
 
 			c.start(m, rec)

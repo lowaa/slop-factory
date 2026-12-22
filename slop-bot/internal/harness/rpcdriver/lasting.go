@@ -195,6 +195,13 @@ func Adopt(ctx context.Context, opts *Options, proc Process, h *Handoff) (*Conve
 	return c, nil
 }
 
+// InTurn implements harness.TurnTeller.
+func (c *Conversation) InTurn() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.turns.Running()
+}
+
 // PendingPermissions implements harness.Permitter.
 func (c *Conversation) PendingPermissions() []string {
 	if c.perms == nil {

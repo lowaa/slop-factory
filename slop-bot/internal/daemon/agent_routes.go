@@ -287,6 +287,7 @@ type statusReader struct {
 		Limits() []agents.HarnessLimit
 		PoolUsage() []agents.PoolUsage
 		OutlivesRestart(harness string) bool
+		hostReader
 	}
 	tickets interface {
 		List(ctx context.Context, q *tickets.Query) ([]*tickets.Ticket, error)
@@ -324,6 +325,12 @@ func (s *statusReader) read(ctx context.Context, by ident.Principal) (*api.Statu
 	}
 	out := &api.Status{Agents: []api.AgentStatus{}, Autonomy: s.autonomy.Autonomous(ctx), Budget: s.cfg.AutonomyBudget(),
 		Limits: []api.HarnessLimit{}, Settings: apiSettings(s.settings.Effective()), DefaultHarness: apiDefault(s.settings.Default())}
+	host, err := s.live.Host(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out.Host = outOfService(host)
+	draining := drainOf(host)
 	if s.triggers != nil {
 		out.Triggers = s.triggers.Progress()
 	}
@@ -354,6 +361,7 @@ func (s *statusReader) read(ctx context.Context, by ident.Principal) (*api.Statu
 			act = &v
 		}
 		st := apiAgentStatus(a, byID[a.Ticket], act, reviews[a.Ticket])
+		st.Drain = draining[a.ID]
 		st.OutlivesRestart = s.live.OutlivesRestart(a.Harness)
 		out.Agents = append(out.Agents, st)
 	}

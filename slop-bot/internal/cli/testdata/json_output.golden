@@ -315,6 +315,54 @@ $ slop-bot concurrency reset
   ]
 }
 
+$ slop-bot cordon
+{
+  "host": {
+    "state": "cordoned",
+    "since": "2026-11-28T12:00:00.123456789Z"
+  },
+  "changed": true
+}
+
+$ slop-bot cordon
+{
+  "host": {
+    "state": "cordoned",
+    "since": "2026-11-28T12:00:00.123456789Z"
+  },
+  "changed": false
+}
+
+$ slop-bot health
+{
+  "config_file": "HOME/slop-bot-config.yaml",
+  "version": "dev",
+  "api_version": 2,
+  "pid": 1,
+  "started_at": "2026-11-28T12:00:00.123456789Z",
+  "socket": "RUNTIME/slop-bot/slop-bot.sock",
+  "host": {
+    "state": "cordoned",
+    "since": "2026-11-28T12:00:00.123456789Z"
+  }
+}
+
+$ slop-bot uncordon
+{
+  "host": {
+    "state": "in_service"
+  },
+  "changed": true
+}
+
+$ slop-bot uncordon
+{
+  "host": {
+    "state": "in_service"
+  },
+  "changed": false
+}
+
 $ slop-bot debt add --repo app --where a.go:7:2 --kind code tidy <this> & that
 {
   "debt": {
@@ -823,4 +871,6 @@ $ slop-bot events
 {"seq":3,"at":"2026-11-28T12:00:00.123Z","type":"concurrency.changed","payload":{"by":"user","key":"concurrency.max_live","old":12,"new":9,"source":"derived"}}
 {"seq":4,"at":"2026-11-28T12:00:00.123Z","type":"concurrency.changed","payload":{"by":"user","key":"concurrency.max_active","old":3,"new":4,"source":"default"}}
 {"seq":5,"at":"2026-11-28T12:00:00.123Z","type":"concurrency.changed","payload":{"by":"user","key":"concurrency.max_live","old":9,"new":12,"source":"derived"}}
+{"seq":6,"at":"2026-11-28T12:00:00.123Z","type":"host.cordoned","payload":{}}
+{"seq":7,"at":"2026-11-28T12:00:00.123Z","type":"host.uncordoned","payload":{}}
 

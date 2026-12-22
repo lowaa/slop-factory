@@ -455,6 +455,7 @@ func (d *Daemon) routes() {
 		Current: d.live.Current, Loaded: d.harnesses.Loaded, Now: o.Clock.Now,
 		Events: d.state.Events, Messages: d.state.Messages, Agents: d.state.Agents, Grants: d.state.MergeGrants, Transcripts: d.transcripts,
 	}
+	(&hostRoutes{host: d.agents}).register(d.server)
 	(&concurrencyRoutes{limits: d.live, scheduler: d.agents}).register(d.server)
 	(&harnessRoutes{live: d.live, harnesses: d.harnesses, agents: d.state.Agents, limits: d.agents, scheduler: d.agents,
 		preview: d.previewReload}).register(d.server)
@@ -471,7 +472,7 @@ func (d *Daemon) routes() {
 	(&hookRoutes{hub: func() *hookHub { _, hub := d.tuiHost(); return hub }}).register(d.server)
 	(&worktreeRoutes{worktrees: d.agents}).register(d.server)
 	(&healthRoutes{webAddr: d.web.AppAddr(), configFile: o.ConfigFile,
-		startedAt: func() time.Time { return d.startedAt }, socket: o.Paths.Socket(), feed: d.tickets}).register(d.server)
+		startedAt: func() time.Time { return d.startedAt }, socket: o.Paths.Socket(), feed: d.tickets, host: d.agents}).register(d.server)
 }
 
 // SweepEvery is how often the retention sweep runs: retention is counted

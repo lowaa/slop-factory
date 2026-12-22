@@ -194,10 +194,10 @@ func TestAnAgentWhoseDeliveryTookASlotIsNotParked(t *testing.T) {
 func TestNothingStartsOnceTheManagerIsStopping(t *testing.T) {
 	t.Parallel()
 	m := bareManager(t, 1)
-	require.True(t, m.slots.beginDrain())
+	require.True(t, m.slots.beginStop())
 	var ran atomic.Bool
 
-	started := m.goStart("1", state.PoolNormal, false, func(context.Context) { ran.Store(true) })
+	started := m.goStart("1", state.PoolNormal, admitHeld, func(context.Context) { ran.Store(true) })
 
 	assert.False(t, started)
 	assert.False(t, m.isStarting("1"), "no place was taken")
@@ -286,8 +286,8 @@ func TestARequestAfterTheSlotSchedulerEndsIsRefused(t *testing.T) {
 	assert.False(t, m.slots.do(func(*pool) { t.Error("ran after the loop ended") }))
 	_, ok := m.runner("a")
 	assert.False(t, ok)
-	assert.True(t, m.slots.draining(), "nothing starts")
-	assert.False(t, m.slots.beginDrain(), "a second Stop waits for the first")
+	assert.True(t, m.slots.stopping(), "nothing starts")
+	assert.False(t, m.slots.beginStop(), "a second Stop waits for the first")
 }
 
 // An agent being parked that is sent a message (a tell that found it

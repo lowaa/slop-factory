@@ -290,6 +290,10 @@ func (a *agent) afterEvent(ctx context.Context, h *agentHandled) {
 		a.deps.logger.Warn("agents: an event the agent's machine couldn't take", "agent", a.id, "event", h.Event.Kind(), "err", h.Err)
 	}
 	st := agentfsm.StatusOf(h.View, h.Ctx)
+	// Any way an agent comes to rest is one a drain of the host waits for.
+	if st.Pausable && !a.status.Load().Pausable {
+		a.afterPublish.add(agentfsm.KickScheduler{})
+	}
 	a.publish(&st)
 	switch h.Event.(type) {
 	case agentfsm.Delivered, agentfsm.DeliveryWaiting, agentfsm.DeliveryHeld, agentfsm.DeliveryUnsubmitted, agentfsm.DeliveryFailed:
@@ -370,14 +374,14 @@ func (a *agent) currentSession(gen int) (*session, bool) {
 }
 
 // shutdown stops the agent for a daemon stop: its conversation was let go
-// of when the drain began (DrainBegun's Shutdown), and is waited for here,
+// of when the stop began (StopBegun's Shutdown), and is waited for here,
 // then forced once ctx is done; then the actor is closed, within grace, and
 // the record it couldn't write is tried once more.
 func (a *agent) shutdown(ctx, grace context.Context) error {
 	var err error
 	if s := a.session(); s != nil {
 		// A session that outlives the daemon is let go of here too, as its
-		// machine does at DrainBegun, which a delivery under way may hold up
+		// machine does at StopBegun, which a delivery under way may hold up
 		// until the deadline would force it: a person's session is never
 		// killed by a stop. On a goroutine of its own: a Close that hangs is
 		// what awaitExit's bound is for.
@@ -392,11 +396,11 @@ func (a *agent) shutdown(ctx, grace context.Context) error {
 	// before the actor closes, which would drop it.
 	a.handled(grace)
 	if cerr := a.actor.Close(grace); cerr != nil {
-		a.deps.logger.Error("agents: an agent's work outlived the drain", "agent", a.id, "err", cerr)
+		a.deps.logger.Error("agents: an agent's work outlived the stop", "agent", a.id, "err", cerr)
 		if a.status.Load().Ended {
 			cerr = fmt.Errorf("agents: ended agents still being cleaned up: %w", cerr)
 		} else {
-			cerr = fmt.Errorf("agents: agent %s's work outlived the drain: %w", a.id, cerr)
+			cerr = fmt.Errorf("agents: agent %s's work outlived the stop: %w", a.id, cerr)
 		}
 		return errors.Join(err, cerr)
 	}

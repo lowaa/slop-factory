@@ -235,7 +235,7 @@ func TestAStartsHungResumeIsTheAgentsToStopNotTheStarts(t *testing.T) {
 			stopped := f.stopGivenUp()
 			<-f.mgr.StartsSettled() // with the drain, the resume still hung
 			err := f.untilStopped(stopped)
-			require.ErrorContains(t, err, "work outlived the drain", "the agent's, reported")
+			require.ErrorContains(t, err, "work outlived the stop", "the agent's, reported")
 
 			close(release)
 			resumed := f.session()
@@ -268,7 +268,7 @@ func TestAStartThatOutlivesTheDrainIsStoppedNotAdopted(t *testing.T) {
 	f.startAgain()
 	<-entered
 	err := f.stopPastTheGrace()
-	require.ErrorContains(t, err, "work outlived the drain")
+	require.ErrorContains(t, err, "work outlived the stop")
 
 	close(release)
 	resumed := f.session()
@@ -297,7 +297,7 @@ func TestASweepsHungResumeIsReportedAndExitedWaitsForIt(t *testing.T) {
 	f.clock.Advance(time.Hour) // the lease expires, and the sweeper ticks
 	<-inSweep
 	err := f.stopPastTheGrace()
-	require.ErrorContains(t, err, "work outlived the drain")
+	require.ErrorContains(t, err, "work outlived the stop")
 	select {
 	case <-f.mgr.Exited():
 		require.FailNow(t, "exited with the sweep's resume still in flight")

@@ -45,7 +45,7 @@ stateDiagram-v2
                 Parking
                 Parked
             }
-            Draining
+            Stopping
             state Ending {
                 [*] --> EndUnderWay
                 EndUnderWay
@@ -62,6 +62,7 @@ stateDiagram-v2
     }
     Live --> BusyChoice : turn started: TurnStarted [current conversation]
     Stalled --> BusyChoice : active again: Progress [current conversation]
+    Stalled --> BusyChoice : its turn cut short: PauseCut [in a turn of its own]
     Live --> Stalled : no activity: StallDue [stallable] / tell the user it's quiet
     Live --> AwaitingPermission : asked the user for permission: PermissionAsked [permission asked in the agent's turn]
     AwaitingPermission --> BusyChoice : permission request closed: PermissionClosed [no request pending]
@@ -79,6 +80,7 @@ stateDiagram-v2
     Live --> Stalled : stopped too many times without saying why: Settle [nudged out] / tell the user it's stalled
     Live --> Done : ended: HarnessExited [ending] / clean up
     Live --> Attached : attach abandoned: HarnessExited [attach given up] / hand back
+    Live --> Idle : turn cut short: HarnessExited [stopped mid-turn] / tell the agent, queue for a slot
     Live --> Live : joined exit: HarnessExited (internal) [joined session quit] / joined session gone
     LimitWait --> LimitWait : recover during plan wait: HarnessExited (internal) [unexpected exit] / tell the user, recover
     Live --> Exited : exit 0: HarnessExited [exit 0] / tell the user, recover
@@ -98,15 +100,17 @@ stateDiagram-v2
     Live --> Live : died too often: Resume (internal) [resumable, died too often] / give up
     Live --> Live : resuming: Resume (internal) [resumable, within its recoveries] / resume the conversation
     Live --> Live : resume dropped: Resume (internal) [else] / drop the recovery
-    Dead --> Idle : resumed: Resumed [resume current, not stopping] / resumed, deliver
+    Dead --> Idle : resumed: Resumed [resume current, not stopping] / resumed, deliver, or go on with its turn
     Dead --> Dead : resumed while stopping: Resumed (internal) [resume current, stopping] / let go
     Attached --> Starting : handed back: Resumed [resume current, not stopping] / resumed for the hand-back
     Attached --> Attached : resumed while stopping: Resumed (internal) [resume current, stopping] / let go
     LimitWait --> LimitWait : resumed during plan wait: Resumed (internal) [resume current, not stopping] / resumed, queue for a slot
     Live --> Live : resumed while stopping: Resumed (internal) [resume current, stopping] / let go
-    Live --> Live : resumed: Resumed (internal) [resume current, not stopping] / resumed, deliver
+    Live --> Live : resumed: Resumed (internal) [resume current, not stopping] / resumed, deliver, or go on with its turn
     Attached --> Crashed : couldn't resume after an attach: ResumeFailed [resume current, not stopping] / tell the user, recover
     Attached --> Attached : not resumed: stopping: ResumeFailed (internal) [resume current, stopping] / answer the hand-back
+    Activity --> Idle : paused, its turn to pick up: ResumeFailed [nothing to take back, draining, mid-turn] / drop the conversation, queue for a slot
+    Activity --> Activity : paused: ResumeFailed (internal) [nothing to take back, draining, waiting] / drop the conversation
     Activity --> Released : not resumed: ResumeFailed [resume current, not stopping] / give up
     Activity --> Activity : not resumed: stopping: ResumeFailed (internal) [resume current, stopping] / drop the conversation
     Live --> Released : given up: GiveUp [no conversation, not held] / give up
@@ -153,9 +157,12 @@ stateDiagram-v2
     LifeLive --> Finishing : finishing: FinishBegun
     Finishing --> LifeLive : done didn't go through: FinishFailed
     LifeLive --> Parking : parking: ParkChosen [parkable] / stop to park
+    LifeLive --> Parking : pausing: PauseChosen [pausable] / stop to park
+    LifeLive --> Parking : cutting its turn short: PauseCut [in a turn of its own] / interrupt, stop to park
+    LifeLive --> Parked : paused: ResumeFailed [nothing to take back, draining] / mark parked
     Parking --> LifeLive : park refused: ParkRefused / keep live
-    Draining --> Draining : park refused: ParkRefused (internal) / unmark parked, park over
-    Draining --> Draining : parked: HarnessExited (internal) [a park's stop] / record
+    Stopping --> Stopping : park refused: ParkRefused (internal) / unmark parked, park over
+    Stopping --> Stopping : parked: HarnessExited (internal) [a park's stop] / record
     Parking --> Parked : parked: HarnessExited [current conversation] / record
     Parking --> Parking : wake: Tell (internal) / queue for a slot
     Parked --> Parked : wake: Tell (internal) / queue for a slot
@@ -167,10 +174,10 @@ stateDiagram-v2
     Parked --> LifeLive : unparked: Resumed [resume current] / unparked
     Parked --> Ending : not unparked: ResumeFailed [resume current, not stopping]
     Parked --> Ending : given up: GiveUp
-    Draining --> Draining : handed over: HandOverReady (internal) [hand-over current] / answer the attach
-    Draining --> Draining : attach failed: HandOverFailed (internal) [hand-over current] / answer the attach
-    Draining --> Draining : queued for the next start: Tell (internal) [no turn] / queue for a slot
-    Overridable --> Draining : draining: DrainBegun / let go
+    Stopping --> Stopping : handed over: HandOverReady (internal) [hand-over current] / answer the attach
+    Stopping --> Stopping : attach failed: HandOverFailed (internal) [hand-over current] / answer the attach
+    Stopping --> Stopping : queued for the next start: Tell (internal) [no turn] / queue for a slot
+    Overridable --> Stopping : stopping: StopBegun / let go
     Lifecycle --> Ending : ending: End / stop for good
     Lifecycle --> Over : over: EndWorkDone [ended]
     Ending --> Ending : a hand-over after the end: HandOverReady (internal) / let its lease go
