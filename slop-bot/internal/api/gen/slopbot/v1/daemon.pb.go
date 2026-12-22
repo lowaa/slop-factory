@@ -532,7 +532,8 @@ func (x *Attention) GetItems() []*AttentionItem {
 type AttentionItem struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// question, permission, discussion, merge, stalled, unassigned (an
-	// agent-filed ticket no one has taken) or message.
+	// agent-filed ticket no one has taken), doctor (a failing check of the
+	// machine) or message.
 	Kind   string `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
 	Count  int64  `protobuf:"varint,2,opt,name=count,proto3" json:"count,omitempty"`
 	Agent  string `protobuf:"bytes,3,opt,name=agent,proto3" json:"agent,omitempty"`
@@ -542,8 +543,10 @@ type AttentionItem struct {
 	Ask int64 `protobuf:"varint,6,opt,name=ask,proto3" json:"ask,omitempty"`
 	// The unread messages a message item stands for, or a stalled agent's
 	// stall notices, which it counts as one.
-	Messages      []int64                `protobuf:"varint,7,rep,packed,name=messages,proto3" json:"messages,omitempty"`
-	Since         *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=since,proto3" json:"since,omitempty"`
+	Messages []int64                `protobuf:"varint,7,rep,packed,name=messages,proto3" json:"messages,omitempty"`
+	Since    *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=since,proto3" json:"since,omitempty"`
+	// The failing check a doctor item is about.
+	Check         string `protobuf:"bytes,9,opt,name=check,proto3" json:"check,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -632,6 +635,13 @@ func (x *AttentionItem) GetSince() *timestamppb.Timestamp {
 		return x.Since
 	}
 	return nil
+}
+
+func (x *AttentionItem) GetCheck() string {
+	if x != nil {
+		return x.Check
+	}
+	return ""
 }
 
 // UnstartableTicket is a ticket this host can't start, and why.
@@ -1240,7 +1250,7 @@ const file_slopbot_v1_daemon_proto_rawDesc = "" +
 	"\x05value\x18\x02 \x01(\x03R\x05value:\x028\x01\"R\n" +
 	"\tAttention\x12\x14\n" +
 	"\x05count\x18\x01 \x01(\x03R\x05count\x12/\n" +
-	"\x05items\x18\x02 \x03(\v2\x19.slopbot.v1.AttentionItemR\x05items\"\xdb\x01\n" +
+	"\x05items\x18\x02 \x03(\v2\x19.slopbot.v1.AttentionItemR\x05items\"\xf1\x01\n" +
 	"\rAttentionItem\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x14\n" +
 	"\x05count\x18\x02 \x01(\x03R\x05count\x12\x14\n" +
@@ -1249,7 +1259,8 @@ const file_slopbot_v1_daemon_proto_rawDesc = "" +
 	"\x04text\x18\x05 \x01(\tR\x04text\x12\x10\n" +
 	"\x03ask\x18\x06 \x01(\x03R\x03ask\x12\x1a\n" +
 	"\bmessages\x18\a \x03(\x03R\bmessages\x120\n" +
-	"\x05since\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\x05since\"K\n" +
+	"\x05since\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\x05since\x12\x14\n" +
+	"\x05check\x18\t \x01(\tR\x05check\"K\n" +
 	"\x11UnstartableTicket\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x10\n" +

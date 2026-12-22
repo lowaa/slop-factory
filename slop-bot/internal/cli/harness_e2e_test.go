@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -161,6 +163,25 @@ func TestHarnessListRunsDoctorsChecks(t *testing.T) {
 	assert.Equal(t, "binary", l.Harnesses[0].Checks[0].Name)
 	assert.Equal(t, "ok", l.Harnesses[0].Checks[0].Level)
 	assert.NotContains(t, e.h.ok(t, "harness", "list", "--no-check"), "FAIL", "--no-check runs none")
+}
+
+// The daemon runs doctor's checks itself, in its own environment, so what
+// fails is in status without anyone running `doctor`.
+func TestStatusHasTheDaemonsFailingChecks(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.deps.Commands = doctortest.NewCommands() // nothing is installed
+	e := newE2EFrom(t, h, "user: ada\nharnesses: {claude-code: {}}\n", nil)
+
+	var out string
+	require.Eventually(t, func() bool {
+		out = e.h.ok(t, "status")
+		return strings.Contains(out, "failing check")
+	}, 10*time.Second, 10*time.Millisecond, "the daemon checks as it starts")
+	assert.Contains(t, out, "2 failing checks: `slop-bot doctor` says how to fix it")
+	assert.Contains(t, out, "harness claude-code, binary: claude isn't on PATH")
+	assert.Contains(t, out, "prerequisites, git: not on PATH")
+	assert.NotContains(t, out, "platform", "a running daemon has passed those")
 }
 
 func TestAnAgentCantSwitchTheDefaultOrReload(t *testing.T) {

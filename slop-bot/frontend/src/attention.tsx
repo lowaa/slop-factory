@@ -232,9 +232,21 @@ function UnassignedItem({ item, tickets }: ItemProps) {
   );
 }
 
+// The page can't fix the machine, and doctor's fixes are commands to run.
+function DoctorItem({ item }: ItemProps) {
+  return (
+    <section>
+      <h3>Failing check</h3>
+      <p><strong>{item.check}</strong></p>
+      <p>{item.text}</p>
+      <p>Run <code>slop-bot doctor</code> on the machine to see how to fix it. This clears within minutes of the fix.</p>
+    </section>
+  );
+}
+
 const items: Record<string, (props: ItemProps) => ReactNode> = {
   question: AskItem, permission: AskItem, discussion: DiscussionItem, merge: MergeItem,
-  stalled: StalledItem, unassigned: UnassignedItem, message: MessageItem,
+  stalled: StalledItem, unassigned: UnassignedItem, doctor: DoctorItem, message: MessageItem,
 };
 
 function Item(props: ItemProps) {
@@ -255,7 +267,7 @@ export function Attention({ data }: { data: Snapshot }) {
         <p id={item} tabIndex={-1}>Question #{ask} is no longer pending.</p>}
       {!count && <p>You’re all caught up</p>}
       {data.attention?.items.map(i => (
-        <Item key={[i.kind, i.ask, i.ticket, i.agent, i.messageIds.at(-1)].join("/")} item={i} data={data} tickets={tickets} />
+        <Item key={[i.kind, i.ask, i.ticket, i.agent, i.messageIds.at(-1), i.check].join("/")} item={i} data={data} tickets={tickets} />
       ))}
       {!!data.agents.length && <h2>Message an agent</h2>}
       {data.agents.map(a => (

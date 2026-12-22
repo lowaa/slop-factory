@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -32,10 +33,7 @@ func (a *app) doctorCmd() *cobra.Command {
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			p, perr := a.paths()
-			lc := a.readConfig(p)
-			if lc.missing && a.configPath != "" {
-				lc.err = fmt.Errorf("--config %s doesn't exist", lc.path)
-			}
+			lc := a.readExistingConfig(p)
 			report := a.newDoctor(cmd, p, perr, lc, false).Run(cmd.Context())
 			if a.out.JSON() {
 				return errors.Join(printJSON(cmd.OutOrStdout(), report.JSON(a.skewNote(cmd.Context()))), failed(report))
@@ -94,6 +92,30 @@ func (a *app) readConfig(p *paths.Paths) *loadedConfig {
 		lc.cfg, lc.err = config.Parse(nil, filepath.Dir(lc.path), a.deps.Env.Home)
 	}
 	return lc
+}
+
+// readExistingConfig is readConfig where a --config that isn't there is an
+// error, rather than install's to write.
+func (a *app) readExistingConfig(p *paths.Paths) *loadedConfig {
+	lc := a.readConfig(p)
+	if lc.missing && a.configPath != "" {
+		lc.err = fmt.Errorf("--config %s doesn't exist", lc.path)
+	}
+	return lc
+}
+
+// daemonDoctor is doctor as the daemon runs it, in its own environment,
+// which its agents get. It reads the config file afresh each time, so it
+// says what `doctor` would, a file that no longer loads included.
+func (a *app) daemonDoctor(p *paths.Paths) func(context.Context) *doctor.Report {
+	return func(ctx context.Context) *doctor.Report {
+		lc := a.readExistingConfig(p)
+		return doctor.New(&doctor.Options{
+			OS: a.deps.Env.OS, Lookup: a.deps.Env.Lookup, Environ: os.Environ, Paths: p,
+			ConfigFile: lc.path, Config: lc.cfg, ConfigMissing: lc.missing, ConfigErr: lc.err,
+			Commands: a.deps.Commands, InDaemon: true,
+		}).Run(ctx)
+	}
 }
 
 func (a *app) newDoctor(cmd *cobra.Command, p *paths.Paths, perr error, lc *loadedConfig, installing bool) *doctor.Doctor {

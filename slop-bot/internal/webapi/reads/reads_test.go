@@ -39,6 +39,23 @@ func TestDisplay(t *testing.T) {
 	assert.Equal(t, connect.CodeCanceled, connect.CodeOf(rpcError(context.Canceled)))
 }
 
+// A failing check is in none of the page's lists, so its item carries what
+// is wrong, redacted as the rest of the page is. Other items carry ids only.
+func TestAttentionCarriesAFailingChecksText(t *testing.T) {
+	t.Parallel()
+	got := attention(&api.Attention{Count: 3, Items: []api.AttentionItem{
+		{Kind: "doctor", Count: 1, Check: "harness codex, signed in", Text: "not signed in"},
+		{Kind: "doctor", Count: 1, Check: "repos, app", Text: "/home/ada/src/app: no such file or directory"},
+		{Kind: "message", Count: 1, Text: "private", Messages: []int64{4}},
+	}})
+	require.Len(t, got.Items, 3)
+	assert.Equal(t, "harness codex, signed in", got.Items[0].Check)
+	assert.Equal(t, "not signed in", got.Items[0].Text)
+	assert.Equal(t, "repos, app", got.Items[1].Check)
+	assert.Equal(t, hidden, got.Items[1].Text)
+	assert.Empty(t, got.Items[2].Text)
+}
+
 func TestTranscriptProjection(t *testing.T) {
 	t.Parallel()
 	es := []transcript.Entry{{Kind: transcript.User, Text: "hello"}, {Kind: transcript.ToolCall, Text: "canary"},

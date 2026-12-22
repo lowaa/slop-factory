@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
+	"github.com/lowaa/slop-factory/slop-bot/internal/doctor"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
@@ -208,4 +210,44 @@ func TestAnUnassignedAgentFiledTicketNeedsAttention(t *testing.T) {
 	assert.Equal(t, "unassigned", a.Items[0].Kind)
 	assert.Equal(t, filed.ID, a.Items[0].Ticket)
 	assert.Equal(t, "follow-up", a.Items[0].Text)
+}
+
+// The daemon checks the machine as it starts, and each failing check needs
+// the user, until it passes. A warning doesn't.
+func TestAFailingCheckOfTheMachineNeedsAttention(t *testing.T) {
+	t.Parallel()
+	p := testPaths(t)
+	d := newDaemon(t, p)
+	ran := make(chan struct{}, 1)
+	var fixed atomic.Bool
+	d.opts.Doctor = func(context.Context) *doctor.Report {
+		select {
+		case ran <- struct{}{}:
+		default:
+		}
+		r := &doctor.Report{Results: []doctor.Result{
+			{Group: "harness codex", Name: "version", Level: doctor.Warn, Detail: "newer than tested"},
+			{Group: "harness codex", Name: "signed in", Level: doctor.Fail, Detail: "not signed in", Fix: "codex login"},
+		}}
+		if fixed.Load() {
+			r.Results = r.Results[:1]
+		}
+		return r
+	}
+	run(t, d, p)
+	s := &started{d: d, user: userClient(p)}
+	<-ran // the daemon's own run, at start
+	// One of the test's own, so that a result has been kept.
+	require.NoError(t, d.checks.Tick(t.Context()))
+
+	a := attentionOf(t, s)
+	assert.Equal(t, 1, a.Count)
+	require.Len(t, a.Items, 1)
+	assert.Equal(t, api.AttentionItem{Kind: "doctor", Count: 1, Check: "harness codex, signed in", Text: "not signed in",
+		Since: a.Items[0].Since}, a.Items[0])
+	assert.False(t, a.Items[0].Since.IsZero())
+
+	fixed.Store(true)
+	require.NoError(t, d.checks.Tick(t.Context()))
+	assert.Empty(t, attentionOf(t, s).Items)
 }

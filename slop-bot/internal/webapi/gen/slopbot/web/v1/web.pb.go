@@ -403,16 +403,21 @@ func (x *Attention) GetItems() []*AttentionItem {
 // Its details are in the dashboard's lists, by id: questions by ask, the
 // queue by ticket, agents by agent, unread by message_ids. A stalled
 // agent's message_ids are its stall notices, which it counts as one.
+// A doctor item is in none of the lists: it carries its check and text.
 type AttentionItem struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// question, permission, discussion, merge, stalled, unassigned (an
-	// agent-filed ticket no one has taken) or message.
-	Kind          string  `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
-	Count         int64   `protobuf:"varint,2,opt,name=count,proto3" json:"count,omitempty"`
-	Agent         string  `protobuf:"bytes,3,opt,name=agent,proto3" json:"agent,omitempty"`
-	Ticket        string  `protobuf:"bytes,4,opt,name=ticket,proto3" json:"ticket,omitempty"`
-	Ask           int64   `protobuf:"varint,5,opt,name=ask,proto3" json:"ask,omitempty"`
-	MessageIds    []int64 `protobuf:"varint,6,rep,packed,name=message_ids,json=messageIds,proto3" json:"message_ids,omitempty"`
+	// agent-filed ticket no one has taken), doctor (a failing check of the
+	// machine) or message.
+	Kind       string  `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
+	Count      int64   `protobuf:"varint,2,opt,name=count,proto3" json:"count,omitempty"`
+	Agent      string  `protobuf:"bytes,3,opt,name=agent,proto3" json:"agent,omitempty"`
+	Ticket     string  `protobuf:"bytes,4,opt,name=ticket,proto3" json:"ticket,omitempty"`
+	Ask        int64   `protobuf:"varint,5,opt,name=ask,proto3" json:"ask,omitempty"`
+	MessageIds []int64 `protobuf:"varint,6,rep,packed,name=message_ids,json=messageIds,proto3" json:"message_ids,omitempty"`
+	// A doctor item's failing check and what is wrong, which no list has.
+	Check         string `protobuf:"bytes,7,opt,name=check,proto3" json:"check,omitempty"`
+	Text          string `protobuf:"bytes,8,opt,name=text,proto3" json:"text,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -487,6 +492,20 @@ func (x *AttentionItem) GetMessageIds() []int64 {
 		return x.MessageIds
 	}
 	return nil
+}
+
+func (x *AttentionItem) GetCheck() string {
+	if x != nil {
+		return x.Check
+	}
+	return ""
+}
+
+func (x *AttentionItem) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
 }
 
 type Repository struct {
@@ -3783,7 +3802,7 @@ const file_slopbot_web_v1_web_proto_rawDesc = "" +
 	"\tattention\x18\x14 \x01(\v2\x19.slopbot.web.v1.AttentionR\tattention\"V\n" +
 	"\tAttention\x12\x14\n" +
 	"\x05count\x18\x01 \x01(\x03R\x05count\x123\n" +
-	"\x05items\x18\x02 \x03(\v2\x1d.slopbot.web.v1.AttentionItemR\x05items\"\x9a\x01\n" +
+	"\x05items\x18\x02 \x03(\v2\x1d.slopbot.web.v1.AttentionItemR\x05items\"\xc4\x01\n" +
 	"\rAttentionItem\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x14\n" +
 	"\x05count\x18\x02 \x01(\x03R\x05count\x12\x14\n" +
@@ -3791,7 +3810,9 @@ const file_slopbot_web_v1_web_proto_rawDesc = "" +
 	"\x06ticket\x18\x04 \x01(\tR\x06ticket\x12\x10\n" +
 	"\x03ask\x18\x05 \x01(\x03R\x03ask\x12\x1f\n" +
 	"\vmessage_ids\x18\x06 \x03(\x03R\n" +
-	"messageIds\"`\n" +
+	"messageIds\x12\x14\n" +
+	"\x05check\x18\a \x01(\tR\x05check\x12\x12\n" +
+	"\x04text\x18\b \x01(\tR\x04text\"`\n" +
 	"\n" +
 	"Repository\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12!\n" +

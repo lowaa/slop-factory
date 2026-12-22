@@ -233,14 +233,17 @@ type Attention struct {
 // AttentionItem is one thing that needs the user, or Count repeats of it.
 type AttentionItem struct {
 	// Kind is question, permission, discussion, merge, stalled,
-	// unassigned (an agent-filed ticket no one has taken) or message.
+	// unassigned (an agent-filed ticket no one has taken), doctor (a
+	// failing check of the machine) or message.
 	Kind   string `json:"kind"`
 	Count  int    `json:"count"`
 	Agent  string `json:"agent,omitempty"`
 	Ticket string `json:"ticket,omitempty"`
 	// Text is what it is about: the question, the ticket's title, the
-	// message's first line.
+	// message's first line, what is wrong.
 	Text string `json:"text"`
+	// Check is the failing check a doctor item is about.
+	Check string `json:"check,omitempty"`
 	// Ask is a question's or permission's id.
 	Ask int64 `json:"ask,omitempty"`
 	// Messages are the unread messages a message item stands for, or a

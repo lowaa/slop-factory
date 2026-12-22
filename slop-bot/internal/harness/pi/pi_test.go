@@ -39,6 +39,11 @@ func TestMain(m *testing.M) {
 // pi, it keeps a session by the cwd: each prompt adds a line to a file
 // there, whose length get_state reports as the message count.
 func fakePi(args []string) int {
+	if len(args) > 1 && args[0] == "auth" && args[1] == "check" {
+		// The daemon's own doctor run asks: signed in, so nothing needs attention.
+		fmt.Println(`{"status":"ready","provider":"p","authType":"oauth"}`)
+		return 0
+	}
 	flag := func(name string) string {
 		if i := slices.Index(args, name); i >= 0 && i+1 < len(args) {
 			return args[i+1]

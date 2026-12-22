@@ -1,4 +1,4 @@
-Needs attention: 36
+Needs attention: 37
   1 question: `slop-bot asks`; `slop-bot tell <agent> ...` answers
     #5 t1-aaaaaa ticket 1: Which login provider?
   1 permission ask: `slop-bot asks`; `slop-bot allow <id>` or `slop-bot deny <id>`
@@ -11,6 +11,8 @@ Needs attention: 36
     t1-aaaaaa ticket 1: agent t1-aaaaaa (ticket 1) keeps stopping without saying why: it's stalled.
   1 agent-filed ticket waiting for you: `slop-bot ticket assign <id>` starts it, `slop-bot ticket cancel <id>` drops it
     ticket 9: Follow up the flaky test
+  1 failing check: `slop-bot doctor` says how to fix it
+    harness codex, signed in: not signed in: Not logged in
   30 unread messages: `slop-bot inbox`
     t4-dddddd ticket 4 (25 times): agent t4-dddddd (ticket 4) keeps stopping without saying why: it's stalled.
     slop-bot: a very long notice a very long notice a very long notice a very long notice a very long notice a ve…

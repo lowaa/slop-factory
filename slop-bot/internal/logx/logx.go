@@ -34,7 +34,7 @@ const (
 // one package logs.
 var Fields = []string{
 	Agent, Ticket, Err, Harness, RequestID, Route, Status, Code, Command, Path,
-	"args", "ask", "backlog", "branch", "branches", "component", "count", "cursor", "detail", "dir",
+	"args", "ask", "backlog", "branch", "branches", "check", "component", "count", "cursor", "detail", "dir",
 	"event", "head", "key", "kind", "message", "messages", "method", "model", "now", "parked",
 	"peer_uid", "reasons", "ref", "refused_so_far", "remote", "removed", "repo", "retry_in",
 	"screen", "session", "socket", "stash", "target", "to", "type", "unsent", "url", "version",
