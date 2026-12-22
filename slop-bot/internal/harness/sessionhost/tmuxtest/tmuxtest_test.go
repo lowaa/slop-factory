@@ -4,8 +4,11 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"io"
 	"os"
 	"os/exec"
+	"strconv"
+	"syscall"
 	"testing"
 	"time"
 
@@ -18,6 +21,11 @@ import (
 // childSocket, set, makes TestAServerOutlivesNoTestProcess's child: a test
 // process that starts a server and ends without its cleanups.
 const childSocket = "TMUXTEST_CHILD_SOCKET"
+
+// sessionSocket, set, makes TestAServerOutlivesNoKilledSession's child: a
+// test process that starts a server, says so on stdout, and waits to be
+// killed.
+const sessionSocket = "TMUXTEST_SESSION_SOCKET"
 
 // A test process that ends without its cleanups (killed, or past its
 // -timeout) takes its tmux server with it: the server would otherwise run
@@ -34,10 +42,7 @@ func TestAServerOutlivesNoTestProcess(t *testing.T) {
 	if _, err := exec.LookPath("tmux"); err != nil {
 		t.Skip("tmux is not installed")
 	}
-	b := make([]byte, 6)
-	_, err := rand.Read(b)
-	require.NoError(t, err)
-	socket := "sbt-" + hex.EncodeToString(b)
+	socket := testSocket(t)
 	// The test's own view of the child's server, and its kill should the
 	// guard fail.
 	host, err := sessionhost.NewTmux(&sessionhost.TmuxOptions{Socket: socket})
@@ -53,4 +58,59 @@ func TestAServerOutlivesNoTestProcess(t *testing.T) {
 		sessions, err := host.List(context.Background())
 		return err == nil && len(sessions) == 0
 	}, time.Minute, 10*time.Millisecond, "the server outlived its test process")
+}
+
+// A runner that kills the test's whole session (mutation.sh does, so that
+// nothing a killed run started goes on running) takes the server with it
+// too: the guard is in a session of its own, so it outlives the kill and
+// does its job.
+func TestAServerOutlivesNoKilledSession(t *testing.T) {
+	if socket := os.Getenv(sessionSocket); socket != "" {
+		host := Host(t, &sessionhost.TmuxOptions{Socket: socket})
+		require.NoError(t, host.Start(context.Background(), &sessionhost.StartSpec{
+			Name: "s", Argv: []string{"sleep", "600"}, Env: os.Environ(), Dir: t.TempDir(),
+		}))
+		_, _ = os.Stdout.WriteString("started\n")
+		select {} // until the session is killed
+	}
+	t.Parallel()
+	for _, tool := range []string{"tmux", "pkill"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skip(tool + " is not installed")
+		}
+	}
+	socket := testSocket(t)
+	host, err := sessionhost.NewTmux(&sessionhost.TmuxOptions{Socket: socket})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = host.KillServer(context.Background()) })
+
+	child := exec.Command(os.Args[0], "-test.run=^TestAServerOutlivesNoKilledSession$") // #nosec G204 -- this test binary
+	child.Env = append(os.Environ(), sessionSocket+"="+socket, "GORACE=atexit_sleep_ms=0")
+	child.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	out, err := child.StdoutPipe()
+	require.NoError(t, err)
+	require.NoError(t, child.Start())
+	buf := make([]byte, len("started\n"))
+	_, err = io.ReadFull(out, buf)
+	require.NoError(t, err)
+	require.Equal(t, "started\n", string(buf))
+
+	// Everything in the child's session, as mutation.sh's cleanup kills it.
+	// #nosec G204 -- the child's own session id
+	require.NoError(t, exec.Command("pkill", "-KILL", "-s", strconv.Itoa(child.Process.Pid)).Run())
+	_ = child.Wait()
+
+	assert.Eventually(t, func() bool {
+		sessions, err := host.List(context.Background())
+		return err == nil && len(sessions) == 0
+	}, time.Minute, 10*time.Millisecond, "the server outlived its killed session")
+}
+
+// testSocket is a fresh socket name, of the shape the suite's servers use.
+func testSocket(t *testing.T) string {
+	t.Helper()
+	b := make([]byte, 6)
+	_, err := rand.Read(b)
+	require.NoError(t, err)
+	return "sbt-" + hex.EncodeToString(b)
 }
