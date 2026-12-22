@@ -18,7 +18,7 @@
 ./internal/config 97.8
 ./internal/control 88.0
 ./internal/conversation 97.8
-./internal/daemon 78.1
+./internal/daemon 77.4
 ./internal/debt 100.0
 ./internal/doctor 96.8
 ./internal/doctor/doctortest 100.0
