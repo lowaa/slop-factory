@@ -203,21 +203,18 @@ MUTATION_MUTATORS=(--arithmetic-base=true --conditionals-boundary=true
   --invert-bwassign=false --invert-logical=false --invert-loopctrl=false
   --remove-self-assignments=false)
 
-# mutation_test_time LOG: how long the test binary ran, from the ok line of
-# the go test output in LOG. A package with no tests has none, and gremlins
-# refuses a zero, which a fast package's 0.000s is too: both are 1ms, which
-# --timeout-min then raises.
+# mutation_test_time LOG: how long the test binary ran, from the go test
+# output in LOG. Gremlins refuses a zero, so a fast package's 0.000s, like a
+# package with no tests, is 1ms, which --timeout-min then raises. Output with
+# neither is an error: a guess too short would time out the survivors and so
+# count them caught.
 mutation_test_time() {
-  local line took
-  line="$(grep -m 1 $'^ok  \t' "$1")" || {
-    echo 1ms
-    return
-  }
-  [[ "${line}" =~ ^ok\ \ $'\t'[^$'\t']+$'\t'([0-9.]+s)($'\t'|$) ]] || {
-    echo "mutation.sh: no test time in '${line}'" >&2
+  local took
+  took="$(sed -nE $'s/^ok  \t[^\t]+\t([0-9.]+s)(\t.*)?$/\\1/p' "$1")"
+  if [[ -z "${took}" ]] && ! grep -qE $'^\\?   \t[^\t]+\t\\[no test files\\]|^\t[^\t]+\t\tcoverage: ' "$1"; then
+    echo "mutation.sh: no test time in go test's output" >&2
     return 1
-  }
-  took="${BASH_REMATCH[1]}"
+  fi
   [[ "${took}" == *[1-9]* ]] || took=1ms
   echo "${took}"
 }

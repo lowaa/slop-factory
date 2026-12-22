@@ -113,12 +113,13 @@ mutant reruns them.
   under a switch in `mutation_baseline/env`: `slop-bot`'s
   `SLOP_BOT_MUTATION=1` shortens `internal/agents`' step timeout and ends
   the test binary at the first failure.
-- One package may take `MUTATION_PACKAGE_TIMEOUT` seconds (default **7200**)
-  in all; past that the run says how many mutants it decided and the package
+- One package may take `MUTATION_PACKAGE_TIMEOUT` seconds (default **7200**) in
+  all; past that the run says how many mutants it decided and the package
   counts as not measured (2), not a quiet partial result. Gremlins gets 30s
-  after the cap's SIGTERM to stop the mutants in flight, then SIGKILL. Needs `timeout(1)` (GNU coreutils; `gtimeout` on a Mac with
-  coreutils), else the cap is not enforced and the run says so. The CI job's
-  own limit is `timeout-minutes` in `mutation.yml` (240).
+  after the cap's SIGTERM to stop the mutants in flight, then SIGKILL. Needs
+  `timeout(1)` (GNU coreutils; `gtimeout` on a Mac with coreutils), else the
+  cap is not enforced and the run says so. The CI job's own limit is
+  `timeout-minutes` in `mutation.yml` (240).
 - The coverage run and gremlins run in a session of their own, and whatever
   is left in it when they finish (or `mutation.sh` is killed or interrupted)
   is killed: a killed gremlins otherwise left its test binaries running.
@@ -158,21 +159,22 @@ this module's own `go.sum`, as `dev-tools/quality` builds its CLI:
 changes gremlins' defaults can't move the baselines: conditional boundary and
 negation, arithmetic, increment and decrement, and sign inversion are on, the
 rest off. A spec fails when gremlins gains one the list doesn't name. Turning
-one on changes every score, so it is a change of its own. The integration lives in
-`mutation.sh` and `internal/gremlins`, which reads its JSON output.
+one on changes every score, so it is a change of its own. The integration lives
+in `mutation.sh` and `internal/gremlins`, which reads its JSON output.
 
-Limits to know: a project must build from its own directory with `GOWORK=off` (a dependency resolved
-only by the root `go.work` fails the run); it lays each mutant over the source at build time, so a test
-that reads its package's `.go` files sees the original; its tests run in the
-module itself, several at once, so they mustn't write there; and it walks the
-directory it is given, subdirectories too, so `mutation.sh` keeps only the files directly in each package, which each
-subdirectory's own run covers. Tests that live in another package (a shared
-conformance suite, as `ticketing/conformance`, which `ticketing/local`
-runs) don't kill the mutants of the package they
-exercise. A suite the package's own tests call (local's) counts; one only
-another package runs leaves those lines "not covered", and the package's
-score says only what its own tests check. Coverage, which `quality.sh`
-gates, still counts them.
+Limits to know: a project must build from its own directory with `GOWORK=off`
+(a dependency resolved only by the root `go.work` fails the run); it lays each
+mutant over the source at build time, so a test that reads its package's `.go`
+files sees the original; its tests run in the module itself, several at once,
+so they mustn't write there; and it walks the directory it is given,
+subdirectories too, so `mutation.sh` keeps only the files directly in each
+package, which each subdirectory's own run covers. Tests that live in another
+package (a shared conformance suite, as `ticketing/conformance`, which
+`ticketing/local` runs) don't kill the mutants of the
+package they exercise. A suite the package's own tests call (local's) counts;
+one only another package runs leaves those lines "not covered", and the
+package's score says only what its own tests check. Coverage, which
+`quality.sh` gates, still counts them.
 
 ## Tests
 

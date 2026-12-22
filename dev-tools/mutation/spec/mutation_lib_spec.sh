@@ -197,6 +197,7 @@ ${STUB_PROJECT}/internal/y"
       'noise\nok  \tm/x\t0.004s' 0.004s
       'ok  \tm/x\t0.000s\tcoverage: 1.0% of statements' 1ms
       '?   \tm/x\t[no test files]' 1ms
+      '\tm/x\t\tcoverage: 0.0% of statements' 1ms
     End
     It "as $2"
       printf '%b\n' "$1" > "${SCRATCH}/go.log"
@@ -205,11 +206,17 @@ ${STUB_PROJECT}/internal/y"
     End
     End
 
-    It 'fails on an ok line with no time, rather than guess a timeout'
-      printf 'ok  \tm/x\t(cached)\n' > "${SCRATCH}/go.log"
+    Describe 'fails, rather than guess a timeout, on'
+    Parameters
+      'ok  \tm/x\t(cached)'
+      'something else entirely'
+    End
+    It "$1"
+      printf '%b\n' "$1" > "${SCRATCH}/go.log"
       When call mutation_test_time "${SCRATCH}/go.log"
       The status should eq 1
       The stderr should include 'no test time'
+    End
     End
   End
 
