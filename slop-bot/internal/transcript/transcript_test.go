@@ -82,6 +82,8 @@ func TestToolInput(t *testing.T) {
 // a line as it would.
 func TestALineFuncForks(t *testing.T) {
 	t.Parallel()
-	p := transcript.LineFunc(func(raw []byte) []transcript.Entry { return []transcript.Entry{{Kind: transcript.User, Text: string(raw)}} })
+	p := transcript.LineFunc(func(raw []byte) []transcript.Entry {
+		return []transcript.Entry{{Kind: transcript.User, Text: string(raw)}}
+	})
 	assert.Equal(t, p.Line([]byte("a")), p.Fork().Line([]byte("a")))
 }
