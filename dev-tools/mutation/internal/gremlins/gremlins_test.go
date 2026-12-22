@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const sample = `{"go_module":"m","files":[
+const sample = `{"schema_version":1,"go_module":"m","files":[
  {"file_name":"b.go","mutations":[
   {"type":"CONDITIONALS_NEGATION","status":"LIVED","line":9,"column":2},
   {"type":"ARITHMETIC_BASE","status":"KILLED","line":3,"column":1}]},
@@ -17,7 +17,11 @@ const sample = `{"go_module":"m","files":[
   {"type":"CONDITIONALS_BOUNDARY","status":"LIVED","line":5,"column":7},
   {"type":"INCREMENT_DECREMENT","status":"TIMED OUT","line":1,"column":1},
   {"type":"INVERT_NEGATIVES","status":"NOT COVERED","line":2,"column":1},
-  {"type":"INVERT_NEGATIVES","status":"NOT VIABLE","line":3,"column":1}]}]}`
+  {"type":"INVERT_NEGATIVES","status":"NOT VIABLE","line":3,"column":1},
+  {"type":"ARITHMETIC_BASE","status":"RUN TIMED OUT","line":4,"column":1},
+  {"type":"ARITHMETIC_BASE","status":"ERRORED","line":6,"column":1},
+  {"type":"ARITHMETIC_BASE","status":"ERRORED","line":7,"column":1},
+  {"type":"ARITHMETIC_BASE","status":"SKIPPED","line":8,"column":1}]}]}`
 
 func parseSample(t *testing.T) *Report {
 	t.Helper()
@@ -28,7 +32,7 @@ func parseSample(t *testing.T) *Report {
 
 func TestCountsByStatus(t *testing.T) {
 	t.Parallel()
-	assert.Equal(t, Counts{Killed: 1, Lived: 3, TimedOut: 1, NotCovered: 1, NotViable: 1}, parseSample(t).Counts())
+	assert.Equal(t, Counts{Killed: 1, Lived: 3, TimedOut: 2, NotCovered: 1, NotViable: 1, Errored: 2, Skipped: 1}, parseSample(t).Counts())
 }
 
 func TestScoreCountsATimeoutAsCaughtAndIgnoresUndecided(t *testing.T) {
@@ -36,7 +40,7 @@ func TestScoreCountsATimeoutAsCaughtAndIgnoresUndecided(t *testing.T) {
 	c := parseSample(t).Counts()
 	v, ok := c.Score()
 	require.True(t, ok)
-	assert.InDelta(t, 40.0, v, 0.001, "(1 killed + 1 timed out) of 5 decided")
+	assert.InDelta(t, 50.0, v, 0.001, "(1 killed + 2 timed out) of 6 decided")
 }
 
 func TestScoreOfNothingDecidedIsNotAScore(t *testing.T) {
@@ -61,6 +65,23 @@ func TestParseRejectsGarbage(t *testing.T) {
 	assert.ErrorContains(t, err, "reading the gremlins report")
 }
 
+func TestParseRefusesAnotherSchema(t *testing.T) {
+	t.Parallel()
+	for name, in := range map[string]string{"older": `{"files":[]}`, "newer": `{"schema_version":2,"files":[]}`} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			_, err := Parse(strings.NewReader(in))
+			assert.ErrorContains(t, err, "schema_version")
+		})
+	}
+}
+
+func TestParseRefusesAStatusItWouldNotCount(t *testing.T) {
+	t.Parallel()
+	_, err := Parse(strings.NewReader(`{"schema_version":1,"files":[{"file_name":"a.go","mutations":[{"status":"MAYBE","line":4,"column":2}]}]}`))
+	assert.ErrorContains(t, err, `unknown status "MAYBE" (a.go:4:2)`)
+}
+
 func TestReadFileNamesTheFileOnAParseError(t *testing.T) {
 	t.Parallel()
 	_, err := ReadFile("/nonexistent/report.json")
@@ -69,9 +90,9 @@ func TestReadFileNamesTheFileOnAParseError(t *testing.T) {
 
 func TestAddSumsEveryOutcome(t *testing.T) {
 	t.Parallel()
-	c := Counts{Killed: 1, Lived: 2, TimedOut: 3, NotCovered: 4, NotViable: 5}
-	c.Add(Counts{Killed: 10, Lived: 20, TimedOut: 30, NotCovered: 40, NotViable: 50})
-	assert.Equal(t, Counts{Killed: 11, Lived: 22, TimedOut: 33, NotCovered: 44, NotViable: 55}, c)
+	c := Counts{Killed: 1, Lived: 2, TimedOut: 3, NotCovered: 4, NotViable: 5, Errored: 6, Skipped: 7}
+	c.Add(Counts{Killed: 10, Lived: 20, TimedOut: 30, NotCovered: 40, NotViable: 50, Errored: 60, Skipped: 70})
+	assert.Equal(t, Counts{Killed: 11, Lived: 22, TimedOut: 33, NotCovered: 44, NotViable: 55, Errored: 66, Skipped: 77}, c)
 }
 
 func TestDirectLeavesOutSubdirectoriesWhichArePackagesOfTheirOwn(t *testing.T) {

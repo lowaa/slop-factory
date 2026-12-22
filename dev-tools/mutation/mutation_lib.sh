@@ -5,7 +5,8 @@
 #   MUTATION_REPORT_DIR           where --report writes, a directory per project
 #                                 (default <repo>/mutation-reports)
 #   MUTATION_TIMEOUT_COEFFICIENT  gremlins' per-mutant timeout, as a multiple of
-#                                 the package's own test time (default 10)
+#                                 the package's own test time (default 10), and
+#                                 never under a minute
 #   MUTATION_PACKAGE_TIMEOUT      wall-clock seconds one package may take
 #                                 (default 7200); a longer run is an error
 #   MUTATION_WORKERS              mutants tested in parallel (default min(4, cores))
@@ -144,8 +145,8 @@ mutation_expand() {
   printf '%s' "${all}" | sort -u
 }
 
-# mutation_workers: how many mutants to test at once. Each worker copies the
-# module and runs its tests, so more than four mostly adds contention, and
+# mutation_workers: how many mutants to test at once. Each worker builds and
+# runs the package's tests, so more than four mostly adds contention, and
 # contention turns into spurious timeouts.
 mutation_workers() {
   if [[ -n "${MUTATION_WORKERS:-}" ]]; then
@@ -157,8 +158,8 @@ mutation_workers() {
   echo $((n < 4 ? n : 4))
 }
 
-# How long gremlins gets, after the cap's SIGTERM, before SIGKILL. On TERM it
-# waits for the mutants in flight, each of which may take its whole timeout.
+# How long gremlins gets, after the cap's SIGTERM, to stop the mutants in
+# flight before SIGKILL.
 MUTATION_KILL_GRACE=30
 
 # mutation_cap SECONDS: the timeout(1) command line (one word a line) that
@@ -193,28 +194,60 @@ mutation_build() {
   echo "$2/$1"
 }
 
+# Every mutator by name, so a gremlins upgrade that changes its defaults
+# can't move the baselines. The ones that are off are off by choice:
+# turning one on is a change to every score, made on its own.
+MUTATION_MUTATORS=(--arithmetic-base=true --conditionals-boundary=true
+  --conditionals-negation=true --increment-decrement=true
+  --invert-negatives=true --invert-assignments=false --invert-bitwise=false
+  --invert-bwassign=false --invert-logical=false --invert-loopctrl=false
+  --remove-self-assignments=false)
+
+# mutation_test_time LOG: how long the test binary ran, from the ok line of
+# the go test output in LOG. A package with no tests has none, and gremlins
+# refuses a zero, which a fast package's 0.000s is too: both are 1ms, which
+# --timeout-min then raises.
+mutation_test_time() {
+  local line took
+  line="$(grep -m 1 $'^ok  \t' "$1")" || {
+    echo 1ms
+    return
+  }
+  [[ "${line}" =~ ^ok\ \ $'\t'[^$'\t']+$'\t'([0-9.]+s)($'\t'|$) ]] || {
+    echo "mutation.sh: no test time in '${line}'" >&2
+    return 1
+  }
+  took="${BASH_REMATCH[1]}"
+  [[ "${took}" == *[1-9]* ]] || took=1ms
+  echo "${took}"
+}
+
 # mutation_run_package GREMLINS PKG OUT TMP: one gremlins run, on PKG
 # alone: its tests are the ones that must catch its mutants, and --coverpkg
 # keeps the coverage to it. Run in the project. Returns 124 when the cap cut
 # it off.
 #
-# The coverage run is this script's, not gremlins': gremlins runs and times
-# the tests of the whole directory tree, subpackages too, and sets every
-# mutant's timeout from that. A subpackage with a slow suite (agentfsm's
-# exploration under slop-bot's internal/agents) then gave each mutant of
-# the parent ten minutes for a suite that takes five seconds.
+# The coverage run is this script's, not gremlins': gremlins runs the tests
+# of the whole directory tree, subpackages too, but tests each mutant
+# against the package's own. A line only a subpackage's tests reach would
+# count as covered, and its mutants as survivors no test here could kill;
+# and a slow subpackage (agentfsm's exploration under slop-bot's
+# internal/agents) would run once more for nothing.
 #
-# GOWORK=off: gremlins runs the mutants in a copy of the module that has no
-# go.work, so a coverage run that used one would pass where every mutant
-# then fails to build, and a failed build counts as KILLED. Off, such a
-# project fails loudly at once. -count=1: each mutant's timeout comes from
-# the coverage run's time, and a cached run replays in milliseconds, which
-# times out the mutants that survive and so counts them caught. TMPDIR: what
-# a killed test leaves behind (gremlins' own copies of the module, a test's
-# TempDir) goes with this script's scratch directory.
+# Each mutant's timeout comes from the time the test binary ran, not the
+# whole go test: gremlins allows for the build on its own, and a cold
+# build would stretch every hanging mutant tenfold. --timeout-min is for
+# the packages whose tests take milliseconds: a mutant that is only slow on
+# a busy machine must not count as caught.
+#
+# GOWORK=off: the module is measured as it builds alone, from its own
+# go.mod, whether or not the checkout has a go.work. -count=1: a cached
+# coverage run replays without a time to scale from. TMPDIR: what a killed
+# test leaves behind (gremlins' own working files, a test's TempDir) goes
+# with this script's scratch directory.
 mutation_run_package() {
   local gremlins="$1" pkg="$2" out="$3" tmp="$4" log="${3%.json}.log" profile="${3%.json}.cover"
-  local limit="${MUTATION_PACKAGE_TIMEOUT:-7200}" cap start us left rc=0
+  local limit="${MUTATION_PACKAGE_TIMEOUT:-7200}" cap start us left test_time rc=0
   mkdir -p "${tmp}/t"
   local run=(env GOWORK=off "GOFLAGS=${GOFLAGS:+${GOFLAGS} }-count=1" "TMPDIR=${tmp}/t")
   mapfile -t cap < <(mutation_cap "${limit}")
@@ -224,6 +257,7 @@ mutation_run_package() {
     ((rc == 124 || rc == 137)) || echo "mutation.sh: the tests of ${pkg} failed before any mutant was run" >&2
     return "${rc}"
   }
+  test_time="$(mutation_test_time "${log}")" || return 1
   us=$(($(mutation_now_us) - start))
   # The cap is on the package in all: gremlins gets what the coverage run
   # left, in whole seconds, rounded down.
@@ -232,8 +266,9 @@ mutation_run_package() {
   mapfile -t cap < <(mutation_cap "${left}" 2> /dev/null)
   mutation_session "${log}" "${run[@]}" "${cap[@]}" "${gremlins}" unleash \
     --workers "$(mutation_workers)" \
-    --timeout-coefficient "${MUTATION_TIMEOUT_COEFFICIENT:-10}" \
-    --coverage-profile "${profile}" --coverage-elapsed "${us}us" \
+    --timeout-coefficient "${MUTATION_TIMEOUT_COEFFICIENT:-10}" --timeout-min 60s \
+    "${MUTATION_MUTATORS[@]}" \
+    --coverage-profile "${profile}" --coverage-elapsed "${test_time}" \
     --coverpkg "${pkg}" -o "${out}" "${pkg}"
 }
 
@@ -330,13 +365,13 @@ mutation_package() {
       echo "mutation.sh: gremlins wrote no report for ${pkg}" >&2
       return 1
     }
-    echo '{"files":[]}' > "${out}"
+    echo '{"schema_version":1,"files":[]}' > "${out}"
   fi
 }
 
 # mutation_decided LOG: how many mutants gremlins' log gives a verdict.
 mutation_decided() {
-  grep -cE '^ *(KILLED|LIVED|TIMED OUT) ' "$1" || true
+  grep -cE '^ *(KILLED|LIVED|(RUN )?TIMED OUT) ' "$1" || true
 }
 
 # mutation_rel PROJECT_ABS: the project's path from the repo root, or its

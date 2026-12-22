@@ -187,6 +187,32 @@ ${STUB_PROJECT}/internal/y"
     End
   End
 
+  Describe 'mutation_test_time'
+    BeforeEach stub_setup
+    AfterEach stub_cleanup
+
+    Describe 'reads the ok line'
+    Parameters
+      'ok  \tm/x\t12.345s\tcoverage: 1.0% of statements' 12.345s
+      'noise\nok  \tm/x\t0.004s' 0.004s
+      'ok  \tm/x\t0.000s\tcoverage: 1.0% of statements' 1ms
+      '?   \tm/x\t[no test files]' 1ms
+    End
+    It "as $2"
+      printf '%b\n' "$1" > "${SCRATCH}/go.log"
+      When call mutation_test_time "${SCRATCH}/go.log"
+      The output should eq "$2"
+    End
+    End
+
+    It 'fails on an ok line with no time, rather than guess a timeout'
+      printf 'ok  \tm/x\t(cached)\n' > "${SCRATCH}/go.log"
+      When call mutation_test_time "${SCRATCH}/go.log"
+      The status should eq 1
+      The stderr should include 'no test time'
+    End
+  End
+
   Describe 'mutation_now_us'
     It 'is the wall clock in microseconds'
       When call mutation_now_us
@@ -233,7 +259,7 @@ ${STUB_PROJECT}/internal/y"
       The status should be success
       The stderr should include '== gremlins ./internal/x'
       The result of function gremlins_calls should match pattern \
-        '*gremlins unleash --workers 2 --timeout-coefficient 10 --coverage-profile *.cover --coverage-elapsed *us --coverpkg ./internal/x -o *.json ./internal/x*'
+        '*gremlins unleash --workers 2 --timeout-coefficient 10 --timeout-min 60s * --coverage-profile *.cover --coverage-elapsed 2.500s --coverpkg ./internal/x -o *.json ./internal/x*'
       The result of function gremlins_calls should match pattern \
         '*--coverpkg ./internal/y -o *.json ./internal/y'
       The result of function mutation_calls should match pattern \
@@ -302,12 +328,20 @@ timeout -k 30 39'
       STUB_GREMLINS_SAY='
       KILLED CONDITIONALS_NEGATION at a.go:1:2
        LIVED CONDITIONALS_NEGATION at a.go:3:4
+RUN TIMED OUT CONDITIONALS_NEGATION at a.go:3:9
  NOT COVERED CONDITIONALS_NEGATION at a.go:5:6'
       STUB_GO_DIRS="$(project)/internal/x"
       When run mutation_go "$(project)" --packages=./internal/x
       The status should eq 2
-      The stderr should include './internal/x was cut off at 42s (MUTATION_PACKAGE_TIMEOUT), 2 mutants decided'
+      The stderr should include './internal/x was cut off at 42s (MUTATION_PACKAGE_TIMEOUT), 3 mutants decided'
       The stderr should include 'not measured: ./internal/x'
+    End
+
+    It 'names every mutator, on or off, so an upgrade cannot change the set'
+      When run mutation_go "$(project)" --packages=./internal/x
+      The status should be success
+      The stderr should include 'gremlins'
+      The result of function gremlins_calls should include '--arithmetic-base=true --conditionals-boundary=true --conditionals-negation=true --increment-decrement=true --invert-negatives=true --invert-assignments=false --invert-bitwise=false --invert-bwassign=false --invert-logical=false --invert-loopctrl=false --remove-self-assignments=false'
     End
 
     It 'overrides the timeout coefficient'
@@ -515,6 +549,14 @@ GOWORK=off'
   End
 
   Describe 'the pinned tool'
+    It 'has no mutator the script does not name'
+      named() { printf '%s\n' "${MUTATION_MUTATORS[@]}" | sed 's/^--//; s/=.*//' | sort; }
+      # A mutator's flag reads: --invert-logical[=true|false]  enable "INVERT_LOGICAL" mutants
+      offered() { GOWORK=off go tool gremlins unleash --help | sed -n 's/^ *--\([a-z-]*\).* enable "[A-Z_]*" mutants.*/\1/p' | sort; }
+      When call offered
+      The output should eq "$(named)"
+    End
+
     It 'is a tool directive in go.mod'
       When run grep -c '^tool github.com/go-gremlins/gremlins/cmd/gremlins$' go.mod
       The output should eq 1

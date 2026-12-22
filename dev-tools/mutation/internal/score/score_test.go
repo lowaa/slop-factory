@@ -101,15 +101,15 @@ func TestScoresSkipsPackagesWithNothingDecided(t *testing.T) {
 func TestWriteSummaryHasAPackageRowAndATotal(t *testing.T) {
 	t.Parallel()
 	rows := []*Row{
-		{Package: "./a", Counts: gremlins.Counts{Killed: 3, Lived: 1, TimedOut: 1, NotCovered: 2}},
+		{Package: "./a", Counts: gremlins.Counts{Killed: 3, Lived: 1, TimedOut: 1, NotCovered: 2, NotViable: 5, Errored: 6, Skipped: 7}},
 		{Package: "./none", Counts: gremlins.Counts{NotCovered: 3}},
 	}
 	var b bytes.Buffer
 	WriteSummary(&b, rows)
 	out := b.String()
-	assert.Regexp(t, `\./a\s+3\s+1\s+1\s+2\s+80\.0%`, out)
-	assert.Regexp(t, `\./none\s+0\s+0\s+0\s+3\s+n/a`, out)
-	assert.Regexp(t, `total\s+3\s+1\s+1\s+5\s+80\.0%`, out)
+	assert.Regexp(t, `\./a\s+3\s+1\s+1\s+2\s+5\s+6\s+7\s+80\.0%`, out)
+	assert.Regexp(t, `\./none\s+0\s+0\s+0\s+3\s+0\s+0\s+0\s+n/a`, out)
+	assert.Regexp(t, `total\s+3\s+1\s+1\s+5\s+5\s+6\s+7\s+80\.0%`, out)
 }
 
 func TestWriteSurvivorsOpensInAnEditor(t *testing.T) {
