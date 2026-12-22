@@ -158,8 +158,10 @@ the server from starting, so none can be open by omission.
   once. Claiming and releasing need none: made again, they change nothing.
 - A refused call keeps its identity: `errors.Is` holds on the client as it
   does beside the store.
-- Admission, limits and errors are go-server-kit's `web/rpc`. An error also
-  carries this schema's own `ErrorDetail`, for builds from before that.
+- Admission, limits and errors are go-server-kit's `web/rpc`. A refusal,
+  or a failure of the server's own, also carries this schema's `ErrorDetail`,
+  for builds from before that. A call that was cut off, unreadable or too
+  large doesn't: those builds take it for one that had no answer.
 - The feed is a stream from a cursor, and each machine has its own.
 
 ## Tests

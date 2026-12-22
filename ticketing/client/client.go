@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net"
 	"net/http"
 	"net/url"
@@ -35,9 +36,9 @@ const (
 	dialTimeout = 5 * time.Second
 	// answerTimeout bounds the wait for an answer to begin.
 	answerTimeout = 30 * time.Second
-	// maxAnswer bounds an answer: far more than a full page of tickets with
-	// their comments.
-	maxAnswer = 64 << 20
+	// maxAnswer is Protobuf's own limit: a page's comments have none, and
+	// the kit would otherwise refuse one over 4 MiB.
+	maxAnswer = math.MaxInt32
 )
 
 // ErrAddress is a server URL the token may not be sent to.
