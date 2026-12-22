@@ -157,6 +157,26 @@ func (m *Manager) WaitStarts() {
 	}
 }
 
+// WaitStart waits until no start is in flight for ticket.
+func (m *Manager) WaitStart(ctx context.Context, ticket ident.TicketID) error {
+	for {
+		var settled chan struct{}
+		m.slots.do(func(p *pool) {
+			if place, ok := p.starting[ticket]; ok {
+				settled = place.settled
+			}
+		})
+		if settled == nil {
+			return nil
+		}
+		select {
+		case <-settled:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+}
+
 // SlotSchedulerStopped reports whether the slotScheduler refuses requests.
 func (m *Manager) SlotSchedulerStopped() bool { return !m.slots.do(func(*pool) {}) }
 

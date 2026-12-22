@@ -157,8 +157,7 @@ func TestAttachingAnAgentQueuedForASlotDoesntStallItsPool(t *testing.T) {
 	f := newFixture(t, "concurrency: {max_active: 2, max_live: 4}\nagents: {nudges: 2}\n")
 	first := f.file("first", nil)
 	s1 := f.session()
-	f.user(s1)
-	a1 := f.agentFor(first.ID)
+	a1 := f.kickedOff(s1, first.ID)
 	f.turn(s1, func() {
 		_, err := f.mgr.Ask(f.ctx(), ident.AgentPrincipal(a1.ID, first.ID), "?", nil, "")
 		require.NoError(t, err)
@@ -171,8 +170,7 @@ func TestAttachingAnAgentQueuedForASlotDoesntStallItsPool(t *testing.T) {
 	f.do(s2, fake.Command{Cmd: fake.CmdTurnStart})
 	third := f.file("third", nil)
 	s3 := f.session()
-	f.user(s3)
-	a3 := f.agentFor(third.ID)
+	a3 := f.kickedOff(s3, third.ID)
 	f.do(s3, fake.Command{Cmd: fake.CmdTurnStart})
 	// The answer queues the first for a slot; then it's attached, which
 	// gives it one of its own.

@@ -93,8 +93,10 @@ func TestRaisingMaxActiveAdmitsTheWaitingAgentsAtOnce(t *testing.T) {
 	// new work behind it. The kick is the daemon's, as the set route does.
 	f.setLimits(map[string]int{config.KeyMaxActive: 3})
 	f.mgr.Kick()
-	f.await(agents.EventDelivered, of(a1.Agent))
-	f.await(agents.EventSpawned, func(e *state.Event) bool { return e.Ticket == third.ID })
+	f.inAnyOrder(
+		func() { f.await(agents.EventDelivered, of(a1.Agent)) },
+		func() { f.await(agents.EventSpawned, func(e *state.Event) bool { return e.Ticket == third.ID }) },
+	)
 }
 
 // Lowering max_live below what is live parks nothing, and a start past it

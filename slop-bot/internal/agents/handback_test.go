@@ -2,6 +2,7 @@ package agents_test
 
 import (
 	"context"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -17,21 +18,24 @@ import (
 )
 
 // blockResumes makes every resume wait in the harness's start: entered is
-// closed once one has begun, and it returns once release is closed or its
-// context ends, whichever is first, closing cancelled for the latter.
+// closed once the first has begun, and each returns once release is closed
+// or its context ends, whichever is first, closing cancelled at the first of
+// the latter. There may be several: a resumed agent's fake exits as the test
+// is torn down, and the manager, not yet stopped, resumes it again.
 func (f *fixture) blockResumes() (entered, release, cancelled chan struct{}) {
 	entered, release, cancelled = make(chan struct{}), make(chan struct{}), make(chan struct{})
+	var enteredOnce, cancelledOnce sync.Once
 	f.hooks.set(func(h *harnessHooks) {
 		h.start = func(ctx context.Context, _ *harness.Workspace, resume *harness.ConversationRef) error {
 			if resume == nil {
 				return nil
 			}
-			close(entered)
+			enteredOnce.Do(func() { close(entered) })
 			select {
 			case <-release:
 				return nil
 			case <-ctx.Done():
-				close(cancelled)
+				cancelledOnce.Do(func() { close(cancelled) })
 				return ctx.Err()
 			}
 		}

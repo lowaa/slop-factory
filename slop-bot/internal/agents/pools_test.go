@@ -17,8 +17,7 @@ func TestPoolUsageCountsAgentsInATurnOnly(t *testing.T) {
 	f := newFixture(t, oneSlot)
 	tk := f.file("first", nil)
 	s := f.session()
-	f.user(s)
-	a := f.agentFor(tk.ID)
+	a := f.kickedOff(s, tk.ID)
 	assert.Contains(t, f.mgr.RetentionHolds(), string(tk.ID))
 
 	f.do(s, fake.Command{Cmd: fake.CmdTurnStart})

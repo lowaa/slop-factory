@@ -84,6 +84,10 @@ type agentCtx struct {
 	// Yielding prevents repeated requests in one turn. A cooperative
 	// stop needs a continuation when capacity returns, even with no nudges.
 	Yielding bool
+	// Begun is a turn begun since this daemon took the agent on: a kick-off
+	// heard of after that is of a turn already counted. Not persisted: only
+	// the daemon that started an agent kicks it off.
+	Begun bool
 	// Nudges counts the nudges in a row: the agent stopped without saying
 	// why. A delivery of anything but nudges ends the run. Persisted.
 	Nudges int

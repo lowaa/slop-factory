@@ -181,6 +181,13 @@ func (s *session) play(att *agents.Attachment) bool {
 		}
 	}()
 	defer func() { _ = p.master.Close(); <-ended }()
+	return s.relay(p, att, ended)
+}
+
+// relay feeds the browser's input to p until one side ends, and reports
+// whether that was an ordinary end: ended is closed once p's output, or the
+// browser's end of it, has gone.
+func (s *session) relay(p *process, att *agents.Attachment, ended <-chan struct{}) bool {
 	for {
 		select {
 		case <-s.ctx.Done():

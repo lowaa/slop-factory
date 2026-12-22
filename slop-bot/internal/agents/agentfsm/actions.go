@@ -216,6 +216,7 @@ var (
 	turnBegan = do("turn began", func(c *agentCtx, _ Event, _ out) {
 		c.PersonIn, c.HoldsSlot, c.Waiting = false, false, false
 		c.Yielding = false
+		c.Begun = true
 	})
 	leaveSettle = do("drop the settle", func(c *agentCtx, _ Event, _ out) { c.Gens.Disarm(GenSettle) })
 	noteWaiting = do("note a message", func(c *agentCtx, _ Event, _ out) { c.Waiting = true })
@@ -260,9 +261,10 @@ var (
 	// agent for ever).
 	resetRecoveries = doOn("reset the recoveries", func(c *agentCtx, ev TurnEnded, _ out) { turnWorked(c, ev) })
 
-	// delivered ends the run of nudges, unless it was only nudges.
+	// delivered ends the run of nudges, unless it was only nudges, or the
+	// kick-off: no run came before it, and one may have begun since.
 	delivered = doOn("count the delivery", func(c *agentCtx, ev Delivered, _ out) {
-		if !ev.Nudges {
+		if !ev.Nudges && !ev.KickOff {
 			c.Nudges = 0
 		}
 	})
