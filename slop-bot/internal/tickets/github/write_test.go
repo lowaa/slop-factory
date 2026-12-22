@@ -22,12 +22,12 @@ func TestAssignmentAndClaims(t *testing.T) {
 	const get = "GET " + left + "/42"
 	f.reply(get, a)
 	f.reply(get+deps, []issue{})
-	tk, err := s.Claim(ctx, u, "alpha:42", "machine")
+	tk, err := s.Claim(ctx, u, "alpha:42", &tickets.Machine{ID: "machine"})
 	require.NoError(t, err)
 	assert.Equal(t, ident.MachineID("machine"), tk.ClaimedBy)
 	a.Assignees = append(a.Assignees, account{"bob"})
 	f.reply(get, a)
-	_, err = s.Claim(ctx, u, tk.ID, "machine")
+	_, err = s.Claim(ctx, u, tk.ID, &tickets.Machine{ID: "machine"})
 	require.ErrorIs(t, err, tickets.ErrClaimed)
 	f.reply(get, a)
 	_, err = s.Update(ctx, ident.AgentPrincipal("agt", tk.ID), tk.ID, &tickets.TicketChange{Title: new("unsafe")})
@@ -367,7 +367,7 @@ func TestWorkAdmissionWithReopenedCrossRepoBlocker(t *testing.T) {
 		f.reply(get, a)
 		f.reply(get+deps, []issue{b})
 	}
-	_, err = s.Claim(ctx, ident.UserPrincipal(), tk.ID, "machine")
+	_, err = s.Claim(ctx, ident.UserPrincipal(), tk.ID, &tickets.Machine{ID: "machine"})
 	require.ErrorIs(t, err, tickets.ErrBlocked)
 	advance := &tickets.TicketChange{Status: new(tickets.StatusInProgress)}
 	_, err = s.Update(ctx, agent, tk.ID, advance)
@@ -381,7 +381,7 @@ func TestWorkAdmissionWithReopenedCrossRepoBlocker(t *testing.T) {
 	f.reply(get+deps, []issue{b})
 	_, err = s.Get(ctx, "unknown:42")
 	require.ErrorIs(t, err, tickets.ErrNotFound)
-	_, err = s.Claim(ctx, ident.UserPrincipal(), tk.ID, "machine")
+	_, err = s.Claim(ctx, ident.UserPrincipal(), tk.ID, &tickets.Machine{ID: "machine"})
 	require.ErrorContains(t, err, "identity")
 	require.Len(t, f.writes, 1)
 }
@@ -397,7 +397,7 @@ func TestFailedCommentReadDoesNotLeaveClaim(t *testing.T) {
 	f.reply(get, a)
 	f.reply(get+deps, []issue{})
 	f.reply(get+"/comments?per_page=100&page=1", errors.New("unavailable"))
-	_, err := s.Claim(ctx, ident.UserPrincipal(), "alpha:42", "worker")
+	_, err := s.Claim(ctx, ident.UserPrincipal(), "alpha:42", &tickets.Machine{ID: "worker"})
 	require.ErrorContains(t, err, "unavailable")
 	got, err := s.Snapshot(ctx, "alpha:42")
 	require.NoError(t, err)

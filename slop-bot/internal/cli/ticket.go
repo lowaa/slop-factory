@@ -98,6 +98,7 @@ func (a *app) ticketCreateCmd() *cobra.Command {
 	f.BoolVar(&in.Urgent, "urgent", false, "put it in the urgent pool (agents: only for something breaking the pipeline)")
 	f.StringVar(&in.UrgentReason, "reason", "", "why it's urgent (required for agents)")
 	f.BoolVar(&in.Background, "background", false, "run it only on spare capacity, after other work")
+	f.StringSliceVar(&in.Needs, "need", nil, "a capability a host must provide to run it, e.g. gpu, or host:<name> to pin it to one (pins: user only); repeat")
 	f.StringSliceVar(&in.Repos, "repo", nil, "a repo it touches, from the repo lookup; repeat, primary first")
 	f.StringSliceVar(&in.BlockedOn, "blocked-on", nil, "a ticket it waits on; repeat")
 	f.BoolVar(&in.Assign, "assign", false, "assign it to slop-bot's user, so an agent picks it up")
@@ -159,7 +160,7 @@ func (a *app) ticketShowCmd() *cobra.Command {
 type setFlags struct {
 	title, body, bodyFile, status, reason string
 	autoMerge, urgent, background         bool
-	repos                                 []string
+	repos, needs                          []string
 	spec                                  specFlags
 }
 
@@ -188,6 +189,9 @@ func (s *setFlags) change(f *pflag.FlagSet) (*api.TicketChange, error) {
 	}
 	if f.Changed("background") {
 		ch.Background = &s.background
+	}
+	if f.Changed("need") {
+		ch.Needs = &s.needs
 	}
 	if f.Changed("repo") {
 		ch.Repos = &s.repos
@@ -239,6 +243,7 @@ func (a *app) ticketSetCmd() *cobra.Command {
 	f.BoolVar(&s.urgent, "urgent", false, "set or clear urgent (--urgent=false)")
 	f.StringVar(&s.reason, "reason", "", "why it's urgent (required for agents)")
 	f.BoolVar(&s.background, "background", false, "set or clear background (--background=false, user only)")
+	f.StringSliceVar(&s.needs, "need", nil, "replace what a host must provide to run it; repeat, \"\" for nothing. An agent already on it carries on")
 	f.StringSliceVar(&s.repos, "repo", nil, "replace the repos it touches; repeat, primary first")
 	s.spec.add(c)
 	return agentCmd(c)
@@ -428,6 +433,12 @@ func flags(t *api.Ticket) string {
 	if len(t.BlockedBy) > 0 {
 		fs = append(fs, "blocked")
 	}
+	for _, n := range t.Needs {
+		fs = append(fs, "needs:"+n)
+	}
+	if t.UnmetNeeds != "" {
+		fs = append(fs, "not-here")
+	}
 	if t.SpecError != "" {
 		fs = append(fs, "bad-spec")
 	}
@@ -477,11 +488,17 @@ func writeTicket(w io.Writer, t *api.Ticket) error {
 	if len(t.Repos) > 0 {
 		fmt.Fprintf(&b, "- repos: %s\n", strings.Join(t.Repos, ", "))
 	}
+	if len(t.Needs) > 0 {
+		fmt.Fprintf(&b, "- needs: %s\n", strings.Join(t.Needs, ", "))
+	}
 	writeReviews(&b, t.Reviews)
 	writeHarnessHistory(&b, t.Harnesses)
 	writeTicketDebt(&b, t.Debt)
 	if t.SpecError != "" {
 		fmt.Fprintf(&b, "- **won't be scheduled:** %s\n", t.SpecError)
+	}
+	if t.UnmetNeeds != "" {
+		fmt.Fprintf(&b, "- **won't start here:** %s\n", t.UnmetNeeds)
 	}
 	if t.Blockers != nil {
 		for _, e := range t.Blockers.BlockedBy {

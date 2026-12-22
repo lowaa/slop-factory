@@ -19,8 +19,8 @@ import (
 var errNoReload = errors.New("this daemon can't reload its config")
 
 // reload reads the config file again and applies its live keys, for by:
-// harnesses, default_harness, repos, debt.enabled and doctor.require. The rest wait for
-// a restart. It is refused, with nothing applied, while an agent uses a
+// harnesses, default_harness, repos, debt.enabled, doctor.require and host. The rest
+// wait for a restart. It is refused, with nothing applied, while an agent uses a
 // harness or repo it removes or changes.
 func (d *Daemon) reload(ctx context.Context, by ident.Principal) (*config.Reload, error) {
 	if d.opts.LoadConfig == nil {
@@ -42,7 +42,7 @@ func (d *Daemon) reload(ctx context.Context, by ident.Principal) (*config.Reload
 	if err != nil {
 		return nil, err
 	}
-	// Tickets waiting on a harness, or a repo, the reload added may start.
+	// Tickets waiting on a harness, or a repo or capability, the reload added may start.
 	d.agents.Kick()
 	if len(plan.Applied) > 0 {
 		d.opts.Logger.Info("daemon: config reloaded", "applied", len(plan.Applied), "pending", len(plan.Pending))

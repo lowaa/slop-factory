@@ -50,16 +50,13 @@ func (s *System) create(ctx context.Context, tx *sqlitex.Tx, by ident.Principal,
 func (s *System) insertTicket(ctx context.Context, tx *sqlitex.Tx, a *actor, nt *tickets.NewTicket, parent *tickets.Ticket) (int64, error) {
 	now := s.now()
 	row := &ticketRow{CreatedByAgent: a.agent, ParentID: a.ticket, Version: 1, CreatedAt: now, UpdatedAt: now}
-	err := row.fromTicket(&tickets.Ticket{
+	row.fromTicket(&tickets.Ticket{
 		Title: nt.Title, Body: nt.Body, Status: tickets.InitialStatus(nt),
 		AssigneeID: nt.Assignee, Agent: nt.Agent, Repos: tickets.InheritedRepos(a.by, nt, parent),
 		AutoMerge: tickets.InheritedAutoMerge(a.by, nt, parent),
 		Urgent:    nt.Urgent, UrgentReason: tickets.UrgentReason(nt.Urgent, nt.UrgentReason),
-		Background: nt.Background,
+		Background: nt.Background, Needs: tickets.NormalLabels(nt.Needs),
 	})
-	if err != nil {
-		return 0, err
-	}
 	if _, err := tx.NewInsert().Model(row).Exec(ctx); err != nil {
 		return 0, fmt.Errorf("local: filing ticket: %w", err)
 	}
@@ -169,12 +166,10 @@ func (s *System) changeComment(ctx context.Context, tx *sqlitex.Tx, a *actor, n 
 // waiting tickets'.
 func (s *System) writeChange(ctx context.Context, tx *sqlitex.Tx, a *actor, id int64, cur, next *tickets.Ticket) error {
 	row := &ticketRow{ID: id, UpdatedAt: s.now()}
-	if err := row.fromTicket(next); err != nil {
-		return err
-	}
+	row.fromTicket(next)
 	_, err := tx.NewUpdate().Model(row).
 		Column("title", "body", "status", "assignee", "harness", "model", "effort",
-			"auto_merge", "urgent", "urgent_reason", "background", "repos", "updated_at").
+			"auto_merge", "urgent", "urgent_reason", "background", "needs", "repos", "updated_at").
 		Set("version = version + 1").
 		WherePK().Exec(ctx)
 	if err != nil {

@@ -75,6 +75,10 @@ message Ticket {
   string spec_error = 20;
   google.protobuf.Timestamp created_at = 21;
   google.protobuf.Timestamp updated_at = 22;
+  // The labels a host must provide to work it.
+  repeated string needs = 23;
+  // Why this host can't start it, when it lacks some of them.
+  string unmet_needs = 24;
 }
 
 // TicketRef is the other end of a blocker.
@@ -128,6 +132,8 @@ message CreateTicketRequest {
   bool assign = 11;
   // The debt log items it pays down.
   repeated int64 debt = 12;
+  // The labels a host must provide to work it.
+  repeated string needs = 13;
 }
 
 message CreateTicketResponse {
@@ -165,6 +171,7 @@ message UpdateTicketRequest {
   string urgent_reason = 8;
   optional bool background = 9;
   RepoList repos = 10;
+  NeedList needs = 11;
 }
 
 // AgentSpecChange changes the fields that are set; an empty one goes back to
@@ -177,6 +184,10 @@ message AgentSpecChange {
 
 message RepoList {
   repeated string repos = 1;
+}
+
+message NeedList {
+  repeated string needs = 1;
 }
 
 message UpdateTicketResponse {

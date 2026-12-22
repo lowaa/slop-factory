@@ -291,6 +291,50 @@ func (s *Service) RemoveBlocker(ctx context.Context, by ident.Principal, ticket,
 // ticket won't be scheduled until it's fixed.
 func (s *Service) SpecError(t *tickets.Ticket) error { return s.checkSpec(t.Agent) }
 
+// UnmetNeeds says why t won't start on this host: it needs what the host
+// doesn't provide. Blank when it can, or when it isn't waiting for a host:
+// it has ended, or a machine (this one, before its needs changed, or
+// another) already works it.
+func (s *Service) UnmetNeeds(t *tickets.Ticket) string {
+	if t.Status.Terminal() || t.ClaimedBy != "" {
+		return ""
+	}
+	provides := s.o.Config.Current().Host.Labels()
+	unmet := tickets.Unmet(t.Needs, provides)
+	if len(unmet) == 0 {
+		return ""
+	}
+	has := "nothing"
+	if len(provides) > 0 {
+		has = strings.Join(provides, ", ")
+	}
+	return fmt.Sprintf("needs %s; this host provides %s", strings.Join(unmet, ", "), has)
+}
+
+// Unstartable is a ticket this host can't start, and why (UnmetNeeds).
+type Unstartable struct {
+	Ticket *tickets.Ticket
+	Why    string
+}
+
+// Unstartable are the user's tickets that wait for a host providing what
+// this one doesn't.
+func (s *Service) Unstartable(ctx context.Context) ([]Unstartable, error) {
+	ts, err := s.List(ctx, &tickets.Query{
+		Statuses: []tickets.Status{tickets.StatusPreparing, tickets.StatusOpen}, Assignee: &s.o.User,
+	})
+	if err != nil {
+		return nil, err
+	}
+	var out []Unstartable
+	for _, t := range ts {
+		if why := s.UnmetNeeds(t); why != "" {
+			out = append(out, Unstartable{Ticket: t, Why: why})
+		}
+	}
+	return out, nil
+}
+
 // checkSpec refuses a spec this machine can't run, at filing or edit time.
 func (s *Service) checkSpec(spec tickets.AgentSpec) error {
 	cfg := s.o.Config.Current()

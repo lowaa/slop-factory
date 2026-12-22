@@ -55,6 +55,7 @@ func TestStatusGolden(t *testing.T) {
 			{Kind: "message", Count: 1, Agent: "t2-bbbbbb", Ticket: "2", Text: "nearly"},
 			{Kind: "message", Count: 1, Agent: "t2-bbbbbb", Ticket: "2", Text: "done"},
 		}},
+		Unstartable: []api.UnstartableTicket{{ID: "9", Title: "Render the scan", Why: "needs gpu; this host provides host:den"}},
 		Settings: []api.Setting{
 			{Key: "concurrency.max_live", Value: "12", Source: "derived", Note: "3 × max_active"},
 			{Key: "agents.stall_after", Value: "0s", Source: "file", Note: "stall detection off"},

@@ -12,22 +12,20 @@ import (
 // Claim implements tickets.TicketingSystem. Local mode's store is on one
 // machine, so its claims only ever name that one; they are kept all the
 // same, so the scheduler works the same over any system.
-func (s *System) Claim(ctx context.Context, by ident.Principal, id ident.TicketID, machine ident.MachineID) (*tickets.Ticket, error) {
-	return s.setClaim(ctx, by, id, machine, tickets.CheckClaim, string(machine))
+func (s *System) Claim(ctx context.Context, by ident.Principal, id ident.TicketID, machine *tickets.Machine) (*tickets.Ticket, error) {
+	return s.setClaim(ctx, by, id, string(machine.ID), func(cur *tickets.Ticket) (bool, error) { return tickets.CheckClaim(by, cur, machine) })
 }
 
 // Release implements tickets.TicketingSystem.
 func (s *System) Release(ctx context.Context, by ident.Principal, id ident.TicketID, machine ident.MachineID) (*tickets.Ticket, error) {
-	return s.setClaim(ctx, by, id, machine, tickets.CheckRelease, "")
+	return s.setClaim(ctx, by, id, "", func(cur *tickets.Ticket) (bool, error) { return tickets.CheckRelease(by, cur, machine) })
 }
-
-type claimCheck func(by ident.Principal, cur *tickets.Ticket, machine ident.MachineID) (bool, error)
 
 // setClaim judges and writes a claim change in one transaction. It records
 // no event, since a claim isn't on the feed (tickets.TicketingSystem.Claim),
 // but wakes the feed like any write, which delivers another process's
 // writes to the same file (see the package doc).
-func (s *System) setClaim(ctx context.Context, by ident.Principal, id ident.TicketID, machine ident.MachineID, check claimCheck, to string) (*tickets.Ticket, error) {
+func (s *System) setClaim(ctx context.Context, by ident.Principal, id ident.TicketID, to string, check func(cur *tickets.Ticket) (bool, error)) (*tickets.Ticket, error) {
 	n, err := s.parseID(id)
 	if err != nil {
 		return nil, err
@@ -41,7 +39,7 @@ func (s *System) setClaim(ctx context.Context, by ident.Principal, id ident.Tick
 		if err != nil {
 			return err
 		}
-		changed, err := check(by, cur, machine)
+		changed, err := check(cur)
 		if err != nil {
 			return err
 		}

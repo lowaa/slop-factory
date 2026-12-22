@@ -10,6 +10,9 @@ export const tickets = Array.from({ length: 60 }, (_, i) => create(TicketSchema,
   id: String(i + 1), title: `Review sample component ${i + 1}`, status: "open", repos: ["sample"],
 }));
 
+tickets[0].needs = ["gpu"];
+tickets[0].unmetNeeds = "needs gpu; this host provides host:den";
+
 export const snapshot = create(GetDashboardResponseSchema, { queue: tickets });
 export const busy = fromJsonString(GetDashboardResponseSchema, dashboard);
 busy.limits[0].held = true;

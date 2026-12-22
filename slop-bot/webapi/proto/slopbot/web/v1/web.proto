@@ -237,6 +237,9 @@ message Ticket {
   repeated Review reviews = 16;
   string version = 17;
   string discussion = 18;
+  repeated string needs = 19;
+  // Why this host can't start it, when it lacks some of them.
+  string unmet_needs = 20;
 }
 
 message Comment {

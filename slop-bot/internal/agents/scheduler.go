@@ -466,10 +466,15 @@ func (m *Manager) poolFor(t *tickets.Ticket) state.Pool {
 	return state.PoolNormal
 }
 
-// eligible is every ticket an agent should be started for, oldest first:
-// assigned to slop-bot's user, being prepared or open, or moved to another
-// harness mid-work, with no live agent. Blockers gate the work, not the
-// refinement: a blocked open ticket waits.
+// eligible is every ticket an agent should be started for: assigned to
+// slop-bot's user, being prepared or open, or moved to another harness
+// mid-work, with no live agent, and needing nothing this host lacks.
+// Blockers gate the work, not the refinement: a blocked open ticket waits.
+//
+// Those that need something come first, oldest first, then the rest: a
+// ticket that can run on few hosts shouldn't wait here behind those that
+// can run anywhere. Only within a priority: urgent tickets have their own
+// pool, and evaluate starts background ones last.
 func (m *Manager) eligible(ctx context.Context) []*tickets.Ticket {
 	user := m.opts.User
 	ts, err := tickets.ListAll(ctx, m.opts.Tickets, &tickets.Query{
@@ -486,12 +491,61 @@ func (m *Manager) eligible(ctx context.Context) []*tickets.Ticket {
 	if err != nil {
 		return nil
 	}
-	ts = slices.DeleteFunc(ts, func(t *tickets.Ticket) bool { return !m.workable(t, moved[t.ID]) })
+	ts = slices.DeleteFunc(ts, func(t *tickets.Ticket) bool { return !m.workable(t, moved[t.ID]) && !m.strandedHere(t, moved[t.ID]) })
+	// Before taken is read: a start that settles in between has recorded
+	// its agent by then, so a ticket neither starting nor taken has none.
+	starting := map[ident.TicketID]bool{}
+	for _, t := range ts {
+		starting[t.ID] = m.isStarting(t.ID)
+	}
 	taken, err := m.taken(ctx, ts...)
 	if err != nil {
 		return nil
 	}
-	return slices.DeleteFunc(ts, func(t *tickets.Ticket) bool { return taken[t.ID] })
+	ts = slices.DeleteFunc(ts, func(t *tickets.Ticket) bool {
+		if taken[t.ID] {
+			return true
+		}
+		if !m.strandedHere(t, moved[t.ID]) {
+			return false
+		}
+		if !starting[t.ID] {
+			m.letGo(ctx, t)
+		}
+		return true
+	})
+	slices.SortStableFunc(ts, func(a, b *tickets.Ticket) int { return needsRank(a) - needsRank(b) })
+	return ts
+}
+
+func needsRank(t *tickets.Ticket) int {
+	if len(t.Needs) > 0 {
+		return 0
+	}
+	return 1
+}
+
+// meets reports whether this host provides everything t needs.
+func (m *Manager) meets(t *tickets.Ticket) bool {
+	return len(tickets.Unmet(t.Needs, m.cfg().Host.Labels())) == 0
+}
+
+// strandedHere reports whether this machine holds the claim of a ticket that
+// waits to be started and can no longer start here: its needs changed, or
+// this host's config did, after the claim. A moved ticket isn't stranded:
+// its work is in worktrees here, so its next agent starts here whatever it
+// needs now.
+func (m *Manager) strandedHere(t *tickets.Ticket, moved bool) bool {
+	waits := t.Status == tickets.StatusPreparing || t.Status == tickets.StatusOpen
+	return waits && t.ClaimedBy == m.opts.Machine && !moved && !m.meets(t)
+}
+
+// letGo releases a stranded claim, so a host that provides what the ticket
+// needs can take it. A failure is tried again at the next pass.
+func (m *Manager) letGo(ctx context.Context, t *tickets.Ticket) {
+	if _, err := m.opts.Tickets.Release(ctx, ident.UserPrincipal(), t.ID, m.opts.Machine); err != nil && ctx.Err() == nil {
+		m.opts.Logger.Warn("agents: releasing a ticket this host can't start", "ticket", t.ID, "err", err)
+	}
 }
 
 // wantsAgent reports whether t, as read, should have an agent started:
@@ -505,14 +559,15 @@ func (m *Manager) wantsAgent(ctx context.Context, t *tickets.Ticket) bool {
 	return err == nil && !taken[t.ID]
 }
 
-// moved is which of ts, in progress or in discussion, were moved to another
-// harness with no agent started there yet: work an agent stopped for its
-// successor to carry on, which no other status change will start. A ticket
-// being prepared or open needs no move to be started, so isn't asked about.
+// moved is which of ts were moved to another harness with no agent started
+// there yet: work an agent stopped for its successor to carry on. Only those
+// it decides something for are asked about: ones in progress or in
+// discussion, which nothing else would start, and ones claimed here that
+// need what this host lacks (strandedHere).
 func (m *Manager) moved(ctx context.Context, ts []*tickets.Ticket) (map[ident.TicketID]bool, error) {
 	var ids []ident.TicketID
 	for _, t := range ts {
-		if t.Status == tickets.StatusInProgress || t.Status == tickets.StatusDiscussion {
+		if t.Status == tickets.StatusInProgress || t.Status == tickets.StatusDiscussion || m.strandedHere(t, false) {
 			ids = append(ids, t.ID)
 		}
 	}
@@ -529,7 +584,8 @@ func (m *Manager) moved(ctx context.Context, ts []*tickets.Ticket) (map[ident.Ti
 // workable reports whether t, as read, is work for an agent on this
 // machine: being prepared, open and unblocked, or moved mid-work (a moved
 // ticket's blockers are its new agent's to hear of, as its old one's
-// were), and not claimed by another of the user's machines.
+// were), not claimed by another of the user's machines, and needing
+// nothing this host lacks unless it was moved here (strandedHere).
 func (m *Manager) workable(t *tickets.Ticket, moved bool) bool {
 	switch {
 	case t.Status == tickets.StatusInProgress || t.Status == tickets.StatusDiscussion:
@@ -541,7 +597,7 @@ func (m *Manager) workable(t *tickets.Ticket, moved bool) bool {
 	case t.Status == tickets.StatusOpen && len(t.BlockedBy) > 0:
 		return false
 	}
-	return t.ClaimedBy == "" || t.ClaimedBy == m.opts.Machine
+	return (t.ClaimedBy == "" || t.ClaimedBy == m.opts.Machine) && (moved || m.meets(t))
 }
 
 // taken is which of ts have an agent already, live or taken over by a

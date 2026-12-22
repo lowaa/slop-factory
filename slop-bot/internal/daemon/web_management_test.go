@@ -82,7 +82,7 @@ func TestWebEdits(t *testing.T) {
 	id := b.file(t, &api.NewTicket{Title: "two"})
 	version := b.detail(t, id).Ticket.Version
 	require.NotEmpty(t, version)
-	request := &pb.EditTicketRequest{Id: id, Version: version, Title: new("edited"), Body: new("details"), Status: new("open"), Repos: &pb.Repositories{Names: []string{"demo"}}, Spec: &pb.Spec{Harness: "codex"}, AutoMerge: new(true), Background: new(true)}
+	request := &pb.EditTicketRequest{Id: id, Version: version, Title: new("edited"), Body: new("details"), Status: new("open"), Repos: &pb.Repositories{Names: []string{"demo"}}, Spec: &pb.Spec{Harness: "codex"}, AutoMerge: new(true), Background: new(true), Needs: &pb.Needs{Labels: []string{"gpu"}}}
 	_, err := b.EditTicket(ctx, connect.NewRequest(request))
 	require.NoError(t, err)
 	detail := b.detail(t, id)
@@ -91,6 +91,7 @@ func TestWebEdits(t *testing.T) {
 	assert.Equal(t, "open", detail.Ticket.Status)
 	assert.Equal(t, "codex", detail.Ticket.Spec.Harness)
 	assert.True(t, detail.Ticket.AutoMerge && detail.Ticket.Background)
+	assert.Equal(t, []string{"gpu"}, detail.Ticket.Needs)
 	_, err = b.AssignTicket(ctx, connect.NewRequest(&pb.AssignTicketRequest{Id: id, Version: version, Assignee: "other"}))
 	assert.Equal(t, connect.CodeAborted, connect.CodeOf(err))
 	_, err = b.AssignTicket(ctx, connect.NewRequest(&pb.AssignTicketRequest{Id: id, Version: detail.Ticket.Version, Assignee: "other"}))

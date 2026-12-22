@@ -37,9 +37,9 @@ func (s *Store) Create(_ context.Context, by ident.Principal, nt *tickets.NewTic
 		AssigneeID: nt.Assignee, Agent: nt.Agent, CreatedBy: by,
 		AutoMerge: tickets.InheritedAutoMerge(by, nt, parent),
 		Urgent:    nt.Urgent, UrgentReason: tickets.UrgentReason(nt.Urgent, nt.UrgentReason),
-		Background: nt.Background,
-		Repos:      slices.Clone(tickets.InheritedRepos(by, nt, parent)),
-		CreatedAt:  now, UpdatedAt: now,
+		Background: nt.Background, Needs: tickets.NormalLabels(nt.Needs),
+		Repos:     slices.Clone(tickets.InheritedRepos(by, nt, parent)),
+		CreatedAt: now, UpdatedAt: now,
 	}
 	if !by.IsUser() {
 		t.Parent = by.Ticket
@@ -120,7 +120,7 @@ func (s *Store) writeEditable(r *record, next *tickets.Ticket) {
 	t := &r.ticket
 	t.Title, t.Body, t.Status, t.Agent = next.Title, next.Body, next.Status, next.Agent
 	t.AutoMerge, t.Urgent, t.UrgentReason, t.Repos = next.AutoMerge, next.Urgent, next.UrgentReason, next.Repos
-	t.Background = next.Background
+	t.Background, t.Needs = next.Background, next.Needs
 	r.version++
 	t.UpdatedAt = s.now()
 }
@@ -208,21 +208,19 @@ func (s *Store) Comment(_ context.Context, by ident.Principal, id ident.TicketID
 }
 
 // Claim implements tickets.TicketingSystem.
-func (s *Store) Claim(_ context.Context, by ident.Principal, id ident.TicketID, machine ident.MachineID) (*tickets.Ticket, error) {
-	return s.claim(by, id, machine, tickets.CheckClaim, machine)
+func (s *Store) Claim(_ context.Context, by ident.Principal, id ident.TicketID, machine *tickets.Machine) (*tickets.Ticket, error) {
+	return s.claim(by, id, machine.ID, func(cur *tickets.Ticket) (bool, error) { return tickets.CheckClaim(by, cur, machine) })
 }
 
 // Release implements tickets.TicketingSystem.
 func (s *Store) Release(_ context.Context, by ident.Principal, id ident.TicketID, machine ident.MachineID) (*tickets.Ticket, error) {
-	return s.claim(by, id, machine, tickets.CheckRelease, "")
+	return s.claim(by, id, "", func(cur *tickets.Ticket) (bool, error) { return tickets.CheckRelease(by, cur, machine) })
 }
-
-type claimCheck func(by ident.Principal, cur *tickets.Ticket, machine ident.MachineID) (bool, error)
 
 // claim is the frame Claim and Release share: judge, and when the rule says
 // there is something to change, set the claim to holder. Neither is on the
 // feed nor changes the version.
-func (s *Store) claim(by ident.Principal, id ident.TicketID, machine ident.MachineID, check claimCheck, holder ident.MachineID) (*tickets.Ticket, error) {
+func (s *Store) claim(by ident.Principal, id ident.TicketID, holder ident.MachineID, check func(cur *tickets.Ticket) (bool, error)) (*tickets.Ticket, error) {
 	s.mu.Lock()
 	defer s.unlock()
 	n, r, err := s.lookup(id)
@@ -232,7 +230,7 @@ func (s *Store) claim(by ident.Principal, id ident.TicketID, machine ident.Machi
 	if _, err := s.actorFor(by); err != nil {
 		return nil, err
 	}
-	change, err := check(by, s.view(n, false), machine)
+	change, err := check(s.view(n, false))
 	if err != nil {
 		return nil, err
 	}

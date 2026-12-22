@@ -449,6 +449,12 @@ func writeStatus(w io.Writer, st *api.Status, now time.Time, settings bool) erro
 	} else if out.err == nil {
 		out.err = textfmt.Table(out, "", append([][]string{statusview.Columns}, statusview.Rows(st, now)...))
 	}
+	if len(st.Unstartable) > 0 {
+		out.printf("\nwaiting for another host:\n")
+		for _, t := range st.Unstartable {
+			out.printf("  %s %s: %s\n", t.ID, t.Title, t.Why)
+		}
+	}
 	if settings {
 		out.printf("\nsettings:\n")
 		writeSettings(out, st.Settings)

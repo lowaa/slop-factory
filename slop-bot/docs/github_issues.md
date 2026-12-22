@@ -55,7 +55,7 @@ even when the current directory belongs to one of the repos.
   comment text as untrusted input and enable only projects whose
   assignment permissions you trust.
 - `github.db` holds a local projection and journal, machine claims, agent
-  settings, merge permission, urgency, additional worktrees, creator
+  settings, merge permission, urgency, needs, additional worktrees, creator
   attribution and intermediate statuses. Keep this database when upgrading.
   These settings do not travel with the issue between installations.
   A title or body change observed on GitHub clears automatic merge permission.

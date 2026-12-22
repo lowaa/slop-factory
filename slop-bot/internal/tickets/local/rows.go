@@ -27,6 +27,7 @@ type ticketRow struct {
 	Urgent         bool    `bun:"urgent"`
 	UrgentReason   string  `bun:"urgent_reason"`
 	Background     bool    `bun:"background"`
+	Needs          string  `bun:"needs"`
 	CreatedByAgent *string `bun:"created_by_agent"`
 	ParentID       *int64  `bun:"parent_id"`
 	Repos          string  `bun:"repos"`
@@ -125,6 +126,10 @@ func (r *ticketRow) toTicket(s *System) (*tickets.Ticket, error) {
 	if err := json.Unmarshal([]byte(r.Repos), &repos); err != nil {
 		return nil, fmt.Errorf("local: ticket %d's repos: %w", r.ID, err)
 	}
+	var needs []string
+	if err := json.Unmarshal([]byte(r.Needs), &needs); err != nil {
+		return nil, fmt.Errorf("local: ticket %d's needs: %w", r.ID, err)
+	}
 	t := &tickets.Ticket{
 		ID:           s.ticketID(r.ID),
 		Title:        r.Title,
@@ -136,6 +141,7 @@ func (r *ticketRow) toTicket(s *System) (*tickets.Ticket, error) {
 		Urgent:       r.Urgent,
 		UrgentReason: r.UrgentReason,
 		Background:   r.Background,
+		Needs:        tickets.NormalLabels(needs),
 		CreatedBy:    s.principalOf(r.CreatedByAgent, r.ParentID),
 		Repos:        repos,
 		Version:      strconv.FormatInt(r.Version, 10),
@@ -150,21 +156,22 @@ func (r *ticketRow) toTicket(s *System) (*tickets.Ticket, error) {
 }
 
 // fromTicket writes t's editable fields onto r.
-func (r *ticketRow) fromTicket(t *tickets.Ticket) error {
-	repos := t.Repos
-	if repos == nil {
-		repos = []string{}
-	}
-	raw, err := json.Marshal(repos)
-	if err != nil {
-		return fmt.Errorf("local: encoding repos: %w", err)
-	}
+func (r *ticketRow) fromTicket(t *tickets.Ticket) {
 	r.Title, r.Body, r.Status = t.Title, t.Body, string(t.Status)
 	r.Assignee = string(t.AssigneeID)
 	r.Harness, r.Model, r.Effort = t.Agent.Harness, t.Agent.Model, t.Agent.Effort
 	r.AutoMerge, r.Urgent, r.UrgentReason, r.Background = t.AutoMerge, t.Urgent, t.UrgentReason, t.Background
-	r.Repos = string(raw)
-	return nil
+	r.Repos, r.Needs = encodeList(t.Repos), encodeList(t.Needs)
+}
+
+// encodeList is a list as its column holds it: a JSON array, never null.
+func encodeList(l []string) string {
+	if l == nil {
+		l = []string{}
+	}
+	// Strings always encode.
+	raw, _ := json.Marshal(l)
+	return string(raw)
 }
 
 func (r *commentRow) toComment(s *System) *tickets.Comment {

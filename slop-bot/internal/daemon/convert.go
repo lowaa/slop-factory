@@ -66,6 +66,7 @@ func (v *views) ticket(t *tickets.Ticket) *api.Ticket {
 	if err := v.svc.SpecError(t); err != nil {
 		out.SpecError = err.Error()
 	}
+	out.UnmetNeeds = v.svc.UnmetNeeds(t)
 	return &out
 }
 
@@ -115,7 +116,7 @@ func apiTicket(t *tickets.Ticket) api.Ticket {
 		Version: t.Version,
 		ID:      string(t.ID), Title: t.Title, Body: t.Body, Status: string(t.Status),
 		Assignee: string(t.AssigneeID), Agent: apiSpec(t.Agent), AutoMerge: t.AutoMerge,
-		Urgent: t.Urgent, UrgentReason: t.UrgentReason, Background: t.Background, CreatedBy: apiPrincipal(t.CreatedBy),
+		Urgent: t.Urgent, UrgentReason: t.UrgentReason, Background: t.Background, Needs: t.Needs, CreatedBy: apiPrincipal(t.CreatedBy),
 		Parent: string(t.Parent), Repos: t.Repos, CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt,
 	}
 	if t.Status == tickets.StatusDiscussion {
@@ -143,7 +144,7 @@ func newTicketFrom(in *api.NewTicket) *tickets.NewTicket {
 		Title: in.Title, Body: in.Body, Status: tickets.Status(in.Status),
 		Agent:     tickets.AgentSpec{Harness: in.Agent.Harness, Model: in.Agent.Model, Effort: in.Agent.Effort},
 		AutoMerge: in.AutoMerge, Urgent: in.Urgent, UrgentReason: in.UrgentReason, Repos: in.Repos,
-		Background: in.Background || len(in.Debt) > 0,
+		Background: in.Background || len(in.Debt) > 0, Needs: in.Needs,
 	}
 	for _, b := range in.BlockedOn {
 		nt.BlockedOn = append(nt.BlockedOn, ident.TicketID(b))
@@ -152,7 +153,7 @@ func newTicketFrom(in *api.NewTicket) *tickets.NewTicket {
 }
 
 func ticketChangeFrom(in *api.TicketChange) (*tickets.TicketChange, *ticketsvc.SpecChange) {
-	ch := &tickets.TicketChange{Title: in.Title, Body: in.Body, AutoMerge: in.AutoMerge, Repos: in.Repos, Background: in.Background}
+	ch := &tickets.TicketChange{Title: in.Title, Body: in.Body, AutoMerge: in.AutoMerge, Repos: in.Repos, Background: in.Background, Needs: in.Needs}
 	if in.Status != nil {
 		st := tickets.Status(*in.Status)
 		ch.Status = &st

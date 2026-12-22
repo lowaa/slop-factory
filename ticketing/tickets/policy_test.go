@@ -77,13 +77,13 @@ func TestCheckClaimAndRelease(t *testing.T) {
 	mine := &tickets.Ticket{ID: "1", ClaimedBy: "m1"}
 	theirs := &tickets.Ticket{ID: "1", ClaimedBy: "m2"}
 
-	changed, err := tickets.CheckClaim(user, free, "m1")
+	changed, err := tickets.CheckClaim(user, free, &tickets.Machine{ID: "m1"})
 	require.NoError(t, err)
 	assert.True(t, changed)
-	changed, err = tickets.CheckClaim(user, mine, "m1")
+	changed, err = tickets.CheckClaim(user, mine, &tickets.Machine{ID: "m1"})
 	require.NoError(t, err)
 	assert.False(t, changed, "claiming again is a no-op")
-	_, err = tickets.CheckClaim(user, theirs, "m1")
+	_, err = tickets.CheckClaim(user, theirs, &tickets.Machine{ID: "m1"})
 	require.ErrorIs(t, err, tickets.ErrClaimed)
 
 	changed, err = tickets.CheckRelease(user, mine, "m1")
@@ -95,11 +95,11 @@ func TestCheckClaimAndRelease(t *testing.T) {
 	_, err = tickets.CheckRelease(user, theirs, "m1")
 	require.ErrorIs(t, err, tickets.ErrClaimed)
 
-	_, err = tickets.CheckClaim(agent1, free, "m1")
+	_, err = tickets.CheckClaim(agent1, free, &tickets.Machine{ID: "m1"})
 	require.ErrorIs(t, err, tickets.ErrUserOnly)
 	_, err = tickets.CheckRelease(user, mine, " ")
 	require.ErrorIs(t, err, tickets.ErrInvalid)
-	_, err = tickets.CheckClaim(ident.Principal{}, free, "m1")
+	_, err = tickets.CheckClaim(ident.Principal{}, free, &tickets.Machine{ID: "m1"})
 	require.ErrorIs(t, err, tickets.ErrInvalidPrincipal)
 }
 

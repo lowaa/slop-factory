@@ -79,6 +79,8 @@ function Summary({ t }: { t: Ticket }) {
       <strong>{t.status.replaceAll("_", " ")}</strong> · {t.repos.join(", ")} · {t.assignee || "Unassigned"}
       <small>{t.spec?.harness} {t.spec?.model} {t.spec?.effort} {t.invalidSpec && "Invalid configuration"}</small>
       <small>{t.autoMerge && "Auto-merge · "}{t.background && "Background · "}{t.urgent && "Urgent " + t.urgentReason}</small>
+      {t.needs.length > 0 && <small>Needs {t.needs.join(", ")}</small>}
+      {t.unmetNeeds && <p>Won’t start here: {t.unmetNeeds}.</p>}
       {t.parent && <>Parent <TicketLink id={t.parent} /></>}
     </>
   );

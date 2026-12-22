@@ -36,10 +36,15 @@ message CreateTicketRequest {
   bool background = 8;
   bool assign = 9;
   repeated string blocked_on = 10;
+  repeated string needs = 11;
 }
 
 message CreateTicketResponse {
   string id = 1;
+}
+
+message Needs {
+  repeated string labels = 1;
 }
 
 message Repositories {
@@ -56,6 +61,7 @@ message EditTicketRequest {
   Spec spec = 7;
   optional bool auto_merge = 8;
   optional bool background = 9;
+  Needs needs = 10;
 }
 
 message EditTicketResponse {}

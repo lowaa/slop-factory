@@ -41,10 +41,11 @@ func (m *Manager) spawn(ctx context.Context, t *tickets.Ticket, pool state.Pool)
 	// Claimed before anything is made for it, so two of the user's
 	// machines that both found it eligible don't both work it: the one the
 	// system refuses leaves it.
-	claimed, err := m.opts.Tickets.Claim(ctx, ident.UserPrincipal(), t.ID, m.opts.Machine)
+	claimed, err := m.opts.Tickets.Claim(ctx, ident.UserPrincipal(), t.ID,
+		&tickets.Machine{ID: m.opts.Machine, Provides: m.cfg().Host.Labels()})
 	if err != nil {
 		level := slog.LevelWarn
-		if errors.Is(err, tickets.ErrClaimed) {
+		if errors.Is(err, tickets.ErrClaimed) || errors.Is(err, tickets.ErrUnmetNeeds) {
 			level = slog.LevelInfo
 		}
 		m.opts.Logger.Log(ctx, level, "agents: claiming a ticket", "ticket", t.ID, "err", err)

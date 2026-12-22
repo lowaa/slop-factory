@@ -225,19 +225,22 @@ Ticket ids are as `ticket list` prints them.
 | `--urgent` | put it in the urgent pool (agents: only for something breaking the pipeline) |
 | `--reason <text>` | why it's urgent (required for agents) |
 | `--background` | run it only on spare capacity, after other work (see [background work](concepts.md#background-work)); never with `--urgent` |
+| `--need <label>` | what a host must provide to run it, such as `gpu`; `host:<name>` pins it to one host (user only); repeat. See [where a ticket runs](concepts.md#where-a-ticket-runs). |
 | `--auto-merge` | let the agent merge without a person (user only) |
 | `--debt <id>` | implies `--background`. A [debt item](concepts.md#the-tech-debt-log) it pays down; repeat. Each must be open and paid down by no other ticket, or nothing is filed. They close when the ticket is done. An [audit agent](concepts.md#health-audits) must supply at least one link and stay within its filing cap. |
 
 `ticket set` takes the same `--body`, `--body-file`, `--harness`, `--model`,
 `--effort`, `--urgent` (`--urgent=false` clears it), `--reason`,
 `--background` (`--background=false` clears it, user only) and `--auto-merge`, plus `--title <text>`, `--status <s>`, and
-`--repo <name>` (repeat; it replaces the list, primary first). A ticket's
+`--repo <name>` (repeat; it replaces the list, primary first) and
+`--need <label>` (repeat; it replaces the list, and `--need ""` empties it). A ticket's
 agent spec can't be changed while its agent is live: a live agent resumes
 from the spec it started with. Once the agent has ended, it can; `ticket
 move` changes it for a live agent, by stopping it and starting the next.
 
 `ticket list` flags: `--status <s>` (repeat), `--assignee <user>` (`""` for
-unassigned), `--mine` (assigned to slop-bot's user). Each prints the
+unassigned), `--mine` (assigned to slop-bot's user). Its flags column marks a
+ticket's needs (`needs:gpu`), and `not-here` when this host can't start it. Each prints the
 ticket, or the list, as JSON under the global `-o json`.
 
 Effort levels per harness: `claude-code` and `agy`: `low`, `medium`,
@@ -301,7 +304,7 @@ Each command supports `-o json`. Error codes include `debt_invalid`
 
 | Command | Meaning |
 | --- | --- |
-| `status` | First, **Needs attention**: what waits on you, the same items and count the web page shows. Each kind has its count and the command that acts on it, and at most five items (`-o json`'s `attention` has them all). The kinds are open questions, permission asks, discussions, merges waiting for your go-ahead, stalled agents (once each, however many times the stall was told), agent-filed tickets no one has taken, and unread messages, with a notice told several times shown as one with its count. With nothing waiting it is one line, `Needs attention: nothing`. Reading it marks nothing read. An agent's status has no attention section or field. Then every agent, as `tui` shows it: ticket, agent, title, ticket status, state with the time in it and the nudges it has had (and `(parked)`), its last activity (how long since its newest conversation event, and its last tool, so a silent agent reads as silent), harness, model and effort, pool, open blockers, the ticket's reviews by number (`#34`, or `repo#34` each when it has reviews in more than one repo; the URLs are too wide for the table, and are in `status -o json`'s `reviews` and in `ticket show`) and note. `status -o json` includes [repo trigger](concepts.md#repo-triggers) progress in `triggers[]` (repo, name, counts, thresholds, last filing, next allowed time, open ticket and failure flag). Weekly plan windows show `weekly` and, at the cap, `background_held`. Above them, the pools' use, autonomy and its budget, and each harness's plan allowance. `--settings` adds the values the daemon runs with and where each came from (the file, a default, derived, or a runtime override). A `default harness:` line shows when `harness default` has switched it from the file's. With `-o json`, `debt` gives open [debt item](concepts.md#the-tech-debt-log) counts by repo. (Agent, see below.) |
+| `status` | First, **Needs attention**: what waits on you, the same items and count the web page shows. Each kind has its count and the command that acts on it, and at most five items (`-o json`'s `attention` has them all). The kinds are open questions, permission asks, discussions, merges waiting for your go-ahead, stalled agents (once each, however many times the stall was told), agent-filed tickets no one has taken, and unread messages, with a notice told several times shown as one with its count. With nothing waiting it is one line, `Needs attention: nothing`. Reading it marks nothing read. An agent's status has no attention section or field. Then every agent, as `tui` shows it: ticket, agent, title, ticket status, state with the time in it and the nudges it has had (and `(parked)`), its last activity (how long since its newest conversation event, and its last tool, so a silent agent reads as silent), harness, model and effort, pool, open blockers, the ticket's reviews by number (`#34`, or `repo#34` each when it has reviews in more than one repo; the URLs are too wide for the table, and are in `status -o json`'s `reviews` and in `ticket show`) and note. `status -o json` includes [repo trigger](concepts.md#repo-triggers) progress in `triggers[]` (repo, name, counts, thresholds, last filing, next allowed time, open ticket and failure flag). Weekly plan windows show `weekly` and, at the cap, `background_held`. Above them, the pools' use, autonomy and its budget, and each harness's plan allowance. Below them, tickets waiting for another host, and [what they need](concepts.md#where-a-ticket-runs) (`unstartable` in `-o json`). `--settings` adds the values the daemon runs with and where each came from (the file, a default, derived, or a runtime override). A `default harness:` line shows when `harness default` has switched it from the file's. With `-o json`, `debt` gives open [debt item](concepts.md#the-tech-debt-log) counts by repo. (Agent, see below.) |
 | `watch <agent\|ticket>` | Follow an agent live: every event about the agent and its ticket (its turns, tool calls and text, state changes, nudges, parks, holds, refused merges), each with its detail. |
 | `attach <agent\|ticket>` | Take an agent over in its harness's TUI, in this terminal. Quitting the TUI hands the agent back. See below. |
 | `detach <agent\|ticket>` | Hand an attached agent back from another terminal, which ends its TUI. |
@@ -321,7 +324,7 @@ Each command supports `-o json`. Error codes include `debt_invalid`
 | `harness default` | The default harness, and where it comes from: the config file, slop-bot's default, or a switch. |
 | `harness default <name>` | Switch the default while the daemon runs: tickets not yet started that leave their harness blank go to it. Running agents, tickets that named a harness and started tickets stay where they are. The harness must be configured (exit 65 otherwise) and loaded (exit 1). Kept in `state.db` across restarts; the config file isn't edited. Logged in `events` (`default_harness.changed`). See [the default harness](concepts.md#the-default-harness-and-reloads). |
 | `harness default --reset` | Go back to the config file's `default_harness`. |
-| `config reload` | Read the config file again and apply `harnesses`, `default_harness`, `repos`, `debt.enabled` and `doctor.require` without a restart; list every other changed key under "not applied, needs a restart". Refused (exit 1), with nothing applied, while agents use a harness or repo it removes or changes, or when it drops the harness `harness default` switched to; a file that doesn't load or validate is exit 65. Logged in `events` (`config.reloaded`). See [reloading](configuration.md#reloading-without-a-restart). |
+| `config reload` | Read the config file again and apply `harnesses`, `default_harness`, `repos`, `debt.enabled`, `doctor.require` and `host` without a restart; list every other changed key under "not applied, needs a restart". Refused (exit 1), with nothing applied, while agents use a harness or repo it removes or changes, or when it drops the harness `harness default` switched to; a file that doesn't load or validate is exit 65. Logged in `events` (`config.reloaded`). See [reloading](configuration.md#reloading-without-a-restart). |
 
 `transcript` flags:
 

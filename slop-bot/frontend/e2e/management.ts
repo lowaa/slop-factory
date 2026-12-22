@@ -16,6 +16,7 @@ export async function createAndRetry(page: Page, box: Box) {
   await page.getByLabel("Blocker IDs").fill("1");
   await page.getByLabel("Allow auto-merge after checks").check();
   await page.getByLabel("Background work").check();
+  await page.getByLabel(/^Needs/).fill("gpu");
   await page.getByRole("combobox", { name: "Harness" }).selectOption("pi");
   let id = "";
   await page.route("**/CreateTicket", async route => {
@@ -32,6 +33,8 @@ export async function createAndRetry(page: Page, box: Box) {
   assert.ok(id);
   assert.equal((box.cli("ticket", "list", "--status", "preparing").match(/Prepare handout/g) ?? []).length, 1);
   assert.match(box.cli("ticket", "show", id), /Review with editors/);
+  assert.match(box.cli("ticket", "show", id), /needs: gpu/);
+  await pane.getByText(/Won’t start here: needs gpu/).waitFor();
   await button(page, "Edit ticket").click();
   await pane.getByLabel("Title").fill("Conflicting change");
   const model = "synthetic-model-" + "x".repeat(44);
@@ -42,11 +45,13 @@ export async function createAndRetry(page: Page, box: Box) {
   await button(page, "Discard").click();
   await button(page, "Edit ticket").click();
   await pane.getByLabel("Title").fill("Updated in browser");
+  await pane.getByLabel(/^Needs/).fill("");
   assert.equal(await pane.getByLabel("Model").isDisabled(), true);
   assert.equal(await pane.getByRole("combobox", { name: "Effort" }).isDisabled(), true);
   await button(page, "Save changes").click();
   await pane.getByRole("heading", { name: "Updated in browser" }).waitFor();
   assert.match(box.cli("ticket", "show", id), /Updated in browser/);
+  assert.doesNotMatch(box.cli("ticket", "show", id), /needs:/);
   assert.ok(box.cli("ticket", "show", id).includes(model));
   return id;
 }

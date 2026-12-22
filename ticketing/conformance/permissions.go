@@ -20,6 +20,7 @@ var permissionTests = []test{
 	{"Permissions/AgentsMoveOnlyTheirOwnTicketsStatus", testAgentStatusAuthority},
 	{"Permissions/AFilingWithAutoMergeIsTheFilersNoMore", testAutoMergeLocksTheFilingsScope},
 	{"Permissions/OnlyTheUserEndsADiscussion", testOnlyTheUserEndsADiscussion},
+	{"Permissions/AgentsNameCapabilitiesNotHosts", testNeedsAuthority},
 	{"Permissions/BackgroundIsSetByAnyoneClearedByTheUser", testBackground},
 }
 
@@ -295,4 +296,35 @@ func testAgentOfAMissingTicket(t *testing.T, nb NewBackend) {
 	require.ErrorIs(t, err, tickets.ErrInvalidPrincipal)
 	_, err = f.sys.AddBlocker(f.ctx, ident.Principal{Kind: ident.Agent, Agent: "no-ticket"}, work.ID, blocker.ID)
 	require.ErrorIs(t, err, tickets.ErrInvalidPrincipal)
+}
+
+// An agent says what the work needs; which machine it is tied to is the
+// user's call, so an agent neither adds a host pin nor drops one.
+func testNeedsAuthority(t *testing.T, nb NewBackend) {
+	f := newFixture(t, nb)
+	a := f.agent("builder-1")
+	needs := func(by ident.Principal, id ident.TicketID, labels ...string) error {
+		_, err := f.sys.Update(f.ctx, by, id, &tickets.TicketChange{Needs: &labels})
+		return err
+	}
+	require.NoError(t, needs(user, a.Ticket, "host:den", "gpu"))
+
+	followUp := f.filedBy(a, "follow-up")
+	assert.Empty(t, followUp.Needs, "a filing inherits neither its parent's pin nor its capabilities")
+	filed := f.create(a, &tickets.NewTicket{Title: "render", Needs: []string{"gpu"}})
+	assert.Equal(t, []string{"gpu"}, filed.Needs)
+	_, err := f.sys.Create(f.ctx, a, &tickets.NewTicket{Title: "here", Needs: []string{"host:den"}})
+	require.ErrorIs(t, err, tickets.ErrHostPinUserOnly)
+
+	require.ErrorIs(t, needs(a, filed.ID, "gpu", "host:den"), tickets.ErrHostPinUserOnly)
+	require.NoError(t, needs(a, filed.ID, "blender"))
+	require.ErrorIs(t, needs(a, a.Ticket, "gpu"), tickets.ErrHostPinUserOnly, "leaving the pin out would lift it")
+	require.ErrorIs(t, needs(a, a.Ticket, "host:attic"), tickets.ErrHostPinUserOnly)
+	require.NoError(t, needs(a, a.Ticket, "blender", "host:den"))
+	assert.Equal(t, []string{"blender", "host:den"}, f.get(a.Ticket).Needs)
+
+	other := f.ticket("someone else's")
+	require.ErrorIs(t, needs(a, other.ID, "gpu"), tickets.ErrNotEditable)
+	require.NoError(t, needs(user, a.Ticket))
+	assert.Empty(t, f.get(a.Ticket).Needs)
 }

@@ -23,6 +23,15 @@ export const Create: StoryObj = {
   },
 };
 
+export const WaitsForAnotherHost: StoryObj = {
+  render: () => <Example path="/?view=work&ticket=1" initial={connected} />,
+  play: async ({ canvas, userEvent }) => {
+    await expect(await canvas.findByText("Won’t start here: needs gpu; this host provides host:den.")).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Edit ticket" }));
+    await expect(canvas.getByLabelText(/^Needs/)).toHaveValue("gpu");
+  },
+};
+
 export const Phone: StoryObj = {
   ...Create, globals: { viewport: { value: "phone" } },
   render: () => <Example dark path="/?view=work" initial={connected} />,
