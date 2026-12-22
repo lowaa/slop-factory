@@ -10,9 +10,8 @@ on:
   workflow_dispatch:
     inputs:
       project:
-        description: Go project to mutate
-        default: slop-bot
-        required: true
+        description: Go project to mutate, instead of every one with a mutation_baseline
+        required: false
       packages:
         description: Package patterns (comma separated) instead of the project's mutation_baseline/packages.txt
         required: false
@@ -22,12 +21,16 @@ permissions:
 
 jobs:
   mutation:
+    strategy:
+      fail-fast: false
+      matrix:
+        project: ${{ fromJSON(inputs.project && format('["{0}"]', inputs.project) || '["slop-bot", "ticketing"]') }}
     runs-on: ubuntu-latest
     # slop-bot's internal/agents alone, 857 mutants, takes about an hour.
     timeout-minutes: 240
     env:
       # Passed through the environment, not interpolated into the script.
-      PROJECT: ${{ inputs.project || 'slop-bot' }}
+      PROJECT: ${{ matrix.project }}
       PACKAGES: ${{ inputs.packages }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -45,7 +48,7 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: mutation-report
+          name: mutation-report-${{ strategy.job-index }}
           path: ${{ runner.temp }}/mutation-reports
           if-no-files-found: warn
           retention-days: 90

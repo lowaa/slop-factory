@@ -19,6 +19,7 @@ var crudTests = []test{
 	{"CRUD/UpdateRoundTrip", testUpdate},
 	{"CRUD/NeedsAreASetOfLabels", testNeeds},
 	{"CRUD/UnknownTicketsAreNotFound", testNotFound},
+	{"CRUD/TextThatIsNotUTF8IsTaken", testOddText},
 	{"CRUD/Comments", testComments},
 	{"CRUD/ListAndQuery", testList},
 	{"CRUD/ListPages", testListPages},
@@ -135,6 +136,23 @@ func testUpdate(t *testing.T, nb NewBackend) {
 	require.ErrorIs(t, err, tickets.ErrInvalid)
 }
 
+// Agents paste what tools print. A system may keep an odd byte or replace it,
+// but it takes the write, and can go on listing the ticket.
+func testOddText(t *testing.T, nb NewBackend) {
+	f := newFixture(t, nb)
+	const odd, replaced = "a\xffb", "a\uFFFDb"
+	tk, err := f.sys.Create(f.ctx, user, &tickets.NewTicket{Title: odd, Body: odd})
+	require.NoError(t, err)
+	_, err = f.sys.Comment(f.ctx, user, tk.ID, odd)
+	require.NoError(t, err)
+	page, err := f.sys.List(f.ctx, &tickets.Query{WithComments: true})
+	require.NoError(t, err)
+	got := page.Tickets[0]
+	for _, text := range []string{got.Title, got.Body, got.Comments[0].Body} {
+		assert.Equal(t, replaced, strings.ToValidUTF8(text, "\uFFFD"))
+	}
+}
+
 func testNotFound(t *testing.T, nb NewBackend) {
 	f := newFixture(t, nb)
 	real := f.ticket("exists").ID
@@ -151,6 +169,16 @@ func testNotFound(t *testing.T, nb NewBackend) {
 		assert.ErrorIs(t, err, tickets.ErrNotFound, "Assign %q", id)
 		_, err = f.sys.Blockers(f.ctx, id)
 		assert.ErrorIs(t, err, tickets.ErrNotFound, "Blockers %q", id)
+		_, err = f.sys.Claim(f.ctx, user, id, machine("m1"))
+		assert.ErrorIs(t, err, tickets.ErrNotFound, "Claim %q", id)
+		_, err = f.sys.Release(f.ctx, user, id, "m1")
+		assert.ErrorIs(t, err, tickets.ErrNotFound, "Release %q", id)
+		_, err = f.sys.AddBlocker(f.ctx, user, id, real)
+		assert.ErrorIs(t, err, tickets.ErrNotFound, "AddBlocker to %q", id)
+		_, err = f.sys.AddBlocker(f.ctx, user, real, id)
+		assert.ErrorIs(t, err, tickets.ErrNotFound, "AddBlocker of %q", id)
+		_, err = f.sys.Create(f.ctx, user, &tickets.NewTicket{Title: "x", BlockedOn: []ident.TicketID{id}})
+		assert.ErrorIs(t, err, tickets.ErrNotFound, "Create blocked on %q", id)
 	}
 }
 
@@ -324,6 +352,7 @@ func testAgentCreated(t *testing.T, nb NewBackend) {
 	for _, autoMerge := range []bool{true, false} {
 		home := f.create(user, &tickets.NewTicket{Title: "home", Status: tickets.StatusOpen, AutoMerge: autoMerge, Repos: []string{"app", "lib"}})
 		f.reach(home.ID, tickets.StatusInProgress)
+		f.claimed(home.ID)
 		a := ident.AgentPrincipal("builder", home.ID)
 
 		filed := f.create(a, &tickets.NewTicket{Title: "follow-up"})

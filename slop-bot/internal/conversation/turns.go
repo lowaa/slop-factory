@@ -6,7 +6,7 @@ import (
 	"reflect"
 	"slices"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex"
+	"github.com/lowaa/slop-factory/ticketing/sqlitex"
 )
 
 var ErrUnavailable = errors.New("conversation: busy, archived or changed")

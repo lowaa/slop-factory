@@ -6,6 +6,9 @@ SQLite by default, or in [GitHub Issues](slop-bot/docs/github_issues.md).
 Start with the [quickstart](slop-bot/README.md#quickstart) to configure a
 repository and a harness.
 
+[slop-tickets](slop-tickets/README.md) serves one ticket list to the
+slop-bots of several machines: that same SQLite store, behind a network API.
+
 [slop-review](slop-review/README.md) reviews a Git change in a fresh model
 session. It runs independently of slop-bot. Give it a file describing the
 intended change and run it from the directory you want reviewed.
@@ -22,7 +25,7 @@ server.
 
 | Directory | Contents |
 | --- | --- |
-| [ticketing](ticketing/README.md) | Ticket contracts, identifiers, an in-memory implementation and conformance tests |
+| [ticketing](ticketing/README.md) | Ticket contracts, the SQLite store, slop-tickets' API and client, and conformance tests |
 | [js-components](js-components/) | React UI, authentication, privacy, routing, storage, logging and Storybook support |
 | [dev-tools](dev-tools/) | CI project selection, lint, security scans, quality checks, mutation testing and style tools |
 | [testdata/go-server-kit](testdata/go-server-kit/) | Shared redirect and privacy fixtures for the JavaScript tests |

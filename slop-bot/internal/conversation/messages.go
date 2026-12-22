@@ -9,7 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
-	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex"
+	"github.com/lowaa/slop-factory/ticketing/sqlitex"
 )
 
 // ArtifactRef identifies one immutable artifact.Revision by ID.

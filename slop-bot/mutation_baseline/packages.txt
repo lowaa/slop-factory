@@ -6,4 +6,3 @@
 # its record in state.db.
 ./internal/agents/...
 ./internal/state
-./internal/tickets/local

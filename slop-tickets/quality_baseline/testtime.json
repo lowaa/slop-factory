@@ -1,0 +1,55 @@
+{
+  "wall_seconds": 55.16,
+  "slowest": [
+    {
+      "package": "./internal/server",
+      "test": "TestPagesAreBounded",
+      "seconds": 4.74
+    },
+    {
+      "package": "./internal/server",
+      "test": "TestTwoMachinesClaimAtOnce",
+      "seconds": 1.49
+    },
+    {
+      "package": "./internal/cli",
+      "test": "TestAServersLife",
+      "seconds": 1.14
+    },
+    {
+      "package": "./internal/server",
+      "test": "TestEveryMethodNeedsALiveToken",
+      "seconds": 1.08
+    },
+    {
+      "package": "./internal/server",
+      "test": "TestAnotherMachinesClaimGivesNothing",
+      "seconds": 0.92
+    },
+    {
+      "package": "./internal/server",
+      "test": "TestAFeedResumesAcrossAServerRestart",
+      "seconds": 0.77
+    },
+    {
+      "package": "./internal/server",
+      "test": "TestTheClientsExtraCalls",
+      "seconds": 0.66
+    },
+    {
+      "package": "./internal/server",
+      "test": "TestAWriteSentAgain",
+      "seconds": 0.63
+    },
+    {
+      "package": "./internal/server",
+      "test": "TestAnUnknownFieldIsRefused",
+      "seconds": 0.53
+    },
+    {
+      "package": "./internal/server",
+      "test": "TestAServerFailureIsNotARefusal",
+      "seconds": 0.47
+    }
+  ]
+}

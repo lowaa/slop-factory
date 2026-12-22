@@ -42,7 +42,7 @@ jobs:
           fetch-depth: 2
       - id: affected
         env:
-          PROJECTS: dev-tools dev-tools/mutation dev-tools/quality js-components slop-bot slop-review slop-review/report
+          PROJECTS: dev-tools dev-tools/mutation dev-tools/quality js-components slop-bot slop-review slop-review/report slop-tickets
           GO_LIBRARIES: ticketing
           # The Go libraries whose tests need no database: macOS runners have
           # no Docker to run Postgres in.
@@ -74,6 +74,9 @@ jobs:
         with:
           go: "true"
       - run: ${{ matrix.lib }}/test.sh
+      # The API's schema: linted, generated and compatible with main's.
+      - if: matrix.lib == 'ticketing'
+        run: ticketing/api/check.sh
 
   # The repo-wide linters (knip, jscpd, gopins, shellcheck, shfmt): what
   # `lint.sh --changed` runs beside the changed projects' runners, which
@@ -151,6 +154,21 @@ jobs:
           shellspec: "true"
       - run: slop-review/report/test.sh
       - run: slop-review/test.sh
+
+  slop-tickets:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.projects), 'slop-tickets')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          go: "true"
+      - run: slop-tickets/test.sh
+      - run: slop-tickets/quality.sh
 
   # slop-bot's lint and tests, and its quality ratchet, as two jobs on their
   # own runners: quality.sh runs the tests again for coverage, so serial
@@ -444,6 +462,7 @@ jobs:
       - js-components
       - dev-tools
       - slop-review
+      - slop-tickets
       - slop-bot
       - slop-bot-quality
       - slop-bot-explore

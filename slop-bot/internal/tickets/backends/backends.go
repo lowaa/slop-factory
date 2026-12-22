@@ -18,7 +18,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/execx"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
 	"github.com/lowaa/slop-factory/slop-bot/internal/tickets/github"
-	"github.com/lowaa/slop-factory/slop-bot/internal/tickets/local"
+	"github.com/lowaa/slop-factory/ticketing/local"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 

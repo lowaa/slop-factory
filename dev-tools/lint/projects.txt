@@ -9,6 +9,7 @@ go dev-tools/quality
 go slop-bot
 go slop-review
 go slop-review/report
+go slop-tickets
 go ticketing
 oxlint js-components
 oxlint slop-bot/frontend

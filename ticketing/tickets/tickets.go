@@ -131,6 +131,7 @@ type TicketingSystem interface {
 	// added since the machine read the ticket counts. Claiming one the
 	// machine holds already changes nothing, whatever the ticket has come
 	// to need: needs gate taking work up, not carrying it on where it is.
+	// Only the host's name the claim shows (ClaimedHost) follows the latest.
 	// Only the user (slop-bot's daemon, for the user) claims. A claim says
 	// where the work runs, not what the ticket is, so it isn't on the feed
 	// and doesn't change Version.
@@ -213,8 +214,11 @@ type Ticket struct {
 	// ClaimedBy is the machine working the ticket (Claim); blank when none
 	// is.
 	ClaimedBy ident.MachineID
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	// ClaimedHost is that machine's name for people to read (Machine.Host),
+	// as it gave it when it last claimed; blank when it gave none.
+	ClaimedHost string
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
 }
 
 // AgentCreated reports whether an agent filed the ticket.

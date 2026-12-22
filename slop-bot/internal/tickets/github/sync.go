@@ -8,8 +8,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/tickets/local"
 	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/local"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 

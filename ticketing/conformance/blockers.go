@@ -136,6 +136,7 @@ func testBlockersRemovesOnlyOwnEdges(t *testing.T, nb NewBackend) {
 	a := f.agent("builder-1")
 	mine := f.filedBy(a, "Mine")
 	// b is the agent refining mine: it may edit its own ticket's blockers.
+	f.claimed(mine.ID)
 	b := ident.AgentPrincipal("builder-2", mine.ID)
 	byPerson, byOther := f.ticket("Held back by a person"), f.ticket("Held back by b")
 	f.blockedBy(mine.ID, byPerson.ID)

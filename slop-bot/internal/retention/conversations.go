@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/conversation"
-	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex"
+	"github.com/lowaa/slop-factory/ticketing/sqlitex"
 )
 
 type chatRow struct {

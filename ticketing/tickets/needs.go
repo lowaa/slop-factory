@@ -45,6 +45,17 @@ type Machine struct {
 	Provides []string
 }
 
+// Host is the machine's name: that of the host label it provides, blank
+// when it provides none.
+func (m *Machine) Host() string {
+	for _, l := range m.Provides {
+		if name, ok := strings.CutPrefix(l, HostPrefix); ok {
+			return name
+		}
+	}
+	return ""
+}
+
 var labelRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*$`)
 
 // HostLabel is the label a host of that name provides.

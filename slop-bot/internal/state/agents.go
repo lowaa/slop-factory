@@ -10,8 +10,8 @@ import (
 	"github.com/uptrace/bun"
 
 	clock "github.com/lowaa/go-server-kit/clock"
-	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex"
 	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/sqlitex"
 )
 
 // AgentState is where an agent is in its life. See the design doc, "States".

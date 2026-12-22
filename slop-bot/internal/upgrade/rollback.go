@@ -8,7 +8,7 @@ import (
 	"os"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/shellwords"
-	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex"
+	"github.com/lowaa/slop-factory/ticketing/sqlitex"
 )
 
 // Snapshot is one database's copy, taken before the new build can migrate

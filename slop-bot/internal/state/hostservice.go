@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex"
+	"github.com/lowaa/slop-factory/ticketing/sqlitex"
 )
 
 // keyHostService holds the user's cordon or drain of this host. No row is a
