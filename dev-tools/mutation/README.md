@@ -107,6 +107,10 @@ mutant reruns them.
   coverage run takes in the subpackages' tests too, while each mutant is tested
   against the package's own: a line only a subpackage's tests reach would count
   as covered, and its mutants as survivors.
+- Each mutant runs only the tests that execute its line (`--test-selection`),
+  or the whole suite when gremlins can't tell which do. It first runs every
+  test alone to find out, afresh each run. On `slop-bot` this took a v0.9.2 run
+  from 2h53m to 1h59m, and cost no kill we could reproduce.
 - A mutant that breaks a step usually leaves a test waiting out its safety
   net, and `-failfast` stops no test already started, which in a suite of
   parallel tests is all of them. A project can make its tests fail fast

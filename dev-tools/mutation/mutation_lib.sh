@@ -239,6 +239,11 @@ mutation_test_time() {
 # config in the project could turn it on, and its FLAKY verdict is one the
 # score has no rule for.
 #
+# --test-selection: a mutant runs only the tests that execute its line, or
+# the whole suite when the map names none. Gremlins finds them by running
+# each test alone first; GREMLINS_CACHE_DIR keeps that map in the scratch
+# directory, so a run never rests on an earlier one's.
+#
 # GOWORK=off: the module is measured as it builds alone, from its own
 # go.mod, whether or not the checkout has a go.work. -count=1: a cached
 # coverage run replays without a time to scale from. TMPDIR: what a killed
@@ -248,7 +253,7 @@ mutation_run_package() {
   local gremlins="$1" pkg="$2" out="$3" tmp="$4" log="${3%.json}.log" profile="${3%.json}.cover"
   local limit="${MUTATION_PACKAGE_TIMEOUT:-7200}" cap start us left test_time rc=0
   mkdir -p "${tmp}/t"
-  local run=(env GOWORK=off "GOFLAGS=${GOFLAGS:+${GOFLAGS} }-count=1" "TMPDIR=${tmp}/t")
+  local run=(env GOWORK=off "GOFLAGS=${GOFLAGS:+${GOFLAGS} }-count=1" "TMPDIR=${tmp}/t" "GREMLINS_CACHE_DIR=${tmp}/cache")
   mapfile -t cap < <(mutation_cap "${limit}")
   start="$(mutation_now_us)"
   mutation_session "${log}" "${run[@]}" "${cap[@]}" go test -coverpkg "${pkg}" -coverprofile "${profile}" "${pkg}" || rc=$?
@@ -266,7 +271,7 @@ mutation_run_package() {
   mutation_session "${log}" "${run[@]}" "${cap[@]}" "${gremlins}" unleash \
     --workers "$(mutation_workers)" \
     --timeout-coefficient "${MUTATION_TIMEOUT_COEFFICIENT:-10}" --timeout-min 60s --confirm-kills=0 \
-    "${MUTATION_MUTATORS[@]}" \
+    "${MUTATION_MUTATORS[@]}" --test-selection \
     --coverage-profile "${profile}" --coverage-elapsed "${test_time}" \
     --coverpkg "${pkg}" -o "${out}" "${pkg}"
 }

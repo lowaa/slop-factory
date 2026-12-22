@@ -348,7 +348,7 @@ RUN TIMED OUT CONDITIONALS_NEGATION at a.go:3:9
       When run mutation_go "$(project)" --packages=./internal/x
       The status should be success
       The stderr should include 'gremlins'
-      The result of function gremlins_calls should include '--arithmetic-base=true --conditionals-boundary=true --conditionals-negation=true --increment-decrement=true --invert-negatives=true --invert-assignments=false --invert-bitwise=false --invert-bwassign=false --invert-logical=false --invert-loopctrl=false --remove-self-assignments=false'
+      The result of function gremlins_calls should include '--arithmetic-base=true --conditionals-boundary=true --conditionals-negation=true --increment-decrement=true --invert-negatives=true --invert-assignments=false --invert-bitwise=false --invert-bwassign=false --invert-logical=false --invert-loopctrl=false --remove-self-assignments=false --test-selection'
     End
 
     It 'overrides the timeout coefficient'
@@ -493,7 +493,7 @@ EOF
       The status should be success
       The stderr should include 'gremlins'
       The result of function env_calls should include 'GOWORK=off GOFLAGS=-v -count=1'
-      The result of function env_calls should match pattern "*TMPDIR=*/t"
+      The result of function env_calls should match pattern "*TMPDIR=*/t GREMLINS_CACHE_DIR=*/cache"
     End
 
     It 'stops when gremlins writes no report'

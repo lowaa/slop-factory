@@ -67,7 +67,7 @@ EOF
   cat > "${SCRATCH}/bin/gremlins_stub" << 'EOF'
 #!/usr/bin/env bash
 echo "gremlins $*" >> "${STUB_LOG}"
-echo "gremlins-env GOWORK=${GOWORK-unset} GOFLAGS=${GOFLAGS-unset} MUTATION_SPEC_SWITCH=${MUTATION_SPEC_SWITCH-unset} TMPDIR=${TMPDIR-unset}" >> "${STUB_LOG}"
+echo "gremlins-env GOWORK=${GOWORK-unset} GOFLAGS=${GOFLAGS-unset} MUTATION_SPEC_SWITCH=${MUTATION_SPEC_SWITCH-unset} TMPDIR=${TMPDIR-unset} GREMLINS_CACHE_DIR=${GREMLINS_CACHE_DIR-unset}" >> "${STUB_LOG}"
 echo "gremlins output for the log ${STUB_GREMLINS_SAY:-}"
 ls -l /proc/self/fd/ > "${STUB_LOG}.fds" 2> /dev/null || true
 if [[ "${STUB_GREMLINS_ORPHAN}" == 1 ]]; then
