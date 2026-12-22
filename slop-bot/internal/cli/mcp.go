@@ -228,6 +228,8 @@ func mcpTicketTool(ctx context.Context, c *control.Client, name string, args mcp
 		return mcpTicketCreate(ctx, c, raw)
 	case "ticket_update":
 		return mcpTicketUpdate(ctx, c, args, raw)
+	case "ticket_cancel":
+		return mcpTicketCancel(ctx, c, args)
 	case "ticket_delete":
 		return mcpTicketDelete(ctx, c, args)
 	case "ticket_comment":
@@ -304,6 +306,27 @@ func mcpTicketUpdate(ctx context.Context, c *control.Client, args mcpArgs, raw j
 	var change api.TicketChange
 	if err := json.Unmarshal(raw, &change); err != nil {
 		return "", fmt.Errorf("invalid arguments: %w", err)
+	}
+	res, err := control.Call(ctx, c, api.UpdateTicketRoute, &change, control.Params(id))
+	if err != nil {
+		return "", err
+	}
+	return prettyJSON(res)
+}
+
+func mcpTicketCancel(ctx context.Context, c *control.Client, args mcpArgs) (string, error) {
+	id, err := args.required("id")
+	if err != nil {
+		return "", err
+	}
+	comment, err := args.text("comment")
+	if err != nil {
+		return "", err
+	}
+	status := "cancelled"
+	change := api.TicketChange{Status: &status}
+	if comment != "" {
+		change.Comment = &comment
 	}
 	res, err := control.Call(ctx, c, api.UpdateTicketRoute, &change, control.Params(id))
 	if err != nil {
@@ -481,7 +504,10 @@ func mcpTicketTools() []mcpTool {
 		{Name: "ticket_assign", Description: "Assign or unassign a ticket (\"me\", a user id, or blank). Assigned tickets become schedulable.", InputSchema: toolSchema(map[string]any{
 			"id": prop("string", "ticket id"), "assignee": prop("string", "assignee: me, a user id, or blank"),
 		}, "id", "assignee")},
-		{Name: "ticket_delete", Description: "Delete a ticket (human only; local tickets with no live agent).", InputSchema: toolSchema(map[string]any{
+		{Name: "ticket_cancel", Description: "Cancel a ticket (cancel it before deleting a ticket whose agent is live).", InputSchema: toolSchema(map[string]any{
+			"id": prop("string", "ticket id"), "comment": prop("string", "optional comment"),
+		}, "id")},
+		{Name: "ticket_delete", Description: "Delete a ticket (human only; local tickets with no live agent; cancel first to retire a live agent).", InputSchema: toolSchema(map[string]any{
 			"id": prop("string", "ticket id"),
 		}, "id")},
 		{Name: "ticket_comment", Description: "Comment on a ticket; a human's comment is delivered to the live agent as a prompt/steer.", InputSchema: toolSchema(map[string]any{
@@ -519,7 +545,7 @@ func mcpHumanTools() []mcpTool {
 			"path": prop("string", "local path to an image file"), "content_type": prop("string", "optional MIME type"),
 		}, "path")},
 		{Name: "status", Description: "Show every agent: ticket, state, activity, model and progress note, plus pool use.", InputSchema: toolSchema(map[string]any{})},
-		{Name: "tell", Description: "Message an agent (by id or ticket id), every working agent with all, or the user. Human principal by default; interrupt stops its turn first.", InputSchema: toolSchema(map[string]any{
+		{Name: "tell", Description: "Message an agent (by id or ticket id), every working agent with all, or the user. Human principal by default; interrupt stops its turn first (user, or an epic lead for its own child).", InputSchema: toolSchema(map[string]any{
 			"to": prop("string", "agent id, ticket id, or user"), "text": prop("string", "message text"),
 			"interrupt": prop("boolean", "interrupt the current turn first"), "all": prop("boolean", "every working agent"),
 			"merge": prop("boolean", "authorise merge (user only)"),
