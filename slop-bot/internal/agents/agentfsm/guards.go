@@ -56,9 +56,10 @@ func isCurrentConv(c *agentCtx, ev Event) bool {
 }
 
 // active is an agent that holds a slot: in a turn, starting, attached or
-// being attached, or carrying one from a hand-back. The scheduler reads it.
+// being attached, or carrying one from a hand-back or through a restart. The
+// scheduler reads it.
 func active(c *agentCtx, in view) bool {
-	return in.Is(Turning) || in.Is(Attaching) || in.Is(Starting) || in.Is(Attached) || c.HoldsSlot
+	return in.Is(Turning) || in.Is(Attaching) || in.Is(Starting) || in.Is(Attached) || (c.HoldsSlot && !in.Is(Ended))
 }
 
 // parkable is an agent that may be stopped to free a process: between

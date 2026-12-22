@@ -395,10 +395,22 @@ type SettleFacts struct {
 // The delivery outcomes carry the generation of the conversation the
 // delivery was for (Deliver's), so one that lands after it exited is stale.
 
+// SlotClaim is what an outcome says of its delivery's slot: Claimed is one
+// taken for it from the pool, which the outcome answers. A delivery that
+// steered, or failed before it took one, has none to answer, and can be
+// heard of after a later delivery has claimed its own. The machine doesn't
+// read it: the pool keeps the claims.
+type SlotClaim struct{ Claimed bool }
+
+// AnswersClaim reports whether the outcome is of a delivery that claimed a
+// slot.
+func (s SlotClaim) AnswersClaim() bool { return s.Claimed }
+
 // Delivered is a delivery sent. Turn says it took a slot for a new turn,
 // rather than steering the running one.
 type Delivered struct {
 	Conv
+	SlotClaim
 	Turn bool
 	// Nudges is a delivery of nudges alone: it doesn't end their run.
 	Nudges bool
@@ -416,6 +428,7 @@ type DeliveryWaiting struct{ Conv }
 // tried again.
 type DeliveryHeld struct {
 	Conv
+	SlotClaim
 	Unsubmitted bool
 }
 
@@ -423,6 +436,7 @@ type DeliveryHeld struct {
 // the session. Err is the harness's.
 type DeliveryUnsubmitted struct {
 	Conv
+	SlotClaim
 	Err string
 }
 
@@ -431,6 +445,7 @@ type DeliveryUnsubmitted struct {
 // Empty, there was nothing to send.
 type DeliveryFailed struct {
 	Conv
+	SlotClaim
 	Empty bool
 }
 

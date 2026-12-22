@@ -781,8 +781,15 @@ const lostPermissionReason = "its permission request went with the session at a 
 // resumeRecorded restores a's machine and resumes it, on a start of its
 // own: a dead one is recovered, any other resumed with the note that a
 // restart may have cut its turn short.
+//
+// One that was in a turn still has its slot, as after a hand-back: it is
+// counted from here on, and its next turn (or the one its session is still
+// in) spends it. Having to take one again, it could be queued behind others
+// with its harness at work, and its slot given to a new agent.
 func (m *Manager) resumeRecorded(ctx context.Context, rec *state.Agent) {
-	a, err := m.restore(rec, nil, nil)
+	a, err := m.restore(rec, nil, func(c *agentfsm.Ctx) {
+		c.HoldsSlot = c.HoldsSlot || inTurn(rec.State)
+	})
 	if err != nil {
 		m.opts.Logger.Error("agents: restoring an agent", "agent", rec.ID, "err", err)
 		return
@@ -804,6 +811,12 @@ func (m *Manager) resumeRecorded(ctx context.Context, rec *state.Agent) {
 	m.goStart(rec.Ticket, rec.Pool, admitHeld, func(ctx context.Context) {
 		_, _ = a.resumeAndWait(ctx, agentfsm.Resume{When: a.now(), Note: restartedNote, AdoptOnly: m.slots.hostDraining()})
 	})
+}
+
+// inTurn reports whether an agent recorded in st held a slot by it. Not a
+// stalled one, which may have stalled between turns.
+func inTurn(st state.AgentState) bool {
+	return st == state.StateStarting || st == state.StateRefining || st == state.StateWorking
 }
 
 // adoptAttached takes on an agent a person had attached when the daemon

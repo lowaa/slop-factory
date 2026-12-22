@@ -162,6 +162,9 @@ type Manager struct {
 	// states records the agents' state moves: opts.State's, but its own
 	// seam, so a test can hold a move's record and see what waits for it.
 	states agentStates
+	// ticketAgents is opts.State's, but its own field, for a test to act
+	// between the scheduler's reads.
+	ticketAgents ticketAgents
 	// queue keeps the slot queue: opts.State's, its own seam so a test can
 	// hold a write.
 	queue slotQueueStore
@@ -293,7 +296,7 @@ func (m *Manager) wire() {
 		grants   *state.MergeGrants
 	)
 	if st := m.opts.State; st != nil {
-		m.states, m.queue = st.Agents, st.Queue
+		m.states, m.ticketAgents, m.queue = st.Agents, st.Agents, st.Queue
 		agents, messages, grants = st.Agents, st.Messages, st.MergeGrants
 	}
 	m.handOver = m.newHandOver(agents)

@@ -630,23 +630,24 @@ func (p *pool) holdStart(ticket ident.TicketID, pl state.Pool) {
 // slotFree reports whether pl has room for one more agent in a turn, not
 // counting except (an agent asking for a slot for itself), nor the start
 // of exceptTicket (that agent's own resume, which holds a slot until it
-// settles). An agent being started holds a slot.
+// settles). An agent being started holds a slot, one with its start: it can
+// be in its turn before that settles.
 func (p *pool) slotFree(pl state.Pool, except ident.AgentID, exceptTicket ident.TicketID) bool {
 	m := p.m
 	pl = m.slotPool(pl)
 	limit := m.poolLimit(pl)
-	n := 0
+	holders := map[ident.TicketID]bool{}
 	for ticket, place := range p.starting {
 		if m.slotPool(place.pool) == pl && (exceptTicket == "" || ticket != exceptTicket) {
-			n++
+			holders[ticket] = true
 		}
 	}
 	for id, a := range p.live {
 		if id != except && m.slotPool(a.pool) == pl && p.active(a) {
-			n++
+			holders[a.ticket] = true
 		}
 	}
-	return n < limit
+	return len(holders) < limit
 }
 
 func (p *pool) hasRunner(ticket ident.TicketID) bool {
