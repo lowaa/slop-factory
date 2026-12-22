@@ -192,7 +192,11 @@ func TestAnUnassignedAgentFiledTicketNeedsAttention(t *testing.T) {
 	ctx := t.Context()
 	filed, err := control.Call(ctx, s.agent, api.CreateTicketRoute, &api.NewTicket{Title: "follow-up"})
 	require.NoError(t, err)
-	taken, err := control.Call(ctx, s.agent, api.CreateTicketRoute, &api.NewTicket{Title: "taken"})
+	taken, err := control.Call(ctx, s.agent, api.CreateTicketRoute, &api.NewTicket{Title: "taken", BlockedOn: []string{filed.ID}})
+	require.NoError(t, err)
+	// Open and blocked, assigning it starts no agent: one that failed to
+	// start would be another thing to tell the user of.
+	_, err = control.Call(ctx, s.user, api.UpdateTicketRoute, &api.TicketChange{Status: new("open")}, control.Params(taken.ID))
 	require.NoError(t, err)
 	_, err = control.Call(ctx, s.user, api.AssignRoute, &api.Assign{Assignee: "me"}, control.Params(taken.ID))
 	require.NoError(t, err)

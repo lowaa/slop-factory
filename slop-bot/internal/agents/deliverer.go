@@ -87,6 +87,8 @@ type delivery struct {
 	// nudges is a delivery of nudges alone: it doesn't end the agent's run
 	// of them (Delivered{Nudges}).
 	nudges bool
+	// kickOff is a new agent's first message (Delivered{KickOff}).
+	kickOff bool
 	// unsubmitted is a held pointer typed under the person, which they can
 	// see: it isn't tried again.
 	unsubmitted bool
@@ -162,7 +164,7 @@ func (d *deliverer) kickOff(ctx context.Context, r *agent, s *session, body stri
 		return &delivery{kind: deliveryNone, err: err}
 	}
 	out := sendOutcome(d.send(ctx, r, s, append([]state.Message{*kick}, fileBatch(pending)...), state.DeliveryTurn))
-	out.turn = out.kind == deliverySent
+	out.turn, out.kickOff = out.kind == deliverySent, true
 	return out
 }
 

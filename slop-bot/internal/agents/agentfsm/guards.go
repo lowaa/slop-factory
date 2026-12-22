@@ -166,7 +166,11 @@ var (
 		return convUp(c) && c.armed(GenRepos)
 	})
 
-	deliveredTurn = guardOn("took a turn", func(c *agentCtx, ev Delivered, _ view) bool { return ev.Turn && isCurrentConv(c, ev) })
+	// A kick-off whose turn has begun already took nothing more: that turn
+	// may be over, and counted as begun again it would hold a slot for good.
+	deliveredTurn = guardOn("took a turn", func(c *agentCtx, ev Delivered, _ view) bool {
+		return ev.Turn && isCurrentConv(c, ev) && !(ev.KickOff && c.Begun)
+	})
 
 	canYield = when("steerable background turn", func(c *agentCtx, _ Event, in view) bool {
 		return !c.Yielding && !heldBy(c, in) && in.Is(LifeLive) && c.Caps.MidTurnSteer && c.Caps.TurnScopedSteer

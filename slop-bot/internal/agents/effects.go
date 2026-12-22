@@ -241,7 +241,7 @@ func (a *agent) delivered(s *session, out *delivery) {
 	cv := agentfsm.Conv{When: a.now(), Gen: s.gen}
 	switch out.kind {
 	case deliverySent:
-		a.post(agentfsm.Delivered{Conv: cv, Turn: out.turn, Nudges: out.nudges})
+		a.post(agentfsm.Delivered{Conv: cv, Turn: out.turn, Nudges: out.nudges, KickOff: out.kickOff})
 		return
 	case deliveryWaiting:
 		a.post(agentfsm.DeliveryWaiting{Conv: cv})

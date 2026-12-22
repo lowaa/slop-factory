@@ -28,6 +28,24 @@ func TestTheMachineCountsNudgesInARow(t *testing.T) {
 	r.steps = nil
 }
 
+// A new agent's kick-off takes its first turn, unless that turn's events
+// came first: over already, it isn't begun again, and the nudge it ended in
+// stays counted.
+func TestAKickOffHeardOfLateIsNotASecondTurn(t *testing.T) {
+	t.Parallel()
+	r, _ := started(t)
+	kickOff := Delivered{Conv: r.conv(), Turn: true, KickOff: true}
+	r.fire(kickOff)
+	assert.True(t, r.m.Is(Turning), "heard of first, it takes the turn")
+
+	r = working(t)
+	r.endTurn(harness.TurnCompleted, SettleFacts{})
+	r.fire(kickOff)
+	assert.True(t, r.m.Is(NoTurn))
+	assert.Equal(t, 1, r.m.Context().Nudges)
+	r.steps = nil
+}
+
 // Each resume after the harness died is counted before it is tried, and
 // past Policy.Recoveries in a row slop-bot gives up instead. A resume that
 // isn't a recovery (a restart's) isn't counted.

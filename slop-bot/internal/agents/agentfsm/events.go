@@ -389,6 +389,9 @@ type Delivered struct {
 	Turn bool
 	// Nudges is a delivery of nudges alone: it doesn't end their run.
 	Nudges bool
+	// KickOff is a new agent's first message. It is sent off the agent's
+	// actor, so its turn's events can come before this one.
+	KickOff bool
 }
 
 // DeliveryWaiting is a delivery that found no free slot: the agent is
