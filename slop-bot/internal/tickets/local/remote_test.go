@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/lowaa/go-server-kit/clock"
 	"github.com/stretchr/testify/assert"
@@ -121,4 +122,27 @@ func TestRemoteEditRollsBackWithCommentAttribution(t *testing.T) {
 	got, err := p.Get(ctx, tk.ID)
 	require.NoError(t, err)
 	assert.Equal(t, tk, got)
+}
+
+// Issues closed in the same second come in List's order, not in the one
+// they happened to be imported in.
+func TestRecentlyDoneOrdersARemotesTiesAsListDoes(t *testing.T) {
+	t.Parallel()
+	p := projection(t)
+	for _, tk := range []struct {
+		key     string
+		created int
+	}{{"3", 1}, {"2", 1}, {"1", 2}, {"4", 0}} {
+		link := local.Link{ExternalID: ident.TicketID("repo:" + tk.key), Source: "example/repo", RemoteKey: tk.key,
+			CreatedAt: t0.Add(time.Duration(tk.created) * time.Hour), UpdatedAt: t0.Add(24 * time.Hour), Closed: tickets.StatusDone}
+		_, err := p.Import(t.Context(), ident.UserPrincipal(), &tickets.NewTicket{Title: "x"}, link)
+		require.NoError(t, err)
+	}
+	got, err := p.RecentlyDone(t.Context(), 3)
+	require.NoError(t, err)
+	page, err := p.List(t.Context(), &tickets.Query{Limit: 3})
+	require.NoError(t, err)
+	assert.Equal(t, page.Tickets, got)
+	assert.Equal(t, ident.TicketID("repo:4"), got[0].ID)
+	assert.Equal(t, ident.TicketID("repo:2"), got[1].ID)
 }

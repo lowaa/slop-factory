@@ -110,8 +110,8 @@ and resumes after the last batch cursor. An expired cursor requires a fresh
 snapshot. Returning to the foreground refreshes the current views and
 reopens the stream. History requests 40 terminal tickets per page and
 discards inactive pages. The dashboard includes all nonterminal tickets
-and at most 10 recent completions. The underlying daemon still scans ticket
-pages to select these completions.
+and at most 10 recent completions. The daemon reads each from an index, so
+a refresh costs the same however much finished work is kept.
 
 The insecure HTTP Playwright check above uses a non-loopback address
 inside the private namespace. Both integrated runs seed the disposable

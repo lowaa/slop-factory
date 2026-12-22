@@ -124,18 +124,24 @@ func (s *System) List(ctx context.Context, q *tickets.Query) (*tickets.TicketPag
 	return page, nil
 }
 
+// inOrder adds the order tickets were created in. Poll order varies across
+// a remote system's projects, so there a local ID doesn't tell.
+func (s *System) inOrder(sel *bun.SelectQuery) *bun.SelectQuery {
+	if s.remote == nil {
+		return sel.Order("id")
+	}
+	return sel.Join("JOIN remote_tickets AS remote ON remote.ticket_id = ticket_row.id").Order("created_at", "remote.external_id")
+}
+
 func (s *System) list(ctx context.Context, db sqlitex.Q, q *tickets.Query, after int64) (*tickets.TicketPage, error) {
 	var rows []ticketRow
-	sel := db.NewSelect().Model(&rows)
+	sel := s.inOrder(db.NewSelect().Model(&rows))
 	if s.remote == nil {
-		sel.Where("id > ?", after).Order("id")
-	} else {
-		// Poll order varies across projects. Page by the same stable pair
-		// used for ordering, even when the next row has a lower local ID.
-		sel.Join("JOIN remote_tickets AS remote ON remote.ticket_id = ticket_row.id").Order("created_at", "remote.external_id")
-		if after != 0 {
-			sel.Where("(created_at, remote.external_id) > (SELECT t.created_at, r.external_id FROM tickets t JOIN remote_tickets r ON r.ticket_id=t.id WHERE t.id=?)", after)
-		}
+		sel.Where("id > ?", after)
+	} else if after != 0 {
+		// Page by the same stable pair used for ordering, even when the
+		// next row has a lower local ID.
+		sel.Where("(created_at, remote.external_id) > (SELECT t.created_at, r.external_id FROM tickets t JOIN remote_tickets r ON r.ticket_id=t.id WHERE t.id=?)", after)
 	}
 	s.applyQuery(sel, q)
 	if q.Limit > 0 {
@@ -150,8 +156,36 @@ func (s *System) list(ctx context.Context, db sqlitex.Q, q *tickets.Query, after
 		rows = rows[:q.Limit]
 		page.Next = encodePage(rows[len(rows)-1].ID)
 	}
+	var err error
+	page.Tickets, err = s.fromRows(ctx, db, rows, q.WithComments)
+	return page, err
+}
+
+// RecentlyDone is the up to n done tickets that changed last, newest
+// first, and those that changed together in List's order. List can't
+// answer it without reading every one: it pages by creation.
+func (s *System) RecentlyDone(ctx context.Context, n int) ([]*tickets.Ticket, error) {
+	var out []*tickets.Ticket
+	err := s.read(ctx, func(ctx context.Context, tx sqlitex.Q) error {
+		var rows []ticketRow
+		// Named, as SQLite otherwise takes the index on status and sorts
+		// every done ticket.
+		err := s.inOrder(tx.NewSelect().Model(&rows).ModelTableExpr("tickets AS ticket_row INDEXED BY tickets_done").
+			Where("status = 'done'").Order("updated_at DESC")).Limit(int64(n)).Scan(ctx)
+		if err != nil {
+			return fmt.Errorf("local: listing done tickets: %w", err)
+		}
+		out, err = s.fromRows(ctx, tx, rows, false)
+		return err
+	})
+	return out, err
+}
+
+// fromRows is rows as tickets, each with its open blockers, and its
+// comments if asked.
+func (s *System) fromRows(ctx context.Context, db sqlitex.Q, rows []ticketRow, withComments bool) ([]*tickets.Ticket, error) {
 	if len(rows) == 0 {
-		return page, nil
+		return []*tickets.Ticket{}, nil
 	}
 	ids := make([]int64, len(rows))
 	for i := range rows {
@@ -161,21 +195,21 @@ func (s *System) list(ctx context.Context, db sqlitex.Q, q *tickets.Query, after
 	if err != nil {
 		return nil, err
 	}
-	var withComments map[int64][]tickets.Comment
-	if q.WithComments {
-		if withComments, err = s.commentsOf(ctx, db, ids); err != nil {
+	var comments map[int64][]tickets.Comment
+	if withComments {
+		if comments, err = s.commentsOf(ctx, db, ids); err != nil {
 			return nil, err
 		}
 	}
-	page.Tickets = make([]*tickets.Ticket, len(rows))
+	out := make([]*tickets.Ticket, len(rows))
 	for i := range rows {
-		if page.Tickets[i], err = rows[i].toTicket(s); err != nil {
+		if out[i], err = rows[i].toTicket(s); err != nil {
 			return nil, err
 		}
-		page.Tickets[i].BlockedBy = open[rows[i].ID]
-		page.Tickets[i].Comments = withComments[rows[i].ID]
+		out[i].BlockedBy = open[rows[i].ID]
+		out[i].Comments = comments[rows[i].ID]
 	}
-	return page, nil
+	return out, nil
 }
 
 func (s *System) applyQuery(sel *bun.SelectQuery, q *tickets.Query) {

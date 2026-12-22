@@ -437,7 +437,7 @@ func (d *Daemon) routes() {
 		Generation: func() string { return *d.generation.Load() },
 		// The web page is the user's.
 		Status: func(ctx context.Context) (*api.Status, error) { return ar.status.read(ctx, ident.UserPrincipal()) },
-		Detail: tr.detail, Tickets: d.tickets,
+		Detail: tr.detail, Tickets: d.tickets, Completions: d.backend.Completions,
 		Summaries: func(ctx context.Context, ts []*tickets.Ticket) []api.Ticket {
 			out := views.tickets(ts)
 			views.withReviews(ctx, *out)

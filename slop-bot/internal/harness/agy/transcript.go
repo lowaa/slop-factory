@@ -3,6 +3,7 @@ package agy
 import (
 	"encoding/json"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -73,6 +74,12 @@ func (p *stepParser) Line(raw []byte) []transcript.Entry {
 	p.add(&s)
 	p.made += len(p.out)
 	return p.out
+}
+
+// Fork implements transcript.LineParser. The waiting calls are one model
+// call's, so copying them is cheap.
+func (p *stepParser) Fork() transcript.LineParser {
+	return &stepParser{made: p.made, calls: slices.Clone(p.calls), booting: p.booting}
 }
 
 // stepParser turns steps into entries, in order.

@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"net/http"
+	"slices"
 	"testing"
 	"time"
 
@@ -19,6 +20,7 @@ import (
 	pb "github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1"
 	"github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1/webv1connect"
 	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/tickets"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -168,6 +170,41 @@ func TestWebDashboardAndTicket(t *testing.T) {
 	after, err := st.Messages.Unread(ctx, state.UserParty)
 	require.NoError(t, err)
 	assert.Equal(t, before, after)
+}
+
+// The queue is what isn't finished, and recent completions the ten done
+// tickets that changed last, however old they are.
+func TestWebDashboardRecentCompletions(t *testing.T) {
+	t.Parallel()
+	b := openBrowser(t, testPaths(t))
+	ctx, user := t.Context(), ident.UserPrincipal()
+	move := func(id string, to ...tickets.Status) {
+		for _, s := range to {
+			_, err := b.d.tickets.Update(ctx, user, ident.TicketID(id), &tickets.TicketChange{Status: &s})
+			require.NoError(t, err)
+		}
+	}
+	var ids []string
+	for range 12 {
+		ids = append(ids, b.file(t, &api.NewTicket{Title: "work", Status: "open"}))
+	}
+	open := b.file(t, &api.NewTicket{Title: "open", Status: "open"})
+	preparing := b.file(t, &api.NewTicket{Title: "preparing"})
+	move(b.file(t, &api.NewTicket{Title: "dropped", Status: "open"}), tickets.StatusCancelled)
+	// Finished in the opposite order to the one they were filed in.
+	for _, id := range slices.Backward(ids) {
+		move(id, tickets.StatusInProgress, tickets.StatusDone)
+	}
+	dash := b.dashboard(t)
+	names := func(ts []*pb.Ticket) []string {
+		var out []string
+		for _, tk := range ts {
+			out = append(out, tk.Id)
+		}
+		return out
+	}
+	assert.Equal(t, []string{open, preparing}, names(dash.Queue))
+	assert.Equal(t, ids[:10], names(dash.RecentCompletions))
 }
 
 func TestWebHistory(t *testing.T) {
