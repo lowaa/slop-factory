@@ -549,13 +549,13 @@ func (m *Manager) eligible(ctx context.Context) (ts []*tickets.Ticket, moved map
 		}
 		return nil, nil
 	}
-	moved, err = m.moved(ctx, ts, cordoned)
-	if err != nil {
-		return nil, nil
-	}
-	ts = slices.DeleteFunc(ts, func(t *tickets.Ticket) bool { return !m.workable(t, moved[t.ID]) && !m.strandedHere(t, moved[t.ID]) })
-	// Before taken is read: a start that settles in between has recorded
-	// its agent by then, so a ticket neither starting nor taken has none.
+	// The order of these reads matters, as agents start and end between
+	// them. Starting before taken: a start that settles in between has
+	// recorded its agent by then, so a ticket neither starting nor taken has
+	// none. Taken before moved: an agent that ends in between still has its
+	// ticket, until the pass its end brings. The other way round, a moved
+	// ticket would seem to have neither an agent nor a move, and its claim be
+	// let go with its successor still to start.
 	starting := map[ident.TicketID]bool{}
 	for _, t := range ts {
 		starting[t.ID] = m.isStarting(t.ID)
@@ -564,12 +564,14 @@ func (m *Manager) eligible(ctx context.Context) (ts []*tickets.Ticket, moved map
 	if err != nil {
 		return nil, nil
 	}
+	ts = slices.DeleteFunc(ts, func(t *tickets.Ticket) bool { return taken[t.ID] })
+	moved, err = m.moved(ctx, ts, cordoned)
+	if err != nil {
+		return nil, nil
+	}
 	ts = slices.DeleteFunc(ts, func(t *tickets.Ticket) bool {
-		if taken[t.ID] {
-			return true
-		}
 		if !m.strandedHere(t, moved[t.ID]) {
-			return cordoned && !moved[t.ID]
+			return !m.workable(t, moved[t.ID]) || (cordoned && !moved[t.ID])
 		}
 		if !starting[t.ID] {
 			m.letGo(ctx, t)
@@ -578,6 +580,13 @@ func (m *Manager) eligible(ctx context.Context) (ts []*tickets.Ticket, moved map
 	})
 	slices.SortStableFunc(ts, func(a, b *tickets.Ticket) int { return needsRank(a) - needsRank(b) })
 	return ts, moved
+}
+
+// ticketAgents is what the scheduler asks of the agents tickets have had
+// (state.Agents).
+type ticketAgents interface {
+	Taken(ctx context.Context, ts []ident.TicketID) (map[ident.TicketID]bool, error)
+	Moved(ctx context.Context, ts []ident.TicketID) (map[ident.TicketID]bool, error)
 }
 
 func needsRank(t *tickets.Ticket) int {
@@ -640,7 +649,7 @@ func (m *Manager) moved(ctx context.Context, ts []*tickets.Ticket, all bool) (ma
 	if len(ids) == 0 {
 		return map[ident.TicketID]bool{}, nil
 	}
-	moved, err := m.opts.State.Agents.Moved(ctx, ids)
+	moved, err := m.ticketAgents.Moved(ctx, ids)
 	if err != nil && ctx.Err() == nil {
 		m.opts.Logger.Warn("agents: checking tickets for moves", "err", err)
 	}
@@ -673,7 +682,7 @@ func (m *Manager) taken(ctx context.Context, ts ...*tickets.Ticket) (map[ident.T
 	for i, t := range ts {
 		ids[i] = t.ID
 	}
-	taken, err := m.opts.State.Agents.Taken(ctx, ids)
+	taken, err := m.ticketAgents.Taken(ctx, ids)
 	if err != nil && ctx.Err() == nil {
 		m.opts.Logger.Warn("agents: checking tickets for agents", "err", err)
 	}
