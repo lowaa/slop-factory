@@ -62,6 +62,9 @@ type Options struct {
 	// another: a test's proof that a write queued here, rather than at
 	// SQLite's lock.
 	OnWriteQueued func()
+	// QueryHook, when set, sees every statement: a test's way to fail one,
+	// or to hold a write open.
+	QueryHook bun.QueryHook
 }
 
 // Q is the query builders a store's SQL runs through: a write
@@ -210,12 +213,17 @@ func Open(ctx context.Context, opts *Options) (*DB, error) {
 		return nil, fmt.Errorf("sqlitex: opening %s: %w", opts.Path, err)
 	}
 	readDB.SetMaxOpenConns(maxReaders)
-	return &DB{
+	db := &DB{
 		write:    bun.NewDB(writeDB, sqlitedialect.New()),
 		read:     bun.NewDB(readDB, sqlitedialect.New()),
 		writer:   make(chan struct{}, 1),
 		onQueued: opts.OnWriteQueued,
-	}, nil
+	}
+	if opts.QueryHook != nil {
+		db.write.AddQueryHook(opts.QueryHook)
+		db.read.AddQueryHook(opts.QueryHook)
+	}
+	return db, nil
 }
 
 // Close releases both pools.

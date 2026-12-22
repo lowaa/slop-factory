@@ -32,18 +32,26 @@ func TestTheFeedReadsAgainAfterAFailedRead(t *testing.T) {
 	// The read selects every column, but Start needs only seq.
 	require.NoError(t, sqlitextest.Exec(t, s.DB(), `ALTER TABLE events RENAME COLUMN at TO at_gone`))
 	require.NoError(t, s.Start(ctx, ""))
-	// The follower has failed its read and is waiting to retry. The timeout
-	// is a safety net for a follower that never arms one.
-	armed := make(chan struct{})
-	go func() {
-		defer close(armed)
-		fake.BlockUntil(1)
-	}()
-	select {
-	case <-armed:
-	case <-time.After(5 * time.Second):
-		require.FailNow(t, "the follower never armed a retry after a failed read")
+	// Each time the follower has failed its read, it is waiting to retry. The
+	// timeout is a safety net for a follower that never arms one.
+	failed := func() {
+		armed := make(chan struct{})
+		go func() {
+			defer close(armed)
+			fake.BlockUntil(1)
+		}()
+		select {
+		case <-armed:
+		case <-time.After(5 * time.Second):
+			require.FailNow(t, "the follower never armed a retry after a failed read")
+		}
 	}
+	failed()
+	fake.Advance(time.Minute)
+	failed()
+	health := s.Health()
+	require.Error(t, health.Err)
+	assert.Equal(t, t0, health.Since, "since the first failure")
 	require.NoError(t, sqlitextest.Exec(t, s.DB(), `ALTER TABLE events RENAME COLUMN at_gone TO at`))
 	fake.Advance(time.Minute)
 

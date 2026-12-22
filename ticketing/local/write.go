@@ -20,11 +20,14 @@ func (s *System) Create(ctx context.Context, by ident.Principal, nt *tickets.New
 	}
 	var created *tickets.Ticket
 	err := s.write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
-		id, err := s.create(ctx, tx, by, nt)
+		d, err := s.once(ctx, tx, func() (*done, error) {
+			id, err := s.create(ctx, tx, by, nt)
+			return &done{TicketID: id}, err
+		})
 		if err != nil {
 			return err
 		}
-		created, err = s.loadTicket(ctx, tx, id, true)
+		created, err = s.loadTicket(ctx, tx, d.TicketID, true)
 		return err
 	})
 	if err != nil {
@@ -103,7 +106,7 @@ func (s *System) applyUpdate(ctx context.Context, by ident.Principal, id ident.T
 	}
 	var updated *tickets.Ticket
 	err = s.write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
-		if err := s.update(ctx, tx, by, n, e); err != nil {
+		if _, err := s.once(ctx, tx, func() (*done, error) { return &done{TicketID: n}, s.update(ctx, tx, by, n, e) }); err != nil {
 			return err
 		}
 		updated, err = s.loadTicket(ctx, tx, n, true)
@@ -208,26 +211,7 @@ func (s *System) AssignVersion(ctx context.Context, by ident.Principal, id ident
 	}
 	var assigned *tickets.Ticket
 	err = s.write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
-		a, err := s.actorFor(ctx, tx, by)
-		if err != nil {
-			return err
-		}
-		if assigned, err = s.loadTicket(ctx, tx, n, true); err != nil {
-			return err
-		}
-		if version != "" && assigned.Version != version {
-			return tickets.ErrVersionChanged
-		}
-		if assigned.AssigneeID == assignee {
-			return err
-		}
-		_, err = tx.NewUpdate().Model((*ticketRow)(nil)).
-			Set("assignee = ?", string(assignee)).Set("updated_at = ?", s.now()).Set("version = version + 1").
-			Where("id = ?", n).Exec(ctx)
-		if err != nil {
-			return fmt.Errorf("local: assigning ticket %d: %w", n, err)
-		}
-		if err := s.event(ctx, tx, a, tickets.EventAssigned, n); err != nil {
+		if _, err := s.once(ctx, tx, func() (*done, error) { return &done{TicketID: n}, s.assign(ctx, tx, by, n, assignee, version) }); err != nil {
 			return err
 		}
 		assigned, err = s.loadTicket(ctx, tx, n, true)
@@ -237,6 +221,30 @@ func (s *System) AssignVersion(ctx context.Context, by ident.Principal, id ident
 		return nil, err
 	}
 	return assigned, nil
+}
+
+func (s *System) assign(ctx context.Context, tx *sqlitex.Tx, by ident.Principal, n int64, assignee tickets.UserID, version string) error {
+	a, err := s.actorFor(ctx, tx, by)
+	if err != nil {
+		return err
+	}
+	cur, err := s.loadTicket(ctx, tx, n, false)
+	if err != nil {
+		return err
+	}
+	if version != "" && cur.Version != version {
+		return tickets.ErrVersionChanged
+	}
+	if cur.AssigneeID == assignee {
+		return nil
+	}
+	_, err = tx.NewUpdate().Model((*ticketRow)(nil)).
+		Set("assignee = ?", string(assignee)).Set("updated_at = ?", s.now()).Set("version = version + 1").
+		Where("id = ?", n).Exec(ctx)
+	if err != nil {
+		return fmt.Errorf("local: assigning ticket %d: %w", n, err)
+	}
+	return s.event(ctx, tx, a, tickets.EventAssigned, n)
 }
 
 // Comment implements tickets.TicketingSystem.
@@ -250,8 +258,17 @@ func (s *System) Comment(ctx context.Context, by ident.Principal, id ident.Ticke
 	}
 	var row *commentRow
 	err = s.write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
-		row, err = s.comment(ctx, tx, by, n, body)
-		return err
+		d, err := s.once(ctx, tx, func() (*done, error) {
+			if row, err = s.comment(ctx, tx, by, n, body); err != nil {
+				return nil, err
+			}
+			return &done{TicketID: n, CommentID: &row.ID}, nil
+		})
+		if err != nil || row != nil {
+			return err
+		}
+		row = &commentRow{}
+		return tx.NewSelect().Model(row).Where("id = ?", *d.CommentID).Scan(ctx)
 	})
 	if err != nil {
 		return nil, err

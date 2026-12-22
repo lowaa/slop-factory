@@ -228,6 +228,21 @@ func TestOpenValidatesOptions(t *testing.T) {
 	assert.Error(t, err)
 }
 
+func TestOpenFailures(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	file := filepath.Join(dir, "file")
+	require.NoError(t, os.WriteFile(file, []byte("text, and enough of it that SQLite reads a header"), 0o600))
+	_, err := open(t, filepath.Join(file, "x", "y.db"), migrations(t))
+	require.ErrorContains(t, err, "creating")
+	_, err = open(t, file, migrations(t))
+	require.ErrorContains(t, err, "reading schema version")
+	_, err = open(t, filepath.Join(dir, "a.db"), fstest.MapFS{"nothing.txt": {}})
+	require.ErrorContains(t, err, "loading migrations")
+	_, err = open(t, filepath.Join(dir, "b.db"), fstest.MapFS{"00001_bad.sql": {Data: []byte("-- +goose Up\nCREATE NONSENSE;\n")}})
+	require.ErrorContains(t, err, "migrating")
+}
+
 func mustRead(t *testing.T, name string) []byte {
 	t.Helper()
 	b, err := migrationFiles.ReadFile(name)

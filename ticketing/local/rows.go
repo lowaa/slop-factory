@@ -33,6 +33,7 @@ type ticketRow struct {
 	Repos          string  `bun:"repos"`
 	Version        int64   `bun:"version"`
 	ClaimedBy      string  `bun:"claimed_by"`
+	ClaimedHost    string  `bun:"claimed_host"`
 	CreatedAt      int64   `bun:"created_at"`
 	UpdatedAt      int64   `bun:"updated_at"`
 }
@@ -146,6 +147,7 @@ func (r *ticketRow) toTicket(s *System) (*tickets.Ticket, error) {
 		Repos:        repos,
 		Version:      strconv.FormatInt(r.Version, 10),
 		ClaimedBy:    ident.MachineID(r.ClaimedBy),
+		ClaimedHost:  r.ClaimedHost,
 		CreatedAt:    sqlitex.Nanos.Decode(r.CreatedAt),
 		UpdatedAt:    sqlitex.Nanos.Decode(r.UpdatedAt),
 	}

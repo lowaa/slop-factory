@@ -44,6 +44,17 @@ var (
 	// holds.
 	ErrClaimed = errors.New("tickets: another machine holds the ticket's claim")
 
+	// ErrRequestReused refuses a write whose request id (WithRequestID)
+	// already names a different one.
+	ErrRequestReused = fmt.Errorf("%w: the request id was used for a different write", ErrInvalid)
+
+	// ErrUnreachable is a remote system that couldn't be asked, or whose
+	// answer never came. A write that fails with it alone was never sent.
+	ErrUnreachable = errors.New("tickets: the ticket server can't be reached")
+	// ErrOutcomeUnknown is a write that was sent and never answered: it may
+	// have landed. Making it again under the same request id settles it.
+	ErrOutcomeUnknown = fmt.Errorf("%w, and whether the write landed isn't known", ErrUnreachable)
+
 	ErrInvalidCursor  = errors.New("tickets: invalid cursor")
 	ErrAlreadyStarted = errors.New("tickets: already started")
 	ErrStopped        = errors.New("tickets: stopped")
@@ -66,6 +77,11 @@ var (
 	// ErrUserOnly covers what only a person decides: assignment, and
 	// reopening a finished ticket.
 	ErrUserOnly = fmt.Errorf("%w: only the user may do this", ErrNotPermitted)
+	// ErrNotOnMachine refuses an agent whose ticket the calling machine
+	// doesn't hold the claim of (the package doc, "Who is acting").
+	ErrNotOnMachine = fmt.Errorf("%w: this machine doesn't hold the claim of the agent's ticket", ErrNotPermitted)
+	// ErrOtherMachine refuses a machine claiming or releasing for another.
+	ErrOtherMachine = fmt.Errorf("%w: a machine claims and releases only for itself", ErrNotPermitted)
 	// ErrNotEditable refuses an agent editing a ticket that is neither its
 	// own nor one it filed that hasn't started.
 	ErrNotEditable = fmt.Errorf("%w: an agent may edit only its own ticket, "+
@@ -476,6 +492,23 @@ func CheckRelease(by ident.Principal, cur *Ticket, machine ident.MachineID) (boo
 		return false, nil
 	}
 	return false, fmt.Errorf("%w: %s holds %s, not %s", ErrClaimed, cur.ClaimedBy, cur.ID, machine)
+}
+
+// CheckOnMachine judges machine calling for the agent that works home. Only
+// a system that several machines reach needs it.
+func CheckOnMachine(home *Ticket, machine ident.MachineID) error {
+	if home.ClaimedBy != machine {
+		return fmt.Errorf("%w (%s)", ErrNotOnMachine, home.ID)
+	}
+	return nil
+}
+
+// CheckOwnClaim judges the machine caller claiming or releasing for named.
+func CheckOwnClaim(caller, named ident.MachineID) error {
+	if named != caller && strings.TrimSpace(string(named)) != "" {
+		return fmt.Errorf("%w (%s)", ErrOtherMachine, named)
+	}
+	return nil
 }
 
 // checkClaimant: claims are the user's, made by slop-bot's daemon on the

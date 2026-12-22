@@ -272,3 +272,42 @@ func TestBindSourcesKeepsTheRepositoryOfExistingTickets(t *testing.T) {
 	require.ErrorContains(t, p.BindSources(ctx, "alice", map[string]string{"repo": "example/moved"}), "conflicts")
 	require.NoError(t, p.BindSources(ctx, "alice", map[string]string{"repo": "example/repo", "other": "example/other"}))
 }
+
+func TestCheckpointsOutliveTheProcess(t *testing.T) {
+	t.Parallel()
+	p := projection(t)
+	ctx := t.Context()
+	got, err := p.Checkpoint(ctx, "example/repo")
+	require.NoError(t, err)
+	assert.True(t, got.IsZero(), "never scanned")
+	require.NoError(t, p.SaveCheckpoint(ctx, "example/repo", t0))
+	got, err = p.Checkpoint(ctx, "example/repo")
+	require.NoError(t, err)
+	assert.True(t, t0.Equal(got))
+}
+
+func TestCheckCycle(t *testing.T) {
+	t.Parallel()
+	p := projection(t)
+	ctx := t.Context()
+	var ids []ident.TicketID
+	for _, key := range []string{"1", "2"} {
+		tk, err := p.Import(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: key, Repos: []string{"repo"}},
+			local.Link{ExternalID: ident.TicketID("repo:" + key), Source: "example/repo", RemoteKey: key})
+		require.NoError(t, err)
+		ids = append(ids, tk.ID)
+	}
+	_, err := p.AddBlocker(ctx, ident.UserPrincipal(), ids[0], ids[1])
+	require.NoError(t, err)
+	require.NoError(t, p.CheckCycle(ctx, ids[0], ids[1]))
+	require.ErrorIs(t, p.CheckCycle(ctx, ids[1], ids[0]), tickets.ErrCycle)
+	require.ErrorIs(t, p.CheckCycle(ctx, ids[0], ids[0]), tickets.ErrCycle)
+	require.ErrorIs(t, p.CheckCycle(ctx, "repo:404", ids[0]), tickets.ErrNotFound)
+	require.ErrorIs(t, p.CheckCycle(ctx, ids[0], "repo:404"), tickets.ErrNotFound)
+}
+
+func TestOpenProjectionReportsAnUnusableDatabase(t *testing.T) {
+	t.Parallel()
+	_, err := local.OpenProjection(t.Context(), &local.Options{Path: t.TempDir(), Clock: clock.NewFake(t0), Logger: slog.New(slog.DiscardHandler)})
+	require.Error(t, err)
+}

@@ -209,18 +209,18 @@ func (s *Store) Comment(_ context.Context, by ident.Principal, id ident.TicketID
 
 // Claim implements tickets.TicketingSystem.
 func (s *Store) Claim(_ context.Context, by ident.Principal, id ident.TicketID, machine *tickets.Machine) (*tickets.Ticket, error) {
-	return s.claim(by, id, machine.ID, func(cur *tickets.Ticket) (bool, error) { return tickets.CheckClaim(by, cur, machine) })
+	return s.claim(by, id, machine, func(cur *tickets.Ticket) (bool, error) { return tickets.CheckClaim(by, cur, machine) })
 }
 
 // Release implements tickets.TicketingSystem.
 func (s *Store) Release(_ context.Context, by ident.Principal, id ident.TicketID, machine ident.MachineID) (*tickets.Ticket, error) {
-	return s.claim(by, id, "", func(cur *tickets.Ticket) (bool, error) { return tickets.CheckRelease(by, cur, machine) })
+	return s.claim(by, id, &tickets.Machine{}, func(cur *tickets.Ticket) (bool, error) { return tickets.CheckRelease(by, cur, machine) })
 }
 
 // claim is the frame Claim and Release share: judge, and when the rule says
-// there is something to change, set the claim to holder. Neither is on the
+// there is something to change, set the claim to holder's. Neither is on the
 // feed nor changes the version.
-func (s *Store) claim(by ident.Principal, id ident.TicketID, holder ident.MachineID, check func(cur *tickets.Ticket) (bool, error)) (*tickets.Ticket, error) {
+func (s *Store) claim(by ident.Principal, id ident.TicketID, holder *tickets.Machine, check func(cur *tickets.Ticket) (bool, error)) (*tickets.Ticket, error) {
 	s.mu.Lock()
 	defer s.unlock()
 	n, r, err := s.lookup(id)
@@ -234,8 +234,8 @@ func (s *Store) claim(by ident.Principal, id ident.TicketID, holder ident.Machin
 	if err != nil {
 		return nil, err
 	}
-	if change {
-		r.ticket.ClaimedBy = holder
+	if change || holder.ID != "" {
+		r.ticket.ClaimedBy, r.ticket.ClaimedHost = holder.ID, holder.Host()
 	}
 	return s.view(n, true), nil
 }

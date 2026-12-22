@@ -24,6 +24,7 @@ import (
 	"log/slog"
 
 	"github.com/lowaa/go-server-kit/clock"
+	"github.com/uptrace/bun"
 
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/sqlitex"
@@ -50,6 +51,8 @@ type Options struct {
 	// Logger and Clock are required.
 	Logger *slog.Logger
 	Clock  clock.Clock
+	// QueryHook is sqlitex.Options.QueryHook, for tests.
+	QueryHook bun.QueryHook
 }
 
 // System is the local TicketingSystem. Close it when done.
@@ -64,6 +67,8 @@ type System struct {
 	// tests make it small.
 	pruneChunk int
 	remote     *remoteIDs
+	// call is set on the System a Machine calls through.
+	call *call
 }
 
 var _ tickets.TicketingSystem = (*System)(nil)
@@ -73,7 +78,7 @@ func Open(ctx context.Context, opts *Options) (*System, error) {
 	if opts == nil || opts.Logger == nil || opts.Clock == nil {
 		return nil, errors.New("local: Open needs Logger and Clock")
 	}
-	db, err := sqlitex.Open(ctx, &sqlitex.Options{Path: opts.Path, Migrations: Migrations(), Logger: opts.Logger, Durable: true})
+	db, err := sqlitex.Open(ctx, &sqlitex.Options{Path: opts.Path, Migrations: Migrations(), Logger: opts.Logger, Durable: true, QueryHook: opts.QueryHook})
 	if err != nil {
 		return nil, err
 	}
@@ -131,6 +136,9 @@ func (s *System) actorFor(ctx context.Context, tx sqlitex.Q, by ident.Principal)
 		if !exists {
 			return nil, fmt.Errorf("%w: %s's ticket does not exist", tickets.ErrInvalidPrincipal, by)
 		}
+		if err := s.onMachine(ctx, tx, *ticket); err != nil {
+			return nil, err
+		}
 	}
 	return &actor{by: by, agent: agent, ticket: ticket}, nil
 }
@@ -150,4 +158,10 @@ func (s *System) insertComment(ctx context.Context, tx sqlitex.Q, a *actor, tick
 		return nil, fmt.Errorf("local: adding comment: %w", err)
 	}
 	return row, nil
+}
+
+// Ping reports whether the database can be read.
+func (s *System) Ping(ctx context.Context) error {
+	_, err := feedEnd(ctx, s.db.Reader())
+	return err
 }

@@ -151,6 +151,16 @@ func testNotFound(t *testing.T, nb NewBackend) {
 		assert.ErrorIs(t, err, tickets.ErrNotFound, "Assign %q", id)
 		_, err = f.sys.Blockers(f.ctx, id)
 		assert.ErrorIs(t, err, tickets.ErrNotFound, "Blockers %q", id)
+		_, err = f.sys.Claim(f.ctx, user, id, machine("m1"))
+		assert.ErrorIs(t, err, tickets.ErrNotFound, "Claim %q", id)
+		_, err = f.sys.Release(f.ctx, user, id, "m1")
+		assert.ErrorIs(t, err, tickets.ErrNotFound, "Release %q", id)
+		_, err = f.sys.AddBlocker(f.ctx, user, id, real)
+		assert.ErrorIs(t, err, tickets.ErrNotFound, "AddBlocker to %q", id)
+		_, err = f.sys.AddBlocker(f.ctx, user, real, id)
+		assert.ErrorIs(t, err, tickets.ErrNotFound, "AddBlocker of %q", id)
+		_, err = f.sys.Create(f.ctx, user, &tickets.NewTicket{Title: "x", BlockedOn: []ident.TicketID{id}})
+		assert.ErrorIs(t, err, tickets.ErrNotFound, "Create blocked on %q", id)
 	}
 }
 
@@ -324,6 +334,7 @@ func testAgentCreated(t *testing.T, nb NewBackend) {
 	for _, autoMerge := range []bool{true, false} {
 		home := f.create(user, &tickets.NewTicket{Title: "home", Status: tickets.StatusOpen, AutoMerge: autoMerge, Repos: []string{"app", "lib"}})
 		f.reach(home.ID, tickets.StatusInProgress)
+		f.claimed(home.ID)
 		a := ident.AgentPrincipal("builder", home.ID)
 
 		filed := f.create(a, &tickets.NewTicket{Title: "follow-up"})

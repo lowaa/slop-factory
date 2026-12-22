@@ -3,11 +3,13 @@ module github.com/lowaa/slop-factory/ticketing
 go 1.27.5
 
 require (
+	connectrpc.com/connect v1.21.1
 	github.com/lowaa/go-server-kit v0.7.0
 	github.com/pressly/goose/v3 v3.30.2
 	github.com/stretchr/testify v1.12.1
 	github.com/uptrace/bun v1.3.0
 	github.com/uptrace/bun/dialect/sqlitedialect v1.3.0
+	google.golang.org/protobuf v1.36.12
 	modernc.org/sqlite v1.64.0
 )
 

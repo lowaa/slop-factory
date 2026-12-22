@@ -3,6 +3,7 @@ package local
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -86,9 +87,9 @@ func (s *System) Start(ctx context.Context, after tickets.Cursor) error {
 	}
 	// A cursor past the end came from another database. Following it would
 	// silently skip that many events here.
-	var last int64
-	if err := s.db.Reader().NewRaw("SELECT coalesce(max(seq), 0) FROM sqlite_sequence WHERE name='events'").Scan(ctx, &last); err != nil {
-		return fmt.Errorf("local: reading the feed's end: %w", err)
+	last, err := feedEnd(ctx, s.db.Reader())
+	if err != nil {
+		return err
 	}
 	if seq > last {
 		return fmt.Errorf("%w: %s is past this feed's end", tickets.ErrInvalidCursor, after)
@@ -108,6 +109,15 @@ func (s *System) Start(ctx context.Context, after tickets.Cursor) error {
 	f.offering.Store(seq + 1)
 	go f.follow(runCtx, seq)
 	return nil
+}
+
+// feedEnd is the seq of the last event ever recorded, pruned or not.
+func feedEnd(ctx context.Context, q sqlitex.Q) (int64, error) {
+	var last int64
+	if err := q.NewRaw("SELECT coalesce(max(seq), 0) FROM sqlite_sequence WHERE name='events'").Scan(ctx, &last); err != nil {
+		return 0, fmt.Errorf("local: reading the feed's end: %w", err)
+	}
+	return last, nil
 }
 
 // Stop implements tickets.TicketingSystem.
@@ -202,14 +212,20 @@ func (s *System) PruneFeed(ctx context.Context, before time.Time, handled ticket
 	if err != nil {
 		return 0, err
 	}
-	keepAfter := min(stored, s.feed.offering.Load()-1)
+	return s.pruneEvents(ctx, before, "?", min(stored, s.feed.offering.Load()-1))
+}
+
+// pruneEvents deletes events from before before, up to and including the seq
+// that the SQL expression upTo gives, but never the newest. upTo is judged
+// in each chunk's own transaction.
+func (s *System) pruneEvents(ctx context.Context, before time.Time, upTo string, args ...any) (int64, error) {
 	var total int64
 	for {
 		var n int64
 		err := s.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
 			res, err := tx.NewRaw(`DELETE FROM events WHERE seq IN (
-					SELECT seq FROM events WHERE at < ? AND seq <= ? AND seq < (SELECT max(seq) FROM events)
-					ORDER BY seq LIMIT ?)`, sqlitex.Nanos.Encode(before), keepAfter, s.pruneChunk).Exec(ctx)
+					SELECT seq FROM events WHERE at < ? AND seq <= `+upTo+` AND seq < (SELECT max(seq) FROM events)
+					ORDER BY seq LIMIT ?)`, slices.Concat([]any{sqlitex.Nanos.Encode(before)}, args, []any{s.pruneChunk})...).Exec(ctx)
 			if err != nil {
 				return err
 			}

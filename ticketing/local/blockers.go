@@ -38,20 +38,14 @@ func (s *System) editBlockers(ctx context.Context, by ident.Principal, ticket, b
 	}
 	change := &tickets.BlockerChange{}
 	err = s.write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
-		a, err := s.actorFor(ctx, tx, by)
+		d, err := s.once(ctx, tx, func() (*done, error) {
+			changed, err := s.editEdge(ctx, tx, by, tid, bid, edit)
+			return &done{TicketID: tid, Changed: changed}, err
+		})
 		if err != nil {
 			return err
 		}
-		t, err := s.loadTicket(ctx, tx, tid, false)
-		if err != nil {
-			return err
-		}
-		if err := tickets.CheckBlockerEdit(by, t); err != nil {
-			return err
-		}
-		if change.Changed, err = edit(ctx, tx, a, tid, bid); err != nil {
-			return err
-		}
+		change.Changed = d.Changed
 		change.Ticket, err = s.loadTicket(ctx, tx, tid, true)
 		return err
 	})
@@ -59,6 +53,21 @@ func (s *System) editBlockers(ctx context.Context, by ident.Principal, ticket, b
 		return nil, err
 	}
 	return change, nil
+}
+
+func (s *System) editEdge(ctx context.Context, tx *sqlitex.Tx, by ident.Principal, ticket, blocker int64, edit edgeEdit) (bool, error) {
+	a, err := s.actorFor(ctx, tx, by)
+	if err != nil {
+		return false, err
+	}
+	t, err := s.loadTicket(ctx, tx, ticket, false)
+	if err != nil {
+		return false, err
+	}
+	if err := tickets.CheckBlockerEdit(by, t); err != nil {
+		return false, err
+	}
+	return edit(ctx, tx, a, ticket, blocker)
 }
 
 // addBlocker inserts the edge ticket -> blocker, refusing one that would

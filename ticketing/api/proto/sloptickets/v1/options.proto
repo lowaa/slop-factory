@@ -1,0 +1,29 @@
+syntax = "proto3";
+
+package sloptickets.v1;
+
+import "google/protobuf/descriptor.proto";
+
+option go_package = "github.com/lowaa/slop-factory/ticketing/api/gen/sloptickets/v1;slopticketsv1";
+
+// Access is what a method does, and so what the server checks before its
+// handler runs. Every method needs a live token, whatever its access.
+enum Access {
+  // A method that doesn't say keeps the server from starting.
+  ACCESS_UNSPECIFIED = 0;
+  // Changes nothing. Its handler is given no principal, so a write it made
+  // all the same would be refused.
+  ACCESS_READ = 1;
+  // Changes a ticket, for the principal in the request's `by`. An agent
+  // needs the calling machine to hold its ticket's claim.
+  ACCESS_WRITE = 2;
+  // Takes or lets go of a claim, for the calling machine alone.
+  ACCESS_CLAIM = 3;
+  // Moves the calling machine's place in the feed.
+  ACCESS_FEED = 4;
+}
+
+extend google.protobuf.MethodOptions {
+  // Every method sets it.
+  Access access = 50154;
+}
