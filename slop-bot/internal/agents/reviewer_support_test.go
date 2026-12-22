@@ -70,6 +70,7 @@ func TestAStalledChildTellsItsEpicLeadWithTheRunningTool(t *testing.T) {
 	f.do(childSession, fake.Command{Cmd: fake.CmdTurnStart})
 	f.await(agents.EventState, toState(state.StateWorking))
 	f.do(childSession, fake.Command{Cmd: fake.CmdToolStart, Tool: "bash"})
+	f.await("harness.tool_started", func(e *state.Event) bool { return e.Agent == childAgent.ID })
 
 	f.clock.Advance(16 * time.Minute)
 	told := f.await(agents.EventUserTold, func(e *state.Event) bool { return e.Agent == childAgent.ID })
