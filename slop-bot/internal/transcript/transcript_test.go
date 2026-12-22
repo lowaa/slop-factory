@@ -77,3 +77,11 @@ func TestToolInput(t *testing.T) {
 	assert.Equal(t, `{"command":""}`, transcript.ToolInput(json.RawMessage(`{"command":""}`)))
 	assert.Equal(t, "not json", transcript.ToolInput(json.RawMessage(`not json`)))
 }
+
+// A parser whose lines each stand alone carries nothing, so its fork reads
+// a line as it would.
+func TestALineFuncForks(t *testing.T) {
+	t.Parallel()
+	p := transcript.LineFunc(func(raw []byte) []transcript.Entry { return []transcript.Entry{{Kind: transcript.User, Text: string(raw)}} })
+	assert.Equal(t, p.Line([]byte("a")), p.Fork().Line([]byte("a")))
+}
