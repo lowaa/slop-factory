@@ -11,7 +11,7 @@
 ./internal/api 100.0
 ./internal/api/rpc 94.7
 ./internal/api/wire 94.2
-./internal/artifact 89.7
+./internal/artifact 90.3
 ./internal/attention 94.5
 ./internal/briefing 80.0
 ./internal/cli 90.6
@@ -91,7 +91,7 @@
 ./internal/webapi 98.4
 ./internal/webapi/chat 95.3
 ./internal/webapi/management 92.8
-./internal/webapi/media 86.9
+./internal/webapi/media 88.7
 ./internal/webapi/reads 92.2
 ./internal/webapi/terminal 91.8
 ./internal/worktree 88.0
