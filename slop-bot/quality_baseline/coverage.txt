@@ -31,10 +31,10 @@
 ./internal/harness 100.0
 ./internal/harness/adapter 100.0
 ./internal/harness/agentproc 97.5
-./internal/harness/agy 89.8
+./internal/harness/agy 89.9
 ./internal/harness/agy/agytest 86.2
 ./internal/harness/builtin 100.0
-./internal/harness/claudecode 97.2
+./internal/harness/claudecode 97.4
 ./internal/harness/codex 90.6
 ./internal/harness/conformance 96.7
 ./internal/harness/conformance/scripted 91.0
@@ -76,10 +76,10 @@
 ./internal/ticketlock 96.3
 ./internal/tickets/backends 100.0
 ./internal/tickets/github 91.8
-./internal/tickets/local 94.2
+./internal/tickets/local 94.3
 ./internal/ticketsvc 97.1
-./internal/transcript 92.8
-./internal/transcript/store 86.0
+./internal/transcript 92.9
+./internal/transcript/store 88.8
 ./internal/triggers 91.8
 ./internal/upgrade 88.6
 ./internal/upgrade/upgradetest 100.0
