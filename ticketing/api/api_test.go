@@ -271,6 +271,13 @@ func TestErrorsThatAreNotTheServersOwn(t *testing.T) {
 	assert.EqualError(t, got, "frozen")
 }
 
+func TestACallThatCannotBegin(t *testing.T) {
+	t.Parallel()
+	gone := errors.New("no route")
+	_, err := api.ReadDetail(func(context.Context, connect.Spec) (connect.ClientStream, error) { return nil, gone })(t.Context(), connect.Spec{})
+	require.ErrorIs(t, err, gone)
+}
+
 func TestPlainHTTPOnlyToThisHostOrTailscale(t *testing.T) {
 	t.Parallel()
 	for _, ok := range []string{"127.0.0.1:7420", "127.8.0.1:1", "[::1]:7420", "[::ffff:127.0.0.1]:1", "100.64.0.0:1", "100.127.255.255:1", "[fd7a:115c:a1e0::1]:7420"} {

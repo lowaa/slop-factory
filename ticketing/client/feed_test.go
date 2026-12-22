@@ -2,6 +2,7 @@ package client_test
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -268,4 +269,38 @@ func TestStop(t *testing.T) {
 		require.NoError(t, r.sys.Stop(t.Context()))
 		<-c.gone
 	})
+}
+
+// stuck is a log that takes a line only once it is let go.
+type stuck struct {
+	slog.Handler
+	writing, release chan struct{}
+}
+
+func (*stuck) Enabled(context.Context, slog.Level) bool { return true }
+
+func (s *stuck) Handle(context.Context, slog.Record) error {
+	close(s.writing)
+	<-s.release
+	return nil
+}
+
+func TestStopWaitsNoLongerThanItsContext(t *testing.T) {
+	t.Parallel()
+	b, url := byHandServer(t)
+	log := &stuck{Handler: slog.DiscardHandler, writing: make(chan struct{}), release: make(chan struct{})}
+	c, err := client.New(&client.Options{URL: url, Token: func() (string, error) { return "secret", nil }, Logger: slog.New(log), Clock: clock.Real{}})
+	require.NoError(t, err)
+	go func() {
+		feed := <-b.conns
+		feed.hello()
+		feed.end <- nil
+	}()
+	require.NoError(t, c.Start(t.Context(), ""))
+	<-log.writing // that the feed is lost
+	expired, cancel := context.WithCancel(t.Context())
+	cancel()
+	require.ErrorIs(t, c.Stop(expired), context.Canceled)
+	close(log.release)
+	require.NoError(t, c.Close())
 }
