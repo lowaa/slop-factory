@@ -34,6 +34,8 @@ done | pi-peer "$@"
 
 async function upload(page: Page) {
   const picker = page.getByLabel("Choose files");
+  // Offline too soon, the new conversation would never load.
+  await picker.waitFor({ state: "attached" });
   await page.context().setOffline(true);
   await picker.setInputFiles({ name: "sample.txt", buffer: Buffer.from("Sample"), mimeType: "text/plain" });
   await page.getByText(/Upload unconfirmed/).waitFor();
