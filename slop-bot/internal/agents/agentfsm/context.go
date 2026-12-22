@@ -78,8 +78,9 @@ type agentCtx struct {
 	// end or its hand-back. They are persisted with the state.
 	Decl    Declared
 	Summary string
-	// HoldsSlot carries a slot from a hand-back into the next delivery,
-	// so new work can't take it in between. Persisted.
+	// HoldsSlot carries a slot from a hand-back, or from a turn a restart
+	// came in, into the next delivery, so new work can't take it in between.
+	// Persisted.
 	HoldsSlot bool
 	// Yielding prevents repeated requests in one turn. A cooperative
 	// stop needs a continuation when capacity returns, even with no nudges.

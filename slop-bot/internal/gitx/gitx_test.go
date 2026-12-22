@@ -197,7 +197,9 @@ func TestCancelStopsGitsWholeProcessGroup(t *testing.T) {
 	killPidFile(t, pidFile)
 	g, err := gitx.New(&gitx.Options{Bin: "git", Env: gitxtest.Env(t), WaitDelay: time.Hour})
 	require.NoError(t, err)
-	repo := hookRepo(t, g, "echo $$ > "+pidFile+"\necho ready > "+fifo+"\nexec sleep 300")
+	// The hook keeps the FIFO open: on macOS, a reader woken only after the
+	// writer has closed can wait for ever.
+	repo := hookRepo(t, g, "echo $$ > "+pidFile+"\nexec 3> "+fifo+"\necho ready >&3\nexec sleep 300")
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

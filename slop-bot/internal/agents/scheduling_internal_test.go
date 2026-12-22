@@ -278,6 +278,27 @@ func TestTwoTakersOfTheLastSlotGetOneBetweenThem(t *testing.T) {
 
 // Once the slotScheduler has ended (everything Stop stopped has gone), a
 // request is refused at once rather than waiting on a loop that is gone.
+// An agent whose start is still in flight can be in its turn already (a
+// resume, delivering): it takes one slot, not two, or the pool would turn
+// away an agent it has room for.
+func TestAnAgentInATurnWhoseStartIsInFlightTakesOneSlot(t *testing.T) {
+	t.Parallel()
+	m := bareManager(t, 4)
+	m.opts.Concurrency.(*config.Config).Concurrency.MaxActive = 2
+	a := idleAgent("a1", t0Park)
+	a.status.Store(&agentfsm.Status{State: state.StateWorking, Active: true, Turning: true, ConvUp: true})
+	var one, two bool
+	m.slots.do(func(p *pool) {
+		track(p, a)
+		p.holdStart(a.ticket, a.pool)
+		one = p.slotFree(state.PoolNormal, "", "")
+		p.holdStart("another", state.PoolNormal)
+		two = p.slotFree(state.PoolNormal, "", "")
+	})
+	assert.True(t, one, "one of two slots taken")
+	assert.False(t, two, "both taken")
+}
+
 func TestARequestAfterTheSlotSchedulerEndsIsRefused(t *testing.T) {
 	t.Parallel()
 	m := bareManager(t, 1)

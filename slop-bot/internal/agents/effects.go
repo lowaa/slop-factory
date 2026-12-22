@@ -258,27 +258,27 @@ func (a *agent) deliver(ctx context.Context, w *agentWork, gen int, steer bool) 
 
 // delivered posts what came of a delivery to s, for the machine to act on.
 func (a *agent) delivered(s *session, out *delivery) {
-	cv := agentfsm.Conv{When: a.now(), Gen: s.gen}
+	cv, claim := agentfsm.Conv{When: a.now(), Gen: s.gen}, agentfsm.SlotClaim{Claimed: out.claimed}
 	switch out.kind {
 	case deliverySent:
-		a.post(agentfsm.Delivered{Conv: cv, Turn: out.turn, Nudges: out.nudges, KickOff: out.kickOff})
+		a.post(agentfsm.Delivered{Conv: cv, SlotClaim: claim, Turn: out.turn, Nudges: out.nudges, KickOff: out.kickOff})
 		return
 	case deliveryWaiting:
 		a.post(agentfsm.DeliveryWaiting{Conv: cv})
 		return
 	case deliveryHeld:
 		a.deps.logger.Info("agents: holding messages: a person is in the session", "agent", a.id, "err", out.err)
-		a.post(agentfsm.DeliveryHeld{Conv: cv, Unsubmitted: out.unsubmitted})
+		a.post(agentfsm.DeliveryHeld{Conv: cv, SlotClaim: claim, Unsubmitted: out.unsubmitted})
 		return
 	case deliveryUnsubmitted:
 		a.deps.logger.Warn("agents: the harness didn't take a message's pointer", "agent", a.id, "err", out.err)
-		a.post(agentfsm.DeliveryUnsubmitted{Conv: cv, Err: out.err.Error()})
+		a.post(agentfsm.DeliveryUnsubmitted{Conv: cv, SlotClaim: claim, Err: out.err.Error()})
 		return
 	}
 	// Nothing went: a slot taken for it, or carried for it from a
 	// hand-back, is given back. One that failed is tried again: what it
 	// would have sent is pending still.
-	a.post(agentfsm.DeliveryFailed{Conv: cv})
+	a.post(agentfsm.DeliveryFailed{Conv: cv, SlotClaim: claim})
 	if out.err != nil {
 		a.deps.logger.Warn("agents: delivering; tried again later", "agent", a.id, "err", out.err)
 		a.hand(a.pendingOp())
