@@ -168,11 +168,11 @@ func TestMachinesFollowTheFeedApart(t *testing.T) {
 		file(t, s, title)
 	}
 	m1, m2 := s.ForMachine("m1", nil), s.ForMachine("m2", nil)
-	f1, err := m1.Follow(ctx, "")
+	f1, err := m1.Follow(ctx, "", "")
 	require.NoError(t, err)
 	all := next(t, f1)
 	require.Len(t, all, 3)
-	f2, err := m2.Follow(ctx, all[1].Cursor)
+	f2, err := m2.Follow(ctx, all[1].Cursor, all[1].Cursor)
 	require.NoError(t, err)
 	assert.Equal(t, all[2:], next(t, f2))
 
@@ -184,7 +184,7 @@ func TestMachinesFollowTheFeedApart(t *testing.T) {
 	assert.Len(t, next(t, f1), 1)
 
 	for _, bad := range []tickets.Cursor{"7", "x.1", tickets.Cursor(string(all[0].Cursor[:17]) + "-1"), all[0].Cursor + "0", all[0].Cursor + "x"} {
-		_, err := m1.Follow(ctx, bad)
+		_, err := m1.Follow(ctx, bad, bad)
 		require.ErrorIs(t, err, tickets.ErrInvalidCursor, "%q", bad)
 		require.ErrorIs(t, m1.Handled(ctx, bad), tickets.ErrInvalidCursor, "%q", bad)
 	}
@@ -206,15 +206,15 @@ func TestPruningWaitsForTheSlowestLiveMachine(t *testing.T) {
 		require.NoError(t, err)
 		token[m], at[m] = tok.ID, s.ForMachine(m, nil)
 	}
-	f, err := at["fast"].Follow(ctx, "")
+	f, err := at["fast"].Follow(ctx, "", "")
 	require.NoError(t, err)
 	all := next(t, f)
-	_, err = at["slow"].Follow(ctx, all[1].Cursor)
+	_, err = at["slow"].Follow(ctx, all[1].Cursor, all[1].Cursor)
 	require.NoError(t, err)
 	// What is left is told by a machine that has never followed.
 	left := func() []tickets.Cursor {
 		t.Helper()
-		f, err := s.ForMachine("nobody", nil).Follow(ctx, "")
+		f, err := s.ForMachine("nobody", nil).Follow(ctx, "", "")
 		require.NoError(t, err)
 		return cursors(next(t, f))
 	}
@@ -228,6 +228,14 @@ func TestPruningWaitsForTheSlowestLiveMachine(t *testing.T) {
 	assert.Equal(t, cursors(all), left(), "none is old enough")
 	prune()
 	assert.Equal(t, cursors(all[2:]), left(), "slow has handled two")
+	_, err = at["slow"].Follow(ctx, all[5].Cursor, all[1].Cursor)
+	require.NoError(t, err)
+	prune()
+	assert.Equal(t, cursors(all[2:]), left(), "it received more, and may yet lose them")
+	_, err = at["slow"].Follow(ctx, all[1].Cursor, all[5].Cursor)
+	require.NoError(t, err)
+	prune()
+	assert.Equal(t, cursors(all[2:]), left(), "nothing it is still to be sent is handled")
 
 	list, err := s.Tokens(ctx)
 	require.NoError(t, err)
@@ -240,11 +248,11 @@ func TestPruningWaitsForTheSlowestLiveMachine(t *testing.T) {
 	prune()
 	assert.Equal(t, cursors(all[7:]), left(), "a machine that won't be back stops holding events; the newest stays")
 
-	_, err = at["slow"].Follow(ctx, all[1].Cursor)
+	_, err = at["slow"].Follow(ctx, all[1].Cursor, all[1].Cursor)
 	require.ErrorIs(t, err, tickets.ErrInvalidCursor, "it came back, and missed some")
-	_, err = at["slow"].Follow(ctx, all[6].Cursor)
+	_, err = at["slow"].Follow(ctx, all[6].Cursor, all[6].Cursor)
 	require.NoError(t, err, "nothing after this one is gone")
-	_, err = at["slow"].Follow(ctx, "")
+	_, err = at["slow"].Follow(ctx, "", "")
 	require.NoError(t, err)
 }
 
@@ -311,7 +319,7 @@ func TestBackupAndRestore(t *testing.T) {
 	file(t, s, "after the backup")
 	require.NoError(t, s.RevokeToken(ctx, 2))
 	m1 := s.ForMachine("m1", nil)
-	f, err := m1.Follow(ctx, "")
+	f, err := m1.Follow(ctx, "", "")
 	require.NoError(t, err)
 	before := next(t, f)
 	require.NoError(t, s.Close())
@@ -330,7 +338,7 @@ func TestBackupAndRestore(t *testing.T) {
 
 	// The seqs of what was lost are handed out again, for other events.
 	file(t, restored, "another")
-	_, err = restored.ForMachine("m1", nil).Follow(ctx, before[1].Cursor)
+	_, err = restored.ForMachine("m1", nil).Follow(ctx, before[1].Cursor, before[1].Cursor)
 	require.ErrorIs(t, err, tickets.ErrInvalidCursor, "a cursor from before the restore")
 
 	old, err := local.Open(ctx, &local.Options{Path: aside, Logger: slog.New(slog.DiscardHandler), Clock: b.clock})

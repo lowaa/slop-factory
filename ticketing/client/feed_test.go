@@ -14,14 +14,15 @@ import (
 
 	"github.com/lowaa/slop-factory/ticketing/api"
 	pb "github.com/lowaa/slop-factory/ticketing/api/gen/sloptickets/v1"
+	"github.com/lowaa/slop-factory/ticketing/client"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
 // conn is a feed the client opened, for the test to serve by hand.
 type conn struct {
-	after string
-	send  chan *pb.FollowEventsResponse
-	end   chan error
+	after, handled string
+	send           chan *pb.FollowEventsResponse
+	end            chan error
 	// gone is closed when the client hangs up.
 	gone <-chan struct{}
 }
@@ -39,8 +40,12 @@ type byHand struct {
 	conns chan *conn
 }
 
+func (*byHand) AckEvents(context.Context, *connect.Request[pb.AckEventsRequest]) (*connect.Response[pb.AckEventsResponse], error) {
+	return connect.NewResponse(&pb.AckEventsResponse{}), nil
+}
+
 func (b *byHand) FollowEvents(ctx context.Context, r *connect.Request[pb.FollowEventsRequest], out *connect.ServerStream[pb.FollowEventsResponse]) error {
-	c := &conn{after: r.Msg.After, send: make(chan *pb.FollowEventsResponse), end: make(chan error), gone: ctx.Done()}
+	c := &conn{after: r.Msg.After, handled: r.Msg.Handled, send: make(chan *pb.FollowEventsResponse), end: make(chan error), gone: ctx.Done()}
 	b.conns <- c
 	for {
 		select {
@@ -122,6 +127,7 @@ func TestAFeedResumesAfterTheLastEventTaken(t *testing.T) {
 	c.end <- nil // as a server that stops
 	next := r.reopened()
 	assert.Equal(t, "4", next.after)
+	assert.Equal(t, "3", next.handled, "4 was taken, and is the consumer's to call handled")
 	health := r.sys.Health()
 	require.ErrorIs(t, health.Err, tickets.ErrUnreachable)
 	go func() {
@@ -130,6 +136,11 @@ func TestAFeedResumesAfterTheLastEventTaken(t *testing.T) {
 	}()
 	assert.Equal(t, tickets.Cursor("5"), (<-r.sys.Events()).Cursor)
 	require.NoError(t, r.sys.Health().Err)
+	require.NoError(t, r.sys.(*client.Client).Handled(t.Context(), "4"))
+	next.end <- nil
+	next = r.reopened()
+	assert.Equal(t, "5", next.after)
+	assert.Equal(t, "4", next.handled)
 }
 
 // A cursor from before a restore names nothing any more.
@@ -141,6 +152,16 @@ func TestAFeedWhoseCursorIsGoneReplays(t *testing.T) {
 	c.end <- api.EncodeError(tickets.ErrInvalidCursor, "ref")
 	c = r.reopened()
 	assert.Empty(t, c.after)
+	assert.Empty(t, c.handled)
+	go func() {
+		c.hello()
+		c.event("1")
+	}()
+	<-r.sys.Events()
+	c.end <- nil
+	c = r.reopened()
+	assert.Equal(t, "1", c.after)
+	assert.Empty(t, c.handled, "nor does it follow what is taken since")
 }
 
 func TestStartRefusesACursorTheServerDoes(t *testing.T) {

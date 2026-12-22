@@ -276,3 +276,20 @@ func TestEveryMethodSaysWhatItDoes(t *testing.T) {
 		assert.NotEqual(t, pb.Access_ACCESS_UNSPECIFIED, api.AccessOf(methods.Get(i)), methods.Get(i).Name())
 	}
 }
+
+func TestTextIsMadeSendable(t *testing.T) {
+	t.Parallel()
+	repos := []string{"fine", "b\xff"}
+	m := &pb.ListTicketsResponse{Tickets: []*pb.Ticket{{
+		Title: "a\xff", Repos: repos, CreatedBy: &pb.Principal{Agent: "c\xff"}, Comments: []*pb.Comment{{Body: "d\xffé"}},
+	}}}
+	_, err := proto.Marshal(m)
+	require.Error(t, err)
+	api.ValidText(m)
+	got := sent(t, m).Tickets[0]
+	assert.Equal(t, "a\uFFFD", got.Title)
+	assert.Equal(t, []string{"fine", "b\uFFFD"}, got.Repos)
+	assert.Equal(t, "c\uFFFD", got.CreatedBy.Agent)
+	assert.Equal(t, "d\uFFFDé", got.Comments[0].Body)
+	assert.Equal(t, "b\xff", repos[1], "the caller's own is left alone")
+}

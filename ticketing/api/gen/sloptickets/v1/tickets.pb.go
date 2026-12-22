@@ -2104,6 +2104,7 @@ func (x *RemoveBlockerResponse) GetChanged() bool {
 	return false
 }
 
+// A claim or release has no request_id: made again, it changes nothing.
 type ClaimTicketRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	By            *Principal             `protobuf:"bytes,1,opt,name=by,proto3" json:"by,omitempty"`
@@ -2323,7 +2324,11 @@ func (x *ReleaseTicketResponse) GetTicket() *Ticket {
 type FollowEventsRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Blank is before the first event.
-	After         string `protobuf:"bytes,1,opt,name=after,proto3" json:"after,omitempty"`
+	After string `protobuf:"bytes,1,opt,name=after,proto3" json:"after,omitempty"`
+	// The last event the machine is done with, at or before after: pruning
+	// keeps every one since. It is not after's to say, as a feed opened again
+	// resumes from what was received, which may not be handled yet.
+	Handled       string `protobuf:"bytes,2,opt,name=handled,proto3" json:"handled,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2361,6 +2366,13 @@ func (*FollowEventsRequest) Descriptor() ([]byte, []int) {
 func (x *FollowEventsRequest) GetAfter() string {
 	if x != nil {
 		return x.After
+	}
+	return ""
+}
+
+func (x *FollowEventsRequest) GetHandled() string {
+	if x != nil {
+		return x.Handled
 	}
 	return ""
 }
@@ -2859,9 +2871,10 @@ const file_sloptickets_v1_tickets_proto_rawDesc = "" +
 	"\x02id\x18\x02 \x01(\tR\x02id\x12\x18\n" +
 	"\amachine\x18\x03 \x01(\tR\amachine\"G\n" +
 	"\x15ReleaseTicketResponse\x12.\n" +
-	"\x06ticket\x18\x01 \x01(\v2\x16.sloptickets.v1.TicketR\x06ticket\"+\n" +
+	"\x06ticket\x18\x01 \x01(\v2\x16.sloptickets.v1.TicketR\x06ticket\"E\n" +
 	"\x13FollowEventsRequest\x12\x14\n" +
-	"\x05after\x18\x01 \x01(\tR\x05after\"\x8b\x01\n" +
+	"\x05after\x18\x01 \x01(\tR\x05after\x12\x18\n" +
+	"\ahandled\x18\x02 \x01(\tR\ahandled\"\x8b\x01\n" +
 	"\x14FollowEventsResponse\x12-\n" +
 	"\x05event\x18\x01 \x01(\v2\x15.sloptickets.v1.EventH\x00R\x05event\x129\n" +
 	"\theartbeat\x18\x02 \x01(\v2\x19.sloptickets.v1.HeartbeatH\x00R\theartbeatB\t\n" +

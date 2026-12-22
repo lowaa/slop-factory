@@ -91,7 +91,7 @@ func TestAnyFailedStatementFailsTheWholeCall(t *testing.T) {
 	require.NoError(t, err)
 	comment := func(m *local.Machine) error { _, err := m.Comment(t.Context(), agent, "2", "again"); return err }
 	require.NoError(t, comment(s.ForMachine("m1", &local.Request{ID: "sent", Digest: "d"})))
-	_, err = s.ForMachine("m1", nil).Follow(t.Context(), "")
+	_, err = s.ForMachine("m1", nil).Follow(t.Context(), "", "")
 	require.NoError(t, err)
 	require.NoError(t, s.Close())
 
@@ -142,9 +142,9 @@ func TestAnyFailedStatementFailsTheWholeCall(t *testing.T) {
 		"claim":          func(s *store) error { _, err := s.m1.Claim(ctx, user, "2", &tickets.Machine{ID: "m1"}); return err },
 		"release":        func(s *store) error { _, err := s.m1.Release(ctx, user, "1", "m1"); return err },
 		"start":          func(s *store) error { return s.Start(ctx, "00000000000000000001") },
-		"follow":         func(s *store) error { _, err := s.m1.Follow(ctx, ""); return err },
+		"follow":         func(s *store) error { _, err := s.m1.Follow(ctx, "", ""); return err },
 		"next": func(s *store) error {
-			f, err := s.m1.Follow(ctx, "")
+			f, err := s.m1.Follow(ctx, "", "")
 			if err == nil {
 				_, _, err = f.Next(ctx)
 			}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"connectrpc.com/connect"
@@ -35,6 +36,9 @@ type feed struct {
 	c     *Client
 	clock clock.Clock
 	run   *feedrun.Runner
+	// handled is the last event the consumer said it is done with. A feed
+	// that reconnects resumes from the last it took, and says so apart.
+	handled atomic.Pointer[tickets.Cursor]
 
 	healthMu sync.Mutex
 	health   tickets.FeedHealth
@@ -74,6 +78,7 @@ func (f *feed) report(err error) {
 func (c *Client) Start(ctx context.Context, after tickets.Cursor) error {
 	f := c.feed
 	return f.run.Start(func(running context.Context) (func(), error) {
+		f.handled.Store(&after)
 		// ctx bounds the setup alone.
 		opening, cancel := context.WithCancel(running)
 		setup := context.AfterFunc(ctx, cancel)
@@ -137,6 +142,7 @@ func (f *feed) follow(ctx context.Context, s *stream, after tickets.Cursor) {
 		case errors.Is(err, tickets.ErrInvalidCursor):
 			f.c.log.WarnContext(ctx, "client: the server doesn't know the feed's cursor; replaying from the start", "cursor", after)
 			after = ""
+			f.handled.Store(new(tickets.Cursor))
 		}
 		f.report(err)
 	}
@@ -176,7 +182,7 @@ type stream struct {
 // open returns once the server has accepted the cursor.
 func (f *feed) open(ctx context.Context, after tickets.Cursor) (*stream, error) {
 	ctx, cancel := context.WithCancelCause(ctx)
-	in, err := f.c.rpc.FollowEvents(ctx, connect.NewRequest(&pb.FollowEventsRequest{After: string(after)}))
+	in, err := f.c.rpc.FollowEvents(ctx, connect.NewRequest(&pb.FollowEventsRequest{After: string(after), Handled: string(*f.handled.Load())}))
 	if err != nil {
 		cancel(nil)
 		return nil, failed(err, false)

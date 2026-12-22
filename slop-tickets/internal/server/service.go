@@ -150,7 +150,7 @@ func (v *service) FollowEvents(ctx context.Context, r *connect.Request[pb.Follow
 		return unknownField(in)
 	}
 	c := callerOf(ctx)
-	feed, err := c.store.Follow(ctx, tickets.Cursor(r.Msg.After))
+	feed, err := c.store.Follow(ctx, tickets.Cursor(r.Msg.After), tickets.Cursor(r.Msg.Handled))
 	if err != nil {
 		return err
 	}

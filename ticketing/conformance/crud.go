@@ -19,6 +19,7 @@ var crudTests = []test{
 	{"CRUD/UpdateRoundTrip", testUpdate},
 	{"CRUD/NeedsAreASetOfLabels", testNeeds},
 	{"CRUD/UnknownTicketsAreNotFound", testNotFound},
+	{"CRUD/TextThatIsNotUTF8IsTaken", testOddText},
 	{"CRUD/Comments", testComments},
 	{"CRUD/ListAndQuery", testList},
 	{"CRUD/ListPages", testListPages},
@@ -133,6 +134,23 @@ func testUpdate(t *testing.T, nb NewBackend) {
 	assert.Equal(t, []string{}, nonNil(f.get(created.ID).Repos), "a refused change changes nothing")
 	_, err = f.sys.Update(f.ctx, user, created.ID, &tickets.TicketChange{Status: ptr(tickets.Status("limbo"))})
 	require.ErrorIs(t, err, tickets.ErrInvalid)
+}
+
+// Agents paste what tools print. A system may keep an odd byte or replace it,
+// but it takes the write, and can go on listing the ticket.
+func testOddText(t *testing.T, nb NewBackend) {
+	f := newFixture(t, nb)
+	const odd, replaced = "a\xffb", "a\uFFFDb"
+	tk, err := f.sys.Create(f.ctx, user, &tickets.NewTicket{Title: odd, Body: odd})
+	require.NoError(t, err)
+	_, err = f.sys.Comment(f.ctx, user, tk.ID, odd)
+	require.NoError(t, err)
+	page, err := f.sys.List(f.ctx, &tickets.Query{WithComments: true})
+	require.NoError(t, err)
+	got := page.Tickets[0]
+	for _, text := range []string{got.Title, got.Body, got.Comments[0].Body} {
+		assert.Equal(t, replaced, strings.ToValidUTF8(text, "\uFFFD"))
+	}
 }
 
 func testNotFound(t *testing.T, nb NewBackend) {

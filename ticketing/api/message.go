@@ -1,6 +1,9 @@
 package api
 
 import (
+	"strings"
+	"unicode/utf8"
+
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protopath"
 	"google.golang.org/protobuf/reflect/protorange"
@@ -32,4 +35,38 @@ func UnknownField(m proto.Message) string {
 		return nil
 	})
 	return found
+}
+
+// ValidText replaces, in every string of m, the bytes that aren't UTF-8.
+// Protobuf refuses to send such a string at all, so an odd byte in an agent's
+// comment would fail the call. Only the client needs it: the store replaces
+// them too, so none comes back.
+func ValidText(m proto.Message) { validIn(m.ProtoReflect()) }
+
+func validIn(m protoreflect.Message) {
+	m.Range(func(fd protoreflect.FieldDescriptor, v protoreflect.Value) bool {
+		// The schema has no maps.
+		switch {
+		case fd.IsList() && fd.Kind() == protoreflect.MessageKind:
+			for i := range v.List().Len() {
+				validIn(v.List().Get(i).Message())
+			}
+		case fd.IsList() && fd.Kind() == protoreflect.StringKind:
+			// A new list: the old one may be the caller's own slice.
+			list := m.NewField(fd)
+			for i := range v.List().Len() {
+				list.List().Append(validString(v.List().Get(i)))
+			}
+			m.Set(fd, list)
+		case fd.Kind() == protoreflect.MessageKind:
+			validIn(v.Message())
+		case fd.Kind() == protoreflect.StringKind && !utf8.ValidString(v.String()):
+			m.Set(fd, validString(v))
+		}
+		return true
+	})
+}
+
+func validString(v protoreflect.Value) protoreflect.Value {
+	return protoreflect.ValueOfString(strings.ToValidUTF8(v.String(), "\uFFFD"))
 }

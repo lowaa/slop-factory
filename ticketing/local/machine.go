@@ -160,15 +160,20 @@ type Follower struct {
 	after int64
 }
 
-// Follow starts a follower after the cursor. The machine says by it that
-// everything up to there is handled, so from here pruning keeps the rest.
-// A cursor whose next events are pruned already is ErrInvalidCursor: the
-// machine must start again from the zero one.
-func (m *Machine) Follow(ctx context.Context, after tickets.Cursor) (*Follower, error) {
+// Follow starts a follower after the cursor. handled is the last event the
+// machine is done with, from where pruning keeps the rest: before after when
+// it has received events that it hasn't handled. An after whose next events
+// are pruned already is ErrInvalidCursor: the machine must start again from
+// the zero one.
+func (m *Machine) Follow(ctx context.Context, after, handled tickets.Cursor) (*Follower, error) {
 	f := &Follower{s: m.System}
 	err := m.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
 		var err error
 		if f.epoch, f.after, err = machineSeq(ctx, tx, after); err != nil {
+			return err
+		}
+		_, done, err := machineSeq(ctx, tx, handled)
+		if err != nil {
 			return err
 		}
 		// Seqs have no holes but where events were pruned: a write that
@@ -180,7 +185,7 @@ func (m *Machine) Follow(ctx context.Context, after tickets.Cursor) (*Follower, 
 		if f.after > 0 && first > f.after+1 {
 			return fmt.Errorf("%w: events after %s are pruned", tickets.ErrInvalidCursor, after)
 		}
-		return m.saveCursor(ctx, tx, f.after, "excluded.seq")
+		return m.saveCursor(ctx, tx, min(done, f.after), "excluded.seq")
 	})
 	if err != nil {
 		return nil, err

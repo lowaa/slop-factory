@@ -295,6 +295,7 @@ message RemoveBlockerResponse {
   bool changed = 2;
 }
 
+// A claim or release has no request_id: made again, it changes nothing.
 message ClaimTicketRequest {
   Principal by = 1;
   string id = 2;
@@ -319,6 +320,10 @@ message ReleaseTicketResponse {
 message FollowEventsRequest {
   // Blank is before the first event.
   string after = 1;
+  // The last event the machine is done with, at or before after: pruning
+  // keeps every one since. It is not after's to say, as a feed opened again
+  // resumes from what was received, which may not be handled yet.
+  string handled = 2;
 }
 
 message FollowEventsResponse {

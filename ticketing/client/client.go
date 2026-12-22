@@ -23,6 +23,7 @@ import (
 
 	"connectrpc.com/connect"
 	"github.com/lowaa/go-server-kit/clock"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/lowaa/slop-factory/ticketing/api"
 	pb "github.com/lowaa/slop-factory/ticketing/api/gen/sloptickets/v1"
@@ -147,6 +148,9 @@ func write[Req, Res any](ctx context.Context, call func(context.Context, *connec
 }
 
 func do[Req, Res any](ctx context.Context, call func(context.Context, *connect.Request[Req]) (*connect.Response[Res], error), in *Req, write bool) (*Res, error) {
+	if m, ok := any(in).(proto.Message); ok {
+		api.ValidText(m)
+	}
 	out, err := call(ctx, connect.NewRequest(in))
 	if err != nil {
 		return nil, failed(err, write)
@@ -292,10 +296,14 @@ func (c *Client) Release(ctx context.Context, by ident.Principal, id ident.Ticke
 
 // Handled tells the server that this machine has handled every event up to
 // the cursor, so that it may prune them. Starting from a cursor says so too,
-// so it only matters to a feed that runs for long.
+// but a feed that runs for long has to be told now and then: the server
+// keeps every event since the last one it heard was handled.
 func (c *Client) Handled(ctx context.Context, upTo tickets.Cursor) error {
-	_, err := read(ctx, c.rpc.AckEvents, &pb.AckEventsRequest{UpTo: string(upTo)})
-	return err
+	if _, err := read(ctx, c.rpc.AckEvents, &pb.AckEventsRequest{UpTo: string(upTo)}); err != nil {
+		return err
+	}
+	c.feed.handled.Store(&upTo)
+	return nil
 }
 
 func ticketOf(out interface{ GetTicket() *pb.Ticket }, err error) (*tickets.Ticket, error) {

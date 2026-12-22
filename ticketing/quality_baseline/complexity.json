@@ -1,17 +1,17 @@
 {
-  "functions": 192,
+  "functions": 455,
   "cyclomatic": {
     "threshold": 15,
-    "mean": 2.72,
-    "p90": 6,
-    "max": 12,
+    "mean": 2.88,
+    "p90": 7,
+    "max": 15,
     "over_threshold": 0
   },
   "cognitive": {
     "threshold": 20,
-    "mean": 1.83,
+    "mean": 2.16,
     "p90": 6,
-    "max": 14,
+    "max": 19,
     "over_threshold": 0
   },
   "longest": [
@@ -25,9 +25,16 @@
     {
       "file": "memory/write.go",
       "function": "(*Store).Create",
-      "lines": 48,
+      "lines": 49,
       "cyclomatic": 9,
       "cognitive": 9
+    },
+    {
+      "file": "conformance/claims.go",
+      "function": "testClaimOneMachine",
+      "lines": 46,
+      "cyclomatic": 1,
+      "cognitive": 0
     },
     {
       "file": "conformance/crud.go",
@@ -44,6 +51,13 @@
       "cognitive": 0
     },
     {
+      "file": "conformance/crud.go",
+      "function": "testListByIDsAndComments",
+      "lines": 45,
+      "cyclomatic": 2,
+      "cognitive": 1
+    },
+    {
       "file": "conformance/feed.go",
       "function": "testFeedConcurrentWriters",
       "lines": 45,
@@ -51,39 +65,25 @@
       "cognitive": 14
     },
     {
-      "file": "conformance/blockers.go",
-      "function": "testBlockersRefusedOutsideOwnWork",
-      "lines": 39,
-      "cyclomatic": 4,
-      "cognitive": 5
-    },
-    {
       "file": "conformance/status.go",
-      "function": "testStartingWaitsOnBlockers",
-      "lines": 39,
-      "cyclomatic": 1,
-      "cognitive": 0
+      "function": "testPartialRefusalIsAtomic",
+      "lines": 43,
+      "cyclomatic": 2,
+      "cognitive": 1
     },
     {
-      "file": "conformance/claims.go",
-      "function": "testClaimOneMachine",
-      "lines": 38,
-      "cyclomatic": 1,
-      "cognitive": 0
-    },
-    {
-      "file": "conformance/blockers.go",
-      "function": "testBlockersConcurrentOpposite",
-      "lines": 36,
-      "cyclomatic": 6,
-      "cognitive": 9
+      "file": "tickets/rules.go",
+      "function": "CheckChange",
+      "lines": 43,
+      "cyclomatic": 15,
+      "cognitive": 16
     },
     {
       "file": "conformance/crud.go",
-      "function": "testList",
-      "lines": 36,
-      "cyclomatic": 3,
-      "cognitive": 2
+      "function": "testNeeds",
+      "lines": 42,
+      "cyclomatic": 4,
+      "cognitive": 3
     }
   ]
 }

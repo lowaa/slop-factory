@@ -142,7 +142,7 @@ Each method declares its access in the schema: a method without one stops
 the server from starting, so none can be open by omission.
 
 - A write carries a request id, and one sent again under the same id is done
-  once.
+  once. Claiming and releasing need none: made again, they change nothing.
 - A refused call keeps its identity: `errors.Is` holds on the client as it
   does beside the store.
 - The feed is a stream from a cursor, and each machine has its own.
