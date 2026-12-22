@@ -45,6 +45,10 @@ type number struct {
 // Load reads the settings. A wrong one is an error, not a warning: gates that
 // disagree about the budget would overfill the machine.
 func Load(m *Machine) (*Settings, error) {
+	if m.Home == "" {
+		// Each directory gate runs in would have a ledger of its own.
+		return nil, errors.New("HOME isn't set")
+	}
 	s := &Settings{
 		Dir: m.or("GATE_DIR", filepath.Join(m.Home, ".cache")),
 		Log: m.or("GATE_LOG", filepath.Join(m.Home, ".local", "state", "slop-gate", "runs.jsonl")),

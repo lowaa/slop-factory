@@ -107,4 +107,6 @@ func TestAWrongSettingIsAnError(t *testing.T) {
 	require.ErrorContains(t, err, "GATE_MEM_GB")
 	_, err = settings.Load(machine(t, map[string]string{"GATE_CONFIG": "/no/such/file"}))
 	require.ErrorContains(t, err, "/no/such/file", "a config asked for by name must be there")
+	_, err = settings.Load(&settings.Machine{Getenv: func(string) string { return "" }, CPUs: 4})
+	require.ErrorContains(t, err, "HOME")
 }

@@ -127,6 +127,15 @@ func parse(args []string, urgent bool, out io.Writer) (*options, error) {
 		}
 		return nil, err
 	}
+	if err := positive(flags); err != nil {
+		return nil, err
+	}
+	o.command = flags.Args()
+	return o, o.check()
+}
+
+// positive is an error unless every number given is one that makes sense.
+func positive(flags *flag.FlagSet) error {
 	var err error
 	flags.Visit(func(f *flag.Flag) {
 		v, isNumber := f.Value.(flag.Getter).Get().(float64)
@@ -134,18 +143,19 @@ func parse(args []string, urgent bool, out io.Writer) (*options, error) {
 			err = fmt.Errorf("--%s must be more than 0", f.Name)
 		}
 	})
-	o.command = flags.Args()
+	return err
+}
+
+func (o *options) check() error {
 	switch {
-	case err != nil:
-		return nil, err
 	case o.status && (o.history || len(o.command) > 0):
-		return nil, errors.New("--status takes no command")
+		return errors.New("--status takes no command")
 	case o.output != "text" && (o.output != "json" || !o.status):
-		return nil, errors.New("-o is text, or json with --status")
+		return errors.New("-o is text, or json with --status")
 	case !o.status && !o.history && len(o.command) == 0:
-		return nil, errors.New("no command (gate --help shows the options)")
+		return errors.New("no command (gate --help shows the options)")
 	}
-	return o, nil
+	return nil
 }
 
 // become runs a nested gate's command in its place.
