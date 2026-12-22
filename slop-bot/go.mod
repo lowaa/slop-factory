@@ -16,7 +16,7 @@ require (
 	github.com/google/uuid v1.6.0
 	github.com/lowaa/go-server-kit v0.7.0
 	github.com/lowaa/go-statechart v0.8.0
-	github.com/lowaa/slop-factory/ticketing v0.0.0-20261222082918-6e74302a03ca
+	github.com/lowaa/slop-factory/ticketing v0.0.0-20261222084559-41eb519a6a6e
 	github.com/mattn/go-runewidth v0.0.31
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.1.0
