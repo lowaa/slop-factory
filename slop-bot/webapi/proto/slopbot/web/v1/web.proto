@@ -72,6 +72,7 @@ message Attention {
 // Its details are in the dashboard's lists, by id: questions by ask, the
 // queue by ticket, agents by agent, unread by message_ids. A stalled
 // agent's message_ids are its stall notices, which it counts as one.
+// A doctor item is in none of the lists: it carries its check and text.
 message AttentionItem {
   // question, permission, discussion, merge, stalled, unassigned (an
   // agent-filed ticket no one has taken), doctor (a failing check of the

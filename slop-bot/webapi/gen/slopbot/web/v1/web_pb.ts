@@ -212,6 +212,7 @@ export const AttentionSchema: GenMessage<Attention> = /*@__PURE__*/
  * Its details are in the dashboard's lists, by id: questions by ask, the
  * queue by ticket, agents by agent, unread by message_ids. A stalled
  * agent's message_ids are its stall notices, which it counts as one.
+ * A doctor item is in none of the lists: it carries its check and text.
  *
  * @generated from message slopbot.web.v1.AttentionItem
  */

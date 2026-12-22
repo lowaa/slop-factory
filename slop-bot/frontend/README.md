@@ -97,7 +97,9 @@ Watch outside this key and pass their own cancellation signal. The shell
 mounts `TicketDetail` by ID even for tickets outside the visible queue.
 The Attention view renders the daemon's attention items: open questions,
 permissions, discussions, merge waits, stalled workers, unassigned
-agent-filed tickets and unread messages. The page never counts them itself,
+agent-filed tickets, failing checks of the machine and unread messages. A
+failing check carries its own text; the rest name entries in the dashboard's
+lists by ID. The page never counts them itself,
 so it agrees with `slop-bot status`. Its ticket links retain an opaque item
 identifier. CommandProvider keeps inbox drafts and retries across view
 changes. Ticket forms keep drafts and retry keys in the tab’s query cache

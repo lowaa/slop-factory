@@ -403,6 +403,7 @@ func (x *Attention) GetItems() []*AttentionItem {
 // Its details are in the dashboard's lists, by id: questions by ask, the
 // queue by ticket, agents by agent, unread by message_ids. A stalled
 // agent's message_ids are its stall notices, which it counts as one.
+// A doctor item is in none of the lists: it carries its check and text.
 type AttentionItem struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// question, permission, discussion, merge, stalled, unassigned (an
