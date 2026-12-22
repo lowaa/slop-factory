@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { chromium, type Page } from "playwright";
 import { audio } from "./speech.ts";
 import { terminalPeer } from "./terminal.ts";
-import { fixture } from "./fixture.ts";
+import { eventually, fixture } from "./fixture.ts";
 import { gateway, origin } from "./gateway.ts";
 
 // Model an SSH local forward without a login, sshd or a second machine.
@@ -91,12 +91,24 @@ async function streamCheck(page: Page, box: ReturnType<typeof fixture>, drop: ()
 async function checkUpdate(page: Page) {
   assert.ok(await page.evaluate(() => caches.has("slop-bot-static-old")));
   await page.evaluate(async () => { await (await navigator.serviceWorker.ready).update(); });
-  await page.waitForFunction(async () => Boolean((await navigator.serviceWorker.ready).waiting));
+  await eventually(() => page.evaluate(async () => Boolean((await navigator.serviceWorker.ready).waiting)), true);
   assert.ok(await page.evaluate(() => caches.has("slop-bot-static-old")));
   const next = await page.context().newPage();
+  const session = await next.context().newCDPSession(next);
+  const workers = new Map<string, string>();
+  session.on("ServiceWorker.workerVersionUpdated", ({ versions }) => {
+    for (const { versionId, status } of versions) workers.set(versionId, status);
+  });
+  await session.send("ServiceWorker.enable");
+  const waiting = () => [...workers].find(([, status]) => status === "installed")?.[0];
+  await eventually(async () => Boolean(waiting()), true);
+  const update = waiting()!;
   await page.close();
+  // Opened while the closed tab still unloads, this one would join it on the
+  // old worker and hold the update back.
+  await eventually(async () => workers.get(update), "activated");
   await next.goto(origin);
-  await next.waitForFunction(async () => !await caches.has("slop-bot-static-old"));
+  assert.equal(await next.evaluate(() => caches.has("slop-bot-static-old")), false);
   // Wait for the initial checkpoint's refresh before changing the limit.
   await next.getByText("Connected", { exact: true }).waitFor();
   let following = false;
@@ -181,7 +193,7 @@ await test("remote browser through an isolated HTTPS gateway", { timeout: 120000
   await page.goto(origin);
   await page.getByText("Connected", { exact: true }).waitFor();
   assert.ok(await page.evaluate(() => isSecureContext));
-  await page.waitForFunction(async () => Boolean((await navigator.serviceWorker.getRegistration())?.active));
+  await eventually(() => page.evaluate(async () => Boolean((await navigator.serviceWorker.getRegistration())?.active)), true);
   await page.reload();
   await page.getByText("Connected", { exact: true }).waitFor();
   proxy.state.oldWorker = false;

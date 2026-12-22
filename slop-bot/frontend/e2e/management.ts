@@ -64,6 +64,7 @@ export async function phoneComment(page: Page, box: Box, id: string) {
   await button(page, "Add comment").click();
   assert.equal(await pane.getByLabel("Comment").inputValue(), "Ready to share");
   await button(page, "Post comment").click();
-  await pane.getByText("Ready to share", { exact: true }).waitFor();
+  // The open draft holds the same text until the comment is stored.
+  await pane.getByRole("paragraph").filter({ hasText: /^Ready to share$/ }).waitFor();
   assert.match(box.cli("ticket", "show", id), /Ready to share/);
 }
