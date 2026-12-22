@@ -551,7 +551,11 @@ func (m *Manager) workspace(args *workspaceArgs) (*harness.Workspace, error) {
 		// started, with that worktree as another directory.
 		ws.Dir = args.cwd
 	}
-	path, text, err := briefing.Write(dir, data, cfg.BriefingPath)
+	// Ensure, not Write: a resumed conversation must keep the system-prompt
+	// briefing bytes it started with, or every park/unpark discards the
+	// model's KV cache. The briefing also carries the role instructions, so
+	// re-rendering it on a resume would drop them for a non-dev agent.
+	path, text, err := briefing.Ensure(dir, data, cfg.BriefingPath)
 	if err != nil {
 		return nil, err
 	}

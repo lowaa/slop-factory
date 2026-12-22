@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"text/template"
 )
 
@@ -108,4 +109,29 @@ func Write(dir string, d *Data, userPath string) (path, text string, err error) 
 		return "", "", err
 	}
 	return path, text, nil
+}
+
+// Ensure writes the briefing only when dir has none yet, or when the saved
+// one is for a different role (an older binary overwrote a reviewer's or
+// lead's briefing without the role instructions on resume). A resumed
+// conversation reuses the briefing it started with: pi injects the file into
+// its system prompt, so rewriting it on a park/unpark changes the prompt
+// prefix and throws away the model's KV cache.
+func Ensure(dir string, d *Data, userPath string) (path, text string, err error) {
+	path = filepath.Join(dir, "briefing.md")
+	b, err := os.ReadFile(path) // #nosec G304 -- dir is slop-bot's own state
+	switch {
+	case err == nil && matchesRole(string(b), d.Role):
+		return path, string(b), nil
+	case err != nil && !errors.Is(err, os.ErrNotExist):
+		return "", "", err
+	}
+	return Write(dir, d, userPath)
+}
+
+func matchesRole(text, role string) bool {
+	if role == "" {
+		return strings.Contains(text, "## Your ticket and its lifecycle")
+	}
+	return strings.Contains(text, "## Your workflow role: "+role+"\n")
 }

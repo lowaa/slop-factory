@@ -155,6 +155,44 @@ func TestWritePutsTheFileOutsideTheWorktree(t *testing.T) {
 	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
 }
 
+func TestEnsureKeepsTheBriefingAConversationStartedWith(t *testing.T) {
+	t.Parallel()
+	dir := filepath.Join(t.TempDir(), "agents", "a1")
+	path, first, err := Ensure(dir, data(), "")
+	require.NoError(t, err)
+	require.NotEmpty(t, first)
+
+	changed := data()
+	changed.Worktrees = nil
+	_, second, err := Ensure(dir, changed, "")
+	require.NoError(t, err)
+	assert.Equal(t, first, second, "a resume reuses the briefing it started with")
+	got, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, first, string(got))
+
+	// A stale briefing from an older binary that lost the role instructions is
+	// repaired once, then kept stable.
+	review := data()
+	review.Role = "review"
+	review.RoleBrief = "a reviewer's instructions"
+	path, fixed, err := Ensure(dir, review, "")
+	require.NoError(t, err)
+	assert.Contains(t, fixed, "a reviewer's instructions")
+	assert.Contains(t, fixed, "## Your workflow role: review")
+	_, again, err := Ensure(dir, review, "")
+	require.NoError(t, err)
+	assert.Equal(t, fixed, again, "the repaired briefing is kept on later resumes")
+	got, err = os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, fixed, string(got))
+
+	_, fresh, err := Ensure(filepath.Join(t.TempDir(), "agents", "a2"), review, "")
+	require.NoError(t, err)
+	assert.NotEqual(t, first, fresh, "a new agent still renders its own briefing")
+	assert.Contains(t, fresh, "a reviewer's instructions")
+}
+
 func TestARepolessAgentIsToldToAddTheRepoNotEditTheMainCheckout(t *testing.T) {
 	t.Parallel()
 	d := data()
