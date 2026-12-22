@@ -5,6 +5,7 @@
 package conformance
 
 import (
+	"cmp"
 	"context"
 	"sync"
 	"testing"
@@ -101,12 +102,7 @@ func Run(t *testing.T, new func(t *testing.T) *Subject) {
 
 func ctxFor(t *testing.T, s *Subject) context.Context {
 	t.Helper()
-	if s.Timeout == 0 {
-		return testwait.Context(t, "the conversation's steps")
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), s.Timeout)
-	t.Cleanup(cancel)
-	return ctx
+	return testwait.ContextWithin(t, cmp.Or(s.Timeout, testwait.Limit), "the conversation's steps")
 }
 
 func start(ctx context.Context, t *testing.T, s *Subject, resume *harness.ConversationRef) harness.Conversation {

@@ -38,11 +38,10 @@ const pollEvery = 5 * time.Millisecond
 // Mutating reports whether this is a mutation run (mutation_baseline/env).
 func Mutating() bool { return os.Getenv("SLOP_BOT_MUTATION") == "1" }
 
-// limit is how long a wait begun now may take. It ends before the test
+// limit is how long a wait begun now may take, most at the longest. It ends before the test
 // binary's deadline (go test -timeout), whose panic would name no wait, and
 // take the package's other results with it.
-func limit(t testing.TB) time.Duration {
-	most := longest
+func limit(t testing.TB, most time.Duration) time.Duration {
 	if Mutating() {
 		most = mutationLimit
 	}
@@ -59,7 +58,14 @@ func limit(t testing.TB) time.Duration {
 // that it bounds only the steps it is about.
 func Context(t testing.TB, what string) context.Context {
 	t.Helper()
-	ctx := Step(t, what)
+	return ContextWithin(t, longest, what)
+}
+
+// ContextWithin is Context with a limit of its own, for steps that can take
+// longer than any test's should: a real model's.
+func ContextWithin(t testing.TB, most time.Duration, what string) context.Context {
+	t.Helper()
+	ctx := within(t, most, what)
 	t.Cleanup(func() {
 		t.Helper()
 		// Said here too, as a step can fail showing nothing of its context's
@@ -76,7 +82,12 @@ func Context(t testing.TB, what string) context.Context {
 // before the one that hung may be past its limit too by the time that ends.
 func Step(t testing.TB, what string) context.Context {
 	t.Helper()
-	bound := limit(t)
+	return within(t, longest, what)
+}
+
+func within(t testing.TB, most time.Duration, what string) context.Context {
+	t.Helper()
+	bound := limit(t, most)
 	ctx, cancel := context.WithTimeout(context.Background(), bound)
 	t.Cleanup(cancel)
 	c := &waitCtx{Context: ctx, done: make(chan struct{}), gaveUp: &gaveUpError{bound: bound, what: what}}
@@ -129,7 +140,7 @@ func (e *gaveUpError) Temporary() bool { return true }
 // give what it calls a Step.
 func Until(t testing.TB, what string, cond func() bool) {
 	t.Helper()
-	bound := limit(t)
+	bound := limit(t, longest)
 	expired := time.NewTimer(bound)
 	defer expired.Stop()
 	tick := time.NewTicker(pollEvery)
@@ -146,7 +157,7 @@ func Until(t testing.TB, what string, cond func() bool) {
 // Recv is the next value from ch, and whether ch was open.
 func Recv[T any](t testing.TB, what string, ch <-chan T) (v T, open bool) {
 	t.Helper()
-	bound := limit(t)
+	bound := limit(t, longest)
 	expired := time.NewTimer(bound)
 	defer expired.Stop()
 	select {
@@ -162,7 +173,7 @@ func Recv[T any](t testing.TB, what string, ch <-chan T) (v T, open bool) {
 // Do is also for cleanups, where the rest must still run.
 func Do(t testing.TB, what string, fn func()) (returned bool) {
 	t.Helper()
-	bound := limit(t)
+	bound := limit(t, longest)
 	expired := time.NewTimer(bound)
 	defer expired.Stop()
 	done := make(chan struct{})

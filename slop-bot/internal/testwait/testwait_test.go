@@ -21,6 +21,9 @@ var hangs = map[string]func(*testing.T){
 		<-Context(t, "a signal nobody sends").Done()
 		t.Error("the step failed")
 	},
+	"within": func(t *testing.T) {
+		require.NoError(t, wait(ContextWithin(t, time.Millisecond, "a signal nobody sends")))
+	},
 	"step": func(t *testing.T) { require.NoError(t, wait(Step(t, "a signal nobody sends"))) },
 	// What the code under test derives from it still says so.
 	"derived": func(t *testing.T) {
@@ -76,11 +79,11 @@ func (d deadlined) Deadline() (time.Time, bool) { return time.Now().Add(d.left),
 
 func TestLimitEndsBeforeTheBinarysDeadline(t *testing.T) {
 	t.Setenv("SLOP_BOT_MUTATION", "")
-	assert.Equal(t, Limit, limit(deadlined{TB: t}), "no -timeout")
-	assert.Equal(t, Limit, limit(deadlined{t, time.Hour}))
-	assert.InDelta(t, 90*time.Second, limit(deadlined{t, 100 * time.Second}), float64(time.Second))
+	assert.Equal(t, Limit, limit(deadlined{TB: t}, Limit), "no -timeout")
+	assert.Equal(t, Limit, limit(deadlined{t, time.Hour}, Limit))
+	assert.InDelta(t, 90*time.Second, limit(deadlined{t, 100 * time.Second}, Limit), float64(time.Second))
 	t.Setenv("SLOP_BOT_MUTATION", "1")
-	assert.Equal(t, mutationLimit, limit(deadlined{t, time.Hour}))
+	assert.Equal(t, mutationLimit, limit(deadlined{t, time.Hour}, Limit))
 }
 
 func TestAWaitThatIsMetReturns(t *testing.T) {
