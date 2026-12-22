@@ -130,6 +130,8 @@ parses it, which is not always as bash runs it; two lessons from that pass:
 
 **Go on the host.** Each Go module's `test.sh` runs its linters through the
 root `go.work` with the Go toolchain installed by `.github/actions/setup`.
+An older installed Go works too: it fetches the version `go.work` names, and
+`go.sh` puts that one first on `PATH` for the tools.
 
 ## The Go thresholds
 

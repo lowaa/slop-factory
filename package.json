@@ -3,7 +3,8 @@
   "private": true,
   "//": [
     "typescript-native (7, the Go port) type-checks each workspace through bin/tsc. Storybook's react-docgen-typescript, cosmiconfig for stylelint and the storybook-kit AST tools use the JS compiler API from typescript 6.",
-    "Keep typescript on 6 and typescript-native on 7, and every workspace's typescript range the same as this one, until those consumers support 7's API; .github/dependabot.yml ignores typescript majors for the same reason."
+    "Keep typescript on 6 and typescript-native on 7, and every workspace's typescript range the same as this one, until those consumers support 7's API; .github/dependabot.yml ignores typescript majors for the same reason.",
+    "overrides: @storybook/react-vite 10 asks for docgen plugin ^0.7, whose glob 13 has advisories with no fix in 13. 0.9 uses tinyglobby instead. Drop the override with Storybook 11, which no longer has the plugin."
   ],
   "workspaces": [
     "js-components/logging",
@@ -20,6 +21,9 @@
     "storybook:auth": "npm run storybook -w js-components/auth",
     "storybook:privacy": "npm run storybook -w js-components/privacy",
     "storybook:slop-bot": "npm run storybook -w slop-bot/frontend"
+  },
+  "overrides": {
+    "@joshwooding/vite-plugin-react-docgen-typescript": "^0.9.1"
   },
   "devDependencies": {
     "@vitest/browser-playwright": "5.1.2",

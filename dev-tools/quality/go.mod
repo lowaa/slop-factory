@@ -1,6 +1,6 @@
 module github.com/lowaa/slop-factory/dev-tools/quality
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/fzipp/gocyclo v0.6.0
