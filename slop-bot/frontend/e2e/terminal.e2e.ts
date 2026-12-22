@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import { terminalPeer } from "./terminal.ts";
-import { test } from "node:test";
 import { chromium, type Page } from "playwright";
-import { fixture } from "./fixture.ts";
+import { scenario, stepTimeout, type Fixture } from "./fixture.ts";
 
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 const control = (page: Page) => page.getByText("This tab has control");
@@ -60,12 +59,10 @@ async function mobile(page: Page) {
   assert.ok((await page.locator(".xterm-rows").innerText()).includes(`Read size (${rows} ${cols})`));
 }
 
-await test("Watch, message, and hand over an isolated Pi session", { timeout: 120000 }, async t => {
-  const box = fixture({ attachLease: "2s" });
-  box.build();
+await scenario("Watch, message, and hand over an isolated Pi session", async (t, box) => {
   terminalPeer(box);
   let daemon = await box.start();
-  t.after(async () => { await daemon.stop(); box.clean(); });
+  t.after(async () => { await daemon.stop(); });
   const browser = await chromium.launch();
   t.after(() => browser.close());
   const page = await browser.newPage({ colorScheme: "light", permissions: ["clipboard-read", "clipboard-write"] });
@@ -140,9 +137,11 @@ await test("Watch, message, and hand over an isolated Pi session", { timeout: 12
   await pending(page, box, daemon.origin);
   await delayedHandBack(page);
   assert.deepEqual(errors, []);
-});
+  // Short, as the test waits one out, but not so short that a daemon's
+  // restart and the status after it can outlast one on a loaded machine.
+}, { attachLease: "10s" });
 
-async function pending(page: Page, box: ReturnType<typeof fixture>, origin: string) {
+async function pending(page: Page, box: Fixture, origin: string) {
   box.cli("ticket", "create", "--title", "Busy worker", "--repo", "sample", "--assign", "--status", "open", "--model", "fixture/hold");
   await page.goto(origin + "/?view=watch");
   await page.getByRole("link", { name: /#2 · working/ }).click();
@@ -174,7 +173,7 @@ async function compete(page: Page, phone: Page) {
 function monitor(page: Page, phone: Page) {
   const errors: string[] = [];
   for (const tab of [page, phone]) {
-    tab.setDefaultTimeout(10000);
+    tab.setDefaultTimeout(stepTimeout);
     tab.on("pageerror", e => errors.push(e.message));
     tab.on("console", msg => { if (msg.text().includes("Content Security Policy")) errors.push(msg.text()); });
   }

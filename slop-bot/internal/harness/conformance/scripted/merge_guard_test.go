@@ -17,6 +17,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/conformance/scripted"
 	"github.com/lowaa/slop-factory/slop-bot/internal/mergeguard"
 	"github.com/lowaa/slop-factory/slop-bot/internal/scriptedmodel"
+	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
@@ -67,8 +68,7 @@ func guardScript(tool string, input func(string) map[string]any) *scriptedmodel.
 // for the turn to end, and stops it.
 func runGuardTurn(t *testing.T, h harness.AIHarness, ws *harness.Workspace, resume *harness.ConversationRef) harness.ConversationRef {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 2*stepTimeout)
-	defer cancel()
+	ctx := testwait.Context(t, "the guarded turn")
 	conv, err := h.Start(ctx, ws, resume)
 	require.NoError(t, err)
 	defer func() { _ = conv.Stop(context.Background(), true) }()

@@ -16,6 +16,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/state/statetest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/transcript"
 	"github.com/lowaa/slop-factory/slop-bot/internal/transcript/store"
 )
@@ -31,6 +32,7 @@ func newArchive(t *testing.T) *archiveFixture {
 	t.Helper()
 	dir := t.TempDir()
 	clk := clock.NewFake(t0)
+	statetest.SeedState(t, filepath.Join(dir, "state.db"))
 	st, err := state.Open(context.Background(), &state.Options{Path: filepath.Join(dir, "state.db"), Logger: slog.New(slog.DiscardHandler), Clock: clk})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = st.Close() })

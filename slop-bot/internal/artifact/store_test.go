@@ -19,6 +19,7 @@ import (
 	"github.com/lowaa/go-server-kit/objectstore"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths/pathstest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/state/statetest"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/sqlitex"
 )
@@ -27,6 +28,7 @@ func fixture(t *testing.T) (*Options, ident.Principal) {
 	t.Helper()
 	p := pathstest.Linux(t, t.TempDir(), "/run/test")
 	logger := slog.New(slog.DiscardHandler)
+	statetest.SeedState(t, p.StateDB())
 	db, err := state.Open(t.Context(), &state.Options{Path: p.StateDB(), Logger: logger, Clock: clock.Real{}})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, db.Close()) })

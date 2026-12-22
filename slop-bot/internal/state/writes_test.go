@@ -3,11 +3,11 @@ package state_test
 import (
 	"context"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
 	"github.com/lowaa/slop-factory/ticketing/sqlitex"
 )
 
@@ -82,8 +82,7 @@ func TestEveryWriteQueuesBehindAWriteTransaction(t *testing.T) {
 			})
 			f.createAgent(t, "a1", "1")
 			// A safety net, never a synchronisation: past busy_timeout.
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			defer cancel()
+			ctx := testwait.Context(t, "the queued write")
 
 			release, holding := make(chan struct{}), make(chan struct{})
 			held := make(chan error, 1)

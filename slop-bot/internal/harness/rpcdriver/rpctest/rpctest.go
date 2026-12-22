@@ -23,10 +23,8 @@ import (
 	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/rpcdriver"
+	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
 )
-
-// timeout bounds each wait, so a broken test fails rather than hangs.
-const timeout = 30 * time.Second
 
 // relay copies its stdin to the fifo $1 and the fifo $2 to its stdout. The
 // background cat reads stdin through a copy, as sh gives a background
@@ -55,7 +53,7 @@ func Start(t *testing.T, opts *rpcdriver.Options, handshake func(*Peer)) (*rpcdr
 	require.NoError(t, syscall.Mkfifo(in, 0o600))
 	require.NoError(t, syscall.Mkfifo(out, 0o600))
 	o := relayed(t, opts, dir, in, out)
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := context.WithCancel(testwait.Context(t, "the conversation to start, and what its peer does"))
 	var p *Peer
 	s := &started{done: make(chan struct{})}
 	go func() {
@@ -230,11 +228,9 @@ type Events struct {
 	conv harness.Conversation
 }
 
-// NewEvents reads conv's events, waiting at most the kit's timeout for each.
+// NewEvents reads conv's events, all within one testwait limit.
 func NewEvents(t *testing.T, conv harness.Conversation) *Events {
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	t.Cleanup(cancel)
-	return &Events{t: t, ctx: ctx, conv: conv}
+	return &Events{t: t, ctx: testwait.Context(t, "the conversation's events"), conv: conv}
 }
 
 // Next is the next event of one of kinds, skipping the others.

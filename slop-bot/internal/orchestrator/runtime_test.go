@@ -9,7 +9,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agentspec"
@@ -21,11 +23,10 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
+	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
 	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 type scripted struct {
@@ -52,8 +53,7 @@ type fixture struct {
 }
 
 func setup(t *testing.T) *fixture {
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
-	t.Cleanup(cancel)
+	ctx := t.Context()
 	log := slog.New(slog.DiscardHandler)
 	history, err := conversation.Open(ctx, &paths.Paths{Data: paths.Dir{Path: t.TempDir()}}, clock.Real{}, log)
 	require.NoError(t, err)
@@ -70,7 +70,7 @@ func setup(t *testing.T) *fixture {
 		Git: git, Worktrees: wts, CLI: "slop-bot"})
 	require.NoError(t, r.Start(ctx))
 	t.Cleanup(func() { require.NoError(t, r.Stop(context.Background())) })
-	return &fixture{r, ctx, ctl, h, cfg, t}
+	return &fixture{r, testwait.Context(t, "the runtime's steps"), ctl, h, cfg, t}
 }
 
 func (f *fixture) create(scope conversation.Scope, s conversation.Settings) int64 {

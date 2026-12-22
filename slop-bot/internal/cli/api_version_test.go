@@ -17,6 +17,7 @@ import (
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
+	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
 )
 
 // socketOf is the socket h's CLI calls, its directory made.
@@ -80,7 +81,7 @@ func TestACallToADaemonFromBeforeAPIVersionsIsRefused(t *testing.T) {
 	h := newHarness(t)
 	l, err := net.Listen("unix", socketOf(t, h))
 	require.NoError(t, err)
-	srv := &http.Server{ReadHeaderTimeout: time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	srv := &http.Server{ReadHeaderTimeout: testwait.Limit, Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		control.WriteJSON(w, http.StatusOK, []api.Message{})
 	})}
 	go func() { _ = srv.Serve(l) }()

@@ -13,6 +13,7 @@ import (
 
 	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
+	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
 )
 
 // readyCodec's handshake is the first stdout line, which the test scripts
@@ -121,8 +122,7 @@ func TestStopDoesNotWaitForTheConsumer(t *testing.T) {
 	t.Cleanup(func() { c.proc.Kill() })
 	<-c.proc.Done()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
+	ctx := testwait.Context(t, "the stop")
 	stopped := make(chan error, 1)
 	go func() { stopped <- c.Stop(ctx, true) }()
 	select {

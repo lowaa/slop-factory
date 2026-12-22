@@ -2,12 +2,13 @@ package github
 
 import (
 	"errors"
+	"fmt"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
@@ -429,11 +430,7 @@ func TestUpdateWithCommentRecordsOneEvent(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, s.Projection.Start(ctx, ""))
 	for _, kind := range []tickets.EventKind{tickets.EventCreated, tickets.EventUpdated, tickets.EventCommented, tickets.EventAssigned} {
-		select {
-		case ev := <-s.Events():
-			require.Equal(t, kind, ev.Kind)
-		case <-time.After(5 * time.Second):
-			t.Fatal("missing ticket event", kind)
-		}
+		ev, _ := testwait.Recv(t, fmt.Sprintf("the ticket's %v event", kind), s.Events())
+		require.Equal(t, kind, ev.Kind)
 	}
 }

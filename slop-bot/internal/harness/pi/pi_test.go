@@ -12,13 +12,13 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
+	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
 )
 
 // fakePiEnv makes the test binary act as a minimal `pi --mode rpc`, so the
@@ -145,8 +145,7 @@ func next(ctx context.Context, t *testing.T, conv harness.Conversation, kind har
 
 func TestStartHandshakeTurnAndAttachPlan(t *testing.T) {
 	t.Parallel()
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
+	ctx := testwait.Context(t, "the conversation's steps")
 	h := fakeHarness(t)
 	brief := filepath.Join(t.TempDir(), "briefing.md")
 	require.NoError(t, os.WriteFile(brief, []byte("brief"), 0o600))
@@ -178,8 +177,7 @@ func TestStartHandshakeTurnAndAttachPlan(t *testing.T) {
 
 func TestResumeReopensTheSameID(t *testing.T) {
 	t.Parallel()
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
+	ctx := testwait.Context(t, "the conversation's steps")
 	dir := t.TempDir()
 	require.NoError(t, appendLine(filepath.Join(dir, fakeSessionFile("kept-id")), "kick-off"))
 	conv, err := fakeHarness(t).Start(ctx, &harness.Workspace{Dir: dir}, &harness.ConversationRef{Harness: Name, Driver: Driver, ID: "kept-id"})
@@ -192,8 +190,7 @@ func TestResumeReopensTheSameID(t *testing.T) {
 // one: resumed anywhere else, the conversation would carry on empty.
 func TestAResumeThatFindsNoSessionFails(t *testing.T) {
 	t.Parallel()
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
+	ctx := testwait.Context(t, "the conversation's steps")
 	_, err := fakeHarness(t).Start(ctx, &harness.Workspace{Dir: t.TempDir()}, &harness.ConversationRef{Harness: Name, Driver: Driver, ID: "kept-id"})
 	assert.ErrorIs(t, err, ErrEmptySession)
 	assert.ErrorIs(t, err, harness.ErrConversationGone)

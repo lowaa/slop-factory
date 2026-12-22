@@ -1,11 +1,11 @@
 package agents_test
 
 import (
-	"context"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
 )
 
 // Keeping one ticket's agent in step doesn't hold up another's: a sync
@@ -19,8 +19,7 @@ func TestASyncDoesntWaitOnAnotherTicketsSync(t *testing.T) {
 	f.racing.afterGet(slow.ID, func() {
 		// Run while the slow ticket's sync is under way. The bound only
 		// ends a sync that waits on it, which is the failure.
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
+		ctx := testwait.Context(t, "the other ticket's sync")
 		otherErr = f.mgr.Sync(ctx, other.ID)
 	})
 	require.NoError(t, f.mgr.Sync(f.ctx(), slow.ID))

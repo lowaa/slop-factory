@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake/faketest"
+	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
 )
 
 // inprocTUI is the fake's TUI mode run in this process over pipes (stdin is
@@ -56,8 +56,7 @@ func startTUI(t *testing.T, args ...string) *inprocTUI {
 		p.exited <- code
 	}()
 	t.Cleanup(func() { _ = inW.Close(); _ = outR.Close() })
-	ctx, cancel := context.WithTimeout(context.Background(), faketest.Timeout)
-	t.Cleanup(cancel)
+	ctx := testwait.Context(t, "the TUI fake's steps")
 	p.ctx = ctx
 	p.s, err = ctl.Next(ctx)
 	require.NoError(t, err)

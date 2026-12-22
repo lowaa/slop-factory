@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -13,6 +12,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/tuidriver"
+	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
 )
 
 // tappedHub is the rig's hub, with the handler each session is routed to
@@ -57,8 +57,7 @@ func tapped(t *testing.T) (*rig, *tappedHub) {
 func TestHooksAreAnsweredWhileTheConsumerIsntReading(t *testing.T) {
 	t.Parallel()
 	r, hub := tapped(t)
-	ctx, cancel := context.WithTimeout(r.ctx, 20*time.Second)
-	defer cancel()
+	ctx := testwait.Context(t, "the hooks to be answered")
 	const hooks = 500
 	done := make(chan error, 1)
 	go func() {

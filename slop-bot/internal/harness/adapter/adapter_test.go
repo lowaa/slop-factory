@@ -2,11 +2,9 @@ package adapter_test
 
 import (
 	"bufio"
-	"context"
 	"os"
 	"os/exec"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -15,6 +13,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/adapter"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/registry"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/rpchost/rpchosttest"
+	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
 )
 
 func TestEnvLayersTheWorkspaceOverTheHarness(t *testing.T) {
@@ -42,8 +41,7 @@ func TestTheLauncherIsTheHostsWhenThereIsOne(t *testing.T) {
 
 	host, _ := rpchosttest.Host(t, &rpchosttest.Options{})
 	launch := (&adapter.Base{RPC: host}).Launcher("a1")
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-	defer cancel()
+	ctx := testwait.Context(t, "the hosted process")
 	sh, err := exec.LookPath("sh")
 	require.NoError(t, err)
 	p, err := launch(ctx, &harness.LaunchSpec{Path: sh, Args: []string{"-c", "echo hosted"}, Dir: t.TempDir()})

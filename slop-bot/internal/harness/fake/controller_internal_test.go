@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/rpcdriver"
+	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
 )
 
 func TestSessionDoReportsAnEndedSession(t *testing.T) {
@@ -86,7 +87,7 @@ func TestAConnectionAcceptedDuringCloseIsDisconnected(t *testing.T) {
 	t.Cleanup(func() { _ = client.Close() })
 	// A safety net, never a synchronisation: an open pipe would block the
 	// read for ever.
-	require.NoError(t, client.SetReadDeadline(time.Now().Add(time.Minute)))
+	require.NoError(t, client.SetReadDeadline(time.Now().Add(testwait.Limit)))
 	assert.False(t, c.track(server))
 	_, err = client.Read(make([]byte, 1))
 	assert.ErrorIs(t, err, io.EOF, "the late connection was closed")

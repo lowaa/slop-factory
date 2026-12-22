@@ -15,6 +15,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake/faketest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/tuidriver"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/versions"
+	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
 )
 
 // warningsAfterClose lets go of the conversation and returns the warnings
@@ -63,8 +64,7 @@ func screenRig(t *testing.T, unknownAfter time.Duration) (*rig, func()) {
 	r := &rig{clk: clk, TUI: faketest.NewTUI(t, &faketest.TUIOptions{
 		Clock: &idleClock{Fake: clk, waits: waits}, PollInterval: poll, ConfirmTimeout: confirm, UnknownScreenAfter: unknownAfter,
 	})}
-	ctx, cancel := context.WithTimeout(context.Background(), faketest.Timeout)
-	t.Cleanup(cancel)
+	ctx := testwait.Context(t, "the rig's steps")
 	r.ctx = ctx
 	r.conv = r.launch(t, nil)
 	idle := func() {
@@ -94,10 +94,10 @@ func startTurn(t *testing.T, r *rig) {
 // onScreen waits for the fake's screen to show text.
 func (r *rig) onScreen(t *testing.T, text string) {
 	t.Helper()
-	require.Eventually(t, func() bool {
+	testwait.Until(t, "the fake's screen to show "+text, func() bool {
 		s, err := r.Host.Capture(r.ctx, fake.SessionName("a1"))
 		return err == nil && strings.Contains(s, text)
-	}, faketest.Timeout, 5*time.Millisecond)
+	})
 }
 
 // A footer the profile doesn't know leaves a turn's end unseen: once a

@@ -13,6 +13,7 @@ import (
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/doctor"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/state/statetest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/tickets/ticketservertest"
 )
 
@@ -27,6 +28,7 @@ func (f *fixture) machineID() string {
 	f.t.Helper()
 	path := f.opts.Paths.StateDB()
 	require.NoError(f.t, os.MkdirAll(filepath.Dir(path), 0o700))
+	statetest.SeedState(f.t, path)
 	st, err := state.Open(f.t.Context(), &state.Options{Path: path, Logger: slog.New(slog.DiscardHandler), Clock: clock.Real{}})
 	require.NoError(f.t, err)
 	id, err := st.Settings.MachineID(f.t.Context())

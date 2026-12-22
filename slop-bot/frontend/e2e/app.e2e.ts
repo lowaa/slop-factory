@@ -1,9 +1,8 @@
 import { retention } from "./retention.ts";
 import { decisions, missingTool } from "./attention.ts";
 import assert from "node:assert/strict";
-import { test } from "node:test";
 import { chromium, type Page } from "playwright";
-import { fixture } from "./fixture.ts";
+import { scenario, stepTimeout } from "./fixture.ts";
 import { desktopWork, mobileWork, seedWork } from "./dashboard.ts";
 import { createAndRetry, phoneComment } from "./management.ts";
 import { startVite } from "./proxy.ts";
@@ -11,7 +10,7 @@ import { startVite } from "./proxy.ts";
 const rpc = "/api/slopbot.web.v1.WebService/GetCapabilities";
 
 async function connected(page: Page, origin: string) {
-  page.setDefaultTimeout(10000);
+  page.setDefaultTimeout(stepTimeout);
   const errors: Error[] = [];
   page.on("pageerror", error => errors.push(error));
   const response = page.waitForResponse(r => r.url().endsWith(rpc) && r.request().method() === "POST");
@@ -54,14 +53,11 @@ async function checkCaches(page: Page) {
   for (const url of expected) assert.match(url, /\/assets\/index-[\w-]+\.(css|js)$/);
 }
 
-await test("Go distribution and Vite both connect to the isolated daemon", { timeout: 120000 }, async t => {
-  const box = fixture({ require: missingTool });
+await scenario("Go distribution and Vite both connect to the isolated daemon", async (t, box) => {
   let stop: (() => Promise<void>) | undefined;
   t.after(async () => {
     await stop?.();
-    box.clean();
   });
-  box.build();
   const external = process.argv.includes("--external");
   const daemon = await box.start(external);
   stop = daemon.stop;
@@ -114,4 +110,4 @@ await test("Go distribution and Vite both connect to the isolated daemon", { tim
   } });
   await retention(page, box, true);
   await retention(phone, box, false);
-});
+}, { require: missingTool });

@@ -116,8 +116,8 @@ mutant reruns them.
   net, and `-failfast` stops no test already started, which in a suite of
   parallel tests is all of them. A project can make its tests fail fast
   under a switch in `mutation_baseline/env`: `slop-bot`'s
-  `SLOP_BOT_MUTATION=1` shortens `internal/agents`' step timeout and ends
-  the test binary at the first failure.
+  `SLOP_BOT_MUTATION=1` shortens its tests' limit on each wait, and ends
+  `internal/agents`' test binary at the first failure.
 - One package may take `MUTATION_PACKAGE_TIMEOUT` seconds (default **7200**) in
   all; past that the run says how many mutants it decided and the package
   counts as not measured (2), not a quiet partial result. Gremlins gets 30s

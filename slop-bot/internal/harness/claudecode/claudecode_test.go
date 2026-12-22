@@ -10,13 +10,13 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
+	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
 )
 
 // fakeClaudeEnv makes the test binary act as a minimal `claude -p` speaking
@@ -148,8 +148,7 @@ func TestIdentity(t *testing.T) {
 
 func TestStartChoosesASessionIDAndPassesTheFlags(t *testing.T) {
 	t.Parallel()
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
+	ctx := testwait.Context(t, "the conversation's steps")
 	ws := &harness.Workspace{Dir: t.TempDir(), Model: "opus", Env: map[string]string{"X": "y"}}
 	conv, err := fakeHarness(t).Start(ctx, ws, nil)
 	require.NoError(t, err)
@@ -179,8 +178,7 @@ func TestStartChoosesASessionIDAndPassesTheFlags(t *testing.T) {
 
 func TestResumeReopensTheKnownSession(t *testing.T) {
 	t.Parallel()
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
+	ctx := testwait.Context(t, "the conversation's steps")
 	conv, err := fakeHarness(t).Start(ctx, &harness.Workspace{Dir: t.TempDir()}, &harness.ConversationRef{Harness: Name, Driver: Driver, ID: "kept-id"})
 	require.NoError(t, err)
 	defer func() { _ = conv.Stop(context.Background(), true) }()
@@ -191,8 +189,7 @@ func TestResumeReopensTheKnownSession(t *testing.T) {
 
 func TestResumeOfAMissingSessionIsGone(t *testing.T) {
 	t.Parallel()
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
+	ctx := testwait.Context(t, "the conversation's steps")
 	_, err := fakeHarness(t).Start(ctx, &harness.Workspace{Dir: t.TempDir()}, &harness.ConversationRef{Harness: Name, Driver: Driver, ID: missingID})
 	assert.ErrorIs(t, err, harness.ErrConversationGone)
 }
@@ -222,8 +219,7 @@ func TestAPermissionAnswerReachesClaudeCodeByItsRequestID(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			defer cancel()
+			ctx := testwait.Context(t, "the conversation's steps")
 			conv, asked := startAsking(ctx, t, "rm -rf build")
 			assert.Equal(t, "perm-1", asked.Permission.ID)
 			assert.JSONEq(t, `{"command":"rm -rf build"}`, string(asked.Permission.Input))
@@ -250,8 +246,7 @@ func TestAPermissionAnswerReachesClaudeCodeByItsRequestID(t *testing.T) {
 
 func TestAnInterruptWithdrawsAPendingRequest(t *testing.T) {
 	t.Parallel()
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
+	ctx := testwait.Context(t, "the conversation's steps")
 	conv, _ := startAsking(ctx, t, "touch x")
 	require.NoError(t, conv.Interrupt(ctx))
 	closed := next(ctx, t, conv, harness.PermissionClosed)
@@ -263,8 +258,7 @@ func TestAnInterruptWithdrawsAPendingRequest(t *testing.T) {
 
 func TestAStopDeniesAPendingRequestFirst(t *testing.T) {
 	t.Parallel()
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
+	ctx := testwait.Context(t, "the conversation's steps")
 	conv, _ := startAsking(ctx, t, "touch x")
 	// A graceful stop waits for the turn to settle: the denial is what lets it.
 	require.NoError(t, conv.Stop(ctx, false))

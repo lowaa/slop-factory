@@ -25,6 +25,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
 	"github.com/lowaa/slop-factory/slop-bot/internal/tickets/ticketservertest"
 	"github.com/lowaa/slop-factory/ticketing/conformance"
 	"github.com/lowaa/slop-factory/ticketing/ident"
@@ -376,11 +377,12 @@ func TestTheAddressIsChecked(t *testing.T) {
 // next is the feed's next event.
 func next(t *testing.T, s *System) tickets.TicketEvent {
 	t.Helper()
+	ctx := testwait.Step(t, "the feed's next event")
 	select {
 	case ev := <-s.Events():
 		return ev
-	case <-time.After(20 * time.Second):
-		require.FailNow(t, "no event", "%v", s.Health().Err)
+	case <-ctx.Done():
+		require.FailNow(t, ctx.Err().Error(), "the feed's health: %v", s.Health().Err)
 		return tickets.TicketEvent{}
 	}
 }

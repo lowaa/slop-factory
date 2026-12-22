@@ -9,6 +9,8 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -20,15 +22,17 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
+	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
 	webv1 "github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1"
 	"github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1/webv1connect"
 )
 
 type mediaClient struct {
-	t      *testing.T
-	base   string
-	client *http.Client
-	rpc    webv1connect.MediaServiceClient
+	t       *testing.T
+	base    string
+	objects string
+	client  *http.Client
+	rpc     webv1connect.MediaServiceClient
 }
 
 func mediaBrowser(t *testing.T, limit int64) *mediaClient {
@@ -38,10 +42,10 @@ func mediaBrowser(t *testing.T, limit int64) *mediaClient {
 	d.opts.Config.Web = config.Web{Enabled: true, Listen: "127.0.0.1:0"}
 	d.opts.Config.Artifacts = config.ArtifactLimits{MaxBytes: limit, TotalBytes: limit}
 	run(t, d, p)
-	client := &http.Client{Transport: &http.Transport{}, Timeout: 10 * time.Second}
+	client := &http.Client{Transport: &http.Transport{}, Timeout: testwait.Limit}
 	t.Cleanup(client.CloseIdleConnections)
 	base := "http://" + d.WebAddr()
-	return &mediaClient{t: t, base: base, client: client, rpc: webv1connect.NewMediaServiceClient(client, base+"/api")}
+	return &mediaClient{t: t, base: base, objects: p.ObjectsDir(), client: client, rpc: webv1connect.NewMediaServiceClient(client, base+"/api")}
 }
 
 func (b *mediaClient) request(method, path, data string) *http.Request {
@@ -140,6 +144,19 @@ func TestMediaSeek(t *testing.T) {
 	}
 }
 
+func TestMediaDamagedObject(t *testing.T) {
+	t.Parallel()
+	b := mediaBrowser(t, 8)
+	item := b.upload("clip", "complete")
+	files, err := filepath.Glob(filepath.Join(b.objects, "*", "*.obj"))
+	require.NoError(t, err)
+	require.Len(t, files, 1)
+	for _, size := range []int64{4, 9} {
+		require.NoError(t, os.Truncate(files[0], size))
+		b.do(b.request(http.MethodGet, "/"+item.Id+"/content", ""), http.StatusInternalServerError)
+	}
+}
+
 func TestMediaGuards(t *testing.T) {
 	t.Parallel()
 	b := mediaBrowser(t, 4)
@@ -198,7 +215,7 @@ func TestMediaInterruptedUpload(t *testing.T) {
 	conn, err := net.Dial("tcp4", addr)
 	require.NoError(t, err)
 	defer func() { _ = conn.Close() }()
-	require.NoError(t, conn.SetDeadline(time.Now().Add(10*time.Second)))
+	require.NoError(t, conn.SetDeadline(time.Now().Add(testwait.Limit)))
 	// 100 Continue synchronizes with the first body read, after reservation.
 	_, err = fmt.Fprintf(conn, "POST /media/attachments HTTP/1.1\r\nHost: %s\r\nOrigin: %s\r\nContent-Type: application/octet-stream\r\nX-File-Name: input\r\nContent-Length: 4\r\nExpect: 100-continue\r\n\r\n", addr, b.base)
 	require.NoError(t, err)
