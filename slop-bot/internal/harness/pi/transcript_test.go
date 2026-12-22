@@ -60,6 +60,34 @@ func TestLocateFindsTheSessionByID(t *testing.T) {
 	require.ErrorIs(t, err, transcript.ErrNotFound, "an exact id, not a prefix")
 }
 
+func TestTurnStatsLinesCarryTheServedModelAndSpeed(t *testing.T) {
+	t.Parallel()
+	raw := []byte(`{"type":"custom","customType":"turn-stats","timestamp":"2026-12-22T06:29:57.414Z","data":{"finishedAt":1797920997312,"durationMs":7922,"ttftMs":6448,"decodeRate":141.5,"prefillRate":2001.25,"prefillMs":6260,"decodeMs":1530,"cacheHitPercent":82.5,"tokens":216,"promptTokens":12529,"cachedTokens":10336,"computedTokens":2193,"reasoningTokens":12,"models":["Muse-Glimmer-1.5-30B-EXL3-3.5bpw"],"backends":["strata"],"streamed":true}}`)
+	got := sessionEntries(raw)
+	require.Len(t, got, 1)
+	assert.Equal(t, transcript.Entry{
+		At:   transcript.ParseTime("2026-12-22T06:29:57.414Z"),
+		Kind: transcript.TurnStatsKind,
+		Stats: &transcript.TurnStats{
+			Models:          []string{"Muse-Glimmer-1.5-30B-EXL3-3.5bpw"},
+			Backends:        []string{"strata"},
+			DurationMs:      7922,
+			TTFTMs:          6448,
+			DecodeRate:      141.5,
+			PrefillRate:     2001.25,
+			PrefillMs:       6260,
+			DecodeMs:        1530,
+			CacheHitPercent: 82.5,
+			Tokens:          216,
+			PromptTokens:    12529,
+			CachedTokens:    10336,
+			ComputedTokens:  2193,
+			ReasoningTokens: 12,
+			Streamed:        true,
+		},
+	}, got[0])
+}
+
 func TestThinkingBlocksStayInTheTranscript(t *testing.T) {
 	t.Parallel()
 	raw := []byte(`{"type":"message","timestamp":"2026-01-02T03:04:05.000Z","message":{"role":"assistant","content":[{"type":"thinking","thinking":"weigh options"},{"type":"text","text":"done"}]}}`)

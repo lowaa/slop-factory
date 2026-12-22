@@ -134,10 +134,28 @@ export interface PatchTicketInput {
   // Edit form sends this as its own POST /v1/tickets/{id}/assign call.
   assignee?: string;
 }
+export interface TurnStats {
+  models?: string[];
+  backends?: string[];
+  duration_ms?: number;
+  ttft_ms?: number;
+  decode_rate?: number;
+  prefill_rate?: number;
+  prefill_ms?: number;
+  decode_ms?: number;
+  tokens?: number;
+  prompt_tokens?: number;
+  cached_tokens?: number;
+  computed_tokens?: number;
+  cache_hit_percent?: number;
+  reasoning_tokens?: number;
+  streamed?: boolean;
+}
+
 export interface TranscriptEntry {
   pos: number;
   at?: string;
-  kind: "user" | "assistant" | "thinking" | "tool_call" | "tool_result" | "usage";
+  kind: "user" | "assistant" | "thinking" | "tool_call" | "tool_result" | "usage" | "turn_stats";
   text?: string;
   tool?: string;
   call_id?: string;
@@ -149,6 +167,7 @@ export interface TranscriptEntry {
     cache_read?: number;
     cache_write?: number;
   };
+  stats?: TurnStats;
 }
 
 export interface InboxMessage {

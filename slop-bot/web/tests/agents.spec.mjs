@@ -26,6 +26,21 @@ test.describe("agents panel", () => {
         "t1-97c85c7b062f3c97": [
           { pos: 1, at: ISO, kind: "user", text: "You are the lead" },
           { pos: 2, at: ISO, kind: "assistant", text: "Building the crater warehouse" },
+          {
+            pos: 3,
+            at: ISO,
+            kind: "turn_stats",
+            stats: {
+              models: ["Muse-Glimmer-1.5-30B-EXL3-3.5bpw"],
+              backends: ["strata"],
+              decode_rate: 141.176,
+              ttft_ms: 6448,
+              tokens: 216,
+              cache_hit_percent: 82.18,
+              duration_ms: 7922,
+              prompt_tokens: 12529,
+            },
+          },
         ],
       },
     });
@@ -57,6 +72,13 @@ test.describe("agents panel", () => {
     await expect(panel.getByTestId("agent-detail-state")).toHaveText("Working");
     await expect(panel.getByTestId("transcript-entry")).toHaveCount(2);
     await expect(panel.getByTestId("transcript-entry").nth(1)).toContainText("Building the crater warehouse");
+    const stats = panel.getByTestId("transcript-turn-stats");
+    await expect(stats).toContainText("Muse-Glimmer-1.5-30B-EXL3-3.5bpw");
+    await expect(stats).toContainText("via strata");
+    await expect(stats).toContainText("141 tok/s");
+    await expect(stats).toContainText("TTFT 6.4s");
+    await expect(stats).toContainText("216 tok");
+    await expect(stats).toContainText("cache 82%");
 
     await panel.getByTestId("agent-open-ticket").click();
     await expect(panel).toBeHidden();

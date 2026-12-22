@@ -26,6 +26,10 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : "Couldn't load the session";
 }
 
+function duration(ms: number): string {
+  return ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${Math.round(ms)}ms`;
+}
+
 // A ticket's sessions as the ticket traverses lead/dev/review: one folded
 // block per agent, newest open, with a bold break header between role
 // boundaries. Each block lazy-loads its own transcript, pages backwards and
@@ -447,6 +451,55 @@ export class SessionTranscript {
           ? [`in ${u.input}`, `out ${u.output}`, u.cache_read ? `cache read ${u.cache_read}` : "", u.cache_write ? `cache write ${u.cache_write}` : ""].filter(Boolean)
           : [];
         return h("div", { class: "tx tx--usage", "data-testid": "transcript-usage", text: `usage · ${bits.join(" · ")}` });
+      }
+      case "turn_stats": {
+        const s = entry.stats;
+        const chips: HTMLElement[] = [];
+        if (s) {
+          if (s.models?.length) {
+            chips.push(h("span", { class: "tx-stat tx-stat--model", text: s.models.join(", "), title: "model" }));
+          }
+          if (s.backends?.length) {
+            chips.push(h("span", { class: "tx-stat tx-stat--backend", text: `via ${s.backends.join(", ")}`, title: "backend" }));
+          }
+          if (s.decode_rate) {
+            chips.push(h("span", { class: "tx-stat", text: `${Math.round(s.decode_rate)} tok/s`, title: "decode rate" }));
+          }
+          if (s.ttft_ms) {
+            chips.push(h("span", { class: "tx-stat", text: `TTFT ${duration(s.ttft_ms)}`, title: "time to first token" }));
+          }
+          if (s.tokens) {
+            chips.push(h("span", { class: "tx-stat", text: `${s.tokens} tok`, title: "output tokens" }));
+          }
+          if (s.cache_hit_percent) {
+            chips.push(h("span", { class: "tx-stat", text: `cache ${Math.round(s.cache_hit_percent)}%`, title: "cache hit" }));
+          }
+          if (s.duration_ms) {
+            chips.push(h("span", { class: "tx-stat", text: duration(s.duration_ms), title: "total duration" }));
+          }
+        }
+        const detail = [
+          s?.prompt_tokens ? `prompt ${s.prompt_tokens}` : "",
+          s?.cached_tokens ? `cached ${s.cached_tokens}` : "",
+          s?.computed_tokens ? `computed ${s.computed_tokens}` : "",
+          s?.prefill_rate ? `prefill ${Math.round(s.prefill_rate)} tok/s` : "",
+          s?.prefill_ms ? `prefill ${duration(s.prefill_ms)}` : "",
+          s?.decode_ms ? `decode ${duration(s.decode_ms)}` : "",
+          s?.reasoning_tokens ? `reasoning ${s.reasoning_tokens}` : "",
+          s?.streamed !== undefined ? (s.streamed ? "streamed" : "not streamed") : "",
+        ]
+          .filter(Boolean)
+          .join(" · ");
+        return h(
+          "div",
+          {
+            class: "tx tx--turn-stats",
+            "data-testid": "transcript-turn-stats",
+            "data-kind": "turn_stats",
+            title: detail || undefined,
+          },
+          ...chips,
+        );
       }
       default:
         return h("article", { class: "tx", "data-testid": "transcript-entry" }, h("pre", { class: "tx__pre", text: entry.text ?? "" }));

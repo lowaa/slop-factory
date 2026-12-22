@@ -27,12 +27,13 @@ type Kind string
 
 // Entry kinds.
 const (
-	User       Kind = "user"
-	Assistant  Kind = "assistant"
-	Thinking   Kind = "thinking"
-	ToolCall   Kind = "tool_call"
-	ToolResult Kind = "tool_result"
-	UsageKind  Kind = "usage"
+	User          Kind = "user"
+	Assistant     Kind = "assistant"
+	Thinking      Kind = "thinking"
+	ToolCall      Kind = "tool_call"
+	ToolResult    Kind = "tool_result"
+	UsageKind     Kind = "usage"
+	TurnStatsKind Kind = "turn_stats"
 )
 
 // Entry is one thing in a conversation.
@@ -48,6 +49,8 @@ type Entry struct {
 	// IsError marks a tool result that failed.
 	IsError bool   `json:"is_error,omitempty"`
 	Usage   *Usage `json:"usage,omitempty"`
+	// Stats is the model and timing detail on a TurnStatsKind entry.
+	Stats *TurnStats `json:"stats,omitempty"`
 	// Truncated is how many bytes of Text were cut for display.
 	Truncated int `json:"truncated,omitempty"`
 }
@@ -59,6 +62,27 @@ type Usage struct {
 	Output     int64 `json:"output"`
 	CacheRead  int64 `json:"cache_read,omitempty"`
 	CacheWrite int64 `json:"cache_write,omitempty"`
+}
+
+// TurnStats is what a harness recorded about one model call: the model that
+// actually answered, the backend it ran on, and its speed. Fields are
+// optional because not every harness or backend reports all of them.
+type TurnStats struct {
+	Models          []string `json:"models,omitempty"`
+	Backends        []string `json:"backends,omitempty"`
+	DurationMs      float64  `json:"duration_ms,omitempty"`
+	TTFTMs          float64  `json:"ttft_ms,omitempty"`
+	DecodeRate      float64  `json:"decode_rate,omitempty"`
+	PrefillRate     float64  `json:"prefill_rate,omitempty"`
+	PrefillMs       float64  `json:"prefill_ms,omitempty"`
+	DecodeMs        float64  `json:"decode_ms,omitempty"`
+	Tokens          int64    `json:"tokens,omitempty"`
+	PromptTokens    int64    `json:"prompt_tokens,omitempty"`
+	CachedTokens    int64    `json:"cached_tokens,omitempty"`
+	ComputedTokens  int64    `json:"computed_tokens,omitempty"`
+	CacheHitPercent float64  `json:"cache_hit_percent,omitempty"`
+	ReasoningTokens int64    `json:"reasoning_tokens,omitempty"`
+	Streamed        bool     `json:"streamed,omitempty"`
 }
 
 // Reader finds and normalises one harness's transcripts.
@@ -179,6 +203,32 @@ func Cut(s string, limit int) (string, int) {
 	return s[:cut], len(s) - cut
 }
 
+func turnStatsText(s *TurnStats) string {
+	if s == nil {
+		return ""
+	}
+	var parts []string
+	if len(s.Models) > 0 {
+		parts = append(parts, "model "+strings.Join(s.Models, ", "))
+	}
+	if len(s.Backends) > 0 {
+		parts = append(parts, "backend "+strings.Join(s.Backends, ", "))
+	}
+	if s.DecodeRate > 0 {
+		parts = append(parts, fmt.Sprintf("%.0f tok/s", s.DecodeRate))
+	}
+	if s.TTFTMs > 0 {
+		parts = append(parts, fmt.Sprintf("ttft %.0fms", s.TTFTMs))
+	}
+	if s.Tokens > 0 {
+		parts = append(parts, fmt.Sprintf("out %d", s.Tokens))
+	}
+	if s.DurationMs > 0 {
+		parts = append(parts, fmt.Sprintf("total %.0fms", s.DurationMs))
+	}
+	return strings.Join(parts, ", ")
+}
+
 // Render writes e as text for a person.
 func Render(w io.Writer, e *Entry) error {
 	var head, body string
@@ -197,6 +247,9 @@ func Render(w io.Writer, e *Entry) error {
 		if u := e.Usage; u != nil {
 			body = fmt.Sprintf("input %d, output %d, cache read %d, cache write %d", u.Input, u.Output, u.CacheRead, u.CacheWrite)
 		}
+	case TurnStatsKind:
+		head = "turn stats"
+		body = turnStatsText(e.Stats)
 	default:
 		head, body = string(e.Kind), e.Text
 	}
