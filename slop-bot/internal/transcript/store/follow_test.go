@@ -54,6 +54,8 @@ func (p *countingParser) Line(raw []byte) []transcript.Entry {
 	return []transcript.Entry{{Kind: transcript.User, Text: string(raw)}}
 }
 
+func (p *countingParser) Fork() transcript.LineParser { return p }
+
 func texts(entries []transcript.Entry) []string {
 	var out []string
 	for _, e := range entries {

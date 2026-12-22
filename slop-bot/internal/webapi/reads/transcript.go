@@ -72,23 +72,49 @@ func (s *Service) GetTranscript(ctx context.Context, r *connect.Request[pb.GetTr
 	if err != nil {
 		return nil, rpcError(err)
 	}
-	es, err := s.Transcripts.Read(ctx, a)
-	if err != nil && !errors.Is(err, transcript.ErrNotFound) {
+	es, start, err := s.page(ctx, a, r.Msg)
+	if err != nil {
 		return nil, rpcError(err)
 	}
-	end := int64(len(es))
-	if before := r.Msg.Before; before != nil {
-		if !valid(before, id, es) || before.Position == 0 {
-			return nil, rpcError(errStale)
-		}
-		end = before.Position - 1
+	out := &pb.GetTranscriptResponse{Entries: entries(es, start), Cursor: cursor(id, nil), Ended: ended(a)}
+	if n := len(out.Entries); n > 0 {
+		out.Cursor = cursor(id, out.Entries[n-1])
 	}
-	start := max(0, end-int64(pageSize(r.Msg.PageSize)))
-	out := &pb.GetTranscriptResponse{Entries: entries(es[start:end], start), Cursor: at(id, es, end), Ended: ended(a)}
 	if start > 0 {
-		out.Older = at(id, es, start+1)
+		out.Older = cursor(id, out.Entries[0])
 	}
 	return connect.NewResponse(out), nil
+}
+
+// page is the entries asked for, and how many come before them.
+func (s *Service) page(ctx context.Context, a *state.Agent, m *pb.GetTranscriptRequest) ([]transcript.Entry, int64, error) {
+	before, size := m.Before, pageSize(m.PageSize)
+	if before == nil {
+		p, err := s.Transcripts.Page(ctx, a, 0, size)
+		if errors.Is(err, transcript.ErrNotFound) {
+			return nil, 0, nil
+		}
+		if err != nil {
+			return nil, 0, err
+		}
+		return p.Entries, int64(p.Start), nil
+	}
+	if before.Agent != string(a.ID) || before.Position <= 0 {
+		return nil, 0, errStale
+	}
+	// One more than the page: the entry the cursor is bound to.
+	p, err := s.Transcripts.Page(ctx, a, int(before.Position), size+1)
+	if errors.Is(err, transcript.ErrNotFound) {
+		return nil, 0, errStale
+	}
+	if err != nil {
+		return nil, 0, err
+	}
+	last := len(p.Entries) - 1
+	if last < 0 || cursor(before.Agent, entry(&p.Entries[last], before.Position)).Fingerprint != before.Fingerprint {
+		return nil, 0, errStale
+	}
+	return p.Entries[:last], int64(p.Start), nil
 }
 
 type tail struct {

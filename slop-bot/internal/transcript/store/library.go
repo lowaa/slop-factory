@@ -22,6 +22,7 @@ type Harnesses interface {
 type Library struct {
 	harnesses Harnesses
 	archive   *Archive
+	indexes   indexes
 }
 
 // NewLibrary is a Library over the configured harnesses and the Archive.
@@ -66,12 +67,18 @@ func (l *Library) reader(a *state.Agent) (transcript.Reader, error) {
 	return read(), nil
 }
 
-func (l *Library) readLive(a *state.Agent) ([]transcript.Entry, error) {
+// live is a's reader, and the harness's own file for its conversation.
+func (l *Library) live(a *state.Agent) (transcript.Reader, string, error) {
 	r, err := l.reader(a)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	path, err := r.Locate(a.ConversationID)
+	return r, path, err
+}
+
+func (l *Library) readLive(a *state.Agent) ([]transcript.Entry, error) {
+	r, path, err := l.live(a)
 	if err != nil {
 		return nil, err
 	}

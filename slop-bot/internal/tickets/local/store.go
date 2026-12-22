@@ -150,8 +150,36 @@ func (s *System) list(ctx context.Context, db sqlitex.Q, q *tickets.Query, after
 		rows = rows[:q.Limit]
 		page.Next = encodePage(rows[len(rows)-1].ID)
 	}
+	var err error
+	page.Tickets, err = s.fromRows(ctx, db, rows, q.WithComments)
+	return page, err
+}
+
+// RecentlyDone is the up to n done tickets that changed last, newest
+// first. List can't answer it without reading every one: it pages by
+// creation.
+func (s *System) RecentlyDone(ctx context.Context, n int) ([]*tickets.Ticket, error) {
+	var out []*tickets.Ticket
+	err := s.read(ctx, func(ctx context.Context, tx sqlitex.Q) error {
+		var rows []ticketRow
+		// Named, as SQLite otherwise takes the index on status and sorts
+		// every done ticket.
+		err := tx.NewSelect().Model(&rows).ModelTableExpr("tickets AS ticket_row INDEXED BY tickets_done").
+			Where("status = 'done'").Order("updated_at DESC", "id").Limit(int64(n)).Scan(ctx)
+		if err != nil {
+			return fmt.Errorf("local: listing done tickets: %w", err)
+		}
+		out, err = s.fromRows(ctx, tx, rows, false)
+		return err
+	})
+	return out, err
+}
+
+// fromRows is rows as tickets, each with its open blockers, and its
+// comments if asked.
+func (s *System) fromRows(ctx context.Context, db sqlitex.Q, rows []ticketRow, withComments bool) ([]*tickets.Ticket, error) {
 	if len(rows) == 0 {
-		return page, nil
+		return []*tickets.Ticket{}, nil
 	}
 	ids := make([]int64, len(rows))
 	for i := range rows {
@@ -161,21 +189,21 @@ func (s *System) list(ctx context.Context, db sqlitex.Q, q *tickets.Query, after
 	if err != nil {
 		return nil, err
 	}
-	var withComments map[int64][]tickets.Comment
-	if q.WithComments {
-		if withComments, err = s.commentsOf(ctx, db, ids); err != nil {
+	var comments map[int64][]tickets.Comment
+	if withComments {
+		if comments, err = s.commentsOf(ctx, db, ids); err != nil {
 			return nil, err
 		}
 	}
-	page.Tickets = make([]*tickets.Ticket, len(rows))
+	out := make([]*tickets.Ticket, len(rows))
 	for i := range rows {
-		if page.Tickets[i], err = rows[i].toTicket(s); err != nil {
+		if out[i], err = rows[i].toTicket(s); err != nil {
 			return nil, err
 		}
-		page.Tickets[i].BlockedBy = open[rows[i].ID]
-		page.Tickets[i].Comments = withComments[rows[i].ID]
+		out[i].BlockedBy = open[rows[i].ID]
+		out[i].Comments = comments[rows[i].ID]
 	}
-	return page, nil
+	return out, nil
 }
 
 func (s *System) applyQuery(sel *bun.SelectQuery, q *tickets.Query) {

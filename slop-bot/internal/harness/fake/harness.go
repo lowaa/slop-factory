@@ -153,6 +153,8 @@ func (r *transcriptReader) NewParser() transcript.LineParser { return normalised
 
 type normalised struct{}
 
+func (n normalised) Fork() transcript.LineParser { return n }
+
 func (normalised) Line(raw []byte) []transcript.Entry {
 	entries, err := transcript.Decode(append(raw, '\n'))
 	if err != nil {

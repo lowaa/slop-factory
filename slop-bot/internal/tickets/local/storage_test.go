@@ -4,6 +4,7 @@ import (
 	"context"
 	"io/fs"
 	"log/slog"
+	"path/filepath"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -286,4 +287,49 @@ func TestTheTicketListsUseTheirIndexes(t *testing.T) {
 		}
 		assert.Contains(t, strings.Join(details, "; "), index, query)
 	}
+}
+
+// The tickets finished last, whatever order they were filed in, without
+// the unfinished and cancelled ones however recent.
+func TestRecentlyDone(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "tickets.db")
+	db, err := sqlitex.Open(ctx, &sqlitex.Options{Path: path, Migrations: local.Migrations(), Logger: slog.New(slog.DiscardHandler)})
+	require.NoError(t, err)
+	require.NoError(t, sqlitextest.Exec(t, db, `INSERT INTO tickets (id, title, status, created_at, updated_at) VALUES
+		(1, 'last', 'done', 1, 50), (2, 'old', 'done', 2, 10), (3, 'tie, filed first', 'done', 3, 40),
+		(4, 'tie', 'done', 4, 40), (5, 'open', 'open', 5, 90), (6, 'dropped', 'cancelled', 6, 91)`))
+	require.NoError(t, sqlitextest.Exec(t, db, "INSERT INTO blockers (ticket_id, blocker_id, created_at) VALUES (1, 5, 1)"))
+	require.NoError(t, db.Close())
+	s := (&backend{path: path, clock: clock.NewFake(t0)}).open(t)
+	got, err := s.RecentlyDone(ctx, 3)
+	require.NoError(t, err)
+	var ids []ident.TicketID
+	for _, tk := range got {
+		ids = append(ids, tk.ID)
+	}
+	assert.Equal(t, []ident.TicketID{"1", "3", "4"}, ids)
+	require.Len(t, got[0].BlockedBy, 1, "as List shows a ticket")
+
+	_, err = s.Update(ctx, ident.UserPrincipal(), "1", &tickets.TicketChange{Status: ptr(tickets.StatusOpen)})
+	require.NoError(t, err)
+	got, err = s.RecentlyDone(ctx, 10)
+	require.NoError(t, err)
+	assert.Len(t, got, 3, "a reopened ticket isn't done")
+}
+
+// Reading them must not sort every done ticket: the dashboard asks at each
+// refresh.
+func TestRecentlyDoneReadsOnlyItsIndex(t *testing.T) {
+	t.Parallel()
+	db := sqlitextest.Open(t, local.Migrations())
+	var plan []struct {
+		ID, Parent, Notused int
+		Detail              string
+	}
+	require.NoError(t, db.Reader().NewRaw(`EXPLAIN QUERY PLAN SELECT * FROM tickets INDEXED BY tickets_done
+		WHERE status = 'done' ORDER BY updated_at DESC, id LIMIT 10`).Scan(t.Context(), &plan))
+	require.Len(t, plan, 1, "one step: no sort")
+	assert.Contains(t, plan[0].Detail, "tickets_done")
 }
