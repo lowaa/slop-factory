@@ -56,7 +56,7 @@ func (c *Config) Effective() []Setting {
 	e.add("agents_may_set_urgent", strconv.FormatBool(*c.AgentsMaySetUrgent), "")
 	e.host()
 	e.add(KeyDebtEnabled, strconv.FormatBool(*c.Debt.Enabled), "")
-	e.add("ticketing.system", c.Ticketing.System, "")
+	e.ticketing()
 	e.add("web.enabled", strconv.FormatBool(c.Web.Enabled), "")
 	e.add("web.listen", c.Web.Listen, "")
 	e.add("web.external_origin", c.Web.ExternalOrigin, "")
@@ -123,6 +123,15 @@ func (e *effective) host() {
 type effective struct {
 	c   *Config
 	out []Setting
+}
+
+func (e *effective) ticketing() {
+	t := &e.c.Ticketing
+	e.add("ticketing.system", t.System, "")
+	if t.Shared() {
+		e.add("ticketing.url", t.URL, "")
+		e.add("ticketing.token_file", t.TokenFile, "")
+	}
 }
 
 func (e *effective) source(key string) Source {

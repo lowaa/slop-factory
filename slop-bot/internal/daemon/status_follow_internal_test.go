@@ -27,6 +27,7 @@ import (
 // statusOf is the status read model over d's running stores.
 func statusOf(d *Daemon) *statusReader {
 	return &statusReader{
+		feed: d.tickets, now: time.Now,
 		agents: d.state.Agents, live: d.agents, activity: d.state.Events,
 		tickets:  ticketsvc.New(&ticketsvc.Options{Tickets: d.tickets, Config: d.opts.Config}),
 		autonomy: &autonomy{settings: d.state.Settings, cfg: d.opts.Config}, cfg: d.opts.Config, settings: d.live,
@@ -179,7 +180,7 @@ func (s *sentEntries) next(t *testing.T) string {
 }
 
 func (d *Daemon) observe(clk clock.Clock) *observeRoutes {
-	return &observeRoutes{agents: d.state.Agents, events: d.state.Events, transcripts: d.transcripts, clock: clk}
+	return &observeRoutes{elsewhere: d.agents.Elsewhere, agents: d.state.Agents, events: d.state.Events, transcripts: d.transcripts, clock: clk}
 }
 
 // A page of events that holds nothing of the followed agent's conversation

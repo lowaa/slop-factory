@@ -12,7 +12,8 @@ For each ticket, an agent:
 - reviews and opens PRs as your own briefing or the repo's agent instructions say, and merges only when the ticket has `AutoMerge`
 - decides when the ticket is done
 
-Tickets default to local SQLite storage. [GitHub Issues](docs/github_issues.md) can back the same queue across multiple repositories. A person drives
+Tickets default to local SQLite storage. [GitHub Issues](docs/github_issues.md) can back the same queue across multiple repositories, and
+[a slop-tickets server](docs/slop_tickets.md) can share one queue between several machines. A person drives
 everything through the `slop-bot` CLI, typically from a controller AI
 session.
 
@@ -88,11 +89,33 @@ beside them as `<db>.rolled-back`. See [CLI](docs/cli.md#setup-and-health).
 - [Concepts](docs/concepts.md): the agent lifecycle, declarations, slots,
   the autonomous loop, transcripts and retention, plan-limit holds, the
   briefing, and the trust model
+- [Several machines](docs/slop_tickets.md): tickets on a slop-tickets server, a
+  second host, and moving there and back
 - [Merge guard](docs/merge_guard.md): what it refuses, and how each harness
   enforces it
 - [Development](docs/development.md): repo layout, the test scripts and
   tiers, mutation testing, the fake harness, and how to add a harness
 - [Prerequisites](docs/dev_setup.md): what a machine needs, per OS
+
+## Several machines: what is still to be confirmed
+
+A [second host](docs/slop_tickets.md) is tested as two slop-bots, each with its
+own state, against a real slop-tickets server, all on one machine and with fake
+agents. These need a real second machine, and haven't been tried on one:
+
+- **The network:** the server on a Tailscale address, reached from the other
+  machine with its own token, and `slop-bot doctor` passing there.
+- **Dropped links:** the tailnet going down, or the machine sleeping and waking,
+  rather than the server being stopped. Agents should carry on, and the feed
+  should catch up by itself.
+- **The setup:** the guide followed from nothing, with that machine's own harness
+  logins, `gh` login and clones, and slop-bot's service starting at boot.
+- **Real work:** an agent that takes a ticket there, then pushes and opens a PR
+  as you.
+- **What it provides:** a ticket with `--need gpu` using the GPU. slop-bot takes
+  `host.provides` at its word and doesn't look for the hardware.
+- **Upgrades:** the server first, then each host, with the hosts on different
+  versions in between.
 
 ## Where files live
 

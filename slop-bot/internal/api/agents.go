@@ -241,6 +241,10 @@ type Status struct {
 	Unstartable []UnstartableTicket `json:"unstartable,omitempty"`
 	// Host is set while the user has the host cordoned or drained.
 	Host *Host `json:"host,omitempty"`
+	// TicketFeed is set while the tickets can't be read. Everything here
+	// that comes from them is then missing: only the agents, and what they
+	// do, are whole.
+	TicketFeed *FeedProblem `json:"ticket_feed,omitempty"`
 }
 
 // Attention is what needs the user: Count is the items' counts summed.

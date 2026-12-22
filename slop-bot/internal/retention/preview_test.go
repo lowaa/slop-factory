@@ -2,6 +2,7 @@ package retention_test
 
 import (
 	"log/slog"
+	"os"
 	"testing"
 	"time"
 
@@ -298,4 +299,29 @@ func TestMissingAgentProtectsKnownTicket(t *testing.T) {
 	assert.Equal(t, "missing agent", out.Tickets[1].Hold)
 	assert.True(t, out.Tickets[2].Eligible, "a ticket-only event has no missing agent")
 	assert.Equal(t, map[string]int64{"events": 1, "transcripts": 1}, out.Unresolved)
+}
+
+// Tickets on a server are the server's to delete, and what is linked to one
+// here can't be judged by it: it stays.
+func TestTicketsOnAServerAreHeld(t *testing.T) {
+	t.Parallel()
+	f := setup(t)
+	id := f.create()
+	f.move(id, tickets.StatusOpen)
+	f.move(id, tickets.StatusInProgress)
+	a := f.agent(id)
+	f.move(id, tickets.StatusDone)
+	f.end(a, state.StateDone)
+	f.clk.Advance(10 * 365 * day)
+	local := f.preview()
+	require.Len(t, local.Tickets, 1)
+	require.True(t, local.Tickets[0].Eligible)
+
+	require.NoError(t, f.sys.Close())
+	require.NoError(t, os.Remove(f.p.TicketsDB())) // moved to the server
+	f.cfg.Ticketing.System = config.TicketingSlopTickets
+	shared := f.preview()
+	require.Len(t, shared.Tickets, 1)
+	assert.False(t, shared.Tickets[0].Eligible)
+	assert.Equal(t, "its ticket is on the ticket server", shared.Tickets[0].Hold)
 }

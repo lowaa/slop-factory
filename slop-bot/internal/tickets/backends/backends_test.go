@@ -15,6 +15,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
 	"github.com/lowaa/slop-factory/slop-bot/internal/testexec"
 	"github.com/lowaa/slop-factory/ticketing/local"
+	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
 var t0 = time.Date(2026, 11, 29, 9, 0, 0, 0, time.UTC)
@@ -83,4 +84,28 @@ echo '{"login":"Ada"}'
 	o.Config.User = "someone-else"
 	_, err = Open(t.Context(), o)
 	require.ErrorContains(t, err, "does not match")
+}
+
+// It opens with no server, which may be down when the daemon starts; its
+// feed's log isn't this machine's to prune.
+func TestOpenSlopTicketsNeedsNoServer(t *testing.T) {
+	t.Parallel()
+	o := testOptions(t, "ticketing: {system: slop-tickets, url: 'http://127.0.0.1:1', token_file: /no/such/token}")
+	b, err := Open(t.Context(), o)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = b.Close() })
+	assert.Equal(t, "slop-tickets", b.CursorKey)
+	assert.Nil(t, b.Pruner)
+	assert.NotNil(t, b.Completions)
+	assert.Empty(t, b.User, "the config's user is its user")
+	_, err = b.System.Get(t.Context(), "1")
+	require.ErrorIs(t, err, tickets.ErrUnreachable)
+}
+
+func TestOpenSlopTicketsRefusesAnAddressThatIsntOne(t *testing.T) {
+	t.Parallel()
+	o := testOptions(t, "ticketing: {system: slop-tickets, url: 'http://127.0.0.1:1', token_file: /no/such/token}")
+	o.Config.Ticketing.URL = "ftp://127.0.0.1"
+	_, err := Open(t.Context(), o)
+	require.ErrorContains(t, err, "ticketing.url")
 }

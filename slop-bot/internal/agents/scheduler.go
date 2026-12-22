@@ -9,6 +9,7 @@ import (
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentfsm"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
+	"github.com/lowaa/slop-factory/slop-bot/internal/hosts"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
@@ -88,6 +89,8 @@ type syncState struct {
 	failed  map[ident.TicketID]bool
 	cursor  tickets.Cursor
 	unsaved bool
+	// acked is the last cursor the server was told of (ackFeed).
+	acked   tickets.Cursor
 	backoff time.Duration
 	retry   <-chan time.Time
 }
@@ -159,6 +162,9 @@ func (m *Manager) syncPending(ctx context.Context, s *syncState) {
 		s.retry = m.opts.Clock.After(s.backoff)
 	}
 	for id, err := range failed {
+		if errors.Is(err, tickets.ErrUnreachable) {
+			continue // health and status say so, once, and not for each ticket
+		}
 		m.opts.Logger.Warn("agents: keeping an agent in step with its ticket", "ticket", id, "err", err, "retry_in", s.backoff)
 		m.event(ctx, EventSyncFailed, "", id, &api.SyncFailedPayload{Error: err.Error(), RetryIn: s.backoff.String()})
 	}
@@ -178,6 +184,23 @@ func (m *Manager) reconcile(ctx context.Context, s *syncState) {
 		s.pending[a.Ticket] = true
 	}
 	m.syncPending(ctx, s)
+	m.ackFeed(ctx, s)
+}
+
+// ackFeed tells a server that keeps the feed's events for each host which of
+// them this one is done with.
+func (m *Manager) ackFeed(ctx context.Context, s *syncState) {
+	srv, ok := m.opts.Tickets.(interface {
+		Handled(ctx context.Context, upTo tickets.Cursor) error
+	})
+	if !ok || s.unsaved || s.cursor == "" || s.cursor == s.acked {
+		return
+	}
+	if err := srv.Handled(ctx, s.cursor); err != nil {
+		m.opts.Logger.Debug("agents: telling the ticket server what is handled", "err", err)
+		return
+	}
+	s.acked = s.cursor
 }
 
 // sync keeps a ticket's live agent in step with the ticket as it now is,
@@ -229,6 +252,9 @@ func (m *Manager) sync(ctx context.Context, ticket ident.TicketID) error {
 		m.endForTicket(ctx, a, t.Status)
 		return nil
 	}
+	if t, err = m.syncShared(ctx, a, t); err != nil || t == nil {
+		return err
+	}
 	m.syncPriority(t)
 	r, running := m.runner(a.ID)
 	// An agent being started or recovered is synced once that settles.
@@ -238,12 +264,18 @@ func (m *Manager) sync(ctx context.Context, ticket ident.TicketID) error {
 	}
 	m.syncBlocked(r, t)
 	m.syncWorktrees(r, a, t)
-	if t.Status == tickets.StatusOpen && len(t.BlockedBy) == 0 {
-		if err := m.advanceTo(ctx, ident.AgentPrincipal(a.ID, a.Ticket), t.ID, tickets.StatusInProgress); err != nil {
-			m.opts.Logger.Debug("agents: starting a ticket's work", "ticket", t.ID, "err", err)
-		}
-	}
+	m.startWork(ctx, a, t, "a ticket's")
 	return nil
+}
+
+// startWork puts a's ticket in progress, if it is open and unblocked.
+func (m *Manager) startWork(ctx context.Context, a *state.Agent, t *tickets.Ticket, whose string) {
+	if t.Status != tickets.StatusOpen || len(t.BlockedBy) > 0 {
+		return
+	}
+	if _, err := m.advanceTo(ctx, ident.AgentPrincipal(a.ID, a.Ticket), t.ID, tickets.StatusInProgress, ""); err != nil {
+		m.opts.Logger.Debug("agents: starting "+whose+" work", "ticket", t.ID, "err", err)
+	}
 }
 
 // leftToItself reports whether agent id is finishing (its own done
@@ -271,13 +303,20 @@ func (m *Manager) syncNow(ctx context.Context, ticket ident.TicketID) {
 // daemon was down) is ended from its record, unless a start for it is in
 // flight, which sees the ticket ended itself.
 func (m *Manager) endForTicket(ctx context.Context, a *state.Agent, st tickets.Status) {
-	reason := endReason(st)
+	m.endNow(ctx, a, agentfsm.End{Forced: true, Reason: endReason(st)})
+}
+
+// endNow gives a its end, as endForTicket says.
+func (m *Manager) endNow(ctx context.Context, a *state.Agent, end agentfsm.End) {
 	if ag, ok := m.agentOf(a.ID); ok {
-		ag.post(agentfsm.End{When: ag.now(), Forced: true, Reason: reason})
+		end.When = ag.now()
+		ag.post(end)
 		return
 	}
 	if !m.isStarting(a.Ticket) {
-		m.endRecord(ctx, a, reason)
+		m.endRestored(ctx, a, func(at agentfsm.When) agentfsm.Event {
+			return agentfsm.End{When: at, Reason: end.Reason, Keep: end.Keep}
+		})
 	}
 }
 
@@ -504,6 +543,10 @@ func (m *Manager) eligible(ctx context.Context) (ts []*tickets.Ticket, moved map
 		if ctx.Err() == nil {
 			m.opts.Logger.Warn("agents: listing tickets", "err", err)
 		}
+		if errors.Is(err, tickets.ErrUnreachable) {
+			// Nothing else may come to say it is back.
+			m.wakeAt(m.opts.Clock.Now().Add(unreachableRetry))
+		}
 		return nil, nil
 	}
 	moved, err = m.moved(ctx, ts, cordoned)
@@ -544,9 +587,12 @@ func needsRank(t *tickets.Ticket) int {
 	return 1
 }
 
-// meets reports whether this host provides everything t needs.
+// meets reports whether this host has everything t needs.
 func (m *Manager) meets(t *tickets.Ticket) bool {
-	return len(tickets.Unmet(t.Needs, m.cfg().Host.Labels())) == 0
+	return hosts.Lacks(t, m.cfg(), func(name string) bool {
+		_, ok := m.opts.Harnesses.Harness(name)
+		return ok
+	}) == ""
 }
 
 // strandedHere reports whether this machine holds the claim of a ticket that

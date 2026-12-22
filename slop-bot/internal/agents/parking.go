@@ -288,9 +288,5 @@ func (m *Manager) syncParked(ctx context.Context, a *state.Agent, t *tickets.Tic
 		m.wakeParked(a.ID)
 		return
 	}
-	if t.Status == tickets.StatusOpen && len(t.BlockedBy) == 0 {
-		if err := m.advanceTo(ctx, ident.AgentPrincipal(a.ID, a.Ticket), t.ID, tickets.StatusInProgress); err != nil {
-			m.opts.Logger.Debug("agents: starting a parked agent's ticket's work", "ticket", t.ID, "err", err)
-		}
-	}
+	m.startWork(ctx, a, t, "a parked agent's ticket's")
 }

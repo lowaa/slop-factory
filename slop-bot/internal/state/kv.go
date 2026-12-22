@@ -5,7 +5,10 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -127,6 +130,28 @@ func (s *Settings) MachineID(ctx context.Context) (ident.MachineID, error) {
 	}
 	v, _, err = s.get(ctx, keyMachine)
 	return ident.MachineID(v), err
+}
+
+// ReadMachineID is the installation's id in the state database at path, which
+// it neither creates nor migrates; ok is false when it has none yet.
+func ReadMachineID(ctx context.Context, path string) (id ident.MachineID, ok bool, err error) {
+	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
+		return "", false, nil
+	}
+	err = sqlitex.ReadFile(ctx, path, func(ctx context.Context, q sqlitex.Q) error {
+		var values []string
+		if err := q.NewSelect().Model((*settingRow)(nil)).Column("value").Where("key = ?", keyMachine).Scan(ctx, &values); err != nil {
+			return err
+		}
+		if ok = len(values) > 0; ok {
+			id = ident.MachineID(values[0])
+		}
+		return nil
+	})
+	if err != nil {
+		return "", false, fmt.Errorf("state: reading the machine id: %w", err)
+	}
+	return id, ok, nil
 }
 
 // HarnessLimit is the last report of one of a harness's plan windows. It is

@@ -67,11 +67,7 @@ func (m *Manager) Move(ctx context.Context, p ident.Principal, req *MoveRequest)
 }
 
 func (m *Manager) move(ctx context.Context, req *MoveRequest, automatic ident.AgentID) (*Moved, error) {
-	a, err := m.opts.State.Agents.LiveForTicket(ctx, req.Ticket)
-	if errors.Is(err, state.ErrNotFound) {
-		return nil, fmt.Errorf("%w: nothing to move; `slop-bot ticket set %s --harness ...` picks the harness its agent starts on",
-			ErrNoLiveAgent, req.Ticket)
-	}
+	a, err := m.agentToMove(ctx, req.Ticket)
 	if err != nil {
 		return nil, err
 	}
@@ -97,6 +93,19 @@ func (m *Manager) move(ctx context.Context, req *MoveRequest, automatic ident.Ag
 		return nil, fmt.Errorf("%w: ticket %s is ending or moving", ErrNotMovable, t.ID)
 	}
 	return m.commitMove(ctx, req, r, a, t)
+}
+
+// agentToMove is the live agent of ticket, or why there is none to move.
+func (m *Manager) agentToMove(ctx context.Context, ticket ident.TicketID) (*state.Agent, error) {
+	a, err := m.opts.State.Agents.LiveForTicket(ctx, ticket)
+	if !errors.Is(err, state.ErrNotFound) {
+		return a, err
+	}
+	if err := m.Elsewhere(ctx, ticket); err != nil {
+		return nil, err
+	}
+	return nil, fmt.Errorf("%w: nothing to move; `slop-bot ticket set %s --harness ...` picks the harness its agent starts on",
+		ErrNoLiveAgent, ticket)
 }
 
 func (m *Manager) commitMove(ctx context.Context, req *MoveRequest, r *agent, a *state.Agent, t *tickets.Ticket) (*Moved, error) {

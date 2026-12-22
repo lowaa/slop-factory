@@ -39,7 +39,9 @@ The database is `~/.local/share/slop-tickets/tickets.db`, unless `--db` or
 directly, beside the running server: run them on its host, as its user.
 
 To start from a slop-bot's tickets, stop that slop-bot and
-`slop-tickets restore <its tickets.db>` before the server first starts.
+`slop-tickets restore <its tickets.db>` before the server first starts. The
+whole of it, with a dry run and the way back, is in [slop-bot's
+guide](../slop-bot/docs/slop_tickets.md#move-a-hosts-tickets-to-a-server).
 
 ## The network
 
@@ -132,7 +134,18 @@ The server first, then the machines. A server answers clients older than
 itself (`ticketing/api/check.sh` holds the schema to that); a newer client
 may ask for what an older server doesn't have, and is told so rather than
 half obeyed. Take a backup first: a newer version may migrate the database,
-and an older one refuses it after that.
+and an older one refuses it after that. In a checkout of the new version:
+
+```sh
+slop-tickets backup ~/backups/tickets-$(date +%F).db
+cp ~/.local/bin/slop-tickets ~/.local/bin/slop-tickets.prev
+go build -o ~/.local/bin/slop-tickets ./slop-tickets/cmd/slop-tickets
+systemctl --user restart slop-tickets
+```
+
+Agents carry on while it restarts. To go back, stop it, put
+`slop-tickets.prev` in place, `restore` the backup and start it. What was
+written since is only in the file that `restore` sets aside.
 
 ## The API
 

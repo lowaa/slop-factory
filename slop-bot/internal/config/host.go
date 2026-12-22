@@ -17,13 +17,19 @@ type Host struct {
 	Provides []string `yaml:"provides"`
 }
 
+// EffectiveName is the host's name, given or its machine's; "" when it has
+// none (DefaultHostName).
+func (h *Host) EffectiveName() string {
+	if h.Name != "" {
+		return h.Name
+	}
+	return DefaultHostName()
+}
+
 // Labels are what the host provides: its capabilities, and its own name's
 // label.
 func (h *Host) Labels() []string {
-	name := h.Name
-	if name == "" {
-		name = DefaultHostName()
-	}
+	name := h.EffectiveName()
 	labels := append([]string{}, h.Provides...)
 	if name != "" {
 		labels = append(labels, tickets.HostLabel(name))

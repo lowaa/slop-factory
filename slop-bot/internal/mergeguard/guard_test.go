@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 	"testing"
@@ -209,4 +210,26 @@ func TestAssigneeCheckPrecedesBothMergeGrants(t *testing.T) {
 	assert.False(t, guard.Check(t.Context(), agent, merge).Allow)
 	ticket.AssigneeID = "alice"
 	assert.True(t, guard.Check(t.Context(), agent, merge).Allow)
+}
+
+func TestGuardOfSharedTickets(t *testing.T) {
+	t.Parallel()
+	auto := &tickets.Ticket{ID: "7", Status: tickets.StatusInProgress, AutoMerge: true, ClaimedBy: "m-attic", ClaimedHost: "attic"}
+	guard := func(tk *tickets.Ticket, err error) *mergeguard.Guard {
+		return mergeguard.New(&mergeguard.Options{Machine: "m-den", Classifier: mergeguard.NewClassifier(&fakeGit{}),
+			Tickets: &fakeTickets{t: tk, err: err}, Grants: &fakeGrants{granted: true}, Logger: slog.New(slog.DiscardHandler)})
+	}
+	v := guard(auto, nil).Check(t.Context(), agent, merge)
+	assert.False(t, v.Allow)
+	assert.Contains(t, v.Reason, "ticket 7 is worked on attic now")
+
+	mine := *auto
+	mine.ClaimedBy = "m-den"
+	assert.True(t, guard(&mine, nil).Check(t.Context(), agent, merge).Allow)
+
+	v = guard(nil, fmt.Errorf("%w: refused", tickets.ErrUnreachable)).Check(t.Context(), agent, merge)
+	assert.False(t, v.Allow)
+	assert.Contains(t, v.Reason, "try again once the server is back")
+	assert.NotContains(t, v.Reason, "ready-to-merge", "it needs no one's go-ahead")
+	assert.True(t, guard(nil, tickets.ErrUnreachable).Check(t.Context(), agent, build).Allow)
 }

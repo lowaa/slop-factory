@@ -115,7 +115,8 @@ func (m *Manager) CancelBase() { m.cancelBase() }
 
 // AdvanceTo is advanceTo.
 func (m *Manager) AdvanceTo(ctx context.Context, by ident.Principal, id ident.TicketID, target tickets.Status) error {
-	return m.advanceTo(ctx, by, id, target)
+	_, err := m.advanceTo(ctx, by, id, target, "")
+	return err
 }
 
 // SpawnAgent is spawnAgent.

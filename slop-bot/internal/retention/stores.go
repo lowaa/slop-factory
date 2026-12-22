@@ -15,6 +15,9 @@ import (
 type stores struct {
 	tickets, state, chats, media sqlitex.Q
 	active                       []string
+	// shared tickets are on a server, whose they are to delete: tickets is
+	// then nil.
+	shared bool
 }
 
 // State commits first, including the journal. Release the media writer
@@ -24,7 +27,7 @@ func access(ctx context.Context, paths *paths.Paths, cfg *config.Config, write b
 	if cfg.Ticketing.System == config.TicketingGitHub {
 		tickets = paths.GitHubDB()
 	}
-	db := &stores{}
+	db := &stores{shared: cfg.Ticketing.Shared()}
 	files := []struct {
 		name, path string
 		dest       *sqlitex.Q
@@ -40,6 +43,9 @@ func access(ctx context.Context, paths *paths.Paths, cfg *config.Config, write b
 			return fn(db)
 		}
 		f := files[i]
+		if f.dest == &db.tickets && db.shared {
+			return open(i + 1)
+		}
 		if !write && (f.dest == &db.media || f.dest == &db.chats) {
 			if _, err := os.Stat(f.path); errors.Is(err, os.ErrNotExist) {
 				return open(i + 1)
@@ -74,7 +80,10 @@ func (db *stores) plan(ctx context.Context, cfg *config.Config, now time.Time, s
 			return nil, err
 		}
 	}
-	if err := p.tickets(ctx, db.tickets); err != nil {
+	p.shared = db.shared
+	if db.shared {
+		// Every ticket is held, and so is all that is linked to one.
+	} else if err := p.tickets(ctx, db.tickets); err != nil {
 		return nil, fmt.Errorf("retention: reading tickets: %w", err)
 	}
 	if err := p.state(ctx, db.state, cfg.Retention.Events.D()); err != nil {

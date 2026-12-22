@@ -68,6 +68,7 @@ type Options struct {
 type State struct {
 	Agents      *Agents
 	Receipts    *TicketReceipts
+	Writes      *TicketWrites
 	Messages    *Messages
 	Events      *Events
 	Queue       *Queue
@@ -105,6 +106,7 @@ func New(db *sqlitex.DB, clk clock.Clock) *State {
 	events := newEvents(db, clk)
 	return &State{
 		Receipts:    &TicketReceipts{db: db},
+		Writes:      &TicketWrites{db: db, clock: clk},
 		Agents:      &Agents{db: db, clock: clk, events: events},
 		Messages:    &Messages{db: db, clock: clk},
 		Events:      events,

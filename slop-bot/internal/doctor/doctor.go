@@ -222,6 +222,7 @@ func (d *Doctor) Run(ctx context.Context) *Report {
 			d.checkHarness(ctx, name, cfg.Harnesses[name])
 		}
 		d.checkRepos(ctx, cfg)
+		d.checkTicketServer(ctx, cfg)
 	}
 	if !d.opts.InDaemon {
 		d.checkPlatform(ctx)

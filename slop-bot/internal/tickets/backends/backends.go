@@ -18,6 +18,8 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/execx"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
 	"github.com/lowaa/slop-factory/slop-bot/internal/tickets/github"
+	"github.com/lowaa/slop-factory/slop-bot/internal/tickets/remote"
+	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/local"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
@@ -48,9 +50,8 @@ type Backend struct {
 	// system, so a config that switches never resumes one feed from
 	// another's cursor.
 	CursorKey string
-	// Pruner prunes the feed's log, which is kept on this machine.
-	Pruner FeedPruner
-	// Completions reads this machine's copy of the tickets.
+	// Pruner prunes the feed's log, when it is kept on this machine.
+	Pruner      FeedPruner
 	Completions Completions
 
 	closer io.Closer
@@ -65,14 +66,20 @@ type Options struct {
 	Paths  *paths.Paths
 	Logger *slog.Logger
 	Clock  clock.Clock
+	// User, Machine and Writes are for a server that several machines share:
+	// who the token must speak for, and what names an unanswered write.
+	User    tickets.UserID
+	Machine ident.MachineID
+	Writes  remote.Writes
 }
 
 // opener opens one system by name.
 type opener func(ctx context.Context, o *Options) (*Backend, error)
 
 var openers = map[string]opener{
-	config.TicketingLocal:  openLocal,
-	config.TicketingGitHub: openGitHub,
+	config.TicketingLocal:       openLocal,
+	config.TicketingGitHub:      openGitHub,
+	config.TicketingSlopTickets: openSlopTickets,
 }
 
 // Open opens the system the config's ticketing.system names.
@@ -100,6 +107,19 @@ func openLocal(ctx context.Context, o *Options) (*Backend, error) {
 		return nil, err
 	}
 	return &Backend{System: sys, CursorKey: LocalCursorKey, Pruner: sys, Completions: sys, closer: sys}, nil
+}
+
+// openSlopTickets opens the server's tickets, whether or not it is up. The
+// feed's log is the server's to prune.
+func openSlopTickets(_ context.Context, o *Options) (*Backend, error) {
+	sys, err := remote.Open(&remote.Options{
+		URL: o.Config.Ticketing.URL, TokenFile: o.Config.Ticketing.TokenFile,
+		User: o.User, Machine: o.Machine, Writes: o.Writes, Logger: o.Logger, Clock: o.Clock,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &Backend{System: sys, CursorKey: config.TicketingSlopTickets, Completions: sys, closer: sys}, nil
 }
 
 func openGitHub(ctx context.Context, o *Options) (*Backend, error) {

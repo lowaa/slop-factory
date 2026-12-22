@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"time"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
@@ -305,7 +306,10 @@ type statusReader struct {
 		OpenCounts(ctx context.Context) (map[string]int, error)
 	}
 	autonomy autonomySetting
-	cfg      *config.Config
+	// feed is the tickets' feed: whether they can be read.
+	feed interface{ Health() tickets.FeedHealth }
+	now  func() time.Time
+	cfg  *config.Config
 	// settings are the effective settings, runtime overrides among them,
 	// and the default harness in force.
 	settings interface {
@@ -337,15 +341,8 @@ func (s *statusReader) read(ctx context.Context, by ident.Principal) (*api.Statu
 	for _, l := range s.live.Limits() {
 		out.Limits = append(out.Limits, apiLimit(&l))
 	}
-	if out.Outstanding, err = s.tickets.Outstanding(ctx); err != nil {
+	if err := s.readTickets(ctx, out); err != nil {
 		return nil, err
-	}
-	waiting, err := s.tickets.Unstartable(ctx)
-	if err != nil {
-		return nil, err
-	}
-	for _, u := range waiting {
-		out.Unstartable = append(out.Unstartable, api.UnstartableTicket{ID: string(u.Ticket.ID), Title: u.Ticket.Title, Why: u.Why})
 	}
 	for _, u := range s.live.PoolUsage() {
 		out.Pools = append(out.Pools, apiPool(&u))
@@ -374,6 +371,35 @@ func (s *statusReader) read(ctx context.Context, by ident.Principal) (*api.Statu
 		}
 	}
 	return out, nil
+}
+
+// readTickets adds what the tickets say, or that they can't be read.
+func (s *statusReader) readTickets(ctx context.Context, out *api.Status) error {
+	out.TicketFeed = feedProblem(s.feed.Health())
+	var err error
+	if out.Outstanding, err = s.tickets.Outstanding(ctx); err != nil && !s.away(out, err) {
+		return err
+	}
+	waiting, err := s.tickets.Unstartable(ctx)
+	if err != nil && !s.away(out, err) {
+		return err
+	}
+	for _, u := range waiting {
+		out.Unstartable = append(out.Unstartable, api.UnstartableTicket{ID: string(u.Ticket.ID), Title: u.Ticket.Title, Why: u.Why})
+	}
+	return nil
+}
+
+// away reports whether err is the tickets being out of reach, and has out
+// say so: a status without them still shows every agent, which go on working.
+func (s *statusReader) away(out *api.Status, err error) bool {
+	if !errors.Is(err, tickets.ErrUnreachable) {
+		return false
+	}
+	if out.TicketFeed == nil { // the feed hasn't found out yet
+		out.TicketFeed = &api.FeedProblem{Error: err.Error(), Since: s.now()}
+	}
+	return true
 }
 
 func (s *statusReader) debtCounts(ctx context.Context) (map[string]int, error) {

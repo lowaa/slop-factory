@@ -3,6 +3,7 @@ package reads
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -19,6 +20,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/transcript"
 	pb "github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1"
+	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
 func TestDisplay(t *testing.T) {
@@ -135,4 +137,40 @@ func TestPermissionPreview(t *testing.T) {
 		p.Input = []byte(raw)
 		assert.Empty(t, Permission(p, trees).Call)
 	}
+}
+
+// awayTickets are tickets on a server that can't be reached.
+type awayTickets struct{}
+
+func (awayTickets) List(context.Context, *tickets.Query) (*tickets.TicketPage, error) {
+	return nil, fmt.Errorf("%w: refused", tickets.ErrUnreachable)
+}
+
+func TestTheDashboardShowsItsAgentsWithoutTheTickets(t *testing.T) {
+	t.Parallel()
+	st, now := openState(t), time.Unix(200, 0)
+	status := &api.Status{Agents: []api.AgentStatus{{ID: "a1"}}}
+	s := &Service{
+		Agents: st.Agents, Events: st.Events, Messages: st.Messages, Grants: st.MergeGrants, Tickets: awayTickets{},
+		Status:  func(context.Context) (*api.Status, error) { return status, nil },
+		Debt:    func(context.Context) ([]api.Debt, error) { return []api.Debt{{ID: 1, Repo: "demo"}}, nil },
+		Current: func() *config.Config { return &config.Config{} }, Now: func() time.Time { return now },
+	}
+	get := func() *pb.GetDashboardResponse {
+		t.Helper()
+		out, err := s.GetDashboard(t.Context(), connect.NewRequest(&pb.GetDashboardRequest{}))
+		require.NoError(t, err)
+		return out.Msg
+	}
+	out := get()
+	assert.Len(t, out.Agents, 1)
+	assert.Len(t, out.Debt, 1)
+	assert.Equal(t, stamp(now), out.TicketsAway.GetSince(), "the feed hasn't found out yet")
+	assert.Contains(t, out.TicketsAway.GetError(), "refused")
+
+	since := time.Unix(100, 0)
+	status.TicketFeed = &api.FeedProblem{Error: "no route", Since: since}
+	out = get()
+	assert.Equal(t, stamp(since), out.TicketsAway.GetSince(), "since the feed first failed")
+	assert.Equal(t, "no route", out.TicketsAway.GetError())
 }
