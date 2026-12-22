@@ -35,3 +35,13 @@ func TestTheHostsStateIsKeptWithItsEvent(t *testing.T) {
 	require.Len(t, evs, 2)
 	assert.Equal(t, state.EventType("host.uncordoned"), evs[1].Type)
 }
+
+// A state that can't be read is an error, never a host back in service.
+func TestAnUnreadableHostStateIsAnError(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	require.NoError(t, f.exec(t, `INSERT INTO settings (key, value, updated_at) VALUES ('host.service', 'broken', 1)`))
+	h, err := f.Settings.HostService(context.Background())
+	assert.Nil(t, h)
+	assert.ErrorContains(t, err, `state: setting host.service is "broken"`)
+}
