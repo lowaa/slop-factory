@@ -480,6 +480,25 @@ ENDED                      EXIT  WAITED  RAN  CORES USED  PEAK GB
 `)
 }
 
+func TestQuantile(t *testing.T) {
+	t.Parallel()
+	ten := []float64{10, 9, 8, 7, 6, 5, 4, 3, 2, 1}
+	assert.Equal(t, []float64{5, 9, 10}, []float64{quantile(ten, 0.5), quantile(ten, 0.9), quantile(ten, 1)})
+	assert.Equal(t, 7.0, quantile([]float64{7}, 0.5))
+}
+
+// A suite that leaves a daemon behind must not hold its share for good.
+func TestWhatACommandLeavesBehindHoldsNoShare(t *testing.T) {
+	t.Parallel()
+	b := newBench(t)
+	left := b.start("--all", "sh", "-c", "exec 3<&0; (read x <&3) & echo on")
+	left.started()
+	next := b.job("--all")
+	next.started()
+	assert.Zero(t, next.finish())
+	assert.Zero(t, left.finish())
+}
+
 func TestHistoryIsKeptShort(t *testing.T) {
 	t.Parallel()
 	b := newBench(t)

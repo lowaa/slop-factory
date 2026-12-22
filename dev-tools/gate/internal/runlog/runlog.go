@@ -108,9 +108,14 @@ func (l *Log) Runs() ([]*Run, error) {
 	return runs, nil
 }
 
+// ticket is how slop-bot spells a ticket in a worktree's name: a number, or
+// another system's id with its capitals and punctuation as _<hex>. An id with
+// neither can't be told from a word (tax-app), so it isn't taken for one.
+const ticket = `t(?:\d+|\w*_[2-5][0-9a-f]\w*)`
+
 var (
-	ticketWorktree = regexp.MustCompile(`.*/t\d+-`)
-	ticketName     = regexp.MustCompile(`\bt\d+\b`)
+	ticketWorktree = regexp.MustCompile(`.*/` + ticket + `-`)
+	ticketName     = regexp.MustCompile(`\b` + ticket + `\b`)
 )
 
 // Job is a check, whichever ticket's worktree it runs in.

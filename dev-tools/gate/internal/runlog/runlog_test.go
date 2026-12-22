@@ -69,6 +69,11 @@ func TestAJobIsTheSameInEveryTicketsWorktree(t *testing.T) {
 	want := runlog.Job{Repo: "app/api", Command: "e2e.sh --name t --keep"}
 	assert.Equal(t, want, runlog.JobOf("/w/t12-app/api", "e2e.sh --name t12 --keep"))
 	assert.Equal(t, want, runlog.JobOf("/elsewhere/t345-app/api", "e2e.sh --name t345 --keep"))
+	assert.Equal(t, want, runlog.JobOf("/w/t_50_52_4f_4a_2d123-app/api", "e2e.sh --name t_50_52_4f_4a_2d123 --keep"))
+	assert.Equal(t, want, runlog.JobOf("/w/tproj_2d123-app/api", "e2e.sh --name tproj_2d123 --keep"))
+	for _, dir := range []string{"/w/tax-app", "/w/test_data-app"} {
+		assert.Equal(t, runlog.Job{Repo: dir, Command: "test_data"}, runlog.JobOf(dir, "test_data"), "a word, not a ticket")
+	}
 	assert.NotEqual(t, want, runlog.JobOf("/w/app/api", "e2e.sh --name t12 --keep"), "a plain clone is its own")
 }
 

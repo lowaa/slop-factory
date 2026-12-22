@@ -55,10 +55,14 @@ reserved already. Stopping `gate` stops the command's whole process group:
 SIGTERM, then SIGKILL after 30 seconds. A process that starts a session of
 its own gets away. The command runs 5 steps nicer than `gate` itself.
 
+The share is the command's, not what it leaves behind: once the command ends
+its share is free, even if a daemon it started lives on. Holding it until
+that ended would block the machine for good after one careless test.
+
 ## How it decides
 
 **Size and length.** A job is a command in a repo: `t12-app` and `t34-app`,
-two tickets' worktrees of `app`, count as one. It reserves the most that its
+two tickets' worktrees of `app` as slop-bot names them, count as one. It reserves the most that its
 last 5 good runs used (cores on average, memory at its peak plus a quarter),
 and should take as long as the longest of them. A job it doesn't know gets
 the default. Work inside containers belongs to the Docker daemon and can't be
