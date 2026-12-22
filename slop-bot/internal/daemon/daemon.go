@@ -348,8 +348,8 @@ func (d *Daemon) build(ctx context.Context) (*lifecycle.Group, error) {
 		d.cleanup.ActiveTickets = d.agents.RetentionHolds
 	}
 	d.triggers = triggers.New(&triggers.Options{Config: d.live, History: triggers.GitHistory{Git: git}, State: d.state, Tickets: d.tickets, User: d.user, Clock: o.Clock})
-	d.attachmentsDir = filepath.Join(o.Paths.Data.Path, "attachments")
-	d.server = control.NewServer(&control.ServerOptions{Logger: o.Logger, Errors: ErrorCodes(), Version: version.String()})
+	checks := d.machineChecks()
+	d.wireWeb(o)
 	var chats lifecycle.Component = &lifecycle.Func{N: "orchestrators"}
 	if o.Config.Web.Enabled {
 		d.chats = orchestrator.New(&orchestrator.Options{
@@ -359,9 +359,6 @@ func (d *Daemon) build(ctx context.Context) (*lifecycle.Group, error) {
 		d.web.Chat = chat.Service{Runtime: d.chats, History: d.history, Current: d.live.Current, Driver: d.chatDriver}
 		chats = d.chats
 	}
-	checks := d.machineChecks()
-	d.routes()
-	d.web.Legacy = d.legacyWebHandler()
 	return lifecycle.NewGroup(o.Logger,
 		&lifecycle.Func{
 			N:         "ticket feed",
@@ -398,6 +395,13 @@ func (d *Daemon) build(ctx context.Context) (*lifecycle.Group, error) {
 		d.workflowPoll(),
 		d.leadSweep(),
 	).BoundExits(shutdown.ExitWait, o.Clock), nil
+}
+
+func (d *Daemon) wireWeb(o *Options) {
+	d.attachmentsDir = filepath.Join(o.Paths.Data.Path, "attachments")
+	d.server = control.NewServer(&control.ServerOptions{Logger: o.Logger, Errors: ErrorCodes(), Version: version.String()})
+	d.routes()
+	d.web.Legacy = d.legacyWebHandler()
 }
 
 // agentsComponent runs the agent manager. It is a lifecycle.Exiter: a Stop

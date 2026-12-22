@@ -2,9 +2,7 @@ package control
 
 import (
 	"encoding/json"
-	"io"
 	"net/http"
-	"strconv"
 	"time"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
@@ -14,8 +12,6 @@ import (
 // a daemon's upgrade and may call an older CLI at any moment, so the daemon
 // answers one for a release after; docs/development.md says when this file
 // goes.
-
-const digestHeader = "X-Slop-Bot-SHA256"
 
 // register adds a route behind its policy: a caller speaking another API
 // version, or one Who refuses, never reaches h.
@@ -99,32 +95,6 @@ func (s *lineSink) open() error {
 }
 
 func (s *lineSink) send(v any) error { return s.enc.Encode(v) }
-
-func (s *lineSink) flush() {
-	if f, ok := s.w.(http.Flusher); ok {
-		f.Flush()
-	}
-}
-
-func handleLegacyDownload(s *Server, info RouteInfo, route api.Route[api.None, api.Download], h func(*Request) (*api.Download, error)) {
-	s.register(info, func(w http.ResponseWriter, r *Request) {
-		out, err := h(r)
-		if err != nil {
-			s.fail(w, r, err)
-			return
-		}
-		defer func() { _ = out.Body.Close() }()
-		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(route.Timeout))
-		w.Header().Set("Content-Type", "application/octet-stream")
-		w.Header().Set("Content-Length", strconv.FormatInt(out.Size, 10))
-		w.Header().Set(digestHeader, out.SHA256)
-		w.WriteHeader(http.StatusOK)
-		// A short body must remain a failed transfer, even before the first byte.
-		if _, err = io.CopyN(w, out.Body, out.Size); err != nil {
-			panic(http.ErrAbortHandler)
-		}
-	})
-}
 
 // decodeBody reads the request's body as In; None reads nothing.
 func decodeBody[In any](r *Request, maxBody int64) (*In, error) {

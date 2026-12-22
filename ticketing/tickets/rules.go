@@ -219,20 +219,24 @@ func CheckChange(by ident.Principal, cfg *Config, cur *Ticket, change *TicketCha
 			return err
 		}
 	}
-	if change.Status != nil {
-		// A parent agent may close its child done once the child's work is
-		// finished (a merged PR awaiting the lead's close), even when the
-		// child never left preparing/open/in_progress. Blockers still gate
-		// it; non-parents and the user keep the ordinary transitions.
-		parentClose := !by.IsUser() && *change.Status == StatusDone && parent == by.Ticket &&
-			onlyStatusComment(change) && unfinishedWork(cur.Status)
-		if parentClose {
-			if len(cur.BlockedBy) > 0 {
-				return fmt.Errorf("%w: %s waits on %d open blocker(s)", ErrBlocked, cur.ID, len(cur.BlockedBy))
-			}
-			return nil
-		}
+	return checkStatusChange(by, cur, change, parent)
+}
+
+// checkStatusChange allows a parent agent to close its child done once the
+// child's work is finished (a merged PR awaiting the lead's close), even when
+// the child never left preparing/open/in_progress. Blockers still gate it;
+// non-parents and the user keep the ordinary transitions.
+func checkStatusChange(by ident.Principal, cur *Ticket, change *TicketChange, parent ident.TicketID) error {
+	if change.Status == nil {
+		return nil
+	}
+	parentClose := !by.IsUser() && *change.Status == StatusDone && parent == by.Ticket &&
+		onlyStatusComment(change) && unfinishedWork(cur.Status)
+	if !parentClose {
 		return checkTransition(cur, *change.Status)
+	}
+	if len(cur.BlockedBy) > 0 {
+		return fmt.Errorf("%w: %s waits on %d open blocker(s)", ErrBlocked, cur.ID, len(cur.BlockedBy))
 	}
 	return nil
 }
