@@ -11,6 +11,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/conformance/scripted"
 	"github.com/lowaa/slop-factory/slop-bot/internal/scriptedmodel"
+	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
 )
 
 // codexAsking is a non-permissive Codex, guarded as the daemon guards it,
@@ -34,8 +35,7 @@ func startCodexAsking(t *testing.T, turns ...*scriptedmodel.Turn) *codexAsking {
 	ws.Permissive = false
 	tg := scripted.Codex(t, &scripted.TargetOptions{Binary: bin, ServerURL: server.URL(), Guard: realGuard(t)})
 	tg.Workspace(ws)
-	ctx, cancel := context.WithTimeout(context.Background(), 2*stepTimeout)
-	t.Cleanup(cancel)
+	ctx := testwait.Context(t, "the scripted conversation")
 	conv, err := tg.Harness.Start(ctx, ws, nil)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = conv.Stop(context.Background(), true) })

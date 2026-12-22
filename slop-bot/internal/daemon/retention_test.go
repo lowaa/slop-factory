@@ -15,6 +15,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/state/statetest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/tickets/backends"
 	"github.com/lowaa/slop-factory/slop-bot/internal/transcript"
 	"github.com/lowaa/slop-factory/slop-bot/internal/transcript/store"
@@ -29,6 +30,7 @@ func TestTheRetentionSweepOnlyPrunesUnlinkedEvents(t *testing.T) {
 	clk := clock.NewFake(time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC))
 	cfg, err := config.Parse([]byte("retention: {transcripts: 48h, events: 24h}\n"), dir, dir)
 	require.NoError(t, err)
+	statetest.SeedState(t, filepath.Join(dir, "state.db"))
 	st, err := state.Open(ctx, &state.Options{Path: filepath.Join(dir, "state.db"), Logger: slog.New(slog.DiscardHandler), Clock: clk})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = st.Close() })
@@ -102,6 +104,7 @@ func TestRetentionKeepsHistoryEvenWhenTicketLinksAreStale(t *testing.T) {
 	clk := clock.NewFake(time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC))
 	cfg, err := config.Parse([]byte("retention: {transcripts: 1h, state_changes: 1h, messages: 2h, agents: 3h}\n"), dir, dir)
 	require.NoError(t, err)
+	statetest.SeedState(t, filepath.Join(dir, "state.db"))
 	st, err := state.Open(ctx, &state.Options{Path: filepath.Join(dir, "state.db"), Logger: slog.New(slog.DiscardHandler), Clock: clk})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = st.Close() })
@@ -169,6 +172,7 @@ func TestARetentionOfZeroKeepsForGood(t *testing.T) {
 	clk := clock.NewFake(time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC))
 	cfg, err := config.Parse([]byte("retention: {transcripts: 0s, events: 0s, state_changes: 0s, messages: 0s}\n"), dir, dir)
 	require.NoError(t, err)
+	statetest.SeedState(t, filepath.Join(dir, "state.db"))
 	st, err := state.Open(ctx, &state.Options{Path: filepath.Join(dir, "state.db"), Logger: slog.New(slog.DiscardHandler), Clock: clk})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = st.Close() })

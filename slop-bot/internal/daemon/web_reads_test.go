@@ -8,6 +8,9 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
@@ -16,13 +19,12 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/registry"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
 	"github.com/lowaa/slop-factory/slop-bot/internal/transcript"
 	pb "github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1"
 	"github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1/webv1connect"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 type browser struct {
@@ -317,8 +319,7 @@ func TestWebScriptedWorker(t *testing.T) {
 	t.Parallel()
 	b := openBrowser(t, testPaths(t))
 
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
+	ctx := testwait.Context(t, "the web reads")
 	b.file(t, &api.NewTicket{Title: "test", Status: "open", Assign: true})
 	session, err := b.ctl.Next(ctx)
 	require.NoError(t, err)
@@ -433,8 +434,7 @@ func TestWebTranscriptHistory(t *testing.T) {
 func TestWebActivityPagedReplay(t *testing.T) {
 	t.Parallel()
 	b := openBrowser(t, testPaths(t))
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
+	ctx := testwait.Context(t, "the web reads")
 	snap := b.dashboard(t)
 	var seqs []int64
 	for range 70 {

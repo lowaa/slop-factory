@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
+	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
 )
 
 // Puppet makes the harness under test do things: the fake through its
@@ -61,7 +62,8 @@ type Subject struct {
 	// Workspace returns a fresh workspace for one conversation.
 	Workspace func(t *testing.T) *harness.Workspace
 	Puppet    Puppet
-	// Timeout bounds each step: a safety net, never a synchronisation.
+	// Timeout, when set, bounds a check's steps in testwait's place: for a
+	// real model, which can take longer.
 	Timeout time.Duration
 }
 
@@ -99,11 +101,10 @@ func Run(t *testing.T, new func(t *testing.T) *Subject) {
 
 func ctxFor(t *testing.T, s *Subject) context.Context {
 	t.Helper()
-	timeout := s.Timeout
-	if timeout == 0 {
-		timeout = 30 * time.Second
+	if s.Timeout == 0 {
+		return testwait.Context(t, "the conversation's steps")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := context.WithTimeout(context.Background(), s.Timeout)
 	t.Cleanup(cancel)
 	return ctx
 }

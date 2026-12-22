@@ -20,6 +20,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
+	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
 	webv1 "github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1"
 	"github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1/webv1connect"
 )
@@ -38,7 +39,7 @@ func mediaBrowser(t *testing.T, limit int64) *mediaClient {
 	d.opts.Config.Web = config.Web{Enabled: true, Listen: "127.0.0.1:0"}
 	d.opts.Config.Artifacts = config.ArtifactLimits{MaxBytes: limit, TotalBytes: limit}
 	run(t, d, p)
-	client := &http.Client{Transport: &http.Transport{}, Timeout: 10 * time.Second}
+	client := &http.Client{Transport: &http.Transport{}, Timeout: testwait.Limit}
 	t.Cleanup(client.CloseIdleConnections)
 	base := "http://" + d.WebAddr()
 	return &mediaClient{t: t, base: base, client: client, rpc: webv1connect.NewMediaServiceClient(client, base+"/api")}
@@ -198,7 +199,7 @@ func TestMediaInterruptedUpload(t *testing.T) {
 	conn, err := net.Dial("tcp4", addr)
 	require.NoError(t, err)
 	defer func() { _ = conn.Close() }()
-	require.NoError(t, conn.SetDeadline(time.Now().Add(10*time.Second)))
+	require.NoError(t, conn.SetDeadline(time.Now().Add(testwait.Limit)))
 	// 100 Continue synchronizes with the first body read, after reservation.
 	_, err = fmt.Fprintf(conn, "POST /media/attachments HTTP/1.1\r\nHost: %s\r\nOrigin: %s\r\nContent-Type: application/octet-stream\r\nX-File-Name: input\r\nContent-Length: 4\r\nExpect: 100-continue\r\n\r\n", addr, b.base)
 	require.NoError(t, err)

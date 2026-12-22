@@ -25,6 +25,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake/faketest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/registry"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/rpchost/rpchosttest"
+	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
 	"github.com/lowaa/slop-factory/slop-bot/internal/tickets/ticketservertest"
 )
 
@@ -144,11 +145,10 @@ func newE2EFrom(t *testing.T, h *harness, cfg string, clk clock.Clock) *e2e {
 }
 
 func (e *e2e) ctx() context.Context {
-	timeout := e.timeout
-	if timeout == 0 {
-		timeout = 20 * time.Second
+	if e.timeout == 0 {
+		return testwait.Step(e.t, "the end-to-end step")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := context.WithTimeout(context.Background(), e.timeout)
 	e.t.Cleanup(cancel)
 	return ctx
 }

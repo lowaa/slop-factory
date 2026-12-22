@@ -15,6 +15,7 @@ import (
 	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ticketsvc"
 	"github.com/lowaa/slop-factory/slop-bot/internal/transcript"
 	"github.com/lowaa/slop-factory/ticketing/ident"
@@ -170,13 +171,8 @@ func (s *sentEntries) Flush()                            {}
 
 func (s *sentEntries) next(t *testing.T) string {
 	t.Helper()
-	select {
-	case e := <-s.entries:
-		return e
-	case <-time.After(time.Minute): // a safety net, never a synchronisation
-		require.FailNow(t, "the follower streamed nothing")
-		return ""
-	}
+	e, _ := testwait.Recv(t, "an entry from the follower", s.entries)
+	return e
 }
 
 func (d *Daemon) observe(clk clock.Clock) *observeRoutes {

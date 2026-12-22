@@ -74,9 +74,9 @@ against the invariants) takes a few minutes under `-race`, so it is opt-in
 `slop-bot-explore` CI job runs it on every slop-bot change, and the mutation
 run turns it on (`mutation_baseline/env`). Run it after changing the machine's definition:
 `SLOP_BOT_EXPLORE=1 ./test.sh -count=1 ./internal/agents/agentfsm`.
-The mutation run also sets `SLOP_BOT_MUTATION=1`, under which
-`internal/agents`' fixture fails fast (a 10s step timeout, and the test
-binary ends at the first failure); it is not for ordinary runs.
+The mutation run also sets `SLOP_BOT_MUTATION=1`, under which tests fail
+fast (`internal/testwait`'s limit is 10s, and `internal/agents`' test binary
+ends at the first failure); it is not for ordinary runs.
 
 | Script | What it runs |
 | --- | --- |
@@ -388,7 +388,20 @@ The fake harness reads its wiring from `SLOP_BOT_FAKE_CONTROL`,
 `SLOP_BOT_FAKE_ID`, `SLOP_BOT_FAKE_HOOK_CMD` and `SLOP_BOT_FAKE_TRANSCRIPTS`.
 
 **Synchronise on events.** Tests wait on the event log, a channel or the
-fake clock, never on sleeps. The `Timeout` constants are safety nets.
+fake clock, never on sleeps.
+
+**Bound waits with `internal/testwait`.** Its limit only stops a hang, and
+fails the test saying what it waited for. It is one generous limit for every
+test, since a loaded machine can make any step take many times longer: don't
+pick a deadline of your own. Make a `testwait.Context` after the test's
+setup, so that opening a database or starting a daemon doesn't use it up.
+Where a timeout is the behaviour under test, keep it short, and let nothing
+else race it.
+
+**Start from a migrated database.** `sqlitextest.Open` and `Seed`
+(`ticketing/sqlitex`), and `statetest.Seed` for a daemon's paths, copy one
+that was migrated once per test binary: under `-race`, migrating from
+nothing takes a second or more.
 
 ### Live test gates
 

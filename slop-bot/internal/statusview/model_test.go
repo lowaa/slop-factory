@@ -17,6 +17,7 @@ import (
 	"github.com/lowaa/go-server-kit/clock/clocktest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/statusview"
+	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
 )
 
 var now = time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
@@ -187,7 +188,7 @@ func TestProgramViewGolden(t *testing.T) {
 	tm := teatest.NewTestModel(t, m, teatest.WithInitialTermSize(150, 12))
 	tm.Send(statusview.SnapshotMsg{Status: snapshot()})
 	tm.Send(tea.KeyPressMsg{Code: 'q', Text: "q"})
-	final := tm.FinalModel(t, teatest.WithFinalTimeout(10*time.Second))
+	final := tm.FinalModel(t, teatest.WithFinalTimeout(testwait.Limit))
 	golden.RequireEqual(t, []byte(final.View().Content))
 }
 

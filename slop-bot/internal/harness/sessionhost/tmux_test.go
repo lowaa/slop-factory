@@ -18,14 +18,12 @@ import (
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/sessionhost"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/sessionhost/tmuxtest"
+	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
 )
 
 func ctxFor(t *testing.T) context.Context {
 	t.Helper()
-	// A safety net, never a synchronisation.
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	t.Cleanup(cancel)
-	return ctx
+	return testwait.Context(t, "tmux")
 }
 
 // shell starts a session running script, with only PATH (and extra) set.
@@ -169,10 +167,10 @@ func TestPaneDeathWakesAWaiter(t *testing.T) {
 	// Status, not the signal, first: tmux 3.4 sometimes reaps (and so fires
 	// pane-died) only once Status makes it. There's no event for the
 	// death itself, so this waits on the tmux state, bounded.
-	require.Eventually(t, func() bool {
+	testwait.Until(t, "the pane to die", func() bool {
 		st, err := host.Status(ctx, "reads")
 		return err == nil && st.Dead
-	}, 10*time.Second, 5*time.Millisecond)
+	})
 	require.NoError(t, host.WaitExit(ctx, "reads"), "the pane-died hook signalled, and tmux kept it")
 	st, err := host.Status(ctx, "reads")
 	require.NoError(t, err)
@@ -215,10 +213,10 @@ func TestArgumentsAreLiteral(t *testing.T) {
 	assert.Equal(t, "val;", v)
 
 	require.NoError(t, host.SendText(ctx, "args", "x;"))
-	require.Eventually(t, func() bool {
+	testwait.Until(t, "the typed text, its ; kept", func() bool {
 		s, err := host.Capture(ctx, "args")
 		return err == nil && strings.Contains(s, "x;")
-	}, 10*time.Second, 5*time.Millisecond, "the typed text keeps its ;")
+	})
 
 	// tmux runs a one-element command through `sh -c`: here it must not be.
 	require.NoError(t, host.Start(ctx, &sessionhost.StartSpec{Name: "one", Argv: []string{"exit 7"}, Env: []string{"PATH=" + os.Getenv("PATH")}}))
@@ -249,7 +247,7 @@ func TestKeysTextAndPaste(t *testing.T) {
 	// Turn on bracketed paste, as a TUI does, and record the raw bytes the
 	// terminal delivers up to the final Enter.
 	dir := shell(ctx, t, host, "rec", `printf '\033[?2004h'; stty raw -echo; touch ready; dd bs=1 count=19 2>/dev/null | od -An -c > got.txt`)
-	require.Eventually(t, func() bool { _, err := os.Stat(filepath.Join(dir, "ready")); return err == nil }, 10*time.Second, 5*time.Millisecond)
+	testwait.Until(t, "the recorder to be ready", func() bool { _, err := os.Stat(filepath.Join(dir, "ready")); return err == nil })
 
 	require.NoError(t, host.SendText(ctx, "rec", "ab"))
 	require.NoError(t, host.Paste(ctx, "rec", "x\ny"))
@@ -268,10 +266,10 @@ func TestCaptureShowsTheScreen(t *testing.T) {
 	ctx := ctxFor(t)
 	host := tmuxtest.New(t)
 	shell(ctx, t, host, "show", `printf '⣷ esc to cancel\n'; exec sleep 1000`)
-	require.Eventually(t, func() bool {
+	testwait.Until(t, "UTF-8 on the screen, from a server started with no locale", func() bool {
 		screen, err := host.Capture(ctx, "show")
 		return err == nil && strings.Contains(screen, "⣷ esc to cancel")
-	}, 10*time.Second, 5*time.Millisecond, "UTF-8 survives a server started with no locale")
+	})
 }
 
 func TestTagsAttachAndMissingSessions(t *testing.T) {

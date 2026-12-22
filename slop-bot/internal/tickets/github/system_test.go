@@ -12,12 +12,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lowaa/go-server-kit/clock"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/execx"
+	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/local"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
@@ -215,13 +216,9 @@ func TestFeedAndRebinding(t *testing.T) {
 	f.reply("GET "+right+list, []issue{})
 	require.NoError(t, s.Start(ctx, ""))
 	require.ErrorIs(t, s.Start(ctx, ""), tickets.ErrAlreadyStarted)
-	select {
-	case ev := <-s.Events():
-		assert.Equal(t, ident.TicketID("alpha:42"), ev.Ticket)
-		assert.Equal(t, tickets.EventCreated, ev.Kind)
-	case <-time.After(10 * time.Second):
-		t.Fatal("no event")
-	}
+	ev, _ := testwait.Recv(t, "the ticket's event", s.Events())
+	assert.Equal(t, ident.TicketID("alpha:42"), ev.Ticket)
+	assert.Equal(t, tickets.EventCreated, ev.Kind)
 	require.NoError(t, s.Stop(ctx))
 	require.NoError(t, s.Close())
 	opts.Config.Repos[0].Project = "replacement/app"

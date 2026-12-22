@@ -15,6 +15,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake/faketest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/sessionhost/tmuxtest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/tuidriver"
+	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
@@ -54,8 +55,7 @@ func newRigTrusting(t *testing.T, trust time.Duration) *rig {
 	t.Helper()
 	clk := clock.NewFake(t0)
 	r := &rig{TUI: faketest.NewTUI(t, &faketest.TUIOptions{Clock: clk, PollInterval: poll, HookTrust: trust, ConfirmTimeout: confirm}), clk: clk}
-	ctx, cancel := context.WithTimeout(context.Background(), faketest.Timeout)
-	t.Cleanup(cancel)
+	ctx := testwait.Context(t, "the rig's steps")
 	r.ctx = ctx
 	return r
 }
@@ -91,10 +91,10 @@ func (r *rig) await(t *testing.T, rep string) *fake.Report {
 // itself, bounded.
 func (r *rig) idleOnScreen(t *testing.T) {
 	t.Helper()
-	require.Eventually(t, func() bool {
+	testwait.Until(t, "the fake's screen to show it idle", func() bool {
 		s, err := r.Host.Capture(r.ctx, fake.SessionName("a1"))
 		return err == nil && strings.Contains(s, "[fake] idle")
-	}, faketest.Timeout, 5*time.Millisecond)
+	})
 }
 
 // inTurn starts a turn, as the harness would on a prompt.
@@ -177,8 +177,7 @@ func TestAnInterruptPreemptsAPastesConfirmation(t *testing.T) {
 	assert.True(t, r.await(t, fake.RepKey).Dropped)
 	r.clk.BlockUntil(2) // the screen ticker, and the confirm timer
 
-	ctx, cancel := context.WithTimeout(r.ctx, 10*time.Second)
-	defer cancel()
+	ctx := testwait.Context(t, "the interrupt, which mustn't wait for the paste")
 	interrupted := make(chan error, 1)
 	go func() { interrupted <- r.conv.Interrupt(ctx) }()
 	select {

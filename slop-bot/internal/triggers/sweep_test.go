@@ -16,6 +16,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/state/statetest"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/memory"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
@@ -44,7 +45,9 @@ const week = 7 * 24 * time.Hour
 func fixture(t *testing.T) (*Options, *history, *clock.Fake) {
 	t.Helper()
 	clk := clock.NewFake(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
-	db, err := state.Open(t.Context(), &state.Options{Path: filepath.Join(t.TempDir(), "state.db"), Clock: clk, Logger: slog.New(slog.DiscardHandler)})
+	path := filepath.Join(t.TempDir(), "state.db")
+	statetest.SeedState(t, path)
+	db, err := state.Open(t.Context(), &state.Options{Path: path, Clock: clk, Logger: slog.New(slog.DiscardHandler)})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, db.Close()) })
 	ts := memory.NewStore(&tickets.Config{}, clk.Now).Open()

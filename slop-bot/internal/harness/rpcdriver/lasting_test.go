@@ -24,6 +24,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/rpchost"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/rpchost/rpchosttest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/sessionhost"
+	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
@@ -32,10 +33,7 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-const (
-	agent   = ident.AgentID("t1-a")
-	timeout = 30 * time.Second
-)
+const agent = ident.AgentID("t1-a")
 
 // countingCodec numbers the lines it decodes, so a line decoded twice, or
 // skipped, or a count not carried across daemons, shows in the text. The
@@ -146,22 +144,15 @@ func (r *rig) adopt() *rpcdriver.Conversation {
 func (r *rig) release() { require.NoError(r.t, os.WriteFile(r.go_, nil, 0o600)) }
 
 func ctx(t *testing.T) context.Context {
-	c, cancel := context.WithTimeout(context.Background(), timeout)
-	t.Cleanup(cancel)
-	return c
+	return testwait.Step(t, "the conversation's step")
 }
 
 // next is the next event, failing the test at the end of the stream.
 func next(t *testing.T, c harness.Conversation) harness.Event {
 	t.Helper()
-	select {
-	case ev, ok := <-c.Events():
-		require.True(t, ok, "the events ended")
-		return ev
-	case <-time.After(timeout):
-		require.FailNow(t, "no event")
-	}
-	return harness.Event{}
+	ev, ok := testwait.Recv(t, "an event", c.Events())
+	require.True(t, ok, "the events ended")
+	return ev
 }
 
 func say(t *testing.T, c harness.Conversation, text string) {
@@ -191,15 +182,11 @@ func rest(t *testing.T, c harness.Conversation) []string {
 	t.Helper()
 	var out []string
 	for {
-		select {
-		case ev, ok := <-c.Events():
-			if !ok {
-				return out
-			}
-			out = append(out, summary(ev))
-		case <-time.After(timeout):
-			require.FailNow(t, "the events never ended")
+		ev, ok := testwait.Recv(t, "the events to end", c.Events())
+		if !ok {
+			return out
 		}
+		out = append(out, summary(ev))
 	}
 }
 
@@ -217,8 +204,7 @@ func TestALetGoSessionIsTakenUpWhereItWasLeft(t *testing.T) {
 	say(t, c, "say a")
 	nextIs(t, c, "2:a")
 	say(t, c, "half b")
-	require.Eventually(t, func() bool { _, err := os.Stat(r.mark); return err == nil }, timeout, 5*time.Millisecond,
-		"the harness wrote half a line")
+	testwait.Until(t, "the harness to write half a line", func() bool { _, err := os.Stat(r.mark); return err == nil })
 
 	require.NoError(t, c.Close())
 	assert.Empty(t, rest(t, c), "the events end with no exit")

@@ -9,15 +9,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lowaa/go-server-kit/clock"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/hosts"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ticketsvc"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/local"
+	"github.com/lowaa/slop-factory/ticketing/sqlitex/sqlitextest"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
@@ -147,8 +148,10 @@ func newRig(t *testing.T) *rig {
 	cfg, err := config.Parse([]byte(baseYAML), "/c", "/h")
 	require.NoError(t, err)
 	require.Equal(t, 2, cfg.AutonomyBudget())
+	path := filepath.Join(t.TempDir(), "tickets.db")
+	sqlitextest.Seed(t, path, local.Migrations())
 	store, err := local.Open(context.Background(), &local.Options{
-		Path:   filepath.Join(t.TempDir(), "tickets.db"),
+		Path:   path,
 		Config: tickets.Config{},
 		Logger: slog.New(slog.DiscardHandler),
 		Clock:  clock.NewFake(time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC)),

@@ -7,18 +7,19 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
-	"time"
 
 	"connectrpc.com/connect"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/conversation"
 	"github.com/lowaa/slop-factory/slop-bot/internal/gitx/gitxtest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
+	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
 	pb "github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1"
 	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
 	"github.com/lowaa/slop-factory/ticketing/ident"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 const (
@@ -154,8 +155,7 @@ type chatStream = connect.ServerStreamForClient[pb.FollowChatResponse]
 
 func (b *browser) chatStream(t *testing.T, id, after int64) *chatStream {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
-	t.Cleanup(cancel)
+	ctx := testwait.Context(t, "the chat's steps")
 	st, err := b.FollowChat(ctx, streamRequest(b, &pb.FollowChatRequest{Id: id, After: after}))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = st.Close() })
@@ -199,10 +199,9 @@ func (b *browser) session(t *testing.T, ctx context.Context, expected string) *f
 
 func TestWebChatTabsAndRestart(t *testing.T) {
 	t.Parallel()
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
-	defer cancel()
 	p := testPaths(t)
 	b := openBrowser(t, p)
+	ctx := testwait.Context(t, "the chat's steps")
 	id := b.createChat(t, "chat", "global", "").Id
 	var wg sync.WaitGroup
 	results := make([]int64, 6)
@@ -259,6 +258,7 @@ func TestWebChatTabsAndRestart(t *testing.T) {
 		require.Error(t, tab.Err())
 	}
 	b = openBrowser(t, p)
+	ctx = testwait.Context(t, "the restarted chat's steps")
 	msgs = readUntil(t, b.chatStream(t, id, cursor), idle)
 	require.Len(t, msgs, 1)
 	assert.Contains(t, msgs[0].Body, "cancelled")
@@ -271,9 +271,8 @@ func TestWebChatTabsAndRestart(t *testing.T) {
 
 func TestWebChatControls(t *testing.T) {
 	t.Parallel()
-	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
-	defer cancel()
 	b := openBrowser(t, testPaths(t))
+	ctx := testwait.Context(t, "the chat's steps")
 	a := b.createChat(t, "first", "global", "").Id
 	ticket := b.file(t, &api.NewTicket{Title: "second"})
 	other := b.createChat(t, "second", "ticket", ticket).Id
@@ -336,9 +335,8 @@ func TestWebChatControls(t *testing.T) {
 
 func TestWebChatIdleRequiresReleasedTurn(t *testing.T) {
 	t.Parallel()
-	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
-	defer cancel()
 	b := openBrowser(t, testPaths(t))
+	ctx := testwait.Context(t, "the chat's steps")
 	id := b.createChat(t, "release", "global", "").Id
 	first := b.prompt(t, id, "before", send, 0)
 	s := b.session(t, ctx, "before")
@@ -356,9 +354,8 @@ func TestWebChatIdleRequiresReleasedTurn(t *testing.T) {
 
 func TestWebChatContinuation(t *testing.T) {
 	t.Parallel()
-	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
-	defer cancel()
 	b := openBrowser(t, testPaths(t))
+	ctx := testwait.Context(t, "the chat's steps")
 	id := b.createChat(t, "session", "global", "").Id
 	require.NoError(t, b.d.history.Update(ctx, id, &conversation.Change{NativeID: new(fake.MissingID)}))
 	first := b.prompt(t, id, "before", send, 0)

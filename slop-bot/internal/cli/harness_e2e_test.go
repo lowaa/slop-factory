@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -15,6 +14,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/doctor/doctortest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/execx"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
+	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
 )
 
 // newE2EWithFakes is newE2EWithConfig with the fake run as each of names.
@@ -174,10 +174,10 @@ func TestStatusHasTheDaemonsFailingChecks(t *testing.T) {
 	e := newE2EFrom(t, h, "user: ada\nharnesses: {claude-code: {}}\n", nil)
 
 	var out string
-	require.Eventually(t, func() bool {
+	testwait.Until(t, "the daemon's checks as it starts", func() bool {
 		out = e.h.ok(t, "status")
 		return strings.Contains(out, "failing check")
-	}, 10*time.Second, 10*time.Millisecond, "the daemon checks as it starts")
+	})
 	assert.Contains(t, out, "2 failing checks: `slop-bot doctor` says how to fix it")
 	assert.Contains(t, out, "harness claude-code, binary: claude isn't on PATH")
 	assert.Contains(t, out, "prerequisites, git: not on PATH")

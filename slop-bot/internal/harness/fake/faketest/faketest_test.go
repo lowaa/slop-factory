@@ -12,6 +12,7 @@ import (
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
+	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
 )
 
 func TestMain(m *testing.M) { Main(m) }
@@ -26,8 +27,7 @@ func TestAReportPassedOverIsHeldForTheCheckThatWantsIt(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			ctl := controller(t)
-			ctx, cancel := context.WithTimeout(context.Background(), Timeout)
-			defer cancel()
+			ctx := testwait.Context(t, "the puppet's steps")
 			conn, err := net.Dial("unix", ctl.Socket())
 			require.NoError(t, err)
 			t.Cleanup(func() { _ = conn.Close() })
@@ -61,8 +61,7 @@ func TestAStepThatFailsEndsTheWaitForAReport(t *testing.T) {
 func TestReplyGivesUpWhenTheFakeEndsBeforeItsScript(t *testing.T) {
 	t.Parallel()
 	ctl := controller(t)
-	ctx, cancel := context.WithTimeout(context.Background(), Timeout)
-	defer cancel()
+	ctx := testwait.Context(t, "the puppet's steps")
 	conn, err := net.Dial("unix", ctl.Socket())
 	require.NoError(t, err)
 	enc := json.NewEncoder(conn)
@@ -86,8 +85,7 @@ func TestReplyGivesUpWhenTheFakeEndsBeforeItsScript(t *testing.T) {
 func TestEndFakesHasAFakeLetGoOfExitOnItsOwn(t *testing.T) {
 	t.Parallel()
 	rig := NewTUI(t, &TUIOptions{})
-	ctx, cancel := context.WithTimeout(context.Background(), Timeout)
-	defer cancel()
+	ctx := testwait.Context(t, "the puppet's steps")
 	conv, err := rig.Harness.Start(ctx, Workspace(t, "a1"), nil)
 	require.NoError(t, err)
 	_, _, err = rig.Puppet.Started(ctx)

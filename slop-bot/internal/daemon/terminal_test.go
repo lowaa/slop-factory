@@ -24,6 +24,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/registry"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
 	pb "github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 )
@@ -65,8 +66,7 @@ type worker struct {
 
 func startWorker(t *testing.T, b *browser, ctl *fake.Controller) *worker {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), faketest.Timeout)
-	t.Cleanup(cancel)
+	ctx := testwait.Context(t, "the worker's steps")
 	b.file(t, &api.NewTicket{Title: "terminal", Status: "open", Assign: true})
 	rpc, err := ctl.Next(ctx)
 	require.NoError(t, err)
@@ -199,7 +199,7 @@ func TestTerminalHandover(t *testing.T) {
 
 func TestTerminalJoin(t *testing.T) {
 	t.Parallel()
-	rig := faketest.NewTUI(t, &faketest.TUIOptions{HookTrust: faketest.Timeout, ConfirmTimeout: faketest.Timeout})
+	rig := faketest.NewTUI(t, &faketest.TUIOptions{HookTrust: testwait.Limit, ConfirmTimeout: testwait.Limit})
 	b := terminalBrowser(t, testPaths(t), rig)
 	w := startWorker(t, b, rig.Ctl)
 	info := w.terminal()

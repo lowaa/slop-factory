@@ -11,14 +11,16 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/artifact"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths/pathstest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/state/statetest"
 	"github.com/lowaa/slop-factory/ticketing/ident"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 func TestDeliveryRechecksScopeWithoutCheckout(t *testing.T) {
@@ -26,6 +28,7 @@ func TestDeliveryRechecksScopeWithoutCheckout(t *testing.T) {
 	ctx := t.Context()
 	p := pathstest.Linux(t, t.TempDir(), "/run/test")
 	log := slog.New(slog.DiscardHandler)
+	statetest.SeedState(t, p.StateDB())
 	db, err := state.Open(ctx, &state.Options{Path: p.StateDB(), Logger: log, Clock: clock.Real{}})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = db.Close() })

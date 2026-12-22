@@ -19,6 +19,7 @@ import (
 	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
+	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
 )
 
 // Refusals a daemon answers with, by their status alone: the CLI's client
@@ -99,7 +100,7 @@ func TestHandBackRetriesOnTheClockThenGivesUp(t *testing.T) {
 
 // driveClock moves clk past each wait the code under test makes on it,
 // until done closes, and returns how many it moved past. A wait on the
-// wall clock never shows on clk, so it counts none; the minute is a safety
+// wall clock never shows on clk, so it counts none; testwait.Limit is a safety
 // net, never the synchronisation.
 func driveClock(t *testing.T, clk *clock.Fake, done <-chan struct{}) int {
 	t.Helper()
@@ -111,7 +112,7 @@ func driveClock(t *testing.T, clk *clock.Fake, done <-chan struct{}) int {
 			return n
 		case <-waited:
 			clk.Advance(retryMax)
-		case <-time.After(time.Minute):
+		case <-time.After(testwait.Limit):
 			require.FailNow(t, "nothing waits on the injected clock")
 			return n
 		}
@@ -178,7 +179,7 @@ func TestFollowEndsWithTheStreamOnceTheAttachIsOver(t *testing.T) {
 	select {
 	case _, open := <-out:
 		assert.False(t, open, "no frame came, only the close")
-	case <-time.After(time.Minute): // a safety net, never the synchronisation
+	case <-time.After(testwait.Limit): // a safety net, never the synchronisation
 		require.FailNow(t, "follow went on to reconnect")
 	}
 }

@@ -10,7 +10,6 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -34,6 +33,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths/pathstest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
 	"github.com/lowaa/slop-factory/slop-bot/internal/transcript/store"
 	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
 	"github.com/lowaa/slop-factory/ticketing/ident"
@@ -839,7 +839,7 @@ func newFixtureWith(t *testing.T, cfgYAML string, names []string, creds agents.C
 	require.NoError(t, f.mgr.Start(ctx))
 	stopInCleanup(t, func() *agents.Manager { return f.mgr })
 	closeInCleanup(t, ctl)
-	if mutating() {
+	if testwait.Mutating() {
 		// Registered last, so it runs first: the drains above would wait on
 		// what the broken run left open.
 		t.Cleanup(func() {
@@ -894,32 +894,10 @@ func (f *fixture) newManager(h agents.Harnesses) *agents.Manager {
 	return m
 }
 
-// ctx is a step's safety net, never a synchronisation: generous, for a
-// suite under -race and -coverpkg on a loaded machine, where one step
-// (thirty Tells, say) has outrun twenty seconds.
+// ctx bounds a step.
 func (f *fixture) ctx() context.Context {
-	ctx, cancel := context.WithTimeout(context.Background(), stepTimeout())
-	f.t.Cleanup(cancel)
-	return ctx
-}
-
-// mutationEnv marks a mutation run (mutation_baseline/env). A mutant that
-// breaks a step leaves its awaits waiting out their safety net, and
-// -failfast stops no test already started: every test here is parallel, so
-// one mutant cost a minute or more, of hundreds. Under it, a step's net is
-// shorter, and a fixture's first failure ends the test binary, as its
-// verdict (killed) is all a mutant's run needs.
-const mutationEnv = "SLOP_BOT_MUTATION"
-
-func mutating() bool { return os.Getenv(mutationEnv) == "1" }
-
-// stepTimeout is ctx's safety net. Ten seconds is still far past any step
-// with four mutants' builds and tests sharing a runner's cores.
-func stepTimeout() time.Duration {
-	if mutating() {
-		return 10 * time.Second
-	}
-	return time.Minute
+	f.t.Helper()
+	return testwait.Step(f.t, "the manager's step")
 }
 
 // file creates a ticket as the user.
@@ -977,12 +955,13 @@ func (f *fixture) inAnyOrder(waits ...func()) {
 	f.cursor = last
 }
 
-// published waits, for a move of an agent's state, until the agent has
-// published it: the move is logged first, and what the manager decides by
-// (whether it can be parked, or moved) is what the agent published.
+// published waits, for a move of an agent's state or a refused park, until
+// the agent has published it: the event is logged first, and what the
+// manager decides and reports by (whether the agent can be parked, or moved,
+// and what a drain waits for) is what the agent published.
 func (f *fixture) published(e *state.Event) {
 	f.t.Helper()
-	if string(e.Type) == agents.EventState && e.Agent != "" {
+	if e.Agent != "" && ofType("", agents.EventState, agents.EventParkRefused)(e) {
 		f.mgr.Handled(f.ctx(), e.Agent)
 	}
 }
@@ -1398,11 +1377,6 @@ func TestARestartedDaemonResumesTheConversation(t *testing.T) {
 	_ = tk
 }
 
-// cleanupBound is how long a test's closing Stop may drain, or its
-// controller take to disconnect the fakes: far past any the tests make, so
-// reaching it is a hang.
-const cleanupBound = 2 * time.Minute
-
 // stopInCleanup stops the manager get returns (read when the test ends, so
 // a restart's is the one stopped) once the test is done.
 func stopInCleanup(t *testing.T, get func() *agents.Manager) {
@@ -1424,19 +1398,7 @@ func closeInCleanup(t *testing.T, ctl *fake.Controller) {
 // package running into go test's timeout with no word of which test hung.
 func boundedCleanup(t *testing.T, what string, fn func()) {
 	t.Helper()
-	t.Cleanup(func() {
-		done := make(chan struct{})
-		go func() {
-			defer close(done)
-			fn()
-		}()
-		select {
-		case <-done:
-		case <-time.After(cleanupBound): // a safety net, never a synchronisation
-			buf := make([]byte, 8<<20)
-			t.Errorf("%s didn't return within %s; goroutines:\n%s", what, cleanupBound, buf[:runtime.Stack(buf, true)])
-		}
-	})
+	t.Cleanup(func() { testwait.Do(t, what, fn) })
 }
 
 // logBuffer is the manager's log, for a test to read what it warned of.
