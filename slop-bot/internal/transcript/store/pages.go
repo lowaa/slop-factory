@@ -132,9 +132,11 @@ type mark struct {
 }
 
 // index is where a transcript's entries are in its file. It holds no
-// conversation text, only offsets and what the parser carries. It grows
-// with a file that is appended to, and starts again for one that was
-// replaced or rewritten.
+// conversation text, only offsets and what the parser carries. Harnesses
+// append to a transcript or replace it, as Follower also relies on: a file
+// that grew past an unchanged tail was appended to, and anything else is
+// indexed afresh. Telling an edit further back as well would mean reading
+// the whole file at each page.
 type index struct {
 	path string
 
