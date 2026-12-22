@@ -10,7 +10,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -18,6 +17,7 @@ import (
 	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/scriptedmodel"
+	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
 )
 
 // scriptedEnv is tier 2's opt-in (slop-bot/tier2.sh) for running real
@@ -76,8 +76,7 @@ func scripted(t *testing.T) (*Harness, *harness.Workspace, *scriptedmodel.Server
 func TestScriptedTurnSteerInterruptAndResume(t *testing.T) {
 	t.Parallel()
 	h, ws, server := scripted(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-	defer cancel()
+	ctx := testwait.Context(t, "the scripted conversation")
 	// pi shows a steer to nobody before its next model call, but answers
 	// the prompt that carries it ("queued") as soon as it has taken it.
 	steered := make(chan struct{})

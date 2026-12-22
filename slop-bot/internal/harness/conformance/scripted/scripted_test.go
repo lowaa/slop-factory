@@ -1,7 +1,6 @@
 package scripted_test
 
 import (
-	"context"
 	"fmt"
 	"log/slog"
 	"net"
@@ -10,7 +9,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -20,15 +18,12 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/conformance/scripted"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake/faketest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/scriptedmodel"
+	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
 )
 
 // Tier 2: the conformance suite against the real harness CLIs, each pointed
 // at an in-process scripted model. Opt-in, since it needs the CLIs installed
 // (tier2.sh runs it, in Docker or natively); it spends no tokens.
-
-// A step's bound: a safety net for a stuck harness, never a wait. Each step
-// takes well under a second when it works.
-const stepTimeout = 60 * time.Second
 
 func TestMain(m *testing.M) {
 	scripted.ExecIfLauncher()
@@ -98,7 +93,6 @@ func (f *fixture) subject(h harness.AIHarness, extraEnv map[string]string) *conf
 		Harness:   f.puppet.Harness(h),
 		Workspace: func(*testing.T) *harness.Workspace { return f.ws },
 		Puppet:    f.puppet,
-		Timeout:   stepTimeout,
 	}
 }
 
@@ -177,7 +171,7 @@ func TestContainerNetworkIsolation(t *testing.T) {
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
 
 	// Addresses, not names: nothing here depends on DNS being cut off too.
-	dialer := &net.Dialer{Timeout: 3 * time.Second}
+	dialer := &net.Dialer{Timeout: testwait.Limit}
 	for _, addr := range []string{"1.1.1.1:443", "8.8.8.8:443", "[2606:4700:4700::1111]:443"} {
 		conn, err := dialer.DialContext(t.Context(), "tcp", addr)
 		if err == nil {
@@ -210,8 +204,7 @@ func TestContainerHarnessVersions(t *testing.T) {
 			if pin == "latest" {
 				t.Skip("HARNESS_LATEST=1 runs whatever is latest")
 			}
-			ctx, cancel := context.WithTimeout(t.Context(), stepTimeout)
-			defer cancel()
+			ctx := testwait.Context(t, "the version command")
 			out, err := exec.CommandContext(ctx, binary(t, name), "--version").CombinedOutput() // #nosec G204 -- the harness names above
 			require.NoError(t, err, string(out))
 			assert.Contains(t, string(out), pin, fmt.Sprintf("%s --version", name))
@@ -228,8 +221,7 @@ func TestContainerTmuxIsSupported(t *testing.T) {
 	if os.Getenv(scripted.ContainerEnv) != "1" {
 		t.Skipf("%s=1 is the container, which installs tmux", scripted.ContainerEnv)
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), stepTimeout)
-	defer cancel()
+	ctx := testwait.Context(t, "the version command")
 	out, err := exec.CommandContext(ctx, binary(t, "tmux"), "-V").CombinedOutput() // #nosec G204 -- a fixed command
 	require.NoError(t, err, string(out))
 	var major, minor int

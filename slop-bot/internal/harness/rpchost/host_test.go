@@ -21,6 +21,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/rpchost"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/rpchost/rpchosttest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/sessionhost"
+	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
@@ -29,14 +30,9 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// timeout is a safety net, never a synchronisation.
-const timeout = 60 * time.Second
-
 func ctx(t *testing.T) context.Context {
 	t.Helper()
-	c, cancel := context.WithTimeout(context.Background(), timeout)
-	t.Cleanup(cancel)
-	return c
+	return testwait.Step(t, "the host's step")
 }
 
 // echo echoes each line it reads, and says when it reads EOF.
@@ -129,15 +125,18 @@ func TestAHarnessThatExitsWhileNoDaemonReadsIsAdoptedToItsEnd(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, p.Detach(&rpchost.Handoff{}))
 	// Written by hand, as the daemon is away.
-	fifo, err := os.OpenFile(filepath.Join(p.Dir(), "stdin"), os.O_WRONLY, 0)
+	var fifo *os.File
+	require.True(t, testwait.Do(t, "the wrapper to hold its stdin", func() {
+		fifo, err = os.OpenFile(filepath.Join(p.Dir(), "stdin"), os.O_WRONLY, 0)
+	}))
 	require.NoError(t, err)
 	_, err = fifo.WriteString("x\n")
 	require.NoError(t, err)
 	require.NoError(t, fifo.Close())
-	require.Eventually(t, func() bool {
+	testwait.Until(t, "the harness to exit on its own", func() bool {
 		_, err := os.Stat(filepath.Join(p.Dir(), "exit"))
 		return err == nil
-	}, timeout, 10*time.Millisecond, "the harness exits on its own")
+	})
 
 	q, _, err := h.Adopt(ctx(t), agent)
 	require.NoError(t, err)
@@ -250,8 +249,7 @@ func TestAnOldSessionsLateExitDoesntEndTheNewOne(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(p.Release)
 	// The old wrapper's last act is recording the exit.
-	require.Eventually(t, func() bool { return syscall.Kill(wrapper, 0) != nil }, timeout, 10*time.Millisecond,
-		"the old wrapper has gone")
+	testwait.Until(t, "the old wrapper to go", func() bool { return syscall.Kill(wrapper, 0) != nil })
 
 	_, err = os.Stat(filepath.Join(p.Dir(), "exit"))
 	require.ErrorIs(t, err, os.ErrNotExist, "the new session isn't marked exited")
@@ -351,7 +349,10 @@ func TestASessionWhoseWrapperDiedIsEndedNotAdopted(t *testing.T) {
 	dir := p.Dir()
 	require.NoError(t, syscall.Mkfifo(filepath.Join(dir, "die"), 0o600))
 	require.NoError(t, p.Detach(&rpchost.Handoff{}))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "die"), []byte("now\n"), 0o600))
+	require.True(t, testwait.Do(t, "the stand-in wrapper to read its order to die", func() {
+		err = os.WriteFile(filepath.Join(dir, "die"), []byte("now\n"), 0o600)
+	}))
+	require.NoError(t, err)
 	require.NoError(t, tmux.WaitExit(ctx(t), rpchost.Session(agent)))
 
 	_, _, err = h.Adopt(ctx(t), agent)

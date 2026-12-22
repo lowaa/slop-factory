@@ -3,7 +3,9 @@ package daemon
 import (
 	"context"
 	"testing"
-	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
@@ -11,16 +13,14 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/conversation"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
 	"github.com/lowaa/slop-factory/slop-bot/internal/orchestrator"
+	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
 	"github.com/lowaa/slop-factory/ticketing/ident"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 func TestChatWithFullWorkerPools(t *testing.T) {
 	t.Setenv(api.AgentTokenEnv, "inherited")
 	b := openBrowser(t, testPaths(t))
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
-	defer cancel()
+	ctx := testwait.Context(t, "the chat's steps")
 	_, err := control.Call(ctx, b.cli, api.SetConcurrencyRoute, &api.ConcurrencySet{Set: map[string]int{config.KeyMaxActive: 1, config.KeyMaxLive: 2}})
 	require.NoError(t, err)
 	var target string
@@ -82,8 +82,7 @@ func TestChatDaemonRestart(t *testing.T) {
 	t.Parallel()
 	p := testPaths(t)
 	b := openBrowser(t, p)
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
-	defer cancel()
+	ctx := testwait.Context(t, "the chat's steps")
 	c, err := b.d.history.Create(ctx, &conversation.New{Scope: conversation.Scope{Kind: conversation.Global}, Title: "chat", Settings: conversation.Settings{Harness: "codex"}})
 	require.NoError(t, err)
 	prompt := orchestrator.Prompt{ConversationID: c.ID, RequestID: "1", Text: "question"}
@@ -96,6 +95,7 @@ func TestChatDaemonRestart(t *testing.T) {
 	require.NoError(t, b.stop())
 	require.ErrorIs(t, first.Wait(), context.Canceled)
 	b = openBrowser(t, p)
+	ctx = testwait.Context(t, "the restarted chat's steps")
 	prompt.RequestID = "2"
 	prompt.Text = "resume"
 	next, err := b.d.chats.Submit(ctx, ident.UserPrincipal(), prompt)

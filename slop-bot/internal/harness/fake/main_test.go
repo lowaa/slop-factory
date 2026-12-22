@@ -15,7 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake/faketest"
+	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
 )
 
 // inproc runs fake.Main in this process, so its protocol handling is
@@ -61,7 +61,7 @@ func (p *inproc) next(t *testing.T) map[string]any {
 		m := map[string]any{}
 		require.NoError(t, json.Unmarshal(line, &m))
 		return m
-	case <-time.After(faketest.Timeout):
+	case <-time.After(testwait.Limit):
 		require.FailNow(t, "no output from the fake")
 		return nil
 	}
@@ -129,8 +129,7 @@ func controlledWith(t *testing.T, extra map[string]string) (*inproc, *fake.Sessi
 		env[k] = v
 	}
 	p := startMain(t, nil, env)
-	ctx, cancel := context.WithTimeout(context.Background(), faketest.Timeout)
-	t.Cleanup(cancel)
+	ctx := testwait.Context(t, "the fake's steps")
 	s, err := ctl.Next(ctx)
 	require.NoError(t, err)
 	assert.Equal(t, "c1", s.ID)
@@ -140,8 +139,7 @@ func controlledWith(t *testing.T, extra map[string]string) (*inproc, *fake.Sessi
 func TestControlledCommandsWriteTheirEvents(t *testing.T) {
 	t.Parallel()
 	p, s := controlled(t)
-	ctx, cancel := context.WithTimeout(context.Background(), faketest.Timeout)
-	defer cancel()
+	ctx := testwait.Context(t, "the fake's steps")
 
 	for _, tc := range []struct {
 		cmd  fake.Command
@@ -177,8 +175,7 @@ func TestControlledCommandsWriteTheirEvents(t *testing.T) {
 func TestControlledRunReportsTheCommandsResult(t *testing.T) {
 	t.Parallel()
 	_, s := controlled(t)
-	ctx, cancel := context.WithTimeout(context.Background(), faketest.Timeout)
-	defer cancel()
+	ctx := testwait.Context(t, "the fake's steps")
 
 	r, err := s.Do(ctx, fake.Command{Cmd: fake.CmdRun, Argv: []string{"sh", "-c", "echo out; echo err >&2; exit 3"}})
 	require.NoError(t, err)
@@ -201,8 +198,7 @@ func TestControlledRunReportsTheCommandsResult(t *testing.T) {
 func TestControlledNoSteerTakesAMidTurnMessageAtTheTurnsEnd(t *testing.T) {
 	t.Parallel()
 	p, s := controlledWith(t, map[string]string{fake.EnvNoSteer: "1"})
-	ctx, cancel := context.WithTimeout(context.Background(), faketest.Timeout)
-	defer cancel()
+	ctx := testwait.Context(t, "the fake's steps")
 	turn := func(c fake.Command) {
 		t.Helper()
 		done := make(chan map[string]any, 1)
@@ -233,8 +229,7 @@ func TestControlledNoSteerTakesAMidTurnMessageAtTheTurnsEnd(t *testing.T) {
 func TestControlledInterruptEndsTheTurnUnlessIgnored(t *testing.T) {
 	t.Parallel()
 	p, s := controlled(t)
-	ctx, cancel := context.WithTimeout(context.Background(), faketest.Timeout)
-	defer cancel()
+	ctx := testwait.Context(t, "the fake's steps")
 	do := func(c fake.Command) map[string]any {
 		t.Helper()
 		done := make(chan map[string]any, 1)
@@ -266,8 +261,7 @@ func TestControlledInterruptEndsTheTurnUnlessIgnored(t *testing.T) {
 func TestControlledStdinCloseIsReportedAndExitsUnlessIgnored(t *testing.T) {
 	t.Parallel()
 	p, s := controlled(t)
-	ctx, cancel := context.WithTimeout(context.Background(), faketest.Timeout)
-	defer cancel()
+	ctx := testwait.Context(t, "the fake's steps")
 
 	_, err := s.Do(ctx, fake.Command{Cmd: fake.CmdIgnoreEOF, On: true})
 	require.NoError(t, err)
@@ -286,8 +280,7 @@ func TestControlledFakeExitsWhenTheControllerGoesAway(t *testing.T) {
 	ctl, err := fake.NewController()
 	require.NoError(t, err)
 	p := startMain(t, nil, map[string]string{fake.EnvControl: ctl.Socket()})
-	ctx, cancel := context.WithTimeout(context.Background(), faketest.Timeout)
-	defer cancel()
+	ctx := testwait.Context(t, "the fake's steps")
 	_, err = ctl.Next(ctx)
 	require.NoError(t, err)
 	require.NoError(t, ctl.Close())
@@ -297,8 +290,7 @@ func TestControlledFakeExitsWhenTheControllerGoesAway(t *testing.T) {
 func TestSessionErrors(t *testing.T) {
 	t.Parallel()
 	p, s := controlled(t)
-	ctx, cancel := context.WithTimeout(context.Background(), faketest.Timeout)
-	defer cancel()
+	ctx := testwait.Context(t, "the fake's steps")
 
 	// Expect names the unexpected report it got instead.
 	go p.send(t, map[string]string{"op": "user", "text": "x"})

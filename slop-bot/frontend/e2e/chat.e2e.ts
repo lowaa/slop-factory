@@ -4,9 +4,8 @@ import { questions } from "./attention.ts";
 import assert from "node:assert/strict";
 import { readdirSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
-import { test } from "node:test";
 import { chromium, type Page } from "playwright";
-import { fixture, workerStatus } from "./fixture.ts";
+import { scenario, stepTimeout, workerStatus } from "./fixture.ts";
 
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 const message = (page: Page) => page.getByRole("textbox", { name: "Message", exact: true });
@@ -128,11 +127,9 @@ async function expire(page: Page, home: string) {
   await page.getByText(/echo:Saved conversation excerpt/).waitFor();
 }
 
-await test("isolated orchestration survives busy workers, scope changes, provider loss and disconnected tabs", { timeout: 120000 }, async t => {
-  const box = fixture();
-  box.build();
+await scenario("isolated orchestration survives busy workers, scope changes, provider loss and disconnected tabs", async (t, box) => {
   const daemon = await box.start();
-  t.after(async () => { await daemon.stop(); box.clean(); });
+  t.after(async () => { await daemon.stop(); });
   box.cli("concurrency", "set", "max_active=1");
   box.cli("ticket", "create", "--title", "Busy worker", "--repo", "sample", "--assign", "--status", "open", "--model", "fixture/hold");
   const browser = await chromium.launch();
@@ -141,7 +138,7 @@ await test("isolated orchestration survives busy workers, scope changes, provide
   const phone = await browser.newPage({ colorScheme: "dark", isMobile: true, hasTouch: true, viewport: { width: 360, height: 720 } });
   const errors: Error[] = [];
   for (const page of [desktop, phone]) {
-    page.setDefaultTimeout(8000);
+    page.setDefaultTimeout(stepTimeout);
     page.on("pageerror", error => errors.push(error));
   }
   await desktop.goto(daemon.origin);
@@ -206,18 +203,16 @@ async function discussNew(phone: Page, id: string) {
   await phone.getByLabel("Send answer").fill("Blue");
 }
 
-await test("discuss one ask, confirm separately and reject a competing answer in an existing chat", { timeout: 120000 }, async t => {
-  const box = fixture();
-  box.build();
+await scenario("discuss one ask, confirm separately and reject a competing answer in an existing chat", async (t, box) => {
   const daemon = await box.start();
-  t.after(async () => { await daemon.stop(); box.clean(); });
+  t.after(async () => { await daemon.stop(); });
   box.cli("ticket", "create", "--title", "Choose palette", "--repo", "sample", "--assign", "--status", "open", "--model", "fixture/hold");
   const browser = await chromium.launch();
   t.after(() => browser.close());
   const desktop = await browser.newPage({ colorScheme: "light" });
   const phone = await browser.newPage({ colorScheme: "dark", isMobile: true, hasTouch: true, viewport: { width: 320, height: 680 } });
-  phone.setDefaultTimeout(10000);
-  desktop.setDefaultTimeout(10000);
+  phone.setDefaultTimeout(stepTimeout);
+  desktop.setDefaultTimeout(stepTimeout);
   await desktop.goto(daemon.origin + "/?view=agents");
   await desktop.getByText("working", { exact: true }).waitFor();
   const db = new DatabaseSync(join(box.env.XDG_STATE_HOME, "slop-bot", "state.db"));
@@ -257,17 +252,15 @@ await test("discuss one ask, confirm separately and reject a competing answer in
   box.cli("ticket", "cancel", "1");
 });
 
-await test("speech stays local until explicit confirmation and drops stale recognition", { timeout: 120000 }, async t => {
-  const box = fixture();
-  box.build();
+await scenario("speech stays local until explicit confirmation and drops stale recognition", async (t, box) => {
   const daemon = await box.start();
-  t.after(async () => { await daemon.stop(); box.clean(); });
+  t.after(async () => { await daemon.stop(); });
   const browser = await chromium.launch();
   t.after(() => browser.close());
   const desktop = await browser.newPage({ colorScheme: "light" });
   const phone = await browser.newPage({ colorScheme: "dark", isMobile: true, hasTouch: true, viewport: { width: 320, height: 680 } });
-  desktop.setDefaultTimeout(10000);
-  phone.setDefaultTimeout(10000);
+  desktop.setDefaultTimeout(stepTimeout);
+  phone.setDefaultTimeout(stepTimeout);
   const desktopAudio = await audio(desktop);
   const phoneAudio = await audio(phone);
   await desktop.goto(daemon.origin);

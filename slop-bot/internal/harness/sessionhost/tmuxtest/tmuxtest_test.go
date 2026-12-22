@@ -11,12 +11,11 @@ import (
 	"strconv"
 	"syscall"
 	"testing"
-	"time"
 
-	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/sessionhost"
+	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
 )
 
 // childSocket, set, makes TestAServerOutlivesNoTestProcess's child: a test
@@ -55,10 +54,11 @@ func TestAServerOutlivesNoTestProcess(t *testing.T) {
 	out, err := child.CombinedOutput()
 	require.NoError(t, err, "%s", out)
 
-	assert.Eventually(t, func() bool {
-		sessions, err := host.List(context.Background())
+	ctx := testwait.Step(t, "the server to end with its test process")
+	testwait.Until(t, "the server to end with its test process", func() bool {
+		sessions, err := host.List(ctx)
 		return err == nil && len(sessions) == 0
-	}, time.Minute, 10*time.Millisecond, "the server outlived its test process")
+	})
 }
 
 // A runner that kills the test's whole session, so that nothing a killed
@@ -105,10 +105,11 @@ func TestAServerOutlivesNoKilledSession(t *testing.T) {
 	require.NoError(t, exec.Command("pkill", "-KILL", "-s", strconv.Itoa(child.Process.Pid)).Run())
 	_ = child.Wait()
 
-	assert.Eventually(t, func() bool {
-		sessions, err := host.List(context.Background())
+	ctx := testwait.Step(t, "the server to end with its killed session")
+	testwait.Until(t, "the server to end with its killed session", func() bool {
+		sessions, err := host.List(ctx)
 		return err == nil && len(sessions) == 0
-	}, time.Minute, 10*time.Millisecond, "the server outlived its killed session")
+	})
 }
 
 // testSocket is a fresh socket name, of the shape the suite's servers use.

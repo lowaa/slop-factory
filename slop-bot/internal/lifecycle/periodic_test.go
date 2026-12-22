@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/go-server-kit/clock"
+	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
 )
 
 func TestPeriodicRunsAtStartThenEveryPeriodUntilStopped(t *testing.T) {
@@ -50,8 +51,7 @@ func TestPeriodicStopCancelsARunInProgress(t *testing.T) {
 	<-entered
 	// A safety net, not a synchronisation: a Stop that doesn't cancel the
 	// run gives up here instead of hanging the test.
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-	defer cancel()
+	ctx := testwait.Context(t, "Stop to cancel the run")
 	require.NoError(t, p.Stop(ctx))
 	select {
 	case <-p.Exited():

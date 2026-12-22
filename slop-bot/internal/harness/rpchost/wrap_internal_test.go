@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
+	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
 )
 
 // These run the wrapper in the test's process, with no tmux: the daemon's
@@ -50,7 +51,9 @@ func shSpec(t *testing.T, script string) *harness.LaunchSpec {
 func (w *wrapped) open(name string) *os.File {
 	w.t.Helper()
 	// Blocking: it returns once the wrapper has its end.
-	f, err := os.OpenFile(w.l.path(name), os.O_WRONLY, 0)
+	var f *os.File
+	var err error
+	require.True(w.t, testwait.Do(w.t, "the wrapper to hold its "+name, func() { f, err = os.OpenFile(w.l.path(name), os.O_WRONLY, 0) }))
 	require.NoError(w.t, err)
 	w.t.Cleanup(func() { _ = f.Close() })
 	return f
@@ -62,13 +65,8 @@ func (w *wrapped) output() *bufio.Reader {
 
 func (w *wrapped) exit() int {
 	w.t.Helper()
-	select {
-	case code := <-w.code:
-		return code
-	case <-time.After(60 * time.Second):
-		w.t.Fatal("the wrapper never ended")
-		return 0
-	}
+	code, _ := testwait.Recv(w.t, "the wrapper to end", w.code)
+	return code
 }
 
 func TestTheWrapperRunsTheHarnessOnItsFiles(t *testing.T) {

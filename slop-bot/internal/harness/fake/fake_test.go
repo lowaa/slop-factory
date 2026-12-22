@@ -15,6 +15,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/conformance"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake/faketest"
+	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
 	"github.com/lowaa/slop-factory/slop-bot/internal/transcript"
 )
 
@@ -43,8 +44,7 @@ func TestTheFakesTranscriptStreams(t *testing.T) {
 func TestTheNoSteerFakeTakesAHeldMessageAtAnInterrupt(t *testing.T) {
 	t.Parallel()
 	s := faketest.RPCNoSteerSubject(t)
-	ctx, cancel := context.WithTimeout(context.Background(), faketest.Timeout)
-	defer cancel()
+	ctx := testwait.Context(t, "the fake's steps")
 	conv, err := s.Harness.Start(ctx, s.Workspace(t), nil)
 	require.NoError(t, err)
 	defer func() { _ = conv.Stop(context.Background(), true) }()
@@ -74,8 +74,7 @@ func TestTheNoSteerFakeTakesAHeldMessageAtAnInterrupt(t *testing.T) {
 func TestAForcedStopEndsAnInProcessFakeRunningACommand(t *testing.T) {
 	t.Parallel()
 	s := faketest.InProcessSubject(t)
-	ctx, cancel := context.WithTimeout(context.Background(), faketest.Timeout)
-	defer cancel()
+	ctx := testwait.Context(t, "the fake's steps")
 	conv, err := s.Harness.Start(ctx, s.Workspace(t), nil)
 	require.NoError(t, err)
 	p := s.Puppet.(*faketest.Puppet)
@@ -163,8 +162,7 @@ func TestStopRightAfterSendWaitsForThatTurn(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			s := subject(t)
-			ctx, cancel := context.WithTimeout(context.Background(), faketest.Timeout)
-			defer cancel()
+			ctx := testwait.Context(t, "the fake's steps")
 			conv, err := s.Harness.Start(ctx, s.Workspace(t), nil)
 			require.NoError(t, err)
 			defer func() { _ = conv.Stop(context.Background(), true) }()
@@ -195,8 +193,7 @@ func TestTheFakeKeepsATranscriptAndReportsLimits(t *testing.T) {
 	s := faketest.RPCSubject(t)
 	h := s.Harness.(*fake.Harness)
 	h.TranscriptDir = t.TempDir()
-	ctx, cancel := context.WithTimeout(context.Background(), faketest.Timeout)
-	defer cancel()
+	ctx := testwait.Context(t, "the fake's steps")
 	conv, err := h.Start(ctx, s.Workspace(t), nil)
 	require.NoError(t, err)
 	defer func() { _ = conv.Stop(context.Background(), true) }()

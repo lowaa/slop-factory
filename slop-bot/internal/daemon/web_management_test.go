@@ -1,20 +1,20 @@
 package daemon
 
 import (
-	"context"
 	"sync"
 	"testing"
-	"time"
 
 	"connectrpc.com/connect"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
 	pb "github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 func (b *browser) detail(t *testing.T, id string) *pb.GetTicketResponse {
@@ -175,15 +175,12 @@ func TestWebConcurrency(t *testing.T) {
 
 func TestWebHandover(t *testing.T) {
 	t.Parallel()
-	// Only a guard against a hang: it spans two daemon starts and a session,
-	// which a loaded CI runner can take over 10s to get through.
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
-	defer cancel()
 	p := testPaths(t)
 	b := openBrowser(t, p)
-	require.NoError(t, b.d.state.Settings.SetHarnessLimit(ctx, &state.HarnessLimit{Harness: "codex", UsedPercent: 100, ReportedAt: b.d.opts.Clock.Now()}))
+	require.NoError(t, b.d.state.Settings.SetHarnessLimit(t.Context(), &state.HarnessLimit{Harness: "codex", UsedPercent: 100, ReportedAt: b.d.opts.Clock.Now()}))
 	require.NoError(t, b.stop())
 	b = openBrowser(t, p)
+	ctx := testwait.Context(t, "the handover's steps")
 	require.True(t, b.dashboard(t).Limits[0].Held)
 	id := b.file(t, &api.NewTicket{Title: "running", Status: "preparing", Assign: true})
 	session, err := b.ctl.Next(ctx)

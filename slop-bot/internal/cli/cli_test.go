@@ -22,6 +22,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/registry"
 	"github.com/lowaa/slop-factory/slop-bot/internal/logx"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
+	"github.com/lowaa/slop-factory/slop-bot/internal/state/statetest"
 )
 
 type harness struct {
@@ -160,6 +161,9 @@ func TestHealthWithoutADaemonNamesTheSocket(t *testing.T) {
 // returns once it serves. The returned stop waits for it to exit cleanly.
 func startDaemon(t *testing.T, h *harness) (stop func()) {
 	t.Helper()
+	p, err := paths.Resolve(h.deps.Env)
+	require.NoError(t, err)
+	statetest.Seed(t, p)
 	ready := make(chan *daemon.Daemon, 1)
 	daemonDeps := *h.deps
 	daemonDeps.newDaemon = func(o *daemon.Options) (*daemon.Daemon, error) {

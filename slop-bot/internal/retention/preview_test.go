@@ -16,6 +16,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
 	"github.com/lowaa/slop-factory/slop-bot/internal/retention"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/state/statetest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/transcript"
 	"github.com/lowaa/slop-factory/slop-bot/internal/transcript/store"
 	"github.com/lowaa/slop-factory/ticketing/ident"
@@ -46,6 +47,7 @@ func setup(t *testing.T) *fixture {
 
 func (f *fixture) open() {
 	log := slog.New(slog.DiscardHandler)
+	statetest.Seed(f.t, f.p)
 	st, err := state.Open(f.t.Context(), &state.Options{Path: f.p.StateDB(), Clock: f.clk, Logger: log})
 	require.NoError(f.t, err)
 	f.t.Cleanup(func() { _ = st.Close() })

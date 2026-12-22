@@ -22,12 +22,22 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths/pathstest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/state/statetest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/tickets/backends"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
+// testPaths is a daemon's paths, its databases there already.
 func testPaths(t *testing.T) *paths.Paths {
+	t.Helper()
+	p := freshPaths(t)
+	statetest.Seed(t, p)
+	return p
+}
+
+// freshPaths is the paths of a daemon that has never run.
+func freshPaths(t *testing.T) *paths.Paths {
 	t.Helper()
 	home := t.TempDir()
 	// The runtime dir is kept short: socket paths have a length limit.
@@ -91,7 +101,7 @@ func run(t *testing.T, d *Daemon, p *paths.Paths) func() error {
 
 func TestHealthAnswersOverTheSocket(t *testing.T) {
 	t.Parallel()
-	p := testPaths(t)
+	p := freshPaths(t)
 	run(t, newDaemon(t, p), p)
 
 	h, err := control.Call(context.Background(), userClient(p), api.HealthRoute, nil)

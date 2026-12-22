@@ -20,6 +20,7 @@ import (
 	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
+	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
 )
 
 func TestBlockingMasterSupportsDeadlines(t *testing.T) {
@@ -53,7 +54,7 @@ func TestHeartbeatRetriesTransientErrorsUntilLeaseLoss(t *testing.T) {
 		<-c.CloseRead(r.Context()).Done()
 	}))
 	defer server.Close()
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	ctx, cancel := context.WithCancel(testwait.Context(t, "the heartbeats"))
 	defer cancel()
 	c, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(server.URL, "http"), nil)
 	require.NoError(t, err)

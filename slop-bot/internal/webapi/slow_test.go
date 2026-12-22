@@ -14,8 +14,10 @@ import (
 	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
 	pb "github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1"
 	"github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1/webv1connect"
+	"github.com/lowaa/slop-factory/ticketing/sqlitex/sqlitextest"
 )
 
 // Force the TCP deadline into the past after the first flush. This
@@ -41,13 +43,10 @@ func (w *expiringWriter) Flush() {
 
 func TestSlowStreamReleasesHandler(t *testing.T) {
 	t.Parallel()
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
 	logger := slog.New(slog.DiscardHandler)
-	db, err := state.Open(ctx, &state.Options{Path: t.TempDir() + "/state.db", Logger: logger, Clock: clock.Real{}})
-	require.NoError(t, err)
+	db := state.New(sqlitextest.Open(t, state.Migrations()), clock.Real{})
 	defer func() { _ = db.Close() }()
-	srv, err := Listen(ctx, &config.Web{Enabled: true, Listen: "127.0.0.1:0"}, &feed{}, logger)
+	srv, err := Listen(t.Context(), &config.Web{Enabled: true, Listen: "127.0.0.1:0"}, &feed{}, logger)
 	require.NoError(t, err)
 	srv.Reads.Events = db.Events
 	released := make(chan bool, 1)
@@ -58,26 +57,24 @@ func TestSlowStreamReleasesHandler(t *testing.T) {
 		next.ServeHTTP(slow, r)
 		released <- slow.renewed
 	})
-	require.NoError(t, srv.Start(ctx))
-	defer func() { _ = srv.Stop(ctx) }()
+	require.NoError(t, srv.Start(t.Context()))
+	defer func() { _ = srv.Stop(context.Background()) }()
 	base := "http://" + srv.Addr()
 	client := &http.Client{Transport: &http.Transport{}}
 	defer client.CloseIdleConnections()
 	rpc := webv1connect.NewWebServiceClient(client, base+"/api")
 	req := connect.NewRequest(&pb.FollowActivityRequest{})
 	req.Header().Set("Origin", base)
+	ctx := testwait.Context(t, "the server to release the slow client")
 	stream, err := rpc.FollowActivity(ctx, req)
 	require.NoError(t, err)
 	defer func() { _ = stream.Close() }()
 	require.True(t, stream.Receive())
 	_, err = db.Events.Append(ctx, &state.NewEvent{Type: "agent.state"})
 	require.NoError(t, err)
-	select {
-	case renewed := <-released:
-		assert.True(t, renewed)
-	case <-ctx.Done():
-		t.Fatal("stream failed to release the slow client")
-	}
+	renewed, _ := testwait.Recv(t, "the server to release the slow client", released)
+	require.NoError(t, ctx.Err(), "the client's giving up released it, not the server")
+	assert.True(t, renewed)
 	assert.False(t, stream.Receive())
 	assert.Error(t, stream.Err())
 }

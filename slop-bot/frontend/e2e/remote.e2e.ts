@@ -1,11 +1,10 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { connect, createServer } from "node:net";
-import { test } from "node:test";
 import { chromium, type Page } from "playwright";
 import { audio } from "./speech.ts";
 import { terminalPeer } from "./terminal.ts";
-import { eventually, fixture } from "./fixture.ts";
+import { eventually, scenario, stepTimeout, type Fixture } from "./fixture.ts";
 import { gateway, origin } from "./gateway.ts";
 
 // Model an SSH local forward without a login, sshd or a second machine.
@@ -71,7 +70,7 @@ async function denied(page: Page, base: string, reason: string, { paths, termina
   }), terminal);
 }
 
-async function streamCheck(page: Page, box: ReturnType<typeof fixture>, drop: () => void) {
+async function streamCheck(page: Page, box: Fixture, drop: () => void) {
   const snapshot = (max: string) => page.waitForResponse(async response =>
     response.url().endsWith("/GetDashboard") && response.ok() && (await response.json()).maxLive === max);
   const live = snapshot("20");
@@ -140,7 +139,7 @@ async function checkMedia(page: Page) {
   return "/media/attachments/" + result.id + "/content";
 }
 
-async function handBack(page: Page, box: ReturnType<typeof fixture>) {
+async function handBack(page: Page, box: Fixture) {
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   box.cli("ticket", "create", "--title", "Remote worker", "--repo", "sample", "--assign", "--status", "open");
   await page.goto(origin + "/?view=watch");
@@ -170,11 +169,9 @@ async function dictate(page: Page) {
   assert.equal(await page.getByLabel("Message", { exact: true }).inputValue(), "Remote draft");
 }
 
-await test("remote browser through an isolated HTTPS gateway", { timeout: 120000 }, async t => {
-  const box = fixture();
+await scenario("remote browser through an isolated HTTPS gateway", async (t, box) => {
   let stop: (() => Promise<void>) | undefined;
-  t.after(async () => { await stop?.(); box.clean(); });
-  box.build();
+  t.after(async () => { await stop?.(); });
   terminalPeer(box);
   const daemon = await box.start(false, "0", origin);
   stop = daemon.stop;
@@ -187,7 +184,7 @@ await test("remote browser through an isolated HTTPS gateway", { timeout: 120000
   await assert.rejects(guest.goto(origin), /ERR_TUNNEL_CONNECTION_FAILED/);
   proxy.state.admitted = true;
   const context = await browser.newContext({ viewport: { width: 360, height: 720 }, isMobile: true, hasTouch: true, colorScheme: "dark" });
-  context.setDefaultTimeout(10000);
+  context.setDefaultTimeout(stepTimeout);
   await context.addCookies([proxy.cookie]);
   const page = await context.newPage();
   await page.goto(origin);

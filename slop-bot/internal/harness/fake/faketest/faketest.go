@@ -24,6 +24,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/sessionhost"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/sessionhost/tmuxtest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/tuidriver"
+	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
@@ -35,23 +36,16 @@ const ReexecEnv = "SLOP_BOT_FAKE_REEXEC"
 // hook the suite starts.
 const goRace = "atexit_sleep_ms=0"
 
-// Timeout bounds each step: a safety net, never a synchronisation. It is
-// generous because the whole suite runs under -race (and quality.sh's
-// -coverpkg) on a loaded machine, where every fake and every hook is a
-// start of this test binary: a step that takes a second idle has been seen
-// to take twenty.
-const Timeout = 60 * time.Second
-
 // Under the wall clock, the kit's own bounds are raised past anything a
 // loaded machine takes, so that a slow fake reads as slow, not as a
 // harness that failed: they are not what these tests are about.
 const (
 	// renderTimeout bounds a paste's showing on screen.
-	renderTimeout = Timeout / 2
+	renderTimeout = testwait.Limit / 2
 	// confirmTimeout bounds a key's confirmation. Only a fake told to drop
 	// submits needs the second press, and the tests that tell it to run on
 	// a fake clock.
-	confirmTimeout = Timeout / 2
+	confirmTimeout = testwait.Limit / 2
 	// hookTrust keeps the screen from overriding what a hook said for as
 	// long as a step may take. The fake reports everything by hook, and on
 	// the wall clock the screen would race the test's scripting: a prompt
@@ -59,7 +53,7 @@ const (
 	// as one that started no turn, and ends quietly. The poll still runs at
 	// the kit's interval, for the held-message retry and the exit watcher's
 	// back-off it also paces; the screen's own tests run on a fake clock.
-	hookTrust = Timeout
+	hookTrust = testwait.Limit
 )
 
 // Main is a test package's TestMain body.
@@ -146,7 +140,6 @@ func rpcSubject(t *testing.T, noSteer, inProcess bool) *conformance.Subject {
 		Harness:   h,
 		Workspace: func(t *testing.T) *harness.Workspace { return Workspace(t, "a1") },
 		Puppet:    &Puppet{ctl: ctl},
-		Timeout:   Timeout,
 	}
 }
 
@@ -207,20 +200,18 @@ func NewTUI(t *testing.T, opts *TUIOptions) *TUI {
 func EndFakes(t *testing.T, ctl *fake.Controller, host *sessionhost.Tmux) {
 	t.Helper()
 	_ = ctl.Close()
-	// Past Eventually's own bound, which is the one that should end the
-	// wait: a Status cut short by this one would read as an exit.
-	ctx, cancel := context.WithTimeout(context.Background(), 2*Timeout)
-	defer cancel()
+	ctx := testwait.Step(t, "the fakes to exit")
 	sessions, err := host.List(ctx)
 	assert.NoError(t, err, "listing the fakes to end")
 	for _, s := range sessions {
 		// A pane is kept once its process exits (remain-on-exit); a session
 		// or server gone has nothing left to wait for either. Any other
 		// error (a tmux call failing under load) proves nothing: asked again.
-		assert.Eventually(t, func() bool {
+		testwait.Until(t, fmt.Sprintf("fake %s to exit, its controller gone", s), func() bool {
 			st, err := host.Status(ctx, s)
-			return errors.Is(err, sessionhost.ErrNoSession) || errors.Is(err, sessionhost.ErrNoServer) || (err == nil && st.Dead)
-		}, Timeout, 5*time.Millisecond, "fake %s didn't exit when its controller went away", s)
+			// A Status cut short would read as an exit.
+			return ctx.Err() == nil && (errors.Is(err, sessionhost.ErrNoSession) || errors.Is(err, sessionhost.ErrNoServer) || (err == nil && st.Dead))
+		})
 	}
 }
 
@@ -231,7 +222,6 @@ func TUISubject(t *testing.T) *conformance.Subject {
 		Harness:   rig.Harness,
 		Workspace: func(t *testing.T) *harness.Workspace { return Workspace(t, "a1") },
 		Puppet:    rig.Puppet,
-		Timeout:   Timeout,
 	}
 }
 

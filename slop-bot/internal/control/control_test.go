@@ -27,6 +27,7 @@ import (
 	pb "github.com/lowaa/slop-factory/slop-bot/internal/api/gen/slopbot/controltest/v1"
 	pbconnect "github.com/lowaa/slop-factory/slop-bot/internal/api/gen/slopbot/controltest/v1/controltestv1connect"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api/rpc"
+	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
@@ -458,7 +459,7 @@ func TestTheClientRefusesAnAnswerWithoutAnAPIVersion(t *testing.T) {
 	sock := filepath.Join(shortDir(t), "s.sock")
 	l, err := net.Listen("unix", sock)
 	require.NoError(t, err)
-	srv := &http.Server{ReadHeaderTimeout: time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := &http.Server{ReadHeaderTimeout: testwait.Limit, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set(VersionHeader, "old")
 		WriteJSON(w, http.StatusOK, echo{Text: "hello"})
 	})}

@@ -7,9 +7,11 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"connectrpc.com/connect"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/artifact"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
@@ -18,10 +20,9 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/registry"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
 	pb "github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1"
 	"github.com/lowaa/slop-factory/ticketing/ident"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 func filesBrowser(t *testing.T, p *paths.Paths, caps harness.FileCapabilities) *browser {
@@ -52,9 +53,8 @@ func received(t *testing.T, ctx context.Context, s *fake.Session) *fake.Report {
 func TestWebFilesResume(t *testing.T) {
 	t.Parallel()
 	p := testPaths(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
-	defer cancel()
 	b := filesBrowser(t, p, harness.FileCapabilities{NativeImages: true, ToolFiles: true})
+	ctx := testwait.Context(t, "the chat's steps")
 	id := b.createChat(t, "files", "global", "").Id
 	const image = "\x89PNG\r\n\x1a\n"
 	const video = "\x1a\x45\xdf\xa3"
@@ -94,6 +94,7 @@ func TestWebFilesResume(t *testing.T) {
 	assert.NoFileExists(t, got.Files[1].Path)
 	require.NoError(t, b.stop())
 	b = filesBrowser(t, p, harness.FileCapabilities{})
+	ctx = testwait.Context(t, "the restarted chat's steps")
 	again, err := b.SendPrompt(ctx, connect.NewRequest(req))
 	require.NoError(t, err)
 	assert.Equal(t, response.Msg.MessageId, again.Msg.MessageId)
@@ -150,9 +151,8 @@ func TestWebFilesScope(t *testing.T) {
 
 func TestWebFollowupFiles(t *testing.T) {
 	t.Parallel()
-	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
-	defer cancel()
 	b := filesBrowser(t, testPaths(t), harness.FileCapabilities{ToolFiles: true})
+	ctx := testwait.Context(t, "the chat's steps")
 	id := b.createChat(t, "followups", "global", "").Id
 	first := b.prompt(t, id, "work", send, 0)
 	s := b.session(t, ctx, "work")

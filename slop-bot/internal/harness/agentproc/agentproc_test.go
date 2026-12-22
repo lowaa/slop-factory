@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
+	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
 )
 
 func sh(t *testing.T, script string) *harness.LaunchSpec {
@@ -68,7 +69,7 @@ func TestKillReachesTheWholeGroup(t *testing.T) {
 	assert.Equal(t, 128+int(syscall.SIGKILL), p.ExitCode())
 	// The grandchild is gone (or a zombie awaiting init): signal 0 fails, or
 	// it reports as not ours. Wait for it via its pid's absence.
-	assert.Eventually(t, func() bool { return syscall.Kill(grandchild, 0) != nil }, testWait, testTick)
+	testwait.Until(t, "the grandchild to go", func() bool { return syscall.Kill(grandchild, 0) != nil })
 }
 
 // Once the harness itself has exited, a Kill still reaches what it left in
@@ -94,8 +95,7 @@ func TestKillAfterTheLeaderExitedReachesTheRestOfTheGroup(t *testing.T) {
 		_, err := io.ReadAll(r)
 		ended <- err
 	}()
-	ctx, cancel := context.WithTimeout(context.Background(), testWait)
-	defer cancel()
+	ctx := testwait.Context(t, "the process to end")
 	select {
 	case err := <-ended:
 		require.NoError(t, err)
@@ -188,8 +188,7 @@ func TestAChildHoldingStderrDoesntHideTheExit(t *testing.T) {
 	require.NoError(t, err)
 	readOrphan(t, p, bufio.NewReader(p.Stdout))
 
-	ctx, cancel := context.WithTimeout(context.Background(), testWait)
-	defer cancel()
+	ctx := testwait.Context(t, "the process to end")
 	select {
 	case <-p.Done():
 	case <-ctx.Done():
@@ -215,8 +214,7 @@ func TestAChildHoldingStdoutDoesntHideTheEnd(t *testing.T) {
 		_, err := io.ReadAll(r)
 		ended <- err
 	}()
-	ctx, cancel := context.WithTimeout(context.Background(), testWait)
-	defer cancel()
+	ctx := testwait.Context(t, "the process to end")
 	select {
 	case err := <-ended:
 		// Closing the read end past the drain bound is how the reader is
@@ -225,7 +223,7 @@ func TestAChildHoldingStdoutDoesntHideTheEnd(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("the reader never reached the end of stdout")
 	}
-	assert.Eventually(t, func() bool { return syscall.Kill(orphan, 0) != nil }, testWait, testTick, "the child holding stdout is gone")
+	testwait.Until(t, "the child holding stdout to go", func() bool { return syscall.Kill(orphan, 0) != nil })
 }
 
 // readOrphan reads the pid the script echoes of the child it leaves behind,

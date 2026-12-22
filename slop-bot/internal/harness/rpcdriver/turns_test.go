@@ -16,6 +16,7 @@ import (
 	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/conformance"
+	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
 )
 
 // rawCodec reports what each line names, as a codec reports its
@@ -61,8 +62,7 @@ func TestAMessageACodecResentIsUndeliveredUntilWritten(t *testing.T) {
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { c.proc.Kill() })
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
+	ctx := testwait.Context(t, "the conversation's steps")
 	select {
 	case <-codec.resent:
 	case <-ctx.Done():
@@ -147,8 +147,7 @@ func TestTheKitBracketsTurnsWhateverTheCodecReports(t *testing.T) {
 func TestAGracefulStopWaitingOnATurnEndsWithTheExit(t *testing.T) {
 	t.Parallel()
 	c := startRaw(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
+	ctx := testwait.Context(t, "the conversation's steps")
 	require.NoError(t, c.Send(ctx, &harness.Message{Text: "start"}))
 	for ev := range c.Events() {
 		if ev.Kind == harness.TurnStarted {
@@ -185,8 +184,7 @@ func TestASendWaitsForTheHarnessOnlyUntilItsCtxEnds(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { c.proc.Kill() })
 
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
+	ctx := testwait.Context(t, "the conversation's steps")
 	ended, end := context.WithCancel(ctx)
 	end()
 	sent := make(chan error, 1)
@@ -214,8 +212,7 @@ func TestASendReturnsOnceItsLinesAreWritten(t *testing.T) {
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { c.proc.Kill() })
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
+	ctx := testwait.Context(t, "the conversation's steps")
 
 	for range 3 {
 		require.NoError(t, c.Send(ctx, &harness.Message{Text: strings.Repeat("x", 1<<20)}))
@@ -272,8 +269,7 @@ func TestAMessageStillQueuedAtTheExitIsUndelivered(t *testing.T) {
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { c.proc.Kill() })
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
+	ctx := testwait.Context(t, "the conversation's steps")
 
 	read := &harness.Message{Text: "first", IDs: []int64{1}}
 	require.NoError(t, c.Send(ctx, read))

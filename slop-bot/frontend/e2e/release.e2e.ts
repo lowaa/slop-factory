@@ -1,11 +1,10 @@
 import assert from "node:assert/strict";
 import { appendFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { test } from "node:test";
 import { chromium, type Page } from "playwright";
-import { fixture, workerStatus } from "./fixture.ts";
+import { scenario, stepTimeout, workerStatus, type Fixture } from "./fixture.ts";
 
-type Box = ReturnType<typeof fixture>;
+type Box = Fixture;
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 
 // Only the worker runs in this worktree. Exercise its real CLI identity
@@ -145,11 +144,9 @@ async function cleanup(page: Page, phone: Page, path: string) {
   await page.getByText(/echo:Check palette work/).waitFor();
 }
 
-await test("packaged CLI ticket through discussion, approval, worker feedback and history", { timeout: 120000 }, async t => {
-  const box = fixture();
+await scenario("packaged CLI ticket through discussion, approval, worker feedback and history", async (t, box) => {
   let daemon: Awaited<ReturnType<Box["start"]>>;
-  t.after(async () => { await daemon?.stop(); box.clean(); });
-  box.build();
+  t.after(async () => { await daemon?.stop(); });
   publisher(box.home);
   daemon = await box.start(false, null);
   assert.equal(daemon.origin, "");
@@ -163,12 +160,12 @@ await test("packaged CLI ticket through discussion, approval, worker feedback an
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: "light" });
   const desktop = await context.newPage();
   const phone = await browser.newPage({ viewport: { width: 360, height: 720 }, isMobile: true, hasTouch: true, colorScheme: "dark" });
-  for (const page of [desktop, phone]) page.setDefaultTimeout(10000);
+  for (const page of [desktop, phone]) page.setDefaultTimeout(stepTimeout);
   box.cli("ticket", "assign", "1");
   await desktop.goto(daemon.origin);
   await discuss(desktop);
   const other = await context.newPage();
-  other.setDefaultTimeout(10000);
+  other.setDefaultTimeout(stepTimeout);
   await other.goto(desktop.url());
   await button(desktop, "Approve merge…").waitFor();
   const agent = await approve(other, box);

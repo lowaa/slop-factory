@@ -24,6 +24,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/rpchost/rpchosttest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/sessionhost"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
+	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
@@ -116,9 +117,9 @@ func TestAHostedAgentWorksATicketThroughTheDaemon(t *testing.T) {
 	e.do(s, fake.CmdTurnEnd)
 	e.await("agent.finished", nil)
 	// Its stop closes stdin, which reaches the fake through the wrapper.
-	require.Eventually(t, func() bool {
+	testwait.Until(t, "the session to go with its agent", func() bool {
 		return !slices.Contains(e.sessions(), rpchost.Session(ident.AgentID(agent)))
-	}, 20*time.Second, 10*time.Millisecond, "the session goes with it")
+	})
 	_, err := os.Stat(e.host.AgentDir(ident.AgentID(agent)))
 	assert.ErrorIs(t, err, os.ErrNotExist, "and its files")
 }

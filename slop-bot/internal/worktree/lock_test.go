@@ -10,7 +10,6 @@ import (
 	"sync"
 	"syscall"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -18,6 +17,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/gitx"
 	"github.com/lowaa/slop-factory/slop-bot/internal/gitx/gitxtest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/testexec"
+	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
 )
 
 // blockHookIn installs a post-checkout hook in repo that, in the worktree
@@ -55,8 +55,7 @@ func TestABlockedHookDoesNotStallOtherTicketsOnTheRepo(t *testing.T) {
 	})
 
 	// A safety net, never a synchronisation: past it, the lock stalled them.
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
+	ctx := testwait.Context(t, "the other tickets' worktrees, which a stuck hook must not hold up")
 	_, err := f.m.Create(ctx, "73", []string{"a"}, "a")
 	require.NoError(t, err, "a create waited on the stuck hook")
 	_, err = f.m.Check(ctx, "72", done)

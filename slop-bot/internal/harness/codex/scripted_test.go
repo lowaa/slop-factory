@@ -7,7 +7,6 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -15,6 +14,7 @@ import (
 	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/scriptedmodel"
+	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
 )
 
 // scriptedEnv is tier 2's opt-in (slop-bot/tier2.sh) for tests that run real
@@ -54,8 +54,7 @@ func TestScriptedModelTurn(t *testing.T) {
 		Config: []string{"check_for_update_on_startup=false", "analytics.enabled=false", "feedback.enabled=false"},
 	}
 	ws := &harness.Workspace{Dir: t.TempDir(), Permissive: true, Model: "scripted-model-1", Briefing: "BRIEFING-MARKER-91"}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-	defer cancel()
+	ctx := testwait.Context(t, "the scripted conversation")
 	conv, err := h.Start(ctx, ws, nil)
 	require.NoError(t, err)
 	defer func() { _ = conv.Stop(context.Background(), true) }()
