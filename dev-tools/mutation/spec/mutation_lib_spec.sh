@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # Parameters rows read as commands to shellcheck, and the stubs read the
 # STUB_ variables an example sets.
-# shellcheck disable=SC2215,SC2034,SC2329 # SC2329: shellspec calls helpers by name (The result of function ...)
+# shellcheck disable=SC2215,SC2288,SC2034,SC2329 # SC2329: shellspec calls helpers by name (The result of function ...)
 
 Describe 'mutation_lib.sh'
   Include ./mutation_lib.sh
