@@ -77,6 +77,9 @@ type StopConv struct {
 	WaitForTurn bool
 	Grace       time.Duration
 	Force       bool
+	// Interrupt interrupts the turn under way first, where a park waits for
+	// one to end. A person in the TUI session refuses that too.
+	Interrupt bool
 	// Ending is an end's stop, which nothing refuses: a person in a TUI
 	// session doesn't keep it running, as it would a park.
 	Ending bool
@@ -127,6 +130,9 @@ type ResumeConv struct {
 	// before resuming by id: a recovery, an unpark or a restart. A
 	// hand-back's resume never does: its session is the person's, gone.
 	Adopt bool
+	// AdoptOnly takes such a session back but starts nothing when there is
+	// none (ResumeFailed.NoSession): the host is draining.
+	AdoptOnly bool
 }
 
 // Finish asks for the ticket to be moved to done, with the summary:
@@ -145,6 +151,8 @@ const (
 	NoticeRepos
 	NoticeLimitReset
 	NoticeContinue
+	// NoticeTurnCut is a turn cut short because the host was being drained.
+	NoticeTurnCut
 )
 
 // Notify asks for a notice to be queued for the agent. Deliveries are
@@ -230,20 +238,20 @@ const (
 )
 
 // Reply answers Call with Value or Err. The actor routes it to the caller
-// (fsmactor.Replier).
+// (chartactor.Replier).
 type Reply struct {
 	Call  CallID
 	Value any
 	Err   error
 }
 
-// Reply implements fsmactor.Replier.
+// Reply implements chartactor.Replier.
 func (r Reply) Reply() (CallID, any, error) { return r.Call, r.Value, r.Err }
 
-// Defer says Call is answered by a later Reply (fsmactor.Deferrer).
+// Defer says Call is answered by a later Reply (chartactor.Deferrer).
 type Defer struct{ Call CallID }
 
-// Defer implements fsmactor.Deferrer.
+// Defer implements chartactor.Deferrer.
 func (d Defer) Defer() CallID { return d.Call }
 
 // The errors a Reply carries.
@@ -267,7 +275,7 @@ var (
 // then the end (RunEnd).
 //
 // A delivery takes a slot by the published status (a slot a hand-back
-// carries, a park or a drain under way). A delivery's outcome lets go of
+// carries, a park or a daemon stop under way). A delivery's outcome lets go of
 // the slot that delivery claimed only as the status that counts its turn
 // goes out, so a redelivery run before the publish would find the claim
 // still held. A recovery asks whether the agent runs again already. A

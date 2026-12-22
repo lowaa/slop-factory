@@ -739,3 +739,19 @@ func TestServicePATHThatDiffersWarns(t *testing.T) {
 	assert.Equal(t, doctor.Warn, res.Level)
 	assert.Contains(t, res.Fix, "re-run slop-bot install")
 }
+
+// A running daemon has its socket and its service, so it asks only about
+// what can go wrong under it.
+func TestTheDaemonLeavesOutThePlatformChecks(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "linux")
+	f.opts.InDaemon, f.opts.Service = true, nil
+	groups := map[string]bool{}
+	for _, res := range f.run().Results {
+		groups[res.Group] = true
+	}
+	assert.NotContains(t, groups, "platform")
+	assert.Contains(t, groups, "prerequisites")
+	assert.Contains(t, groups, "harness claude-code")
+	assert.Contains(t, groups, "repos")
+}

@@ -647,29 +647,19 @@ func TestServerRequestsAreApproved(t *testing.T) {
 	}
 }
 
-func TestServerRequestsAreDeclinedWithoutPermissiveMode(t *testing.T) {
+func TestWhatTheUserIsntAskedIsDeclinedWithoutPermissiveMode(t *testing.T) {
 	t.Parallel()
-	cases := map[string]string{
-		protocol.MethodItemCommandExecutionRequestApproval: `{"decision":"decline"}`,
-		protocol.MethodItemFileChangeRequestApproval:       `{"decision":"decline"}`,
-		protocol.MethodApplyPatchApproval:                  `{"decision":{"denied":{"rejection":"` + rejection + `"}}}`,
-		protocol.MethodExecCommandApproval:                 `{"decision":{"denied":{"rejection":"` + rejection + `"}}}`,
-		protocol.MethodItemPermissionsRequestApproval:      `{"permissions":{},"scope":"turn"}`,
-		protocol.MethodMcpServerElicitationRequest:         `{"action":"decline"}`,
-		protocol.MethodItemToolRequestUserInput:            `{"answers":{}}`,
-	}
-	for m, result := range cases {
+	for m, result := range map[string]string{
+		protocol.MethodMcpServerElicitationRequest: `{"action":"decline"}`,
+		protocol.MethodItemToolRequestUserInput:    `{"answers":{}}`,
+	} {
 		t.Run(m, func(t *testing.T) {
 			t.Parallel()
-			ws := &harness.Workspace{Dir: "/ws"}
-			opts := &codecOptions{}
-			opts.start, opts.resumeParams = threadParams(ws, false)
-			f := newFixture(t, opts)
-			_, err := f.c.Decode([]byte(`{"id":1,"method":"`+m+`","params":{"permissions":{"network":{"enabled":true}}}}`), f.w)
+			f := sandboxedFixture(t, nil)
+			evs, err := f.decode([]byte(`{"id":1,"method":"` + m + `","params":{}}`))
 			require.NoError(t, err)
-			got := f.p.sent[len(f.p.sent)-1]
-			assert.Nil(t, got.Error)
-			assert.JSONEq(t, result, string(got.Result), "a sandboxed agent is never escalated")
+			assert.Empty(t, evs)
+			assert.JSONEq(t, result, f.answers()["1"])
 		})
 	}
 }

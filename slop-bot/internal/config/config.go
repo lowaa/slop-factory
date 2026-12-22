@@ -52,6 +52,7 @@ type Config struct {
 	Retention        Retention                 `yaml:"retention"`
 	Web              Web                       `yaml:"web"`
 	Doctor           Doctor                    `yaml:"doctor"`
+	Host             Host                      `yaml:"host"`
 	// LogLevel is the daemon's: debug, info, warn or error. SLOP_BOT_LOG
 	// overrides it for one run.
 	LogLevel string `yaml:"log_level"`
@@ -667,6 +668,7 @@ func (c *Config) validate() error {
 	c.validateRepos(v)
 	c.validateWeb(v)
 	c.validateLimits(v)
+	c.validateHost(v)
 	if _, err := logx.ParseLevel(c.LogLevel); err != nil {
 		v.add("log_level: %v", err)
 	}

@@ -108,6 +108,11 @@ repos: []
 #   listen: 127.0.0.1:7842
 #   token: change-me
 
+# What this machine provides to tickets that need it (ticket create --need
+# gpu), and its name, for pinning one to it (--need host:<name>). A blank name
+# is the hostname.
+# host: {name: "", provides: []}
+
 # Binaries your workflow needs, for ` + "`slop-bot doctor`" + ` to check, e.g. [gh].
 doctor:
   require: []

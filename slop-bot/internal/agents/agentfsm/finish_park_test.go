@@ -13,13 +13,13 @@ import (
 
 // A Finish takes the declaration it carries out, so a turn's end while it
 // is owed issues no second, whatever the Lifecycle is doing: finishing,
-// attaching or draining.
+// attaching or stopping with the daemon.
 func TestAFinishIsIssuedOnce(t *testing.T) {
 	t.Parallel()
 	for name, meanwhile := range map[string]func(r *harnessRun){
 		"finishing": func(*harnessRun) {},
 		"attaching": func(r *harnessRun) { r.fire(Attach{When: now(), Call: 7, Holder: "cli", Plan: PlanHandOver}) },
-		"draining":  func(r *harnessRun) { r.fire(DrainBegun{When: now()}) },
+		"stopping":  func(r *harnessRun) { r.fire(StopBegun{When: now()}) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -53,13 +53,13 @@ func TestAnAttachRecordsItsNow(t *testing.T) {
 		effectsOf[Record](effects))
 }
 
-// A park a drain overtook still records the park when its stop completes:
+// A park a daemon stop overtook still records the park when its stop completes:
 // the agent is parked for the next daemon either way.
-func TestAParkADrainOvertookIsRecorded(t *testing.T) {
+func TestAParkAStopOvertookIsRecorded(t *testing.T) {
 	t.Parallel()
 	r := restored(t, withConv(newCtx()), WaitingUser)
 	r.fire(ParkChosen{When: now()})
-	r.fire(DrainBegun{When: now()})
+	r.fire(StopBegun{When: now()})
 	effects := r.fire(HarnessExited{Conv: r.conv()})
 	assert.Equal(t, []Record{{Type: api.EventParked, State: state.StateWaitingUser}}, effectsOf[Record](effects))
 	assert.Equal(t, WaitingUser, r.leaf())

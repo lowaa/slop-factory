@@ -26,6 +26,7 @@ updates:
       - /slop-bot
       - /slop-review
       - /slop-review/report
+      - /slop-tickets
       - /ticketing
     schedule:
       interval: weekly

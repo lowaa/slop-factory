@@ -1,0 +1,295 @@
+package client_test
+
+import (
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"path"
+	"sync"
+	"testing"
+
+	"connectrpc.com/connect"
+	"github.com/lowaa/go-server-kit/clock"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/reflect/protoregistry"
+
+	"github.com/lowaa/slop-factory/ticketing/api"
+	pb "github.com/lowaa/slop-factory/ticketing/api/gen/sloptickets/v1"
+	"github.com/lowaa/slop-factory/ticketing/client"
+	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/tickets"
+)
+
+var user = ident.UserPrincipal()
+
+// answers is a server that gives every unary call the answer it was told
+// to, and keeps what it was sent.
+type answers struct {
+	t *testing.T
+
+	mu     sync.Mutex
+	answer proto.Message
+	err    error
+	method string
+	sent   proto.Message
+	token  string
+}
+
+func (a *answers) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.method, a.token = path.Base(r.URL.Path), r.Header.Get("Authorization")
+	md := pb.File_sloptickets_v1_tickets_proto.Services().Get(0).Methods().ByName(protoreflect.Name(a.method))
+	mt, err := protoregistry.GlobalTypes.FindMessageByName(md.Input().FullName())
+	assert.NoError(a.t, err)
+	a.sent = mt.New().Interface()
+	body, err := io.ReadAll(r.Body)
+	assert.NoError(a.t, err)
+	assert.NoError(a.t, proto.Unmarshal(body, a.sent))
+	if a.err != nil {
+		assert.NoError(a.t, connect.NewErrorWriter().Write(w, r, a.err))
+		return
+	}
+	out, err := proto.Marshal(a.answer)
+	assert.NoError(a.t, err)
+	w.Header().Set("Content-Type", "application/proto")
+	_, _ = w.Write(out)
+}
+
+func serve(t *testing.T) (*answers, string) {
+	t.Helper()
+	a := &answers{t: t}
+	s := httptest.NewServer(a)
+	t.Cleanup(s.Close)
+	return a, s.URL
+}
+
+func newClient(t *testing.T, url string, clk clock.Clock) *client.Client {
+	t.Helper()
+	c, err := client.New(&client.Options{
+		URL: url, Token: func() (string, error) { return "secret", nil }, Logger: slog.New(slog.DiscardHandler), Clock: clk,
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = c.Close() })
+	return c
+}
+
+// Every call sends what it was given, and gives back what it was sent.
+func TestCallsCarryTheirArguments(t *testing.T) {
+	t.Parallel()
+	a, url := serve(t)
+	c := newClient(t, url, clock.Real{})
+	ctx := tickets.WithRequestID(t.Context(), "r1")
+	by, me := ident.AgentPrincipal("builder", "7"), &pb.Principal{Agent: "builder", Ticket: "7"}
+	ticket := &pb.Ticket{Id: "7", Title: "x"}
+	title, version := "new", "v"
+	isTicket := func(got any) { assert.Equal(t, ident.TicketID("7"), got.(*tickets.Ticket).ID) }
+	for _, tc := range []struct {
+		method string
+		answer proto.Message
+		call   func() (any, error)
+		sent   proto.Message
+		check  func(any)
+	}{
+		{
+			"WhoAmI", &pb.WhoAmIResponse{User: "aaron", Machine: "m1"},
+			func() (any, error) { return c.WhoAmI(ctx) }, &pb.WhoAmIRequest{},
+			func(got any) { assert.Equal(t, &client.Identity{User: "aaron", Machine: "m1"}, got) },
+		},
+		{
+			"GetTicket", &pb.GetTicketResponse{Ticket: ticket},
+			func() (any, error) { return c.Get(ctx, "7") }, &pb.GetTicketRequest{Id: "7"}, isTicket,
+		},
+		{
+			"ListTickets", &pb.ListTicketsResponse{Tickets: []*pb.Ticket{ticket}, Next: "n"},
+			func() (any, error) { return c.List(ctx, &tickets.Query{Limit: 4, After: "p"}) }, &pb.ListTicketsRequest{Limit: 4, After: "p"},
+			func(got any) {
+				assert.Len(t, got.(*tickets.TicketPage).Tickets, 1)
+				assert.Equal(t, tickets.PageToken("n"), got.(*tickets.TicketPage).Next)
+			},
+		},
+		{
+			"ListRecentlyDone", &pb.ListRecentlyDoneResponse{Tickets: []*pb.Ticket{ticket}},
+			func() (any, error) { return c.RecentlyDone(ctx, 1<<40) }, &pb.ListRecentlyDoneRequest{Limit: api.MaxPage},
+			func(got any) { assert.Len(t, got, 1) },
+		},
+		{
+			"CountOutstandingAgentCreated", &pb.CountOutstandingAgentCreatedResponse{Count: 3},
+			func() (any, error) { return c.CountOutstandingAgentCreated(ctx) }, &pb.CountOutstandingAgentCreatedRequest{},
+			func(got any) { assert.Equal(t, 3, got) },
+		},
+		{
+			"GetBlockers", &pb.GetBlockersResponse{BlockedBy: []*pb.BlockerEdge{{Ticket: &pb.TicketRef{Id: "8"}}}},
+			func() (any, error) { return c.Blockers(ctx, "7") }, &pb.GetBlockersRequest{Ticket: "7"},
+			func(got any) { assert.Equal(t, ident.TicketID("8"), got.(*tickets.BlockerSet).BlockedBy[0].Ticket.ID) },
+		},
+		{
+			"CreateTicket", &pb.CreateTicketResponse{Ticket: ticket},
+			func() (any, error) { return c.Create(ctx, by, &tickets.NewTicket{Title: "x"}) },
+			&pb.CreateTicketRequest{RequestId: "r1", By: me, Title: "x", Agent: &pb.AgentSpec{}}, isTicket,
+		},
+		{
+			"UpdateTicket", &pb.UpdateTicketResponse{Ticket: ticket},
+			func() (any, error) {
+				return c.Update(ctx, by, "7", &tickets.TicketChange{Title: &title, IfVersion: &version})
+			},
+			&pb.UpdateTicketRequest{RequestId: "r1", By: me, Id: "7", Title: &title, IfVersion: &version}, isTicket,
+		},
+		{
+			"AssignTicket", &pb.AssignTicketResponse{Ticket: ticket},
+			func() (any, error) { return c.Assign(ctx, user, "7", "bo") },
+			&pb.AssignTicketRequest{RequestId: "r1", By: &pb.Principal{}, Id: "7", Assignee: "bo"}, isTicket,
+		},
+		{
+			"AssignTicket", &pb.AssignTicketResponse{Ticket: ticket},
+			func() (any, error) { return c.AssignVersion(ctx, user, "7", "bo", "v") },
+			&pb.AssignTicketRequest{RequestId: "r1", By: &pb.Principal{}, Id: "7", Assignee: "bo", IfVersion: "v"}, isTicket,
+		},
+		{
+			"CommentOnTicket", &pb.CommentOnTicketResponse{Comment: &pb.Comment{Id: "c", Body: "hi"}},
+			func() (any, error) { return c.Comment(ctx, by, "7", "hi") },
+			&pb.CommentOnTicketRequest{RequestId: "r1", By: me, Id: "7", Body: "hi"},
+			func(got any) { assert.Equal(t, "hi", got.(*tickets.Comment).Body) },
+		},
+		{
+			"AddBlocker", &pb.AddBlockerResponse{Ticket: ticket, Changed: true},
+			func() (any, error) { return c.AddBlocker(ctx, by, "7", "8") },
+			&pb.AddBlockerRequest{RequestId: "r1", By: me, Ticket: "7", Blocker: "8"},
+			func(got any) { assert.True(t, got.(*tickets.BlockerChange).Changed) },
+		},
+		{
+			"RemoveBlocker", &pb.RemoveBlockerResponse{Ticket: ticket},
+			func() (any, error) { return c.RemoveBlocker(ctx, by, "7", "8") },
+			&pb.RemoveBlockerRequest{RequestId: "r1", By: me, Ticket: "7", Blocker: "8"},
+			func(got any) { assert.False(t, got.(*tickets.BlockerChange).Changed) },
+		},
+		{
+			"ClaimTicket", &pb.ClaimTicketResponse{Ticket: ticket},
+			func() (any, error) {
+				return c.Claim(ctx, user, "7", &tickets.Machine{ID: "m1", Provides: []string{"gpu"}})
+			},
+			&pb.ClaimTicketRequest{By: &pb.Principal{}, Id: "7", Machine: "m1", Provides: []string{"gpu"}}, isTicket,
+		},
+		{
+			"ReleaseTicket", &pb.ReleaseTicketResponse{Ticket: ticket},
+			func() (any, error) { return c.Release(ctx, user, "7", "m1") },
+			&pb.ReleaseTicketRequest{By: &pb.Principal{}, Id: "7", Machine: "m1"}, isTicket,
+		},
+		{
+			"AckEvents", &pb.AckEventsResponse{},
+			func() (any, error) { return nil, c.Handled(ctx, "9") }, &pb.AckEventsRequest{UpTo: "9"}, func(any) {},
+		},
+	} {
+		a.answer, a.err = tc.answer, nil
+		got, err := tc.call()
+		require.NoError(t, err, tc.method)
+		assert.Equal(t, tc.method, a.method)
+		assert.Equal(t, "Bearer secret", a.token)
+		assert.True(t, proto.Equal(tc.sent, a.sent), "%s was sent %v", tc.method, a.sent)
+		tc.check(got)
+
+		a.err = api.EncodeError(tickets.ErrNotFound, "ref")
+		_, err = tc.call()
+		require.ErrorIs(t, err, tickets.ErrNotFound, tc.method)
+	}
+}
+
+func TestAWriteNamesItself(t *testing.T) {
+	t.Parallel()
+	a, url := serve(t)
+	c := newClient(t, url, clock.Real{})
+	a.answer = &pb.CommentOnTicketResponse{Comment: &pb.Comment{}}
+	seen := map[string]bool{}
+	for range 2 {
+		_, err := c.Comment(t.Context(), user, "1", "x")
+		require.NoError(t, err)
+		seen[a.sent.(*pb.CommentOnTicketRequest).RequestId] = true
+	}
+	assert.Len(t, seen, 2)
+	assert.NotContains(t, seen, "")
+}
+
+func TestNewRefusesABadConfiguration(t *testing.T) {
+	t.Parallel()
+	good := client.Options{
+		URL: "http://127.0.0.1:1", Token: func() (string, error) { return "", nil }, Logger: slog.Default(), Clock: clock.Real{},
+	}
+	for _, url := range []string{"", "127.0.0.1:1", "ftp://127.0.0.1", "http://", "http://me:pw@127.0.0.1", "http://%zz"} {
+		o := good
+		o.URL = url
+		_, err := client.New(&o)
+		require.ErrorIs(t, err, client.ErrAddress, url)
+	}
+	_, err := client.New(&client.Options{URL: good.URL})
+	require.ErrorContains(t, err, "needs Token")
+}
+
+// The token isn't sent in the clear to anywhere it could be read on the way.
+func TestPlainHTTPGoesNoFurtherThanItMay(t *testing.T) {
+	t.Parallel()
+	c := newClient(t, "http://192.0.2.1:80", clock.Real{})
+	_, err := c.Comment(t.Context(), user, "1", "x")
+	require.ErrorIs(t, err, client.ErrAddress)
+	require.NotErrorIs(t, err, tickets.ErrOutcomeUnknown)
+	require.ErrorIs(t, c.Start(t.Context(), ""), client.ErrAddress)
+
+	// Over https any address will do: this one just isn't a server.
+	l, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	require.NoError(t, l.Close())
+	_, err = newClient(t, "https://"+l.Addr().String(), clock.Real{}).Get(t.Context(), "1")
+	require.ErrorIs(t, err, tickets.ErrUnreachable)
+}
+
+func TestARedirectDoesNotTakeTheToken(t *testing.T) {
+	t.Parallel()
+	a, elsewhere := serve(t)
+	s := httptest.NewServer(http.RedirectHandler(elsewhere, http.StatusTemporaryRedirect))
+	t.Cleanup(s.Close)
+	_, err := newClient(t, s.URL, clock.Real{}).Get(t.Context(), "1")
+	require.Error(t, err)
+	assert.Empty(t, a.token)
+}
+
+func TestATokenThatCannotBeRead(t *testing.T) {
+	t.Parallel()
+	a, url := serve(t)
+	gone := errors.New("no such file")
+	c, err := client.New(&client.Options{
+		URL: url, Token: func() (string, error) { return "", gone }, Logger: slog.New(slog.DiscardHandler), Clock: clock.Real{},
+	})
+	require.NoError(t, err)
+	defer func() { _ = c.Close() }()
+	_, err = c.Comment(t.Context(), user, "1", "x")
+	require.ErrorIs(t, err, gone)
+	require.NotErrorIs(t, err, tickets.ErrOutcomeUnknown)
+	require.NotErrorIs(t, err, tickets.ErrUnreachable)
+	assert.Empty(t, a.method)
+}
+
+// Without an answer, a write may have landed, unless it never left.
+func TestNoAnswer(t *testing.T) {
+	t.Parallel()
+	hangUp := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }))
+	c := newClient(t, hangUp.URL, clock.Real{})
+	_, err := c.Comment(t.Context(), user, "1", "x")
+	require.ErrorIs(t, err, tickets.ErrOutcomeUnknown)
+	_, err = c.Get(t.Context(), "1")
+	require.ErrorIs(t, err, tickets.ErrUnreachable)
+	hangUp.Close()
+	_, err = c.Comment(t.Context(), user, "1", "x")
+	require.ErrorIs(t, err, tickets.ErrUnreachable)
+	require.NotErrorIs(t, err, tickets.ErrOutcomeUnknown)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, err = c.Get(ctx, "1")
+	require.ErrorIs(t, err, context.Canceled)
+}

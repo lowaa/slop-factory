@@ -8,10 +8,12 @@ import (
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
+	"github.com/lowaa/slop-factory/slop-bot/internal/attention"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/liveconfig"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/ticketsvc"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
@@ -93,7 +95,7 @@ func (ar *agentRoutes) register(s *control.Server) {
 	control.Handle(s, api.ReviewRoute, ar.review)
 	control.Handle(s, api.WaitRoute, ar.wait)
 	control.Handle(s, api.NoteRoute, ar.note)
-	control.Handle(s, api.StatusRoute, func(r *control.Request, _ *api.None) (*api.Status, error) { return ar.status.read(r.Context()) })
+	control.Handle(s, api.StatusRoute, func(r *control.Request, _ *api.None) (*api.Status, error) { return ar.status.read(r.Context(), r.By) })
 	control.HandleStream(s, api.EventsRoute, ar.streamEvents)
 	control.Handle(s, api.AutonomyRoute, ar.getAutonomy)
 	control.Handle(s, api.SetAutonomyRoute, ar.setAutonomy)
@@ -356,8 +358,9 @@ func (ar *agentRoutes) setAutonomy(r *control.Request, in *api.Autonomy) (*api.A
 	return in, nil
 }
 
-// statusReader composes GET /v1/status: every live agent with its ticket,
-// the slots, the plan limits and the autonomy budget.
+// statusReader composes GetStatus: every live agent with its ticket,
+// the slots, the plan limits and the autonomy budget; and, for the user
+// alone, what needs them.
 type statusReader struct {
 	triggers interface{ Progress() []api.TriggerProgress }
 	agents   interface {
@@ -367,10 +370,12 @@ type statusReader struct {
 		Limits() []agents.HarnessLimit
 		PoolUsage() []agents.PoolUsage
 		OutlivesRestart(harness string) bool
+		hostReader
 	}
 	tickets interface {
 		List(ctx context.Context, q *tickets.Query) ([]*tickets.Ticket, error)
 		Outstanding(ctx context.Context) (int, error)
+		Unstartable(ctx context.Context) ([]ticketsvc.Unstartable, error)
 	}
 	// activity is what each agent last did; nil leaves it out.
 	activity interface {
@@ -390,15 +395,25 @@ type statusReader struct {
 		Effective() []config.Setting
 		Default() *liveconfig.Default
 	}
+	// attention is what needs the user; nil leaves it out.
+	attention *attention.Collector
 }
 
-func (s *statusReader) read(ctx context.Context) (*api.Status, error) {
+// read is the status as by may see it: what needs the user is theirs
+// (their questions and their unread messages), so an agent's has none.
+func (s *statusReader) read(ctx context.Context, by ident.Principal) (*api.Status, error) {
 	live, err := s.agents.ListLive(ctx)
 	if err != nil {
 		return nil, err
 	}
 	out := &api.Status{Agents: []api.AgentStatus{}, Autonomy: s.autonomy.Autonomous(ctx), Budget: s.cfg.AutonomyBudget(),
 		Limits: []api.HarnessLimit{}, Settings: apiSettings(s.settings.Effective()), DefaultHarness: apiDefault(s.settings.Default())}
+	host, err := s.live.Host(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out.Host = outOfService(host)
+	draining := drainOf(host)
 	if s.triggers != nil {
 		out.Triggers = s.triggers.Progress()
 	}
@@ -407,6 +422,13 @@ func (s *statusReader) read(ctx context.Context) (*api.Status, error) {
 	}
 	if out.Outstanding, err = s.tickets.Outstanding(ctx); err != nil {
 		return nil, err
+	}
+	waiting, err := s.tickets.Unstartable(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, u := range waiting {
+		out.Unstartable = append(out.Unstartable, api.UnstartableTicket{ID: string(u.Ticket.ID), Title: u.Ticket.Title, Why: u.Why})
 	}
 	for _, u := range s.live.PoolUsage() {
 		out.Pools = append(out.Pools, apiPool(&u))
@@ -422,11 +444,17 @@ func (s *statusReader) read(ctx context.Context) (*api.Status, error) {
 			act = &v
 		}
 		st := apiAgentStatus(a, byID[a.Ticket], act, reviews[a.Ticket])
+		st.Drain = draining[a.ID]
 		st.OutlivesRestart = s.live.OutlivesRestart(a.Harness)
 		out.Agents = append(out.Agents, st)
 	}
 	if out.Debt, err = s.debtCounts(ctx); err != nil {
 		return nil, err
+	}
+	if by.IsUser() && s.attention != nil {
+		if out.Attention, err = s.attention.Collect(ctx); err != nil {
+			return nil, err
+		}
 	}
 	return out, nil
 }

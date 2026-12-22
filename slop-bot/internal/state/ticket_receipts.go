@@ -4,9 +4,9 @@ import (
 	"bytes"
 	"context"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ticketlock"
 	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/sqlitex"
 	"github.com/uptrace/bun"
 )
 

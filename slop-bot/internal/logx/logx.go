@@ -34,12 +34,12 @@ const (
 // one package logs.
 var Fields = []string{
 	Agent, Ticket, Err, Harness, RequestID, Route, Status, Code, Command, Path,
-	"args", "ask", "backlog", "branch", "branches", "component", "count", "cursor", "detail", "dir",
+	"args", "ask", "backlog", "branch", "branches", "check", "component", "count", "cursor", "detail", "dir",
 	"event", "head", "key", "kind", "message", "messages", "method", "model", "now", "parked",
 	"peer_uid", "reasons", "ref", "refused_so_far", "remote", "removed", "repo", "retry_in",
 	"screen", "session", "socket", "stash", "target", "to", "type", "unsent", "url", "version",
 	"was", "why", "duration", "primary", "before", "after", "thread", "turn", "thinking", "resume",
-	"signal", "overrides", "applied", "pending", "epic", "lead", "addr", "ui", "action", "limit", "delivery",
+	"signal", "overrides", "applied", "pending", "landed", "epic", "lead", "addr", "ui", "action", "limit", "delivery",
 }
 
 // ParseLevel reads a log level: debug, info, warn or error, any case.

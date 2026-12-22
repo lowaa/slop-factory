@@ -22,10 +22,10 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
-	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex"
-	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex/sqlitextest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/sqlitex"
+	"github.com/lowaa/slop-factory/ticketing/sqlitex/sqlitextest"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 

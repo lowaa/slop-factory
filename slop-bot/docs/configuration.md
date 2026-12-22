@@ -54,6 +54,7 @@ applies these keys while it runs:
 | `repo_roots` | The directories scanned for repos; changes apply immediately (and a reload also discovers new repos under unchanged roots). |
 | `debt.enabled` | The daemon checks the new default on the next agent add, even for running agents. |
 | `doctor.require` | The next `doctor` checks the new list. |
+| `host` | Tickets waiting for what the host now provides may start. One an agent already works stays with it. |
 
 A reload is refused, and nothing of it is applied, when it would:
 
@@ -90,6 +91,8 @@ Durations are Go duration strings: `15m`, `24h`, `720h`.
 | `web.enabled` | bool | `false` | Start the [browser API](web.md) on TCP. No login. Requires a restart. |
 | `web.external_origin` | string | empty | One [HTTPS proxy origin](web.md#remote-access) with a loopback listener. Requires a restart. |
 | `web.listen` | string | `127.0.0.1:7842` | Literal IPv4 or bracketed IPv6 address and port. Anyone who can reach it has developer access. Requires a restart. |
+| `host.name` | string | the hostname, lowercase, up to its first dot | This machine's name to tickets: one that needs `host:<name>` runs only here. Set it if the hostname can change. Give each machine sharing a queue its own. Lowercase letters, digits, `.`, `_` or `-`, a letter or digit first; at most 63 characters. See [where a ticket runs](concepts.md#where-a-ticket-runs). |
+| `host.provides` | list of strings | empty | What this machine has that a ticket may need, such as `gpu`. Labels are spelt as `host.name` is; at most 15. |
 | `log_level` | string | `info` | The daemon's log level: `debug`, `info`, `warn` or `error`. The `SLOP_BOT_LOG` environment variable, set to one of those, overrides it for one run of the daemon. |
 | `default_harness` | string | `claude-code` | The harness a ticket with no `--harness` runs on. Must be listed under `harnesses`. `slop-bot harness default <name>` switches it while the daemon runs, without editing this file. |
 | `agents_may_set_urgent` | bool | `true` | Whether an agent may file a ticket as urgent (with a required reason). The user always may. |
@@ -123,7 +126,7 @@ Durations are Go duration strings: `15m`, `24h`, `720h`.
 | `autonomy.tickets_per_agent` | int | `10` | Budget of outstanding agent-filed tickets, per agent slot (`max_active + urgent.max_active`). At least 1. |
 | `harnesses.<name>.driver` | string | the harness's only driver | One of the drivers below. |
 | `harnesses.<name>.api_key_opt_in` | bool | `false` | Let the harness's API key variables through from the environment. Off, they are stripped: Claude Code in `-p` mode would otherwise bill an `ANTHROPIC_API_KEY` at API rates instead of using your subscription login. For `agy`, a non-empty `GEMINI_API_KEY` then makes its sessions run on the key (billed per token) instead of your Google sign-in. |
-| `harnesses.<name>.permissive` | bool | `true` | Run the harness without permission prompts. Nobody watches a headless agent's dialogs. pi has no permission prompts, so `false` is refused for it. For Codex, `false` also turns off the merge guard, which works through the approvals a permissive agent answers ([merge_guard.md](merge_guard.md)). |
+| `harnesses.<name>.permissive` | bool | `true` | Run the harness without permission prompts. Nobody watches a headless agent's dialogs. pi has no permission prompts, so `false` is refused for it. For Codex, `false` keeps its sandbox, and a request to leave it becomes a [permission ask](concepts.md#permission-asks); the merge guard then sees only those requests ([merge_guard.md](merge_guard.md)). |
 | `harnesses.<name>.model` | string | blank | The model for agents whose ticket names none. Blank leaves it to the harness; pi's adapter then picks a known-good one and `doctor` warns. |
 | `harnesses.<name>.limit_threshold` | number | `95` | Percent of the plan's allowance at which no new agent starts on this harness until the window resets. Above 0, up to 100. See [plan-limit holds](concepts.md#plan-limit-holds). |
 | `agents.nudges` | int | `3` | How many times an agent that stops without a reason is nudged before it is stalled. `0` stalls it at its first such stop. |
@@ -207,6 +210,11 @@ repos:
   - name: scratch
     path: ~/src/scratch
     forge: none             # never look its reviews up
+
+# What this machine offers tickets that need it (`ticket create --need gpu`).
+host:
+  name: monopoly      # default: the hostname; pin a ticket with host:monopoly
+  provides: [gpu]
 
 concurrency:
   max_active: 4       # agents in a turn at once

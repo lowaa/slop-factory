@@ -27,8 +27,7 @@ func (f *fixture) startedAgent(title string, mut func(*tickets.NewTicket)) (*fak
 		}
 	})
 	s := f.session()
-	f.user(s)
-	a := f.agentFor(tk.ID)
+	a := f.kickedOff(s, tk.ID)
 	return s, tk, ident.AgentPrincipal(a.ID, tk.ID)
 }
 

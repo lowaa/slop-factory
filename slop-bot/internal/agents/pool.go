@@ -13,11 +13,11 @@ import (
 // slotScheduler is the single owner of the pool: the agents, the slot
 // queue, the claims and parks the machines haven't answered yet, the starts
 // in flight and the recoveries waiting on them, the attached CLIs' streams,
-// and whether the manager is draining.
+// and whether the manager is stopping.
 // They live on its goroutine, and every caller (the scheduler, an agent, a
 // start, an API call) asks it to check and act in one request, so no check
 // can go stale before its act: two takers can't both claim the last slot,
-// and nothing starts once the drain has begun.
+// and nothing starts once the stop has begun.
 //
 // A request's work must be quick and must not ask the slotScheduler for
 // anything itself: it runs on the one goroutine every other request waits
@@ -77,7 +77,10 @@ type pool struct {
 	// guardTold is when the user was last told the loop guard stopped a
 	// pair, so a refused retry doesn't tell them again within the window.
 	guardTold map[string]time.Time
-	drain     drainPhase
+	stop      stopPhase
+	// host is whether the user has cordoned or drained the host
+	// (hostservice.go).
+	host state.HostService
 	// writer records the queue's changes in state.db; pending are those
 	// the request being run has made, which it waits for (do).
 	writer  *queueWriter
@@ -94,17 +97,17 @@ type startPlace struct {
 	settled chan struct{}
 }
 
-// drainPhase is how far the manager's Stop has got.
-type drainPhase int
+// stopPhase is how far the manager's Stop has got.
+type stopPhase int
 
 const (
 	// running: nothing is being stopped.
-	running drainPhase = iota
-	// draining: Stop has begun. No start or turn begins; a turn's end
+	running stopPhase = iota
+	// stopping: Stop has begun. No start or turn begins; a turn's end
 	// starts nothing new, and an agent wanting a slot keeps its queue place
 	// for the next start.
-	draining
-	// fenced: the drain has taken its final look at the agents, so a
+	stopping
+	// fenced: the stop has taken its final look at the agents, so a
 	// start still in flight may not adopt one (see adopt).
 	fenced
 )
@@ -233,7 +236,7 @@ func (s *slotScheduler) agentOf(id ident.AgentID) (a *agent, ok bool) {
 }
 
 // adopt takes a on as live, with a conversation, and starts its actor if
-// it isn't running, unless the drain is fenced (see launch).
+// it isn't running, unless the stop is fenced (see launch).
 func (s *slotScheduler) adopt(a *agent) (adopted bool) {
 	s.do(func(p *pool) {
 		// An agent that has ended takes no live place: a resume that lands
@@ -248,7 +251,7 @@ func (s *slotScheduler) adopt(a *agent) (adopted bool) {
 
 // keep takes a on with no conversation (an agent attached, parked or dead
 // when the daemon started, or restored to be recovered) and starts its
-// actor, unless the drain is fenced (see launch). A live one is among the
+// actor, unless the stop is fenced (see launch). A live one is among the
 // live, a parked one too: its machine's Parked says it holds no place.
 func (s *slotScheduler) keep(a *agent, live bool) (kept bool) {
 	s.do(func(p *pool) {
@@ -262,10 +265,10 @@ func (s *slotScheduler) keep(a *agent, live bool) (kept bool) {
 }
 
 // launch takes a on and starts its actor, in one step of the pool: every
-// actor starts here, so the drain's fence, which takes its final look at
+// actor starts here, so the stop's fence, which takes its final look at
 // the agents in a step of its own, sees each one started before it (and
 // shuts it down), and none starts after it: launch refuses once it is up,
-// starting nothing. One taken on while the drain is under way is told so,
+// starting nothing. One taken on while the stop is under way is told so,
 // as the others were.
 func (p *pool) launch(a *agent) bool {
 	if !p.launchDead(a) {
@@ -278,11 +281,11 @@ func (p *pool) launch(a *agent) bool {
 // launchDead is launch for an agent that holds no live place: one whose
 // harness died, to be recovered.
 func (p *pool) launchDead(a *agent) bool {
-	if p.drain == fenced {
+	if p.stop == fenced {
 		return false
 	}
-	if p.drain == draining {
-		a.post(agentfsm.DrainBegun{When: a.now()})
+	if p.stop == stopping {
+		a.post(agentfsm.StopBegun{When: a.now()})
 	}
 	p.agents[a.id] = a
 	a.run()
@@ -312,27 +315,27 @@ func (s *slotScheduler) drop(a *agent) {
 	})
 }
 
-// beginDrain moves the manager to draining and tells every agent, so a turn
-// that ends from here on starts nothing new. It reports false when a drain
+// beginStop moves the manager to stopping and tells every agent, so a turn
+// that ends from here on starts nothing new. It reports false when a stop
 // had already begun.
-func (s *slotScheduler) beginDrain() (began bool) {
+func (s *slotScheduler) beginStop() (began bool) {
 	s.do(func(p *pool) {
-		if p.drain != running {
+		if p.stop != running {
 			return
 		}
-		p.drain, began = draining, true
+		p.stop, began = stopping, true
 		for _, a := range p.agents {
-			a.post(agentfsm.DrainBegun{When: a.now()})
+			a.post(agentfsm.StopBegun{When: a.now()})
 		}
 	})
 	return began
 }
 
-// fence is the drain's final look at the agents: from here on, adopt
+// fence is the stop's final look at the agents: from here on, adopt
 // refuses.
 func (s *slotScheduler) fence() (agents []*agent) {
 	s.do(func(p *pool) {
-		p.drain = fenced
+		p.stop = fenced
 		for _, a := range p.agents {
 			agents = append(agents, a)
 		}
@@ -340,16 +343,16 @@ func (s *slotScheduler) fence() (agents []*agent) {
 	return agents
 }
 
-// draining reports whether Stop has begun. A loop that has ended is.
-func (s *slotScheduler) draining() bool {
+// stopping reports whether Stop has begun. A loop that has ended is.
+func (s *slotScheduler) stopping() bool {
 	d := true
-	s.do(func(p *pool) { d = p.drain != running })
+	s.do(func(p *pool) { d = p.stop != running })
 	return d
 }
 
 // goStart runs start on its own goroutine, holding a place for ticket's
 // agent in pool until it returns (see pool.goStart).
-func (s *slotScheduler) goStart(ticket ident.TicketID, pl state.Pool, admit bool, start func(context.Context)) (ok bool) {
+func (s *slotScheduler) goStart(ticket ident.TicketID, pl state.Pool, admit admission, start func(context.Context)) (ok bool) {
 	s.do(func(p *pool) { ok = p.goStart(ticket, pl, admit, start) })
 	return ok
 }
@@ -360,7 +363,7 @@ func (s *slotScheduler) goStart(ticket ident.TicketID, pl state.Pool, admit bool
 func (s *slotScheduler) goRecover(a *agent) {
 	s.do(func(p *pool) {
 		m := p.m
-		if p.goStart(a.ticket, a.pool, false, func(ctx context.Context) { m.recover(ctx, a.id) }) || p.drain != running {
+		if p.goStart(a.ticket, a.pool, admitHeld, func(ctx context.Context) { m.recover(ctx, a.id) }) || p.stop != running {
 			return
 		}
 		p.recoverAfter[a.ticket] = a
@@ -378,19 +381,19 @@ func (s *slotScheduler) settled(ticket ident.TicketID) {
 		if r, ok := p.recoverAfter[ticket]; ok {
 			m := p.m
 			delete(p.recoverAfter, ticket)
-			p.goStart(ticket, r.pool, false, func(ctx context.Context) { m.recover(ctx, r.id) })
+			p.goStart(ticket, r.pool, admitHeld, func(ctx context.Context) { m.recover(ctx, r.id) })
 		}
 	})
 }
 
 // claim takes ticket's start place for a start on the caller's goroutine,
 // counting it among the starts Stop waits for. When the place is taken it
-// returns the channel closed when that start settles; a drain under way
+// returns the channel closed when that start settles; a stop under way
 // refuses it.
 func (s *slotScheduler) claim(ticket ident.TicketID, pl state.Pool) (inFlight <-chan struct{}, err error) {
 	err = errStoppingStart
 	s.do(func(p *pool) {
-		if p.drain != running {
+		if p.stop != running {
 			return
 		}
 		err = nil
@@ -416,10 +419,10 @@ func (s *slotScheduler) admits(pl state.Pool, ticket ident.TicketID) (ok bool) {
 	return ok
 }
 
-// waiting is the slot queue's agents, in order; none while draining.
+// waiting is the slot queue's agents, in order; none while stopping.
 func (s *slotScheduler) waiting() (ids []ident.AgentID) {
 	s.do(func(p *pool) {
-		if p.drain != running {
+		if p.stop != running {
 			return
 		}
 		for _, w := range p.queue {
@@ -445,7 +448,7 @@ func (s *slotScheduler) liveIDs() (ids []ident.AgentID) {
 // waits even when a slot is free, and joins the queue. So does one being
 // parked, which is resumed for its turn.
 //
-// A stop under way starts no turn: the drain would wait for it, and past
+// A stop under way starts no turn: the stop would wait for it, and past
 // its deadline kill it with its messages marked delivered. During a daemon
 // stop the agent keeps a queue place (state.db's), for the next start.
 //
@@ -458,10 +461,15 @@ func (s *slotScheduler) takeSlot(a *agent) (took, carried bool) {
 		st := a.status.Load()
 		// One being parked is stopping too, but is queued below: its queue
 		// place is what resumes it for the message.
-		if p.drain != running || st.Draining || st.Ending {
-			if p.drain != running {
+		if p.stop != running || st.Stopping || st.Ending {
+			if p.stop != running {
 				p.enqueue(w)
 			}
+			return
+		}
+		// Nor does a host being drained: the turn waits for the uncordon.
+		if p.hostDraining() {
+			p.enqueue(w)
 			return
 		}
 		// An agent handed back from an attach brings the slot it held. One the
@@ -544,18 +552,18 @@ func (s *slotScheduler) usage(out []PoolUsage) {
 
 // goStart runs start on its own goroutine, holding a place for ticket's
 // agent in pl until it returns, with a context Stop cancels and
-// startTimeout bounds. When admit is set it first checks the pool has room
+// startTimeout bounds. For new work it first checks the pool has room
 // (see admit), and reports false, starting nothing, when it hasn't, or
-// when the manager is draining.
-func (p *pool) goStart(ticket ident.TicketID, pl state.Pool, admit bool, start func(context.Context)) bool {
+// when the manager is stopping.
+func (p *pool) goStart(ticket ident.TicketID, pl state.Pool, admit admission, start func(context.Context)) bool {
 	m := p.m
-	if p.drain != running {
+	if p.stop != running || !p.hostAdmits(admit) {
 		return false
 	}
 	if _, busy := p.starting[ticket]; busy {
 		return false
 	}
-	if admit {
+	if admit != admitHeld {
 		ok, victim := p.admit(pl, ticket)
 		if !ok {
 			return false
@@ -583,6 +591,34 @@ func (p *pool) goStart(ticket ident.TicketID, pl state.Pool, admit bool, start f
 		defer cancel()
 		start(ctx)
 	})
+	return true
+}
+
+// admission is what a start is of, which decides what may refuse it.
+type admission int
+
+const (
+	// admitHeld is a start of an agent the host has already: a recovery, a
+	// restart's resume, an unpark. Its place isn't the pool's to refuse.
+	admitHeld admission = iota
+	// admitNew is a ticket's first agent.
+	admitNew
+	// admitSuccessor is the next agent of a ticket moved to another harness:
+	// new work to the pool, but work the host already had, so a cordon lets
+	// it start.
+	admitSuccessor
+)
+
+// hostAdmits reports whether the host, cordoned or draining, lets such a
+// start go ahead. Checked in the step that takes the start's place, so
+// nothing starts once the user has been told nothing will.
+func (p *pool) hostAdmits(admit admission) bool {
+	switch p.host.State {
+	case state.HostCordoned:
+		return admit != admitNew
+	case state.HostDraining:
+		return admit == admitHeld
+	}
 	return true
 }
 

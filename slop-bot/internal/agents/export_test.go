@@ -131,9 +131,26 @@ func (m *Manager) Sync(ctx context.Context, ticket ident.TicketID) error { retur
 // the recovery has to wait for that start (recoverAfter) and runs when it
 // settles. It reports whether the place was free to hold.
 func (m *Manager) RecoverWhenStartSettles(id ident.AgentID, ticket ident.TicketID, hold <-chan struct{}) bool {
-	held := m.goStart(ticket, state.PoolNormal, false, func(context.Context) { <-hold })
+	held := m.goStart(ticket, state.PoolNormal, admitHeld, func(context.Context) { <-hold })
 	m.slots.goRecover(&agent{id: id, ticket: ticket, pool: state.PoolNormal})
 	return held
+}
+
+// Admits reports whether a new ticket's start, found by a scheduler pass
+// that listed the ticket already, would go ahead now.
+func (m *Manager) Admits(ticket ident.TicketID) bool {
+	return m.goStart(ticket, state.PoolNormal, admitNew, func(context.Context) {})
+}
+
+// UnparkWhenServed is unparkWhenServed, as a scheduler pass that read the
+// queue already would call it.
+func (m *Manager) UnparkWhenServed(id ident.AgentID) { m.unparkWhenServed(id) }
+
+// ParksAsked is how many parks with no start waiting on them are under way:
+// what a drain has asked for.
+func (m *Manager) ParksAsked() (n int) {
+	m.slots.do(func(p *pool) { n = p.parking })
+	return n
 }
 
 // WaitStarts waits until no start is in flight: each one, and any a
@@ -157,11 +174,45 @@ func (m *Manager) WaitStarts() {
 	}
 }
 
+// WaitStart waits until no start is in flight for ticket.
+func (m *Manager) WaitStart(ctx context.Context, ticket ident.TicketID) error {
+	for {
+		var settled chan struct{}
+		m.slots.do(func(p *pool) {
+			if place, ok := p.starting[ticket]; ok {
+				settled = place.settled
+			}
+		})
+		if settled == nil {
+			return nil
+		}
+		select {
+		case <-settled:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+}
+
 // SlotSchedulerStopped reports whether the slotScheduler refuses requests.
 func (m *Manager) SlotSchedulerStopped() bool { return !m.slots.do(func(*pool) {}) }
 
 // Evaluate runs one scheduler pass now, on the caller's goroutine.
 func (m *Manager) Evaluate(ctx context.Context) { m.evaluate(ctx) }
+
+// SchedulerPass waits for a pass of the scheduler begun since the call to
+// end. The kick channel holds one: that a third fits means the second was
+// read, so the pass the first began is over.
+func (m *Manager) SchedulerPass(ctx context.Context) error {
+	for range 3 {
+		select {
+		case m.kick <- struct{}{}:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	return nil
+}
 
 // KicksPending is how many kicks wait for the scheduler: at most one.
 func (m *Manager) KicksPending() int { return len(m.kick) }

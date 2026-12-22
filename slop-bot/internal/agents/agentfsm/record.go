@@ -4,7 +4,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lowaa/go-fsm"
+	"github.com/lowaa/go-statechart"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 
@@ -16,8 +16,8 @@ import (
 type (
 	// Ctx is the machine's context. The owner reads it, never changes it.
 	Ctx     = agentCtx
-	Machine = fsm.Machine[State, Kind, Event, *Ctx, Effect]
-	Commit  = fsm.Commit[State, Event, *Ctx]
+	Machine = statechart.Machine[State, Kind, Event, *Ctx, Effect]
+	Commit  = statechart.Commit[State, Event, *Ctx]
 )
 
 // Persisted is what state.db keeps of the machine, in one row: the Activity
@@ -123,18 +123,25 @@ type Status struct {
 	// Active is an agent that holds a slot; Parkable one that may be
 	// stopped to free a process (the guards of the same names).
 	Active, Parkable bool
-	HoldsSlot        bool
-	Yielding         bool
-	LimitWait        bool
+	// Pausable is one a drain of the host may stop, Cuttable one whose turn
+	// its timeout may cut short; RefusedAt is when a person in its session
+	// last refused a stop.
+	Pausable, Cuttable bool
+	RefusedAt          time.Time
+	HoldsSlot          bool
+	Yielding           bool
+	LimitWait          bool
 	// BlockedTold is what the agent was last told about its ticket's
 	// blockers.
 	BlockedTold bool
 	// Turning is a turn under way; ConvUp a conversation running, or being
 	// resumed (Resuming).
 	Turning, ConvUp, Resuming bool
-	// The Lifecycle region: an attach, a finish, a park, a drain or an end
+	// TurnSince is when that turn began; zero between turns.
+	TurnSince time.Time
+	// The Lifecycle region: an attach, a finish, a park, a daemon stop or an end
 	// under way, or a park done.
-	Attaching, Finishing, Parking, Parked, Draining, Ending bool
+	Attaching, Finishing, Parking, Parked, Stopping, Ending bool
 	// Attached is the Activity leaf; Held a person having the
 	// conversation, or being given it.
 	Attached, Held bool
@@ -147,13 +154,17 @@ type Status struct {
 }
 
 // StatusOf is the machine's status as v and c have it.
-func StatusOf(v fsm.View[State], c *Ctx) Status {
+func StatusOf(v statechart.View[State], c *Ctx) Status {
 	st := Status{
 		Since: c.Since, LimitWait: v.Is(LimitWait), Active: active(c, v), Parkable: parkable(c, v), HoldsSlot: c.HoldsSlot, BlockedTold: c.BlockedTold,
 		Turning: v.Is(Turning), Yielding: c.Yielding, ConvUp: convUp(c), Resuming: c.Resuming,
 		Attaching: v.Is(Attaching), Finishing: v.Is(Finishing), Parking: v.Is(Parking), Parked: v.Is(Parked),
-		Draining: v.Is(Draining), Ending: v.Is(Ending),
+		Stopping: v.Is(Stopping), Ending: v.Is(Ending),
 		Attached: v.Is(Attached), Held: heldBy(c, v), Ended: v.Is(Ended), Over: v.Is(Over), Holder: c.Holder,
+	}
+	st.Pausable, st.Cuttable, st.RefusedAt = pausable(c, v), cuttable(c, v), c.RefusedAt
+	if v.Is(Turning) {
+		st.TurnSince = c.TurnSince
 	}
 	for _, s := range v.Configuration() {
 		if a, ok := ToAgentState(s); ok {

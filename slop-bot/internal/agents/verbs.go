@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/lowaa/go-fsm/fsmactor"
+	"github.com/lowaa/go-statechart/chartactor"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentfsm"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
@@ -138,15 +138,15 @@ func (m *Manager) SetNote(ctx context.Context, p ident.Principal, note string) e
 // verb's own record (the ask, the ticket's comment and status, the
 // progress note), none of which is the agent's state.
 type agentVerbs struct {
-	tickets  verbTickets
-	messages askStore
-	agents   verbAgents
-	own      func(p ident.Principal) (*agent, error)
-	declare  func(ctx context.Context, r *agent, d agentfsm.Declared, summary string) error
-	tellUser func(ctx context.Context, from ident.AgentID, body string)
-	event    func(ctx context.Context, typ string, agent ident.AgentID, ticket ident.TicketID, payload any)
-	tell     func(ctx context.Context, req *tellReq) (*state.Message, error)
-	reviews  Reviews
+	tickets      verbTickets
+	messages     askStore
+	agents       verbAgents
+	own          func(p ident.Principal) (*agent, error)
+	declare      func(ctx context.Context, r *agent, d agentfsm.Declared, summary string) error
+	tellUserOnce func(ctx context.Context, from ident.AgentID, body string)
+	event        func(ctx context.Context, typ string, agent ident.AgentID, ticket ident.TicketID, payload any)
+	tell         func(ctx context.Context, req *tellReq) (*state.Message, error)
+	reviews      Reviews
 }
 
 // Reviews finds and keeps tickets' reviews on their forges
@@ -194,7 +194,7 @@ type verbAgents interface {
 func (m *Manager) newAgentVerbs(agents *state.Agents, messages *state.Messages) *agentVerbs {
 	return &agentVerbs{
 		tickets: m.opts.Tickets, messages: messages, agents: agents,
-		own: m.own, declare: m.declare, tellUser: m.tellUser, event: m.event, tell: m.tell,
+		own: m.own, declare: m.declare, tellUserOnce: m.tellUserOnce, event: m.event, tell: m.tell,
 		reviews: m.opts.Reviews,
 	}
 }
@@ -239,7 +239,7 @@ func (v *agentVerbs) discuss(ctx context.Context, p ident.Principal, decision st
 	// The ticket's discussion is what its settle reads: what was declared
 	// before it no longer stands.
 	_ = v.declare(ctx, r, agentfsm.DeclNone, "")
-	v.tellUser(ctx, r.id, fmt.Sprintf("ticket %s needs a decision: `slop-bot discussions`", r.ticket))
+	v.tellUserOnce(ctx, r.id, fmt.Sprintf("ticket %s needs a decision: `slop-bot discussions`", r.ticket))
 	return nil
 }
 
@@ -323,7 +323,7 @@ func (v *agentVerbs) readyToMerge(ctx context.Context, p ident.Principal, pr str
 	if err := v.declare(ctx, r, agentfsm.DeclMerge, ""); err != nil {
 		return err
 	}
-	v.tellUser(ctx, r.id, fmt.Sprintf("ticket %s is ready to merge%s: `slop-bot tell %s merge` when it should", r.ticket, linksSuffix(links), r.id))
+	v.tellUserOnce(ctx, r.id, fmt.Sprintf("ticket %s is ready to merge%s: `slop-bot tell %s merge` when it should", r.ticket, linksSuffix(links), r.id))
 	return nil
 }
 
@@ -365,7 +365,7 @@ func (v *agentVerbs) setNote(ctx context.Context, p ident.Principal, note string
 // written, and a declaration withdrawn as its caller goes would leave one
 // made before it (done) to settle the turn.
 func (m *Manager) declare(ctx context.Context, a *agent, d agentfsm.Declared, summary string) error {
-	return a.fire(ctx, agentfsm.Declare{When: a.now(), Decl: d, Summary: summary}, fsmactor.Durable())
+	return a.fire(ctx, agentfsm.Declare{When: a.now(), Decl: d, Summary: summary}, chartactor.Durable())
 }
 
 // removalAdvice is how to remove a worktree Cleanup kept, once the person
@@ -437,13 +437,13 @@ func (m *Manager) reportCleanup(ctx context.Context, id ident.AgentID, ticket id
 		}
 		switch {
 		case res.Err != nil:
-			m.tellUser(ctx, id, fmt.Sprintf("couldn't fully clean up %s: %v", res.Worktree.Path, res.Err))
+			m.tellUserOnce(ctx, id, fmt.Sprintf("couldn't fully clean up %s: %v", res.Worktree.Path, res.Err))
 		case !res.Removed:
 			var why []string
 			for _, reason := range res.Reasons {
 				why = append(why, fmt.Sprintf("%s %s", reason.Kind, reason.Detail))
 			}
-			m.tellUser(ctx, id, fmt.Sprintf("kept %s (ticket %s), which holds work: %s. Once you've looked, %s.",
+			m.tellUserOnce(ctx, id, fmt.Sprintf("kept %s (ticket %s), which holds work: %s. Once you've looked, %s.",
 				res.Worktree.Path, ticket, strings.Join(why, "; "), removalAdvice(ticket, res)))
 		}
 	}

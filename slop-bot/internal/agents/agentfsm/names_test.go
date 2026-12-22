@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/lowaa/go-fsm"
+	"github.com/lowaa/go-statechart"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -78,9 +78,11 @@ func TestAMoveWhoseRecordFailsIsNotMade(t *testing.T) {
 	t.Parallel()
 	r := working(t)
 	before := r.m.Context().Clone()
-	r.m.OnCommit(func(context.Context, *fsm.Commit[State, Event, *agentCtx]) error { return errors.New("disk full") })
+	r.m.OnCommit(func(context.Context, *statechart.Commit[State, Event, *agentCtx]) error {
+		return errors.New("disk full")
+	})
 	res, err := r.m.Fire(context.Background(), HarnessExited{Conv: r.conv(), Code: 1})
-	require.ErrorIs(t, err, fsm.ErrCommit)
+	require.ErrorIs(t, err, statechart.ErrCommit)
 	assert.Empty(t, res.Effects)
 	assert.Equal(t, Working, r.leaf())
 	assert.Equal(t, before, r.m.Context())
@@ -121,7 +123,9 @@ func TestEveryEventReportsItsOwnKind(t *testing.T) {
 		{SlotServed{}, KindSlotServed}, {YieldRequested{}, KindYieldRequested},
 		{LimitCleared{}, KindLimitCleared},
 		{ParkChosen{}, KindParkChosen},
-		{DrainBegun{}, KindDrainBegun},
+		{PauseChosen{}, KindPauseChosen},
+		{PauseCut{}, KindPauseCut},
+		{StopBegun{}, KindStopBegun},
 		{End{}, KindEnd},
 		{EndWorkDone{}, KindEndWorkDone},
 		{Restored{}, KindRestored},

@@ -13,12 +13,23 @@ import (
 
 // The statuses gremlins writes (internal/mutator in the pinned release).
 const (
-	Killed     = "KILLED"
-	Lived      = "LIVED"
-	TimedOut   = "TIMED OUT"
-	NotCovered = "NOT COVERED"
-	NotViable  = "NOT VIABLE"
+	Killed = "KILLED"
+	Lived  = "LIVED"
+	// TimedOut includes the build's time; RunTimedOut is the test binary's own.
+	TimedOut    = "TIMED OUT"
+	RunTimedOut = "RUN TIMED OUT"
+	NotCovered  = "NOT COVERED"
+	// NotViable doesn't build.
+	NotViable = "NOT VIABLE"
+	// Errored had its tests killed or never started: resources, not tests.
+	Errored = "ERRORED"
+	// Skipped has a //nomutant directive.
+	Skipped = "SKIPPED"
 )
+
+// schemaVersion is the report schema read here. Gremlins changes it only
+// when a field is removed or changes meaning, which could change a score.
+const schemaVersion = 1
 
 // Mutation is one mutant and what the tests did with it.
 type Mutation struct {
@@ -37,7 +48,8 @@ type File struct {
 
 // Report is one gremlins run.
 type Report struct {
-	Files []File `json:"files"`
+	SchemaVersion int    `json:"schema_version"`
+	Files         []File `json:"files"`
 }
 
 // Counts tallies mutants by outcome.
@@ -47,6 +59,8 @@ type Counts struct {
 	TimedOut   int `json:"timed_out"`
 	NotCovered int `json:"not_covered"`
 	NotViable  int `json:"not_viable"`
+	Errored    int `json:"errored"`
+	Skipped    int `json:"skipped"`
 }
 
 // Add folds o into c.
@@ -56,10 +70,12 @@ func (c *Counts) Add(o Counts) {
 	c.TimedOut += o.TimedOut
 	c.NotCovered += o.NotCovered
 	c.NotViable += o.NotViable
+	c.Errored += o.Errored
+	c.Skipped += o.Skipped
 }
 
-// Decided is the mutants a test run ruled on: not-covered and not-viable
-// ones say nothing about the tests' strength.
+// Decided is the mutants a test run ruled on: the rest say nothing about
+// the tests' strength.
 func (c *Counts) Decided() int { return c.Killed + c.Lived + c.TimedOut }
 
 // Score is the percentage of decided mutants the tests caught. A timeout
@@ -80,13 +96,31 @@ type Survivor struct {
 	Type   string
 }
 
-// Parse reads a report.
+// Parse reads a report. It refuses a schema or a status it doesn't know: a
+// mutant left uncounted would move the score unnoticed.
 func Parse(r io.Reader) (*Report, error) {
 	var rep Report
 	if err := json.NewDecoder(r).Decode(&rep); err != nil {
 		return nil, fmt.Errorf("reading the gremlins report: %w", err)
 	}
+	if err := rep.validate(); err != nil {
+		return nil, fmt.Errorf("the gremlins report has %w", err)
+	}
 	return &rep, nil
+}
+
+func (r *Report) validate() error {
+	if r.SchemaVersion != schemaVersion {
+		return fmt.Errorf("schema_version %d, want %d", r.SchemaVersion, schemaVersion)
+	}
+	for _, f := range r.Files {
+		for _, m := range f.Mutations {
+			if !(&Counts{}).count(m.Status) {
+				return fmt.Errorf("an unknown status %q (%s:%d:%d)", m.Status, f.Name, m.Line, m.Column)
+			}
+		}
+	}
+	return nil
 }
 
 // ReadFile reads the report at path.
@@ -108,7 +142,7 @@ func ReadFile(path string) (*Report, error) {
 // packages with runs of their own: counting them here would score a package
 // by tests that don't cover it and count their mutants twice.
 func (r *Report) Direct() *Report {
-	out := &Report{}
+	out := &Report{SchemaVersion: r.SchemaVersion}
 	for _, f := range r.Files {
 		if !strings.Contains(f.Name, "/") {
 			out.Files = append(out.Files, f)
@@ -117,23 +151,35 @@ func (r *Report) Direct() *Report {
 	return out
 }
 
+// count tallies one mutant, and reports whether it knows the status.
+func (c *Counts) count(status string) bool {
+	switch status {
+	case Killed:
+		c.Killed++
+	case Lived:
+		c.Lived++
+	case TimedOut, RunTimedOut:
+		c.TimedOut++
+	case NotCovered:
+		c.NotCovered++
+	case NotViable:
+		c.NotViable++
+	case Errored:
+		c.Errored++
+	case Skipped:
+		c.Skipped++
+	default:
+		return false
+	}
+	return true
+}
+
 // Counts tallies every mutant in the report.
 func (r *Report) Counts() Counts {
 	var c Counts
 	for _, f := range r.Files {
 		for _, m := range f.Mutations {
-			switch m.Status {
-			case Killed:
-				c.Killed++
-			case Lived:
-				c.Lived++
-			case TimedOut:
-				c.TimedOut++
-			case NotCovered:
-				c.NotCovered++
-			case NotViable:
-				c.NotViable++
-			}
+			c.count(m.Status)
 		}
 	}
 	return c

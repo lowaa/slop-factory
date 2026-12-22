@@ -46,16 +46,20 @@ function AgentFields({ data, value, background, update, move }: {
   );
 }
 
+const needsText = (t?: Ticket) => t?.needs.join(", ") ?? "";
+
 function initial(detail?: GetTicketResponse) {
   const t = detail?.ticket;
   return {
     title: t?.title ?? "", body: detail?.body ?? "", status: t?.status ?? "preparing",
     repos: t?.repos ?? [], spec: t?.spec ?? defaults, autoMerge: !!t?.autoMerge,
-    background: !!t?.background, assign: false, blockers: "",
+    background: !!t?.background, needs: needsText(t), assign: false, blockers: "",
   };
 }
 
 type Fields = ReturnType<typeof initial>;
+
+const words = (text: string) => text.split(/[\s,]+/).filter(Boolean);
 
 function maskedSpec(spec?: Choice) {
   return spec && [spec.harness, spec.model, spec.effort].some(field => field.includes("[redacted]"));
@@ -63,6 +67,7 @@ function maskedSpec(spec?: Choice) {
 
 function patch(value: Fields, ticket: Ticket, body: string) {
   const { title, status, repos, spec, autoMerge, background } = value;
+  const needs = words(value.needs);
   return {
     id: ticket.id, version: ticket.version,
     title: title === ticket.title ? undefined : title,
@@ -73,6 +78,7 @@ function patch(value: Fields, ticket: Ticket, body: string) {
       && spec.model === ticket.spec.model && spec.effort === ticket.spec.effort) ? undefined : spec,
     autoMerge: autoMerge === ticket.autoMerge ? undefined : autoMerge,
     background: background === ticket.background ? undefined : background,
+    needs: needs.join() === ticket.needs.join() ? undefined : { labels: needs },
   };
 }
 
@@ -105,8 +111,8 @@ export function TicketForm({ data, detail }: { data: Snapshot; detail?: GetTicke
       await management.editTicket(patch(value, t, detail.body));
       return;
     }
-    const { blockers, ...fields } = value;
-    const result = await management.createTicket({ ...fields, requestId, blockedOn: blockers.split(/[\s,]+/).filter(Boolean) });
+    const { blockers, needs, ...fields } = value;
+    const result = await management.createTicket({ ...fields, requestId, needs: words(needs), blockedOn: words(blockers) });
     void navigate({ to: "/", search: { ...scope, ticket: result.id } });
   }
   return (
@@ -131,6 +137,9 @@ export function TicketForm({ data, detail }: { data: Snapshot; detail?: GetTicke
               {maskedSpec(t?.spec) && <small>Edit masked agent settings using the CLI.</small>}
               <AgentFields data={data} value={value.spec} background={value.background} update={spec => set({ spec })} />
             </fieldset>}
+          <label>Needs<input placeholder="Any host" value={value.needs} autoCapitalize="none" spellCheck={false}
+            onChange={e => set({ needs: e.target.value })} />
+            <small>What a host must provide, such as “gpu”, or “host:name” for one host. Separate with commas.</small></label>
           {!t && (
             <>
               <label>Blocker IDs<input placeholder="Separate IDs with commas" value={value.blockers}

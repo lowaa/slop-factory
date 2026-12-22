@@ -40,6 +40,23 @@ func TestStatusGolden(t *testing.T) {
 			{ID: "t4-dddddd", Ticket: "4", Title: "Fresh", TicketStatus: "open", State: "starting", Since: now,
 				Harness: "pi", Pool: "urgent"},
 		},
+		Attention: &api.Attention{Count: 37, Items: []api.AttentionItem{
+			{Kind: "question", Count: 1, Agent: "t1-aaaaaa", Ticket: "1", Ask: 5, Text: "Which login provider?\nGoogle or email."},
+			{Kind: "permission", Count: 1, Agent: "t1-aaaaaa", Ticket: "1", Ask: 6, Text: "permission to run Bash"},
+			{Kind: "discussion", Count: 1, Ticket: "3", Text: "Drop the legacy table"},
+			{Kind: "merge", Count: 1, Agent: "t2-bbbbbb", Ticket: "2", Text: "Add the CSV export"},
+			{Kind: "stalled", Count: 1, Agent: "t1-aaaaaa", Ticket: "1", Messages: []int64{40, 41},
+				Text: "agent t1-aaaaaa (ticket 1) keeps stopping without saying why: it's stalled."},
+			{Kind: "unassigned", Count: 1, Ticket: "9", Text: "Follow up the flaky test"},
+			{Kind: "doctor", Count: 1, Check: "harness codex, signed in", Text: "not signed in: Not logged in"},
+			{Kind: "message", Count: 25, Agent: "t4-dddddd", Ticket: "4", Text: "agent t4-dddddd (ticket 4) keeps stopping without saying why: it's stalled."},
+			{Kind: "message", Count: 1, Text: strings.Repeat("a very long notice ", 10)},
+			{Kind: "message", Count: 1, Agent: "t2-bbbbbb", Ticket: "2", Text: "halfway"},
+			{Kind: "message", Count: 1, Agent: "t2-bbbbbb", Ticket: "2", Text: "three quarters"},
+			{Kind: "message", Count: 1, Agent: "t2-bbbbbb", Ticket: "2", Text: "nearly"},
+			{Kind: "message", Count: 1, Agent: "t2-bbbbbb", Ticket: "2", Text: "done"},
+		}},
+		Unstartable: []api.UnstartableTicket{{ID: "9", Title: "Render the scan", Why: "needs gpu; this host provides host:den"}},
 		Settings: []api.Setting{
 			{Key: "concurrency.max_live", Value: "12", Source: "derived", Note: "3 × max_active"},
 			{Key: "agents.stall_after", Value: "0s", Source: "file", Note: "stall detection off"},
@@ -49,4 +66,17 @@ func TestStatusGolden(t *testing.T) {
 	var b strings.Builder
 	require.NoError(t, writeStatus(&b, st, now, true))
 	golden(t, "status", b.String())
+}
+
+// With nothing waiting, the section is one line; an older daemon's status,
+// or an agent's, has no section.
+func TestStatusAttentionSection(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 11, 28, 12, 0, 0, 0, time.Local)
+	var b strings.Builder
+	require.NoError(t, writeStatus(&b, &api.Status{Attention: &api.Attention{Items: []api.AttentionItem{}}}, now, false))
+	require.True(t, strings.HasPrefix(b.String(), "Needs attention: nothing\n\npool n/a"), b.String())
+	b.Reset()
+	require.NoError(t, writeStatus(&b, &api.Status{}, now, false))
+	require.NotContains(t, b.String(), "Needs attention")
 }

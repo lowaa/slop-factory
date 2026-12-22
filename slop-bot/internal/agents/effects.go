@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentfsm"
@@ -14,7 +15,7 @@ import (
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
-// Run runs one of the machine's effects (fsmactor.Runner), on the actor. A
+// Run runs one of the machine's effects (chartactor.Runner), on the actor. A
 // quick one runs here; slow work goes through the Step's Work, so the actor
 // tracks it, and its outcome comes back as an event.
 //
@@ -226,6 +227,11 @@ func (a *agent) deliver(ctx context.Context, w *agentWork, gen int, steer bool) 
 	if len(msgs) == 0 {
 		return
 	}
+	// A turn a drain waits for isn't given more to do: they go once the host
+	// is back in service.
+	if steer && a.deps.slots.hostDraining() {
+		return
+	}
 	var out *delivery
 	if steer {
 		out = d.steer(ctx, a, s, msgs)
@@ -240,7 +246,7 @@ func (a *agent) delivered(s *session, out *delivery) {
 	cv := agentfsm.Conv{When: a.now(), Gen: s.gen}
 	switch out.kind {
 	case deliverySent:
-		a.post(agentfsm.Delivered{Conv: cv, Turn: out.turn, Nudges: out.nudges})
+		a.post(agentfsm.Delivered{Conv: cv, Turn: out.turn, Nudges: out.nudges, KickOff: out.kickOff})
 		return
 	case deliveryWaiting:
 		a.post(agentfsm.DeliveryWaiting{Conv: cv})
@@ -287,7 +293,7 @@ func (a *agent) owedBy(f agentfsm.Effect) []*owed {
 		}
 		return []*owed{op}
 	case agentfsm.TellUser:
-		ops := []*owed{a.userNoteOp(a.userText(e))}
+		ops := []*owed{a.userNoteOp(a.userText(e), mayRepeat(e.Note))}
 		if e.Note == agentfsm.UserStalled {
 			id, tk := a.id, a.ticket
 			ops = append(ops, &owed{what: "telling the ticket's lead it stalled", do: func(ctx context.Context) error {
@@ -343,11 +349,28 @@ func (a *agent) noticeOp(text string) *owed {
 	}, then: a.tellNow}
 }
 
-// userNoteOp tells the user of the agent.
-func (a *agent) userNoteOp(body string) *owed {
+// userNoteOp tells the user of the agent: with once, not again while the
+// same note stands (state.Messages.EnqueueOnce).
+func (a *agent) userNoteOp(body string, once bool) *owed {
+	queue := a.deps.host.queueUserNote
+	if once {
+		queue = a.deps.host.queueUserNoteOnce
+	}
 	return &owed{what: "telling the user", do: func(ctx context.Context) error {
-		return a.deps.host.queueUserNote(ctx, a.id, body)
+		return queue(ctx, a.id, body)
 	}}
+}
+
+// mayRepeat is a note the agent can bring about again without having
+// recovered: a harness's background tasks wake a stalled agent for turns
+// that end as the last one did. The others each follow a recovery: an
+// agent goes quiet in a turn that was going, and exits once resumed.
+func mayRepeat(n agentfsm.UserNote) bool {
+	switch n {
+	case agentfsm.UserNudgedOut, agentfsm.UserTurnFailed, agentfsm.UserUnsubmitted:
+		return true
+	}
+	return false
 }
 
 // recordOp logs one of the machine's records.
@@ -391,16 +414,25 @@ func (a *agent) stopConv(w *agentWork, e agentfsm.StopConv) {
 			untracked(ctx, func() { a.endStop(ctx, s, e.Grace) })
 			return nil, false
 		}
-		return a.parkStop(ctx, s, e.Grace)
+		return a.parkStop(ctx, s, e)
 	})
 }
 
-// parkStop stops s cleanly within grace, or kills it; a person in its TUI
+// parkStop stops s cleanly within e's grace, or kills it; a person in its TUI
 // session refuses the park.
-func (a *agent) parkStop(ctx context.Context, s *session, grace time.Duration) (agentfsm.Event, bool) {
-	clean, cancel := withTimeout(ctx, a.deps.clock, grace)
+func (a *agent) parkStop(ctx context.Context, s *session, e agentfsm.StopConv) (agentfsm.Event, bool) {
+	clean, cancel := withTimeout(ctx, a.deps.clock, e.Grace)
 	defer cancel()
-	if err := s.conv.Stop(clean, false); errors.Is(err, harness.ErrAttached) {
+	var err error
+	if e.Interrupt {
+		err = s.conv.Interrupt(clean)
+	}
+	// Not after a person refused the interrupt: the stop would wait for their
+	// turn, and kill it at the end of its grace.
+	if !errors.Is(err, harness.ErrAttached) {
+		err = s.conv.Stop(clean, false)
+	}
+	if errors.Is(err, harness.ErrAttached) {
 		a.deps.logger.Info("agents: not parking an agent a person is in the session of", "agent", a.id)
 		return agentfsm.ParkRefused{When: a.now()}, true
 	}
@@ -437,7 +469,7 @@ func (a *agent) stopSession(ctx context.Context, s *session, force bool) {
 // outlives the daemon (a TUI's) is let go of as it is, mid-turn or with a
 // person in it, for the next daemon to adopt, and what it held queued
 // again (no exit comes to requeue it); any other finishes its turn and
-// stops, resumable by id. The drain waits for it (shutdown).
+// stops, resumable by id. The stop waits for it (shutdown).
 func (a *agent) letGo(w *agentWork) {
 	s := a.session()
 	if s == nil || s.hasExited() {
@@ -457,7 +489,7 @@ func (a *agent) letGo(w *agentWork) {
 
 // untracked runs a harness's stop, which may not honour its ctx, on a
 // goroutine of its own, and returns once it has or ctx is done: the actor's
-// close is bounded, and the drain forces a stop that hangs (awaitExit).
+// close is bounded, and the daemon's stop forces one that hangs (awaitExit).
 func untracked(ctx context.Context, stop func()) {
 	done := make(chan struct{})
 	go func() {
@@ -553,6 +585,8 @@ func noticeText(n agentfsm.Notify) string {
 	switch n.Notice {
 	case agentfsm.NoticeContinue:
 		return "Background capacity is available again. Continue where you left off."
+	case agentfsm.NoticeTurnCut:
+		return "Your last turn was cut short: this host was being taken out of service. It is back. Check where you got to, then carry on."
 	case agentfsm.NoticeLimitReset:
 		return "The plan limit interrupted your last turn. The hold has cleared. Continue where you left off."
 	case agentfsm.NoticeHandBack:
@@ -564,6 +598,35 @@ func noticeText(n agentfsm.Notify) string {
 	return n.Detail
 }
 
+// The notices that go with an agent's move to stalled, after its
+// noticeHead. IsStallNotice knows them by these, so they are written once.
+const (
+	quietNotice       = " has gone quiet for "
+	failedNotice      = ": its turn failed: "
+	nudgedOutNotice   = " keeps stopping without saying why"
+	unsubmittedNotice = " didn't take the pointer to its inbox"
+)
+
+func noticeHead(id ident.AgentID, ticket ident.TicketID) string {
+	return fmt.Sprintf("agent %s (ticket %s)", id, ticket)
+}
+
+// IsStallNotice reports whether body is the notice slop-bot told the user
+// as agent id, on ticket, stalled: what needs the user counts the stall,
+// not each notice of it.
+func IsStallNotice(id ident.AgentID, ticket ident.TicketID, body string) bool {
+	rest, ok := strings.CutPrefix(body, noticeHead(id, ticket))
+	if !ok {
+		return false
+	}
+	for _, n := range []string{quietNotice, failedNotice, nudgedOutNotice, unsubmittedNotice} {
+		if strings.HasPrefix(rest, n) {
+			return true
+		}
+	}
+	return false
+}
+
 // userText is what the user is told of the agent.
 func (a *agent) userText(t agentfsm.TellUser) string {
 	id, tk := a.id, a.ticket
@@ -573,16 +636,16 @@ func (a *agent) userText(t agentfsm.TellUser) string {
 		if t.Tool != "" {
 			last = fmt.Sprintf(" (last tool: %s)", t.Tool)
 		}
-		return fmt.Sprintf("agent %s (ticket %s) has gone quiet for %s mid-turn%s: `slop-bot events` shows its last activity, "+
-			"and `slop-bot tell --interrupt %s ...` stops the turn and steers it.", id, tk, t.Detail, last, id)
+		return fmt.Sprintf("%s%s%s mid-turn%s: `slop-bot events` shows its last activity, "+
+			"and `slop-bot tell --interrupt %s ...` stops the turn and steers it.", noticeHead(id, tk), quietNotice, t.Detail, last, id)
 	case agentfsm.UserTurnFailed:
-		return fmt.Sprintf("agent %s (ticket %s): its turn failed: %s", id, tk, t.Detail)
+		return fmt.Sprintf("%s%s%s", noticeHead(id, tk), failedNotice, t.Detail)
 	case agentfsm.UserNudgedOut:
-		return fmt.Sprintf("agent %s (ticket %s) keeps stopping without saying why: it's stalled. "+
-			"`slop-bot tell %s ...` to steer it.", id, tk, id)
+		return fmt.Sprintf("%s%s: it's stalled. "+
+			"`slop-bot tell %s ...` to steer it.", noticeHead(id, tk), nudgedOutNotice, id)
 	case agentfsm.UserUnsubmitted:
-		return fmt.Sprintf("agent %s (ticket %s) didn't take the pointer to its inbox (%s): "+
-			"`slop-bot attach %s` to look, and submit it or type what it should do.", id, tk, t.Detail, id)
+		return fmt.Sprintf("%s%s (%s): "+
+			"`slop-bot attach %s` to look, and submit it or type what it should do.", noticeHead(id, tk), unsubmittedNotice, t.Detail, id)
 	case agentfsm.UserExited:
 		return fmt.Sprintf("agent %s (ticket %s) exited with status %s; slop-bot is resuming it", id, tk, t.Detail)
 	case agentfsm.UserResumeFailed:
@@ -650,6 +713,7 @@ func (a *agent) ending(w *agentWork) {
 	go func() {
 		<-a.actor.Done()
 		d.slots.drop(a)
+		d.host.Kick() // a drain waited for it
 	}()
 	// An end during a resume says so at once (its records), and cleans up
 	// once the resume has landed and what it brought up has exited: the
@@ -663,7 +727,7 @@ func (a *agent) ending(w *agentWork) {
 	// meanwhile. Once one fails, it and those after it are handed to the
 	// outbox, and said once handed: the actor takes them up (this Later, or
 	// the end's last), or, closed before it could, flushes them. Waiting on
-	// the Later would wait for ever on an actor a drain closes meanwhile.
+	// the Later would wait for ever on an actor a stop closes meanwhile.
 	tell := func(ctx context.Context) {
 		defer close(said)
 		d.host.retain(ctx, a.id)

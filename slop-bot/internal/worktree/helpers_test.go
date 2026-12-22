@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
+	"github.com/lowaa/slop-factory/slop-bot/internal/forge"
 	"github.com/lowaa/slop-factory/slop-bot/internal/gitx"
 	"github.com/lowaa/slop-factory/slop-bot/internal/gitx/gitxtest"
 )
@@ -35,17 +36,34 @@ type fixture struct {
 	ws    string
 	repos lookup
 	m     *Manager
+	forge *fakeReviews
+}
+
+// fakeReviews answers with the reviews the test gives it, and records the
+// branches it was asked about.
+type fakeReviews struct {
+	byBranch map[string]*forge.Review
+	err      error
+	asked    [][]string
+}
+
+func (r *fakeReviews) BranchReviews(_ context.Context, _ string, branches []string) (map[string]*forge.Review, error) {
+	r.asked = append(r.asked, branches)
+	if r.err != nil {
+		return nil, r.err
+	}
+	return r.byBranch, nil
 }
 
 func newFixture(t *testing.T, names ...string) *fixture {
 	t.Helper()
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	require.NoError(t, err)
-	f := &fixture{t: t, git: gitxtest.New(t), root: root, ws: filepath.Join(root, "workspace"), repos: lookup{}}
+	f := &fixture{t: t, git: gitxtest.New(t), root: root, ws: filepath.Join(root, "workspace"), repos: lookup{}, forge: &fakeReviews{}}
 	for _, n := range names {
 		f.repos[n] = f.newRepo(n)
 	}
-	f.m, err = NewManager(&Options{WorkspaceDir: f.ws, Repos: f.repos, Git: f.git, Logger: slog.New(slog.DiscardHandler)})
+	f.m, err = NewManager(&Options{WorkspaceDir: f.ws, Repos: f.repos, Git: f.git, Reviews: f.forge, Logger: slog.New(slog.DiscardHandler)})
 	require.NoError(t, err)
 	return f
 }

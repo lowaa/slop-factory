@@ -127,8 +127,13 @@ func (p *pool) park(v *agent) bool {
 // The park intent is dropped once the machine has had ParkChosen: from
 // there its status (Parking, Parked) says whether it is parked.
 func (m *Manager) park(ctx context.Context, v *agent) bool {
+	return m.parkBy(ctx, v, agentfsm.ParkChosen{When: v.now()})
+}
+
+// parkBy is park, for the event that asks for it.
+func (m *Manager) parkBy(ctx context.Context, v *agent, ev agentfsm.Event) bool {
 	keep := context.WithoutCancel(ctx)
-	err := v.fire(keep, agentfsm.ParkChosen{When: v.now()})
+	err := v.fire(keep, ev)
 	if m.parkChosen != nil {
 		m.parkChosen(v.id)
 	}
@@ -145,6 +150,19 @@ func (m *Manager) park(ctx context.Context, v *agent) bool {
 		return false
 	}
 	return true
+}
+
+// goPark parks a, with no start waiting on it, on a goroutine of its own.
+// The caller has found a can be, in this step of the pool.
+func (p *pool) goPark(a *agent, ev agentfsm.Event) {
+	m := p.m
+	p.intents[a.id] = intentPark
+	p.parking++
+	m.starts.Go(func() {
+		m.parkBy(m.base, a, ev)
+		m.slots.do(func(p *pool) { p.parking-- })
+		m.Kick()
+	})
 }
 
 // adoptParked takes on an agent that was parked when the daemon last
@@ -211,7 +229,7 @@ func (m *Manager) unparkWhenServed(id ident.AgentID) {
 func (p *pool) unparkWhenServed(id ident.AgentID) {
 	m := p.m
 	a, ok := p.parkedAgent(id)
-	if !ok || p.drain != running || p.intents[id] == intentPark || !a.status.Load().Parked {
+	if !ok || p.stop != running || p.hostDraining() || p.intents[id] == intentPark || !a.status.Load().Parked {
 		return
 	}
 	if _, busy := p.starting[a.ticket]; busy || p.waits(a.pool, id, a.ticket, a.harness) || !p.slotFree(a.pool, "", "") {
@@ -224,7 +242,7 @@ func (p *pool) unparkWhenServed(id ident.AgentID) {
 	if victim != nil && !p.park(victim) {
 		return // it stopped being parkable: the next pass looks again
 	}
-	p.goStart(a.ticket, a.pool, false, func(ctx context.Context) {
+	p.goStart(a.ticket, a.pool, admitHeld, func(ctx context.Context) {
 		if victim != nil && !m.park(ctx, victim) {
 			return // no room after all: it stays parked and queued, served again later
 		}

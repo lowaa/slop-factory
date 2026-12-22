@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -99,6 +100,44 @@ func TestResize(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 31, rows)
 	assert.Equal(t, 92, cols)
+}
+
+// Whichever end of a terminal goes first ends it. A process's exit, its
+// output's end and the attachment's come together, so each is given alone.
+func TestATerminalEndsWithWhicheverSideGoesFirst(t *testing.T) {
+	t.Parallel()
+	gone := make(chan struct{})
+	close(gone)
+	exited := func(script string) *process {
+		cmd := exec.Command("sh", "-c", script)
+		_ = cmd.Run()
+		return &process{cmd: cmd, exited: gone}
+	}
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	for name, tc := range map[string]struct {
+		ctx   context.Context
+		p     *process
+		att   agents.Attachment
+		ended chan struct{}
+		want  bool
+	}{
+		"the browser detached":     {ctx: cancelled, p: &process{}, want: true},
+		"the attachment ended":     {p: &process{}, att: agents.Attachment{Exited: gone}, want: true},
+		"the output ended":         {p: &process{}, ended: gone, want: true},
+		"the process exited":       {p: exited("exit 0"), want: true},
+		"the process exited badly": {p: exited("exit 3"), want: false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ctx := tc.ctx
+			if ctx == nil {
+				ctx = t.Context()
+			}
+			s := &session{ctx: ctx, input: make(chan frame)}
+			assert.Equal(t, tc.want, s.relay(tc.p, &tc.att, tc.ended))
+		})
+	}
 }
 
 func TestUpgradeLimits(t *testing.T) {

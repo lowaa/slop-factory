@@ -13,6 +13,7 @@ import { Watch } from "./watch";
 import { Dashboard } from "./dashboard";
 import { TicketDetail } from "./ticket_detail";
 import { Empty } from "./empty";
+import { HostBanner } from "./host_banner";
 import type { Connection } from "./model";
 import { Navigation } from "./navigation";
 import { screens, useRoute } from "./routes";
@@ -180,6 +181,7 @@ export function Shell(props: ShellProps) {
             <h1 tabIndex={-1}>{title}</h1>
             <Indicator connection={connection} />
           </header>
+          {connection.snapshot?.host && <HostBanner host={connection.snapshot.host} />}
           <CommandProvider>
             <div className="scroll" key={view} ref={showMenu ? null : restore}>
               <Content {...props} memory={memory} />

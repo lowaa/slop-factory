@@ -104,7 +104,7 @@ func TestTheMachinesLetGoDoesntHoldTheActorOnAHangingClose(t *testing.T) {
 	})
 	require.NoError(t, err)
 	a.run()
-	a.post(agentfsm.DrainBegun{When: a.now()})
+	a.post(agentfsm.StopBegun{When: a.now()})
 	<-conv.closing // the machine's let-go is in the hanging Close
 
 	past, cancel := context.WithCancel(ctx)

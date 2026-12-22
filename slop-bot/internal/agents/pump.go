@@ -64,12 +64,12 @@ func (a *agent) pump(w *agentWork, s *session, gen int) {
 // pumpRun is one pump's state across its events: the warned set, the tool
 // still running and when its progress was last logged.
 type pumpRun struct {
-	a       *agent
-	ctx     context.Context
-	s       *session
-	gen     int
-	warned  map[string]bool
-	lastTool string
+	a               *agent
+	ctx             context.Context
+	s               *session
+	gen             int
+	warned          map[string]bool
+	lastTool        string
 	lastProgressLog time.Time
 }
 
@@ -261,7 +261,7 @@ func (a *agent) warnUser(ctx context.Context, warned map[string]bool, ev *harnes
 	if ev.Kind != harness.Warning || warned[ev.Text] {
 		return
 	}
-	if err := a.deps.host.queueUserNote(ctx, a.id, fmt.Sprintf("agent %s's %s session warns: %s", a.id, a.harness, ev.Text)); err != nil {
+	if err := a.deps.host.queueUserNoteOnce(ctx, a.id, fmt.Sprintf("agent %s's %s session warns: %s", a.id, a.harness, ev.Text)); err != nil {
 		a.deps.logger.Warn("agents: telling the user a harness's warning", "agent", a.id, "err", err)
 		return
 	}

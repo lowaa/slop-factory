@@ -37,7 +37,7 @@ func (f *fixture) pkg(name string, killed, lived int) {
 	for i := range lived {
 		muts = append(muts, fmt.Sprintf(`{"type":"CONDITIONALS_NEGATION","status":"LIVED","line":%d,"column":3}`, 100+i))
 	}
-	report := fmt.Sprintf(`{"files":[{"file_name":"x.go","mutations":[%s]}]}`, strings.Join(muts, ","))
+	report := fmt.Sprintf(`{"schema_version":1,"files":[{"file_name":"x.go","mutations":[%s]}]}`, strings.Join(muts, ","))
 	file := filepath.Join(f.t.TempDir(), "r.json")
 	require.NoError(f.t, os.WriteFile(file, []byte(report), 0o600))
 	f.results = append(f.results, "--result", name+"="+file)
@@ -72,7 +72,7 @@ func TestCheckPassesAtTheBaselineAndPrintsTheSummary(t *testing.T) {
 	f.pkg("./a", 9, 1)
 	f.baseline("./a 90.0\n")
 	assert.Equal(t, exitOK, f.run("check"))
-	assert.Regexp(t, `\./a\s+9\s+1\s+0\s+0\s+90\.0%`, f.out.String())
+	assert.Regexp(t, `\./a\s+9\s+1\s+0\s+0\s+0\s+0\s+0\s+90\.0%`, f.out.String())
 	assert.Contains(t, f.out.String(), "matches the baseline")
 }
 
@@ -191,7 +191,7 @@ func TestASubdirectorysMutantsAreNotThePackages(t *testing.T) {
 	f.results = []string{"--result", "./a=" + file}
 	f.baseline("./a 90.0\n")
 	assert.Equal(t, exitOK, f.run("check"))
-	assert.Regexp(t, `\./a\s+9\s+1\s+0\s+0\s+90\.0%`, f.out.String())
+	assert.Regexp(t, `\./a\s+9\s+1\s+0\s+0\s+0\s+0\s+0\s+90\.0%`, f.out.String())
 }
 
 func TestUsageErrors(t *testing.T) {
@@ -222,7 +222,7 @@ func TestAPackageThatLostAllItsCoverageRegresses(t *testing.T) {
 	f.pkg("./a", 0, 0)
 	f.baseline("./a 98.4\n")
 	assert.Equal(t, exitRegression, f.run("check"))
-	assert.Contains(t, f.out.String(), "no mutant is covered")
+	assert.Contains(t, f.out.String(), "decide no mutants any more")
 	assert.Equal(t, exitOK, f.run("rebaseline"))
 	assert.NotContains(t, f.readBaseline(), "./a 98.4")
 }

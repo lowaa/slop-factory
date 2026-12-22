@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/lowaa/go-fsm/fsmactor"
+	"github.com/lowaa/go-statechart/chartactor"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentfsm"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
@@ -132,13 +132,8 @@ func (m *Manager) Attach(ctx context.Context, req *AttachRequest) (*Attachment, 
 		return nil, &state.LeaseHeldError{Holder: a.Lease.Holder, ExpiresAt: a.Lease.ExpiresAt}
 	}
 	r, ok := m.runner(a.ID)
-	// A parked agent is resumed for the person, as for a message, but
-	// without one: a tell to an agent with open asks would answer them.
-	if !ok && req.Terminal == nil && m.wakeParked(a.ID) {
-		return nil, parkedAttachError(a.ID)
-	}
 	if !ok {
-		return nil, fmt.Errorf("%w: agent %s isn't running", ErrNoLiveAgent, a.ID)
+		return nil, m.notRunningError(a.ID, req)
 	}
 	if !r.move.TryRLock() {
 		return nil, fmt.Errorf("%w: agent %s is moving", ErrNoLiveAgent, a.ID)
@@ -156,7 +151,7 @@ func (m *Manager) Attach(ctx context.Context, req *AttachRequest) (*Attachment, 
 			return nil, err
 		}
 	}
-	done, err := fsmactor.CallAs[agentfsm.AttachDone](ctx, r.actor, func(id agentfsm.CallID) agentfsm.Event {
+	done, err := chartactor.CallAs[agentfsm.AttachDone](ctx, r.actor, func(id agentfsm.CallID) agentfsm.Event {
 		return agentfsm.Attach{When: r.now(), Call: id, Holder: req.Holder, Now: req.Now, NoResume: req.NoResume,
 			WaitForTurn: req.Terminal != nil, Plan: plan.kind, Gen: plan.gen, LeaseTaken: join}
 	})
@@ -167,6 +162,20 @@ func (m *Manager) Attach(ctx context.Context, req *AttachRequest) (*Attachment, 
 		return nil, m.attachRefused(r, a, err)
 	}
 	return m.attachment(ctx, a, plan, &done)
+}
+
+// notRunningError refuses an attach to agent id, which has no conversation
+// running. A parked agent is resumed for the person, as for a message, but
+// without one: a tell to an agent with open asks would answer them. A drain
+// resumes nothing until its host is back in service.
+func (m *Manager) notRunningError(id ident.AgentID, req *AttachRequest) error {
+	if m.isParked(id) && m.slots.hostDraining() {
+		return fmt.Errorf("%w: %w, and agent %s is paused until it is back in service (slop-bot uncordon)", ErrNoLiveAgent, ErrHostDraining, id)
+	}
+	if req.Terminal == nil && m.wakeParked(id) {
+		return parkedAttachError(id)
+	}
+	return fmt.Errorf("%w: agent %s isn't running", ErrNoLiveAgent, id)
 }
 
 type turnWaiter interface{ WaitForTurn(context.Context) bool }
@@ -248,7 +257,7 @@ func (m *Manager) attachRefused(r *agent, a *state.Agent, err error) error {
 		return fmt.Errorf("%w: %s has no TUI to hand over to", ErrNoHandOver, a.Harness)
 	case errors.Is(err, agentfsm.ErrNotLive):
 		return fmt.Errorf("%w: agent %s isn't running", ErrNoLiveAgent, a.ID)
-	case errors.Is(err, fsmactor.ErrClosed), errors.Is(err, fsmactor.ErrDropped):
+	case errors.Is(err, chartactor.ErrClosed), errors.Is(err, chartactor.ErrDropped):
 		return fmt.Errorf("%w: agent %s isn't running", ErrNoLiveAgent, a.ID)
 	}
 	return fmt.Errorf("agents: attaching %s: %w", a.ID, err)
@@ -379,7 +388,7 @@ func (m *Manager) handBack(ctx context.Context, req *handBackReq) (HandBackOutco
 	// one is, which a caller (the lease sweep, which Stop waits for) holds
 	// until it settles. A caller gone before the machine has it withdraws
 	// it, and the attach stands.
-	out, err := fsmactor.CallAs[agentfsm.HandBackOutcome](ctx, r.actor, func(id agentfsm.CallID) agentfsm.Event {
+	out, err := chartactor.CallAs[agentfsm.HandBackOutcome](ctx, r.actor, func(id agentfsm.CallID) agentfsm.Event {
 		return agentfsm.HandBack{When: r.now(), Call: id, Holder: req.holder, Why: req.why, SessionGone: gone, Refining: refining}
 	})
 	return handedBack(r, req.id, out, err)
@@ -392,7 +401,7 @@ func handedBack(r *agent, id ident.AgentID, out agentfsm.HandBackOutcome, err er
 		return "", fmt.Errorf("%w: %w", ErrNotAttached, err)
 	case errors.Is(err, agentfsm.ErrStopping):
 		return "", errStoppingStart
-	case errors.Is(err, fsmactor.ErrClosed), errors.Is(err, fsmactor.ErrDropped):
+	case errors.Is(err, chartactor.ErrClosed), errors.Is(err, chartactor.ErrDropped):
 		if !r.status.Load().Ended {
 			return "", errStoppingStart // the attach stands, for the next daemon
 		}
@@ -414,11 +423,11 @@ func handedBack(r *agent, id ident.AgentID, out agentfsm.HandBackOutcome, err er
 // step that takes it lets the lease go.)
 func (m *Manager) leaseInStep(ctx context.Context, r *agent, holder string, err error) {
 	ctx = context.WithoutCancel(ctx)
-	abandoned := errors.Is(err, fsmactor.ErrAbandoned)
+	abandoned := errors.Is(err, chartactor.ErrAbandoned)
 	// A caller's ctx done before its Call was even queued is a bare ctx
 	// error: the machine never had that one either.
-	never := !abandoned && (errors.Is(err, fsmactor.ErrWithdrawn) || errors.Is(err, fsmactor.ErrClosed) ||
-		errors.Is(err, fsmactor.ErrDropped) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded))
+	never := !abandoned && (errors.Is(err, chartactor.ErrWithdrawn) || errors.Is(err, chartactor.ErrClosed) ||
+		errors.Is(err, chartactor.ErrDropped) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded))
 	switch {
 	case never:
 		m.handOver.release(ctx, r.id, holder)

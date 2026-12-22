@@ -1,0 +1,89 @@
+{
+  "functions": 57,
+  "cyclomatic": {
+    "threshold": 15,
+    "mean": 2.86,
+    "p90": 5,
+    "max": 15,
+    "over_threshold": 0
+  },
+  "cognitive": {
+    "threshold": 20,
+    "mean": 2.93,
+    "p90": 9,
+    "max": 20,
+    "over_threshold": 0
+  },
+  "longest": [
+    {
+      "file": "internal/server/service.go",
+      "function": "(*service).FollowEvents",
+      "lines": 46,
+      "cyclomatic": 15,
+      "cognitive": 20
+    },
+    {
+      "file": "internal/cli/cli.go",
+      "function": "(*app).serve",
+      "lines": 35,
+      "cyclomatic": 5,
+      "cognitive": 8
+    },
+    {
+      "file": "internal/cli/cli.go",
+      "function": "(*app).claimRelease",
+      "lines": 34,
+      "cyclomatic": 5,
+      "cognitive": 15
+    },
+    {
+      "file": "internal/server/policy.go",
+      "function": "(*policy).admit",
+      "lines": 27,
+      "cyclomatic": 7,
+      "cognitive": 9
+    },
+    {
+      "file": "internal/server/server.go",
+      "function": "(*Server).Serve",
+      "lines": 25,
+      "cyclomatic": 4,
+      "cognitive": 2
+    },
+    {
+      "file": "internal/cli/cli.go",
+      "function": "(*app).health",
+      "lines": 24,
+      "cyclomatic": 4,
+      "cognitive": 6
+    },
+    {
+      "file": "internal/cli/cli.go",
+      "function": "(*app).tokenCreate",
+      "lines": 24,
+      "cyclomatic": 2,
+      "cognitive": 3
+    },
+    {
+      "file": "internal/server/policy.go",
+      "function": "(*policy).WrapUnary",
+      "lines": 24,
+      "cyclomatic": 6,
+      "cognitive": 10
+    },
+    {
+      "file": "internal/cli/cli.go",
+      "function": "(*app).tokenList",
+      "lines": 23,
+      "cyclomatic": 4,
+      "cognitive": 11
+    },
+    {
+      "file": "internal/cli/cli.go",
+      "function": "(*app).claimList",
+      "lines": 22,
+      "cyclomatic": 4,
+      "cognitive": 10
+    }
+  ]
+}

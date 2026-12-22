@@ -1,10 +1,12 @@
 package codex
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness/codex/protocol"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/rpcdriver"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 )
@@ -26,9 +28,13 @@ type snapshot struct {
 	Usage          *harness.Usage             `json:"usage,omitempty"`
 	LastError      string                     `json:"last_error,omitempty"`
 	LastInfo       any                        `json:"last_info,omitempty"`
+	Asks           []*ask                     `json:"asks,omitempty"`
+
+	Changes map[string][]protocol.FileUpdateChange `json:"changes,omitempty"`
 
 	Effort     string         `json:"effort,omitempty"`
 	Permissive bool           `json:"permissive,omitempty"`
+	Cwd        string         `json:"cwd,omitempty"`
 	Guarded    bool           `json:"guarded,omitempty"`
 	Agent      ident.AgentID  `json:"agent,omitempty"`
 	Ticket     ident.TicketID `json:"ticket,omitempty"`
@@ -41,6 +47,8 @@ type pendingSnapshot struct {
 	Msg     *harness.Message `json:"msg,omitempty"`
 	Turn    string           `json:"turn,omitempty"`
 	Decline json.RawMessage  `json:"decline,omitempty"`
+	// DeclineMethod is Decline's; "" (an older slop-bot's) is a command's.
+	DeclineMethod string `json:"decline_method,omitempty"`
 }
 
 // Snapshot implements rpcdriver.Snapshotter. A guard check in flight
@@ -57,19 +65,19 @@ func (c *codec) Snapshot() (json.RawMessage, error) {
 		ThreadID: c.threadID, TurnID: c.turnID, NextID: c.nextID,
 		Starting: c.starting, InterruptAsked: c.interruptAsked, Interrupted: c.interrupted,
 		Tools: c.tools, Usage: c.usage, LastError: c.lastError, LastInfo: c.lastInfo,
+		Asks: c.asks, Changes: c.changes, Cwd: c.opts.cwd,
 		Effort: c.opts.effort, Permissive: c.opts.permissive, Guarded: c.opts.guard != nil,
 		Agent: c.opts.by.Agent, Ticket: c.opts.by.Ticket,
 		Pending: make(map[int64]*pendingSnapshot, len(c.pending)),
 	}
 	for id, r := range c.pending {
-		s.Pending[id] = &pendingSnapshot{Kind: r.kind, Msg: r.msg, Turn: r.turn, Decline: r.decline}
+		s.Pending[id] = &pendingSnapshot{Kind: r.kind, Msg: r.msg, Turn: r.turn, Decline: r.decline, DeclineMethod: r.declineMethod}
 	}
 	return json.Marshal(s)
 }
 
-// Restore implements rpcdriver.Snapshotter. Codex's approvals are answered
-// as they arrive (or by the guard, which Snapshot waits out), so none is
-// pending to report.
+// Restore implements rpcdriver.Snapshotter: the requests the user hasn't
+// answered are asked again, so the agent knows they still are.
 func (c *codec) Restore(state json.RawMessage) ([]harness.Event, error) {
 	var s snapshot
 	if err := json.Unmarshal(state, &s); err != nil {
@@ -93,13 +101,21 @@ func (c *codec) Restore(state json.RawMessage) ([]harness.Event, error) {
 	}
 	c.pending = map[int64]*request{}
 	for id, r := range s.Pending {
-		c.pending[id] = &request{kind: r.Kind, msg: r.Msg, turn: r.Turn, decline: r.Decline}
+		c.pending[id] = &request{kind: r.Kind, msg: r.Msg, turn: r.Turn, decline: r.Decline, declineMethod: cmp.Or(r.DeclineMethod, protocol.MethodItemCommandExecutionRequestApproval)}
 	}
-	c.opts.effort, c.opts.permissive = s.Effort, s.Permissive
+	c.opts.effort, c.opts.permissive, c.opts.cwd = s.Effort, s.Permissive, s.Cwd
 	if s.Guarded {
 		c.opts.by = ident.AgentPrincipal(s.Agent, s.Ticket)
 	} else {
 		c.opts.guard = nil
 	}
-	return nil, nil
+	for id, changes := range s.Changes {
+		c.changes[id] = changes
+	}
+	c.asks = s.Asks
+	evs := make([]harness.Event, len(c.asks))
+	for i, a := range c.asks {
+		evs[i] = c.asked(a, i+1)
+	}
+	return evs, nil
 }

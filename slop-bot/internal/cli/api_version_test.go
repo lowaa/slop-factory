@@ -30,7 +30,13 @@ func socketOf(t *testing.T, h *harness) string {
 // fakeDaemon serves on h's socket what register gives it, as o says.
 func fakeDaemon(t *testing.T, h *harness, o *control.ServerOptions, register func(*control.Server)) {
 	t.Helper()
-	l, err := control.Listen(socketOf(t, h), slog.New(slog.DiscardHandler))
+	serveOn(t, socketOf(t, h), o, register)
+}
+
+// serveOn serves on sock what register gives it, as o says.
+func serveOn(t *testing.T, sock string, o *control.ServerOptions, register func(*control.Server)) {
+	t.Helper()
+	l, err := control.Listen(sock, slog.New(slog.DiscardHandler))
 	require.NoError(t, err)
 	o.Logger = slog.New(slog.DiscardHandler)
 	s := control.NewServer(o)

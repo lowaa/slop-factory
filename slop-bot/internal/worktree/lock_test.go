@@ -86,8 +86,9 @@ func TestCheckChangesNothing(t *testing.T) {
 	require.NoError(t, os.RemoveAll(wt.Path))
 	refs := f.run(wt.RepoPath, "for-each-ref")
 
-	reasons, err := f.m.Check(context.Background(), "74", wt)
+	found, err := f.m.Check(context.Background(), "74", wt)
 	require.NoError(t, err)
+	reasons := found.Reasons
 	assert.Equal(t, []ReasonKind{Unpushed}, kinds(reasons))
 	assert.Contains(t, reasons[0].Detail, head)
 	assert.Equal(t, refs, f.run(wt.RepoPath, "for-each-ref"), "Check made a ref")
@@ -201,7 +202,7 @@ func TestACleanupFindsTheCommonDirOnce(t *testing.T) {
 	rec := &gitRecorder{}
 	g, err := gitx.New(&gitx.Options{Bin: "git", Env: gitxtest.Env(t), Logger: slog.New(rec)})
 	require.NoError(t, err)
-	m, err := NewManager(&Options{WorkspaceDir: f.ws, Repos: f.repos, Git: g, Logger: slog.New(slog.DiscardHandler)})
+	m, err := NewManager(&Options{WorkspaceDir: f.ws, Repos: f.repos, Git: g, Reviews: f.forge, Logger: slog.New(slog.DiscardHandler)})
 	require.NoError(t, err)
 
 	r := m.Cleanup(context.Background(), "79", []*Worktree{wt})[0]

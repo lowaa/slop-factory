@@ -2,6 +2,8 @@ package conformance
 
 import (
 	"fmt"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -15,7 +17,9 @@ var crudTests = []test{
 	{"CRUD/CreateAndGetRoundTrip", testCreateAndGet},
 	{"CRUD/CreateDefaultsAndRefusals", testCreateRefusals},
 	{"CRUD/UpdateRoundTrip", testUpdate},
+	{"CRUD/NeedsAreASetOfLabels", testNeeds},
 	{"CRUD/UnknownTicketsAreNotFound", testNotFound},
+	{"CRUD/TextThatIsNotUTF8IsTaken", testOddText},
 	{"CRUD/Comments", testComments},
 	{"CRUD/ListAndQuery", testList},
 	{"CRUD/ListPages", testListPages},
@@ -132,6 +136,23 @@ func testUpdate(t *testing.T, nb NewBackend) {
 	require.ErrorIs(t, err, tickets.ErrInvalid)
 }
 
+// Agents paste what tools print. A system may keep an odd byte or replace it,
+// but it takes the write, and can go on listing the ticket.
+func testOddText(t *testing.T, nb NewBackend) {
+	f := newFixture(t, nb)
+	const odd, replaced = "a\xffb", "a\uFFFDb"
+	tk, err := f.sys.Create(f.ctx, user, &tickets.NewTicket{Title: odd, Body: odd})
+	require.NoError(t, err)
+	_, err = f.sys.Comment(f.ctx, user, tk.ID, odd)
+	require.NoError(t, err)
+	page, err := f.sys.List(f.ctx, &tickets.Query{WithComments: true})
+	require.NoError(t, err)
+	got := page.Tickets[0]
+	for _, text := range []string{got.Title, got.Body, got.Comments[0].Body} {
+		assert.Equal(t, replaced, strings.ToValidUTF8(text, "\uFFFD"))
+	}
+}
+
 func testNotFound(t *testing.T, nb NewBackend) {
 	f := newFixture(t, nb)
 	real := f.ticket("exists").ID
@@ -148,6 +169,16 @@ func testNotFound(t *testing.T, nb NewBackend) {
 		assert.ErrorIs(t, err, tickets.ErrNotFound, "Assign %q", id)
 		_, err = f.sys.Blockers(f.ctx, id)
 		assert.ErrorIs(t, err, tickets.ErrNotFound, "Blockers %q", id)
+		_, err = f.sys.Claim(f.ctx, user, id, machine("m1"))
+		assert.ErrorIs(t, err, tickets.ErrNotFound, "Claim %q", id)
+		_, err = f.sys.Release(f.ctx, user, id, "m1")
+		assert.ErrorIs(t, err, tickets.ErrNotFound, "Release %q", id)
+		_, err = f.sys.AddBlocker(f.ctx, user, id, real)
+		assert.ErrorIs(t, err, tickets.ErrNotFound, "AddBlocker to %q", id)
+		_, err = f.sys.AddBlocker(f.ctx, user, real, id)
+		assert.ErrorIs(t, err, tickets.ErrNotFound, "AddBlocker of %q", id)
+		_, err = f.sys.Create(f.ctx, user, &tickets.NewTicket{Title: "x", BlockedOn: []ident.TicketID{id}})
+		assert.ErrorIs(t, err, tickets.ErrNotFound, "Create blocked on %q", id)
 	}
 }
 
@@ -321,6 +352,7 @@ func testAgentCreated(t *testing.T, nb NewBackend) {
 	for _, autoMerge := range []bool{true, false} {
 		home := f.create(user, &tickets.NewTicket{Title: "home", Status: tickets.StatusOpen, AutoMerge: autoMerge, Repos: []string{"app", "lib"}})
 		f.reach(home.ID, tickets.StatusInProgress)
+		f.claimed(home.ID)
 		a := ident.AgentPrincipal("builder", home.ID)
 
 		filed := f.create(a, &tickets.NewTicket{Title: "follow-up"})
@@ -398,4 +430,49 @@ func testAssign(t *testing.T, nb NewBackend) {
 	unassigned, err := f.sys.Assign(f.ctx, user, work.ID, "")
 	require.NoError(t, err)
 	assert.Empty(t, unassigned.AssigneeID)
+}
+
+// Needs are a set of labels: kept sorted and each once, so restating them
+// in another order is no change, and bounded in charset, length and count.
+func testNeeds(t *testing.T, nb NewBackend) {
+	f := newFixture(t, nb)
+	assert.Empty(t, f.ticket("anywhere").Needs)
+	created := f.create(user, &tickets.NewTicket{Title: "render", Needs: []string{"host:den", "gpu", "gpu"}})
+	want := []string{"gpu", "host:den"}
+	assert.Equal(t, want, created.Needs)
+	assert.Equal(t, created, f.get(created.ID))
+	listed, err := f.list(&tickets.Query{IDs: []ident.TicketID{created.ID}})
+	require.NoError(t, err)
+	assert.Equal(t, want, listed[0].Needs)
+
+	same, err := f.sys.Update(f.ctx, user, created.ID, &tickets.TicketChange{Needs: &[]string{"host:den", "gpu"}})
+	require.NoError(t, err)
+	assert.Equal(t, created.Version, same.Version, "another order is no change")
+	kept, err := f.sys.Update(f.ctx, user, created.ID, &tickets.TicketChange{Title: ptr("render it")})
+	require.NoError(t, err)
+	assert.Equal(t, want, kept.Needs)
+	changed, err := f.sys.Update(f.ctx, user, created.ID, &tickets.TicketChange{Needs: &[]string{"blender"}})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"blender"}, changed.Needs)
+	assert.NotEqual(t, kept.Version, changed.Version)
+
+	long := strings.Repeat("a", tickets.MaxLabelLen)
+	many := make([]string, tickets.MaxLabels)
+	for i := range many {
+		many[i] = fmt.Sprintf("cap-%02d", i)
+	}
+	for _, ok := range [][]string{{long, tickets.HostLabel(long)}, many, {"cuda12.4", "a_b"}, {}} {
+		_, err := f.sys.Update(f.ctx, user, created.ID, &tickets.TicketChange{Needs: &ok})
+		require.NoError(t, err, "%q", ok)
+	}
+	for _, bad := range [][]string{
+		{""}, {"GPU"}, {"a b"}, {"-gpu"}, {"host:"}, {"host:host:den"}, {"zone:east"}, {"gpu\n"}, {long + "a"},
+		append(slices.Clone(many), "one-more"),
+	} {
+		_, err := f.sys.Create(f.ctx, user, &tickets.NewTicket{Title: "x", Needs: bad})
+		require.ErrorIs(t, err, tickets.ErrInvalid, "%q", bad)
+		_, err = f.sys.Update(f.ctx, user, created.ID, &tickets.TicketChange{Needs: &bad})
+		require.ErrorIs(t, err, tickets.ErrInvalid, "%q", bad)
+	}
+	assert.Empty(t, f.get(created.ID).Needs, "a refused change changes nothing")
 }

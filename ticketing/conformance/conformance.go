@@ -124,12 +124,22 @@ func (f *fixture) ticket(title string) *tickets.Ticket {
 }
 
 // agent is an agent working a ticket of its own, which a person filed and
-// the work on which has started.
+// the work on which has started on m1, which holds its claim as a daemon
+// does before it starts an agent: a system that several machines reach
+// refuses the agent otherwise.
 func (f *fixture) agent(name string) ident.Principal {
 	f.t.Helper()
 	home := f.ticket(name + "'s ticket")
 	f.reach(home.ID, tickets.StatusInProgress)
+	f.claimed(home.ID)
 	return ident.AgentPrincipal(ident.AgentID(name), home.ID)
+}
+
+// claimed has m1 hold the ticket's claim.
+func (f *fixture) claimed(id ident.TicketID) {
+	f.t.Helper()
+	_, err := f.sys.Claim(f.ctx, user, id, machine("m1"))
+	require.NoError(f.t, err)
 }
 
 // filedBy is a ticket agent a filed, which starts preparing.

@@ -1,0 +1,356 @@
+syntax = "proto3";
+
+// Package slopticketsv1 is slop-tickets' API: ticketing/api/proto as Go.
+package sloptickets.v1;
+
+import "google/protobuf/timestamp.proto";
+import "sloptickets/v1/options.proto";
+
+option go_package = "github.com/lowaa/slop-factory/ticketing/api/gen/sloptickets/v1;slopticketsv1";
+
+// TicketingService is tickets.TicketingSystem (ticketing/tickets), which
+// says what each method does, for several machines.
+service TicketingService {
+  // WhoAmI is whom the caller's token speaks for.
+  rpc WhoAmI(WhoAmIRequest) returns (WhoAmIResponse) {
+    option (access) = ACCESS_READ;
+  }
+
+  rpc GetTicket(GetTicketRequest) returns (GetTicketResponse) {
+    option (access) = ACCESS_READ;
+  }
+  rpc ListTickets(ListTicketsRequest) returns (ListTicketsResponse) {
+    option (access) = ACCESS_READ;
+  }
+  rpc CountOutstandingAgentCreated(CountOutstandingAgentCreatedRequest) returns (CountOutstandingAgentCreatedResponse) {
+    option (access) = ACCESS_READ;
+  }
+  rpc GetBlockers(GetBlockersRequest) returns (GetBlockersResponse) {
+    option (access) = ACCESS_READ;
+  }
+  // ListRecentlyDone is the done tickets that changed last, newest first. It
+  // isn't in the contract: slop-bot's dashboard would otherwise have to read
+  // every ticket there is.
+  rpc ListRecentlyDone(ListRecentlyDoneRequest) returns (ListRecentlyDoneResponse) {
+    option (access) = ACCESS_READ;
+  }
+
+  rpc CreateTicket(CreateTicketRequest) returns (CreateTicketResponse) {
+    option (access) = ACCESS_WRITE;
+  }
+  rpc UpdateTicket(UpdateTicketRequest) returns (UpdateTicketResponse) {
+    option (access) = ACCESS_WRITE;
+  }
+  rpc AssignTicket(AssignTicketRequest) returns (AssignTicketResponse) {
+    option (access) = ACCESS_WRITE;
+  }
+  rpc CommentOnTicket(CommentOnTicketRequest) returns (CommentOnTicketResponse) {
+    option (access) = ACCESS_WRITE;
+  }
+  rpc AddBlocker(AddBlockerRequest) returns (AddBlockerResponse) {
+    option (access) = ACCESS_WRITE;
+  }
+  rpc RemoveBlocker(RemoveBlockerRequest) returns (RemoveBlockerResponse) {
+    option (access) = ACCESS_WRITE;
+  }
+
+  rpc ClaimTicket(ClaimTicketRequest) returns (ClaimTicketResponse) {
+    option (access) = ACCESS_CLAIM;
+  }
+  rpc ReleaseTicket(ReleaseTicketRequest) returns (ReleaseTicketResponse) {
+    option (access) = ACCESS_CLAIM;
+  }
+
+  // FollowEvents is the feed after a cursor, for as long as the caller reads
+  // it. By that cursor the machine also says it has handled everything up to
+  // there. The first message is always a heartbeat, sent once the cursor is
+  // accepted.
+  rpc FollowEvents(FollowEventsRequest) returns (stream FollowEventsResponse) {
+    option (access) = ACCESS_FEED;
+  }
+  // AckEvents says the machine has handled every event up to a cursor, so
+  // the server may prune them.
+  rpc AckEvents(AckEventsRequest) returns (AckEventsResponse) {
+    option (access) = ACCESS_FEED;
+  }
+}
+
+message Principal {
+  // Both blank for the user.
+  string agent = 1;
+  string ticket = 2;
+}
+
+message AgentSpec {
+  string harness = 1;
+  string model = 2;
+  string effort = 3;
+}
+
+message TicketRef {
+  string id = 1;
+  string title = 2;
+  string status = 3;
+}
+
+message Comment {
+  string id = 1;
+  string ticket = 2;
+  Principal author = 3;
+  string body = 4;
+  google.protobuf.Timestamp created_at = 5;
+}
+
+message Ticket {
+  string id = 1;
+  string title = 2;
+  string body = 3;
+  string status = 4;
+  string assignee = 5;
+  repeated TicketRef blocked_by = 6;
+  AgentSpec agent = 7;
+  bool auto_merge = 8;
+  bool urgent = 9;
+  string urgent_reason = 10;
+  bool background = 11;
+  repeated string needs = 12;
+  Principal created_by = 13;
+  string parent = 14;
+  repeated string repos = 15;
+  repeated Comment comments = 16;
+  string version = 17;
+  string claimed_by = 18;
+  string claimed_host = 19;
+  google.protobuf.Timestamp created_at = 20;
+  google.protobuf.Timestamp updated_at = 21;
+}
+
+message BlockerEdge {
+  TicketRef ticket = 1;
+  Principal added_by = 2;
+}
+
+message WhoAmIRequest {}
+
+message WhoAmIResponse {
+  string user = 1;
+  string machine = 2;
+}
+
+message GetTicketRequest {
+  string id = 1;
+}
+
+message GetTicketResponse {
+  Ticket ticket = 1;
+}
+
+// Unset fields match everything.
+message ListTicketsRequest {
+  repeated string statuses = 1;
+  optional string assignee = 2;
+  optional bool urgent = 3;
+  optional bool background = 4;
+  optional bool agent_created = 5;
+  repeated string ids = 6;
+  bool with_comments = 7;
+  // The server may return fewer: 0 leaves it to the server.
+  int32 limit = 8;
+  string after = 9;
+}
+
+message ListTicketsResponse {
+  repeated Ticket tickets = 1;
+  // Blank on the last page.
+  string next = 2;
+}
+
+message CountOutstandingAgentCreatedRequest {}
+
+message CountOutstandingAgentCreatedResponse {
+  int64 count = 1;
+}
+
+message GetBlockersRequest {
+  string ticket = 1;
+}
+
+message GetBlockersResponse {
+  repeated BlockerEdge blocked_by = 1;
+  repeated BlockerEdge blocks = 2;
+}
+
+message ListRecentlyDoneRequest {
+  int32 limit = 1;
+}
+
+message ListRecentlyDoneResponse {
+  repeated Ticket tickets = 1;
+}
+
+// Every write carries a request_id of the caller's choosing. Sent again
+// with the same one, it is answered with what it did the first time.
+
+message CreateTicketRequest {
+  string request_id = 1;
+  Principal by = 2;
+  string title = 3;
+  string body = 4;
+  string status = 5;
+  string assignee = 6;
+  AgentSpec agent = 7;
+  bool auto_merge = 8;
+  bool urgent = 9;
+  string urgent_reason = 10;
+  bool background = 11;
+  repeated string needs = 12;
+  repeated string repos = 13;
+  repeated string blocked_on = 14;
+}
+
+message CreateTicketResponse {
+  Ticket ticket = 1;
+}
+
+// StringList is a list that may be left unset, which an empty one isn't.
+message StringList {
+  repeated string values = 1;
+}
+
+message UrgentChange {
+  bool urgent = 1;
+  string reason = 2;
+}
+
+// Unset fields are left as they are.
+message UpdateTicketRequest {
+  string request_id = 1;
+  Principal by = 2;
+  string id = 3;
+  optional string title = 4;
+  optional string body = 5;
+  optional string status = 6;
+  AgentSpec agent = 7;
+  optional bool auto_merge = 8;
+  UrgentChange urgent = 9;
+  optional bool background = 10;
+  StringList needs = 11;
+  StringList repos = 12;
+  optional string if_status = 13;
+  AgentSpec if_agent = 14;
+  optional string if_version = 15;
+  optional string comment = 16;
+  optional string parent_ticket = 17;
+}
+
+message UpdateTicketResponse {
+  Ticket ticket = 1;
+}
+
+message AssignTicketRequest {
+  string request_id = 1;
+  Principal by = 2;
+  string id = 3;
+  // Blank unassigns.
+  string assignee = 4;
+  // Refuses the change unless the ticket is still at this version.
+  string if_version = 5;
+}
+
+message AssignTicketResponse {
+  Ticket ticket = 1;
+}
+
+message CommentOnTicketRequest {
+  string request_id = 1;
+  Principal by = 2;
+  string id = 3;
+  string body = 4;
+}
+
+message CommentOnTicketResponse {
+  Comment comment = 1;
+}
+
+message AddBlockerRequest {
+  string request_id = 1;
+  Principal by = 2;
+  string ticket = 3;
+  string blocker = 4;
+}
+
+message AddBlockerResponse {
+  Ticket ticket = 1;
+  bool changed = 2;
+}
+
+message RemoveBlockerRequest {
+  string request_id = 1;
+  Principal by = 2;
+  string ticket = 3;
+  string blocker = 4;
+}
+
+message RemoveBlockerResponse {
+  Ticket ticket = 1;
+  bool changed = 2;
+}
+
+// A claim or release has no request_id: made again, it changes nothing.
+message ClaimTicketRequest {
+  Principal by = 1;
+  string id = 2;
+  string machine = 3;
+  repeated string provides = 4;
+}
+
+message ClaimTicketResponse {
+  Ticket ticket = 1;
+}
+
+message ReleaseTicketRequest {
+  Principal by = 1;
+  string id = 2;
+  string machine = 3;
+}
+
+message ReleaseTicketResponse {
+  Ticket ticket = 1;
+}
+
+message FollowEventsRequest {
+  // Blank is before the first event.
+  string after = 1;
+  // The last event the machine is done with, at or before after: pruning
+  // keeps every one since. It is not after's to say, as a feed opened again
+  // resumes from what was received, which may not be handled yet.
+  string handled = 2;
+}
+
+message FollowEventsResponse {
+  oneof message {
+    Event event = 1;
+    Heartbeat heartbeat = 2;
+  }
+}
+
+message Event {
+  string cursor = 1;
+  string kind = 2;
+  string ticket = 3;
+  Principal by = 4;
+  google.protobuf.Timestamp at = 5;
+}
+
+// Heartbeat comes when there has been nothing else for a while, so a caller
+// can tell a quiet feed from a lost connection.
+message Heartbeat {
+  // The longest the server stays silent.
+  int32 every_seconds = 1;
+}
+
+message AckEventsRequest {
+  string up_to = 1;
+}
+
+message AckEventsResponse {}

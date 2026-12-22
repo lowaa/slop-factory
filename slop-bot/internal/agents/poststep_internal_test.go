@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	fsm "github.com/lowaa/go-fsm"
+	"github.com/lowaa/go-statechart"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -37,7 +37,7 @@ func TestAPostStepRunsOnceItsStepsStatusIsPublished(t *testing.T) {
 	a, _ := runningAgent(t)
 	require.False(t, a.status.Load().BlockedTold)
 	saw := make(chan bool, 1)
-	require.NoError(t, a.actor.Inspect(context.Background(), func(fsm.View[agentfsm.State], *agentfsm.Ctx) {
+	require.NoError(t, a.actor.Inspect(context.Background(), func(statechart.View[agentfsm.State], *agentfsm.Ctx) {
 		a.onPostStep = func(context.Context, *agentWork) { saw <- a.status.Load().BlockedTold }
 	}))
 
@@ -98,7 +98,7 @@ func TestADeliverysClaimIsAnsweredAfterItsOutcomeIsPublished(t *testing.T) {
 	t.Parallel()
 	a, _ := runningAgent(t)
 	s := &answers{a: a, published: make(chan bool, 1)}
-	require.NoError(t, a.actor.Inspect(context.Background(), func(fsm.View[agentfsm.State], *agentfsm.Ctx) {
+	require.NoError(t, a.actor.Inspect(context.Background(), func(statechart.View[agentfsm.State], *agentfsm.Ctx) {
 		deps := *a.deps
 		deps.slots = s
 		a.deps = &deps

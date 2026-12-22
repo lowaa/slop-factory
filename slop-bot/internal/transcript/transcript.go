@@ -98,6 +98,11 @@ type Reader interface {
 // needs of the lines before (a tool call's name, for its result).
 type LineParser interface {
 	Line(raw []byte) []Entry
+	// Fork is a parser that carries on from here on its own: what either
+	// is given next doesn't change the other. A seek index keeps one every
+	// few entries, so it must cost what was read since the last Fork, not
+	// what was read in all.
+	Fork() LineParser
 }
 
 // Streamer is a Reader that parses a line at a time, so a transcript being
@@ -111,6 +116,9 @@ type LineFunc func(raw []byte) []Entry
 
 // Line implements LineParser.
 func (f LineFunc) Line(raw []byte) []Entry { return f(raw) }
+
+// Fork implements LineParser: there is nothing to carry.
+func (f LineFunc) Fork() LineParser { return f }
 
 // ParseEach is Parse for a Reader whose lines each stand alone.
 func ParseEach(data []byte, line LineFunc) ([]Entry, error) { return ParseLines(line, data), nil }

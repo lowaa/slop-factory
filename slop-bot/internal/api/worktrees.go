@@ -1,6 +1,6 @@
 package api
 
-// Worktree statuses in GET /v1/worktrees.
+// Worktree statuses in ListWorktrees.
 const (
 	// WorktreeInUse is a live agent's: it is cleaned up when the ticket ends.
 	WorktreeInUse = "in_use"
@@ -24,20 +24,29 @@ type WorktreeReason struct {
 	Detail string `json:"detail"`
 }
 
-// Worktree is one recorded worktree in GET /v1/worktrees.
-type Worktree struct {
-	Ticket     string           `json:"ticket"`
-	Agent      string           `json:"agent"`
-	AgentState string           `json:"agent_state"`
-	Repo       string           `json:"repo"`
-	Path       string           `json:"path"`
-	Branch     string           `json:"branch,omitempty"`
-	Status     string           `json:"status"`
-	Reasons    []WorktreeReason `json:"reasons,omitempty"`
-	Error      string           `json:"error,omitempty"`
+// WorktreeLanding is work in a worktree that is on no remote, yet isn't lost
+// with it: it landed on the default branch squashed or rebased.
+type WorktreeLanding struct {
+	// Commit is its tip, the way back to it once its branch is deleted.
+	Commit string `json:"commit"`
+	Detail string `json:"detail"`
 }
 
-// CleanWorktrees is POST /v1/worktrees/{ticket}/clean.
+// Worktree is one recorded worktree in ListWorktrees.
+type Worktree struct {
+	Ticket     string            `json:"ticket"`
+	Agent      string            `json:"agent"`
+	AgentState string            `json:"agent_state"`
+	Repo       string            `json:"repo"`
+	Path       string            `json:"path"`
+	Branch     string            `json:"branch,omitempty"`
+	Status     string            `json:"status"`
+	Reasons    []WorktreeReason  `json:"reasons,omitempty"`
+	Landed     []WorktreeLanding `json:"landed,omitempty"`
+	Error      string            `json:"error,omitempty"`
+}
+
+// CleanWorktrees is a CleanWorktrees request.
 type CleanWorktrees struct {
 	// Force discards what the worktrees hold: the CLI confirms it first.
 	Force bool `json:"force,omitempty"`
@@ -45,9 +54,10 @@ type CleanWorktrees struct {
 
 // CleanedWorktree is what a clean did with one worktree.
 type CleanedWorktree struct {
-	Repo    string           `json:"repo"`
-	Path    string           `json:"path"`
-	Removed bool             `json:"removed"`
-	Reasons []WorktreeReason `json:"reasons,omitempty"`
-	Error   string           `json:"error,omitempty"`
+	Repo    string            `json:"repo"`
+	Path    string            `json:"path"`
+	Removed bool              `json:"removed"`
+	Reasons []WorktreeReason  `json:"reasons,omitempty"`
+	Landed  []WorktreeLanding `json:"landed,omitempty"`
+	Error   string            `json:"error,omitempty"`
 }

@@ -63,8 +63,8 @@ func TestAPlainCleanLeavesAReleasedWorktreeAlone(t *testing.T) {
 
 // Check finds nothing at risk: what it finds is the real manager's to
 // decide, and tested there.
-func (w *recordingWorktrees) Check(context.Context, ident.TicketID, *worktree.Worktree) ([]worktree.Reason, error) {
-	return nil, nil
+func (w *recordingWorktrees) Check(context.Context, ident.TicketID, *worktree.Worktree) (*worktree.Findings, error) {
+	return &worktree.Findings{Landed: w.landed}, nil
 }
 
 func (w *recordingWorktrees) ForceCleanup(_ context.Context, ticket ident.TicketID, wt *worktree.Worktree) error {
@@ -77,6 +77,24 @@ func (w *recordingWorktrees) ForceCleanup(_ context.Context, ticket ident.Ticket
 	// Marked, so a test can tell a forced removal from Cleanup's.
 	w.removed = append(w.removed, wt.Path+" (forced)")
 	return nil
+}
+
+// What landed is listed, but keeps nothing: the worktree is removable. One a
+// live agent works in isn't checked at all.
+func TestLandedWorkIsListedAndKeepsNothing(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "")
+	f.wts.landed = []worktree.Landing{{Commit: "abc", Detail: "branch slop-bot/t9/work: merged by PR #5"}}
+	f.recordAgent("t9-old", "9", false)
+	f.recordAgent("t8-live", "8", true)
+
+	list, err := f.mgr.ListWorktrees(f.ctx())
+	require.NoError(t, err)
+	require.Len(t, list, 2)
+	assert.Equal(t, agents.WorktreeRemovable, list[0].Status)
+	assert.Equal(t, f.wts.landed, list[0].Landed)
+	assert.Equal(t, agents.WorktreeInUse, list[1].Status)
+	assert.Empty(t, list[1].Landed)
 }
 
 // recordAgent records an agent on ticket holding the app worktree, ended

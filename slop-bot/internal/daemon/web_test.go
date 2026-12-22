@@ -4,6 +4,7 @@ import (
 	"context"
 	"net"
 	"net/http"
+	"strings"
 	"syscall"
 	"testing"
 
@@ -65,8 +66,9 @@ func TestWebAndPrivateControl(t *testing.T) {
 	h, err := control.Call(t.Context(), userClient(p), api.HealthRoute, nil)
 	require.NoError(t, err)
 	assert.Equal(t, p.Socket(), h.Socket)
-	raw, err := http.NewRequestWithContext(t.Context(), http.MethodGet, base+api.HealthRoute.Pattern, nil)
+	raw, err := http.NewRequestWithContext(t.Context(), http.MethodPost, base+api.HealthRoute.RPC.Procedure(), strings.NewReader("{}"))
 	require.NoError(t, err)
+	raw.Header.Set("Content-Type", "application/json")
 	response, err := client.Do(raw)
 	require.NoError(t, err)
 	require.NoError(t, response.Body.Close())

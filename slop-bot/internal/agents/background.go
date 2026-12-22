@@ -92,7 +92,7 @@ func (m *Manager) canServeBackground(id ident.AgentID) (ok bool) {
 // and pending messages, including an answer queued while the plan is full.
 func (m *Manager) parkBackground() {
 	m.slots.do(func(p *pool) {
-		if p.drain != running {
+		if p.stop != running {
 			return
 		}
 		for id, a := range p.live {
@@ -103,14 +103,7 @@ func (m *Manager) parkBackground() {
 			if !capped && (p.queuedAt(id) < 0 || p.slotFree(state.PoolNormal, id, a.ticket)) {
 				continue
 			}
-			if p.park(a) {
-				p.parking++
-				m.starts.Go(func() {
-					m.park(m.base, a)
-					m.slots.do(func(p *pool) { p.parking-- })
-					m.Kick()
-				})
-			}
+			p.goPark(a, agentfsm.ParkChosen{When: a.now()})
 		}
 	})
 }

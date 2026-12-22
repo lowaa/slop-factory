@@ -103,8 +103,7 @@ func TestAParkedAgentWhoseRoomIsRefusedStaysQueuedUntilAnotherCanBeParked(t *tes
 	f.file("third", nil)
 	f.await(agents.EventParked, of(a1.Agent))
 	s3 := f.session()
-	f.user(s3)
-	a3 := f.agentFor(f.ticketTitled("third"))
+	a3 := f.kickedOff(s3, f.ticketTitled("third"))
 	f.do(s3, fake.Command{Cmd: fake.CmdTurnStart}) // the third holds the slot
 	f.tell(a1.Agent, "CSV")
 	f.hooks.set(func(h *harnessHooks) { h.attached = true })
@@ -190,7 +189,7 @@ func TestAnAttachTheHarnessCantPlanLeavesTheAgentRunning(t *testing.T) {
 	assert.False(t, errors.As(err, &held), "a second attach isn't told one is pending")
 }
 
-// Draining for a daemon stop, a turn's end starts no new turn: the message
+// Stopping for a daemon stop, a turn's end starts no new turn: the message
 // that arrived during it waits, queued, for the next start.
 func TestATurnEndingDuringTheDrainDeliversNothing(t *testing.T) {
 	t.Parallel()

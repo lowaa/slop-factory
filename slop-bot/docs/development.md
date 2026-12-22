@@ -27,9 +27,8 @@ repo's `go.work`. Tests use go-server-kit's `clock` package's fake clock, never
 | `internal/agents` | the manager: scheduler, agents (each a machine run by an actor), verbs, messages, plan limits |
 | `internal/agentspec` | validates a ticket's harness, model and effort |
 | `internal/briefing` | the built-in briefing template and its renderer |
-| `internal/tickets` | the ticketing backends: `local` (SQLite), [`github` (GitHub Issues)](github_issues.md) and the factory (`backends`) that picks one from the config. The `TicketingSystem` interface, the rules, the event policy and the `conformance` suite are the repo-level `ticketing` module |
+| `internal/tickets` | the ticketing backends: [`github` (GitHub Issues)](github_issues.md) and the factory (`backends`) that picks one from the config. The `TicketingSystem` interface, the rules, the event policy, the `conformance` suite and `local` (the SQLite store) are the repo-level `ticketing` module |
 | `internal/state` | `state.db`: agents, messages, events, cursors, transcripts index, pruning (goose migrations in `migrations/`) |
-| `internal/sqlitex` | the SQLite helper (WAL, busy timeout, migrations), with `sqlitextest` giving each test its own file |
 | `internal/harness` | the `AIHarness` and `Conversation` interfaces, and the kits and implementations below |
 | `internal/worktree`, `internal/gitx` | per-ticket worktrees and the git command runner |
 | `internal/transcript` | the common transcript model, a library over the harnesses' readers, and the retained-copy archive |
@@ -69,11 +68,14 @@ separate jobs, `tier2.sh` in its own workflow, and an advisory macOS job;
 
 The agent machine's exhaustive exploration (`internal/agents/agentfsm`'s
 `explore_test.go`: every event in every reachable configuration, checked
-against the invariants) takes about a minute under `-race`, so it is opt-in
+against the invariants) takes a few minutes under `-race`, so it is opt-in
 (`SLOP_BOT_EXPLORE=1`): `test.sh` and `quality.sh` skip it, the
 `slop-bot-explore` CI job runs it on every slop-bot change, and the mutation
 run turns it on (`mutation_baseline/env`). Run it after changing the machine's definition:
 `SLOP_BOT_EXPLORE=1 ./test.sh -count=1 ./internal/agents/agentfsm`.
+The mutation run also sets `SLOP_BOT_MUTATION=1`, under which
+`internal/agents`' fixture fails fast (a 10s step timeout, and the test
+binary ends at the first failure); it is not for ordinary runs.
 
 | Script | What it runs |
 | --- | --- |
@@ -147,8 +149,8 @@ that Codex's protocol was generated from the pinned version
 Coverage says the tests ran a line; mutation testing says whether they would
 notice it being wrong. `dev-tools/mutation/mutation.sh slop-bot` mutates
 `mutation_baseline/packages.txt`'s packages (`internal/agents` with the
-packages under it, `agentfsm` and `agentstore` among them, `internal/state`
-and `tickets/local`) and ratchets each
+packages under it, `agentfsm` and `agentstore` among them, and
+`internal/state`) and ratchets each
 package's score against `mutation_baseline/score.txt`: a drop of more than 2
 points fails, and a new package must reach 80%. It is slow, so it runs weekly
 and on demand (`.github/workflows/mutation.yml`), never on a pull request.
@@ -167,14 +169,15 @@ summary, and no linters or Docker suites.
 ## Concurrency in `internal/agents`
 
 The pool (agents, the slot queue, parked agents, starts in flight,
-attached CLIs' streams, and whether the manager is draining) belongs to one
+attached CLIs' streams, and whether the manager is stopping or
+the host is cordoned or drained) belongs to one
 goroutine, the `slotScheduler` (`pool.go`). Everything else asks it: a
 request runs on its goroutine and replies, so a check and the act on it are
 one step. A request's work is quick and never asks the `slotScheduler` for
-anything itself. The drain is a phase of the pool (running, draining,
+anything itself. The stop is a phase of the pool (running, stopping,
 fenced), not a flag each caller reads.
 
-Each agent is its machine (`agentfsm`) run by an `fsmactor` actor
+Each agent is its machine (`agentfsm`) run by a `chartactor` actor
 (`agent.go`): everything that happens to it is an event on its mailbox, one
 at a time, and what the machine decides comes back as effects
 (`effects.go`), quick ones run on the actor, slow ones as work it tracks,
@@ -235,7 +238,7 @@ To add a state or event:
 5. **Run the explorer.** It fires every event in every configuration the agent
    can reach, and checks the invariants, that no two guards pass together, that
    no two regions conflict, and that every state is reached. It is opt-in
-   because it takes about a minute:
+   because it takes a few minutes:
    `SLOP_BOT_EXPLORE=1 ./test.sh -count=1 ./internal/agents/agentfsm`.
 6. **Regenerate the diagram:** `go generate ./internal/agents/agentfsm` (or
    `go test -run TestGolden -update ./internal/agents/agentfsm`). It rewrites
@@ -261,7 +264,8 @@ and `--json` prints. `internal/control` serves and calls them.
   without the option stops the daemon (and every daemon test) from starting.
 - **The Go types map to the messages by JSON field name** (`internal/api/wire`).
   The daemon checks the whole mapping as it starts, so a field on one side
-  only fails there.
+  only fails there. Values that say what a call acts on (`control.Params`) are
+  the request's first fields, in order.
 - **Errors** are Connect errors with an `ErrorDetail`: the code from the
   daemon's registry, and the request id its log has. Only a request too big to
   read is refused without one, by Connect itself.
@@ -286,26 +290,23 @@ and `connectrpc.com/connect` in `go.mod`.
 
 An agent's CLI and the daemon can be different builds: while `upgrade-build`
 has replaced the binary and not yet restarted the daemon, and after a rollback
-to `<binary>.prev`. No call may fail for it.
-
-- **An older daemon**, from before the RPCs, answers one without the
-  `X-Slop-Bot-RPC` header. It has no such method, so it ran nothing, and the
-  CLI makes the call on its old HTTP/JSON route (`legacy_client.go`).
-- **An older CLI** calls the old `/v1` routes, which the daemon serves beside
-  the RPCs (`legacy_server.go`), with the same handlers and policy.
-
-The `/v1` routes and the fallback stay for one release after the one that
-added the RPCs, then both `legacy_*.go` files go. Until then a new route needs
-its `/v1` pattern too.
+to `<binary>.prev`. No call may fail for it while both have the RPCs and speak
+the same API version.
 
 `api.Version` is the API's version, sent on every request and answer (the
-`X-Slop-Bot-API` header) on both. The daemon refuses a request carrying any
+`X-Slop-Bot-API` header). The daemon refuses a request carrying any
 other version before its handler runs, and the CLI refuses an answer carrying
 any other. Either way the CLI says which versions disagree, and to restart the
 daemon (`slop-bot service restart`). `GetHealth` is the one call answered
 whatever the version (`Unversioned` on the route): it reports the daemon's
 `api_version`, and `upgrade-build`, which runs the old binary, waits on it for
 the new daemon.
+
+A build from before the RPCs shares no call with this one. The CLI takes an
+answer without the `X-Slop-Bot-RPC` header, health's too, for such a daemon's,
+and reports it as version skew in the same way. The daemon answers a path that
+is no RPC with a JSON `no_route` refusal, from which an older CLI tells the
+skew itself.
 
 - **May change within a version:** what `buf breaking` allows. A new field in
   an answer must mean "unknown" when it's zero, as an older daemon leaves it.
@@ -324,19 +325,16 @@ after the upgrade, which `upgrade-build` does anyway.
 
 ### Artifact transfers
 
-The optional artifact commands use the private control socket. They leave
-existing v2 calls unchanged so older clients can continue to use the daemon.
-An older daemon returns `no_route` for an artifact command. Upgrade and
-restart it to enable transfers. `ArtifactService` streams the bytes in chunks,
-after a first message with what the old routes put in the query and headers:
+The optional artifact commands use the private control socket, on
+`ArtifactService`. A transfer is a stream: a first message says what it is,
+then the bytes come in chunks. Each has a five-minute deadline.
 
-- `POST /v1/artifacts?title=...&size=...` accepts an optional `repo` and
-  streams an `application/octet-stream` body of exactly `size` bytes.
-  The daemon resolves the live worker and repo. The answer is revision
-  metadata. Transfers have a five-minute deadline.
-- `GET /v1/artifacts?ticket=...` and `GET /v1/artifacts/{id}` return
-  metadata. `GET /v1/artifacts/{id}/content` streams bytes to the user
-  with `Content-Length` and `X-Slop-Bot-SHA256` (lowercase hex).
+- `UploadArtifact` starts with a title, the exact size in bytes and an
+  optional repo. The daemon resolves the live worker and repo. The answer is
+  revision metadata.
+- `ListArtifacts` (of a ticket) and `GetArtifact` return metadata.
+  `DownloadArtifact`, the user's alone, starts with the size and the SHA-256
+  (lowercase hex).
 
 Back up `artifacts.db` and the dedicated local objectstore directory
 `objects/` together while stopped. SQLite reserves space before streaming.

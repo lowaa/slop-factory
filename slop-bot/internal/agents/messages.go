@@ -7,7 +7,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/lowaa/go-fsm/fsmactor"
+	"github.com/lowaa/go-statechart/chartactor"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentfsm"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/briefing"
@@ -153,7 +153,7 @@ func (m *Manager) notifyMessage(ctx context.Context, id ident.AgentID, ticket id
 		// hand-back). It is stored, so the tell stands if the caller goes.
 		if _, err := r.actor.Call(ctx, func(agentfsm.CallID) agentfsm.Event {
 			return agentfsm.Tell{When: r.now(), Interrupt: interrupt}
-		}, fsmactor.Durable()); err != nil && ctx.Err() == nil {
+		}, chartactor.Durable()); err != nil && ctx.Err() == nil {
 			m.opts.Logger.Debug("agents: telling an agent's machine of a message", "agent", id, "err", err)
 		}
 	default:

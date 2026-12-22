@@ -44,6 +44,17 @@ var (
 	// holds.
 	ErrClaimed = errors.New("tickets: another machine holds the ticket's claim")
 
+	// ErrRequestReused refuses a write whose request id (WithRequestID)
+	// already names a different one.
+	ErrRequestReused = fmt.Errorf("%w: the request id was used for a different write", ErrInvalid)
+
+	// ErrUnreachable is a remote system that couldn't be asked, or whose
+	// answer never came. A write that fails with it alone was never sent.
+	ErrUnreachable = errors.New("tickets: the ticket server can't be reached")
+	// ErrOutcomeUnknown is a write that was sent and never answered: it may
+	// have landed. Making it again under the same request id settles it.
+	ErrOutcomeUnknown = fmt.Errorf("%w, and whether the write landed isn't known", ErrUnreachable)
+
 	ErrInvalidCursor  = errors.New("tickets: invalid cursor")
 	ErrAlreadyStarted = errors.New("tickets: already started")
 	ErrStopped        = errors.New("tickets: stopped")
@@ -66,6 +77,11 @@ var (
 	// ErrUserOnly covers what only a person decides: assignment, and
 	// reopening a finished ticket.
 	ErrUserOnly = fmt.Errorf("%w: only the user may do this", ErrNotPermitted)
+	// ErrNotOnMachine refuses an agent whose ticket the calling machine
+	// doesn't hold the claim of (the package doc, "Who is acting").
+	ErrNotOnMachine = fmt.Errorf("%w: this machine doesn't hold the claim of the agent's ticket", ErrNotPermitted)
+	// ErrOtherMachine refuses a machine claiming or releasing for another.
+	ErrOtherMachine = fmt.Errorf("%w: a machine claims and releases only for itself", ErrNotPermitted)
 	// ErrNotEditable refuses an agent editing a ticket that is neither its
 	// own nor one it filed that hasn't started.
 	ErrNotEditable = fmt.Errorf("%w: an agent may edit only its own ticket, "+
@@ -125,6 +141,9 @@ func CheckNew(by ident.Principal, cfg *Config, nt *NewTicket) error {
 	}
 	if nt.Urgent && nt.Background {
 		return ErrUrgentAndBackground
+	}
+	if err := checkNeeds(by, nil, nt.Needs); err != nil {
+		return err
 	}
 	return checkRepos(nt.Repos)
 }
@@ -195,26 +214,27 @@ func CheckChange(by ident.Principal, cfg *Config, cur *Ticket, change *TicketCha
 	if err := checkBackground(by, cur, change); err != nil {
 		return err
 	}
-	return checkStatusChange(by, cur, change, parent)
-}
-
-// checkStatusChange allows a parent agent to close its child done once the
-// child's work is finished (for example a merged PR awaiting the lead's
-// close) even when the child never left preparing/open/in_progress. Blockers
-// still gate it; non-parents and the user keep the ordinary transition table.
-func checkStatusChange(by ident.Principal, cur *Ticket, change *TicketChange, parent ident.TicketID) error {
-	if change.Status == nil {
-		return nil
-	}
-	parentClose := !by.IsUser() && *change.Status == StatusDone && parent == by.Ticket &&
-		onlyStatusComment(change) && unfinishedWork(cur.Status)
-	if parentClose {
-		if len(cur.BlockedBy) > 0 {
-			return fmt.Errorf("%w: %s waits on %d open blocker(s)", ErrBlocked, cur.ID, len(cur.BlockedBy))
+	if change.Needs != nil {
+		if err := checkNeeds(by, cur.Needs, *change.Needs); err != nil {
+			return err
 		}
-		return nil
 	}
-	return checkTransition(cur, *change.Status)
+	if change.Status != nil {
+		// A parent agent may close its child done once the child's work is
+		// finished (a merged PR awaiting the lead's close), even when the
+		// child never left preparing/open/in_progress. Blockers still gate
+		// it; non-parents and the user keep the ordinary transitions.
+		parentClose := !by.IsUser() && *change.Status == StatusDone && parent == by.Ticket &&
+			onlyStatusComment(change) && unfinishedWork(cur.Status)
+		if parentClose {
+			if len(cur.BlockedBy) > 0 {
+				return fmt.Errorf("%w: %s waits on %d open blocker(s)", ErrBlocked, cur.ID, len(cur.BlockedBy))
+			}
+			return nil
+		}
+		return checkTransition(cur, *change.Status)
+	}
+	return nil
 }
 
 func unfinishedWork(status Status) bool {
@@ -475,17 +495,24 @@ func CheckBlockerRemoval(by ident.Principal, addedBy ident.Principal) error {
 
 // CheckClaim judges `by` claiming cur for machine, and reports whether the
 // claim is new: one the machine holds already is a no-op.
-func CheckClaim(by ident.Principal, cur *Ticket, machine ident.MachineID) (bool, error) {
-	if err := checkClaimant(by, machine); err != nil {
+func CheckClaim(by ident.Principal, cur *Ticket, machine *Machine) (bool, error) {
+	if err := checkClaimant(by, machine.ID); err != nil {
+		return false, err
+	}
+	if err := CheckLabels(machine.Provides); err != nil {
 		return false, err
 	}
 	switch cur.ClaimedBy {
-	case machine:
+	case machine.ID:
 		return false, nil
 	case "":
-		return true, nil
+	default:
+		return false, fmt.Errorf("%w: %s holds %s", ErrClaimed, cur.ClaimedBy, cur.ID)
 	}
-	return false, fmt.Errorf("%w: %s holds %s", ErrClaimed, cur.ClaimedBy, cur.ID)
+	if unmet := Unmet(cur.Needs, machine.Provides); len(unmet) > 0 {
+		return false, fmt.Errorf("%w: %s needs %s", ErrUnmetNeeds, cur.ID, strings.Join(unmet, ", "))
+	}
+	return true, nil
 }
 
 // CheckRelease judges `by` releasing machine's claim of cur, and reports
@@ -501,6 +528,23 @@ func CheckRelease(by ident.Principal, cur *Ticket, machine ident.MachineID) (boo
 		return false, nil
 	}
 	return false, fmt.Errorf("%w: %s holds %s, not %s", ErrClaimed, cur.ClaimedBy, cur.ID, machine)
+}
+
+// CheckOnMachine judges machine calling for the agent that works home. Only
+// a system that several machines reach needs it.
+func CheckOnMachine(home *Ticket, machine ident.MachineID) error {
+	if home.ClaimedBy != machine {
+		return fmt.Errorf("%w (%s)", ErrNotOnMachine, home.ID)
+	}
+	return nil
+}
+
+// CheckOwnClaim judges the machine caller claiming or releasing for named.
+func CheckOwnClaim(caller, named ident.MachineID) error {
+	if named != caller && strings.TrimSpace(string(named)) != "" {
+		return fmt.Errorf("%w (%s)", ErrOtherMachine, named)
+	}
+	return nil
 }
 
 // checkClaimant: claims are the user's, made by slop-bot's daemon on the

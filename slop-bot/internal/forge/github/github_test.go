@@ -17,7 +17,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/testexec"
 )
 
-const jsonFields = "number,url,state,headRefName,isCrossRepository,headRepositoryOwner"
+const jsonFields = "number,url,state,headRefName,headRefOid,baseRefName,isCrossRepository,headRepositoryOwner"
 
 var project = &forge.Project{Host: "github.com", Path: "o/r"}
 
@@ -78,10 +78,10 @@ func TestDetect(t *testing.T) {
 }
 
 const (
-	openPR   = `{"number":2,"url":"https://github.com/o/r/pull/2","state":"OPEN","headRefName":"feat","isCrossRepository":false,"headRepositoryOwner":{"login":"o"}}`
-	mergedPR = `{"number":3,"url":"https://github.com/o/r/pull/3","state":"MERGED","headRefName":"feat","isCrossRepository":false,"headRepositoryOwner":{"login":"o"}}`
-	closedPR = `{"number":1,"url":"https://github.com/o/r/pull/1","state":"CLOSED","headRefName":"feat","isCrossRepository":false,"headRepositoryOwner":{"login":"o"}}`
-	forkPR   = `{"number":9,"url":"https://github.com/o/r/pull/9","state":"OPEN","headRefName":"feat","isCrossRepository":true,"headRepositoryOwner":{"login":"fork"}}`
+	openPR   = `{"number":2,"url":"https://github.com/o/r/pull/2","state":"OPEN","headRefName":"feat","headRefOid":"abc123","baseRefName":"main","isCrossRepository":false,"headRepositoryOwner":{"login":"o"}}`
+	mergedPR = `{"number":3,"url":"https://github.com/o/r/pull/3","state":"MERGED","headRefName":"feat","headRefOid":"abc123","baseRefName":"main","isCrossRepository":false,"headRepositoryOwner":{"login":"o"}}`
+	closedPR = `{"number":1,"url":"https://github.com/o/r/pull/1","state":"CLOSED","headRefName":"feat","headRefOid":"abc123","baseRefName":"main","isCrossRepository":false,"headRepositoryOwner":{"login":"o"}}`
+	forkPR   = `{"number":9,"url":"https://github.com/o/r/pull/9","state":"OPEN","headRefName":"feat","headRefOid":"abc123","baseRefName":"main","isCrossRepository":true,"headRepositoryOwner":{"login":"fork"}}`
 )
 
 func TestFindReview(t *testing.T) {
@@ -101,7 +101,7 @@ func TestFindReview(t *testing.T) {
 		f := newFakeGH(t, "["+mergedPR+","+openPR+","+closedPR+"]", "", 0)
 		r, err := f.gh.FindReview(ctx, project, "feat")
 		require.NoError(t, err)
-		assert.Equal(t, &forge.Review{URL: "https://github.com/o/r/pull/2", Number: 2, State: forge.StateOpen, Branch: "feat"}, r)
+		assert.Equal(t, &forge.Review{URL: "https://github.com/o/r/pull/2", Number: 2, State: forge.StateOpen, Branch: "feat", Head: "abc123", Base: "main"}, r)
 	})
 
 	t.Run("none open returns the newest merged", func(t *testing.T) {

@@ -31,31 +31,55 @@ func warningsAfterClose(t *testing.T, r *rig) []string {
 	return out
 }
 
-// screenRig is a rig whose screen reads the test can count, warning after
-// a stretch of unknown screen of unknownAfter.
+// idleClock is a fake clock that says when the screen watcher, the one user
+// of its tickers, is back waiting for its next tick: it asks for the
+// ticker's channel each time it waits, so by then it has handled the last
+// read whole.
+type idleClock struct {
+	*clock.Fake
+	waits chan struct{}
+}
+
+func (c *idleClock) NewTicker(d time.Duration) clock.Ticker {
+	return &idleTicker{Ticker: c.Fake.NewTicker(d), waits: c.waits}
+}
+
+type idleTicker struct {
+	clock.Ticker
+	waits chan struct{}
+}
+
+func (t *idleTicker) C() <-chan time.Time {
+	t.waits <- struct{}{}
+	return t.Ticker.C()
+}
+
+// screenRig is a rig whose screen the test has read, a poll at a time,
+// warning after a stretch of unknown screen of unknownAfter.
 func screenRig(t *testing.T, unknownAfter time.Duration) (*rig, func()) {
 	t.Helper()
 	clk := clock.NewFake(t0)
+	waits := make(chan struct{}, 1)
 	r := &rig{clk: clk, TUI: faketest.NewTUI(t, &faketest.TUIOptions{
-		Clock: clk, PollInterval: poll, ConfirmTimeout: confirm, UnknownScreenAfter: unknownAfter,
+		Clock: &idleClock{Fake: clk, waits: waits}, PollInterval: poll, ConfirmTimeout: confirm, UnknownScreenAfter: unknownAfter,
 	})}
 	ctx, cancel := context.WithTimeout(context.Background(), faketest.Timeout)
 	t.Cleanup(cancel)
 	r.ctx = ctx
-	read := make(chan struct{}, 64)
-	r.Harness.Host = &faultyHost{Tmux: r.Host, capture: func(ctx context.Context, real func() (string, error)) (string, error) {
-		read <- struct{}{}
-		return real()
-	}}
 	r.conv = r.launch(t, nil)
-	// poll runs one screen read, and returns once the one before it has
-	// been handled: a read starts only after the last returned.
-	return r, func() {
-		for len(read) > 0 {
-			<-read
+	idle := func() {
+		select {
+		case <-waits:
+		case <-ctx.Done():
+			require.FailNow(t, "the screen watcher never waited for its next tick")
 		}
+	}
+	idle()
+	// poll runs one screen read, and returns once it has been handled: one
+	// still under way would take its time from the next poll's clock.
+	return r, func() {
 		r.clk.Advance(poll)
-		<-read
+		idle()
 	}
 }
 

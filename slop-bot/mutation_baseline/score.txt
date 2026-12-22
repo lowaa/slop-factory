@@ -4,4 +4,3 @@
 ./internal/agents/agentfsm 100.0
 ./internal/agents/agentstore 94.7
 ./internal/state 99.4
-./internal/tickets/local 98.1

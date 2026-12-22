@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"strconv"
+	"strings"
 )
 
 // Source says where an effective value came from.
@@ -63,6 +64,7 @@ func (e *effective) general() {
 	}
 	e.add(KeyDefaultHarness, c.DefaultHarness, def)
 	e.add("agents_may_set_urgent", strconv.FormatBool(*c.AgentsMaySetUrgent), "")
+	e.host()
 	e.add(KeyDebtEnabled, strconv.FormatBool(*c.Debt.Enabled), "")
 	e.add("ticketing.system", c.Ticketing.System, "")
 	e.add("web.enabled", strconv.FormatBool(c.Web.Enabled), "")
@@ -142,6 +144,15 @@ func (e *effective) retention() {
 		}
 		e.duration(key, *r.d, "kept for good")
 	}
+}
+
+func (e *effective) host() {
+	h, note := &e.c.Host, ""
+	if h.Name == "" {
+		note = "the machine's hostname"
+	}
+	e.add("host.name", h.Name, note)
+	e.add("host.provides", strings.Join(h.Provides, ", "), "")
 }
 
 type effective struct {

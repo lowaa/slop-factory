@@ -36,7 +36,8 @@ func Rows(st *api.Status, now time.Time) [][]string {
 // stateCell is the state, how long it has held, and the nudges it took to
 // get there: an idle agent nudged twice is close to stalled.
 func stateCell(a *api.AgentStatus, limits []api.HarnessLimit, now time.Time) string {
-	if a.State == "limit_wait" {
+	// Neither its plan's reset nor a slot starts an agent on a drained host.
+	if a.State == "limit_wait" && a.Drain == "" {
 		var until time.Time
 		for _, l := range limits {
 			if l.Harness == a.Harness && l.Held && l.LapsesAt.After(until) {

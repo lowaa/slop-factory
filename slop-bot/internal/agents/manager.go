@@ -60,7 +60,7 @@ type Worktrees interface {
 	Create(ctx context.Context, ticket ident.TicketID, repos []string, primary string) ([]*worktree.Worktree, error)
 	Cleanup(ctx context.Context, ticket ident.TicketID, wts []*worktree.Worktree) []*worktree.CleanupResult
 	// Check is what Cleanup would keep a worktree for, removing nothing.
-	Check(ctx context.Context, ticket ident.TicketID, wt *worktree.Worktree) ([]worktree.Reason, error)
+	Check(ctx context.Context, ticket ident.TicketID, wt *worktree.Worktree) (*worktree.Findings, error)
 	// ForceCleanup discards a worktree whatever it holds, on the user's
 	// say-so.
 	ForceCleanup(ctx context.Context, ticket ident.TicketID, wt *worktree.Worktree) error
@@ -156,7 +156,7 @@ type Retainer interface {
 const DefaultStartTimeout = 2 * time.Minute
 
 // Manager runs every agent. It is a lifecycle component: Start resumes the
-// agents that were running and starts scheduling; Stop drains them.
+// agents that were running and starts scheduling; Stop stops them.
 type Manager struct {
 	opts *Options
 	// states records the agents' state moves: opts.State's, but its own
@@ -177,7 +177,7 @@ type Manager struct {
 	agentDeps *agentDeps
 
 	// slots owns the pool: agents, slot queue, parked agents, starts in
-	// flight, streams and the drain's phase (pool.go).
+	// flight, streams and the stop's phase (pool.go).
 	slots *slotScheduler
 	// startBusy, set by tests, runs when a start on the caller's goroutine
 	// (claimStart) finds its ticket's place taken.
@@ -185,6 +185,11 @@ type Manager struct {
 	// parkChosen, set by tests, runs when a park's agent has had
 	// ParkChosen, before the park reads what came of it.
 	parkChosen func(id ident.AgentID)
+
+	// host is the host's state in force, nil until Start loads it; hostMu
+	// makes a change of it one step with its record (hostservice.go).
+	hostMu sync.Mutex
+	host   *state.HostService
 
 	limits *limits
 	// spawning fences the config changes that take a harness or repo away
@@ -210,7 +215,7 @@ type Manager struct {
 	cancelBase context.CancelFunc
 	// starts are the goroutines starting or resuming agents, which Stop
 	// waits for. Each Add happens before Stop waits: on the slotScheduler,
-	// while not draining.
+	// while not stopping.
 	starts sync.WaitGroup
 
 	kick chan struct{}
@@ -228,7 +233,7 @@ type Manager struct {
 }
 
 // New makes a Manager; nothing runs until Start. Its slotScheduler runs
-// from Start until Stop has drained, or until a Start that fails.
+// from Start until Stop has finished, or until a Start that fails.
 func New(opts *Options) (*Manager, error) {
 	if opts == nil || opts.Config == nil || opts.Concurrency == nil || opts.Paths == nil || opts.State == nil || opts.Tickets == nil ||
 		opts.CursorKey == "" || opts.Machine == "" ||
@@ -317,6 +322,9 @@ func (m *Manager) Start(ctx context.Context) (err error) {
 	if err := m.loadLimits(ctx); err != nil {
 		return err
 	}
+	if err := m.loadHost(ctx); err != nil {
+		return err
+	}
 	// Before any resume: a resuming agent takes its place in the queue.
 	if err := m.loadQueue(ctx); err != nil {
 		return err
@@ -332,24 +340,24 @@ func (m *Manager) Start(ctx context.Context) (err error) {
 	return nil
 }
 
-// Stop drains: each agent finishes its current turn and stops, so it can be
+// Stop has each agent finish its current turn and stop, so it can be
 // resumed by id when the daemon starts again. Starts in flight are
 // abandoned. ctx bounds the wait: past it, the agents are forced to stop
 // rather than waited for, and what is still settling gets ForceStopGrace
 // more; Stop returns ctx's error, and names what didn't finish. A second
 // Stop waits for the first, within its own ctx, and returns its result.
 func (m *Manager) Stop(ctx context.Context) error {
-	// Draining from here, so a turn that ends starts nothing new; adopt
+	// Stopping from here, so a turn that ends starts nothing new; adopt
 	// tells the agents that starts in flight bring.
-	if !m.slots.beginDrain() {
-		// Not nil while the first still drains: the daemon would close the
+	if !m.slots.beginStop() {
+		// Not nil while the first is still stopping: the daemon would close the
 		// databases under it.
 		if err := waitCtx(ctx, m.stopped); err != nil {
 			return err
 		}
 		return m.stopErr
 	}
-	m.stopErr = m.drain(ctx)
+	m.stopErr = m.stopAll(ctx)
 	if m.stopErr == nil {
 		// Everything has gone (the daemon goes on without waiting for
 		// Exited), so the pool with it: a tell through the socket, which
@@ -361,7 +369,7 @@ func (m *Manager) Stop(ctx context.Context) error {
 	return m.stopErr
 }
 
-func (m *Manager) drain(ctx context.Context) error {
+func (m *Manager) stopAll(ctx context.Context) error {
 	close(m.stop)
 	m.cancelBase()
 	// Past ctx, what is still settling gets ForceStopGrace more: starts
@@ -411,7 +419,7 @@ func (m *Manager) drain(ctx context.Context) error {
 // (lifecycle.Exiter) before closing the stores they write to.
 func (m *Manager) Exited() <-chan struct{} { return m.exited }
 
-// watchExit closes exited once the drain's agents and everything else it
+// watchExit closes exited once the stop's agents and everything else it
 // waited on have gone, however long after Stop that is. Starts are waited
 // for before agents: the fence keeps a late one from adding one. An agent
 // whose close timed out has the record it couldn't write tried once more
@@ -425,14 +433,14 @@ func (m *Manager) watchExit(agents []*agent) {
 		a.flush(context.Background())
 	}
 	// The slotScheduler last, and before Exited says so: a tell after the
-	// drain can still reach it (the socket outlives the agents) and write
+	// stop can still reach it (the socket outlives the agents) and write
 	// the slot queue, and the daemon closes state.db once Exited closes.
 	m.slots.close()
 	close(m.exited)
 }
 
 // graceAfter is a context that ends ForceStopGrace after ctx does, on the
-// injected clock: the last bound on what the drain still waits for.
+// injected clock: the last bound on what the stop still waits for.
 func (m *Manager) graceAfter(ctx context.Context) (context.Context, context.CancelFunc) {
 	grace, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	go func() {
@@ -451,7 +459,7 @@ func (m *Manager) graceAfter(ctx context.Context) (context.Context, context.Canc
 }
 
 // ForceStopGrace bounds the wait for a conversation forced to stop once the
-// drain's deadline has passed, and for starts and cleanups still settling:
+// stop's deadline has passed, and for starts and cleanups still settling:
 // what still hasn't finished is reported, not waited on for ever. It is
 // part of the daemon's stop budget (shutdown).
 const ForceStopGrace = shutdown.Grace
@@ -472,7 +480,7 @@ func (m *Manager) startTimeout() time.Duration {
 
 // goStart runs start on its own goroutine, holding a place for ticket's
 // agent in pool until it returns (see pool.goStart).
-func (m *Manager) goStart(ticket ident.TicketID, pool state.Pool, admit bool, start func(context.Context)) bool {
+func (m *Manager) goStart(ticket ident.TicketID, pool state.Pool, admit admission, start func(context.Context)) bool {
 	return m.slots.goStart(ticket, pool, admit, start)
 }
 
@@ -580,18 +588,45 @@ func (m *Manager) tellUser(ctx context.Context, from ident.AgentID, body string)
 	}
 }
 
+// tellUserOnce is tellUser for a notice that may repeat while nothing has
+// changed (state.Messages.EnqueueOnce).
+func (m *Manager) tellUserOnce(ctx context.Context, from ident.AgentID, body string) {
+	if err := m.queueUserNoteOnce(ctx, from, body); err != nil {
+		m.opts.Logger.Warn("agents: telling the user", "err", err)
+	}
+}
+
+// queueUserNote is tellUser, giving back a failure to queue the message:
+// one not queued isn't logged as told.
 // queueUserNote is tellUser, giving back a failure to queue the message:
 // one not queued isn't logged as told.
 func (m *Manager) queueUserNote(ctx context.Context, from ident.AgentID, body string) error {
-	sender := state.UserParty
-	if from != "" {
-		sender = state.AgentParty(from)
-	}
-	if _, err := m.opts.State.Messages.Enqueue(ctx, &state.NewMessage{From: sender, To: state.UserParty, Kind: state.KindSystem, Body: body}); err != nil {
+	if _, err := m.opts.State.Messages.Enqueue(ctx, userNote(from, body)); err != nil {
 		return err
 	}
 	m.event(ctx, EventUserTold, from, "", &api.UserToldPayload{Body: body})
 	return nil
+}
+
+// queueUserNoteOnce is tellUserOnce, giving back a failure to queue the
+// message. One that already stands isn't logged as told again.
+func (m *Manager) queueUserNoteOnce(ctx context.Context, from ident.AgentID, body string) error {
+	queued, err := m.opts.State.Messages.EnqueueOnce(ctx, userNote(from, body))
+	if err != nil || !queued {
+		return err
+	}
+	m.event(ctx, EventUserTold, from, "", &api.UserToldPayload{Body: body})
+	return nil
+}
+
+// userNote is a system message to the user about agent from, or from
+// slop-bot itself when that is empty.
+func userNote(from ident.AgentID, body string) *state.NewMessage {
+	sender := state.UserParty
+	if from != "" {
+		sender = state.AgentParty(from)
+	}
+	return &state.NewMessage{From: sender, To: state.UserParty, Kind: state.KindSystem, Body: body}
 }
 
 // notifyStall tells the epic lead when one of its child agents goes quiet

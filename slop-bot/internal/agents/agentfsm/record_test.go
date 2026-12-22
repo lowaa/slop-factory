@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lowaa/go-fsm"
+	"github.com/lowaa/go-statechart"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -217,7 +217,7 @@ func TestAMoveCarriesThePersistedContext(t *testing.T) {
 
 func TestAMoveNeedsAnActivityLeaf(t *testing.T) {
 	t.Parallel()
-	_, ok := MoveOf(mustDefinition(t), &Commit{To: &fsm.Snapshot[State]{}, After: newCtx()})
+	_, ok := MoveOf(mustDefinition(t), &Commit{To: &statechart.Snapshot[State]{}, After: newCtx()})
 	assert.False(t, ok)
 }
 
@@ -258,15 +258,15 @@ func TestStatusIsWhatTheGuardsSay(t *testing.T) {
 func TestAMoveTakesOnlyTheActivityRegionsNotes(t *testing.T) {
 	t.Parallel()
 	def := mustDefinition(t)
-	snap := func(leaf State) *fsm.Snapshot[State] {
-		s, err := def.Complete(&fsm.Snapshot[State]{Leaves: []State{leaf}})
+	snap := func(leaf State) *statechart.Snapshot[State] {
+		s, err := def.Complete(&statechart.Snapshot[State]{Leaves: []State{leaf}})
 		require.NoError(t, err)
 		return s
 	}
 	mv, ok := MoveOf(def, &Commit{
 		From: snap(Working), To: snap(Stalled), After: newCtx(),
-		Taken: []fsm.Taken[State]{{Name: "stalled", Region: Activity, From: Working, To: Stalled}},
-		Notes: []fsm.Note[State]{
+		Taken: []statechart.Taken[State]{{Name: "stalled", Region: Activity, From: Working, To: Stalled}},
+		Notes: []statechart.Note[State]{
 			{Text: "from the lifecycle", Region: Lifecycle},
 			{Text: "no activity", Region: Activity, Transition: "stalled"},
 		},

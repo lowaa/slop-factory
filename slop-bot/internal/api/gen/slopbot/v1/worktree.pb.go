@@ -112,8 +112,10 @@ type Worktree struct {
 	// "in_use", "kept", "released", "removable" or "unchecked".
 	Status string `protobuf:"bytes,7,opt,name=status,proto3" json:"status,omitempty"`
 	// What removing it would lose.
-	Reasons       []*WorktreeReason `protobuf:"bytes,8,rep,name=reasons,proto3" json:"reasons,omitempty"`
-	Error         string            `protobuf:"bytes,9,opt,name=error,proto3" json:"error,omitempty"`
+	Reasons []*WorktreeReason `protobuf:"bytes,8,rep,name=reasons,proto3" json:"reasons,omitempty"`
+	Error   string            `protobuf:"bytes,9,opt,name=error,proto3" json:"error,omitempty"`
+	// Work in it that is on no remote but has landed.
+	Landed        []*WorktreeLanding `protobuf:"bytes,10,rep,name=landed,proto3" json:"landed,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -211,6 +213,13 @@ func (x *Worktree) GetError() string {
 	return ""
 }
 
+func (x *Worktree) GetLanded() []*WorktreeLanding {
+	if x != nil {
+		return x.Landed
+	}
+	return nil
+}
+
 type WorktreeReason struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// "uncommitted", "untracked", "unpushed", "locked", "nested" or
@@ -265,6 +274,61 @@ func (x *WorktreeReason) GetDetail() string {
 	return ""
 }
 
+// WorktreeLanding is work that landed on the default branch squashed or
+// rebased, so not as its own commits.
+type WorktreeLanding struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Its tip, the way back to it once its branch is deleted.
+	Commit        string `protobuf:"bytes,1,opt,name=commit,proto3" json:"commit,omitempty"`
+	Detail        string `protobuf:"bytes,2,opt,name=detail,proto3" json:"detail,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WorktreeLanding) Reset() {
+	*x = WorktreeLanding{}
+	mi := &file_slopbot_v1_worktree_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WorktreeLanding) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WorktreeLanding) ProtoMessage() {}
+
+func (x *WorktreeLanding) ProtoReflect() protoreflect.Message {
+	mi := &file_slopbot_v1_worktree_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WorktreeLanding.ProtoReflect.Descriptor instead.
+func (*WorktreeLanding) Descriptor() ([]byte, []int) {
+	return file_slopbot_v1_worktree_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *WorktreeLanding) GetCommit() string {
+	if x != nil {
+		return x.Commit
+	}
+	return ""
+}
+
+func (x *WorktreeLanding) GetDetail() string {
+	if x != nil {
+		return x.Detail
+	}
+	return ""
+}
+
 type CleanWorktreesRequest struct {
 	state  protoimpl.MessageState `protogen:"open.v1"`
 	Ticket string                 `protobuf:"bytes,1,opt,name=ticket,proto3" json:"ticket,omitempty"`
@@ -276,7 +340,7 @@ type CleanWorktreesRequest struct {
 
 func (x *CleanWorktreesRequest) Reset() {
 	*x = CleanWorktreesRequest{}
-	mi := &file_slopbot_v1_worktree_proto_msgTypes[4]
+	mi := &file_slopbot_v1_worktree_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -288,7 +352,7 @@ func (x *CleanWorktreesRequest) String() string {
 func (*CleanWorktreesRequest) ProtoMessage() {}
 
 func (x *CleanWorktreesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_slopbot_v1_worktree_proto_msgTypes[4]
+	mi := &file_slopbot_v1_worktree_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -301,7 +365,7 @@ func (x *CleanWorktreesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CleanWorktreesRequest.ProtoReflect.Descriptor instead.
 func (*CleanWorktreesRequest) Descriptor() ([]byte, []int) {
-	return file_slopbot_v1_worktree_proto_rawDescGZIP(), []int{4}
+	return file_slopbot_v1_worktree_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *CleanWorktreesRequest) GetTicket() string {
@@ -327,7 +391,7 @@ type CleanWorktreesResponse struct {
 
 func (x *CleanWorktreesResponse) Reset() {
 	*x = CleanWorktreesResponse{}
-	mi := &file_slopbot_v1_worktree_proto_msgTypes[5]
+	mi := &file_slopbot_v1_worktree_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -339,7 +403,7 @@ func (x *CleanWorktreesResponse) String() string {
 func (*CleanWorktreesResponse) ProtoMessage() {}
 
 func (x *CleanWorktreesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_slopbot_v1_worktree_proto_msgTypes[5]
+	mi := &file_slopbot_v1_worktree_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -352,7 +416,7 @@ func (x *CleanWorktreesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CleanWorktreesResponse.ProtoReflect.Descriptor instead.
 func (*CleanWorktreesResponse) Descriptor() ([]byte, []int) {
-	return file_slopbot_v1_worktree_proto_rawDescGZIP(), []int{5}
+	return file_slopbot_v1_worktree_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *CleanWorktreesResponse) GetWorktrees() []*CleanedWorktree {
@@ -369,13 +433,14 @@ type CleanedWorktree struct {
 	Removed       bool                   `protobuf:"varint,3,opt,name=removed,proto3" json:"removed,omitempty"`
 	Reasons       []*WorktreeReason      `protobuf:"bytes,4,rep,name=reasons,proto3" json:"reasons,omitempty"`
 	Error         string                 `protobuf:"bytes,5,opt,name=error,proto3" json:"error,omitempty"`
+	Landed        []*WorktreeLanding     `protobuf:"bytes,6,rep,name=landed,proto3" json:"landed,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *CleanedWorktree) Reset() {
 	*x = CleanedWorktree{}
-	mi := &file_slopbot_v1_worktree_proto_msgTypes[6]
+	mi := &file_slopbot_v1_worktree_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -387,7 +452,7 @@ func (x *CleanedWorktree) String() string {
 func (*CleanedWorktree) ProtoMessage() {}
 
 func (x *CleanedWorktree) ProtoReflect() protoreflect.Message {
-	mi := &file_slopbot_v1_worktree_proto_msgTypes[6]
+	mi := &file_slopbot_v1_worktree_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -400,7 +465,7 @@ func (x *CleanedWorktree) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CleanedWorktree.ProtoReflect.Descriptor instead.
 func (*CleanedWorktree) Descriptor() ([]byte, []int) {
-	return file_slopbot_v1_worktree_proto_rawDescGZIP(), []int{6}
+	return file_slopbot_v1_worktree_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *CleanedWorktree) GetRepo() string {
@@ -438,6 +503,13 @@ func (x *CleanedWorktree) GetError() string {
 	return ""
 }
 
+func (x *CleanedWorktree) GetLanded() []*WorktreeLanding {
+	if x != nil {
+		return x.Landed
+	}
+	return nil
+}
+
 var File_slopbot_v1_worktree_proto protoreflect.FileDescriptor
 
 const file_slopbot_v1_worktree_proto_rawDesc = "" +
@@ -446,7 +518,7 @@ const file_slopbot_v1_worktree_proto_rawDesc = "" +
 	"slopbot.v1\x1a\x18slopbot/v1/options.proto\"\x16\n" +
 	"\x14ListWorktreesRequest\"K\n" +
 	"\x15ListWorktreesResponse\x122\n" +
-	"\tworktrees\x18\x01 \x03(\v2\x14.slopbot.v1.WorktreeR\tworktrees\"\xfd\x01\n" +
+	"\tworktrees\x18\x01 \x03(\v2\x14.slopbot.v1.WorktreeR\tworktrees\"\xb2\x02\n" +
 	"\bWorktree\x12\x16\n" +
 	"\x06ticket\x18\x01 \x01(\tR\x06ticket\x12\x14\n" +
 	"\x05agent\x18\x02 \x01(\tR\x05agent\x12\x1f\n" +
@@ -457,21 +529,27 @@ const file_slopbot_v1_worktree_proto_rawDesc = "" +
 	"\x06branch\x18\x06 \x01(\tR\x06branch\x12\x16\n" +
 	"\x06status\x18\a \x01(\tR\x06status\x124\n" +
 	"\areasons\x18\b \x03(\v2\x1a.slopbot.v1.WorktreeReasonR\areasons\x12\x14\n" +
-	"\x05error\x18\t \x01(\tR\x05error\"<\n" +
+	"\x05error\x18\t \x01(\tR\x05error\x123\n" +
+	"\x06landed\x18\n" +
+	" \x03(\v2\x1b.slopbot.v1.WorktreeLandingR\x06landed\"<\n" +
 	"\x0eWorktreeReason\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x16\n" +
+	"\x06detail\x18\x02 \x01(\tR\x06detail\"A\n" +
+	"\x0fWorktreeLanding\x12\x16\n" +
+	"\x06commit\x18\x01 \x01(\tR\x06commit\x12\x16\n" +
 	"\x06detail\x18\x02 \x01(\tR\x06detail\"E\n" +
 	"\x15CleanWorktreesRequest\x12\x16\n" +
 	"\x06ticket\x18\x01 \x01(\tR\x06ticket\x12\x14\n" +
 	"\x05force\x18\x02 \x01(\bR\x05force\"S\n" +
 	"\x16CleanWorktreesResponse\x129\n" +
-	"\tworktrees\x18\x01 \x03(\v2\x1b.slopbot.v1.CleanedWorktreeR\tworktrees\"\x9f\x01\n" +
+	"\tworktrees\x18\x01 \x03(\v2\x1b.slopbot.v1.CleanedWorktreeR\tworktrees\"\xd4\x01\n" +
 	"\x0fCleanedWorktree\x12\x12\n" +
 	"\x04repo\x18\x01 \x01(\tR\x04repo\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12\x18\n" +
 	"\aremoved\x18\x03 \x01(\bR\aremoved\x124\n" +
 	"\areasons\x18\x04 \x03(\v2\x1a.slopbot.v1.WorktreeReasonR\areasons\x12\x14\n" +
-	"\x05error\x18\x05 \x01(\tR\x05error2\xcc\x01\n" +
+	"\x05error\x18\x05 \x01(\tR\x05error\x123\n" +
+	"\x06landed\x18\x06 \x03(\v2\x1b.slopbot.v1.WorktreeLandingR\x06landed2\xcc\x01\n" +
 	"\x0fWorktreeService\x12Z\n" +
 	"\rListWorktrees\x12 .slopbot.v1.ListWorktreesRequest\x1a!.slopbot.v1.ListWorktreesResponse\"\x04м\x18\x02\x12]\n" +
 	"\x0eCleanWorktrees\x12!.slopbot.v1.CleanWorktreesRequest\x1a\".slopbot.v1.CleanWorktreesResponse\"\x04м\x18\x02BNZLgithub.com/lowaa/slop-factory/slop-bot/internal/api/gen/slopbot/v1;slopbotv1b\x06proto3"
@@ -488,30 +566,33 @@ func file_slopbot_v1_worktree_proto_rawDescGZIP() []byte {
 	return file_slopbot_v1_worktree_proto_rawDescData
 }
 
-var file_slopbot_v1_worktree_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
+var file_slopbot_v1_worktree_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
 var file_slopbot_v1_worktree_proto_goTypes = []any{
 	(*ListWorktreesRequest)(nil),   // 0: slopbot.v1.ListWorktreesRequest
 	(*ListWorktreesResponse)(nil),  // 1: slopbot.v1.ListWorktreesResponse
 	(*Worktree)(nil),               // 2: slopbot.v1.Worktree
 	(*WorktreeReason)(nil),         // 3: slopbot.v1.WorktreeReason
-	(*CleanWorktreesRequest)(nil),  // 4: slopbot.v1.CleanWorktreesRequest
-	(*CleanWorktreesResponse)(nil), // 5: slopbot.v1.CleanWorktreesResponse
-	(*CleanedWorktree)(nil),        // 6: slopbot.v1.CleanedWorktree
+	(*WorktreeLanding)(nil),        // 4: slopbot.v1.WorktreeLanding
+	(*CleanWorktreesRequest)(nil),  // 5: slopbot.v1.CleanWorktreesRequest
+	(*CleanWorktreesResponse)(nil), // 6: slopbot.v1.CleanWorktreesResponse
+	(*CleanedWorktree)(nil),        // 7: slopbot.v1.CleanedWorktree
 }
 var file_slopbot_v1_worktree_proto_depIdxs = []int32{
 	2, // 0: slopbot.v1.ListWorktreesResponse.worktrees:type_name -> slopbot.v1.Worktree
 	3, // 1: slopbot.v1.Worktree.reasons:type_name -> slopbot.v1.WorktreeReason
-	6, // 2: slopbot.v1.CleanWorktreesResponse.worktrees:type_name -> slopbot.v1.CleanedWorktree
-	3, // 3: slopbot.v1.CleanedWorktree.reasons:type_name -> slopbot.v1.WorktreeReason
-	0, // 4: slopbot.v1.WorktreeService.ListWorktrees:input_type -> slopbot.v1.ListWorktreesRequest
-	4, // 5: slopbot.v1.WorktreeService.CleanWorktrees:input_type -> slopbot.v1.CleanWorktreesRequest
-	1, // 6: slopbot.v1.WorktreeService.ListWorktrees:output_type -> slopbot.v1.ListWorktreesResponse
-	5, // 7: slopbot.v1.WorktreeService.CleanWorktrees:output_type -> slopbot.v1.CleanWorktreesResponse
-	6, // [6:8] is the sub-list for method output_type
-	4, // [4:6] is the sub-list for method input_type
-	4, // [4:4] is the sub-list for extension type_name
-	4, // [4:4] is the sub-list for extension extendee
-	0, // [0:4] is the sub-list for field type_name
+	4, // 2: slopbot.v1.Worktree.landed:type_name -> slopbot.v1.WorktreeLanding
+	7, // 3: slopbot.v1.CleanWorktreesResponse.worktrees:type_name -> slopbot.v1.CleanedWorktree
+	3, // 4: slopbot.v1.CleanedWorktree.reasons:type_name -> slopbot.v1.WorktreeReason
+	4, // 5: slopbot.v1.CleanedWorktree.landed:type_name -> slopbot.v1.WorktreeLanding
+	0, // 6: slopbot.v1.WorktreeService.ListWorktrees:input_type -> slopbot.v1.ListWorktreesRequest
+	5, // 7: slopbot.v1.WorktreeService.CleanWorktrees:input_type -> slopbot.v1.CleanWorktreesRequest
+	1, // 8: slopbot.v1.WorktreeService.ListWorktrees:output_type -> slopbot.v1.ListWorktreesResponse
+	6, // 9: slopbot.v1.WorktreeService.CleanWorktrees:output_type -> slopbot.v1.CleanWorktreesResponse
+	8, // [8:10] is the sub-list for method output_type
+	6, // [6:8] is the sub-list for method input_type
+	6, // [6:6] is the sub-list for extension type_name
+	6, // [6:6] is the sub-list for extension extendee
+	0, // [0:6] is the sub-list for field type_name
 }
 
 func init() { file_slopbot_v1_worktree_proto_init() }
@@ -526,7 +607,7 @@ func file_slopbot_v1_worktree_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_slopbot_v1_worktree_proto_rawDesc), len(file_slopbot_v1_worktree_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   7,
+			NumMessages:   8,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

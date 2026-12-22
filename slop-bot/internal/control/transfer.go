@@ -21,8 +21,8 @@ import (
 // maxBody.
 const transferChunk = 256 << 10
 
-// handleUpload serves an upload as a client stream: its description, which is
-// the old route's query, then its bytes.
+// handleUpload serves an upload as a client stream: its description, which its
+// handler reads as the query, then its bytes.
 func handleUpload[In, Out any](s *Server, info RouteInfo, b *binding, route api.Route[In, Out], h Handler[In, Out]) {
 	s.serveRPC(info, b.method.HandleClientStream(func(ctx context.Context, stream rpc.Received) (proto.Message, error) {
 		call := callFrom(ctx)
@@ -47,7 +47,6 @@ func handleUpload[In, Out any](s *Server, info RouteInfo, b *binding, route api.
 			q.Set("size", strconv.FormatInt(start.GetSize(), 10))
 		}
 		r := call.request(ctx, nil, q)
-		r.Header.Set("Content-Type", "application/octet-stream")
 		in := new(In)
 		any(in).(*api.Upload).Body = &chunks{next: func() ([]byte, error) {
 			if !stream.Receive() {
@@ -71,7 +70,6 @@ func handleUpload[In, Out any](s *Server, info RouteInfo, b *binding, route api.
 func HandleDownload(s *Server, route api.Route[api.None, api.Download], h func(*Request) (*api.Download, error)) {
 	b := s.bind(route.RPC, nil, route.MaxBody)
 	info := infoOf(route, b)
-	handleLegacyDownload(s, info, route, h)
 	s.serveRPC(info, b.method.HandleServerStream(func(ctx context.Context, in proto.Message, send func(proto.Message) error) error {
 		call := callFrom(ctx)
 		if err := call.unknownFields(in); err != nil {
@@ -152,8 +150,7 @@ func (c *chunks) Read(p []byte) (int, error) {
 	return n, nil
 }
 
-// upload sends in to route, and is errOldDaemon, with none of it read, when
-// the daemon has no RPCs.
+// upload sends in as a client stream.
 func upload(ctx context.Context, c *rpcCall, q url.Values, in *api.Upload) (proto.Message, error) {
 	start, err := uploadStart(q)
 	if err != nil {
@@ -176,32 +173,19 @@ func upload(ctx context.Context, c *rpcCall, q url.Values, in *api.Upload) (prot
 		}
 	}
 	if err != nil && !errors.Is(err, io.EOF) {
-		return nil, begun(err, body)
+		return nil, err
 	}
-	out, err := stream.CloseAndReceive()
-	return out, begun(err, body)
+	return stream.CloseAndReceive()
 }
 
-// begun is an upload's error. A daemon with no RPCs that was slow to say so
-// may have been sent some of the body, and what is left isn't the file.
-func begun(err error, body *uploadBody) error {
-	if body.n > 0 && errors.Is(err, errOldDaemon) {
-		return errors.New("control: the daemon has no RPCs, and answered after the upload began: try again")
-	}
-	return err
-}
-
-// uploadBody notes how much of a body was read, and the error it ended with,
-// to tell it from the stream's.
+// uploadBody notes the error a body ended with, to tell it from the stream's.
 type uploadBody struct {
 	io.Reader
-	n   int64
 	err error
 }
 
 func (r *uploadBody) Read(p []byte) (int, error) {
 	n, err := r.Reader.Read(p)
-	r.n += int64(n)
 	if err != nil && !errors.Is(err, io.EOF) {
 		r.err = err
 	}
@@ -237,14 +221,11 @@ func Download(ctx context.Context, c *Client, route api.Route[api.None, api.Down
 	spec := specOf(opts)
 	call := c.rpc(route.RPC, route.Unversioned)
 	if len(spec.params) != 1 {
-		panic("control: " + route.String() + " takes an id")
+		panic("control: " + route.RPC.Procedure() + " takes an id")
 	}
 	stream, err := route.RPC.CallServerStream(ctx, call.conn(), &pb.DownloadArtifactRequest{Id: wire.ValidText(spec.params[0])})
 	if err == nil && !stream.Receive() {
 		err = errors.Join(stream.Err(), stream.Close())
-	}
-	if errors.Is(err, errOldDaemon) {
-		return legacyDownload(ctx, c, route, opts)
 	}
 	if err != nil {
 		return nil, call.failure(err)

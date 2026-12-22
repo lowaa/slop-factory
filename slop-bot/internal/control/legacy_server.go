@@ -2,7 +2,6 @@ package control
 
 import (
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"strconv"
@@ -147,13 +146,4 @@ func decodeBody[In any](r *Request, maxBody int64) (*In, error) {
 		return nil, r.unreadable(err)
 	}
 	return in, nil
-}
-
-// unreadable is a request the daemon can't read: version skew from a CLI of
-// another build, else the caller's mistake.
-func (r *Request) unreadable(err error) error {
-	if cli := clientVersion(r.Context()); cli != "" && cli != r.daemonVersion {
-		return skewError(cli, r.daemonVersion, err)
-	}
-	return fmt.Errorf("%w: %v", ErrBadRequest, err)
 }

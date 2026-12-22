@@ -24,6 +24,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/conversation"
 	"github.com/lowaa/slop-factory/slop-bot/internal/debt"
+	"github.com/lowaa/slop-factory/slop-bot/internal/doctor"
 	"github.com/lowaa/slop-factory/slop-bot/internal/execx"
 	"github.com/lowaa/slop-factory/slop-bot/internal/fileinput"
 	"github.com/lowaa/slop-factory/slop-bot/internal/forge/forges"
@@ -69,6 +70,9 @@ type Options struct {
 	Paths      *paths.Paths
 	Logger     *slog.Logger
 	Clock      clock.Clock
+	// Doctor runs doctor's checks as the daemon sees the machine, for
+	// "Needs attention"; nil runs none.
+	Doctor func(context.Context) *doctor.Report
 	// CLIReference is the briefing's command list, generated from the CLI's
 	// command tree (which imports this package, so it hands it in).
 	CLIReference briefing.Commands
@@ -128,6 +132,7 @@ type Daemon struct {
 	agents         *agents.Manager
 	reviews        *reviews.Service
 	triggers       *triggers.Service
+	checks         *doctor.Monitor
 	guard          *toolGuard
 	transcripts    *store.Library
 	archive        *store.Archive
@@ -313,14 +318,14 @@ func (d *Daemon) build(ctx context.Context) (*lifecycle.Group, error) {
 		return nil, err
 	}
 	d.transcripts = store.NewLibrary(harnesses, d.archive)
-	wts, err := worktree.NewManager(&worktree.Options{WorkspaceDir: o.Config.WorkspaceDir, Repos: d.live, Git: git, Logger: o.Logger})
-	if err != nil {
-		return nil, err
-	}
 	d.reviews = reviews.New(&reviews.Options{
 		Store: d.state.Reviews, Agents: d.state.Agents, Repos: d.live, Git: git,
 		Forges: forges.New(execx.Exec{Timeout: reviews.DefaultTimeout}), Logger: o.Logger, Clock: o.Clock,
 	})
+	wts, err := worktree.NewManager(&worktree.Options{WorkspaceDir: o.Config.WorkspaceDir, Repos: d.live, Git: git, Reviews: d.reviews, Logger: o.Logger})
+	if err != nil {
+		return nil, err
+	}
 	live, err := d.state.Agents.ListLive(ctx)
 	if err != nil {
 		return nil, err
@@ -354,6 +359,7 @@ func (d *Daemon) build(ctx context.Context) (*lifecycle.Group, error) {
 		d.web.Chat = chat.Service{Runtime: d.chats, History: d.history, Current: d.live.Current, Driver: d.chatDriver}
 		chats = d.chats
 	}
+	checks := d.machineChecks()
 	d.routes()
 	d.web.Legacy = d.legacyWebHandler()
 	return lifecycle.NewGroup(o.Logger,
@@ -387,6 +393,7 @@ func (d *Daemon) build(ctx context.Context) (*lifecycle.Group, error) {
 		&agentsComponent{manager: d.agents},
 		d.orphanedSessions(),
 		&lifecycle.Periodic{N: "repo triggers", Every: time.Hour, Clock: o.Clock, Logger: o.Logger, Run: d.triggers.Sweep},
+		checks,
 		chats, d.web,
 		d.workflowPoll(),
 		d.leadSweep(),
@@ -438,7 +445,8 @@ func (d *Daemon) routes() {
 		agents: d.agents, history: d.state.Agents, inbox: d.state.Messages, asks: d.state.Messages, tickets: svc, views: views,
 		events: d.state.Events, autonomy: auto, guard: d.guard,
 		status: &statusReader{agents: d.state.Agents, live: d.agents, tickets: svc, activity: d.state.Events, reviews: d.state.Reviews,
-			debt: debts, autonomy: auto, cfg: o.Config, settings: d.live, triggers: d.triggers},
+			debt: debts, autonomy: auto, cfg: o.Config, settings: d.live, triggers: d.triggers,
+			attention: d.attention(svc)},
 	}
 	ar.register(d.server)
 	d.web.Actions.Manager = d.agents
@@ -448,7 +456,9 @@ func (d *Daemon) routes() {
 	}
 	d.web.Reads = reads.Service{
 		Generation: func() string { return *d.generation.Load() },
-		Status:     ar.status.read, Detail: tr.detail, Tickets: d.tickets,
+		// The web page is the user's.
+		Status: func(ctx context.Context) (*api.Status, error) { return ar.status.read(ctx, ident.UserPrincipal()) },
+		Detail: tr.detail, Tickets: d.tickets, Completions: d.backend.Completions,
 		Summaries: func(ctx context.Context, ts []*tickets.Ticket) []api.Ticket {
 			out := views.tickets(ts)
 			views.withReviews(ctx, *out)
@@ -461,6 +471,7 @@ func (d *Daemon) routes() {
 		Current: d.live.Current, Loaded: d.harnesses.Loaded, Now: o.Clock.Now,
 		Events: d.state.Events, Messages: d.state.Messages, Agents: d.state.Agents, Grants: d.state.MergeGrants, Transcripts: d.transcripts,
 	}
+	(&hostRoutes{host: d.agents}).register(d.server)
 	(&concurrencyRoutes{limits: d.live, scheduler: d.agents}).register(d.server)
 	(&harnessRoutes{live: d.live, harnesses: d.harnesses, agents: d.state.Agents, limits: d.agents, scheduler: d.agents,
 		preview: d.previewReload}).register(d.server)
@@ -477,7 +488,7 @@ func (d *Daemon) routes() {
 	(&hookRoutes{hub: func() *hookHub { _, hub := d.tuiHost(); return hub }}).register(d.server)
 	(&worktreeRoutes{worktrees: d.agents}).register(d.server)
 	(&healthRoutes{webAddr: d.web.AppAddr(), configFile: o.ConfigFile,
-		startedAt: func() time.Time { return d.startedAt }, socket: o.Paths.Socket(), feed: d.tickets}).register(d.server)
+		startedAt: func() time.Time { return d.startedAt }, socket: o.Paths.Socket(), feed: d.tickets, host: d.agents}).register(d.server)
 }
 
 // SweepEvery is how often the retention sweep runs: retention is counted

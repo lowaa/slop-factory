@@ -7,8 +7,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex/sqlitextest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/ticketing/sqlitex/sqlitextest"
 )
 
 // A database call that fails is reported with the operation it was part of.
@@ -202,6 +202,14 @@ func TestStoreCallsReportAFailedStatementWithTheirOperation(t *testing.T) {
 			drop:    "agents",
 			call:    func(ctx context.Context, f *fixture) error { _, err := f.Agents.ListLive(ctx); return err },
 			wantMsg: "state: listing live agents",
+		},
+		{
+			name: "setting the host's state",
+			drop: "settings",
+			call: func(ctx context.Context, f *fixture) error {
+				return f.Settings.SetHostService(ctx, &state.HostService{State: state.HostDraining, Since: t0}, &state.NewEvent{Type: "host.draining"})
+			},
+			wantMsg: "state: setting host.service",
 		},
 	}
 	for _, tc := range tests {

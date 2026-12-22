@@ -16,9 +16,9 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/forge"
 	"github.com/lowaa/slop-factory/slop-bot/internal/reviews"
-	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex/sqlitextest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/sqlitex/sqlitextest"
 )
 
 var t0 = time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
@@ -516,4 +516,41 @@ func TestCloseCancelsALookupAndStartsNoMore(t *testing.T) {
 	f.svc.Close() // waits for one it wrongly started
 	after, _ := ff.calls()
 	assert.Equal(t, before, after, "nothing started after Close")
+}
+
+func TestBranchReviewsAsksAboutEachBranchAndStoresNothing(t *testing.T) {
+	t.Parallel()
+	work := open(34, appPR, "slop-bot/t7/work")
+	f := newFixture(t, &fakeForge{byBranch: map[string]*forge.Review{"slop-bot/t7/work": work}})
+	got, err := f.svc.BranchReviews(t.Context(), "app", []string{"slop-bot/t7/work", "slop-bot/t7/backup"})
+	require.NoError(t, err)
+	assert.Equal(t, map[string]*forge.Review{"slop-bot/t7/work": work}, got, "a branch with no review isn't in it")
+	found, _ := f.forge.calls()
+	assert.Equal(t, []string{"slop-bot/t7/work", "slop-bot/t7/backup"}, found)
+	stored, err := f.svc.Reviews(t.Context(), "7")
+	require.NoError(t, err)
+	assert.Empty(t, stored)
+}
+
+// "Has no review" lets a branch be deleted, so anything short of the forge
+// saying so is an error.
+func TestBranchReviewsErrsWhenAForgeCantBeAsked(t *testing.T) {
+	t.Parallel()
+	down := errors.New("gh: not signed in")
+	tests := []struct {
+		name, repo, want string
+		forge            *fakeForge
+	}{
+		{"the forge fails", "app", "not signed in", &fakeForge{findErr: down}},
+		{"no forge", "scratch", "no forge", &fakeForge{}},
+		{"no such repo", "gone", "gone isn't in the config's repos", &fakeForge{}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := newFixture(t, tc.forge).svc.BranchReviews(t.Context(), tc.repo, []string{"slop-bot/t7/work"})
+			require.ErrorContains(t, err, tc.want)
+			assert.Nil(t, got)
+		})
+	}
 }

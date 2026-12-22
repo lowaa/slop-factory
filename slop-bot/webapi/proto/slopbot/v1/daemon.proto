@@ -16,6 +16,20 @@ service DaemonService {
   rpc GetStatus(GetStatusRequest) returns (GetStatusResponse) {
     option (caller) = CALLER_ANY;
   }
+  // CordonHost has the host start no new tickets; the agents it has carry
+  // on. A draining host stays so.
+  rpc CordonHost(CordonHostRequest) returns (CordonHostResponse) {
+    option (caller) = CALLER_USER_ONLY;
+  }
+  // DrainHost has the host start nothing, and pause each agent when its turn
+  // ends. It answers at once: GetStatus says when the host is drained.
+  rpc DrainHost(DrainHostRequest) returns (DrainHostResponse) {
+    option (caller) = CALLER_USER_ONLY;
+  }
+  // UncordonHost lifts a cordon or a drain.
+  rpc UncordonHost(UncordonHostRequest) returns (UncordonHostResponse) {
+    option (caller) = CALLER_USER_ONLY;
+  }
   // StreamEvents is the event log. An agent sees other agents' events
   // redacted.
   rpc StreamEvents(StreamEventsRequest) returns (stream StreamEventsResponse) {
@@ -41,6 +55,60 @@ message Health {
   string socket = 7;
   // Set while the ticket feed can't read its system.
   FeedProblem ticket_feed = 8;
+  // Set while the user has the host cordoned or drained.
+  Host host = 9;
+}
+
+// Host is a host the user has taken out of service.
+message Host {
+  // "cordoned", "draining" or "drained"; "in_service" only in the answer
+  // to UncordonHost.
+  string state = 1;
+  // Since when it is in that state.
+  google.protobuf.Timestamp since = 2;
+  // When a drain cuts short the turns still running; unset when it waits.
+  google.protobuf.Timestamp deadline = 3;
+  // How many agents a draining host has, paused ones included.
+  int64 agents = 4;
+  // Those a drain still waits for.
+  repeated HostAgent left = 5;
+}
+
+// HostAgent is an agent a drain waits for.
+message HostAgent {
+  // Empty for a ticket whose agent is still being made.
+  string agent = 1;
+  string ticket = 2;
+  // "in_turn", "starting", "attached", "person_in_session" (someone types in
+  // its session, unattached), "ending" or "pausing".
+  string doing = 3;
+  // When its turn began, for one in a turn.
+  google.protobuf.Timestamp since = 4;
+}
+
+message CordonHostRequest {}
+
+message CordonHostResponse {
+  Host host = 1;
+  // False when the host was as asked already.
+  bool changed = 2;
+}
+
+message DrainHostRequest {
+  // Cut short the turns still running after this long; 0 waits for them.
+  int64 timeout_ms = 1;
+}
+
+message DrainHostResponse {
+  Host host = 1;
+  bool changed = 2;
+}
+
+message UncordonHostRequest {}
+
+message UncordonHostResponse {
+  Host host = 1;
+  bool changed = 2;
 }
 
 message FeedProblem {
@@ -67,6 +135,47 @@ message Status {
   // The debt log's open items by repo, for repos with any.
   map<string, int64> debt = 9;
   DefaultHarness default_harness = 10;
+  // What needs the user. Only the user is given it: an agent's status has
+  // none.
+  Attention attention = 11;
+  // The user's tickets waiting for a host that provides what this one
+  // doesn't.
+  repeated UnstartableTicket unstartable = 12;
+  // Set while the user has the host cordoned or drained.
+  Host host = 13;
+}
+
+// Attention is what needs the user; count is the items' counts summed.
+message Attention {
+  int64 count = 1;
+  repeated AttentionItem items = 2;
+}
+
+// AttentionItem is one thing that needs the user, or count repeats of it.
+message AttentionItem {
+  // question, permission, discussion, merge, stalled, unassigned (an
+  // agent-filed ticket no one has taken), doctor (a failing check of the
+  // machine) or message.
+  string kind = 1;
+  int64 count = 2;
+  string agent = 3;
+  string ticket = 4;
+  string text = 5;
+  // A question's or permission's id.
+  int64 ask = 6;
+  // The unread messages a message item stands for, or a stalled agent's
+  // stall notices, which it counts as one.
+  repeated int64 messages = 7;
+  google.protobuf.Timestamp since = 8;
+  // The failing check a doctor item is about.
+  string check = 9;
+}
+
+// UnstartableTicket is a ticket this host can't start, and why.
+message UnstartableTicket {
+  string id = 1;
+  string title = 2;
+  string why = 3;
 }
 
 // AgentStatus is one live agent.
@@ -93,6 +202,9 @@ message AgentStatus {
   repeated Review reviews = 17;
   // Its session runs on through a daemon restart.
   bool outlives_restart = 18;
+  // On a draining host: "paused", or what the drain waits for it to end
+  // (HostAgent.doing).
+  string drain = 19;
 }
 
 message PoolUsage {

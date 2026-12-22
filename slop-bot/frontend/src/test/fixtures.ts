@@ -10,11 +10,24 @@ export const tickets = Array.from({ length: 60 }, (_, i) => create(TicketSchema,
   id: String(i + 1), title: `Review sample component ${i + 1}`, status: "open", repos: ["sample"],
 }));
 
+tickets[0].needs = ["gpu"];
+tickets[0].unmetNeeds = "needs gpu; this host provides host:den";
+
 export const snapshot = create(GetDashboardResponseSchema, { queue: tickets });
 export const busy = fromJsonString(GetDashboardResponseSchema, dashboard);
 busy.limits[0].held = true;
 busy.limits[0].backgroundHeld = true;
 busy.agents.push({ ...busy.agents[0], id: "worker-8", ticket: "8", state: "waiting_user", note: "Checking scope" });
+
+export const draining = fromJsonString(GetDashboardResponseSchema, JSON.stringify({
+  ...JSON.parse(dashboard),
+  host: {
+    state: "draining", since: "2026-01-01T12:00:00Z", agents: "2",
+    left: [{ agent: "worker-7", ticket: "7", doing: "in_turn" }],
+  },
+}));
+draining.agents[0].drain = "in_turn";
+draining.agents.push({ ...draining.agents[0], id: "worker-8", ticket: "8", state: "waiting_user", drain: "paused", parkedAt: "2026-01-01T12:01:00Z" });
 
 export function fixtureCache() {
   const cache = createCache();

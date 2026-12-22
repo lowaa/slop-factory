@@ -314,7 +314,7 @@ func TestARepoNoticeThatCantBeQueuedIsDeliveredOnceItIs(t *testing.T) {
 func TestARepoAddedToALiveTicketGetsAWorktree(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "")
-	s, tk, _ := f.startedAgent("t", func(nt *tickets.NewTicket) { nt.Repos = nil })
+	s, tk, p := f.startedAgent("t", func(nt *tickets.NewTicket) { nt.Repos = nil })
 	assert.Empty(t, f.agentFor(tk.ID).Worktrees)
 	f.do(s, fake.Command{Cmd: fake.CmdTurnStart})
 	repos := []string{"app"}
@@ -334,6 +334,9 @@ func TestARepoAddedToALiveTicketGetsAWorktree(t *testing.T) {
 	_, err = f.tickets.Update(context.Background(), ident.UserPrincipal(), tk.ID, &tickets.TicketChange{Repos: &again, Title: &title})
 	require.NoError(t, err)
 	f.mgr.Kick()
+	// It ends its turn waiting on the user: nudged instead, it would begin
+	// another, which the stop would wait out.
+	f.ask(p)
 	f.do(s, fake.Command{Cmd: fake.CmdTurnEnd})
 	require.NoError(t, f.mgr.Stop(f.ctx()), "the pass over the change has finished")
 	assert.Equal(t, wts, f.agentFor(tk.ID).Worktrees, "one record for the repo, as before")

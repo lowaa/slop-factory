@@ -55,16 +55,18 @@ type pullRequest struct {
 	URL               string `json:"url"`
 	State             string `json:"state"`
 	HeadRefName       string `json:"headRefName"`
+	HeadRefOID        string `json:"headRefOid"`
+	BaseRefName       string `json:"baseRefName"`
 	IsCrossRepository bool   `json:"isCrossRepository"`
 	HeadOwner         struct {
 		Login string `json:"login"`
 	} `json:"headRepositoryOwner"`
 }
 
-const fields = "number,url,state,headRefName,isCrossRepository,headRepositoryOwner"
+const fields = "number,url,state,headRefName,headRefOid,baseRefName,isCrossRepository,headRepositoryOwner"
 
 func (pr *pullRequest) review() *forge.Review {
-	r := &forge.Review{URL: pr.URL, Number: pr.Number, Branch: pr.HeadRefName}
+	r := &forge.Review{URL: pr.URL, Number: pr.Number, Branch: pr.HeadRefName, Head: pr.HeadRefOID, Base: pr.BaseRefName}
 	switch pr.State {
 	case "MERGED":
 		r.State = forge.StateMerged

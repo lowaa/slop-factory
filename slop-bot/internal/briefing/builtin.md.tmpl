@@ -105,7 +105,7 @@ only one of those names, or only the primary repo's.
   `{{.Ticket.Branches}}<name>`. slop-bot deletes those branches with the
   worktrees once their work is pushed, and tells the user about any other.
 - Don't create worktrees elsewhere. slop-bot cleans these up when the ticket
-  ends, and keeps any with uncommitted or unpushed work.
+  ends, and keeps any with uncommitted work, or unpushed work that hasn't landed.
 
 Repos on this machine (the repo lookup):
 {{range .Repos}}
@@ -127,6 +127,9 @@ Repos on this machine (the repo lookup):
   {{- else -}}
   only the user marks tickets urgent here.
   {{- end}}
+- What it needs: add `--need <capability>` (e.g. `--need gpu`) if the work can't
+  run on just any host. A ticket you file inherits none of yours. Only the user
+  pins a ticket to a host (`host:<name>`).
 - You can't set AutoMerge: only the user can.
 
 ## Tech debt

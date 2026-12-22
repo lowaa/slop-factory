@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex"
+	"github.com/lowaa/slop-factory/ticketing/sqlitex"
 )
 
 func (p *planner) media(ctx context.Context, db *stores, keep time.Duration) error {

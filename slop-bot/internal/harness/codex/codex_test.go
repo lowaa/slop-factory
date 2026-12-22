@@ -44,16 +44,15 @@ func TestThreadParams(t *testing.T) {
 
 	for _, guarded := range []bool{false, true} {
 		start, _ := threadParams(&harness.Workspace{Dir: "/ws"}, guarded)
-		assert.Equal(t, protocol.AskForApprovalNever, start.ApprovalPolicy,
-			"a sandboxed agent is never asked about: an approved command would run outside the sandbox")
-		assert.Empty(t, start.ApprovalsReviewer)
+		assert.Equal(t, protocol.AskForApprovalOnRequest, start.ApprovalPolicy, "a sandboxed agent asks only to leave the sandbox")
+		assert.Equal(t, protocol.ApprovalsReviewerUser, start.ApprovalsReviewer)
 		assert.Empty(t, start.Sandbox, "the user's configured sandbox")
 	}
 }
 
-// TestOnlyAPermissiveAgentIsGuarded checks the guard reaches the codec
-// with the agent's own principal, and only for a permissive agent.
-func TestOnlyAPermissiveAgentIsGuarded(t *testing.T) {
+// TestEveryAgentIsGuarded checks the guard reaches the codec with the
+// agent's own principal, permissive or not.
+func TestEveryAgentIsGuarded(t *testing.T) {
 	t.Parallel()
 	g := &fakeGuard{}
 	h := &Harness{Gate: g}
@@ -63,8 +62,9 @@ func TestOnlyAPermissiveAgentIsGuarded(t *testing.T) {
 	assert.Equal(t, protocol.AskForApprovalUntrusted, opts.start.ApprovalPolicy)
 
 	opts = h.codecOptions(&harness.Workspace{Agent: "a1", Ticket: "7"}, nil)
-	assert.Nil(t, opts.guard)
-	assert.Equal(t, protocol.AskForApprovalNever, opts.start.ApprovalPolicy)
+	assert.Same(t, g, opts.guard)
+	assert.Equal(t, ident.AgentPrincipal("a1", "7"), opts.by)
+	assert.Equal(t, protocol.AskForApprovalOnRequest, opts.start.ApprovalPolicy)
 
 	opts = (&Harness{}).codecOptions(&harness.Workspace{Permissive: true}, nil)
 	assert.Nil(t, opts.guard)

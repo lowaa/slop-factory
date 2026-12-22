@@ -17,23 +17,23 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 )
 
-// ErrValue is a path or query value that can't be its request field.
+// ErrValue is a query value that can't be its request field.
 var ErrValue = errors.New("wire: bad value")
 
-// Request is a call as its handler reads it: the path's values, the query,
-// and the body.
+// Request is a call as its handler reads it, beside its body: the values that
+// say what it acts on, by name, and the query.
 type Request struct {
-	Path  map[string]string
-	Query url.Values
+	Params map[string]string
+	Query  url.Values
 }
 
 // Shape is what a route's request and answer are made of.
 type Shape struct {
 	// In and Out are the route's Go types. A nil In has no body to map: the
-	// route's request is its path and query.
+	// route's request is its parameters and query.
 	In, Out reflect.Type
-	// Path and Query name the path's values and the query's.
-	Path, Query []string
+	// Query names the query's values.
+	Query []string
 	// Request and Response are the RPC's messages. A nil Request isn't mapped:
 	// an upload's, which its handler reads as it comes.
 	Request, Response protoreflect.MessageDescriptor
@@ -43,10 +43,10 @@ type Shape struct {
 
 // Route maps a route's requests and answers to its RPC's messages.
 type Route struct {
-	in    *fields
-	path  []protoreflect.FieldDescriptor
-	query []protoreflect.FieldDescriptor
-	out   answer
+	in     *fields
+	params []protoreflect.FieldDescriptor
+	query  []protoreflect.FieldDescriptor
+	out    answer
 }
 
 // answer is how Out sits in the response.
@@ -79,8 +79,8 @@ func NewRoute(s *Shape) (*Route, error) {
 	return r, err
 }
 
-// requestOf gives each of the request's fields what it holds: a field of the
-// body, a path value or a query value.
+// requestOf gives each of the request's fields what it holds: a parameter, a
+// field of the body or a query value.
 func (b *mapper) requestOf(r *Route, s *Shape) error {
 	used := map[protoreflect.Name]bool{}
 	if s.In != nil {
@@ -88,26 +88,25 @@ func (b *mapper) requestOf(r *Route, s *Shape) error {
 			return err
 		}
 	}
-	for _, g := range []struct {
-		names []string
-		to    *[]protoreflect.FieldDescriptor
-	}{{s.Path, &r.path}, {s.Query, &r.query}} {
-		for _, n := range g.names {
-			fd := s.Request.Fields().ByName(protoreflect.Name(n))
-			if fd == nil || used[fd.Name()] {
-				return fmt.Errorf("wire: %s needs a field of its own for %q", s.Request.FullName(), n)
-			}
-			used[fd.Name()] = true
-			*g.to = append(*g.to, fd)
+	for _, n := range s.Query {
+		fd := s.Request.Fields().ByName(protoreflect.Name(n))
+		if fd == nil || used[fd.Name()] {
+			return fmt.Errorf("wire: %s needs a field of its own for %q", s.Request.FullName(), n)
 		}
+		used[fd.Name()] = true
+		r.query = append(r.query, fd)
 	}
-	for _, fd := range r.path {
-		if fd.Kind() != protoreflect.StringKind || fd.IsList() {
-			return fmt.Errorf("wire: %s holds a path value, so it is a string", fd.FullName())
-		}
-	}
+	// The parameters are the fields declared before any other. One left over
+	// after those is a field the Go types lack, not another parameter.
+	leading := true
 	for i := range s.Request.Fields().Len() {
-		if fd := s.Request.Fields().Get(i); !used[fd.Name()] {
+		fd := s.Request.Fields().Get(i)
+		switch {
+		case used[fd.Name()]:
+			leading = false
+		case leading && fd.Kind() == protoreflect.StringKind && !fd.IsList() && !fd.HasPresence():
+			r.params = append(r.params, fd)
+		default:
 			return fmt.Errorf("wire: %s is nothing the route takes", fd.FullName())
 		}
 	}
@@ -159,20 +158,20 @@ func hasField(t reflect.Type, name protoreflect.Name) bool {
 	return false
 }
 
-// EncodeRequest writes a call into m: path in the pattern's order, and in
-// the body, nil for none.
-func (r *Route) EncodeRequest(path []string, query url.Values, in any, m proto.Message) error {
+// EncodeRequest writes a call into m: params in the order the message declares
+// them, and in the body, nil for none.
+func (r *Route) EncodeRequest(params []string, query url.Values, in any, m proto.Message) error {
 	pm := m.ProtoReflect()
 	if v := reflect.ValueOf(in); in != nil && !v.IsNil() {
 		if err := r.in.encode(v.Elem(), pm); err != nil {
 			return err
 		}
 	}
-	if len(path) != len(r.path) {
-		return fmt.Errorf("wire: %s takes %d path values, given %d", pm.Descriptor().FullName(), len(r.path), len(path))
+	if len(params) != len(r.params) {
+		return fmt.Errorf("wire: %s takes %d parameters, given %d", pm.Descriptor().FullName(), len(r.params), len(params))
 	}
-	for i, fd := range r.path {
-		pm.Set(fd, protoreflect.ValueOfString(ValidText(path[i])))
+	for i, fd := range r.params {
+		pm.Set(fd, protoreflect.ValueOfString(ValidText(params[i])))
 	}
 	for name, vals := range query {
 		i := slices.IndexFunc(r.query, func(fd protoreflect.FieldDescriptor) bool { return string(fd.Name()) == name })
@@ -235,9 +234,9 @@ func (r *Route) DecodeRequest(m proto.Message, in any) *Request {
 	if v := reflect.ValueOf(in); in != nil {
 		r.in.decode(pm, v.Elem())
 	}
-	out := &Request{Path: map[string]string{}, Query: url.Values{}}
-	for _, fd := range r.path {
-		out.Path[string(fd.Name())] = pm.Get(fd).String()
+	out := &Request{Params: map[string]string{}, Query: url.Values{}}
+	for _, fd := range r.params {
+		out.Params[string(fd.Name())] = pm.Get(fd).String()
 	}
 	for _, fd := range r.query {
 		if pm.Has(fd) {

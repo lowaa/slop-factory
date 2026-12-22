@@ -24,8 +24,8 @@ const (
 	// Untracked is a file git doesn't track and doesn't ignore. Ignored
 	// files (build output, caches) are not kept for.
 	Untracked ReasonKind = "untracked"
-	// Unpushed is commits on no remote and not merged into the default
-	// branch.
+	// Unpushed is commits on no remote that haven't landed on the default
+	// branch, or can't be shown to have.
 	Unpushed ReasonKind = "unpushed"
 	// Locked is a worktree someone locked (`git worktree lock`), often
 	// because it lives on storage that isn't always mounted.
@@ -55,6 +55,9 @@ type CleanupResult struct {
 	Removed bool
 	// Reasons it was kept; empty when Removed, or when Err stopped it.
 	Reasons []Reason
+	// Landed is the work in it that didn't count towards keeping it: on no
+	// remote, but on the default branch in another form.
+	Landed []Landing
 	// Err is a check or removal step that failed. Nothing is removed on a
 	// check that couldn't be made.
 	Err error
@@ -65,13 +68,19 @@ type CleanupResult struct {
 //   - a worktree with uncommitted changes or untracked files;
 //   - a ticket branch, the checked-out branch (whatever its name) or a
 //     detached HEAD, with commits that are on no remote
-//     (any remote-tracking ref) and not merged into the default branch;
+//     (any remote-tracking ref) and haven't landed on the default branch;
 //   - a locked worktree.
 //
 // A branch that is pushed but not merged is removed locally: the remote has
 // its commits, so nothing is lost, and the PR lives on there. Remote-tracking
 // refs are trusted as they stand, without a fetch; a stale one can only make a
 // branch look pushed that was, at that point, really on the remote.
+//
+// Commits have landed when the default branch has them, when a merged review
+// of one of the ticket's branches had them (squashed or rebased, they never
+// reach it as themselves), or when merging them would change nothing. One
+// whose own review is still open hasn't, and nothing is taken to have landed
+// when the forge can't be asked (see landings).
 //
 // A kept worktree keeps its registration and all its ticket's branches in that
 // repo. A worktree whose directory was deleted has its detached HEAD, if any,
@@ -91,14 +100,18 @@ func (m *Manager) Cleanup(ctx context.Context, ticket ident.TicketID, worktrees 
 	out := make([]*CleanupResult, 0, len(worktrees))
 	for _, wt := range worktrees {
 		res := &CleanupResult{Worktree: wt}
-		res.Removed, res.Reasons, res.Err = m.cleanupOne(ctx, ticket, wt)
+		var found *Findings
+		found, res.Removed, res.Err = m.cleanupOne(ctx, ticket, wt)
+		if found != nil {
+			res.Reasons, res.Landed = found.Reasons, found.Landed
+		}
 		switch {
 		case res.Err != nil:
-			m.logger.Warn("worktree cleanup failed", "ticket", ticket, "path", wt.Path, "removed", res.Removed, "err", res.Err)
+			m.logger.Warn("worktree cleanup failed", "ticket", ticket, "path", wt.Path, "removed", res.Removed, "landed", res.Landed, "err", res.Err)
 		case !res.Removed:
-			m.logger.Info("worktree kept: it has work", "ticket", ticket, "path", wt.Path, "reasons", res.Reasons)
+			m.logger.Info("worktree kept: it has work", "ticket", ticket, "path", wt.Path, "reasons", res.Reasons, "landed", res.Landed)
 		default:
-			m.logger.Info("worktree removed", "ticket", ticket, "path", wt.Path)
+			m.logger.Info("worktree removed", "ticket", ticket, "path", wt.Path, "landed", res.Landed)
 		}
 		out = append(out, res)
 	}
@@ -113,25 +126,27 @@ var ErrChanged = errors.New("worktree changed while being checked")
 // them: something is working in it, which a finished ticket's shouldn't be.
 const recheckTries = 3
 
-func (m *Manager) cleanupOne(ctx context.Context, ticket ident.TicketID, wt *Worktree) (bool, []Reason, error) {
+// cleanupOne is what the check found, nil when it couldn't be made, and
+// whether the worktree was removed.
+func (m *Manager) cleanupOne(ctx context.Context, ticket ident.TicketID, wt *Worktree) (*Findings, bool, error) {
 	if err := m.owns(ctx, ticket, wt); err != nil {
-		return false, nil, err
+		return nil, false, err
 	}
 	op, err := m.op(ctx, wt.RepoPath)
 	if err != nil {
-		return false, nil, err
+		return nil, false, err
 	}
 	for try := 1; ; try++ {
 		st, err := m.inspect(ctx, op, ticket, wt, true)
 		if err != nil {
-			return false, nil, err
+			return nil, false, err
 		}
-		// The checks (status, rev-list) can take a while on a big repo and
-		// run unlocked; what they judged is checked again under the lock,
+		// The checks (status, rev-list, the forge) can take a while and run
+		// unlocked; what they judged is checked again under the lock,
 		// with the removal.
-		reasons, err := m.atRisk(ctx, op, st)
-		if err != nil || len(reasons) > 0 {
-			return false, reasons, err
+		found, err := m.atRisk(ctx, op, wt.Repo, st)
+		if err != nil || len(found.Reasons) > 0 {
+			return found, false, err
 		}
 		if m.beforeRecheck != nil {
 			m.beforeRecheck()
@@ -141,10 +156,10 @@ func (m *Manager) cleanupOne(ctx context.Context, ticket ident.TicketID, wt *Wor
 			continue
 		}
 		if err != nil || !removed {
-			return false, nil, err
+			return nil, false, err
 		}
 		m.dropResume(ticket, wt.Repo)
-		return true, nil, m.deleteBranches(ctx, op, st.branches)
+		return found, true, m.deleteBranches(ctx, op, st.branches)
 	}
 }
 
@@ -183,11 +198,11 @@ func (m *Manager) removeIfUnchanged(ctx context.Context, op *repoOp, ticket iden
 	return removed, err
 }
 
-// Check reports what Cleanup would keep wt for, changing nothing: none
+// Check reports what Cleanup would keep wt for, changing nothing: no reasons
 // means nothing in it is at risk. Cleanup can still fail on it where git
 // refuses, as for initialised submodules. A deleted worktree's detached
 // HEAD counts as Cleanup sees it once it has saved it to a branch.
-func (m *Manager) Check(ctx context.Context, ticket ident.TicketID, wt *Worktree) ([]Reason, error) {
+func (m *Manager) Check(ctx context.Context, ticket ident.TicketID, wt *Worktree) (*Findings, error) {
 	if err := m.owns(ctx, ticket, wt); err != nil {
 		return nil, err
 	}
@@ -199,7 +214,7 @@ func (m *Manager) Check(ctx context.Context, ticket ident.TicketID, wt *Worktree
 	if err != nil {
 		return nil, err
 	}
-	return m.atRisk(ctx, op, st)
+	return m.atRisk(ctx, op, wt.Repo, st)
 }
 
 // nested are the registered worktrees of the repo inside path.
@@ -217,8 +232,9 @@ func (m *Manager) nested(ctx context.Context, op *repoOp, path string) ([]string
 	return out, nil
 }
 
-// atRisk is everything removing st would lose.
-func (m *Manager) atRisk(ctx context.Context, op *repoOp, st *state) ([]Reason, error) {
+// atRisk is everything removing st, a worktree of the repo named repo, would
+// lose.
+func (m *Manager) atRisk(ctx context.Context, op *repoOp, repo string, st *state) (*Findings, error) {
 	var reasons []Reason
 	if st.reg != nil && st.reg.locked {
 		reasons = append(reasons, Reason{Kind: Locked, Detail: "locked: " + orNone(st.reg.lockReason)})
@@ -263,11 +279,12 @@ func (m *Manager) atRisk(ctx context.Context, op *repoOp, st *state) ([]Reason, 
 		}
 		reasons = append(reasons, dirty...)
 	}
-	unpushed, err := m.unpushed(ctx, op.repo, st)
+	found, err := m.unpushed(ctx, repo, op.repo, st)
 	if err != nil {
 		return nil, err
 	}
-	return append(reasons, unpushed...), nil
+	found.Reasons = append(reasons, found.Reasons...)
+	return found, nil
 }
 
 // ForceCleanup removes ticket's worktree and its branches whatever they
@@ -463,42 +480,63 @@ func (m *Manager) dirty(ctx context.Context, op *repoOp, path string) ([]Reason,
 }
 
 // unpushed finds commits removing st would lose: on the ticket's branches,
-// and on a detached HEAD, which nothing else holds once the worktree goes.
+// and on a detached HEAD, which nothing else holds once the worktree goes;
+// and those that look it but have landed.
 // Tips are the commits inspect saw, so the check and the deletion agree.
-func (m *Manager) unpushed(ctx context.Context, repoPath string, st *state) ([]Reason, error) {
+func (m *Manager) unpushed(ctx context.Context, repo, repoPath string, st *state) (*Findings, error) {
 	defaults, err := m.defaultRefs(ctx, repoPath)
 	if err != nil {
 		return nil, err
 	}
-	into := "no default branch known (origin/HEAD is unset)"
-	if len(defaults) > 0 {
-		into = "not merged into " + defaults[0]
-	}
-	type tip struct{ oid, what string }
-	tips := make([]tip, 0, len(st.branches)+1)
+	tips := make([]*tip, 0, len(st.branches)+1)
 	for _, b := range st.branches {
-		tips = append(tips, tip{b.oid, "branch " + strings.TrimPrefix(b.ref, "refs/heads/")})
+		tips = append(tips, branchTip(strings.TrimPrefix(b.ref, "refs/heads/"), b.oid))
 	}
-	if t, ok := checkedOutTip(st); ok {
-		tips = append(tips, tip(t))
+	if t := checkedOutTip(st); t != nil {
+		tips = append(tips, t)
 	}
-	var reasons []Reason
+	var branches []string
+	for _, t := range tips {
+		if t.branch != "" {
+			branches = append(branches, t.branch)
+		}
+	}
+	found := &Findings{}
+	// Made for the first tip that needs it: most worktrees have none, and it
+	// asks the forge.
+	var l *landings
 	for _, t := range tips {
 		n, err := m.unsaved(ctx, repoPath, t.oid, defaults...)
 		if err != nil {
 			return nil, err
 		}
-		if n > 0 {
-			reasons = append(reasons, Reason{
-				Kind:   Unpushed,
-				Detail: fmt.Sprintf("%s has %s on no remote, %s", t.what, plural(n, "commit"), into),
-			})
+		if n == 0 {
+			continue
+		}
+		if len(defaults) == 0 {
+			found.Reasons = append(found.Reasons, Reason{Kind: Unpushed, Detail: fmt.Sprintf(
+				"%s has %s on no remote, no default branch known (origin/HEAD is unset)", t.what, plural(n, "commit"))})
+			continue
+		}
+		if l == nil {
+			if l, err = m.landings(ctx, repo, repoPath, defaults[0], branches); err != nil {
+				return nil, err
+			}
+		}
+		landing, reason, err := l.judge(ctx, t, n)
+		switch {
+		case err != nil:
+			return nil, err
+		case landing != nil:
+			found.Landed = append(found.Landed, *landing)
+		default:
+			found.Reasons = append(found.Reasons, *reason)
 		}
 	}
-	return reasons, nil
+	return found, nil
 }
 
-type headTip struct{ oid, what string }
+func branchTip(name, oid string) *tip { return &tip{oid: oid, branch: name, what: "branch " + name} }
 
 // checkedOutTip is what the worktree has checked out, if nothing in
 // st.branches already covers it: a detached HEAD, or a branch an agent named
@@ -506,30 +544,30 @@ type headTip struct{ oid, what string }
 // whose unpushed commits the user should still hear about. A deleted
 // worktree's detached HEAD counts until a branch holds it: Cleanup saves it
 // to one (rescue), and Check, which changes nothing, counts it as is.
-func checkedOutTip(st *state) (headTip, bool) {
+func checkedOutTip(st *state) *tip {
 	// An unborn branch (`git switch --orphan`) is listed with an all-zero
 	// HEAD: it has no commits to lose.
 	if st.reg == nil || st.reg.head == "" || strings.Trim(st.reg.head, "0") == "" {
-		return headTip{}, false
+		return nil
 	}
 	if !st.present {
 		if !st.reg.detached || slices.ContainsFunc(st.branches, func(b branchRef) bool { return b.oid == st.reg.head }) {
-			return headTip{}, false
+			return nil
 		}
-		return headTip{st.reg.head, "the deleted worktree's detached HEAD " + st.reg.head}, true
+		return &tip{oid: st.reg.head, what: "the deleted worktree's detached HEAD " + st.reg.head}
 	}
 	if st.reg.detached {
-		return headTip{st.reg.head, "detached HEAD " + st.reg.head}, true
+		return &tip{oid: st.reg.head, what: "detached HEAD " + st.reg.head}
 	}
 	if st.reg.branch == "" {
-		return headTip{}, false
+		return nil
 	}
 	for _, b := range st.branches {
 		if b.ref == "refs/heads/"+st.reg.branch {
-			return headTip{}, false
+			return nil
 		}
 	}
-	return headTip{st.reg.head, "branch " + st.reg.branch}, true
+	return branchTip(st.reg.branch, st.reg.head)
 }
 
 // deleteBranches deletes each branch only if it still points where inspect

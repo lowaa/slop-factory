@@ -15,7 +15,7 @@ import (
 // before replying (do), so its caller sees state.db as it left it.
 type queueWriter struct {
 	// ctx is every write's: cancelled flushGrace after close begins, so a
-	// backlog on a contended state.db can't hold the drain up for ever.
+	// backlog on a contended state.db can't hold the stop up for ever.
 	ctx    context.Context
 	cancel context.CancelFunc
 	clock  clock.Clock
@@ -34,7 +34,7 @@ type queueWrite struct {
 
 // storeWriteTimeout bounds one store write (a queue write, or storeWrite's):
 // its own context, since Stop
-// cancels the manager's and a queue place taken while the daemon drains must
+// cancels the manager's and a queue place taken while the daemon stops must
 // still be there when it starts again.
 const storeWriteTimeout = 30 * time.Second
 

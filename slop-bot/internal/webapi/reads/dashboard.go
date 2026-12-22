@@ -37,6 +37,8 @@ func (s *Service) GetDashboard(ctx context.Context, _ *connect.Request[pb.GetDas
 		out.RetentionGeneration = s.Generation()
 	}
 	s.capacity(out, st)
+	out.Attention = attention(st.Attention)
+	out.Host = host(st.Host)
 	for i := range st.Agents {
 		a := agent(&st.Agents[i], now)
 		if a.State == string(state.StateWaitingMerge) {
@@ -54,7 +56,7 @@ func (s *Service) GetDashboard(ctx context.Context, _ *connect.Request[pb.GetDas
 	if err := s.work(ctx, out); err != nil {
 		return nil, rpcError(err)
 	}
-	if err := s.attention(ctx, out); err != nil {
+	if err := s.details(ctx, out); err != nil {
 		return nil, rpcError(err)
 	}
 	return connect.NewResponse(out), nil
@@ -105,28 +107,14 @@ func (s *Service) capacity(out *pb.GetDashboardResponse, st *api.Status) {
 }
 
 func (s *Service) work(ctx context.Context, out *pb.GetDashboardResponse) error {
-	// The ticket store pages by creation, so the most recently completed
-	// work may be on any page. Keep only the current page and ten candidates.
-	var queue, recent []*tickets.Ticket
-	q := &tickets.Query{Limit: 200}
-	for {
-		page, err := s.Tickets.List(ctx, q)
-		if err != nil {
-			return err
-		}
-		for _, t := range page.Tickets {
-			if !t.Status.Terminal() {
-				queue = append(queue, t)
-			} else if t.Status == tickets.StatusDone {
-				recent = append(recent, t)
-			}
-		}
-		slices.SortStableFunc(recent, func(a, b *tickets.Ticket) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
-		recent = slices.Delete(recent, min(10, len(recent)), len(recent))
-		if page.Next == "" {
-			break
-		}
-		q.After = page.Next
+	unfinished := slices.DeleteFunc(tickets.Statuses(), tickets.Status.Terminal)
+	queue, err := tickets.ListAll(ctx, s.Tickets, &tickets.Query{Statuses: unfinished})
+	if err != nil {
+		return err
+	}
+	recent, err := s.Completions.RecentlyDone(ctx, 10)
+	if err != nil {
+		return err
 	}
 	out.Queue = s.summaries(ctx, queue)
 	out.RecentCompletions = s.summaries(ctx, recent)
@@ -135,7 +123,38 @@ func (s *Service) work(ctx context.Context, out *pb.GetDashboardResponse) error 
 	return err
 }
 
-func (s *Service) attention(ctx context.Context, out *pb.GetDashboardResponse) error {
+func host(h *api.Host) *pb.Host {
+	if h == nil {
+		return nil
+	}
+	out := &pb.Host{State: h.State, Since: stamp(h.Since), Deadline: stamp(h.Deadline), Agents: int64(h.Agents)}
+	for _, a := range h.Left {
+		out.Left = append(out.Left, &pb.HostAgent{Agent: a.Agent, Ticket: a.Ticket, Doing: a.Doing})
+	}
+	return out
+}
+
+// attention is the daemon's own list, by id: the page shows each item's
+// details from the lists it already has, redacted as they are. A failing
+// check is in none of them, so its item carries its own.
+func attention(a *api.Attention) *pb.Attention {
+	if a == nil {
+		return nil
+	}
+	out := &pb.Attention{Count: int64(a.Count)}
+	for i := range a.Items {
+		it := &a.Items[i]
+		item := &pb.AttentionItem{Kind: it.Kind, Count: int64(it.Count), Agent: it.Agent, Ticket: it.Ticket,
+			Ask: it.Ask, MessageIds: it.Messages}
+		if it.Check != "" {
+			item.Check, item.Text = display(it.Check), display(it.Text)
+		}
+		out.Items = append(out.Items, item)
+	}
+	return out
+}
+
+func (s *Service) details(ctx context.Context, out *pb.GetDashboardResponse) error {
 	asks, err := s.Messages.OpenAsks(ctx)
 	if err != nil {
 		return err
@@ -176,5 +195,5 @@ func question(a *state.Ask) *pb.Question {
 
 func agent(a *api.AgentStatus, now time.Time) *pb.Agent {
 	return &pb.Agent{Id: a.ID, Ticket: a.Ticket, State: a.State, Since: stamp(a.Since), ElapsedSeconds: max(0, int64(now.Sub(a.Since)/time.Second)),
-		Spec: spec(api.AgentSpec{Harness: a.Harness, Model: a.Model, Effort: a.Effort}), Pool: a.Pool, Note: display(a.Note), LastEventAt: optional(a.LastEventAt), LastTool: display(a.LastTool), ParkedAt: optional(a.ParkedAt), OutlivesRestart: a.OutlivesRestart}
+		Spec: spec(api.AgentSpec{Harness: a.Harness, Model: a.Model, Effort: a.Effort}), Pool: a.Pool, Note: display(a.Note), LastEventAt: optional(a.LastEventAt), LastTool: display(a.LastTool), ParkedAt: optional(a.ParkedAt), OutlivesRestart: a.OutlivesRestart, Drain: a.Drain}
 }

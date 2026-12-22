@@ -120,7 +120,7 @@ func TestMalformedCredentialsNeverGrantUserAccess(t *testing.T) {
 		t.Error("request with credentials reached a user route")
 	}))
 	for _, values := range [][]string{{""}, {"Bearer "}, {"bearer invalid"}, {"invalid", "Bearer token"}} {
-		req := httptest.NewRequest(http.MethodGet, "/v1/artifacts/id/content", nil)
+		req := httptest.NewRequest(http.MethodGet, "/x", nil)
 		req.Header["Authorization"] = values
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req)

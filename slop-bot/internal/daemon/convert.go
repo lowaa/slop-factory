@@ -116,6 +116,7 @@ func (v *views) ticket(t *tickets.Ticket) *api.Ticket {
 	if err := v.svc.SpecError(t); err != nil {
 		out.SpecError = err.Error()
 	}
+	out.UnmetNeeds = v.svc.UnmetNeeds(t)
 	return &out
 }
 
@@ -169,7 +170,7 @@ func apiTicket(t *tickets.Ticket) api.Ticket {
 		Version: t.Version,
 		ID:      string(t.ID), Title: t.Title, Body: t.Body, Status: string(t.Status),
 		Assignee: string(t.AssigneeID), Agent: apiSpec(t.Agent), AutoMerge: t.AutoMerge,
-		Urgent: t.Urgent, UrgentReason: t.UrgentReason, Background: t.Background, CreatedBy: apiPrincipal(t.CreatedBy),
+		Urgent: t.Urgent, UrgentReason: t.UrgentReason, Background: t.Background, Needs: t.Needs, CreatedBy: apiPrincipal(t.CreatedBy),
 		Parent: string(t.Parent), Repos: t.Repos, CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt,
 	}
 	if t.Status == tickets.StatusDiscussion {
@@ -201,7 +202,7 @@ func newTicketFrom(in *api.NewTicket) *tickets.NewTicket {
 		Title: in.Title, Body: in.Body, Status: tickets.Status(in.Status),
 		Agent:     tickets.AgentSpec{Harness: in.Agent.Harness, Model: in.Agent.Model, Effort: in.Agent.Effort},
 		AutoMerge: autoMerge, Urgent: in.Urgent, UrgentReason: in.UrgentReason, Repos: in.Repos,
-		Background: in.Background || len(in.Debt) > 0,
+		Background: in.Background || len(in.Debt) > 0, Needs: in.Needs,
 	}
 	for _, b := range in.BlockedOn {
 		nt.BlockedOn = append(nt.BlockedOn, ident.TicketID(b))
@@ -210,7 +211,7 @@ func newTicketFrom(in *api.NewTicket) *tickets.NewTicket {
 }
 
 func ticketChangeFrom(in *api.TicketChange) (*tickets.TicketChange, *ticketsvc.SpecChange) {
-	ch := &tickets.TicketChange{Title: in.Title, Body: in.Body, AutoMerge: in.AutoMerge, Repos: in.Repos, Background: in.Background, Comment: in.Comment}
+	ch := &tickets.TicketChange{Title: in.Title, Body: in.Body, AutoMerge: in.AutoMerge, Repos: in.Repos, Background: in.Background, Needs: in.Needs, Comment: in.Comment}
 	if in.Status != nil {
 		st := tickets.Status(*in.Status)
 		ch.Status = &st
@@ -306,11 +307,19 @@ func apiReasons(rs []worktree.Reason) []api.WorktreeReason {
 	return out
 }
 
+func apiLanded(ls []worktree.Landing) []api.WorktreeLanding {
+	var out []api.WorktreeLanding
+	for _, l := range ls {
+		out = append(out, api.WorktreeLanding{Commit: l.Commit, Detail: l.Detail})
+	}
+	return out
+}
+
 func apiWorktree(e *agents.WorktreeEntry) api.Worktree {
 	wt := api.Worktree{
 		Ticket: string(e.Agent.Ticket), Agent: string(e.Agent.ID), AgentState: string(e.Agent.State),
 		Repo: e.Worktree.Repo, Path: e.Worktree.Path, Branch: e.Worktree.Branch,
-		Status: string(e.Status), Reasons: apiReasons(e.Reasons),
+		Status: string(e.Status), Reasons: apiReasons(e.Reasons), Landed: apiLanded(e.Landed),
 	}
 	if e.Err != nil {
 		wt.Error = e.Err.Error()
@@ -319,7 +328,7 @@ func apiWorktree(e *agents.WorktreeEntry) api.Worktree {
 }
 
 func apiCleaned(res *worktree.CleanupResult) api.CleanedWorktree {
-	c := api.CleanedWorktree{Repo: res.Worktree.Repo, Path: res.Worktree.Path, Removed: res.Removed, Reasons: apiReasons(res.Reasons)}
+	c := api.CleanedWorktree{Repo: res.Worktree.Repo, Path: res.Worktree.Path, Removed: res.Removed, Reasons: apiReasons(res.Reasons), Landed: apiLanded(res.Landed)}
 	if res.Err != nil {
 		c.Error = res.Err.Error()
 	}

@@ -7,7 +7,10 @@ and counts the mutant **killed** when a test fails, **survived** (lived)
 when they all pass. A survivor is a line the tests execute but don't check.
 
 It is slow, because the tests run once per mutant, so it runs weekly and on
-demand (`.github/workflows/mutation.yml`), never on a pull request.
+demand (`.github/workflows/mutation.yml`), never on a pull request. A
+scheduled run on `main` that fails opens an issue, "The weekly mutation run
+is failing" (or comments on the one open), and the next green run closes it
+(`dev-tools/ci/mutation_issue.sh`).
 
 ```sh
 dev-tools/mutation/mutation.sh slop-bot                    # check the default packages
@@ -28,23 +31,37 @@ dev-tools/mutation/mutation.sh slop-bot --rebaseline       # deliberate: say why
 
 It exits 0 when every score passes, 1 on a regression, and 2 on a usage
 error or a run that couldn't be taken (a pattern that matches no package, a
-failing test suite, gremlins failing or timing out).
+failing test suite, gremlins failing or timing out). A package that can't
+be measured doesn't stop the others: they are still run and scored, and the
+run exits 2 at the end, naming what wasn't measured. One slow package once
+hid every other package's score for a month.
 
 ## What it reports
 
-For each package: mutants killed, survived, timed out, not covered, and the
-**score**: `(killed + timed out) / (killed + survived + timed out)`. A mutant
-that makes the tests hang counts as caught, as in PIT and Stryker. Mutants
-in code no test covers ("not covered") are left out of the score: they say
-nothing about the tests' strength, and `quality.sh`'s coverage already gates
-them. Gremlins counts a mutant that fails to compile (such as changing
-a `+` to a `-` on strings) as killed because `go test` exits with code 1.
-This can inflate the score. The total is reported but not ratcheted.
+For each package: mutants killed, survived, timed out, not covered, not
+viable, errored and skipped, and the **score**:
+`(killed + timed out) / (killed + survived + timed out)`. A mutant that makes
+the tests hang counts as caught, as in PIT and Stryker; gremlins' `TIMED OUT`
+(the build included) and `RUN TIMED OUT` (the test binary alone) are one
+count here. The rest are left out of the score, as no test ruled on them:
+
+- **not covered**: no test of the package reaches the code. `quality.sh`'s
+  coverage already gates it.
+- **not viable**: the mutant doesn't compile (a `+` between strings made `-`).
+- **errored**: the tests were killed or didn't start. That points to memory,
+  disk or workers, not to the tests; many of them make a score rest on few
+  mutants.
+- **skipped**: a `//nomutant` directive in the source.
+
+A report with another schema version, or a status not listed here, is an error
+(2), so a gremlins upgrade can't leave mutants uncounted. The total is reported
+but not ratcheted.
 
 `--report` (or setting `MUTATION_REPORT_DIR`, as CI does) also writes, per
 project: `summary.txt`, `survivors.txt` (every survivor as
-`path/file.go:line:column MUTATION_TYPE`, which opens in an editor), and
-each package's raw gremlins JSON under `gremlins/`. The survivors are the
+`path/file.go:line:column MUTATION_TYPE`, which opens in an editor),
+each package's raw gremlins JSON under `gremlins/`, and each package's log
+under `logs/`, a failed one's too. The survivors are the
 output to read: each one names a line and the change the tests didn't
 notice.
 
@@ -71,8 +88,7 @@ ratcheted.
 
 All of a module takes hours, so `packages.txt` names a core subset whose
 tests are fast and whose logic is worth protecting. For `slop-bot`:
-`internal/tickets`, `internal/tickets/local`, `internal/state` and
-`internal/agents`. Add a package to the list and `--rebaseline
+`internal/state` and `internal/agents`; for `ticketing`, `local`. Add a package to the list and `--rebaseline
 --packages=<it>` to start ratcheting it. A package whose tests need
 Docker, a network or a long-running daemon makes a poor candidate: each
 mutant reruns them.
@@ -80,26 +96,56 @@ mutant reruns them.
 ## Keeping a run bounded
 
 - Gremlins times each mutant's test run out at `MUTATION_TIMEOUT_COEFFICIENT`
-  (default **10**) times the package's own test time, so a mutant that makes
-  a loop infinite costs seconds. Its default is 3, which on a busy machine
-  times out mutants whose tests pass in time: a timeout counts as caught, so
-  that inflates the score.
-- One package may take `MUTATION_PACKAGE_TIMEOUT` seconds (default **1500**)
-  in all; past that the run is an error (2), not a quiet partial result.
-  Needs `timeout(1)` (GNU coreutils; `gtimeout` on a Mac with coreutils),
-  else the cap is not enforced and the run says so.
+  (default **10**) times the package's own test time, and never under a minute
+  (`--timeout-min`), so a mutant that makes a loop infinite costs a minute or
+  so. Its default is 5, which on a busy machine times out mutants whose tests
+  pass in time: a timeout counts as caught, so that inflates the score. The
+  build isn't counted: gremlins allows two more minutes for it.
+- The coverage run is `mutation.sh`'s own, of that package alone
+  (`go test -coverpkg <pkg> <pkg>`), handed to gremlins as `--coverage-profile`,
+  with the test time from its `ok` line as `--coverage-elapsed`. Gremlins' own
+  coverage run takes in the subpackages' tests too, while each mutant is tested
+  against the package's own: a line only a subpackage's tests reach would count
+  as covered, and its mutants as survivors.
+- Each mutant runs only the tests that execute its line (`--test-selection`),
+  or the whole suite when gremlins can't tell which do. It first runs every
+  test alone to find out, afresh each run, and adds what it learns to the
+  coverage; it gets no `--coverpkg`, or a subpackage's tests would count too. On `slop-bot` this took a v0.9.2 run
+  from 2h53m to 1h59m, and cost no kill we could reproduce.
+- A mutant that breaks a step usually leaves a test waiting out its safety
+  net, and `-failfast` stops no test already started, which in a suite of
+  parallel tests is all of them. A project can make its tests fail fast
+  under a switch in `mutation_baseline/env`: `slop-bot`'s
+  `SLOP_BOT_MUTATION=1` shortens `internal/agents`' step timeout and ends
+  the test binary at the first failure.
+- One package may take `MUTATION_PACKAGE_TIMEOUT` seconds (default **7200**) in
+  all; past that the run says how many mutants it decided and the package
+  counts as not measured (2), not a quiet partial result. Gremlins gets 30s
+  after the cap's SIGTERM to stop the mutants in flight, then SIGKILL. Needs
+  `timeout(1)` (GNU coreutils; `gtimeout` on a Mac with coreutils), else the
+  cap is not enforced and the run says so. The CI job's own limit is
+  `timeout-minutes` in `mutation.yml` (240).
+- The coverage run and gremlins run in a session of their own, and whatever
+  is left in it when they finish (or `mutation.sh` is killed or interrupted)
+  is killed: a killed gremlins otherwise left its test binaries running.
+  Nothing they start inherits a file descriptor past stderr, so even a
+  process that escapes the session (a daemonised tmux server) can't hold a
+  caller's lock (`flock LOCK mutation.sh`). `TMPDIR` points into the run's
+  scratch directory, removed on exit, so a killed test's temporary
+  directories go with it. Needs `setsid(1)`, `ps` and `pkill` (util-linux,
+  procps); without `setsid` the run goes ahead without the cleanup, and says
+  so. After go-quality's `mutation.sh` (its #7).
 - `MUTATION_WORKERS` mutants are tested at once (default `min(4, cores)`):
-  each worker copies the module and runs its tests, and contention
-  turns into spurious timeouts.
-- Each package is its own gremlins run, with `--coverpkg` limited to it.
-  Gremlins runs the tests of the package and of its subdirectories for the
-  coverage, and then each mutant against the package's own tests only.
-- It runs with `GOWORK=off` and `GOFLAGS=-count=1`. Gremlins tests its
-  mutants in a copy of the module that has no `go.work`, and counts a failed
-  build as killed, so a project that needs the workspace to build would
-  score 100% for nothing; without it the run fails at once instead. And a
-  cached coverage run replays in milliseconds, which sets every mutant's
-  timeout so short that the survivors time out and count as caught.
+  each worker builds and runs the package's tests, and contention turns into
+  spurious timeouts.
+- Each package is its own gremlins run, with `--coverpkg` limited to it,
+  and its coverage is its own tests' alone (`mutation.sh`'s coverage run),
+  as each mutant is then tested against the package's own tests only. A
+  line that only another package's tests reach is "not covered", not a
+  survivor no test here could kill.
+- It runs with `GOWORK=off` and `GOFLAGS=-count=1`: the module is measured as
+  it builds alone, from its own `go.mod`, and a cached coverage run has no test
+  time to scale the timeouts from.
 - `mutation.sh` only scores packages whose directory matches their package
   name. It refuses a mismatched package (such as `package main` in `cmd/x`)
   when named explicitly and skips it with a warning in a `...` pattern.
@@ -111,25 +157,29 @@ this module's own `go.sum`, as `dev-tools/quality` builds its CLI:
 
 | Tool | Version | License | Why |
 | --- | --- | --- | --- |
-| [gremlins](https://github.com/go-gremlins/gremlins) | 0.7.0 | Apache-2.0 | chosen: JSON result per mutant (type, line, column, status), coverage-guided (only mutants a test reaches are run), a per-mutant timeout coefficient, a worker count, builds and runs on Go 1.27 |
+| [gremlins](https://github.com/go-gremlins/gremlins) | 0.9.2 | Apache-2.0 | chosen: versioned JSON result per mutant (type, line, column, status), coverage-guided (only mutants a test reaches are run), a per-mutant timeout coefficient, a worker count, builds and runs on Go 1.27 |
 | [avito-tech/go-mutesting](https://github.com/avito-tech/go-mutesting) | untagged (pseudo-version) | MIT | maintained, but no tagged releases to pin, text-only output to scrape, and no coverage guidance: it runs every mutant against its package's tests, covered or not |
 
-Gremlins enables conditional boundary and negation, arithmetic, increment,
-decrement and sign inversion by default. The integration lives in
-`mutation.sh` and `internal/gremlins`, which reads its JSON output.
+`mutation.sh` names every mutator (`MUTATION_MUTATORS`), so an upgrade that
+changes gremlins' defaults can't move the baselines: conditional boundary and
+negation, arithmetic, increment and decrement, and sign inversion are on, the
+rest off. A spec fails when gremlins gains one the list doesn't name. Turning
+one on changes every score, so it is a change of its own. The integration lives
+in `mutation.sh` and `internal/gremlins`, which reads its JSON output.
 
-Limits to know: it tests each mutant in a copy of the module, so a project
-must build from its own directory with `GOWORK=off` (a dependency resolved
-only by the root `go.work` fails the run); and it walks the directory it is given, subdirectories too, so
-`mutation.sh` keeps only the files directly in each package, which each
-subdirectory's own run covers. Tests that live in another package (a shared
-conformance suite, as `ticketing/conformance`, which `slop-bot`'s
-`internal/tickets/local` runs) don't
-kill the mutants of the package they exercise: the coverage run sees those
-lines as covered, then each mutant is tested against the package's own
-tests, and survives. Such a package scores low (the rules in
-`ticketing/tickets` scored 5.5% on their first run), and its survivors say
-what its own tests don't check.
+Limits to know: a project must build from its own directory with `GOWORK=off`
+(a dependency resolved only by the root `go.work` fails the run); it lays each
+mutant over the source at build time, so a test that reads its package's `.go`
+files sees the original; its tests run in the module itself, several at once,
+so they mustn't write there; and it walks the directory it is given,
+subdirectories too, so `mutation.sh` keeps only the files directly in each
+package, which each subdirectory's own run covers. Tests that live in another
+package (a shared conformance suite, as `ticketing/conformance`, which
+`ticketing/local` runs) don't kill the mutants of the
+package they exercise. A suite the package's own tests call (local's) counts;
+one only another package runs leaves those lines "not covered", and the
+package's score says only what its own tests check. Coverage, which
+`quality.sh` gates, still counts them.
 
 ## Tests
 
@@ -137,5 +187,6 @@ Install shellspec as `dev-tools/quality/README.md` says. `dev-tools/mutation/tes
 `shellspec`. The Go tests cover the report parsing, the score rules and the
 CLI's modes end to end on scratch projects. The specs cover `mutation.sh`'s
 arguments, package expansion, and its runs with `go`, gremlins and the CLI
-stubbed. CI runs it, and the project's own `quality.sh`, as the
+stubbed, including a gremlins that leaves an orphan behind and a run
+terminated mid-way. CI runs it, and the project's own `quality.sh`, as the
 `dev-tools-mutation` job.

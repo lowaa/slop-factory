@@ -82,7 +82,7 @@ func TestWebEdits(t *testing.T) {
 	id := b.file(t, &api.NewTicket{Title: "two"})
 	version := b.detail(t, id).Ticket.Version
 	require.NotEmpty(t, version)
-	request := &pb.EditTicketRequest{Id: id, Version: version, Title: new("edited"), Body: new("details"), Status: new("open"), Repos: &pb.Repositories{Names: []string{"demo"}}, Spec: &pb.Spec{Harness: "codex"}, AutoMerge: new(true), Background: new(true)}
+	request := &pb.EditTicketRequest{Id: id, Version: version, Title: new("edited"), Body: new("details"), Status: new("open"), Repos: &pb.Repositories{Names: []string{"demo"}}, Spec: &pb.Spec{Harness: "codex"}, AutoMerge: new(true), Background: new(true), Needs: &pb.Needs{Labels: []string{"gpu"}}}
 	_, err := b.EditTicket(ctx, connect.NewRequest(request))
 	require.NoError(t, err)
 	detail := b.detail(t, id)
@@ -91,6 +91,7 @@ func TestWebEdits(t *testing.T) {
 	assert.Equal(t, "open", detail.Ticket.Status)
 	assert.Equal(t, "codex", detail.Ticket.Spec.Harness)
 	assert.True(t, detail.Ticket.AutoMerge && detail.Ticket.Background)
+	assert.Equal(t, []string{"gpu"}, detail.Ticket.Needs)
 	_, err = b.AssignTicket(ctx, connect.NewRequest(&pb.AssignTicketRequest{Id: id, Version: version, Assignee: "other"}))
 	assert.Equal(t, connect.CodeAborted, connect.CodeOf(err))
 	_, err = b.AssignTicket(ctx, connect.NewRequest(&pb.AssignTicketRequest{Id: id, Version: detail.Ticket.Version, Assignee: "other"}))
@@ -174,7 +175,9 @@ func TestWebConcurrency(t *testing.T) {
 
 func TestWebHandover(t *testing.T) {
 	t.Parallel()
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	// Only a guard against a hang: it spans two daemon starts and a session,
+	// which a loaded CI runner can take over 10s to get through.
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	p := testPaths(t)
 	b := openBrowser(t, p)

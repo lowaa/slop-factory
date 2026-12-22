@@ -60,3 +60,13 @@ func TestListRefusesANegativeLimit(t *testing.T) {
 	_, err := store.List(t.Context(), &tickets.Query{Limit: -1})
 	require.ErrorIs(t, err, tickets.ErrInvalid)
 }
+
+func TestListOfNoQueryIsEverything(t *testing.T) {
+	t.Parallel()
+	s := memory.NewStore(&tickets.Config{}, nil)
+	_, err := s.Create(t.Context(), ident.UserPrincipal(), &tickets.NewTicket{Title: "x"})
+	require.NoError(t, err)
+	page, err := s.List(t.Context(), nil)
+	require.NoError(t, err)
+	assert.Len(t, page.Tickets, 1)
+}

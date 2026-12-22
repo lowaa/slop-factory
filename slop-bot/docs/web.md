@@ -351,6 +351,13 @@ response schema for each method. Fixture cursors are for mocked streams.
   audits, harnesses and capacity. Tick elapsed times from `asOf` locally.
   Join agents to tickets by ID. Open questions have stable IDs and a
   permission flag. Unread messages exclude asks, which appear separately.
+  `host` is set while the user has the host cordoned or drained; an agent's
+  `drain` says how far a drain has got with it.
+  `attention` is what needs the user, the daemon's own list and count,
+  which `slop-bot status` shows too. Render its items, rather than counting
+  the lists: each names its details by ID (a question by `ask`, a ticket in
+  the queue, an agent, unread messages by `messageIds`). A failing check
+  (`doctor`) is in no list, so its item carries `check` and `text`.
   No read acknowledges messages, answers questions or refreshes a forge.
 - `ListTickets({statuses, pageSize, pageToken})` pages forward in creation
   order. Empty statuses include all tickets. Pass `nextPageToken` with the
@@ -662,6 +669,7 @@ Open skips refinement and waits for unresolved dependencies before work
 starts. Assignment to `me` schedules the ticket. Leave the assignee empty
 to keep it off the scheduler. Repository order matters on GitHub, where
 the first repository owns the issue. A cancelled blocker still blocks.
+**Needs** says [what a host must provide](concepts.md#where-a-ticket-runs).
 Use **Hand over agent** to change a live run. The daemon checks plan
 limits, stops the outgoing worker and keeps its worktrees for the successor.
 **Settings** shows effective concurrency limits and their sources. A reset

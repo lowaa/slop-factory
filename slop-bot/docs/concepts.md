@@ -26,8 +26,38 @@ gate the work, not the refinement, so a blocked `preparing` ticket still
 gets an agent, and a blocked `open` one waits.
 
 A ticket gets an agent when it is `preparing` or `open`, assigned to the
-configured `user`, not blocked (if `open`), and has no live agent. Oldest
-first.
+configured `user`, not blocked (if `open`), has no live agent, and needs
+nothing this host lacks. Oldest first, those that need something ahead of
+the rest.
+
+## Where a ticket runs
+
+A ticket can list what it needs of a host, and a host's config lists what it
+[provides](configuration.md#keys). A host starts a ticket only when it
+provides everything the ticket needs. One that needs nothing runs anywhere.
+
+- A capability is a label you choose, such as `gpu`: `ticket create --need gpu`,
+  and `host: {provides: [gpu]}` on the machines that have one.
+- Every host also provides `host:<name>`, so `--need host:monopoly` pins a
+  ticket to the host called monopoly.
+
+A host with a GPU takes ordinary tickets too. Within urgent, normal and
+background work alike, it starts tickets that need something before those that
+need nothing.
+
+A ticket this host can't start says why in `ticket show`, `status` and the
+browser: "needs gpu; this host provides host:monopoly". The ticketing system
+checks as well: a host says what it provides when it claims a ticket, and
+the claim is refused if that isn't enough.
+
+You can change what a ticket needs at any time (`ticket set --need`). An agent
+already working it carries on here, through restarts and moves to another
+harness, since its worktrees are on this host. The change counts the next time
+the ticket is started afresh.
+
+An agent may say which capabilities its own ticket, or one it filed that
+hasn't started, needs. Only you can pin a ticket to a host or lift a pin. A
+ticket an agent files inherits none of its parent's needs.
 
 ## Background work
 
@@ -137,7 +167,9 @@ conversation started in, with any worktree gained since added.
 
 Whenever a ticket's worktrees are cleaned up, at its end or when slop-bot
 gives up on its agent as above, the ones holding work are kept
-([`worktrees`](cli.md#worktrees) lists what counts). Gitignored files don't
+([`worktrees`](cli.md#worktrees) lists what counts). A squash-merged branch
+doesn't count: slop-bot asks the forge, and git, whether its work
+[landed](cli.md#landed-work). Gitignored files don't
 count as work, so a `.env` or local data that the agent or you put in a
 worktree is deleted with it: keep such files outside the worktree.
 
@@ -157,9 +189,9 @@ released, and its ticket, not parked, gets a new agent.
 ### The agent machine
 
 Each agent is one state machine (`internal/agents/agentfsm`, built on
-[go-fsm](https://github.com/lowaa/go-fsm)), run by an `fsmactor` actor for as
-long as the agent lives in the daemon: across its conversations, attaches and
-parks. Everything that happens to an agent is an event posted to its actor
+[go-statechart](https://github.com/lowaa/go-statechart)), run by a
+`chartactor` actor for as long as the agent lives in the daemon: across its
+conversations, attaches and parks. Everything that happens to an agent is an event posted to its actor
 (a harness event, a timer, a CLI call, a ticket change, the scheduler), taken
 one at a time. The machine is pure: it decides, and what it decides comes
 back as **effects** (do I/O, queue a notice, tell the user), which the daemon
@@ -181,7 +213,7 @@ It has three parallel regions:
 | Region | What it is | Leaves |
 | --- | --- | --- |
 | **Activity** | what the agent is doing or waiting on. The only persisted one: its leaf is the state in the table above (`AwaitingPermission` is recorded as `waiting_user`, and restored as `WaitingUser`. A `LimitWait` is stored as `idle` with a flag in `agent_runs`). | `Starting`; `Refining`, `Working`, `AwaitingPermission`; `Idle`, `WaitingUser`, `Discussion`, `WaitingMerge`, `LimitWait`, `Stalled`; `Attached`; `Exited`, `Crashed`; `Released`, `Done` |
-| **Lifecycle** | an attach, a finish, a park, a drain or an end under way. Memory only. | `LifeLive`, `Attaching`, `Finishing`, `Parking`, `Parked`, `Draining`; `EndUnderWay`, `Over` |
+| **Lifecycle** | an attach, a finish, a park, the daemon's stop or an end under way. Memory only. | `LifeLive`, `Attaching`, `Finishing`, `Parking`, `Parked`, `Stopping`; `EndUnderWay`, `Over` |
 | **Turn** | the conversation's turn, and the fetch of the facts its end settles on. Memory only. | `NoTurn`, `Turning`, `Settling` |
 
 Activity groups its leaves, so a rule is stated once for the group: `Live`
@@ -203,7 +235,7 @@ its actor stops once its last writes land. What moves between them:
   open asks, a discussion, a declared merge, an interruption, a failed turn
   (`stalled`), blockers (`idle`), and last a nudge. That is the order of
   [declarations, nudges and stalls](#declarations-nudges-and-stalls).
-  Attaching, parking, draining and ending are quiet: the settle does nothing.
+  Attaching, parking, stopping and ending are quiet: the settle does nothing.
 - **The harness exits** (`HarnessExited`): `exited` on status 0, `crashed`
   otherwise, then a recovery resumes it or gives it up. A dead agent stays
   `exited` or `crashed` until its resume lands (`Resumed` moves it to `idle`),
@@ -216,7 +248,12 @@ its actor stops once its last writes land. What moves between them:
 - **A park** is Lifecycle `Parking`, then `Parked`. The Activity leaf stays as
   it was, so the waiting state it records is kept. A message, wake or new repo
   queues the agent for a slot, and the slot resumes it.
-- **A drain** (the daemon stopping) overtakes any of those but an end, and an
+- **A pause**, for a host being [drained](#taking-a-host-out-of-service), is a
+  park the scheduler asks of any agent between turns, whatever it waits on
+  (`PauseChosen`), or, past the drain's timeout, of one mid-turn
+  (`PauseCut`): the turn is interrupted, and the agent is told so when it is
+  resumed. An agent isn't told the host drains, only asked to stop.
+- **A stop** (the daemon stopping) overtakes any of those but an end, and an
   **end** (the ticket done or cancelled) overtakes everything.
 - `starting` is entered only by a start or a hand-back, and an ended agent
   (`released`, `done`) never moves again: an event it can't take is ignored.
@@ -297,7 +334,7 @@ old, so whatever acts on one is checked again by the machine.
 
 The slot scheduler (`pool`, the slot queue) stays outside the machine, a
 single-goroutine loop over all agents. It only posts to an agent
-(`SlotServed`, `ParkChosen`, `DrainBegun`, `End`), and an agent only asks it to
+(`SlotServed`, `ParkChosen`, `PauseChosen`, `PauseCut`, `StopBegun`, `End`), and an agent only asks it to
 look again.
 
 ## Declarations, nudges and stalls
@@ -363,10 +400,24 @@ can't change those checks. slop-bot runs Claude Code with
    ask stays open, and its answer reaches the harness as before.
 
 A permission ask is reminded of after `agents.ask_reminder_after`, like any
-ask. Codex and agy don't use this path today: Codex's approvals are
-answered by the daemon (a permissive agent's are approved once the merge
-guard has screened them), and agy's hook answers `allow` in a permissive
-workspace.
+ask.
+
+What the other harnesses do depends on `harnesses.<name>.permissive`:
+
+- **Codex, permissive** (the default): never asks you. The daemon approves
+  its commands once the merge guard has screened them.
+- **Codex, not permissive**: runs in Codex's sandbox, and what the sandbox
+  allows runs unasked. A request to go beyond it becomes a permission ask in
+  the same way: a command to run outside the sandbox, a file change it
+  doesn't allow, or more permissions. **A command you allow runs outside the
+  sandbox, as you**, that once. More permissions hold for the rest of the
+  turn, and the ask says so. A request for the whole session, or one
+  slop-bot can't show you in full, is declined without asking, as are an MCP
+  server's confirmations.
+- **agy**: permissive, its hook answers `allow` and it never asks. Not
+  permissive, agy asks at its own prompt, which only someone attached can
+  answer: its hook can refuse a call but not grant one (agy 1.5.30), so
+  slop-bot can't answer for you.
 
 ## Blockers
 
@@ -473,6 +524,12 @@ instruction. A loop guard stops ping-pong and flooding: at most 30
 messages a minute from one sender, and 20 between one pair in ten minutes,
 after which the user is told.
 
+A notice to you that can repeat with nothing changed (an agent stalled again,
+the same turn failure, ready to merge, needs a decision, a kept worktree, a
+harness's warning) isn't sent again while the earlier one is unread. Once
+anything but a nudge has been sent to the agent, or you have read the notice,
+the next one is new.
+
 ## Slots
 
 Two limits bound how many agents run. Both are counted per daemon.
@@ -532,6 +589,53 @@ An urgent ticket is one the user marked `--urgent`, or an agent did, when
 `agents_may_set_urgent` is true, with a required `--reason` that goes on the
 ticket as a comment; the user isn't told separately. The briefing tells
 agents to use it only for something breaking the pipeline.
+
+## Taking a host out of service
+
+Before switching a host off, or to let it run dry, take it out of service.
+Only you can; agents are refused. It is kept in `state.db`, so it lasts through
+a daemon restart, a reboot and `upgrade-build`, until `slop-bot uncordon`.
+
+- **`slop-bot cordon`**: no new ticket starts here, in either pool. The agents
+  the host has carry on: they are nudged, messaged, and resumed after a crash
+  or a restart. A ticket you [move](#moving-a-ticket-to-another-harness) gets
+  its next agent, being work the host already had.
+- **`slop-bot drain`**: no new ticket starts, and each agent is **paused** when
+  its current turn ends. Its process stops; its conversation, worktrees, claim,
+  and what it waits on are kept. Nothing starts it again: a message, nudge,
+  blocker, plan reset or daemon restart queues for it, and is acted on after
+  the uncordon. With no agent process left the host is **drained**, and safe to
+  switch off.
+
+What a drain does with an agent that isn't simply in a turn:
+
+| The agent is | The drain |
+| --- | --- |
+| waiting (on you, a merge, a blocker, a plan limit, or stalled) | pauses it at once |
+| starting | lets it run its first turn, then pauses it |
+| asking [permission](#permission-asks) | waits: its turn is still running |
+| attached to a person | waits for the hand-back, whatever the timeout, then pauses it |
+| in a TUI session someone is typing in | asks again every couple of seconds until they have left |
+| finishing (`done` declared), or its ticket cancelled | lets it end as normal |
+| crashed | leaves it stopped: it is resumed after the uncordon |
+
+`drain --timeout 10m` interrupts the turns still running after ten minutes.
+Those agents are told their turn was cut short, and pick it up after the
+uncordon. A message to an agent still in its last turn is held, not steered
+into it, which would make it run on; `tell --interrupt` still interrupts it.
+Attaching to a paused agent is refused.
+
+`uncordon` puts the host back from either. Paused agents with something to do
+take slots within the usual limits, ahead of new tickets. A `cordon` on a host
+being drained leaves the drain in place. `slop-bot status`, `tui`, `health` and
+the web page show the state first, while there is one.
+
+The web page's [global chat](web.md#orchestrator-conversations) isn't an agent,
+and a drain leaves it alone: let an answer you are waiting for finish before
+switching off.
+
+The tickets stay with this host while it is drained: another host doesn't pick
+them up.
 
 ## The autonomous loop and its budget
 
@@ -822,7 +926,7 @@ to the file's default, the switch stays in `state.db`, and `harness
 default` names it until `--reset` drops it.
 
 `slop-bot config reload` applies the config file's harnesses,
-`default_harness`, repos and `doctor.require` the same way, without a
+`default_harness`, repos, `doctor.require` and `host` the same way, without a
 restart, and lists the other keys it finds changed as needing one (see
 [reloading](configuration.md#reloading-without-a-restart)). A harness or repo
 in use isn't taken away. A reload that removes or changes a harness with
@@ -832,6 +936,24 @@ so an agent can't start on a harness while it is being removed.
 `slop-bot harness list` shows each harness as the daemon runs it (loaded or
 why not, driver, model, default, agents, plan-limit hold) beside doctor's
 checks of it, and marks what the file changes until the next reload.
+
+## Checks of the machine
+
+The daemon runs `slop-bot doctor`'s checks when it starts and every hour
+after: the config file and briefing, git, tmux and `doctor.require`, each
+harness (installed, signed in, its model usable), the repos and
+`workspace_dir`. It leaves out the platform checks, which a running daemon
+has already passed. They spend no model tokens, and they run in the
+daemon's own environment, which its agents get, so they can find what
+`doctor` in your shell doesn't.
+
+Each failing check is one item under "Needs attention", in `status` and on
+the web page, until it passes. `slop-bot doctor` says how to fix it. While
+anything fails the daemon checks again every 5 minutes, so a fix clears the
+item without a restart. The log has each check that starts or stops
+failing. Warnings, such as a CLI newer than its tested range, are only in
+`doctor`'s own report. The last result is kept in memory: a restart checks
+again.
 
 ## Hosted harness processes
 
@@ -980,8 +1102,9 @@ and the risk is accepted**. It stops mistakes, not malice.
   obvious merges (`gh pr merge`, a push to the default branch) on a ticket
   without `AutoMerge` until you run `slop-bot tell <agent> --merge`. Claude
   Code, pi and agy have the guard through a pre-tool hook. Codex has it
-  through its command approvals, but only in permissive mode (the default),
-  and not in the TUI after `attach`. The guard is advisory: an agent with a
+  through its command approvals: every command in permissive mode (the
+  default), otherwise only those that ask to leave the sandbox. It has none
+  in the TUI after `attach`. The guard is advisory: an agent with a
   shell can get round it. See [merge_guard.md](merge_guard.md).
 - `agy` runs on a Google sign-in whose consumer terms may forbid driving it
   from another program. `doctor` says so once; whether to proceed is your

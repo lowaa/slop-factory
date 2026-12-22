@@ -464,7 +464,10 @@ func (a *app) statusCmd() *cobra.Command {
 	c := &cobra.Command{
 		Use:   "status",
 		Short: "Show every agent: its ticket, state, last activity, and progress note",
-		Long: "Show every agent: its ticket and the ticket's status, its state and how long it has held it, " +
+		Long: "First, if you have cordoned or drained the host, that, since when, and who a drain still waits for. " +
+			"Then what needs you: open questions and permission asks, discussions, merges waiting for your go-ahead, " +
+			"stalled agents, agent-filed tickets no one has taken and unread messages, each kind with its count and the command that acts on it (an agent's status has none of it). " +
+			"Then every agent: its ticket and the ticket's status, its state and how long it has held it, " +
 			"when it last did anything and its last tool, harness, model and effort, pool, open blockers and " +
 			"note; and above them the pools' use, autonomy and its budget, and each harness's plan allowance. " +
 			"With --settings, the values the daemon runs with too, and where each came from.",
@@ -496,6 +499,12 @@ func (a *app) statusCmd() *cobra.Command {
 // each plan window in full.
 func writeStatus(w io.Writer, st *api.Status, now time.Time, settings bool) error {
 	out := &errWriter{w: w}
+	if host := statusview.Host(st.Host, now); host != "" {
+		out.printf("%s\n", host)
+	}
+	if st.Attention != nil {
+		out.printf("%s\n", statusview.Attention(st.Attention))
+	}
 	out.printf("%s\n", statusview.Summary(st))
 	if d := st.DefaultHarness; d != nil && (d.Source == string(config.Override) || d.Ignored != "") {
 		out.printf("default harness: %s\n", describeDefault(d))
@@ -507,6 +516,12 @@ func writeStatus(w io.Writer, st *api.Status, now time.Time, settings bool) erro
 		out.printf("no live agents\n")
 	} else if out.err == nil {
 		out.err = textfmt.Table(out, "", append([][]string{statusview.Columns}, statusview.Rows(st, now)...))
+	}
+	if len(st.Unstartable) > 0 {
+		out.printf("\nwaiting for another host:\n")
+		for _, t := range st.Unstartable {
+			out.printf("  %s %s: %s\n", t.ID, t.Title, t.Why)
+		}
 	}
 	if settings {
 		out.printf("\nsettings:\n")

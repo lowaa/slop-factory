@@ -8,8 +8,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/lowaa/go-fsm"
-	"github.com/lowaa/go-fsm/fsmactor"
+	"github.com/lowaa/go-statechart"
+	"github.com/lowaa/go-statechart/chartactor"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentfsm"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentstore"
@@ -19,13 +19,13 @@ import (
 )
 
 type (
-	agentActor   = fsmactor.Actor[agentfsm.State, agentfsm.Kind, agentfsm.Event, *agentfsm.Ctx, agentfsm.Effect]
-	agentConfig  = fsmactor.Config[agentfsm.State, agentfsm.Kind, agentfsm.Event, *agentfsm.Ctx, agentfsm.Effect]
-	agentWork    = fsmactor.Work[agentfsm.State, agentfsm.Event, *agentfsm.Ctx]
-	agentStep    = fsmactor.Step[agentfsm.State, agentfsm.Event, *agentfsm.Ctx]
-	agentHandled = fsmactor.Handled[agentfsm.State, agentfsm.Event, *agentfsm.Ctx]
+	agentActor   = chartactor.Actor[agentfsm.State, agentfsm.Kind, agentfsm.Event, *agentfsm.Ctx, agentfsm.Effect]
+	agentConfig  = chartactor.Config[agentfsm.State, agentfsm.Kind, agentfsm.Event, *agentfsm.Ctx, agentfsm.Effect]
+	agentWork    = chartactor.Work[agentfsm.State, agentfsm.Event, *agentfsm.Ctx]
+	agentStep    = chartactor.Step[agentfsm.State, agentfsm.Event, *agentfsm.Ctx]
+	agentHandled = chartactor.Handled[agentfsm.State, agentfsm.Event, *agentfsm.Ctx]
 	agentStatus  = agentfsm.Status
-	fsmView      = fsm.View[agentfsm.State]
+	fsmView      = statechart.View[agentfsm.State]
 )
 
 // agent is one agent's machine (agentfsm), run by an actor for as long as
@@ -196,7 +196,7 @@ func (m *Manager) newAgent(args *agentArgs) (*agent, error) {
 		if args.sess != nil {
 			c.Gens.Arm(agentfsm.GenConv)
 		}
-		snap, err := def.Complete(&fsm.Snapshot[agentfsm.State]{Leaves: args.leaves})
+		snap, err := def.Complete(&statechart.Snapshot[agentfsm.State]{Leaves: args.leaves})
 		if err != nil {
 			return nil, err
 		}
@@ -220,10 +220,10 @@ func (m *Manager) newAgent(args *agentArgs) (*agent, error) {
 		st.State, st.Active, st.ConvUp = state.StateStarting, true, true
 	}
 	a.status.Store(&st)
-	a.actor = fsmactor.New(&agentConfig{
+	a.actor = chartactor.New(&agentConfig{
 		Machine: mach, Start: agentfsm.Spawned{When: a.now()}, Runner: a, Clock: actorClock{m.opts.Clock},
 		OnError: a.onError,
-		Abandoned: func(id fsmactor.CallID) (agentfsm.Event, bool) {
+		Abandoned: func(id chartactor.CallID) (agentfsm.Event, bool) {
 			return agentfsm.AttachAbandoned{When: a.now(), Call: id}, true
 		},
 		AfterEvent: a.afterEvent,
@@ -258,7 +258,7 @@ func (a *agent) post(ev agentfsm.Event) {
 
 // call gives the agent an event and waits until it has been handled, for
 // its reply: the default (its error) or a Reply's value.
-func (a *agent) call(ctx context.Context, build func(id agentfsm.CallID) agentfsm.Event, opts ...fsmactor.PostOption) (any, error) {
+func (a *agent) call(ctx context.Context, build func(id agentfsm.CallID) agentfsm.Event, opts ...chartactor.PostOption) (any, error) {
 	return a.actor.Call(ctx, build, opts...)
 }
 
@@ -270,9 +270,9 @@ func (a *agent) handled(ctx context.Context) {
 }
 
 // fire is call for an event that takes no call id.
-func (a *agent) fire(ctx context.Context, ev agentfsm.Event, opts ...fsmactor.PostOption) error {
+func (a *agent) fire(ctx context.Context, ev agentfsm.Event, opts ...chartactor.PostOption) error {
 	_, err := a.call(ctx, func(agentfsm.CallID) agentfsm.Event { return ev }, opts...)
-	if errors.Is(err, fsmactor.ErrClosed) || errors.Is(err, fsmactor.ErrDropped) {
+	if errors.Is(err, chartactor.ErrClosed) || errors.Is(err, chartactor.ErrDropped) {
 		return fmt.Errorf("%w: agent %s isn't running", ErrNoLiveAgent, a.id)
 	}
 	return err
@@ -290,6 +290,10 @@ func (a *agent) afterEvent(ctx context.Context, h *agentHandled) {
 		a.deps.logger.Warn("agents: an event the agent's machine couldn't take", "agent", a.id, "event", h.Event.Kind(), "err", h.Err)
 	}
 	st := agentfsm.StatusOf(h.View, h.Ctx)
+	// Any way an agent comes to rest is one a drain of the host waits for.
+	if st.Pausable && !a.status.Load().Pausable {
+		a.afterPublish.add(agentfsm.KickScheduler{})
+	}
 	a.publish(&st)
 	switch h.Event.(type) {
 	case agentfsm.Delivered, agentfsm.DeliveryWaiting, agentfsm.DeliveryHeld, agentfsm.DeliveryUnsubmitted, agentfsm.DeliveryFailed:
@@ -370,14 +374,14 @@ func (a *agent) currentSession(gen int) (*session, bool) {
 }
 
 // shutdown stops the agent for a daemon stop: its conversation was let go
-// of when the drain began (DrainBegun's Shutdown), and is waited for here,
+// of when the stop began (StopBegun's Shutdown), and is waited for here,
 // then forced once ctx is done; then the actor is closed, within grace, and
 // the record it couldn't write is tried once more.
 func (a *agent) shutdown(ctx, grace context.Context) error {
 	var err error
 	if s := a.session(); s != nil {
 		// A session that outlives the daemon is let go of here too, as its
-		// machine does at DrainBegun, which a delivery under way may hold up
+		// machine does at StopBegun, which a delivery under way may hold up
 		// until the deadline would force it: a person's session is never
 		// killed by a stop. On a goroutine of its own: a Close that hangs is
 		// what awaitExit's bound is for.
@@ -392,11 +396,11 @@ func (a *agent) shutdown(ctx, grace context.Context) error {
 	// before the actor closes, which would drop it.
 	a.handled(grace)
 	if cerr := a.actor.Close(grace); cerr != nil {
-		a.deps.logger.Error("agents: an agent's work outlived the drain", "agent", a.id, "err", cerr)
+		a.deps.logger.Error("agents: an agent's work outlived the stop", "agent", a.id, "err", cerr)
 		if a.status.Load().Ended {
 			cerr = fmt.Errorf("agents: ended agents still being cleaned up: %w", cerr)
 		} else {
-			cerr = fmt.Errorf("agents: agent %s's work outlived the drain: %w", a.id, cerr)
+			cerr = fmt.Errorf("agents: agent %s's work outlived the stop: %w", a.id, cerr)
 		}
 		return errors.Join(err, cerr)
 	}
@@ -485,7 +489,7 @@ type actorClock struct {
 	}
 }
 
-func (k actorClock) AfterFunc(d time.Duration, f func()) fsmactor.Timer {
+func (k actorClock) AfterFunc(d time.Duration, f func()) chartactor.Timer {
 	t := &actorTimer{stop: make(chan struct{})}
 	fire := k.c.After(d) // armed now, so time moved after AfterFunc returns is seen
 	go func() {

@@ -5,7 +5,7 @@
 #
 # Build context is the repo root: slop-bot depends on ticketing through
 # go.work, not a tagged release, so its source has to be in the context.
-FROM golang:1.27.4-bookworm AS go
+FROM golang:1.27.5-bookworm AS go
 
 # node for the harnesses that ship on npm (Claude Code, Codex, pi); pi needs
 # >= 22.19.

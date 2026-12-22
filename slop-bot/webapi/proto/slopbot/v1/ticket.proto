@@ -82,8 +82,12 @@ message Ticket {
   string spec_error = 20;
   google.protobuf.Timestamp created_at = 21;
   google.protobuf.Timestamp updated_at = 22;
-  Workflow workflow = 23;
-  GitHubIssue github_issue = 24;
+  // The labels a host must provide to work it.
+  repeated string needs = 23;
+  // Why this host can't start it, when it lacks some of them.
+  string unmet_needs = 24;
+  Workflow workflow = 25;
+  GitHubIssue github_issue = 26;
 }
 
 // Workflow is a ticket's place in the lead/dev/reviewer workflow.
@@ -156,9 +160,11 @@ message CreateTicketRequest {
   bool assign = 11;
   // The debt log items it pays down.
   repeated int64 debt = 12;
+  // The labels a host must provide to work it.
+  repeated string needs = 13;
   // Team-workflow hints: epic or task, and an optional parent epic.
-  string kind = 13;
-  string parent = 14;
+  string kind = 14;
+  string parent = 15;
 }
 
 message CreateTicketResponse {
@@ -196,7 +202,8 @@ message UpdateTicketRequest {
   string urgent_reason = 8;
   optional bool background = 9;
   RepoList repos = 10;
-  optional string comment = 11;
+  NeedList needs = 11;
+  optional string comment = 12;
 }
 
 // AgentSpecChange changes the fields that are set; an empty one goes back to
@@ -209,6 +216,10 @@ message AgentSpecChange {
 
 message RepoList {
   repeated string repos = 1;
+}
+
+message NeedList {
+  repeated string needs = 1;
 }
 
 message UpdateTicketResponse {

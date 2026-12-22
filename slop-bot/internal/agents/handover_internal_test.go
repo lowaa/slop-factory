@@ -151,7 +151,7 @@ func TestHandBackCannotClaimAResumeDuringShutdown(t *testing.T) {
 	m.startBusy = func(ident.TicketID) { m.cancelBase() }
 	_, _, err = m.claimStart(t.Context(), a.ticket, a.pool)
 	require.ErrorIs(t, err, ErrStopping)
-	require.True(t, m.slots.beginDrain())
+	require.True(t, m.slots.beginStop())
 	_, _, err = m.claimStart(t.Context(), a.ticket, a.pool)
 	require.ErrorIs(t, err, ErrStopping)
 }

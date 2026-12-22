@@ -1,3 +1,26 @@
+Needs attention: 37
+  1 question: `slop-bot asks`; `slop-bot tell <agent> ...` answers
+    #5 t1-aaaaaa ticket 1: Which login provider?
+  1 permission ask: `slop-bot asks`; `slop-bot allow <id>` or `slop-bot deny <id>`
+    #6 t1-aaaaaa ticket 1: permission to run Bash
+  1 discussion: `slop-bot discussions`
+    ticket 3: Drop the legacy table
+  1 merge waiting for you: `slop-bot tell <agent> merge`
+    t2-bbbbbb ticket 2: Add the CSV export
+  1 stalled agent: `slop-bot tell <agent> ...` steers it
+    t1-aaaaaa ticket 1: agent t1-aaaaaa (ticket 1) keeps stopping without saying why: it's stalled.
+  1 agent-filed ticket waiting for you: `slop-bot ticket assign <id>` starts it, `slop-bot ticket cancel <id>` drops it
+    ticket 9: Follow up the flaky test
+  1 failing check: `slop-bot doctor` says how to fix it
+    harness codex, signed in: not signed in: Not logged in
+  30 unread messages: `slop-bot inbox`
+    t4-dddddd ticket 4 (25 times): agent t4-dddddd (ticket 4) keeps stopping without saying why: it's stalled.
+    slop-bot: a very long notice a very long notice a very long notice a very long notice a very long notice a ve…
+    t2-bbbbbb ticket 2: halfway
+    t2-bbbbbb ticket 2: three quarters
+    t2-bbbbbb ticket 2: nearly
+    and 1 more
+
 pool 1/4, urgent 0/1 | autonomy on, agent-filed 3/50
 plan claude-code five_hour: 97% used (new agents wait at 95%), resets Nov 28 14:00, reported 10m ago: holding new agents
 plan claude-code seven_day: reset Nov 20 21:00; no report since (last 33%)
@@ -5,6 +28,9 @@ TICKET  AGENT      TITLE               STATUS       STATE                       
 1       t1-aaaaaa  Fix login           preparing    waiting_user (parked) 2h0m, nudged 1  2h0m      codex        -          normal  3         app#7,lib#12  -
 2       t2-bbbbbb  Add the CSV export  in_progress  working 42m                           40m Bash  claude-code  opus/high  normal  -         #34           writing the exporter
 4       t4-dddddd  Fresh               open         starting 0s                           -         pi           -          urgent  -         -             -
+
+waiting for another host:
+  9 Render the scan: needs gpu; this host provides host:den
 
 settings:
   concurrency.max_live  12  derived  3 × max_active

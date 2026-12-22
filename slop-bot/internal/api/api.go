@@ -10,7 +10,7 @@ import "time"
 // docs/development.md says what that allows and when to bump it.
 const Version = 2
 
-// Health answers GET /v1/health. It is the route every version answers, so
+// Health answers GetHealth. It is the call every version answers, so
 // a CLI can always learn what the daemon runs: its fields are only ever
 // added.
 type Health struct {
@@ -25,6 +25,8 @@ type Health struct {
 	// TicketFeed is set while the ticket feed can't read its system: the
 	// daemon hears of no ticket change until it recovers.
 	TicketFeed *FeedProblem `json:"ticket_feed,omitempty"`
+	// Host is set while the user has the host cordoned or drained.
+	Host *Host `json:"host,omitempty"`
 }
 
 // FeedProblem is why the ticket feed is failing, and since when.

@@ -10,9 +10,9 @@ import (
 
 	"connectrpc.com/connect"
 	"github.com/lowaa/slop-factory/slop-bot/internal/conversation"
-	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex"
 	pb "github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1"
 	"github.com/lowaa/slop-factory/slop-bot/internal/webapi/reads"
+	"github.com/lowaa/slop-factory/ticketing/sqlitex"
 )
 
 func stamp(n int64) string { return sqlitex.Nanos.Decode(n).Format(time.RFC3339Nano) }

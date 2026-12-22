@@ -15,9 +15,9 @@ const (
 	// APIVersionHeader carries each side's api.Version: the daemon refuses
 	// a request that doesn't carry its own, and the CLI an answer.
 	APIVersionHeader = "X-Slop-Bot-API"
-	// RPCHeader is on every answer from a daemon that serves the RPCs: a
-	// client whose RPC is answered without it repeats the call on its old
-	// route. Such a daemon has no RPC to have run, so nothing runs twice.
+	// RPCHeader is on every answer from a daemon that serves the RPCs. An
+	// answer without it is from one that predates them, which a client
+	// reports as version skew.
 	RPCHeader = "X-Slop-Bot-RPC"
 	// RequestIDHeader names a request in the daemon's log.
 	RequestIDHeader = "X-Request-Id"
@@ -26,11 +26,12 @@ const (
 	StreamEndTrailer = "X-Slop-Bot-Stream-End"
 )
 
-// ErrorBody is every error response's shape.
+// ErrorBody is a refusal. As JSON it answers a request for anything but an
+// RPC: a CLI from before them reads it, and says the builds differ.
 type ErrorBody struct {
 	Error string `json:"error"`
-	// Code is the refusal's stable name (Errors); "" from a daemon that
-	// predates codes.
+	// Code is the refusal's stable name (Errors); "" when Connect refused the
+	// call itself.
 	Code      string `json:"code,omitempty"`
 	RequestID string `json:"request_id,omitempty"`
 }

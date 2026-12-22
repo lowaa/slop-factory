@@ -5,7 +5,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/lowaa/go-fsm"
+	"github.com/lowaa/go-statechart"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -65,7 +65,7 @@ func TestAnEndedAgentsActorWaitsForItsEndsWork(t *testing.T) {
 	// chance to stop has passed while the cleanup runs.
 	for {
 		var dirty bool
-		if err := a.actor.Inspect(ctx, func(fsm.View[agentfsm.State], *agentfsm.Ctx) { dirty = a.store.Dirty() }); err != nil || !dirty {
+		if err := a.actor.Inspect(ctx, func(statechart.View[agentfsm.State], *agentfsm.Ctx) { dirty = a.store.Dirty() }); err != nil || !dirty {
 			break
 		}
 	}

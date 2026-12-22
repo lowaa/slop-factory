@@ -3,7 +3,7 @@ package agentfsm
 import (
 	"testing"
 
-	"github.com/lowaa/go-fsm/fsmtest"
+	"github.com/lowaa/go-statechart/charttest"
 	"github.com/stretchr/testify/assert"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
@@ -28,8 +28,8 @@ func fullCtx() *agentCtx {
 
 func TestTheContextClonesDeeply(t *testing.T) {
 	t.Parallel()
-	fsmtest.AssertDeepClone(t, fullCtx())
-	fsmtest.AssertDeepClone(t, newCtx())
+	charttest.AssertDeepClone(t, fullCtx())
+	charttest.AssertDeepClone(t, newCtx())
 }
 
 // A clone's changes, a hand-back's included, never reach the original: an

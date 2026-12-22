@@ -121,7 +121,7 @@ func TestAHandBackReplacingASessionRequeues(t *testing.T) {
 	assert.Equal(t, []Effect{Record{Type: api.EventJoinedExit}}, r.fire(HarnessExited{Conv: Conv{When: now(), Gen: old}}), "the old exit records the joined session's exit, and requeues nothing again")
 
 	r = handedOverRun(t)
-	r.fire(DrainBegun{When: now()})
+	r.fire(StopBegun{When: now()})
 	assert.NotContains(t, r.fire(HandBack{When: now(), Call: 4}), Effect(ReleaseLease{}))
 }
 
@@ -132,7 +132,7 @@ func TestAHandOverFailingWhileDrainingLeavesTheAgent(t *testing.T) {
 	r := working(t)
 	r.fire(Attach{When: now(), Call: 7, Holder: "cli", Plan: PlanHandOver})
 	r.fire(HarnessExited{Conv: r.conv()})
-	r.fire(DrainBegun{When: now()})
+	r.fire(StopBegun{When: now()})
 	effects := r.fire(HandOverFailed{When: now(), Gen: r.gen(GenAttach), Err: "token"})
 	assert.Equal(t, Working, r.leaf())
 	assert.Contains(t, effects, Effect(Reply{Call: 7, Err: ErrHandOverFailed}))

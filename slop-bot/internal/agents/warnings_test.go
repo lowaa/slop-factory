@@ -57,8 +57,7 @@ func TestAWarningThatCouldntBeToldIsToldWhenItRepeats(t *testing.T) {
 	f := newFixture(t, oneSlot)
 	tk := f.file("warned", nil)
 	s := f.session()
-	f.user(s)
-	a := f.agentFor(tk.ID)
+	a := f.kickedOff(s, tk.ID)
 	f.failOn("BEFORE INSERT ON messages WHEN NEW.recipient = 'user'")
 	f.turn(s, func() {
 		f.do(s, fake.Command{Cmd: fake.CmdWarning, Text: "its footer changed"})

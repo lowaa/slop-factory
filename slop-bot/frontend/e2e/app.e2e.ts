@@ -1,5 +1,5 @@
 import { retention } from "./retention.ts";
-import { decisions } from "./attention.ts";
+import { decisions, missingTool } from "./attention.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { chromium, type Page } from "playwright";
@@ -55,7 +55,7 @@ async function checkCaches(page: Page) {
 }
 
 await test("Go distribution and Vite both connect to the isolated daemon", { timeout: 120000 }, async t => {
-  const box = fixture();
+  const box = fixture({ require: missingTool });
   let stop: (() => Promise<void>) | undefined;
   t.after(async () => {
     await stop?.();

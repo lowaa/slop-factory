@@ -10,9 +10,9 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/artifact"
-	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex"
 	webv1 "github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1"
 	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/sqlitex"
 )
 
 type Service struct {

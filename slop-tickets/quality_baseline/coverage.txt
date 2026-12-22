@@ -1,0 +1,6 @@
+# Statement coverage: <package> <percent>, then the total. Written by
+# quality.sh; see dev-tools/quality/README.md.
+./cmd/slop-tickets 87.5
+./internal/cli 97.4
+./internal/server 93.1
+total 94.6

@@ -14,7 +14,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
 	"github.com/lowaa/slop-factory/slop-bot/internal/testexec"
-	"github.com/lowaa/slop-factory/slop-bot/internal/tickets/local"
+	"github.com/lowaa/slop-factory/ticketing/local"
 )
 
 var t0 = time.Date(2026, 11, 29, 9, 0, 0, 0, time.UTC)
@@ -37,6 +37,7 @@ func TestOpenLocal(t *testing.T) {
 	t.Cleanup(func() { _ = b.Close() })
 	assert.Equal(t, "local", b.CursorKey)
 	assert.NotNil(t, b.Pruner, "its feed's log is on this machine")
+	assert.NotNil(t, b.Completions)
 	_, isLocal := b.System.(*local.System)
 	assert.True(t, isLocal)
 }
@@ -75,6 +76,7 @@ echo '{"login":"Ada"}'
 	assert.Equal(t, "github.com", b.CursorKey)
 	assert.Equal(t, "ada", string(b.User))
 	assert.NotNil(t, b.Pruner)
+	assert.NotNil(t, b.Completions)
 	require.NoError(t, b.Close())
 	assert.FileExists(t, o.Paths.GitHubDB())
 	assert.NoFileExists(t, o.Paths.TicketsDB())

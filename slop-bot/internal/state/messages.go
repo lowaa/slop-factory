@@ -12,8 +12,8 @@ import (
 
 	clock "github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
-	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex"
 	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/sqlitex"
 )
 
 // Party is a message's sender or recipient: the user, or an agent.
@@ -264,6 +264,39 @@ func (m *Messages) Enqueue(ctx context.Context, n *NewMessage) (*Message, error)
 		return err
 	})
 	return msg, err
+}
+
+// EnqueueOnce is Enqueue for a notice about its sender that may repeat: it
+// queues nothing, and reports false, while the same notice still stands
+// unread. Anything but a nudge sent to the agent since makes it a new one:
+// the agent was given something to act on, so its trouble is new even if
+// the text isn't. A turn it started itself doesn't count, since a stalled
+// agent woken by its own background task only stalls again. A notice from
+// UserParty (slop-bot's own, about no agent) stands until it is read.
+func (m *Messages) EnqueueOnce(ctx context.Context, n *NewMessage) (queued bool, err error) {
+	if n.Kind != KindSystem {
+		return false, fmt.Errorf("state: only a system notice is queued once, not a %s", n.Kind)
+	}
+	err = m.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
+		// Checked and queued in one write, so concurrent repeats can't both
+		// find nothing standing.
+		standing, err := tx.NewSelect().TableExpr("messages AS m").
+			Where("m.recipient = ? AND m.status <> ?", string(n.To), string(StatusRead)).
+			Where("m.sender = ? AND m.kind = ? AND m.body = ?", string(n.From), string(n.Kind), n.Body).
+			Where(`(m.sender = ? OR NOT EXISTS (SELECT 1 FROM messages AS since
+				WHERE since.recipient = m.sender AND since.id > m.id AND since.kind <> ?))`, string(UserParty), string(KindNudge)).
+			Exists(ctx)
+		if err != nil {
+			return fmt.Errorf("state: looking for a standing notice from %s: %w", n.From, err)
+		}
+		if standing {
+			return nil
+		}
+		_, err = m.insert(ctx, tx, n)
+		queued = err == nil
+		return err
+	})
+	return queued && err == nil, err
 }
 
 // Ask queues an agent's question to the user, open until answered. An

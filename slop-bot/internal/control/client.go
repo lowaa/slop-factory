@@ -73,7 +73,7 @@ func (e *APIError) Error() string { return e.Message }
 
 func (e *APIError) Unwrap() error { return e.err }
 
-// CallOption fills in a call's path and query.
+// CallOption fills in a call's parameters and query.
 type CallOption func(*callSpec)
 
 func specOf(opts []CallOption) *callSpec {
@@ -89,20 +89,16 @@ type callSpec struct {
 	query  url.Values
 }
 
-// Params are the route's path parameters, in the pattern's order.
+// Params say what the call acts on, in the order its request declares them.
 func Params(p ...string) CallOption { return func(s *callSpec) { s.params = p } }
 
 // Query is the call's query string.
 func Query(q url.Values) CallOption { return func(s *callSpec) { s.query = q } }
 
-// errOldDaemon is a daemon from before the RPCs: the call goes on its old
-// route instead.
-var errOldDaemon = errors.New("control: the daemon has no RPCs")
-
 // Call sends in (nil for none) to route and returns its answer.
 func Call[In, Out any](ctx context.Context, c *Client, route api.Route[In, Out], in *In, opts ...CallOption) (*Out, error) {
 	if route.Stream {
-		panic("control: " + route.String() + " is a stream: OpenStream calls it")
+		panic("control: " + route.RPC.Procedure() + " is a stream: OpenStream calls it")
 	}
 	timeout := c.timeout
 	if route.Timeout > 0 {
@@ -122,10 +118,7 @@ func Call[In, Out any](ctx context.Context, c *Client, route api.Route[In, Out],
 		}
 		answer, err = route.RPC.CallUnary(ctx, call.conn(), m)
 	}
-	switch {
-	case errors.Is(err, errOldDaemon):
-		return legacyCall(ctx, c, route, in, opts)
-	case err != nil:
+	if err != nil {
 		return nil, call.failure(err)
 	}
 	out := new(Out)
@@ -136,14 +129,14 @@ func Call[In, Out any](ctx context.Context, c *Client, route api.Route[In, Out],
 // OpenStream opens a streaming route; the caller closes the reader.
 func OpenStream[In, Out any](ctx context.Context, c *Client, route api.Route[In, Out], in *In, opts ...CallOption) (*StreamReader[Out], error) {
 	if !route.Stream {
-		panic("control: " + route.String() + " isn't a stream: Call calls it")
+		panic("control: " + route.RPC.Procedure() + " isn't a stream: Call calls it")
 	}
 	call, w := c.rpc(route.RPC, route.Unversioned), wireOf(route)
 	m, err := encodeCall(w, route, in, opts)
 	if err != nil {
 		return nil, err
 	}
-	stream, err := route.RPC.CallServerStream(ctx, call.conn(connect.WithReadMaxBytes(MaxStreamLine)), m)
+	stream, err := route.RPC.CallServerStream(ctx, call.conn(connect.WithReadMaxBytes(maxStreamItem)), m)
 	// The first message says the stream is open: a refusal comes in its
 	// place.
 	if err == nil && !stream.Receive() {
@@ -154,15 +147,13 @@ func OpenStream[In, Out any](ctx context.Context, c *Client, route api.Route[In,
 		}
 	}
 	switch {
-	case errors.Is(err, errOldDaemon):
-		return legacyOpenStream(ctx, c, route, in, opts)
 	case err != nil:
 		return nil, call.failure(err)
 	case !w.Opened(stream.Message()):
 		_ = stream.Close()
 		return nil, fmt.Errorf("control: %s began with something other than its opening", route.RPC.Procedure())
 	}
-	return &StreamReader[Out]{from: &messageReader[Out]{stream: stream, w: w}}, nil
+	return &StreamReader[Out]{stream: stream, w: w}, nil
 }
 
 // wires are the clients' mappings, each route's built at its first call.
@@ -243,15 +234,15 @@ func (r *rpcCall) RoundTrip(req *http.Request) (*http.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	if resp.Header.Get(RPCHeader) == "" {
-		_ = resp.Body.Close()
-		return nil, errOldDaemon
-	}
 	if daemon := headerAPIVersion(resp.Header); !r.unversioned && daemon != r.c.api {
 		// Its refusal, or an answer this CLI may misread: either way the
 		// versions are what to report.
 		_ = resp.Body.Close()
 		return nil, r.c.apiSkew(resp, daemon)
+	}
+	if resp.Header.Get(RPCHeader) == "" {
+		_ = resp.Body.Close()
+		return nil, r.c.noRPCs(resp)
 	}
 	r.build = resp.Header.Get(VersionHeader)
 	return resp, nil
@@ -300,7 +291,16 @@ func (r *rpcCall) failure(err error) error {
 }
 
 func (c *Client) apiSkew(resp *http.Response, daemon int) *APIError {
-	err := APISkewError(&APISides{CLI: c.api, Daemon: daemon, CLIBuild: c.version, DaemonBuild: resp.Header.Get(VersionHeader)})
+	return skewRefusal(resp, APISkewError(&APISides{CLI: c.api, Daemon: daemon, CLIBuild: c.version, DaemonBuild: resp.Header.Get(VersionHeader)}))
+}
+
+// noRPCs is a daemon from before the RPCs, whatever API version it speaks.
+func (c *Client) noRPCs(resp *http.Response) *APIError {
+	return skewRefusal(resp, fmt.Errorf("%w: the daemon has no RPCs (it predates them), and this CLI calls nothing else%s; %s",
+		ErrVersionSkew, describeBuilds(resp.Header.Get(VersionHeader), c.version), RestartHint))
+}
+
+func skewRefusal(resp *http.Response, err error) *APIError {
 	// Its status is the refusal's, whatever the daemon answered: a
 	// follow retrying a 5xx would otherwise retry a skew forever.
 	return &APIError{Status: versionSkewCode.Status, Code: versionSkewCode.Code, Message: err.Error(),

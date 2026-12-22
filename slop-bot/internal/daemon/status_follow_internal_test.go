@@ -14,13 +14,13 @@ import (
 
 	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
-	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex"
-	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex/sqlitextest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
-	"github.com/lowaa/slop-factory/slop-bot/internal/tickets/local"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ticketsvc"
 	"github.com/lowaa/slop-factory/slop-bot/internal/transcript"
 	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/local"
+	"github.com/lowaa/slop-factory/ticketing/sqlitex"
+	"github.com/lowaa/slop-factory/ticketing/sqlitex/sqlitextest"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
@@ -43,6 +43,7 @@ type listRecorder struct {
 	inner interface {
 		List(ctx context.Context, q *tickets.Query) ([]*tickets.Ticket, error)
 		Outstanding(ctx context.Context) (int, error)
+		Unstartable(ctx context.Context) ([]ticketsvc.Unstartable, error)
 	}
 	mu      sync.Mutex
 	queries []*tickets.Query
@@ -56,6 +57,10 @@ func (r *listRecorder) List(ctx context.Context, q *tickets.Query) ([]*tickets.T
 }
 
 func (r *listRecorder) Outstanding(ctx context.Context) (int, error) { return r.inner.Outstanding(ctx) }
+
+func (r *listRecorder) Unstartable(ctx context.Context) ([]ticketsvc.Unstartable, error) {
+	return r.inner.Unstartable(ctx)
+}
 
 // Reading each agent's ticket on its own makes a status cost a query per
 // agent.
@@ -76,7 +81,7 @@ func TestStatusReadsEveryLiveAgentsTicketInOneList(t *testing.T) {
 	// The third agent's ticket isn't in the store: it is shown without a title.
 	sr.agents = fixedLiveAgents{{ID: "a1", Ticket: one.ID}, {ID: "a2", Ticket: two.ID}, {ID: "a3", Ticket: "999"}}
 
-	st, err := sr.read(ctx)
+	st, err := sr.read(ctx, ident.UserPrincipal())
 	require.NoError(t, err)
 
 	require.Len(t, rec.queries, 1)
@@ -106,7 +111,7 @@ func TestStatusShowsTheAgentsWhenTheirActivityCantBeRead(t *testing.T) {
 	sr.agents = fixedLiveAgents{{ID: "a1", Ticket: "1"}}
 	sr.activity = failingActivity{}
 
-	st, err := sr.read(context.Background())
+	st, err := sr.read(context.Background(), ident.UserPrincipal())
 	require.NoError(t, err)
 	require.Len(t, st.Agents, 1)
 	assert.Nil(t, st.Agents[0].LastEventAt)
@@ -122,7 +127,7 @@ func TestStatusReportsAFailureListingTheLiveAgents(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	_, err := statusOf(d).read(ctx)
+	_, err := statusOf(d).read(ctx, ident.UserPrincipal())
 	assert.ErrorContains(t, err, "listing live agents")
 }
 
@@ -139,7 +144,7 @@ func TestStatusReportsAFailureCountingOutstandingTickets(t *testing.T) {
 	err = sqlitextest.Exec(t, db, `ALTER TABLE tickets RENAME TO tickets_gone`)
 	require.NoError(t, err)
 
-	_, err = statusOf(d).read(context.Background())
+	_, err = statusOf(d).read(context.Background(), ident.UserPrincipal())
 	assert.ErrorContains(t, err, "counting agent-filed tickets")
 }
 
@@ -264,7 +269,7 @@ func TestStatusIncludesRepoTriggerProgress(t *testing.T) {
 	sr := statusOf(d)
 	progress := fixedTriggers{{Repo: "app", Name: "audit", MergedPRs: 3, MergedPRThreshold: 15, ChangedLines: 350, ChangedLineThreshold: 5000}}
 	sr.triggers = progress
-	st, err := sr.read(t.Context())
+	st, err := sr.read(t.Context(), ident.UserPrincipal())
 	require.NoError(t, err)
 	assert.Equal(t, progress.Progress(), st.Triggers)
 }

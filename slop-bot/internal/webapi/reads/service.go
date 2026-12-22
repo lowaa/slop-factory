@@ -9,6 +9,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/tickets/backends"
 	"github.com/lowaa/slop-factory/slop-bot/internal/transcript/store"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
@@ -24,6 +25,7 @@ type Service struct {
 	Loaded      func(string) bool
 	Now         func() time.Time
 	Tickets     tickets.Lister
+	Completions backends.Completions
 	Messages    *state.Messages
 	Agents      *state.Agents
 	Grants      *state.MergeGrants

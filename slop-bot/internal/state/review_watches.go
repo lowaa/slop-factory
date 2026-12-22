@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex"
 	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/sqlitex"
 )
 
 // ReviewWatch names a review from one ready-to-merge declaration.

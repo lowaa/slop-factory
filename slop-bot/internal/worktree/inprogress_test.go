@@ -77,7 +77,7 @@ func TestAtRiskFailsClosedWhenTheAdminDirIsNotFound(t *testing.T) {
 
 	op, err := f.m.op(context.Background(), f.repos["a"])
 	require.NoError(t, err)
-	_, err = f.m.atRisk(context.Background(), op, st)
+	_, err = f.m.atRisk(context.Background(), op, "a", st)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "no admin dir")
 }

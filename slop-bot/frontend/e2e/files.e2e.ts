@@ -3,7 +3,7 @@ import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { chromium, type Page } from "playwright";
-import { fixture, workerStatus } from "./fixture.ts";
+import { eventually, fixture, workerStatus } from "./fixture.ts";
 
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 
@@ -34,6 +34,8 @@ done | pi-peer "$@"
 
 async function upload(page: Page) {
   const picker = page.getByLabel("Choose files");
+  // Offline too soon, the new conversation would never load.
+  await picker.waitFor({ state: "attached" });
   await page.context().setOffline(true);
   await picker.setInputFiles({ name: "sample.txt", buffer: Buffer.from("Sample"), mimeType: "text/plain" });
   await page.getByText(/Upload unconfirmed/).waitFor();
@@ -119,12 +121,12 @@ await test("files survive restart and feedback targets the reviewed publication"
   await button(desktop, "Create conversation").click();
   await workerStatus(desktop, "state", "stalled");
   await upload(desktop);
-  await desktop.waitForFunction(async () => {
+  await eventually(() => desktop.evaluate(async () => {
     const result = await fetch("/api/slopbot.web.v1.MediaService/ListMedia", {
       method: "POST", headers: { "Connect-Protocol-Version": "1", "Content-Type": "application/json" }, body: '{"ticket":"1"}',
     });
-    return (await result.json()).items?.length === 2;
-  });
+    return (await result.json()).items?.length;
+  }), 2);
   await desktop.close();
   await daemon.stop();
   daemon = await box.start();

@@ -61,7 +61,7 @@ func newDeclaring(t *testing.T, status tickets.Status) *declaring {
 		x.declared = append(x.declared, declNames[d]+":"+summary)
 		return nil
 	}
-	x.v.tellUser = func(context.Context, ident.AgentID, string) {}
+	x.v.tellUserOnce = func(context.Context, ident.AgentID, string) {}
 	x.v.event = func(context.Context, string, ident.AgentID, ident.TicketID, any) {}
 	return x
 }

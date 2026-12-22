@@ -1,0 +1,11 @@
+version: v2
+modules:
+  - path: proto
+lint:
+  use:
+    - STANDARD
+# check.sh holds the schema to this: a server and the bots that call it are
+# upgraded one at a time.
+breaking:
+  use:
+    - FILE

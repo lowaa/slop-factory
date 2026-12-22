@@ -2,14 +2,13 @@ package daemon
 
 import (
 	"fmt"
-	"net/url"
 	"strconv"
 	"time"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/artifact"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
-	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex"
+	"github.com/lowaa/slop-factory/ticketing/sqlitex"
 )
 
 type artifactRoutes struct{ store *artifact.Store }
@@ -22,15 +21,7 @@ func (a *artifactRoutes) register(s *control.Server) {
 }
 
 func (a *artifactRoutes) add(r *control.Request, in *api.Upload) (*api.Artifact, error) {
-	q, err := url.ParseQuery(r.URL.RawQuery)
-	if err != nil || r.Header.Get("Content-Type") != "application/octet-stream" {
-		return nil, control.ErrBadRequest
-	}
-	for key, values := range q {
-		if len(values) != 1 || (key != "repo" && key != "size" && key != "title") {
-			return nil, control.ErrBadRequest
-		}
-	}
+	q := r.URL.Query()
 	size, err := strconv.ParseInt(q.Get("size"), 10, 64)
 	if err != nil {
 		return nil, fmt.Errorf("%w: expected size in bytes", control.ErrBadRequest)

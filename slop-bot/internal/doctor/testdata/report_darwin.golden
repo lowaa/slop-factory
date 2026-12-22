@@ -6,6 +6,7 @@ config
 settings
   ok    user             - (the OS user)
   ok    briefing_path    - (none)
+  ok    host.name        - (the machine's hostname)
   ok    concurrency.leads.max_active 4 (workflow off: role pools not used)
   ok    concurrency.devs.max_active 4 (workflow off: role pools not used)
   ok    concurrency.reviewers.max_active 4 (workflow off: role pools not used)

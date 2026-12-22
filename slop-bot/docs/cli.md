@@ -106,7 +106,7 @@ the two differ.
 | `retention preview` | Show local expiry candidates and holds under the config file. Reads existing databases without a daemon or migrations. See [retention](concepts.md#transcripts-and-retention). |
 | `doctor` | Check the tools, each configured harness (installed, a tested version, signed in, model usable), repos, workspace, service manager, and that the shell and installed service agree on locations. Under "settings" it lists the config values derived from others (`max_live`, `retention.agents`, the autonomy budget) and what each `0` turns off. It warns of an XDG variable set to a relative path, which is ignored. Changes nothing, spends no tokens, and exits 1 when a required check fails. |
 | `paths` | Show where slop-bot keeps its files, and where each came from, with a warning for an XDG variable set to a relative path (ignored, as the XDG spec says). |
-| `health` | Check the daemon and report the web URL and config when enabled. |
+| `health` | Check the daemon and report the web URL and config when enabled, and the host's state while it is cordoned or drained. |
 | `web open` | Print the running daemon's URL and config, then launch the local browser using `xdg-open` or macOS `open`. |
 | `version` | Print slop-bot's version. |
 | `daemon` | Run the daemon in the foreground until interrupted. The installed service runs exactly this. It logs to stderr at `log_level` ([configuration](configuration.md)); `SLOP_BOT_LOG=debug` (or `info`, `warn`, `error`) overrides that for one run. |
@@ -225,19 +225,22 @@ Ticket ids are as `ticket list` prints them.
 | `--urgent` | put it in the urgent pool (agents: only for something breaking the pipeline) |
 | `--reason <text>` | why it's urgent (required for agents) |
 | `--background` | run it only on spare capacity, after other work (see [background work](concepts.md#background-work)); never with `--urgent` |
+| `--need <label>` | what a host must provide to run it, such as `gpu`; `host:<name>` pins it to one host (user only); repeat. See [where a ticket runs](concepts.md#where-a-ticket-runs). |
 | `--auto-merge` | let the agent merge without a person (user only) |
 | `--debt <id>` | implies `--background`. A [debt item](concepts.md#the-tech-debt-log) it pays down; repeat. Each must be open and paid down by no other ticket, or nothing is filed. They close when the ticket is done. An [audit agent](concepts.md#health-audits) must supply at least one link and stay within its filing cap. |
 
 `ticket set` takes the same `--body`, `--body-file`, `--harness`, `--model`,
 `--effort`, `--urgent` (`--urgent=false` clears it), `--reason`,
 `--background` (`--background=false` clears it, user only) and `--auto-merge`, plus `--title <text>`, `--status <s>`, and
-`--repo <name>` (repeat; it replaces the list, primary first). A ticket's
+`--repo <name>` (repeat; it replaces the list, primary first) and
+`--need <label>` (repeat; it replaces the list, and `--need ""` empties it). A ticket's
 agent spec can't be changed while its agent is live: a live agent resumes
 from the spec it started with. Once the agent has ended, it can; `ticket
 move` changes it for a live agent, by stopping it and starting the next.
 
 `ticket list` flags: `--status <s>` (repeat), `--assignee <user>` (`""` for
-unassigned), `--mine` (assigned to slop-bot's user). Each prints the
+unassigned), `--mine` (assigned to slop-bot's user). Its flags column marks a
+ticket's needs (`needs:gpu`), and `not-here` when this host can't start it. Each prints the
 ticket, or the list, as JSON under the global `-o json`.
 
 Effort levels per harness: `claude-code` and `agy`: `low`, `medium`,
@@ -301,7 +304,7 @@ Each command supports `-o json`. Error codes include `debt_invalid`
 
 | Command | Meaning |
 | --- | --- |
-| `status` | Every agent, as `tui` shows it: ticket, agent, title, ticket status, state with the time in it and the nudges it has had (and `(parked)`), its last activity (how long since its newest conversation event, and its last tool, so a silent agent reads as silent), harness, model and effort, pool, open blockers, the ticket's reviews by number (`#34`, or `repo#34` each when it has reviews in more than one repo; the URLs are too wide for the table, and are in `status -o json`'s `reviews` and in `ticket show`) and note. `status -o json` includes [repo trigger](concepts.md#repo-triggers) progress in `triggers[]` (repo, name, counts, thresholds, last filing, next allowed time, open ticket and failure flag). Weekly plan windows show `weekly` and, at the cap, `background_held`. Above them, the pools' use, autonomy and its budget, and each harness's plan allowance. `--settings` adds the values the daemon runs with and where each came from (the file, a default, derived, or a runtime override). A `default harness:` line shows when `harness default` has switched it from the file's. With `-o json`, `debt` gives open [debt item](concepts.md#the-tech-debt-log) counts by repo. (Agent, see below.) |
+| `status` | On the first line, only while you have the host [out of service](concepts.md#taking-a-host-out-of-service): `cordoned`, `draining` (with how many agents are left) or `drained`, since when, and the command that undoes it (`host` in `-o json`, with the agents left). Then **Needs attention**: what waits on you, the same items and count the web page shows. Each kind has its count and the command that acts on it, and at most five items (`-o json`'s `attention` has them all). The kinds are open questions, permission asks, discussions, merges waiting for your go-ahead, stalled agents (once each, however many times the stall was told), agent-filed tickets no one has taken, failing [checks of the machine](concepts.md#checks-of-the-machine), and unread messages, with a notice told several times shown as one with its count. With nothing waiting it is one line, `Needs attention: nothing`. Reading it marks nothing read. An agent's status has no attention section or field. Then every agent, as `tui` shows it: ticket, agent, title, ticket status, state with the time in it and the nudges it has had (and `(parked)`, or on a draining host `(finishing its turn)` or `(paused)`; `drain` in `-o json`), its last activity (how long since its newest conversation event, and its last tool, so a silent agent reads as silent), harness, model and effort, pool, open blockers, the ticket's reviews by number (`#34`, or `repo#34` each when it has reviews in more than one repo; the URLs are too wide for the table, and are in `status -o json`'s `reviews` and in `ticket show`) and note. `status -o json` includes [repo trigger](concepts.md#repo-triggers) progress in `triggers[]` (repo, name, counts, thresholds, last filing, next allowed time, open ticket and failure flag). Weekly plan windows show `weekly` and, at the cap, `background_held`. Above them, the pools' use, autonomy and its budget, and each harness's plan allowance. Below them, tickets waiting for another host, and [what they need](concepts.md#where-a-ticket-runs) (`unstartable` in `-o json`). `--settings` adds the values the daemon runs with and where each came from (the file, a default, derived, or a runtime override). A `default harness:` line shows when `harness default` has switched it from the file's. With `-o json`, `debt` gives open [debt item](concepts.md#the-tech-debt-log) counts by repo. (Agent, see below.) |
 | `watch <agent\|ticket>` | Follow an agent live: every event about the agent and its ticket (its turns, tool calls and text, state changes, nudges, parks, holds, refused merges), each with its detail. |
 | `attach <agent\|ticket>` | Take an agent over in its harness's TUI, in this terminal. Quitting the TUI hands the agent back. See below. |
 | `detach <agent\|ticket>` | Hand an attached agent back from another terminal, which ends its TUI. |
@@ -314,6 +317,9 @@ Each command supports `-o json`. Error codes include `debt_invalid`
 | `discussions` | The review stream: tickets waiting on a risky decision. |
 | `discussions resolve <ticket> <resolution>` | Resolve a discussion. The ticket goes back to `open`, and the agent is told your decision. |
 | `autonomy [on\|off\|status]` | Whether agent-filed tickets are worked without a person. Persisted; overrides `autonomy.enabled`. |
+| `cordon` | Start no new tickets on this host, urgent ones included; the agents it has carry on. On a host being drained it changes nothing, and says so. See [taking a host out of service](concepts.md#taking-a-host-out-of-service). Yours only, as `drain` and `uncordon` are; each is logged in `events` (`host.cordoned`, `host.draining`, `host.drained`, `host.uncordoned`), and may be repeated. |
+| `drain [--wait] [--timeout <duration>]` | Start nothing on this host, and pause each agent when its turn ends. Returns at once, showing who is still working and for how long. `--wait` stays until the host is drained, showing who is left each time that changes (on stderr), through a daemon restart too; it exits 1 if the drain is lifted meanwhile. `--timeout` interrupts the turns still running after that long. Run again with `--timeout`, it gives a drain under way that long from now. |
+| `uncordon` | Put the host back in service, from a cordon or a drain. |
 | `concurrency show` | The concurrency limits in force, and where each came from: the file, a default, derived, or a runtime override. |
 | `concurrency set max_active=N [max_live=N] [--urgent]` | Override limits while the daemon runs; `--urgent` sets the urgent pool's `max_active` (the pool must be on in the file). Kept in `state.db` across restarts, checked as the config file is (each at least 1 and at most 65536, `max_live` at least every slot), and logged in `events` (`concurrency.changed`: who, the key, the old and new values). No running agent is stopped: below what is in use, nothing new starts until there is room. |
 | `concurrency reset [max_active\|max_live] [--urgent]` | Drop an override, or every one, back to the file's value. |
@@ -321,7 +327,7 @@ Each command supports `-o json`. Error codes include `debt_invalid`
 | `harness default` | The default harness, and where it comes from: the config file, slop-bot's default, or a switch. |
 | `harness default <name>` | Switch the default while the daemon runs: tickets not yet started that leave their harness blank go to it. Running agents, tickets that named a harness and started tickets stay where they are. The harness must be configured (exit 65 otherwise) and loaded (exit 1). Kept in `state.db` across restarts; the config file isn't edited. Logged in `events` (`default_harness.changed`). See [the default harness](concepts.md#the-default-harness-and-reloads). |
 | `harness default --reset` | Go back to the config file's `default_harness`. |
-| `config reload` | Read the config file again and apply `harnesses`, `default_harness`, `repos`, `debt.enabled` and `doctor.require` without a restart; list every other changed key under "not applied, needs a restart". Refused (exit 1), with nothing applied, while agents use a harness or repo it removes or changes, or when it drops the harness `harness default` switched to; a file that doesn't load or validate is exit 65. Logged in `events` (`config.reloaded`). See [reloading](configuration.md#reloading-without-a-restart). |
+| `config reload` | Read the config file again and apply `harnesses`, `default_harness`, `repos`, `debt.enabled`, `doctor.require` and `host` without a restart; list every other changed key under "not applied, needs a restart". Refused (exit 1), with nothing applied, while agents use a harness or repo it removes or changes, or when it drops the harness `harness default` switched to; a file that doesn't load or validate is exit 65. Logged in `events` (`config.reloaded`). See [reloading](configuration.md#reloading-without-a-restart). |
 
 `transcript` flags:
 
@@ -358,9 +364,30 @@ would lose work. These commands find and remove those.
 
 | Command | Meaning |
 | --- | --- |
-| `worktrees` | Every recorded worktree: its ticket, repo, path, branch, agent, and status. `in use` is a live agent's; `kept` is an ended agent's that holds work, listed with why (`uncommitted`, `untracked`, `unpushed`, `in_progress`, `locked`, `nested`); `released` was handed to you by `attach --no-resume`; `removable` holds nothing a clean would lose; `unchecked` couldn't be checked, with the error. |
+| `worktrees` | Every recorded worktree: its ticket, repo, path, branch, agent, and status. `in use` is a live agent's; `kept` is an ended agent's that holds work, listed with why (`uncommitted`, `untracked`, `unpushed`, `in_progress`, `locked`, `nested`); `released` was handed to you by `attach --no-resume`; `removable` holds nothing a clean would lose; `unchecked` couldn't be checked, with the error. Work that is on no remote but has landed is listed as `landed`, with its tip commit, and keeps nothing: see [landed work](#landed-work). |
 | `worktrees clean <ticket>` | Remove the ticket's worktrees and its local `slop-bot/t<ticket>/` branches (the id spelt as in worktree names: see `workspace_dir` in [configuration](configuration.md)), keeping any that hold work, as at the ticket's end, and any released to you by `attach --no-resume`. Gitignored files aren't work: a `.env` or local data in a worktree is deleted with it. Besides the recorded ones, it takes any worktree of the ticket's repos on disk that nothing records, as a first start that failed leaves. Refused while the ticket has a live agent or one is starting. git can't remove a worktree with initialised submodules, so one listed `removable` can still fail here: `--force` removes it. |
 | `worktrees clean <ticket> --force` | The same, but discarding the worktrees and branches whatever they hold, a lock or a deleted `.git` link included. It lists what it discards, warning where a worktree couldn't be checked, and asks you to type `discard` first. Still refused, to be removed by hand: a worktree with another worktree inside it (remove that one first), one whose `.git` file points nowhere (it isn't plainly slop-bot's), and one whose repo is no longer in the config. |
+
+### Landed work
+
+A squash or rebase merge puts a branch's work on the default branch without
+its commits, and the forge often deletes the branch, so its local copy looks
+unpushed. slop-bot takes such a branch as landed, and removes it like a pushed
+one, when either holds:
+
+- the forge says one of the ticket's PRs was merged into the default branch,
+  and the branch's tip is that PR's last commit or an ancestor of it;
+- merging the branch into the default branch (`origin/main`, say, as last
+  fetched) would change nothing. This needs git 2.38 or later.
+
+A branch whose own PR is still open hasn't landed. Nor does anything count as
+landed when the forge can't be asked (`gh` missing or signed out, a repo with
+no forge): the worktree is kept, and the reason says so. The reason for a kept
+branch also says if its newest commit's changes are already on the default
+branch, for you to weigh.
+
+A landed branch's tip is shown as it is removed. `git branch <name> <commit>`
+brings it back, until git prunes the commit.
 
 ## Agent commands
 

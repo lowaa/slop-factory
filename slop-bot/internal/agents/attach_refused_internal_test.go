@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/lowaa/go-fsm/fsmactor"
+	"github.com/lowaa/go-statechart/chartactor"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -33,8 +33,8 @@ func TestAnAttachTheMachineRefusesSaysWhyAsTheAPIDoes(t *testing.T) {
 		"stopping":         {err: agentfsm.ErrStopping, want: ErrStopping},
 		"no hand-over":     {err: agentfsm.ErrNoHandOver, want: ErrNoHandOver},
 		"not live":         {err: agentfsm.ErrNotLive, want: ErrNoLiveAgent},
-		"actor closed":     {err: fsmactor.ErrClosed, want: ErrNoLiveAgent},
-		"caller gone":      {err: fmt.Errorf("%w: %w", fsmactor.ErrWithdrawn, context.Canceled), want: context.Canceled},
+		"actor closed":     {err: chartactor.ErrClosed, want: ErrNoLiveAgent},
+		"caller gone":      {err: fmt.Errorf("%w: %w", chartactor.ErrWithdrawn, context.Canceled), want: context.Canceled},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

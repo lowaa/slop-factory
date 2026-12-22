@@ -3,6 +3,8 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -23,122 +25,72 @@ import (
 	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
-// rawReq is a request made by hand, as no client of this build would.
-type rawReq struct {
-	// token is the caller's: "" for the user.
-	token, method, path, body string
-	// api is the API version it speaks: 0 for none, as a CLI from before
-	// them.
-	api int
-}
-
-// rawRequest sends r to the daemon at socket; the caller closes the answer.
-func rawRequest(t *testing.T, socket string, r *rawReq) *http.Response {
-	t.Helper()
-	c := &http.Client{Transport: &http.Transport{DialContext: control.Dialer(socket)}}
-	req, err := http.NewRequestWithContext(context.Background(), r.method, "http://slop-bot"+r.path, strings.NewReader(r.body))
-	require.NoError(t, err)
-	if r.token != "" {
-		req.Header.Set("Authorization", "Bearer "+r.token)
-	}
-	if r.api != 0 {
-		req.Header.Set(control.APIVersionHeader, strconv.Itoa(r.api))
-	}
-	resp, err := c.Do(req)
-	require.NoError(t, err)
-	return resp
-}
-
-// rawCallCode sends an empty body to method path as token ("" for the
-// user), speaking apiVersion, and returns the status and error code: a
-// refusal by version or policy comes before the body is read.
-func rawCallCode(t *testing.T, socket, token, method, path string, apiVersion int) (int, string) {
-	t.Helper()
-	resp := rawRequest(t, socket, &rawReq{token: token, method: method, path: path, api: apiVersion})
-	defer func() { _ = resp.Body.Close() }()
-	var eb control.ErrorBody
-	_ = json.NewDecoder(resp.Body).Decode(&eb)
-	return resp.StatusCode, eb.Code
-}
-
-// rawCall sends body to method path as token ("" for the user), and returns
-// the status.
-func rawCall(t *testing.T, socket, token, method, path, body string) int {
-	t.Helper()
-	resp := rawRequest(t, socket, &rawReq{token: token, method: method, path: path, body: body, api: api.Version})
-	_ = resp.Body.Close()
-	return resp.StatusCode
-}
-
 // routePolicy is every route's policy, written out: a route registered
 // without a line here, or with another policy, fails the test, so a
 // route's policy changes only on purpose.
 var routePolicy = map[string]api.Who{
-	"POST /v1/artifacts":                         api.AgentOnly,
-	"GET /v1/artifacts":                          api.Any,
-	"GET /v1/artifacts/{id}":                     api.Any,
-	"GET /v1/artifacts/{id}/content":             api.UserOnly,
-	"GET /v1/health":                             api.Any,
-	"POST /v1/tell":                              api.Any,
-	"GET /v1/inbox":                              api.Any,
-	"POST /v1/inbox/ack":                         api.Any,
-	"GET /v1/inbox/log":                          api.UserOnly,
-	"POST /v1/ask":                               api.AgentOnly,
-	"GET /v1/asks":                               api.UserOnly,
-	"POST /v1/asks/{ask}/permit":                 api.UserOnly,
-	"POST /v1/discuss":                           api.AgentOnly,
-	"GET /v1/discussions":                        api.UserOnly,
-	"POST /v1/discussions/{ticket}/resolve":      api.UserOnly,
-	"POST /v1/ready-to-merge":                    api.AgentOnly,
-	"POST /v1/done":                              api.AgentOnly,
-	"POST /v1/review":                            api.AgentOnly,
-	"POST /v1/attachments":                       api.Any,
-	"POST /v1/wait":                              api.AgentOnly,
-	"POST /v1/status/note":                       api.AgentOnly,
-	"GET /v1/status":                             api.Any,
-	"GET /v1/events":                             api.Any,
-	"GET /v1/autonomy":                           api.Any,
-	"POST /v1/autonomy":                          api.UserOnly,
-	"GET /v1/concurrency":                        api.Any,
-	"POST /v1/concurrency":                       api.UserOnly,
-	"POST /v1/concurrency/reset":                 api.UserOnly,
-	"GET /v1/harnesses":                          api.Any,
-	"GET /v1/harnesses/default":                  api.UserOnly,
-	"POST /v1/harnesses/default":                 api.UserOnly,
-	"POST /v1/harnesses/default/reset":           api.UserOnly,
-	"POST /v1/config/reload":                     api.UserOnly,
-	"GET /v1/transcript/{target}":                api.UserOnly,
-	"GET /v1/watch/{target}":                     api.UserOnly,
-	"POST /v1/guard/pre-tool":                    api.Any,
-	"POST /v1/hooks/tui":                         api.AgentOnly,
-	"POST /v1/agents/{agent}/attach":             api.UserOnly,
-	"POST /v1/agents/{agent}/attach/launched":    api.UserOnly,
-	"POST /v1/agents/{agent}/handback":           api.UserOnly,
-	"POST /v1/agents/{agent}/detach":             api.UserOnly,
-	"GET /v1/worktrees":                          api.UserOnly,
-	"POST /v1/worktrees/{ticket}/clean":          api.UserOnly,
-	"POST /v1/tickets":                           api.Any,
-	"GET /v1/tickets":                            api.Any,
-	"GET /v1/tickets/{id}":                       api.Any,
-	"PATCH /v1/tickets/{id}":                     api.Any,
-	"DELETE /v1/tickets/{id}":                    api.UserOnly,
-	"POST /v1/tickets/{id}/assign":               api.Any,
-	"POST /v1/tickets/{id}/comments":             api.Any,
-	"POST /v1/tickets/{id}/decision":             api.UserOnly,
-	"POST /v1/tickets/{id}/blockers":             api.Any,
-	"DELETE /v1/tickets/{id}/blockers/{blocker}": api.Any,
-	"POST /v1/tickets/{id}/reviews/refresh":      api.UserOnly,
-	"POST /v1/tickets/{id}/move":                 api.UserOnly,
-	"POST /v1/debt":                              api.Any,
-	"GET /v1/debt":                               api.Any,
-	"GET /v1/debt/{id}":                          api.Any,
-	"POST /v1/debt/{id}/close":                   api.Any,
-}
-
-// concrete fills a pattern's wildcards with values that name the test's
-// agent and ticket.
-func concrete(pattern string) string {
-	return strings.NewReplacer("{agent}", "t1-aaaaaa", "{target}", "t1-aaaaaa", "{ticket}", "1", "{id}", "1", "{blocker}", "2").Replace(pattern)
+	"/slopbot.v1.ArtifactService/UploadArtifact":      api.AgentOnly,
+	"/slopbot.v1.ArtifactService/ListArtifacts":       api.Any,
+	"/slopbot.v1.ArtifactService/GetArtifact":         api.Any,
+	"/slopbot.v1.ArtifactService/DownloadArtifact":    api.UserOnly,
+	"/slopbot.v1.DaemonService/GetHealth":             api.Any,
+	"/slopbot.v1.MessageService/Tell":                 api.Any,
+	"/slopbot.v1.MessageService/GetInbox":             api.Any,
+	"/slopbot.v1.MessageService/AckInbox":             api.Any,
+	"/slopbot.v1.MessageService/GetInboxLog":          api.UserOnly,
+	"/slopbot.v1.AgentService/Ask":                    api.AgentOnly,
+	"/slopbot.v1.DecisionService/ListAsks":            api.UserOnly,
+	"/slopbot.v1.DecisionService/AnswerPermission":    api.UserOnly,
+	"/slopbot.v1.AgentService/Discuss":                api.AgentOnly,
+	"/slopbot.v1.DecisionService/ListDiscussions":     api.UserOnly,
+	"/slopbot.v1.DecisionService/ResolveDiscussion":   api.UserOnly,
+	"/slopbot.v1.AgentService/ReadyToMerge":           api.AgentOnly,
+	"/slopbot.v1.AgentService/Done":                   api.AgentOnly,
+	"/slopbot.v1.AgentService/SetNote":                api.AgentOnly,
+	"/slopbot.v1.DaemonService/GetStatus":             api.Any,
+	"/slopbot.v1.DaemonService/CordonHost":            api.UserOnly,
+	"/slopbot.v1.DaemonService/DrainHost":             api.UserOnly,
+	"/slopbot.v1.DaemonService/UncordonHost":          api.UserOnly,
+	"/slopbot.v1.DaemonService/StreamEvents":          api.Any,
+	"/slopbot.v1.SettingsService/GetAutonomy":         api.Any,
+	"/slopbot.v1.SettingsService/SetAutonomy":         api.UserOnly,
+	"/slopbot.v1.SettingsService/GetConcurrency":      api.Any,
+	"/slopbot.v1.SettingsService/SetConcurrency":      api.UserOnly,
+	"/slopbot.v1.SettingsService/ResetConcurrency":    api.UserOnly,
+	"/slopbot.v1.SettingsService/ListHarnesses":       api.Any,
+	"/slopbot.v1.SettingsService/GetDefaultHarness":   api.UserOnly,
+	"/slopbot.v1.SettingsService/SetDefaultHarness":   api.UserOnly,
+	"/slopbot.v1.SettingsService/ResetDefaultHarness": api.UserOnly,
+	"/slopbot.v1.SettingsService/ReloadConfig":        api.UserOnly,
+	"/slopbot.v1.ObserveService/StreamTranscript":     api.UserOnly,
+	"/slopbot.v1.ObserveService/WatchAgent":           api.UserOnly,
+	"/slopbot.v1.HookService/CheckTool":               api.Any,
+	"/slopbot.v1.HookService/RelayTuiHook":            api.AgentOnly,
+	"/slopbot.v1.AttachService/Attach":                api.UserOnly,
+	"/slopbot.v1.AttachService/ReportLaunched":        api.UserOnly,
+	"/slopbot.v1.AttachService/HandBack":              api.UserOnly,
+	"/slopbot.v1.AttachService/Detach":                api.UserOnly,
+	"/slopbot.v1.WorktreeService/ListWorktrees":       api.UserOnly,
+	"/slopbot.v1.WorktreeService/CleanWorktrees":      api.UserOnly,
+	"/slopbot.v1.TicketService/CreateTicket":          api.Any,
+	"/slopbot.v1.TicketService/DeleteTicket":          api.UserOnly,
+	"/slopbot.v1.TicketService/ReviewDecision":        api.UserOnly,
+	"/slopbot.v1.AttachmentService/UploadAttachment":  api.Any,
+	"/slopbot.v1.AgentService/Review":                 api.AgentOnly,
+	"/slopbot.v1.AgentService/Wait":                   api.AgentOnly,
+	"/slopbot.v1.TicketService/ListTickets":           api.Any,
+	"/slopbot.v1.TicketService/GetTicket":             api.Any,
+	"/slopbot.v1.TicketService/UpdateTicket":          api.Any,
+	"/slopbot.v1.TicketService/AssignTicket":          api.Any,
+	"/slopbot.v1.TicketService/CommentOnTicket":       api.Any,
+	"/slopbot.v1.TicketService/AddBlocker":            api.Any,
+	"/slopbot.v1.TicketService/RemoveBlocker":         api.Any,
+	"/slopbot.v1.TicketService/RefreshReviews":        api.UserOnly,
+	"/slopbot.v1.TicketService/MoveTicket":            api.UserOnly,
+	"/slopbot.v1.DebtService/AddDebt":                 api.Any,
+	"/slopbot.v1.DebtService/ListDebt":                api.Any,
+	"/slopbot.v1.DebtService/GetDebt":                 api.Any,
+	"/slopbot.v1.DebtService/CloseDebt":               api.Any,
 }
 
 // Every route the daemon serves refuses whom its policy says, over the
@@ -160,36 +112,25 @@ func TestEveryRouteHoldsItsPolicy(t *testing.T) {
 	routes := d.server.Routes()
 	registered := map[string]bool{}
 	for _, r := range routes {
-		key := r.Method + " " + r.Pattern
-		registered[key] = true
-		want, listed := routePolicy[key]
-		if !assert.True(t, listed, "%s has no policy in routePolicy", key) {
+		registered[r.Procedure] = true
+		want, listed := routePolicy[r.Procedure]
+		if !assert.True(t, listed, "%s has no policy in routePolicy", r.Procedure) {
 			continue
 		}
-		assert.Equal(t, want, r.Who, key)
-		assert.Equal(t, key == "GET /v1/health", r.Unversioned, "%s: only health answers every API version", key)
+		assert.Equal(t, want, r.Who, r.Procedure)
+		assert.Equal(t, r.Procedure == api.HealthRoute.RPC.Procedure(), r.Unversioned, "%s: only health answers every API version", r.Procedure)
 		if !r.Unversioned {
-			status, gotCode := rawCallCode(t, p.Socket(), "", r.Method, concrete(r.Pattern), 0)
-			assert.Equal(t, http.StatusBadRequest, status, key)
-			assert.Equal(t, "version_skew", gotCode, "%s answers a CLI from before API versions", key)
-			assert.Equal(t, "version_skew", rpcRefusal(t, p.Socket(), "", r.Procedure, 0), r.Procedure)
+			assert.Equal(t, "version_skew", rpcRefusal(t, p.Socket(), "", r.Procedure, 0), "%s answers a CLI from before API versions", r.Procedure)
 		}
-		var refused, code string
 		switch r.Who {
 		case api.UserOnly:
-			refused, code = token, "user_only_route"
+			assert.Equal(t, "user_only_route", rpcRefusal(t, p.Socket(), token, r.Procedure, api.Version), r.Procedure)
 		case api.AgentOnly:
-			refused, code = "", "agent_only_route"
-		default:
-			continue
+			assert.Equal(t, "agent_only_route", rpcRefusal(t, p.Socket(), "", r.Procedure, api.Version), r.Procedure)
 		}
-		status, gotCode := rawCallCode(t, p.Socket(), refused, r.Method, concrete(r.Pattern), api.Version)
-		assert.Equal(t, http.StatusForbidden, status, key)
-		assert.Equal(t, code, gotCode, key)
-		assert.Equal(t, code, rpcRefusal(t, p.Socket(), refused, r.Procedure, api.Version), r.Procedure)
 	}
-	for key := range routePolicy {
-		assert.True(t, registered[key], "%s is in routePolicy but not served", key)
+	for procedure := range routePolicy {
+		assert.True(t, registered[procedure], "%s is in routePolicy but not served", procedure)
 	}
 }
 
@@ -241,52 +182,13 @@ func rpcRefusal(t *testing.T, socket, token, procedure string, apiVersion int) s
 	return v.(*pb.ErrorDetail).GetCode()
 }
 
-// A CLI from before the RPCs may send a query this build's refuses before
-// sending, or can't express: the old routes still say it is a bad one.
-func TestTheOldRoutesRefuseAQueryTheyCantRead(t *testing.T) {
+func TestListingArtifactsOfNoTicketIsABadRequest(t *testing.T) {
 	t.Parallel()
 	p := testPaths(t)
 	d := newDaemon(t, p)
 	run(t, d, p)
-	token, err := control.NewToken()
-	require.NoError(t, err)
-	_, err = d.state.Agents.Create(context.Background(), &state.NewAgent{
-		ID: "t1-aaaaaa", Ticket: "1", Harness: "claude-code", Driver: "stream-json",
-		Pool: state.PoolNormal, State: state.StateStarting, TokenHash: control.HashToken(token),
-	})
-	require.NoError(t, err)
-	for _, tc := range []rawReq{
-		{method: http.MethodGet, path: "/v1/transcript/t1-aaaaaa?tail=many"},
-		{method: http.MethodGet, path: "/v1/transcript/t1-aaaaaa?since=yesterday"},
-		{method: http.MethodGet, path: "/v1/transcript/t1-aaaaaa?after=x"},
-		{method: http.MethodGet, path: "/v1/events?after=x"},
-		{method: http.MethodGet, path: "/v1/watch/t1-aaaaaa?after=x"},
-		{method: http.MethodGet, path: "/v1/artifacts"},
-		{method: http.MethodPost, path: "/v1/artifacts?title=t&size=1", token: token},
-	} {
-		tc.api = api.Version
-		resp := rawRequest(t, p.Socket(), &tc)
-		_ = resp.Body.Close()
-		assert.Equal(t, http.StatusBadRequest, resp.StatusCode, tc.path)
-	}
-	for _, q := range []string{"title=t&size=big", "title=t&title=u&size=1", "title=t&size=1&other=x"} {
-		assert.Equal(t, http.StatusBadRequest, uploadStatus(t, p.Socket(), token, q), q)
-	}
-}
-
-// uploadStatus is the old upload route's answer to a byte sent with query q.
-func uploadStatus(t *testing.T, socket, token, q string) int {
-	t.Helper()
-	hc := &http.Client{Transport: &http.Transport{DialContext: control.Dialer(socket), DisableKeepAlives: true}}
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "http://slop-bot/v1/artifacts?"+q, strings.NewReader("x"))
-	require.NoError(t, err)
-	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("Content-Type", "application/octet-stream")
-	req.Header.Set(control.APIVersionHeader, strconv.Itoa(api.Version))
-	resp, err := hc.Do(req)
-	require.NoError(t, err)
-	_ = resp.Body.Close()
-	return resp.StatusCode
+	_, err := control.Call(t.Context(), userClient(p), api.ArtifactListRoute, nil)
+	assert.ErrorIs(t, err, control.ErrBadRequest)
 }
 
 // Every method of the schema says who may call it, and the daemon serves
@@ -328,26 +230,41 @@ func TestTheHookRelayRefusesTheUserAndAnotherAgentsSession(t *testing.T) {
 		Pool: state.PoolNormal, State: state.StateStarting, TokenHash: control.HashToken(token),
 	})
 	require.NoError(t, err)
-	assert.Equal(t, http.StatusForbidden, rawCall(t, p.Socket(), "", http.MethodPost, "/v1/hooks/tui", `{"session":"agy-t1-aaaaaa","event":"Stop"}`))
-	assert.Equal(t, http.StatusForbidden, rawCall(t, p.Socket(), token, http.MethodPost, "/v1/hooks/tui", `{"session":"agy-t2-bbbbbb","event":"Stop"}`))
-	assert.NotEqual(t, http.StatusForbidden, rawCall(t, p.Socket(), token, http.MethodPost, "/v1/hooks/tui", `{"session":"agy-t1-aaaaaa","event":"Stop"}`),
-		"its own session gets past the ownership check")
+	hook := func(token, session string) error {
+		_, err := control.Call(t.Context(), agentClient(p, token), api.HookTUIRoute, &api.HookTUI{Session: session, Event: "Stop"})
+		return err
+	}
+	assert.Equal(t, http.StatusForbidden, refusedStatus(hook("", "agy-t1-aaaaaa")))
+	assert.Equal(t, http.StatusForbidden, refusedStatus(hook(token, "agy-t2-bbbbbb")))
+	assert.NotEqual(t, http.StatusForbidden, refusedStatus(hook(token, "agy-t1-aaaaaa")), "its own session gets past the ownership check")
 }
 
-// readEvents reads the whole event log as token sees it.
-func readEvents(t *testing.T, socket, token string) []map[string]any {
+// refusedStatus is the status the daemon refused a call with, or 0.
+func refusedStatus(err error) int {
+	var refused *control.APIError
+	if errors.As(err, &refused) {
+		return refused.Status
+	}
+	return 0
+}
+
+// readEvents reads the whole event log as c sees it.
+func readEvents(t *testing.T, c *control.Client) []map[string]any {
 	t.Helper()
-	resp := rawRequest(t, socket, &rawReq{token: token, method: http.MethodGet, path: "/v1/events", api: api.Version})
-	defer func() { _ = resp.Body.Close() }()
-	require.Equal(t, http.StatusOK, resp.StatusCode)
+	s, err := control.OpenStream(t.Context(), c, api.EventsRoute, nil)
+	require.NoError(t, err)
+	defer func() { _ = s.Close() }()
 	var out []map[string]any
-	dec := json.NewDecoder(resp.Body)
-	for dec.More() {
+	for {
+		_, err := s.Next()
+		if errors.Is(err, io.EOF) {
+			return out
+		}
+		require.NoError(t, err)
 		var e map[string]any
-		require.NoError(t, dec.Decode(&e))
+		require.NoError(t, json.Unmarshal(s.Line(), &e))
 		out = append(out, e)
 	}
-	return out
 }
 
 // An agent following the log sees that things happened to other agents,
@@ -378,7 +295,7 @@ func TestAnAgentSeesOtherAgentsEventsRedacted(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	got := readEvents(t, p.Socket(), token)
+	got := readEvents(t, agentClient(p, token))
 	types := []string{}
 	for _, e := range got {
 		types = append(types, e["type"].(string))
@@ -390,5 +307,5 @@ func TestAnAgentSeesOtherAgentsEventsRedacted(t *testing.T) {
 	mine := got[len(got)-1]
 	assert.NotNil(t, mine["payload"], "its own events are whole")
 
-	assert.Len(t, readEvents(t, p.Socket(), ""), 6, "the user sees everything")
+	assert.Len(t, readEvents(t, userClient(p)), 6, "the user sees everything")
 }

@@ -10,8 +10,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/lowaa/go-fsm"
-	"github.com/lowaa/go-fsm/fsmtest"
+	"github.com/lowaa/go-statechart"
+	"github.com/lowaa/go-statechart/charttest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -31,12 +31,12 @@ import (
 const seedHolder = "h"
 
 // exploration is what the shared run explores.
-func exploration(t testing.TB, obs fsm.Observer[State, Event]) *fsmtest.Exploration[State, Event, *agentCtx, Effect] {
+func exploration(t testing.TB, obs statechart.Observer[State, Event]) *charttest.Exploration[State, Event, *agentCtx, Effect] {
 	leaves := make([]State, 0, len(persisted))
 	for s := range persisted {
 		leaves = append(leaves, s)
 	}
-	return &fsmtest.Exploration[State, Event, *agentCtx, Effect]{
+	return &charttest.Exploration[State, Event, *agentCtx, Effect]{
 		NewCtx:    newCtx,
 		Start:     Spawned{now()},
 		Key:       ctxKey,
@@ -46,7 +46,7 @@ func exploration(t testing.TB, obs fsm.Observer[State, Event]) *fsmtest.Explorat
 		Invariant: invariant,
 		Observer:  obs,
 		OnCommit:  moveHook(mustDefinition(t)),
-		Reach: append(leaves, LifeLive, Attaching, Finishing, Parking, Parked, Draining, EndUnderWay, Over,
+		Reach: append(leaves, LifeLive, Attaching, Finishing, Parking, Parked, Stopping, EndUnderWay, Over,
 			NoTurn, Turning, Settling),
 	}
 }
@@ -57,14 +57,14 @@ func exploration(t testing.TB, obs fsm.Observer[State, Event]) *fsmtest.Explorat
 // to reconnect, and a dead one owed its recovery. The steer only picks a
 // Tell's effect, so the started agents explore it both ways, and the
 // restores, which would double the run, explore it off.
-func seeds(t testing.TB) []fsmtest.Seed[State, *agentCtx] {
+func seeds(t testing.TB) []charttest.Seed[State, *agentCtx] {
 	def := mustDefinition(t)
 	steering := newCtx()
 	steering.Caps.MidTurnSteer = true
 	m := def.New(steering, nil)
 	_, err := m.Start(context.Background(), Spawned{now()})
 	require.NoError(t, err)
-	out := []fsmtest.Seed[State, *agentCtx]{{Snapshot: m.Snapshot(), Ctx: m.Context().Clone()}}
+	out := []charttest.Seed[State, *agentCtx]{{Snapshot: m.Snapshot(), Ctx: m.Context().Clone()}}
 	for s := range persisted {
 		c := newCtx()
 		switch s {
@@ -73,16 +73,16 @@ func seeds(t testing.TB) []fsmtest.Seed[State, *agentCtx] {
 		case Exited, Crashed:
 			c.Recovering = true
 		}
-		snap, err := def.Complete(&fsm.Snapshot[State]{Leaves: []State{s}})
+		snap, err := def.Complete(&statechart.Snapshot[State]{Leaves: []State{s}})
 		require.NoError(t, err)
-		out = append(out, fsmtest.Seed[State, *agentCtx]{Snapshot: snap, Ctx: c})
+		out = append(out, charttest.Seed[State, *agentCtx]{Snapshot: snap, Ctx: c})
 	}
 	return out
 }
 
 // run is what the shared exploration found.
 type run struct {
-	report     *fsmtest.Report[State, Event]
+	report     *charttest.Report[State, Event]
 	violations []string
 	moves      map[move]bool
 }
@@ -92,7 +92,7 @@ var (
 	theRun  *run
 )
 
-// exploreEnv turns the shared exploration on. It takes about a minute under
+// exploreEnv turns the shared exploration on. It takes a few minutes under
 // -race, so the default suite skips it and CI runs it as its own job
 // (slop-bot-explore), as does the mutation run (mutation_baseline/env),
 // whose agentfsm score rests on it.
@@ -108,7 +108,7 @@ func explored(t testing.TB) *run {
 	runOnce.Do(func() {
 		def := mustDefinition(t)
 		o := &observer{def: def, moves: map[move]bool{}}
-		r := fsmtest.Exhaust(def, exploration(t, o))
+		r := charttest.Exhaust(def, exploration(t, o))
 		t.Logf("explored %d configurations, %d events", r.Configurations, r.Events)
 		theRun = &run{report: r, violations: o.violations, moves: o.moves}
 	})
@@ -122,7 +122,7 @@ func TestEveryEventIsHandledEverywhere(t *testing.T) {
 	t.Parallel()
 	r := explored(t)
 	for _, p := range r.report.Problems {
-		if !fsmtest.IsCheckFailure(p) {
+		if !charttest.IsCheckFailure(p) {
 			t.Errorf("%v (seed %d): event %#v in %v: %v", p.Kind, p.Seed, p.Event, leavesOf(p.Snapshot), p.Err)
 		}
 	}
@@ -136,7 +136,7 @@ func TestTheInvariantsHoldEverywhere(t *testing.T) {
 	r := explored(t)
 	shown := 0
 	for _, p := range r.report.Problems {
-		if fsmtest.IsCheckFailure(p) && shown < 10 {
+		if charttest.IsCheckFailure(p) && shown < 10 {
 			shown++
 			t.Errorf("after %#v in %v: %v", p.Event, leavesOf(p.Snapshot), p.Err)
 		}
@@ -150,7 +150,7 @@ func TestTheInvariantsHoldEverywhere(t *testing.T) {
 
 // moveHook is the commit hook of every explored machine: MoveOf's row for a
 // commit must agree with what the commit says, whatever the configuration.
-func moveHook(def *Definition) fsm.CommitFunc[State, Event, *agentCtx] {
+func moveHook(def *Definition) statechart.CommitFunc[State, Event, *agentCtx] {
 	return func(_ context.Context, c *Commit) error {
 		mv, ok := MoveOf(def, c)
 		leaf, hasLeaf := def.LeafIn(c.To, Activity)
@@ -211,7 +211,7 @@ func moveHook(def *Definition) fsm.CommitFunc[State, Event, *agentCtx] {
 	}
 }
 
-func leavesOf(s *fsm.Snapshot[State]) []State {
+func leavesOf(s *statechart.Snapshot[State]) []State {
 	if s == nil {
 		return nil
 	}
@@ -220,7 +220,7 @@ func leavesOf(s *fsm.Snapshot[State]) []State {
 
 // invariant is what must hold in every configuration the agent can reach.
 // Each was a bug a review found by hand before it was written down here.
-func invariant(in fsm.View[State], c *agentCtx) error {
+func invariant(in statechart.View[State], c *agentCtx) error {
 	for _, check := range invariants {
 		if err := check.holds(in, c); err != nil {
 			return fmt.Errorf("%s: %w", check.name, err)
@@ -231,11 +231,11 @@ func invariant(in fsm.View[State], c *agentCtx) error {
 
 type check struct {
 	name  string
-	holds func(in fsm.View[State], c *agentCtx) error
+	holds func(in statechart.View[State], c *agentCtx) error
 }
 
 var invariants = []check{
-	{"an ended agent runs nothing", func(in fsm.View[State], c *agentCtx) error {
+	{"an ended agent runs nothing", func(in statechart.View[State], c *agentCtx) error {
 		switch {
 		case !in.Is(Ended):
 		// A resume that was under way as it ended is stopped as it lands.
@@ -252,13 +252,13 @@ var invariants = []check{
 		}
 		return nil
 	}},
-	{"a turn has a conversation", func(in fsm.View[State], c *agentCtx) error {
+	{"a turn has a conversation", func(in statechart.View[State], c *agentCtx) error {
 		if in.Is(Turning) && !convUp(c) {
 			return errors.New("in a turn with none")
 		}
 		return nil
 	}},
-	{"every deferred call is owed exactly once", func(in fsm.View[State], c *agentCtx) error {
+	{"every deferred call is owed exactly once", func(in statechart.View[State], c *agentCtx) error {
 		pending := []CallID{}
 		for _, p := range []CallID{c.Pending.Attach, c.Pending.HandBack} {
 			if p != 0 {
@@ -277,23 +277,23 @@ var invariants = []check{
 		}
 		return nil
 	}},
-	{"a lease taken is let go or carried into Attached", func(in fsm.View[State], c *agentCtx) error {
+	{"a lease taken is let go or carried into Attached", func(in statechart.View[State], c *agentCtx) error {
 		if c.Lease && !c.HandingOver && !in.Is(Attached) {
 			return errors.New("a lease held with no attach")
 		}
 		return nil
 	}},
-	{"an attached agent holds its lease", func(in fsm.View[State], c *agentCtx) error {
+	{"an attached agent holds its lease", func(in statechart.View[State], c *agentCtx) error {
 		// Resuming, finishing or stopping, the hand-back let it go, or a stop
 		// keeps the agent attached for the next daemon to resume.
 		if in.Is(Attached) && !c.Resuming && !c.Lease &&
-			!in.Is(Finishing) && !in.Is(Draining) && !in.Is(Ending) {
+			!in.Is(Finishing) && !in.Is(Stopping) && !in.Is(Ending) {
 			return errors.New("attached with no lease")
 		}
 		return nil
 	}},
-	{"a dead agent is owed its recovery", func(in fsm.View[State], c *agentCtx) error {
-		if in.Is(Dead) && !in.Is(Finishing) && !in.Is(Draining) && !in.Is(Ending) && !c.Recovering && !c.Resuming {
+	{"a dead agent is owed its recovery", func(in statechart.View[State], c *agentCtx) error {
+		if in.Is(Dead) && !in.Is(Finishing) && !in.Is(Stopping) && !in.Is(Ending) && !c.Recovering && !c.Resuming {
 			return errors.New("nothing will resume it")
 		}
 		return nil
@@ -315,7 +315,7 @@ var outcomes = map[Kind]bool{
 	KindRedeliverDue: true, KindWorktreesSynced: true, KindSettle: true,
 }
 
-func (o *observer) Microstep(m *fsm.Microstep[State, Event]) {
+func (o *observer) Microstep(m *statechart.Microstep[State, Event]) {
 	ev, from, to := m.Event, m.From, m.To
 	transitions := make([]string, len(m.Taken))
 	for i, tk := range m.Taken {
@@ -336,13 +336,13 @@ func (o *observer) Microstep(m *fsm.Microstep[State, Event]) {
 	if hb, ok := ev.(HandBack); ok && !hb.Raised && hb.Holder != seedHolder && slices.ContainsFunc(transitions, func(n string) bool { return n != "hand-back refused" }) {
 		fail("a hand-back from %q, not the holder, was taken: %v", hb.Holder, transitions)
 	}
-	stopping := slices.Contains(from.Leaves, Draining) || slices.Contains(from.Leaves, EndUnderWay) || slices.Contains(from.Leaves, Over)
+	stopping := slices.Contains(from.Leaves, Stopping) || slices.Contains(from.Leaves, EndUnderWay) || slices.Contains(from.Leaves, Over)
 	if _, ok := ev.(Resume); ok && stopping && slices.Contains(transitions, "resuming") {
 		fail("resumed into a stop")
 	}
 }
 
-func (o *observer) Dropped(*fsm.Drop[State, Event]) {}
+func (o *observer) Dropped(*statechart.Drop[State, Event]) {}
 
 // A move the machine makes, between recorded states.
 type move struct{ from, to state.AgentState }

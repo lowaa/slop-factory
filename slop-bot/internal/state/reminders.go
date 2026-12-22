@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/sqlitex"
+	"github.com/lowaa/slop-factory/ticketing/sqlitex"
 )
 
 // AsksToRemind returns the open asks put before before that the user

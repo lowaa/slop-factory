@@ -57,6 +57,60 @@ message GetDashboardResponse {
   int64 outstanding = 17;
   repeated ConcurrencySetting concurrency = 18;
   string retention_generation = 19;
+  // What needs the user, as `slop-bot status` has it: render these, rather
+  // than counting the lists above.
+  Attention attention = 20;
+  // Set while the user has the host cordoned or drained.
+  Host host = 21;
+}
+
+// Host is a host the user has taken out of service.
+message Host {
+  // "cordoned", "draining" or "drained".
+  string state = 1;
+  string since = 2;
+  // When a drain cuts short the turns still running; empty when it waits.
+  string deadline = 3;
+  // How many agents a draining host has, paused ones included.
+  int64 agents = 4;
+  // Those the drain still waits for.
+  repeated HostAgent left = 5;
+}
+
+// HostAgent is an agent a drain waits for.
+message HostAgent {
+  // Empty for a ticket whose agent is still being made.
+  string agent = 1;
+  string ticket = 2;
+  // "in_turn", "starting", "attached", "person_in_session", "ending" or
+  // "pausing".
+  string doing = 3;
+}
+
+// Attention is what needs the user; count is the items' counts summed.
+message Attention {
+  int64 count = 1;
+  repeated AttentionItem items = 2;
+}
+
+// AttentionItem is one thing that needs the user, or count repeats of it.
+// Its details are in the dashboard's lists, by id: questions by ask, the
+// queue by ticket, agents by agent, unread by message_ids. A stalled
+// agent's message_ids are its stall notices, which it counts as one.
+// A doctor item is in none of the lists: it carries its check and text.
+message AttentionItem {
+  // question, permission, discussion, merge, stalled, unassigned (an
+  // agent-filed ticket no one has taken), doctor (a failing check of the
+  // machine) or message.
+  string kind = 1;
+  int64 count = 2;
+  string agent = 3;
+  string ticket = 4;
+  int64 ask = 5;
+  repeated int64 message_ids = 6;
+  // A doctor item's failing check and what is wrong, which no list has.
+  string check = 7;
+  string text = 8;
 }
 
 message Repository {
@@ -80,6 +134,9 @@ message Agent {
   bool outlives_restart = 12;
   int64 wait_id = 13;
   bool merge_granted = 14;
+  // On a draining host: "paused", or what the drain waits for it to end
+  // (HostAgent.doing).
+  string drain = 15;
 }
 
 message Pool {
@@ -213,6 +270,9 @@ message Ticket {
   repeated Review reviews = 16;
   string version = 17;
   string discussion = 18;
+  repeated string needs = 19;
+  // Why this host can't start it, when it lacks some of them.
+  string unmet_needs = 20;
 }
 
 message Comment {

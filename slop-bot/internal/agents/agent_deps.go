@@ -54,6 +54,8 @@ type agentSlots interface {
 	drop(a *agent)
 	claimed(id ident.AgentID) bool
 	answer(a *agent, want intent) bool
+	keep(a *agent, live bool) bool
+	hostDraining() bool
 }
 
 // agentHost is the Manager's work an agent's effects hand on: what spans
@@ -66,6 +68,7 @@ type agentHost interface {
 	event(ctx context.Context, typ string, agent ident.AgentID, ticket ident.TicketID, payload any)
 	appendEvent(ctx context.Context, typ string, agent ident.AgentID, ticket ident.TicketID, payload any) error
 	queueUserNote(ctx context.Context, from ident.AgentID, body string) error
+	queueUserNoteOnce(ctx context.Context, from ident.AgentID, body string) error
 	notifyStall(ctx context.Context, from ident.AgentID, ticket ident.TicketID, after, tool string) error
 	reportLimit(ctx context.Context, name string, l *harness.Limit)
 	retain(ctx context.Context, id ident.AgentID)

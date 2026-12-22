@@ -63,10 +63,15 @@ type Ticket struct {
 	Urgent       bool        `json:"urgent"`
 	UrgentReason string      `json:"urgent_reason,omitempty"`
 	Background   bool        `json:"background"`
-	CreatedBy    Principal   `json:"created_by"`
-	Parent       string      `json:"parent,omitempty"`
-	Repos        []string    `json:"repos,omitempty"`
-	Comments     []Comment   `json:"comments,omitempty"`
+	// Needs are the labels a host must provide to work the ticket.
+	Needs []string `json:"needs,omitempty"`
+	// UnmetNeeds is set when this host lacks some and no machine works the
+	// ticket: why it won't start here.
+	UnmetNeeds string    `json:"unmet_needs,omitempty"`
+	CreatedBy  Principal `json:"created_by"`
+	Parent     string    `json:"parent,omitempty"`
+	Repos      []string  `json:"repos,omitempty"`
+	Comments   []Comment `json:"comments,omitempty"`
 	// Reviews are the ticket's reviews, one per repo, on reads of tickets
 	// (show and list).
 	Reviews []Review `json:"reviews,omitempty"`
@@ -158,20 +163,21 @@ type Blockers struct {
 	Blocks    []BlockerEdge `json:"blocks"`
 }
 
-// NewTicket is POST /v1/tickets.
+// NewTicket is a CreateTicket request.
 type NewTicket struct {
-	Title        string    `json:"title"`
-	Body         string    `json:"body,omitempty"`
-	Status       string    `json:"status,omitempty"`
-	Agent        AgentSpec `json:"agent"`
+	Title  string    `json:"title"`
+	Body   string    `json:"body,omitempty"`
+	Status string    `json:"status,omitempty"`
+	Agent  AgentSpec `json:"agent"`
 	// AutoMerge is a pointer so an omitted value can take config's
 	// auto_merge_default while an explicit false still overrides it.
-	AutoMerge    *bool     `json:"auto_merge,omitempty"`
-	Urgent       bool      `json:"urgent,omitempty"`
-	UrgentReason string    `json:"urgent_reason,omitempty"`
-	Background   bool      `json:"background,omitempty"`
-	Repos        []string  `json:"repos,omitempty"`
-	BlockedOn    []string  `json:"blocked_on,omitempty"`
+	AutoMerge    *bool    `json:"auto_merge,omitempty"`
+	Urgent       bool     `json:"urgent,omitempty"`
+	UrgentReason string   `json:"urgent_reason,omitempty"`
+	Background   bool     `json:"background,omitempty"`
+	Needs        []string `json:"needs,omitempty"`
+	Repos        []string `json:"repos,omitempty"`
+	BlockedOn    []string `json:"blocked_on,omitempty"`
 	// Assign, when true, assigns the ticket to slop-bot's user.
 	Assign bool `json:"assign,omitempty"`
 	// Debt are the debt log items the ticket pays down: open, and paid down
@@ -184,7 +190,7 @@ type NewTicket struct {
 	Parent string `json:"parent,omitempty"`
 }
 
-// TicketChange is PATCH /v1/tickets/{id}; absent fields are left alone.
+// TicketChange is an UpdateTicket request; absent fields are left alone.
 type TicketChange struct {
 	Title        *string          `json:"title,omitempty"`
 	Body         *string          `json:"body,omitempty"`
@@ -194,29 +200,30 @@ type TicketChange struct {
 	Urgent       *bool            `json:"urgent,omitempty"`
 	UrgentReason string           `json:"urgent_reason,omitempty"`
 	Background   *bool            `json:"background,omitempty"`
+	Needs        *[]string        `json:"needs,omitempty"`
 	Repos        *[]string        `json:"repos,omitempty"`
 	Comment      *string          `json:"comment,omitempty"`
 }
 
-// Assign is POST /v1/tickets/{id}/assign. A blank Assignee unassigns; "me"
+// Assign is an AssignTicket request. A blank Assignee unassigns; "me"
 // is slop-bot's user.
 type Assign struct {
 	Assignee string `json:"assignee"`
 }
 
-// NewComment is POST /v1/tickets/{id}/comments.
+// NewComment is a CommentOnTicket request.
 type NewComment struct {
 	Body string `json:"body"`
 }
 
-// ReviewDecision is POST /v1/tickets/{id}/decision: a person's review
-// decision on an epic or task waiting for one.
+// ReviewDecision is a person's review decision on an epic or task waiting for
+// one.
 type ReviewDecision struct {
 	Action  string `json:"action"`
 	Comment string `json:"comment,omitempty"`
 }
 
-// NewBlocker is POST /v1/tickets/{id}/blockers.
+// NewBlocker is an AddBlocker request.
 type NewBlocker struct {
 	On string `json:"on"`
 }

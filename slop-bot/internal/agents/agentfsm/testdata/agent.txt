@@ -1,6 +1,8 @@
 Agent (parallel)
   Activity (composite) initial Live
     hand-back refused: on HandBack (internal) [hand-back refused] do refuse
+    paused, its turn to pick up: on ResumeFailed -> Idle [nothing to take back, draining, mid-turn] do drop the conversation, queue for a slot
+    paused: on ResumeFailed (internal) [nothing to take back, draining, waiting] do drop the conversation
     not resumed: on ResumeFailed -> Released [resume current, not stopping] do give up
     not resumed: stopping: on ResumeFailed (internal) [resume current, stopping] do drop the conversation
     on ResumeFailed (ignore) [else]
@@ -39,6 +41,7 @@ Agent (parallel)
     on End (ignore)
     on EndWorkDone (ignore)
     on Restored (ignore)
+    on PauseCut (ignore)
     Live (composite) initial Starting
       turn started: on TurnStarted -> BusyChoice [current conversation]
       on TurnStarted (ignore) [else]
@@ -60,6 +63,7 @@ Agent (parallel)
       stopped too many times without saying why: on Settle -> Stalled [nudged out] do tell the user it's stalled
       ended: on HarnessExited -> Done [ending] do clean up
       attach abandoned: on HarnessExited -> Attached [attach given up] do hand back
+      turn cut short: on HarnessExited -> Idle [stopped mid-turn] do tell the agent, queue for a slot
       joined exit: on HarnessExited (internal) [joined session quit] do joined session gone
       exit 0: on HarnessExited -> Exited [exit 0] do tell the user, recover
       exit non-zero: on HarnessExited -> Crashed [exit non-zero] do tell the user, recover
@@ -74,7 +78,7 @@ Agent (parallel)
       resuming: on Resume (internal) [resumable, within its recoveries] do resume the conversation
       resume dropped: on Resume (internal) [else] do drop the recovery
       resumed while stopping: on Resumed (internal) [resume current, stopping] do let go
-      resumed: on Resumed (internal) [resume current, not stopping] do resumed, deliver
+      resumed: on Resumed (internal) [resume current, not stopping] do resumed, deliver, or go on with its turn
       on Resumed (ignore) [else]
       given up: on GiveUp -> Released [no conversation, not held] do give up
       give-up dropped: on GiveUp (internal) [else] do drop the recovery
@@ -121,6 +125,8 @@ Agent (parallel)
         WaitingMerge (leaf)
         Stalled (leaf)
           active again: on Progress -> BusyChoice [current conversation]
+          its turn cut short: on PauseCut -> BusyChoice [in a turn of its own]
+          on PauseCut (ignore) [else]
           on Progress (ignore) [else]
         LimitWait (leaf)
           plan limit cleared: on LimitCleared -> Idle [ready to retry] do notify of the reset, deliver
@@ -146,7 +152,7 @@ Agent (parallel)
       died too often: on Resume (internal) [resumable, died too often] do give up
       resuming: on Resume (internal) [resumable, within its recoveries] do resume the conversation
       resume dropped: on Resume (internal) [else] do drop the recovery
-      resumed: on Resumed -> Idle [resume current, not stopping] do resumed, deliver
+      resumed: on Resumed -> Idle [resume current, not stopping] do resumed, deliver, or go on with its turn
       resumed while stopping: on Resumed (internal) [resume current, stopping] do let go
       on Resumed (ignore) [else]
       given up: on GiveUp -> Released [no conversation, not held] do give up
@@ -173,8 +179,10 @@ Agent (parallel)
     on EndWorkDone (ignore) [else]
     on AttachAbandoned (ignore)
     on ParkChosen (ignore)
+    on PauseChosen (ignore)
+    on PauseCut (ignore)
     on ParkRefused (ignore)
-    on DrainBegun (ignore)
+    on StopBegun (ignore)
     on FinishBegun (ignore)
     on Wake (ignore)
     on Tell (ignore)
@@ -182,11 +190,14 @@ Agent (parallel)
     on ReposAdded (ignore)
     on Restored (ignore)
     Overridable (composite) initial LifeLive
-      draining: on DrainBegun -> Draining do let go
+      stopping: on StopBegun -> Stopping do let go
       LifeLive (leaf)
         attaching: on Attach -> Attaching [hands over] do stop for the attach
         finishing: on FinishBegun -> Finishing
         parking: on ParkChosen -> Parking [parkable] do stop to park
+        pausing: on PauseChosen -> Parking [pausable] do stop to park
+        cutting its turn short: on PauseCut -> Parking [in a turn of its own] do interrupt, stop to park
+        paused: on ResumeFailed -> Parked [nothing to take back, draining] do mark parked
       Attaching (leaf)
         attach given up: on AttachAbandoned (internal) [attach stopping] do note the attach given up
         on AttachAbandoned (ignore) [else]
@@ -219,7 +230,7 @@ Agent (parallel)
         on ResumeFailed (ignore) [else]
         given up: on GiveUp -> Ending
         on Resumed (ignore) [else]
-    Draining (leaf)
+    Stopping (leaf)
       park refused: on ParkRefused (internal) do unmark parked, park over
       parked: on HarnessExited (internal) [a park's stop] do record
       handed over: on HandOverReady (internal) [hand-over current] do answer the attach
@@ -287,7 +298,9 @@ Agent (parallel)
       on SlotServed (ignore)
       on YieldRequested (ignore)
       on ParkChosen (ignore)
-      on DrainBegun (ignore)
+      on PauseChosen (ignore)
+      on PauseCut (ignore)
+      on StopBegun (ignore)
       on End (ignore)
       on Delivered (ignore)
       on DeliveryWaiting (ignore)

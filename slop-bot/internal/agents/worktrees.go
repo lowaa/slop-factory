@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
@@ -46,9 +47,16 @@ type WorktreeEntry struct {
 	Status   WorktreeStatus
 	// Reasons it would be kept; for an ended agent's only.
 	Reasons []worktree.Reason
+	// Landed is the work in it that isn't one of them: on no remote, but
+	// landed; for an ended agent's only.
+	Landed []worktree.Landing
 	// Err is a check that couldn't be made (WorktreeUnchecked).
 	Err error
 }
+
+// worktreeChecks is how many worktrees ListWorktrees checks at once: a check
+// may wait on a forge, so one at a time a long list would take minutes.
+const worktreeChecks = 8
 
 // ListWorktrees is every worktree state.db records, oldest agent first. A
 // live agent's isn't checked: it is in use, and cleaned up when the ticket
@@ -59,10 +67,17 @@ func (m *Manager) ListWorktrees(ctx context.Context) ([]*WorktreeEntry, error) {
 		return nil, err
 	}
 	out := make([]*WorktreeEntry, 0, len(held))
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	slots := make(chan struct{}, worktreeChecks)
 	for _, h := range held {
 		e := &WorktreeEntry{Agent: h.agent, Worktree: h.recorded, Status: WorktreeInUse}
 		if h.agent.EndedAt != nil {
-			m.check(ctx, e, h.wt)
+			slots <- struct{}{}
+			wg.Go(func() {
+				defer func() { <-slots }()
+				m.check(ctx, e, h.wt)
+			})
 		}
 		out = append(out, e)
 	}
@@ -70,7 +85,12 @@ func (m *Manager) ListWorktrees(ctx context.Context) ([]*WorktreeEntry, error) {
 }
 
 func (m *Manager) check(ctx context.Context, e *WorktreeEntry, wt *worktree.Worktree) {
-	e.Reasons, e.Err = m.opts.Worktrees.Check(ctx, e.Agent.Ticket, wt)
+	found, err := m.opts.Worktrees.Check(ctx, e.Agent.Ticket, wt)
+	if err != nil {
+		e.Err = err
+	} else {
+		e.Reasons, e.Landed = found.Reasons, found.Landed
+	}
 	released := false
 	if e.Agent.State == state.StateReleased {
 		var err error

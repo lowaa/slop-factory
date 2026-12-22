@@ -113,6 +113,11 @@ func TestABadAfterIsRefusedNotReadAsTheStart(t *testing.T) {
 	}
 	_, err := control.OpenStream(context.Background(), userClient(p), api.WatchRoute, nil, control.Params("t1-aaaaaa"), control.Query(url.Values{"after": {"x"}}))
 	assert.ErrorIs(t, err, control.ErrBadRequest)
+	// A transcript's are counts, which the CLI sends as numbers.
+	for _, name := range []string{"after", "tail"} {
+		_, err = control.OpenStream(context.Background(), userClient(p), api.TranscriptRoute, nil, control.Params("t1-aaaaaa"), control.Query(url.Values{name: {"-1"}}))
+		assert.ErrorIs(t, err, control.ErrBadRequest, name)
+	}
 }
 
 // Reading the inbox marks nothing: a reader that loses the answer reads the

@@ -93,22 +93,7 @@ func (b *bgRun) stop() int {
 // ending as if there were nothing more to see.
 func TestFollowsCarryOnThroughADaemonRestart(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []struct {
-		name string
-		// Whether the daemon is one from before the RPCs, before the restart
-		// and after it.
-		before, after bool
-	}{{name: "the same build"}, {name: "an upgrade", before: true}, {name: "a rollback", after: true}} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			followsCarryOn(t, tc.before, tc.after)
-		})
-	}
-}
-
-func followsCarryOn(t *testing.T, before, after bool) {
 	h := newHarness(t)
-	h.beforeRPCs = before
 	e := newE2EFrom(t, h, "", nil)
 	s, _ := e.started()
 	e.agent(s, "tell", "user", "before the restart")
@@ -124,7 +109,6 @@ func followsCarryOn(t *testing.T, before, after bool) {
 	e.awaitOutput(transcript.out, `"pos":1`)
 
 	e.stop()
-	h.beforeRPCs = after
 	e.restart()
 	for _, b := range []*bgRun{inbox, watch, transcript} {
 		e.awaitOutput(b.err, "lost the daemon; reconnecting")

@@ -4,7 +4,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/lowaa/go-fsm"
+	"github.com/lowaa/go-statechart"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 
@@ -84,6 +84,10 @@ type agentCtx struct {
 	// Yielding prevents repeated requests in one turn. A cooperative
 	// stop needs a continuation when capacity returns, even with no nudges.
 	Yielding bool
+	// Begun is a turn begun since this daemon took the agent on: a kick-off
+	// heard of after that is of a turn already counted. Not persisted: only
+	// the daemon that started an agent kicks it off.
+	Begun bool
 	// Nudges counts the nudges in a row: the agent stopped without saying
 	// why. A delivery of anything but nudges ends the run. Persisted.
 	Nudges int
@@ -150,9 +154,16 @@ type agentCtx struct {
 	// FinishOwed is a Finish gone out whose outcome hasn't come. The Finish
 	// took the declaration, so no settle or hand-back issues a second.
 	FinishOwed bool
-	// ParkStopping is a park's stop under way, which a drain may overtake:
+	// ParkStopping is a park's stop under way, which a daemon stop may overtake:
 	// its exit still records the park.
 	ParkStopping bool
+	// AdoptOnly is a resume under way that starts nothing (Resume.AdoptOnly).
+	AdoptOnly bool
+	// TurnSince is when the turn under way began.
+	TurnSince time.Time
+	// RefusedAt is when a person in the TUI session last refused a park,
+	// since the last turn began.
+	RefusedAt time.Time
 	// EndReason is why an end under way ends the agent, for its record.
 	EndReason string
 	// EndKeeps is an end under way that keeps the worktrees (End.Keep).
@@ -168,15 +179,15 @@ type agentCtx struct {
 	// or the agent is handed back.
 	Lease bool
 	// Recovering is a Recover gone out: the owner's recovery owes a Resume
-	// or a GiveUp.
+	// or a GiveUp, unless the conversation comes up first.
 	Recovering bool
-	Gens       fsm.Generations[GenName]
+	Gens       statechart.Generations[GenName]
 	// left is the Activity leaf a microstep is leaving, so the leaf it
 	// enters can tell a move from a return to the same leaf.
 	left State
 }
 
-// Clone implements fsm.Cloner, deeply.
+// Clone implements statechart.Cloner, deeply.
 func (c *agentCtx) Clone() *agentCtx {
 	d := *c
 	d.Gens = c.Gens.Clone()

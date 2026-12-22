@@ -29,12 +29,12 @@ const (
 	// and the next starts there with a handover.
 	EventMoved EventType = "ticket.moved" // MovedPayload
 	// The ticket feed's changes, recorded for the activity view.
-	EventTicketCreated          EventType = "ticket.created"           // TicketFeedPayload
-	EventTicketUpdated          EventType = "ticket.updated"           // TicketFeedPayload
-	EventTicketAssigned         EventType = "ticket.assigned"          // TicketFeedPayload
-	EventTicketCommented        EventType = "ticket.commented"         // TicketFeedPayload
-	EventTicketBlockersChanged  EventType = "ticket.blockers_changed" // TicketFeedPayload
-	EventTicketUnblocked        EventType = "ticket.unblocked"         // TicketFeedPayload
+	EventTicketCreated         EventType = "ticket.created"          // TicketFeedPayload
+	EventTicketUpdated         EventType = "ticket.updated"          // TicketFeedPayload
+	EventTicketAssigned        EventType = "ticket.assigned"         // TicketFeedPayload
+	EventTicketCommented       EventType = "ticket.commented"        // TicketFeedPayload
+	EventTicketBlockersChanged EventType = "ticket.blockers_changed" // TicketFeedPayload
+	EventTicketUnblocked       EventType = "ticket.unblocked"        // TicketFeedPayload
 	// EventSyncFailed is a ticket whose agent couldn't be brought in step with
 	// it, to be tried again. Its payload is a SyncFailedPayload.
 	EventSyncFailed EventType = "ticket.sync_failed"
@@ -62,6 +62,11 @@ const (
 	// EventDefaultHarnessChanged is the default harness switched, or reset,
 	// at run time.
 	EventDefaultHarnessChanged EventType = "default_harness.changed" // DefaultHarnessChangedPayload
+	// The host cordoned, draining, drained, and back in service (HostPayload).
+	EventHostCordoned   EventType = "host.cordoned"
+	EventHostDraining   EventType = "host.draining"
+	EventHostDrained    EventType = "host.drained"
+	EventHostUncordoned EventType = "host.uncordoned"
 	// EventConfigReloaded is the config file reloaded into the running
 	// daemon.
 	EventConfigReloaded EventType = "config.reloaded" // ConfigReloadedPayload
@@ -104,6 +109,12 @@ type StatePayload struct {
 	From   string `json:"from"`
 	To     string `json:"to"`
 	Reason string `json:"reason,omitempty"`
+}
+
+// HostPayload is the host events'.
+type HostPayload struct {
+	// Deadline is when a drain cuts short the turns still running.
+	Deadline time.Time `json:"deadline,omitzero"`
 }
 
 // QueuedPayload is EventQueued's.

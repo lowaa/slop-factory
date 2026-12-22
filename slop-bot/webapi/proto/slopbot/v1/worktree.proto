@@ -35,12 +35,22 @@ message Worktree {
   // What removing it would lose.
   repeated WorktreeReason reasons = 8;
   string error = 9;
+  // Work in it that is on no remote but has landed.
+  repeated WorktreeLanding landed = 10;
 }
 
 message WorktreeReason {
   // "uncommitted", "untracked", "unpushed", "locked", "nested" or
   // "in_progress".
   string kind = 1;
+  string detail = 2;
+}
+
+// WorktreeLanding is work that landed on the default branch squashed or
+// rebased, so not as its own commits.
+message WorktreeLanding {
+  // Its tip, the way back to it once its branch is deleted.
+  string commit = 1;
   string detail = 2;
 }
 
@@ -60,4 +70,5 @@ message CleanedWorktree {
   bool removed = 3;
   repeated WorktreeReason reasons = 4;
   string error = 5;
+  repeated WorktreeLanding landed = 6;
 }
