@@ -20,6 +20,7 @@ updates:
   # moves in the same pull request (dev-tools/lint/README.md).
   - package-ecosystem: gomod
     directories:
+      - /dev-tools/gate
       - /dev-tools/lint
       - /dev-tools/mutation
       - /dev-tools/quality

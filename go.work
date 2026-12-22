@@ -11,6 +11,7 @@
 go 1.27.5
 
 use (
+	./dev-tools/gate
 	./dev-tools/mutation
 	./dev-tools/quality
 	./slop-bot

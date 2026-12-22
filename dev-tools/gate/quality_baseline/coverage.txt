@@ -1,0 +1,9 @@
+# Statement coverage: <package> <percent>, then the total. Written by
+# quality.sh; see dev-tools/quality/README.md.
+./cmd/gate 94.2
+./internal/ledger 89.0
+./internal/proc 93.5
+./internal/queue 100.0
+./internal/runlog 98.1
+./internal/settings 100.0
+total 94.8

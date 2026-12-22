@@ -1,0 +1,55 @@
+{
+  "wall_seconds": 12.33,
+  "slowest": [
+    {
+      "package": "./internal/queue",
+      "test": "TestTheFirstInLineIsNotStarved",
+      "seconds": 10.71
+    },
+    {
+      "package": "./cmd/gate",
+      "test": "TestManyGatesNeverExceedTheBudget",
+      "seconds": 4.98
+    },
+    {
+      "package": "./internal/ledger",
+      "test": "TestManyRunsNeverExceedTheBudget",
+      "seconds": 2.05
+    },
+    {
+      "package": "./internal/queue",
+      "test": "TestTheIncidentWithoutItsRules",
+      "seconds": 1.06
+    },
+    {
+      "package": "./internal/proc",
+      "test": "TestMemoryIsTheWholeTrees",
+      "seconds": 0.67
+    },
+    {
+      "package": "./internal/proc",
+      "test": "TestMemoryOfNothing",
+      "seconds": 0.42
+    },
+    {
+      "package": "./internal/proc",
+      "test": "TestUsageIsTheWholeTrees",
+      "seconds": 0.32
+    },
+    {
+      "package": "./cmd/gate",
+      "test": "TestHistoryIsKeptShort",
+      "seconds": 0.24
+    },
+    {
+      "package": "./cmd/gate",
+      "test": "TestUrgentFromTheFlagOrTheEnvironment",
+      "seconds": 0.23
+    },
+    {
+      "package": "./cmd/gate",
+      "test": "TestStatus",
+      "seconds": 0.15
+    }
+  ]
+}

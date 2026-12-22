@@ -1,0 +1,179 @@
+# gate
+
+`gate <command>` runs a heavy check once this machine has the cores and
+memory it needs. It is for a machine that several people or agents share,
+where two full test suites at once starve each other and fail on their
+deadlines.
+
+It waits until the command's share is free, reserves it, runs the command and
+passes its exit code through. There is no daemon, network or database, and it
+depends on nothing else in this repo. Nothing here may need it either: no
+`test.sh` and no CI job calls it.
+
+```sh
+gate slop-bot/test.sh                   # sized by what its last runs used
+gate --cpus 8 --mem 10 e2e/run.sh       # containers: say what it needs
+gate --expect 85 ./soak.sh -for 85m     # say how long, where it varies
+gate --status                           # what is running and waiting
+gate --history                          # the last day's waits
+gate --history slop-bot/test.sh         # what was learnt for a command
+```
+
+## Install
+
+With Go installed, from a checkout:
+
+```sh
+cd dev-tools/gate
+CGO_ENABLED=0 GOWORK=off go build -trimpath -o ~/.local/bin/gate ./cmd/gate
+```
+
+That is one static binary, which can be copied to another machine of the same
+kind. `~/.local/bin` must be on `PATH`. The defaults come from the machine;
+see [Settings](#settings) to change them.
+
+## Options
+
+| Option | |
+| --- | --- |
+| `--cpus N`, `--mem GB` | what it needs, instead of what was learnt. More than the budget counts as all of it |
+| `--expect MINUTES` | how long it should take, instead of what was learnt. Only for the order of the line: it isn't stopped after them |
+| `--all` | the whole budget: only for a run that must be alone, such as a benchmark |
+| `--urgent` | go ahead of every run that isn't. `GATE_URGENT=1` does the same, and `--urgent=false` undoes that |
+| `--timeout MINUTES` | stop the run after this long (default 120), with exit code 124 |
+| `--status` | what is running, then what is waiting, first in line first. `-o json` for other tools |
+| `--history [COMMAND]` | the last day's waits by job, or what was learnt for a command run from this directory |
+
+Options come before the command; everything after it is the command's.
+
+Exit codes are the command's own, except 124 (stopped by `--timeout`), 127
+(the command couldn't be started), 128 and the signal's number (stopped by a
+signal), 2 (wrong options or settings) and 1 (the ledger can't be used).
+
+A `gate` inside a `gate` runs its command straight away, as its share is
+reserved already. Stopping `gate` stops the command's whole process group:
+SIGTERM, then SIGKILL after 30 seconds. A process that starts a session of
+its own gets away. The command runs 5 steps nicer than `gate` itself.
+
+## How it decides
+
+**Size and length.** A job is a command in a repo: `t12-app` and `t34-app`,
+two tickets' worktrees of `app`, count as one. It reserves the most that its
+last 5 good runs used (cores on average, memory at its peak plus a quarter),
+and should take as long as the longest of them. A job it doesn't know gets
+the default. Work inside containers belongs to the Docker daemon and can't be
+seen, so a run that seems to use next to nothing keeps the default too: give
+`--cpus` and `--mem`.
+
+A command whose arguments change each time never has a known length. Give
+`--expect`: it lets others use the wait before a big run instead of guessing.
+
+**The budget** is 4/5 of the cores and 5/8 of the memory. A run reserves its
+average use, and Go suites burst well above theirs: with every core handed
+out, two of them starve each other.
+
+**The line.** Oldest first, with these exceptions:
+
+1. Urgent runs go ahead of the rest, and nobody may delay one.
+2. While a caller's running runs hold a quarter of the budget, its waiting
+   runs line up behind other callers'. A caller is a Git worktree. So one
+   with a queue of long runs can't keep the machine.
+3. A run that fits may pass bigger ones ahead of it that don't. Once the
+   first of those has waited 5 minutes it is due, and only a run that won't
+   delay it may pass: one that is done before it can start, or that fits
+   beside it. Only the first due run is protected, as protecting them all
+   leaves cores idle.
+4. Where nobody knows when the runs in its way end, a due run can hold others
+   back for 10 minutes more. Then runs known to take at most 10 minutes, or
+   of unknown length, may pass. Runs that passed it don't count as a reason
+   for more to: once only they are in its way, nobody passes and it is next.
+   So it waits for the longest of them at most.
+
+## Settings
+
+`~/.config/slop-gate/config` (or `$XDG_CONFIG_HOME/slop-gate/config`, or the
+file `GATE_CONFIG` names) holds `key = value` lines, with `#` comments. An
+environment variable wins over it. Every `gate` on a machine should agree, so
+prefer the file, and a wrong setting is an error.
+
+| Key | Environment | Default |
+| --- | --- | --- |
+| `cpus` | `GATE_CPUS` | 4/5 of the cores |
+| `mem_gb` | `GATE_MEM_GB` | 5/8 of the memory; 8 where that can't be read |
+| `default_cpus` | `GATE_DEFAULT_CPUS` | 4 |
+| `default_mem_gb` | `GATE_DEFAULT_MEM_GB` | 4 |
+| `pass_seconds` | `GATE_PASS_SECONDS` | 300: how long smaller runs may pass a waiting one freely |
+| `hold_seconds` | `GATE_HOLD_SECONDS` | 600: how much longer it may hold them back on a guess, and the longest known run that may then pass |
+| | `GATE_DIR` | `~/.cache`: the ledger is `slop-gates.d` in it |
+| | `GATE_LOG` | `~/.local/state/slop-gate/runs.jsonl` |
+| | `GATE_URGENT` | `0` |
+
+```ini
+# This machine also runs a database.
+cpus = 12
+mem_gb = 24
+```
+
+## Files
+
+**The ledger** has a file per run that is running or waiting, and a mutex.
+Each `gate` keeps its own file locked for as long as it lives, so a file
+whose lock is free was left by a run that died, and the next one to look
+removes it. The directory must be on a local disk.
+
+**The log** has a JSON line per finished run. Deleting it only forgets what
+was learnt.
+
+Both are shared with the Python script that came before this tool, so the
+two can run side by side: don't change the names, locks or fields while it is
+in use. The script keeps to the budget but doesn't know exceptions 2 and 4 or
+the config file, so set `GATE_CPUS` and `GATE_MEM_GB` for it. A run behind a
+plain `flock` on `~/.cache/slop-gates.lock` counts as 8 cores and 8 GB.
+
+`--status -o json`:
+
+```json
+{
+  "budget": {"cpus": 16, "mem_gb": 40},
+  "reserved": {"cpus": 6, "mem_gb": 5},
+  "runs": [
+    {
+      "state": "running",
+      "urgent": false,
+      "since": "2026-01-02T03:04:05Z",
+      "expected_seconds": 240,
+      "cpus": 6,
+      "mem_gb": 5,
+      "pid": 1234,
+      "cwd": "/work/t12-app",
+      "command": "./test.sh",
+      "note": "pid 1234 in /work/t12-app: ./test.sh"
+    }
+  ]
+}
+```
+
+`since` is when it started, or joined the line. `expected_seconds` is `null`
+where it isn't known.
+
+## macOS
+
+It builds, and the line, the reservations and stopping a run work the same
+way. What needs Linux:
+
+- Memory isn't measured, so a run reserves the default unless told, and the
+  budget is 8 GB: set `mem_gb`.
+- When `gate` itself is killed with SIGKILL its share is freed, but its
+  command keeps running.
+
+CI only checks that it compiles there.
+
+## Tests
+
+`./test.sh`: lint, `gofmt`, `go vet` for both platforms, then
+`go test -race`. The order of the line is tested as a pure function, and by
+playing simulated days through it. The rest runs real processes, and ends
+with many gates at once that count their own use, apart from the ledger.
+
+`GATE_SCRIPT=<path> ./test.sh` also runs the tests that pair `gate` with the
+Python script. It isn't in this repo, so they are skipped without it.
