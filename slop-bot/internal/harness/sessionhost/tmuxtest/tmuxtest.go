@@ -62,10 +62,9 @@ func Host(t *testing.T, opts *sessionhost.TmuxOptions) *sessionhost.Tmux {
 // a pipe only this process writes: the pipe closes when the process ends,
 // and the read returns. Its own session keeps it out of what ends the
 // test: a terminal's interrupt, which reaches the test's group, and a
-// runner that kills the test's whole session (dev-tools/mutation's
-// mutation.sh does, to leave nothing running), which would otherwise end
-// the guard with the test and leave the server. release ends it once the
-// cleanup has killed the server.
+// runner that kills the test's whole session to leave nothing running,
+// which would otherwise end the guard with the test and leave the server.
+// release ends it once the cleanup has killed the server.
 func guard(t *testing.T, host *sessionhost.Tmux) (release func()) {
 	t.Helper()
 	argv := host.AttachCommand("")

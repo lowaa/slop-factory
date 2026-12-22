@@ -60,10 +60,9 @@ func TestAServerOutlivesNoTestProcess(t *testing.T) {
 	}, time.Minute, 10*time.Millisecond, "the server outlived its test process")
 }
 
-// A runner that kills the test's whole session (mutation.sh does, so that
-// nothing a killed run started goes on running) takes the server with it
-// too: the guard is in a session of its own, so it outlives the kill and
-// does its job.
+// A runner that kills the test's whole session, so that nothing a killed
+// run started goes on running, takes the server with it too: the guard is
+// in a session of its own, so it outlives the kill and does its job.
 func TestAServerOutlivesNoKilledSession(t *testing.T) {
 	if socket := os.Getenv(sessionSocket); socket != "" {
 		host := Host(t, &sessionhost.TmuxOptions{Socket: socket})
@@ -95,7 +94,7 @@ func TestAServerOutlivesNoKilledSession(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "started\n", string(buf))
 
-	// Everything in the child's session, as mutation.sh's cleanup kills it.
+	// Everything in the child's session, as such a runner kills it.
 	// #nosec G204 -- the child's own session id
 	require.NoError(t, exec.Command("pkill", "-KILL", "-s", strconv.Itoa(child.Process.Pid)).Run())
 	_ = child.Wait()
