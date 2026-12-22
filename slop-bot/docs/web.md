@@ -502,10 +502,10 @@ The developer can also use CLI `artifact show` and `artifact get` by ID.
 
 GET or HEAD either `/media/attachments/{id}/content` or
 `/media/tickets/{ticket}/{id}/content`. Escape each path segment. Single
-byte ranges support seeking. The local store streams sequentially, so a
-late range reads and discards the prefix on the server. Replace `content`
-with `download` to force a binary attachment. Only recognized raster image,
-audio and video signatures are eligible for inline playback. Other bytes,
+byte ranges support seeking, and a late range costs no more than an early
+one. Replace `content` with `download` to force a binary attachment. Only
+recognized raster image, audio and video signatures are eligible for inline
+playback. Other bytes,
 including HTML, SVG and Markdown, always use a binary attachment. Fetch
 text as data for a safe renderer. Never insert raw markup or navigate to an
 active blob URL on this origin. No preview files are required.
