@@ -1,7 +1,7 @@
 // Package agentfsm is an agent's state machine as a go-statechart definition:
 // three parallel regions, their events, guards and effects. Activity is what
 // the agent does or waits on, and is what state.db records; Lifecycle is an
-// attach, a finish, a park, a drain or an end under way; Turn is the
+// attach, a finish, a park, a daemon stop or an end under way; Turn is the
 // conversation's turn, and the fetch of the facts its end settles on. It is
 // pure: the owner runs the effects and posts their outcomes back as events.
 package agentfsm
@@ -47,14 +47,14 @@ const (
 	Done
 
 	Lifecycle
-	// Overridable is every Lifecycle state a drain overtakes.
+	// Overridable is every Lifecycle state a daemon stop overtakes.
 	Overridable
 	LifeLive
 	Attaching
 	Finishing
 	Parking
 	Parked
-	Draining
+	Stopping
 	Ending
 	// EndUnderWay is an end whose work (the worktrees, the records) the
 	// owner hasn't finished; Over is that work done.
@@ -76,7 +76,7 @@ var stateNames = [...]string{
 	Attached: "Attached", Dead: "Dead", Exited: "Exited", Crashed: "Crashed", Ended: "Ended",
 	Released: "Released", Done: "Done", Lifecycle: "Lifecycle",
 	Overridable: "Overridable", LifeLive: "LifeLive", Attaching: "Attaching", Finishing: "Finishing",
-	Parking: "Parking", Parked: "Parked", Draining: "Draining", Ending: "Ending", EndUnderWay: "EndUnderWay", Over: "Over", Turn: "Turn",
+	Parking: "Parking", Parked: "Parked", Stopping: "Stopping", Ending: "Ending", EndUnderWay: "EndUnderWay", Over: "Over", Turn: "Turn",
 	NoTurn: "NoTurn", Turning: "Turning", Settling: "Settling",
 }
 

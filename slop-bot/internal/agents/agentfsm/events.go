@@ -53,7 +53,9 @@ const (
 	KindYieldRequested
 	KindLimitCleared
 	KindParkChosen
-	KindDrainBegun
+	KindPauseChosen
+	KindPauseCut
+	KindStopBegun
 	KindEnd
 
 	// The outcomes of effects, and the owner's recovery.
@@ -98,7 +100,8 @@ var kindNames = [...]string{
 	KindAttachAbandoned: "AttachAbandoned", KindHandBack: "HandBack", KindBlockersChanged: "BlockersChanged",
 	KindBlockersTold: "BlockersTold",
 	KindReposAdded:   "ReposAdded", KindWake: "Wake", KindSlotServed: "SlotServed", KindYieldRequested: "YieldRequested", KindLimitCleared: "LimitCleared", KindParkChosen: "ParkChosen",
-	KindDrainBegun: "DrainBegun", KindEnd: "End", KindSettleFacts: "SettleFacts", KindDelivered: "Delivered",
+	KindPauseChosen: "PauseChosen", KindPauseCut: "PauseCut",
+	KindStopBegun: "StopBegun", KindEnd: "End", KindSettleFacts: "SettleFacts", KindDelivered: "Delivered",
 	KindDeliveryWaiting: "DeliveryWaiting", KindDeliveryHeld: "DeliveryHeld",
 	KindDeliveryUnsubmitted: "DeliveryUnsubmitted", KindDeliveryFailed: "DeliveryFailed", KindParkRefused: "ParkRefused",
 	KindHandOverReady: "HandOverReady", KindHandOverFailed: "HandOverFailed",
@@ -335,8 +338,16 @@ type SlotServed struct{ When }
 // ParkChosen is the scheduler picking the agent to stop, to free a process.
 type ParkChosen struct{ When }
 
-// DrainBegun is a daemon stop.
-type DrainBegun struct{ When }
+// PauseChosen is the scheduler stopping the agent because its host is being
+// drained: as a park, but whatever the agent waits on.
+type PauseChosen struct{ When }
+
+// PauseCut is a drain's timeout: the turn under way is interrupted, and the
+// agent paused.
+type PauseCut struct{ When }
+
+// StopBegun is a daemon stop.
+type StopBegun struct{ When }
 
 // End is the agent ending for good because its ticket ended (done, by the
 // agent or a person, or cancelled), or moved to another harness: it ends
@@ -458,6 +469,8 @@ type Resume struct {
 	// Recovery is a resume after the harness died: it is counted, and past
 	// Policy.Recoveries in a row slop-bot gives up on the agent instead.
 	Recovery bool
+	// AdoptOnly is a resume while the host drains (ResumeConv.AdoptOnly).
+	AdoptOnly bool
 }
 
 // Resumed is a conversation started by ResumeConv. Adopted is a session
@@ -466,6 +479,9 @@ type Resumed struct {
 	When
 	Gen     int
 	Adopted bool
+	// InTurn is an adopted session whose turn runs on. Refining is as
+	// TurnStarted's, for that turn.
+	InTurn, Refining bool
 	// ConversationWas is the id the agent had, when the harness resumed it
 	// under another (some report their own).
 	ConversationWas string
@@ -476,6 +492,9 @@ type ResumeFailed struct {
 	When
 	Gen int
 	Err string
+	// NoSession is an AdoptOnly resume that found no session to take back:
+	// the agent is paused, not given up on.
+	NoSession bool
 }
 
 // GiveUp is the owner giving up on the agent: its recovery, or a start
@@ -550,7 +569,9 @@ func (Wake) Kind() Kind                { return KindWake }
 func (YieldRequested) Kind() Kind      { return KindYieldRequested }
 func (SlotServed) Kind() Kind          { return KindSlotServed }
 func (ParkChosen) Kind() Kind          { return KindParkChosen }
-func (DrainBegun) Kind() Kind          { return KindDrainBegun }
+func (PauseChosen) Kind() Kind         { return KindPauseChosen }
+func (PauseCut) Kind() Kind            { return KindPauseCut }
+func (StopBegun) Kind() Kind           { return KindStopBegun }
 func (End) Kind() Kind                 { return KindEnd }
 func (EndWorkDone) Kind() Kind         { return KindEndWorkDone }
 func (Restored) Kind() Kind            { return KindRestored }

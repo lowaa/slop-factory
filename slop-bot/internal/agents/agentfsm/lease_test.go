@@ -49,7 +49,7 @@ func TestAGiveUpDuringADrainReleases(t *testing.T) {
 	c := newCtx()
 	c.Recovering = true
 	r := restored(t, c, Crashed)
-	r.fire(DrainBegun{When: now()})
+	r.fire(StopBegun{When: now()})
 	r.fire(GiveUp{When: now()})
 	assert.Equal(t, Released, r.leaf())
 }
@@ -76,7 +76,7 @@ func TestADrainDuringAFailedFinishKeepsTheLease(t *testing.T) {
 	r.fire(Declare{When: now(), Decl: DeclDone})
 	effects := r.fire(HandBack{When: now(), Call: 4, Holder: "cli", Why: "detached"})
 	assert.Empty(t, effectsOf[ReleaseLease](effects), "not until the finish goes through")
-	r.fire(DrainBegun{When: now()})
+	r.fire(StopBegun{When: now()})
 	effects = r.fire(FinishFailed{When: now(), Err: "no"})
 	assert.Contains(t, effects, Effect(Reply{Call: 4, Err: ErrStopping}))
 	assert.Empty(t, effectsOf[ReleaseLease](effects))

@@ -161,7 +161,7 @@ func TestAResumeAdoptsASessionThatOutlivedTheDaemon(t *testing.T) {
 		return idleConv{}, nil
 	}
 
-	s, adopted, err := x.v.resumeConv(context.Background(), x.agent(t))
+	s, adopted, err := x.v.resumeConv(context.Background(), x.agent(t), false)
 
 	require.NoError(t, err)
 	assert.True(t, adopted)
@@ -177,7 +177,7 @@ func TestAResumeWithNoSessionStartsTheConversationByID(t *testing.T) {
 		return nil, harness.ErrNoSession
 	}
 
-	s, adopted, err := x.v.resumeConv(context.Background(), x.agent(t))
+	s, adopted, err := x.v.resumeConv(context.Background(), x.agent(t), false)
 
 	require.NoError(t, err)
 	assert.False(t, adopted)
@@ -214,7 +214,7 @@ func TestAResumeThatCantGoAheadSaysWhy(t *testing.T) {
 			x := newRecovering(t)
 			tc.setup(x)
 
-			s, adopted, err := x.v.resumeConv(context.Background(), x.agent(t))
+			s, adopted, err := x.v.resumeConv(context.Background(), x.agent(t), false)
 
 			require.Error(t, err)
 			assert.Nil(t, s)
@@ -246,12 +246,12 @@ func TestRemoteRecoveryRequiresCurrentAssignment(t *testing.T) {
 		return nil, nil
 	}
 	assert.Equal(t, recoverEnd, x.v.verdict(ctx, a.ID).kind)
-	_, _, err := x.v.resumeConv(ctx, a)
+	_, _, err := x.v.resumeConv(ctx, a, false)
 	require.ErrorIs(t, err, tickets.ErrNotPermitted)
 	_, err = x.v.start(ctx, a)
 	require.ErrorIs(t, err, tickets.ErrNotPermitted)
 	x.tk.err = errors.New("offline")
-	_, _, err = x.v.resumeConv(ctx, a)
+	_, _, err = x.v.resumeConv(ctx, a, false)
 	require.ErrorIs(t, err, x.tk.err)
 	assert.Empty(t, x.h.started)
 }

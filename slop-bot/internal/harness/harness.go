@@ -104,6 +104,13 @@ type Features struct {
 	Transcripts func() transcript.Reader
 }
 
+// TurnTeller is a Conversation that says whether a turn is running now. A
+// session taken back mid-turn (Adopt) says so in its events too, but only
+// once they are read.
+type TurnTeller interface {
+	InTurn() bool
+}
+
 // Lasting is a conversation whose session can outlive it (see
 // Features.Adopt).
 type Lasting interface {

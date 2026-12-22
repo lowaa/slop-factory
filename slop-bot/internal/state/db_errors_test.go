@@ -203,6 +203,14 @@ func TestStoreCallsReportAFailedStatementWithTheirOperation(t *testing.T) {
 			call:    func(ctx context.Context, f *fixture) error { _, err := f.Agents.ListLive(ctx); return err },
 			wantMsg: "state: listing live agents",
 		},
+		{
+			name: "setting the host's state",
+			drop: "settings",
+			call: func(ctx context.Context, f *fixture) error {
+				return f.Settings.SetHostService(ctx, &state.HostService{State: state.HostDraining, Since: t0}, &state.NewEvent{Type: "host.draining"})
+			},
+			wantMsg: "state: setting host.service",
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

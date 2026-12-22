@@ -339,11 +339,11 @@ func (m *Manager) wakeAt(t time.Time) {
 	m.wake = m.opts.Clock.After(t.Sub(m.opts.Clock.Now()))
 }
 
-// A second rejection can renew the hold while the queue is draining.
+// A second rejection can renew the hold while the queue is being served.
 func (s *slotScheduler) canRetryLimit(a *agent) (ok bool) {
 	s.do(func(p *pool) {
 		_, held := p.m.heldUntil(a.harness)
-		ok = !held && p.drain == running && p.canTake(a)
+		ok = !held && p.stop == running && !p.hostDraining() && p.canTake(a)
 	})
 	return ok
 }

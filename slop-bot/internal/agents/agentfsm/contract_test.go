@@ -39,7 +39,7 @@ func TestAJoinHoldsItsLease(t *testing.T) {
 	assert.False(t, r.m.Context().Lease)
 
 	r = restored(t, withConv(newCtx()), Idle)
-	r.fire(DrainBegun{When: now()})
+	r.fire(StopBegun{When: now()})
 	assert.Equal(t, []Effect{ReleaseLease{Holder: "h"}, Reply{Call: 5, Err: ErrStopping}},
 		r.fire(Attach{When: now(), Call: 5, Holder: "h", Plan: PlanJoin, LeaseTaken: true}))
 }

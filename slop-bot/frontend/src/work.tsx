@@ -55,6 +55,12 @@ function Elapsed({ agent }: { agent: Agent }) {
   return <span>{seconds >= 3600 && Math.floor(seconds / 3600) + "h "}{Math.floor(seconds / 60) % 60}m {seconds % 60}s</span>;
 }
 
+// How far a drain has got with an agent, where its state doesn't say.
+const drains: Record<string, string> = {
+  paused: "paused by the drain", in_turn: "finishing its turn", starting: "starting",
+  person_in_session: "a person is in its session", ending: "ending", pausing: "pausing",
+};
+
 export function Agents({ items, tickets }: { items: Agent[]; tickets: Ticket[] }) {
   const names = new Map(tickets.map(t => [t.id, t.title]));
   return (
@@ -64,7 +70,7 @@ export function Agents({ items, tickets }: { items: Agent[]; tickets: Ticket[] }
           <TicketLink id={agent.ticket}> {names.get(agent.ticket)}</TicketLink>
           <small><WatchLink agent={agent.id} /> · {agent.spec?.harness} {agent.spec?.model} · {agent.pool}</small>
           <strong>{agent.state.replaceAll("_", " ")}</strong> · <Elapsed key={agent.since + "/" + agent.elapsedSeconds} agent={agent} />
-          {agent.parkedAt && " · parked"}
+          {agent.drain in drains ? " · " + drains[agent.drain] : agent.parkedAt && " · parked"}
           {agent.note && <p>{agent.note}</p>}
           {agent.lastEventAt && <small>Last event {agent.lastTool} <When at={agent.lastEventAt} /></small>}
         </li>

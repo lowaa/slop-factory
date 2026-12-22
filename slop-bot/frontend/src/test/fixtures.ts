@@ -19,6 +19,16 @@ busy.limits[0].held = true;
 busy.limits[0].backgroundHeld = true;
 busy.agents.push({ ...busy.agents[0], id: "worker-8", ticket: "8", state: "waiting_user", note: "Checking scope" });
 
+export const draining = fromJsonString(GetDashboardResponseSchema, JSON.stringify({
+  ...JSON.parse(dashboard),
+  host: {
+    state: "draining", since: "2026-01-01T12:00:00Z", agents: "2",
+    left: [{ agent: "worker-7", ticket: "7", doing: "in_turn" }],
+  },
+}));
+draining.agents[0].drain = "in_turn";
+draining.agents.push({ ...draining.agents[0], id: "worker-8", ticket: "8", state: "waiting_user", drain: "paused", parkedAt: "2026-01-01T12:01:00Z" });
+
 export function fixtureCache() {
   const cache = createCache();
   cache.setQueryDefaults(["work"], { enabled: false });

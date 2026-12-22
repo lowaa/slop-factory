@@ -215,9 +215,10 @@ var (
 	// end, as does one an exit overtook (it is requeued).
 	turnBegan = do("turn began", func(c *agentCtx, _ Event, _ out) {
 		c.PersonIn, c.HoldsSlot, c.Waiting = false, false, false
-		c.Yielding = false
+		c.Yielding, c.RefusedAt = false, time.Time{}
 		c.Begun = true
 	})
+	turnSince   = do("time the turn", func(c *agentCtx, ev Event, _ out) { c.TurnSince = ev.at() })
 	leaveSettle = do("drop the settle", func(c *agentCtx, _ Event, _ out) { c.Gens.Disarm(GenSettle) })
 	noteWaiting = do("note a message", func(c *agentCtx, _ Event, _ out) { c.Waiting = true })
 	slotTaken   = do("slot taken", func(c *agentCtx, _ Event, _ out) { c.HoldsSlot = false })
@@ -377,12 +378,14 @@ var (
 		if ev.Recovery {
 			c.Recoveries++
 		}
-		c.Resuming, c.Recovering = true, false
-		o.Emit(ResumeConv{Gen: c.Gens.Arm(GenConv), Note: ev.Note, Adopt: true})
+		c.Resuming, c.Recovering, c.AdoptOnly = true, false, ev.AdoptOnly
+		o.Emit(ResumeConv{Gen: c.Gens.Arm(GenConv), Note: ev.Note, Adopt: true, AdoptOnly: ev.AdoptOnly})
 	})
 
+	// A conversation that comes up pays for a death before it: the owner's
+	// recovery, if still to come, finds the agent running and is dropped.
 	resumedLive = do("resumed", func(c *agentCtx, ev Event, o out) {
-		c.Resuming = false
+		c.Resuming, c.AdoptOnly, c.Recovering = false, false, false
 		// The new conversation's session is its own: a person may be in it
 		// only if it was taken back as it ran, and nobody joined it yet.
 		adopted := false
@@ -393,8 +396,21 @@ var (
 		o.Emit(Record{Type: api.EventResumed, Adopted: adopted})
 	})
 
+	// deliverResumed delivers to a conversation that has come up. One taken
+	// back mid-turn is in that turn from this step on, so nothing takes it
+	// for an agent between turns until its own TurnStarted comes: a message
+	// is steered into the turn, or waits for its end.
+	deliverResumed = doOn("deliver, or go on with its turn", func(c *agentCtx, ev Resumed, o out) {
+		if !ev.InTurn {
+			emitDeliver(c, o)
+			return
+		}
+		o.Raise(TurnStarted{Conv: Conv{When: ev.When, Gen: ev.Gen}, Refining: ev.Refining})
+		o.Raise(Tell{When: ev.When})
+	})
+
 	resumedHandBack = do("resumed for the hand-back", func(c *agentCtx, ev Event, o out) {
-		c.Resuming = false
+		c.Resuming, c.AdoptOnly, c.Recovering = false, false, false
 		c.HoldsSlot, c.Holder, c.Joined, c.Adopted, c.SessionGone = true, "", false, false, false
 		was := ""
 		if e, ok := ev.(Resumed); ok {
@@ -409,7 +425,7 @@ var (
 	})
 
 	resumeFailedAttached = doOn("tell the user, recover", func(c *agentCtx, ev ResumeFailed, o out) {
-		c.Resuming = false
+		c.Resuming, c.AdoptOnly = false, false
 		c.Gens.Disarm(GenConv)
 		note(o, ev.Err)
 		o.Emit(TellUser{Note: UserResumeFailed, Detail: ev.Err})
@@ -420,7 +436,7 @@ var (
 	// letGo lets go of a conversation that came up as the daemon stops, or
 	// stops it for an end.
 	letGo = do("let go", func(c *agentCtx, _ Event, o out) {
-		c.Resuming = false
+		c.Resuming, c.AdoptOnly = false, false
 		answer(c, o, &c.Pending.HandBack, nil, ErrStopping)
 		if o.Is(Ending) {
 			o.Emit(StopConv{Force: true})
@@ -433,20 +449,20 @@ var (
 	// had ended.
 	stopLanded = do("stop it", func(c *agentCtx, _ Event, o out) {
 		c.Gens.Disarm(GenConv)
-		c.Resuming = false
+		c.Resuming, c.AdoptOnly = false, false
 		o.Emit(StopConv{Force: true})
 	})
 
-	dropConv = do("drop the conversation", func(c *agentCtx, _ Event, _ out) { c.Gens.Disarm(GenConv); c.Resuming = false })
+	dropConv = do("drop the conversation", func(c *agentCtx, _ Event, _ out) { c.Gens.Disarm(GenConv); c.Resuming, c.AdoptOnly = false, false })
 
 	resumeStopped = do("answer the hand-back", func(c *agentCtx, _ Event, o out) {
-		c.Resuming = false
+		c.Resuming, c.AdoptOnly = false, false
 		c.Gens.Disarm(GenConv)
 		answer(c, o, &c.Pending.HandBack, nil, ErrStopping)
 	})
 
 	resumeFailed = doOn("give up", func(c *agentCtx, ev ResumeFailed, o out) {
-		c.Resuming = false
+		c.Resuming, c.AdoptOnly = false, false
 		c.Gens.Disarm(GenConv)
 		note(o, ev.Err)
 		o.Emit(Cleanup{})
@@ -696,15 +712,15 @@ var (
 		answer(c, o, &c.Pending.Attach, nil, ErrNotLive)
 		answer(c, o, &c.Pending.HandBack, OutcomeEnded, nil)
 		endAttach(c)
-		c.HandBack, c.HoldsSlot = nil, false
+		c.HandBack, c.HoldsSlot, c.ParkStopping = nil, false, false
 	})
 
-	// A drain gives up an attach still waiting for its conversation to
+	// A daemon stop gives up an attach still waiting for its conversation to
 	// stop. One whose lease is being taken (the conversation has gone) goes
 	// on: the conversation is already stopped, so the only way back is
-	// through the person's TUI. Its HandOverReady lands in Draining, and the
+	// through the person's TUI. Its HandOverReady lands in Stopping, and the
 	// next daemon adopts the attached agent.
-	draining = do("let go", func(c *agentCtx, _ Event, o out) {
+	stopping = do("let go", func(c *agentCtx, _ Event, o out) {
 		if !c.HandingOver {
 			answer(c, o, &c.Pending.Attach, nil, ErrStopping)
 			endAttach(c)
@@ -719,22 +735,46 @@ var (
 		o.Emit(StopConv{Grace: c.Policy.ParkGrace})
 	})
 
-	parkRefused = do("keep live", func(c *agentCtx, _ Event, o out) {
-		c.PersonIn, c.ParkStopping, c.ParkedAt = true, false, time.Time{}
-		record(o, api.EventParkRefused)
+	cutTurn = do("interrupt, stop to park", func(c *agentCtx, ev Event, o out) {
+		c.ParkStopping, c.ParkedAt = true, ev.at()
+		o.Emit(StopConv{Interrupt: true, Grace: c.Policy.ParkGrace})
 	})
+
+	// turnCut has the agent told, with its next slot, that its turn is there
+	// to pick up.
+	turnCut = emit("tell the agent, queue for a slot", Notify{Notice: NoticeTurnCut}, QueueForSlot{})
+
+	// A drain asks again and again while a person is in the session: only
+	// the first refusal is news.
+	parkRefused = do("keep live", func(c *agentCtx, ev Event, o out) {
+		if c.RefusedAt.IsZero() {
+			record(o, api.EventParkRefused)
+		}
+		// Refused in its turn, it may be parked once that has ended.
+		c.PersonIn, c.RefusedAt = o.Is(NoTurn), ev.at()
+		c.ParkStopping, c.ParkedAt = false, time.Time{}
+	})
+
+	// pausedDead parks an agent with no process to stop.
+	pausedDead = do("mark parked", func(c *agentCtx, ev Event, _ out) { c.ParkedAt = ev.at() })
 
 	unparked     = do("unparked", func(c *agentCtx, _ Event, _ out) { c.ParkedAt = time.Time{} })
 	unmarkParked = do("unmark parked", func(c *agentCtx, _ Event, _ out) { c.ParkedAt = time.Time{} })
 	parkOver     = do("park over", func(c *agentCtx, _ Event, _ out) { c.ParkStopping = false })
 
 	parked = do("record", func(c *agentCtx, _ Event, o out) {
+		// The Activity region's move out of an unfinished turn is this same
+		// step's, so the configuration doesn't show it yet.
+		cut := stoppedMidTurn(c, o)
 		c.ParkStopping = false
 		leaf := State(0)
 		for _, s := range o.Configuration() {
 			if _, ok := persisted[s]; ok {
 				leaf = s
 			}
+		}
+		if cut {
+			leaf = Idle
 		}
 		o.Emit(Record{Type: api.EventParked, State: persisted[leaf]})
 	})

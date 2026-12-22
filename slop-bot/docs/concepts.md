@@ -213,7 +213,7 @@ It has three parallel regions:
 | Region | What it is | Leaves |
 | --- | --- | --- |
 | **Activity** | what the agent is doing or waiting on. The only persisted one: its leaf is the state in the table above (`AwaitingPermission` is recorded as `waiting_user`, and restored as `WaitingUser`. A `LimitWait` is stored as `idle` with a flag in `agent_runs`). | `Starting`; `Refining`, `Working`, `AwaitingPermission`; `Idle`, `WaitingUser`, `Discussion`, `WaitingMerge`, `LimitWait`, `Stalled`; `Attached`; `Exited`, `Crashed`; `Released`, `Done` |
-| **Lifecycle** | an attach, a finish, a park, a drain or an end under way. Memory only. | `LifeLive`, `Attaching`, `Finishing`, `Parking`, `Parked`, `Draining`; `EndUnderWay`, `Over` |
+| **Lifecycle** | an attach, a finish, a park, the daemon's stop or an end under way. Memory only. | `LifeLive`, `Attaching`, `Finishing`, `Parking`, `Parked`, `Stopping`; `EndUnderWay`, `Over` |
 | **Turn** | the conversation's turn, and the fetch of the facts its end settles on. Memory only. | `NoTurn`, `Turning`, `Settling` |
 
 Activity groups its leaves, so a rule is stated once for the group: `Live`
@@ -235,7 +235,7 @@ its actor stops once its last writes land. What moves between them:
   open asks, a discussion, a declared merge, an interruption, a failed turn
   (`stalled`), blockers (`idle`), and last a nudge. That is the order of
   [declarations, nudges and stalls](#declarations-nudges-and-stalls).
-  Attaching, parking, draining and ending are quiet: the settle does nothing.
+  Attaching, parking, stopping and ending are quiet: the settle does nothing.
 - **The harness exits** (`HarnessExited`): `exited` on status 0, `crashed`
   otherwise, then a recovery resumes it or gives it up. A dead agent stays
   `exited` or `crashed` until its resume lands (`Resumed` moves it to `idle`),
@@ -248,7 +248,12 @@ its actor stops once its last writes land. What moves between them:
 - **A park** is Lifecycle `Parking`, then `Parked`. The Activity leaf stays as
   it was, so the waiting state it records is kept. A message, wake or new repo
   queues the agent for a slot, and the slot resumes it.
-- **A drain** (the daemon stopping) overtakes any of those but an end, and an
+- **A pause**, for a host being [drained](#taking-a-host-out-of-service), is a
+  park the scheduler asks of any agent between turns, whatever it waits on
+  (`PauseChosen`), or, past the drain's timeout, of one mid-turn
+  (`PauseCut`): the turn is interrupted, and the agent is told so when it is
+  resumed. An agent isn't told the host drains, only asked to stop.
+- **A stop** (the daemon stopping) overtakes any of those but an end, and an
   **end** (the ticket done or cancelled) overtakes everything.
 - `starting` is entered only by a start or a hand-back, and an ended agent
   (`released`, `done`) never moves again: an event it can't take is ignored.
@@ -329,7 +334,7 @@ old, so whatever acts on one is checked again by the machine.
 
 The slot scheduler (`pool`, the slot queue) stays outside the machine, a
 single-goroutine loop over all agents. It only posts to an agent
-(`SlotServed`, `ParkChosen`, `DrainBegun`, `End`), and an agent only asks it to
+(`SlotServed`, `ParkChosen`, `PauseChosen`, `PauseCut`, `StopBegun`, `End`), and an agent only asks it to
 look again.
 
 ## Declarations, nudges and stalls
@@ -576,6 +581,53 @@ An urgent ticket is one the user marked `--urgent`, or an agent did, when
 `agents_may_set_urgent` is true, with a required `--reason` that goes on the
 ticket as a comment; the user isn't told separately. The briefing tells
 agents to use it only for something breaking the pipeline.
+
+## Taking a host out of service
+
+Before switching a host off, or to let it run dry, take it out of service.
+Only you can; agents are refused. It is kept in `state.db`, so it lasts through
+a daemon restart, a reboot and `upgrade-build`, until `slop-bot uncordon`.
+
+- **`slop-bot cordon`**: no new ticket starts here, in either pool. The agents
+  the host has carry on: they are nudged, messaged, and resumed after a crash
+  or a restart. A ticket you [move](#moving-a-ticket-to-another-harness) gets
+  its next agent, being work the host already had.
+- **`slop-bot drain`**: no new ticket starts, and each agent is **paused** when
+  its current turn ends. Its process stops; its conversation, worktrees, claim,
+  and what it waits on are kept. Nothing starts it again: a message, nudge,
+  blocker, plan reset or daemon restart queues for it, and is acted on after
+  the uncordon. With no agent process left the host is **drained**, and safe to
+  switch off.
+
+What a drain does with an agent that isn't simply in a turn:
+
+| The agent is | The drain |
+| --- | --- |
+| waiting (on you, a merge, a blocker, a plan limit, or stalled) | pauses it at once |
+| starting | lets it run its first turn, then pauses it |
+| asking [permission](#permission-asks) | waits: its turn is still running |
+| attached to a person | waits for the hand-back, whatever the timeout, then pauses it |
+| in a TUI session someone is typing in | asks again every couple of seconds until they have left |
+| finishing (`done` declared), or its ticket cancelled | lets it end as normal |
+| crashed | leaves it stopped: it is resumed after the uncordon |
+
+`drain --timeout 10m` interrupts the turns still running after ten minutes.
+Those agents are told their turn was cut short, and pick it up after the
+uncordon. A message to an agent still in its last turn is held, not steered
+into it, which would make it run on; `tell --interrupt` still interrupts it.
+Attaching to a paused agent is refused.
+
+`uncordon` puts the host back from either. Paused agents with something to do
+take slots within the usual limits, ahead of new tickets. A `cordon` on a host
+being drained leaves the drain in place. `slop-bot status`, `tui`, `health` and
+the web page show the state first, while there is one.
+
+The web page's [global chat](web.md#orchestrator-conversations) isn't an agent,
+and a drain leaves it alone: let an answer you are waiting for finish before
+switching off.
+
+The tickets stay with this host while it is drained: another host doesn't pick
+them up.
 
 ## The autonomous loop and its budget
 

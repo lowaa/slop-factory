@@ -351,6 +351,8 @@ response schema for each method. Fixture cursors are for mocked streams.
   audits, harnesses and capacity. Tick elapsed times from `asOf` locally.
   Join agents to tickets by ID. Open questions have stable IDs and a
   permission flag. Unread messages exclude asks, which appear separately.
+  `host` is set while the user has the host cordoned or drained; an agent's
+  `drain` says how far a drain has got with it.
   `attention` is what needs the user, the daemon's own list and count,
   which `slop-bot status` shows too. Render its items, rather than counting
   the lists: each names its details by ID (a question by `ask`, a ticket in

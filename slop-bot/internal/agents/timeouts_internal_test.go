@@ -77,7 +77,7 @@ func TestAStartIsBoundedByStartTimeoutOnTheInjectedClock(t *testing.T) {
 	clk := fakeClocked(a)
 	m := a.mgr()
 	entered, ended := make(chan struct{}), make(chan error, 1)
-	require.True(t, m.goStart("T-9", a.pool, false, blocked(entered, ended)))
+	require.True(t, m.goStart("T-9", a.pool, admitHeld, blocked(entered, ended)))
 	<-entered
 	clk.Advance(hour)
 	assert.Error(t, <-ended)
@@ -173,7 +173,7 @@ func TestAParkPastItsGraceKillsTheSessionOnTheInjectedClock(t *testing.T) {
 	s := &session{conv: conv, exited: make(chan struct{})}
 	out := make(chan agentfsm.Event, 1)
 	go func() {
-		ev, _ := a.parkStop(context.Background(), s, hour)
+		ev, _ := a.parkStop(context.Background(), s, agentfsm.StopConv{Grace: hour})
 		out <- ev
 	}()
 	clean := <-conv.stops

@@ -72,6 +72,9 @@ var ErrorCodes = sync.OnceValue(func() *control.Errors {
 		// The agents' verbs and messaging. ErrStopping wraps ErrNoLiveAgent:
 		// a 5xx, so the attached CLI retries its hand-back against the next
 		// daemon.
+		// ErrHostDraining comes with ErrNoLiveAgent, and says more.
+		control.ErrorCode{Err: agents.ErrHostDraining, Code: "host_draining", Status: http.StatusConflict},
+		control.ErrorCode{Err: agents.ErrDrainTimeout, Code: "drain_timeout", Status: http.StatusBadRequest},
 		control.ErrorCode{Err: agents.ErrStopping, Code: "stopping", Status: http.StatusServiceUnavailable},
 		control.ErrorCode{Err: agents.ErrUnknownTarget, Code: "unknown_target", Status: http.StatusNotFound},
 		control.ErrorCode{Err: agents.ErrNoLiveAgent, Code: "no_live_agent", Status: http.StatusNotFound},

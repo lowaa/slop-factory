@@ -400,7 +400,8 @@ func (a *app) statusCmd() *cobra.Command {
 	c := &cobra.Command{
 		Use:   "status",
 		Short: "Show every agent: its ticket, state, last activity, and progress note",
-		Long: "First, what needs you: open questions and permission asks, discussions, merges waiting for your go-ahead, " +
+		Long: "First, if you have cordoned or drained the host, that, since when, and who a drain still waits for. " +
+			"Then what needs you: open questions and permission asks, discussions, merges waiting for your go-ahead, " +
 			"stalled agents, agent-filed tickets no one has taken and unread messages, each kind with its count and the command that acts on it (an agent's status has none of it). " +
 			"Then every agent: its ticket and the ticket's status, its state and how long it has held it, " +
 			"when it last did anything and its last tool, harness, model and effort, pool, open blockers and " +
@@ -434,6 +435,9 @@ func (a *app) statusCmd() *cobra.Command {
 // each plan window in full.
 func writeStatus(w io.Writer, st *api.Status, now time.Time, settings bool) error {
 	out := &errWriter{w: w}
+	if host := statusview.Host(st.Host, now); host != "" {
+		out.printf("%s\n", host)
+	}
 	if st.Attention != nil {
 		out.printf("%s\n", statusview.Attention(st.Attention))
 	}

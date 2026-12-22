@@ -25,6 +25,8 @@ type Health struct {
 	// TicketFeed is set while the ticket feed can't read its system: the
 	// daemon hears of no ticket change until it recovers.
 	TicketFeed *FeedProblem `json:"ticket_feed,omitempty"`
+	// Host is set while the user has the host cordoned or drained.
+	Host *Host `json:"host,omitempty"`
 }
 
 // FeedProblem is why the ticket feed is failing, and since when.

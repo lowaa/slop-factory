@@ -154,9 +154,16 @@ type agentCtx struct {
 	// FinishOwed is a Finish gone out whose outcome hasn't come. The Finish
 	// took the declaration, so no settle or hand-back issues a second.
 	FinishOwed bool
-	// ParkStopping is a park's stop under way, which a drain may overtake:
+	// ParkStopping is a park's stop under way, which a daemon stop may overtake:
 	// its exit still records the park.
 	ParkStopping bool
+	// AdoptOnly is a resume under way that starts nothing (Resume.AdoptOnly).
+	AdoptOnly bool
+	// TurnSince is when the turn under way began.
+	TurnSince time.Time
+	// RefusedAt is when a person in the TUI session last refused a park,
+	// since the last turn began.
+	RefusedAt time.Time
 	// EndReason is why an end under way ends the agent, for its record.
 	EndReason string
 	// EndKeeps is an end under way that keeps the worktrees (End.Keep).
@@ -172,7 +179,7 @@ type agentCtx struct {
 	// or the agent is handed back.
 	Lease bool
 	// Recovering is a Recover gone out: the owner's recovery owes a Resume
-	// or a GiveUp.
+	// or a GiveUp, unless the conversation comes up first.
 	Recovering bool
 	Gens       statechart.Generations[GenName]
 	// left is the Activity leaf a microstep is leaving, so the leaf it

@@ -46,7 +46,7 @@ func exploration(t testing.TB, obs statechart.Observer[State, Event]) *charttest
 		Invariant: invariant,
 		Observer:  obs,
 		OnCommit:  moveHook(mustDefinition(t)),
-		Reach: append(leaves, LifeLive, Attaching, Finishing, Parking, Parked, Draining, EndUnderWay, Over,
+		Reach: append(leaves, LifeLive, Attaching, Finishing, Parking, Parked, Stopping, EndUnderWay, Over,
 			NoTurn, Turning, Settling),
 	}
 }
@@ -92,7 +92,7 @@ var (
 	theRun  *run
 )
 
-// exploreEnv turns the shared exploration on. It takes about a minute under
+// exploreEnv turns the shared exploration on. It takes a few minutes under
 // -race, so the default suite skips it and CI runs it as its own job
 // (slop-bot-explore), as does the mutation run (mutation_baseline/env),
 // whose agentfsm score rests on it.
@@ -287,13 +287,13 @@ var invariants = []check{
 		// Resuming, finishing or stopping, the hand-back let it go, or a stop
 		// keeps the agent attached for the next daemon to resume.
 		if in.Is(Attached) && !c.Resuming && !c.Lease &&
-			!in.Is(Finishing) && !in.Is(Draining) && !in.Is(Ending) {
+			!in.Is(Finishing) && !in.Is(Stopping) && !in.Is(Ending) {
 			return errors.New("attached with no lease")
 		}
 		return nil
 	}},
 	{"a dead agent is owed its recovery", func(in statechart.View[State], c *agentCtx) error {
-		if in.Is(Dead) && !in.Is(Finishing) && !in.Is(Draining) && !in.Is(Ending) && !c.Recovering && !c.Resuming {
+		if in.Is(Dead) && !in.Is(Finishing) && !in.Is(Stopping) && !in.Is(Ending) && !c.Recovering && !c.Resuming {
 			return errors.New("nothing will resume it")
 		}
 		return nil
@@ -336,7 +336,7 @@ func (o *observer) Microstep(m *statechart.Microstep[State, Event]) {
 	if hb, ok := ev.(HandBack); ok && !hb.Raised && hb.Holder != seedHolder && slices.ContainsFunc(transitions, func(n string) bool { return n != "hand-back refused" }) {
 		fail("a hand-back from %q, not the holder, was taken: %v", hb.Holder, transitions)
 	}
-	stopping := slices.Contains(from.Leaves, Draining) || slices.Contains(from.Leaves, EndUnderWay) || slices.Contains(from.Leaves, Over)
+	stopping := slices.Contains(from.Leaves, Stopping) || slices.Contains(from.Leaves, EndUnderWay) || slices.Contains(from.Leaves, Over)
 	if _, ok := ev.(Resume); ok && stopping && slices.Contains(transitions, "resuming") {
 		fail("resumed into a stop")
 	}

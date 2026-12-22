@@ -88,7 +88,7 @@ func (m *Manager) spawnAgent(ctx context.Context, t *tickets.Ticket, pool state.
 	a, err := m.adopt(ctx, &agentArgs{id: id, ticket: t.ID, harness: spec.Harness, pool: pool, caps: h.Capabilities(),
 		recorded: agentfsm.Persisted{State: state.StateStarting, BlockedTold: blocked}, sess: &started{conv: conv, caps: h.Capabilities(), dir: ws.Dir}})
 	if err != nil {
-		// Turned away by the drain's fence (adopt stopped the conversation):
+		// Turned away by the stop's fence (adopt stopped the conversation):
 		// a start cut short by the stop, so released and cleaned up without
 		// parking the ticket, which a live record left behind would block.
 		// One whose harness wouldn't stop keeps its record and worktrees:
@@ -309,7 +309,7 @@ func (m *Manager) endRestored(ctx context.Context, rec *state.Agent, end func(ag
 	// Posted before the actor runs, so it is the machine's first event.
 	a.post(end(a.now()))
 	if !m.slots.keep(a, false) {
-		// The drain has taken its final look (a start that outlived its
+		// The stop has taken its final look (a start that outlived its
 		// grace): it is ended all the same, on an actor of its own, or its
 		// record would be left live for the next daemon to resume. Its
 		// caller waits for it, as before the fence.
@@ -320,7 +320,7 @@ func (m *Manager) endRestored(ctx context.Context, rec *state.Agent, end func(ag
 		ended = a.status.Load().Ended
 	}
 	if !ended {
-		// Its machine kept it (it can't end from its record), or the drain
+		// Its machine kept it (it can't end from its record), or the stop
 		// closed it first: nothing more will come of it here.
 		m.opts.Logger.Warn("agents: an agent ended from its record didn't end", "agent", rec.ID)
 		stopCtx, cancel := withTimeout(ctx, m.opts.Clock, ForceStopGrace)
@@ -334,18 +334,18 @@ func (m *Manager) endRestored(ctx context.Context, rec *state.Agent, end func(ag
 	}
 }
 
-// errFenced is a conversation that came up after the drain took its final
+// errFenced is a conversation that came up after the stop took its final
 // look at the agents: nothing would stop it, so it isn't adopted.
-var errFenced = errors.New("agents: the drain has finished, so the conversation was stopped")
+var errFenced = errors.New("agents: the stop has finished, so the conversation was stopped")
 
 // errStillRunning is a fenced conversation that wouldn't stop: its harness
 // may still be working in the agent's worktrees.
 var errStillRunning = errors.New("agents: a fenced conversation didn't stop")
 
 // adopt makes a new agent's machine over the conversation it was started
-// with, takes it on as live, and starts it; or, once the drain has taken
+// with, takes it on as live, and starts it; or, once the stop has taken
 // its final look at the agents (fenced), stops the conversation and
-// refuses (errFenced): a start that outlived the drain's grace mustn't
+// refuses (errFenced): a start that outlived the stop's grace mustn't
 // leave a harness running after Stop, writing to stores the daemon has
 // closed.
 func (m *Manager) adopt(ctx context.Context, args *agentArgs) (*agent, error) {
@@ -361,7 +361,7 @@ func (m *Manager) adopt(ctx context.Context, args *agentArgs) (*agent, error) {
 }
 
 // takeOn takes a's conversation s on: state.db says which conversation it
-// runs, and a is live, its actor started. Once the drain is fenced the
+// runs, and a is live, its actor started. Once the stop is fenced the
 // conversation is stopped instead.
 //
 // The conversation is recorded first, before the actor can act on it: one
@@ -377,10 +377,10 @@ func (m *Manager) takeOn(ctx context.Context, a *agent, s *session) error {
 	}
 	if !m.slots.adopt(a) {
 		if err := stopLate(s.conv, m.opts.Clock); err != nil {
-			m.opts.Logger.Error("agents: a start outlived the drain, and its conversation wouldn't stop", "agent", a.id, "err", err)
+			m.opts.Logger.Error("agents: a start outlived the stop, and its conversation wouldn't stop", "agent", a.id, "err", err)
 			return fmt.Errorf("%w: %w: %w", errFenced, errStillRunning, err)
 		}
-		m.opts.Logger.Warn("agents: a start outlived the drain; its conversation was stopped", "agent", a.id)
+		m.opts.Logger.Warn("agents: a start outlived the stop; its conversation was stopped", "agent", a.id)
 		return errFenced
 	}
 	a.setSession(s)
@@ -717,11 +717,11 @@ func (m *Manager) resumeRecorded(ctx context.Context, rec *state.Agent) {
 		return
 	}
 	if dead {
-		m.goStart(rec.Ticket, rec.Pool, false, func(ctx context.Context) { m.recover(ctx, rec.ID) })
+		m.goStart(rec.Ticket, rec.Pool, admitHeld, func(ctx context.Context) { m.recover(ctx, rec.ID) })
 		return
 	}
-	m.goStart(rec.Ticket, rec.Pool, false, func(ctx context.Context) {
-		_, _ = a.resumeAndWait(ctx, agentfsm.Resume{When: a.now(), Note: restartedNote})
+	m.goStart(rec.Ticket, rec.Pool, admitHeld, func(ctx context.Context) {
+		_, _ = a.resumeAndWait(ctx, agentfsm.Resume{When: a.now(), Note: restartedNote, AdoptOnly: m.slots.hostDraining()})
 	})
 }
 

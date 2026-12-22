@@ -351,6 +351,13 @@ func Adopt(ctx context.Context, opts *Options, known string) (*Conversation, err
 	return c, nil
 }
 
+// InTurn implements harness.TurnTeller.
+func (c *Conversation) InTurn() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.turns.Running()
+}
+
 // abandon undoes a start that failed before its watchers ran.
 func (c *Conversation) abandon() {
 	c.unroute()

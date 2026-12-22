@@ -151,7 +151,7 @@ func TestSettleTriesItsBranchesInOrder(t *testing.T) {
 	}{
 		{settleAttached, func(*agentCtx, *Settle) {}, LifeLive},
 		{settleFinish, func(*agentCtx, *Settle) {}, LifeLive},
-		{settleQuiet, func(c *agentCtx, _ *Settle) { c.Decl = DeclMerge }, Draining},
+		{settleQuiet, func(c *agentCtx, _ *Settle) { c.Decl = DeclMerge }, Stopping},
 		{settleLimit, func(c *agentCtx, ev *Settle) {
 			c.Decl, ev.Outcome, ev.Cause = DeclNone, harness.TurnFailed, harness.FailureLimit
 		}, LifeLive},
@@ -338,7 +338,7 @@ func TestExits(t *testing.T) {
 			reason: []string{"exit non-zero", "conversation gone"}, effect: TellUser{Note: UserExited, Detail: "1"}},
 		"a draining agent's exit is expected": {setup: func(t testing.TB) *harnessRun {
 			r := working(t)
-			r.fire(DrainBegun{When: now()})
+			r.fire(StopBegun{When: now()})
 			return r
 		}, leaf: Working, reason: []string{"conversation gone"}, effect: Requeue{}},
 		"a joined session the person quit stays attached": {setup: func(t testing.TB) *harnessRun { return joined(t) },
@@ -468,7 +468,7 @@ func TestAttachRefusals(t *testing.T) {
 		"no conversation": {setup: func(t testing.TB) *harnessRun { return restored(t, newCtx(), Idle) }, plan: PlanHandOver, err: ErrNotLive},
 		"stopping": {setup: func(t testing.TB) *harnessRun {
 			r := working(t)
-			r.fire(DrainBegun{When: now()})
+			r.fire(StopBegun{When: now()})
 			return r
 		}, plan: PlanHandOver, err: ErrStopping},
 		"parked": {setup: parkedRun, plan: PlanHandOver, err: ErrParked},
@@ -556,10 +556,10 @@ func TestHandBacks(t *testing.T) {
 		"while stopping, it waits for the next daemon": {
 			setup: func(t testing.TB) *harnessRun {
 				r := handedOverRun(t)
-				r.fire(DrainBegun{When: now()})
+				r.fire(StopBegun{When: now()})
 				return r
 			},
-			leaf: Attached, reason: []string{"draining", "hand-back refused"}, effect: Reply{Call: 4, Err: ErrStopping},
+			leaf: Attached, reason: []string{"stopping", "hand-back refused"}, effect: Reply{Call: 4, Err: ErrStopping},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -618,7 +618,7 @@ func TestAHandBackResumeFailingWhileStoppingWaits(t *testing.T) {
 	t.Parallel()
 	r := handedOverRun(t)
 	r.fire(HandBack{When: now(), Call: 4})
-	r.fire(DrainBegun{When: now()})
+	r.fire(StopBegun{When: now()})
 	effects := r.fire(ResumeFailed{When: now(), Gen: r.gen(GenConv), Err: "stopping"})
 	assert.Equal(t, Attached, r.leaf())
 	assert.Equal(t, []Effect{Reply{Call: 4, Err: ErrStopping}}, effects)
@@ -630,7 +630,7 @@ func TestAParkRefusedWhileDrainingIsUnmarked(t *testing.T) {
 	t.Parallel()
 	r := restored(t, withConv(newCtx()), Idle)
 	r.fire(ParkChosen{When: now()})
-	r.fire(DrainBegun{When: now()})
+	r.fire(StopBegun{When: now()})
 	require.False(t, r.m.Context().ParkedAt.IsZero(), "marked parked")
 	assert.Empty(t, r.fire(ParkRefused{When: now()}))
 	assert.Zero(t, r.m.Context().ParkedAt)
@@ -727,17 +727,17 @@ func TestATellDuringAResumeWaitsForIt(t *testing.T) {
 func TestNothingResumesIntoADrain(t *testing.T) {
 	t.Parallel()
 	r := restored(t, newCtx(), Crashed)
-	r.fire(DrainBegun{When: now()})
+	r.fire(StopBegun{When: now()})
 	assert.Empty(t, r.fire(Resume{When: now()}))
 
 	r = restored(t, newCtx(), WaitingUser)
 	r.fire(Resume{When: now()})
-	r.fire(DrainBegun{When: now()})
+	r.fire(StopBegun{When: now()})
 	assert.Equal(t, []Effect{Shutdown{}}, r.fire(Resumed{When: now(), Gen: r.gen(GenConv)}))
 
 	r = restored(t, newCtx(), WaitingUser)
 	r.fire(Resume{When: now()})
-	r.fire(DrainBegun{When: now()})
+	r.fire(StopBegun{When: now()})
 	r.fire(ResumeFailed{When: now(), Gen: r.gen(GenConv)})
 	assert.False(t, convUp(r.m.Context()))
 	r.fire(End{When: now()})
@@ -766,7 +766,7 @@ func TestAHandOverUnderWayFinishesThroughADrain(t *testing.T) {
 	r := working(t)
 	r.fire(Attach{When: now(), Call: 7, Plan: PlanHandOver})
 	r.fire(HarnessExited{Conv: r.conv()})
-	assert.Empty(t, effectsOf[Reply](r.fire(DrainBegun{When: now()})))
+	assert.Empty(t, effectsOf[Reply](r.fire(StopBegun{When: now()})))
 	effects := r.fire(HandOverReady{When: now(), Gen: r.gen(GenAttach)})
 	assert.Equal(t, Attached, r.leaf())
 	assert.Contains(t, effects, Effect(Reply{Call: 7, Value: AttachDone{}}))
@@ -777,7 +777,7 @@ func TestAResumeFailingWhileDrainingWaits(t *testing.T) {
 	t.Parallel()
 	r := restored(t, newCtx(), WaitingUser)
 	r.fire(Resume{When: now()})
-	r.fire(DrainBegun{When: now()})
+	r.fire(StopBegun{When: now()})
 	assert.Empty(t, r.fire(ResumeFailed{When: now(), Gen: r.gen(GenConv)}))
 	assert.Equal(t, WaitingUser, r.leaf())
 }
@@ -1012,13 +1012,13 @@ func TestTheLifecycleOverrides(t *testing.T) {
 	t.Parallel()
 	r := working(t)
 	r.fire(Attach{When: now(), Call: 7, Plan: PlanHandOver})
-	effects := r.fire(DrainBegun{When: now()})
-	assert.True(t, r.m.Is(Draining))
+	effects := r.fire(StopBegun{When: now()})
+	assert.True(t, r.m.Is(Stopping))
 	assert.Contains(t, effects, Effect(Reply{Call: 7, Err: ErrStopping}))
 	assert.Contains(t, effects, Effect(Shutdown{}))
 	r.fire(End{When: now()})
 	assert.True(t, r.m.Is(Ending))
-	r.fire(DrainBegun{When: now()})
+	r.fire(StopBegun{When: now()})
 	assert.True(t, r.m.Is(Ending), "a drain doesn't overtake an end")
 
 	r = working(t)

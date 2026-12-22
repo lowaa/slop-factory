@@ -187,11 +187,28 @@ type AgentStatus struct {
 	// restart, mid-turn too, and the next daemon takes it back: a restart
 	// doesn't interrupt it.
 	OutlivesRestart bool `json:"outlives_restart,omitempty"`
+	// Drain is, on a draining host, DrainPaused or what the drain waits for
+	// the agent to end (DoingTurn and the rest).
+	Drain string `json:"drain,omitempty"`
+}
+
+// drainLabels are what a drain adds to an agent's state. An attached one's
+// state says all there is.
+var drainLabels = map[string]string{
+	DrainPaused:   "paused",
+	DoingTurn:     "finishing its turn",
+	DoingStart:    "starting",
+	DoingPersonIn: "a person is in its session",
+	DoingEnd:      "ending",
+	DoingPause:    "pausing",
 }
 
 // StateLabel is the agent's state as `status` shows it: what it waits on,
-// and whether it is parked.
+// and whether it is parked, or how far a drain has got with it.
 func (a *AgentStatus) StateLabel() string {
+	if what, ok := drainLabels[a.Drain]; ok {
+		return a.State + " (" + what + ")"
+	}
 	if a.ParkedAt != nil {
 		return a.State + " (parked)"
 	}
@@ -222,6 +239,8 @@ type Status struct {
 	// Unstartable are the user's tickets waiting for a host that provides
 	// what this one doesn't.
 	Unstartable []UnstartableTicket `json:"unstartable,omitempty"`
+	// Host is set while the user has the host cordoned or drained.
+	Host *Host `json:"host,omitempty"`
 }
 
 // Attention is what needs the user: Count is the items' counts summed.

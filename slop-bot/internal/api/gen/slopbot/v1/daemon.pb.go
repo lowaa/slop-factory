@@ -114,7 +114,9 @@ type Health struct {
 	StartedAt  *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=started_at,json=startedAt,proto3" json:"started_at,omitempty"`
 	Socket     string                 `protobuf:"bytes,7,opt,name=socket,proto3" json:"socket,omitempty"`
 	// Set while the ticket feed can't read its system.
-	TicketFeed    *FeedProblem `protobuf:"bytes,8,opt,name=ticket_feed,json=ticketFeed,proto3" json:"ticket_feed,omitempty"`
+	TicketFeed *FeedProblem `protobuf:"bytes,8,opt,name=ticket_feed,json=ticketFeed,proto3" json:"ticket_feed,omitempty"`
+	// Set while the user has the host cordoned or drained.
+	Host          *Host `protobuf:"bytes,9,opt,name=host,proto3" json:"host,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -205,6 +207,443 @@ func (x *Health) GetTicketFeed() *FeedProblem {
 	return nil
 }
 
+func (x *Health) GetHost() *Host {
+	if x != nil {
+		return x.Host
+	}
+	return nil
+}
+
+// Host is a host the user has taken out of service.
+type Host struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// "cordoned", "draining" or "drained"; "in_service" only in the answer
+	// to UncordonHost.
+	State string `protobuf:"bytes,1,opt,name=state,proto3" json:"state,omitempty"`
+	// Since when it is in that state.
+	Since *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=since,proto3" json:"since,omitempty"`
+	// When a drain cuts short the turns still running; unset when it waits.
+	Deadline *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=deadline,proto3" json:"deadline,omitempty"`
+	// How many agents a draining host has, paused ones included.
+	Agents int64 `protobuf:"varint,4,opt,name=agents,proto3" json:"agents,omitempty"`
+	// Those a drain still waits for.
+	Left          []*HostAgent `protobuf:"bytes,5,rep,name=left,proto3" json:"left,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Host) Reset() {
+	*x = Host{}
+	mi := &file_slopbot_v1_daemon_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Host) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Host) ProtoMessage() {}
+
+func (x *Host) ProtoReflect() protoreflect.Message {
+	mi := &file_slopbot_v1_daemon_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Host.ProtoReflect.Descriptor instead.
+func (*Host) Descriptor() ([]byte, []int) {
+	return file_slopbot_v1_daemon_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *Host) GetState() string {
+	if x != nil {
+		return x.State
+	}
+	return ""
+}
+
+func (x *Host) GetSince() *timestamppb.Timestamp {
+	if x != nil {
+		return x.Since
+	}
+	return nil
+}
+
+func (x *Host) GetDeadline() *timestamppb.Timestamp {
+	if x != nil {
+		return x.Deadline
+	}
+	return nil
+}
+
+func (x *Host) GetAgents() int64 {
+	if x != nil {
+		return x.Agents
+	}
+	return 0
+}
+
+func (x *Host) GetLeft() []*HostAgent {
+	if x != nil {
+		return x.Left
+	}
+	return nil
+}
+
+// HostAgent is an agent a drain waits for.
+type HostAgent struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Empty for a ticket whose agent is still being made.
+	Agent  string `protobuf:"bytes,1,opt,name=agent,proto3" json:"agent,omitempty"`
+	Ticket string `protobuf:"bytes,2,opt,name=ticket,proto3" json:"ticket,omitempty"`
+	// "in_turn", "starting", "attached", "person_in_session" (someone types in
+	// its session, unattached), "ending" or "pausing".
+	Doing string `protobuf:"bytes,3,opt,name=doing,proto3" json:"doing,omitempty"`
+	// When its turn began, for one in a turn.
+	Since         *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=since,proto3" json:"since,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *HostAgent) Reset() {
+	*x = HostAgent{}
+	mi := &file_slopbot_v1_daemon_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *HostAgent) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*HostAgent) ProtoMessage() {}
+
+func (x *HostAgent) ProtoReflect() protoreflect.Message {
+	mi := &file_slopbot_v1_daemon_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use HostAgent.ProtoReflect.Descriptor instead.
+func (*HostAgent) Descriptor() ([]byte, []int) {
+	return file_slopbot_v1_daemon_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *HostAgent) GetAgent() string {
+	if x != nil {
+		return x.Agent
+	}
+	return ""
+}
+
+func (x *HostAgent) GetTicket() string {
+	if x != nil {
+		return x.Ticket
+	}
+	return ""
+}
+
+func (x *HostAgent) GetDoing() string {
+	if x != nil {
+		return x.Doing
+	}
+	return ""
+}
+
+func (x *HostAgent) GetSince() *timestamppb.Timestamp {
+	if x != nil {
+		return x.Since
+	}
+	return nil
+}
+
+type CordonHostRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CordonHostRequest) Reset() {
+	*x = CordonHostRequest{}
+	mi := &file_slopbot_v1_daemon_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CordonHostRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CordonHostRequest) ProtoMessage() {}
+
+func (x *CordonHostRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_slopbot_v1_daemon_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CordonHostRequest.ProtoReflect.Descriptor instead.
+func (*CordonHostRequest) Descriptor() ([]byte, []int) {
+	return file_slopbot_v1_daemon_proto_rawDescGZIP(), []int{5}
+}
+
+type CordonHostResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Host  *Host                  `protobuf:"bytes,1,opt,name=host,proto3" json:"host,omitempty"`
+	// False when the host was as asked already.
+	Changed       bool `protobuf:"varint,2,opt,name=changed,proto3" json:"changed,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CordonHostResponse) Reset() {
+	*x = CordonHostResponse{}
+	mi := &file_slopbot_v1_daemon_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CordonHostResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CordonHostResponse) ProtoMessage() {}
+
+func (x *CordonHostResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_slopbot_v1_daemon_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CordonHostResponse.ProtoReflect.Descriptor instead.
+func (*CordonHostResponse) Descriptor() ([]byte, []int) {
+	return file_slopbot_v1_daemon_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *CordonHostResponse) GetHost() *Host {
+	if x != nil {
+		return x.Host
+	}
+	return nil
+}
+
+func (x *CordonHostResponse) GetChanged() bool {
+	if x != nil {
+		return x.Changed
+	}
+	return false
+}
+
+type DrainHostRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Cut short the turns still running after this long; 0 waits for them.
+	TimeoutMs     int64 `protobuf:"varint,1,opt,name=timeout_ms,json=timeoutMs,proto3" json:"timeout_ms,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DrainHostRequest) Reset() {
+	*x = DrainHostRequest{}
+	mi := &file_slopbot_v1_daemon_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DrainHostRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DrainHostRequest) ProtoMessage() {}
+
+func (x *DrainHostRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_slopbot_v1_daemon_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DrainHostRequest.ProtoReflect.Descriptor instead.
+func (*DrainHostRequest) Descriptor() ([]byte, []int) {
+	return file_slopbot_v1_daemon_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *DrainHostRequest) GetTimeoutMs() int64 {
+	if x != nil {
+		return x.TimeoutMs
+	}
+	return 0
+}
+
+type DrainHostResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Host          *Host                  `protobuf:"bytes,1,opt,name=host,proto3" json:"host,omitempty"`
+	Changed       bool                   `protobuf:"varint,2,opt,name=changed,proto3" json:"changed,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DrainHostResponse) Reset() {
+	*x = DrainHostResponse{}
+	mi := &file_slopbot_v1_daemon_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DrainHostResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DrainHostResponse) ProtoMessage() {}
+
+func (x *DrainHostResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_slopbot_v1_daemon_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DrainHostResponse.ProtoReflect.Descriptor instead.
+func (*DrainHostResponse) Descriptor() ([]byte, []int) {
+	return file_slopbot_v1_daemon_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *DrainHostResponse) GetHost() *Host {
+	if x != nil {
+		return x.Host
+	}
+	return nil
+}
+
+func (x *DrainHostResponse) GetChanged() bool {
+	if x != nil {
+		return x.Changed
+	}
+	return false
+}
+
+type UncordonHostRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UncordonHostRequest) Reset() {
+	*x = UncordonHostRequest{}
+	mi := &file_slopbot_v1_daemon_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UncordonHostRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UncordonHostRequest) ProtoMessage() {}
+
+func (x *UncordonHostRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_slopbot_v1_daemon_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UncordonHostRequest.ProtoReflect.Descriptor instead.
+func (*UncordonHostRequest) Descriptor() ([]byte, []int) {
+	return file_slopbot_v1_daemon_proto_rawDescGZIP(), []int{9}
+}
+
+type UncordonHostResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Host          *Host                  `protobuf:"bytes,1,opt,name=host,proto3" json:"host,omitempty"`
+	Changed       bool                   `protobuf:"varint,2,opt,name=changed,proto3" json:"changed,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UncordonHostResponse) Reset() {
+	*x = UncordonHostResponse{}
+	mi := &file_slopbot_v1_daemon_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UncordonHostResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UncordonHostResponse) ProtoMessage() {}
+
+func (x *UncordonHostResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_slopbot_v1_daemon_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UncordonHostResponse.ProtoReflect.Descriptor instead.
+func (*UncordonHostResponse) Descriptor() ([]byte, []int) {
+	return file_slopbot_v1_daemon_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *UncordonHostResponse) GetHost() *Host {
+	if x != nil {
+		return x.Host
+	}
+	return nil
+}
+
+func (x *UncordonHostResponse) GetChanged() bool {
+	if x != nil {
+		return x.Changed
+	}
+	return false
+}
+
 type FeedProblem struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Error         string                 `protobuf:"bytes,1,opt,name=error,proto3" json:"error,omitempty"`
@@ -215,7 +654,7 @@ type FeedProblem struct {
 
 func (x *FeedProblem) Reset() {
 	*x = FeedProblem{}
-	mi := &file_slopbot_v1_daemon_proto_msgTypes[3]
+	mi := &file_slopbot_v1_daemon_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -227,7 +666,7 @@ func (x *FeedProblem) String() string {
 func (*FeedProblem) ProtoMessage() {}
 
 func (x *FeedProblem) ProtoReflect() protoreflect.Message {
-	mi := &file_slopbot_v1_daemon_proto_msgTypes[3]
+	mi := &file_slopbot_v1_daemon_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -240,7 +679,7 @@ func (x *FeedProblem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FeedProblem.ProtoReflect.Descriptor instead.
 func (*FeedProblem) Descriptor() ([]byte, []int) {
-	return file_slopbot_v1_daemon_proto_rawDescGZIP(), []int{3}
+	return file_slopbot_v1_daemon_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *FeedProblem) GetError() string {
@@ -265,7 +704,7 @@ type GetStatusRequest struct {
 
 func (x *GetStatusRequest) Reset() {
 	*x = GetStatusRequest{}
-	mi := &file_slopbot_v1_daemon_proto_msgTypes[4]
+	mi := &file_slopbot_v1_daemon_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -277,7 +716,7 @@ func (x *GetStatusRequest) String() string {
 func (*GetStatusRequest) ProtoMessage() {}
 
 func (x *GetStatusRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_slopbot_v1_daemon_proto_msgTypes[4]
+	mi := &file_slopbot_v1_daemon_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -290,7 +729,7 @@ func (x *GetStatusRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetStatusRequest.ProtoReflect.Descriptor instead.
 func (*GetStatusRequest) Descriptor() ([]byte, []int) {
-	return file_slopbot_v1_daemon_proto_rawDescGZIP(), []int{4}
+	return file_slopbot_v1_daemon_proto_rawDescGZIP(), []int{12}
 }
 
 type GetStatusResponse struct {
@@ -302,7 +741,7 @@ type GetStatusResponse struct {
 
 func (x *GetStatusResponse) Reset() {
 	*x = GetStatusResponse{}
-	mi := &file_slopbot_v1_daemon_proto_msgTypes[5]
+	mi := &file_slopbot_v1_daemon_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -314,7 +753,7 @@ func (x *GetStatusResponse) String() string {
 func (*GetStatusResponse) ProtoMessage() {}
 
 func (x *GetStatusResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_slopbot_v1_daemon_proto_msgTypes[5]
+	mi := &file_slopbot_v1_daemon_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -327,7 +766,7 @@ func (x *GetStatusResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetStatusResponse.ProtoReflect.Descriptor instead.
 func (*GetStatusResponse) Descriptor() ([]byte, []int) {
-	return file_slopbot_v1_daemon_proto_rawDescGZIP(), []int{5}
+	return file_slopbot_v1_daemon_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *GetStatusResponse) GetStatus() *Status {
@@ -356,14 +795,16 @@ type Status struct {
 	Attention *Attention `protobuf:"bytes,11,opt,name=attention,proto3" json:"attention,omitempty"`
 	// The user's tickets waiting for a host that provides what this one
 	// doesn't.
-	Unstartable   []*UnstartableTicket `protobuf:"bytes,12,rep,name=unstartable,proto3" json:"unstartable,omitempty"`
+	Unstartable []*UnstartableTicket `protobuf:"bytes,12,rep,name=unstartable,proto3" json:"unstartable,omitempty"`
+	// Set while the user has the host cordoned or drained.
+	Host          *Host `protobuf:"bytes,13,opt,name=host,proto3" json:"host,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Status) Reset() {
 	*x = Status{}
-	mi := &file_slopbot_v1_daemon_proto_msgTypes[6]
+	mi := &file_slopbot_v1_daemon_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -375,7 +816,7 @@ func (x *Status) String() string {
 func (*Status) ProtoMessage() {}
 
 func (x *Status) ProtoReflect() protoreflect.Message {
-	mi := &file_slopbot_v1_daemon_proto_msgTypes[6]
+	mi := &file_slopbot_v1_daemon_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -388,7 +829,7 @@ func (x *Status) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Status.ProtoReflect.Descriptor instead.
 func (*Status) Descriptor() ([]byte, []int) {
-	return file_slopbot_v1_daemon_proto_rawDescGZIP(), []int{6}
+	return file_slopbot_v1_daemon_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *Status) GetTriggers() []*TriggerProgress {
@@ -475,6 +916,13 @@ func (x *Status) GetUnstartable() []*UnstartableTicket {
 	return nil
 }
 
+func (x *Status) GetHost() *Host {
+	if x != nil {
+		return x.Host
+	}
+	return nil
+}
+
 // Attention is what needs the user; count is the items' counts summed.
 type Attention struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -486,7 +934,7 @@ type Attention struct {
 
 func (x *Attention) Reset() {
 	*x = Attention{}
-	mi := &file_slopbot_v1_daemon_proto_msgTypes[7]
+	mi := &file_slopbot_v1_daemon_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -498,7 +946,7 @@ func (x *Attention) String() string {
 func (*Attention) ProtoMessage() {}
 
 func (x *Attention) ProtoReflect() protoreflect.Message {
-	mi := &file_slopbot_v1_daemon_proto_msgTypes[7]
+	mi := &file_slopbot_v1_daemon_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -511,7 +959,7 @@ func (x *Attention) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Attention.ProtoReflect.Descriptor instead.
 func (*Attention) Descriptor() ([]byte, []int) {
-	return file_slopbot_v1_daemon_proto_rawDescGZIP(), []int{7}
+	return file_slopbot_v1_daemon_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *Attention) GetCount() int64 {
@@ -553,7 +1001,7 @@ type AttentionItem struct {
 
 func (x *AttentionItem) Reset() {
 	*x = AttentionItem{}
-	mi := &file_slopbot_v1_daemon_proto_msgTypes[8]
+	mi := &file_slopbot_v1_daemon_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -565,7 +1013,7 @@ func (x *AttentionItem) String() string {
 func (*AttentionItem) ProtoMessage() {}
 
 func (x *AttentionItem) ProtoReflect() protoreflect.Message {
-	mi := &file_slopbot_v1_daemon_proto_msgTypes[8]
+	mi := &file_slopbot_v1_daemon_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -578,7 +1026,7 @@ func (x *AttentionItem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AttentionItem.ProtoReflect.Descriptor instead.
 func (*AttentionItem) Descriptor() ([]byte, []int) {
-	return file_slopbot_v1_daemon_proto_rawDescGZIP(), []int{8}
+	return file_slopbot_v1_daemon_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *AttentionItem) GetKind() string {
@@ -656,7 +1104,7 @@ type UnstartableTicket struct {
 
 func (x *UnstartableTicket) Reset() {
 	*x = UnstartableTicket{}
-	mi := &file_slopbot_v1_daemon_proto_msgTypes[9]
+	mi := &file_slopbot_v1_daemon_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -668,7 +1116,7 @@ func (x *UnstartableTicket) String() string {
 func (*UnstartableTicket) ProtoMessage() {}
 
 func (x *UnstartableTicket) ProtoReflect() protoreflect.Message {
-	mi := &file_slopbot_v1_daemon_proto_msgTypes[9]
+	mi := &file_slopbot_v1_daemon_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -681,7 +1129,7 @@ func (x *UnstartableTicket) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UnstartableTicket.ProtoReflect.Descriptor instead.
 func (*UnstartableTicket) Descriptor() ([]byte, []int) {
-	return file_slopbot_v1_daemon_proto_rawDescGZIP(), []int{9}
+	return file_slopbot_v1_daemon_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *UnstartableTicket) GetId() string {
@@ -730,13 +1178,16 @@ type AgentStatus struct {
 	Reviews     []*Review              `protobuf:"bytes,17,rep,name=reviews,proto3" json:"reviews,omitempty"`
 	// Its session runs on through a daemon restart.
 	OutlivesRestart bool `protobuf:"varint,18,opt,name=outlives_restart,json=outlivesRestart,proto3" json:"outlives_restart,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// On a draining host: "paused", or what the drain waits for it to end
+	// (HostAgent.doing).
+	Drain         string `protobuf:"bytes,19,opt,name=drain,proto3" json:"drain,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *AgentStatus) Reset() {
 	*x = AgentStatus{}
-	mi := &file_slopbot_v1_daemon_proto_msgTypes[10]
+	mi := &file_slopbot_v1_daemon_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -748,7 +1199,7 @@ func (x *AgentStatus) String() string {
 func (*AgentStatus) ProtoMessage() {}
 
 func (x *AgentStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_slopbot_v1_daemon_proto_msgTypes[10]
+	mi := &file_slopbot_v1_daemon_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -761,7 +1212,7 @@ func (x *AgentStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentStatus.ProtoReflect.Descriptor instead.
 func (*AgentStatus) Descriptor() ([]byte, []int) {
-	return file_slopbot_v1_daemon_proto_rawDescGZIP(), []int{10}
+	return file_slopbot_v1_daemon_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *AgentStatus) GetId() string {
@@ -890,6 +1341,13 @@ func (x *AgentStatus) GetOutlivesRestart() bool {
 	return false
 }
 
+func (x *AgentStatus) GetDrain() string {
+	if x != nil {
+		return x.Drain
+	}
+	return ""
+}
+
 type PoolUsage struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Pool          string                 `protobuf:"bytes,1,opt,name=pool,proto3" json:"pool,omitempty"`
@@ -901,7 +1359,7 @@ type PoolUsage struct {
 
 func (x *PoolUsage) Reset() {
 	*x = PoolUsage{}
-	mi := &file_slopbot_v1_daemon_proto_msgTypes[11]
+	mi := &file_slopbot_v1_daemon_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -913,7 +1371,7 @@ func (x *PoolUsage) String() string {
 func (*PoolUsage) ProtoMessage() {}
 
 func (x *PoolUsage) ProtoReflect() protoreflect.Message {
-	mi := &file_slopbot_v1_daemon_proto_msgTypes[11]
+	mi := &file_slopbot_v1_daemon_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -926,7 +1384,7 @@ func (x *PoolUsage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PoolUsage.ProtoReflect.Descriptor instead.
 func (*PoolUsage) Descriptor() ([]byte, []int) {
-	return file_slopbot_v1_daemon_proto_rawDescGZIP(), []int{11}
+	return file_slopbot_v1_daemon_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *PoolUsage) GetPool() string {
@@ -969,7 +1427,7 @@ type TriggerProgress struct {
 
 func (x *TriggerProgress) Reset() {
 	*x = TriggerProgress{}
-	mi := &file_slopbot_v1_daemon_proto_msgTypes[12]
+	mi := &file_slopbot_v1_daemon_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -981,7 +1439,7 @@ func (x *TriggerProgress) String() string {
 func (*TriggerProgress) ProtoMessage() {}
 
 func (x *TriggerProgress) ProtoReflect() protoreflect.Message {
-	mi := &file_slopbot_v1_daemon_proto_msgTypes[12]
+	mi := &file_slopbot_v1_daemon_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -994,7 +1452,7 @@ func (x *TriggerProgress) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TriggerProgress.ProtoReflect.Descriptor instead.
 func (*TriggerProgress) Descriptor() ([]byte, []int) {
-	return file_slopbot_v1_daemon_proto_rawDescGZIP(), []int{12}
+	return file_slopbot_v1_daemon_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *TriggerProgress) GetRepo() string {
@@ -1079,7 +1537,7 @@ type StreamEventsRequest struct {
 
 func (x *StreamEventsRequest) Reset() {
 	*x = StreamEventsRequest{}
-	mi := &file_slopbot_v1_daemon_proto_msgTypes[13]
+	mi := &file_slopbot_v1_daemon_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1091,7 +1549,7 @@ func (x *StreamEventsRequest) String() string {
 func (*StreamEventsRequest) ProtoMessage() {}
 
 func (x *StreamEventsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_slopbot_v1_daemon_proto_msgTypes[13]
+	mi := &file_slopbot_v1_daemon_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1104,7 +1562,7 @@ func (x *StreamEventsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamEventsRequest.ProtoReflect.Descriptor instead.
 func (*StreamEventsRequest) Descriptor() ([]byte, []int) {
-	return file_slopbot_v1_daemon_proto_rawDescGZIP(), []int{13}
+	return file_slopbot_v1_daemon_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *StreamEventsRequest) GetAfter() string {
@@ -1134,7 +1592,7 @@ type StreamEventsResponse struct {
 
 func (x *StreamEventsResponse) Reset() {
 	*x = StreamEventsResponse{}
-	mi := &file_slopbot_v1_daemon_proto_msgTypes[14]
+	mi := &file_slopbot_v1_daemon_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1146,7 +1604,7 @@ func (x *StreamEventsResponse) String() string {
 func (*StreamEventsResponse) ProtoMessage() {}
 
 func (x *StreamEventsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_slopbot_v1_daemon_proto_msgTypes[14]
+	mi := &file_slopbot_v1_daemon_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1159,7 +1617,7 @@ func (x *StreamEventsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamEventsResponse.ProtoReflect.Descriptor instead.
 func (*StreamEventsResponse) Descriptor() ([]byte, []int) {
-	return file_slopbot_v1_daemon_proto_rawDescGZIP(), []int{14}
+	return file_slopbot_v1_daemon_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *StreamEventsResponse) GetItem() isStreamEventsResponse_Item {
@@ -1211,7 +1669,7 @@ const file_slopbot_v1_daemon_proto_rawDesc = "" +
 	"slopbot.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x17slopbot/v1/common.proto\x1a\x18slopbot/v1/options.proto\"\x12\n" +
 	"\x10GetHealthRequest\"?\n" +
 	"\x11GetHealthResponse\x12*\n" +
-	"\x06health\x18\x01 \x01(\v2\x12.slopbot.v1.HealthR\x06health\"\x9e\x02\n" +
+	"\x06health\x18\x01 \x01(\v2\x12.slopbot.v1.HealthR\x06health\"\xc4\x02\n" +
 	"\x06Health\x12\x19\n" +
 	"\bweb_addr\x18\x01 \x01(\tR\awebAddr\x12\x1f\n" +
 	"\vconfig_file\x18\x02 \x01(\tR\n" +
@@ -1224,13 +1682,39 @@ const file_slopbot_v1_daemon_proto_rawDesc = "" +
 	"started_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\tstartedAt\x12\x16\n" +
 	"\x06socket\x18\a \x01(\tR\x06socket\x128\n" +
 	"\vticket_feed\x18\b \x01(\v2\x17.slopbot.v1.FeedProblemR\n" +
-	"ticketFeed\"U\n" +
+	"ticketFeed\x12$\n" +
+	"\x04host\x18\t \x01(\v2\x10.slopbot.v1.HostR\x04host\"\xc9\x01\n" +
+	"\x04Host\x12\x14\n" +
+	"\x05state\x18\x01 \x01(\tR\x05state\x120\n" +
+	"\x05since\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\x05since\x126\n" +
+	"\bdeadline\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\bdeadline\x12\x16\n" +
+	"\x06agents\x18\x04 \x01(\x03R\x06agents\x12)\n" +
+	"\x04left\x18\x05 \x03(\v2\x15.slopbot.v1.HostAgentR\x04left\"\x81\x01\n" +
+	"\tHostAgent\x12\x14\n" +
+	"\x05agent\x18\x01 \x01(\tR\x05agent\x12\x16\n" +
+	"\x06ticket\x18\x02 \x01(\tR\x06ticket\x12\x14\n" +
+	"\x05doing\x18\x03 \x01(\tR\x05doing\x120\n" +
+	"\x05since\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\x05since\"\x13\n" +
+	"\x11CordonHostRequest\"T\n" +
+	"\x12CordonHostResponse\x12$\n" +
+	"\x04host\x18\x01 \x01(\v2\x10.slopbot.v1.HostR\x04host\x12\x18\n" +
+	"\achanged\x18\x02 \x01(\bR\achanged\"1\n" +
+	"\x10DrainHostRequest\x12\x1d\n" +
+	"\n" +
+	"timeout_ms\x18\x01 \x01(\x03R\ttimeoutMs\"S\n" +
+	"\x11DrainHostResponse\x12$\n" +
+	"\x04host\x18\x01 \x01(\v2\x10.slopbot.v1.HostR\x04host\x12\x18\n" +
+	"\achanged\x18\x02 \x01(\bR\achanged\"\x15\n" +
+	"\x13UncordonHostRequest\"V\n" +
+	"\x14UncordonHostResponse\x12$\n" +
+	"\x04host\x18\x01 \x01(\v2\x10.slopbot.v1.HostR\x04host\x12\x18\n" +
+	"\achanged\x18\x02 \x01(\bR\achanged\"U\n" +
 	"\vFeedProblem\x12\x14\n" +
 	"\x05error\x18\x01 \x01(\tR\x05error\x120\n" +
 	"\x05since\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\x05since\"\x12\n" +
 	"\x10GetStatusRequest\"?\n" +
 	"\x11GetStatusResponse\x12*\n" +
-	"\x06status\x18\x01 \x01(\v2\x12.slopbot.v1.StatusR\x06status\"\xfe\x04\n" +
+	"\x06status\x18\x01 \x01(\v2\x12.slopbot.v1.StatusR\x06status\"\xa4\x05\n" +
 	"\x06Status\x127\n" +
 	"\btriggers\x18\x01 \x03(\v2\x1b.slopbot.v1.TriggerProgressR\btriggers\x12/\n" +
 	"\x06agents\x18\x02 \x03(\v2\x17.slopbot.v1.AgentStatusR\x06agents\x12\x1a\n" +
@@ -1244,7 +1728,8 @@ const file_slopbot_v1_daemon_proto_rawDesc = "" +
 	"\x0fdefault_harness\x18\n" +
 	" \x01(\v2\x1a.slopbot.v1.DefaultHarnessR\x0edefaultHarness\x123\n" +
 	"\tattention\x18\v \x01(\v2\x15.slopbot.v1.AttentionR\tattention\x12?\n" +
-	"\vunstartable\x18\f \x03(\v2\x1d.slopbot.v1.UnstartableTicketR\vunstartable\x1a7\n" +
+	"\vunstartable\x18\f \x03(\v2\x1d.slopbot.v1.UnstartableTicketR\vunstartable\x12$\n" +
+	"\x04host\x18\r \x01(\v2\x10.slopbot.v1.HostR\x04host\x1a7\n" +
 	"\tDebtEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\x03R\x05value:\x028\x01\"R\n" +
@@ -1264,7 +1749,7 @@ const file_slopbot_v1_daemon_proto_rawDesc = "" +
 	"\x11UnstartableTicket\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x10\n" +
-	"\x03why\x18\x03 \x01(\tR\x03why\"\xcb\x04\n" +
+	"\x03why\x18\x03 \x01(\tR\x03why\"\xe1\x04\n" +
 	"\vAgentStatus\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
 	"\x06ticket\x18\x02 \x01(\tR\x06ticket\x12\x14\n" +
@@ -1284,7 +1769,8 @@ const file_slopbot_v1_daemon_proto_rawDesc = "" +
 	"\rlast_event_at\x18\x0f \x01(\v2\x1a.google.protobuf.TimestampR\vlastEventAt\x12\x1b\n" +
 	"\tlast_tool\x18\x10 \x01(\tR\blastTool\x12,\n" +
 	"\areviews\x18\x11 \x03(\v2\x12.slopbot.v1.ReviewR\areviews\x12)\n" +
-	"\x10outlives_restart\x18\x12 \x01(\bR\x0foutlivesRestart\"I\n" +
+	"\x10outlives_restart\x18\x12 \x01(\bR\x0foutlivesRestart\x12\x14\n" +
+	"\x05drain\x18\x13 \x01(\tR\x05drain\"I\n" +
 	"\tPoolUsage\x12\x12\n" +
 	"\x04pool\x18\x01 \x01(\tR\x04pool\x12\x16\n" +
 	"\x06active\x18\x02 \x01(\x03R\x06active\x12\x10\n" +
@@ -1309,10 +1795,14 @@ const file_slopbot_v1_daemon_proto_rawDesc = "" +
 	"\x14StreamEventsResponse\x122\n" +
 	"\x06opened\x18\x01 \x01(\v2\x18.slopbot.v1.StreamOpenedH\x00R\x06opened\x12)\n" +
 	"\x05event\x18\x02 \x01(\v2\x11.slopbot.v1.EventH\x00R\x05eventB\x06\n" +
-	"\x04item2\x8a\x02\n" +
+	"\x04item2\x86\x04\n" +
 	"\rDaemonService\x12N\n" +
 	"\tGetHealth\x12\x1c.slopbot.v1.GetHealthRequest\x1a\x1d.slopbot.v1.GetHealthResponse\"\x04м\x18\x01\x12N\n" +
-	"\tGetStatus\x12\x1c.slopbot.v1.GetStatusRequest\x1a\x1d.slopbot.v1.GetStatusResponse\"\x04м\x18\x01\x12Y\n" +
+	"\tGetStatus\x12\x1c.slopbot.v1.GetStatusRequest\x1a\x1d.slopbot.v1.GetStatusResponse\"\x04м\x18\x01\x12Q\n" +
+	"\n" +
+	"CordonHost\x12\x1d.slopbot.v1.CordonHostRequest\x1a\x1e.slopbot.v1.CordonHostResponse\"\x04м\x18\x02\x12N\n" +
+	"\tDrainHost\x12\x1c.slopbot.v1.DrainHostRequest\x1a\x1d.slopbot.v1.DrainHostResponse\"\x04м\x18\x02\x12W\n" +
+	"\fUncordonHost\x12\x1f.slopbot.v1.UncordonHostRequest\x1a .slopbot.v1.UncordonHostResponse\"\x04м\x18\x02\x12Y\n" +
 	"\fStreamEvents\x12\x1f.slopbot.v1.StreamEventsRequest\x1a .slopbot.v1.StreamEventsResponse\"\x04м\x18\x010\x01BNZLgithub.com/lowaa/slop-factory/slop-bot/internal/api/gen/slopbot/v1;slopbotv1b\x06proto3"
 
 var (
@@ -1327,68 +1817,91 @@ func file_slopbot_v1_daemon_proto_rawDescGZIP() []byte {
 	return file_slopbot_v1_daemon_proto_rawDescData
 }
 
-var file_slopbot_v1_daemon_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
+var file_slopbot_v1_daemon_proto_msgTypes = make([]protoimpl.MessageInfo, 24)
 var file_slopbot_v1_daemon_proto_goTypes = []any{
 	(*GetHealthRequest)(nil),      // 0: slopbot.v1.GetHealthRequest
 	(*GetHealthResponse)(nil),     // 1: slopbot.v1.GetHealthResponse
 	(*Health)(nil),                // 2: slopbot.v1.Health
-	(*FeedProblem)(nil),           // 3: slopbot.v1.FeedProblem
-	(*GetStatusRequest)(nil),      // 4: slopbot.v1.GetStatusRequest
-	(*GetStatusResponse)(nil),     // 5: slopbot.v1.GetStatusResponse
-	(*Status)(nil),                // 6: slopbot.v1.Status
-	(*Attention)(nil),             // 7: slopbot.v1.Attention
-	(*AttentionItem)(nil),         // 8: slopbot.v1.AttentionItem
-	(*UnstartableTicket)(nil),     // 9: slopbot.v1.UnstartableTicket
-	(*AgentStatus)(nil),           // 10: slopbot.v1.AgentStatus
-	(*PoolUsage)(nil),             // 11: slopbot.v1.PoolUsage
-	(*TriggerProgress)(nil),       // 12: slopbot.v1.TriggerProgress
-	(*StreamEventsRequest)(nil),   // 13: slopbot.v1.StreamEventsRequest
-	(*StreamEventsResponse)(nil),  // 14: slopbot.v1.StreamEventsResponse
-	nil,                           // 15: slopbot.v1.Status.DebtEntry
-	(*timestamppb.Timestamp)(nil), // 16: google.protobuf.Timestamp
-	(*HarnessLimit)(nil),          // 17: slopbot.v1.HarnessLimit
-	(*Setting)(nil),               // 18: slopbot.v1.Setting
-	(*DefaultHarness)(nil),        // 19: slopbot.v1.DefaultHarness
-	(*Review)(nil),                // 20: slopbot.v1.Review
-	(*StreamOpened)(nil),          // 21: slopbot.v1.StreamOpened
-	(*Event)(nil),                 // 22: slopbot.v1.Event
+	(*Host)(nil),                  // 3: slopbot.v1.Host
+	(*HostAgent)(nil),             // 4: slopbot.v1.HostAgent
+	(*CordonHostRequest)(nil),     // 5: slopbot.v1.CordonHostRequest
+	(*CordonHostResponse)(nil),    // 6: slopbot.v1.CordonHostResponse
+	(*DrainHostRequest)(nil),      // 7: slopbot.v1.DrainHostRequest
+	(*DrainHostResponse)(nil),     // 8: slopbot.v1.DrainHostResponse
+	(*UncordonHostRequest)(nil),   // 9: slopbot.v1.UncordonHostRequest
+	(*UncordonHostResponse)(nil),  // 10: slopbot.v1.UncordonHostResponse
+	(*FeedProblem)(nil),           // 11: slopbot.v1.FeedProblem
+	(*GetStatusRequest)(nil),      // 12: slopbot.v1.GetStatusRequest
+	(*GetStatusResponse)(nil),     // 13: slopbot.v1.GetStatusResponse
+	(*Status)(nil),                // 14: slopbot.v1.Status
+	(*Attention)(nil),             // 15: slopbot.v1.Attention
+	(*AttentionItem)(nil),         // 16: slopbot.v1.AttentionItem
+	(*UnstartableTicket)(nil),     // 17: slopbot.v1.UnstartableTicket
+	(*AgentStatus)(nil),           // 18: slopbot.v1.AgentStatus
+	(*PoolUsage)(nil),             // 19: slopbot.v1.PoolUsage
+	(*TriggerProgress)(nil),       // 20: slopbot.v1.TriggerProgress
+	(*StreamEventsRequest)(nil),   // 21: slopbot.v1.StreamEventsRequest
+	(*StreamEventsResponse)(nil),  // 22: slopbot.v1.StreamEventsResponse
+	nil,                           // 23: slopbot.v1.Status.DebtEntry
+	(*timestamppb.Timestamp)(nil), // 24: google.protobuf.Timestamp
+	(*HarnessLimit)(nil),          // 25: slopbot.v1.HarnessLimit
+	(*Setting)(nil),               // 26: slopbot.v1.Setting
+	(*DefaultHarness)(nil),        // 27: slopbot.v1.DefaultHarness
+	(*Review)(nil),                // 28: slopbot.v1.Review
+	(*StreamOpened)(nil),          // 29: slopbot.v1.StreamOpened
+	(*Event)(nil),                 // 30: slopbot.v1.Event
 }
 var file_slopbot_v1_daemon_proto_depIdxs = []int32{
 	2,  // 0: slopbot.v1.GetHealthResponse.health:type_name -> slopbot.v1.Health
-	16, // 1: slopbot.v1.Health.started_at:type_name -> google.protobuf.Timestamp
-	3,  // 2: slopbot.v1.Health.ticket_feed:type_name -> slopbot.v1.FeedProblem
-	16, // 3: slopbot.v1.FeedProblem.since:type_name -> google.protobuf.Timestamp
-	6,  // 4: slopbot.v1.GetStatusResponse.status:type_name -> slopbot.v1.Status
-	12, // 5: slopbot.v1.Status.triggers:type_name -> slopbot.v1.TriggerProgress
-	10, // 6: slopbot.v1.Status.agents:type_name -> slopbot.v1.AgentStatus
-	11, // 7: slopbot.v1.Status.pools:type_name -> slopbot.v1.PoolUsage
-	17, // 8: slopbot.v1.Status.limits:type_name -> slopbot.v1.HarnessLimit
-	18, // 9: slopbot.v1.Status.settings:type_name -> slopbot.v1.Setting
-	15, // 10: slopbot.v1.Status.debt:type_name -> slopbot.v1.Status.DebtEntry
-	19, // 11: slopbot.v1.Status.default_harness:type_name -> slopbot.v1.DefaultHarness
-	7,  // 12: slopbot.v1.Status.attention:type_name -> slopbot.v1.Attention
-	9,  // 13: slopbot.v1.Status.unstartable:type_name -> slopbot.v1.UnstartableTicket
-	8,  // 14: slopbot.v1.Attention.items:type_name -> slopbot.v1.AttentionItem
-	16, // 15: slopbot.v1.AttentionItem.since:type_name -> google.protobuf.Timestamp
-	16, // 16: slopbot.v1.AgentStatus.since:type_name -> google.protobuf.Timestamp
-	16, // 17: slopbot.v1.AgentStatus.parked_at:type_name -> google.protobuf.Timestamp
-	16, // 18: slopbot.v1.AgentStatus.last_event_at:type_name -> google.protobuf.Timestamp
-	20, // 19: slopbot.v1.AgentStatus.reviews:type_name -> slopbot.v1.Review
-	16, // 20: slopbot.v1.TriggerProgress.last_fired_at:type_name -> google.protobuf.Timestamp
-	16, // 21: slopbot.v1.TriggerProgress.next_allowed_at:type_name -> google.protobuf.Timestamp
-	21, // 22: slopbot.v1.StreamEventsResponse.opened:type_name -> slopbot.v1.StreamOpened
-	22, // 23: slopbot.v1.StreamEventsResponse.event:type_name -> slopbot.v1.Event
-	0,  // 24: slopbot.v1.DaemonService.GetHealth:input_type -> slopbot.v1.GetHealthRequest
-	4,  // 25: slopbot.v1.DaemonService.GetStatus:input_type -> slopbot.v1.GetStatusRequest
-	13, // 26: slopbot.v1.DaemonService.StreamEvents:input_type -> slopbot.v1.StreamEventsRequest
-	1,  // 27: slopbot.v1.DaemonService.GetHealth:output_type -> slopbot.v1.GetHealthResponse
-	5,  // 28: slopbot.v1.DaemonService.GetStatus:output_type -> slopbot.v1.GetStatusResponse
-	14, // 29: slopbot.v1.DaemonService.StreamEvents:output_type -> slopbot.v1.StreamEventsResponse
-	27, // [27:30] is the sub-list for method output_type
-	24, // [24:27] is the sub-list for method input_type
-	24, // [24:24] is the sub-list for extension type_name
-	24, // [24:24] is the sub-list for extension extendee
-	0,  // [0:24] is the sub-list for field type_name
+	24, // 1: slopbot.v1.Health.started_at:type_name -> google.protobuf.Timestamp
+	11, // 2: slopbot.v1.Health.ticket_feed:type_name -> slopbot.v1.FeedProblem
+	3,  // 3: slopbot.v1.Health.host:type_name -> slopbot.v1.Host
+	24, // 4: slopbot.v1.Host.since:type_name -> google.protobuf.Timestamp
+	24, // 5: slopbot.v1.Host.deadline:type_name -> google.protobuf.Timestamp
+	4,  // 6: slopbot.v1.Host.left:type_name -> slopbot.v1.HostAgent
+	24, // 7: slopbot.v1.HostAgent.since:type_name -> google.protobuf.Timestamp
+	3,  // 8: slopbot.v1.CordonHostResponse.host:type_name -> slopbot.v1.Host
+	3,  // 9: slopbot.v1.DrainHostResponse.host:type_name -> slopbot.v1.Host
+	3,  // 10: slopbot.v1.UncordonHostResponse.host:type_name -> slopbot.v1.Host
+	24, // 11: slopbot.v1.FeedProblem.since:type_name -> google.protobuf.Timestamp
+	14, // 12: slopbot.v1.GetStatusResponse.status:type_name -> slopbot.v1.Status
+	20, // 13: slopbot.v1.Status.triggers:type_name -> slopbot.v1.TriggerProgress
+	18, // 14: slopbot.v1.Status.agents:type_name -> slopbot.v1.AgentStatus
+	19, // 15: slopbot.v1.Status.pools:type_name -> slopbot.v1.PoolUsage
+	25, // 16: slopbot.v1.Status.limits:type_name -> slopbot.v1.HarnessLimit
+	26, // 17: slopbot.v1.Status.settings:type_name -> slopbot.v1.Setting
+	23, // 18: slopbot.v1.Status.debt:type_name -> slopbot.v1.Status.DebtEntry
+	27, // 19: slopbot.v1.Status.default_harness:type_name -> slopbot.v1.DefaultHarness
+	15, // 20: slopbot.v1.Status.attention:type_name -> slopbot.v1.Attention
+	17, // 21: slopbot.v1.Status.unstartable:type_name -> slopbot.v1.UnstartableTicket
+	3,  // 22: slopbot.v1.Status.host:type_name -> slopbot.v1.Host
+	16, // 23: slopbot.v1.Attention.items:type_name -> slopbot.v1.AttentionItem
+	24, // 24: slopbot.v1.AttentionItem.since:type_name -> google.protobuf.Timestamp
+	24, // 25: slopbot.v1.AgentStatus.since:type_name -> google.protobuf.Timestamp
+	24, // 26: slopbot.v1.AgentStatus.parked_at:type_name -> google.protobuf.Timestamp
+	24, // 27: slopbot.v1.AgentStatus.last_event_at:type_name -> google.protobuf.Timestamp
+	28, // 28: slopbot.v1.AgentStatus.reviews:type_name -> slopbot.v1.Review
+	24, // 29: slopbot.v1.TriggerProgress.last_fired_at:type_name -> google.protobuf.Timestamp
+	24, // 30: slopbot.v1.TriggerProgress.next_allowed_at:type_name -> google.protobuf.Timestamp
+	29, // 31: slopbot.v1.StreamEventsResponse.opened:type_name -> slopbot.v1.StreamOpened
+	30, // 32: slopbot.v1.StreamEventsResponse.event:type_name -> slopbot.v1.Event
+	0,  // 33: slopbot.v1.DaemonService.GetHealth:input_type -> slopbot.v1.GetHealthRequest
+	12, // 34: slopbot.v1.DaemonService.GetStatus:input_type -> slopbot.v1.GetStatusRequest
+	5,  // 35: slopbot.v1.DaemonService.CordonHost:input_type -> slopbot.v1.CordonHostRequest
+	7,  // 36: slopbot.v1.DaemonService.DrainHost:input_type -> slopbot.v1.DrainHostRequest
+	9,  // 37: slopbot.v1.DaemonService.UncordonHost:input_type -> slopbot.v1.UncordonHostRequest
+	21, // 38: slopbot.v1.DaemonService.StreamEvents:input_type -> slopbot.v1.StreamEventsRequest
+	1,  // 39: slopbot.v1.DaemonService.GetHealth:output_type -> slopbot.v1.GetHealthResponse
+	13, // 40: slopbot.v1.DaemonService.GetStatus:output_type -> slopbot.v1.GetStatusResponse
+	6,  // 41: slopbot.v1.DaemonService.CordonHost:output_type -> slopbot.v1.CordonHostResponse
+	8,  // 42: slopbot.v1.DaemonService.DrainHost:output_type -> slopbot.v1.DrainHostResponse
+	10, // 43: slopbot.v1.DaemonService.UncordonHost:output_type -> slopbot.v1.UncordonHostResponse
+	22, // 44: slopbot.v1.DaemonService.StreamEvents:output_type -> slopbot.v1.StreamEventsResponse
+	39, // [39:45] is the sub-list for method output_type
+	33, // [33:39] is the sub-list for method input_type
+	33, // [33:33] is the sub-list for extension type_name
+	33, // [33:33] is the sub-list for extension extendee
+	0,  // [0:33] is the sub-list for field type_name
 }
 
 func init() { file_slopbot_v1_daemon_proto_init() }
@@ -1398,7 +1911,7 @@ func file_slopbot_v1_daemon_proto_init() {
 	}
 	file_slopbot_v1_common_proto_init()
 	file_slopbot_v1_options_proto_init()
-	file_slopbot_v1_daemon_proto_msgTypes[14].OneofWrappers = []any{
+	file_slopbot_v1_daemon_proto_msgTypes[22].OneofWrappers = []any{
 		(*StreamEventsResponse_Opened)(nil),
 		(*StreamEventsResponse_Event)(nil),
 	}
@@ -1408,7 +1921,7 @@ func file_slopbot_v1_daemon_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_slopbot_v1_daemon_proto_rawDesc), len(file_slopbot_v1_daemon_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   16,
+			NumMessages:   24,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

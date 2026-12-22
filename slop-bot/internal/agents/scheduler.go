@@ -362,7 +362,11 @@ func (m *Manager) serveWaiting(r *agent) {
 }
 
 func (m *Manager) evaluate(ctx context.Context) {
-	if m.slots.draining() {
+	if m.slots.stopping() {
+		return
+	}
+	if m.slots.hostDraining() {
+		m.drainHost(ctx)
 		return
 	}
 	m.autoMove(ctx)
@@ -389,23 +393,30 @@ func (m *Manager) evaluate(ctx context.Context) {
 			m.serve(id)
 		}
 	}
-	for _, t := range pending {
-		m.offerStart(ctx, t)
+	for _, o := range pending {
+		m.offerStart(ctx, o.t, o.moved)
 	}
+}
+
+// offer is a ticket to start an agent for; moved, its next agent.
+type offer struct {
+	t     *tickets.Ticket
+	moved bool
 }
 
 // Even a full pool needs to know about new work when a background
 // turn could make room for it.
-func (m *Manager) offerNormal(ctx context.Context, canYield bool) (pending []*tickets.Ticket, waits int) {
+func (m *Manager) offerNormal(ctx context.Context, canYield bool) (pending []offer, waits int) {
 	if !canYield && !m.couldStartNew() {
 		return nil, 0
 	}
-	for _, t := range m.eligible(ctx) {
+	ts, moved := m.eligible(ctx)
+	for _, t := range ts {
 		if t.Background {
-			pending = append(pending, t)
+			pending = append(pending, offer{t: t, moved: moved[t.ID]})
 			continue
 		}
-		if m.offerStart(ctx, t) && m.poolFor(t) == state.PoolNormal {
+		if m.offerStart(ctx, t, moved[t.ID]) && m.poolFor(t) == state.PoolNormal {
 			waits++
 		}
 	}
@@ -424,7 +435,7 @@ func (m *Manager) serve(id ident.AgentID) {
 // offerStart starts t's agent if its pool has room and its harness isn't
 // held, and reports whether t still waits for a slot: one held by its
 // harness's plan limit doesn't, since a slot wouldn't start it.
-func (m *Manager) offerStart(ctx context.Context, t *tickets.Ticket) (waits bool) {
+func (m *Manager) offerStart(ctx context.Context, t *tickets.Ticket, moved bool) (waits bool) {
 	pool := m.poolFor(t)
 	// Noted before admits, which reads it: a background ticket queues
 	// behind everyone.
@@ -455,7 +466,11 @@ func (m *Manager) offerStart(ctx context.Context, t *tickets.Ticket) (waits bool
 	m.unheld(t.ID)
 	// Off the scheduler goroutine: git and a harness's handshake can be
 	// slow, and must not hold up every other ticket's events.
-	return !m.goStart(t.ID, pool, true, func(ctx context.Context) { m.spawn(ctx, t, pool) })
+	admit := admitNew
+	if moved {
+		admit = admitSuccessor
+	}
+	return !m.goStart(t.ID, pool, admit, func(ctx context.Context) { m.spawn(ctx, t, pool) })
 }
 
 // poolFor is the pool t's agent starts in.
@@ -475,8 +490,12 @@ func (m *Manager) poolFor(t *tickets.Ticket) state.Pool {
 // ticket that can run on few hosts shouldn't wait here behind those that
 // can run anywhere. Only within a priority: urgent tickets have their own
 // pool, and evaluate starts background ones last.
-func (m *Manager) eligible(ctx context.Context) []*tickets.Ticket {
+//
+// A cordoned host starts none but the next agents of moved tickets, which it
+// also says apart (moved).
+func (m *Manager) eligible(ctx context.Context) (ts []*tickets.Ticket, moved map[ident.TicketID]bool) {
 	user := m.opts.User
+	cordoned := m.slots.hostCordoned()
 	ts, err := tickets.ListAll(ctx, m.opts.Tickets, &tickets.Query{
 		Statuses: []tickets.Status{tickets.StatusPreparing, tickets.StatusOpen, tickets.StatusInProgress, tickets.StatusDiscussion},
 		Assignee: &user,
@@ -485,11 +504,11 @@ func (m *Manager) eligible(ctx context.Context) []*tickets.Ticket {
 		if ctx.Err() == nil {
 			m.opts.Logger.Warn("agents: listing tickets", "err", err)
 		}
-		return nil
+		return nil, nil
 	}
-	moved, err := m.moved(ctx, ts)
+	moved, err = m.moved(ctx, ts, cordoned)
 	if err != nil {
-		return nil
+		return nil, nil
 	}
 	ts = slices.DeleteFunc(ts, func(t *tickets.Ticket) bool { return !m.workable(t, moved[t.ID]) && !m.strandedHere(t, moved[t.ID]) })
 	// Before taken is read: a start that settles in between has recorded
@@ -500,14 +519,14 @@ func (m *Manager) eligible(ctx context.Context) []*tickets.Ticket {
 	}
 	taken, err := m.taken(ctx, ts...)
 	if err != nil {
-		return nil
+		return nil, nil
 	}
 	ts = slices.DeleteFunc(ts, func(t *tickets.Ticket) bool {
 		if taken[t.ID] {
 			return true
 		}
 		if !m.strandedHere(t, moved[t.ID]) {
-			return false
+			return cordoned && !moved[t.ID]
 		}
 		if !starting[t.ID] {
 			m.letGo(ctx, t)
@@ -515,7 +534,7 @@ func (m *Manager) eligible(ctx context.Context) []*tickets.Ticket {
 		return true
 	})
 	slices.SortStableFunc(ts, func(a, b *tickets.Ticket) int { return needsRank(a) - needsRank(b) })
-	return ts
+	return ts, moved
 }
 
 func needsRank(t *tickets.Ticket) int {
@@ -551,7 +570,7 @@ func (m *Manager) letGo(ctx context.Context, t *tickets.Ticket) {
 // wantsAgent reports whether t, as read, should have an agent started:
 // workable here, with no live agent, and not taken over by a person.
 func (m *Manager) wantsAgent(ctx context.Context, t *tickets.Ticket) bool {
-	moved, err := m.moved(ctx, []*tickets.Ticket{t})
+	moved, err := m.moved(ctx, []*tickets.Ticket{t}, false)
 	if err != nil || !m.workable(t, moved[t.ID]) || m.lostAssignment(t) {
 		return false
 	}
@@ -563,11 +582,12 @@ func (m *Manager) wantsAgent(ctx context.Context, t *tickets.Ticket) bool {
 // there yet: work an agent stopped for its successor to carry on. Only those
 // it decides something for are asked about: ones in progress or in
 // discussion, which nothing else would start, and ones claimed here that
-// need what this host lacks (strandedHere).
-func (m *Manager) moved(ctx context.Context, ts []*tickets.Ticket) (map[ident.TicketID]bool, error) {
+// need what this host lacks (strandedHere); or all of them, for a cordoned
+// host, where it decides whether any may start.
+func (m *Manager) moved(ctx context.Context, ts []*tickets.Ticket, all bool) (map[ident.TicketID]bool, error) {
 	var ids []ident.TicketID
 	for _, t := range ts {
-		if t.Status == tickets.StatusInProgress || t.Status == tickets.StatusDiscussion || m.strandedHere(t, false) {
+		if all || t.Status == tickets.StatusInProgress || t.Status == tickets.StatusDiscussion || m.strandedHere(t, false) {
 			ids = append(ids, t.ID)
 		}
 	}
