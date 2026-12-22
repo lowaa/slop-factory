@@ -52,6 +52,8 @@ func TestNoticesAndUserNotesSayWhatHappened(t *testing.T) {
 		assert.Contains(t, got, want, "note %d", note)
 		assert.Contains(t, got, "agent a1 (ticket t-a1)")
 	}
+	stalled := a.userText(agentfsm.TellUser{Note: agentfsm.UserStalled, Detail: "15m", Tool: "bash"})
+	assert.Contains(t, stalled, "last tool: bash")
 }
 
 // Each harness event is the machine's of the same meaning, stamped with

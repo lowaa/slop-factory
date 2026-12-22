@@ -320,7 +320,7 @@ var (
 	})
 	stallTell = doOn("tell the user it's quiet", func(_ *agentCtx, ev StallDue, o out) {
 		note(o, ev.After.String())
-		o.Emit(TellUser{Note: UserStalled, Detail: ev.After.String()})
+		o.Emit(TellUser{Note: UserStalled, Detail: ev.After.String(), Tool: ev.Tool})
 	})
 
 	exited = doOn("tell the user, recover", func(c *agentCtx, ev HarnessExited, o out) {

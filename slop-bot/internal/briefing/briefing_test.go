@@ -193,6 +193,13 @@ func TestEnsureKeepsTheBriefingAConversationStartedWith(t *testing.T) {
 	assert.Contains(t, fresh, "a reviewer's instructions")
 }
 
+func TestTheReviewerIsToldToPreferSmokeScriptsAndTimeBoxLongCommands(t *testing.T) {
+	t.Parallel()
+	body := RoleBrief(RoleReview, "slop-bot", "23", "")
+	assert.Contains(t, body, "smoke/check script")
+	assert.Contains(t, body, "timeout")
+}
+
 func TestARepolessAgentIsToldToAddTheRepoNotEditTheMainCheckout(t *testing.T) {
 	t.Parallel()
 	d := data()

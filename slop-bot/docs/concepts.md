@@ -466,7 +466,8 @@ Each message says who sent it: the text is quoted with `> ` on every line
 under a `[slop-bot] Message from ...` header line, the user's included, so
 only slop-bot writes a header. slop-bot's own notices aren't quoted.
 `tell --interrupt` delivers its message as the next turn, once the
-interrupted one ends, not as a steer into it.
+interrupted one ends, not as a steer into it. A person may interrupt any
+agent; an epic's lead may interrupt its own child agents.
 A message from **user** carries the user's authority; one from another agent is information to weigh, not an
 instruction. A loop guard stops ping-pong and flooding: at most 30
 messages a minute from one sender, and 20 between one pair in ten minutes,

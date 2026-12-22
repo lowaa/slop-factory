@@ -33,6 +33,7 @@ func (a *agent) pump(w *agentWork, s *session, gen int) {
 		stall := arm()
 		events := s.conv.Events()
 		warned := map[string]bool{}
+		lastTool := ""
 		for {
 			select {
 			case ev, ok := <-events:
@@ -46,6 +47,7 @@ func (a *agent) pump(w *agentWork, s *session, gen int) {
 				// Pending from the read to the machine having it: see caughtUp.
 				n := a.inPump.read()
 				stall = arm()
+				lastTool = trackRunningTool(lastTool, &ev)
 				a.warnUser(ctx, warned, &ev)
 				a.permissionEvent(ctx, s, &ev)
 				if e := a.harnessEvent(ctx, gen, &ev); e != nil {
@@ -55,7 +57,7 @@ func (a *agent) pump(w *agentWork, s *session, gen int) {
 			case <-stall:
 				stall = arm()
 				if _, current := a.currentSession(gen); current {
-					a.handle(ctx, agentfsm.StallDue{When: a.now(), After: stallAfter})
+					a.handle(ctx, agentfsm.StallDue{When: a.now(), After: stallAfter, Tool: lastTool})
 				}
 			case <-ctx.Done():
 				return nil, false
@@ -197,6 +199,18 @@ const eventTextLimit = 2000
 // driver (driverkit.Drift), which only the user can act on, and the event
 // log it also goes to is read only once something has gone wrong. One that
 // couldn't be queued isn't marked told: the next like it tries again.
+// trackRunningTool remembers the tool that started and hasn't ended yet, so
+// a stall report can name it; a turn's edges clear it.
+func trackRunningTool(last string, ev *harness.Event) string {
+	switch ev.Kind {
+	case harness.ToolStarted:
+		return ev.Tool
+	case harness.ToolEnded, harness.TurnStarted, harness.TurnEnded:
+		return ""
+	}
+	return last
+}
+
 func (a *agent) warnUser(ctx context.Context, warned map[string]bool, ev *harness.Event) {
 	if ev.Kind != harness.Warning || warned[ev.Text] {
 		return

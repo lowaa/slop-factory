@@ -211,6 +211,8 @@ type PermissionClosed struct {
 type StallDue struct {
 	When
 	After time.Duration
+	// Tool is the tool that started and never ended, when one is running.
+	Tool string
 }
 
 // RedeliverDue is a held delivery due to be tried again.

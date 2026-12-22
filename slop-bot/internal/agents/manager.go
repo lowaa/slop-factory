@@ -594,6 +594,32 @@ func (m *Manager) queueUserNote(ctx context.Context, from ident.AgentID, body st
 	return nil
 }
 
+// notifyStall tells the epic lead when one of its child agents goes quiet
+// mid-turn, so the lead can interrupt or steer it without waiting for a
+// person. Tickets without a parent or workflow lead don't take this path.
+func (m *Manager) notifyStall(ctx context.Context, from ident.AgentID, ticket ident.TicketID, after, tool string) error {
+	t, err := m.opts.Tickets.Get(ctx, ticket)
+	if err != nil || t.Parent == "" {
+		return nil
+	}
+	et, err := m.opts.Tickets.Get(ctx, t.Parent)
+	if err != nil {
+		return nil
+	}
+	ewf, err := m.opts.State.Workflow.Find(ctx, t.Parent)
+	if err != nil || ewf == nil {
+		return nil
+	}
+	last := ""
+	if tool != "" {
+		last = fmt.Sprintf(" (last tool: %s)", tool)
+	}
+	msg := fmt.Sprintf("Agent %s on child ticket %s has gone quiet for %s mid-turn%s. "+
+		"If it is stuck in a tool, `slop-bot tell --interrupt %s \"...\"` stops the turn and steers it; "+
+		"otherwise check what is blocking it.", from, ticket, after, last, from)
+	return m.notifyOwner(ctx, ident.UserPrincipal(), et, ewf, briefing.RoleLead, msg)
+}
+
 // newAgentID is t<ticket>-<64 random bits>: unique across every machine
 // that works the ticket, not just this one, since a remote system records
 // which agent filed a ticket or added a blocker, and lets an agent change

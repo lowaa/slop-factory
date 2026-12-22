@@ -68,7 +68,7 @@ func (a *app) tellCmd() *cobra.Command {
 		},
 	}
 	c.Flags().BoolVar(&all, "all", false, "every working agent")
-	c.Flags().BoolVar(&interrupt, "interrupt", false, "stop the agent's current turn first (user only)")
+	c.Flags().BoolVar(&interrupt, "interrupt", false, "stop the agent's current turn first (user, or the epic lead for its own child)")
 	c.Flags().BoolVar(&merge, "merge", false, "authorise the agent to merge its ticket's work; the text is optional (user only)")
 	return agentCmd(c)
 }
