@@ -240,7 +240,7 @@ message UpdateTicketRequest {
   AgentSpec if_agent = 14;
   optional string if_version = 15;
   optional string comment = 16;
-  optional string parent_ticket = 17;
+  reserved 17;
 }
 
 message UpdateTicketResponse {

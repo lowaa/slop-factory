@@ -228,10 +228,6 @@ func EncodeChange(c *tickets.TicketChange) *pb.UpdateTicketRequest {
 		AutoMerge: c.AutoMerge, Background: c.Background, Needs: encodeList(c.Needs), Repos: encodeList(c.Repos),
 		IfStatus: convertPtr[tickets.Status, string](c.IfStatus), IfAgent: encodeSpec(c.IfAgent), IfVersion: c.IfVersion, Comment: c.Comment,
 	}
-	if c.ParentTicket != "" {
-		parent := string(c.ParentTicket)
-		out.ParentTicket = &parent
-	}
 	if c.Urgent != nil {
 		out.Urgent = &pb.UrgentChange{Urgent: c.Urgent.Urgent, Reason: c.Urgent.Reason}
 	}
@@ -243,9 +239,6 @@ func DecodeChange(r *pb.UpdateTicketRequest) *tickets.TicketChange {
 		Title: r.Title, Body: r.Body, Status: convertPtr[string, tickets.Status](r.Status), Agent: decodeSpec(r.Agent),
 		AutoMerge: r.AutoMerge, Background: r.Background, Needs: decodeList(r.Needs), Repos: decodeList(r.Repos),
 		IfStatus: convertPtr[string, tickets.Status](r.IfStatus), IfAgent: decodeSpec(r.IfAgent), IfVersion: r.IfVersion, Comment: r.Comment,
-	}
-	if r.ParentTicket != nil {
-		out.ParentTicket = ident.TicketID(*r.ParentTicket)
 	}
 	if r.Urgent != nil {
 		out.Urgent = &tickets.UrgentChange{Urgent: r.Urgent.Urgent, Reason: r.Urgent.Reason}

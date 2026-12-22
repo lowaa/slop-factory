@@ -1440,7 +1440,6 @@ type UpdateTicketRequest struct {
 	IfAgent       *AgentSpec             `protobuf:"bytes,14,opt,name=if_agent,json=ifAgent,proto3" json:"if_agent,omitempty"`
 	IfVersion     *string                `protobuf:"bytes,15,opt,name=if_version,json=ifVersion,proto3,oneof" json:"if_version,omitempty"`
 	Comment       *string                `protobuf:"bytes,16,opt,name=comment,proto3,oneof" json:"comment,omitempty"`
-	ParentTicket  *string                `protobuf:"bytes,17,opt,name=parent_ticket,json=parentTicket,proto3,oneof" json:"parent_ticket,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1583,13 +1582,6 @@ func (x *UpdateTicketRequest) GetIfVersion() string {
 func (x *UpdateTicketRequest) GetComment() string {
 	if x != nil && x.Comment != nil {
 		return *x.Comment
-	}
-	return ""
-}
-
-func (x *UpdateTicketRequest) GetParentTicket() string {
-	if x != nil && x.ParentTicket != nil {
-		return *x.ParentTicket
 	}
 	return ""
 }
@@ -2795,7 +2787,7 @@ const file_sloptickets_v1_tickets_proto_rawDesc = "" +
 	"\x06values\x18\x01 \x03(\tR\x06values\">\n" +
 	"\fUrgentChange\x12\x16\n" +
 	"\x06urgent\x18\x01 \x01(\bR\x06urgent\x12\x16\n" +
-	"\x06reason\x18\x02 \x01(\tR\x06reason\"\x90\x06\n" +
+	"\x06reason\x18\x02 \x01(\tR\x06reason\"\xda\x05\n" +
 	"\x13UpdateTicketRequest\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12)\n" +
@@ -2818,8 +2810,7 @@ const file_sloptickets_v1_tickets_proto_rawDesc = "" +
 	"\bif_agent\x18\x0e \x01(\v2\x19.sloptickets.v1.AgentSpecR\aifAgent\x12\"\n" +
 	"\n" +
 	"if_version\x18\x0f \x01(\tH\x06R\tifVersion\x88\x01\x01\x12\x1d\n" +
-	"\acomment\x18\x10 \x01(\tH\aR\acomment\x88\x01\x01\x12(\n" +
-	"\rparent_ticket\x18\x11 \x01(\tH\bR\fparentTicket\x88\x01\x01B\b\n" +
+	"\acomment\x18\x10 \x01(\tH\aR\acomment\x88\x01\x01B\b\n" +
 	"\x06_titleB\a\n" +
 	"\x05_bodyB\t\n" +
 	"\a_statusB\r\n" +
@@ -2829,8 +2820,7 @@ const file_sloptickets_v1_tickets_proto_rawDesc = "" +
 	"_if_statusB\r\n" +
 	"\v_if_versionB\n" +
 	"\n" +
-	"\b_commentB\x10\n" +
-	"\x0e_parent_ticket\"F\n" +
+	"\b_commentJ\x04\b\x11\x10\x12\"F\n" +
 	"\x14UpdateTicketResponse\x12.\n" +
 	"\x06ticket\x18\x01 \x01(\v2\x16.sloptickets.v1.TicketR\x06ticket\"\xaa\x01\n" +
 	"\x13AssignTicketRequest\x12\x1d\n" +
