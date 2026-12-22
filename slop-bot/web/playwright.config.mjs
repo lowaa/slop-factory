@@ -9,6 +9,9 @@ import { contextOptionsFor } from "../../dev-tools/browser/lib.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.SLOP_WEB_PORT || 5173);
+// test.sh tests the built page: the dev server compiles it on request, slowly
+// enough under parallel tests that they time out.
+const script = process.env.SLOP_WEB_BUILT ? "preview" : "dev";
 const baseURL = process.env.SLOP_WEB_BASE_URL || `http://127.0.0.1:${port}`;
 
 export default defineConfig({
@@ -26,7 +29,7 @@ export default defineConfig({
   webServer: process.env.SLOP_WEB_BASE_URL
     ? undefined
     : {
-        command: `npm run dev -- --host 127.0.0.1 --port ${port} --strictPort`,
+        command: `npm run ${script} -- --host 127.0.0.1 --port ${port} --strictPort`,
         cwd: here,
         url: baseURL,
         reuseExistingServer: !process.env.CI,

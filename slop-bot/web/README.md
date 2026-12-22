@@ -37,9 +37,8 @@ on its own origin (same port as `/v1` and `/hooks/github`).
 ## Checks
 
 ```sh
-npm run typecheck
-npm run build
-npm test                # Playwright, desktop + mobile projects
+./test.sh               # what CI runs: types, the build, then the browser tests against it
+npm test                # the browser tests alone, against the dev server
 ```
 
 Browser tests import the shared harness in `dev-tools/browser/` (Chrome CDP

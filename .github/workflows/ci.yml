@@ -42,7 +42,7 @@ jobs:
           fetch-depth: 2
       - id: affected
         env:
-          PROJECTS: dev-tools dev-tools/mutation dev-tools/quality js-components slop-bot slop-review slop-review/report slop-tickets
+          PROJECTS: dev-tools dev-tools/mutation dev-tools/quality js-components slop-bot slop-bot/web slop-review slop-review/report slop-tickets
           GO_LIBRARIES: ticketing
           # The Go libraries whose tests need no database: macOS runners have
           # no Docker to run Postgres in.
@@ -192,6 +192,23 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e -w slop-bot/frontend
       - run: npm run test:upgrade -w slop-bot/frontend
+
+  # The kanban UI (slop-bot/web): types, build and its browser tests, against
+  # a mocked API.
+  slop-bot-web:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.projects), 'slop-bot/web')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          npm-ci: tools
+      - run: npx playwright install --with-deps chromium
+      - run: slop-bot/web/test.sh
 
   slop-bot-quality:
     needs: changes
@@ -464,6 +481,7 @@ jobs:
       - slop-review
       - slop-tickets
       - slop-bot
+      - slop-bot-web
       - slop-bot-quality
       - slop-bot-explore
       - slop-bot-tier1
