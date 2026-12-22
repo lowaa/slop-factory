@@ -30,7 +30,7 @@ func (d *Daemon) serveActivity(rw http.ResponseWriter, r *http.Request) {
 		writeWebError(rw, http.StatusInternalServerError, "internal", "could not read recent events")
 		return
 	}
-	out := make([]api.Event, 0, limit)
+	out := make([]api.Event, 0)
 	for i := len(evs) - 1; i >= 0 && len(out) < limit; i-- {
 		e := &evs[i]
 		if !isActivityEvent(api.EventType(e.Type)) {
