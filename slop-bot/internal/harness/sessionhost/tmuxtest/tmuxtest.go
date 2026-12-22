@@ -60,9 +60,11 @@ func Host(t *testing.T, opts *sessionhost.TmuxOptions) *sessionhost.Tmux {
 // and it holds whatever descriptors it inherited, a gates lock (flock)
 // among them, which then stays held with nothing running. The guard reads
 // a pipe only this process writes: the pipe closes when the process ends,
-// and the read returns. Its own process group keeps a terminal's
-// interrupt, which reaches the test's group, from ending it first. release
-// ends it once the cleanup has killed the server.
+// and the read returns. Its own session keeps it out of what ends the
+// test: a terminal's interrupt, which reaches the test's group, and a
+// runner that kills the test's whole session to leave nothing running,
+// which would otherwise end the guard with the test and leave the server.
+// release ends it once the cleanup has killed the server.
 func guard(t *testing.T, host *sessionhost.Tmux) (release func()) {
 	t.Helper()
 	argv := host.AttachCommand("")
@@ -71,7 +73,7 @@ func guard(t *testing.T, host *sessionhost.Tmux) (release func()) {
 	kill := append(slices.Clone(argv[:at]), "kill-server")
 	script := []string{"-c", `read -r _; "$@" 2>/dev/null; exit 0`, "tmuxtest-guard"}
 	cmd := exec.Command("sh", append(script, kill...)...) // #nosec G204 -- the test's own tmux
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	stdin, err := cmd.StdinPipe()
 	require.NoError(t, err)
 	require.NoError(t, cmd.Start())
