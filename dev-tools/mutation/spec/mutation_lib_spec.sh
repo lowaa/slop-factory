@@ -559,7 +559,8 @@ GOWORK=off'
     It 'has no mutator the script does not name'
       named() { printf '%s\n' "${MUTATION_MUTATORS[@]}" | sed 's/^--//; s/=.*//' | sort; }
       # A mutator's flag reads: --invert-logical[=true|false]  enable "INVERT_LOGICAL" mutants
-      offered() { GOWORK=off go tool gremlins unleash --help | sed -n 's/^ *--\([a-z-]*\).* enable "[A-Z_]*" mutants.*/\1/p' | sort; }
+      # Go says what it downloads on stderr; a real failure leaves the list empty.
+      offered() { GOWORK=off go tool gremlins unleash --help 2> /dev/null | sed -n 's/^ *--\([a-z-]*\).* enable "[A-Z_]*" mutants.*/\1/p' | sort; }
       When call offered
       The output should eq "$(named)"
     End
