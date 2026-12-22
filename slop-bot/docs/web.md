@@ -666,6 +666,7 @@ Open skips refinement and waits for unresolved dependencies before work
 starts. Assignment to `me` schedules the ticket. Leave the assignee empty
 to keep it off the scheduler. Repository order matters on GitHub, where
 the first repository owns the issue. A cancelled blocker still blocks.
+**Needs** says [what a host must provide](concepts.md#where-a-ticket-runs).
 Use **Hand over agent** to change a live run. The daemon checks plan
 limits, stops the outgoing worker and keeps its worktrees for the successor.
 **Settings** shows effective concurrency limits and their sources. A reset

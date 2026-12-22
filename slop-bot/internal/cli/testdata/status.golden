@@ -27,6 +27,9 @@ TICKET  AGENT      TITLE               STATUS       STATE                       
 2       t2-bbbbbb  Add the CSV export  in_progress  working 42m                           40m Bash  claude-code  opus/high  normal  -         #34           writing the exporter
 4       t4-dddddd  Fresh               open         starting 0s                           -         pi           -          urgent  -         -             -
 
+waiting for another host:
+  9 Render the scan: needs gpu; this host provides host:den
+
 settings:
   concurrency.max_live  12  derived  3 × max_active
   agents.stall_after    0s  file     stall detection off

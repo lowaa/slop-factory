@@ -70,6 +70,9 @@ message Status {
   // What needs the user. Only the user is given it: an agent's status has
   // none.
   Attention attention = 11;
+  // The user's tickets waiting for a host that provides what this one
+  // doesn't.
+  repeated UnstartableTicket unstartable = 12;
 }
 
 // Attention is what needs the user; count is the items' counts summed.
@@ -93,6 +96,13 @@ message AttentionItem {
   // stall notices, which it counts as one.
   repeated int64 messages = 7;
   google.protobuf.Timestamp since = 8;
+}
+
+// UnstartableTicket is a ticket this host can't start, and why.
+message UnstartableTicket {
+  string id = 1;
+  string title = 2;
+  string why = 3;
 }
 
 // AgentStatus is one live agent.

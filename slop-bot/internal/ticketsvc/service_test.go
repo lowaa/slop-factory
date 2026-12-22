@@ -29,6 +29,7 @@ harnesses: {claude-code: {}, codex: {}}
 repos: [{name: a, path: /a}, {name: b, path: /b}]
 concurrency: {max_active: 1}
 autonomy: {tickets_per_agent: 1}
+host: {name: den}
 `
 
 type fakeLive struct {
@@ -103,6 +104,33 @@ func (h *hookedTickets) Create(ctx context.Context, by ident.Principal, nt *tick
 		hook()
 	}
 	return h.TicketingSystem.Create(ctx, by, nt)
+}
+
+// A ticket says why this host won't start it only while it waits for one:
+// not once it has ended, or a machine works it.
+func TestUnmetNeedsAreSaidOfWaitingTicketsOnly(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	ctx := context.Background()
+	gpu := r.userTicket(t, &tickets.NewTicket{Title: "render", Assignee: user, Needs: []string{"gpu", "host:den"}})
+	assert.Equal(t, "needs gpu; this host provides host:den", r.svc.UnmetNeeds(gpu))
+	assert.Empty(t, r.svc.UnmetNeeds(r.userTicket(t, &tickets.NewTicket{Title: "here", Assignee: user, Needs: []string{"host:den"}})))
+	r.userTicket(t, &tickets.NewTicket{Title: "someone else's", Assignee: "bob", Needs: []string{"gpu"}})
+	waiting, err := r.svc.Unstartable(ctx)
+	require.NoError(t, err)
+	require.Len(t, waiting, 1)
+	assert.Equal(t, gpu.ID, waiting[0].Ticket.ID)
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	_, err = r.svc.Unstartable(cancelled)
+	require.ErrorIs(t, err, context.Canceled, "a failed read isn't none waiting")
+
+	claimed, err := r.store.Claim(ctx, ident.UserPrincipal(), gpu.ID, &tickets.Machine{ID: "other", Provides: []string{"gpu", "host:den"}})
+	require.NoError(t, err)
+	assert.Empty(t, r.svc.UnmetNeeds(claimed), "another machine works it")
+	ended := *gpu
+	ended.Status = tickets.StatusCancelled
+	assert.Empty(t, r.svc.UnmetNeeds(&ended))
 }
 
 type rig struct {

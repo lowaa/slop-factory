@@ -13,6 +13,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/liveconfig"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/ticketsvc"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
@@ -290,6 +291,7 @@ type statusReader struct {
 	tickets interface {
 		List(ctx context.Context, q *tickets.Query) ([]*tickets.Ticket, error)
 		Outstanding(ctx context.Context) (int, error)
+		Unstartable(ctx context.Context) ([]ticketsvc.Unstartable, error)
 	}
 	// activity is what each agent last did; nil leaves it out.
 	activity interface {
@@ -330,6 +332,13 @@ func (s *statusReader) read(ctx context.Context, by ident.Principal) (*api.Statu
 	}
 	if out.Outstanding, err = s.tickets.Outstanding(ctx); err != nil {
 		return nil, err
+	}
+	waiting, err := s.tickets.Unstartable(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, u := range waiting {
+		out.Unstartable = append(out.Unstartable, api.UnstartableTicket{ID: string(u.Ticket.ID), Title: u.Ticket.Title, Why: u.Why})
 	}
 	for _, u := range s.live.PoolUsage() {
 		out.Pools = append(out.Pools, apiPool(&u))

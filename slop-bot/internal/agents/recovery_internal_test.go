@@ -294,7 +294,7 @@ func TestRemoteResumeChecksGitHubEvenForAttachedAgent(t *testing.T) {
 	assert.True(t, m.shouldEnd(got["1"]))
 }
 
-func (r *remoteRead) Claim(context.Context, ident.Principal, ident.TicketID, ident.MachineID) (*tickets.Ticket, error) {
+func (r *remoteRead) Claim(context.Context, ident.Principal, ident.TicketID, *tickets.Machine) (*tickets.Ticket, error) {
 	r.claims++
 	return r.claimed, nil
 }

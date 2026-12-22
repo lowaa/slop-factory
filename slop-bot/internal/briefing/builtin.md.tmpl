@@ -117,6 +117,9 @@ Repos on this machine (the repo lookup):
   {{- else -}}
   only the user marks tickets urgent here.
   {{- end}}
+- What it needs: add `--need <capability>` (e.g. `--need gpu`) if the work can't
+  run on just any host. A ticket you file inherits none of yours. Only the user
+  pins a ticket to a host (`host:<name>`).
 - You can't set AutoMerge: only the user can.
 
 ## Tech debt

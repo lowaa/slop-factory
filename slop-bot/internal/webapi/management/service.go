@@ -61,7 +61,7 @@ func (s *Service) CreateTicket(ctx context.Context, r *connect.Request[pb.Create
 		if !s.available(in.Spec.GetHarness()) {
 			return "", liveconfig.ErrNotLoaded
 		}
-		nt := &tickets.NewTicket{Title: in.Title, Body: in.Body, Status: tickets.Status(in.Status), Repos: in.Repos, Agent: spec(in.Spec), AutoMerge: in.AutoMerge, Background: in.Background}
+		nt := &tickets.NewTicket{Title: in.Title, Body: in.Body, Status: tickets.Status(in.Status), Repos: in.Repos, Agent: spec(in.Spec), AutoMerge: in.AutoMerge, Background: in.Background, Needs: in.Needs}
 		for _, id := range in.BlockedOn {
 			nt.BlockedOn = append(nt.BlockedOn, ident.TicketID(id))
 		}
@@ -91,6 +91,9 @@ func (s *Service) EditTicket(ctx context.Context, r *connect.Request[pb.EditTick
 	ch := &tickets.TicketChange{Title: in.Title, Body: in.Body, AutoMerge: in.AutoMerge, Background: in.Background, IfVersion: &in.Version}
 	if in.Repos != nil {
 		ch.Repos = &in.Repos.Names
+	}
+	if in.Needs != nil {
+		ch.Needs = &in.Needs.Labels
 	}
 	if in.Status != nil {
 		cur, err := s.Tickets.Ticket(ctx, ident.TicketID(in.Id))

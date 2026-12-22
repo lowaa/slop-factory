@@ -63,10 +63,15 @@ type Ticket struct {
 	Urgent       bool        `json:"urgent"`
 	UrgentReason string      `json:"urgent_reason,omitempty"`
 	Background   bool        `json:"background"`
-	CreatedBy    Principal   `json:"created_by"`
-	Parent       string      `json:"parent,omitempty"`
-	Repos        []string    `json:"repos,omitempty"`
-	Comments     []Comment   `json:"comments,omitempty"`
+	// Needs are the labels a host must provide to work the ticket.
+	Needs []string `json:"needs,omitempty"`
+	// UnmetNeeds is set when this host lacks some and no machine works the
+	// ticket: why it won't start here.
+	UnmetNeeds string    `json:"unmet_needs,omitempty"`
+	CreatedBy  Principal `json:"created_by"`
+	Parent     string    `json:"parent,omitempty"`
+	Repos      []string  `json:"repos,omitempty"`
+	Comments   []Comment `json:"comments,omitempty"`
 	// Reviews are the ticket's reviews, one per repo, on reads of tickets
 	// (show and list).
 	Reviews []Review `json:"reviews,omitempty"`
@@ -142,6 +147,7 @@ type NewTicket struct {
 	Urgent       bool      `json:"urgent,omitempty"`
 	UrgentReason string    `json:"urgent_reason,omitempty"`
 	Background   bool      `json:"background,omitempty"`
+	Needs        []string  `json:"needs,omitempty"`
 	Repos        []string  `json:"repos,omitempty"`
 	BlockedOn    []string  `json:"blocked_on,omitempty"`
 	// Assign, when true, assigns the ticket to slop-bot's user.
@@ -161,6 +167,7 @@ type TicketChange struct {
 	Urgent       *bool            `json:"urgent,omitempty"`
 	UrgentReason string           `json:"urgent_reason,omitempty"`
 	Background   *bool            `json:"background,omitempty"`
+	Needs        *[]string        `json:"needs,omitempty"`
 	Repos        *[]string        `json:"repos,omitempty"`
 }
 

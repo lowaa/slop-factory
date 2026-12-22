@@ -53,6 +53,7 @@ applies these keys while it runs:
 | `repos` | An added repo can be named by tickets; a removed or changed one is gone, or changed, for the worktrees made from now. |
 | `debt.enabled` | The daemon checks the new default on the next agent add, even for running agents. |
 | `doctor.require` | The next `doctor` checks the new list. |
+| `host` | Tickets waiting for what the host now provides may start. One an agent already works stays with it. |
 
 A reload is refused, and nothing of it is applied, when it would:
 
@@ -89,6 +90,8 @@ Durations are Go duration strings: `15m`, `24h`, `720h`.
 | `web.enabled` | bool | `false` | Start the [browser API](web.md) on TCP. No login. Requires a restart. |
 | `web.external_origin` | string | empty | One [HTTPS proxy origin](web.md#remote-access) with a loopback listener. Requires a restart. |
 | `web.listen` | string | `127.0.0.1:7842` | Literal IPv4 or bracketed IPv6 address and port. Anyone who can reach it has developer access. Requires a restart. |
+| `host.name` | string | the hostname, lowercase, up to its first dot | This machine's name to tickets: one that needs `host:<name>` runs only here. Set it if the hostname can change. Give each machine sharing a queue its own. Lowercase letters, digits, `.`, `_` or `-`, a letter or digit first; at most 63 characters. See [where a ticket runs](concepts.md#where-a-ticket-runs). |
+| `host.provides` | list of strings | empty | What this machine has that a ticket may need, such as `gpu`. Labels are spelt as `host.name` is; at most 15. |
 | `log_level` | string | `info` | The daemon's log level: `debug`, `info`, `warn` or `error`. The `SLOP_BOT_LOG` environment variable, set to one of those, overrides it for one run of the daemon. |
 | `default_harness` | string | `claude-code` | The harness a ticket with no `--harness` runs on. Must be listed under `harnesses`. `slop-bot harness default <name>` switches it while the daemon runs, without editing this file. |
 | `agents_may_set_urgent` | bool | `true` | Whether an agent may file a ticket as urgent (with a required reason). The user always may. |
@@ -182,6 +185,11 @@ repos:
   - name: scratch
     path: ~/src/scratch
     forge: none             # never look its reviews up
+
+# What this machine offers tickets that need it (`ticket create --need gpu`).
+host:
+  name: monopoly      # default: the hostname; pin a ticket with host:monopoly
+  provides: [gpu]
 
 concurrency:
   max_active: 4       # agents in a turn at once

@@ -516,7 +516,7 @@ func (r *racingTickets) claimElsewhere(ticket ident.TicketID, machine ident.Mach
 	return r.claimsMade, r.lostClaim
 }
 
-func (r *racingTickets) Claim(ctx context.Context, by ident.Principal, id ident.TicketID, machine ident.MachineID) (*tickets.Ticket, error) {
+func (r *racingTickets) Claim(ctx context.Context, by ident.Principal, id ident.TicketID, machine *tickets.Machine) (*tickets.Ticket, error) {
 	r.mu.Lock()
 	err, claimed := r.claimErr, r.claimed
 	counter, elsewhere, lost := r.claimsMade, ident.MachineID(""), r.lostClaim
@@ -528,7 +528,7 @@ func (r *racingTickets) Claim(ctx context.Context, by ident.Principal, id ident.
 		counter.Add(1)
 	}
 	if elsewhere != "" {
-		_, cerr := r.TicketingSystem.Claim(ctx, by, id, elsewhere)
+		_, cerr := r.TicketingSystem.Claim(ctx, by, id, &tickets.Machine{ID: elsewhere})
 		close(lost)
 		if cerr != nil {
 			return nil, cerr

@@ -18,10 +18,11 @@ const (
 	KeyRepos          = "repos"
 	KeyDebtEnabled    = "debt.enabled"
 	KeyDoctorRequire  = "doctor.require"
+	KeyHost           = "host"
 )
 
 // LiveKeys are the keys a reload applies, in the order it reports them.
-var LiveKeys = []string{KeyDefaultHarness, KeyHarnesses, KeyRepos, KeyDebtEnabled, KeyDoctorRequire}
+var LiveKeys = []string{KeyDefaultHarness, KeyHarnesses, KeyRepos, KeyDebtEnabled, KeyDoctorRequire, KeyHost}
 
 // ErrInvalidReload is a reload whose result wouldn't validate: the new
 // file's live keys against the settings that wait for a restart.
@@ -39,7 +40,7 @@ type Change struct {
 	// What is "added", "removed" or "changed".
 	What string
 	// Old and New are the value's, for a key with one value
-	// (default_harness or debt.enabled).
+	// (default_harness, debt.enabled or host, by its labels).
 	Old, New string
 }
 
@@ -96,6 +97,7 @@ func (c *Config) Reload(next *Config) (*Reload, error) {
 	out.Repos = next.Repos
 	out.Debt = next.Debt
 	out.Doctor = next.Doctor
+	out.Host = next.Host
 	out.set = map[string]bool{}
 	for k := range base.set {
 		if !isLive(k) {
@@ -125,6 +127,9 @@ func (c *Config) Reload(next *Config) (*Reload, error) {
 	}
 	if !slices.Equal(base.Doctor.Require, next.Doctor.Require) {
 		r.Applied = append(r.Applied, Change{Key: KeyDoctorRequire, What: Changed})
+	}
+	if old, now := base.Host.Labels(), next.Host.Labels(); !slices.Equal(old, now) {
+		r.Applied = append(r.Applied, Change{Key: KeyHost, What: Changed, Old: strings.Join(old, ", "), New: strings.Join(now, ", ")})
 	}
 	r.Pending = pending(base, next)
 	return r, nil

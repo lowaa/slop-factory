@@ -171,7 +171,7 @@ func TestDependencyFailures(t *testing.T) {
 	require.ErrorIs(t, err, tickets.ErrCycle)
 	f.reply(get, a)
 	f.reply(get+deps, []issue{example("unknown/repo", 22)})
-	_, err = s.Claim(ctx, u, "alpha:42", "m")
+	_, err = s.Claim(ctx, u, "alpha:42", &tickets.Machine{ID: "m"})
 	require.ErrorIs(t, err, tickets.ErrBlocked)
 	f.reply(get, a)
 	f.reply(get+deps, errors.New("not available"))

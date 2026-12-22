@@ -55,6 +55,17 @@ $ slop-bot status
       "source": "default"
     },
     {
+      "key": "host.name",
+      "value": "",
+      "source": "default",
+      "note": "the machine's hostname"
+    },
+    {
+      "key": "host.provides",
+      "value": "",
+      "source": "default"
+    },
+    {
       "key": "debt.enabled",
       "value": "true",
       "source": "default"
@@ -653,6 +664,17 @@ $ slop-bot status
     {
       "key": "agents_may_set_urgent",
       "value": "true",
+      "source": "default"
+    },
+    {
+      "key": "host.name",
+      "value": "",
+      "source": "default",
+      "note": "the machine's hostname"
+    },
+    {
+      "key": "host.provides",
+      "value": "",
       "source": "default"
     },
     {

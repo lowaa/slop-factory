@@ -72,7 +72,7 @@ func TestTicketsAreClaimedByTheMachineThatWorksThem(t *testing.T) {
 	ctx := context.Background()
 	user := ident.UserPrincipal()
 	elsewhere := f.file("claimed elsewhere", func(nt *tickets.NewTicket) { nt.Assignee = "" })
-	_, err := f.tickets.Claim(ctx, user, elsewhere.ID, "another-machine")
+	_, err := f.tickets.Claim(ctx, user, elsewhere.ID, &tickets.Machine{ID: "another-machine"})
 	require.NoError(t, err)
 	_, err = f.tickets.Assign(ctx, user, elsewhere.ID, "ada")
 	require.NoError(t, err)

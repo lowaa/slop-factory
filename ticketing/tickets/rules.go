@@ -126,6 +126,9 @@ func CheckNew(by ident.Principal, cfg *Config, nt *NewTicket) error {
 	if nt.Urgent && nt.Background {
 		return ErrUrgentAndBackground
 	}
+	if err := checkNeeds(by, nil, nt.Needs); err != nil {
+		return err
+	}
 	return checkRepos(nt.Repos)
 }
 
@@ -190,6 +193,11 @@ func CheckChange(by ident.Principal, cfg *Config, cur *Ticket, change *TicketCha
 	}
 	if err := checkBackground(by, cur, change); err != nil {
 		return err
+	}
+	if change.Needs != nil {
+		if err := checkNeeds(by, cur.Needs, *change.Needs); err != nil {
+			return err
+		}
 	}
 	if change.Status != nil {
 		return checkTransition(cur, *change.Status)
@@ -435,17 +443,24 @@ func CheckBlockerRemoval(by ident.Principal, addedBy ident.Principal) error {
 
 // CheckClaim judges `by` claiming cur for machine, and reports whether the
 // claim is new: one the machine holds already is a no-op.
-func CheckClaim(by ident.Principal, cur *Ticket, machine ident.MachineID) (bool, error) {
-	if err := checkClaimant(by, machine); err != nil {
+func CheckClaim(by ident.Principal, cur *Ticket, machine *Machine) (bool, error) {
+	if err := checkClaimant(by, machine.ID); err != nil {
+		return false, err
+	}
+	if err := CheckLabels(machine.Provides); err != nil {
 		return false, err
 	}
 	switch cur.ClaimedBy {
-	case machine:
+	case machine.ID:
 		return false, nil
 	case "":
-		return true, nil
+	default:
+		return false, fmt.Errorf("%w: %s holds %s", ErrClaimed, cur.ClaimedBy, cur.ID)
 	}
-	return false, fmt.Errorf("%w: %s holds %s", ErrClaimed, cur.ClaimedBy, cur.ID)
+	if unmet := Unmet(cur.Needs, machine.Provides); len(unmet) > 0 {
+		return false, fmt.Errorf("%w: %s needs %s", ErrUnmetNeeds, cur.ID, strings.Join(unmet, ", "))
+	}
+	return true, nil
 }
 
 // CheckRelease judges `by` releasing machine's claim of cur, and reports

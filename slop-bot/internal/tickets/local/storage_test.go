@@ -253,16 +253,18 @@ func TestTheConstraintsMigrationKeepsEveryTicketsRows(t *testing.T) {
 	assert.ErrorContains(t, sqlitextest.Exec(t, db, "INSERT INTO comments (ticket_id, body, created_at) VALUES (99, 'x', 1)"), "FOREIGN KEY")
 }
 
-// A ticket's repos are the JSON array every read decodes; the schema
+// A ticket's repos and needs are JSON arrays every read decodes; the schema
 // refuses anything else, whatever writes the row.
-func TestTheSchemaRefusesReposThatAreNotAJSONArray(t *testing.T) {
+func TestTheSchemaRefusesListsThatAreNotJSONArrays(t *testing.T) {
 	t.Parallel()
 	db := sqlitextest.Open(t, local.Migrations())
 	require.NoError(t, sqlitextest.Exec(t, db,
 		"INSERT INTO tickets (id, title, status, repos, created_at, updated_at) VALUES (1, 'a', 'open', '[\"r\"]', 1, 1)"))
-	for _, repos := range []string{"not json", `{"a": 1}`, `"r"`} {
-		err := sqlitextest.Exec(t, db, "UPDATE tickets SET repos = ? WHERE id = 1", repos)
-		assert.ErrorContains(t, err, "CHECK constraint failed", repos)
+	for _, list := range []string{"not json", `{"a": 1}`, `"r"`} {
+		for _, column := range []string{"repos", "needs"} {
+			err := sqlitextest.Exec(t, db, "UPDATE tickets SET "+column+" = ? WHERE id = 1", list)
+			assert.ErrorContains(t, err, "CHECK constraint failed", column+" "+list)
+		}
 	}
 }
 

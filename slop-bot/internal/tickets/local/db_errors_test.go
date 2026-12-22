@@ -29,6 +29,8 @@ func TestDatabaseFailuresAreWrappedWithTheirStep(t *testing.T) {
 		wantMsg string
 	}{
 		{"reading the ticket", `ALTER TABLE tickets RENAME TO tickets_gone`, get, "local: reading ticket 1"},
+		{"decoding repos", `UPDATE tickets SET repos = '[1]'`, get, "local: ticket 1's repos"},
+		{"decoding needs", `UPDATE tickets SET needs = '[1]'`, get, "local: ticket 1's needs"},
 		{"reading open blockers", `DROP TABLE blockers`, get, "local: reading open blockers"},
 		{"reading comments", `DROP TABLE comments`, get, "local: reading comments of tickets [1]"},
 		{
@@ -137,7 +139,7 @@ func TestHealthReportsAFeedThatCantRead(t *testing.T) {
 	require.NoError(t, sqlitextest.Exec(t, s.DB(), `ALTER TABLE events RENAME TO events_gone`))
 	// A claim writes no event, so it commits with the log gone, and its
 	// commit wakes the feed to read again.
-	_, err = s.Claim(ctx, ident.UserPrincipal(), work.ID, "m1")
+	_, err = s.Claim(ctx, ident.UserPrincipal(), work.ID, &tickets.Machine{ID: "m1"})
 	require.NoError(t, err)
 	require.Error(t, <-reads)
 	h := s.Health()

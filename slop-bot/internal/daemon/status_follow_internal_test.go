@@ -43,6 +43,7 @@ type listRecorder struct {
 	inner interface {
 		List(ctx context.Context, q *tickets.Query) ([]*tickets.Ticket, error)
 		Outstanding(ctx context.Context) (int, error)
+		Unstartable(ctx context.Context) ([]ticketsvc.Unstartable, error)
 	}
 	mu      sync.Mutex
 	queries []*tickets.Query
@@ -56,6 +57,10 @@ func (r *listRecorder) List(ctx context.Context, q *tickets.Query) ([]*tickets.T
 }
 
 func (r *listRecorder) Outstanding(ctx context.Context) (int, error) { return r.inner.Outstanding(ctx) }
+
+func (r *listRecorder) Unstartable(ctx context.Context) ([]ticketsvc.Unstartable, error) {
+	return r.inner.Unstartable(ctx)
+}
 
 // Reading each agent's ticket on its own makes a status cost a query per
 // agent.

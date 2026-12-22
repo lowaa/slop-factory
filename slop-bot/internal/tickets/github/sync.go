@@ -269,7 +269,7 @@ func (s *System) List(ctx context.Context, q *tickets.Query) (*tickets.TicketPag
 	return page, nil
 }
 
-func (s *System) Claim(ctx context.Context, by ident.Principal, id ident.TicketID, machine ident.MachineID) (*tickets.Ticket, error) {
+func (s *System) Claim(ctx context.Context, by ident.Principal, id ident.TicketID, machine *tickets.Machine) (*tickets.Ticket, error) {
 	c, err := s.lock(ctx, id)
 	if err != nil {
 		return nil, err

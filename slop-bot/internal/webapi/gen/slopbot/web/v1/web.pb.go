@@ -1738,25 +1738,28 @@ func (x *TicketRef) GetStatus() string {
 }
 
 type Ticket struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Title         string                 `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
-	Status        string                 `protobuf:"bytes,3,opt,name=status,proto3" json:"status,omitempty"`
-	Assignee      string                 `protobuf:"bytes,4,opt,name=assignee,proto3" json:"assignee,omitempty"`
-	Repos         []string               `protobuf:"bytes,5,rep,name=repos,proto3" json:"repos,omitempty"`
-	Spec          *Spec                  `protobuf:"bytes,6,opt,name=spec,proto3" json:"spec,omitempty"`
-	InvalidSpec   bool                   `protobuf:"varint,7,opt,name=invalid_spec,json=invalidSpec,proto3" json:"invalid_spec,omitempty"`
-	AutoMerge     bool                   `protobuf:"varint,8,opt,name=auto_merge,json=autoMerge,proto3" json:"auto_merge,omitempty"`
-	Urgent        bool                   `protobuf:"varint,9,opt,name=urgent,proto3" json:"urgent,omitempty"`
-	UrgentReason  string                 `protobuf:"bytes,10,opt,name=urgent_reason,json=urgentReason,proto3" json:"urgent_reason,omitempty"`
-	Background    bool                   `protobuf:"varint,11,opt,name=background,proto3" json:"background,omitempty"`
-	Parent        string                 `protobuf:"bytes,12,opt,name=parent,proto3" json:"parent,omitempty"`
-	CreatedAt     string                 `protobuf:"bytes,13,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
-	UpdatedAt     string                 `protobuf:"bytes,14,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
-	BlockedBy     []*TicketRef           `protobuf:"bytes,15,rep,name=blocked_by,json=blockedBy,proto3" json:"blocked_by,omitempty"`
-	Reviews       []*Review              `protobuf:"bytes,16,rep,name=reviews,proto3" json:"reviews,omitempty"`
-	Version       string                 `protobuf:"bytes,17,opt,name=version,proto3" json:"version,omitempty"`
-	Discussion    string                 `protobuf:"bytes,18,opt,name=discussion,proto3" json:"discussion,omitempty"`
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	Id           string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Title        string                 `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	Status       string                 `protobuf:"bytes,3,opt,name=status,proto3" json:"status,omitempty"`
+	Assignee     string                 `protobuf:"bytes,4,opt,name=assignee,proto3" json:"assignee,omitempty"`
+	Repos        []string               `protobuf:"bytes,5,rep,name=repos,proto3" json:"repos,omitempty"`
+	Spec         *Spec                  `protobuf:"bytes,6,opt,name=spec,proto3" json:"spec,omitempty"`
+	InvalidSpec  bool                   `protobuf:"varint,7,opt,name=invalid_spec,json=invalidSpec,proto3" json:"invalid_spec,omitempty"`
+	AutoMerge    bool                   `protobuf:"varint,8,opt,name=auto_merge,json=autoMerge,proto3" json:"auto_merge,omitempty"`
+	Urgent       bool                   `protobuf:"varint,9,opt,name=urgent,proto3" json:"urgent,omitempty"`
+	UrgentReason string                 `protobuf:"bytes,10,opt,name=urgent_reason,json=urgentReason,proto3" json:"urgent_reason,omitempty"`
+	Background   bool                   `protobuf:"varint,11,opt,name=background,proto3" json:"background,omitempty"`
+	Parent       string                 `protobuf:"bytes,12,opt,name=parent,proto3" json:"parent,omitempty"`
+	CreatedAt    string                 `protobuf:"bytes,13,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	UpdatedAt    string                 `protobuf:"bytes,14,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	BlockedBy    []*TicketRef           `protobuf:"bytes,15,rep,name=blocked_by,json=blockedBy,proto3" json:"blocked_by,omitempty"`
+	Reviews      []*Review              `protobuf:"bytes,16,rep,name=reviews,proto3" json:"reviews,omitempty"`
+	Version      string                 `protobuf:"bytes,17,opt,name=version,proto3" json:"version,omitempty"`
+	Discussion   string                 `protobuf:"bytes,18,opt,name=discussion,proto3" json:"discussion,omitempty"`
+	Needs        []string               `protobuf:"bytes,19,rep,name=needs,proto3" json:"needs,omitempty"`
+	// Why this host can't start it, when it lacks some of them.
+	UnmetNeeds    string `protobuf:"bytes,20,opt,name=unmet_needs,json=unmetNeeds,proto3" json:"unmet_needs,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1913,6 +1916,20 @@ func (x *Ticket) GetVersion() string {
 func (x *Ticket) GetDiscussion() string {
 	if x != nil {
 		return x.Discussion
+	}
+	return ""
+}
+
+func (x *Ticket) GetNeeds() []string {
+	if x != nil {
+		return x.Needs
+	}
+	return nil
+}
+
+func (x *Ticket) GetUnmetNeeds() string {
+	if x != nil {
+		return x.UnmetNeeds
 	}
 	return ""
 }
@@ -3897,7 +3914,7 @@ const file_slopbot_web_v1_web_proto_rawDesc = "" +
 	"\tTicketRef\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x16\n" +
-	"\x06status\x18\x03 \x01(\tR\x06status\"\xbd\x04\n" +
+	"\x06status\x18\x03 \x01(\tR\x06status\"\xf4\x04\n" +
 	"\x06Ticket\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x16\n" +
@@ -3925,7 +3942,10 @@ const file_slopbot_web_v1_web_proto_rawDesc = "" +
 	"\aversion\x18\x11 \x01(\tR\aversion\x12\x1e\n" +
 	"\n" +
 	"discussion\x18\x12 \x01(\tR\n" +
-	"discussion\"d\n" +
+	"discussion\x12\x14\n" +
+	"\x05needs\x18\x13 \x03(\tR\x05needs\x12\x1f\n" +
+	"\vunmet_needs\x18\x14 \x01(\tR\n" +
+	"unmetNeeds\"d\n" +
 	"\aComment\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
 	"\x06author\x18\x02 \x01(\tR\x06author\x12\x12\n" +

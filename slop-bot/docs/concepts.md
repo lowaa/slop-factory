@@ -26,8 +26,38 @@ gate the work, not the refinement, so a blocked `preparing` ticket still
 gets an agent, and a blocked `open` one waits.
 
 A ticket gets an agent when it is `preparing` or `open`, assigned to the
-configured `user`, not blocked (if `open`), and has no live agent. Oldest
-first.
+configured `user`, not blocked (if `open`), has no live agent, and needs
+nothing this host lacks. Oldest first, those that need something ahead of
+the rest.
+
+## Where a ticket runs
+
+A ticket can list what it needs of a host, and a host's config lists what it
+[provides](configuration.md#keys). A host starts a ticket only when it
+provides everything the ticket needs. One that needs nothing runs anywhere.
+
+- A capability is a label you choose, such as `gpu`: `ticket create --need gpu`,
+  and `host: {provides: [gpu]}` on the machines that have one.
+- Every host also provides `host:<name>`, so `--need host:monopoly` pins a
+  ticket to the host called monopoly.
+
+A host with a GPU takes ordinary tickets too. Within urgent, normal and
+background work alike, it starts tickets that need something before those that
+need nothing.
+
+A ticket this host can't start says why in `ticket show`, `status` and the
+browser: "needs gpu; this host provides host:monopoly". The ticketing system
+checks as well: a host says what it provides when it claims a ticket, and
+the claim is refused if that isn't enough.
+
+You can change what a ticket needs at any time (`ticket set --need`). An agent
+already working it carries on here, through restarts and moves to another
+harness, since its worktrees are on this host. The change counts the next time
+the ticket is started afresh.
+
+An agent may say which capabilities its own ticket, or one it filed that
+hasn't started, needs. Only you can pin a ticket to a host or lift a pin. A
+ticket an agent files inherits none of its parent's needs.
 
 ## Background work
 
@@ -836,7 +866,7 @@ to the file's default, the switch stays in `state.db`, and `harness
 default` names it until `--reset` drops it.
 
 `slop-bot config reload` applies the config file's harnesses,
-`default_harness`, repos and `doctor.require` the same way, without a
+`default_harness`, repos, `doctor.require` and `host` the same way, without a
 restart, and lists the other keys it finds changed as needing one (see
 [reloading](configuration.md#reloading-without-a-restart)). A harness or repo
 in use isn't taken away. A reload that removes or changes a harness with

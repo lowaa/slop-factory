@@ -135,7 +135,7 @@ func (s *Store) actorFor(by ident.Principal) (*actor, error) {
 func (s *Store) view(n int, withComments bool) *tickets.Ticket {
 	r := s.recs[n-1]
 	t := r.ticket
-	t.Repos = slices.Clone(t.Repos)
+	t.Repos, t.Needs = slices.Clone(t.Repos), slices.Clone(t.Needs)
 	t.Version = strconv.Itoa(r.version)
 	for _, b := range slices.Sorted(maps.Keys(r.blockedBy)) {
 		if tickets.OpenBlocker(s.recs[b-1].ticket.Status) {

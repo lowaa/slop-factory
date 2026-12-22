@@ -219,6 +219,9 @@ type Status struct {
 	// Attention is what needs the user. Only the user is given it: it is
 	// absent from an agent's status, and from an older daemon's.
 	Attention *Attention `json:"attention,omitempty"`
+	// Unstartable are the user's tickets waiting for a host that provides
+	// what this one doesn't.
+	Unstartable []UnstartableTicket `json:"unstartable,omitempty"`
 }
 
 // Attention is what needs the user: Count is the items' counts summed.
@@ -244,6 +247,13 @@ type AttentionItem struct {
 	// stalled agent's stall notices, which it counts as one.
 	Messages []int64   `json:"messages,omitempty"`
 	Since    time.Time `json:"since,omitzero"`
+}
+
+// UnstartableTicket is a ticket this host can't start, and why.
+type UnstartableTicket struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	Why   string `json:"why"`
 }
 
 // DefaultHarness is the harness a ticket that leaves its harness blank

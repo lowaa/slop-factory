@@ -125,12 +125,16 @@ type TicketingSystem interface {
 	RemoveBlocker(ctx context.Context, by ident.Principal, ticket, blocker ident.TicketID) (*BlockerChange, error)
 
 	// Claim records that machine works the ticket, so another of the
-	// user's machines doesn't start an agent on it too. Claiming one the
-	// machine holds already changes nothing; one another machine holds is
-	// refused with ErrClaimed. Only the user (slop-bot's daemon, for the
-	// user) claims. A claim says where the work runs, not what the ticket
-	// is, so it isn't on the feed and doesn't change Version.
-	Claim(ctx context.Context, by ident.Principal, id ident.TicketID, machine ident.MachineID) (*Ticket, error)
+	// user's machines doesn't start an agent on it too. One another machine
+	// holds is refused with ErrClaimed, and one that needs what machine
+	// doesn't provide with ErrUnmetNeeds: judged with the write, so a need
+	// added since the machine read the ticket counts. Claiming one the
+	// machine holds already changes nothing, whatever the ticket has come
+	// to need: needs gate taking work up, not carrying it on where it is.
+	// Only the user (slop-bot's daemon, for the user) claims. A claim says
+	// where the work runs, not what the ticket is, so it isn't on the feed
+	// and doesn't change Version.
+	Claim(ctx context.Context, by ident.Principal, id ident.TicketID, machine *Machine) (*Ticket, error)
 	// Release lets go of machine's claim. Releasing an unclaimed ticket
 	// changes nothing; one another machine holds is refused with
 	// ErrClaimed, so a person clearing a dead machine's claim names it.
@@ -189,6 +193,9 @@ type Ticket struct {
 	// after every other waiting ticket, and gives its place up to them. A
 	// ticket is never both Urgent and Background.
 	Background bool
+	// Needs are the labels a machine must provide to claim the ticket, as
+	// NormalLabels leaves them; empty runs anywhere. See Machine.
+	Needs []string
 	// CreatedBy is who filed it. For an agent, CreatedBy.Ticket is the
 	// ticket that agent was working, which is also Parent.
 	CreatedBy ident.Principal
@@ -265,7 +272,11 @@ type NewTicket struct {
 	UrgentReason string
 	// Background: anyone may file a background ticket.
 	Background bool
-	Repos      []string
+	// Needs: an agent may name capabilities, not a host (ErrHostPinUserOnly).
+	// Its ticket inherits none of its parent's: what the parent's work
+	// needed, or where it ran, says nothing of the follow-up's.
+	Needs []string
+	Repos []string
 	// BlockedOn are blockers added with the ticket, owned by its creator as
 	// if added with AddBlocker. A missing one files nothing.
 	BlockedOn []ident.TicketID
@@ -285,7 +296,11 @@ type TicketChange struct {
 	// work back to normal priority would take capacity the user kept for
 	// feature work.
 	Background *bool
-	Repos      *[]string
+	// Needs replaces them all. An agent's list must keep the host pins the
+	// ticket has, and add none. The machine that holds the ticket's claim
+	// keeps it; the change counts at the next claim.
+	Needs *[]string
+	Repos *[]string
 	// IfStatus makes the change conditional: it applies only while the
 	// ticket still has that status, checked in the same write, and is
 	// refused with ErrStatusChanged otherwise. A caller acting on a status it

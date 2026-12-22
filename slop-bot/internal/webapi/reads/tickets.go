@@ -106,7 +106,7 @@ func summary(t *api.Ticket) *pb.Ticket {
 		Repos: labels(t.Repos), Spec: spec(t.Agent), InvalidSpec: t.SpecError != "",
 		AutoMerge: t.AutoMerge, Urgent: t.Urgent, UrgentReason: display(t.UrgentReason),
 		Background: t.Background, Parent: t.Parent, CreatedAt: stamp(t.CreatedAt),
-		UpdatedAt: stamp(t.UpdatedAt),
+		UpdatedAt: stamp(t.UpdatedAt), Needs: t.Needs, UnmetNeeds: t.UnmetNeeds,
 	}
 	for _, b := range t.BlockedBy {
 		out.BlockedBy = append(out.BlockedBy, ref(b))

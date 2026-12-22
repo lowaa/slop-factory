@@ -31,6 +31,7 @@ export function Tickets({ items }: { items: Ticket[] }) {
               <strong>{item.title}</strong>{" "}
               <small>{[item.status.replaceAll("_", " "), ...item.repos,
                 item.urgent && "urgent", item.background && "background",
+                item.needs.length > 0 && "needs " + item.needs.join(", "), item.unmetNeeds && "not on this host",
                 item.blockedBy.length > 0 && "blocked by " + item.blockedBy.map(b => "#" + b.id).join(", "),
               ].filter(Boolean).join(" · ")}</small>
             </div>

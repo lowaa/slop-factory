@@ -448,7 +448,7 @@ func testFeedNoOps(t *testing.T, nb NewBackend) {
 	require.Error(t, err)
 	_, err = f.sys.AddBlocker(f.ctx, user, blocker.ID, work.ID)
 	require.ErrorIs(t, err, tickets.ErrCycle)
-	_, err = f.sys.Claim(f.ctx, user, work.ID, "m1")
+	_, err = f.sys.Claim(f.ctx, user, work.ID, machine("m1"))
 	require.NoError(t, err)
 	_, err = f.sys.Release(f.ctx, user, work.ID, "m1")
 	require.NoError(t, err)
