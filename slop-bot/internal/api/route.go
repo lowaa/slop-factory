@@ -39,6 +39,9 @@ type Route[In, Out any] struct {
 	Query []string
 	// Status is the success status; 0 is 200.
 	Status int
+	// MaxBody overrides the default request body bound for a route whose
+	// request is larger than a hook, such as an image sent base64 in JSON.
+	MaxBody int64
 	// Stream: the answer is Out values for as long as the daemon keeps it
 	// open.
 	Stream bool

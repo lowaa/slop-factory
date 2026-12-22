@@ -36,13 +36,14 @@ type binding struct {
 	desc   protoreflect.MethodDescriptor
 	who    api.Who
 	// wire is nil for a download, whose handler makes its own messages.
-	wire *wire.Route
+	wire    *wire.Route
+	maxBody int64
 }
 
 // bind checks a route's RPC against the schema and its Go types. Anything
 // wrong is a programming error, found as the daemon starts: a method that
 // doesn't say who may call it, or a field on one side only.
-func (s *Server) bind(m *rpc.Method, shape *wire.Shape) *binding {
+func (s *Server) bind(m *rpc.Method, shape *wire.Shape, maxBody int64) *binding {
 	if m == nil {
 		panic("control: a route with no RPC")
 	}
@@ -50,7 +51,7 @@ func (s *Server) bind(m *rpc.Method, shape *wire.Shape) *binding {
 	if err != nil {
 		panic("control: " + err.Error())
 	}
-	b := &binding{method: m, desc: desc}
+	b := &binding{method: m, desc: desc, maxBody: maxBody}
 	if b.who, err = whoMayCall(desc); err != nil {
 		panic(err.Error())
 	}
@@ -133,11 +134,18 @@ func (c *servedCall) unknownFields(m proto.Message) error {
 	return nil
 }
 
+func (b *binding) bodyLimit() int {
+	if b.maxBody > 0 {
+		return int(b.maxBody)
+	}
+	return maxBody
+}
+
 func (s *Server) options(b *binding) []connect.HandlerOption {
 	return []connect.HandlerOption{
 		connect.WithSchema(b.desc),
 		connect.WithInterceptors(&policy{s}),
-		connect.WithReadMaxBytes(maxBody),
+		connect.WithReadMaxBytes(b.bodyLimit()),
 		// The other end is on this machine: compressing costs each call more
 		// than it saves.
 		connect.WithCompression("gzip", nil, nil),

@@ -17,8 +17,6 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 )
 
-const maxAttachmentBytes = 8 << 20
-
 var allowedImageTypes = map[string]string{
 	"image/png":  ".png",
 	"image/jpeg": ".jpg",
@@ -50,8 +48,8 @@ func (a *attachmentRoutes) upload(_ *control.Request, in *api.NewImage) (*api.Im
 	if len(raw) == 0 {
 		return nil, errors.New("attachments: empty image")
 	}
-	if len(raw) > maxAttachmentBytes {
-		return nil, fmt.Errorf("attachments: image is larger than %d MiB", maxAttachmentBytes>>20)
+	if len(raw) > api.MaxAttachmentBytes {
+		return nil, fmt.Errorf("attachments: image is larger than %d MiB", api.MaxAttachmentBytes>>20)
 	}
 	sum := sha256.Sum256(raw)
 	id := hex.EncodeToString(sum[:16]) + ext

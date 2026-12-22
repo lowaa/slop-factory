@@ -11,8 +11,21 @@ const proxy = {
     target: apiProxy,
     changeOrigin: true,
     // The daemon mounts the kanban REST API under /kanban/v1/; a mock
-    // server set through VITE_API_PROXY keeps its own /v1 paths.
-    ...(customProxy ? {} : { rewrite: (path) => path.replace(/^\/v1/, "/kanban/v1") }),
+    // server set through VITE_API_PROXY keeps its own /v1 paths. Uploaded
+    // image GETs stay on /v1/attachments/ (the daemon's legacy web handler).
+    // The daemon checks Origin against Host, so present the backend as the
+    // origin instead of the browser's Vite origin.
+    ...(customProxy
+      ? {}
+      : {
+          rewrite: (path) =>
+            path.startsWith("/v1/attachments/") ? path : path.replace(/^\/v1/, "/kanban/v1"),
+          configure: (proxy) => {
+            proxy.on("proxyReq", (proxyReq) => {
+              proxyReq.setHeader("Origin", apiProxy);
+            });
+          },
+        }),
   },
 };
 

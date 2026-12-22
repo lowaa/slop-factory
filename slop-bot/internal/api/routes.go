@@ -52,7 +52,7 @@ var (
 		RPC: rpc.Of[pb.ReviewRequest, pb.ReviewResponse](pbconnect.AgentServiceReviewProcedure)}
 	WaitRoute = Route[Note, OK]{Method: http.MethodPost, Pattern: "/v1/wait",
 		RPC: rpc.Of[pb.WaitRequest, pb.WaitResponse](pbconnect.AgentServiceWaitProcedure)}
-	UploadAttachmentRoute = Route[NewImage, Image]{Method: http.MethodPost, Pattern: "/v1/attachments",
+	UploadAttachmentRoute = Route[NewImage, Image]{Method: http.MethodPost, Pattern: "/v1/attachments", MaxBody: MaxAttachmentRequestBytes,
 		RPC: rpc.Of[pb.UploadAttachmentRequest, pb.UploadAttachmentResponse](pbconnect.AttachmentServiceUploadAttachmentProcedure)}
 
 	// The user's review streams: what agents ask, and the tickets waiting on

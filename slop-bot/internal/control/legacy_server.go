@@ -47,7 +47,7 @@ func handleLegacy[In, Out any](s *Server, info RouteInfo, route api.Route[In, Ou
 		if _, ok := any(new(In)).(*api.Upload); ok {
 			_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(route.Timeout))
 		}
-		in, err := decodeBody[In](r)
+		in, err := decodeBody[In](r, route.MaxBody)
 		if err != nil {
 			s.fail(w, r, err)
 			return
@@ -61,9 +61,9 @@ func handleLegacy[In, Out any](s *Server, info RouteInfo, route api.Route[In, Ou
 	})
 }
 
-func handleLegacyStream[In, Out any](s *Server, info RouteInfo, h StreamHandler[In, Out]) {
+func handleLegacyStream[In, Out any](s *Server, info RouteInfo, maxBody int64, h StreamHandler[In, Out]) {
 	s.register(info, func(w http.ResponseWriter, r *Request) {
-		in, err := decodeBody[In](r)
+		in, err := decodeBody[In](r, maxBody)
 		if err != nil {
 			s.fail(w, r, err)
 			return
@@ -128,7 +128,7 @@ func handleLegacyDownload(s *Server, info RouteInfo, route api.Route[api.None, a
 }
 
 // decodeBody reads the request's body as In; None reads nothing.
-func decodeBody[In any](r *Request) (*In, error) {
+func decodeBody[In any](r *Request, maxBody int64) (*In, error) {
 	in := new(In)
 	if upload, ok := any(in).(*api.Upload); ok {
 		upload.Body = r.Body
@@ -137,7 +137,13 @@ func decodeBody[In any](r *Request) (*In, error) {
 	if _, none := any(in).(*api.None); none {
 		return in, nil
 	}
-	if err := DecodeJSON(r.Request, in); err != nil {
+	var err error
+	if maxBody > 0 {
+		err = DecodeJSONLimit(r.Request, in, maxBody)
+	} else {
+		err = DecodeJSON(r.Request, in)
+	}
+	if err != nil {
 		return nil, r.unreadable(err)
 	}
 	return in, nil
