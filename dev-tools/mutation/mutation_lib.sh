@@ -235,7 +235,9 @@ mutation_test_time() {
 # whole go test: gremlins allows for the build on its own, and a cold
 # build would stretch every hanging mutant tenfold. --timeout-min is for
 # the packages whose tests take milliseconds: a mutant that is only slow on
-# a busy machine must not count as caught.
+# a busy machine must not count as caught. --confirm-kills=0: a gremlins
+# config in the project could turn it on, and its FLAKY verdict is one the
+# score has no rule for.
 #
 # GOWORK=off: the module is measured as it builds alone, from its own
 # go.mod, whether or not the checkout has a go.work. -count=1: a cached
@@ -263,7 +265,7 @@ mutation_run_package() {
   mapfile -t cap < <(mutation_cap "${left}" 2> /dev/null)
   mutation_session "${log}" "${run[@]}" "${cap[@]}" "${gremlins}" unleash \
     --workers "$(mutation_workers)" \
-    --timeout-coefficient "${MUTATION_TIMEOUT_COEFFICIENT:-10}" --timeout-min 60s \
+    --timeout-coefficient "${MUTATION_TIMEOUT_COEFFICIENT:-10}" --timeout-min 60s --confirm-kills=0 \
     "${MUTATION_MUTATORS[@]}" \
     --coverage-profile "${profile}" --coverage-elapsed "${test_time}" \
     --coverpkg "${pkg}" -o "${out}" "${pkg}"
