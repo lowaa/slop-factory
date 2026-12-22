@@ -727,23 +727,25 @@ func (m *Manager) isWorkable(ctx context.Context, t *tickets.Ticket, moved bool)
 	if m.blockedWorkflowTask(ctx, t) {
 		return false
 	}
-	if m.workable(t, moved) {
-		return true
-	}
-	if m.cfg().Workflow.Enabled && t.Status == tickets.StatusInProgress {
-		wf, err := m.opts.State.Workflow.Find(ctx, t.ID)
-		if err == nil && wf != nil && wf.Role == "review" && (wf.Stage == "in_review" || wf.Stage == "reviewing") {
-			return true
-		}
-	}
-	if !moved || !m.cfg().Workflow.Enabled || t.Status != tickets.StatusOpen || len(t.BlockedBy) == 0 {
+	return m.workable(t, moved) || m.reviewNeedsAgent(ctx, t, moved)
+}
+
+// reviewNeedsAgent is the review-handoff exception: a submitted review may
+// start its reviewer while the ticket is still blocked, and a review-stage
+// ticket that lost its reviewer is workable again so a fresh one starts.
+func (m *Manager) reviewNeedsAgent(ctx context.Context, t *tickets.Ticket, moved bool) bool {
+	if !m.cfg().Workflow.Enabled {
 		return false
 	}
+	if t.Status == tickets.StatusInProgress {
+		return m.reviewStage(ctx, t)
+	}
+	return moved && t.Status == tickets.StatusOpen && len(t.BlockedBy) > 0 && m.reviewStage(ctx, t)
+}
+
+func (m *Manager) reviewStage(ctx context.Context, t *tickets.Ticket) bool {
 	wf, err := m.opts.State.Workflow.Find(ctx, t.ID)
-	if err != nil || wf == nil {
-		return false
-	}
-	return wf.Role == "review" && (wf.Stage == "in_review" || wf.Stage == "reviewing")
+	return err == nil && wf != nil && wf.Role == "review" && (wf.Stage == "in_review" || wf.Stage == "reviewing")
 }
 
 func (m *Manager) workable(t *tickets.Ticket, moved bool) bool {
