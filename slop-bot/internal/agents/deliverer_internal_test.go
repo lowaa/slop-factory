@@ -114,6 +114,7 @@ func TestADeliveryReportsWhatCameOfIt(t *testing.T) {
 			out := x.d.deliver(context.Background(), x.r, x.r.session(), x.pending(t))
 
 			assert.Equal(t, tc.kind, out.kind)
+			assert.True(t, out.claimed, "it took a slot, whatever came of it")
 			assert.Equal(t, tc.unsubmitted, out.unsubmitted)
 			if tc.err != nil {
 				assert.ErrorIs(t, out.err, tc.err)
@@ -141,6 +142,7 @@ func TestADeliveryWithNoFreeSlotWaitsForOne(t *testing.T) {
 	out := x.d.deliver(context.Background(), x.r, x.r.session(), x.pending(t))
 
 	assert.Equal(t, deliveryWaiting, out.kind)
+	assert.False(t, out.claimed)
 	assert.Empty(t, x.conv.sent)
 	assert.Len(t, x.pending(t), 1)
 }
@@ -157,6 +159,7 @@ func TestASteerTakesNoSlot(t *testing.T) {
 
 	assert.Equal(t, deliverySent, out.kind)
 	assert.False(t, out.turn)
+	assert.False(t, out.claimed)
 	assert.Empty(t, x.slots.taken)
 	got, err := x.r.mgr().opts.State.Messages.Log(context.Background(), &state.LogQuery{})
 	require.NoError(t, err)

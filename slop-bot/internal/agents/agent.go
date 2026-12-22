@@ -307,19 +307,12 @@ func (a *agent) afterEvent(ctx context.Context, h *agentHandled) {
 }
 
 // answersClaim reports whether ev is the outcome of a delivery that took a
-// slot. One that took none (it waited for a slot, found nothing to send, or
-// steered) can be heard of after a later delivery has claimed one: were it
-// to drop that claim, the slot would look free, and go to a new agent too.
+// slot. One that took none can be heard of after a later delivery has
+// claimed one: were it to drop that claim, the slot would look free, and go
+// to a new agent too.
 func answersClaim(ev agentfsm.Event) bool {
-	switch e := ev.(type) {
-	case agentfsm.Delivered:
-		return e.Turn
-	case agentfsm.DeliveryFailed:
-		return !e.Empty
-	case agentfsm.DeliveryHeld, agentfsm.DeliveryUnsubmitted:
-		return true
-	}
-	return false
+	o, ok := ev.(interface{ AnswersClaim() bool })
+	return ok && o.AnswersClaim()
 }
 
 // pumped reports whether the machine's start already pumped the session (a

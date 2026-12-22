@@ -84,6 +84,8 @@ type delivery struct {
 	// which the agent machine counts the turn as begun. Today's caller
 	// knows which it asked for.
 	turn bool
+	// claimed is a delivery that took a slot, whatever came of it.
+	claimed bool
 	// nudges is a delivery of nudges alone: it doesn't end the agent's run
 	// of them (Delivered{Nudges}).
 	nudges bool
@@ -139,7 +141,9 @@ func (d *deliverer) deliver(ctx context.Context, r *agent, s *session, msgs []st
 	if took, _ := d.slots.takeSlot(r); !took {
 		return &delivery{kind: deliveryWaiting}
 	}
-	return d.sent(ctx, r, s, msgs, state.DeliveryTurn)
+	out := d.sent(ctx, r, s, msgs, state.DeliveryTurn)
+	out.claimed = true
+	return out
 }
 
 // steer sends msgs into the running turn of r's conversation s.

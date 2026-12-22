@@ -105,7 +105,7 @@ func TestADeliverysClaimIsAnsweredAfterItsOutcomeIsPublished(t *testing.T) {
 		s.before = a.status.Load()
 	}))
 
-	a.post(agentfsm.DeliveryFailed{Conv: agentfsm.Conv{When: a.now()}})
+	a.post(agentfsm.DeliveryFailed{Conv: agentfsm.Conv{When: a.now()}, SlotClaim: agentfsm.SlotClaim{Claimed: true}})
 
 	assert.True(t, <-s.published)
 }
@@ -120,7 +120,10 @@ func TestADeliveryThatTookNoSlotLeavesALaterOnesClaim(t *testing.T) {
 	for name, stale := range map[string]func(cv agentfsm.Conv) agentfsm.Event{
 		"waited for a slot": func(cv agentfsm.Conv) agentfsm.Event { return agentfsm.DeliveryWaiting{Conv: cv} },
 		"nothing to send":   func(cv agentfsm.Conv) agentfsm.Event { return agentfsm.DeliveryFailed{Conv: cv, Empty: true} },
+		"inbox unread":      func(cv agentfsm.Conv) agentfsm.Event { return agentfsm.DeliveryFailed{Conv: cv} },
 		"steered":           func(cv agentfsm.Conv) agentfsm.Event { return agentfsm.Delivered{Conv: cv} },
+		"steer held":        func(cv agentfsm.Conv) agentfsm.Event { return agentfsm.DeliveryHeld{Conv: cv} },
+		"steer not taken":   func(cv agentfsm.Conv) agentfsm.Event { return agentfsm.DeliveryUnsubmitted{Conv: cv} },
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -133,7 +136,7 @@ func TestADeliveryThatTookNoSlotLeavesALaterOnesClaim(t *testing.T) {
 			a.handled(ctx)
 			assert.True(t, slots.claimed(a.id))
 
-			a.post(agentfsm.Delivered{Conv: cv, Turn: true})
+			a.post(agentfsm.Delivered{Conv: cv, SlotClaim: agentfsm.SlotClaim{Claimed: true}, Turn: true})
 			a.handled(ctx)
 			assert.False(t, slots.claimed(a.id), "its own outcome answers it")
 		})
