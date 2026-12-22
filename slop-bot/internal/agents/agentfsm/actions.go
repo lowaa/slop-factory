@@ -755,8 +755,10 @@ var (
 		c.ParkStopping, c.ParkedAt = false, time.Time{}
 	})
 
-	// pausedDead parks an agent with no process to stop.
-	pausedDead = do("mark parked", func(c *agentCtx, ev Event, _ out) { c.ParkedAt = ev.at() })
+	// pausedDead parks an agent with no process to stop. The slot it carried
+	// from a turn before a restart is given back: it is resumed only once one
+	// is free, and would wait for its own.
+	pausedDead = do("mark parked", func(c *agentCtx, ev Event, _ out) { c.ParkedAt, c.HoldsSlot = ev.at(), false })
 
 	unparked     = do("unparked", func(c *agentCtx, _ Event, _ out) { c.ParkedAt = time.Time{} })
 	unmarkParked = do("unmark parked", func(c *agentCtx, _ Event, _ out) { c.ParkedAt = time.Time{} })

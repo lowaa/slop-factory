@@ -330,6 +330,7 @@ func TestADrainingHostRestartedPausesTheAgentWhoseSessionIsGone(t *testing.T) {
 	f.startAgain()
 	f.awaitExcept(hostDrained, nil, ofType(a.ID, agents.EventResumed, agents.EventDelivered))
 	assert.True(t, f.mgr.IsParked(a.ID))
+	assert.Zero(t, f.active(state.PoolNormal), "a paused agent holds no slot")
 
 	f.uncordon()
 	resumed := f.session()
