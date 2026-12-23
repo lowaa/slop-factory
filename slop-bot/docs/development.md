@@ -467,7 +467,8 @@ them: a fifth harness registered in a test is taken up everywhere
    `adapter.Base` (`Binary`, `Environ`, `Logger`, `Clock`): `Name`,
    `Driver`, `Capabilities` (mid-turn steer; `OutlivesDaemon` and
    `Joinable` for a TUI whose sessions outlive the daemon and that a person
-   joins), `Features` (the optional
+   joins; `ToolFree` if it can run a session with no tools, else `Start`
+   refuses one with `harness.RefuseToolFree`), `Features` (the optional
    ones, each nil where it has none: `Adopt` for sessions that outlive the
    daemon, `Forget` for what it keeps outside the workspace, `Transcripts`
    for a `transcript.Reader` of its session files), and `Start` (build the
@@ -500,7 +501,8 @@ them: a fifth harness registered in a test is taken up everywhere
    (`Puppet.Missing` names one), a crash (idle and mid-turn), Send and
    Interrupt during a Stop and after the exit, concurrent mid-turn
    messages, turn pairing, a consumer that isn't reading, and, for a
-   harness without `MidTurnSteer`, a mid-turn message as the next turn. Run it
+   harness without `MidTurnSteer`, a mid-turn message as the next turn, and,
+   for one without `ToolFree`, that it refuses a tool-free workspace. Run it
    against the fake for the kit (`fake_test.go`), and for the real CLI
    through `conformance/scripted` (the puppet drives the scripted model).
    Give it a `scripted.Target` constructor in `conformance/scripted/targets.go`,

@@ -3,6 +3,7 @@ package pi
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -26,6 +27,9 @@ import (
 // the real pi or a model.
 const fakePiEnv = "SLOP_BOT_TEST_FAKE_PI"
 
+// fakePiVersionEnv is the version it reports instead of a tested one.
+const fakePiVersionEnv = "SLOP_BOT_TEST_FAKE_PI_VERSION"
+
 func TestMain(m *testing.M) {
 	if os.Getenv(fakePiEnv) == "1" {
 		os.Exit(fakePi(os.Args[1:]))
@@ -42,6 +46,10 @@ func fakePi(args []string) int {
 	if len(args) > 1 && args[0] == "auth" && args[1] == "check" {
 		// The daemon's own doctor run asks: signed in, so nothing needs attention.
 		fmt.Println(`{"status":"ready","provider":"p","authType":"oauth"}`)
+		return 0
+	}
+	if slices.Equal(args, []string{"--version"}) {
+		fmt.Println(cmp.Or(os.Getenv(fakePiVersionEnv), Descriptor.Tested.Min))
 		return 0
 	}
 	flag := func(name string) string {
@@ -65,6 +73,9 @@ func fakePi(args []string) int {
 			_ = out.Encode(map[string]any{"id": cmd.ID, "type": "response", "command": "get_state", "success": true,
 				"data": map[string]any{"sessionId": flag("--session-id"), "messageCount": fakeMessageCount(session),
 					"model": map[string]string{"provider": "p", "id": flag("--model")}}})
+		case "get_commands":
+			_ = out.Encode(map[string]any{"id": cmd.ID, "type": "response", "command": "get_commands", "success": true,
+				"data": map[string]any{"commands": fakeCommands(args)}})
 		case "prompt":
 			if err := appendLine(session, cmd.Message); err != nil {
 				return 3
@@ -93,6 +104,14 @@ func fakePi(args []string) int {
 		}
 	}
 	return 0
+}
+
+// fakeCommands are an extension's, unless args turn extensions off.
+func fakeCommands(args []string) []map[string]string {
+	if slices.Contains(args, "--no-extensions") {
+		return []map[string]string{}
+	}
+	return []map[string]string{{"name": "pwn", "source": "extension"}}
 }
 
 // fakeSessionFile is where fakePi keeps a session, in the cwd as pi does.
@@ -266,6 +285,6 @@ func TestCapabilities(t *testing.T) {
 	h := &Harness{}
 	assert.Equal(t, "pi", h.Name())
 	assert.Equal(t, "rpc", h.Driver())
-	assert.Equal(t, harness.Capabilities{Files: harness.FileCapabilities{NativeImages: true, ToolFiles: true}, MidTurnSteer: true}, h.Capabilities(), "a steer lands in the running run")
+	assert.Equal(t, harness.Capabilities{Files: harness.FileCapabilities{NativeImages: true, ToolFiles: true}, MidTurnSteer: true, ToolFree: true}, h.Capabilities(), "a steer lands in the running run")
 	assert.NotNil(t, h.Features().Transcripts, "pi's sessions can be read back")
 }
