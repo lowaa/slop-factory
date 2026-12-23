@@ -106,11 +106,11 @@ func TestEffectiveShowsTheListsAndWhereTheyCameFrom(t *testing.T) {
 	none := settings(wordsRepos)
 	assert.Equal(t, Setting{Key: KeyGitHubCommentAuthors, Source: FromDefault, Note: "GitHub's owners, members and collaborators"}, none[KeyGitHubCommentAuthors])
 	assert.Equal(t, Setting{Key: "repos[quiet].github_comment_authors", Source: FromFile, Note: "nobody's words"}, none["repos[quiet].github_comment_authors"])
-	assert.Equal(t, Setting{Key: "repos[open].github_comment_authors", Value: "Outsider", Source: FromFile}, none["repos[open].github_comment_authors"])
+	assert.Equal(t, Setting{Key: "repos[open].github_comment_authors", Value: "Outsider", Source: FromFile, Note: "only these logins' words"}, none["repos[open].github_comment_authors"])
 	assert.NotContains(t, none, "repos[app].github_comment_authors", "a repo without its own list has no row")
 
 	set := settings("web: {github_comment_authors: [bea, carl]}\n")
-	assert.Equal(t, Setting{Key: KeyGitHubCommentAuthors, Value: "bea, carl", Source: FromFile}, set[KeyGitHubCommentAuthors])
+	assert.Equal(t, Setting{Key: KeyGitHubCommentAuthors, Value: "bea, carl", Source: FromFile, Note: "only these logins' words"}, set[KeyGitHubCommentAuthors])
 }
 
 func TestAReloadAppliesTheLists(t *testing.T) {
@@ -128,8 +128,8 @@ func TestAReloadAppliesTheLists(t *testing.T) {
 		require.NoError(t, err, system)
 		assert.Equal(t, []Change{
 			{Key: KeyGitHubCommentAuthors, What: Changed, Old: "(GitHub's owners, members and collaborators)", New: "bea"},
-			{Key: "repos[app].github_comment_authors", What: Changed, Old: "(GitHub's owners, members and collaborators)", New: "carl"},
-			{Key: "repos[open].github_comment_authors", What: Changed, Old: "Outsider", New: "(GitHub's owners, members and collaborators)"},
+			{Key: "repos[app].github_comment_authors", What: Changed, Old: "(as web.github_comment_authors)", New: "carl"},
+			{Key: "repos[open].github_comment_authors", What: Changed, Old: "Outsider", New: "(as web.github_comment_authors)"},
 		}, r.Applied, system)
 		assert.Empty(t, r.Gone(KeyRepos), "a list isn't a change to the repo agents work in")
 		assert.Empty(t, r.Pending)

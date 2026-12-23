@@ -114,7 +114,7 @@ func commentAuthorsNote(list *[]string) string {
 	case len(*list) == 0:
 		return "nobody's words"
 	}
-	return ""
+	return "only these logins' words"
 }
 
 // repoCommentAuthorsKey is repo's override as a key. It isn't under
@@ -127,25 +127,30 @@ func repoCommentAuthorsKey(repo string) string {
 // commentAuthorChanges are the reload's changes to the lists.
 func commentAuthorChanges(base, next *Config) []Change {
 	var out []Change
-	add := func(key string, old, now *[]string) {
+	// A repo without its own list goes by web's, so that is what its unset
+	// value reads as.
+	add := func(key, unset string, old, now *[]string) {
 		if (old == nil) != (now == nil) || (old != nil && !slices.Equal(*old, *now)) {
-			out = append(out, Change{Key: key, What: Changed, Old: shownAuthors(old), New: shownAuthors(now)})
+			out = append(out, Change{Key: key, What: Changed, Old: shownAuthors(old, unset), New: shownAuthors(now, unset)})
 		}
 	}
-	add(KeyGitHubCommentAuthors, base.Web.GitHubCommentAuthors, next.Web.GitHubCommentAuthors)
+	add(KeyGitHubCommentAuthors, "", base.Web.GitHubCommentAuthors, next.Web.GitHubCommentAuthors)
 	was := map[string]*[]string{}
 	for _, r := range base.Repos {
 		was[r.Name] = r.GitHubCommentAuthors
 	}
 	for _, r := range next.Repos {
-		add(repoCommentAuthorsKey(r.Name), was[r.Name], r.GitHubCommentAuthors)
+		add(repoCommentAuthorsKey(r.Name), "(as "+KeyGitHubCommentAuthors+")", was[r.Name], r.GitHubCommentAuthors)
 	}
 	return out
 }
 
-func shownAuthors(list *[]string) string {
-	if note := commentAuthorsNote(list); note != "" {
-		return "(" + note + ")"
+func shownAuthors(list *[]string, unset string) string {
+	switch {
+	case list == nil && unset != "":
+		return unset
+	case list == nil || len(*list) == 0:
+		return "(" + commentAuthorsNote(list) + ")"
 	}
 	return commentAuthorsValue(list)
 }
