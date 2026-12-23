@@ -217,3 +217,50 @@ func TestWorkerFileOwnership(t *testing.T) {
 	_, err = f.Messages.FileReceipt(ctx, req, 0)
 	require.ErrorIs(t, err, state.ErrConflict)
 }
+
+func TestDecisionRefusesAnotherBodyOrAStaleReplay(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := t.Context()
+	pending := func(digest string) *state.Decision {
+		return &state.Decision{RequestID: "one", Digest: []byte(digest)}
+	}
+	_, err := f.Messages.BeginDecision(ctx, pending("yes"))
+	require.NoError(t, err)
+	_, err = f.Messages.BeginDecision(ctx, pending("yes"))
+	require.ErrorIs(t, err, state.ErrUnconfirmed)
+	_, err = f.Messages.BeginDecision(ctx, pending("no"))
+	require.ErrorIs(t, err, state.ErrConflict, "a different body under the same request id")
+
+	require.NoError(t, f.Messages.FinishDecision(ctx, pending("yes"), false))
+	_, err = f.Messages.BeginDecision(ctx, pending("yes"))
+	require.ErrorIs(t, err, state.ErrConflict, "a stale decision can't be replayed")
+}
+
+func TestDecisionTakesItsAgentsTicketOnlyWhenItNamesNone(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := t.Context()
+	f.createAgent(t, "a1", "1")
+	for _, tc := range []struct{ request, ticket, want string }{
+		{"named", "9", "9"},
+		{"unnamed", "", "1"},
+	} {
+		d := &state.Decision{RequestID: tc.request, Digest: []byte("x"), TicketID: tc.ticket, AgentID: "a1"}
+		_, err := f.Messages.BeginDecision(ctx, d)
+		require.NoError(t, err)
+		assert.Equal(t, tc.want, d.TicketID)
+	}
+}
+
+func TestFilesOfAMessageWithoutAny(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := t.Context()
+	f.createAgent(t, "a1", "1")
+	id, _, err := f.Messages.QueueUserMessage(ctx, &state.UserMessage{RequestID: "one", Agent: "a1", Body: "hello"}, 0)
+	require.NoError(t, err)
+	refs, err := f.Messages.Files(ctx, id)
+	require.NoError(t, err)
+	assert.Empty(t, refs)
+}
