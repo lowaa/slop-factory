@@ -32,6 +32,10 @@ type Persisted struct {
 	Recoveries  int
 	BlockedTold bool
 	ParkedAt    time.Time
+	// NetworkRetryAt is set only in a NetworkWait, which it restores.
+	NetworkSince   time.Time
+	NetworkTries   int
+	NetworkRetryAt time.Time
 }
 
 // PersistedOf is what c persists with leaf st.
@@ -39,6 +43,7 @@ func PersistedOf(st state.AgentState, c *Ctx) Persisted {
 	return Persisted{
 		State: st, Decl: c.Decl, Summary: c.Summary, HoldsSlot: c.HoldsSlot,
 		Nudges: c.Nudges, Recoveries: c.Recoveries, BlockedTold: c.BlockedTold, ParkedAt: c.ParkedAt,
+		NetworkSince: c.NetworkSince, NetworkTries: c.NetworkTries, NetworkRetryAt: c.NetworkRetryAt,
 	}
 }
 
@@ -47,6 +52,7 @@ func (p *Persisted) Restore(c *Ctx) {
 	c.Decl, c.Summary, c.HoldsSlot = p.Decl, p.Summary, p.HoldsSlot
 	c.Nudges, c.Recoveries, c.BlockedTold, c.ParkedAt = p.Nudges, p.Recoveries, p.BlockedTold, p.ParkedAt
 	c.BlockedTelling = p.BlockedTold
+	c.NetworkSince, c.NetworkTries, c.NetworkRetryAt = p.NetworkSince, p.NetworkTries, p.NetworkRetryAt
 }
 
 // Move is a committed microstep as state.db records it.
@@ -131,6 +137,10 @@ type Status struct {
 	HoldsSlot          bool
 	Yielding           bool
 	LimitWait          bool
+	// NetworkSince is when the harness lost its API, zero while it has it;
+	// NetworkRetryAt is when a NetworkWait's turn is due again, zero in any
+	// other state.
+	NetworkSince, NetworkRetryAt time.Time
 	// BlockedTold is what the agent was last told about its ticket's
 	// blockers.
 	BlockedTold bool
@@ -157,6 +167,7 @@ type Status struct {
 func StatusOf(v statechart.View[State], c *Ctx) Status {
 	st := Status{
 		Since: c.Since, LimitWait: v.Is(LimitWait), Active: active(c, v), Parkable: parkable(c, v), HoldsSlot: c.HoldsSlot, BlockedTold: c.BlockedTold,
+		NetworkSince: c.NetworkSince, NetworkRetryAt: c.NetworkRetryAt,
 		Turning: v.Is(Turning), Yielding: c.Yielding, ConvUp: convUp(c), Resuming: c.Resuming,
 		Attaching: v.Is(Attaching), Finishing: v.Is(Finishing), Parking: v.Is(Parking), Parked: v.Is(Parked),
 		Stopping: v.Is(Stopping), Ending: v.Is(Ending),

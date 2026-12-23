@@ -222,6 +222,11 @@ message AgentStatus {
   // On a draining host: "paused", or what the drain waits for it to end
   // (HostAgent.doing).
   string drain = 19;
+  // Since when its harness hasn't been able to reach its API; unset while it
+  // can.
+  google.protobuf.Timestamp network_since = 20;
+  // When slop-bot next tries its turn again (state network_wait).
+  google.protobuf.Timestamp next_try_at = 21;
 }
 
 message PoolUsage {

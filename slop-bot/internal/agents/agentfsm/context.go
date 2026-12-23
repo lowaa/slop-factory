@@ -55,6 +55,10 @@ type Policy struct {
 	// HeldRetry is how long a delivery a person in the session held waits
 	// before it is tried again.
 	HeldRetry time.Duration
+	// NetworkFirst is about how long a turn the harness's API couldn't be
+	// reached for waits before it is tried again. Each failure in a row
+	// doubles it, up to NetworkMax.
+	NetworkFirst, NetworkMax time.Duration
 	// ParkGrace is how long a parked agent's harness gets to stop cleanly.
 	ParkGrace time.Duration
 }
@@ -96,6 +100,14 @@ type agentCtx struct {
 	// last completed a turn. Persisted, so a crash loop is bounded across
 	// daemon restarts too.
 	Recoveries int
+	// NetworkSince is when the harness first couldn't reach its API, zero
+	// once it has: a tool ran, or a turn ended any other way. NetworkTries
+	// counts the turns that failed for it since. Persisted.
+	NetworkSince time.Time
+	NetworkTries int
+	// NetworkRetryAt is when a NetworkWait's turn is due again, and zero in
+	// every other state. Persisted, so a restart keeps the wait.
+	NetworkRetryAt time.Time
 	// BlockedTold is what the agent was last told about its ticket's
 	// blockers, recorded once the notice is queued (BlockersTold).
 	// Persisted.

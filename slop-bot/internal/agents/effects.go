@@ -619,6 +619,8 @@ func noticeText(n agentfsm.Notify) string {
 		return "Your last turn was cut short: this host was being taken out of service. It is back. Check where you got to, then carry on."
 	case agentfsm.NoticeLimitReset:
 		return "The plan limit interrupted your last turn. The hold has cleared. Continue where you left off."
+	case agentfsm.NoticeNetworkRetry:
+		return "Your last turn was cut off: the connection to the model was lost. Check where you got to, then carry on."
 	case agentfsm.NoticeHandBack:
 		return handBackNote
 	case agentfsm.NoticeDoneFailed:

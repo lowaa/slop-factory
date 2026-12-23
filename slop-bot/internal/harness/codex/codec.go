@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -509,13 +511,24 @@ func (c *codec) notification(w *rpcdriver.Wire, m *message) ([]harness.Event, er
 	case protocol.MethodAccountRateLimitsUpdated:
 		return c.rateLimits(m.Params)
 	case protocol.MethodError:
-		var n protocol.ErrorNotification
-		if err := json.Unmarshal(m.Params, &n); err != nil {
-			return nil, err
-		}
-		if !n.WillRetry && n.TurnID == c.turnID {
-			c.lastError, c.lastInfo = n.Error.Message, n.Error.CodexErrorInfo
-		}
+		return c.apiError(m.Params)
+	}
+	return nil, nil
+}
+
+// apiError keeps the error that is about to end the turn, and says when Codex
+// can't reach its API and is trying again.
+func (c *codec) apiError(params json.RawMessage) ([]harness.Event, error) {
+	var n protocol.ErrorNotification
+	if err := json.Unmarshal(params, &n); err != nil {
+		return nil, err
+	}
+	switch {
+	case n.TurnID != c.turnID:
+	case !n.WillRetry:
+		c.lastError, c.lastInfo = n.Error.Message, n.Error.CodexErrorInfo
+	case connectionLost(n.Error.CodexErrorInfo):
+		return []harness.Event{{Kind: harness.Reconnecting, Text: n.Error.Message}}, nil
 	}
 	return nil, nil
 }
@@ -593,16 +606,66 @@ func (c *codec) failed(text string, info protocol.CodexErrorInfo) harness.Event 
 		ev.Cause = harness.FailureLimit
 	case protocol.CodexErrorInfoContextWindowExceeded:
 		ev.Cause = harness.FailureContext
+	case protocol.CodexErrorInfoServerOverloaded, protocol.CodexErrorInfoInternalServerError:
+		ev.Cause = harness.FailureNetwork
+	case protocol.CodexErrorInfoOther:
+		if streamCut(text) {
+			ev.Cause = harness.FailureNetwork
+		}
 	case nil:
 		msg := strings.ReplaceAll(strings.ToLower(text), "’", "'")
 		if strings.HasPrefix(msg, "you've hit your usage limit") || strings.HasPrefix(msg, "usage limit reached") {
 			ev.Cause = harness.FailureLimit
+		}
+	default:
+		if connectionLost(info) {
+			ev.Cause = harness.FailureNetwork
 		}
 	}
 	if ev.Cause == harness.FailureLimit {
 		ev.Limit = harness.FailedLimit(text, c.opts.clock)
 	}
 	return ev
+}
+
+// connectionErrors are the CodexErrorInfo objects of a request that didn't
+// get through, each with the HTTP status it got, if any.
+var connectionErrors = []string{
+	"httpConnectionFailed", "responseStreamConnectionFailed", "responseStreamDisconnected", "responseTooManyFailedAttempts",
+}
+
+// connectionLost reports whether info is a request that got no answer, or
+// one saying the API is down or overloaded. Codex gives a lost login or a
+// refused request the same names, with their own status.
+func connectionLost(info protocol.CodexErrorInfo) bool {
+	kinds, ok := info.(map[string]any)
+	if !ok {
+		return false
+	}
+	for _, name := range connectionErrors {
+		detail, ok := kinds[name].(map[string]any)
+		if !ok {
+			continue
+		}
+		// Null is no answer. A detail without it says nothing either way.
+		status, known := detail["httpStatusCode"]
+		code, answered := status.(float64)
+		return known && (!answered || code >= http.StatusInternalServerError)
+	}
+	return false
+}
+
+// streamCuts are how Codex words a connection lost once its retries are
+// spent, which it classes only as "other" (testdata/api_failures.jsonl).
+// The same opening goes with errors the API itself streamed, so what
+// follows it has to match too.
+var streamCuts = []string{
+	"error sending request", "stream closed before response.completed", "Transport error: network error", "idle timeout waiting for SSE",
+}
+
+func streamCut(text string) bool {
+	why, ok := strings.CutPrefix(text, "stream disconnected before completion: ")
+	return ok && slices.ContainsFunc(streamCuts, func(c string) bool { return strings.HasPrefix(why, c) })
 }
 
 type itemNotification struct {

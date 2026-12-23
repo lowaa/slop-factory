@@ -140,6 +140,13 @@ type Run struct {
 	HoldsSlot bool
 	// LimitWait distinguishes an idle agent awaiting its plan reset.
 	LimitWait bool
+	// NetworkSince is when the agent's harness lost its API, nil while it has
+	// it, and NetworkTries the turns that failed for it since.
+	NetworkSince *time.Time
+	NetworkTries int
+	// NetworkRetryAt is when the turn of an idle agent waiting for the
+	// network is due again; nil for any other agent.
+	NetworkRetryAt *time.Time
 	// ParkedAt is when the agent was stopped to free a process past
 	// max_live; nil while it has one.
 	ParkedAt *time.Time
@@ -265,13 +272,18 @@ type runRow struct {
 	HoldsSlot   bool   `bun:"holds_slot"`
 	LimitWait   bool   `bun:"limit_wait"`
 	ParkedAt    *int64 `bun:"parked_at"`
+
+	NetworkSince   *int64 `bun:"network_since"`
+	NetworkTries   int    `bun:"network_tries"`
+	NetworkRetryAt *int64 `bun:"network_retry_at"`
 }
 
 func (r *runRow) run() Run {
 	return Run{
 		Nudges: r.Nudges, Recoveries: r.Recoveries, BlockedTold: r.BlockedTold,
 		Declared: r.Declared, DeclaredSummary: r.DeclaredSum, HoldsSlot: r.HoldsSlot, LimitWait: r.LimitWait,
-		ParkedAt: ms.DecodePtr(r.ParkedAt),
+		ParkedAt:     ms.DecodePtr(r.ParkedAt),
+		NetworkSince: ms.DecodePtr(r.NetworkSince), NetworkTries: r.NetworkTries, NetworkRetryAt: ms.DecodePtr(r.NetworkRetryAt),
 	}
 }
 
@@ -667,7 +679,9 @@ func (t *Transition) runUpdate(tx *sqlitex.Tx, unpark bool) *bun.UpdateQuery {
 	q := tx.NewUpdate().Table("agent_runs").Where("agent_id = ?", string(t.Agent))
 	if r := t.Run; r != nil {
 		q = q.Set("nudges = ?", r.Nudges).Set("recoveries = ?", r.Recoveries).Set("blocked_told = ?", r.BlockedTold).
-			Set("declared = ?", r.Declared).Set("declared_summary = ?", r.DeclaredSummary).Set("holds_slot = ?", r.HoldsSlot).Set("limit_wait = ?", r.LimitWait)
+			Set("declared = ?", r.Declared).Set("declared_summary = ?", r.DeclaredSummary).Set("holds_slot = ?", r.HoldsSlot).Set("limit_wait = ?", r.LimitWait).
+			Set("network_since = ?", ms.EncodePtr(r.NetworkSince)).Set("network_tries = ?", r.NetworkTries).
+			Set("network_retry_at = ?", ms.EncodePtr(r.NetworkRetryAt))
 		if !unpark {
 			q = q.Set("parked_at = ?", ms.EncodePtr(r.ParkedAt))
 		}

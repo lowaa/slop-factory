@@ -94,6 +94,9 @@ const (
 	EventText        EventType = harnessPrefix + "text"
 	EventUsage       EventType = harnessPrefix + "usage"
 	EventLimit       EventType = harnessPrefix + "limit"
+	// EventReconnecting is a harness that can't reach its API mid-turn and
+	// keeps trying: Text is what it said.
+	EventReconnecting EventType = harnessPrefix + "reconnecting"
 	// EventWarning is the driver's: Text says what looks wrong.
 	EventWarning EventType = harnessPrefix + "warning"
 	// EventPermissionAsked is the harness asking whether Tool may run;

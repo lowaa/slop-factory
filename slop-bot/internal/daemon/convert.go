@@ -308,6 +308,10 @@ func apiAgentStatus(a *state.Agent, t *tickets.Ticket, act *state.Activity, revi
 	if a.LimitWait {
 		out.State = "limit_wait"
 	}
+	if a.NetworkRetryAt != nil {
+		out.State = "network_wait"
+	}
+	out.NetworkSince, out.NextTryAt = a.NetworkSince, a.NetworkRetryAt
 	if act != nil {
 		at := act.LastEventAt
 		out.LastEventAt, out.LastTool = &at, act.LastTool

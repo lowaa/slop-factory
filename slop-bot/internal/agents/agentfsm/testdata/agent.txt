@@ -8,9 +8,11 @@ Agent (parallel)
     on ResumeFailed (ignore) [else]
     delivered: on Delivered (internal) do count the delivery
     on LimitCleared (ignore)
+    on NetworkRetry (ignore)
     on Ready (ignore)
     on TurnStarted (ignore)
     on Progress (ignore)
+    on Reconnecting (ignore)
     on TurnEnded (ignore)
     on LimitReport (ignore)
     on UsageReport (ignore)
@@ -45,13 +47,18 @@ Agent (parallel)
     Live (composite) initial Starting
       turn started: on TurnStarted -> BusyChoice [current conversation]
       on TurnStarted (ignore) [else]
+      its API answered: on Progress (internal) [current, its API answered] do end an outage
+      on Progress (ignore) [else]
+      network lost in its turn: on Reconnecting (internal) [in the agent's turn] do note the outage
+      on Reconnecting (ignore) [else]
       no activity: on StallDue -> Stalled [stallable] do tell the user it's quiet
       on StallDue (ignore) [else]
-      asked the user for permission: on PermissionAsked -> AwaitingPermission [permission asked in the agent's turn]
+      asked the user for permission: on PermissionAsked -> AwaitingPermission [in the agent's turn]
       on PermissionAsked (ignore) [else]
       declared done: on Settle (internal) [done] do finish
       on Settle (ignore) [quiet]
       plan limit reached: on Settle -> LimitWait [plan limit] do consume the declaration, slot given back, queue for a slot
+      network lost: on Settle -> NetworkWait [network lost] do consume the declaration, slot given back, retry later, queue for a slot
       messages pending: on Settle (internal) [pending] do deliver
       asked the user: on Settle -> WaitingUser [open asks] do consume the declaration
       raised a discussion: on Settle -> Discussion [in discussion] do consume the declaration
@@ -124,15 +131,19 @@ Agent (parallel)
         Discussion (leaf)
         WaitingMerge (leaf)
         Stalled (leaf)
-          active again: on Progress -> BusyChoice [current conversation]
+          active again: on Progress -> BusyChoice [current conversation] do end an outage
           its turn cut short: on PauseCut -> BusyChoice [in a turn of its own]
           on PauseCut (ignore) [else]
           on Progress (ignore) [else]
-        LimitWait (leaf)
-          plan limit cleared: on LimitCleared -> Idle [ready to retry] do notify of the reset, deliver
-          on LimitCleared (ignore) [else]
-          recover during plan wait: on HarnessExited (internal) [unexpected exit] do tell the user, recover
-          resumed during plan wait: on Resumed (internal) [resume current, not stopping] do resumed, queue for a slot
+        HarnessWait (composite) initial LimitWait
+          recover during a wait: on HarnessExited (internal) [unexpected exit] do tell the user, recover
+          resumed during a wait: on Resumed (internal) [resume current, not stopping] do resumed, queue for a slot
+          LimitWait (leaf)
+            plan limit cleared: on LimitCleared -> Idle [ready to retry] do notify of the reset, deliver
+            on LimitCleared (ignore) [else]
+          NetworkWait (leaf)
+            trying the network again: on NetworkRetry -> Idle [ready to retry] do notify of the cut turn, deliver
+            on NetworkRetry (ignore) [else]
       Attached (leaf)
         on TurnStarted (ignore)
         on Settle (ignore)
@@ -276,8 +287,10 @@ Agent (parallel)
       settled: on SettleFacts -> NoTurn [settle current] do settle
       conversation gone: on HarnessExited -> NoTurn [current conversation] do conversation gone
       on LimitCleared (ignore)
+      on NetworkRetry (ignore)
       on Ready (ignore)
       on Progress (ignore)
+      on Reconnecting (ignore)
       on TurnEnded (ignore)
       on LimitReport (ignore)
       on UsageReport (ignore)

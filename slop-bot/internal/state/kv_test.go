@@ -120,6 +120,21 @@ func TestAutonomySetting(t *testing.T) {
 	}
 }
 
+func TestOutageToldSetting(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := context.Background()
+	told, err := f.Settings.OutageTold(ctx)
+	require.NoError(t, err)
+	assert.False(t, told, "unset")
+	for _, want := range []bool{true, false} {
+		require.NoError(t, f.Settings.SetOutageTold(ctx, want))
+		told, err = f.Settings.OutageTold(ctx)
+		require.NoError(t, err)
+		assert.Equal(t, want, told)
+	}
+}
+
 func TestHarnessLimitsKeepTheLatestPerHarness(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

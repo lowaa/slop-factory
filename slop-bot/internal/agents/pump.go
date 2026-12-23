@@ -155,9 +155,11 @@ func (a *agent) machineEvent(ctx context.Context, cv agentfsm.Conv, ev *harness.
 	case harness.ToolStarted, harness.ToolProgress, harness.ToolEnded, harness.Text:
 		// Only a stalled agent moves on it, to refining or working: the
 		// ticket is read only then.
-		return agentfsm.Progress{Conv: cv, Refining: a.status.Load().State == state.StateStalled && a.refining(ctx)}
+		return agentfsm.Progress{Conv: cv, Refining: a.status.Load().State == state.StateStalled && a.refining(ctx), Answered: ev.Kind == harness.ToolStarted}
 	case harness.TurnEnded:
-		return agentfsm.TurnEnded{Conv: cv, Outcome: ev.Outcome, Cause: ev.Cause, Text: ev.Text}
+		return agentfsm.TurnEnded{Conv: cv, Outcome: ev.Outcome, Cause: ev.Cause, Text: ev.Text, Jitter: a.deps.jitter()}
+	case harness.Reconnecting:
+		return agentfsm.Reconnecting{Conv: cv}
 	case harness.LimitReport:
 		return agentfsm.LimitReport{Conv: cv}
 	case harness.UsageReport:

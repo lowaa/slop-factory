@@ -354,27 +354,32 @@ func TestAResendWithNothingHeldOpensNoTurn(t *testing.T) {
 	assert.False(t, c.turns.Running())
 }
 
-func TestLimitFailureKeepsHeldMessagesForTheNextSend(t *testing.T) {
+func TestAFailureThatWaitsKeepsHeldMessagesForTheNextSend(t *testing.T) {
 	t.Parallel()
-	c := startRaw(t)
-	c.mu.Lock()
-	c.turns.Open()
-	c.turns.Announce()
-	c.held = []*harness.Message{{Text: "held"}}
-	c.mu.Unlock()
-	resend := c.deliver([]harness.Event{{Kind: harness.TurnEnded, Outcome: harness.TurnFailed, Cause: harness.FailureLimit}})
-	assert.False(t, resend)
-	c.retry()
-	assert.False(t, c.deliver(nil), "a late steer refusal must wait for the scheduler too")
-	c.mu.Lock()
-	assert.False(t, c.turns.Running())
-	assert.Len(t, c.held, 1)
-	c.mu.Unlock()
-	require.NoError(t, c.Send(context.Background(), &harness.Message{Text: "resume"}))
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	assert.Empty(t, c.held)
-	assert.False(t, c.limitWait)
+	for _, cause := range []harness.FailureCause{harness.FailureLimit, harness.FailureNetwork} {
+		t.Run(string(cause), func(t *testing.T) {
+			t.Parallel()
+			c := startRaw(t)
+			c.mu.Lock()
+			c.turns.Open()
+			c.turns.Announce()
+			c.held = []*harness.Message{{Text: "held"}}
+			c.mu.Unlock()
+			resend := c.deliver([]harness.Event{{Kind: harness.TurnEnded, Outcome: harness.TurnFailed, Cause: cause}})
+			assert.False(t, resend)
+			c.retry()
+			assert.False(t, c.deliver(nil), "a late steer refusal must wait for the scheduler too")
+			c.mu.Lock()
+			assert.False(t, c.turns.Running())
+			assert.Len(t, c.held, 1)
+			c.mu.Unlock()
+			require.NoError(t, c.Send(context.Background(), &harness.Message{Text: "resume"}))
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			assert.Empty(t, c.held)
+			assert.False(t, c.failureWait)
+		})
+	}
 }
 
 func TestCancelledTurnWaitLeavesTheSessionRunning(t *testing.T) {

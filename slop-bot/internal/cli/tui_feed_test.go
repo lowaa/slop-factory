@@ -78,13 +78,15 @@ func TestTheTUIFeedTakesOneSnapshotPerBurstOfEvents(t *testing.T) {
 	<-f.snaps
 }
 
-func TestTheTUIFeedKeepsTheLimitEventAsATrigger(t *testing.T) {
+func TestTheTUIFeedKeepsTheHarnessEventsStatusShowsAsTriggers(t *testing.T) {
 	t.Parallel()
-	f := newFeedUnderTest(t)
-	f.event(api.EventLimit)
-	f.clk.BlockUntil(1)
-	f.clk.Advance(time.Second)
-	<-f.snaps
+	for _, e := range []api.EventType{api.EventLimit, api.EventReconnecting} {
+		f := newFeedUnderTest(t)
+		f.event(e)
+		f.clk.BlockUntil(1)
+		f.clk.Advance(time.Second)
+		<-f.snaps
+	}
 }
 
 func TestTheTUIFeedDropsAPendingSnapshotWhenItsContextEnds(t *testing.T) {

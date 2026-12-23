@@ -202,6 +202,11 @@ type AgentStatus struct {
 	// Drain is, on a draining host, DrainPaused or what the drain waits for
 	// the agent to end (DoingTurn and the rest).
 	Drain string `json:"drain,omitempty"`
+	// NetworkSince is when the agent's harness lost its API, nil while it has
+	// it. NextTryAt is when slop-bot tries its turn again (state
+	// network_wait); nil in a turn, where the harness is trying.
+	NetworkSince *time.Time `json:"network_since,omitempty"`
+	NextTryAt    *time.Time `json:"next_try_at,omitempty"`
 }
 
 // drainLabels are what a drain adds to an agent's state. An attached one's

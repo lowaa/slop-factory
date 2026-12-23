@@ -111,8 +111,34 @@ func tellBlockers(c *agentCtx, ev BlockersChanged, o out) bool {
 	return true
 }
 
-// turnWorked resets the recovery count on a completed turn.
+// networkOver ends an outage: the harness's API answered.
+func networkOver(c *agentCtx) { c.NetworkSince, c.NetworkTries = time.Time{}, 0 }
+
+// networkDown notes an outage from when it was first seen.
+func networkDown(c *agentCtx, at time.Time) {
+	if c.NetworkSince.IsZero() {
+		c.NetworkSince = at
+	}
+}
+
+// networkDelay is how long the tries-th failure in a row waits: from half of
+// a delay that doubles to all of it, by jitter, in whole milliseconds, as
+// state.db keeps it.
+func (p *Policy) networkDelay(tries int, jitter float64) time.Duration {
+	d := p.NetworkFirst
+	for ; tries > 1 && d < p.NetworkMax; tries-- {
+		d *= 2
+	}
+	d = min(d, p.NetworkMax)
+	return (d/2 + time.Duration(jitter*float64(d/2))).Truncate(time.Millisecond)
+}
+
+// turnWorked resets the recovery count on a completed turn. A turn that
+// ended any way but for the network shows its outage over.
 func turnWorked(c *agentCtx, ev TurnEnded) {
+	if ev.Cause != harness.FailureNetwork {
+		networkOver(c)
+	}
 	if ev.Outcome == harness.TurnCompleted {
 		c.Recoveries = 0
 	}
@@ -246,14 +272,14 @@ var (
 
 	loadFacts = doOn("load the settle facts", func(c *agentCtx, ev TurnEnded, o out) {
 		gen := c.Gens.Arm(GenSettle)
-		// A limit takes precedence over mail and ticket facts. Settle it in
+		turnWorked(c, ev)
+		// A wait takes precedence over mail and ticket facts. Settle it in
 		// this step so an immediate harness exit cannot overtake the wait.
-		if ev.Outcome == harness.TurnFailed && ev.Cause == harness.FailureLimit {
-			o.Raise(SettleFacts{When: ev.When, Gen: gen, Outcome: ev.Outcome, Cause: ev.Cause, Text: ev.Text})
+		if ev.Outcome == harness.TurnFailed && ev.Cause.Waits() {
+			o.Raise(SettleFacts{When: ev.When, Gen: gen, Outcome: ev.Outcome, Cause: ev.Cause, Text: ev.Text, Jitter: ev.Jitter})
 			return
 		}
 		o.Emit(LoadSettleFacts{Gen: gen, Outcome: ev.Outcome, Text: ev.Text})
-		turnWorked(c, ev)
 	})
 
 	// A completed turn shows the harness works again after a recovery; a
@@ -301,7 +327,21 @@ var (
 
 	consume = do("consume the declaration", func(c *agentCtx, _ Event, _ out) { consumeDecl(c) })
 
-	limitReset = emit("notify of the reset", Notify{Notice: NoticeLimitReset})
+	limitReset   = emit("notify of the reset", Notify{Notice: NoticeLimitReset})
+	networkRetry = emit("notify of the cut turn", Notify{Notice: NoticeNetworkRetry})
+	retryLater   = doOn("retry later", func(c *agentCtx, ev Settle, o out) {
+		networkDown(c, ev.At)
+		c.NetworkTries++
+		c.NetworkRetryAt = ev.At.Add(c.Policy.networkDelay(c.NetworkTries, ev.Jitter))
+		note(o, ev.Text)
+	})
+	retryOver   = do("drop the retry", func(c *agentCtx, _ Event, _ out) { c.NetworkRetryAt = time.Time{} })
+	networkLost = do("note the outage", func(c *agentCtx, ev Event, _ out) { networkDown(c, ev.at()) })
+	answered    = doOn("end an outage", func(c *agentCtx, ev Progress, _ out) {
+		if ev.Answered {
+			networkOver(c)
+		}
+	})
 	turnFailed = doOn("tell the user it failed", func(c *agentCtx, ev Settle, o out) {
 		consumeDecl(c)
 		note(o, ev.Text)

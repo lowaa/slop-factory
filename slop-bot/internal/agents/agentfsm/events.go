@@ -29,6 +29,7 @@ const (
 	KindEventsClosed
 	KindPermissionAsked
 	KindPermissionClosed
+	KindReconnecting
 
 	// Timers.
 
@@ -52,6 +53,7 @@ const (
 	KindSlotServed
 	KindYieldRequested
 	KindLimitCleared
+	KindNetworkRetry
 	KindParkChosen
 	KindPauseChosen
 	KindPauseCut
@@ -95,11 +97,11 @@ var kindNames = [...]string{
 	KindReady: "Ready", KindTurnStarted: "TurnStarted", KindProgress: "Progress", KindTurnEnded: "TurnEnded",
 	KindLimitReport: "LimitReport", KindUsageReport: "UsageReport", KindWarning: "Warning",
 	KindHarnessExited: "HarnessExited", KindEventsClosed: "EventsClosed",
-	KindPermissionAsked: "PermissionAsked", KindPermissionClosed: "PermissionClosed", KindStallDue: "StallDue",
+	KindPermissionAsked: "PermissionAsked", KindPermissionClosed: "PermissionClosed", KindReconnecting: "Reconnecting", KindStallDue: "StallDue",
 	KindRedeliverDue: "RedeliverDue", KindTell: "Tell", KindDeclare: "Declare", KindAttach: "Attach",
 	KindAttachAbandoned: "AttachAbandoned", KindHandBack: "HandBack", KindBlockersChanged: "BlockersChanged",
 	KindBlockersTold: "BlockersTold",
-	KindReposAdded:   "ReposAdded", KindWake: "Wake", KindSlotServed: "SlotServed", KindYieldRequested: "YieldRequested", KindLimitCleared: "LimitCleared", KindParkChosen: "ParkChosen",
+	KindReposAdded:   "ReposAdded", KindWake: "Wake", KindSlotServed: "SlotServed", KindYieldRequested: "YieldRequested", KindLimitCleared: "LimitCleared", KindNetworkRetry: "NetworkRetry", KindParkChosen: "ParkChosen",
 	KindPauseChosen: "PauseChosen", KindPauseCut: "PauseCut",
 	KindStopBegun: "StopBegun", KindEnd: "End", KindSettleFacts: "SettleFacts", KindDelivered: "Delivered",
 	KindDeliveryWaiting: "DeliveryWaiting", KindDeliveryHeld: "DeliveryHeld",
@@ -164,6 +166,9 @@ type TurnStarted struct {
 type Progress struct {
 	Conv
 	Refining bool
+	// Answered says the harness's API must have answered: a tool started.
+	// Text doesn't show it, as a harness can word its own failure as text.
+	Answered bool
 }
 
 // TurnEnded is the conversation's turn ending.
@@ -172,7 +177,14 @@ type TurnEnded struct {
 	Cause   harness.FailureCause
 	Outcome harness.TurnOutcome
 	Text    string
+	// Jitter, from 0 to 1, spreads the retries of agents whose turns failed
+	// together. The owner draws it: the machine has no randomness.
+	Jitter float64
 }
+
+// Reconnecting is the harness unable to reach its API mid-turn, and trying
+// again itself: the turn is still under way.
+type Reconnecting struct{ Conv }
 
 // LimitReport, UsageReport and Warning are recorded by the owner; they
 // change nothing in the machine.
@@ -331,6 +343,16 @@ type LimitCleared struct{ When }
 
 func (LimitCleared) Kind() Kind { return KindLimitCleared }
 
+// NetworkRetry is a network wait whose retry is due, and that the scheduler
+// can serve on a free slot.
+type NetworkRetry struct{ When }
+
+// Kind implements Event.
+func (NetworkRetry) Kind() Kind { return KindNetworkRetry }
+
+// Kind implements Event.
+func (Reconnecting) Kind() Kind { return KindReconnecting }
+
 // YieldRequested asks the running turn to stop at a safe point.
 type YieldRequested struct{ When }
 
@@ -390,6 +412,7 @@ type SettleFacts struct {
 	Cause      harness.FailureCause
 	Outcome    harness.TurnOutcome
 	Text       string
+	Jitter     float64
 }
 
 // The delivery outcomes carry the generation of the conversation the

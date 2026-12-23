@@ -155,6 +155,9 @@ func TestSettleTriesItsBranchesInOrder(t *testing.T) {
 		{settleLimit, func(c *agentCtx, ev *Settle) {
 			c.Decl, ev.Outcome, ev.Cause = DeclNone, harness.TurnFailed, harness.FailureLimit
 		}, LifeLive},
+		{settleNetwork, func(c *agentCtx, ev *Settle) {
+			c.Decl, ev.Outcome, ev.Cause = DeclNone, harness.TurnFailed, harness.FailureNetwork
+		}, LifeLive},
 		{settleDeliver, func(c *agentCtx, _ *Settle) { c.Decl = DeclMerge }, LifeLive},
 		{settleAsked, func(c *agentCtx, ev *Settle) { c.Decl, ev.Pending = DeclMerge, false }, LifeLive},
 		{settleDiscussion, func(c *agentCtx, ev *Settle) { c.Decl, ev.Pending, ev.OpenAsks = DeclMerge, false, false }, LifeLive},
@@ -1108,7 +1111,7 @@ func TestAnExitDuringAPlanWaitIsRecoveredWhateverItsCode(t *testing.T) {
 			require.Equal(t, LimitWait, r.leaf())
 			r.names()
 			r.fire(HarnessExited{Conv: r.conv(), Code: code})
-			assert.Equal(t, "recover during plan wait", r.names()[0])
+			assert.Equal(t, "recover during a wait", r.names()[0])
 			assert.Equal(t, LimitWait, r.leaf())
 		})
 	}
