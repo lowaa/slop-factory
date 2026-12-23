@@ -243,7 +243,7 @@ func TestATicketCancelledWhileTheDaemonWasDownEndsItsAgent(t *testing.T) {
 func TestARestartReleasesAnAgentThatNeverStartedAConversation(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "")
-	tk := f.noAgentTicket()
+	tk := f.usersBlockedTicket()
 	var a *state.Agent
 	f.restartWith(func() { a = f.deadAgent(tk) })
 
