@@ -18,6 +18,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state/statetest"
+	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
 	"github.com/lowaa/slop-factory/slop-bot/internal/tickets/ticketservertest"
 )
 
@@ -196,6 +197,7 @@ func TestAnOutageLeavesAgentsWorkingAndLosesNothing(t *testing.T) {
 	status := den.h.ok(t, "status")
 	assert.Contains(t, status, "tickets unreachable since ")
 	assert.Contains(t, status, agent)
+	den.awaitFeedLost()
 	den.h.ok(t, "health")
 	assert.Contains(t, den.h.err.String(), "the tickets can't be read since ")
 	assert.Contains(t, den.fails("ticket", "create", "--title", "lost?", "--assign"), "can't be reached")
@@ -217,8 +219,33 @@ func TestAnOutageLeavesAgentsWorkingAndLosesNothing(t *testing.T) {
 	assert.Equal(t, 1, strings.Count(said, "Exported as CSV."), said)
 	assert.NotContains(t, said, "Decided: CSV", "it was told that this wasn't saved")
 	assert.NotContains(t, said, "Too soon.")
+	den.awaitFeedBack()
 	assert.NotContains(t, den.h.ok(t, "status"), "tickets unreachable")
 	assert.NotContains(t, den.h.ok(t, "ticket", "list"), "lost?")
+}
+
+// awaitFeedLost waits for h's daemon to find that its ticket feed is gone,
+// which a call the server doesn't answer can come before.
+func (h *host) awaitFeedLost() {
+	h.t.Helper()
+	testwait.Until(h.t, "the ticket feed to be lost", func() bool { return h.feedProblem() != nil })
+}
+
+// awaitFeedBack waits for h's ticket feed to be open again. The server
+// answers calls before that: the feed looks for it on a backoff of its own,
+// and status says the tickets are away until the feed has found it.
+func (h *host) awaitFeedBack() {
+	h.t.Helper()
+	testwait.Until(h.t, "the ticket feed to be back", func() bool { return h.feedProblem() == nil })
+}
+
+// feedProblem is health's, the feed's own: status has one for a failed read
+// too.
+func (h *host) feedProblem() *api.FeedProblem {
+	h.t.Helper()
+	var got api.Health
+	require.NoError(h.t, jsonDecode(h.h.ok(h.t, "health", "--json"), &got))
+	return got.TicketFeed
 }
 
 func (h *host) comments(ticket string) []string {
