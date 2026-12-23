@@ -92,6 +92,9 @@ type Ticket struct {
 	// GitHubIssue is set when the ticket is linked to a GitHub issue:
 	// title and body belong to GitHub and can't be edited here.
 	GitHubIssue *GitHubIssue `json:"github_issue,omitempty"`
+	// Share is set when the user shares the ticket as a GitHub issue, which
+	// follows the ticket and never the other way round.
+	Share *Share `json:"share,omitempty"`
 	// SpecError is set when the agent spec doesn't validate on this
 	// machine: the ticket won't be scheduled until it's fixed.
 	SpecError string    `json:"spec_error,omitempty"`
@@ -114,6 +117,61 @@ type GitHubIssue struct {
 	Repo   string `json:"repo"`
 	Number int    `json:"number"`
 	URL    string `json:"url"`
+}
+
+// Share is the GitHub issue a ticket is published as.
+type Share struct {
+	Project string `json:"project"`
+	// Issue is 0, and URL blank, until the issue is made.
+	Issue int    `json:"issue"`
+	URL   string `json:"url,omitempty"`
+	// Elsewhere is set when another machine keeps it up to date.
+	Elsewhere bool `json:"elsewhere,omitempty"`
+	// Problem is why the issue isn't up to date, on GET of one ticket only.
+	Problem string `json:"problem,omitempty"`
+}
+
+// ShareRequest is a PreviewShare request.
+type ShareRequest struct {
+	// Issue is one there is already, to be used instead of a new one.
+	Issue       int  `json:"issue,omitempty"`
+	PrivateRepo bool `json:"private_repo,omitempty"`
+}
+
+// ApprovedShare is a ShareTicket request: a ShareRequest, and the approval
+// of its SharePreview.
+type ApprovedShare struct {
+	ShareRequest
+	Approval string `json:"approval"`
+}
+
+// SharePreview is exactly what sharing a ticket would publish.
+type SharePreview struct {
+	Project string `json:"project"`
+	Private bool   `json:"private"`
+	// Issue is the one to be used, 0 for a new one; IssueTitle is its own.
+	Issue      int    `json:"issue,omitempty"`
+	IssueTitle string `json:"issue_title,omitempty"`
+	// Title and Body are a new issue's.
+	Title string `json:"title,omitempty"`
+	Body  string `json:"body,omitempty"`
+	// Comment is the status comment.
+	Comment string `json:"comment"`
+	// Notes are what else will happen on GitHub.
+	Notes    []string `json:"notes,omitempty"`
+	Approval string   `json:"approval"`
+}
+
+// Shared answers ShareTicket.
+type Shared struct {
+	Share Share `json:"share"`
+	// Pending is why GitHub doesn't have it all yet; it is tried again.
+	Pending string `json:"pending,omitempty"`
+}
+
+// Unshared answers UnshareTicket. Was is nil when the ticket wasn't shared.
+type Unshared struct {
+	Was *Share `json:"was,omitempty"`
 }
 
 // HarnessRun is one agent a ticket had.

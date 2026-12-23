@@ -68,6 +68,9 @@ func ApplyChange(cur *Ticket, change *TicketChange) *Ticket {
 	if change.Repos != nil {
 		next.Repos = slices.Clone(*change.Repos)
 	}
+	if change.Share != nil {
+		next.Share = *change.Share
+	}
 	return &next
 }
 
@@ -77,7 +80,7 @@ func ApplyChange(cur *Ticket, change *TicketChange) *Ticket {
 func SameEditable(a, b *Ticket) bool {
 	return a.Title == b.Title && a.Body == b.Body && a.Status == b.Status && a.Agent == b.Agent &&
 		a.AutoMerge == b.AutoMerge && a.Urgent == b.Urgent && a.UrgentReason == b.UrgentReason &&
-		a.Background == b.Background && slices.Equal(a.Needs, b.Needs) &&
+		a.Background == b.Background && a.Share == b.Share && slices.Equal(a.Needs, b.Needs) &&
 		slices.Equal(a.Repos, b.Repos)
 }
 

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strconv"
 
+	"github.com/lowaa/slop-factory/slop-bot/internal/githubapi"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
@@ -23,9 +24,9 @@ func (s *System) dependency(ctx context.Context, path string, id ident.TicketID,
 		return err
 	}
 	if add {
-		return s.api.call(ctx, "POST", path+blockedBy, map[string]int64{"issue_id": n}, nil)
+		return s.api.Call(ctx, "POST", path+blockedBy, map[string]int64{"issue_id": n}, nil)
 	}
-	return s.api.call(ctx, "DELETE", path+blockedBy+"/"+link.RemoteKey, nil, nil)
+	return s.api.Call(ctx, "DELETE", path+blockedBy+"/"+link.RemoteKey, nil, nil)
 }
 
 // The summary lets a poll observe a removal without another API request
@@ -55,7 +56,7 @@ func (s *System) readEdges(ctx context.Context, c *current, reverse bool) error 
 	if reverse {
 		path = c.path + "/dependencies/blocking"
 	}
-	rows, err := pages[issue](ctx, s.api, path)
+	rows, err := githubapi.Pages[issue](ctx, s.api, path)
 	if err != nil {
 		return err
 	}

@@ -1,0 +1,136 @@
+package state
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/uptrace/bun"
+
+	"github.com/lowaa/go-server-kit/clock"
+	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/sqlitex"
+)
+
+// IssueShare is a ticket this machine keeps a public issue for, with what it
+// last published there.
+type IssueShare struct {
+	Ticket  ident.TicketID
+	Project string
+	// Issue is 0 until it is made.
+	Issue int
+	// Mark is in the made issue's body, to find it by; blank for an issue
+	// that was there already.
+	Mark string
+	// Tried is whether making the issue has been tried.
+	Tried bool
+	// Title is the issue's as last published, or as approved until it is
+	// made. Body is as approved, and published once.
+	Title, Body string
+	// IssueState is GitHub's word for the state last published.
+	IssueState string
+	// CommentID is the status comment's, 0 until it is posted, and Note what
+	// it says.
+	CommentID int64
+	Note      string
+	// Withheld is a later title that wasn't published.
+	Withheld string
+	// Problem is why the last try failed.
+	Problem   string
+	CreatedAt time.Time
+}
+
+type issueShareRow struct {
+	bun.BaseModel `bun:"table:issue_shares"`
+
+	TicketID   string `bun:"ticket_id,pk"`
+	Project    string `bun:"project"`
+	Issue      int    `bun:"issue"`
+	Mark       string `bun:"mark"`
+	Tried      bool   `bun:"tried"`
+	Title      string `bun:"title"`
+	Body       string `bun:"body"`
+	IssueState string `bun:"issue_state"`
+	CommentID  int64  `bun:"comment_id"`
+	Note       string `bun:"note"`
+	Withheld   string `bun:"withheld"`
+	Problem    string `bun:"problem"`
+	CreatedAt  int64  `bun:"created_at"`
+}
+
+func (r *issueShareRow) share() *IssueShare {
+	return &IssueShare{
+		Ticket: ident.TicketID(r.TicketID), Project: r.Project, Issue: r.Issue, Mark: r.Mark, Tried: r.Tried,
+		Title: r.Title, Body: r.Body, IssueState: r.IssueState, CommentID: r.CommentID, Note: r.Note,
+		Withheld: r.Withheld, Problem: r.Problem, CreatedAt: ms.Decode(r.CreatedAt),
+	}
+}
+
+// IssueShares keeps them.
+type IssueShares struct {
+	db    *sqlitex.DB
+	clock clock.Clock
+}
+
+// Put stores s over the ticket's earlier one, if it had one. A zero
+// CreatedAt is set to now.
+func (i *IssueShares) Put(ctx context.Context, s *IssueShare) error {
+	if s.CreatedAt.IsZero() {
+		s.CreatedAt = i.clock.Now()
+	}
+	row := &issueShareRow{
+		TicketID: string(s.Ticket), Project: s.Project, Issue: s.Issue, Mark: s.Mark, Tried: s.Tried,
+		Title: s.Title, Body: s.Body, IssueState: s.IssueState, CommentID: s.CommentID, Note: s.Note,
+		Withheld: s.Withheld, Problem: s.Problem, CreatedAt: ms.Encode(s.CreatedAt),
+	}
+	err := i.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
+		_, err := tx.NewInsert().Model(row).On("CONFLICT (ticket_id) DO UPDATE").
+			Set("project = EXCLUDED.project, issue = EXCLUDED.issue, mark = EXCLUDED.mark, tried = EXCLUDED.tried").
+			Set("title = EXCLUDED.title, body = EXCLUDED.body, issue_state = EXCLUDED.issue_state").
+			Set("comment_id = EXCLUDED.comment_id, note = EXCLUDED.note, withheld = EXCLUDED.withheld").
+			Set("problem = EXCLUDED.problem, created_at = EXCLUDED.created_at").Exec(ctx)
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("state: storing ticket %s's issue: %w", s.Ticket, err)
+	}
+	return nil
+}
+
+// Find is ticket's, or nil when this machine keeps no issue for it.
+func (i *IssueShares) Find(ctx context.Context, ticket ident.TicketID) (*IssueShare, error) {
+	var row issueShareRow
+	found, err := sqlitex.ScanOne(ctx, i.db.Reader().NewSelect().Model(&row).Where("ticket_id = ?", string(ticket)))
+	if err != nil {
+		return nil, fmt.Errorf("state: reading ticket %s's issue: %w", ticket, err)
+	}
+	if !found {
+		return nil, nil
+	}
+	return row.share(), nil
+}
+
+// List is every one, the oldest first.
+func (i *IssueShares) List(ctx context.Context) ([]*IssueShare, error) {
+	var rows []issueShareRow
+	if err := i.db.Reader().NewSelect().Model(&rows).Order("created_at", "ticket_id").Scan(ctx); err != nil {
+		return nil, fmt.Errorf("state: listing the shared tickets: %w", err)
+	}
+	out := make([]*IssueShare, len(rows))
+	for n := range rows {
+		out[n] = rows[n].share()
+	}
+	return out, nil
+}
+
+// Delete forgets ticket's.
+func (i *IssueShares) Delete(ctx context.Context, ticket ident.TicketID) error {
+	err := i.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
+		_, err := tx.NewDelete().Model((*issueShareRow)(nil)).Where("ticket_id = ?", string(ticket)).Exec(ctx)
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("state: forgetting ticket %s's issue: %w", ticket, err)
+	}
+	return nil
+}

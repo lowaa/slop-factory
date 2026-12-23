@@ -11,6 +11,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/liveconfig"
+	"github.com/lowaa/slop-factory/slop-bot/internal/sharing"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ticketsvc"
 	pb "github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1"
@@ -26,6 +27,7 @@ type Service struct {
 	Loaded   func(string) bool
 	Receipts *state.TicketReceipts
 	Backend  string
+	Sharing  *sharing.Service
 }
 
 // Bind retries to the backend, operation and exact fields. Finish an
@@ -157,4 +159,31 @@ func (s *Service) ChangeDeletionSafety(ctx context.Context, r *connect.Request[p
 	expected := &config.Setting{Key: v.GetKey(), Value: strconv.FormatBool(v.GetOn()), Source: config.Source(v.GetSource())}
 	err := s.Live.OverrideSwitch(ctx, ident.UserPrincipal(), expected, r.Msg.On)
 	return result(&pb.ChangeDeletionSafetyResponse{}, err)
+}
+
+func (s *Service) PreviewShare(ctx context.Context, r *connect.Request[pb.PreviewShareRequest]) (*connect.Response[pb.PreviewShareResponse], error) {
+	in := r.Msg
+	p, err := s.Sharing.Preview(ctx, ident.UserPrincipal(), ident.TicketID(in.Id), &sharing.Request{Issue: int(in.Issue), PrivateRepo: in.PrivateRepo})
+	if err != nil {
+		return nil, rpcError(err)
+	}
+	return connect.NewResponse(&pb.PreviewShareResponse{
+		Project: p.Project, Private: p.Private, Issue: int64(p.Issue), IssueTitle: p.IssueTitle,
+		Title: p.Title, Body: p.Body, Comment: p.Comment, Notes: p.Notes, Approval: p.Approval,
+	}), nil
+}
+
+func (s *Service) ShareTicket(ctx context.Context, r *connect.Request[pb.ShareTicketRequest]) (*connect.Response[pb.ShareTicketResponse], error) {
+	in := r.Msg
+	res, err := s.Sharing.Share(ctx, ident.UserPrincipal(), ident.TicketID(in.Id),
+		&sharing.Request{Issue: int(in.Issue), PrivateRepo: in.PrivateRepo, Approval: in.Approval})
+	if err != nil {
+		return nil, rpcError(err)
+	}
+	return connect.NewResponse(&pb.ShareTicketResponse{Pending: res.Pending != ""}), nil
+}
+
+func (s *Service) UnshareTicket(ctx context.Context, r *connect.Request[pb.UnshareTicketRequest]) (*connect.Response[pb.UnshareTicketResponse], error) {
+	_, err := s.Sharing.Unshare(ctx, ident.UserPrincipal(), ident.TicketID(r.Msg.Id))
+	return result(&pb.UnshareTicketResponse{}, err)
 }
