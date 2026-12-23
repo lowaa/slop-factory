@@ -103,6 +103,11 @@ $ slop-bot status
       "source": "default"
     },
     {
+      "key": "web.allow_direct_access",
+      "value": "false",
+      "source": "default"
+    },
+    {
       "key": "artifacts.max_bytes",
       "value": "134217728",
       "source": "default"
@@ -231,7 +236,10 @@ $ slop-bot status
   },
   "attention": {
     "count": 0,
-    "items": []
+    "items": [],
+    "unread_count": 0,
+    "unread": [],
+    "put_off": []
   }
 }
 
@@ -847,6 +855,11 @@ $ slop-bot status
       "source": "default"
     },
     {
+      "key": "web.allow_direct_access",
+      "value": "false",
+      "source": "default"
+    },
+    {
       "key": "artifacts.max_bytes",
       "value": "134217728",
       "source": "default"
@@ -975,7 +988,10 @@ $ slop-bot status
   },
   "attention": {
     "count": 0,
-    "items": []
+    "items": [],
+    "unread_count": 0,
+    "unread": [],
+    "put_off": []
   }
 }
 

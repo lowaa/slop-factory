@@ -6,6 +6,7 @@ import (
 
 	"connectrpc.com/connect"
 	"github.com/lowaa/slop-factory/slop-bot/internal/tickets/backends"
+	"github.com/lowaa/slop-factory/ticketing/api"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 	"github.com/stretchr/testify/require"
 )
@@ -15,4 +16,11 @@ func TestPartialWrite(t *testing.T) {
 	err := rpcError(fmt.Errorf("%w: private project: %w", backends.ErrPartialWrite, tickets.ErrNotFound))
 	require.Equal(t, connect.CodeAlreadyExists, connect.CodeOf(err))
 	require.NotContains(t, err.Error(), "private project")
+}
+
+// An older ticket server refused the change, so its outcome isn't in doubt.
+func TestAnOlderTicketServerSavedNothing(t *testing.T) {
+	t.Parallel()
+	err := rpcError(fmt.Errorf("%w (unknown field)", api.ErrUnsupported))
+	require.Equal(t, connect.CodeUnimplemented, connect.CodeOf(err))
 }

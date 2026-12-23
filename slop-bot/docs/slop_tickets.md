@@ -95,6 +95,12 @@ To try it, file a ticket for the new host from the first one:
 Tickets the new host had of its own stay in its `tickets.db`, out of use. They
 can't be merged into the server's.
 
+## When you switch a host off
+
+`slop-bot drain --move` on it pauses its agents, then lets their tickets go to
+the other hosts with their branches pushed and a handover on each. See
+[moving a ticket to another host](concepts.md#moving-a-ticket-to-another-host).
+
 ## When a host dies
 
 Its tickets stay claimed, as it may only be asleep. If it is gone for good,
@@ -145,7 +151,7 @@ differs and exits 1 if anything does.
 slop-bot service stop
 slop-tickets restore ~/.local/share/slop-bot/tickets.db
 (umask 077; slop-tickets token create --user <you> --machine <id> --name <host> > ~/.config/slop-bot/slop-tickets.token)
-systemctl --user start slop-tickets
+slop-tickets service start
 slop-bot ticketing check --url http://<address>:7420 --token-file ~/.config/slop-bot/slop-tickets.token
 ```
 
@@ -179,7 +185,7 @@ slop-bot service stop
 mkdir ~/tickets-before && mv ~/.local/share/slop-bot/tickets.db* ~/tickets-before/
 slop-tickets backup ~/.local/share/slop-bot/tickets.db
 slop-bot ticketing check
-systemctl --user disable --now slop-tickets
+slop-tickets service uninstall
 ```
 
 If the check passes, take `ticketing:` out of the config and

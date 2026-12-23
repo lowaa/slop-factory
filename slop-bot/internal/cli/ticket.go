@@ -32,7 +32,7 @@ func (a *app) ticketCmd() *cobra.Command {
 	c := &cobra.Command{Use: "ticket", Short: "File, read and change tickets"}
 	c.AddCommand(
 		a.ticketCreateCmd(), a.ticketListCmd(), a.ticketShowCmd(), a.ticketSetCmd(),
-		a.ticketAssignCmd(), a.ticketCommentCmd(), a.ticketBlockCmd(true), a.ticketBlockCmd(false),
+		a.ticketAssignCmd(), a.ticketPutOffCmd(), a.ticketCommentCmd(), a.ticketBlockCmd(true), a.ticketBlockCmd(false),
 		a.ticketCancelCmd(), a.ticketDeleteCmd(), a.ticketRefreshReviewsCmd(), a.ticketMoveCmd(),
 		a.ticketDecisionCmd("approve"), a.ticketDecisionCmd("request-changes"),
 		a.ticketShareCmd(), a.ticketUnshareCmd(),
@@ -275,6 +275,31 @@ func (a *app) ticketSetCmd() *cobra.Command {
 	return agentCmd(c)
 }
 
+// ticketPutOffCmd is the user's: it takes the ticket from what waits on them.
+func (a *app) ticketPutOffCmd() *cobra.Command {
+	var reason string
+	var undo bool
+	c := &cobra.Command{
+		Use:   "put-off <id>",
+		Short: "Say \"not now\" to an agent-filed ticket, so it stops needing your attention",
+		Long: "Say \"not now\" to a ticket an agent filed and no one is assigned. It leaves the \"Needs attention\" count " +
+			"for a list of its own in `slop-bot status`, until you assign it, cancel it, or take this back with --undo.",
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			putOff := !undo
+			t, err := call(a, cmd, api.UpdateTicketRoute, &api.TicketChange{PutOff: &putOff, PutOffReason: reason}, control.Params(args[0]))
+			if err != nil {
+				return err
+			}
+			return a.printTicket(cmd, t)
+		},
+	}
+	c.Flags().StringVar(&reason, "reason", "", "why, for when you come back to it")
+	c.Flags().BoolVar(&undo, "undo", false, "take it back: the ticket needs your attention again")
+	c.MarkFlagsMutuallyExclusive("reason", "undo")
+	return c
+}
+
 func (a *app) ticketAssignCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "assign <id> [<user>|me]",
@@ -454,14 +479,25 @@ func (a *app) ticketRefreshReviewsCmd() *cobra.Command {
 // it for a harness the user didn't choose.
 func (a *app) ticketMoveCmd() *cobra.Command {
 	var s specFlags
+	var offHost, wip bool
 	c := &cobra.Command{
-		Use:   "move <id> --harness <name>",
-		Short: "Move a started ticket to another harness: its agent stops and a new one carries on from its worktrees",
+		Use:   "move <id> (--harness <name> | --off-host)",
+		Short: "Move a started ticket to another harness, or off this host for another to work",
 		Long: "Move a started ticket to another harness. Its agent stops (a turn under way gets agents.move_grace to " +
 			"end), its worktrees and branch are kept, and a new agent starts on the harness given, briefed with a " +
-			"handover. A blank --model or --effort is the new harness's default.",
+			"handover. A blank --model or --effort is the new harness's default.\n\n" +
+			"With --off-host, let a ticket go from a host being drained (`slop-bot drain`) to another that shares its " +
+			"tickets, once its agent is paused. Its branches are pushed, a handover is posted on it, its claim is " +
+			"released, and its agent and worktrees here go. It stays, and nothing is released, when something of its work " +
+			"would be lost: --wip commits and pushes uncommitted work, which can't be taken back from a public repo.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if offHost {
+				return a.moveOffHost(cmd, args[0], wip)
+			}
+			if wip {
+				return withExit(exitUsage, errors.New("ticket move: --wip goes with --off-host"))
+			}
 			m, err := call(a, cmd, api.MoveTicketRoute, new(s.spec()), control.Params(args[0]))
 			if err != nil {
 				return err
@@ -473,10 +509,52 @@ func (a *app) ticketMoveCmd() *cobra.Command {
 			})
 		},
 	}
-	c.Flags().StringVar(&s.harness, "harness", "", "harness to move it to (required)")
-	_ = c.MarkFlagRequired("harness")
+	c.Flags().StringVar(&s.harness, "harness", "", "harness to move it to")
 	s.addModelEffort(c)
+	c.Flags().BoolVar(&offHost, "off-host", false, "let it go to another host, from one being drained")
+	c.Flags().BoolVar(&wip, "wip", false, "with --off-host: commit uncommitted work and push it too")
+	c.MarkFlagsOneRequired("harness", "off-host")
+	for _, f := range []string{"harness", "model", "effort"} {
+		c.MarkFlagsMutuallyExclusive(f, "off-host")
+	}
 	return c
+}
+
+func (a *app) moveOffHost(cmd *cobra.Command, id string, wip bool) error {
+	m, err := call(a, cmd, api.MoveOffHostRoute, &api.MoveOffHost{WIP: wip}, control.Params(id))
+	if err != nil {
+		return err
+	}
+	return a.emit(cmd, m, func(w io.Writer) error {
+		_, err := fmt.Fprintln(w, movedOffText(id, m))
+		return err
+	})
+}
+
+// movedOffText is what became of ticket id, let go for another host.
+func movedOffText(id string, m *api.MovedOffHost) string {
+	out := fmt.Sprintf("ticket %s is off this host, and waits for one that can work it", id)
+	if len(m.Needs) > 0 {
+		out += " (it needs " + strings.Join(m.Needs, ", ") + ")"
+	}
+	if len(m.Pushed) > 0 {
+		out += "; " + pushedText(m.Pushed)
+	}
+	if m.Artifacts > 0 {
+		out += fmt.Sprintf("; %d artifact revision(s) stay in this host's store", m.Artifacts)
+	}
+	return out
+}
+
+func pushedText(bs []api.PushedBranch) string {
+	if len(bs) == 0 {
+		return ""
+	}
+	names := make([]string, len(bs))
+	for i, b := range bs {
+		names[i] = b.Repo + " " + b.Branch
+	}
+	return "pushed " + strings.Join(names, ", ")
 }
 
 // specText is a spec as one phrase: the harness, then its model and effort
@@ -519,6 +597,9 @@ func flags(t *api.Ticket) string {
 	}
 	if t.Background {
 		fs = append(fs, "background")
+	}
+	if t.PutOff {
+		fs = append(fs, "put-off")
 	}
 	if t.AutoMerge {
 		fs = append(fs, "auto-merge")
@@ -564,6 +645,16 @@ func (a *app) printTicket(cmd *cobra.Command, t *api.Ticket) error {
 	return a.emit(cmd, t, func(w io.Writer) error { return writeTicket(w, t) })
 }
 
+func putOffLine(t *api.Ticket) string {
+	switch {
+	case !t.PutOff:
+		return ""
+	case t.PutOffReason == "":
+		return "\n- put off: true"
+	}
+	return "\n- put off: true (" + t.PutOffReason + ")"
+}
+
 func writeTicket(w io.Writer, t *api.Ticket) error {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# %s: %s\n\n", t.ID, t.Title)
@@ -576,6 +667,7 @@ func writeTicket(w io.Writer, t *api.Ticket) error {
 	if t.Background {
 		b.WriteString("\n- background: true")
 	}
+	b.WriteString(putOffLine(t))
 	fmt.Fprintf(&b, "\n- filed by: %s", who(t.CreatedBy))
 	if t.Parent != "" {
 		fmt.Fprintf(&b, " (from ticket %s)", t.Parent)

@@ -99,8 +99,8 @@ repos: []
 # agents: {nudges: {{.D.Nudges}}, stall_after: {{.D.StallAfter}}, ask_reminder_after: {{.D.AskReminderAfter}}}
 # log_level: {{.D.LogLevel}}
 
-# Opt-in team workflow and optional web server (web app at /, kanban at
-# /kanban/, GitHub webhooks).
+# Opt-in team workflow and optional web server (landing page at /,
+# console at /manage/, kanban at /kanban/, GitHub webhooks).
 # workflow:
 #   enabled: true
 # web:

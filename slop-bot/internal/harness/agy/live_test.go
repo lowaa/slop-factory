@@ -154,6 +154,8 @@ func newLiveSubject(t *testing.T) *conformance.Subject {
 		Workspace: func(*testing.T) *harness.Workspace { return ws },
 		Puppet:    p,
 		Timeout:   liveTimeout,
+		// agy's hooks carry none of its text: that is in its transcript.
+		NoTextEvents: true,
 	}
 }
 

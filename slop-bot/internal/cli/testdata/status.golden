@@ -1,4 +1,4 @@
-Needs attention: 37
+Needs attention: 7
   1 question: `slop-bot asks`; `slop-bot tell <agent> ...` answers
     #5 t1-aaaaaa ticket 1: Which login provider?
   1 permission ask: `slop-bot asks`; `slop-bot allow <id>` or `slop-bot deny <id>`
@@ -9,17 +9,20 @@ Needs attention: 37
     t2-bbbbbb ticket 2: Add the CSV export
   1 stalled agent: `slop-bot tell <agent> ...` steers it
     t1-aaaaaa ticket 1: agent t1-aaaaaa (ticket 1) keeps stopping without saying why: it's stalled.
-  1 agent-filed ticket waiting for you: `slop-bot ticket assign <id>` starts it, `slop-bot ticket cancel <id>` drops it
+  1 agent-filed ticket waiting for you: `slop-bot ticket assign <id>` starts it, `slop-bot ticket put-off <id>` says not now, `slop-bot ticket cancel <id>` drops it
     ticket 9: Follow up the flaky test
   1 failing check: `slop-bot doctor` says how to fix it
     harness codex, signed in: not signed in: Not logged in
-  30 unread messages: `slop-bot inbox`
-    t4-dddddd ticket 4 (25 times): agent t4-dddddd (ticket 4) keeps stopping without saying why: it's stalled.
-    slop-bot: a very long notice a very long notice a very long notice a very long notice a very long notice a ve…
-    t2-bbbbbb ticket 2: halfway
-    t2-bbbbbb ticket 2: three quarters
-    t2-bbbbbb ticket 2: nearly
-    and 1 more
+Unread messages: 30: `slop-bot inbox`
+  t4-dddddd ticket 4 (25 times): agent t4-dddddd (ticket 4) keeps stopping without saying why: it's stalled.
+  slop-bot: a very long notice a very long notice a very long notice a very long notice a very long notice a ve…
+  t2-bbbbbb ticket 2: halfway
+  t2-bbbbbb ticket 2: three quarters
+  t2-bbbbbb ticket 2: nearly
+  and 1 more
+Put off: 2: `slop-bot ticket assign <id>` starts it, `slop-bot ticket put-off <id> --undo` takes "not now" back
+  ticket 10: Rename the flag (after the release)
+  ticket 11: Split the module
 
 pool 1/4, urgent 0/1 | autonomy on, agent-filed 3/50
 plan claude-code five_hour: 97% used (new agents wait at 95%), resets Nov 28 14:00, reported 10m ago: holding new agents

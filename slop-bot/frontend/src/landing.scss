@@ -1,0 +1,115 @@
+.landing {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--color-bg-sunken);
+
+  main {
+    width: 100%;
+    max-width: 560px;
+    margin: 0 auto;
+    padding: max(10dvh, var(--space-5)) var(--space-4) var(--space-5);
+    padding-inline: max(var(--space-4), env(safe-area-inset-left)) max(var(--space-4), env(safe-area-inset-right));
+  }
+
+  header {
+    margin-bottom: var(--space-5);
+  }
+
+  .brand {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-3);
+    font-weight: 720;
+    letter-spacing: -0.035em;
+    font-size: var(--text-lg);
+
+    svg {
+      padding: 5px;
+      box-sizing: content-box;
+      background: var(--color-accent);
+      color: var(--color-accent-on);
+      border-radius: var(--radius);
+    }
+  }
+
+  h1 {
+    margin: var(--space-5) 0 0;
+    font-size: var(--text-xl);
+    letter-spacing: -0.035em;
+  }
+
+  ul {
+    display: grid;
+    gap: var(--space-3);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  a {
+    display: flex;
+    align-items: center;
+    gap: var(--space-4);
+    min-height: 72px;
+    padding: var(--space-4);
+    color: var(--color-text);
+    text-decoration: none;
+    background: var(--color-bg-raised);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-sm);
+
+    > svg {
+      flex: none;
+      color: var(--color-accent-text);
+    }
+
+    > svg:last-child {
+      margin-inline-start: auto;
+      color: var(--color-text-subtle);
+    }
+
+    > span {
+      display: grid;
+      gap: var(--space-1);
+    }
+
+    strong {
+      font-size: var(--text-lg);
+    }
+
+    span span {
+      color: var(--color-text-muted);
+      font-size: var(--text-sm);
+    }
+
+    &:hover {
+      border-color: var(--color-accent);
+
+      > svg:last-child {
+        color: var(--color-accent-text);
+      }
+    }
+  }
+
+  .notice {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-3);
+    padding: var(--space-4);
+    background: var(--color-bg-raised);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius);
+
+    p {
+      margin: 0;
+      color: var(--color-text-muted);
+    }
+
+    > svg {
+      color: var(--color-danger);
+    }
+  }
+}

@@ -36,6 +36,7 @@ type service struct {
 	commands       *management.Service
 	legacy         func() func(http.ResponseWriter, *http.Request) bool
 	admit          func(http.Handler) http.Handler
+	pages          func() []Page
 }
 
 func (s *service) GetCapabilities(context.Context, *connect.Request[webv1.GetCapabilitiesRequest]) (*connect.Response[webv1.GetCapabilitiesResponse], error) {
@@ -50,6 +51,10 @@ func handler(s *service, logger *slog.Logger) http.Handler {
 			if legacy := s.legacy(); legacy != nil && legacy(w, r) {
 				return
 			}
+		}
+		if r.URL.Path == "/" && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
+			s.serveRoot(w, r)
+			return
 		}
 		serveApp(w, r, s.exposed)
 	})
@@ -98,8 +103,24 @@ func checkHost(next http.Handler, external string) http.Handler {
 			http.Error(w, "invalid origin", http.StatusForbidden)
 			return
 		}
+		if !ownFetch(r) {
+			http.Error(w, "cross-site request", http.StatusForbidden)
+			return
+		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// ownFetch refuses what a browser says another site's page asked for, our
+// other address's included. A link to a page here is no such request. Browsers
+// leave the metadata out over plain HTTP to a network address.
+func ownFetch(r *http.Request) bool {
+	site := r.Header.Values("Sec-Fetch-Site")
+	if sameOrigin(site) || slices.Equal(site, []string{"none"}) {
+		return true
+	}
+	return r.Method == http.MethodGet && slices.Equal(r.Header.Values("Sec-Fetch-Mode"), []string{"navigate"}) &&
+		slices.Equal(r.Header.Values("Sec-Fetch-Dest"), []string{"document"})
 }
 
 func allowedHost(host string, local *net.TCPAddr) bool {

@@ -16,7 +16,7 @@ func main() { os.Exit(run(os.Args[1:])) }
 func run(args []string) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	c := cli.New()
+	c := cli.New(nil)
 	c.SetArgs(args)
 	if err := c.ExecuteContext(ctx); err != nil {
 		return 1

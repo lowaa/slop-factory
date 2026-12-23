@@ -19,6 +19,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ticketsvc"
 	"github.com/lowaa/slop-factory/slop-bot/internal/transcript"
+	ticketapi "github.com/lowaa/slop-factory/ticketing/api"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
@@ -48,6 +49,7 @@ var ErrorCodes = sync.OnceValue(func() *control.Errors {
 		// The ticket server. A 5xx: it is nothing the caller did.
 		control.ErrorCode{Err: tickets.ErrOutcomeUnknown, Code: "ticket_outcome_unknown", Status: http.StatusServiceUnavailable},
 		control.ErrorCode{Err: tickets.ErrUnreachable, Code: "tickets_unreachable", Status: http.StatusServiceUnavailable},
+		control.ErrorCode{Err: ticketapi.ErrUnsupported, Code: "ticket_server_too_old", Status: http.StatusNotImplemented},
 		control.ErrorCode{Err: tickets.ErrNotOnMachine, Code: "ticket_not_on_machine", Status: http.StatusConflict},
 		control.ErrorCode{Err: hosts.ErrElsewhere, Code: "ticket_elsewhere", Status: http.StatusConflict},
 
@@ -117,6 +119,7 @@ var ErrorCodes = sync.OnceValue(func() *control.Errors {
 		control.ErrorCode{Err: agents.ErrNotPending, Code: "not_pending", Status: http.StatusConflict},
 		control.ErrorCode{Err: agents.ErrHarnessHeld, Code: "harness_held", Status: http.StatusConflict},
 		control.ErrorCode{Err: agents.ErrNotMovable, Code: "not_movable", Status: http.StatusConflict},
+		control.ErrorCode{Err: agents.ErrStaysHere, Code: "stays_here", Status: http.StatusConflict},
 		control.ErrorCode{Err: agents.ErrSameSpec, Code: "same_spec", Status: http.StatusConflict},
 		control.ErrorCode{Err: state.ErrNoAsk, Code: "no_ask", Status: http.StatusNotFound},
 		control.ErrorCode{Err: errBadAskID, Code: "bad_ask_id", Status: http.StatusBadRequest},

@@ -1,7 +1,9 @@
 {
   "name": "Slop-bot",
   "short_name": "Slop-bot",
+  "id": "/",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
   "background_color": "#191922",
   "theme_color": "#5a43d8",

@@ -1,11 +1,13 @@
 package conformance
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/lowaa/slop-factory/ticketing/api"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
@@ -22,6 +24,70 @@ var permissionTests = []test{
 	{"Permissions/OnlyTheUserEndsADiscussion", testOnlyTheUserEndsADiscussion},
 	{"Permissions/AgentsNameCapabilitiesNotHosts", testNeedsAuthority},
 	{"Permissions/BackgroundIsSetByAnyoneClearedByTheUser", testBackground},
+	{"Permissions/OnlyTheUserPutsAFilingOff", testPutOff},
+}
+
+// "Not now" is the user's answer to a filing no one has taken. It lasts
+// until someone takes the ticket or it finishes, and doesn't come back.
+func testPutOff(t *testing.T, nb NewBackend) {
+	f := newFixture(t, nb)
+	a := f.agent("builder-1")
+	later := &tickets.TicketChange{PutOff: &tickets.PutOffChange{PutOff: true, Reason: " after the release "}}
+	putOff := func(id ident.TicketID) *tickets.Ticket {
+		t.Helper()
+		_, err := f.sys.Update(f.ctx, user, id, later)
+		require.NoError(t, err)
+		return f.get(id)
+	}
+	filed := f.filedBy(a, "follow-up")
+	assert.False(t, filed.PutOff)
+
+	_, err := f.sys.Update(f.ctx, a, filed.ID, later)
+	if errors.Is(err, api.ErrUnsupported) {
+		assert.Equal(t, filed.Version, f.get(filed.ID).Version, "refused whole")
+		t.Skip("backend predates putting tickets off")
+	}
+	require.ErrorIs(t, err, tickets.ErrUserOnly, "the agent that filed it can't")
+	got := putOff(filed.ID)
+	assert.True(t, got.PutOff)
+	assert.Equal(t, "after the release", got.PutOffReason)
+	assert.NotEqual(t, filed.Version, got.Version)
+	listed, err := f.list(&tickets.Query{IDs: []ident.TicketID{filed.ID}})
+	require.NoError(t, err)
+	require.Len(t, listed, 1)
+	assert.True(t, listed[0].PutOff)
+	_, err = f.sys.Update(f.ctx, user, filed.ID, &tickets.TicketChange{Title: ptr("renamed")})
+	require.NoError(t, err)
+	assert.True(t, f.get(filed.ID).PutOff, "another edit leaves it")
+
+	_, err = f.sys.Update(f.ctx, user, filed.ID, &tickets.TicketChange{PutOff: &tickets.PutOffChange{}})
+	require.NoError(t, err)
+	back := f.get(filed.ID)
+	assert.False(t, back.PutOff, "the user takes it back")
+	assert.Empty(t, back.PutOffReason)
+
+	putOff(filed.ID)
+	for _, to := range []tickets.UserID{"aaron", ""} {
+		_, err = f.sys.Assign(f.ctx, user, filed.ID, to)
+		require.NoError(t, err)
+		assert.False(t, f.get(filed.ID).PutOff, "assigned to %q", to)
+		assert.Empty(t, f.get(filed.ID).PutOffReason)
+	}
+
+	putOff(filed.ID)
+	for _, to := range []tickets.Status{tickets.StatusCancelled, tickets.StatusPreparing} {
+		_, err = f.setStatus(user, filed.ID, to)
+		require.NoError(t, err)
+		assert.False(t, f.get(filed.ID).PutOff, "moved to %s", to)
+	}
+
+	own := f.create(user, &tickets.NewTicket{Title: "the user's own"})
+	_, err = f.sys.Update(f.ctx, user, own.ID, later)
+	require.ErrorIs(t, err, tickets.ErrInvalid, "one no agent filed")
+	_, err = f.sys.Assign(f.ctx, user, filed.ID, "aaron")
+	require.NoError(t, err)
+	_, err = f.sys.Update(f.ctx, user, filed.ID, later)
+	require.ErrorIs(t, err, tickets.ErrInvalid, "one someone has taken")
 }
 
 // Background lowers a ticket's priority, so anyone who may edit a ticket

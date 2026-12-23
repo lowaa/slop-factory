@@ -5,522 +5,659 @@
 package slopbotv1connect
 
 import (
-	connect "connectrpc.com/connect"
+	connect "connectrpc.com/connect/v2"
 	context "context"
-	errors "errors"
 	v1 "github.com/lowaa/slop-factory/slop-bot/internal/api/gen/slopbot/v1"
-	http "net/http"
-	strings "strings"
+	sync "sync"
 )
-
-// This is a compile-time assertion to ensure that this generated file and the connect package are
-// compatible. If you get a compiler error that this constant is not defined, this code was
-// generated with a version of connect newer than the one compiled into your binary. You can fix the
-// problem by either regenerating this code with an older version of connect or updating the connect
-// version compiled into your binary.
-const _ = connect.IsAtLeastVersion1_13_0
 
 const (
 	// TicketServiceName is the fully-qualified name of the TicketService service.
 	TicketServiceName = "slopbot.v1.TicketService"
 )
 
-// These constants are the fully-qualified names of the RPCs defined in this package. They're
-// exposed at runtime as Spec.Procedure and as the final two segments of the HTTP route.
+// These constants are the procedure names of the RPCs defined in this package. They're exposed at
+// runtime as Spec.Procedure and as the final two segments of the HTTP route.
 //
 // Note that these are different from the fully-qualified method names used by
 // google.golang.org/protobuf/reflect/protoreflect. To convert from these constants to
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
-	// TicketServiceCreateTicketProcedure is the fully-qualified name of the TicketService's
-	// CreateTicket RPC.
+	// TicketServiceCreateTicketProcedure is the procedure name of the TicketService's CreateTicket RPC.
 	TicketServiceCreateTicketProcedure = "/slopbot.v1.TicketService/CreateTicket"
-	// TicketServiceListTicketsProcedure is the fully-qualified name of the TicketService's ListTickets
-	// RPC.
+	// TicketServiceListTicketsProcedure is the procedure name of the TicketService's ListTickets RPC.
 	TicketServiceListTicketsProcedure = "/slopbot.v1.TicketService/ListTickets"
-	// TicketServiceGetTicketProcedure is the fully-qualified name of the TicketService's GetTicket RPC.
+	// TicketServiceGetTicketProcedure is the procedure name of the TicketService's GetTicket RPC.
 	TicketServiceGetTicketProcedure = "/slopbot.v1.TicketService/GetTicket"
-	// TicketServiceUpdateTicketProcedure is the fully-qualified name of the TicketService's
-	// UpdateTicket RPC.
+	// TicketServiceUpdateTicketProcedure is the procedure name of the TicketService's UpdateTicket RPC.
 	TicketServiceUpdateTicketProcedure = "/slopbot.v1.TicketService/UpdateTicket"
-	// TicketServiceDeleteTicketProcedure is the fully-qualified name of the TicketService's
-	// DeleteTicket RPC.
+	// TicketServiceDeleteTicketProcedure is the procedure name of the TicketService's DeleteTicket RPC.
 	TicketServiceDeleteTicketProcedure = "/slopbot.v1.TicketService/DeleteTicket"
-	// TicketServiceReviewDecisionProcedure is the fully-qualified name of the TicketService's
-	// ReviewDecision RPC.
+	// TicketServiceReviewDecisionProcedure is the procedure name of the TicketService's ReviewDecision
+	// RPC.
 	TicketServiceReviewDecisionProcedure = "/slopbot.v1.TicketService/ReviewDecision"
-	// TicketServiceAssignTicketProcedure is the fully-qualified name of the TicketService's
-	// AssignTicket RPC.
+	// TicketServiceAssignTicketProcedure is the procedure name of the TicketService's AssignTicket RPC.
 	TicketServiceAssignTicketProcedure = "/slopbot.v1.TicketService/AssignTicket"
-	// TicketServiceCommentOnTicketProcedure is the fully-qualified name of the TicketService's
+	// TicketServiceCommentOnTicketProcedure is the procedure name of the TicketService's
 	// CommentOnTicket RPC.
 	TicketServiceCommentOnTicketProcedure = "/slopbot.v1.TicketService/CommentOnTicket"
-	// TicketServiceAddBlockerProcedure is the fully-qualified name of the TicketService's AddBlocker
-	// RPC.
+	// TicketServiceAddBlockerProcedure is the procedure name of the TicketService's AddBlocker RPC.
 	TicketServiceAddBlockerProcedure = "/slopbot.v1.TicketService/AddBlocker"
-	// TicketServiceRemoveBlockerProcedure is the fully-qualified name of the TicketService's
-	// RemoveBlocker RPC.
+	// TicketServiceRemoveBlockerProcedure is the procedure name of the TicketService's RemoveBlocker
+	// RPC.
 	TicketServiceRemoveBlockerProcedure = "/slopbot.v1.TicketService/RemoveBlocker"
-	// TicketServiceRefreshReviewsProcedure is the fully-qualified name of the TicketService's
-	// RefreshReviews RPC.
+	// TicketServiceRefreshReviewsProcedure is the procedure name of the TicketService's RefreshReviews
+	// RPC.
 	TicketServiceRefreshReviewsProcedure = "/slopbot.v1.TicketService/RefreshReviews"
-	// TicketServiceMoveTicketProcedure is the fully-qualified name of the TicketService's MoveTicket
-	// RPC.
+	// TicketServiceMoveTicketProcedure is the procedure name of the TicketService's MoveTicket RPC.
 	TicketServiceMoveTicketProcedure = "/slopbot.v1.TicketService/MoveTicket"
-	// TicketServicePreviewShareProcedure is the fully-qualified name of the TicketService's
-	// PreviewShare RPC.
+	// TicketServicePreviewShareProcedure is the procedure name of the TicketService's PreviewShare RPC.
 	TicketServicePreviewShareProcedure = "/slopbot.v1.TicketService/PreviewShare"
-	// TicketServiceShareTicketProcedure is the fully-qualified name of the TicketService's ShareTicket
-	// RPC.
+	// TicketServiceShareTicketProcedure is the procedure name of the TicketService's ShareTicket RPC.
 	TicketServiceShareTicketProcedure = "/slopbot.v1.TicketService/ShareTicket"
-	// TicketServiceUnshareTicketProcedure is the fully-qualified name of the TicketService's
-	// UnshareTicket RPC.
+	// TicketServiceUnshareTicketProcedure is the procedure name of the TicketService's UnshareTicket
+	// RPC.
 	TicketServiceUnshareTicketProcedure = "/slopbot.v1.TicketService/UnshareTicket"
+	// TicketServiceMoveTicketOffHostProcedure is the procedure name of the TicketService's
+	// MoveTicketOffHost RPC.
+	TicketServiceMoveTicketOffHostProcedure = "/slopbot.v1.TicketService/MoveTicketOffHost"
+)
+
+var (
+	ticketServiceCreateTicketSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_v1_ticket_proto.Services().ByName("TicketService").Methods().ByName("CreateTicket"),
+			Procedure:  TicketServiceCreateTicketProcedure,
+		}
+	})
+	ticketServiceListTicketsSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_v1_ticket_proto.Services().ByName("TicketService").Methods().ByName("ListTickets"),
+			Procedure:  TicketServiceListTicketsProcedure,
+		}
+	})
+	ticketServiceGetTicketSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_v1_ticket_proto.Services().ByName("TicketService").Methods().ByName("GetTicket"),
+			Procedure:  TicketServiceGetTicketProcedure,
+		}
+	})
+	ticketServiceUpdateTicketSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_v1_ticket_proto.Services().ByName("TicketService").Methods().ByName("UpdateTicket"),
+			Procedure:  TicketServiceUpdateTicketProcedure,
+		}
+	})
+	ticketServiceDeleteTicketSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_v1_ticket_proto.Services().ByName("TicketService").Methods().ByName("DeleteTicket"),
+			Procedure:  TicketServiceDeleteTicketProcedure,
+		}
+	})
+	ticketServiceReviewDecisionSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_v1_ticket_proto.Services().ByName("TicketService").Methods().ByName("ReviewDecision"),
+			Procedure:  TicketServiceReviewDecisionProcedure,
+		}
+	})
+	ticketServiceAssignTicketSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_v1_ticket_proto.Services().ByName("TicketService").Methods().ByName("AssignTicket"),
+			Procedure:  TicketServiceAssignTicketProcedure,
+		}
+	})
+	ticketServiceCommentOnTicketSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_v1_ticket_proto.Services().ByName("TicketService").Methods().ByName("CommentOnTicket"),
+			Procedure:  TicketServiceCommentOnTicketProcedure,
+		}
+	})
+	ticketServiceAddBlockerSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_v1_ticket_proto.Services().ByName("TicketService").Methods().ByName("AddBlocker"),
+			Procedure:  TicketServiceAddBlockerProcedure,
+		}
+	})
+	ticketServiceRemoveBlockerSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_v1_ticket_proto.Services().ByName("TicketService").Methods().ByName("RemoveBlocker"),
+			Procedure:  TicketServiceRemoveBlockerProcedure,
+		}
+	})
+	ticketServiceRefreshReviewsSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_v1_ticket_proto.Services().ByName("TicketService").Methods().ByName("RefreshReviews"),
+			Procedure:  TicketServiceRefreshReviewsProcedure,
+		}
+	})
+	ticketServiceMoveTicketSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_v1_ticket_proto.Services().ByName("TicketService").Methods().ByName("MoveTicket"),
+			Procedure:  TicketServiceMoveTicketProcedure,
+		}
+	})
+	ticketServicePreviewShareSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_v1_ticket_proto.Services().ByName("TicketService").Methods().ByName("PreviewShare"),
+			Procedure:  TicketServicePreviewShareProcedure,
+		}
+	})
+	ticketServiceShareTicketSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_v1_ticket_proto.Services().ByName("TicketService").Methods().ByName("ShareTicket"),
+			Procedure:  TicketServiceShareTicketProcedure,
+		}
+	})
+	ticketServiceUnshareTicketSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_v1_ticket_proto.Services().ByName("TicketService").Methods().ByName("UnshareTicket"),
+			Procedure:  TicketServiceUnshareTicketProcedure,
+		}
+	})
+	ticketServiceMoveTicketOffHostSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_v1_ticket_proto.Services().ByName("TicketService").Methods().ByName("MoveTicketOffHost"),
+			Procedure:  TicketServiceMoveTicketOffHostProcedure,
+		}
+	})
 )
 
 // TicketServiceClient is a client for the slopbot.v1.TicketService service.
 type TicketServiceClient interface {
-	CreateTicket(context.Context, *connect.Request[v1.CreateTicketRequest]) (*connect.Response[v1.CreateTicketResponse], error)
-	ListTickets(context.Context, *connect.Request[v1.ListTicketsRequest]) (*connect.Response[v1.ListTicketsResponse], error)
-	GetTicket(context.Context, *connect.Request[v1.GetTicketRequest]) (*connect.Response[v1.GetTicketResponse], error)
-	UpdateTicket(context.Context, *connect.Request[v1.UpdateTicketRequest]) (*connect.Response[v1.UpdateTicketResponse], error)
-	DeleteTicket(context.Context, *connect.Request[v1.DeleteTicketRequest]) (*connect.Response[v1.DeleteTicketResponse], error)
+	CreateTicket(context.Context, *v1.CreateTicketRequest) (*v1.CreateTicketResponse, error)
+	ListTickets(context.Context, *v1.ListTicketsRequest) (*v1.ListTicketsResponse, error)
+	GetTicket(context.Context, *v1.GetTicketRequest) (*v1.GetTicketResponse, error)
+	UpdateTicket(context.Context, *v1.UpdateTicketRequest) (*v1.UpdateTicketResponse, error)
+	DeleteTicket(context.Context, *v1.DeleteTicketRequest) (*v1.DeleteTicketResponse, error)
 	// ReviewDecision records a person's decision on a workflow ticket.
-	ReviewDecision(context.Context, *connect.Request[v1.ReviewDecisionRequest]) (*connect.Response[v1.ReviewDecisionResponse], error)
-	AssignTicket(context.Context, *connect.Request[v1.AssignTicketRequest]) (*connect.Response[v1.AssignTicketResponse], error)
-	CommentOnTicket(context.Context, *connect.Request[v1.CommentOnTicketRequest]) (*connect.Response[v1.CommentOnTicketResponse], error)
-	AddBlocker(context.Context, *connect.Request[v1.AddBlockerRequest]) (*connect.Response[v1.AddBlockerResponse], error)
-	RemoveBlocker(context.Context, *connect.Request[v1.RemoveBlockerRequest]) (*connect.Response[v1.RemoveBlockerResponse], error)
+	ReviewDecision(context.Context, *v1.ReviewDecisionRequest) (*v1.ReviewDecisionResponse, error)
+	AssignTicket(context.Context, *v1.AssignTicketRequest) (*v1.AssignTicketResponse, error)
+	CommentOnTicket(context.Context, *v1.CommentOnTicketRequest) (*v1.CommentOnTicketResponse, error)
+	AddBlocker(context.Context, *v1.AddBlockerRequest) (*v1.AddBlockerResponse, error)
+	RemoveBlocker(context.Context, *v1.RemoveBlockerRequest) (*v1.RemoveBlockerResponse, error)
 	// RefreshReviews looks the ticket's reviews up on its repos' forges now.
-	RefreshReviews(context.Context, *connect.Request[v1.RefreshReviewsRequest]) (*connect.Response[v1.RefreshReviewsResponse], error)
+	RefreshReviews(context.Context, *v1.RefreshReviewsRequest) (*v1.RefreshReviewsResponse, error)
 	// MoveTicket moves a started ticket's agent to another harness. It answers
 	// once the agent's stop is asked for.
-	MoveTicket(context.Context, *connect.Request[v1.MoveTicketRequest]) (*connect.Response[v1.MoveTicketResponse], error)
+	MoveTicket(context.Context, *v1.MoveTicketRequest) (*v1.MoveTicketResponse, error)
 	// PreviewShare is what ShareTicket would publish, and publishes nothing.
-	PreviewShare(context.Context, *connect.Request[v1.PreviewShareRequest]) (*connect.Response[v1.PreviewShareResponse], error)
+	PreviewShare(context.Context, *v1.PreviewShareRequest) (*v1.PreviewShareResponse, error)
 	// ShareTicket publishes the ticket as a GitHub issue.
-	ShareTicket(context.Context, *connect.Request[v1.ShareTicketRequest]) (*connect.Response[v1.ShareTicketResponse], error)
-	UnshareTicket(context.Context, *connect.Request[v1.UnshareTicketRequest]) (*connect.Response[v1.UnshareTicketResponse], error)
+	ShareTicket(context.Context, *v1.ShareTicketRequest) (*v1.ShareTicketResponse, error)
+	UnshareTicket(context.Context, *v1.UnshareTicketRequest) (*v1.UnshareTicketResponse, error)
+	// MoveTicketOffHost lets go of a ticket on a host being drained, for
+	// another host to work: its branches are pushed, a hand-over is posted on
+	// it, its claim is released and its paused agent ends. It is refused,
+	// saying why, when something of the ticket's is only on this host.
+	MoveTicketOffHost(context.Context, *v1.MoveTicketOffHostRequest) (*v1.MoveTicketOffHostResponse, error)
 }
 
-// NewTicketServiceClient constructs a client for the slopbot.v1.TicketService service. By default,
-// it uses the Connect protocol with the binary Protobuf Codec, asks for gzipped responses, and
-// sends uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the connect.WithGRPC()
-// or connect.WithGRPCWeb() options.
-//
-// The URL supplied here should be the base URL for the Connect or gRPC server (for example,
-// http://api.acme.com or https://acme.com/grpc).
-func NewTicketServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) TicketServiceClient {
-	baseURL = strings.TrimRight(baseURL, "/")
-	ticketServiceMethods := v1.File_slopbot_v1_ticket_proto.Services().ByName("TicketService").Methods()
-	return &ticketServiceClient{
-		createTicket: connect.NewClient[v1.CreateTicketRequest, v1.CreateTicketResponse](
-			httpClient,
-			baseURL+TicketServiceCreateTicketProcedure,
-			connect.WithSchema(ticketServiceMethods.ByName("CreateTicket")),
-			connect.WithClientOptions(opts...),
-		),
-		listTickets: connect.NewClient[v1.ListTicketsRequest, v1.ListTicketsResponse](
-			httpClient,
-			baseURL+TicketServiceListTicketsProcedure,
-			connect.WithSchema(ticketServiceMethods.ByName("ListTickets")),
-			connect.WithClientOptions(opts...),
-		),
-		getTicket: connect.NewClient[v1.GetTicketRequest, v1.GetTicketResponse](
-			httpClient,
-			baseURL+TicketServiceGetTicketProcedure,
-			connect.WithSchema(ticketServiceMethods.ByName("GetTicket")),
-			connect.WithClientOptions(opts...),
-		),
-		updateTicket: connect.NewClient[v1.UpdateTicketRequest, v1.UpdateTicketResponse](
-			httpClient,
-			baseURL+TicketServiceUpdateTicketProcedure,
-			connect.WithSchema(ticketServiceMethods.ByName("UpdateTicket")),
-			connect.WithClientOptions(opts...),
-		),
-		deleteTicket: connect.NewClient[v1.DeleteTicketRequest, v1.DeleteTicketResponse](
-			httpClient,
-			baseURL+TicketServiceDeleteTicketProcedure,
-			connect.WithSchema(ticketServiceMethods.ByName("DeleteTicket")),
-			connect.WithClientOptions(opts...),
-		),
-		reviewDecision: connect.NewClient[v1.ReviewDecisionRequest, v1.ReviewDecisionResponse](
-			httpClient,
-			baseURL+TicketServiceReviewDecisionProcedure,
-			connect.WithSchema(ticketServiceMethods.ByName("ReviewDecision")),
-			connect.WithClientOptions(opts...),
-		),
-		assignTicket: connect.NewClient[v1.AssignTicketRequest, v1.AssignTicketResponse](
-			httpClient,
-			baseURL+TicketServiceAssignTicketProcedure,
-			connect.WithSchema(ticketServiceMethods.ByName("AssignTicket")),
-			connect.WithClientOptions(opts...),
-		),
-		commentOnTicket: connect.NewClient[v1.CommentOnTicketRequest, v1.CommentOnTicketResponse](
-			httpClient,
-			baseURL+TicketServiceCommentOnTicketProcedure,
-			connect.WithSchema(ticketServiceMethods.ByName("CommentOnTicket")),
-			connect.WithClientOptions(opts...),
-		),
-		addBlocker: connect.NewClient[v1.AddBlockerRequest, v1.AddBlockerResponse](
-			httpClient,
-			baseURL+TicketServiceAddBlockerProcedure,
-			connect.WithSchema(ticketServiceMethods.ByName("AddBlocker")),
-			connect.WithClientOptions(opts...),
-		),
-		removeBlocker: connect.NewClient[v1.RemoveBlockerRequest, v1.RemoveBlockerResponse](
-			httpClient,
-			baseURL+TicketServiceRemoveBlockerProcedure,
-			connect.WithSchema(ticketServiceMethods.ByName("RemoveBlocker")),
-			connect.WithClientOptions(opts...),
-		),
-		refreshReviews: connect.NewClient[v1.RefreshReviewsRequest, v1.RefreshReviewsResponse](
-			httpClient,
-			baseURL+TicketServiceRefreshReviewsProcedure,
-			connect.WithSchema(ticketServiceMethods.ByName("RefreshReviews")),
-			connect.WithClientOptions(opts...),
-		),
-		moveTicket: connect.NewClient[v1.MoveTicketRequest, v1.MoveTicketResponse](
-			httpClient,
-			baseURL+TicketServiceMoveTicketProcedure,
-			connect.WithSchema(ticketServiceMethods.ByName("MoveTicket")),
-			connect.WithClientOptions(opts...),
-		),
-		previewShare: connect.NewClient[v1.PreviewShareRequest, v1.PreviewShareResponse](
-			httpClient,
-			baseURL+TicketServicePreviewShareProcedure,
-			connect.WithSchema(ticketServiceMethods.ByName("PreviewShare")),
-			connect.WithClientOptions(opts...),
-		),
-		shareTicket: connect.NewClient[v1.ShareTicketRequest, v1.ShareTicketResponse](
-			httpClient,
-			baseURL+TicketServiceShareTicketProcedure,
-			connect.WithSchema(ticketServiceMethods.ByName("ShareTicket")),
-			connect.WithClientOptions(opts...),
-		),
-		unshareTicket: connect.NewClient[v1.UnshareTicketRequest, v1.UnshareTicketResponse](
-			httpClient,
-			baseURL+TicketServiceUnshareTicketProcedure,
-			connect.WithSchema(ticketServiceMethods.ByName("UnshareTicket")),
-			connect.WithClientOptions(opts...),
-		),
-	}
-}
-
-// ticketServiceClient implements TicketServiceClient.
-type ticketServiceClient struct {
-	createTicket    *connect.Client[v1.CreateTicketRequest, v1.CreateTicketResponse]
-	listTickets     *connect.Client[v1.ListTicketsRequest, v1.ListTicketsResponse]
-	getTicket       *connect.Client[v1.GetTicketRequest, v1.GetTicketResponse]
-	updateTicket    *connect.Client[v1.UpdateTicketRequest, v1.UpdateTicketResponse]
-	deleteTicket    *connect.Client[v1.DeleteTicketRequest, v1.DeleteTicketResponse]
-	reviewDecision  *connect.Client[v1.ReviewDecisionRequest, v1.ReviewDecisionResponse]
-	assignTicket    *connect.Client[v1.AssignTicketRequest, v1.AssignTicketResponse]
-	commentOnTicket *connect.Client[v1.CommentOnTicketRequest, v1.CommentOnTicketResponse]
-	addBlocker      *connect.Client[v1.AddBlockerRequest, v1.AddBlockerResponse]
-	removeBlocker   *connect.Client[v1.RemoveBlockerRequest, v1.RemoveBlockerResponse]
-	refreshReviews  *connect.Client[v1.RefreshReviewsRequest, v1.RefreshReviewsResponse]
-	moveTicket      *connect.Client[v1.MoveTicketRequest, v1.MoveTicketResponse]
-	previewShare    *connect.Client[v1.PreviewShareRequest, v1.PreviewShareResponse]
-	shareTicket     *connect.Client[v1.ShareTicketRequest, v1.ShareTicketResponse]
-	unshareTicket   *connect.Client[v1.UnshareTicketRequest, v1.UnshareTicketResponse]
-}
-
-// CreateTicket calls slopbot.v1.TicketService.CreateTicket.
-func (c *ticketServiceClient) CreateTicket(ctx context.Context, req *connect.Request[v1.CreateTicketRequest]) (*connect.Response[v1.CreateTicketResponse], error) {
-	return c.createTicket.CallUnary(ctx, req)
-}
-
-// ListTickets calls slopbot.v1.TicketService.ListTickets.
-func (c *ticketServiceClient) ListTickets(ctx context.Context, req *connect.Request[v1.ListTicketsRequest]) (*connect.Response[v1.ListTicketsResponse], error) {
-	return c.listTickets.CallUnary(ctx, req)
-}
-
-// GetTicket calls slopbot.v1.TicketService.GetTicket.
-func (c *ticketServiceClient) GetTicket(ctx context.Context, req *connect.Request[v1.GetTicketRequest]) (*connect.Response[v1.GetTicketResponse], error) {
-	return c.getTicket.CallUnary(ctx, req)
-}
-
-// UpdateTicket calls slopbot.v1.TicketService.UpdateTicket.
-func (c *ticketServiceClient) UpdateTicket(ctx context.Context, req *connect.Request[v1.UpdateTicketRequest]) (*connect.Response[v1.UpdateTicketResponse], error) {
-	return c.updateTicket.CallUnary(ctx, req)
-}
-
-// DeleteTicket calls slopbot.v1.TicketService.DeleteTicket.
-func (c *ticketServiceClient) DeleteTicket(ctx context.Context, req *connect.Request[v1.DeleteTicketRequest]) (*connect.Response[v1.DeleteTicketResponse], error) {
-	return c.deleteTicket.CallUnary(ctx, req)
-}
-
-// ReviewDecision calls slopbot.v1.TicketService.ReviewDecision.
-func (c *ticketServiceClient) ReviewDecision(ctx context.Context, req *connect.Request[v1.ReviewDecisionRequest]) (*connect.Response[v1.ReviewDecisionResponse], error) {
-	return c.reviewDecision.CallUnary(ctx, req)
-}
-
-// AssignTicket calls slopbot.v1.TicketService.AssignTicket.
-func (c *ticketServiceClient) AssignTicket(ctx context.Context, req *connect.Request[v1.AssignTicketRequest]) (*connect.Response[v1.AssignTicketResponse], error) {
-	return c.assignTicket.CallUnary(ctx, req)
-}
-
-// CommentOnTicket calls slopbot.v1.TicketService.CommentOnTicket.
-func (c *ticketServiceClient) CommentOnTicket(ctx context.Context, req *connect.Request[v1.CommentOnTicketRequest]) (*connect.Response[v1.CommentOnTicketResponse], error) {
-	return c.commentOnTicket.CallUnary(ctx, req)
-}
-
-// AddBlocker calls slopbot.v1.TicketService.AddBlocker.
-func (c *ticketServiceClient) AddBlocker(ctx context.Context, req *connect.Request[v1.AddBlockerRequest]) (*connect.Response[v1.AddBlockerResponse], error) {
-	return c.addBlocker.CallUnary(ctx, req)
-}
-
-// RemoveBlocker calls slopbot.v1.TicketService.RemoveBlocker.
-func (c *ticketServiceClient) RemoveBlocker(ctx context.Context, req *connect.Request[v1.RemoveBlockerRequest]) (*connect.Response[v1.RemoveBlockerResponse], error) {
-	return c.removeBlocker.CallUnary(ctx, req)
-}
-
-// RefreshReviews calls slopbot.v1.TicketService.RefreshReviews.
-func (c *ticketServiceClient) RefreshReviews(ctx context.Context, req *connect.Request[v1.RefreshReviewsRequest]) (*connect.Response[v1.RefreshReviewsResponse], error) {
-	return c.refreshReviews.CallUnary(ctx, req)
-}
-
-// MoveTicket calls slopbot.v1.TicketService.MoveTicket.
-func (c *ticketServiceClient) MoveTicket(ctx context.Context, req *connect.Request[v1.MoveTicketRequest]) (*connect.Response[v1.MoveTicketResponse], error) {
-	return c.moveTicket.CallUnary(ctx, req)
-}
-
-// PreviewShare calls slopbot.v1.TicketService.PreviewShare.
-func (c *ticketServiceClient) PreviewShare(ctx context.Context, req *connect.Request[v1.PreviewShareRequest]) (*connect.Response[v1.PreviewShareResponse], error) {
-	return c.previewShare.CallUnary(ctx, req)
-}
-
-// ShareTicket calls slopbot.v1.TicketService.ShareTicket.
-func (c *ticketServiceClient) ShareTicket(ctx context.Context, req *connect.Request[v1.ShareTicketRequest]) (*connect.Response[v1.ShareTicketResponse], error) {
-	return c.shareTicket.CallUnary(ctx, req)
-}
-
-// UnshareTicket calls slopbot.v1.TicketService.UnshareTicket.
-func (c *ticketServiceClient) UnshareTicket(ctx context.Context, req *connect.Request[v1.UnshareTicketRequest]) (*connect.Response[v1.UnshareTicketResponse], error) {
-	return c.unshareTicket.CallUnary(ctx, req)
+// NewTicketServiceClient constructs a client for the slopbot.v1.TicketService service. Multiple
+// service clients may share a single connect.Client.
+func NewTicketServiceClient(client *connect.Client) TicketServiceClient {
+	return &ticketServiceClient{client: client}
 }
 
 // TicketServiceHandler is an implementation of the slopbot.v1.TicketService service.
 type TicketServiceHandler interface {
-	CreateTicket(context.Context, *connect.Request[v1.CreateTicketRequest]) (*connect.Response[v1.CreateTicketResponse], error)
-	ListTickets(context.Context, *connect.Request[v1.ListTicketsRequest]) (*connect.Response[v1.ListTicketsResponse], error)
-	GetTicket(context.Context, *connect.Request[v1.GetTicketRequest]) (*connect.Response[v1.GetTicketResponse], error)
-	UpdateTicket(context.Context, *connect.Request[v1.UpdateTicketRequest]) (*connect.Response[v1.UpdateTicketResponse], error)
-	DeleteTicket(context.Context, *connect.Request[v1.DeleteTicketRequest]) (*connect.Response[v1.DeleteTicketResponse], error)
+	CreateTicket(context.Context, *v1.CreateTicketRequest) (*v1.CreateTicketResponse, error)
+	ListTickets(context.Context, *v1.ListTicketsRequest) (*v1.ListTicketsResponse, error)
+	GetTicket(context.Context, *v1.GetTicketRequest) (*v1.GetTicketResponse, error)
+	UpdateTicket(context.Context, *v1.UpdateTicketRequest) (*v1.UpdateTicketResponse, error)
+	DeleteTicket(context.Context, *v1.DeleteTicketRequest) (*v1.DeleteTicketResponse, error)
 	// ReviewDecision records a person's decision on a workflow ticket.
-	ReviewDecision(context.Context, *connect.Request[v1.ReviewDecisionRequest]) (*connect.Response[v1.ReviewDecisionResponse], error)
-	AssignTicket(context.Context, *connect.Request[v1.AssignTicketRequest]) (*connect.Response[v1.AssignTicketResponse], error)
-	CommentOnTicket(context.Context, *connect.Request[v1.CommentOnTicketRequest]) (*connect.Response[v1.CommentOnTicketResponse], error)
-	AddBlocker(context.Context, *connect.Request[v1.AddBlockerRequest]) (*connect.Response[v1.AddBlockerResponse], error)
-	RemoveBlocker(context.Context, *connect.Request[v1.RemoveBlockerRequest]) (*connect.Response[v1.RemoveBlockerResponse], error)
+	ReviewDecision(context.Context, *v1.ReviewDecisionRequest) (*v1.ReviewDecisionResponse, error)
+	AssignTicket(context.Context, *v1.AssignTicketRequest) (*v1.AssignTicketResponse, error)
+	CommentOnTicket(context.Context, *v1.CommentOnTicketRequest) (*v1.CommentOnTicketResponse, error)
+	AddBlocker(context.Context, *v1.AddBlockerRequest) (*v1.AddBlockerResponse, error)
+	RemoveBlocker(context.Context, *v1.RemoveBlockerRequest) (*v1.RemoveBlockerResponse, error)
 	// RefreshReviews looks the ticket's reviews up on its repos' forges now.
-	RefreshReviews(context.Context, *connect.Request[v1.RefreshReviewsRequest]) (*connect.Response[v1.RefreshReviewsResponse], error)
+	RefreshReviews(context.Context, *v1.RefreshReviewsRequest) (*v1.RefreshReviewsResponse, error)
 	// MoveTicket moves a started ticket's agent to another harness. It answers
 	// once the agent's stop is asked for.
-	MoveTicket(context.Context, *connect.Request[v1.MoveTicketRequest]) (*connect.Response[v1.MoveTicketResponse], error)
+	MoveTicket(context.Context, *v1.MoveTicketRequest) (*v1.MoveTicketResponse, error)
 	// PreviewShare is what ShareTicket would publish, and publishes nothing.
-	PreviewShare(context.Context, *connect.Request[v1.PreviewShareRequest]) (*connect.Response[v1.PreviewShareResponse], error)
+	PreviewShare(context.Context, *v1.PreviewShareRequest) (*v1.PreviewShareResponse, error)
 	// ShareTicket publishes the ticket as a GitHub issue.
-	ShareTicket(context.Context, *connect.Request[v1.ShareTicketRequest]) (*connect.Response[v1.ShareTicketResponse], error)
-	UnshareTicket(context.Context, *connect.Request[v1.UnshareTicketRequest]) (*connect.Response[v1.UnshareTicketResponse], error)
+	ShareTicket(context.Context, *v1.ShareTicketRequest) (*v1.ShareTicketResponse, error)
+	UnshareTicket(context.Context, *v1.UnshareTicketRequest) (*v1.UnshareTicketResponse, error)
+	// MoveTicketOffHost lets go of a ticket on a host being drained, for
+	// another host to work: its branches are pushed, a hand-over is posted on
+	// it, its claim is released and its paused agent ends. It is refused,
+	// saying why, when something of the ticket's is only on this host.
+	MoveTicketOffHost(context.Context, *v1.MoveTicketOffHostRequest) (*v1.MoveTicketOffHostResponse, error)
 }
 
-// NewTicketServiceHandler builds an HTTP handler from the service implementation. It returns the
-// path on which to mount the handler and the handler itself.
-//
-// By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
-// and JSON codecs. They also support gzip compression.
-func NewTicketServiceHandler(svc TicketServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
-	ticketServiceMethods := v1.File_slopbot_v1_ticket_proto.Services().ByName("TicketService").Methods()
-	ticketServiceCreateTicketHandler := connect.NewUnaryHandler(
-		TicketServiceCreateTicketProcedure,
-		svc.CreateTicket,
-		connect.WithSchema(ticketServiceMethods.ByName("CreateTicket")),
-		connect.WithHandlerOptions(opts...),
+// RegisterTicketServiceHandler registers svc as the slopbot.v1.TicketService implementation on
+// server.
+func RegisterTicketServiceHandler(server *connect.Server, svc TicketServiceHandler) {
+	adapter := ticketServiceHandler{svc: svc}
+	server.Register(
+		connect.Method{Spec: ticketServiceCreateTicketSpec(), Handler: adapter.createTicket},
+		connect.Method{Spec: ticketServiceListTicketsSpec(), Handler: adapter.listTickets},
+		connect.Method{Spec: ticketServiceGetTicketSpec(), Handler: adapter.getTicket},
+		connect.Method{Spec: ticketServiceUpdateTicketSpec(), Handler: adapter.updateTicket},
+		connect.Method{Spec: ticketServiceDeleteTicketSpec(), Handler: adapter.deleteTicket},
+		connect.Method{Spec: ticketServiceReviewDecisionSpec(), Handler: adapter.reviewDecision},
+		connect.Method{Spec: ticketServiceAssignTicketSpec(), Handler: adapter.assignTicket},
+		connect.Method{Spec: ticketServiceCommentOnTicketSpec(), Handler: adapter.commentOnTicket},
+		connect.Method{Spec: ticketServiceAddBlockerSpec(), Handler: adapter.addBlocker},
+		connect.Method{Spec: ticketServiceRemoveBlockerSpec(), Handler: adapter.removeBlocker},
+		connect.Method{Spec: ticketServiceRefreshReviewsSpec(), Handler: adapter.refreshReviews},
+		connect.Method{Spec: ticketServiceMoveTicketSpec(), Handler: adapter.moveTicket},
+		connect.Method{Spec: ticketServicePreviewShareSpec(), Handler: adapter.previewShare},
+		connect.Method{Spec: ticketServiceShareTicketSpec(), Handler: adapter.shareTicket},
+		connect.Method{Spec: ticketServiceUnshareTicketSpec(), Handler: adapter.unshareTicket},
+		connect.Method{Spec: ticketServiceMoveTicketOffHostSpec(), Handler: adapter.moveTicketOffHost},
 	)
-	ticketServiceListTicketsHandler := connect.NewUnaryHandler(
-		TicketServiceListTicketsProcedure,
-		svc.ListTickets,
-		connect.WithSchema(ticketServiceMethods.ByName("ListTickets")),
-		connect.WithHandlerOptions(opts...),
-	)
-	ticketServiceGetTicketHandler := connect.NewUnaryHandler(
-		TicketServiceGetTicketProcedure,
-		svc.GetTicket,
-		connect.WithSchema(ticketServiceMethods.ByName("GetTicket")),
-		connect.WithHandlerOptions(opts...),
-	)
-	ticketServiceUpdateTicketHandler := connect.NewUnaryHandler(
-		TicketServiceUpdateTicketProcedure,
-		svc.UpdateTicket,
-		connect.WithSchema(ticketServiceMethods.ByName("UpdateTicket")),
-		connect.WithHandlerOptions(opts...),
-	)
-	ticketServiceDeleteTicketHandler := connect.NewUnaryHandler(
-		TicketServiceDeleteTicketProcedure,
-		svc.DeleteTicket,
-		connect.WithSchema(ticketServiceMethods.ByName("DeleteTicket")),
-		connect.WithHandlerOptions(opts...),
-	)
-	ticketServiceReviewDecisionHandler := connect.NewUnaryHandler(
-		TicketServiceReviewDecisionProcedure,
-		svc.ReviewDecision,
-		connect.WithSchema(ticketServiceMethods.ByName("ReviewDecision")),
-		connect.WithHandlerOptions(opts...),
-	)
-	ticketServiceAssignTicketHandler := connect.NewUnaryHandler(
-		TicketServiceAssignTicketProcedure,
-		svc.AssignTicket,
-		connect.WithSchema(ticketServiceMethods.ByName("AssignTicket")),
-		connect.WithHandlerOptions(opts...),
-	)
-	ticketServiceCommentOnTicketHandler := connect.NewUnaryHandler(
-		TicketServiceCommentOnTicketProcedure,
-		svc.CommentOnTicket,
-		connect.WithSchema(ticketServiceMethods.ByName("CommentOnTicket")),
-		connect.WithHandlerOptions(opts...),
-	)
-	ticketServiceAddBlockerHandler := connect.NewUnaryHandler(
-		TicketServiceAddBlockerProcedure,
-		svc.AddBlocker,
-		connect.WithSchema(ticketServiceMethods.ByName("AddBlocker")),
-		connect.WithHandlerOptions(opts...),
-	)
-	ticketServiceRemoveBlockerHandler := connect.NewUnaryHandler(
-		TicketServiceRemoveBlockerProcedure,
-		svc.RemoveBlocker,
-		connect.WithSchema(ticketServiceMethods.ByName("RemoveBlocker")),
-		connect.WithHandlerOptions(opts...),
-	)
-	ticketServiceRefreshReviewsHandler := connect.NewUnaryHandler(
-		TicketServiceRefreshReviewsProcedure,
-		svc.RefreshReviews,
-		connect.WithSchema(ticketServiceMethods.ByName("RefreshReviews")),
-		connect.WithHandlerOptions(opts...),
-	)
-	ticketServiceMoveTicketHandler := connect.NewUnaryHandler(
-		TicketServiceMoveTicketProcedure,
-		svc.MoveTicket,
-		connect.WithSchema(ticketServiceMethods.ByName("MoveTicket")),
-		connect.WithHandlerOptions(opts...),
-	)
-	ticketServicePreviewShareHandler := connect.NewUnaryHandler(
-		TicketServicePreviewShareProcedure,
-		svc.PreviewShare,
-		connect.WithSchema(ticketServiceMethods.ByName("PreviewShare")),
-		connect.WithHandlerOptions(opts...),
-	)
-	ticketServiceShareTicketHandler := connect.NewUnaryHandler(
-		TicketServiceShareTicketProcedure,
-		svc.ShareTicket,
-		connect.WithSchema(ticketServiceMethods.ByName("ShareTicket")),
-		connect.WithHandlerOptions(opts...),
-	)
-	ticketServiceUnshareTicketHandler := connect.NewUnaryHandler(
-		TicketServiceUnshareTicketProcedure,
-		svc.UnshareTicket,
-		connect.WithSchema(ticketServiceMethods.ByName("UnshareTicket")),
-		connect.WithHandlerOptions(opts...),
-	)
-	return "/slopbot.v1.TicketService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case TicketServiceCreateTicketProcedure:
-			ticketServiceCreateTicketHandler.ServeHTTP(w, r)
-		case TicketServiceListTicketsProcedure:
-			ticketServiceListTicketsHandler.ServeHTTP(w, r)
-		case TicketServiceGetTicketProcedure:
-			ticketServiceGetTicketHandler.ServeHTTP(w, r)
-		case TicketServiceUpdateTicketProcedure:
-			ticketServiceUpdateTicketHandler.ServeHTTP(w, r)
-		case TicketServiceDeleteTicketProcedure:
-			ticketServiceDeleteTicketHandler.ServeHTTP(w, r)
-		case TicketServiceReviewDecisionProcedure:
-			ticketServiceReviewDecisionHandler.ServeHTTP(w, r)
-		case TicketServiceAssignTicketProcedure:
-			ticketServiceAssignTicketHandler.ServeHTTP(w, r)
-		case TicketServiceCommentOnTicketProcedure:
-			ticketServiceCommentOnTicketHandler.ServeHTTP(w, r)
-		case TicketServiceAddBlockerProcedure:
-			ticketServiceAddBlockerHandler.ServeHTTP(w, r)
-		case TicketServiceRemoveBlockerProcedure:
-			ticketServiceRemoveBlockerHandler.ServeHTTP(w, r)
-		case TicketServiceRefreshReviewsProcedure:
-			ticketServiceRefreshReviewsHandler.ServeHTTP(w, r)
-		case TicketServiceMoveTicketProcedure:
-			ticketServiceMoveTicketHandler.ServeHTTP(w, r)
-		case TicketServicePreviewShareProcedure:
-			ticketServicePreviewShareHandler.ServeHTTP(w, r)
-		case TicketServiceShareTicketProcedure:
-			ticketServiceShareTicketHandler.ServeHTTP(w, r)
-		case TicketServiceUnshareTicketProcedure:
-			ticketServiceUnshareTicketHandler.ServeHTTP(w, r)
-		default:
-			http.NotFound(w, r)
-		}
-	})
 }
 
 // UnimplementedTicketServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedTicketServiceHandler struct{}
 
-func (UnimplementedTicketServiceHandler) CreateTicket(context.Context, *connect.Request[v1.CreateTicketRequest]) (*connect.Response[v1.CreateTicketResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.v1.TicketService.CreateTicket is not implemented"))
+func (UnimplementedTicketServiceHandler) CreateTicket(context.Context, *v1.CreateTicketRequest) (*v1.CreateTicketResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.v1.TicketService.CreateTicket is not implemented")
 }
 
-func (UnimplementedTicketServiceHandler) ListTickets(context.Context, *connect.Request[v1.ListTicketsRequest]) (*connect.Response[v1.ListTicketsResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.v1.TicketService.ListTickets is not implemented"))
+func (UnimplementedTicketServiceHandler) ListTickets(context.Context, *v1.ListTicketsRequest) (*v1.ListTicketsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.v1.TicketService.ListTickets is not implemented")
 }
 
-func (UnimplementedTicketServiceHandler) GetTicket(context.Context, *connect.Request[v1.GetTicketRequest]) (*connect.Response[v1.GetTicketResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.v1.TicketService.GetTicket is not implemented"))
+func (UnimplementedTicketServiceHandler) GetTicket(context.Context, *v1.GetTicketRequest) (*v1.GetTicketResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.v1.TicketService.GetTicket is not implemented")
 }
 
-func (UnimplementedTicketServiceHandler) UpdateTicket(context.Context, *connect.Request[v1.UpdateTicketRequest]) (*connect.Response[v1.UpdateTicketResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.v1.TicketService.UpdateTicket is not implemented"))
+func (UnimplementedTicketServiceHandler) UpdateTicket(context.Context, *v1.UpdateTicketRequest) (*v1.UpdateTicketResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.v1.TicketService.UpdateTicket is not implemented")
 }
 
-func (UnimplementedTicketServiceHandler) DeleteTicket(context.Context, *connect.Request[v1.DeleteTicketRequest]) (*connect.Response[v1.DeleteTicketResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.v1.TicketService.DeleteTicket is not implemented"))
+func (UnimplementedTicketServiceHandler) DeleteTicket(context.Context, *v1.DeleteTicketRequest) (*v1.DeleteTicketResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.v1.TicketService.DeleteTicket is not implemented")
 }
 
-func (UnimplementedTicketServiceHandler) ReviewDecision(context.Context, *connect.Request[v1.ReviewDecisionRequest]) (*connect.Response[v1.ReviewDecisionResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.v1.TicketService.ReviewDecision is not implemented"))
+func (UnimplementedTicketServiceHandler) ReviewDecision(context.Context, *v1.ReviewDecisionRequest) (*v1.ReviewDecisionResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.v1.TicketService.ReviewDecision is not implemented")
 }
 
-func (UnimplementedTicketServiceHandler) AssignTicket(context.Context, *connect.Request[v1.AssignTicketRequest]) (*connect.Response[v1.AssignTicketResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.v1.TicketService.AssignTicket is not implemented"))
+func (UnimplementedTicketServiceHandler) AssignTicket(context.Context, *v1.AssignTicketRequest) (*v1.AssignTicketResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.v1.TicketService.AssignTicket is not implemented")
 }
 
-func (UnimplementedTicketServiceHandler) CommentOnTicket(context.Context, *connect.Request[v1.CommentOnTicketRequest]) (*connect.Response[v1.CommentOnTicketResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.v1.TicketService.CommentOnTicket is not implemented"))
+func (UnimplementedTicketServiceHandler) CommentOnTicket(context.Context, *v1.CommentOnTicketRequest) (*v1.CommentOnTicketResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.v1.TicketService.CommentOnTicket is not implemented")
 }
 
-func (UnimplementedTicketServiceHandler) AddBlocker(context.Context, *connect.Request[v1.AddBlockerRequest]) (*connect.Response[v1.AddBlockerResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.v1.TicketService.AddBlocker is not implemented"))
+func (UnimplementedTicketServiceHandler) AddBlocker(context.Context, *v1.AddBlockerRequest) (*v1.AddBlockerResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.v1.TicketService.AddBlocker is not implemented")
 }
 
-func (UnimplementedTicketServiceHandler) RemoveBlocker(context.Context, *connect.Request[v1.RemoveBlockerRequest]) (*connect.Response[v1.RemoveBlockerResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.v1.TicketService.RemoveBlocker is not implemented"))
+func (UnimplementedTicketServiceHandler) RemoveBlocker(context.Context, *v1.RemoveBlockerRequest) (*v1.RemoveBlockerResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.v1.TicketService.RemoveBlocker is not implemented")
 }
 
-func (UnimplementedTicketServiceHandler) RefreshReviews(context.Context, *connect.Request[v1.RefreshReviewsRequest]) (*connect.Response[v1.RefreshReviewsResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.v1.TicketService.RefreshReviews is not implemented"))
+func (UnimplementedTicketServiceHandler) RefreshReviews(context.Context, *v1.RefreshReviewsRequest) (*v1.RefreshReviewsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.v1.TicketService.RefreshReviews is not implemented")
 }
 
-func (UnimplementedTicketServiceHandler) MoveTicket(context.Context, *connect.Request[v1.MoveTicketRequest]) (*connect.Response[v1.MoveTicketResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.v1.TicketService.MoveTicket is not implemented"))
+func (UnimplementedTicketServiceHandler) MoveTicket(context.Context, *v1.MoveTicketRequest) (*v1.MoveTicketResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.v1.TicketService.MoveTicket is not implemented")
 }
 
-func (UnimplementedTicketServiceHandler) PreviewShare(context.Context, *connect.Request[v1.PreviewShareRequest]) (*connect.Response[v1.PreviewShareResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.v1.TicketService.PreviewShare is not implemented"))
+func (UnimplementedTicketServiceHandler) PreviewShare(context.Context, *v1.PreviewShareRequest) (*v1.PreviewShareResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.v1.TicketService.PreviewShare is not implemented")
 }
 
-func (UnimplementedTicketServiceHandler) ShareTicket(context.Context, *connect.Request[v1.ShareTicketRequest]) (*connect.Response[v1.ShareTicketResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.v1.TicketService.ShareTicket is not implemented"))
+func (UnimplementedTicketServiceHandler) ShareTicket(context.Context, *v1.ShareTicketRequest) (*v1.ShareTicketResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.v1.TicketService.ShareTicket is not implemented")
 }
 
-func (UnimplementedTicketServiceHandler) UnshareTicket(context.Context, *connect.Request[v1.UnshareTicketRequest]) (*connect.Response[v1.UnshareTicketResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.v1.TicketService.UnshareTicket is not implemented"))
+func (UnimplementedTicketServiceHandler) UnshareTicket(context.Context, *v1.UnshareTicketRequest) (*v1.UnshareTicketResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.v1.TicketService.UnshareTicket is not implemented")
+}
+
+func (UnimplementedTicketServiceHandler) MoveTicketOffHost(context.Context, *v1.MoveTicketOffHostRequest) (*v1.MoveTicketOffHostResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.v1.TicketService.MoveTicketOffHost is not implemented")
+}
+
+type ticketServiceClient struct {
+	client *connect.Client
+}
+
+func (c *ticketServiceClient) CreateTicket(ctx context.Context, req *v1.CreateTicketRequest) (*v1.CreateTicketResponse, error) {
+	var res v1.CreateTicketResponse
+	if err := c.client.CallUnary(ctx, ticketServiceCreateTicketSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *ticketServiceClient) ListTickets(ctx context.Context, req *v1.ListTicketsRequest) (*v1.ListTicketsResponse, error) {
+	var res v1.ListTicketsResponse
+	if err := c.client.CallUnary(ctx, ticketServiceListTicketsSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *ticketServiceClient) GetTicket(ctx context.Context, req *v1.GetTicketRequest) (*v1.GetTicketResponse, error) {
+	var res v1.GetTicketResponse
+	if err := c.client.CallUnary(ctx, ticketServiceGetTicketSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *ticketServiceClient) UpdateTicket(ctx context.Context, req *v1.UpdateTicketRequest) (*v1.UpdateTicketResponse, error) {
+	var res v1.UpdateTicketResponse
+	if err := c.client.CallUnary(ctx, ticketServiceUpdateTicketSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *ticketServiceClient) DeleteTicket(ctx context.Context, req *v1.DeleteTicketRequest) (*v1.DeleteTicketResponse, error) {
+	var res v1.DeleteTicketResponse
+	if err := c.client.CallUnary(ctx, ticketServiceDeleteTicketSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *ticketServiceClient) ReviewDecision(ctx context.Context, req *v1.ReviewDecisionRequest) (*v1.ReviewDecisionResponse, error) {
+	var res v1.ReviewDecisionResponse
+	if err := c.client.CallUnary(ctx, ticketServiceReviewDecisionSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *ticketServiceClient) AssignTicket(ctx context.Context, req *v1.AssignTicketRequest) (*v1.AssignTicketResponse, error) {
+	var res v1.AssignTicketResponse
+	if err := c.client.CallUnary(ctx, ticketServiceAssignTicketSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *ticketServiceClient) CommentOnTicket(ctx context.Context, req *v1.CommentOnTicketRequest) (*v1.CommentOnTicketResponse, error) {
+	var res v1.CommentOnTicketResponse
+	if err := c.client.CallUnary(ctx, ticketServiceCommentOnTicketSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *ticketServiceClient) AddBlocker(ctx context.Context, req *v1.AddBlockerRequest) (*v1.AddBlockerResponse, error) {
+	var res v1.AddBlockerResponse
+	if err := c.client.CallUnary(ctx, ticketServiceAddBlockerSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *ticketServiceClient) RemoveBlocker(ctx context.Context, req *v1.RemoveBlockerRequest) (*v1.RemoveBlockerResponse, error) {
+	var res v1.RemoveBlockerResponse
+	if err := c.client.CallUnary(ctx, ticketServiceRemoveBlockerSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *ticketServiceClient) RefreshReviews(ctx context.Context, req *v1.RefreshReviewsRequest) (*v1.RefreshReviewsResponse, error) {
+	var res v1.RefreshReviewsResponse
+	if err := c.client.CallUnary(ctx, ticketServiceRefreshReviewsSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *ticketServiceClient) MoveTicket(ctx context.Context, req *v1.MoveTicketRequest) (*v1.MoveTicketResponse, error) {
+	var res v1.MoveTicketResponse
+	if err := c.client.CallUnary(ctx, ticketServiceMoveTicketSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *ticketServiceClient) PreviewShare(ctx context.Context, req *v1.PreviewShareRequest) (*v1.PreviewShareResponse, error) {
+	var res v1.PreviewShareResponse
+	if err := c.client.CallUnary(ctx, ticketServicePreviewShareSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *ticketServiceClient) ShareTicket(ctx context.Context, req *v1.ShareTicketRequest) (*v1.ShareTicketResponse, error) {
+	var res v1.ShareTicketResponse
+	if err := c.client.CallUnary(ctx, ticketServiceShareTicketSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *ticketServiceClient) UnshareTicket(ctx context.Context, req *v1.UnshareTicketRequest) (*v1.UnshareTicketResponse, error) {
+	var res v1.UnshareTicketResponse
+	if err := c.client.CallUnary(ctx, ticketServiceUnshareTicketSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *ticketServiceClient) MoveTicketOffHost(ctx context.Context, req *v1.MoveTicketOffHostRequest) (*v1.MoveTicketOffHostResponse, error) {
+	var res v1.MoveTicketOffHostResponse
+	if err := c.client.CallUnary(ctx, ticketServiceMoveTicketOffHostSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+type ticketServiceHandler struct{ svc TicketServiceHandler }
+
+func (h ticketServiceHandler) createTicket(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.CreateTicketRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.CreateTicket(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h ticketServiceHandler) listTickets(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ListTicketsRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListTickets(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h ticketServiceHandler) getTicket(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetTicketRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetTicket(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h ticketServiceHandler) updateTicket(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.UpdateTicketRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.UpdateTicket(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h ticketServiceHandler) deleteTicket(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.DeleteTicketRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.DeleteTicket(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h ticketServiceHandler) reviewDecision(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ReviewDecisionRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ReviewDecision(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h ticketServiceHandler) assignTicket(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.AssignTicketRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.AssignTicket(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h ticketServiceHandler) commentOnTicket(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.CommentOnTicketRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.CommentOnTicket(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h ticketServiceHandler) addBlocker(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.AddBlockerRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.AddBlocker(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h ticketServiceHandler) removeBlocker(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.RemoveBlockerRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.RemoveBlocker(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h ticketServiceHandler) refreshReviews(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.RefreshReviewsRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.RefreshReviews(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h ticketServiceHandler) moveTicket(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.MoveTicketRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.MoveTicket(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h ticketServiceHandler) previewShare(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.PreviewShareRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.PreviewShare(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h ticketServiceHandler) shareTicket(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ShareTicketRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ShareTicket(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h ticketServiceHandler) unshareTicket(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.UnshareTicketRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.UnshareTicket(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h ticketServiceHandler) moveTicketOffHost(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.MoveTicketOffHostRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.MoveTicketOffHost(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
 }

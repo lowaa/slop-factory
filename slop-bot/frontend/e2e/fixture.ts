@@ -9,6 +9,9 @@ import { test, type TestContext } from "node:test";
 import { setTimeout } from "node:timers/promises";
 import type { Page } from "playwright";
 
+// The private namespace's stand-in for this machine's network address.
+export const network = "192.0.2.1";
+
 const app = resolve(import.meta.dirname, "../..");
 
 // Both only stop a hang, and a passing test on a loaded machine stays far
@@ -20,7 +23,7 @@ export function executable(name: string) {
   return execFileSync("which", [name], { encoding: "utf8" }).trim();
 }
 
-export function fixture(options: { attachLease?: string; require?: string } = {}) {
+export function fixture(options: { attachLease?: string; require?: string; uiDir?: string } = {}) {
   const go = executable("go");
   const home = mkdtempSync(join(tmpdir(), "sb-"));
   const bin = join(home, "bin");
@@ -32,6 +35,14 @@ export function fixture(options: { attachLease?: string; require?: string } = {}
     XDG_STATE_HOME: join(home, "state"), XDG_CACHE_HOME: join(home, "cache"),
     XDG_DATA_HOME: join(home, "data"), SLOP_BOT_TEST_FAKE_PI: "1",
   };
+  // Optional keys only when set: the upgrade test starts an older build,
+  // whose config parser refuses keys it doesn't know.
+  function webConfig(listen: string, externalOrigin: string, both: boolean) {
+    const fields = ["enabled: true", `listen: "${listen}"`, `external_origin: ${JSON.stringify(externalOrigin)}`];
+    if (both) fields.push("allow_direct_access: true");
+    if (options.uiDir) fields.push(`ui_dir: ${JSON.stringify(options.uiDir)}`);
+    return `web: {${fields.join(", ")}}`;
+  }
   const run = (command: string, ...args: string[]) =>
     execFileSync(command, args, { env, cwd: home, encoding: "utf8" }).trim();
   const cli = (...args: string[]) => run(binary, ...args);
@@ -48,11 +59,14 @@ export function fixture(options: { attachLease?: string; require?: string } = {}
     run("git", "clone", "-q", "seed", repo);
   }
 
+  // Outside loopback with an external origin, the daemon listens on every
+  // address, for a proxy on loopback and for direct clients.
   async function start(external = false, port: string | null = "0", externalOrigin = "") {
-    const address = external ? "192.0.2.1" : "127.0.0.1";
-    if (external && !networkInterfaces().lo?.some(entry => entry.address === address)) {
+    if (external && !networkInterfaces().lo?.some(entry => entry.address === network)) {
       throw new Error("External HTTP test requires the private namespace");
     }
+    const both = external && externalOrigin !== "";
+    const address = both ? "0.0.0.0" : external ? network : "127.0.0.1";
     const config = join(env.XDG_CONFIG_HOME, "slop-bot");
     mkdirSync(config, { recursive: true });
     writeFileSync(join(config, "slop-bot-config.yaml"), [
@@ -60,7 +74,7 @@ export function fixture(options: { attachLease?: string; require?: string } = {}
       `agents: {attach_lease: ${options.attachLease ?? "30s"}}`,
       `doctor: {require: [${options.require ?? ""}]}`,
       "workspace_dir: ~/workspace", "repos: [{name: sample, path: ~/sample, forge: none}]",
-      port === null ? "" : `web: {enabled: true, listen: "${address}:${port}", external_origin: ${JSON.stringify(externalOrigin)}}`,
+      port === null ? "" : webConfig(`${address}:${port}`, externalOrigin, both),
     ].join("\n"));
     const child = spawn(binary, ["daemon"], { env, cwd: home, stdio: ["ignore", "ignore", "pipe"] });
     const closed = once(child, "close");

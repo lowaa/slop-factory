@@ -17,7 +17,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -421,28 +420,4 @@ func bytesOf(t reflect.Type, fd protoreflect.FieldDescriptor, omit bool) (value,
 		out.unset = func(v reflect.Value) { v.SetBytes([]byte{}) }
 	}
 	return out, nil
-}
-
-// UnknownField names a message in m that holds a field this build's schema
-// doesn't have, or is "": what a newer build sent.
-func UnknownField(m proto.Message) string { return unknownIn(m.ProtoReflect()) }
-
-func unknownIn(m protoreflect.Message) string {
-	if len(m.GetUnknown()) > 0 {
-		return string(m.Descriptor().FullName())
-	}
-	found := ""
-	m.Range(func(fd protoreflect.FieldDescriptor, v protoreflect.Value) bool {
-		switch {
-		case fd.IsMap() || fd.Kind() != protoreflect.MessageKind:
-		case fd.IsList():
-			for i := 0; i < v.List().Len() && found == ""; i++ {
-				found = unknownIn(v.List().Get(i).Message())
-			}
-		default:
-			found = unknownIn(v.Message())
-		}
-		return found == ""
-	})
-	return found
 }

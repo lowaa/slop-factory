@@ -137,6 +137,9 @@ message Ticket {
   google.protobuf.Timestamp updated_at = 21;
   // Unset when the ticket isn't shared.
   Share share = 22;
+  // The user's "not now", and why if they said.
+  bool put_off = 23;
+  string put_off_reason = 24;
 }
 
 // Share is the public issue a ticket is shared as.
@@ -245,6 +248,11 @@ message UrgentChange {
   string reason = 2;
 }
 
+message PutOffChange {
+  bool put_off = 1;
+  string reason = 2;
+}
+
 // Unset fields are left as they are.
 message UpdateTicketRequest {
   string request_id = 1;
@@ -267,6 +275,7 @@ message UpdateTicketRequest {
   // All blank unlinks the issue.
   Share share = 18;
   Share if_share = 19;
+  PutOffChange put_off = 20;
 }
 
 message UpdateTicketResponse {

@@ -17,6 +17,10 @@ const waitsOnAnAgent = 5 * time.Minute
 // repos' forges, each lookup bounded by the daemon.
 const asksAForge = 2 * time.Minute
 
+// pushesBranches bounds a call that pushes a ticket's branches, from each of
+// its repos: git's own bound on one command is five minutes.
+const pushesBranches = 15 * time.Minute
+
 // The daemon's routes. Each is declared once here: the daemon serves it with
 // control.Handle and the CLI calls it with control.Call, so its RPC
 // and body types can't drift apart. Who may call it is the schema's to
@@ -193,6 +197,10 @@ var (
 		RPC: rpc.Of[pb.ShareTicketRequest, pb.ShareTicketResponse](pbconnect.TicketServiceShareTicketProcedure)}
 	UnshareRoute = Route[None, Unshared]{
 		RPC: rpc.Of[pb.UnshareTicketRequest, pb.UnshareTicketResponse](pbconnect.TicketServiceUnshareTicketProcedure)}
+	// MoveOffHostRoute lets go of a paused agent's ticket for another host
+	// to work, once its branches are pushed.
+	MoveOffHostRoute = Route[MoveOffHost, MovedOffHost]{Timeout: pushesBranches,
+		RPC: rpc.Of[pb.MoveTicketOffHostRequest, pb.MoveTicketOffHostResponse](pbconnect.TicketServiceMoveTicketOffHostProcedure)}
 
 	// The tech-debt log, for the user and agents alike. DebtListRoute takes
 	// ?repo=<name> and ?all (closed items too).

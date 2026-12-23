@@ -55,6 +55,7 @@ var codes = []rpc.ErrorCode{
 	refusal(tickets.ErrNotPermitted, "not_permitted", connect.CodePermissionDenied),
 	refusal(tickets.ErrUrgentReasonRequired, "urgent_reason_required", connect.CodeInvalidArgument),
 	refusal(tickets.ErrUrgentAndBackground, "urgent_and_background", connect.CodeInvalidArgument),
+	refusal(tickets.ErrNotPutOffable, "not_put_offable", connect.CodeInvalidArgument),
 	refusal(tickets.ErrRequestReused, "request_reused", connect.CodeInvalidArgument),
 	refusal(tickets.ErrInvalid, "invalid", connect.CodeInvalidArgument),
 	refusal(tickets.ErrInvalidPrincipal, "invalid_principal", connect.CodeInvalidArgument),

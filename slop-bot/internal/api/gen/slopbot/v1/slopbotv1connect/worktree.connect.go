@@ -5,136 +5,133 @@
 package slopbotv1connect
 
 import (
-	connect "connectrpc.com/connect"
+	connect "connectrpc.com/connect/v2"
 	context "context"
-	errors "errors"
 	v1 "github.com/lowaa/slop-factory/slop-bot/internal/api/gen/slopbot/v1"
-	http "net/http"
-	strings "strings"
+	sync "sync"
 )
-
-// This is a compile-time assertion to ensure that this generated file and the connect package are
-// compatible. If you get a compiler error that this constant is not defined, this code was
-// generated with a version of connect newer than the one compiled into your binary. You can fix the
-// problem by either regenerating this code with an older version of connect or updating the connect
-// version compiled into your binary.
-const _ = connect.IsAtLeastVersion1_13_0
 
 const (
 	// WorktreeServiceName is the fully-qualified name of the WorktreeService service.
 	WorktreeServiceName = "slopbot.v1.WorktreeService"
 )
 
-// These constants are the fully-qualified names of the RPCs defined in this package. They're
-// exposed at runtime as Spec.Procedure and as the final two segments of the HTTP route.
+// These constants are the procedure names of the RPCs defined in this package. They're exposed at
+// runtime as Spec.Procedure and as the final two segments of the HTTP route.
 //
 // Note that these are different from the fully-qualified method names used by
 // google.golang.org/protobuf/reflect/protoreflect. To convert from these constants to
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
-	// WorktreeServiceListWorktreesProcedure is the fully-qualified name of the WorktreeService's
+	// WorktreeServiceListWorktreesProcedure is the procedure name of the WorktreeService's
 	// ListWorktrees RPC.
 	WorktreeServiceListWorktreesProcedure = "/slopbot.v1.WorktreeService/ListWorktrees"
-	// WorktreeServiceCleanWorktreesProcedure is the fully-qualified name of the WorktreeService's
+	// WorktreeServiceCleanWorktreesProcedure is the procedure name of the WorktreeService's
 	// CleanWorktrees RPC.
 	WorktreeServiceCleanWorktreesProcedure = "/slopbot.v1.WorktreeService/CleanWorktrees"
 )
 
+var (
+	worktreeServiceListWorktreesSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_v1_worktree_proto.Services().ByName("WorktreeService").Methods().ByName("ListWorktrees"),
+			Procedure:  WorktreeServiceListWorktreesProcedure,
+		}
+	})
+	worktreeServiceCleanWorktreesSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_v1_worktree_proto.Services().ByName("WorktreeService").Methods().ByName("CleanWorktrees"),
+			Procedure:  WorktreeServiceCleanWorktreesProcedure,
+		}
+	})
+)
+
 // WorktreeServiceClient is a client for the slopbot.v1.WorktreeService service.
 type WorktreeServiceClient interface {
-	ListWorktrees(context.Context, *connect.Request[v1.ListWorktreesRequest]) (*connect.Response[v1.ListWorktreesResponse], error)
+	ListWorktrees(context.Context, *v1.ListWorktreesRequest) (*v1.ListWorktreesResponse, error)
 	// CleanWorktrees removes one ticket's.
-	CleanWorktrees(context.Context, *connect.Request[v1.CleanWorktreesRequest]) (*connect.Response[v1.CleanWorktreesResponse], error)
+	CleanWorktrees(context.Context, *v1.CleanWorktreesRequest) (*v1.CleanWorktreesResponse, error)
 }
 
-// NewWorktreeServiceClient constructs a client for the slopbot.v1.WorktreeService service. By
-// default, it uses the Connect protocol with the binary Protobuf Codec, asks for gzipped responses,
-// and sends uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the
-// connect.WithGRPC() or connect.WithGRPCWeb() options.
-//
-// The URL supplied here should be the base URL for the Connect or gRPC server (for example,
-// http://api.acme.com or https://acme.com/grpc).
-func NewWorktreeServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) WorktreeServiceClient {
-	baseURL = strings.TrimRight(baseURL, "/")
-	worktreeServiceMethods := v1.File_slopbot_v1_worktree_proto.Services().ByName("WorktreeService").Methods()
-	return &worktreeServiceClient{
-		listWorktrees: connect.NewClient[v1.ListWorktreesRequest, v1.ListWorktreesResponse](
-			httpClient,
-			baseURL+WorktreeServiceListWorktreesProcedure,
-			connect.WithSchema(worktreeServiceMethods.ByName("ListWorktrees")),
-			connect.WithClientOptions(opts...),
-		),
-		cleanWorktrees: connect.NewClient[v1.CleanWorktreesRequest, v1.CleanWorktreesResponse](
-			httpClient,
-			baseURL+WorktreeServiceCleanWorktreesProcedure,
-			connect.WithSchema(worktreeServiceMethods.ByName("CleanWorktrees")),
-			connect.WithClientOptions(opts...),
-		),
-	}
-}
-
-// worktreeServiceClient implements WorktreeServiceClient.
-type worktreeServiceClient struct {
-	listWorktrees  *connect.Client[v1.ListWorktreesRequest, v1.ListWorktreesResponse]
-	cleanWorktrees *connect.Client[v1.CleanWorktreesRequest, v1.CleanWorktreesResponse]
-}
-
-// ListWorktrees calls slopbot.v1.WorktreeService.ListWorktrees.
-func (c *worktreeServiceClient) ListWorktrees(ctx context.Context, req *connect.Request[v1.ListWorktreesRequest]) (*connect.Response[v1.ListWorktreesResponse], error) {
-	return c.listWorktrees.CallUnary(ctx, req)
-}
-
-// CleanWorktrees calls slopbot.v1.WorktreeService.CleanWorktrees.
-func (c *worktreeServiceClient) CleanWorktrees(ctx context.Context, req *connect.Request[v1.CleanWorktreesRequest]) (*connect.Response[v1.CleanWorktreesResponse], error) {
-	return c.cleanWorktrees.CallUnary(ctx, req)
+// NewWorktreeServiceClient constructs a client for the slopbot.v1.WorktreeService service. Multiple
+// service clients may share a single connect.Client.
+func NewWorktreeServiceClient(client *connect.Client) WorktreeServiceClient {
+	return &worktreeServiceClient{client: client}
 }
 
 // WorktreeServiceHandler is an implementation of the slopbot.v1.WorktreeService service.
 type WorktreeServiceHandler interface {
-	ListWorktrees(context.Context, *connect.Request[v1.ListWorktreesRequest]) (*connect.Response[v1.ListWorktreesResponse], error)
+	ListWorktrees(context.Context, *v1.ListWorktreesRequest) (*v1.ListWorktreesResponse, error)
 	// CleanWorktrees removes one ticket's.
-	CleanWorktrees(context.Context, *connect.Request[v1.CleanWorktreesRequest]) (*connect.Response[v1.CleanWorktreesResponse], error)
+	CleanWorktrees(context.Context, *v1.CleanWorktreesRequest) (*v1.CleanWorktreesResponse, error)
 }
 
-// NewWorktreeServiceHandler builds an HTTP handler from the service implementation. It returns the
-// path on which to mount the handler and the handler itself.
-//
-// By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
-// and JSON codecs. They also support gzip compression.
-func NewWorktreeServiceHandler(svc WorktreeServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
-	worktreeServiceMethods := v1.File_slopbot_v1_worktree_proto.Services().ByName("WorktreeService").Methods()
-	worktreeServiceListWorktreesHandler := connect.NewUnaryHandler(
-		WorktreeServiceListWorktreesProcedure,
-		svc.ListWorktrees,
-		connect.WithSchema(worktreeServiceMethods.ByName("ListWorktrees")),
-		connect.WithHandlerOptions(opts...),
+// RegisterWorktreeServiceHandler registers svc as the slopbot.v1.WorktreeService implementation on
+// server.
+func RegisterWorktreeServiceHandler(server *connect.Server, svc WorktreeServiceHandler) {
+	adapter := worktreeServiceHandler{svc: svc}
+	server.Register(
+		connect.Method{Spec: worktreeServiceListWorktreesSpec(), Handler: adapter.listWorktrees},
+		connect.Method{Spec: worktreeServiceCleanWorktreesSpec(), Handler: adapter.cleanWorktrees},
 	)
-	worktreeServiceCleanWorktreesHandler := connect.NewUnaryHandler(
-		WorktreeServiceCleanWorktreesProcedure,
-		svc.CleanWorktrees,
-		connect.WithSchema(worktreeServiceMethods.ByName("CleanWorktrees")),
-		connect.WithHandlerOptions(opts...),
-	)
-	return "/slopbot.v1.WorktreeService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case WorktreeServiceListWorktreesProcedure:
-			worktreeServiceListWorktreesHandler.ServeHTTP(w, r)
-		case WorktreeServiceCleanWorktreesProcedure:
-			worktreeServiceCleanWorktreesHandler.ServeHTTP(w, r)
-		default:
-			http.NotFound(w, r)
-		}
-	})
 }
 
 // UnimplementedWorktreeServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedWorktreeServiceHandler struct{}
 
-func (UnimplementedWorktreeServiceHandler) ListWorktrees(context.Context, *connect.Request[v1.ListWorktreesRequest]) (*connect.Response[v1.ListWorktreesResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.v1.WorktreeService.ListWorktrees is not implemented"))
+func (UnimplementedWorktreeServiceHandler) ListWorktrees(context.Context, *v1.ListWorktreesRequest) (*v1.ListWorktreesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.v1.WorktreeService.ListWorktrees is not implemented")
 }
 
-func (UnimplementedWorktreeServiceHandler) CleanWorktrees(context.Context, *connect.Request[v1.CleanWorktreesRequest]) (*connect.Response[v1.CleanWorktreesResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.v1.WorktreeService.CleanWorktrees is not implemented"))
+func (UnimplementedWorktreeServiceHandler) CleanWorktrees(context.Context, *v1.CleanWorktreesRequest) (*v1.CleanWorktreesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.v1.WorktreeService.CleanWorktrees is not implemented")
+}
+
+type worktreeServiceClient struct {
+	client *connect.Client
+}
+
+func (c *worktreeServiceClient) ListWorktrees(ctx context.Context, req *v1.ListWorktreesRequest) (*v1.ListWorktreesResponse, error) {
+	var res v1.ListWorktreesResponse
+	if err := c.client.CallUnary(ctx, worktreeServiceListWorktreesSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *worktreeServiceClient) CleanWorktrees(ctx context.Context, req *v1.CleanWorktreesRequest) (*v1.CleanWorktreesResponse, error) {
+	var res v1.CleanWorktreesResponse
+	if err := c.client.CallUnary(ctx, worktreeServiceCleanWorktreesSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+type worktreeServiceHandler struct{ svc WorktreeServiceHandler }
+
+func (h worktreeServiceHandler) listWorktrees(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ListWorktreesRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListWorktrees(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h worktreeServiceHandler) cleanWorktrees(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.CleanWorktreesRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.CleanWorktrees(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
 }

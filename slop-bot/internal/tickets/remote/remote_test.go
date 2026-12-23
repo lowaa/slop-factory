@@ -404,8 +404,11 @@ func TestTheFeedStartsWithTheServerAway(t *testing.T) {
 	require.ErrorIs(t, h.Err, tickets.ErrUnreachable)
 	assert.False(t, h.Since.IsZero())
 	require.ErrorIs(t, s.Start(t.Context(), ""), tickets.ErrAlreadyStarted, "it is starting by itself")
-	srv.Start()
 	fc.BlockUntil(1)
+	fc.Advance(feedRetry)
+	fc.BlockUntil(1)
+	assert.Equal(t, h.Since, s.Health().Since, "the same outage")
+	srv.Start()
 	fc.Advance(feedRetry)
 	assert.Equal(t, tk.ID, next(t, s).Ticket)
 	assert.True(t, s.Health().Healthy())
@@ -453,6 +456,128 @@ func TestClassifyKeepsTheServersJudgement(t *testing.T) {
 		assert.Equal(t, err, classify(err, true))
 		assert.False(t, errors.Is(classify(err, false), tickets.ErrUnreachable))
 	}
+}
+
+// An outage that goes on past a retry is the same outage, since its start,
+// with the trouble it has now.
+func TestTheFeedGoesOnTryingThroughALongOutage(t *testing.T) {
+	t.Parallel()
+	srv := ticketservertest.New(t)
+	o := options(t, srv.URL(), srv.TokenFile("ada", "m1"))
+	tk, err := open(t, o).Create(t.Context(), user, &tickets.NewTicket{Title: "t"})
+	require.NoError(t, err)
+	srv.Stop()
+	fc := clock.NewFake(time.Now())
+	o.Clock = fc
+	s := open(t, o)
+	require.NoError(t, s.Start(t.Context(), ""))
+	since := s.Health().Since
+	require.NotErrorIs(t, s.Health().Err, ErrTokenFile)
+	require.NoError(t, os.Chmod(o.TokenFile, 0o644))
+	fc.BlockUntil(1)
+	fc.Advance(feedRetry)
+	// Waiting again, it has reported the try before.
+	fc.BlockUntil(1)
+	h := s.Health()
+	require.ErrorIs(t, h.Err, ErrTokenFile)
+	assert.Equal(t, since, h.Since)
+
+	require.NoError(t, os.Chmod(o.TokenFile, 0o600))
+	srv.Start()
+	fc.Advance(feedRetry)
+	ev := next(t, s)
+	assert.Equal(t, tk.ID, ev.Ticket)
+	assert.NoError(t, s.Handled(t.Context(), ev.Cursor))
+}
+
+// A write that may have landed is still said to when what follows it was
+// never sent, and the caller gives up between two tries.
+func TestAWriteGivenUpBetweenTriesMayHaveLanded(t *testing.T) {
+	t.Parallel()
+	srv := ticketservertest.New(t)
+	f := newFlaky(t, srv.URL())
+	token := srv.TokenFile("ada", "m1")
+	o := options(t, f.URL, token)
+	fc := clock.NewFake(time.Now())
+	o.Clock = fc
+	s := open(t, o)
+	tk, err := s.Create(t.Context(), user, &tickets.NewTicket{Title: "t"})
+	require.NoError(t, err)
+
+	f.lose.Store(1)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := s.Comment(ctx, user, tk.ID, "hello")
+		done <- err
+	}()
+	fc.BlockUntil(1)
+	require.NoError(t, os.Chmod(token, 0o644)) // refused before it is sent
+	fc.Advance(retryFirst)
+	fc.BlockUntil(1)
+	cancel()
+	require.ErrorIs(t, <-done, tickets.ErrOutcomeUnknown)
+
+	require.NoError(t, os.Chmod(token, 0o600))
+	assert.Equal(t, []string{"hello"}, comments(t, s, tk.ID))
+}
+
+// brokenWrites can't record a write, or that it was answered.
+type brokenWrites struct {
+	Writes
+	begin, end error
+}
+
+func (b *brokenWrites) Begin(ctx context.Context, fp string) (string, bool, error) {
+	if b.begin != nil {
+		return "", false, b.begin
+	}
+	return b.Writes.Begin(ctx, fp)
+}
+
+func (b *brokenWrites) End(ctx context.Context, id string) error {
+	if b.end != nil {
+		return b.end
+	}
+	return b.Writes.End(ctx, id)
+}
+
+func TestAWriteThatCantBeRecordedIsntMade(t *testing.T) {
+	t.Parallel()
+	srv := ticketservertest.New(t)
+	o := options(t, srv.URL(), srv.TokenFile("ada", "m1"))
+	names := &brokenWrites{Writes: o.Writes}
+	o.Writes = names
+	s := open(t, o)
+	tk, err := s.Create(t.Context(), user, &tickets.NewTicket{Title: "t"})
+	require.NoError(t, err)
+	names.begin = io.ErrShortWrite
+	_, err = s.Comment(t.Context(), user, tk.ID, "unrecorded")
+	require.ErrorIs(t, err, io.ErrShortWrite)
+
+	names.begin, names.end = nil, io.ErrShortWrite
+	_, err = s.Comment(t.Context(), user, tk.ID, "answered")
+	require.NoError(t, err, "it is made, whatever becomes of its record")
+	assert.Equal(t, []string{"answered"}, comments(t, s, tk.ID))
+}
+
+func TestAWriteTheCallerNamedIsMadeOnceUnderThatName(t *testing.T) {
+	t.Parallel()
+	srv := ticketservertest.New(t)
+	o := options(t, srv.URL(), srv.TokenFile("ada", "m1"))
+	names := &brokenWrites{Writes: o.Writes}
+	o.Writes = names
+	s := open(t, o)
+	tk, err := s.Create(t.Context(), user, &tickets.NewTicket{Title: "t"})
+	require.NoError(t, err)
+	names.begin = io.ErrShortWrite // it isn't asked for another name
+	ctx := tickets.WithRequestID(t.Context(), "0123456789abcdef")
+	for range 2 {
+		_, err = s.Comment(ctx, user, tk.ID, "hello")
+		require.NoError(t, err)
+	}
+	assert.Equal(t, []string{"hello"}, comments(t, s, tk.ID))
 }
 
 func ptr[T any](v T) *T { return &v }

@@ -1,9 +1,10 @@
 import { options, running } from "./chat";
 import { create, fromJsonString } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { GetDashboardResponseSchema, GetTicketResponseSchema, ListTicketsResponseSchema, TicketSchema } from "../../../webapi/gen/slopbot/web/v1/web_pb";
+import { GetDashboardResponseSchema, GetTicketResponseSchema, ListTicketsResponseSchema, TicketSchema, WebPageSchema } from "../../../webapi/gen/slopbot/web/v1/web_pb";
 import dashboard from "../../../webapi/fixtures/dashboard.json?raw";
 import detail from "../../../webapi/fixtures/ticket.json?raw";
+import { pages } from "../pages";
 import { createCache, historyPage, ticketDetail } from "../queries";
 
 export const tickets = Array.from({ length: 60 }, (_, i) => create(TicketSchema, {
@@ -37,8 +38,15 @@ export const ticketsAway = fromJsonString(GetDashboardResponseSchema, JSON.strin
   ticketsAway: { error: "the ticketing system can't be reached: connection refused", since: "2026-01-01T12:00:00Z" },
 }));
 
+export const webPages = [
+  create(WebPageSchema, { id: "console", name: "Console", summary: "Run your agents and answer their questions", path: "/manage/" }),
+  create(WebPageSchema, { id: "kanban", name: "Kanban", summary: "See every ticket and where it's up to", path: "/kanban/" }),
+];
+
 export function fixtureCache() {
   const cache = createCache();
+  cache.setQueryDefaults(pages.queryKey, { enabled: false });
+  cache.setQueryData(pages.queryKey, webPages);
   cache.setQueryDefaults(["work"], { enabled: false });
   cache.setQueryDefaults(["media"], { enabled: false });
   cache.setQueryDefaults(["preview"], { enabled: false });

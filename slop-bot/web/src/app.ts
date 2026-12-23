@@ -5,6 +5,7 @@ import { Board } from "./components/board";
 import { confirmDialog } from "./components/confirm_dialog";
 import { Graph } from "./components/graph";
 import { createHeader, type HeaderView, type ViewMode } from "./components/header";
+import { hasOtherPages } from "./pages";
 import { InboxPopover, inboxPeer } from "./components/inbox_popover";
 import { TicketDrawer } from "./components/ticket_drawer";
 import { openTicketForm } from "./components/ticket_form";
@@ -244,6 +245,7 @@ export class App {
   }
 
   start(): void {
+    void hasOtherPages().then((shown) => this.headerView.setOtherPages(shown));
     void this.refreshNow(true);
     this.pollTimer = window.setInterval(() => this.tick(), POLL_MS);
   }

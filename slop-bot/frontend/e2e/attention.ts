@@ -35,6 +35,7 @@ export async function decisions(page: Page, phone: Page, box: ReturnType<typeof 
     for (let i = 0; i < 2; i++) notice.run(String(agent), "Sample notice told twice", Date.now());
     await Promise.all([page, phone].map(tab => tab.goto(daemon.origin + "/?view=attention")));
     await sameAttention(page, box);
+    await putOff(page, box);
     await question(phone).getByLabel("Send answer").fill("Blue");
     await question(phone).getByRole("link").tap();
     assert.equal(new URL(phone.url()).searchParams.get("item"), "ask-" + first);
@@ -80,15 +81,48 @@ async function sameAttention(page: Page, box: ReturnType<typeof fixture>) {
   });
   type Item = { kind: string; check?: string; text?: string; count: number | string; agent?: string; ticket?: string; ask?: number | string; messages?: number[]; messageIds?: string[] };
   const key = (i: Item) => [i.kind, String(i.count), i.agent ?? "", i.ticket ?? "", String(i.ask ?? 0), i.check ?? "", (i.messages ?? i.messageIds ?? []).join(",")].join("/");
-  const twice = cli.items.filter((i: Item) => i.kind === "message" && i.text === "Sample notice told twice");
+  const twice = cli.unread.filter((i: Item) => i.text === "Sample notice told twice");
   assert.deepEqual(twice.map((i: Item) => i.count), [2], "the notice told twice is one item");
   assert.deepEqual(web.items.map(key), cli.items.map(key));
   assert.equal(Number(web.count), cli.count);
+  assert.deepEqual(web.unread.map(key), cli.unread.map(key));
+  assert.equal(Number(web.unreadCount), cli.unread_count);
   // The daemon ran doctor itself, and the fixture requires a tool that isn't there.
   assert.deepEqual(cli.items.filter((i: Item) => i.kind === "doctor").map((i: Item) => i.check), ["prerequisites, " + missingTool]);
   await page.getByRole("heading", { name: "Failing check" }).waitFor();
   await page.getByText("prerequisites, " + missingTool, { exact: true }).waitFor();
   await page.getByRole("heading", { name: "Needs attention · " + cli.count }).waitFor();
+  await page.getByRole("heading", { name: "Unread messages · " + cli.unread_count }).waitFor();
+}
+
+// "Not now" takes an agent-filed ticket off the count, and is undone from
+// its own list.
+async function putOff(page: Page, box: ReturnType<typeof fixture>) {
+  const attention = () => JSON.parse(box.cli("status", "-o", "json")).attention;
+  const before = attention().count;
+  const id = JSON.parse(box.cli("ticket", "create", "--title", "Tidy samples", "--repo", "sample", "-o", "json")).id;
+  const tickets = new DatabaseSync(join(box.env.XDG_DATA_HOME, "slop-bot", "tickets.db"));
+  try {
+    tickets.exec("PRAGMA busy_timeout=5000");
+    tickets.prepare("UPDATE tickets SET created_by_agent='worker', parent_id=1 WHERE id=?").run(id);
+  } finally {
+    tickets.close();
+  }
+  await page.reload();
+  const filed = page.locator("section").filter({ hasText: "Tidy samples" });
+  await page.getByRole("heading", { name: "Needs attention · " + (before + 1) }).waitFor();
+  await filed.getByLabel(/^Reason to put it off/).fill("After the release");
+  await filed.getByRole("button", { name: "Not now" }).click();
+  await page.getByText("Put off #" + id, { exact: true }).waitFor();
+  await page.getByRole("heading", { name: "Put off · 1" }).waitFor();
+  await page.getByRole("heading", { name: "Needs attention · " + before }).waitFor();
+  await filed.getByText("After the release", { exact: true }).waitFor();
+  assert.equal(attention().count, before);
+  assert.deepEqual(attention().put_off.map((i: { ticket: string; reason: string }) => [i.ticket, i.reason]), [[id, "After the release"]]);
+  await page.getByRole("button", { name: "Bring back #" + id }).click();
+  await page.getByRole("heading", { name: "Needs attention · " + (before + 1) }).waitFor();
+  box.cli("ticket", "cancel", id);
+  await filed.waitFor({ state: "detached" });
 }
 
 async function compete(page: Page, phone: Page, db: DatabaseSync) {

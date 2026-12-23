@@ -28,6 +28,8 @@ const (
 	// EventMoved is a ticket moved to another harness: its agent stops,
 	// and the next starts there with a handover.
 	EventMoved EventType = "ticket.moved" // MovedPayload
+	// EventMovedOffHost is a ticket this host let go of for another to work.
+	EventMovedOffHost EventType = "ticket.moved_off_host" // MovedOffHostPayload
 	// The ticket feed's changes, recorded for the activity view.
 	EventTicketCreated         EventType = "ticket.created"          // TicketFeedPayload
 	EventTicketUpdated         EventType = "ticket.updated"          // TicketFeedPayload
@@ -198,6 +200,11 @@ type MovedPayload struct {
 	Model  string `json:"model,omitempty"`
 	Effort string `json:"effort,omitempty"`
 	Why    string `json:"why"`
+}
+
+// MovedOffHostPayload is EventMovedOffHost's: the branches pushed for it.
+type MovedOffHostPayload struct {
+	Pushed []PushedBranch `json:"pushed,omitempty"`
 }
 
 // HeldPayload is EventHeld's: the ticket waits for Harness's plan window

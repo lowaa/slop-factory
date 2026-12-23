@@ -59,6 +59,8 @@ message Health {
   Host host = 9;
   // This machine's id to its tickets.
   string machine = 10;
+  // The HTTPS address a proxy serves web_addr at, when one is configured.
+  string web_external_origin = 11;
 }
 
 // Host is a host the user has taken out of service.
@@ -152,17 +154,23 @@ message Status {
   bool workflow = 15;
 }
 
-// Attention is what needs the user; count is the items' counts summed.
+// Attention is what needs the user; count is the items' counts summed: the
+// decisions waiting for them.
 message Attention {
   int64 count = 1;
   repeated AttentionItem items = 2;
+  // The user's unread messages, asks aside, which count leaves out.
+  int64 unread_count = 3;
+  repeated AttentionItem unread = 4;
+  // The agent-filed tickets the user has said "not now" to.
+  repeated AttentionItem put_off = 5;
 }
 
 // AttentionItem is one thing that needs the user, or count repeats of it.
 message AttentionItem {
   // question, permission, discussion, merge, stalled, unassigned (an
-  // agent-filed ticket no one has taken), doctor (a failing check of the
-  // machine) or message.
+  // agent-filed ticket no one has taken) or doctor (a failing check of the
+  // machine); message among the unread, and put_off among those put off.
   string kind = 1;
   int64 count = 2;
   string agent = 3;
@@ -176,6 +184,8 @@ message AttentionItem {
   google.protobuf.Timestamp since = 8;
   // The failing check a doctor item is about.
   string check = 9;
+  // Why a ticket is put off, when the user said.
+  string reason = 10;
 }
 
 // UnstartableTicket is a ticket this host can't start, and why.

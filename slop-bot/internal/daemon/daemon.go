@@ -450,6 +450,10 @@ func (d *Daemon) wireWeb(o *Options) {
 	d.web.Legacy = d.legacyWebHandler()
 	d.web.Guard = (&webGuard{token: o.Config.Web.Token, agents: tokenResolver{d.state.Agents}, logger: o.Logger}).serve
 	d.wireWebhook()
+	d.web.Pages = append(d.web.Pages, webapi.Page{
+		ID: "kanban", Name: "Kanban", Summary: "See every ticket and where it's up to",
+		Path: "/kanban/", Available: legacyUI{uiDir: o.Config.Web.UIDir}.built,
+	})
 }
 
 // agentsComponent runs the agent manager. It is a lifecycle.Exiter: a Stop
@@ -542,7 +546,7 @@ func (d *Daemon) routes() {
 	(&observeRoutes{elsewhere: d.agents.Elsewhere, agents: d.state.Agents, events: d.state.Events, transcripts: d.transcripts, clock: o.Clock}).register(d.server)
 	(&hookRoutes{hub: func() *hookHub { _, hub := d.tuiHost(); return hub }}).register(d.server)
 	(&worktreeRoutes{worktrees: d.agents}).register(d.server)
-	(&healthRoutes{webAddr: d.web.AppAddr(), configFile: o.ConfigFile,
+	(&healthRoutes{webAddr: d.web.AppAddr(), webOrigin: o.Config.Web.ExternalOrigin, configFile: o.ConfigFile,
 		startedAt: func() time.Time { return d.startedAt }, socket: o.Paths.Socket(), feed: d.tickets, host: d.agents, machine: d.machine}).register(d.server)
 }
 

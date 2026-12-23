@@ -66,18 +66,18 @@ func (a *autonomy) set(ctx context.Context, on bool) error { return a.settings.S
 
 // healthRoutes says the daemon is up, and which.
 type healthRoutes struct {
-	webAddr, configFile string
-	startedAt           func() time.Time
-	socket              string
-	feed                interface{ Health() tickets.FeedHealth }
-	host                hostReader
-	machine             ident.MachineID
+	webAddr, webOrigin, configFile string
+	startedAt                      func() time.Time
+	socket                         string
+	feed                           interface{ Health() tickets.FeedHealth }
+	host                           hostReader
+	machine                        ident.MachineID
 }
 
 func (h *healthRoutes) register(s *control.Server) {
 	control.Handle(s, api.HealthRoute, func(r *control.Request, _ *api.None) (*api.Health, error) {
 		out := &api.Health{
-			WebAddr: h.webAddr, ConfigFile: h.configFile,
+			WebAddr: h.webAddr, WebExternalOrigin: h.webOrigin, ConfigFile: h.configFile,
 			Version: version.String(), APIVersion: api.Version, PID: os.Getpid(), StartedAt: h.startedAt(), Socket: h.socket,
 			TicketFeed: feedProblem(h.feed.Health()), Machine: string(h.machine),
 		}

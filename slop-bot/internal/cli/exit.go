@@ -102,10 +102,11 @@ func apiExit(e *control.APIError) int {
 }
 
 // usageMessage recognises cobra's own usage errors that no hook reaches:
-// an unknown subcommand and a missing required flag.
+// an unknown subcommand, and flags missing or that don't go together.
 func usageMessage(err error) bool {
 	msg := err.Error()
-	return strings.HasPrefix(msg, "unknown command ") || strings.HasPrefix(msg, "required flag(s) ")
+	return strings.HasPrefix(msg, "unknown command ") || strings.HasPrefix(msg, "required flag(s) ") ||
+		strings.HasPrefix(msg, "at least one of the flags in the group ") || strings.HasPrefix(msg, "if any flags in the group ")
 }
 
 // classUsage makes every flag and argument error in the tree a usage

@@ -80,6 +80,30 @@ func TestFailedRemoteReconciliationRollsBack(t *testing.T) {
 	}
 }
 
+// Someone assigned on the issue has taken the ticket, as Assign has it.
+func TestAnIssueAssignedElsewhereIsNoLongerPutOff(t *testing.T) {
+	t.Parallel()
+	p := projection(t)
+	ctx := t.Context()
+	u := ident.UserPrincipal()
+	_, err := p.Import(ctx, u, &tickets.NewTicket{Title: "t"}, local.Link{ExternalID: "repo:1", Source: "example/repo", RemoteKey: "1"})
+	require.NoError(t, err)
+	filed, err := p.Import(ctx, ident.AgentPrincipal("a", "repo:1"), &tickets.NewTicket{Title: "f"}, local.Link{ExternalID: "repo:2", Source: "example/repo", RemoteKey: "2"})
+	require.NoError(t, err)
+	_, err = p.Update(ctx, u, filed.ID, &tickets.TicketChange{PutOff: &tickets.PutOffChange{PutOff: true, Reason: "later"}})
+	require.NoError(t, err)
+
+	require.NoError(t, p.Reconcile(ctx, &local.Snapshot{ID: filed.ID, Title: "renamed"}))
+	got, err := p.Get(ctx, filed.ID)
+	require.NoError(t, err)
+	assert.True(t, got.PutOff, "an edit there leaves it")
+	require.NoError(t, p.Reconcile(ctx, &local.Snapshot{ID: filed.ID, Title: "renamed", Assignee: "alice"}))
+	got, err = p.Get(ctx, filed.ID)
+	require.NoError(t, err)
+	assert.False(t, got.PutOff)
+	assert.Empty(t, got.PutOffReason)
+}
+
 func TestRemoteMetadataIsScopedToItsIssue(t *testing.T) {
 	t.Parallel()
 	p := projection(t)

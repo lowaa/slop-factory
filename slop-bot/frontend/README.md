@@ -79,12 +79,19 @@ only the loopback device.
 unshare -Urn sh -ec 'ip link set lo up; ip addr add 192.0.2.1/32 dev lo; node --experimental-strip-types e2e/app.e2e.ts --external'
 ```
 
+Run it with `e2e/remote.e2e.ts --external` in place of the app test for the
+HTTPS address and the network address at the same time: the daemon listens on
+every address of the namespace, behind the HTTPS gateway and beside it.
+
 ## Integration
 
-The app uses the root path and defaults to global chat. Set `view` to
+The daemon serves the app at `/manage/` (its router's base path), and a
+second entry, `landing.html`, at `/`: the landing page that lists the
+daemon's web pages ([pages](../docs/web.md#pages)). The app defaults to
+global chat. Set `view` to
 `chat`, `dashboard`, `attention`, `work`, `watch`, `agents`, `debt`, `history` or
 `settings`. The work views accept an opaque `ticket` ID.
-For example, `/?view=work&repo=demo&status=open&ticket=7` keeps the queue
+For example, `/manage/?view=work&repo=demo&status=open&ticket=7` keeps the queue
 filters while opening ticket 7. Use `useRoute` and `TicketLink` to preserve
 the originating view. The same detail pane becomes full screen on mobile.
 `menu=open` opens mobile navigation. Only appearance persists locally.
@@ -97,7 +104,8 @@ Watch outside this key and pass their own cancellation signal. The shell
 mounts `TicketDetail` by ID even for tickets outside the visible queue.
 The Attention view renders the daemon's attention items: open questions,
 permissions, discussions, merge waits, stalled workers, unassigned
-agent-filed tickets, failing checks of the machine and unread messages. A
+agent-filed tickets and failing checks of the machine. Tickets put off and
+unread messages follow under headings of their own, outside the count. A
 failing check carries its own text; the rest name entries in the dashboard's
 lists by ID. The page never counts them itself,
 so it agrees with `slop-bot status`. Its ticket links retain an opaque item

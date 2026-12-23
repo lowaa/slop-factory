@@ -98,7 +98,8 @@ Durations are Go duration strings: `15m`, `24h`, `720h`.
 | `user` | string | the OS user name in local mode, the signed-in GitHub login in GitHub mode | Who slop-bot runs for. Tickets assigned to this id are its agents' to work. No spaces, and not `me`, which `ticket assign` uses to mean this user. |
 | `briefing_path` | path | none | Your own briefing, appended to slop-bot's built-in one for every agent. Empty means none. See [concepts](concepts.md#the-briefing). `install` writes a stub at `~/.config/slop-bot/briefing.md` (in the config directory) and names it here. |
 | `web.enabled` | bool | `false` | Start the [browser API](web.md) on TCP. No login unless `web.token` is set. Requires a restart. |
-| `web.external_origin` | string | empty | One [HTTPS proxy origin](web.md#remote-access) with a loopback listener. Requires a restart. |
+| `web.external_origin` | string | empty | One [HTTPS proxy origin](web.md#remote-access), with a loopback listener unless `web.allow_direct_access` is on. Requires a restart. |
+| `web.allow_direct_access` | bool | `false` | Allow `web.external_origin` beside a `web.listen` outside loopback, for [both addresses at once](web.md#https-and-the-network-address-together). Whoever reaches the network address goes round the HTTPS gateway and any sign-in it does. Requires a restart. |
 | `web.listen` | string | `127.0.0.1:7842` | Literal IPv4 or bracketed IPv6 address and port. Anyone who can reach it has developer access. Requires a restart. |
 | `host.name` | string | the hostname, lowercase, up to its first dot | This machine's name to tickets: one that needs `host:<name>` runs only here. Set it if the hostname can change. Give each machine sharing a queue its own. Lowercase letters, digits, `.`, `_` or `-`, a letter or digit first; at most 63 characters. See [where a ticket runs](concepts.md#where-a-ticket-runs). |
 | `host.provides` | list of strings | empty | What this machine has that a ticket may need, such as `gpu`. Labels are spelt as `host.name` is; at most 15. |
@@ -173,7 +174,7 @@ Durations are Go duration strings: `15m`, `24h`, `720h`.
 | `workflow.roles.review.harness` | string | blank: `default_harness` | Harness default for reviewer agents whose ticket names none. |
 | `workflow.roles.review.model` | string | blank: `harnesses.<harness>.model` | Model default for reviewer agents whose ticket names none. |
 | `workflow.roles.review.effort` | string | blank: harness default | Effort default for reviewer agents whose ticket names none. |
-| `web.ui_dir` | string | empty | Directory of the built kanban UI, served by the optional HTTP server at `/kanban/`. Empty serves the embedded placeholder. |
+| `web.ui_dir` | string | empty | Directory of the built kanban UI, served by the optional HTTP server at `/kanban/`, and offered on the landing page at `/` once built. Empty serves the embedded placeholder. Needs a restart. |
 | `web.token` | string | empty (no auth) | Password for everything on the web listener except the GitHub webhook, which has its own signature. [How to use it](web.md#a-password). Empty means no login: whoever reaches the port has developer access. Requires a restart. |
 | `web.github_webhook_secret` | string | empty (webhook off) | HMAC secret for GitHub's `X-Hub-Signature-256` webhook deliveries. Empty disables the webhook route. |
 | `web.github_webhook_path` | string | `/hooks/github` | Path the optional HTTP server serves GitHub webhooks on. A tunnel or proxy for it must [forward this path and nothing else](github_webhooks.md#exposing-it). |

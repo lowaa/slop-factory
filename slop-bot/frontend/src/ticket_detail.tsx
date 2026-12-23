@@ -82,6 +82,7 @@ function Summary({ t }: { t: Ticket }) {
       <small>{t.autoMerge && "Auto-merge · "}{t.background && "Background · "}{t.urgent && "Urgent " + t.urgentReason}</small>
       {t.needs.length > 0 && <small>Needs {t.needs.join(", ")}</small>}
       {t.workedOn && <p>Worked on {t.workedOn}. Its agent is there, not on this host.</p>}
+      {t.putOff && <p>Put off{t.putOffReason && ": " + t.putOffReason}</p>}
       {t.unmetNeeds && <p>Won’t start here: {t.unmetNeeds}.</p>}
       <SharedAs share={t.share} />
       {t.parent && <>Parent <TicketLink id={t.parent} /></>}

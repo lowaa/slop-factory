@@ -67,6 +67,9 @@ type Worktrees interface {
 	ForceCleanup(ctx context.Context, ticket ident.TicketID, wt *worktree.Worktree) error
 	// Scan lists the ticket worktrees on disk, recorded or not.
 	Scan(ctx context.Context) ([]*worktree.Worktree, error)
+	// Publish pushes a worktree's work for another machine to carry on, and
+	// says what it couldn't.
+	Publish(ctx context.Context, ticket ident.TicketID, wt *worktree.Worktree, wip bool) (*worktree.Published, error)
 	// Describe is where a worktree's work stands, for a handover.
 	Describe(ctx context.Context, wt *worktree.Worktree) (*worktree.Description, error)
 }
@@ -179,6 +182,7 @@ type Manager struct {
 	deliver  *deliverer
 	recovery *recovery
 	sweep    *sweeper
+	notices  *noticeSettler
 	verbs    *agentVerbs
 	// agentDeps is what every agent's runner uses (agentDeps).
 	agentDeps *agentDeps
@@ -309,6 +313,7 @@ func (m *Manager) wire() {
 	m.handOver = m.newHandOver(agents)
 	m.deliver = m.newDeliverer(messages)
 	m.recovery = m.newRecovery(agents)
+	m.notices = m.newNoticeSettler(agents, messages, grants)
 	m.sweep = m.newSweeper(agents, messages)
 	m.verbs = m.newAgentVerbs(agents, messages)
 	m.agentDeps = m.newAgentDeps(&agentStores{records: agents, messages: messages, grants: grants, tickets: m.opts.Tickets})
