@@ -376,7 +376,7 @@ func TestRunTicketStatusWinsAndReportsCorrections(t *testing.T) {
 	w, err := sys.GetWorkflow(ctx, "1")
 	require.NoError(t, err)
 	assert.Equal(t, tickets.StageDone, w.Stage)
-	assert.True(t, w.Ctx.PRs[0].Merged)
+	assert.False(t, w.Ctx.PRs[0].Merged, "nothing says this PR merged; done came from ticket status")
 	assert.Nil(t, w.Ctx.Approved)
 
 	w, err = sys.GetWorkflow(ctx, "2")
@@ -475,4 +475,154 @@ func TestRunFallsBackToEpicLeadWhenParentHasNoLead(t *testing.T) {
 	w, err := sys.GetWorkflow(ctx, "1")
 	require.NoError(t, err)
 	require.Equal(t, ident.AgentID("lead2"), w.Ctx.Lead)
+}
+
+func TestRunKeepsEveryPRAndUsesReviewState(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	statePath := filepath.Join(dir, "state.db")
+	ticketsPath := filepath.Join(dir, "tickets.db")
+	rows := []oldRow{
+		{ticket: "1", kind: "task", stage: string(tickets.StageMerging),
+			pr:       "https://github.com/lowaa/slop-factory/pull/1",
+			sessions: map[ident.AgentID]string{"dev1": "dev", "lead1": "lead"},
+			reviews: []state.Review{
+				{URL: "https://github.com/lowaa/slop-factory/pull/1", Repo: "slop-factory", State: "merged"},
+				{URL: "https://github.com/lowaa/other/pull/2", Repo: "other", State: "open"},
+			}},
+		{ticket: "2", kind: "task", stage: string(tickets.StageMerging),
+			sessions: map[ident.AgentID]string{"dev2": "dev", "lead2": "lead"},
+			reviews: []state.Review{
+				{URL: "https://github.com/lowaa/slop-factory/pull/3", Repo: "slop-factory", State: "merged"},
+				{URL: "https://github.com/lowaa/other/pull/4", Repo: "other", State: "open"},
+			}},
+	}
+	seedState(t, statePath, rows)
+	seedTickets(t, ticketsPath, rows)
+	ctx := context.Background()
+	sys, err := local.Open(ctx, &local.Options{Path: ticketsPath, Logger: slog.New(slog.DiscardHandler), Clock: clock.NewFake(t0)})
+	require.NoError(t, err)
+	defer func() { _ = sys.Close() }()
+	_, err = workflowmigrate.Run(ctx, workflowmigrate.Options{StatePath: statePath, Tickets: sys})
+	require.NoError(t, err)
+
+	w, err := sys.GetWorkflow(ctx, "1")
+	require.NoError(t, err)
+	require.Len(t, w.Ctx.PRs, 2, "the row PR plus every stored review without duplicates")
+	byID := map[string]tickets.PullRequest{}
+	for _, p := range w.Ctx.PRs {
+		byID[p.ID] = p
+	}
+	assert.True(t, byID["https://github.com/lowaa/slop-factory/pull/1"].Merged)
+	assert.False(t, byID["https://github.com/lowaa/other/pull/2"].Merged)
+	_, err = tickets.StepWorkflow(tickets.WorkflowTask, w.Stage, &w.Ctx, tickets.WorkflowMarkDone{
+		WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorAgent, Agent: "lead1"}},
+	})
+	require.ErrorIs(t, err, tickets.ErrWorkflowRefused, "an open PR keeps the task from closing")
+
+	w, err = sys.GetWorkflow(ctx, "2")
+	require.NoError(t, err)
+	require.Len(t, w.Ctx.PRs, 2)
+	byID = map[string]tickets.PullRequest{}
+	for _, p := range w.Ctx.PRs {
+		byID[p.ID] = p
+	}
+	assert.True(t, byID["https://github.com/lowaa/slop-factory/pull/3"].Merged)
+	assert.False(t, byID["https://github.com/lowaa/other/pull/4"].Merged, "an open review is not merged by stage")
+	_, err = tickets.StepWorkflow(tickets.WorkflowTask, w.Stage, &w.Ctx, tickets.WorkflowMarkDone{
+		WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorAgent, Agent: "lead2"}},
+	})
+	require.ErrorIs(t, err, tickets.ErrWorkflowRefused)
+}
+
+func TestRunMatchesPullSpellingsAndStoresReviewURL(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	statePath := filepath.Join(dir, "state.db")
+	ticketsPath := filepath.Join(dir, "tickets.db")
+	rows := []oldRow{
+		{ticket: "1", kind: "task", stage: string(tickets.StageMerging),
+			pr:       "https://GitHub.com/Lowaa/Slop-Factory/pull/1/files?tab=files#diff",
+			sessions: map[ident.AgentID]string{"dev1": "dev", "lead1": "lead"},
+			reviews: []state.Review{
+				{URL: "https://github.com/lowaa/slop-factory/pull/1", Repo: "slop-factory", State: "merged"},
+			}},
+	}
+	seedState(t, statePath, rows)
+	seedTickets(t, ticketsPath, rows)
+	ctx := context.Background()
+	sys, err := local.Open(ctx, &local.Options{Path: ticketsPath, Logger: slog.New(slog.DiscardHandler), Clock: clock.NewFake(t0)})
+	require.NoError(t, err)
+	defer func() { _ = sys.Close() }()
+	_, err = workflowmigrate.Run(ctx, workflowmigrate.Options{StatePath: statePath, Tickets: sys})
+	require.NoError(t, err)
+	w, err := sys.GetWorkflow(ctx, "1")
+	require.NoError(t, err)
+	require.Len(t, w.Ctx.PRs, 1, "the same PR spelled differently is one PR")
+	assert.Equal(t, "https://github.com/lowaa/slop-factory/pull/1", w.Ctx.PRs[0].ID)
+	assert.True(t, w.Ctx.PRs[0].Merged)
+	_, err = tickets.StepWorkflow(tickets.WorkflowTask, w.Stage, &w.Ctx, tickets.WorkflowMarkDone{
+		WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorAgent, Agent: "lead1"}},
+	})
+	require.NoError(t, err, "the merged PR is matched and the lead can close it")
+}
+
+func TestRunMapsEpicMergingAndWritesNothingOnBadRows(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	statePath := filepath.Join(dir, "state.db")
+	ticketsPath := filepath.Join(dir, "tickets.db")
+	rows := []oldRow{
+		{ticket: "1", kind: "epic", stage: string(tickets.StageMerging),
+			sessions: map[ident.AgentID]string{"lead1": "lead"}},
+		{ticket: "2", kind: "task", stage: string(tickets.StageApproved),
+			parent: "1", epic: "1", sessions: map[ident.AgentID]string{"dev2": "dev", "lead1": "lead"}},
+	}
+	seedState(t, statePath, rows)
+	seedTickets(t, ticketsPath, rows)
+	ctx := context.Background()
+	sys, err := local.Open(ctx, &local.Options{Path: ticketsPath, Logger: slog.New(slog.DiscardHandler), Clock: clock.NewFake(t0)})
+	require.NoError(t, err)
+	defer func() { _ = sys.Close() }()
+	report, err := workflowmigrate.Run(ctx, workflowmigrate.Options{StatePath: statePath, Tickets: sys})
+	require.NoError(t, err)
+	assert.Equal(t, 2, report.Imported)
+	require.Len(t, report.Corrections, 2)
+	w, err := sys.GetWorkflow(ctx, "1")
+	require.NoError(t, err)
+	assert.Equal(t, tickets.StageInReview, w.Stage, "an epic has no merging stage")
+	assert.Equal(t, "epic merging returns to in_review", findCorrection(report.Corrections, "1").Reason)
+
+	// Bad rows are converted and checked before anything is written.
+	badState := filepath.Join(dir, "bad-state.db")
+	badTickets := filepath.Join(dir, "bad-tickets.db")
+	badRows := []oldRow{
+		{ticket: "1", kind: "task", stage: string(tickets.StageDevReady)},
+		{ticket: "2", kind: "nonsense", stage: string(tickets.StageDevReady)},
+		{ticket: "3", kind: "task", stage: "not-a-stage"},
+	}
+	seedState(t, badState, badRows)
+	seedTickets(t, badTickets, badRows)
+	sys2, err := local.Open(ctx, &local.Options{Path: badTickets, Logger: slog.New(slog.DiscardHandler), Clock: clock.NewFake(t0)})
+	require.NoError(t, err)
+	defer func() { _ = sys2.Close() }()
+	badReport, err := workflowmigrate.Run(ctx, workflowmigrate.Options{StatePath: badState, Tickets: sys2})
+	require.Error(t, err)
+	require.ErrorIs(t, err, tickets.ErrInvalid)
+	assert.Contains(t, err.Error(), "ticket 2")
+	assert.Contains(t, err.Error(), "ticket 3")
+	assert.Equal(t, 0, badReport.Imported, "no row is written while another row is bad")
+	for _, id := range []ident.TicketID{"1", "2", "3"} {
+		_, err := sys2.GetWorkflow(ctx, id)
+		require.ErrorIs(t, err, tickets.ErrNotFound, "ticket %s stayed unwritten", id)
+	}
+}
+
+func findCorrection(corrections []workflowmigrate.Correction, ticket ident.TicketID) workflowmigrate.Correction {
+	for _, c := range corrections {
+		if c.Ticket == ticket {
+			return c
+		}
+	}
+	return workflowmigrate.Correction{}
 }

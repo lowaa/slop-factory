@@ -41,6 +41,20 @@ func (e *Event) OnBranch(branch string) bool {
 	return branch != "" && e.Branch == branch && e.HeadRepo != "" && e.HeadRepo == e.Repo
 }
 
+// PullKey identifies a pull request URL or page by its host, repository and
+// number, lower-cased, so different spellings of the same PR compare equal.
+func PullKey(raw string) (string, bool) {
+	repo, number, ok := parsePull(raw)
+	if !ok {
+		return "", false
+	}
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Host == "" {
+		return "", false
+	}
+	return strings.ToLower(u.Host) + "/" + strings.ToLower(repo) + "#" + number, true
+}
+
 // parsePull takes https://<host>/<owner>/<name>/pull/<number> apart. A page
 // below the pull request (/files), a query and a fragment are the same one.
 func parsePull(raw string) (repo, number string, ok bool) {

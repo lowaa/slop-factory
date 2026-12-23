@@ -20,6 +20,7 @@ import (
 
 	"github.com/uptrace/bun"
 
+	"github.com/lowaa/slop-factory/slop-bot/internal/githubhook"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/sqlitex"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
@@ -102,6 +103,8 @@ type roleKey struct {
 }
 
 // Run imports every workflow_tickets row from opts.StatePath into opts.Tickets.
+// Every row is converted and checked before the first write, so a bad row
+// fails the run with all bad rows reported and nothing changed.
 func Run(ctx context.Context, opts Options) (Report, error) {
 	var report Report
 	if opts.StatePath == "" || opts.Tickets == nil {
@@ -120,12 +123,78 @@ func Run(ctx context.Context, opts Options) (Report, error) {
 	}
 	report.Total = len(src.rows)
 	m := &migrator{src: src, target: opts.Tickets, by: by, report: &report}
-	for i := range src.rows {
-		if err := m.importRow(ctx, &src.rows[i]); err != nil {
-			return report, err
-		}
+	pending, bad := m.prepareAll(ctx, src.rows)
+	if len(bad) > 0 {
+		return report, fmt.Errorf("workflowmigrate: %w", errors.Join(bad...))
+	}
+	if err := m.writeAll(ctx, pending); err != nil {
+		return report, err
 	}
 	return report, nil
+}
+
+type pendingImport struct {
+	w          *tickets.Workflow
+	correction *Correction
+}
+
+func (m *migrator) prepareAll(ctx context.Context, rows []legacyWorkflow) ([]pendingImport, []error) {
+	var pending []pendingImport
+	var bad []error
+	for i := range rows {
+		p, err := m.prepareRow(ctx, &rows[i])
+		if err != nil {
+			bad = append(bad, fmt.Errorf("ticket %s: %w", rows[i].TicketID, err))
+			continue
+		}
+		if p != nil {
+			pending = append(pending, *p)
+		}
+	}
+	return pending, bad
+}
+
+func (m *migrator) prepareRow(ctx context.Context, row *legacyWorkflow) (*pendingImport, error) {
+	ticket := ident.TicketID(row.TicketID)
+	if _, err := m.target.GetWorkflow(ctx, ticket); err == nil {
+		m.report.Existing++
+		return nil, nil
+	} else if !errors.Is(err, tickets.ErrNotFound) {
+		return nil, fmt.Errorf("reading workflow: %w", err)
+	}
+	tk, err := m.target.Get(ctx, ticket)
+	if err != nil {
+		if errors.Is(err, tickets.ErrNotFound) {
+			m.report.Missing = append(m.report.Missing, ticket)
+			return nil, nil
+		}
+		return nil, fmt.Errorf("reading ticket: %w", err)
+	}
+	w, correction, err := m.convert(row, tk.Status)
+	if err != nil {
+		return nil, err
+	}
+	if err := tickets.CheckWorkflow(w); err != nil {
+		return nil, err
+	}
+	return &pendingImport{w: w, correction: correction}, nil
+}
+
+func (m *migrator) writeAll(ctx context.Context, pending []pendingImport) error {
+	for _, p := range pending {
+		if _, err := m.target.ImportWorkflow(ctx, m.by, p.w); err != nil {
+			if errors.Is(err, tickets.ErrNotFound) {
+				m.report.Missing = append(m.report.Missing, p.w.Ticket)
+				continue
+			}
+			return fmt.Errorf("workflowmigrate: importing workflow for ticket %s: %w", p.w.Ticket, err)
+		}
+		m.report.Imported++
+		if p.correction != nil {
+			m.report.Corrections = append(m.report.Corrections, *p.correction)
+		}
+	}
+	return nil
 }
 
 func migrationPrincipal(by ident.Principal) (ident.Principal, error) {
@@ -221,40 +290,6 @@ type migrator struct {
 	report *Report
 }
 
-func (m *migrator) importRow(ctx context.Context, row *legacyWorkflow) error {
-	ticket := ident.TicketID(row.TicketID)
-	if _, err := m.target.GetWorkflow(ctx, ticket); err == nil {
-		m.report.Existing++
-		return nil
-	} else if !errors.Is(err, tickets.ErrNotFound) {
-		return fmt.Errorf("workflowmigrate: reading workflow for ticket %s: %w", ticket, err)
-	}
-	tk, err := m.target.Get(ctx, ticket)
-	if err != nil {
-		if errors.Is(err, tickets.ErrNotFound) {
-			m.report.Missing = append(m.report.Missing, ticket)
-			return nil
-		}
-		return fmt.Errorf("workflowmigrate: reading ticket %s: %w", ticket, err)
-	}
-	w, correction, err := m.convert(row, tk.Status)
-	if err != nil {
-		return err
-	}
-	if _, err := m.target.ImportWorkflow(ctx, m.by, w); err != nil {
-		if errors.Is(err, tickets.ErrNotFound) {
-			m.report.Missing = append(m.report.Missing, ticket)
-			return nil
-		}
-		return fmt.Errorf("workflowmigrate: importing workflow for ticket %s: %w", ticket, err)
-	}
-	m.report.Imported++
-	if correction != nil {
-		m.report.Corrections = append(m.report.Corrections, *correction)
-	}
-	return nil
-}
-
 func (m *migrator) convert(row *legacyWorkflow, status tickets.Status) (*tickets.Workflow, *Correction, error) {
 	ticket := ident.TicketID(row.TicketID)
 	kind := tickets.WorkflowKind(row.Kind)
@@ -286,7 +321,7 @@ func (m *migrator) convert(row *legacyWorkflow, status tickets.Status) (*tickets
 		status != tickets.StatusDone && status != tickets.StatusCancelled {
 		c.Reviewer = ""
 	} else {
-		applyPRFacts(row, kind, stage, status, m.src.reviews[ticket], &c)
+		applyPRFacts(row, kind, oldStage, m.src.reviews[ticket], &c)
 	}
 	return &tickets.Workflow{
 		Ticket: ticket, Stage: stage, Ctx: c,
@@ -312,6 +347,9 @@ func resolveStage(kind tickets.WorkflowKind, oldStage tickets.Stage, status tick
 				initial = tickets.StageLeadIntake
 			}
 			return initial, "ticket reopened after workflow finished"
+		}
+		if kind == tickets.WorkflowEpic && oldStage == tickets.StageMerging {
+			return tickets.StageInReview, "epic merging returns to in_review"
 		}
 		if kind == tickets.WorkflowTask && oldStage == tickets.StageApproved {
 			return tickets.StageInReview, "approved task returns to in_review"
@@ -377,48 +415,78 @@ func convertWorkers(row *legacyWorkflow, kind tickets.WorkflowKind, sessions map
 
 // applyPRFacts preserves the PR and merge facts without inventing a commit:
 // heads stay empty (a head move fills them), no approval is recorded, and a
-// missing PR is left unknown rather than treated as "no PR".
-func applyPRFacts(row *legacyWorkflow, kind tickets.WorkflowKind, stage tickets.Stage, status tickets.Status, reviews []legacyReview, c *tickets.WorkflowCtx) {
+// missing PR is left unknown rather than treated as "no PR". A stored review's
+// own state decides merged/closed; the old stage is only evidence where there
+// is no review, so a ticket that is done via its status does not make an open
+// PR look merged.
+func applyPRFacts(row *legacyWorkflow, kind tickets.WorkflowKind, oldStage tickets.Stage, reviews []legacyReview, c *tickets.WorkflowCtx) {
 	if kind != tickets.WorkflowTask {
 		return
 	}
-	c.PRs = buildPullRequests(row.PR, stage, status, reviews)
+	c.PRs = buildPullRequests(row.PR, oldStage, reviews)
 	c.Approved = nil
 	c.MergedWithoutReview = false
 }
 
-func buildPullRequests(pr string, stage tickets.Stage, status tickets.Status, reviews []legacyReview) []tickets.PullRequest {
-	var ids []string
-	if pr != "" {
-		ids = []string{pr}
-	} else {
-		for _, r := range reviews {
-			if r.URL != "" {
-				ids = append(ids, r.URL)
-			}
-		}
-	}
-	var out []tickets.PullRequest
-	for _, id := range ids {
-		out = append(out, pullRequestFact(id, stage, status, reviews))
+type pullCandidate struct {
+	id     string
+	review *legacyReview
+}
+
+func buildPullRequests(pr string, oldStage tickets.Stage, reviews []legacyReview) []tickets.PullRequest {
+	candidates := buildCandidates(pr, reviews)
+	out := make([]tickets.PullRequest, 0, len(candidates))
+	for _, cand := range candidates {
+		out = append(out, pullRequestFact(cand, oldStage))
 	}
 	return out
 }
 
-func pullRequestFact(id string, stage tickets.Stage, status tickets.Status, reviews []legacyReview) tickets.PullRequest {
-	p := tickets.PullRequest{ID: id}
-	for _, r := range reviews {
-		if r.URL != id {
-			continue
+func buildCandidates(pr string, reviews []legacyReview) []pullCandidate {
+	var out []pullCandidate
+	index := map[string]int{}
+	add := func(raw string, rev *legacyReview) {
+		if raw == "" {
+			return
 		}
-		if r.State == "merged" && status != tickets.StatusCancelled {
+		key, ok := githubhook.PullKey(raw)
+		if !ok {
+			key = "raw:" + raw
+		}
+		if i, found := index[key]; found {
+			if rev != nil {
+				out[i].review = rev
+				out[i].id = rev.URL
+			}
+			return
+		}
+		id := raw
+		if rev != nil {
+			id = rev.URL
+		}
+		index[key] = len(out)
+		out = append(out, pullCandidate{id: id, review: rev})
+	}
+	add(pr, nil)
+	for i := range reviews {
+		r := &reviews[i]
+		add(r.URL, r)
+	}
+	return out
+}
+
+func pullRequestFact(cand pullCandidate, oldStage tickets.Stage) tickets.PullRequest {
+	p := tickets.PullRequest{ID: cand.id}
+	if cand.review != nil {
+		switch cand.review.State {
+		case "merged":
 			p.Merged = true
-		}
-		if r.State == "closed" {
+		case "closed":
 			p.Closed = true
 		}
+		return p
 	}
-	if (stage == tickets.StageMerging || stage == tickets.StageDone) && status != tickets.StatusCancelled {
+	if oldStage == tickets.StageMerging || oldStage == tickets.StageDone {
 		p.Merged = true
 	}
 	return p
