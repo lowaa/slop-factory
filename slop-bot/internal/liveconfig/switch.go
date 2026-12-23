@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
@@ -48,11 +49,11 @@ func (l *Live) OverrideSwitch(ctx context.Context, by ident.Principal, expected 
 	var next *config.Config
 	var overrides map[string]bool
 	_, err := l.opts.Switches.ChangeSwitch(ctx, &state.SwitchChange{Key: expected.Key, Value: value, Check: func(before, after map[string]bool) ([]*state.NewEvent, error) {
+		overrides = knownSwitches(after)
 		var err error
-		if next, err = compose(l.base, l.concurrency, l.def, after); err != nil {
+		if next, err = compose(l.base, l.concurrency, l.def, overrides); err != nil {
 			return nil, err
 		}
-		overrides = after
 		was, is := setting(l.Current(), expected.Key), setting(next, expected.Key)
 		if was.Value == is.Value && was.Source == is.Source {
 			return nil, nil
@@ -69,6 +70,15 @@ func (l *Live) OverrideSwitch(ctx context.Context, by ident.Principal, expected 
 	l.switches = overrides
 	l.cur.Store(next)
 	return nil
+}
+
+// knownSwitches is overrides without the keys this slop-bot has no setting
+// for: a later one's, left in state.db, must not stop the user changing
+// the settings this one has.
+func knownSwitches(overrides map[string]bool) map[string]bool {
+	out := maps.Clone(overrides)
+	maps.DeleteFunc(out, func(key string, _ bool) bool { return !slices.Contains(config.DeletionKeys, key) })
+	return out
 }
 
 // setting is key's effective setting in c; the zero setting for a key c

@@ -23,6 +23,18 @@ type Permissions struct {
 
 const permissionsFile = "briefing-permissions.json"
 
+// Notice is what an agent kept on its old briefing must hear of its
+// permissions.
+type Notice struct {
+	Text string
+	dir  string
+	now  *Permissions
+}
+
+// Told records the notice as given, once its message is on its way: a
+// resume that fails before then tells it again.
+func (n *Notice) Told() error { return writePermissions(n.dir, n.now) }
+
 func permissionsOf(d *Data) *Permissions {
 	return &Permissions{AutoMerge: d.Ticket.AutoMerge, Autonomy: d.Autonomy,
 		Worktrees: slices.Clone(d.Worktrees), Repos: slices.Clone(d.Repos)}

@@ -119,8 +119,8 @@ func Write(dir string, d *Data, userPath string) (path, text string, err error) 
 type Ensured struct {
 	Path, Text string
 	// Notice tells an agent kept on its old briefing what of its
-	// permissions changed since it was written; "" when nothing did.
-	Notice string
+	// permissions changed since it was written; nil when nothing did.
+	Notice *Notice
 }
 
 // Ensure writes the briefing only when dir has none yet, or when the saved
@@ -130,7 +130,8 @@ type Ensured struct {
 // its system prompt, so rewriting it on a park/unpark changes the prompt
 // prefix and throws away the model's KV cache. What changed meanwhile of
 // AutoMerge, autonomy, worktrees and repos comes back as the Notice, to be
-// sent as a message instead, and is recorded as told.
+// sent as a message instead; until it is marked told, the next Ensure says
+// it again.
 func Ensure(dir string, d *Data, userPath string) (*Ensured, error) {
 	path := filepath.Join(dir, "briefing.md")
 	b, err := os.ReadFile(path) // #nosec G304 -- dir is slop-bot's own state
@@ -141,13 +142,11 @@ func Ensure(dir string, d *Data, userPath string) (*Ensured, error) {
 			return nil, err
 		}
 		now := permissionsOf(d)
-		notice := changeNotice(was, now, d.Ticket.ID, d.CLI)
-		if notice != "" {
-			if err := writePermissions(dir, now); err != nil {
-				return nil, err
-			}
+		e := &Ensured{Path: path, Text: string(b)}
+		if text := changeNotice(was, now, d.Ticket.ID, d.CLI); text != "" {
+			e.Notice = &Notice{Text: text, dir: dir, now: now}
 		}
-		return &Ensured{Path: path, Text: string(b), Notice: notice}, nil
+		return e, nil
 	case err != nil && !errors.Is(err, os.ErrNotExist):
 		return nil, err
 	}

@@ -95,15 +95,25 @@ func TestSwitchesNeedSomewhereToBeKept(t *testing.T) {
 	require.ErrorIs(t, l.OverrideSwitch(context.Background(), user, linked(l), bptr(false)), config.ErrInvalidDeletionOverride)
 }
 
+// A later slop-bot's override left in state.db is ignored, and doesn't stop
+// the user changing the settings this one has.
 func TestAnUnknownStoredSwitchIsIgnored(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, file)
-	_, err := f.state.Settings.ChangeSwitch(context.Background(), &state.SwitchChange{Key: "ticketing.from_a_later_slop_bot", Value: bptr(false),
-		Check: func(_, _ map[string]bool) ([]*state.NewEvent, error) { return nil, nil }})
-	require.NoError(t, err)
+	ctx := context.Background()
+	keep := func(_, _ map[string]bool) ([]*state.NewEvent, error) { return nil, nil }
+	for key, v := range map[string]bool{"ticketing.from_a_later_slop_bot": false, config.KeySafeGitHubDeletion: false} {
+		_, err := f.state.Settings.ChangeSwitch(ctx, &state.SwitchChange{Key: key, Value: bptr(v), Check: keep})
+		require.NoError(t, err)
+	}
 	l := f.load()
-	assert.True(t, l.Current().SafeLinkedDeletion())
+	assert.False(t, l.Current().SafeGitHubDeletion(), "the known override applies")
 	assert.Equal(t, "true default", sources(l.DeletionSettings())[config.KeySafeLinkedDeletion])
+
+	require.NoError(t, l.OverrideSwitch(ctx, user, linked(l), bptr(false)))
+	assert.False(t, l.Current().SafeLinkedDeletion())
+	require.NoError(t, l.OverrideSwitch(ctx, user, linked(l), nil))
+	assert.True(t, l.Current().SafeLinkedDeletion())
 }
 
 // switchStore fails as a test sets it to; it decides nothing else.

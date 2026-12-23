@@ -481,8 +481,8 @@ type started struct {
 	// dir is its cwd, recorded so a resume runs there too.
 	dir string
 	// notice is what a resumed agent kept on its old briefing must hear of
-	// its permissions (briefing.Ensured.Notice).
-	notice string
+	// its permissions (briefing.Ensured.Notice); nil for none.
+	notice *briefing.Notice
 }
 
 // workspaceArgs are what a workspace is made from.
@@ -503,11 +503,11 @@ type workspaceArgs struct {
 // (or the one its conversation started in), the briefing rendered outside
 // the worktree, and the agent's token. notice is what of its permissions a
 // resumed agent must be told, its briefing being the one it started with.
-func (m *Manager) workspace(args *workspaceArgs) (ws *harness.Workspace, notice string, err error) {
+func (m *Manager) workspace(args *workspaceArgs) (ws *harness.Workspace, notice *briefing.Notice, err error) {
 	id, t, spec, wts, token := args.id, args.ticket, args.spec, args.wts, args.token
 	dir := m.opts.Paths.AgentDir(string(id))
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, "", err
+		return nil, nil, err
 	}
 	cfg := m.cfg()
 	data := &briefing.Data{
@@ -561,7 +561,7 @@ func (m *Manager) workspace(args *workspaceArgs) (ws *harness.Workspace, notice 
 	// re-rendering it on a resume would drop them for a non-dev agent.
 	b, err := briefing.Ensure(dir, data, cfg.BriefingPath)
 	if err != nil {
-		return nil, "", err
+		return nil, nil, err
 	}
 	ws.Briefing, ws.BriefingFile = b.Text, b.Path
 	return ws, b.Notice, nil

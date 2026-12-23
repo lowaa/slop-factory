@@ -48,7 +48,7 @@ type recovery struct {
 	rotate func(ctx context.Context, id ident.AgentID) (string, error)
 	// workspace and worktreesOf make the resumed harness's workspace
 	// (Manager.workspace, Manager.worktreesOf).
-	workspace   func(args *workspaceArgs) (*harness.Workspace, string, error)
+	workspace   func(args *workspaceArgs) (*harness.Workspace, *briefing.Notice, error)
 	worktreesOf func(a *state.Agent) []*worktree.Worktree
 	// workflow and roleBrief restore the role's briefing if the saved one is
 	// missing or stale, so a resumed reviewer/lead doesn't silently become a

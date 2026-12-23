@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/lowaa/slop-factory/slop-bot/internal/briefing"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
@@ -70,7 +71,7 @@ func (s stubHarnesses) Harness(name string) (harness.AIHarness, bool) {
 // and a claude-code harness h, its workspace recorded rather than made.
 type recovering struct {
 	// notice is what the workspace says a resumed agent must be told.
-	notice string
+	notice *briefing.Notice
 	v      *recovery
 	r      *agent
 	h      *stubHarness
@@ -86,7 +87,7 @@ func newRecovering(t *testing.T) *recovering {
 	x.v = r.mgr().recovery
 	x.v.tickets, x.v.harnesses = x.tk, stubHarnesses{"claude-code": x.h}
 	x.v.running = func(ident.AgentID) bool { return x.run }
-	x.v.workspace = func(args *workspaceArgs) (*harness.Workspace, string, error) {
+	x.v.workspace = func(args *workspaceArgs) (*harness.Workspace, *briefing.Notice, error) {
 		x.ws = append(x.ws, args)
 		return &harness.Workspace{Dir: "/work/" + string(args.id)}, x.notice, nil
 	}

@@ -98,12 +98,11 @@ func Load(ctx context.Context, o *Options) (*Live, error) {
 			return nil, err
 		}
 	}
-	l := &Live{opts: o, base: o.Config, concurrency: ov, def: def, switches: switches}
-	if _, err := o.Config.WithDeletionOverrides(switches); err != nil {
-		// Only OverrideSwitch writes them, and it validates the key: this is
-		// a state.db from a later slop-bot.
-		o.Logger.Warn("liveconfig: ignoring the setting overrides, running on the config file's", "overrides", switches, "err", err)
-		l.switches = nil
+	l := &Live{opts: o, base: o.Config, concurrency: ov, def: def, switches: knownSwitches(switches)}
+	if len(l.switches) < len(switches) {
+		// Only OverrideSwitch writes them, and it validates the key: these
+		// are a later slop-bot's.
+		o.Logger.Warn("liveconfig: ignoring setting overrides this slop-bot doesn't have", "overrides", switches)
 	}
 	if _, err := o.Config.WithOverrides(ov); err != nil {
 		o.Logger.Warn("liveconfig: ignoring the concurrency overrides, running on the config file's limits", "overrides", ov, "err", err)

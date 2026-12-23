@@ -161,7 +161,7 @@ func TestEnsureKeepsTheBriefingAConversationStartedWith(t *testing.T) {
 	first, err := Ensure(dir, data(), "")
 	require.NoError(t, err)
 	require.NotEmpty(t, first.Text)
-	assert.Empty(t, first.Notice, "a new briefing says it all itself")
+	assert.Nil(t, first.Notice, "a new briefing says it all itself")
 
 	changed := data()
 	changed.Worktrees = nil
@@ -204,7 +204,7 @@ func TestEnsureTellsAResumedAgentWhatChangedOfItsPermissions(t *testing.T) {
 
 	same, err := Ensure(dir, data(), "")
 	require.NoError(t, err)
-	assert.Empty(t, same.Notice, "nothing changed")
+	assert.Nil(t, same.Notice, "nothing changed")
 
 	steps := []struct {
 		name   string
@@ -227,12 +227,18 @@ func TestEnsureTellsAResumedAgentWhatChangedOfItsPermissions(t *testing.T) {
 		got, err := Ensure(dir, d, "")
 		require.NoError(t, err, st.name)
 		assert.Equal(t, first.Text, got.Text, "%s: the briefing's bytes stay", st.name)
-		assert.Contains(t, got.Notice, "Go by this, not the briefing", st.name)
-		assert.Contains(t, got.Notice, st.want, st.name)
-		assert.Equal(t, 1, strings.Count(got.Notice, "\n- "), "%s: only what changed: %s", st.name, got.Notice)
+		require.NotNil(t, got.Notice, st.name)
+		assert.Contains(t, got.Notice.Text, "Go by this, not the briefing", st.name)
+		assert.Contains(t, got.Notice.Text, st.want, st.name)
+		assert.Equal(t, 1, strings.Count(got.Notice.Text, "\n- "), "%s: only what changed: %s", st.name, got.Notice.Text)
+		untold, err := Ensure(dir, d, "")
+		require.NoError(t, err, st.name)
+		require.NotNil(t, untold.Notice, "%s: a resume that never sent it says it again", st.name)
+		assert.Equal(t, got.Notice.Text, untold.Notice.Text, st.name)
+		require.NoError(t, untold.Notice.Told(), st.name)
 		told, err := Ensure(dir, d, "")
 		require.NoError(t, err, st.name)
-		assert.Empty(t, told.Notice, "%s: told once", st.name)
+		assert.Nil(t, told.Notice, "%s: told once", st.name)
 	}
 }
 
@@ -247,17 +253,20 @@ func TestEnsureTellsAnAgentFrozenWithoutARecordItsPermissions(t *testing.T) {
 
 	got, err := Ensure(dir, data(), "")
 	require.NoError(t, err)
+	require.NotNil(t, got.Notice)
 	for _, want := range []string{"does **not** have AutoMerge", "Autonomy is **off**", "Your worktrees are now", "the repo lookup) are now"} {
-		assert.Contains(t, got.Notice, want)
+		assert.Contains(t, got.Notice.Text, want)
 	}
+	require.NoError(t, got.Notice.Told())
 	again, err := Ensure(dir, data(), "")
 	require.NoError(t, err)
-	assert.Empty(t, again.Notice)
+	assert.Nil(t, again.Notice)
 
 	require.NoError(t, os.WriteFile(filepath.Join(dir, permissionsFile), []byte("not json"), 0o600))
 	unreadable, err := Ensure(dir, data(), "")
 	require.NoError(t, err)
-	assert.Contains(t, unreadable.Notice, "Autonomy is **off**", "an unreadable record is no record")
+	require.NotNil(t, unreadable.Notice)
+	assert.Contains(t, unreadable.Notice.Text, "Autonomy is **off**", "an unreadable record is no record")
 }
 
 func TestTheReviewerIsToldToPreferSmokeScriptsAndTimeBoxLongCommands(t *testing.T) {

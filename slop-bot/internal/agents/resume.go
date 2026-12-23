@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentfsm"
+	"github.com/lowaa/slop-factory/slop-bot/internal/briefing"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/hosts"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
@@ -172,18 +173,6 @@ func resumeFailure(e agentfsm.ResumeConv, err error) string {
 // unparked agent (no note) was between turns: nothing was cut short. One
 // resumed by id that lost a permission request it waited on (lostAsk) was
 // mid-turn, whatever its record says. It reports whether it told it.
-// tellChanged tells the resumed agent what changed of its permissions since
-// its briefing was frozen (briefing.Ensure), if anything did. It is queued
-// before the resume says it has landed, as resumeNote's is.
-func (a *agent) tellChanged(ctx context.Context, notice string) {
-	if notice == "" {
-		return
-	}
-	if op := a.noticeOp(notice); !a.pay(ctx, op) {
-		a.hand(op)
-	}
-}
-
 func (a *agent) resumeNote(ctx context.Context, was state.AgentState, adopted bool, note string, lostAsk bool) (told bool) {
 	_, cutShort := resumedState(was)
 	cutShort = cutShort || (lostAsk && !adopted)
@@ -219,6 +208,23 @@ func resumedState(was state.AgentState) (state.AgentState, bool) {
 // unparks it) and waits for the resume it starts to settle, on the
 // caller's goroutine: a start, which holds the ticket's start place
 // meanwhile.
+// tellChanged tells the resumed agent what changed of its permissions since
+// its briefing was frozen (briefing.Ensure), if anything did. It is queued
+// before the resume says it has landed, as resumeNote's is, and only then
+// recorded as told: a resume cut short before it tells it again.
+func (a *agent) tellChanged(ctx context.Context, notice *briefing.Notice) {
+	if notice == nil {
+		return
+	}
+	if op := a.noticeOp(notice.Text); !a.pay(ctx, op) {
+		a.hand(op)
+	}
+	if err := notice.Told(); err != nil {
+		// The agent was told; a lost record only has it told again.
+		a.deps.logger.Warn("agents: recording a permission notice as told", "agent", a.id, "err", err)
+	}
+}
+
 func (a *agent) resumeAndWait(ctx context.Context, ev agentfsm.Event) (*agentStatus, error) {
 	// Given whatever ctx says: the resume it starts runs on the agent's
 	// work, bounded, and cancelled by Stop, as a start is.
