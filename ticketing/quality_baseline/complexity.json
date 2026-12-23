@@ -1,16 +1,16 @@
 {
-  "functions": 455,
+  "functions": 462,
   "cyclomatic": {
     "threshold": 15,
-    "mean": 2.88,
+    "mean": 2.94,
     "p90": 7,
-    "max": 15,
+    "max": 14,
     "over_threshold": 0
   },
   "cognitive": {
     "threshold": 20,
-    "mean": 2.16,
-    "p90": 6,
+    "mean": 2.22,
+    "p90": 7,
     "max": 19,
     "over_threshold": 0
   },
@@ -75,8 +75,8 @@
       "file": "tickets/rules.go",
       "function": "CheckChange",
       "lines": 43,
-      "cyclomatic": 15,
-      "cognitive": 16
+      "cyclomatic": 14,
+      "cognitive": 15
     },
     {
       "file": "conformance/crud.go",
