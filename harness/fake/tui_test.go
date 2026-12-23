@@ -30,14 +30,20 @@ type inprocTUI struct {
 // startTUI runs the fake's TUI mode in-process, with args after --tui.
 func startTUI(t *testing.T, args ...string) *inprocTUI {
 	t.Helper()
+	// A hook that does nothing: the fake still reports each hook it runs.
+	return startTUIHooked(t, []string{"true"}, args...)
+}
+
+// startTUIHooked is startTUI with hookCmd run for each hook.
+func startTUIHooked(t *testing.T, hookCmd []string, args ...string) *inprocTUI {
+	t.Helper()
 	ctl, err := fake.NewController()
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = ctl.Close() })
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
 	p := &inprocTUI{stdin: inW, screens: make(chan string, 4096), exited: make(chan int, 1)}
-	// A hook that does nothing: the fake still reports each hook it runs.
-	hook, err := json.Marshal([]string{"true"})
+	hook, err := json.Marshal(hookCmd)
 	require.NoError(t, err)
 	env := map[string]string{fake.EnvControl: ctl.Socket(), fake.EnvID: "t1", fake.EnvHookCmd: string(hook)}
 	go func() {
@@ -253,4 +259,21 @@ func TestTUIAutonomousEchoesEachMessage(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, string(got), `"text":"echo: hi"`)
 	assert.Contains(t, string(got), `"outcome":"completed"`)
+}
+
+// A turn-end hook that has a message for the harness keeps the turn going
+// with it, as agy's Stop hook does.
+func TestTUITurnEndHookCanKeepTheTurnGoing(t *testing.T) {
+	t.Parallel()
+	p := startTUIHooked(t, []string{"sh", "-c", `[ "$1" != turn_end ] || echo '{"continue":true,"inject":[{"from":"user","text":"one more"}]}'`, "hook"})
+	p.do(t, fake.Command{Cmd: fake.CmdTurnStart})
+	p.do(t, fake.Command{Cmd: fake.CmdTurnEnd, Outcome: "completed"})
+	r, err := p.s.Await(p.ctx, fake.RepUser)
+	require.NoError(t, err)
+	assert.Equal(t, &fake.Report{Rep: fake.RepUser, Text: "one more", From: "user", MidTurn: true, Via: fake.ViaHook}, r)
+}
+
+func TestTUIResumedConversationSaysSoInItsTitle(t *testing.T) {
+	t.Parallel()
+	startTUI(t, "--resume", "t9").screenWith(t, "fake-tui t9 (resumed)")
 }
