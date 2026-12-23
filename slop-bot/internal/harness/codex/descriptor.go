@@ -12,7 +12,7 @@ import (
 var Descriptor = &registry.Descriptor{
 	Name: Name,
 	Drivers: []*registry.Driver{{Name: Driver, Build: func(d *registry.Deps) harness.AIHarness {
-		return &Harness{Base: adapter.Base{Logger: d.Logger, Clock: d.Clock, RPC: d.RPC}, Gate: d.Gate}
+		return &Harness{Base: adapter.Base{Logger: d.Logger, Clock: d.Clock, RPC: d.RPC}, Gate: d.Gate, Version: d.ClientVersion}
 	}}},
 	Binary: "codex",
 	Install: registry.Install{

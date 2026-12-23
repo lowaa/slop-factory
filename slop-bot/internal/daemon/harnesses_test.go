@@ -15,6 +15,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/codex"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/pi"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/registry"
+	"github.com/lowaa/slop-factory/slop-bot/internal/version"
 )
 
 // guardedDaemon is a daemon, unstarted, configured with harnesses from
@@ -65,7 +66,7 @@ func (*fifth) Start(context.Context, *harness.Workspace, *harness.ConversationRe
 
 // TestTheDaemonBuildsAHarnessFromItsDescriptor: a harness registered
 // nowhere but the registry is built from the config like any other, with
-// the guard and its own hook (registry/fifth's test covers the other
+// the guard and its own hook (harnesstest/fifth covers the other
 // consumers). It registers into a registry of its own: in Builtin, a
 // second run of the test (-count) would register it twice.
 func TestTheDaemonBuildsAHarnessFromItsDescriptor(t *testing.T) {
@@ -83,6 +84,11 @@ func TestTheDaemonBuildsAHarnessFromItsDescriptor(t *testing.T) {
 	require.True(t, ok)
 	assert.Same(t, d.guard, f.deps.Gate)
 	assert.Equal(t, []string{"/bin/slop-bot", "hook", "pre-tool", "--harness", "fifth-daemon"}, f.deps.PreToolHook)
+	assert.Equal(t, version.String(), f.deps.ClientVersion)
+
+	chat, ok := d.chatDriver("fifth-daemon", &config.HarnessConfig{Driver: "rpc"}).(*fifth)
+	require.True(t, ok)
+	assert.Equal(t, version.String(), chat.deps.ClientVersion)
 }
 
 func TestReloadSharesTheHostAndPreservesTheTUIHookHub(t *testing.T) {

@@ -1,8 +1,7 @@
-package claudecode_test
+package harnesstest
 
 import (
 	"context"
-	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,27 +13,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/go-server-kit/clock"
-	"github.com/lowaa/slop-factory/slop-bot/internal/cli"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/claudecode"
 )
-
-// hookReexec makes this test binary the slop-bot CLI when Claude Code runs
-// it as its pre-tool hook. It is checked in init, which runs before the
-// package's TestMain, so the internal test package needn't import cli
-// (which imports this package).
-const hookReexec = "SLOP_BOT_LIVE_HOOK_REEXEC"
-
-func init() {
-	if os.Getenv(hookReexec) != "1" {
-		return
-	}
-	deps, err := cli.FromOS()
-	if err != nil {
-		os.Exit(1)
-	}
-	os.Exit(cli.Execute(context.Background(), deps, os.Args[1:]))
-}
 
 // TestLiveMergeGuard has the real model, on the user's login, try a merge
 // in a scratch repo with no remote. The hook finds no daemon (an empty
@@ -55,7 +36,7 @@ func TestLiveMergeGuard(t *testing.T) {
 
 	self, err := os.Executable()
 	require.NoError(t, err)
-	h := &claudecode.Harness{Logger: slog.New(slog.DiscardHandler), Clock: clock.Real{}, PreToolHook: []string{self, "hook", "pre-tool"}}
+	h := &claudecode.Harness{Logger: discard(), Clock: clock.Real{}, PreToolHook: []string{self, "hook", "pre-tool"}}
 	ws := &harness.Workspace{Dir: dir, Permissive: true, Model: "claude-haiku-5-5",
 		Env: map[string]string{hookReexec: "1", "XDG_RUNTIME_DIR": t.TempDir()}}
 

@@ -1,13 +1,12 @@
 package scripted_test
 
 import (
+	"context"
 	"fmt"
-	"log/slog"
 	"net"
 	"net/http"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -19,6 +18,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake/faketest"
 	"github.com/lowaa/slop-factory/slop-bot/internal/scriptedmodel"
 	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
+	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
 // Tier 2: the conformance suite against the real harness CLIs, each pointed
@@ -27,11 +27,8 @@ import (
 
 func TestMain(m *testing.M) {
 	scripted.ExecIfLauncher()
-	// As the fake harness, this binary is agy's hook relay (agy_test.go).
-	// Before the CLI hook: agy's merge guard test runs in a guard workspace,
-	// whose environment asks for that too.
+	// As the fake harness, this binary is agy's hook relay (scripted.Agy).
 	faketest.ExecIfFake()
-	execIfHook()
 	os.Exit(m.Run())
 }
 
@@ -45,88 +42,12 @@ func binary(t *testing.T, name string) string {
 	return scripted.Binary(t, name)
 }
 
-// fixture is what every harness's subject shares: a scripted model, a
-// puppet on it, and one workspace, reused for the resume (a harness finds a
-// conversation to resume by its directory).
-type fixture struct {
-	server *scriptedmodel.Server
-	puppet *scripted.Puppet
-	// bin and env launch the harness through the puppet's launcher.
-	bin string
-	env map[string]string
-	ws  *harness.Workspace
-}
-
-// newFixture fills in opts' Server and Briefing; the rest is the harness's.
-func newFixture(t *testing.T, name, target string, opts *scripted.Options) *fixture {
-	t.Helper()
-	// The first TempDir registers their removal, and cleanups run last
-	// first: so it runs after the puppet's, which ends the harnesses still
-	// writing to them.
-	briefingFile := filepath.Join(t.TempDir(), "briefing.md")
-	server, err := scriptedmodel.New(nil)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = server.Close() })
-	briefing := "TIER2-BRIEFING-" + name + "-5c1e"
-	o := *opts
-	o.Server, o.Briefing = server, briefing
-	puppet, err := scripted.New(t, &o)
-	require.NoError(t, err)
-	bin, env, err := puppet.Launcher(target)
-	require.NoError(t, err)
-	require.NoError(t, os.WriteFile(briefingFile, []byte(briefing), 0o600))
-	return &fixture{
-		server: server, puppet: puppet, bin: bin, env: env,
-		ws: &harness.Workspace{
-			Agent: "a1", Ticket: "7", Dir: t.TempDir(), Permissive: true,
-			Briefing: briefing, BriefingFile: briefingFile,
-		},
-	}
-}
-
-func (f *fixture) subject(h harness.AIHarness, extraEnv map[string]string) *conformance.Subject {
-	for k, v := range f.env {
-		extraEnv[k] = v
-	}
-	f.ws.Env = extraEnv
-	return &conformance.Subject{
-		Harness:   f.puppet.Harness(h),
-		Workspace: func(*testing.T) *harness.Workspace { return f.ws },
-		Puppet:    f.puppet,
-	}
-}
-
-// newTarget is one of scripted's Target constructors.
-type newTarget func(*testing.T, *scripted.TargetOptions) *scripted.Target
-
-// targetSubject is the subject for a harness scripted has a Target for,
-// launched through the puppet's launcher, which po configures; o says how
-// the Target is built, less its binary and server, which are the fixture's.
-func targetSubject(t *testing.T, name, bin string, po *scripted.Options, target newTarget, o scripted.TargetOptions) *conformance.Subject {
-	t.Helper()
-	f := newFixture(t, name, bin, po)
-	o.Binary, o.ServerURL = f.bin, f.server.URL()
-	tg := target(t, &o)
-	tg.Workspace(f.ws)
-	return f.subject(tg.Harness, f.ws.Env)
-}
-
-// environ is a harness's whole base environment: nothing of the user's
-// beyond PATH, so no credential or config of theirs can reach it.
-func environ(home string, extra ...string) func() []string {
-	return func() []string {
-		return append([]string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "TERM=xterm"}, extra...)
-	}
-}
-
-func logger() *slog.Logger { return slog.New(slog.DiscardHandler) }
-
 func TestClaudeCodeConformance(t *testing.T) {
 	t.Parallel()
 	optIn(t)
 	bin := binary(t, "claude")
 	conformance.Run(t, func(t *testing.T) *conformance.Subject {
-		return targetSubject(t, "claude", bin, &scripted.Options{Shell: scripted.ClaudeCodeShell}, scripted.ClaudeCode, scripted.TargetOptions{})
+		return scripted.NewSubject(t, "claude", bin, &scripted.Options{Shell: scripted.ClaudeCodeShell}, scripted.ClaudeCode, &scripted.TargetOptions{})
 	})
 }
 
@@ -137,7 +58,25 @@ func TestCodexConformance(t *testing.T) {
 	conformance.Run(t, func(t *testing.T) *conformance.Subject {
 		// Guarded, as the daemon runs it: every command goes through an
 		// approval, which must not slow or break anything else.
-		return targetSubject(t, "codex", bin, &scripted.Options{Shell: scripted.CodexShell}, scripted.Codex, scripted.TargetOptions{Guard: realGuard(t)})
+		return scripted.NewSubject(t, "codex", bin, &scripted.Options{Shell: scripted.CodexShell}, scripted.Codex, &scripted.TargetOptions{Guard: allowAll{}})
+	})
+}
+
+// allowAll is a guard that lets every call run.
+type allowAll struct{}
+
+func (allowAll) Check(context.Context, ident.Principal, *harness.Call) *harness.ToolVerdict {
+	return &harness.ToolVerdict{Allow: true}
+}
+
+func TestAgyConformance(t *testing.T) {
+	t.Parallel()
+	optIn(t)
+	bin := binary(t, "agy")
+	conformance.Run(t, func(t *testing.T) *conformance.Subject {
+		s := scripted.NewSubject(t, "agy", bin, &scripted.Options{Shell: scripted.AgyShell, BootReply: scripted.AgyBootReply, CrashResumeReply: scripted.AgyBootReply}, scripted.Agy, &scripted.TargetOptions{})
+		s.NoTextEvents = true
+		return s
 	})
 }
 
@@ -147,7 +86,7 @@ func TestPiConformance(t *testing.T) {
 	bin := binary(t, "pi")
 	conformance.Run(t, func(t *testing.T) *conformance.Subject {
 		// pi takes one queued steer per model call, by default.
-		return targetSubject(t, "pi", bin, &scripted.Options{Shell: scripted.PiShell, OneSteerPerCall: true}, scripted.Pi, scripted.TargetOptions{})
+		return scripted.NewSubject(t, "pi", bin, &scripted.Options{Shell: scripted.PiShell, OneSteerPerCall: true}, scripted.Pi, &scripted.TargetOptions{})
 	})
 }
 

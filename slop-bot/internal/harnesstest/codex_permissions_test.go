@@ -1,4 +1,4 @@
-package scripted_test
+package harnesstest
 
 import (
 	"context"
@@ -25,8 +25,8 @@ type codexAsking struct {
 
 func startCodexAsking(t *testing.T, turns ...*scriptedmodel.Turn) *codexAsking {
 	t.Helper()
-	optIn(t)
-	bin := binary(t, "codex")
+	scripted.OptIn(t)
+	bin := scripted.Binary(t, "codex")
 	server, err := scriptedmodel.New(nil)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = server.Close() })

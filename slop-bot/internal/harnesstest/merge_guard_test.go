@@ -1,4 +1,4 @@
-package scripted_test
+package harnesstest
 
 import (
 	"context"
@@ -10,7 +10,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/cli"
 	"github.com/lowaa/slop-factory/slop-bot/internal/gitx"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/codex"
@@ -21,22 +20,6 @@ import (
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
-
-// hookReexec makes this test binary the slop-bot CLI when a harness runs it
-// as its pre-tool hook, so the real `slop-bot hook pre-tool` answers.
-const hookReexec = "SLOP_BOT_TIER2_HOOK_REEXEC"
-
-// execIfHook runs the CLI and exits, when this process is a hook.
-func execIfHook() {
-	if os.Getenv(hookReexec) != "1" {
-		return
-	}
-	deps, err := cli.FromOS()
-	if err != nil {
-		os.Exit(1)
-	}
-	os.Exit(cli.Execute(context.Background(), deps, os.Args[1:]))
-}
 
 // guardWorkspace is a workspace whose hook finds no daemon (an empty
 // runtime dir), so the guard decides alone: merges refused, the rest run.
@@ -110,9 +93,9 @@ func assertGuarded(t *testing.T, server *scriptedmodel.Server) {
 // Codex (the others run the real hook). Permissive is
 // --dangerously-skip-permissions for Claude Code: the hook's deny must hold
 // even there.
-func guardTest(t *testing.T, name string, target newTarget, guard harness.ToolGate) {
+func guardTest(t *testing.T, name string, target scripted.NewTarget, guard harness.ToolGate) {
 	t.Helper()
-	bin := binary(t, name)
+	bin := scripted.Binary(t, name)
 	server, err := scriptedmodel.New(nil)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = server.Close() })
@@ -130,7 +113,7 @@ func guardTest(t *testing.T, name string, target newTarget, guard harness.ToolGa
 
 func TestClaudeCodeMergeGuard(t *testing.T) {
 	t.Parallel()
-	optIn(t)
+	scripted.OptIn(t)
 	guardTest(t, "claude", scripted.ClaudeCode, nil)
 }
 
@@ -139,12 +122,12 @@ func TestClaudeCodeMergeGuard(t *testing.T) {
 // agy, which put their tool calls to it in-process.
 func realGuard(t *testing.T) harness.ToolGate {
 	t.Helper()
-	git, err := gitx.New(&gitx.Options{Bin: "git", Logger: logger()})
+	git, err := gitx.New(&gitx.Options{Bin: "git", Logger: discard()})
 	require.NoError(t, err)
 	return gate{mergeguard.New(&mergeguard.Options{
 		Classifier: mergeguard.NewClassifier(git),
 		Tickets:    oneTicket{&tickets.Ticket{ID: "7", Status: tickets.StatusInProgress}},
-		Grants:     noGrants{}, Logger: logger(),
+		Grants:     noGrants{}, Logger: discard(),
 	})}
 }
 
@@ -177,7 +160,7 @@ func (noGrants) Granted(context.Context, ident.TicketID) (bool, error) { return 
 // anything but the merge.
 func TestCodexMergeGuard(t *testing.T) {
 	t.Parallel()
-	optIn(t)
+	scripted.OptIn(t)
 	guardTest(t, "codex", scripted.Codex, realGuard(t))
 }
 
@@ -186,8 +169,8 @@ func TestCodexMergeGuard(t *testing.T) {
 // resumed: thread/resume's policy takes over.
 func TestCodexMergeGuardAfterResume(t *testing.T) {
 	t.Parallel()
-	optIn(t)
-	bin := binary(t, "codex")
+	scripted.OptIn(t)
+	bin := scripted.Binary(t, "codex")
 	server, err := scriptedmodel.New(nil)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = server.Close() })
@@ -210,12 +193,12 @@ func TestCodexMergeGuardAfterResume(t *testing.T) {
 // real payload names to the guard in-process (tuidriver's Gate).
 func TestAgyMergeGuard(t *testing.T) {
 	t.Parallel()
-	optIn(t)
-	guardTest(t, "agy", agyTarget, realGuard(t))
+	scripted.OptIn(t)
+	guardTest(t, "agy", scripted.Agy, realGuard(t))
 }
 
 func TestPiMergeGuard(t *testing.T) {
 	t.Parallel()
-	optIn(t)
+	scripted.OptIn(t)
 	guardTest(t, "pi", scripted.Pi, nil)
 }

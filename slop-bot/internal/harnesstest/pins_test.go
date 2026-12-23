@@ -1,4 +1,4 @@
-package builtin_test
+package harnesstest
 
 import (
 	"bufio"
@@ -19,8 +19,8 @@ import (
 )
 
 const (
-	pinsFile    = "../../../tier2/harness_versions.env"
-	protocolGen = "../codex/protocol/protocol_gen.go"
+	pinsFile    = "../../tier2/harness_versions.env"
+	protocolGen = "../harness/codex/protocol/protocol_gen.go"
 )
 
 // pinOf names each harness's version pin in pinsFile.

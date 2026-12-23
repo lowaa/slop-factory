@@ -92,6 +92,9 @@ type Driver struct {
 type Deps struct {
 	Logger *slog.Logger
 	Clock  clock.Clock
+	// ClientVersion is this build's version, for the harnesses that are told
+	// their client's.
+	ClientVersion string
 	// PreToolHook is `slop-bot hook pre-tool`, for the harnesses that run
 	// the merge guard from a hook of their own.
 	PreToolHook []string

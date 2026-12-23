@@ -18,7 +18,6 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/adapter"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/codex/protocol"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/rpcdriver"
-	"github.com/lowaa/slop-factory/slop-bot/internal/version"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 
@@ -31,7 +30,8 @@ const (
 // Harness runs Codex.
 type Harness struct {
 	adapter.Base
-	// Version is the client version reported to Codex; "" is slop-bot's.
+	// Version is the client version reported to Codex; "" is an unreleased
+	// build's, "dev".
 	Version string
 	// ModelProvider points Codex at another Responses API endpoint instead
 	// of the user's own provider: tier 2's scripted model. Nil leaves the
@@ -235,7 +235,7 @@ func (h *Harness) version() string {
 	if h.Version != "" {
 		return h.Version
 	}
-	return version.String()
+	return "dev"
 }
 
 // tomlString is s as a TOML basic string, for `-c` values: Codex parses

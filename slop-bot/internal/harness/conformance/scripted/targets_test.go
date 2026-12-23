@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
+	"github.com/lowaa/slop-factory/slop-bot/internal/harness/agy"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/claudecode"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/codex"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/pi"
@@ -112,6 +113,48 @@ func TestPiTargetDefinesTheScriptedProvider(t *testing.T) {
 	assert.Equal(t, testURL+"/v1", provider["baseUrl"])
 	assert.Equal(t, "scripted/scripted-model-1", tg.Model)
 	assert.FileExists(t, filepath.Join(h.AgentDir, "settings.json"))
+}
+
+func TestAgyTargetRunsInAHomeOfItsOwnOnTheDummyKey(t *testing.T) {
+	t.Parallel()
+	guard := fakeGuard{}
+	tg := Agy(t, &TargetOptions{Binary: "/bin/agy", ServerURL: testURL, Guard: guard})
+	assert.Equal(t, agy.Name, tg.Name)
+	assert.True(t, tg.APIKeyOptIn)
+	assert.True(t, tg.Guarded)
+	assert.Equal(t, AgyBootReply, tg.BootReply)
+	assert.Equal(t, testURL, tg.Env["GOOGLE_GEMINI_BASE_URL"])
+	h, ok := tg.Harness.(*agy.Harness)
+	require.True(t, ok)
+	assert.Equal(t, harness.ToolGate(guard), h.Gate)
+	home, ok := envValue(h.Environ(), "HOME")
+	require.True(t, ok)
+	assert.NotEqual(t, os.Getenv("HOME"), home)
+	onboarding := readJSON(t, filepath.Join(home, ".gemini", "antigravity-cli", "cache", "onboarding.json"))
+	assert.Equal(t, true, onboarding["onboardingComplete"])
+}
+
+// The subject's harness runs through the puppet's launcher, on the
+// fixture's server, whatever the options said.
+func TestNewSubjectLaunchesTheTargetThroughThePuppet(t *testing.T) {
+	t.Parallel()
+	opts := &TargetOptions{Binary: "/bin/direct", ServerURL: "http://not-this-one"}
+	var got *TargetOptions
+	s := NewSubject(t, "claude", "/bin/direct", &Options{Shell: ClaudeCodeShell}, func(t *testing.T, o *TargetOptions) *Target {
+		got = o
+		return ClaudeCode(t, o)
+	}, opts)
+	assert.NotEqual(t, "/bin/direct", got.Binary)
+	assert.NotEqual(t, "http://not-this-one", got.ServerURL)
+	assert.Equal(t, "/bin/direct", opts.Binary, "the caller's options are left alone")
+
+	ws := s.Workspace(t)
+	assert.Equal(t, got.ServerURL, ws.Env["ANTHROPIC_BASE_URL"], "the target's variables")
+	assert.Equal(t, "/bin/direct", ws.Env[envLaunchTarget], "and the launcher's")
+	briefing, err := os.ReadFile(ws.BriefingFile)
+	require.NoError(t, err)
+	assert.Equal(t, ws.Briefing, string(briefing))
+	assert.NotNil(t, s.Puppet)
 }
 
 func TestWorkspaceAddsTheTargetsModelKeyAndVariables(t *testing.T) {
