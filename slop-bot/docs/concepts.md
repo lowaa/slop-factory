@@ -631,9 +631,11 @@ meanwhile.
 It is the same with every [ticketing system](configuration.md#keys): the local
 store, a [slop-tickets server](slop_tickets.md) and [GitHub
 Issues](github_issues.md). Where hosts share tickets, the host that has the
-agent stops it. A ticket whose server can't be read when the daemon starts
-resumes as it was, and is stopped once it can be read; the merge guard refuses
-merges until then.
+agent stops it. With a slop-tickets server that can't be read when the daemon
+starts, an agent resumes as it was, and is stopped once its ticket can be read;
+the merge guard refuses its merges until then. With GitHub Issues the daemon
+reads every live agent's issue before it resumes any, and doesn't start until
+it can.
 
 ## Taking a host out of service
 

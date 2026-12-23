@@ -106,7 +106,7 @@ func (m *Manager) endedTicket(ctx context.Context, t *tickets.Ticket) error {
 	if err := m.opts.State.MergeGrants.Revoke(ctx, t.ID); err != nil {
 		return err
 	}
-	// Losing the assignment ends our work, but the ticket still owns its debt.
+	// Only an ended ticket settles its debt; one merely stopped keeps it.
 	if t.Status.Terminal() {
 		if err := m.opts.State.Debts.TicketEnded(ctx, t.ID, t.Status == tickets.StatusDone); err != nil {
 			return err
