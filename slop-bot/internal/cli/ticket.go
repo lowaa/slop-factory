@@ -580,6 +580,16 @@ func (a *app) printTicket(cmd *cobra.Command, t *api.Ticket) error {
 	return a.emit(cmd, t, func(w io.Writer) error { return writeTicket(w, t) })
 }
 
+func putOffLine(t *api.Ticket) string {
+	switch {
+	case !t.PutOff:
+		return ""
+	case t.PutOffReason == "":
+		return "\n- put off: true"
+	}
+	return "\n- put off: true (" + t.PutOffReason + ")"
+}
+
 func writeTicket(w io.Writer, t *api.Ticket) error {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# %s: %s\n\n", t.ID, t.Title)
@@ -592,12 +602,7 @@ func writeTicket(w io.Writer, t *api.Ticket) error {
 	if t.Background {
 		b.WriteString("\n- background: true")
 	}
-	if t.PutOff {
-		b.WriteString("\n- put off: true")
-		if t.PutOffReason != "" {
-			fmt.Fprintf(&b, " (%s)", t.PutOffReason)
-		}
-	}
+	b.WriteString(putOffLine(t))
 	fmt.Fprintf(&b, "\n- filed by: %s", who(t.CreatedBy))
 	if t.Parent != "" {
 		fmt.Fprintf(&b, " (from ticket %s)", t.Parent)
