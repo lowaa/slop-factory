@@ -47,6 +47,32 @@ func TestTheKitsLogIsWhatTheDaemonsLacks(t *testing.T) {
 	assert.NotContains(t, logs.String(), "secret")
 }
 
+func TestTheKitsLogIsStillFilteredWithAttributes(t *testing.T) {
+	t.Parallel()
+	logs := &syncBuffer{}
+	log := slog.New(&kitLog{slog.NewTextHandler(logs, nil)}).With("service", "x").WithGroup("call")
+	log.Info("served")
+	log.Error("refused", "err", &answered{rpcError(&ErrorCode{Code: "conflict"}, "no", "r1")})
+	assert.Empty(t, logs.String())
+	log.Error("panicked", "id", "r2")
+	assert.Contains(t, logs.String(), "service=x call.id=r2")
+}
+
+// A route served or called as what it isn't would only fail in use.
+func TestAStreamIsntACall(t *testing.T) {
+	t.Parallel()
+	s := NewServer(&ServerOptions{Logger: quiet})
+	c := NewClient("unused.sock", "")
+	assert.PanicsWithValue(t, "control: "+countRoute.RPC.Procedure()+" is a stream: HandleStream serves it",
+		func() { Handle(s, countRoute, nil) })
+	assert.PanicsWithValue(t, "control: "+echoRoute.RPC.Procedure()+" isn't a stream: Handle serves it",
+		func() { HandleStream(s, echoRoute, nil) })
+	assert.PanicsWithValue(t, "control: "+countRoute.RPC.Procedure()+" is a stream: OpenStream calls it",
+		func() { _, _ = Call(t.Context(), c, countRoute, nil) })
+	assert.PanicsWithValue(t, "control: "+echoRoute.RPC.Procedure()+" isn't a stream: Call calls it",
+		func() { _, _ = OpenStream(t.Context(), c, echoRoute, &echo{}) })
+}
+
 // The client gives up on a call first, and a transfer or a stream isn't held
 // to the pace of a small call.
 func TestACallsLimitsAreItsRoutes(t *testing.T) {
