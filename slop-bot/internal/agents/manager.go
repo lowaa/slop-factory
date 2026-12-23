@@ -616,8 +616,16 @@ func (m *Manager) queueUserNote(ctx context.Context, from ident.AgentID, body st
 	if _, err := m.opts.State.Messages.Enqueue(ctx, userNote(from, body)); err != nil {
 		return err
 	}
-	m.event(ctx, EventUserTold, from, "", &api.UserToldPayload{Body: body})
+	m.userTold(ctx, from, body)
 	return nil
+}
+
+// UserTold logs that slop-bot's own note is in the user's inbox, for one
+// that another store put there.
+func (m *Manager) UserTold(ctx context.Context, body string) { m.userTold(ctx, "", body) }
+
+func (m *Manager) userTold(ctx context.Context, from ident.AgentID, body string) {
+	m.event(ctx, EventUserTold, from, "", &api.UserToldPayload{Body: body})
 }
 
 // queueUserNoteOnce is tellUserOnce, giving back a failure to queue the
@@ -627,7 +635,7 @@ func (m *Manager) queueUserNoteOnce(ctx context.Context, from ident.AgentID, bod
 	if err != nil || !queued {
 		return err
 	}
-	m.event(ctx, EventUserTold, from, "", &api.UserToldPayload{Body: body})
+	m.userTold(ctx, from, body)
 	return nil
 }
 

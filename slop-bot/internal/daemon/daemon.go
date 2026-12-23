@@ -29,6 +29,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/forge/forges"
 	"github.com/lowaa/slop-factory/slop-bot/internal/githubapi"
 	"github.com/lowaa/slop-factory/slop-bot/internal/githubhook"
+	"github.com/lowaa/slop-factory/slop-bot/internal/githubwatch"
 	"github.com/lowaa/slop-factory/slop-bot/internal/gitx"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/registry"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/sessionhost"
@@ -143,6 +144,7 @@ type Daemon struct {
 	reviews        *reviews.Service
 	triggers       *triggers.Service
 	sharing        *sharing.Service
+	watcher        *githubwatch.Watcher
 	checks         *doctor.Monitor
 	guard          *toolGuard
 	transcripts    *store.Library
@@ -398,6 +400,7 @@ func (d *Daemon) build(ctx context.Context) (*lifecycle.Group, error) {
 		&lifecycle.Periodic{N: "repo triggers", Every: time.Hour, Clock: o.Clock, Logger: o.Logger, Run: d.triggers.Sweep},
 		// Stopped before the agents, which it tells of an issue it made.
 		&lifecycle.Periodic{N: "shared tickets", Every: sharing.SyncEvery, Clock: o.Clock, Logger: o.Logger, Run: d.sharing.Sync},
+		&lifecycle.Periodic{N: "github watch", Every: githubwatch.Every, Clock: o.Clock, Logger: o.Logger, Run: d.watcher.Poll},
 		checks,
 		chats, d.webhookQueue(), d.web,
 		d.workflowPoll(),
@@ -427,9 +430,15 @@ func (d *Daemon) buildSharing(git *gitx.Git) {
 	}
 	// Without one there is no home for a text to name.
 	home, _ := os.UserHomeDir()
+	client := &githubapi.Client{Runner: runner}
+	projects := &githubapi.Projects{Git: git, Forges: forges.New(runner)}
+	d.watcher = githubwatch.New(&githubwatch.Options{
+		Config: d.live, Store: d.state.GitHubWatches, Shares: d.state.IssueShares, GitHub: client, Projects: projects,
+		TellUser: d.agents.TellUser, Told: d.agents.UserTold, Logger: d.opts.Logger, Clock: d.opts.Clock,
+	})
 	d.sharing = sharing.New(&sharing.Options{
-		Tickets: d.tickets, Store: d.state.IssueShares, Config: d.live, GitHub: &githubapi.Client{Runner: runner},
-		Projects: &githubapi.Projects{Git: git, Forges: forges.New(runner)}, Teller: d.agents, Machine: d.machine,
+		Tickets: d.tickets, Store: d.state.IssueShares, Config: d.live, GitHub: client,
+		Projects: projects, Teller: d.agents, Machine: d.machine,
 		Home: home, Logger: d.opts.Logger, Clock: d.opts.Clock,
 	})
 }
