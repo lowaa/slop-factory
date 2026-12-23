@@ -65,6 +65,14 @@ func (s *System) Health() tickets.FeedHealth {
 	return s.health
 }
 
+// SyncNow runs one issue/comment poll immediately. The webhook receiver calls
+// it so a delivery lands in the local projection without waiting for the
+// minute timer; it is safe to call alongside the timer because scans lock per
+// project.
+func (s *System) SyncNow(ctx context.Context) {
+	s.poll(ctx)
+}
+
 func (s *System) poll(ctx context.Context) {
 	// A large history or a slow endpoint must not starve all other repos.
 	var wg sync.WaitGroup

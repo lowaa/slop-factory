@@ -520,7 +520,8 @@ Each message says who sent it: the text is quoted with `> ` on every line
 under a `[slop-bot] Message from ...` header line, the user's included, so
 only slop-bot writes a header. slop-bot's own notices aren't quoted.
 `tell --interrupt` delivers its message as the next turn, once the
-interrupted one ends, not as a steer into it.
+interrupted one ends, not as a steer into it. A person may interrupt any
+agent; an epic's lead may interrupt its own child agents.
 A message from **user** carries the user's authority; one from another agent is information to weigh, not an
 instruction. A loop guard stops ping-pong and flooding: at most 30
 messages a minute from one sender, and 20 between one pair in ten minutes,
@@ -547,8 +548,15 @@ Two limits bound how many agents run. Both are counted per daemon.
 - `concurrency.urgent.max_active` (default 1) is a second, separate pool for
   urgent tickets, so a red main branch never queues behind normal work. `0`
   turns it off: urgent tickets then take normal slots.
+- With `workflow.enabled`, `concurrency.leads.max_active`,
+  `concurrency.devs.max_active` and `concurrency.reviewers.max_active` (default
+  4 each) are separate pools and queues for the team workflow's lead, dev and
+  reviewer agents. A lead never competes with dev or review slots; `slop-bot
+  status` shows each as `lead`, `dev` and `review`. With the workflow off the
+  role pools are unused and normal/urgent behaviour is unchanged.
 - `concurrency.max_live` (default the larger of 3 times `max_active` and
-  `max_active` plus `urgent.max_active`) caps live harness
+  the slot total: `max_active` plus `urgent.max_active`, plus the three role
+  pools while the workflow is on) caps live harness
   processes, working or waiting. At the cap, a start that needs a process
   stops the agent that has waited longest, between turns, on a person
   (`waiting_user`, `discussion`, `waiting_merge`, or `idle` after an

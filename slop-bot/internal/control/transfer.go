@@ -68,7 +68,7 @@ func handleUpload[In, Out any](s *Server, info RouteInfo, b *binding, route api.
 
 // HandleDownload serves a route that answers with a file.
 func HandleDownload(s *Server, route api.Route[api.None, api.Download], h func(*Request) (*api.Download, error)) {
-	b := s.bind(route.RPC, nil)
+	b := s.bind(route.RPC, nil, route.MaxBody)
 	info := infoOf(route, b)
 	s.serveRPC(info, b.method.HandleServerStream(func(ctx context.Context, in proto.Message, send func(proto.Message) error) error {
 		call := callFrom(ctx)

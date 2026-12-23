@@ -286,7 +286,7 @@ func (m *Manager) specFor(ctx context.Context, t *tickets.Ticket) (tickets.Agent
 // asked is t's own spec, with a blank harness filled from its last agent
 // when it has been started (specFor). Never guess on a failed lookup.
 func (m *Manager) asked(ctx context.Context, t *tickets.Ticket) (tickets.AgentSpec, error) {
-	asked := t.Agent
+	asked := withRoleDefaults(t.Agent, m.roleDefaults(ctx, t.ID))
 	if asked.Harness != "" {
 		return asked, nil
 	}

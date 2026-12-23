@@ -197,7 +197,8 @@ type TranscriptEntry struct {
 	// Its position in the whole transcript, from 1.
 	Pos int64                  `protobuf:"varint,1,opt,name=pos,proto3" json:"pos,omitempty"`
 	At  *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=at,proto3" json:"at,omitempty"`
-	// "user", "assistant", "tool_call", "tool_result" or "usage".
+	// "user", "assistant", "tool_call", "tool_result", "usage" or
+	// "turn_stats".
 	Kind string `protobuf:"bytes,3,opt,name=kind,proto3" json:"kind,omitempty"`
 	Text string `protobuf:"bytes,4,opt,name=text,proto3" json:"text,omitempty"`
 	Tool string `protobuf:"bytes,5,opt,name=tool,proto3" json:"tool,omitempty"`
@@ -206,7 +207,9 @@ type TranscriptEntry struct {
 	IsError bool   `protobuf:"varint,7,opt,name=is_error,json=isError,proto3" json:"is_error,omitempty"`
 	Usage   *Usage `protobuf:"bytes,8,opt,name=usage,proto3" json:"usage,omitempty"`
 	// How many bytes of text were cut.
-	Truncated     int64 `protobuf:"varint,9,opt,name=truncated,proto3" json:"truncated,omitempty"`
+	Truncated int64 `protobuf:"varint,9,opt,name=truncated,proto3" json:"truncated,omitempty"`
+	// The model and timing detail on a turn_stats entry.
+	Stats         *TurnStats `protobuf:"bytes,10,opt,name=stats,proto3" json:"stats,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -304,6 +307,171 @@ func (x *TranscriptEntry) GetTruncated() int64 {
 	return 0
 }
 
+func (x *TranscriptEntry) GetStats() *TurnStats {
+	if x != nil {
+		return x.Stats
+	}
+	return nil
+}
+
+// TurnStats is what the harness recorded about one model call: the model
+// that actually answered, the backend it ran on, and its speed.
+type TurnStats struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	Models          []string               `protobuf:"bytes,1,rep,name=models,proto3" json:"models,omitempty"`
+	Backends        []string               `protobuf:"bytes,2,rep,name=backends,proto3" json:"backends,omitempty"`
+	DurationMs      float64                `protobuf:"fixed64,3,opt,name=duration_ms,json=durationMs,proto3" json:"duration_ms,omitempty"`
+	TtftMs          float64                `protobuf:"fixed64,4,opt,name=ttft_ms,json=ttftMs,proto3" json:"ttft_ms,omitempty"`
+	DecodeRate      float64                `protobuf:"fixed64,5,opt,name=decode_rate,json=decodeRate,proto3" json:"decode_rate,omitempty"`
+	PrefillRate     float64                `protobuf:"fixed64,6,opt,name=prefill_rate,json=prefillRate,proto3" json:"prefill_rate,omitempty"`
+	PrefillMs       float64                `protobuf:"fixed64,7,opt,name=prefill_ms,json=prefillMs,proto3" json:"prefill_ms,omitempty"`
+	DecodeMs        float64                `protobuf:"fixed64,8,opt,name=decode_ms,json=decodeMs,proto3" json:"decode_ms,omitempty"`
+	Tokens          int64                  `protobuf:"varint,9,opt,name=tokens,proto3" json:"tokens,omitempty"`
+	PromptTokens    int64                  `protobuf:"varint,10,opt,name=prompt_tokens,json=promptTokens,proto3" json:"prompt_tokens,omitempty"`
+	CachedTokens    int64                  `protobuf:"varint,11,opt,name=cached_tokens,json=cachedTokens,proto3" json:"cached_tokens,omitempty"`
+	ComputedTokens  int64                  `protobuf:"varint,12,opt,name=computed_tokens,json=computedTokens,proto3" json:"computed_tokens,omitempty"`
+	CacheHitPercent float64                `protobuf:"fixed64,13,opt,name=cache_hit_percent,json=cacheHitPercent,proto3" json:"cache_hit_percent,omitempty"`
+	ReasoningTokens int64                  `protobuf:"varint,14,opt,name=reasoning_tokens,json=reasoningTokens,proto3" json:"reasoning_tokens,omitempty"`
+	Streamed        bool                   `protobuf:"varint,15,opt,name=streamed,proto3" json:"streamed,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *TurnStats) Reset() {
+	*x = TurnStats{}
+	mi := &file_slopbot_v1_observe_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TurnStats) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TurnStats) ProtoMessage() {}
+
+func (x *TurnStats) ProtoReflect() protoreflect.Message {
+	mi := &file_slopbot_v1_observe_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TurnStats.ProtoReflect.Descriptor instead.
+func (*TurnStats) Descriptor() ([]byte, []int) {
+	return file_slopbot_v1_observe_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *TurnStats) GetModels() []string {
+	if x != nil {
+		return x.Models
+	}
+	return nil
+}
+
+func (x *TurnStats) GetBackends() []string {
+	if x != nil {
+		return x.Backends
+	}
+	return nil
+}
+
+func (x *TurnStats) GetDurationMs() float64 {
+	if x != nil {
+		return x.DurationMs
+	}
+	return 0
+}
+
+func (x *TurnStats) GetTtftMs() float64 {
+	if x != nil {
+		return x.TtftMs
+	}
+	return 0
+}
+
+func (x *TurnStats) GetDecodeRate() float64 {
+	if x != nil {
+		return x.DecodeRate
+	}
+	return 0
+}
+
+func (x *TurnStats) GetPrefillRate() float64 {
+	if x != nil {
+		return x.PrefillRate
+	}
+	return 0
+}
+
+func (x *TurnStats) GetPrefillMs() float64 {
+	if x != nil {
+		return x.PrefillMs
+	}
+	return 0
+}
+
+func (x *TurnStats) GetDecodeMs() float64 {
+	if x != nil {
+		return x.DecodeMs
+	}
+	return 0
+}
+
+func (x *TurnStats) GetTokens() int64 {
+	if x != nil {
+		return x.Tokens
+	}
+	return 0
+}
+
+func (x *TurnStats) GetPromptTokens() int64 {
+	if x != nil {
+		return x.PromptTokens
+	}
+	return 0
+}
+
+func (x *TurnStats) GetCachedTokens() int64 {
+	if x != nil {
+		return x.CachedTokens
+	}
+	return 0
+}
+
+func (x *TurnStats) GetComputedTokens() int64 {
+	if x != nil {
+		return x.ComputedTokens
+	}
+	return 0
+}
+
+func (x *TurnStats) GetCacheHitPercent() float64 {
+	if x != nil {
+		return x.CacheHitPercent
+	}
+	return 0
+}
+
+func (x *TurnStats) GetReasoningTokens() int64 {
+	if x != nil {
+		return x.ReasoningTokens
+	}
+	return 0
+}
+
+func (x *TurnStats) GetStreamed() bool {
+	if x != nil {
+		return x.Streamed
+	}
+	return false
+}
+
 // Usage is the tokens one model call used; input excludes the cached parts.
 type Usage struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -317,7 +485,7 @@ type Usage struct {
 
 func (x *Usage) Reset() {
 	*x = Usage{}
-	mi := &file_slopbot_v1_observe_proto_msgTypes[3]
+	mi := &file_slopbot_v1_observe_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -329,7 +497,7 @@ func (x *Usage) String() string {
 func (*Usage) ProtoMessage() {}
 
 func (x *Usage) ProtoReflect() protoreflect.Message {
-	mi := &file_slopbot_v1_observe_proto_msgTypes[3]
+	mi := &file_slopbot_v1_observe_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -342,7 +510,7 @@ func (x *Usage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Usage.ProtoReflect.Descriptor instead.
 func (*Usage) Descriptor() ([]byte, []int) {
-	return file_slopbot_v1_observe_proto_rawDescGZIP(), []int{3}
+	return file_slopbot_v1_observe_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *Usage) GetInput() int64 {
@@ -384,7 +552,7 @@ type WatchAgentRequest struct {
 
 func (x *WatchAgentRequest) Reset() {
 	*x = WatchAgentRequest{}
-	mi := &file_slopbot_v1_observe_proto_msgTypes[4]
+	mi := &file_slopbot_v1_observe_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -396,7 +564,7 @@ func (x *WatchAgentRequest) String() string {
 func (*WatchAgentRequest) ProtoMessage() {}
 
 func (x *WatchAgentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_slopbot_v1_observe_proto_msgTypes[4]
+	mi := &file_slopbot_v1_observe_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -409,7 +577,7 @@ func (x *WatchAgentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchAgentRequest.ProtoReflect.Descriptor instead.
 func (*WatchAgentRequest) Descriptor() ([]byte, []int) {
-	return file_slopbot_v1_observe_proto_rawDescGZIP(), []int{4}
+	return file_slopbot_v1_observe_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *WatchAgentRequest) GetTarget() string {
@@ -439,7 +607,7 @@ type WatchAgentResponse struct {
 
 func (x *WatchAgentResponse) Reset() {
 	*x = WatchAgentResponse{}
-	mi := &file_slopbot_v1_observe_proto_msgTypes[5]
+	mi := &file_slopbot_v1_observe_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -451,7 +619,7 @@ func (x *WatchAgentResponse) String() string {
 func (*WatchAgentResponse) ProtoMessage() {}
 
 func (x *WatchAgentResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_slopbot_v1_observe_proto_msgTypes[5]
+	mi := &file_slopbot_v1_observe_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -464,7 +632,7 @@ func (x *WatchAgentResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchAgentResponse.ProtoReflect.Descriptor instead.
 func (*WatchAgentResponse) Descriptor() ([]byte, []int) {
-	return file_slopbot_v1_observe_proto_rawDescGZIP(), []int{5}
+	return file_slopbot_v1_observe_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *WatchAgentResponse) GetItem() isWatchAgentResponse_Item {
@@ -524,7 +692,7 @@ const file_slopbot_v1_observe_proto_rawDesc = "" +
 	"\x18StreamTranscriptResponse\x122\n" +
 	"\x06opened\x18\x01 \x01(\v2\x18.slopbot.v1.StreamOpenedH\x00R\x06opened\x123\n" +
 	"\x05entry\x18\x02 \x01(\v2\x1b.slopbot.v1.TranscriptEntryH\x00R\x05entryB\x06\n" +
-	"\x04item\"\x86\x02\n" +
+	"\x04item\"\xb3\x02\n" +
 	"\x0fTranscriptEntry\x12\x10\n" +
 	"\x03pos\x18\x01 \x01(\x03R\x03pos\x12*\n" +
 	"\x02at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\x02at\x12\x12\n" +
@@ -534,7 +702,29 @@ const file_slopbot_v1_observe_proto_rawDesc = "" +
 	"\acall_id\x18\x06 \x01(\tR\x06callId\x12\x19\n" +
 	"\bis_error\x18\a \x01(\bR\aisError\x12'\n" +
 	"\x05usage\x18\b \x01(\v2\x11.slopbot.v1.UsageR\x05usage\x12\x1c\n" +
-	"\ttruncated\x18\t \x01(\x03R\ttruncated\"u\n" +
+	"\ttruncated\x18\t \x01(\x03R\ttruncated\x12+\n" +
+	"\x05stats\x18\n" +
+	" \x01(\v2\x15.slopbot.v1.TurnStatsR\x05stats\"\xf7\x03\n" +
+	"\tTurnStats\x12\x16\n" +
+	"\x06models\x18\x01 \x03(\tR\x06models\x12\x1a\n" +
+	"\bbackends\x18\x02 \x03(\tR\bbackends\x12\x1f\n" +
+	"\vduration_ms\x18\x03 \x01(\x01R\n" +
+	"durationMs\x12\x17\n" +
+	"\attft_ms\x18\x04 \x01(\x01R\x06ttftMs\x12\x1f\n" +
+	"\vdecode_rate\x18\x05 \x01(\x01R\n" +
+	"decodeRate\x12!\n" +
+	"\fprefill_rate\x18\x06 \x01(\x01R\vprefillRate\x12\x1d\n" +
+	"\n" +
+	"prefill_ms\x18\a \x01(\x01R\tprefillMs\x12\x1b\n" +
+	"\tdecode_ms\x18\b \x01(\x01R\bdecodeMs\x12\x16\n" +
+	"\x06tokens\x18\t \x01(\x03R\x06tokens\x12#\n" +
+	"\rprompt_tokens\x18\n" +
+	" \x01(\x03R\fpromptTokens\x12#\n" +
+	"\rcached_tokens\x18\v \x01(\x03R\fcachedTokens\x12'\n" +
+	"\x0fcomputed_tokens\x18\f \x01(\x03R\x0ecomputedTokens\x12*\n" +
+	"\x11cache_hit_percent\x18\r \x01(\x01R\x0fcacheHitPercent\x12)\n" +
+	"\x10reasoning_tokens\x18\x0e \x01(\x03R\x0freasoningTokens\x12\x1a\n" +
+	"\bstreamed\x18\x0f \x01(\bR\bstreamed\"u\n" +
 	"\x05Usage\x12\x14\n" +
 	"\x05input\x18\x01 \x01(\x03R\x05input\x12\x16\n" +
 	"\x06output\x18\x02 \x01(\x03R\x06output\x12\x1d\n" +
@@ -566,35 +756,37 @@ func file_slopbot_v1_observe_proto_rawDescGZIP() []byte {
 	return file_slopbot_v1_observe_proto_rawDescData
 }
 
-var file_slopbot_v1_observe_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
+var file_slopbot_v1_observe_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
 var file_slopbot_v1_observe_proto_goTypes = []any{
 	(*StreamTranscriptRequest)(nil),  // 0: slopbot.v1.StreamTranscriptRequest
 	(*StreamTranscriptResponse)(nil), // 1: slopbot.v1.StreamTranscriptResponse
 	(*TranscriptEntry)(nil),          // 2: slopbot.v1.TranscriptEntry
-	(*Usage)(nil),                    // 3: slopbot.v1.Usage
-	(*WatchAgentRequest)(nil),        // 4: slopbot.v1.WatchAgentRequest
-	(*WatchAgentResponse)(nil),       // 5: slopbot.v1.WatchAgentResponse
-	(*timestamppb.Timestamp)(nil),    // 6: google.protobuf.Timestamp
-	(*StreamOpened)(nil),             // 7: slopbot.v1.StreamOpened
-	(*Event)(nil),                    // 8: slopbot.v1.Event
+	(*TurnStats)(nil),                // 3: slopbot.v1.TurnStats
+	(*Usage)(nil),                    // 4: slopbot.v1.Usage
+	(*WatchAgentRequest)(nil),        // 5: slopbot.v1.WatchAgentRequest
+	(*WatchAgentResponse)(nil),       // 6: slopbot.v1.WatchAgentResponse
+	(*timestamppb.Timestamp)(nil),    // 7: google.protobuf.Timestamp
+	(*StreamOpened)(nil),             // 8: slopbot.v1.StreamOpened
+	(*Event)(nil),                    // 9: slopbot.v1.Event
 }
 var file_slopbot_v1_observe_proto_depIdxs = []int32{
-	6, // 0: slopbot.v1.StreamTranscriptRequest.since:type_name -> google.protobuf.Timestamp
-	7, // 1: slopbot.v1.StreamTranscriptResponse.opened:type_name -> slopbot.v1.StreamOpened
-	2, // 2: slopbot.v1.StreamTranscriptResponse.entry:type_name -> slopbot.v1.TranscriptEntry
-	6, // 3: slopbot.v1.TranscriptEntry.at:type_name -> google.protobuf.Timestamp
-	3, // 4: slopbot.v1.TranscriptEntry.usage:type_name -> slopbot.v1.Usage
-	7, // 5: slopbot.v1.WatchAgentResponse.opened:type_name -> slopbot.v1.StreamOpened
-	8, // 6: slopbot.v1.WatchAgentResponse.event:type_name -> slopbot.v1.Event
-	0, // 7: slopbot.v1.ObserveService.StreamTranscript:input_type -> slopbot.v1.StreamTranscriptRequest
-	4, // 8: slopbot.v1.ObserveService.WatchAgent:input_type -> slopbot.v1.WatchAgentRequest
-	1, // 9: slopbot.v1.ObserveService.StreamTranscript:output_type -> slopbot.v1.StreamTranscriptResponse
-	5, // 10: slopbot.v1.ObserveService.WatchAgent:output_type -> slopbot.v1.WatchAgentResponse
-	9, // [9:11] is the sub-list for method output_type
-	7, // [7:9] is the sub-list for method input_type
-	7, // [7:7] is the sub-list for extension type_name
-	7, // [7:7] is the sub-list for extension extendee
-	0, // [0:7] is the sub-list for field type_name
+	7,  // 0: slopbot.v1.StreamTranscriptRequest.since:type_name -> google.protobuf.Timestamp
+	8,  // 1: slopbot.v1.StreamTranscriptResponse.opened:type_name -> slopbot.v1.StreamOpened
+	2,  // 2: slopbot.v1.StreamTranscriptResponse.entry:type_name -> slopbot.v1.TranscriptEntry
+	7,  // 3: slopbot.v1.TranscriptEntry.at:type_name -> google.protobuf.Timestamp
+	4,  // 4: slopbot.v1.TranscriptEntry.usage:type_name -> slopbot.v1.Usage
+	3,  // 5: slopbot.v1.TranscriptEntry.stats:type_name -> slopbot.v1.TurnStats
+	8,  // 6: slopbot.v1.WatchAgentResponse.opened:type_name -> slopbot.v1.StreamOpened
+	9,  // 7: slopbot.v1.WatchAgentResponse.event:type_name -> slopbot.v1.Event
+	0,  // 8: slopbot.v1.ObserveService.StreamTranscript:input_type -> slopbot.v1.StreamTranscriptRequest
+	5,  // 9: slopbot.v1.ObserveService.WatchAgent:input_type -> slopbot.v1.WatchAgentRequest
+	1,  // 10: slopbot.v1.ObserveService.StreamTranscript:output_type -> slopbot.v1.StreamTranscriptResponse
+	6,  // 11: slopbot.v1.ObserveService.WatchAgent:output_type -> slopbot.v1.WatchAgentResponse
+	10, // [10:12] is the sub-list for method output_type
+	8,  // [8:10] is the sub-list for method input_type
+	8,  // [8:8] is the sub-list for extension type_name
+	8,  // [8:8] is the sub-list for extension extendee
+	0,  // [0:8] is the sub-list for field type_name
 }
 
 func init() { file_slopbot_v1_observe_proto_init() }
@@ -608,7 +800,7 @@ func file_slopbot_v1_observe_proto_init() {
 		(*StreamTranscriptResponse_Opened)(nil),
 		(*StreamTranscriptResponse_Entry)(nil),
 	}
-	file_slopbot_v1_observe_proto_msgTypes[5].OneofWrappers = []any{
+	file_slopbot_v1_observe_proto_msgTypes[6].OneofWrappers = []any{
 		(*WatchAgentResponse_Opened)(nil),
 		(*WatchAgentResponse_Event)(nil),
 	}
@@ -618,7 +810,7 @@ func file_slopbot_v1_observe_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_slopbot_v1_observe_proto_rawDesc), len(file_slopbot_v1_observe_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   6,
+			NumMessages:   7,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

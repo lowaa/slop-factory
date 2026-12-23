@@ -3,7 +3,8 @@
 Read the repo's `CLAUDE.md` first: it sets the conventions (testify,
 injected `*slog.Logger`, `Close()` on owners, no timing-based waits, negative
 test runs). This file is slop-bot's part. For the tools to install, see
-[prerequisites](dev_setup.md).
+[prerequisites](dev_setup.md). For the native hot-reload daemon and fast
+targeted test loop, see [the dev loop](dev_loop.md).
 
 slop-bot is a Go module (`github.com/lowaa/slop-factory/slop-bot`) in the
 repo's `go.work`. Tests use go-server-kit's `clock` package's fake clock, never

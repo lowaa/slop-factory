@@ -49,7 +49,12 @@ func freshPaths(t *testing.T) *paths.Paths {
 
 func newDaemon(t *testing.T, p *paths.Paths) *Daemon {
 	t.Helper()
-	cfg, err := config.Parse(nil, p.Config.Path, t.TempDir())
+	return newDaemonWithConfig(t, p, nil)
+}
+
+func newDaemonWithConfig(t *testing.T, p *paths.Paths, raw []byte) *Daemon {
+	t.Helper()
+	cfg, err := config.Parse(raw, p.Config.Path, t.TempDir())
 	require.NoError(t, err)
 	fixed := time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC)
 	d, err := New(&Options{

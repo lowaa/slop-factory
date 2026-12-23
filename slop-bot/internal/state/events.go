@@ -226,6 +226,27 @@ func (e *Events) Retained(ctx context.Context, after, through int64, limit int) 
 	return sqlitex.MapRows(rows, (*eventRow).event), nil
 }
 
+// Recent returns up to limit of the newest non-harness events, oldest first:
+// the activity view reads this instead of paging the whole conversation log.
+func (e *Events) Recent(ctx context.Context, limit int) ([]Event, error) {
+	if limit <= 0 {
+		limit = DefaultEventLimit
+	}
+	var rows []eventRow
+	err := e.db.Reader().NewSelect().Model(&rows).
+		Where("type NOT LIKE ?", "harness.%").
+		OrderExpr("seq DESC").
+		Limit(int64(limit)).
+		Scan(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("state: reading recent events: %w", err)
+	}
+	for i, j := 0, len(rows)-1; i < j; i, j = i+1, j-1 {
+		rows[i], rows[j] = rows[j], rows[i]
+	}
+	return sqlitex.MapRows(rows, (*eventRow).event), nil
+}
+
 // Follow is ReadAfter that waits: it returns as soon as there is at least
 // one event past after. A follower resumes from the last Seq it saw. It
 // returns ctx's error when ctx ends, and ErrClosed once Close is called.

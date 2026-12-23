@@ -635,11 +635,7 @@ func (p *pool) holdStart(ticket ident.TicketID, pl state.Pool) {
 func (p *pool) slotFree(pl state.Pool, except ident.AgentID, exceptTicket ident.TicketID) bool {
 	m := p.m
 	pl = m.slotPool(pl)
-	limits := m.concurrency()
-	limit := limits.MaxActive
-	if pl == state.PoolUrgent {
-		limit = limits.Urgent.MaxActive
-	}
+	limit := m.poolLimit(pl)
 	holders := map[ident.TicketID]bool{}
 	for ticket, place := range p.starting {
 		if m.slotPool(place.pool) == pl && (exceptTicket == "" || ticket != exceptTicket) {

@@ -314,3 +314,22 @@ func TestReadAfterReportsAFailedPruneCheck(t *testing.T) {
 	assert.ErrorContains(t, err, "state: reading events after 5")
 	assert.NotErrorIs(t, err, state.ErrCursorPruned)
 }
+
+func TestRecentSkipsHarnessEventsAndReturnsOldestFirst(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := context.Background()
+	first := f.appendEvent(t, "agent.state")
+	f.appendEvent(t, "harness.text")
+	f.appendEvent(t, "harness.tool_started")
+	second := f.appendEvent(t, "ticket.created")
+	f.appendEvent(t, "harness.tool_ended")
+	third := f.appendEvent(t, "ticket.updated")
+
+	got, err := f.Events.Recent(ctx, 2)
+	require.NoError(t, err)
+	assert.Equal(t, []int64{second, third}, seqs(got))
+	got, err = f.Events.Recent(ctx, 0)
+	require.NoError(t, err)
+	assert.Equal(t, []int64{first, second, third}, seqs(got))
+}

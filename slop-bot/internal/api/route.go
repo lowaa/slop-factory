@@ -29,8 +29,17 @@ const (
 // which control.Params gives in the same order.
 type Route[In, Out any] struct {
 	RPC *rpc.Method
+	// Method and Pattern are the legacy HTTP/JSON path the kanban UI still
+	// calls; empty means RPC only.
+	Method  string
+	Pattern string
 	// Query are the names control.Query may give the call.
 	Query []string
+	// Status is the legacy route's success status; 0 is 200.
+	Status int
+	// MaxBody overrides the default request body bound for a route whose
+	// request is larger than a hook, such as an image sent base64 in JSON.
+	MaxBody int64
 	// Stream: the answer is Out values for as long as the daemon keeps it
 	// open.
 	Stream bool

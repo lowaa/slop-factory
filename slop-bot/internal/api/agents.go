@@ -89,6 +89,10 @@ type Message struct {
 	Body      string    `json:"body"`
 	Status    string    `json:"status"`
 	CreatedAt time.Time `json:"created_at"`
+	// Ticket is the ticket the sending/receiving agent belongs to, when known.
+	Ticket string `json:"ticket,omitempty"`
+	// Answerable says the peer agent is still live and can receive a reply.
+	Answerable bool `json:"answerable"`
 }
 
 // NewAsk is a question an agent asks.

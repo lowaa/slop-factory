@@ -44,6 +44,12 @@ const (
 	// TicketServiceUpdateTicketProcedure is the fully-qualified name of the TicketService's
 	// UpdateTicket RPC.
 	TicketServiceUpdateTicketProcedure = "/slopbot.v1.TicketService/UpdateTicket"
+	// TicketServiceDeleteTicketProcedure is the fully-qualified name of the TicketService's
+	// DeleteTicket RPC.
+	TicketServiceDeleteTicketProcedure = "/slopbot.v1.TicketService/DeleteTicket"
+	// TicketServiceReviewDecisionProcedure is the fully-qualified name of the TicketService's
+	// ReviewDecision RPC.
+	TicketServiceReviewDecisionProcedure = "/slopbot.v1.TicketService/ReviewDecision"
 	// TicketServiceAssignTicketProcedure is the fully-qualified name of the TicketService's
 	// AssignTicket RPC.
 	TicketServiceAssignTicketProcedure = "/slopbot.v1.TicketService/AssignTicket"
@@ -70,6 +76,9 @@ type TicketServiceClient interface {
 	ListTickets(context.Context, *connect.Request[v1.ListTicketsRequest]) (*connect.Response[v1.ListTicketsResponse], error)
 	GetTicket(context.Context, *connect.Request[v1.GetTicketRequest]) (*connect.Response[v1.GetTicketResponse], error)
 	UpdateTicket(context.Context, *connect.Request[v1.UpdateTicketRequest]) (*connect.Response[v1.UpdateTicketResponse], error)
+	DeleteTicket(context.Context, *connect.Request[v1.DeleteTicketRequest]) (*connect.Response[v1.DeleteTicketResponse], error)
+	// ReviewDecision records a person's decision on a workflow ticket.
+	ReviewDecision(context.Context, *connect.Request[v1.ReviewDecisionRequest]) (*connect.Response[v1.ReviewDecisionResponse], error)
 	AssignTicket(context.Context, *connect.Request[v1.AssignTicketRequest]) (*connect.Response[v1.AssignTicketResponse], error)
 	CommentOnTicket(context.Context, *connect.Request[v1.CommentOnTicketRequest]) (*connect.Response[v1.CommentOnTicketResponse], error)
 	AddBlocker(context.Context, *connect.Request[v1.AddBlockerRequest]) (*connect.Response[v1.AddBlockerResponse], error)
@@ -114,6 +123,18 @@ func NewTicketServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 			httpClient,
 			baseURL+TicketServiceUpdateTicketProcedure,
 			connect.WithSchema(ticketServiceMethods.ByName("UpdateTicket")),
+			connect.WithClientOptions(opts...),
+		),
+		deleteTicket: connect.NewClient[v1.DeleteTicketRequest, v1.DeleteTicketResponse](
+			httpClient,
+			baseURL+TicketServiceDeleteTicketProcedure,
+			connect.WithSchema(ticketServiceMethods.ByName("DeleteTicket")),
+			connect.WithClientOptions(opts...),
+		),
+		reviewDecision: connect.NewClient[v1.ReviewDecisionRequest, v1.ReviewDecisionResponse](
+			httpClient,
+			baseURL+TicketServiceReviewDecisionProcedure,
+			connect.WithSchema(ticketServiceMethods.ByName("ReviewDecision")),
 			connect.WithClientOptions(opts...),
 		),
 		assignTicket: connect.NewClient[v1.AssignTicketRequest, v1.AssignTicketResponse](
@@ -161,6 +182,8 @@ type ticketServiceClient struct {
 	listTickets     *connect.Client[v1.ListTicketsRequest, v1.ListTicketsResponse]
 	getTicket       *connect.Client[v1.GetTicketRequest, v1.GetTicketResponse]
 	updateTicket    *connect.Client[v1.UpdateTicketRequest, v1.UpdateTicketResponse]
+	deleteTicket    *connect.Client[v1.DeleteTicketRequest, v1.DeleteTicketResponse]
+	reviewDecision  *connect.Client[v1.ReviewDecisionRequest, v1.ReviewDecisionResponse]
 	assignTicket    *connect.Client[v1.AssignTicketRequest, v1.AssignTicketResponse]
 	commentOnTicket *connect.Client[v1.CommentOnTicketRequest, v1.CommentOnTicketResponse]
 	addBlocker      *connect.Client[v1.AddBlockerRequest, v1.AddBlockerResponse]
@@ -187,6 +210,16 @@ func (c *ticketServiceClient) GetTicket(ctx context.Context, req *connect.Reques
 // UpdateTicket calls slopbot.v1.TicketService.UpdateTicket.
 func (c *ticketServiceClient) UpdateTicket(ctx context.Context, req *connect.Request[v1.UpdateTicketRequest]) (*connect.Response[v1.UpdateTicketResponse], error) {
 	return c.updateTicket.CallUnary(ctx, req)
+}
+
+// DeleteTicket calls slopbot.v1.TicketService.DeleteTicket.
+func (c *ticketServiceClient) DeleteTicket(ctx context.Context, req *connect.Request[v1.DeleteTicketRequest]) (*connect.Response[v1.DeleteTicketResponse], error) {
+	return c.deleteTicket.CallUnary(ctx, req)
+}
+
+// ReviewDecision calls slopbot.v1.TicketService.ReviewDecision.
+func (c *ticketServiceClient) ReviewDecision(ctx context.Context, req *connect.Request[v1.ReviewDecisionRequest]) (*connect.Response[v1.ReviewDecisionResponse], error) {
+	return c.reviewDecision.CallUnary(ctx, req)
 }
 
 // AssignTicket calls slopbot.v1.TicketService.AssignTicket.
@@ -225,6 +258,9 @@ type TicketServiceHandler interface {
 	ListTickets(context.Context, *connect.Request[v1.ListTicketsRequest]) (*connect.Response[v1.ListTicketsResponse], error)
 	GetTicket(context.Context, *connect.Request[v1.GetTicketRequest]) (*connect.Response[v1.GetTicketResponse], error)
 	UpdateTicket(context.Context, *connect.Request[v1.UpdateTicketRequest]) (*connect.Response[v1.UpdateTicketResponse], error)
+	DeleteTicket(context.Context, *connect.Request[v1.DeleteTicketRequest]) (*connect.Response[v1.DeleteTicketResponse], error)
+	// ReviewDecision records a person's decision on a workflow ticket.
+	ReviewDecision(context.Context, *connect.Request[v1.ReviewDecisionRequest]) (*connect.Response[v1.ReviewDecisionResponse], error)
 	AssignTicket(context.Context, *connect.Request[v1.AssignTicketRequest]) (*connect.Response[v1.AssignTicketResponse], error)
 	CommentOnTicket(context.Context, *connect.Request[v1.CommentOnTicketRequest]) (*connect.Response[v1.CommentOnTicketResponse], error)
 	AddBlocker(context.Context, *connect.Request[v1.AddBlockerRequest]) (*connect.Response[v1.AddBlockerResponse], error)
@@ -265,6 +301,18 @@ func NewTicketServiceHandler(svc TicketServiceHandler, opts ...connect.HandlerOp
 		TicketServiceUpdateTicketProcedure,
 		svc.UpdateTicket,
 		connect.WithSchema(ticketServiceMethods.ByName("UpdateTicket")),
+		connect.WithHandlerOptions(opts...),
+	)
+	ticketServiceDeleteTicketHandler := connect.NewUnaryHandler(
+		TicketServiceDeleteTicketProcedure,
+		svc.DeleteTicket,
+		connect.WithSchema(ticketServiceMethods.ByName("DeleteTicket")),
+		connect.WithHandlerOptions(opts...),
+	)
+	ticketServiceReviewDecisionHandler := connect.NewUnaryHandler(
+		TicketServiceReviewDecisionProcedure,
+		svc.ReviewDecision,
+		connect.WithSchema(ticketServiceMethods.ByName("ReviewDecision")),
 		connect.WithHandlerOptions(opts...),
 	)
 	ticketServiceAssignTicketHandler := connect.NewUnaryHandler(
@@ -313,6 +361,10 @@ func NewTicketServiceHandler(svc TicketServiceHandler, opts ...connect.HandlerOp
 			ticketServiceGetTicketHandler.ServeHTTP(w, r)
 		case TicketServiceUpdateTicketProcedure:
 			ticketServiceUpdateTicketHandler.ServeHTTP(w, r)
+		case TicketServiceDeleteTicketProcedure:
+			ticketServiceDeleteTicketHandler.ServeHTTP(w, r)
+		case TicketServiceReviewDecisionProcedure:
+			ticketServiceReviewDecisionHandler.ServeHTTP(w, r)
 		case TicketServiceAssignTicketProcedure:
 			ticketServiceAssignTicketHandler.ServeHTTP(w, r)
 		case TicketServiceCommentOnTicketProcedure:
@@ -348,6 +400,14 @@ func (UnimplementedTicketServiceHandler) GetTicket(context.Context, *connect.Req
 
 func (UnimplementedTicketServiceHandler) UpdateTicket(context.Context, *connect.Request[v1.UpdateTicketRequest]) (*connect.Response[v1.UpdateTicketResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.v1.TicketService.UpdateTicket is not implemented"))
+}
+
+func (UnimplementedTicketServiceHandler) DeleteTicket(context.Context, *connect.Request[v1.DeleteTicketRequest]) (*connect.Response[v1.DeleteTicketResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.v1.TicketService.DeleteTicket is not implemented"))
+}
+
+func (UnimplementedTicketServiceHandler) ReviewDecision(context.Context, *connect.Request[v1.ReviewDecisionRequest]) (*connect.Response[v1.ReviewDecisionResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.v1.TicketService.ReviewDecision is not implemented"))
 }
 
 func (UnimplementedTicketServiceHandler) AssignTicket(context.Context, *connect.Request[v1.AssignTicketRequest]) (*connect.Response[v1.AssignTicketResponse], error) {

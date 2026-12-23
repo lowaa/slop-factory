@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -29,6 +30,7 @@ func TestEmptyConfigGetsEveryDefault(t *testing.T) {
 	assert.Equal(t, 12, c.Concurrency.MaxLive)
 	assert.Equal(t, 1, c.Concurrency.Urgent.MaxActive)
 	assert.False(t, c.Autonomy.Enabled)
+	assert.False(t, c.AutoMergeDefault)
 	assert.Equal(t, 50, c.AutonomyBudget())
 	assert.Equal(t, 3, c.Agents.Nudges)
 	assert.Equal(t, 15*time.Minute, c.Agents.StallAfter.D())
@@ -51,6 +53,7 @@ workspace_dir: ~/ws
 briefing_path: briefing.md
 default_harness: codex
 agents_may_set_urgent: false
+auto_merge_default: true
 ticketing: {system: local}
 repos:
   - {name: slop-factory, path: /src/slop-factory}
@@ -62,6 +65,7 @@ harnesses:
   agy: {driver: tui, permissive: false, model: gemini-x}
   pi:
 agents: {nudges: 5, stall_after: 30m, ask_reminder_after: 2h, attach_lease: 1m, move_grace: 2m, auto_move: {after: 45m, to: [codex, pi]}}
+workflow: {roles: {lead: {harness: codex, model: lead-model, effort: high}, dev: {model: dev-model}, review: {model: review-model}}}
 retention: {transcripts: 72h, events: 48h, state_changes: 12h, messages: 6h, agents: 96h}
 doctor: {require: [gh, shellcheck]}
 `)
@@ -69,6 +73,7 @@ doctor: {require: [gh, shellcheck]}
 	assert.Equal(t, "/home/u/ws", c.WorkspaceDir)
 	assert.Equal(t, "/etc/sb/briefing.md", c.BriefingPath, "relative to the config file's directory")
 	assert.False(t, *c.AgentsMaySetUrgent)
+	assert.True(t, c.AutoMergeDefault)
 	r, ok := c.Repo("rel")
 	require.True(t, ok)
 	assert.Equal(t, "/etc/rel", r.Path)
@@ -79,6 +84,11 @@ doctor: {require: [gh, shellcheck]}
 	assert.False(t, *c.Harnesses["agy"].Permissive)
 	assert.Equal(t, "gemini-x", c.Harnesses["agy"].Model)
 	assert.Empty(t, c.Harnesses["pi"].Model)
+	assert.Equal(t, "codex", c.Workflow.Roles.Lead.Harness)
+	assert.Equal(t, "lead-model", c.Workflow.Roles.Lead.Model)
+	assert.Equal(t, "high", c.Workflow.Roles.Lead.Effort)
+	assert.Equal(t, "dev-model", c.Workflow.Roles.Dev.Model)
+	assert.Equal(t, "review-model", c.Workflow.Roles.Review.Model)
 	assert.Equal(t, []string{"gh", "shellcheck"}, c.Doctor.Require)
 	assert.Equal(t, 30*time.Minute, c.Agents.StallAfter.D())
 	assert.Equal(t, time.Minute, c.Agents.AttachLease.D())
@@ -247,4 +257,52 @@ func TestArtifactQuotasMustBePositive(t *testing.T) {
 		_, err := parse(t, yaml)
 		assert.ErrorContains(t, err, "artifacts.max_bytes")
 	}
+}
+
+func TestRepoRootsDiscoversImmediateGitCheckouts(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	root := filepath.Join(dir, "src")
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "alpha", ".git"), 0o755))
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "beta", ".git"), 0o755))
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "not-a-repo"), 0o755))
+	raw := fmt.Sprintf("workspace_dir: %s\nrepo_roots: [%s]\n", filepath.Join(dir, "ws"), root)
+	c, err := Parse([]byte(raw), dir, "/home/ada")
+	require.NoError(t, err)
+	r, ok := c.Repo("alpha")
+	require.True(t, ok)
+	assert.Equal(t, filepath.Join(root, "alpha"), r.Path)
+	r, ok = c.Repo("beta")
+	require.True(t, ok)
+	assert.Equal(t, filepath.Join(root, "beta"), r.Path)
+	_, ok = c.Repo("not-a-repo")
+	assert.False(t, ok)
+}
+
+// A checkout cloned after the config loaded is not in the discovered list,
+// but Repo resolves it greedily under repo_roots so filing and worktrees find
+// it without a reload. A name with no real git checkout there stays unknown,
+// and the greedy lookup adds nothing to the list.
+func TestRepoGreedyResolvesCheckoutsClonedAfterLoad(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	root := filepath.Join(dir, "src")
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "alpha", ".git"), 0o755))
+	raw := fmt.Sprintf("workspace_dir: %s\nrepo_roots: [%s]\n", filepath.Join(dir, "ws"), root)
+	c, err := Parse([]byte(raw), dir, "/home/ada")
+	require.NoError(t, err)
+	require.Len(t, c.Repos, 1) // only alpha, discovered at load
+
+	// beta appears after load; not-a-repo has no git checkout.
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "beta", ".git"), 0o755))
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "not-a-repo"), 0o755))
+
+	r, ok := c.Repo("beta")
+	require.True(t, ok, "a checkout cloned after load resolves greedily")
+	assert.Equal(t, filepath.Join(root, "beta"), r.Path)
+	_, ok = c.Repo("not-a-repo")
+	assert.False(t, ok, "a directory with no git checkout is still unknown")
+	_, ok = c.Repo("gamma")
+	assert.False(t, ok, "a name with nothing on disk is still unknown")
+	assert.Len(t, c.Repos, 1, "the greedy lookup mutates nothing")
 }

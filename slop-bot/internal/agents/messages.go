@@ -10,6 +10,7 @@ import (
 	"github.com/lowaa/go-statechart/chartactor"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentfsm"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
+	"github.com/lowaa/slop-factory/slop-bot/internal/briefing"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/ident"
@@ -56,15 +57,18 @@ type tellReq struct {
 
 func (m *Manager) tell(ctx context.Context, req *tellReq) (*state.Message, error) {
 	from := req.from
-	if req.interrupt && !from.IsUser() {
-		return nil, fmt.Errorf("%w: --interrupt", ErrUserOnly)
-	}
 	if req.to == "user" {
+		if req.interrupt && !from.IsUser() {
+			return nil, fmt.Errorf("%w: --interrupt", ErrUserOnly)
+		}
 		return m.tellTheUser(ctx, from, req.text)
 	}
 	a, err := m.resolveAgent(ctx, req.to)
 	if err != nil {
 		return nil, err
+	}
+	if req.interrupt && !from.IsUser() && !m.leadMayInterrupt(ctx, from, a) {
+		return nil, fmt.Errorf("%w: --interrupt", ErrUserOnly)
 	}
 	msg, err := m.enqueueTell(ctx, req, a.ID)
 	if err != nil {
@@ -72,6 +76,25 @@ func (m *Manager) tell(ctx context.Context, req *tellReq) (*state.Message, error
 	}
 	m.notifyMessage(ctx, a.ID, a.Ticket, msg.From, req.interrupt)
 	return msg, nil
+}
+
+// leadMayInterrupt reports whether from is the live lead of the epic that
+// owns target's ticket: a lead may interrupt its own children, so a wedged
+// tool doesn't have to wait for a person. Everything else stays user-only.
+func (m *Manager) leadMayInterrupt(ctx context.Context, from ident.Principal, target *state.Agent) bool {
+	if from.Agent == "" || from.Ticket == "" || from.Ticket == target.Ticket {
+		return false
+	}
+	src, ok := m.agentOf(from.Agent)
+	if !ok || src.ticket != from.Ticket {
+		return false
+	}
+	t, err := m.opts.Tickets.Get(ctx, target.Ticket)
+	if err != nil || t.Parent != from.Ticket {
+		return false
+	}
+	wf, err := m.opts.State.Workflow.Find(ctx, from.Ticket)
+	return err == nil && wf != nil && wf.Kind == "epic" && wf.Role == briefing.RoleLead
 }
 
 // SendMessage sends user text without answering any question or authorising an action.

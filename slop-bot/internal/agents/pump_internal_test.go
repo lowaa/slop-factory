@@ -52,6 +52,17 @@ func TestNoticesAndUserNotesSayWhatHappened(t *testing.T) {
 		assert.Contains(t, got, want, "note %d", note)
 		assert.Contains(t, got, "agent a1 (ticket t-a1)")
 	}
+	stalled := a.userText(agentfsm.TellUser{Note: agentfsm.UserStalled, Detail: "15m", Tool: "bash"})
+	assert.Contains(t, stalled, "last tool: bash")
+}
+
+func TestRunningToolTracksTheCommandAndProgressKeepsIt(t *testing.T) {
+	t.Parallel()
+	last := trackRunningTool("", &harness.Event{Kind: harness.ToolStarted, Tool: "bash", Text: "docker build --no-cache ."})
+	assert.Equal(t, "bash: docker build --no-cache .", last)
+	last = trackRunningTool(last, &harness.Event{Kind: harness.ToolProgress, Tool: "bash"})
+	assert.Equal(t, "bash: docker build --no-cache .", last)
+	assert.Empty(t, trackRunningTool(last, &harness.Event{Kind: harness.ToolEnded, Tool: "bash"}))
 }
 
 // Each harness event is the machine's of the same meaning, stamped with

@@ -2787,7 +2787,7 @@ const file_sloptickets_v1_tickets_proto_rawDesc = "" +
 	"\x06values\x18\x01 \x03(\tR\x06values\">\n" +
 	"\fUrgentChange\x12\x16\n" +
 	"\x06urgent\x18\x01 \x01(\bR\x06urgent\x12\x16\n" +
-	"\x06reason\x18\x02 \x01(\tR\x06reason\"\xd4\x05\n" +
+	"\x06reason\x18\x02 \x01(\tR\x06reason\"\xda\x05\n" +
 	"\x13UpdateTicketRequest\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12)\n" +
@@ -2820,7 +2820,7 @@ const file_sloptickets_v1_tickets_proto_rawDesc = "" +
 	"_if_statusB\r\n" +
 	"\v_if_versionB\n" +
 	"\n" +
-	"\b_comment\"F\n" +
+	"\b_commentJ\x04\b\x11\x10\x12\"F\n" +
 	"\x14UpdateTicketResponse\x12.\n" +
 	"\x06ticket\x18\x01 \x01(\v2\x16.sloptickets.v1.TicketR\x06ticket\"\xaa\x01\n" +
 	"\x13AssignTicketRequest\x12\x1d\n" +

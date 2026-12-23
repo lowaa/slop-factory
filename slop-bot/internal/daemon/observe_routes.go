@@ -95,6 +95,8 @@ type transcriptQuery struct {
 	follow bool
 	// after resumes a follow: only entries past this position are sent.
 	after int
+	// before pages backwards: only entries before this position are sent.
+	before int
 }
 
 func parseTranscriptQuery(r *control.Request) (*transcriptQuery, error) {
@@ -106,7 +108,7 @@ func parseTranscriptQuery(r *control.Request) (*transcriptQuery, error) {
 	for _, n := range []struct {
 		name string
 		to   *int
-	}{{"tail", &tq.tail}, {"after", &tq.after}} {
+	}{{"tail", &tq.tail}, {"after", &tq.after}, {"before", &tq.before}} {
 		if v := q.Get(n.name); v != "" {
 			if *n.to, err = strconv.Atoi(v); err != nil || *n.to < 0 {
 				return nil, fmt.Errorf("%w: %s: %q isn't a count", control.ErrBadRequest, n.name, v)
@@ -127,7 +129,7 @@ func parseTranscriptQuery(r *control.Request) (*transcriptQuery, error) {
 func (tq *transcriptQuery) view(entries []transcript.Entry, first int, initial bool) []api.TranscriptEntry {
 	out := make([]api.TranscriptEntry, 0, len(entries))
 	for i, e := range entries {
-		if pos := first + i; pos > tq.after {
+		if pos := first + i; pos > tq.after && (tq.before == 0 || pos < tq.before) {
 			out = append(out, api.TranscriptEntry{Pos: pos, Entry: e})
 		}
 	}

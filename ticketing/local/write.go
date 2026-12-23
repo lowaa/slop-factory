@@ -3,6 +3,7 @@ package local
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/sqlitex"
@@ -289,4 +290,55 @@ func (s *System) comment(ctx context.Context, tx *sqlitex.Tx, by ident.Principal
 		return nil, err
 	}
 	return row, s.event(ctx, tx, a, tickets.EventCommented, n)
+}
+
+// Delete removes a local ticket and its comments, blockers and event rows.
+// Only the user may delete, and only a ticket with no child tickets; an
+// agent's ticket under an epic is left to be cancelled until the epic is
+// dealt with. It returns tickets.ErrNotFound when the ticket doesn't exist.
+func (s *System) Delete(ctx context.Context, by ident.Principal, id ident.TicketID) error {
+	if !by.IsUser() {
+		return tickets.ErrUserOnly
+	}
+	n, err := s.parseID(id)
+	if err != nil {
+		return err
+	}
+	return s.write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
+		var exists int
+		if err := tx.NewRaw("SELECT EXISTS(SELECT 1 FROM tickets WHERE id = ?)", n).Scan(ctx, &exists); err != nil {
+			return err
+		}
+		if exists == 0 {
+			return fmt.Errorf("%w: ticket %s", tickets.ErrNotFound, id)
+		}
+		var children int
+		if err := tx.NewRaw("SELECT count(*) FROM tickets WHERE parent_id = ?", n).Scan(ctx, &children); err != nil {
+			return err
+		}
+		if children > 0 {
+			return fmt.Errorf("%w: ticket %s has %d child ticket(s); delete them first", tickets.ErrInvalid, id, children)
+		}
+		// Comments and events written on other tickets reference this one
+		// through author_ticket/by_ticket, so delete those too or the
+		// foreign keys block removing a ticket that ever commented on its
+		// parent.
+		for _, q := range []string{
+			"DELETE FROM remote_comments WHERE ticket_id = ? OR author_ticket = ?",
+			"DELETE FROM remote_tickets WHERE ticket_id = ?",
+			"DELETE FROM comments WHERE ticket_id = ? OR author_ticket = ?",
+			"DELETE FROM blockers WHERE ticket_id = ? OR blocker_id = ?",
+			"DELETE FROM events WHERE ticket_id = ? OR by_ticket = ?",
+			"DELETE FROM tickets WHERE id = ?",
+		} {
+			args := []any{n}
+			if strings.Contains(q, " OR ") {
+				args = []any{n, n}
+			}
+			if _, err := tx.NewRaw(q, args...).Exec(ctx); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }

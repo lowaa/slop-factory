@@ -601,6 +601,8 @@ func (m *Manager) tellUserOnce(ctx context.Context, from ident.AgentID, body str
 
 // queueUserNote is tellUser, giving back a failure to queue the message:
 // one not queued isn't logged as told.
+// queueUserNote is tellUser, giving back a failure to queue the message:
+// one not queued isn't logged as told.
 func (m *Manager) queueUserNote(ctx context.Context, from ident.AgentID, body string) error {
 	if _, err := m.opts.State.Messages.Enqueue(ctx, userNote(from, body)); err != nil {
 		return err
@@ -628,6 +630,32 @@ func userNote(from ident.AgentID, body string) *state.NewMessage {
 		sender = state.AgentParty(from)
 	}
 	return &state.NewMessage{From: sender, To: state.UserParty, Kind: state.KindSystem, Body: body}
+}
+
+// notifyStall tells the epic lead when one of its child agents goes quiet
+// mid-turn, so the lead can interrupt or steer it without waiting for a
+// person. Tickets without a parent or workflow lead don't take this path.
+func (m *Manager) notifyStall(ctx context.Context, from ident.AgentID, ticket ident.TicketID, after, tool string) error {
+	t, err := m.opts.Tickets.Get(ctx, ticket)
+	if err != nil || t.Parent == "" {
+		return nil
+	}
+	et, err := m.opts.Tickets.Get(ctx, t.Parent)
+	if err != nil {
+		return nil
+	}
+	ewf, err := m.opts.State.Workflow.Find(ctx, t.Parent)
+	if err != nil || ewf == nil {
+		return nil
+	}
+	last := ""
+	if tool != "" {
+		last = fmt.Sprintf(" (last tool: %s)", tool)
+	}
+	msg := fmt.Sprintf("Agent %s on child ticket %s has gone quiet for %s mid-turn%s. "+
+		"If it is stuck in a tool, `slop-bot tell --interrupt %s \"...\"` stops the turn and steers it; "+
+		"otherwise check what is blocking it.", from, ticket, after, last, from)
+	return m.notifyOwner(ctx, ident.UserPrincipal(), et, ewf, briefing.RoleLead, msg)
 }
 
 // newAgentID is t<ticket>-<64 random bits>: unique across every machine

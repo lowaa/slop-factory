@@ -308,7 +308,14 @@ func (a *agent) owedBy(f agentfsm.Effect) []*owed {
 		}
 		return []*owed{op}
 	case agentfsm.TellUser:
-		return []*owed{a.userNoteOp(a.userText(e), mayRepeat(e.Note))}
+		ops := []*owed{a.userNoteOp(a.userText(e), mayRepeat(e.Note))}
+		if e.Note == agentfsm.UserStalled {
+			id, tk := a.id, a.ticket
+			ops = append(ops, &owed{what: "telling the ticket's lead it stalled", do: func(ctx context.Context) error {
+				return d.host.notifyStall(ctx, id, tk, e.Detail, e.Tool)
+			}})
+		}
+		return ops
 	case agentfsm.Record:
 		return []*owed{a.recordOp(e)}
 	case agentfsm.Requeue:
@@ -655,8 +662,12 @@ func (a *agent) userText(t agentfsm.TellUser) string {
 	id, tk := a.id, a.ticket
 	switch t.Note {
 	case agentfsm.UserStalled:
-		return fmt.Sprintf("%s%s%s mid-turn: `slop-bot events` shows its last activity, "+
-			"and `slop-bot tell --interrupt %s ...` stops the turn and steers it.", noticeHead(id, tk), quietNotice, t.Detail, id)
+		last := ""
+		if t.Tool != "" {
+			last = fmt.Sprintf(" (last tool: %s)", t.Tool)
+		}
+		return fmt.Sprintf("%s%s%s mid-turn%s: `slop-bot events` shows its last activity, "+
+			"and `slop-bot tell --interrupt %s ...` stops the turn and steers it.", noticeHead(id, tk), quietNotice, t.Detail, last, id)
 	case agentfsm.UserTurnFailed:
 		return fmt.Sprintf("%s%s%s", noticeHead(id, tk), failedNotice, t.Detail)
 	case agentfsm.UserNudgedOut:

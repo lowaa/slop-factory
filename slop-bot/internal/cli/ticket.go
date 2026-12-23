@@ -33,6 +33,7 @@ func (a *app) ticketCmd() *cobra.Command {
 		a.ticketCreateCmd(), a.ticketListCmd(), a.ticketShowCmd(), a.ticketSetCmd(),
 		a.ticketAssignCmd(), a.ticketCommentCmd(), a.ticketBlockCmd(true), a.ticketBlockCmd(false),
 		a.ticketCancelCmd(), a.ticketRefreshReviewsCmd(), a.ticketMoveCmd(),
+		a.ticketDecisionCmd("approve"), a.ticketDecisionCmd("request-changes"),
 	)
 	return agentCmd(c)
 }
@@ -72,6 +73,7 @@ func (a *app) ticketCreateCmd() *cobra.Command {
 	var in api.NewTicket
 	var spec specFlags
 	var bodyFile string
+	var autoMerge bool
 	c := &cobra.Command{
 		Use:   "create --title <title>",
 		Short: "File a ticket",
@@ -80,6 +82,9 @@ func (a *app) ticketCreateCmd() *cobra.Command {
 			var err error
 			if in.Body, err = readBody(in.Body, bodyFile); err != nil {
 				return err
+			}
+			if cmd.Flags().Changed("auto-merge") {
+				in.AutoMerge = &autoMerge
 			}
 			in.Agent = spec.spec()
 			t, err := call(a, cmd, api.CreateTicketRoute, &in)
@@ -94,7 +99,9 @@ func (a *app) ticketCreateCmd() *cobra.Command {
 	f.StringVar(&in.Body, "body", "", "the ticket's description")
 	f.StringVar(&bodyFile, "body-file", "", "read the description from a file (- for stdin)")
 	f.StringVar(&in.Status, "status", "", "starting status: preparing (default) or open")
-	f.BoolVar(&in.AutoMerge, "auto-merge", false, "let the agent merge without a person (user only)")
+	f.StringVar(&in.Kind, "kind", "", "team-workflow kind: epic (lead intake, default) or task (dev-ready)")
+	f.StringVar(&in.Parent, "parent", "", "parent epic ticket id for a task")
+	f.BoolVar(&autoMerge, "auto-merge", false, "let the agent merge without a person (user only; default from config auto_merge_default)")
 	f.BoolVar(&in.Urgent, "urgent", false, "put it in the urgent pool (agents: only for something breaking the pipeline)")
 	f.StringVar(&in.UrgentReason, "reason", "", "why it's urgent (required for agents)")
 	f.BoolVar(&in.Background, "background", false, "run it only on spare capacity, after other work")
@@ -158,10 +165,10 @@ func (a *app) ticketShowCmd() *cobra.Command {
 
 // setFlags are `ticket set`'s flags; only those given change the ticket.
 type setFlags struct {
-	title, body, bodyFile, status, reason string
-	autoMerge, urgent, background         bool
-	repos, needs                          []string
-	spec                                  specFlags
+	title, body, bodyFile, status, reason, comment string
+	autoMerge, urgent, background                  bool
+	repos, needs                                   []string
+	spec                                           specFlags
 }
 
 // change builds the edit from the flags the user gave.
@@ -179,6 +186,9 @@ func (s *setFlags) change(f *pflag.FlagSet) (*api.TicketChange, error) {
 	}
 	if f.Changed("status") {
 		ch.Status = &s.status
+	}
+	if f.Changed("comment") {
+		ch.Comment = &s.comment
 	}
 	ch.Agent = s.spec.change(f)
 	if f.Changed("auto-merge") {
@@ -239,6 +249,7 @@ func (a *app) ticketSetCmd() *cobra.Command {
 	f.StringVar(&s.body, "body", "", "new description")
 	f.StringVar(&s.bodyFile, "body-file", "", "read the new description from a file (- for stdin)")
 	f.StringVar(&s.status, "status", "", "new status")
+	f.StringVar(&s.comment, "comment", "", "comment to post with the change")
 	f.BoolVar(&s.autoMerge, "auto-merge", false, "let the agent merge without a person (user only)")
 	f.BoolVar(&s.urgent, "urgent", false, "set or clear urgent (--urgent=false)")
 	f.StringVar(&s.reason, "reason", "", "why it's urgent (required for agents)")
@@ -332,6 +343,30 @@ func (a *app) ticketCancelCmd() *cobra.Command {
 			return err
 		},
 	})
+}
+
+func (a *app) ticketDecisionCmd(action string) *cobra.Command {
+	var comment string
+	use := map[string]string{"approve": "approve", "request-changes": "request-changes"}[action]
+	short := map[string]string{
+		"approve":         "Approve a ticket waiting for review (an epic human review, or a task human override; tasks review automatically)",
+		"request-changes": "Request changes on a ticket waiting for review (epic human review, or a task human override)",
+	}[action]
+	c := &cobra.Command{
+		Use:   use + " <id>",
+		Short: short,
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			t, err := call(a, cmd, api.ReviewDecisionRoute, &api.ReviewDecision{Action: action, Comment: comment}, control.Params(args[0]))
+			if err != nil {
+				return err
+			}
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s: %s\n", t.ID, map[string]string{"approve": "approved", "request-changes": "changes requested"}[action])
+			return err
+		},
+	}
+	c.Flags().StringVar(&comment, "comment", "", "optional comment for the ticket")
+	return agentCmd(c)
 }
 
 func (a *app) ticketRefreshReviewsCmd() *cobra.Command {

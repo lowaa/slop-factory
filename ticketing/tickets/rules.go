@@ -181,6 +181,10 @@ func CheckChange(by ident.Principal, cfg *Config, cur *Ticket, change *TicketCha
 	if err := CheckPrincipal(by); err != nil {
 		return err
 	}
+	parent := cur.Parent
+	if parent == "" {
+		parent = change.ParentTicket
+	}
 	if err := checkPreconditions(by, cur, change); err != nil {
 		return err
 	}
@@ -195,7 +199,7 @@ func CheckChange(by ident.Principal, cfg *Config, cur *Ticket, change *TicketCha
 		return nil
 	}
 	if !by.IsUser() {
-		if err := checkAgentChange(by, cur, change); err != nil {
+		if err := checkAgentChange(by, cur, change, parent); err != nil {
 			return err
 		}
 	}
@@ -215,10 +219,30 @@ func CheckChange(by ident.Principal, cfg *Config, cur *Ticket, change *TicketCha
 			return err
 		}
 	}
-	if change.Status != nil {
+	return checkStatusChange(by, cur, change, parent)
+}
+
+// checkStatusChange allows a parent agent to close its child done once the
+// child's work is finished (a merged PR awaiting the lead's close), even when
+// the child never left preparing/open/in_progress. Blockers still gate it;
+// non-parents and the user keep the ordinary transitions.
+func checkStatusChange(by ident.Principal, cur *Ticket, change *TicketChange, parent ident.TicketID) error {
+	if change.Status == nil {
+		return nil
+	}
+	parentClose := !by.IsUser() && *change.Status == StatusDone && parent == by.Ticket &&
+		onlyStatusComment(change) && unfinishedWork(cur.Status)
+	if !parentClose {
 		return checkTransition(cur, *change.Status)
 	}
+	if len(cur.BlockedBy) > 0 {
+		return fmt.Errorf("%w: %s waits on %d open blocker(s)", ErrBlocked, cur.ID, len(cur.BlockedBy))
+	}
 	return nil
+}
+
+func unfinishedWork(status Status) bool {
+	return status == StatusPreparing || status == StatusOpen || status == StatusInProgress
 }
 
 // checkPreconditions judges what holds whatever the change is: its
@@ -241,12 +265,15 @@ func checkPreconditions(by ident.Principal, cur *Ticket, change *TicketChange) e
 }
 
 // checkAgentChange is what an agent may not change that the user may.
-func checkAgentChange(by ident.Principal, cur *Ticket, change *TicketChange) error {
+func checkAgentChange(by ident.Principal, cur *Ticket, change *TicketChange, parent ident.TicketID) error {
 	// Before editability, so an agent reopening its finished ticket hears
 	// that reopening is the user's, not that the ticket isn't its to edit.
 	if change.Status != nil {
-		if err := checkStatusAuthority(by, cur, *change.Status); err != nil {
+		if err := checkStatusAuthority(by, cur, *change.Status, parent); err != nil {
 			return err
+		}
+		if *change.Status == StatusDone && parent == by.Ticket && onlyStatusComment(change) {
+			return nil
 		}
 	}
 	if !AgentMayEdit(by, cur) {
@@ -294,7 +321,7 @@ func changesScope(c *TicketChange) bool {
 // user's too: a discussion is a risky decision waiting for a person, and an
 // agent that took its ticket out (or walked it on to done) would skip the
 // review the discussion exists for.
-func checkStatusAuthority(by ident.Principal, cur *Ticket, to Status) error {
+func checkStatusAuthority(by ident.Principal, cur *Ticket, to Status, parent ident.TicketID) error {
 	if by.IsUser() || to == cur.Status {
 		return nil
 	}
@@ -304,10 +331,20 @@ func checkStatusAuthority(by ident.Principal, cur *Ticket, to Status) error {
 	if cur.Status == StatusDiscussion {
 		return fmt.Errorf("%w: taking %s out of discussion", ErrUserOnly, cur.ID)
 	}
-	if by.Ticket != cur.ID && to != StatusCancelled {
-		return fmt.Errorf("%w (%s to %s)", ErrStatusNotPermitted, cur.ID, to)
+	if by.Ticket != cur.ID {
+		if parent == by.Ticket && to == StatusDone {
+			return nil
+		}
+		if to != StatusCancelled {
+			return fmt.Errorf("%w (%s to %s)", ErrStatusNotPermitted, cur.ID, to)
+		}
 	}
 	return nil
+}
+
+func onlyStatusComment(c *TicketChange) bool {
+	return c.Title == nil && c.Body == nil && c.Agent == nil && c.AutoMerge == nil &&
+		c.Urgent == nil && c.Background == nil && c.Repos == nil
 }
 
 func checkTransition(cur *Ticket, to Status) error {
@@ -321,6 +358,9 @@ func checkTransition(cur *Ticket, to Status) error {
 	// work started before, so a ticket that waits on something waits, even
 	// one blocked mid-work and coming back from a discussion.
 	if to == StatusInProgress && cur.Status != StatusInProgress && len(cur.BlockedBy) > 0 {
+		return fmt.Errorf("%w: %s waits on %d open blocker(s)", ErrBlocked, cur.ID, len(cur.BlockedBy))
+	}
+	if to == StatusDone && cur.Status != StatusDone && len(cur.BlockedBy) > 0 {
 		return fmt.Errorf("%w: %s waits on %d open blocker(s)", ErrBlocked, cur.ID, len(cur.BlockedBy))
 	}
 	return nil

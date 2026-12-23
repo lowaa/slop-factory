@@ -125,6 +125,27 @@ func TestTicketsSurviveAReopen(t *testing.T) {
 	assert.Equal(t, work, got)
 }
 
+// A child ticket that commented on its parent leaves a comment row whose
+// author_ticket points at the child; deleting the child must clear that row
+// rather than hit the foreign key and fail.
+func TestDeletingATicketClearsItsCommentsOnOtherTickets(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	b := &backend{path: filepath.Join(t.TempDir(), "x.db"), clock: clock.NewFake(t0)}
+	s := b.open(t)
+	parent, err := s.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: "epic"})
+	require.NoError(t, err)
+	child, err := s.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: "child"})
+	require.NoError(t, err)
+	_, err = s.Comment(ctx, ident.AgentPrincipal("t2-a", child.ID), parent.ID, "done on the child")
+	require.NoError(t, err)
+
+	require.NoError(t, s.Delete(ctx, ident.UserPrincipal(), child.ID))
+	got, err := s.Get(ctx, parent.ID)
+	require.NoError(t, err)
+	assert.Empty(t, got.Comments)
+}
+
 // A cursor past the end of this feed came from another database (or a
 // restored backup); following it would silently skip that many events.
 func TestStartRefusesACursorPastTheEnd(t *testing.T) {

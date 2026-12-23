@@ -70,6 +70,12 @@ var watchGolden = []struct {
 	{api.EventWarning, `{"text":"the driver looks wrong"}`},
 	{api.EventPermissionAsked, `{"tool":"Bash"}`},
 	{api.EventPermissionClosed, `{"text":"denied by the user: not that one"}`},
+	{api.EventTicketCreated, `{"kind":"created","by":{"kind":"user"}}`},
+	{api.EventTicketUpdated, `{"kind":"updated","by":{"kind":"agent","agent":"t1-aaaaaa","ticket":"T-1"}}`},
+	{api.EventTicketAssigned, `{"kind":"assigned","by":{"kind":"user"}}`},
+	{api.EventTicketCommented, `{"kind":"commented","by":{"kind":"user"}}`},
+	{api.EventTicketBlockersChanged, `{"kind":"blockers_changed","by":{"kind":"agent","agent":"t1-aaaaaa","ticket":"T-1"}}`},
+	{api.EventTicketUnblocked, `{"kind":"unblocked","by":{"kind":"agent","agent":"t1-aaaaaa","ticket":"T-1"}}`},
 	{"agent.from_the_future", `{"a":1,  "b":["x"]}`},
 }
 

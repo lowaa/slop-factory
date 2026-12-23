@@ -13,3 +13,11 @@ breaking:
   ignore:
     - proto/slopbot/web
     - proto/slopbot/controltest
+  ignore_only:
+    # CreateTicketRequest.auto_merge is promoted from implicit to explicit
+    # presence (bool -> optional bool) so an omitted value can fall back to
+    # config's auto_merge_default while an explicit false still overrides it.
+    # The field number, name and wire encoding are unchanged: old clients
+    # encode/decode exactly as before, and new clients may send presence.
+    FIELD_SAME_CARDINALITY:
+      - proto/slopbot/v1/ticket.proto

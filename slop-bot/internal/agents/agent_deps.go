@@ -69,6 +69,7 @@ type agentHost interface {
 	appendEvent(ctx context.Context, typ string, agent ident.AgentID, ticket ident.TicketID, payload any) error
 	queueUserNote(ctx context.Context, from ident.AgentID, body string) error
 	queueUserNoteOnce(ctx context.Context, from ident.AgentID, body string) error
+	notifyStall(ctx context.Context, from ident.AgentID, ticket ident.TicketID, after, tool string) error
 	reportLimit(ctx context.Context, name string, l *harness.Limit)
 	retain(ctx context.Context, id ident.AgentID)
 	cleanup(ctx context.Context, id ident.AgentID, ticket ident.TicketID, keepWorktrees bool)

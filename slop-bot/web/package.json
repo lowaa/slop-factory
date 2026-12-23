@@ -1,0 +1,26 @@
+{
+  "name": "slop-bot-web",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "Kanban web UI for the slop-bot daemon's /v1 ticket API.",
+  "scripts": {
+    "dev": "vite",
+    "mock": "node mock/server.mjs",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "../../node_modules/.bin/playwright test",
+    "test:desktop": "../../node_modules/.bin/playwright test --project=desktop",
+    "test:mobile": "../../node_modules/.bin/playwright test --project=mobile"
+  },
+  "devDependencies": {
+    "sass": "^1.109.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.4"
+  },
+  "dependencies": {
+    "dompurify": "^3.5.1",
+    "marked": "^18.4.2"
+  }
+}

@@ -324,6 +324,12 @@ type TicketChange struct {
 	// move can't land without the comment that explains it, nor the comment
 	// without the move. It is judged as Comment judges one.
 	Comment *string
+	// ParentTicket is set by the daemon from the workflow row for a parent
+	// agent closing its child's ticket; ticketing has no other way to know
+	// the workflow parent of a human-filed task. It only supplies the
+	// parent relation for the narrow parent-close rule, never authority on
+	// its own.
+	ParentTicket ident.TicketID
 }
 
 // UrgentChange sets or clears the Urgent flag. Setting it records Reason;

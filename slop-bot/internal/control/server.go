@@ -54,10 +54,11 @@ type Server struct {
 
 // RouteInfo is a registered route, as Routes lists it.
 type RouteInfo struct {
-	Procedure   string
-	Who         api.Who
-	Stream      bool
-	Unversioned bool
+	Procedure       string
+	Method, Pattern string
+	Who             api.Who
+	Stream          bool
+	Unversioned     bool
 }
 
 // NewServer makes a server whose routes are added with Handle and
@@ -134,6 +135,17 @@ func (s *Server) refusal(req *Request, err error) (*ErrorCode, string) {
 // answer with the error, so the client sees the stream lost.
 func (s *Server) streamFailed(r *Request, err error) {
 	s.logger.Warn("control: a stream failed", logx.Route, r.route, logx.RequestID, r.ID, logx.Err, err)
+}
+
+// Handler returns the registered routes as an http.Handler, versioned and
+// ready for another listener (the optional TCP web listener). auth wraps the
+// routes to set the request principal; nil leaves every request as it comes.
+func (s *Server) Handler(auth func(http.Handler) http.Handler) http.Handler {
+	h := http.Handler(s.mux)
+	if auth != nil {
+		h = auth(h)
+	}
+	return s.versioned(h)
 }
 
 // Start serves on l, authenticating every request with resolver.

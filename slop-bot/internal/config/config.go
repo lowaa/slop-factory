@@ -35,21 +35,26 @@ type Config struct {
 	// agents' to work. Blank means the OS user name.
 	User string `yaml:"user"`
 	// BriefingPath is the user's own briefing. Empty means none.
-	BriefingPath       string                    `yaml:"briefing_path"`
-	DefaultHarness     string                    `yaml:"default_harness"`
-	AgentsMaySetUrgent *bool                     `yaml:"agents_may_set_urgent"`
-	Ticketing          Ticketing                 `yaml:"ticketing"`
-	Repos              []Repo                    `yaml:"repos"`
-	Concurrency        Concurrency               `yaml:"concurrency"`
-	Debt               Debt                      `yaml:"debt"`
-	Autonomy           Autonomy                  `yaml:"autonomy"`
-	Harnesses          map[string]*HarnessConfig `yaml:"harnesses"`
-	Agents             Agents                    `yaml:"agents"`
-	Artifacts          ArtifactLimits            `yaml:"artifacts"`
-	Retention          Retention                 `yaml:"retention"`
-	Web                Web                       `yaml:"web"`
-	Doctor             Doctor                    `yaml:"doctor"`
-	Host               Host                      `yaml:"host"`
+	BriefingPath       string `yaml:"briefing_path"`
+	DefaultHarness     string `yaml:"default_harness"`
+	AgentsMaySetUrgent *bool  `yaml:"agents_may_set_urgent"`
+	// AutoMergeDefault lets this installation's user-filed tickets start with
+	// AutoMerge on; children inherit it. Explicit per-ticket values still win.
+	AutoMergeDefault bool                      `yaml:"auto_merge_default"`
+	Ticketing        Ticketing                 `yaml:"ticketing"`
+	Repos            []Repo                    `yaml:"repos"`
+	RepoRoots        []string                  `yaml:"repo_roots"`
+	Concurrency      Concurrency               `yaml:"concurrency"`
+	Debt             Debt                      `yaml:"debt"`
+	Autonomy         Autonomy                  `yaml:"autonomy"`
+	Harnesses        map[string]*HarnessConfig `yaml:"harnesses"`
+	Agents           Agents                    `yaml:"agents"`
+	Artifacts        ArtifactLimits            `yaml:"artifacts"`
+	Workflow         Workflow                  `yaml:"workflow"`
+	Retention        Retention                 `yaml:"retention"`
+	Web              Web                       `yaml:"web"`
+	Doctor           Doctor                    `yaml:"doctor"`
+	Host             Host                      `yaml:"host"`
 	// LogLevel is the daemon's: debug, info, warn or error. SLOP_BOT_LOG
 	// overrides it for one run.
 	LogLevel string `yaml:"log_level"`
@@ -68,9 +73,20 @@ type Config struct {
 }
 
 type Web struct {
-	Enabled        bool   `yaml:"enabled"`
-	Listen         string `yaml:"listen"`
+	Enabled bool   `yaml:"enabled"`
+	Listen  string `yaml:"listen"`
+	// ExternalOrigin is the public https origin when the listener is
+	// behind a proxy: the web API's Host check accepts it.
 	ExternalOrigin string `yaml:"external_origin"`
+	// UIDir is the built kanban UI to serve at /kanban/; blank serves
+	// the embedded UI if one is built in.
+	UIDir string `yaml:"ui_dir"`
+	// Token is the optional bearer token for the kanban REST API and
+	// webhook paths. Blank leaves the API open to loopback clients.
+	Token               string   `yaml:"token"`
+	GitHubWebhookSecret string   `yaml:"github_webhook_secret"`
+	GitHubWebhookPath   string   `yaml:"github_webhook_path"`
+	PollInterval        Duration `yaml:"poll_interval"`
 }
 
 // Address requires an explicit IP so DNS and an omitted host cannot turn
@@ -192,6 +208,11 @@ type Concurrency struct {
 	MaxLive    int        `yaml:"max_live"`
 	Urgent     Pool       `yaml:"urgent"`
 	Background Background `yaml:"background"`
+	// Leads, Devs and Reviewers are the team workflow's per-role pools;
+	// they only apply while workflow.enabled is on.
+	Leads     Pool `yaml:"leads"`
+	Devs      Pool `yaml:"devs"`
+	Reviewers Pool `yaml:"reviewers"`
 }
 
 // Background bounds background tickets, which run only on spare capacity.
@@ -215,6 +236,31 @@ type Autonomy struct {
 	// TicketsPerAgent multiplies the number of agent slots into the budget of
 	// outstanding agent-created tickets.
 	TicketsPerAgent int `yaml:"tickets_per_agent"`
+}
+
+// Workflow turns on the lead/dev/reviewer team workflow. Off by default:
+// an installation that never opts in keeps the single-agent-per-ticket flow.
+type Workflow struct {
+	Enabled            bool          `yaml:"enabled"`
+	LeadInstructions   string        `yaml:"lead_instructions"`
+	DevInstructions    string        `yaml:"dev_instructions"`
+	ReviewInstructions string        `yaml:"review_instructions"`
+	Roles              WorkflowRoles `yaml:"roles"`
+}
+
+// WorkflowRoles overrides the agent spec for each team-workflow role when
+// the ticket itself leaves that field blank. Per-ticket values still win.
+type WorkflowRoles struct {
+	Lead   RoleSpec `yaml:"lead"`
+	Dev    RoleSpec `yaml:"dev"`
+	Review RoleSpec `yaml:"review"`
+}
+
+// RoleSpec is a role's default harness, model and effort.
+type RoleSpec struct {
+	Harness string `yaml:"harness"`
+	Model   string `yaml:"model"`
+	Effort  string `yaml:"effort"`
 }
 
 // HarnessConfig is one harness as this machine runs it.
@@ -250,18 +296,21 @@ const (
 	DefaultLogLevel        = "info"
 	DefaultMaxActive       = 4
 	DefaultUrgentMaxActive = 1
+	DefaultRoleMaxActive   = 4
 	// DefaultMaxWeeklyUsage leaves a fifth of the week for feature work.
 	DefaultMaxWeeklyUsage = 80.0
 	// DefaultLivePerActive is max_live's default as a multiple of
 	// max_active: room for idle agents to wait without being parked.
-	DefaultLivePerActive    = 3
-	DefaultTicketsPerAgent  = 10
-	DefaultNudges           = 3
-	DefaultStallAfter       = 15 * time.Minute
-	DefaultAskReminderAfter = 24 * time.Hour
-	DefaultAttachLease      = 30 * time.Second
-	DefaultMoveGrace        = 5 * time.Minute
-	DefaultRetention        = 90 * 24 * time.Hour
+	DefaultLivePerActive     = 3
+	DefaultTicketsPerAgent   = 10
+	DefaultNudges            = 3
+	DefaultStallAfter        = 15 * time.Minute
+	DefaultAskReminderAfter  = 24 * time.Hour
+	DefaultAttachLease       = 30 * time.Second
+	DefaultMoveGrace         = 5 * time.Minute
+	DefaultGitHubWebhookPath = "/hooks/github"
+	DefaultPollInterval      = 2 * time.Minute
+	DefaultRetention         = 90 * 24 * time.Hour
 )
 
 // UserName is who slop-bot runs for: the config's user, or the OS user.
@@ -299,6 +348,9 @@ type Agents struct {
 	MoveGrace Duration `yaml:"move_grace"`
 	// AutoMove moves a ticket off a harness held by its plan limit.
 	AutoMove AutoMove `yaml:"auto_move"`
+	// Env is extra environment for every agent process (overrides the
+	// daemon's environment; the agent token still wins).
+	Env map[string]string `yaml:"env"`
 }
 
 // AutoMove moves a started ticket whose harness has been held by its plan
@@ -461,6 +513,9 @@ func (c *Config) applyDefaults() {
 	orDefault(c, "artifacts.total_bytes", &c.Artifacts.TotalBytes, 10<<30)
 	orDefault(c, "concurrency.max_active", &c.Concurrency.MaxActive, DefaultMaxActive)
 	orDefault(c, "concurrency.urgent.max_active", &c.Concurrency.Urgent.MaxActive, DefaultUrgentMaxActive)
+	orDefault(c, "concurrency.leads.max_active", &c.Concurrency.Leads.MaxActive, DefaultRoleMaxActive)
+	orDefault(c, "concurrency.devs.max_active", &c.Concurrency.Devs.MaxActive, DefaultRoleMaxActive)
+	orDefault(c, "concurrency.reviewers.max_active", &c.Concurrency.Reviewers.MaxActive, DefaultRoleMaxActive)
 	orDefault(c, "concurrency.background.max_weekly_usage", &c.Concurrency.Background.MaxWeeklyUsage, DefaultMaxWeeklyUsage)
 	orDefault(c, "autonomy.tickets_per_agent", &c.Autonomy.TicketsPerAgent, DefaultTicketsPerAgent)
 	c.defaultHarnesses()
@@ -469,6 +524,8 @@ func (c *Config) applyDefaults() {
 	orDefault(c, "agents.ask_reminder_after", &c.Agents.AskReminderAfter, Duration(DefaultAskReminderAfter))
 	orDefault(c, "agents.attach_lease", &c.Agents.AttachLease, Duration(DefaultAttachLease))
 	orDefault(c, "agents.move_grace", &c.Agents.MoveGrace, Duration(DefaultMoveGrace))
+	orDefault(c, "web.github_webhook_path", &c.Web.GitHubWebhookPath, DefaultGitHubWebhookPath)
+	orDefault(c, "web.poll_interval", &c.Web.PollInterval, Duration(DefaultPollInterval))
 	orDefault(c, "retention.default", &c.Retention.Default, Duration(DefaultRetention))
 	for _, r := range c.retentions() {
 		if r.name != "agents" && r.name != "default" {
@@ -551,6 +608,11 @@ func (c *Config) resolvePaths(dir, home string) error {
 			return fmt.Errorf("config: %s: %w", name, err)
 		}
 	}
+	for i := range c.RepoRoots {
+		if c.RepoRoots[i], err = ExpandPath(c.RepoRoots[i], dir, home); err != nil {
+			return fmt.Errorf("config: repo_roots[%d]: %w", i, err)
+		}
+	}
 	for i := range c.Repos {
 		for j := range c.Repos[i].Triggers {
 			t := &c.Repos[i].Triggers[j].Ticket
@@ -563,7 +625,50 @@ func (c *Config) resolvePaths(dir, home string) error {
 			return fmt.Errorf("config: repos[%d].path: %w", i, err)
 		}
 	}
+	c.discoverRepos()
 	return nil
+}
+
+// discoverRepos adds git checkouts directly under repo_roots to the repo
+// lookup, so a new repo needs no config edit: explicit repos win, and a name
+// or path already listed is skipped.
+func (c *Config) discoverRepos() {
+	if len(c.RepoRoots) == 0 {
+		return
+	}
+	names := map[string]bool{}
+	paths := map[string]bool{}
+	for i := range c.Repos {
+		names[c.Repos[i].Name] = true
+		paths[filepath.Clean(c.Repos[i].Path)] = true
+	}
+	add := func(path string) {
+		name := filepath.Base(path)
+		if CheckRepoName(name) != nil || names[name] || paths[filepath.Clean(path)] {
+			return
+		}
+		if _, err := os.Stat(filepath.Join(path, ".git")); err != nil {
+			return
+		}
+		names[name], paths[filepath.Clean(path)] = true, true
+		c.Repos = append(c.Repos, Repo{Name: name, Path: filepath.Clean(path)})
+	}
+	for _, root := range c.RepoRoots {
+		if _, err := os.Stat(filepath.Join(root, ".git")); err == nil {
+			add(root)
+			continue
+		}
+		entries, err := os.ReadDir(root)
+		if err != nil {
+			continue
+		}
+		for _, entry := range entries {
+			path := filepath.Join(root, entry.Name())
+			if st, err := os.Stat(path); err == nil && st.IsDir() {
+				add(path)
+			}
+		}
+	}
 }
 
 // ExpandPath is how the config reads a path: "~" and "~/" are home, and a
@@ -593,6 +698,7 @@ func (c *Config) validate() error {
 	c.validateHarnesses(v)
 	c.validateTicketing(v)
 	c.validateRepos(v)
+	c.validateWeb(v)
 	c.validateLimits(v)
 	c.validateHost(v)
 	if _, err := logx.ParseLevel(c.LogLevel); err != nil {
@@ -652,6 +758,15 @@ func (c *Config) validateTicketing(v *validation) {
 		}
 	default:
 		v.add("ticketing.system: %q isn't a ticketing system (have: local, github, slop-tickets)", t.System)
+	}
+}
+
+func (c *Config) validateWeb(v *validation) {
+	if !strings.HasPrefix(c.Web.GitHubWebhookPath, "/") {
+		v.add("web.github_webhook_path: %q must start with /", c.Web.GitHubWebhookPath)
+	}
+	if c.Web.PollInterval < 0 {
+		v.add("web.poll_interval: must not be negative")
 	}
 }
 
@@ -774,11 +889,24 @@ func (c *Config) validateConcurrency(v *validation) {
 	if c.Concurrency.Urgent.MaxActive < 0 {
 		v.add("concurrency.urgent.max_active: must not be negative (0 turns the urgent pool off)")
 	}
+	for key, n := range map[string]int{
+		"concurrency.leads.max_active":     c.Concurrency.Leads.MaxActive,
+		"concurrency.devs.max_active":      c.Concurrency.Devs.MaxActive,
+		"concurrency.reviewers.max_active": c.Concurrency.Reviewers.MaxActive,
+	} {
+		if n < 1 {
+			v.add("%s: must be at least 1", key)
+		}
+	}
 	if u := c.Concurrency.Background.MaxWeeklyUsage; !(u > 0 && u <= 100) {
 		v.add("concurrency.background.max_weekly_usage: %v isn't a percentage above 0, up to 100", u)
 	}
 	if c.Concurrency.MaxLive < c.Slots() {
-		v.add("concurrency.max_live: %d is below max_active + urgent.max_active (%d)", c.Concurrency.MaxLive, c.Slots())
+		if c.Workflow.Enabled {
+			v.add("concurrency.max_live: %d is below the slot total (%d)", c.Concurrency.MaxLive, c.Slots())
+		} else {
+			v.add("concurrency.max_live: %d is below max_active + urgent.max_active (%d)", c.Concurrency.MaxLive, c.Slots())
+		}
 	}
 }
 
@@ -858,9 +986,16 @@ func ShortDuration(d time.Duration) string {
 	return s
 }
 
-// Slots is every agent slot, normal and urgent: what the autonomy budget
-// scales with.
-func (c *Config) Slots() int { return c.Concurrency.MaxActive + c.Concurrency.Urgent.MaxActive }
+// Slots is every agent slot: normal and urgent, plus the team workflow's
+// role pools while it is on. What the autonomy budget scales with and
+// max_live must cover.
+func (c *Config) Slots() int {
+	slots := c.Concurrency.MaxActive + c.Concurrency.Urgent.MaxActive
+	if c.Workflow.Enabled {
+		slots += c.Concurrency.Leads.MaxActive + c.Concurrency.Devs.MaxActive + c.Concurrency.Reviewers.MaxActive
+	}
+	return slots
+}
 
 // AutonomyBudget is the most outstanding agent-created tickets allowed.
 func (c *Config) AutonomyBudget() int { return c.Autonomy.TicketsPerAgent * c.Slots() }
@@ -886,12 +1021,34 @@ func CheckRepoName(name string) error {
 	return nil
 }
 
-// Repo looks a repo up by name.
+// Repo looks a repo up by name. A name the list doesn't have is resolved
+// greedily under repo_roots, so a checkout cloned since the config loaded is
+// found without a reload; a name that resolves to no real git checkout there
+// is still unknown.
 func (c *Config) Repo(name string) (*Repo, bool) {
 	for i := range c.Repos {
 		if c.Repos[i].Name == name {
 			return &c.Repos[i], true
 		}
+	}
+	return c.greedyRepo(name)
+}
+
+// greedyRepo resolves name under repo_roots without adding it to the list:
+// <root>/<name> when that directory holds a git checkout. It mutates nothing,
+// so it is safe to call concurrently, and the scan only runs for a name the
+// list doesn't have, which is rare in normal use (discoverRepos adds the
+// roots' checkouts at load).
+func (c *Config) greedyRepo(name string) (*Repo, bool) {
+	if CheckRepoName(name) != nil || len(c.RepoRoots) == 0 {
+		return nil, false
+	}
+	for _, root := range c.RepoRoots {
+		path := filepath.Join(root, name)
+		if _, err := os.Stat(filepath.Join(path, ".git")); err != nil {
+			continue
+		}
+		return &Repo{Name: name, Path: path}, true
 	}
 	return nil, false
 }

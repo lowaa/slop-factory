@@ -3,6 +3,7 @@ package agents
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentfsm"
@@ -32,7 +33,7 @@ func (a *agent) pump(w *agentWork, s *session, gen int) {
 		}
 		stall := arm()
 		events := s.conv.Events()
-		warned := map[string]bool{}
+		run := &pumpRun{a: a, ctx: ctx, s: s, gen: gen, warned: map[string]bool{}}
 		for {
 			select {
 			case ev, ok := <-events:
@@ -46,22 +47,54 @@ func (a *agent) pump(w *agentWork, s *session, gen int) {
 				// Pending from the read to the machine having it: see caughtUp.
 				n := a.inPump.read()
 				stall = arm()
-				a.warnUser(ctx, warned, &ev)
-				a.permissionEvent(ctx, s, &ev)
-				if e := a.harnessEvent(ctx, gen, &ev); e != nil {
-					a.handle(ctx, e)
-				}
+				run.handle(&ev)
 				a.inPump.done(n)
 			case <-stall:
 				stall = arm()
 				if _, current := a.currentSession(gen); current {
-					a.handle(ctx, agentfsm.StallDue{When: a.now(), After: stallAfter})
+					a.handle(ctx, agentfsm.StallDue{When: a.now(), After: stallAfter, Tool: run.lastTool})
 				}
 			case <-ctx.Done():
 				return nil, false
 			}
 		}
 	})
+}
+
+// pumpRun is one pump's state across its events: the warned set, the tool
+// still running and when its progress was last logged.
+type pumpRun struct {
+	a               *agent
+	ctx             context.Context
+	s               *session
+	gen             int
+	warned          map[string]bool
+	lastTool        string
+	lastProgressLog time.Time
+}
+
+// handle applies one conversation event: track the running tool, log a
+// throttled liveness beat for tool progress, and hand the rest to the machine.
+func (r *pumpRun) handle(ev *harness.Event) {
+	r.lastTool = trackRunningTool(r.lastTool, ev)
+	switch ev.Kind {
+	case harness.ToolStarted:
+		r.lastProgressLog = r.a.now().At
+	case harness.ToolProgress:
+		when := r.a.now()
+		if when.At.Sub(r.lastProgressLog) >= toolProgressLogEvery {
+			r.lastProgressLog = when.At
+			r.a.harnessEvent(r.ctx, r.gen, ev)
+		} else if e := r.a.machineEvent(r.ctx, agentfsm.Conv{When: when, Gen: r.gen}, ev); e != nil {
+			r.a.handle(r.ctx, e)
+		}
+		return
+	}
+	r.a.warnUser(r.ctx, r.warned, ev)
+	r.a.permissionEvent(r.ctx, r.s, ev)
+	if e := r.a.harnessEvent(r.ctx, r.gen, ev); e != nil {
+		r.a.handle(r.ctx, e)
+	}
 }
 
 // caughtUp waits until the events the pumps have read have reached the
@@ -119,7 +152,7 @@ func (a *agent) machineEvent(ctx context.Context, cv agentfsm.Conv, ev *harness.
 		return agentfsm.Ready{Conv: cv}
 	case harness.TurnStarted:
 		return agentfsm.TurnStarted{Conv: cv, Refining: a.refining(ctx)}
-	case harness.ToolStarted, harness.ToolEnded, harness.Text:
+	case harness.ToolStarted, harness.ToolProgress, harness.ToolEnded, harness.Text:
 		// Only a stalled agent moves on it, to refining or working: the
 		// ticket is read only then.
 		return agentfsm.Progress{Conv: cv, Refining: a.status.Load().State == state.StateStalled && a.refining(ctx)}
@@ -197,6 +230,33 @@ const eventTextLimit = 2000
 // driver (driverkit.Drift), which only the user can act on, and the event
 // log it also goes to is read only once something has gone wrong. One that
 // couldn't be queued isn't marked told: the next like it tries again.
+// toolProgressLogEvery bounds how often a running tool's output is written
+// to the event log; it still resets the stall timer on every update.
+const toolProgressLogEvery = 30 * time.Second
+
+// trackRunningTool remembers the tool that started and hasn't ended yet, so
+// a stall report can name it and what it is running; a turn's edges clear it.
+func trackRunningTool(last string, ev *harness.Event) string {
+	switch ev.Kind {
+	case harness.ToolStarted:
+		return toolLabel(ev.Tool, ev.Text)
+	case harness.ToolEnded, harness.TurnStarted, harness.TurnEnded:
+		return ""
+	}
+	return last
+}
+
+func toolLabel(tool, detail string) string {
+	detail = strings.Join(strings.Fields(detail), " ")
+	if detail == "" {
+		return tool
+	}
+	if r := []rune(detail); len(r) > 120 {
+		detail = string(r[:117]) + "..."
+	}
+	return tool + ": " + detail
+}
+
 func (a *agent) warnUser(ctx context.Context, warned map[string]bool, ev *harness.Event) {
 	if ev.Kind != harness.Warning || warned[ev.Text] {
 		return

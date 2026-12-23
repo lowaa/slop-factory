@@ -46,7 +46,8 @@ message TranscriptEntry {
   // Its position in the whole transcript, from 1.
   int64 pos = 1;
   google.protobuf.Timestamp at = 2;
-  // "user", "assistant", "tool_call", "tool_result" or "usage".
+  // "user", "assistant", "tool_call", "tool_result", "usage" or
+  // "turn_stats".
   string kind = 3;
   string text = 4;
   string tool = 5;
@@ -56,6 +57,28 @@ message TranscriptEntry {
   Usage usage = 8;
   // How many bytes of text were cut.
   int64 truncated = 9;
+  // The model and timing detail on a turn_stats entry.
+  TurnStats stats = 10;
+}
+
+// TurnStats is what the harness recorded about one model call: the model
+// that actually answered, the backend it ran on, and its speed.
+message TurnStats {
+  repeated string models = 1;
+  repeated string backends = 2;
+  double duration_ms = 3;
+  double ttft_ms = 4;
+  double decode_rate = 5;
+  double prefill_rate = 6;
+  double prefill_ms = 7;
+  double decode_ms = 8;
+  int64 tokens = 9;
+  int64 prompt_tokens = 10;
+  int64 cached_tokens = 11;
+  int64 computed_tokens = 12;
+  double cache_hit_percent = 13;
+  int64 reasoning_tokens = 14;
+  bool streamed = 15;
 }
 
 // Usage is the tokens one model call used; input excludes the cached parts.

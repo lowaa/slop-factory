@@ -147,7 +147,7 @@ func (p *pool) waits(pl state.Pool, id ident.AgentID, ticket ident.TicketID, har
 // its own), is dropped.
 func (m *Manager) loadQueue(ctx context.Context) error {
 	var ws []slotWait
-	for _, pool := range []state.Pool{state.PoolNormal, state.PoolUrgent} {
+	for _, pool := range append([]state.Pool{state.PoolNormal, state.PoolUrgent}, m.rolePools()...) {
 		places, err := m.opts.State.Queue.List(ctx, pool)
 		if err != nil {
 			return err

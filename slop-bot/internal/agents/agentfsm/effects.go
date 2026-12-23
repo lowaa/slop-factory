@@ -179,6 +179,8 @@ const (
 type TellUser struct {
 	Note   UserNote
 	Detail string
+	// Tool is the tool that was running when the agent went quiet, if known.
+	Tool string
 }
 
 // Record asks for an event in the agent's log (`slop-bot events`). A

@@ -25,6 +25,12 @@ service AgentService {
   rpc SetNote(SetNoteRequest) returns (SetNoteResponse) {
     option (caller) = CALLER_AGENT_ONLY;
   }
+  rpc Review(ReviewRequest) returns (ReviewResponse) {
+    option (caller) = CALLER_AGENT_ONLY;
+  }
+  rpc Wait(WaitRequest) returns (WaitResponse) {
+    option (caller) = CALLER_AGENT_ONLY;
+  }
 }
 
 message AskRequest {
@@ -62,3 +68,17 @@ message SetNoteRequest {
 }
 
 message SetNoteResponse {}
+
+message ReviewRequest {
+  string action = 1;
+  string pr = 2;
+  string note = 3;
+}
+
+message ReviewResponse {}
+
+message WaitRequest {
+  string note = 1;
+}
+
+message WaitResponse {}

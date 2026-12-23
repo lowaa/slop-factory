@@ -86,6 +86,12 @@ type Ticket struct {
 	// Harnesses are the agents the ticket has had, oldest first, on GET of
 	// one ticket only: where it ran, and where a move took it.
 	Harnesses []HarnessRun `json:"harnesses,omitempty"`
+	// Workflow is set when the opt-in team workflow has a record for the
+	// ticket: its kind, current role and stage, epic link and PR.
+	Workflow *Workflow `json:"workflow,omitempty"`
+	// GitHubIssue is set when the ticket is linked to a GitHub issue:
+	// title and body belong to GitHub and can't be edited here.
+	GitHubIssue *GitHubIssue `json:"github_issue,omitempty"`
 	// SpecError is set when the agent spec doesn't validate on this
 	// machine: the ticket won't be scheduled until it's fixed.
 	SpecError string    `json:"spec_error,omitempty"`
@@ -93,10 +99,30 @@ type Ticket struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
+// Workflow is a ticket's place in the lead/dev/reviewer workflow.
+type Workflow struct {
+	Kind   string `json:"kind"`
+	Role   string `json:"role"`
+	Stage  string `json:"stage"`
+	EpicID string `json:"epic_id,omitempty"`
+	Parent string `json:"parent,omitempty"`
+	PR     string `json:"pr,omitempty"`
+}
+
+// GitHubIssue links a ticket to a GitHub issue.
+type GitHubIssue struct {
+	Repo   string `json:"repo"`
+	Number int    `json:"number"`
+	URL    string `json:"url"`
+}
+
 // HarnessRun is one agent a ticket had.
 type HarnessRun struct {
-	Agent string    `json:"agent"`
-	Spec  AgentSpec `json:"spec"`
+	Agent string `json:"agent"`
+	// Role is the team-workflow role this session ran as (lead/dev/review),
+	// when known.
+	Role string    `json:"role,omitempty"`
+	Spec AgentSpec `json:"spec"`
 	// State is the agent's; Ended is set once it has ended.
 	State   string     `json:"state"`
 	Started time.Time  `json:"started"`
@@ -142,22 +168,29 @@ type Blockers struct {
 
 // NewTicket is a CreateTicket request.
 type NewTicket struct {
-	Title        string    `json:"title"`
-	Body         string    `json:"body,omitempty"`
-	Status       string    `json:"status,omitempty"`
-	Agent        AgentSpec `json:"agent"`
-	AutoMerge    bool      `json:"auto_merge,omitempty"`
-	Urgent       bool      `json:"urgent,omitempty"`
-	UrgentReason string    `json:"urgent_reason,omitempty"`
-	Background   bool      `json:"background,omitempty"`
-	Needs        []string  `json:"needs,omitempty"`
-	Repos        []string  `json:"repos,omitempty"`
-	BlockedOn    []string  `json:"blocked_on,omitempty"`
+	Title  string    `json:"title"`
+	Body   string    `json:"body,omitempty"`
+	Status string    `json:"status,omitempty"`
+	Agent  AgentSpec `json:"agent"`
+	// AutoMerge is a pointer so an omitted value can take config's
+	// auto_merge_default while an explicit false still overrides it.
+	AutoMerge    *bool    `json:"auto_merge,omitempty"`
+	Urgent       bool     `json:"urgent,omitempty"`
+	UrgentReason string   `json:"urgent_reason,omitempty"`
+	Background   bool     `json:"background,omitempty"`
+	Needs        []string `json:"needs,omitempty"`
+	Repos        []string `json:"repos,omitempty"`
+	BlockedOn    []string `json:"blocked_on,omitempty"`
 	// Assign, when true, assigns the ticket to slop-bot's user.
 	Assign bool `json:"assign,omitempty"`
 	// Debt are the debt log items the ticket pays down: open, and paid down
 	// by no other ticket. They close when it is done.
 	Debt []int64 `json:"debt,omitempty"`
+	// Kind and Parent are team-workflow hints for a human-filed ticket:
+	// epic (lead intake, the default) or task (dev-ready, optionally under
+	// a parent epic ticket).
+	Kind   string `json:"kind,omitempty"`
+	Parent string `json:"parent,omitempty"`
 }
 
 // TicketChange is an UpdateTicket request; absent fields are left alone.
@@ -172,6 +205,7 @@ type TicketChange struct {
 	Background   *bool            `json:"background,omitempty"`
 	Needs        *[]string        `json:"needs,omitempty"`
 	Repos        *[]string        `json:"repos,omitempty"`
+	Comment      *string          `json:"comment,omitempty"`
 }
 
 // Assign is an AssignTicket request. A blank Assignee unassigns; "me"
@@ -183,6 +217,13 @@ type Assign struct {
 // NewComment is a CommentOnTicket request.
 type NewComment struct {
 	Body string `json:"body"`
+}
+
+// ReviewDecision is a person's review decision on an epic or task waiting for
+// one.
+type ReviewDecision struct {
+	Action  string `json:"action"`
+	Comment string `json:"comment,omitempty"`
 }
 
 // NewBlocker is an AddBlocker request.

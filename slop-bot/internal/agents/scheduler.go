@@ -42,12 +42,13 @@ func (m *Manager) schedule() {
 				feed = nil
 				continue
 			}
+			m.recordTicketEvent(ctx, ev)
 			syncs.add(ev)
 			// Whatever else the feed has ready joins this pass: a burst of
 			// events about a few tickets is one sync each and one
 			// evaluation, not one per event, which over a remote system
 			// would be a round trip each.
-			if !syncs.drain(feed) {
+			if !syncs.drain(feed, func(ev tickets.TicketEvent) { m.recordTicketEvent(ctx, ev) }) {
 				feed = nil
 			}
 			m.syncPending(ctx, syncs)
@@ -102,8 +103,9 @@ func (s *syncState) add(ev tickets.TicketEvent) {
 }
 
 // drain adds what the feed has ready, up to feedDrainMax, without waiting,
-// and reports whether the feed is still open.
-func (s *syncState) drain(feed <-chan tickets.TicketEvent) bool {
+// and reports whether the feed is still open. each, when given, sees every
+// drained event too.
+func (s *syncState) drain(feed <-chan tickets.TicketEvent, each ...func(tickets.TicketEvent)) bool {
 	for range feedDrainMax {
 		select {
 		case ev, ok := <-feed:
@@ -111,6 +113,9 @@ func (s *syncState) drain(feed <-chan tickets.TicketEvent) bool {
 				return false
 			}
 			s.add(ev)
+			for _, fn := range each {
+				fn(ev)
+			}
 		default:
 			return true
 		}
@@ -268,14 +273,33 @@ func (m *Manager) sync(ctx context.Context, ticket ident.TicketID) error {
 	return nil
 }
 
-// startWork puts a's ticket in progress, if it is open and unblocked.
+// startWork puts a's ticket in progress when the agent's work has started:
+// an unblocked open ticket, or a workflow ticket in preparing whose role has
+// started its working stage.
 func (m *Manager) startWork(ctx context.Context, a *state.Agent, t *tickets.Ticket, whose string) {
-	if t.Status != tickets.StatusOpen || len(t.BlockedBy) > 0 {
+	if !m.ticketStartedWork(ctx, t) {
 		return
 	}
 	if _, err := m.advanceTo(ctx, ident.AgentPrincipal(a.ID, a.Ticket), t.ID, tickets.StatusInProgress, ""); err != nil {
 		m.opts.Logger.Debug("agents: starting "+whose+" work", "ticket", t.ID, "err", err)
 	}
+}
+
+// ticketStartedWork reports whether a live agent's ticket should move to
+// in_progress: an unblocked open ticket, or a workflow ticket in preparing
+// whose role has started its working stage.
+func (m *Manager) ticketStartedWork(ctx context.Context, t *tickets.Ticket) bool {
+	if len(t.BlockedBy) > 0 {
+		return false
+	}
+	if t.Status == tickets.StatusOpen {
+		return true
+	}
+	if t.Status != tickets.StatusPreparing || !m.cfg().Workflow.Enabled {
+		return false
+	}
+	wf, err := m.opts.State.Workflow.Find(ctx, t.ID)
+	return err == nil && workflowRoleWorking(wf)
 }
 
 // leftToItself reports whether agent id is finishing (its own done
@@ -455,7 +479,7 @@ func (m *Manager) offerNormal(ctx context.Context, canYield bool) (pending []off
 			pending = append(pending, offer{t: t, moved: moved[t.ID]})
 			continue
 		}
-		if m.offerStart(ctx, t, moved[t.ID]) && m.poolFor(t) == state.PoolNormal {
+		if m.offerStart(ctx, t, moved[t.ID]) && m.poolFor(ctx, t) == state.PoolNormal {
 			waits++
 		}
 	}
@@ -475,7 +499,7 @@ func (m *Manager) serve(id ident.AgentID) {
 // held, and reports whether t still waits for a slot: one held by its
 // harness's plan limit doesn't, since a slot wouldn't start it.
 func (m *Manager) offerStart(ctx context.Context, t *tickets.Ticket, moved bool) (waits bool) {
-	pool := m.poolFor(t)
+	pool := m.poolFor(ctx, t)
 	// Noted before admits, which reads it: a background ticket queues
 	// behind everyone.
 	m.background.note(t)
@@ -512,8 +536,26 @@ func (m *Manager) offerStart(ctx context.Context, t *tickets.Ticket, moved bool)
 	return !m.goStart(t.ID, pool, admit, func(ctx context.Context) { m.spawn(ctx, t, pool) })
 }
 
-// poolFor is the pool t's agent starts in.
-func (m *Manager) poolFor(t *tickets.Ticket) state.Pool {
+// poolFor is the pool t's agent starts in. With the team workflow on,
+// lead, dev and reviewer agents each have their own pool; without it the
+// ordinary urgent and normal pools are unchanged.
+func (m *Manager) poolFor(ctx context.Context, t *tickets.Ticket) state.Pool {
+	if m.cfg().Workflow.Enabled {
+		wf, err := m.opts.State.Workflow.Find(ctx, t.ID)
+		if err == nil {
+			if wf == nil {
+				return state.PoolLead
+			}
+			switch wf.Role {
+			case "lead":
+				return state.PoolLead
+			case "dev":
+				return state.PoolDev
+			case "review":
+				return state.PoolReview
+			}
+		}
+	}
 	if t.Urgent && m.cfg().UrgentPool() {
 		return state.PoolUrgent
 	}
@@ -571,7 +613,7 @@ func (m *Manager) eligible(ctx context.Context) (ts []*tickets.Ticket, moved map
 	}
 	ts = slices.DeleteFunc(ts, func(t *tickets.Ticket) bool {
 		if !m.strandedHere(t, moved[t.ID]) {
-			return !m.workable(t, moved[t.ID]) || (cordoned && !moved[t.ID])
+			return !m.isWorkable(ctx, t, moved[t.ID]) || (cordoned && !moved[t.ID])
 		}
 		if !starting[t.ID] {
 			m.letGo(ctx, t)
@@ -625,8 +667,15 @@ func (m *Manager) letGo(ctx context.Context, t *tickets.Ticket) {
 // wantsAgent reports whether t, as read, should have an agent started:
 // workable here, with no live agent, and not taken over by a person.
 func (m *Manager) wantsAgent(ctx context.Context, t *tickets.Ticket) bool {
+	if m.cfg().Workflow.Enabled {
+		if wf, err := m.opts.State.Workflow.Find(ctx, t.ID); err == nil && wf != nil && wf.Role == "" {
+			// A workflow row with no role is waiting on a person or the
+			// lead (approved/done), not on another agent.
+			return false
+		}
+	}
 	moved, err := m.moved(ctx, []*tickets.Ticket{t}, false)
-	if err != nil || !m.workable(t, moved[t.ID]) || m.lostAssignment(t) {
+	if err != nil || !m.isWorkable(ctx, t, moved[t.ID]) || m.lostAssignment(t) {
 		return false
 	}
 	taken, err := m.taken(ctx, t)
@@ -644,6 +693,10 @@ func (m *Manager) moved(ctx context.Context, ts []*tickets.Ticket, all bool) (ma
 	for _, t := range ts {
 		if all || t.Status == tickets.StatusInProgress || t.Status == tickets.StatusDiscussion || m.strandedHere(t, false) {
 			ids = append(ids, t.ID)
+			continue
+		}
+		if t.Status == tickets.StatusOpen && m.opts.State != nil && m.cfg().Workflow.Enabled {
+			ids = append(ids, t.ID)
 		}
 	}
 	if len(ids) == 0 {
@@ -659,8 +712,49 @@ func (m *Manager) moved(ctx context.Context, ts []*tickets.Ticket, all bool) (ma
 // workable reports whether t, as read, is work for an agent on this
 // machine: being prepared, open and unblocked, or moved mid-work (a moved
 // ticket's blockers are its new agent's to hear of, as its old one's
-// were), not claimed by another of the user's machines, and needing
-// nothing this host lacks unless it was moved here (strandedHere).
+// isWorkable is workable plus workflow exceptions: a submitted review
+// hand-off may start its reviewer while the ticket is still blocked, because
+// blockers gate the implementation/merge, not a second pair of eyes; and a
+// task review whose reviewer ended without recording a verdict is workable
+// again so the scheduler starts a fresh reviewer. A workflow task waiting in
+// preparing on a blocker must not start an agent or hold a worker slot. An
+// epic waiting on a human is role=lead, so it is untouched here.
+//
+// workable itself requires what this host provides, unless the ticket was
+// moved here, which parked its worktrees on this machine.
+func (m *Manager) blockedWorkflowTask(ctx context.Context, t *tickets.Ticket) bool {
+	if !m.cfg().Workflow.Enabled || t.Status != tickets.StatusPreparing || len(t.BlockedBy) == 0 {
+		return false
+	}
+	wf, err := m.opts.State.Workflow.Find(ctx, t.ID)
+	return err == nil && wf != nil && wf.Kind == "task"
+}
+
+func (m *Manager) isWorkable(ctx context.Context, t *tickets.Ticket, moved bool) bool {
+	if m.blockedWorkflowTask(ctx, t) {
+		return false
+	}
+	return m.workable(t, moved) || m.reviewNeedsAgent(ctx, t, moved)
+}
+
+// reviewNeedsAgent is the review-handoff exception: a submitted review may
+// start its reviewer while the ticket is still blocked, and a review-stage
+// ticket that lost its reviewer is workable again so a fresh one starts.
+func (m *Manager) reviewNeedsAgent(ctx context.Context, t *tickets.Ticket, moved bool) bool {
+	if !m.cfg().Workflow.Enabled {
+		return false
+	}
+	if t.Status == tickets.StatusInProgress {
+		return m.reviewStage(ctx, t)
+	}
+	return moved && t.Status == tickets.StatusOpen && len(t.BlockedBy) > 0 && m.reviewStage(ctx, t)
+}
+
+func (m *Manager) reviewStage(ctx context.Context, t *tickets.Ticket) bool {
+	wf, err := m.opts.State.Workflow.Find(ctx, t.ID)
+	return err == nil && wf != nil && wf.Role == "review" && (wf.Stage == "in_review" || wf.Stage == "reviewing")
+}
+
 func (m *Manager) workable(t *tickets.Ticket, moved bool) bool {
 	switch {
 	case t.Status == tickets.StatusInProgress || t.Status == tickets.StatusDiscussion:
@@ -694,7 +788,40 @@ func (m *Manager) admits(pool state.Pool) bool { return m.slots.admits(pool, "")
 
 // couldStartNew reports whether any pool would admit new work now.
 func (m *Manager) couldStartNew() bool {
-	return m.admits(state.PoolNormal) || (m.cfg().UrgentPool() && m.admits(state.PoolUrgent))
+	if m.admits(state.PoolNormal) || (m.cfg().UrgentPool() && m.admits(state.PoolUrgent)) {
+		return true
+	}
+	for _, p := range m.rolePools() {
+		if m.admits(p) {
+			return true
+		}
+	}
+	return false
+}
+
+// rolePools are the team workflow's pools while it is enabled.
+func (m *Manager) rolePools() []state.Pool {
+	if !m.cfg().Workflow.Enabled {
+		return nil
+	}
+	return []state.Pool{state.PoolLead, state.PoolDev, state.PoolReview}
+}
+
+// poolLimit is pool's max_active from the limits in force.
+func (m *Manager) poolLimit(pool state.Pool) int {
+	limits := m.concurrency()
+	switch pool {
+	case state.PoolUrgent:
+		return limits.Urgent.MaxActive
+	case state.PoolLead:
+		return limits.Leads.MaxActive
+	case state.PoolDev:
+		return limits.Devs.MaxActive
+	case state.PoolReview:
+		return limits.Reviewers.MaxActive
+	default:
+		return limits.MaxActive
+	}
 }
 
 // slotPool is the pool whose slots an agent of pool takes. With the urgent
@@ -703,6 +830,9 @@ func (m *Manager) couldStartNew() bool {
 // wait for a slot that can never free.
 func (m *Manager) slotPool(pool state.Pool) state.Pool {
 	if pool == state.PoolUrgent && !m.cfg().UrgentPool() {
+		return state.PoolNormal
+	}
+	if !m.cfg().Workflow.Enabled && (pool == state.PoolLead || pool == state.PoolDev || pool == state.PoolReview) {
 		return state.PoolNormal
 	}
 	return pool

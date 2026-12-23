@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -124,16 +125,17 @@ type Daemon struct {
 	live *liveconfig.Live
 
 	// Set by build.
-	startedAt   time.Time
-	server      *control.Server
-	agents      *agents.Manager
-	reviews     *reviews.Service
-	triggers    *triggers.Service
-	checks      *doctor.Monitor
-	guard       *toolGuard
-	transcripts *store.Library
-	archive     *store.Archive
-	harnesses   *Harnesses
+	startedAt      time.Time
+	server         *control.Server
+	attachmentsDir string
+	agents         *agents.Manager
+	reviews        *reviews.Service
+	triggers       *triggers.Service
+	checks         *doctor.Monitor
+	guard          *toolGuard
+	transcripts    *store.Library
+	archive        *store.Archive
+	harnesses      *Harnesses
 	// A reload can create the shared tmux server for either driver,
 	// and the hook hub when the first TUI harness is added.
 	tmuxHost *sessionhost.Tmux
@@ -346,7 +348,8 @@ func (d *Daemon) build(ctx context.Context) (*lifecycle.Group, error) {
 		d.cleanup.ActiveTickets = d.agents.RetentionHolds
 	}
 	d.triggers = triggers.New(&triggers.Options{Config: d.live, History: triggers.GitHistory{Git: git}, State: d.state, Tickets: d.tickets, User: d.user, Clock: o.Clock})
-	d.server = control.NewServer(&control.ServerOptions{Logger: o.Logger, Errors: ErrorCodes(), Version: version.String()})
+	checks := d.machineChecks()
+	d.wireWeb(o)
 	var chats lifecycle.Component = &lifecycle.Func{N: "orchestrators"}
 	if o.Config.Web.Enabled {
 		d.chats = orchestrator.New(&orchestrator.Options{
@@ -356,8 +359,6 @@ func (d *Daemon) build(ctx context.Context) (*lifecycle.Group, error) {
 		d.web.Chat = chat.Service{Runtime: d.chats, History: d.history, Current: d.live.Current, Driver: d.chatDriver}
 		chats = d.chats
 	}
-	checks := d.machineChecks()
-	d.routes()
 	return lifecycle.NewGroup(o.Logger,
 		&lifecycle.Func{
 			N:         "ticket feed",
@@ -391,7 +392,16 @@ func (d *Daemon) build(ctx context.Context) (*lifecycle.Group, error) {
 		&lifecycle.Periodic{N: "repo triggers", Every: time.Hour, Clock: o.Clock, Logger: o.Logger, Run: d.triggers.Sweep},
 		checks,
 		chats, d.web,
+		d.workflowPoll(),
+		d.leadSweep(),
 	).BoundExits(shutdown.ExitWait, o.Clock), nil
+}
+
+func (d *Daemon) wireWeb(o *Options) {
+	d.attachmentsDir = filepath.Join(o.Paths.Data.Path, "attachments")
+	d.server = control.NewServer(&control.ServerOptions{Logger: o.Logger, Errors: ErrorCodes(), Version: version.String()})
+	d.routes()
+	d.web.Legacy = d.legacyWebHandler()
 }
 
 // agentsComponent runs the agent manager. It is a lifecycle.Exiter: a Stop
@@ -419,14 +429,24 @@ func (d *Daemon) routes() {
 		Tickets: d.tickets, Config: d.live, User: d.user, Machine: d.machine, Loaded: d.loaded,
 		Live: liveAgents{d.state.Agents}, Autonomy: auto, Teller: d.agents,
 	})
-	views := &views{svc: svc, reviews: d.state.Reviews}
+	var githubProjects map[string]string
+	if o.Config.Ticketing.System == "github" {
+		githubProjects = map[string]string{}
+		for _, r := range o.Config.Repos {
+			githubProjects[r.Name] = r.Project
+		}
+	}
+	views := &views{svc: svc, reviews: d.state.Reviews, workflow: d.state.Workflow, githubProjects: githubProjects}
 	debts := debt.New(&debt.Options{Store: d.state.Debts, Tickets: ticketStatus{d.tickets}, Config: d.live})
-	tr := &ticketRoutes{svc: svc, views: views, reviews: d.reviews, debt: debts, audits: d.triggers, mover: d.agents, history: d.state.Agents}
+	tr := &ticketRoutes{svc: svc, views: views, reviews: d.reviews, mover: d.agents, history: d.state.Agents,
+		debt: debts, audits: d.triggers, workflow: d.state.Workflow, workflowSessions: d.state.WorkflowSessions,
+		cfg: d.live, notify: d.agents, decider: d.agents, logger: o.Logger}
 	tr.register(d.server)
 	(&artifactRoutes{store: d.artifacts}).register(d.server)
 	(&debtRoutes{log: debts}).register(d.server)
+	(&attachmentRoutes{dir: d.attachmentsDir, logger: o.Logger}).register(d.server)
 	ar := &agentRoutes{
-		agents: d.agents, inbox: d.state.Messages, asks: d.state.Messages, tickets: svc, views: views,
+		agents: d.agents, history: d.state.Agents, inbox: d.state.Messages, asks: d.state.Messages, tickets: svc, views: views,
 		events: d.state.Events, autonomy: auto, guard: d.guard,
 		status: &statusReader{agents: d.state.Agents, live: d.agents, tickets: svc, activity: d.state.Events, reviews: d.state.Reviews,
 			feed: d.tickets, now: o.Clock.Now,

@@ -102,8 +102,14 @@ func concurrencyKey(name string, urgent bool) (string, error) {
 		return config.KeyMaxActive, nil
 	case name == "max_live":
 		return config.KeyMaxLive, nil
+	case name == "lead" || name == "leads" || name == config.KeyLeadsMaxActive:
+		return config.KeyLeadsMaxActive, nil
+	case name == "dev" || name == "devs" || name == config.KeyDevsMaxActive:
+		return config.KeyDevsMaxActive, nil
+	case name == "review" || name == "reviewer" || name == "reviewers" || name == config.KeyReviewMaxActive:
+		return config.KeyReviewMaxActive, nil
 	}
-	return "", withExit(exitUsage, fmt.Errorf("concurrency: %q isn't max_active or max_live", name))
+	return "", withExit(exitUsage, fmt.Errorf("concurrency: %q isn't max_active, max_live, lead, dev, review or reviewers", name))
 }
 
 func (a *app) emitConcurrency(cmd *cobra.Command, out *api.Concurrency, err error) error {

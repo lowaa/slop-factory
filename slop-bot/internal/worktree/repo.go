@@ -219,7 +219,7 @@ func (m *Manager) base(ctx context.Context, repoPath string) (string, error) {
 	}
 	out, err := m.git.Run(ctx, repoPath, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
 	if err != nil {
-		return "", fmt.Errorf("worktree: %s has no commit to start from: %w", repoPath, err)
+		return "", fmt.Errorf("worktree: %s has no commit to start from (seed a commit first): %w", repoPath, err)
 	}
 	return strings.TrimSpace(out), nil
 }

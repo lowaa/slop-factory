@@ -30,7 +30,7 @@ The loader is strict:
 "settings"; `slop-bot status --settings` prints every value the running
 daemon uses, and where it came from (the file, a default, derived, or a
 runtime override). `slop-bot concurrency set` overrides `max_active`,
-`urgent.max_active` and `max_live` without a restart; an override is kept in
+`urgent.max_active`, `lead`, `dev`, `review` and `max_live` without a restart; an override is kept in
 `state.db`, checked as this file is, and leaves the file alone. The autonomy
 budget stays on the file's slots. An override the file was since edited out
 from under (it no longer validates) is ignored at start, with a warning, and
@@ -51,6 +51,7 @@ applies these keys while it runs:
 | `default_harness` | Tickets not yet started that leave their harness blank go to the new one. A `harness default` switch stays over it. |
 | `harnesses` | An added harness is loaded and can take tickets; a removed one is unloaded; a changed one (its driver, model, permissions, API key opt-in or threshold) is rebuilt. Agents already running keep the harness they started on. |
 | `repos` | An added repo can be named by tickets; a removed or changed one is gone, or changed, for the worktrees made from now. |
+| `repo_roots` | The directories scanned for repos; changes apply immediately (and a reload also discovers new repos under unchanged roots). |
 | `debt.enabled` | The daemon checks the new default on the next agent add, even for running agents. |
 | `doctor.require` | The next `doctor` checks the new list. |
 | `host` | Tickets waiting for what the host now provides may start. One an agent already works stays with it. |
@@ -95,9 +96,11 @@ Durations are Go duration strings: `15m`, `24h`, `720h`.
 | `log_level` | string | `info` | The daemon's log level: `debug`, `info`, `warn` or `error`. The `SLOP_BOT_LOG` environment variable, set to one of those, overrides it for one run of the daemon. |
 | `default_harness` | string | `claude-code` | The harness a ticket with no `--harness` runs on. Must be listed under `harnesses`. `slop-bot harness default <name>` switches it while the daemon runs, without editing this file. |
 | `agents_may_set_urgent` | bool | `true` | Whether an agent may file a ticket as urgent (with a required reason). The user always may. |
+| `auto_merge_default` | bool | `false` | Default `AutoMerge` for new tickets the user files; their children inherit it. An explicit `--auto-merge=false` / `"auto_merge": false` still overrides it. This is per-installation config, not a global service default. |
 | `ticketing.system` | string | `local` | Use local SQLite, [`github` for GitHub Issues](github_issues.md), or [`slop-tickets` for a server that several machines share](slop_tickets.md). |
 | `ticketing.url` | string | none | The slop-tickets server: `http://<ip>:<port>` on this machine or over Tailscale, or `https://<name>`. Required for `slop-tickets`, refused for the others. |
 | `ticketing.token_file` | path | `slop-tickets.token` beside the config file | The file with this machine's token for the server, which only you may read (`chmod 600`). The config names that file and never holds the token itself. Only for `slop-tickets`. |
+| `repo_roots` | list of paths | empty | Directories scanned at load/reload for immediate subdirectories that are git checkouts; each becomes a repo named after its directory unless that name/path is already in `repos`. Missing roots are skipped. |
 | `repos[].name` | string | none | The repo's name in the lookup, and part of its worktree directory name. A letter or digit first, then letters, digits, `.`, `_` or `-`; no `..`; at most 100 characters; unique. |
 | `repos[].path` | path | none | The repo's checkout on this machine. Required, and unique: two names for one checkout are refused. |
 | `repos[].git_remote` | string | none | Accepted and kept, but nothing reads it yet (reserved for multi-machine use). |
@@ -115,8 +118,11 @@ Durations are Go duration strings: `15m`, `24h`, `720h`.
 | `repos[].triggers[].ticket.body_file` | path | none | Trusted file relative to the config file. With `template: audit` this [overrides the audit brief](#audit-overrides). Otherwise the text is used literally. With GitHub Issues the entire text is published in the repo's issue. |
 | `repos[].triggers[].ticket.background` | boolean | `false` | Use [spare capacity](concepts.md#background-work). The audit template always runs in the background. |
 | `concurrency.max_active` | int | `4` | Agents in a turn at once, in the normal pool; an attached agent holds a slot too, into its first turn after the hand-back (see [slots](concepts.md#slots)). At least 1. |
-| `concurrency.max_live` | int | derived: the larger of `3 * max_active` and `max_active + urgent.max_active` | Cap on live harness processes, working or waiting. At the cap, a start stops (parks) the longest-waiting idle agent, which is resumed when it next has work; see [slots](concepts.md#slots). Must be at least `max_active + urgent.max_active`. |
+| `concurrency.max_live` | int | derived: the larger of `3 * max_active` and the slot total | Cap on live harness processes, working or waiting. At the cap, a start stops (parks) the longest-waiting idle agent, which is resumed when it next has work; see [slots](concepts.md#slots). Must be at least the slot total: `max_active + urgent.max_active`, plus the three role pools while `workflow.enabled` is on. |
 | `concurrency.urgent.max_active` | int | `1` | Agents in a turn at once, in the urgent pool. `0` turns the urgent pool off: urgent tickets then run in the normal pool, and `status` shows no urgent pool. |
+| `concurrency.leads.max_active` | int | `4` | Agents in a turn at once in the team workflow lead pool (one lead per epic); only used while `workflow.enabled` is on. At least 1. |
+| `concurrency.devs.max_active` | int | `4` | Agents in a turn at once in the team workflow dev pool; only used while `workflow.enabled` is on. At least 1. |
+| `concurrency.reviewers.max_active` | int | `4` | Agents in a turn at once in the team workflow reviewer pool; only used while `workflow.enabled` is on. At least 1. |
 | `concurrency.background.max_weekly_usage` | number | `80` | Percent of a harness's weekly allowance at which no [background work](concepts.md#background-work) starts or takes a turn on it. Above 0, up to 100. |
 | `autonomy.enabled` | bool | `false` | Whether tickets that agents file are worked without a person. `slop-bot autonomy on\|off` overrides it at runtime and persists. |
 | `autonomy.tickets_per_agent` | int | `10` | Budget of outstanding agent-filed tickets, per agent slot (`max_active + urgent.max_active`). At least 1. |
@@ -132,6 +138,7 @@ Durations are Go duration strings: `15m`, `24h`, `720h`.
 | `agents.auto_move.after` | duration | none (off) | How long a harness must be held by its [plan limit](concepts.md#plan-limit-holds) before its agents are moved off it. Set with `agents.auto_move.to`. |
 | `agents.auto_move.to` | list | none (off) | The configured harnesses an automatic move goes to, in order of preference: the first that can run the ticket and isn't held takes it. Background tickets also skip harnesses at their weekly background cap. Set with `agents.auto_move.after`. |
 | `agents.ask_reminder_after` | duration | `24h` | How long an `ask` may go unanswered before you are reminded of it, once per ask, in your inbox. `0s` turns reminders off. Not negative. |
+| `agents.env` | map[string]string | empty | Extra environment variables passed to every agent process, overriding the daemon environment (the per-agent `SLOP_BOT_AGENT_TOKEN` still wins). Useful when the dev wrapper isolates `XDG_CONFIG_HOME` and a tool such as `gh` needs the user’s config. |
 | `retention.default` | duration | `2160h` (90 days) | Local retention window. Enable automatic linked cleanup in web Settings after previewing historical data. For all retention settings, `0s` means indefinite and negative values are invalid. See [linked retention](concepts.md#transcripts-and-retention). |
 | `retention.transcripts` | duration | follows `retention.default` (`2160h`) | Legacy window for retained copies. Existing file deadlines are also respected. |
 | `retention.events` | duration | follows `retention.default` (`2160h`) | Legacy event window. Applies directly to events without an agent or ticket. |
@@ -141,6 +148,24 @@ Durations are Go duration strings: `15m`, `24h`, `720h`.
 | `artifacts.max_bytes` | positive integer | `134217728` (128 MiB) | Maximum bytes in one upload. Restart to change. |
 | `artifacts.total_bytes` | positive integer | `10737418240` (10 GiB) | Combined payload limit including uploads in progress. At most 100,000 objects, including empty files. Lowering the limit preserves existing files. Restart to change. |
 | `doctor.require` | list of strings | empty | Binaries your workflow needs on `PATH` (`gh`, linters). slop-bot doesn't use them, but its agents will; `doctor` fails when one is missing. Entries must not be blank. |
+| `workflow.enabled` | bool | `false` | Turn on the opt-in lead/dev/reviewer team workflow, with role hand-offs and ticket workflow stages recorded in `state.db`. |
+| `workflow.lead_instructions` | string | blank: built-in | Extra instructions appended to the lead role's briefing. |
+| `workflow.dev_instructions` | string | blank: built-in | Extra instructions appended to the dev role's briefing. |
+| `workflow.review_instructions` | string | blank: built-in | Extra instructions appended to the reviewer role's briefing. |
+| `workflow.roles.lead.harness` | string | blank: `default_harness` | Harness default for lead agents whose ticket names none. |
+| `workflow.roles.lead.model` | string | blank: `harnesses.<harness>.model` | Model default for lead agents whose ticket names none. Set e.g. `openrouter/anthropic/claude-sonnet-5` to give the lead a stronger cloud model. |
+| `workflow.roles.lead.effort` | string | blank: harness default | Effort default for lead agents whose ticket names none. |
+| `workflow.roles.dev.harness` | string | blank: `default_harness` | Harness default for dev agents whose ticket names none. |
+| `workflow.roles.dev.model` | string | blank: `harnesses.<harness>.model` | Model default for dev agents whose ticket names none. |
+| `workflow.roles.dev.effort` | string | blank: harness default | Effort default for dev agents whose ticket names none. |
+| `workflow.roles.review.harness` | string | blank: `default_harness` | Harness default for reviewer agents whose ticket names none. |
+| `workflow.roles.review.model` | string | blank: `harnesses.<harness>.model` | Model default for reviewer agents whose ticket names none. |
+| `workflow.roles.review.effort` | string | blank: harness default | Effort default for reviewer agents whose ticket names none. |
+| `web.ui_dir` | string | empty | Directory of the built kanban UI, served by the optional HTTP server at `/kanban/`. Empty serves the embedded placeholder. |
+| `web.token` | string | empty (no auth) | Optional shared bearer token for the kanban REST API. Empty leaves the API open to loopback clients. |
+| `web.github_webhook_secret` | string | empty (webhook off) | HMAC secret for GitHub's `X-Hub-Signature-256` webhook deliveries. Empty disables the webhook route. |
+| `web.github_webhook_path` | string | `/hooks/github` | Path the optional HTTP server serves GitHub webhooks on. |
+| `web.poll_interval` | duration | `2m` | Poll backstop interval for GitHub projects/events; `0s` turns polling off. |
 
 If `harnesses` is empty, it holds just the default harness with all
 defaults. A harness name can appear with no body (`codex:`) to take its

@@ -406,9 +406,9 @@ func testFeedNoUnblockForFinished(t *testing.T, nb NewBackend) {
 	f := newFixture(t, nb)
 	done, cancelled, blocker := f.ticket("done"), f.ticket("cancelled"), f.ticket("blocker")
 	f.reach(done.ID, tickets.StatusInProgress)
-	f.blockedBy(done.ID, blocker.ID) // mid-work, so it can still finish
 	_, err := f.setStatus(user, done.ID, tickets.StatusDone)
 	require.NoError(t, err)
+	f.blockedBy(done.ID, blocker.ID) // a finished ticket can carry an edge
 	f.blockedBy(cancelled.ID, blocker.ID)
 	f.reach(cancelled.ID, tickets.StatusCancelled)
 	m := newMarker(f)

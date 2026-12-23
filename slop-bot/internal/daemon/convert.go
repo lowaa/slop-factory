@@ -2,6 +2,9 @@ package daemon
 
 import (
 	"context"
+	"fmt"
+	"strconv"
+	"strings"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
@@ -24,6 +27,16 @@ type views struct {
 	svc *ticketsvc.Service
 	// reviews are tickets' stored reviews, nil for none.
 	reviews reviewStore
+	// workflow is the opt-in team-workflow store, nil when not wired.
+	workflow workflowStore
+	// githubProjects maps a ticket's repo prefix to owner/repo when the
+	// GitHub ticketing backend is active.
+	githubProjects map[string]string
+}
+
+// workflowStore is the workflow rows a ticket read shows.
+type workflowStore interface {
+	Find(ctx context.Context, id ident.TicketID) (*state.Workflow, error)
 }
 
 // reviewStore is the reviews a ticket read shows (state.Reviews).
@@ -61,6 +74,43 @@ func apiReviews(rs []state.Review) []api.Review {
 	return out
 }
 
+// withWorkflow adds each ticket's workflow row, when there is one. Extra,
+// as the reviews are: a read that can't have it still shows the tickets.
+func (v *views) withWorkflow(ctx context.Context, ts []api.Ticket) {
+	if v.workflow == nil {
+		return
+	}
+	for i := range ts {
+		wf, err := v.workflow.Find(ctx, ident.TicketID(ts[i].ID))
+		if err != nil || wf == nil {
+			continue
+		}
+		ts[i].Workflow = &api.Workflow{
+			Kind: wf.Kind, Role: wf.Role, Stage: wf.Stage,
+			EpicID: string(wf.EpicID), Parent: string(wf.Parent), PR: wf.PR,
+		}
+	}
+	if len(v.githubProjects) > 0 {
+		for i := range ts {
+			repo, num, ok := strings.Cut(ts[i].ID, ":")
+			if !ok {
+				continue
+			}
+			n, err := strconv.Atoi(num)
+			if err != nil {
+				continue
+			}
+			project := v.githubProjects[repo]
+			issue := &api.GitHubIssue{Repo: repo, Number: n}
+			if project != "" {
+				issue.Repo = project
+				issue.URL = fmt.Sprintf("https://github.com/%s/issues/%d", project, n)
+			}
+			ts[i].GitHubIssue = issue
+		}
+	}
+}
+
 func (v *views) ticket(t *tickets.Ticket) *api.Ticket {
 	out := apiTicket(t)
 	if err := v.svc.SpecError(t); err != nil {
@@ -89,14 +139,18 @@ func apiRef(r tickets.TicketRef) api.TicketRef {
 	return api.TicketRef{ID: string(r.ID), Title: r.Title, Status: string(r.Status)}
 }
 
-func apiHarnessRuns(as []*state.Agent) []api.HarnessRun {
+func apiHarnessRuns(as []*state.Agent, roles map[ident.AgentID]string, fallbackRole string) []api.HarnessRun {
 	if len(as) == 0 {
 		return nil
 	}
 	out := make([]api.HarnessRun, 0, len(as))
 	for _, a := range as {
+		role := roles[a.ID]
+		if role == "" {
+			role = fallbackRole
+		}
 		out = append(out, api.HarnessRun{
-			Agent: string(a.ID), Spec: api.AgentSpec{Harness: a.Harness, Model: a.Model, Effort: a.Effort},
+			Agent: string(a.ID), Role: role, Spec: api.AgentSpec{Harness: a.Harness, Model: a.Model, Effort: a.Effort},
 			State: string(a.State), Started: a.CreatedAt, Ended: a.EndedAt, MovedTo: a.MovedTo.Harness,
 		})
 	}
@@ -140,10 +194,14 @@ func apiEdges(edges []tickets.BlockerEdge) []api.BlockerEdge {
 }
 
 func newTicketFrom(in *api.NewTicket) *tickets.NewTicket {
+	autoMerge := false
+	if in.AutoMerge != nil {
+		autoMerge = *in.AutoMerge
+	}
 	nt := &tickets.NewTicket{
 		Title: in.Title, Body: in.Body, Status: tickets.Status(in.Status),
 		Agent:     tickets.AgentSpec{Harness: in.Agent.Harness, Model: in.Agent.Model, Effort: in.Agent.Effort},
-		AutoMerge: in.AutoMerge, Urgent: in.Urgent, UrgentReason: in.UrgentReason, Repos: in.Repos,
+		AutoMerge: autoMerge, Urgent: in.Urgent, UrgentReason: in.UrgentReason, Repos: in.Repos,
 		Background: in.Background || len(in.Debt) > 0, Needs: in.Needs,
 	}
 	for _, b := range in.BlockedOn {
@@ -153,7 +211,7 @@ func newTicketFrom(in *api.NewTicket) *tickets.NewTicket {
 }
 
 func ticketChangeFrom(in *api.TicketChange) (*tickets.TicketChange, *ticketsvc.SpecChange) {
-	ch := &tickets.TicketChange{Title: in.Title, Body: in.Body, AutoMerge: in.AutoMerge, Repos: in.Repos, Background: in.Background, Needs: in.Needs}
+	ch := &tickets.TicketChange{Title: in.Title, Body: in.Body, AutoMerge: in.AutoMerge, Repos: in.Repos, Background: in.Background, Needs: in.Needs, Comment: in.Comment}
 	if in.Status != nil {
 		st := tickets.Status(*in.Status)
 		ch.Status = &st

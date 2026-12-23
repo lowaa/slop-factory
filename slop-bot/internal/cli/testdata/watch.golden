@@ -49,4 +49,10 @@
 [09:30:05] warning: the driver looks wrong
 [09:30:05] asked permission to run Bash: `slop-bot asks` shows it
 [09:30:05] permission request closed: denied by the user: not that one
+[09:30:05] ticket.created {"kind":"created","by":{"kind":"user"}}
+[09:30:05] ticket.updated {"kind":"updated","by":{"kind":"agent","agent":"t1-aaaaaa","ticket":"T-1"}}
+[09:30:05] ticket.assigned {"kind":"assigned","by":{"kind":"user"}}
+[09:30:05] ticket.commented {"kind":"commented","by":{"kind":"user"}}
+[09:30:05] ticket.blockers_changed {"kind":"blockers_changed","by":{"kind":"agent","agent":"t1-aaaaaa","ticket":"T-1"}}
+[09:30:05] ticket.unblocked {"kind":"unblocked","by":{"kind":"agent","agent":"t1-aaaaaa","ticket":"T-1"}}
 [09:30:05] agent.from_the_future {"a":1,"b":["x"]}

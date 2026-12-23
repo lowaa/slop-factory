@@ -412,7 +412,7 @@ These are the commands the briefing gives agents. Users may run most too.
 | Flag | Meaning |
 | --- | --- |
 | `--all` | every working agent |
-| `--interrupt` | stop the agent's current turn first; the message is delivered as the next turn, once the interrupted one ends (user only) |
+| `--interrupt` | stop the agent's current turn first; the message is delivered as the next turn, once the interrupted one ends (the user, or an epic lead for its own child agents) |
 | `--merge` | authorise the agent to merge its ticket's work; the text is optional (user only) |
 
 A user's `tell` to an agent with an open `ask` is its answer. A user's

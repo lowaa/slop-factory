@@ -37,6 +37,16 @@ type Setting struct {
 // reads what Parse computed, so it can't disagree with what runs.
 func (c *Config) Effective() []Setting {
 	e := &effective{c: c}
+	e.general()
+	e.concurrency()
+	e.autonomy()
+	e.agents()
+	e.retention()
+	return e.out
+}
+
+func (e *effective) general() {
+	c := e.c
 	e.add("workspace_dir", c.WorkspaceDir, "")
 	user := ""
 	if c.User == "" {
@@ -63,18 +73,36 @@ func (c *Config) Effective() []Setting {
 	e.add("artifacts.max_bytes", strconv.FormatInt(c.Artifacts.MaxBytes, 10), "")
 	e.add("artifacts.total_bytes", strconv.FormatInt(c.Artifacts.TotalBytes, 10), "")
 	e.add("log_level", c.LogLevel, "")
+}
+
+func (e *effective) concurrency() {
+	c := e.c
 	e.add("concurrency.max_active", strconv.Itoa(c.Concurrency.MaxActive), "")
 	urgent := ""
 	if !c.UrgentPool() {
 		urgent = "urgent pool off: urgent tickets share the normal pool"
 	}
 	e.add("concurrency.urgent.max_active", strconv.Itoa(c.Concurrency.Urgent.MaxActive), urgent)
+	roleNote := ""
+	if !c.Workflow.Enabled {
+		roleNote = "workflow off: role pools not used"
+	}
+	e.add("concurrency.leads.max_active", strconv.Itoa(c.Concurrency.Leads.MaxActive), roleNote)
+	e.add("concurrency.devs.max_active", strconv.Itoa(c.Concurrency.Devs.MaxActive), roleNote)
+	e.add("concurrency.reviewers.max_active", strconv.Itoa(c.Concurrency.Reviewers.MaxActive), roleNote)
 	live := fmt.Sprintf("%d × max_active", DefaultLivePerActive)
 	if c.derivedMaxLive() != DefaultLivePerActive*c.Concurrency.MaxActive {
 		live = "max_active + urgent.max_active"
+		if c.Workflow.Enabled {
+			live = "the slot total"
+		}
 	}
 	e.add("concurrency.background.max_weekly_usage", strconv.FormatFloat(c.Concurrency.Background.MaxWeeklyUsage, 'g', -1, 64), "")
 	e.derived("concurrency.max_live", strconv.Itoa(c.Concurrency.MaxLive), live)
+}
+
+func (e *effective) autonomy() {
+	c := e.c
 	e.add("autonomy.enabled", strconv.FormatBool(c.Autonomy.Enabled), "")
 	e.add("autonomy.tickets_per_agent", strconv.Itoa(c.Autonomy.TicketsPerAgent), "")
 	// The budget scales with the file's slots, which an override doesn't
@@ -85,6 +113,10 @@ func (c *Config) Effective() []Setting {
 		budget += " (the file's: an override doesn't change it)"
 	}
 	e.out = append(e.out, Setting{Key: "autonomy.budget", Value: strconv.Itoa(file.AutonomyBudget()), Source: Derived, Note: budget})
+}
+
+func (e *effective) agents() {
+	c := e.c
 	nudges := ""
 	if c.Agents.Nudges == 0 {
 		nudges = "stalled at the first stop without a reason"
@@ -93,6 +125,10 @@ func (c *Config) Effective() []Setting {
 	e.duration("agents.stall_after", c.Agents.StallAfter, "stall detection off")
 	e.duration("agents.ask_reminder_after", c.Agents.AskReminderAfter, "reminders off")
 	e.duration("agents.attach_lease", c.Agents.AttachLease, "")
+}
+
+func (e *effective) retention() {
+	c := e.c
 	for _, r := range c.retentions() {
 		key := "retention." + r.name
 		if r.name == "agents" {
@@ -108,7 +144,6 @@ func (c *Config) Effective() []Setting {
 		}
 		e.duration(key, *r.d, "kept for good")
 	}
-	return e.out
 }
 
 func (e *effective) host() {

@@ -111,6 +111,9 @@ func (m *Manager) Done(ctx context.Context, p ident.Principal, summary string) e
 func canFinish(t *tickets.Ticket) error {
 	switch t.Status {
 	case tickets.StatusInProgress:
+		if len(t.BlockedBy) > 0 {
+			return fmt.Errorf("%w: %s is blocked by %s; unblock it before finishing", ErrCantFinish, t.ID, refs(t.BlockedBy))
+		}
 		return nil
 	case tickets.StatusPreparing, tickets.StatusOpen:
 		if len(t.BlockedBy) > 0 {
@@ -457,6 +460,16 @@ func (m *Manager) reportCleanup(ctx context.Context, id ident.AgentID, ticket id
 // forward is the order advanceTo walks a ticket in.
 var forward = []tickets.Status{tickets.StatusPreparing, tickets.StatusOpen, tickets.StatusInProgress, tickets.StatusDone}
 
+func blockedBeforeTarget(t *tickets.Ticket, target tickets.Status) error {
+	if len(t.BlockedBy) == 0 || t.Status == target {
+		return nil
+	}
+	if target != tickets.StatusInProgress && target != tickets.StatusDone {
+		return nil
+	}
+	return fmt.Errorf("%w: %s waits on %d open blocker(s)", tickets.ErrBlocked, t.ID, len(t.BlockedBy))
+}
+
 // advanceTo walks a ticket forward to target (preparing, open, in_progress,
 // done), as the ticket's agent, and never back: from in_progress to done is
 // one step, not a detour through open, and a ticket off that path (in
@@ -478,10 +491,14 @@ func (m *Manager) advanceTo(ctx context.Context, by ident.Principal, id ident.Ti
 		if err != nil {
 			return false, err
 		}
+		if err := blockedBeforeTarget(t, target); err != nil {
+			return false, err
+		}
 		from := slices.Index(forward, t.Status)
 		switch {
 		case t.Status == target || (from >= 0 && from > to):
-			return comment != "" && slices.ContainsFunc(t.Comments, func(c tickets.Comment) bool { return c.Author == by && c.Body == comment }), nil
+			m.markTargetDone(ctx, id, target)
+			return commentAlreadyLeft(t, by, comment), nil
 		case from < 0:
 			return false, fmt.Errorf("%w: %s is %s", ErrCantFinish, id, t.Status)
 		}
@@ -492,11 +509,25 @@ func (m *Manager) advanceTo(ctx context.Context, by ident.Principal, id ident.Ti
 		}
 		_, err = m.opts.Tickets.Update(ctx, by, id, ch)
 		if err == nil && st == target {
+			m.markTargetDone(ctx, id, target)
 			return comment != "", nil
 		}
 		if err != nil && !errors.Is(err, tickets.ErrStatusChanged) {
 			return false, fmt.Errorf("moving ticket %s to %s: %w", id, st, err)
 		}
+		if err == nil {
+			m.markTargetDone(ctx, id, st)
+		}
 	}
 	return false, fmt.Errorf("agents: ticket %s keeps moving; it didn't reach %s", id, target)
+}
+
+func (m *Manager) markTargetDone(ctx context.Context, id ident.TicketID, st tickets.Status) {
+	if st == tickets.StatusDone {
+		m.markWorkflowDone(ctx, id)
+	}
+}
+
+func commentAlreadyLeft(t *tickets.Ticket, by ident.Principal, comment string) bool {
+	return comment != "" && slices.ContainsFunc(t.Comments, func(c tickets.Comment) bool { return c.Author == by && c.Body == comment })
 }

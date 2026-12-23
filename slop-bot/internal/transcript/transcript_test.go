@@ -27,6 +27,10 @@ func TestEncodeDecodeRoundTrips(t *testing.T) {
 		{At: t0, Kind: transcript.User, Text: "hi"},
 		{Kind: transcript.ToolResult, Tool: "shell", CallID: "c1", Text: "out", IsError: true},
 		{At: t0, Kind: transcript.UsageKind, Usage: &transcript.Usage{Input: 1, Output: 2, CacheRead: 3}},
+		{At: t0, Kind: transcript.TurnStatsKind, Stats: &transcript.TurnStats{
+			Models: []string{"Muse-Glimmer-1.5-30B-EXL3-3.5bpw"}, Backends: []string{"strata"},
+			DurationMs: 7922, TTFTMs: 6448, DecodeRate: 141.5, Tokens: 216,
+		}},
 	}
 	var buf bytes.Buffer
 	require.NoError(t, transcript.Encode(&buf, in))
@@ -58,6 +62,10 @@ func TestRender(t *testing.T) {
 		{Kind: transcript.ToolCall, Tool: "Bash", Text: "ls"},
 		{Kind: transcript.ToolResult, Tool: "Bash", Text: "nope", IsError: true, Truncated: 5},
 		{Kind: transcript.UsageKind, Usage: &transcript.Usage{Input: 1, Output: 2}},
+		{Kind: transcript.TurnStatsKind, Stats: &transcript.TurnStats{
+			Models: []string{"Muse-Glimmer-1.5-30B-EXL3-3.5bpw"}, Backends: []string{"strata"},
+			DecodeRate: 141.5, TTFTMs: 6448, Tokens: 216, DurationMs: 7922,
+		}},
 	} {
 		require.NoError(t, transcript.Render(&buf, &e))
 	}
@@ -67,6 +75,7 @@ func TestRender(t *testing.T) {
 [--:--:--] result Bash (error): nope
     … 5 more bytes (--full shows them)
 [--:--:--] usage: input 1, output 2, cache read 0, cache write 0
+[--:--:--] turn stats: model Muse-Glimmer-1.5-30B-EXL3-3.5bpw, backend strata, 142 tok/s, ttft 6448ms, out 216, total 7922ms
 `, buf.String())
 }
 

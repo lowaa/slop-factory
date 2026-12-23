@@ -1,0 +1,28 @@
+syntax = "proto3";
+
+package slopbot.v1;
+
+import "slopbot/v1/options.proto";
+
+option go_package = "github.com/lowaa/slop-factory/slop-bot/internal/api/gen/slopbot/v1;slopbotv1";
+
+// AttachmentService stores images uploaded by the kanban UI.
+service AttachmentService {
+  rpc UploadAttachment(UploadAttachmentRequest) returns (UploadAttachmentResponse) {
+    option (caller) = CALLER_ANY;
+  }
+}
+
+message UploadAttachmentRequest {
+  string filename = 1;
+  string content_type = 2;
+  string data = 3;
+}
+
+message UploadAttachmentResponse {
+  string id = 1;
+  string url = 2;
+  string name = 3;
+  string content_type = 4;
+  int64 size = 5;
+}
