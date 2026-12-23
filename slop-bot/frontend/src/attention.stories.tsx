@@ -22,6 +22,11 @@ const attention = {
   unread: [
     ...[1n, 2n].map(id => create(MessageSchema, { id, sender: "worker-8", kind: "system", ticket: "8", body: "worker-8 keeps stopping without saying why" })),
     create(MessageSchema, { id: 3n, sender: "worker-7", kind: "system", ticket: "7", body: "worker-7 has gone quiet for 15m mid-turn." }),
+    create(MessageSchema, {
+      id: 4n, sender: "user", kind: "system",
+      body: "On GitHub, pull request octo/app#4 (Change): https://github.com/octo/app/pull/4\n\n@ann commented\n> see https://elsewhere.example/",
+      links: [{ label: "octo/app#4", url: "https://github.com/octo/app/pull/4" }, { label: "not one", url: "javascript:alert(1)" }],
+    }),
   ],
   queue: [...busy.queue, create(TicketSchema, { id: "9", title: "Tidy the export helper", status: "open", repos: ["demo"],
     putOff: true, putOffReason: "After the release" })],
@@ -29,7 +34,8 @@ const attention = {
     { kind: "stalled", count: 1n, agent: "worker-7", ticket: "7", messageIds: [3n] }, { kind: "unassigned", count: 1n, ticket: "8" },
     { kind: "doctor", count: 1n, check: "harness codex, signed in", text: "not signed in: Not logged in" }],
     putOff: [{ kind: "put_off", count: 1n, ticket: "9" }],
-    unreadCount: 2n, unread: [{ kind: "message", count: 2n, agent: "worker-8", ticket: "8", messageIds: [1n, 2n] }] }),
+    unreadCount: 3n, unread: [{ kind: "message", count: 2n, agent: "worker-8", ticket: "8", messageIds: [1n, 2n] },
+      { kind: "message", count: 1n, messageIds: [4n] }] }),
 };
 
 export const Decisions: StoryObj = {
@@ -44,13 +50,16 @@ export const Decisions: StoryObj = {
     await expect(canvas.getByText("harness codex, signed in")).toBeVisible();
     await expect(canvas.getByText("not signed in: Not logged in")).toBeVisible();
     await expect(canvas.getByRole("heading", { name: "Message from worker-8 · 2 times" })).toBeVisible();
-    await expect(canvas.getByRole("heading", { name: "Unread messages · 2" })).toBeVisible();
+    await expect(canvas.getByRole("heading", { name: "Unread messages · 3" })).toBeVisible();
     await expect(canvas.getByRole("heading", { name: "Put off · 1" })).toBeVisible();
     await expect(canvas.getByText("After the release")).toBeVisible();
     await expect(canvas.getByRole("button", { name: "Bring back #9" })).toBeEnabled();
     await expect(canvas.getByRole("button", { name: "Not now" })).toBeEnabled();
     await userEvent.type(canvas.getByLabelText("Reason to put it off (optional)"), "Later");
     await expect(canvas.getAllByText("worker-8 keeps stopping without saying why")).toHaveLength(1);
+    await expect(canvas.getByRole("link", { name: "octo/app#4" })).toHaveAttribute("href", "https://github.com/octo/app/pull/4");
+    await expect(canvas.queryByRole("link", { name: "not one" })).toBeNull();
+    await expect(canvas.queryByRole("link", { name: /elsewhere/ })).toBeNull();
     await userEvent.click(canvas.getByRole("button", { name: "Yes" }));
     await expect(canvas.getByLabelText("Send answer")).toHaveValue("Yes");
     await userEvent.click(canvas.getByRole("button", { name: "Approve merge…" }));

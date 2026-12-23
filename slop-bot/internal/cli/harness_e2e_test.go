@@ -220,6 +220,8 @@ func TestReloadProtectsWorktreesAndAppliesTheFileDefaultAtomically(t *testing.T)
 	base := "user: ada\nworkspace_dir: " + ws + "\nharnesses: {claude-code: {}, pi: {}}\n"
 	e := newE2EWithFakes(t, base+"repos: [{name: app, path: "+repo+"}]\n", "claude-code", "pi")
 	s, tk := e.started("--repo", "app")
+	require.NoError(t, os.WriteFile(e.h.config, []byte(base+"repos: [{name: app, path: "+repo+", watch_github: true}]\n"), 0o600))
+	assert.Contains(t, e.h.ok(t, "config", "reload"), "repos.app changed", "watching GitHub touches no worktree")
 	require.NoError(t, os.WriteFile(e.h.config, []byte(base+"default_harness: pi\n"), 0o600))
 	assert.Equal(t, exitFailed, e.h.run(t, "config", "reload"))
 	assert.Contains(t, e.h.err.String(), "repo app has agents' worktrees")

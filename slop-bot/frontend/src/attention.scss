@@ -14,6 +14,16 @@
     border-radius: var(--radius);
   }
 
+  .message-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-3);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    overflow-wrap: anywhere;
+  }
+
   .choices {
     display: flex;
     flex-wrap: wrap;
