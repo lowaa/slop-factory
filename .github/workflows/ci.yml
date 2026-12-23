@@ -40,6 +40,10 @@ jobs:
           # The merge commit a pull request's run checks out, and its
           # parents: affected.sh --merge compares with the first, the base.
           fetch-depth: 2
+      # Here, first, so two migrations with one number (or a LATEST behind
+      # the last) stop the whole run with a plain message, rather than as
+      # goose errors in every test that opens the database.
+      - run: dev-tools/ci/migrations.sh
       - id: affected
         env:
           PROJECTS: dev-tools dev-tools/gate dev-tools/mutation dev-tools/quality js-components slop-bot slop-bot/web slop-review slop-tickets
