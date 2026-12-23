@@ -29,6 +29,11 @@ func (d *Daemon) sweepLeads(ctx context.Context) error {
 	if !d.live.Current().Workflow.Enabled {
 		return nil
 	}
+	return d.askLeads(ctx)
+}
+
+// askLeads asks the lead of each open epic whether anything is stuck.
+func (d *Daemon) askLeads(ctx context.Context) error {
 	rows, err := d.state.Workflow.List(ctx)
 	if err != nil {
 		return err
