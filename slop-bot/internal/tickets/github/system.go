@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -15,6 +14,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/execx"
 	"github.com/lowaa/slop-factory/slop-bot/internal/forge"
 	"github.com/lowaa/slop-factory/slop-bot/internal/forge/forges"
+	"github.com/lowaa/slop-factory/slop-bot/internal/githubapi"
 	"github.com/lowaa/slop-factory/slop-bot/internal/gitx"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ticketlock"
 	"github.com/lowaa/slop-factory/ticketing/ident"
@@ -50,12 +50,12 @@ type System struct {
 var _ tickets.TicketingSystem = (*System)(nil)
 
 func Open(ctx context.Context, o *Options) (*System, error) {
-	s := &System{api: api{o.Runner}, repos: map[string]*repo{}, projects: map[string]*repo{}, cfg: o.Store.Config, clock: o.Store.Clock, log: o.Store.Logger}
+	s := &System{api: api{githubapi.Client{Runner: o.Runner}}, repos: map[string]*repo{}, projects: map[string]*repo{}, cfg: o.Store.Config, clock: o.Store.Clock, log: o.Store.Logger}
 	if err := s.resolve(ctx, o.Config); err != nil {
 		return nil, err
 	}
 	var me account
-	if err := s.api.call(ctx, "GET", "user", nil, &me); err != nil {
+	if err := s.api.Call(ctx, "GET", "user", nil, &me); err != nil {
 		return nil, err
 	}
 	if me.Login == "" || (o.Config.User != "" && !strings.EqualFold(me.Login, o.Config.User)) {
@@ -75,33 +75,20 @@ func Open(ctx context.Context, o *Options) (*System, error) {
 
 func (s *System) User() tickets.UserID { return s.user }
 
-var projectName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+$`)
-
 func (s *System) resolve(ctx context.Context, c *config.Config) error {
 	git, err := gitx.New(&gitx.Options{Bin: "git", Logger: s.log})
 	if err != nil {
 		return err
 	}
-	set := forges.New(s.api.runner)
+	projects := &githubapi.Projects{Git: git, Forges: forges.New(s.api.client.Runner)}
 	for i := range c.Repos {
 		cfg := &c.Repos[i]
 		if cfg.Forge == forge.None {
 			continue
 		}
-		project := cfg.Project
-		if project == "" {
-			raw, err := git.Run(ctx, cfg.Path, "remote", "get-url", "origin")
-			if err != nil {
-				return fmt.Errorf("github: %s: set project to owner/repo: %w", cfg.Name, err)
-			}
-			_, p, err := set.Resolve(raw, cfg.ForgeSetting())
-			if err != nil {
-				return fmt.Errorf("github: %s: %w", cfg.Name, err)
-			}
-			if p.Host != "github.com" {
-				return fmt.Errorf("github: %s: unsupported host %q", cfg.Name, p.Host)
-			}
-			project = p.Path
+		project, err := projects.Of(ctx, cfg)
+		if err != nil {
+			return fmt.Errorf("github: %w", err)
 		}
 		if err := s.addRepo(cfg.Name, project); err != nil {
 			return err
@@ -114,10 +101,6 @@ func (s *System) resolve(ctx context.Context, c *config.Config) error {
 }
 
 func (s *System) addRepo(name, project string) error {
-	project = strings.ToLower(project)
-	if !projectName.MatchString(project) || strings.HasSuffix(project, "/.") || strings.HasSuffix(project, "/..") {
-		return fmt.Errorf("github: %s: invalid project %q, expected owner/repo", name, project)
-	}
 	if err := ident.CheckTicketID(ident.TicketID(name + ":9223372036854775807")); err != nil {
 		return fmt.Errorf("github: choose a shorter repo name: %w", err)
 	}
