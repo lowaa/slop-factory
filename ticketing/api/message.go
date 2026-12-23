@@ -45,8 +45,9 @@ func ValidText(m proto.Message) { validIn(m.ProtoReflect()) }
 
 func validIn(m protoreflect.Message) {
 	m.Range(func(fd protoreflect.FieldDescriptor, v protoreflect.Value) bool {
-		// The schema has no maps.
 		switch {
+		case fd.IsMap():
+			validMap(m, fd, v)
 		case fd.IsList() && fd.Kind() == protoreflect.MessageKind:
 			for i := range v.List().Len() {
 				validIn(v.List().Get(i).Message())
@@ -69,4 +70,29 @@ func validIn(m protoreflect.Message) {
 
 func validString(v protoreflect.Value) protoreflect.Value {
 	return protoreflect.ValueOfString(strings.ToValidUTF8(v.String(), "\uFFFD"))
+}
+
+func validMap(m protoreflect.Message, fd protoreflect.FieldDescriptor, v protoreflect.Value) {
+	type entry struct {
+		key   protoreflect.Value
+		value protoreflect.Value
+	}
+	old := v.Map()
+	entries := make([]entry, 0, old.Len())
+	old.Range(func(k protoreflect.MapKey, mv protoreflect.Value) bool {
+		key, value := k.Value(), mv
+		if fd.MapKey().Kind() == protoreflect.StringKind {
+			key = validString(key)
+		}
+		if fd.MapValue().Kind() == protoreflect.StringKind {
+			value = validString(value)
+		}
+		entries = append(entries, entry{key: key, value: value})
+		return true
+	})
+	m.Set(fd, protoreflect.ValueOfMap(m.NewField(fd).Map()))
+	out := m.Mutable(fd).Map()
+	for _, e := range entries {
+		out.Set(e.key.MapKey(), e.value)
+	}
 }

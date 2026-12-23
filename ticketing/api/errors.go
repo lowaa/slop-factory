@@ -58,6 +58,7 @@ var codes = []code{
 	{tickets.ErrInvalidCursor, "invalid_cursor", connect.CodeOutOfRange},
 	{tickets.ErrNotFound, "not_found", connect.CodeNotFound},
 	{tickets.ErrInvalidTransition, "invalid_transition", connect.CodeFailedPrecondition},
+	{tickets.ErrWorkflowRefused, "workflow_refused", connect.CodeFailedPrecondition},
 	{tickets.ErrCycle, "cycle", connect.CodeFailedPrecondition},
 	{tickets.ErrBlocked, "blocked", connect.CodeFailedPrecondition},
 	{tickets.ErrWaitedOn, "waited_on", connect.CodeFailedPrecondition},

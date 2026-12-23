@@ -89,6 +89,9 @@ type done struct {
 	CommentID *int64 `bun:"comment_id"`
 	Changed   bool   `bun:"changed"`
 	At        int64  `bun:"at"`
+	// Effects is the JSON of a workflow change's effects, kept so a repeated
+	// request id answers with the same effects.
+	Effects string `bun:"effects"`
 }
 
 // once does a machine's write, unless its request id says it was done

@@ -1,0 +1,241 @@
+package tickets
+
+import (
+	"errors"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/lowaa/slop-factory/ticketing/ident"
+)
+
+func whyBase(k ActorKind, agent string) WorkflowEventBase {
+	return WorkflowEventBase{Who: Actor{Kind: k, Agent: ident.AgentID(agent)}}
+}
+
+type unknownWorkflowEvent struct {
+	who  Actor
+	kind WorkflowEventKind
+}
+
+func (e unknownWorkflowEvent) Kind() WorkflowEventKind { return e.kind }
+func (e unknownWorkflowEvent) Caller() Actor           { return e.who }
+
+func TestWorkflowRefusalReasons(t *testing.T) {
+	t.Parallel()
+	userBase := whyBase(ActorUser, "")
+	leadBase := whyBase(ActorAgent, "lead")
+	devBase := whyBase(ActorAgent, "dev")
+	revBase := whyBase(ActorAgent, "rev")
+	sysBase := whyBase(ActorSystem, "")
+	lead := &WorkflowCtx{Kind: WorkflowEpic, Lead: "lead"}
+	dev := &WorkflowCtx{Kind: WorkflowTask, Lead: "lead", Dev: "dev", Reviewer: "rev"}
+	workerRev := &WorkflowCtx{Kind: WorkflowTask, Lead: "lead", Dev: "dev", Reviewer: "rev", Workers: []ident.AgentID{"rev"}}
+	prCtx := &WorkflowCtx{Kind: WorkflowTask, Lead: "lead", Dev: "dev", Reviewer: "rev",
+		PRs: []PullRequest{{ID: "pr1", Head: "h1"}, {ID: "pr2", Head: "h2"}}}
+
+	cases := []struct {
+		name   string
+		kind   WorkflowKind
+		stage  Stage
+		c      *WorkflowCtx
+		ev     WorkflowEvent
+		reason string
+	}{
+		{"no event", WorkflowTask, StageDevReady, dev, nil, "no event"},
+		{"start epic user", WorkflowEpic, StageLeadIntake, lead, WorkflowStartWork{WorkflowEventBase: userBase}, "not the recorded lead"},
+		{"start epic wrong agent", WorkflowEpic, StageLeadIntake, lead, WorkflowStartWork{WorkflowEventBase: devBase}, "not the recorded lead"},
+		{"start epic no lead", WorkflowEpic, StageLeadIntake, &WorkflowCtx{Kind: WorkflowEpic}, WorkflowStartWork{WorkflowEventBase: leadBase}, "not the recorded lead"},
+		{"start epic wrong stage", WorkflowEpic, StageDone, lead, WorkflowStartWork{WorkflowEventBase: leadBase}, "not allowed"},
+		{"start epic ok", WorkflowEpic, StageLeadIntake, lead, WorkflowStartWork{WorkflowEventBase: leadBase}, "refused"},
+		{"start task user", WorkflowTask, StageDevReady, dev, WorkflowStartWork{WorkflowEventBase: userBase}, "not the recorded dev"},
+		{"start task wrong agent", WorkflowTask, StageDevReady, dev, WorkflowStartWork{WorkflowEventBase: leadBase}, "not the recorded dev"},
+		{"start task no dev", WorkflowTask, StageDevReady, &WorkflowCtx{Kind: WorkflowTask}, WorkflowStartWork{WorkflowEventBase: devBase}, "not the recorded dev"},
+		{"start task wrong stage", WorkflowTask, StageDone, dev, WorkflowStartWork{WorkflowEventBase: devBase}, "not allowed"},
+		{"start task ok", WorkflowTask, StageDevReady, dev, WorkflowStartWork{WorkflowEventBase: devBase}, "refused"},
+
+		{"submit epic wrong", WorkflowEpic, StageLeadWorking, lead, WorkflowSubmit{WorkflowEventBase: userBase}, "not the recorded lead"},
+		{"submit epic stage", WorkflowEpic, StageLeadIntake, lead, WorkflowSubmit{WorkflowEventBase: leadBase}, "not allowed"},
+		{"submit epic ok", WorkflowEpic, StageLeadWorking, lead, WorkflowSubmit{WorkflowEventBase: leadBase}, "refused"},
+		{"submit task wrong", WorkflowTask, StageDevWorking, dev, WorkflowSubmit{WorkflowEventBase: leadBase}, "not the recorded dev"},
+		{"submit task stage", WorkflowTask, StageDevReady, dev, WorkflowSubmit{WorkflowEventBase: devBase}, "not allowed"},
+		{"submit task invalid", WorkflowTask, StageDevWorking, dev, WorkflowSubmit{WorkflowEventBase: devBase}, "submit needs PRs"},
+		{"submit task ok", WorkflowTask, StageDevWorking, dev, WorkflowSubmit{WorkflowEventBase: devBase, PRs: []PullRequest{{ID: "pr1", Head: "h1"}}}, "refused"},
+
+		{"reviewer start stage", WorkflowTask, StageDevReady, dev, WorkflowReviewerStart{WorkflowEventBase: revBase}, "not allowed"},
+		{"reviewer start wrong", WorkflowTask, StageInReview, dev, WorkflowReviewerStart{WorkflowEventBase: devBase}, "not the recorded reviewer"},
+		{"reviewer start none", WorkflowTask, StageInReview, &WorkflowCtx{Kind: WorkflowTask}, WorkflowReviewerStart{WorkflowEventBase: revBase}, "not the recorded reviewer"},
+		{"reviewer start worker", WorkflowTask, StageInReview, workerRev, WorkflowReviewerStart{WorkflowEventBase: revBase}, "in Workers"},
+		{"reviewer start ok", WorkflowTask, StageInReview, dev, WorkflowReviewerStart{WorkflowEventBase: revBase}, "refused"},
+
+		{"approve user epic stage", WorkflowEpic, StageLeadIntake, lead, WorkflowApprove{WorkflowEventBase: userBase}, "not allowed"},
+		{"approve user epic moved", WorkflowEpic, StageInReview, lead, WorkflowApprove{WorkflowEventBase: userBase, Reviewed: map[string]string{"pr1": "old"}}, "PR moved"},
+		{"approve user epic ok", WorkflowEpic, StageInReview, lead, WorkflowApprove{WorkflowEventBase: userBase}, "refused"},
+		{"approve user task stage", WorkflowTask, StageDevReady, dev, WorkflowApprove{WorkflowEventBase: userBase}, "not allowed"},
+		{"approve user task moved", WorkflowTask, StageInReview, prCtx, WorkflowApprove{WorkflowEventBase: userBase, Reviewed: map[string]string{"pr1": "old"}}, "PR moved"},
+		{"approve user task ok", WorkflowTask, StageReviewing, dev, WorkflowApprove{WorkflowEventBase: userBase}, "refused"},
+		{"approve agent epic", WorkflowEpic, StageInReview, lead, WorkflowApprove{WorkflowEventBase: leadBase}, "only the user"},
+		{"approve agent task stage", WorkflowTask, StageInReview, dev, WorkflowApprove{WorkflowEventBase: revBase}, "not the recorded reviewer"},
+		{"approve agent task reviewer", WorkflowTask, StageReviewing, dev, WorkflowApprove{WorkflowEventBase: devBase}, "not the recorded reviewer"},
+		{"approve agent task worker", WorkflowTask, StageReviewing, workerRev, WorkflowApprove{WorkflowEventBase: revBase}, "in Workers"},
+		{"approve agent task moved", WorkflowTask, StageReviewing, prCtx, WorkflowApprove{WorkflowEventBase: revBase, Reviewed: map[string]string{"pr1": "old"}}, "PR moved"},
+		{"approve agent task ok", WorkflowTask, StageReviewing, prCtx, WorkflowApprove{WorkflowEventBase: revBase, Reviewed: map[string]string{"pr1": "h1", "pr2": "h2"}}, "refused"},
+
+		{"changes user epic stage", WorkflowEpic, StageLeadWorking, lead, WorkflowRequestChanges{WorkflowEventBase: userBase}, "not allowed"},
+		{"changes user epic ok", WorkflowEpic, StageInReview, lead, WorkflowRequestChanges{WorkflowEventBase: userBase}, "refused"},
+		{"changes user task stage", WorkflowTask, StageDevWorking, dev, WorkflowRequestChanges{WorkflowEventBase: userBase}, "not allowed"},
+		{"changes user task ok", WorkflowTask, StageInReview, dev, WorkflowRequestChanges{WorkflowEventBase: userBase}, "refused"},
+		{"changes user approved reason", WorkflowTask, StageApproved, dev, WorkflowRequestChanges{WorkflowEventBase: userBase}, "needs a reason"},
+		{"changes user approved ok", WorkflowTask, StageApproved, dev, WorkflowRequestChanges{WorkflowEventBase: userBase, Reason: "no"}, "refused"},
+		{"changes agent epic", WorkflowEpic, StageInReview, lead, WorkflowRequestChanges{WorkflowEventBase: leadBase}, "only the user"},
+		{"changes agent reviewing wrong", WorkflowTask, StageReviewing, dev, WorkflowRequestChanges{WorkflowEventBase: devBase}, "not the recorded reviewer"},
+		{"changes agent reviewing worker", WorkflowTask, StageReviewing, workerRev, WorkflowRequestChanges{WorkflowEventBase: revBase}, "in Workers"},
+		{"changes agent reviewing ok", WorkflowTask, StageReviewing, dev, WorkflowRequestChanges{WorkflowEventBase: revBase}, "refused"},
+		{"changes agent approved wrong", WorkflowTask, StageApproved, dev, WorkflowRequestChanges{WorkflowEventBase: devBase}, "not the recorded lead"},
+		{"changes agent approved reason", WorkflowTask, StageApproved, dev, WorkflowRequestChanges{WorkflowEventBase: leadBase}, "needs a reason"},
+		{"changes agent approved ok", WorkflowTask, StageApproved, dev, WorkflowRequestChanges{WorkflowEventBase: leadBase, Reason: "no"}, "refused"},
+		{"changes agent wrong stage", WorkflowTask, StageDevReady, dev, WorkflowRequestChanges{WorkflowEventBase: leadBase}, "not allowed"},
+
+		{"done epic children", WorkflowEpic, StageApproved, &WorkflowCtx{Kind: WorkflowEpic, Lead: "lead", OpenChildren: []ident.TicketID{"2"}}, WorkflowMarkDone{WorkflowEventBase: userBase}, "open children"},
+		{"done epic user", WorkflowEpic, StageApproved, lead, WorkflowMarkDone{WorkflowEventBase: userBase}, "refused"},
+		{"done epic wrong", WorkflowEpic, StageApproved, lead, WorkflowMarkDone{WorkflowEventBase: devBase}, "not the recorded lead"},
+		{"done epic lead stage", WorkflowEpic, StageLeadWorking, lead, WorkflowMarkDone{WorkflowEventBase: leadBase}, "not allowed"},
+		{"done task user", WorkflowTask, StageMerging, dev, WorkflowMarkDone{WorkflowEventBase: userBase}, "only the lead or system"},
+		{"done task wrong lead", WorkflowTask, StageMerging, dev, WorkflowMarkDone{WorkflowEventBase: revBase}, "not the recorded lead"},
+		{"done task lead started", WorkflowTask, StageDevReady, &WorkflowCtx{Kind: WorkflowTask, Lead: "lead", EverStarted: true}, WorkflowMarkDone{WorkflowEventBase: leadBase}, "already started"},
+		{"done task lead ready ok", WorkflowTask, StageDevReady, &WorkflowCtx{Kind: WorkflowTask, Lead: "lead"}, WorkflowMarkDone{WorkflowEventBase: leadBase}, "refused"},
+		{"done task lead approved prs", WorkflowTask, StageApproved, &WorkflowCtx{Kind: WorkflowTask, Lead: "lead", PRs: []PullRequest{{ID: "p"}}}, WorkflowMarkDone{WorkflowEventBase: leadBase}, "until they are merged"},
+		{"done task lead approved nopr prs", WorkflowTask, StageApproved, &WorkflowCtx{Kind: WorkflowTask, Lead: "lead", NoPR: true, PRs: []PullRequest{{ID: "p"}}}, WorkflowMarkDone{WorkflowEventBase: leadBase}, "until they are merged"},
+		{"done task lead approved ok", WorkflowTask, StageApproved, &WorkflowCtx{Kind: WorkflowTask, Lead: "lead", NoPR: true}, WorkflowMarkDone{WorkflowEventBase: leadBase}, "refused"},
+		{"done task lead merging open", WorkflowTask, StageMerging, &WorkflowCtx{Kind: WorkflowTask, Lead: "lead", PRs: []PullRequest{{ID: "p"}}}, WorkflowMarkDone{WorkflowEventBase: leadBase}, "not all PRs"},
+		{"done task lead merging reason", WorkflowTask, StageMerging, &WorkflowCtx{Kind: WorkflowTask, Lead: "lead", PRs: []PullRequest{{ID: "p", Merged: true}}, MergedWithoutReview: true}, WorkflowMarkDone{WorkflowEventBase: leadBase}, "needs a reason"},
+		{"done task lead merging ok", WorkflowTask, StageMerging, &WorkflowCtx{Kind: WorkflowTask, Lead: "lead", PRs: []PullRequest{{ID: "p", Merged: true}}}, WorkflowMarkDone{WorkflowEventBase: leadBase}, "refused"},
+		{"done task lead bad stage", WorkflowTask, StageDevWorking, &WorkflowCtx{Kind: WorkflowTask, Lead: "lead"}, WorkflowMarkDone{WorkflowEventBase: leadBase}, "not allowed"},
+		{"done task system approved prs", WorkflowTask, StageApproved, &WorkflowCtx{Kind: WorkflowTask, PRs: []PullRequest{{ID: "p"}}}, WorkflowMarkDone{WorkflowEventBase: sysBase}, "until they are merged"},
+		{"done task system approved ok", WorkflowTask, StageApproved, &WorkflowCtx{Kind: WorkflowTask, NoPR: true}, WorkflowMarkDone{WorkflowEventBase: sysBase}, "refused"},
+		{"done task system merging open", WorkflowTask, StageMerging, &WorkflowCtx{Kind: WorkflowTask, PRs: []PullRequest{{ID: "p"}}}, WorkflowMarkDone{WorkflowEventBase: sysBase}, "not all PRs"},
+		{"done task system merging noreview", WorkflowTask, StageMerging, &WorkflowCtx{Kind: WorkflowTask, PRs: []PullRequest{{ID: "p", Merged: true}}, MergedWithoutReview: true}, WorkflowMarkDone{WorkflowEventBase: sysBase}, "without review"},
+		{"done task system merging ok", WorkflowTask, StageMerging, &WorkflowCtx{Kind: WorkflowTask, PRs: []PullRequest{{ID: "p", Merged: true}}}, WorkflowMarkDone{WorkflowEventBase: sysBase}, "refused"},
+		{"done task system bad stage", WorkflowTask, StageDevWorking, &WorkflowCtx{Kind: WorkflowTask}, WorkflowMarkDone{WorkflowEventBase: sysBase}, "not allowed"},
+		{"done task system with lead", WorkflowTask, StageMerging, dev, WorkflowMarkDone{WorkflowEventBase: sysBase}, "not the recorded lead"},
+
+		{"cancel epic children", WorkflowEpic, StageApproved, &WorkflowCtx{Kind: WorkflowEpic, OpenChildren: []ident.TicketID{"2"}}, WorkflowCancel{WorkflowEventBase: userBase}, "WithChildren"},
+		{"cancel epic user ok", WorkflowEpic, StageApproved, lead, WorkflowCancel{WorkflowEventBase: userBase}, "refused"},
+		{"cancel epic agent", WorkflowEpic, StageApproved, lead, WorkflowCancel{WorkflowEventBase: leadBase}, "only the user"},
+		{"cancel task user", WorkflowTask, StageDevWorking, dev, WorkflowCancel{WorkflowEventBase: userBase}, "refused"},
+		{"cancel task wrong", WorkflowTask, StageDevWorking, dev, WorkflowCancel{WorkflowEventBase: revBase}, "not the recorded dev or lead"},
+		{"cancel task ok", WorkflowTask, StageDevWorking, dev, WorkflowCancel{WorkflowEventBase: devBase}, "not allowed"},
+		{"cancel task lead ok", WorkflowTask, StageDevWorking, &WorkflowCtx{Kind: WorkflowTask, Lead: "lead"}, WorkflowCancel{WorkflowEventBase: leadBase}, "not allowed"},
+
+		{"reopen agent", WorkflowTask, StageDone, dev, WorkflowReopen{WorkflowEventBase: devBase}, "only the user"},
+		{"reopen user", WorkflowTask, StageDone, dev, WorkflowReopen{WorkflowEventBase: userBase}, "not allowed"},
+
+		{"appoint wrong actor", WorkflowTask, StageDevWorking, dev, WorkflowAppoint{WorkflowEventBase: userBase, Role: RoleDev, Agent: "dev2"}, "only the system"},
+		{"appoint no agent", WorkflowTask, StageDevWorking, dev, WorkflowAppoint{WorkflowEventBase: sysBase, Role: RoleDev}, "needs an agent"},
+		{"appoint reviewer worker", WorkflowTask, StageDevWorking, workerRev, WorkflowAppoint{WorkflowEventBase: sysBase, Role: RoleReviewer, Agent: "rev"}, "in Workers"},
+		{"appoint bad role", WorkflowTask, StageDevWorking, dev, WorkflowAppoint{WorkflowEventBase: sysBase, Role: Role("wat"), Agent: "a"}, "unknown role"},
+		{"appoint dev epic", WorkflowEpic, StageLeadWorking, lead, WorkflowAppoint{WorkflowEventBase: sysBase, Role: RoleDev, Agent: "a"}, "cannot appoint a dev"},
+		{"appoint ok", WorkflowTask, StageDevWorking, dev, WorkflowAppoint{WorkflowEventBase: sysBase, Role: RoleDev, Agent: "dev2"}, "not allowed"},
+
+		{"pr epic", WorkflowEpic, StageInReview, lead, WorkflowPRMerged{WorkflowEventBase: sysBase, PR: "pr1", Head: "h1"}, "tasks only"},
+		{"pr wrong actor", WorkflowTask, StageInReview, prCtx, WorkflowPRMerged{WorkflowEventBase: userBase, PR: "pr1", Head: "h1"}, "only the system"},
+		{"pr no head", WorkflowTask, StageInReview, prCtx, WorkflowPRMerged{WorkflowEventBase: sysBase, PR: "pr1"}, "needs a pr and head"},
+		{"pr no pr", WorkflowTask, StageInReview, prCtx, WorkflowPRClosed{WorkflowEventBase: sysBase}, "needs a pr and head"},
+		{"pr unknown", WorkflowTask, StageInReview, prCtx, WorkflowPRClosed{WorkflowEventBase: sysBase, PR: "nope"}, "not recorded"},
+		{"pr already merged", WorkflowTask, StageInReview, &WorkflowCtx{Kind: WorkflowTask, PRs: []PullRequest{{ID: "pr1", Merged: true}}}, WorkflowPRClosed{WorkflowEventBase: sysBase, PR: "pr1"}, "already merged"},
+		{"pr already closed", WorkflowTask, StageInReview, &WorkflowCtx{Kind: WorkflowTask, PRs: []PullRequest{{ID: "pr1", Closed: true}}}, WorkflowPRHeadMoved{WorkflowEventBase: sysBase, PR: "pr1", Head: "h2"}, "already merged"},
+		{"pr head same", WorkflowTask, StageInReview, prCtx, WorkflowPRHeadMoved{WorkflowEventBase: sysBase, PR: "pr1", Head: "h1"}, "already has head"},
+		{"pr head moved", WorkflowTask, StageInReview, prCtx, WorkflowPRHeadMoved{WorkflowEventBase: sysBase, PR: "pr1", Head: "h2"}, "not allowed"},
+		{"pr merge before other", WorkflowTask, StageInReview, prCtx, WorkflowPRMerged{WorkflowEventBase: sysBase, PR: "pr1", Head: "h1"}, "cannot merge before"},
+		{"pr merge ok", WorkflowTask, StageInReview, &WorkflowCtx{Kind: WorkflowTask, PRs: []PullRequest{{ID: "pr1", Head: "h1"}}}, WorkflowPRMerged{WorkflowEventBase: sysBase, PR: "pr1", Head: "h1"}, "merge was refused"},
+		{"pr close ok", WorkflowTask, StageInReview, prCtx, WorkflowPRClosed{WorkflowEventBase: sysBase, PR: "pr1"}, "close was refused"},
+		{"unknown event", WorkflowTask, StageDevReady, dev, unknownWorkflowEvent{who: userBase.Who, kind: WorkflowEventKind(99)}, "not allowed"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := workflowRefusalReason(tc.kind, tc.stage, tc.c, tc.ev)
+			assert.Contains(t, got, tc.reason)
+		})
+	}
+}
+
+func TestStepWorkflowErrorsAndRefusals(t *testing.T) {
+	t.Parallel()
+	dev := &WorkflowCtx{Kind: WorkflowTask, Lead: "lead", Dev: "dev", Reviewer: "rev"}
+	start := WorkflowStartWork{WorkflowEventBase: whyBase(ActorAgent, "dev")}
+	_, err := StepWorkflow(WorkflowTask, StageDevReady, dev, nil)
+	require.ErrorIs(t, err, ErrInvalid)
+	_, err = StepWorkflow(WorkflowTask, StageDevReady, nil, start)
+	require.ErrorIs(t, err, ErrInvalid)
+	_, err = StepWorkflow(WorkflowKind("bad"), StageDevReady, dev, start)
+	require.ErrorIs(t, err, ErrInvalid)
+	_, err = StepWorkflow(WorkflowTask, Stage("bad"), dev, start)
+	require.ErrorIs(t, err, ErrInvalid)
+
+	step, err := StepWorkflow(WorkflowTask, StageDevReady, dev, start)
+	require.NoError(t, err)
+	assert.Equal(t, StageDevWorking, step.Stage)
+
+	// An event with no transition in this stage is still a refusal with a reason.
+	_, err = StepWorkflow(WorkflowTask, StageDone, dev, WorkflowStartWork{WorkflowEventBase: whyBase(ActorAgent, "dev")})
+	require.ErrorIs(t, err, ErrWorkflowRefused)
+	var ref *WorkflowRefusal
+	require.ErrorAs(t, err, &ref)
+	assert.Equal(t, StageDone, ref.Stage)
+	assert.Equal(t, WorkflowEventStartWork, ref.Event)
+	assert.Equal(t, ident.AgentID("dev"), ref.Caller.Agent)
+	assert.Contains(t, ref.Reason, "not allowed")
+
+	// A refused guard is also a refusal, preserving stage/event/caller/reason.
+	_, err = StepWorkflow(WorkflowTask, StageDevReady, dev, WorkflowStartWork{WorkflowEventBase: whyBase(ActorAgent, "lead")})
+	require.ErrorIs(t, err, ErrWorkflowRefused)
+	assert.Contains(t, err.Error(), "not the recorded dev")
+
+	assert.Contains(t, fireRefusalReason(errors.New("boom"), WorkflowTask, StageDevReady, dev, start), "boom")
+	assert.Contains(t, fireRefusalReason(nil, WorkflowTask, StageDevReady, dev, start), "refused")
+	for k := WorkflowEventStartWork; k <= WorkflowEventAppoint; k++ {
+		parsed, ok := ParseWorkflowEventKind(k.String())
+		require.True(t, ok)
+		assert.Equal(t, k, parsed)
+	}
+	_, ok := ParseWorkflowEventKind("nope")
+	assert.False(t, ok)
+	for _, k := range []ActorKind{ActorUser, ActorAgent, ActorSystem, ActorUnknown} {
+		assert.NotEmpty(t, (&WorkflowRefusal{Caller: Actor{Kind: k}, Reason: "r"}).Error())
+	}
+	// An event that only the observer drops (ignore) still refuses.
+	_, err = StepWorkflow(WorkflowTask, StageDone, dev, WorkflowStartWork{WorkflowEventBase: whyBase(ActorAgent, "dev")})
+	require.ErrorIs(t, err, ErrWorkflowRefused)
+	(&workflowDropObserver{}).Microstep(nil)
+	(&workflowDropObserver{}).Dropped(nil)
+	assert.True(t, withChildren(WorkflowCancel{WorkflowEventBase: whyBase(ActorUser, ""), WithChildren: true}))
+}
+
+func TestWorkflowValidation(t *testing.T) {
+	t.Parallel()
+	require.ErrorIs(t, CheckWorkflow(nil), ErrInvalid)
+	require.ErrorIs(t, CheckWorkflow(&Workflow{}), ErrInvalid)
+	require.ErrorIs(t, CheckWorkflow(&Workflow{Ticket: "1", Stage: StageDevReady, Ctx: WorkflowCtx{Kind: "bad"}}), ErrInvalid)
+	require.ErrorIs(t, CheckWorkflow(&Workflow{Ticket: "1", Stage: StageDevReady, Ctx: WorkflowCtx{Kind: WorkflowEpic}}), ErrInvalid)
+	require.NoError(t, CheckWorkflow(&Workflow{Ticket: "1", Stage: StageDevReady, Ctx: WorkflowCtx{Kind: WorkflowTask}}))
+
+	require.ErrorIs(t, CheckWorkflowChange(nil), ErrInvalid)
+	require.ErrorIs(t, CheckWorkflowChange(&WorkflowChange{}), ErrInvalid)
+	require.ErrorIs(t, CheckWorkflowChange(&WorkflowChange{
+		Event: unknownWorkflowEvent{kind: WorkflowEventKind(99)},
+	}), ErrInvalid)
+	ch := &WorkflowChange{
+		Event:   WorkflowStartWork{WorkflowEventBase: whyBase(ActorAgent, "dev")},
+		Message: &NewWorkflowMessage{Body: "  "},
+	}
+	require.ErrorIs(t, CheckWorkflowChange(ch), ErrInvalid)
+	ch.Message = &NewWorkflowMessage{Body: "go"}
+	require.NoError(t, CheckWorkflowChange(ch))
+	assert.Equal(t, WorkflowMessageKindHandover, ch.Message.Kind)
+	ch.Message = &NewWorkflowMessage{Kind: "outbox", Body: "go"}
+	require.NoError(t, CheckWorkflowChange(ch))
+	assert.Equal(t, "outbox", ch.Message.Kind)
+	ch.Message = nil
+	require.NoError(t, CheckWorkflowChange(ch))
+}

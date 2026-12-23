@@ -68,6 +68,15 @@ const (
 	// TicketingServiceRemoveBlockerProcedure is the fully-qualified name of the TicketingService's
 	// RemoveBlocker RPC.
 	TicketingServiceRemoveBlockerProcedure = "/sloptickets.v1.TicketingService/RemoveBlocker"
+	// TicketingServiceGetWorkflowProcedure is the fully-qualified name of the TicketingService's
+	// GetWorkflow RPC.
+	TicketingServiceGetWorkflowProcedure = "/sloptickets.v1.TicketingService/GetWorkflow"
+	// TicketingServiceEnsureWorkflowProcedure is the fully-qualified name of the TicketingService's
+	// EnsureWorkflow RPC.
+	TicketingServiceEnsureWorkflowProcedure = "/sloptickets.v1.TicketingService/EnsureWorkflow"
+	// TicketingServiceChangeWorkflowProcedure is the fully-qualified name of the TicketingService's
+	// ChangeWorkflow RPC.
+	TicketingServiceChangeWorkflowProcedure = "/sloptickets.v1.TicketingService/ChangeWorkflow"
 	// TicketingServiceClaimTicketProcedure is the fully-qualified name of the TicketingService's
 	// ClaimTicket RPC.
 	TicketingServiceClaimTicketProcedure = "/sloptickets.v1.TicketingService/ClaimTicket"
@@ -100,6 +109,9 @@ type TicketingServiceClient interface {
 	CommentOnTicket(context.Context, *connect.Request[CommentOnTicketRequest]) (*connect.Response[CommentOnTicketResponse], error)
 	AddBlocker(context.Context, *connect.Request[AddBlockerRequest]) (*connect.Response[AddBlockerResponse], error)
 	RemoveBlocker(context.Context, *connect.Request[RemoveBlockerRequest]) (*connect.Response[RemoveBlockerResponse], error)
+	GetWorkflow(context.Context, *connect.Request[GetWorkflowRequest]) (*connect.Response[GetWorkflowResponse], error)
+	EnsureWorkflow(context.Context, *connect.Request[EnsureWorkflowRequest]) (*connect.Response[EnsureWorkflowResponse], error)
+	ChangeWorkflow(context.Context, *connect.Request[ChangeWorkflowRequest]) (*connect.Response[ChangeWorkflowResponse], error)
 	ClaimTicket(context.Context, *connect.Request[ClaimTicketRequest]) (*connect.Response[ClaimTicketResponse], error)
 	ReleaseTicket(context.Context, *connect.Request[ReleaseTicketRequest]) (*connect.Response[ReleaseTicketResponse], error)
 	// FollowEvents is the feed after a cursor, for as long as the caller reads
@@ -195,6 +207,24 @@ func NewTicketingServiceClient(httpClient connect.HTTPClient, baseURL string, op
 			connect.WithSchema(ticketingServiceMethods.ByName("RemoveBlocker")),
 			connect.WithClientOptions(opts...),
 		),
+		getWorkflow: connect.NewClient[GetWorkflowRequest, GetWorkflowResponse](
+			httpClient,
+			baseURL+TicketingServiceGetWorkflowProcedure,
+			connect.WithSchema(ticketingServiceMethods.ByName("GetWorkflow")),
+			connect.WithClientOptions(opts...),
+		),
+		ensureWorkflow: connect.NewClient[EnsureWorkflowRequest, EnsureWorkflowResponse](
+			httpClient,
+			baseURL+TicketingServiceEnsureWorkflowProcedure,
+			connect.WithSchema(ticketingServiceMethods.ByName("EnsureWorkflow")),
+			connect.WithClientOptions(opts...),
+		),
+		changeWorkflow: connect.NewClient[ChangeWorkflowRequest, ChangeWorkflowResponse](
+			httpClient,
+			baseURL+TicketingServiceChangeWorkflowProcedure,
+			connect.WithSchema(ticketingServiceMethods.ByName("ChangeWorkflow")),
+			connect.WithClientOptions(opts...),
+		),
 		claimTicket: connect.NewClient[ClaimTicketRequest, ClaimTicketResponse](
 			httpClient,
 			baseURL+TicketingServiceClaimTicketProcedure,
@@ -236,6 +266,9 @@ type ticketingServiceClient struct {
 	commentOnTicket              *connect.Client[CommentOnTicketRequest, CommentOnTicketResponse]
 	addBlocker                   *connect.Client[AddBlockerRequest, AddBlockerResponse]
 	removeBlocker                *connect.Client[RemoveBlockerRequest, RemoveBlockerResponse]
+	getWorkflow                  *connect.Client[GetWorkflowRequest, GetWorkflowResponse]
+	ensureWorkflow               *connect.Client[EnsureWorkflowRequest, EnsureWorkflowResponse]
+	changeWorkflow               *connect.Client[ChangeWorkflowRequest, ChangeWorkflowResponse]
 	claimTicket                  *connect.Client[ClaimTicketRequest, ClaimTicketResponse]
 	releaseTicket                *connect.Client[ReleaseTicketRequest, ReleaseTicketResponse]
 	followEvents                 *connect.Client[FollowEventsRequest, FollowEventsResponse]
@@ -302,6 +335,21 @@ func (c *ticketingServiceClient) RemoveBlocker(ctx context.Context, req *connect
 	return c.removeBlocker.CallUnary(ctx, req)
 }
 
+// GetWorkflow calls sloptickets.v1.TicketingService.GetWorkflow.
+func (c *ticketingServiceClient) GetWorkflow(ctx context.Context, req *connect.Request[GetWorkflowRequest]) (*connect.Response[GetWorkflowResponse], error) {
+	return c.getWorkflow.CallUnary(ctx, req)
+}
+
+// EnsureWorkflow calls sloptickets.v1.TicketingService.EnsureWorkflow.
+func (c *ticketingServiceClient) EnsureWorkflow(ctx context.Context, req *connect.Request[EnsureWorkflowRequest]) (*connect.Response[EnsureWorkflowResponse], error) {
+	return c.ensureWorkflow.CallUnary(ctx, req)
+}
+
+// ChangeWorkflow calls sloptickets.v1.TicketingService.ChangeWorkflow.
+func (c *ticketingServiceClient) ChangeWorkflow(ctx context.Context, req *connect.Request[ChangeWorkflowRequest]) (*connect.Response[ChangeWorkflowResponse], error) {
+	return c.changeWorkflow.CallUnary(ctx, req)
+}
+
 // ClaimTicket calls sloptickets.v1.TicketingService.ClaimTicket.
 func (c *ticketingServiceClient) ClaimTicket(ctx context.Context, req *connect.Request[ClaimTicketRequest]) (*connect.Response[ClaimTicketResponse], error) {
 	return c.claimTicket.CallUnary(ctx, req)
@@ -340,6 +388,9 @@ type TicketingServiceHandler interface {
 	CommentOnTicket(context.Context, *connect.Request[CommentOnTicketRequest]) (*connect.Response[CommentOnTicketResponse], error)
 	AddBlocker(context.Context, *connect.Request[AddBlockerRequest]) (*connect.Response[AddBlockerResponse], error)
 	RemoveBlocker(context.Context, *connect.Request[RemoveBlockerRequest]) (*connect.Response[RemoveBlockerResponse], error)
+	GetWorkflow(context.Context, *connect.Request[GetWorkflowRequest]) (*connect.Response[GetWorkflowResponse], error)
+	EnsureWorkflow(context.Context, *connect.Request[EnsureWorkflowRequest]) (*connect.Response[EnsureWorkflowResponse], error)
+	ChangeWorkflow(context.Context, *connect.Request[ChangeWorkflowRequest]) (*connect.Response[ChangeWorkflowResponse], error)
 	ClaimTicket(context.Context, *connect.Request[ClaimTicketRequest]) (*connect.Response[ClaimTicketResponse], error)
 	ReleaseTicket(context.Context, *connect.Request[ReleaseTicketRequest]) (*connect.Response[ReleaseTicketResponse], error)
 	// FollowEvents is the feed after a cursor, for as long as the caller reads
@@ -431,6 +482,24 @@ func NewTicketingServiceHandler(svc TicketingServiceHandler, opts ...connect.Han
 		connect.WithSchema(ticketingServiceMethods.ByName("RemoveBlocker")),
 		connect.WithHandlerOptions(opts...),
 	)
+	ticketingServiceGetWorkflowHandler := connect.NewUnaryHandler(
+		TicketingServiceGetWorkflowProcedure,
+		svc.GetWorkflow,
+		connect.WithSchema(ticketingServiceMethods.ByName("GetWorkflow")),
+		connect.WithHandlerOptions(opts...),
+	)
+	ticketingServiceEnsureWorkflowHandler := connect.NewUnaryHandler(
+		TicketingServiceEnsureWorkflowProcedure,
+		svc.EnsureWorkflow,
+		connect.WithSchema(ticketingServiceMethods.ByName("EnsureWorkflow")),
+		connect.WithHandlerOptions(opts...),
+	)
+	ticketingServiceChangeWorkflowHandler := connect.NewUnaryHandler(
+		TicketingServiceChangeWorkflowProcedure,
+		svc.ChangeWorkflow,
+		connect.WithSchema(ticketingServiceMethods.ByName("ChangeWorkflow")),
+		connect.WithHandlerOptions(opts...),
+	)
 	ticketingServiceClaimTicketHandler := connect.NewUnaryHandler(
 		TicketingServiceClaimTicketProcedure,
 		svc.ClaimTicket,
@@ -481,6 +550,12 @@ func NewTicketingServiceHandler(svc TicketingServiceHandler, opts ...connect.Han
 			ticketingServiceAddBlockerHandler.ServeHTTP(w, r)
 		case TicketingServiceRemoveBlockerProcedure:
 			ticketingServiceRemoveBlockerHandler.ServeHTTP(w, r)
+		case TicketingServiceGetWorkflowProcedure:
+			ticketingServiceGetWorkflowHandler.ServeHTTP(w, r)
+		case TicketingServiceEnsureWorkflowProcedure:
+			ticketingServiceEnsureWorkflowHandler.ServeHTTP(w, r)
+		case TicketingServiceChangeWorkflowProcedure:
+			ticketingServiceChangeWorkflowHandler.ServeHTTP(w, r)
 		case TicketingServiceClaimTicketProcedure:
 			ticketingServiceClaimTicketHandler.ServeHTTP(w, r)
 		case TicketingServiceReleaseTicketProcedure:
@@ -544,6 +619,18 @@ func (UnimplementedTicketingServiceHandler) AddBlocker(context.Context, *connect
 
 func (UnimplementedTicketingServiceHandler) RemoveBlocker(context.Context, *connect.Request[RemoveBlockerRequest]) (*connect.Response[RemoveBlockerResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("sloptickets.v1.TicketingService.RemoveBlocker is not implemented"))
+}
+
+func (UnimplementedTicketingServiceHandler) GetWorkflow(context.Context, *connect.Request[GetWorkflowRequest]) (*connect.Response[GetWorkflowResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("sloptickets.v1.TicketingService.GetWorkflow is not implemented"))
+}
+
+func (UnimplementedTicketingServiceHandler) EnsureWorkflow(context.Context, *connect.Request[EnsureWorkflowRequest]) (*connect.Response[EnsureWorkflowResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("sloptickets.v1.TicketingService.EnsureWorkflow is not implemented"))
+}
+
+func (UnimplementedTicketingServiceHandler) ChangeWorkflow(context.Context, *connect.Request[ChangeWorkflowRequest]) (*connect.Response[ChangeWorkflowResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("sloptickets.v1.TicketingService.ChangeWorkflow is not implemented"))
 }
 
 func (UnimplementedTicketingServiceHandler) ClaimTicket(context.Context, *connect.Request[ClaimTicketRequest]) (*connect.Response[ClaimTicketResponse], error) {

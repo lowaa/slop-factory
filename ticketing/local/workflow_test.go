@@ -1,0 +1,105 @@
+package local_test
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/local"
+	"github.com/lowaa/slop-factory/ticketing/sqlitex/sqlitextest"
+	"github.com/lowaa/slop-factory/ticketing/tickets"
+)
+
+func TestDeletingATicketCascadesItsWorkflowAndMessages(t *testing.T) {
+	t.Parallel()
+	b := newBackend(t, &tickets.Config{})
+	s := b.open(t)
+	user := ident.UserPrincipal()
+	tk, err := s.Create(t.Context(), user, &tickets.NewTicket{Title: "workflow", Status: tickets.StatusOpen})
+	require.NoError(t, err)
+	_, err = s.EnsureWorkflow(t.Context(), user, &tickets.Workflow{
+		Ticket: tk.ID, Stage: tickets.StageLeadIntake,
+		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowEpic, Lead: "lead"},
+	})
+	require.NoError(t, err)
+	_, err = s.ChangeWorkflow(t.Context(), user, tk.ID, &tickets.WorkflowChange{
+		Event: tickets.WorkflowStartWork{WorkflowEventBase: tickets.WorkflowEventBase{
+			Who: tickets.Actor{Kind: tickets.ActorAgent, Agent: "lead"},
+		}},
+		Message: &tickets.NewWorkflowMessage{Kind: "handover", Body: "go"},
+	})
+	require.NoError(t, err)
+	require.NoError(t, s.Delete(t.Context(), user, tk.ID, nil))
+	_, err = s.GetWorkflow(t.Context(), tk.ID)
+	require.ErrorIs(t, err, tickets.ErrNotFound)
+	var rows int
+	require.NoError(t, s.DB().Reader().NewRaw("SELECT count(*) FROM workflows").Scan(t.Context(), &rows))
+	require.Zero(t, rows)
+	require.NoError(t, s.DB().Reader().NewRaw("SELECT count(*) FROM workflow_messages").Scan(t.Context(), &rows))
+	require.Zero(t, rows)
+}
+
+func TestWorkflowErrors(t *testing.T) {
+	t.Parallel()
+	b := newBackend(t, &tickets.Config{})
+	s := b.open(t)
+	user := ident.UserPrincipal()
+	tk, err := s.Create(t.Context(), user, &tickets.NewTicket{Title: "errors", Status: tickets.StatusOpen})
+	require.NoError(t, err)
+	change := &tickets.WorkflowChange{Event: tickets.WorkflowStartWork{
+		WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorAgent, Agent: "lead"}},
+	}}
+
+	_, err = s.GetWorkflow(t.Context(), "not-an-id")
+	require.Error(t, err)
+	_, err = s.ChangeWorkflow(t.Context(), user, "not-an-id", change)
+	require.Error(t, err)
+	_, err = s.EnsureWorkflow(t.Context(), user, &tickets.Workflow{
+		Ticket: tk.ID, Stage: tickets.StageLeadIntake,
+		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowEpic, Lead: "lead"},
+	})
+	require.NoError(t, err)
+
+	// A corrupt row is reported rather than silently trusted.
+	require.NoError(t, sqlitextest.Exec(t, s.DB(), `UPDATE workflows SET ctx = '{"Kind":123}' WHERE ticket_id = 1`))
+	_, err = s.GetWorkflow(t.Context(), tk.ID)
+	require.ErrorContains(t, err, "decoding workflow context")
+	require.NoError(t, sqlitextest.Exec(t, s.DB(), `UPDATE workflows SET ctx = '{"Kind":"epic"}' WHERE ticket_id = 1`))
+	require.NoError(t, sqlitextest.Exec(t, s.DB(),
+		`INSERT INTO workflow_messages (ticket_id, kind, body, stage, event, created_at) VALUES (1, 'handover', 'x', 'lead_intake', 'bogus', 0)`))
+	_, err = s.GetWorkflow(t.Context(), tk.ID)
+	require.ErrorContains(t, err, "unknown event")
+}
+
+func TestWorkflowRequestReplayRefusesCorruptEffects(t *testing.T) {
+	t.Parallel()
+	b := newBackend(t, &tickets.Config{})
+	s := b.open(t)
+	user := ident.UserPrincipal()
+	tk, err := s.Create(t.Context(), user, &tickets.NewTicket{Title: "replay", Status: tickets.StatusOpen})
+	require.NoError(t, err)
+	_, err = s.Update(t.Context(), user, tk.ID, &tickets.TicketChange{Status: ptr(tickets.StatusInProgress)})
+	require.NoError(t, err)
+	_, err = s.Claim(t.Context(), user, tk.ID, &tickets.Machine{ID: "m1"})
+	require.NoError(t, err)
+	_, err = s.EnsureWorkflow(t.Context(), user, &tickets.Workflow{
+		Ticket: tk.ID, Stage: tickets.StageLeadIntake,
+		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowEpic, Lead: "lead"},
+	})
+	require.NoError(t, err)
+	lead := ident.AgentPrincipal("lead", tk.ID)
+	change := &tickets.WorkflowChange{Event: tickets.WorkflowStartWork{
+		WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorAgent, Agent: "lead"}},
+	}}
+	m := s.ForMachine("m1", &local.Request{ID: "wf", Digest: "d"})
+	_, err = m.ChangeWorkflow(t.Context(), lead, tk.ID, change)
+	require.NoError(t, err)
+	// A repeated request id answers from the stored result; a corrupt stored
+	// effects blob is reported instead of silently answered.
+	_, err = m.ChangeWorkflow(t.Context(), lead, tk.ID, change)
+	require.NoError(t, err)
+	require.NoError(t, sqlitextest.Exec(t, s.DB(), `UPDATE machine_writes SET effects = '{' WHERE request_id = 'wf'`))
+	_, err = m.ChangeWorkflow(t.Context(), lead, tk.ID, change)
+	require.ErrorContains(t, err, "decoding workflow effects")
+}

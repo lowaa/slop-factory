@@ -294,6 +294,38 @@ func (c *Client) Release(ctx context.Context, by ident.Principal, id ident.Ticke
 	return ticketOf(out, err)
 }
 
+// GetWorkflow implements tickets.TicketingSystem.
+func (c *Client) GetWorkflow(ctx context.Context, id ident.TicketID) (*tickets.Workflow, error) {
+	out, err := read(ctx, c.rpc.GetWorkflow, &pb.GetWorkflowRequest{Ticket: string(id)})
+	if err != nil {
+		return nil, err
+	}
+	return api.DecodeWorkflow(out.GetWorkflow()), nil
+}
+
+// EnsureWorkflow implements tickets.TicketingSystem.
+func (c *Client) EnsureWorkflow(ctx context.Context, by ident.Principal, w *tickets.Workflow) (*tickets.Workflow, error) {
+	out, err := write(ctx, c.rpc.EnsureWorkflow, &pb.EnsureWorkflowRequest{
+		RequestId: requestID(ctx), By: api.EncodePrincipal(by), Workflow: api.EncodeWorkflow(w),
+	})
+	if err != nil {
+		return nil, err
+	}
+	return api.DecodeWorkflow(out.GetWorkflow()), nil
+}
+
+// ChangeWorkflow implements tickets.TicketingSystem.
+func (c *Client) ChangeWorkflow(ctx context.Context, by ident.Principal, id ident.TicketID, change *tickets.WorkflowChange) (*tickets.WorkflowResult, error) {
+	out, err := write(ctx, c.rpc.ChangeWorkflow, &pb.ChangeWorkflowRequest{
+		RequestId: requestID(ctx), By: api.EncodePrincipal(by), Ticket: string(id),
+		Change: api.EncodeWorkflowChange(change),
+	})
+	if err != nil {
+		return nil, err
+	}
+	return api.DecodeWorkflowResult(out.GetResult()), nil
+}
+
 // Handled tells the server that this machine has handled every event up to
 // the cursor, so that it may prune them. Starting from a cursor says so too,
 // but a feed that runs for long has to be told now and then: the server

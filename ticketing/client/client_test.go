@@ -90,6 +90,14 @@ func TestCallsCarryTheirArguments(t *testing.T) {
 	by, me := ident.AgentPrincipal("builder", "7"), &pb.Principal{Agent: "builder", Ticket: "7"}
 	ticket := &pb.Ticket{Id: "7", Title: "x"}
 	title, version := "new", "v"
+	wf := &tickets.Workflow{Ticket: "7", Stage: tickets.StageDevReady,
+		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask, Dev: "builder"}}
+	change := &tickets.WorkflowChange{
+		Event: tickets.WorkflowStartWork{WorkflowEventBase: tickets.WorkflowEventBase{
+			Who: tickets.Actor{Kind: tickets.ActorAgent, Agent: "builder"},
+		}},
+		Message: &tickets.NewWorkflowMessage{Kind: "handover", Body: "go"},
+	}
 	isTicket := func(got any) { assert.Equal(t, ident.TicketID("7"), got.(*tickets.Ticket).ID) }
 	for _, tc := range []struct {
 		method string
@@ -181,6 +189,36 @@ func TestCallsCarryTheirArguments(t *testing.T) {
 			"ReleaseTicket", &pb.ReleaseTicketResponse{Ticket: ticket},
 			func() (any, error) { return c.Release(ctx, user, "7", "m1") },
 			&pb.ReleaseTicketRequest{By: &pb.Principal{}, Id: "7", Machine: "m1"}, isTicket,
+		},
+		{
+			"GetWorkflow", &pb.GetWorkflowResponse{Workflow: &pb.Workflow{Ticket: "7", Stage: string(tickets.StageDevReady)}},
+			func() (any, error) { return c.GetWorkflow(ctx, "7") }, &pb.GetWorkflowRequest{Ticket: "7"},
+			func(got any) {
+				assert.Equal(t, ident.TicketID("7"), got.(*tickets.Workflow).Ticket)
+				assert.Equal(t, tickets.StageDevReady, got.(*tickets.Workflow).Stage)
+			},
+		},
+		{
+			"EnsureWorkflow", &pb.EnsureWorkflowResponse{Workflow: &pb.Workflow{Ticket: "7", Stage: string(tickets.StageDevReady)}},
+			func() (any, error) {
+				return c.EnsureWorkflow(ctx, by, wf)
+			},
+			&pb.EnsureWorkflowRequest{RequestId: "r1", By: me, Workflow: api.EncodeWorkflow(wf)},
+			func(got any) { assert.Equal(t, ident.TicketID("7"), got.(*tickets.Workflow).Ticket) },
+		},
+		{
+			"ChangeWorkflow", &pb.ChangeWorkflowResponse{Result: &pb.WorkflowResult{
+				Workflow: &pb.Workflow{Ticket: "7", Stage: string(tickets.StageDevWorking)},
+				Effects:  []string{string(tickets.EffectStopLiveAgents)},
+			}},
+			func() (any, error) {
+				return c.ChangeWorkflow(ctx, by, "7", change)
+			},
+			&pb.ChangeWorkflowRequest{RequestId: "r1", By: me, Ticket: "7", Change: api.EncodeWorkflowChange(change)},
+			func(got any) {
+				assert.Equal(t, tickets.StageDevWorking, got.(*tickets.WorkflowResult).Workflow.Stage)
+				assert.Equal(t, []tickets.Effect{tickets.EffectStopLiveAgents}, got.(*tickets.WorkflowResult).Effects)
+			},
 		},
 		{
 			"AckEvents", &pb.AckEventsResponse{},
