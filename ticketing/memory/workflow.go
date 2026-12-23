@@ -2,7 +2,6 @@ package memory
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 
@@ -38,15 +37,15 @@ func (s *Store) EnsureWorkflow(_ context.Context, by ident.Principal, w *tickets
 	}
 	s.mu.Lock()
 	defer s.unlock()
-	a, _ := s.actorFor(by)
+	a, err := s.actorFor(by)
+	if err != nil {
+		return nil, err
+	}
 	n, _, err := s.lookup(clean.Ticket)
 	if err != nil {
 		return nil, err
 	}
 	if _, ok := s.workflows[n]; !ok {
-		// Creation's initial stage always maps to open; a blocked-ticket check
-		// cannot refuse open, only a transition we ignore, so sync cannot fail.
-		_ = s.syncWorkflowStatus(a, by, n, tickets.WorkflowParent(clean), clean.Stage)
 		s.insertWorkflow(n, clean)
 		s.emit(a, tickets.EventWorkflow, n)
 	}
@@ -65,7 +64,10 @@ func (s *Store) ImportWorkflow(_ context.Context, by ident.Principal, w *tickets
 	}
 	s.mu.Lock()
 	defer s.unlock()
-	a, _ := s.actorFor(by)
+	a, err := s.actorFor(by)
+	if err != nil {
+		return nil, err
+	}
 	n, _, err := s.lookup(w.Ticket)
 	if err != nil {
 		return nil, err
@@ -121,7 +123,10 @@ func (s *Store) ChangeWorkflow(_ context.Context, by ident.Principal, id ident.T
 	if err != nil {
 		return nil, err
 	}
-	if err := s.syncWorkflowStatus(a, by, n, tickets.WorkflowParent(current), step.Stage); err != nil {
+	if err := s.syncWorkflowStatus(workflowStatusSync{
+		a: a, by: by, n: n, parent: tickets.WorkflowParent(current),
+		oldStage: current.Stage, newStage: step.Stage, event: change.Event,
+	}); err != nil {
 		return nil, err
 	}
 	now := s.now()
@@ -141,35 +146,42 @@ func (s *Store) ChangeWorkflow(_ context.Context, by ident.Principal, id ident.T
 	return &tickets.WorkflowResult{Workflow: after, Effects: slices.Clone(step.Effects)}, nil
 }
 
-// syncWorkflowStatus moves the ticket's status to match stage under the same
-// lock with the ticket's usual event and blocker updates.
-func (s *Store) syncWorkflowStatus(a *actor, by ident.Principal, n int, parent ident.TicketID, stage tickets.Stage) error {
-	target, err := tickets.TicketStatusForStage(stage)
+// syncWorkflowStatus moves the ticket's status when the stage changes in a
+// way the ticket status needs, under the same lock with usual event/blockers.
+type workflowStatusSync struct {
+	a        *actor
+	by       ident.Principal
+	n        int
+	parent   ident.TicketID
+	oldStage tickets.Stage
+	newStage tickets.Stage
+	event    tickets.WorkflowEvent
+}
+
+func (s *Store) syncWorkflowStatus(w workflowStatusSync) error {
+	cur := s.view(w.n, false)
+	target, err := tickets.NextWorkflowTicketStatus(cur.Status, w.oldStage, w.newStage, w.event)
 	if err != nil {
 		return err
 	}
-	cur := s.view(n, false)
 	if cur.Status == target {
 		return nil
 	}
-	ch := &tickets.TicketChange{Status: &target, InWorkflow: true}
-	if !by.IsUser() && target == tickets.StatusDone && parent != "" {
-		ch.ParentTicket = parent
-	}
-	if err := tickets.CheckChange(by, &s.cfg, cur, ch); err != nil && !errors.Is(err, tickets.ErrInvalidTransition) {
+	if err := tickets.CheckWorkflowStatusBlockers(cur, target); err != nil {
 		return err
 	}
+	ch := &tickets.TicketChange{Status: &target, InWorkflow: true}
 	next := tickets.ApplyChange(cur, ch)
-	r := s.recs[n-1]
+	r := s.recs[w.n-1]
 	changed := !tickets.SameEditable(cur, next)
 	if changed {
 		s.writeEditable(r, next)
 	}
 	if kind, ok := tickets.UpdateEvent(changed, false); ok {
-		s.emit(a, kind, n)
+		s.emit(w.a, kind, w.n)
 	}
 	if changed && tickets.BlockerOpenChanged(cur, next) {
-		s.blockerOpenChanged(a, r)
+		s.blockerOpenChanged(w.a, r)
 	}
 	return nil
 }

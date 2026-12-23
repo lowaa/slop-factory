@@ -330,6 +330,22 @@ func TestTicketStatusForStageAndUpdateGate(t *testing.T) {
 		assert.Contains(t, err.Error(), "ChangeWorkflow")
 	}
 
+	for _, status := range []Status{StatusPreparing, StatusOpen} {
+		got, err := NextWorkflowTicketStatus(status, StageDevWorking, StageDevReady, nil)
+		require.NoError(t, err)
+		assert.Equal(t, status, got, "waiting stage keeps %s", status)
+	}
+	disc, err := NextWorkflowTicketStatus(StatusDiscussion, StageInReview, StageApproved, nil)
+	require.NoError(t, err)
+	assert.Equal(t, StatusDiscussion, disc)
+	disc, err = NextWorkflowTicketStatus(StatusDiscussion, StageInReview, StageDone, WorkflowMarkDone{WorkflowEventBase: whyBase(ActorUser, "")})
+	require.NoError(t, err)
+	assert.Equal(t, StatusDone, disc)
+	blocked := &Ticket{ID: "3", Status: StatusOpen, BlockedBy: []TicketRef{{ID: "9"}}}
+	require.ErrorIs(t, CheckWorkflowStatusBlockers(blocked, StatusInProgress), ErrBlocked)
+	require.ErrorIs(t, CheckWorkflowStatusBlockers(blocked, StatusDone), ErrBlocked)
+	require.NoError(t, CheckWorkflowStatusBlockers(blocked, StatusCancelled))
+
 	unknown := &WorkflowCtx{Kind: WorkflowTask, PRs: []PullRequest{{ID: "pr1"}}}
 	why := userApproveReason(WorkflowTask, StageInReview, unknown, WorkflowApprove{WorkflowEventBase: whyBase(ActorUser, "")})
 	assert.Contains(t, why, "head is unknown")

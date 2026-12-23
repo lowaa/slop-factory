@@ -16,7 +16,12 @@ func TestSyncWorkflowStatusUnknownStage(t *testing.T) {
 	require.NoError(t, err)
 	a, err := s.actorFor(ident.UserPrincipal())
 	require.NoError(t, err)
-	err = s.syncWorkflowStatus(a, ident.UserPrincipal(), 1, "", tickets.Stage("bogus"))
+	err = s.syncWorkflowStatus(workflowStatusSync{a: a, by: ident.UserPrincipal(), n: 1,
+		oldStage: tickets.StageDevReady, newStage: tickets.Stage("bogus")})
 	require.ErrorIs(t, err, tickets.ErrInvalid)
-	require.NoError(t, s.syncWorkflowStatus(a, ident.UserPrincipal(), 1, "", tickets.StageDevReady))
+	require.NoError(t, s.syncWorkflowStatus(workflowStatusSync{a: a, by: ident.UserPrincipal(), n: 1,
+		oldStage: tickets.StageDevReady, newStage: tickets.StageDevReady}))
+	require.NoError(t, s.syncWorkflowStatus(workflowStatusSync{a: a, by: ident.UserPrincipal(), n: 1,
+		oldStage: tickets.StageDevReady, newStage: tickets.StageDevWorking}))
+	require.Equal(t, tickets.StatusInProgress, s.view(1, false).Status)
 }

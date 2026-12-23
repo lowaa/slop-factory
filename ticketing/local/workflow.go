@@ -3,7 +3,6 @@ package local
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strconv"
 
@@ -67,7 +66,7 @@ func (s *System) EnsureWorkflow(ctx context.Context, by ident.Principal, w *tick
 	if err != nil {
 		return nil, err
 	}
-	return s.writeWorkflow(ctx, by, clean, true)
+	return s.writeWorkflow(ctx, by, clean)
 }
 
 // ImportWorkflow implements tickets.TicketingSystem: it inserts a workflow
@@ -81,14 +80,17 @@ func (s *System) ImportWorkflow(ctx context.Context, by ident.Principal, w *tick
 	if err := tickets.CheckWorkflow(w); err != nil {
 		return nil, err
 	}
-	return s.writeWorkflow(ctx, by, w, false)
+	return s.writeWorkflow(ctx, by, w)
 }
 
-func (s *System) writeWorkflow(ctx context.Context, by ident.Principal, w *tickets.Workflow, syncStatus bool) (*tickets.Workflow, error) {
+func (s *System) writeWorkflow(ctx context.Context, by ident.Principal, w *tickets.Workflow) (*tickets.Workflow, error) {
 	var out *tickets.Workflow
 	err := s.write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
-		a, _ := s.actorFor(ctx, tx, by)
-		d, err := s.writeWorkflowOnce(ctx, tx, a, by, w, syncStatus)
+		a, err := s.actorFor(ctx, tx, by)
+		if err != nil {
+			return err
+		}
+		d, err := s.writeWorkflowOnce(ctx, tx, a, w)
 		if err != nil {
 			return err
 		}
@@ -101,7 +103,7 @@ func (s *System) writeWorkflow(ctx context.Context, by ident.Principal, w *ticke
 	return out, nil
 }
 
-func (s *System) writeWorkflowOnce(ctx context.Context, tx *sqlitex.Tx, a *actor, by ident.Principal, w *tickets.Workflow, syncStatus bool) (*done, error) {
+func (s *System) writeWorkflowOnce(ctx context.Context, tx *sqlitex.Tx, a *actor, w *tickets.Workflow) (*done, error) {
 	return s.once(ctx, tx, func() (*done, error) {
 		n, err := s.parseID(w.Ticket)
 		if err != nil {
@@ -114,11 +116,6 @@ func (s *System) writeWorkflowOnce(ctx context.Context, tx *sqlitex.Tx, a *actor
 		if !created {
 			return &done{TicketID: n}, nil
 		}
-		if syncStatus {
-			if err := s.syncWorkflowStatus(ctx, workflowStatusSync{tx: tx, a: a, by: by, n: n, parent: tickets.WorkflowParent(w)}, w.Stage); err != nil {
-				return nil, err
-			}
-		}
 		if err := s.event(ctx, tx, a, tickets.EventWorkflow, n); err != nil {
 			return nil, err
 		}
@@ -127,11 +124,14 @@ func (s *System) writeWorkflowOnce(ctx context.Context, tx *sqlitex.Tx, a *actor
 }
 
 type workflowStatusSync struct {
-	tx     *sqlitex.Tx
-	a      *actor
-	by     ident.Principal
-	n      int64
-	parent ident.TicketID
+	tx       *sqlitex.Tx
+	a        *actor
+	by       ident.Principal
+	n        int64
+	parent   ident.TicketID
+	oldStage tickets.Stage
+	newStage tickets.Stage
+	event    tickets.WorkflowEvent
 }
 
 func (s *System) ensureWorkflow(ctx context.Context, tx *sqlitex.Tx, n int64, w *tickets.Workflow) (bool, error) {
@@ -186,14 +186,14 @@ func (s *System) ChangeWorkflow(ctx context.Context, by ident.Principal, id iden
 		if err != nil {
 			return err
 		}
-		wf, err := s.loadWorkflow(ctx, tx, n)
-		if err != nil {
-			return err
-		}
-		if err := tickets.CheckWorkflowCaller(by, id, tickets.WorkflowParent(wf), wf.Ctx.Lead, change.Event); err != nil {
-			return err
-		}
 		d, err := s.once(ctx, tx, func() (*done, error) {
+			wf, err := s.loadWorkflow(ctx, tx, n)
+			if err != nil {
+				return nil, err
+			}
+			if err := tickets.CheckWorkflowCaller(by, id, tickets.WorkflowParent(wf), wf.Ctx.Lead, change.Event); err != nil {
+				return nil, err
+			}
 			effects, err := s.changeWorkflow(ctx, tx, a, by, n, change)
 			if err != nil {
 				return nil, err
@@ -204,7 +204,7 @@ func (s *System) ChangeWorkflow(ctx context.Context, by ident.Principal, id iden
 		if err != nil {
 			return err
 		}
-		wf, err = s.loadWorkflow(ctx, tx, d.TicketID)
+		wf, err := s.loadWorkflow(ctx, tx, d.TicketID)
 		if err != nil {
 			return err
 		}
@@ -230,7 +230,10 @@ func (s *System) changeWorkflow(ctx context.Context, tx *sqlitex.Tx, a *actor, b
 	if err != nil {
 		return nil, err
 	}
-	if err := s.syncWorkflowStatus(ctx, workflowStatusSync{tx: tx, a: a, by: by, n: n, parent: tickets.WorkflowParent(wf)}, step.Stage); err != nil {
+	if err := s.syncWorkflowStatus(ctx, workflowStatusSync{
+		tx: tx, a: a, by: by, n: n, parent: tickets.WorkflowParent(wf),
+		oldStage: wf.Stage, newStage: step.Stage, event: change.Event,
+	}); err != nil {
 		return nil, err
 	}
 	ctxJSON := encodeWorkflowCtx(*step.Ctx)
@@ -262,29 +265,25 @@ func (s *System) workflowExists(ctx context.Context, db sqlitex.Q, n int64) (boo
 	return found, nil
 }
 
-// syncWorkflowStatus moves the ticket's status to match stage inside the same
-// transaction, with the ticket's usual event and blocker updates. The chart
-// is the gate, so a status transition the ticket table doesn't list is allowed;
-// blockers and the other ticket rules still apply.
-func (s *System) syncWorkflowStatus(ctx context.Context, w workflowStatusSync, stage tickets.Stage) error {
-	target, err := tickets.TicketStatusForStage(stage)
+// syncWorkflowStatus moves the ticket's status when the workflow stage
+// changes in a way the ticket status needs, inside the same transaction with
+// the ticket's usual event and blocker updates.
+func (s *System) syncWorkflowStatus(ctx context.Context, w workflowStatusSync) error {
+	cur, err := s.loadTicket(ctx, w.tx, w.n, false)
 	if err != nil {
 		return err
 	}
-	cur, err := s.loadTicket(ctx, w.tx, w.n, false)
+	target, err := tickets.NextWorkflowTicketStatus(cur.Status, w.oldStage, w.newStage, w.event)
 	if err != nil {
 		return err
 	}
 	if cur.Status == target {
 		return nil
 	}
-	ch := &tickets.TicketChange{Status: &target, InWorkflow: true}
-	if !w.by.IsUser() && target == tickets.StatusDone && w.parent != "" {
-		ch.ParentTicket = w.parent
-	}
-	if err := tickets.CheckChange(w.by, &s.cfg, cur, ch); err != nil && !errors.Is(err, tickets.ErrInvalidTransition) {
+	if err := tickets.CheckWorkflowStatusBlockers(cur, target); err != nil {
 		return err
 	}
+	ch := &tickets.TicketChange{Status: &target, InWorkflow: true}
 	next := tickets.ApplyChange(cur, ch)
 	return s.writeChange(ctx, w.tx, w.a, w.n, cur, next)
 }

@@ -225,3 +225,43 @@ func CheckWorkflowUser(by ident.Principal, verb string) error {
 	}
 	return nil
 }
+
+// NextWorkflowTicketStatus says whether moving from oldStage to newStage
+// should move the ticket's status. An event that stays in the same stage
+// never touches the status; preparing and open both fit the waiting stages,
+// so either is left alone; discussion stays until the user marks the ticket
+// done or cancels it, even while the workflow stage moves.
+func NextWorkflowTicketStatus(cur Status, oldStage, newStage Stage, ev WorkflowEvent) (Status, error) {
+	if newStage == oldStage {
+		return cur, nil
+	}
+	if cur == StatusDiscussion {
+		if ev != nil && ev.Caller().Kind == ActorUser &&
+			(ev.Kind() == WorkflowEventMarkDone || ev.Kind() == WorkflowEventCancel) {
+			return TicketStatusForStage(newStage)
+		}
+		return cur, nil
+	}
+	target, err := TicketStatusForStage(newStage)
+	if err != nil {
+		return "", err
+	}
+	if (newStage == StageDevReady || newStage == StageLeadIntake) &&
+		(cur == StatusPreparing || cur == StatusOpen) {
+		return cur, nil
+	}
+	return target, nil
+}
+
+// CheckWorkflowStatusBlockers keeps the ticket's blocker gate for a status
+// move the chart has already accepted. The chart owns the authority and the
+// transition, so ordinary edit rules are not applied again here.
+func CheckWorkflowStatusBlockers(cur *Ticket, to Status) error {
+	if to == StatusInProgress && cur.Status != StatusInProgress && len(cur.BlockedBy) > 0 {
+		return fmt.Errorf("%w: %s waits on %d open blocker(s)", ErrBlocked, cur.ID, len(cur.BlockedBy))
+	}
+	if to == StatusDone && cur.Status != StatusDone && len(cur.BlockedBy) > 0 {
+		return fmt.Errorf("%w: %s waits on %d open blocker(s)", ErrBlocked, cur.ID, len(cur.BlockedBy))
+	}
+	return nil
+}

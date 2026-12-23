@@ -16,6 +16,8 @@ var workflowTests = []test{
 	{"workflow: refusals say why and change nothing", workflowRefusals},
 	{"workflow: ensure is idempotent and accepts every stage", workflowEnsure},
 	{"workflow: ticket status follows the stage and Update refuses terminal moves", workflowTicketStatus},
+	{"workflow: ticket status matrix and discussion guard", workflowStatusMatrix},
+	{"workflow: every lead row runs through ChangeWorkflow on a child", workflowLeadRows},
 }
 
 func (f *fixture) claimedAgent(ticketID ident.TicketID, agent string) ident.Principal {
@@ -602,4 +604,138 @@ func workflowLegacyAndLinksRun(t *testing.T, nb NewBackend) {
 	}, "approve known head")
 	require.Equal(t, tickets.StageApproved, res.Workflow.Stage)
 	require.Equal(t, "h1", res.Workflow.Ctx.Approved["pr1"])
+}
+
+func workflowStatusMatrix(t *testing.T, nb NewBackend) {
+	f := newFixture(t, nb)
+	stages := []tickets.Stage{
+		tickets.StageDevReady, tickets.StageDevWorking, tickets.StageInReview, tickets.StageReviewing,
+		tickets.StageChangesRequested, tickets.StageApproved, tickets.StageMerging,
+	}
+	statuses := []tickets.Status{
+		tickets.StatusPreparing, tickets.StatusOpen, tickets.StatusInProgress, tickets.StatusDiscussion,
+	}
+	for _, status := range statuses {
+		for _, stage := range stages {
+			tk := f.ticket("matrix " + string(status) + " " + string(stage))
+			f.reach(tk.ID, status)
+			f.importWorkflow(tk.ID, &tickets.Workflow{
+				Stage: stage,
+				Ctx: tickets.WorkflowCtx{
+					Kind: tickets.WorkflowTask, Lead: "lead", Dev: "dev", Reviewer: "rev",
+					Workers: []ident.AgentID{"dev"}, PRs: []tickets.PullRequest{{ID: "pr1", Head: "h1"}},
+					Approved: map[string]string{"pr1": "h1"},
+				},
+			})
+			// An event that stays in the stage never touches the ticket status.
+			f.mustChange(tk.ID, user, tickets.WorkflowAppoint{
+				WorkflowEventBase: systemEvent(tickets.WorkflowEventBase{}), Role: tickets.RoleLead, Agent: "lead2",
+			}, "")
+			assert.Equal(t, status, f.get(tk.ID).Status, "stay event %s/%s", status, stage)
+			// The user marking done moves the stage and sets the status done.
+			f.mustChange(tk.ID, user, tickets.WorkflowMarkDone{
+				WorkflowEventBase: userEvent(tickets.WorkflowEventBase{}),
+			}, "")
+			assert.Equal(t, tickets.StatusDone, f.get(tk.ID).Status, "done event %s/%s", status, stage)
+		}
+	}
+
+	// Preparing stays preparing on creation:
+	preparing := f.ticket("preparing workflow")
+	f.reach(preparing.ID, tickets.StatusPreparing)
+	f.ensureWorkflow(preparing.ID, &tickets.Workflow{
+		Stage: tickets.StageDevReady, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask, Lead: "lead"},
+	})
+	assert.Equal(t, tickets.StatusPreparing, f.get(preparing.ID).Status)
+
+	// Discussion survives a same-stage push and a stage move, until the user
+	// marks done or cancels it.
+	disc := f.ticket("discussion workflow")
+	f.reach(disc.ID, tickets.StatusDiscussion)
+	f.importWorkflow(disc.ID, &tickets.Workflow{
+		Stage: tickets.StageInReview,
+		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask, Lead: "lead", Dev: "dev", Reviewer: "rev",
+			Workers: []ident.AgentID{"dev"}, PRs: []tickets.PullRequest{{ID: "pr1", Head: "h1"}}},
+	})
+	f.mustChange(disc.ID, user, tickets.WorkflowPRHeadMoved{
+		WorkflowEventBase: systemEvent(tickets.WorkflowEventBase{}), PR: "pr1", Head: "h2",
+	}, "")
+	assert.Equal(t, tickets.StageInReview, f.workflowStage(disc.ID))
+	assert.Equal(t, tickets.StatusDiscussion, f.get(disc.ID).Status, "same-stage push keeps discussion")
+	f.mustChange(disc.ID, user, tickets.WorkflowApprove{
+		WorkflowEventBase: userEvent(tickets.WorkflowEventBase{}), Reviewed: map[string]string{"pr1": "h2"},
+	}, "")
+	assert.Equal(t, tickets.StageApproved, f.workflowStage(disc.ID))
+	assert.Equal(t, tickets.StatusDiscussion, f.get(disc.ID).Status, "stage move keeps discussion")
+	f.mustChange(disc.ID, user, tickets.WorkflowCancel{
+		WorkflowEventBase: userEvent(tickets.WorkflowEventBase{}),
+	}, "")
+	assert.Equal(t, tickets.StageCancelled, f.workflowStage(disc.ID))
+	assert.Equal(t, tickets.StatusCancelled, f.get(disc.ID).Status, "user cancel ends discussion")
+}
+
+func workflowLeadRows(t *testing.T, nb NewBackend) {
+	f := newFixture(t, nb)
+	epic := f.ticket("lead parent")
+	lead := f.claimedAgent(epic.ID, "lead")
+	child := func(stage tickets.Stage, ctx tickets.WorkflowCtx, status tickets.Status) ident.TicketID {
+		tk := f.ticket("lead child " + string(stage))
+		f.reach(tk.ID, status)
+		ctx.Kind = tickets.WorkflowTask
+		ctx.Lead = "lead"
+		f.importWorkflow(tk.ID, &tickets.Workflow{Stage: stage, Parent: epic.ID, Epic: epic.ID, Ctx: ctx})
+		return tk.ID
+	}
+	leadEvent := func() tickets.WorkflowEventBase {
+		return agentEvent(tickets.WorkflowEventBase{}, "lead")
+	}
+	// Every lead row on a task child, through ChangeWorkflow.
+	cases := []struct {
+		name  string
+		stage tickets.Stage
+		ctx   tickets.WorkflowCtx
+		stat  tickets.Status
+		ev    tickets.WorkflowEvent
+		want  tickets.Stage
+		wantS tickets.Status
+	}{
+		{"dev_ready done never started", tickets.StageDevReady, tickets.WorkflowCtx{}, tickets.StatusOpen,
+			tickets.WorkflowMarkDone{WorkflowEventBase: leadEvent()}, tickets.StageDone, tickets.StatusDone},
+		{"dev_ready cancel", tickets.StageDevReady, tickets.WorkflowCtx{}, tickets.StatusOpen,
+			tickets.WorkflowCancel{WorkflowEventBase: leadEvent()}, tickets.StageCancelled, tickets.StatusCancelled},
+		{"dev_working cancel", tickets.StageDevWorking, tickets.WorkflowCtx{Dev: "dev", Workers: []ident.AgentID{"dev"}}, tickets.StatusInProgress,
+			tickets.WorkflowCancel{WorkflowEventBase: leadEvent()}, tickets.StageCancelled, tickets.StatusCancelled},
+		{"in_review cancel", tickets.StageInReview, tickets.WorkflowCtx{Dev: "dev", Workers: []ident.AgentID{"dev"}}, tickets.StatusInProgress,
+			tickets.WorkflowCancel{WorkflowEventBase: leadEvent()}, tickets.StageCancelled, tickets.StatusCancelled},
+		{"reviewing cancel", tickets.StageReviewing, tickets.WorkflowCtx{Dev: "dev", Reviewer: "rev", Workers: []ident.AgentID{"dev"}}, tickets.StatusInProgress,
+			tickets.WorkflowCancel{WorkflowEventBase: leadEvent()}, tickets.StageCancelled, tickets.StatusCancelled},
+		{"changes_requested cancel", tickets.StageChangesRequested, tickets.WorkflowCtx{Dev: "dev", Workers: []ident.AgentID{"dev"}}, tickets.StatusInProgress,
+			tickets.WorkflowCancel{WorkflowEventBase: leadEvent()}, tickets.StageCancelled, tickets.StatusCancelled},
+		{"approved cancel", tickets.StageApproved, tickets.WorkflowCtx{Dev: "dev", Workers: []ident.AgentID{"dev"}}, tickets.StatusInProgress,
+			tickets.WorkflowCancel{WorkflowEventBase: leadEvent()}, tickets.StageCancelled, tickets.StatusCancelled},
+		{"approved request changes", tickets.StageApproved, tickets.WorkflowCtx{Dev: "dev", Workers: []ident.AgentID{"dev"}}, tickets.StatusInProgress,
+			tickets.WorkflowRequestChanges{WorkflowEventBase: leadEvent(), Reason: "fix"}, tickets.StageChangesRequested, tickets.StatusInProgress},
+		{"approved no-PR done", tickets.StageApproved, tickets.WorkflowCtx{Dev: "dev", Workers: []ident.AgentID{"dev"}, NoPR: true}, tickets.StatusInProgress,
+			tickets.WorkflowMarkDone{WorkflowEventBase: leadEvent()}, tickets.StageDone, tickets.StatusDone},
+		{"merging done", tickets.StageMerging, tickets.WorkflowCtx{Dev: "dev", Workers: []ident.AgentID{"dev"},
+			PRs: []tickets.PullRequest{{ID: "pr1", Head: "h1", Merged: true, MergedHead: "h1"}}}, tickets.StatusInProgress,
+			tickets.WorkflowMarkDone{WorkflowEventBase: leadEvent()}, tickets.StageDone, tickets.StatusDone},
+		{"merging done unreviewed with reason", tickets.StageMerging, tickets.WorkflowCtx{Dev: "dev", Workers: []ident.AgentID{"dev"},
+			PRs: []tickets.PullRequest{{ID: "pr1", Head: "h1", Merged: true, MergedHead: "h1"}}, MergedWithoutReview: true}, tickets.StatusInProgress,
+			tickets.WorkflowMarkDone{WorkflowEventBase: leadEvent(), Reason: "merged by hand"}, tickets.StageDone, tickets.StatusDone},
+	}
+	for _, tc := range cases {
+		id := child(tc.stage, tc.ctx, tc.stat)
+		res, err := f.change(id, lead, tc.ev, tc.name)
+		require.NoError(t, err, tc.name)
+		assert.Equal(t, tc.want, res.Workflow.Stage, tc.name)
+		assert.Equal(t, tc.wantS, f.get(id).Status, tc.name)
+	}
+}
+
+func (f *fixture) workflowStage(id ident.TicketID) tickets.Stage {
+	f.t.Helper()
+	w, err := f.sys.GetWorkflow(f.ctx, id)
+	require.NoError(f.t, err)
+	return w.Stage
 }

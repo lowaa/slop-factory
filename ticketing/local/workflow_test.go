@@ -168,3 +168,41 @@ func TestWorkflowContextJSONUsesLowerSnakeKeys(t *testing.T) {
 	}
 	require.True(t, strings.HasPrefix(raw, "{"))
 }
+
+func TestChangeWorkflowReplaysAfterLeadReplaced(t *testing.T) {
+	t.Parallel()
+	b := newBackend(t, &tickets.Config{})
+	s := b.open(t)
+	user := ident.UserPrincipal()
+	parent, err := s.Create(t.Context(), user, &tickets.NewTicket{Title: "parent", Status: tickets.StatusOpen})
+	require.NoError(t, err)
+	child, err := s.Create(t.Context(), user, &tickets.NewTicket{Title: "child", Status: tickets.StatusOpen})
+	require.NoError(t, err)
+	inProgress := tickets.StatusInProgress
+	_, err = s.Update(t.Context(), user, child.ID, &tickets.TicketChange{Status: &inProgress})
+	require.NoError(t, err)
+	_, err = s.Claim(t.Context(), user, parent.ID, &tickets.Machine{ID: "m1"})
+	require.NoError(t, err)
+	_, err = s.ImportWorkflow(t.Context(), user, &tickets.Workflow{
+		Ticket: child.ID, Stage: tickets.StageApproved, Parent: parent.ID, Epic: parent.ID,
+		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask, Lead: "lead", Dev: "dev", Workers: []ident.AgentID{"dev"}},
+	})
+	require.NoError(t, err)
+	lead := ident.AgentPrincipal("lead", parent.ID)
+	change := &tickets.WorkflowChange{Event: tickets.WorkflowRequestChanges{
+		WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorAgent, Agent: "lead"}},
+		Reason:            "fix",
+	}}
+	m := s.ForMachine("m1", &local.Request{ID: "r-lead", Digest: "d"})
+	_, err = m.ChangeWorkflow(t.Context(), lead, child.ID, change)
+	require.NoError(t, err)
+	_, err = s.ChangeWorkflow(t.Context(), user, child.ID, &tickets.WorkflowChange{
+		Event: tickets.WorkflowAppoint{WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorSystem}},
+			Role: tickets.RoleLead, Agent: "lead2"},
+	})
+	require.NoError(t, err)
+	// The old lead repeating the same request gets the stored answer even
+	// though the caller check would now refuse a fresh call.
+	_, err = m.ChangeWorkflow(t.Context(), lead, child.ID, change)
+	require.NoError(t, err)
+}
