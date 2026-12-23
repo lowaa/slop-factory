@@ -1,6 +1,7 @@
 package tickets
 
 import (
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -125,6 +126,7 @@ func applyCondition(t *testing.T, event, cond string, ctx *WorkflowCtx, who stri
 	}
 	delete(tok, "reason")
 	delete(tok, "head_matches")
+	delete(tok, "not_worker")
 	withChildren, roleLead, roleReviewer := tok["with_children"], tok["role_lead"], tok["role_reviewer"]
 	delete(tok, "with_children")
 	delete(tok, "role_dev")
@@ -250,53 +252,410 @@ func contextVariants(chart WorkflowKind) []*WorkflowCtx {
 	mergedCtx.Approved = map[string]string{"pr1": "h1"}
 	unreviewed := mergedCtx.Clone()
 	unreviewed.Approved, unreviewed.MergedWithoutReview = nil, true
+	unreviewedNoLead := unreviewed.Clone()
+	unreviewedNoLead.Lead = ""
 	open := base.Clone()
 	open.OpenChildren = []ident.TicketID{"t1"}
 	twoPRs := base.Clone()
 	twoPRs.PRs = []PullRequest{{ID: "pr1", Head: "h1"}, {ID: "pr2", Head: "h2"}}
-	return []*WorkflowCtx{base, neverStarted, noLead, noPR, mergedCtx, unreviewed, open, twoPRs}
+	reviewerWorker := base.Clone()
+	reviewerWorker.Workers = []ident.AgentID{"dev1", "rev1"}
+	return []*WorkflowCtx{base, neverStarted, noLead, noPR, mergedCtx, unreviewed, unreviewedNoLead, open, twoPRs, reviewerWorker}
 }
 
-func TestEveryUndocumentedCallerIsRefused(t *testing.T) {
-	documented := map[string]map[string]bool{}
-	for _, row := range docRows(t) {
-		key := row.Chart + "|" + string(row.Stage) + "|" + row.Event
-		for _, who := range strings.Split(row.Who, ",") {
-			who = strings.TrimSpace(who)
-			if documented[key] == nil {
-				documented[key] = map[string]bool{}
-			}
-			documented[key][who] = true
+type scenario struct {
+	name  string
+	stage Stage
+	ctx   *WorkflowCtx
+	ev    WorkflowEvent
+	chart WorkflowKind
+	who   string
+}
+
+func hasWorker(c *WorkflowCtx, id ident.AgentID) bool {
+	for _, w := range c.Workers {
+		if w == id {
+			return true
 		}
 	}
+	return false
+}
+
+func allMergedTest(prs []PullRequest) bool {
+	if len(prs) == 0 {
+		return false
+	}
+	for _, p := range prs {
+		if !p.Merged {
+			return false
+		}
+	}
+	return true
+}
+
+func mergedAfterTest(prs []PullRequest, merging string) bool {
+	if len(prs) == 0 {
+		return merging != ""
+	}
+	for _, p := range prs {
+		if p.ID != merging && !p.Merged {
+			return false
+		}
+	}
+	return true
+}
+
+func commitsMatchTest(c *WorkflowCtx, reviewed map[string]string) bool {
+	if len(c.PRs) == 0 {
+		return len(reviewed) == 0
+	}
+	named := map[string]bool{}
+	for id, head := range reviewed {
+		var found *PullRequest
+		for i := range c.PRs {
+			if c.PRs[i].ID == id {
+				found = &c.PRs[i]
+				break
+			}
+		}
+		if found == nil || head == "" {
+			return false
+		}
+		if found.Merged {
+			if head != found.MergedHead && head != found.Head {
+				return false
+			}
+		} else if found.Closed || found.Head == "" || head != found.Head {
+			return false
+		}
+		named[id] = true
+	}
+	for _, p := range c.PRs {
+		if !p.Merged && !p.Closed && !named[p.ID] {
+			return false
+		}
+	}
+	return true
+}
+
+func callerValid(who string, c *WorkflowCtx) bool {
+	switch who {
+	case "user", "system":
+		return true
+	case "dev":
+		return c.Dev == "dev1"
+	case "reviewer":
+		return c.Reviewer == "rev1" && !hasWorker(c, "rev1")
+	case "lead":
+		return c.Lead == "lead1"
+	default:
+		return false
+	}
+}
+
+func conditionToken(tok string, c *WorkflowCtx, ev WorkflowEvent) bool {
+	switch tok {
+	case "-":
+		return true
+	case "never_started":
+		return !c.EverStarted
+	case "no_lead":
+		return c.Lead == ""
+	case "no_open_children":
+		return len(c.OpenChildren) == 0
+	case "open_children":
+		return len(c.OpenChildren) > 0
+	case "with_children":
+		e, ok := ev.(WorkflowCancel)
+		return ok && e.WithChildren
+	case "no_pr":
+		if e, ok := ev.(WorkflowSubmit); ok {
+			return len(e.PRs) == 0 && e.NoPRReason != "" && !e.ReportedPR && !e.CommitsOnBranch && len(c.PRs) == 0
+		}
+		return c.NoPR && len(c.PRs) == 0
+	case "prs":
+		e, ok := ev.(WorkflowSubmit)
+		if !ok || len(e.PRs) == 0 || e.NoPRReason != "" {
+			return false
+		}
+		seen := map[string]bool{}
+		for _, p := range e.PRs {
+			if p.ID == "" || p.Head == "" || seen[p.ID] {
+				return false
+			}
+			seen[p.ID] = true
+		}
+		return true
+	case "pr_known":
+		switch e := ev.(type) {
+		case WorkflowPRHeadMoved:
+			if e.PR == "" || e.Head == "" {
+				return false
+			}
+			for _, p := range c.PRs {
+				if p.ID == e.PR {
+					return !p.Merged && !p.Closed && p.Head != e.Head
+				}
+			}
+		case WorkflowPRClosed:
+			for _, p := range c.PRs {
+				if p.ID == e.PR {
+					return !p.Merged && !p.Closed
+				}
+			}
+		}
+		return false
+	case "approved":
+		return true
+	case "merged":
+		return allMergedTest(c.PRs) && !c.MergedWithoutReview
+	case "merged_without_review":
+		return allMergedTest(c.PRs) && c.MergedWithoutReview
+	case "reason":
+		switch e := ev.(type) {
+		case WorkflowRequestChanges:
+			return e.Reason != ""
+		case WorkflowMarkDone:
+			return e.Reason != ""
+		}
+		return false
+	case "head_matches":
+		e, ok := ev.(WorkflowApprove)
+		if !ok {
+			return false
+		}
+		if e.Caller().Kind == ActorUser && len(e.Reviewed) == 0 {
+			return true
+		}
+		return commitsMatchTest(c, e.Reviewed)
+	case "role_dev", "role_lead", "role_reviewer":
+		e, ok := ev.(WorkflowAppoint)
+		want := map[string]Role{"role_dev": RoleDev, "role_lead": RoleLead, "role_reviewer": RoleReviewer}[tok]
+		return ok && e.Role == want
+	case "not_worker":
+		e, ok := ev.(WorkflowAppoint)
+		return ok && !hasWorker(c, e.Agent)
+	case "approved_merge", "hand_merge", "approved_head_mismatch", "partial_merge":
+		e, ok := ev.(WorkflowPRMerged)
+		if !ok || e.PR == "" || e.Head == "" {
+			return false
+		}
+		for _, p := range c.PRs {
+			if p.ID == e.PR && (p.Merged || p.Closed) {
+				return false
+			}
+		}
+		if !mergedAfterTest(c.PRs, e.PR) {
+			return tok == "partial_merge"
+		}
+		if tok == "partial_merge" {
+			return false
+		}
+		match := c.Approved != nil && c.Approved[e.PR] != "" && c.Approved[e.PR] == e.Head
+		entry := c.Approved != nil && c.Approved[e.PR] != ""
+		switch tok {
+		case "approved_merge":
+			return match
+		case "hand_merge":
+			return !match
+		default: // approved_head_mismatch
+			return entry && !match
+		}
+	default:
+		panic("unknown condition token " + tok)
+	}
+}
+
+func rowApplies(row tableRow, alt, who string, c *WorkflowCtx, ev WorkflowEvent) bool {
+	if !callerValid(who, c) {
+		return false
+	}
+	for _, tokName := range strings.Split(alt, ",") {
+		if !conditionToken(strings.TrimSpace(tokName), c, ev) {
+			return false
+		}
+	}
+	return true
+}
+
+func expectedFromTable(rows []tableRow, chart WorkflowKind, stage Stage, who string, c *WorkflowCtx, ev WorkflowEvent) (bool, Stage) {
+	event := ev.Kind().String()
+	dropped := true
+	var result Stage
+	for _, row := range rows {
+		if row.Chart != string(chart) || row.Stage != stage || row.Event != event {
+			continue
+		}
+		if !strings.Contains(","+strings.ReplaceAll(row.Who, " ", "")+",", ","+who+",") {
+			continue
+		}
+		for _, alt := range strings.Split(row.Condition, "/") {
+			if rowApplies(row, alt, who, c, ev) {
+				if !dropped && row.Result != result {
+					panic("table has conflicting rows for " + row.Chart + " " + string(row.Stage) + " " + event)
+				}
+				dropped = false
+				result = row.Result
+			}
+		}
+	}
+	return dropped, result
+}
+
+func expectedEffects(c *WorkflowCtx, ev WorkflowEvent) []Effect {
+	var out []Effect
+	switch e := ev.(type) {
+	case WorkflowMarkDone:
+		out = append(out, EffectStopLiveAgents)
+	case WorkflowCancel:
+		out = append(out, EffectStopLiveAgents)
+		if c.Kind == WorkflowEpic && len(c.OpenChildren) > 0 && e.WithChildren {
+			out = append(out, EffectCancelChildren)
+		}
+	case WorkflowPRClosed:
+		out = append(out, EffectTellOwnerPRClosed)
+	case WorkflowPRMerged:
+		if c.Approved == nil || c.Approved[e.PR] == "" || c.Approved[e.PR] != e.Head {
+			out = append(out, EffectTellUserMergedWithoutReview)
+		}
+	}
+	return out
+}
+
+func checkScenario(t *testing.T, rows []tableRow, sc scenario) {
+	t.Helper()
+	kind := sc.chart
+	before := sc.ctx.Clone()
+	wantDrop, wantStage := expectedFromTable(rows, kind, sc.stage, sc.who, before, sc.ev)
+	got := machineAt(t, kind, sc.stage, before).fire(t, sc.ev)
+	if wantDrop {
+		assert.True(t, got.dropped, "%s: expected refusal", sc.name)
+		assert.Empty(t, got.effects, "%s: refused effects", sc.name)
+		return
+	}
+	require.False(t, got.dropped, "%s: expected %s", sc.name, wantStage)
+	assert.Equal(t, wantStage, got.stage, "%s", sc.name)
+	assert.ElementsMatch(t, expectedEffects(before, sc.ev), got.effects, "%s", sc.name)
+}
+
+func breakScenario(tokName string, c *WorkflowCtx, ev WorkflowEvent) (*WorkflowCtx, WorkflowEvent) {
+	switch tokName {
+	case "never_started":
+		c.EverStarted = true
+	case "no_lead":
+		c.Lead = "lead1"
+	case "no_open_children":
+		c.OpenChildren = []ident.TicketID{"t1"}
+	case "open_children":
+		c.OpenChildren = nil
+	case "with_children":
+		e := ev.(WorkflowCancel)
+		e.WithChildren = false
+		ev = e
+	case "no_pr":
+		if e, ok := ev.(WorkflowSubmit); ok {
+			e.ReportedPR = true
+			ev = e
+		} else {
+			c.NoPR = false
+			c.PRs = []PullRequest{{ID: "pr1", Head: "h1"}}
+		}
+	case "prs":
+		e := ev.(WorkflowSubmit)
+		e.PRs = nil
+		e.NoPRReason = ""
+		ev = e
+	case "pr_known":
+		c.PRs = nil
+	case "merged":
+		c.MergedWithoutReview = true
+	case "merged_without_review":
+		c.MergedWithoutReview = false
+	case "reason":
+		switch e := ev.(type) {
+		case WorkflowRequestChanges:
+			e.Reason = ""
+			ev = e
+		case WorkflowMarkDone:
+			e.Reason = ""
+			ev = e
+		}
+	case "head_matches":
+		e := ev.(WorkflowApprove)
+		if len(c.PRs) > 0 {
+			e.Reviewed = map[string]string{"pr1": "moved"}
+		} else {
+			e.Reviewed = map[string]string{"ghost": "x"}
+		}
+		ev = e
+	case "role_dev", "role_lead", "role_reviewer":
+		e := ev.(WorkflowAppoint)
+		if e.Role == RoleLead {
+			e.Role = RoleDev
+		} else {
+			e.Role = RoleLead
+		}
+		ev = e
+	case "not_worker":
+		e := ev.(WorkflowAppoint)
+		c.Workers = append(c.Workers, e.Agent)
+	case "approved_merge", "hand_merge", "approved_head_mismatch", "partial_merge", "approved":
+		return nil, nil
+	}
+	return c, ev
+}
+
+func TestTableConditionsAndCallersExhaustively(t *testing.T) {
+	rows := docRows(t)
+	var scenarios []scenario
+	// Every documented row passes.
+	for _, row := range rows {
+		kind := WorkflowKind(row.Chart)
+		for _, who := range strings.Split(row.Who, ",") {
+			who = strings.TrimSpace(who)
+			for _, alt := range strings.Split(row.Condition, "/") {
+				ctx, ev := applyCondition(t, row.Event, alt, baseCase(kind), who)
+				scenarios = append(scenarios, scenario{row.Chart + " " + string(row.Stage) + " " + row.Event + " " + who + " " + alt, row.Stage, ctx, ev, kind, who})
+				for _, tokName := range strings.Split(alt, ",") {
+					tokName = strings.TrimSpace(tokName)
+					bc, bev := breakScenario(tokName, ctx.Clone(), ev)
+					if bc == nil {
+						continue
+					}
+					scenarios = append(scenarios, scenario{row.Chart + " " + string(row.Stage) + " " + row.Event + " " + who + " broken " + tokName, row.Stage, bc, bev, kind, who})
+				}
+			}
+		}
+	}
+	// Every caller/stage/event combination against representative contexts.
 	stages := map[WorkflowKind][]Stage{
-		WorkflowTask: {
-			StageDevReady, StageDevWorking, StageInReview, StageReviewing, StageChangesRequested,
-			StageApproved, StageMerging, StageDone, StageCancelled,
-		},
-		WorkflowEpic: {
-			StageLeadIntake, StageLeadWorking, StageInReview, StageChangesRequested,
-			StageApproved, StageDone, StageCancelled,
-		},
+		WorkflowTask: {StageDevReady, StageDevWorking, StageInReview, StageReviewing, StageChangesRequested, StageApproved, StageMerging, StageDone, StageCancelled},
+		WorkflowEpic: {StageLeadIntake, StageLeadWorking, StageInReview, StageChangesRequested, StageApproved, StageDone, StageCancelled},
 	}
 	whos := []string{"user", "system", "dev", "reviewer", "lead", "other"}
 	for chart, chartStages := range stages {
 		kind := WorkflowKind(chart)
+		variants := contextVariants(kind)
+		extra := baseCase(kind).Clone()
+		if kind == WorkflowTask {
+			extra.Dev = "dev2"
+			extra.Reviewer = "rev2"
+		} else {
+			extra.Lead = ""
+		}
+		variants = append(variants, extra)
 		for _, stage := range chartStages {
 			for _, event := range allEventKinds {
 				for _, who := range whos {
-					key := string(chart) + "|" + string(stage) + "|" + event.String()
-					if documented[key][who] {
-						continue
-					}
-					for _, ctx := range contextVariants(kind) {
-						got := machineAt(t, kind, stage, ctx).fire(t, eventForKind(kind, event, who))
-						assert.True(t, got.dropped, "%s %s %s by %s was allowed", chart, stage, event, who)
-						assert.Empty(t, got.effects)
-						assert.Equal(t, ctx, got.ctx)
+					for _, ctx := range variants {
+						ev := eventForKind(kind, event, who)
+						scenarios = append(scenarios, scenario{fmt.Sprintf("%s %s %s by %s ctx=%+v", chart, stage, event, who, ctx), stage, ctx.Clone(), ev, kind, who})
 					}
 				}
 			}
 		}
+	}
+	for _, sc := range scenarios {
+		checkScenario(t, rows, sc)
 	}
 }

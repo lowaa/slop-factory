@@ -10,9 +10,9 @@ dropped unchanged. `workflow_table_test.go` drives every row and refuses every
 other stage x event x caller combination.
 
 Context: `Lead`/`Dev`/`Reviewer` are current recorded owners; `Workers` is
-every agent id recorded while working the task in the dev role (start, resume,
-submit or dev cancel) plus any lead who took over that work; survives
-replacement, harness moves and reopen; `PRs` are the ticket's PRs;
+every agent id recorded while working the task in the dev role (appointed dev,
+start, resume, submit or dev cancel) plus any lead who took over that work;
+survives replacement, harness moves and reopen; `PRs` are the ticket's PRs;
 `Approved` stores the approved commit per PR; `MergedWithoutReview` remembers
 an unapproved merge; `OpenChildren` lists an epic's open children.
 
@@ -27,8 +27,11 @@ from `Approved[pr1]`; `hand_merge` has no matching approval; `merged`/
 `merged_without_review` mean `pr1@h1` merged with/without approval; `reason`
 is non-empty; `no_open_children`/`open_children` mean none/open `t1`;
 `with_children` has the user's cancel cancel `t1` too; `head_matches` names
-`pr1->h1` matching the head; `role_dev`/`role_reviewer`/`role_lead` appoint a successor;
-`partial_merge` means one of two PRs merged, so the stage stays until all merge.
+`pr1->h1` matching the head (a user approval with no named commits is allowed;
+when it names commits it is held to them); `role_dev`/`role_reviewer`/`role_lead`
+appoint a successor and `not_worker` says the appointed reviewer is not in
+`Workers`; `partial_merge` means one of two PRs merged, so the stage stays until
+all merge.
 
 | Chart | Stage | Event | Who | Condition | Result |
 | --- | --- | --- | --- | --- | --- |
@@ -38,16 +41,16 @@ is non-empty; `no_open_children`/`open_children` mean none/open `t1`;
 | task | dev_ready | cancel | user,lead | - | cancelled |
 | task | dev_ready | pr_merged | system | hand_merge | merging |
 | task | dev_ready | pr_merged | system | partial_merge | dev_ready |
-| task | dev_ready | appoint | system | role_dev/role_reviewer/role_lead | dev_ready |
+| task | dev_ready | appoint | system | role_dev/role_lead/role_reviewer,not_worker | dev_ready |
 | task | dev_working | submit | dev | prs | in_review |
 | task | dev_working | submit | dev | no_pr | in_review |
 | task | dev_working | mark_done | user | - | done |
 | task | dev_working | cancel | user,lead,dev | - | cancelled |
 | task | dev_working | pr_merged | system | hand_merge | merging |
 | task | dev_working | pr_merged | system | partial_merge | dev_working |
-| task | dev_working | appoint | system | role_dev/role_reviewer/role_lead | dev_working |
+| task | dev_working | appoint | system | role_dev/role_lead/role_reviewer,not_worker | dev_working |
 | task | in_review | reviewer_start | reviewer | - | reviewing |
-| task | in_review | approve | user | - | approved |
+| task | in_review | approve | user | head_matches | approved |
 | task | in_review | request_changes | user | - | changes_requested |
 | task | in_review | mark_done | user | - | done |
 | task | in_review | cancel | user,lead | - | cancelled |
@@ -55,8 +58,8 @@ is non-empty; `no_open_children`/`open_children` mean none/open `t1`;
 | task | in_review | pr_merged | system | partial_merge | in_review |
 | task | in_review | pr_head_moved | system | pr_known | in_review |
 | task | in_review | pr_closed | system | pr_known | changes_requested |
-| task | in_review | appoint | system | role_dev/role_reviewer/role_lead | in_review |
-| task | reviewing | approve | user | - | approved |
+| task | in_review | appoint | system | role_dev/role_lead/role_reviewer,not_worker | in_review |
+| task | reviewing | approve | user | head_matches | approved |
 | task | reviewing | approve | reviewer | head_matches | approved |
 | task | reviewing | request_changes | user,reviewer | - | changes_requested |
 | task | reviewing | mark_done | user | - | done |
@@ -65,14 +68,14 @@ is non-empty; `no_open_children`/`open_children` mean none/open `t1`;
 | task | reviewing | pr_merged | system | partial_merge | reviewing |
 | task | reviewing | pr_head_moved | system | pr_known | reviewing |
 | task | reviewing | pr_closed | system | pr_known | changes_requested |
-| task | reviewing | appoint | system | role_dev/role_reviewer/role_lead | reviewing |
+| task | reviewing | appoint | system | role_dev/role_lead/role_reviewer,not_worker | reviewing |
 | task | changes_requested | start_work | dev | - | dev_working |
 | task | changes_requested | mark_done | user | - | done |
 | task | changes_requested | cancel | user,lead,dev | - | cancelled |
 | task | changes_requested | pr_merged | system | hand_merge | merging |
 | task | changes_requested | pr_merged | system | partial_merge | changes_requested |
 | task | changes_requested | pr_head_moved | system | pr_known | changes_requested |
-| task | changes_requested | appoint | system | role_dev/role_reviewer/role_lead | changes_requested |
+| task | changes_requested | appoint | system | role_dev/role_lead/role_reviewer,not_worker | changes_requested |
 | task | approved | mark_done | user | - | done |
 | task | approved | mark_done | lead | no_pr | done |
 | task | approved | mark_done | system | no_pr,no_lead | done |
@@ -84,13 +87,13 @@ is non-empty; `no_open_children`/`open_children` mean none/open `t1`;
 | task | approved | pr_head_moved | system | pr_known,approved | in_review |
 | task | approved | pr_closed | system | pr_known,approved | changes_requested |
 | task | approved | cancel | user,lead | - | cancelled |
-| task | approved | appoint | system | role_dev/role_reviewer/role_lead | approved |
+| task | approved | appoint | system | role_dev/role_lead/role_reviewer,not_worker | approved |
 | task | merging | mark_done | user | - | done |
 | task | merging | mark_done | lead | merged | done |
 | task | merging | mark_done | system | merged,no_lead | done |
 | task | merging | mark_done | lead | merged_without_review,reason | done |
 | task | merging | cancel | user | - | cancelled |
-| task | merging | appoint | system | role_dev/role_reviewer/role_lead | merging |
+| task | merging | appoint | system | role_dev/role_lead/role_reviewer,not_worker | merging |
 | task | done | reopen | user | - | dev_ready |
 | task | cancelled | reopen | user | - | dev_ready |
 | epic | lead_intake | start_work | lead | - | lead_working |
@@ -103,7 +106,7 @@ is non-empty; `no_open_children`/`open_children` mean none/open `t1`;
 | epic | lead_working | cancel | user | no_open_children | cancelled |
 | epic | lead_working | cancel | user | open_children,with_children | cancelled |
 | epic | lead_working | appoint | system | role_lead | lead_working |
-| epic | in_review | approve | user | - | approved |
+| epic | in_review | approve | user | head_matches | approved |
 | epic | in_review | request_changes | user | - | changes_requested |
 | epic | in_review | mark_done | user | no_open_children | done |
 | epic | in_review | cancel | user | no_open_children | cancelled |
@@ -127,13 +130,15 @@ done and `user`/`lead`/`dev` cancel where that caller may; every task stage up
 to `approved` has `pr_merged` for a hand merge; every active stage has
 `appoint`; terminal `done`/`cancelled` only have `user` reopen.
 
-Not in the table because they are refusals: a reviewer who is in `Workers`
-(or is not the recorded reviewer) cannot start or decide a review; a verdict
-whose named commit differs from a moved PR head is refused; `approved` ->
-`changes_requested` without a reason is refused; a lead closing a started
-`dev_ready` task, an epic with open children, a system closing a
-`merged_without_review` ticket, or a `submit` claiming no PR when slop-bot
-reported a PR/commits/a known PR are all refused. `pr_closed` tells the owner,
-and a merge that was not approved tells the user when it happens; both are
-effects on the transition. Reopen clears approval, reviewer, PR and merge
+Refusals not rows: a reviewer in `Workers` (or not the recorded reviewer)
+cannot start or decide a review; a named verdict whose commit differs from a
+moved PR head is refused; `approved` -> `changes_requested` without a reason
+is refused; a lead closing a started `dev_ready` task, an epic with open
+children, a system closing a `merged_without_review` ticket, an appointed
+reviewer already in `Workers`, or a `submit` claiming no PR when slop-bot
+reported a PR/commits/a known PR are all refused. Effects: `pr_closed` tells
+the owner; every merge without approval tells the user as it happens;
+`WithChildren` emits a cancel-children effect; done and cancel stop live
+agents. A submit keeps a merged PR (and carries a merged PR forward even if
+the new submit omits it); reopen clears approval, reviewer, PR and merge
 records while keeping history, `Workers` and `EverStarted`.

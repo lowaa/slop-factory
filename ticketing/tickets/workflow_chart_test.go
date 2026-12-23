@@ -137,6 +137,7 @@ func TestChartsStartAtTheirInitialStage(t *testing.T) {
 	}
 	_, err := WorkflowDefinition("mystery")
 	require.Error(t, err)
+	assert.Equal(t, "unknown", WorkflowEventKind(99).String())
 }
 
 func TestNoPRFlowNeedsReviewAndAClose(t *testing.T) {
@@ -238,7 +239,7 @@ func TestMultiplePRsAllReviewedAndMerged(t *testing.T) {
 	assert.True(t, got.ctx.MergedWithoutReview)
 	assert.Contains(t, got.effects, EffectTellUserMergedWithoutReview)
 	got = allowed(t, tm.fire(t, merged("pr2", "h2")), StageMerging)
-	assert.NotContains(t, got.effects, EffectTellUserMergedWithoutReview)
+	assert.Contains(t, got.effects, EffectTellUserMergedWithoutReview)
 }
 
 func TestClosedPRAndChangesRequestedClearApproval(t *testing.T) {
@@ -287,7 +288,7 @@ func TestAppointMovesOwnerAndKeepsWorkerSet(t *testing.T) {
 	refused(t, tm.fire(t, WorkflowAppoint{WorkflowEventBase: base("user"), Role: RoleDev, Agent: "dev2"}))
 	got := allowed(t, tm.fire(t, appoint(RoleDev, "dev2")), StageDevWorking)
 	assert.Equal(t, ident.AgentID("dev2"), got.ctx.Dev)
-	assert.Equal(t, []ident.AgentID{"dev1"}, got.ctx.Workers, "a successor joins Workers when it works")
+	assert.Equal(t, []ident.AgentID{"dev1", "dev2"}, got.ctx.Workers, "an appointed dev is working from then")
 	refused(t, tm.fire(t, submitPRs("dev", PullRequest{ID: "pr1", Head: "h1"})))
 	got = allowed(t, tm.fire(t, submitPRs("dev2", PullRequest{ID: "pr1", Head: "h1"})), StageInReview)
 	assert.Equal(t, []ident.AgentID{"dev1", "dev2"}, got.ctx.Workers)
@@ -311,6 +312,7 @@ func TestEPICNeedsPersonAndNoOpenChildren(t *testing.T) {
 	refused(t, tm.fire(t, cancel("user", false)))
 	got := allowed(t, tm.fire(t, cancel("user", true)), StageCancelled)
 	assert.Empty(t, got.ctx.OpenChildren)
+	assert.Contains(t, got.effects, EffectCancelChildren)
 
 	allowed(t, machineAt(t, WorkflowEpic, StageApproved, epicBase()).fire(t, done("lead", "")), StageDone)
 }
@@ -409,6 +411,53 @@ func TestWorkflowEdgeRefusals(t *testing.T) {
 	ctx = &WorkflowCtx{Kind: WorkflowTask, Lead: "lead1", Dev: "dev1", Reviewer: "rev1", Workers: []ident.AgentID{"dev1"}, NoPR: true}
 	tm = machineAt(t, WorkflowTask, StageReviewing, ctx)
 	refused(t, tm.fire(t, approve("rev", map[string]string{"pr1": "h1"})))
+}
+
+func TestPartialMergeResubmitKeepsMergedPRs(t *testing.T) {
+	ctx := taskBase()
+	ctx.PRs = []PullRequest{{ID: "pr1", Head: "h1"}, {ID: "pr2", Head: "h2"}}
+	ctx.Approved = map[string]string{"pr1": "h1", "pr2": "h2"}
+	tm := machineAt(t, WorkflowTask, StageApproved, ctx)
+	got := allowed(t, tm.fire(t, merged("pr1", "h1")), StageApproved)
+	assert.True(t, got.ctx.PRs[0].Merged)
+	allowed(t, tm.fire(t, changes("user", "fix pr2")), StageChangesRequested)
+	allowed(t, tm.fire(t, startEv("dev")), StageDevWorking)
+	got = allowed(t, tm.fire(t, submitPRs("dev", PullRequest{ID: "pr2", Head: "h2"})), StageInReview)
+	require.Len(t, got.ctx.PRs, 2, "a merged PR carried forward even when omitted")
+	for _, pr := range got.ctx.PRs {
+		if pr.ID == "pr1" {
+			assert.True(t, pr.Merged)
+			assert.Equal(t, "h1", pr.MergedHead)
+		}
+	}
+	allowed(t, tm.fire(t, revStart("rev")), StageReviewing)
+	got = allowed(t, tm.fire(t, approve("rev", map[string]string{"pr2": "h2"})), StageApproved)
+	assert.Equal(t, map[string]string{"pr1": "h1", "pr2": "h2"}, got.ctx.Approved)
+	got = allowed(t, tm.fire(t, merged("pr2", "h2")), StageMerging)
+	assert.False(t, got.ctx.MergedWithoutReview)
+}
+
+func TestApproveNamesKnownCommits(t *testing.T) {
+	tm := machineAt(t, WorkflowTask, StageReviewing, taskBase())
+	refused(t, tm.fire(t, approve("rev", map[string]string{"ghost": "h1"})))
+	refused(t, tm.fire(t, approve("rev", map[string]string{"pr1": ""})))
+
+	ctx := taskBase()
+	ctx.PRs = []PullRequest{{ID: "pr1", Head: "h1", Merged: true, MergedHead: "h1"}, {ID: "pr2", Head: "h2"}}
+	tm = machineAt(t, WorkflowTask, StageReviewing, ctx)
+	refused(t, tm.fire(t, approve("rev", map[string]string{"pr1": "wrong", "pr2": "h2"})))
+	allowed(t, tm.fire(t, approve("rev", map[string]string{"pr1": "h1", "pr2": "h2"})), StageApproved)
+}
+
+func TestUserApprovalHeldToNamedCommits(t *testing.T) {
+	tm := machineAt(t, WorkflowTask, StageInReview, taskBase())
+	refused(t, tm.fire(t, approve("user", map[string]string{"pr1": "old"})))
+	got := allowed(t, tm.fire(t, approve("user", map[string]string{"pr1": "h1"})), StageApproved)
+	assert.Equal(t, map[string]string{"pr1": "h1"}, got.ctx.Approved)
+
+	tm = machineAt(t, WorkflowTask, StageInReview, taskBase())
+	got = allowed(t, tm.fire(t, approve("user", nil)), StageApproved)
+	assert.Equal(t, map[string]string{"pr1": "h1"}, got.ctx.Approved)
 }
 
 func TestWorkflowCtxCloneIsDeep(t *testing.T) {

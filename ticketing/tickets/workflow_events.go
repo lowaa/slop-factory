@@ -22,8 +22,12 @@ const (
 )
 
 func (k WorkflowEventKind) String() string {
-	return [...]string{"", "start_work", "submit", "reviewer_start", "approve", "request_changes",
-		"mark_done", "cancel", "reopen", "pr_merged", "pr_head_moved", "pr_closed", "appoint"}[k]
+	names := [...]string{"", "start_work", "submit", "reviewer_start", "approve", "request_changes",
+		"mark_done", "cancel", "reopen", "pr_merged", "pr_head_moved", "pr_closed", "appoint"}
+	if int(k) < len(names) {
+		return names[k]
+	}
+	return "unknown"
 }
 
 // WorkflowEvent is what a transition fires. Caller is the actor the ticketing

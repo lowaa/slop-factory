@@ -17,6 +17,7 @@ const (
 	EffectTellOwnerPRClosed           Effect = "tell_owner_pr_closed"
 	EffectTellUserMergedWithoutReview Effect = "tell_user_merged_without_review"
 	EffectStopLiveAgents              Effect = "stop_live_agents"
+	EffectCancelChildren              Effect = "cancel_children"
 )
 
 type (
@@ -274,12 +275,29 @@ var aSubmitTask = a("record submitted PRs", func(c *WorkflowCtx, ev WorkflowEven
 		c.PRs = nil
 		return
 	}
+	old := map[string]PullRequest{}
+	for _, p := range c.PRs {
+		old[p.ID] = p
+	}
+	next := make([]PullRequest, 0, len(e.PRs))
+	seen := map[string]bool{}
+	for _, p := range e.PRs {
+		np := PullRequest{ID: p.ID, Head: p.Head}
+		if was, ok := old[p.ID]; ok && was.Merged {
+			np.Merged = true
+			np.MergedHead = was.MergedHead
+		}
+		next = append(next, np)
+		seen[p.ID] = true
+	}
+	for _, was := range c.PRs {
+		if was.Merged && !seen[was.ID] {
+			next = append(next, was)
+		}
+	}
 	c.NoPR = false
 	c.NoPRReason = ""
-	c.PRs = make([]PullRequest, 0, len(e.PRs))
-	for _, p := range e.PRs {
-		c.PRs = append(c.PRs, PullRequest{ID: p.ID, Head: p.Head})
-	}
+	c.PRs = next
 })
 
 var gReviewerStart = g("reviewer start", func(c *WorkflowCtx, ev WorkflowEvent, in workflowView) bool {
@@ -301,11 +319,24 @@ func reviewedMatches(c *WorkflowCtx, ev WorkflowEvent) bool {
 	if len(c.PRs) == 0 {
 		return len(e.Reviewed) == 0
 	}
-	if len(e.Reviewed) != len(c.PRs) {
-		return false
+	named := map[string]bool{}
+	for id, head := range e.Reviewed {
+		i, found := c.findPR(id)
+		if !found || head == "" {
+			return false
+		}
+		p := c.PRs[i]
+		if p.Merged {
+			if head != p.MergedHead && head != p.Head {
+				return false
+			}
+		} else if p.Closed || p.Head == "" || head != p.Head {
+			return false
+		}
+		named[id] = true
 	}
 	for _, p := range c.PRs {
-		if p.Head == "" || e.Reviewed[p.ID] != p.Head {
+		if !p.Merged && !p.Closed && !named[p.ID] {
 			return false
 		}
 	}
@@ -315,10 +346,10 @@ func reviewedMatches(c *WorkflowCtx, ev WorkflowEvent) bool {
 func gApprove(kind WorkflowKind) workflowGuard {
 	return g("approve", func(c *WorkflowCtx, ev WorkflowEvent, in workflowView) bool {
 		if actorUser(ev) {
-			if kind == WorkflowEpic {
-				return in.Is(StageInReview)
+			if e := ev.(WorkflowApprove); len(e.Reviewed) > 0 {
+				return reviewedMatches(c, ev)
 			}
-			return stageIn(in, StageInReview, StageReviewing)
+			return true
 		}
 		if kind == WorkflowEpic {
 			return false
@@ -475,11 +506,8 @@ var aRecordPRMerged = a("record merged PR", func(c *WorkflowCtx, ev WorkflowEven
 		c.PRs = append(c.PRs, PullRequest{ID: e.PR, Head: e.Head, Merged: true, MergedHead: e.Head})
 	}
 	if !reviewed {
-		was := c.MergedWithoutReview
 		c.MergedWithoutReview = true
-		if !was {
-			out.Emit(EffectTellUserMergedWithoutReview)
-		}
+		out.Emit(EffectTellUserMergedWithoutReview)
 	}
 })
 
@@ -558,6 +586,9 @@ func aCancel(kind WorkflowKind) workflowAction {
 	return a("cancel", func(c *WorkflowCtx, ev WorkflowEvent, out workflowOut) {
 		if kind == WorkflowEpic {
 			if e, ok := ev.(WorkflowCancel); ok && e.WithChildren {
+				if len(c.OpenChildren) > 0 {
+					out.Emit(EffectCancelChildren)
+				}
 				c.OpenChildren = nil
 			}
 		}
@@ -593,8 +624,10 @@ func gAppoint(kind WorkflowKind) workflowGuard {
 		switch e.Role {
 		case RoleLead:
 			return true
-		case RoleDev, RoleReviewer:
+		case RoleDev:
 			return kind == WorkflowTask
+		case RoleReviewer:
+			return kind == WorkflowTask && !c.hasWorker(e.Agent)
 		default:
 			return false
 		}
@@ -607,7 +640,11 @@ var aAppoint = a("record successor", func(c *WorkflowCtx, ev WorkflowEvent, _ wo
 	case RoleLead:
 		c.Lead = e.Agent
 	case RoleDev:
+		if c.Dev != "" {
+			c.addWorker(c.Dev)
+		}
 		c.Dev = e.Agent
+		c.addWorker(e.Agent)
 	case RoleReviewer:
 		c.Reviewer = e.Agent
 	}
