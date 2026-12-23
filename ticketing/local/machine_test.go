@@ -582,3 +582,29 @@ func TestOpenLogsAFailedRequestPrune(t *testing.T) {
 	require.NoError(t, s2.Close())
 	assert.Contains(t, logs.String(), "pruning request ids")
 }
+
+// Workflow progress is written only by the machine that holds the ticket's
+// claim.
+func TestAMachineRecordsProgressOnlyForItsOwnTickets(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := newBackend(t, &tickets.Config{}).open(t)
+	id := file(t, s, "progress")
+	_, err := s.EnsureWorkflow(ctx, theUser, &tickets.Workflow{
+		Ticket: id, Stage: tickets.StageDevReady,
+		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask, Dev: "dev"},
+	})
+	require.NoError(t, err)
+	m1, m2 := s.ForMachine("m1", nil), s.ForMachine("m2", nil)
+	_, err = m1.Claim(ctx, theUser, id, &tickets.Machine{ID: "m1"})
+	require.NoError(t, err)
+	progress := &tickets.WorkflowProgress{DeliveredMessageID: 3, AppliedEffects: []string{"stop"}}
+	_, err = m2.RecordWorkflowProgress(ctx, theUser, id, "m1", progress)
+	require.ErrorIs(t, err, tickets.ErrOtherMachine, "m2's token may not write as m1")
+	_, err = m1.RecordWorkflowProgress(ctx, theUser, id, "m2", progress)
+	require.ErrorIs(t, err, tickets.ErrOtherMachine, "m1's token may not write as m2")
+	w, err := m1.RecordWorkflowProgress(ctx, theUser, id, "m1", progress)
+	require.NoError(t, err)
+	assert.Equal(t, int64(3), w.DeliveredMessageID)
+	assert.Equal(t, []string{"stop"}, w.AppliedEffects)
+}

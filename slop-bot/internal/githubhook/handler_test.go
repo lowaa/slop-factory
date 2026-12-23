@@ -347,6 +347,7 @@ func TestHandlerNormalization(t *testing.T) {
 					"merged_at": ts, "updated_at": ts,
 					"head": map[string]any{"sha": "deadbeef", "ref": "branch-a"},
 					"base": map[string]any{"ref": "main"},
+					"user": map[string]any{"login": "hana"},
 				},
 				"repository": map[string]any{"full_name": "owner/repo"},
 				"sender":     map[string]any{"login": "bob"},
@@ -361,6 +362,7 @@ func TestHandlerNormalization(t *testing.T) {
 				assert.Equal(t, "branch-a", ev.Branch)
 				assert.Equal(t, "main", ev.BaseBranch)
 				assert.Equal(t, "bob", ev.Actor)
+				assert.Equal(t, "hana", ev.Author, "who wrote the pull request, not who merged it")
 				assert.Equal(t, wantTS, ev.Timestamp)
 			},
 		},
@@ -374,6 +376,7 @@ func TestHandlerNormalization(t *testing.T) {
 					"id": 555, "state": "approved", "body": "lgtm",
 					"html_url":     "https://github.com/owner/repo/pull/9#pullrequestreview-555",
 					"submitted_at": ts,
+					"user":         map[string]any{"login": "ivan"},
 				},
 				"repository": map[string]any{"full_name": "owner/repo"},
 				"sender":     map[string]any{"login": "carol"},
@@ -384,6 +387,7 @@ func TestHandlerNormalization(t *testing.T) {
 				assert.Equal(t, "approved", ev.ReviewState)
 				assert.Equal(t, "555", ev.CommentID)
 				assert.Equal(t, "lgtm", ev.Body)
+				assert.Equal(t, "ivan", ev.Author)
 				assert.Equal(t, "https://github.com/owner/repo/pull/9#pullrequestreview-555", ev.HTMLURL)
 				assert.Equal(t, wantTS, ev.Timestamp)
 			},
@@ -410,7 +414,7 @@ func TestHandlerNormalization(t *testing.T) {
 				"pull_request": map[string]any{"number": 11},
 				"comment": map[string]any{
 					"id": 88, "body": "nit: rename", "html_url": "https://example/comment/88",
-					"created_at": ts,
+					"created_at": ts, "user": map[string]any{"login": "frank"},
 				},
 				"repository": map[string]any{"full_name": "owner/repo"},
 			},
@@ -420,6 +424,7 @@ func TestHandlerNormalization(t *testing.T) {
 				assert.Equal(t, "11", ev.IssueNumber)
 				assert.Equal(t, "88", ev.CommentID)
 				assert.Equal(t, "nit: rename", ev.CommentBody)
+				assert.Equal(t, "frank", ev.Author)
 				assert.Equal(t, wantTS, ev.Timestamp)
 			},
 		},
@@ -430,12 +435,12 @@ func TestHandlerNormalization(t *testing.T) {
 				"action": "created",
 				"issue": map[string]any{
 					"number": 12, "title": "PR title", "body": "PR body",
-					"html_url": "https://example/pull/12", "author_association": "OWNER",
+					"html_url": "https://example/pull/12", "author_association": "OWNER", "user": map[string]any{"login": "olive"},
 					"pull_request": map[string]any{"url": "https://api.github.com/repos/owner/repo/pulls/12"},
 				},
 				"comment": map[string]any{
 					"id": 99, "body": "please rebase", "html_url": "https://example/comment/99", "author_association": "NONE",
-					"updated_at": ts,
+					"updated_at": ts, "user": map[string]any{"login": "carol"},
 				},
 				"repository": map[string]any{"full_name": "owner/repo"},
 				"sender":     map[string]any{"login": "dave"},
@@ -450,6 +455,7 @@ func TestHandlerNormalization(t *testing.T) {
 				assert.Equal(t, "dave", ev.Actor)
 				assert.Equal(t, "https://example/comment/99", ev.HTMLURL, "the comment, not the top of the thread")
 				assert.Equal(t, "NONE", ev.Association, "the comment's author, not the pull request's")
+				assert.Equal(t, "carol", ev.Author, "who wrote the comment, not who sent the event or opened the pull request")
 				assert.Equal(t, wantTS, ev.Timestamp)
 			},
 		},
@@ -458,7 +464,7 @@ func TestHandlerNormalization(t *testing.T) {
 			kind: "issues",
 			body: map[string]any{
 				"action":     "opened",
-				"issue":      map[string]any{"number": 3, "title": "bug", "body": "details", "html_url": "https://example/issues/3", "created_at": ts},
+				"issue":      map[string]any{"number": 3, "title": "bug", "body": "details", "html_url": "https://example/issues/3", "created_at": ts, "user": map[string]any{"login": "gina"}},
 				"repository": map[string]any{"full_name": "owner/repo"},
 				"sender":     map[string]any{"login": "erin"},
 			},
@@ -469,6 +475,7 @@ func TestHandlerNormalization(t *testing.T) {
 				assert.Empty(t, ev.PRNumber)
 				assert.Equal(t, "bug", ev.Title)
 				assert.Equal(t, "details", ev.Body)
+				assert.Equal(t, "gina", ev.Author, "the issue's author, not the sender")
 				assert.Equal(t, wantTS, ev.Timestamp)
 			},
 		},

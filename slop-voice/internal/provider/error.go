@@ -1,0 +1,86 @@
+package provider
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/lowaa/slop-factory/slop-voice/internal/config"
+	"github.com/lowaa/slop-factory/slop-voice/internal/content"
+)
+
+// Reason says why a provider can't work. It is a fixed set, so it is safe
+// to log, to show and to use as a metric label.
+type Reason string
+
+const (
+	ReasonUnreachable  Reason = "unreachable"
+	ReasonTimeout      Reason = "timeout"
+	ReasonUnauthorised Reason = "unauthorised"
+	// ReasonRejected is any other refusal by the provider.
+	ReasonRejected Reason = "rejected"
+	// ReasonBadResponse is an answer that isn't what the adapter's API says.
+	ReasonBadResponse Reason = "bad_response"
+	// ReasonModelNotFound is an endpoint without the configured model.
+	ReasonModelNotFound Reason = "model_not_found"
+	// ReasonModelNotInstalled is a local model whose files aren't here.
+	ReasonModelNotInstalled Reason = "model_not_installed"
+	// ReasonDeviceUnavailable is a local model whose device isn't there. It
+	// is never run on another one instead.
+	ReasonDeviceUnavailable     Reason = "device_unavailable"
+	ReasonCredentialUnavailable Reason = "credential_unavailable" // #nosec G101 -- a reason, not a credential
+	// ReasonDestinationRefused is a local endpoint that led elsewhere.
+	ReasonDestinationRefused Reason = "destination_refused"
+	ReasonInternal           Reason = "internal"
+)
+
+// Error is a provider's failure. It has no cause to unwrap: a provider's
+// own words can quote the audio's transcript or the text to speak.
+type Error struct {
+	Kind    config.Kind
+	Profile string
+	Reason  Reason
+	// Status is the HTTP status of an endpoint's refusal, or 0.
+	Status int
+}
+
+// NewError is p failing for reason.
+func NewError(p *config.Profile, reason Reason) *Error {
+	return &Error{Kind: p.Kind, Profile: p.Name, Reason: reason}
+}
+
+func (e *Error) Error() string {
+	s := fmt.Sprintf("%s provider %s: %s", e.Kind, e.Profile, e.Reason)
+	if e.Status != 0 {
+		s += fmt.Sprintf(" (HTTP %d)", e.Status)
+	}
+	return s
+}
+
+// Contain is err in a form that is safe to log: an *Error, a
+// cancellation or a discard as it is, and anything else as p's reason alone.
+func Contain(p *config.Profile, err error) error {
+	var known *Error
+	switch {
+	case err == nil:
+		return nil
+	case errors.As(err, &known):
+		return known
+	case errors.Is(err, context.Canceled):
+		return context.Canceled
+	case errors.Is(err, content.ErrDiscarded):
+		return content.ErrDiscarded
+	case errors.Is(err, context.DeadlineExceeded):
+		return NewError(p, ReasonTimeout)
+	}
+	return NewError(p, ReasonInternal)
+}
+
+// ReasonOf is err's reason, for one that Contain has passed.
+func ReasonOf(err error) Reason {
+	var known *Error
+	if errors.As(err, &known) {
+		return known.Reason
+	}
+	return ReasonInternal
+}

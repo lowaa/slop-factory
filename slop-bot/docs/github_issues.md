@@ -67,6 +67,10 @@ even when the current directory belongs to one of the repos.
   Reopening on GitHub or losing an assignment also clears it. GitHub
   shows the login that posted a comment. Slop-bot remembers which local
   agent posted it.
+- A comment someone posted on GitHub, not through slop-bot, shows on the
+  ticket marked `[GitHub]` and untrusted, with its words quoted. Whose words
+  are shown is [`web.github_comment_authors`](configuration.md#whose-github-words-reach-agents)'s
+  call; for anyone else the ticket says only that someone commented.
 - The daemon polls up to four projects concurrently at startup and once
   a minute after each pass. The first scan reads all issue history.
   Later scans resume from each project's last successful update, including

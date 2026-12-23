@@ -671,6 +671,13 @@ Describe 'the real repo'
 slop-bot'
   End
 
+  # The voice service shares no module with the others.
+  It 'selects slop-voice alone for a change to it'
+    When run real_affected slop-voice/spec_probe.txt harness slop-bot slop-review slop-tickets slop-voice ticketing
+    The status should be success
+    The output should eq 'slop-voice'
+  End
+
   Describe 'shared kit fixtures'
     Parameters
       testdata/go-server-kit/auth/login/testdata/local_redirect_cases.json

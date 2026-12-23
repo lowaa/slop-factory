@@ -31,6 +31,8 @@ type GitHubNews struct {
 type GitHubNote struct {
 	Body  string
 	Links []MessageLink
+	// QuotesStrangers is Message.QuotesStrangers.
+	QuotesStrangers bool
 }
 
 // GitHubLook is what one look at a project found.
@@ -284,6 +286,6 @@ func (g *GitHubWatches) tell(ctx context.Context, tx *sqlitex.Tx, project string
 		return "", nil
 	}
 	note := n.Note(fresh)
-	_, err := g.messages.insert(ctx, tx, &NewMessage{From: UserParty, To: UserParty, Kind: KindSystem, Body: note.Body, Links: note.Links})
+	_, err := g.messages.insert(ctx, tx, &NewMessage{From: UserParty, To: UserParty, Kind: KindSystem, Body: note.Body, Links: note.Links, QuotesStrangers: note.QuotesStrangers})
 	return note.Body, err
 }

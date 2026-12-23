@@ -49,7 +49,7 @@ func TestResumeRacesAChangeInFlight(t *testing.T) {
 	_, err = sys.EnsureWorkflow(ctx, ident.UserPrincipal(), &tickets.Workflow{Ticket: tk.ID, Stage: tickets.StageDevReady, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask}})
 	require.NoError(t, err)
 	z := &zzGate{System: sys, done: make(chan struct{}), release: make(chan struct{})}
-	e := New(Options{Tickets: z, Journal: st.WorkflowJournal, Deliveries: st.WorkflowDeliveries, Sessions: st.WorkflowSessions, Effects: noEffects{}, Logger: log})
+	e := New(Options{Tickets: z, Journal: st.WorkflowJournal, Sessions: st.WorkflowSessions, Effects: noEffects{}, Logger: log})
 	got := make(chan error, 1)
 	go func() {
 		_, err := e.Change(ctx, ident.UserPrincipal(), tk.ID, &tickets.WorkflowChange{Event: tickets.WorkflowMarkDone{WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorUser}}}})

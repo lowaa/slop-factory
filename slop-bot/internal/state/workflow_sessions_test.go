@@ -52,8 +52,5 @@ func TestWorkflowStoresReportADatabaseTheyCannotUse(t *testing.T) {
 	require.Error(t, err)
 	_, err = st.WorkflowSessions.LatestForRole(ctx, "1", "dev")
 	require.Error(t, err)
-	_, err = st.WorkflowDeliveries.Delivered(ctx, "1", 1)
-	require.Error(t, err)
-	require.Error(t, st.WorkflowDeliveries.Mark(ctx, "1", 1))
 	require.Error(t, st.WorkflowJournal.Save(ctx, nil), "an entry without a request id")
 }

@@ -65,6 +65,9 @@ service TicketingService {
   rpc ChangeWorkflow(ChangeWorkflowRequest) returns (ChangeWorkflowResponse) {
     option (access) = ACCESS_WRITE;
   }
+  rpc RecordWorkflowProgress(RecordWorkflowProgressRequest) returns (RecordWorkflowProgressResponse) {
+    option (access) = ACCESS_WRITE;
+  }
 
   rpc ClaimTicket(ClaimTicketRequest) returns (ClaimTicketResponse) {
     option (access) = ACCESS_CLAIM;
@@ -419,6 +422,8 @@ message Workflow {
   repeated WorkflowMessage messages = 6;
   google.protobuf.Timestamp created_at = 7;
   google.protobuf.Timestamp updated_at = 8;
+  int64 delivered_message_id = 9;
+  repeated string applied_effects = 10;
 }
 
 message WorkflowChange {
@@ -469,6 +474,18 @@ message ChangeWorkflowRequest {
 
 message ChangeWorkflowResponse {
   WorkflowResult result = 1;
+}
+
+message RecordWorkflowProgressRequest {
+  string request_id = 1;
+  Principal by = 2;
+  string ticket = 3;
+  int64 delivered_message_id = 4;
+  repeated string applied_effects = 5;
+}
+
+message RecordWorkflowProgressResponse {
+  Workflow workflow = 1;
 }
 
 message FollowEventsRequest {
