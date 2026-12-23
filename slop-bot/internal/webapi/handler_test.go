@@ -251,31 +251,32 @@ func TestTwoAddressesDontMix(t *testing.T) {
 		return http.HandlerFunc(func(http.ResponseWriter, *http.Request) { reached = true })
 	}}, slog.New(slog.DiscardHandler))
 	for _, tc := range []struct {
-		name, host, origin, site, mode string
+		name, host, origin, site, mode, dest string
 		ok                             bool
 	}{
-		{"proxied", proxied, "https://" + proxied, "same-origin", "cors", true},
-		{"direct", direct, "http://" + direct, "", "", true},
-		{"proxied, no origin", proxied, "", "same-origin", "no-cors", true},
-		{"direct, no metadata", direct, "", "", "", true},
-		{"typed", proxied, "", "none", "navigate", true},
-		{"a link", proxied, "", "cross-site", "navigate", true},
-		{"direct page to proxied", proxied, "http://" + direct, "cross-site", "cors", false},
-		{"proxied page to direct", direct, "https://" + proxied, "", "", false},
-		{"an image from the direct page", proxied, "", "cross-site", "no-cors", false},
-		{"a sibling's image", proxied, "", "same-site", "no-cors", false},
-		{"own origin, foreign metadata", proxied, "https://" + proxied, "cross-site", "cors", false},
-		{"proxied over http", proxied, "http://" + proxied, "", "", false},
-		{"direct over https", direct, "https://" + direct, "", "", false},
-		{"loopback on the network", "127.0.0.1:7842", "http://127.0.0.1:7842", "", "", false},
-		{"another machine", "192.0.2.2:7842", "http://192.0.2.2:7842", "", "", false},
-		{"another name", "other.example.test", "https://other.example.test", "same-origin", "cors", false},
+		{"proxied", proxied, "https://" + proxied, "same-origin", "cors", "", true},
+		{"direct", direct, "http://" + direct, "", "", "", true},
+		{"proxied, no origin", proxied, "", "same-origin", "no-cors", "", true},
+		{"direct, no metadata", direct, "", "", "", "", true},
+		{"typed", proxied, "", "none", "navigate", "document", true},
+		{"a link", proxied, "", "cross-site", "navigate", "document", true},
+		{"a frame on another site", proxied, "", "cross-site", "navigate", "iframe", false},
+		{"direct page to proxied", proxied, "http://" + direct, "cross-site", "cors", "", false},
+		{"proxied page to direct", direct, "https://" + proxied, "", "", "", false},
+		{"an image from the direct page", proxied, "", "cross-site", "no-cors", "", false},
+		{"a sibling's image", proxied, "", "same-site", "no-cors", "", false},
+		{"own origin, foreign metadata", proxied, "https://" + proxied, "cross-site", "cors", "", false},
+		{"proxied over http", proxied, "http://" + proxied, "", "", "", false},
+		{"direct over https", direct, "https://" + direct, "", "", "", false},
+		{"loopback on the network", "127.0.0.1:7842", "http://127.0.0.1:7842", "", "", "", false},
+		{"another machine", "192.0.2.2:7842", "http://192.0.2.2:7842", "", "", "", false},
+		{"another name", "other.example.test", "https://other.example.test", "same-origin", "cors", "", false},
 	} {
 		for _, path := range []string{"/", procedure, "/kanban/v1/tickets", "/v1/attachments/a.png", "/media/x", "/terminal/a", "/hooks/github"} {
 			ctx := context.WithValue(t.Context(), http.LocalAddrContextKey, local)
 			r := httptest.NewRequestWithContext(ctx, http.MethodGet, path, nil)
 			r.Host = tc.host
-			for name, value := range map[string]string{"Origin": tc.origin, "Sec-Fetch-Site": tc.site, "Sec-Fetch-Mode": tc.mode} {
+			for name, value := range map[string]string{"Origin": tc.origin, "Sec-Fetch-Site": tc.site, "Sec-Fetch-Mode": tc.mode, "Sec-Fetch-Dest": tc.dest} {
 				if value != "" {
 					r.Header.Set(name, value)
 				}

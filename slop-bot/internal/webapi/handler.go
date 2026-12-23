@@ -114,7 +114,8 @@ func ownFetch(r *http.Request) bool {
 	if sameOrigin(site) || slices.Equal(site, []string{"none"}) {
 		return true
 	}
-	return r.Method == http.MethodGet && slices.Equal(r.Header.Values("Sec-Fetch-Mode"), []string{"navigate"})
+	return r.Method == http.MethodGet && slices.Equal(r.Header.Values("Sec-Fetch-Mode"), []string{"navigate"}) &&
+		slices.Equal(r.Header.Values("Sec-Fetch-Dest"), []string{"document"})
 }
 
 func allowedHost(host string, local *net.TCPAddr) bool {
