@@ -36,13 +36,13 @@ func Handle[In, Out any](s *Server, route api.Route[In, Out], h Handler[In, Out]
 	if route.Stream {
 		panic("control: " + route.RPC.Procedure() + " is a stream: HandleStream serves it")
 	}
-	b := s.bind(route.RPC, shapeOf(route), route.MaxBody)
+	b := s.bind(route.RPC, shapeOf(route), limitsOf(route))
 	info := infoOf(route, b)
 	if hasLegacy(route) {
 		handleLegacy(s, info, route, h)
 	}
 	if _, upload := any(new(In)).(*api.Upload); upload {
-		handleUpload(s, info, b, route, h)
+		handleUpload(s, info, b, h)
 		return
 	}
 	handleRPC(s, info, b, h)
@@ -53,7 +53,7 @@ func HandleStream[In, Out any](s *Server, route api.Route[In, Out], h StreamHand
 	if !route.Stream {
 		panic("control: " + route.RPC.Procedure() + " isn't a stream: Handle serves it")
 	}
-	b := s.bind(route.RPC, shapeOf(route), route.MaxBody)
+	b := s.bind(route.RPC, shapeOf(route), limitsOf(route))
 	info := infoOf(route, b)
 	if hasLegacy(route) {
 		handleLegacyStream(s, info, route.MaxBody, h)

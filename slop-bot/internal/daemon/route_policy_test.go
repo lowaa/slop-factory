@@ -10,7 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
+	"connectrpc.com/connect/v2/connectproto"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/reflect/protoreflect"
@@ -144,40 +146,39 @@ func rpcRefusal(t *testing.T, socket, token, procedure string, apiVersion int) s
 	require.NoError(t, err)
 	md := d.(protoreflect.MethodDescriptor)
 	hc := &http.Client{Transport: &http.Transport{DialContext: control.Dialer(socket), DisableKeepAlives: true}}
-	c := connect.NewClient[emptypb.Empty, emptypb.Empty](hc, "http://slop-bot"+procedure)
-	set := func(h http.Header) {
-		if token != "" {
-			h.Set("Authorization", "Bearer "+token)
-		}
-		if apiVersion != 0 {
-			h.Set(control.APIVersionHeader, strconv.Itoa(apiVersion))
-		}
+	c := connect.NewClient(connecthttp.NewTransport(hc, "http://slop-bot"))
+	ctx, info := connect.NewClientContext(context.Background())
+	if token != "" {
+		info.RequestHeader().Set("Authorization", "Bearer "+token)
 	}
-	ctx := context.Background()
+	if apiVersion != 0 {
+		info.RequestHeader().Set(control.APIVersionHeader, strconv.Itoa(apiVersion))
+	}
+	spec := connect.Spec{Procedure: procedure}
+	var stream connect.ClientStream
 	switch {
 	case md.IsStreamingClient():
-		s := c.CallClientStream(ctx)
-		set(s.RequestHeader())
-		_, err = s.CloseAndReceive()
+		spec.StreamType = connect.StreamTypeClient
+		stream, err = c.CallClientStream(ctx, spec)
+		require.NoError(t, err)
+		_ = stream.CloseSend() // refused already, perhaps: Receive says so
 	case md.IsStreamingServer():
-		req := connect.NewRequest(&emptypb.Empty{})
-		set(req.Header())
-		var s *connect.ServerStreamForClient[emptypb.Empty]
-		if s, err = c.CallServerStream(ctx, req); err == nil {
-			assert.False(t, s.Receive(), "%s sent something", procedure)
-			err = s.Err()
-			_ = s.Close()
-		}
+		spec.StreamType = connect.StreamTypeServer
+		stream, err = c.CallServerStream(ctx, spec, &emptypb.Empty{})
+		require.NoError(t, err)
 	default:
-		req := connect.NewRequest(&emptypb.Empty{})
-		set(req.Header())
-		_, err = c.CallUnary(ctx, req)
+		err = c.CallUnary(ctx, spec, &emptypb.Empty{}, &emptypb.Empty{})
+	}
+	if stream != nil {
+		err = stream.Receive(&emptypb.Empty{})
+		_ = stream.Close()
 	}
 	var ce *connect.Error
-	if !assert.ErrorAs(t, err, &ce, procedure) || !assert.Len(t, ce.Details(), 1, "%s: %v", procedure, err) {
+	if !assert.ErrorAs(t, err, &ce, procedure) || !assert.NotEmpty(t, ce.Details(), "%s: %v", procedure, err) {
 		return ""
 	}
-	v, err := ce.Details()[0].Value()
+	// The kit adds a detail of its own after it.
+	v, err := connectproto.UnmarshalErrorDetail(ce.Details()[0])
 	require.NoError(t, err)
 	return v.(*pb.ErrorDetail).GetCode()
 }

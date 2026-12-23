@@ -10,7 +10,9 @@ import (
 	"net/url"
 	"time"
 
+	"connectrpc.com/connect/v2"
 	"github.com/lowaa/go-server-kit/clock"
+
 	"github.com/lowaa/slop-factory/slop-bot/internal/api/rpc"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api/wire"
 )
@@ -25,7 +27,8 @@ var ErrStreamLost = errors.New("control: lost the daemon's stream")
 
 // StreamReader reads a streaming route's answer, one value at a time.
 type StreamReader[T any] struct {
-	stream rpc.ServerStream
+	stream connect.ClientStream
+	method *rpc.Method
 	w      *wire.Route
 	line   []byte
 }
@@ -36,14 +39,14 @@ func (s *StreamReader[T]) Next() (*T, error) {
 	s.line = nil
 	v := new(T)
 	for {
-		if !s.stream.Receive() {
-			if err := s.stream.Err(); err != nil {
-				return nil, fmt.Errorf("%w: %v", ErrStreamLost, err)
-			}
+		m := s.method.NewResponse()
+		if err := s.stream.Receive(m); errors.Is(err, io.EOF) {
 			return nil, io.EOF
+		} else if err != nil {
+			return nil, fmt.Errorf("%w: %v", ErrStreamLost, err)
 		}
 		// A message that holds no item is one a newer daemon added.
-		if s.w.DecodeAnswer(s.stream.Message(), v) {
+		if s.w.DecodeAnswer(m, v) {
 			break
 		}
 	}
