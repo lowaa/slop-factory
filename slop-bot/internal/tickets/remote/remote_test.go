@@ -455,7 +455,8 @@ func TestClassifyKeepsTheServersJudgement(t *testing.T) {
 	}
 }
 
-// An outage that goes on past a retry is the same outage, since its start.
+// An outage that goes on past a retry is the same outage, since its start,
+// with the trouble it has now.
 func TestTheFeedGoesOnTryingThroughALongOutage(t *testing.T) {
 	t.Parallel()
 	srv := ticketservertest.New(t)
@@ -468,16 +469,17 @@ func TestTheFeedGoesOnTryingThroughALongOutage(t *testing.T) {
 	s := open(t, o)
 	require.NoError(t, s.Start(t.Context(), ""))
 	since := s.Health().Since
-	for range 2 {
-		fc.BlockUntil(1)
-		fc.Advance(feedRetry)
-	}
-	// Waiting again, it has reported the tries before.
+	require.NotErrorIs(t, s.Health().Err, ErrTokenFile)
+	require.NoError(t, os.Chmod(o.TokenFile, 0o644))
+	fc.BlockUntil(1)
+	fc.Advance(feedRetry)
+	// Waiting again, it has reported the try before.
 	fc.BlockUntil(1)
 	h := s.Health()
-	require.ErrorIs(t, h.Err, tickets.ErrUnreachable)
+	require.ErrorIs(t, h.Err, ErrTokenFile)
 	assert.Equal(t, since, h.Since)
 
+	require.NoError(t, os.Chmod(o.TokenFile, 0o600))
 	srv.Start()
 	fc.Advance(feedRetry)
 	ev := next(t, s)
