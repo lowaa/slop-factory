@@ -1,0 +1,152 @@
+package daemon
+
+import (
+	"context"
+	"log/slog"
+	"testing"
+
+	"connectrpc.com/connect"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/lowaa/slop-factory/slop-bot/internal/api"
+	"github.com/lowaa/slop-factory/slop-bot/internal/control"
+	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	pb "github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1"
+	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/sqlitex"
+	"github.com/lowaa/slop-factory/ticketing/tickets"
+)
+
+// Workflow OFF, one finished old row: must start.
+func TestZZLegacyRowsWithWorkflowOff(t *testing.T) {
+	p := testPaths(t)
+	ctx := context.Background()
+	db, err := sqlitex.Open(ctx, &sqlitex.Options{Path: p.StateDB(), Migrations: state.Migrations(), Logger: slog.New(slog.DiscardHandler)})
+	require.NoError(t, err)
+	require.NoError(t, db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
+		_, err := tx.NewRaw(`INSERT INTO workflow_tickets (ticket_id, kind, role, stage, created_at, updated_at) VALUES ('1','epic','','done',1,1)`).Exec(ctx)
+		return err
+	}))
+	require.NoError(t, db.Close())
+	run(t, newDaemonWithConfig(t, p, []byte(workflowOff)), p)
+}
+
+// An approval that names no commits.
+func TestZZApproveWithoutReviewed(t *testing.T) {
+	p := testPaths(t)
+	d := newDaemonWithConfig(t, p, []byte(workflowOn))
+	run(t, d, p)
+	ctx := context.Background()
+	user := userClient(p)
+	raw, err := d.tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: "PR task", Status: tickets.StatusOpen})
+	require.NoError(t, err)
+	_, err = d.tickets.ImportWorkflow(ctx, ident.UserPrincipal(), &tickets.Workflow{Ticket: raw.ID, Stage: tickets.StageInReview,
+		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask, PRs: []tickets.PullRequest{{ID: "pr-1", Head: "h1"}}}})
+	require.NoError(t, err)
+	d.reportPRHeadMoved(ctx, raw.ID, "pr-1", "h2-unseen")
+	_, err = control.Call(ctx, user, api.ReviewDecisionRoute, &api.ReviewDecision{Action: "approve"}, control.Params(string(raw.ID)))
+	wf, _ := d.tickets.GetWorkflow(ctx, raw.ID)
+	assert.Error(t, err, "approved %v at %s", wf.Ctx.Approved, wf.Stage)
+}
+
+// done + title in one PATCH.
+func TestZZDoneWithTitleReopens(t *testing.T) {
+	p := testPaths(t)
+	d := newDaemonWithConfig(t, p, []byte(workflowOn))
+	run(t, d, p)
+	ctx := context.Background()
+	user := userClient(p)
+	raw, err := d.tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: "x", Status: tickets.StatusOpen})
+	require.NoError(t, err)
+	_, err = d.tickets.ImportWorkflow(ctx, ident.UserPrincipal(), &tickets.Workflow{Ticket: raw.ID, Stage: tickets.StageDevReady, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask}})
+	require.NoError(t, err)
+	_, err = control.Call(ctx, user, api.UpdateTicketRoute, &api.TicketChange{Status: new("done"), Title: new("y")}, control.Params(string(raw.ID)))
+	require.NoError(t, err)
+	wf, err := d.tickets.GetWorkflow(ctx, raw.ID)
+	require.NoError(t, err)
+	assert.Equal(t, tickets.StageDone, wf.Stage)
+}
+
+// Cancel through the Connect API.
+func TestZZConnectCancel(t *testing.T) {
+	b := openBrowser(t, testPaths(t))
+	ctx := t.Context()
+	id := b.file(t, &api.NewTicket{Title: "one"})
+	_, err := b.d.tickets.ImportWorkflow(ctx, ident.UserPrincipal(), &tickets.Workflow{Ticket: ident.TicketID(id), Stage: tickets.StageDevReady, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask}})
+	require.NoError(t, err)
+	v := b.detail(t, id).Ticket.Version
+	_, err = b.EditTicket(ctx, connect.NewRequest(&pb.EditTicketRequest{Id: id, Version: v, Status: new("cancelled")}))
+	assert.NoError(t, err)
+}
+
+// Crash after the merge is recorded, before the system's close.
+func TestZZMergedNoLeadNeverCloses(t *testing.T) {
+	f := newForgeDaemon(t, "")
+	ctx := context.Background()
+	id := f.task("merged", pull12)
+	_, err := f.Daemon.agents.Flow().Change(ctx, ident.UserPrincipal(), id, &tickets.WorkflowChange{
+		Event: tickets.WorkflowPRMerged{WorkflowEventBase: systemEventBase(), PR: pull12, Head: pull12}})
+	require.NoError(t, err)
+	// "restart": everything that could pick it up again.
+	require.NoError(t, f.Daemon.agents.Flow().Resume(ctx))
+	require.NoError(t, f.sweepWorkflow(ctx))
+	f.reportPRMerged(ctx, id, pull12, pull12)
+	assert.Equal(t, "done", f.stage(id))
+}
+
+// An approved no-PR task with no lead.
+func TestZZNoPRNoLeadNeverCloses(t *testing.T) {
+	f := newForgeDaemon(t, "")
+	ctx := context.Background()
+	tk, err := f.Daemon.tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: "investigate"})
+	require.NoError(t, err)
+	_, err = f.Daemon.tickets.ImportWorkflow(ctx, ident.UserPrincipal(), &tickets.Workflow{Ticket: tk.ID, Stage: tickets.StageInReview,
+		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask, NoPR: true, NoPRReason: "investigation"}})
+	require.NoError(t, err)
+	_, err = control.Call(ctx, f.user, api.ReviewDecisionRoute, &api.ReviewDecision{Action: "approve"}, control.Params(string(tk.ID)))
+	require.NoError(t, err)
+	require.NoError(t, f.sweepWorkflow(ctx))
+	assert.Equal(t, "done", f.stage(tk.ID))
+}
+
+// Cancelling an epic whose child has no workflow row.
+func TestZZCancelEpicLeavesPlainChild(t *testing.T) {
+	p := testPaths(t)
+	d := newDaemonWithConfig(t, p, []byte(workflowOn))
+	run(t, d, p)
+	ctx := context.Background()
+	user := userClient(p)
+	epic, err := d.tickets.Create(ctx, ident.UserPrincipal(), &tickets.NewTicket{Title: "epic", Status: tickets.StatusOpen})
+	require.NoError(t, err)
+	_, err = d.tickets.ImportWorkflow(ctx, ident.UserPrincipal(), &tickets.Workflow{Ticket: epic.ID, Stage: tickets.StageLeadWorking, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowEpic, Lead: "a9"}})
+	require.NoError(t, err)
+	child, err := d.tickets.Create(ctx, ident.AgentPrincipal("a9", epic.ID), &tickets.NewTicket{Title: "child"})
+	require.NoError(t, err)
+	_, err = control.Call(ctx, user, api.UpdateTicketRoute, &api.TicketChange{Status: new("done")}, control.Params(string(epic.ID)))
+	require.Error(t, err)
+	t.Log("mark done says:", err)
+	_, err = control.Call(ctx, user, api.UpdateTicketRoute, &api.TicketChange{Status: new("cancelled")}, control.Params(string(epic.ID)))
+	require.NoError(t, err)
+	got, err := d.tickets.Get(ctx, child.ID)
+	require.NoError(t, err)
+	assert.Equal(t, tickets.StatusCancelled, got.Status)
+}
+
+// A PR-closed notice while the owner has a question open to the user.
+func TestZZPRClosedAnswersQuestion(t *testing.T) {
+	f := newForgeDaemon(t, "")
+	ctx := t.Context()
+	_, err := f.Daemon.tickets.ChangeWorkflow(ctx, ident.UserPrincipal(), f.ticket, &tickets.WorkflowChange{
+		Event: tickets.WorkflowAppoint{WorkflowEventBase: systemEventBase(), Role: tickets.RoleDev, Agent: "a1"}})
+	require.NoError(t, err)
+	_, err = f.state.Messages.Ask(ctx, &state.NewAsk{From: "a1", Question: "?"})
+	require.NoError(t, err)
+	f.reportPRClosed(ctx, f.ticket, pull12)
+	open, err := f.state.Messages.OpenAsksFrom(ctx, "a1")
+	require.NoError(t, err)
+	for _, m := range f.told() {
+		t.Log(m.From, m.Kind, m.Body)
+	}
+	assert.Len(t, open, 1)
+}
