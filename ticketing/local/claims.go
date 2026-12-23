@@ -44,16 +44,8 @@ func (s *System) setClaim(ctx context.Context, by ident.Principal, id ident.Tick
 		if err != nil {
 			return err
 		}
-		if changed || (to.ID != "" && cur.ClaimedHost != to.Host()) {
-			_, err = tx.NewUpdate().Model((*ticketRow)(nil)).Set("claimed_by = ?", string(to.ID)).Set("claimed_host = ?", to.Host()).Where("id = ?", n).Exec(ctx)
-			if err != nil {
-				return fmt.Errorf("local: setting ticket %d's claim: %w", n, err)
-			}
-		}
-		if changed && to.ID == "" {
-			if err := s.event(ctx, tx, a, tickets.EventReleased, n); err != nil {
-				return err
-			}
+		if err := s.writeClaim(ctx, tx, &claimWrite{by: a, n: n, cur: cur, to: to, changed: changed}); err != nil {
+			return err
 		}
 		out, err = s.loadTicket(ctx, tx, n, true)
 		return err
@@ -62,4 +54,30 @@ func (s *System) setClaim(ctx context.Context, by ident.Principal, id ident.Tick
 		return nil, err
 	}
 	return out, nil
+}
+
+// claimWrite is a claim change setClaim has judged: changed, the check's
+// word that there is one to make.
+type claimWrite struct {
+	by      *actor
+	n       int64
+	cur     *tickets.Ticket
+	to      *tickets.Machine
+	changed bool
+}
+
+// writeClaim sets the ticket's claim to w.to's, when the check found a change
+// or the holder's host name has moved, and records a release that let a
+// claim go.
+func (s *System) writeClaim(ctx context.Context, tx *sqlitex.Tx, w *claimWrite) error {
+	if w.changed || (w.to.ID != "" && w.cur.ClaimedHost != w.to.Host()) {
+		_, err := tx.NewUpdate().Model((*ticketRow)(nil)).Set("claimed_by = ?", string(w.to.ID)).Set("claimed_host = ?", w.to.Host()).Where("id = ?", w.n).Exec(ctx)
+		if err != nil {
+			return fmt.Errorf("local: setting ticket %d's claim: %w", w.n, err)
+		}
+	}
+	if w.changed && w.to.ID == "" {
+		return s.event(ctx, tx, w.by, tickets.EventReleased, w.n)
+	}
+	return nil
 }
