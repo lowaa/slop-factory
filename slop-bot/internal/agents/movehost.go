@@ -267,11 +267,10 @@ func (l *leaving) handOver(ctx context.Context) error {
 	return nil
 }
 
-// letGo releases the claim, then has a ticket in progress wait to be started
-// again: no scheduler starts one that is. In that order, as the feed carries
-// the status and not the claim, so the other hosts look when it is free. If
-// the second fails the agent is still live here, and its sync takes the
-// ticket back.
+// letGo releases the claim, which the other hosts hear of on the feed, then
+// has a ticket in progress wait to be started again: no scheduler starts one
+// that is. If the second fails the agent is still live here, and its sync
+// takes the ticket back.
 func (l *leaving) letGo(ctx context.Context) error {
 	m, t := l.m, l.ticket
 	if _, err := m.opts.Tickets.Release(ctx, ident.UserPrincipal(), t.ID, m.opts.Machine); err != nil {

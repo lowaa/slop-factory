@@ -240,8 +240,8 @@ func (s *Store) Release(_ context.Context, by ident.Principal, id ident.TicketID
 }
 
 // claim is the frame Claim and Release share: judge, and when the rule says
-// there is something to change, set the claim to holder's. Neither is on the
-// feed nor changes the version.
+// there is something to change, set the claim to holder's. Neither changes
+// the version; a release that let a claim go is on the feed.
 func (s *Store) claim(by ident.Principal, id ident.TicketID, holder *tickets.Machine, check func(cur *tickets.Ticket) (bool, error)) (*tickets.Ticket, error) {
 	s.mu.Lock()
 	defer s.unlock()
@@ -249,7 +249,8 @@ func (s *Store) claim(by ident.Principal, id ident.TicketID, holder *tickets.Mac
 	if err != nil {
 		return nil, err
 	}
-	if _, err := s.actorFor(by); err != nil {
+	a, err := s.actorFor(by)
+	if err != nil {
 		return nil, err
 	}
 	change, err := check(s.view(n, false))
@@ -258,6 +259,9 @@ func (s *Store) claim(by ident.Principal, id ident.TicketID, holder *tickets.Mac
 	}
 	if change || holder.ID != "" {
 		r.ticket.ClaimedBy, r.ticket.ClaimedHost = holder.ID, holder.Host()
+	}
+	if change && holder.ID == "" {
+		s.emit(a, tickets.EventReleased, n)
 	}
 	return s.view(n, true), nil
 }

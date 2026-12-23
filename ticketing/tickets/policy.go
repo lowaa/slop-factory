@@ -27,7 +27,8 @@ import (
 //   - RemoveBlocker, for an edge there was: UnblockedOnComment and
 //     EventBlockersChanged, then EventUnblocked if RemovalMayUnblock and
 //     Unblocked.
-//   - Claim and Release: nothing (see TicketingSystem.Claim).
+//   - Claim: nothing (see TicketingSystem.Claim).
+//   - Release, for a claim there was: EventReleased.
 //
 // A write that changes nothing (SameEditable, a re-added edge, an
 // unchanged assignee) records nothing, and nor does a refused one.

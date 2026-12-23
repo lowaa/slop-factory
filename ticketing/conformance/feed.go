@@ -31,6 +31,12 @@ var feedTests = []test{
 	{"Feed/StopWhileTheConsumerIsAway", testFeedStopWhileBlocked},
 }
 
+// releaseTests are apart from feedTests only because a server built before
+// releases were on the feed is still held to the rest (RunReleases).
+var releaseTests = []test{
+	{"Feed/AReleasedClaimIsOnTheFeed", testFeedReleased},
+}
+
 // seen is an event without its cursor and time, for comparing.
 type seen struct {
 	Kind   tickets.EventKind
@@ -450,12 +456,34 @@ func testFeedNoOps(t *testing.T, nb NewBackend) {
 	require.ErrorIs(t, err, tickets.ErrCycle)
 	_, err = f.sys.Claim(f.ctx, user, work.ID, machine("m1"))
 	require.NoError(t, err)
-	_, err = f.sys.Release(f.ctx, user, work.ID, "m1")
+	_, err = f.sys.Release(f.ctx, user, work.ID, "m2")
+	require.ErrorIs(t, err, tickets.ErrClaimed)
+	_, err = f.sys.Release(f.ctx, user, blocker.ID, "m1")
 	require.NoError(t, err)
 
 	assert.Equal(t, map[ident.TicketID][]seen{a.Ticket: {}, work.ID: {}, blocker.ID: {}},
 		m.upTo(ch, a.Ticket, work.ID, blocker.ID).seen(),
-		"nothing that changed nothing is on the feed, and nor are claims")
+		"nothing that changed nothing is on the feed, and nor is taking a claim")
+}
+
+// Letting a claim go is on the feed, once: the other machines passed the
+// ticket over while it was held, and nothing else says it is free.
+func testFeedReleased(t *testing.T, nb NewBackend) {
+	f := newFixture(t, nb)
+	work := f.ticket("Work")
+	m := newMarker(f)
+	ch := start(t, f.sys, "")
+	m.upTo(ch, work.ID)
+
+	_, err := f.sys.Claim(f.ctx, user, work.ID, machine("m1"))
+	require.NoError(t, err)
+	_, err = f.sys.Release(f.ctx, user, work.ID, "m1")
+	require.NoError(t, err)
+	_, err = f.sys.Release(f.ctx, user, work.ID, "m1")
+	require.NoError(t, err)
+
+	assert.Equal(t, map[ident.TicketID][]seen{work.ID: {{tickets.EventReleased, work.ID, user}}},
+		m.upTo(ch, work.ID).seen())
 }
 
 // A change and the comment posted with it are one write, so one event: the
