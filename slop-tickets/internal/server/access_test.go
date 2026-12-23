@@ -76,6 +76,11 @@ func call[Req, Res any](f func(context.Context, *connect.Request[Req]) (*connect
 // by the agent of ticket 1, on machine m1. Ticket 2 is there to act on, and
 // 3 to block with.
 func calls(c raw, by *pb.Principal, id string) map[string]func(*testing.T) error {
+	wfEvent := &pb.WorkflowEvent{Kind: tickets.WorkflowEventCancel.String(), Caller: &pb.WorkflowActor{Kind: "user"}}
+	if by.GetAgent() != "" {
+		wfEvent = &pb.WorkflowEvent{Kind: tickets.WorkflowEventStartWork.String(),
+			Caller: &pb.WorkflowActor{Kind: "agent", Agent: by.GetAgent()}}
+	}
 	return map[string]func(*testing.T) error{
 		"WhoAmI":                       call(c.WhoAmI, &pb.WhoAmIRequest{}),
 		"GetTicket":                    call(c.GetTicket, &pb.GetTicketRequest{Id: "2"}),
@@ -95,8 +100,7 @@ func calls(c raw, by *pb.Principal, id string) map[string]func(*testing.T) error
 			Ctx: &pb.WorkflowContext{Kind: string(tickets.WorkflowEpic), Lead: "builder"},
 		}}),
 		"ChangeWorkflow": call(c.ChangeWorkflow, &pb.ChangeWorkflowRequest{RequestId: id + "8", By: by, Ticket: "2", Change: &pb.WorkflowChange{
-			Event: &pb.WorkflowEvent{Kind: tickets.WorkflowEventStartWork.String(),
-				Caller: &pb.WorkflowActor{Kind: "agent", Agent: "builder"}},
+			Event: wfEvent,
 		}}),
 		"ClaimTicket":   call(c.ClaimTicket, &pb.ClaimTicketRequest{By: by, Id: "1", Machine: "m1"}),
 		"ReleaseTicket": call(c.ReleaseTicket, &pb.ReleaseTicketRequest{By: by, Id: "2", Machine: "m1"}),
@@ -301,8 +305,8 @@ func TestAFeedResumesAcrossAServerRestart(t *testing.T) {
 	r.start(t, strings.TrimPrefix(r.url, "http://"))
 	_, err := r.store.Comment(t.Context(), user, "1", "while it was away")
 	require.NoError(t, err)
-	take(2)
-	assert.Equal(t, []string{"1 created", "2 created", "3 created", "1 commented"}, got)
+	take(3)
+	assert.Equal(t, []string{"1 created", "2 created", "3 created", "2 workflow", "1 commented"}, got)
 	require.NoError(t, c.Handled(t.Context(), ""))
 }
 
@@ -320,7 +324,7 @@ func TestRevokingATokenEndsItsFeed(t *testing.T) {
 	defer func() { _ = s.Close() }()
 	require.True(t, s.Receive())
 	assert.Equal(t, int32(15), s.Msg().GetHeartbeat().GetEverySeconds())
-	for range 3 {
+	for range 4 {
 		require.True(t, s.Receive())
 		assert.NotNil(t, s.Msg().GetEvent())
 	}

@@ -240,15 +240,6 @@ func firstNonEmpty(values ...ident.AgentID) ident.AgentID {
 	return ""
 }
 
-func firstNonEmptyID(values ...ident.TicketID) ident.TicketID {
-	for _, v := range values {
-		if v != "" {
-			return v
-		}
-	}
-	return ""
-}
-
 func convertWorkers(row *state.Workflow, kind tickets.WorkflowKind, sessions map[ident.AgentID]string, lead ident.AgentID) []ident.AgentID {
 	workers := map[ident.AgentID]bool{}
 	for _, old := range []ident.AgentID{row.DevAgent, row.ResumeAgent} {
