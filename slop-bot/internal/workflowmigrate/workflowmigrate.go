@@ -58,17 +58,17 @@ type legacyWorkflow struct {
 	bun.BaseModel `bun:"table:workflow_tickets"`
 
 	TicketID    string `bun:"ticket_id,pk"`
+	Stage       string `bun:"stage"`
 	Kind        string `bun:"kind"`
 	Role        string `bun:"role"`
-	Stage       string `bun:"stage"`
+	CreatedAt   int64  `bun:"created_at"`
+	UpdatedAt   int64  `bun:"updated_at"`
 	EpicID      string `bun:"epic_id"`
 	Parent      string `bun:"parent"`
 	PR          string `bun:"pr"`
 	DevAgent    string `bun:"dev_agent"`
-	ReviewAgent string `bun:"review_agent"`
 	ResumeAgent string `bun:"resume_agent"`
-	CreatedAt   int64  `bun:"created_at"`
-	UpdatedAt   int64  `bun:"updated_at"`
+	ReviewAgent string `bun:"review_agent"`
 }
 
 type legacySession struct {
