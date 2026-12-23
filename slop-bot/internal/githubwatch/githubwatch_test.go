@@ -445,6 +445,11 @@ func TestWhatOthersDoToIssuesAndPullRequestsIsTold(t *testing.T) {
 	w := newWorld(t)
 	w.event(5, "assigned", "ann", row{"created_at": w.at(time.Hour), "assignee": row{"login": "ann"}})
 	w.poll()
+	w.clock.Advance(time.Minute)
+	// Closed a second before GitHub says it merged: still the merge's.
+	w.pull(10, row{"pull_request": row{"merged_at": w.at(0)}, "closed_at": w.at(0)})
+	w.event(10, "closed", "cat", row{"created_at": w.at(time.Second)})
+	w.event(10, "merged", "cat", nil)
 	w.issue(5, nil)
 	w.issue(9, nil)
 	w.pull(6, row{"pull_request": row{"merged_at": w.at(0)}, "closed_at": w.at(0)})
@@ -461,7 +466,8 @@ func TestWhatOthersDoToIssuesAndPullRequestsIsTold(t *testing.T) {
 	w.event(8, "closed", "cat", nil)
 	w.event(8, "assigned", "helper[bot]", row{"assignee": row{"login": "cat"}})
 	got := w.poll()
-	require.Len(t, got, 3)
+	require.Len(t, got, 4)
+	assert.Equal(t, "On GitHub, pull request octo/app#10 (Change 10): https://github.com/octo/app/issues/10\n\n@cat merged it", got[3])
 	assert.Equal(t, "On GitHub, issue octo/app#5 (Issue 5): https://github.com/octo/app/issues/5\n\n"+
 		"@ann took it\n\n@bob gave it to @cat\n\n@bob gave it to you", got[0])
 	assert.Equal(t, "On GitHub, pull request octo/app#6 (Change 6): https://github.com/octo/app/issues/6\n\n"+

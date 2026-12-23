@@ -390,8 +390,14 @@ func (r *reading) events(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	merges := map[int]bool{}
+	for i := range found {
+		if found[i].Event == "merged" && found[i].Issue != nil {
+			merges[found[i].Issue.Number] = true
+		}
+	}
 	for i := len(found) - 1; i >= 0; i-- {
-		r.event(&found[i])
+		r.event(&found[i], merges)
 	}
 	return nil
 }
@@ -414,7 +420,8 @@ func (r *reading) newEvents(ctx context.Context) ([]event, error) {
 	return found, nil
 }
 
-func (r *reading) event(e *event) {
+// event tells of e; merged are the pull requests these events merged.
+func (r *reading) event(e *event, merged map[int]bool) {
 	if e.Issue == nil || e.Actor == nil || r.w.ours(e.Actor) {
 		return
 	}
@@ -442,7 +449,7 @@ func (r *reading) event(e *event) {
 		did = "merged it"
 	case "closed":
 		// A merge closes it too: told as the merge.
-		if !on.isPull() || on.mergedBy(e.Created) {
+		if !on.isPull() || merged[n] || on.mergedBy(e.Created) {
 			return
 		}
 		did = "closed it unmerged"

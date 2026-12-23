@@ -96,7 +96,7 @@ func (c *Config) Reload(next *Config) (*Reload, error) {
 	out.file, out.overrides, out.defaultOverride, out.deletionOverrides = nil, nil, false, nil
 	out.DefaultHarness = next.DefaultHarness
 	out.Harnesses = next.Harnesses
-	if base.Ticketing.System == TicketingGitHub && !reflect.DeepEqual(base.Repos, next.Repos) {
+	if base.Ticketing.System == TicketingGitHub && !reflect.DeepEqual(fixedRepos(base.Repos), fixedRepos(next.Repos)) {
 		return nil, fmt.Errorf("%w: restart slop-bot to change GitHub ticket repositories", ErrInvalidReload)
 	}
 	out.Repos, out.RepoRoots = next.Repos, next.RepoRoots
@@ -165,17 +165,26 @@ func repoChanges(old, next []Repo) []Change {
 		name := strings.TrimPrefix(out[i].Key, KeyRepos+".")
 		if out[i].What == Changed {
 			o, n := was[name], now[name]
-			out[i].Harmless = reflect.DeepEqual(o.forWorktrees(), n.forWorktrees())
+			out[i].Harmless = reflect.DeepEqual(o.fixed(), n.fixed())
 		}
 	}
 	return out
 }
 
-// forWorktrees is r without the settings that don't touch its worktrees:
-// watching GitHub only reads GitHub, into the user's inbox.
-func (r Repo) forWorktrees() Repo {
+// fixed is r without the settings nothing running relies on, neither its
+// worktrees nor GitHub ticketing: watching GitHub only reads GitHub, into
+// the user's inbox.
+func (r Repo) fixed() Repo {
 	r.WatchGitHub = false
 	return r
+}
+
+func fixedRepos(repos []Repo) []Repo {
+	out := make([]Repo, len(repos))
+	for i := range repos {
+		out[i] = repos[i].fixed()
+	}
+	return out
 }
 
 func repoMap(repos []Repo) map[string]Repo {

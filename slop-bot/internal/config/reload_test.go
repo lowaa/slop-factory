@@ -150,6 +150,10 @@ func TestGitHubSourceChangesRequireRestart(t *testing.T) {
 	require.NoError(t, err)
 	_, err = c.Reload(next)
 	require.NoError(t, err)
+	next.Repos[0].WatchGitHub = true
+	r, err := c.Reload(next)
+	require.NoError(t, err, "watching GitHub isn't a ticket repository's")
+	assert.True(t, r.Running.Repos[0].WatchGitHub)
 	next.Repos[0].Project = "new/owner"
 	_, err = c.Reload(next)
 	require.ErrorIs(t, err, ErrInvalidReload)
