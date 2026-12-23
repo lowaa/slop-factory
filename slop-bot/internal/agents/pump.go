@@ -80,6 +80,12 @@ func (r *pumpRun) handle(ev *harness.Event) {
 	switch ev.Kind {
 	case harness.ToolStarted:
 		r.lastProgressLog = r.a.now().At
+	case harness.Thinking:
+		// Streamed as the model thinks: life, too often to log.
+		if e := r.a.machineEvent(r.ctx, agentfsm.Conv{When: r.a.now(), Gen: r.gen}, ev); e != nil {
+			r.a.handle(r.ctx, e)
+		}
+		return
 	case harness.ToolProgress:
 		when := r.a.now()
 		if when.At.Sub(r.lastProgressLog) >= toolProgressLogEvery {
@@ -152,7 +158,7 @@ func (a *agent) machineEvent(ctx context.Context, cv agentfsm.Conv, ev *harness.
 		return agentfsm.Ready{Conv: cv}
 	case harness.TurnStarted:
 		return agentfsm.TurnStarted{Conv: cv, Refining: a.refining(ctx)}
-	case harness.ToolStarted, harness.ToolProgress, harness.ToolEnded, harness.Text:
+	case harness.ToolStarted, harness.ToolProgress, harness.ToolEnded, harness.Text, harness.Thinking:
 		// Only a stalled agent moves on it, to refining or working: the
 		// ticket is read only then.
 		return agentfsm.Progress{Conv: cv, Refining: a.status.Load().State == state.StateStalled && a.refining(ctx), Answered: ev.Kind == harness.ToolStarted}

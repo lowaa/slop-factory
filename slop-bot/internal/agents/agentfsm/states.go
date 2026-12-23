@@ -31,6 +31,8 @@ const (
 	AwaitingPermission
 	// BusyChoice picks Refining or Working by the ticket's status.
 	BusyChoice
+	// BeforeChoice picks the Between leaf a dropped turn goes back to.
+	BeforeChoice
 	Between
 	Idle
 	WaitingUser
@@ -76,7 +78,7 @@ const (
 
 var stateNames = [...]string{
 	Agent: "Agent", Activity: "Activity", Live: "Live", Starting: "Starting", Busy: "Busy",
-	Refining: "Refining", Working: "Working", AwaitingPermission: "AwaitingPermission", BusyChoice: "BusyChoice", Between: "Between", Idle: "Idle",
+	Refining: "Refining", Working: "Working", AwaitingPermission: "AwaitingPermission", BusyChoice: "BusyChoice", BeforeChoice: "BeforeChoice", Between: "Between", Idle: "Idle",
 	WaitingUser: "WaitingUser", Discussion: "Discussion", WaitingMerge: "WaitingMerge", Stalled: "Stalled", HarnessWait: "HarnessWait", LimitWait: "LimitWait", NetworkWait: "NetworkWait",
 	Attached: "Attached", Dead: "Dead", Exited: "Exited", Crashed: "Crashed", Ended: "Ended",
 	Released: "Released", Done: "Done", Lifecycle: "Lifecycle",

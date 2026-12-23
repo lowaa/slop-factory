@@ -15,6 +15,7 @@ import (
 	"github.com/lowaa/slop-factory/harness/fake"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentstore"
+	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/ident"
@@ -28,9 +29,16 @@ import (
 
 // noAgentTicket files a ticket nobody is assigned, so the scheduler leaves it
 // alone and the test decides what runs for it.
+//
+// It returns once the scheduler has synced the ticket's creation: a sync
+// still to come would find the agent a test then records for it, and stop
+// it as its ticket isn't the user's.
 func (f *fixture) noAgentTicket() *tickets.Ticket {
 	f.t.Helper()
-	return f.file("t", func(nt *tickets.NewTicket) { nt.Assignee = "" })
+	tk := f.file("t", func(nt *tickets.NewTicket) { nt.Assignee = "" })
+	f.await(string(api.EventTicketCreated), func(e *state.Event) bool { return e.Ticket == tk.ID })
+	f.pass()
+	return tk
 }
 
 // deadAgent records a live agent for tk that no process runs, as one whose
@@ -330,6 +338,11 @@ func TestAnAgentGivenUpOnAnInProgressTicketTellsTheUser(t *testing.T) {
 	tk := f.noAgentTicket()
 	f.setStatus(tk.ID, tickets.StatusOpen)
 	f.setStatus(tk.ID, tickets.StatusInProgress)
+	// Synced before the agent is there, as noAgentTicket's creation is.
+	for range 2 {
+		f.await(string(api.EventTicketUpdated), func(e *state.Event) bool { return e.Ticket == tk.ID })
+	}
+	f.pass()
 	a := f.deadAgent(tk)
 
 	f.mgr.Recover(f.ctx(), a.ID)

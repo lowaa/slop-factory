@@ -249,3 +249,6 @@ func (m *Manager) SpawningFenced() bool {
 
 // CheckWaitingReviews completes one poll, including any inbox writes.
 func (m *Manager) CheckWaitingReviews(ctx context.Context) { m.checkWaitingReviews(ctx) }
+
+// EmptyTurnAfter is emptyTurnAfter, for a test to move the clock by.
+const EmptyTurnAfter = emptyTurnAfter

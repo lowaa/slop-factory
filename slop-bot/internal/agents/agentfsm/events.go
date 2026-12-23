@@ -35,6 +35,7 @@ const (
 
 	KindStallDue
 	KindRedeliverDue
+	KindEmptyTurnDue
 
 	// API calls.
 
@@ -86,6 +87,7 @@ const (
 
 	KindSettle
 	KindFinishBegun
+	KindDropTurn
 
 	// KindSpawned is only ever a Start's event, never matched.
 	KindSpawned
@@ -98,7 +100,7 @@ var kindNames = [...]string{
 	KindLimitReport: "LimitReport", KindUsageReport: "UsageReport", KindWarning: "Warning",
 	KindHarnessExited: "HarnessExited", KindEventsClosed: "EventsClosed",
 	KindPermissionAsked: "PermissionAsked", KindPermissionClosed: "PermissionClosed", KindReconnecting: "Reconnecting", KindStallDue: "StallDue",
-	KindRedeliverDue: "RedeliverDue", KindTell: "Tell", KindDeclare: "Declare", KindAttach: "Attach",
+	KindRedeliverDue: "RedeliverDue", KindEmptyTurnDue: "EmptyTurnDue", KindDropTurn: "DropTurn", KindTell: "Tell", KindDeclare: "Declare", KindAttach: "Attach",
 	KindAttachAbandoned: "AttachAbandoned", KindHandBack: "HandBack", KindBlockersChanged: "BlockersChanged",
 	KindBlockersTold: "BlockersTold",
 	KindReposAdded:   "ReposAdded", KindWake: "Wake", KindSlotServed: "SlotServed", KindYieldRequested: "YieldRequested", KindLimitCleared: "LimitCleared", KindNetworkRetry: "NetworkRetry", KindParkChosen: "ParkChosen",
@@ -232,6 +234,13 @@ type StallDue struct {
 
 // RedeliverDue is a held delivery due to be tried again.
 type RedeliverDue struct {
+	When
+	Gen int
+}
+
+// EmptyTurnDue is the time a turn gets to show it is one (EmptyTurnAfter):
+// one nothing was sent into and that has shown nothing by then is dropped.
+type EmptyTurnDue struct {
 	When
 	Gen int
 }
@@ -580,6 +589,16 @@ type Settle struct {
 // FinishBegun is raised by the Activity region for the Lifecycle region.
 type FinishBegun struct{ When }
 
+// DropTurn is the turn under way found to be none: nothing was sent into it
+// and it showed nothing. The Activity region goes back to what the agent
+// was doing before it, the Turn region to no turn.
+type DropTurn struct {
+	When
+	Why string
+	// Interrupt is a drop a tell's interrupt made.
+	Interrupt bool
+}
+
 func (e TurnStarted) refining() bool { return e.Refining }
 func (e Progress) refining() bool    { return e.Refining }
 func (e HandBack) refining() bool    { return e.Refining }
@@ -600,6 +619,8 @@ func (PermissionAsked) Kind() Kind     { return KindPermissionAsked }
 func (PermissionClosed) Kind() Kind    { return KindPermissionClosed }
 func (StallDue) Kind() Kind            { return KindStallDue }
 func (RedeliverDue) Kind() Kind        { return KindRedeliverDue }
+func (EmptyTurnDue) Kind() Kind        { return KindEmptyTurnDue }
+func (DropTurn) Kind() Kind            { return KindDropTurn }
 func (Tell) Kind() Kind                { return KindTell }
 func (Declare) Kind() Kind             { return KindDeclare }
 func (Attach) Kind() Kind              { return KindAttach }

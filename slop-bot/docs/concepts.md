@@ -372,6 +372,16 @@ how to `watch` it or `tell --interrupt` it. It returns to working when
 events resume. `stall_after: 0s` turns this off. An agent waiting on a
 permission ask is never stalled: its harness waits on you.
 
+A turn that nothing was sent into and that shows nothing (no text, tool,
+thinking or permission ask) for 2 minutes is taken for none: a harness
+reported a turn start for something that wasn't one. The agent goes back
+to what it was doing (`idle`, `waiting_merge` and so on), gives up its
+slot, the move is logged as `empty turn dropped`, and anything sent to it
+meanwhile is delivered. `tell --interrupt` to such an agent drops the turn
+at once and delivers the message. A turn that has shown anything, or that
+a message went into, is never dropped: once it has shown itself, only
+`stall_after` watches it.
+
 ## Permission asks
 
 Agents run permissive, but a harness may still ask whether one tool call
@@ -588,7 +598,10 @@ Two limits bound how many agents run. Both are counted per daemon.
 is stopped or parked for it. Below what is in use, nothing new starts until
 there is room: turns end under a lowered `max_active`, and under a lowered
 `max_live` agents end, since a start still parks at most one agent, and so
-waits while more are live than the limit. A restart resumes every agent that
+waits while more are live than the limit. A pool with more agents in a turn
+than its limit for 5 minutes is told to you once, as nothing new starts in
+it until enough of them end; it is told again only after it has been back
+within its limit. A restart resumes every agent that
 was running, whatever the limit, as it does after the file is edited: they
 are running agents, not new admissions. One that was in a turn keeps its slot
 through the restart, so nothing new starts in it while the daemon takes the

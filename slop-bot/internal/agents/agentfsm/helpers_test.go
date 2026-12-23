@@ -19,7 +19,7 @@ var t0 = time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
 func now() When { return When{At: t0} }
 
 // testPolicy is the configuration's defaults.
-var testPolicy = Policy{Nudges: 3, Recoveries: 3, HeldRetry: 2 * time.Second, ParkGrace: 10 * time.Second, NetworkFirst: time.Minute, NetworkMax: 5 * time.Minute}
+var testPolicy = Policy{Nudges: 3, Recoveries: 3, HeldRetry: 2 * time.Second, ParkGrace: 10 * time.Second, NetworkFirst: time.Minute, NetworkMax: 5 * time.Minute, EmptyTurnAfter: 2 * time.Minute}
 
 func newCtx() *agentCtx {
 	return &agentCtx{ID: "a-1", Ticket: "T-1", Policy: testPolicy,
@@ -156,6 +156,15 @@ func working(t testing.TB) *harnessRun {
 	r, _ := started(t)
 	r.fire(TurnStarted{Conv: r.conv()})
 	require.Equal(t, Working, r.leaf())
+	r.names()
+	return r
+}
+
+// shownTurn is working, in a turn that has shown it is one.
+func shownTurn(t testing.TB) *harnessRun {
+	t.Helper()
+	r := working(t)
+	r.fire(Progress{Conv: r.conv()})
 	r.names()
 	return r
 }
