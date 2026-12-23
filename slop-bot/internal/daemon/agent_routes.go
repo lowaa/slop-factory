@@ -446,9 +446,7 @@ func (s *statusReader) read(ctx context.Context, by ident.Principal) (*api.Statu
 			act = &v
 		}
 		st := apiAgentStatus(a, byID[a.Ticket], act, reviews[a.Ticket])
-		if t := byID[a.Ticket]; t != nil && s.user != "" && t.AssigneeID != s.user {
-			st.NotAssigned, st.Assignee = true, string(t.AssigneeID)
-		}
+		s.markNotAssigned(&st, byID[a.Ticket])
 		st.Drain = draining[a.ID]
 		st.OutlivesRestart = s.live.OutlivesRestart(a.Harness)
 		out.Agents = append(out.Agents, st)
@@ -462,6 +460,14 @@ func (s *statusReader) read(ctx context.Context, by ident.Principal) (*api.Statu
 		}
 	}
 	return out, nil
+}
+
+// markNotAssigned says so of st, an agent whose ticket t isn't slop-bot's
+// user's: it is stopped until it is again.
+func (s *statusReader) markNotAssigned(st *api.AgentStatus, t *tickets.Ticket) {
+	if t != nil && s.user != "" && t.AssigneeID != s.user {
+		st.NotAssigned, st.Assignee = true, string(t.AssigneeID)
+	}
 }
 
 // readTickets adds what the tickets say, or that they can't be read.

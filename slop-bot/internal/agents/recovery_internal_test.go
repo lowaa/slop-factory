@@ -252,7 +252,9 @@ func TestARecoveryOfATicketNoLongerTheUsersStartsNoConversation(t *testing.T) {
 	_, err := x.v.start(ctx, a)
 	require.ErrorIs(t, err, tickets.ErrNotPermitted)
 
-	x.h.adopt = func(context.Context, ident.AgentID, string) (harness.Conversation, error) { return nil, harness.ErrNoSession }
+	x.h.adopt = func(context.Context, ident.AgentID, string) (harness.Conversation, error) {
+		return nil, harness.ErrNoSession
+	}
 	_, adopted, err := x.v.resumeConv(ctx, a, true)
 	require.NoError(t, err)
 	assert.False(t, adopted, "no session, and none started")

@@ -31,9 +31,8 @@ func startAgentDaemon(t *testing.T) *started {
 	d := newDaemon(t, p)
 	run(t, d, p)
 	user := userClient(p)
-	tk, err := control.Call(context.Background(), user, api.CreateTicketRoute, &api.NewTicket{Title: "t", Status: "open"})
-	require.NoError(t, err)
-	return &started{d: d, user: user, agent: liveAgent(t, d, p, tk.ID), ticket: tk.ID}
+	id := usersTicket(t, user, &api.NewTicket{Title: "t"})
+	return &started{d: d, user: user, agent: liveAgent(t, d, p, id), ticket: id}
 }
 
 // payloadOf decodes an event's payload as the type its event type documents.
