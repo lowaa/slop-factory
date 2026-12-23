@@ -14,7 +14,8 @@ import (
 )
 
 // The daemon's own passes run on a timer, against its start and its stop:
-// these call them, so that each runs over the same tickets every time.
+// these call them, so that each runs over the same tickets every time. The
+// workflow is off, so that the timed ones don't run too.
 
 func canceled(t *testing.T) context.Context {
 	t.Helper()
@@ -41,7 +42,7 @@ func epic(wf *state.Workflow) { wf.Kind = "epic" }
 
 func TestTheLeadOfAnOpenEpicIsAskedWhatIsStuck(t *testing.T) {
 	t.Parallel()
-	f := newForgeDaemon(t, "workflow: {enabled: true}\n")
+	f := newForgeDaemon(t, "")
 	child, dropped, other := f.task("child", ""), f.task("dropped", ""), f.task("someone else's", "")
 	leaderless, over := f.task("no lead", ""), f.task("over", "")
 	f.row(child, func(wf *state.Workflow) { wf.Parent = "#" + f.ticket })
@@ -51,16 +52,16 @@ func TestTheLeadOfAnOpenEpicIsAskedWhatIsStuck(t *testing.T) {
 	f.row(over, epic)
 	f.cancel(dropped)
 	f.cancel(over)
-	require.NoError(t, f.sweepLeads(t.Context()))
+	require.NoError(t, f.askLeads(t.Context()))
 	assert.Empty(t, f.told(), "a task's agent leads nothing")
 
 	f.row(f.ticket, epic)
-	require.NoError(t, f.sweepLeads(t.Context()))
+	require.NoError(t, f.askLeads(t.Context()))
 	msgs := f.told()
-	require.NotEmpty(t, msgs)
-	said := msgs[len(msgs)-1].Body
+	require.Len(t, msgs, 1)
+	said := msgs[0].Body
 	assert.Contains(t, said, "epic "+string(f.ticket)+" is still open with active tickets: #"+string(child)+" preparing/approved. Check")
-	require.ErrorIs(t, f.sweepLeads(canceled(t)), context.Canceled)
+	require.ErrorIs(t, f.askLeads(canceled(t)), context.Canceled)
 }
 
 func TestNoLeadIsAskedWithTheWorkflowOff(t *testing.T) {
