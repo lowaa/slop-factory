@@ -8,7 +8,7 @@
 ./builtin 100.0
 ./claudecode 97.4
 ./cmd/gencodexproto 84.9
-./codex 92.6
+./codex 92.8
 ./conformance 97.5
 ./conformance/scripted 92.1
 ./driverkit 100.0

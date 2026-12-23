@@ -3,8 +3,9 @@
 # the scripted model runs inside the test process, on loopback, so it is the
 # only thing a harness can reach.
 #
-# Build context is the repo root: slop-bot depends on harness and
-# ticketing through go.work, not a tagged release, so their source has to be in the context.
+# Build context is the repo root: slop-bot depends on harness and ticketing
+# through go.work, not tagged releases, so their source has to be in the
+# context.
 FROM golang:1.27.5-bookworm AS go
 
 # node for the harnesses that ship on npm (Claude Code, Codex, pi); pi needs

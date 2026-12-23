@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Runs tier 1 (unit and e2e tests) in a Docker container with no network:
-# the tests slop-bot's and harness's test.sh run, on a clean Linux with git and tmux, as an
-# unprivileged user, plus the tests that need root (a second uid for the
-# control socket's peer check), which skip on a developer's machine.
+# the tests slop-bot's and harness's test.sh run, on a clean Linux with git
+# and tmux, as an unprivileged user, plus the tests that need root (a second
+# uid for the control socket's peer check), which skip on a developer's
+# machine.
 #
 #   ./tier1.sh [go test args]   in Docker (the default, ATTACH=0, what CI runs)
 #   ATTACH=1 ./tier1.sh         a shell in that image, offline too, with slop-bot,

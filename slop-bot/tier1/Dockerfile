@@ -3,8 +3,9 @@
 # runs as an unprivileged user, as the daemon does; the one test that needs
 # a second uid (control's peer-uid check) runs as root.
 #
-# Build context is the repo root: slop-bot depends on harness and
-# ticketing through go.work, not a tagged release, so their source has to be in the context.
+# Build context is the repo root: slop-bot depends on harness and ticketing
+# through go.work, not tagged releases, so their source has to be in the
+# context.
 FROM golang:1.27.5-bookworm AS test
 
 # gcc comes with the golang image (for -race); procps because tests signal
