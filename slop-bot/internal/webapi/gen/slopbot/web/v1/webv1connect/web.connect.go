@@ -36,6 +36,8 @@ const (
 	// WebServiceGetCapabilitiesProcedure is the fully-qualified name of the WebService's
 	// GetCapabilities RPC.
 	WebServiceGetCapabilitiesProcedure = "/slopbot.web.v1.WebService/GetCapabilities"
+	// WebServiceListPagesProcedure is the fully-qualified name of the WebService's ListPages RPC.
+	WebServiceListPagesProcedure = "/slopbot.web.v1.WebService/ListPages"
 	// WebServiceGetDashboardProcedure is the fully-qualified name of the WebService's GetDashboard RPC.
 	WebServiceGetDashboardProcedure = "/slopbot.web.v1.WebService/GetDashboard"
 	// WebServiceListTicketsProcedure is the fully-qualified name of the WebService's ListTickets RPC.
@@ -74,6 +76,7 @@ const (
 // WebServiceClient is a client for the slopbot.web.v1.WebService service.
 type WebServiceClient interface {
 	GetCapabilities(context.Context, *connect.Request[v1.GetCapabilitiesRequest]) (*connect.Response[v1.GetCapabilitiesResponse], error)
+	ListPages(context.Context, *connect.Request[v1.ListPagesRequest]) (*connect.Response[v1.ListPagesResponse], error)
 	GetDashboard(context.Context, *connect.Request[v1.GetDashboardRequest]) (*connect.Response[v1.GetDashboardResponse], error)
 	ListTickets(context.Context, *connect.Request[v1.ListTicketsRequest]) (*connect.Response[v1.ListTicketsResponse], error)
 	GetTicket(context.Context, *connect.Request[v1.GetTicketRequest]) (*connect.Response[v1.GetTicketResponse], error)
@@ -104,6 +107,12 @@ func NewWebServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...
 			httpClient,
 			baseURL+WebServiceGetCapabilitiesProcedure,
 			connect.WithSchema(webServiceMethods.ByName("GetCapabilities")),
+			connect.WithClientOptions(opts...),
+		),
+		listPages: connect.NewClient[v1.ListPagesRequest, v1.ListPagesResponse](
+			httpClient,
+			baseURL+WebServiceListPagesProcedure,
+			connect.WithSchema(webServiceMethods.ByName("ListPages")),
 			connect.WithClientOptions(opts...),
 		),
 		getDashboard: connect.NewClient[v1.GetDashboardRequest, v1.GetDashboardResponse](
@@ -190,6 +199,7 @@ func NewWebServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...
 // webServiceClient implements WebServiceClient.
 type webServiceClient struct {
 	getCapabilities   *connect.Client[v1.GetCapabilitiesRequest, v1.GetCapabilitiesResponse]
+	listPages         *connect.Client[v1.ListPagesRequest, v1.ListPagesResponse]
 	getDashboard      *connect.Client[v1.GetDashboardRequest, v1.GetDashboardResponse]
 	listTickets       *connect.Client[v1.ListTicketsRequest, v1.ListTicketsResponse]
 	getTicket         *connect.Client[v1.GetTicketRequest, v1.GetTicketResponse]
@@ -208,6 +218,11 @@ type webServiceClient struct {
 // GetCapabilities calls slopbot.web.v1.WebService.GetCapabilities.
 func (c *webServiceClient) GetCapabilities(ctx context.Context, req *connect.Request[v1.GetCapabilitiesRequest]) (*connect.Response[v1.GetCapabilitiesResponse], error) {
 	return c.getCapabilities.CallUnary(ctx, req)
+}
+
+// ListPages calls slopbot.web.v1.WebService.ListPages.
+func (c *webServiceClient) ListPages(ctx context.Context, req *connect.Request[v1.ListPagesRequest]) (*connect.Response[v1.ListPagesResponse], error) {
+	return c.listPages.CallUnary(ctx, req)
 }
 
 // GetDashboard calls slopbot.web.v1.WebService.GetDashboard.
@@ -278,6 +293,7 @@ func (c *webServiceClient) ApproveMerge(ctx context.Context, req *connect.Reques
 // WebServiceHandler is an implementation of the slopbot.web.v1.WebService service.
 type WebServiceHandler interface {
 	GetCapabilities(context.Context, *connect.Request[v1.GetCapabilitiesRequest]) (*connect.Response[v1.GetCapabilitiesResponse], error)
+	ListPages(context.Context, *connect.Request[v1.ListPagesRequest]) (*connect.Response[v1.ListPagesResponse], error)
 	GetDashboard(context.Context, *connect.Request[v1.GetDashboardRequest]) (*connect.Response[v1.GetDashboardResponse], error)
 	ListTickets(context.Context, *connect.Request[v1.ListTicketsRequest]) (*connect.Response[v1.ListTicketsResponse], error)
 	GetTicket(context.Context, *connect.Request[v1.GetTicketRequest]) (*connect.Response[v1.GetTicketResponse], error)
@@ -304,6 +320,12 @@ func NewWebServiceHandler(svc WebServiceHandler, opts ...connect.HandlerOption) 
 		WebServiceGetCapabilitiesProcedure,
 		svc.GetCapabilities,
 		connect.WithSchema(webServiceMethods.ByName("GetCapabilities")),
+		connect.WithHandlerOptions(opts...),
+	)
+	webServiceListPagesHandler := connect.NewUnaryHandler(
+		WebServiceListPagesProcedure,
+		svc.ListPages,
+		connect.WithSchema(webServiceMethods.ByName("ListPages")),
 		connect.WithHandlerOptions(opts...),
 	)
 	webServiceGetDashboardHandler := connect.NewUnaryHandler(
@@ -388,6 +410,8 @@ func NewWebServiceHandler(svc WebServiceHandler, opts ...connect.HandlerOption) 
 		switch r.URL.Path {
 		case WebServiceGetCapabilitiesProcedure:
 			webServiceGetCapabilitiesHandler.ServeHTTP(w, r)
+		case WebServiceListPagesProcedure:
+			webServiceListPagesHandler.ServeHTTP(w, r)
 		case WebServiceGetDashboardProcedure:
 			webServiceGetDashboardHandler.ServeHTTP(w, r)
 		case WebServiceListTicketsProcedure:
@@ -425,6 +449,10 @@ type UnimplementedWebServiceHandler struct{}
 
 func (UnimplementedWebServiceHandler) GetCapabilities(context.Context, *connect.Request[v1.GetCapabilitiesRequest]) (*connect.Response[v1.GetCapabilitiesResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.web.v1.WebService.GetCapabilities is not implemented"))
+}
+
+func (UnimplementedWebServiceHandler) ListPages(context.Context, *connect.Request[v1.ListPagesRequest]) (*connect.Response[v1.ListPagesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.web.v1.WebService.ListPages is not implemented"))
 }
 
 func (UnimplementedWebServiceHandler) GetDashboard(context.Context, *connect.Request[v1.GetDashboardRequest]) (*connect.Response[v1.GetDashboardResponse], error) {

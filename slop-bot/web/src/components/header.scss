@@ -23,6 +23,16 @@
     white-space: nowrap;
   }
 
+  &__pages {
+    color: var(--accent);
+    font-size: 0.85rem;
+    white-space: nowrap;
+
+    &[hidden] {
+      display: none;
+    }
+  }
+
   &__summary {
     color: var(--ink-muted);
     font-size: 0.85rem;

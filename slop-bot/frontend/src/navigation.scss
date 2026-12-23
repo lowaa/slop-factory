@@ -55,7 +55,8 @@
       font-weight: 650;
     }
 
-    &:last-child {
+    // Settings sits at the foot, above the way out to the other pages.
+    &:last-child:not(.pages), &:has(+ .pages) {
       margin-top: auto;
     }
   }

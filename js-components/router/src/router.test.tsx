@@ -237,3 +237,34 @@ describe("guards", () => {
     expect(await screen.findByRole("heading", { name: "Home" })).toBeInTheDocument();
   });
 });
+
+function homeUnder(entry: string) {
+  const rootRoute = createRootRouteWithContext<TestContext>()({ component: Outlet });
+  const home = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/",
+    component: () => <><h1>Home</h1><Link to="/" search={{ view: "work" }}>Work</Link></>,
+  });
+  const router = createAppRouter({
+    routeTree: rootRoute.addChildren([home]),
+    context: { authenticated: true, pendingPath: null },
+    history: { kind: "memory", initialEntries: [entry] },
+    basepath: "/manage",
+  });
+  onTestFinished(() => router.history.destroy());
+  render(<RouterProvider router={router} />);
+  return router;
+}
+
+describe("createAppRouter basepath", () => {
+  it("routes and links relative to the path the app is served under", async () => {
+    homeUnder("/manage?view=chat");
+    await screen.findByRole("heading", { name: "Home" });
+    expect(screen.getByRole("link", { name: "Work" })).toHaveAttribute("href", "/manage/?view=work");
+  });
+
+  it("takes the base with a trailing slash too", async () => {
+    homeUnder("/manage/");
+    expect(await screen.findByRole("heading", { name: "Home" })).toBeInTheDocument();
+  });
+});

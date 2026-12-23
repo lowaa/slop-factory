@@ -450,6 +450,10 @@ func (d *Daemon) wireWeb(o *Options) {
 	d.web.Legacy = d.legacyWebHandler()
 	d.web.Guard = (&webGuard{token: o.Config.Web.Token, agents: tokenResolver{d.state.Agents}, logger: o.Logger}).serve
 	d.wireWebhook()
+	d.web.Pages = append(d.web.Pages, webapi.Page{
+		ID: "kanban", Name: "Kanban", Summary: "See every ticket and where it's up to",
+		Path: "/kanban/", Available: legacyUI{uiDir: o.Config.Web.UIDir}.built,
+	})
 }
 
 // agentsComponent runs the agent manager. It is a lifecycle.Exiter: a Stop

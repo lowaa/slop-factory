@@ -16,18 +16,40 @@ const Bundled = true
 //go:embed dist
 var assets embed.FS
 
+// The two documents are only served at their own routes: the management
+// page's router expects consolePath as its base, and the landing page at /
+// is chosen by serveRoot.
+const (
+	consoleDocument = "/index.html"
+	landingDocument = "/landing.html"
+)
+
 func serveApp(w http.ResponseWriter, r *http.Request, exposed bool) {
-	path := r.URL.Path
-	if path == "/" {
-		path = "/index.html"
+	switch r.URL.Path {
+	case consolePath:
+		serveAsset(w, r, consoleDocument, exposed)
+	case strings.TrimSuffix(consolePath, "/"):
+		http.Redirect(w, r, withQuery(consolePath, r), http.StatusMovedPermanently) // #nosec G710 -- a fixed path on this origin; only the query is the request's
+	case consoleDocument, landingDocument:
+		http.NotFound(w, r)
+	default:
+		serveAsset(w, r, r.URL.Path, exposed)
 	}
+}
+
+func serveLanding(w http.ResponseWriter, r *http.Request, exposed bool) {
+	serveAsset(w, r, landingDocument, exposed)
+}
+
+func serveAsset(w http.ResponseWriter, r *http.Request, path string, exposed bool) {
 	data, err := assets.ReadFile("dist" + path)
 	if err != nil || (r.Method != http.MethodGet && r.Method != http.MethodHead) {
 		http.NotFound(w, r)
 		return
 	}
+	document := path == consoleDocument || path == landingDocument
 	// The warning must survive even a failed first capabilities call.
-	if exposed && path == "/index.html" {
+	if exposed && document {
 		data = bytes.Replace(data, []byte(`<html `), []byte(`<html data-exposed="true" `), 1)
 	}
 	h := w.Header()
@@ -35,7 +57,7 @@ func serveApp(w http.ResponseWriter, r *http.Request, exposed bool) {
 		h.Set("Content-Type", "application/manifest+json")
 	}
 	policy := "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'none'"
-	if path == "/index.html" {
+	if path == consoleDocument {
 		// xterm generates its cell geometry and palette at runtime.
 		nonce := rand.Text()
 		policy += "; style-src 'self' 'nonce-" + nonce + "'"
