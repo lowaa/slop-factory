@@ -16,6 +16,8 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
 	pb "github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1"
+	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
 func (b *browser) detail(t *testing.T, id string) *pb.GetTicketResponse {
@@ -113,6 +115,36 @@ func TestWebEdits(t *testing.T) {
 	_, err = b.ChangeBlocker(ctx, connect.NewRequest(edge))
 	require.NoError(t, err)
 	assert.Empty(t, b.detail(t, id).AllBlockers)
+}
+
+func TestWebPutsAFilingOff(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	b := openBrowser(t, testPaths(t))
+	own := b.file(t, &api.NewTicket{Title: "the user's own"})
+	filed, err := b.d.tickets.Create(ctx, ident.AgentPrincipal("a1", ident.TicketID(own)), &tickets.NewTicket{Title: "follow-up"})
+	require.NoError(t, err)
+	id := string(filed.ID)
+	putOff := func(id string, off *pb.PutOff) error {
+		_, err := b.EditTicket(ctx, connect.NewRequest(&pb.EditTicketRequest{Id: id, Version: b.detail(t, id).Ticket.Version, PutOff: off}))
+		return err
+	}
+	before := b.dashboard(t).Attention.Count
+	require.NoError(t, putOff(id, &pb.PutOff{On: true, Reason: "after the release"}))
+	dash := b.dashboard(t)
+	assert.Equal(t, before-1, dash.Attention.Count)
+	require.Len(t, dash.Attention.PutOff, 1)
+	assert.Equal(t, "put_off", dash.Attention.PutOff[0].Kind)
+	assert.Equal(t, id, dash.Attention.PutOff[0].Ticket)
+	ticket := b.detail(t, id).Ticket
+	assert.True(t, ticket.PutOff)
+	assert.Equal(t, "after the release", ticket.PutOffReason)
+
+	require.NoError(t, putOff(id, &pb.PutOff{}))
+	assert.False(t, b.detail(t, id).Ticket.PutOff)
+	assert.Equal(t, before, b.dashboard(t).Attention.Count)
+
+	assert.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(putOff(own, &pb.PutOff{On: true})), "not an agent's filing")
 }
 
 func TestWebRefusals(t *testing.T) {

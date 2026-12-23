@@ -97,7 +97,8 @@ Watch outside this key and pass their own cancellation signal. The shell
 mounts `TicketDetail` by ID even for tickets outside the visible queue.
 The Attention view renders the daemon's attention items: open questions,
 permissions, discussions, merge waits, stalled workers, unassigned
-agent-filed tickets, failing checks of the machine and unread messages. A
+agent-filed tickets and failing checks of the machine. Tickets put off and
+unread messages follow under headings of their own, outside the count. A
 failing check carries its own text; the rest name entries in the dashboard's
 lists by ID. The page never counts them itself,
 so it agrees with `slop-bot status`. Its ticket links retain an opaque item

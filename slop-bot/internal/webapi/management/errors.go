@@ -12,6 +12,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/tickets/backends"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ticketsvc"
+	ticketapi "github.com/lowaa/slop-factory/ticketing/api"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
@@ -31,6 +32,7 @@ func rpcError(err error) error {
 	}{
 		{backends.ErrPartialWrite, connect.CodeAlreadyExists, "Remote write accepted but incomplete. Check the issue before submitting again."},
 		{tickets.ErrOutcomeUnknown, connect.CodeAlreadyExists, "The ticket server didn't answer, so this may have been saved. Check before submitting again."},
+		{ticketapi.ErrUnsupported, connect.CodeUnimplemented, "The ticket server is older than this host. Nothing was saved. Upgrade it first."},
 		{tickets.ErrUnreachable, connect.CodeUnavailable, "The ticket server can't be reached. Nothing was saved. Try again once it is back."},
 		{hosts.ErrElsewhere, connect.CodeFailedPrecondition, "Another host works this ticket. Do this there."},
 		{tickets.ErrClaimed, connect.CodeFailedPrecondition, "Another host works this ticket. Do this there."},

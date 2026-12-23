@@ -533,6 +533,13 @@ harness's warning) isn't sent again while the earlier one is unread. Once
 anything but a nudge has been sent to the agent, or you have read the notice,
 the next one is new.
 
+A notice about something settled stops being unread by itself: a question or
+its reminder once the question is closed, "needs a decision" once the ticket
+has left discussion, and "ready to merge" once you have given the go-ahead or
+the agent has moved on. It doesn't matter how you answered: from the CLI, the
+web page or another host. The daemon looks when one of these changes and at
+every sweep, so within half of `agents.attach_lease` (15 seconds by default).
+
 ## Slots
 
 Two limits bound how many agents run. Both are counted per daemon.
@@ -941,6 +948,19 @@ so an agent can't start on a harness while it is being removed.
 `slop-bot harness list` shows each harness as the daemon runs it (loaded or
 why not, driver, model, default, agents, plan-limit hold) beside doctor's
 checks of it, and marks what the file changes until the next reload.
+
+### Putting a filing off
+
+An agent-filed ticket no one has taken counts under "Needs attention" until you
+assign it, cancel it or put it off. "Not now" on the web page, or `slop-bot
+ticket put-off <id> --reason "after the release"`, takes it off the count and
+keeps it in a list of its own, with the reason if you gave one. `--undo`, or
+**Bring back**, returns it to the count. Assigning or finishing the ticket
+clears it. Only you can put a ticket off, not an agent.
+
+Hosts that share a ticket server share this too. Upgrade the server first: an
+older one refuses to put a ticket off, and says so. A host still on an older
+slop-bot keeps counting the ticket until it is upgraded.
 
 ## Checks of the machine
 
