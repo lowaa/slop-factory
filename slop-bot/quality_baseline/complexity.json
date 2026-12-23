@@ -1,15 +1,15 @@
 {
-  "functions": 4150,
+  "functions": 4318,
   "cyclomatic": {
     "threshold": 15,
-    "mean": 3.7,
+    "mean": 3.72,
     "p90": 8,
     "max": 15,
     "over_threshold": 0
   },
   "cognitive": {
     "threshold": 20,
-    "mean": 3.07,
+    "mean": 3.1,
     "p90": 9,
     "max": 20,
     "over_threshold": 0
@@ -39,7 +39,7 @@
     {
       "file": "internal/agents/agent.go",
       "function": "(*Manager).newAgent",
-      "lines": 69,
+      "lines": 70,
       "cyclomatic": 12,
       "cognitive": 16
     },

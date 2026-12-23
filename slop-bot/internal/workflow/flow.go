@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sort"
 	"sync"
 
 	"google.golang.org/protobuf/encoding/protojson"
@@ -40,11 +41,10 @@ type UserNotifier interface {
 
 // Options configures an Engine.
 type Options struct {
-	Tickets    tickets.TicketingSystem
-	Journal    *state.WorkflowJournal
-	Deliveries *state.WorkflowDeliveries
-	Sessions   *state.WorkflowSessions
-	Effects    Effects
+	Tickets  tickets.TicketingSystem
+	Journal  *state.WorkflowJournal
+	Sessions *state.WorkflowSessions
+	Effects  Effects
 	// Machine is this slop-bot host's machine id. When set, a ticket the
 	// user's other machine has claimed is left alone: only the host that
 	// has the ticket acts on its workflow effects and messages.
@@ -55,14 +55,13 @@ type Options struct {
 // Engine sends workflow changes to ticketing with a durable journal of the
 // calls, effects and messages slop-bot still owes.
 type Engine struct {
-	tickets    tickets.TicketingSystem
-	journal    *state.WorkflowJournal
-	deliveries *state.WorkflowDeliveries
-	sessions   *state.WorkflowSessions
-	effects    Effects
-	machine    ident.MachineID
-	logger     *slog.Logger
-	locks      sync.Map // ticket id -> *ticketLock
+	tickets  tickets.TicketingSystem
+	journal  *state.WorkflowJournal
+	sessions *state.WorkflowSessions
+	effects  Effects
+	machine  ident.MachineID
+	logger   *slog.Logger
+	locks    sync.Map // ticket id -> *ticketLock
 }
 
 type ticketLock struct {
@@ -98,7 +97,7 @@ func (l *ticketLock) unlock() { l.token <- struct{}{} }
 // New builds an Engine over tickets.
 func New(o Options) *Engine {
 	return &Engine{
-		tickets: o.Tickets, journal: o.Journal, deliveries: o.Deliveries,
+		tickets: o.Tickets, journal: o.Journal,
 		sessions: o.Sessions, effects: o.Effects, machine: o.Machine, logger: o.Logger,
 	}
 }
@@ -271,7 +270,7 @@ func (m *Engine) Change(ctx context.Context, by ident.Principal, id ident.Ticket
 	if done != nil {
 		return done, nil
 	}
-	owned, err := m.owns(ctx, id, true)
+	owned, err := m.owns(ctx, id, false)
 	if err != nil {
 		return nil, err
 	}
@@ -689,11 +688,8 @@ func (m *Engine) applyEntry(ctx context.Context, entry *state.WorkflowJournalEnt
 		return err
 	}
 	if meta.Remote {
-		// Record the row's effects on this host too, so taking the claim
-		// later does not repeat what the owning host did.
-		if err := m.markRowEffects(ctx, wf); err != nil {
-			return err
-		}
+		// The owning host records what it carries out on the workflow row
+		// itself; this host only records the stage move it made for the user.
 		return m.journal.Delete(ctx, entry.RequestID)
 	}
 	if err := m.deliverMessages(ctx, wf); err != nil {
@@ -713,8 +709,10 @@ func (m *Engine) applyEffects(ctx context.Context, entry *state.WorkflowJournalE
 			return err
 		}
 		if !meta.Remote {
-			if kErr := m.markJournalEffect(ctx, entry.TicketID, ev, wf, effect); kErr != nil {
-				return kErr
+			if key := effectKey(ev, wf, effect); key != "" {
+				if kErr := m.recordProgress(ctx, wf, tickets.WorkflowProgress{AppliedEffects: []string{key}}); kErr != nil {
+					return kErr
+				}
 			}
 		}
 		entry.Applied = i + 1
@@ -740,24 +738,22 @@ func (m *Engine) applyEffect(ctx context.Context, ticket ident.TicketID, ev tick
 	return m.effects.WorkflowEffect(ctx, ticket, ev, wf, effect, meta.OpenChildren)
 }
 
-func (m *Engine) markJournalEffect(ctx context.Context, ticket ident.TicketID, ev tickets.WorkflowEvent, wf *tickets.Workflow, effect tickets.Effect) error {
-	key := ""
+func effectKey(ev tickets.WorkflowEvent, wf *tickets.Workflow, effect tickets.Effect) string {
 	switch effect {
 	case tickets.EffectStopLiveAgents:
-		key = stopKey(wf)
+		return stopKey(wf)
 	case tickets.EffectTellUserMergedWithoutReview:
-		key = mergedWithoutReviewKey(ticket)
+		if wf == nil {
+			return ""
+		}
+		return mergedWithoutReviewKey(wf.Ticket)
 	case tickets.EffectTellOwnerPRClosed:
 		if closed, ok := ev.(tickets.WorkflowPRClosed); ok {
-			key = prClosedKey(closed.PR)
-		} else {
-			key = prClosedKey("")
+			return prClosedKey(closed.PR)
 		}
+		return prClosedKey("")
 	}
-	if key == "" || m.journal == nil {
-		return nil
-	}
-	return m.journal.MarkEffectApplied(ctx, ticket, key)
+	return ""
 }
 
 type rowEffect struct {
@@ -825,28 +821,68 @@ func rowEffects(wf *tickets.Workflow) []rowEffect {
 	return out
 }
 
-func (m *Engine) markRowEffects(ctx context.Context, wf *tickets.Workflow) error {
-	if m.journal == nil {
+// recordProgress saves what this host has delivered and carried out on the
+// workflow row. The ticketing row is where a moved ticket's new host reads
+// it, so a host with no machine identity (single-host tests) has nowhere it
+// can claim progress and only updates its in-memory copy.
+func (m *Engine) recordProgress(ctx context.Context, wf *tickets.Workflow, progress tickets.WorkflowProgress) error {
+	if wf == nil {
 		return nil
 	}
-	for _, re := range rowEffects(wf) {
-		if err := m.journal.MarkEffectApplied(ctx, wf.Ticket, re.key); err != nil {
-			return err
+	if m.tickets == nil || m.machine == "" {
+		if progress.DeliveredMessageID > wf.DeliveredMessageID {
+			wf.DeliveredMessageID = progress.DeliveredMessageID
 		}
+		wf.AppliedEffects = mergeEffects(wf.AppliedEffects, progress.AppliedEffects)
+		return nil
+	}
+	updated, err := m.tickets.RecordWorkflowProgress(ctx, ident.UserPrincipal(), wf.Ticket, m.machine, &progress)
+	if err != nil {
+		return err
+	}
+	if updated != nil {
+		wf.DeliveredMessageID = updated.DeliveredMessageID
+		wf.AppliedEffects = updated.AppliedEffects
 	}
 	return nil
 }
 
+func mergeEffects(existing, added []string) []string {
+	out := append([]string(nil), existing...)
+	for _, key := range added {
+		found := false
+		for _, have := range out {
+			if have == key {
+				found = true
+				break
+			}
+		}
+		if !found {
+			out = append(out, key)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+func hasAppliedEffect(wf *tickets.Workflow, key string) bool {
+	if wf == nil {
+		return false
+	}
+	for _, have := range wf.AppliedEffects {
+		if have == key {
+			return true
+		}
+	}
+	return false
+}
+
 func (m *Engine) reconcileEffects(ctx context.Context, wf *tickets.Workflow) error {
-	if m == nil || m.journal == nil || wf == nil {
+	if m == nil || m.tickets == nil || wf == nil {
 		return nil
 	}
 	for _, re := range rowEffects(wf) {
-		done, err := m.journal.EffectApplied(ctx, wf.Ticket, re.key)
-		if err != nil || done {
-			if err != nil {
-				return err
-			}
+		if hasAppliedEffect(wf, re.key) {
 			continue
 		}
 		if m.effects != nil {
@@ -854,7 +890,7 @@ func (m *Engine) reconcileEffects(ctx context.Context, wf *tickets.Workflow) err
 				return err
 			}
 		}
-		if err := m.journal.MarkEffectApplied(ctx, wf.Ticket, re.key); err != nil {
+		if err := m.recordProgress(ctx, wf, tickets.WorkflowProgress{AppliedEffects: []string{re.key}}); err != nil {
 			return err
 		}
 	}
@@ -904,19 +940,16 @@ func (m *Engine) deliverMessages(ctx context.Context, wf *tickets.Workflow) erro
 }
 
 func (m *Engine) deliverMessage(ctx context.Context, wf *tickets.Workflow, msg tickets.WorkflowMessage) error {
-	if msg.ID > 0 && m.deliveries != nil {
-		done, err := m.deliveries.Delivered(ctx, wf.Ticket, msg.ID)
-		if err != nil || done {
-			return err
-		}
+	if msg.ID > 0 && wf != nil && wf.DeliveredMessageID >= msg.ID {
+		return nil
 	}
 	if m.effects != nil {
 		if err := m.effects.DeliverWorkflowMessage(ctx, wf, msg); err != nil {
 			return err
 		}
 	}
-	if msg.ID > 0 && m.deliveries != nil {
-		return m.deliveries.Mark(ctx, wf.Ticket, msg.ID)
+	if msg.ID > 0 && wf != nil {
+		return m.recordProgress(ctx, wf, tickets.WorkflowProgress{DeliveredMessageID: msg.ID})
 	}
 	return nil
 }

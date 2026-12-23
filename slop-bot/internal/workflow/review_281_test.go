@@ -79,7 +79,7 @@ func (b *blockOn) DeliverWorkflowMessage(context.Context, *tickets.Workflow, tic
 func TestResumeDoesNotRepeatAFinishedEffect(t *testing.T) {
 	ctx, log, st, _, tix := openEngineTest(t)
 	b := &blockOn{stopped: map[ident.TicketID]int{}}
-	eng := New(Options{Tickets: tix, Journal: st.WorkflowJournal, Deliveries: st.WorkflowDeliveries, Sessions: st.WorkflowSessions, Effects: b, Logger: log})
+	eng := New(Options{Tickets: tix, Journal: st.WorkflowJournal, Sessions: st.WorkflowSessions, Effects: b, Logger: log})
 	change, err := encodeChange(&tickets.WorkflowChange{Event: tickets.WorkflowCancel{WorkflowEventBase: byUser()}})
 	require.NoError(t, err)
 	by, err := encodePrincipal(ident.UserPrincipal())
@@ -116,8 +116,8 @@ func TestTheUserCancelsATicketAnotherHostWorks(t *testing.T) {
 	_, err = tix.Claim(ctx, ident.UserPrincipal(), tk.ID, &tickets.Machine{ID: "A"})
 	require.NoError(t, err)
 	a, b := &blockOn{stopped: map[ident.TicketID]int{}}, &blockOn{stopped: map[ident.TicketID]int{}}
-	engA := New(Options{Tickets: tix, Journal: stA.WorkflowJournal, Deliveries: stA.WorkflowDeliveries, Sessions: stA.WorkflowSessions, Effects: a, Machine: "A", Logger: log})
-	engB := New(Options{Tickets: tix, Journal: stB.WorkflowJournal, Deliveries: stB.WorkflowDeliveries, Sessions: stB.WorkflowSessions, Effects: b, Machine: "B", Logger: log})
+	engA := New(Options{Tickets: tix, Journal: stA.WorkflowJournal, Sessions: stA.WorkflowSessions, Effects: a, Machine: "A", Logger: log})
+	engB := New(Options{Tickets: tix, Journal: stB.WorkflowJournal, Sessions: stB.WorkflowSessions, Effects: b, Machine: "B", Logger: log})
 	_, err = engB.Change(ctx, ident.UserPrincipal(), tk.ID, &tickets.WorkflowChange{Event: tickets.WorkflowCancel{WorkflowEventBase: byUser()}})
 	require.NoError(t, err, "the user may cancel from any host")
 	engA.RetryTicket(ctx, tk.ID) // the ticket event reaches the host that has it
@@ -138,7 +138,7 @@ func TestCancellingAnEpicWithAChildOnAnotherHost(t *testing.T) {
 	}
 	_, err := tix.Claim(ctx, ident.UserPrincipal(), ids[0], &tickets.Machine{ID: "B"})
 	require.NoError(t, err)
-	eng := New(Options{Tickets: tix, Journal: st.WorkflowJournal, Deliveries: st.WorkflowDeliveries, Sessions: st.WorkflowSessions, Effects: noEffects{}, Machine: "A", Logger: log})
+	eng := New(Options{Tickets: tix, Journal: st.WorkflowJournal, Sessions: st.WorkflowSessions, Effects: noEffects{}, Machine: "A", Logger: log})
 	err = eng.cancelChildren(ctx, ids)
 	assert.NoError(t, err)
 	for _, id := range ids {

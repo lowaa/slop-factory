@@ -74,6 +74,10 @@ func (h *hosts) Release(ctx context.Context, by ident.Principal, id ident.Ticket
 	return h.on(m).Release(ctx, by, id, m)
 }
 
+func (h *hosts) RecordWorkflowProgress(ctx context.Context, by ident.Principal, id ident.TicketID, m ident.MachineID, p *tickets.WorkflowProgress) (*tickets.Workflow, error) {
+	return h.on(m).RecordWorkflowProgress(ctx, by, id, m, p)
+}
+
 type backend struct {
 	srv    *ticketservertest.Server
 	mu     sync.Mutex

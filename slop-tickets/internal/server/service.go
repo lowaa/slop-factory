@@ -148,6 +148,19 @@ func (*service) ChangeWorkflow(ctx context.Context, r *pb.ChangeWorkflowRequest)
 	return &pb.ChangeWorkflowResponse{Result: api.EncodeWorkflowResult(res)}, nil
 }
 
+func (*service) RecordWorkflowProgress(ctx context.Context, r *pb.RecordWorkflowProgressRequest) (*pb.RecordWorkflowProgressResponse, error) {
+	c := callerOf(ctx)
+	// The machine is the token's, never a value the request asks to act as:
+	// only the host holding the ticket's claim may record its progress.
+	wf, err := c.store.RecordWorkflowProgress(ctx, c.by, ident.TicketID(r.Ticket), c.token.Machine, &tickets.WorkflowProgress{
+		DeliveredMessageID: r.DeliveredMessageId, AppliedEffects: r.AppliedEffects,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &pb.RecordWorkflowProgressResponse{Workflow: api.EncodeWorkflow(wf)}, nil
+}
+
 func (*service) ClaimTicket(ctx context.Context, r *pb.ClaimTicketRequest) (*pb.ClaimTicketResponse, error) {
 	c := callerOf(ctx)
 	t, err := c.store.Claim(ctx, c.by, ident.TicketID(r.Id), &tickets.Machine{ID: ident.MachineID(r.Machine), Provides: r.Provides})
