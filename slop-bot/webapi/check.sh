@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # The control API's schema (slopbot.v1) held to its rules: it lints, the
 # committed Go and TypeScript are what it generates, and nothing in it breaks a
-# client built
-# from main. quality.sh runs it.
+# client built from main. quality.sh runs it.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 control=(--path proto/slopbot/v1 --path proto/slopbot/controltest)
