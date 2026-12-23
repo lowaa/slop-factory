@@ -27,6 +27,8 @@ type ticketRow struct {
 	Urgent         bool    `bun:"urgent"`
 	UrgentReason   string  `bun:"urgent_reason"`
 	Background     bool    `bun:"background"`
+	PutOff         bool    `bun:"put_off"`
+	PutOffReason   string  `bun:"put_off_reason"`
 	Needs          string  `bun:"needs"`
 	CreatedByAgent *string `bun:"created_by_agent"`
 	ParentID       *int64  `bun:"parent_id"`
@@ -142,6 +144,8 @@ func (r *ticketRow) toTicket(s *System) (*tickets.Ticket, error) {
 		Urgent:       r.Urgent,
 		UrgentReason: r.UrgentReason,
 		Background:   r.Background,
+		PutOff:       r.PutOff,
+		PutOffReason: r.PutOffReason,
 		Needs:        tickets.NormalLabels(needs),
 		CreatedBy:    s.principalOf(r.CreatedByAgent, r.ParentID),
 		Repos:        repos,
@@ -163,6 +167,7 @@ func (r *ticketRow) fromTicket(t *tickets.Ticket) {
 	r.Assignee = string(t.AssigneeID)
 	r.Harness, r.Model, r.Effort = t.Agent.Harness, t.Agent.Model, t.Agent.Effort
 	r.AutoMerge, r.Urgent, r.UrgentReason, r.Background = t.AutoMerge, t.Urgent, t.UrgentReason, t.Background
+	r.PutOff, r.PutOffReason = t.PutOff, t.PutOffReason
 	r.Repos, r.Needs = encodeList(t.Repos), encodeList(t.Needs)
 }
 

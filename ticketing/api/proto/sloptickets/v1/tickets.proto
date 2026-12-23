@@ -135,6 +135,9 @@ message Ticket {
   string claimed_host = 19;
   google.protobuf.Timestamp created_at = 20;
   google.protobuf.Timestamp updated_at = 21;
+  // The user's "not now", and why if they said.
+  bool put_off = 22;
+  string put_off_reason = 23;
 }
 
 message BlockerEdge {
@@ -234,6 +237,11 @@ message UrgentChange {
   string reason = 2;
 }
 
+message PutOffChange {
+  bool put_off = 1;
+  string reason = 2;
+}
+
 // Unset fields are left as they are.
 message UpdateTicketRequest {
   string request_id = 1;
@@ -253,6 +261,7 @@ message UpdateTicketRequest {
   optional string if_version = 15;
   optional string comment = 16;
   reserved 17;
+  PutOffChange put_off = 18;
 }
 
 message UpdateTicketResponse {

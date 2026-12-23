@@ -3,6 +3,7 @@ package tickets
 import (
 	"fmt"
 	"slices"
+	"strings"
 )
 
 // The event policy: what each write puts on the feed, and the comments a
@@ -19,7 +20,8 @@ import (
 //     waiting on this one, EventBlockersChanged and, if Unblocked,
 //     EventUnblocked. A new urgent reason (UrgentNews) is posted as
 //     UrgentComment.
-//   - Assign: EventAssigned, when the assignee changed.
+//   - Assign: EventAssigned, when the assignee changed. Taking the ticket
+//     clears its PutOff (DropPutOff).
 //   - Comment: EventCommented.
 //   - AddBlocker, for a new edge: BlockedOnComment and EventBlockersChanged.
 //   - RemoveBlocker, for an edge there was: UnblockedOnComment and
@@ -68,7 +70,20 @@ func ApplyChange(cur *Ticket, change *TicketChange) *Ticket {
 	if change.Repos != nil {
 		next.Repos = slices.Clone(*change.Repos)
 	}
+	if change.PutOff != nil {
+		next.PutOff, next.PutOffReason = change.PutOff.PutOff, strings.TrimSpace(change.PutOff.Reason)
+	}
+	DropPutOff(&next)
 	return &next
+}
+
+// DropPutOff clears t's PutOff once someone has taken it or it has finished:
+// what was put off was deciding on it, and that is now decided. Unassigned or
+// reopened later, it is a new decision.
+func DropPutOff(t *Ticket) {
+	if t.AssigneeID != "" || t.Status.Terminal() {
+		t.PutOff, t.PutOffReason = false, ""
+	}
 }
 
 // SameEditable reports whether a and b agree on everything Update writes.
@@ -77,7 +92,7 @@ func ApplyChange(cur *Ticket, change *TicketChange) *Ticket {
 func SameEditable(a, b *Ticket) bool {
 	return a.Title == b.Title && a.Body == b.Body && a.Status == b.Status && a.Agent == b.Agent &&
 		a.AutoMerge == b.AutoMerge && a.Urgent == b.Urgent && a.UrgentReason == b.UrgentReason &&
-		a.Background == b.Background && slices.Equal(a.Needs, b.Needs) &&
+		a.Background == b.Background && a.PutOff == b.PutOff && a.PutOffReason == b.PutOffReason && slices.Equal(a.Needs, b.Needs) &&
 		slices.Equal(a.Repos, b.Repos)
 }
 

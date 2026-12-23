@@ -116,6 +116,7 @@ func EncodeTicket(t *tickets.Ticket) *pb.Ticket {
 		Id: string(t.ID), Title: t.Title, Body: t.Body, Status: string(t.Status), Assignee: string(t.AssigneeID),
 		BlockedBy: mapSlice(t.BlockedBy, encodeRef), Agent: encodeSpec(&t.Agent), AutoMerge: t.AutoMerge,
 		Urgent: t.Urgent, UrgentReason: t.UrgentReason, Background: t.Background, Needs: t.Needs,
+		PutOff: t.PutOff, PutOffReason: t.PutOffReason,
 		CreatedBy: EncodePrincipal(t.CreatedBy), Parent: string(t.Parent), Repos: t.Repos,
 		Comments: mapSlice(t.Comments, func(c tickets.Comment) *pb.Comment { return EncodeComment(&c) }),
 		Version:  t.Version, ClaimedBy: string(t.ClaimedBy), ClaimedHost: t.ClaimedHost,
@@ -128,6 +129,7 @@ func DecodeTicket(t *pb.Ticket) *tickets.Ticket {
 		ID: ident.TicketID(t.GetId()), Title: t.GetTitle(), Body: t.GetBody(), Status: tickets.Status(t.GetStatus()),
 		AssigneeID: tickets.UserID(t.GetAssignee()), BlockedBy: mapSlice(t.GetBlockedBy(), decodeRef),
 		AutoMerge: t.GetAutoMerge(), Urgent: t.GetUrgent(), UrgentReason: t.GetUrgentReason(), Background: t.GetBackground(),
+		PutOff: t.GetPutOff(), PutOffReason: t.GetPutOffReason(),
 		Needs: t.GetNeeds(), CreatedBy: DecodePrincipal(t.GetCreatedBy()), Parent: ident.TicketID(t.GetParent()), Repos: t.GetRepos(),
 		Comments: mapSlice(t.GetComments(), func(c *pb.Comment) tickets.Comment { return *DecodeComment(c) }),
 		Version:  t.GetVersion(), ClaimedBy: ident.MachineID(t.GetClaimedBy()), ClaimedHost: t.GetClaimedHost(),
@@ -231,6 +233,9 @@ func EncodeChange(c *tickets.TicketChange) *pb.UpdateTicketRequest {
 	if c.Urgent != nil {
 		out.Urgent = &pb.UrgentChange{Urgent: c.Urgent.Urgent, Reason: c.Urgent.Reason}
 	}
+	if c.PutOff != nil {
+		out.PutOff = &pb.PutOffChange{PutOff: c.PutOff.PutOff, Reason: c.PutOff.Reason}
+	}
 	return out
 }
 
@@ -242,6 +247,9 @@ func DecodeChange(r *pb.UpdateTicketRequest) *tickets.TicketChange {
 	}
 	if r.Urgent != nil {
 		out.Urgent = &tickets.UrgentChange{Urgent: r.Urgent.Urgent, Reason: r.Urgent.Reason}
+	}
+	if r.PutOff != nil {
+		out.PutOff = &tickets.PutOffChange{PutOff: r.PutOff.PutOff, Reason: r.PutOff.Reason}
 	}
 	return out
 }

@@ -75,6 +75,9 @@ var (
 	ErrUrgentReasonRequired = fmt.Errorf("%w: an agent marking a ticket urgent must give a reason", ErrInvalid)
 	// ErrUrgentAndBackground: the two flags pull opposite ways.
 	ErrUrgentAndBackground = fmt.Errorf("%w: a ticket is either urgent or background, not both", ErrInvalid)
+	// ErrNotPutOffable: the other tickets aren't waiting for the user to
+	// decide whether they are worked at all.
+	ErrNotPutOffable = fmt.Errorf("%w: only an unfinished ticket an agent filed, and no one is assigned, can be put off", ErrInvalid)
 	// ErrBackgroundUserOnly: only the user may take a ticket out of the
 	// background.
 	ErrBackgroundUserOnly = fmt.Errorf("%w: only the user may clear Background", ErrNotPermitted)
@@ -217,6 +220,9 @@ func CheckChange(by ident.Principal, cfg *Config, cur *Ticket, change *TicketCha
 	if err := checkBackground(by, cur, change); err != nil {
 		return err
 	}
+	if err := checkPutOff(by, cur, change); err != nil {
+		return err
+	}
 	if change.Needs != nil {
 		if err := checkNeeds(by, cur.Needs, *change.Needs); err != nil {
 			return err
@@ -347,7 +353,7 @@ func checkStatusAuthority(by ident.Principal, cur *Ticket, to Status, parent ide
 
 func onlyStatusComment(c *TicketChange) bool {
 	return c.Title == nil && c.Body == nil && c.Agent == nil && c.AutoMerge == nil &&
-		c.Urgent == nil && c.Background == nil && c.Repos == nil
+		c.Urgent == nil && c.Background == nil && c.PutOff == nil && c.Repos == nil
 }
 
 func checkTransition(cur *Ticket, to Status, inWorkflow bool) error {
@@ -405,6 +411,23 @@ func checkBackground(by ident.Principal, cur *Ticket, change *TicketChange) erro
 		return ErrUrgentAndBackground
 	}
 	return nil
+}
+
+// checkPutOff: putting a ticket off takes it from what waits on the user,
+// so only they may, and only while it does wait on them.
+func checkPutOff(by ident.Principal, cur *Ticket, change *TicketChange) error {
+	c := change.PutOff
+	switch {
+	case c == nil:
+		return nil
+	case !by.IsUser():
+		return fmt.Errorf("%w: putting a ticket off", ErrUserOnly)
+	case !c.PutOff && strings.TrimSpace(c.Reason) != "":
+		return fmt.Errorf("%w: a reason to put a ticket off, without putting it off", ErrInvalid)
+	case c.PutOff && (!cur.AgentCreated() || !ApplyChange(cur, change).PutOff):
+		return fmt.Errorf("%w (%s)", ErrNotPutOffable, cur.ID)
+	}
+	return checkText(c.Reason)
 }
 
 func checkRepos(repos []string) error {

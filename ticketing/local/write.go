@@ -182,7 +182,7 @@ func (s *System) writeChange(ctx context.Context, tx *sqlitex.Tx, a *actor, id i
 	row.fromTicket(next)
 	_, err := tx.NewUpdate().Model(row).
 		Column("title", "body", "status", "assignee", "harness", "model", "effort",
-			"auto_merge", "urgent", "urgent_reason", "background", "needs", "repos", "updated_at").
+			"auto_merge", "urgent", "urgent_reason", "background", "put_off", "put_off_reason", "needs", "repos", "updated_at").
 		Set("version = version + 1").
 		WherePK().Exec(ctx)
 	if err != nil {
@@ -248,8 +248,11 @@ func (s *System) assign(ctx context.Context, tx *sqlitex.Tx, by ident.Principal,
 	if cur.AssigneeID == assignee {
 		return nil
 	}
+	next := *cur
+	next.AssigneeID = assignee
+	tickets.DropPutOff(&next)
 	_, err = tx.NewUpdate().Model((*ticketRow)(nil)).
-		Set("assignee = ?", string(assignee)).Set("updated_at = ?", s.now()).Set("version = version + 1").
+		Set("assignee = ?", string(assignee)).Set("put_off = ?", next.PutOff).Set("put_off_reason = ?", next.PutOffReason).Set("updated_at = ?", s.now()).Set("version = version + 1").
 		Where("id = ?", n).Exec(ctx)
 	if err != nil {
 		return fmt.Errorf("local: assigning ticket %d: %w", n, err)
