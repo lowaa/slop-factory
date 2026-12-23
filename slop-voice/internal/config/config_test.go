@@ -181,6 +181,8 @@ func TestDefaultPath(t *testing.T) {
 		"":    "/home/me/.config/slop-voice/slop-voice-config.yaml",
 		"rel": "/home/me/.config/slop-voice/slop-voice-config.yaml",
 	} {
-		assert.Equal(t, want, config.DefaultPath(func(string) (string, bool) { return xdg, xdg != "" }, "/home/me"))
+		assert.Equal(t, want, config.DefaultPath(func(name string) (string, bool) { return xdg, name == "XDG_CONFIG_HOME" && xdg != "" }, "/home/me"))
 	}
+	named := map[string]string{config.PathVariable: "/etc/voice.yaml", "XDG_CONFIG_HOME": "/x"}
+	assert.Equal(t, "/etc/voice.yaml", config.DefaultPath(func(name string) (string, bool) { v, ok := named[name]; return v, ok }, "/home/me"))
 }
