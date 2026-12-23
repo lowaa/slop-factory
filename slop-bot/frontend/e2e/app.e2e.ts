@@ -9,12 +9,12 @@ import { startVite } from "./proxy.ts";
 
 const rpc = "/api/slopbot.web.v1.WebService/GetCapabilities";
 
-async function connected(page: Page, origin: string) {
+async function connected(page: Page, origin: string, path = "/") {
   page.setDefaultTimeout(stepTimeout);
   const errors: Error[] = [];
   page.on("pageerror", error => errors.push(error));
   const response = page.waitForResponse(r => r.url().endsWith(rpc) && r.request().method() === "POST");
-  await page.goto(origin);
+  await page.goto(origin + path);
   const capabilities = await response;
   assert.equal(capabilities.status(), 200);
   assert.equal(capabilities.headers()["cache-control"], "no-store");
@@ -28,7 +28,7 @@ async function connected(page: Page, origin: string) {
 
 async function checkCaches(page: Page) {
   const expected = await page.evaluate(() => {
-    return Array.from(document.querySelectorAll<HTMLScriptElement | HTMLLinkElement>("script[src], link[rel=stylesheet]"),
+    return Array.from(document.querySelectorAll<HTMLScriptElement | HTMLLinkElement>("script[src], link[rel=stylesheet], link[rel=modulepreload]"),
       element => element instanceof HTMLScriptElement ? element.src : element.href);
   });
   await page.evaluate(async () => { await navigator.serviceWorker.ready; });
@@ -50,7 +50,7 @@ async function checkCaches(page: Page) {
   assert.ok(!cached.names.includes("slop-bot-static-old"));
   assert.ok(expected.length >= 2);
   assert.deepEqual(cached.urls.toSorted(), expected.toSorted());
-  for (const url of expected) assert.match(url, /\/assets\/index-[\w-]+\.(css|js)$/);
+  for (const url of expected) assert.match(url, /\/assets\/(?!terminal-|landing-)[\w-]+\.(css|js)$/);
 }
 
 await scenario("Go distribution and Vite both connect to the isolated daemon", async (t, box) => {
@@ -97,7 +97,7 @@ await scenario("Go distribution and Vite both connect to the isolated daemon", a
   const id = await createAndRetry(page, box);
   const phone = await browser.newPage({ hasTouch: true, viewport: { width: 360, height: 720 }, colorScheme: "dark" });
   const hmr = phone.waitForEvent("websocket");
-  await connected(phone, vite.origin);
+  await connected(phone, vite.origin, "/manage/");
   assert.ok((await hmr).url().startsWith(vite.origin.replace("http:", "ws:")));
   await phone.getByRole("link", { name: "Open navigation" }).press("Enter");
   await phone.getByRole("link", { name: "Settings" }).press("Enter");

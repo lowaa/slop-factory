@@ -36,6 +36,7 @@ type service struct {
 	commands       *management.Service
 	legacy         func() func(http.ResponseWriter, *http.Request) bool
 	admit          func(http.Handler) http.Handler
+	pages          func() []Page
 }
 
 func (s *service) GetCapabilities(context.Context, *connect.Request[webv1.GetCapabilitiesRequest]) (*connect.Response[webv1.GetCapabilitiesResponse], error) {
@@ -50,6 +51,10 @@ func handler(s *service, logger *slog.Logger) http.Handler {
 			if legacy := s.legacy(); legacy != nil && legacy(w, r) {
 				return
 			}
+		}
+		if r.URL.Path == "/" && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
+			s.serveRoot(w, r)
+			return
 		}
 		serveApp(w, r, s.exposed)
 	})

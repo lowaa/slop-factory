@@ -50,8 +50,9 @@ The dev socket is printed by `./dev.sh env slop-bot paths`. The generated
 dev config also turns on the team workflow (`workflow.enabled: true`) and
 serves the web API on `127.0.0.1:8787` (`web.enabled`, `web.listen`); the
 kanban REST API and UI live under `/kanban/`, so open
-`http://127.0.0.1:8787/kanban/`, and the upstream web app is at
-`http://127.0.0.1:8787/`. The kanban UI lives in `web/`; build it once with
+`http://127.0.0.1:8787/kanban/`, and the console is at
+`http://127.0.0.1:8787/manage/`. `http://127.0.0.1:8787/` lists both
+([pages](web.md#pages)). The kanban UI lives in `web/`; build it once with
 `npm ci` at the repo root and `npm run build` in `web/`, and the daemon
 serves it (`web.ui_dir`).
 For live UI development run `./dev.sh web` (Vite on `127.0.0.1:5173`,

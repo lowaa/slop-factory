@@ -1,8 +1,10 @@
 import { attentionCount } from "./attention_items";
 import { Link } from "@slop-factory/router";
 import Button from "@slop-factory/ui/button";
-import { ArrowLeft, Bot, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { ArrowLeft, Bot, LayoutGrid, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import type { Connection } from "./model";
+import { landingPath, pages } from "./pages";
 import { sections, type Section } from "./routes";
 import "./navigation.scss";
 
@@ -23,6 +25,7 @@ export function Navigation({ lastChat, connection, current, hidden, desktop, col
     work: data.queue.length, agents: data.agents.length, debt: data.debt.length,
     attention: attentionCount(data),
   } : {};
+  const others = (useQuery(pages).data?.length ?? 0) > 1;
   const compact = desktop && collapsed;
   const Toggle = compact ? PanelLeftOpen : PanelLeftClose;
   const label = compact ? "Expand navigation" : "Collapse navigation";
@@ -55,6 +58,12 @@ export function Navigation({ lastChat, connection, current, hidden, desktop, col
           {counts[id] !== undefined && <span className="badge">{counts[id]}</span>}
         </Link>
       ))}
+      {others && (
+        <a href={landingPath} className="pages" aria-label="All pages" title={compact ? "All pages" : undefined}>
+          <LayoutGrid aria-hidden size={20} />
+          {!compact && "All pages"}
+        </a>
+      )}
     </nav>
   );
 }

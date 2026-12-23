@@ -13,7 +13,7 @@ try {
     const server = await startVite(daemon.origin);
     try {
       box.cli("ticket", "create", "--title", "Example", "--repo", "sample", "--assign", "--status", "open");
-      console.log("Slop-bot development server", server.origin);
+      console.log("Slop-bot development server", server.origin + "/manage/");
       await interrupted;
     } finally {
       await server.close();

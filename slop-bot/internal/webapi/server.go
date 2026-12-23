@@ -36,6 +36,9 @@ type Server struct {
 	// sent it by its signature, so it passes no Guard.
 	Webhook     http.Handler
 	WebhookPath string
+	// Pages are what the landing page at / offers, in order. Set them, like
+	// Legacy, before Start.
+	Pages []Page
 
 	listener net.Listener
 	http     *http.Server
@@ -68,6 +71,7 @@ func Listen(ctx context.Context, cfg *config.Web, feed Feed, logger *slog.Logger
 
 func newServer(ctx context.Context, ln net.Listener, feed Feed, exposed bool, externalOrigin string, logger *slog.Logger) *Server {
 	s := &Server{
+		Pages:    []Page{consolePage()},
 		listener: ln,
 		done:     make(chan struct{}),
 		http: &http.Server{
@@ -86,6 +90,7 @@ func newServer(ctx context.Context, ln net.Listener, feed Feed, exposed bool, ex
 		exposed: exposed, externalOrigin: externalOrigin,
 		legacy: func() func(http.ResponseWriter, *http.Request) bool { return s.Legacy },
 		admit:  s.admit,
+		pages:  func() []Page { return s.Pages },
 	}, logger)
 	return s
 }

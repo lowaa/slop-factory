@@ -13,6 +13,7 @@ import { Watch } from "./watch";
 import { Dashboard } from "./dashboard";
 import { TicketDetail } from "./ticket_detail";
 import { Empty } from "./empty";
+import { Exposure } from "./exposure";
 import { Banners } from "./host_banner";
 import type { Connection } from "./model";
 import { Navigation } from "./navigation";
@@ -165,11 +166,7 @@ export function Shell(props: ShellProps) {
 
   return (
     <Connected value={connection.state === "connected"}><div className="workspace">
-      {connection.exposed && (
-        <div className="exposure" role="alert">
-          <strong>No login.</strong> Anyone who can reach this network listener has developer access.
-        </div>
-      )}
+      {connection.exposed && <Exposure />}
       <div className="shell" data-desktop={desktop} ref={root}>
         <Navigation lastChat={lastChat} connection={connection} current={view} hidden={!desktop && !menu} desktop={desktop}
           collapsed={collapsed} toggle={() => setCollapsed(!collapsed)} close={close} />

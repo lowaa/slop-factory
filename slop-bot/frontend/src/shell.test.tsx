@@ -33,7 +33,8 @@ function RetryFixture() {
 it("keeps the selected view through a failed retry and a successful one", async () => {
   const user = userEvent.setup();
   server.use(http.get(fixture, () => new HttpResponse(null, { status: 503 }), { once: true }));
-  await renderWithRouter(<RetryFixture />, { initialPath: "/?view=work" });
+  await renderWithRouter(<QueryClientProvider client={fixtureCache()}><RetryFixture /></QueryClientProvider>,
+    { initialPath: "/?view=work" });
   const retry = screen.getByRole("button", { name: "Try again" });
   await user.click(retry);
   expect(screen.getByRole("alert").textContent).toContain("Couldn’t load");
@@ -89,16 +90,18 @@ it("keeps a deep link independent of the queue and shows the comment and review 
 });
 
 it.each(["pending", "disconnected"] as const)("shows %s without claiming the queue is empty", async state => {
-  await renderWithRouter(<Shell preferences={new MemoryStore()} connection={{ state }} />,
-    { initialPath: "/?view=work" });
+  await renderWithRouter(<QueryClientProvider client={fixtureCache()}>
+    <Shell preferences={new MemoryStore()} connection={{ state }} />
+  </QueryClientProvider>, { initialPath: "/?view=work" });
   expect(screen.getByText(state === "pending" ? "Loading workspace…" : "Slop-bot is disconnected")).toBeDefined();
   expect(screen.queryByText("No tickets yet")).toBeNull();
 });
 
 it("explains empty successful snapshots on the dashboard and linked views", async () => {
   const user = userEvent.setup();
-  await renderWithRouter(<Shell preferences={new MemoryStore()}
-    connection={{ state: "connected", snapshot: { ...snapshot, queue: [] } }} />, { initialPath: "/?view=dashboard" });
+  await renderWithRouter(<QueryClientProvider client={fixtureCache()}>
+    <Shell preferences={new MemoryStore()} connection={{ state: "connected", snapshot: { ...snapshot, queue: [] } }} />
+  </QueryClientProvider>, { initialPath: "/?view=dashboard" });
   expect(screen.getByText("No active or waiting agents.")).toBeDefined();
   expect(screen.getByText("No open debt.")).toBeDefined();
   expect(screen.getByText("No tickets in the queue.")).toBeDefined();
