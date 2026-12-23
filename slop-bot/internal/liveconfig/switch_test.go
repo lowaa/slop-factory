@@ -2,6 +2,7 @@ package liveconfig_test
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"testing"
 
@@ -103,4 +104,31 @@ func TestAnUnknownStoredSwitchIsIgnored(t *testing.T) {
 	l := f.load()
 	assert.True(t, l.Current().SafeLinkedDeletion())
 	assert.Equal(t, "true default", sources(l.DeletionSettings())[config.KeySafeLinkedDeletion])
+}
+
+// switchStore fails as a test sets it to; it decides nothing else.
+type switchStore struct{ read, change error }
+
+func (s *switchStore) SwitchOverrides(context.Context) (map[string]bool, error) { return nil, s.read }
+
+func (s *switchStore) ChangeSwitch(context.Context, *state.SwitchChange) (map[string]bool, error) {
+	return nil, s.change
+}
+
+func TestAFailedSwitchStoreIsReportedAndChangesNothing(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, file)
+	opts := func(s *switchStore) *liveconfig.Options {
+		return &liveconfig.Options{Config: f.cfg, Concurrency: f.state.Concurrency, Defaults: f.state.Settings, Switches: s,
+			Events: f.state.Events, Logger: slog.New(slog.DiscardHandler)}
+	}
+	unreadable := errors.New("unreadable")
+	_, err := liveconfig.Load(context.Background(), opts(&switchStore{read: unreadable}))
+	require.ErrorIs(t, err, unreadable)
+
+	unwritable := errors.New("unwritable")
+	l, err := liveconfig.Load(context.Background(), opts(&switchStore{change: unwritable}))
+	require.NoError(t, err)
+	require.ErrorIs(t, l.OverrideSwitch(context.Background(), user, linked(l), bptr(false)), unwritable)
+	assert.True(t, l.Current().SafeLinkedDeletion())
 }

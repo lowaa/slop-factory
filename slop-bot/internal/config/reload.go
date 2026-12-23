@@ -138,11 +138,7 @@ func (c *Config) Reload(next *Config) (*Reload, error) {
 	if old, now := base.Host.Labels(), next.Host.Labels(); !slices.Equal(old, now) {
 		r.Applied = append(r.Applied, Change{Key: KeyHost, What: Changed, Old: strings.Join(old, ", "), New: strings.Join(now, ", ")})
 	}
-	for _, key := range DeletionKeys {
-		if was, is := *base.deletionField(key), *next.deletionField(key); was != is {
-			r.Applied = append(r.Applied, Change{Key: key, What: Changed, Old: strconv.FormatBool(was), New: strconv.FormatBool(is)})
-		}
-	}
+	r.Applied = append(r.Applied, base.deletionChanges(next)...)
 	r.Pending = pending(base, next)
 	return r, nil
 }

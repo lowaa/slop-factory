@@ -57,12 +57,10 @@ func (l *Live) OverrideSwitch(ctx context.Context, by ident.Principal, expected 
 		if was.Value == is.Value && was.Source == is.Source {
 			return nil, nil
 		}
-		b, err := json.Marshal(&api.SettingChangedPayload{
+		// Strings and bools always marshal.
+		b, _ := json.Marshal(&api.SettingChangedPayload{
 			By: string(state.PartyOf(by)), Key: expected.Key, Old: was.Value == "true", New: is.Value == "true", Source: string(is.Source),
 		})
-		if err != nil {
-			return nil, err
-		}
 		return []*state.NewEvent{{Type: state.EventType(api.EventSettingChanged), Payload: b}}, nil
 	}})
 	if err != nil {
@@ -73,7 +71,8 @@ func (l *Live) OverrideSwitch(ctx context.Context, by ident.Principal, expected 
 	return nil
 }
 
-// setting is key's effective setting in c.
+// setting is key's effective setting in c; the zero setting for a key c
+// doesn't have.
 func setting(c *config.Config, key string) config.Setting {
 	for _, s := range c.Effective() {
 		if s.Key == key {

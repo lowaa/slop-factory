@@ -509,12 +509,7 @@ func (c *Config) applyDefaults() {
 	if c.Ticketing.System == "" {
 		c.Ticketing.System = DefaultTicketing
 	}
-	if c.Ticketing.SafeLinkedTicketDeletion == nil {
-		c.Ticketing.SafeLinkedTicketDeletion = ptr(true)
-	}
-	if c.Ticketing.SafeGitHubBackedTicketDeletion == nil {
-		c.Ticketing.SafeGitHubBackedTicketDeletion = ptr(true)
-	}
+	c.Ticketing.defaultSafeDeletion()
 	if c.Ticketing.Shared() && c.Ticketing.TokenFile == "" {
 		c.Ticketing.TokenFile = DefaultTokenFile
 	}

@@ -51,6 +51,28 @@ func (c *Config) WithDeletionOverrides(overrides map[string]bool) (*Config, erro
 	return &out, nil
 }
 
+// defaultSafeDeletion turns on each safe deletion setting the file leaves
+// out.
+func (t *Ticketing) defaultSafeDeletion() {
+	for _, f := range []**bool{&t.SafeLinkedTicketDeletion, &t.SafeGitHubBackedTicketDeletion} {
+		if *f == nil {
+			*f = ptr(true)
+		}
+	}
+}
+
+// deletionChanges are the safe deletion settings next changes from c, for
+// a reload's Applied.
+func (c *Config) deletionChanges(next *Config) []Change {
+	var out []Change
+	for _, key := range DeletionKeys {
+		if was, is := *c.deletionField(key), *next.deletionField(key); was != is {
+			out = append(out, Change{Key: key, What: Changed, Old: strconv.FormatBool(was), New: strconv.FormatBool(is)})
+		}
+	}
+	return out
+}
+
 func (c *Config) deletionField(key string) *bool {
 	switch key {
 	case KeySafeLinkedDeletion:

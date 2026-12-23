@@ -39,12 +39,7 @@ func (l *Live) Default() *Default {
 }
 
 func defaultSource(c *config.Config) config.Source {
-	for _, s := range c.Effective() {
-		if s.Key == config.KeyDefaultHarness {
-			return s.Source
-		}
-	}
-	return ""
+	return setting(c, config.KeyDefaultHarness).Source
 }
 
 // SetDefault makes name the default harness, for by: tickets that leave
