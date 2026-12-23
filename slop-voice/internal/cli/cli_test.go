@@ -17,14 +17,19 @@ import (
 	"testing"
 	"time"
 
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
+	"connectrpc.com/connect/v2/connectproto"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	pb "github.com/lowaa/slop-factory/slop-voice/api/gen/slopvoice/v1"
 	"github.com/lowaa/slop-factory/slop-voice/internal/cli"
 	"github.com/lowaa/slop-factory/slop-voice/internal/config"
 	"github.com/lowaa/slop-factory/slop-voice/internal/openaispeech"
 	"github.com/lowaa/slop-factory/slop-voice/internal/provider"
 	"github.com/lowaa/slop-factory/slop-voice/internal/speechtest"
+	"github.com/lowaa/slop-factory/slop-voice/internal/voicetest"
 )
 
 const (
@@ -69,7 +74,9 @@ var served = regexp.MustCompile(`msg=serving address=(\S+)`)
 
 func serve(t *testing.T, o *cli.Options, yaml string) *running {
 	t.Helper()
-	o.Listen = "127.0.0.1:0"
+	if o.Listen == "" {
+		o.Listen = "127.0.0.1:0"
+	}
 	ctx, stop := context.WithCancel(t.Context())
 	r := &running{stop: stop, done: make(chan error, 1)}
 	from, to := io.Pipe()
@@ -210,6 +217,73 @@ synthesis: {cloud: {adapter: openai-compatible, model: m, endpoint: "https://api
 
 	_, err = run(t.Context(), &cli.Options{}, "config", "check", "--config", write(t, "nope: 1"))
 	require.ErrorContains(t, err, "nope")
+}
+
+const warning = "anyone who can reach this address can use slop-voice"
+
+func TestTheWarningAboutAnOpenAddress(t *testing.T) {
+	secret := filepath.Join(t.TempDir(), "secret")
+	require.NoError(t, os.WriteFile(secret, []byte("open-sesame\n"), 0o600))
+	for name, tc := range map[string]struct {
+		listen, yaml string
+		want         int
+	}{
+		"this machine alone":        {listen: "127.0.0.1:0"},
+		"every address":             {listen: "0.0.0.0:0", want: 1},
+		"every address, and secret": {listen: "0.0.0.0:0", yaml: "secret_file: " + secret},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := serve(t, &cli.Options{Listen: tc.listen}, tc.yaml+"\n")
+			r.stop()
+			require.NoError(t, <-r.done, "it starts all the same")
+			require.EventuallyWithT(t, func(c *assert.CollectT) { assert.Contains(c, r.text(), "no page can use slop-voice yet") }, waitFor, tick)
+			assert.Equal(t, tc.want, strings.Count(r.text(), warning))
+			assert.NotContains(t, r.text(), "sesame")
+		})
+	}
+}
+
+func TestASecretThatCantBeReadStopsTheService(t *testing.T) {
+	_, err := run(t.Context(), &cli.Options{Listen: "127.0.0.1:0"}, "serve", "--config", write(t, "secret_file: none"))
+	require.ErrorContains(t, err, "secret_file")
+	require.ErrorIs(t, err, os.ErrNotExist)
+}
+
+// The address and the listed page come from the config, and the real build
+// has no filter for replies, so it says none.
+func TestTheRealBuildSpeaksNoReplies(t *testing.T) {
+	const page = "http://192.0.2.20:7842"
+	r := serve(t, &cli.Options{Registry: voicetest.Registry()}, voicetest.Config+"allowed_origins: ['"+page+"']\n")
+	c := pb.NewVoiceServiceClient(connect.NewClient(connecthttp.NewTransport(&http.Client{Transport: origin(page)}, "http://"+r.address,
+		connecthttp.WithWebSocket(), connecthttp.WithCodecs(connectproto.NewBinaryCodec()))))
+	s, err := c.Converse(t.Context())
+	require.NoError(t, err)
+	defer func() { _ = s.Close() }()
+	pcm := func(rate int32) *pb.AudioFormat {
+		return &pb.AudioFormat{Encoding: pb.Encoding_ENCODING_PCM_S16LE, SampleRate: rate}
+	}
+	require.NoError(t, s.Send(&pb.ConverseRequest{Kind: &pb.ConverseRequest_Start{Start: &pb.Start{Input: pcm(16000), Output: pcm(24000)}}}))
+	require.NoError(t, s.Send(&pb.ConverseRequest{Kind: &pb.ConverseRequest_Speak{Speak: &pb.Speak{PlaybackId: "a", Source: &pb.Speak_Reply{Reply: &pb.ReplySource{Text: "x"}}}}}))
+	for {
+		m, err := s.Receive()
+		require.NoError(t, err)
+		require.Nil(t, m.GetSpeechAudio())
+		if e := m.GetPlaybackEnded(); e != nil {
+			assert.Equal(t, "speech_unavailable", e.GetFailure())
+			break
+		}
+	}
+	// A stream that is still open doesn't hold up stopping.
+	r.stop()
+	require.NoError(t, <-r.done)
+}
+
+type origin string
+
+func (o origin) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.Header.Set("Origin", string(o))
+	return http.DefaultTransport.RoundTrip(r)
 }
 
 func TestHealthOfSomethingElse(t *testing.T) {

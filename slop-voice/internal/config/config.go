@@ -22,7 +22,9 @@ import (
 const (
 	app = "slop-voice"
 	// FileName is the config's, in slop-voice's config directory.
-	FileName       = "slop-voice-config.yaml"
+	FileName = "slop-voice-config.yaml"
+	// DefaultListen is this machine alone.
+	DefaultListen  = "127.0.0.1:7440"
 	defaultTimeout = 30 * time.Second
 )
 
@@ -33,6 +35,15 @@ type Config struct {
 	LocalOnly *bool `yaml:"local_only"`
 	// LogLevel is debug, info, warn or error.
 	LogLevel string `yaml:"log_level"`
+	// Listen is the IP address and port the service answers on.
+	Listen string `yaml:"listen"`
+	// AllowedOrigins are the addresses Console is opened at. A page from
+	// anywhere else is refused.
+	AllowedOrigins []Origin `yaml:"allowed_origins"`
+	// SecretFile holds a secret that every call must then carry. Blank, the
+	// default, asks for none.
+	SecretFile string `yaml:"secret_file"`
+
 	// Selected names the profile each kind uses. A blank one is off.
 	Selected Selected `yaml:"selected"`
 
@@ -221,6 +232,7 @@ func (v *validation) run() {
 	if _, err := parseLevel(v.c.LogLevel); err != nil {
 		v.problems = append(v.problems, err)
 	}
+	v.access()
 	for _, kind := range Kinds() {
 		profiles := v.c.Profiles(kind)
 		for _, name := range slices.Sorted(maps.Keys(profiles)) {
@@ -302,18 +314,23 @@ func (v *validation) endpoint(at string, p *Profile) {
 	if p.CredentialFile == "" {
 		return
 	}
-	if rest, ok := strings.CutPrefix(p.CredentialFile, "~/"); ok {
-		p.CredentialFile = filepath.Join(v.src.Home, rest)
+	p.CredentialFile = v.file(at+".credential_file", p.CredentialFile)
+}
+
+// file is the whole path of a file the config names.
+func (v *validation) file(at, path string) string {
+	if rest, ok := strings.CutPrefix(path, "~/"); ok {
+		path = filepath.Join(v.src.Home, rest)
 	}
-	if !filepath.IsAbs(p.CredentialFile) {
-		// Relative to the config, not to wherever the service was started.
-		dir, err := filepath.Abs(filepath.Dir(v.src.Path))
-		if err != nil {
-			v.add("%s.credential_file: %w", at, err)
-			return
-		}
-		p.CredentialFile = filepath.Join(dir, p.CredentialFile)
+	if filepath.IsAbs(path) {
+		return path
 	}
+	// Relative to the config, not to wherever the service was started.
+	dir, err := filepath.Abs(filepath.Dir(v.src.Path))
+	if err != nil {
+		v.add("%s: %w", at, err)
+	}
+	return filepath.Join(dir, path)
 }
 
 // selection holds what will be used to the off-host rules. A cloud profile

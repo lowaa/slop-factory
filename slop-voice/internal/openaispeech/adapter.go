@@ -10,22 +10,18 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"os"
-	"strings"
 
 	"github.com/lowaa/slop-factory/slop-voice/internal/config"
 	"github.com/lowaa/slop-factory/slop-voice/internal/content"
 	"github.com/lowaa/slop-factory/slop-voice/internal/netguard"
 	"github.com/lowaa/slop-factory/slop-voice/internal/provider"
+	"github.com/lowaa/slop-factory/slop-voice/internal/secretfile"
 )
 
 // Name is what a profile's adapter setting calls it.
 const Name = "openai-compatible"
 
-const (
-	maxJSON       = 4 << 20
-	maxCredential = 16 << 10
-)
+const maxJSON = 4 << 20
 
 // Adapter registers it.
 func Adapter() *provider.Adapter {
@@ -54,39 +50,13 @@ type client struct {
 func newClient(p *config.Profile) (*client, error) {
 	c := &client{profile: p, http: netguard.Client(p.Destination().OffHost)}
 	if p.CredentialFile != "" {
-		key, err := readCredential(p.CredentialFile)
+		key, err := secretfile.Read(p.CredentialFile)
 		if err != nil {
 			return nil, provider.NewError(p, provider.ReasonCredentialUnavailable)
 		}
 		c.credential = key
 	}
 	return c, nil
-}
-
-// readCredential refuses a file that other accounts can read: whoever can
-// may already have the key.
-func readCredential(path string) (content.Text, error) {
-	f, err := os.Open(path) // #nosec G304 -- the user names their own key file
-	if err != nil {
-		return content.Text{}, err
-	}
-	defer func() { _ = f.Close() }()
-	info, err := f.Stat()
-	if err != nil {
-		return content.Text{}, err
-	}
-	if !info.Mode().IsRegular() || info.Mode().Perm()&0o077 != 0 {
-		return content.Text{}, errors.New("openaispeech: the credential file isn't private to its owner")
-	}
-	raw, err := io.ReadAll(io.LimitReader(f, maxCredential))
-	if err != nil {
-		return content.Text{}, err
-	}
-	key := strings.TrimSpace(string(raw))
-	if key == "" || strings.ContainsFunc(key, func(r rune) bool { return r <= ' ' || r > '~' }) {
-		return content.Text{}, errors.New("openaispeech: the credential file doesn't hold one key")
-	}
-	return content.NewText(key), nil
 }
 
 // Close implements provider.Provider.

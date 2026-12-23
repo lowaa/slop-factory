@@ -1,0 +1,182 @@
+syntax = "proto3";
+
+// Slop Voice's API, for the browser. A chat isn't in it: the page talks to
+// Console for that. Nothing said here is kept or logged by the server.
+package slopvoice.v1;
+
+option go_package = "github.com/lowaa/slop-factory/slop-voice/api/gen/slopvoice/v1;slopvoicev1";
+
+service VoiceService {
+  // Converse carries microphone audio one way, and transcripts and speech the
+  // other. A stream lasts for a limited time: Ready says when to open the
+  // next one. Whichever way a stream ends, its audio is gone.
+  rpc Converse(stream ConverseRequest) returns (stream ConverseResponse);
+  // GetReadiness says whether voice can be used. A browser can't see why a
+  // WebSocket was refused, so it is also how a page tells the reasons apart.
+  rpc GetReadiness(GetReadinessRequest) returns (GetReadinessResponse);
+}
+
+// ConverseRequest is one message from the browser. Start comes first, once.
+message ConverseRequest {
+  oneof kind {
+    Start start = 1;
+    InputAudio input_audio = 2;
+    EndOfInput end_of_input = 3;
+    Speak speak = 4;
+    StopPlayback stop_playback = 5;
+    PlaybackProgress playback_progress = 6;
+    Heartbeat heartbeat = 7;
+  }
+}
+
+// ConverseResponse is one message from the server. A client ignores a kind
+// it doesn't know.
+message ConverseResponse {
+  oneof kind {
+    Ready ready = 1;
+    InputProgress input_progress = 2;
+    Transcript transcript = 3;
+    InputFailed input_failed = 4;
+    SpeechAudio speech_audio = 5;
+    PlaybackEnded playback_ended = 6;
+    Heartbeat heartbeat = 7;
+  }
+}
+
+enum Encoding {
+  ENCODING_UNSPECIFIED = 0;
+  // Signed 16-bit little-endian mono samples.
+  ENCODING_PCM_S16LE = 1;
+}
+
+message AudioFormat {
+  Encoding encoding = 1;
+  int32 sample_rate = 2;
+}
+
+// Start settles the audio formats, which then hold for the whole stream.
+message Start {
+  // Microphone audio: PCM at 16 kHz.
+  AudioFormat input = 1;
+  // Speech: PCM at 24 kHz.
+  AudioFormat output = 2;
+}
+
+// Ready answers Start, and says what the server holds the client to.
+message Ready {
+  // Send something at least this often. The server does too.
+  int32 heartbeat_seconds = 1;
+  // From here, open the next stream and move to it when nobody is speaking.
+  int32 renew_after_seconds = 2;
+  // The most microphone audio to send ahead of InputProgress. A client
+  // further behind than this can't keep up, and should end the stream.
+  int32 max_unconfirmed_input_ms = 3;
+}
+
+// InputAudio is more of the utterance, at most 64 KiB. The first one after
+// an EndOfInput begins the next utterance.
+message InputAudio {
+  bytes pcm = 1;
+}
+
+// EndOfInput ends the utterance: it is transcribed. Utterances are counted
+// from 1 on each stream.
+message EndOfInput {}
+
+// InputProgress is how many samples have arrived on this stream.
+message InputProgress {
+  int64 received_samples = 1;
+}
+
+message Transcript {
+  int64 utterance = 1;
+  string text = 2;
+  // More of a transcript that isn't final replaces it.
+  bool final = 3;
+}
+
+// InputFailed says an utterance won't be transcribed.
+message InputFailed {
+  int64 utterance = 1;
+  // A fixed code: too_long, too_many, or a provider's reason as in Component.
+  string reason = 2;
+}
+
+// Speak asks for something to be said, after what is already waiting.
+message Speak {
+  // The client's own name for this playback, never used twice on a stream.
+  string playback_id = 1;
+  // What it is about. The server decides what is said.
+  oneof source {
+    ReplySource reply = 2;
+  }
+  // Blank for the default voice.
+  string voice = 3;
+}
+
+message ReplySource {
+  string text = 1;
+}
+
+// StopPlayback ends a playback, and whatever is still being prepared for it.
+message StopPlayback {
+  string playback_id = 1;
+}
+
+// PlaybackProgress is how much of a playback has been heard. The server
+// stays only a little ahead of it, so that stopping takes effect at once.
+message PlaybackProgress {
+  string playback_id = 1;
+  int64 played_samples = 2;
+}
+
+message SpeechAudio {
+  string playback_id = 1;
+  bytes pcm = 2;
+}
+
+enum PlaybackEndReason {
+  PLAYBACK_END_REASON_UNSPECIFIED = 0;
+  // All of the speech has been sent. The client still has some to play.
+  PLAYBACK_END_REASON_FINISHED = 1;
+  // The client asked. Anything it hasn't played is dropped, as for the rest.
+  PLAYBACK_END_REASON_STOPPED = 2;
+  // The server ended it, as someone started speaking.
+  PLAYBACK_END_REASON_INTERRUPTED = 3;
+  PLAYBACK_END_REASON_FAILED = 4;
+}
+
+// PlaybackEnded is the last message about a playback.
+message PlaybackEnded {
+  string playback_id = 1;
+  PlaybackEndReason reason = 2;
+  // For FAILED, a fixed code: speech_unavailable, no_such_voice, or a
+  // provider's reason as in Component.
+  string failure = 3;
+}
+
+// Heartbeat says the sender is still there.
+message Heartbeat {}
+
+message GetReadinessRequest {}
+
+message GetReadinessResponse {
+  bool ready = 1;
+  repeated Component components = 2;
+}
+
+enum ComponentState {
+  COMPONENT_STATE_UNSPECIFIED = 0;
+  COMPONENT_STATE_UNCONFIGURED = 1;
+  COMPONENT_STATE_LOADING = 2;
+  COMPONENT_STATE_READY = 3;
+  COMPONENT_STATE_FAILED = 4;
+}
+
+message Component {
+  // transcription, synthesis, speech_detection or turn_detection.
+  string kind = 1;
+  ComponentState state = 2;
+  // For FAILED, a fixed code (slop-voice's README, "Readiness").
+  string reason = 3;
+}
