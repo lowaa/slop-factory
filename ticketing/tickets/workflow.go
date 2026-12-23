@@ -1,0 +1,124 @@
+package tickets
+
+import (
+	"maps"
+	"slices"
+
+	"github.com/lowaa/slop-factory/ticketing/ident"
+)
+
+// WorkflowKind names the chart a ticket follows.
+type WorkflowKind string
+
+const (
+	WorkflowTask WorkflowKind = "task"
+	WorkflowEpic WorkflowKind = "epic"
+)
+
+// Stage is a state in the team workflow chart. The values keep the names
+// slop-bot already uses so existing tickets carry over without a translation.
+type Stage string
+
+const (
+	StageDevReady         Stage = "dev_ready"
+	StageDevWorking       Stage = "dev_working"
+	StageInReview         Stage = "in_review"
+	StageReviewing        Stage = "reviewing"
+	StageChangesRequested Stage = "changes_requested"
+	StageApproved         Stage = "approved"
+	StageMerging          Stage = "merging"
+	StageLeadIntake       Stage = "lead_intake"
+	StageLeadWorking      Stage = "lead_working"
+	StageDone             Stage = "done"
+	StageCancelled        Stage = "cancelled"
+)
+
+// Role names the job a recording identifies an agent with.
+type Role string
+
+const (
+	RoleLead     Role = "lead"
+	RoleDev      Role = "dev"
+	RoleReviewer Role = "reviewer"
+)
+
+// ActorKind says who is acting on a workflow event.
+type ActorKind uint8
+
+const (
+	ActorUnknown ActorKind = iota
+	ActorUser
+	ActorAgent
+	ActorSystem
+)
+
+// Actor is the person, agent or system reporting a workflow event. An agent
+// is only an opaque id here; the caller has already proved who it is.
+type Actor struct {
+	Kind  ActorKind
+	Agent ident.AgentID
+}
+
+// PullRequest is one PR's slice of a ticket's work. Head is the commit
+// slop-bot last reported for it; MergedHead is the commit that was merged.
+type PullRequest struct {
+	ID         string
+	Head       string
+	Merged     bool
+	MergedHead string
+	Closed     bool
+}
+
+// WorkflowCtx is the chart's persisted context: the recorded role owners,
+// the worker set, the PRs and approvals, and the facts a refusal depends on.
+type WorkflowCtx struct {
+	Kind                WorkflowKind
+	Lead                ident.AgentID
+	Dev                 ident.AgentID
+	Reviewer            ident.AgentID
+	Workers             []ident.AgentID
+	EverStarted         bool
+	PRs                 []PullRequest
+	Approved            map[string]string
+	NoPR                bool
+	NoPRReason          string
+	MergedWithoutReview bool
+	OpenChildren        []ident.TicketID
+}
+
+// Clone deep-copies the context for go-statechart's commit protocol.
+func (c *WorkflowCtx) Clone() *WorkflowCtx {
+	if c == nil {
+		return &WorkflowCtx{}
+	}
+	d := *c
+	d.Workers = slices.Clone(c.Workers)
+	d.PRs = slices.Clone(c.PRs)
+	d.Approved = maps.Clone(c.Approved)
+	d.OpenChildren = slices.Clone(c.OpenChildren)
+	return &d
+}
+
+func (c *WorkflowCtx) hasWorker(id ident.AgentID) bool {
+	return id != "" && slices.Contains(c.Workers, id)
+}
+
+func (c *WorkflowCtx) addWorker(id ident.AgentID) {
+	if id == "" || slices.Contains(c.Workers, id) {
+		return
+	}
+	c.Workers = append(c.Workers, id)
+}
+
+func (c *WorkflowCtx) findPR(id string) (int, bool) {
+	for i := range c.PRs {
+		if c.PRs[i].ID == id {
+			return i, true
+		}
+	}
+	return -1, false
+}
+
+func (c *WorkflowCtx) clearApproval() {
+	c.Approved = nil
+}

@@ -1,0 +1,292 @@
+package tickets
+
+import (
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/lowaa/go-statechart"
+
+	"github.com/lowaa/slop-factory/ticketing/ident"
+)
+
+type tableRow struct {
+	Chart, Event, Who, Condition string
+	Stage, Result                Stage
+}
+
+type dropRecorder struct {
+	drops []statechart.Drop[Stage, WorkflowEvent]
+}
+
+func (d *dropRecorder) Microstep(*statechart.Microstep[Stage, WorkflowEvent]) {}
+func (d *dropRecorder) Dropped(drop *statechart.Drop[Stage, WorkflowEvent]) {
+	d.drops = append(d.drops, *drop)
+}
+
+type fired struct {
+	stage   Stage
+	ctx     *WorkflowCtx
+	effects []Effect
+	dropped bool
+}
+
+func docRows(t *testing.T) []tableRow {
+	t.Helper()
+	raw, err := os.ReadFile("../docs/workflow_statechart.md")
+	require.NoError(t, err)
+	var rows []tableRow
+	inTable := false
+	for _, line := range strings.Split(string(raw), "\n") {
+		if !strings.HasPrefix(line, "|") {
+			if inTable {
+				break
+			}
+			continue
+		}
+		cells := strings.Split(strings.Trim(line, "|"), "|")
+		for i := range cells {
+			cells[i] = strings.TrimSpace(cells[i])
+		}
+		if cells[0] == "Chart" {
+			inTable = true
+			continue
+		}
+		if inTable && len(cells) == 6 && cells[0] != "---" {
+			rows = append(rows, tableRow{cells[0], cells[2], cells[3], cells[4], Stage(cells[1]), Stage(cells[5])})
+		}
+	}
+	require.NotEmpty(t, rows)
+	return rows
+}
+
+func eventKindOf(name string) WorkflowEventKind {
+	for _, k := range allEventKinds {
+		if k.String() == name {
+			return k
+		}
+	}
+	return 0
+}
+
+func baseCase(chart WorkflowKind) *WorkflowCtx {
+	if chart == WorkflowEpic {
+		return epicBase()
+	}
+	return taskBase()
+}
+
+func tokens(cond string) map[string]bool {
+	out := map[string]bool{}
+	if cond == "-" {
+		return out
+	}
+	for _, tok := range strings.Split(cond, ",") {
+		out[strings.TrimSpace(tok)] = true
+	}
+	return out
+}
+
+func applyCondition(t *testing.T, event, cond string, ctx *WorkflowCtx, who string) (*WorkflowCtx, WorkflowEvent) {
+	t.Helper()
+	tok := tokens(cond)
+	for name, fn := range map[string]func(*WorkflowCtx){
+		"never_started":          func(c *WorkflowCtx) { c.EverStarted = false },
+		"no_lead":                func(c *WorkflowCtx) { c.Lead = "" },
+		"no_open_children":       func(c *WorkflowCtx) { c.OpenChildren = nil },
+		"open_children":          func(c *WorkflowCtx) { c.OpenChildren = []ident.TicketID{"t1"} },
+		"no_pr":                  func(c *WorkflowCtx) { c.NoPR, c.NoPRReason, c.PRs, c.Approved = true, "no PR needed", nil, nil },
+		"prs":                    func(c *WorkflowCtx) { c.NoPR, c.NoPRReason = false, "" },
+		"pr_known":               func(c *WorkflowCtx) { c.PRs = []PullRequest{{ID: "pr1", Head: "h1"}} },
+		"approved":               func(c *WorkflowCtx) { c.Approved = map[string]string{"pr1": "h1"} },
+		"approved_merge":         func(c *WorkflowCtx) { c.Approved = map[string]string{"pr1": "h1"} },
+		"approved_head_mismatch": func(c *WorkflowCtx) { c.Approved = map[string]string{"pr1": "old"} },
+		"hand_merge":             func(c *WorkflowCtx) { c.Approved = nil },
+		"merged": func(c *WorkflowCtx) {
+			c.PRs = []PullRequest{{ID: "pr1", Head: "h1", Merged: true, MergedHead: "h1"}}
+			c.Approved = map[string]string{"pr1": "h1"}
+		},
+		"merged_without_review": func(c *WorkflowCtx) {
+			c.PRs = []PullRequest{{ID: "pr1", Head: "h1", Merged: true, MergedHead: "h1"}}
+			c.Approved, c.MergedWithoutReview = nil, true
+		},
+	} {
+		if tok[name] {
+			fn(ctx)
+			delete(tok, name)
+		}
+	}
+	delete(tok, "reason")
+	delete(tok, "head_matches")
+	withChildren, roleLead := tok["with_children"], tok["role_lead"]
+	delete(tok, "with_children")
+	delete(tok, "role_dev")
+	delete(tok, "role_lead")
+	require.Empty(t, tok, "unknown condition in %q", cond)
+
+	base := WorkflowEventBase{Who: actorFor(who)}
+	switch event {
+	case "start_work":
+		return ctx, WorkflowStartWork{base}
+	case "submit":
+		if tokens(cond)["prs"] {
+			return ctx, WorkflowSubmit{WorkflowEventBase: base, PRs: []PullRequest{{ID: "pr1", Head: "h1"}}}
+		}
+		return ctx, submitNoPR(who, "no PR needed", false, false)
+	case "reviewer_start":
+		return ctx, WorkflowReviewerStart{base}
+	case "approve":
+		e := WorkflowApprove{WorkflowEventBase: base}
+		if len(ctx.PRs) > 0 {
+			e.Reviewed = map[string]string{}
+			for _, p := range ctx.PRs {
+				e.Reviewed[p.ID] = p.Head
+			}
+		}
+		return ctx, e
+	case "request_changes":
+		return ctx, changes(who, "why")
+	case "mark_done":
+		return ctx, done(who, "why")
+	case "cancel":
+		return ctx, cancel(who, withChildren)
+	case "reopen":
+		return ctx, reopen(who)
+	case "pr_merged":
+		return ctx, merged("pr1", "h1")
+	case "pr_head_moved":
+		return ctx, moved("pr1", "h2")
+	case "pr_closed":
+		return ctx, closed("pr1")
+	case "appoint":
+		if roleLead {
+			return ctx, appoint(RoleLead, "lead2")
+		}
+		return ctx, appoint(RoleDev, "dev2")
+	default:
+		t.Fatalf("unknown event token %q", event)
+		return ctx, nil
+	}
+}
+
+func TestTheTableIsTheWholeChart(t *testing.T) {
+	for _, row := range docRows(t) {
+		kind := WorkflowKind(row.Chart)
+		for _, who := range strings.Split(row.Who, ",") {
+			who = strings.TrimSpace(who)
+			require.NotEmpty(t, eventKindOf(row.Event), "row %+v has unknown event", row)
+			ctx, ev := applyCondition(t, row.Event, row.Condition, baseCase(kind), who)
+			got := machineAt(t, kind, row.Stage, ctx).fire(t, ev)
+			assert.False(t, got.dropped, "row %+v (%s) was refused", row, who)
+			assert.Equal(t, row.Result, got.stage, "row %+v (%s)", row, who)
+		}
+	}
+}
+
+func eventForKind(chart WorkflowKind, kind WorkflowEventKind, who string) WorkflowEvent {
+	switch kind {
+	case WorkflowEventSubmit:
+		return submitPRs(who, PullRequest{ID: "pr1", Head: "h1"})
+	case WorkflowEventApprove:
+		return approve(who, map[string]string{"pr1": "h1"})
+	case WorkflowEventRequestChanges:
+		return changes(who, "why")
+	case WorkflowEventMarkDone:
+		return done(who, "why")
+	case WorkflowEventCancel:
+		return cancel(who, true)
+	case WorkflowEventPRMerged:
+		return WorkflowPRMerged{WorkflowEventBase: base(who), PR: "pr1", Head: "h1"}
+	case WorkflowEventPRHeadMoved:
+		return WorkflowPRHeadMoved{WorkflowEventBase: base(who), PR: "pr1", Head: "h2"}
+	case WorkflowEventPRClosed:
+		return WorkflowPRClosed{WorkflowEventBase: base(who), PR: "pr1"}
+	case WorkflowEventAppoint:
+		role := RoleDev
+		if chart == WorkflowEpic {
+			role = RoleLead
+		}
+		return WorkflowAppoint{WorkflowEventBase: base(who), Role: role, Agent: "lead2"}
+	case WorkflowEventStartWork:
+		return startEv(who)
+	case WorkflowEventReviewerStart:
+		return revStart(who)
+	case WorkflowEventReopen:
+		return reopen(who)
+	default:
+		panic("unknown event kind")
+	}
+}
+
+func contextVariants(chart WorkflowKind) []*WorkflowCtx {
+	if chart == WorkflowEpic {
+		base, noLead, open := epicBase(), epicBase(), epicBase()
+		noLead.Lead = ""
+		open.OpenChildren = []ident.TicketID{"t1"}
+		return []*WorkflowCtx{base, noLead, open}
+	}
+	base := taskBase()
+	neverStarted := base.Clone()
+	neverStarted.EverStarted = false
+	noLead := base.Clone()
+	noLead.Lead = ""
+	noPR := base.Clone()
+	noPR.PRs, noPR.NoPR, noPR.NoPRReason = nil, true, "no PR needed"
+	mergedCtx := base.Clone()
+	mergedCtx.PRs = []PullRequest{{ID: "pr1", Head: "h1", Merged: true, MergedHead: "h1"}}
+	mergedCtx.Approved = map[string]string{"pr1": "h1"}
+	unreviewed := mergedCtx.Clone()
+	unreviewed.Approved, unreviewed.MergedWithoutReview = nil, true
+	open := base.Clone()
+	open.OpenChildren = []ident.TicketID{"t1"}
+	twoPRs := base.Clone()
+	twoPRs.PRs = []PullRequest{{ID: "pr1", Head: "h1"}, {ID: "pr2", Head: "h2"}}
+	return []*WorkflowCtx{base, neverStarted, noLead, noPR, mergedCtx, unreviewed, open, twoPRs}
+}
+
+func TestEveryUndocumentedCallerIsRefused(t *testing.T) {
+	documented := map[string]map[string]bool{}
+	for _, row := range docRows(t) {
+		key := row.Chart + "|" + string(row.Stage) + "|" + row.Event
+		for _, who := range strings.Split(row.Who, ",") {
+			who = strings.TrimSpace(who)
+			if documented[key] == nil {
+				documented[key] = map[string]bool{}
+			}
+			documented[key][who] = true
+		}
+	}
+	stages := map[WorkflowKind][]Stage{
+		WorkflowTask: {
+			StageDevReady, StageDevWorking, StageInReview, StageReviewing, StageChangesRequested,
+			StageApproved, StageMerging, StageDone, StageCancelled,
+		},
+		WorkflowEpic: {
+			StageLeadIntake, StageLeadWorking, StageInReview, StageChangesRequested,
+			StageApproved, StageDone, StageCancelled,
+		},
+	}
+	whos := []string{"user", "system", "dev", "reviewer", "lead", "other"}
+	for chart, chartStages := range stages {
+		kind := WorkflowKind(chart)
+		for _, stage := range chartStages {
+			for _, event := range allEventKinds {
+				for _, who := range whos {
+					key := string(chart) + "|" + string(stage) + "|" + event.String()
+					if documented[key][who] {
+						continue
+					}
+					for _, ctx := range contextVariants(kind) {
+						got := machineAt(t, kind, stage, ctx).fire(t, eventForKind(kind, event, who))
+						assert.True(t, got.dropped, "%s %s %s by %s was allowed", chart, stage, event, who)
+						assert.Empty(t, got.effects)
+						assert.Equal(t, ctx, got.ctx)
+					}
+				}
+			}
+		}
+	}
+}
