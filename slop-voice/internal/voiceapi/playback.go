@@ -29,10 +29,9 @@ type playback struct {
 	// audio still queued then is dropped, not sent.
 	over atomic.Bool
 
-	mu           sync.Mutex
+	// The rest is guarded by playbacks.mu.
 	sent, played int64
 	complete     bool // all of it has been sent
-	moved        chan struct{}
 }
 
 // playbacks says what is asked for, one at a time and in order.
@@ -43,10 +42,12 @@ type playbacks struct {
 	live  map[string]*playback // until heard to the end
 	queue []*playback          // those of live yet to be said
 	added chan struct{}
+	// moved is told when there is less speech unheard.
+	moved chan struct{}
 }
 
 func newPlaybacks(c *conversation) *playbacks {
-	return &playbacks{c: c, added: make(chan struct{}, 1), live: map[string]*playback{}}
+	return &playbacks{c: c, added: make(chan struct{}, 1), moved: make(chan struct{}, 1), live: map[string]*playback{}}
 }
 
 func (ps *playbacks) none() bool {
@@ -66,7 +67,7 @@ func (ps *playbacks) add(s *pb.Speak) error {
 	if id == "" || len(id) > maxPlaybackID || s.GetReply() == nil {
 		return errBadMessage
 	}
-	p := &playback{id: id, voice: s.GetVoice(), source: &Source{Reply: content.NewText(s.GetReply().GetText())}, moved: make(chan struct{}, 1)}
+	p := &playback{id: id, voice: s.GetVoice(), source: &Source{Reply: content.NewText(s.GetReply().GetText())}}
 	p.ctx, p.cancel = context.WithCancel(ps.c.ctx)
 	ps.mu.Lock()
 	taken, full := ps.live[id] != nil, len(ps.live) >= maxPending
@@ -84,11 +85,16 @@ func (ps *playbacks) add(s *pb.Speak) error {
 		ps.sendEnded(p, pb.PlaybackEndReason_PLAYBACK_END_REASON_FAILED, "too_many")
 		return nil
 	}
+	wake(ps.added)
+	return nil
+}
+
+// wake leaves a word for whoever waits on c, unless there is one already.
+func wake(c chan struct{}) {
 	select {
-	case ps.added <- struct{}{}:
+	case c <- struct{}{}:
 	default:
 	}
-	return nil
 }
 
 // next takes the first playback waiting to be said, or nil.
@@ -114,6 +120,7 @@ func (ps *playbacks) remove(p *playback) bool {
 	ps.mu.Unlock()
 	p.cancel()
 	if was {
+		wake(ps.moved)
 		ps.c.settle()
 	}
 	return was
@@ -124,9 +131,9 @@ func (ps *playbacks) stop(id string) {
 	if p == nil {
 		return // it ended as the client asked
 	}
-	p.mu.Lock()
+	ps.mu.Lock()
 	complete := p.complete
-	p.mu.Unlock()
+	ps.mu.Unlock()
 	p.over.Store(true)
 	if ps.remove(p) && !complete {
 		ps.sendEnded(p, pb.PlaybackEndReason_PLAYBACK_END_REASON_STOPPED, "")
@@ -138,16 +145,13 @@ func (ps *playbacks) progress(m *pb.PlaybackProgress) {
 	if p == nil {
 		return
 	}
-	p.mu.Lock()
+	ps.mu.Lock()
 	if n := m.GetPlayedSamples(); n > p.played && n <= p.sent {
 		p.played = n
 	}
 	heard := p.complete && p.played == p.sent
-	p.mu.Unlock()
-	select {
-	case p.moved <- struct{}{}:
-	default:
-	}
+	ps.mu.Unlock()
+	wake(ps.moved)
 	if heard {
 		ps.remove(p)
 	}
@@ -183,10 +187,10 @@ func (ps *playbacks) finish(p *playback, err error) {
 		}
 		return
 	}
-	p.mu.Lock()
+	ps.mu.Lock()
 	p.complete = true
 	heard := p.played == p.sent
-	p.mu.Unlock()
+	ps.mu.Unlock()
 	if !p.over.Load() {
 		ps.sendEnded(p, pb.PlaybackEndReason_PLAYBACK_END_REASON_FINISHED, "")
 	}
@@ -217,7 +221,7 @@ func (ps *playbacks) say(p *playback) error {
 	for {
 		n, err := reply.Read(p.ctx, pcm)
 		if n > 0 {
-			if err := p.room(int64(n/content.BytesPerSample), ps.c.limits); err != nil {
+			if err := ps.room(p, int64(n/content.BytesPerSample)); err != nil {
 				return err
 			}
 			ps.c.sendOf(p, &pb.ConverseResponse{Kind: &pb.ConverseResponse_SpeechAudio{SpeechAudio: &pb.SpeechAudio{
@@ -244,19 +248,24 @@ func (ps *playbacks) prepare(p *playback) (words content.Text, err error) {
 }
 
 // room waits until the listener is close enough behind to be sent n more
-// samples, and counts them as sent.
-func (p *playback) room(n int64, l *Limits) error {
-	ahead := int64(l.Ahead.Seconds() * outputRate)
+// samples of p, and counts them as sent. What is unheard of the playbacks
+// before p counts too, or a queue of them would run far ahead.
+func (ps *playbacks) room(p *playback, n int64) error {
+	ahead := int64(ps.c.limits.Ahead.Seconds() * outputRate)
 	for {
-		p.mu.Lock()
-		if p.sent == p.played || p.sent+n-p.played <= ahead {
+		ps.mu.Lock()
+		var unheard int64
+		for _, q := range ps.live {
+			unheard += q.sent - q.played
+		}
+		if unheard == 0 || unheard+n <= ahead {
 			p.sent += n
-			p.mu.Unlock()
+			ps.mu.Unlock()
 			return nil
 		}
-		p.mu.Unlock()
+		ps.mu.Unlock()
 		select {
-		case <-p.moved:
+		case <-ps.moved:
 		case <-p.ctx.Done():
 			return p.ctx.Err()
 		}

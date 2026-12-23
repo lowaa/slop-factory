@@ -218,10 +218,7 @@ func (c *conversation) idle() bool {
 }
 
 func (c *conversation) settle() {
-	select {
-	case c.settled <- struct{}{}:
-	default: // the loop has yet to look since the last one
-	}
+	wake(c.settled)
 }
 
 func (c *conversation) take(m *pb.ConverseRequest, started *bool) error {

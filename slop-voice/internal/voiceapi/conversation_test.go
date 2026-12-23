@@ -341,6 +341,17 @@ func TestAPlayback(t *testing.T) {
 		assert.Equal(t, bytes.Repeat([]byte{1, 2}, speechChunk/2), rest[0].GetSpeechAudio().GetPcm())
 		assert.Equal(t, pb.PlaybackEndReason_PLAYBACK_END_REASON_FINISHED, rest[len(rest)-1].GetPlaybackEnded().GetReason())
 	})
+	bubble(t, "counts what is unheard of those before it", func(t *testing.T, k *talk) {
+		k.started()
+		for _, id := range []string{"a", "b", "c", "d"} {
+			k.send(speak(id, "x")) // a second each
+		}
+		assert.Equal(t, 2*outputRate, samplesIn(k.waiting()))
+		k.send(played("a", outputRate))
+		assert.Equal(t, outputRate, samplesIn(k.waiting()), "c, for a that was heard")
+		k.send(stop("b"))
+		assert.Equal(t, outputRate, samplesIn(k.waiting()), "d, for b that never will be")
+	})
 	bubble(t, "that is stopped sends no more", func(t *testing.T, k *talk) {
 		cancelled := make(chan struct{})
 		k.engine.synthesise = func(ctx context.Context, _ *provider.Speech, out provider.Sink) error {
