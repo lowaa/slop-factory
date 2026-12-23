@@ -1,9 +1,9 @@
 name: macos-retry
 
-# GitHub is short of macOS machines and cancels a job it can't place. A pull
-# request skips the macOS jobs it doesn't affect because main runs them all,
-# so main's must get to run: this reruns the ones that never started, and
-# opens an issue when one has waited for days (dev-tools/ci/macos_retry.sh).
+# GitHub is short of macOS machines and cancels a job it can't place. The
+# macOS jobs run on main alone (macos.yml), so there they must get to run:
+# this reruns the ones that never started, and opens an issue when one has
+# waited for days (dev-tools/ci/macos_retry.sh).
 on:
   schedule:
     - cron: "17 */4 * * *"

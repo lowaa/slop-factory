@@ -64,9 +64,9 @@ For just this journey run
 `node --experimental-strip-types --test e2e/release.e2e.ts` here. Set
 `SLOP_BOT_SCREENSHOTS` to a private scratch directory for the light desktop
 discussion and dark mobile revision. Review both for readable controls,
-focus and clipping. Linux CI runs the full suite. The advisory macOS job
-runs the same release journey after its Go tests. Check the individual
-steps for failures. Record the build, platform, browser, viewport, Watch
+focus and clipping. Linux CI runs the full suite. The macOS job
+runs the same release journey after its Go tests, on `main` or on a pull
+request labelled `macos` ([macOS jobs](../../CONTRIBUTING.md#macos-jobs)). Record the build, platform, browser, viewport, Watch
 measurements and linked preview and purge times. The latter are diagnostics
 for one ticket and two small revisions. Record [physical phone results](../docs/web.md#real-phone-verification)
 separately.
