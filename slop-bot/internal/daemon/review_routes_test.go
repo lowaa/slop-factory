@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"net/http"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -45,8 +46,9 @@ func TestTheReadsCarryTheTicketsStoredReviews(t *testing.T) {
 
 	listed, err := control.Call(ctx, s.user, api.ListTicketsRoute, nil)
 	require.NoError(t, err)
-	require.Len(t, *listed, 1)
-	assert.Equal(t, want, drop((*listed)[0].Reviews))
+	i := slices.IndexFunc(*listed, func(tk api.Ticket) bool { return tk.ID == s.ticket })
+	require.GreaterOrEqual(t, i, 0)
+	assert.Equal(t, want, drop((*listed)[i].Reviews))
 
 	// Its agent has no worktrees, so no forge to ask: the refresh keeps
 	// what is stored.

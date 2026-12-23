@@ -712,5 +712,7 @@ const (
 	EventSpawnFailed  = string(api.EventSpawnFailed)
 	EventMisconfigure = string(api.EventMisconfigure)
 	EventHeld         = string(api.EventHeld)
+	EventUnassigned   = string(api.EventUnassigned)
+	EventReassigned   = string(api.EventReassigned)
 	EventRetained     = string(api.EventRetained)
 )

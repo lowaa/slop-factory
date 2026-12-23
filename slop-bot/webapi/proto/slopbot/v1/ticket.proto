@@ -112,6 +112,9 @@ message Ticket {
   // The user's "not now" to an agent-filed ticket, and why if they said.
   bool put_off = 29;
   string put_off_reason = 30;
+  // On GetTicket, its live agent on this host while it isn't assigned to
+  // slop-bot's user: stopped until it is again.
+  string stopped_agent = 31;
 }
 
 // Share is the GitHub issue a ticket is published as.

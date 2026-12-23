@@ -27,7 +27,8 @@ gets an agent, and a blocked `open` one waits.
 
 A ticket gets an agent when it is `preparing` or `open`, assigned to the
 configured `user`, not blocked (if `open`), has no live agent, and needs
-nothing this host lacks. Oldest first, those that need something ahead of
+nothing this host lacks. An agent whose ticket stops being assigned to the
+user is [stopped](#unassigning-a-ticket) until it is again. Oldest first, those that need something ahead of
 the rest.
 
 ## Where a ticket runs
@@ -602,6 +603,39 @@ An urgent ticket is one the user marked `--urgent`, or an agent did, when
 `agents_may_set_urgent` is true, with a required `--reason` that goes on the
 ticket as a comment; the user isn't told separately. The briefing tells
 agents to use it only for something breaking the pipeline.
+
+## Unassigning a ticket
+
+A ticket's agent works it only while the ticket is assigned to slop-bot's
+`user`. Unassign it (`slop-bot ticket assign <id> ""`), or give it to someone
+else, and its agent **stops**, whatever it is doing:
+
+- In a turn, the turn is interrupted at once, not left to finish: what the
+  agent did next could be work someone else now owns.
+- Waiting (on you, a merge, a blocker, a plan limit), idle or
+  [parked](#slots), it is parked where it is, and keeps what it waits on.
+- Nothing starts it again. A message, comment, nudge, its blockers finishing,
+  a plan reset or a daemon restart queues for it. Attaching to it is refused.
+- It merges nothing. The [merge guard](merge_guard.md) refuses an agent's
+  merge on a ticket not assigned to the user at the moment of the merge,
+  `AutoMerge` or not, and a go-ahead you gave (`tell --merge`) is cleared.
+- It isn't ended: its conversation, worktrees, branch and claim stay, as do
+  the ticket's status and what was pushed. `ticket cancel` ends it.
+
+`status` shows its state with `(stopped: unassigned)` or `(stopped: assigned
+to ann)`, and `ticket show` names it. Assign the ticket back to the user
+(`slop-bot ticket assign <id>`) and the agent carries on in its own
+conversation, told it was stopped and to read the ticket for what changed
+meanwhile.
+
+It is the same with every [ticketing system](configuration.md#keys): the local
+store, a [slop-tickets server](slop_tickets.md) and [GitHub
+Issues](github_issues.md). Where hosts share tickets, the host that has the
+agent stops it. With a slop-tickets server that can't be read when the daemon
+starts, an agent resumes as it was, and is stopped once its ticket can be read;
+the merge guard refuses its merges until then. With GitHub Issues the daemon
+reads every live agent's issue before it resumes any, and doesn't start until
+it can.
 
 ## Taking a host out of service
 

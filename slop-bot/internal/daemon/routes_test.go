@@ -30,6 +30,20 @@ func liveAgent(t *testing.T, d *Daemon, p *paths.Paths, ticket string) *control.
 	return agentClient(p, token)
 }
 
+// usersTicket files an open ticket assigned to slop-bot's user, for a test's
+// liveAgent: a ticket not the user's has its agent stopped and its merges
+// refused. It waits on a blocker, so the scheduler starts no agent of its
+// own for it.
+func usersTicket(t *testing.T, user *control.Client, n *api.NewTicket) string {
+	t.Helper()
+	blocker, err := control.Call(context.Background(), user, api.CreateTicketRoute, &api.NewTicket{Title: "blocker"})
+	require.NoError(t, err)
+	n.Status, n.Assign, n.BlockedOn = "open", true, []string{blocker.ID}
+	tk, err := control.Call(context.Background(), user, api.CreateTicketRoute, n)
+	require.NoError(t, err)
+	return tk.ID
+}
+
 func TestASpecChangeIsRefusedWhileTheTicketsAgentLives(t *testing.T) {
 	t.Parallel()
 	p := testPaths(t)

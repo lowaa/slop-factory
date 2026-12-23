@@ -250,6 +250,7 @@ func (tr *ticketRoutes) detail(ctx context.Context, id ident.TicketID) (*api.Tic
 	if runs, err := tr.history.ForTicket(ctx, t.ID); err == nil {
 		roles, fallback := tr.harnessRoles(ctx, t.ID)
 		out.Harnesses = apiHarnessRuns(runs, roles, fallback)
+		out.StoppedAgent = tr.stoppedAgent(t, runs)
 	}
 	if out.Share != nil {
 		out.Share.Problem = tr.sharing.Problem(ctx, t)
@@ -261,6 +262,20 @@ func (tr *ticketRoutes) detail(ctx context.Context, id ident.TicketID) (*api.Tic
 	tr.views.withReviews(ctx, one)
 	tr.views.withWorkflow(ctx, one)
 	return &one[0], nil
+}
+
+// stoppedAgent is t's live agent among runs when t isn't slop-bot's user's,
+// which stops it; "" for none.
+func (tr *ticketRoutes) stoppedAgent(t *tickets.Ticket, runs []*state.Agent) string {
+	if t.Status.Terminal() || t.AssigneeID == tr.svc.User(ticketsvc.Me) {
+		return ""
+	}
+	for _, a := range runs {
+		if a.EndedAt == nil {
+			return string(a.ID)
+		}
+	}
+	return ""
 }
 
 // checkChange refuses what the service would take but not keep.

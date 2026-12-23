@@ -169,8 +169,8 @@ func (m *Manager) Attach(ctx context.Context, req *AttachRequest) (*Attachment, 
 // without one: a tell to an agent with open asks would answer them. A drain
 // resumes nothing until its host is back in service.
 func (m *Manager) notRunningError(id ident.AgentID, req *AttachRequest) error {
-	if m.isParked(id) && m.slots.hostDraining() {
-		return fmt.Errorf("%w: %w, and agent %s is paused until it is back in service (slop-bot uncordon)", ErrNoLiveAgent, ErrHostDraining, id)
+	if err := m.pausedError(id); err != nil {
+		return err
 	}
 	if req.Terminal == nil && m.wakeParked(id) {
 		return parkedAttachError(id)
