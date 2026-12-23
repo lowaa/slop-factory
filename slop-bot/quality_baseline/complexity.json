@@ -1,16 +1,16 @@
 {
-  "functions": 3688,
+  "functions": 3947,
   "cyclomatic": {
     "threshold": 15,
-    "mean": 3.62,
+    "mean": 3.69,
     "p90": 8,
     "max": 15,
     "over_threshold": 0
   },
   "cognitive": {
     "threshold": 20,
-    "mean": 3,
-    "p90": 8,
+    "mean": 3.06,
+    "p90": 9,
     "max": 20,
     "over_threshold": 0
   },
@@ -18,23 +18,23 @@
     {
       "file": "internal/daemon/daemon.go",
       "function": "(*Daemon).build",
-      "lines": 100,
+      "lines": 101,
       "cyclomatic": 11,
       "cognitive": 11
     },
     {
       "file": "internal/agents/resume.go",
       "function": "(*agent).resume",
-      "lines": 82,
+      "lines": 83,
       "cyclomatic": 15,
       "cognitive": 19
     },
     {
-      "file": "internal/config/effective.go",
-      "function": "(*Config).Effective",
+      "file": "internal/daemon/daemon.go",
+      "function": "(*Daemon).routes",
       "lines": 75,
-      "cyclomatic": 12,
-      "cognitive": 17
+      "cyclomatic": 3,
+      "cognitive": 3
     },
     {
       "file": "internal/agents/agent.go",
@@ -51,11 +51,11 @@
       "cognitive": 18
     },
     {
-      "file": "internal/daemon/daemon.go",
-      "function": "(*Daemon).routes",
+      "file": "internal/agents/spawn.go",
+      "function": "(*Manager).workspace",
       "lines": 63,
-      "cyclomatic": 1,
-      "cognitive": 0
+      "cyclomatic": 14,
+      "cognitive": 15
     },
     {
       "file": "internal/harness/agy/profile.go",
