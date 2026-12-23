@@ -163,7 +163,7 @@ var (
 		RPC: rpc.Of[pb.GetTicketRequest, pb.GetTicketResponse](pbconnect.TicketServiceGetTicketProcedure)}
 	UpdateTicketRoute = Route[TicketChange, Ticket]{Method: http.MethodPatch, Pattern: "/v1/tickets/{id}",
 		RPC: rpc.Of[pb.UpdateTicketRequest, pb.UpdateTicketResponse](pbconnect.TicketServiceUpdateTicketProcedure)}
-	DeleteTicketRoute = Route[None, OK]{Method: http.MethodDelete, Pattern: "/v1/tickets/{id}",
+	DeleteTicketRoute = Route[None, TicketDeleted]{Method: http.MethodDelete, Pattern: "/v1/tickets/{id}",
 		RPC: rpc.Of[pb.DeleteTicketRequest, pb.DeleteTicketResponse](pbconnect.TicketServiceDeleteTicketProcedure)}
 	AssignRoute = Route[Assign, Ticket]{Method: http.MethodPost, Pattern: "/v1/tickets/{id}/assign",
 		RPC: rpc.Of[pb.AssignTicketRequest, pb.AssignTicketResponse](pbconnect.TicketServiceAssignTicketProcedure)}

@@ -80,7 +80,7 @@ func (l *Live) changeConcurrency(ctx context.Context, by ident.Principal, ch *st
 	var overrides map[string]int
 	ch.Check = func(before, after map[string]int) ([]*state.NewEvent, error) {
 		var err error
-		if next, err = compose(l.base, after, l.def); err != nil {
+		if next, err = compose(l.base, after, l.def, l.switches); err != nil {
 			return nil, err
 		}
 		overrides = after

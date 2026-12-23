@@ -214,3 +214,36 @@ func TestWebHandover(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "replacement", b.detail(t, id).Ticket.Spec.Model)
 }
+
+func TestWebDeletionSafety(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	b := openBrowser(t, testPaths(t))
+	current := func() *pb.DeletionSetting {
+		got := b.dashboard(t).Deletion
+		require.Len(t, got, 2)
+		require.Equal(t, config.KeySafeLinkedDeletion, got[0].Key)
+		assert.Equal(t, config.KeySafeGitHubDeletion, got[1].Key)
+		return got[0]
+	}
+	before := current()
+	assert.True(t, before.On)
+	assert.Equal(t, "default", before.Source)
+	change := &pb.ChangeDeletionSafetyRequest{Expected: before, On: new(false)}
+	_, err := b.ChangeDeletionSafety(ctx, connect.NewRequest(change))
+	require.NoError(t, err)
+	now := current()
+	assert.False(t, now.On)
+	assert.Equal(t, "override", now.Source)
+	assert.False(t, b.d.live.Current().SafeLinkedDeletion(), "in force for the next delete")
+
+	_, err = b.ChangeDeletionSafety(ctx, connect.NewRequest(change))
+	assert.Equal(t, connect.CodeAborted, connect.CodeOf(err), "stale")
+	_, err = b.ChangeDeletionSafety(ctx, connect.NewRequest(&pb.ChangeDeletionSafetyRequest{Expected: current()}))
+	require.NoError(t, err)
+	now = current()
+	assert.True(t, now.On, "put back")
+	assert.Equal(t, "default", now.Source)
+	_, err = b.ChangeDeletionSafety(ctx, connect.NewRequest(&pb.ChangeDeletionSafetyRequest{Expected: &pb.DeletionSetting{Key: "private"}}))
+	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+}

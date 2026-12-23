@@ -1,0 +1,9 @@
+.deletion-safety {
+  display: grid;
+  gap: var(--space-2);
+  max-width: 40rem;
+
+  p {
+    margin: 0;
+  }
+}

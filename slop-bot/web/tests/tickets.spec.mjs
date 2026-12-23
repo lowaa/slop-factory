@@ -347,6 +347,49 @@ test.describe("ticket dialogs and drawer", () => {
     expect(api.count("DELETE", "/v1/tickets/2")).toBe(1);
   });
 
+  test("explains a safe deletion refusal and links to the Settings page", async ({ page }) => {
+    const api = mockApi([ticket({ id: "2", title: "Waited on" }), ticket({ id: "3", title: "Plain" })], {
+      deleteRefusals: {
+        2: { status: 409, code: "ticket_waited_on", error: "tickets: other tickets wait on this one: 5 waits on 2" },
+        3: { status: 403, code: "ticket_user_only", error: "only the user may do this" },
+      },
+    });
+    await api.install(page);
+    await page.goto("/");
+
+    await card(page, "2").click();
+    await page.getByTestId("ticket-drawer").getByTestId("ticket-delete").click();
+    await page.getByTestId("confirm-dialog").getByTestId("confirm-accept").click();
+    const banner = page.getByTestId("banner");
+    await expect(banner.getByTestId("banner-text")).toContainText("Couldn't delete ticket #2: tickets: other tickets wait on this one: 5 waits on 2");
+    const link = banner.getByTestId("banner-link");
+    await expect(link).toHaveText("Open Settings");
+    expect(new URL(await link.evaluate((a) => a.href)).search).toBe("?view=settings");
+    await expect(card(page, "2")).toBeVisible();
+
+    // Other refusals have nothing to change on Settings.
+    await page.getByTestId("ticket-drawer").getByTestId("drawer-close").click();
+    await card(page, "3").click();
+    await page.getByTestId("ticket-drawer").getByTestId("ticket-delete").click();
+    await page.getByTestId("confirm-dialog").getByTestId("confirm-accept").click();
+    await expect(banner.getByTestId("banner-text")).toContainText("Couldn't delete ticket #3");
+    await expect(link).toBeHidden();
+  });
+
+  test("says a GitHub issue stays when only slop-bot's copy is deleted", async ({ page }) => {
+    const note = "Deleted slop-bot's copy of o/r#2 only: the issue stays on GitHub.";
+    const api = mockApi([ticket({ id: "2", title: "An issue" })], { deleteNotes: { 2: note } });
+    await api.install(page);
+    await page.goto("/");
+
+    await card(page, "2").click();
+    await page.getByTestId("ticket-drawer").getByTestId("ticket-delete").click();
+    await page.getByTestId("confirm-dialog").getByTestId("confirm-accept").click();
+    await expect(page.getByTestId("banner-text")).toHaveText(note);
+    await expect(page.getByTestId("banner-link")).toBeHidden();
+    await expect(card(page, "2")).toBeHidden();
+  });
+
   test("deletes from the edit dialog and closes it", async ({ page }) => {
     const api = mockApi([
       ticket({ id: "1", title: "Keep me" }),

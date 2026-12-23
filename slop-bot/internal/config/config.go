@@ -70,6 +70,9 @@ type Config struct {
 	// defaultOverride says DefaultHarness is a runtime override's
 	// (WithDefaultHarness), not the file's.
 	defaultOverride bool
+	// deletionOverrides are the runtime overrides of the safe deletion
+	// settings this copy applies (WithDeletionOverrides).
+	deletionOverrides map[string]bool
 }
 
 type Web struct {
@@ -155,6 +158,12 @@ type Ticketing struct {
 	// TokenFile holds this machine's token for that server. The token isn't
 	// in the config itself, which gets shown, copied and backed up.
 	TokenFile string `yaml:"token_file"`
+	// SafeLinkedTicketDeletion refuses deleting a ticket others wait on;
+	// off, the delete unblocks them. Default true.
+	SafeLinkedTicketDeletion *bool `yaml:"safe_linked_ticket_deletion"`
+	// SafeGitHubBackedTicketDeletion refuses deleting a ticket that is a
+	// GitHub issue's copy; off, the copy alone is deleted. Default true.
+	SafeGitHubBackedTicketDeletion *bool `yaml:"safe_github_backed_ticket_deletion"`
 }
 
 // Shared reports whether other machines may work the same tickets.
@@ -499,6 +508,12 @@ func (c *Config) applyDefaults() {
 	}
 	if c.Ticketing.System == "" {
 		c.Ticketing.System = DefaultTicketing
+	}
+	if c.Ticketing.SafeLinkedTicketDeletion == nil {
+		c.Ticketing.SafeLinkedTicketDeletion = ptr(true)
+	}
+	if c.Ticketing.SafeGitHubBackedTicketDeletion == nil {
+		c.Ticketing.SafeGitHubBackedTicketDeletion = ptr(true)
 	}
 	if c.Ticketing.Shared() && c.Ticketing.TokenFile == "" {
 		c.Ticketing.TokenFile = DefaultTokenFile

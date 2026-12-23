@@ -167,6 +167,10 @@ func (e *effective) ticketing() {
 		e.add("ticketing.url", t.URL, "")
 		e.add("ticketing.token_file", t.TokenFile, "")
 	}
+	for _, key := range DeletionKeys {
+		on := *e.c.deletionField(key)
+		e.add(key, strconv.FormatBool(on), deletionNote(key, on))
+	}
 }
 
 func (e *effective) source(key string) Source {

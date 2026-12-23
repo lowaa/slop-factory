@@ -206,6 +206,7 @@ Ticket ids are as `ticket list` prints them.
 | `ticket block <id> --on <blocker>` | agent | Make a ticket wait on another. |
 | `ticket unblock <id> --on <blocker>` | agent | Lift a blocker. An agent may lift only blockers it added. |
 | `ticket cancel <id>` | agent | Cancel a ticket (agents: their own, unless it is in discussion, or one they filed). |
+| `ticket delete <id> [--yes]` | user | Delete a ticket, its comments and its history for good. `ticket cancel` is the usual way to drop a ticket, and keeps the record. It shows the ticket and asks you to type `delete`; `--yes` skips that, for scripts. An agent's token is refused. The [safe deletion settings](configuration.md#keys) refuse deleting a ticket others wait on (`ticket_waited_on`) and a GitHub issue's ticket (`ticket_github_backed`): the refusal names the setting and how to change it. With the GitHub setting off, only slop-bot's copy goes and the answer says the issue stays. |
 | `ticket refresh-reviews <id>` | user | Look the ticket's reviews up on its repos' forges now and print them. This updates the cache. The [periodic check](concepts.md#reviews) wakes the agent. |
 | `ticket move <id> --harness <name> [--model <m>] [--effort <level>]` | user | Move a started ticket to another harness: its agent stops, its worktrees and branch are kept, and a new agent starts on that harness with a handover. A blank model or effort is the new harness's default. Refused for a harness that isn't configured or built, one at its plan limit, the spec the agent already runs, an agent a person has attached, and a ticket with no live agent. See [moving a ticket](concepts.md#moving-a-ticket-to-another-harness). |
 | `ticket assign <id> [<user>\|me]` | user | Assign a ticket, by default to slop-bot's user, so an agent picks it up; with an empty user, unassign it. |
@@ -404,7 +405,7 @@ These are the commands the briefing gives agents. Users may run most too.
 | `status` | Show every agent. |
 | `tell <agent\|ticket\|user> <text>` | Message an agent (by id, or by its ticket's id) or the user. |
 | `inbox` | Read your messages. |
-| `ticket ...` | The ticket commands above, except `assign`, `refresh-reviews` and `move`. |
+| `ticket ...` | The ticket commands above, except `assign`, `delete`, `refresh-reviews` and `move`. |
 | `debt ...` | The [tech-debt log](#the-tech-debt-log) commands above. |
 
 `tell` flags:

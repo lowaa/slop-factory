@@ -29,12 +29,21 @@ type DefaultStore interface {
 	ChangeDefaultHarness(ctx context.Context, ch *state.DefaultHarnessChange) error
 }
 
+// SwitchStore is where the overrides of the config's switches, the safe
+// deletion settings, are kept (state.Settings).
+type SwitchStore interface {
+	SwitchOverrides(ctx context.Context) (map[string]bool, error)
+	ChangeSwitch(ctx context.Context, ch *state.SwitchChange) (map[string]bool, error)
+}
+
 // Options configures Load.
 type Options struct {
 	// Config is the file's, as the daemon started on it.
 	Config      *config.Config
 	Concurrency ConcurrencyStore
 	Defaults    DefaultStore
+	// Switches is nil where nothing overrides them.
+	Switches SwitchStore
 	// Events records reloads.
 	Events EventLog
 	// Loaded reports whether this daemon runs a harness: a default must
@@ -58,6 +67,7 @@ type Live struct {
 	// concurrency and def are the overrides in force over base.
 	concurrency map[string]int
 	def         string
+	switches    map[string]bool
 	// ignored are concurrency overrides state.db holds that didn't
 	// validate with the file at Load, and ignoredDefault the default
 	// override likewise: the file's values run instead (see Load).
@@ -82,7 +92,19 @@ func Load(ctx context.Context, o *Options) (*Live, error) {
 	if err != nil {
 		return nil, err
 	}
-	l := &Live{opts: o, base: o.Config, concurrency: ov, def: def}
+	var switches map[string]bool
+	if o.Switches != nil {
+		if switches, err = o.Switches.SwitchOverrides(ctx); err != nil {
+			return nil, err
+		}
+	}
+	l := &Live{opts: o, base: o.Config, concurrency: ov, def: def, switches: switches}
+	if _, err := o.Config.WithDeletionOverrides(switches); err != nil {
+		// Only OverrideSwitch writes them, and it validates the key: this is
+		// a state.db from a later slop-bot.
+		o.Logger.Warn("liveconfig: ignoring the setting overrides, running on the config file's", "overrides", switches, "err", err)
+		l.switches = nil
+	}
 	if _, err := o.Config.WithOverrides(ov); err != nil {
 		o.Logger.Warn("liveconfig: ignoring the concurrency overrides, running on the config file's limits", "overrides", ov, "err", err)
 		l.concurrency, l.ignored = nil, ov
@@ -92,7 +114,7 @@ func Load(ctx context.Context, o *Options) (*Live, error) {
 			"running on the file's default_harness", "harness", def)
 		l.def, l.ignoredDefault = "", def
 	}
-	cfg, err := compose(l.base, l.concurrency, l.def)
+	cfg, err := compose(l.base, l.concurrency, l.def, l.switches)
 	if err != nil {
 		return nil, err
 	}
@@ -101,12 +123,15 @@ func Load(ctx context.Context, o *Options) (*Live, error) {
 }
 
 // compose is base with the overrides over it.
-func compose(base *config.Config, concurrency map[string]int, def string) (*config.Config, error) {
+func compose(base *config.Config, concurrency map[string]int, def string, switches map[string]bool) (*config.Config, error) {
 	cfg, err := base.WithOverrides(concurrency)
-	if err != nil || def == "" {
+	if err == nil && def != "" {
+		cfg, err = cfg.WithDefaultHarness(def)
+	}
+	if err != nil || len(switches) == 0 {
 		return cfg, err
 	}
-	return cfg.WithDefaultHarness(def)
+	return cfg.WithDeletionOverrides(switches)
 }
 
 // Current is the config in force now.

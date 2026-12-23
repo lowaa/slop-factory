@@ -269,6 +269,15 @@ a {
     font-weight: 600;
   }
 
+  &__link {
+    color: inherit;
+    font-weight: 600;
+
+    &[hidden] {
+      display: none;
+    }
+  }
+
   &__dismiss {
     margin-left: auto;
   }

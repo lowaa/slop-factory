@@ -10,11 +10,15 @@ const TOKEN_KEY = "slopToken";
 
 export class ApiError extends Error {
   readonly status: number;
+  // The daemon's refusal code ("ticket_waited_on"), for the UI to act on a
+  // refusal without matching its text.
+  readonly code?: string;
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, code?: string) {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -48,16 +52,18 @@ export function setUnauthorizedHandler(handler: UnauthorizedHandler | null): voi
   unauthorizedHandler = handler;
 }
 
-async function errorMessage(res: Response): Promise<string> {
+async function apiError(res: Response): Promise<ApiError> {
   let fallback = res.statusText || `HTTP ${res.status}`;
+  let code: string | undefined;
   try {
-    const data = (await res.json()) as { error?: unknown; message?: unknown };
+    const data = (await res.json()) as { error?: unknown; message?: unknown; code?: unknown };
     if (typeof data?.error === "string" && data.error) fallback = data.error;
     else if (typeof data?.message === "string" && data.message) fallback = data.message;
+    if (typeof data?.code === "string" && data.code) code = data.code;
   } catch {
     // Not JSON: keep the status text.
   }
-  return fallback;
+  return new ApiError(res.status, fallback, code);
 }
 
 async function request<T>(
@@ -83,7 +89,7 @@ async function request<T>(
     return request<T>(method, path, body, false);
   }
 
-  if (!res.ok) throw new ApiError(res.status, await errorMessage(res));
+  if (!res.ok) throw await apiError(res);
   if (res.status === 204) return undefined as T;
   const text = await res.text();
   return (text ? JSON.parse(text) : undefined) as T;
@@ -104,7 +110,7 @@ async function streamRequest<T>(
     if (!saved) throw new ApiError(401, "not authenticated");
     return streamRequest<T>(path, params, false);
   }
-  if (!res.ok) throw new ApiError(res.status, await errorMessage(res));
+  if (!res.ok) throw await apiError(res);
   const text = await res.text();
   const out: T[] = [];
   for (const line of text.split("\n")) {
@@ -126,8 +132,10 @@ export const api = {
     request<Ticket>("POST", "/tickets", input),
   patchTicket: (id: string, patch: PatchTicketInput): Promise<Ticket> =>
     request<Ticket>("PATCH", ticketPath(id), patch),
-  deleteTicket: (id: string): Promise<void> =>
-    request<void>("DELETE", ticketPath(id)),
+  // The answer's note is what the user should know of the delete: that a
+  // GitHub issue stays where only slop-bot's copy went.
+  deleteTicket: (id: string): Promise<{ note?: string } | undefined> =>
+    request<{ note?: string } | undefined>("DELETE", ticketPath(id)),
   assignTicket: (id: string, assignee: string): Promise<Ticket> =>
     request<Ticket>("POST", `${ticketPath(id)}/assign`, { assignee }),
   addComment: (id: string, body: string): Promise<Comment> =>

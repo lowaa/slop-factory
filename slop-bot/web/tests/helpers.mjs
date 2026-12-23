@@ -45,6 +45,10 @@ export function mockApi(initialTickets, options = {}) {
     endedPeers: new Set(options.endedPeers || []),
     agents: clone(options.agents || []),
     activity: clone(options.activity || []),
+    // By ticket id: the daemon's refusal of its delete ({ status, code,
+    // error }), or the note its delete answers with.
+    deleteRefusals: clone(options.deleteRefusals || {}),
+    deleteNotes: clone(options.deleteNotes || {}),
   };
   const token = options.token || null;
 
@@ -180,8 +184,11 @@ export function mockApi(initialTickets, options = {}) {
         }
         if (method === "DELETE") {
           find(id);
+          const refusal = state.deleteRefusals[id];
+          if (refusal) return respond(refusal.status, { code: refusal.code, error: refusal.error });
           state.tickets = state.tickets.filter((t) => t.id !== id);
-          return respond(204);
+          const note = state.deleteNotes[id];
+          return note ? respond(200, { note }) : respond(204);
         }
       }
       if ((match = /^\/v1\/tickets\/([^/]+)\/assign$/.exec(path)) && method === "POST") {

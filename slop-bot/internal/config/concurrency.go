@@ -96,6 +96,9 @@ func (c *Config) overridden(key string) bool {
 	if key == KeyDefaultHarness {
 		return c.defaultOverride
 	}
+	if _, ok := c.deletionOverrides[key]; ok {
+		return true
+	}
 	_, ok := c.overrides[key]
 	return ok
 }

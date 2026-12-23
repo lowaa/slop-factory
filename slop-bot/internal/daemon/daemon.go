@@ -230,7 +230,7 @@ func (d *Daemon) open(ctx context.Context) error {
 		return err
 	}
 	if d.live, err = liveconfig.Load(ctx, &liveconfig.Options{
-		Config: o.Config, Concurrency: d.state.Concurrency, Defaults: d.state.Settings, Events: d.state.Events,
+		Config: o.Config, Concurrency: d.state.Concurrency, Defaults: d.state.Settings, Switches: d.state.Settings, Events: d.state.Events,
 		Loaded: d.loaded, Logger: o.Logger,
 	}); err != nil {
 		return err

@@ -58,3 +58,9 @@ type None struct{}
 type OK struct {
 	OK bool `json:"ok"`
 }
+
+// TicketDeleted is a delete's answer: Note is what the user should know of
+// it, that a GitHub issue stays where only slop-bot's copy went.
+type TicketDeleted struct {
+	Note string `json:"note,omitempty"`
+}

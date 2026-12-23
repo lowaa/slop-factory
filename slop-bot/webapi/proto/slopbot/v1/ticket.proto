@@ -232,7 +232,9 @@ message DeleteTicketRequest {
   string id = 1;
 }
 
-message DeleteTicketResponse {}
+message DeleteTicketResponse {
+  string note = 1;
+}
 
 message ReviewDecisionRequest {
   string id = 1;

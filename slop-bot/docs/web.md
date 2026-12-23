@@ -674,11 +674,16 @@ Use **Hand over agent** to change a live run. The daemon checks plan
 limits, stops the outgoing worker and keeps its worktrees for the successor.
 **Settings** shows effective concurrency limits and their sources. A reset
 removes a runtime override. Raising a limit can start work immediately.
+It also has a switch for each [safe deletion setting](configuration.md#keys),
+saying what turning it off does. A switch overrides the config file, says so,
+and can be put back to the file's value. The kanban's refusal of a delete one
+of them guards (codes `ticket_waited_on`, `ticket_github_backed`) links here.
 
 The generated management clients use the same protected Connect transport
 as reads. `ManagementService` creates and edits tickets. `TicketContextService`
 handles comments and blockers. `SchedulingService` handles assignment and
-handovers. `CapacityService` changes concurrency. Commands run as the user.
+handovers. `CapacityService` changes concurrency. `SettingsService` changes
+the safe deletion settings. Commands run as the user.
 These services omit agent credentials, raw settings, config reload,
 permission replies and discussion resolutions. The CLI continues to use the private control socket.
 

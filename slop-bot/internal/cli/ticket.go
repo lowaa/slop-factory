@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"net/url"
@@ -32,7 +33,7 @@ func (a *app) ticketCmd() *cobra.Command {
 	c.AddCommand(
 		a.ticketCreateCmd(), a.ticketListCmd(), a.ticketShowCmd(), a.ticketSetCmd(),
 		a.ticketAssignCmd(), a.ticketCommentCmd(), a.ticketBlockCmd(true), a.ticketBlockCmd(false),
-		a.ticketCancelCmd(), a.ticketRefreshReviewsCmd(), a.ticketMoveCmd(),
+		a.ticketCancelCmd(), a.ticketDeleteCmd(), a.ticketRefreshReviewsCmd(), a.ticketMoveCmd(),
 		a.ticketDecisionCmd("approve"), a.ticketDecisionCmd("request-changes"),
 	)
 	return agentCmd(c)
@@ -343,6 +344,49 @@ func (a *app) ticketCancelCmd() *cobra.Command {
 			return err
 		},
 	})
+}
+
+// errDeleteNotConfirmed is a delete the user didn't confirm.
+var errDeleteNotConfirmed = errors.New("not confirmed; the ticket wasn't deleted")
+
+// ticketDeleteCmd is the user's: the daemon refuses an agent's token, and
+// applies the safe deletion settings, as it does for the page and the MCP
+// tool.
+func (a *app) ticketDeleteCmd() *cobra.Command {
+	var yes bool
+	c := &cobra.Command{
+		Use:   "delete <id>",
+		Short: "Delete a ticket and its history for good (the user's; `ticket cancel` is the usual way to drop one)",
+		Long: "Delete a ticket, its comments and its history for good. Cancelling it (`slop-bot ticket cancel`) is " +
+			"the usual way to drop a ticket, and keeps the record. It shows the ticket and asks first. The safe " +
+			"deletion settings (ticketing.safe_linked_ticket_deletion, ticketing.safe_github_backed_ticket_deletion) " +
+			"refuse deleting a ticket others wait on, or a GitHub issue's ticket.",
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			out := &errWriter{w: cmd.OutOrStdout()}
+			if !yes {
+				t, err := call(a, cmd, api.GetTicketRoute, nil, control.Params(args[0]))
+				if err != nil {
+					return err
+				}
+				out.printf("%s %q (%s)\ntype 'delete' to delete it for good: ", t.ID, t.Title, t.Status)
+				if !confirmed(cmd.Context(), a.deps.Stdin, "delete") {
+					return errDeleteNotConfirmed
+				}
+			}
+			res, err := call(a, cmd, api.DeleteTicketRoute, nil, control.Params(args[0]))
+			if err != nil {
+				return err
+			}
+			out.printf("%s deleted\n", args[0])
+			if res.Note != "" {
+				out.printf("%s\n", res.Note)
+			}
+			return out.err
+		},
+	}
+	c.Flags().BoolVar(&yes, "yes", false, "delete without showing the ticket and asking")
+	return c
 }
 
 func (a *app) ticketDecisionCmd(action string) *cobra.Command {

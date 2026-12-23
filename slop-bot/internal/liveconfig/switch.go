@@ -1,0 +1,84 @@
+package liveconfig
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"slices"
+
+	"github.com/lowaa/slop-factory/slop-bot/internal/api"
+	"github.com/lowaa/slop-factory/slop-bot/internal/config"
+	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/tickets"
+)
+
+// DeletionSettings is the safe deletion settings in force, each with its
+// source.
+func (l *Live) DeletionSettings() []config.Setting {
+	var out []config.Setting
+	for _, s := range l.Effective() {
+		if slices.Contains(config.DeletionKeys, s.Key) {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// OverrideSwitch overrides the safe deletion setting expected names with
+// value, or puts the file's back when value is nil. Only the user may:
+// the settings guard what an agent could delete. expected is the setting
+// as the caller saw it; a change since is state.ErrConflict.
+func (l *Live) OverrideSwitch(ctx context.Context, by ident.Principal, expected *config.Setting, value *bool) error {
+	if !by.IsUser() {
+		return fmt.Errorf("%w: the safe deletion settings are the user's", tickets.ErrUserOnly)
+	}
+	if !slices.Contains(config.DeletionKeys, expected.Key) {
+		return fmt.Errorf("%w: %s isn't one (have: %v)", config.ErrInvalidDeletionOverride, expected.Key, config.DeletionKeys)
+	}
+	if l.opts.Switches == nil {
+		return fmt.Errorf("%w: nowhere to keep it", config.ErrInvalidDeletionOverride)
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	prev := setting(l.Current(), expected.Key)
+	if prev.Value != expected.Value || prev.Source != expected.Source {
+		return state.ErrConflict
+	}
+	var next *config.Config
+	var overrides map[string]bool
+	_, err := l.opts.Switches.ChangeSwitch(ctx, &state.SwitchChange{Key: expected.Key, Value: value, Check: func(before, after map[string]bool) ([]*state.NewEvent, error) {
+		var err error
+		if next, err = compose(l.base, l.concurrency, l.def, after); err != nil {
+			return nil, err
+		}
+		overrides = after
+		was, is := setting(l.Current(), expected.Key), setting(next, expected.Key)
+		if was.Value == is.Value && was.Source == is.Source {
+			return nil, nil
+		}
+		b, err := json.Marshal(&api.SettingChangedPayload{
+			By: string(state.PartyOf(by)), Key: expected.Key, Old: was.Value == "true", New: is.Value == "true", Source: string(is.Source),
+		})
+		if err != nil {
+			return nil, err
+		}
+		return []*state.NewEvent{{Type: state.EventType(api.EventSettingChanged), Payload: b}}, nil
+	}})
+	if err != nil {
+		return err
+	}
+	l.switches = overrides
+	l.cur.Store(next)
+	return nil
+}
+
+// setting is key's effective setting in c.
+func setting(c *config.Config, key string) config.Setting {
+	for _, s := range c.Effective() {
+		if s.Key == key {
+			return s
+		}
+	}
+	return config.Setting{Key: key}
+}

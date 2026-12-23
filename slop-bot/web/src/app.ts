@@ -25,6 +25,16 @@ const POLL_MS = 3000;
 interface Banner {
   kind: "refresh" | "action";
   text: string;
+  link?: { href: string; text: string };
+}
+
+// The safe deletion settings' refusals: the user changes those settings on
+// the management page's Settings, which the kanban (under /kanban/) links
+// to.
+const SAFE_DELETION_REFUSALS = new Set(["ticket_waited_on", "ticket_github_backed"]);
+
+function settingsHref(): string {
+  return new URL("../?view=settings", document.baseURI).toString();
 }
 
 interface AppState {
@@ -72,6 +82,7 @@ export class App {
   private readonly stateEl: HTMLElement;
   private readonly bannerEl: HTMLElement;
   private readonly bannerText: HTMLElement;
+  private readonly bannerLink: HTMLAnchorElement;
   private readonly overlayEl: HTMLElement;
 
   private listSeq = 0;
@@ -101,10 +112,12 @@ export class App {
     this.headerView = header.view;
 
     this.bannerText = h("span", { class: "banner__text", "data-testid": "banner-text" });
+    this.bannerLink = h("a", { class: "banner__link", "data-testid": "banner-link", hidden: true });
     this.bannerEl = h(
       "div",
       { class: "banner", "data-testid": "banner", role: "status", hidden: true },
       this.bannerText,
+      this.bannerLink,
       h(
         "button",
         {
@@ -533,6 +546,11 @@ export class App {
       return;
     }
     this.bannerText.textContent = banner.text;
+    this.bannerLink.hidden = !banner.link;
+    if (banner.link) {
+      this.bannerLink.href = banner.link.href;
+      this.bannerLink.textContent = banner.link.text;
+    }
     this.bannerEl.hidden = false;
   }
 
@@ -634,12 +652,19 @@ export class App {
       confirmLabel: "Delete ticket",
     });
     if (!confirmed) return;
+    let deleted: { note?: string } | undefined;
     try {
-      await api.deleteTicket(ticket.id);
+      deleted = await api.deleteTicket(ticket.id);
     } catch (error) {
-      this.setBanner({ kind: "action", text: `Couldn't delete ticket #${ticket.id}: ${errorText(error)}` });
+      const guarded = error instanceof ApiError && !!error.code && SAFE_DELETION_REFUSALS.has(error.code);
+      this.setBanner({
+        kind: "action",
+        text: `Couldn't delete ticket #${ticket.id}: ${errorText(error)}`,
+        link: guarded ? { href: settingsHref(), text: "Open Settings" } : undefined,
+      });
       return;
     }
+    if (deleted?.note) this.setBanner({ kind: "action", text: deleted.note });
     onDeleted?.();
     if (this.state.selectedId === ticket.id) this.closeTicket();
     await this.afterMutation();

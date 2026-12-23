@@ -41,6 +41,13 @@ kept in `state.db`, with the file left alone (see [the default
 harness](concepts.md#the-default-harness-and-reloads)); `--reset` goes back to the
 file's.
 
+The two safe deletion settings, `ticketing.safe_linked_ticket_deletion` and
+`ticketing.safe_github_backed_ticket_deletion`, have a switch each on the
+web interface's Settings page (`/?view=settings`). A switch overrides the
+file the same way, kept in `state.db`; the page shows which value is an
+override, and puts it back to the file's on request. Only you change them:
+agents have no way to.
+
 ## Reloading without a restart
 
 `slop-bot config reload` reads the file the daemon started on again and
@@ -55,6 +62,8 @@ applies these keys while it runs:
 | `debt.enabled` | The daemon checks the new default on the next agent add, even for running agents. |
 | `doctor.require` | The next `doctor` checks the new list. |
 | `host` | Tickets waiting for what the host now provides may start. One an agent already works stays with it. |
+| `ticketing.safe_linked_ticket_deletion` | The next delete goes by the new value. A switch on the Settings page stays over it. |
+| `ticketing.safe_github_backed_ticket_deletion` | The same. |
 
 A reload is refused, and nothing of it is applied, when it would:
 
@@ -100,6 +109,8 @@ Durations are Go duration strings: `15m`, `24h`, `720h`.
 | `ticketing.system` | string | `local` | Use local SQLite, [`github` for GitHub Issues](github_issues.md), or [`slop-tickets` for a server that several machines share](slop_tickets.md). |
 | `ticketing.url` | string | none | The slop-tickets server: `http://<ip>:<port>` on this machine or over Tailscale, or `https://<name>`. Required for `slop-tickets`, refused for the others. |
 | `ticketing.token_file` | path | `slop-tickets.token` beside the config file | The file with this machine's token for the server, which only you may read (`chmod 600`). The config names that file and never holds the token itself. Only for `slop-tickets`. |
+| `ticketing.safe_linked_ticket_deletion` | bool | `true` | Refuse deleting a ticket other tickets wait on, naming them. `false` deletes it and unblocks them as removing the blocker would: each gets a comment and its `unblocked` event, so their agents are told. A ticket that holds nothing up (it is done or cancelled, or so are those that wait on it) deletes either way. |
+| `ticketing.safe_github_backed_ticket_deletion` | bool | `true` | Refuse deleting a ticket that is a GitHub issue's copy (`ticketing.system: github`): close the issue on GitHub instead. `false` deletes slop-bot's copy only. The issue stays on GitHub, and the next sync that sees it change there (or another issue name it as a dependency) imports it again, under the same id, with a fresh history. |
 | `repo_roots` | list of paths | empty | Directories scanned at load/reload for immediate subdirectories that are git checkouts; each becomes a repo named after its directory unless that name/path is already in `repos`. Missing roots are skipped. |
 | `repos[].name` | string | none | The repo's name in the lookup, and part of its worktree directory name. A letter or digit first, then letters, digits, `.`, `_` or `-`; no `..`; at most 100 characters; unique. |
 | `repos[].path` | path | none | The repo's checkout on this machine. Required, and unique: two names for one checkout are refused. |

@@ -26,7 +26,7 @@ type ticketService interface {
 	Update(ctx context.Context, by ident.Principal, id ident.TicketID, ch *tickets.TicketChange, spec *ticketsvc.SpecChange) (*tickets.Ticket, error)
 	Assign(ctx context.Context, by ident.Principal, id ident.TicketID, assignee string) (*tickets.Ticket, error)
 	Comment(ctx context.Context, by ident.Principal, id ident.TicketID, body string) (*tickets.Comment, error)
-	Delete(ctx context.Context, by ident.Principal, id ident.TicketID) error
+	Delete(ctx context.Context, by ident.Principal, id ident.TicketID) (string, error)
 	AddBlocker(ctx context.Context, by ident.Principal, ticket, blocker ident.TicketID) (*tickets.BlockerChange, error)
 	RemoveBlocker(ctx context.Context, by ident.Principal, ticket, blocker ident.TicketID) (*tickets.BlockerChange, error)
 	User(id string) tickets.UserID
@@ -263,15 +263,16 @@ func (tr *ticketRoutes) update(r *control.Request, in *api.TicketChange) (*api.T
 	return &one[0], nil
 }
 
-func (tr *ticketRoutes) delete(r *control.Request, _ *api.None) (*api.OK, error) {
+func (tr *ticketRoutes) delete(r *control.Request, _ *api.None) (*api.TicketDeleted, error) {
 	id := ticketID(r)
-	if err := tr.svc.Delete(r.Context(), r.By, id); err != nil {
+	note, err := tr.svc.Delete(r.Context(), r.By, id)
+	if err != nil {
 		return nil, err
 	}
 	if tr.workflow != nil {
 		_ = tr.workflow.Delete(r.Context(), id)
 	}
-	return ok, nil
+	return &api.TicketDeleted{Note: note}, nil
 }
 
 func (tr *ticketRoutes) assign(r *control.Request, in *api.Assign) (*api.Ticket, error) {
