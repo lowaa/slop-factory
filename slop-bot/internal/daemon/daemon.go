@@ -27,6 +27,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/execx"
 	"github.com/lowaa/slop-factory/slop-bot/internal/fileinput"
 	"github.com/lowaa/slop-factory/slop-bot/internal/forge/forges"
+	"github.com/lowaa/slop-factory/slop-bot/internal/githubapi"
 	"github.com/lowaa/slop-factory/slop-bot/internal/githubhook"
 	"github.com/lowaa/slop-factory/slop-bot/internal/gitx"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/registry"
@@ -39,6 +40,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
 	"github.com/lowaa/slop-factory/slop-bot/internal/retention"
 	"github.com/lowaa/slop-factory/slop-bot/internal/reviews"
+	"github.com/lowaa/slop-factory/slop-bot/internal/sharing"
 	"github.com/lowaa/slop-factory/slop-bot/internal/shutdown"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/teamflow"
@@ -87,6 +89,9 @@ type Options struct {
 	// registry.Builtin. Tests give their own, so a harness they register
 	// doesn't leak into Builtin, where a second registration panics.
 	Registry *registry.Registry
+	// GitHub runs gh for the tickets shared there; nil is the machine's own.
+	// Tests give a fake.
+	GitHub execx.Runner
 	// TUIGrace is how long a hung-up attach's TUI gets to exit on SIGHUP
 	// before it is killed; 0 is DefaultTUIGrace.
 	TUIGrace time.Duration
@@ -137,6 +142,7 @@ type Daemon struct {
 	agents         *agents.Manager
 	reviews        *reviews.Service
 	triggers       *triggers.Service
+	sharing        *sharing.Service
 	checks         *doctor.Monitor
 	guard          *toolGuard
 	transcripts    *store.Library
@@ -355,17 +361,10 @@ func (d *Daemon) build(ctx context.Context) (*lifecycle.Group, error) {
 		d.cleanup.ActiveTickets = d.agents.RetentionHolds
 	}
 	d.triggers = triggers.New(&triggers.Options{Config: d.live, History: triggers.GitHistory{Git: git}, State: d.state, Tickets: d.tickets, User: d.user, Clock: o.Clock})
+	d.buildSharing(git)
 	checks := d.machineChecks()
 	d.wireWeb(o)
-	var chats lifecycle.Component = &lifecycle.Func{N: "orchestrators"}
-	if o.Config.Web.Enabled {
-		d.chats = orchestrator.New(&orchestrator.Options{
-			Files: files, History: d.history, Current: d.live.Current, Driver: d.chatDriver, Ticket: d.tickets.Get,
-			Worktrees: wts, Git: git, CLI: o.CLIPath,
-		})
-		d.web.Chat = chat.Service{Runtime: d.chats, History: d.history, Current: d.live.Current, Driver: d.chatDriver}
-		chats = d.chats
-	}
+	chats := d.buildChats(&files, wts, git)
 	return lifecycle.NewGroup(o.Logger,
 		&lifecycle.Func{
 			N:         "ticket feed",
@@ -397,11 +396,42 @@ func (d *Daemon) build(ctx context.Context) (*lifecycle.Group, error) {
 		&agentsComponent{manager: d.agents},
 		d.orphanedSessions(),
 		&lifecycle.Periodic{N: "repo triggers", Every: time.Hour, Clock: o.Clock, Logger: o.Logger, Run: d.triggers.Sweep},
+		// Stopped before the agents, which it tells of an issue it made.
+		&lifecycle.Periodic{N: "shared tickets", Every: sharing.SyncEvery, Clock: o.Clock, Logger: o.Logger, Run: d.sharing.Sync},
 		checks,
 		chats, d.webhookQueue(), d.web,
 		d.workflowPoll(),
 		d.leadSweep(),
 	).BoundExits(shutdown.ExitWait, o.Clock), nil
+}
+
+func (d *Daemon) buildChats(files *fileinput.Target, wts *worktree.Manager, git *gitx.Git) lifecycle.Component {
+	if !d.opts.Config.Web.Enabled {
+		return &lifecycle.Func{N: "orchestrators"}
+	}
+	d.chats = orchestrator.New(&orchestrator.Options{
+		Files: *files, History: d.history, Current: d.live.Current, Driver: d.chatDriver, Ticket: d.tickets.Get,
+		Worktrees: wts, Git: git, CLI: d.opts.CLIPath,
+	})
+	d.web.Chat = chat.Service{Runtime: d.chats, History: d.history, Current: d.live.Current, Driver: d.chatDriver}
+	return d.chats
+}
+
+// githubTimeout bounds one call to GitHub.
+const githubTimeout = 10 * time.Second
+
+func (d *Daemon) buildSharing(git *gitx.Git) {
+	runner := d.opts.GitHub
+	if runner == nil {
+		runner = execx.Exec{Timeout: githubTimeout}
+	}
+	// Without one there is no home for a text to name.
+	home, _ := os.UserHomeDir()
+	d.sharing = sharing.New(&sharing.Options{
+		Tickets: d.tickets, Store: d.state.IssueShares, Config: d.live, GitHub: &githubapi.Client{Runner: runner},
+		Projects: &githubapi.Projects{Git: git, Forges: forges.New(runner)}, Teller: d.agents, Machine: d.machine,
+		Home: home, Logger: d.opts.Logger, Clock: d.opts.Clock,
+	})
 }
 
 func (d *Daemon) wireWeb(o *Options) {
@@ -447,11 +477,11 @@ func (d *Daemon) routes() {
 		}
 	}
 	workflowOn := func() bool { return d.live.Current().Workflow.Enabled }
-	views := &views{svc: svc, workflowOn: workflowOn, reviews: d.state.Reviews, workflow: d.state.Workflow, githubProjects: githubProjects}
+	views := &views{svc: svc, workflowOn: workflowOn, reviews: d.state.Reviews, workflow: d.state.Workflow, githubProjects: githubProjects, machine: d.machine}
 	debts := debt.New(&debt.Options{Store: d.state.Debts, Tickets: ticketStatus{d.tickets}, Config: d.live})
 	tr := &ticketRoutes{svc: svc, views: views, reviews: d.reviews, mover: d.agents, history: d.state.Agents,
 		debt: debts, audits: d.triggers, workflow: d.state.Workflow, workflowSessions: d.state.WorkflowSessions,
-		cfg: d.live, notify: d.agents, decider: d.agents, images: d.artifacts, logger: o.Logger}
+		cfg: d.live, notify: d.agents, decider: d.agents, images: d.artifacts, sharing: d.sharing, logger: o.Logger}
 	tr.register(d.server)
 	(&artifactRoutes{store: d.artifacts}).register(d.server)
 	(&debtRoutes{log: debts}).register(d.server)
@@ -467,7 +497,7 @@ func (d *Daemon) routes() {
 	ar.register(d.server)
 	d.web.Actions.Manager = d.agents
 	d.web.Management = management.Service{
-		Tickets: svc, Agents: d.agents, Live: d.live, Loaded: d.harnesses.Loaded,
+		Tickets: svc, Agents: d.agents, Live: d.live, Loaded: d.harnesses.Loaded, Sharing: d.sharing,
 		Receipts: d.state.Receipts, Backend: d.backend.CursorKey,
 	}
 	d.web.Reads = reads.Service{

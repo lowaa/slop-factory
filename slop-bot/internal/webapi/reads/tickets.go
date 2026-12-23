@@ -108,6 +108,9 @@ func summary(t *api.Ticket) *pb.Ticket {
 		Background: t.Background, Parent: t.Parent, CreatedAt: stamp(t.CreatedAt),
 		UpdatedAt: stamp(t.UpdatedAt), Needs: t.Needs, UnmetNeeds: t.UnmetNeeds, WorkedOn: display(t.WorkedOn),
 	}
+	if s := t.Share; s != nil {
+		out.Share = &pb.Share{Project: s.Project, Issue: int64(s.Issue), Url: s.URL, Elsewhere: s.Elsewhere, Behind: s.Problem != ""}
+	}
 	for _, b := range t.BlockedBy {
 		out.BlockedBy = append(out.BlockedBy, ref(b))
 	}

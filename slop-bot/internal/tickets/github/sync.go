@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/lowaa/slop-factory/slop-bot/internal/githubapi"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/local"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
@@ -144,7 +145,7 @@ func (s *System) scan(ctx context.Context, r *repo) error {
 	defer unlock()
 	high := r.since
 	var first error
-	for rows, err := range eachPage[issue](ctx, s.api, r.query()) {
+	for rows, err := range githubapi.EachPage[issue](ctx, s.api, r.query()) {
 		if err != nil {
 			return err
 		}
@@ -250,7 +251,7 @@ func (s *System) lock(ctx context.Context, id ident.TicketID) (*current, error) 
 }
 
 func (s *System) refresh(ctx context.Context, c *current, n int) error {
-	if err := s.api.call(ctx, "GET", c.path, nil, c.issue); err != nil {
+	if err := s.api.Call(ctx, "GET", c.path, nil, c.issue); err != nil {
 		return err
 	}
 	if err := c.issue.check(c.repo, n); err != nil {

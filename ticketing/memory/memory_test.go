@@ -38,6 +38,7 @@ func (b *backend) SerialisesWrites() bool { return false }
 func TestConformance(t *testing.T) {
 	t.Parallel()
 	conformance.Run(t, newBackend)
+	conformance.RunSharing(t, newBackend)
 }
 
 func TestConformanceTotalOrder(t *testing.T) {

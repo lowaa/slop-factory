@@ -78,6 +78,14 @@ func RunTotalOrder(t *testing.T, nb NewBackend) {
 	run(t, nb, totalOrderTests)
 }
 
+// RunSharing runs the contract of Ticket.Share. It is apart from Run only
+// because a server built before there was sharing is still held to the rest;
+// every system in this repo runs it.
+func RunSharing(t *testing.T, nb NewBackend) {
+	t.Helper()
+	run(t, nb, shareTests)
+}
+
 func run(t *testing.T, nb NewBackend, groups ...[]test) {
 	t.Helper()
 	for _, group := range groups {

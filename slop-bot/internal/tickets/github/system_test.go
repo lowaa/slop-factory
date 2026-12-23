@@ -223,14 +223,14 @@ func TestAStoppedPollLeavesHealthAlone(t *testing.T) {
 	s := start(t, opts, f)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	s.api.runner = &stopped{script: f, stop: cancel}
+	s.api.client.Runner = &stopped{script: f, stop: cancel}
 	s.poll(ctx)
 	require.ErrorIs(t, ctx.Err(), context.Canceled, "it stopped mid-poll")
 	require.NoError(t, s.Health().Err)
 
 	// Stopped before it starts, it asks GitHub nothing: the script fails the
 	// test on a request it wasn't given.
-	s.api.runner = f
+	s.api.client.Runner = f
 	s.poll(ctx)
 	require.NoError(t, s.Health().Err)
 }

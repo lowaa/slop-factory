@@ -29,6 +29,55 @@ service SettingsService {
   rpc ChangeDeletionSafety(ChangeDeletionSafetyRequest) returns (ChangeDeletionSafetyResponse);
 }
 
+// SharingService publishes a ticket as a GitHub issue, for people who can't
+// see the tickets.
+service SharingService {
+  // PreviewShare publishes nothing.
+  rpc PreviewShare(PreviewShareRequest) returns (PreviewShareResponse);
+  rpc ShareTicket(ShareTicketRequest) returns (ShareTicketResponse);
+  rpc UnshareTicket(UnshareTicketRequest) returns (UnshareTicketResponse);
+}
+
+message PreviewShareRequest {
+  string id = 1;
+  // An issue there is already, to be used instead of a new one.
+  int64 issue = 2;
+  // Share it although its repo is private.
+  bool private_repo = 3;
+}
+
+// PreviewShareResponse is what would be published, exactly.
+message PreviewShareResponse {
+  string project = 1;
+  bool private = 2;
+  int64 issue = 3;
+  string issue_title = 4;
+  string title = 5;
+  string body = 6;
+  string comment = 7;
+  repeated string notes = 8;
+  string approval = 9;
+}
+
+message ShareTicketRequest {
+  string id = 1;
+  int64 issue = 2;
+  bool private_repo = 3;
+  // The preview's: refused when it isn't what would be published now.
+  string approval = 4;
+}
+
+message ShareTicketResponse {
+  // GitHub doesn't have it all yet; it is tried again.
+  bool pending = 1;
+}
+
+message UnshareTicketRequest {
+  string id = 1;
+}
+
+message UnshareTicketResponse {}
+
 message CreateTicketRequest {
   string request_id = 1;
   string title = 2;
