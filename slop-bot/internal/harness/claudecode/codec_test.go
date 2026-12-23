@@ -461,3 +461,34 @@ func TestNativeImageInput(t *testing.T) {
 	require.Contains(t, buf.String(), "image/png")
 	require.NotContains(t, buf.String(), "ignored")
 }
+
+// What Claude Code 2.1.356 wrote for each kind of API failure, against
+// local endpoints (testdata/README.md).
+func TestRecordedAPIFailures(t *testing.T) {
+	t.Parallel()
+	network := map[string]bool{
+		"dns": true, "refused": true, "reset": true, "cut mid-reply": true, "timeout": true, "500": true, "503": true, "529 overloaded": true,
+	}
+	limit := map[string]bool{"429": true}
+	f, err := os.Open("testdata/api_failures.jsonl")
+	require.NoError(t, err)
+	defer func() { _ = f.Close() }()
+	seen := 0
+	for d := json.NewDecoder(f); d.More(); seen++ {
+		var c struct {
+			Case    string            `json:"case"`
+			Records []json.RawMessage `json:"records"`
+		}
+		require.NoError(t, d.Decode(&c))
+		lines := make([]string, len(c.Records))
+		for i, r := range c.Records {
+			lines[i] = string(r)
+		}
+		evs := decodeAll(t, &codec{}, lines...)
+		last := evs[len(evs)-1]
+		assert.Equal(t, harness.TurnFailed, last.Outcome, c.Case)
+		assert.Equal(t, network[c.Case], last.Cause == harness.FailureNetwork, "%s: %q", c.Case, last.Cause)
+		assert.Equal(t, limit[c.Case], last.Cause == harness.FailureLimit, "%s: %q", c.Case, last.Cause)
+	}
+	assert.Equal(t, 15, seen)
+}

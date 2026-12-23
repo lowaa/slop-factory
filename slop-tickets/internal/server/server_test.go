@@ -46,7 +46,7 @@ func newRig(t *testing.T, cfg *tickets.Config) *rig {
 func (r *rig) start(t *testing.T, address string) {
 	t.Helper()
 	log := slog.New(slog.DiscardHandler)
-	store, err := local.Open(context.Background(), &local.Options{Path: r.path, Config: r.cfg, Logger: log, Clock: clock.Real{}, QueryHook: r.hold})
+	store, err := local.Open(context.Background(), &local.Options{Path: r.path, Config: r.cfg, Logger: log, Clock: clock.Real{}, QueryHook: r.hold, RequestRetention: server.Keep})
 	require.NoError(t, err)
 	s, err := server.New(&server.Options{Store: store, Logger: log, Clock: r.clock})
 	require.NoError(t, err)

@@ -70,8 +70,8 @@ func (c *Conversation) settleResent(msgs ...*harness.Message) {
 // ended applies a turn end the codec reported, returning the events it
 // makes and whether held messages are to be resent. mu is held.
 func (c *Conversation) ended(ev *harness.Event) (out []harness.Event, resend bool) {
-	c.limitWait = ev.Outcome == harness.TurnFailed && ev.Cause == harness.FailureLimit
-	held := len(c.held) > 0 && !c.limitWait
+	c.failureWait = ev.Outcome == harness.TurnFailed && ev.Cause.Waits()
+	held := len(c.held) > 0 && !c.failureWait
 	late := c.late
 	c.bridge, c.interrupted, c.late = nil, false, false
 	if held && ev.Outcome == harness.TurnCompleted && c.turns.Announced() {

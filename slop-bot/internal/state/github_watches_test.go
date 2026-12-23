@@ -2,12 +2,16 @@ package state_test
 
 import (
 	"context"
+	"log/slog"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/sqlitex/sqlitextest"
 )
@@ -152,4 +156,35 @@ func TestAnOlderGitHubWatchIsWidenedOnItsNextLook(t *testing.T) {
 	from, err = f.GitHubWatches.Since(ctx, watch, t0.Add(2*time.Hour))
 	require.NoError(t, err)
 	assert.True(t, from.Widened.Equal(t0.Add(time.Hour)), "once")
+}
+
+func TestHowAGitHubRepoIsHeardIsKept(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "state.db")
+	heard, err := state.ReadGitHubHeard(ctx, path)
+	require.NoError(t, err)
+	assert.Empty(t, heard, "no database yet")
+
+	st, err := state.Open(ctx, &state.Options{Path: path, Clock: clock.NewFake(t0), Logger: slog.New(slog.DiscardHandler)})
+	require.NoError(t, err)
+	watch := state.GitHubWatch{Repo: "app", Project: "o/app"}
+	from, err := st.GitHubWatches.Since(ctx, watch, t0)
+	require.NoError(t, err)
+	assert.Zero(t, from.Heard, "never")
+	require.NoError(t, st.GitHubWatches.Heard(ctx, "o/app", &state.GitHubHeard{Delivered: t0}))
+	from, err = st.GitHubWatches.Since(ctx, watch, t0.Add(time.Hour))
+	require.NoError(t, err)
+	assert.True(t, from.Heard.Delivered.Equal(t0))
+	assert.True(t, from.Heard.Missed.IsZero())
+
+	heard, err = state.ReadGitHubHeard(ctx, path)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]state.GitHubHeard{"app": from.Heard}, heard)
+	require.NoError(t, st.Close())
+	require.ErrorContains(t, st.GitHubWatches.Heard(ctx, "o/app", &from.Heard), "keeping how o/app is heard")
+
+	require.NoError(t, os.WriteFile(path, []byte("not a database, though long enough to be read as one"), 0o600))
+	_, err = state.ReadGitHubHeard(ctx, path)
+	require.ErrorContains(t, err, "reading how GitHub repos are heard")
 }

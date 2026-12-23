@@ -127,6 +127,8 @@ func (c *codec) Decode(line []byte, w *rpcdriver.Wire) ([]harness.Event, error) 
 		return []harness.Event{{Kind: harness.Text, Text: m.Text}}, nil
 	case "limit":
 		return []harness.Event{{Kind: harness.LimitReport, Limit: m.limit()}}, nil
+	case "reconnecting":
+		return []harness.Event{{Kind: harness.Reconnecting, Text: m.Text}}, nil
 	case "warning":
 		return []harness.Event{{Kind: harness.Warning, Text: m.Text}}, nil
 	case "usage":

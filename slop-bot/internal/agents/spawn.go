@@ -441,8 +441,12 @@ func (m *Manager) takeOn(ctx context.Context, a *agent, s *session) error {
 // it ran; nil is none.
 func (m *Manager) restore(rec *state.Agent, sess *started, with func(c *agentfsm.Ctx), extra ...agentfsm.State) (*agent, error) {
 	leaf, ok := agentfsm.FromAgentState(rec.State)
-	if rec.State == state.StateIdle && rec.LimitWait {
+	switch {
+	case rec.State != state.StateIdle:
+	case rec.LimitWait:
 		leaf = agentfsm.LimitWait
+	case rec.NetworkRetryAt != nil:
+		leaf = agentfsm.NetworkWait
 	}
 	if !ok {
 		return nil, fmt.Errorf("agents: agent %s's recorded state %q isn't one it runs in", rec.ID, rec.State)
@@ -462,7 +466,13 @@ func (m *Manager) restore(rec *state.Agent, sess *started, with func(c *agentfsm
 func persistedOf(rec *state.Agent) agentfsm.Persisted {
 	p := agentfsm.Persisted{
 		State: rec.State, Decl: agentfsm.Declared(rec.Declared), Summary: rec.DeclaredSummary, HoldsSlot: rec.HoldsSlot, LimitWait: rec.LimitWait,
-		Nudges: rec.Nudges, Recoveries: rec.Recoveries, BlockedTold: rec.BlockedTold,
+		Nudges: rec.Nudges, Recoveries: rec.Recoveries, BlockedTold: rec.BlockedTold, NetworkTries: rec.NetworkTries,
+	}
+	if rec.NetworkSince != nil {
+		p.NetworkSince = *rec.NetworkSince
+	}
+	if rec.NetworkRetryAt != nil {
+		p.NetworkRetryAt = *rec.NetworkRetryAt
 	}
 	if rec.ParkedAt != nil {
 		p.ParkedAt = *rec.ParkedAt

@@ -145,6 +145,7 @@ Agent states:
 | `discussion` | raised a `discuss` |
 | `waiting_merge` | said `ready-to-merge` |
 | `limit_wait` | the plan interrupted a turn. The agent waits for the [hold](#plan-limit-holds) and a free slot |
+| `network_wait` | the harness couldn't reach its API, so the turn failed. slop-bot [tries it again](#when-the-network-drops) by itself |
 | `stalled` | needs a person after too many nudges, another kind of turn failure, or silence mid-turn |
 | `attached` | a person has taken over in the harness's TUI (see [attach](#attach-and-hand-back)) |
 | `released` | handed to a person with `attach --no-resume`, or given up on (see below) |
@@ -215,14 +216,14 @@ It has three parallel regions:
 
 | Region | What it is | Leaves |
 | --- | --- | --- |
-| **Activity** | what the agent is doing or waiting on. The only persisted one: its leaf is the state in the table above (`AwaitingPermission` is recorded as `waiting_user`, and restored as `WaitingUser`. A `LimitWait` is stored as `idle` with a flag in `agent_runs`). | `Starting`; `Refining`, `Working`, `AwaitingPermission`; `Idle`, `WaitingUser`, `Discussion`, `WaitingMerge`, `LimitWait`, `Stalled`; `Attached`; `Exited`, `Crashed`; `Released`, `Done` |
+| **Activity** | what the agent is doing or waiting on. The only persisted one: its leaf is the state in the table above (`AwaitingPermission` is recorded as `waiting_user`, and restored as `WaitingUser`. A `LimitWait` or a `NetworkWait` is stored as `idle`, told apart in `agent_runs`). | `Starting`; `Refining`, `Working`, `AwaitingPermission`; `Idle`, `WaitingUser`, `Discussion`, `WaitingMerge`, `LimitWait`, `NetworkWait`, `Stalled`; `Attached`; `Exited`, `Crashed`; `Released`, `Done` |
 | **Lifecycle** | an attach, a finish, a park, the daemon's stop or an end under way. Memory only. | `LifeLive`, `Attaching`, `Finishing`, `Parking`, `Parked`, `Stopping`; `EndUnderWay`, `Over` |
 | **Turn** | the conversation's turn, and the fetch of the facts its end settles on. Memory only. | `NoTurn`, `Turning`, `Settling` |
 
 Activity groups its leaves, so a rule is stated once for the group: `Live`
 (everything running: `Busy` is `Refining`, `Working` and `AwaitingPermission`, a turn held up on a
-[permission ask](#permission-asks), `Between` the six
-waiting states), `Dead` (`Exited`, `Crashed`) and `Ended` (`Released`,
+[permission ask](#permission-asks), `Between` the seven
+waiting states, of which `HarnessWait` is `LimitWait` and `NetworkWait`), `Dead` (`Exited`, `Crashed`) and `Ended` (`Released`,
 `Done`). Lifecycle's `Ending` is `EndUnderWay` and `Over`: entering `Ended`
 asks the owner for the end's work (`RunEnd`: the worktrees cleaned up, then
 the end's records), and its `EndWorkDone` makes the agent `Over`, after which
@@ -232,9 +233,9 @@ its actor stops once its last writes land. What moves between them:
   `working`, by the ticket's status. A person's turn in a joined session
   leaves it `attached`.
 - **A turn ends** (`TurnEnded`): the Turn region enters `Settling`. A plan
-  rejection settles immediately, before the harness can exit. Other turns
-  fetch the ticket and message facts first. A declared `done` takes priority,
-  followed by a plan wait. Otherwise the agent handles pending messages, then
+  rejection or a lost network settles immediately, before the harness can
+  exit. Other turns fetch the ticket and message facts first. A declared
+  `done` takes priority, followed by a plan or network wait. Otherwise the agent handles pending messages, then
   open asks, a discussion, a declared merge, an interruption, a failed turn
   (`stalled`), blockers (`idle`), and last a nudge. That is the order of
   [declarations, nudges and stalls](#declarations-nudges-and-stalls).
@@ -908,6 +909,32 @@ default (see [the default harness](#the-default-harness-and-reloads)).
 `slop-bot ticket move` takes a started one to another harness by hand, and
 `agents.auto_move` does it for you after a hold has lasted long enough: see
 [moving a ticket](#moving-a-ticket-to-another-harness).
+
+## When the network drops
+
+A turn that failed only because the harness couldn't reach its API is tried
+again by slop-bot itself. That is a DNS failure, a connection refused, reset
+or cut off, a timeout, or the API answering that it is down or overloaded (a
+5xx). The agent is told its turn was cut off, and to carry on.
+
+- The first retry comes within 30 seconds. Each failure in a row doubles the
+  wait, up to 10 minutes, for as long as the outage lasts. Every wait is
+  shortened by a random part of up to half, so agents that failed together
+  don't all come back at once. A tool call, or a turn that ends any other
+  way, starts the count afresh.
+- Meanwhile the agent is in `network_wait`. It holds no slot, its messages
+  wait in its inbox, and it isn't stalled. `slop-bot status` says "waiting for
+  the network, next try in 2m" (`network_since` and `next_try_at` in
+  `-o json`). The wait survives a daemon restart, or the harness exiting.
+- Codex doesn't end its turn when it can't connect at all: it keeps trying,
+  at most a minute apart. The agent stays in its turn, with its slot, and
+  `status` says "waiting for the network, trying now".
+- After an hour the user is told once for the host, not once per agent.
+
+A lost login, a refused request, a certificate that isn't trusted, a usage
+limit, or a failure slop-bot can't place is not retried: the agent stalls, or
+[waits for its plan](#plan-limit-holds). `pi` and `agy` don't say what kind of
+failure ended a turn, so theirs stall too.
 
 ## Moving a ticket to another harness
 

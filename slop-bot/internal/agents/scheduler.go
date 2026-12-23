@@ -414,15 +414,26 @@ func (m *Manager) syncWorktrees(r *agent, a *state.Agent, t *tickets.Ticket) {
 }
 
 func (m *Manager) serveWaiting(r *agent) {
-	if !r.status.Load().LimitWait {
+	st := r.status.Load()
+	if !st.LimitWait && st.NetworkRetryAt.IsZero() {
 		r.post(agentfsm.SlotServed{When: r.now()})
 		return
 	}
-	if until, held := m.heldUntil(r.harness); held {
-		m.wakeAt(until)
-	} else if m.slots.canRetryLimit(r) {
-		r.post(agentfsm.LimitCleared{When: r.now()})
+	if st.LimitWait {
+		if until, held := m.heldUntil(r.harness); held {
+			m.wakeAt(until)
+			return
+		}
 	}
+	// watchNetwork wakes the scheduler for a network retry not yet due.
+	if !m.slots.canRetry(r) {
+		return
+	}
+	if st.LimitWait {
+		r.post(agentfsm.LimitCleared{When: r.now()})
+		return
+	}
+	r.post(agentfsm.NetworkRetry{When: r.now()})
 }
 
 func (m *Manager) evaluate(ctx context.Context) {
@@ -434,6 +445,7 @@ func (m *Manager) evaluate(ctx context.Context) {
 		return
 	}
 	m.autoMove(ctx)
+	m.watchNetwork(ctx)
 	var background []ident.AgentID
 	for _, id := range m.slots.waiting() {
 		if a, ok := m.agentOf(id); ok && m.background.has(a.ticket) {

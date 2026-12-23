@@ -36,7 +36,12 @@ const (
 	WaitingUser
 	Discussion
 	WaitingMerge
+	// HarnessWait is a turn that failed for want of the harness's API, which
+	// slop-bot tries again itself: LimitWait once the plan allows, NetworkWait
+	// once its retry is due.
+	HarnessWait
 	LimitWait
+	NetworkWait
 	Stalled
 	Attached
 	Dead
@@ -72,7 +77,7 @@ const (
 var stateNames = [...]string{
 	Agent: "Agent", Activity: "Activity", Live: "Live", Starting: "Starting", Busy: "Busy",
 	Refining: "Refining", Working: "Working", AwaitingPermission: "AwaitingPermission", BusyChoice: "BusyChoice", Between: "Between", Idle: "Idle",
-	WaitingUser: "WaitingUser", Discussion: "Discussion", WaitingMerge: "WaitingMerge", Stalled: "Stalled", LimitWait: "LimitWait",
+	WaitingUser: "WaitingUser", Discussion: "Discussion", WaitingMerge: "WaitingMerge", Stalled: "Stalled", HarnessWait: "HarnessWait", LimitWait: "LimitWait", NetworkWait: "NetworkWait",
 	Attached: "Attached", Dead: "Dead", Exited: "Exited", Crashed: "Crashed", Ended: "Ended",
 	Released: "Released", Done: "Done", Lifecycle: "Lifecycle",
 	Overridable: "Overridable", LifeLive: "LifeLive", Attaching: "Attaching", Finishing: "Finishing",
@@ -104,19 +109,21 @@ var persisted = map[State]state.AgentState{
 	Discussion:         state.StateDiscussion,
 	WaitingMerge:       state.StateWaitingMerge,
 	Stalled:            state.StateStalled,
-	// agent_runs.limit_wait distinguishes this from an ordinary idle.
-	LimitWait: state.StateIdle,
-	Attached:  state.StateAttached,
-	Exited:    state.StateExited,
-	Crashed:   state.StateCrashed,
-	Released:  state.StateReleased,
-	Done:      state.StateDone,
+	// agent_runs tells these from an ordinary idle: limit_wait, and
+	// network_retry_at.
+	LimitWait:   state.StateIdle,
+	NetworkWait: state.StateIdle,
+	Attached:    state.StateAttached,
+	Exited:      state.StateExited,
+	Crashed:     state.StateCrashed,
+	Released:    state.StateReleased,
+	Done:        state.StateDone,
 }
 
 var fromPersisted = func() map[state.AgentState]State {
 	out := make(map[state.AgentState]State, len(persisted))
 	for s, a := range persisted {
-		if s != AwaitingPermission && s != LimitWait {
+		if s != AwaitingPermission && s != LimitWait && s != NetworkWait {
 			out[a] = s
 		}
 	}

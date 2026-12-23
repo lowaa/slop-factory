@@ -400,7 +400,7 @@ func (d *Daemon) build(ctx context.Context) (*lifecycle.Group, error) {
 		&lifecycle.Periodic{N: "repo triggers", Every: time.Hour, Clock: o.Clock, Logger: o.Logger, Run: d.triggers.Sweep},
 		// Stopped before the agents, which it tells of an issue it made.
 		&lifecycle.Periodic{N: "shared tickets", Every: sharing.SyncEvery, Clock: o.Clock, Logger: o.Logger, Run: d.sharing.Sync},
-		&lifecycle.Periodic{N: "github watch", Every: githubwatch.Every, Clock: o.Clock, Logger: o.Logger, Run: d.watcher.Poll},
+		&lifecycle.Periodic{N: "github watch", Every: d.watcher.Tick(), Clock: o.Clock, Logger: o.Logger, Run: d.watcher.Poll, Wake: d.watcher.Wake()},
 		checks,
 		chats, d.webhookQueue(), d.web,
 		d.workflowPoll(),
@@ -434,6 +434,7 @@ func (d *Daemon) buildSharing(git *gitx.Git) {
 	projects := &githubapi.Projects{Git: git, Forges: forges.New(runner)}
 	d.watcher = githubwatch.New(&githubwatch.Options{
 		Config: d.live, Store: d.state.GitHubWatches, Shares: d.state.IssueShares, GitHub: client, Projects: projects,
+		Webhook:  d.opts.Config.Web.TakesWebhooks(),
 		TellUser: d.agents.TellUser, Told: d.agents.UserTold, Logger: d.opts.Logger, Clock: d.opts.Clock,
 	})
 	d.sharing = sharing.New(&sharing.Options{

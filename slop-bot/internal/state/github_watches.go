@@ -2,7 +2,10 @@ package state
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"time"
 
 	"github.com/uptrace/bun"
@@ -48,6 +51,15 @@ type GitHubFrom struct {
 	// Widened is when the watch began telling of new issues, pull requests,
 	// their events and commits, the kinds added after comments.
 	Widened time.Time
+	Heard   GitHubHeard
+}
+
+// GitHubHeard is how a project's webhook has done. A time is zero for never.
+type GitHubHeard struct {
+	// Delivered is when its last delivery about something watched came.
+	Delivered time.Time
+	// Missed is when a poll last found what no delivery had announced.
+	Missed time.Time
 }
 
 type githubWatchRow struct {
@@ -57,6 +69,9 @@ type githubWatchRow struct {
 	Repo    string `bun:"repo"`
 	Since   int64  `bun:"since"`
 	Widened int64  `bun:"widened"`
+
+	DeliveredAt int64 `bun:"delivered_at"`
+	MissedAt    int64 `bun:"missed_at"`
 }
 
 type githubHeadRow struct {
@@ -73,6 +88,24 @@ type githubSeenRow struct {
 	Project   string `bun:"project,pk"`
 	Item      string `bun:"item,pk"`
 	WrittenAt int64  `bun:"written_at"`
+}
+
+func (r *githubWatchRow) heard() GitHubHeard {
+	return GitHubHeard{Delivered: timeOrNever(r.DeliveredAt), Missed: timeOrNever(r.MissedAt)}
+}
+
+func timeOrNever(at int64) time.Time {
+	if at == 0 {
+		return time.Time{}
+	}
+	return ms.Decode(at)
+}
+
+func neverOrTime(t time.Time) int64 {
+	if t.IsZero() {
+		return 0
+	}
+	return ms.Encode(t)
 }
 
 // GitHubWatches keeps how far each watched project has been read.
@@ -132,7 +165,44 @@ func (g *GitHubWatches) Since(ctx context.Context, w GitHubWatch, now time.Time)
 	if err != nil {
 		return nil, fmt.Errorf("state: reading the watch of %s: %w", w.Project, err)
 	}
-	return &GitHubFrom{Since: ms.Decode(row.Since), Widened: ms.Decode(row.Widened)}, nil
+	return &GitHubFrom{Since: ms.Decode(row.Since), Widened: ms.Decode(row.Widened), Heard: row.heard()}, nil
+}
+
+// Heard keeps how project's webhook has done.
+func (g *GitHubWatches) Heard(ctx context.Context, project string, h *GitHubHeard) error {
+	err := g.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
+		_, err := tx.NewUpdate().Model((*githubWatchRow)(nil)).Set("delivered_at = ?", neverOrTime(h.Delivered)).
+			Set("missed_at = ?", neverOrTime(h.Missed)).Where("project = ?", project).Exec(ctx)
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("state: keeping how %s is heard: %w", project, err)
+	}
+	return nil
+}
+
+// ReadGitHubHeard is how each watched repo's webhook has done, by the repo's
+// name, from the state database at path, which it neither creates nor
+// migrates. A repo not read yet isn't in it.
+func ReadGitHubHeard(ctx context.Context, path string) (map[string]GitHubHeard, error) {
+	out := map[string]GitHubHeard{}
+	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
+		return out, nil
+	}
+	err := sqlitex.ReadFile(ctx, path, func(ctx context.Context, q sqlitex.Q) error {
+		var rows []githubWatchRow
+		if err := q.NewSelect().Model(&rows).Scan(ctx); err != nil {
+			return err
+		}
+		for i := range rows {
+			out[rows[i].Repo] = rows[i].heard()
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("state: reading how GitHub repos are heard: %w", err)
+	}
+	return out, nil
 }
 
 // Heads are project's open pull requests' heads, as the last look found

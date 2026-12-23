@@ -752,3 +752,59 @@ func TestNativeImageInput(t *testing.T) {
 	require.Contains(t, buf.String(), "image/png")
 	require.NotContains(t, buf.String(), "ignored")
 }
+
+// What codex app-server sent for each kind of API failure, against local
+// endpoints (testdata/README.md). Unable to connect at all, it never ends
+// the turn: it says over and over that it is waiting for the network.
+func TestRecordedAPIFailures(t *testing.T) {
+	t.Parallel()
+	network := map[string]bool{
+		"reset": true, "cut mid-reply": true, "reset mid-reply": true, "silent mid-reply": true, "500": true, "503": true, "529 overloaded": true,
+	}
+	waits := map[string]bool{"waiting for the network": true, "refused": true}
+	lines := readLines(t, "testdata/api_failures.jsonl")
+	require.Len(t, lines, 14)
+	for _, line := range lines {
+		var c struct {
+			Case    string            `json:"case"`
+			Records []json.RawMessage `json:"records"`
+		}
+		require.NoError(t, json.Unmarshal(line, &c))
+		f := newFixture(t, nil)
+		var evs []harness.Event
+		for _, r := range c.Records {
+			got, err := f.decode(r)
+			require.NoError(t, err)
+			evs = append(evs, got...)
+		}
+		last := evs[len(evs)-1]
+		if waits[c.Case] {
+			require.Greater(t, len(evs), 2, c.Case)
+			for _, ev := range evs[1:] {
+				assert.Equal(t, harness.Reconnecting, ev.Kind, c.Case)
+			}
+			continue
+		}
+		assert.Equal(t, harness.TurnFailed, last.Outcome, c.Case)
+		want := harness.FailureCause("")
+		if network[c.Case] {
+			want = harness.FailureNetwork
+		}
+		assert.Equal(t, want, last.Cause, c.Case)
+	}
+}
+
+// An error the API itself streamed opens as a lost connection does.
+func TestAStreamedErrorIsNotALostConnection(t *testing.T) {
+	t.Parallel()
+	c := &codec{}
+	for _, text := range []string{
+		"stream disconnected before completion: Rate limit reached for the model. Please try again in 11s.",
+		"stream disconnected before completion: Incomplete response returned, reason: content_filter",
+		"error sending request",
+	} {
+		assert.Empty(t, c.failed(text, protocol.CodexErrorInfoOther).Cause, text)
+	}
+	assert.Empty(t, c.failed("x", map[string]any{"activeTurnNotSteerable": map[string]any{}}).Cause)
+	assert.Equal(t, harness.FailureNetwork, c.failed("busy", protocol.CodexErrorInfoServerOverloaded).Cause)
+}
