@@ -117,7 +117,7 @@ func TestUnreadMessagesAreCountedApartAndStayUnread(t *testing.T) {
 	ours := send(state.UserParty, state.KindSystem, "ticket 9 won't be scheduled: no such harness")
 	_, err := msgs.Ask(ctx, &state.NewAsk{From: "a1", Question: "Which colour?"})
 	require.NoError(t, err)
-	reminder := send("a1", state.KindSystem, "Reminder: agent a1 asked 1h ago:\n> Which colour?")
+	reminder := send("a1", state.KindSystem, "Reminder: agent a1 is still waiting for an answer:\n> Which colour?\n`slop-bot asks` lists the open questions")
 	before, err := msgs.Unread(ctx, state.UserParty)
 	require.NoError(t, err)
 
@@ -137,7 +137,7 @@ func TestUnreadMessagesAreCountedApartAndStayUnread(t *testing.T) {
 	assert.Equal(t, s.ticket, a.Unread[1].Ticket)
 	assert.Equal(t, stalled, a.Unread[1].Text)
 	assert.Empty(t, a.Unread[4].Agent, "slop-bot's own notice is no agent's")
-	assert.Equal(t, "Reminder: agent a1 asked 1h ago:", a.Unread[5].Text, "only the first line: it quotes the ask below")
+	assert.Equal(t, "Reminder: agent a1 is still waiting for an answer:", a.Unread[5].Text, "only the first line: it quotes the ask below")
 
 	_ = attentionOf(t, s)
 	after, err := msgs.Unread(ctx, state.UserParty)
