@@ -60,13 +60,10 @@ func (s *System) GetWorkflow(ctx context.Context, id ident.TicketID) (*tickets.W
 // a workflow, and it always starts at the first stage with only the lead and
 // links recorded; a later stage/context is an import (ImportWorkflow).
 func (s *System) EnsureWorkflow(ctx context.Context, by ident.Principal, w *tickets.Workflow) (*tickets.Workflow, error) {
-	if !by.Valid() {
-		return nil, fmt.Errorf("%w: %s", tickets.ErrInvalidPrincipal, by)
+	if err := tickets.CheckWorkflowUser(by, "create"); err != nil {
+		return nil, err
 	}
-	if !by.IsUser() {
-		return nil, fmt.Errorf("%w: only the user may create a workflow", tickets.ErrUserOnly)
-	}
-	clean, err := ensureWorkflowInput(w)
+	clean, err := tickets.PrepareNewWorkflow(w)
 	if err != nil {
 		return nil, err
 	}
@@ -78,11 +75,8 @@ func (s *System) EnsureWorkflow(ctx context.Context, by ident.Principal, w *tick
 // may call it, and it never overwrites an existing row or moves the ticket's
 // own status.
 func (s *System) ImportWorkflow(ctx context.Context, by ident.Principal, w *tickets.Workflow) (*tickets.Workflow, error) {
-	if !by.Valid() {
-		return nil, fmt.Errorf("%w: %s", tickets.ErrInvalidPrincipal, by)
-	}
-	if !by.IsUser() {
-		return nil, fmt.Errorf("%w: only the user may import a workflow", tickets.ErrUserOnly)
+	if err := tickets.CheckWorkflowUser(by, "import"); err != nil {
+		return nil, err
 	}
 	if err := tickets.CheckWorkflow(w); err != nil {
 		return nil, err
@@ -121,7 +115,7 @@ func (s *System) writeWorkflowOnce(ctx context.Context, tx *sqlitex.Tx, a *actor
 			return &done{TicketID: n}, nil
 		}
 		if syncStatus {
-			if err := s.syncWorkflowStatus(ctx, workflowStatusSync{tx: tx, a: a, by: by, n: n, parent: workflowParent(w)}, w.Stage); err != nil {
+			if err := s.syncWorkflowStatus(ctx, workflowStatusSync{tx: tx, a: a, by: by, n: n, parent: tickets.WorkflowParent(w)}, w.Stage); err != nil {
 				return nil, err
 			}
 		}
@@ -138,35 +132,6 @@ type workflowStatusSync struct {
 	by     ident.Principal
 	n      int64
 	parent ident.TicketID
-}
-
-func ensureWorkflowInput(w *tickets.Workflow) (*tickets.Workflow, error) {
-	if w == nil {
-		return nil, fmt.Errorf("%w: workflow is required", tickets.ErrInvalid)
-	}
-	var initial tickets.Stage
-	switch w.Ctx.Kind {
-	case tickets.WorkflowTask:
-		initial = tickets.StageDevReady
-	case tickets.WorkflowEpic:
-		initial = tickets.StageLeadIntake
-	default:
-		return nil, fmt.Errorf("%w: unknown workflow kind %q", tickets.ErrInvalid, w.Ctx.Kind)
-	}
-	if w.Stage != initial {
-		return nil, fmt.Errorf("%w: a %s workflow starts at %s, not %s; use ImportWorkflow for a later stage",
-			tickets.ErrInvalid, w.Ctx.Kind, initial, w.Stage)
-	}
-	clean := *w
-	clean.Ctx = tickets.WorkflowCtx{Kind: w.Ctx.Kind, Lead: w.Ctx.Lead}
-	return &clean, nil
-}
-
-func workflowParent(w *tickets.Workflow) ident.TicketID {
-	if w.Parent != "" {
-		return w.Parent
-	}
-	return w.Epic
 }
 
 func (s *System) ensureWorkflow(ctx context.Context, tx *sqlitex.Tx, n int64, w *tickets.Workflow) (bool, error) {
@@ -225,7 +190,7 @@ func (s *System) ChangeWorkflow(ctx context.Context, by ident.Principal, id iden
 		if err != nil {
 			return err
 		}
-		if err := tickets.CheckWorkflowCaller(by, id, workflowParent(wf), wf.Ctx.Lead, change.Event); err != nil {
+		if err := tickets.CheckWorkflowCaller(by, id, tickets.WorkflowParent(wf), wf.Ctx.Lead, change.Event); err != nil {
 			return err
 		}
 		d, err := s.once(ctx, tx, func() (*done, error) {
@@ -265,7 +230,7 @@ func (s *System) changeWorkflow(ctx context.Context, tx *sqlitex.Tx, a *actor, b
 	if err != nil {
 		return nil, err
 	}
-	if err := s.syncWorkflowStatus(ctx, workflowStatusSync{tx: tx, a: a, by: by, n: n, parent: workflowParent(wf)}, step.Stage); err != nil {
+	if err := s.syncWorkflowStatus(ctx, workflowStatusSync{tx: tx, a: a, by: by, n: n, parent: tickets.WorkflowParent(wf)}, step.Stage); err != nil {
 		return nil, err
 	}
 	ctxJSON := encodeWorkflowCtx(*step.Ctx)

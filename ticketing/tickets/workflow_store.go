@@ -179,3 +179,49 @@ func callerString(a Actor) string {
 		return "unknown"
 	}
 }
+
+// PrepareNewWorkflow validates an ordinary EnsureWorkflow input: it always
+// starts a task at dev_ready or an epic at lead_intake and records only the
+// lead and links, dropping any other context.
+func PrepareNewWorkflow(w *Workflow) (*Workflow, error) {
+	if w == nil {
+		return nil, fmt.Errorf("%w: workflow is required", ErrInvalid)
+	}
+	var initial Stage
+	switch w.Ctx.Kind {
+	case WorkflowTask:
+		initial = StageDevReady
+	case WorkflowEpic:
+		initial = StageLeadIntake
+	default:
+		return nil, fmt.Errorf("%w: unknown workflow kind %q", ErrInvalid, w.Ctx.Kind)
+	}
+	if w.Stage != initial {
+		return nil, fmt.Errorf("%w: a %s workflow starts at %s, not %s; use ImportWorkflow for a later stage",
+			ErrInvalid, w.Ctx.Kind, initial, w.Stage)
+	}
+	clean := *w
+	clean.Ctx = WorkflowCtx{Kind: w.Ctx.Kind, Lead: w.Ctx.Lead}
+	return &clean, nil
+}
+
+// WorkflowParent is the parent ticket a task's workflow belongs to: Parent,
+// or its epic when Parent is empty.
+func WorkflowParent(w *Workflow) ident.TicketID {
+	if w.Parent != "" {
+		return w.Parent
+	}
+	return w.Epic
+}
+
+// CheckWorkflowUser allows only the authenticated user to create or import a
+// workflow row.
+func CheckWorkflowUser(by ident.Principal, verb string) error {
+	if !by.Valid() {
+		return fmt.Errorf("%w: %s", ErrInvalidPrincipal, by)
+	}
+	if !by.IsUser() {
+		return fmt.Errorf("%w: only the user may %s a workflow", ErrUserOnly, verb)
+	}
+	return nil
+}

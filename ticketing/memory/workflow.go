@@ -29,13 +29,10 @@ func (s *Store) GetWorkflow(_ context.Context, id ident.TicketID) (*tickets.Work
 // EnsureWorkflow implements tickets.TicketingSystem. Only the user creates a
 // workflow, at the first stage with only the lead and links recorded.
 func (s *Store) EnsureWorkflow(_ context.Context, by ident.Principal, w *tickets.Workflow) (*tickets.Workflow, error) {
-	if !by.Valid() {
-		return nil, fmt.Errorf("%w: %s", tickets.ErrInvalidPrincipal, by)
+	if err := tickets.CheckWorkflowUser(by, "create"); err != nil {
+		return nil, err
 	}
-	if !by.IsUser() {
-		return nil, fmt.Errorf("%w: only the user may create a workflow", tickets.ErrUserOnly)
-	}
-	clean, err := ensureWorkflowInput(w)
+	clean, err := tickets.PrepareNewWorkflow(w)
 	if err != nil {
 		return nil, err
 	}
@@ -49,7 +46,7 @@ func (s *Store) EnsureWorkflow(_ context.Context, by ident.Principal, w *tickets
 	if _, ok := s.workflows[n]; !ok {
 		// Creation's initial stage always maps to open; a blocked-ticket check
 		// cannot refuse open, only a transition we ignore, so sync cannot fail.
-		_ = s.syncWorkflowStatus(a, by, n, workflowParent(clean), clean.Stage)
+		_ = s.syncWorkflowStatus(a, by, n, tickets.WorkflowParent(clean), clean.Stage)
 		s.insertWorkflow(n, clean)
 		s.emit(a, tickets.EventWorkflow, n)
 	}
@@ -60,11 +57,8 @@ func (s *Store) EnsureWorkflow(_ context.Context, by ident.Principal, w *tickets
 // stage with its context, for migrations only. Only the user may call it; it
 // never overwrites a row or moves the ticket's own status.
 func (s *Store) ImportWorkflow(_ context.Context, by ident.Principal, w *tickets.Workflow) (*tickets.Workflow, error) {
-	if !by.Valid() {
-		return nil, fmt.Errorf("%w: %s", tickets.ErrInvalidPrincipal, by)
-	}
-	if !by.IsUser() {
-		return nil, fmt.Errorf("%w: only the user may import a workflow", tickets.ErrUserOnly)
+	if err := tickets.CheckWorkflowUser(by, "import"); err != nil {
+		return nil, err
 	}
 	if err := tickets.CheckWorkflow(w); err != nil {
 		return nil, err
@@ -100,35 +94,6 @@ func (s *Store) insertWorkflow(n int, w *tickets.Workflow) {
 	}}
 }
 
-func ensureWorkflowInput(w *tickets.Workflow) (*tickets.Workflow, error) {
-	if w == nil {
-		return nil, fmt.Errorf("%w: workflow is required", tickets.ErrInvalid)
-	}
-	var initial tickets.Stage
-	switch w.Ctx.Kind {
-	case tickets.WorkflowTask:
-		initial = tickets.StageDevReady
-	case tickets.WorkflowEpic:
-		initial = tickets.StageLeadIntake
-	default:
-		return nil, fmt.Errorf("%w: unknown workflow kind %q", tickets.ErrInvalid, w.Ctx.Kind)
-	}
-	if w.Stage != initial {
-		return nil, fmt.Errorf("%w: a %s workflow starts at %s, not %s; use ImportWorkflow for a later stage",
-			tickets.ErrInvalid, w.Ctx.Kind, initial, w.Stage)
-	}
-	clean := *w
-	clean.Ctx = tickets.WorkflowCtx{Kind: w.Ctx.Kind, Lead: w.Ctx.Lead}
-	return &clean, nil
-}
-
-func workflowParent(w *tickets.Workflow) ident.TicketID {
-	if w.Parent != "" {
-		return w.Parent
-	}
-	return w.Epic
-}
-
 // ChangeWorkflow implements tickets.TicketingSystem.
 func (s *Store) ChangeWorkflow(_ context.Context, by ident.Principal, id ident.TicketID, change *tickets.WorkflowChange) (*tickets.WorkflowResult, error) {
 	if err := tickets.CheckWorkflowChange(change); err != nil {
@@ -149,14 +114,14 @@ func (s *Store) ChangeWorkflow(_ context.Context, by ident.Principal, id ident.T
 		return nil, fmt.Errorf("%w: ticket %d has no workflow", tickets.ErrNotFound, n)
 	}
 	current := s.viewOf(stored, n)
-	if err := tickets.CheckWorkflowCaller(by, id, workflowParent(current), current.Ctx.Lead, change.Event); err != nil {
+	if err := tickets.CheckWorkflowCaller(by, id, tickets.WorkflowParent(current), current.Ctx.Lead, change.Event); err != nil {
 		return nil, err
 	}
 	step, err := tickets.StepWorkflow(current.Ctx.Kind, current.Stage, &current.Ctx, change.Event)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.syncWorkflowStatus(a, by, n, workflowParent(current), step.Stage); err != nil {
+	if err := s.syncWorkflowStatus(a, by, n, tickets.WorkflowParent(current), step.Stage); err != nil {
 		return nil, err
 	}
 	now := s.now()

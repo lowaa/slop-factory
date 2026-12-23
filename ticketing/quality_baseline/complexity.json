@@ -1,5 +1,5 @@
 {
-  "functions": 624,
+  "functions": 623,
   "cyclomatic": {
     "threshold": 15,
     "mean": 3.3,
@@ -9,7 +9,7 @@
   },
   "cognitive": {
     "threshold": 20,
-    "mean": 2.52,
+    "mean": 2.51,
     "p90": 8,
     "max": 19,
     "over_threshold": 0
