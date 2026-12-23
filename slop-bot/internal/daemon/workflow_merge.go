@@ -80,40 +80,39 @@ func (d *Daemon) closeNoPRTaskIfNoLead(ctx context.Context, id ident.TicketID, w
 	}
 }
 
-func (d *Daemon) reportPRClosed(ctx context.Context, id ident.TicketID, pr string) {
+func (d *Daemon) reportPRChange(ctx context.Context, id ident.TicketID, pr, what string, event func() tickets.WorkflowEvent) {
 	flow := d.agents.Flow()
 	if flow == nil || pr == "" {
 		return
 	}
-	if _, err := flow.Change(ctx, ident.UserPrincipal(), id, &tickets.WorkflowChange{
-		Event: tickets.WorkflowPRClosed{WorkflowEventBase: systemEventBase(), PR: pr},
-	}); err != nil && !errors.Is(err, tickets.ErrWorkflowRefused) && !errors.Is(err, tickets.ErrNotFound) {
-		d.opts.Logger.Warn("workflow: reporting a closed PR", "ticket", id, "pr", pr, "err", err)
+	if _, err := flow.Change(ctx, ident.UserPrincipal(), id, &tickets.WorkflowChange{Event: event()}); err != nil &&
+		!errors.Is(err, tickets.ErrWorkflowRefused) && !errors.Is(err, tickets.ErrNotFound) {
+		d.opts.Logger.Warn("workflow: reporting a "+what, "ticket", id, "pr", pr, "err", err)
 	}
+}
+
+func (d *Daemon) reportPRClosed(ctx context.Context, id ident.TicketID, pr string) {
+	d.reportPRChange(ctx, id, pr, "closed PR", func() tickets.WorkflowEvent {
+		return tickets.WorkflowPRClosed{WorkflowEventBase: systemEventBase(), PR: pr}
+	})
 }
 
 func (d *Daemon) reportPROpened(ctx context.Context, id ident.TicketID, pr, head string) {
-	flow := d.agents.Flow()
-	if flow == nil || pr == "" || head == "" {
+	if head == "" {
 		return
 	}
-	if _, err := flow.Change(ctx, ident.UserPrincipal(), id, &tickets.WorkflowChange{
-		Event: tickets.WorkflowPROpened{WorkflowEventBase: systemEventBase(), PR: pr, Head: head},
-	}); err != nil && !errors.Is(err, tickets.ErrWorkflowRefused) && !errors.Is(err, tickets.ErrNotFound) {
-		d.opts.Logger.Warn("workflow: reporting an opened PR", "ticket", id, "pr", pr, "err", err)
-	}
+	d.reportPRChange(ctx, id, pr, "opened PR", func() tickets.WorkflowEvent {
+		return tickets.WorkflowPROpened{WorkflowEventBase: systemEventBase(), PR: pr, Head: head}
+	})
 }
 
 func (d *Daemon) reportPRHeadMoved(ctx context.Context, id ident.TicketID, pr, head string) {
-	flow := d.agents.Flow()
-	if flow == nil || pr == "" || head == "" {
+	if head == "" {
 		return
 	}
-	if _, err := flow.Change(ctx, ident.UserPrincipal(), id, &tickets.WorkflowChange{
-		Event: tickets.WorkflowPRHeadMoved{WorkflowEventBase: systemEventBase(), PR: pr, Head: head},
-	}); err != nil && !errors.Is(err, tickets.ErrWorkflowRefused) && !errors.Is(err, tickets.ErrNotFound) {
-		d.opts.Logger.Warn("workflow: reporting a moved PR head", "ticket", id, "pr", pr, "err", err)
-	}
+	d.reportPRChange(ctx, id, pr, "moved PR head", func() tickets.WorkflowEvent {
+		return tickets.WorkflowPRHeadMoved{WorkflowEventBase: systemEventBase(), PR: pr, Head: head}
+	})
 }
 
 func prKnown(wf *tickets.Workflow, pr string) bool {

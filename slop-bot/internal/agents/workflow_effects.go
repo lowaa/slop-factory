@@ -195,11 +195,16 @@ func (m *Manager) stopTaskLive(ctx context.Context, id ident.TicketID) error {
 
 // notifySystem tells a live agent of a workflow notice (a merge, say) as a
 // system notice: it answers no open ask.
-func (m *Manager) notifySystem(ctx context.Context, id ident.AgentID, msg string) error {
+func (m *Manager) workflowAgent(ctx context.Context, id ident.AgentID) (*state.Agent, error) {
 	a, err := m.opts.State.Agents.Get(ctx, id)
 	if errors.Is(err, state.ErrNotFound) {
-		return fmt.Errorf("%w: agent %s is not on this host", state.ErrNotFound, id)
+		return nil, fmt.Errorf("%w: agent %s is not on this host", state.ErrNotFound, id)
 	}
+	return a, err
+}
+
+func (m *Manager) notifySystem(ctx context.Context, id ident.AgentID, msg string) error {
+	a, err := m.workflowAgent(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -223,10 +228,7 @@ func (m *Manager) notifySystem(ctx context.Context, id ident.AgentID, msg string
 
 // notifyAgent tells a live agent, or wakes it from its last conversation.
 func (m *Manager) notifyAgent(ctx context.Context, id ident.AgentID, msg string) error {
-	a, err := m.opts.State.Agents.Get(ctx, id)
-	if errors.Is(err, state.ErrNotFound) {
-		return fmt.Errorf("%w: agent %s is not on this host", state.ErrNotFound, id)
-	}
+	a, err := m.workflowAgent(ctx, id)
 	if err != nil {
 		return err
 	}
