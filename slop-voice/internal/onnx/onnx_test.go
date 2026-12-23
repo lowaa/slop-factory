@@ -31,7 +31,10 @@ func TestMain(m *testing.M) {
 const noExitSleep = "GORACE=atexit_sleep_ms=0"
 
 // fake doubles its input, or does what the model's path or the input says.
-type fake struct{ dir string }
+type fake struct {
+	dir   string
+	stuck sync.Mutex
+}
 
 func (f *fake) Load(m *onnxhost.Model) (onnxhost.Session, error) {
 	switch filepath.Base(m.Path) {
@@ -39,7 +42,13 @@ func (f *fake) Load(m *onnxhost.Model) (onnxhost.Session, error) {
 		return nil, errors.New("the model says: secret")
 	case "deadly":
 		os.Exit(3)
+	case "slow":
+		f.stuck.Lock() // for good: nothing else loads in this process
+		say(f.dir, "loading")
+		select {}
 	}
+	f.stuck.Lock()
+	defer f.stuck.Unlock()
 	// Counted in a file, as a crash takes the memory.
 	log, err := os.OpenFile(filepath.Join(f.dir, "loads"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
@@ -211,6 +220,18 @@ func TestCancellingStopsTheEngineToo(t *testing.T) {
 	assert.Equal(t, "cancelled", r.hears(t))
 	runs(t, s)
 	assert.Equal(t, []string{"a"}, r.loads(t), "nothing was restarted")
+}
+
+func TestALoadThatIsCancelledLeavesNoModelBehind(t *testing.T) {
+	r := newRig(t)
+	require.NoError(t, syscall.Mkfifo(filepath.Join(r.dir, "says"), 0o600))
+	ctx, cancel := context.WithCancel(t.Context())
+	ended := make(chan error, 1)
+	go func() { _, err := r.Load(ctx, model("slow")); ended <- err }()
+	assert.Equal(t, "loading", r.hears(t))
+	cancel()
+	require.ErrorIs(t, <-ended, context.Canceled)
+	runs(t, r.load(t, "a"))
 }
 
 func (r *rig) hears(t *testing.T) string {
