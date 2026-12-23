@@ -364,15 +364,7 @@ func (d *Daemon) build(ctx context.Context) (*lifecycle.Group, error) {
 	d.buildSharing(git)
 	checks := d.machineChecks()
 	d.wireWeb(o)
-	var chats lifecycle.Component = &lifecycle.Func{N: "orchestrators"}
-	if o.Config.Web.Enabled {
-		d.chats = orchestrator.New(&orchestrator.Options{
-			Files: files, History: d.history, Current: d.live.Current, Driver: d.chatDriver, Ticket: d.tickets.Get,
-			Worktrees: wts, Git: git, CLI: o.CLIPath,
-		})
-		d.web.Chat = chat.Service{Runtime: d.chats, History: d.history, Current: d.live.Current, Driver: d.chatDriver}
-		chats = d.chats
-	}
+	chats := d.buildChats(&files, wts, git)
 	return lifecycle.NewGroup(o.Logger,
 		&lifecycle.Func{
 			N:         "ticket feed",
@@ -411,6 +403,18 @@ func (d *Daemon) build(ctx context.Context) (*lifecycle.Group, error) {
 		d.workflowPoll(),
 		d.leadSweep(),
 	).BoundExits(shutdown.ExitWait, o.Clock), nil
+}
+
+func (d *Daemon) buildChats(files *fileinput.Target, wts *worktree.Manager, git *gitx.Git) lifecycle.Component {
+	if !d.opts.Config.Web.Enabled {
+		return &lifecycle.Func{N: "orchestrators"}
+	}
+	d.chats = orchestrator.New(&orchestrator.Options{
+		Files: *files, History: d.history, Current: d.live.Current, Driver: d.chatDriver, Ticket: d.tickets.Get,
+		Worktrees: wts, Git: git, CLI: d.opts.CLIPath,
+	})
+	d.web.Chat = chat.Service{Runtime: d.chats, History: d.history, Current: d.live.Current, Driver: d.chatDriver}
+	return d.chats
 }
 
 // githubTimeout bounds one call to GitHub.
