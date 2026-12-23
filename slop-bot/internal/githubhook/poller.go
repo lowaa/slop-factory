@@ -33,9 +33,9 @@ type PollerOptions struct {
 	Tick func(ctx context.Context, repos []string) error
 }
 
-// Poller is the backstop for webhook deliveries. GitHub retries a delivery
-// it could not hand over, but a delivery that never arrives — an outage on
-// our side, a hook disabled upstream, an event kind we do not handle — would
+// Poller is the backstop for webhook deliveries. GitHub doesn't send a failed
+// delivery again by itself, and one that never arrives — an outage on our
+// side, a hook disabled upstream, an event kind we do not handle — would
 // otherwise go unnoticed. Polling the repos on an interval catches what the
 // webhook path missed. Dispatchers must therefore be idempotent: the same
 // event can arrive by webhook and by poll.

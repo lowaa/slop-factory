@@ -9,21 +9,40 @@ locking of title/body when a ticket is linked to a GitHub issue.
 ```sh
 npm ci                  # once, at the repo root: the UI is one of its npm workspaces
 cd slop-bot/web
-npm run dev             # Vite on 0.0.0.0:5173, proxies /v1 to 127.0.0.1:8787
+npm run dev             # Vite on 127.0.0.1:5173, proxies /v1 to 127.0.0.1:8787
 ```
 
-Open `http://<this-host>:5173` from another device on the LAN. Point
-`VITE_API_PROXY` at a different daemon, or run the mock API while the daemon
-is not up:
+`../dev.sh web` does both. Point `VITE_API_PROXY` at a different daemon, or
+run the mock API while the daemon is not up:
 
 ```sh
-npm run mock            # sample API on 0.0.0.0:8787
+npm run mock            # sample API on 127.0.0.1:8787
 npm run dev
 ```
 
 If the daemon config has `web.token`, enter it via the UI's settings/token
 prompt; the UI stores it in `localStorage.slopToken` and sends
-`Authorization: Bearer <token>`.
+`Authorization: Bearer <token>`. The browser asks for it too, the first time
+the page shows an uploaded image: any name, with the token as the password.
+
+### From a phone or another computer
+
+The dev server answers only this machine until you open it to the network:
+
+```sh
+SLOP_WEB_NETWORK=1 npm run dev      # or: SLOP_WEB_NETWORK=1 ../dev.sh web
+```
+
+Then open `http://<address>:5173`, or use the machine's name if it is a plain
+one (`mybox`) or ends in `.local`, `.lan`, `.internal` or `.home.arpa`. For
+any other name, give the name instead of `1`:
+`SLOP_WEB_NETWORK=box.example.net`, comma-separated for more. Export it in
+your shell's profile to keep it on.
+
+**Anyone on that network can then use the board, and through it your agents.**
+Do this only on a network you trust, or set `web.token` as well. Requests made
+by other websites are refused either way, and so are names not listed above:
+a website can point a name of its own at your machine.
 
 Production build:
 
@@ -32,7 +51,7 @@ npm run build           # writes slop-bot/web/dist
 ```
 
 Point the daemon's `web.ui_dir` at `slop-bot/web/dist` and it serves the UI
-on its own origin (same port as `/v1` and `/hooks/github`).
+on its own origin (same port as `/kanban/v1` and `/hooks/github`).
 
 ## With the team workflow off
 

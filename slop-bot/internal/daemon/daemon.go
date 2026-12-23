@@ -27,6 +27,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/execx"
 	"github.com/lowaa/slop-factory/slop-bot/internal/fileinput"
 	"github.com/lowaa/slop-factory/slop-bot/internal/forge/forges"
+	"github.com/lowaa/slop-factory/slop-bot/internal/githubhook"
 	"github.com/lowaa/slop-factory/slop-bot/internal/gitx"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/registry"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/sessionhost"
@@ -107,6 +108,9 @@ type Daemon struct {
 	opts  *Options
 	user  tickets.UserID
 	ready chan struct{}
+	// ghLogin is asked only when the ticketing system isn't GitHub's own,
+	// which knows its login.
+	ghLogin ghLogin
 
 	// Set by open.
 	web        *webapi.Server
@@ -129,6 +133,7 @@ type Daemon struct {
 	startedAt      time.Time
 	server         *control.Server
 	attachmentsDir string
+	webhooks       *githubhook.Queue
 	agents         *agents.Manager
 	reviews        *reviews.Service
 	triggers       *triggers.Service
@@ -168,7 +173,8 @@ func New(opts *Options) (*Daemon, error) {
 			return nil, fmt.Errorf("daemon: finding its own binary: %w", err)
 		}
 	}
-	return &Daemon{opts: &o, user: user, ready: make(chan struct{})}, nil
+	return &Daemon{opts: &o, user: user, ready: make(chan struct{}),
+		ghLogin: ghLogin{commands: execx.Exec{Timeout: reviews.DefaultTimeout}}}, nil
 }
 
 // Run opens and builds the daemon, starts every component, serves until
@@ -392,7 +398,7 @@ func (d *Daemon) build(ctx context.Context) (*lifecycle.Group, error) {
 		d.orphanedSessions(),
 		&lifecycle.Periodic{N: "repo triggers", Every: time.Hour, Clock: o.Clock, Logger: o.Logger, Run: d.triggers.Sweep},
 		checks,
-		chats, d.web,
+		chats, d.webhookQueue(), d.web,
 		d.workflowPoll(),
 		d.leadSweep(),
 	).BoundExits(shutdown.ExitWait, o.Clock), nil
@@ -403,6 +409,8 @@ func (d *Daemon) wireWeb(o *Options) {
 	d.server = control.NewServer(&control.ServerOptions{Logger: o.Logger, Errors: ErrorCodes(), Version: version.String()})
 	d.routes()
 	d.web.Legacy = d.legacyWebHandler()
+	d.web.Guard = (&webGuard{token: o.Config.Web.Token, agents: tokenResolver{d.state.Agents}, logger: o.Logger}).serve
+	d.wireWebhook()
 }
 
 // agentsComponent runs the agent manager. It is a lifecycle.Exiter: a Stop

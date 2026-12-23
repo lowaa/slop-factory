@@ -35,6 +35,7 @@ type service struct {
 	externalOrigin string
 	commands       *management.Service
 	legacy         func() func(http.ResponseWriter, *http.Request) bool
+	admit          func(http.Handler) http.Handler
 }
 
 func (s *service) GetCapabilities(context.Context, *connect.Request[webv1.GetCapabilitiesRequest]) (*connect.Response[webv1.GetCapabilitiesResponse], error) {
@@ -72,7 +73,11 @@ func handler(s *service, logger *slog.Logger) http.Handler {
 		}
 		s.Terminals.ServeHTTP(w, r)
 	}))
-	safe := middleware.Recover(checkHost(mux, s.externalOrigin), logger.Handler(), middleware.WithPanicSites())
+	var admitted http.Handler = mux
+	if s.admit != nil {
+		admitted = s.admit(mux)
+	}
+	safe := middleware.Recover(checkHost(admitted, s.externalOrigin), logger.Handler(), middleware.WithPanicSites())
 	return middleware.SecurityHeaders(safe, false)
 }
 

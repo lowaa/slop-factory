@@ -104,13 +104,23 @@ func Authenticate(resolver TokenResolver, logger *slog.Logger, next http.Handler
 	})
 }
 
-// Only an absent header identifies the user. A malformed or duplicated
-// worker credential must never grant access to user-only downloads.
 func resolveBearer(r *http.Request, resolver TokenResolver) (ident.Principal, error) {
+	token, err := BearerToken(r)
+	if err != nil {
+		return ident.Principal{}, err
+	}
+	return resolver.AgentForTokenHash(r.Context(), HashToken(token))
+}
+
+// BearerToken is the token of r's one Authorization header. Only an absent
+// header identifies the user: a malformed or duplicated worker credential
+// must never grant access to what only the user may do, so it is
+// ErrUnknownToken.
+func BearerToken(r *http.Request) (string, error) {
 	headers := r.Header.Values("Authorization")
 	scheme, token, ok := strings.Cut(r.Header.Get("Authorization"), " ")
 	if len(headers) != 1 || !ok || !strings.EqualFold(scheme, "Bearer") || token == "" {
-		return ident.Principal{}, ErrUnknownToken
+		return "", ErrUnknownToken
 	}
-	return resolver.AgentForTokenHash(r.Context(), HashToken(token))
+	return token, nil
 }
