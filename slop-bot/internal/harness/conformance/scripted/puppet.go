@@ -153,13 +153,15 @@ func (h *puppeted) Start(ctx context.Context, ws *harness.Workspace, resume *har
 	// is ready only once it has.
 	boot := resume == nil && h.p.bootReply != ""
 	unplayed := h.p.server.Remaining()
-	if boot {
-		if err := h.p.Reply(ctx, h.p.bootReply); err != nil {
-			return nil, err
-		}
+	own := ""
+	switch {
+	case boot:
+		own = h.p.bootReply
+	case resume != nil && h.p.takeCrashed():
+		own = h.p.crashReply
 	}
-	if resume != nil && h.p.takeCrashed() {
-		if err := h.p.Reply(ctx, h.p.crashReply); err != nil {
+	if own != "" {
+		if err := h.p.Reply(ctx, own); err != nil {
 			return nil, err
 		}
 	}
@@ -350,13 +352,11 @@ func (p *Puppet) Crash(context.Context) error {
 	if cur == nil {
 		return errors.New("scripted: no session has started")
 	}
-	if err := syscall.Kill(cur.pid, syscall.SIGKILL); err != nil {
-		return err
-	}
+	err := syscall.Kill(cur.pid, syscall.SIGKILL)
 	p.mu.Lock()
-	p.crashed = p.crashReply != ""
+	p.crashed = err == nil && p.crashReply != ""
 	p.mu.Unlock()
-	return nil
+	return err
 }
 
 // takeCrashed says whether the resume about to start follows a kill the
