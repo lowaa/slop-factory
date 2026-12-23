@@ -41,6 +41,22 @@ func (l *Locks) Lock(ctx context.Context, ticket ident.TicketID) (unlock func(),
 	}
 }
 
+// TryLock takes ticket's lock if nothing holds it, without waiting. ok is
+// false when another caller holds it; the lock is left untouched then.
+func (l *Locks) TryLock(ticket ident.TicketID) (unlock func(), ok bool) {
+	t := l.ref(ticket)
+	select {
+	case t.sem <- struct{}{}:
+		return func() {
+			<-t.sem
+			l.unref(ticket, t)
+		}, true
+	default:
+		l.unref(ticket, t)
+		return nil, false
+	}
+}
+
 func (l *Locks) ref(ticket ident.TicketID) *ticketLock {
 	l.mu.Lock()
 	defer l.mu.Unlock()

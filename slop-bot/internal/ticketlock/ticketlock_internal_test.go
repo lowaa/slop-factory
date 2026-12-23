@@ -67,3 +67,17 @@ func TestWaitingForATicketLockEndsWithTheContext(t *testing.T) {
 	unlock()
 	assert.Zero(t, l.held())
 }
+
+func TestTryLockTakesOnlyAFreeTicketLock(t *testing.T) {
+	t.Parallel()
+	var l Locks
+	unlock, ok := l.TryLock("1")
+	require.True(t, ok)
+	_, ok = l.TryLock("1")
+	assert.False(t, ok)
+	other, ok := l.TryLock("2")
+	require.True(t, ok)
+	unlock()
+	other()
+	assert.Zero(t, l.held())
+}

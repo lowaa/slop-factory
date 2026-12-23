@@ -15,19 +15,19 @@ import (
 
 // AddBlocker implements tickets.TicketingSystem.
 func (s *System) AddBlocker(ctx context.Context, by ident.Principal, ticket, blocker ident.TicketID) (*tickets.BlockerChange, error) {
-	return s.editBlockers(ctx, by, ticket, blocker, s.addBlocker)
+	return s.editBlockers(ctx, by, ticket, blocker, "block", s.addBlocker)
 }
 
 // RemoveBlocker implements tickets.TicketingSystem.
 func (s *System) RemoveBlocker(ctx context.Context, by ident.Principal, ticket, blocker ident.TicketID) (*tickets.BlockerChange, error) {
-	return s.editBlockers(ctx, by, ticket, blocker, s.removeBlocker)
+	return s.editBlockers(ctx, by, ticket, blocker, "unblock", s.removeBlocker)
 }
 
 type edgeEdit func(ctx context.Context, tx *sqlitex.Tx, a *actor, ticket, blocker int64) (bool, error)
 
 // editBlockers is the frame both edits share: the permission check and the
 // edit in one transaction, and the ticket as the edit left it.
-func (s *System) editBlockers(ctx context.Context, by ident.Principal, ticket, blocker ident.TicketID, edit edgeEdit) (*tickets.BlockerChange, error) {
+func (s *System) editBlockers(ctx context.Context, by ident.Principal, ticket, blocker ident.TicketID, op string, edit edgeEdit) (*tickets.BlockerChange, error) {
 	tid, err := s.parseID(ticket)
 	if err != nil {
 		return nil, err
@@ -38,7 +38,7 @@ func (s *System) editBlockers(ctx context.Context, by ident.Principal, ticket, b
 	}
 	change := &tickets.BlockerChange{}
 	err = s.write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
-		d, err := s.once(ctx, tx, func() (*done, error) {
+		d, err := s.once(ctx, tx, requestDigest("blockers", op, by, tid, bid), func() (*done, error) {
 			changed, err := s.editEdge(ctx, tx, by, tid, bid, edit)
 			return &done{TicketID: tid, Changed: changed}, err
 		})

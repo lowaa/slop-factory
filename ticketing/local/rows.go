@@ -181,9 +181,7 @@ func encodeList(l []string) string {
 	if l == nil {
 		l = []string{}
 	}
-	// Strings always encode.
-	raw, _ := json.Marshal(l)
-	return string(raw)
+	return mustJSON(l)
 }
 
 func (r *commentRow) toComment(s *System) *tickets.Comment {

@@ -66,7 +66,7 @@ func (s *System) EnsureWorkflow(ctx context.Context, by ident.Principal, w *tick
 	if err != nil {
 		return nil, err
 	}
-	return s.writeWorkflow(ctx, by, clean)
+	return s.writeWorkflow(ctx, by, "ensure", clean)
 }
 
 // ImportWorkflow implements tickets.TicketingSystem: it inserts a workflow
@@ -80,17 +80,17 @@ func (s *System) ImportWorkflow(ctx context.Context, by ident.Principal, w *tick
 	if err := tickets.CheckWorkflow(w); err != nil {
 		return nil, err
 	}
-	return s.writeWorkflow(ctx, by, w)
+	return s.writeWorkflow(ctx, by, "import", w)
 }
 
-func (s *System) writeWorkflow(ctx context.Context, by ident.Principal, w *tickets.Workflow) (*tickets.Workflow, error) {
+func (s *System) writeWorkflow(ctx context.Context, by ident.Principal, op string, w *tickets.Workflow) (*tickets.Workflow, error) {
 	var out *tickets.Workflow
 	err := s.write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
 		a, err := s.actorFor(ctx, tx, by)
 		if err != nil {
 			return err
 		}
-		d, err := s.writeWorkflowOnce(ctx, tx, a, w)
+		d, err := s.writeWorkflowOnce(ctx, tx, a, op, w)
 		if err != nil {
 			return err
 		}
@@ -103,8 +103,8 @@ func (s *System) writeWorkflow(ctx context.Context, by ident.Principal, w *ticke
 	return out, nil
 }
 
-func (s *System) writeWorkflowOnce(ctx context.Context, tx *sqlitex.Tx, a *actor, w *tickets.Workflow) (*done, error) {
-	return s.once(ctx, tx, func() (*done, error) {
+func (s *System) writeWorkflowOnce(ctx context.Context, tx *sqlitex.Tx, a *actor, op string, w *tickets.Workflow) (*done, error) {
+	return s.once(ctx, tx, requestDigest("workflow", op, w), func() (*done, error) {
 		n, err := s.parseID(w.Ticket)
 		if err != nil {
 			return nil, err
@@ -180,13 +180,14 @@ func (s *System) ChangeWorkflow(ctx context.Context, by ident.Principal, id iden
 	if err != nil {
 		return nil, err
 	}
+	digest := requestDigest("change-workflow", by, id, change)
 	var out *tickets.WorkflowResult
 	err = s.write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
 		a, err := s.actorFor(ctx, tx, by)
 		if err != nil {
 			return err
 		}
-		d, err := s.once(ctx, tx, func() (*done, error) {
+		d, err := s.once(ctx, tx, digest, func() (*done, error) {
 			wf, err := s.loadWorkflow(ctx, tx, n)
 			if err != nil {
 				return nil, err
@@ -198,8 +199,7 @@ func (s *System) ChangeWorkflow(ctx context.Context, by ident.Principal, id iden
 			if err != nil {
 				return nil, err
 			}
-			encoded, _ := json.Marshal(effects)
-			return &done{TicketID: n, Changed: true, Effects: string(encoded)}, nil
+			return &done{TicketID: n, Changed: true, Effects: mustJSON(effects)}, nil
 		})
 		if err != nil {
 			return err
@@ -345,8 +345,7 @@ ORDER BY id`,
 
 func encodeWorkflowCtx(c tickets.WorkflowCtx) string {
 	c.OpenChildren = nil
-	data, _ := json.Marshal(c)
-	return string(data)
+	return mustJSON(c)
 }
 
 func decodeWorkflowCtx(raw string) (tickets.WorkflowCtx, error) {

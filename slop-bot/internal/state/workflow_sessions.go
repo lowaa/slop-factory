@@ -83,3 +83,29 @@ func (s *WorkflowSessions) LatestForRole(ctx context.Context, ticket ident.Ticke
 	}
 	return ident.AgentID(rows[0].AgentID), nil
 }
+
+// ReplaceForTicket rebuilds ticket's role journal from the workflow row.
+// It only writes state.db: the ticketing workflow row (including its worker
+// set and approved commits) is read, never modified.
+func (s *WorkflowSessions) ReplaceForTicket(ctx context.Context, ticket ident.TicketID, roles map[ident.AgentID]string) error {
+	nowAt := ms.Encode(s.clock.Now())
+	err := s.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
+		if _, err := tx.NewDelete().TableExpr("workflow_sessions").Where("ticket_id = ?", string(ticket)).Exec(ctx); err != nil {
+			return err
+		}
+		for agent, role := range roles {
+			if agent == "" || role == "" {
+				continue
+			}
+			row := workflowSessionRow{AgentID: string(agent), TicketID: string(ticket), Role: role, CreatedAt: nowAt}
+			if _, err := tx.NewInsert().Model(&row).Exec(ctx); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("state: rebuilding workflow sessions for ticket %s: %w", ticket, err)
+	}
+	return nil
+}
