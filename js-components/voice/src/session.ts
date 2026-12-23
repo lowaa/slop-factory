@@ -58,7 +58,7 @@ export class VoiceSession {
   // start resolves when the server is ready, and throws a StreamError if it
   // never is. A browser hides why it was refused: transport.readiness() says.
   start(reason: Exclude<OpenReason, "renewal"> = "first"): Promise<void> {
-    if (this.#state !== "new") throw new Error("a voice session starts once");
+    if (this.#opening || this.#state !== "new") throw new Error("a voice session starts once");
     return new Promise((resolve, reject) => {
       this.#opening = { resolve, reject };
       this.#openNext(reason);

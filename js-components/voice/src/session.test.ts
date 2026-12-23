@@ -56,6 +56,11 @@ describe("starting", () => {
     expect(b.stream(0).reason).toBe("recovery");
   });
 
+  it("starts once", () => {
+    void b.session.start();
+    expect(() => b.session.start()).toThrow("once");
+  });
+
   it("throws when the server refuses, with no other event", async () => {
     const started = b.session.start();
     const failed = expect(started).rejects.toMatchObject({ failure: "refused" });
