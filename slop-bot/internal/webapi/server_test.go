@@ -1,6 +1,7 @@
 package webapi
 
 import (
+	"bytes"
 	"context"
 	"log/slog"
 	"net/http"
@@ -46,4 +47,23 @@ func TestExpiredDrainClosesActiveConnection(t *testing.T) {
 	assert.ErrorIs(t, s.Stop(ctx), context.Canceled)
 	assert.Error(t, <-done)
 	<-ended
+}
+
+func TestAListenAddressThatIsntOneIsRefused(t *testing.T) {
+	t.Parallel()
+	_, err := Listen(t.Context(), &config.Web{Enabled: true, Listen: "nowhere"}, &feed{}, slog.New(slog.DiscardHandler))
+	assert.Error(t, err)
+}
+
+// The rest of the daemon runs on without its web server, so the log has to
+// say that it went.
+func TestAServerThatStopsByItselfIsLogged(t *testing.T) {
+	t.Parallel()
+	var logs bytes.Buffer
+	s, err := Listen(t.Context(), &config.Web{Enabled: true, Listen: "127.0.0.1:0"}, &feed{}, slog.New(slog.NewTextHandler(&logs, nil)))
+	require.NoError(t, err)
+	require.NoError(t, s.Close())
+	require.NoError(t, s.Start(t.Context()))
+	<-s.done
+	assert.Contains(t, logs.String(), "web API stopped")
 }

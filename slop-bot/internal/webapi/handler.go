@@ -63,9 +63,7 @@ func newRPCs(s *service, logger *slog.Logger) *rpc.Server {
 		// The page calls in JSON.
 		AllowJSON: true,
 	})
-	if err != nil {
-		panic("webapi: " + err.Error())
-	}
+	must(err)
 	c := srv.Connect()
 	webv1connect.RegisterWebServiceHandler(c, s)
 	webv1connect.RegisterManagementServiceHandler(c, s.commands)
@@ -78,6 +76,14 @@ func newRPCs(s *service, logger *slog.Logger) *rpc.Server {
 	webv1connect.RegisterChatServiceHandler(c, s.chats)
 	webv1connect.RegisterRetentionServiceHandler(c, s.retention)
 	return srv
+}
+
+// must is for the API's own set-up, which is the same for every daemon: every
+// test that serves it would meet the error too.
+func must(err error) {
+	if err != nil {
+		panic("webapi: " + err.Error())
+	}
 }
 
 // apiMux serves the methods under /api. No answer is to be kept.
@@ -132,9 +138,7 @@ func handler(s *service, logger *slog.Logger) http.Handler {
 		serveApp(w, r, s.exposed)
 	})
 	s.rpcs = newRPCs(s, logger)
-	if err := s.rpcs.Mount(apiMux{mux}); err != nil {
-		panic("webapi: " + err.Error())
-	}
+	must(s.rpcs.Mount(apiMux{mux}))
 	s.files.Register(mux)
 	mux.Handle("GET /terminal/{agent}", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !browserOrigin(r) {
