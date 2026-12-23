@@ -14,8 +14,10 @@
     "js-components/privacy",
     "js-components/storage",
     "js-components/storybook-kit",
+    "js-components/voice",
     "slop-bot/web-console",
-    "slop-bot/web"
+    "slop-bot/web",
+    "slop-voice/e2e"
   ],
   "scripts": {
     "storybook:ui": "npm run storybook -w js-components/ui",

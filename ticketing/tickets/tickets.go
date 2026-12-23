@@ -142,12 +142,16 @@ type TicketingSystem interface {
 	// to need: needs gate taking work up, not carrying it on where it is.
 	// Only the host's name the claim shows (ClaimedHost) follows the latest.
 	// Only the user (slop-bot's daemon, for the user) claims. A claim says
-	// where the work runs, not what the ticket is, so it isn't on the feed
-	// and doesn't change Version.
+	// where the work runs, not what the ticket is, so it doesn't change
+	// Version, and taking one isn't on the feed: the machines that lost the
+	// race have nothing to do about it.
 	Claim(ctx context.Context, by ident.Principal, id ident.TicketID, machine *Machine) (*Ticket, error)
 	// Release lets go of machine's claim. Releasing an unclaimed ticket
 	// changes nothing; one another machine holds is refused with
 	// ErrClaimed, so a person clearing a dead machine's claim names it.
+	// Letting a claim go is on the feed (EventReleased): the other machines
+	// passed the ticket over while it was held, and nothing else may come to
+	// say it is free.
 	Release(ctx context.Context, by ident.Principal, id ident.TicketID, machine ident.MachineID) (*Ticket, error)
 
 	// GetWorkflow returns the ticket's workflow with OpenChildren filled from

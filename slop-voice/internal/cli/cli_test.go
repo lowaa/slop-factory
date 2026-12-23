@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math"
 	"net"
 	"net/http"
 	"os"
@@ -17,14 +18,20 @@ import (
 	"testing"
 	"time"
 
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
+	"connectrpc.com/connect/v2/connectproto"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	pb "github.com/lowaa/slop-factory/slop-voice/api/gen/slopvoice/v1"
 	"github.com/lowaa/slop-factory/slop-voice/internal/cli"
 	"github.com/lowaa/slop-factory/slop-voice/internal/config"
 	"github.com/lowaa/slop-factory/slop-voice/internal/openaispeech"
 	"github.com/lowaa/slop-factory/slop-voice/internal/provider"
 	"github.com/lowaa/slop-factory/slop-voice/internal/speechtest"
+	"github.com/lowaa/slop-factory/slop-voice/internal/voiceapi"
+	"github.com/lowaa/slop-factory/slop-voice/internal/voicetest"
 )
 
 const (
@@ -85,7 +92,9 @@ var served = regexp.MustCompile(`msg=serving address=(\S+)`)
 
 func serve(t *testing.T, o *cli.Options, yaml string) *running {
 	t.Helper()
-	o.Listen = "127.0.0.1:0"
+	if o.Listen == "" {
+		o.Listen = "127.0.0.1:0"
+	}
 	ctx, stop := context.WithCancel(t.Context())
 	r := &running{config: write(t, yaml), stop: stop, done: make(chan error, 1)}
 	from, to := io.Pipe()
@@ -131,6 +140,49 @@ func TestServeAndHealth(t *testing.T) {
 	require.NoError(t, <-r.done)
 	_, err := run(t.Context(), at, "health")
 	require.ErrorContains(t, err, "no service at")
+}
+
+func TestHealthAsksWhereTheConfigSays(t *testing.T) {
+	r := serve(t, &cli.Options{}, "")
+	path := write(t, "listen: "+r.address)
+	_, err := run(t.Context(), &cli.Options{}, "health", "--config", path)
+	require.EqualError(t, err, "not ready")
+	_, err = run(t.Context(), &cli.Options{}, "health", "--config", write(t, "listen: here"))
+	require.ErrorContains(t, err, "listen: expected")
+	_, err = run(t.Context(), &cli.Options{}, "config", "check", "--config", write(t, "listen: here"))
+	require.ErrorContains(t, err, "listen: expected")
+	_, err = run(t.Context(), &cli.Options{Listen: "not an address"}, "health")
+	require.ErrorContains(t, err, "invalid character")
+	// With no config it asks at the usual address, where anything may answer.
+	missing := filepath.Join(t.TempDir(), "none.yaml")
+	if _, err = run(t.Context(), &cli.Options{}, "health", "--config", missing); err != nil {
+		assert.NotContains(t, err.Error(), missing)
+	}
+}
+
+func TestPagesAreBehindTheServicesOwnRoutes(t *testing.T) {
+	pages := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) })
+	r := serve(t, &cli.Options{Pages: pages}, "")
+	client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
+	for path, want := range map[string]int{"/": 418, "/any": 418, "/healthz": 200, "/readyz": 503, voiceapi.Path + "GetReadiness": 403} {
+		res, err := client.Get("http://" + r.address + path)
+		require.NoError(t, err)
+		_ = res.Body.Close()
+		assert.Equal(t, want, res.StatusCode, path)
+	}
+}
+
+func TestLimitsThatCantWorkStopTheService(t *testing.T) {
+	limits := voiceapi.DefaultLimits()
+	limits.Renew = limits.Stream + time.Second
+	_, err := run(t.Context(), &cli.Options{Limits: limits}, "serve", "--config", write(t, ""))
+	require.ErrorContains(t, err, "Renew comes before Stream")
+}
+
+func TestAnAddressInUseStopsTheService(t *testing.T) {
+	r := serve(t, &cli.Options{}, "")
+	_, err := run(t.Context(), &cli.Options{Listen: r.address}, "serve", "--config", write(t, ""))
+	require.ErrorContains(t, err, "in use")
 }
 
 func TestHealthOfAServiceThatIsntReady(t *testing.T) {
@@ -226,6 +278,139 @@ synthesis: {cloud: {adapter: openai-compatible, model: m, endpoint: "https://api
 
 	_, err = run(t.Context(), &cli.Options{}, "config", "check", "--config", write(t, "nope: 1"))
 	require.ErrorContains(t, err, "nope")
+}
+
+const warning = "anyone who can reach this address can use slop-voice"
+
+func TestTheWarningAboutAnOpenAddress(t *testing.T) {
+	secret := filepath.Join(t.TempDir(), "secret")
+	require.NoError(t, os.WriteFile(secret, []byte("open-sesame\n"), 0o600))
+	for name, tc := range map[string]struct {
+		listen, yaml string
+		want         int
+	}{
+		"this machine alone":        {listen: "127.0.0.1:0"},
+		"every address":             {listen: "0.0.0.0:0", want: 1},
+		"every address, and secret": {listen: "0.0.0.0:0", yaml: "secret_file: " + secret},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := serve(t, &cli.Options{Listen: tc.listen}, tc.yaml+"\n")
+			r.stop()
+			require.NoError(t, <-r.done, "it starts all the same")
+			require.EventuallyWithT(t, func(c *assert.CollectT) { assert.Contains(c, r.text(), "no page can use slop-voice yet") }, waitFor, tick)
+			assert.Equal(t, tc.want, strings.Count(r.text(), warning))
+			assert.NotContains(t, r.text(), "sesame")
+		})
+	}
+}
+
+func TestASecretThatCantBeReadStopsTheService(t *testing.T) {
+	_, err := run(t.Context(), &cli.Options{Listen: "127.0.0.1:0"}, "serve", "--config", write(t, "secret_file: none"))
+	require.ErrorContains(t, err, "secret_file")
+	require.ErrorIs(t, err, os.ErrNotExist)
+}
+
+// The address and the listed page come from the config, and the real build
+// has no filter for replies, so it says none.
+const page = "http://192.0.2.20:7842"
+
+// caller is a page's side of one stream.
+type caller struct {
+	t *testing.T
+	pb.VoiceServiceConverseClientStream
+}
+
+func call(t *testing.T, r *running) *caller {
+	t.Helper()
+	c := pb.NewVoiceServiceClient(connect.NewClient(connecthttp.NewTransport(&http.Client{Transport: origin(page)}, "http://"+r.address,
+		connecthttp.WithWebSocket(), connecthttp.WithCodecs(connectproto.NewBinaryCodec()))))
+	s, err := c.Converse(t.Context())
+	require.NoError(t, err)
+	pcm := func(rate int32) *pb.AudioFormat {
+		return &pb.AudioFormat{Encoding: pb.Encoding_ENCODING_PCM_S16LE, SampleRate: rate}
+	}
+	require.NoError(t, s.Send(&pb.ConverseRequest{Kind: &pb.ConverseRequest_Start{Start: &pb.Start{Input: pcm(16000), Output: pcm(24000)}}}))
+	return &caller{t: t, VoiceServiceConverseClientStream: s}
+}
+
+func (c *caller) speak(id, text string) {
+	c.t.Helper()
+	require.NoError(c.t, c.Send(&pb.ConverseRequest{Kind: &pb.ConverseRequest_Speak{Speak: &pb.Speak{
+		PlaybackId: id, Source: &pb.Speak_Reply{Reply: &pb.ReplySource{Text: text}},
+	}}}))
+}
+
+// hear plays speech as it comes, until it ends or n bytes of it are heard.
+func (c *caller) hear(id string, heard []byte, n int) ([]byte, *pb.PlaybackEnded) {
+	c.t.Helper()
+	for len(heard) < n {
+		m, err := c.Receive()
+		require.NoError(c.t, err)
+		if e := m.GetPlaybackEnded(); e != nil {
+			return heard, e
+		}
+		if a := m.GetSpeechAudio(); a != nil {
+			heard = append(heard, a.GetPcm()...)
+			require.NoError(c.t, c.Send(&pb.ConverseRequest{Kind: &pb.ConverseRequest_PlaybackProgress{PlaybackProgress: &pb.PlaybackProgress{
+				PlaybackId: id, PlayedSamples: int64(len(heard) / 2),
+			}}}))
+		}
+	}
+	return heard, nil
+}
+
+func TestTheRealBuildSpeaksNoReplies(t *testing.T) {
+	r := serve(t, &cli.Options{Registry: voicetest.Registry()}, voicetest.Config+"allowed_origins: ['"+page+"']\n")
+	c := call(t, r)
+	defer func() { _ = c.Close() }()
+	c.speak("a", "x")
+	heard, ended := c.hear("a", nil, 1)
+	assert.Empty(t, heard)
+	assert.Equal(t, "speech_unavailable", ended.GetFailure())
+	// A stream that is still open doesn't hold up stopping.
+	r.stop()
+	require.NoError(t, <-r.done)
+}
+
+func TestAReloadDuringAConversation(t *testing.T) {
+	const words = "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen"
+	o := &cli.Options{Registry: voicetest.Registry(), Prepare: voicetest.AsWritten{}}
+	r := serve(t, o, voicetest.Config+"allowed_origins: ['"+page+"']\n")
+	at := &cli.Options{Registry: voicetest.Registry(), Listen: r.address}
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		_, err := run(t.Context(), at, "health")
+		assert.NoError(c, err)
+	}, waitFor, tick)
+	c := call(t, r)
+	defer func() { _ = c.Close() }()
+	c.speak("whole", words)
+	whole, ended := c.hear("whole", nil, math.MaxInt)
+	require.Equal(t, pb.PlaybackEndReason_PLAYBACK_END_REASON_FINISHED, ended.GetReason())
+
+	c.speak("cut", words)
+	began, _ := c.hear("cut", nil, 1)
+	edited := strings.Replace(voicetest.Config, "[low, high]", "[high, low]", 1) + "allowed_origins: ['" + page + "', 'https://desk.example.test']\n"
+	require.NoError(t, os.WriteFile(r.config, []byte(edited), 0o600))
+	out, err := run(t.Context(), at, "config", "reload")
+	require.NoError(t, err)
+	assert.Contains(t, out, "synthesis: now scripted")
+	assert.Contains(t, out, "allowed_origins: changed, and needs a restart")
+	assert.NotContains(t, out, "listen:")
+	heard, _ := c.hear("cut", began, math.MaxInt)
+	assert.True(t, bytes.Equal(whole, heard), "a reply ends in the voice it began in")
+
+	c.speak("next", words)
+	next, _ := c.hear("next", nil, math.MaxInt)
+	assert.Len(t, next, len(whole))
+	assert.False(t, bytes.Equal(whole, next), "the next, on the same stream, has the new voice")
+}
+
+type origin string
+
+func (o origin) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.Header.Set("Origin", string(o))
+	return http.DefaultTransport.RoundTrip(r)
 }
 
 func TestHealthOfSomethingElse(t *testing.T) {

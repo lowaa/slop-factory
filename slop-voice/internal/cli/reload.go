@@ -43,6 +43,9 @@ func (a *app) configReload() *cobra.Command {
 				for _, k := range answer.Applied {
 					c.Println(applied(k))
 				}
+				for _, key := range answer.NeedsRestart {
+					c.Printf("%s: changed, and needs a restart of the service\n", key)
+				}
 			}
 			return err
 		},

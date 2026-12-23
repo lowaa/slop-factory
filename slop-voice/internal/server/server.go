@@ -1,5 +1,5 @@
-// Package server is Slop Voice's HTTP side. For now it only says how the
-// service is.
+// Package server is Slop Voice's HTTP side: the voice API, and whether the
+// service is well.
 package server
 
 import (
@@ -11,6 +11,7 @@ import (
 	"github.com/lowaa/go-server-kit/web/middleware"
 
 	"github.com/lowaa/slop-factory/slop-voice/internal/service"
+	"github.com/lowaa/slop-factory/slop-voice/internal/voiceapi"
 )
 
 // Health says whether voice can be offered.
@@ -18,10 +19,11 @@ type Health interface {
 	Readiness(ctx context.Context) *service.Readiness
 }
 
-// New is the service's routes. They are open to whoever can connect, so
-// they say nothing private.
-func New(h Health, log slog.Handler) http.Handler {
+// New is the service's routes. The health checks are open to whoever can
+// connect, so they say nothing private. voice makes its own checks.
+func New(h Health, voice http.Handler, log slog.Handler) http.Handler {
 	mux := http.NewServeMux()
+	mux.Handle(voiceapi.Path, voice)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok\n")) })
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
 		ready := h.Readiness(r.Context())

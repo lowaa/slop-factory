@@ -110,6 +110,8 @@ type Service struct {
 	// The rest is guarded by gate.
 	login   string
 	retries map[ident.TicketID]*retry
+	// looked is when each ticket's issue was last read for its assignees.
+	looked map[ident.TicketID]time.Time
 }
 
 // New makes a Service.
@@ -118,7 +120,7 @@ func New(o *Options) *Service {
 	if opts.AttemptFor == 0 {
 		opts.AttemptFor = DefaultAttemptFor
 	}
-	s := &Service{o: &opts, gate: make(chan struct{}, 1), retries: map[ident.TicketID]*retry{}}
+	s := &Service{o: &opts, gate: make(chan struct{}, 1), retries: map[ident.TicketID]*retry{}, looked: map[ident.TicketID]time.Time{}}
 	s.visible = &visibility{s: s, seen: map[string]seen{}}
 	return s
 }

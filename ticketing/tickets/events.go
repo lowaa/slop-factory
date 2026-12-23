@@ -38,6 +38,9 @@ const (
 	EventUnblocked EventKind = "unblocked"
 	// EventWorkflow is a workflow transition or imported workflow row.
 	EventWorkflow EventKind = "workflow"
+	// EventReleased is a claim let go: the ticket is free for another of the
+	// user's machines to take up, with nothing else about it changed.
+	EventReleased EventKind = "released"
 )
 
 // TicketEvent is one entry in the feed.
