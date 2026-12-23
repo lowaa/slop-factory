@@ -1,4 +1,4 @@
-import type { FollowEvent, Prompt, VoiceChat, VoiceChatError } from "../src/voice/voice_chat.ts";
+import { VoiceChatError, type FollowEvent, type Prompt, type VoiceChat } from "../src/voice/voice_chat.ts";
 
 interface Saved {
   cursor?: string;
@@ -19,7 +19,8 @@ export class Rig {
   }
 
   saved(id: string): Saved {
-    return JSON.parse(sessionStorage.getItem("voice/" + id) ?? '{"given":[],"spoken":[]}') as Saved;
+    const saved: Saved = JSON.parse(sessionStorage.getItem("voice/" + id) ?? '{"given":[],"spoken":[]}');
+    return saved;
   }
 
   private save(id: string, event: Exclude<FollowEvent, { kind: "status" }>) {
@@ -61,8 +62,8 @@ export class Rig {
     try {
       return (await this.chat.send(prompt)).message;
     } catch (error) {
-      const { outcome, reason } = error as VoiceChatError;
-      return outcome + ": " + reason;
+      if (!(error instanceof VoiceChatError)) throw error;
+      return error.outcome + ": " + error.reason;
     }
   }
 }

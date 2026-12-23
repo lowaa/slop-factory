@@ -33,7 +33,7 @@ const cancel = (page: Page, chat: string, turn: string) => page.evaluate(ids => 
 const status = (page: Page, chat: string, expected: string) =>
   eventually(() => page.evaluate(id => window.voice.status(id), chat), expected);
 const state = <K extends keyof ChatState>(page: Page, chat: string, key: K, expected: ChatState[K]) =>
-  eventually(() => page.evaluate(([id, name]) => window.voice.state(id)?.[name as "turn"], [chat, key]), expected);
+  eventually(async () => (await page.evaluate(id => window.voice.state(id), chat))?.[key], expected);
 
 async function idle(world: World, chat: string) {
   await eventually(async () => (await world.stored(chat)).live, false);
@@ -90,7 +90,7 @@ async function idempotentSends(world: World) {
   assert.equal(messages.length, 1);
   assert.equal(turn, accepted[0].id);
   await state(page, chat, "turn", turn);
-  assert.equal(await cancel(page, chat, turn!), "cancelled");
+  assert.equal(await cancel(page, chat, turn), "cancelled");
   await idle(world, chat);
 }
 

@@ -141,7 +141,7 @@ it.each([
   [Code.Internal, "start", "unknown", "unreachable"],
 ] as const)("reports code %s on %s as %s: %s, without retrying", async (code, action, outcome, reason) => {
   const sendPrompt = vi.fn(() => { throw new ConnectError("no", code); });
-  await expect(direct({ sendPrompt }).send({ chat: "7", requestId: "r", text: "Go", action, turn: "9" } as Prompt))
+  await expect(direct({ sendPrompt }).send({ chat: "7", requestId: "r", text: "Go", action, turn: "9" }))
     .rejects.toMatchObject({ outcome, reason });
   expect(sendPrompt).toHaveBeenCalledTimes(1);
 });
