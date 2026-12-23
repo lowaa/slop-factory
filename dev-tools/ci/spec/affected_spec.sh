@@ -420,7 +420,7 @@ web/ui'
       printf 'name: %s\non: push\njobs:\n  # The library.\n  mac-lib:\n    steps:\n      - run: %s\n\n  # %s\n  mac-solo:\n    steps:\n      - run: %s\n' "${3:-ci}" "$1" "${4:-Solo.}" "$2"
     }
     macos_setup() {
-      commit_file .github/workflows/ci.yml "$(ci one two)"
+      commit_file .github/workflows/macos.yml "$(ci one two)"
       commit_file package-lock.json "$(lock 1 1)"
       BASE="$(git -C "${REPO}" rev-parse HEAD)"
     }
@@ -428,6 +428,7 @@ web/ui'
     Describe 'shared for Linux, not for macOS'
       Parameters
         .github/workflows/other.yml
+        .github/workflows/ci.yml
         .github/dependabot.yml
         dev-tools/anything/deep/file.txt
         dev-tools/ci/affected.sh
@@ -478,35 +479,35 @@ solo'
     End
 
     It "selects a job when its own definition changes, and no other"
-      commit_file .github/workflows/ci.yml "$(ci one changed)"
+      commit_file .github/workflows/macos.yml "$(ci one changed)"
       When run affected --macos lib-a@mac-lib solo@mac-solo
       The status should be success
       The output should eq 'solo'
     End
 
     It "does not count another project's job as a dependency"
-      commit_file .github/workflows/ci.yml "$(ci changed two)"
+      commit_file .github/workflows/macos.yml "$(ci changed two)"
       When run affected --macos lib-a@mac-lib lib-b@mac-solo
       The output should eq 'lib-a'
     End
 
-    It 'does not count comments in ci.yml'
-      commit_file .github/workflows/ci.yml "$(ci one two ci Reworded.)"
+    It 'does not count comments in macos.yml'
+      commit_file .github/workflows/macos.yml "$(ci one two ci Reworded.)"
       When run affected --macos lib-a@mac-lib solo@mac-solo
       The status should be success
       The output should eq ''
     End
 
-    It "runs everything when ci.yml's settings outside the jobs change"
-      commit_file .github/workflows/ci.yml "$(ci one two renamed)"
+    It "runs everything when macos.yml's settings outside the jobs change"
+      commit_file .github/workflows/macos.yml "$(ci one two renamed)"
       When run affected --macos lib-a@mac-lib solo@mac-solo
       The output should eq 'lib-a
 solo'
       The stderr should include 'settings outside its jobs changed: everything'
     End
 
-    It 'runs everything when ci.yml has no such job'
-      commit_file .github/workflows/ci.yml "$(ci one changed)"
+    It 'runs everything when macos.yml has no such job'
+      commit_file .github/workflows/macos.yml "$(ci one changed)"
       When run affected --macos lib-a@mac-lib solo@no-such-job
       The output should eq 'lib-a
 solo'
@@ -693,7 +694,7 @@ slop-bot'
   # each job runs or reads, checked against the real scripts.
   Describe 'macOS jobs'
     macos_names() {
-      sed -nE 's/^[[:space:]]*MACOS_(PROJECTS|GO_LIBRARIES):[[:space:]]*//p' "${AFFECTED_REAL_ROOT}/.github/workflows/ci.yml" | tr ' ' '\n'
+      sed -nE 's/^[[:space:]]*MACOS_(PROJECTS|GO_LIBRARIES):[[:space:]]*//p' "${AFFECTED_REAL_ROOT}/.github/workflows/macos.yml" | tr ' ' '\n'
     }
     real_macos() { # real_macos FILE: the projects whose macOS jobs run, on one line
       local -a names
@@ -722,15 +723,17 @@ slop-bot'
   # the changes job passes PROJECTS: <names> (and the library lists) to
   # affected.sh, and jobs gate on
   # contains(fromJSON(needs.changes.outputs.projects), '<name>').
-  Describe 'ci.yml'
+  # macos.yml's MACOS_ lists and gates work the same way.
+  Describe 'ci.yml and macos.yml'
     CI_YML="${CI_YML:-${AFFECTED_REAL_ROOT}/.github/workflows/ci.yml}"
+    MACOS_YML="${MACOS_YML:-${AFFECTED_REAL_ROOT}/.github/workflows/macos.yml}"
 
     gated_names() {
       grep -oE "contains\(fromJSON\(needs\.changes\.outputs\.projects\), '[^']+'\)" "${CI_YML}" |
       sed -E "s/.*, '([^']+)'\)/\1/" | sort -u
     }
     listed_names() { # listed_names VAR: the names the changes job's VAR lists
-      sed -nE "s/^[[:space:]]*$1:[[:space:]]*(.*[^[:space:]])[[:space:]]*\$/\\1/p" "${CI_YML}" | tr ' ' '\n'
+      sed -nE "s/^[[:space:]]*$1:[[:space:]]*(.*[^[:space:]])[[:space:]]*\$/\\1/p" "${CI_YML}" "${MACOS_YML}" | tr ' ' '\n'
     }
     bad_names() { # gated names that are no directory or are not in PROJECTS
       local name
@@ -767,13 +770,13 @@ slop-bot'
         /^    if: contains\(fromJSON\(needs\.changes\.outputs\.macos_projects\), / { project = $0; gsub(/^[^\047]*\047|\047.*$/, "", project) }
         /^    if: needs\.changes\.outputs\.macos_go_libraries != / { libs = 1 }
         END { done() }
-      ' "${CI_YML}" | sort
+      ' "${MACOS_YML}" | sort
     }
     macos_mismatch() { # what is in only one of the gates and the list
       [[ -n "$(macos_gates)" ]] || echo "no macOS job"
       comm -3 <(macos_gates) <(listed_names MACOS_PROJECTS | sort)
       listed_names MACOS_GO_LIBRARIES | grep -v '@macos-go-libraries$'
-      grep -q '^  macos-go-libraries:$' "${CI_YML}" || echo "no job macos-go-libraries"
+      grep -q '^  macos-go-libraries:$' "${MACOS_YML}" || echo "no job macos-go-libraries"
     }
 
     It 'gates jobs only on projects that exist and that the changes job asks for'
@@ -783,6 +786,13 @@ slop-bot'
 
     It 'gates each macOS job on the project the changes job names it for'
       When call macos_mismatch
+      The output should eq ''
+    End
+
+    # ci-ok waits for every job in ci.yml, and a macOS one can wait hours.
+    It 'keeps macOS jobs out of ci.yml, which merges wait for'
+      When run grep -n 'runs-on: macos' "${CI_YML}"
+      The status should eq 1
       The output should eq ''
     End
 

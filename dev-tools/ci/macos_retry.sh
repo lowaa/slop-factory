@@ -2,11 +2,11 @@
 # macos_retry.sh: gives main's macOS jobs another go when GitHub had no
 # machine for them, and keeps one issue open while one has waited too long.
 #
-# It looks at ci's newest run on main. While that is still going there is
-# nothing to retry. Once it is done, its macOS jobs that never started are
-# run again: all at once when nothing else in the run went wrong, otherwise
-# one job a call, since GitHub's "rerun failed jobs" would also rerun, and
-# might turn green, a job that ran and failed.
+# It looks at the macOS workflow's newest run on main. While that is still
+# going there is nothing to retry. Once it is done, its jobs that never ran
+# are run again: all at once when every other passed, otherwise one job a
+# call, since GitHub's "rerun failed jobs" would also rerun, and might turn
+# green, a job that ran and failed (macos_report.sh reports those).
 #
 # A job has waited since the oldest of main's runs in a row that it never
 # started in. Past MACOS_WAIT_DAYS (default 3) the issue is opened; it is
@@ -31,10 +31,10 @@ days="${MACOS_WAIT_DAYS:-3}"
 cutoff=$((${NOW:-$(date +%s)} - days * 86400))
 
 # One line a run, newest first: id, status, created (epoch), page.
-runs="$(gh api "repos/${GH_REPO}/actions/workflows/ci.yml/runs?branch=main&event=push&per_page=100")"
-runs="$(jq -r '.workflow_runs[] | [.id, .status, (.created_at | fromdateiso8601), .html_url] | @tsv' <<< "${runs}")"
+runs="$(main_macos_runs)"
+runs="$(jq -r '.[] | [.id, .status, (.created_at | fromdateiso8601), .html_url] | @tsv' <<< "${runs}")"
 [[ -n "${runs}" ]] || {
-  echo "no ci run on main"
+  echo "no macOS run on main"
   exit 0
 }
 IFS=$'\t' read -r newest newest_status _ newest_url <<< "${runs}"
@@ -43,9 +43,9 @@ IFS=$'\t' read -r newest newest_status _ newest_url <<< "${runs}"
 macos_jobs() {
   local jobs
   jobs="$(run_jobs "$1")"
-  jq -r "${JQ_NEVER_STARTED}"'
-    .[] | select(any(.labels[]?; startswith("macos")))
-    | "\(.id) \(if never_started then "waiting"
+  jq -r "${JQ_JOBS}"'
+    .[] | select(on_macos)
+    | "\(.id) \(if never_ran then "waiting"
         elif .conclusion == "success" or .conclusion == "failure" or .conclusion == "timed_out" then "ran"
         else "other" end) \(.name)"
   ' <<< "${jobs}"
@@ -55,16 +55,16 @@ macos_jobs() {
 retry() {
   local jobs others waiting id
   jobs="$(run_jobs "${newest}")"
-  waiting="$(jq -r "${JQ_NEVER_STARTED}"'
-    .[] | select(any(.labels[]?; startswith("macos")) and never_started) | "\(.id) \(.name)"' <<< "${jobs}")"
+  waiting="$(jq -r "${JQ_JOBS}"'
+    .[] | select(on_macos and never_ran) | "\(.id) \(.name)"' <<< "${jobs}")"
   [[ -n "${waiting}" ]] || {
     echo "every macOS job of ${newest_url} got a machine"
     return
   }
-  # ci-ok is red for the waiting jobs alone, and reruns with them.
-  others="$(jq -r "${JQ_NEVER_STARTED}"'
-    .[] | select(.name != "ci-ok" and (never_started | not))
-    | select(.conclusion != "success" and .conclusion != "skipped" and .conclusion != "neutral") | .name' <<< "${jobs}")"
+  # Only the macOS jobs: a changes job that failed should rerun, as it is
+  # why the others were skipped.
+  others="$(jq -r "${JQ_JOBS}"'
+    .[] | select(on_macos and (never_ran | not) and .conclusion != "success") | .name' <<< "${jobs}")"
   if [[ -z "${others}" ]]; then
     printf 'rerunning in %s:\n%s\n' "${newest_url}" "${waiting}"
     gh api -X POST "repos/${GH_REPO}/actions/runs/${newest}/rerun-failed-jobs" > /dev/null

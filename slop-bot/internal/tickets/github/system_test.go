@@ -206,6 +206,35 @@ func TestPollingAndRecovery(t *testing.T) {
 	assert.Equal(t, ident.TicketID("alpha:42"), page.Tickets[0].ID)
 }
 
+// stopped is a gh that is cut off mid-request, as at a shutdown.
+type stopped struct {
+	*script
+	stop context.CancelFunc
+}
+
+func (r *stopped) Run(ctx context.Context, _ *execx.Command) (*execx.Result, error) {
+	r.stop()
+	return nil, ctx.Err()
+}
+
+func TestAStoppedPollLeavesHealthAlone(t *testing.T) {
+	t.Parallel()
+	opts, f := fixture(t)
+	s := start(t, opts, f)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	s.api.client.Runner = &stopped{script: f, stop: cancel}
+	s.poll(ctx)
+	require.ErrorIs(t, ctx.Err(), context.Canceled, "it stopped mid-poll")
+	require.NoError(t, s.Health().Err)
+
+	// Stopped before it starts, it asks GitHub nothing: the script fails the
+	// test on a request it wasn't given.
+	s.api.client.Runner = f
+	s.poll(ctx)
+	require.NoError(t, s.Health().Err)
+}
+
 func TestFeedAndRebinding(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
