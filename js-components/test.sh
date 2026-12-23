@@ -60,7 +60,7 @@ run_mode() {
       done
     done
     for dir in src .storybook; do
-      mounts+=(-v "${ROOT}/slop-bot/frontend/${dir}:/srv/slop-bot/frontend/${dir}")
+      mounts+=(-v "${ROOT}/slop-bot/web-console/${dir}:/srv/slop-bot/web-console/${dir}")
     done
     # exec replaces this shell, so the EXIT trap won't clean up after it.
     rm -f "${IIDFILE}"

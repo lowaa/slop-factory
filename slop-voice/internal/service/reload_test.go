@@ -163,7 +163,7 @@ func TestAReloadDuringATurn(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, map[config.Kind]service.Change{
 		config.Transcription: service.Loaded, config.Synthesis: service.Kept,
-		config.SpeechDetection: service.Off, config.TurnDetection: service.Off,
+		config.SpeechDetection: service.Off, config.Summary: service.Off, config.TurnDetection: service.Off,
 	}, changes(applied))
 
 	assert.Equal(t, "ears-b", k.hears(t), "what comes next has the new model, in the same conversation")

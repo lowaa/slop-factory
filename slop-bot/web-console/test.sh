@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
-app=slop-bot/frontend
+app=slop-bot/web-console
 case "${1:-}" in
   '' | unit | storybook) ;;
   *) exit 2 ;;

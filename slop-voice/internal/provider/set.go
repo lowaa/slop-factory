@@ -153,6 +153,8 @@ func does(kind config.Kind, p Provider) bool {
 		_, ok = p.(SpeechDetector)
 	case config.TurnDetection:
 		_, ok = p.(TurnDetector)
+	case config.Summary:
+		_, ok = p.(Summariser)
 	}
 	return ok
 }
@@ -189,6 +191,11 @@ func (s *Set) SpeechDetector(name string) (SpeechDetector, *config.Profile, erro
 // TurnDetector is Transcriber for turn detection.
 func (s *Set) TurnDetector(name string) (TurnDetector, *config.Profile, error) {
 	return find[TurnDetector](s, config.TurnDetection, name)
+}
+
+// Summariser is Transcriber for summaries.
+func (s *Set) Summariser(name string) (Summariser, *config.Profile, error) {
+	return find[Summariser](s, config.Summary, name)
 }
 
 func find[P Provider](s *Set, kind config.Kind, name string) (P, *config.Profile, error) {

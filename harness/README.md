@@ -55,6 +55,11 @@ settings and `models.json`. Turning extensions off also turns off pi's
 built-in llama.cpp provider, so a local model is a custom provider in
 `models.json`.
 
+Two more settings suit such an app. `Workspace.Ephemeral` keeps the
+conversation off the disk, so it can't be resumed or attached to, and
+`Workspace.SystemPrompt` replaces the harness's own. A driver without the
+capability refuses with `ErrUnsupported`. Only pi's has them.
+
 ## What stays out
 
 The module imports nothing of slop-bot, only `ticketing/ident`'s ids and

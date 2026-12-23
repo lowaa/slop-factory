@@ -33,7 +33,14 @@ const (
 	ReasonCredentialUnavailable Reason = "credential_unavailable" // #nosec G101 -- a reason, not a credential
 	// ReasonDestinationRefused is a local endpoint that led elsewhere.
 	ReasonDestinationRefused Reason = "destination_refused"
-	ReasonInternal           Reason = "internal"
+	// ReasonHarnessUnavailable is a summariser whose harness isn't installed
+	// or doesn't start.
+	ReasonHarnessUnavailable Reason = "harness_unavailable"
+	// ReasonNotToolFree is a harness that can't be held to text alone.
+	ReasonNotToolFree Reason = "not_tool_free"
+	// ReasonUnconfigured is a kind that no profile is selected for.
+	ReasonUnconfigured Reason = "unconfigured"
+	ReasonInternal     Reason = "internal"
 )
 
 // Error is a provider's failure. It has no cause to unwrap: a provider's
