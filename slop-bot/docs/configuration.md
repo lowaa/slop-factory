@@ -122,7 +122,7 @@ Durations are Go duration strings: `15m`, `24h`, `720h`.
 | `repos[].watch_github` | bool | `false` | Put what other people do in the repo on GitHub in your inbox: issues they open, comments, pull requests they open, mark ready, merge or close, reviews, new commits, and who takes an issue. A reload turns it on or off, even while agents work in the repo. See [what others do on GitHub](sharing.md#what-others-do-on-github). Heard by [polling or a webhook](sharing.md#polling-or-a-webhook). |
 | `debt.enabled` | bool | `true` | Allow agents to [record new debt](#agent-debt-recording) by default. |
 | `repos[].debt.enabled` | bool | inherits `debt.enabled` | Allow or refuse agent adds for this repo. |
-| `repos[].github_comment_authors` | list of GitHub logins | unset: `web.github_comment_authors` | This repo's own list in place of `web.github_comment_authors`, for GitHub text on its `project`. `[]` passes nobody's words here. |
+| `repos[].github_comment_authors` | list of GitHub logins | unset: `web.github_comment_authors` | This repo's own list in place of `web.github_comment_authors`, for GitHub text on its `project`, which must then be set. `[]` passes nobody's words here. |
 | `repos[].audit.max_paydown_tickets` | integer | `5` | Maximum new tickets per [health audit](concepts.md#health-audits). Zero means report only. Negative values are refused. |
 | `repos[].triggers[].name` | string | none | Unique within this repo, with the same spelling rules as a repo name. Names the saved baseline. |
 | `repos[].triggers[].when.merged_prs` | integer | 0 | Fire at this many merged PRs. Zero disables this threshold. |
@@ -287,6 +287,7 @@ repos:
     github_comment_authors: [your-login, an-outside-reviewer]
   - name: quiet
     path: ~/src/quiet
+    project: owner/quiet
     github_comment_authors: []   # nobody's words
 ```
 

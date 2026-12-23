@@ -304,7 +304,7 @@ harnesses:
   claude-code: {driver: stream-json, permissive: false}
   codex: {driver: app-server, permissive: false, model: example}
 web: {enabled: true, listen: "127.0.0.1:0", github_comment_authors: [Bea, carl]}
-repos: [{name: demo, path: %s, github_comment_authors: []}]
+repos: [{name: demo, path: %s, project: owner/demo, github_comment_authors: []}]
 `, dir), b.d.opts.Paths.Config.Path, t.TempDir())
 	}
 	_, err := b.d.reload(t.Context(), ident.UserPrincipal())

@@ -834,6 +834,11 @@ func (c *Config) validateRepos(v *validation) {
 	for i, r := range c.Repos {
 		r.validateTriggers(v, i)
 		validateGitHubLogins(v, fmt.Sprintf("repos[%d].github_comment_authors", i), r.GitHubCommentAuthors)
+		// The list is found by the project GitHub names; without one written
+		// here, web's list would quietly apply instead.
+		if r.GitHubCommentAuthors != nil && r.Project == "" {
+			v.add("repos[%d].github_comment_authors: set repos[%d].project (owner/name), which the list is matched by", i, i)
+		}
 		if r.Name == "" {
 			v.add("repos[%d].name: is empty", i)
 		} else if err := CheckRepoName(r.Name); err != nil {

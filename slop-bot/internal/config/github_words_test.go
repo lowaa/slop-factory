@@ -79,11 +79,12 @@ func TestARenamedAccountMatchesByItsLoginNow(t *testing.T) {
 func TestGitHubCommentAuthorsMustBeLogins(t *testing.T) {
 	t.Parallel()
 	for yml, want := range map[string]string{
-		"web: {github_comment_authors: [ghost]}\n":                      "web.github_comment_authors[0]: \"ghost\" is GitHub's stand-in for a deleted account",
-		"web: {github_comment_authors: [ok, '@bea']}\n":                 "web.github_comment_authors[1]: \"@bea\" isn't a GitHub login",
-		"web: {github_comment_authors: ['']}\n":                         "web.github_comment_authors[0]: \"\" isn't a GitHub login",
-		"repos: [{name: a, path: /a, github_comment_authors: [Ghost]}]": "repos[0].github_comment_authors[0]: \"Ghost\" is GitHub's stand-in",
-		"repos: [{name: a, path: /a, github_comment_authors: [a b]}]":   "repos[0].github_comment_authors[0]: \"a b\" isn't a GitHub login",
+		"web: {github_comment_authors: [ghost]}\n":                                    "web.github_comment_authors[0]: \"ghost\" is GitHub's stand-in for a deleted account",
+		"web: {github_comment_authors: [ok, '@bea']}\n":                               "web.github_comment_authors[1]: \"@bea\" isn't a GitHub login",
+		"web: {github_comment_authors: ['']}\n":                                       "web.github_comment_authors[0]: \"\" isn't a GitHub login",
+		"repos: [{name: a, path: /a, github_comment_authors: [bea]}]":                 "repos[0].github_comment_authors: set repos[0].project (owner/name)",
+		"repos: [{name: a, path: /a, project: o/a, github_comment_authors: [Ghost]}]": "repos[0].github_comment_authors[0]: \"Ghost\" is GitHub's stand-in",
+		"repos: [{name: a, path: /a, project: o/a, github_comment_authors: [a b]}]":   "repos[0].github_comment_authors[0]: \"a b\" isn't a GitHub login",
 	} {
 		_, err := parse(t, yml)
 		assert.ErrorContains(t, err, want, yml)
