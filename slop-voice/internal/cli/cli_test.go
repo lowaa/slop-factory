@@ -34,9 +34,25 @@ const (
 
 func write(t *testing.T, yaml string) string {
 	t.Helper()
+	isolate(t)
 	path := filepath.Join(t.TempDir(), config.FileName)
 	require.NoError(t, os.WriteFile(path, []byte(yaml), 0o600))
 	return path
+}
+
+// isolate gives the test directories of its own for models and the control
+// socket, whose path has to be short.
+func isolate(t *testing.T) {
+	t.Helper()
+	if os.Getenv("SLOP_VOICE_TEST") == t.Name() {
+		return
+	}
+	dir, err := os.MkdirTemp("", "sv")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	t.Setenv("SLOP_VOICE_TEST", t.Name())
+	t.Setenv("XDG_RUNTIME_DIR", dir)
+	t.Setenv("XDG_DATA_HOME", filepath.Join(dir, "data"))
 }
 
 func run(ctx context.Context, o *cli.Options, args ...string) (string, error) {
@@ -51,9 +67,9 @@ func run(ctx context.Context, o *cli.Options, args ...string) (string, error) {
 
 // running is a service started by its own command.
 type running struct {
-	address string
-	stop    context.CancelFunc
-	done    chan error
+	address, config string
+	stop            context.CancelFunc
+	done            chan error
 
 	mu   sync.Mutex
 	logs strings.Builder
@@ -71,10 +87,10 @@ func serve(t *testing.T, o *cli.Options, yaml string) *running {
 	t.Helper()
 	o.Listen = "127.0.0.1:0"
 	ctx, stop := context.WithCancel(t.Context())
-	r := &running{stop: stop, done: make(chan error, 1)}
+	r := &running{config: write(t, yaml), stop: stop, done: make(chan error, 1)}
 	from, to := io.Pipe()
 	c := cli.New(o)
-	c.SetArgs([]string{"serve", "--config", write(t, yaml)})
+	c.SetArgs([]string{"serve", "--config", r.config})
 	c.SetErr(to)
 	c.SetOut(to)
 	go func() { r.done <- c.ExecuteContext(ctx); _ = to.Close() }()

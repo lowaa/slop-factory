@@ -19,16 +19,19 @@ QUALITY_MEASURES=coverage,complexity,testtime
 
 quality_usage() {
   cat >&2 << 'EOF'
-usage: quality.sh [--prune | --rebaseline | --report] [--only=MEASURE[,MEASURE]]
+usage: quality.sh [--sync | --prune | --rebaseline | --report] [--only=MEASURE[,MEASURE]]
                   [--runs=N] [--coverprofile=FILE]... [--coverdir=DIR]... [--mutation[=changed|all]]
 measures: coverage complexity testtime
   (default)           check: fail on any regression against quality_baseline/
-  --prune             tighten the baselines where a measure improved; never loosens
+  --sync              record a package that is new or gone, and nothing else: for
+                      the pull request that adds, moves or removes one
+  --prune             tighten the baselines where a measure improved; never loosens.
+                      The weekly quality-prune run on main does it, not pull requests
   --rebaseline        rewrite the baselines from the current values (deliberate)
   --report            write the full reports to $QUALITY_REPORT_DIR; never fails
   --runs=N            run the suite N times; coverage counts what every run covers
-                      (default: quality_baseline/coverage_runs for --prune and
-                      --rebaseline, else 1)
+                      (default: quality_baseline/coverage_runs for --sync, --prune
+                      and --rebaseline, else 1)
   --coverprofile=FILE reuse a cover profile rather than running the tests; repeatable
   --coverdir=DIR      merge a GOCOVERDIR (an e2e run's) into the coverage; repeatable
   --mutation          mutation testing lives in dev-tools/mutation/mutation.sh; exits 2
@@ -46,8 +49,8 @@ quality_abs() {
 
 QUALITY_REPORT_DIR="$(quality_abs "${QUALITY_REPORT_DIR:-${QUALITY_ROOT}/quality-reports}")"
 
-# quality_parse_args ARGS...: sets QUALITY_MODE (check, prune, rebaseline or
-# report), QUALITY_ONLY, QUALITY_RUNS (empty unless given), QUALITY_PROFILES,
+# quality_parse_args ARGS...: sets QUALITY_MODE (check, sync, prune,
+# rebaseline or report), QUALITY_ONLY, QUALITY_RUNS (empty unless given), QUALITY_PROFILES,
 # QUALITY_COVERDIRS and QUALITY_MUTATION (empty, changed or all). Returns 2 on
 # a usage error.
 quality_parse_args() {
@@ -56,7 +59,7 @@ quality_parse_args() {
   local modes=0 m only
   while (($#)); do
     case "$1" in
-      --prune | --rebaseline | --report)
+      --sync | --prune | --rebaseline | --report)
         QUALITY_MODE="${1#--}"
         modes=$((modes + 1))
         ;;
@@ -95,7 +98,7 @@ quality_parse_args() {
     shift
   done
   ((modes <= 1)) || {
-    echo "quality.sh: --prune, --rebaseline and --report are exclusive" >&2
+    echo "quality.sh: --sync, --prune, --rebaseline and --report are exclusive" >&2
     return 2
   }
   [[ -z "${QUALITY_RUNS}" || ${#QUALITY_PROFILES[@]} -eq 0 ]] || {
@@ -121,7 +124,7 @@ quality_runs() {
     echo 1
   elif [[ -n "${QUALITY_RUNS}" ]]; then
     echo "${QUALITY_RUNS}"
-  elif [[ "${QUALITY_MODE}" =~ ^(prune|rebaseline)$ && -f "${f}" ]]; then
+  elif [[ "${QUALITY_MODE}" =~ ^(sync|prune|rebaseline)$ && -f "${f}" ]]; then
     n="$(grep -v -e '^#' -e '^[[:space:]]*$' "${f}" | head -n 1 | tr -d '[:space:]')"
     quality_positive "${n}" || {
       echo "quality.sh: ${f}: want a positive number of runs, not '${n}'" >&2
@@ -216,7 +219,7 @@ quality_go() (
 
   bin="$(quality_bin "${tmp}")" || exit 2
   args=(measure --module . --mode "${QUALITY_MODE}" --only "${QUALITY_ONLY}"
-    --prune-cmd "$(quality_project_path)/quality.sh --prune")
+    --sync-cmd "$(quality_project_path)/quality.sh --sync")
   [[ "${QUALITY_MODE}" != report ]] || args+=(--report-dir "${QUALITY_REPORT_DIR}/$(quality_slug)")
   for p in "${QUALITY_PROFILES[@]}"; do args+=(--coverprofile "${p}"); done
   for d in "${QUALITY_COVERDIRS[@]}"; do args+=(--coverdir "${d}"); done

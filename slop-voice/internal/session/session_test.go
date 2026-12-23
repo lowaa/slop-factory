@@ -47,7 +47,7 @@ transcription: {hear: {adapter: scripted, model: m}}
 synthesis: {say: {adapter: scripted, model: m, voices: [amy, bob]}}
 `), &config.Source{Adapters: r.Infos()})
 	require.NoError(t, err)
-	set, err := provider.Build(t.Context(), c, r)
+	set, err := (&provider.Builder{Registry: r}).Build(t.Context(), c, nil)
 	require.NoError(t, err)
 	return set
 }
@@ -225,7 +225,7 @@ func TestSynthesisChangesMidConversation(t *testing.T) {
 	r := provider.Registry{openaispeech.Name: openaispeech.Adapter()}
 	s := open(t, session.Options{})
 	for i, say := range []*speechtest.Server{first, second} {
-		set, err := provider.Build(t.Context(), speechtest.Config(t, r, openaispeech.Name, hear, say), r)
+		set, err := (&provider.Builder{Registry: r}).Build(t.Context(), speechtest.Config(t, r, openaispeech.Name, hear, say), nil)
 		require.NoError(t, err)
 		u, err := s.Listen(set, "")
 		require.NoError(t, err)
@@ -239,4 +239,18 @@ func TestSynthesisChangesMidConversation(t *testing.T) {
 		assert.Equal(t, say.Audio, heard)
 		assert.Len(t, hear.Requests(), i+1, "the same transcription provider")
 	}
+}
+
+func TestAClosedSessionLeavesTheProvidersFree(t *testing.T) {
+	t.Parallel()
+	set := scripted(t, &voice{})
+	s := open(t, session.Options{})
+	s.Close()
+	_, err := s.Listen(set, "")
+	require.ErrorIs(t, err, session.ErrClosed)
+	_, err = s.Speak(set, "", &provider.Speech{})
+	require.ErrorIs(t, err, session.ErrClosed)
+	require.NoError(t, set.Close())
+	_, err = set.Acquire()
+	require.ErrorIs(t, err, provider.ErrRetired, "neither still holds it")
 }

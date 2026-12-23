@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"sync"
 	"time"
 
 	"github.com/lowaa/slop-factory/slop-voice/internal/config"
@@ -12,6 +13,8 @@ import (
 // Utterance is something being said. End it with Transcribe or Discard.
 type Utterance struct {
 	s       *Session
+	set     *provider.Set
+	release func()
 	with    provider.Transcriber
 	profile *config.Profile
 	audio   *content.Buffer
@@ -19,18 +22,27 @@ type Utterance struct {
 	cancel  context.CancelFunc
 }
 
-// Listen starts an utterance, transcribed by set's profile called name, or
-// its selected one for "". The utterance keeps to set until it ends.
-func (s *Session) Listen(set *provider.Set, name string) (*Utterance, error) {
-	with, profile, err := set.Transcriber(name)
+// Listen starts an utterance, transcribed by the profile called name, or the
+// selected one for "". It keeps to from's set of this moment until it ends.
+func (s *Session) Listen(from provider.Source, name string) (*Utterance, error) {
+	set, err := from.Acquire()
 	if err != nil {
 		return nil, err
 	}
+	with, profile, err := set.Transcriber(name)
+	if err != nil {
+		set.Release()
+		return nil, err
+	}
 	f := content.Format{SampleRate: microphoneRate}
-	u := &Utterance{s: s, with: with, profile: profile, audio: content.NewBuffer(f, bytesIn(f, s.maxUtterance))}
+	u := &Utterance{
+		s: s, set: set, release: sync.OnceFunc(set.Release), with: with, profile: profile,
+		audio: content.NewBuffer(f, bytesIn(f, s.maxUtterance)),
+	}
 	u.ctx, u.cancel = context.WithCancel(s.ctx)
 	if err := s.add(u); err != nil {
 		u.cancel()
+		u.release()
 		return nil, err
 	}
 	return u, nil
@@ -52,6 +64,12 @@ func (u *Utterance) Transcribe(ctx context.Context) (content.Text, error) {
 		return content.Text{}, err
 	}
 	defer u.s.calls.Done()
+	// Discard may come while the provider is still at work, so the call
+	// has a hold of its own.
+	if _, err := u.set.Acquire(); err != nil {
+		return content.Text{}, content.ErrDiscarded
+	}
+	defer u.set.Release()
 	stop := context.AfterFunc(ctx, u.cancel)
 	defer stop()
 	var said content.Text
@@ -72,6 +90,7 @@ func (u *Utterance) Discard() {
 	u.cancel()
 	u.audio.Discard()
 	u.s.remove(u)
+	u.release()
 }
 
 func bytesIn(f content.Format, d time.Duration) int {

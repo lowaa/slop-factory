@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sync"
 
 	"github.com/lowaa/slop-factory/slop-voice/internal/config"
 )
@@ -13,12 +14,39 @@ import (
 // selected. It is never answered with another profile.
 var ErrNoProfile = errors.New("provider: no such profile")
 
-// Adapter builds the providers of one adapter type.
+// ErrRetired means a set has been replaced and its providers are closed.
+var ErrRetired = errors.New("provider: this configuration has been replaced")
+
+// Adapter builds the providers of one adapter type. It has New or Load.
+//
+// Either builds p's provider, of the interface p.Kind stands for, and loads
+// its model. A failure the user can fix is an *Error. ctx covers the
+// building alone: a reload's is over once it is answered, so nothing that
+// the provider keeps, a child process say, may depend on it.
 type Adapter struct {
 	Info config.AdapterInfo
-	// New builds p's provider, of the interface p.Kind stands for, and
-	// loads its model. A failure the user can fix is an *Error.
-	New func(ctx context.Context, p *config.Profile) (Provider, error)
+	New  func(ctx context.Context, p *config.Profile) (Provider, error)
+	// Load is for an engine whose models are in the catalogue. What it
+	// makes is a Placed. A failure must come back as an error: an engine
+	// that can take the process down with it belongs in a child process.
+	Load func(ctx context.Context, l *Local) (Provider, error)
+}
+
+// Local is a model to load, its files already checked.
+type Local struct {
+	Profile *config.Profile
+	// Dir holds the model's files, and stays until the provider is closed.
+	Dir string
+	// Card is the PCI address of the graphics card to use, or "" for the
+	// CPU. Using anything else instead is a failure.
+	Card string
+}
+
+// Placed is a provider that knows where its engine really runs.
+type Placed interface {
+	Provider
+	// Card is as Local's, but as the engine reports it.
+	Card() string
 }
 
 // Registry is the adapters by the name a profile gives.
@@ -28,7 +56,9 @@ type Registry map[string]*Adapter
 func (r Registry) Infos() map[string]*config.AdapterInfo {
 	infos := make(map[string]*config.AdapterInfo, len(r))
 	for name, a := range r {
-		infos[name] = &a.Info
+		info := a.Info
+		info.Managed = a.Load != nil
+		infos[name] = &info
 	}
 	return infos
 }
@@ -39,57 +69,78 @@ type Entry struct {
 	// Provider is nil when it couldn't be built, for the reason in Err.
 	Provider Provider
 	Err      error
+	// Kept means it was taken over from the set before, still loaded.
+	Kept bool
+
+	engine *engine
 }
 
 // Set is the providers built from one configuration. It never changes:
 // each utterance and each reply keeps the set it began with, so a new
-// configuration is a new set.
+// configuration is a new set. The two share the providers that stay the
+// same, and each provider is closed once no set has it.
 type Set struct {
 	entries  []*Entry
 	selected map[config.Kind]string
+
+	mu     sync.Mutex
+	users  int // the owner, and everyone who acquired it
+	closed bool
 }
 
-// Build builds the selected profiles of c. A provider that can't be built
-// for a reason of its own (a model that isn't installed, say) is an entry
-// with an Err, so that the others still work. Anything else fails the
-// whole, with what was built closed again.
-func Build(ctx context.Context, c *config.Config, r Registry) (*Set, error) {
-	s := &Set{selected: map[config.Kind]string{}}
-	for _, kind := range config.Kinds() {
-		p := c.SelectedProfile(kind)
-		if p == nil {
-			continue
-		}
-		s.selected[kind] = p.Name
-		e, err := build(ctx, p, r)
-		if err != nil {
-			return nil, errors.Join(err, s.Close())
-		}
-		s.entries = append(s.entries, e)
+// Source is where an utterance or a reply gets its set: a service, whose
+// set is replaced by a reload, or a set itself.
+type Source interface {
+	// Acquire is the current set, open until Release.
+	Acquire() (*Set, error)
+}
+
+// Acquire implements Source: it keeps s open until Release.
+func (s *Set) Acquire() (*Set, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.users == 0 {
+		return nil, ErrRetired
 	}
+	s.users++
 	return s, nil
 }
 
-func build(ctx context.Context, p *config.Profile, r Registry) (*Entry, error) {
-	a := r[p.Adapter]
-	if a == nil {
-		return nil, fmt.Errorf("provider: no adapter %q", p.Adapter)
+// Release ends one Acquire. The last one out closes the providers.
+func (s *Set) Release() { _ = s.leave() }
+
+// Close is the owner's Release. It answers the providers' errors if nobody
+// else is using them. Calling it again does nothing.
+func (s *Set) Close() error {
+	s.mu.Lock()
+	again := s.closed
+	s.closed = true
+	s.mu.Unlock()
+	if again {
+		return nil
 	}
-	made, err := a.New(ctx, p)
-	if ctx.Err() != nil {
-		if err == nil {
-			err = made.Close()
-		}
-		return nil, errors.Join(ctx.Err(), Contain(p, err))
-	}
-	if err != nil {
-		return &Entry{Profile: p, Err: Contain(p, err)}, nil
-	}
-	if !does(p.Kind, made) {
-		return nil, errors.Join(fmt.Errorf("provider: adapter %s doesn't do %s", p.Adapter, p.Kind), made.Close())
-	}
-	return &Entry{Profile: p, Provider: made}, nil
+	return s.leave()
 }
+
+func (s *Set) leave() error {
+	s.mu.Lock()
+	s.users--
+	last := s.users == 0
+	s.mu.Unlock()
+	if !last {
+		return nil
+	}
+	var errs []error
+	for _, e := range slices.Backward(s.entries) {
+		if e.engine != nil {
+			errs = append(errs, e.engine.leave(e.Profile))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// Entries are the set's profiles.
+func (s *Set) Entries() []*Entry { return s.entries }
 
 func does(kind config.Kind, p Provider) bool {
 	ok := false
@@ -104,17 +155,6 @@ func does(kind config.Kind, p Provider) bool {
 		_, ok = p.(TurnDetector)
 	}
 	return ok
-}
-
-// Close closes every provider. Nothing may still be using the set.
-func (s *Set) Close() error {
-	var errs []error
-	for _, e := range slices.Backward(s.entries) {
-		if e.Provider != nil {
-			errs = append(errs, Contain(e.Profile, e.Provider.Close()))
-		}
-	}
-	return errors.Join(errs...)
 }
 
 // Entry is kind's profile called name, or the selected one for "".

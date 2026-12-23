@@ -21,6 +21,7 @@ Describe 'quality_lib.sh'
 
     Describe 'a mode flag'
     Parameters
+      --sync sync
       --prune prune
       --rebaseline rebaseline
       --report report
@@ -161,7 +162,7 @@ Describe 'quality_lib.sh'
       The result of function go_test_calls should eq \
         "go test -race -count=1 -coverprofile=$(calls 'quality measure' | sed -E 's/.*--coverprofile ([^ ]+).*/\1/') -coverpkg=example.com/proj,example.com/proj/internal/x -json ./..."
       The result of function quality_calls should match pattern \
-        'quality measure --module . --mode check --only coverage,complexity,testtime --prune-cmd proj/quality.sh --prune --coverprofile */cover.out --test-json */test.json'
+        'quality measure --module . --mode check --only coverage,complexity,testtime --sync-cmd proj/quality.sh --sync --coverprofile */cover.out --test-json */test.json'
     End
 
     It 'runs from the project directory, wherever it was called from'
@@ -190,7 +191,7 @@ Describe 'quality_lib.sh'
       The status should be success
       The result of function go_calls should eq ''
       The result of function quality_calls should eq \
-        'quality measure --module . --mode rebaseline --only coverage,complexity,testtime --prune-cmd proj/quality.sh --prune --coverprofile /given.out'
+        'quality measure --module . --mode rebaseline --only coverage,complexity,testtime --sync-cmd proj/quality.sh --sync --coverprofile /given.out'
     End
 
     It 'skips the tests for complexity alone'
@@ -210,7 +211,7 @@ Describe 'quality_lib.sh'
     It 'writes reports to a directory per project'
       When call quality_go "${SCRATCH}/repo/proj/sub" --report --only=complexity
       The status should be success
-      The result of function quality_calls should include "--mode report --only complexity --prune-cmd proj/sub/quality.sh --prune --report-dir ${SCRATCH}/reports/proj-sub"
+      The result of function quality_calls should include "--mode report --only complexity --sync-cmd proj/sub/quality.sh --sync --report-dir ${SCRATCH}/reports/proj-sub"
     End
 
     It 'stops at a failing suite and shows the failures'
@@ -275,11 +276,12 @@ Describe 'quality_lib.sh'
         The result of function go_test_count should eq 2
         The result of function go_test_calls should include '/cover-2.out'
         The result of function quality_calls should match pattern \
-          'quality measure --module . --mode check --only coverage,complexity,testtime --prune-cmd proj/quality.sh --prune --rerun-profile */cover-1.out --rerun-profile */cover-2.out --test-json */test-1.json'
+          'quality measure --module . --mode check --only coverage,complexity,testtime --sync-cmd proj/quality.sh --sync --rerun-profile */cover-1.out --rerun-profile */cover-2.out --test-json */test-1.json'
       End
 
       # The last row's flag leaves the mode a check.
       Parameters
+        --sync 3
         --prune 3
         --rebaseline 3
         --report 1

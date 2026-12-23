@@ -28,7 +28,7 @@ const (
 var allMeasures = []string{"coverage", "complexity", "testtime"}
 
 const usage = `usage:
-  quality measure --module DIR --mode check|prune|rebaseline|report [options]
+  quality measure --module DIR --mode check|prune|sync|rebaseline|report [options]
   quality failures TEST_JSON
 
 measure options:
@@ -40,7 +40,7 @@ measure options:
   --test-json FILE     go test -json output, for testtime
   --baseline-dir DIR   default MODULE/quality_baseline
   --report-dir DIR     where --mode report writes
-  --prune-cmd CMD      the command the improvement hint names
+  --sync-cmd CMD       the command the unrecorded-change hint names
 `
 
 // App is the quality command.
@@ -57,8 +57,8 @@ func (l *listFlag) String() string     { return strings.Join(*l, ",") }
 func (l *listFlag) Set(v string) error { *l = append(*l, v); return nil }
 
 type measureArgs struct {
-	module, mode, only, testJSON, baselineDir, reportDir, pruneCmd string
-	profiles, coverDirs, reruns                                    listFlag
+	module, mode, only, testJSON, baselineDir, reportDir, syncCmd string
+	profiles, coverDirs, reruns                                   listFlag
 }
 
 // Run runs the command line args and returns the exit code.
@@ -105,7 +105,7 @@ func (a *App) parseMeasure(args []string) (*measureArgs, error) {
 	fs.StringVar(&m.testJSON, "test-json", "", "")
 	fs.StringVar(&m.baselineDir, "baseline-dir", "", "")
 	fs.StringVar(&m.reportDir, "report-dir", "", "")
-	fs.StringVar(&m.pruneCmd, "prune-cmd", "quality.sh --prune", "")
+	fs.StringVar(&m.syncCmd, "sync-cmd", "quality.sh --sync", "")
 	fs.Var(&m.profiles, "coverprofile", "")
 	fs.Var(&m.coverDirs, "coverdir", "")
 	fs.Var(&m.reruns, "rerun-profile", "")
@@ -151,7 +151,7 @@ func (a *App) measure(args []string) int {
 	}
 	defer func() { _ = os.RemoveAll(tmp) }()
 
-	r := &ratchet.Runner{Mode: mode, BaselineDir: m.baselineDir, ReportDir: m.reportDir, PruneCmd: m.pruneCmd, Out: a.Out}
+	r := &ratchet.Runner{Mode: mode, BaselineDir: m.baselineDir, ReportDir: m.reportDir, SyncCmd: m.syncCmd, Out: a.Out}
 	only := strings.Split(m.only, ",")
 	code := exitOK
 	for _, name := range allMeasures {

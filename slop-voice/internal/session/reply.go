@@ -16,10 +16,20 @@ type Reply struct {
 	cancel context.CancelFunc
 }
 
-// Speak starts saying speech with set's profile called name, or its
-// selected one for "". The reply keeps to set until it ends. A blank voice
-// is the profile's default; one it doesn't list is refused.
-func (s *Session) Speak(set *provider.Set, name string, speech *provider.Speech) (*Reply, error) {
+// Speak starts saying speech with the profile called name, or the selected
+// one for "". It keeps to from's set of this moment until all of it is
+// synthesised. A blank voice is the profile's default; one it doesn't list
+// is refused.
+func (s *Session) Speak(from provider.Source, name string, speech *provider.Speech) (_ *Reply, err error) {
+	set, err := from.Acquire()
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if err != nil {
+			set.Release()
+		}
+	}()
 	with, profile, err := set.Synthesiser(name)
 	if err != nil {
 		return nil, err
@@ -42,6 +52,7 @@ func (s *Session) Speak(set *provider.Set, name string, speech *provider.Speech)
 	}
 	go func() {
 		defer s.calls.Done()
+		defer set.Release()
 		defer r.cancel()
 		if err := s.call(profile, func() error { return with.Synthesise(ctx, &say, r.audio) }); err != nil {
 			r.audio.Discard(err)
@@ -81,7 +92,7 @@ func (r *Reply) Read(ctx context.Context, pcm []byte) (int, error) {
 // Discard stops the speech and drops what hasn't been read: the listener
 // interrupted, or has heard enough.
 func (r *Reply) Discard() {
+	r.audio.Discard(nil) // first, or the cancelled call's error may be what Read answers
 	r.cancel()
-	r.audio.Discard(nil)
 	r.s.remove(r)
 }
