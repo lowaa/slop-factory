@@ -30,9 +30,6 @@ func (s *System) ChangeWorkflow(ctx context.Context, by ident.Principal, id iden
 	if err != nil {
 		return nil, err
 	}
-	if res == nil || res.Workflow == nil {
-		return res, nil
-	}
 	fields := map[string]any{}
 	wantClosed := ""
 	switch res.Workflow.Stage {
