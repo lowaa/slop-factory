@@ -1,0 +1,48 @@
+name: macos-report
+
+# What macos.yml found on main, where it runs after the merge: an issue for
+# each job that fails, closed when it passes, and the tag slop-bot-macos-ok on
+# the last commit good for a Mac (dev-tools/ci/macos_report.sh). After each
+# run, and on a schedule for a job that failed while others in its run still
+# wait for a machine.
+on:
+  workflow_run:
+    workflows: [macos]
+    types: [completed]
+    branches: [main]
+  schedule:
+    - cron: "47 */4 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: macos-report
+  cancel-in-progress: false
+
+jobs:
+  report:
+    # The branch filter also lets in a pull request from a fork's main.
+    if: >-
+      github.ref == 'refs/heads/main'
+      && (github.event_name != 'workflow_run' || github.event.workflow_run.event != 'pull_request')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Write access, so this job runs nothing but main's own script: never the
+    # code of the run it reports on.
+    permissions:
+      contents: write # The tag.
+      actions: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            dev-tools/ci
+            dev-tools/require_bash.sh
+          sparse-checkout-cone-mode: false
+      - run: dev-tools/ci/macos_report.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

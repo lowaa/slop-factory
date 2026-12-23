@@ -24,11 +24,11 @@
 # Markdown in a project counts as the project's: a test may read it, and
 # slop-review's personas are Markdown.
 #
-# --macos picks the PROJECTs whose macOS job, JOB in ci.yml, should run.
-# GitHub is short of macOS machines, so the SHARED paths below, which run
-# everything, don't: a job runs for MACOS_SHARED, for its own definition in
-# ci.yml, and for what its project depends on, MACOS_NEEDS included. What
-# that misses still runs on main.
+# --macos picks the PROJECTs whose macOS job, JOB in macos.yml, should run on
+# a pull request that asks for them. GitHub is short of macOS machines, so the
+# SHARED paths below, which run everything, don't: a job runs for
+# MACOS_SHARED, for its own definition in macos.yml, and for what its project
+# depends on, MACOS_NEEDS included. What that misses still runs on main.
 #
 # When in doubt, everything runs: every PROJECT (every project) is printed
 # when GITHUB_EVENT_NAME is set to anything but pull_request (a push to
@@ -68,7 +68,7 @@ REPO_WIDE=(
   "dev-tools/quality */quality.sh"
 )
 
-# --macos's SHARED: what every macOS job builds on. The settings above ci.yml's
+# --macos's SHARED: what every macOS job builds on. The settings above macos.yml's
 # jobs are too (macos_markers).
 MACOS_SHARED=(.github/actions go.work go.work.sum)
 
@@ -87,7 +87,7 @@ MACOS_NEEDS=(
   "dev-tools/quality dev-tools/require_bash.sh dev-tools/lint/projects.txt"
   "dev-tools bats package.json package-lock.json stylelint.config.mjs"
 )
-CI_YML=.github/workflows/ci.yml
+MACOS_YML=.github/workflows/macos.yml
 
 # CodeQL's Go extractor reads only Go and the module files; the JavaScript
 # one reads JS and TS, and HTML, JSON and YAML besides, so it is skipped only
@@ -357,11 +357,11 @@ matches_any() { # matches_any FILE PATTERN...
   return 1
 }
 
-# ci_job REV JOB: JOB's definition in REV's ci.yml, or with JOB empty,
+# macos_job REV JOB: JOB's definition in REV's macos.yml, or with JOB empty,
 # everything outside the jobs. Without comments or blank lines.
-ci_job() {
+macos_job() {
   local yml
-  yml="$(git -C "${ROOT}" show "$1:${CI_YML}")"
+  yml="$(git -C "${ROOT}" show "$1:${MACOS_YML}")"
   # shellcheck disable=SC2016 # awk's fields, not the shell's
   awk -v want="$2" '
     /^[[:space:]]*(#|$)/ { next }
@@ -381,25 +381,25 @@ locked_bats() {
 
 # macos_markers BASE HEAD FILE...: what changed inside the changed FILEs that
 # the macOS jobs share: job:<JOB> for a job's definition, NPM_BATS, or
-# EVERYTHING for ci.yml's settings outside the jobs.
+# EVERYTHING for macos.yml's settings outside the jobs.
 macos_markers() {
   local base="$1" head="$2" file job was now
   shift 2
   for file in "$@"; do
     case "${file}" in
-      "${CI_YML}")
-        was="$(ci_job "${base}" "")"
-        now="$(ci_job "${head}" "")"
+      "${MACOS_YML}")
+        was="$(macos_job "${base}" "")"
+        now="$(macos_job "${head}" "")"
         if [[ "${was}" != "${now}" ]]; then
           echo "affected.sh: ${file}'s settings outside its jobs changed: everything" >&2
           echo EVERYTHING
           return
         fi
         for job in "${MACOS_JOB[@]}"; do
-          was="$(ci_job "${base}" "${job}")"
-          now="$(ci_job "${head}" "${job}")"
+          was="$(macos_job "${base}" "${job}")"
+          now="$(macos_job "${head}" "${job}")"
           [[ -n "${now}" ]] || {
-            echo "affected.sh: ${CI_YML} has no job ${job}" >&2
+            echo "affected.sh: ${MACOS_YML} has no job ${job}" >&2
             return 1
           }
           [[ "${was}" == "${now}" ]] || echo "job:${job}"
