@@ -15,12 +15,14 @@ if ((! $#)); then
   echo "usage: [LISTEN=127.0.0.1:7441] $0 <address the page is opened at>..." >&2
   exit 2
 fi
-here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$(dirname "${BASH_SOURCE[0]}")"
 tmp="$(mktemp -d)"
 trap 'rm -rf "${tmp}"' EXIT
 
-npm run --silent build --prefix "${here}" -- --outDir "${tmp}/page" --logLevel warn
-(cd "${here}/.." && go build -o "${tmp}/slop-voice-test" ./cmd/slop-voice-test)
+npm run --silent build -- --outDir "${tmp}/page" --logLevel warn
+# By its full path from here, which is how CI knows that a change to the
+# server needs this directory's tests (dev-tools/ci/affected.sh).
+(cd ../../slop-voice && go build -o "${tmp}/slop-voice-test" ./cmd/slop-voice-test)
 {
   echo "listen: ${LISTEN:-127.0.0.1:7441}"
   echo "allowed_origins:"
