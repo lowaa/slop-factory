@@ -1,0 +1,7 @@
+# The control API (slopbot.v1) for the kanban page. Its imports name their .ts
+# files so that Node runs them as they are, in the page's mock server.
+version: v2
+plugins:
+  - local: protoc-gen-es
+    out: gen
+    opt: target=ts,erasable_syntax=true,import_extension=ts

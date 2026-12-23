@@ -8,4 +8,5 @@ plugins:
     opt: paths=source_relative
   - local: node_modules/.bin/protoc-gen-es
     out: gen
-    opt: target=ts,erasable_syntax=true
+    # Named .ts, as the kanban's mock server runs them in Node as they are.
+    opt: target=ts,erasable_syntax=true,import_extension=ts

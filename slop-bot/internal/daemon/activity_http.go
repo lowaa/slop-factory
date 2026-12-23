@@ -3,6 +3,7 @@ package daemon
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strconv"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
@@ -25,18 +26,14 @@ func (d *Daemon) serveActivity(rw http.ResponseWriter, r *http.Request) {
 		}
 		limit = min(n, 500)
 	}
-	evs, err := d.state.Events.Recent(r.Context(), max(limit, 500))
+	evs, err := d.state.Events.Recent(r.Context(), limit, activityTypes...)
 	if err != nil {
 		writeWebError(rw, http.StatusInternalServerError, "internal", "could not read recent events")
 		return
 	}
-	out := make([]api.Event, 0)
-	for i := len(evs) - 1; i >= 0 && len(out) < limit; i-- {
-		e := &evs[i]
-		if !isActivityEvent(api.EventType(e.Type)) {
-			continue
-		}
-		out = append(out, *apiEvent(e))
+	out := make([]api.Event, 0, len(evs))
+	for i := range slices.Backward(evs) {
+		out = append(out, *apiEvent(&evs[i]))
 	}
 	rw.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(rw).Encode(out)

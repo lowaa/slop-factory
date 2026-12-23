@@ -43,6 +43,8 @@ type binding struct {
 	// wire is nil for a download, whose handler makes its own messages.
 	wire *wire.Route
 	info *RouteInfo
+	// serve is its handler, for each server that serves it.
+	serve connect.ServerFunc
 	// limits are the call's own; what they leave zero is the server's.
 	limits kitrpc.Limits
 }
@@ -170,8 +172,8 @@ func limitsOf[In, Out any](route api.Route[In, Out]) *kitrpc.Limits {
 }
 
 // newRPCs is the kit's server, which holds each call to its method's caller
-// option and its limits before its handler runs.
-func (s *Server) newRPCs() *kitrpc.Server {
+// option and its limits before its handler runs. auth admits its callers.
+func (s *Server) newRPCs(auth kitrpc.Authenticator, limits func(*binding) *kitrpc.Limits) *kitrpc.Server {
 	may := func(who api.Who) *kitrpc.Rule {
 		return kitrpc.Allow(func(ctx context.Context) error {
 			call := callFrom(ctx)
@@ -182,10 +184,10 @@ func (s *Server) newRPCs() *kitrpc.Server {
 		Access: kitrpc.NewAccess(pb.E_Caller, map[pb.Caller]*kitrpc.Rule{
 			pb.Caller_CALLER_ANY: may(api.Any), pb.Caller_CALLER_USER_ONLY: may(api.UserOnly), pb.Caller_CALLER_AGENT_ONLY: may(api.AgentOnly),
 		}),
-		Authenticator: &versionCheck{s},
+		Authenticator: auth,
 		Logger:        &kitLog{s.logger.Handler()},
 		Limits:        kitrpc.Limits{MaxMessage: maxBody},
-		LimitsFor:     func(spec connect.Spec) *kitrpc.Limits { return &s.bindings[spec.Procedure].limits },
+		LimitsFor:     func(spec connect.Spec) *kitrpc.Limits { return limits(s.bindings[spec.Procedure]) },
 		AllowJSON:     true, RefuseUnknownFields: true,
 		Interceptors: []connect.ServerInterceptor{func(next connect.ServerFunc) connect.ServerFunc {
 			return func(ctx context.Context, spec connect.Spec, stream connect.ServerStream) error {
@@ -269,10 +271,15 @@ func (s *Server) serveRPC(info RouteInfo, b *binding, h connect.ServerFunc) {
 	s.routes = append(s.routes, info)
 	s.routesMu.Unlock()
 	b.info = &info
+	b.serve = h
 	s.bindings[info.Procedure] = b
+	b.register(s.rpcs)
+}
+
+func (b *binding) register(on *kitrpc.Server) {
 	spec := b.method.Spec(streamsOf(b.desc))
 	spec.Schema = b.desc
-	s.rpcs.Connect().Register(connect.Method{Spec: spec, Handler: h})
+	on.Connect().Register(connect.Method{Spec: spec, Handler: b.serve})
 }
 
 func streamsOf(md protoreflect.MethodDescriptor) connect.StreamType {
@@ -288,7 +295,7 @@ func streamsOf(md protoreflect.MethodDescriptor) connect.StreamType {
 // mount serves the RPCs, once they are all registered.
 func (s *Server) mount() {
 	s.mounted.Do(func() {
-		if err := s.rpcs.Mount(&callMux{s}); err != nil {
+		if err := s.rpcs.Mount(&callMux{s: s, mux: s.mux}); err != nil {
 			panic("control: " + err.Error())
 		}
 	})
@@ -296,7 +303,10 @@ func (s *Server) mount() {
 
 // callMux has each RPC begin as a servedCall. Only POST calls one: a method
 // the daemon doesn't have is answered as any other path it doesn't.
-type callMux struct{ s *Server }
+type callMux struct {
+	s   *Server
+	mux *http.ServeMux
+}
 
 // Handle implements connecthttp.ServeMux.
 func (m *callMux) Handle(procedure string, h http.Handler) {
@@ -304,7 +314,7 @@ func (m *callMux) Handle(procedure string, h http.Handler) {
 	if b == nil {
 		return // Connect's own answer to a service's unknown methods.
 	}
-	m.s.mux.HandleFunc("POST "+procedure, func(w http.ResponseWriter, r *http.Request) {
+	m.mux.HandleFunc("POST "+procedure, func(w http.ResponseWriter, r *http.Request) {
 		call := &servedCall{Request: m.s.request(r, procedure), info: b.info}
 		w.Header().Set(RequestIDHeader, call.ID)
 		h.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), rpcCallKey{}, call)))

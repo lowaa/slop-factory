@@ -33,6 +33,9 @@ message StreamTranscriptRequest {
   bool follow = 5;
   // Resume after this position.
   int64 after = 6;
+  // Page back: only entries before this position, so with tail the page that
+  // ends there. 0 is no bound.
+  int64 before = 7;
 }
 
 message StreamTranscriptResponse {
