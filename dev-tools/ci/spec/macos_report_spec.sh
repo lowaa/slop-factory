@@ -185,6 +185,28 @@ Describe 'macos_report.sh'
       The result of function tag_writes should eq ''
     End
 
+    It 'does not move to a commit that is not after its own'
+      STUB_COMPARE=behind
+      tag_at elsewhere
+      good 9
+      When run report
+      The status should be success
+      The output should include 'nothing newer than elsewhere passed'
+      The result of function tag_writes should eq ''
+    End
+
+    It 'does not pass over a run it cannot read'
+      past_run 9 completed 0 'macos (a)=ok'
+      good 8
+      good 7
+      rm "${SCRATCH}/jobs_8.json"
+      When run report
+      The status should be failure
+      The output should include 'macos (a): passed'
+      The stderr should include 'jobs_8.json'
+      The result of function tag_writes should eq ''
+    End
+
     # A renamed job would leave the tag where it is, unnoticed.
     unknown_jobs() {
       local yml="${MACOS_YML:-${AFFECTED_REAL_ROOT}/.github/workflows/macos.yml}" job

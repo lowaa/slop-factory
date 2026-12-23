@@ -162,12 +162,13 @@ with_event() {
 
 # macos_setup: main's macOS runs as GitHub would answer for them, behind a gh
 # stub: the runs from runs.json, a run's jobs from jobs_<id>.json, the tag from
-# tag.json, an open issue's number and body from STUB_OPEN and STUB_BODY.
+# tag.json, an open issue's number and body from STUB_OPEN and STUB_BODY, how
+# a commit compares with the tag's from STUB_COMPARE.
 # Every write is only logged.
 macos_setup() {
   SCRATCH="$(mktemp -d)"
   mkdir -p "${SCRATCH}/bin"
-  export STUB_DIR="${SCRATCH}" STUB_OPEN='' STUB_BODY='' GH_REPO=o/r NOW=1000000000
+  export STUB_DIR="${SCRATCH}" STUB_OPEN='' STUB_BODY='' STUB_COMPARE=ahead GH_REPO=o/r NOW=1000000000
   : > "${SCRATCH}/writes"
   echo '{"workflow_runs":[]}' > "${SCRATCH}/runs.json"
   echo '[]' > "${SCRATCH}/tag.json"
@@ -181,6 +182,7 @@ case "$*" in
     id="${all##*/runs/}"
     cat "${STUB_DIR}/jobs_${id%%/*}.json"
     ;;
+  *'/compare/'*) echo "${STUB_COMPARE}" ;;
   *'/git/matching-refs/tags/slop-bot-macos-ok') cat "${STUB_DIR}/tag.json" ;;
   'issue list'*) [[ -z "${STUB_OPEN}" ]] || echo "${STUB_OPEN}" ;;
   'issue view'*) echo "${STUB_BODY}" ;;

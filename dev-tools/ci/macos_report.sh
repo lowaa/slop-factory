@@ -55,7 +55,8 @@ load_runs() {
 load_jobs() {
   [[ -z "${JOBS["$1"]+set}" ]] || return 0
   local jobs
-  jobs="$(run_jobs "$1")"
+  # Said outright: set -e is off in a function called as a condition.
+  jobs="$(run_jobs "$1")" || exit 1
   JOBS["$1"]="$(jq -r "${JQ_JOBS}"'
     .[] | select(on_macos)
     | (if .conclusion == null or never_ran then "none"
@@ -156,8 +157,15 @@ all_passed() {
   done
 }
 
-# move_tag: TAG to the newest commit that passed, unless it is there already.
-# Stopping at the tag's own commit is what keeps it from moving back.
+# ahead FROM TO: whether commit TO comes after FROM.
+ahead() {
+  local status
+  status="$(gh api "repos/${GH_REPO}/compare/$1...$2" --jq .status)" || exit 1
+  [[ "${status}" == ahead ]]
+}
+
+# move_tag: TAG to the newest commit that passed, if that is after the one it
+# is on. Runs from before the tag's own needn't be looked at.
 move_tag() {
   local refs now id
   refs="$(gh api "repos/${GH_REPO}/git/matching-refs/tags/${TAG}")"
@@ -165,6 +173,7 @@ move_tag() {
   for id in "${RUNS[@]}"; do
     [[ "${SHA["${id}"]}" != "${now}" ]] || break
     all_passed "${id}" || continue
+    [[ -z "${now}" ]] || ahead "${now}" "${SHA["${id}"]}" || break
     echo "${TAG}: ${SHA["${id}"]}"
     if [[ -n "${now}" ]]; then
       gh api -X PATCH "repos/${GH_REPO}/git/refs/tags/${TAG}" -f sha="${SHA["${id}"]}" -F force=true > /dev/null
