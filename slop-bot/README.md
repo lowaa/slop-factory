@@ -95,6 +95,7 @@ databases.
 - [Concepts](docs/concepts.md): the agent lifecycle, declarations, slots,
   the autonomous loop, transcripts and retention, plan-limit holds, the
   briefing, and the trust model
+- [Sharing a ticket](docs/sharing.md): publish one ticket as a GitHub issue
 - [Several machines](docs/slop_tickets.md): tickets on a slop-tickets server, a
   second host, and moving there and back
 - [Merge guard](docs/merge_guard.md): what it refuses, and how each harness

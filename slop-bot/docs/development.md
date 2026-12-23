@@ -28,6 +28,7 @@ repo's `go.work`. Tests use go-server-kit's `clock` package's fake clock, never
 | `internal/agentspec` | validates a ticket's harness, model and effort |
 | `internal/briefing` | the built-in briefing template and its renderer |
 | `internal/tickets` | the ticketing backends: [`github` (GitHub Issues)](github_issues.md), `remote` ([a slop-tickets server](slop_tickets.md)) and the factory (`backends`) that picks one from the config. The `TicketingSystem` interface, the rules, the event policy, the `conformance` suite and `local` (the SQLite store) are the repo-level `ticketing` module |
+| `internal/githubapi`, `internal/sharing` | the `gh api` client, with an in-memory GitHub for tests (`githubtest`); and [sharing a ticket as an issue](sharing.md) on it |
 | `internal/hosts` | what one of several hosts makes of a ticket: whether it can work it, and which other does |
 | `internal/ticketmove` | `ticketing check`'s comparison of two ticket stores |
 | `internal/state` | `state.db`: agents, messages, events, cursors, transcripts index, pruning (goose migrations in `migrations/`) |

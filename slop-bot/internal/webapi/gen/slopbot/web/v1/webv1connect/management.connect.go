@@ -22,6 +22,8 @@ const (
 	CapacityServiceName = "slopbot.web.v1.CapacityService"
 	// SettingsServiceName is the fully-qualified name of the SettingsService service.
 	SettingsServiceName = "slopbot.web.v1.SettingsService"
+	// SharingServiceName is the fully-qualified name of the SharingService service.
+	SharingServiceName = "slopbot.web.v1.SharingService"
 )
 
 // These constants are the procedure names of the RPCs defined in this package. They're exposed at
@@ -56,6 +58,14 @@ const (
 	// SettingsServiceChangeDeletionSafetyProcedure is the procedure name of the SettingsService's
 	// ChangeDeletionSafety RPC.
 	SettingsServiceChangeDeletionSafetyProcedure = "/slopbot.web.v1.SettingsService/ChangeDeletionSafety"
+	// SharingServicePreviewShareProcedure is the procedure name of the SharingService's PreviewShare
+	// RPC.
+	SharingServicePreviewShareProcedure = "/slopbot.web.v1.SharingService/PreviewShare"
+	// SharingServiceShareTicketProcedure is the procedure name of the SharingService's ShareTicket RPC.
+	SharingServiceShareTicketProcedure = "/slopbot.web.v1.SharingService/ShareTicket"
+	// SharingServiceUnshareTicketProcedure is the procedure name of the SharingService's UnshareTicket
+	// RPC.
+	SharingServiceUnshareTicketProcedure = "/slopbot.web.v1.SharingService/UnshareTicket"
 )
 
 var (
@@ -495,6 +505,144 @@ func (h settingsServiceHandler) changeDeletionSafety(ctx context.Context, _ conn
 		return err
 	}
 	res, err := h.svc.ChangeDeletionSafety(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+var (
+	sharingServicePreviewShareSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_web_v1_management_proto.Services().ByName("SharingService").Methods().ByName("PreviewShare"),
+			Procedure:  SharingServicePreviewShareProcedure,
+		}
+	})
+	sharingServiceShareTicketSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_web_v1_management_proto.Services().ByName("SharingService").Methods().ByName("ShareTicket"),
+			Procedure:  SharingServiceShareTicketProcedure,
+		}
+	})
+	sharingServiceUnshareTicketSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_web_v1_management_proto.Services().ByName("SharingService").Methods().ByName("UnshareTicket"),
+			Procedure:  SharingServiceUnshareTicketProcedure,
+		}
+	})
+)
+
+// SharingServiceClient is a client for the slopbot.web.v1.SharingService service.
+type SharingServiceClient interface {
+	// PreviewShare publishes nothing.
+	PreviewShare(context.Context, *v1.PreviewShareRequest) (*v1.PreviewShareResponse, error)
+	ShareTicket(context.Context, *v1.ShareTicketRequest) (*v1.ShareTicketResponse, error)
+	UnshareTicket(context.Context, *v1.UnshareTicketRequest) (*v1.UnshareTicketResponse, error)
+}
+
+// NewSharingServiceClient constructs a client for the slopbot.web.v1.SharingService service.
+// Multiple service clients may share a single connect.Client.
+func NewSharingServiceClient(client *connect.Client) SharingServiceClient {
+	return &sharingServiceClient{client: client}
+}
+
+// SharingServiceHandler is an implementation of the slopbot.web.v1.SharingService service.
+type SharingServiceHandler interface {
+	// PreviewShare publishes nothing.
+	PreviewShare(context.Context, *v1.PreviewShareRequest) (*v1.PreviewShareResponse, error)
+	ShareTicket(context.Context, *v1.ShareTicketRequest) (*v1.ShareTicketResponse, error)
+	UnshareTicket(context.Context, *v1.UnshareTicketRequest) (*v1.UnshareTicketResponse, error)
+}
+
+// RegisterSharingServiceHandler registers svc as the slopbot.web.v1.SharingService implementation
+// on server.
+func RegisterSharingServiceHandler(server *connect.Server, svc SharingServiceHandler) {
+	adapter := sharingServiceHandler{svc: svc}
+	server.Register(
+		connect.Method{Spec: sharingServicePreviewShareSpec(), Handler: adapter.previewShare},
+		connect.Method{Spec: sharingServiceShareTicketSpec(), Handler: adapter.shareTicket},
+		connect.Method{Spec: sharingServiceUnshareTicketSpec(), Handler: adapter.unshareTicket},
+	)
+}
+
+// UnimplementedSharingServiceHandler returns CodeUnimplemented from all methods.
+type UnimplementedSharingServiceHandler struct{}
+
+func (UnimplementedSharingServiceHandler) PreviewShare(context.Context, *v1.PreviewShareRequest) (*v1.PreviewShareResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.web.v1.SharingService.PreviewShare is not implemented")
+}
+
+func (UnimplementedSharingServiceHandler) ShareTicket(context.Context, *v1.ShareTicketRequest) (*v1.ShareTicketResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.web.v1.SharingService.ShareTicket is not implemented")
+}
+
+func (UnimplementedSharingServiceHandler) UnshareTicket(context.Context, *v1.UnshareTicketRequest) (*v1.UnshareTicketResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.web.v1.SharingService.UnshareTicket is not implemented")
+}
+
+type sharingServiceClient struct {
+	client *connect.Client
+}
+
+func (c *sharingServiceClient) PreviewShare(ctx context.Context, req *v1.PreviewShareRequest) (*v1.PreviewShareResponse, error) {
+	var res v1.PreviewShareResponse
+	if err := c.client.CallUnary(ctx, sharingServicePreviewShareSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *sharingServiceClient) ShareTicket(ctx context.Context, req *v1.ShareTicketRequest) (*v1.ShareTicketResponse, error) {
+	var res v1.ShareTicketResponse
+	if err := c.client.CallUnary(ctx, sharingServiceShareTicketSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *sharingServiceClient) UnshareTicket(ctx context.Context, req *v1.UnshareTicketRequest) (*v1.UnshareTicketResponse, error) {
+	var res v1.UnshareTicketResponse
+	if err := c.client.CallUnary(ctx, sharingServiceUnshareTicketSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+type sharingServiceHandler struct{ svc SharingServiceHandler }
+
+func (h sharingServiceHandler) previewShare(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.PreviewShareRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.PreviewShare(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h sharingServiceHandler) shareTicket(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ShareTicketRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ShareTicket(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h sharingServiceHandler) unshareTicket(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.UnshareTicketRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.UnshareTicket(ctx, &req)
 	if err != nil {
 		return err
 	}

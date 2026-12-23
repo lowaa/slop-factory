@@ -16,7 +16,7 @@ import (
 // v1. An agent keeps the CLI it was started with through a daemon's upgrade,
 // and a rollback puts an old daemon under a new CLI, so the two builds have
 // to work together. This test goes when no host can still run that one.
-const lastV1 = "7c4b2a45c171cb7dc41c31296bd8fc43d85bba7d"
+const lastV1 = "6fd2911bc34528221cfcb4f64e044a133efe045b"
 
 func TestTheLastBuildOnConnectV1(t *testing.T) {
 	t.Parallel()

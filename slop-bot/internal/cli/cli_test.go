@@ -17,6 +17,7 @@ import (
 
 	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/daemon"
+	"github.com/lowaa/slop-factory/slop-bot/internal/githubapi/githubtest"
 	sbharness "github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/registry"
@@ -26,6 +27,8 @@ import (
 )
 
 type harness struct {
+	// github stands in for GitHub where tickets are shared.
+	github        *githubtest.GitHub
 	deps          *Deps
 	out, err      *bytes.Buffer
 	home, runtime string
@@ -173,6 +176,9 @@ func startDaemon(t *testing.T, h *harness) (stop func()) {
 		}
 		if h.clock != nil {
 			o.Clock = h.clock
+		}
+		if h.github != nil {
+			o.GitHub = h.github
 		}
 		d, err := daemon.New(o)
 		if err == nil {

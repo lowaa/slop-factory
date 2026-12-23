@@ -52,6 +52,13 @@ const (
 	TicketServiceRefreshReviewsProcedure = "/slopbot.v1.TicketService/RefreshReviews"
 	// TicketServiceMoveTicketProcedure is the procedure name of the TicketService's MoveTicket RPC.
 	TicketServiceMoveTicketProcedure = "/slopbot.v1.TicketService/MoveTicket"
+	// TicketServicePreviewShareProcedure is the procedure name of the TicketService's PreviewShare RPC.
+	TicketServicePreviewShareProcedure = "/slopbot.v1.TicketService/PreviewShare"
+	// TicketServiceShareTicketProcedure is the procedure name of the TicketService's ShareTicket RPC.
+	TicketServiceShareTicketProcedure = "/slopbot.v1.TicketService/ShareTicket"
+	// TicketServiceUnshareTicketProcedure is the procedure name of the TicketService's UnshareTicket
+	// RPC.
+	TicketServiceUnshareTicketProcedure = "/slopbot.v1.TicketService/UnshareTicket"
 )
 
 var (
@@ -139,6 +146,27 @@ var (
 			Procedure:  TicketServiceMoveTicketProcedure,
 		}
 	})
+	ticketServicePreviewShareSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_v1_ticket_proto.Services().ByName("TicketService").Methods().ByName("PreviewShare"),
+			Procedure:  TicketServicePreviewShareProcedure,
+		}
+	})
+	ticketServiceShareTicketSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_v1_ticket_proto.Services().ByName("TicketService").Methods().ByName("ShareTicket"),
+			Procedure:  TicketServiceShareTicketProcedure,
+		}
+	})
+	ticketServiceUnshareTicketSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_v1_ticket_proto.Services().ByName("TicketService").Methods().ByName("UnshareTicket"),
+			Procedure:  TicketServiceUnshareTicketProcedure,
+		}
+	})
 )
 
 // TicketServiceClient is a client for the slopbot.v1.TicketService service.
@@ -159,6 +187,11 @@ type TicketServiceClient interface {
 	// MoveTicket moves a started ticket's agent to another harness. It answers
 	// once the agent's stop is asked for.
 	MoveTicket(context.Context, *v1.MoveTicketRequest) (*v1.MoveTicketResponse, error)
+	// PreviewShare is what ShareTicket would publish, and publishes nothing.
+	PreviewShare(context.Context, *v1.PreviewShareRequest) (*v1.PreviewShareResponse, error)
+	// ShareTicket publishes the ticket as a GitHub issue.
+	ShareTicket(context.Context, *v1.ShareTicketRequest) (*v1.ShareTicketResponse, error)
+	UnshareTicket(context.Context, *v1.UnshareTicketRequest) (*v1.UnshareTicketResponse, error)
 }
 
 // NewTicketServiceClient constructs a client for the slopbot.v1.TicketService service. Multiple
@@ -185,6 +218,11 @@ type TicketServiceHandler interface {
 	// MoveTicket moves a started ticket's agent to another harness. It answers
 	// once the agent's stop is asked for.
 	MoveTicket(context.Context, *v1.MoveTicketRequest) (*v1.MoveTicketResponse, error)
+	// PreviewShare is what ShareTicket would publish, and publishes nothing.
+	PreviewShare(context.Context, *v1.PreviewShareRequest) (*v1.PreviewShareResponse, error)
+	// ShareTicket publishes the ticket as a GitHub issue.
+	ShareTicket(context.Context, *v1.ShareTicketRequest) (*v1.ShareTicketResponse, error)
+	UnshareTicket(context.Context, *v1.UnshareTicketRequest) (*v1.UnshareTicketResponse, error)
 }
 
 // RegisterTicketServiceHandler registers svc as the slopbot.v1.TicketService implementation on
@@ -204,6 +242,9 @@ func RegisterTicketServiceHandler(server *connect.Server, svc TicketServiceHandl
 		connect.Method{Spec: ticketServiceRemoveBlockerSpec(), Handler: adapter.removeBlocker},
 		connect.Method{Spec: ticketServiceRefreshReviewsSpec(), Handler: adapter.refreshReviews},
 		connect.Method{Spec: ticketServiceMoveTicketSpec(), Handler: adapter.moveTicket},
+		connect.Method{Spec: ticketServicePreviewShareSpec(), Handler: adapter.previewShare},
+		connect.Method{Spec: ticketServiceShareTicketSpec(), Handler: adapter.shareTicket},
+		connect.Method{Spec: ticketServiceUnshareTicketSpec(), Handler: adapter.unshareTicket},
 	)
 }
 
@@ -256,6 +297,18 @@ func (UnimplementedTicketServiceHandler) RefreshReviews(context.Context, *v1.Ref
 
 func (UnimplementedTicketServiceHandler) MoveTicket(context.Context, *v1.MoveTicketRequest) (*v1.MoveTicketResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.v1.TicketService.MoveTicket is not implemented")
+}
+
+func (UnimplementedTicketServiceHandler) PreviewShare(context.Context, *v1.PreviewShareRequest) (*v1.PreviewShareResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.v1.TicketService.PreviewShare is not implemented")
+}
+
+func (UnimplementedTicketServiceHandler) ShareTicket(context.Context, *v1.ShareTicketRequest) (*v1.ShareTicketResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.v1.TicketService.ShareTicket is not implemented")
+}
+
+func (UnimplementedTicketServiceHandler) UnshareTicket(context.Context, *v1.UnshareTicketRequest) (*v1.UnshareTicketResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.v1.TicketService.UnshareTicket is not implemented")
 }
 
 type ticketServiceClient struct {
@@ -353,6 +406,30 @@ func (c *ticketServiceClient) RefreshReviews(ctx context.Context, req *v1.Refres
 func (c *ticketServiceClient) MoveTicket(ctx context.Context, req *v1.MoveTicketRequest) (*v1.MoveTicketResponse, error) {
 	var res v1.MoveTicketResponse
 	if err := c.client.CallUnary(ctx, ticketServiceMoveTicketSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *ticketServiceClient) PreviewShare(ctx context.Context, req *v1.PreviewShareRequest) (*v1.PreviewShareResponse, error) {
+	var res v1.PreviewShareResponse
+	if err := c.client.CallUnary(ctx, ticketServicePreviewShareSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *ticketServiceClient) ShareTicket(ctx context.Context, req *v1.ShareTicketRequest) (*v1.ShareTicketResponse, error) {
+	var res v1.ShareTicketResponse
+	if err := c.client.CallUnary(ctx, ticketServiceShareTicketSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *ticketServiceClient) UnshareTicket(ctx context.Context, req *v1.UnshareTicketRequest) (*v1.UnshareTicketResponse, error) {
+	var res v1.UnshareTicketResponse
+	if err := c.client.CallUnary(ctx, ticketServiceUnshareTicketSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -498,6 +575,42 @@ func (h ticketServiceHandler) moveTicket(ctx context.Context, _ connect.Spec, st
 		return err
 	}
 	res, err := h.svc.MoveTicket(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h ticketServiceHandler) previewShare(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.PreviewShareRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.PreviewShare(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h ticketServiceHandler) shareTicket(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ShareTicketRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ShareTicket(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h ticketServiceHandler) unshareTicket(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.UnshareTicketRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.UnshareTicket(ctx, &req)
 	if err != nil {
 		return err
 	}

@@ -11,9 +11,11 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/debt"
+	"github.com/lowaa/slop-factory/slop-bot/internal/githubapi"
 	"github.com/lowaa/slop-factory/slop-bot/internal/hosts"
 	"github.com/lowaa/slop-factory/slop-bot/internal/liveconfig"
 	"github.com/lowaa/slop-factory/slop-bot/internal/reviews"
+	"github.com/lowaa/slop-factory/slop-bot/internal/sharing"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ticketsvc"
 	"github.com/lowaa/slop-factory/slop-bot/internal/transcript"
@@ -48,6 +50,18 @@ var ErrorCodes = sync.OnceValue(func() *control.Errors {
 		control.ErrorCode{Err: tickets.ErrUnreachable, Code: "tickets_unreachable", Status: http.StatusServiceUnavailable},
 		control.ErrorCode{Err: tickets.ErrNotOnMachine, Code: "ticket_not_on_machine", Status: http.StatusConflict},
 		control.ErrorCode{Err: hosts.ErrElsewhere, Code: "ticket_elsewhere", Status: http.StatusConflict},
+
+		// Sharing a ticket.
+		control.ErrorCode{Err: sharing.ErrServerOld, Code: "share_server_old", Status: http.StatusConflict},
+		control.ErrorCode{Err: sharing.ErrPrivate, Code: "share_private_text", Status: http.StatusConflict},
+		control.ErrorCode{Err: sharing.ErrPrivateRepo, Code: "share_private_repo", Status: http.StatusConflict},
+		control.ErrorCode{Err: sharing.ErrShared, Code: "already_shared", Status: http.StatusConflict},
+		control.ErrorCode{Err: tickets.ErrIssueShared, Code: "issue_shared", Status: http.StatusConflict},
+		control.ErrorCode{Err: sharing.ErrIsIssue, Code: "share_is_issue", Status: http.StatusConflict},
+		control.ErrorCode{Err: sharing.ErrChanged, Code: "share_changed", Status: http.StatusConflict},
+		control.ErrorCode{Err: tickets.ErrShareChanged, Code: "share_link_changed", Status: http.StatusConflict},
+		control.ErrorCode{Err: sharing.ErrNotShareable, Code: "not_shareable", Status: http.StatusConflict},
+		control.ErrorCode{Err: githubapi.ErrRefused, Code: "github_refused", Status: http.StatusBadGateway},
 
 		// The ticket rules. ErrUserOnly wraps ErrNotPermitted.
 		control.ErrorCode{Err: tickets.ErrUserOnly, Code: "ticket_user_only", Status: http.StatusForbidden},

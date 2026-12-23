@@ -185,6 +185,14 @@ var (
 	// it answers once the agent's stop is asked for.
 	MoveTicketRoute = Route[AgentSpec, MovedTicket]{
 		RPC: rpc.Of[pb.MoveTicketRequest, pb.MoveTicketResponse](pbconnect.TicketServiceMoveTicketProcedure)}
+	// PreviewShareRoute is what ShareRoute would publish on GitHub, whose
+	// Approval ShareRoute wants.
+	PreviewShareRoute = Route[ShareRequest, SharePreview]{Timeout: asksAForge,
+		RPC: rpc.Of[pb.PreviewShareRequest, pb.PreviewShareResponse](pbconnect.TicketServicePreviewShareProcedure)}
+	ShareRoute = Route[ApprovedShare, Shared]{Timeout: asksAForge,
+		RPC: rpc.Of[pb.ShareTicketRequest, pb.ShareTicketResponse](pbconnect.TicketServiceShareTicketProcedure)}
+	UnshareRoute = Route[None, Unshared]{
+		RPC: rpc.Of[pb.UnshareTicketRequest, pb.UnshareTicketResponse](pbconnect.TicketServiceUnshareTicketProcedure)}
 
 	// The tech-debt log, for the user and agents alike. DebtListRoute takes
 	// ?repo=<name> and ?all (closed items too).

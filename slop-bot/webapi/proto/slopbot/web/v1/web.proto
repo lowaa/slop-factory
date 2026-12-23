@@ -285,6 +285,19 @@ message Ticket {
   string unmet_needs = 20;
   // The other host that works it, where hosts share the tickets.
   string worked_on = 21;
+  Share share = 22;
+}
+
+// Share is the GitHub issue a ticket is published as.
+message Share {
+  string project = 1;
+  // 0, and no url, until the issue is made.
+  int64 issue = 2;
+  string url = 3;
+  // Another machine keeps it up to date.
+  bool elsewhere = 4;
+  // The issue isn't up to date yet. On GetTicket; the CLI says why.
+  bool behind = 5;
 }
 
 message Comment {

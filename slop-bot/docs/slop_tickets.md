@@ -41,6 +41,8 @@ limits.
 - Configure a [repo trigger](concepts.md#repo-triggers) on one host. Each host
   counts for itself, so two would file two tickets. What it files is pinned to
   the host that filed it.
+- A [shared ticket](sharing.md#several-machines)'s link to its GitHub issue is on
+  the server. The host that shared it keeps the issue up to date.
 - [Retention](concepts.md#transcripts-and-retention) never deletes a ticket on
   the server, nor what this host keeps about one.
 

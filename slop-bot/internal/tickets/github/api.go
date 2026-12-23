@@ -2,78 +2,27 @@ package github
 
 import (
 	"context"
-	"encoding/json"
+	"errors"
 	"fmt"
-	"iter"
 	"net/url"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/execx"
+	"github.com/lowaa/slop-factory/slop-bot/internal/githubapi"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
-type api struct{ runner execx.Runner }
+// api is GitHub's, with what isn't there as the ticket rules' own error.
+type api struct{ client githubapi.Client }
 
-// Always supply both the host and project. gh's cwd and GH_REPO may
-// identify an entirely different repo, especially under a supervisor.
-func (a api) call(ctx context.Context, method, path string, body, out any) error {
-	c := &execx.Command{Path: "gh", Args: []string{"api", "--hostname", "github.com", "--method", method, path}}
-	if body != nil {
-		raw, err := json.Marshal(body)
-		if err != nil {
-			return err
-		}
-		c.Args = append(c.Args, "--input", "-")
-		c.Input = string(raw)
+// Call implements githubapi.Caller.
+func (a api) Call(ctx context.Context, method, path string, body, out any) error {
+	err := a.client.Call(ctx, method, path, body, out)
+	if errors.Is(err, githubapi.ErrNotFound) {
+		return fmt.Errorf("%w: %w", tickets.ErrNotFound, err)
 	}
-	res, err := a.runner.Run(ctx, c)
-	if err != nil {
-		return fmt.Errorf("github: %s %s: %w", method, path, err)
-	}
-	if res.ExitCode != 0 {
-		if strings.Contains(res.Stderr, "HTTP 404") || strings.Contains(res.Stderr, "HTTP 410") {
-			return fmt.Errorf("%w: %s", tickets.ErrNotFound, path)
-		}
-		return fmt.Errorf("github: %s %s: %s", method, path, strings.TrimSpace(res.Stderr))
-	}
-	if out == nil {
-		return nil
-	}
-	if err := json.Unmarshal([]byte(res.Stdout), out); err != nil {
-		return fmt.Errorf("github: decoding %s: %w", path, err)
-	}
-	return nil
-}
-
-func pages[T any](ctx context.Context, a api, path string) ([]T, error) {
-	var all []T
-	for rows, err := range eachPage[T](ctx, a, path) {
-		if err != nil {
-			return nil, err
-		}
-		all = append(all, rows...)
-	}
-	return all, nil
-}
-
-// Keep at most a page of a project's history in memory. Count raw entries
-// before filtering PRs, since they can fill a page on their own.
-func eachPage[T any](ctx context.Context, a api, path string) iter.Seq2[[]T, error] {
-	return func(yield func([]T, error) bool) {
-		sep := "?"
-		if strings.Contains(path, "?") {
-			sep = "&"
-		}
-		for page := 1; ; page++ {
-			var rows []T
-			err := a.call(ctx, "GET", path+sep+"per_page=100&page="+strconv.Itoa(page), nil, &rows)
-			if !yield(rows, err) || err != nil || len(rows) < 100 {
-				return
-			}
-		}
-	}
+	return err
 }
 
 type account struct {

@@ -73,6 +73,7 @@ func newRPCs(s *service, logger *slog.Logger) *rpc.Server {
 	webv1connect.RegisterSchedulingServiceHandler(c, s.commands)
 	webv1connect.RegisterCapacityServiceHandler(c, s.commands)
 	webv1connect.RegisterSettingsServiceHandler(c, s.commands)
+	webv1connect.RegisterSharingServiceHandler(c, s.commands)
 	webv1connect.RegisterMediaServiceHandler(c, s.files)
 	webv1connect.RegisterChatServiceHandler(c, s.chats)
 	webv1connect.RegisterRetentionServiceHandler(c, s.retention)
