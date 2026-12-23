@@ -95,3 +95,30 @@ func TestWorkflowSessionsLatestForRoleAndArmRevival(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "pi", rec.MovedTo.Harness)
 }
+
+func TestWorkflowNeedsATicketID(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	for _, w := range []*state.Workflow{nil, {Kind: "epic", Role: "lead"}} {
+		require.ErrorContains(t, f.Workflow.Upsert(t.Context(), w), "needs a ticket id")
+	}
+	assert.Zero(t, f.count(t, "workflow_tickets"))
+}
+
+func TestWorkflowSessionNeedsAnAgentTicketAndRole(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.createAgent(t, "a1", "1")
+	for _, tc := range []struct {
+		agent  ident.AgentID
+		ticket ident.TicketID
+		role   string
+	}{
+		{"", "1", "lead"},
+		{"a1", "", "lead"},
+		{"a1", "1", ""},
+	} {
+		require.ErrorContains(t, f.WorkflowSessions.Add(t.Context(), tc.agent, tc.ticket, tc.role), "needs an agent, ticket and role")
+	}
+	assert.Zero(t, f.count(t, "workflow_sessions"))
+}
