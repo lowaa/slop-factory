@@ -21,7 +21,7 @@ func (s *System) Create(ctx context.Context, by ident.Principal, nt *tickets.New
 	}
 	var created *tickets.Ticket
 	err := s.write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
-		d, err := s.once(ctx, tx, func() (*done, error) {
+		d, err := s.once(ctx, tx, []any{"create", by, nt}, func() (*done, error) {
 			id, err := s.create(ctx, tx, by, nt)
 			return &done{TicketID: id}, err
 		})
@@ -107,7 +107,7 @@ func (s *System) applyUpdate(ctx context.Context, by ident.Principal, id ident.T
 	}
 	var updated *tickets.Ticket
 	err = s.write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
-		if _, err := s.once(ctx, tx, func() (*done, error) { return &done{TicketID: n}, s.update(ctx, tx, by, n, e) }); err != nil {
+		if _, err := s.once(ctx, tx, []any{"update", by, n, e.change, e.posted}, func() (*done, error) { return &done{TicketID: n}, s.update(ctx, tx, by, n, e) }); err != nil {
 			return err
 		}
 		updated, err = s.loadTicket(ctx, tx, n, true)
@@ -244,7 +244,7 @@ func (s *System) AssignVersion(ctx context.Context, by ident.Principal, id ident
 	}
 	var assigned *tickets.Ticket
 	err = s.write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
-		if _, err := s.once(ctx, tx, func() (*done, error) { return &done{TicketID: n}, s.assign(ctx, tx, by, n, assignee, version) }); err != nil {
+		if _, err := s.once(ctx, tx, []any{"assign", by, n, assignee, version}, func() (*done, error) { return &done{TicketID: n}, s.assign(ctx, tx, by, n, assignee, version) }); err != nil {
 			return err
 		}
 		assigned, err = s.loadTicket(ctx, tx, n, true)
@@ -291,7 +291,7 @@ func (s *System) Comment(ctx context.Context, by ident.Principal, id ident.Ticke
 	}
 	var row *commentRow
 	err = s.write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
-		d, err := s.once(ctx, tx, func() (*done, error) {
+		d, err := s.once(ctx, tx, []any{"comment", by, n, body}, func() (*done, error) {
 			if row, err = s.comment(ctx, tx, by, n, body); err != nil {
 				return nil, err
 			}
