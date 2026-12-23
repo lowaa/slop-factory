@@ -58,6 +58,18 @@ const (
 	// TicketingServiceRemoveBlockerProcedure is the procedure name of the TicketingService's
 	// RemoveBlocker RPC.
 	TicketingServiceRemoveBlockerProcedure = "/sloptickets.v1.TicketingService/RemoveBlocker"
+	// TicketingServiceGetWorkflowProcedure is the procedure name of the TicketingService's GetWorkflow
+	// RPC.
+	TicketingServiceGetWorkflowProcedure = "/sloptickets.v1.TicketingService/GetWorkflow"
+	// TicketingServiceEnsureWorkflowProcedure is the procedure name of the TicketingService's
+	// EnsureWorkflow RPC.
+	TicketingServiceEnsureWorkflowProcedure = "/sloptickets.v1.TicketingService/EnsureWorkflow"
+	// TicketingServiceImportWorkflowProcedure is the procedure name of the TicketingService's
+	// ImportWorkflow RPC.
+	TicketingServiceImportWorkflowProcedure = "/sloptickets.v1.TicketingService/ImportWorkflow"
+	// TicketingServiceChangeWorkflowProcedure is the procedure name of the TicketingService's
+	// ChangeWorkflow RPC.
+	TicketingServiceChangeWorkflowProcedure = "/sloptickets.v1.TicketingService/ChangeWorkflow"
 	// TicketingServiceClaimTicketProcedure is the procedure name of the TicketingService's ClaimTicket
 	// RPC.
 	TicketingServiceClaimTicketProcedure = "/sloptickets.v1.TicketingService/ClaimTicket"
@@ -156,6 +168,34 @@ var (
 			Procedure:  TicketingServiceRemoveBlockerProcedure,
 		}
 	})
+	ticketingServiceGetWorkflowSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     File_sloptickets_v1_tickets_proto.Services().ByName("TicketingService").Methods().ByName("GetWorkflow"),
+			Procedure:  TicketingServiceGetWorkflowProcedure,
+		}
+	})
+	ticketingServiceEnsureWorkflowSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     File_sloptickets_v1_tickets_proto.Services().ByName("TicketingService").Methods().ByName("EnsureWorkflow"),
+			Procedure:  TicketingServiceEnsureWorkflowProcedure,
+		}
+	})
+	ticketingServiceImportWorkflowSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     File_sloptickets_v1_tickets_proto.Services().ByName("TicketingService").Methods().ByName("ImportWorkflow"),
+			Procedure:  TicketingServiceImportWorkflowProcedure,
+		}
+	})
+	ticketingServiceChangeWorkflowSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     File_sloptickets_v1_tickets_proto.Services().ByName("TicketingService").Methods().ByName("ChangeWorkflow"),
+			Procedure:  TicketingServiceChangeWorkflowProcedure,
+		}
+	})
 	ticketingServiceClaimTicketSpec = sync.OnceValue(func() connect.Spec {
 		return connect.Spec{
 			StreamType: connect.StreamTypeUnary,
@@ -204,6 +244,10 @@ type TicketingServiceClient interface {
 	CommentOnTicket(context.Context, *CommentOnTicketRequest) (*CommentOnTicketResponse, error)
 	AddBlocker(context.Context, *AddBlockerRequest) (*AddBlockerResponse, error)
 	RemoveBlocker(context.Context, *RemoveBlockerRequest) (*RemoveBlockerResponse, error)
+	GetWorkflow(context.Context, *GetWorkflowRequest) (*GetWorkflowResponse, error)
+	EnsureWorkflow(context.Context, *EnsureWorkflowRequest) (*EnsureWorkflowResponse, error)
+	ImportWorkflow(context.Context, *ImportWorkflowRequest) (*ImportWorkflowResponse, error)
+	ChangeWorkflow(context.Context, *ChangeWorkflowRequest) (*ChangeWorkflowResponse, error)
 	ClaimTicket(context.Context, *ClaimTicketRequest) (*ClaimTicketResponse, error)
 	ReleaseTicket(context.Context, *ReleaseTicketRequest) (*ReleaseTicketResponse, error)
 	// FollowEvents is the feed after a cursor, for as long as the caller reads
@@ -261,6 +305,10 @@ type TicketingServiceHandler interface {
 	CommentOnTicket(context.Context, *CommentOnTicketRequest) (*CommentOnTicketResponse, error)
 	AddBlocker(context.Context, *AddBlockerRequest) (*AddBlockerResponse, error)
 	RemoveBlocker(context.Context, *RemoveBlockerRequest) (*RemoveBlockerResponse, error)
+	GetWorkflow(context.Context, *GetWorkflowRequest) (*GetWorkflowResponse, error)
+	EnsureWorkflow(context.Context, *EnsureWorkflowRequest) (*EnsureWorkflowResponse, error)
+	ImportWorkflow(context.Context, *ImportWorkflowRequest) (*ImportWorkflowResponse, error)
+	ChangeWorkflow(context.Context, *ChangeWorkflowRequest) (*ChangeWorkflowResponse, error)
 	ClaimTicket(context.Context, *ClaimTicketRequest) (*ClaimTicketResponse, error)
 	ReleaseTicket(context.Context, *ReleaseTicketRequest) (*ReleaseTicketResponse, error)
 	// FollowEvents is the feed after a cursor, for as long as the caller reads
@@ -290,6 +338,10 @@ func RegisterTicketingServiceHandler(server *connect.Server, svc TicketingServic
 		connect.Method{Spec: ticketingServiceCommentOnTicketSpec(), Handler: adapter.commentOnTicket},
 		connect.Method{Spec: ticketingServiceAddBlockerSpec(), Handler: adapter.addBlocker},
 		connect.Method{Spec: ticketingServiceRemoveBlockerSpec(), Handler: adapter.removeBlocker},
+		connect.Method{Spec: ticketingServiceGetWorkflowSpec(), Handler: adapter.getWorkflow},
+		connect.Method{Spec: ticketingServiceEnsureWorkflowSpec(), Handler: adapter.ensureWorkflow},
+		connect.Method{Spec: ticketingServiceImportWorkflowSpec(), Handler: adapter.importWorkflow},
+		connect.Method{Spec: ticketingServiceChangeWorkflowSpec(), Handler: adapter.changeWorkflow},
 		connect.Method{Spec: ticketingServiceClaimTicketSpec(), Handler: adapter.claimTicket},
 		connect.Method{Spec: ticketingServiceReleaseTicketSpec(), Handler: adapter.releaseTicket},
 		connect.Method{Spec: ticketingServiceFollowEventsSpec(), Handler: adapter.followEvents},
@@ -362,6 +414,22 @@ func (UnimplementedTicketingServiceHandler) AddBlocker(context.Context, *AddBloc
 
 func (UnimplementedTicketingServiceHandler) RemoveBlocker(context.Context, *RemoveBlockerRequest) (*RemoveBlockerResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "sloptickets.v1.TicketingService.RemoveBlocker is not implemented")
+}
+
+func (UnimplementedTicketingServiceHandler) GetWorkflow(context.Context, *GetWorkflowRequest) (*GetWorkflowResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "sloptickets.v1.TicketingService.GetWorkflow is not implemented")
+}
+
+func (UnimplementedTicketingServiceHandler) EnsureWorkflow(context.Context, *EnsureWorkflowRequest) (*EnsureWorkflowResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "sloptickets.v1.TicketingService.EnsureWorkflow is not implemented")
+}
+
+func (UnimplementedTicketingServiceHandler) ImportWorkflow(context.Context, *ImportWorkflowRequest) (*ImportWorkflowResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "sloptickets.v1.TicketingService.ImportWorkflow is not implemented")
+}
+
+func (UnimplementedTicketingServiceHandler) ChangeWorkflow(context.Context, *ChangeWorkflowRequest) (*ChangeWorkflowResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "sloptickets.v1.TicketingService.ChangeWorkflow is not implemented")
 }
 
 func (UnimplementedTicketingServiceHandler) ClaimTicket(context.Context, *ClaimTicketRequest) (*ClaimTicketResponse, error) {
@@ -475,6 +543,38 @@ func (c *ticketingServiceClient) AddBlocker(ctx context.Context, req *AddBlocker
 func (c *ticketingServiceClient) RemoveBlocker(ctx context.Context, req *RemoveBlockerRequest) (*RemoveBlockerResponse, error) {
 	var res RemoveBlockerResponse
 	if err := c.client.CallUnary(ctx, ticketingServiceRemoveBlockerSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *ticketingServiceClient) GetWorkflow(ctx context.Context, req *GetWorkflowRequest) (*GetWorkflowResponse, error) {
+	var res GetWorkflowResponse
+	if err := c.client.CallUnary(ctx, ticketingServiceGetWorkflowSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *ticketingServiceClient) EnsureWorkflow(ctx context.Context, req *EnsureWorkflowRequest) (*EnsureWorkflowResponse, error) {
+	var res EnsureWorkflowResponse
+	if err := c.client.CallUnary(ctx, ticketingServiceEnsureWorkflowSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *ticketingServiceClient) ImportWorkflow(ctx context.Context, req *ImportWorkflowRequest) (*ImportWorkflowResponse, error) {
+	var res ImportWorkflowResponse
+	if err := c.client.CallUnary(ctx, ticketingServiceImportWorkflowSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *ticketingServiceClient) ChangeWorkflow(ctx context.Context, req *ChangeWorkflowRequest) (*ChangeWorkflowResponse, error) {
+	var res ChangeWorkflowResponse
+	if err := c.client.CallUnary(ctx, ticketingServiceChangeWorkflowSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -652,6 +752,54 @@ func (h ticketingServiceHandler) removeBlocker(ctx context.Context, _ connect.Sp
 		return err
 	}
 	res, err := h.svc.RemoveBlocker(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h ticketingServiceHandler) getWorkflow(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req GetWorkflowRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetWorkflow(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h ticketingServiceHandler) ensureWorkflow(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req EnsureWorkflowRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.EnsureWorkflow(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h ticketingServiceHandler) importWorkflow(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req ImportWorkflowRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ImportWorkflow(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h ticketingServiceHandler) changeWorkflow(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req ChangeWorkflowRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ChangeWorkflow(ctx, &req)
 	if err != nil {
 		return err
 	}

@@ -44,6 +44,8 @@ type Store struct {
 	mu          sync.RWMutex
 	recs        []*record // ticket n is recs[n-1]
 	nextComment int
+	workflows   map[int]*storedWorkflow
+	nextMessage int64
 	log         []tickets.TicketEvent // the event at position p is log[p-1]
 	// wake is closed, and replaced, by the write that appends to the log.
 	// A follower takes it in the same read as the log, so it can't miss a
@@ -58,7 +60,7 @@ func NewStore(cfg *tickets.Config, now func() time.Time) *Store {
 	if now == nil {
 		now = time.Now
 	}
-	return &Store{cfg: *cfg, now: now, wake: make(chan struct{})}
+	return &Store{cfg: *cfg, now: now, workflows: map[int]*storedWorkflow{}, wake: make(chan struct{})}
 }
 
 // unlock ends a write, waking the feeds if it logged anything.

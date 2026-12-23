@@ -53,6 +53,18 @@ service TicketingService {
   rpc RemoveBlocker(RemoveBlockerRequest) returns (RemoveBlockerResponse) {
     option (access) = ACCESS_WRITE;
   }
+  rpc GetWorkflow(GetWorkflowRequest) returns (GetWorkflowResponse) {
+    option (access) = ACCESS_READ;
+  }
+  rpc EnsureWorkflow(EnsureWorkflowRequest) returns (EnsureWorkflowResponse) {
+    option (access) = ACCESS_WRITE;
+  }
+  rpc ImportWorkflow(ImportWorkflowRequest) returns (ImportWorkflowResponse) {
+    option (access) = ACCESS_WRITE;
+  }
+  rpc ChangeWorkflow(ChangeWorkflowRequest) returns (ChangeWorkflowResponse) {
+    option (access) = ACCESS_WRITE;
+  }
 
   rpc ClaimTicket(ClaimTicketRequest) returns (ClaimTicketResponse) {
     option (access) = ACCESS_CLAIM;
@@ -316,6 +328,124 @@ message ReleaseTicketRequest {
 
 message ReleaseTicketResponse {
   Ticket ticket = 1;
+}
+
+message WorkflowActor {
+  // user, agent or system.
+  string kind = 1;
+  string agent = 2;
+}
+
+message WorkflowPR {
+  string id = 1;
+  string head = 2;
+  bool merged = 3;
+  string merged_head = 4;
+  bool closed = 5;
+}
+
+message WorkflowContext {
+  string kind = 1;
+  string lead = 2;
+  string dev = 3;
+  string reviewer = 4;
+  repeated string workers = 5;
+  bool ever_started = 6;
+  repeated WorkflowPR prs = 7;
+  map<string, string> approved = 8;
+  string no_pr_reason = 9;
+  bool no_pr = 10;
+  bool merged_without_review = 11;
+  repeated string open_children = 12;
+}
+
+// WorkflowEvent is a plain form of tickets.WorkflowEvent: kind names the
+// event and the remaining fields carry the ones the event uses.
+message WorkflowEvent {
+  string kind = 1;
+  WorkflowActor caller = 2;
+  repeated WorkflowPR prs = 3;
+  string no_pr_reason = 4;
+  bool reported_pr = 5;
+  bool commits_on_branch = 6;
+  map<string, string> reviewed = 7;
+  string reason = 8;
+  bool with_children = 9;
+  string pr = 10;
+  string head = 11;
+  string role = 12;
+  string agent = 13;
+}
+
+message WorkflowMessage {
+  int64 id = 1;
+  string ticket = 2;
+  string kind = 3;
+  string body = 4;
+  string stage = 5;
+  string event = 6;
+  google.protobuf.Timestamp created_at = 7;
+}
+
+message Workflow {
+  string ticket = 1;
+  string stage = 2;
+  WorkflowContext ctx = 3;
+  string parent = 4;
+  string epic = 5;
+  repeated WorkflowMessage messages = 6;
+  google.protobuf.Timestamp created_at = 7;
+  google.protobuf.Timestamp updated_at = 8;
+}
+
+message WorkflowChange {
+  WorkflowEvent event = 1;
+  // message is the hand-over/outbox message written with this transition.
+  WorkflowMessage message = 2;
+}
+
+message WorkflowResult {
+  Workflow workflow = 1;
+  repeated string effects = 2;
+}
+
+message GetWorkflowRequest {
+  string ticket = 1;
+}
+
+message GetWorkflowResponse {
+  Workflow workflow = 1;
+}
+
+message EnsureWorkflowRequest {
+  string request_id = 1;
+  Principal by = 2;
+  Workflow workflow = 3;
+}
+
+message EnsureWorkflowResponse {
+  Workflow workflow = 1;
+}
+
+message ImportWorkflowRequest {
+  string request_id = 1;
+  Principal by = 2;
+  Workflow workflow = 3;
+}
+
+message ImportWorkflowResponse {
+  Workflow workflow = 1;
+}
+
+message ChangeWorkflowRequest {
+  string request_id = 1;
+  Principal by = 2;
+  string ticket = 3;
+  WorkflowChange change = 4;
+}
+
+message ChangeWorkflowResponse {
+  WorkflowResult result = 1;
 }
 
 message FollowEventsRequest {

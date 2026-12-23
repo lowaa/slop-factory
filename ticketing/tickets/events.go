@@ -36,6 +36,8 @@ const (
 	// blocker went, so the scheduler picks it up with no polling. It is not
 	// sent for a ticket that is itself done or cancelled.
 	EventUnblocked EventKind = "unblocked"
+	// EventWorkflow is a workflow transition or imported workflow row.
+	EventWorkflow EventKind = "workflow"
 )
 
 // TicketEvent is one entry in the feed.

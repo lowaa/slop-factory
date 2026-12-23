@@ -92,6 +92,11 @@ func (s *Store) Update(_ context.Context, by ident.Principal, id ident.TicketID,
 		return nil, err
 	}
 	cur := s.view(n, false)
+	if _, ok := s.workflows[n]; ok {
+		if err := tickets.CheckWorkflowUpdate(cur, change); err != nil {
+			return nil, err
+		}
+	}
 	if err := tickets.CheckChange(by, &s.cfg, cur, change); err != nil {
 		return nil, err
 	}
