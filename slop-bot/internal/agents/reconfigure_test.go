@@ -20,12 +20,7 @@ import (
 func TestAStartHoldsTheFenceAReloadWaitsOn(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "")
-	// The user's, so its agent isn't stopped, but blocked, so the scheduler
-	// doesn't start one of its own.
-	blocker := f.unassigned("blocker")
-	tk := f.file("t", func(nt *tickets.NewTicket) {
-		nt.Status, nt.BlockedOn = tickets.StatusOpen, []ident.TicketID{blocker.ID}
-	})
+	tk := f.usersBlockedTicket()
 	var fenced bool
 	f.wts.mu.Lock()
 	f.wts.beforeCreate = func(context.Context) error { fenced = f.mgr.SpawningFenced(); return nil }
