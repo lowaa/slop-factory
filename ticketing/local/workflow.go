@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -168,7 +167,7 @@ func (s *System) ensureWorkflow(ctx context.Context, tx *sqlitex.Tx, n int64, w 
 	row := &workflowRow{
 		TicketID: n, Kind: string(w.Ctx.Kind), Stage: string(w.Stage),
 		ParentID: string(w.Parent), EpicID: string(w.Epic), Ctx: ctxJSON,
-		DeliveredMessageID: w.DeliveredMessageID, AppliedEffects: encodeAppliedEffects(mergeAppliedEffects(nil, w.AppliedEffects)),
+		DeliveredMessageID: w.DeliveredMessageID, AppliedEffects: encodeAppliedEffects(tickets.MergeWorkflowEffects(nil, w.AppliedEffects)),
 		CreatedAt: created, UpdatedAt: updated,
 	}
 	if _, err := tx.NewInsert().Model(row).Exec(ctx); err != nil {
@@ -360,19 +359,8 @@ func (s *System) loadWorkflow(ctx context.Context, db sqlitex.Q, n int64) (*tick
 // delivered message id monotonically and unions applied effects, so a repeat
 // or an out-of-order update leaves the row at least where it was.
 func (s *System) RecordWorkflowProgress(ctx context.Context, by ident.Principal, id ident.TicketID, machine ident.MachineID, progress *tickets.WorkflowProgress) (*tickets.Workflow, error) {
-	n, err := s.parseID(id)
-	if err != nil {
-		return nil, err
-	}
 	var out *tickets.Workflow
-	err = s.write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
-		if _, err := s.actorFor(ctx, tx, by); err != nil {
-			return err
-		}
-		cur, err := s.loadTicket(ctx, tx, n, false)
-		if err != nil {
-			return err
-		}
+	err := s.withTicketTx(ctx, by, id, func(ctx context.Context, tx *sqlitex.Tx, n int64, cur *tickets.Ticket) error {
 		if err := tickets.CheckWorkflowProgress(by, cur, machine, progress); err != nil {
 			return err
 		}
@@ -381,7 +369,7 @@ func (s *System) RecordWorkflowProgress(ctx context.Context, by ident.Principal,
 			return err
 		}
 		delivered := max(wf.DeliveredMessageID, progress.DeliveredMessageID)
-		applied := mergeAppliedEffects(wf.AppliedEffects, progress.AppliedEffects)
+		applied := tickets.MergeWorkflowEffects(wf.AppliedEffects, progress.AppliedEffects)
 		if delivered != wf.DeliveredMessageID || !slices.Equal(wf.AppliedEffects, applied) {
 			if _, err := tx.NewRaw("UPDATE workflows SET delivered_message_id = ?, applied_effects = ? WHERE ticket_id = ?",
 				delivered, encodeAppliedEffects(applied), n).Exec(ctx); err != nil {
@@ -414,22 +402,6 @@ func decodeAppliedEffects(raw string) ([]string, error) {
 		effects = []string{}
 	}
 	return effects, nil
-}
-
-func mergeAppliedEffects(existing, added []string) []string {
-	seen := make(map[string]struct{}, len(existing)+len(added))
-	out := make([]string, 0, len(existing)+len(added))
-	for _, list := range [][]string{existing, added} {
-		for _, key := range list {
-			if _, ok := seen[key]; ok {
-				continue
-			}
-			seen[key] = struct{}{}
-			out = append(out, key)
-		}
-	}
-	sort.Strings(out)
-	return out
 }
 
 func (s *System) openWorkflowChildren(ctx context.Context, db sqlitex.Q, n int64) ([]ident.TicketID, error) {

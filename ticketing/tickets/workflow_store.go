@@ -2,6 +2,7 @@ package tickets
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -69,6 +70,24 @@ type WorkflowChange struct {
 type WorkflowResult struct {
 	Workflow *Workflow
 	Effects  []Effect
+}
+
+// MergeWorkflowEffects returns the sorted union of existing and added effect
+// keys, so a repeated or overlapping progress update is idempotent.
+func MergeWorkflowEffects(existing, added []string) []string {
+	seen := make(map[string]struct{}, len(existing)+len(added))
+	out := make([]string, 0, len(existing)+len(added))
+	for _, list := range [][]string{existing, added} {
+		for _, key := range list {
+			if _, ok := seen[key]; ok {
+				continue
+			}
+			seen[key] = struct{}{}
+			out = append(out, key)
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 // CheckWorkflowProgress validates a progress update from the machine holding

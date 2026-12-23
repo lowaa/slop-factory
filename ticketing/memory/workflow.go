@@ -93,7 +93,7 @@ func (s *Store) insertWorkflow(n int, w *tickets.Workflow) {
 	s.workflows[n] = &storedWorkflow{workflow: tickets.Workflow{
 		Ticket: ticketID(n), Stage: w.Stage, Ctx: ctx,
 		Parent: w.Parent, Epic: w.Epic,
-		DeliveredMessageID: w.DeliveredMessageID, AppliedEffects: mergeAppliedEffects(nil, w.AppliedEffects),
+		DeliveredMessageID: w.DeliveredMessageID, AppliedEffects: tickets.MergeWorkflowEffects(nil, w.AppliedEffects),
 		CreatedAt: created, UpdatedAt: updated,
 	}}
 }
@@ -172,24 +172,8 @@ func (s *Store) RecordWorkflowProgress(_ context.Context, by ident.Principal, id
 	if progress.DeliveredMessageID > stored.workflow.DeliveredMessageID {
 		stored.workflow.DeliveredMessageID = progress.DeliveredMessageID
 	}
-	stored.workflow.AppliedEffects = mergeAppliedEffects(stored.workflow.AppliedEffects, progress.AppliedEffects)
+	stored.workflow.AppliedEffects = tickets.MergeWorkflowEffects(stored.workflow.AppliedEffects, progress.AppliedEffects)
 	return s.viewOf(stored, n), nil
-}
-
-func mergeAppliedEffects(existing, added []string) []string {
-	seen := make(map[string]struct{}, len(existing)+len(added))
-	out := make([]string, 0, len(existing)+len(added))
-	for _, list := range [][]string{existing, added} {
-		for _, key := range list {
-			if _, ok := seen[key]; ok {
-				continue
-			}
-			seen[key] = struct{}{}
-			out = append(out, key)
-		}
-	}
-	slices.Sort(out)
-	return out
 }
 
 // syncWorkflowStatus moves the ticket's status when the stage changes in a
