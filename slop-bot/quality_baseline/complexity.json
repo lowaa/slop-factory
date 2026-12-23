@@ -1,5 +1,5 @@
 {
-  "functions": 3947,
+  "functions": 3999,
   "cyclomatic": {
     "threshold": 15,
     "mean": 3.69,
@@ -9,7 +9,7 @@
   },
   "cognitive": {
     "threshold": 20,
-    "mean": 3.06,
+    "mean": 3.05,
     "p90": 9,
     "max": 20,
     "over_threshold": 0
@@ -53,7 +53,7 @@
     {
       "file": "internal/agents/spawn.go",
       "function": "(*Manager).workspace",
-      "lines": 63,
+      "lines": 64,
       "cyclomatic": 14,
       "cognitive": 15
     },
