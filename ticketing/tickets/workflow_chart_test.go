@@ -461,7 +461,7 @@ func TestPartialMergeResubmitKeepsMergedPRs(t *testing.T) {
 	allowed(t, tm.fire(t, startEv("dev")), StageDevWorking)
 	got = allowed(t, tm.fire(t, submitPRs("dev", PullRequest{ID: "pr1", Head: "h1"})), StageInReview)
 	assert.True(t, got.ctx.PRs[0].Merged)
-	got = allowed(t, tm.fire(t, approve("user", nil)), StageMerging)
+	got = allowed(t, tm.fire(t, approve("user", map[string]string{"pr1": "h1"})), StageMerging)
 	assert.False(t, got.ctx.MergedWithoutReview)
 	allowed(t, tm.fire(t, done("lead", "")), StageDone)
 
@@ -471,7 +471,7 @@ func TestPartialMergeResubmitKeepsMergedPRs(t *testing.T) {
 	ctx.PRs = []PullRequest{{ID: "pr1", Head: "h1", Merged: true, MergedHead: "h1"}}
 	ctx.MergedWithoutReview = true
 	tm = machineAt(t, WorkflowTask, StageInReview, ctx)
-	got = allowed(t, tm.fire(t, approve("user", nil)), StageMerging)
+	got = allowed(t, tm.fire(t, approve("user", map[string]string{"pr1": "h1"})), StageMerging)
 	assert.True(t, got.ctx.MergedWithoutReview)
 	refused(t, tm.fire(t, done("system", "")))
 	allowed(t, tm.fire(t, done("user", "")), StageDone)
@@ -496,7 +496,8 @@ func TestUserApprovalHeldToNamedCommits(t *testing.T) {
 	assert.Equal(t, map[string]string{"pr1": "h1"}, got.ctx.Approved)
 
 	tm = machineAt(t, WorkflowTask, StageInReview, taskBase())
-	got = allowed(t, tm.fire(t, approve("user", nil)), StageApproved)
+	refused(t, tm.fire(t, approve("user", nil)))
+	got = allowed(t, tm.fire(t, approve("user", map[string]string{"pr1": "h1"})), StageApproved)
 	assert.Equal(t, map[string]string{"pr1": "h1"}, got.ctx.Approved)
 }
 

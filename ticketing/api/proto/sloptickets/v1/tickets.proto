@@ -56,6 +56,9 @@ service TicketingService {
   rpc GetWorkflow(GetWorkflowRequest) returns (GetWorkflowResponse) {
     option (access) = ACCESS_READ;
   }
+  rpc ListWorkflows(ListWorkflowsRequest) returns (ListWorkflowsResponse) {
+    option (access) = ACCESS_READ;
+  }
   rpc EnsureWorkflow(EnsureWorkflowRequest) returns (EnsureWorkflowResponse) {
     option (access) = ACCESS_WRITE;
   }
@@ -276,6 +279,8 @@ message UpdateTicketRequest {
   Share share = 18;
   Share if_share = 19;
   PutOffChange put_off = 20;
+  // Explicit choice to cancel an epic's open children too.
+  bool with_children = 21;
 }
 
 message UpdateTicketResponse {
@@ -438,6 +443,12 @@ message GetWorkflowRequest {
 
 message GetWorkflowResponse {
   Workflow workflow = 1;
+}
+
+message ListWorkflowsRequest {}
+
+message ListWorkflowsResponse {
+  repeated Workflow workflows = 1;
 }
 
 message EnsureWorkflowRequest {

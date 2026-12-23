@@ -72,6 +72,7 @@ var ErrorCodes = sync.OnceValue(func() *control.Errors {
 		control.ErrorCode{Err: tickets.ErrCycle, Code: "blocker_cycle", Status: http.StatusConflict},
 		control.ErrorCode{Err: tickets.ErrBlocked, Code: "ticket_blocked", Status: http.StatusConflict},
 		control.ErrorCode{Err: tickets.ErrInvalidTransition, Code: "invalid_transition", Status: http.StatusConflict},
+		control.ErrorCode{Err: tickets.ErrWorkflowRefused, Code: "workflow_refused", Status: http.StatusConflict},
 		control.ErrorCode{Err: tickets.ErrStatusChanged, Code: "status_changed", Status: http.StatusConflict},
 		control.ErrorCode{Err: tickets.ErrSpecChanged, Code: "spec_changed", Status: http.StatusConflict},
 		control.ErrorCode{Err: tickets.ErrInvalid, Code: "ticket_invalid", Status: http.StatusBadRequest},

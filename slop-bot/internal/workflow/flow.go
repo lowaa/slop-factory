@@ -380,17 +380,15 @@ func (m *Engine) reconcileRows(ctx context.Context) {
 	if m.tickets == nil {
 		return
 	}
-	all, err := tickets.ListAll(ctx, m.tickets, &tickets.Query{})
+	rows, err := m.tickets.ListWorkflows(ctx)
 	if err != nil {
-		// The ticket server may be down when the daemon starts: the feed
-		// and the next pass bring the workflow's rows up when it is back.
 		if m.logger != nil {
-			m.logger.Warn("workflow: listing tickets to reconcile", "err", err)
+			m.logger.Warn("workflow: listing workflow rows to reconcile", "err", err)
 		}
 		return
 	}
-	for _, t := range all {
-		m.reconcileTicket(ctx, t.ID)
+	for _, wf := range rows {
+		m.reconcileTicket(ctx, wf.Ticket)
 	}
 }
 
@@ -864,28 +862,48 @@ func (m *Engine) reconcileEffects(ctx context.Context, wf *tickets.Workflow) err
 func (m *Engine) cancelChildren(ctx context.Context, children []ident.TicketID) error {
 	var errs []error
 	for _, child := range children {
-		wf, err := m.tickets.GetWorkflow(ctx, child)
-		if errors.Is(err, tickets.ErrNotFound) {
-			continue
-		}
-		if err != nil {
-			errs = append(errs, err)
-			continue
-		}
-		if wf.Stage == tickets.StageDone || wf.Stage == tickets.StageCancelled {
-			continue
-		}
-		_, err = m.Change(ctx, ident.UserPrincipal(), child, &tickets.WorkflowChange{
-			Event: tickets.WorkflowCancel{
-				WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorUser}},
-				WithChildren:      true,
-			},
-		})
-		if err != nil && !errors.Is(err, tickets.ErrWorkflowRefused) {
+		if err := m.cancelChild(ctx, child); err != nil {
 			errs = append(errs, err)
 		}
 	}
 	return errors.Join(errs...)
+}
+
+func (m *Engine) cancelChild(ctx context.Context, child ident.TicketID) error {
+	tk, err := m.tickets.Get(ctx, child)
+	if err != nil {
+		if errors.Is(err, tickets.ErrNotFound) {
+			return nil
+		}
+		return err
+	}
+	if tk.Status.Terminal() {
+		return nil
+	}
+	wf, err := m.tickets.GetWorkflow(ctx, child)
+	if errors.Is(err, tickets.ErrNotFound) || errors.Is(err, tickets.ErrInvalid) {
+		cancelled := tickets.StatusCancelled
+		if _, err := m.tickets.Update(ctx, ident.UserPrincipal(), child, &tickets.TicketChange{Status: &cancelled}); err != nil && !errors.Is(err, tickets.ErrNotFound) {
+			return err
+		}
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if wf.Stage == tickets.StageDone || wf.Stage == tickets.StageCancelled {
+		return nil
+	}
+	_, err = m.Change(ctx, ident.UserPrincipal(), child, &tickets.WorkflowChange{
+		Event: tickets.WorkflowCancel{
+			WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorUser}},
+			WithChildren:      true,
+		},
+	})
+	if err != nil && !errors.Is(err, tickets.ErrWorkflowRefused) {
+		return err
+	}
+	return nil
 }
 
 // Workflow event dispatch: the branches mirror the chart and read as one list.

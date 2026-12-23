@@ -258,7 +258,9 @@ func TestUnknownHeadRefusedUntilHeadMove(t *testing.T) {
 	refused(t, tm.fire(t, approve("user", map[string]string{"pr1": "h1"})))
 	got = allowed(t, tm.fire(t, moved("pr1", "h1")), StageInReview)
 	assert.Equal(t, "h1", got.ctx.PRs[0].Head)
-	got = allowed(t, tm.fire(t, approve("user", nil)), StageApproved)
+	refused(t, tm.fire(t, approve("user", nil)))
+	refused(t, tm.fire(t, approve("user", map[string]string{"pr1": "h2"})))
+	got = allowed(t, tm.fire(t, approve("user", map[string]string{"pr1": "h1"})), StageApproved)
 	assert.Equal(t, "h1", got.ctx.Approved["pr1"])
 }
 

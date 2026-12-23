@@ -1582,9 +1582,11 @@ type UpdateTicketRequest struct {
 	IfVersion  *string                `protobuf:"bytes,15,opt,name=if_version,json=ifVersion,proto3,oneof" json:"if_version,omitempty"`
 	Comment    *string                `protobuf:"bytes,16,opt,name=comment,proto3,oneof" json:"comment,omitempty"`
 	// All blank unlinks the issue.
-	Share         *Share        `protobuf:"bytes,18,opt,name=share,proto3" json:"share,omitempty"`
-	IfShare       *Share        `protobuf:"bytes,19,opt,name=if_share,json=ifShare,proto3" json:"if_share,omitempty"`
-	PutOff        *PutOffChange `protobuf:"bytes,20,opt,name=put_off,json=putOff,proto3" json:"put_off,omitempty"`
+	Share   *Share        `protobuf:"bytes,18,opt,name=share,proto3" json:"share,omitempty"`
+	IfShare *Share        `protobuf:"bytes,19,opt,name=if_share,json=ifShare,proto3" json:"if_share,omitempty"`
+	PutOff  *PutOffChange `protobuf:"bytes,20,opt,name=put_off,json=putOff,proto3" json:"put_off,omitempty"`
+	// Explicit choice to cancel an epic's open children too.
+	WithChildren  bool `protobuf:"varint,21,opt,name=with_children,json=withChildren,proto3" json:"with_children,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1750,6 +1752,13 @@ func (x *UpdateTicketRequest) GetPutOff() *PutOffChange {
 		return x.PutOff
 	}
 	return nil
+}
+
+func (x *UpdateTicketRequest) GetWithChildren() bool {
+	if x != nil {
+		return x.WithChildren
+	}
+	return false
 }
 
 type UpdateTicketResponse struct {
@@ -3275,6 +3284,86 @@ func (x *GetWorkflowResponse) GetWorkflow() *Workflow {
 	return nil
 }
 
+type ListWorkflowsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListWorkflowsRequest) Reset() {
+	*x = ListWorkflowsRequest{}
+	mi := &file_sloptickets_v1_tickets_proto_msgTypes[48]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListWorkflowsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListWorkflowsRequest) ProtoMessage() {}
+
+func (x *ListWorkflowsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_sloptickets_v1_tickets_proto_msgTypes[48]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListWorkflowsRequest.ProtoReflect.Descriptor instead.
+func (*ListWorkflowsRequest) Descriptor() ([]byte, []int) {
+	return file_sloptickets_v1_tickets_proto_rawDescGZIP(), []int{48}
+}
+
+type ListWorkflowsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Workflows     []*Workflow            `protobuf:"bytes,1,rep,name=workflows,proto3" json:"workflows,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListWorkflowsResponse) Reset() {
+	*x = ListWorkflowsResponse{}
+	mi := &file_sloptickets_v1_tickets_proto_msgTypes[49]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListWorkflowsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListWorkflowsResponse) ProtoMessage() {}
+
+func (x *ListWorkflowsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_sloptickets_v1_tickets_proto_msgTypes[49]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListWorkflowsResponse.ProtoReflect.Descriptor instead.
+func (*ListWorkflowsResponse) Descriptor() ([]byte, []int) {
+	return file_sloptickets_v1_tickets_proto_rawDescGZIP(), []int{49}
+}
+
+func (x *ListWorkflowsResponse) GetWorkflows() []*Workflow {
+	if x != nil {
+		return x.Workflows
+	}
+	return nil
+}
+
 type EnsureWorkflowRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	RequestId     string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
@@ -3286,7 +3375,7 @@ type EnsureWorkflowRequest struct {
 
 func (x *EnsureWorkflowRequest) Reset() {
 	*x = EnsureWorkflowRequest{}
-	mi := &file_sloptickets_v1_tickets_proto_msgTypes[48]
+	mi := &file_sloptickets_v1_tickets_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3298,7 +3387,7 @@ func (x *EnsureWorkflowRequest) String() string {
 func (*EnsureWorkflowRequest) ProtoMessage() {}
 
 func (x *EnsureWorkflowRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_sloptickets_v1_tickets_proto_msgTypes[48]
+	mi := &file_sloptickets_v1_tickets_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3311,7 +3400,7 @@ func (x *EnsureWorkflowRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EnsureWorkflowRequest.ProtoReflect.Descriptor instead.
 func (*EnsureWorkflowRequest) Descriptor() ([]byte, []int) {
-	return file_sloptickets_v1_tickets_proto_rawDescGZIP(), []int{48}
+	return file_sloptickets_v1_tickets_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *EnsureWorkflowRequest) GetRequestId() string {
@@ -3344,7 +3433,7 @@ type EnsureWorkflowResponse struct {
 
 func (x *EnsureWorkflowResponse) Reset() {
 	*x = EnsureWorkflowResponse{}
-	mi := &file_sloptickets_v1_tickets_proto_msgTypes[49]
+	mi := &file_sloptickets_v1_tickets_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3356,7 +3445,7 @@ func (x *EnsureWorkflowResponse) String() string {
 func (*EnsureWorkflowResponse) ProtoMessage() {}
 
 func (x *EnsureWorkflowResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_sloptickets_v1_tickets_proto_msgTypes[49]
+	mi := &file_sloptickets_v1_tickets_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3369,7 +3458,7 @@ func (x *EnsureWorkflowResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EnsureWorkflowResponse.ProtoReflect.Descriptor instead.
 func (*EnsureWorkflowResponse) Descriptor() ([]byte, []int) {
-	return file_sloptickets_v1_tickets_proto_rawDescGZIP(), []int{49}
+	return file_sloptickets_v1_tickets_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *EnsureWorkflowResponse) GetWorkflow() *Workflow {
@@ -3390,7 +3479,7 @@ type ImportWorkflowRequest struct {
 
 func (x *ImportWorkflowRequest) Reset() {
 	*x = ImportWorkflowRequest{}
-	mi := &file_sloptickets_v1_tickets_proto_msgTypes[50]
+	mi := &file_sloptickets_v1_tickets_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3402,7 +3491,7 @@ func (x *ImportWorkflowRequest) String() string {
 func (*ImportWorkflowRequest) ProtoMessage() {}
 
 func (x *ImportWorkflowRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_sloptickets_v1_tickets_proto_msgTypes[50]
+	mi := &file_sloptickets_v1_tickets_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3415,7 +3504,7 @@ func (x *ImportWorkflowRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImportWorkflowRequest.ProtoReflect.Descriptor instead.
 func (*ImportWorkflowRequest) Descriptor() ([]byte, []int) {
-	return file_sloptickets_v1_tickets_proto_rawDescGZIP(), []int{50}
+	return file_sloptickets_v1_tickets_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *ImportWorkflowRequest) GetRequestId() string {
@@ -3448,7 +3537,7 @@ type ImportWorkflowResponse struct {
 
 func (x *ImportWorkflowResponse) Reset() {
 	*x = ImportWorkflowResponse{}
-	mi := &file_sloptickets_v1_tickets_proto_msgTypes[51]
+	mi := &file_sloptickets_v1_tickets_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3460,7 +3549,7 @@ func (x *ImportWorkflowResponse) String() string {
 func (*ImportWorkflowResponse) ProtoMessage() {}
 
 func (x *ImportWorkflowResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_sloptickets_v1_tickets_proto_msgTypes[51]
+	mi := &file_sloptickets_v1_tickets_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3473,7 +3562,7 @@ func (x *ImportWorkflowResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImportWorkflowResponse.ProtoReflect.Descriptor instead.
 func (*ImportWorkflowResponse) Descriptor() ([]byte, []int) {
-	return file_sloptickets_v1_tickets_proto_rawDescGZIP(), []int{51}
+	return file_sloptickets_v1_tickets_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *ImportWorkflowResponse) GetWorkflow() *Workflow {
@@ -3495,7 +3584,7 @@ type ChangeWorkflowRequest struct {
 
 func (x *ChangeWorkflowRequest) Reset() {
 	*x = ChangeWorkflowRequest{}
-	mi := &file_sloptickets_v1_tickets_proto_msgTypes[52]
+	mi := &file_sloptickets_v1_tickets_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3507,7 +3596,7 @@ func (x *ChangeWorkflowRequest) String() string {
 func (*ChangeWorkflowRequest) ProtoMessage() {}
 
 func (x *ChangeWorkflowRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_sloptickets_v1_tickets_proto_msgTypes[52]
+	mi := &file_sloptickets_v1_tickets_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3520,7 +3609,7 @@ func (x *ChangeWorkflowRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChangeWorkflowRequest.ProtoReflect.Descriptor instead.
 func (*ChangeWorkflowRequest) Descriptor() ([]byte, []int) {
-	return file_sloptickets_v1_tickets_proto_rawDescGZIP(), []int{52}
+	return file_sloptickets_v1_tickets_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *ChangeWorkflowRequest) GetRequestId() string {
@@ -3560,7 +3649,7 @@ type ChangeWorkflowResponse struct {
 
 func (x *ChangeWorkflowResponse) Reset() {
 	*x = ChangeWorkflowResponse{}
-	mi := &file_sloptickets_v1_tickets_proto_msgTypes[53]
+	mi := &file_sloptickets_v1_tickets_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3572,7 +3661,7 @@ func (x *ChangeWorkflowResponse) String() string {
 func (*ChangeWorkflowResponse) ProtoMessage() {}
 
 func (x *ChangeWorkflowResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_sloptickets_v1_tickets_proto_msgTypes[53]
+	mi := &file_sloptickets_v1_tickets_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3585,7 +3674,7 @@ func (x *ChangeWorkflowResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChangeWorkflowResponse.ProtoReflect.Descriptor instead.
 func (*ChangeWorkflowResponse) Descriptor() ([]byte, []int) {
-	return file_sloptickets_v1_tickets_proto_rawDescGZIP(), []int{53}
+	return file_sloptickets_v1_tickets_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *ChangeWorkflowResponse) GetResult() *WorkflowResult {
@@ -3609,7 +3698,7 @@ type FollowEventsRequest struct {
 
 func (x *FollowEventsRequest) Reset() {
 	*x = FollowEventsRequest{}
-	mi := &file_sloptickets_v1_tickets_proto_msgTypes[54]
+	mi := &file_sloptickets_v1_tickets_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3621,7 +3710,7 @@ func (x *FollowEventsRequest) String() string {
 func (*FollowEventsRequest) ProtoMessage() {}
 
 func (x *FollowEventsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_sloptickets_v1_tickets_proto_msgTypes[54]
+	mi := &file_sloptickets_v1_tickets_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3634,7 +3723,7 @@ func (x *FollowEventsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FollowEventsRequest.ProtoReflect.Descriptor instead.
 func (*FollowEventsRequest) Descriptor() ([]byte, []int) {
-	return file_sloptickets_v1_tickets_proto_rawDescGZIP(), []int{54}
+	return file_sloptickets_v1_tickets_proto_rawDescGZIP(), []int{56}
 }
 
 func (x *FollowEventsRequest) GetAfter() string {
@@ -3664,7 +3753,7 @@ type FollowEventsResponse struct {
 
 func (x *FollowEventsResponse) Reset() {
 	*x = FollowEventsResponse{}
-	mi := &file_sloptickets_v1_tickets_proto_msgTypes[55]
+	mi := &file_sloptickets_v1_tickets_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3676,7 +3765,7 @@ func (x *FollowEventsResponse) String() string {
 func (*FollowEventsResponse) ProtoMessage() {}
 
 func (x *FollowEventsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_sloptickets_v1_tickets_proto_msgTypes[55]
+	mi := &file_sloptickets_v1_tickets_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3689,7 +3778,7 @@ func (x *FollowEventsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FollowEventsResponse.ProtoReflect.Descriptor instead.
 func (*FollowEventsResponse) Descriptor() ([]byte, []int) {
-	return file_sloptickets_v1_tickets_proto_rawDescGZIP(), []int{55}
+	return file_sloptickets_v1_tickets_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *FollowEventsResponse) GetMessage() isFollowEventsResponse_Message {
@@ -3746,7 +3835,7 @@ type Event struct {
 
 func (x *Event) Reset() {
 	*x = Event{}
-	mi := &file_sloptickets_v1_tickets_proto_msgTypes[56]
+	mi := &file_sloptickets_v1_tickets_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3758,7 +3847,7 @@ func (x *Event) String() string {
 func (*Event) ProtoMessage() {}
 
 func (x *Event) ProtoReflect() protoreflect.Message {
-	mi := &file_sloptickets_v1_tickets_proto_msgTypes[56]
+	mi := &file_sloptickets_v1_tickets_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3771,7 +3860,7 @@ func (x *Event) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Event.ProtoReflect.Descriptor instead.
 func (*Event) Descriptor() ([]byte, []int) {
-	return file_sloptickets_v1_tickets_proto_rawDescGZIP(), []int{56}
+	return file_sloptickets_v1_tickets_proto_rawDescGZIP(), []int{58}
 }
 
 func (x *Event) GetCursor() string {
@@ -3821,7 +3910,7 @@ type Heartbeat struct {
 
 func (x *Heartbeat) Reset() {
 	*x = Heartbeat{}
-	mi := &file_sloptickets_v1_tickets_proto_msgTypes[57]
+	mi := &file_sloptickets_v1_tickets_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3833,7 +3922,7 @@ func (x *Heartbeat) String() string {
 func (*Heartbeat) ProtoMessage() {}
 
 func (x *Heartbeat) ProtoReflect() protoreflect.Message {
-	mi := &file_sloptickets_v1_tickets_proto_msgTypes[57]
+	mi := &file_sloptickets_v1_tickets_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3846,7 +3935,7 @@ func (x *Heartbeat) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Heartbeat.ProtoReflect.Descriptor instead.
 func (*Heartbeat) Descriptor() ([]byte, []int) {
-	return file_sloptickets_v1_tickets_proto_rawDescGZIP(), []int{57}
+	return file_sloptickets_v1_tickets_proto_rawDescGZIP(), []int{59}
 }
 
 func (x *Heartbeat) GetEverySeconds() int32 {
@@ -3865,7 +3954,7 @@ type AckEventsRequest struct {
 
 func (x *AckEventsRequest) Reset() {
 	*x = AckEventsRequest{}
-	mi := &file_sloptickets_v1_tickets_proto_msgTypes[58]
+	mi := &file_sloptickets_v1_tickets_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3877,7 +3966,7 @@ func (x *AckEventsRequest) String() string {
 func (*AckEventsRequest) ProtoMessage() {}
 
 func (x *AckEventsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_sloptickets_v1_tickets_proto_msgTypes[58]
+	mi := &file_sloptickets_v1_tickets_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3890,7 +3979,7 @@ func (x *AckEventsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AckEventsRequest.ProtoReflect.Descriptor instead.
 func (*AckEventsRequest) Descriptor() ([]byte, []int) {
-	return file_sloptickets_v1_tickets_proto_rawDescGZIP(), []int{58}
+	return file_sloptickets_v1_tickets_proto_rawDescGZIP(), []int{60}
 }
 
 func (x *AckEventsRequest) GetUpTo() string {
@@ -3908,7 +3997,7 @@ type AckEventsResponse struct {
 
 func (x *AckEventsResponse) Reset() {
 	*x = AckEventsResponse{}
-	mi := &file_sloptickets_v1_tickets_proto_msgTypes[59]
+	mi := &file_sloptickets_v1_tickets_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3920,7 +4009,7 @@ func (x *AckEventsResponse) String() string {
 func (*AckEventsResponse) ProtoMessage() {}
 
 func (x *AckEventsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_sloptickets_v1_tickets_proto_msgTypes[59]
+	mi := &file_sloptickets_v1_tickets_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3933,7 +4022,7 @@ func (x *AckEventsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AckEventsResponse.ProtoReflect.Descriptor instead.
 func (*AckEventsResponse) Descriptor() ([]byte, []int) {
-	return file_sloptickets_v1_tickets_proto_rawDescGZIP(), []int{59}
+	return file_sloptickets_v1_tickets_proto_rawDescGZIP(), []int{61}
 }
 
 var File_sloptickets_v1_tickets_proto protoreflect.FileDescriptor
@@ -4071,7 +4160,7 @@ const file_sloptickets_v1_tickets_proto_rawDesc = "" +
 	"\x06reason\x18\x02 \x01(\tR\x06reason\"?\n" +
 	"\fPutOffChange\x12\x17\n" +
 	"\aput_off\x18\x01 \x01(\bR\x06putOff\x12\x16\n" +
-	"\x06reason\x18\x02 \x01(\tR\x06reason\"\xf0\x06\n" +
+	"\x06reason\x18\x02 \x01(\tR\x06reason\"\x95\a\n" +
 	"\x13UpdateTicketRequest\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12)\n" +
@@ -4097,7 +4186,8 @@ const file_sloptickets_v1_tickets_proto_rawDesc = "" +
 	"\acomment\x18\x10 \x01(\tH\aR\acomment\x88\x01\x01\x12+\n" +
 	"\x05share\x18\x12 \x01(\v2\x15.sloptickets.v1.ShareR\x05share\x120\n" +
 	"\bif_share\x18\x13 \x01(\v2\x15.sloptickets.v1.ShareR\aifShare\x125\n" +
-	"\aput_off\x18\x14 \x01(\v2\x1c.sloptickets.v1.PutOffChangeR\x06putOffB\b\n" +
+	"\aput_off\x18\x14 \x01(\v2\x1c.sloptickets.v1.PutOffChangeR\x06putOff\x12#\n" +
+	"\rwith_children\x18\x15 \x01(\bR\fwithChildrenB\b\n" +
 	"\x06_titleB\a\n" +
 	"\x05_bodyB\t\n" +
 	"\a_statusB\r\n" +
@@ -4237,7 +4327,10 @@ const file_sloptickets_v1_tickets_proto_rawDesc = "" +
 	"\x12GetWorkflowRequest\x12\x16\n" +
 	"\x06ticket\x18\x01 \x01(\tR\x06ticket\"K\n" +
 	"\x13GetWorkflowResponse\x124\n" +
-	"\bworkflow\x18\x01 \x01(\v2\x18.sloptickets.v1.WorkflowR\bworkflow\"\x97\x01\n" +
+	"\bworkflow\x18\x01 \x01(\v2\x18.sloptickets.v1.WorkflowR\bworkflow\"\x16\n" +
+	"\x14ListWorkflowsRequest\"O\n" +
+	"\x15ListWorkflowsResponse\x126\n" +
+	"\tworkflows\x18\x01 \x03(\v2\x18.sloptickets.v1.WorkflowR\tworkflows\"\x97\x01\n" +
 	"\x15EnsureWorkflowRequest\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12)\n" +
@@ -4277,7 +4370,7 @@ const file_sloptickets_v1_tickets_proto_rawDesc = "" +
 	"\revery_seconds\x18\x01 \x01(\x05R\feverySeconds\"'\n" +
 	"\x10AckEventsRequest\x12\x13\n" +
 	"\x05up_to\x18\x01 \x01(\tR\x04upTo\"\x13\n" +
-	"\x11AckEventsResponse2\xd0\x0f\n" +
+	"\x11AckEventsResponse2\xb4\x10\n" +
 	"\x10TicketingService\x12M\n" +
 	"\x06WhoAmI\x12\x1d.sloptickets.v1.WhoAmIRequest\x1a\x1e.sloptickets.v1.WhoAmIResponse\"\x04о\x18\x01\x12V\n" +
 	"\tGetTicket\x12 .sloptickets.v1.GetTicketRequest\x1a!.sloptickets.v1.GetTicketResponse\"\x04о\x18\x01\x12\\\n" +
@@ -4292,7 +4385,8 @@ const file_sloptickets_v1_tickets_proto_rawDesc = "" +
 	"\n" +
 	"AddBlocker\x12!.sloptickets.v1.AddBlockerRequest\x1a\".sloptickets.v1.AddBlockerResponse\"\x04о\x18\x02\x12b\n" +
 	"\rRemoveBlocker\x12$.sloptickets.v1.RemoveBlockerRequest\x1a%.sloptickets.v1.RemoveBlockerResponse\"\x04о\x18\x02\x12\\\n" +
-	"\vGetWorkflow\x12\".sloptickets.v1.GetWorkflowRequest\x1a#.sloptickets.v1.GetWorkflowResponse\"\x04о\x18\x01\x12e\n" +
+	"\vGetWorkflow\x12\".sloptickets.v1.GetWorkflowRequest\x1a#.sloptickets.v1.GetWorkflowResponse\"\x04о\x18\x01\x12b\n" +
+	"\rListWorkflows\x12$.sloptickets.v1.ListWorkflowsRequest\x1a%.sloptickets.v1.ListWorkflowsResponse\"\x04о\x18\x01\x12e\n" +
 	"\x0eEnsureWorkflow\x12%.sloptickets.v1.EnsureWorkflowRequest\x1a&.sloptickets.v1.EnsureWorkflowResponse\"\x04о\x18\x02\x12e\n" +
 	"\x0eImportWorkflow\x12%.sloptickets.v1.ImportWorkflowRequest\x1a&.sloptickets.v1.ImportWorkflowResponse\"\x04о\x18\x02\x12e\n" +
 	"\x0eChangeWorkflow\x12%.sloptickets.v1.ChangeWorkflowRequest\x1a&.sloptickets.v1.ChangeWorkflowResponse\"\x04о\x18\x02\x12\\\n" +
@@ -4313,7 +4407,7 @@ func file_sloptickets_v1_tickets_proto_rawDescGZIP() []byte {
 	return file_sloptickets_v1_tickets_proto_rawDescData
 }
 
-var file_sloptickets_v1_tickets_proto_msgTypes = make([]protoimpl.MessageInfo, 62)
+var file_sloptickets_v1_tickets_proto_msgTypes = make([]protoimpl.MessageInfo, 64)
 var file_sloptickets_v1_tickets_proto_goTypes = []any{
 	(*Principal)(nil),                            // 0: sloptickets.v1.Principal
 	(*AgentSpec)(nil),                            // 1: sloptickets.v1.AgentSpec
@@ -4363,31 +4457,33 @@ var file_sloptickets_v1_tickets_proto_goTypes = []any{
 	(*WorkflowResult)(nil),                       // 45: sloptickets.v1.WorkflowResult
 	(*GetWorkflowRequest)(nil),                   // 46: sloptickets.v1.GetWorkflowRequest
 	(*GetWorkflowResponse)(nil),                  // 47: sloptickets.v1.GetWorkflowResponse
-	(*EnsureWorkflowRequest)(nil),                // 48: sloptickets.v1.EnsureWorkflowRequest
-	(*EnsureWorkflowResponse)(nil),               // 49: sloptickets.v1.EnsureWorkflowResponse
-	(*ImportWorkflowRequest)(nil),                // 50: sloptickets.v1.ImportWorkflowRequest
-	(*ImportWorkflowResponse)(nil),               // 51: sloptickets.v1.ImportWorkflowResponse
-	(*ChangeWorkflowRequest)(nil),                // 52: sloptickets.v1.ChangeWorkflowRequest
-	(*ChangeWorkflowResponse)(nil),               // 53: sloptickets.v1.ChangeWorkflowResponse
-	(*FollowEventsRequest)(nil),                  // 54: sloptickets.v1.FollowEventsRequest
-	(*FollowEventsResponse)(nil),                 // 55: sloptickets.v1.FollowEventsResponse
-	(*Event)(nil),                                // 56: sloptickets.v1.Event
-	(*Heartbeat)(nil),                            // 57: sloptickets.v1.Heartbeat
-	(*AckEventsRequest)(nil),                     // 58: sloptickets.v1.AckEventsRequest
-	(*AckEventsResponse)(nil),                    // 59: sloptickets.v1.AckEventsResponse
-	nil,                                          // 60: sloptickets.v1.WorkflowContext.ApprovedEntry
-	nil,                                          // 61: sloptickets.v1.WorkflowEvent.ReviewedEntry
-	(*timestamppb.Timestamp)(nil),                // 62: google.protobuf.Timestamp
+	(*ListWorkflowsRequest)(nil),                 // 48: sloptickets.v1.ListWorkflowsRequest
+	(*ListWorkflowsResponse)(nil),                // 49: sloptickets.v1.ListWorkflowsResponse
+	(*EnsureWorkflowRequest)(nil),                // 50: sloptickets.v1.EnsureWorkflowRequest
+	(*EnsureWorkflowResponse)(nil),               // 51: sloptickets.v1.EnsureWorkflowResponse
+	(*ImportWorkflowRequest)(nil),                // 52: sloptickets.v1.ImportWorkflowRequest
+	(*ImportWorkflowResponse)(nil),               // 53: sloptickets.v1.ImportWorkflowResponse
+	(*ChangeWorkflowRequest)(nil),                // 54: sloptickets.v1.ChangeWorkflowRequest
+	(*ChangeWorkflowResponse)(nil),               // 55: sloptickets.v1.ChangeWorkflowResponse
+	(*FollowEventsRequest)(nil),                  // 56: sloptickets.v1.FollowEventsRequest
+	(*FollowEventsResponse)(nil),                 // 57: sloptickets.v1.FollowEventsResponse
+	(*Event)(nil),                                // 58: sloptickets.v1.Event
+	(*Heartbeat)(nil),                            // 59: sloptickets.v1.Heartbeat
+	(*AckEventsRequest)(nil),                     // 60: sloptickets.v1.AckEventsRequest
+	(*AckEventsResponse)(nil),                    // 61: sloptickets.v1.AckEventsResponse
+	nil,                                          // 62: sloptickets.v1.WorkflowContext.ApprovedEntry
+	nil,                                          // 63: sloptickets.v1.WorkflowEvent.ReviewedEntry
+	(*timestamppb.Timestamp)(nil),                // 64: google.protobuf.Timestamp
 }
 var file_sloptickets_v1_tickets_proto_depIdxs = []int32{
 	0,  // 0: sloptickets.v1.Comment.author:type_name -> sloptickets.v1.Principal
-	62, // 1: sloptickets.v1.Comment.created_at:type_name -> google.protobuf.Timestamp
+	64, // 1: sloptickets.v1.Comment.created_at:type_name -> google.protobuf.Timestamp
 	2,  // 2: sloptickets.v1.Ticket.blocked_by:type_name -> sloptickets.v1.TicketRef
 	1,  // 3: sloptickets.v1.Ticket.agent:type_name -> sloptickets.v1.AgentSpec
 	0,  // 4: sloptickets.v1.Ticket.created_by:type_name -> sloptickets.v1.Principal
 	3,  // 5: sloptickets.v1.Ticket.comments:type_name -> sloptickets.v1.Comment
-	62, // 6: sloptickets.v1.Ticket.created_at:type_name -> google.protobuf.Timestamp
-	62, // 7: sloptickets.v1.Ticket.updated_at:type_name -> google.protobuf.Timestamp
+	64, // 6: sloptickets.v1.Ticket.created_at:type_name -> google.protobuf.Timestamp
+	64, // 7: sloptickets.v1.Ticket.updated_at:type_name -> google.protobuf.Timestamp
 	5,  // 8: sloptickets.v1.Ticket.share:type_name -> sloptickets.v1.Share
 	2,  // 9: sloptickets.v1.BlockerEdge.ticket:type_name -> sloptickets.v1.TicketRef
 	0,  // 10: sloptickets.v1.BlockerEdge.added_by:type_name -> sloptickets.v1.Principal
@@ -4422,77 +4518,80 @@ var file_sloptickets_v1_tickets_proto_depIdxs = []int32{
 	0,  // 39: sloptickets.v1.ReleaseTicketRequest.by:type_name -> sloptickets.v1.Principal
 	4,  // 40: sloptickets.v1.ReleaseTicketResponse.ticket:type_name -> sloptickets.v1.Ticket
 	39, // 41: sloptickets.v1.WorkflowContext.prs:type_name -> sloptickets.v1.WorkflowPR
-	60, // 42: sloptickets.v1.WorkflowContext.approved:type_name -> sloptickets.v1.WorkflowContext.ApprovedEntry
+	62, // 42: sloptickets.v1.WorkflowContext.approved:type_name -> sloptickets.v1.WorkflowContext.ApprovedEntry
 	38, // 43: sloptickets.v1.WorkflowEvent.caller:type_name -> sloptickets.v1.WorkflowActor
 	39, // 44: sloptickets.v1.WorkflowEvent.prs:type_name -> sloptickets.v1.WorkflowPR
-	61, // 45: sloptickets.v1.WorkflowEvent.reviewed:type_name -> sloptickets.v1.WorkflowEvent.ReviewedEntry
-	62, // 46: sloptickets.v1.WorkflowMessage.created_at:type_name -> google.protobuf.Timestamp
+	63, // 45: sloptickets.v1.WorkflowEvent.reviewed:type_name -> sloptickets.v1.WorkflowEvent.ReviewedEntry
+	64, // 46: sloptickets.v1.WorkflowMessage.created_at:type_name -> google.protobuf.Timestamp
 	40, // 47: sloptickets.v1.Workflow.ctx:type_name -> sloptickets.v1.WorkflowContext
 	42, // 48: sloptickets.v1.Workflow.messages:type_name -> sloptickets.v1.WorkflowMessage
-	62, // 49: sloptickets.v1.Workflow.created_at:type_name -> google.protobuf.Timestamp
-	62, // 50: sloptickets.v1.Workflow.updated_at:type_name -> google.protobuf.Timestamp
+	64, // 49: sloptickets.v1.Workflow.created_at:type_name -> google.protobuf.Timestamp
+	64, // 50: sloptickets.v1.Workflow.updated_at:type_name -> google.protobuf.Timestamp
 	41, // 51: sloptickets.v1.WorkflowChange.event:type_name -> sloptickets.v1.WorkflowEvent
 	42, // 52: sloptickets.v1.WorkflowChange.message:type_name -> sloptickets.v1.WorkflowMessage
 	43, // 53: sloptickets.v1.WorkflowResult.workflow:type_name -> sloptickets.v1.Workflow
 	43, // 54: sloptickets.v1.GetWorkflowResponse.workflow:type_name -> sloptickets.v1.Workflow
-	0,  // 55: sloptickets.v1.EnsureWorkflowRequest.by:type_name -> sloptickets.v1.Principal
-	43, // 56: sloptickets.v1.EnsureWorkflowRequest.workflow:type_name -> sloptickets.v1.Workflow
-	43, // 57: sloptickets.v1.EnsureWorkflowResponse.workflow:type_name -> sloptickets.v1.Workflow
-	0,  // 58: sloptickets.v1.ImportWorkflowRequest.by:type_name -> sloptickets.v1.Principal
-	43, // 59: sloptickets.v1.ImportWorkflowRequest.workflow:type_name -> sloptickets.v1.Workflow
-	43, // 60: sloptickets.v1.ImportWorkflowResponse.workflow:type_name -> sloptickets.v1.Workflow
-	0,  // 61: sloptickets.v1.ChangeWorkflowRequest.by:type_name -> sloptickets.v1.Principal
-	44, // 62: sloptickets.v1.ChangeWorkflowRequest.change:type_name -> sloptickets.v1.WorkflowChange
-	45, // 63: sloptickets.v1.ChangeWorkflowResponse.result:type_name -> sloptickets.v1.WorkflowResult
-	56, // 64: sloptickets.v1.FollowEventsResponse.event:type_name -> sloptickets.v1.Event
-	57, // 65: sloptickets.v1.FollowEventsResponse.heartbeat:type_name -> sloptickets.v1.Heartbeat
-	0,  // 66: sloptickets.v1.Event.by:type_name -> sloptickets.v1.Principal
-	62, // 67: sloptickets.v1.Event.at:type_name -> google.protobuf.Timestamp
-	7,  // 68: sloptickets.v1.TicketingService.WhoAmI:input_type -> sloptickets.v1.WhoAmIRequest
-	9,  // 69: sloptickets.v1.TicketingService.GetTicket:input_type -> sloptickets.v1.GetTicketRequest
-	11, // 70: sloptickets.v1.TicketingService.ListTickets:input_type -> sloptickets.v1.ListTicketsRequest
-	13, // 71: sloptickets.v1.TicketingService.CountOutstandingAgentCreated:input_type -> sloptickets.v1.CountOutstandingAgentCreatedRequest
-	15, // 72: sloptickets.v1.TicketingService.GetBlockers:input_type -> sloptickets.v1.GetBlockersRequest
-	17, // 73: sloptickets.v1.TicketingService.ListRecentlyDone:input_type -> sloptickets.v1.ListRecentlyDoneRequest
-	19, // 74: sloptickets.v1.TicketingService.CreateTicket:input_type -> sloptickets.v1.CreateTicketRequest
-	24, // 75: sloptickets.v1.TicketingService.UpdateTicket:input_type -> sloptickets.v1.UpdateTicketRequest
-	26, // 76: sloptickets.v1.TicketingService.AssignTicket:input_type -> sloptickets.v1.AssignTicketRequest
-	28, // 77: sloptickets.v1.TicketingService.CommentOnTicket:input_type -> sloptickets.v1.CommentOnTicketRequest
-	30, // 78: sloptickets.v1.TicketingService.AddBlocker:input_type -> sloptickets.v1.AddBlockerRequest
-	32, // 79: sloptickets.v1.TicketingService.RemoveBlocker:input_type -> sloptickets.v1.RemoveBlockerRequest
-	46, // 80: sloptickets.v1.TicketingService.GetWorkflow:input_type -> sloptickets.v1.GetWorkflowRequest
-	48, // 81: sloptickets.v1.TicketingService.EnsureWorkflow:input_type -> sloptickets.v1.EnsureWorkflowRequest
-	50, // 82: sloptickets.v1.TicketingService.ImportWorkflow:input_type -> sloptickets.v1.ImportWorkflowRequest
-	52, // 83: sloptickets.v1.TicketingService.ChangeWorkflow:input_type -> sloptickets.v1.ChangeWorkflowRequest
-	34, // 84: sloptickets.v1.TicketingService.ClaimTicket:input_type -> sloptickets.v1.ClaimTicketRequest
-	36, // 85: sloptickets.v1.TicketingService.ReleaseTicket:input_type -> sloptickets.v1.ReleaseTicketRequest
-	54, // 86: sloptickets.v1.TicketingService.FollowEvents:input_type -> sloptickets.v1.FollowEventsRequest
-	58, // 87: sloptickets.v1.TicketingService.AckEvents:input_type -> sloptickets.v1.AckEventsRequest
-	8,  // 88: sloptickets.v1.TicketingService.WhoAmI:output_type -> sloptickets.v1.WhoAmIResponse
-	10, // 89: sloptickets.v1.TicketingService.GetTicket:output_type -> sloptickets.v1.GetTicketResponse
-	12, // 90: sloptickets.v1.TicketingService.ListTickets:output_type -> sloptickets.v1.ListTicketsResponse
-	14, // 91: sloptickets.v1.TicketingService.CountOutstandingAgentCreated:output_type -> sloptickets.v1.CountOutstandingAgentCreatedResponse
-	16, // 92: sloptickets.v1.TicketingService.GetBlockers:output_type -> sloptickets.v1.GetBlockersResponse
-	18, // 93: sloptickets.v1.TicketingService.ListRecentlyDone:output_type -> sloptickets.v1.ListRecentlyDoneResponse
-	20, // 94: sloptickets.v1.TicketingService.CreateTicket:output_type -> sloptickets.v1.CreateTicketResponse
-	25, // 95: sloptickets.v1.TicketingService.UpdateTicket:output_type -> sloptickets.v1.UpdateTicketResponse
-	27, // 96: sloptickets.v1.TicketingService.AssignTicket:output_type -> sloptickets.v1.AssignTicketResponse
-	29, // 97: sloptickets.v1.TicketingService.CommentOnTicket:output_type -> sloptickets.v1.CommentOnTicketResponse
-	31, // 98: sloptickets.v1.TicketingService.AddBlocker:output_type -> sloptickets.v1.AddBlockerResponse
-	33, // 99: sloptickets.v1.TicketingService.RemoveBlocker:output_type -> sloptickets.v1.RemoveBlockerResponse
-	47, // 100: sloptickets.v1.TicketingService.GetWorkflow:output_type -> sloptickets.v1.GetWorkflowResponse
-	49, // 101: sloptickets.v1.TicketingService.EnsureWorkflow:output_type -> sloptickets.v1.EnsureWorkflowResponse
-	51, // 102: sloptickets.v1.TicketingService.ImportWorkflow:output_type -> sloptickets.v1.ImportWorkflowResponse
-	53, // 103: sloptickets.v1.TicketingService.ChangeWorkflow:output_type -> sloptickets.v1.ChangeWorkflowResponse
-	35, // 104: sloptickets.v1.TicketingService.ClaimTicket:output_type -> sloptickets.v1.ClaimTicketResponse
-	37, // 105: sloptickets.v1.TicketingService.ReleaseTicket:output_type -> sloptickets.v1.ReleaseTicketResponse
-	55, // 106: sloptickets.v1.TicketingService.FollowEvents:output_type -> sloptickets.v1.FollowEventsResponse
-	59, // 107: sloptickets.v1.TicketingService.AckEvents:output_type -> sloptickets.v1.AckEventsResponse
-	88, // [88:108] is the sub-list for method output_type
-	68, // [68:88] is the sub-list for method input_type
-	68, // [68:68] is the sub-list for extension type_name
-	68, // [68:68] is the sub-list for extension extendee
-	0,  // [0:68] is the sub-list for field type_name
+	43, // 55: sloptickets.v1.ListWorkflowsResponse.workflows:type_name -> sloptickets.v1.Workflow
+	0,  // 56: sloptickets.v1.EnsureWorkflowRequest.by:type_name -> sloptickets.v1.Principal
+	43, // 57: sloptickets.v1.EnsureWorkflowRequest.workflow:type_name -> sloptickets.v1.Workflow
+	43, // 58: sloptickets.v1.EnsureWorkflowResponse.workflow:type_name -> sloptickets.v1.Workflow
+	0,  // 59: sloptickets.v1.ImportWorkflowRequest.by:type_name -> sloptickets.v1.Principal
+	43, // 60: sloptickets.v1.ImportWorkflowRequest.workflow:type_name -> sloptickets.v1.Workflow
+	43, // 61: sloptickets.v1.ImportWorkflowResponse.workflow:type_name -> sloptickets.v1.Workflow
+	0,  // 62: sloptickets.v1.ChangeWorkflowRequest.by:type_name -> sloptickets.v1.Principal
+	44, // 63: sloptickets.v1.ChangeWorkflowRequest.change:type_name -> sloptickets.v1.WorkflowChange
+	45, // 64: sloptickets.v1.ChangeWorkflowResponse.result:type_name -> sloptickets.v1.WorkflowResult
+	58, // 65: sloptickets.v1.FollowEventsResponse.event:type_name -> sloptickets.v1.Event
+	59, // 66: sloptickets.v1.FollowEventsResponse.heartbeat:type_name -> sloptickets.v1.Heartbeat
+	0,  // 67: sloptickets.v1.Event.by:type_name -> sloptickets.v1.Principal
+	64, // 68: sloptickets.v1.Event.at:type_name -> google.protobuf.Timestamp
+	7,  // 69: sloptickets.v1.TicketingService.WhoAmI:input_type -> sloptickets.v1.WhoAmIRequest
+	9,  // 70: sloptickets.v1.TicketingService.GetTicket:input_type -> sloptickets.v1.GetTicketRequest
+	11, // 71: sloptickets.v1.TicketingService.ListTickets:input_type -> sloptickets.v1.ListTicketsRequest
+	13, // 72: sloptickets.v1.TicketingService.CountOutstandingAgentCreated:input_type -> sloptickets.v1.CountOutstandingAgentCreatedRequest
+	15, // 73: sloptickets.v1.TicketingService.GetBlockers:input_type -> sloptickets.v1.GetBlockersRequest
+	17, // 74: sloptickets.v1.TicketingService.ListRecentlyDone:input_type -> sloptickets.v1.ListRecentlyDoneRequest
+	19, // 75: sloptickets.v1.TicketingService.CreateTicket:input_type -> sloptickets.v1.CreateTicketRequest
+	24, // 76: sloptickets.v1.TicketingService.UpdateTicket:input_type -> sloptickets.v1.UpdateTicketRequest
+	26, // 77: sloptickets.v1.TicketingService.AssignTicket:input_type -> sloptickets.v1.AssignTicketRequest
+	28, // 78: sloptickets.v1.TicketingService.CommentOnTicket:input_type -> sloptickets.v1.CommentOnTicketRequest
+	30, // 79: sloptickets.v1.TicketingService.AddBlocker:input_type -> sloptickets.v1.AddBlockerRequest
+	32, // 80: sloptickets.v1.TicketingService.RemoveBlocker:input_type -> sloptickets.v1.RemoveBlockerRequest
+	46, // 81: sloptickets.v1.TicketingService.GetWorkflow:input_type -> sloptickets.v1.GetWorkflowRequest
+	48, // 82: sloptickets.v1.TicketingService.ListWorkflows:input_type -> sloptickets.v1.ListWorkflowsRequest
+	50, // 83: sloptickets.v1.TicketingService.EnsureWorkflow:input_type -> sloptickets.v1.EnsureWorkflowRequest
+	52, // 84: sloptickets.v1.TicketingService.ImportWorkflow:input_type -> sloptickets.v1.ImportWorkflowRequest
+	54, // 85: sloptickets.v1.TicketingService.ChangeWorkflow:input_type -> sloptickets.v1.ChangeWorkflowRequest
+	34, // 86: sloptickets.v1.TicketingService.ClaimTicket:input_type -> sloptickets.v1.ClaimTicketRequest
+	36, // 87: sloptickets.v1.TicketingService.ReleaseTicket:input_type -> sloptickets.v1.ReleaseTicketRequest
+	56, // 88: sloptickets.v1.TicketingService.FollowEvents:input_type -> sloptickets.v1.FollowEventsRequest
+	60, // 89: sloptickets.v1.TicketingService.AckEvents:input_type -> sloptickets.v1.AckEventsRequest
+	8,  // 90: sloptickets.v1.TicketingService.WhoAmI:output_type -> sloptickets.v1.WhoAmIResponse
+	10, // 91: sloptickets.v1.TicketingService.GetTicket:output_type -> sloptickets.v1.GetTicketResponse
+	12, // 92: sloptickets.v1.TicketingService.ListTickets:output_type -> sloptickets.v1.ListTicketsResponse
+	14, // 93: sloptickets.v1.TicketingService.CountOutstandingAgentCreated:output_type -> sloptickets.v1.CountOutstandingAgentCreatedResponse
+	16, // 94: sloptickets.v1.TicketingService.GetBlockers:output_type -> sloptickets.v1.GetBlockersResponse
+	18, // 95: sloptickets.v1.TicketingService.ListRecentlyDone:output_type -> sloptickets.v1.ListRecentlyDoneResponse
+	20, // 96: sloptickets.v1.TicketingService.CreateTicket:output_type -> sloptickets.v1.CreateTicketResponse
+	25, // 97: sloptickets.v1.TicketingService.UpdateTicket:output_type -> sloptickets.v1.UpdateTicketResponse
+	27, // 98: sloptickets.v1.TicketingService.AssignTicket:output_type -> sloptickets.v1.AssignTicketResponse
+	29, // 99: sloptickets.v1.TicketingService.CommentOnTicket:output_type -> sloptickets.v1.CommentOnTicketResponse
+	31, // 100: sloptickets.v1.TicketingService.AddBlocker:output_type -> sloptickets.v1.AddBlockerResponse
+	33, // 101: sloptickets.v1.TicketingService.RemoveBlocker:output_type -> sloptickets.v1.RemoveBlockerResponse
+	47, // 102: sloptickets.v1.TicketingService.GetWorkflow:output_type -> sloptickets.v1.GetWorkflowResponse
+	49, // 103: sloptickets.v1.TicketingService.ListWorkflows:output_type -> sloptickets.v1.ListWorkflowsResponse
+	51, // 104: sloptickets.v1.TicketingService.EnsureWorkflow:output_type -> sloptickets.v1.EnsureWorkflowResponse
+	53, // 105: sloptickets.v1.TicketingService.ImportWorkflow:output_type -> sloptickets.v1.ImportWorkflowResponse
+	55, // 106: sloptickets.v1.TicketingService.ChangeWorkflow:output_type -> sloptickets.v1.ChangeWorkflowResponse
+	35, // 107: sloptickets.v1.TicketingService.ClaimTicket:output_type -> sloptickets.v1.ClaimTicketResponse
+	37, // 108: sloptickets.v1.TicketingService.ReleaseTicket:output_type -> sloptickets.v1.ReleaseTicketResponse
+	57, // 109: sloptickets.v1.TicketingService.FollowEvents:output_type -> sloptickets.v1.FollowEventsResponse
+	61, // 110: sloptickets.v1.TicketingService.AckEvents:output_type -> sloptickets.v1.AckEventsResponse
+	90, // [90:111] is the sub-list for method output_type
+	69, // [69:90] is the sub-list for method input_type
+	69, // [69:69] is the sub-list for extension type_name
+	69, // [69:69] is the sub-list for extension extendee
+	0,  // [0:69] is the sub-list for field type_name
 }
 
 func init() { file_sloptickets_v1_tickets_proto_init() }
@@ -4503,7 +4602,7 @@ func file_sloptickets_v1_tickets_proto_init() {
 	file_sloptickets_v1_options_proto_init()
 	file_sloptickets_v1_tickets_proto_msgTypes[11].OneofWrappers = []any{}
 	file_sloptickets_v1_tickets_proto_msgTypes[24].OneofWrappers = []any{}
-	file_sloptickets_v1_tickets_proto_msgTypes[55].OneofWrappers = []any{
+	file_sloptickets_v1_tickets_proto_msgTypes[57].OneofWrappers = []any{
 		(*FollowEventsResponse_Event)(nil),
 		(*FollowEventsResponse_Heartbeat)(nil),
 	}
@@ -4513,7 +4612,7 @@ func file_sloptickets_v1_tickets_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_sloptickets_v1_tickets_proto_rawDesc), len(file_sloptickets_v1_tickets_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   62,
+			NumMessages:   64,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

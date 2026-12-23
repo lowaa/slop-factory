@@ -258,6 +258,30 @@ func New(opts *Options) (*Manager, error) {
 	return newManager(opts), nil
 }
 
+// Flow is the team workflow service: the one place to ask whether a ticket
+// is in the workflow and to send it a chart event.
+func (m *Manager) Flow() *teamflow.Membership { return m.flow }
+
+// checkLegacyWorkflow refuses to start the workflow while state.db still
+// holds rows from the old slop-bot stage machine. Those rows are not read
+// or migrated here; the message says so plainly rather than ignoring them.
+func (m *Manager) checkLegacyWorkflow(ctx context.Context) error {
+	if !m.cfg().Workflow.Enabled {
+		return nil
+	}
+	if m.opts.State == nil || m.opts.State.WorkflowJournal == nil {
+		return nil
+	}
+	n, err := m.opts.State.WorkflowJournal.LegacyRows(ctx)
+	if err != nil {
+		return err
+	}
+	if n > 0 {
+		return fmt.Errorf("slop-bot: state.db has %d unfinished old workflow row(s) in workflow_tickets; this version does not migrate or read the old workflow, so clear them first (e.g. DROP TABLE workflow_tickets in state.db) before starting the workflow", n)
+	}
+	return nil
+}
+
 // cfg is the config in force.
 func (m *Manager) cfg() *config.Config { return m.opts.Config.Current() }
 
@@ -307,8 +331,12 @@ func (m *Manager) wire() {
 		grants   *state.MergeGrants
 	)
 	if st := m.opts.State; st != nil {
-		if st.Workflow != nil {
-			m.flow = teamflow.New(st.Workflow, func() bool { return m.cfg().Workflow.Enabled })
+		if st.WorkflowJournal != nil && m.opts.Tickets != nil {
+			m.flow = teamflow.New(teamflow.Options{
+				Tickets: m.opts.Tickets, Journal: st.WorkflowJournal,
+				Deliveries: st.WorkflowDeliveries, Sessions: st.WorkflowSessions,
+				Effects: m, Logger: m.opts.Logger,
+			})
 		}
 		m.states, m.ticketAgents, m.queue = st.Agents, st.Agents, st.Queue
 		agents, messages, grants = st.Agents, st.Messages, st.MergeGrants
@@ -337,6 +365,9 @@ func (m *Manager) Start(ctx context.Context) (err error) {
 	if m.opts.Paths != nil {
 		_ = os.Remove(m.opts.Paths.StopEndsAgents())
 	}
+	if err := m.checkLegacyWorkflow(ctx); err != nil {
+		return err
+	}
 	if err := m.loadLimits(ctx); err != nil {
 		return err
 	}
@@ -349,6 +380,14 @@ func (m *Manager) Start(ctx context.Context) (err error) {
 	// Before any resume: a resuming agent takes its place in the queue.
 	if err := m.loadQueue(ctx); err != nil {
 		return err
+	}
+	// Before any agent resumes: deliver or retry whatever the workflow row
+	// and slop-bot's journal still owe, and rebuild the role journal from
+	// the ticketing rows (read only: their workers/approved commits stay).
+	if m.flow != nil {
+		if err := m.flow.Resume(ctx); err != nil {
+			return err
+		}
 	}
 	// Before any start or resume can make a worktree of its own.
 	m.sweepUnrecorded(ctx)
@@ -670,7 +709,10 @@ func (m *Manager) notifyStall(ctx context.Context, from ident.AgentID, ticket id
 	if err != nil {
 		return nil
 	}
-	ewf, err := m.opts.State.Workflow.Find(ctx, t.Parent)
+	if m.flow == nil {
+		return nil
+	}
+	ewf, err := m.flow.Of(ctx, t.Parent)
 	if err != nil || ewf == nil {
 		return nil
 	}
@@ -681,7 +723,7 @@ func (m *Manager) notifyStall(ctx context.Context, from ident.AgentID, ticket id
 	msg := fmt.Sprintf("Agent %s on child ticket %s has gone quiet for %s mid-turn%s. "+
 		"If it is stuck in a tool, `slop-bot tell --interrupt %s \"...\"` stops the turn and steers it; "+
 		"otherwise check what is blocking it.", from, ticket, after, last, from)
-	return m.notifyOwner(ctx, ident.UserPrincipal(), et, ewf, briefing.RoleLead, msg)
+	return m.notifyOwner(ctx, ownerNote{from: ident.UserPrincipal(), ticket: et, wf: ewf, role: briefing.RoleLead, msg: msg})
 }
 
 // newAgentID is t<ticket>-<64 random bits>: unique across every machine

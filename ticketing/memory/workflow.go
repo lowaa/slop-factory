@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
@@ -23,6 +24,21 @@ func (s *Store) GetWorkflow(_ context.Context, id ident.TicketID) (*tickets.Work
 		return nil, err
 	}
 	return s.workflowView(n)
+}
+
+// ListWorkflows returns the unfinished workflow rows.
+func (s *Store) ListWorkflows(_ context.Context) ([]*tickets.Workflow, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]*tickets.Workflow, 0, len(s.workflows))
+	for n, w := range s.workflows {
+		if w.workflow.Stage == tickets.StageDone || w.workflow.Stage == tickets.StageCancelled {
+			continue
+		}
+		out = append(out, s.viewOf(w, n))
+	}
+	slices.SortFunc(out, func(a, b *tickets.Workflow) int { return strings.Compare(string(a.Ticket), string(b.Ticket)) })
+	return out, nil
 }
 
 // EnsureWorkflow implements tickets.TicketingSystem. Only the user creates a

@@ -655,6 +655,7 @@ type EditTicketRequest struct {
 	Background    *bool                  `protobuf:"varint,9,opt,name=background,proto3,oneof" json:"background,omitempty"`
 	Needs         *Needs                 `protobuf:"bytes,10,opt,name=needs,proto3" json:"needs,omitempty"`
 	PutOff        *PutOff                `protobuf:"bytes,11,opt,name=put_off,json=putOff,proto3" json:"put_off,omitempty"`
+	WithChildren  bool                   `protobuf:"varint,12,opt,name=with_children,json=withChildren,proto3" json:"with_children,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -764,6 +765,13 @@ func (x *EditTicketRequest) GetPutOff() *PutOff {
 		return x.PutOff
 	}
 	return nil
+}
+
+func (x *EditTicketRequest) GetWithChildren() bool {
+	if x != nil {
+		return x.WithChildren
+	}
+	return false
 }
 
 // PutOff is the user's "not now" to an agent-filed ticket no one has taken,
@@ -1487,7 +1495,7 @@ const file_slopbot_web_v1_management_proto_rawDesc = "" +
 	"\x05Needs\x12\x16\n" +
 	"\x06labels\x18\x01 \x03(\tR\x06labels\"$\n" +
 	"\fRepositories\x12\x14\n" +
-	"\x05names\x18\x01 \x03(\tR\x05names\"\xcf\x03\n" +
+	"\x05names\x18\x01 \x03(\tR\x05names\"\xf4\x03\n" +
 	"\x11EditTicketRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\tR\aversion\x12\x19\n" +
@@ -1503,7 +1511,8 @@ const file_slopbot_web_v1_management_proto_rawDesc = "" +
 	"background\x88\x01\x01\x12+\n" +
 	"\x05needs\x18\n" +
 	" \x01(\v2\x15.slopbot.web.v1.NeedsR\x05needs\x12/\n" +
-	"\aput_off\x18\v \x01(\v2\x16.slopbot.web.v1.PutOffR\x06putOffB\b\n" +
+	"\aput_off\x18\v \x01(\v2\x16.slopbot.web.v1.PutOffR\x06putOff\x12#\n" +
+	"\rwith_children\x18\f \x01(\bR\fwithChildrenB\b\n" +
 	"\x06_titleB\a\n" +
 	"\x05_bodyB\t\n" +
 	"\a_statusB\r\n" +

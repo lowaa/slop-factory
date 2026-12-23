@@ -229,16 +229,77 @@ const specEditAttempts = 5
 // between: otherwise each of two partial edits at once would undo the
 // other's field.
 func (s *Service) Update(ctx context.Context, by ident.Principal, id ident.TicketID, ch *tickets.TicketChange, spec *SpecChange) (*tickets.Ticket, error) {
-	if err := s.o.Workflow.Annotate(ctx, by, id, ch); err != nil {
+	// Check the whole edit before applying any of it: the chart decides a
+	// workflow status, and the rest of the change is validated first.
+	handledStatus, statusEvent, err := s.workflowStatusChange(ctx, by, id, ch)
+	if err != nil {
 		return nil, err
 	}
-	if ch.Repos != nil {
-		if err := s.checkRepos(*ch.Repos); err != nil {
-			if theirs, readErr := s.othersToWork(ctx, id, ch.Needs); readErr != nil || !theirs {
-				return nil, errors.Join(err, readErr)
-			}
+	if !handledStatus {
+		return s.updatePlain(ctx, by, id, ch, spec)
+	}
+	comment := ch.Comment
+	ch.Status, ch.Comment = nil, nil
+	if err := s.prepareFields(ctx, by, id, ch); err != nil {
+		return nil, err
+	}
+	var t *tickets.Ticket
+	if hasChangeFields(ch) || spec != nil {
+		t, err = s.updateFields(ctx, by, id, ch, spec)
+		if err != nil {
+			return nil, err
 		}
 	}
+	if comment != nil && *comment != "" {
+		if _, err := s.Comment(ctx, by, id, *comment); err != nil {
+			return nil, err
+		}
+	}
+	if err := s.o.Workflow.ApplyStatus(ctx, by, id, statusEvent); err != nil {
+		return nil, err
+	}
+	if t != nil {
+		return t, nil
+	}
+	t, _, err = s.Get(ctx, id)
+	return t, err
+}
+
+func (s *Service) workflowStatusChange(ctx context.Context, by ident.Principal, id ident.TicketID, ch *tickets.TicketChange) (bool, tickets.WorkflowEvent, error) {
+	if s.o.Workflow == nil || ch.Status == nil {
+		return false, nil, nil
+	}
+	return s.o.Workflow.StatusChange(ctx, by, id, ch)
+}
+
+func (s *Service) updatePlain(ctx context.Context, by ident.Principal, id ident.TicketID, ch *tickets.TicketChange, spec *SpecChange) (*tickets.Ticket, error) {
+	if err := s.prepareFields(ctx, by, id, ch); err != nil {
+		return nil, err
+	}
+	return s.updateFields(ctx, by, id, ch, spec)
+}
+
+func (s *Service) prepareFields(ctx context.Context, by ident.Principal, id ident.TicketID, ch *tickets.TicketChange) error {
+	if err := s.o.Workflow.Annotate(ctx, by, id, ch); err != nil {
+		return err
+	}
+	if ch.Repos == nil {
+		return nil
+	}
+	if err := s.checkRepos(*ch.Repos); err != nil {
+		if theirs, readErr := s.othersToWork(ctx, id, ch.Needs); readErr != nil || !theirs {
+			return errors.Join(err, readErr)
+		}
+	}
+	return nil
+}
+
+func hasChangeFields(ch *tickets.TicketChange) bool {
+	return ch.Title != nil || ch.Body != nil || ch.Agent != nil || ch.AutoMerge != nil ||
+		ch.Urgent != nil || ch.Background != nil || ch.Repos != nil || ch.Needs != nil || ch.PutOff != nil
+}
+
+func (s *Service) updateFields(ctx context.Context, by ident.Principal, id ident.TicketID, ch *tickets.TicketChange, spec *SpecChange) (*tickets.Ticket, error) {
 	if spec == nil {
 		return s.o.Tickets.Update(ctx, by, id, ch)
 	}

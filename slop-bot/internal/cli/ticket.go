@@ -1,11 +1,13 @@
 package cli
 
 import (
+	"bufio"
 	"errors"
 	"fmt"
 	"io"
 	"net/url"
 	"os"
+	"sort"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -179,7 +181,7 @@ func (a *app) ticketShowCmd() *cobra.Command {
 // setFlags are `ticket set`'s flags; only those given change the ticket.
 type setFlags struct {
 	title, body, bodyFile, status, reason, comment string
-	autoMerge, urgent, background                  bool
+	autoMerge, urgent, background, withChildren    bool
 	repos, needs                                   []string
 	spec                                           specFlags
 }
@@ -199,6 +201,9 @@ func (s *setFlags) change(f *pflag.FlagSet) (*api.TicketChange, error) {
 	}
 	if f.Changed("status") {
 		ch.Status = &s.status
+	}
+	if f.Changed("with-children") {
+		ch.WithChildren = s.withChildren
 	}
 	if f.Changed("comment") {
 		ch.Comment = &s.comment
@@ -264,6 +269,7 @@ func (a *app) ticketSetCmd() *cobra.Command {
 	f.StringVar(&s.body, "body", "", "new description")
 	f.StringVar(&s.bodyFile, "body-file", "", "read the new description from a file (- for stdin)")
 	f.StringVar(&s.status, "status", "", "new status")
+	f.BoolVar(&s.withChildren, "with-children", false, "when cancelling an epic, also cancel its open children")
 	f.StringVar(&s.comment, "comment", "", "comment to post with the change")
 	f.BoolVar(&s.autoMerge, "auto-merge", false, "let the agent merge without a person (user only)")
 	f.BoolVar(&s.urgent, "urgent", false, "set or clear urgent (--urgent=false)")
@@ -369,20 +375,23 @@ func (a *app) ticketBlockCmd(add bool) *cobra.Command {
 }
 
 func (a *app) ticketCancelCmd() *cobra.Command {
-	return agentCmd(&cobra.Command{
+	var withChildren bool
+	c := &cobra.Command{
 		Use:   "cancel <id>",
 		Short: "Cancel a ticket (agents: their own, unless it is in discussion, or one they filed)",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cancelled := "cancelled"
-			t, err := call(a, cmd, api.UpdateTicketRoute, &api.TicketChange{Status: &cancelled}, control.Params(args[0]))
+			t, err := call(a, cmd, api.UpdateTicketRoute, &api.TicketChange{Status: &cancelled, WithChildren: withChildren}, control.Params(args[0]))
 			if err != nil {
 				return err
 			}
 			_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s cancelled\n", t.ID)
 			return err
 		},
-	})
+	}
+	c.Flags().BoolVar(&withChildren, "with-children", false, "also cancel the epic's open children (explicit choice)")
+	return agentCmd(c)
 }
 
 // errDeleteNotConfirmed is a delete the user didn't confirm.
@@ -430,6 +439,8 @@ func (a *app) ticketDeleteCmd() *cobra.Command {
 
 func (a *app) ticketDecisionCmd(action string) *cobra.Command {
 	var comment string
+	var commits []string
+	var yes bool
 	use := map[string]string{"approve": "approve", "request-changes": "request-changes"}[action]
 	short := map[string]string{
 		"approve":         "Approve a ticket waiting for review (an epic human review, or a task human override; tasks review automatically)",
@@ -440,7 +451,13 @@ func (a *app) ticketDecisionCmd(action string) *cobra.Command {
 		Short: short,
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			t, err := call(a, cmd, api.ReviewDecisionRoute, &api.ReviewDecision{Action: action, Comment: comment}, control.Params(args[0]))
+			decision := &api.ReviewDecision{Action: action, Comment: comment}
+			if action == "approve" {
+				if err := nameApprovedCommits(a, cmd, args[0], decision, commits, yes); err != nil {
+					return err
+				}
+			}
+			t, err := call(a, cmd, api.ReviewDecisionRoute, decision, control.Params(args[0]))
 			if err != nil {
 				return err
 			}
@@ -449,7 +466,116 @@ func (a *app) ticketDecisionCmd(action string) *cobra.Command {
 		},
 	}
 	c.Flags().StringVar(&comment, "comment", "", "optional comment for the ticket")
+	c.Flags().StringArrayVar(&commits, "commit", nil, "approve PR=HEAD (repeat for each pull request)")
+	c.Flags().BoolVar(&yes, "yes", false, "approve the commits shown without asking")
 	return agentCmd(c)
+}
+
+// nameApprovedCommits fills decision.Reviewed with the commits the person
+// names or confirms, from the ticket's shown pull request heads.
+func nameApprovedCommits(a *app, cmd *cobra.Command, id string, decision *api.ReviewDecision, commits []string, yes bool) error {
+	shown, err := call(a, cmd, api.GetTicketRoute, nil, control.Params(id))
+	if err != nil {
+		return err
+	}
+	heads := reviewedFromWorkflow(shown.Workflow)
+	if len(heads) == 0 {
+		return nil
+	}
+	if len(commits) > 0 {
+		named, nErr := namedCommits(heads, commits)
+		if nErr != nil {
+			return nErr
+		}
+		decision.Reviewed = named
+		return nil
+	}
+	if err := writeCommits(cmd.OutOrStdout(), heads); err != nil {
+		return err
+	}
+	if !yes {
+		ok, pErr := confirm(cmd, "Approve these commits? [y/N] ")
+		if pErr != nil {
+			return pErr
+		}
+		if !ok {
+			return errors.New("not approved: the commits were not confirmed")
+		}
+	}
+	decision.Reviewed = heads
+	return nil
+}
+
+// namedCommits checks a person's --commit flags name each shown head.
+func namedCommits(heads map[string]string, flags []string) (map[string]string, error) {
+	out := map[string]string{}
+	for _, flag := range flags {
+		id, head, ok := strings.Cut(flag, "=")
+		if !ok || id == "" || head == "" {
+			return nil, fmt.Errorf("--commit wants PR=HEAD, got %q", flag)
+		}
+		shown, exists := heads[id]
+		if !exists {
+			return nil, fmt.Errorf("--commit names %s, which isn't a pull request shown on this ticket", id)
+		}
+		if head != shown {
+			return nil, fmt.Errorf("--commit names %s at %s; the ticket shows %s", id, head, shown)
+		}
+		out[id] = head
+	}
+	for id := range heads {
+		if _, ok := out[id]; !ok {
+			return nil, fmt.Errorf("--commit is missing %s at %s", id, heads[id])
+		}
+	}
+	return out, nil
+}
+
+func writeCommits(w io.Writer, heads map[string]string) error {
+	ids := make([]string, 0, len(heads))
+	for id := range heads {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
+		if _, err := fmt.Fprintf(w, "commit %s @ %s\n", id, heads[id]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func confirm(cmd *cobra.Command, prompt string) (bool, error) {
+	if _, err := fmt.Fprint(cmd.OutOrStdout(), prompt); err != nil {
+		return false, err
+	}
+	line, err := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
+	if err != nil && line == "" {
+		return false, nil
+	}
+	answer := strings.ToLower(strings.TrimSpace(line))
+	return answer == "y" || answer == "yes", nil
+}
+
+// reviewedFromWorkflow names the pull request heads the ticket shows.
+func reviewedFromWorkflow(wf *api.Workflow) map[string]string {
+	out := map[string]string{}
+	if wf == nil {
+		return out
+	}
+	for _, pr := range wf.PRs {
+		if pr.Closed {
+			continue
+		}
+		head := pr.Head
+		if pr.Merged && pr.MergedHead != "" {
+			head = pr.MergedHead
+		}
+		if head != "" {
+			out[pr.ID] = head
+		}
+	}
+	return out
 }
 
 func (a *app) ticketRefreshReviewsCmd() *cobra.Command {
@@ -655,6 +781,26 @@ func putOffLine(t *api.Ticket) string {
 	return "\n- put off: true (" + t.PutOffReason + ")"
 }
 
+func writeWorkflowCommits(b *strings.Builder, wf *api.Workflow) {
+	if wf == nil {
+		return
+	}
+	fmt.Fprintf(b, "- workflow: %s/%s\n", wf.Kind, wf.Stage)
+	for _, pr := range wf.PRs {
+		head := pr.Head
+		state := "open"
+		if pr.Merged {
+			state = "merged"
+			if pr.MergedHead != "" {
+				head = pr.MergedHead
+			}
+		} else if pr.Closed {
+			state = "closed"
+		}
+		fmt.Fprintf(b, "- commit %s @ %s (%s)\n", pr.ID, head, state)
+	}
+}
+
 func writeTicket(w io.Writer, t *api.Ticket) error {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# %s: %s\n\n", t.ID, t.Title)
@@ -680,6 +826,7 @@ func writeTicket(w io.Writer, t *api.Ticket) error {
 		fmt.Fprintf(&b, "- needs: %s\n", strings.Join(t.Needs, ", "))
 	}
 	writeShare(&b, t.Share)
+	writeWorkflowCommits(&b, t.Workflow)
 	writeReviews(&b, t.Reviews)
 	writeHarnessHistory(&b, t.Harnesses)
 	writeTicketDebt(&b, t.Debt)

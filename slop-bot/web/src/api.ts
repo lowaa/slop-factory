@@ -162,8 +162,8 @@ export const api = {
     request<Ticket>("POST", `${ticketPath(id)}/assign`, { assignee }),
   addComment: (id: string, body: string): Promise<Comment> =>
     request<Comment>("POST", `${ticketPath(id)}/comments`, { body }),
-  decideTicket: (id: string, action: "approve" | "request-changes", comment: string): Promise<Ticket> =>
-    request<Ticket>("POST", `${ticketPath(id)}/decision`, { action, comment }),
+  decideTicket: (id: string, action: "approve" | "request-changes", comment: string, reviewed?: Record<string, string>): Promise<Ticket> =>
+    request<Ticket>("POST", `${ticketPath(id)}/decision`, { action, comment, reviewed }),
   uploadAttachment: (input: { filename: string; content_type: string; data: string; ticket?: string }): Promise<{
     id: string;
     url: string;

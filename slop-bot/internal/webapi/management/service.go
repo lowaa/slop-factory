@@ -87,7 +87,7 @@ func (s *Service) CommentTicket(ctx context.Context, in *pb.CommentTicketRequest
 }
 
 func (s *Service) EditTicket(ctx context.Context, in *pb.EditTicketRequest) (*pb.EditTicketResponse, error) {
-	ch := &tickets.TicketChange{Title: in.Title, Body: in.Body, AutoMerge: in.AutoMerge, Background: in.Background, IfVersion: &in.Version}
+	ch := &tickets.TicketChange{Title: in.Title, Body: in.Body, WithChildren: in.WithChildren, AutoMerge: in.AutoMerge, Background: in.Background, IfVersion: &in.Version}
 	if in.Repos != nil {
 		ch.Repos = &in.Repos.Names
 	}

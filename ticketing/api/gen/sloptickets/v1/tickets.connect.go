@@ -61,6 +61,9 @@ const (
 	// TicketingServiceGetWorkflowProcedure is the procedure name of the TicketingService's GetWorkflow
 	// RPC.
 	TicketingServiceGetWorkflowProcedure = "/sloptickets.v1.TicketingService/GetWorkflow"
+	// TicketingServiceListWorkflowsProcedure is the procedure name of the TicketingService's
+	// ListWorkflows RPC.
+	TicketingServiceListWorkflowsProcedure = "/sloptickets.v1.TicketingService/ListWorkflows"
 	// TicketingServiceEnsureWorkflowProcedure is the procedure name of the TicketingService's
 	// EnsureWorkflow RPC.
 	TicketingServiceEnsureWorkflowProcedure = "/sloptickets.v1.TicketingService/EnsureWorkflow"
@@ -175,6 +178,13 @@ var (
 			Procedure:  TicketingServiceGetWorkflowProcedure,
 		}
 	})
+	ticketingServiceListWorkflowsSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     File_sloptickets_v1_tickets_proto.Services().ByName("TicketingService").Methods().ByName("ListWorkflows"),
+			Procedure:  TicketingServiceListWorkflowsProcedure,
+		}
+	})
 	ticketingServiceEnsureWorkflowSpec = sync.OnceValue(func() connect.Spec {
 		return connect.Spec{
 			StreamType: connect.StreamTypeUnary,
@@ -245,6 +255,7 @@ type TicketingServiceClient interface {
 	AddBlocker(context.Context, *AddBlockerRequest) (*AddBlockerResponse, error)
 	RemoveBlocker(context.Context, *RemoveBlockerRequest) (*RemoveBlockerResponse, error)
 	GetWorkflow(context.Context, *GetWorkflowRequest) (*GetWorkflowResponse, error)
+	ListWorkflows(context.Context, *ListWorkflowsRequest) (*ListWorkflowsResponse, error)
 	EnsureWorkflow(context.Context, *EnsureWorkflowRequest) (*EnsureWorkflowResponse, error)
 	ImportWorkflow(context.Context, *ImportWorkflowRequest) (*ImportWorkflowResponse, error)
 	ChangeWorkflow(context.Context, *ChangeWorkflowRequest) (*ChangeWorkflowResponse, error)
@@ -306,6 +317,7 @@ type TicketingServiceHandler interface {
 	AddBlocker(context.Context, *AddBlockerRequest) (*AddBlockerResponse, error)
 	RemoveBlocker(context.Context, *RemoveBlockerRequest) (*RemoveBlockerResponse, error)
 	GetWorkflow(context.Context, *GetWorkflowRequest) (*GetWorkflowResponse, error)
+	ListWorkflows(context.Context, *ListWorkflowsRequest) (*ListWorkflowsResponse, error)
 	EnsureWorkflow(context.Context, *EnsureWorkflowRequest) (*EnsureWorkflowResponse, error)
 	ImportWorkflow(context.Context, *ImportWorkflowRequest) (*ImportWorkflowResponse, error)
 	ChangeWorkflow(context.Context, *ChangeWorkflowRequest) (*ChangeWorkflowResponse, error)
@@ -339,6 +351,7 @@ func RegisterTicketingServiceHandler(server *connect.Server, svc TicketingServic
 		connect.Method{Spec: ticketingServiceAddBlockerSpec(), Handler: adapter.addBlocker},
 		connect.Method{Spec: ticketingServiceRemoveBlockerSpec(), Handler: adapter.removeBlocker},
 		connect.Method{Spec: ticketingServiceGetWorkflowSpec(), Handler: adapter.getWorkflow},
+		connect.Method{Spec: ticketingServiceListWorkflowsSpec(), Handler: adapter.listWorkflows},
 		connect.Method{Spec: ticketingServiceEnsureWorkflowSpec(), Handler: adapter.ensureWorkflow},
 		connect.Method{Spec: ticketingServiceImportWorkflowSpec(), Handler: adapter.importWorkflow},
 		connect.Method{Spec: ticketingServiceChangeWorkflowSpec(), Handler: adapter.changeWorkflow},
@@ -418,6 +431,10 @@ func (UnimplementedTicketingServiceHandler) RemoveBlocker(context.Context, *Remo
 
 func (UnimplementedTicketingServiceHandler) GetWorkflow(context.Context, *GetWorkflowRequest) (*GetWorkflowResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "sloptickets.v1.TicketingService.GetWorkflow is not implemented")
+}
+
+func (UnimplementedTicketingServiceHandler) ListWorkflows(context.Context, *ListWorkflowsRequest) (*ListWorkflowsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "sloptickets.v1.TicketingService.ListWorkflows is not implemented")
 }
 
 func (UnimplementedTicketingServiceHandler) EnsureWorkflow(context.Context, *EnsureWorkflowRequest) (*EnsureWorkflowResponse, error) {
@@ -551,6 +568,14 @@ func (c *ticketingServiceClient) RemoveBlocker(ctx context.Context, req *RemoveB
 func (c *ticketingServiceClient) GetWorkflow(ctx context.Context, req *GetWorkflowRequest) (*GetWorkflowResponse, error) {
 	var res GetWorkflowResponse
 	if err := c.client.CallUnary(ctx, ticketingServiceGetWorkflowSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *ticketingServiceClient) ListWorkflows(ctx context.Context, req *ListWorkflowsRequest) (*ListWorkflowsResponse, error) {
+	var res ListWorkflowsResponse
+	if err := c.client.CallUnary(ctx, ticketingServiceListWorkflowsSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -764,6 +789,18 @@ func (h ticketingServiceHandler) getWorkflow(ctx context.Context, _ connect.Spec
 		return err
 	}
 	res, err := h.svc.GetWorkflow(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h ticketingServiceHandler) listWorkflows(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req ListWorkflowsRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListWorkflows(ctx, &req)
 	if err != nil {
 		return err
 	}

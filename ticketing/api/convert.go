@@ -251,7 +251,7 @@ func EncodeChange(c *tickets.TicketChange) *pb.UpdateTicketRequest {
 		Title: c.Title, Body: c.Body, Status: convertPtr[tickets.Status, string](c.Status), Agent: encodeSpec(c.Agent),
 		AutoMerge: c.AutoMerge, Background: c.Background, Needs: encodeList(c.Needs), Repos: encodeList(c.Repos),
 		IfStatus: convertPtr[tickets.Status, string](c.IfStatus), IfAgent: encodeSpec(c.IfAgent), IfVersion: c.IfVersion, Comment: c.Comment,
-		Share: encodeShare(c.Share), IfShare: encodeShare(c.IfShare),
+		Share: encodeShare(c.Share), IfShare: encodeShare(c.IfShare), WithChildren: c.WithChildren,
 	}
 	if c.Urgent != nil {
 		out.Urgent = &pb.UrgentChange{Urgent: c.Urgent.Urgent, Reason: c.Urgent.Reason}
@@ -267,7 +267,7 @@ func DecodeChange(r *pb.UpdateTicketRequest) *tickets.TicketChange {
 		Title: r.Title, Body: r.Body, Status: convertPtr[string, tickets.Status](r.Status), Agent: decodeSpec(r.Agent),
 		AutoMerge: r.AutoMerge, Background: r.Background, Needs: decodeList(r.Needs), Repos: decodeList(r.Repos),
 		IfStatus: convertPtr[string, tickets.Status](r.IfStatus), IfAgent: decodeSpec(r.IfAgent), IfVersion: r.IfVersion, Comment: r.Comment,
-		Share: decodeShare(r.Share), IfShare: decodeShare(r.IfShare),
+		Share: decodeShare(r.Share), IfShare: decodeShare(r.IfShare), WithChildren: r.WithChildren,
 	}
 	if r.Urgent != nil {
 		out.Urgent = &tickets.UrgentChange{Urgent: r.Urgent.Urgent, Reason: r.Urgent.Reason}

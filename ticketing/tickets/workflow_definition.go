@@ -357,7 +357,11 @@ func openHeadsKnown(prs []PullRequest) bool {
 func gApprove(kind WorkflowKind, merged bool) workflowGuard {
 	return g("approve", func(c *WorkflowCtx, ev WorkflowEvent, in workflowView) bool {
 		if actorUser(ev) {
-			if e := ev.(WorkflowApprove); len(e.Reviewed) > 0 {
+			e := ev.(WorkflowApprove)
+			if len(c.PRs) > 0 && len(e.Reviewed) == 0 {
+				return false
+			}
+			if len(e.Reviewed) > 0 {
 				return allPRsMerged(c.PRs) == merged && reviewedMatches(c, ev)
 			}
 			if !openHeadsKnown(c.PRs) {

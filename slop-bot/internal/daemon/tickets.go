@@ -8,11 +8,11 @@ import (
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
-	"github.com/lowaa/slop-factory/slop-bot/internal/briefing"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/sharing"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/teamflow"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ticketsvc"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
@@ -69,7 +69,7 @@ type ticketNotifier interface {
 
 // ticketDecider applies a person's review decision to the workflow.
 type ticketDecider interface {
-	Decide(ctx context.Context, by ident.Principal, id ident.TicketID, action, comment string) error
+	Decide(ctx context.Context, by ident.Principal, id ident.TicketID, action, comment string, reviewed map[string]string) error
 }
 
 // ticketImages are the images uploaded to tickets (artifact.Store).
@@ -93,7 +93,7 @@ type ticketRoutes struct {
 	mover            mover
 	history          harnessHistory
 	debt             debtLinks
-	workflow         *state.WorkflowTickets
+	flow             *teamflow.Membership
 	workflowSessions workflowSessionStore
 	cfg              interface{ Current() *config.Config }
 	notify           ticketNotifier
@@ -134,7 +134,7 @@ func (tr *ticketRoutes) create(r *control.Request, in *api.NewTicket) (*api.Tick
 	// preparing (the ticketing rules require it) and is advanced to in_progress
 	// when its dev role starts.
 	if in.Status == "" && in.Kind == "task" && r.By.IsUser() &&
-		tr.workflow != nil && tr.cfg != nil && tr.cfg.Current().Workflow.Enabled {
+		tr.flow != nil && tr.cfg != nil && tr.cfg.Current().Workflow.Enabled {
 		in.Status = "open"
 	}
 	// A person's ticket takes the installation's AutoMerge default when the
@@ -180,29 +180,56 @@ func (tr *ticketRoutes) create(r *control.Request, in *api.NewTicket) (*api.Tick
 // A human's ticket is a lead intake epic; an agent's filing is a dev task
 // under the agent's ticket (its parent, set by the ticketing system).
 func (tr *ticketRoutes) ensureWorkflow(r *control.Request, t *tickets.Ticket, kind, parent string) {
-	if tr.workflow == nil || tr.cfg == nil || !tr.cfg.Current().Workflow.Enabled {
+	if tr.flow == nil || tr.cfg == nil || !tr.cfg.Current().Workflow.Enabled {
 		return
 	}
-	if kind == "" {
-		kind = "epic"
-		if !r.By.IsUser() {
-			kind = "task"
-		}
+	workflowKind := workflowKindFor(r.By, kind)
+	par, epic, lead := tr.workflowLinks(r, t, parent)
+	wf := &tickets.Workflow{
+		Ticket: t.ID, Stage: tickets.StageLeadIntake, Parent: par, Epic: epic,
+		Ctx: tickets.WorkflowCtx{Kind: workflowKind, Lead: lead},
 	}
-	wf := &state.Workflow{TicketID: t.ID, Kind: kind, Parent: ident.TicketID(parent), EpicID: ident.TicketID(parent)}
-	if kind == "task" {
-		wf.Role, wf.Stage = briefing.RoleDev, "dev_ready"
-	} else {
-		wf.Role, wf.Stage = briefing.RoleLead, "lead_intake"
+	if workflowKind == tickets.WorkflowTask {
+		wf.Stage = tickets.StageDevReady
 	}
-	if t.Parent != "" {
-		wf.EpicID, wf.Parent = t.Parent, t.Parent
-	} else if !r.By.IsUser() && r.By.Ticket != "" {
-		wf.EpicID = r.By.Ticket
-	}
-	if _, err := tr.workflow.Ensure(r.Context(), wf); err != nil && tr.logger != nil {
+	if _, err := tr.flow.Ensure(r.Context(), wf); err != nil && tr.logger != nil {
 		tr.logger.Warn("tickets: filing a workflow row", "ticket", t.ID, "err", err)
 	}
+}
+
+func workflowKindFor(by ident.Principal, kind string) tickets.WorkflowKind {
+	if k := tickets.WorkflowKind(kind); k != "" {
+		return k
+	}
+	if by.IsUser() {
+		return tickets.WorkflowEpic
+	}
+	return tickets.WorkflowTask
+}
+
+func (tr *ticketRoutes) workflowLinks(r *control.Request, t *tickets.Ticket, parent string) (par, epic ident.TicketID, lead ident.AgentID) {
+	par = ident.TicketID(parent)
+	if t.Parent != "" {
+		par, epic = t.Parent, t.Parent
+	} else if !r.By.IsUser() && r.By.Ticket != "" {
+		epic = r.By.Ticket
+		if par == "" {
+			par = epic
+		}
+	}
+	if par == "" {
+		return par, epic, ""
+	}
+	if p, err := tr.flow.Of(r.Context(), par); err == nil && p != nil {
+		lead = p.Ctx.Lead
+		if epic == "" {
+			epic = p.Epic
+			if epic == "" {
+				epic = par
+			}
+		}
+	}
+	return par, epic, lead
 }
 
 func (tr *ticketRoutes) list(r *control.Request, _ *api.None) (*[]api.Ticket, error) {
@@ -279,16 +306,9 @@ func (tr *ticketRoutes) update(r *control.Request, in *api.TicketChange) (*api.T
 		return nil, err
 	}
 	ch, spec := ticketChangeFrom(in)
-	id := ticketID(r)
-	t, err := tr.svc.Update(r.Context(), r.By, id, ch, spec)
+	t, err := tr.applyTicketChange(r, ticketID(r), ch, spec)
 	if err != nil {
 		return nil, err
-	}
-	if tr.workflow != nil && ch.Status != nil && (*ch.Status == tickets.StatusDone || *ch.Status == tickets.StatusCancelled) {
-		if wf, gErr := tr.workflow.Find(r.Context(), t.ID); gErr == nil && wf != nil {
-			wf.Stage, wf.Role = "done", ""
-			_ = tr.workflow.Upsert(r.Context(), wf)
-		}
 	}
 	if tr.notify != nil && r.By.IsUser() {
 		tr.notify.NoticeChange(r.Context(), r.By, t.ID, changeSummary(ch))
@@ -299,14 +319,15 @@ func (tr *ticketRoutes) update(r *control.Request, in *api.TicketChange) (*api.T
 	return &one[0], nil
 }
 
+func (tr *ticketRoutes) applyTicketChange(r *control.Request, id ident.TicketID, ch *tickets.TicketChange, spec *ticketsvc.SpecChange) (*tickets.Ticket, error) {
+	return tr.svc.Update(r.Context(), r.By, id, ch, spec)
+}
+
 func (tr *ticketRoutes) delete(r *control.Request, _ *api.None) (*api.TicketDeleted, error) {
 	id := ticketID(r)
 	note, err := tr.svc.Delete(r.Context(), r.By, id)
 	if err != nil {
 		return nil, err
-	}
-	if tr.workflow != nil {
-		_ = tr.workflow.Delete(r.Context(), id)
 	}
 	// The ticket is gone either way: images left behind only take up space.
 	if err := tr.images.DropTicket(context.WithoutCancel(r.Context()), id); err != nil {
@@ -367,7 +388,7 @@ func (tr *ticketRoutes) decide(r *control.Request, in *api.ReviewDecision) (*api
 		return nil, fmt.Errorf("%w: workflow decisions are unavailable", tickets.ErrInvalid)
 	}
 	id := ticketID(r)
-	if err := tr.decider.Decide(r.Context(), r.By, id, in.Action, in.Comment); err != nil {
+	if err := tr.decider.Decide(r.Context(), r.By, id, in.Action, in.Comment, in.Reviewed); err != nil {
 		return nil, err
 	}
 	t, _, err := tr.svc.Get(r.Context(), id)
@@ -451,18 +472,14 @@ func (tr *ticketRoutes) harnessRoles(ctx context.Context, id ident.TicketID) (ma
 	if !tr.views.showsWorkflow() {
 		return roles, ""
 	}
-	wf, err := tr.views.workflow.Find(ctx, id)
+	wf, err := tr.views.workflow.Of(ctx, id)
 	if err != nil || wf == nil {
 		return roles, ""
 	}
-	for agent, role := range map[ident.AgentID]string{wf.DevAgent: "dev", wf.ResumeAgent: "dev", wf.ReviewAgent: "review"} {
+	for agent, role := range map[ident.AgentID]string{wf.Ctx.Lead: teamflow.RoleLead, wf.Ctx.Dev: teamflow.RoleDev, wf.Ctx.Reviewer: teamflow.RoleReview} {
 		if agent != "" && roles[agent] == "" {
 			roles[agent] = role
 		}
 	}
-	fallback := wf.Role
-	if fallback == "" && wf.Kind == "epic" {
-		fallback = "lead"
-	}
-	return roles, fallback
+	return roles, teamflow.RoleFor(wf)
 }

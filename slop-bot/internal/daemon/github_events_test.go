@@ -16,7 +16,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/execx"
 	"github.com/lowaa/slop-factory/slop-bot/internal/githubhook"
@@ -78,18 +77,24 @@ func newForgeDaemon(t *testing.T, extra string) *forgeDaemon {
 // task files a workflow ticket whose recorded pull request is pr.
 func (f *forgeDaemon) task(title, pr string) ident.TicketID {
 	f.t.Helper()
-	tk, err := control.Call(f.t.Context(), f.user, api.CreateTicketRoute, &api.NewTicket{Title: title})
+	tk, err := f.Daemon.tickets.Create(f.t.Context(), ident.UserPrincipal(), &tickets.NewTicket{Title: title})
 	require.NoError(f.t, err)
 	id := ident.TicketID(tk.ID)
-	require.NoError(f.t, f.state.Workflow.Upsert(f.t.Context(), &state.Workflow{TicketID: id, Kind: "task", Stage: "approved", PR: pr}))
+	w := &tickets.Workflow{Ticket: id, Stage: tickets.StageApproved, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask}}
+	if pr != "" {
+		w.Ctx.PRs = []tickets.PullRequest{{ID: pr, Head: pr}}
+	}
+	_, err = f.Daemon.tickets.ImportWorkflow(f.t.Context(), ident.UserPrincipal(), w)
+	require.NoError(f.t, err)
 	return id
 }
 
 func (f *forgeDaemon) stage(id ident.TicketID) string {
 	f.t.Helper()
-	wf, err := f.state.Workflow.Get(f.t.Context(), id)
+	wf, err := f.Daemon.agents.Flow().Of(f.t.Context(), id)
 	require.NoError(f.t, err)
-	return wf.Stage
+	require.NotNil(f.t, wf)
+	return string(wf.Stage)
 }
 
 // told is what the live agent has been sent.
@@ -109,9 +114,10 @@ func comment(association, body string) *githubhook.Event {
 }
 
 func merged(number string) *githubhook.Event {
+	url := "https://github.com/owner/app/pull/" + number
 	return &githubhook.Event{
 		Kind: "pull_request", Action: "closed", Merged: true, Repo: "owner/app", Number: number, PRNumber: number,
-		Actor: "bob", HTMLURL: "https://github.com/owner/app/pull/" + number,
+		Actor: "bob", HTMLURL: url, HeadSHA: "head-" + number,
 	}
 }
 
@@ -222,13 +228,10 @@ func TestAMergedPullRequestMovesOnlyItsOwnTicket(t *testing.T) {
 	assert.Empty(t, f.told())
 
 	f.dispatchGitHub(t.Context(), merged("12"))
+	// The task was never approved, so the chart flags a merge without review
+	// and the system won't close it: it waits in merging for the user.
 	assert.Equal(t, "merging", f.stage(f.ticket))
-	require.Len(t, f.told(), 1)
-	// With no lead to tell, the merge is on the ticket for a person.
-	tk, err := f.tickets.Get(t.Context(), one)
-	require.NoError(t, err)
-	require.Len(t, tk.Comments, 1)
-	assert.Contains(t, tk.Comments[0].Body, "PR merged for ticket")
+	require.Len(t, f.told(), 1, "the live agent gets the GitHub notice, no lead hand-over")
 }
 
 // The lead hears of a child's merge as a notice: it mustn't take it for the
@@ -238,10 +241,10 @@ func TestAMergeDoesntAnswerTheLeadsQuestion(t *testing.T) {
 	f := newForgeDaemon(t, "")
 	ctx := t.Context()
 	child := f.task("child", "https://github.com/owner/app/pull/3")
-	wf, err := f.state.Workflow.Get(ctx, child)
+	_, err := f.Daemon.tickets.ChangeWorkflow(ctx, ident.UserPrincipal(), child, &tickets.WorkflowChange{
+		Event: tickets.WorkflowAppoint{WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorSystem}}, Role: tickets.RoleLead, Agent: "a1"},
+	})
 	require.NoError(t, err)
-	wf.EpicID = f.ticket
-	require.NoError(t, f.state.Workflow.Upsert(ctx, wf))
 	_, err = f.state.Messages.Ask(ctx, &state.NewAsk{From: "a1", Question: "?"})
 	require.NoError(t, err)
 

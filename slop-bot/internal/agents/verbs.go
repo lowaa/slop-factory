@@ -491,7 +491,13 @@ func blockedBeforeTarget(t *tickets.Ticket, target tickets.Status, inWorkflow bo
 // A comment, when given, goes with the last step, in the one write. said is
 // whether it is on the ticket: not when there was no step to take, unless an
 // earlier call took it and never heard.
+// Workflow event dispatch: the branches mirror the chart and read as one list.
+//
+//gocognit:ignore
 func (m *Manager) advanceTo(ctx context.Context, by ident.Principal, id ident.TicketID, target tickets.Status, comment string) (said bool, err error) {
+	if handled, said, err := m.advanceWorkflow(ctx, by, id, target, comment); handled {
+		return said, err
+	}
 	to := slices.Index(forward, target)
 	// Each step is conditional on the status this walk read, so it can't
 	// undo a move made since (the agent parking the ticket in discussion,
@@ -506,7 +512,6 @@ func (m *Manager) advanceTo(ctx context.Context, by ident.Principal, id ident.Ti
 		from := slices.Index(forward, t.Status)
 		switch {
 		case t.Status == target || (from >= 0 && from > to):
-			m.markTargetDone(ctx, id, target)
 			return commentAlreadyLeft(t, by, comment), nil
 		case from < 0:
 			return false, fmt.Errorf("%w: %s is %s", ErrCantFinish, id, t.Status)
@@ -517,15 +522,14 @@ func (m *Manager) advanceTo(ctx context.Context, by ident.Principal, id ident.Ti
 			ch.Comment = &comment
 		}
 		err = m.step(ctx, by, id, ch)
-		if err == nil && st == target {
-			m.markTargetDone(ctx, id, target)
-			return comment != "", nil
-		}
-		if err != nil && !errors.Is(err, tickets.ErrStatusChanged) {
-			return false, fmt.Errorf("moving ticket %s to %s: %w", id, st, err)
-		}
 		if err == nil {
-			m.markTargetDone(ctx, id, st)
+			if st == target {
+				return comment != "", nil
+			}
+			continue
+		}
+		if !errors.Is(err, tickets.ErrStatusChanged) {
+			return false, fmt.Errorf("moving ticket %s to %s: %w", id, st, err)
 		}
 	}
 	return false, fmt.Errorf("agents: ticket %s keeps moving; it didn't reach %s", id, target)
@@ -555,10 +559,69 @@ func (m *Manager) step(ctx context.Context, by ident.Principal, id ident.TicketI
 	return err
 }
 
-func (m *Manager) markTargetDone(ctx context.Context, id ident.TicketID, st tickets.Status) {
-	if st == tickets.StatusDone {
-		m.markWorkflowDone(ctx, id)
+// advanceWorkflow routes a workflow ticket's status change through the
+// chart: done is a MarkDone event and in_progress moves with the stage.
+func (m *Manager) advanceWorkflow(ctx context.Context, by ident.Principal, id ident.TicketID, target tickets.Status, comment string) (handled, said bool, err error) {
+	if m.flow == nil {
+		return false, false, nil
 	}
+	wf, wErr := m.flow.Of(ctx, id)
+	if wErr != nil || wf == nil {
+		return false, false, wErr
+	}
+	switch target {
+	case tickets.StatusDone:
+		said, err = m.workflowDone(ctx, by, id, comment)
+		return true, said, err
+	case tickets.StatusInProgress:
+		t, gErr := m.opts.Tickets.Get(ctx, id)
+		if gErr != nil {
+			return true, false, gErr
+		}
+		return true, commentAlreadyLeft(t, by, comment), nil
+	}
+	return false, false, nil
+}
+
+// workflowDone marks a workflow ticket done through the chart as by (the
+// agent or a person); a non-user close is held while the ticket is in
+// discussion and retried by the journal once the person resolves it.
+func (m *Manager) workflowDone(ctx context.Context, by ident.Principal, id ident.TicketID, comment string) (said bool, err error) {
+	wf, err := m.flow.Of(ctx, id)
+	if err != nil {
+		return false, err
+	}
+	if wf == nil {
+		return false, fmt.Errorf("%w: ticket %s", ErrNoWorkflow, id)
+	}
+	if wf.Stage == tickets.StageDone && wf.Ctx.Kind == tickets.WorkflowEpic && !by.IsUser() {
+		// Already done; nothing to move.
+		t, gErr := m.opts.Tickets.Get(ctx, id)
+		return gErr == nil && commentAlreadyLeft(t, by, comment), gErr
+	}
+	ev := tickets.WorkflowMarkDone{
+		WorkflowEventBase: tickets.WorkflowEventBase{Who: workflowActor(by)},
+		Reason:            comment,
+	}
+	if _, err := m.flow.Change(ctx, by, id, &tickets.WorkflowChange{Event: ev}); err != nil {
+		return false, err
+	}
+	if comment != "" {
+		t, gErr := m.opts.Tickets.Get(ctx, id)
+		if gErr == nil && !commentAlreadyLeft(t, by, comment) {
+			if _, cErr := m.opts.Tickets.Comment(ctx, by, id, comment); cErr != nil {
+				m.opts.Logger.Warn("agents: recording the done note on the ticket", "ticket", id, "err", cErr)
+			}
+		}
+	}
+	return comment != "", nil
+}
+
+func workflowActor(by ident.Principal) tickets.Actor {
+	if by.IsUser() {
+		return tickets.Actor{Kind: tickets.ActorUser}
+	}
+	return tickets.Actor{Kind: tickets.ActorAgent, Agent: by.Agent}
 }
 
 func commentAlreadyLeft(t *tickets.Ticket, by ident.Principal, comment string) bool {

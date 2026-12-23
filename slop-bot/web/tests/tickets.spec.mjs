@@ -454,7 +454,7 @@ test.describe("ticket dialogs and drawer", () => {
     await expect(card(page, "2").getByTestId("card-comments")).toContainText("2");
   });
 
-  test("offers human decisions only for an epic, not a task's agent review", async ({ page }) => {
+  test("offers human decisions in review and sends the shown commits on approval", async ({ page }) => {
     const api = mockApi([
       ticket({
         id: "4",
@@ -466,7 +466,12 @@ test.describe("ticket dialogs and drawer", () => {
         id: "5",
         title: "Task reviewing",
         status: "in_progress",
-        workflow: { kind: "task", role: "review", stage: "reviewing" },
+        workflow: {
+          kind: "task",
+          role: "review",
+          stage: "reviewing",
+          prs: [{ id: "pr-1", head: "h1" }],
+        },
       }),
     ]);
     await api.install(page);
@@ -487,9 +492,41 @@ test.describe("ticket dialogs and drawer", () => {
     await drawer.getByTestId("drawer-close").click();
 
     await card(page, "5").click();
-    await expect(drawer.getByTestId("review-decision")).toHaveCount(0);
-    await expect(drawer.getByTestId("review-approve")).toHaveCount(0);
-    await expect(drawer.getByTestId("review-waiting")).toContainText("A reviewer agent is reviewing this ticket");
+    await expect(drawer.getByTestId("review-decision")).toBeVisible();
+    await expect(drawer.getByTestId("drawer-commits")).toContainText("pr-1 @ h1");
+    await drawer.getByTestId("comment-input").fill("LGTM");
+    await drawer.getByTestId("review-approve").click();
+    await expect.poll(() => api.count("POST", "/v1/tickets/5/decision")).toBe(1);
+    expect(api.last("POST", "/v1/tickets/5/decision").body).toEqual({
+      action: "approve",
+      comment: "LGTM",
+      reviewed: { "pr-1": "h1" },
+    });
+  });
+
+  test("confirms cancelling an epic's open children by listing them", async ({ page }) => {
+    const api = mockApi([
+      ticket({
+        id: "9",
+        title: "Epic with children",
+        status: "in_progress",
+        workflow: { kind: "epic", role: "lead", stage: "lead_working", open_children: ["10", "11"] },
+      }),
+    ]);
+    await api.install(page);
+    await page.goto("/");
+    await card(page, "9").click();
+    await page.getByTestId("ticket-edit").click();
+    const dialog = page.getByTestId("edit-ticket-dialog");
+    const status = dialog.getByTestId("form-status");
+    await status.selectOption("cancelled");
+    const withChildren = dialog.getByTestId("form-with-children");
+    await expect(withChildren).toBeVisible();
+    await expect(dialog).toContainText("#10, #11");
+    await withChildren.check();
+    await dialog.getByTestId("form-submit").click();
+    await expect.poll(() => api.count("PATCH", "/v1/tickets/9")).toBe(1);
+    expect(api.last("PATCH", "/v1/tickets/9").body).toMatchObject({ status: "cancelled", with_children: true });
   });
 
   test("locks title and body when the ticket is linked to a GitHub issue", async ({ page }) => {

@@ -11,6 +11,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/hosts"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/teamflow"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
@@ -293,14 +294,13 @@ func (m *Manager) ticketStartedWork(ctx context.Context, t *tickets.Ticket) bool
 	if len(t.BlockedBy) > 0 {
 		return false
 	}
-	if t.Status == tickets.StatusOpen {
-		return true
+	if m.flow != nil {
+		if wf, err := m.flow.Of(ctx, t.ID); err == nil && wf != nil {
+			// The chart moves a workflow ticket's status with its stage.
+			return false
+		}
 	}
-	if t.Status != tickets.StatusPreparing || !m.cfg().Workflow.Enabled {
-		return false
-	}
-	wf, err := m.opts.State.Workflow.Find(ctx, t.ID)
-	return err == nil && workflowRoleWorking(wf)
+	return t.Status == tickets.StatusOpen
 }
 
 // leftToItself reports whether agent id is finishing (its own done
@@ -553,26 +553,41 @@ func (m *Manager) offerStart(ctx context.Context, t *tickets.Ticket, moved bool)
 // lead, dev and reviewer agents each have their own pool; without it the
 // ordinary urgent and normal pools are unchanged.
 func (m *Manager) poolFor(ctx context.Context, t *tickets.Ticket) state.Pool {
-	if m.cfg().Workflow.Enabled {
-		wf, err := m.opts.State.Workflow.Find(ctx, t.ID)
-		if err == nil {
-			if wf == nil {
-				return state.PoolLead
-			}
-			switch wf.Role {
-			case "lead":
-				return state.PoolLead
-			case "dev":
-				return state.PoolDev
-			case "review":
-				return state.PoolReview
-			}
-		}
+	if p, ok := m.workflowPool(ctx, t); ok {
+		return p
 	}
 	if t.Urgent && m.cfg().UrgentPool() {
 		return state.PoolUrgent
 	}
 	return state.PoolNormal
+}
+
+func (m *Manager) workflowPool(ctx context.Context, t *tickets.Ticket) (state.Pool, bool) {
+	if m.flow == nil {
+		return state.PoolNormal, m.cfg().Workflow.Enabled
+	}
+	wf, err := m.flow.Of(ctx, t.ID)
+	if err != nil {
+		return state.PoolNormal, false
+	}
+	if wf == nil {
+		return state.PoolLead, m.cfg().Workflow.Enabled
+	}
+	switch teamflow.AgentRoleFor(wf) {
+	case teamflow.RoleLead:
+		return state.PoolLead, true
+	case teamflow.RoleDev:
+		return state.PoolDev, true
+	case teamflow.RoleReview:
+		return state.PoolReview, true
+	default:
+		return state.PoolNormal, false
+	}
+}
+
+// schedulerRoleFor is the role the scheduler starts on this ticket itself.
+func schedulerRoleFor(wf *tickets.Workflow) string {
+	return teamflow.AgentRoleFor(wf)
 }
 
 // eligible is every ticket an agent should be started for: assigned to
@@ -680,10 +695,10 @@ func (m *Manager) letGo(ctx context.Context, t *tickets.Ticket) {
 // wantsAgent reports whether t, as read, should have an agent started:
 // workable here, with no live agent, and not taken over by a person.
 func (m *Manager) wantsAgent(ctx context.Context, t *tickets.Ticket) bool {
-	if m.cfg().Workflow.Enabled {
-		if wf, err := m.opts.State.Workflow.Find(ctx, t.ID); err == nil && wf != nil && wf.Role == "" {
-			// A workflow row with no role is waiting on a person or the
-			// lead (approved/done), not on another agent.
+	if m.flow != nil {
+		if wf, err := m.flow.Of(ctx, t.ID); err == nil && wf != nil && schedulerRoleFor(wf) == "" {
+			// A workflow row with no startable role is waiting on a person
+			// or a hand-over, not on another agent here.
 			return false
 		}
 	}
@@ -708,8 +723,10 @@ func (m *Manager) moved(ctx context.Context, ts []*tickets.Ticket, all bool) (ma
 			ids = append(ids, t.ID)
 			continue
 		}
-		if t.Status == tickets.StatusOpen && m.opts.State != nil && m.cfg().Workflow.Enabled {
-			ids = append(ids, t.ID)
+		if t.Status == tickets.StatusOpen && m.opts.State != nil && m.flow != nil {
+			if wf, err := m.flow.Of(ctx, t.ID); err == nil && wf != nil {
+				ids = append(ids, t.ID)
+			}
 		}
 	}
 	if len(ids) == 0 {
@@ -736,11 +753,11 @@ func (m *Manager) moved(ctx context.Context, ts []*tickets.Ticket, all bool) (ma
 // workable itself requires what this host provides, unless the ticket was
 // moved here, which parked its worktrees on this machine.
 func (m *Manager) blockedWorkflowTask(ctx context.Context, t *tickets.Ticket) bool {
-	if !m.cfg().Workflow.Enabled || t.Status != tickets.StatusPreparing || len(t.BlockedBy) == 0 {
+	if m.flow == nil || t.Status != tickets.StatusPreparing || len(t.BlockedBy) == 0 {
 		return false
 	}
-	wf, err := m.opts.State.Workflow.Find(ctx, t.ID)
-	return err == nil && wf != nil && wf.Kind == "task"
+	wf, err := m.flow.Of(ctx, t.ID)
+	return err == nil && wf != nil && wf.Ctx.Kind == tickets.WorkflowTask
 }
 
 func (m *Manager) isWorkable(ctx context.Context, t *tickets.Ticket, moved bool) bool {
@@ -754,7 +771,7 @@ func (m *Manager) isWorkable(ctx context.Context, t *tickets.Ticket, moved bool)
 // start its reviewer while the ticket is still blocked, and a review-stage
 // ticket that lost its reviewer is workable again so a fresh one starts.
 func (m *Manager) reviewNeedsAgent(ctx context.Context, t *tickets.Ticket, moved bool) bool {
-	if !m.cfg().Workflow.Enabled {
+	if m.flow == nil {
 		return false
 	}
 	if t.Status == tickets.StatusInProgress {
@@ -764,8 +781,12 @@ func (m *Manager) reviewNeedsAgent(ctx context.Context, t *tickets.Ticket, moved
 }
 
 func (m *Manager) reviewStage(ctx context.Context, t *tickets.Ticket) bool {
-	wf, err := m.opts.State.Workflow.Find(ctx, t.ID)
-	return err == nil && wf != nil && wf.Role == "review" && (wf.Stage == "in_review" || wf.Stage == "reviewing")
+	if m.flow == nil {
+		return false
+	}
+	wf, err := m.flow.Of(ctx, t.ID)
+	return err == nil && wf != nil && teamflow.RoleFor(wf) == teamflow.RoleReview &&
+		(wf.Stage == tickets.StageInReview || wf.Stage == tickets.StageReviewing)
 }
 
 func (m *Manager) workable(t *tickets.Ticket, moved bool) bool {

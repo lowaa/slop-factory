@@ -311,6 +311,19 @@ func (c *Client) GetWorkflow(ctx context.Context, id ident.TicketID) (*tickets.W
 	return api.DecodeWorkflow(out.GetWorkflow()), nil
 }
 
+// ListWorkflows implements tickets.TicketingSystem.
+func (c *Client) ListWorkflows(ctx context.Context) ([]*tickets.Workflow, error) {
+	out, err := read(ctx, c.calls.ListWorkflows, &pb.ListWorkflowsRequest{})
+	if err != nil {
+		return nil, err
+	}
+	var rows []*tickets.Workflow
+	for _, wf := range out.GetWorkflows() {
+		rows = append(rows, api.DecodeWorkflow(wf))
+	}
+	return rows, nil
+}
+
 // EnsureWorkflow implements tickets.TicketingSystem.
 func (c *Client) EnsureWorkflow(ctx context.Context, by ident.Principal, w *tickets.Workflow) (*tickets.Workflow, error) {
 	out, err := write(ctx, c.calls.EnsureWorkflow, &pb.EnsureWorkflowRequest{

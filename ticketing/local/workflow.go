@@ -55,6 +55,27 @@ func (s *System) GetWorkflow(ctx context.Context, id ident.TicketID) (*tickets.W
 	return wf, nil
 }
 
+// ListWorkflows returns every workflow row, for reconciling only rows that
+// are in the workflow.
+func (s *System) ListWorkflows(ctx context.Context) ([]*tickets.Workflow, error) {
+	var out []*tickets.Workflow
+	err := s.read(ctx, func(ctx context.Context, q sqlitex.Q) error {
+		var ids []int64
+		if err := q.NewRaw(`SELECT ticket_id FROM workflows WHERE stage NOT IN ('done', 'cancelled') ORDER BY ticket_id`).Scan(ctx, &ids); err != nil {
+			return fmt.Errorf("local: listing workflow rows: %w", err)
+		}
+		for _, n := range ids {
+			wf, err := s.loadWorkflow(ctx, q, n)
+			if err != nil {
+				return err
+			}
+			out = append(out, wf)
+		}
+		return nil
+	})
+	return out, err
+}
+
 // EnsureWorkflow implements tickets.TicketingSystem. Only the user creates
 // a workflow, and it always starts at the first stage with only the lead and
 // links recorded; a later stage/context is an import (ImportWorkflow).
