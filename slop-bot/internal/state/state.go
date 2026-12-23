@@ -82,6 +82,7 @@ type State struct {
 	Workflow         *WorkflowTickets
 	WorkflowSessions *WorkflowSessions
 	IssueShares      *IssueShares
+	GitHubWatches    *GitHubWatches
 	Pruner           *Pruner
 
 	// db is set only when State opened it, and so owns it.
@@ -107,11 +108,12 @@ func Open(ctx context.Context, opts *Options) (*State, error) {
 // The caller keeps ownership of db; Close still ends the event followers.
 func New(db *sqlitex.DB, clk clock.Clock) *State {
 	events := newEvents(db, clk)
+	messages := &Messages{db: db, clock: clk}
 	return &State{
 		Receipts:         &TicketReceipts{db: db},
 		Writes:           &TicketWrites{db: db, clock: clk},
 		Agents:           &Agents{db: db, clock: clk, events: events},
-		Messages:         &Messages{db: db, clock: clk},
+		Messages:         messages,
 		Events:           events,
 		Queue:            &Queue{db: db, clock: clk},
 		Cursors:          &Cursors{db: db, clock: clk},
@@ -124,6 +126,7 @@ func New(db *sqlitex.DB, clk clock.Clock) *State {
 		Workflow:         &WorkflowTickets{db: db, clock: clk},
 		WorkflowSessions: &WorkflowSessions{db: db, clock: clk},
 		IssueShares:      &IssueShares{db: db, clock: clk},
+		GitHubWatches:    &GitHubWatches{db: db, messages: messages},
 		Pruner:           &Pruner{db: db, chunk: pruneChunk},
 	}
 }

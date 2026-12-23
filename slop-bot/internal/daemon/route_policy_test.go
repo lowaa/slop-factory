@@ -92,6 +92,7 @@ var routePolicy = map[string]api.Who{
 	"/slopbot.v1.TicketService/PreviewShare":          api.UserOnly,
 	"/slopbot.v1.TicketService/ShareTicket":           api.UserOnly,
 	"/slopbot.v1.TicketService/UnshareTicket":         api.UserOnly,
+	"/slopbot.v1.TicketService/MoveTicketOffHost":     api.UserOnly,
 	"/slopbot.v1.DebtService/AddDebt":                 api.Any,
 	"/slopbot.v1.DebtService/ListDebt":                api.Any,
 	"/slopbot.v1.DebtService/GetDebt":                 api.Any,

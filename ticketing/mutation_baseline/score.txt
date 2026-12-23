@@ -1,3 +1,3 @@
 # Mutation score (killed or timed out, of decided mutants): <package> <percent>.
 # Written by mutation.sh; see dev-tools/mutation/README.md.
-./local 98.1
+./local 98.8

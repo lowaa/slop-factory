@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"slices"
 	"strings"
 	"sync"
@@ -16,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/testwait"
 )
 
 // One exploration of the machine serves every test that reads it: it
@@ -88,8 +90,9 @@ type run struct {
 }
 
 var (
-	runOnce sync.Once
-	theRun  *run
+	runOnce  sync.Once
+	theRun   *run
+	quickErr error
 )
 
 // exploreEnv turns the shared exploration on. It takes a few minutes under
@@ -106,13 +109,34 @@ func explored(t testing.TB) *run {
 		t.Skip("the exhaustive exploration runs only with " + exploreEnv + "=1")
 	}
 	runOnce.Do(func() {
+		if testwait.Mutating() {
+			if quickErr = quickTests(t); quickErr != nil {
+				return
+			}
+		}
 		def := mustDefinition(t)
 		o := &observer{def: def, moves: map[move]bool{}}
 		r := charttest.Exhaust(def, exploration(t, o))
 		t.Logf("explored %d configurations, %d events", r.Configurations, r.Events)
 		theRun = &run{report: r, violations: o.violations, moves: o.moves}
 	})
+	require.NoError(t, quickErr, "not explored: a quicker test fails")
 	return theRun
+}
+
+// quickTests runs this package's tests without the exploration, in a process
+// of their own. In a mutation run the exploration costs minutes a mutant, of
+// hundreds, and most mutants fail one of these within a second: that is
+// verdict enough. A process, because a test can't wait for the others: they
+// run in parallel, and those that explore could hold every slot.
+func quickTests(t testing.TB) error {
+	t.Helper()
+	cmd := exec.CommandContext(testwait.Step(t, "the tests that don't explore"), os.Args[0])
+	cmd.Env = append(os.Environ(), exploreEnv+"=")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("%w\n%s", err, out)
+	}
+	return nil
 }
 
 // Every event in every configuration the agent can reach is handled:

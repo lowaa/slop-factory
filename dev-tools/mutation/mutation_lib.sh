@@ -199,9 +199,9 @@ mutation_build() {
 # turning one on is a change to every score, made on its own.
 MUTATION_MUTATORS=(--arithmetic-base=true --conditionals-boundary=true
   --conditionals-negation=true --increment-decrement=true
-  --invert-negatives=true --invert-assignments=false --invert-bitwise=false
-  --invert-bwassign=false --invert-logical=false --invert-loopctrl=false
-  --remove-self-assignments=false)
+  --invert-negatives=true --invert-assignments=true --invert-bitwise=false
+  --invert-bwassign=true --invert-logical=true --invert-loopctrl=false
+  --remove-self-assignments=true)
 
 # mutation_test_time LOG: how long the test binary ran, from the go test
 # output in LOG. Gremlins refuses a zero, so a fast package's 0.000s, like a
@@ -247,6 +247,11 @@ mutation_test_time() {
 # it, a subpackage's tests would count for this package after all. Without
 # it, each test's coverage is of its own package.
 #
+# --exclude-files /: gremlins walks the subdirectories too, and the pattern
+# matches paths relative to PKG, so only PKG's own files are mutated. Their
+# mutants would be run here for nothing: the summary leaves them to their own
+# package's run.
+#
 # GOWORK=off: the module is measured as it builds alone, from its own
 # go.mod, whether or not the checkout has a go.work. -count=1: a cached
 # coverage run replays without a time to scale from. TMPDIR: what a killed
@@ -274,7 +279,7 @@ mutation_run_package() {
   mutation_session "${log}" "${run[@]}" "${cap[@]}" "${gremlins}" unleash \
     --workers "$(mutation_workers)" \
     --timeout-coefficient "${MUTATION_TIMEOUT_COEFFICIENT:-10}" --timeout-min 60s --confirm-kills=0 \
-    "${MUTATION_MUTATORS[@]}" --test-selection \
+    "${MUTATION_MUTATORS[@]}" --test-selection --exclude-files / \
     --coverage-profile "${profile}" --coverage-elapsed "${test_time}" \
     -o "${out}" "${pkg}"
 }

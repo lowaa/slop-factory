@@ -38,9 +38,11 @@ type reviewRefresher interface {
 	Refresh(ctx context.Context, ticket ident.TicketID) []state.Review
 }
 
-// mover moves a started ticket to another harness (agents.Manager).
+// mover moves a started ticket to another harness, or off this host
+// (agents.Manager).
 type mover interface {
 	Move(ctx context.Context, p ident.Principal, req *agents.MoveRequest) (*agents.Moved, error)
+	MoveOffHost(ctx context.Context, p ident.Principal, req *agents.HostMoveRequest) (*api.MovedOffHost, error)
 }
 
 // harnessHistory is the agents a ticket has had (state.Agents).
@@ -120,6 +122,7 @@ func (tr *ticketRoutes) register(s *control.Server) {
 	control.Handle(s, api.PreviewShareRoute, tr.previewShare)
 	control.Handle(s, api.ShareRoute, tr.share)
 	control.Handle(s, api.UnshareRoute, tr.unshare)
+	control.Handle(s, api.MoveOffHostRoute, tr.moveOffHost)
 }
 
 func ticketID(r *control.Request) ident.TicketID { return ident.TicketID(r.PathValue("id")) }
@@ -412,6 +415,10 @@ func (tr *ticketRoutes) move(r *control.Request, in *api.AgentSpec) (*api.MovedT
 		return nil, err
 	}
 	return &api.MovedTicket{Agent: string(m.Agent), From: m.From, To: apiSpec(m.To)}, nil
+}
+
+func (tr *ticketRoutes) moveOffHost(r *control.Request, in *api.MoveOffHost) (*api.MovedOffHost, error) {
+	return tr.mover.MoveOffHost(r.Context(), r.By, &agents.HostMoveRequest{Ticket: ticketID(r), WIP: in.WIP})
 }
 
 func changeSummary(ch *tickets.TicketChange) string {

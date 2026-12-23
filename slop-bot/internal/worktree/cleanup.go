@@ -129,10 +129,7 @@ const recheckTries = 3
 // cleanupOne is what the check found, nil when it couldn't be made, and
 // whether the worktree was removed.
 func (m *Manager) cleanupOne(ctx context.Context, ticket ident.TicketID, wt *Worktree) (*Findings, bool, error) {
-	if err := m.owns(ctx, ticket, wt); err != nil {
-		return nil, false, err
-	}
-	op, err := m.op(ctx, wt.RepoPath)
+	op, err := m.ownedOp(ctx, ticket, wt)
 	if err != nil {
 		return nil, false, err
 	}
@@ -203,18 +200,30 @@ func (m *Manager) removeIfUnchanged(ctx context.Context, op *repoOp, ticket iden
 // refuses, as for initialised submodules. A deleted worktree's detached
 // HEAD counts as Cleanup sees it once it has saved it to a branch.
 func (m *Manager) Check(ctx context.Context, ticket ident.TicketID, wt *Worktree) (*Findings, error) {
+	op, err := m.ownedOp(ctx, ticket, wt)
+	if err != nil {
+		return nil, err
+	}
+	_, found, err := m.judge(ctx, op, ticket, wt)
+	return found, err
+}
+
+// ownedOp starts work on wt's repo, once wt is shown to be ticket's.
+func (m *Manager) ownedOp(ctx context.Context, ticket ident.TicketID, wt *Worktree) (*repoOp, error) {
 	if err := m.owns(ctx, ticket, wt); err != nil {
 		return nil, err
 	}
-	op, err := m.op(ctx, wt.RepoPath)
-	if err != nil {
-		return nil, err
-	}
+	return m.op(ctx, wt.RepoPath)
+}
+
+// judge is what wt holds, and what of it removing it would lose.
+func (m *Manager) judge(ctx context.Context, op *repoOp, ticket ident.TicketID, wt *Worktree) (*state, *Findings, error) {
 	st, err := m.inspect(ctx, op, ticket, wt, false)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return m.atRisk(ctx, op, wt.Repo, st)
+	found, err := m.atRisk(ctx, op, wt.Repo, st)
+	return st, found, err
 }
 
 // nested are the registered worktrees of the repo inside path.
@@ -294,10 +303,7 @@ func (m *Manager) atRisk(ctx context.Context, op *repoOp, repo string, st *state
 // worktree, and one holding another worktree, which may not be the ticket's
 // to discard.
 func (m *Manager) ForceCleanup(ctx context.Context, ticket ident.TicketID, wt *Worktree) error {
-	if err := m.owns(ctx, ticket, wt); err != nil {
-		return err
-	}
-	op, err := m.op(ctx, wt.RepoPath)
+	op, err := m.ownedOp(ctx, ticket, wt)
 	if err != nil {
 		return err
 	}
@@ -395,6 +401,8 @@ type branchRef struct {
 	oid string
 }
 
+func (b branchRef) short() string { return strings.TrimPrefix(b.ref, "refs/heads/") }
+
 // state is what inspect found of one worktree.
 type state struct {
 	path    string
@@ -490,7 +498,7 @@ func (m *Manager) unpushed(ctx context.Context, repo, repoPath string, st *state
 	}
 	tips := make([]*tip, 0, len(st.branches)+1)
 	for _, b := range st.branches {
-		tips = append(tips, branchTip(strings.TrimPrefix(b.ref, "refs/heads/"), b.oid))
+		tips = append(tips, branchTip(b.short(), b.oid))
 	}
 	if t := checkedOutTip(st); t != nil {
 		tips = append(tips, t)
@@ -596,7 +604,7 @@ func (m *Manager) deleteBranches(ctx context.Context, op *repoOp, branches []bra
 		// upstream `push -u` set) behind, and a later branch of the same name
 		// would inherit it. The repo's config is shared, and git refuses a
 		// second writer, so it is written under the repo's lock.
-		section := "branch." + strings.TrimPrefix(b.ref, "refs/heads/")
+		section := "branch." + b.short()
 		if _, err := op.admin(ctx, "config", "--local", "--remove-section", section); err != nil &&
 			!errors.Is(err, gitx.ErrNoSuchSection) {
 			errs = append(errs, fmt.Errorf("worktree: removing %s config: %w", section, err))
