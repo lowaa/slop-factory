@@ -83,7 +83,7 @@ func TestATicketIsFiledAndSharedAtOnce(t *testing.T) {
 	h.deps.Stdin = strings.NewReader("no\n")
 	assert.NotEqual(t, 0, h.run(t, "ticket", "create", "--title", "four", "--repo", "app", "--share", "--json"))
 	var filed api.Ticket
-	require.NoError(t, json.Unmarshal([]byte(h.out.String()), &filed))
+	require.NoError(t, json.Unmarshal(h.out.Bytes(), &filed))
 	assert.Equal(t, "four", filed.Title)
 	assert.Nil(t, filed.Share)
 }
