@@ -42,12 +42,8 @@ func (s *Session) Speak(from provider.Source, name string, speech *provider.Spee
 	r := &Reply{s: s, format: f, audio: content.NewPipe(bytesIn(f, s.maxAhead))}
 	var ctx context.Context
 	ctx, r.cancel = context.WithCancel(s.ctx)
-	if err := s.add(r); err != nil {
+	if err := s.start(r); err != nil {
 		r.cancel()
-		return nil, err
-	}
-	if err := s.begin(); err != nil {
-		r.Discard()
 		return nil, err
 	}
 	go func() {

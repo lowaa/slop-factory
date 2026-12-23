@@ -109,7 +109,11 @@ func (r *relay) handle(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	if err := r.forward(w, req, c); err != nil {
-		c.failed <- err
+		// When it is pi that has gone, its session says why. Taken for the
+		// listener's going, it would leave a warning unsaid.
+		if req.Context().Err() == nil || c.ctx.Err() != nil {
+			c.failed <- err
+		}
 		// Said to pi without the reason, once nothing has been sent yet.
 		http.Error(w, "the request failed", http.StatusBadGateway)
 	}

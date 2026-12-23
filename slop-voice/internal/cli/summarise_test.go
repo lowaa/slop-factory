@@ -3,13 +3,16 @@ package cli_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -40,6 +43,7 @@ type bench struct {
 	profile      string // more of the local profile
 	selected     string
 	config       string
+	input        io.Reader // agentReply, if nil
 }
 
 func newBench(t *testing.T) *bench {
@@ -61,7 +65,10 @@ summary:
 	var out, errs bytes.Buffer
 	c := cli.New(&cli.Options{Registry: provider.Registry{pisummary.Name: pisummary.Adapter(&pisummary.Options{Binary: pitest.Binary(t, "", "")})}})
 	c.SetArgs(append([]string{"summarise", "--config", path}, args...))
-	c.SetIn(strings.NewReader(agentReply))
+	c.SetIn(b.input)
+	if b.input == nil {
+		c.SetIn(strings.NewReader(agentReply))
+	}
 	c.SetOut(&out)
 	c.SetErr(&errs)
 	err = c.ExecuteContext(ctx)
@@ -169,6 +176,25 @@ func TestSummariseWithNoSummariser(t *testing.T) {
 	assert.Zero(t, b.local.Hits())
 }
 
+func TestSummariseRefusesWhatItCantRead(t *testing.T) {
+	b := newBench(t)
+	b.input = strings.NewReader(strings.Repeat("x", 1<<20+1))
+	_, _, err := b.summarise(t.Context(), t)
+	require.ErrorContains(t, err, "longer than 1 MiB")
+	b.input = iotest.ErrReader(errors.New("gone"))
+	_, _, err = b.summarise(t.Context(), t)
+	require.EqualError(t, err, "gone")
+	ctx, stop := context.WithCancel(t.Context())
+	stop()
+	b.input, b.profile = nil, ", credential_file: none"
+	_, _, err = b.summarise(ctx, t)
+	require.Error(t, err, "stopped while starting")
+	b.config = "nonsense: true"
+	_, _, err = b.summarise(t.Context(), t)
+	require.ErrorContains(t, err, "nonsense")
+	assert.Zero(t, b.local.Hits())
+}
+
 func TestSummariseProgressAndOptions(t *testing.T) {
 	b := newBench(t)
 	out, logs, err := b.summarise(t.Context(), t, "--progress")
@@ -176,6 +202,11 @@ func TestSummariseProgressAndOptions(t *testing.T) {
 	assert.Equal(t, failed+"\n", out)
 	assert.Contains(t, logs, "class: failure")
 	assert.Zero(t, b.local.Hits(), "a failure is told in its own words")
+	b.input = strings.NewReader("Let me look at the store.")
+	out, logs, err = b.summarise(t.Context(), t, "--progress")
+	require.NoError(t, err)
+	assert.Empty(t, out)
+	assert.Contains(t, logs, "nothing to say")
 	_, _, err = b.summarise(t.Context(), t, "--preset", "shouty")
 	require.ErrorContains(t, err, "no such option")
 }

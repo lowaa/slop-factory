@@ -50,7 +50,11 @@ func Adapter(o *Options) *provider.Adapter {
 	return &provider.Adapter{
 		Info: config.AdapterInfo{Kinds: []config.Kind{config.Summary}},
 		New: func(_ context.Context, p *config.Profile) (provider.Provider, error) {
-			return build(o, p)
+			s, err := build(o, p)
+			if err != nil {
+				return nil, err // a nil *summariser would be a Provider, and be closed
+			}
+			return s, nil
 		},
 	}
 }

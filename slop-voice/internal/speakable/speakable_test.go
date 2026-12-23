@@ -155,6 +155,8 @@ func TestNotices(t *testing.T) {
 		"Let me know which you want.":                        {speakable.Decision, "Let me know which you want."},
 		"This is blocked by #229.":                           {speakable.Blocker, "This is blocked by #229."},
 		"I'm waiting for CI.":                                {speakable.Blocker, "I'm waiting for CI."},
+		"Warning: Shall I delete the store?":                 {speakable.Decision, "Warning: Shall I delete the store?"},
+		"**Warning**\n\nShall I delete the store?":           {speakable.Decision, "Warning Shall I delete the store?"},
 		"Now expired sessions go in one query.":              {speakable.None, ""},
 		"The certificate has expired.":                       {speakable.Warning, "The certificate has expired."},
 		"I tidied the names, e.g. Store. It reads better.":   {speakable.None, ""},

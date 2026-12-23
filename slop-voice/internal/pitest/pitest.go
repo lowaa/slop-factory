@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -36,6 +37,8 @@ const (
 	Old = "old"
 	// Dies exits in the middle of a turn.
 	Dies = "dies"
+	// DiesAsking hangs up on a model that doesn't answer, and exits.
+	DiesAsking = "dies-asking"
 	// Again asks the model twice.
 	Again = "again"
 )
@@ -43,7 +46,7 @@ const (
 // Main runs the stand-in if this process is one. Call it first in TestMain.
 func Main() {
 	if as := os.Getenv(runEnv); as != "" {
-		os.Exit(run(as, os.Args[1:]))
+		os.Exit(run(&stand{as: strings.TrimPrefix(as, "as:"), args: os.Args[1:], in: os.Stdin, out: os.Stdout, getenv: os.Getenv}))
 	}
 }
 
@@ -62,48 +65,58 @@ func Binary(t testing.TB, as, environ string) string {
 	return path
 }
 
+// stand is one process of the stand-in.
 type stand struct {
-	as, session string
-	out         *json.Encoder
+	as     string
+	args   []string
+	in     io.Reader
+	out    io.Writer
+	getenv func(string) string
+	// patience is how long it waits for the model, or 0 for ever.
+	patience time.Duration
 }
 
-func run(as string, args []string) int {
-	s := &stand{as: strings.TrimPrefix(as, "as:"), out: json.NewEncoder(os.Stdout)}
-	if slices.Equal(args, []string{"--version"}) {
+// arg is the value given for a flag, or "".
+func (s *stand) arg(flag string) string {
+	if i := slices.Index(s.args, flag); i >= 0 && i+1 < len(s.args) {
+		return s.args[i+1]
+	}
+	return ""
+}
+
+func run(s *stand) int {
+	if slices.Equal(s.args, []string{"--version"}) {
 		version := pi.Descriptor.Tested.Min
 		if s.as == Old {
 			version = "0.0.1"
 		}
-		fmt.Println(version)
+		_, _ = fmt.Fprintln(s.out, version)
 		return 0
 	}
-	if i := slices.Index(args, "--session-id"); i >= 0 {
-		s.session = args[i+1]
-	}
-	in := bufio.NewScanner(os.Stdin)
+	in := bufio.NewScanner(s.in)
 	in.Buffer(nil, 4<<20)
 	for in.Scan() {
 		var cmd struct{ ID, Type, Message string }
 		if json.Unmarshal(in.Bytes(), &cmd) != nil {
 			return 2
 		}
-		if s.do(cmd.ID, cmd.Type, cmd.Message, args) != nil {
+		if s.do(cmd.ID, cmd.Type, cmd.Message) != nil {
 			return 3
 		}
 	}
 	return 0
 }
 
-func (s *stand) say(v map[string]any) error { return s.out.Encode(v) }
+func (s *stand) say(v map[string]any) error { return json.NewEncoder(s.out).Encode(v) }
 
 func (s *stand) respond(id, command string, data map[string]any) error {
 	return s.say(map[string]any{"id": id, "type": "response", "command": command, "success": true, "data": data})
 }
 
-func (s *stand) do(id, command, message string, args []string) error {
+func (s *stand) do(id, command, message string) error {
 	switch command {
 	case "get_state":
-		return s.respond(id, command, map[string]any{"sessionId": s.session, "model": map[string]string{"provider": "p", "id": "m"}})
+		return s.respond(id, command, map[string]any{"sessionId": s.arg("--session-id"), "model": map[string]string{"provider": "p", "id": "m"}})
 	case "get_commands":
 		commands := []map[string]string{}
 		if s.as == Command {
@@ -114,12 +127,12 @@ func (s *stand) do(id, command, message string, args []string) error {
 		if err := s.respond(id, command, map[string]any{"disposition": "started"}); err != nil {
 			return err
 		}
-		return s.turn(message, args)
+		return s.turn(message)
 	}
 	return nil
 }
 
-func (s *stand) turn(message string, args []string) error {
+func (s *stand) turn(message string) error {
 	if err := s.say(map[string]any{"type": "agent_start"}); err != nil {
 		return err
 	}
@@ -130,11 +143,15 @@ func (s *stand) turn(message string, args []string) error {
 		if err := s.say(map[string]any{"type": "tool_execution_end", "toolName": "bash", "isError": false, "durationMs": 1}); err != nil {
 			return err
 		}
+	case DiesAsking:
+		s.patience = 100 * time.Millisecond
+		_, _ = s.ask(message)
+		return io.ErrUnexpectedEOF
 	case Again:
-		_, _ = s.ask(message, args)
+		_, _ = s.ask(message)
 	}
 	end := map[string]any{"role": "assistant", "stopReason": "stop"}
-	answer, err := s.ask(message, args)
+	answer, err := s.ask(message)
 	if err != nil {
 		end["stopReason"], end["errorMessage"] = "error", err.Error()
 	} else {
@@ -147,8 +164,8 @@ func (s *stand) turn(message string, args []string) error {
 }
 
 // ask calls the model that pi's configuration names.
-func (s *stand) ask(message string, args []string) (string, error) {
-	raw, err := os.ReadFile(filepath.Join(os.Getenv("PI_CODING_AGENT_DIR"), "models.json"))
+func (s *stand) ask(message string) (string, error) {
+	raw, err := os.ReadFile(filepath.Join(s.getenv("PI_CODING_AGENT_DIR"), "models.json")) // #nosec G304 G703 -- the test's own directory
 	if err != nil {
 		return "", err
 	}
@@ -158,11 +175,10 @@ func (s *stand) ask(message string, args []string) (string, error) {
 	if err := json.Unmarshal(raw, &models); err != nil {
 		return "", err
 	}
-	model := args[slices.Index(args, "--model")+1]
-	name, id, _ := strings.Cut(model, "/")
+	name, id, _ := strings.Cut(s.arg("--model"), "/")
 	p := models.Providers[name]
 	body := map[string]any{"model": id, "messages": []map[string]string{
-		{"role": "system", "content": args[slices.Index(args, "--system-prompt")+1]}, {"role": "user", "content": message},
+		{"role": "system", "content": s.arg("--system-prompt")}, {"role": "user", "content": message},
 	}}
 	if s.as == Tools {
 		body["tools"] = []map[string]any{{"type": "function", "function": map[string]string{"name": "bash"}}}
@@ -171,16 +187,16 @@ func (s *stand) ask(message string, args []string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return post(p.BaseURL+"/chat/completions", os.ExpandEnv(p.APIKey), b)
+	return s.post(p.BaseURL+"/chat/completions", os.Expand(p.APIKey, s.getenv), b)
 }
 
-func post(url, key string, body []byte) (string, error) {
+func (s *stand) post(url, key string, body []byte) (string, error) {
 	req, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(body)) // #nosec G704 -- the test's own server
 	if err != nil {
 		return "", err
 	}
 	req.Header.Set("Authorization", "Bearer "+key)
-	res, err := http.DefaultClient.Do(req) // #nosec G704 -- as above
+	res, err := (&http.Client{Timeout: s.patience}).Do(req) // #nosec G704 -- as above
 	if err != nil {
 		return "", err
 	}

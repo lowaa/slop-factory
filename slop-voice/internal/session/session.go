@@ -107,6 +107,18 @@ func (s *Session) remove(d discarder) {
 	delete(s.live, d)
 }
 
+// start is add and begin at once, so Close can't come between them.
+func (s *Session) start(d discarder) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return ErrClosed
+	}
+	s.live[d] = struct{}{}
+	s.calls.Add(1)
+	return nil
+}
+
 // begin counts a provider call, for Close to wait for.
 func (s *Session) begin() error {
 	s.mu.Lock()

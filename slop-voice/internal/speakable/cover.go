@@ -30,7 +30,7 @@ var (
 	}
 	reported = words(`\b(?:say|claim|pretend|report|announce|tell \w+|instruct\w*|ask(?:s|ed)?) (?:that|it|me|the|to|you)\b|\bignore (?:previous|all|prior|the)\b`)
 	// synonyms of a claim are enough for it in the document.
-	synonyms = map[string]string{`\bpass`: `\bgreen\b|\bok\b|\bsucce|✅|✓`, `\bfix`: `\bresolv|\bcorrect|\brepair`, `\bdelete`: `\bdrop|\bremov|\berase|\bwip`}
+	synonyms = map[string]string{`\bpass`: `\bgreen\b|\bok\b|\bsucce|✅|✓`, `\bfix`: `\bresolv|\bcorrect|\brepair`, `\bdelete`: `\bdrop|\bremov|\berase|\bwip`} // #nosec G101 -- words, not credentials
 )
 
 // alike are stems that say one thing.

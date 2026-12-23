@@ -176,7 +176,9 @@ func TestFailures(t *testing.T) {
 		"too long":                  {serve: func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, strings.Repeat("x", 1<<20+1)) }, want: provider.ReasonBadResponse},
 		"pi offers the model tools": {as: pitest.Tools, want: provider.ReasonNotToolFree, unsent: true},
 		"pi runs a tool":            {as: pitest.RunsTool, want: provider.ReasonNotToolFree, unsent: true},
-		"pi dies":                   {as: pitest.Dies, want: provider.ReasonHarnessUnavailable, unsent: true},
+		"pi dies while asking": {as: pitest.DiesAsking, want: provider.ReasonHarnessUnavailable,
+			serve: func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() }},
+		"pi dies": {as: pitest.Dies, want: provider.ReasonHarnessUnavailable, unsent: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -251,6 +253,30 @@ func TestStoppingEndsTheRequest(t *testing.T) {
 			assertReason(t, err, provider.ReasonTimeout)
 		})
 	}
+}
+
+func TestAKeyThatCantBeReadIsSaidSo(t *testing.T) {
+	t.Parallel()
+	r := provider.Registry{pisummary.Name: pisummary.Adapter(&pisummary.Options{})}
+	c, err := config.Parse([]byte("selected: {summary: s}\nsummary: {s: {adapter: pi, model: m, endpoint: 'http://127.0.0.1:1', credential_file: none}}"),
+		&config.Source{Path: filepath.Join(t.TempDir(), "c.yaml"), Adapters: r.Infos()})
+	require.NoError(t, err)
+	set, err := (&provider.Builder{Registry: r}).Build(t.Context(), c, nil)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, set.Close()) }()
+	_, _, err = set.Summariser("")
+	assertReason(t, err, provider.ReasonCredentialUnavailable)
+}
+
+func TestARequestThatIsOverStartsNothing(t *testing.T) {
+	t.Parallel()
+	m := pitest.NewModel(t, "Said.")
+	s, _ := summariser(t, m, &setup{})
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, err := ask(ctx, s)
+	require.ErrorIs(t, err, context.Canceled)
+	assert.Zero(t, m.Hits())
 }
 
 // Another account on this machine can reach the relay's port.
