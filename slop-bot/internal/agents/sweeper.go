@@ -10,7 +10,6 @@ import (
 	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
-	"github.com/lowaa/slop-factory/slop-bot/internal/msgfmt"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 )
@@ -177,9 +176,8 @@ func (s *sweeper) remind(ctx context.Context, ask *state.Ask, now time.Time) {
 	if ask.Permission != nil {
 		how = fmt.Sprintf("`slop-bot allow %d` or `slop-bot deny %d [reason]` answers it", ask.ID, ask.ID)
 	}
-	body := fmt.Sprintf(reminderHead+"%s (ticket %s) asked %s ago and is still waiting for an answer:\n%s\n"+
-		"`slop-bot asks` lists the open questions; %s.",
-		agent, ticket, now.Sub(ask.CreatedAt).Round(time.Minute), msgfmt.Quote(ask.Body), how)
+	body := fmt.Sprintf(reminderHead+"%s (ticket %s) asked %s ago and %s lists the open questions; %s.",
+		agent, ticket, now.Sub(ask.CreatedAt).Round(time.Minute), reminderAsk(ask.Body), how)
 	// The reminder and its mark are one write, so it goes once per ask.
 	reminded, err := s.messages.Remind(ctx, ask.ID, &state.NewMessage{
 		From: state.AgentParty(agent), To: state.UserParty, Kind: state.KindSystem, Body: body,

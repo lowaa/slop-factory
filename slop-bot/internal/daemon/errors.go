@@ -17,6 +17,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ticketsvc"
 	"github.com/lowaa/slop-factory/slop-bot/internal/transcript"
+	ticketapi "github.com/lowaa/slop-factory/ticketing/api"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
@@ -46,6 +47,7 @@ var ErrorCodes = sync.OnceValue(func() *control.Errors {
 		// The ticket server. A 5xx: it is nothing the caller did.
 		control.ErrorCode{Err: tickets.ErrOutcomeUnknown, Code: "ticket_outcome_unknown", Status: http.StatusServiceUnavailable},
 		control.ErrorCode{Err: tickets.ErrUnreachable, Code: "tickets_unreachable", Status: http.StatusServiceUnavailable},
+		control.ErrorCode{Err: ticketapi.ErrUnsupported, Code: "ticket_server_too_old", Status: http.StatusNotImplemented},
 		control.ErrorCode{Err: tickets.ErrNotOnMachine, Code: "ticket_not_on_machine", Status: http.StatusConflict},
 		control.ErrorCode{Err: hosts.ErrElsewhere, Code: "ticket_elsewhere", Status: http.StatusConflict},
 

@@ -150,7 +150,7 @@ func TestAnAskAndItsReminderAreReadOnceItCloses(t *testing.T) {
 	x := newSettling(t)
 	ctx := t.Context()
 	var ids []int64
-	for _, q := range []string{"which way?", "which colour?\nred or blue"} {
+	for _, q := range []string{"which colour?", "which colour?\nred or blue"} {
 		ask, err := x.st.Messages.Ask(ctx, &state.NewAsk{From: "a1", Question: q, Permission: &state.Permission{RequestID: q, Tool: "Bash"}})
 		require.NoError(t, err)
 		ids = append(ids, ask.ID)
@@ -171,7 +171,7 @@ func TestAnAskAndItsReminderAreReadOnceItCloses(t *testing.T) {
 	left := x.unread()
 	require.Len(t, left, 2)
 	assert.Equal(t, "which colour?\nred or blue", left[0])
-	assert.Contains(t, left[1], "> which colour?")
+	assert.Contains(t, left[1], "> which colour?\n> red or blue")
 }
 
 // Only slop-bot's own notices are judged: an agent's words are its own, and

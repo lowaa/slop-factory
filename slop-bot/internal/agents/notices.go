@@ -41,6 +41,12 @@ const reminderHead = "Reminder: agent "
 // ask, which quotes the ask whole below its first line.
 func IsAskReminder(body string) bool { return strings.HasPrefix(body, reminderHead) }
 
+// reminderAsk is how a reminder quotes its ask, whole: another ask's text may
+// be part of it.
+func reminderAsk(ask string) string {
+	return "is still waiting for an answer:\n" + msgfmt.Quote(ask) + "\n`slop-bot asks`"
+}
+
 // noticeSettler marks the user's notices of what no longer waits on them
 // read. It judges each by how things stand rather than by what ended them,
 // so one settled from another host, or by an agent's end, counts too.
@@ -140,7 +146,7 @@ func (s *noticeSettler) answered(ctx context.Context, reminders []*state.Notice)
 	for _, n := range reminders {
 		stands := false
 		for _, a := range open {
-			stands = stands || a.From == n.From && strings.Contains(n.Body, msgfmt.Quote(a.Body))
+			stands = stands || a.From == n.From && strings.Contains(n.Body, reminderAsk(a.Body))
 		}
 		if !stands {
 			over = append(over, n.ID)
