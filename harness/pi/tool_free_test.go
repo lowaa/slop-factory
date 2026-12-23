@@ -177,6 +177,10 @@ func TestAToolThatRanIsABreach(t *testing.T) {
 		"an extension's dialog":         {`{"type":"extension_ui_request","id":"d","method":"confirm"}`, true},
 		"an extension's error":          {`{"type":"extension_error","event":"x"}`, true},
 		"an unreadable line":            {`{"type":`, true},
+		"a record of an unknown kind":   {`{"type":"tool_run_end","toolName":"bash"}`, true},
+		"a record of no kind":           {`{}`, true},
+		"null":                          {`null`, true},
+		"a known record, misshapen":     {`{"type":"message_end","message":"text"}`, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

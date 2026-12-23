@@ -125,10 +125,8 @@ func (c *codec) ask(ctx context.Context, w *rpcdriver.Wire, next func(context.Co
 		if err != nil {
 			return nil, err
 		}
-		if c.toolFree {
-			if err := breach(line); err != nil {
-				return nil, err
-			}
+		if err := c.guard(line); err != nil {
+			return nil, err
 		}
 		var r record
 		if err := json.Unmarshal(line, &r); err != nil {
@@ -297,14 +295,21 @@ type disposition struct {
 	Disposition string `json:"disposition"`
 }
 
-// jscpd:ignore-start -- the Codec interface's Decode and its one shared
-// call (rpcdriver.DecodeKnown), which every JSON codec opens with.
+// Decode implements rpcdriver.Codec.
 func (c *codec) Decode(line []byte, w *rpcdriver.Wire) ([]harness.Event, error) {
-	if c.toolFree {
-		if err := breach(line); err != nil {
-			return nil, err
-		}
+	if err := c.guard(line); err != nil {
+		return nil, err
 	}
+	evs, err := c.decode(line, w)
+	if err != nil && c.toolFree {
+		return nil, fatal(fmt.Errorf("an unreadable line: %w", err))
+	}
+	return evs, err
+}
+
+// jscpd:ignore-start -- the one shared call (rpcdriver.DecodeKnown) that
+// every JSON codec opens with.
+func (c *codec) decode(line []byte, w *rpcdriver.Wire) ([]harness.Event, error) {
 	var r record
 	if err := rpcdriver.DecodeKnown(line, w, &r, func() string { return r.Type }, knownRecords); err != nil {
 		return nil, err

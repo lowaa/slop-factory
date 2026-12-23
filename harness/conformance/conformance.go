@@ -300,16 +300,11 @@ func testResumeMissing(t *testing.T, s *Subject) {
 // tool on. One that has the capability is tested where its harness can be
 // attacked (pi's tier 2 tests).
 func testToolFreeRefused(t *testing.T, s *Subject) {
-	if s.Harness.Capabilities().ToolFree {
-		t.Skip("the driver runs tool-free sessions")
-	}
+	onlyIf(t, !s.Harness.Capabilities().ToolFree, "the driver runs tool-free sessions")
 	ctx := ctxFor(t, s)
 	ws := *s.Workspace(t)
 	ws.ToolFree = true
-	conv, err := s.Harness.Start(ctx, &ws, nil)
-	if conv != nil {
-		t.Cleanup(func() { _ = conv.Stop(context.Background(), true) })
-	}
+	_, err := s.Harness.Start(ctx, &ws, nil)
 	require.ErrorIs(t, err, harness.ErrToolFree)
 }
 
@@ -390,8 +385,14 @@ func testAfterExit(t *testing.T, s *Subject) {
 // steers skips a test of steering for a harness that can't.
 func steers(t *testing.T, s *Subject) {
 	t.Helper()
-	if !s.Harness.Capabilities().MidTurnSteer {
-		t.Skip("the harness can't steer a running turn")
+	onlyIf(t, s.Harness.Capabilities().MidTurnSteer, "the harness can't steer a running turn")
+}
+
+// onlyIf skips a test that applies only if ok; otherwise is why it doesn't.
+func onlyIf(t *testing.T, ok bool, otherwise string) {
+	t.Helper()
+	if !ok {
+		t.Skip(otherwise)
 	}
 }
 
@@ -547,9 +548,7 @@ func testInterruptIdle(t *testing.T, s *Subject) {
 // A harness that can't steer takes a mid-turn message as the next turn,
 // once the running one ends.
 func testBoundaryDelivery(t *testing.T, s *Subject) {
-	if s.Harness.Capabilities().MidTurnSteer {
-		t.Skip("the harness steers a running turn")
-	}
+	onlyIf(t, !s.Harness.Capabilities().MidTurnSteer, "the harness steers a running turn")
 	ctx := ctxFor(t, s)
 	conv, release := inLongTool(ctx, t, s)
 	require.NoError(t, s.Puppet.Reply(ctx, "after the turn"))

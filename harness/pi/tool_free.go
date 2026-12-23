@@ -107,8 +107,16 @@ func readable(msg *harness.Message) error {
 	return nil
 }
 
+// guard is breach for a tool-free session; an ordinary one has none.
+func (c *codec) guard(line []byte) error {
+	if !c.toolFree {
+		return nil
+	}
+	return breach(line)
+}
+
 // breach is an error, fatal to the session, if a line from pi says that
-// something ran in a tool-free session, or can't be read to tell. A model
+// something ran in a tool-free session, or can't be understood to tell. A model
 // may still ask for a tool, as text in a message can talk it into, and pi
 // reports that call's start and its refusal: that is no breach.
 func breach(line []byte) error {
@@ -122,6 +130,10 @@ func breach(line []byte) error {
 	}
 	if err := json.Unmarshal(line, &r); err != nil {
 		return fatal(fmt.Errorf("an unreadable line: %w", err))
+	}
+	if !knownRecords[r.Type] {
+		// It could be a tool's, renamed.
+		return fatal(fmt.Errorf("a record of unknown kind %q", r.Type))
 	}
 	switch r.Type {
 	case "tool_execution_update", "bash_execution_update":
