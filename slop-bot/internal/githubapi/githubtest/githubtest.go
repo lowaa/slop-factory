@@ -40,6 +40,7 @@ type Issue struct {
 	State       string     `json:"state"`
 	Reason      string     `json:"state_reason"`
 	User        Account    `json:"user"`
+	Assignees   []Account  `json:"assignees"`
 	Created     time.Time  `json:"created_at"`
 	PullRequest *struct{}  `json:"pull_request,omitempty"`
 	Comments    []*Comment `json:"-"`
