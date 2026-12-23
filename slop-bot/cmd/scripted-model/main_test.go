@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/scriptedmodel"
+	"github.com/lowaa/slop-factory/harness/scriptedmodel"
 )
 
 func writeScenario(t *testing.T, content string) string {

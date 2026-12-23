@@ -13,10 +13,10 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/lowaa/slop-factory/harness/transcript"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/textfmt"
-	"github.com/lowaa/slop-factory/slop-bot/internal/transcript"
 )
 
 // The observation commands are the user's: they aren't annotated as agent

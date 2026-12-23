@@ -6,10 +6,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/lowaa/slop-factory/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/artifact"
 	"github.com/lowaa/slop-factory/slop-bot/internal/fileinput"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/stretchr/testify/assert"

@@ -10,8 +10,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/lowaa/slop-factory/harness/registry"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/registry"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 

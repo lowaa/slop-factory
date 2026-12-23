@@ -7,11 +7,11 @@ import (
 
 	"github.com/spf13/cobra"
 
+	sbharness "github.com/lowaa/slop-factory/harness"
+	"github.com/lowaa/slop-factory/harness/registry"
+	"github.com/lowaa/slop-factory/harness/tuidriver"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
-	sbharness "github.com/lowaa/slop-factory/slop-bot/internal/harness"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/registry"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/tuidriver"
 	"github.com/lowaa/slop-factory/slop-bot/internal/mergeguard"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 )

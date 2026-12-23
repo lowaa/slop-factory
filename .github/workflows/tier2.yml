@@ -13,11 +13,10 @@ on:
     # scenarios build on all of the CLI and daemon; only the parts that drive
     # a harness are listed, and the weekly run catches the rest.
     paths:
-      - slop-bot/internal/harness/**
-      - slop-bot/internal/scriptedmodel/**
+      - harness/**
+      # The adapters under slop-bot's own merge guard and pins.
+      - slop-bot/internal/harnesstest/**
       - slop-bot/internal/version/**
-      # The transcript.Reader contract the adapters implement, and what it
-      # is built on.
       - slop-bot/internal/transcript/**
       - slop-bot/internal/state/**
       # The merge guard's tests run the real hook, through the CLI; these

@@ -14,8 +14,8 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/lowaa/slop-factory/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/artifact"
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 

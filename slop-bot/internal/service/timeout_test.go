@@ -8,10 +8,10 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/lowaa/slop-factory/harness/testexec"
 	"github.com/lowaa/slop-factory/slop-bot/internal/execx"
 	"github.com/lowaa/slop-factory/slop-bot/internal/platform"
 	"github.com/lowaa/slop-factory/slop-bot/internal/service"
-	"github.com/lowaa/slop-factory/slop-bot/internal/testexec"
 )
 
 // shimRunner runs the real Exec with every command redirected to a script,

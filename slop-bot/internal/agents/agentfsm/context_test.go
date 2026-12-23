@@ -6,7 +6,7 @@ import (
 	"github.com/lowaa/go-statechart/charttest"
 	"github.com/stretchr/testify/assert"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
+	"github.com/lowaa/slop-factory/harness"
 )
 
 // A context with every field set, so a Clone that drops or shares one is

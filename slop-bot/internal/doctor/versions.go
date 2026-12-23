@@ -1,7 +1,7 @@
 package doctor
 
 import (
-	"github.com/lowaa/slop-factory/slop-bot/internal/harness/versions"
+	"github.com/lowaa/slop-factory/harness/versions"
 )
 
 var minGit = versions.Git.Min

@@ -15,8 +15,8 @@ import (
 	"sort"
 	"sync"
 
+	"github.com/lowaa/slop-factory/harness/transcript"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
-	"github.com/lowaa/slop-factory/slop-bot/internal/transcript"
 )
 
 // Page is a run of a transcript's entries.

@@ -13,5 +13,5 @@ paths = ['''(^|/)__pycache__/''', '''(^|/)node_modules/''']
 [[allowlists]]
 description = "Made-up credentials in tests and fixtures (checked by hand when this file was written)"
 paths = [
-  '''slop-bot/internal/harness/agentproc/agentproc_test\.go''',     # ANTHROPIC_API_KEY=placeholder: tests that API keys are kept out of agents
+  '''harness/agentproc/agentproc_test\.go''',     # ANTHROPIC_API_KEY=placeholder: tests that API keys are kept out of agents
 ]

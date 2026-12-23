@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/testexec"
+	"github.com/lowaa/slop-factory/harness/testexec"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 )
 

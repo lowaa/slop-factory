@@ -7,7 +7,7 @@ import (
 	"io/fs"
 	"os"
 
-	"github.com/lowaa/slop-factory/slop-bot/internal/shellwords"
+	"github.com/lowaa/slop-factory/harness/shellwords"
 	"github.com/lowaa/slop-factory/ticketing/sqlitex"
 )
 
