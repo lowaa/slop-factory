@@ -44,6 +44,7 @@ var watchGolden = []struct {
 	{api.EventMergeAuthorised, ``},
 	{api.EventConcurrencyChanged, `{"by":"user","key":"concurrency.max_active","old":4,"new":2,"source":"override"}`},
 	{api.EventDefaultHarnessChanged, `{"by":"user","old":"claude-code","new":"codex","source":"override"}`},
+	{api.EventSettingChanged, `{"by":"user","key":"ticketing.safe_linked_ticket_deletion","old":true,"new":false,"source":"override"}`},
 	{api.EventHostCordoned, `{}`},
 	{api.EventHostDraining, `{}`},
 	{api.EventHostDraining, `{"deadline":"2026-11-28T14:30:00Z"}`},

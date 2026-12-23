@@ -349,10 +349,8 @@ func (s *System) releaseWaiting(ctx context.Context, tx *sqlitex.Tx, by ident.Pr
 		}
 		return fmt.Errorf("%w: %s waits on %s", tickets.ErrWaitedOn, strings.Join(ids, ", "), t.ID)
 	}
-	a, err := s.actorFor(ctx, tx, by)
-	if err != nil {
-		return err
-	}
+	// Only the user deletes, and the user's actor names no agent.
+	a := &actor{by: by}
 	for _, w := range waiting {
 		if _, err := s.removeBlocker(ctx, tx, a, w, n); err != nil {
 			return err

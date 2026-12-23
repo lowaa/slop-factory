@@ -9,6 +9,7 @@ import (
 
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/local"
+	"github.com/lowaa/slop-factory/ticketing/sqlitex/sqlitextest"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
@@ -134,4 +135,44 @@ func last(kinds []tickets.EventKind, n int) []tickets.EventKind {
 		return kinds
 	}
 	return kinds[len(kinds)-n:]
+}
+
+func TestDeleteIsTheUsersAndOfALeafTicketThatExists(t *testing.T) {
+	t.Parallel()
+	f := newDeleteFixture(t)
+	parent := f.create("parent")
+	_, err := f.s.Create(f.ctx, ident.AgentPrincipal("a-1", parent.ID), &tickets.NewTicket{Title: "child"})
+	require.NoError(t, err)
+
+	require.ErrorIs(t, f.s.Delete(f.ctx, ident.AgentPrincipal("a-1", parent.ID), parent.ID, nil), tickets.ErrUserOnly)
+	err = f.s.Delete(f.ctx, ident.UserPrincipal(), parent.ID, &tickets.DeleteOptions{UnblockWaiting: true})
+	require.ErrorIs(t, err, tickets.ErrInvalid)
+	assert.ErrorContains(t, err, "has 1 child ticket(s)")
+	require.ErrorIs(t, f.s.Delete(f.ctx, ident.UserPrincipal(), "999", nil), tickets.ErrNotFound)
+	require.Error(t, f.s.Delete(f.ctx, ident.UserPrincipal(), "not-a-number", nil))
+	_, err = f.s.Get(f.ctx, parent.ID)
+	require.NoError(t, err, "nothing was deleted")
+}
+
+// A delete that can't unblock a waiting ticket, or remove a row, rolls back
+// whole: the blocker and every edge stay.
+func TestADeleteThatFailsPartWayChangesNothing(t *testing.T) {
+	t.Parallel()
+	for name, trigger := range map[string]string{
+		"the unblock comment": `CREATE TRIGGER stop BEFORE INSERT ON comments BEGIN SELECT RAISE(ABORT, 'refused'); END`,
+		"a row's removal":     `CREATE TRIGGER stop BEFORE DELETE ON tickets BEGIN SELECT RAISE(ABORT, 'refused'); END`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newDeleteFixture(t)
+			require.NoError(t, sqlitextest.Exec(t, f.s.DB(), trigger))
+			err := f.s.Delete(f.ctx, ident.UserPrincipal(), f.blocker.ID, &tickets.DeleteOptions{UnblockWaiting: true})
+			require.ErrorContains(t, err, "refused")
+			_, err = f.s.Get(f.ctx, f.blocker.ID)
+			require.NoError(t, err)
+			got, err := f.s.Get(f.ctx, f.w1.ID)
+			require.NoError(t, err)
+			assert.Len(t, got.BlockedBy, 1)
+		})
+	}
 }

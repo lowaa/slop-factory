@@ -22,9 +22,8 @@ func TestTheSafeDeletionSettingsAreOnUnlessTheFileTurnsThemOff(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, c.SafeLinkedDeletion())
 	assert.True(t, c.SafeGitHubDeletion())
-	assert.Equal(t, Setting{Key: KeySafeLinkedDeletion, Value: "true", Source: FromDefault, Note: "deleting a ticket others wait on is refused"}, setting(c, KeySafeLinkedDeletion))
-	assert.Equal(t, Setting{Key: KeySafeGitHubDeletion, Value: "true", Source: FromDefault,
-		Note: "deleting a GitHub issue's ticket is refused: close the issue on GitHub"}, setting(c, KeySafeGitHubDeletion))
+	assert.Equal(t, Setting{Key: KeySafeLinkedDeletion, Value: "true", Source: FromDefault}, setting(c, KeySafeLinkedDeletion), "a guard in place needs no note")
+	assert.Equal(t, Setting{Key: KeySafeGitHubDeletion, Value: "true", Source: FromDefault}, setting(c, KeySafeGitHubDeletion))
 
 	off, err := parse(t, "ticketing: {safe_linked_ticket_deletion: false, safe_github_backed_ticket_deletion: false}\n")
 	require.NoError(t, err)

@@ -77,6 +77,16 @@ $ slop-bot status
       "source": "default"
     },
     {
+      "key": "ticketing.safe_linked_ticket_deletion",
+      "value": "true",
+      "source": "default"
+    },
+    {
+      "key": "ticketing.safe_github_backed_ticket_deletion",
+      "value": "true",
+      "source": "default"
+    },
+    {
       "key": "web.enabled",
       "value": "false",
       "source": "default"
@@ -807,6 +817,16 @@ $ slop-bot status
     {
       "key": "ticketing.system",
       "value": "local",
+      "source": "default"
+    },
+    {
+      "key": "ticketing.safe_linked_ticket_deletion",
+      "value": "true",
+      "source": "default"
+    },
+    {
+      "key": "ticketing.safe_github_backed_ticket_deletion",
+      "value": "true",
       "source": "default"
     },
     {

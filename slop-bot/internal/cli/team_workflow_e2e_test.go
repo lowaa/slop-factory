@@ -41,7 +41,7 @@ func TestTheTeamWorkflowRunsFromEpicToClose(t *testing.T) {
 	e.h.ok(t, "ticket", "assign", filed.ID, "me")
 	dev := e.next("You are the dev for ticket " + filed.ID)
 	e.do(dev, fake.CmdTurnStart)
-	e.agent(dev, "review", "submit", "--pr", "https://example.test/pr/7", "--note", "form and route done")
+	e.agentOnceStarted(dev, "review", "submit", "--pr", "https://example.test/pr/7", "--note", "form and route done")
 	e.do(dev, fake.CmdTurnEnd)
 
 	reviewer := e.next("Review ticket " + filed.ID)
@@ -79,6 +79,23 @@ func TestTheTeamWorkflowRunsFromEpicToClose(t *testing.T) {
 	assert.Equal(t, "done", shown.Workflow.Stage)
 	child := e.h.ticket(t, "ticket", "show", filed.ID)
 	assert.Equal(t, "done", child.Status)
+}
+
+// agentOnceStarted is e.agent for a command that moves the agent (a review
+// hand-off), which is refused while its start is still settling: the
+// kick-off has landed, so the start is all but done, but nothing outside
+// the agents package can see the moment it is. The refusal says to try
+// again; it is tried a bounded number of times, each a whole CLI round trip.
+func (e *e2e) agentOnceStarted(s *fake.Session, args ...string) {
+	e.t.Helper()
+	for range 50 {
+		r := e.agentRun(s, args...)
+		if r.Code == 0 {
+			return
+		}
+		require.Contains(e.t, r.Stderr, "is starting or being resumed; try again in a moment", "slop-bot %v: %s%s", args, r.Stdout, r.Stderr)
+	}
+	e.t.Fatalf("slop-bot %v: the agent's start never settled", args)
 }
 
 // next is the next agent session the daemon starts, its kick-off checked

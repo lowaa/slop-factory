@@ -328,4 +328,20 @@ func TestDeletingAProjectedTicketLetsTheIssueBeImportedAgain(t *testing.T) {
 	again := importedWith(t, p, &tickets.NewTicket{Title: "from the issue"})
 	assert.Equal(t, tk.ID, again.ID)
 	assert.Empty(t, again.Comments, "a fresh history")
+
+	// A refused delete keeps the link.
+	require.ErrorIs(t, p.Delete(t.Context(), ident.AgentPrincipal("a-1", again.ID), again.ID, nil), tickets.ErrUserOnly)
+	_, ok = p.Link(again.ID)
+	assert.True(t, ok)
+}
+
+func TestOpenProjectionReportsUnreadableLinks(t *testing.T) {
+	t.Parallel()
+	opts := &local.Options{Path: filepath.Join(t.TempDir(), "remote.db"), Clock: clock.NewFake(t0), Logger: slog.New(slog.DiscardHandler)}
+	p, err := local.OpenProjection(t.Context(), opts)
+	require.NoError(t, err)
+	require.NoError(t, sqlitextest.Exec(t, p.DB(), `ALTER TABLE remote_tickets RENAME TO gone`))
+	require.NoError(t, p.Close())
+	_, err = local.OpenProjection(t.Context(), opts)
+	require.ErrorContains(t, err, "remote_tickets")
 }

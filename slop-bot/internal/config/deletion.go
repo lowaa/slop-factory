@@ -61,15 +61,15 @@ func (c *Config) deletionField(key string) *bool {
 	panic("config: no safe deletion setting " + strconv.Quote(key))
 }
 
-// deletionNote says what a safe deletion setting's value does.
+// deletionNote says what a safe deletion setting turned off does. On, the
+// default, needs no note: doctor and install list the settings with notes,
+// and a guard in place is nothing to look at.
 func deletionNote(key string, on bool) string {
 	switch {
-	case key == KeySafeLinkedDeletion && on:
-		return "deleting a ticket others wait on is refused"
+	case on:
+		return ""
 	case key == KeySafeLinkedDeletion:
 		return "deleting a ticket others wait on unblocks them"
-	case on:
-		return "deleting a GitHub issue's ticket is refused: close the issue on GitHub"
 	default:
 		return "deleting a GitHub issue's ticket deletes slop-bot's copy only"
 	}
