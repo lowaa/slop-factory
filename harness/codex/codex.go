@@ -109,6 +109,9 @@ func (h *Harness) bareCodec() *codec {
 // Start implements harness.AIHarness. A resume of a thread Codex has no
 // rollout for fails with ErrNoRollout, which is harness.ErrConversationGone.
 func (h *Harness) Start(ctx context.Context, ws *harness.Workspace, resume *harness.ConversationRef) (harness.Conversation, error) {
+	if err := harness.RefuseToolFree(Name, Driver, ws); err != nil {
+		return nil, err
+	}
 	bin, err := h.LookPath(Descriptor)
 	if err != nil {
 		return nil, err

@@ -100,6 +100,7 @@ func Run(t *testing.T, new func(t *testing.T) *Subject) {
 		"what a turn received is not undelivered":               testNothingUndelivered,
 		"a stop whose context ends while it waits forces it":    testStopEndedWhileWaiting,
 		"a let-go conversation is adopted where it was left":    testAdopt,
+		"a tool-free session is refused by a driver without it": testToolFreeRefused,
 	}
 	for name, fn := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -293,6 +294,23 @@ func testResumeMissing(t *testing.T, s *Subject) {
 	ref := &harness.ConversationRef{Harness: s.Harness.Name(), Driver: s.Harness.Driver(), ID: s.Puppet.Missing()}
 	_, err := s.Harness.Start(ctx, s.Workspace(t), ref)
 	require.ErrorIs(t, err, harness.ErrConversationGone)
+}
+
+// A driver that ignored ToolFree would hand its caller an agent with every
+// tool on. One that has the capability is tested where its harness can be
+// attacked (pi's tier 2 tests).
+func testToolFreeRefused(t *testing.T, s *Subject) {
+	if s.Harness.Capabilities().ToolFree {
+		t.Skip("the driver runs tool-free sessions")
+	}
+	ctx := ctxFor(t, s)
+	ws := *s.Workspace(t)
+	ws.ToolFree = true
+	conv, err := s.Harness.Start(ctx, &ws, nil)
+	if conv != nil {
+		t.Cleanup(func() { _ = conv.Stop(context.Background(), true) })
+	}
+	require.ErrorIs(t, err, harness.ErrToolFree)
 }
 
 func testCrash(t *testing.T, s *Subject) {

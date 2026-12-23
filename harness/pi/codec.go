@@ -36,6 +36,8 @@ type codec struct {
 	answered func(text, disposition string)
 	id       string
 	resumed  bool
+	// toolFree holds the session to harness.Workspace.ToolFree.
+	toolFree bool
 	log      *slog.Logger
 	request  atomic.Int64
 
@@ -93,13 +95,40 @@ type stateData struct {
 // prints nothing until asked, so the answer is the handshake. It also
 // re-checks the session id pi opened.
 func (c *codec) Open(ctx context.Context, w *rpcdriver.Wire, next func(context.Context) ([]byte, error)) (string, error) {
-	if err := write(w, command{ID: handshakeID, Type: "get_state"}); err != nil {
+	r, err := c.ask(ctx, w, next, handshakeID, "get_state")
+	if err != nil {
 		return "", err
+	}
+	if err := c.checkState(r); err != nil {
+		return "", err
+	}
+	if c.toolFree {
+		r, err := c.ask(ctx, w, next, commandsID, "get_commands")
+		if err != nil {
+			return "", err
+		}
+		if err := checkNoCommands(r); err != nil {
+			return "", err
+		}
+	}
+	return c.id, nil
+}
+
+// ask sends the command kind as id, during the handshake, and waits for its
+// answer. No run has started, so no other record matters yet.
+func (c *codec) ask(ctx context.Context, w *rpcdriver.Wire, next func(context.Context) ([]byte, error), id, kind string) (*record, error) {
+	if err := write(w, command{ID: id, Type: kind}); err != nil {
+		return nil, err
 	}
 	for {
 		line, err := next(ctx)
 		if err != nil {
-			return "", err
+			return nil, err
+		}
+		if c.toolFree {
+			if err := breach(line); err != nil {
+				return nil, err
+			}
 		}
 		var r record
 		if err := json.Unmarshal(line, &r); err != nil {
@@ -109,17 +138,13 @@ func (c *codec) Open(ctx context.Context, w *rpcdriver.Wire, next func(context.C
 			// One of the user's extensions may open a dialog at session start,
 			// before pi answers; unanswered, it would block.
 			if err := c.cancelDialog(&r, w); err != nil {
-				return "", err
+				return nil, err
 			}
 			continue
 		}
-		if r.Type != "response" || r.ID != handshakeID {
-			continue // no run has started, so no other record matters yet
+		if r.Type == "response" && r.ID == id {
+			return &r, nil
 		}
-		if err := c.checkState(&r); err != nil {
-			return "", err
-		}
-		return c.id, nil
 	}
 }
 
@@ -168,6 +193,11 @@ func (c *codec) Send(_ context.Context, w *rpcdriver.Wire, msg *harness.Message,
 	// The harness treats a prompt arriving after the turn as new work.
 	if msg.MidTurnOnly {
 		return nil
+	}
+	if c.toolFree {
+		if err := readable(msg); err != nil {
+			return err
+		}
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -270,6 +300,11 @@ type disposition struct {
 // jscpd:ignore-start -- the Codec interface's Decode and its one shared
 // call (rpcdriver.DecodeKnown), which every JSON codec opens with.
 func (c *codec) Decode(line []byte, w *rpcdriver.Wire) ([]harness.Event, error) {
+	if c.toolFree {
+		if err := breach(line); err != nil {
+			return nil, err
+		}
+	}
 	var r record
 	if err := rpcdriver.DecodeKnown(line, w, &r, func() string { return r.Type }, knownRecords); err != nil {
 		return nil, err

@@ -10,6 +10,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/lowaa/slop-factory/harness/transcript"
@@ -141,6 +142,10 @@ var (
 	// the harness has no record of it any more. Resuming again can't help,
 	// unlike a harness that crashed on the way up.
 	ErrConversationGone = errors.New("harness: the conversation to resume is gone")
+	// ErrToolFree means a session can't be held to Workspace.ToolFree.
+	// Start returns it with nothing sent to the model; Exited carries it for
+	// a session ended because something ran in it after all.
+	ErrToolFree = errors.New("harness: the session can't be kept free of tools")
 )
 
 // Capabilities are what a harness's driver can do, so the core picks the best
@@ -159,6 +164,9 @@ type Capabilities struct {
 	// Joinable means a person attaches by joining the running session
 	// (AttachPlan's Join), rather than having it handed over.
 	Joinable bool
+	// ToolFree means Start honours Workspace.ToolFree. Without it, Start
+	// refuses such a workspace with ErrToolFree.
+	ToolFree bool
 }
 
 // ConversationRef is enough to resume a conversation later.
@@ -207,6 +215,23 @@ type Workspace struct {
 	Env map[string]string
 	// APIKeyOptIn lets the harness's API key variables through.
 	APIKeyOptIn bool
+	// ToolFree asks for a session that can only read and write text: no
+	// tools, and none of the user's extensions, skills or prompt templates,
+	// so nothing in a message can make the harness act. Start fails with
+	// ErrToolFree rather than run a session it can't hold to that, and
+	// nobody can attach to one: a harness's TUI runs shell commands for
+	// whoever is at it. It isn't a sandbox: the harness still runs as the
+	// user, on the user's own configuration.
+	ToolFree bool
+}
+
+// RefuseToolFree is ErrToolFree if ws asks for a tool-free session: the
+// check a driver that can't run one makes before it launches anything.
+func RefuseToolFree(name, driver string, ws *Workspace) error {
+	if !ws.ToolFree {
+		return nil
+	}
+	return fmt.Errorf("%w: %s/%s can't turn its tools off", ErrToolFree, name, driver)
 }
 
 // AttachKind is how attach takes a conversation over.
