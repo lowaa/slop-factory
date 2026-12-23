@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"connectrpc.com/connect"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -17,6 +16,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness/fake"
 	webv1 "github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1"
 	"github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1/webv1connect"
+	"github.com/lowaa/slop-factory/slop-bot/internal/webapi/webapitest"
 )
 
 func TestMediaAcrossCLIAndRestart(t *testing.T) {
@@ -60,18 +60,17 @@ func TestMediaAcrossCLIAndRestart(t *testing.T) {
 	e.stop()
 	startDaemon(t, e.h)
 	base = "http://" + e.h.built.Load().WebAddr()
-	rpc := webv1connect.NewMediaServiceClient(client, base+"/api")
-	list := connect.NewRequest(&webv1.ListMediaRequest{Ticket: ticket.ID})
-	list.Header().Set("Origin", base)
+	rpc := webv1connect.NewMediaServiceClient(webapitest.Client(client, base))
+	list := &webv1.ListMediaRequest{Ticket: ticket.ID}
 	rows, err := rpc.ListMedia(ctx, list)
 	require.NoError(t, err)
-	require.Len(t, rows.Msg.Items, 2)
-	assert.Equal(t, first.ID, rows.Msg.Items[0].Id)
-	assert.Equal(t, second.ID, rows.Msg.Items[1].Id)
-	assert.Equal(t, first.ID, rows.Msg.Items[1].Series)
-	assert.Equal(t, int64(2), rows.Msg.Items[1].Revision)
-	assert.Equal(t, first.Agent, rows.Msg.Items[0].Agent)
-	assert.Equal(t, input.Sha256, rows.Msg.Items[0].Sha256)
+	require.Len(t, rows.Items, 2)
+	assert.Equal(t, first.ID, rows.Items[0].Id)
+	assert.Equal(t, second.ID, rows.Items[1].Id)
+	assert.Equal(t, first.ID, rows.Items[1].Series)
+	assert.Equal(t, int64(2), rows.Items[1].Revision)
+	assert.Equal(t, first.Agent, rows.Items[0].Agent)
+	assert.Equal(t, input.Sha256, rows.Items[0].Sha256)
 	for route, want := range map[string]int{
 		"tickets/" + ticket.ID + "/" + first.ID: http.StatusOK,
 		"attachments/" + input.Id:               http.StatusOK,

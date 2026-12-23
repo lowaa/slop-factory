@@ -5,7 +5,7 @@ import (
 	"sync"
 	"testing"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -20,9 +20,9 @@ import (
 
 func (b *browser) detail(t *testing.T, id string) *pb.GetTicketResponse {
 	t.Helper()
-	resp, err := b.GetTicket(t.Context(), connect.NewRequest(&pb.GetTicketRequest{Id: id}))
+	resp, err := b.GetTicket(t.Context(), &pb.GetTicketRequest{Id: id})
 	require.NoError(t, err)
-	return resp.Msg
+	return resp
 }
 
 func TestWebRetry(t *testing.T) {
@@ -35,26 +35,26 @@ func TestWebRetry(t *testing.T) {
 	var wg sync.WaitGroup
 	for range 3 {
 		wg.Go(func() {
-			out, err := b.CreateTicket(ctx, connect.NewRequest(in))
+			out, err := b.CreateTicket(ctx, in)
 			if assert.NoError(t, err) {
-				assert.Equal(t, "2", out.Msg.Id)
+				assert.Equal(t, "2", out.Id)
 			}
 		})
 	}
 	wg.Wait()
 	comment := &pb.CommentTicketRequest{RequestId: "comment", Id: "2", Body: "notes"}
-	posted, err := b.CommentTicket(ctx, connect.NewRequest(comment))
+	posted, err := b.CommentTicket(ctx, comment)
 	require.NoError(t, err)
 	require.NoError(t, b.stop())
 	b = openBrowser(t, p)
-	out, err := b.CreateTicket(ctx, connect.NewRequest(in))
+	out, err := b.CreateTicket(ctx, in)
 	require.NoError(t, err)
-	require.Equal(t, "2", out.Msg.Id)
-	retry, err := b.CommentTicket(ctx, connect.NewRequest(comment))
+	require.Equal(t, "2", out.Id)
+	retry, err := b.CommentTicket(ctx, comment)
 	require.NoError(t, err)
-	assert.Equal(t, posted.Msg.Id, retry.Msg.Id)
+	assert.Equal(t, posted.Id, retry.Id)
 	in.Title = "different"
-	_, err = b.CreateTicket(ctx, connect.NewRequest(in))
+	_, err = b.CreateTicket(ctx, in)
 	assert.Equal(t, connect.CodeAborted, connect.CodeOf(err))
 	assert.Len(t, b.dashboard(t).Queue, 2)
 	cli, err := control.Call(ctx, b.cli, api.GetTicketRoute, &api.None{}, control.Params("2"))
@@ -84,7 +84,7 @@ func TestWebEdits(t *testing.T) {
 	version := b.detail(t, id).Ticket.Version
 	require.NotEmpty(t, version)
 	request := &pb.EditTicketRequest{Id: id, Version: version, Title: new("edited"), Body: new("details"), Status: new("open"), Repos: &pb.Repositories{Names: []string{"demo"}}, Spec: &pb.Spec{Harness: "codex"}, AutoMerge: new(true), Background: new(true), Needs: &pb.Needs{Labels: []string{"gpu"}}}
-	_, err := b.EditTicket(ctx, connect.NewRequest(request))
+	_, err := b.EditTicket(ctx, request)
 	require.NoError(t, err)
 	detail := b.detail(t, id)
 	assert.Equal(t, "edited", detail.Ticket.Title)
@@ -93,24 +93,24 @@ func TestWebEdits(t *testing.T) {
 	assert.Equal(t, "codex", detail.Ticket.Spec.Harness)
 	assert.True(t, detail.Ticket.AutoMerge && detail.Ticket.Background)
 	assert.Equal(t, []string{"gpu"}, detail.Ticket.Needs)
-	_, err = b.AssignTicket(ctx, connect.NewRequest(&pb.AssignTicketRequest{Id: id, Version: version, Assignee: "other"}))
+	_, err = b.AssignTicket(ctx, &pb.AssignTicketRequest{Id: id, Version: version, Assignee: "other"})
 	assert.Equal(t, connect.CodeAborted, connect.CodeOf(err))
-	_, err = b.AssignTicket(ctx, connect.NewRequest(&pb.AssignTicketRequest{Id: id, Version: detail.Ticket.Version, Assignee: "other"}))
+	_, err = b.AssignTicket(ctx, &pb.AssignTicketRequest{Id: id, Version: detail.Ticket.Version, Assignee: "other"})
 	require.NoError(t, err)
 	assert.Equal(t, "other", b.detail(t, id).Ticket.Assignee)
 	request.Version = b.detail(t, id).Ticket.Version
 	_, err = control.Call(ctx, b.cli, api.UpdateTicketRoute, &api.TicketChange{Title: new("CLI")}, control.Params(id))
 	require.NoError(t, err)
-	_, err = b.EditTicket(ctx, connect.NewRequest(request))
+	_, err = b.EditTicket(ctx, request)
 	assert.Equal(t, connect.CodeAborted, connect.CodeOf(err))
 	assert.Equal(t, "CLI", b.detail(t, id).Ticket.Title)
 	edge := &pb.ChangeBlockerRequest{Id: id, Blocker: first}
-	_, err = b.ChangeBlocker(ctx, connect.NewRequest(edge))
+	_, err = b.ChangeBlocker(ctx, edge)
 	require.NoError(t, err)
-	_, err = b.ChangeBlocker(ctx, connect.NewRequest(&pb.ChangeBlockerRequest{Id: first, Blocker: id}))
+	_, err = b.ChangeBlocker(ctx, &pb.ChangeBlockerRequest{Id: first, Blocker: id})
 	require.ErrorContains(t, err, "cycle")
 	edge.Remove = true
-	_, err = b.ChangeBlocker(ctx, connect.NewRequest(edge))
+	_, err = b.ChangeBlocker(ctx, edge)
 	require.NoError(t, err)
 	assert.Empty(t, b.detail(t, id).AllBlockers)
 }
@@ -119,28 +119,28 @@ func TestWebRefusals(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	b := openBrowser(t, testPaths(t))
-	_, err := b.CreateTicket(ctx, connect.NewRequest(&pb.CreateTicketRequest{RequestId: "bad", Title: "example", Spec: &pb.Spec{Harness: "canary"}}))
+	_, err := b.CreateTicket(ctx, &pb.CreateTicketRequest{RequestId: "bad", Title: "example", Spec: &pb.Spec{Harness: "canary"}})
 	require.ErrorContains(t, err, "unavailable")
 	assert.NotContains(t, err.Error(), "canary")
-	_, err = b.CreateTicket(ctx, connect.NewRequest(&pb.CreateTicketRequest{RequestId: "bad", Title: "example", Spec: &pb.Spec{Harness: "canary"}}))
+	_, err = b.CreateTicket(ctx, &pb.CreateTicketRequest{RequestId: "bad", Title: "example", Spec: &pb.Spec{Harness: "canary"}})
 	require.ErrorContains(t, err, "unconfirmed")
 	assert.Equal(t, connect.CodeAlreadyExists, connect.CodeOf(err))
-	_, err = b.CreateTicket(ctx, connect.NewRequest(&pb.CreateTicketRequest{Title: "no key"}))
+	_, err = b.CreateTicket(ctx, &pb.CreateTicketRequest{Title: "no key"})
 	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
-	_, err = b.CommentTicket(ctx, connect.NewRequest(&pb.CommentTicketRequest{RequestId: "missing", Id: "missing", Body: "notes"}))
+	_, err = b.CommentTicket(ctx, &pb.CommentTicketRequest{RequestId: "missing", Id: "missing", Body: "notes"})
 	assert.Equal(t, connect.CodeNotFound, connect.CodeOf(err))
 	id := b.file(t, &api.NewTicket{Title: "test"})
-	_, err = b.AssignTicket(ctx, connect.NewRequest(&pb.AssignTicketRequest{Id: id, Assignee: "me"}))
+	_, err = b.AssignTicket(ctx, &pb.AssignTicketRequest{Id: id, Assignee: "me"})
 	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
 	_, err = control.Call(ctx, b.cli, api.UpdateTicketRoute, &api.TicketChange{Status: new("discussion")}, control.Params(id))
 	require.NoError(t, err)
 	d := b.detail(t, id)
 	assert.Empty(t, d.Transitions)
-	_, err = b.EditTicket(ctx, connect.NewRequest(&pb.EditTicketRequest{Id: id, Version: d.Ticket.Version, Status: new("open")}))
+	_, err = b.EditTicket(ctx, &pb.EditTicketRequest{Id: id, Version: d.Ticket.Version, Status: new("open")})
 	assert.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
-	_, err = b.EditTicket(ctx, connect.NewRequest(&pb.EditTicketRequest{Id: id, Version: d.Ticket.Version, Spec: &pb.Spec{Harness: "absent"}}))
+	_, err = b.EditTicket(ctx, &pb.EditTicketRequest{Id: id, Version: d.Ticket.Version, Spec: &pb.Spec{Harness: "absent"}})
 	assert.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
-	_, err = b.EditTicket(ctx, connect.NewRequest(&pb.EditTicketRequest{Id: id, Version: d.Ticket.Version, Spec: &pb.Spec{Harness: "claude-code", Effort: "absent"}}))
+	_, err = b.EditTicket(ctx, &pb.EditTicketRequest{Id: id, Version: d.Ticket.Version, Spec: &pb.Spec{Harness: "claude-code", Effort: "absent"}})
 	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
 	assert.Equal(t, "discussion", b.detail(t, id).Ticket.Status)
 }
@@ -157,20 +157,20 @@ func TestWebConcurrency(t *testing.T) {
 	}
 	before := current()
 	change := &pb.ChangeConcurrencyRequest{Expected: before, Value: new(int32(2))}
-	_, err := b.ChangeConcurrency(ctx, connect.NewRequest(change))
+	_, err := b.ChangeConcurrency(ctx, change)
 	require.NoError(t, err)
 	assert.Equal(t, "override", current().Source)
 	_, err = control.Call(ctx, b.cli, api.SetConcurrencyRoute, &api.ConcurrencySet{Set: map[string]int{config.KeyMaxActive: 3}})
 	require.NoError(t, err)
-	_, err = b.ChangeConcurrency(ctx, connect.NewRequest(change))
+	_, err = b.ChangeConcurrency(ctx, change)
 	assert.Equal(t, connect.CodeAborted, connect.CodeOf(err))
 	assert.Equal(t, "3", current().Value)
 	change.Expected = current()
 	change.Value = nil
-	_, err = b.ChangeConcurrency(ctx, connect.NewRequest(change))
+	_, err = b.ChangeConcurrency(ctx, change)
 	require.NoError(t, err)
 	assert.Equal(t, before.Value, current().Value)
-	_, err = b.ChangeConcurrency(ctx, connect.NewRequest(&pb.ChangeConcurrencyRequest{Expected: &pb.ConcurrencySetting{Key: "private"}}))
+	_, err = b.ChangeConcurrency(ctx, &pb.ChangeConcurrencyRequest{Expected: &pb.ConcurrencySetting{Key: "private"}})
 	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
 }
 
@@ -190,16 +190,16 @@ func TestWebHandover(t *testing.T) {
 	require.NoError(t, err)
 	d := b.detail(t, id)
 	require.Len(t, d.Agents, 1)
-	_, err = b.EditTicket(ctx, connect.NewRequest(&pb.EditTicketRequest{Id: id, Version: d.Ticket.Version, Spec: &pb.Spec{Harness: "codex"}}))
+	_, err = b.EditTicket(ctx, &pb.EditTicketRequest{Id: id, Version: d.Ticket.Version, Spec: &pb.Spec{Harness: "codex"}})
 	require.ErrorContains(t, err, "handover")
 	move := &pb.MoveTicketRequest{Id: id, Version: d.Ticket.Version, Agent: "stale", Spec: &pb.Spec{Harness: "codex"}}
-	_, err = b.MoveTicket(ctx, connect.NewRequest(move))
+	_, err = b.MoveTicket(ctx, move)
 	require.ErrorContains(t, err, "cannot hand over")
 	move.Agent = d.Agents[0].Id
 	// The session has its brief before the agent's start settles, and until
 	// then a move is refused.
 	for {
-		_, err = b.MoveTicket(ctx, connect.NewRequest(move))
+		_, err = b.MoveTicket(ctx, move)
 		if err == nil || !strings.Contains(err.Error(), "cannot hand over") {
 			break
 		}
@@ -207,10 +207,10 @@ func TestWebHandover(t *testing.T) {
 	require.ErrorContains(t, err, "Plan limits")
 	move.Spec = &pb.Spec{Harness: "claude-code", Model: "replacement"}
 	move.Version = "stale"
-	_, err = b.MoveTicket(ctx, connect.NewRequest(move))
+	_, err = b.MoveTicket(ctx, move)
 	require.Equal(t, connect.CodeAborted, connect.CodeOf(err))
 	move.Version = d.Ticket.Version
-	_, err = b.MoveTicket(ctx, connect.NewRequest(move))
+	_, err = b.MoveTicket(ctx, move)
 	require.NoError(t, err)
 	assert.Equal(t, "replacement", b.detail(t, id).Ticket.Spec.Model)
 }
@@ -230,20 +230,20 @@ func TestWebDeletionSafety(t *testing.T) {
 	assert.True(t, before.On)
 	assert.Equal(t, "default", before.Source)
 	change := &pb.ChangeDeletionSafetyRequest{Expected: before, On: new(false)}
-	_, err := b.ChangeDeletionSafety(ctx, connect.NewRequest(change))
+	_, err := b.ChangeDeletionSafety(ctx, change)
 	require.NoError(t, err)
 	now := current()
 	assert.False(t, now.On)
 	assert.Equal(t, "override", now.Source)
 	assert.False(t, b.d.live.Current().SafeLinkedDeletion(), "in force for the next delete")
 
-	_, err = b.ChangeDeletionSafety(ctx, connect.NewRequest(change))
+	_, err = b.ChangeDeletionSafety(ctx, change)
 	assert.Equal(t, connect.CodeAborted, connect.CodeOf(err), "stale")
-	_, err = b.ChangeDeletionSafety(ctx, connect.NewRequest(&pb.ChangeDeletionSafetyRequest{Expected: current()}))
+	_, err = b.ChangeDeletionSafety(ctx, &pb.ChangeDeletionSafetyRequest{Expected: current()})
 	require.NoError(t, err)
 	now = current()
 	assert.True(t, now.On, "put back")
 	assert.Equal(t, "default", now.Source)
-	_, err = b.ChangeDeletionSafety(ctx, connect.NewRequest(&pb.ChangeDeletionSafetyRequest{Expected: &pb.DeletionSetting{Key: "private"}}))
+	_, err = b.ChangeDeletionSafety(ctx, &pb.ChangeDeletionSafetyRequest{Expected: &pb.DeletionSetting{Key: "private"}})
 	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
 }

@@ -6,11 +6,11 @@ import (
 	"encoding/hex"
 	"errors"
 
-	"connectrpc.com/connect"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/transcript"
 	"github.com/lowaa/slop-factory/slop-bot/internal/transcript/store"
 	pb "github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1"
+	"github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1/webv1connect"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 	"google.golang.org/protobuf/proto"
@@ -66,13 +66,13 @@ func valid(c *pb.TranscriptCursor, id string, es []transcript.Entry) bool {
 
 func ended(a *state.Agent) bool { return a.EndedAt != nil || a.State.Ends() }
 
-func (s *Service) GetTranscript(ctx context.Context, r *connect.Request[pb.GetTranscriptRequest]) (*connect.Response[pb.GetTranscriptResponse], error) {
-	id := r.Msg.Agent
+func (s *Service) GetTranscript(ctx context.Context, r *pb.GetTranscriptRequest) (*pb.GetTranscriptResponse, error) {
+	id := r.Agent
 	a, err := s.Agents.Get(ctx, ident.AgentID(id))
 	if err != nil {
 		return nil, rpcError(err)
 	}
-	es, start, err := s.page(ctx, a, r.Msg)
+	es, start, err := s.page(ctx, a, r)
 	if err != nil {
 		return nil, rpcError(err)
 	}
@@ -83,7 +83,7 @@ func (s *Service) GetTranscript(ctx context.Context, r *connect.Request[pb.GetTr
 	if start > 0 {
 		out.Older = cursor(id, out.Entries[0])
 	}
-	return connect.NewResponse(out), nil
+	return out, nil
 }
 
 // page is the entries asked for, and how many come before them.
@@ -121,11 +121,11 @@ type tail struct {
 	agent  *state.Agent
 	reader *store.Follower
 	after  *pb.TranscriptCursor
-	stream *connect.ServerStream[pb.FollowTranscriptResponse]
+	stream webv1connect.WebServiceFollowTranscriptServerStream
 }
 
-func (s *Service) FollowTranscript(ctx context.Context, r *connect.Request[pb.FollowTranscriptRequest], stream *connect.ServerStream[pb.FollowTranscriptResponse]) error {
-	after := r.Msg.After
+func (s *Service) FollowTranscript(ctx context.Context, r *pb.FollowTranscriptRequest, stream webv1connect.WebServiceFollowTranscriptServerStream) error {
+	after := r.After
 	if after.GetAgent() == "" {
 		return rpcError(tickets.ErrInvalid)
 	}

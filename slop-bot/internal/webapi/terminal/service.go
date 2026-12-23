@@ -10,9 +10,10 @@ import (
 	"sync"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/coder/websocket"
 	"github.com/lowaa/go-server-kit/clock"
+	"github.com/lowaa/go-server-kit/web/rpc"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	pb "github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1"
@@ -42,14 +43,14 @@ type upgrade struct {
 	until  time.Time
 }
 
-func (t *Terminals) GetTerminal(ctx context.Context, r *connect.Request[pb.GetTerminalRequest]) (*connect.Response[pb.GetTerminalResponse], error) {
-	id := ident.AgentID(r.Msg.Agent)
+func (t *Terminals) GetTerminal(ctx context.Context, r *pb.GetTerminalRequest) (*pb.GetTerminalResponse, error) {
+	id := ident.AgentID(r.Agent)
 	target, err := t.Agents.Terminal(ctx, id)
 	if errors.Is(err, state.ErrNotFound) {
-		return nil, connect.NewError(connect.CodeNotFound, errors.New("worker not found"))
+		return nil, connect.NewError(connect.CodeNotFound, "worker not found")
 	}
 	if err != nil {
-		return nil, connect.NewError(connect.CodeUnavailable, errors.New("worker unavailable"))
+		return nil, connect.NewError(connect.CodeUnavailable, "worker unavailable")
 	}
 	out := &pb.GetTerminalResponse{State: string(target.State), Mode: target.Mode}
 	switch {
@@ -57,13 +58,13 @@ func (t *Terminals) GetTerminal(ctx context.Context, r *connect.Request[pb.GetTe
 		out.Holder = "web"
 	case target.Holder != "":
 		out.Holder = "cli"
-	case r.Msg.Prepare && target.Mode != "":
-		out.Protocol = t.prepare(&upgrade{id: id, target: target, origin: r.Header().Get("Origin")})
+	case r.Prepare && target.Mode != "":
+		out.Protocol = t.prepare(&upgrade{id: id, target: target, origin: rpc.CallFrom(ctx).Header("Origin")})
 		if out.Protocol == "" {
-			return nil, connect.NewError(connect.CodeResourceExhausted, errors.New("too many pending terminals"))
+			return nil, connect.NewError(connect.CodeResourceExhausted, "too many pending terminals")
 		}
 	}
-	return connect.NewResponse(out), nil
+	return out, nil
 }
 
 func (t *Terminals) prepare(u *upgrade) string {

@@ -80,13 +80,15 @@ func newServer(ctx context.Context, ln net.Listener, feed Feed, exposed bool, ex
 			BaseContext:       func(net.Listener) context.Context { return ctx },
 		},
 	}
-	s.http.Handler = handler(&service{
+	svc := &service{
 		Service: &s.Reads, Terminals: &s.Terminals, chats: &s.Chat, retention: &s.Retention, commands: &s.Management,
 		actions: &s.Actions, files: &s.Media, feed: feed,
 		exposed: exposed, externalOrigin: externalOrigin,
 		legacy: func() func(http.ResponseWriter, *http.Request) bool { return s.Legacy },
 		admit:  s.admit,
-	}, logger)
+	}
+	s.http.Handler = handler(svc, logger)
+	s.http.RegisterOnShutdown(svc.rpcs.EndStreams)
 	return s
 }
 

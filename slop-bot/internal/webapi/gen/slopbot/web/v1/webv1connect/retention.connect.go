@@ -5,134 +5,131 @@
 package webv1connect
 
 import (
-	connect "connectrpc.com/connect"
+	connect "connectrpc.com/connect/v2"
 	context "context"
-	errors "errors"
 	v1 "github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1"
-	http "net/http"
-	strings "strings"
+	sync "sync"
 )
-
-// This is a compile-time assertion to ensure that this generated file and the connect package are
-// compatible. If you get a compiler error that this constant is not defined, this code was
-// generated with a version of connect newer than the one compiled into your binary. You can fix the
-// problem by either regenerating this code with an older version of connect or updating the connect
-// version compiled into your binary.
-const _ = connect.IsAtLeastVersion1_13_0
 
 const (
 	// RetentionServiceName is the fully-qualified name of the RetentionService service.
 	RetentionServiceName = "slopbot.web.v1.RetentionService"
 )
 
-// These constants are the fully-qualified names of the RPCs defined in this package. They're
-// exposed at runtime as Spec.Procedure and as the final two segments of the HTTP route.
+// These constants are the procedure names of the RPCs defined in this package. They're exposed at
+// runtime as Spec.Procedure and as the final two segments of the HTTP route.
 //
 // Note that these are different from the fully-qualified method names used by
 // google.golang.org/protobuf/reflect/protoreflect. To convert from these constants to
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
-	// RetentionServicePreviewRetentionProcedure is the fully-qualified name of the RetentionService's
+	// RetentionServicePreviewRetentionProcedure is the procedure name of the RetentionService's
 	// PreviewRetention RPC.
 	RetentionServicePreviewRetentionProcedure = "/slopbot.web.v1.RetentionService/PreviewRetention"
-	// RetentionServiceConfirmRetentionProcedure is the fully-qualified name of the RetentionService's
+	// RetentionServiceConfirmRetentionProcedure is the procedure name of the RetentionService's
 	// ConfirmRetention RPC.
 	RetentionServiceConfirmRetentionProcedure = "/slopbot.web.v1.RetentionService/ConfirmRetention"
 )
 
+var (
+	retentionServicePreviewRetentionSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_web_v1_retention_proto.Services().ByName("RetentionService").Methods().ByName("PreviewRetention"),
+			Procedure:  RetentionServicePreviewRetentionProcedure,
+		}
+	})
+	retentionServiceConfirmRetentionSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_slopbot_web_v1_retention_proto.Services().ByName("RetentionService").Methods().ByName("ConfirmRetention"),
+			Procedure:  RetentionServiceConfirmRetentionProcedure,
+		}
+	})
+)
+
 // RetentionServiceClient is a client for the slopbot.web.v1.RetentionService service.
 type RetentionServiceClient interface {
-	PreviewRetention(context.Context, *connect.Request[v1.PreviewRetentionRequest]) (*connect.Response[v1.PreviewRetentionResponse], error)
-	ConfirmRetention(context.Context, *connect.Request[v1.ConfirmRetentionRequest]) (*connect.Response[v1.ConfirmRetentionResponse], error)
+	PreviewRetention(context.Context, *v1.PreviewRetentionRequest) (*v1.PreviewRetentionResponse, error)
+	ConfirmRetention(context.Context, *v1.ConfirmRetentionRequest) (*v1.ConfirmRetentionResponse, error)
 }
 
-// NewRetentionServiceClient constructs a client for the slopbot.web.v1.RetentionService service. By
-// default, it uses the Connect protocol with the binary Protobuf Codec, asks for gzipped responses,
-// and sends uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the
-// connect.WithGRPC() or connect.WithGRPCWeb() options.
-//
-// The URL supplied here should be the base URL for the Connect or gRPC server (for example,
-// http://api.acme.com or https://acme.com/grpc).
-func NewRetentionServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) RetentionServiceClient {
-	baseURL = strings.TrimRight(baseURL, "/")
-	retentionServiceMethods := v1.File_slopbot_web_v1_retention_proto.Services().ByName("RetentionService").Methods()
-	return &retentionServiceClient{
-		previewRetention: connect.NewClient[v1.PreviewRetentionRequest, v1.PreviewRetentionResponse](
-			httpClient,
-			baseURL+RetentionServicePreviewRetentionProcedure,
-			connect.WithSchema(retentionServiceMethods.ByName("PreviewRetention")),
-			connect.WithClientOptions(opts...),
-		),
-		confirmRetention: connect.NewClient[v1.ConfirmRetentionRequest, v1.ConfirmRetentionResponse](
-			httpClient,
-			baseURL+RetentionServiceConfirmRetentionProcedure,
-			connect.WithSchema(retentionServiceMethods.ByName("ConfirmRetention")),
-			connect.WithClientOptions(opts...),
-		),
-	}
-}
-
-// retentionServiceClient implements RetentionServiceClient.
-type retentionServiceClient struct {
-	previewRetention *connect.Client[v1.PreviewRetentionRequest, v1.PreviewRetentionResponse]
-	confirmRetention *connect.Client[v1.ConfirmRetentionRequest, v1.ConfirmRetentionResponse]
-}
-
-// PreviewRetention calls slopbot.web.v1.RetentionService.PreviewRetention.
-func (c *retentionServiceClient) PreviewRetention(ctx context.Context, req *connect.Request[v1.PreviewRetentionRequest]) (*connect.Response[v1.PreviewRetentionResponse], error) {
-	return c.previewRetention.CallUnary(ctx, req)
-}
-
-// ConfirmRetention calls slopbot.web.v1.RetentionService.ConfirmRetention.
-func (c *retentionServiceClient) ConfirmRetention(ctx context.Context, req *connect.Request[v1.ConfirmRetentionRequest]) (*connect.Response[v1.ConfirmRetentionResponse], error) {
-	return c.confirmRetention.CallUnary(ctx, req)
+// NewRetentionServiceClient constructs a client for the slopbot.web.v1.RetentionService service.
+// Multiple service clients may share a single connect.Client.
+func NewRetentionServiceClient(client *connect.Client) RetentionServiceClient {
+	return &retentionServiceClient{client: client}
 }
 
 // RetentionServiceHandler is an implementation of the slopbot.web.v1.RetentionService service.
 type RetentionServiceHandler interface {
-	PreviewRetention(context.Context, *connect.Request[v1.PreviewRetentionRequest]) (*connect.Response[v1.PreviewRetentionResponse], error)
-	ConfirmRetention(context.Context, *connect.Request[v1.ConfirmRetentionRequest]) (*connect.Response[v1.ConfirmRetentionResponse], error)
+	PreviewRetention(context.Context, *v1.PreviewRetentionRequest) (*v1.PreviewRetentionResponse, error)
+	ConfirmRetention(context.Context, *v1.ConfirmRetentionRequest) (*v1.ConfirmRetentionResponse, error)
 }
 
-// NewRetentionServiceHandler builds an HTTP handler from the service implementation. It returns the
-// path on which to mount the handler and the handler itself.
-//
-// By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
-// and JSON codecs. They also support gzip compression.
-func NewRetentionServiceHandler(svc RetentionServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
-	retentionServiceMethods := v1.File_slopbot_web_v1_retention_proto.Services().ByName("RetentionService").Methods()
-	retentionServicePreviewRetentionHandler := connect.NewUnaryHandler(
-		RetentionServicePreviewRetentionProcedure,
-		svc.PreviewRetention,
-		connect.WithSchema(retentionServiceMethods.ByName("PreviewRetention")),
-		connect.WithHandlerOptions(opts...),
+// RegisterRetentionServiceHandler registers svc as the slopbot.web.v1.RetentionService
+// implementation on server.
+func RegisterRetentionServiceHandler(server *connect.Server, svc RetentionServiceHandler) {
+	adapter := retentionServiceHandler{svc: svc}
+	server.Register(
+		connect.Method{Spec: retentionServicePreviewRetentionSpec(), Handler: adapter.previewRetention},
+		connect.Method{Spec: retentionServiceConfirmRetentionSpec(), Handler: adapter.confirmRetention},
 	)
-	retentionServiceConfirmRetentionHandler := connect.NewUnaryHandler(
-		RetentionServiceConfirmRetentionProcedure,
-		svc.ConfirmRetention,
-		connect.WithSchema(retentionServiceMethods.ByName("ConfirmRetention")),
-		connect.WithHandlerOptions(opts...),
-	)
-	return "/slopbot.web.v1.RetentionService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case RetentionServicePreviewRetentionProcedure:
-			retentionServicePreviewRetentionHandler.ServeHTTP(w, r)
-		case RetentionServiceConfirmRetentionProcedure:
-			retentionServiceConfirmRetentionHandler.ServeHTTP(w, r)
-		default:
-			http.NotFound(w, r)
-		}
-	})
 }
 
 // UnimplementedRetentionServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedRetentionServiceHandler struct{}
 
-func (UnimplementedRetentionServiceHandler) PreviewRetention(context.Context, *connect.Request[v1.PreviewRetentionRequest]) (*connect.Response[v1.PreviewRetentionResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.web.v1.RetentionService.PreviewRetention is not implemented"))
+func (UnimplementedRetentionServiceHandler) PreviewRetention(context.Context, *v1.PreviewRetentionRequest) (*v1.PreviewRetentionResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.web.v1.RetentionService.PreviewRetention is not implemented")
 }
 
-func (UnimplementedRetentionServiceHandler) ConfirmRetention(context.Context, *connect.Request[v1.ConfirmRetentionRequest]) (*connect.Response[v1.ConfirmRetentionResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("slopbot.web.v1.RetentionService.ConfirmRetention is not implemented"))
+func (UnimplementedRetentionServiceHandler) ConfirmRetention(context.Context, *v1.ConfirmRetentionRequest) (*v1.ConfirmRetentionResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "slopbot.web.v1.RetentionService.ConfirmRetention is not implemented")
+}
+
+type retentionServiceClient struct {
+	client *connect.Client
+}
+
+func (c *retentionServiceClient) PreviewRetention(ctx context.Context, req *v1.PreviewRetentionRequest) (*v1.PreviewRetentionResponse, error) {
+	var res v1.PreviewRetentionResponse
+	if err := c.client.CallUnary(ctx, retentionServicePreviewRetentionSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *retentionServiceClient) ConfirmRetention(ctx context.Context, req *v1.ConfirmRetentionRequest) (*v1.ConfirmRetentionResponse, error) {
+	var res v1.ConfirmRetentionResponse
+	if err := c.client.CallUnary(ctx, retentionServiceConfirmRetentionSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+type retentionServiceHandler struct{ svc RetentionServiceHandler }
+
+func (h retentionServiceHandler) previewRetention(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.PreviewRetentionRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.PreviewRetention(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h retentionServiceHandler) confirmRetention(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ConfirmRetentionRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ConfirmRetention(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
 }

@@ -3,16 +3,15 @@ package reads
 import (
 	"context"
 
-	"connectrpc.com/connect"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	pb "github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
-func (s *Service) ListTickets(ctx context.Context, r *connect.Request[pb.ListTicketsRequest]) (*connect.Response[pb.ListTicketsResponse], error) {
-	q := &tickets.Query{After: tickets.PageToken(r.Msg.PageToken), Limit: pageSize(r.Msg.PageSize)}
-	for _, v := range r.Msg.Statuses {
+func (s *Service) ListTickets(ctx context.Context, r *pb.ListTicketsRequest) (*pb.ListTicketsResponse, error) {
+	q := &tickets.Query{After: tickets.PageToken(r.PageToken), Limit: pageSize(r.PageSize)}
+	for _, v := range r.Statuses {
 		status := tickets.Status(v)
 		if !status.Valid() {
 			return nil, rpcError(tickets.ErrInvalid)
@@ -23,9 +22,9 @@ func (s *Service) ListTickets(ctx context.Context, r *connect.Request[pb.ListTic
 	if err != nil {
 		return nil, rpcError(err)
 	}
-	return connect.NewResponse(&pb.ListTicketsResponse{
+	return &pb.ListTicketsResponse{
 		Tickets: s.summaries(ctx, page.Tickets), NextPageToken: string(page.Next),
-	}), nil
+	}, nil
 }
 
 func (s *Service) summaries(ctx context.Context, ts []*tickets.Ticket) []*pb.Ticket {
@@ -37,12 +36,12 @@ func (s *Service) summaries(ctx context.Context, ts []*tickets.Ticket) []*pb.Tic
 	return out
 }
 
-func (s *Service) GetTicket(ctx context.Context, r *connect.Request[pb.GetTicketRequest]) (*connect.Response[pb.GetTicketResponse], error) {
+func (s *Service) GetTicket(ctx context.Context, r *pb.GetTicketRequest) (*pb.GetTicketResponse, error) {
 	seq, err := s.Events.Latest(ctx)
 	if err != nil {
 		return nil, rpcError(err)
 	}
-	t, err := s.Detail(ctx, ident.TicketID(r.Msg.Id))
+	t, err := s.Detail(ctx, ident.TicketID(r.Id))
 	if err != nil {
 		return nil, rpcError(err)
 	}
@@ -88,7 +87,7 @@ func (s *Service) GetTicket(ctx context.Context, r *connect.Request[pb.GetTicket
 			out.Questions = append(out.Questions, question(ask))
 		}
 	}
-	return connect.NewResponse(out), nil
+	return out, nil
 }
 
 func spec(a api.AgentSpec) *pb.Spec {

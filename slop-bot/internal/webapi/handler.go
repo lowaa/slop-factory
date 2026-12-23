@@ -10,8 +10,11 @@ import (
 	"strings"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2/connecthttp"
 	"github.com/lowaa/go-server-kit/web/middleware"
+	"github.com/lowaa/go-server-kit/web/rpc"
+	"google.golang.org/protobuf/reflect/protoreflect"
+
 	"github.com/lowaa/slop-factory/slop-bot/internal/webapi/chat"
 	webv1 "github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1"
 	"github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1/webv1connect"
@@ -21,7 +24,12 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/webapi/terminal"
 )
 
-const maxRequestBytes = 64 << 10
+const (
+	maxRequestBytes = 64 << 10
+	// maxAnswerTime is longer than the page waits for a command, 15 seconds,
+	// so that a slow one isn't cut off first.
+	maxAnswerTime = 30 * time.Second
+)
 
 type service struct {
 	*reads.Service
@@ -31,6 +39,7 @@ type service struct {
 	actions        *Actions
 	files          *media.Service
 	feed           Feed
+	rpcs           *rpc.Server
 	exposed        bool
 	externalOrigin string
 	commands       *management.Service
@@ -38,12 +47,80 @@ type service struct {
 	admit          func(http.Handler) http.Handler
 }
 
-func (s *service) GetCapabilities(context.Context, *connect.Request[webv1.GetCapabilitiesRequest]) (*connect.Response[webv1.GetCapabilitiesResponse], error) {
-	return connect.NewResponse(&webv1.GetCapabilitiesResponse{Healthy: s.feed.Health().Healthy(), Exposed: s.exposed}), nil
+func (s *service) GetCapabilities(context.Context, *webv1.GetCapabilitiesRequest) (*webv1.GetCapabilitiesResponse, error) {
+	return &webv1.GetCapabilitiesResponse{Healthy: s.feed.Health().Healthy(), Exposed: s.exposed}, nil
 }
 
+// newRPCs serves s's methods. Who may use the web app at all is settled before
+// a request gets here (Server.Guard), so what each asks for is to come from
+// the app's own page.
+func newRPCs(s *service, logger *slog.Logger) *rpc.Server {
+	srv, err := rpc.NewServer(&rpc.Config{
+		Access:        func(protoreflect.MethodDescriptor) (*rpc.Rule, error) { return rpc.Authenticated(), nil },
+		Authenticator: ownPage{},
+		Logger:        problems{logger.Handler()},
+		Limits:        rpc.Limits{MaxMessage: maxRequestBytes, Handle: maxAnswerTime, Write: 15 * time.Second},
+		// The page calls in JSON.
+		AllowJSON: true,
+	})
+	if err != nil {
+		panic("webapi: " + err.Error())
+	}
+	c := srv.Connect()
+	webv1connect.RegisterWebServiceHandler(c, s)
+	webv1connect.RegisterManagementServiceHandler(c, s.commands)
+	webv1connect.RegisterTicketContextServiceHandler(c, s.commands)
+	webv1connect.RegisterSchedulingServiceHandler(c, s.commands)
+	webv1connect.RegisterCapacityServiceHandler(c, s.commands)
+	webv1connect.RegisterSettingsServiceHandler(c, s.commands)
+	webv1connect.RegisterMediaServiceHandler(c, s.files)
+	webv1connect.RegisterChatServiceHandler(c, s.chats)
+	webv1connect.RegisterRetentionServiceHandler(c, s.retention)
+	return srv
+}
+
+// apiMux serves the methods under /api. No answer is to be kept.
+type apiMux struct{ mux *http.ServeMux }
+
+// Handle implements connecthttp.ServeMux.
+func (m apiMux) Handle(pattern string, next http.Handler) {
+	m.mux.Handle("/api"+pattern, http.StripPrefix("/api", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		next.ServeHTTP(w, r)
+	})))
+}
+
+var _ connecthttp.ServeMux = apiMux{}
+
+// ownPage admits the calls that the app's own page makes. There is no session
+// to tell a user by, so another site's page must not be able to call at all.
+type ownPage struct{}
+
+// Authenticate implements rpc.Authenticator.
+func (ownPage) Authenticate(ctx context.Context, call *rpc.Call) (context.Context, error) {
+	if !ownOrigin(call.Headers("Origin"), call.Headers("Sec-Fetch-Site")) ||
+		!slices.Equal(call.Headers("Connect-Protocol-Version"), []string{"1"}) {
+		return nil, rpc.ErrCrossOrigin
+	}
+	return ctx, nil
+}
+
+// Anonymous implements rpc.Authenticator: no method is public.
+func (ownPage) Anonymous(context.Context, *rpc.Call) error { return rpc.ErrForbidden }
+
+// problems leaves a log the calls that failed: the page polls, and what it is
+// refused it shows.
+type problems struct{ slog.Handler }
+
+func (p problems) Enabled(ctx context.Context, l slog.Level) bool {
+	return l >= slog.LevelWarn && p.Handler.Enabled(ctx, l)
+}
+func (p problems) WithAttrs(attrs []slog.Attr) slog.Handler {
+	return problems{p.Handler.WithAttrs(attrs)}
+}
+func (p problems) WithGroup(name string) slog.Handler { return problems{p.Handler.WithGroup(name)} }
+
 func handler(s *service, logger *slog.Logger) http.Handler {
-	limit := connect.WithReadMaxBytes(maxRequestBytes)
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if s.legacy != nil {
@@ -53,18 +130,10 @@ func handler(s *service, logger *slog.Logger) http.Handler {
 		}
 		serveApp(w, r, s.exposed)
 	})
-	register := func(path string, rpc http.Handler) {
-		mux.Handle("/api"+path, http.StripPrefix("/api", protectRPC(rpc)))
+	s.rpcs = newRPCs(s, logger)
+	if err := s.rpcs.Mount(apiMux{mux}); err != nil {
+		panic("webapi: " + err.Error())
 	}
-	register(webv1connect.NewWebServiceHandler(s, limit))
-	register(webv1connect.NewManagementServiceHandler(s.commands, limit))
-	register(webv1connect.NewTicketContextServiceHandler(s.commands, limit))
-	register(webv1connect.NewSchedulingServiceHandler(s.commands, limit))
-	register(webv1connect.NewCapacityServiceHandler(s.commands, limit))
-	register(webv1connect.NewSettingsServiceHandler(s.commands, limit))
-	register(webv1connect.NewMediaServiceHandler(s.files, limit))
-	register(webv1connect.NewChatServiceHandler(s.chats, limit))
-	register(webv1connect.NewRetentionServiceHandler(s.retention, limit))
 	s.files.Register(mux)
 	mux.Handle("GET /terminal/{agent}", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !browserOrigin(r) {
@@ -112,44 +181,11 @@ func allowedHost(host string, local *net.TCPAddr) bool {
 }
 
 func browserOrigin(r *http.Request) bool {
-	return len(r.Header.Values("Origin")) == 1 && sameOrigin(r.Header.Values("Sec-Fetch-Site"))
+	return ownOrigin(r.Header.Values("Origin"), r.Header.Values("Sec-Fetch-Site"))
 }
 
-func protectRPC(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost {
-			w.Header().Set("Allow", http.MethodPost)
-			http.Error(w, "POST required", http.StatusMethodNotAllowed)
-			return
-		}
-		if !browserOrigin(r) ||
-			!slices.Equal(r.Header.Values("Connect-Protocol-Version"), []string{"1"}) {
-			http.Error(w, "same-origin Connect request required", http.StatusForbidden)
-			return
-		}
-		w.Header().Set("Cache-Control", "no-store")
-		switch r.URL.Path {
-		case webv1connect.WebServiceFollowActivityProcedure, webv1connect.WebServiceFollowTranscriptProcedure, webv1connect.ChatServiceFollowChatProcedure:
-			w = streamWriter{w}
-		}
-		r.Body = http.MaxBytesReader(w, r.Body, maxRequestBytes)
-		next.ServeHTTP(w, r)
-	})
+// ownOrigin is a request with one Origin, which checkHost has compared with
+// its Host, that no browser says came from elsewhere.
+func ownOrigin(origins, site []string) bool {
+	return len(origins) == 1 && (len(site) == 0 || slices.Equal(site, []string{"same-origin"}))
 }
-
-func sameOrigin(site []string) bool {
-	return len(site) == 0 || slices.Equal(site, []string{"same-origin"})
-}
-
-// A healthy stream can outlive the server's unary write deadline.
-// Each write still has a finite budget, including a blocked flush.
-type streamWriter struct{ http.ResponseWriter }
-
-func (w streamWriter) Write(b []byte) (int, error) {
-	if err := http.NewResponseController(w.ResponseWriter).SetWriteDeadline(time.Now().Add(15 * time.Second)); err != nil {
-		return 0, err
-	}
-	return w.ResponseWriter.Write(b)
-}
-
-func (w streamWriter) Flush() { _ = http.NewResponseController(w.ResponseWriter).Flush() }

@@ -3,7 +3,7 @@ package management
 import (
 	"errors"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/agentspec"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
@@ -15,11 +15,11 @@ import (
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
-func result[T any](out *T, err error) (*connect.Response[T], error) {
+func result[T any](out *T, err error) (*T, error) {
 	if err != nil {
 		return nil, rpcError(err)
 	}
-	return connect.NewResponse(out), nil
+	return out, nil
 }
 
 // Backend errors may include private config, paths and forge responses.
@@ -52,11 +52,11 @@ func rpcError(err error) error {
 		{state.ErrUnconfirmed, connect.CodeAlreadyExists, "Submission unconfirmed. Check the queue or issue before submitting again."},
 	} {
 		if errors.Is(err, entry.match) {
-			return connect.NewError(entry.code, errors.New(entry.message))
+			return connect.NewError(entry.code, entry.message)
 		}
 	}
 	if errors.Is(err, state.ErrConflict) || errors.Is(err, tickets.ErrVersionChanged) || errors.Is(err, tickets.ErrStatusChanged) || errors.Is(err, tickets.ErrSpecChanged) {
-		return connect.NewError(connect.CodeAborted, errors.New("state changed or request ID reused. Refresh before trying again"))
+		return connect.NewError(connect.CodeAborted, "state changed or request ID reused. Refresh before trying again")
 	}
-	return connect.NewError(connect.CodeUnavailable, errors.New("change unconfirmed. Check the current state before submitting again"))
+	return connect.NewError(connect.CodeUnavailable, "change unconfirmed. Check the current state before submitting again")
 }
