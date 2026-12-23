@@ -206,3 +206,37 @@ func TestChangeWorkflowReplaysAfterLeadReplaced(t *testing.T) {
 	_, err = m.ChangeWorkflow(t.Context(), lead, child.ID, change)
 	require.NoError(t, err)
 }
+
+func TestChangeWorkflowHonoursContextRequestID(t *testing.T) {
+	t.Parallel()
+	b := newBackend(t, &tickets.Config{})
+	s := b.open(t)
+	user := ident.UserPrincipal()
+	tk, err := s.Create(t.Context(), user, &tickets.NewTicket{Title: "ctx replay", Status: tickets.StatusOpen})
+	require.NoError(t, err)
+	_, err = s.EnsureWorkflow(t.Context(), user, &tickets.Workflow{
+		Ticket: tk.ID, Stage: tickets.StageDevReady, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask, Lead: "lead"},
+	})
+	require.NoError(t, err)
+	ctx := tickets.WithRequestID(t.Context(), "ctx-request-1")
+	change := &tickets.WorkflowChange{
+		Event: tickets.WorkflowMarkDone{WorkflowEventBase: tickets.WorkflowEventBase{
+			Who: tickets.Actor{Kind: tickets.ActorUser},
+		}},
+		Message: &tickets.NewWorkflowMessage{Kind: "handover", Body: "closed"},
+	}
+	first, err := s.ChangeWorkflow(ctx, user, tk.ID, change)
+	require.NoError(t, err)
+	require.Equal(t, tickets.StageDone, first.Workflow.Stage)
+	require.Len(t, first.Workflow.Messages, 1)
+	again, err := s.ChangeWorkflow(ctx, user, tk.ID, change)
+	require.NoError(t, err)
+	require.Equal(t, tickets.StageDone, again.Workflow.Stage)
+	require.Len(t, again.Workflow.Messages, 1, "replaying the request does not write again")
+	_, err = s.ChangeWorkflow(ctx, user, tk.ID, &tickets.WorkflowChange{
+		Event: tickets.WorkflowCancel{WorkflowEventBase: tickets.WorkflowEventBase{
+			Who: tickets.Actor{Kind: tickets.ActorUser},
+		}},
+	})
+	require.ErrorIs(t, err, tickets.ErrRequestReused)
+}

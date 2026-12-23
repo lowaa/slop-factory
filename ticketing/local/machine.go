@@ -2,6 +2,9 @@ package local
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
@@ -97,11 +100,16 @@ type done struct {
 // once does a machine's write, unless its request id says it was done
 // before, and records what it did in the same transaction. A refused write
 // leaves no record, so it is judged afresh when it is sent again.
-func (s *System) once(ctx context.Context, tx *sqlitex.Tx, do func() (*done, error)) (*done, error) {
-	if s.call == nil || s.call.write == nil {
+func (s *System) once(ctx context.Context, tx *sqlitex.Tx, digest string, do func() (*done, error)) (*done, error) {
+	machine, req := "", (*Request)(nil)
+	if s.call != nil && s.call.write != nil {
+		machine, req = string(s.call.machine), s.call.write
+	} else if id := tickets.RequestID(ctx); id != "" {
+		req = &Request{ID: id, Digest: digest}
+	}
+	if req == nil {
 		return do()
 	}
-	machine, req := string(s.call.machine), s.call.write
 	before := &done{}
 	found, err := sqlitex.ScanOne(ctx, tx.NewSelect().Model(before).Where("machine = ? AND request_id = ?", machine, req.ID))
 	switch {
@@ -250,4 +258,10 @@ func (s *System) PruneMachines(ctx context.Context, before time.Time) error {
 		}
 		return nil
 	}))
+}
+
+func requestDigest(parts ...any) string {
+	raw, _ := json.Marshal(parts)
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:])
 }
