@@ -19,6 +19,7 @@ import { Navigation } from "./navigation";
 import { screens, useRoute } from "./routes";
 import { Connected } from "./queries";
 import { Concurrency } from "./concurrency";
+import { DeletionSafety } from "./deletion_safety";
 import "./shell.scss";
 
 interface ShellProps {
@@ -46,6 +47,7 @@ function Content({ connection, preferences, memory }: ShellProps & { memory: Cha
       <div className="settings">
         <Appearance {...appearance} />
         {connection.snapshot && <Concurrency data={connection.snapshot} />}
+        {connection.snapshot && <DeletionSafety data={connection.snapshot} />}
         {connection.snapshot && <Retention />}
         <h2>Connection</h2>
         <p>{status[connection.state]}</p>

@@ -45,7 +45,7 @@ func newFixture(t *testing.T, cfgYAML string) *fixture {
 func (f *fixture) load() *liveconfig.Live {
 	f.t.Helper()
 	l, err := liveconfig.Load(context.Background(), &liveconfig.Options{
-		Config: f.cfg, Concurrency: f.state.Concurrency, Defaults: f.state.Settings, Events: f.state.Events,
+		Config: f.cfg, Concurrency: f.state.Concurrency, Defaults: f.state.Settings, Switches: f.state.Settings, Events: f.state.Events,
 		Loaded: f.loaded, Logger: slog.New(slog.DiscardHandler),
 	})
 	require.NoError(f.t, err)

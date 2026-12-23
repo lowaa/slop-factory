@@ -72,11 +72,16 @@ func (f *fakeTeller) count() int {
 // its write.
 type hookedTickets struct {
 	tickets.TicketingSystem
+	deleter  *local.System
 	mu       sync.Mutex
 	inCreate func()
 	afterGet func()
 	gets     atomic.Int32
 	lists    atomic.Int32
+}
+
+func (h *hookedTickets) Delete(ctx context.Context, by ident.Principal, id ident.TicketID, opts *tickets.DeleteOptions) error {
+	return h.deleter.Delete(ctx, by, id, opts)
 }
 
 func (h *hookedTickets) List(ctx context.Context, q *tickets.Query) (*tickets.TicketPage, error) {
@@ -136,6 +141,7 @@ func TestUnmetNeedsAreSaidOfWaitingTicketsOnly(t *testing.T) {
 }
 
 type rig struct {
+	cfg      *config.Config
 	store    *hookedTickets
 	svc      *ticketsvc.Service
 	live     *fakeLive
@@ -145,9 +151,16 @@ type rig struct {
 
 func newRig(t *testing.T) *rig {
 	t.Helper()
-	cfg, err := config.Parse([]byte(baseYAML), "/c", "/h")
+	r := newRigWith(t, baseYAML)
+	require.Equal(t, 2, r.cfg.AutonomyBudget())
+	return r
+}
+
+// newRigWith is a rig on yml's config.
+func newRigWith(t *testing.T, yml string) *rig {
+	t.Helper()
+	cfg, err := config.Parse([]byte(yml), "/c", "/h")
 	require.NoError(t, err)
-	require.Equal(t, 2, cfg.AutonomyBudget())
 	path := filepath.Join(t.TempDir(), "tickets.db")
 	sqlitextest.Seed(t, path, local.Migrations())
 	store, err := local.Open(context.Background(), &local.Options{
@@ -158,7 +171,7 @@ func newRig(t *testing.T) *rig {
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
-	r := &rig{store: &hookedTickets{TicketingSystem: store}, live: &fakeLive{}, autonomy: &fakeAutonomy{}, teller: &fakeTeller{}}
+	r := &rig{cfg: cfg, store: &hookedTickets{TicketingSystem: store, deleter: store}, live: &fakeLive{}, autonomy: &fakeAutonomy{}, teller: &fakeTeller{}}
 	r.svc = ticketsvc.New(&ticketsvc.Options{
 		Tickets: r.store, Config: cfg, User: user, Live: r.live, Autonomy: r.autonomy, Teller: r.teller,
 	})

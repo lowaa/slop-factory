@@ -3,6 +3,7 @@ package management
 import (
 	"context"
 	"crypto/sha256"
+	"strconv"
 	"strings"
 	"time"
 
@@ -149,4 +150,11 @@ func (s *Service) ChangeConcurrency(ctx context.Context, r *connect.Request[pb.C
 		s.Agents.Kick()
 	}
 	return result(&pb.ChangeConcurrencyResponse{}, err)
+}
+
+func (s *Service) ChangeDeletionSafety(ctx context.Context, r *connect.Request[pb.ChangeDeletionSafetyRequest]) (*connect.Response[pb.ChangeDeletionSafetyResponse], error) {
+	v := r.Msg.Expected
+	expected := &config.Setting{Key: v.GetKey(), Value: strconv.FormatBool(v.GetOn()), Source: config.Source(v.GetSource())}
+	err := s.Live.OverrideSwitch(ctx, ident.UserPrincipal(), expected, r.Msg.On)
+	return result(&pb.ChangeDeletionSafetyResponse{}, err)
 }

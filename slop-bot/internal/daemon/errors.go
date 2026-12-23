@@ -60,6 +60,9 @@ var ErrorCodes = sync.OnceValue(func() *control.Errors {
 		control.ErrorCode{Err: tickets.ErrSpecChanged, Code: "spec_changed", Status: http.StatusConflict},
 		control.ErrorCode{Err: tickets.ErrInvalid, Code: "ticket_invalid", Status: http.StatusBadRequest},
 		control.ErrorCode{Err: agentspec.ErrInvalid, Code: "spec_invalid", Status: http.StatusBadRequest},
+		// The safe deletion settings' refusals, which the pages explain.
+		control.ErrorCode{Err: tickets.ErrWaitedOn, Code: "ticket_waited_on", Status: http.StatusConflict},
+		control.ErrorCode{Err: ticketsvc.ErrGitHubBacked, Code: "ticket_github_backed", Status: http.StatusConflict},
 		control.ErrorCode{Err: ticketsvc.ErrAgentLive, Code: "agent_live", Status: http.StatusConflict},
 		control.ErrorCode{Err: ticketsvc.ErrBudget, Code: "budget_used_up", Status: http.StatusTooManyRequests},
 
@@ -114,6 +117,7 @@ var ErrorCodes = sync.OnceValue(func() *control.Errors {
 
 		// The concurrency overrides.
 		control.ErrorCode{Err: config.ErrInvalidOverride, Code: "concurrency_invalid", Status: http.StatusBadRequest},
+		control.ErrorCode{Err: config.ErrInvalidDeletionOverride, Code: "setting_invalid", Status: http.StatusBadRequest},
 
 		// The default harness, and reloads.
 		control.ErrorCode{Err: config.ErrUnknownHarness, Code: "unknown_harness", Status: http.StatusBadRequest},

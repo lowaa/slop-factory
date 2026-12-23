@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents/agentfsm"
+	"github.com/lowaa/slop-factory/slop-bot/internal/briefing"
 	"github.com/lowaa/slop-factory/slop-bot/internal/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/hosts"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
@@ -97,6 +98,7 @@ func (a *agent) resume(ctx context.Context, w *agentWork, e agentfsm.ResumeConv)
 		lost := a.settleAsks(ctx, s.conv, adopted)
 		_ = a.resumeNote(ctx, rec.State, adopted, e.Note, lost)
 	}
+	a.tellChanged(ctx, s.notice)
 	ev := agentfsm.Resumed{When: a.now(), Gen: e.Gen, Adopted: adopted, ConversationWas: was}
 	ev.InTurn, ev.Refining = a.takenBackInTurn(ctx, s.conv, adopted)
 	a.post(ev)
@@ -206,6 +208,23 @@ func resumedState(was state.AgentState) (state.AgentState, bool) {
 // unparks it) and waits for the resume it starts to settle, on the
 // caller's goroutine: a start, which holds the ticket's start place
 // meanwhile.
+// tellChanged tells the resumed agent what changed of its permissions since
+// its briefing was frozen (briefing.Ensure), if anything did. It is queued
+// before the resume says it has landed, as resumeNote's is, and only then
+// recorded as told: a resume cut short before it tells it again.
+func (a *agent) tellChanged(ctx context.Context, notice *briefing.Notice) {
+	if notice == nil {
+		return
+	}
+	if op := a.noticeOp(notice.Text); !a.pay(ctx, op) {
+		a.hand(op)
+	}
+	if err := notice.Told(); err != nil {
+		// The agent was told; a lost record only has it told again.
+		a.deps.logger.Warn("agents: recording a permission notice as told", "agent", a.id, "err", err)
+	}
+}
+
 func (a *agent) resumeAndWait(ctx context.Context, ev agentfsm.Event) (*agentStatus, error) {
 	// Given whatever ctx says: the resume it starts runs on the agent's
 	// work, bounded, and cancelled by Stop, as a start is.

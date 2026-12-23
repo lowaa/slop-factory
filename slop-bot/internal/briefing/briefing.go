@@ -95,7 +95,8 @@ func Render(d *Data, userPath string) (string, error) {
 
 // Write renders the briefing and writes it to dir/briefing.md: the file the
 // harness's system-prompt injection is made from, and its fallback. dir is
-// outside the worktree, so nothing is written into the user's repo.
+// outside the worktree, so nothing is written into the user's repo. The
+// record of the permissions it states goes beside it (Ensure).
 func Write(dir string, d *Data, userPath string) (path, text string, err error) {
 	text, err = Render(d, userPath)
 	if err != nil {
@@ -108,7 +109,18 @@ func Write(dir string, d *Data, userPath string) (path, text string, err error) 
 	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
 		return "", "", err
 	}
+	if err := writePermissions(dir, permissionsOf(d)); err != nil {
+		return "", "", err
+	}
 	return path, text, nil
+}
+
+// Ensured is the briefing an agent runs with.
+type Ensured struct {
+	Path, Text string
+	// Notice tells an agent kept on its old briefing what of its
+	// permissions changed since it was written; nil when nothing did.
+	Notice *Notice
 }
 
 // Ensure writes the briefing only when dir has none yet, or when the saved
@@ -116,17 +128,33 @@ func Write(dir string, d *Data, userPath string) (path, text string, err error) 
 // lead's briefing without the role instructions on resume). A resumed
 // conversation reuses the briefing it started with: pi injects the file into
 // its system prompt, so rewriting it on a park/unpark changes the prompt
-// prefix and throws away the model's KV cache.
-func Ensure(dir string, d *Data, userPath string) (path, text string, err error) {
-	path = filepath.Join(dir, "briefing.md")
+// prefix and throws away the model's KV cache. What changed meanwhile of
+// AutoMerge, autonomy, worktrees and repos comes back as the Notice, to be
+// sent as a message instead; until it is marked told, the next Ensure says
+// it again.
+func Ensure(dir string, d *Data, userPath string) (*Ensured, error) {
+	path := filepath.Join(dir, "briefing.md")
 	b, err := os.ReadFile(path) // #nosec G304 -- dir is slop-bot's own state
 	switch {
 	case err == nil && matchesRole(string(b), d.Role):
-		return path, string(b), nil
+		was, err := readPermissions(dir)
+		if err != nil {
+			return nil, err
+		}
+		now := permissionsOf(d)
+		e := &Ensured{Path: path, Text: string(b)}
+		if text := changeNotice(was, now, d.Ticket.ID, d.CLI); text != "" {
+			e.Notice = &Notice{Text: text, dir: dir, now: now}
+		}
+		return e, nil
 	case err != nil && !errors.Is(err, os.ErrNotExist):
-		return "", "", err
+		return nil, err
 	}
-	return Write(dir, d, userPath)
+	path, text, err := Write(dir, d, userPath)
+	if err != nil {
+		return nil, err
+	}
+	return &Ensured{Path: path, Text: text}, nil
 }
 
 func matchesRole(text, role string) bool {

@@ -114,6 +114,23 @@ func (p *Projection) Import(ctx context.Context, by ident.Principal, nt *tickets
 	return p.Get(ctx, link.ExternalID)
 }
 
+// Delete is System.Delete for a projected ticket, which also forgets its
+// remote name: a link left in memory would have the next sync reconcile a
+// ticket that is gone, rather than import the issue afresh.
+func (p *Projection) Delete(ctx context.Context, by ident.Principal, id ident.TicketID, opts *tickets.DeleteOptions) error {
+	if err := p.System.Delete(ctx, by, id, opts); err != nil {
+		return err
+	}
+	m := p.remote
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if link, ok := m.byID[id]; ok {
+		delete(m.byRow, link.TicketID)
+		delete(m.byID, id)
+	}
+	return nil
+}
+
 func (l *Link) initialStatus(nt *tickets.NewTicket) tickets.Status {
 	if l.Closed.Terminal() {
 		return l.Closed

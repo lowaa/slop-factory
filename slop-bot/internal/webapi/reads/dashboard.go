@@ -77,6 +77,9 @@ func (s *Service) capacity(out *pb.GetDashboardResponse, st *api.Status) {
 		if slices.Contains([]string{config.KeyMaxActive, config.KeyUrgentMaxActive, config.KeyMaxLive}, v.Key) {
 			out.Concurrency = append(out.Concurrency, &pb.ConcurrencySetting{Key: v.Key, Value: v.Value, Source: v.Source})
 		}
+		if slices.Contains(config.DeletionKeys, v.Key) {
+			out.Deletion = append(out.Deletion, &pb.DeletionSetting{Key: v.Key, On: v.Value == "true", Source: v.Source})
+		}
 	}
 	out.MaxLive = int64(cfg.Concurrency.MaxLive)
 	for i := range cfg.Repos {

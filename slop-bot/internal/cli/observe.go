@@ -356,6 +356,9 @@ var loggedRenderers = map[api.EventType]renderer{
 	api.EventDefaultHarnessChanged: typed(func(p *api.DefaultHarnessChangedPayload, _ *api.Event, _ *time.Location) string {
 		return fmt.Sprintf("default harness: %s → %s (%s), by %s", p.Old, p.New, p.Source, p.By)
 	}),
+	api.EventSettingChanged: typed(func(p *api.SettingChangedPayload, _ *api.Event, _ *time.Location) string {
+		return fmt.Sprintf("%s: %t → %t (%s), by %s", p.Key, p.Old, p.New, p.Source, p.By)
+	}),
 	api.EventConfigReloaded: typed(func(p *api.ConfigReloadedPayload, _ *api.Event, _ *time.Location) string {
 		s := "config reloaded by " + p.By + ": "
 		if len(p.Applied) == 0 {

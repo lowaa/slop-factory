@@ -39,12 +39,7 @@ func (l *Live) Default() *Default {
 }
 
 func defaultSource(c *config.Config) config.Source {
-	for _, s := range c.Effective() {
-		if s.Key == config.KeyDefaultHarness {
-			return s.Source
-		}
-	}
-	return ""
+	return setting(c, config.KeyDefaultHarness).Source
 }
 
 // SetDefault makes name the default harness, for by: tickets that leave
@@ -70,7 +65,7 @@ func (l *Live) changeDefault(ctx context.Context, by ident.Principal, name strin
 	var next *config.Config
 	err := l.opts.Defaults.ChangeDefaultHarness(ctx, &state.DefaultHarnessChange{Name: name, Check: func(before string) ([]*state.NewEvent, error) {
 		var err error
-		if next, err = compose(l.base, l.concurrency, name); err != nil {
+		if next, err = compose(l.base, l.concurrency, name, l.switches); err != nil {
 			return nil, err
 		}
 		if name != "" && !l.loaded(name) {
@@ -111,7 +106,7 @@ func (l *Live) settleDefault() {
 	if l.def == "" || l.loaded(l.def) {
 		return
 	}
-	cfg, err := compose(l.base, l.concurrency, "")
+	cfg, err := compose(l.base, l.concurrency, "", l.switches)
 	if err != nil {
 		// The same overrides composed with the default; without it they
 		// can't fail.

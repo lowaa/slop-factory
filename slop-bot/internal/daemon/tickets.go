@@ -26,7 +26,7 @@ type ticketService interface {
 	Update(ctx context.Context, by ident.Principal, id ident.TicketID, ch *tickets.TicketChange, spec *ticketsvc.SpecChange) (*tickets.Ticket, error)
 	Assign(ctx context.Context, by ident.Principal, id ident.TicketID, assignee string) (*tickets.Ticket, error)
 	Comment(ctx context.Context, by ident.Principal, id ident.TicketID, body string) (*tickets.Comment, error)
-	Delete(ctx context.Context, by ident.Principal, id ident.TicketID) error
+	Delete(ctx context.Context, by ident.Principal, id ident.TicketID) (string, error)
 	AddBlocker(ctx context.Context, by ident.Principal, ticket, blocker ident.TicketID) (*tickets.BlockerChange, error)
 	RemoveBlocker(ctx context.Context, by ident.Principal, ticket, blocker ident.TicketID) (*tickets.BlockerChange, error)
 	User(id string) tickets.UserID
@@ -154,38 +154,6 @@ func (tr *ticketRoutes) create(r *control.Request, in *api.NewTicket) (*api.Tick
 	return &one[0], nil
 }
 
-// parentCloseTicket lets a parent lead close its workflow child by supplying
-// the workflow's parent relation to the narrow ticketing parent-close rule,
-// for children (human-filed tasks) whose ticket has no Parent of its own.
-func (tr *ticketRoutes) parentCloseTicket(r *control.Request, id ident.TicketID, ch *tickets.TicketChange) {
-	if r.By.IsUser() || tr.workflow == nil || !statusOnlyDone(ch) || !noFieldEdits(ch) {
-		return
-	}
-	wf, err := tr.workflow.Find(r.Context(), id)
-	if err != nil || wf == nil {
-		return
-	}
-	if workflowParent(wf) == r.By.Ticket {
-		ch.ParentTicket = r.By.Ticket
-	}
-}
-
-func statusOnlyDone(ch *tickets.TicketChange) bool {
-	return ch.Status != nil && *ch.Status == tickets.StatusDone
-}
-
-func noFieldEdits(ch *tickets.TicketChange) bool {
-	return ch.Title == nil && ch.Body == nil && ch.Agent == nil && ch.AutoMerge == nil &&
-		ch.Urgent == nil && ch.Background == nil && ch.Repos == nil
-}
-
-func workflowParent(wf *state.Workflow) ident.TicketID {
-	if wf.Parent != "" {
-		return wf.Parent
-	}
-	return wf.EpicID
-}
-
 // ensureWorkflow files a ticket's team-workflow row when the workflow is on.
 // A human's ticket is a lead intake epic; an agent's filing is a dev task
 // under the agent's ticket (its parent, set by the ticketing system).
@@ -276,7 +244,6 @@ func (tr *ticketRoutes) update(r *control.Request, in *api.TicketChange) (*api.T
 	}
 	ch, spec := ticketChangeFrom(in)
 	id := ticketID(r)
-	tr.parentCloseTicket(r, id, ch)
 	t, err := tr.svc.Update(r.Context(), r.By, id, ch, spec)
 	if err != nil {
 		return nil, err
@@ -296,15 +263,16 @@ func (tr *ticketRoutes) update(r *control.Request, in *api.TicketChange) (*api.T
 	return &one[0], nil
 }
 
-func (tr *ticketRoutes) delete(r *control.Request, _ *api.None) (*api.OK, error) {
+func (tr *ticketRoutes) delete(r *control.Request, _ *api.None) (*api.TicketDeleted, error) {
 	id := ticketID(r)
-	if err := tr.svc.Delete(r.Context(), r.By, id); err != nil {
+	note, err := tr.svc.Delete(r.Context(), r.By, id)
+	if err != nil {
 		return nil, err
 	}
 	if tr.workflow != nil {
 		_ = tr.workflow.Delete(r.Context(), id)
 	}
-	return ok, nil
+	return &api.TicketDeleted{Note: note}, nil
 }
 
 func (tr *ticketRoutes) assign(r *control.Request, in *api.Assign) (*api.Ticket, error) {

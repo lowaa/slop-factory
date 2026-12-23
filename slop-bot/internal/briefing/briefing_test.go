@@ -158,39 +158,115 @@ func TestWritePutsTheFileOutsideTheWorktree(t *testing.T) {
 func TestEnsureKeepsTheBriefingAConversationStartedWith(t *testing.T) {
 	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "agents", "a1")
-	path, first, err := Ensure(dir, data(), "")
+	first, err := Ensure(dir, data(), "")
 	require.NoError(t, err)
-	require.NotEmpty(t, first)
+	require.NotEmpty(t, first.Text)
+	assert.Nil(t, first.Notice, "a new briefing says it all itself")
 
 	changed := data()
 	changed.Worktrees = nil
-	_, second, err := Ensure(dir, changed, "")
+	second, err := Ensure(dir, changed, "")
 	require.NoError(t, err)
-	assert.Equal(t, first, second, "a resume reuses the briefing it started with")
-	got, err := os.ReadFile(path)
+	assert.Equal(t, first.Text, second.Text, "a resume reuses the briefing it started with")
+	got, err := os.ReadFile(first.Path)
 	require.NoError(t, err)
-	assert.Equal(t, first, string(got))
+	assert.Equal(t, first.Text, string(got))
 
 	// A stale briefing from an older binary that lost the role instructions is
 	// repaired once, then kept stable.
 	review := data()
 	review.Role = "review"
 	review.RoleBrief = "a reviewer's instructions"
-	path, fixed, err := Ensure(dir, review, "")
+	fixed, err := Ensure(dir, review, "")
 	require.NoError(t, err)
-	assert.Contains(t, fixed, "a reviewer's instructions")
-	assert.Contains(t, fixed, "## Your workflow role: review")
-	_, again, err := Ensure(dir, review, "")
+	assert.Contains(t, fixed.Text, "a reviewer's instructions")
+	assert.Contains(t, fixed.Text, "## Your workflow role: review")
+	again, err := Ensure(dir, review, "")
 	require.NoError(t, err)
-	assert.Equal(t, fixed, again, "the repaired briefing is kept on later resumes")
-	got, err = os.ReadFile(path)
+	assert.Equal(t, fixed.Text, again.Text, "the repaired briefing is kept on later resumes")
+	got, err = os.ReadFile(fixed.Path)
 	require.NoError(t, err)
-	assert.Equal(t, fixed, string(got))
+	assert.Equal(t, fixed.Text, string(got))
 
-	_, fresh, err := Ensure(filepath.Join(t.TempDir(), "agents", "a2"), review, "")
+	fresh, err := Ensure(filepath.Join(t.TempDir(), "agents", "a2"), review, "")
 	require.NoError(t, err)
-	assert.NotEqual(t, first, fresh, "a new agent still renders its own briefing")
-	assert.Contains(t, fresh, "a reviewer's instructions")
+	assert.NotEqual(t, first.Text, fresh.Text, "a new agent still renders its own briefing")
+	assert.Contains(t, fresh.Text, "a reviewer's instructions")
+}
+
+// A resumed agent keeps its briefing's bytes, so what changed of its
+// permissions since comes as a notice, once.
+func TestEnsureTellsAResumedAgentWhatChangedOfItsPermissions(t *testing.T) {
+	t.Parallel()
+	dir := filepath.Join(t.TempDir(), "agents", "a1")
+	first, err := Ensure(dir, data(), "")
+	require.NoError(t, err)
+
+	same, err := Ensure(dir, data(), "")
+	require.NoError(t, err)
+	assert.Nil(t, same.Notice, "nothing changed")
+
+	steps := []struct {
+		name   string
+		change func(*Data)
+		want   string
+	}{
+		{"auto-merge on", func(d *Data) { d.Ticket.AutoMerge = true }, "Ticket 42 has **AutoMerge**: once your checks pass, merge it yourself"},
+		{"autonomy on", func(d *Data) { d.Autonomy = true }, "Autonomy is **on**"},
+		{"a new worktree", func(d *Data) {
+			d.Worktrees = append(d.Worktrees, Worktree{Repo: "lib", Path: "/ws/t42-lib", Branch: "slop-bot/t42"})
+		}, "Your worktrees are now (work only in these, never in the main checkouts):\n  - app: `/ws/t42-app` (branch `slop-bot/t42`)\n  - lib: `/ws/t42-lib` (branch `slop-bot/t42`)"},
+		{"a repo added", func(d *Data) { d.Repos = append(d.Repos, Repo{Name: "lib", Path: "/src/lib"}) }, "the repo lookup) are now: **app**: `/src/app`, **lib**: `/src/lib`."},
+		{"auto-merge off", func(d *Data) { d.Ticket.AutoMerge = false }, "Ticket 42 does **not** have AutoMerge: when the work is ready to merge, run `/usr/local/bin/slop-bot ready-to-merge`"},
+		{"autonomy off", func(d *Data) { d.Autonomy = false }, "Autonomy is **off**: tickets you file wait for the user to accept them."},
+		{"no worktrees", func(d *Data) { d.Worktrees = nil }, "You have no worktrees."},
+	}
+	d := data()
+	for _, st := range steps {
+		st.change(d)
+		got, err := Ensure(dir, d, "")
+		require.NoError(t, err, st.name)
+		assert.Equal(t, first.Text, got.Text, "%s: the briefing's bytes stay", st.name)
+		require.NotNil(t, got.Notice, st.name)
+		assert.Contains(t, got.Notice.Text, "Go by this, not the briefing", st.name)
+		assert.Contains(t, got.Notice.Text, st.want, st.name)
+		assert.Equal(t, 1, strings.Count(got.Notice.Text, "\n- "), "%s: only what changed: %s", st.name, got.Notice.Text)
+		untold, err := Ensure(dir, d, "")
+		require.NoError(t, err, st.name)
+		require.NotNil(t, untold.Notice, "%s: a resume that never sent it says it again", st.name)
+		assert.Equal(t, got.Notice.Text, untold.Notice.Text, st.name)
+		require.NoError(t, untold.Notice.Told(), st.name)
+		told, err := Ensure(dir, d, "")
+		require.NoError(t, err, st.name)
+		assert.Nil(t, told.Notice, "%s: told once", st.name)
+	}
+}
+
+// A briefing frozen before slop-bot recorded what it said leaves no telling
+// what changed: the agent hears where it stands now, once.
+func TestEnsureTellsAnAgentFrozenWithoutARecordItsPermissions(t *testing.T) {
+	t.Parallel()
+	dir := filepath.Join(t.TempDir(), "agents", "a1")
+	_, err := Ensure(dir, data(), "")
+	require.NoError(t, err)
+	require.NoError(t, os.Remove(filepath.Join(dir, permissionsFile)))
+
+	got, err := Ensure(dir, data(), "")
+	require.NoError(t, err)
+	require.NotNil(t, got.Notice)
+	for _, want := range []string{"does **not** have AutoMerge", "Autonomy is **off**", "Your worktrees are now", "the repo lookup) are now"} {
+		assert.Contains(t, got.Notice.Text, want)
+	}
+	require.NoError(t, got.Notice.Told())
+	again, err := Ensure(dir, data(), "")
+	require.NoError(t, err)
+	assert.Nil(t, again.Notice)
+
+	require.NoError(t, os.WriteFile(filepath.Join(dir, permissionsFile), []byte("not json"), 0o600))
+	unreadable, err := Ensure(dir, data(), "")
+	require.NoError(t, err)
+	require.NotNil(t, unreadable.Notice)
+	assert.Contains(t, unreadable.Notice.Text, "Autonomy is **off**", "an unreadable record is no record")
 }
 
 func TestTheReviewerIsToldToPreferSmokeScriptsAndTimeBoxLongCommands(t *testing.T) {

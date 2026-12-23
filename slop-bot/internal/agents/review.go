@@ -228,7 +228,7 @@ func (m *Manager) NoticeComment(ctx context.Context, from ident.Principal, id id
 		return
 	}
 	text := body
-	if SaysMerge(body) {
+	if m.commentAuthorisesMerge(ctx, id, body) {
 		if a, err := m.opts.State.Agents.LiveForTicket(ctx, id); err == nil && a != nil {
 			if err := m.AuthoriseMerge(ctx, from, string(a.ID)); err != nil {
 				m.opts.Logger.Warn("agents: authorising a merge from a ticket comment", "ticket", id, "err", err)
@@ -241,6 +241,22 @@ func (m *Manager) NoticeComment(ctx context.Context, from ident.Principal, id id
 	if err := m.notifyTicketOwner(ctx, from, id, msg); err != nil {
 		m.opts.Logger.Warn("agents: delivering a user comment to the owner", "ticket", id, "err", err)
 	}
+}
+
+// commentAuthorisesMerge reports whether the user's comment body on ticket
+// id is a merge go-ahead. In the team workflow a bare "merge" is one, as
+// the lead's briefing has it. Outside it, it counts only as a tell would
+// (IsMergeGoAhead): to an agent waiting on one, so "merge" answering a
+// question ("rebase or merge main in?") authorises nothing.
+func (m *Manager) commentAuthorisesMerge(ctx context.Context, id ident.TicketID, body string) bool {
+	if !SaysMerge(body) {
+		return false
+	}
+	if in, err := m.flow.In(ctx, id); err != nil || in {
+		return err == nil
+	}
+	a, err := m.opts.State.Agents.LiveForTicket(ctx, id)
+	return err == nil && a != nil && m.IsMergeGoAhead(ctx, string(a.ID), body)
 }
 
 // NoticeChange delivers a human's ticket edit (title/body/status) to its

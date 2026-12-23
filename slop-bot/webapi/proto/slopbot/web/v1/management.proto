@@ -25,6 +25,10 @@ service CapacityService {
   rpc ChangeConcurrency(ChangeConcurrencyRequest) returns (ChangeConcurrencyResponse);
 }
 
+service SettingsService {
+  rpc ChangeDeletionSafety(ChangeDeletionSafetyRequest) returns (ChangeDeletionSafetyResponse);
+}
+
 message CreateTicketRequest {
   string request_id = 1;
   string title = 2;
@@ -108,3 +112,11 @@ message ChangeConcurrencyRequest {
 }
 
 message ChangeConcurrencyResponse {}
+
+message ChangeDeletionSafetyRequest {
+  DeletionSetting expected = 1;
+  // Omit to put the config file's value back.
+  optional bool on = 2;
+}
+
+message ChangeDeletionSafetyResponse {}

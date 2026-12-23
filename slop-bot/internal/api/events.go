@@ -62,6 +62,9 @@ const (
 	// EventDefaultHarnessChanged is the default harness switched, or reset,
 	// at run time.
 	EventDefaultHarnessChanged EventType = "default_harness.changed" // DefaultHarnessChangedPayload
+	// EventSettingChanged is a config switch (a safe deletion setting)
+	// overridden, or put back, at run time.
+	EventSettingChanged EventType = "setting.changed" // SettingChangedPayload
 	// The host cordoned, draining, drained, and back in service (HostPayload).
 	EventHostCordoned   EventType = "host.cordoned"
 	EventHostDraining   EventType = "host.draining"
@@ -228,6 +231,17 @@ type DefaultHarnessChangedPayload struct {
 	By     string `json:"by"`
 	Old    string `json:"old"`
 	New    string `json:"new"`
+	Source string `json:"source"`
+}
+
+// SettingChangedPayload is EventSettingChanged's: who changed Key, its
+// value before and after, and where the new one comes from ("override",
+// or the file's own once put back).
+type SettingChangedPayload struct {
+	By     string `json:"by"`
+	Key    string `json:"key"`
+	Old    bool   `json:"old"`
+	New    bool   `json:"new"`
 	Source string `json:"source"`
 }
 

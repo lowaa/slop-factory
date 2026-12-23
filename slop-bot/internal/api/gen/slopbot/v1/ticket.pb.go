@@ -1520,6 +1520,7 @@ func (x *DeleteTicketRequest) GetId() string {
 
 type DeleteTicketResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
+	Note          string                 `protobuf:"bytes,1,opt,name=note,proto3" json:"note,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1552,6 +1553,13 @@ func (x *DeleteTicketResponse) ProtoReflect() protoreflect.Message {
 // Deprecated: Use DeleteTicketResponse.ProtoReflect.Descriptor instead.
 func (*DeleteTicketResponse) Descriptor() ([]byte, []int) {
 	return file_slopbot_v1_ticket_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *DeleteTicketResponse) GetNote() string {
+	if x != nil {
+		return x.Note
+	}
+	return ""
 }
 
 type ReviewDecisionRequest struct {
@@ -2434,8 +2442,9 @@ const file_slopbot_v1_ticket_proto_rawDesc = "" +
 	"\x14UpdateTicketResponse\x12*\n" +
 	"\x06ticket\x18\x01 \x01(\v2\x12.slopbot.v1.TicketR\x06ticket\"%\n" +
 	"\x13DeleteTicketRequest\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\"\x16\n" +
-	"\x14DeleteTicketResponse\"Y\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\"*\n" +
+	"\x14DeleteTicketResponse\x12\x12\n" +
+	"\x04note\x18\x01 \x01(\tR\x04note\"Y\n" +
 	"\x15ReviewDecisionRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
 	"\x06action\x18\x02 \x01(\tR\x06action\x12\x18\n" +

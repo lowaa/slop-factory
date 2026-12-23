@@ -22,6 +22,7 @@
 [09:30:05] merge authorised
 [09:30:05] concurrency.max_active: 4 → 2 (override), by user
 [09:30:05] default harness: claude-code → codex (override), by user
+[09:30:05] ticketing.safe_linked_ticket_deletion: true → false (override), by user
 [09:30:05] host cordoned: no new tickets start
 [09:30:05] host draining: agents pause as their turns end
 [09:30:05] host draining: agents pause as their turns end, cut short at Nov 28 14:30

@@ -64,6 +64,8 @@ message GetDashboardResponse {
   Host host = 21;
   // Set while the tickets can't be read: the lists of them are then empty.
   TicketsAway tickets_away = 22;
+  // The safe deletion settings, each with where its value comes from.
+  repeated DeletionSetting deletion = 23;
 }
 
 // TicketsAway is why the tickets can't be read, and since when.
@@ -461,6 +463,15 @@ message ApproveMergeRequest {
 }
 
 message ApproveMergeResponse {}
+
+// DeletionSetting is a safe deletion setting: on, the delete it guards is
+// refused. Source is "override" while the Settings page's switch overrides
+// the config file, otherwise "file" or "default".
+message DeletionSetting {
+  string key = 1;
+  bool on = 2;
+  string source = 3;
+}
 
 message ConcurrencySetting {
   string key = 1;

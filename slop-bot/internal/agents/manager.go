@@ -26,6 +26,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
 	"github.com/lowaa/slop-factory/slop-bot/internal/shutdown"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/teamflow"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ticketlock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/transcript"
 	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
@@ -158,6 +159,9 @@ const DefaultStartTimeout = 2 * time.Minute
 // Manager runs every agent. It is a lifecycle component: Start resumes the
 // agents that were running and starts scheduling; Stop stops them.
 type Manager struct {
+	// flow says which tickets are in the team workflow; nil, none.
+	flow *teamflow.Membership
+
 	opts *Options
 	// states records the agents' state moves: opts.State's, but its own
 	// seam, so a test can hold a move's record and see what waits for it.
@@ -296,6 +300,9 @@ func (m *Manager) wire() {
 		grants   *state.MergeGrants
 	)
 	if st := m.opts.State; st != nil {
+		if st.Workflow != nil {
+			m.flow = teamflow.New(st.Workflow, func() bool { return m.cfg().Workflow.Enabled })
+		}
 		m.states, m.ticketAgents, m.queue = st.Agents, st.Agents, st.Queue
 		agents, messages, grants = st.Agents, st.Messages, st.MergeGrants
 	}

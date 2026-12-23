@@ -40,7 +40,7 @@ func (l *Live) Reload(ctx context.Context, by ident.Principal, next *config.Conf
 		return nil, fmt.Errorf("%w: the default harness override is %s, which the file no longer configures: "+
 			"switch it (`slop-bot harness default <name>`) or reset it first", ErrRefused, l.def)
 	}
-	cfg, err := compose(plan.Running, l.concurrency, l.def)
+	cfg, err := compose(plan.Running, l.concurrency, l.def, l.switches)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", config.ErrInvalidReload, err)
 	}

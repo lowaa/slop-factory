@@ -17,6 +17,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/agentspec"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/hosts"
+	"github.com/lowaa/slop-factory/slop-bot/internal/teamflow"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
@@ -68,6 +69,9 @@ type Options struct {
 	Autonomy Autonomy
 	// Teller is told, once per filling-up, that agents hit the budget.
 	Teller UserTeller
+	// Workflow says which tickets are in the team workflow, for the rules
+	// that apply only there; nil is none.
+	Workflow *teamflow.Membership
 }
 
 // Service applies slop-bot's ticket rules over a ticketing system.
@@ -225,6 +229,9 @@ const specEditAttempts = 5
 // between: otherwise each of two partial edits at once would undo the
 // other's field.
 func (s *Service) Update(ctx context.Context, by ident.Principal, id ident.TicketID, ch *tickets.TicketChange, spec *SpecChange) (*tickets.Ticket, error) {
+	if err := s.o.Workflow.Annotate(ctx, by, id, ch); err != nil {
+		return nil, err
+	}
 	if ch.Repos != nil {
 		if err := s.checkRepos(*ch.Repos); err != nil {
 			if theirs, readErr := s.othersToWork(ctx, id, ch.Needs); readErr != nil || !theirs {
@@ -423,22 +430,54 @@ func (s *Service) repoNames() string {
 // here (for example a GitHub projection): cancel the ticket instead.
 var ErrDeleteUnsupported = errors.New("tickets: this ticketing system doesn't support deleting tickets; cancel it instead")
 
+// ErrGitHubBacked refuses deleting a GitHub issue's ticket while
+// ticketing.safe_github_backed_ticket_deletion is on: the issue would
+// stay, and come back at the next sync.
+var ErrGitHubBacked = errors.New("the ticket is a GitHub issue's copy, so deleting it here would leave the issue: " +
+	"close the issue on GitHub instead, and slop-bot follows")
+
 // deleter is a TicketingSystem that can remove a ticket outright.
 type deleter interface {
-	Delete(ctx context.Context, by ident.Principal, id ident.TicketID) error
+	Delete(ctx context.Context, by ident.Principal, id ident.TicketID, opts *tickets.DeleteOptions) error
 }
 
-// Delete removes a ticket, user-only and only when no agent is live on it.
-func (s *Service) Delete(ctx context.Context, by ident.Principal, id ident.TicketID) error {
+// Delete removes a ticket, user-only and only when no agent is live on it,
+// as the safe deletion settings allow. Its answer is what the user should
+// know of a delete that went through: for a GitHub issue's ticket, that
+// the issue stays.
+func (s *Service) Delete(ctx context.Context, by ident.Principal, id ident.TicketID) (string, error) {
 	if !by.IsUser() {
-		return tickets.ErrUserOnly
+		return "", tickets.ErrUserOnly
 	}
 	if s.o.Live != nil && s.o.Live.HasLiveAgent(ctx, id) {
-		return fmt.Errorf("%w: ticket %s has a live agent; stop it first", ErrAgentLive, id)
+		return "", fmt.Errorf("%w: ticket %s has a live agent; stop it first", ErrAgentLive, id)
 	}
 	d, ok := s.o.Tickets.(deleter)
 	if !ok {
-		return ErrDeleteUnsupported
+		return "", ErrDeleteUnsupported
 	}
-	return d.Delete(ctx, by, id)
+	cfg := s.o.Config.Current()
+	var note string
+	if cfg.Ticketing.System == config.TicketingGitHub {
+		if cfg.SafeGitHubDeletion() {
+			return "", fmt.Errorf("%w. %s", ErrGitHubBacked, refusedBy(config.KeySafeGitHubDeletion))
+		}
+		note = fmt.Sprintf("Deleted slop-bot's copy of %s only: the issue stays on GitHub. The next sync that sees it change "+
+			"there, or a ticket that depends on it, imports it again under the same id, with a fresh history.", id)
+	}
+	err := d.Delete(ctx, by, id, &tickets.DeleteOptions{UnblockWaiting: !cfg.SafeLinkedDeletion()})
+	if errors.Is(err, tickets.ErrWaitedOn) {
+		return "", fmt.Errorf("%w. Cancel it instead, or remove it as their blocker first. %s", err, refusedBy(config.KeySafeLinkedDeletion))
+	}
+	if err != nil {
+		return "", err
+	}
+	return note, nil
+}
+
+// refusedBy names the setting that refused a delete, and how the user
+// changes it.
+func refusedBy(key string) string {
+	return fmt.Sprintf("%s is on, which refuses it. To allow it, turn the setting off on the management page's Settings "+
+		"(/?view=settings), or set it to false in the config file and run `slop-bot config reload`.", key)
 }

@@ -103,7 +103,8 @@ func (m *Manager) spawnAgent(ctx context.Context, t *tickets.Ticket, pool state.
 // live agent, announces it and sends the kick-off. It returns the live agent.
 func (m *Manager) launchAgent(ctx context.Context, t *tickets.Ticket, pool state.Pool, from *state.Agent, c *created, ar *agentRole) (*agent, error) {
 	id, h, spec, wts, token, blocked := c.id, c.h, c.spec, c.wts, c.token, c.blocked
-	ws, err := m.workspace(&workspaceArgs{id: id, ticket: t, spec: spec, wts: wts, token: token, role: ar.role, roleBrief: ar.brief, cwd: ar.cwd})
+	// A new agent's briefing is its own, so it has nothing to be told.
+	ws, _, err := m.workspace(&workspaceArgs{id: id, ticket: t, spec: spec, wts: wts, token: token, role: ar.role, roleBrief: ar.brief, cwd: ar.cwd})
 	if err != nil {
 		m.failStart(ctx, id, t, err)
 		return nil, err
@@ -479,6 +480,9 @@ type started struct {
 	caps harness.Capabilities
 	// dir is its cwd, recorded so a resume runs there too.
 	dir string
+	// notice is what a resumed agent kept on its old briefing must hear of
+	// its permissions (briefing.Ensured.Notice); nil for none.
+	notice *briefing.Notice
 }
 
 // workspaceArgs are what a workspace is made from.
@@ -497,12 +501,13 @@ type workspaceArgs struct {
 
 // workspace is everything the harness needs: the primary worktree as cwd
 // (or the one its conversation started in), the briefing rendered outside
-// the worktree, and the agent's token.
-func (m *Manager) workspace(args *workspaceArgs) (*harness.Workspace, error) {
+// the worktree, and the agent's token. notice is what of its permissions a
+// resumed agent must be told, its briefing being the one it started with.
+func (m *Manager) workspace(args *workspaceArgs) (ws *harness.Workspace, notice *briefing.Notice, err error) {
 	id, t, spec, wts, token := args.id, args.ticket, args.spec, args.wts, args.token
 	dir := m.opts.Paths.AgentDir(string(id))
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	cfg := m.cfg()
 	data := &briefing.Data{
@@ -528,7 +533,7 @@ func (m *Manager) workspace(args *workspaceArgs) (*harness.Workspace, error) {
 		env[k] = v
 	}
 	env[api.AgentTokenEnv] = token
-	ws := &harness.Workspace{
+	ws = &harness.Workspace{
 		Agent: id, Ticket: t.ID, Dir: dir, Model: spec.Model, Effort: spec.Effort,
 		Env: env,
 	}
@@ -554,12 +559,12 @@ func (m *Manager) workspace(args *workspaceArgs) (*harness.Workspace, error) {
 	// briefing bytes it started with, or every park/unpark discards the
 	// model's KV cache. The briefing also carries the role instructions, so
 	// re-rendering it on a resume would drop them for a non-dev agent.
-	path, text, err := briefing.Ensure(dir, data, cfg.BriefingPath)
+	b, err := briefing.Ensure(dir, data, cfg.BriefingPath)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	ws.Briefing, ws.BriefingFile = text, path
-	return ws, nil
+	ws.Briefing, ws.BriefingFile = b.Text, b.Path
+	return ws, b.Notice, nil
 }
 
 func kickoff(t *tickets.Ticket) string {

@@ -60,6 +60,7 @@ func handler(s *service, logger *slog.Logger) http.Handler {
 	register(webv1connect.NewTicketContextServiceHandler(s.commands, limit))
 	register(webv1connect.NewSchedulingServiceHandler(s.commands, limit))
 	register(webv1connect.NewCapacityServiceHandler(s.commands, limit))
+	register(webv1connect.NewSettingsServiceHandler(s.commands, limit))
 	register(webv1connect.NewMediaServiceHandler(s.files, limit))
 	register(webv1connect.NewChatServiceHandler(s.chats, limit))
 	register(webv1connect.NewRetentionServiceHandler(s.retention, limit))

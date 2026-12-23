@@ -140,7 +140,7 @@ func TestDeletingATicketClearsItsCommentsOnOtherTickets(t *testing.T) {
 	_, err = s.Comment(ctx, ident.AgentPrincipal("t2-a", child.ID), parent.ID, "done on the child")
 	require.NoError(t, err)
 
-	require.NoError(t, s.Delete(ctx, ident.UserPrincipal(), child.ID))
+	require.NoError(t, s.Delete(ctx, ident.UserPrincipal(), child.ID, nil))
 	got, err := s.Get(ctx, parent.ID)
 	require.NoError(t, err)
 	assert.Empty(t, got.Comments)

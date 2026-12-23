@@ -918,6 +918,95 @@ func (*ChangeConcurrencyResponse) Descriptor() ([]byte, []int) {
 	return file_slopbot_web_v1_management_proto_rawDescGZIP(), []int{15}
 }
 
+type ChangeDeletionSafetyRequest struct {
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Expected *DeletionSetting       `protobuf:"bytes,1,opt,name=expected,proto3" json:"expected,omitempty"`
+	// Omit to put the config file's value back.
+	On            *bool `protobuf:"varint,2,opt,name=on,proto3,oneof" json:"on,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ChangeDeletionSafetyRequest) Reset() {
+	*x = ChangeDeletionSafetyRequest{}
+	mi := &file_slopbot_web_v1_management_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ChangeDeletionSafetyRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ChangeDeletionSafetyRequest) ProtoMessage() {}
+
+func (x *ChangeDeletionSafetyRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_slopbot_web_v1_management_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ChangeDeletionSafetyRequest.ProtoReflect.Descriptor instead.
+func (*ChangeDeletionSafetyRequest) Descriptor() ([]byte, []int) {
+	return file_slopbot_web_v1_management_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *ChangeDeletionSafetyRequest) GetExpected() *DeletionSetting {
+	if x != nil {
+		return x.Expected
+	}
+	return nil
+}
+
+func (x *ChangeDeletionSafetyRequest) GetOn() bool {
+	if x != nil && x.On != nil {
+		return *x.On
+	}
+	return false
+}
+
+type ChangeDeletionSafetyResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ChangeDeletionSafetyResponse) Reset() {
+	*x = ChangeDeletionSafetyResponse{}
+	mi := &file_slopbot_web_v1_management_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ChangeDeletionSafetyResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ChangeDeletionSafetyResponse) ProtoMessage() {}
+
+func (x *ChangeDeletionSafetyResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_slopbot_web_v1_management_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ChangeDeletionSafetyResponse.ProtoReflect.Descriptor instead.
+func (*ChangeDeletionSafetyResponse) Descriptor() ([]byte, []int) {
+	return file_slopbot_web_v1_management_proto_rawDescGZIP(), []int{17}
+}
+
 var File_slopbot_web_v1_management_proto protoreflect.FileDescriptor
 
 const file_slopbot_web_v1_management_proto_rawDesc = "" +
@@ -995,7 +1084,12 @@ const file_slopbot_web_v1_management_proto_rawDesc = "" +
 	"\bexpected\x18\x01 \x01(\v2\".slopbot.web.v1.ConcurrencySettingR\bexpected\x12\x19\n" +
 	"\x05value\x18\x02 \x01(\x05H\x00R\x05value\x88\x01\x01B\b\n" +
 	"\x06_value\"\x1b\n" +
-	"\x19ChangeConcurrencyResponse2\xc3\x01\n" +
+	"\x19ChangeConcurrencyResponse\"v\n" +
+	"\x1bChangeDeletionSafetyRequest\x12;\n" +
+	"\bexpected\x18\x01 \x01(\v2\x1f.slopbot.web.v1.DeletionSettingR\bexpected\x12\x13\n" +
+	"\x02on\x18\x02 \x01(\bH\x00R\x02on\x88\x01\x01B\x05\n" +
+	"\x03_on\"\x1e\n" +
+	"\x1cChangeDeletionSafetyResponse2\xc3\x01\n" +
 	"\x11ManagementService\x12Y\n" +
 	"\fCreateTicket\x12#.slopbot.web.v1.CreateTicketRequest\x1a$.slopbot.web.v1.CreateTicketResponse\x12S\n" +
 	"\n" +
@@ -1008,7 +1102,9 @@ const file_slopbot_web_v1_management_proto_rawDesc = "" +
 	"\n" +
 	"MoveTicket\x12!.slopbot.web.v1.MoveTicketRequest\x1a\".slopbot.web.v1.MoveTicketResponse2{\n" +
 	"\x0fCapacityService\x12h\n" +
-	"\x11ChangeConcurrency\x12(.slopbot.web.v1.ChangeConcurrencyRequest\x1a).slopbot.web.v1.ChangeConcurrencyResponseBQZOgithub.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1;webv1b\x06proto3"
+	"\x11ChangeConcurrency\x12(.slopbot.web.v1.ChangeConcurrencyRequest\x1a).slopbot.web.v1.ChangeConcurrencyResponse2\x84\x01\n" +
+	"\x0fSettingsService\x12q\n" +
+	"\x14ChangeDeletionSafety\x12+.slopbot.web.v1.ChangeDeletionSafetyRequest\x1a,.slopbot.web.v1.ChangeDeletionSafetyResponseBQZOgithub.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1;webv1b\x06proto3"
 
 var (
 	file_slopbot_web_v1_management_proto_rawDescOnce sync.Once
@@ -1022,53 +1118,59 @@ func file_slopbot_web_v1_management_proto_rawDescGZIP() []byte {
 	return file_slopbot_web_v1_management_proto_rawDescData
 }
 
-var file_slopbot_web_v1_management_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
+var file_slopbot_web_v1_management_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
 var file_slopbot_web_v1_management_proto_goTypes = []any{
-	(*CreateTicketRequest)(nil),       // 0: slopbot.web.v1.CreateTicketRequest
-	(*CreateTicketResponse)(nil),      // 1: slopbot.web.v1.CreateTicketResponse
-	(*Needs)(nil),                     // 2: slopbot.web.v1.Needs
-	(*Repositories)(nil),              // 3: slopbot.web.v1.Repositories
-	(*EditTicketRequest)(nil),         // 4: slopbot.web.v1.EditTicketRequest
-	(*EditTicketResponse)(nil),        // 5: slopbot.web.v1.EditTicketResponse
-	(*AssignTicketRequest)(nil),       // 6: slopbot.web.v1.AssignTicketRequest
-	(*AssignTicketResponse)(nil),      // 7: slopbot.web.v1.AssignTicketResponse
-	(*CommentTicketRequest)(nil),      // 8: slopbot.web.v1.CommentTicketRequest
-	(*CommentTicketResponse)(nil),     // 9: slopbot.web.v1.CommentTicketResponse
-	(*ChangeBlockerRequest)(nil),      // 10: slopbot.web.v1.ChangeBlockerRequest
-	(*ChangeBlockerResponse)(nil),     // 11: slopbot.web.v1.ChangeBlockerResponse
-	(*MoveTicketRequest)(nil),         // 12: slopbot.web.v1.MoveTicketRequest
-	(*MoveTicketResponse)(nil),        // 13: slopbot.web.v1.MoveTicketResponse
-	(*ChangeConcurrencyRequest)(nil),  // 14: slopbot.web.v1.ChangeConcurrencyRequest
-	(*ChangeConcurrencyResponse)(nil), // 15: slopbot.web.v1.ChangeConcurrencyResponse
-	(*Spec)(nil),                      // 16: slopbot.web.v1.Spec
-	(*ConcurrencySetting)(nil),        // 17: slopbot.web.v1.ConcurrencySetting
+	(*CreateTicketRequest)(nil),          // 0: slopbot.web.v1.CreateTicketRequest
+	(*CreateTicketResponse)(nil),         // 1: slopbot.web.v1.CreateTicketResponse
+	(*Needs)(nil),                        // 2: slopbot.web.v1.Needs
+	(*Repositories)(nil),                 // 3: slopbot.web.v1.Repositories
+	(*EditTicketRequest)(nil),            // 4: slopbot.web.v1.EditTicketRequest
+	(*EditTicketResponse)(nil),           // 5: slopbot.web.v1.EditTicketResponse
+	(*AssignTicketRequest)(nil),          // 6: slopbot.web.v1.AssignTicketRequest
+	(*AssignTicketResponse)(nil),         // 7: slopbot.web.v1.AssignTicketResponse
+	(*CommentTicketRequest)(nil),         // 8: slopbot.web.v1.CommentTicketRequest
+	(*CommentTicketResponse)(nil),        // 9: slopbot.web.v1.CommentTicketResponse
+	(*ChangeBlockerRequest)(nil),         // 10: slopbot.web.v1.ChangeBlockerRequest
+	(*ChangeBlockerResponse)(nil),        // 11: slopbot.web.v1.ChangeBlockerResponse
+	(*MoveTicketRequest)(nil),            // 12: slopbot.web.v1.MoveTicketRequest
+	(*MoveTicketResponse)(nil),           // 13: slopbot.web.v1.MoveTicketResponse
+	(*ChangeConcurrencyRequest)(nil),     // 14: slopbot.web.v1.ChangeConcurrencyRequest
+	(*ChangeConcurrencyResponse)(nil),    // 15: slopbot.web.v1.ChangeConcurrencyResponse
+	(*ChangeDeletionSafetyRequest)(nil),  // 16: slopbot.web.v1.ChangeDeletionSafetyRequest
+	(*ChangeDeletionSafetyResponse)(nil), // 17: slopbot.web.v1.ChangeDeletionSafetyResponse
+	(*Spec)(nil),                         // 18: slopbot.web.v1.Spec
+	(*ConcurrencySetting)(nil),           // 19: slopbot.web.v1.ConcurrencySetting
+	(*DeletionSetting)(nil),              // 20: slopbot.web.v1.DeletionSetting
 }
 var file_slopbot_web_v1_management_proto_depIdxs = []int32{
-	16, // 0: slopbot.web.v1.CreateTicketRequest.spec:type_name -> slopbot.web.v1.Spec
+	18, // 0: slopbot.web.v1.CreateTicketRequest.spec:type_name -> slopbot.web.v1.Spec
 	3,  // 1: slopbot.web.v1.EditTicketRequest.repos:type_name -> slopbot.web.v1.Repositories
-	16, // 2: slopbot.web.v1.EditTicketRequest.spec:type_name -> slopbot.web.v1.Spec
+	18, // 2: slopbot.web.v1.EditTicketRequest.spec:type_name -> slopbot.web.v1.Spec
 	2,  // 3: slopbot.web.v1.EditTicketRequest.needs:type_name -> slopbot.web.v1.Needs
-	16, // 4: slopbot.web.v1.MoveTicketRequest.spec:type_name -> slopbot.web.v1.Spec
-	17, // 5: slopbot.web.v1.ChangeConcurrencyRequest.expected:type_name -> slopbot.web.v1.ConcurrencySetting
-	0,  // 6: slopbot.web.v1.ManagementService.CreateTicket:input_type -> slopbot.web.v1.CreateTicketRequest
-	4,  // 7: slopbot.web.v1.ManagementService.EditTicket:input_type -> slopbot.web.v1.EditTicketRequest
-	8,  // 8: slopbot.web.v1.TicketContextService.CommentTicket:input_type -> slopbot.web.v1.CommentTicketRequest
-	10, // 9: slopbot.web.v1.TicketContextService.ChangeBlocker:input_type -> slopbot.web.v1.ChangeBlockerRequest
-	6,  // 10: slopbot.web.v1.SchedulingService.AssignTicket:input_type -> slopbot.web.v1.AssignTicketRequest
-	12, // 11: slopbot.web.v1.SchedulingService.MoveTicket:input_type -> slopbot.web.v1.MoveTicketRequest
-	14, // 12: slopbot.web.v1.CapacityService.ChangeConcurrency:input_type -> slopbot.web.v1.ChangeConcurrencyRequest
-	1,  // 13: slopbot.web.v1.ManagementService.CreateTicket:output_type -> slopbot.web.v1.CreateTicketResponse
-	5,  // 14: slopbot.web.v1.ManagementService.EditTicket:output_type -> slopbot.web.v1.EditTicketResponse
-	9,  // 15: slopbot.web.v1.TicketContextService.CommentTicket:output_type -> slopbot.web.v1.CommentTicketResponse
-	11, // 16: slopbot.web.v1.TicketContextService.ChangeBlocker:output_type -> slopbot.web.v1.ChangeBlockerResponse
-	7,  // 17: slopbot.web.v1.SchedulingService.AssignTicket:output_type -> slopbot.web.v1.AssignTicketResponse
-	13, // 18: slopbot.web.v1.SchedulingService.MoveTicket:output_type -> slopbot.web.v1.MoveTicketResponse
-	15, // 19: slopbot.web.v1.CapacityService.ChangeConcurrency:output_type -> slopbot.web.v1.ChangeConcurrencyResponse
-	13, // [13:20] is the sub-list for method output_type
-	6,  // [6:13] is the sub-list for method input_type
-	6,  // [6:6] is the sub-list for extension type_name
-	6,  // [6:6] is the sub-list for extension extendee
-	0,  // [0:6] is the sub-list for field type_name
+	18, // 4: slopbot.web.v1.MoveTicketRequest.spec:type_name -> slopbot.web.v1.Spec
+	19, // 5: slopbot.web.v1.ChangeConcurrencyRequest.expected:type_name -> slopbot.web.v1.ConcurrencySetting
+	20, // 6: slopbot.web.v1.ChangeDeletionSafetyRequest.expected:type_name -> slopbot.web.v1.DeletionSetting
+	0,  // 7: slopbot.web.v1.ManagementService.CreateTicket:input_type -> slopbot.web.v1.CreateTicketRequest
+	4,  // 8: slopbot.web.v1.ManagementService.EditTicket:input_type -> slopbot.web.v1.EditTicketRequest
+	8,  // 9: slopbot.web.v1.TicketContextService.CommentTicket:input_type -> slopbot.web.v1.CommentTicketRequest
+	10, // 10: slopbot.web.v1.TicketContextService.ChangeBlocker:input_type -> slopbot.web.v1.ChangeBlockerRequest
+	6,  // 11: slopbot.web.v1.SchedulingService.AssignTicket:input_type -> slopbot.web.v1.AssignTicketRequest
+	12, // 12: slopbot.web.v1.SchedulingService.MoveTicket:input_type -> slopbot.web.v1.MoveTicketRequest
+	14, // 13: slopbot.web.v1.CapacityService.ChangeConcurrency:input_type -> slopbot.web.v1.ChangeConcurrencyRequest
+	16, // 14: slopbot.web.v1.SettingsService.ChangeDeletionSafety:input_type -> slopbot.web.v1.ChangeDeletionSafetyRequest
+	1,  // 15: slopbot.web.v1.ManagementService.CreateTicket:output_type -> slopbot.web.v1.CreateTicketResponse
+	5,  // 16: slopbot.web.v1.ManagementService.EditTicket:output_type -> slopbot.web.v1.EditTicketResponse
+	9,  // 17: slopbot.web.v1.TicketContextService.CommentTicket:output_type -> slopbot.web.v1.CommentTicketResponse
+	11, // 18: slopbot.web.v1.TicketContextService.ChangeBlocker:output_type -> slopbot.web.v1.ChangeBlockerResponse
+	7,  // 19: slopbot.web.v1.SchedulingService.AssignTicket:output_type -> slopbot.web.v1.AssignTicketResponse
+	13, // 20: slopbot.web.v1.SchedulingService.MoveTicket:output_type -> slopbot.web.v1.MoveTicketResponse
+	15, // 21: slopbot.web.v1.CapacityService.ChangeConcurrency:output_type -> slopbot.web.v1.ChangeConcurrencyResponse
+	17, // 22: slopbot.web.v1.SettingsService.ChangeDeletionSafety:output_type -> slopbot.web.v1.ChangeDeletionSafetyResponse
+	15, // [15:23] is the sub-list for method output_type
+	7,  // [7:15] is the sub-list for method input_type
+	7,  // [7:7] is the sub-list for extension type_name
+	7,  // [7:7] is the sub-list for extension extendee
+	0,  // [0:7] is the sub-list for field type_name
 }
 
 func init() { file_slopbot_web_v1_management_proto_init() }
@@ -1079,15 +1181,16 @@ func file_slopbot_web_v1_management_proto_init() {
 	file_slopbot_web_v1_web_proto_init()
 	file_slopbot_web_v1_management_proto_msgTypes[4].OneofWrappers = []any{}
 	file_slopbot_web_v1_management_proto_msgTypes[14].OneofWrappers = []any{}
+	file_slopbot_web_v1_management_proto_msgTypes[16].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_slopbot_web_v1_management_proto_rawDesc), len(file_slopbot_web_v1_management_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   16,
+			NumMessages:   18,
 			NumExtensions: 0,
-			NumServices:   4,
+			NumServices:   5,
 		},
 		GoTypes:           file_slopbot_web_v1_management_proto_goTypes,
 		DependencyIndexes: file_slopbot_web_v1_management_proto_depIdxs,

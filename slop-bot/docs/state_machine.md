@@ -11,12 +11,16 @@ Ordinary transitions: `preparing -> open -> in_progress -> done`, plus
 cancellation from non-terminal states and user-only discussion/reopen moves.
 Agents do not start or open tickets other than their own, agents file only
 `preparing`, and the user is the only one who reopens a terminal ticket. A
-blocked ticket cannot enter `in_progress` or `done`, nor start work. A parent
-agent may close its child `done` from `preparing`, `open` or `in_progress`
-with only a status and comment; a blocker still refuses it and non-parents
-get `ErrStatusNotPermitted`. The daemon fills the parent relation for a
-human-filed task from its workflow row so the route, CLI and merge escalation
-all use the same parent-close path.
+blocked ticket cannot enter `in_progress` nor start work. `done` is reached
+from `in_progress`: outside the team workflow a blocked ticket under way may
+still get there, as it always could; a ticket in the workflow
+(`workflow.enabled` on and a workflow row) can't while blocked. In the
+workflow only, a parent agent may close its child `done` from `preparing`,
+`open` or `in_progress` with only a status and comment; a blocker still
+refuses it. The daemon supplies the parent from the child's workflow row, so
+the route, CLI and merge escalation all use the same parent-close path;
+outside the workflow an agent finishes only its own ticket, and others get
+`ErrStatusNotPermitted`.
 
 ## Workflow triggers
 
@@ -38,7 +42,8 @@ all use the same parent-close path.
 | Parent lead closes merged child with status+comment | `done` | `done` / no role |
 | Human comment/decision revives finished ticket | reopened `open` | owner role, working stage (`dev_working`/`lead_working`) |
 
-Deliberately unreachable: a blocked ticket entering `in_progress` or `done`,
-an agent opening/starting a ticket it does not own, a non-parent agent moving
-another ticket's status, and a reviewer approving after `merging` resetting
+Deliberately unreachable: a blocked ticket entering `in_progress` (or, in
+the workflow, `done`), an agent opening/starting a ticket it does not own,
+an agent moving another ticket's status (bar a workflow parent closing its
+child), and a reviewer approving after `merging` resetting
 the stage backwards.
