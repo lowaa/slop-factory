@@ -1,6 +1,7 @@
-// Package githubwatch puts what other people write on GitHub in the user's
-// inbox: comments on the issues tickets are shared as, and comments and
-// reviews on pull requests, in the repos whose config asks for it.
+// Package githubwatch puts what other people do on GitHub in the user's
+// inbox, in the repos whose config asks for it: issues they open and comments
+// on any issue; pull requests they open, mark ready, merge or close, and
+// comments, reviews and new commits on open ones; and who takes an issue.
 //
 // It only reads GitHub, by polling, and only ever tells the user. What it
 // passes on may be written by anyone at all, so it goes to no agent, answers
@@ -41,8 +42,9 @@ const (
 // Store keeps how far each project was read (state.GitHubWatches).
 type Store interface {
 	Keep(ctx context.Context, watches []state.GitHubWatch) error
-	Since(ctx context.Context, w state.GitHubWatch, now time.Time) (time.Time, error)
-	Tell(ctx context.Context, project string, news []state.GitHubNews, since time.Time) ([]string, error)
+	Since(ctx context.Context, w state.GitHubWatch, now time.Time) (*state.GitHubFrom, error)
+	Heads(ctx context.Context, project string) (map[int]string, error)
+	Tell(ctx context.Context, look *state.GitHubLook) ([]string, error)
 }
 
 // Shares are the tickets shared as issues (state.IssueShares).
@@ -149,16 +151,34 @@ type user struct {
 	Type  string `json:"type"`
 }
 
-type pull struct {
-	Number int        `json:"number"`
-	Title  string     `json:"title"`
-	Closed *time.Time `json:"closed_at"`
+// issue is an issue or pull request, as GitHub lists issues.
+type issue struct {
+	ID      int64      `json:"id"`
+	Number  int        `json:"number"`
+	Title   string     `json:"title"`
+	Body    string     `json:"body"`
+	User    *user      `json:"user"`
+	URL     string     `json:"html_url"`
+	Draft   bool       `json:"draft"`
+	Created time.Time  `json:"created_at"`
+	Closed  *time.Time `json:"closed_at"`
 	// PullRequest is nil for an issue.
-	PullRequest *struct{} `json:"pull_request"`
+	PullRequest *pullPart `json:"pull_request"`
 }
 
-// wasOpen reports whether p was open at t.
-func (p *pull) wasOpen(t time.Time) bool { return p.Closed == nil || !t.After(*p.Closed) }
+type pullPart struct {
+	Merged *time.Time `json:"merged_at"`
+}
+
+func (i *issue) isPull() bool { return i.PullRequest != nil }
+
+// wasOpen reports whether i was open at t.
+func (i *issue) wasOpen(t time.Time) bool { return i.Closed == nil || !t.After(*i.Closed) }
+
+// mergedBy reports whether a closing at t was i's merge.
+func (i *issue) mergedBy(t time.Time) bool {
+	return i.isPull() && i.PullRequest.Merged != nil && !t.Before(*i.PullRequest.Merged)
+}
 
 type written struct {
 	ID        int64      `json:"id"`
@@ -173,32 +193,63 @@ type written struct {
 	Path      string     `json:"path"`
 }
 
-// item is one thing somebody wrote.
+// event is one of GitHub's issue events: something done to an issue or pull
+// request.
+type event struct {
+	ID       int64     `json:"id"`
+	Event    string    `json:"event"`
+	Actor    *user     `json:"actor"`
+	Assignee *user     `json:"assignee"`
+	Created  time.Time `json:"created_at"`
+	Issue    *issue    `json:"issue"`
+}
+
+type openPull struct {
+	Number int    `json:"number"`
+	User   *user  `json:"user"`
+	URL    string `json:"html_url"`
+	Head   struct {
+		SHA string `json:"sha"`
+	} `json:"head"`
+}
+
+type comparison struct {
+	Status string `json:"status"`
+	Ahead  int    `json:"ahead_by"`
+	URL    string `json:"html_url"`
+}
+
+// item is one thing somebody did.
 type item struct {
 	state.GitHubItem
+	// who is blank for what GitHub doesn't say who did.
 	who, did, text, url string
 }
 
 // thread is an issue or pull request, with what is new there.
 type thread struct {
-	name, title string
-	items       []item
+	name, kind, title, url string
+	items                  []item
 }
 
 // reading is one project being read.
 type reading struct {
 	w       *Watcher
 	project string
-	since   time.Time
-	pulls   map[int]*pull
-	shared  map[int]string
-	threads map[int]*thread
+	now     time.Time
+	// since is where comments and reviews are read from; from, the later of
+	// it and the watch's widening, where the kinds added since are.
+	since, from time.Time
+	issues      map[int]*issue
+	shared      map[int]string
+	heads       map[int]string
+	threads     map[int]*thread
 }
 
 func (w *Watcher) read(ctx context.Context, watch state.GitHubWatch) error {
 	project := watch.Project
 	now := w.o.Clock.Now()
-	since, err := w.o.Store.Since(ctx, watch, now)
+	from, err := w.o.Store.Since(ctx, watch, now)
 	if err != nil {
 		return err
 	}
@@ -209,18 +260,25 @@ func (w *Watcher) read(ctx context.Context, watch state.GitHubWatch) error {
 		}
 		w.login = me.Login
 	}
-	r := &reading{w: w, project: project, since: since, pulls: map[int]*pull{}, shared: map[int]string{}, threads: map[int]*thread{}}
-	for _, step := range []func(context.Context) error{r.findPulls, r.findShared, r.comments, r.lineComments, r.reviews} {
+	r := &reading{
+		w: w, project: project, now: now, since: from.Since, from: from.Since,
+		issues: map[int]*issue{}, shared: map[int]string{}, heads: map[int]string{}, threads: map[int]*thread{},
+	}
+	if from.Widened.After(r.from) {
+		r.from = from.Widened
+	}
+	steps := []func(context.Context) error{r.findIssues, r.findShared, r.opened, r.comments, r.lineComments, r.reviews, r.events, r.pushed}
+	for _, step := range steps {
 		if err := step(ctx); err != nil {
 			return err
 		}
 	}
 	// Never back: what was written before the watching began stays old.
 	next := now.Add(-overlap)
-	if next.Before(since) {
-		next = since
+	if next.Before(r.since) {
+		next = r.since
 	}
-	told, err := w.o.Store.Tell(ctx, project, r.news(), next)
+	told, err := w.o.Store.Tell(ctx, &state.GitHubLook{Project: project, News: r.news(), Since: next, Heads: r.heads})
 	for _, note := range told {
 		w.o.Told(ctx, note)
 	}
@@ -231,18 +289,16 @@ func (r *reading) path(rest string) string { return "repos/" + r.project + rest 
 
 func (r *reading) sinceParam() string { return "since=" + r.since.UTC().Format(time.RFC3339) }
 
-// findPulls finds the pull requests that something happened on, closed ones
-// too: one may have been commented on and merged between two polls. GitHub
-// lists them among the issues, where it can leave out the rest.
-func (r *reading) findPulls(ctx context.Context) error {
-	for rows, err := range githubapi.EachPage[pull](ctx, r.w.o.GitHub, r.path("/issues?state=all&"+r.sinceParam())) {
+// findIssues finds the issues and pull requests that something happened on,
+// closed ones too: one may have been commented on and merged between two
+// polls.
+func (r *reading) findIssues(ctx context.Context) error {
+	for rows, err := range githubapi.EachPage[issue](ctx, r.w.o.GitHub, r.path("/issues?state=all&"+r.sinceParam())) {
 		if err != nil {
 			return err
 		}
 		for i := range rows {
-			if rows[i].PullRequest != nil {
-				r.pulls[rows[i].Number] = &rows[i]
-			}
+			r.issues[rows[i].Number] = &rows[i]
 		}
 	}
 	return nil
@@ -257,6 +313,25 @@ func (r *reading) findShared(ctx context.Context) error {
 		if s.Project == r.project && s.Issue != 0 {
 			r.shared[s.Issue] = fmt.Sprintf("ticket %s", s.Ticket)
 		}
+	}
+	return nil
+}
+
+// opened tells of the issues and pull requests others opened.
+func (r *reading) opened(context.Context) error {
+	for _, n := range slices.Sorted(maps.Keys(r.issues)) {
+		i := r.issues[n]
+		if i.Created.Before(r.from) || r.w.ours(i.User) {
+			continue
+		}
+		did := "opened it"
+		if i.Draft {
+			did = "opened it as a draft"
+		}
+		r.tell(n, i, &item{
+			GitHubItem: state.GitHubItem{Key: "opened:" + strconv.FormatInt(i.ID, 10), Written: i.Created},
+			who:        r.w.who(i.User), did: did, text: i.Body,
+		})
 	}
 	return nil
 }
@@ -278,7 +353,10 @@ var verdicts = map[string]string{
 }
 
 func (r *reading) reviews(ctx context.Context) error {
-	for _, n := range slices.Sorted(maps.Keys(r.pulls)) {
+	for _, n := range slices.Sorted(maps.Keys(r.issues)) {
+		if !r.issues[n].isPull() {
+			continue
+		}
 		err := r.each(ctx, "/pulls/"+strconv.Itoa(n)+"/reviews", func(c *written) {
 			did, known := verdicts[c.State]
 			// One without words of its own is there for its line comments.
@@ -306,47 +384,203 @@ func (r *reading) each(ctx context.Context, rest string, do func(*written)) erro
 	return nil
 }
 
+// events tells of what others did to issues and pull requests, oldest first.
+func (r *reading) events(ctx context.Context) error {
+	found, err := r.newEvents(ctx)
+	if err != nil {
+		return err
+	}
+	merges := map[int]bool{}
+	for i := range found {
+		if found[i].Event == "merged" && found[i].Issue != nil {
+			merges[found[i].Issue.Number] = true
+		}
+	}
+	for i := len(found) - 1; i >= 0; i-- {
+		r.event(&found[i], merges)
+	}
+	return nil
+}
+
+// newEvents are the events since from, newest first, as GitHub lists them:
+// so it reads back only as far as from.
+func (r *reading) newEvents(ctx context.Context) ([]event, error) {
+	var found []event
+	for rows, err := range githubapi.EachPage[event](ctx, r.w.o.GitHub, r.path("/issues/events")) {
+		if err != nil {
+			return nil, err
+		}
+		for i := range rows {
+			if rows[i].Created.Before(r.from) {
+				return found, nil
+			}
+			found = append(found, rows[i])
+		}
+	}
+	return found, nil
+}
+
+// event tells of e; merged are the pull requests these events merged.
+func (r *reading) event(e *event, merged map[int]bool) {
+	if e.Issue == nil || e.Actor == nil || r.w.ours(e.Actor) {
+		return
+	}
+	n := e.Issue.Number
+	on := r.issues[n]
+	if on == nil {
+		on = e.Issue
+	}
+	var did string
+	switch e.Event {
+	case "assigned":
+		switch {
+		case e.Assignee == nil:
+			return
+		case strings.EqualFold(e.Assignee.Login, e.Actor.Login):
+			did = "took it"
+		case strings.EqualFold(e.Assignee.Login, r.w.login):
+			did = "gave it to you"
+		default:
+			did = "gave it to " + r.w.who(e.Assignee)
+		}
+	case "ready_for_review":
+		did = "marked it ready for review"
+	case "merged":
+		did = "merged it"
+	case "closed":
+		// A merge closes it too: told as the merge.
+		if !on.isPull() || merged[n] || on.mergedBy(e.Created) {
+			return
+		}
+		did = "closed it unmerged"
+	default:
+		return
+	}
+	r.tell(n, on, &item{
+		GitHubItem: state.GitHubItem{Key: "event:" + strconv.FormatInt(e.ID, 10), Written: e.Created},
+		who:        r.w.who(e.Actor), did: did,
+	})
+}
+
+// pushed tells of new commits on the open pull requests of others. A pull
+// request's head is kept from one look to the next; one not seen before is
+// only kept, as what it holds is from before, or told of as it was opened.
+func (r *reading) pushed(ctx context.Context) error {
+	was, err := r.w.o.Store.Heads(ctx, r.project)
+	if err != nil {
+		return err
+	}
+	for rows, err := range githubapi.EachPage[openPull](ctx, r.w.o.GitHub, r.path("/pulls?state=open")) {
+		if err != nil {
+			return err
+		}
+		for i := range rows {
+			p := &rows[i]
+			r.heads[p.Number] = p.Head.SHA
+			old, seen := was[p.Number]
+			if !seen || old == p.Head.SHA || r.w.ours(p.User) {
+				continue
+			}
+			did, url, err := r.compare(ctx, old, p)
+			if err != nil {
+				return err
+			}
+			on := r.issues[p.Number]
+			if on == nil {
+				on = &issue{Number: p.Number, URL: p.URL, PullRequest: &pullPart{}}
+			}
+			// The kept heads tell each push once: the key need only be this
+			// look's, as a head can come back.
+			key := fmt.Sprintf("head:%d:%s..%s@%d", p.Number, old, p.Head.SHA, r.now.UnixMilli())
+			r.tell(p.Number, on, &item{
+				GitHubItem: state.GitHubItem{Key: key, Written: r.now},
+				did:        did, url: r.link(url),
+			})
+		}
+	}
+	return nil
+}
+
+// compare says what a push did to p's commits.
+func (r *reading) compare(ctx context.Context, old string, p *openPull) (did, url string, err error) {
+	short := p.Head.SHA[:min(7, len(p.Head.SHA))]
+	var c comparison
+	err = r.w.o.GitHub.Call(ctx, "GET", r.path("/compare/"+old+"..."+p.Head.SHA), nil, &c)
+	switch {
+	case errors.Is(err, githubapi.ErrNotFound):
+		// The old head has gone from GitHub: it was pushed over.
+		return "force-pushed, now at " + short, p.URL, nil
+	case err != nil:
+		return "", "", err
+	case c.Status == "ahead" && c.Ahead == 1:
+		return "1 new commit, now at " + short, c.URL, nil
+	case c.Status == "ahead":
+		return fmt.Sprintf("%d new commits, now at %s", c.Ahead, short), c.URL, nil
+	}
+	return "force-pushed, now at " + short, p.URL, nil
+}
+
 // number is the one an API address ends with.
 func number(address string) int {
 	n, _ := strconv.Atoi(address[strings.LastIndex(address, "/")+1:])
 	return n
 }
 
-// add keeps what someone else wrote on a shared issue or an open pull
-// request since the last reading.
+// add keeps what someone else wrote on an issue or an open pull request
+// since the last reading.
 func (r *reading) add(n int, kind, did string, at time.Time, c *written) {
-	if at.Before(r.since) || r.w.ours(c) {
+	on := r.issues[n]
+	_, shared := r.shared[n]
+	// Comments on issues that aren't shared are a kind added since.
+	from := r.since
+	if !shared && (on == nil || !on.isPull()) {
+		from = r.from
+	}
+	if at.Before(from) || r.w.ours(c.User) {
 		return
 	}
-	t := r.threads[n]
-	if t == nil {
-		t = &thread{name: fmt.Sprintf("%s#%d", r.project, n)}
-		if p := r.pulls[n]; p != nil {
-			t.title = plain(p.Title)
-		} else if shared, ok := r.shared[n]; ok {
-			t.title = shared
-		} else {
+	if on == nil {
+		if !shared {
 			return
 		}
-		r.threads[n] = t
+		on = &issue{Number: n}
 	}
-	if p := r.pulls[n]; p != nil && !p.wasOpen(at) {
+	if on.isPull() && !on.wasOpen(at) {
 		return
 	}
-	who := "someone"
-	if c.User != nil {
-		who = "@" + plain(c.User.Login)
-	}
-	t.items = append(t.items, item{
+	r.tell(n, on, &item{
 		GitHubItem: state.GitHubItem{Key: kind + ":" + strconv.FormatInt(c.ID, 10), Written: at},
-		who:        who, did: did, text: c.Body, url: r.link(c.URL),
+		who:        r.w.who(c.User), did: did, text: c.Body, url: r.link(c.URL),
 	})
 }
 
-// ours reports whether c is by the user, as whom the agents write too, or by a
+// tell keeps it among what is new on on.
+func (r *reading) tell(n int, on *issue, it *item) {
+	t := r.threads[n]
+	if t == nil {
+		t = &thread{name: fmt.Sprintf("%s#%d", r.project, n), kind: "issue", title: plain(on.Title), url: r.link(on.URL)}
+		if on.isPull() {
+			t.kind = "pull request"
+		}
+		if shared, ok := r.shared[n]; ok {
+			t.title = strings.TrimPrefix(t.title+", shared as "+shared, ", ")
+		}
+		r.threads[n] = t
+	}
+	t.items = append(t.items, *it)
+}
+
+// ours reports whether u is the user, as whom the agents write too, or a
 // bot.
-func (w *Watcher) ours(c *written) bool {
-	return c.User != nil && (strings.EqualFold(c.User.Login, w.login) || c.User.Type == "Bot" || strings.HasSuffix(c.User.Login, "[bot]"))
+func (w *Watcher) ours(u *user) bool {
+	return u != nil && (strings.EqualFold(u.Login, w.login) || u.Type == "Bot" || strings.HasSuffix(u.Login, "[bot]"))
+}
+
+func (w *Watcher) who(u *user) string {
+	if u == nil {
+		return "someone"
+	}
+	return "@" + plain(u.Login)
 }
 
 func (r *reading) link(url string) string {
@@ -366,16 +600,25 @@ func (r *reading) news() []state.GitHubNews {
 		for i := range t.items {
 			items[i] = t.items[i].GitHubItem
 		}
-		out = append(out, state.GitHubNews{Items: items, Body: t.note})
+		out = append(out, state.GitHubNews{Items: items, Note: t.note})
 	}
 	return out
 }
 
 // note is what the user reads. The words of others are quoted, so that none
-// pass for slop-bot's.
-func (t *thread) note(fresh []state.GitHubItem) string {
+// pass for slop-bot's; only slop-bot's links are links.
+func (t *thread) note(fresh []state.GitHubItem) *state.GitHubNote {
 	var b strings.Builder
-	fmt.Fprintf(&b, "On GitHub, %s (%s):", t.name, t.title)
+	out := &state.GitHubNote{}
+	fmt.Fprintf(&b, "On GitHub, %s %s", t.kind, t.name)
+	if t.title != "" {
+		fmt.Fprintf(&b, " (%s)", t.title)
+	}
+	b.WriteString(":")
+	if t.url != "" {
+		fmt.Fprintf(&b, " %s", t.url)
+		out.Links = append(out.Links, state.MessageLink{Label: t.name, URL: t.url})
+	}
 	shown := 0
 	for i := range t.items {
 		it := &t.items[i]
@@ -385,9 +628,11 @@ func (t *thread) note(fresh []state.GitHubItem) string {
 		if shown++; shown > maxItems {
 			continue
 		}
-		fmt.Fprintf(&b, "\n\n%s %s", it.who, it.did)
+		did := strings.TrimSpace(it.who + " " + it.did)
+		fmt.Fprintf(&b, "\n\n%s", did)
 		if it.url != "" {
 			fmt.Fprintf(&b, ": %s", it.url)
+			out.Links = append(out.Links, state.MessageLink{Label: did, URL: it.url})
 		}
 		if text := excerpt(it.text); text != "" {
 			b.WriteString("\n> " + strings.ReplaceAll(text, "\n", "\n> "))
@@ -396,7 +641,8 @@ func (t *thread) note(fresh []state.GitHubItem) string {
 	if shown > maxItems {
 		fmt.Fprintf(&b, "\n\nand %d more there.", shown-maxItems)
 	}
-	return b.String()
+	out.Body = b.String()
+	return out
 }
 
 func excerpt(text string) string {
