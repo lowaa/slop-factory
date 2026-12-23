@@ -121,8 +121,8 @@ func (*service) GetWorkflow(ctx context.Context, r *pb.GetWorkflowRequest) (*pb.
 	return &pb.GetWorkflowResponse{Workflow: api.EncodeWorkflow(w)}, nil
 }
 
-func (*service) ListWorkflows(ctx context.Context, _ *pb.ListWorkflowsRequest) (*pb.ListWorkflowsResponse, error) {
-	rows, err := callerOf(ctx).store.ListWorkflows(ctx)
+func (*service) ListWorkflows(ctx context.Context, r *pb.ListWorkflowsRequest) (*pb.ListWorkflowsResponse, error) {
+	rows, err := callerOf(ctx).store.ListWorkflows(ctx, r.GetIncludeFinished())
 	if err != nil {
 		return nil, err
 	}

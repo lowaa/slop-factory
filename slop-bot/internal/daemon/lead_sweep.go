@@ -2,11 +2,13 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/lifecycle"
+	ticketapi "github.com/lowaa/slop-factory/ticketing/api"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
@@ -88,18 +90,12 @@ func (d *Daemon) workflowRows(ctx context.Context) []*tickets.Workflow {
 	if flow == nil {
 		return nil
 	}
-	all, err := tickets.ListAll(ctx, d.tickets, &tickets.Query{})
+	rows, err := flow.ReadRows(ctx, false)
 	if err != nil {
-		d.opts.Logger.Warn("workflow: listing tickets", "err", err)
+		if !errors.Is(err, ticketapi.ErrUnsupported) {
+			d.opts.Logger.Warn("workflow: listing workflow rows", "err", err)
+		}
 		return nil
 	}
-	rows := make([]*tickets.Workflow, 0, len(all))
-	for _, t := range all {
-		wf, err := flow.Of(ctx, t.ID)
-		if err != nil || wf == nil {
-			continue
-		}
-		rows = append(rows, wf)
-	}
-	return rows
+	return rows.All()
 }

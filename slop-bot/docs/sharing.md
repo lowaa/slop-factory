@@ -33,6 +33,16 @@ It goes one way. What anyone writes or changes on GitHub never changes the
 ticket and isn't sent to its agent. [Your inbox can have it](#what-others-do-on-github). An issue that a pull request closed early
 stays closed until the ticket's own state changes.
 
+## Someone else assigned on GitHub
+
+If someone other than the account `gh` is signed in to is assigned to the
+issue, your inbox says so, once for each new person: they may have taken the
+work. To have the agent stop, unassign the ticket here (`slop-bot ticket
+assign 12 ""`), as [unassigning a ticket](concepts.md#unassigning-a-ticket)
+says. slop-bot never does that for you. Someone unassigned and assigned
+again is told of again. The issue is read for this every five minutes while
+the ticket is open, one call each time; a finished ticket's isn't.
+
 ## What is refused
 
 - A text that names another configured repo that isn't public, a machine, a

@@ -30,6 +30,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/teamflow"
 	"github.com/lowaa/slop-factory/slop-bot/internal/ticketlock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
+	ticketapi "github.com/lowaa/slop-factory/ticketing/api"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
@@ -164,6 +165,9 @@ const DefaultStartTimeout = 2 * time.Minute
 type Manager struct {
 	// flow says which tickets are in the team workflow; nil, none.
 	flow *teamflow.Membership
+	// workflowWaits remembers tickets a pass saw without a workflow row yet,
+	// so a route filing the row after create isn't misread as a legacy epic.
+	workflowWaits sync.Map
 
 	opts *Options
 	// states records the agents' state moves: opts.State's, but its own
@@ -268,6 +272,11 @@ func (m *Manager) Flow() *teamflow.Membership { return m.flow }
 func (m *Manager) checkLegacyWorkflow(ctx context.Context) error {
 	if !m.cfg().Workflow.Enabled {
 		return nil
+	}
+	if m.opts.Tickets != nil {
+		if _, err := m.opts.Tickets.ListWorkflows(ctx, false); errors.Is(err, ticketapi.ErrUnsupported) {
+			return errors.New("slop-bot: the workflow is enabled, but the ticket server is older and has no workflow support: upgrade the ticket server first")
+		}
 	}
 	if m.opts.State == nil || m.opts.State.WorkflowJournal == nil {
 		return nil

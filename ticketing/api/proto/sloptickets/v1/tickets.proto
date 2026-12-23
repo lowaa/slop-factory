@@ -450,7 +450,9 @@ message GetWorkflowResponse {
   Workflow workflow = 1;
 }
 
-message ListWorkflowsRequest {}
+message ListWorkflowsRequest {
+  bool include_finished = 1;
+}
 
 message ListWorkflowsResponse {
   repeated Workflow workflows = 1;

@@ -92,6 +92,18 @@ func (d *Daemon) reportPRClosed(ctx context.Context, id ident.TicketID, pr strin
 	}
 }
 
+func (d *Daemon) reportPROpened(ctx context.Context, id ident.TicketID, pr, head string) {
+	flow := d.agents.Flow()
+	if flow == nil || pr == "" || head == "" {
+		return
+	}
+	if _, err := flow.Change(ctx, ident.UserPrincipal(), id, &tickets.WorkflowChange{
+		Event: tickets.WorkflowPROpened{WorkflowEventBase: systemEventBase(), PR: pr, Head: head},
+	}); err != nil && !errors.Is(err, tickets.ErrWorkflowRefused) && !errors.Is(err, tickets.ErrNotFound) {
+		d.opts.Logger.Warn("workflow: reporting an opened PR", "ticket", id, "pr", pr, "err", err)
+	}
+}
+
 func (d *Daemon) reportPRHeadMoved(ctx context.Context, id ident.TicketID, pr, head string) {
 	flow := d.agents.Flow()
 	if flow == nil || pr == "" || head == "" {

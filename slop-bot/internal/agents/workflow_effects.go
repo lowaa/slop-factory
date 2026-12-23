@@ -198,7 +198,7 @@ func (m *Manager) stopTaskLive(ctx context.Context, id ident.TicketID) error {
 func (m *Manager) notifySystem(ctx context.Context, id ident.AgentID, msg string) error {
 	a, err := m.opts.State.Agents.Get(ctx, id)
 	if errors.Is(err, state.ErrNotFound) {
-		return nil
+		return fmt.Errorf("%w: agent %s is not on this host", state.ErrNotFound, id)
 	}
 	if err != nil {
 		return err
@@ -225,13 +225,15 @@ func (m *Manager) notifySystem(ctx context.Context, id ident.AgentID, msg string
 func (m *Manager) notifyAgent(ctx context.Context, id ident.AgentID, msg string) error {
 	a, err := m.opts.State.Agents.Get(ctx, id)
 	if errors.Is(err, state.ErrNotFound) {
-		return nil
+		return fmt.Errorf("%w: agent %s is not on this host", state.ErrNotFound, id)
 	}
 	if err != nil {
 		return err
 	}
 	if a.EndedAt == nil {
-		_, err := m.Tell(ctx, ident.UserPrincipal(), string(id), msg, false)
+		// A hand-over or approval note is not a reply to the agent's open
+		// question to the user, so it must not answer it.
+		_, err := m.tell(ctx, &tellReq{from: ident.UserPrincipal(), to: string(id), text: msg, answers: false})
 		return err
 	}
 	dest := state.MoveTarget{Harness: a.Harness, Model: a.Model, Effort: a.Effort}

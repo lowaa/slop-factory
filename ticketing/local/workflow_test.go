@@ -270,11 +270,14 @@ func TestListWorkflowsReturnsUnfinishedRows(t *testing.T) {
 		Ticket: cancelled.ID, Stage: tickets.StageCancelled, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask},
 	})
 	require.NoError(t, err)
-	rows, err := s.ListWorkflows(t.Context())
+	rows, err := s.ListWorkflows(t.Context(), false)
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
 	assert.Equal(t, open.ID, rows[0].Ticket)
 	assert.Equal(t, tickets.StageDevReady, rows[0].Stage)
+	all, err := s.ListWorkflows(t.Context(), true)
+	require.NoError(t, err)
+	require.Len(t, all, 3, "the list view needs finished rows too")
 	// A corrupt row fails the listing, as does a missing table.
 	raw, err := sqlitex.Open(t.Context(), &sqlitex.Options{Path: b.path, Migrations: local.Migrations(), Logger: slog.New(slog.DiscardHandler)})
 	require.NoError(t, err)
@@ -282,13 +285,13 @@ func TestListWorkflowsReturnsUnfinishedRows(t *testing.T) {
 		_, err := tx.NewRaw(`UPDATE workflows SET ctx = '[]'`).Exec(ctx)
 		return err
 	}))
-	_, err = s.ListWorkflows(t.Context())
+	_, err = s.ListWorkflows(t.Context(), false)
 	require.Error(t, err)
 	require.NoError(t, raw.Write(t.Context(), func(ctx context.Context, tx *sqlitex.Tx) error {
 		_, err := tx.NewRaw(`DROP TABLE workflows`).Exec(ctx)
 		return err
 	}))
 	require.NoError(t, raw.Close())
-	_, err = s.ListWorkflows(t.Context())
+	_, err = s.ListWorkflows(t.Context(), false)
 	require.Error(t, err)
 }

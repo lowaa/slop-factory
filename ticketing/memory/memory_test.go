@@ -100,7 +100,7 @@ func TestListWorkflowsReturnsUnfinishedRows(t *testing.T) {
 		Ticket: second.ID, Stage: tickets.StageReviewing, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask},
 	})
 	require.NoError(t, err)
-	rows, err := sys.ListWorkflows(t.Context())
+	rows, err := sys.ListWorkflows(t.Context(), false)
 	require.NoError(t, err)
 	require.Len(t, rows, 2)
 	assert.Equal(t, open.ID, rows[0].Ticket)

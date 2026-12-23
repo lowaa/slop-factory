@@ -153,8 +153,9 @@ type TicketingSystem interface {
 	// GetWorkflow returns the ticket's workflow with OpenChildren filled from
 	// its child tickets, or ErrNotFound when it has no workflow row.
 	GetWorkflow(ctx context.Context, id ident.TicketID) (*Workflow, error)
-	// ListWorkflows returns the unfinished workflow rows in one call.
-	ListWorkflows(ctx context.Context) ([]*Workflow, error)
+	// ListWorkflows returns the workflow rows in one call; only unfinished
+	// ones unless includeFinished is set.
+	ListWorkflows(ctx context.Context, includeFinished bool) ([]*Workflow, error)
 	// EnsureWorkflow creates a workflow row at its first stage for a ticket
 	// with none (user only) and returns the existing or newly written row.
 	// Creation records only the lead and links; ImportWorkflow is the

@@ -26,13 +26,14 @@ func (s *Store) GetWorkflow(_ context.Context, id ident.TicketID) (*tickets.Work
 	return s.workflowView(n)
 }
 
-// ListWorkflows returns the unfinished workflow rows.
-func (s *Store) ListWorkflows(_ context.Context) ([]*tickets.Workflow, error) {
+// ListWorkflows returns the workflow rows, unfinished ones unless
+// includeFinished is set.
+func (s *Store) ListWorkflows(_ context.Context, includeFinished bool) ([]*tickets.Workflow, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	out := make([]*tickets.Workflow, 0, len(s.workflows))
 	for n, w := range s.workflows {
-		if w.workflow.Stage == tickets.StageDone || w.workflow.Stage == tickets.StageCancelled {
+		if !includeFinished && (w.workflow.Stage == tickets.StageDone || w.workflow.Stage == tickets.StageCancelled) {
 			continue
 		}
 		out = append(out, s.viewOf(w, n))

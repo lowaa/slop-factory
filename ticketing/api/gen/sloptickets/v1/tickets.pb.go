@@ -3301,9 +3301,10 @@ func (x *GetWorkflowResponse) GetWorkflow() *Workflow {
 }
 
 type ListWorkflowsRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	IncludeFinished bool                   `protobuf:"varint,1,opt,name=include_finished,json=includeFinished,proto3" json:"include_finished,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *ListWorkflowsRequest) Reset() {
@@ -3334,6 +3335,13 @@ func (x *ListWorkflowsRequest) ProtoReflect() protoreflect.Message {
 // Deprecated: Use ListWorkflowsRequest.ProtoReflect.Descriptor instead.
 func (*ListWorkflowsRequest) Descriptor() ([]byte, []int) {
 	return file_sloptickets_v1_tickets_proto_rawDescGZIP(), []int{48}
+}
+
+func (x *ListWorkflowsRequest) GetIncludeFinished() bool {
+	if x != nil {
+		return x.IncludeFinished
+	}
+	return false
 }
 
 type ListWorkflowsResponse struct {
@@ -4466,8 +4474,9 @@ const file_sloptickets_v1_tickets_proto_rawDesc = "" +
 	"\x12GetWorkflowRequest\x12\x16\n" +
 	"\x06ticket\x18\x01 \x01(\tR\x06ticket\"K\n" +
 	"\x13GetWorkflowResponse\x124\n" +
-	"\bworkflow\x18\x01 \x01(\v2\x18.sloptickets.v1.WorkflowR\bworkflow\"\x16\n" +
-	"\x14ListWorkflowsRequest\"O\n" +
+	"\bworkflow\x18\x01 \x01(\v2\x18.sloptickets.v1.WorkflowR\bworkflow\"A\n" +
+	"\x14ListWorkflowsRequest\x12)\n" +
+	"\x10include_finished\x18\x01 \x01(\bR\x0fincludeFinished\"O\n" +
 	"\x15ListWorkflowsResponse\x126\n" +
 	"\tworkflows\x18\x01 \x03(\v2\x18.sloptickets.v1.WorkflowR\tworkflows\"\x97\x01\n" +
 	"\x15EnsureWorkflowRequest\x12\x1d\n" +

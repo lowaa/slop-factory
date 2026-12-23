@@ -243,3 +243,28 @@ func TestStatusChangeAndApplyStatusWalkTheChart(t *testing.T) {
 	assert.Equal(t, "", ptr(nil))
 	assert.Equal(t, "", ptr(&empty))
 }
+
+func TestRowsSnapshotHelpersHandleNil(t *testing.T) {
+	t.Parallel()
+	var noRows *Rows
+	assert.Nil(t, noRows.Of("1"))
+	assert.Nil(t, noRows.All())
+	var noMembership *Membership
+	rows, err := noMembership.ReadRows(context.Background(), false)
+	require.NoError(t, err)
+	assert.Empty(t, rows.All())
+	got, err := noMembership.OfRows(context.Background(), rows, "1")
+	require.NoError(t, err)
+	assert.Nil(t, got)
+}
+
+func TestRowsPutRecordsNewAndExistingRows(t *testing.T) {
+	t.Parallel()
+	r := &Rows{}
+	wf := &tickets.Workflow{Ticket: "1"}
+	r.Put(wf)
+	r.Put(nil)
+	r.Put(&tickets.Workflow{Ticket: "1", Stage: tickets.StageDone})
+	require.Len(t, r.All(), 1)
+	require.Equal(t, tickets.StageDone, r.Of("1").Stage)
+}

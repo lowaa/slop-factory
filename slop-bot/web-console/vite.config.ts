@@ -26,7 +26,7 @@ export default defineConfig({
       const source = readFileSync(new URL("./worker.js", import.meta.url), "utf8").replace("__ASSETS__", assets);
       const version = createHash("sha256").update(source).digest("hex");
       this.emitFile({ type: "asset", fileName: "worker.js", source: source.replace("__VERSION__", version) });
-      this.emitFile({ type: "asset", fileName: ".gitattributes", source: "# npm run package in slop-bot/frontend (Vite)\n* linguist-generated=true\n" });
+      this.emitFile({ type: "asset", fileName: ".gitattributes", source: "# npm run package in slop-bot/web-console (Vite)\n* linguist-generated=true\n" });
     },
   }],
   build: {

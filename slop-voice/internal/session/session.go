@@ -12,8 +12,6 @@ import (
 
 	"github.com/lowaa/go-server-kit/clock"
 
-	"github.com/lowaa/slop-factory/slop-voice/internal/config"
-	"github.com/lowaa/slop-factory/slop-voice/internal/content"
 	"github.com/lowaa/slop-factory/slop-voice/internal/provider"
 )
 
@@ -44,8 +42,7 @@ type Options struct {
 
 // Session is one connection's audio. Close it when the connection ends.
 type Session struct {
-	log                    *slog.Logger
-	clock                  clock.Clock
+	calling                *provider.Caller
 	maxUtterance, maxAhead time.Duration
 
 	ctx    context.Context
@@ -63,7 +60,7 @@ type discarder interface{ Discard() }
 // New is a session with no audio yet.
 func New(o *Options) *Session {
 	s := &Session{
-		log: o.Logger, clock: clock.Or(o.Clock), maxUtterance: o.MaxUtterance, maxAhead: o.MaxAhead,
+		calling: &provider.Caller{Logger: o.Logger, Clock: clock.Or(o.Clock)}, maxUtterance: o.MaxUtterance, maxAhead: o.MaxAhead,
 		live: map[discarder]struct{}{},
 	}
 	if s.maxUtterance == 0 {
@@ -110,6 +107,18 @@ func (s *Session) remove(d discarder) {
 	delete(s.live, d)
 }
 
+// start is add and begin at once, so Close can't come between them.
+func (s *Session) start(d discarder) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return ErrClosed
+	}
+	s.live[d] = struct{}{}
+	s.calls.Add(1)
+	return nil
+}
+
 // begin counts a provider call, for Close to wait for.
 func (s *Session) begin() error {
 	s.mu.Lock()
@@ -119,27 +128,4 @@ func (s *Session) begin() error {
 	}
 	s.calls.Add(1)
 	return nil
-}
-
-// call runs one provider call and logs how it went, never what it was
-// about. A panic is a failure like any other: its value could quote the
-// conversation, and a crash would print it.
-func (s *Session) call(p *config.Profile, fn func() error) (err error) {
-	started := s.clock.Now()
-	defer func() {
-		if recover() != nil {
-			err = provider.NewError(p, provider.ReasonInternal)
-		}
-		err = provider.Contain(p, err)
-		at := []any{"kind", p.Kind, "profile", p.Name, "duration", clock.Since(s.clock, started)}
-		switch {
-		case err == nil:
-			s.log.Info("provider call done", at...)
-		case errors.Is(err, context.Canceled), errors.Is(err, content.ErrDiscarded):
-			s.log.Info("provider call cancelled", at...)
-		default:
-			s.log.Warn("provider call failed", append(at, "reason", provider.ReasonOf(err))...)
-		}
-	}()
-	return fn()
 }

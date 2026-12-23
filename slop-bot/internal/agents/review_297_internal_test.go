@@ -48,13 +48,13 @@ func TestDeliverWorkflowMessageHandlesNoOwnerNoAgentAndNotices(t *testing.T) {
 		Stage: tickets.StageDevReady, Body: "dev",
 	}), "no dev owner")
 	wf.Ctx.Lead = "missing"
-	assert.NoError(t, m.DeliverWorkflowMessage(ctx, wf, tickets.WorkflowMessage{
+	assert.ErrorIs(t, m.DeliverWorkflowMessage(ctx, wf, tickets.WorkflowMessage{
 		Stage: tickets.StageMerging, Event: tickets.WorkflowEventPRMerged, Body: "merged",
-	}))
+	}), state.ErrNotFound)
 	wf.Ctx.Lead = "a1"
-	assert.NoError(t, m.DeliverWorkflowMessage(ctx, wf, tickets.WorkflowMessage{
+	assert.ErrorIs(t, m.DeliverWorkflowMessage(ctx, wf, tickets.WorkflowMessage{
 		Stage: tickets.StageMerging, Event: tickets.WorkflowEventPRMerged, Body: "merged",
-	}))
+	}), state.ErrNotFound)
 
 	m2, st := workflowEffectManager(t, true)
 	assert.NoError(t, m2.DeliverWorkflowMessage(ctx, wf, tickets.WorkflowMessage{
@@ -68,9 +68,9 @@ func TestDeliverWorkflowMessageHandlesNoOwnerNoAgentAndNotices(t *testing.T) {
 		Stage: tickets.StageMerging, Event: tickets.WorkflowEventPRMerged, Body: "merged",
 	}), "the same notice is only enqueued once")
 
-	wfEpic := &tickets.Workflow{Ticket: "1", Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowEpic, Lead: "missing"}}
-	assert.NoError(t, m2.DeliverWorkflowMessage(ctx, wfEpic, tickets.WorkflowMessage{
+	wfEpic := &tickets.Workflow{Ticket: "2", Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowEpic, Lead: "missing"}}
+	assert.ErrorIs(t, m2.DeliverWorkflowMessage(ctx, wfEpic, tickets.WorkflowMessage{
 		Stage: tickets.StageChangesRequested, Body: "changes",
-	}))
+	}), state.ErrNotFound)
 	assert.NoError(t, m2.WorkflowEffect(ctx, "2", nil, wf, tickets.EffectStopLiveAgents, nil))
 }

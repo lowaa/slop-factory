@@ -110,9 +110,15 @@ func TestResolvePRAndRefreshReviewsUseTheReviewStore(t *testing.T) {
 	assert.Nil(t, m.refreshReviews(ctx, "1"))
 	m.opts.Reviews = stubReviews{}
 	m.opts.Worktrees = nil
-	assert.Equal(t, "https://pr/3", m.headForPR(ctx, a, "https://pr/3", ""))
-	assert.Equal(t, "h", m.headForPR(ctx, a, "https://pr/3", "h"))
-	assert.False(t, m.commitsOnBranch(ctx, a))
+	head, err = m.headForPR(ctx, a, "https://pr/3", "")
+	require.NoError(t, err)
+	assert.Equal(t, "https://pr/3", head)
+	head, err = m.headForPR(ctx, a, "https://pr/3", "h")
+	require.NoError(t, err)
+	assert.Equal(t, "h", head)
+	commits, err := m.commitsOnBranch(ctx, a)
+	require.NoError(t, err)
+	assert.False(t, commits)
 }
 
 func TestWorkflowRoleOwnersAndKickoffsCoverTheirBranches(t *testing.T) {
@@ -143,7 +149,7 @@ func TestWorkflowRoleOwnersAndKickoffsCoverTheirBranches(t *testing.T) {
 
 	ctx := context.Background()
 	noReviews{}.RefreshSoon("1")
-	assert.Empty(t, m.roleDefaults(ctx, "1"))
+	assert.Empty(t, m.roleDefaults(ctx, nil, "1"))
 	m.NoticeChange(ctx, ident.UserPrincipal(), "1", "")
 	m.NoticeComment(ctx, ident.AgentPrincipal("a", "1"), "1", "x")
 	require.NoError(t, m.DeliverWorkflowMessage(ctx, nil, tickets.WorkflowMessage{}))

@@ -207,7 +207,7 @@ func TestListWorkflowsOverTheWire(t *testing.T) {
 		Ticket: tk.ID, Stage: tickets.StageDevReady, Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask},
 	})
 	require.NoError(t, err)
-	rows, err := sys.ListWorkflows(t.Context())
+	rows, err := sys.ListWorkflows(t.Context(), false)
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
 	assert.Equal(t, tk.ID, rows[0].Ticket)

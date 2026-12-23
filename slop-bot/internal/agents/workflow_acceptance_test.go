@@ -501,11 +501,12 @@ func TestDeliveringAHandoverWithNoLiveAgentOrOwner(t *testing.T) {
 		Kind: tickets.WorkflowMessageKindHandover, Stage: tickets.StageInReview, Body: "review",
 	})
 	require.ErrorContains(t, err, "no review owner yet")
-	// An owner recorded but no agent is simply nothing to tell.
+	// An owner recorded but no agent on this host is an error so the row's
+	// message stays undelivered for the host that has the agent.
 	wf.Ctx.Reviewer = "gone"
-	require.NoError(t, f.mgr.DeliverWorkflowMessage(ctx, wf, tickets.WorkflowMessage{
+	require.ErrorIs(t, f.mgr.DeliverWorkflowMessage(ctx, wf, tickets.WorkflowMessage{
 		Kind: tickets.WorkflowMessageKindHandover, Stage: tickets.StageInReview, Body: "review",
-	}))
+	}), state.ErrNotFound)
 	// An outbox message goes to the user.
 	require.NoError(t, f.mgr.DeliverWorkflowMessage(ctx, wf, tickets.WorkflowMessage{
 		Kind: "outbox", Body: "for the person",

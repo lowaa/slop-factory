@@ -89,9 +89,14 @@ func (m *Manager) reviewApprove(ctx context.Context, p ident.Principal, a *state
 	base := tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorAgent, Agent: a.ID}}
 	reviewed := reviewedHeads(wf)
 	if m.opts.State != nil && m.opts.State.ReviewBases != nil {
-		if basis, ok, err := m.opts.State.ReviewBases.Get(ctx, a.Ticket, a.ID); err == nil && ok {
-			reviewed = basis
+		basis, ok, err := m.opts.State.ReviewBases.Get(ctx, a.Ticket, a.ID)
+		if err != nil {
+			return err
 		}
+		if !ok {
+			return fmt.Errorf("%w: the commits the reviewer was given were not saved", tickets.ErrVersionChanged)
+		}
+		reviewed = basis
 	}
 	ev := tickets.WorkflowApprove{WorkflowEventBase: base, Reviewed: reviewed}
 	var msg *tickets.NewWorkflowMessage
@@ -252,19 +257,51 @@ func (m *Manager) reviewSubmitEpic(ctx context.Context, p ident.Principal, t *ti
 func (m *Manager) submitPRs(ctx context.Context, a *state.Agent, wf *tickets.Workflow, pr string) ([]tickets.PullRequest, bool, bool, error) {
 	heads := m.refreshReviews(ctx, a.Ticket)
 	reported := pr != "" || len(heads) > 0
+	open := openReviewHeads(heads)
+	if pr != "" {
+		url, head, err := m.reportedPRHead(ctx, a, pr, heads)
+		if err != nil {
+			return nil, reported, false, err
+		}
+		open[url] = head
+	}
+	addWorkflowPRs(open, wf)
+	ids := sortedPRIDs(open)
+	prs := make([]tickets.PullRequest, 0, len(ids))
+	for _, id := range ids {
+		head, err := m.headForPR(ctx, a, id, open[id])
+		if err != nil {
+			return nil, reported, false, err
+		}
+		prs = append(prs, tickets.PullRequest{ID: id, Head: head})
+	}
+	commits, err := m.commitsOnBranch(ctx, a)
+	if err != nil {
+		return nil, reported, false, err
+	}
+	return prs, reported, commits, nil
+}
+
+func openReviewHeads(heads []state.Review) map[string]string {
 	open := map[string]string{}
 	for _, rv := range heads {
 		if rv.State == "open" && rv.URL != "" {
 			open[rv.URL] = rv.Head
 		}
 	}
-	if pr != "" {
-		url, head, err := m.resolvePR(ctx, a, pr, heads)
-		if err != nil {
-			return nil, reported, m.commitsOnBranch(ctx, a), err
-		}
-		open[url] = m.headForPR(ctx, a, url, head)
+	return open
+}
+
+func (m *Manager) reportedPRHead(ctx context.Context, a *state.Agent, pr string, heads []state.Review) (string, string, error) {
+	url, head, err := m.resolvePR(ctx, a, pr, heads)
+	if err != nil {
+		return "", "", err
 	}
+	head, err = m.headForPR(ctx, a, url, head)
+	return url, head, err
+}
+
+func addWorkflowPRs(open map[string]string, wf *tickets.Workflow) {
 	for _, p := range wf.Ctx.PRs {
 		if p.Merged || p.Closed || p.ID == "" {
 			continue
@@ -273,16 +310,15 @@ func (m *Manager) submitPRs(ctx context.Context, a *state.Agent, wf *tickets.Wor
 			open[p.ID] = p.Head
 		}
 	}
+}
+
+func sortedPRIDs(open map[string]string) []string {
 	ids := make([]string, 0, len(open))
 	for id := range open {
 		ids = append(ids, id)
 	}
 	sort.Strings(ids)
-	prs := make([]tickets.PullRequest, 0, len(ids))
-	for _, id := range ids {
-		prs = append(prs, tickets.PullRequest{ID: id, Head: m.headForPR(ctx, a, id, open[id])})
-	}
-	return prs, reported, m.commitsOnBranch(ctx, a), nil
+	return ids
 }
 
 func (m *Manager) refreshReviews(ctx context.Context, id ident.TicketID) []state.Review {
@@ -317,34 +353,40 @@ func (m *Manager) resolvePR(ctx context.Context, a *state.Agent, pr string, head
 	return url, head, nil
 }
 
-func (m *Manager) headForPR(ctx context.Context, a *state.Agent, url, head string) string {
+func (m *Manager) headForPR(ctx context.Context, a *state.Agent, url, head string) (string, error) {
 	if head != "" {
-		return head
+		return head, nil
 	}
 	if m.opts.Worktrees != nil {
 		for _, wt := range a.Worktrees {
 			desc, err := m.opts.Worktrees.Describe(ctx, worktreeFromState(a, wt))
-			if err == nil && desc != nil && desc.Head != "" {
-				return desc.Head
+			if err != nil {
+				return "", err
+			}
+			if desc != nil && desc.Head != "" {
+				return desc.Head, nil
 			}
 		}
 	}
 	// No forge or worktree head to read: the URL itself is the identifier
 	// the person is shown and approves.
-	return url
+	return url, nil
 }
 
-func (m *Manager) commitsOnBranch(ctx context.Context, a *state.Agent) bool {
+func (m *Manager) commitsOnBranch(ctx context.Context, a *state.Agent) (bool, error) {
 	if m.opts.Worktrees == nil {
-		return false
+		return false, nil
 	}
 	for _, wt := range a.Worktrees {
 		desc, err := m.opts.Worktrees.Describe(ctx, worktreeFromState(a, wt))
-		if err == nil && desc != nil && (desc.AheadCount > 0 || len(desc.Ahead) > 0) {
-			return true
+		if err != nil {
+			return false, err
+		}
+		if desc != nil && (desc.AheadCount > 0 || len(desc.Ahead) > 0) {
+			return true, nil
 		}
 	}
-	return false
+	return false, nil
 }
 
 func (m *Manager) reviewComment(ctx context.Context, p ident.Principal, id ident.TicketID, note string) {

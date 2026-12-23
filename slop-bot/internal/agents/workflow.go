@@ -22,13 +22,21 @@ import (
 // the chart even when the default is off. When the workflow is the default
 // for new tickets and an older ticket has no row yet, the row starts as a
 // lead-intake epic, as it did before the chart moved to ticketing.
-func (m *Manager) workflowFor(ctx context.Context, t *tickets.Ticket) (*tickets.Workflow, string, error) {
+func (m *Manager) workflowFor(ctx context.Context, rows *teamflow.Rows, t *tickets.Ticket) (*tickets.Workflow, string, error) {
 	if m.flow == nil {
 		return nil, "", nil
 	}
-	wf, err := m.flow.Of(ctx, t.ID)
+	wf, err := m.flow.OfRows(ctx, rows, t.ID)
 	if err != nil {
 		return nil, "", err
+	}
+	if wf == nil && m.cfg().Workflow.Enabled {
+		// A route can have filed the row since the pass read its snapshot.
+		wf, err = m.flow.Of(ctx, t.ID)
+		if err != nil {
+			return nil, "", err
+		}
+		rows.Put(wf)
 	}
 	if wf == nil {
 		if !m.cfg().Workflow.Enabled {
@@ -41,6 +49,7 @@ func (m *Manager) workflowFor(ctx context.Context, t *tickets.Ticket) (*tickets.
 		if err != nil {
 			return nil, "", err
 		}
+		rows.Put(wf)
 	}
 	return wf, teamflow.AgentRoleFor(wf), nil
 }
@@ -92,11 +101,11 @@ func workflowRoleWorking(wf *tickets.Workflow) bool {
 // roleDefaults are the configured agent spec defaults for t's current
 // workflow role; fields left blank fall through to the ticket's own spec and
 // the harness config.
-func (m *Manager) roleDefaults(ctx context.Context, id ident.TicketID) tickets.AgentSpec {
+func (m *Manager) roleDefaults(ctx context.Context, rows *teamflow.Rows, id ident.TicketID) tickets.AgentSpec {
 	if m.flow == nil {
 		return tickets.AgentSpec{}
 	}
-	wf, err := m.flow.Of(ctx, id)
+	wf, err := m.flow.OfRows(ctx, rows, id)
 	if err != nil || wf == nil {
 		return tickets.AgentSpec{}
 	}

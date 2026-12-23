@@ -345,8 +345,8 @@ func (s *System) GetWorkflow(ctx context.Context, id ident.TicketID) (*tickets.W
 }
 
 // ListWorkflows implements tickets.TicketingSystem.
-func (s *System) ListWorkflows(ctx context.Context) ([]*tickets.Workflow, error) {
-	return read(ctx, s, func(ctx context.Context) ([]*tickets.Workflow, error) { return s.c.ListWorkflows(ctx) })
+func (s *System) ListWorkflows(ctx context.Context, includeFinished bool) ([]*tickets.Workflow, error) {
+	return read(ctx, s, func(ctx context.Context) ([]*tickets.Workflow, error) { return s.c.ListWorkflows(ctx, includeFinished) })
 }
 
 // EnsureWorkflow implements tickets.TicketingSystem.

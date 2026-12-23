@@ -18,6 +18,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/hosts"
 	"github.com/lowaa/slop-factory/slop-bot/internal/teamflow"
+	"github.com/lowaa/slop-factory/ticketing/api"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
@@ -300,7 +301,21 @@ func (s *Service) workflowStatusChange(ctx context.Context, by ident.Principal, 
 	if s.o.Workflow == nil || ch.Status == nil {
 		return false, nil, nil
 	}
-	return s.o.Workflow.StatusChange(ctx, by, id, ch)
+	handled, ev, err := s.o.Workflow.StatusChange(ctx, by, id, ch)
+	if err != nil && s.workflowOffUnsupported(err) {
+		return false, nil, nil
+	}
+	return handled, ev, err
+}
+
+// workflowOffUnsupported treats an older ticket server that has no workflow
+// endpoints as having no workflow when the workflow is off; with it on, the
+// server has to be upgraded.
+func (s *Service) workflowOffUnsupported(err error) bool {
+	if !errors.Is(err, api.ErrUnsupported) {
+		return false
+	}
+	return s.o.Config == nil || !s.o.Config.Current().Workflow.Enabled
 }
 
 func (s *Service) updatePlain(ctx context.Context, by ident.Principal, id ident.TicketID, ch *tickets.TicketChange, spec *SpecChange) (*tickets.Ticket, error) {
@@ -311,7 +326,7 @@ func (s *Service) updatePlain(ctx context.Context, by ident.Principal, id ident.
 }
 
 func (s *Service) prepareFields(ctx context.Context, by ident.Principal, id ident.TicketID, ch *tickets.TicketChange) error {
-	if err := s.o.Workflow.Annotate(ctx, by, id, ch); err != nil {
+	if err := s.o.Workflow.Annotate(ctx, by, id, ch); err != nil && !s.workflowOffUnsupported(err) {
 		return err
 	}
 	if ch.Repos == nil {

@@ -44,6 +44,68 @@ func (m *Membership) In(ctx context.Context, id ident.TicketID) (bool, error) {
 	return wf != nil, err
 }
 
+// Rows is a snapshot of workflow rows read once for a pass, list or sweep.
+type Rows struct {
+	byID map[ident.TicketID]*tickets.Workflow
+	list []*tickets.Workflow
+}
+
+// ReadRows reads the workflow rows once; a caller hands the snapshot down
+// instead of asking the ticket server per ticket.
+func (m *Membership) ReadRows(ctx context.Context, includeFinished bool) (*Rows, error) {
+	if m == nil || m.tickets == nil {
+		return &Rows{}, nil
+	}
+	ws, err := m.tickets.ListWorkflows(ctx, includeFinished)
+	if err != nil {
+		return nil, err
+	}
+	r := &Rows{byID: make(map[ident.TicketID]*tickets.Workflow, len(ws)), list: ws}
+	for _, w := range ws {
+		r.byID[w.Ticket] = w
+	}
+	return r, nil
+}
+
+// Of returns the row for ticket id from the snapshot.
+func (r *Rows) Of(id ident.TicketID) *tickets.Workflow {
+	if r == nil {
+		return nil
+	}
+	return r.byID[id]
+}
+
+// Put records a row written during the pass so later reads in it see it.
+func (r *Rows) Put(wf *tickets.Workflow) {
+	if r == nil || wf == nil {
+		return
+	}
+	if r.byID == nil {
+		r.byID = map[ident.TicketID]*tickets.Workflow{}
+	}
+	if _, ok := r.byID[wf.Ticket]; !ok {
+		r.list = append(r.list, wf)
+	}
+	r.byID[wf.Ticket] = wf
+}
+
+// All returns the rows in the snapshot.
+func (r *Rows) All() []*tickets.Workflow {
+	if r == nil {
+		return nil
+	}
+	return r.list
+}
+
+// OfRows answers the row for id from rows, or reads it from ticketing when
+// no snapshot is given.
+func (m *Membership) OfRows(ctx context.Context, rows *Rows, id ident.TicketID) (*tickets.Workflow, error) {
+	if rows != nil {
+		return rows.Of(id), nil
+	}
+	return m.Of(ctx, id)
+}
+
 // Annotate gives the ticketing rules what only the workflow knows about a
 // change by by to ticket id: that the ticket is in it, and its parent when
 // by is the parent agent closing it. Whatever the caller set there is

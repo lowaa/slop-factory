@@ -349,7 +349,7 @@ func (s *System) workflowIssueChange(ctx context.Context, r *repo, i *issue, id 
 		if err := s.markIssueTerminal(ctx, r, i, id, closed); err != nil {
 			return "", false, err
 		}
-	} else if i.State == "open" && terminal && (i.Reason == "reopened" || i.Updated.After(wf.UpdatedAt)) {
+	} else if i.State == "open" && terminal && i.Updated.After(wf.UpdatedAt) {
 		if err := s.reopenIssue(ctx, id); err != nil {
 			return "", false, err
 		}
@@ -375,14 +375,9 @@ func (s *System) markIssueDone(ctx context.Context, r *repo, i *issue, id ident.
 }
 
 func (s *System) markIssueTerminal(ctx context.Context, r *repo, i *issue, id ident.TicketID, closed tickets.Status) error {
-	var ev tickets.WorkflowEvent
-	switch closed {
-	case tickets.StatusDone:
-		ev = tickets.WorkflowMarkDone{WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorUser}}}
-	case tickets.StatusCancelled:
+	ev := tickets.WorkflowEvent(tickets.WorkflowMarkDone{WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorUser}}})
+	if closed == tickets.StatusCancelled {
 		ev = tickets.WorkflowCancel{WorkflowEventBase: tickets.WorkflowEventBase{Who: tickets.Actor{Kind: tickets.ActorUser}}}
-	default:
-		return nil
 	}
 	_, err := s.Projection.ChangeWorkflow(ctx, ident.UserPrincipal(), id, &tickets.WorkflowChange{Event: ev})
 	if !errors.Is(err, tickets.ErrWorkflowRefused) {

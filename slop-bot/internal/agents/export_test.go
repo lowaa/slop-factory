@@ -7,6 +7,7 @@ import (
 
 	"github.com/lowaa/slop-factory/harness"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
+	"github.com/lowaa/slop-factory/slop-bot/internal/teamflow"
 	"github.com/lowaa/slop-factory/slop-bot/internal/worktree"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
@@ -122,7 +123,7 @@ func (m *Manager) AdvanceTo(ctx context.Context, by ident.Principal, id ident.Ti
 
 // SpawnAgent is spawnAgent.
 func (m *Manager) SpawnAgent(ctx context.Context, t *tickets.Ticket, pool state.Pool) error {
-	return m.spawnAgent(ctx, t, pool)
+	return m.spawnAgent(ctx, nil, t, pool)
 }
 
 // Sync is sync: it keeps the ticket's agent in step with it, now.
@@ -249,3 +250,13 @@ func (m *Manager) SpawningFenced() bool {
 
 // CheckWaitingReviews completes one poll, including any inbox writes.
 func (m *Manager) CheckWaitingReviews(ctx context.Context) { m.checkWaitingReviews(ctx) }
+
+// DeferRowlessForTest runs the rowless-ticket check on the caller's snapshot.
+func (m *Manager) DeferRowlessForTest(rows *teamflow.Rows, t *tickets.Ticket) bool {
+	return m.deferRowless(rows, t)
+}
+
+// ReadWorkflowRowsForTest reads one workflow row snapshot for a test.
+func (m *Manager) ReadWorkflowRowsForTest(ctx context.Context, includeFinished bool) *teamflow.Rows {
+	return m.readWorkflowRows(ctx, includeFinished)
+}

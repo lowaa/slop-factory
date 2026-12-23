@@ -42,19 +42,15 @@ func (s *Session) Speak(from provider.Source, name string, speech *provider.Spee
 	r := &Reply{s: s, format: f, audio: content.NewPipe(bytesIn(f, s.maxAhead))}
 	var ctx context.Context
 	ctx, r.cancel = context.WithCancel(s.ctx)
-	if err := s.add(r); err != nil {
+	if err := s.start(r); err != nil {
 		r.cancel()
-		return nil, err
-	}
-	if err := s.begin(); err != nil {
-		r.Discard()
 		return nil, err
 	}
 	go func() {
 		defer s.calls.Done()
 		defer set.Release()
 		defer r.cancel()
-		if err := s.call(profile, func() error { return with.Synthesise(ctx, &say, r.audio) }); err != nil {
+		if err := s.calling.Call(profile, func() error { return with.Synthesise(ctx, &say, r.audio) }); err != nil {
 			r.audio.Discard(err)
 			s.remove(r)
 			return

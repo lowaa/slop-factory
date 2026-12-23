@@ -40,6 +40,7 @@ type views struct {
 // workflowStore is the part of teamflow a ticket read uses.
 type workflowStore interface {
 	Of(ctx context.Context, id ident.TicketID) (*tickets.Workflow, error)
+	ReadRows(ctx context.Context, includeFinished bool) (*teamflow.Rows, error)
 }
 
 // reviewStore is the reviews a ticket read shows (state.Reviews).
@@ -85,9 +86,13 @@ func (v *views) withWorkflow(ctx context.Context, ts []api.Ticket) {
 	if v.workflow == nil {
 		return
 	}
+	rows, err := v.workflow.ReadRows(ctx, true)
+	if err != nil {
+		return
+	}
 	for i := range ts {
-		wf, err := v.workflow.Of(ctx, ident.TicketID(ts[i].ID))
-		if err != nil || wf == nil {
+		wf := rows.Of(ident.TicketID(ts[i].ID))
+		if wf == nil {
 			continue
 		}
 		ts[i].Workflow = apiWorkflow(wf)

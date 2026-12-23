@@ -36,6 +36,7 @@ const workflowRoot Stage = "workflow"
 var allEventKinds = []WorkflowEventKind{
 	WorkflowEventStartWork, WorkflowEventSubmit, WorkflowEventReviewerStart, WorkflowEventApprove, WorkflowEventRequestChanges,
 	WorkflowEventMarkDone, WorkflowEventCancel, WorkflowEventReopen, WorkflowEventPRMerged, WorkflowEventPRHeadMoved, WorkflowEventPRClosed, WorkflowEventAppoint,
+	WorkflowEventPROpened,
 }
 
 // WorkflowDefinition builds the task or epic chart. The two charts share
@@ -147,6 +148,12 @@ func taskTransitions() []workflowTransition {
 	}
 	for _, s := range []Stage{StageInReview, StageReviewing, StageApproved} {
 		out = append(out, tr(s, WorkflowEventPRClosed, StageChangesRequested, gPRClosed(WorkflowTask), aClosePR))
+	}
+	for _, s := range []Stage{StageInReview, StageReviewing, StageChangesRequested} {
+		out = append(out, stay(s, WorkflowEventPROpened, gPROpened(WorkflowTask), aOpenPR))
+	}
+	for _, s := range []Stage{StageApproved, StageMerging} {
+		out = append(out, tr(s, WorkflowEventPROpened, StageInReview, gPROpened(WorkflowTask), aOpenPR))
 	}
 	return out
 }
@@ -471,6 +478,26 @@ var aClosePR = a("record closed PR", func(c *WorkflowCtx, ev WorkflowEvent, out 
 	}
 	c.clearApproval()
 	out.Emit(EffectTellOwnerPRClosed)
+})
+
+func gPROpened(kind WorkflowKind) workflowGuard {
+	return g("PR opened", func(c *WorkflowCtx, ev WorkflowEvent, _ workflowView) bool {
+		if kind != WorkflowTask || !actorSystem(ev) {
+			return false
+		}
+		e := ev.(WorkflowPROpened)
+		if e.PR == "" || e.Head == "" {
+			return false
+		}
+		_, found := c.findPR(e.PR)
+		return !found
+	})
+}
+
+var aOpenPR = a("record opened PR", func(c *WorkflowCtx, ev WorkflowEvent, _ workflowOut) {
+	e := ev.(WorkflowPROpened)
+	c.PRs = append(c.PRs, PullRequest{ID: e.PR, Head: e.Head})
+	c.clearApproval()
 })
 
 func gPRMerged(kind WorkflowKind, all bool) workflowGuard {

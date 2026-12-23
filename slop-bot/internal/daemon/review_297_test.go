@@ -40,6 +40,22 @@ func TestMergedAndClosedWithoutATargetAreIgnored(t *testing.T) {
 	f.reportPRMerged(ctx, f.ticket, "", "head")
 	f.reportPRClosed(ctx, f.ticket, "")
 	f.reportPRHeadMoved(ctx, f.ticket, "", "head")
+	f.reportPROpened(ctx, f.ticket, "", "head")
+	f.reportPROpened(ctx, f.ticket, "pr", "")
+}
+
+func TestAnOlderServerWithTheWorkflowOffStillListsAndReports(t *testing.T) {
+	t.Parallel()
+	d, user, _ := zzRemote(t, "GetWorkflow", "ListWorkflows")
+	ctx := t.Context()
+	assert.Empty(t, d.workflowRows(ctx))
+	_, err := control.Call(ctx, user, api.ListTicketsRoute, nil)
+	require.NoError(t, err)
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	assert.Empty(t, d.workflowRows(canceled))
+	f := &forgeDaemon{Daemon: d, t: t, user: user}
+	f.reportPROpened(canceled, ident.TicketID("missing"), "https://github.com/owner/app/pull/9", "h")
 }
 
 func TestHarnessesNamesAreSorted(t *testing.T) {

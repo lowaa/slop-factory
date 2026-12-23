@@ -312,8 +312,8 @@ func (c *Client) GetWorkflow(ctx context.Context, id ident.TicketID) (*tickets.W
 }
 
 // ListWorkflows implements tickets.TicketingSystem.
-func (c *Client) ListWorkflows(ctx context.Context) ([]*tickets.Workflow, error) {
-	out, err := read(ctx, c.calls.ListWorkflows, &pb.ListWorkflowsRequest{})
+func (c *Client) ListWorkflows(ctx context.Context, includeFinished bool) ([]*tickets.Workflow, error) {
+	out, err := read(ctx, c.calls.ListWorkflows, &pb.ListWorkflowsRequest{IncludeFinished: includeFinished})
 	if err != nil {
 		return nil, err
 	}

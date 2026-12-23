@@ -3,7 +3,7 @@
 ./cmd/fakeharness 85.7
 ./cmd/scripted-model 84.9
 ./cmd/slop-bot 0.0
-./internal/agents 92.9
+./internal/agents 93.0
 ./internal/agents/agentfsm 100.0
 ./internal/agents/agentstore 100.0
 ./internal/agentspec 100.0
@@ -14,10 +14,10 @@
 ./internal/attention 94.9
 ./internal/briefing 88.6
 ./internal/cli 83.4
-./internal/config 97.9
+./internal/config 98.1
 ./internal/control 89.7
 ./internal/conversation 97.8
-./internal/daemon 92.6
+./internal/daemon 92.7
 ./internal/debt 100.0
 ./internal/doctor 96.9
 ./internal/doctor/doctortest 100.0
@@ -47,7 +47,7 @@
 ./internal/service 87.5
 ./internal/service/servicetest 100.0
 ./internal/setup 86.2
-./internal/sharing 90.7
+./internal/sharing 91.0
 ./internal/state 95.7
 ./internal/state/statetest 100.0
 ./internal/statusview 98.5
@@ -56,8 +56,8 @@
 ./internal/ticketlock 96.3
 ./internal/ticketmove 92.1
 ./internal/tickets/backends 100.0
-./internal/tickets/github 93.2
-./internal/tickets/remote 96.2
+./internal/tickets/github 93.3
+./internal/tickets/remote 96.3
 ./internal/tickets/ticketservertest 85.9
 ./internal/ticketsvc 95.6
 ./internal/transcript/store 88.8
@@ -69,9 +69,9 @@
 ./internal/webapi/chat 95.3
 ./internal/webapi/management 96.9
 ./internal/webapi/media 90.6
-./internal/webapi/reads 92.3
+./internal/webapi/reads 92.4
 ./internal/webapi/terminal 91.8
 ./internal/webapi/webapitest 100.0
-./internal/workflow 82.8
+./internal/workflow 83.7
 ./internal/worktree 88.4
 total 92.2

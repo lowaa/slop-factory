@@ -243,7 +243,7 @@ func (m *Engine) Change(ctx context.Context, by ident.Principal, id ident.Ticket
 	if m == nil || m.tickets == nil {
 		return nil, errors.New("teamflow: no ticketing system")
 	}
-	if !crossHostChange(by, ch) {
+	if !crossHostChange(by, ch, id) {
 		if err := m.checkOwnership(ctx, id, true); err != nil {
 			return nil, err
 		}
@@ -296,11 +296,17 @@ func (m *Engine) Change(ctx context.Context, by ident.Principal, id ident.Ticket
 
 // crossHostChange reports a change the user or the system may make from any
 // host: only an agent is tied to the machine that holds the ticket's claim.
-func crossHostChange(by ident.Principal, ch *tickets.WorkflowChange) bool {
-	if by.Kind != ident.User {
+func crossHostChange(by ident.Principal, ch *tickets.WorkflowChange, id ident.TicketID) bool {
+	if ch == nil || ch.Event == nil {
 		return false
 	}
-	if ch == nil || ch.Event == nil {
+	if by.Kind == ident.Agent && by.Ticket != "" && by.Ticket != id {
+		// An agent bound to another ticket (the epic's lead closing its
+		// child) may act from its own host: the chart decides, and effects
+		// stay with the host that holds the ticket.
+		return true
+	}
+	if by.Kind != ident.User {
 		return false
 	}
 	return ch.Event.Caller().Kind != tickets.ActorAgent
@@ -388,7 +394,7 @@ func (m *Engine) reconcileRows(ctx context.Context, pending map[ident.TicketID]b
 	if m.tickets == nil {
 		return
 	}
-	rows, err := m.tickets.ListWorkflows(ctx)
+	rows, err := m.tickets.ListWorkflows(ctx, false)
 	if err != nil {
 		if m.logger != nil {
 			m.logger.Warn("workflow: listing workflow rows to reconcile", "err", err)
@@ -494,8 +500,8 @@ func (m *Engine) RetryTicket(ctx context.Context, id ident.TicketID) {
 	if m == nil || m.journal == nil {
 		return
 	}
-	unlock, err := m.lockTicket(ctx, id)
-	if err != nil {
+	unlock, ok := m.tryLockTicket(id)
+	if !ok {
 		return
 	}
 	defer unlock()
@@ -509,8 +515,8 @@ func (m *Engine) RetryTicket(ctx context.Context, id ident.TicketID) {
 	if m.retryEntries(ctx, entries) {
 		return
 	}
-	ok, err := m.owns(ctx, id, false)
-	if err != nil || !ok {
+	owned, err := m.owns(ctx, id, false)
+	if err != nil || !owned {
 		return
 	}
 	wf, err := m.Of(ctx, id)
@@ -571,7 +577,7 @@ func (m *Engine) runEntry(ctx context.Context, entry *state.WorkflowJournalEntry
 	}
 	switch entry.State {
 	case state.WorkflowPending, state.WorkflowWaiting:
-		if !crossHostChange(by, ch) {
+		if !crossHostChange(by, ch, ident.TicketID(entry.TicketID)) {
 			if ok, oErr := m.owns(ctx, ident.TicketID(entry.TicketID), true); oErr != nil {
 				return nil, oErr
 			} else if !ok {
@@ -753,6 +759,12 @@ func (m *Engine) applyEntry(ctx context.Context, entry *state.WorkflowJournalEnt
 			} else {
 				return err
 			}
+		}
+		if errors.Is(err, state.ErrNotFound) {
+			// The recipient agent is on another host: leave the row's
+			// message undelivered for that host, and keep this entry for a
+			// later retry rather than failing the stage move.
+			return nil
 		}
 		return err
 	}

@@ -756,7 +756,7 @@ func TestOnlyANonWorkflowOpenTicketStartsItsOwnWork(t *testing.T) {
 			}
 			m.cfg().Workflow.Enabled = !tc.off
 			tc.t.ID = "1"
-			assert.Equal(t, tc.want, m.ticketStartedWork(t.Context(), &tc.t))
+			assert.Equal(t, tc.want, m.ticketStartedWork(t.Context(), nil, &tc.t))
 		})
 	}
 }
@@ -778,10 +778,10 @@ func TestATicketWithALiveAgentWantsNoOther(t *testing.T) {
 	t.Parallel()
 	a := storedAgent(t)
 	m := a.mgr()
-	assert.False(t, m.wantsAgent(t.Context(), &tickets.Ticket{ID: a.ticket, Status: tickets.StatusOpen}))
-	assert.True(t, m.wantsAgent(t.Context(), &tickets.Ticket{ID: "2", Status: tickets.StatusOpen}))
+	assert.False(t, m.wantsAgent(t.Context(), nil, &tickets.Ticket{ID: a.ticket, Status: tickets.StatusOpen}))
+	assert.True(t, m.wantsAgent(t.Context(), nil, &tickets.Ticket{ID: "2", Status: tickets.StatusOpen}))
 	require.NoError(t, m.opts.State.Close())
-	assert.False(t, m.wantsAgent(t.Context(), &tickets.Ticket{ID: "2", Status: tickets.StatusOpen}), "it can't be told")
+	assert.False(t, m.wantsAgent(t.Context(), nil, &tickets.Ticket{ID: "2", Status: tickets.StatusOpen}), "it can't be told")
 }
 
 func TestOnlyABlockedWorkflowTaskWaitsInPreparing(t *testing.T) {
@@ -808,7 +808,7 @@ func TestOnlyABlockedWorkflowTaskWaitsInPreparing(t *testing.T) {
 				workflowOf(t, m, &tickets.Workflow{Ticket: "1", Stage: tickets.StageDevReady, Ctx: tickets.WorkflowCtx{Kind: wfKind(tc.kind)}})
 			}
 			m.cfg().Workflow.Enabled = !tc.off
-			assert.Equal(t, tc.want, m.blockedWorkflowTask(t.Context(), &tickets.Ticket{ID: "1", Status: tc.status, BlockedBy: tc.blocked}))
+			assert.Equal(t, tc.want, m.blockedWorkflowTask(t.Context(), nil, &tickets.Ticket{ID: "1", Status: tc.status, BlockedBy: tc.blocked}))
 		})
 	}
 }
@@ -832,7 +832,7 @@ func TestAReviewStageNeedsTheReviewRoleAndAStageOfIt(t *testing.T) {
 			if tc.stage != "" {
 				workflowOf(t, m, &tickets.Workflow{Ticket: "1", Stage: tickets.Stage(tc.stage), Ctx: tickets.WorkflowCtx{Kind: wfKind(tc.kind)}})
 			}
-			assert.Equal(t, tc.want, m.reviewStage(t.Context(), &tickets.Ticket{ID: "1"}))
+			assert.Equal(t, tc.want, m.reviewStage(t.Context(), nil, &tickets.Ticket{ID: "1"}))
 		})
 	}
 }
@@ -879,7 +879,7 @@ func TestAStartThatIsNoLongerWantedClaimsNothing(t *testing.T) {
 			if tc.t != nil {
 				k.byID["2"] = tc.t
 			}
-			m.spawn(t.Context(), &tickets.Ticket{ID: "2"}, tc.pool)
+			m.spawn(t.Context(), nil, &tickets.Ticket{ID: "2"}, tc.pool)
 			assert.Equal(t, tc.want, k.claims)
 		})
 	}

@@ -205,7 +205,7 @@ func TestCallsCarryTheirArguments(t *testing.T) {
 		},
 		{
 			"ListWorkflows", &pb.ListWorkflowsResponse{Workflows: []*pb.Workflow{{Ticket: "7", Stage: string(tickets.StageDevReady)}}},
-			func() (any, error) { return c.ListWorkflows(ctx) }, &pb.ListWorkflowsRequest{},
+			func() (any, error) { return c.ListWorkflows(ctx, false) }, &pb.ListWorkflowsRequest{},
 			func(got any) {
 				rows := got.([]*tickets.Workflow)
 				require.Len(t, rows, 1)

@@ -88,6 +88,14 @@ func sweepableStage(stage tickets.Stage) bool {
 }
 
 func (d *Daemon) sweepTicket(ctx context.Context, wf *tickets.Workflow, reviews []state.Review) {
+	for _, rv := range reviews {
+		if rv.State != "open" || rv.URL == "" || rv.Head == "" {
+			continue
+		}
+		if !prKnown(wf, rv.URL) {
+			d.reportPROpened(ctx, wf.Ticket, rv.URL, rv.Head)
+		}
+	}
 	for _, pr := range wf.Ctx.PRs {
 		if pr.Merged || pr.Closed {
 			continue

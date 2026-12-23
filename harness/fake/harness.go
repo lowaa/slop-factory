@@ -85,7 +85,7 @@ func (h *Harness) options(c *codec) *rpcdriver.Options {
 
 // Start implements harness.AIHarness.
 func (h *Harness) Start(ctx context.Context, ws *harness.Workspace, resume *harness.ConversationRef) (harness.Conversation, error) {
-	if err := harness.RefuseToolFree(Name, Driver, ws); err != nil {
+	if err := harness.RefuseText(Name, Driver, ws); err != nil {
 		return nil, err
 	}
 	spec := launch(h.Binary, h.Control, h.TranscriptDir, ws, resume)

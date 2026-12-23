@@ -81,12 +81,16 @@ func (d *Daemon) reportPullEvent(ctx context.Context, id ident.TicketID, ev *git
 		}
 		return
 	}
-	if !known || ev.HeadSHA == "" {
+	if ev.HeadSHA == "" {
 		return
 	}
 	switch ev.Action {
-	case "opened", "reopened", "synchronize", "ready_for_review":
-		d.reportPRHeadMoved(ctx, id, pr, ev.HeadSHA)
+	case "opened", "reopened", "ready_for_review", "synchronize":
+		if known {
+			d.reportPRHeadMoved(ctx, id, pr, ev.HeadSHA)
+		} else {
+			d.reportPROpened(ctx, id, pr, ev.HeadSHA)
+		}
 	}
 }
 

@@ -61,7 +61,7 @@ func TestARoleResumesOnlyItsOwnConversation(t *testing.T) {
 			require.NoError(t, m.opts.State.WorkflowSessions.Add(t.Context(), "old", "2", tc.role))
 			workflowRow(t, m, &tickets.Workflow{Ticket: "2", Stage: tc.stage, Ctx: tickets.WorkflowCtx{Kind: tc.kind}})
 
-			ar, err := m.prepareRole(t.Context(), &tickets.Ticket{ID: "2"})
+			ar, err := m.prepareRole(t.Context(), nil, &tickets.Ticket{ID: "2"})
 			require.NoError(t, err)
 			require.Equal(t, tc.role, ar.role)
 			assert.Equal(t, tc.resumes, ar.resume != nil)

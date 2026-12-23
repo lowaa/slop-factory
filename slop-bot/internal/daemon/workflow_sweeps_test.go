@@ -116,7 +116,8 @@ func TestThePollFindsAMergeThatNoWebhookToldOf(t *testing.T) {
 		Stage: tickets.StageApproved, Parent: epicID, Epic: epicID,
 		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask, Lead: "a1", PRs: []tickets.PullRequest{{ID: pull12, Head: "h1"}}},
 	})
-	open := f.workflowTicket("open", &tickets.Workflow{Stage: tickets.StageApproved, Parent: epicID, Epic: epicID})
+	open := f.workflowTicket("open", &tickets.Workflow{Stage: tickets.StageApproved, Parent: epicID, Epic: epicID,
+		Ctx: tickets.WorkflowCtx{Kind: tickets.WorkflowTask, PRs: []tickets.PullRequest{{ID: pull12, Head: "h1"}}}})
 	working := f.workflowTicket("working", &tickets.Workflow{Stage: tickets.StageDevWorking, Parent: epicID, Epic: epicID})
 	for id, st := range map[ident.TicketID]string{child: "merged", open: "open", working: "merged"} {
 		require.NoError(t, f.state.Reviews.Put(ctx, &state.Review{Ticket: id, Repo: "app", URL: pull12, Number: 12, Head: "h1", State: st}))
