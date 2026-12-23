@@ -77,8 +77,9 @@ against the invariants) takes a few minutes under `-race`, so it is opt-in
 run turns it on (`mutation_baseline/env`). Run it after changing the machine's definition:
 `SLOP_BOT_EXPLORE=1 ./test.sh -count=1 ./internal/agents/agentfsm`.
 The mutation run also sets `SLOP_BOT_MUTATION=1`, under which tests fail
-fast (`internal/testwait`'s limit is 10s, and `internal/agents`' test binary
-ends at the first failure); it is not for ordinary runs.
+fast (`internal/testwait`'s limit is 10s, `internal/agents`' test binary
+ends at the first failure, and `agentfsm` explores only once its quicker tests
+pass); it is not for ordinary runs.
 
 | Script | What it runs |
 | --- | --- |
