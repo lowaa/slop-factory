@@ -16,6 +16,7 @@ import (
 	"connectrpc.com/connect/v2"
 	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/go-server-kit/sectest"
+	"github.com/lowaa/go-server-kit/web/rpc"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	pb "github.com/lowaa/slop-factory/slop-bot/internal/webapi/gen/slopbot/web/v1"
@@ -160,6 +161,21 @@ func TestOnlyFaultsAreLogged(t *testing.T) {
 	assert.Equal(t, http.StatusInternalServerError, w.Code)
 	assert.Contains(t, logs.String(), "call panicked")
 	assert.NotContains(t, w.Body.String()+logs.String(), "private path")
+}
+
+func TestTheLogIsStillFilteredWithAttributes(t *testing.T) {
+	t.Parallel()
+	var logs bytes.Buffer
+	log := slog.New(problems{slog.NewTextHandler(&logs, nil)}).With("service", "x").WithGroup("call")
+	log.Info("refused")
+	assert.Empty(t, logs.String())
+	log.Warn("slow", "id", "r1")
+	assert.Contains(t, logs.String(), "service=x call.id=r1")
+}
+
+func TestNoMethodIsPublic(t *testing.T) {
+	t.Parallel()
+	assert.ErrorIs(t, ownPage{}.Anonymous(t.Context(), nil), rpc.ErrForbidden)
 }
 
 func TestExposureAndPrivateFeedErrors(t *testing.T) {

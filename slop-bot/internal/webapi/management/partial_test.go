@@ -1,6 +1,7 @@
 package management
 
 import (
+	"errors"
 	"fmt"
 	"testing"
 
@@ -15,4 +16,12 @@ func TestPartialWrite(t *testing.T) {
 	err := rpcError(fmt.Errorf("%w: private project: %w", backends.ErrPartialWrite, tickets.ErrNotFound))
 	require.Equal(t, connect.CodeAlreadyExists, connect.CodeOf(err))
 	require.NotContains(t, err.Error(), "private project")
+}
+
+// What a backend says of a failure can name private config and paths.
+func TestAnUnknownFailureIsPrivate(t *testing.T) {
+	t.Parallel()
+	err := rpcError(errors.New("open /private/path"))
+	require.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
+	require.NotContains(t, err.Error(), "private")
 }
